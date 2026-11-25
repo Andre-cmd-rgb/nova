@@ -1,6 +1,6 @@
 # Nova's Hyprland patches, offered to Hyprland
 
-Each patch here as a pull request to hyprwm/Hyprland, for Andre to read, change and post himself: `xwayland-scale.patch` first, then `release-bind.patch` ([below](#release-binds-whose-modifier-is-let-go-first)), `xwayland-emulated-modes.patch` ([below](#x11-games-fullscreen-at-the-resolution-they-set)) `xwayland-relative-motion.patch` ([below](#a-pointer-motion-no-mouse-made-comes-with-a-zero-relative-motion)) `groupbar-gradient-column.patch` ([below](#group-bar-gradients-from-textures-one-pixel-wide)) and `stencil-without-depth.patch` ([below](#a-stencil-texture-without-a-depth-buffer)), and `opaque-region-surface-size.patch` ([below](#a-window-is-opaque-when-its-opaque-region-covers-the-surface)). Nothing here has been posted.
+Each patch here as a pull request to hyprwm/Hyprland, for Andre to read, change and post himself: `xwayland-scale.patch` first, then `release-bind.patch` ([below](#release-binds-whose-modifier-is-let-go-first)), `xwayland-emulated-modes.patch` ([below](#x11-games-fullscreen-at-the-resolution-they-set)) `xwayland-relative-motion.patch` ([below](#a-pointer-motion-no-mouse-made-comes-with-a-zero-relative-motion)) `groupbar-gradient-column.patch` ([below](#group-bar-gradients-from-textures-one-pixel-wide)) and `stencil-without-depth.patch` ([below](#a-stencil-texture-without-a-depth-buffer)), `opaque-region-surface-size.patch` ([below](#a-window-is-opaque-when-its-opaque-region-covers-the-surface)), and `scanout-format.patch` ([below](#direct-scanout-keeps-the-format-hyprland-draws-in)). Nothing here has been posted.
 
 ## Before posting
 
@@ -260,3 +260,23 @@ The first two are Nova's `tools/scanout-check`, a small Wayland client with a sh
 
 On the ThinkPad P1's own panel at 1.6, with v0.57.2 (on battery, Intel Tiger Lake GT1, 30 s averages), Chrome playing YouTube fullscreen at 3840x2160, 60 fps, AV1, decoded by VA-API, kept Hyprland's render engine 61% busy (Chrome's own 24%, its video engine 31%); the same video in a window at 1280x720 kept it 9%. The power saved with the patch on that panel has not been measured yet.
 
+# Direct scanout keeps the format Hyprland draws in
+
+`scanout-format.patch`, a pull request of its own. The AI policy and the rebase on main above apply to it too. On main it meets 98b642e1 ("update swapchain when leaving DS to avoid short flickers"), which calls `m_state.updateSwapchain()` in `handleDSleave()`; this patch keeps that call and makes it a no-op where the swapchain no longer changes. Drop `m_prevDrmFormat` from `Monitor.hpp` in the pull request: nothing reads it now (Nova's patch leaves it, for plugins built against the header).
+
+## Title
+
+monitor: keep the swapchain's format through a direct scanout
+
+## Description
+
+To send a fullscreen window's buffer to the display, `attemptDirectScanout()` set `m_drmFormat` to the buffer's format, and `handleDSleave()` set it back. `m_drmFormat` is also the format `CMonitorState::updateSwapchain()` makes the swapchain in, and the one `resources()` keys the render resources on (through the output state's format). So each time a window in another format than the monitor's went to the display and came back, the swapchain was made again twice, three new buffers each time (about 105 MiB at 3840x2400), and the render resources with it. Chrome draws in ABGR8888, so on an XRGB8888 monitor this is every fullscreen video.
+
+The first frame after the scanout was drawn into a buffer of the scanout's format; its commit made the swapchain again, and `ensureBufferPresent()` put a new buffer, never drawn, in its place. The next two frames got the whole monitor's damage; the third new buffer, reporting an age of 3 like every buffer of aquamarine's swapchain, got only what the last two had changed, and its turn showed black everywhere else: around the windows, every third frame, until the whole monitor was damaged again.
+
+`m_drmFormat` now stays the format Hyprland draws in; only the output state's format follows the scanout, for the commits that show the buffer, and is set back when it differs (aquamarine takes any format set, even the same one, for a modeset, so the rollback that set it unconditionally made the next commit one). On a DRM output of the primary GPU the swapchain keeps `m_drmFormat`, and the first frame after a scanout goes to a buffer that already holds a frame. On a secondary GPU's output aquamarine blits a scanout's buffer into one in the swapchain's format, and the Wayland backend makes the swapchain again in each commit's format, so there the swapchain takes the state's format as before, and is made again in the monitor's before the next frame wherever the format is set back. `ensureBufferPresent()` checks the attached buffer against the format being committed. A monitor rule applied during a scanout no longer leaves Hyprland drawing in the scanout's format afterwards (`applyMonitorRule()` read `m_drmFormat` as its initial format).
+
+### Tests
+
+- **On the ThinkPad P1's own panel**: Intel Tiger Lake, 3840x2400 at 1.6, eDP, `render:direct_scanout = 1`. With v0.57.2, every fullscreen video in Chrome logged three `GBM: Allocated a new buffer … AB24`, `Swapchain: Reconfigured … AB24` and `drm: Modesetting eDP-1` as it went to the display, and the same in XR24 as it came back. Closing the video, or switching workspace away from it, flashed black around the windows. With the patch: to be filled in once it has run on the panel.
+- **In a nested Hyprland** (Nova's `tools/scanout-check`, 3840x2400 at 1.6): a fullscreen window in a linear GBM buffer in ABGR8888 goes to direct scanout (`directScanoutTo`), leaves when closed, and a second one goes again. This covers the changed paths but not the black frames: the nested display's swapchain follows the state's format, as before.

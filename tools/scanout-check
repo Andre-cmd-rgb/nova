@@ -18,15 +18,25 @@
 # (opaque-region-surface-size.patch). The window here is drawn the two ways
 # a client of a scale above 1 draws (tools/scanout-check.c): through a
 # viewport at the display's own pixels, and at buffer scale 2. Each must be
-# solitary, with nothing in `solitaryBlockedBy`. Direct scanout itself is not
-# expected here: the window's buffer is shared memory, which no display
-# controller reads, and the nested Hyprland's display is another
-# compositor's window; `directScanoutBlockedBy` is printed as information.
+# solitary, with nothing in `solitaryBlockedBy`; their buffers are shared
+# memory, which no display shows as it is, so direct scanout is not expected
+# of them, and `directScanoutBlockedBy` is printed as information.
+#
+# Then a window in a buffer of the graphics card, in ABGR8888 (Chrome's
+# format, not the display's), must go to direct scanout (`directScanoutTo`),
+# twice: closed after the first, it leaves, and a second one enters again.
+# The display takes the window's format for the scanout and Hyprland keeps
+# its own for what it draws (scanout-format.patch). What that patch mends,
+# black on the display after a scanout, is not seen here: the nested
+# Hyprland's display is a window of labwc's, whose buffers aquamarine makes
+# again in each commit's format, which the display of a graphics card does
+# not.
 #
 # Like tools/xwayland-game-check, Hyprland is a window of a headless labwc,
 # in a home, runtime folder and D-Bus session of its own (one that starts no
 # services); labwc and wlr-randr must be on PATH. It needs cc, pkg-config,
-# wayland-scanner and wayland-protocols to build the window.
+# wayland-scanner, wayland-protocols, GBM and libdrm's headers to build the
+# window, and a graphics card's render node, /dev/dri/renderD128.
 
 set -euo pipefail
 
@@ -53,14 +63,15 @@ trap 'rm -rf "$work"' EXIT
 mkdir -p "$work/home/.config/hypr" "$work/home/.config/labwc" "$work/run" "$work/bin" "$work/out" "$work/build"
 chmod 700 "$work/run"
 
-for xml in stable/xdg-shell/xdg-shell stable/viewporter/viewporter staging/fractional-scale/fractional-scale-v1; do
+for xml in stable/xdg-shell/xdg-shell stable/viewporter/viewporter staging/fractional-scale/fractional-scale-v1 \
+  stable/linux-dmabuf/linux-dmabuf-v1; do
   name=${xml##*/}
   wayland-scanner client-header "$protocols/$xml.xml" "$work/build/$name-client-protocol.h"
   wayland-scanner private-code "$protocols/$xml.xml" "$work/build/$name-protocol.c"
 done
 # shellcheck disable=SC2046 # pkg-config's flags are words
 cc -O2 -Wall -I"$work/build" -o "$work/bin/scanout-check-window" "$here/scanout-check.c" "$work/build"/*-protocol.c \
-  $(pkg-config --cflags --libs wayland-client)
+  $(pkg-config --cflags --libs wayland-client gbm libdrm)
 
 # What the session must not reach: the computer's own session and system.
 # lspci is among them: Hyprland lists the graphics cards with it as it
@@ -165,6 +176,30 @@ session() {
     window=''
     sleep 0.5
   done
+
+  local round to
+  for round in enters 're-enters'; do
+    scanout-check-window dmabuf >"$WORK/out/window-dmabuf.log" 2>&1 &
+    window=$!
+    to=0 state=''
+    for ((i = 0; i < 100; i++)); do
+      sleep 0.2
+      state=$(hyprctl monitors -j | jq -c '.[0] | {directScanoutTo, directScanoutBlockedBy}')
+      to=$(jq -r '.directScanoutTo // "0"' <<<"$state")
+      [[ $to == 0 ]] || break
+    done
+    if [[ $to != 0 ]]; then
+      echo "ok    dmabuf: $round direct scanout ($(sed -n '$p' "$WORK/out/window-dmabuf.log"))"
+    else
+      echo "FAIL  dmabuf: no direct scanout, blocked by $(jq -r '(.directScanoutBlockedBy // []) | join(", ")' <<<"$state") ($(sed -n '$p' "$WORK/out/window-dmabuf.log"))"
+      failed=1
+    fi
+    kill "$window"
+    wait "$window" 2>/dev/null || true
+    window=''
+    sleep 0.5
+  done
+  kill -0 "$hyprland_pid" 2>/dev/null || { echo "FAIL  Hyprland ended"; failed=1; }
   return "$failed"
 }
 

@@ -1,7 +1,7 @@
 # Maintainer: Andre-cmd-rgb <https://github.com/Andre-cmd-rgb/nova>
 # Arch's packaging: Caleb Maclennan, ThatOneCalculator, Brenno Lemos, Gabriel Fox
 #
-# hyprland: Arch's Hyprland with seven patches.
+# hyprland: Arch's Hyprland with eight patches.
 # - xwayland-scale.patch adds the option xwayland:scale. X11 windows are then
 #   drawn at one scale on every display, 1:1 on a display of that scale and
 #   shrunk to the size of one of a lower scale, as GNOME and KDE draw them.
@@ -40,7 +40,15 @@
 #   a fullscreen video was composited into a new 3840x2400 frame 60 times a
 #   second instead of going straight to the display (direct scanout,
 #   data/hypr/hardware/thinkpad-p1-gen4i.lua; tools/scanout-check).
-# All seven are offered to Hyprland (UPSTREAM.md); once a Hyprland release
+# - scanout-format.patch keeps the format Hyprland draws in when a fullscreen
+#   window goes to the display in another (Chrome's ABGR8888): Hyprland took
+#   the window's format for its own, made its swapchain again on the way in
+#   and out, and drew the first frames after it into new buffers, one of
+#   them only where something changed, so the wallpaper and the gaps around
+#   the windows flashed black on closing a fullscreen video or switching
+#   workspace away from it. A second graphics card's display, which shows a
+#   copy in the swapchain's format, keeps the swapchain following.
+# All eight are offered to Hyprland (UPSTREAM.md); once a Hyprland release
 # has them, this package goes and Arch's comes back.
 # Upstream: https://github.com/hyprwm/Hyprland, BSD-3-Clause.
 #
@@ -53,11 +61,12 @@
 # pkgrel is Arch's, then Nova's revision of the patches: 1.1 was Arch's
 # 0.57.2-1 with xwayland-scale.patch, 1.2 adds release-bind.patch, 1.3
 # xwayland-emulated-modes.patch and xwayland-relative-motion.patch, 1.4
-# groupbar-gradient-column.patch and stencil-without-depth.patch, and 1.5
-# opaque-region-surface-size.patch. pacman takes a package from the first
-# repository that has it, and [nova] comes first in pacman.conf, so this is
-# the one installed; being newer than Arch's build of the same pkgrel, it
-# replaces Arch's on a system that had it, as an ordinary update. The release
+# groupbar-gradient-column.patch and stencil-without-depth.patch, 1.5
+# opaque-region-surface-size.patch, and 1.6 scanout-format.patch. pacman
+# takes a package from the first repository that has it, and [nova] comes
+# first in pacman.conf, so this is the one installed; being newer than Arch's
+# build of the same pkgrel, it replaces Arch's on a system that had it, as an
+# ordinary update. The release
 # workflow writes Arch's pkgrel from the snapshot (Arch raises it when a
 # library Hyprland links changes its soname), and builds this only while
 # pkgver is the snapshot's: a newer Hyprland in Arch is released as Arch's,
@@ -65,8 +74,8 @@
 
 pkgname=hyprland
 pkgver=0.57.2
-pkgrel=1.5
-pkgdesc="a highly customizable dynamic tiling Wayland compositor (Nova's build, with xwayland:scale, games' own resolutions and mouse, a release-bind fix, and 200 MiB less graphics memory at 4K: one-pixel-wide group tab gradients, no unused depth buffer on Intel; fullscreen windows drawn with alpha sent straight to the display at a scale above 1)"
+pkgrel=1.6
+pkgdesc="a highly customizable dynamic tiling Wayland compositor (Nova's build, with xwayland:scale, games' own resolutions and mouse, a release-bind fix, and 200 MiB less graphics memory at 4K: one-pixel-wide group tab gradients, no unused depth buffer on Intel; fullscreen windows drawn with alpha sent straight to the display at a scale above 1, and back without black frames)"
 arch=(x86_64)
 url='https://github.com/hyprwm/Hyprland'
 license=(BSD-3-Clause)
@@ -136,7 +145,8 @@ source=("$_archive.tar.gz::$url/releases/download/v$pkgver/source-v$pkgver.tar.g
         xwayland-relative-motion.patch
         groupbar-gradient-column.patch
         stencil-without-depth.patch
-        opaque-region-surface-size.patch)
+        opaque-region-surface-size.patch
+        scanout-format.patch)
 sha256sums=('34dbec0738ab88c8228caf89385662688ab1601ea58fbe5c60a6b6ab383db46d'
             '43cad455964609aece7a5066cf4a66ecbfba8ab06a66ec314f525fb2c4ff218d'
             '0c8a64a127c9684420bcabd780d2e251df6836290a51516f67cbe64253539e63'
@@ -144,7 +154,8 @@ sha256sums=('34dbec0738ab88c8228caf89385662688ab1601ea58fbe5c60a6b6ab383db46d'
             '0c1e22af56492b3a8d373d55d36a6d184905841baed4855ca3ec282de162e540'
             '3b4f33d60ab15c0e50da6f39edf519b477e2a1756f660f5d3849177216024ec6'
             'b67e744a44370a46699b623d6cb06d24c12b4957462f6cd235162c39d9a7ae0d'
-            '962cfd91667427abde1b916c1d97fc5a8712dbaa97b69369a53a8af5bc8df5c8')
+            '962cfd91667427abde1b916c1d97fc5a8712dbaa97b69369a53a8af5bc8df5c8'
+            '5548264c956393ea12f2e4249ac0211ae9d550798ebcdfd937ac108df5574e35')
 
 prepare() {
   ln -sf hyprland-source "$_archive"
@@ -158,6 +169,7 @@ prepare() {
   patch -Np1 -i "$srcdir/groupbar-gradient-column.patch"
   patch -Np1 -i "$srcdir/stencil-without-depth.patch"
   patch -Np1 -i "$srcdir/opaque-region-surface-size.patch"
+  patch -Np1 -i "$srcdir/scanout-format.patch"
 }
 
 build() {

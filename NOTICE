@@ -74,8 +74,9 @@ folder under packaging/ (Nova's own are packaging/nova and packaging/nova-keyrin
 - Hyprland (https://github.com/hyprwm/Hyprland, BSD-3-Clause), from its release tag, with
   Nova's patches packaging/hyprland/xwayland-scale.patch, release-bind.patch,
   xwayland-emulated-modes.patch, xwayland-relative-motion.patch,
-  groupbar-gradient-column.patch, stencil-without-depth.patch and
-  opaque-region-surface-size.patch, by packaging/hyprland.
+  groupbar-gradient-column.patch, stencil-without-depth.patch,
+  opaque-region-surface-size.patch and scanout-format.patch, by
+  packaging/hyprland.
 - cmatrix (https://github.com/abishekvashok/cmatrix, GPL-3.0-or-later), from upstream's
   commit 5c082c6, unmodified, by packaging/cmatrix.
 - limine-entry-tool and limine-snapper-sync (https://gitlab.com/Zesko/limine-entry-tool,

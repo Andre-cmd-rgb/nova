@@ -1,17 +1,25 @@
-// scanout-check's window: fullscreen, drawn in a format with alpha
-// (ARGB8888) and marked opaque all over, as Chrome and mpv draw theirs.
+// scanout-check's window: fullscreen, drawn in a format with alpha and
+// marked opaque all over, as Chrome and mpv draw theirs.
 //
-//   scanout-check-window viewport|scale
+//   scanout-check-window viewport|scale|dmabuf
 //
 // viewport: one buffer pixel for each pixel of the display, its size the
 // window's times the display's scale, shown at the window's size through
-// wp_viewporter, as a client of a fractional scale draws.
+// wp_viewporter, as a client of a fractional scale draws; shared memory,
+// ARGB8888.
 // scale: a buffer at twice the window's size, with wl_surface's buffer
-// scale 2, as a client that knows only whole scales draws.
+// scale 2, as a client that knows only whole scales draws; shared memory,
+// ARGB8888.
+// dmabuf: as viewport, in a buffer of the graphics card (GBM, linear,
+// through linux-dmabuf) in ABGR8888, Chrome's format, which a display can
+// show as it is: direct scanout may take it.
 //
 // It draws once per configure and runs until it is closed or killed.
 
 #define _GNU_SOURCE
+#include <drm_fourcc.h>
+#include <fcntl.h>
+#include <gbm.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -21,6 +29,7 @@
 #include <wayland-client.h>
 
 #include "fractional-scale-v1-client-protocol.h"
+#include "linux-dmabuf-v1-client-protocol.h"
 #include "viewporter-client-protocol.h"
 #include "xdg-shell-client-protocol.h"
 
@@ -29,9 +38,11 @@ static struct wl_shm *shm;
 static struct xdg_wm_base *wm_base;
 static struct wp_viewporter *viewporter;
 static struct wp_fractional_scale_manager_v1 *fractional_manager;
+static struct zwp_linux_dmabuf_v1 *dmabuf;
+static struct gbm_device *gbm;
 static struct wl_surface *surface;
 static struct wp_viewport *viewport;
-static int use_viewport, width = 800, height = 450, running = 1, configured, scale_known;
+static int use_viewport, use_dmabuf, width = 800, height = 450, running = 1, configured, scale_known;
 static uint32_t scale120 = 120;
 
 static void registry_global(void *data, struct wl_registry *registry, uint32_t name, const char *interface,
@@ -47,7 +58,8 @@ static void registry_global(void *data, struct wl_registry *registry, uint32_t n
         viewporter = wl_registry_bind(registry, name, &wp_viewporter_interface, 1);
     else if (strcmp(interface, wp_fractional_scale_manager_v1_interface.name) == 0)
         fractional_manager = wl_registry_bind(registry, name, &wp_fractional_scale_manager_v1_interface, 1);
-    (void)version;
+    else if (strcmp(interface, zwp_linux_dmabuf_v1_interface.name) == 0 && version >= 3)
+        dmabuf = wl_registry_bind(registry, name, &zwp_linux_dmabuf_v1_interface, 3);
 }
 
 static void registry_global_remove(void *data, struct wl_registry *registry, uint32_t name) {
@@ -85,6 +97,50 @@ static void buffer_release(void *data, struct wl_buffer *buffer) {
 
 static const struct wl_buffer_listener buffer_listener = {buffer_release};
 
+static void dmabuf_release(void *data, struct wl_buffer *buffer) {
+    gbm_bo_destroy(data);
+    wl_buffer_destroy(buffer);
+}
+
+static const struct wl_buffer_listener dmabuf_listener = {dmabuf_release};
+
+// The buffer in the graphics card's memory, linear so that it can be filled
+// through a mapping, in the colour draw() fills with (ABGR8888 holds it
+// red-first).
+static struct wl_buffer *dmabuf_buffer(int bw, int bh) {
+    const uint64_t linear = DRM_FORMAT_MOD_LINEAR;
+    struct gbm_bo *bo = gbm_bo_create_with_modifiers2(gbm, bw, bh, GBM_FORMAT_ABGR8888, &linear, 1, GBM_BO_USE_RENDERING);
+    if (!bo) {
+        perror("scanout-check-window: gbm_bo_create");
+        exit(1);
+    }
+    uint32_t stride = 0;
+    void *map = NULL;
+    uint8_t *pixels = gbm_bo_map(bo, 0, 0, bw, bh, GBM_BO_TRANSFER_WRITE, &stride, &map);
+    if (!pixels) {
+        perror("scanout-check-window: gbm_bo_map");
+        exit(1);
+    }
+    for (int y = 0; y < bh; y++)
+        for (int x = 0; x < bw; x++)
+            ((uint32_t *)(pixels + (size_t)y * stride))[x] = 0xff6e4622;
+    gbm_bo_unmap(bo, map);
+
+    int fd = gbm_bo_get_fd(bo);
+    if (fd < 0) {
+        perror("scanout-check-window: gbm_bo_get_fd");
+        exit(1);
+    }
+    struct zwp_linux_buffer_params_v1 *params = zwp_linux_dmabuf_v1_create_params(dmabuf);
+    zwp_linux_buffer_params_v1_add(params, fd, 0, gbm_bo_get_offset(bo, 0), gbm_bo_get_stride(bo), linear >> 32,
+                                   linear & 0xffffffff);
+    struct wl_buffer *buffer = zwp_linux_buffer_params_v1_create_immed(params, bw, bh, DRM_FORMAT_ABGR8888, 0);
+    zwp_linux_buffer_params_v1_destroy(params);
+    close(fd);
+    wl_buffer_add_listener(buffer, &dmabuf_listener, bo);
+    return buffer;
+}
+
 static const struct wp_fractional_scale_v1_listener fractional_listener = {preferred_scale};
 
 // One opaque colour in every pixel, alpha included: the format has alpha,
@@ -92,26 +148,31 @@ static const struct wp_fractional_scale_v1_listener fractional_listener = {prefe
 static void draw(void) {
     int bw = use_viewport ? (width * (int)scale120 + 60) / 120 : width * 2;
     int bh = use_viewport ? (height * (int)scale120 + 60) / 120 : height * 2;
-    int stride = bw * 4, size = stride * bh;
-    int fd = memfd_create("scanout-check", MFD_CLOEXEC);
-    if (fd < 0 || ftruncate(fd, size) < 0) {
-        perror("scanout-check-window: memfd");
-        exit(1);
-    }
-    uint32_t *pixels = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
-    if (pixels == MAP_FAILED) {
-        perror("scanout-check-window: mmap");
-        exit(1);
-    }
-    for (int i = 0; i < bw * bh; i++)
-        pixels[i] = 0xff22466e;
-    munmap(pixels, size);
+    struct wl_buffer *buffer;
+    if (use_dmabuf)
+        buffer = dmabuf_buffer(bw, bh);
+    else {
+        int stride = bw * 4, size = stride * bh;
+        int fd = memfd_create("scanout-check", MFD_CLOEXEC);
+        if (fd < 0 || ftruncate(fd, size) < 0) {
+            perror("scanout-check-window: memfd");
+            exit(1);
+        }
+        uint32_t *pixels = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+        if (pixels == MAP_FAILED) {
+            perror("scanout-check-window: mmap");
+            exit(1);
+        }
+        for (int i = 0; i < bw * bh; i++)
+            pixels[i] = 0xff22466e;
+        munmap(pixels, size);
 
-    struct wl_shm_pool *pool = wl_shm_create_pool(shm, fd, size);
-    struct wl_buffer *buffer = wl_shm_pool_create_buffer(pool, 0, bw, bh, stride, WL_SHM_FORMAT_ARGB8888);
-    wl_shm_pool_destroy(pool);
-    close(fd);
-    wl_buffer_add_listener(buffer, &buffer_listener, NULL);
+        struct wl_shm_pool *pool = wl_shm_create_pool(shm, fd, size);
+        buffer = wl_shm_pool_create_buffer(pool, 0, bw, bh, stride, WL_SHM_FORMAT_ARGB8888);
+        wl_shm_pool_destroy(pool);
+        close(fd);
+        wl_buffer_add_listener(buffer, &buffer_listener, NULL);
+    }
 
     struct wl_region *opaque = wl_compositor_create_region(compositor);
     wl_region_add(opaque, 0, 0, width, height);
@@ -153,11 +214,22 @@ static void toplevel_close(void *data, struct xdg_toplevel *toplevel) {
 static const struct xdg_toplevel_listener toplevel_listener = {.configure = toplevel_configure, .close = toplevel_close};
 
 int main(int argc, char **argv) {
-    if (argc != 2 || (strcmp(argv[1], "viewport") != 0 && strcmp(argv[1], "scale") != 0)) {
-        fprintf(stderr, "usage: scanout-check-window viewport|scale\n");
+    if (argc != 2 || (strcmp(argv[1], "viewport") != 0 && strcmp(argv[1], "scale") != 0 && strcmp(argv[1], "dmabuf") != 0)) {
+        fprintf(stderr, "usage: scanout-check-window viewport|scale|dmabuf\n");
         return 2;
     }
-    use_viewport = strcmp(argv[1], "viewport") == 0;
+    use_dmabuf = strcmp(argv[1], "dmabuf") == 0;
+    use_viewport = use_dmabuf || strcmp(argv[1], "viewport") == 0;
+    if (use_dmabuf) {
+        // The first render node, the graphics card the compositor draws with
+        // on a computer with one.
+        int node = open("/dev/dri/renderD128", O_RDWR | O_CLOEXEC);
+        gbm = node < 0 ? NULL : gbm_create_device(node);
+        if (!gbm) {
+            perror("scanout-check-window: /dev/dri/renderD128");
+            return 1;
+        }
+    }
 
     struct wl_display *display = wl_display_connect(NULL);
     if (!display) {
@@ -167,7 +239,7 @@ int main(int argc, char **argv) {
     struct wl_registry *registry = wl_display_get_registry(display);
     wl_registry_add_listener(registry, &registry_listener, NULL);
     wl_display_roundtrip(display);
-    if (!compositor || !shm || !wm_base || (use_viewport && (!viewporter || !fractional_manager))) {
+    if (!compositor || !shm || !wm_base || (use_viewport && (!viewporter || !fractional_manager)) || (use_dmabuf && !dmabuf)) {
         fprintf(stderr, "scanout-check-window: the compositor lacks a protocol it needs\n");
         return 1;
     }
