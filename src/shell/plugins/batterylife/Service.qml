@@ -35,7 +35,8 @@ Item {
   property int batteryInterval: 60
   property int acInterval: 300
 
-  readonly property bool onBattery: UPower.onBattery
+  // A test sets it in UPower's place.
+  property bool onBattery: UPower.onBattery
   readonly property int interval: (onBattery ? batteryInterval : acInterval) * 1000
 
   signal sampled()
@@ -250,6 +251,57 @@ Item {
     running: true
     repeat: true
     onTriggered: root.sample()
+  }
+
+  // ---- live draw
+
+  // The battery's own reading of the draw, every two seconds, for watching
+  // what a change costs as it happens (`nova battery live on`): the record's
+  // figures move once a sample, a minute apart. Read while a bar entry with
+  // live on holds liveDraw (its ServiceHold) and the computer is on battery;
+  // plugged in, the battery's reading is the charge going in, not the
+  // computer's draw. A measuring tool, off unless asked for: its read and the
+  // bar's redraw every two seconds cost a little power themselves.
+  property QtObject liveDraw: QtObject {
+    property int holds: 0
+    function hold() { holds++ }
+    function release() { if (holds > 0) holds-- }
+  }
+
+  // The battery's folder in <powerSupplies>, as UPower names it (BAT0); a
+  // test gives a folder of its own and a name.
+  property string powerSupplies: "/sys/class/power_supply"
+  property string liveBattery: {
+    var devices = UPower.devices ? UPower.devices.values : []
+    for (var i = 0; i < devices.length; i++)
+      if (devices[i] && devices[i].isLaptopBattery && devices[i].nativePath) return String(devices[i].nativePath)
+    return ""
+  }
+  readonly property bool liveOn: liveDraw.holds > 0 && onBattery && liveBattery !== ""
+
+  // In watts; 0 with no reading.
+  property real liveWatts: 0
+  onLiveOnChanged: if (!liveOn) liveWatts = 0
+
+  // power_now, in µW: a battery that has none (it reports current and
+  // voltage instead) shows no live draw.
+  FileView {
+    id: liveFile
+    path: root.liveOn ? root.powerSupplies + "/" + root.liveBattery + "/power_now" : ""
+    printErrors: false
+    onLoaded: {
+      // Some firmware gives a discharge as a negative number.
+      var microwatts = Math.abs(parseInt(String(text()).trim(), 10))
+      root.liveWatts = root.liveOn && isFinite(microwatts) ? microwatts / 1e6 : 0
+    }
+    onLoadFailed: root.liveWatts = 0
+  }
+
+  Timer {
+    interval: 2000
+    running: root.liveOn
+    repeat: true
+    onTriggered: liveFile.reload()
   }
 
   // A resume is the one moment a sample is worth more than usual: the charge

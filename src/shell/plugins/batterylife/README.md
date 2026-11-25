@@ -124,6 +124,8 @@ nova battery set <key> <value>    change one
 nova battery forget <date|all>    delete recorded history
 
 nova battery indicator on|off     show or hide the bar entry
+nova battery live on|off          the draw as the battery reads it, every
+                                  two seconds on battery, beside it
 nova battery sample [--force]     record one reading (the shell runs it)
 nova battery version
 ```
@@ -186,6 +188,19 @@ keeps nothing back.
 suspend from a sample it simply missed. Too low and a busy moment that
 delayed a sample looks like time the machine was off; too high and a short
 nap counts as runtime. Five minutes is five missed samples.
+
+## Live draw
+
+`nova battery live on` puts the battery's own reading of the draw beside the
+bar entry's readout, after a bolt, read from its `power_now` every two
+seconds while on battery; `off` takes it away. It is for watching what a
+change costs as it happens, while the readout's watts are the last minutes'
+average. Plugged in it shows nothing: the battery's reading is then the
+charge going in, not the computer's draw. It is off unless asked for, as a
+number that moves every two seconds is a tool rather than something to live
+with, and its read and the bar's redraw every two seconds cost a little
+power themselves. A battery that reports current and voltage instead of
+power shows none.
 
 ## What is stored
 

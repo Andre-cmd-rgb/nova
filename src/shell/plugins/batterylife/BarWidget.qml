@@ -46,6 +46,21 @@ Panel {
     holder: battery
   }
 
+  // `nova battery live on`: the battery's own reading of the draw beside the
+  // readout, every two seconds while on battery (the service's liveDraw),
+  // for watching what a change costs. Off unless asked for.
+  readonly property bool live: {
+    var value = setting("live", false)
+    return value === true || value === "true" || value === 1 || value === "1"
+  }
+
+  ServiceHold {
+    service: battery.indicator && battery.live && battery.sampler && battery.sampler.liveDraw ? battery.sampler.liveDraw : null
+    holder: battery
+  }
+
+  readonly property real liveWatts: live && sampler && sampler.liveWatts !== undefined ? Number(sampler.liveWatts) : 0
+
   // Named `info`, not `data`, and `chargeState`, not `state`: both of those
   // are properties QQuickItem already has. `data` is its *default* property —
   // the one an item's children are assigned to — so shadowing it with a var
@@ -407,6 +422,18 @@ Panel {
         visible: battery.barText !== ""
         text: battery.barText
         color: battery.low ? battery.urgent : battery.textColour
+        font.family: battery.fontFamily
+        font.pixelSize: Style.font.bodySmall
+        renderType: Text.NativeRendering
+      }
+
+      // The live draw, after a bolt: the readout's watts, if it shows them,
+      // are the last minutes' average.
+      Text {
+        anchors.verticalCenter: parent.verticalCenter
+        visible: battery.liveWatts > 0
+        text: "󱐋" + battery.formatWatts(battery.liveWatts)
+        color: battery.textColour
         font.family: battery.fontFamily
         font.pixelSize: Style.font.bodySmall
         renderType: Text.NativeRendering

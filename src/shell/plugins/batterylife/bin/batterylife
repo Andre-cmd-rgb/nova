@@ -1212,6 +1212,21 @@ cmd_indicator() {
   esac
 }
 
+# The battery's own reading of the draw beside the bar entry's readout, every
+# two seconds while on battery: a measuring tool, so off unless asked for.
+cmd_live() {
+  local state=${1:-}
+  have nova || die "the nova CLI is required"
+  case $state in
+  on | off)
+    nova bar set "$PLUGIN_ID" live "$([[ $state == on ]] && echo true || echo false)" --json >/dev/null ||
+      die "could not update the bar entry — is the plugin enabled?"
+    echo "Live draw $state."
+    ;;
+  *) die "usage: batterylife live on|off" ;;
+  esac
+}
+
 cmd_version() {
   local self plugin_dir version=""
   self=$(readlink -f -- "${BASH_SOURCE[0]}" 2>/dev/null) || self=""
@@ -1241,6 +1256,8 @@ Usage:
   nova battery forget <date|all>    delete recorded history
 
   nova battery indicator on|off       show or hide the bar entry
+  nova battery live on|off            the draw as the battery reads it, every
+                                      two seconds on battery, beside it
   nova battery sample [--force]       record one reading (used by the shell)
   nova battery version
 
@@ -1273,6 +1290,7 @@ set) cmd_set "$@" ;;
 forget) cmd_forget "$@" ;;
 prune) prune_history ;;
 indicator) cmd_indicator "$@" ;;
+live) cmd_live "$@" ;;
 version | --version | -V) cmd_version ;;
 -h | --help | help) usage ;;
 *) die "unknown command: $command — try: nova battery --help" ;;

@@ -8,7 +8,8 @@ import Quickshell.Io
 // Battery Life's power profiles: the plugin's service, the real Service.qml,
 // reads none while nothing holds it, then once for both copies of the real
 // BarWidget.qml, as on two screens, which hold it; a profile chosen on either
-// is set once, and read once after.
+// is set once, and read once after. Then the live draw, held by the entries
+// that have it on and shown by them alone.
 // The service runs its helper beside its own file, so the test copies both
 // files into the scratch home, next to a stub that only notes its calls.
 ShellRoot {
@@ -176,6 +177,25 @@ ShellRoot {
 
   function chosen() {
     check("set once, and read once after", calls().slice(1), ["nova-power-profile set performance", "nova-power-profile list --active-state"])
+    live()
+  }
+
+  // The live draw (batterylife-live-test reads it): held by the entries with
+  // live on, and shown by those alone. Nothing here is read; the reading is
+  // given.
+  function live() {
+    check("live off: none holds the live draw", service.liveDraw.holds, 0)
+    copies[0].settings = { live: true }
+    check("live on, as nova bar set writes it with --json: held", service.liveDraw.holds, 1)
+    copies[1].settings = { live: "true" }
+    check("on a second, as a string: held by both", service.liveDraw.holds, 2)
+    service.liveWatts = 12.5
+    check("both show the reading", copies.map(copy => copy.liveWatts), [12.5, 12.5])
+    copies[1].settings = { live: false }
+    check("off on one: held by the other alone", service.liveDraw.holds, 1)
+    check("and shown by it alone", copies.map(copy => copy.liveWatts), [12.5, 0])
+    copies[0].settings = { live: true, indicator: false }
+    check("an entry hidden lets go", service.liveDraw.holds, 0)
     finish()
   }
 }
