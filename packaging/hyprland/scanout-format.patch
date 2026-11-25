@@ -26,21 +26,22 @@ commit that enters the scanout fails; the render resources (resources())
 keep theirs. So does the swapchain on a graphics card's own display, where
 the scanout shows the window's buffer itself, and the frame drawn after a
 scanout goes to buffers that already hold a frame. Elsewhere the swapchain
-still takes the format being committed (updateSwapchain): a second card's
-display shows a copy that aquamarine makes in the swapchain's format (its
-mgpu blit), which would otherwise differ from the state's in every frame
-and be a modeset each, and the Wayland backend makes the swapchain again in
-each commit's format itself. There, where the format is set back, the
-swapchain is made again in it before the next frame is drawn, as upstream's
-98b642e1 ("update swapchain when leaving DS to avoid short flickers") does
-on leaving. ensureBufferPresent() checks the buffer against the format
+still takes the format being committed (updateSwapchain), as before: a
+second card's display may show a copy that aquamarine makes in the
+swapchain's format (its mgpu blit), which would otherwise differ from the
+state's in every frame and be a modeset each, and the Wayland backend makes
+the swapchain again in each commit's format itself. There, where the format
+is set back, the swapchain is made again in it before the next frame is
+drawn, as upstream's 98b642e1 ("update swapchain when leaving DS to avoid
+short flickers") does on leaving, and the whole monitor is damaged, so that
+its new buffers are drawn whole. ensureBufferPresent() checks the buffer against the format
 being committed, which is m_drmFormat except for a scanout's commits. The
 format is set back only when it differs: aquamarine counts any format set,
 the same one too, as a modeset. (m_prevDrmFormat is no longer read; it is
 left in the header for the sake of plugins built against it.)
 
 diff --git a/src/output/Monitor.cpp b/src/output/Monitor.cpp
-index 7775fca..86c6c44 100644
+index 7775fca..e60f093 100644
 --- a/src/output/Monitor.cpp
 +++ b/src/output/Monitor.cpp
 @@ -2039,16 +2039,19 @@ bool CMonitor::attemptDirectScanout() {
@@ -69,7 +70,7 @@ index 7775fca..86c6c44 100644
      const auto  previousBuffer           = m_output->state->state().buffer;
      const auto  previousPresentationMode = m_output->state->state().presentationMode;
      bool        scanoutCommitted         = false;
-@@ -2056,18 +2059,19 @@ bool CMonitor::attemptDirectScanout() {
+@@ -2056,18 +2059,23 @@ bool CMonitor::attemptDirectScanout() {
          if (scanoutCommitted)
              return;
  
@@ -81,8 +82,12 @@ index 7775fca..86c6c44 100644
          m_output->state->setBuffer(previousBuffer);
          m_output->state->setPresentationMode(previousPresentationMode);
          m_output->state->resetExplicitFences();
-+        // where the test made the swapchain in the scanout's format
++        // where the test made the swapchain in the scanout's format, back in
++        // the monitor's, and its new buffers, never drawn into, drawn whole
++        const auto SWAPCHAIN_FORMAT = m_output->swapchain->currentOptions().format;
 +        m_state.updateSwapchain();
++        if (m_output->swapchain->currentOptions().format != SWAPCHAIN_FORMAT)
++            m_damage.damageEntire();
      }};
  
 -    const bool  NEEDS_TEST = !m_lastScanout || m_drmFormat != params.format; // do not retest while it's active
@@ -95,7 +100,7 @@ index 7775fca..86c6c44 100644
  
      m_output->state->setBuffer(PBUFFER);
      LOG(Log::TRACE, "attemptDirectScanout: setting presentation mode");
-@@ -2146,11 +2150,15 @@ void CMonitor::handleDSleave() {
+@@ -2146,11 +2154,15 @@ void CMonitor::handleDSleave() {
      m_previousFSWindow.reset(); // recalc fs settings
      m_directScanoutIsActive = false;
  
@@ -115,7 +120,7 @@ index 7775fca..86c6c44 100644
      m_blurFBDirty = true;
      m_damage.damageEntire();
  }
-@@ -2590,7 +2598,7 @@ void CMonitorState::ensureBufferPresent() {
+@@ -2590,7 +2602,7 @@ void CMonitorState::ensureBufferPresent() {
      }
  
      if (STATE.buffer) {
@@ -124,17 +129,17 @@ index 7775fca..86c6c44 100644
              return;
      }
  
-@@ -2637,11 +2645,21 @@ bool CMonitorState::updateSwapchain() {
+@@ -2637,11 +2649,21 @@ bool CMonitorState::updateSwapchain() {
          return true;
      }
  
 -    if (OPTIONS.format == m_owner->m_drmFormat && OPTIONS.scanout && OPTIONS.length == 3 && OPTIONS.size == MODE->pixelSize)
-+    // On a graphics card's own display a scanout shows the window's buffer
-+    // itself, and the swapchain keeps the format Hyprland draws in. A second
-+    // card's display shows a copy that aquamarine makes in the swapchain's
-+    // format, and the Wayland backend makes the swapchain again in each
-+    // commit's: there the swapchain takes the format being committed, a
-+    // scanout's too.
++    // On a DRM display of the card Hyprland draws with, a scanout shows the
++    // window's buffer itself, and the swapchain keeps the format Hyprland
++    // draws in. Elsewhere it takes the format being committed, a scanout's
++    // too, as before: a second card's display may show a copy that aquamarine
++    // makes in the swapchain's format, and the Wayland backend makes the
++    // swapchain again in each commit's.
 +    const auto BACKEND = m_owner->m_output->getBackend();
 +    const bool OWN     = BACKEND && BACKEND->type() == Aquamarine::AQ_BACKEND_DRM && BACKEND->getPrimary().expired();
 +    const auto FORMAT  = OWN || STATE.drmFormat == DRM_FORMAT_INVALID ? m_owner->m_drmFormat : STATE.drmFormat;
@@ -148,7 +153,7 @@ index 7775fca..86c6c44 100644
      options.scanout = true;
      options.length  = 3;
      options.size    = MODE->pixelSize;
-@@ -2730,7 +2748,8 @@ PImageDescription CMonitor::workBufferImageDescription() {
+@@ -2730,7 +2752,8 @@ PImageDescription CMonitor::workBufferImageDescription() {
  }
  
  WP<CMonitorResources> CMonitor::resources() {
