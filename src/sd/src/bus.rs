@@ -581,7 +581,10 @@ impl Bus {
     }
 
     /// How long poll() may wait before sd-bus has something to do of its own
-    /// (a call's answer that is late); none for as long as it likes.
+    /// (a call's answer that is late); none for as long as it likes. It is
+    /// zero while messages read during a call wait in sd-bus's queue, which
+    /// the descriptor no longer shows: call dispatch() after every poll()
+    /// that used it, ready or not, or poll() returns at once forever.
     pub fn timeout(&self) -> Option<Duration> {
         let mut usec = u64::MAX;
         // SAFETY: a live bus and a valid pointer.

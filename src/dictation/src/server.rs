@@ -469,7 +469,8 @@ impl Server {
             match what {
                 What::Listener => self.accept(),
                 What::Engine => self.answers(),
-                What::Bus => self.bus()?,
+                // Processed below, ready or not.
+                What::Bus => {}
                 What::Pressure => {
                     if self.session.is_none() && self.loaded {
                         eprintln!("nova-dictationd: memory is short, the model is unloaded");
@@ -480,6 +481,11 @@ impl Server {
                 What::Conn(id) => self.heard_from(id),
             }
         }
+        // After every wait, not only when its socket has more: sd-bus keeps
+        // what came while a call waited for its answer, and its timeout says
+        // "now" until that is processed, so poll() would return at once for
+        // as long as the daemon runs.
+        self.bus()?;
         // pw-record that would not end is ended.
         if let Some(s) = &mut self.session {
             if s.recorder

@@ -14,6 +14,8 @@ use std::time::{Duration, Instant};
 
 use nova_dictation::engine::{Ear, Token, RATE};
 use nova_dictation::server::{Config, Server, MOST_CONNECTIONS, QUIET};
+use nova_dictation::system::System;
+use nova_sd::Bus;
 
 /// Hears each stretch of sound as a word, by its length (a second is
 /// "Hello", less is "world"), with a full stop after the last.
@@ -637,4 +639,55 @@ fn with_nothing_loaded_it_does_not_stay() {
     drop(status);
     assert!(daemon.ended_within(Duration::from_secs(5)).is_some());
     assert_eq!(daemon.loads.load(Ordering::Relaxed), 0);
+}
+
+/// This thread's CPU time so far, in clock ticks (utime and stime).
+fn thread_ticks() -> u64 {
+    let stat = std::fs::read_to_string("/proc/thread-self/stat").unwrap();
+    let after = &stat[stat.rfind(')').unwrap() + 2..];
+    let fields: Vec<&str> = after.split(' ').collect();
+    fields[11].parse::<u64>().unwrap() + fields[12].parse::<u64>().unwrap()
+}
+
+/// With the system bus, an idle daemon sleeps until its time is up. sd-bus
+/// keeps the messages that come while a call waits for its answer (the
+/// bus's NameAcquired, while the match on logind's PrepareForSleep is
+/// added), and asks to be processed at once until they are: a daemon that
+/// processed the bus only when its socket had more to read spun a core for
+/// as long as it ran, two minutes after every dictation.
+#[test]
+fn an_idle_daemon_with_the_system_bus_waits_without_spinning() {
+    let Some(bus) = nova_sd::testing::PrivateBus::start() else {
+        return;
+    };
+    let address = bus.address.clone();
+    let dir = nova_sd::testing::scratch("dictation-bus");
+    let listener = UnixListener::bind(dir.join("dictation.sock")).unwrap();
+    let server = thread::spawn(move || {
+        let system = System::on(Bus::connect(&address).unwrap()).unwrap();
+        let config = Config {
+            model: dir.join("model.bin"),
+            engine: true,
+            recorder: vec!["true".into()],
+            runtime: dir.join("run/nova/dictation"),
+            vocab: dir.join("vocab.toml"),
+            supplies: dir.join("supplies"),
+            idle: Duration::from_secs(30),
+            look_threads: 1,
+            last_threads: 1,
+            system: Some(system),
+            pressure: None,
+        };
+        let load: Box<dyn FnMut() -> Result<Box<dyn Ear>, String> + Send> =
+            Box::new(|| Ok(Box::new(Tones) as Box<dyn Ear>));
+        let (ticks, started) = (thread_ticks(), Instant::now());
+        let ended = Server::new(config, listener, load).unwrap().run();
+        (ended, started.elapsed(), thread_ticks() - ticks)
+    });
+    let (ended, waited, ticks) = server.join().unwrap();
+    assert_eq!(ended, Ok(()));
+    // Nothing loaded, it stays two seconds; a core spun for them is 200 ticks.
+    assert!(waited >= Duration::from_secs(1), "it left after {waited:?}");
+    assert!(ticks < 20, "{ticks} ticks of CPU in {waited:?} of waiting");
+    drop(bus);
 }
