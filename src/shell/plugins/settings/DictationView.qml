@@ -175,7 +175,7 @@ Column {
       visible: root.ready
       label: "In memory"
       detail: root.running
-        ? (root.memory > 0 ? Math.round(root.memory / 1e6) + " MB, " : "") + "until two minutes after the last dictation"
+        ? (root.memory > 0 ? Math.round(root.memory / 1e6) + " MB, " : "") + "while you dictate"
         : "No; it loads as the next dictation starts"
     }
   }

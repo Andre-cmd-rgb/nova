@@ -39,10 +39,11 @@ use nova_dictation::vocab::Vocab;
 
 /// The model `nova dictation setup` downloads, where it puts it.
 const MODEL: &str = "nova-dictation/ggml-parakeet-tdt-0.6b-v3-q8_0.bin";
-/// How long the model stays loaded after the last dictation. Its load (a
-/// tenth of a second, here) happens while the first words are said, so
-/// keeping it longer buys little, and it is 700 MB of memory.
-const IDLE: Duration = Duration::from_secs(120);
+/// How long the model stays loaded after the last dictation: not at all. Its
+/// load (0.3 to 0.4 s on a ThinkPad P1 Gen 4i, the model in the page cache)
+/// happens while the first words are said, so keeping it buys little, and it
+/// is 700 MB of memory.
+const IDLE: Duration = Duration::ZERO;
 
 fn fail(e: impl std::fmt::Display) -> ! {
     eprintln!("nova-dictationd: {e}");

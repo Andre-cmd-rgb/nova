@@ -103,7 +103,7 @@ Your calendar is a file, `~/.local/share/nova/calendar/calendar.ics`. More in th
 Hold Super+D and speak; the words are pasted where the cursor is when you let go. A tap instead listens until the next press, up to ten minutes. Esc cancels until the words are pasted.
 
 - It runs on your computer's CPU, with NVIDIA's Parakeet model, in 25 European languages. Nothing you say leaves it.
-- The speech model, 669 MB, is downloaded once: the first Super+D offers it, the next downloads it. It stays in memory (700 to 800 MB) for two minutes after you dictate.
+- The speech model, 669 MB, is downloaded once: the first Super+D offers it, the next downloads it. It is in memory (700 to 800 MB) only while you dictate: it loads as you start speaking, in under half a second, and goes once the words are pasted.
 - Fillers ("uh", "um") are left out, a stumbled word is written once, and "scratch that" takes back the words since the last comma or full stop.
 - The words stay on the clipboard in place of what it held, but out of its history; `nova dictation last` prints them again.
 - Words it writes another way go in your spellings (`nova dictation vocab`), a line each: `"hyper land" = "Hyprland"`.

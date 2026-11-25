@@ -568,6 +568,18 @@ fn the_model_is_unloaded_and_the_process_gone_once_unused() {
     assert!(took < Duration::from_secs(2), "{took:?}");
 }
 
+// nova-dictationd's own: no time at all after the last dictation.
+#[test]
+fn with_no_time_to_stay_the_process_ends_as_the_words_are_out() {
+    let mut daemon = Daemon::start(Setup {
+        idle: Duration::ZERO,
+        ..Setup::default()
+    });
+    assert!(daemon.connect().dictate().unwrap().contains("Hello world."));
+    let took = daemon.ended_within(Duration::from_secs(5)).expect("gone");
+    assert!(took < Duration::from_millis(500), "{took:?}");
+}
+
 // A connection is for a dictation: one that holds none (silent, or done
 // with its status) is closed after a few seconds, one that says what the
 // daemon does not know at once, so that none keeps the model loaded, nor
@@ -654,7 +666,7 @@ fn thread_ticks() -> u64 {
 /// bus's NameAcquired, while the match on logind's PrepareForSleep is
 /// added), and asks to be processed at once until they are: a daemon that
 /// processed the bus only when its socket had more to read spun a core for
-/// as long as it ran, two minutes after every dictation.
+/// as long as it ran, which was two minutes after every dictation.
 #[test]
 fn an_idle_daemon_with_the_system_bus_waits_without_spinning() {
     let Some(bus) = nova_sd::testing::PrivateBus::start() else {

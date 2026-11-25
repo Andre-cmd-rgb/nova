@@ -26,10 +26,10 @@
 //! paste that went to the wrong window is never lost.
 //!
 //! The model is about 700 MB of memory, held only while it is of use: the
-//! process ends two minutes after the last dictation, at once when the
-//! computer is about to sleep or memory runs short, and systemd starts it
-//! again at the next (nova-dictationd.socket). The load, a tenth of a second
-//! or so, happens while the first words are said.
+//! process ends once the last dictation's words are out (or <idle> after
+//! them, Config), at once when the computer is about to sleep or memory runs
+//! short, and systemd starts it again at the next (nova-dictationd.socket).
+//! The load, 0.3 to 0.4 s, happens while the first words are said.
 
 use std::io::{self, Read, Write};
 use std::os::fd::{AsRawFd, RawFd};
@@ -403,7 +403,9 @@ impl Server {
                 };
                 let left = limit.saturating_sub(self.idle_since.elapsed());
                 if left.is_zero() {
-                    if self.loaded {
+                    if self.loaded && limit.is_zero() {
+                        eprintln!("nova-dictationd: the dictation is over, the model is unloaded");
+                    } else if self.loaded {
                         eprintln!(
                             "nova-dictationd: unused for {} s, the model is unloaded",
                             limit.as_secs()
