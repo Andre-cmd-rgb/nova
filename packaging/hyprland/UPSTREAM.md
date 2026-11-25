@@ -1,6 +1,6 @@
 # Nova's Hyprland patches, offered to Hyprland
 
-Each patch here as a pull request to hyprwm/Hyprland, for Andre to read, change and post himself: `xwayland-scale.patch` first, then `release-bind.patch` ([below](#release-binds-whose-modifier-is-let-go-first)), `xwayland-emulated-modes.patch` ([below](#x11-games-fullscreen-at-the-resolution-they-set)) `xwayland-relative-motion.patch` ([below](#a-pointer-motion-no-mouse-made-comes-with-a-zero-relative-motion)) `groupbar-gradient-column.patch` ([below](#group-bar-gradients-from-textures-one-pixel-wide)) and `stencil-without-depth.patch` ([below](#a-stencil-texture-without-a-depth-buffer)). Nothing here has been posted.
+Each patch here as a pull request to hyprwm/Hyprland, for Andre to read, change and post himself: `xwayland-scale.patch` first, then `release-bind.patch` ([below](#release-binds-whose-modifier-is-let-go-first)), `xwayland-emulated-modes.patch` ([below](#x11-games-fullscreen-at-the-resolution-they-set)) `xwayland-relative-motion.patch` ([below](#a-pointer-motion-no-mouse-made-comes-with-a-zero-relative-motion)) `groupbar-gradient-column.patch` ([below](#group-bar-gradients-from-textures-one-pixel-wide)) and `stencil-without-depth.patch` ([below](#a-stencil-texture-without-a-depth-buffer)), and `opaque-region-surface-size.patch` ([below](#a-window-is-opaque-when-its-opaque-region-covers-the-surface)). Nothing here has been posted.
 
 ## Before posting
 
@@ -228,3 +228,35 @@ In a nested Hyprland (a 3840x2400 output at scale 1.6, Mesa 26.3's iris on Intel
 The fallback, forced in a test build that made the stencil-only texture 0x0: the log says `Framebuffer "Monitor WAYLAND-1 blur FB": a stencil-only texture made it incomplete (FB status: 36054, GL Error: 0x0), depth and stencil from now on`, Hyprland goes on instead of aborting, it uses 455.4 MiB with blur on every layer (as v0.57.2), and its screenshots are within one level of 255 of v0.57.2's.
 
 On zink over Intel's Vulkan driver (`MESA_LOADER_DRIVER_OVERRIDE=zink`), the log says `Framebuffer stencil: depth and stencil (EGL driver zink)`, and the desktop draws as before. Other drivers were not run; they take the stock path.
+
+# A window is opaque when its opaque region covers the surface
+
+`opaque-region-surface-size.patch`, a pull request of its own. The AI policy and the rebase on main above apply to it too.
+
+## Title
+
+window: hold the opaque region against the surface size, not the buffer size
+
+## Description
+
+`CWindowPresentation::opaque()` counts a window as opaque when its texture's format has no alpha, or when the extents of the solitary surface's opaque region reach `m_current.bufferSize` (the line carries a `TODO: this is wrong`). `wl_surface.set_opaque_region` is in surface-local coordinates and `bufferSize` is in pixels, so with a buffer scale above 1, or a viewport that shrinks the buffer, the extents fall short of it: at a scale above 1, a window that draws in a format with alpha and marks all of itself opaque, as Chrome and mpv do, is not opaque.
+
+Solitary needs the fullscreen window to be opaque, and direct scanout needs solitary, so at a fractional scale a fullscreen video is composited every frame however `render:direct_scanout` is set: `hyprctl monitors` gives `solitaryBlockedBy: OPAQUE`.
+
+The region is now held against `m_current.size`, the surface's own size (the viewport's destination, or the buffer over its scale), and it must contain the whole surface, not only span it, so a region with a hole is not opaque (the old extents test took one for opaque). The X11 path and the format test are unchanged. Three other places read the same function, and now treat such a window at any scale as they already did at scale 1 or for a format without alpha: no blur behind it (`CWindow`'s `DONT_BLUR`) or behind its fade-out (`WindowFadeout`), and its surface drawn without blending when it has no rounding (`ElementRenderer`'s `CANDISABLEBLEND`). A client that marks pixels opaque that are not is drawn as if over black, as at scale 1.
+
+### Tests
+
+In a nested Hyprland (a 3840x2400 output at scale 1.6, `render:direct_scanout = 1`, Mesa's iris on Intel Tiger Lake), `hyprctl monitors -j` for a fullscreen window:
+
+| | v0.57.2 | patched |
+|---|---|---|
+| an ARGB8888 window marked opaque all over, through a viewport at the display's pixels | `solitaryBlockedBy: OPAQUE` | solitary |
+| the same at buffer scale 2 | `solitaryBlockedBy: OPAQUE` | solitary |
+| mpv 0.42 (VA-API) | `OPAQUE` | solitary (`NOTIFICATION` only while Hyprland's start notice shows) |
+| Chrome 158 (on a 1280x720 output at 1.6, the size this nested Hyprland keeps) | `OPAQUE` | solitary, `directScanoutTo` set |
+
+The first two are Nova's `tools/scanout-check`, a small Wayland client with a shared-memory buffer, so direct scanout itself stays blocked there (`SURFACE`); Chrome's dmabuf is taken for direct scanout. Chrome at a GTK `text-scaling-factor` other than 1 is solitary too, but draws a buffer a pixel or two larger than the output (its device scale is the output's times the text scale, rounded), so direct scanout stays blocked by `TRANSFORM`, as it should.
+
+On the ThinkPad P1's own panel at 1.6, with v0.57.2 (on battery, Intel Tiger Lake GT1, 30 s averages), Chrome playing YouTube fullscreen at 3840x2160, 60 fps, AV1, decoded by VA-API, kept Hyprland's render engine 61% busy (Chrome's own 24%, its video engine 31%); the same video in a window at 1280x720 kept it 9%. The power saved with the patch on that panel has not been measured yet.
+

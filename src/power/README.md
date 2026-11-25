@@ -364,7 +364,7 @@ Tried during playback and worth nothing measurable:
 - the iGPU cap at 500, 600 or 1100 MHz instead of 800 (lower drops frames and keeps the package awake longer);
 - the uncore capped at 2.0 or 1.4 GHz.
 
-So patching Hyprland's opaque check for scaled outputs is not worth carrying.
+That 0.3 W was mpv's case, whose own scaling keeps the GPU busy anyway. Chrome fullscreen at 1.6 keeps Hyprland's render engine 61% busy for the compositing alone, so Nova now carries the opaque check's fix (`packaging/hyprland/opaque-region-surface-size.patch`, fact 58 in the P1 Gen 4i notes); what it saves on the panel is to be measured with it installed.
 
 #### Chrome's Energy Saver
 

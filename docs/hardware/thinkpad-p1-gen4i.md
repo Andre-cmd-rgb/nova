@@ -26,7 +26,7 @@ a login screen.
   - the CPU's limits, the governor and the fans: 13, 16, 34-36, 50, 51, 56
   - the boot: 19-21, 24, 57
   - sleep and wake: 22, 23, 25-28, 30, 38
-  - the display, video and the browser: 31, 33, 39, 40, 43
+  - the display, video and the browser: 31, 33, 39, 40, 43, 58
   - idle power and Wi-Fi: 17, 18, 32, 54
   - measuring, and rules for the code: 11, 14, 41, 42, 47
 - [Working here](#working-here): conventions and traps
@@ -46,7 +46,7 @@ Everything ships in the `nova` package and is inert on any other computer.
 | `72-nova-dgpu-no-seat.rules` | the discrete card's node is not the seat's, so the compositor cannot take it on hotplug (fact 53) |
 | `/usr/lib/systemd/system-sleep/nova-power` | the hibernate rescan (fact 29) |
 | `/usr/share/uwsm/env.d/20-nova-thinkpad-p1-gen4i` | the compositor pin and the hidden NVIDIA EGL vendor and Vulkan ICD (facts 1-3) |
-| `default/hypr/hardware/thinkpad-p1-gen4i.lua` | VA-API and GLX on the iGPU, direct scanout (fact 31) |
+| `default/hypr/hardware/thinkpad-p1-gen4i.lua` | VA-API and GLX on the iGPU, direct scanout (facts 31, 58) |
 | `data/hardware/thinkpad-p1-gen4i/etc/` | copied into `/etc` by `nova-hw-apply` from a pacman hook: `modprobe.d/nova-hw-thinkpad-fan.conf` (fan control), `modprobe.d/nova-hw-nvidia-fbdev.conf` (`nvidia-drm fbdev=0`), `modprobe.d/nova-hw-btusb.conf` (Bluetooth autosuspend off on AC, fact 54), `modprobe.d/nova-hw-xe.conf` (`blacklist xe`, fact 49), `NetworkManager/conf.d/nova-hw-wifi-powersave.conf` (NetworkManager's hands off the Wi-Fi power-save flag) and `limine-entry-tool.d/80-nova-hw.conf` (`rtc_cmos.use_acpi_alarm=1`); the `modprobe.d` and `limine-entry-tool.d` files take effect at the restart after the update that brings them, as every update of `nova` builds the boot entries again after `nova-hw-apply` |
 | `/usr/lib/systemd/{logind,sleep}.conf.d/10-nova.conf` | suspend-then-hibernate on the lid, never hibernating on AC (facts 26, 30, 38), for every Nova machine |
 | `nova-power-profile` | the battery's power mode (fact 4): every unplug starts in saver, a mode chosen lasts until the next plug-in; plugged in, always performance |
@@ -470,7 +470,9 @@ type is `game`; a video is tagged `video` and would never qualify. Hyprland
 drops back to compositing on its own the moment anything must be drawn over the
 fullscreen surface — a notification, the bar, a screencopy client — so there is
 no correctness cost to leaving it on. It is set in Nova's Hyprland module for
-this model, `default/hypr/hardware/thinkpad-p1-gen4i.lua`.
+this model, `default/hypr/hardware/thinkpad-p1-gen4i.lua`. *(Right that it
+has to be on, wrong that this was enough: at the panel's scale of 1.6 it never
+engaged, fact 58.)*
 
 Decode itself was re-verified rather than trusted, because there is no `vainfo`
 on this machine: a ctypes probe on `libva.so.2` + `libva-drm.so.2`
@@ -1182,6 +1184,54 @@ nouveau anyway: `modconf` carries the same blacklist into the image. An
 install gets the small image at the update that brings the hook: the hook is
 a file the initramfs' pacman hook watches, and that hook builds every
 kernel's image again for it (as it does in every update of `nova`).
+
+**58. Direct scanout never engaged, and the reason was in Hyprland.** On
+2026-11-25, a YouTube video in Chrome drew about 10 W over an 8 W idle. Fact
+31's setting was on, and `hyprctl monitors -j` gave the fullscreen video
+`solitaryBlockedBy: OPAQUE`: Hyprland did not take Chrome's window for
+opaque, so it composited every frame. Measured on battery in saver (`light`),
+backlight 20%, a throwaway Chrome profile with Nova's flags, Big Buck Bunny
+at 1280x720, 60 fps, AV1, muted, with a coding agent running (11.3 W with no
+Chrome), 30-40 s each:
+
+| | battery | Hyprland render engine | Chrome render / video | iGPU in RC6, average clock |
+|---|---|---|---|---|
+| windowed, playing | 13.7 W | 9.6% | 7% / 6% | 72%, 82 MHz |
+| fullscreen, playing | 16.3 W | 59% | 21% / 4% | 16%, 690 MHz |
+| paused | 12.1 W | 0.4% | 0 / 0 | 98%, 14 MHz |
+| fullscreen, 3840x2160 forced | 18.0 W | 61% | 24% / 31% | |
+
+Decode is not the problem: Chrome reports `VaapiVideoDecoder` with
+`kIsPlatformVideoDecoder` true (CDP's `Media` domain), and the video engine
+does it (`drm-engine-video` in its DRM fdinfo). Fullscreen adds Hyprland
+drawing a 3840x2400 frame 60 times a second, the largest GPU load, and
+Chrome's own composite of its frame, which triples. Sound adds about 0.7 W
+(PipeWire with the speaker tuning, `pw-play` of silence).
+
+Why not opaque: `CWindowPresentation::opaque()` held the window's opaque
+region, which is in the surface's own coordinates (2400x1500 here), against
+the buffer's size in pixels (3840x2400). At any scale above 1 a window counts
+as opaque only if its pixel format has no alpha, and Chrome and mpv draw in
+ARGB8888 with all of the window marked opaque (a viewport that enlarges a
+smaller buffer passed). mpv fullscreen was refused the same way. `opaque-region-surface-size.patch` (packaging/hyprland) holds
+the region against the surface's size; `tools/scanout-check` shows the
+refusal on a stock build and checks it is gone on a patched one. In a nested
+Hyprland, Chrome fullscreen at the default text size was then solitary and
+taken for direct scanout. What that saves on this panel is not measured yet:
+the earlier figure, for mpv at scale 1, the only way past the check then, was
+0.3 W (src/power/README.md, "What a page costs"), with mpv's own scaling
+keeping the GPU busy.
+
+A second thing stands between Chrome and the display. At a GTK
+`text-scaling-factor` other than 1 (Nova's `nova display text-size`; 1.0909
+here, for 13 px), Chrome on Wayland zooms its whole window by that factor:
+its device scale is 1.75 instead of the display's 1.6 (`devicePixelRatio`).
+In fullscreen it then draws 3842x2401 pixels, shown at 2401x1500 through a
+viewport (`WAYLAND_DEBUG=1`), not the panel's 3840x2400, and Hyprland
+scans out only a buffer of the display's own size. So at that text size
+Chrome's fullscreen video is still composited, patch or no patch. YouTube
+also asks for 3840x2160 in fullscreen (`getStatsForNerds()`'s optimal
+format), as it would on Windows.
 
 ## Working here
 

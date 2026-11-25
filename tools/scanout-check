@@ -1,0 +1,183 @@
+#!/bin/bash
+# scanout-check: a fullscreen window drawn with alpha and marked opaque is
+# solitary (direct scanout may take it) on a display at a fractional scale,
+# checked in a nested Hyprland at the ThinkPad P1's panel and scale.
+#
+#   tools/scanout-check [--hyprland <binary>] [--keep <dir>]
+#
+# --hyprland is the Hyprland to check, the one on PATH unless it names
+# another (a new build of packaging/hyprland). --keep keeps the logs in a
+# folder.
+#
+# Chrome and mpv draw in ARGB8888 and mark all of the window opaque with
+# wl_surface.set_opaque_region. Hyprland sends a fullscreen window straight
+# to the display only if it is solitary, and solitary needs it opaque; a
+# Hyprland that holds the opaque region against the buffer's size in pixels
+# rather than the window's own size never finds such a window opaque at a
+# scale above 1, so every frame of a fullscreen video is composited again
+# (opaque-region-surface-size.patch). The window here is drawn the two ways
+# a client of a scale above 1 draws (tools/scanout-check.c): through a
+# viewport at the display's own pixels, and at buffer scale 2. Each must be
+# solitary, with nothing in `solitaryBlockedBy`. Direct scanout itself is not
+# expected here: the window's buffer is shared memory, which no display
+# controller reads, and the nested Hyprland's display is another
+# compositor's window; `directScanoutBlockedBy` is printed as information.
+#
+# Like tools/xwayland-game-check, Hyprland is a window of a headless labwc,
+# in a home, runtime folder and D-Bus session of its own (one that starts no
+# services); labwc and wlr-randr must be on PATH. It needs cc, pkg-config,
+# wayland-scanner and wayland-protocols to build the window.
+
+set -euo pipefail
+
+usage() { sed -n '2,/^$/s/^# \{0,1\}//p' "$0"; }
+
+here=$(cd "$(dirname "$0")" && pwd)
+hyprland=Hyprland keep=''
+while (($# > 0)); do
+  case $1 in
+    --hyprland) hyprland=${2:?}; shift 2 ;;
+    --keep) keep=${2:?}; shift 2 ;;
+    -h | --help) usage; exit 0 ;;
+    *) usage >&2; exit 2 ;;
+  esac
+done
+hyprland=$(command -v "$hyprland") || { echo "scanout-check: no Hyprland $hyprland" >&2; exit 1; }
+for tool in labwc wlr-randr hyprctl dbus-run-session jq cc pkg-config wayland-scanner; do
+  command -v "$tool" >/dev/null || { echo "scanout-check: needs $tool" >&2; exit 1; }
+done
+protocols=$(pkg-config --variable=pkgdatadir wayland-protocols)
+
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+mkdir -p "$work/home/.config/hypr" "$work/home/.config/labwc" "$work/run" "$work/bin" "$work/out" "$work/build"
+chmod 700 "$work/run"
+
+for xml in stable/xdg-shell/xdg-shell stable/viewporter/viewporter staging/fractional-scale/fractional-scale-v1; do
+  name=${xml##*/}
+  wayland-scanner client-header "$protocols/$xml.xml" "$work/build/$name-client-protocol.h"
+  wayland-scanner private-code "$protocols/$xml.xml" "$work/build/$name-protocol.c"
+done
+# shellcheck disable=SC2046 # pkg-config's flags are words
+cc -O2 -Wall -I"$work/build" -o "$work/bin/scanout-check-window" "$here/scanout-check.c" "$work/build"/*-protocol.c \
+  $(pkg-config --cflags --libs wayland-client)
+
+# What the session must not reach: the computer's own session and system.
+# lspci is among them: Hyprland lists the graphics cards with it as it
+# starts, which wakes one that sleeps.
+for stub in lspci systemctl dbus-update-activation-environment loginctl; do
+  printf '#!/bin/sh\nexit 0\n' >"$work/bin/$stub"
+  chmod +x "$work/bin/$stub"
+done
+
+# A session bus that starts nothing.
+cat >"$work/bus.conf" <<'EOF'
+<!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-Bus Bus Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd">
+<busconfig>
+  <type>session</type>
+  <listen>unix:tmpdir=/tmp</listen>
+  <auth>EXTERNAL</auth>
+  <policy context="default">
+    <allow send_destination="*" eavesdrop="true"/>
+    <allow eavesdrop="true"/>
+    <allow own="*"/>
+  </policy>
+</busconfig>
+EOF
+
+cat >"$work/home/.config/labwc/rc.xml" <<'EOF'
+<?xml version="1.0"?>
+<labwc_config>
+  <windowRules>
+    <windowRule identifier="*" serverDecoration="no">
+      <action name="ToggleFullscreen" />
+    </windowRule>
+  </windowRules>
+</labwc_config>
+EOF
+
+# The P1's scale, and direct scanout on as its module sets it
+# (data/hypr/hardware/thinkpad-p1-gen4i.lua).
+cat >"$work/home/.config/hypr/hyprland.lua" <<'EOF'
+hl.monitor({ output = "WAYLAND-1", mode = "preferred", position = "0x0", scale = 1.6 })
+hl.config({
+  render = { direct_scanout = 1 },
+  animations = { enabled = false },
+  xwayland = { enabled = false },
+  ecosystem = { no_update_news = true, no_donation_nag = true },
+  misc = { disable_hyprland_logo = true, disable_splash_rendering = true },
+})
+EOF
+
+session() {
+  set -euo pipefail
+  labwc='' hyprland_pid='' window=''
+  trap 'kill $window $hyprland_pid 2>/dev/null; sleep 0.5; kill $labwc 2>/dev/null; wait 2>/dev/null' EXIT
+  WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 labwc >"$WORK/out/labwc.log" 2>&1 &
+  labwc=$!
+  local outer='' inner='' lock='' i mode state failed=0
+  for ((i = 0; i < 100; i++)); do
+    outer=$(find "$XDG_RUNTIME_DIR" -maxdepth 1 -type s -name 'wayland-*' -printf '%f\n' | sed -n 1p)
+    [[ -z $outer ]] || break
+    sleep 0.1
+  done
+  [[ -n $outer ]] || { echo "labwc did not start" >&2; return 1; }
+  WAYLAND_DISPLAY=$outer wlr-randr --output HEADLESS-1 --custom-mode 3840x2400
+
+  WAYLAND_DISPLAY=$outer "$HYPRLAND" --config "$HOME/.config/hypr/hyprland.lua" >"$WORK/out/hyprland.log" 2>&1 &
+  for ((i = 0; i < 150; i++)); do
+    lock=$(find "$XDG_RUNTIME_DIR/hypr" -mindepth 2 -maxdepth 2 -name hyprland.lock 2>/dev/null | head -1 || true)
+    [[ -z $lock ]] || { read -r hyprland_pid && read -r inner; } <"$lock" || true
+    [[ -z $inner ]] || break
+    sleep 0.1
+  done
+  [[ -n $inner ]] || { echo "Hyprland did not start" >&2; tail -20 "$WORK/out/hyprland.log" >&2; return 1; }
+  HYPRLAND_INSTANCE_SIGNATURE=$(basename "$(dirname "$lock")")
+  export HYPRLAND_INSTANCE_SIGNATURE WAYLAND_DISPLAY=$inner
+
+  for mode in viewport scale; do
+    scanout-check-window "$mode" >"$WORK/out/window-$mode.log" 2>&1 &
+    window=$!
+    # The window's buffer at the display's scale, not its first one at scale
+    # 1 (tools/scanout-check.c): a buffer larger than the window.
+    for ((i = 0; i < 50; i++)); do
+      sleep 0.2
+      [[ $(sed -n '$p' "$WORK/out/window-$mode.log") =~ ^buffer\ ([0-9]+)x[0-9]+\ for\ a\ window\ of\ ([0-9]+)x ]] &&
+        ((BASH_REMATCH[1] > BASH_REMATCH[2])) && break
+    done
+    state=''
+    # Hyprland's own notice at the start (NOTIFICATION) blocks it for its
+    # first seconds.
+    for ((i = 0; i < 100; i++)); do
+      sleep 0.2
+      state=$(hyprctl monitors -j | jq -c '.[0] | {solitary, solitaryBlockedBy, directScanoutBlockedBy}')
+      [[ $(jq -r .solitary <<<"$state") == 0 ]] || break
+    done
+    if [[ $(jq -r .solitary <<<"$state") != 0 && $(jq -r '(.solitaryBlockedBy // []) | map(select(. != "NONE")) | length' <<<"$state") == 0 ]]; then
+      echo "ok    $mode: solitary ($(sed -n '$p' "$WORK/out/window-$mode.log")); direct scanout blocked by $(jq -r '(.directScanoutBlockedBy // ["nothing"]) | join(", ")' <<<"$state"), as expected here"
+    else
+      echo "FAIL  $mode: not solitary, blocked by $(jq -r '(.solitaryBlockedBy // []) | join(", ")' <<<"$state") ($(sed -n '$p' "$WORK/out/window-$mode.log"))"
+      failed=1
+    fi
+    kill "$window"
+    wait "$window" 2>/dev/null || true
+    window=''
+    sleep 0.5
+  done
+  return "$failed"
+}
+
+renderer=()
+for name in WLR_RENDERER WLR_RENDER_DRM_DEVICE LD_LIBRARY_PATH __EGL_VENDOR_LIBRARY_FILENAMES; do
+  [[ -z ${!name:-} ]] || renderer+=("$name=${!name}")
+done
+status=0
+env -i HOME="$work/home" XDG_RUNTIME_DIR="$work/run" LANG=C.UTF-8 PATH="$work/bin:$PATH" GIO_USE_VFS=local GSETTINGS_BACKEND=memory \
+  "${renderer[@]}" HYPRLAND="$hyprland" WORK="$work" \
+  timeout 120 dbus-run-session --config-file="$work/bus.conf" -- bash -c "$(declare -f session); session" || status=$?
+if [[ -n $keep ]]; then
+  mkdir -p "$keep"
+  cp -r "$work/out/." "$keep/"
+fi
+exit "$status"

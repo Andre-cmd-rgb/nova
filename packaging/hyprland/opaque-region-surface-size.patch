@@ -1,0 +1,46 @@
+window: a window is opaque when its opaque region covers the surface
+
+CWindowPresentation::opaque() counts a window as opaque when its pixel
+format has no alpha, or when the extents of its opaque region reach the
+size of its buffer. The opaque region is in surface-local coordinates
+(wl_surface.set_opaque_region) and the buffer size is in pixels, so with a
+buffer scale above 1, or a viewport that shrinks the buffer, the region falls
+short of it: at a scale above 1, a window that draws in a format with alpha
+(Chrome, mpv) and marks all of itself opaque was not counted opaque.
+
+opaque() is what solitary needs from the fullscreen window, and solitary is
+what direct scanout needs, so at a fractional scale a fullscreen video was
+always composited into a new frame (`hyprctl monitors`: solitaryBlockedBy
+OPAQUE). On a ThinkPad P1 Gen 4i (3840x2400 at 1.6, Intel Tiger Lake), Chrome
+playing YouTube fullscreen kept the render engine 59% busy in Hyprland alone
+at about 690 MHz, against 10% for the same video in a window.
+
+The region is now held against the surface's own size (m_current.size,
+which is the viewport's destination, or the buffer's size over its scale),
+and it must cover the whole surface, not only span it: a region with a hole
+is not opaque. Three other places read the same function and now treat
+such a window as they already did at scale 1: no blur is drawn behind it or
+behind its fade-out, and with no rounding its surface is drawn without
+blending (ElementRenderer).
+
+diff --git a/src/desktop/view/window/WindowPresentation.cpp b/src/desktop/view/window/WindowPresentation.cpp
+index 984fb05..00066cd 100644
+--- a/src/desktop/view/window/WindowPresentation.cpp
++++ b/src/desktop/view/window/WindowPresentation.cpp
+@@ -238,9 +238,13 @@ bool CWindowPresentation::opaque(const Render::SWindowRenderPresentation& presen
+     if (m_window.backend().isX11())
+         return solitaryResource->m_current.texture->m_opaque;
+ 
+-    // TODO: this is wrong
+-    const auto EXTENTS = solitaryResource->m_current.opaque.getExtents();
+-    if (EXTENTS.w >= solitaryResource->m_current.bufferSize.x && EXTENTS.h >= solitaryResource->m_current.bufferSize.y)
++    // The opaque region is in surface-local coordinates, so it is held against
++    // the surface's own size, not its buffer's: the two differ by the buffer
++    // scale and any viewport, and against the buffer no window was opaque at a
++    // scale above 1 unless its pixel format had no alpha. It must cover the
++    // whole surface, not only span it.
++    const auto& STATE = solitaryResource->m_current;
++    if (STATE.size.x > 0 && STATE.size.y > 0 && CRegion{CBox{{}, STATE.size}}.subtract(STATE.opaque).empty())
+         return true;
+ 
+     return solitaryResource->m_current.texture->m_opaque;
