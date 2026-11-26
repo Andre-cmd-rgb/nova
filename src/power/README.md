@@ -366,6 +366,19 @@ Tried during playback and worth nothing measurable:
 
 That 0.3 W was mpv's case, whose own scaling keeps the GPU busy anyway. Chrome fullscreen at 1.6 keeps Hyprland's render engine 61% busy for the compositing alone, so Nova now carries the opaque check's fix (`packaging/hyprland/opaque-region-surface-size.patch`, fact 58 in the P1 Gen 4i notes); what it saves on the panel is to be measured with it installed.
 
+`WaylandOverlayDelegation` could not have helped, and a newer Hyprland will not change that. Chrome turns overlay delegation off whenever the compositor offers `wp_fractional_scale_v1` (`WaylandConnection::ShouldUseOverlayDelegation()`: sub-pixel viewport sizes and subsurface positions would be needed, "which currently isn't present on any non-exo Wayland compositors"), and Hyprland offers it, at 1.6 as at any scale. So Chrome composites the video into its own window every frame. Checked on Hyprland's main of 2026-11-25, which does take YUV buffers (added 2026-11-19, after 0.57.2, with `wp_color_representation_v1`): with the flag and `--enable-hardware-overlays`, Chrome 158 still sends only its RGBA window buffers (a `WAYLAND_DEBUG` trace: no NV12 buffer, one subsurface, the full-screen notice), and its GPU time per frame is the same with and without the flag. 0.57.2 offered no YUV buffers to clients at all ("Do not advertise YUV until the renderer supports it" in `initDRMFormats`).
+
+#### YouTube's Ambient mode
+
+**The glow YouTube draws around the player in its dark theme costs more than the video.** Measured on 2026-11-25 in a nested Hyprland at the panel's size and scale, a throwaway Chrome playing a 2160p60 AV1 video in a window, the GPU time read from the DRM clients' `fdinfo`:
+
+| | Chrome, GPU per frame | Chrome, CPU | dropped frames | Hyprland, GPU per frame |
+|---|---|---|---|---|
+| Ambient mode on | 12.6 ms | 93% of a core | 13 a second | 6.4 ms |
+| Ambient mode off | 3.0 ms | 45% | under 1 a second | 3.4 ms |
+
+On the panel that same windowed video drew 21 W against 8-9 W with it stopped, with the iGPU 94% busy at its 800 MHz ceiling, Chrome's share (57%) matching the Ambient mode case above. It is YouTube's own setting, in the player's gear menu, which Nova cannot reach from outside the page.
+
 #### Chrome's Energy Saver
 
 **Chrome's Energy Saver does work on Linux, and Nova turns it on.** "Turn on when the computer is unplugged" (`performance_tuning.battery_saver_mode.state = 2` in Local State) sees the battery with no flag at all:
