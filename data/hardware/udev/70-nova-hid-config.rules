@@ -1,0 +1,15 @@
+# A keyboard's or a mouse's settings app is a web page now (NuPhy, VIA,
+# Keychron, Wooting, ZSA): Chrome's WebHID opens the device's raw node,
+# /dev/hidraw*, which is root's alone. nova-hw-hid-config reads the node's
+# report descriptor and says when it is only a settings channel, on USB or
+# Bluetooth; that node goes to the person at the computer, as uaccess gives
+# any device (73-seat-late.rules, so before it). A node whose descriptor says
+# it carries typing, pointing or touch stays root's, and so does every node on
+# I2C or SPI and every device with a driver of its own. What a vendor's own
+# channel carries is the vendor's: what that leaves open, and why, is in
+# nova-hw-hid-config's header.
+ACTION=="remove", GOTO="nova_hid_config_end"
+SUBSYSTEM!="hidraw", GOTO="nova_hid_config_end"
+IMPORT{program}="/usr/lib/nova/bin/nova-hw-hid-config $sys$devpath"
+ENV{NOVA_HID_CONFIG}=="1", TAG+="uaccess"
+LABEL="nova_hid_config_end"

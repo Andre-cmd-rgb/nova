@@ -1,0 +1,195 @@
+#!/bin/bash
+
+# nova:summary=Say whether a HID device's raw node is only its settings channel
+# nova:hidden=true
+#
+# Usage: nova-hw-hid-config <sysfs directory of a hidraw node>
+#
+# Run by udev (70-nova-hid-config.rules) for every /dev/hidraw* node. It
+# prints NOVA_HID_CONFIG=1 for a node the person at the computer may open, and
+# nothing for any other. A keyboard's or a mouse's settings app is a web page
+# now (NuPhy, VIA, Keychron, Wooting, ZSA): Chrome's WebHID opens the device's
+# raw node, and every raw node is root's alone unless a rule gives it out.
+#
+# A raw node reads everything its interface sends, so one that carries what
+# you type, point or touch stays root's: given out, any program of yours could
+# read it, passwords too. A node is given out when its report descriptor (the
+# device's own list of what it sends), read as the kernel reads it, says:
+#
+#   - it is on USB or Bluetooth, not a laptop's I2C or SPI
+#   - the kernel drives it with hid-generic, which reads the descriptor as it
+#     is written: a driver of the device's own may give a vendor-defined page
+#     a meaning of its own (a Wacom tablet's pen is on 0xFF0D)
+#   - each top-level collection, and each application or physical one in
+#     them, is vendor-defined (usage page 0xFF00 to 0xFFFF) or has no usage of
+#     its own (usage 0, as NuPhy's): never a keyboard, mouse, touchpad, pen,
+#     game pad or media keys
+#   - no field it sends is on a page or usage the kernel reads as keys,
+#     buttons, pointing, touch or a pen (private, below)
+#   - it is not a Logitech receiver's DJ collection (0xFF00, usage 4), which
+#     passes on the keys of every keyboard paired to the receiver
+#
+# Where the descriptor leaves any doubt, the node stays root's.
+#
+# Windows and macOS give any program the same, and Nova takes the same two
+# costs with it, by choice: what a vendor-defined channel sends is the
+# vendor's business, and some send keys on it (a Wooting's analog channel, a
+# ZSA keyboard once paired to Oryx, a VIA keyboard built with VIA_INSECURE),
+# which programs of yours can then read; and a program of yours can rewrite
+# a keyboard's keys, macros and firmware, which stay with the keyboard. A
+# device whose settings share a channel with its keys is not given out: its
+# app does not work, and its keys stay private.
+
+set -euo pipefail
+
+# As root, no NOVA_ variable is read, here or by what this runs: they are
+# test seams (tests/unit/tools/installed-tree.bats).
+if ((EUID == 0)); then for seam in $(compgen -e -X '!NOVA_*'); do unset "$seam"; done; fi
+
+node=${1:-}
+[[ -n $node ]] || {
+  echo "usage: nova-hw-hid-config <sysfs directory of a hidraw node>" >&2
+  exit 2
+}
+
+# HID_ID=<bus>:<vendor>:<product>, in hex, and the driver bound to it.
+hid_id='' driver=''
+if [[ -r $node/device/uevent ]]; then
+  hid_id=$(sed -n 's/^HID_ID=//p' "$node/device/uevent")
+  driver=$(sed -n 's/^DRIVER=//p' "$node/device/uevent")
+fi
+[[ $driver == hid-generic ]] || exit 0
+bus=${hid_id%%:*} vendor=${hid_id#*:}
+vendor=${vendor%%:*}
+case ${bus^^} in
+  0003 | 0005) ;; # USB, Bluetooth
+  *) exit 0 ;;
+esac
+
+[[ -r $node/device/report_descriptor ]] || exit 0
+# read stops at the end with no newline, and says so with its status.
+read -ra bytes < <(od -An -v -tu1 "$node/device/report_descriptor" | tr '\n' ' ') || true
+
+# The descriptor is a list of items: a prefix byte (its size in the low two
+# bits, then its type and tag) and up to four bytes of data, little-endian.
+# Usages are local items, cleared by every main item; the usage page is a
+# global one, kept until set again.
+#
+# A usage of one or two bytes takes the page in force where it stands, and
+# the kernel gives the last ones before a main item the page in force there
+# (hid-core.c, hid_concatenate_last_usage_page). Which of the two each one
+# ends with is not worked out here: both must pass. A usage of four bytes
+# carries its own page. The usages so far, a range each (a lone usage is a
+# range of one), as their lowest and highest usage with the page they stood
+# under, and whether a later page may take them:
+lo=() hi=() short=()
+min='' min_size=0
+
+# Whether <page>, ids <from> to <to>, is input a program must not read, as
+# hid-input maps it: Simulation controls (0x02), keys (0x07), buttons (0x09),
+# a telephone's keypad (0x0B), media keys and their scroll (0x0C), touch and
+# pens (0x0D), HP's key pages (0xFF01, 0xFF7F), and on Generic Desktop the
+# axes, the system and D-pad controls from X (0x30) on.
+private() { # page from to
+  case $1 in
+    2 | 7 | 9 | 11 | 12 | 13 | 65281 | 65407) return 0 ;;
+    1) (($3 >= 0x30)) ;;
+    *) return 1 ;;
+  esac
+}
+
+# Whether usage <k>, under either page it may have, is private.
+private_at() { # k
+  local from=$((lo[$1] & 0xFFFF)) to=$((hi[$1] & 0xFFFF))
+  private $((lo[$1] >> 16)) "$from" "$to" && return 0
+  ((short[$1])) && private "$page" "$from" "$to"
+}
+
+# Whether the first usage, the collection's own, is a settings one under
+# either page it may have: vendor-defined, or usage 0. A Logitech receiver's
+# DJ collection is not.
+settings_first() {
+  local id=$((lo[0] & 0xFFFF)) p pages=$((lo[0] >> 16))
+  ((!short[0])) || pages+=" $page"
+  for p in $pages; do
+    ((p >= 0xFF00 || id == 0)) || return 1
+    if [[ ${vendor^^} == 0000046D ]] && ((p == 0xFF00 && id == 4)); then return 1; fi
+  done
+}
+
+# A usage, or a range from <low> to <high>, of <size> bytes each.
+add() { # low high size
+  local low=$1 high=$2
+  if (($3 <= 2)); then
+    low=$((page << 16 | (low & 0xFFFF))) high=$((page << 16 | (high & 0xFFFF)))
+  fi
+  # A range across pages, or one that runs backwards: in doubt.
+  ((low >> 16 == high >> 16 && low <= high)) || exit 0
+  lo+=("$low") hi+=("$high") short+=($(($3 <= 2)))
+}
+
+n=${#bytes[@]} i=0 depth=0 tops=0 page=0 stack=()
+while ((i < n)); do
+  prefix=${bytes[i]}
+  # A long item: the kernel refuses a descriptor with one.
+  ((prefix >> 4 != 15)) || exit 0
+  size=$((prefix & 3))
+  ((size != 3)) || size=4
+  type=$(((prefix >> 2) & 3)) tag=$((prefix >> 4))
+  ((i + size < n)) || exit 0
+  data=0
+  for ((k = size; k >= 1; k--)); do data=$((data << 8 | bytes[i + k])); done
+  i=$((i + 1 + size))
+
+  case $type in
+    0) # main
+      case $tag in
+        8) # an input field
+          for ((k = 0; k < ${#lo[@]}; k++)); do
+            if private_at "$k"; then exit 0; fi
+          done
+          ;;
+        10) # a collection: 0 physical, 1 application, 2 and on logical kinds
+          if ((depth == 0 || (data & 0xFF) <= 1)); then
+            if ((${#lo[@]} == 0)) || ! settings_first; then exit 0; fi
+          fi
+          ((depth > 0)) || tops=$((tops + 1))
+          depth=$((depth + 1))
+          ;;
+        12) # the end of one
+          ((depth > 0)) || exit 0
+          depth=$((depth - 1))
+          ;;
+      esac
+      lo=() hi=() short=() min=''
+      ;;
+    1) # global
+      case $tag in
+        0) page=$((data & 0xFFFF)) ;; # the kernel keeps the low 16 bits
+        10) stack+=("$page") ;;       # push
+        11)                           # pop
+          ((${#stack[@]} > 0)) || exit 0
+          page=${stack[-1]}
+          unset 'stack[-1]'
+          ;;
+      esac
+      ;;
+    2) # local
+      case $tag in
+        0) add "$data" "$data" "$size" ;;
+        1) min=$data min_size=$size ;;
+        2) # a range's highest: from the last lowest, which the kernel keeps
+          # until the main item (0 when none came)
+          [[ -n $min ]] || min=0 min_size=$size
+          # One 4-byte end and one short: in doubt.
+          (((min_size <= 2) == (size <= 2))) || exit 0
+          add "$min" "$data" "$size"
+          ;;
+        10) exit 0 ;; # a delimiter: alternative usages, in doubt
+      esac
+      ;;
+  esac
+done
+
+((tops > 0 && depth == 0)) || exit 0
+echo NOVA_HID_CONFIG=1

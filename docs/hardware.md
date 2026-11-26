@@ -53,6 +53,10 @@ ModemManager comes with every install and unlocks the modems it knows. A modem t
 - X11 apps (some JetBrains IDEs, older Flatpaks) scale by one whole number for all displays, the largest display's rounded up; Nova passes it to GTK, Qt, Electron and Java apps. On a display of a lower scale Nova's Hyprland shrinks them, so they are the same size everywhere, a little softer, never blurry and large.
 - `hl.env("NOVA_X11_SCALE", "1")` in `~/.config/hypr/monitors.lua` sets the scale yourself. A `GDK_SCALE` you set turns all this off.
 
+## Keyboards and mice
+
+- **Their settings apps in the browser**: a keyboard or mouse whose settings app is a web page (NuPhy, VIA, Keychron, Wooting, ZSA) reaches it from Chrome, on a cable or a dongle, and so does its firmware update. As on Windows and macOS, the device's settings channel is open to the programs you run. What the device says carries your typing, pointing or touch stays closed, and so does every device on a laptop's I2C or SPI bus, such as its touchpad, and every device the kernel has a driver of its own for, such as a Wacom tablet. Two costs come with it, as there: a program of yours can rewrite the keyboard's keys and firmware, and some keyboards also send your keys on the settings channel, where programs of yours can read them: a Wooting, a ZSA (any program can pair it), and a VIA keyboard whose firmware predates QMK's mid-2025 fix. A device that sends its settings and its keys on one channel stays closed, so its app cannot reach it. Firefox has no WebHID.
+
 ## Tuned devices
 
 A model gets a hardware profile once someone who has it measures what it needs. Today:
