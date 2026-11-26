@@ -178,6 +178,16 @@ hypr() { # lua
   [[ $output != *workspace_swipe_invert* ]]
 }
 
+# input.lua: the keys are the layout's own, Caps Lock among them, with no
+# Compose key or both-Shifts Caps Lock in its place.
+@test "Caps Lock is Caps Lock: Nova's input settings remap no key" {
+  run hypr 'require("default.hypr.lib") require("default.hypr.input")'
+  [ "$status" -eq 0 ]
+  options=$(grep -o 'kb_options=[^,}]*' <<<"$output")
+  [ -n "$options" ]
+  [[ $options != *caps* && $options != *compose* && $options != *shift:* ]]
+}
+
 # rules.lua: the shell's windows float in the middle, by their class alone:
 # Quick Look and the Calculator size themselves (to what Quick Look shows, to
 # the Calculator's keys), and the file picker is titled as the app asks, so

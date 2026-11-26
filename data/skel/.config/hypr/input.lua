@@ -8,8 +8,12 @@
 -- The keyboard layout comes from /etc/vconsole.conf (XKBLAYOUT), which the
 -- installer set, so the lock screen and the console agree with the desktop.
 
--- A second layout, Left Alt + Right Alt to switch, Nova's options kept:
--- hl.config({ input = { kb_layout = "us,de", kb_options = "compose:caps,shift:both_capslock_cancel,grp:alts_toggle" } })
+-- A second layout, Left Alt + Right Alt to switch:
+-- hl.config({ input = { kb_layout = "us,de", kb_options = "grp:alts_toggle" } })
+
+-- Caps Lock as a Compose key, where Compose, ', e types é, and Caps Lock
+-- itself on both Shifts together:
+-- hl.config({ input = { kb_options = "compose:caps,shift:both_capslock_cancel" } })
 
 -- Keys that repeat later and slower when held, as Hyprland has it:
 -- hl.config({ input = { repeat_delay = 600, repeat_rate = 25 } })

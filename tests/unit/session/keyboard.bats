@@ -50,20 +50,20 @@ chosen() { # options args
 }
 
 @test "Settings' layouts: the options set so far kept, their switch replaced by the one chosen" {
-  [ "$(chosen 'compose:caps,grp:alts_toggle,shift:both_capslock_cancel' '{ "us", "de" }, { "", "nodeadkeys" }, "grp:alt_shift_toggle"')" = \
-    "us,de|,nodeadkeys|compose:caps,shift:both_capslock_cancel,grp:alt_shift_toggle" ]
-  [ "$(chosen 'compose:caps,grp:alts_toggle' '{ "us", "de" }, { "", "" }, ""')" = "us,de|,|compose:caps" ]
-  [ "$(chosen 'compose:caps' '{ "de" }, { "" }, "grp:alts_toggle"')" = "de||compose:caps" ]
+  [ "$(chosen 'compose:menu,grp:alts_toggle,ctrl:nocaps' '{ "us", "de" }, { "", "nodeadkeys" }, "grp:alt_shift_toggle"')" = \
+    "us,de|,nodeadkeys|compose:menu,ctrl:nocaps,grp:alt_shift_toggle" ]
+  [ "$(chosen 'compose:menu,grp:alts_toggle' '{ "us", "de" }, { "", "" }, ""')" = "us,de|,|compose:menu" ]
+  [ "$(chosen 'compose:menu' '{ "de" }, { "" }, "grp:alts_toggle"')" = "de||compose:menu" ]
 }
 
 @test "Settings' layouts with no switch chosen: the one set so far, else both Alts" {
-  [ "$(chosen 'compose:caps,grp:ctrl_shift_toggle' '{ "us", "de" }, { "", "" }, nil')" = "us,de|,|compose:caps,grp:ctrl_shift_toggle" ]
-  [ "$(chosen 'compose:caps' '{ "us", "de" }, { "", "" }, nil')" = "us,de|,|compose:caps,grp:alts_toggle" ]
+  [ "$(chosen 'compose:menu,grp:ctrl_shift_toggle' '{ "us", "de" }, { "", "" }, nil')" = "us,de|,|compose:menu,grp:ctrl_shift_toggle" ]
+  [ "$(chosen 'compose:menu' '{ "us", "de" }, { "", "" }, nil')" = "us,de|,|compose:menu,grp:alts_toggle" ]
   [ "$(chosen '' '{ "fr" }, { "" }, nil')" = "fr||" ]
 }
 
 @test "Settings' layouts: a non-Latin one first gets US ahead of it" {
-  [ "$(chosen 'compose:caps' '{ "ru", "de" }, { "phonetic", "" }, ""')" = "us,ru,de|,phonetic,|compose:caps" ]
+  [ "$(chosen 'compose:menu' '{ "ru", "de" }, { "phonetic", "" }, ""')" = "us,ru,de|,phonetic,|compose:menu" ]
   # The US among them moved up, with its variant, rather than a second one.
   [ "$(chosen '' '{ "ru", "de", "us", "fr" }, { "", "", "intl", "" }, ""')" = "us,ru,de,fr|intl,,,|" ]
 }

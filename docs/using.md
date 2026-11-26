@@ -173,7 +173,7 @@ Settings → Printers. A modern USB or network printer needs no setting up; an o
 
 ## Keyboard and languages
 
-- **Caps Lock is the Compose key**: Compose, `'`, `e` types é. **Both Shifts together** are Caps Lock.
+- **Caps Lock** is Caps Lock, as on any other keyboard. A Compose key, for letters a layout lacks, is one line in `~/.config/hypr/input.lua`.
 - **Layouts**: Settings → Keyboard & Mouse adds up to four and the keys that switch them. A layout without Latin letters comes second to US, so shortcuts keep working.
 - The login screen types in the layout chosen at install; the lock screen in the one in use.
 - Nova is in English. Chinese, Japanese and Korean text needs `sudo pacman -S noto-fonts-cjk`, and has no input method yet.

@@ -46,7 +46,7 @@ stub() { # name [body]: logs "name args" to $CALLS, then runs body
 live_p1() {
   printf '%s\t%s\n' \
     input:kb_layout '"str": "us,de"' input:kb_variant '"str": ",nodeadkeys"' \
-    input:kb_options '"str": "compose:caps,shift:both_capslock_cancel,grp:alt_shift_toggle"' \
+    input:kb_options '"str": "grp:alt_shift_toggle"' \
     input:repeat_delay '"int": 250' input:repeat_rate '"int": 40' input:sensitivity '"float": -0.300000' \
     input:natural_scroll '"bool": false' input:touchpad:natural_scroll '"bool": true' input:touchpad:tap_to_click '"bool": true' >"$LIVE"
 }
@@ -62,7 +62,7 @@ live_p1() {
   live_p1
   sed -i 's/grp:alt_shift_toggle/grp:win_space_toggle/' "$LIVE"
   [ "$(cmd_json | jq -r .switch)" = other ]
-  sed -i 's/,grp:win_space_toggle//' "$LIVE"
+  sed -i 's/grp:win_space_toggle//' "$LIVE"
   [ "$(cmd_json | jq -r .switch)" = none ]
 }
 

@@ -28,7 +28,6 @@ hl.env("XDG_SESSION_TYPE", "wayland")
 hl.env("XDG_CURRENT_DESKTOP", "Hyprland")
 hl.env("XDG_SESSION_DESKTOP", "Hyprland")
 
-hl.env("XCOMPOSEFILE", nova.home .. "/.XCompose")
 hl.env("NOVA_PATH", nova.path)
 
 -- Nova's commands first on the PATH, and there once.

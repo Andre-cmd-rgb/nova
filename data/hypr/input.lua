@@ -3,18 +3,13 @@
 
 local keyboard = require("default.hypr.keyboard").layout()
 
--- Caps Lock is the compose key. Caps Lock itself is both Shifts together, in
--- the _cancel kind, which the next Shift alone turns off again: both pressed
--- by accident while typing set right themselves.
-local kb_options = "compose:caps,shift:both_capslock_cancel"
-if keyboard.options ~= "" then kb_options = kb_options .. "," .. keyboard.options end
-
 -- Focus follows the mouse, at the pointer's own speed, as Hyprland has them.
 hl.config({
   input = {
     kb_layout = keyboard.layout,
     kb_variant = keyboard.variant,
-    kb_options = kb_options,
+    -- Nova remaps no key: Caps Lock is Caps Lock.
+    kb_options = keyboard.options,
     -- A held key repeats sooner, and faster, than Hyprland's 600 ms and 25 a second.
     repeat_rate = 40,
     repeat_delay = 250,
