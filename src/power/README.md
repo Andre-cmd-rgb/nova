@@ -302,6 +302,9 @@ The LTR table is the useful part: an IP block advertising a short latency tolera
 3. What blocks it is the USB controller never sleeping, because two devices on it were pinned awake and polled every millisecond: the Bluetooth controller (autosuspend off in the hardware profile, for mouse lag) and a mouse receiver (the kernel's default for HID).
 4. Let both autosuspend and the controller sleeps: PC10 goes from 0% to about 70%, and the idle desktop drops from 10.7 W to 8.5 W.
 5. On battery `nova-power` now does that for every USB device the kernel left awake, with a 10 s delay for input devices, and leaves audio devices alone. It puts them back on AC.
+6. A USB keyboard with a light on was still awake: the kernel's `usbhid` will not suspend one while any of its LEDs is lit, and Nova turns Num Lock on. A NuPhy keyboard's 2.4 GHz dongle never slept in hours on battery, with PC10 at 0%. On battery `nova-power` sets `usbhid.ignoreled`, and the dongle slept 9 s later. A wired keyboard may put its lights out while it sleeps; AC puts the kernel's rule back.
+
+`nova power doctor` lists the USB devices that are awake too, as it was a USB device each time.
 
 Panel Self Refresh was already enabled (PSR1; the panel does not support PSR2 or Panel Replay, so there is nothing further to switch on). Hardware video decode was already working.
 

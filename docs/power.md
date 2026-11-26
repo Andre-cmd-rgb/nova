@@ -6,6 +6,7 @@ What Nova does with power on a laptop: power modes, sleep, the discrete GPU and 
 
 - **Plugged in, it is always full power.**
 - **On battery, the battery comes first.** Every unplug starts in Power Saver. A mode you pick (the menu's Power Mode, Settings → Performance, or `nova power profile set balanced`) lasts until the next plug-in.
+- **On battery, USB devices left alone sleep**, as one awake keeps the whole chip awake: a mouse or a keyboard ten seconds after its last use, so the first movement after a pause can take a moment. A wired keyboard may put its lights out while it sleeps.
 
 ## Sleep
 

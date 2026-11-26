@@ -723,6 +723,17 @@ USB_PM_STATE=${USB_PM_STATE:-/run/nova-power.usb-pm}
 USB_AUTOSUSPEND_ON_BAT=${USB_AUTOSUSPEND_ON_BAT:-yes}
 USB_INPUT_DELAY_MS=${USB_INPUT_DELAY_MS:-10000}
 
+# A USB keyboard with a light on never sleeps, whatever its control says:
+# usbhid's suspend answers -EBUSY while any of its LEDs is lit, unless the
+# module's ignoreled is set. Nova turns Num Lock on (input.lua), so every USB
+# keyboard, and every keyboard's 2.4 GHz dongle, kept the xHCI controller and
+# with it the package awake, as the pinned devices above did (11-26: a NuPhy
+# dongle never suspended in hours on battery; with ignoreled, asleep in 9 s).
+# The cost: a wired keyboard may put its lights out while it sleeps, ten
+# seconds after the last key, and they come back with the next.
+USBHID_IGNORELED=${USBHID_IGNORELED:-/sys/module/usbhid/parameters/ignoreled}
+USBHID_STATE=${USBHID_STATE:-/run/nova-power.usbhid-ignoreled}
+
 # Interface classes, one per line: 01 audio, 03 HID, e0 wireless (Bluetooth).
 usb_classes() {
   local f
@@ -752,6 +763,10 @@ usb_pm_device() {
 usb_pm_battery() {
   local dev
   [[ $USB_AUTOSUSPEND_ON_BAT == yes ]] || return 0
+  if [[ -w $USBHID_IGNORELED ]]; then
+    [[ -e $USBHID_STATE ]] || cat "$USBHID_IGNORELED" >"$USBHID_STATE"
+    echo 1 >"$USBHID_IGNORELED" 2>/dev/null
+  fi
   touch "$USB_PM_STATE"
   for dev in "$SYS_USB"/*/; do
     usb_pm_device "$dev"
@@ -768,6 +783,10 @@ usb_pm_battery() {
 # the second pass puts back too, rather than in one about to be deleted.
 usb_pm_ac() {
   local name id delay dev
+  if [[ -r $USBHID_STATE ]]; then
+    cat "$USBHID_STATE" >"$USBHID_IGNORELED" 2>/dev/null
+    rm -f "$USBHID_STATE"
+  fi
   for _ in 1 2; do
     [[ -e $USB_PM_STATE ]] || return 0
     mv -f "$USB_PM_STATE" "$USB_PM_STATE.ac" 2>/dev/null || return 0
@@ -1669,6 +1688,15 @@ doctor)
     addr=$(basename "$dev")
     printf '    %-14s %s\n' "$addr" \
       "$(lspci -s "${addr#0000:}" 2>/dev/null | cut -d" " -f2- | cut -c1-52)"
+  done
+  # The USB controller sleeps only when every device on it does, and each time
+  # this machine stayed out of PC10 it was one USB device that would not.
+  for dev in /sys/bus/usb/devices/*/; do
+    [[ -r $dev/idVendor && $(cat "$dev/power/runtime_status" 2>/dev/null) == active ]] || continue
+    [[ $(cat "$dev/bDeviceClass" 2>/dev/null) == 09 ]] && continue # a hub wakes for what is below it
+    printf '    usb %-10s %s%s\n' "$(basename "$dev")" \
+      "$(cat "$dev/product" 2>/dev/null || echo "$(<"$dev/idVendor"):$(<"$dev/idProduct")")" \
+      "$([[ $(cat "$dev/power/control" 2>/dev/null) == on ]] && echo ' (not allowed to sleep)')"
   done
 
   # Not a power figure, but the same discipline: the loader number is what the

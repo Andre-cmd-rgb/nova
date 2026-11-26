@@ -30,6 +30,8 @@ DAEMON_STATE=$T/dstate
 GPU_MANUAL=$T/gpu-manual
 GPU_MODE_FILE=$T/gpu-mode
 RUNTIME_PM_STATE=$T/runtime-pm
+USBHID_IGNORELED=$T/ignoreled
+USBHID_STATE=$T/ignoreled-state
 # The retry timer is noted, never started.
 gpu_retry_later() { echo retry >>"$T/retry"; }
 
@@ -499,6 +501,7 @@ unset -f on_ac
 # with the longer delay and audio not at all; AC puts back only what this
 # changed, and only on the device it changed.
 SYS_USB=$T/usb USB_PM_STATE=$T/usb-pm USB_INPUT_DELAY_MS=10000 USB_AUTOSUSPEND_ON_BAT=yes
+echo 0 >"$USBHID_IGNORELED"
 usbdev() { # name vendor product control delay interface-class...
   local d=$SYS_USB/$1 c i=0
   mkdir -p "$d/power"
@@ -521,8 +524,10 @@ chk "usb battery: Bluetooth counts as input" "$(cat "$SYS_USB/3-14/power/control
 chk "usb battery: storage, the kernel delay" "$(cat "$SYS_USB/3-3/power/control" "$SYS_USB/3-3/power/autosuspend_delay_ms" | paste -sd' ')" "auto 2000"
 chk "usb battery: audio is left awake"     "$(cat "$SYS_USB/3-2/power/control")" "on"
 chk "usb battery: the hwdb's not recorded" "$(grep -c '^3-8 ' "$USB_PM_STATE")" "0"
+chk "usb battery: a keyboard with a light on may sleep" "$(cat "$USBHID_IGNORELED")" "1"
 usb_pm_battery
 chk "usb battery idempotent"               "$(grep -c . "$USB_PM_STATE")" "3"
+chk "  the kernel's LED rule kept, not the battery's" "$(cat "$USBHID_STATE")" "0"
 chk "  and said so"                        "$(usb_pm_summary)" "3 devices set to auto"
 # Unplugged on battery and something else plugged into the same port.
 echo 0bda >"$SYS_USB/3-3/idVendor"
@@ -532,8 +537,16 @@ chk "usb ac: Bluetooth too"                "$(cat "$SYS_USB/3-14/power/control")
 chk "usb ac: another device on the port is left" "$(cat "$SYS_USB/3-3/power/control")" "auto"
 chk "usb ac: the camera keeps the hwdb's"  "$(cat "$SYS_USB/3-8/power/control")" "auto"
 chk "usb ac clears state"                  "$([[ -e $USB_PM_STATE ]] && echo yes || echo no)" "no"
+chk "usb ac: a lit keyboard stays awake again" "$(cat "$USBHID_IGNORELED")" "0"
+chk "  and that state is cleared"          "$([[ -e $USBHID_STATE ]] && echo yes || echo no)" "no"
+# Set by hand before the unplug (usbhid.ignoreled=1 on the command line): AC
+# leaves it as it found it.
+echo 1 >"$USBHID_IGNORELED"; usb_pm_battery; usb_pm_ac
+chk "usb ac: an ignoreled set by hand stays" "$(cat "$USBHID_IGNORELED")" "1"
+echo 0 >"$USBHID_IGNORELED"
 USB_AUTOSUSPEND_ON_BAT=no usb_pm_battery
 chk "usb autosuspend can be turned off"    "$(cat "$SYS_USB/3-1/power/control")" "on"
+chk "  and keyboards' lights are left alone" "$(cat "$USBHID_IGNORELED")" "0"
 
 # Only a card that would not go off has the retry timer started; one that
 # went, or was gone, leaves it be, and nothing wakes for it after.
