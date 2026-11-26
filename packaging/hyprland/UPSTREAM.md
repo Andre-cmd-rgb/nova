@@ -1,12 +1,12 @@
 # Nova's Hyprland patches, offered to Hyprland
 
-Each patch here as a pull request to hyprwm/Hyprland, for Andre to read, change and post himself: `xwayland-scale.patch` first, then `release-bind.patch` ([below](#release-binds-whose-modifier-is-let-go-first)), `xwayland-emulated-modes.patch` ([below](#x11-games-fullscreen-at-the-resolution-they-set)) `xwayland-relative-motion.patch` ([below](#a-pointer-motion-no-mouse-made-comes-with-a-zero-relative-motion)) `groupbar-gradient-column.patch` ([below](#group-bar-gradients-from-textures-one-pixel-wide)) and `stencil-without-depth.patch` ([below](#a-stencil-texture-without-a-depth-buffer)), `opaque-region-surface-size.patch` ([below](#a-window-is-opaque-when-its-opaque-region-covers-the-surface)), and `scanout-format.patch` ([below](#direct-scanout-keeps-the-format-hyprland-draws-in)). Nothing here has been posted.
+Each patch here as a pull request to hyprwm/Hyprland, for Andre to read, change and post himself: `xwayland-scale.patch` first, then `release-bind.patch` ([below](#release-binds-whose-modifier-is-let-go-first)), `xwayland-emulated-modes.patch` ([below](#x11-games-fullscreen-at-the-resolution-they-set)) `xwayland-relative-motion.patch` ([below](#a-pointer-motion-no-mouse-made-comes-with-a-zero-relative-motion)) `groupbar-gradient-column.patch` ([below](#group-bar-gradients-from-textures-one-pixel-wide)) and `stencil-without-depth.patch` ([below](#a-stencil-texture-without-a-depth-buffer)), `opaque-region-surface-size.patch` ([below](#a-window-is-opaque-when-its-opaque-region-covers-the-surface)), `scanout-format.patch` ([below](#direct-scanout-keeps-the-format-hyprland-draws-in)), and `draw-straight.patch` ([below](#a-frame-without-effects-drawn-straight-into-the-displays-buffer)). Nothing here has been posted.
 
 ## Before posting
 
 - **Hypr's AI policy:** the patch and this text were written with an AI agent. Read <https://github.com/hyprwm/.github/blob/main/policies/AI_USAGE.md> and the contributing guidelines (<https://wiki.hypr.land/contributing-and-debugging/issue-guidelines/>) first: they ask that a person makes and answers the pull request, and say what has to be disclosed. Rewrite the description below in your own words where the policy asks for it.
 - **The wiki:** a new option is documented in hyprwm/hyprland-wiki, with a pull request of its own linked from this one. Its text is at the end.
-- **Against main:** the patch is made on the tag v0.57.2. Rebase it on main and run the tests again before opening it (`cmake -DWITH_TESTS=ON`, `hyprland_gtests`).
+- **Against main:** the patch is made on the tag v0.57.2. Rebase it on main and run the tests again before opening it (`cmake -DWITH_TESTS=ON`, `hyprland_gtests`). On main of 2026-11-25 (c58dd14e) all nine applied in order after two changes to `xwayland-scale.patch`: main reads boolean options as `Config::BOOL` (7d2c7921), so the lines it removes say `BOOL` there, and main already matches a point against the logical size in `waylandToXWaylandCoords()` (1d173d17), so that hunk only drops the option it no longer reads.
 - **One commit or two:** the monitor lookup fix (below) stands on its own and can go first.
 
 ## Title
@@ -278,5 +278,32 @@ The first frame after the scanout was drawn into a buffer of the scanout's forma
 
 ### Tests
 
-- **On the ThinkPad P1's own panel**: Intel Tiger Lake, 3840x2400 at 1.6, eDP, `render:direct_scanout = 1`. With v0.57.2, every fullscreen video in Chrome logged three `GBM: Allocated a new buffer … AB24`, `Swapchain: Reconfigured … AB24` and `drm: Modesetting eDP-1` as it went to the display, and the same in XR24 as it came back. Closing the video, or switching workspace away from it, flashed black around the windows. With the patch: to be filled in once it has run on the panel.
+- **On the ThinkPad P1's own panel**: Intel Tiger Lake, 3840x2400 at 1.6, eDP, `render:direct_scanout = 1`. With v0.57.2, every fullscreen video in Chrome logged three `GBM: Allocated a new buffer … AB24`, `Swapchain: Reconfigured … AB24` and `drm: Modesetting eDP-1` as it went to the display, and the same in XR24 as it came back. Closing the video, or switching workspace away from it, flashed black around the windows. With the patch (Nova's 1.6, from 2026-11-25): nothing flashes on closing a fullscreen video or switching away from it, and `hyprland.log` has the swapchain made at login only.
 - **In a nested Hyprland** (Nova's `tools/scanout-check`, 3840x2400 at 1.6): a fullscreen window in a linear GBM buffer in ABGR8888 goes to direct scanout (`directScanoutTo`), leaves when closed, and a second one goes again. This covers the changed paths but not the black frames: the nested display's swapchain follows the state's format, as before.
+
+# A frame without effects drawn straight into the display's buffer
+
+`draw-straight.patch`, a pull request of its own. The AI policy and the rebase on main above apply to it too, and so does the wiki: it adds `render:draw_straight`.
+
+## Title
+
+render: draw frames that need no effect straight into the output buffer
+
+## Description
+
+`CHyprOpenGLImpl::begin()` binds a work buffer for every frame, and `end()` copies the damaged part of it into the output's buffer. The work buffer is what blur, the screen shader, final colour management, zoom, monitor transforms, mirrors and captures need; a frame with none of them pays a read and a write of every damaged pixel for nothing. Measured on an Intel Tiger Lake iGPU at 3840x2400 and scale 1.6, held at 800 MHz on battery, with a window playing a 2160p60 video (Hyprland's render-engine time from its DRM client's fdinfo, nested): 6.4 ms of GPU time per frame with the copy, 4.0 ms without, 38% of the render engine against 23%.
+
+Before the pass is drawn, `CHyprGLRenderer::endRender()` asks `canDrawStraight()`, which holds when `end()`'s copy would be a plain copy: a normal frame, the monitor not transformed, not zoomed, no screen shader, not FP16 and with the work buffer's image description, no mirrors, nothing captured (`needsACopyFB()`, `needsUnmodifiedCopy()`); and the pass only draws (`CRenderPass::drawsOnly()`): surface, texture, rect, border, shadow, inner glow and hint elements, and backdrop scopes, which only act for live blur; no element needing live or precomputed blur; and a clear element among them. Then `drawStraight()` binds the output buffer, giving it the work buffer's image description for the frame (`getConvertedColor()`, shadows and `renderTexture()` read it from the current framebuffer); `endRender()` gives the buffer its own back after the pass, for `end()`'s final colour management in frames that are copied. It clears `offloadedFramebuffer`, so `end()` has nothing to copy, as after `beginSimple()`, and resets the zoom camera as `end()` does at zoom 1.
+
+The output buffer holds a frame from two or three frames ago where the work buffer was cleared to transparent black, so a pixel the pass leaves undrawn must not show what it held. `simplify()` trims the clear and every element behind an opaque region, and that region is rounded twice (to logical pixels in `boundingBox()`, then to the monitor's), so it can claim a pixel along an element's edge that the element does not cover; in the work buffer that pixel stays transparent black. When drawing straight, `simplify()` collects a band along the edges of each opaque region it occludes with, as wide as the rounding can reach (`ceil(scale / 2 + 1)` pixels), and `render()` clears it to transparent black before the elements are drawn. That band cost about 0.1 ms per frame in the measurement above; clearing all of the damage instead cost 1.3 ms.
+
+`render:draw_straight` (bool, default true) turns it off.
+
+### Tests
+
+- **In a nested Hyprland** (Nova's `tools/straight-check`, 3840x2400 at 1.6, animations on): two terminals, one printing late, the focus moved between them, then a third see-through and blurred, then closed, then a workspace switch and back. The display's picture, taken from the parent compositor with grim, is the same byte for byte with the option off and on after each step; with it on, frames are drawn straight while nothing is blurred (275 of them in one run) and none while the blurred terminal is open.
+- `tools/scanout-check` still passes: direct scanout is unaffected.
+
+## The wiki's text
+
+`render:draw_straight` | Draw a frame that needs no effect (blur, screen shader, zoom, capture, mirror, colour conversion) straight into the monitor's buffer instead of copying it there from a work buffer. Saves a copy of the damaged area each frame. | bool | true

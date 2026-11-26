@@ -1,0 +1,226 @@
+#!/bin/bash
+# straight-check: a frame Hyprland draws straight into the display's buffer
+# looks exactly as one drawn into its work buffer and copied there, checked
+# in a nested Hyprland at the ThinkPad P1's panel and scale.
+#
+#   tools/straight-check [--hyprland <binary>] [--keep <dir>]
+#
+# --hyprland is the Hyprland to check, the one on PATH unless it names
+# another (a new build of packaging/hyprland). --keep keeps the logs and
+# pictures in a folder.
+#
+# Hyprland draws every frame into a work buffer and copies it to the
+# display's buffer at the end; a frame that needs nothing of the work buffer
+# (no blur, no zoom, no screen shader, nothing captured or mirrored) is drawn
+# straight into the display's buffer instead, which saves the copy
+# (draw-straight.patch). The same scene is played twice, with
+# render:draw_straight off and on: two terminals, one printing a line late,
+# the focus going back and forth between them (only the borders redrawn),
+# then a third, see-through and blurred, which needs the work buffer, and
+# then that one closed again. After each step the picture on the display
+# must be the same, byte for byte, both ways; with it on, Hyprland's trace
+# must show frames drawn straight while nothing is blurred, and none while
+# the blurred terminal is there.
+#
+# Like tools/scanout-check, Hyprland is a window of a headless labwc, in a
+# home, runtime folder and D-Bus session of its own (one that starts no
+# services); the picture is labwc's, taken with grim, so that Hyprland itself
+# captures nothing. labwc, wlr-randr, grim and foot must be on PATH.
+
+set -euo pipefail
+
+usage() { sed -n '2,/^$/s/^# \{0,1\}//p' "$0"; }
+
+hyprland=Hyprland keep=''
+while (($# > 0)); do
+  case $1 in
+    --hyprland) hyprland=${2:?}; shift 2 ;;
+    --keep) keep=${2:?}; shift 2 ;;
+    -h | --help) usage; exit 0 ;;
+    *) usage >&2; exit 2 ;;
+  esac
+done
+hyprland=$(command -v "$hyprland") || { echo "straight-check: no Hyprland $hyprland" >&2; exit 1; }
+for tool in labwc wlr-randr grim foot hyprctl dbus-run-session jq; do
+  command -v "$tool" >/dev/null || { echo "straight-check: needs $tool" >&2; exit 1; }
+done
+
+work=$(mktemp -d)
+# The logs and pictures kept, on a failure too.
+finish() {
+  if [[ -n $keep ]]; then
+    mkdir -p "$keep"
+    cp -r "$work/out/." "$keep/"
+  fi
+  rm -rf "$work"
+}
+trap finish EXIT
+mkdir -p "$work/bin" "$work/out"
+
+# What the session must not reach: the computer's own session and system.
+for stub in lspci systemctl dbus-update-activation-environment loginctl; do
+  printf '#!/bin/sh\nexit 0\n' >"$work/bin/$stub"
+  chmod +x "$work/bin/$stub"
+done
+
+cat >"$work/bus.conf" <<'EOF'
+<!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-Bus Bus Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd">
+<busconfig>
+  <type>session</type>
+  <listen>unix:tmpdir=/tmp</listen>
+  <auth>EXTERNAL</auth>
+  <policy context="default">
+    <allow send_destination="*" eavesdrop="true"/>
+    <allow eavesdrop="true"/>
+    <allow own="*"/>
+  </policy>
+</busconfig>
+EOF
+
+# One play of the scene, with render:draw_straight as $1, into $2. Its
+# runtime folder has a short name: Hyprland's sockets are in it, and a
+# socket's path has room for 107 bytes.
+play() {
+  local straight=$1 out=$2 run=$work/r${1:0:1}
+  mkdir -p "$out" "$work/$straight/home/.config/hypr" "$work/$straight/home/.config/labwc" "$run"
+  chmod 700 "$run"
+  cat >"$work/$straight/home/.config/labwc/rc.xml" <<'EOF'
+<?xml version="1.0"?>
+<labwc_config>
+  <windowRules>
+    <windowRule identifier="*" serverDecoration="no">
+      <action name="ToggleFullscreen" />
+    </windowRule>
+  </windowRules>
+</labwc_config>
+EOF
+  # Nova's look (data/hypr/look.lua): borders, rounding and blur.
+  cat >"$work/$straight/home/.config/hypr/hyprland.lua" <<EOF
+hl.monitor({ output = "WAYLAND-1", mode = "preferred", position = "0x0", scale = 1.6 })
+hl.config({
+  render = { draw_straight = $straight },
+  general = { border_size = 2, gaps_in = 4, gaps_out = 8 },
+  decoration = { rounding = 8, shadow = { enabled = false }, blur = { enabled = true, size = 8, passes = 3 } },
+  xwayland = { enabled = false },
+  ecosystem = { no_update_news = true, no_donation_nag = true },
+  misc = { disable_hyprland_logo = true, disable_splash_rendering = true },
+  debug = { disable_logs = false, enable_stdout_logs = true },
+})
+EOF
+  env -i HOME="$work/$straight/home" XDG_RUNTIME_DIR="$run" LANG=C.UTF-8 PATH="$work/bin:$PATH" \
+    GIO_USE_VFS=local GSETTINGS_BACKEND=memory "${renderer[@]}" HYPRLAND_TRACE=1 OUT="$out" HYPRLAND="$hyprland" \
+    timeout 120 dbus-run-session --config-file="$work/bus.conf" -- bash -c "$(declare -f scene); scene"
+}
+
+# Labwc's renderer, as for tools/scanout-check.
+renderer=()
+for name in WLR_RENDERER WLR_RENDER_DRM_DEVICE LD_LIBRARY_PATH __EGL_VENDOR_LIBRARY_FILENAMES; do
+  [[ -z ${!name:-} ]] || renderer+=("$name=${!name}")
+done
+
+scene() {
+  set -euo pipefail
+  labwc='' hyprland_pid='' a='' b='' c=''
+  trap 'kill ${a:-} ${b:-} ${c:-} ${hyprland_pid:-} 2>/dev/null; sleep 0.5; kill ${labwc:-} 2>/dev/null; wait 2>/dev/null' EXIT
+  WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 labwc >"$OUT/labwc.log" 2>&1 &
+  labwc=$!
+  local outer='' inner='' lock='' i
+  for ((i = 0; i < 100; i++)); do
+    outer=$(find "$XDG_RUNTIME_DIR" -maxdepth 1 -type s -name 'wayland-*' -printf '%f\n' | sed -n 1p)
+    [[ -z $outer ]] || break
+    sleep 0.1
+  done
+  [[ -n $outer ]] || { echo "labwc did not start" >&2; return 1; }
+  WAYLAND_DISPLAY=$outer wlr-randr --output HEADLESS-1 --custom-mode 3840x2400
+
+  # Line by line, so that the trace can be read while Hyprland runs.
+  WAYLAND_DISPLAY=$outer stdbuf -oL -eL "$HYPRLAND" --config "$HOME/.config/hypr/hyprland.lua" >"$OUT/hyprland.log" 2>&1 &
+  for ((i = 0; i < 150; i++)); do
+    lock=$(find "$XDG_RUNTIME_DIR/hypr" -mindepth 2 -maxdepth 2 -name hyprland.lock 2>/dev/null | head -1 || true)
+    [[ -z $lock ]] || { read -r hyprland_pid && read -r inner; } <"$lock" || true
+    [[ -z $inner ]] || break
+    sleep 0.1
+  done
+  [[ -n $inner ]] || { echo "Hyprland did not start" >&2; tail -20 "$OUT/hyprland.log" >&2; return 1; }
+  HYPRLAND_INSTANCE_SIGNATURE=$(basename "$(dirname "$lock")")
+  export HYPRLAND_INSTANCE_SIGNATURE WAYLAND_DISPLAY=$inner
+
+  windows() { hyprctl clients -j | jq length; }
+  wait_windows() { for ((i = 0; i < 100; i++)); do (($(windows) == $1)) && return; sleep 0.1; done; echo "no window $1" >&2; return 1; }
+  # The trace goes to standard output, which is written as it comes; the log
+  # file is not.
+  straight() { grep -c 'straight into its buffer' "$OUT/hyprland.log" || true; }
+  focus() { hyprctl dispatch "hl.dsp.focus({ window = \"address:$(hyprctl clients -j | jq -r ".[] | select(.pid == $1) | .address")\" })" >/dev/null; }
+  shot() { sleep 1; WAYLAND_DISPLAY=$outer grim -t ppm "$OUT/$1.ppm"; echo "$1 $(straight)" >>"$OUT/straight"; }
+  trap 'kill ${a:-} ${b:-} ${c:-} ${hyprland_pid:-} 2>/dev/null; sleep 0.5; kill ${labwc:-} 2>/dev/null; wait 2>/dev/null' EXIT
+
+  # Hyprland's own notice at the start, drawn over everything, goes first.
+  sleep 1
+  hyprctl dismissnotify >/dev/null
+  sleep 1
+  foot -o colors-dark.alpha=1.0 sh -c 'printf "%s\n" alpha beta; sleep 3; printf "gamma\n"; exec sleep 600' &
+  a=$!
+  wait_windows 1
+  foot -o colors-dark.alpha=1.0 sh -c 'seq 1 40; exec sleep 600' &
+  b=$!
+  wait_windows 2
+  sleep 4 # gamma: a redraw of part of one window
+  focus "$a"; sleep 0.3; focus "$b"; sleep 0.3; focus "$a"
+  shot opaque
+
+  foot -o colors-dark.alpha=0.7 -o colors-dark.blur=yes sh -c 'sleep 2; printf "delta\n"; exec sleep 600' &
+  c=$!
+  wait_windows 3
+  shot blurred-before
+  sleep 2 # delta, drawn through the work buffer
+  focus "$b"
+  shot blurred
+
+  kill "$c"; wait "$c" 2>/dev/null || true; c=''
+  wait_windows 2
+  focus "$a"; sleep 0.3; focus "$b"
+  shot closed
+
+  # Away to an empty workspace and back: frames moved by the slide's
+  # render modifiers.
+  hyprctl dispatch 'hl.dsp.focus({ workspace = "2" })' >/dev/null
+  sleep 1
+  hyprctl dispatch 'hl.dsp.focus({ workspace = "1" })' >/dev/null
+  shot switched
+}
+
+failed=0
+play false "$work/out/copied"
+play true "$work/out/straight"
+for step in opaque blurred closed switched; do
+  if cmp -s "$work/out/copied/$step.ppm" "$work/out/straight/$step.ppm"; then
+    echo "ok    $step: the same picture drawn straight and copied"
+  else
+    echo "FAIL  $step: the picture drawn straight differs from the one copied"
+    failed=1
+  fi
+done
+counts=$(cat "$work/out/straight/straight")
+read -r _ opaque < <(grep '^opaque ' <<<"$counts")
+read -r _ before < <(grep '^blurred-before ' <<<"$counts")
+read -r _ blurred < <(grep '^blurred ' <<<"$counts")
+read -r _ closed < <(grep '^closed ' <<<"$counts")
+read -r _ switched < <(grep '^switched ' <<<"$counts")
+if ((opaque > 0 && closed > blurred && switched > closed)); then
+  echo "ok    frames drawn straight with nothing blurred ($opaque, then $((closed - blurred)) after the blur, $((switched - closed)) switching workspaces)"
+else
+  echo "FAIL  no frame drawn straight with nothing blurred ($counts)"
+  failed=1
+fi
+if ((blurred == before)); then
+  echo "ok    none drawn straight while a window is blurred"
+else
+  echo "FAIL  $((blurred - before)) frames drawn straight while a window is blurred"
+  failed=1
+fi
+if grep -q 'straight into its buffer' "$work/out/copied/hyprland.log"; then
+  echo "FAIL  frames drawn straight with render:draw_straight off"
+  failed=1
+fi
+exit "$failed"

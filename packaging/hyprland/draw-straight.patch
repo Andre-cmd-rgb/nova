@@ -1,0 +1,272 @@
+render: draw a frame that needs no effect straight into the display's buffer
+
+Hyprland draws every frame into a work buffer and copies the damaged part of
+it into the display's buffer at the end (CHyprOpenGLImpl::end). The work
+buffer is there for what reads back what has been drawn: blur, the screen
+shader, colour management into another format, zoom, a turned monitor, a
+mirror and a capture. A frame with none of these has the copy for nothing,
+and the copy is a read and a write of every damaged pixel. In a window
+playing a 2160p60 video at 3840x2400 and a scale of 1.6, on a ThinkPad P1
+Gen 4i (Intel Tiger Lake, its GPU held at 800 MHz on battery), Hyprland's
+GPU time per frame is 6.4 ms with it and 4.0 ms without (read from its DRM
+client's fdinfo, nested in labwc).
+
+Such a frame is now drawn into the display's buffer itself. Before the pass
+is drawn (CHyprGLRenderer::endRender), canDrawStraight() looks at what the
+copy would have done: nothing, when the monitor is not turned, zoomed,
+shaded or colour-converted (its description is the work buffer's), mirrors
+nothing and is mirrored or captured by nothing (needsACopyFB,
+needsUnmodifiedCopy), and the frame is a normal one. The pass must only
+draw (CRenderPass::drawsOnly): surfaces, textures, rectangles, borders,
+shadows, glows and hints, and windows' backdrop scopes, which copy the scene
+only for live blur; no element may need blur, live or precomputed; and a
+clear of the whole monitor must be among them, as the background is.
+
+The display's buffer holds a frame of two or three frames ago where the work
+buffer was cleared to transparent black (begin()), so a pixel the pass
+leaves undrawn must not show what the buffer held. The clear writes every
+damaged pixel except those that elements above it cover, by their opaque
+regions; but such a region is rounded to pixels twice (to logical ones, then
+to the monitor's), and can claim a pixel along the element's edge that the
+element does not cover. Those pixels stay transparent black in the work
+buffer; drawn straight, the pass clears a band along the edges of every
+opaque region first (CRenderPass::drawingStraight), as wide as the rounding
+can reach (2 pixels at a scale of 1.6), and the picture is the same, pixel
+for pixel. That band costs about 0.1 ms per frame in the case above; a clear
+of all the damage costs 1.3.
+
+For the frame, the display's buffer takes the work buffer's colour
+description, for the colours, shadows and surfaces converted into it, and
+gets its own back after it, for end()'s conversion in the frames that are
+copied. As end() does for a frame without zoom, the zoom camera is reset.
+end() then has nothing to copy, as after beginSimple(). Everything else is
+drawn as before.
+
+render:draw_straight (on by default) turns it off.
+
+diff --git a/src/config/values/ConfigValues.cpp b/src/config/values/ConfigValues.cpp
+index 89b2dea..262b150 100644
+--- a/src/config/values/ConfigValues.cpp
++++ b/src/config/values/ConfigValues.cpp
+@@ -670,6 +670,7 @@ std::vector<SP<IValue>> Values::getConfigValues() {
+         MS<Int>("render:direct_scanout", "Enables direct scanout.", 0, {.min = 0, .max = 2, .map = OptionMap{{"disable", 0}, {"enable", 1}, {"auto", 2}}}),
+         MS<Bool>("render:expand_undersized_textures", "Whether to expand textures that have not yet resized to be larger.", true),
+         MS<Bool>("render:xp_mode", "Disable back buffer and bottom layer rendering.", false),
++        MS<Bool>("render:draw_straight", "Draw a frame that needs no effect straight into the display's buffer, without copying it there from a work buffer.", true),
+         MS<Int>("render:ctm_animation", "Whether to enable a fade animation for CTM changes.", 2,
+                 {.min = 0, .max = 2, .map = OptionMap{{"disable", 0}, {"enable", 1}, {"auto", 2}}}),
+         MS<Bool>("render:cm_enabled", "Enable Color Management pipelines (requires restart to fully take effect)", true),
+diff --git a/src/render/GLRenderer.cpp b/src/render/GLRenderer.cpp
+index 17d8c38..ad03999 100644
+--- a/src/render/GLRenderer.cpp
++++ b/src/render/GLRenderer.cpp
+@@ -126,8 +126,18 @@ SRenderResult CHyprGLRenderer::endRender(const std::function<void()>& renderingD
+     const auto        mode               = m_context.m_mode;
+     static auto       PNVIDIAANTIFLICKER = CConfigValue<Config::INTEGER>("opengl:nvidia_anti_flicker");
+ 
++    // Straight into the display's buffer when the frame needs nothing of the
++    // work buffer: no copy at the end. The buffer has its own colour
++    // description back after the frame.
++    std::optional<NColorManagement::PImageDescription> outDescription;
++    if (g_pHyprOpenGL->canDrawStraight(m_context))
++        outDescription = g_pHyprOpenGL->drawStraight(m_context);
++
+     m_context.m_data.damage = m_context.m_pass.render(m_context, m_context.m_data.damage);
+ 
++    if (outDescription)
++        m_context.m_data.outFB->setImageDescription(*outDescription);
++
+     if (mode != RENDER_MODE_TO_BUFFER_READ_ONLY)
+         g_pHyprOpenGL->end(m_context);
+ 
+diff --git a/src/render/OpenGL.cpp b/src/render/OpenGL.cpp
+index cb2801c..6e713b5 100644
+--- a/src/render/OpenGL.cpp
++++ b/src/render/OpenGL.cpp
+@@ -791,6 +791,57 @@ bool CHyprOpenGLImpl::begin(CRenderContext& ctx, PHLMONITOR pMonitor, const CReg
+     return true;
+ }
+ 
++bool CHyprOpenGLImpl::canDrawStraight(CRenderContext& ctx) {
++    static auto PSTRAIGHT  = CConfigValue<Config::BOOL>("render:draw_straight");
++    static auto PDEBUGPASS = CConfigValue<Config::BOOL>("debug:pass");
++    const auto  MONITOR    = ctx.m_data.pMonitor;
++
++    if (!*PSTRAIGHT || !MONITOR || ctx.m_mode != RENDER_MODE_NORMAL || !ctx.m_gl.offloadedFramebuffer || ctx.m_gl.fakeFrame || ctx.readOnlyEffects() || *PDEBUGPASS)
++        return false;
++
++    if (!ctx.m_data.outFB || !ctx.m_data.mainFB || ctx.m_data.currentFB != ctx.m_data.mainFB || ctx.m_data.outFB->m_size != MONITOR->m_pixelSize)
++        return false;
++
++    // end() copies the work buffer as it is only when the monitor is not
++    // turned, zoomed, shaded, colour-converted, mirrored or captured.
++    if (MONITOR->m_transform != WL_OUTPUT_TRANSFORM_NORMAL || MONITOR->m_transformedSize != MONITOR->m_pixelSize || ctx.m_data.mouseZoomFactor != 1.F)
++        return false;
++
++    if (!ctx.m_data.blockScreenShader && (m_finalScreenShader->program() >= 1 || g_pHyprRenderer->m_crashingInProgress))
++        return false;
++
++    if (MONITOR->useFP16() || MONITOR->m_imageDescription->value() != ctx.m_data.mainFB->imageDescription()->value())
++        return false;
++
++    if (MONITOR->isMirror() || MONITOR->needsACopyFB() || MONITOR->needsUnmodifiedCopy() || MONITOR->resources()->m_mirrorTex)
++        return false;
++
++    return ctx.m_pass.drawsOnly(ctx);
++}
++
++NColorManagement::PImageDescription CHyprOpenGLImpl::drawStraight(CRenderContext& ctx) {
++    // what the work buffer is in, which canDrawStraight found the monitor's:
++    // colours, shadows and surfaces are converted for the buffer drawn into.
++    // The buffer's own goes back after the frame (endRender), for end()'s
++    // colour conversion in the frames that are copied.
++    const auto OWN = ctx.m_data.outFB->imageDescription();
++    ctx.m_data.outFB->setImageDescription(ctx.m_data.mainFB->imageDescription());
++    g_pHyprRenderer->bindFB(ctx, ctx.m_data.outFB);
++    ctx.m_data.mainFB             = ctx.m_data.outFB;
++    ctx.m_gl.offloadedFramebuffer = false;
++    setViewport(0, 0, ctx.m_data.pMonitor->m_pixelSize.x, ctx.m_data.pMonitor->m_pixelSize.y);
++
++    // The buffer holds an earlier frame, where the work buffer was cleared:
++    // the pass clears what an element may leave undrawn first.
++    ctx.m_pass.drawingStraight();
++
++    // as end() does for a frame without zoom, which this is
++    ctx.m_data.pMonitor->m_zoomController.m_resetCameraState = true;
++
++    LOG(Log::TRACE, "renderer: drawing {} straight into its buffer", ctx.m_data.pMonitor->m_name);
++    return OWN;
++}
++
+ void CHyprOpenGLImpl::end(CRenderContext& ctx) {
+     static auto PZOOMDISABLEAA = CConfigValue<Config::INTEGER>("cursor:zoom_disable_aa");
+     auto&       m_renderData   = ctx.m_data;
+diff --git a/src/render/OpenGL.hpp b/src/render/OpenGL.hpp
+index ffaa353..66052b1 100644
+--- a/src/render/OpenGL.hpp
++++ b/src/render/OpenGL.hpp
+@@ -238,6 +238,11 @@ namespace Render::GL {
+ 
+         bool                                      initShaders(const std::string& path = "");
+ 
++        // A frame that needs nothing of the work buffer is drawn into the
++        // display's buffer itself, which saves end()'s copy.
++        bool                                      canDrawStraight(CRenderContext& ctx);
++        NColorManagement::PImageDescription       drawStraight(CRenderContext& ctx); // gives the buffer's own description, for after the frame
++
+         WP<CShader>                               useShader(WP<CShader> prog);
+ 
+         bool                                      explicitSyncSupported();
+diff --git a/src/render/pass/Pass.cpp b/src/render/pass/Pass.cpp
+index 913be94..4f7119c 100644
+--- a/src/render/pass/Pass.cpp
++++ b/src/render/pass/Pass.cpp
+@@ -34,6 +34,35 @@ bool CRenderPass::needsPrecomputeBlur(CRenderContext& ctx) {
+     return std::ranges::any_of(m_passElements, [&ctx](const auto& el) { return el.element->needsPrecomputeBlur(ctx); });
+ }
+ 
++bool CRenderPass::drawsOnly(CRenderContext& ctx) {
++    bool cleared = false;
++    for (const auto& el : m_passElements) {
++        switch (el.element->type()) {
++            case EK_CLEAR: cleared = true; break;
++            case EK_SURFACE:
++            case EK_TEXTURE:
++            case EK_RECT:
++            case EK_BORDER:
++            case EK_SHADOW:
++            case EK_INNER_GLOW:
++            case EK_HINTS:
++            // a window's backdrop scope copies the scene only for live blur
++            case EK_BACKDROP_SCOPE: break;
++            // the rest draw through framebuffers of their own or read the scene
++            default: return false;
++        }
++
++        if (el.element->needsLiveBlur(ctx) || el.element->needsPrecomputeBlur(ctx))
++            return false;
++    }
++
++    return cleared;
++}
++
++void CRenderPass::drawingStraight() {
++    m_straight = true;
++}
++
+ void CRenderPass::add(UP<IPassElement>&& el) {
+     m_passElements.emplace_back(SPassElementData{.element = std::move(el)});
+ }
+@@ -91,6 +120,23 @@ void CRenderPass::simplify(CRenderContext& ctx, bool willBlur, const CRegion& li
+                     opaque.subtract(infringement);
+                 }
+             }
++            // Drawn straight, the pixels along an element's edges start
++            // transparent black, as in the work buffer: the region is
++            // rounded to pixels twice (logical, then the monitor's), and may
++            // claim some there that the element does not cover, which nothing
++            // under it draws then.
++            if (m_straight && el.element->type() != EK_CLEAR) {
++                const int EDGE = std::ceil(pMonitor->m_scale / 2.0 + 1.0);
++                opaque.forEachRect([this, &newDamage, EDGE](const auto& RECT) {
++                    const int W    = RECT.x2 - RECT.x1;
++                    const int H    = RECT.y2 - RECT.y1;
++                    CRegion   edge = CBox(RECT.x1, RECT.y1, W, H);
++                    if (W > 2 * EDGE && H > 2 * EDGE)
++                        edge.subtract(CBox(RECT.x1 + EDGE, RECT.y1 + EDGE, W - 2 * EDGE, H - 2 * EDGE));
++                    m_straightEdges.add(edge.intersect(newDamage));
++                });
++            }
++
+             newDamage.subtract(opaque);
+             if (*PDEBUGPASS)
+                 m_occludedRegions.emplace_back(opaque);
+@@ -115,6 +161,8 @@ void CRenderPass::clear() {
+     m_damage.clear();
+     m_occludedRegions.clear();
+     m_totalLiveBlurRegion.clear();
++    m_straight = false;
++    m_straightEdges.clear();
+ }
+ 
+ void CRenderPass::planBackdropScopes(CRenderContext& ctx) {
+@@ -230,6 +278,12 @@ CRegion CRenderPass::render(CRenderContext& ctx, const CRegion& damage_) {
+     } else
+         simplify(ctx, willBlur, liveBlurRegion);
+ 
++    // drawn straight, the edges simplify() found go transparent black first
++    if (m_straight && !m_straightEdges.empty()) {
++        ctx.m_data.damage = m_straightEdges;
++        g_pHyprRenderer->draw(ctx, CClearPassElement::SClearData{{0, 0, 0, 0}}, m_straightEdges);
++    }
++
+     planBackdropScopes(ctx);
+ 
+     if (ctx.sceneResources())
+diff --git a/src/render/pass/Pass.hpp b/src/render/pass/Pass.hpp
+index 9659314..ab87519 100644
+--- a/src/render/pass/Pass.hpp
++++ b/src/render/pass/Pass.hpp
+@@ -14,6 +14,13 @@ namespace Render {
+         bool    single() const;
+         bool    needsLiveBlur(CRenderContext& ctx);
+         bool    needsPrecomputeBlur(CRenderContext& ctx);
++        // Every element only draws, none reads back what is under it, and a
++        // clear of the whole monitor among them writes every damaged pixel:
++        // the frame does not depend on what its target held before.
++        bool    drawsOnly(CRenderContext& ctx);
++        // The frame is drawn into a buffer that holds an earlier frame, not a
++        // cleared one (CHyprOpenGLImpl::drawStraight).
++        void    drawingStraight();
+ 
+         void    add(UP<IPassElement>&& elem);
+         void    clear();
+@@ -25,6 +32,8 @@ namespace Render {
+         CRegion              m_damage;
+         std::vector<CRegion> m_occludedRegions;
+         CRegion              m_totalLiveBlurRegion;
++        bool                 m_straight = false;
++        CRegion              m_straightEdges;
+ 
+         struct SPassElementData {
+             CRegion          elementDamage;

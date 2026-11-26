@@ -379,6 +379,10 @@ That 0.3 W was mpv's case, whose own scaling keeps the GPU busy anyway. Chrome f
 
 On the panel that same windowed video drew 21 W against 8-9 W with it stopped, with the iGPU 94% busy at its 800 MHz ceiling, Chrome's share (57%) matching the Ambient mode case above. It is YouTube's own setting, in the player's gear menu, which Nova cannot reach from outside the page.
 
+#### Hyprland's own copy
+
+**Hyprland drew every frame twice:** into a work buffer, then a copy of what changed into the display's buffer. The work buffer is for what reads back what has been drawn (blur, zoom, a screen shader, a capture), and Nova blurs only behind terminals, so most frames had the copy for nothing. Nova's Hyprland draws such a frame straight into the display's buffer (`packaging/hyprland/draw-straight.patch`, checked by `tools/straight-check`). Measured the same way as Ambient mode above, with a 2160p60 video filling a window, on battery (the GPU held at 800 MHz): Hyprland's GPU time 6.4 ms per frame with the copy and 4.0 ms without, its render engine 38% busy against 23%. Drawn straight, the pixels along each window's edges are cleared first, as the work buffer was, because a window's opaque region, rounded to pixels, can claim a pixel at its edge that the window does not draw; that costs about 0.1 ms per frame, where clearing everything that changed cost 1.3. What it saves on the panel's battery is not measured yet.
+
 #### Chrome's Energy Saver
 
 **Chrome's Energy Saver does work on Linux, and Nova turns it on.** "Turn on when the computer is unplugged" (`performance_tuning.battery_saver_mode.state = 2` in Local State) sees the battery with no flag at all:

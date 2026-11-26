@@ -1,7 +1,7 @@
 # Maintainer: Andre-cmd-rgb <https://github.com/Andre-cmd-rgb/nova>
 # Arch's packaging: Caleb Maclennan, ThatOneCalculator, Brenno Lemos, Gabriel Fox
 #
-# hyprland: Arch's Hyprland with eight patches.
+# hyprland: Arch's Hyprland with nine patches.
 # - xwayland-scale.patch adds the option xwayland:scale. X11 windows are then
 #   drawn at one scale on every display, 1:1 on a display of that scale and
 #   shrunk to the size of one of a lower scale, as GNOME and KDE draw them.
@@ -48,7 +48,13 @@
 #   the windows flashed black on closing a fullscreen video or switching
 #   workspace away from it. A second graphics card's display, which shows a
 #   copy in the swapchain's format, keeps the swapchain following.
-# All eight are offered to Hyprland (UPSTREAM.md); once a Hyprland release
+# - draw-straight.patch draws a frame that needs no effect straight into the
+#   display's buffer: Hyprland drew every frame into a work buffer and copied
+#   it there, which in a window playing a 4K video was 38% of its GPU time
+#   (tools/straight-check). A frame with blur, zoom, a screen shader, a
+#   capture or a mirror on its monitor still goes through the work buffer;
+#   render:draw_straight turns it off.
+# All nine are offered to Hyprland (UPSTREAM.md); once a Hyprland release
 # has them, this package goes and Arch's comes back.
 # Upstream: https://github.com/hyprwm/Hyprland, BSD-3-Clause.
 #
@@ -62,7 +68,8 @@
 # 0.57.2-1 with xwayland-scale.patch, 1.2 adds release-bind.patch, 1.3
 # xwayland-emulated-modes.patch and xwayland-relative-motion.patch, 1.4
 # groupbar-gradient-column.patch and stencil-without-depth.patch, 1.5
-# opaque-region-surface-size.patch, and 1.6 scanout-format.patch. pacman
+# opaque-region-surface-size.patch, 1.6 scanout-format.patch, and 1.7
+# draw-straight.patch. pacman
 # takes a package from the first repository that has it, and [nova] comes
 # first in pacman.conf, so this is the one installed; being newer than Arch's
 # build of the same pkgrel, it replaces Arch's on a system that had it, as an
@@ -74,8 +81,8 @@
 
 pkgname=hyprland
 pkgver=0.57.2
-pkgrel=1.6
-pkgdesc="a highly customizable dynamic tiling Wayland compositor (Nova's build, with xwayland:scale, games' own resolutions and mouse, a release-bind fix, and 200 MiB less graphics memory at 4K: one-pixel-wide group tab gradients, no unused depth buffer on Intel; fullscreen windows drawn with alpha sent straight to the display at a scale above 1, and back without black frames)"
+pkgrel=1.7
+pkgdesc="a highly customizable dynamic tiling Wayland compositor (Nova's build, with xwayland:scale, games' own resolutions and mouse, a release-bind fix, and 200 MiB less graphics memory at 4K: one-pixel-wide group tab gradients, no unused depth buffer on Intel; fullscreen windows drawn with alpha sent straight to the display at a scale above 1, and back without black frames; a frame without effects drawn straight into the display's buffer)"
 arch=(x86_64)
 url='https://github.com/hyprwm/Hyprland'
 license=(BSD-3-Clause)
@@ -146,7 +153,8 @@ source=("$_archive.tar.gz::$url/releases/download/v$pkgver/source-v$pkgver.tar.g
         groupbar-gradient-column.patch
         stencil-without-depth.patch
         opaque-region-surface-size.patch
-        scanout-format.patch)
+        scanout-format.patch
+        draw-straight.patch)
 sha256sums=('34dbec0738ab88c8228caf89385662688ab1601ea58fbe5c60a6b6ab383db46d'
             '43cad455964609aece7a5066cf4a66ecbfba8ab06a66ec314f525fb2c4ff218d'
             '0c8a64a127c9684420bcabd780d2e251df6836290a51516f67cbe64253539e63'
@@ -155,7 +163,8 @@ sha256sums=('34dbec0738ab88c8228caf89385662688ab1601ea58fbe5c60a6b6ab383db46d'
             '3b4f33d60ab15c0e50da6f39edf519b477e2a1756f660f5d3849177216024ec6'
             'b67e744a44370a46699b623d6cb06d24c12b4957462f6cd235162c39d9a7ae0d'
             '962cfd91667427abde1b916c1d97fc5a8712dbaa97b69369a53a8af5bc8df5c8'
-            '34adaabf32a32125ede2637849ade3d31b82272754713a12ff83e7ea36c0ebf1')
+            '34adaabf32a32125ede2637849ade3d31b82272754713a12ff83e7ea36c0ebf1'
+            'bc7d3581883ce13ed54228a26e4f084d467bdf99039f388be3f1e6027fca3450')
 
 prepare() {
   ln -sf hyprland-source "$_archive"
@@ -170,6 +179,7 @@ prepare() {
   patch -Np1 -i "$srcdir/stencil-without-depth.patch"
   patch -Np1 -i "$srcdir/opaque-region-surface-size.patch"
   patch -Np1 -i "$srcdir/scanout-format.patch"
+  patch -Np1 -i "$srcdir/draw-straight.patch"
 }
 
 build() {
