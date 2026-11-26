@@ -171,7 +171,7 @@ fn main() {
     let mut sampler = CpuSampler::new();
     let mut meter = PackageMeter::new();
     let mut gov = Governor::new(cfg.clone());
-    let mut mains = Mains::new();
+    let mut mains = Mains::new(cfg.usb_c_battery);
     let mut package = PackageTemp::new();
     let mut ec = EcSensors::find();
     let mut curve = FanCurve::new();
@@ -201,6 +201,8 @@ fn main() {
             }
             gov.cfg = cfg.clone();
             gov.applied = None;
+            mains.usb_c_battery = cfg.usb_c_battery;
+            mains.forget();
             say!("config reloaded");
         }
 

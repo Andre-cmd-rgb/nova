@@ -6,6 +6,7 @@ What Nova does with power on a laptop: power modes, sleep, the discrete GPU and 
 
 - **Plugged in, it is always full power.**
 - **On battery, the battery comes first.** Every unplug starts in Power Saver. A mode you pick (the menu's Power Mode, Settings → Performance, or `nova power profile set balanced`) lasts until the next plug-in.
+- **On the ThinkPad P1 Gen 4i, a USB-C charger counts as battery** while it charges: a 140 W brick or a power bank gives less than the laptop can draw. The battery's power modes hold, the discrete GPU stays off, and the CPU keeps the battery's limits; a mode or a GPU switch chosen on battery lasts through it, until the next plug-in to full power. Its own slim-tip adapter gives full power. `USB_C_CHARGER=ac` in `/etc/nova/power.conf` makes USB-C full power too. With both chargers in it counts as battery, and so does a USB-C monitor or dock that charges the laptop.
 - **On battery, USB devices left alone sleep**, as one awake keeps the whole chip awake: a mouse or a keyboard ten seconds after its last use, so the first movement after a pause can take a moment. A wired keyboard may put its lights out while it sleeps.
 
 ## Sleep
@@ -69,7 +70,7 @@ The kernel marks itself tainted at the first offset written, until the next star
 
 | Command | Does |
 |---|---|
-| `nova power` | the power source, the discrete GPU and the draw |
+| `nova power` | the power source (a USB-C charger on the battery policy says so), the discrete GPU and the draw |
 | `nova power profile get`, `set <mode>` | the battery's power mode |
 | `nova power run <program>` | one program on the discrete GPU |
 | `nova power gpu toggle`, `mode auto`, `mode off` | the P1's discrete GPU on or off |

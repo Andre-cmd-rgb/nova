@@ -8,8 +8,8 @@
 # with --remove when it is removed. A profile's etc/ tree is copied into /etc,
 # and anything an earlier release installed that this one no longer ships is
 # deleted, so the list in /var/lib/nova/hardware-files is always exactly what
-# is there. These are modprobe, NetworkManager and boot-entry drop-ins, which
-# have no way to apply only on one model from /usr.
+# is there. These are modprobe, NetworkManager, boot-entry and nova-power
+# drop-ins, which have no way to apply only on one model from /usr.
 #
 # A portable Nova (/etc/nova/portable, from nova-install --portable) takes no
 # model's files: it starts a different computer each time from the same /etc,

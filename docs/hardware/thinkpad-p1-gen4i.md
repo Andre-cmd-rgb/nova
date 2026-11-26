@@ -8,7 +8,7 @@ a login screen.
 
 ## At a glance
 
-- **What this is:** the lab notebook of Nova's power work on the ThinkPad P1 Gen 4i (i7-11850H, RTX A2000, a 3840x2400 panel): how Nova wires it, 57 numbered facts, and what was measured.
+- **What this is:** the lab notebook of Nova's power work on the ThinkPad P1 Gen 4i (i7-11850H, RTX A2000, a 3840x2400 panel): how Nova wires it, 59 numbered facts, and what was measured.
 - **The facts are cited by number** from code comments and commit messages ("fact 54"), so their numbers never change.
 - **The discrete GPU off the bus** reclaims about 6.2 W on battery: 3.0 h on a 60.4 Wh charge, where it was about 2.3 h.
 - **Sleep** costs 1.26 W in S3, so Nova suspends, then hibernates after 2 h on battery.
@@ -23,6 +23,7 @@ a login screen.
 - [Hard-won facts](#hard-won-facts), by topic:
   - the compositor and the discrete GPU: 1-3, 6-10, 12, 15, 29, 37, 44-46, 48, 49, 53, 55
   - power profiles and the battery's mode: 4, 5, 52
+  - chargers: 59
   - the CPU's limits, the governor and the fans: 13, 16, 34-36, 50, 51, 56
   - the boot: 19-21, 24, 57
   - sleep and wake: 22, 23, 25-28, 30, 38
@@ -41,19 +42,20 @@ Everything ships in the `nova` package and is inert on any other computer.
 | `/usr/lib/nova/bin/nova-power`, `/usr/lib/nova/nova-powerd` | the policy and the governor |
 | `nova-power.service`, `nova-powerd.service` | enabled by the package, each with `ConditionFirmware=smbios-field(product_version $= "ThinkPad P1 Gen 4i")` |
 | `nova-power-gpu.timer` | the GPU retry, started by `nova-power` when there is something to retry (fact 7), and DMI-guarded the same way |
-| `99-nova-power.rules` | plug and unplug re-apply the policy; a USB device plugged in on battery may autosuspend (fact 54) (DMI-matched) |
+| `99-nova-power.rules` | plug and unplug re-apply the policy, on the mains supply and on the USB-C ports' (fact 59); a USB device plugged in on battery may autosuspend (fact 54) (DMI-matched) |
 | `98-nova-igpu.rules` | `/dev/dri/igpu`, the colon-free name for the integrated card (fact 1) |
 | `72-nova-dgpu-no-seat.rules` | the discrete card's node is not the seat's, so the compositor cannot take it on hotplug (fact 53) |
 | `/usr/lib/systemd/system-sleep/nova-power` | the hibernate rescan (fact 29) |
 | `/usr/share/uwsm/env.d/20-nova-thinkpad-p1-gen4i` | the compositor pin and the hidden NVIDIA EGL vendor and Vulkan ICD (facts 1-3) |
 | `default/hypr/hardware/thinkpad-p1-gen4i.lua` | VA-API and GLX on the iGPU, direct scanout (facts 31, 58) |
-| `data/hardware/thinkpad-p1-gen4i/etc/` | copied into `/etc` by `nova-hw-apply` from a pacman hook: `modprobe.d/nova-hw-thinkpad-fan.conf` (fan control), `modprobe.d/nova-hw-nvidia-fbdev.conf` (`nvidia-drm fbdev=0`), `modprobe.d/nova-hw-btusb.conf` (Bluetooth autosuspend off on AC, fact 54), `modprobe.d/nova-hw-xe.conf` (`blacklist xe`, fact 49), `NetworkManager/conf.d/nova-hw-wifi-powersave.conf` (NetworkManager's hands off the Wi-Fi power-save flag) and `limine-entry-tool.d/80-nova-hw.conf` (`rtc_cmos.use_acpi_alarm=1`); the `modprobe.d` and `limine-entry-tool.d` files take effect at the restart after the update that brings them, as every update of `nova` builds the boot entries again after `nova-hw-apply` |
+| `data/hardware/thinkpad-p1-gen4i/etc/` | copied into `/etc` by `nova-hw-apply` from a pacman hook: `modprobe.d/nova-hw-thinkpad-fan.conf` (fan control), `modprobe.d/nova-hw-nvidia-fbdev.conf` (`nvidia-drm fbdev=0`), `modprobe.d/nova-hw-btusb.conf` (Bluetooth autosuspend off on AC, fact 54), `modprobe.d/nova-hw-xe.conf` (`blacklist xe`, fact 49), `NetworkManager/conf.d/nova-hw-wifi-powersave.conf` (NetworkManager's hands off the Wi-Fi power-save flag), `nova/power.conf.d/50-nova-hw.conf` (a USB-C charger on the battery's policy, fact 59) and `limine-entry-tool.d/80-nova-hw.conf` (`rtc_cmos.use_acpi_alarm=1`); the `modprobe.d` and `limine-entry-tool.d` files take effect at the restart after the update that brings them, as every update of `nova` builds the boot entries again after `nova-hw-apply` |
 | `/usr/lib/systemd/{logind,sleep}.conf.d/10-nova.conf` | suspend-then-hibernate on the lid, never hibernating on AC (facts 26, 30, 38), for every Nova machine |
-| `nova-power-profile` | the battery's power mode (fact 4): every unplug starts in saver, a mode chosen lasts until the next plug-in; plugged in, always performance |
+| `nova-power-profile` | the battery's power mode (fact 4): every unplug starts in saver, a mode chosen lasts until the next plug-in; plugged in, always performance; by the side `/run/nova-power.source` says, so a USB-C charger has the battery's modes (fact 59) |
 | `nova power gpu` | the switch, `status` and `run` |
 
 `/etc/nova/power.conf` is optional and holds the tunables below
-(`PL1_ON_BAT`, the governor's tiers, `FAN_CONTROL`, ...). The dGPU's address
+(`PL1_ON_BAT`, the governor's tiers, `FAN_CONTROL`, ...), over the hardware
+profile's in `/etc/nova/power.conf.d/`. The dGPU's address
 is found at boot, when firmware has always enumerated it, and kept in
 `/run/nova-power.nvidia-pci` for the rest of the boot (fact 15).
 
@@ -109,7 +111,9 @@ and the governor set profiles too; the last writer won, and the profiles were
 lost. Now `nova-power-profile` keeps performance plugged in and saver on
 battery, a mode chosen on battery lasting until the next plug-in (fact 52) in
 `$XDG_RUNTIME_DIR/nova/power-profile`, and the shell's battery service puts
-the right one back at login and on every plug and unplug. **nova-power never sets a profile**, and leaves EPP and the
+the right one back at login and on every plug and unplug (since fact 59, at
+each change of the side `nova-power` applied, so a USB-C charger leaves the
+battery's mode in force). **nova-power never sets a profile**, and leaves EPP and the
 platform profile to power-profiles-daemon; nova-powerd only reads it (fact 51).
 
 **5. Do not order the unit `After=power-profiles-daemon.service`.** PPD is
@@ -1232,6 +1236,28 @@ scans out only a buffer of the display's own size. So at that text size
 Chrome's fullscreen video is still composited, patch or no patch. YouTube
 also asks for 3840x2160 in fullscreen (`getStatsForNerds()`'s optimal
 format), as it would on Windows.
+
+**59. A USB-C charger can be told from the slim-tip adapter, though not by
+its watts.** On 2026-11-26 Andre asked for USB-C charging (a 140 W brick, a
+145 W power bank holding 90 Wh) to count as battery, the discrete GPU off and
+the battery's limits, and for the 170 W slim-tip adapter to give full power.
+The ACPI `AC` supply (type `Mains`) is online for both. A USB-C charger also
+shows on its port's UCSI supply, `ucsi-source-psy-USBC000:001` or `:002`,
+type `USB`, `usb_type` PD, online 1; on the slim-tip adapter both ports read
+online 0. What the charger offers is not there: `current_max` and
+`voltage_max` read 0, and the ports' `usb_power_delivery` objects carry no
+source capabilities, so the rule goes by the connector. A port's `online` is
+the connector status UCSI last reported, with no EC read (fact 56).
+
+Nova's: `USB_C_CHARGER=battery` from the hardware profile
+(`/etc/nova/power.conf.d/50-nova-hw.conf`), applied by both halves;
+`99-nova-power.rules` matches the ports' supplies as well as the mains one;
+the power mode follows the side `nova-power` applied, in
+`/run/nova-power.source`, while the battery's figures stay UPower's
+(src/power/README.md, "Chargers on USB-C"). Not measured yet: which supply
+comes online first on a USB-C plug-in. `nova-power` waits up to 2 s for a
+port before it puts the card on the bus, and its journal line "its port
+showed it after" will tell.
 
 ## Working here
 

@@ -2,6 +2,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import Quickshell.Services.UPower
+import qs.Commons
 
 // The battery as the shell minds it: a warning when it runs low, and the
 // power mode that goes with the power source.
@@ -33,8 +34,9 @@ Item {
   Process { id: warning }
 
   // The power mode last chosen for the source in use, put back at login and
-  // at every plug and unplug. Asked again while it runs, it runs once more
-  // after, so a quick unplug and plug ends on the right side.
+  // whenever the power policy changes sides (PowerSource: on a P1 a USB-C
+  // charger leaves it the battery's). Asked again while it runs, it runs once
+  // more after, so a quick unplug and plug ends on the right side.
   Process {
     id: powerMode
     property bool askedAgain: false
@@ -66,10 +68,15 @@ Item {
   Connections {
     target: UPower
 
-    function onOnBatteryChanged() {
-      battery.look()
-      powerMode.restore()
-    }
+    function onOnBatteryChanged() { battery.look() }
+  }
+
+  // The power policy changing sides, which on a plug or an unplug can come
+  // a moment after UPower's word (nova-power applies it first).
+  Connections {
+    target: PowerSource
+
+    function onBatteryChanged() { powerMode.restore() }
   }
 
   Component.onCompleted: {

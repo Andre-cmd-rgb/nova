@@ -24,7 +24,14 @@
 
 set -uo pipefail
 
+# The tunables: the hardware profile's drop-ins first (nova-hw-apply copies a
+# model's there), then the file that is yours, which wins. Other files are
+# for the tests, and never for root: a file named here is run as a script.
 CONFIG=/etc/nova/power.conf
+CONFIG_D=/etc/nova/power.conf.d
+if ((EUID != 0)); then
+  CONFIG=${NOVA_POWER_CONFIG:-$CONFIG} CONFIG_D=${NOVA_POWER_CONFIG_D:-$CONFIG_D}
+fi
 NVIDIA_PCI=""
 NVIDIA_MODULES=(nvidia_drm nvidia_modeset nvidia_uvm nvidia)
 
@@ -37,8 +44,10 @@ SYS_PCI=${SYS_PCI:-/sys/bus/pci/devices}
 DEV_DRI=${DEV_DRI:-/dev/dri}
 PROC_MODULES=${PROC_MODULES:-/proc/modules}
 
-# shellcheck source=/dev/null
-[[ -r $CONFIG ]] && . "$CONFIG"
+for conf in "$CONFIG_D"/*.conf "$CONFIG"; do
+  # shellcheck source=/dev/null
+  [[ -r $conf ]] && . "$conf"
+done
 
 
 # systemd already stamps the unit name on every line, so the messages carry no
@@ -137,15 +146,49 @@ if [[ -z $NVIDIA_PCI ]]; then
   fi
 fi
 
-on_ac() {
+# A charger shows on the mains adapter's supply (type Mains: on the P1 Gen 4i
+# any charger, its own slim-tip one and USB-C alike) and, on USB-C, on the
+# port's as well (type USB: UCSI's ucsi-source-psy-*, online while the port
+# takes power in, not while it gives it). A device's own, a mouse's, is scope
+# Device. A port's online is the state UCSI last reported, with no EC read.
+SUPPLIES=/sys/class/power_supply
+# What a charger on USB-C gets: the plugged-in policy (ac), or the battery's
+# while it charges (battery). The P1 Gen 4i's hardware profile sets battery
+# (fact 59): a 140 W brick or a power bank gives it less than it can draw,
+# and a power bank's charge is better spent on the battery than on the
+# discrete GPU and full clocks. A laptop that charges only on USB-C would
+# never have full power with it, so it is no default.
+USB_C_CHARGER=${USB_C_CHARGER:-ac}
+
+supply_online() { # <type> -> whether a supply of that type, not a device's, is online
   local supply
-  for supply in /sys/class/power_supply/*/; do
-    [[ -r ${supply}type && -r ${supply}online ]] || continue
-    [[ $(<"${supply}type") == Mains ]] || continue
-    [[ $(<"${supply}online") == 1 ]] && return 0
+  for supply in "$SUPPLIES"/*/; do
+    [[ -r ${supply}type && -r ${supply}online && $(<"${supply}type") == "$1" ]] || continue
+    [[ $(cat "${supply}scope" 2>/dev/null) != Device && $(<"${supply}online") == 1 ]] && return 0
   done
   return 1
 }
+
+usb_c_charging() { supply_online USB; }
+
+# Which side the power is on: ac, the policy plugged in (full power, the
+# discrete GPU on the bus); usb-c, a charger on USB-C under the battery's
+# policy (USB_C_CHARGER=battery), which a USB-C charger in beside the
+# slim-tip one is too, as the port cannot say which one the EC draws from;
+# or battery. With USB_C_CHARGER=ac the ports are not looked at, and the
+# mains supply alone decides, as before there was a choice. The ports first,
+# as they cost no EC read, and the mains supply, which does, at most once.
+power_side() {
+  if [[ $USB_C_CHARGER == battery ]] && usb_c_charging; then
+    echo usb-c
+  elif supply_online Mains; then
+    echo ac
+  else
+    echo battery
+  fi
+}
+
+on_ac() { [[ $(power_side) == ac ]]; }
 
 gpu_present() { [[ -n $NVIDIA_PCI && -e $SYS_PCI/$NVIDIA_PCI ]]; }
 
@@ -536,11 +579,37 @@ GPU_MANUAL_OFF=${GPU_MANUAL_OFF:-/run/nova-power.gpu-manual-off}
 # change. Only a plug-in clears what a hand chose.
 POWER_SOURCE_STATE=${POWER_SOURCE_STATE:-/run/nova-power.source}
 
+# The shell follows this file for the power mode, which goes by the policy
+# and not by the charger (nova-power-profile), so it is written whole, by a
+# rename, and only when it changes.
 source_applied() { # ac|battery -> whether that is a change from the last run
   local last=''
   [[ -r $POWER_SOURCE_STATE ]] && read -r last <"$POWER_SOURCE_STATE"
-  printf '%s\n' "$1" >"$POWER_SOURCE_STATE" 2>/dev/null
-  [[ $last != "$1" ]]
+  [[ $last != "$1" ]] || return 1
+  printf '%s\n' "$1" >"$POWER_SOURCE_STATE.tmp" 2>/dev/null &&
+    mv -f "$POWER_SOURCE_STATE.tmp" "$POWER_SOURCE_STATE" 2>/dev/null
+  return 0
+}
+
+# A USB-C charger shows on the mains supply and on its port's by an event
+# each, in no set order. Coming from the battery's policy with USB-C chargers
+# under it, a charger that so far shows on the mains supply alone is given a
+# moment for its port to show: the discrete GPU would otherwise come on the
+# bus, only to be taken off again. The slim-tip adapter's full power comes
+# that much later. The journal says how long a port took, to set this by.
+USB_C_SETTLE_TENTHS=${USB_C_SETTLE_TENTHS:-20}
+usb_c_settle() {
+  [[ $USB_C_CHARGER == battery ]] || return 0
+  local last='' i
+  [[ -r $POWER_SOURCE_STATE ]] && read -r last <"$POWER_SOURCE_STATE"
+  [[ $last == battery ]] && on_ac || return 0
+  for ((i = 1; i <= USB_C_SETTLE_TENTHS; i++)); do
+    sleep 0.1
+    if usb_c_charging; then
+      log "the charger is on USB-C: its port showed it after $((i / 10)).$((i % 10)) s"
+      return 0
+    fi
+  done
 }
 
 # The policy's own "turn it off", which declines when the user has said
@@ -616,7 +685,7 @@ gpu_on() {
   rm -f "$GPU_MANUAL_OFF"
   if ! gpu_wanted; then
     : >"$GPU_MANUAL"
-    log 'kept on until the charger is next plugged in, or run: nova power gpu-off'
+    log 'kept on until the next plug-in to full power, or run: nova power gpu-off'
   fi
   return 0
 }
@@ -1014,7 +1083,6 @@ governor_now() {
 }
 
 FAN_PROC=/proc/acpi/ibm/fan
-SUPPLIES=/sys/class/power_supply
 
 # The battery's draw, in microwatts: power_now, or current_now times
 # voltage_now where a battery gives those instead, of the first of the
@@ -1044,7 +1112,8 @@ battery_uw() {
 status_json() {
   local mode='' busy='' temp='' fan='' watts='' running=false source=battery battery=''
   daemon_owns_cpu && read -r mode busy temp fan watts 2>/dev/null <"$DAEMON_STATE" && running=true
-  if on_ac; then source=ac; else battery=$(battery_uw); fi
+  source=$(power_side)
+  [[ $source != battery ]] || battery=$(battery_uw)
   jq -cn --arg source "$source" --argjson running "$running" --arg mode "$mode" \
     --arg busy "$busy" --arg temp "$temp" --arg fans "$fan" --arg watts "$watts" \
     --arg pl1 "$(pl1_in_force)" --arg pl2 "$(cat "$RAPL_PL2" 2>/dev/null)" \
@@ -1520,6 +1589,7 @@ auto)
   # is read again at the end, and the policy applied again if it changed; three
   # rounds at most, for an adapter that will not make up its mind.
   for _ in 1 2 3; do
+    usb_c_settle
     if on_ac; then source_was=ac; else source_was=battery; fi
     "$0" "$source_was"
     status=$?
@@ -1578,8 +1648,13 @@ status)
 
   profile=$(powerprofilesctl get 2>/dev/null)
   echo
-  row 'power source' \
-    "$(on_ac && echo AC || echo battery)${profile:+ ($profile)}"
+  side=$(power_side)
+  case $side in
+  ac) source=AC ;;
+  usb-c) source='USB-C charger, battery policy' ;;
+  *) source=battery ;;
+  esac
+  row 'power source' "$source${profile:+ ($profile)}"
 
   functions=$(gpu_slot_functions | tr '\n' ' ' | sed 's/ $//')
   if [[ -z $NVIDIA_PCI ]]; then
@@ -1605,7 +1680,7 @@ status)
       row '' 'off by hand — back on at the next plug-in'
   fi
 
-  if ! on_ac; then
+  if [[ $side == battery ]]; then
     uw=$(battery_uw) && row draw "$(awk -v u="$uw" 'BEGIN { printf "%.2f W", u / 1000000 }')" ||
       row draw unknown
   fi

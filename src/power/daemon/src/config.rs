@@ -2,9 +2,10 @@
 
 use std::collections::HashMap;
 use std::fs;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use crate::paths::CONFIG;
+use crate::paths::{CONFIG, CONFIG_D};
 
 #[derive(Clone, Debug)]
 pub(crate) struct Config {
@@ -29,6 +30,9 @@ pub(crate) struct Config {
     // copies. Its heat, not these, is what limits it there.
     pub(crate) ac_pl1_w: u64,
     pub(crate) ac_pl2_w: u64,
+    // USB_C_CHARGER=battery: a charger on USB-C gets the battery's limits and
+    // fans while it charges (the P1's hardware profile sets it, fact 59).
+    pub(crate) usb_c_battery: bool,
     pub(crate) enabled: bool,
 }
 
@@ -108,6 +112,7 @@ impl Default for Config {
             // burst, and the cooling is what is worth having more of.
             ac_pl1_w: 109,
             ac_pl2_w: 135,
+            usb_c_battery: false,
             enabled: true,
         }
     }
@@ -117,7 +122,7 @@ impl Default for Config {
 // parser only has to understand the subset that is also valid shell: KEY=value,
 // optional quotes, # comments. Anything it does not recognise is left to the
 // other half rather than treated as an error.
-fn parse_config(path: &str) -> HashMap<String, String> {
+fn parse_config(path: impl AsRef<Path>) -> HashMap<String, String> {
     let mut out = HashMap::new();
     let Ok(text) = fs::read_to_string(path) else {
         return out;
@@ -148,10 +153,33 @@ fn parse_config(path: &str) -> HashMap<String, String> {
     out
 }
 
+// The hardware profile's drop-ins in name order, then the file that is yours,
+// a key in a later one winning, as the bash half sources them.
+fn read_config(dir: impl AsRef<Path>, file: impl AsRef<Path>) -> HashMap<String, String> {
+    let mut drop_ins: Vec<PathBuf> = fs::read_dir(dir)
+        .map(|d| d.flatten().map(|e| e.path()).collect())
+        .unwrap_or_default();
+    drop_ins.retain(|p| {
+        let name = p.file_name().and_then(|n| n.to_str()).unwrap_or("");
+        name.ends_with(".conf") && !name.starts_with('.')
+    });
+    drop_ins.sort();
+    let mut kv = HashMap::new();
+    for p in &drop_ins {
+        kv.extend(parse_config(p));
+    }
+    kv.extend(parse_config(file));
+    kv
+}
+
 impl Config {
     pub(crate) fn load() -> Self {
+        Self::from_files(CONFIG_D, CONFIG)
+    }
+
+    fn from_files(dir: impl AsRef<Path>, file: impl AsRef<Path>) -> Self {
         let mut c = Config::default();
-        let kv = parse_config(CONFIG);
+        let kv = read_config(dir, file);
         let num = |k: &str| kv.get(k).and_then(|v| v.parse::<u64>().ok());
         let flt = |k: &str| kv.get(k).and_then(|v| v.parse::<f64>().ok());
         let onoff = |k: &str| kv.get(k).map(|v| v == "on" || v == "yes" || v == "1");
@@ -193,6 +221,9 @@ impl Config {
             c.ac_pl2_w = v.clamp(5, 250);
         }
         c.ac_pl2_w = c.ac_pl2_w.max(c.ac_pl1_w);
+        if let Some(v) = kv.get("USB_C_CHARGER") {
+            c.usb_c_battery = v == "battery";
+        }
 
         // The tiers, each overridable on its own. A partial override is a
         // legitimate thing to want — the light ceiling is the one people
@@ -233,5 +264,40 @@ impl Config {
             c.busy_fall = (c.busy_climb - 10.0).max(0.0);
         }
         c
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::tests::scratch;
+
+    #[test]
+    fn the_profile_drop_ins_come_first_and_the_own_file_wins() {
+        let dir = scratch("config");
+        let d = dir.join("power.conf.d");
+        fs::create_dir_all(&d).unwrap();
+        fs::write(
+            d.join("50-nova-hw.conf"),
+            "USB_C_CHARGER=battery\nAC_PL1=90\n",
+        )
+        .unwrap();
+        fs::write(d.join("60-more.conf"), "AC_PL1=80\n").unwrap();
+        // Not a drop-in: another suffix, or hidden, as the bash half's glob skips it.
+        fs::write(d.join("70-old.conf.bak"), "AC_PL1=10\n").unwrap();
+        fs::write(d.join(".80-hidden.conf"), "AC_PL1=11\n").unwrap();
+        let own = dir.join("power.conf");
+        let c = Config::from_files(&d, &own);
+        assert!(c.usb_c_battery);
+        assert_eq!(c.ac_pl1_w, 80);
+        fs::write(&own, "USB_C_CHARGER=ac\n").unwrap();
+        let c = Config::from_files(&d, &own);
+        assert!(!c.usb_c_battery);
+        assert_eq!(c.ac_pl1_w, 80);
+        // Neither there: the defaults, under which USB-C is plugged in.
+        let c = Config::from_files(dir.join("none"), dir.join("none.conf"));
+        assert!(!c.usb_c_battery);
+        assert_eq!(c.ac_pl1_w, Config::default().ac_pl1_w);
+        let _ = fs::remove_dir_all(dir);
     }
 }

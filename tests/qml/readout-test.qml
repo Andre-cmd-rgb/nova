@@ -42,6 +42,14 @@ ShellRoot {
     check(Readout.limits(sparse) === "On battery", "an unknown tier, no limits")
     check(Readout.fans(sparse) === "", "no fan figures, no fan line")
     check(Readout.battery(sparse) === "", "a battery that reports nothing")
+
+    // A USB-C charger under the battery's policy: the battery's tier, said
+    // as such, and no draw from a battery that is charging.
+    var usbC = { source: "usb-c", governor: { tier: "light", busy: 4, temp: 45, fans: "0", watts: 3.1 },
+      pl1: 12, pl2: 18, ceiling: 45, turbo: false, boost: false, fanRpm: 0, batteryWatts: null }
+    check(Readout.limits(usbC) === "Light, on USB-C power: 12 W sustained, 18 W in bursts, up to 45% speed, no turbo", "USB-C: the battery's tier, on USB-C power")
+    check(Readout.limits({ source: "usb-c", governor: null }) === "On USB-C power", "  with no governor")
+    check(Readout.battery(usbC) === "", "  and no battery draw")
     console.log("DONE")
     Qt.quit()
   }

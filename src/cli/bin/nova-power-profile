@@ -9,9 +9,14 @@
 # start on battery, begins in power-saver. `set` changes the mode for this
 # stretch on battery only, until the next plug-in or restart, so a mode picked
 # for one job is not left draining the battery for days. `restore` (run by the
-# shell on plug and unplug, and at login) puts back performance plugged in,
+# shell at login and whenever the power policy changes sides, as a plug or an
+# unplug makes it) puts back performance plugged in,
 # and on battery the mode chosen since the unplug, or power-saver. Where Nova's
 # power governor runs, the mode is how high it climbs (docs/power.md).
+#
+# Plugged in and on battery are the power policy's. Where Nova's runs (the
+# ThinkPad P1 Gen 4i), that is the one nova-power last applied, which is the
+# battery's on a USB-C charger too; elsewhere it is UPower's.
 
 set -euo pipefail
 
@@ -20,6 +25,9 @@ set -euo pipefail
 chosen=${XDG_RUNTIME_DIR:-/run/user/$UID}/nova/power-profile
 readonly ppd=(org.freedesktop.UPower.PowerProfiles /org/freedesktop/UPower/PowerProfiles org.freedesktop.UPower.PowerProfiles)
 readonly battery_default=power-saver
+# The power policy nova-power last applied, ac or battery (NOVA_POWER_SOURCE
+# for the tests).
+readonly applied=${NOVA_POWER_SOURCE:-/run/nova-power.source}
 
 usage() {
   echo "Usage: nova-power-profile get | list [--active-state] | set <profile> | restore" >&2
@@ -36,6 +44,12 @@ active() {
 }
 
 source_name() {
+  local policy=''
+  [[ -r $applied ]] && read -r policy <"$applied"
+  if [[ $policy == ac || $policy == battery ]]; then
+    echo "$policy"
+    return
+  fi
   if [[ $(busctl --system get-property org.freedesktop.UPower /org/freedesktop/UPower \
     org.freedesktop.UPower OnBattery 2>/dev/null || true) == "b true" ]]; then
     echo battery

@@ -95,7 +95,7 @@ How files reach a system:
 | | `~/.local/share/flatpak/` | Flathub's apps, as the App Center installs them: flatpak's own |
 | User cache | `~/.cache/nova/adaptive/` | the adaptive theme's palettes, by the photo's path, size and time |
 | | `~/.cache/nova/apps/` | the App Center's catalog, its list and the apps' pages, the icons of Arch's catalog as PNGs, and the apps' pictures |
-| System config | `/etc/nova/power.conf` | on a P1 Gen 4i, optional tunables |
+| System config | `/etc/nova/power.conf` | on a P1 Gen 4i, optional tunables, over the hardware profile's in `/etc/nova/power.conf.d/` |
 | | `/etc` drop-ins from the hardware profile | listed in `/var/lib/nova/hardware-files` |
 | | `/etc/nova/patches/` | this computer's patches; their `/etc` files are listed in `/var/lib/nova/patch-files` |
 | System state | `/var/lib/nova/` | `greeter/`, the theme mirror, owned by the user the installer created; `hardware-files`; `patch-files`; `patches`: whether each patch is on |
@@ -255,7 +255,7 @@ Power profiles belong to power-profiles-daemon, and are the battery's.
 
 - **Plugged in** it is always performance, with nothing to choose.
 - **On battery** every unplug starts in power-saver. `nova-power-profile set` changes the mode until the next plug-in or restart, kept in the runtime directory.
-- **The shell's battery service** runs `nova-power-profile restore` at login and on every plug and unplug. That puts back performance plugged in and, unplugged, the mode chosen since the unplug, or power-saver.
+- **The shell's battery service** runs `nova-power-profile restore` at login and whenever the power policy changes sides, at a plug or an unplug (`Commons/PowerSource.qml`). That puts back performance plugged in and, unplugged, the mode chosen since the unplug, or power-saver. On the P1 Gen 4i the side is the one `nova-power` applied (`/run/nova-power.source`), so a USB-C charger leaves the battery's modes in force while it charges (fact 59).
 - **The governor never sets one.** On the P1 Gen 4i it reads it, as how high to climb on battery.
 
 ### The governor

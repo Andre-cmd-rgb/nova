@@ -9,6 +9,8 @@ load ../test_helper
 setup() {
   setup_scratch
   export XDG_RUNTIME_DIR="$SCRATCH/run" ACTIVE="$SCRATCH/active" CALLS="$SCRATCH/calls"
+  # The power policy's own word, which this computer's /run may hold.
+  export NOVA_POWER_SOURCE="$SCRATCH/power-source"
   mkdir -p "$SCRATCH/bin"
   echo balanced >"$ACTIVE"
   : >"$CALLS"
@@ -86,4 +88,25 @@ teardown() { teardown_scratch; }
   run "$profile" set turbo
   [ "$status" -eq 1 ]
   [ ! -e "$chosen" ]
+}
+
+@test "where Nova's power policy runs, its word: a USB-C charger under the battery's" {
+  # UPower says plugged in; the policy says battery.
+  echo battery >"$NOVA_POWER_SOURCE"
+  run "$profile" list --active-state
+  [ "$status" -eq 0 ]
+  [ "$output" = $'power-saver\t0\nbalanced\t1\nperformance\t0' ]
+  "$profile" restore
+  [ "$(cat "$ACTIVE")" = power-saver ]
+  "$profile" set balanced
+  [ "$(cat "$chosen")" = balanced ]
+  # The slim-tip adapter: the policy's plugged in, though UPower said battery.
+  echo ac >"$NOVA_POWER_SOURCE"
+  ON_BATTERY=1 "$profile" restore
+  [ "$(cat "$ACTIVE")" = performance ]
+  [ ! -e "$chosen" ]
+  # Anything else in the file is no word, and UPower's holds.
+  echo banana >"$NOVA_POWER_SOURCE"
+  ON_BATTERY=1 "$profile" restore
+  [ "$(cat "$ACTIVE")" = power-saver ]
 }

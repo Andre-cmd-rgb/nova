@@ -1,7 +1,7 @@
 # Hardware profiles: per-model data, chosen at run time by DMI (nova-hw-detect).
 # A profile's etc/ tree is copied into /etc by nova-hw-apply from a pacman hook,
-# because modprobe and NetworkManager drop-ins cannot apply to one model from
-# /usr. The session half (uwsm env.d) checks the model itself.
+# because modprobe, NetworkManager and nova-power drop-ins cannot apply to one
+# model from /usr. The session half (uwsm env.d) checks the model itself.
 # udev/ holds what any computer gets, by what it is rather than by its model.
 
 HARDWARE_SRC := data/hardware

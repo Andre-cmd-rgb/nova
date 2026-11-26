@@ -43,6 +43,8 @@ function limits(info) {
   if (known(info.ceiling) && info.ceiling < 100) parts.push("up to " + info.ceiling + "% speed")
   if (info.turbo === false) parts.push("no turbo")
   var head = info.source === "ac" ? "Plugged in" : (tiers[g.tier] || "On battery")
+  // A USB-C charger under the battery's policy (docs/power.md): its limits.
+  if (info.source === "usb-c") head = tiers[g.tier] ? tiers[g.tier] + ", on USB-C power" : "On USB-C power"
   if (info.boost === true && info.source !== "ac") head += ", boosted"
   return head + (parts.length > 0 ? ": " + parts.join(", ") : "")
 }

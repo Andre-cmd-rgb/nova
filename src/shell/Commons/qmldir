@@ -6,6 +6,7 @@ singleton Bottom Bottom.qml
 singleton BluetoothPower BluetoothPower.qml
 singleton Border Border.qml
 singleton Charge Charge.qml
+singleton PowerSource PowerSource.qml
 singleton Rfkill Rfkill.qml
 singleton Color Color.qml
 singleton Style Style.qml

@@ -169,10 +169,14 @@ Item {
   // the next at a known charge.
   Connections {
     target: UPower
-    function onOnBatteryChanged() {
-      root.sample()
-      root.loadProfiles()
-    }
+    function onOnBatteryChanged() { root.sample() }
+  }
+
+  // The modes come and go with the power policy's side, which on a P1 a
+  // USB-C charger leaves the battery's (Commons.PowerSource).
+  Connections {
+    target: PowerSource
+    function onBatteryChanged() { root.loadProfiles() }
   }
 
   // The power profiles, as `nova-power-profile list` names them, and the one

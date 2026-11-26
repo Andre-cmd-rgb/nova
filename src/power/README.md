@@ -145,9 +145,21 @@ Two other devices resume badly and are worth knowing about, though neither gates
 - The hardware profile installs `/etc/NetworkManager/conf.d/nova-hw-wifi-powersave.conf` with `wifi.powersave = 1` ("ignore"), because NetworkManager otherwise rewrites the flag at every connection activation, and a roam or a resume would quietly undo it.
 - Set `WIFI_POWERSAVE_ON_BAT=off` to disagree.
 
+#### Chargers on USB-C
+
+**A charger on USB-C can get the battery's policy while it charges** (fact 59): `USB_C_CHARGER=battery`, which the P1 Gen 4i's hardware profile sets in `/etc/nova/power.conf.d/50-nova-hw.conf`. The default, `ac`, is for laptops that charge on nothing but USB-C: under it the ports are not looked at, and the mains supply decides, as before there was a choice.
+
+- The ACPI mains supply (`AC`) is online for any charger here, the slim-tip adapter and USB-C alike. A USB-C charger shows on its port's supply too: `ucsi-source-psy-USBC000:00N`, type `USB`, online while the port takes power in, not while it gives it. UCSI here gives no wattage (`current_max` and `voltage_max` are 0, and the PD objects are not exposed), so the rule goes by the connector, not the watts.
+- Both halves apply it: `nova-power` (`on_ac`: the discrete GPU, the battery extras, USB autosuspend) and `nova-powerd` (`Mains`: the tiers, the fan curve). `/run/nova-power.source` holds the side `nova-power` last applied, and `nova-power-profile` and the shell (`Commons/PowerSource.qml`) follow it for the power mode, while the battery's figures (charging, time to full) stay UPower's.
+- The two supplies come online by an event each, in no set order, and `99-nova-power.rules` matches both types. Plugged in from the battery's policy with only the mains supply showing, `auto` waits up to 2 s (`USB_C_SETTLE_TENTHS=20`) for a port to show before putting the card on the bus, and logs how long a port took. The slim-tip adapter's full power comes that much later.
+- With the slim-tip adapter and a USB-C charger both in, the port's supply is online, so it is the battery's policy: the port cannot say which one the EC draws from. A USB-C monitor or dock that charges the laptop is a USB-C charger too.
+- A port's supply also changes when a USB-C device or display comes or goes; the policy run that follows finds the side where it was and re-applies it, as after a resume.
+- Both halves re-read the ports at every event: `nova-powerd` looks for supplies again when the udev marker moves, so a port UCSI registers after it starts is found at the port's first event.
+- `nova power status` says `USB-C charger, battery policy`; Settings' readout says `on USB-C power`, and gives no battery draw while it charges.
+
 #### The opt-in knobs
 
-The remaining knobs are **opt-in**, in `/etc/nova/power.conf`. `PL1_ON_BAT`, `PL2_ON_BAT` and `CPU_MAX_PCT_ON_BAT` do nothing while `nova-powerd` runs, which is the default: its tiers set those registers.
+The tunables are read from the hardware profile's drop-ins in `/etc/nova/power.conf.d/*.conf`, then from `/etc/nova/power.conf`, which wins. The remaining knobs are **opt-in**, in `/etc/nova/power.conf`. `PL1_ON_BAT`, `PL2_ON_BAT` and `CPU_MAX_PCT_ON_BAT` do nothing while `nova-powerd` runs, which is the default: its tiers set those registers.
 
 ```sh
 PL1_ON_BAT=30                # sustained CPU power limit on battery, in watts

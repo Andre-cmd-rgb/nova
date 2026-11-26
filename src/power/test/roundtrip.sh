@@ -16,7 +16,7 @@ T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 # Everything above the dispatch is the library half.
 sed '/^cmd=\${1:-/,$d' "$TOOL" > "$T/lib.sh"
 grep -q '^aspm()' "$T/lib.sh" || { echo "could not extract the library half of $TOOL"; exit 1; }
-CONFIG=/dev/null . "$T/lib.sh"
+NOVA_POWER_CONFIG=/dev/null NOVA_POWER_CONFIG_D=$T/no-conf.d . "$T/lib.sh"
 
 # Every /run path the library consults has to be redirected before the first
 # tunable is exercised. This was learned the moment nova-powerd was
@@ -390,6 +390,68 @@ chk "  and names the module"     "$(grep -c 'nvidia_drm would not unload' <<<"$o
 chk "  and quotes the refcount"  "$(grep -c 'refs: 4, held by -'          <<<"$out")" "1"
 unset -f modprobe sleep
 
+# ---------------------------------------------------------------- the charger
+
+# The slim-tip adapter shows on the mains supply alone, a USB-C charger on its
+# port's as well (fact 59). A device's own supply is no charger of the
+# computer's, whatever its type.
+SUPPLIES=$T/chargers POWER_SOURCE_STATE=$T/source
+port=$SUPPLIES/ucsi-source-psy-USBC000:001
+mkdir -p "$SUPPLIES/AC" "$port" "$SUPPLIES/a-device"
+echo Mains >"$SUPPLIES/AC/type"
+echo USB >"$port/type"; echo System >"$port/scope"
+echo USB >"$SUPPLIES/a-device/type"; echo Device >"$SUPPLIES/a-device/scope"; echo 1 >"$SUPPLIES/a-device/online"
+plug() { echo "$1" >"$SUPPLIES/AC/online"; echo "$2" >"$port/online"; }
+# The side, and that on_ac agrees with it.
+policy() {
+  local side; side=$(power_side)
+  if on_ac; then [[ $side == ac ]] || echo "on_ac, but $side"; fi
+  echo "$side"
+}
+USB_C_CHARGER=battery
+plug 1 0; chk "the slim-tip adapter: full power"       "$(policy)" ac
+plug 1 1; chk "USB-C: the battery's policy, charging"  "$(policy)" usb-c
+plug 0 1; chk "  its port showing first"               "$(policy)" usb-c
+plug 0 0; chk "unplugged, a device's supply online"    "$(policy)" battery
+USB_C_CHARGER=ac
+plug 1 1; chk "USB-C without the profile: full power"  "$(policy)" ac
+plug 0 1; chk "  the mains supply alone decides"       "$(policy)" battery
+
+# Plugged in from the battery's policy with the mains supply alone showing,
+# the port is given a moment; it is not waited for from AC, nor with USB-C
+# full power.
+USB_C_CHARGER=battery
+sleep() { echo tick >>"$T/ticks"; (($(wc -l <"$T/ticks") == 3)) && echo 1 >"$port/online"; return 0; }
+plug 1 0; echo battery >"$POWER_SOURCE_STATE"; : >"$T/ticks"
+chk "a port that shows late is waited for"     "$(usb_c_settle)" "the charger is on USB-C: its port showed it after 0.3 s"
+chk "  and is the battery's policy"            "$(policy)" usb-c
+sleep() { echo tick >>"$T/ticks"; }
+plug 1 0; : >"$T/ticks"
+chk "the slim-tip adapter: a wait, said not"   "$(usb_c_settle)" ""
+chk "  of two seconds"                         "$(wc -l <"$T/ticks")" 20
+echo ac >"$POWER_SOURCE_STATE"; : >"$T/ticks"; usb_c_settle
+chk "from AC, no wait"                         "$(wc -l <"$T/ticks")" 0
+echo battery >"$POWER_SOURCE_STATE"; USB_C_CHARGER=ac; usb_c_settle
+chk "USB-C full power, no wait"                "$(wc -l <"$T/ticks")" 0
+sleep() { :; }
+
+# The applied source is replaced whole and only when it changes: the shell
+# follows the file.
+rm -f "$POWER_SOURCE_STATE"
+source_applied battery; chk "a first source is written"  "$?:$(cat "$POWER_SOURCE_STATE")" "0:battery"
+touch -d @1000 "$POWER_SOURCE_STATE"
+source_applied battery; chk "  the same one is left be"  "$?:$(stat -c %Y "$POWER_SOURCE_STATE")" "1:1000"
+chk "  with nothing beside it"   "$(find "$T" -maxdepth 1 -name 'source*' -printf '%f\n')" "source"
+
+# The profile's drop-ins come first, the own file last, which wins.
+mkdir -p "$T/conf.d"
+echo 'USB_C_CHARGER=battery' >"$T/conf.d/50-nova-hw.conf"
+echo 'USB_C_CHARGER=ac' >"$T/own.conf"
+chk "the profile's drop-in"   "$(unset USB_C_CHARGER; NOVA_POWER_CONFIG=$T/none NOVA_POWER_CONFIG_D=$T/conf.d . "$T/lib.sh"; echo "$USB_C_CHARGER")" battery
+chk "  the own file wins"     "$(unset USB_C_CHARGER; NOVA_POWER_CONFIG=$T/own.conf NOVA_POWER_CONFIG_D=$T/conf.d . "$T/lib.sh"; echo "$USB_C_CHARGER")" ac
+chk "  neither: full power"   "$(unset USB_C_CHARGER; NOVA_POWER_CONFIG=$T/none NOVA_POWER_CONFIG_D=$T/none.d . "$T/lib.sh"; echo "$USB_C_CHARGER")" ac
+USB_C_CHARGER=ac
+
 # ---------------------------------------------------------------- the GPU mode
 #
 # Settings' choice: auto wants the card on with AC only, off never; anything
@@ -455,16 +517,17 @@ echo Battery >"$SUPPLIES/hidpp_battery_0/type"; echo Device >"$SUPPLIES/hidpp_ba
 echo 1000000 >"$SUPPLIES/hidpp_battery_0/power_now"
 echo Battery >"$SUPPLIES/BAT1/type"; echo 9870000 >"$SUPPLIES/BAT1/power_now"
 : >"$DAEMON_OWNS_CPU"; echo 'battery/mid 71 64 held 11.3' >"$DAEMON_STATE"; : >"$BOOST_STATE"
-on_ac() { return 1; }
+power_side() { echo battery; }
 chk "readout on battery"           "$(status_json)" \
   '{"source":"battery","governor":{"tier":"mid","busy":71,"temp":64,"fans":"held","watts":11.3},"pl1":18,"pl2":28,"ceiling":70,"turbo":true,"boost":true,"fanRpm":2581,"batteryWatts":9.87}'
 echo 'ac 3 ? ec ?' >"$DAEMON_STATE"; echo 1 >"$PSTATE_NO_TURBO"; rm -f "$BOOST_STATE" "$FAN_PROC"
-on_ac() { return 0; }
+power_side() { echo ac; }
 chk "readout, a figure missing"    "$(status_json)" \
   '{"source":"ac","governor":{"tier":null,"busy":3,"temp":null,"fans":"ec","watts":null},"pl1":18,"pl2":28,"ceiling":70,"turbo":false,"boost":false,"fanRpm":null,"batteryWatts":null}'
 rm -f "$DAEMON_OWNS_CPU"
 chk "readout without the governor" "$(status_json | jq -c .governor)" "null"
-unset -f on_ac
+chk "readout on a USB-C charger"   "$(power_side() { echo usb-c; }; status_json | jq -c '[.source, .batteryWatts]')" '["usb-c",null]'
+unset -f power_side
 
 # A battery that gives its current and voltage, not its power, and counts a
 # discharge as negative.

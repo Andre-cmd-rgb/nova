@@ -24,6 +24,9 @@ Panel {
   readonly property var device: UPower.displayDevice
   readonly property bool present: !!(device && device.isPresent)
   readonly property bool unplugged: present && UPower.onBattery
+  // The battery's power modes are offered while its policy holds, which on a
+  // P1 a USB-C charger leaves it (Commons.PowerSource).
+  readonly property bool modesOffered: present && Commons.PowerSource.battery
   // The charge as every widget shows it, 0 to 1 (Charge.qml).
   readonly property real level: Commons.Charge.level
   // UPower's state in the rules' words.
@@ -90,7 +93,7 @@ Panel {
   // and an answer asked for on battery that lands after the plug is put
   // away with them; on battery, an empty answer keeps what is shown.
   function takeModes(text) {
-    if (!unplugged) {
+    if (!modesOffered) {
       modes = []
       liveMode = ""
       return
@@ -123,8 +126,9 @@ Panel {
   // The battery service puts back the mode kept for the new power source;
   // it is read a moment after the plug comes or goes, once it has landed.
   // The plug takes the battery's modes away at once.
-  onUnpluggedChanged: {
-    if (!unplugged) takeModes("")
+  onUnpluggedChanged: if (opened) settle.restart()
+  onModesOfferedChanged: {
+    if (!modesOffered) takeModes("")
     if (opened) settle.restart()
   }
 

@@ -1,6 +1,8 @@
 // ---------------------------------------------------------------- paths
 
 pub(crate) const CONFIG: &str = "/etc/nova/power.conf";
+// The hardware profile's drop-ins, read before CONFIG, which wins.
+pub(crate) const CONFIG_D: &str = "/etc/nova/power.conf.d";
 pub(crate) const RAPL: &str = "/sys/class/powercap/intel-rapl:0";
 // The package's second copy of the same limits, mapped into memory; the lower
 // of the two copies is the one in force.

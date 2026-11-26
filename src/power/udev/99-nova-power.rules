@@ -1,11 +1,16 @@
-# Re-apply the power policy whenever the mains adapter is plugged or unplugged.
-# The service reads the current state itself, so one rule covers both edges.
+# Re-apply the power policy whenever a charger is plugged or unplugged: the
+# mains supply for any charger, and a USB-C port's (type USB) for one on
+# USB-C, which a USB-C charger can be told apart by (fact 59). A port's
+# supply also changes when a USB-C device or display comes or goes, and the
+# run that follows finds the policy where it is and re-applies it, as after
+# a resume. The service reads the current state itself, so one rule covers
+# every edge.
 # --no-block because a udev rule must not wait on anything. The DMI match keeps
 # it to the one machine the policy is for (the unit checks again).
 # The touch tells nova-powerd, which then reads the charger at its next poll
 # rather than asking the EC every second (fact 56). It goes first: the daemon
 # moves the power limits, the service takes seconds over the discrete GPU.
-SUBSYSTEM=="power_supply", ATTR{type}=="Mains", ATTR{[dmi/id]product_version}=="ThinkPad P1 Gen 4i", \
+SUBSYSTEM=="power_supply", ATTR{type}=="Mains|USB", ATTR{[dmi/id]product_version}=="ThinkPad P1 Gen 4i", \
   RUN+="/usr/bin/touch /run/nova-powerd.mains", \
   RUN+="/usr/bin/systemctl --no-block start nova-power.service"
 
