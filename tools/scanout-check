@@ -1,12 +1,15 @@
 #!/bin/bash
 # scanout-check: a fullscreen window drawn with alpha and marked opaque is
 # solitary (direct scanout may take it) on a display at a fractional scale,
-# checked in a nested Hyprland at the ThinkPad P1's panel and scale.
+# checked in a nested Hyprland at a laptop panel's size and scale, the
+# ThinkPad P1's unless --size and --scale say another's.
 #
-#   tools/scanout-check [--hyprland <binary>] [--keep <dir>]
+#   tools/scanout-check [--hyprland <binary>] [--keep <dir>] [--size <W>x<H>] [--scale <S>]
 #
 # --hyprland is the Hyprland to check, the one on PATH unless it names
-# another (a new build of packaging/hyprland). --keep keeps the logs in a
+# another (a new build of packaging/hyprland). --size and --scale are the
+# panel's pixels and Hyprland's scale for it (3840x2400 and 1.6, the P1's;
+# 1920x1200 and 1.5 for a ThinkPad X13 Gen 4). --keep keeps the logs in a
 # folder.
 #
 # Chrome and mpv draw in ARGB8888 and mark all of the window opaque with
@@ -43,15 +46,20 @@ set -euo pipefail
 usage() { sed -n '2,/^$/s/^# \{0,1\}//p' "$0"; }
 
 here=$(cd "$(dirname "$0")" && pwd)
-hyprland=Hyprland keep=''
+hyprland=Hyprland keep='' size=3840x2400 scale=1.6
 while (($# > 0)); do
   case $1 in
     --hyprland) hyprland=${2:?}; shift 2 ;;
     --keep) keep=${2:?}; shift 2 ;;
+    --size) size=${2:?}; shift 2 ;;
+    --scale) scale=${2:?}; shift 2 ;;
     -h | --help) usage; exit 0 ;;
     *) usage >&2; exit 2 ;;
   esac
 done
+# Both go into the session's configuration and commands, so only their shapes.
+[[ $size =~ ^[1-9][0-9]{2,4}x[1-9][0-9]{2,4}$ ]] || { echo "scanout-check: --size is <width>x<height>, not $size" >&2; exit 2; }
+[[ $scale =~ ^[1-9](\.[0-9]{1,6})?$ ]] || { echo "scanout-check: --scale is a number such as 1.5, not $scale" >&2; exit 2; }
 hyprland=$(command -v "$hyprland") || { echo "scanout-check: no Hyprland $hyprland" >&2; exit 1; }
 for tool in labwc wlr-randr hyprctl dbus-run-session jq cc pkg-config wayland-scanner; do
   command -v "$tool" >/dev/null || { echo "scanout-check: needs $tool" >&2; exit 1; }
@@ -108,10 +116,10 @@ cat >"$work/home/.config/labwc/rc.xml" <<'EOF'
 </labwc_config>
 EOF
 
-# The P1's scale, and direct scanout on as its module sets it
-# (data/hypr/hardware/thinkpad-p1-gen4i.lua).
-cat >"$work/home/.config/hypr/hyprland.lua" <<'EOF'
-hl.monitor({ output = "WAYLAND-1", mode = "preferred", position = "0x0", scale = 1.6 })
+# The panel's scale (the P1's unless --scale says another), and direct
+# scanout on as the P1's module sets it (data/hypr/hardware/thinkpad-p1-gen4i.lua).
+cat >"$work/home/.config/hypr/hyprland.lua" <<EOF
+hl.monitor({ output = "WAYLAND-1", mode = "preferred", position = "0x0", scale = $scale })
 hl.config({
   render = { direct_scanout = 1 },
   animations = { enabled = false },
@@ -134,7 +142,7 @@ session() {
     sleep 0.1
   done
   [[ -n $outer ]] || { echo "labwc did not start" >&2; return 1; }
-  WAYLAND_DISPLAY=$outer wlr-randr --output HEADLESS-1 --custom-mode 3840x2400
+  WAYLAND_DISPLAY=$outer wlr-randr --output HEADLESS-1 --custom-mode "$SIZE"
 
   WAYLAND_DISPLAY=$outer "$HYPRLAND" --config "$HOME/.config/hypr/hyprland.lua" >"$WORK/out/hyprland.log" 2>&1 &
   for ((i = 0; i < 150; i++)); do
@@ -209,7 +217,7 @@ for name in WLR_RENDERER WLR_RENDER_DRM_DEVICE LD_LIBRARY_PATH __EGL_VENDOR_LIBR
 done
 status=0
 env -i HOME="$work/home" XDG_RUNTIME_DIR="$work/run" LANG=C.UTF-8 PATH="$work/bin:$PATH" GIO_USE_VFS=local GSETTINGS_BACKEND=memory \
-  "${renderer[@]}" HYPRLAND="$hyprland" WORK="$work" \
+  "${renderer[@]}" HYPRLAND="$hyprland" WORK="$work" SIZE="$size" \
   timeout 120 dbus-run-session --config-file="$work/bus.conf" -- bash -c "$(declare -f session); session" || status=$?
 if [[ -n $keep ]]; then
   mkdir -p "$keep"

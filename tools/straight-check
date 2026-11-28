@@ -6,7 +6,9 @@
 #   tools/straight-check [--hyprland <binary>] [--keep <dir>]
 #
 # --hyprland is the Hyprland to check, the one on PATH unless it names
-# another (a new build of packaging/hyprland). --keep keeps the logs and
+# another (a new build of packaging/hyprland). --size and --scale are the
+# panel's pixels and Hyprland's scale for it (3840x2400 and 1.6, the P1's;
+# 1920x1200 and 1.5 for a ThinkPad X13 Gen 4). --keep keeps the logs and
 # pictures in a folder.
 #
 # Hyprland draws every frame into a work buffer and copies it to the
@@ -31,15 +33,20 @@ set -euo pipefail
 
 usage() { sed -n '2,/^$/s/^# \{0,1\}//p' "$0"; }
 
-hyprland=Hyprland keep=''
+hyprland=Hyprland keep='' size=3840x2400 scale=1.6
 while (($# > 0)); do
   case $1 in
     --hyprland) hyprland=${2:?}; shift 2 ;;
     --keep) keep=${2:?}; shift 2 ;;
+    --size) size=${2:?}; shift 2 ;;
+    --scale) scale=${2:?}; shift 2 ;;
     -h | --help) usage; exit 0 ;;
     *) usage >&2; exit 2 ;;
   esac
 done
+# Both go into the session's configuration and commands, so only their shapes.
+[[ $size =~ ^[1-9][0-9]{2,4}x[1-9][0-9]{2,4}$ ]] || { echo "straight-check: --size is <width>x<height>, not $size" >&2; exit 2; }
+[[ $scale =~ ^[1-9](\.[0-9]{1,6})?$ ]] || { echo "straight-check: --scale is a number such as 1.5, not $scale" >&2; exit 2; }
 hyprland=$(command -v "$hyprland") || { echo "straight-check: no Hyprland $hyprland" >&2; exit 1; }
 for tool in labwc wlr-randr grim foot hyprctl dbus-run-session jq; do
   command -v "$tool" >/dev/null || { echo "straight-check: needs $tool" >&2; exit 1; }
@@ -97,7 +104,7 @@ play() {
 EOF
   # Nova's look (data/hypr/look.lua): borders, rounding and blur.
   cat >"$work/$straight/home/.config/hypr/hyprland.lua" <<EOF
-hl.monitor({ output = "WAYLAND-1", mode = "preferred", position = "0x0", scale = 1.6 })
+hl.monitor({ output = "WAYLAND-1", mode = "preferred", position = "0x0", scale = $scale })
 hl.config({
   render = { draw_straight = $straight },
   general = { border_size = 2, gaps_in = 4, gaps_out = 8 },
@@ -109,7 +116,7 @@ hl.config({
 })
 EOF
   env -i HOME="$work/$straight/home" XDG_RUNTIME_DIR="$run" LANG=C.UTF-8 PATH="$work/bin:$PATH" \
-    GIO_USE_VFS=local GSETTINGS_BACKEND=memory "${renderer[@]}" HYPRLAND_TRACE=1 OUT="$out" HYPRLAND="$hyprland" \
+    GIO_USE_VFS=local GSETTINGS_BACKEND=memory "${renderer[@]}" HYPRLAND_TRACE=1 OUT="$out" HYPRLAND="$hyprland" SIZE="$size" \
     timeout 120 dbus-run-session --config-file="$work/bus.conf" -- bash -c "$(declare -f scene); scene"
 }
 
@@ -132,7 +139,7 @@ scene() {
     sleep 0.1
   done
   [[ -n $outer ]] || { echo "labwc did not start" >&2; return 1; }
-  WAYLAND_DISPLAY=$outer wlr-randr --output HEADLESS-1 --custom-mode 3840x2400
+  WAYLAND_DISPLAY=$outer wlr-randr --output HEADLESS-1 --custom-mode "$SIZE"
 
   # Line by line, so that the trace can be read while Hyprland runs.
   WAYLAND_DISPLAY=$outer stdbuf -oL -eL "$HYPRLAND" --config "$HOME/.config/hypr/hyprland.lua" >"$OUT/hyprland.log" 2>&1 &
