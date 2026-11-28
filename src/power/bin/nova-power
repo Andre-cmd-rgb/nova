@@ -1348,6 +1348,55 @@ boot_timing() {
   }'
 }
 
+MEM_SLEEP=/sys/power/mem_sleep
+SUSPEND_STATS=/sys/power/suspend_stats
+AMD_PMC=/sys/kernel/debug/amd_pmc
+
+# How deep the last sleep of this boot went. A computer that suspends to idle
+# (s2idle, as every recent laptop does) sleeps only as deep as its processor
+# gets, and the kernel's drivers for that (amd_pmc, intel_pmc_core) report
+# after each one how long it spent in the processor's deep sleep
+# (last_hw_sleep, in microseconds). A sleep that never got there drained the
+# battery nearly as fast as staying awake. Returns 1, printing nothing, before
+# the first sleep, where the firmware's S3 sleeps instead, and where no driver
+# reports it: each sets the largest figure it can report (max_hw_sleep) as it
+# loads, 0 without one. nova doctor's sleep check reads the same files.
+last_sleep() {
+  local slept deep most
+  [[ $(cat "$MEM_SLEEP" 2>/dev/null) == *'[s2idle]'* ]] || return 1
+  slept=$(cat "$SUSPEND_STATS/success" 2>/dev/null) || return 1
+  deep=$(cat "$SUSPEND_STATS/last_hw_sleep" 2>/dev/null) || return 1
+  most=$(cat "$SUSPEND_STATS/max_hw_sleep" 2>/dev/null) || return 1
+  [[ $most =~ ^[0-9]+$ ]] && ((most > 0)) || return 1
+  [[ $slept =~ ^[0-9]+$ && $deep =~ ^[0-9]+$ ]] && ((slept > 0)) || return 1
+  if ((deep == 0)); then
+    echo '    never in deep sleep: something kept the processor awake'
+    return 0
+  fi
+  awk -v us="$deep" 'BEGIN {
+    s = us / 1000000
+    if (s >= 3600)    t = sprintf("%d h %d min", s / 3600, (s % 3600) / 60)
+    else if (s >= 60) t = sprintf("%d min %d s", s / 60, s % 60)
+    else              t = sprintf("%.1f s", s)
+    printf "    %-22s %s\n", "in deep sleep", t
+  }'
+}
+
+# What kept an AMD processor out of its deep sleep the last time: amd_pmc's
+# copy of the chip's own table (smu_fw_info), which counts for each of its
+# blocks how long it was not ready to sleep (the kernel heads the column
+# "Active time"). The longest five, only when that sleep never got there:
+# after one that did, the same table holds the moments before it went down.
+amd_sleep_blockers() {
+  local info=$AMD_PMC/smu_fw_info
+  [[ -r $info ]] || return 1
+  grep -q '^Last S0i3 Status: Success' "$info" 2>/dev/null && return 1
+  awk '/^=== Active time/ { t = 1; next }
+       t && NF >= 3 && $2 == ":" && $3 ~ /^[0-9]+$/ && $3 > 0 { print $3, $1 }' "$info" |
+    sort -k1,1nr | head -5 |
+    awk '{ printf "    %-22s %.1f s not ready\n", $2, $1 / 1000000 }'
+}
+
 pl1_now() {
   local uw window
   uw=$(pl1_in_force) || { printf 'unavailable'; return 0; }
@@ -1443,6 +1492,23 @@ exclusive() {
     exec flock -w 60 "$LOCK" "$0" "$@"
   fi
 }
+
+# The policy and the governor are the ThinkPad P1 Gen 4i's alone, and not a
+# portable Nova's started on one: its units, udev rule and sleep hook check
+# the model as well. Run by hand on another computer, these would apply that
+# laptop's battery extras and leave /run/nova-power.source behind, which the
+# shell and nova-power-profile then trust over UPower until a restart.
+policy_machine() {
+  [[ ! -e ${NOVA_PORTABLE_MARKER:-/etc/nova/portable} ]] &&
+    [[ $(cat "${NOVA_DMI_PATH:-/sys/class/dmi/id}/product_version" 2>/dev/null) == "ThinkPad P1 Gen 4i" ]]
+}
+
+case $cmd in
+auto | post-hibernate | ac | battery | gpu-auto | boost | usb-added)
+  policy_machine ||
+    die "Nova's power policy is the ThinkPad P1 Gen 4i's; on this computer the power modes (nova power profile, Settings → Performance) and the firmware look after it"
+  ;;
+esac
 
 case $cmd in
 status | switch | run | prefer | -h | --help) ;;
@@ -1708,8 +1774,9 @@ status)
 doctor)
   # Changes nothing, but for mounting debugfs where it is not yet. The things
   # that decide how much power this machine draws, in
-  # one place: what is holding the package out of its deep C-states, whether
-  # the panel is self-refreshing, and which devices never sleep.
+  # one place: what is holding the package out of its deep C-states, how deep
+  # the last sleep went, whether the panel is self-refreshing, and which
+  # devices never sleep.
   #
   # LTR is the useful one. An IP block advertising a short latency tolerance
   # forbids the platform from going deep, and the table names the culprit —
@@ -1719,33 +1786,50 @@ doctor)
   pmc=/sys/kernel/debug/pmc_core
   mountpoint -q /sys/kernel/debug || mount -t debugfs none /sys/kernel/debug 2>/dev/null
 
-  echo
-  echo '  latency tolerance — anything with a non-zero figure holds the'
-  echo '  package out of its deeper states while it is awake'
-  if [[ -r $pmc/ltr_show ]]; then
-    # Find the value by its label, not by position: the fields after it
-    # differ per row, and counting from the end lands on LTR_IGNORE.
-    # "Non-Snoop(ns):" is a distinct field, so an exact match is unambiguous.
-    awk '/Snoop\(ns\)/ {
-           snoop = ""; nonsnoop = ""
-           for (i = 1; i <= NF; i++) {
-             if ($i == "Snoop(ns):")     snoop    = $(i + 1)
-             if ($i == "Non-Snoop(ns):") nonsnoop = $(i + 1)
-           }
-           if (snoop + 0 > 0 || nonsnoop + 0 > 0)
-             printf "    %-28s snoop %s ns\n", $2, snoop
-         }' "$pmc/ltr_show" 2>/dev/null
-  else
-    echo '    no pmc_core debugfs (is intel_pmc_core loaded?)'
+  # Intel's pmc_core shows what holds the package out of its deep states as
+  # it runs. AMD's chip has no such view: it says what held it only of the
+  # last sleep (below), so an AMD processor skips these two.
+  if [[ -d $pmc || ! -d $AMD_PMC ]]; then
+    echo
+    echo '  latency tolerance — anything with a non-zero figure holds the'
+    echo '  package out of its deeper states while it is awake'
+    if [[ -r $pmc/ltr_show ]]; then
+      # Find the value by its label, not by position: the fields after it
+      # differ per row, and counting from the end lands on LTR_IGNORE.
+      # "Non-Snoop(ns):" is a distinct field, so an exact match is unambiguous.
+      awk '/Snoop\(ns\)/ {
+             snoop = ""; nonsnoop = ""
+             for (i = 1; i <= NF; i++) {
+               if ($i == "Snoop(ns):")     snoop    = $(i + 1)
+               if ($i == "Non-Snoop(ns):") nonsnoop = $(i + 1)
+             }
+             if (snoop + 0 > 0 || nonsnoop + 0 > 0)
+               printf "    %-28s snoop %s ns\n", $2, snoop
+           }' "$pmc/ltr_show" 2>/dev/null
+    else
+      echo '    no pmc_core debugfs (is intel_pmc_core loaded?)'
+    fi
+
+    echo
+    echo '  package c-state residency since boot'
+    if [[ -r $pmc/package_cstate_show ]]; then
+      awk -F: '/Package C/ { n = $1; sub(/^ +| +$/, "", n); v = $2 + 0; t += v; k[n] = v }
+               END { if (t > 0) for (n in k) printf "    %-12s %5.1f%%\n", n, 100 * k[n] / t }' \
+        "$pmc/package_cstate_show" | sort
+      echo '    (C2 high means the cores idle but something in the uncore does not)'
+    fi
   fi
 
   echo
-  echo '  package c-state residency since boot'
-  if [[ -r $pmc/package_cstate_show ]]; then
-    awk -F: '/Package C/ { n = $1; sub(/^ +| +$/, "", n); v = $2 + 0; t += v; k[n] = v }
-             END { if (t > 0) for (n in k) printf "    %-12s %5.1f%%\n", n, 100 * k[n] / t }' \
-      "$pmc/package_cstate_show" | sort
-    echo '    (C2 high means the cores idle but something in the uncore does not)'
+  echo '  the last sleep'
+  if out=$(last_sleep); then
+    printf '%s\n' "$out"
+    if [[ $out == *never* ]]; then
+      amd_sleep_blockers || true
+      echo '    (sudo amd-s2idle test, from amd-debug-tools, sleeps once and says why)'
+    fi
+  else
+    echo "    nothing to say: no sleep yet this boot, the firmware's S3, or no driver that reports it"
   fi
 
   echo
@@ -1753,6 +1837,16 @@ doctor)
   for f in /sys/kernel/debug/dri/*/i915_edp_psr_status; do
     [[ -r $f ]] || continue
     grep -hE "^(Sink support|PSR mode)" "$f" | sed 's/^/    /'
+    break
+  done
+  # amdgpu's, per eDP panel: PSR, and Panel Replay, its newer form, when the
+  # driver set the panel up for it. Not psr_state, whose read wakes the
+  # display engine.
+  for f in /sys/kernel/debug/dri/*/eDP-*/psr_capability; do
+    [[ -r $f ]] || continue
+    grep -hE "^(Sink support|Driver support)" "$f" | sed 's/^/    /'
+    grep -qx 'Config support: yes' "${f%/*}/replay_capability" 2>/dev/null &&
+      echo '    Panel Replay: on'
     break
   done
 
@@ -1789,9 +1883,14 @@ doctor)
   echo
   ;;
 run)
-  # Run one program on the discrete GPU.
+  # Run one program on the discrete GPU. A computer with one graphics card
+  # runs it there, as there is no other.
   shift
   (($# > 0)) || die 'run needs a program: nova power run <program> [args...]'
+  if [[ -z $NVIDIA_PCI ]]; then
+    echo 'nova power: this computer has one graphics card; the program runs on it' >&2
+    exec "$@"
+  fi
   gpu_present || die "the discrete GPU is off the bus. Plug in, or: sudo nova power gpu-on"
   on_discrete "$@"
   ;;

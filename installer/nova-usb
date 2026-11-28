@@ -804,7 +804,9 @@ main() {
   printf '%s' "$PASSPHRASE" | sudo -- env NOVA_USB_ALLOW_ANY="${NOVA_USB_ALLOW_ANY:-0}" "$BASH" "$self" write "$PLAN" ||
     die "the stick was not written, or not finished; do not install from it."
   say "The stick is ready."
-  info "Boot the computer from it (F12 on most, F9, F11 or Esc on some) and follow the installer."
+  info "Turn Secure Boot off first, in the firmware settings (Enter, then F1, as a ThinkPad"
+  info "starts; F2, F1, Del or Esc on most): the stick's boot loader is not signed for it."
+  info "Then boot the computer from it (F12 on most, F9, F11 or Esc on some) and follow the installer."
   ((${#CARRIED[@]} == 0)) || info "It asks for the passphrase you just chose; without it, your things stay locked."
 }
 

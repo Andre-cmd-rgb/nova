@@ -558,6 +558,51 @@ mm_journal() { # line...
   [[ $output != *"cannot hibernate"* ]]
 }
 
+@test "parts: a laptop's last sleep that never reached the processor's deep sleep warns; one that did, none yet, S3, no driver and desktops say nothing" {
+  working_laptop
+  write_file "$NOVA_SYS/power/mem_sleep" '[s2idle]'
+  local stats=$NOVA_SYS/power/suspend_stats
+  write_file "$stats/success" 3
+  write_file "$stats/last_hw_sleep" 0
+  # What amd_pmc and intel_pmc_core set as they load (this one intel_pmc_core's).
+  write_file "$stats/max_hw_sleep" 523986009990
+  run doctor
+  [ "$status" -eq 0 ]
+  [[ $output == *"warn  the last sleep never reached the processor's deep sleep, so it emptied the battery almost as fast as staying awake"$'\n'"      sudo nova power doctor says what kept it awake"* ]]
+  run doctor --json
+  jq -e 'any(.[]; .level == "warn" and (.what | startswith("the last sleep never reached")))' <<<"$output"
+  # One that got there: 41 minutes of it.
+  echo 2460000000 >"$stats/last_hw_sleep"
+  run doctor
+  [[ $output != *"deep sleep"* ]]
+  # No sleep yet this boot: the 0 is no sleep's.
+  echo 0 >"$stats/last_hw_sleep"
+  echo 0 >"$stats/success"
+  run doctor
+  [[ $output != *"deep sleep"* ]]
+  # S3, where the firmware sleeps and the kernel learns nothing of how deep.
+  echo 3 >"$stats/success"
+  echo 's2idle [deep]' >"$NOVA_SYS/power/mem_sleep"
+  run doctor
+  [[ $output != *"deep sleep"* ]]
+  # A desktop has no battery for it to empty.
+  echo '[s2idle]' >"$NOVA_SYS/power/mem_sleep"
+  stub nova-hw-laptop 'exit 1'
+  run doctor
+  [[ $output != *"deep sleep"* ]]
+  # No driver that reports it: the files are there, at 0, and say nothing.
+  stub nova-hw-laptop 'exit 0'
+  echo 0 >"$stats/max_hw_sleep"
+  run doctor
+  [[ $output != *"deep sleep"* ]]
+  echo 523986009990 >"$stats/max_hw_sleep"
+  # A kernel without the files.
+  rm "$stats/last_hw_sleep"
+  run doctor
+  [ "$status" -eq 0 ]
+  [[ $output != *"deep sleep"* ]]
+}
+
 # --- --bundle --------------------------------------------------------------------
 
 # A world with something to hide in each place a report reads from: the

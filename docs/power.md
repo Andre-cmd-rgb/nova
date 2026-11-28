@@ -7,7 +7,7 @@ What Nova does with power on a laptop: power modes, sleep, the discrete GPU and 
 - **Plugged in, it is always full power.**
 - **On battery, the battery comes first.** Every unplug starts in Power Saver. A mode you pick (the menu's Power Mode, Settings → Performance, or `nova power profile set balanced`) lasts until the next plug-in.
 - **On the ThinkPad P1 Gen 4i, a USB-C charger counts as battery** while it charges: a 140 W brick or a power bank gives less than the laptop can draw. The battery's power modes hold, the discrete GPU stays off, and the CPU keeps the battery's limits; a mode or a GPU switch chosen on battery lasts through it, until the next plug-in to full power. Its own slim-tip adapter gives full power. `USB_C_CHARGER=ac` in `/etc/nova/power.conf` makes USB-C full power too. With both chargers in it counts as battery, and so does a USB-C monitor or dock that charges the laptop.
-- **On battery, USB devices left alone sleep**, as one awake keeps the whole chip awake: a mouse or a keyboard ten seconds after its last use, so the first movement after a pause can take a moment. A wired keyboard may put its lights out while it sleeps.
+- **On the ThinkPad P1 Gen 4i, on battery, USB devices left alone sleep**, as one awake keeps the whole chip awake: a mouse or a keyboard ten seconds after its last use, so the first movement after a pause can take a moment. A wired keyboard may put its lights out while it sleeps.
 
 ## Sleep
 
@@ -66,7 +66,7 @@ The kernel marks itself tainted at the first offset written, until the next star
 
 ## What uses the power
 
-`sudo nova power doctor` names what keeps the computer out of its deepest idle state: devices that never sleep, the package C-states, the panel's self-refresh. `powertop` covers the rest.
+`sudo nova power doctor` names what keeps the computer out of its deepest idle state: devices that never sleep, the package C-states (on Intel), how deep the last sleep went (and on AMD what held it back, when it never got there), the panel's self-refresh. `nova doctor` warns when the last sleep never reached the processor's deep sleep, which empties the battery almost as fast as staying awake. `powertop` covers the rest.
 
 | Command | Does |
 |---|---|

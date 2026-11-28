@@ -13,7 +13,7 @@ Nova runs on current x86-64 laptops and desktops. This page says what every comp
 ## What every computer needs
 
 - A 64-bit (x86-64) CPU. One with the x86-64-v3 instructions gets Nova's kernel, `linux-nova`; an older one Arch's `linux`.
-- UEFI with Secure Boot off; the installer checks both before its first question.
+- UEFI with Secure Boot off: the installer stick starts no other way, as its boot loader is not signed, and the installer checks both again before its first question.
 - A disk of 64 GiB or more, which Nova takes whole.
 
 ## What the installer picks
@@ -57,6 +57,10 @@ ModemManager comes with every install and unlocks the modems it knows. A modem t
 
 - **Their settings apps in the browser**: a keyboard or mouse whose settings app is a web page (NuPhy, VIA, Keychron, Wooting, ZSA) reaches it from Chrome, on a cable or a dongle, and so does its firmware update. As on Windows and macOS, the device's settings channel is open to the programs you run. What the device says carries your typing, pointing or touch stays closed, and so does every device on a laptop's I2C or SPI bus, such as its touchpad, and every device the kernel has a driver of its own for, such as a Wacom tablet. Two costs come with it, as there: a program of yours can rewrite the keyboard's keys and firmware, and some keyboards also send your keys on the settings channel, where programs of yours can read them: a Wooting, a ZSA (any program can pair it), and a VIA keyboard whose firmware predates QMK's mid-2025 fix. A device that sends its settings and its keys on one channel stays closed, so its app cannot reach it. Firefox has no WebHID.
 
+## Docks and Thunderbolt
+
+A Thunderbolt or USB4 dock, drive or graphics enclosure gets its PCIe connection as it is plugged in, where the computer's IOMMU keeps the device out of its memory (`iommu_dma_protection` is 1, as on recent AMD laptops and most recent Intel ones). Elsewhere the firmware's own Thunderbolt security setting decides. A USB-C dock that carries only USB and a display needs neither.
+
 ## Tuned devices
 
 A model gets a hardware profile once someone who has it measures what it needs. Today:
@@ -75,6 +79,6 @@ A fault of one computer is never fixed in a profile, and a model's setting is ne
 
 ## What your computer has
 
-- **`nova doctor`** names the computer's profile ("the generic setup" when there is none), lists its patches, and checks each graphics card and its driver, Wi-Fi, sound, a camera, missing firmware, Secure Boot and sleep, saying what to install or where to look.
+- **`nova doctor`** names the computer's profile ("the generic setup" when there is none), lists its patches, and checks each graphics card and its driver, Wi-Fi, sound, a camera, missing firmware, Secure Boot and sleep (whether the computer can hibernate, and whether its last sleep went deep enough to save the battery), saying what to install or where to look.
 - **Settings → About** shows the model, processor, memory and storage.
 - **Settings → Performance** and **Battery** show only what the computer has.

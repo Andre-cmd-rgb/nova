@@ -589,6 +589,29 @@ check_sleep() {
   fi
 }
 
+# Whether a laptop's last sleep reached the processor's deep sleep. One that
+# suspends to idle (s2idle, as every recent laptop does) sleeps only as deep as
+# its processor gets, and the kernel's drivers for that (amd_pmc,
+# intel_pmc_core) report after each sleep how long it spent there. None at all
+# is a sleep that drained the battery nearly as fast as staying awake, with
+# the screen dark all the same. Nothing before the first sleep of this boot,
+# nor where the firmware's S3 sleeps instead, nor where no driver reports it:
+# the files are there on any computer that can suspend to idle, but only
+# those drivers fill them, and each sets the largest figure it can report
+# (max_hw_sleep) when it loads, which is 0 without one. nova power doctor
+# reads the same files (last_sleep).
+check_hw_sleep() {
+  local stats=$SYS/power/suspend_stats slept='' deep='' most=''
+  [[ $(cat "$SYS/power/mem_sleep" 2>/dev/null) == *'[s2idle]'* ]] || return 0
+  nova-hw-laptop 2>/dev/null || return 0
+  slept=$(cat "$stats/success" 2>/dev/null) && deep=$(cat "$stats/last_hw_sleep" 2>/dev/null) &&
+    most=$(cat "$stats/max_hw_sleep" 2>/dev/null) || return 0
+  [[ $most =~ ^[0-9]+$ ]] && ((most > 0)) || return 0
+  [[ $slept =~ ^[0-9]+$ ]] && ((slept > 0)) && [[ $deep == 0 ]] || return 0
+  report warn "the last sleep never reached the processor's deep sleep, so it emptied the battery almost as fast as staying awake" \
+    "sudo nova power doctor says what kept it awake; a sleep that gets there clears this."
+}
+
 # This computer's patches (nova patch), as nova-patch-apply last left them.
 check_patches() {
   local name state reason
@@ -952,6 +975,7 @@ checked check_modem_unlock
 checked check_camera
 checked check_firmware
 checked check_sleep
+checked check_hw_sleep
 checked check_patches
 checked check_games
 if $json; then printf '%s\n' "${reports[@]}" | jq -s .; fi
