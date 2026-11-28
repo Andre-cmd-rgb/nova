@@ -5,11 +5,17 @@
 
 // Devices Hyprland counts as keyboards that nobody types on: fcitx5's
 // virtual keyboard, kept on the US layout, and the power button, sleep key,
-// lid switch, video bus, a laptop's extra and hotkey buttons and the
-// headphone jack's, which carry the seat's layouts all the same. Any of
-// them can be Hyprland's "main" keyboard, and each switches layouts with the
-// rest. (A mouse with keys, as Logitech's are, has no name to tell it by.)
-const untyped = /^(hl-virtual-keyboard|power-button|sleep-button|lid-switch|video-bus|thinkpad-extra-buttons|intel-hid-events|sof-hda-dsp-|hda-intel-)|-wmi-hotkeys$/
+// lid and tablet switches, video bus, the headphone jack's, and a laptop's
+// extra buttons, hotkeys and camera keys, as each maker's driver in the
+// kernel names them (ThinkPad Extra Buttons, Ideapad extra buttons, Dell WMI
+// hotkeys, Asus Wireless Radio Control, Intel HID events, HP WMI camera
+// shutter, AMD's PMF-TA output events, ...), which carry the seat's layouts
+// all the same. Any of them can be Hyprland's "main" keyboard, and each
+// switches layouts with the rest. (A mouse with keys, as Logitech's are, has
+// no name to tell it by.)
+const untyped = new RegExp("^(hl-virtual-keyboard|power-button|sleep-button|video-bus|sof-hda-dsp-|hda-intel-" +
+  "|intel-hid-|intel-virtual-|pmf-ta-output-events$|dell-privacy-driver$|toshiba-input-device$|surface-pro-3/4-buttons$)" +
+  "|-(extra-buttons|hotkeys|wmi-keys|radio-control|switch|camera-shutter|camera-button|camera-lens-cover)$")
 
 // xkb's code for each layout, by the description Hyprland names a keymap
 // with: { "English (US)": "en" }. `xkbcli list` writes a YAML block for

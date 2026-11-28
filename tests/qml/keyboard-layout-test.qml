@@ -42,6 +42,19 @@ ShellRoot {
     ] })
     check(Keyboards.seat(two, "").keyboard.name === "keychron-k2", "otherwise the one furthest along")
     check(Keyboards.seat(two, "gone").keyboard.name === "keychron-k2", "a named keyboard since unplugged is not spoken for")
+    // Other makers' laptops, by the names their drivers give their buttons.
+    const buttons = ["ideapad-extra-buttons", "dell-wmi-hotkeys", "dell-privacy-driver", "hp-wmi-hotkeys",
+      "hp-wmi-camera-shutter", "asus-wireless-radio-control", "huawei-wmi-hotkeys", "lg-wmi-hotkeys",
+      "msi-wmi-hotkeys", "system76-acpi-hotkeys", "samsung-galaxy-book-camera-lens-cover", "toshiba-input-device",
+      "intel-hid-events", "intel-hid-5-button-array", "intel-virtual-buttons", "intel-virtual-switches",
+      "pmf-ta-output-events", "tablet-mode-switch", "lid-switch", "surface-pro-3/4-buttons", "xiaomi-wmi-keys",
+      "lenovo-wmi-camera-button", "uniwill-wmi-hotkeys"]
+    const laptop = JSON.stringify({ keyboards: buttons.map(name => board(name, "us", 0, "English (US)"))
+      .concat([board("at-translated-set-2-keyboard", "us", 0, "English (US)")]) })
+    const found = Keyboards.seat(laptop, "")
+    check(found.count === 1 && found.keyboard.name === "at-translated-set-2-keyboard", "no maker's buttons are typed on")
+    check(Keyboards.seat(JSON.stringify({ keyboards: [board("keychron-k2-hotkeys-edition", "us", 0, "English (US)")] }), "").count === 1,
+      "a keyboard with the word in its name still is")
     check(Keyboards.seat("{\"keyboards\": [", "") === null, "a reading cut short says nothing")
     check(Keyboards.seat(JSON.stringify({ keyboards: [board("power-button", "us", 0, "English (US)")] }), "").count === 0, "no keyboard typed on")
 
