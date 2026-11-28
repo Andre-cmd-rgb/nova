@@ -39,7 +39,8 @@ setup() {
   stub nova-power-undervolt 'exit 1'
   # A desktop that can hibernate, with no kernel log to read.
   stub nova-hw-laptop 'exit 1'
-  stub nova-hibernation-available 'exit 0'
+  # As logind answers it: --supported, while this test's agent holds sleep off.
+  stub nova-hibernation-available '[[ ${1:-} == --supported ]]'
   # As journalctl is: -g finding nothing exits 1, which under pipefail ended
   # the report once.
   stub journalctl 'for a; do [[ $a == -g || $a == --grep* ]] && exit 1; done; exit 0'

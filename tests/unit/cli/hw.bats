@@ -89,3 +89,22 @@ connector() { write_file "$NOVA_DRM_PATH/$1/status" "$2"$'\n'; }
   run nova-hw-match
   [ "$status" -eq 2 ]
 }
+
+@test "hibernation: now only when logind says yes; supported while a program holds sleep off or a password is asked" {
+  mkdir -p "$SCRATCH/bin"
+  printf '#!/bin/bash\n[[ $* == *CanHibernate* ]] && echo "s \\"$ANSWER\\""\n' >"$SCRATCH/bin/busctl"
+  chmod +x "$SCRATCH/bin/busctl"
+  PATH="$SCRATCH/bin:$PATH"
+  ANSWER=yes nova-hibernation-available
+  ANSWER=yes nova-hibernation-available --supported
+  for answer in inhibited challenge; do
+    ANSWER=$answer fails nova-hibernation-available
+    ANSWER=$answer nova-hibernation-available --supported
+  done
+  for answer in no na; do
+    ANSWER=$answer fails nova-hibernation-available
+    ANSWER=$answer fails nova-hibernation-available --supported
+  done
+  run nova-hibernation-available --now
+  [ "$status" -eq 2 ]
+}

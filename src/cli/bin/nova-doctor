@@ -832,7 +832,7 @@ check_sleep() {
     report -- "sleep: $how; a portable Nova never hibernates"
     return 0
   fi
-  if nova-hibernation-available 2>/dev/null; then
+  if nova-hibernation-available --supported 2>/dev/null; then
     report -- "sleep: $how, and hibernation"
     return 0
   fi
