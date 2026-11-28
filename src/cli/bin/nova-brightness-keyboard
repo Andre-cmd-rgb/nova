@@ -21,17 +21,25 @@ if [[ ! $what =~ ^(up|down|cycle|off|restore|device)$ ]]; then
   exit 1
 fi
 
-# The keyboard's light: the first LED named so, such as tpacpi::kbd_backlight.
-# NOVA_LEDS_PATH is for the tests.
+# The keyboard's light: an LED named for it, as the kernel's laptop drivers
+# name theirs: tpacpi::kbd_backlight on a ThinkPad, dell::, asus::, platform::
+# on an IdeaPad, chromeos:: on a Framework, system76_acpi::, samsung-galaxybook::,
+# white: or rgb: on a TUXEDO (rgb: and System76's take a colour as well; the
+# level is their brightness all the same), and kbd_backlight alone on an LG
+# gram. The computer's own comes before a USB keyboard's (a Logitech G15's
+# g15::kbd_backlight), which is taken only where it is the one there is (an
+# ASUS ROG's keyboard is on USB inside). NOVA_LEDS_PATH is for the tests.
 light() {
-  local led
+  local led first=''
   for led in "${NOVA_LEDS_PATH:-/sys/class/leds}"/*kbd_backlight*; do
-    if [[ -e $led ]]; then
+    [[ -e $led ]] || continue
+    if [[ $(readlink -f -- "$led") != */usb[0-9]*/* ]]; then
       echo "${led##*/}"
       return
     fi
+    [[ -n $first ]] || first=${led##*/}
   done
-  return 1
+  [[ -n $first ]] && echo "$first"
 }
 device=$(light) || {
   echo "No keyboard backlight device found" >&2

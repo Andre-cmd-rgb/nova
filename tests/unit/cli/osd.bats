@@ -50,6 +50,18 @@ stub() { # name [body]: logs "name args" to $CALLS, then runs body
   [ "$output" = "tpacpi::kbd_backlight" ]
 }
 
+@test "keyboard light: the computer's own before a USB keyboard's, which is taken where it is the only one" {
+  local usb=$SCRATCH/devices/pci0000:00/0000:00:14.0/usb1/1-3/1-3:1.0/0003:046D:C222.0001/leds
+  mkdir -p "$usb/g15::kbd_backlight"
+  ln -s "$usb/g15::kbd_backlight" "$NOVA_LEDS_PATH/g15::kbd_backlight"
+  [ "$("$REPO_ROOT/src/cli/bin/nova-brightness-keyboard" device)" = "tpacpi::kbd_backlight" ]
+  rm -r "$NOVA_LEDS_PATH/tpacpi::kbd_backlight"
+  [ "$("$REPO_ROOT/src/cli/bin/nova-brightness-keyboard" device)" = "g15::kbd_backlight" ]
+  # An LG gram's has no device before its name.
+  mkdir "$NOVA_LEDS_PATH/kbd_backlight"
+  [ "$("$REPO_ROOT/src/cli/bin/nova-brightness-keyboard" device)" = "kbd_backlight" ]
+}
+
 @test "keyboard light: a step up, and round from the top to off" {
   run "$REPO_ROOT/src/cli/bin/nova-brightness-keyboard" up
   [ "$status" -eq 0 ]
