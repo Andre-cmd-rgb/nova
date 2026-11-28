@@ -33,13 +33,16 @@ die() {
   exit 1
 }
 
-# Every battery that has the kind, a directory a line: a laptop with two
-# batteries (a ThinkPad with one inside and one that comes out) limits both.
-# Fails where none has it.
+# Every battery of the computer's own that has the kind, a directory a line:
+# a laptop with two batteries (a ThinkPad with one inside and one that comes
+# out) limits both. A battery is a supply of type Battery, named as the
+# firmware names it (BAT0, BATT, an LG gram's CMB0), and not a mouse's (scope
+# Device), as nova-hw-battery has it. Fails where none has the kind.
 batteries() { # kind
   local bat found=1
-  for bat in "$SUPPLY"/BAT*; do
-    [[ -d $bat ]] || continue
+  for bat in "$SUPPLY"/*; do
+    [[ -r $bat/type && $(<"$bat/type") == Battery ]] || continue
+    if [[ -r $bat/scope && $(<"$bat/scope") == Device ]]; then continue; fi
     case $1 in
       threshold) [[ -f $bat/charge_control_end_threshold ]] || continue ;;
       switch) [[ -f $bat/charge_types ]] && grep -qw Long_Life "$bat/charge_types" || continue ;;

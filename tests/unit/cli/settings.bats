@@ -23,6 +23,7 @@ setup() {
   ln -s "$REPO_ROOT/src/cli/bin/nova-idle-lock" "$SCRATCH/bin/nova-idle-lock"
   ln -s "$REPO_ROOT/src/cli/bin/nova-idle-screensaver" "$SCRATCH/bin/nova-idle-screensaver"
   ln -s "$REPO_ROOT/src/cli/bin/nova-shell-config" "$SCRATCH/bin/nova-shell-config"
+  ln -s "$REPO_ROOT/src/cli/bin/nova-hw-battery" "$SCRATCH/bin/nova-hw-battery"
   ln -s "$REPO_ROOT/data/hardware/bin/nova-hw-model" "$SCRATCH/bin/nova-hw-model"
   SAFE_PATH="$SCRATCH/bin:$SCRATCH/sys"
 }
@@ -124,6 +125,17 @@ state() { nova-settings state | jq -c "$1"; }
   echo Battery >"$NOVA_POWER_SUPPLY/BAT0/type"
   stub nova-power-hibernate 'echo "nova power hibernate: this computer cannot hibernate" >&2; exit 1'
   [ "$(state .battery.hibernate)" = '""' ]
+}
+
+@test "state: the battery is the computer's, whatever its firmware calls it, and not a mouse's" {
+  mkdir -p "$NOVA_POWER_SUPPLY/hidpp_battery_0" "$NOVA_POWER_SUPPLY/CMB0"
+  echo Battery >"$NOVA_POWER_SUPPLY/hidpp_battery_0/type"
+  echo Device >"$NOVA_POWER_SUPPLY/hidpp_battery_0/scope"
+  [ "$(state .battery.present)" = false ]
+  # An LG gram's.
+  echo Battery >"$NOVA_POWER_SUPPLY/CMB0/type"
+  echo 586 >"$NOVA_POWER_SUPPLY/CMB0/cycle_count"
+  [ "$(state .battery.cycles)" = 586 ]
 }
 
 @test "state: the power modes, GPU mode and undervolt, on Performance, battery or not" {

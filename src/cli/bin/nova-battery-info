@@ -5,14 +5,14 @@
 # nova:args=[--shell]
 
 # The battery in one line, as the battery notification shows it, or with
-# --shell as the power panel's fields, a name and a value a line. UPower names
-# the battery and gives its charge, size, state and time; the kernel gives the
-# power drawn right now, whether a charger is in, the charge limit nova battery
-# limit sets and the cycle count.
+# --shell as the power panel's fields, a name and a value a line. UPower gives
+# the battery's charge, size, state and time; the kernel gives the power drawn
+# right now, whether a charger is in, the charge limit nova battery limit sets
+# and the cycle count.
 
 set -euo pipefail
 
-supplies=${NOVA_POWER_SUPPLY_PATH:-/sys/class/power_supply}
+supplies=${NOVA_POWER_SUPPLY:-/sys/class/power_supply}
 
 case ${1:-} in
   '') fields=0 ;;
@@ -23,30 +23,29 @@ case ${1:-} in
     ;;
 esac
 
-device=$(upower -e 2>/dev/null | grep -m1 BAT || true)
+# The computer's own battery, whatever its firmware calls it (BAT0, BATT, an
+# LG gram's CMB0), and UPower's device for it: battery_ and the folder's name,
+# with - : and . made _.
+battery=$(nova-hw-battery 2>/dev/null) || exit 0
+battery=${battery%%$'\n'*}
+name=${battery##*/}
+device=$(upower -e 2>/dev/null | awk -v want="/battery_${name//[-:.]/_}" \
+  'substr($0, length($0) - length(want) + 1) == want && !found++' || true)
 [[ -n $device ]] || exit 0
 # In no language but UPower's own: where numbers are written 3,2, "3,2 hours"
 # would be read as three.
 report=$(LC_ALL=C upower -i "$device")
 
-# The value of a file of the first battery that has it.
-first_battery() {
-  local file
-  for file in "$supplies"/BAT*/"$1"; do
-    if [[ -r $file ]]; then
-      printf '%s' "$(<"$file")"
-      return
-    fi
-  done
-}
+# The value of one of the battery's files, or nothing.
+battery_file() { cat -- "$battery/$1" 2>/dev/null || true; }
 
 # The charge limit is the kernel's, not UPower's charge thresholds: those are
 # what UPower would set if asked, whether or not anything is set. An end of 100
 # is no limit.
-limit_start=$(first_battery charge_control_start_threshold)
-limit_end=$(first_battery charge_control_end_threshold)
+limit_start=$(battery_file charge_control_start_threshold)
+limit_end=$(battery_file charge_control_end_threshold)
 [[ $limit_end =~ ^[0-9]+$ ]] && ((limit_end < 100)) || limit_start='' limit_end=''
-cycles=$(first_battery cycle_count)
+cycles=$(battery_file cycle_count)
 
 # A charger is in when a mains supply is online.
 plugged=0
@@ -60,15 +59,13 @@ done
 # The power drawn now. UPower's energy-rate lags the kernel's reading by tens of
 # seconds, and the open panel is there to watch it, so the kernel's comes first:
 # power_now in microwatts or, without it, current_now in microamps times
-# voltage_now in microvolts, of the battery UPower names.
-battery=''
-[[ $report =~ native-path:[[:blank:]]*([^[:space:]]+) ]] && battery=$supplies/${BASH_REMATCH[1]}
+# voltage_now in microvolts.
 microwatts='' microamps='' microvolts=''
 # A reading the battery refuses for a moment (some do, as the charger changes)
 # leaves UPower's figure.
-if [[ -n $battery && -r $battery/power_now ]]; then
+if [[ -r $battery/power_now ]]; then
   microwatts=$(cat -- "$battery/power_now" 2>/dev/null) || microwatts=''
-elif [[ -n $battery && -r $battery/current_now && -r $battery/voltage_now ]]; then
+elif [[ -r $battery/current_now && -r $battery/voltage_now ]]; then
   microamps=$(cat -- "$battery/current_now" 2>/dev/null) &&
     microvolts=$(cat -- "$battery/voltage_now" 2>/dev/null) || microamps='' microvolts=''
 fi

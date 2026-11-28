@@ -25,16 +25,20 @@ teardown() { teardown_scratch; }
 cli="$REPO_ROOT/data/battery/nova-battery-limit"
 BAT="$BATS_TMPDIR/unset"
 
-thinkpad() { # start end
-  BAT=$NOVA_POWER_SUPPLY/BAT0
+battery() { # name
+  BAT=$NOVA_POWER_SUPPLY/$1
   mkdir -p "$BAT"
+  echo Battery >"$BAT/type"
+}
+
+thinkpad() { # start end
+  battery BAT0
   echo "$1" >"$BAT/charge_control_start_threshold"
   echo "$2" >"$BAT/charge_control_end_threshold"
 }
 
 legion() { # charge_types
-  BAT=$NOVA_POWER_SUPPLY/BAT0
-  mkdir -p "$BAT"
+  battery BAT0
   echo "$1" >"$BAT/charge_types"
 }
 
@@ -114,8 +118,7 @@ firmware_write() {
 }
 
 @test "set: only an end threshold is enough" {
-  BAT=$NOVA_POWER_SUPPLY/BAT1
-  mkdir -p "$BAT"
+  battery BAT1
   echo 100 >"$BAT/charge_control_end_threshold"
   main set 70
   [ "$(<"$BAT/charge_control_end_threshold")" = 70 ]
@@ -126,6 +129,7 @@ firmware_write() {
   thinkpad 0 100
   local second=$NOVA_POWER_SUPPLY/BAT1
   mkdir -p "$second"
+  echo Battery >"$second/type"
   echo 0 >"$second/charge_control_start_threshold"
   echo 100 >"$second/charge_control_end_threshold"
   main set 80
@@ -199,6 +203,19 @@ firmware_write() {
   rm -r "$BAT"
   run main restore
   [ "$status" -eq 0 ]
+}
+
+@test "a battery is the computer's, whatever its firmware calls it, and not a mouse's" {
+  battery hidpp_battery_0
+  echo Device >"$BAT/scope"
+  echo 100 >"$BAT/charge_control_end_threshold"
+  [ "$(main status)" = '{"kind":"none","limit":null,"on":false}' ]
+  # An LG gram's battery is CMB0.
+  battery CMB0
+  echo 100 >"$BAT/charge_control_end_threshold"
+  main set 80
+  [ "$(<"$BAT/charge_control_end_threshold")" = 80 ]
+  [ "$(<"$NOVA_POWER_SUPPLY/hidpp_battery_0/charge_control_end_threshold")" = 100 ]
 }
 
 @test "set on no battery says so" {

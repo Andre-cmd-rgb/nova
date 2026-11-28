@@ -1,0 +1,20 @@
+#!/bin/bash
+
+# nova:summary=Print the computer's own batteries, a power supply folder a line; fails where it has none
+# nova:hidden=true
+
+# A battery is a power supply of type Battery, named as the firmware names it:
+# BAT0 and BAT1 on most laptops, BATT or BATC on some ASUS, CMB0 on an LG gram.
+# A mouse's, keyboard's or headset's battery is one too, and says so with the
+# scope Device; it is not the computer's. NOVA_POWER_SUPPLY is for the tests.
+
+set -euo pipefail
+
+found=1
+for supply in "${NOVA_POWER_SUPPLY:-/sys/class/power_supply}"/*; do
+  [[ -r $supply/type && $(<"$supply/type") == Battery ]] || continue
+  if [[ -r $supply/scope && $(<"$supply/scope") == Device ]]; then continue; fi
+  echo "$supply"
+  found=0
+done
+exit "$found"

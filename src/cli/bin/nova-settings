@@ -11,7 +11,6 @@
 set -euo pipefail
 
 NOVA_PATH=${NOVA_PATH:-/usr/share/nova}
-SUPPLY=${NOVA_POWER_SUPPLY:-/sys/class/power_supply}
 DMI=${NOVA_DMI_PATH:-/sys/class/dmi/id}
 RFKILL=${NOVA_RFKILL_PATH:-/sys/class/rfkill}
 USB=${NOVA_USB_PATH:-/sys/bus/usb/devices}
@@ -56,12 +55,12 @@ text_size() {
   echo "${size:-12}"
 }
 
+# The computer's own first battery, whatever its firmware calls it (BAT0,
+# BATT, CMB0); not a mouse's.
 first_battery() {
-  local bat
-  for bat in "$SUPPLY"/BAT*; do
-    [[ -r $bat/type && $(<"$bat/type") == Battery ]] && { echo "$bat"; return 0; }
-  done
-  return 1
+  local bats
+  bats=$(nova-hw-battery 2>/dev/null) || return 1
+  echo "${bats%%$'\n'*}"
 }
 
 # Health is what the battery holds now against what it held new. lid is what

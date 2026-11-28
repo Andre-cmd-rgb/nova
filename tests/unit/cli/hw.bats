@@ -1,8 +1,8 @@
 #!/usr/bin/env bats
 
 # What the helpers read about the machine: whether it is a laptop, its lid
-# shut, a display plugged in, its backlight, its model, and which commands
-# are installed. /proc and /sys are directories here, through the NOVA_*_PATH
+# shut, a display plugged in, its backlight, its batteries, its model, and
+# which commands are installed. /proc and /sys are directories here, through the NOVA_*_PATH
 # each helper takes.
 
 load ../test_helper
@@ -78,6 +78,23 @@ connector() { write_file "$NOVA_DRM_PATH/$1/status" "$2"$'\n'; }
   [ "$(nova-hw-display)" = intel_backlight ]
   mkdir "$NOVA_BACKLIGHT_PATH/amdgpu_bl1"
   [ "$(nova-hw-display)" = amdgpu_bl1 ]
+}
+
+@test "battery: each of the computer's own, whatever its firmware calls it, and no mouse's" {
+  export NOVA_POWER_SUPPLY="$SCRATCH/power_supply"
+  write_file "$NOVA_POWER_SUPPLY/AC/type" Mains
+  write_file "$NOVA_POWER_SUPPLY/hidpp_battery_0/type" Battery
+  write_file "$NOVA_POWER_SUPPLY/hidpp_battery_0/scope" Device
+  write_file "$NOVA_POWER_SUPPLY/ucsi-source-psy-USBC000:001/type" USB
+  run nova-hw-battery
+  [ "$status" -eq 1 ]
+  [ -z "$output" ]
+  # Most laptops' BAT0, an LG gram's CMB0, and one that says it is the system's.
+  write_file "$NOVA_POWER_SUPPLY/BAT0/type" Battery
+  write_file "$NOVA_POWER_SUPPLY/CMB0/type" Battery
+  write_file "$NOVA_POWER_SUPPLY/BATT/type" Battery
+  write_file "$NOVA_POWER_SUPPLY/BATT/scope" System
+  [ "$(nova-hw-battery)" = "$NOVA_POWER_SUPPLY/BAT0"$'\n'"$NOVA_POWER_SUPPLY/BATT"$'\n'"$NOVA_POWER_SUPPLY/CMB0" ]
 }
 
 @test "match: the product name or family, any case" {
