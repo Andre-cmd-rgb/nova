@@ -49,8 +49,8 @@ set_to() { # scale as Hyprland is told it
 @test "up and down step through the presets" {
   run nova-hyprland-monitor-scaling up
   [ "$status" -eq 0 ]
-  set_to 1.6
-  grep -qx "nova-monitor remember eDP-1 scale 1.6" "$CALLS"
+  set_to 1.5
+  grep -qx "nova-monitor remember eDP-1 scale 1.5" "$CALLS"
   # X11 apps are told the new scale, once it is the display's.
   [ "$(grep -e '^hyprctl eval' -e '^nova-hyprland-x11-scale' "$CALLS" | cut -d' ' -f1 | paste -sd,)" = "hyprctl,nova-hyprland-x11-scale" ]
   : >"$CALLS"
@@ -107,8 +107,35 @@ hl.env("GDK_SCALE", "1")
   [ "$(wc -l <"$log")" -eq 1 ]
   IFS=$'\t' read -r -a field <"$log"
   [[ ${field[0]} =~ ^at=[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}[+-][0-9]{2}:[0-9]{2}$ ]]
-  [ "${field[*]:1:4}" = "requested=up current=1.25 new=1.6 monitor=eDP-1" ]
+  [ "${field[*]:1:4}" = "requested=up current=1.25 new=1.5 monitor=eDP-1" ]
   [[ ${field[5]} =~ ^pid=[0-9]+$ ]]
   [ "${field[6]}" = "ppid=$BASHPID" ]
   [[ ${field[7]} == parent=?* && ${field[8]} =~ ^gppid=[0-9]+$ && ${field[9]} == grandparent=* ]]
+}
+
+@test "a 1920x1200 laptop panel steps through 1.5, and to nothing that leaves under 720 lines" {
+  told() { grep -qxF "hyprctl eval hl.monitor({ output = \"eDP-1\", mode = \"1920x1200@59.951\", position = \"auto\", scale = $1 })" "$CALLS"; }
+  local from direction to
+  # 2 would leave 600 lines, so 1.6 is the top.
+  for step in 1.25:up:1.5 1.5:up:1.6 1.6:up:1.6 1.5:down:1.25 1:up:1.25; do
+    IFS=: read -r from direction to <<<"$step"
+    : >"$CALLS"
+    focused eDP-1 1920 1200 "$from"
+    run nova-hyprland-monitor-scaling "$direction"
+    [ "$status" -eq 0 ]
+    told "$to" || { echo "$from $direction gave: $(grep '^hyprctl eval' "$CALLS")"; false; }
+  done
+}
+
+@test "the scale keys, the bar's display panel and Settings offer the same scales, under the same 720 lines" {
+  local keys bar settings
+  keys=$(sed -n 's/^presets="\(.*\)"$/\1/p' "$REPO_ROOT/src/cli/bin/nova-hyprland-monitor-scaling")
+  bar=$(sed -n 's/.*readonly property var presets: \[\(.*\)\]$/\1/p' "$REPO_ROOT/src/shell/plugins/panels/monitor/Panel.qml" | tr -d '",')
+  settings=$(grep -o 'then \[1, [0-9., ]*\]' "$REPO_ROOT/src/cli/bin/nova-monitor" | sed 's/^then \[//; s/\]$//; s/,//g')
+  [ -n "$keys" ]
+  [ "$keys" = "$bar" ]
+  [ "$keys" = "$settings" ]
+  grep -q '< 720' "$REPO_ROOT/src/cli/bin/nova-hyprland-monitor-scaling"
+  grep -q '>= 720' "$REPO_ROOT/src/shell/plugins/panels/monitor/Model.js"
+  grep -q '>= 720' "$REPO_ROOT/src/cli/bin/nova-monitor"
 }

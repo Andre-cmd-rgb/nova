@@ -31,10 +31,12 @@ Panel {
   readonly property int lightCount: told.enabled
   readonly property var focusedOutput: outputs.find(output => output && output.focused) || null
 
-  // The scales offered, as the focused display takes them.
-  readonly property var presets: ["1", "1.25", "1.6", "2", "3", "4"]
+  // The scales offered, as the focused display takes them: Settings →
+  // Displays' list (nova-monitor) and the scale keys' (nova-hyprland-monitor-
+  // scaling), which a test holds to the same.
+  readonly property var presets: ["1", "1.25", "1.5", "1.6", "2", "2.5", "3"]
   readonly property var scales: focusedOutput
-    ? Model.scalesFor(presets, focusedOutput.width, focusedOutput.height) : presets
+    ? Model.scalesFor(Model.roomyScales(presets, focusedOutput.width, focusedOutput.height), focusedOutput.width, focusedOutput.height) : presets
   readonly property int scaleInUse: focusedOutput
     ? Model.scaleIndex(scales, told.scale, focusedOutput.width, focusedOutput.height) : -1
 

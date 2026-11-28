@@ -5,8 +5,10 @@
 
 set -euo pipefail
 
-# The steps up and down go through.
-presets="1 1.25 1.6 2 3 4"
+# The steps up and down go through: Settings → Displays' list (nova-monitor)
+# and the bar's (the monitor panel), which a test holds to the same. Above 1,
+# only those that leave the display 720 logical lines or more, as there.
+presets="1 1.25 1.5 1.6 2 2.5 3"
 
 usage() {
   echo "Usage: nova-hyprland-monitor-scaling [up|down|SCALE]"
@@ -44,8 +46,10 @@ step_to() { # next|previous
     "$usable_scale"'
     BEGIN {
       count = split(presets, preset, " ")
+      lines = width < height ? width : height
       for (i = 1; i <= count; i++) {
         takes = usable(preset[i])
+        if (preset[i] != 1 && lines / takes < 720) continue
         key = sprintf("%.8f", takes)
         off = preset[i] - takes
         if (off < 0) off = -off

@@ -74,6 +74,19 @@ function snapScale(scale, width, height) {
   return scaleText(units / 120)
 }
 
+// The presets that leave a display of <width> by <height> room to work in,
+// as Settings → Displays offers them (nova-monitor): 1 always, above it only
+// those whose scale, as the display takes it, keeps 720 logical lines or
+// more. All of them when the size is not known.
+function roomyScales(presets, width, height) {
+  const lines = Math.min(Number(width), Number(height))
+  if (!(lines > 0)) return presets
+  return presets.filter(preset => {
+    const given = Number(snapScale(preset, width, height))
+    return Number(preset) === 1 || (given > 0 && lines / given >= 720)
+  })
+}
+
 // <presets> as a display of <width> by <height> takes them: each scale it
 // ends up at once, by the preset closest to it, in the presets' order.
 function scalesFor(presets, width, height) {
