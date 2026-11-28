@@ -1,7 +1,8 @@
 #!/usr/bin/env bats
 
-# nova-osd and nova-brightness-keyboard against stubs of the shell, nova and
-# brightnessctl, and a keyboard light of the test's own (NOVA_LEDS_PATH).
+# nova-osd, nova-brightness-keyboard and nova-brightness-keyboard-mute against
+# stubs of the shell, nova and brightnessctl, and lights of the test's own
+# (NOVA_LEDS_PATH).
 
 load ../test_helper
 
@@ -108,4 +109,29 @@ stub() { # name [body]: logs "name args" to $CALLS, then runs body
   [ "$status" -eq 1 ]
   [[ $output == Usage:* ]]
   [ ! -s "$CALLS" ]
+}
+
+@test "microphone light: the laptop's and the sound chip's follow the mute, Dell's privacy light is left" {
+  local led
+  for led in platform::micmute hda::micmute dell-privacy::micmute; do
+    mkdir -p "$NOVA_LEDS_PATH/$led"
+    echo 0 >"$NOVA_LEDS_PATH/$led/brightness"
+  done
+  run "$REPO_ROOT/src/cli/bin/nova-brightness-keyboard-mute" on
+  [ "$status" -eq 0 ]
+  [ "$(cat "$CALLS")" = $'brightnessctl --device=platform::micmute set 1\nbrightnessctl --device=hda::micmute set 1' ]
+  # An HP's is the sound chip's alone.
+  rm -r "$NOVA_LEDS_PATH/platform::micmute"
+  : >"$CALLS"
+  run "$REPO_ROOT/src/cli/bin/nova-brightness-keyboard-mute" off
+  [ "$(cat "$CALLS")" = 'brightnessctl --device=hda::micmute set 0' ]
+}
+
+@test "microphone light: none there, nothing done; anything but on or off refused" {
+  run "$REPO_ROOT/src/cli/bin/nova-brightness-keyboard-mute" on
+  [ "$status" -eq 0 ]
+  [ ! -s "$CALLS" ]
+  run "$REPO_ROOT/src/cli/bin/nova-brightness-keyboard-mute" toggle
+  [ "$status" -eq 1 ]
+  [[ $output == Usage:* ]]
 }

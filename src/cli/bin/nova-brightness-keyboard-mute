@@ -1,6 +1,6 @@
 #!/bin/bash
 
-# nova:summary=Light or darken the microphone-mute LED, on laptops whose kernel has one as platform::micmute
+# nova:summary=Light or darken the microphone-mute LED, on laptops whose kernel has one
 # nova:args=<on|off>
 # nova:hidden=true
 
@@ -15,8 +15,17 @@ case ${1:-} in
     ;;
 esac
 
-# Most computers have no such LED, and then there is nothing to do.
-led=platform::micmute
-if [[ -e /sys/class/leds/$led/brightness ]]; then
+# The microphone-mute LEDs, as the kernel names them: the laptop's,
+# platform::micmute (ThinkPads, Dell, ASUS, Huawei, Lenovo IdeaPads and
+# Yogas), and the sound chip's, hda::micmute (HP's, and others wired to the
+# chip). Each starts out following ALSA's capture switch (the kernel's
+# audio-micmute trigger), which PipeWire's mute does not always move; a level
+# set here takes over from it. Not Dell's dell-privacy::micmute: setting it
+# signals the firmware's own microphone cut-off, which goes by the trigger
+# and its own key. Most computers have none, and then there is nothing to do.
+# NOVA_LEDS_PATH is for the tests.
+leds=${NOVA_LEDS_PATH:-/sys/class/leds}
+for led in platform::micmute hda::micmute; do
+  [[ -e $leds/$led/brightness ]] || continue
   brightnessctl --device="$led" set "$level" >/dev/null 2>&1 || true
-fi
+done
