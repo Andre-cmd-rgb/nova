@@ -1,0 +1,56 @@
+#!/bin/bash
+
+# nova:summary=How deep this computer's last sleep went
+# nova:hidden=true
+#
+# One line, or nothing and exit 1 when there is nothing to say:
+#
+#   deep <us>   the last sleep reached the processor's deep sleep, for that
+#               many microseconds (amd_pmc's figure)
+#   deep        it did, for a time the kernel does not give right (Intel's
+#               pmc_core counts it in 32 bits of microseconds, which wrap
+#               every 71 minutes)
+#   shallow     it reached none, so the battery emptied almost as fast as
+#               staying awake, with the screen dark all the same
+#
+# A computer that suspends to idle (s2idle, as every recent laptop does)
+# sleeps only as deep as its processor gets, and the kernel's drivers for
+# that (amd_pmc, intel_pmc_core) say after each sleep how long it spent there
+# (/sys/power/suspend_stats/last_hw_sleep). Nothing to say before the first
+# sleep of this boot, where the firmware's S3 sleeps instead, where no driver
+# reports it (each sets the largest figure it can report, max_hw_sleep, as it
+# loads, which is 0 without one), and on AMD's Raven Ridge and Picasso, where
+# amd_pmc sets that figure but reads no sleep's. nova doctor (check_hw_sleep)
+# and nova power doctor (last_sleep) both ask this.
+#
+# NOVA_SYS points it at a test's /sys.
+
+set -euo pipefail
+
+sys=${NOVA_SYS:-/sys}
+stats=$sys/power/suspend_stats
+
+[[ $(cat "$sys/power/mem_sleep" 2>/dev/null) == *'[s2idle]'* ]] || exit 1
+slept=$(cat "$stats/success" 2>/dev/null) &&
+  deep=$(cat "$stats/last_hw_sleep" 2>/dev/null) &&
+  most=$(cat "$stats/max_hw_sleep" 2>/dev/null) || exit 1
+# Compared as text: amd_pmc's largest figure is 2^64 - 1, which bash's
+# arithmetic takes for -1.
+[[ $most =~ ^[1-9][0-9]*$ && $slept =~ ^[1-9][0-9]*$ && $deep =~ ^[0-9]+$ ]] || exit 1
+
+amd=0
+[[ -e $sys/bus/platform/drivers/amd_pmc ]] && amd=1
+# Raven Ridge and Picasso, by their root complex (amd_pmc's AMD_CPU_ID_PCO,
+# drivers/platform/x86/amd/pmc/pmc.h): their last_hw_sleep stays 0.
+root=$sys/bus/pci/devices/0000:00:00.0
+if ((amd)) && [[ $(cat "$root/vendor" 2>/dev/null) == 0x1022 && $(cat "$root/device" 2>/dev/null) == 0x15d0 ]]; then
+  exit 1
+fi
+
+if [[ $deep =~ ^0+$ ]]; then
+  echo shallow
+elif ((amd)); then
+  echo "deep $deep"
+else
+  echo deep
+fi

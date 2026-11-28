@@ -64,17 +64,17 @@ step_to() { # next|previous
         }
       }
 
-      nearest = 1
-      best = 1e9
+      # The first one past the current scale that way, which Hyprland reports
+      # as a float (so within a hundredth is the same one). None that way
+      # leaves the scale where it is: a scale above the presets (set by hand,
+      # or one an older list offered) never goes down on the up key.
       for (i = 1; i <= n; i++) {
-        d = current - scale_at[i]
-        if (d < 0) d = -d
-        if (d < best) { best = d; nearest = i }
+        if (direction == "next" && scale_at[i] > current + 0.01) { print label[i]; exit }
       }
-
-      # In parentheses, or print would take the > for a redirection.
-      if (direction == "next") print label[(nearest < n ? nearest + 1 : n)]
-      else print label[(nearest > 1 ? nearest - 1 : 1)]
+      for (i = n; i >= 1; i--) {
+        if (direction != "next" && scale_at[i] < current - 0.01) { print label[i]; exit }
+      }
+      printf "%g\n", current
     }'
 }
 

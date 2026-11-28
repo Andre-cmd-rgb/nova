@@ -303,7 +303,7 @@ The level is re-asserted on every watchdog refresh rather than only on change, b
 
 ### Finding the rest of the watts
 
-**`sudo nova power doctor` names what keeps the platform out of its deepest idle.** It reads the platform controller's latency-tolerance table, the package C-state residency, whether the panel is self-refreshing, and which PCI devices never sleep.
+**`sudo nova power doctor` names what keeps the platform out of its deepest idle.** It reads the platform controller's latency-tolerance table and the package C-state residency (Intel's pmc_core; an AMD processor has neither, and skips them), how deep the last sleep went (nova-hw-last-sleep) and, on AMD, when it never got deep, which of the chip's blocks held it awake (amd_pmc's smu_fw_info), whether the panel is self-refreshing (i915's PSR, amdgpu's PSR and Panel Replay), and which PCI devices never sleep.
 
 The LTR table is the useful part: an IP block advertising a short latency tolerance forbids the platform from entering its deep package states, and the table names it.
 

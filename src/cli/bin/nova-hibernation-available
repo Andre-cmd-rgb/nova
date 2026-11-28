@@ -9,13 +9,14 @@
 #
 # Plain, as the menu asks: whether hibernating would go ahead now ("yes").
 # With --supported, as nova doctor asks: whether this computer can hibernate
-# at all, which it still can while a program holds sleep off ("inhibited", as
-# a download or an agent at work does) or where hibernating asks for a
-# password ("challenge").
+# at all, which it still can while a program holds sleep off (a download or
+# an agent at work: "inhibited", or "inhibitor-blocked" in logind's newer
+# words) or where hibernating asks for a password ("challenge", and both at
+# once, "challenge-inhibitor-blocked").
 set -euo pipefail
 case $#:${1:-} in
   0:) accept=' "yes" ' ;;
-  1:--supported) accept=' "yes" "inhibited" "challenge" ' ;;
+  1:--supported) accept=' "yes" "inhibited" "inhibitor-blocked" "challenge" "challenge-inhibitor-blocked" ' ;;
   *) echo 'Usage: nova-hibernation-available [--supported]' >&2; exit 2 ;;
 esac
 answer=$(busctl --system call org.freedesktop.login1 /org/freedesktop/login1 \

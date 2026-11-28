@@ -18,7 +18,8 @@
 #              ASUS, Huawei, Samsung Galaxy Book, LG gram, MSI, System76,
 #              Toshiba, Fujitsu, TUXEDO, and a Framework whose firmware has
 #              no limit of its own (cros_charge-control). With a start
-#              threshold too, charging resumes 5 points below the limit.
+#              threshold too, charging resumes 5 points below the limit (10
+#              on an MSI, whose msi-ec keeps the start 10 below the end).
 #              Where the battery's charge_types has Custom (Dell), the
 #              thresholds hold only in that type, which a limit switches to.
 #   switch     charge_types with Long_Life, the firmware's own fixed limit,

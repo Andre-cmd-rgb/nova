@@ -114,7 +114,7 @@ connector() { write_file "$NOVA_DRM_PATH/$1/status" "$2"$'\n'; }
   PATH="$SCRATCH/bin:$PATH"
   ANSWER=yes nova-hibernation-available
   ANSWER=yes nova-hibernation-available --supported
-  for answer in inhibited challenge; do
+  for answer in inhibited inhibitor-blocked challenge challenge-inhibitor-blocked; do
     ANSWER=$answer fails nova-hibernation-available
     ANSWER=$answer nova-hibernation-available --supported
   done
@@ -124,4 +124,43 @@ connector() { write_file "$NOVA_DRM_PATH/$1/status" "$2"$'\n'; }
   done
   run nova-hibernation-available --now
   [ "$status" -eq 2 ]
+}
+
+@test "last sleep: deep for how long on AMD, deep on Intel, shallow, and nothing where nothing is known" {
+  local sys=$SCRATCH/sys stats=$SCRATCH/sys/power/suspend_stats
+  export NOVA_SYS=$sys
+  write_file "$sys/power/mem_sleep" '[s2idle]'$'\n'
+  write_file "$stats/success" $'3\n'
+  write_file "$stats/last_hw_sleep" $'2460000000\n'
+  # amd_pmc's largest figure: 2^64 - 1, which bash's arithmetic takes for -1.
+  write_file "$stats/max_hw_sleep" $'18446744073709551615\n'
+  mkdir -p "$sys/bus/platform/drivers/amd_pmc"
+  [ "$(nova-hw-last-sleep)" = "deep 2460000000" ]
+  echo 0 >"$stats/last_hw_sleep"
+  [ "$(nova-hw-last-sleep)" = shallow ]
+  # Raven Ridge and Picasso: amd_pmc reads no sleep there.
+  write_file "$sys/bus/pci/devices/0000:00:00.0/vendor" $'0x1022\n'
+  write_file "$sys/bus/pci/devices/0000:00:00.0/device" $'0x15d0\n'
+  fails nova-hw-last-sleep
+  echo 0x14e8 >"$sys/bus/pci/devices/0000:00:00.0/device"
+  [ "$(nova-hw-last-sleep)" = shallow ]
+  # Intel's pmc_core: deep, for a time it counts in 32 bits.
+  rmdir "$sys/bus/platform/drivers/amd_pmc"
+  echo 523986009990 >"$stats/max_hw_sleep"
+  echo 754000000 >"$stats/last_hw_sleep"
+  [ "$(nova-hw-last-sleep)" = deep ]
+  echo 0 >"$stats/last_hw_sleep"
+  [ "$(nova-hw-last-sleep)" = shallow ]
+  # Nothing known: no driver, no sleep yet, S3, no files.
+  echo 0 >"$stats/max_hw_sleep"
+  fails nova-hw-last-sleep
+  echo 523986009990 >"$stats/max_hw_sleep"
+  echo 0 >"$stats/success"
+  fails nova-hw-last-sleep
+  echo 3 >"$stats/success"
+  echo 's2idle [deep]' >"$sys/power/mem_sleep"
+  fails nova-hw-last-sleep
+  echo '[s2idle]' >"$sys/power/mem_sleep"
+  rm "$stats/last_hw_sleep"
+  fails nova-hw-last-sleep
 }

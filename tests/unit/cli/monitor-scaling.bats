@@ -116,8 +116,9 @@ hl.env("GDK_SCALE", "1")
 @test "a 1920x1200 laptop panel steps through 1.5, and to nothing that leaves under 720 lines" {
   told() { grep -qxF "hyprctl eval hl.monitor({ output = \"eDP-1\", mode = \"1920x1200@59.951\", position = \"auto\", scale = $1 })" "$CALLS"; }
   local from direction to
-  # 2 would leave 600 lines, so 1.6 is the top.
-  for step in 1.25:up:1.5 1.5:up:1.6 1.6:up:1.6 1.5:down:1.25 1:up:1.25; do
+  # 2 would leave 600 lines, so 1.6 is the top; a display at 2 (set by hand,
+  # or from an older list) stays there on the up key and goes down from it.
+  for step in 1.25:up:1.5 1.5:up:1.6 1.6:up:1.6 1.5:down:1.25 1:up:1.25 1:down:1 2:up:2 2:down:1.6; do
     IFS=: read -r from direction to <<<"$step"
     : >"$CALLS"
     focused eDP-1 1920 1200 "$from"

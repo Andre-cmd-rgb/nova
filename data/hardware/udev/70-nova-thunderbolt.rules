@@ -1,11 +1,14 @@
 # A Thunderbolt or USB4 device plugged in gets its PCIe connection (a dock's
 # USB and network, a drive, a graphics enclosure) where the IOMMU already
-# keeps it out of the computer's memory: the kernel's own rule for that case
+# keeps it to the memory its driver gives it (it can still reach a driver's
+# bugs, as on Windows with Kernel DMA Protection): the kernel's own rule for that case
 # (Documentation/admin-guide/thunderbolt.rst, "DMA protection utilizing
 # IOMMU"). The connection manager the kernel runs for AMD's USB4, and for
 # some Intel ones, starts at the "user" security level, where nothing gets
 # PCIe until someone authorises it, and Nova has no authorisation prompt; so
 # without this only a dock's display worked. Where the IOMMU does not guard
-# the bus (iommu_dma_protection 0) nothing changes, and the firmware's own
-# Thunderbolt security setting decides, as before.
+# the bus (iommu_dma_protection 0) nothing changes: the firmware's own
+# Thunderbolt security setting decides, or, under the kernel's connection
+# manager, nothing gets PCIe. Masked in /etc/udev/rules.d, no device is let
+# through (docs/hardware.md).
 ACTION=="add", SUBSYSTEM=="thunderbolt", ATTRS{iommu_dma_protection}=="1", ATTR{authorized}=="0", ATTR{authorized}="1"

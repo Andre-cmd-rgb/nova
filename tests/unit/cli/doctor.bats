@@ -518,6 +518,12 @@ kernel_says() { # "second message"...
     "901 nvme nvme0: Disabling device after reset failure: -19"
   run doctor
   [[ $output == *"warn  the SSD (nvme0, WD PC SN810 SDCQNRY-1T00-1001, 0000:04:00.0) stopped answering this boot and could not be reset: it is gone until a restart"* ]]
+  # A model with a terminal escape in it (OSC 52, which writes the
+  # clipboard) reaches the terminal without its control characters.
+  printf 'Evil\e]52;c;cm0gLXJmIH4=\aSSD\n' >"$NOVA_SYS/class/nvme/nvme0/model"
+  run doctor
+  [[ $output == *"the SSD (nvme0, Evil]52;c;cm0gLXJmIH4=SSD, 0000:04:00.0)"* ]]
+  [[ $output != *$'\e'* && $output != *$'\a'* ]]
 }
 
 @test "kernel faults: an Intel processor slowed for heat three times warns, every CPU at once counting once; twice says nothing" {
@@ -781,12 +787,15 @@ mm_journal() { # line...
 
 @test "parts: a laptop's last sleep that never reached the processor's deep sleep warns; one that did, none yet, S3, no driver and desktops say nothing" {
   working_laptop
+  # The real reader, on the test's /sys (its own cases are in hw.bats).
+  ln -s "$REPO_ROOT/src/cli/bin/nova-hw-last-sleep" "$SCRATCH/bin/"
   write_file "$NOVA_SYS/power/mem_sleep" '[s2idle]'
   local stats=$NOVA_SYS/power/suspend_stats
   write_file "$stats/success" 3
   write_file "$stats/last_hw_sleep" 0
-  # What amd_pmc and intel_pmc_core set as they load (this one intel_pmc_core's).
-  write_file "$stats/max_hw_sleep" 523986009990
+  # What amd_pmc sets as it loads: 2^64 - 1, past bash's arithmetic.
+  write_file "$stats/max_hw_sleep" 18446744073709551615
+  mkdir -p "$NOVA_SYS/bus/platform/drivers/amd_pmc"
   run doctor
   [ "$status" -eq 0 ]
   [[ $output == *"warn  the last sleep never reached the processor's deep sleep, so it emptied the battery almost as fast as staying awake"$'\n'"      sudo nova power doctor says what kept it awake"* ]]
@@ -816,7 +825,7 @@ mm_journal() { # line...
   echo 0 >"$stats/max_hw_sleep"
   run doctor
   [[ $output != *"deep sleep"* ]]
-  echo 523986009990 >"$stats/max_hw_sleep"
+  echo 18446744073709551615 >"$stats/max_hw_sleep"
   # A kernel without the files.
   rm "$stats/last_hw_sleep"
   run doctor

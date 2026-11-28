@@ -255,30 +255,37 @@ chk "boot rejects garbage"  "$(boot_timing; echo "rc=$?")" "rc=1"
 efivar LoaderTimeExecUSec 900
 chk "boot rejects backwards" "$(boot_timing; echo "rc=$?")" "rc=1"
 
-# doctor's last sleep: the kernel's suspend_stats, and on AMD what held the
-# chip awake, from amd_pmc's smu_fw_info as the kernel prints it (its
-# smu_fw_info_show: "%-8s : %lld" under "=== Active time (in us) ===").
-MEM_SLEEP=$T/mem_sleep SUSPEND_STATS=$T/suspend_stats AMD_PMC=$T/amd_pmc
-mkdir -p "$SUSPEND_STATS" "$AMD_PMC"
-echo '[s2idle]' >"$MEM_SLEEP"
-echo 4 >"$SUSPEND_STATS/success"
-echo 523986009990 >"$SUSPEND_STATS/max_hw_sleep"
-echo 8075300000 >"$SUSPEND_STATS/last_hw_sleep"
+# doctor's last sleep: nova-hw-last-sleep against a /sys of the test's, and on
+# AMD what held the chip awake, from amd_pmc's smu_fw_info as the kernel
+# prints it (its smu_fw_info_show: "%-8s : %lld" under "=== Active time (in us) ===").
+LAST_SLEEP=$HERE/../../cli/bin/nova-hw-last-sleep LAST_SLEEP_SYS=$T/sys AMD_PMC=$T/amd_pmc
+stats=$LAST_SLEEP_SYS/power/suspend_stats
+mkdir -p "$stats" "$AMD_PMC" "$LAST_SLEEP_SYS/bus/platform/drivers/amd_pmc"
+echo '[s2idle]' >"$LAST_SLEEP_SYS/power/mem_sleep"
+echo 4 >"$stats/success"
+# amd_pmc's largest figure, 2^64 - 1, which bash's arithmetic takes for -1.
+echo 18446744073709551615 >"$stats/max_hw_sleep"
+echo 8075300000 >"$stats/last_hw_sleep"
 chk "last sleep in hours"   "$(last_sleep)" "    in deep sleep          2 h 14 min"
-echo 754000000 >"$SUSPEND_STATS/last_hw_sleep"
+echo 754000000 >"$stats/last_hw_sleep"
 chk "last sleep in minutes" "$(last_sleep)" "    in deep sleep          12 min 34 s"
-echo 0 >"$SUSPEND_STATS/last_hw_sleep"
+echo 0 >"$stats/last_hw_sleep"
 chk "last sleep not deep"   "$(last_sleep)" "    never in deep sleep: something kept the processor awake"
-echo 0 >"$SUSPEND_STATS/success"
+# Intel's pmc_core: deep, for a time it counts in 32 bits.
+rmdir "$LAST_SLEEP_SYS/bus/platform/drivers/amd_pmc"
+echo 523986009990 >"$stats/max_hw_sleep"
+echo 754000000 >"$stats/last_hw_sleep"
+chk "last sleep on Intel"   "$(last_sleep)" "    in deep sleep          yes"
+mkdir -p "$LAST_SLEEP_SYS/bus/platform/drivers/amd_pmc"
+echo 0 >"$stats/success"
 chk "no sleep yet"          "$(last_sleep; echo "rc=$?")" "rc=1"
-echo 4 >"$SUSPEND_STATS/success"
-echo 's2idle [deep]' >"$MEM_SLEEP"
+echo 4 >"$stats/success"
+echo 's2idle [deep]' >"$LAST_SLEEP_SYS/power/mem_sleep"
 chk "S3 says nothing"       "$(last_sleep; echo "rc=$?")" "rc=1"
-echo '[s2idle]' >"$MEM_SLEEP"
-# No driver that reports it: the 0 is nobody's.
-echo 0 >"$SUSPEND_STATS/max_hw_sleep"
+echo '[s2idle]' >"$LAST_SLEEP_SYS/power/mem_sleep"
+echo 0 >"$stats/max_hw_sleep"
 chk "no driver says nothing" "$(last_sleep; echo "rc=$?")" "rc=1"
-echo 523986009990 >"$SUSPEND_STATS/max_hw_sleep"
+echo 18446744073709551615 >"$stats/max_hw_sleep"
 printf '\n=== SMU Statistics ===\nTable Version: 3\nHint Count: 1\nLast S0i3 Status: Unknown/Fail\nTime (in us) to S0i3: 0\nTime (in us) in S0i3: 0\nTime (in us) to resume from S0i3: 0\n\n=== Active time (in us) ===\nDISPLAY  : 0\nCPU      : 120000\nGFX      : 0\nUSB3_0   : 601500000\nNBIO     : 2000000\nACP      : 0\n' >"$AMD_PMC/smu_fw_info"
 chk "amd blockers, longest first" "$(amd_sleep_blockers | tr -s ' ' | paste -sd'|')" " USB3_0 601.5 s not ready| NBIO 2.0 s not ready| CPU 0.1 s not ready"
 sed -i 's/Unknown\/Fail/Success/' "$AMD_PMC/smu_fw_info"

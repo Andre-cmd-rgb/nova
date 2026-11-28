@@ -119,6 +119,17 @@ LOCK=/run/nova-power.lock
 
 # Cached sysfs ids, never lspci: reading PCI config space resumes a
 # runtime-suspended GPU, which is the opposite of the job.
+# How many graphics cards are on the bus (PCI display controllers), from
+# sysfs: lspci would wake one that sleeps.
+gpu_count() {
+  local dev class n=0
+  for dev in "$SYS_PCI"/*/; do
+    class=$(cat "${dev}class" 2>/dev/null) || continue
+    [[ $class == 0x03* ]] && n=$((n + 1))
+  done
+  echo "$n"
+}
+
 detect_nvidia() {
   local dev vendor class
   for dev in /sys/bus/pci/devices/*/; do
@@ -1348,38 +1359,32 @@ boot_timing() {
   }'
 }
 
-MEM_SLEEP=/sys/power/mem_sleep
-SUSPEND_STATS=/sys/power/suspend_stats
 AMD_PMC=/sys/kernel/debug/amd_pmc
+# How deep the last sleep went is nova-hw-last-sleep's (nova doctor asks it
+# too), always of the real /sys here, whatever a root shell carried in.
+LAST_SLEEP=/usr/lib/nova/bin/nova-hw-last-sleep
+LAST_SLEEP_SYS=/sys
 
-# How deep the last sleep of this boot went. A computer that suspends to idle
-# (s2idle, as every recent laptop does) sleeps only as deep as its processor
-# gets, and the kernel's drivers for that (amd_pmc, intel_pmc_core) report
-# after each one how long it spent in the processor's deep sleep
-# (last_hw_sleep, in microseconds). A sleep that never got there drained the
-# battery nearly as fast as staying awake. Returns 1, printing nothing, before
-# the first sleep, where the firmware's S3 sleeps instead, and where no driver
-# reports it: each sets the largest figure it can report (max_hw_sleep) as it
-# loads, 0 without one. nova doctor's sleep check reads the same files.
+# The last sleep of this boot, for doctor: how long it spent in the
+# processor's deep sleep, where the driver says it right, or that it never got
+# there. Returns 1, printing nothing, where there is nothing to say.
 last_sleep() {
-  local slept deep most
-  [[ $(cat "$MEM_SLEEP" 2>/dev/null) == *'[s2idle]'* ]] || return 1
-  slept=$(cat "$SUSPEND_STATS/success" 2>/dev/null) || return 1
-  deep=$(cat "$SUSPEND_STATS/last_hw_sleep" 2>/dev/null) || return 1
-  most=$(cat "$SUSPEND_STATS/max_hw_sleep" 2>/dev/null) || return 1
-  [[ $most =~ ^[0-9]+$ ]] && ((most > 0)) || return 1
-  [[ $slept =~ ^[0-9]+$ && $deep =~ ^[0-9]+$ ]] && ((slept > 0)) || return 1
-  if ((deep == 0)); then
-    echo '    never in deep sleep: something kept the processor awake'
-    return 0
-  fi
-  awk -v us="$deep" 'BEGIN {
-    s = us / 1000000
-    if (s >= 3600)    t = sprintf("%d h %d min", s / 3600, (s % 3600) / 60)
-    else if (s >= 60) t = sprintf("%d min %d s", s / 60, s % 60)
-    else              t = sprintf("%.1f s", s)
-    printf "    %-22s %s\n", "in deep sleep", t
-  }'
+  local said
+  said=$(NOVA_SYS=$LAST_SLEEP_SYS "$LAST_SLEEP" 2>/dev/null) || return 1
+  case $said in
+    shallow) echo '    never in deep sleep: something kept the processor awake' ;;
+    deep) printf '    %-22s %s\n' 'in deep sleep' 'yes' ;;
+    'deep '*)
+      awk -v us="${said#deep }" 'BEGIN {
+        s = us / 1000000
+        if (s >= 3600)    t = sprintf("%d h %d min", s / 3600, (s % 3600) / 60)
+        else if (s >= 60) t = sprintf("%d min %d s", s / 60, s % 60)
+        else              t = sprintf("%.1f s", s)
+        printf "    %-22s %s\n", "in deep sleep", t
+      }'
+      ;;
+    *) return 1 ;;
+  esac
 }
 
 # What kept an AMD processor out of its deep sleep the last time: amd_pmc's
@@ -1498,13 +1503,20 @@ exclusive() {
 # the model as well. Run by hand on another computer, these would apply that
 # laptop's battery extras and leave /run/nova-power.source behind, which the
 # shell and nova-power-profile then trust over UPower until a restart.
+# The real files only: this runs as root, so nothing in its environment
+# picks them.
 policy_machine() {
-  [[ ! -e ${NOVA_PORTABLE_MARKER:-/etc/nova/portable} ]] &&
-    [[ $(cat "${NOVA_DMI_PATH:-/sys/class/dmi/id}/product_version" 2>/dev/null) == "ThinkPad P1 Gen 4i" ]]
+  [[ ! -e /etc/nova/portable ]] &&
+    [[ $(cat /sys/class/dmi/id/product_version 2>/dev/null) == "ThinkPad P1 Gen 4i" ]]
 }
 
 case $cmd in
-auto | post-hibernate | ac | battery | gpu-auto | boost | usb-added)
+usb-added)
+  # udev's, on every USB device bound on a P1, a portable Nova's too: there
+  # it is nothing to do, and no failure for udev to log each time.
+  policy_machine || exit 0
+  ;;
+auto | post-hibernate | ac | battery | gpu-auto | boost)
   policy_machine ||
     die "Nova's power policy is the ThinkPad P1 Gen 4i's; on this computer the power modes (nova power profile, Settings → Performance) and the firmware look after it"
   ;;
@@ -1888,6 +1900,12 @@ run)
   shift
   (($# > 0)) || die 'run needs a program: nova power run <program> [args...]'
   if [[ -z $NVIDIA_PCI ]]; then
+    # No NVIDIA card: Mesa's own offload, onto the other card where there is
+    # one (an Intel or AMD laptop with an AMD card too), or the only one.
+    if (($(gpu_count) > 1)); then
+      echo 'nova power: the program runs on the other graphics card (DRI_PRIME=1)' >&2
+      DRI_PRIME=1 exec "$@"
+    fi
     echo 'nova power: this computer has one graphics card; the program runs on it' >&2
     exec "$@"
   fi

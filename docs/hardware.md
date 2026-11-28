@@ -55,7 +55,7 @@ ModemManager comes with every install and unlocks the modems it knows. A modem t
 
 | Laptops | The limit |
 |---|---|
-| Lenovo ThinkPad, ASUS, Huawei, Samsung Galaxy Book, MSI, System76, Fujitsu, TUXEDO | a percentage from 50%; where the battery also has a start, charging starts again 5% below. A value the firmware refuses is said so, and not kept |
+| Lenovo ThinkPad, ASUS, Huawei, Samsung Galaxy Book, MSI, System76, Fujitsu, TUXEDO | a percentage from 50%; where the battery also has a start, charging starts again 5% below (10% on an MSI, where the two move together). A value the firmware refuses is said so, and not kept |
 | Dell | from 55%, in the battery's Custom charge mode, which a limit turns on; off is Standard again, and a mode chosen in the firmware setup (Adaptive, say) is left as it is |
 | LG gram, Toshiba and Dynabook | 80%, or none |
 | Lenovo IdeaPad, Yoga and Legion, Acer, older Samsung | the firmware's own fixed limit, on or off |
@@ -76,7 +76,7 @@ Where there is none, Settings shows no charge limit.
 
 ## Docks and Thunderbolt
 
-A Thunderbolt or USB4 dock, drive or graphics enclosure gets its PCIe connection as it is plugged in, where the computer's IOMMU keeps the device out of its memory (`iommu_dma_protection` is 1, as on recent AMD laptops and most recent Intel ones). Elsewhere the firmware's own Thunderbolt security setting decides. A USB-C dock that carries only USB and a display needs neither.
+A Thunderbolt or USB4 dock, drive or graphics enclosure gets its PCIe connection as it is plugged in, the locked screen included, where the computer's IOMMU keeps the device to the memory its driver gives it (`iommu_dma_protection` is 1, as on recent AMD laptops and most recent Intel ones): the kernel's own rule for that case, and what Windows does with Kernel DMA Protection. Elsewhere the device gets no PCIe until it is authorised: where the firmware runs Thunderbolt, by the firmware's own security setting ("no security" lets it through), and where the kernel does, as on AMD, not at all. A USB-C dock that carries only USB and a display needs neither. To have no Thunderbolt device let through, mask the rule: `sudo ln -s /dev/null /etc/udev/rules.d/70-nova-thunderbolt.rules`.
 
 ## Tuned devices
 

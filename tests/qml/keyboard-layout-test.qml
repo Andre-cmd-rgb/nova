@@ -29,7 +29,10 @@ ShellRoot {
       board("at-translated-set-2-keyboard", "es", 0, "Spanish"),
       board("thinkpad-extra-buttons", "es", 0, "Spanish"),
       board("asus-wmi-hotkeys", "es", 0, "Spanish"),
-      board("hda-intel-pch-headphone", "es", 0, "Spanish")
+      board("hda-intel-pch-headphone", "es", 0, "Spanish"),
+      // An AMD laptop's jacks (a ThinkPad X13 Gen 4 AMD's sound card).
+      board("hd-audio-generic-headphone", "es", 0, "Spanish"),
+      board("hda-ati-hdmi-hdmi/dp,pcm=3", "es", 0, "Spanish")
     ] })
     const seen = Keyboards.seat(p1, "")
     check(seen.count === 2, "buttons, the jack and hotkeys are not typed on; a mouse with keys has no name to tell it by")

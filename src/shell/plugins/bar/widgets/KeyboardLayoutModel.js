@@ -13,7 +13,10 @@
 // all the same. Any of them can be Hyprland's "main" keyboard, and each
 // switches layouts with the rest. (A mouse with keys, as Logitech's are, has
 // no name to tell it by.)
-const untyped = new RegExp("^(hl-virtual-keyboard|power-button|sleep-button|video-bus|sof-hda-dsp-|hda-intel-" +
+// The jacks' are named after the sound card (sound/core/jack.c): sof-hda-dsp
+// and hda-intel on Intel, hd-audio-generic (sound/hda/controllers/intel.c's
+// AZX_DRIVER_GENERIC) and hda-ati-hdmi on AMD.
+const untyped = new RegExp("^(hl-virtual-keyboard|power-button|sleep-button|video-bus|sof-hda-dsp-|hda-intel-|hd-audio-generic-|hda-ati-hdmi-" +
   "|intel-hid-|intel-virtual-|pmf-ta-output-events$|dell-privacy-driver$|toshiba-input-device$|surface-pro-3/4-buttons$)" +
   "|-(extra-buttons|hotkeys|wmi-keys|radio-control|switch|camera-shutter|camera-button|camera-lens-cover)$")
 

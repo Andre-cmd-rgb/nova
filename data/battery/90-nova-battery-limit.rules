@@ -1,2 +1,5 @@
-# A battery appeared (at boot, or swapped in): put its charge limit back.
-SUBSYSTEM=="power_supply", ACTION=="add", ATTR{type}=="Battery", TAG+="systemd", ENV{SYSTEMD_WANTS}+="nova-battery-limit.service"
+# A battery of the computer's own appeared (at boot, or swapped in): put its
+# charge limit back. Not a mouse's, keyboard's or headset's (scope Device,
+# as nova-hw-battery leaves them out too), which come and go with every
+# Bluetooth connection and have no limit of the computer's to restore.
+SUBSYSTEM=="power_supply", ACTION=="add", ATTR{type}=="Battery", ATTR{scope}!="Device", TAG+="systemd", ENV{SYSTEMD_WANTS}+="nova-battery-limit.service"

@@ -1,9 +1,10 @@
 #!/bin/bash
 # straight-check: a frame Hyprland draws straight into the display's buffer
 # looks exactly as one drawn into its work buffer and copied there, checked
-# in a nested Hyprland at the ThinkPad P1's panel and scale.
+# in a nested Hyprland at a laptop panel's size and scale, the ThinkPad P1's
+# unless --size and --scale say another's.
 #
-#   tools/straight-check [--hyprland <binary>] [--keep <dir>]
+#   tools/straight-check [--hyprland <binary>] [--keep <dir>] [--size <W>x<H>] [--scale <S>]
 #
 # --hyprland is the Hyprland to check, the one on PATH unless it names
 # another (a new build of packaging/hyprland). --size and --scale are the
