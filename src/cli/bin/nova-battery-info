@@ -7,8 +7,8 @@
 # The battery in one line, as the battery notification shows it, or with
 # --shell as the power panel's fields, a name and a value a line. UPower gives
 # the battery's charge, size, state and time; the kernel gives the power drawn
-# right now, whether a charger is in, the charge limit nova battery limit sets
-# and the cycle count.
+# right now, whether a charger is in and the cycle count; nova battery limit,
+# the charge limit.
 
 set -euo pipefail
 
@@ -39,12 +39,15 @@ report=$(LC_ALL=C upower -i "$device")
 # The value of one of the battery's files, or nothing.
 battery_file() { cat -- "$battery/$1" 2>/dev/null || true; }
 
-# The charge limit is the kernel's, not UPower's charge thresholds: those are
-# what UPower would set if asked, whether or not anything is set. An end of 100
-# is no limit.
-limit_start=$(battery_file charge_control_start_threshold)
-limit_end=$(battery_file charge_control_end_threshold)
-[[ $limit_end =~ ^[0-9]+$ ]] && ((limit_end < 100)) || limit_start='' limit_end=''
+# The charge limit as nova battery limit reads it from the kernel, not UPower's
+# charge thresholds: those are what UPower would set if asked, whether or not
+# anything is set. Only a percentage counts, with the start below which the
+# battery charges again where it has one; a Dell's thresholds hold only in
+# its Custom charge type, which nova battery limit knows.
+limit_on='' limit_end='' limit_start=''
+read -r limit_on limit_end limit_start < <(nova-battery-limit --json 2>/dev/null |
+  jq -r '"\(.on) \(.limit // "") \(.start // "")"' 2>/dev/null || true) || true
+[[ $limit_on == true && $limit_end =~ ^[0-9]+$ ]] || limit_start='' limit_end=''
 cycles=$(battery_file cycle_count)
 
 # A charger is in when a mains supply is online.

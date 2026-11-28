@@ -41,11 +41,26 @@ ModemManager comes with every install and unlocks the modems it knows. A modem t
 ## What a laptop gets
 
 - **Power modes on battery**: every unplug starts in Power Saver; plugged in is always full power.
-- **A charge limit**, where the battery has one, read back after it is set.
+- **A charge limit**, where the battery has one Linux can set, read back after it is set ([below](#the-charge-limit)).
 - **Sleep that lasts**: a closed lid suspends, and after two hours asleep on battery the computer hibernates, so a weekend in a bag does not drain it.
 - **Settings → Battery**: the battery's measured runtime and health.
 - **An undervolt** for Intel CPUs whose firmware allows one ([power](power.md#undervolting)).
 - **A sleeping NVIDIA card**: RTX 30 series and newer sleep by themselves while unused; for GTX 16 and RTX 20, `nova doctor` gives the line that allows it.
+
+### The charge limit
+
+`nova battery limit` and Settings → Battery set it through the kernel's driver for the laptop, offer only what that driver takes, and read each change back. It is put back at every start, as some firmware forgets it (ASUS's driver sets it to 100% each time it loads).
+
+| Laptops | The limit |
+|---|---|
+| Lenovo ThinkPad, ASUS, Huawei, Samsung Galaxy Book, MSI, System76, Fujitsu, TUXEDO | a percentage from 50%; where the battery also has a start, charging starts again 5% below. A value the firmware refuses is said so, and not kept |
+| Dell | from 55%, in the battery's Custom charge mode, which a limit turns on; off is Standard again, and a mode chosen in the firmware setup (Adaptive, say) is left as it is |
+| LG gram, Toshiba and Dynabook | 80%, or none |
+| Lenovo IdeaPad, Yoga and Legion, Acer, older Samsung | the firmware's own fixed limit, on or off |
+| Framework | the firmware setup's charge limit: Linux's (`cros_charge-control`) stands back where the firmware has one of its own, and elsewhere is a percentage from 50% |
+| HP, Microsoft Surface | none Linux can set; their firmware setup has one (HP's Battery Health Manager, the Surface's Battery Limit) |
+
+Where there is none, Settings shows no charge limit.
 
 ## A sharp display
 

@@ -12,12 +12,21 @@
 # one of the forms above, and it only ever writes the charge files of a
 # battery under /sys/class/power_supply.
 #
-# Two kinds of hardware:
-#   threshold  charge_control_end_threshold, a percentage (ThinkPads, ASUS,
-#              Dell, most laptops). With a start threshold too, charging
-#              resumes 5 points below the limit.
-#   switch     charge_types with Long_Life (Lenovo IdeaPad and Legion): the
-#              firmware caps the charge at a level of its own.
+# Two kinds of hardware, by the kernel's power supply ABI
+# (Documentation/ABI/testing/sysfs-class-power):
+#   threshold  charge_control_end_threshold, a percentage: ThinkPads, Dell,
+#              ASUS, Huawei, Samsung Galaxy Book, LG gram, MSI, System76,
+#              Toshiba, Fujitsu, TUXEDO, and a Framework whose firmware has
+#              no limit of its own (cros_charge-control). With a start
+#              threshold too, charging resumes 5 points below the limit.
+#              Where the battery's charge_types has Custom (Dell), the
+#              thresholds hold only in that type, which a limit switches to.
+#   switch     charge_types with Long_Life, the firmware's own fixed limit,
+#              on or off: Lenovo IdeaPad, Yoga and Legion, Acer, older
+#              Samsungs, TUXEDO's without a threshold.
+# HP and Microsoft Surface laptops have none Linux can set (HP's driver has
+# only charge_behaviour, a charge held or forced off by the minute, which is
+# no limit); their limit is in the firmware setup.
 
 set -euo pipefail
 
@@ -26,12 +35,25 @@ set -euo pipefail
 if ((EUID == 0)); then for seam in $(compgen -e -X '!NOVA_*'); do unset "$seam"; done; fi
 
 SUPPLY=${NOVA_POWER_SUPPLY:-/sys/class/power_supply}
+MODULES=${NOVA_SYS_MODULE:-/sys/module}
 STATE=${NOVA_BATTERY_LIMIT_STATE:-/var/lib/nova/battery-limit}
 
 die() {
   echo "nova-battery-limit-apply: $*" >&2
   exit 1
 }
+
+# A charge file's value, or nothing: some firmware refuses a reading (Dell's
+# when it has no custom thresholds, ASUS's before one is set).
+value() { cat -- "$1" 2>/dev/null || true; }
+
+# Whether the battery's charge_types lists the type.
+has_type() { # battery type
+  grep -qw -- "$2" "$1/charge_types" 2>/dev/null
+}
+
+# charge_types lists every type and brackets the one in force: "[Standard] Long_Life".
+active_type() { grep -o '\[[A-Za-z_]*\]' "$1/charge_types" 2>/dev/null | tr -d '[]'; }
 
 # Every battery of the computer's own that has the kind, a directory a line:
 # a laptop with two batteries (a ThinkPad with one inside and one that comes
@@ -45,7 +67,7 @@ batteries() { # kind
     if [[ -r $bat/scope && $(<"$bat/scope") == Device ]]; then continue; fi
     case $1 in
       threshold) [[ -f $bat/charge_control_end_threshold ]] || continue ;;
-      switch) [[ -f $bat/charge_types ]] && grep -qw Long_Life "$bat/charge_types" || continue ;;
+      switch) has_type "$bat" Long_Life || continue ;;
     esac
     echo "$bat"
     found=0
@@ -60,30 +82,56 @@ kind() {
   fi
 }
 
-# charge_types lists every type and brackets the one in force: "[Standard] Long_Life".
-active_type() { grep -o '\[[A-Za-z_]*\]' "$1/charge_types" | tr -d '[]'; }
+# The lowest and the highest limit a percentage battery takes short of full,
+# by what its driver takes. Most take any percentage, and Nova offers 50 up.
+# dell-laptop's custom charge stops at 55 at the lowest, and puts a lower
+# value there. lg-laptop takes 80 or 100 and refuses the rest; toshiba_acpi
+# has a mode that stops at 80 and one that charges fully, and picks one by
+# the value. The driver is the one the kernel has loaded.
+range() {
+  if [[ -d $MODULES/lg_laptop || -d $MODULES/toshiba_acpi ]]; then echo 80 80
+  elif [[ -d $MODULES/dell_laptop ]]; then echo 55 99
+  else echo 50 99
+  fi
+}
 
-# The limit is what holds for every battery: the highest of their thresholds,
-# and a switch only where each one is on.
+# The limit in force on a percentage battery: its end threshold, 100 for
+# none. Some firmware reports 0 for "never set", which is none too, and a
+# battery whose thresholds hold only in its Custom type has none in any other.
+limit_of() { # battery
+  local end
+  end=$(value "$1/charge_control_end_threshold")
+  [[ $end =~ ^[0-9]+$ ]] && ((end > 0 && end < 100)) || end=100
+  if has_type "$1" Custom && [[ $(active_type "$1") != Custom ]]; then end=100; fi
+  echo "$end"
+}
+
+# What holds for every battery: the highest of their limits, with the start
+# below which the one with it charges again (null where it has none, or 0,
+# which is none), and a switch on only where each one is on. lowest and
+# highest are the limits the battery takes short of 100, which is none.
 status() {
-  local bat end limit=0 on=true
+  local bat end limit=0 start=null lowest highest on=true
   case $(kind) in
     threshold)
       while IFS= read -r bat; do
-        end=$(<"$bat/charge_control_end_threshold")
-        # Some firmware reports 0 for "never set", which means no limit.
-        ((end > 0 && end < 100)) || end=100
-        ((end <= limit)) || limit=$end
+        end=$(limit_of "$bat")
+        ((end > limit)) || continue
+        limit=$end start=$(value "$bat/charge_control_start_threshold")
+        [[ $start =~ ^[0-9]+$ ]] && ((start > 0 && start < limit)) || start=null
       done < <(batteries threshold)
-      printf '{"kind":"threshold","limit":%d,"on":%s}\n' "$limit" "$( ((limit < 100)) && echo true || echo false)"
+      ((limit < 100)) || start=null
+      read -r lowest highest < <(range)
+      printf '{"kind":"threshold","limit":%d,"on":%s,"start":%s,"lowest":%d,"highest":%d}\n' \
+        "$limit" "$( ((limit < 100)) && echo true || echo false)" "$start" "$lowest" "$highest"
       ;;
     switch)
       while IFS= read -r bat; do
         [[ $(active_type "$bat") == Long_Life ]] || on=false
       done < <(batteries switch)
-      printf '{"kind":"switch","limit":null,"on":%s}\n' "$on"
+      printf '{"kind":"switch","limit":null,"on":%s,"start":null,"lowest":null,"highest":null}\n' "$on"
       ;;
-    none) echo '{"kind":"none","limit":null,"on":false}' ;;
+    none) echo '{"kind":"none","limit":null,"on":false,"start":null,"lowest":null,"highest":null}' ;;
   esac
 }
 
@@ -91,28 +139,51 @@ write() { # file value
   printf '%s\n' "$2" 2>/dev/null >"$1"
 }
 
+# Puts the battery in the charge type, and reads it back. Firmware that came
+# up with two types in force (an IdeaPad's Fast and Long_Life) refuses any
+# write but Standard, so a refused write gets one retry from there.
+use_type() { # battery type
+  if ! write "$1/charge_types" "$2"; then
+    write "$1/charge_types" Standard || true
+    write "$1/charge_types" "$2" || true
+  fi
+  [[ $(active_type "$1") == "$2" ]] || die "the battery did not switch to $2"
+}
+
 set_threshold() { # end
   local bat end=$1 start current
   while IFS= read -r bat; do
+    # Where the thresholds hold only in the Custom type, no limit is its
+    # Standard type, and the thresholds are kept for the next limit; a type
+    # other than Custom (Adaptive, say) is no limit already, and is left.
+    if has_type "$bat" Custom && ((end == 100)); then
+      [[ $(active_type "$bat") != Custom ]] || use_type "$bat" Standard
+      continue
+    fi
     # The firmware keeps start below end at every step, so the order depends on
-    # the direction: lowering moves start first, raising moves end first.
+    # the direction: lowering moves start first, raising moves end first. The
+    # end is written last, and again after start: where the two are one
+    # setting (msi-ec keeps start 10 below end), writing start moves the end.
     if [[ -f $bat/charge_control_start_threshold ]]; then
       start=$((end < 100 ? end - 5 : 0))
-      current=$(<"$bat/charge_control_end_threshold")
+      current=$(value "$bat/charge_control_end_threshold")
+      [[ $current =~ ^[0-9]+$ ]] || current=100
       if ((end < current)); then
         write "$bat/charge_control_start_threshold" "$start" || true
         write "$bat/charge_control_end_threshold" "$end" || true
       else
         write "$bat/charge_control_end_threshold" "$end" || true
         write "$bat/charge_control_start_threshold" "$start" || true
+        write "$bat/charge_control_end_threshold" "$end" || true
       fi
     else
       write "$bat/charge_control_end_threshold" "$end" || true
     fi
     # Only the end threshold is the promise; a start some firmware rejects
-    # (Dell wants it at 50 or more) still leaves the limit working.
-    [[ $(<"$bat/charge_control_end_threshold") == "$end" ]] ||
+    # or moves (Dell keeps it 50 or more) still leaves the limit working.
+    [[ $(value "$bat/charge_control_end_threshold") == "$end" ]] ||
       die "the battery did not accept a limit of $end%"
+    if has_type "$bat" Custom; then use_type "$bat" Custom; fi
   done < <(batteries threshold)
 }
 
@@ -120,21 +191,29 @@ set_switch() { # on or off
   local bat want
   [[ $1 == on ]] && want=Long_Life || want=Standard
   while IFS= read -r bat; do
-    # Firmware that came up with two types in force refuses any write but
-    # Standard, so a refused write gets one retry from there.
-    if ! write "$bat/charge_types" "$want"; then
-      write "$bat/charge_types" Standard || true
-      write "$bat/charge_types" "$want" || true
-    fi
-    [[ $(active_type "$bat") == "$want" ]] || die "the battery did not switch to $want"
+    use_type "$bat" "$want"
   done < <(batteries switch)
 }
 
+# What a percentage battery takes, in words.
+takes() {
+  local lowest highest
+  read -r lowest highest < <(range)
+  if ((lowest == highest)); then echo "a limit of $lowest% only, or off"
+  else echo "a limit of $lowest to 100%"
+  fi
+}
+
 apply() { # value
+  local lowest highest
   case $(kind):$1 in
     threshold:off) set_threshold 100 ;;
-    threshold:on) die "this battery takes a percentage, 50 to 100" ;;
-    threshold:*) set_threshold "$1" ;;
+    threshold:on) die "this battery takes $(takes)" ;;
+    threshold:*)
+      read -r lowest highest < <(range)
+      (($1 == 100 || ($1 >= lowest && $1 <= highest))) || die "this battery takes $(takes)"
+      set_threshold "$1"
+      ;;
     switch:on | switch:off) set_switch "$1" ;;
     switch:*) die "this battery's limit is a switch: on or off" ;;
     none:*) die "this computer has no battery charge limit" ;;
@@ -147,7 +226,7 @@ valid() {
 }
 
 main() {
-  local value
+  local value lowest highest
   case ${1:-} in
     status) status ;;
     set)
@@ -163,11 +242,17 @@ main() {
       value=$(<"$STATE")
       valid "$value" || die "ignoring $STATE: '$value' is not a limit"
       # The battery may not be the kind the limit was set for (another
-      # battery, a firmware update): a switch takes a limit as on, and what
-      # this battery cannot take is passed over, not failed at every start.
+      # battery, a firmware update): a switch takes a limit as on, a
+      # percentage the nearest it takes, and what this battery cannot take
+      # is passed over, not failed at every start.
       case $(kind):$value in
         switch:100) value=off ;;
         switch:[0-9]*) value=on ;;
+        threshold:[0-9]*)
+          read -r lowest highest < <(range)
+          ((value == 100 || value >= lowest)) || value=$lowest
+          ((value == 100 || value <= highest)) || value=$highest
+          ;;
         threshold:on | none:*)
           echo "nova-battery-limit-apply: this battery cannot take the limit remembered ($value); left as it is" >&2
           return 0

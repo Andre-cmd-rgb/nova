@@ -134,7 +134,7 @@ printf '{"name":"Zurich","latitude":47.3769,"longitude":8.5417}\n' \
 # Clean synthetic system/laptop stand-ins for Settings and bar widgets.
 printf '#!/bin/sh\necho current\n' >"$work/bin/nova-update-check"
 printf '#!/bin/sh\ncase "$1" in list) printf "power-saver\\t1\\nbalanced\\t0\\nperformance\\t0\\n" ;; *) exit 0 ;; esac\n' >"$work/bin/nova-power-profile"
-printf '#!/bin/sh\necho '\''{"kind":"threshold","limit":80,"on":true}'\''\n' >"$work/bin/nova-battery-limit"
+printf '#!/bin/sh\necho '\''{"kind":"threshold","limit":80,"on":true,"start":75,"lowest":50,"highest":99}'\''\n' >"$work/bin/nova-battery-limit"
 # The power page's three choices, as their helpers print them (Settings shows
 # a row only for a value it knows).
 printf '#!/bin/sh\necho 2h\n' >"$work/bin/nova-power-hibernate"

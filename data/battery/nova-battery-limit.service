@@ -1,11 +1,18 @@
 # Puts back the charge limit set with `nova battery limit`. Started by
 # 90-nova-battery-limit.rules whenever a battery appears, which includes every
-# boot: not all firmware keeps the limit through a restart or a flat battery.
+# boot: not all firmware keeps the limit through a restart or a flat battery,
+# and asus-wmi sets it to 100 itself each time it loads.
+#
+# The limit's files are not the battery's own: the laptop's driver (asus-wmi,
+# dell-laptop, lg-laptop, ...) adds them once it loads, which at boot can be
+# after the battery appeared. So the restore waits for udev to finish loading
+# what the devices found ask for, the driver among them.
 [Unit]
 Description=Restore the battery charge limit
 ConditionPathExists=/var/lib/nova/battery-limit
 
 [Service]
 Type=oneshot
+ExecStartPre=-/usr/bin/udevadm settle --timeout=20
 ExecStart=/usr/lib/nova/nova-battery-limit-apply restore
 TimeoutStartSec=30s

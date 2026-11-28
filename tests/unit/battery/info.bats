@@ -1,7 +1,8 @@
 #!/usr/bin/env bats
 
 # nova-battery-info, the power panel's battery line: the charge thresholds come
-# from the kernel, not from UPower, whose own are what it would set if asked.
+# from the kernel through nova battery limit, not from UPower, whose own are
+# what it would set if asked.
 
 load ../test_helper
 
@@ -24,7 +25,9 @@ case $1 in
 esac
 STUB
   chmod +x "$SCRATCH/bin/upower"
-  export PATH="$SCRATCH/bin:$REPO_ROOT/src/cli/bin:$PATH"
+  # The limit is nova battery limit's, read with no driver of the kernel's loaded.
+  export NOVA_BATTERY_LIMIT_APPLY="$REPO_ROOT/data/battery/nova-battery-limit-apply" NOVA_SYS_MODULE="$SCRATCH/module"
+  export PATH="$SCRATCH/bin:$REPO_ROOT/src/cli/bin:$REPO_ROOT/data/battery:$PATH"
 }
 
 teardown() { teardown_scratch; }
@@ -64,6 +67,17 @@ info="$REPO_ROOT/src/cli/bin/nova-battery-info"
   run "$info"
   [ "$status" -eq 0 ]
   [ -z "$output" ]
+}
+
+@test "a Dell's thresholds count only in its Custom charge type" {
+  echo 50 >"$BAT/charge_control_start_threshold"
+  echo 90 >"$BAT/charge_control_end_threshold"
+  echo "Fast [Standard] Adaptive Custom" >"$BAT/charge_types"
+  run "$info" --shell
+  [[ $output != *threshold* ]]
+  echo "Fast Standard Adaptive [Custom]" >"$BAT/charge_types"
+  run "$info" --shell
+  [[ $output == *$'threshold\t50-90%'* ]]
 }
 
 @test "a battery with no thresholds: none" {

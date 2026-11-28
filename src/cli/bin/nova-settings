@@ -83,7 +83,7 @@ battery_json() {
     --argjson health "$health" --argjson cycles "$cycles" \
     --arg lid "$(quiet nova-power-lid)" --arg powerButton "$(quiet nova-power-button)" \
     --arg hibernate "$(quiet nova-power-hibernate)" \
-    --argjson limit "$(json_or '{"kind":"none","limit":null,"on":false}' nova-battery-limit --json)" \
+    --argjson limit "$(json_or '{"kind":"none","limit":null,"on":false,"start":null,"lowest":null,"highest":null}' nova-battery-limit --json)" \
     '{present: true, health: $health, cycles: $cycles, limit: $limit,
       lid: $lid, powerButton: $powerButton, hibernate: $hibernate}'
 }

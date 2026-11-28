@@ -295,15 +295,15 @@ Other laptops get power-profiles-daemon, the charge limit and the undervolt for 
 
 ### Charge limits
 
-Charge limits are reported as a capability:
+Charge limits are reported as a capability, by the kernel's power supply ABI (`Documentation/ABI/testing/sysfs-class-power`), on every battery of the computer's own (`nova-hw-battery`: type Battery, not a mouse's, whatever the firmware names it):
 
 | Capability | Hardware |
 |---|---|
-| `threshold` | a numeric limit, `charge_control_end_threshold` (ThinkPads, and most laptops) |
-| `switch` | the firmware's own fixed limit, on or off: `charge_types` with `Long_Life` (Lenovo IdeaPad and Legion) |
-| `none` | no limit Nova can set |
+| `threshold` | a numeric limit, `charge_control_end_threshold` (ThinkPads, and most laptops); where `charge_types` lists `Custom` (Dell), the thresholds hold only in that type, which a limit switches to |
+| `switch` | the firmware's own fixed limit, on or off: `charge_types` with `Long_Life` (Lenovo IdeaPad, Yoga and Legion, Acer, older Samsungs) |
+| `none` | no limit Nova can set (HP's driver has only `charge_behaviour`; a Surface has nothing) |
 
-Every write is read back, and only a verified value counts as success.
+`nova battery limit --json` gives `lowest` and `highest`, the limits a `threshold` battery takes short of 100: 50 to 99 on most, 55 up on Dell (`dell-laptop`), 80 alone on an LG gram (`lg-laptop`) or a Toshiba (`toshiba_acpi`), by the driver the kernel has loaded. Settings offers only those, and the CLI refuses the rest before it writes anything. The end threshold is written last, and again after the start: on MSI (`msi-ec`) the two are one setting, and writing the start moves the end. Every write is read back, and only a verified value counts as success. `nova-battery-limit.service` waits for udev to settle before it puts the limit back, as a laptop's driver adds the limit's files only once it loads.
 
 ### The charge shown
 

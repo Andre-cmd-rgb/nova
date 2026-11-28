@@ -7,6 +7,7 @@ import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
 import "Asked.js" as Asked
+import "ChargeLimitModel.js" as ChargeLimit
 
 // Settings: one window over the commands Nova already has. It owns no
 // settings of its own. `nova-settings state` fills it, every change runs the
@@ -717,37 +718,39 @@ Item {
         }
       }
 
+      // Only where the battery has a limit Nova can set: a percentage, of
+      // the ones it takes, or the firmware's own switch.
       Section {
         width: p.inner
         title: "CHARGE LIMIT"
+        visible: ChargeLimit.shown(root.limit)
         Toggle {
           width: parent.width
-          visible: root.limit.kind === "threshold" || root.limit.kind === "switch"
           label: "Limit charging"
           checked: root.limit.on === true
-          onClicked: root.run(["nova-battery-limit", checked ? "off" : (root.limit.kind === "switch" ? "on" : "80")],
-            { "battery.limit.on": !checked })
+          onClicked: root.run(ChargeLimit.switchCommand(root.limit), ChargeLimit.switchChanges(root.limit))
         }
         Line {
-          visible: root.limit.kind === "threshold" && root.limit.on === true
+          visible: ChargeLimit.ranged(root.limit) && root.limit.on === true
           label: "Stop charging at"
           detail: limitSlider.knobAt + "%"
           LevelSlider {
             id: limitSlider
             width: Style.space(220)
-            from: 50
+            from: ChargeLimit.ranged(root.limit) ? root.limit.lowest : 50
             to: 100
             wheelStep: 5
             whole: true
-            notches: 11
+            notches: ChargeLimit.ranged(root.limit) ? ChargeLimit.notches(root.limit) : 11
             value: Number(root.limit.limit || 80)
             onLetGo: at => root.run(["nova-battery-limit", String(Math.round(at))], { "battery.limit.limit": Math.round(at) })
           }
         }
-        Caption {
-          width: parent.width
-          visible: root.limit.kind !== "threshold" && root.limit.kind !== "switch"
-          text: "Not supported by this battery"
+        // A battery that stops only at one limit (an LG gram's, a Toshiba's).
+        Line {
+          visible: root.limit.kind === "threshold" && !ChargeLimit.ranged(root.limit) && root.limit.on === true
+          label: "Stop charging at"
+          detail: root.limit.limit + "%"
         }
       }
 
