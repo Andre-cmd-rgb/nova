@@ -50,9 +50,10 @@ connector() { write_file "$NOVA_DRM_PATH/$1/status" "$2"$'\n'; }
   fails nova-hw-laptop-open
 }
 
-@test "external monitors: a connected connector that is not the panel" {
+@test "external monitors: a connected connector that is not the panel, nor amdgpu's writeback" {
   connector card1-eDP-1 connected
   connector card1-DP-1 disconnected
+  connector card1-Writeback-1 connected
   fails nova-hw-external-monitors
   connector card1-DP-2 connected
   nova-hw-external-monitors

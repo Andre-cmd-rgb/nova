@@ -6,10 +6,13 @@
 set -euo pipefail
 
 # Each connector the kernel knows is a directory card<N>-<connector>. The
-# laptop's own panel, on eDP, LVDS or DSI, is not external.
+# laptop's own panel, on eDP, LVDS or DSI, is not external, and neither is a
+# writeback connector, which shows the display engine's own output back to a
+# program and has no monitor on it at all (amdgpu has one on each recent AMD
+# display engine, and says connected once a program has asked it).
 for connector in "${NOVA_DRM_PATH:-/sys/class/drm}"/card*-*; do
   [[ -e $connector/status ]] || continue
-  if [[ ${connector##*/} =~ ^card[^-]*-(eDP|LVDS|DSI)-. ]]; then continue; fi
+  if [[ ${connector##*/} =~ ^card[^-]*-(eDP|LVDS|DSI|Writeback)-. ]]; then continue; fi
   state=""
   read -r state <"$connector/status" || true
   [[ $state != connected ]] || exit 0
