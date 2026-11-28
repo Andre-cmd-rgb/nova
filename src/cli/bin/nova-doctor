@@ -6,8 +6,9 @@
 # it checks the system and the boot menu's fallback entry, which lives on the
 # EFI partition only root can read. Either way it looks this computer's parts
 # over, on any model: Secure Boot, the graphics cards' drivers, Wi-Fi, sound,
-# the camera, missing firmware, sleep, and what games and apps need of the
-# system. Exits 1 when something is wrong; warnings alone exit 0.
+# the camera, missing firmware, the faults of a device or the processor the
+# kernel logged this boot, sleep, and what games and apps need of the system.
+# Exits 1 when something is wrong; warnings alone exit 0.
 #
 # --bundle writes one .tar.gz to attach to a bug report, with this check and
 # what a bug needs besides (the journal, crashes, snapshots, versions, the
@@ -282,18 +283,28 @@ check_boot_fallback() {
   report FAIL "the boot menu's fallback is incomplete" "${lines[@]}"
 }
 
+# The undervolt's state, offset and reason, for the machine checks of
+# check_kernel_faults too: one held for a machine check is said here, with how
+# often this start's kernel log has them.
+undervolt_state='' undervolt_offset='' undervolt_reason=''
 check_undervolt() {
-  local undervolt state offset reason
+  local undervolt state offset reason mce
+  local -a also=()
   undervolt=$(nova-power-undervolt status --json 2>/dev/null) || return 0
   # A unit separator, not a tab: bash runs empty tab fields together.
   IFS=$'\x1f' read -r state offset reason < <(jq -r '[.state,
     (if .core == null then "" elif .core == .cache then "\(.core) mV" else "\(.core) mV on the core and \(.cache) mV on the cache" end),
     (.reason // "")] | join("\u001f")' <<<"$undervolt" 2>/dev/null) || true
+  undervolt_state=$state undervolt_offset=$offset undervolt_reason=$reason
   case $state in
     applied) report ok "the CPU is undervolted by $offset" ;;
     held)
+      mce=$(awk -F '\t' '$1 == "mce" { print $3 }' <<<"$faults")
+      if [[ $reason == *"machine check"* && -n $mce ]]; then
+        also=("The kernel logged machine checks $(how_often "$mce") in this start.")
+      fi
       report warn "the CPU's undervolt is held: $reason" \
-        "nova power undervolt on applies it again; nova power undervolt set <mV> sets a smaller one"
+        "nova power undervolt on applies it again; nova power undervolt set <mV> sets a smaller one" "${also[@]}"
       ;;
     pending) report warn "an undervolt of $offset is set but not on the CPU" "systemctl status nova-undervolt says why" ;;
   esac
@@ -537,15 +548,272 @@ check_camera() {
 # out: a Wi-Fi card left with none has no Wi-Fi device, which check_devices
 # says.
 check_firmware() {
-  local log files
-  log=$(journalctl -k -b -q -o cat --no-pager 2>/dev/null || true)
-  # Outside the wheel and adm groups, none of the kernel's messages show.
-  [[ -n $log ]] || return 0
-  files=$(sed -nE 's/.*Direct firmware load for ([^ ]+) failed.*/\1/p; s/.*firmware: failed to load ([^ ]+).*/\1/p' <<<"$log" |
+  local files
+  [[ -n $kernel_log ]] || return 0
+  files=$(sed -nE 's/.*Direct firmware load for ([^ ]+) failed.*/\1/p; s/.*firmware: failed to load ([^ ]+).*/\1/p' <<<"$kernel_log" |
     { grep -vE '(^|/)iwlwifi-' || true; } | sort -u | paste -sd, - | sed 's/,/, /g')
   [[ -n $files ]] || return 0
   report warn "the kernel asked for firmware that is not here: $files" \
     "A device may not work fully without it. Some drivers ask for several versions and take the one there is."
+}
+
+# The faults of a device or of the processor the kernel logged this boot,
+# which their owner otherwise notices first: a graphics card that hung, Wi-Fi
+# or Bluetooth firmware that crashed, an SSD that stopped answering, a USB
+# device that never started, the processor slowed for heat or reporting its
+# own errors. Read from the kernel's messages (kernel_log), one line a kind
+# and device that counts: kind, device, how often, whether it could not be
+# started again (1), and the NVIDIA card's Xids, or whether the USB device
+# started at last. Only the messages each driver prints as it does (upstream
+# Linux, unless named; the file beside each), and only from a count that is
+# no one-off: one hang of a graphics card or of an SSD (a frozen screen, a
+# stall of up to a minute: noticed each time); two crashes of Wi-Fi or
+# Bluetooth firmware, which a driver mostly gets over in a second or two;
+# two failures to start on one USB port (each is the kernel's last of four
+# tries, and a plug pushed in askew makes one); three spells of heat (a thin
+# laptop under a long load reaches its limit now and then by design); one
+# machine check found while running, which a sound processor never logs.
+# The lines a fault brings in its first seconds (several of a GPU's rings
+# timing out at once, a crash its driver reports twice) count once; in a
+# sleep, and for ten seconds after it, the drivers stop their devices and
+# start them again, so no Wi-Fi, Bluetooth or USB line counts there.
+kernel_faults() {
+  awk '
+    function fault(kind, device, window,   key) {
+      key = kind "\t" device
+      if (!(key in first) || t - first[key] > window) {
+        first[key] = t
+        count[key]++
+      }
+    }
+    function sleeping() { return asleep || (woke && t - woke < 10) }
+    BEGIN {
+      # The Xids of the NVIDIA card itself: the others (13, 31, 43, 45 among
+      # them) come of the work of a program far more often than of the card
+      # (src/common/sdk/nvidia/inc/nverror.h names them all).
+      card_xid = " 48 58 59 61 62 79 92 94 95 119 120 140 143 154 158 167 182 "
+      least["gpu"] = 1; least["wifi"] = 2; least["bluetooth"] = 2; least["nvme"] = 1
+      least["usb"] = 2; least["thermal"] = 3; least["mce"] = 1
+      rank["gpu"] = 1; rank["wifi"] = 2; rank["bluetooth"] = 3; rank["nvme"] = 4
+      rank["usb"] = 5; rank["thermal"] = 6; rank["mce"] = 7
+    }
+    # "[   12.345678] kernel: amdgpu 0000:03:00.0: ring ...", as
+    # journalctl -o short-monotonic writes it: the driver, the device and its
+    # message, a line with no time counting at 0.
+    {
+      t = 0
+      msg = $0
+      if (match(msg, /^\[ *[0-9]+\.[0-9]+\] [^ ]+: /)) {
+        t = substr(msg, 2, index(msg, "]") - 2) + 0
+        msg = substr(msg, RLENGTH + 1)
+      }
+      split(msg, word, " ")
+      name = substr(word[2], 1, length(word[2]) - 1)
+      dev = word[1] " " name
+    }
+    # kernel/power/suspend.c, enter_state; kernel/power/hibernate.c, hibernate
+    msg ~ /^PM: (suspend|hibernation: hibernation) entry/ { asleep = 1; next }
+    msg ~ /^PM: (suspend|hibernation: hibernation) exit/ { asleep = 0; woke = t; next }
+
+    # Graphics cards, one hang each. amdgpu: drivers/gpu/drm/amd/amdgpu/amdgpu_job.c, amdgpu_job_timedout
+    msg ~ /^amdgpu [^ ]+: ring [^ ]+ timeout, (signaled seq=|but soft recovered)/ { fault("gpu", dev, 5) }
+    # amdgpu_device.c, amdgpu_device_gpu_recover
+    msg ~ /^amdgpu [^ ]+: GPU reset\([0-9]+\) failed with error / { failed["gpu\t" dev] = 1 }
+    # i915: drivers/gpu/drm/i915/i915_gpu_error.c, error_msg, said by i915_error_state_store
+    msg ~ /^i915 [^ ]+: \[drm\] GPU HANG: ecode / { fault("gpu", dev, 5) }
+    # gt/intel_reset.c, intel_gt_reset
+    msg ~ /^i915 [^ ]+: \[drm\] \*ERROR\* GT[0-9]+: Failed to reset chip/ { failed["gpu\t" dev] = 1 }
+    # xe: drivers/gpu/drm/xe/xe_guc_submit.c, guc_exec_queue_timedout_job
+    msg ~ /^xe [^ ]+: \[drm\] (Tile[0-9]+: )?GT[0-9]+: Timedout job: seqno=/ { fault("gpu", dev, 5) }
+    # NVIDIA: github.com/NVIDIA/open-gpu-kernel-modules,
+    # src/nvidia/src/kernel/gpu/rc/kernel_rc.c, XID_PRINT_WITH_ATTR:
+    # "NVRM: Xid (PCI:0000:01:00): 79, ...", the card by domain, bus and slot.
+    msg ~ /^NVRM: Xid \(PCI:[0-9a-f]+:[0-9a-f]+:[0-9a-f]+[ )]/ {
+      match(msg, /PCI:[0-9a-f]+:[0-9a-f]+:[0-9a-f]+/)
+      card = "nvidia " substr(msg, RSTART + 4, RLENGTH - 4) ".0"
+      if (!match(msg, /\): [0-9]+,/)) next
+      xid = substr(msg, RSTART + 3, RLENGTH - 4)
+      if (!index(card_xid, " " xid " ")) next
+      fault("gpu", card, 5)
+      key = "gpu\t" card
+      if (!index(", " more[key] ", ", ", " xid ", ")) more[key] = more[key] (more[key] == "" ? "" : ", ") xid
+    }
+
+    # Wi-Fi firmware. iwlwifi: drivers/net/wireless/intel/iwlwifi/fw/dump.c,
+    # iwl_fwrt_dump_lmac_error_log, in the dump of each firmware error ("scripts rely on it")
+    msg ~ /^iwlwifi [^ ]+: Loaded firmware version: / && !sleeping() && !(dev in stopping && t - stopping[dev] < 2) { fault("wifi", dev, 5) }
+    # pcie/trans-gen2.c, _iwl_trans_pcie_fw_reset_handshake: the card being
+    # stopped (Wi-Fi off, a sleep), whose dump after it is of nothing in use
+    msg ~ /^iwlwifi [^ ]+: timeout waiting for FW reset ACK/ { stopping[dev] = t }
+    # ath10k: drivers/net/wireless/ath/ath10k/pci.c, ath10k_pci_fw_dump_work
+    msg ~ /^ath10k_pci [^ ]+: firmware crashed! / && !sleeping() { fault("wifi", dev, 5) }
+    # ath11k, ath12k: mhi.c, the status callback (ath11k says MHI_CB_SYS_ERROR and MHI_CB_EE_RDDM of one crash)
+    msg ~ /^ath1[12]k_pci [^ ]+: firmware crashed: MHI_CB_/ && !sleeping() { fault("wifi", dev, 5) }
+    # core.c, the restart after a crash
+    msg ~ /^ath1[12]k_pci [^ ]+: failed to reconfigure driver on crash recovery/ { failed["wifi\t" dev] = 1 }
+    # mt7921, mt7925: drivers/net/wireless/mediatek/mt76/mt7921/mcu.c and mt7925/mcu.c,
+    # the response parser, which resets the chip then
+    msg ~ /^mt79(21|25)[eus] [^ ]+: Message [0-9a-f]+ \(seq [0-9]+\) timeout/ && !sleeping() { fault("wifi", dev, 5) }
+    # mt7921/mac.c and mt7925/mac.c, the reset work
+    msg ~ /^mt79(21|25)[eus] [^ ]+: chip reset failed/ { failed["wifi\t" dev] = 1 }
+
+    # The Bluetooth controller (btusb, btintel, btqca, btmtk, btrtl alike),
+    # one, named by its last hciN: a reset that takes it off the USB brings it
+    # back as hci1. net/bluetooth/hci_core.c, hci_cmd_timeout, after which
+    # the driver resets the controller (drivers/bluetooth/btusb_main.c)
+    msg ~ /^Bluetooth: hci[0-9]+: command (0x[0-9a-f]+ )?tx timeout/ && !sleeping() { fault("bluetooth", "hci", 5); hci = name }
+    # drivers/bluetooth/btintel.c, btintel_hw_error; btusb_main.c,
+    # btusb_rtl_hw_error; net/bluetooth/hci_core.c, hci_error_reset (any other)
+    msg ~ /^Bluetooth: hci[0-9]+: ([Hh]ardware error 0x[0-9a-f]+|RTL: hw err, trigger devcoredump)/ && !sleeping() { fault("bluetooth", "hci", 5); hci = name }
+    msg ~ /^Bluetooth: hci[0-9]+: / { hci = name }
+
+    # NVMe SSDs, by their nvmeN: drivers/nvme/host/pci.c, nvme_timeout and
+    # nvme_warn_reset. A command waits half a minute before it times out, and
+    # its abort as long again, so one stall is a minute of lines.
+    msg ~ /^nvme nvme[0-9]+: I\/O tag [0-9]+ \([0-9a-f]+\) (opcode [^ ]+ \([^)]*\) )?QID [0-9]+ timeout, / { fault("nvme", name, 60) }
+    msg ~ /^nvme nvme[0-9]+: controller is down; will reset: / { fault("nvme", name, 60) }
+    # nvme_reset_work
+    msg ~ /^nvme nvme[0-9]+: Disabling device after reset failure: / { failed["nvme\t" name] = 1 }
+
+    # USB: drivers/usb/core/hub.c, hub_port_connect, on the port: usb3-port2
+    # is port 2 of the root hub, where device 3-2 goes; 3-2-port1 is 3-2.1.
+    msg ~ /^usb [^ ]+-port[0-9]+: unable to enumerate USB device/ && !sleeping() {
+      match(name, /-port[0-9]+$/)
+      hub = substr(name, 1, RSTART - 1)
+      port = substr(name, RSTART + 5)
+      key = "usb\t" (hub ~ /^usb[0-9]+$/ ? substr(hub, 4) "-" port : hub "." port)
+      count[key]++
+      more[key] = 0
+    }
+    # announce_device_ids: "New USB device found: idVendor=" (a comma in older kernels)
+    msg ~ /^usb [^ ]+: New USB device found[:,] idVendor=/ { key = "usb\t" name; if (key in count) more[key] = 1 }
+
+    # Intel processors: drivers/thermal/intel/therm_throt.c,
+    # throttle_active_work, said once a core or the package has stayed at its
+    # limit for seconds and is still getting hotter; at most every five
+    # minutes a CPU while it lasts, all of them at once.
+    msg ~ /^CPU[0-9]+: (Core|Package) temperature is above threshold, cpu clock is throttled/ { fault("thermal", "cpu", 60) }
+
+    # Machine checks: arch/x86/kernel/cpu/mce/core.c, mce_log. Only of those
+    # found while running: what the banks kept from before this start, or
+    # from a sleep, is queued without it (machine_check_poll, MCP_QUEUE_LOG).
+    msg ~ /^mce: \[Hardware Error\]: Machine check events logged/ { fault("mce", "cpu", 5) }
+
+    END {
+      for (key in failed) if (!(key in count)) count[key] = 0
+      for (key in count) {
+        split(key, k, "\t")
+        if ((key in failed) || count[key] >= least[k[1]])
+          print rank[k[1]] "\t" k[1] "\t" (k[1] == "bluetooth" ? hci : k[2]) "\t" count[key] "\t" ((key in failed) ? 1 : 0) "\t" more[key]
+      }
+    }
+  ' | sort -t $'\t' -k1,1n -k3,3 | cut -f2-
+}
+
+# How often, in words.
+how_often() { # count
+  case $1 in
+    1) echo once ;;
+    2) echo twice ;;
+    *) echo "$1 times" ;;
+  esac
+}
+
+# " each time" after more than once.
+each_time() { # count
+  if (($1 > 1)); then echo " each time"; fi
+}
+
+# A Bluetooth controller by its driver and, on USB, its address: hci0, btusb
+# on USB 3-14.
+bluetooth_name() { # hciN
+  local dev driver
+  dev=$(readlink -- "$SYS/class/bluetooth/$1/device" 2>/dev/null) || { echo "$1"; return 0; }
+  dev=${dev##*/}
+  driver=$(readlink -- "$SYS/class/bluetooth/$1/device/driver" 2>/dev/null) && driver=${driver##*/} || driver=''
+  if [[ $dev =~ ^([0-9]+-[0-9.]+):[0-9]+\.[0-9]+$ ]]; then
+    echo "$1${driver:+, $driver} on USB ${BASH_REMATCH[1]}"
+  else
+    echo "$1${driver:+, $driver}"
+  fi
+}
+
+# An NVMe SSD by its model and PCI address: nvme0, WD PC SN810, 0000:04:00.0.
+nvme_name() { # nvmeN
+  local model addr
+  model=$(sed -E 's/[[:space:]]+$//' "$SYS/class/nvme/$1/model" 2>/dev/null) || model=''
+  addr=$(readlink -- "$SYS/class/nvme/$1/device" 2>/dev/null) && addr=${addr##*/} || addr=''
+  echo "$1${model:+, $model}${addr:+, $addr}"
+}
+
+check_kernel_faults() {
+  local kind dev count failed more vendor verb
+  local bundle_line="nova doctor --bundle writes these lines of the kernel's into a file for a bug report."
+  while IFS=$'\t' read -r kind dev count failed more; do
+    case $kind in
+      gpu)
+        case ${dev%% *} in
+          amdgpu) vendor=AMD ;;
+          nvidia) vendor=NVIDIA ;;
+          *) vendor=Intel ;;
+        esac
+        if [[ $vendor == NVIDIA ]]; then
+          report warn "the NVIDIA graphics card (nvidia, ${dev#* }) failed $(how_often "$count") this boot (Xid $more), so the screen or a game froze or quit" \
+            "NVIDIA's list says what each Xid means: https://docs.nvidia.com/deploy/xid-errors/" "$bundle_line"
+        elif ((failed)); then
+          report warn "the $vendor graphics card (${dev%% *}, ${dev#* }) hung this boot and could not be reset: what it shows stays frozen until a restart" \
+            "nova update brings newer drivers for it." "$bundle_line"
+        else
+          report warn "the $vendor graphics card (${dev%% *}, ${dev#* }) hung $(how_often "$count") this boot and was reset, so the screen or an app froze for a moment$(each_time "$count")" \
+            "If one game or app does it each time, its update or a lower setting in it is the fix; nova update brings newer drivers." "$bundle_line"
+        fi
+        ;;
+      wifi)
+        verb=crashed
+        [[ $dev != mt79* ]] || verb="stopped answering"
+        if ((failed)); then
+          report warn "the Wi-Fi card's firmware (${dev%% *}, ${dev#* }) $verb this boot and could not be started again, so there is no Wi-Fi until a restart" \
+            "nova update brings newer firmware and drivers for it." "$bundle_line"
+        else
+          report warn "the Wi-Fi card's firmware (${dev%% *}, ${dev#* }) $verb $(how_often "$count") this boot, so Wi-Fi dropped$(each_time "$count")" \
+            "nova update brings newer firmware and drivers for it." "$bundle_line"
+        fi
+        ;;
+      bluetooth)
+        report warn "the Bluetooth controller ($(bluetooth_name "$dev")) crashed or stopped answering $(how_often "$count") this boot, so Bluetooth devices disconnected$(each_time "$count")" \
+          "nova update brings newer firmware and drivers for it." "$bundle_line"
+        ;;
+      nvme)
+        if ((failed)); then
+          report warn "the SSD ($(nvme_name "$dev")) stopped answering this boot and could not be reset: it is gone until a restart" \
+            "Back up what is on it. nova update firmware installs its maker's newer firmware, where there is one." "$bundle_line"
+        else
+          report warn "the SSD ($(nvme_name "$dev")) stopped answering $(how_often "$count") this boot and was reset, so the computer stalled$(each_time "$count")" \
+            "Back up what is on it. nova update firmware installs its maker's newer firmware, where there is one." "$bundle_line"
+        fi
+        ;;
+      usb)
+        if ((more)); then more=", then started"; else more=", and has not started since"; fi
+        report warn "a USB device on port $dev failed to start $(how_often "$count") this boot$more" \
+          "Another cable or port tells which is at fault: a device that fails on every port is the device's fault." "$bundle_line"
+        ;;
+      thermal)
+        report warn "the processor slowed itself down for heat $(how_often "$count") this boot, at its temperature limit" \
+          "Its vents want to be clear (not on a soft surface) and its fans free of dust; Power Saver, in the menu's Power Mode, keeps it cooler."
+        ;;
+      mce)
+        # An undervolt held for one already said so, with the line.
+        [[ $undervolt_state != held || $undervolt_reason != *"machine check"* ]] || continue
+        if [[ $undervolt_state == applied ]]; then
+          report warn "the processor reported machine checks $(how_often "$count") this boot, while undervolted by $undervolt_offset: errors it caught in its own work" \
+            "The undervolt is the likely cause: nova power undervolt set <mV> sets a smaller one, nova power undervolt off takes it off."
+        else
+          report warn "the processor reported machine checks $(how_often "$count") this boot: errors it caught in its own work, which can crash a program or the computer" \
+            "An undervolt or overclock (in the firmware settings or another tool) causes them; with none, heat or a failing processor." "$bundle_line"
+        fi
+        ;;
+    esac
+  done <<<"$faults"
 }
 
 # How this computer sleeps: the suspend the kernel uses, of those the firmware
@@ -947,6 +1215,12 @@ fi
 # it fails, rather than leaving an empty value to be called ok.
 checked() { "$@" || true; }
 
+# The kernel's messages of this boot, read once, for check_firmware and the
+# kernel's faults (kernel_faults). Outside the wheel and adm groups none of
+# them show, and both say nothing.
+kernel_log=$(journalctl -k -b -q -o short-monotonic --no-hostname --no-pager 2>/dev/null || true)
+faults=$(kernel_faults <<<"$kernel_log" || true)
+
 checked check_root_filesystem
 checked check_disk_space
 checked check_package
@@ -974,6 +1248,7 @@ checked check_devices
 checked check_modem_unlock
 checked check_camera
 checked check_firmware
+checked check_kernel_faults
 checked check_sleep
 checked check_hw_sleep
 checked check_patches

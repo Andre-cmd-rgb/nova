@@ -351,6 +351,226 @@ working_laptop() {
   [[ $output != *firmware* ]]
 }
 
+# This boot's kernel messages, as journalctl -k -o short-monotonic prints
+# them: each line given is "<second> <message>".
+kernel_says() { # "second message"...
+  local line
+  : >"$SCRATCH/kernel-log"
+  for line; do printf '[%5d.000000] kernel: %s\n' "${line%% *}" "${line#* }" >>"$SCRATCH/kernel-log"; done
+  stub journalctl 'for a; do [[ $a == -g ]] && exit 1; done; case " $* " in *" -k "*) cat "$SCRATCH/kernel-log" ;; esac'
+}
+
+@test "kernel faults: a clean boot, a sleep and what drivers say as they start say nothing" {
+  kernel_says "0 Linux version 7.2.11-arch1-1-nova (linux-nova@archlinux)" \
+    "0 mce: CPU0: Thermal monitoring enabled (TM1)" \
+    "1 mce: [Hardware Error]: CPU 0: Machine Check: 0 Bank 5: bea0000000000108" \
+    "1 mce: [Hardware Error]: TSC 0 ADDR 1ffffa0da4a49 MISC d012000101000000" \
+    "1 usb 3-9: device descriptor read/64, error -71" \
+    "2 usb 3-9: New USB device found, idVendor=8087, idProduct=0033, bcdDevice= 0.00" \
+    "2 iwlwifi 0000:00:14.3: loaded firmware version 89.b20dcd1f.0 ty-a0-gf-a0-89.ucode op_mode iwlmld" \
+    "2 i915 0000:00:02.0: [drm] GuC firmware i915/tgl_guc_70.bin version 70.36.0" \
+    "2 amdgpu 0000:c4:00.0: amdgpu: ring gfx_0.0.0 uses VM inv eng 0 on hub 0" \
+    "2 NVRM: loading NVIDIA UNIX Open Kernel Module for x86_64  580.95.05" \
+    "3 nvme nvme0: 16/0/0 default/read/poll queues" \
+    "3 Bluetooth: hci0: Firmware loaded in 1313336 usecs" \
+    "900 PM: suspend entry (s2idle)" \
+    "901 iwlwifi 0000:00:14.3: FW Error occurred during suspend. Restarting." \
+    "901 iwlwifi 0000:00:14.3: Loaded firmware version: 89.b20dcd1f.0 ty-a0-gf-a0-89.ucode" \
+    "901 Bluetooth: hci0: command 0x0c03 tx timeout" \
+    "902 usb usb3-port9: unable to enumerate USB device" \
+    "903 PM: suspend exit" \
+    "905 Bluetooth: hci0: command 0xfc05 tx timeout" \
+    "906 usb usb3-port9: unable to enumerate USB device" \
+    "1500 CPU3: Package temperature/speed normal (total events = 5)"
+  run doctor
+  [ "$status" -eq 0 ]
+  [[ $output != *warn* ]]
+}
+
+@test "kernel faults: one USB device that does not start says nothing; two failures on a port warn, with whether it started at last" {
+  kernel_says "10 usb 3-2: device descriptor read/64, error -71" \
+    "11 usb 3-2: device descriptor read/64, error -71" \
+    "12 usb usb3-port2: unable to enumerate USB device"
+  run doctor
+  [[ $output != *warn* ]]
+  kernel_says "10 usb usb3-port2: unable to enumerate USB device" \
+    "40 usb usb3-port2: unable to enumerate USB device" \
+    "50 usb 3-2-port1: unable to enumerate USB device"
+  run doctor
+  [ "$status" -eq 0 ]
+  [[ $output == *"warn  a USB device on port 3-2 failed to start twice this boot, and has not started since"$'\n'"      Another cable or port tells which is at fault"* ]]
+  [[ $output != *"port 3-2.1"* ]]
+  kernel_says "10 usb 3-2-port1: unable to enumerate USB device" \
+    "40 usb 3-2-port1: unable to enumerate USB device" \
+    "41 usb 3-2-port1: unable to enumerate USB device" \
+    "60 usb 3-2.1: New USB device found: idVendor=046d, idProduct=c548, bcdDevice= 5.03"
+  run doctor
+  [[ $output == *"warn  a USB device on port 3-2.1 failed to start 3 times this boot, then started"* ]]
+}
+
+@test "kernel faults: an AMD, Intel (i915 and xe) graphics card that hung, each hang once, and one that could not be reset" {
+  kernel_says "100 amdgpu 0000:c4:00.0: ring gfx_0.0.0 timeout, signaled seq=1421, emitted seq=1423" \
+    "100 amdgpu 0000:c4:00.0: ring sdma0 timeout, signaled seq=88, emitted seq=90" \
+    "102 amdgpu 0000:c4:00.0: GPU reset(1) succeeded!" \
+    "500 amdgpu 0000:c4:00.0: ring gfx_0.0.0 timeout, but soft recovered" \
+    "600 i915 0000:00:02.0: [drm] GPU HANG: ecode 12:1:85dffffb, in chrome [2011]" \
+    "601 i915 0000:00:02.0: [drm] Resetting rcs0 for stopped heartbeat on rcs0" \
+    "700 xe 0000:00:02.0: [drm] Tile0: GT0: Timedout job: seqno=4294967169, lrc_seqno=4294967169, guc_id=2, flags=0x0 in glxgears [3012]"
+  run doctor
+  [ "$status" -eq 0 ]
+  [[ $output == *"warn  the AMD graphics card (amdgpu, 0000:c4:00.0) hung twice this boot and was reset, so the screen or an app froze for a moment each time"$'\n'"      If one game or app does it each time"*$'\n'"      nova doctor --bundle writes these lines of the kernel's into a file for a bug report."* ]]
+  [[ $output == *"warn  the Intel graphics card (i915, 0000:00:02.0) hung once this boot and was reset, so the screen or an app froze for a moment"$'\n'* ]]
+  [[ $output == *"warn  the Intel graphics card (xe, 0000:00:02.0) hung once this boot and was reset"* ]]
+  kernel_says "100 amdgpu 0000:03:00.0: ring gfx_0.0.0 timeout, signaled seq=1421, emitted seq=1423" \
+    "104 amdgpu 0000:03:00.0: GPU reset(2) failed with error -110"
+  run doctor
+  [[ $output == *"warn  the AMD graphics card (amdgpu, 0000:03:00.0) hung this boot and could not be reset: what it shows stays frozen until a restart"* ]]
+}
+
+@test "kernel faults: an NVIDIA card's own Xids warn, with their numbers; those of a program's work say nothing" {
+  kernel_says "300 NVRM: Xid (PCI:0000:01:00): 79, pid=1520, name=Hyprland, GPU has fallen off the bus." \
+    "300 NVRM: Xid (PCI:0000:01:00): 154, GPU recovery action changed from 0x0 (None) to 0x2 (Node Reboot Required)" \
+    "301 NVRM: GPU 0000:01:00.0: GPU has fallen off the bus."
+  run doctor
+  [ "$status" -eq 0 ]
+  [[ $output == *"warn  the NVIDIA graphics card (nvidia, 0000:01:00.0) failed once this boot (Xid 79, 154), so the screen or a game froze or quit"$'\n'"      NVIDIA's list says what each Xid means: https://docs.nvidia.com/deploy/xid-errors/"* ]]
+  kernel_says "300 NVRM: Xid (PCI:0000:01:00): 13, pid=4242, name=game.exe, Graphics Exception: ESR 0x404600=0x80000002" \
+    "400 NVRM: Xid (PCI:0000:01:00): 31, pid=4242, name=game.exe, Ch 00000018, intr 00000000. MMU Fault" \
+    "500 NVRM: Xid (PCI:0000:01:00): 43, pid=4242, name=game.exe, Ch 00000018" \
+    "600 NVRM: Xid (PCI:0000:01:00 GPU-I:00): 45, pid=4242, name=game.exe, Ch 00000018"
+  run doctor
+  [[ $output != *warn* ]]
+}
+
+@test "kernel faults: Wi-Fi firmware that crashed twice or more warns, once says nothing, a stopped card's dump is no crash" {
+  # One crash: two dumps of it (its two processors), counted once.
+  kernel_says "100 iwlwifi 0000:00:14.3: Microcode SW error detected. Restarting 0x0." \
+    "100 iwlwifi 0000:00:14.3: Loaded firmware version: 89.b20dcd1f.0 ty-a0-gf-a0-89.ucode" \
+    "100 iwlwifi 0000:00:14.3: Loaded firmware version: 89.b20dcd1f.0 ty-a0-gf-a0-89.ucode" \
+    "800 iwlwifi 0000:00:14.3: Microcode SW error detected. Restarting 0x0." \
+    "800 iwlwifi 0000:00:14.3: timeout waiting for FW reset ACK (inta_hw=0x0, reset_done 0)" \
+    "800 iwlwifi 0000:00:14.3: Loaded firmware version: 89.b20dcd1f.0 ty-a0-gf-a0-89.ucode"
+  run doctor
+  [[ $output != *warn* ]]
+  kernel_says "7765 iwlwifi 0000:09:00.0: Microcode SW error detected. Restarting 0x0." \
+    "7765 iwlwifi 0000:09:00.0: Loaded firmware version: 89.b20dcd1f.0 ty-a0-gf-a0-89.ucode" \
+    "7804 iwlwifi 0000:09:00.0: Loaded firmware version: 89.b20dcd1f.0 ty-a0-gf-a0-89.ucode" \
+    "7816 iwlwifi 0000:09:00.0: Loaded firmware version: 89.b20dcd1f.0 ty-a0-gf-a0-89.ucode"
+  run doctor
+  [ "$status" -eq 0 ]
+  [[ $output == *"warn  the Wi-Fi card's firmware (iwlwifi, 0000:09:00.0) crashed 3 times this boot, so Wi-Fi dropped each time"$'\n'"      nova update brings newer firmware and drivers for it."$'\n'"      nova doctor --bundle"* ]]
+}
+
+@test "kernel faults: Qualcomm's and MediaTek's Wi-Fi firmware, crashes counted once each, one that could not start again" {
+  kernel_says "100 ath11k_pci 0000:01:00.0: firmware crashed: MHI_CB_SYS_ERROR" \
+    "100 ath11k_pci 0000:01:00.0: firmware crashed: MHI_CB_EE_RDDM" \
+    "300 ath11k_pci 0000:01:00.0: firmware crashed: MHI_CB_EE_RDDM" \
+    "200 ath10k_pci 0000:3a:00.0: firmware crashed! (guid 1c2b3d4e-5f60-4a71-8b92-a3b4c5d6e7f8)" \
+    "250 ath10k_pci 0000:3a:00.0: firmware crashed! (guid 2c2b3d4e-5f60-4a71-8b92-a3b4c5d6e7f8)" \
+    "400 mt7921e 0000:02:00.0: Message 00020007 (seq 3) timeout" \
+    "401 mt7921e 0000:02:00.0: Message 00020007 (seq 4) timeout" \
+    "900 mt7921e 0000:02:00.0: Message 000000a5 (seq 9) timeout" \
+    "500 ath12k_pci 0000:05:00.0: firmware crashed: MHI_CB_SYS_ERROR" \
+    "505 ath12k_pci 0000:05:00.0: failed to reconfigure driver on crash recovery"
+  run doctor
+  [ "$status" -eq 0 ]
+  [[ $output == *"warn  the Wi-Fi card's firmware (ath11k_pci, 0000:01:00.0) crashed twice this boot, so Wi-Fi dropped each time"* ]]
+  [[ $output == *"warn  the Wi-Fi card's firmware (ath10k_pci, 0000:3a:00.0) crashed twice this boot"* ]]
+  [[ $output == *"warn  the Wi-Fi card's firmware (mt7921e, 0000:02:00.0) stopped answering twice this boot, so Wi-Fi dropped each time"* ]]
+  [[ $output == *"warn  the Wi-Fi card's firmware (ath12k_pci, 0000:05:00.0) crashed this boot and could not be started again, so there is no Wi-Fi until a restart"* ]]
+}
+
+@test "kernel faults: a Bluetooth controller that crashed again and again warns, named by its last hciN, its driver and USB port; once says nothing" {
+  kernel_says "7976 Bluetooth: hci0: Hardware error 0x0c"
+  run doctor
+  [[ $output != *warn* ]]
+  # A timeout and the reset it brings are one; a reset off the USB brings the controller back as hci1.
+  kernel_says "7976 Bluetooth: hci0: Hardware error 0x0c" \
+    "8171 Bluetooth: hci0: command 0x2005 tx timeout" \
+    "8171 Bluetooth: hci0: Initiating HW reset via gpio" \
+    "8174 Bluetooth: hci1: Firmware loaded in 1547016 usecs" \
+    "9929 Bluetooth: hci1: Hardware error 0x0c"
+  mkdir -p "$NOVA_SYS/class/bluetooth/hci1" "$NOVA_SYS/bus/usb/devices/3-14:1.0"
+  ln -s ../../../bus/usb/devices/3-14:1.0 "$NOVA_SYS/class/bluetooth/hci1/device"
+  ln -s ../../../../bus/usb/drivers/btusb "$NOVA_SYS/bus/usb/devices/3-14:1.0/driver"
+  run doctor
+  [ "$status" -eq 0 ]
+  [[ $output == *"warn  the Bluetooth controller (hci1, btusb on USB 3-14) crashed or stopped answering 3 times this boot, so Bluetooth devices disconnected each time"$'\n'"      nova update brings newer firmware and drivers for it."* ]]
+  # Realtek's, and a controller sysfs cannot name.
+  rm -r "$NOVA_SYS/class/bluetooth"
+  kernel_says "100 Bluetooth: hci0: RTL: hw err, trigger devcoredump (2)" "200 Bluetooth: hci0: hardware error 0x00"
+  run doctor
+  [[ $output == *"warn  the Bluetooth controller (hci0) crashed or stopped answering twice this boot"* ]]
+}
+
+@test "kernel faults: an SSD that stopped answering warns once a stall, by its model and address; one that could not be reset is gone" {
+  mkdir -p "$NOVA_SYS/class/nvme/nvme0"
+  printf 'WD PC SN810 SDCQNRY-1T00-1001          \n' >"$NOVA_SYS/class/nvme/nvme0/model"
+  ln -s ../../../bus/pci/devices/0000:04:00.0 "$NOVA_SYS/class/nvme/nvme0/device"
+  kernel_says "4000 nvme nvme0: I/O tag 12 (100c) opcode 0x2 (Read) QID 4 timeout, aborting req_op:READ(0) size:4096" \
+    "4000 nvme nvme0: I/O tag 13 (100d) opcode 0x1 (Write) QID 4 timeout, aborting req_op:WRITE(1) size:8192" \
+    "4030 nvme nvme0: I/O tag 12 (100c) opcode 0x2 (Read) QID 4 timeout, reset controller"
+  run doctor
+  [ "$status" -eq 0 ]
+  [[ $output == *"warn  the SSD (nvme0, WD PC SN810 SDCQNRY-1T00-1001, 0000:04:00.0) stopped answering once this boot and was reset, so the computer stalled"$'\n'"      Back up what is on it. nova update firmware installs its maker's newer firmware, where there is one."* ]]
+  kernel_says "900 nvme nvme0: controller is down; will reset: CSTS=0xffffffff, PCI_STATUS=0xffff" \
+    "901 nvme nvme0: Disabling device after reset failure: -19"
+  run doctor
+  [[ $output == *"warn  the SSD (nvme0, WD PC SN810 SDCQNRY-1T00-1001, 0000:04:00.0) stopped answering this boot and could not be reset: it is gone until a restart"* ]]
+}
+
+@test "kernel faults: an Intel processor slowed for heat three times warns, every CPU at once counting once; twice says nothing" {
+  # Not "lines", which run sets.
+  local spell said=()
+  for spell in 1000 2000; do
+    said+=("$spell CPU0: Package temperature is above threshold, cpu clock is throttled (total events = 41)"
+      "$((spell + 1)) CPU4: Core temperature is above threshold, cpu clock is throttled (total events = 12)")
+  done
+  kernel_says "${said[@]}"
+  run doctor
+  [[ $output != *warn* ]]
+  kernel_says "${said[@]}" "3000 CPU2: Package temperature is above threshold, cpu clock is throttled (total events = 77)"
+  run doctor
+  [ "$status" -eq 0 ]
+  [[ $output == *"warn  the processor slowed itself down for heat 3 times this boot, at its temperature limit"$'\n'"      Its vents want to be clear"* ]]
+}
+
+@test "kernel faults: machine checks warn, said with the undervolt when there is one, and not twice when the undervolt is held for one" {
+  kernel_says "2000 mce: [Hardware Error]: Machine check events logged" \
+    "2000 mce: [Hardware Error]: Machine check events logged" \
+    "2000 mce: [Hardware Error]: CPU 3: Machine Check: 0 Bank 1: 9000004000010005"
+  run doctor
+  [ "$status" -eq 0 ]
+  [[ $output == *"warn  the processor reported machine checks once this boot: errors it caught in its own work, which can crash a program or the computer"$'\n'"      An undervolt or overclock"* ]]
+  stub nova-power-undervolt 'echo "{\"core\":-80,\"cache\":-70,\"state\":\"applied\",\"reason\":null,\"intel\":true}"'
+  run doctor
+  [[ $output == *"warn  the processor reported machine checks once this boot, while undervolted by -80 mV on the core and -70 mV on the cache"*$'\n'"      The undervolt is the likely cause: nova power undervolt set <mV> sets a smaller one, nova power undervolt off takes it off."* ]]
+  stub nova-power-undervolt 'echo "{\"core\":-80,\"cache\":-80,\"state\":\"held\",\"reason\":\"the kernel logged a machine check while undervolted by -80 mV: mce: [Hardware Error]: Machine check events logged\",\"intel\":true}"'
+  run doctor
+  [[ $output == *"warn  the CPU's undervolt is held: the kernel logged a machine check while undervolted by -80 mV"*$'\n'"      nova power undervolt on applies it again; nova power undervolt set <mV> sets a smaller one"$'\n'"      The kernel logged machine checks once in this start."* ]]
+  [[ $output != *"processor reported machine checks"* ]]
+  # Held for something else, the machine checks are their own.
+  stub nova-power-undervolt 'echo "{\"core\":-80,\"cache\":-80,\"state\":\"held\",\"reason\":\"the firmware'\''s Overclocking Lock is on\",\"intel\":true}"'
+  run doctor
+  [[ $output == *"warn  the processor reported machine checks once this boot: errors it caught"* ]]
+  [[ $output != *"The kernel logged machine checks"* ]]
+}
+
+@test "kernel faults: JSON has each as a warning with its two repair lines, and the bug report has it" {
+  kernel_says "100 iwlwifi 0000:00:14.3: Loaded firmware version: 89.b20dcd1f.0 ty-a0-gf-a0-89.ucode" \
+    "200 iwlwifi 0000:00:14.3: Loaded firmware version: 89.b20dcd1f.0 ty-a0-gf-a0-89.ucode"
+  run doctor --json
+  [ "$status" -eq 0 ]
+  jq -e 'type == "array" and all(.[]; has("level") and has("what") and (.how | type == "array"))' <<<"$output"
+  jq -e 'map(select(.what | startswith("the Wi-Fi card'"'"'s firmware (iwlwifi, 0000:00:14.3) crashed twice")))
+    | length == 1 and .[0].level == "warn" and (.[0].how | length == 2) and (.[0].how[1] | startswith("nova doctor --bundle"))' <<<"$output"
+  bundle_world
+  stub journalctl 'case " $* " in *" -k "*) cat "$SCRATCH/kernel-log" ;; esac'
+  run doctor --bundle
+  [ "$status" -eq 0 ]
+  grep -F "warn  the Wi-Fi card's firmware (iwlwifi, 0000:00:14.3) crashed twice this boot" "$(unpacked "${lines[0]}")/doctor.txt"
+}
+
 @test "parts: a graphics card with no driver warns, and NVIDIA's says what to install" {
   pci 0000:01:00.0 0x030000 0x10de 0x2684 - 1
   pci 0000:03:00.0 0x030000 0x1002 0x744c
