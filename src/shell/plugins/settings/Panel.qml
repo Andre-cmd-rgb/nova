@@ -59,7 +59,10 @@ Item {
   readonly property var limit: battery.limit || ({})
   readonly property var performance: info.performance || ({})
   readonly property var undervolt: performance.undervolt || ({})
-  readonly property var profiles: performance.profiles || []
+  // The power modes on offer and the one in use, Commons.PowerModes's, as the
+  // bar's battery panel and Battery Life have them: read while the window is
+  // open, which holds them, and as it loads.
+  readonly property var profiles: Commons.PowerModes.names
   readonly property bool gpuSwitch: performance.gpu === "auto" || performance.gpu === "off"
 
   // `group` starts a new group in the sidebar; `radio` is the rfkill type a
@@ -90,8 +93,10 @@ Item {
     if (!root.loaded) return true
     if (p.id === "battery") return root.battery.present === true
     // Power modes, a discrete GPU Nova switches, or an Intel CPU, which takes
-    // an undervolt through its mailbox at all.
-    if (p.id === "performance") return root.profiles.length > 0 || root.gpuSwitch || root.undervolt.intel === true
+    // an undervolt through its mailbox at all. Until the modes are read, it
+    // is offered, as every page is until the state is.
+    if (p.id === "performance")
+      return !Commons.PowerModes.known || root.profiles.length > 0 || root.gpuSwitch || root.undervolt.intel === true
     // Nova's notifications, unless switched off for another server.
     if (p.id === "notifications") return !root.shell || !!root.shell.serviceFor("nova.notifications")
     if (p.radio) return (root.info.radios || []).indexOf(p.radio) >= 0
@@ -192,6 +197,12 @@ Item {
 
   function load() {
     settingsState.load()
+    Commons.PowerModes.refresh()
+  }
+
+  ServiceHold {
+    service: window.visible ? Commons.PowerModes : null
+    holder: root
   }
 
   // Changes run one at a time, in order, and the window reloads once the
@@ -804,13 +815,9 @@ Item {
         title: "POWER MODE"
         visible: root.profiles.length > 0
         ButtonGroup {
-          readonly property var active: root.profiles.filter(function (x) { return x.active })
-          options: root.profiles.map(function (x) { return { value: x.name, label: PowerMode.name(x.name) } })
-          value: active.length > 0 ? active[0].name : ""
-          onChanged: function (value) {
-            root.run(["nova-power-profile", "set", value],
-              { "performance.profiles": root.profiles.map(x => Object.assign({}, x, { active: x.name === value })) })
-          }
+          options: root.profiles.map(function (name) { return { value: name, label: PowerMode.name(name) } })
+          value: Commons.PowerModes.active
+          onChanged: function (value) { Commons.PowerModes.set(value) }
         }
       }
 

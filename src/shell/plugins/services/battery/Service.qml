@@ -36,7 +36,9 @@ Item {
   // The power mode last chosen for the source in use, put back at login and
   // whenever the power policy changes sides (PowerSource: on a P1 a USB-C
   // charger leaves it the battery's). Asked again while it runs, it runs once
-  // more after, so a quick unplug and plug ends on the right side.
+  // more after, so a quick unplug and plug ends on the right side. Once it is
+  // back, the modes on offer and the one in use are read again for whatever
+  // shows them (PowerModes).
   Process {
     id: powerMode
     property bool askedAgain: false
@@ -48,7 +50,7 @@ Item {
     }
 
     onExited: {
-      if (!askedAgain) return
+      if (!askedAgain) return PowerModes.refresh()
       askedAgain = false
       Qt.callLater(() => powerMode.running = true)
     }

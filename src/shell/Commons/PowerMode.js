@@ -2,11 +2,11 @@
 
 // A power mode as the shell shows it, from power-profiles-daemon's name for it
 // (what `nova-power-profile list` prints): its name in words and its icon.
-// Settings → Performance and the menu's Power Mode read it here, so that a
-// mode is called the same in both; the bar's battery panel and Battery Life
-// still name theirs themselves, until they are moved onto it
-// (tests/unit/shell/single-source.bats lists them, and finds any other
-// place that names one itself).
+// Settings → Performance, the menu's Power Mode, the bar's battery panel and
+// Battery Life read it here, so that a mode is called the same in all of them
+// (tests/unit/shell/single-source.bats finds any other place that names one
+// itself). And the list of them as `nova-power-profile list --active-state`
+// prints it, which Commons/PowerModes.qml reads for them all.
 
 // power-profiles-daemon's three, by the names GNOME and KDE show for them.
 var NAMES = { "power-saver": "Power Saver", "balanced": "Balanced", "performance": "Performance" }
@@ -26,4 +26,18 @@ function name(mode) {
 function icon(mode) {
   var text = String(mode || "")
   return Object.prototype.hasOwnProperty.call(ICONS, text) ? ICONS[text] : OTHER_ICON
+}
+
+// `nova-power-profile list --active-state`: a mode, a tab, and 1 on the one
+// in use, a line each, as { names: [...], active: "" }, a mode named twice
+// taken once; nothing is none.
+function list(text) {
+  var read = { names: [], active: "" }
+  String(text || "").split("\n").forEach(function (line) {
+    var cells = line.trim().split("\t")
+    if (cells[0] === "" || read.names.indexOf(cells[0]) >= 0) return
+    read.names.push(cells[0])
+    if (cells[1] === "1") read.active = cells[0]
+  })
+  return read
 }

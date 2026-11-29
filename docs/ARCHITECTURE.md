@@ -255,7 +255,7 @@ Power profiles belong to power-profiles-daemon, and are the battery's.
 
 - **Plugged in** it is always performance, with nothing to choose.
 - **On battery** every unplug starts in power-saver. `nova-power-profile set` changes the mode until the next plug-in or restart, kept in the runtime directory.
-- **The shell's battery service** runs `nova-power-profile restore` at login and whenever the power policy changes sides, at a plug or an unplug (`Commons/PowerSource.qml`). That puts back performance plugged in and, unplugged, the mode chosen since the unplug, or power-saver. On the P1 Gen 4i the side is the one `nova-power` applied (`/run/nova-power.source`), so a USB-C charger leaves the battery's modes in force while it charges (fact 59).
+- **The shell's battery service** runs `nova-power-profile restore` at login and whenever the power policy changes sides, at a plug or an unplug (`Commons/PowerSource.qml`). That puts back performance plugged in (balanced where power-profiles-daemon has no performance) and, unplugged, the mode chosen since the unplug, or power-saver; then the modes are read again for whatever shows them (`Commons/PowerModes.qml`). On the P1 Gen 4i the side is the one `nova-power` applied (`/run/nova-power.source`), so a USB-C charger leaves the battery's modes in force while it charges (fact 59).
 - **The governor never sets one.** On the P1 Gen 4i it reads it, as how high to climb on battery.
 
 ### The governor
@@ -474,7 +474,7 @@ Chrome and VS Code are built on the machine from their AUR recipes, which downlo
 
 qmllint-clean. Logic lives in singletons that can be tested against fixtures.
 
-A fact that more than one place shows is worked out in one file, which every one of them reads, so that the bar, a panel, the menu and Settings cannot give two answers: a power mode's name and icon (`Commons/PowerMode.js`, in Settings and the menu; the bar's battery panel and Battery Life still to move onto it); the Wi-Fi networks listed, their order, their bars and what a row says while it is joined or when that fails, in the bar's Wi-Fi menu and on Settings' Wi-Fi page (`Commons/Wifi.js`); how long the computer waits before the screensaver and the lock, which the idle service goes by and Settings → Lock Screen shows (`Commons/IdleTimes.js`); the mobile data used this month, on the bar's card and in Settings (`Commons/DataUsage.qml`). `tests/unit/shell/single-source.bats` finds, by its text, a place that works one out again by itself.
+A fact that more than one place shows is worked out in one file, which every one of them reads, so that the bar, a panel, the menu and Settings cannot give two answers: a power mode's name and icon (`Commons/PowerMode.js`, in Settings, the menu, the bar's battery panel and Battery Life); the power modes on offer and the one in use, read and set once for the bar's battery panel, Battery Life and Settings → Performance, a mode chosen in one shown in all at once (`Commons/PowerModes.qml`); the Wi-Fi networks listed, their order, their bars and what a row says while it is joined or when that fails, in the bar's Wi-Fi menu and on Settings' Wi-Fi page (`Commons/Wifi.js`); how long the computer waits before the screensaver and the lock, which the idle service goes by and Settings → Lock Screen shows (`Commons/IdleTimes.js`); the mobile data used this month, on the bar's card and in Settings (`Commons/DataUsage.qml`). `tests/unit/shell/single-source.bats` finds, by its text, a place that works one out again by itself.
 
 Three traps that load without an error and draw nothing:
 

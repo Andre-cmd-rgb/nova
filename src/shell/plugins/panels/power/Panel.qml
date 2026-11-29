@@ -5,12 +5,14 @@ import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
 import "Model.js" as Model
+import "../../../Commons/PowerMode.js" as PowerMode
 
 // The battery on the bar: its charge as an icon, and the percentage beside it
 // once a right click (or `nova-shell nova.power togglePercentage`) asks for
 // it. A click opens the panel: the charge, a bar of it, the figures
-// nova-battery-info gives, and the power modes nova-power-profile offers,
-// picked with the pointer or the keys. With no battery there is no widget.
+// nova-battery-info gives, and the power modes on offer (Commons.PowerModes,
+// as Battery Life and Settings have them, named by PowerMode.js), picked
+// with the pointer or the keys. With no battery there is no widget.
 Panel {
   id: power
   widgetId: "nova.power"
@@ -24,9 +26,6 @@ Panel {
   readonly property var device: UPower.displayDevice
   readonly property bool present: !!(device && device.isPresent)
   readonly property bool unplugged: present && UPower.onBattery
-  // The battery's power modes are offered while its policy holds, which on a
-  // P1 a USB-C charger leaves it (Commons.PowerSource).
-  readonly property bool modesOffered: present && Commons.PowerSource.battery
   // The charge as every widget shows it, 0 to 1 (Charge.qml).
   readonly property real level: Commons.Charge.level
   // UPower's state in the rules' words.
@@ -56,14 +55,22 @@ Panel {
   // ------------------------------------------------- the figures and modes
 
   // What nova-battery-info printed last, by field; the modes, and the one
-  // in use.
+  // in use, which Commons.PowerModes reads for every screen's panel, Battery
+  // Life and Settings alike while one of them holds it, as this does while it
+  // is open. Plugged in there are none to choose: the modes are the
+  // battery's, which on a P1 a USB-C charger leaves it (Commons.PowerSource).
   property var facts: ({})
-  property var modes: []
-  property string liveMode: ""
+  readonly property var modes: present ? Commons.PowerModes.names : []
+  readonly property string liveMode: Commons.PowerModes.active
   readonly property var figures: Model.figures(facts, flow, unplugged)
   // The mode the keys are on, shown once a key or the pointer moves it.
   property int cursor: 0
   property bool cursorShown: false
+
+  ServiceHold {
+    service: power.opened ? Commons.PowerModes : null
+    holder: power
+  }
 
   // Without a battery there is nothing to open. Each opening reads both
   // again and puts the cursor, hidden, on the mode in use.
@@ -78,7 +85,7 @@ Panel {
   function refresh() {
     if (!present) return
     battery.ask()
-    profiles.ask()
+    Commons.PowerModes.refresh()
   }
 
   // An answer that comes back empty, as one can around plugging in, keeps
@@ -88,23 +95,14 @@ Panel {
     if (Object.keys(read).length > 0) facts = read
   }
 
-  // Until it is shown, the cursor waits on the mode in use. Plugged in
-  // there are none to choose (nova-power-profile list offers nothing then),
-  // and an answer asked for on battery that lands after the plug is put
-  // away with them; on battery, an empty answer keeps what is shown.
-  function takeModes(text) {
-    if (!modesOffered) {
-      modes = []
-      liveMode = ""
-      return
-    }
-    const read = Model.modes(text)
-    if (read.names.length === 0) return
-    modes = read.names
-    liveMode = read.active
+  // Until it is shown, the cursor waits on the mode in use.
+  function follow() {
     const live = modes.indexOf(liveMode)
     cursor = opened && !cursorShown && live >= 0 ? live : Model.within(cursor, modes.length)
   }
+
+  onModesChanged: follow()
+  onLiveModeChanged: follow()
 
   // The first move only shows the cursor; the next ones step it, either way.
   function nudge(dx, dy) {
@@ -118,19 +116,15 @@ Panel {
   }
 
   function useMode(name) {
-    if (name && !switcher.running) switcher.exec(["nova-power-profile", "set", name])
+    Commons.PowerModes.set(name)
   }
 
   onPresentChanged: if (!present) close()
 
-  // The battery service puts back the mode kept for the new power source;
-  // it is read a moment after the plug comes or goes, once it has landed.
-  // The plug takes the battery's modes away at once.
+  // The battery's figures are read a moment after the plug comes or goes,
+  // once it has landed. The modes follow by themselves: the battery service
+  // has them read once it has put back the mode for the new power source.
   onUnpluggedChanged: if (opened) settle.restart()
-  onModesOfferedChanged: {
-    if (!modesOffered) takeModes("")
-    if (opened) settle.restart()
-  }
 
   Timer { id: settle; interval: 600; onTriggered: power.refresh() }
   Timer { interval: 5000; running: power.opened; repeat: true; onTriggered: power.refresh() }
@@ -141,16 +135,6 @@ Panel {
     onAnswered: text => power.takeFacts(text)
   }
 
-  Reader {
-    id: profiles
-    command: ["nova-power-profile", "list", "--active-state"]
-    onAnswered: text => power.takeModes(text)
-  }
-
-  Process {
-    id: switcher
-    onExited: power.refresh()
-  }
 
   // ---------------------------------------------------------------- the bar
 
@@ -301,9 +285,9 @@ Panel {
                 required property int index
 
                 width: (choices.width - choices.spacing * (power.modes.length - 1)) / power.modes.length
-                iconText: Model.modeIcon(modelData)
+                iconText: PowerMode.icon(modelData)
                 iconSize: Style.font.title
-                text: modelData.charAt(0).toUpperCase() + modelData.slice(1)
+                text: PowerMode.name(modelData)
                 fontSize: Style.font.bodySmall
                 foreground: power.ink
                 fontFamily: power.bar.fontFamily

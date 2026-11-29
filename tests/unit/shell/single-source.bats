@@ -31,14 +31,24 @@ code_holders() {
 
 @test "a power mode is named, and given its icon, by Commons/PowerMode.js alone" {
   # power-profiles-daemon's name for a mode, as a string to compare with or
-  # look up: a place that turns it into words or an icon of its own.
-  waiting=(
-    plugins/batterylife/BarWidget.qml # its own words ("Saver") and icons; the battery's time left is being redone there
-    plugins/panels/power/Model.js     # the bar's battery panel's icons, its words beside them; likewise
-  )
-  run holders '"power-saver"' Commons/PowerMode.js
+  # look up: a place that turns it into words or an icon of its own. The bar's
+  # battery panel said "Power-saver" and Battery Life "Saver". A comment that
+  # quotes one (the menu's search) names nothing.
+  run code_holders '"power-saver"' Commons/PowerMode.js
   [ "$status" -eq 0 ]
-  diff <(printf '%s\n' "$output") <(printf '%s\n' "${waiting[@]}" | LC_ALL=C sort)
+  [ "$output" = "" ]
+}
+
+@test "the power modes on offer are read, and set, by Commons/PowerModes.qml alone" {
+  # The bar's battery panel, Battery Life and Settings each read the list
+  # (nova-power-profile list --active-state) and parsed it their own way, and
+  # set a mode themselves: a mode chosen in one showed in another only at its
+  # next read. Nova's own scripts take no copy either.
+  run code_holders 'nova-power-profile", "(list|set)"|active-state' Commons/PowerModes.qml
+  [ "$status" -eq 0 ]
+  [ "$output" = "" ]
+  run grep -rl -- '--active-state' "$REPO_ROOT/src/cli" "$REPO_ROOT/data" "$REPO_ROOT/installer"
+  [ "$output" = "$REPO_ROOT/src/cli/bin/nova-power-profile" ]
 }
 
 @test "the check finds a place naming a mode itself" {
@@ -48,7 +58,8 @@ code_holders() {
   printf 'Text { text: mode === "power-saver" ? "Saver" : mode }\n' >"$SCRATCH/shell/plugins/a/View.qml"
   printf 'Text { text: PowerMode.name(mode) }\n' >"$SCRATCH/shell/plugins/a/Good.qml"
   shell=$SCRATCH/shell
-  run holders '"power-saver"' Commons/PowerMode.js
+  printf '// "power-saver" finds Power Saver\n' >"$SCRATCH/shell/plugins/a/Said.js"
+  run code_holders '"power-saver"' Commons/PowerMode.js
   teardown_scratch
   [ "$output" = "plugins/a/View.qml" ]
 }

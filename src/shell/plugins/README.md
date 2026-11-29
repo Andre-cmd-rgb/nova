@@ -189,7 +189,9 @@ linked from their names.
 
 Three have to do with the battery: Battery is the service behind the warning
 and the power mode, Power the bar's button and panel, and Battery Life the
-record of how long a charge lasts.
+record of how long a charge lasts. The power modes the last two offer, and
+Settings → Performance, are `Commons/PowerModes.qml`'s, read once for all
+three while one of them is open.
 
 ## Notes on some plugins
 

@@ -102,16 +102,17 @@ battery_json() {
       lid: $lid, powerButton: $powerButton, hibernate: $hibernate}'
 }
 
-# Performance's page: the power modes, gpu (when the discrete GPU is on: auto
-# or off, or empty where Nova cannot switch it) and the CPU's undervolt.
+# Performance's page: gpu (when the discrete GPU is on: auto or off, or empty
+# where Nova cannot switch it) and the CPU's undervolt. Its power modes are
+# the shell's to read (Commons/PowerModes.qml), as the bar's battery panel
+# and Battery Life show them.
 performance_json() {
   local gpu
   gpu=$(quiet nova-power-gpu mode)
   [[ $gpu == auto || $gpu == off ]] || gpu=''
   jq -nc --arg gpu "$gpu" \
-    --argjson profiles "$(quiet nova-power-profile list --active-state | jq -Rc 'split("\t") | {name: .[0], active: (.[1] == "1")}' | jq -sc .)" \
     --argjson undervolt "$(json_or null nova-power-undervolt status --json)" \
-    '{profiles: $profiles, gpu: $gpu, undervolt: $undervolt}'
+    '{gpu: $gpu, undervolt: $undervolt}'
 }
 
 # The radios this computer has, by rfkill type (wlan, bluetooth, wwan), switched

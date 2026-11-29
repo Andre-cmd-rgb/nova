@@ -1,0 +1,17 @@
+#!/bin/sh
+# nova-power-profile as PowerModes asks it: each call noted in
+# $HOME/stub-calls, as `record` notes one, after the seconds in
+# $HOME/power-modes-delay, none without it. `list` prints $HOME/power-modes,
+# three modes with balanced in use without it; `set` marks the mode in use
+# there.
+printf 'nova-power-profile %s\n' "$*" >>"$HOME/stub-calls"
+sleep "$(cat "$HOME/power-modes-delay" 2>/dev/null || echo 0)"
+modes=$HOME/power-modes
+[ -e "$modes" ] || printf 'power-saver\t0\nbalanced\t1\nperformance\t0\n' >"$modes"
+case $1 in
+  list) cat "$modes" ;;
+  set) sed "s/\t.*//" "$modes" | while read -r mode; do
+      if [ "$mode" = "$2" ]; then printf '%s\t1\n' "$mode"; else printf '%s\t0\n' "$mode"; fi
+    done >"$modes.new" && mv "$modes.new" "$modes" ;;
+esac
+exit 0

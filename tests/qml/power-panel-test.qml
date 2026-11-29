@@ -4,6 +4,7 @@
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import qs.Commons
 import "plugins/panels/power"
 
 // The power panel, the real Panel.qml on a fake bar. With no system bus there
@@ -106,12 +107,10 @@ ShellRoot {
     check("no battery: the percentage setting still toggles", panel.settings.showPercentage, true)
     calls.reload()
     check("no battery: neither the battery nor the modes were read", calls.text(), "")
-    // Not on battery, the modes are none, even from an answer asked for on
-    // battery that lands after the plug, and any shown go.
-    panel.modes = ["power-saver", "balanced"]
-    panel.liveMode = "balanced"
-    panel.takeModes("power-saver\t0\nbalanced\t1\n")
-    check("not on battery: no modes to choose", [panel.modes, panel.liveMode], [[], ""])
+    // Not on battery the shared modes are none, even from an answer asked
+    // for on battery that lands after the plug.
+    PowerModes.take("power-saver\t0\nbalanced\t1\n")
+    check("not on battery: no modes to choose", [panel.modes, panel.liveMode, PowerModes.names], [[], "", []])
     finish()
   }
 }

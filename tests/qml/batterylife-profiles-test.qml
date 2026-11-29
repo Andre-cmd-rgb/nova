@@ -4,12 +4,14 @@
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import qs.Commons
 
-// Battery Life's power profiles: the plugin's service, the real Service.qml,
-// reads none while nothing holds it, then once for both copies of the real
-// BarWidget.qml, as on two screens, which hold it; a profile chosen on either
-// is set once, and read once after. Then the live draw, held by the entries
-// that have it on and shown by them alone.
+// Battery Life's power modes, the shell's (Commons/PowerModes.qml), with two
+// copies of the real BarWidget.qml, as on two screens, and the plugin's real
+// Service.qml: none read while no panel of theirs is open, then once for both
+// as one opens, on battery; a mode chosen on either shows on both at once, is
+// set once, and read once after. Then the live draw, held by the entries that
+// have it on and shown by them alone.
 // The service runs its helper beside its own file, so the test copies both
 // files into the scratch home, next to a stub that only notes its calls.
 ShellRoot {
@@ -151,7 +153,29 @@ ShellRoot {
       return finish()
     }
     copies = [made.createObject(stage, { bar: fakeBar }), made.createObject(stage, { bar: fakeBar })]
-    when(() => copies.every(copy => copy.activeProfile === "balanced"), "both copies show the profiles", read)
+    closed.start()
+  }
+
+  // Given time, a read for the entries on the bar would have come.
+  Timer {
+    id: closed
+    interval: 500
+    onTriggered: {
+      test.check("on the bar, no panel open: no read", test.calls(), [])
+      writer.running = true
+    }
+  }
+
+  // On battery by the power policy's word, which the modes are for.
+  Process {
+    id: writer
+    command: ["sh", "-c", "printf 'battery\\n' >\"$1\"", "sh", Quickshell.env("NOVA_POWER_SOURCE")]
+    onExited: test.when(() => PowerSource.battery, "on battery", test.openOne)
+  }
+
+  function openOne() {
+    copies[0].opened = true
+    when(() => copies.every(copy => copy.activeProfile === "balanced"), "both copies show the modes", read)
   }
 
   function read() {
@@ -169,14 +193,17 @@ ShellRoot {
 
   function readOnce() {
     check("read once for both", calls(), ["nova-power-profile list --active-state"])
-    check("the profiles, on both", copies.map(copy => copy.profiles),
+    check("the modes, on both", copies.map(copy => copy.profiles),
       [["power-saver", "balanced", "performance"], ["power-saver", "balanced", "performance"]])
     copies[1].setProfile("performance")
-    when(() => calls().length === 3, "a profile chosen is set, and read after", chosen)
+    check("a mode chosen on one shows on both at once", copies.map(copy => copy.activeProfile), ["performance", "performance"])
+    when(() => calls().length === 3, "a mode chosen is set, and read after", chosen)
   }
 
   function chosen() {
     check("set once, and read once after", calls().slice(1), ["nova-power-profile set performance", "nova-power-profile list --active-state"])
+    copies[0].opened = false
+    check("its panel closed, the modes are held by none", PowerModes.holds, 0)
     live()
   }
 

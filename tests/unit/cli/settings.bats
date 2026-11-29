@@ -154,11 +154,13 @@ state() { nova-settings state | jq -c "$1"; }
   [ "$(state .battery.cycles)" = '[586]' ]
 }
 
-@test "state: the power modes, GPU mode and undervolt, on Performance, battery or not" {
+# The power modes are the shell's to read, once for Settings, the bar's
+# battery panel and Battery Life (Commons/PowerModes.qml): not here.
+@test "state: the GPU mode and undervolt, on Performance, battery or not, and no power modes of its own" {
   stub nova-power-profile 'printf "power-saver\t0\nbalanced\t1\n"'
   stub nova-power-gpu '[[ $* == mode ]] && echo off'
   stub nova-power-undervolt '[[ $* == "status --json" ]] && echo "{\"core\":-80,\"cache\":-70,\"state\":\"applied\",\"reason\":null,\"intel\":true}"'
-  [ "$(state .performance)" = '{"profiles":[{"name":"power-saver","active":false},{"name":"balanced","active":true}],"gpu":"off","undervolt":{"core":-80,"cache":-70,"state":"applied","reason":null,"intel":true}}' ]
+  [ "$(state .performance)" = '{"gpu":"off","undervolt":{"core":-80,"cache":-70,"state":"applied","reason":null,"intel":true}}' ]
 }
 
 @test "state: no undervolt where its tool cannot answer" {

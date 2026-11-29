@@ -1,0 +1,117 @@
+pragma Singleton
+import QtQuick
+import Quickshell.Io
+import qs.Commons
+import "PowerMode.js" as PowerMode
+
+// The power modes on offer and the one in use, as the bar's battery panel,
+// Battery Life and Settings → Performance show them: read here alone, once
+// for them all, from `nova-power-profile list --active-state`
+// (PowerMode.list), and set here alone, through `nova-power-profile set`. Each
+// read them itself before, and parsed them its own way.
+//
+// Read only while something that shows them holds this (hold and release, or
+// a ServiceHold): at the first hold, when one of them asks (refresh: as it
+// opens, on its clock), after the battery service has put the mode back for
+// a new power source, and after a mode is set. A mode chosen shows as chosen
+// at once, in every place, and an answer read before it was set does not
+// take it back; asked to set another while one is set, the last asked for
+// is set after it.
+//
+// Each is named, and given its icon, by PowerMode.js, which name() and
+// icon() hand on to a plugin that cannot import it beside its own file.
+//
+// The modes are the battery's (nova-power-profile offers none plugged in):
+// none while the power policy is the plugged-in one (PowerSource), from the
+// moment it changes sides; on battery an answer of none, as one can be around
+// a plug or while power-profiles-daemon starts again, keeps what is shown.
+QtObject {
+  id: modes
+
+  // power-profiles-daemon's names, in its order, and the one in use.
+  property var names: []
+  property string active: ""
+  // Whether an answer has come since the first hold: until then, what is
+  // offered is not known (Settings offers its Performance page meanwhile).
+  property bool known: false
+
+  property int holds: 0
+
+  function name(mode) { return PowerMode.name(mode) }
+  function icon(mode) { return PowerMode.icon(mode) }
+
+  function hold(holder) {
+    if (holds++ === 0) refresh()
+  }
+
+  function release(holder) {
+    if (holds > 0) holds--
+  }
+
+  readonly property bool offered: PowerSource.battery
+  onOfferedChanged: if (!offered) {
+    names = []
+    active = ""
+  }
+
+  // Asked while a read runs, it reads once more after it: the one running
+  // may have begun before what it is asked for.
+  property bool askedAgain: false
+
+  function refresh() {
+    if (holds === 0) return
+    if (reader.running) askedAgain = true
+    else reader.running = true
+  }
+
+  function take(text) {
+    known = true
+    if (!offered) {
+      names = []
+      active = ""
+      return
+    }
+    var read = PowerMode.list(text)
+    if (read.names.length === 0) return
+    names = read.names
+    if (!setting) active = read.active
+  }
+
+  property Process reader: Process {
+    command: ["nova-power-profile", "list", "--active-state"]
+    stdout: StdioCollector {
+      waitForEnd: true
+      onStreamFinished: modes.take(text)
+    }
+    onExited: {
+      modes.known = true
+      if (!modes.askedAgain) return
+      modes.askedAgain = false
+      Qt.callLater(modes.refresh)
+    }
+  }
+
+  // The mode asked for and not set yet, and whether one is being set.
+  property string wanted: ""
+  readonly property bool setting: setter.running || wanted !== ""
+
+  function set(name) {
+    if (!name) return
+    wanted = String(name)
+    active = wanted
+    if (!setter.running) next()
+  }
+
+  function next() {
+    setter.command = ["nova-power-profile", "set", wanted]
+    wanted = ""
+    setter.running = true
+  }
+
+  property Process setter: Process {
+    onExited: {
+      if (modes.wanted !== "") modes.next()
+      else modes.refresh()
+    }
+  }
+}

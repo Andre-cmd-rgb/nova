@@ -2,9 +2,9 @@
 
 // The power panel's rules, apart from its items: what the battery is doing,
 // in one word, and what the panel shows for it (the icon, the line under
-// "Battery", the four figures); and what nova-battery-info --shell and
-// nova-power-profile list --active-state print. UPower's state comes in as
-// a word as well: "charging", "full", "pending", or "" for any other.
+// "Battery", the four figures); and what nova-battery-info --shell prints.
+// UPower's state comes in as a word as well: "charging", "full", "pending",
+// or "" for any other.
 
 // A battery in tenths, from empty to full, with a bolt and without.
 var TENTHS = {
@@ -86,28 +86,6 @@ function fields(text) {
     if (tab > 0) read[line.slice(0, tab)] = line.slice(tab + 1).trim()
   })
   return read
-}
-
-// nova-power-profile list --active-state: a mode, a tab, and 1 on the one in
-// use, a line each.
-function modes(text) {
-  var read = { names: [], active: "" }
-  String(text || "").split("\n").forEach(function(line) {
-    var cells = line.trim().split("\t")
-    if (cells[0] === "") return
-    read.names.push(cells[0])
-    if (cells[1] === "1") read.active = cells[0]
-  })
-  return read
-}
-
-function modeIcon(name) {
-  switch (name) {
-  case "power-saver": return "󰌪"
-  case "balanced": return "󰊚"
-  case "performance": return "󰓅"
-  }
-  return "󰂄"
 }
 
 // <index> kept among <count> entries; 0 with none.

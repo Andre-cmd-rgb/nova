@@ -38,9 +38,9 @@ Panel {
   readonly property var sampler: service
     || (bar && bar.shell && typeof bar.shell.serviceFor === "function" ? bar.shell.serviceFor(pluginId) : null)
 
-  // The service reads the record after a sample, and the power profiles,
-  // only while something shows them: this holds it while the entry is on the
-  // bar, from the start or from when the service comes.
+  // The service reads the record after a sample only while something shows
+  // it: this holds it while the entry is on the bar, from the start or from
+  // when the service comes.
   ServiceHold {
     service: battery.indicator ? battery.sampler : null
     holder: battery
@@ -124,30 +124,24 @@ Panel {
   // watts apart on this machine, and one number for both says neither.
   readonly property int atRate: Number(now.atRateSeconds || 0)
 
-  // The power profiles and the one in force, which the service reads once
-  // for every screen.
-  readonly property var profiles: sampler && sampler.profiles !== undefined ? sampler.profiles : []
-  readonly property string activeProfile: sampler && sampler.activeProfile !== undefined ? sampler.activeProfile : ""
+  // The power modes on offer and the one in use, Commons.PowerModes's, read
+  // once for every screen's entry, the bar's battery panel and Settings
+  // alike while one of them holds it, as this does while its panel is open;
+  // each named by it. None plugged in: they are the battery's.
+  readonly property var profiles: Commons.PowerModes.names
+  readonly property string activeProfile: Commons.PowerModes.active
 
-  function profileIcon(name) {
-    if (name === "power-saver") return "󰌪"
-    if (name === "balanced") return "󰊚"
-    if (name === "performance") return "󰓅"
-    return "󰂄"
-  }
-
-  function profileLabel(name) {
-    var text = String(name || "")
-    if (text === "power-saver") return "Saver"
-    return text.charAt(0).toUpperCase() + text.slice(1)
+  ServiceHold {
+    service: battery.opened ? Commons.PowerModes : null
+    holder: battery
   }
 
   function setProfile(name) {
-    if (sampler && typeof sampler.setProfile === "function") sampler.setProfile(name)
+    Commons.PowerModes.set(name)
   }
 
   function loadProfiles() {
-    if (sampler && typeof sampler.loadProfiles === "function") sampler.loadProfiles()
+    Commons.PowerModes.refresh()
   }
 
   readonly property string fontFamily: bar ? bar.fontFamily : Style.font.family
@@ -542,9 +536,9 @@ Panel {
             Button {
               required property var modelData
               width: profileRow.cellWidth
-              iconText: battery.profileIcon(String(modelData))
+              iconText: Commons.PowerModes.icon(String(modelData))
               iconSize: Style.font.body
-              text: battery.profileLabel(modelData)
+              text: Commons.PowerModes.name(modelData)
               fontSize: Style.font.caption
               foreground: battery.ink
               fontFamily: battery.fontFamily
