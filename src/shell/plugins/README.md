@@ -220,7 +220,7 @@ picks with hyprpicker and slurp, as it does when the shell does not answer.
 
 ### Image picker
 
-`nova theme` opens it with the `image-selector` IPC target, whose `open` takes
+`nova theme` opens it with the `image-picker` IPC target, whose `open` takes
 the request as seven words: the folders to list when there are no rows (`nova
 theme` sends ""), the rows (a line per image, its path and its thumbnail's
 apart by a tab, the lot in base64 to cross the command line), the image to

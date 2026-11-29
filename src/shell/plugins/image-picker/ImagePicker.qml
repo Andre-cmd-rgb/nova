@@ -9,7 +9,7 @@ import "ImagePickerModel.js" as Model
 // The image picker: the images side by side as slanted slices (Slice.qml),
 // the chosen one open in the middle, for nova-theme's backgrounds and
 // themes or any folder of pictures. A request comes through the shell's
-// image-selector IPC target or a summon: the images as rows (a path and its
+// image-picker IPC target or a summon: the images as rows (a path and its
 // thumbnail's) or the folders to list, the image to start on, and two
 // files. The choice is written to the answer file, then the done file is
 // made, which is what the one asking waits for; a request dismissed or
@@ -21,11 +21,9 @@ Item {
 
   // Where its images come from, which to start on, where the answer goes.
   // A request with no done file has no one waiting on it.
-  property string dirs: Quickshell.env("NOVA_IMAGE_SELECTOR_DIRS") || Quickshell.env("NOVA_IMAGE_SELECTOR_DIR")
-    || Quickshell.env("NOVA_STOCK_BACKGROUNDS_DIR")
-    || Commons.Color.stateHome + "/nova/current/theme/backgrounds"
-  property string startOn: Quickshell.env("NOVA_IMAGE_SELECTOR_SELECTED")
-  property string answerFile: Quickshell.env("NOVA_IMAGE_SELECTOR_SELECTION_FILE") || Quickshell.env("NOVA_BACKGROUND_SELECTION_FILE")
+  property string dirs: Commons.Color.stateHome + "/nova/current/theme/backgrounds"
+  property string startOn: ""
+  property string answerFile: ""
   property string doneFile: ""
   property bool waiting: false
   property bool showLabels: false
@@ -310,7 +308,7 @@ Item {
     visible: selector.opened
     anchors { top: true; bottom: true; left: true; right: true }
     color: "transparent"
-    WlrLayershell.namespace: "nova-image-selector"
+    WlrLayershell.namespace: "nova-image-picker"
     WlrLayershell.layer: WlrLayer.Overlay
     WlrLayershell.keyboardFocus: selector.opened && selector.loaded ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
     exclusionMode: ExclusionMode.Ignore

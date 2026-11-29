@@ -96,7 +96,7 @@ shell's services with `bar.shell.serviceFor(id)`.
 ## IPC
 
 The shell answers two IPC targets of its own: `shell`, below, and
-`image-selector`, whose `open` is how `nova theme` opens the image picker.
+`image-picker`, whose `open` is how `nova theme` opens the image picker.
 Plugins add theirs, such as the bar's `bar`.
 [`nova-shell`](../cli/bin/nova-shell) passes a call on to the shell that is
 running, and never starts one; `nova bar` and `nova menu` are made of these

@@ -68,7 +68,7 @@ pub fn pick(
 
     let flag = |on: bool| if on { "true" } else { "false" };
     let opened = Command::new("nova-shell")
-        .args(["image-selector", "open", ""])
+        .args(["image-picker", "open", ""])
         .arg(base64(rows.join("\n").as_bytes()))
         .arg(selected.unwrap_or(Path::new("")))
         .args([&request.selection, &request.done])

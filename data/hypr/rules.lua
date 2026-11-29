@@ -40,7 +40,7 @@ nova.window("localsend", { size = { 1100, 700 } })
 hl.layer_rule({ match = { namespace = "nova-bar" }, no_anim = true, animation = "none" })
 hl.layer_rule({ match = { namespace = "nova-bar-shade" }, no_anim = true, animation = "none" })
 hl.layer_rule({
-  match = { namespace = "^(nova-menu|nova-image-selector|nova-emojis|nova-clipboard|nova-keyboard-panel)$" },
+  match = { namespace = "^(nova-menu|nova-image-picker|nova-emojis|nova-clipboard|nova-keyboard-panel)$" },
   no_anim = true,
   animation = "none",
 })

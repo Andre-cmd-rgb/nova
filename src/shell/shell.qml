@@ -21,7 +21,7 @@ import "services/Layout.js" as Layout
 //
 // and the bar. This file wires them together, and holds what the plugins
 // reach of the shell (they are handed it as `shell`) and the IPC targets
-// "shell" and "image-selector".
+// "shell" and "image-picker".
 ShellRoot {
   id: nova
 
@@ -171,7 +171,7 @@ ShellRoot {
   // words, the rows in base64, so that their tabs and newlines survive the
   // command line.
   IpcHandler {
-    target: "image-selector"
+    target: "image-picker"
 
     function open(imageDirs: string, rowsBase64: string, selectedImage: string, selectionFile: string, doneFile: string, showLabels: string, filterable: string): string {
       var imageRows = Util.decodeBase64(rowsBase64)
