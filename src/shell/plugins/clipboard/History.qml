@@ -19,16 +19,22 @@ Item {
   // The file was read again, or a copy came in.
   signal updated()
 
-  // The text this history last wrote to its file, forgotten as soon as the
-  // next read matches it or reads something else. The file's change comes
-  // back to the FileView, which reads it again: that text is not parsed a
-  // second time (300 entries, and the picker's rows rebuilt, at every copy).
-  // Compact, as nothing reads the file by eye: jq reads it for the paste
-  // helpers.
+  // What this history wrote to its file and has not read back yet, oldest
+  // first, and the last of it. Each change to the file comes back to the
+  // FileView, which reads it again: a text of its own is not parsed a second
+  // time (300 entries, and the picker's rows rebuilt, at every copy). Copies
+  // close together write the file more than once, and a read may come back
+  // between two writes, or once more after the last: the earlier text is
+  // not taken for a change from elsewhere (it would put the history back a
+  // copy or two, and the next save would lose them), nor the last read
+  // twice. Both are forgotten when a read finds something else. Compact, as
+  // nothing reads the file by eye: jq reads it for the paste helpers.
+  property var unread: []
   property string written: ""
 
   function save() {
     written = JSON.stringify(entries.slice(0, limit)) + "\n"
+    unread = unread.slice(-7).concat([written])
     file.setText(written)
     pruneSoon.restart()
   }
@@ -66,11 +72,17 @@ Item {
     printErrors: false
     onLoaded: {
       const text = file.text()
-      const own = history.written !== "" && text === history.written
-      history.written = ""
-      if (!own) history.read(text)
+      const at = history.unread.indexOf(text)
+      if (at >= 0) {
+        history.unread = history.unread.slice(at + 1)
+      } else if (history.written === "" || text !== history.written) {
+        history.unread = []
+        history.written = ""
+        history.read(text)
+      }
     }
     onLoadFailed: {
+      history.unread = []
       history.written = ""
       history.read("[]")
     }
