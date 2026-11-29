@@ -1187,7 +1187,7 @@ learned_empty() {
   home=$(getent passwd "$uid" | cut -d: -f6) && [[ $home == /* ]] || return 0
   file=$ROOT$home/.local/state/nova-batterylife/empty
   [[ -f $file && ! -L $file && $(stat -c %u -- "$file" 2> /dev/null) == "$uid" ]] || return 0
-  value=$(timeout 2 head -c 4096 -- "$file" 2> /dev/null | awk -F'\t' '$1 == "empty" { print $2; exit }') || return 0
+  value=$(timeout 2 head -c 4096 -- "$file" 2> /dev/null | awk -F'\t' '$1 == "empty" && !seen { print $2; seen = 1 }') || return 0
   [[ $value =~ ^[0-9]+([.][0-9]+)?$ ]] && awk -v e="$value" 'BEGIN { exit !(e > 0 && e <= 25) }' || return 0
   echo "$value"
 }
