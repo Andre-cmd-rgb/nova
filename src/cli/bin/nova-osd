@@ -20,7 +20,7 @@ while (($#)); do
       ;;
     *)
       echo "nova-osd: unknown option $1" >&2
-      exit 1
+      exit 2
       ;;
   esac
   # An option without its value is the end, a failed one.

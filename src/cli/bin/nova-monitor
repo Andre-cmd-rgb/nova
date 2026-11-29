@@ -319,7 +319,10 @@ main() {
     reset) cmd_reset "${@:2}" ;;
     remember) cmd_remember "${@:2}" ;;
     -h | --help | help) help ;;
-    *) die "no command '$1'; try nova monitor --help" ;;
+    *)
+      echo "nova-monitor: no command '$1'; try nova monitor --help" >&2
+      exit 2
+      ;;
   esac
 }
 

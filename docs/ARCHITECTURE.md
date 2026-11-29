@@ -477,7 +477,7 @@ Chrome and VS Code are built on the machine from their AUR recipes, which downlo
 - shellcheck-clean (`make lint`)
 - each helper does one thing
 - errors go to stderr with a non-zero exit, and begin with the program's own name (`nova-dns: ...`), as the Rust programs' do; the shell shows a command's stderr only through `Util.failureText`, which gives the last line without the name, as a sentence (`tests/unit/shell/failure-text.bats` fails on a view that reads it any other way)
-- a usage error says `Usage:` and how the program is run, on stderr, and exits 2; 1 is for a failure
+- a usage error, words the program does not take (one it does not know, one missing or one more, two that cannot go together), says `Usage:` and how it is run, or its name and what is wrong with the words, on stderr, and exits 2; 1 is for a failure, a value of the wrong form among them. `nova-update` alone keeps 1 for it, as its 2 is a declined update
 - `tests/unit/tools/scripts-alike.bats` checks the first line, the `set` line, the helper header, the error prefixes and the usage errors
 - no `sudo` inside helpers; privileged actions go through polkit (`pkexec`, or for the hibernate before a battery runs out, a root unit that a polkit rule lets the session start, and that checks for itself). The exceptions run in a terminal and say so: `nova power switch`, `nova apps install` (and the launcher's Uninstall) and `nova usb`
 - a heredoc's delimiter is quoted (`<<'EOF'`) unless its body must expand, and then the body holds no backticks, which would run ([P1 fact 14](hardware/thinkpad-p1-gen4i.md))

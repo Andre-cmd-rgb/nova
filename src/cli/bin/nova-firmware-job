@@ -58,7 +58,9 @@ case ${1:-} in
   *) echo 'Usage: nova-firmware-job check|install <device>...|status' >&2; exit 2 ;;
 esac
 
-action=${1:?}
+# run, from the unit above: the action after it.
+(($#)) || { echo 'Usage: nova-firmware-job run check|install <device>...' >&2; exit 2; }
+action=$1
 shift
 exec 9>"$runtime/firmware.lock"
 flock -n 9 || exit 1

@@ -39,6 +39,12 @@ fail() {
   exit 1
 }
 
+# Words it does not take: one it does not know, or one missing.
+usage_error() {
+  echo "nova-notification-send: $1" >&2
+  exit 2
+}
+
 app_name=nova-action
 glyph=''
 icon=''
@@ -92,7 +98,7 @@ take() {
     return 0
   fi
   setting_of "$name" || return 1
-  ((used == 1 || $# >= 2)) || fail "$name needs a value"
+  ((used == 1 || $# >= 2)) || usage_error "$name needs a value"
   case $setting in
     replaces) [[ $value =~ ^[0-9]+$ ]] || fail "$name takes a notification's id, not $value" ;;
     expire) [[ $value =~ ^-?[0-9]+$ ]] || fail "$name takes milliseconds, not $value" ;;
@@ -108,7 +114,7 @@ if (($#)) && [[ $1 == -- ]]; then
   # may be ""), whatever they say; then only --exec and its command.
   shift
   after_dashes=true
-  (($# >= 2)) || fail "-- takes the headline and the description, both"
+  (($# >= 2)) || usage_error "-- takes the headline and the description, both"
   headline=$1 description=$2
   shift 2
   # Then the command: a button's words or the buttons, and what a click runs.
@@ -120,7 +126,7 @@ if (($#)) && [[ $1 == -- ]]; then
         break
         ;;
       --button | --buttons)
-        (($# >= 2)) || fail "$1 needs a value"
+        (($# >= 2)) || usage_error "$1 needs a value"
         printf -v "${1#--}" '%s' "$2"
         shift 2
         ;;
@@ -129,13 +135,13 @@ if (($#)) && [[ $1 == -- ]]; then
         printf -v "${option#--}" '%s' "${1#*=}"
         shift
         ;;
-      *) fail "after -- and the text, only --button, --buttons and --exec: $1" ;;
+      *) usage_error "after -- and the text, only --button, --buttons and --exec: $1" ;;
     esac
   done
   set --
 elif (($# == 0)); then
   usage
-  exit 1
+  exit 2
 else
   headline=$1
   shift
@@ -160,7 +166,7 @@ while (($#)); do
   if ! take "$@"; then
     echo "nova-notification-send: $1 is no option, and the text is two words at most" >&2
     usage
-    exit 1
+    exit 2
   fi
   shift "$used"
 done

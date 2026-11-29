@@ -28,7 +28,7 @@ settings() { jq -cS "$1" "$HOME/.config/nova/shell.json"; }
 
 @test "the bar is always at the top: no verb moves it, and a change drops an edge an older file names" {
   run nova-bar position bottom
-  [ "$status" -eq 1 ]
+  [ "$status" -eq 2 ]
   echo '{"version":1,"bar":{"position":"left","transparent":false}}' >"$HOME/.config/nova/shell.json"
   nova-bar transparent true
   [ "$(settings '.bar | has("position")')" = false ]
@@ -191,13 +191,16 @@ shell setPluginEnabled nova.weather false' ]
 }
 
 @test "a placement that cannot be is refused before the shell is asked" {
-  for args in "put" "put nova.weather middle" "put nova.weather left --section right" \
-    "put nova.weather --before a --after b" "put nova.weather --from-index 1" \
-    "move nova.media left --index 0" "move nova.media --index -1" "set nova.clock" \
-    "set nova.clock format x --before a" "set nova.clock format {bad --json" "remove a b" "bogus"; do
+  # Words it does not take (one missing, one more, one it does not know, two
+  # that cannot go together) are a usage error, 2; a value of the wrong
+  # form, a failure, 1.
+  for each in "2 put" "1 put nova.weather middle" "2 put nova.weather left --section right" \
+    "2 put nova.weather --before a --after b" "2 put nova.weather --from-index 1" \
+    "2 move nova.media left --index 0" "1 move nova.media --index -1" "2 set nova.clock" \
+    "2 set nova.clock format x --before a" "1 set nova.clock format {bad --json" "2 remove a b" "2 bogus"; do
     # shellcheck disable=SC2086 # the words of each case
-    run nova-bar $args
-    [ "$status" -eq 1 ]
+    run nova-bar ${each#* }
+    [ "$status" -eq "${each%% *}" ]
   done
   [ ! -e "$CALLS" ]
 }

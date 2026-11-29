@@ -332,21 +332,27 @@ candidates() { # [on|off]
 
 main() {
   while (( $# )); do
+    # An option that takes a value, and none after it. A word it does not
+    # take exits 1, not 2 as elsewhere: its 2 is a declined update.
     case $1 in
-      --version)         want=${2:?--version needs a tag}; shift 2 ;;
+      --version | --release-file | --status | --only | --approve)
+        [[ -n ${2:-} ]] || die "$1 needs a value" ;;
+    esac
+    case $1 in
+      --version)         want=$2; shift 2 ;;
       --check)           do_check=1; shift ;;
       --dry-run)         dry=1; shift ;;
       --yes|-y)          assume_yes=1; shift ;;
       --allow-downgrade) downgrade=1; shift ;;
       --no-snapshot)     snapshot=0; shift ;;
-      --release-file)    release_file=${2:?--release-file needs a path}; shift 2 ;;
+      --release-file)    release_file=$2; shift 2 ;;
       --candidates)      candidates "${2:-}"; return ;;
       --check-boot)      check_boot=1; shift ;;
-      --status)          STATUS=${2:?--status needs a file}; assume_yes=1; shift 2 ;;
+      --status)          STATUS=$2; assume_yes=1; shift 2 ;;
       --apps-only)       apps_only=1; shift ;;
       --apps-install)    apps_install=1; shift ;;
-      --only)            only_app=${2:?--only needs an app}; apps_flags+=(--only "$only_app"); shift 2 ;;
-      --approve)         apps_flags+=(--approve "${2:?--approve needs app=commit}"); shift 2 ;;
+      --only)            only_app=$2; apps_flags+=(--only "$only_app"); shift 2 ;;
+      --approve)         apps_flags+=(--approve "$2"); shift 2 ;;
       -h|--help)         help; exit 0 ;;
       *) die "unknown argument: $1 (try --help)" ;;
     esac

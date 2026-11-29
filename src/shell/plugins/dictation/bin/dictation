@@ -275,7 +275,10 @@ main() {
   check) cmd_check ;;
   insert) cmd_insert "${@:2}" ;;
   -h | --help | help) usage ;;
-  *) die "unknown command: $1 — try: nova dictation --help" ;;
+  *)
+    echo "dictation: unknown command: $1 — try: nova dictation --help" >&2
+    exit 2
+    ;;
   esac
 }
 

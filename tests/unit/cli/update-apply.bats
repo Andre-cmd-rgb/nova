@@ -2423,6 +2423,18 @@ lists_read() {
   : >"$SYNC_DIR/core.db"
 }
 
+@test "an option that takes a value, given none, is a usage error, and nothing is done" {
+  local option
+  for option in --lock-fd --pre --package --tag --version --arch-date --nova-repo --from --battery-empty; do
+    run main "$option"
+    [ "$status" -eq 2 ]
+    [ "$output" = "nova-update-apply: $option needs a value" ]
+    run main --check-power "$option" ""
+    [ "$status" -eq 2 ]
+  done
+  [ ! -e "$SCRATCH/calls" ]
+}
+
 @test "--packages-only installs a copy of the built packages, which only root could change" {
   prepare_update
   lists_read

@@ -67,14 +67,14 @@ where() { # option...
       --from-section) a_section "$value" && from_section=$value ;;
       --from-index) an_index "$value" && from_index=$value ;;
       --before | --after)
-        [[ -n $value ]] || fail "$name needs a widget's id"
+        [[ -n $value ]] || usage_error "$name needs a widget's id"
         printf -v "${name#--}" '%s' "$value"
         ;;
-      *) fail "'$name' is no option here; nova bar --help lists them" ;;
+      *) usage_error "'$name' is no option here; nova bar --help lists them" ;;
     esac
     shift 2
   done
-  [[ -z $before || -z $after ]] || fail "--before and --after cannot both be given"
+  [[ -z $before || -z $after ]] || usage_error "--before and --after cannot both be given"
 }
 
 # A section written first, as in "move nova.media left", in $first; the options
@@ -101,7 +101,7 @@ where_json() {
 }
 
 defaults() {
-  (($# == 0)) || fail "defaults takes nothing more"
+  (($# == 0)) || usage_error "defaults takes nothing more"
   # One change to the file, which the shell's settings in memory cannot come
   # between.
   commit "$NORMALIZE | .bar = \$defaults[0].bar" --slurpfile defaults "$DEFAULTS_FILE"
@@ -110,7 +110,7 @@ defaults() {
 
 # Without a value, on or off: the menu reads it to tick its row.
 transparent() {
-  (($# <= 1)) || fail "transparent takes one value"
+  (($# <= 1)) || usage_error "transparent takes one value"
   case ${1:-} in
     '')
       in_effect | jq -r 'if ((.bar | objects | .transparent) // false) == true then "on" else "off" end'
@@ -157,13 +157,13 @@ put_on_bar() { # id where-json
 
 put() {
   local id=${1:-}
-  [[ -n $id ]] || fail "put needs a widget's id"
+  [[ -n $id ]] || usage_error "put needs a widget's id"
   shift
   section_first "$@"
   where "${options[@]}"
-  [[ -z $first || -z $to_section ]] || fail "the section is written first or given with --section, not both"
+  [[ -z $first || -z $to_section ]] || usage_error "the section is written first or given with --section, not both"
   to_section=${first:-$to_section}
-  [[ -z $from_section && -z $from_index ]] || fail "put takes no --from-section or --from-index"
+  [[ -z $from_section && -z $from_index ]] || usage_error "put takes no --from-section or --from-index"
 
   put_on_bar "$id" "$(where_json)" || return 0
   [[ $answer != unknown ]] || fail "$id is no widget the shell knows"
@@ -174,8 +174,8 @@ put() {
 
 remove() {
   local id=${1:-} answer
-  [[ -n $id ]] || fail "remove needs a widget's id"
-  (($# == 1)) || fail "remove takes a widget's id and nothing more"
+  [[ -n $id ]] || usage_error "remove needs a widget's id"
+  (($# == 1)) || usage_error "remove takes a widget's id and nothing more"
   answer=$(nova-shell shell setPluginEnabled "$id" false)
   [[ $answer == ok ]] || fail "$id could not be taken off the bar: $answer"
   echo "$id is off the bar"
@@ -183,14 +183,14 @@ remove() {
 
 move() {
   local id=${1:-} answer
-  [[ -n $id ]] || fail "move needs a widget's id"
+  [[ -n $id ]] || usage_error "move needs a widget's id"
   shift
   section_first "$@"
   where "${options[@]}"
   if [[ -n $first ]]; then
     # A section written first is the whole of where it goes.
     [[ -z $to_section$to_index$before$after ]] ||
-      fail "a section written first takes no --section, --index, --before or --after"
+      usage_error "a section written first takes no --section, --index, --before or --after"
     to_section=$first
   fi
   answer=$(nova-shell shell moveBarWidget "$id" "$(where_json)")
@@ -200,16 +200,16 @@ move() {
 
 set_option() {
   local id=${1:-} key=${2:-} value=${3:-} json=false value_json answer
-  [[ -n $id ]] || fail "set needs a widget's id"
-  [[ -n $key ]] || fail "set needs the option's name"
-  (($# >= 3)) || fail "set needs a value"
+  [[ -n $id ]] || usage_error "set needs a widget's id"
+  [[ -n $key ]] || usage_error "set needs the option's name"
+  (($# >= 3)) || usage_error "set needs a value"
   shift 3
   if [[ ${1:-} == --json ]]; then
     json=true
     shift
   fi
   where "$@"
-  [[ -z $before && -z $after ]] || fail "set takes no --before or --after"
+  [[ -z $before && -z $after ]] || usage_error "set takes no --before or --after"
   # shellcheck disable=SC2016 # jq's own variables
   if $json; then
     value_json=$(jq -cn --argjson value "$value" '$value') || fail "the value is no JSON: $value"
@@ -227,5 +227,5 @@ case $command in
   defaults | transparent | put | remove | move) "$command" "$@" ;;
   set) set_option "$@" ;;
   -h | --help | help | '') usage ;;
-  *) fail "'$command' is no command; nova bar --help lists them" ;;
+  *) usage_error "'$command' is no command; nova bar --help lists them" ;;
 esac

@@ -157,33 +157,115 @@ MESSAGE_UNSAID=(
   [ "${#wrong[@]}" -eq 0 ] || { printf '%s\n' "${wrong[@]}"; false; }
 }
 
-# A usage error says "Usage:" and how the program is run, on stderr, and
-# exits 2, as `nova` itself does; 1 is for a failure. In what Nova ships and
-# runs: tools/ and theme/ build it, and say theirs through their die. The
-# Rust programs say "Usage:" too.
+# A usage error, words a program does not take (one it does not know, one
+# missing or one more, two that cannot go together), says "Usage:" and how
+# the program is run, or its name and what is wrong with the words, on
+# stderr, and exits 2, as `nova` itself does; 1 is for a failure, a value of
+# the wrong form among them. In what Nova ships and runs: tools/ and theme/
+# build it, and say theirs through their die. usage-errors.awk says what it
+# sees, and how.
 USAGE_UNSAID=(
-  src/apps/bin/
-  src/cli/bin/nova-battery-low
-  src/shell/plugins/batterylife/bin/batterylife
+  src/cli/bin/nova-battery-low                  # reworked beside this check
+  src/cli/bin/nova-update                       # its 2 is a declined update, which Settings reads
+  src/shell/plugins/batterylife/bin/batterylife # reworked beside this check
 )
 
+usage_errors() { # file
+  awk -f "$BATS_TEST_DIRNAME/usage-errors.awk" "$1" "$1"
+}
+
 @test "every usage error says Usage: and exits 2" {
-  local file key skip line wrong=()
+  local file key skip line wrong=() checked=0
   while IFS= read -r file; do
     [[ $file == src/* || $file == data/* || $file == installer/* ]] || continue
     skip=0
-    for key in "${USAGE_UNSAID[@]}"; do [[ $file != "$key"* ]] || skip=1; done
+    for key in "${USAGE_UNSAID[@]}"; do [[ $file != "$key" ]] || skip=1; done
     ((skip == 0)) || continue
-    while IFS= read -r line; do wrong+=("$file:$line"); done < <(awk '
-      /^[[:space:]]*#/ { next }
-      /["\047]usage:/ { printf "%d: usage: in lower case\n", NR }
-      /Usage:/ && />&2/ { at = NR }
-      at && NR <= at + 3 && match($0, /(exit|return) [0-9]+/) {
-        code = substr($0, RSTART, RLENGTH)
-        if (code !~ / 2$/) printf "%d: %s after the Usage line\n", at, code
-        at = 0
-      }' "$REPO_ROOT/$file")
+    checked=$((checked + 1))
+    while IFS= read -r line; do wrong+=("$file:$line"); done < <(usage_errors "$REPO_ROOT/$file")
   done < <(scripts)
-  while IFS= read -r line; do wrong+=("$line: usage: in lower case"); done < <(git -C "$REPO_ROOT" grep -n -F '"usage:' -- '*.rs' | cut -d: -f1,2)
   [ "${#wrong[@]}" -eq 0 ] || { printf '%s\n' "${wrong[@]}"; false; }
+  [ "$checked" -ge 200 ]
+}
+
+@test "the usage check finds each form, and stops where a usage function ends" {
+  setup_scratch
+  cat >"$SCRATCH/forms" <<'EOF'
+#!/bin/bash
+help() {
+  cat <<'TEXT'
+usage: forms [command]
+TEXT
+}
+kind=${1:?usage: forms <kind>}
+file=${2:?}
+say() { # word
+  local word=${1:?a word}
+}
+usage() {
+  echo "Usage: forms [command]" >&2
+}
+quiet() {
+  echo "Usage: forms [command]"
+}
+case $kind in
+  a) usage >&2; exit 1 ;;
+  b) usage; exit 1 ;;
+  c)
+    echo "Usage: forms c <file>" >&2
+    exit 1
+    ;;
+  d) echo "forms: unknown option $2" >&2; exit 1 ;;
+  e) die "no command '$2'" ;;
+  f) echo "forms: $2 needs a value" >&2 ;;
+  g) echo "Usage: forms g" >&2; exit 2 ;;
+  h) usage; exit 2 ;;
+  i) quiet; exit 0 ;;
+  j) usage_error "unknown argument: $2" ;;
+esac
+usage_error() { echo "forms: $*" >&2; exit 2; }
+logind() {
+  return 1
+}
+EOF
+  cat >"$SCRATCH/kept" <<'EOF'
+#!/bin/bash
+usage() { echo "Usage: kept <unit>" >&2; }
+logind() {
+  [[ -n ${1:-} ]] || return 1
+}
+fail_usage() {
+  echo "Usage: $*" >&2
+  exit 2
+}
+EOF
+  run usage_errors "$SCRATCH/forms"
+  local forms=$output
+  run usage_errors "$SCRATCH/kept"
+  teardown_scratch
+  [ -z "$output" ]
+  [ "$forms" = "4: usage: in lower case
+7: usage: in lower case
+7: \${N:?} for a missing word, which exits 1: say Usage: and exit 2
+8: \${N:?} for a missing word, which exits 1: say Usage: and exit 2
+19: exit 1 after a usage on stderr
+20: exit 1 after a usage on stderr
+22: exit 1 after the Usage line
+25: exit 1 after the word it does not take
+26: a word it does not take, said through a function that exits 1 (die, fail): exit 2
+27: no exit 2 after the word it does not take" ]
+}
+
+# The Rust programs say "Usage:" too, and exit 2 after it, or after a word
+# they do not know.
+@test "every Rust usage error says Usage: and exits 2" {
+  local wrong
+  wrong=$(cd "$REPO_ROOT" && git ls-files -z '*.rs' | xargs -0 awk '
+    FNR == 1 { at = 0 }
+    /^[[:space:]]*\/\// { next }
+    /"usage:/ { printf "%s:%d: usage: in lower case\n", FILENAME, FNR }
+    /eprint(ln)?!\(.*(Usage:|\{USAGE\}|unknown (command|option|argument))/ { at = FNR; next }
+    at && /exit\(2\)|ExitCode::from\(2\)|return 2;|Ok\(2\)|^[[:space:]]*2[[:space:]]*$/ { at = 0; next }
+    at && FNR > at + 2 { printf "%s:%d: no exit 2 after its usage\n", FILENAME, at; at = 0 }')
+  [ -z "$wrong" ] || { echo "$wrong"; false; }
 }

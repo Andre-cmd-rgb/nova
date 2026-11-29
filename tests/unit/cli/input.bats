@@ -193,5 +193,6 @@ hl.config({ input = require("default.hypr.keyboard").chosen({ "us", "de" }, { ""
   [ "${lines[1]}" = "Key repeat: after 250 ms, 40 a second" ]
   [ "${lines[4]}" = "Tap to click: on" ]
   run main sideways
-  [ "$status" -eq 1 ]
+  [ "$status" -eq 2 ]
+  [ "$output" = "nova-input: no command 'sideways'; try nova input --help" ]
 }

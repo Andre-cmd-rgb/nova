@@ -40,7 +40,7 @@ stub() { # name [body]: logs "name args" to $CALLS, then runs body
 
 @test "osd: an option it does not know is refused" {
   run "$REPO_ROOT/src/cli/bin/nova-osd" --bogus
-  [ "$status" -eq 1 ]
+  [ "$status" -eq 2 ]
   [ "$output" = "nova-osd: unknown option --bogus" ]
   [ ! -s "$CALLS" ]
 }

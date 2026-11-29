@@ -954,5 +954,8 @@ on | off | toggle | enabled) cmd_switch "$command" ;;
 indicator) cmd_indicator "$@" ;;
 version | --version | -V) cmd_version ;;
 -h | --help | help) usage ;;
-*) die "unknown command: $command — try: nova screentime --help" ;;
+*)
+  echo "screentime: unknown command: $command — try: nova screentime --help" >&2
+  exit 2
+  ;;
 esac

@@ -229,7 +229,10 @@ main() {
     natural-scroll) cmd_natural_scroll "${@:2}" ;;
     tap-to-click) cmd_tap_to_click "${@:2}" ;;
     -h | --help | help) help ;;
-    *) die "no command '$1'; try nova input --help" ;;
+    *)
+      echo "nova-input: no command '$1'; try nova input --help" >&2
+      exit 2
+      ;;
   esac
 }
 

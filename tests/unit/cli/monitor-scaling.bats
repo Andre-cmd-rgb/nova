@@ -69,7 +69,7 @@ set_to() { # scale as Hyprland is told it
 @test "anything but a scale from 1 to 4 is the usage, and nothing changes" {
   for scale in 0.5 4.5 abc 1,5 -2; do
     run nova-hyprland-monitor-scaling "$scale"
-    [ "$status" -eq 1 ]
+    [ "$status" -eq 2 ]
     [ "$output" = "Usage: nova-hyprland-monitor-scaling [up|down|SCALE]" ]
   done
   fails grep -q eval "$CALLS"

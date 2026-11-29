@@ -1843,5 +1843,8 @@ reset-day) cmd_reset_day "${1:-}" ;;
 sms) cmd_sms "$@" ;;
 version | --version | -V) cmd_version ;;
 -h | --help | help) usage ;;
-*) die "unknown command: $command — try: mobile-data --help" ;;
+*)
+  echo "mobile-data: unknown command: $command — try: mobile-data --help" >&2
+  exit 2
+  ;;
 esac

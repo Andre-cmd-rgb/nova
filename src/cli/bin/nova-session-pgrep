@@ -22,7 +22,8 @@ set -uo pipefail
 
 signal=''
 if [[ ${1:-} == --signal ]]; then
-  signal=${2:?--signal needs a signal}
+  [[ -n ${2:-} ]] || { echo "nova-session-pgrep: --signal needs a signal" >&2; exit 2; }
+  signal=$2
   shift 2
 fi
 (($# > 0)) || { echo "Usage: nova-session-pgrep [--signal SIG] pgrep-options... pattern" >&2; exit 2; }

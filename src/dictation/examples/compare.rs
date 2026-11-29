@@ -433,7 +433,11 @@ fn main() {
             };
             let (tokens, _, _) = ear.hear(&floats(&read(&args[2])), 8);
             for t in tokens.iter().filter(|t| t.word_start) {
-                println!("{:7.2} {}", t.t0 as f64 / 100.0, t.text.replace('\u{2581}', ""));
+                println!(
+                    "{:7.2} {}",
+                    t.t0 as f64 / 100.0,
+                    t.text.replace('\u{2581}', "")
+                );
             }
         }
         Some("splice") => {
@@ -443,7 +447,9 @@ fn main() {
             let energy = |s: &[i16]| s.iter().map(|&x| (x as f64).powi(2)).sum::<f64>();
             let quiet = (0..audio.len().saturating_sub(half))
                 .step_by(RATE / 50)
-                .min_by(|&a, &b| energy(&audio[a..a + half]).total_cmp(&energy(&audio[b..b + half])))
+                .min_by(|&a, &b| {
+                    energy(&audio[a..a + half]).total_cmp(&energy(&audio[b..b + half]))
+                })
                 .expect("a recording");
             let room = &audio[quiet..quiet + half];
             let mut cuts: Vec<(usize, usize)> = args[3..]
@@ -459,7 +465,9 @@ fn main() {
                     let span = RATE * 12 / 100;
                     let at = (at.saturating_sub(span)..(at + span).min(audio.len() - frame))
                         .step_by(RATE / 1000)
-                        .min_by(|&a, &b| energy(&audio[a..a + frame]).total_cmp(&energy(&audio[b..b + frame])))
+                        .min_by(|&a, &b| {
+                            energy(&audio[a..a + frame]).total_cmp(&energy(&audio[b..b + frame]))
+                        })
                         .map(|a| a + frame / 2)
                         .unwrap_or(at);
                     (at, (pause * RATE as f64) as usize)
@@ -478,7 +486,10 @@ fn main() {
             std::fs::write(&args[2], bytes).expect("written");
         }
         Some("run") => run(&args[1], &args[2..]),
-        _ => eprintln!("Usage: compare words <model> <pcm> | splice <in> <out> <s>:<pause>… | run <model> <pcm>[@<s>]…"),
+        _ => {
+            eprintln!("Usage: compare words <model> <pcm> | splice <in> <out> <s>:<pause>… | run <model> <pcm>[@<s>]…");
+            std::process::exit(2);
+        }
     }
 }
 

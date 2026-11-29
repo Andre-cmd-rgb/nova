@@ -162,7 +162,7 @@ case ${1:-} in
   *)
     if [[ ! $1 =~ ^[0-9]+([.][0-9]+)?$ ]] || ! awk -v scale="$1" 'BEGIN { exit !(scale >= 1 && scale <= 4) }'; then
       usage >&2
-      exit 1
+      exit 2
     fi
     focused
     set_scale "$1" "$1"

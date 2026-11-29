@@ -708,7 +708,7 @@ secure_boot() { # 0|1
   [ "$status" -eq 0 ]
   [[ $output == "nova-install: install Nova"* ]]
   run "$REPO_ROOT/installer/nova-install" --bogus
-  [ "$status" -eq 1 ]
+  [ "$status" -eq 2 ]
   [[ $output == *"unknown argument: --bogus"* ]]
 }
 

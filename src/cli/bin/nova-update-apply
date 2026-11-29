@@ -1561,28 +1561,36 @@ main() {
   packages=() staged='' handed_refused=0 older_release=0 in_transaction=0 installed_before='' retrying=0 log_from=''
   sync_listed='' output_gone=0 transaction_pid='' stopping=0 backup_made=()
   while (( $# )); do
+    # An option that takes a value, and none after it.
+    case $1 in
+      --lock-fd | --pre | --package | --tag | --version | --arch-date | --nova-repo | --from | --battery-empty)
+        [[ -n ${2:-} ]] || { echo "nova-update-apply: $1 needs a value" >&2; exit 2; } ;;
+    esac
     case $1 in
       --check-boot)      only_boot=1; shift ;;
       --packages-only)   only_packages=1; shift ;;
       --repair)          repair=1; shift ;;
       --repairs)         repairs=1; shift ;;
       --check-power)     only_power=1; shift ;;
-      --battery-empty)   battery_empty=${2:?}; shift 2 ;;
+      --battery-empty)   battery_empty=$2; shift 2 ;;
       --login-command)   only_login=1; shift ;;
       --after-pacman)    after_pacman=1; shift ;;
       --in-scope)        in_scope=1; shift ;;
-      --lock-fd)         lock_fd=${2:?}; shift 2 ;;
-      --pre)             pre_arg=${2:?}; shift 2 ;;
-      --package)         packages+=("${2:?}"); shift 2 ;;
-      --tag)             tag=${2:?}; shift 2 ;;
-      --version)         version=${2:?}; shift 2 ;;
-      --arch-date)       arch_date=${2:?}; shift 2 ;;
-      --nova-repo)       nova_repo=${2:?}; shift 2 ;;
-      --from)            from=${2:?}; shift 2 ;;
+      --lock-fd)         lock_fd=$2; shift 2 ;;
+      --pre)             pre_arg=$2; shift 2 ;;
+      --package)         packages+=("$2"); shift 2 ;;
+      --tag)             tag=$2; shift 2 ;;
+      --version)         version=$2; shift 2 ;;
+      --arch-date)       arch_date=$2; shift 2 ;;
+      --nova-repo)       nova_repo=$2; shift 2 ;;
+      --from)            from=$2; shift 2 ;;
       --no-snapshot)     snapshot=0; shift ;;
       --allow-downgrade) downgrade=1; shift ;;
       --noconfirm)       noconfirm=1; shift ;;
-      *) die "unknown argument: $1" ;;
+      *)
+        echo "nova-update-apply: unknown argument: $1" >&2
+        exit 2
+        ;;
     esac
   done
 

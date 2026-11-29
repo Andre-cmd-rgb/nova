@@ -13,8 +13,8 @@
 
 set -euo pipefail
 
-kind=${1:?usage: thumb <kind> <file>}
-file=${2:?usage: thumb <kind> <file>}
+(($# == 2)) || { echo "Usage: thumb <kind> <file>" >&2; exit 2; }
+kind=$1 file=$2
 [[ -f $file ]] || exit 1
 
 dir=${XDG_RUNTIME_DIR:-/tmp}/nova/preview

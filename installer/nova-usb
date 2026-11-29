@@ -80,6 +80,12 @@ die() {
   ui_error "nova usb: $*"
   exit 1
 }
+# Words it does not take, said as a failure is, with status 2.
+usage_error() {
+  echo >&2
+  ui_error "nova-usb: $*"
+  exit 2
+}
 
 human_size() {
   awk -v b="$1" 'BEGIN { split("B KB MB GB TB PB", u); i = 1; while (b >= 1000 && i < 6) { b /= 1000; i++ } printf (i > 3 ? "%.1f %s" : "%.0f %s"), b, u[i] }'
@@ -464,7 +470,8 @@ main() {
         return
         ;;
       --iso)
-        ISO=${2:?--iso needs a file}
+        [[ -n ${2:-} ]] || usage_error "--iso needs a file"
+        ISO=$2
         shift
         ;;
       --dry-run) DRY=1 ;;
@@ -472,7 +479,7 @@ main() {
         sed -n '/^# nova-usb:/,/^$/s/^# \{0,1\}//p' "$0"
         return 0
         ;;
-      *) die "unknown argument: $1 (try --help)" ;;
+      *) usage_error "unknown argument: $1 (try --help)" ;;
     esac
     shift
   done

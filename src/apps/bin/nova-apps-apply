@@ -74,7 +74,10 @@ die() {
   exit "${2:-1}"
 }
 
-usage() { die "usage: nova-apps-apply install|remove <package> | built <file>" 2; }
+usage() {
+  echo "Usage: nova-apps-apply install|remove <package> | built <file>" >&2
+  exit 2
+}
 
 (($# == 2)) || usage
 action=$1 target=$2

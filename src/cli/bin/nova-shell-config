@@ -11,6 +11,8 @@
 #                    refused while the user's are there and cannot be read
 #   fail MESSAGE     the message, after the command's name, and exit 1
 #   fail_usage WORDS "Usage: WORDS", how the command is run, and exit 2
+#   usage_error MESSAGE  the message, after the command's name, and exit 2:
+#                    words it does not take, one unknown or one missing
 #   NORMALIZE        a jq program giving the settings the shape every change
 #                    can count on, to start a change with
 #   hours_of KEY ... for the schedules at set hours (nova nightlight
@@ -32,6 +34,13 @@ fail() {
 
 fail_usage() {
   echo "Usage: $*" >&2
+  exit 2
+}
+
+# Words it does not take, said as fail says a failure: an option it does not
+# know, or a word missing.
+usage_error() {
+  echo "${0##*/}: $*" >&2
   exit 2
 }
 

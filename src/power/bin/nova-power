@@ -87,7 +87,7 @@ usage() {
   cat <<'USAGE'
 nova power — Nova's power governor
 
-usage: nova power [command] [args]
+Usage: nova power [command] [args]
 
   status [-v]         power source and discrete GPU, the default; -v adds diagnostics
   status --json       the governor, limits, fans and draw, for Settings
@@ -2099,6 +2099,6 @@ switch)
 *)
   printf 'nova-power: unknown command: %s\n\n' "$cmd" >&2
   usage >&2
-  exit 1
+  exit 2
   ;;
 esac

@@ -156,6 +156,12 @@ die() {
   ((!shown)) || progress_tail
   exit 1
 }
+# Words it does not take, said as a failure is, with status 2.
+usage_error() {
+  echo >&2
+  ui_error "nova-install: $*"
+  exit 2
+}
 
 usage() {
   sed -n '3,/^$/s/^# \{0,1\}//p' "$0"
@@ -221,7 +227,8 @@ main() {
       return 0
       ;;
     --answers)
-      ANSWERS=$(realpath -e -- "${2:?--answers needs a file}") || die "no answers file at $2"
+      [[ -n ${2:-} ]] || usage_error "--answers needs a file"
+      ANSWERS=$(realpath -e -- "$2") || die "no answers file at $2"
       [[ $(answer portable) != yes ]] || portable_mode
       ;;
     --portable)
@@ -234,7 +241,7 @@ main() {
       return 0
       ;;
     "") ;;
-    *) die "unknown argument: $1 (try --help)" ;;
+    *) usage_error "unknown argument: $1 (try --help)" ;;
   esac
   ((EUID == 0)) || die "run me as root."
   trap leave EXIT

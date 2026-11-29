@@ -70,7 +70,7 @@ commands() { cat -- "$FOLDER/$(hint nova-command)"; }
   for args in "-- Head" "-- Head Body extra" "-- Head Body -u low"; do
     # shellcheck disable=SC2086 # the words of each case
     run send $args
-    [ "$status" -eq 1 ]
+    [ "$status" -eq 2 ]
   done
 }
 
@@ -81,9 +81,9 @@ commands() { cat -- "$FOLDER/$(hint nova-command)"; }
   [ "$(values | sed -n 4p)" = '--buttons=[{"says":"Open","argv":["sh","-c","id"],"main":true}]' ]
   [ "$(commands)" = '{}' ]
   rm -rf "$CALLS" "$FOLDER"
-  # Nor can a caller put the buttons before the text.
+  # Nor can a caller put the buttons before the text: words it does not take.
   run send --buttons '[{"says":"A","argv":["a"]}]' -- 'Head' ''
-  [ "$status" -eq 1 ]
+  [ "$status" -eq 2 ]
   [ ! -s "$CALLS" ]
   for args in "Head --exec nova-x" "Head Body --exec nova-x" "-u low Head --exec nova-x"; do
     # shellcheck disable=SC2086 # the words of each case
@@ -203,10 +203,13 @@ commands() { cat -- "$FOLDER/$(hint nova-command)"; }
 }
 
 @test "wrong options are refused before anything is sent" {
-  for args in "-u urgent Head" "-r x1 Head" "-t 1.5 Head" "--value 101 Head" "--value -1 Head" "Head -g" "Head Body extra" ""; do
+  # A value of the wrong form fails (1); a word missing or one more is a
+  # usage error (2).
+  for each in "1 -u urgent Head" "1 -r x1 Head" "1 -t 1.5 Head" "1 --value 101 Head" "1 --value -1 Head" \
+    "2 Head -g" "2 Head Body extra" "2"; do
     # shellcheck disable=SC2086 # the words of each case
-    run send $args
-    [ "$status" -eq 1 ]
+    run send ${each:2}
+    [ "$status" -eq "${each%% *}" ]
     [ -n "$output" ]
   done
   [ ! -s "$CALLS" ]
