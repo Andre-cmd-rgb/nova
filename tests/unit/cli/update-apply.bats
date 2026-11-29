@@ -1150,6 +1150,47 @@ STUB
   grep -q 2026/10/19 "$MIRRORLIST"
 }
 
+# A cut in the middle of a kernel's update starts the old kernel, whose
+# modules pacman took away, the network's among them: the next try cannot
+# read the package lists, which an earlier try at the release read whole,
+# nor download what it downloaded.
+@test "a try at an unfinished update with no network goes on from the lists and packages an earlier try read" {
+  prepare_update
+  installed_old
+  pacman_puts_bash 1
+  run run_update
+  [ "$status" -eq 1 ]
+  grep -qx '# lists: v1.1.0 2026/10/19 https://example.org/repo' "$REPOFILE.nova-began"
+  pacman_puts_bash 0
+  sed -i '1a [[ $1 != -Syy ]] || { echo "error: failed retrieving file core.db from archive.archlinux.org" >&2; exit 1; }' "$SCRATCH/bin/pacman"
+  run run_update
+  [ "$status" -eq 0 ]
+  [[ $output == *"could not read the package lists again (no network?); going on with the ones an earlier try at v1.1.0 read"* ]]
+  [[ $output == *"Nova is now on v1.1.0."* ]]
+}
+
+@test "with no network, a try at another release, or one whose lists were never read whole, changes nothing" {
+  prepare_update
+  installed_old
+  # The first try's lists not read whole: it stops there.
+  printf '#!/bin/bash\necho "pacman $*" >>"$SCRATCH/calls"\n[[ $1 != -Syy ]]\n' >"$SCRATCH/bin/pacman"
+  run run_update
+  [ "$status" -eq 1 ]
+  [[ $output == *"none of it went in"* ]]
+  pacman_puts_bash 1
+  run run_update
+  [ "$status" -eq 1 ]
+  sed -i '1a [[ $1 != -Syy ]] || exit 1' "$SCRATCH/bin/pacman"
+  rm "$SCRATCH/calls"
+  run env PATH="$SCRATCH/bin:$PATH" "$SCRATCH/lib/nova-update-apply" --tag v1.2.0 --version 1.2.0 \
+    --arch-date 2026/11/19 --nova-repo https://example.org/repo --noconfirm
+  [ "$status" -eq 1 ]
+  [[ $output == *"pacman could not finish the update to v1.2.0, which stays unfinished"* ]]
+  fails grep -q '^pacman -Su' "$SCRATCH/calls"
+  # Nor does the record say the lists are any release's now.
+  fails grep -q '^# lists:' "$REPOFILE.nova-began"
+}
+
 @test "the next try puts in again what the stopped one put in, so that pacman's hooks run for it" {
   prepare_update
   installed_old

@@ -640,6 +640,27 @@ pinned() { # date
   grep -q '^nova-update-apply --tag v1.0.0-beta.2' "$CALLS"
 }
 
+@test "an unfinished update is finished with GitHub out of reach, from the release its pins name" {
+  printf '# Managed by nova update; the next update rewrites this file.\n# nova-release: v1.0.0-beta.2\n# arch-date: 2026/10/19\nServer = https://archive.archlinux.org/repos/2026/10/19/$repo/os/$arch\n' >"$NOVA_MIRRORLIST"
+  printf '# Managed by nova update; the next update rewrites this file.\n# nova-release: v1.0.0-beta.2\nServer = https://example.org/repo\n' >"$NOVA_REPOFILE"
+  touch "$NOVA_REPOFILE.nova-prev"
+  stub curl 'exit 7'
+  run "$REPO_ROOT/src/cli/bin/nova-update" --yes
+  [[ $output == *"GitHub cannot be reached: finishing the update to v1.0.0-beta.2 from what this computer already has."* ]]
+  grep -qx 'nova-update-apply --tag v1.0.0-beta.2 --version 1.0.0-beta.2 --arch-date 2026/10/19 --nova-repo https://example.org/repo --from v1.0.0-beta.2 --noconfirm' "$CALLS"
+  # Asked for another release, it needs GitHub.
+  : >"$CALLS"
+  run "$REPO_ROOT/src/cli/bin/nova-update" --yes --version 1.0.0-beta.3
+  [ "$status" -eq 1 ]
+  [[ $output == *"cannot reach GitHub"* ]]
+  fails grep -q '^nova-update-apply --tag' "$CALLS"
+  # Nothing unfinished: GitHub out of reach is said, as ever.
+  rm "$NOVA_REPOFILE.nova-prev"
+  run "$REPO_ROOT/src/cli/bin/nova-update" --yes
+  [ "$status" -eq 1 ]
+  [[ $output == *"cannot reach GitHub"* ]]
+}
+
 @test "the latest-release shortcut also waits for unfinished boot checks" {
   echo 1.0.0beta.2 >"$PKGVER"
   mkdir -p "$NOVA_UPDATE_SYNC_DIR.nova-prev"

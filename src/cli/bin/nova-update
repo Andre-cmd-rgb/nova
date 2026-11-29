@@ -172,12 +172,19 @@ repo_status() { # nova_repo
   curl -sS -I -o /dev/null -w '%{http_code}' --max-time 20 "$1/nova.db" 2>/dev/null || true
 }
 
+# GitHub out of reach: dies, or, where the caller can go on without it
+# (offline_ok, update_release), says so with 5.
+unreachable() {
+  (( ${offline_ok:-0} )) && return 5
+  die "cannot reach GitHub"
+}
+
 # Find the release to move to and leave its JSON in $1. $2 is the requested tag (or
 # empty), $3 the releases this system takes (release_kind).
 fetch_release() {
   local dest=$1 want=$2 kind=$3 code list
   if [[ -n $want ]]; then
-    code=$(api_get "/releases/tags/v${want#v}" "$dest") || die "cannot reach GitHub"
+    code=$(api_get "/releases/tags/v${want#v}" "$dest") || { unreachable; return; }
     case $code in
       200) return 0 ;;
       404) die "there is no release v${want#v}" ;;
@@ -185,7 +192,7 @@ fetch_release() {
     esac
   fi
   if [[ $kind == final ]]; then
-    code=$(api_get "/releases/latest" "$dest") || die "cannot reach GitHub"
+    code=$(api_get "/releases/latest" "$dest") || { unreachable; return; }
     case $code in
       200)
         # A release flag can be changed by hand; neither a candidate tag nor
@@ -203,7 +210,7 @@ fetch_release() {
   list=$(mktemp)
   # A whole page, the most GitHub gives at once: the final a candidate install
   # is waiting for must still be on it after many later candidates.
-  code=$(api_get "/releases?per_page=100" "$list") || { rm -f "$list"; die "cannot reach GitHub"; }
+  code=$(api_get "/releases?per_page=100" "$list") || { rm -f "$list"; unreachable; return; }
   [[ $code == 200 ]] || { rm -f "$list"; api_error "$code" "the release list"; }
   # The newest by version, and the newest final (no candidate's tag, and not
   # flagged a pre-release): GitHub orders the list by commit date, and a
@@ -297,7 +304,7 @@ release_kind() {
   fi
 }
 
-want='' do_check=0 dry=0 assume_yes=0 downgrade=0 snapshot=1 release_file='' check_boot=0
+offline_ok=0 want='' do_check=0 dry=0 assume_yes=0 downgrade=0 snapshot=1 release_file='' check_boot=0
 STATUS='' apps_only=0 apps_install=0 only_app=''
 apps_flags=() release_flags=() release_tag=''
 
@@ -459,14 +466,28 @@ update_release() {
     warn "if this run cannot finish, run: nova update ${retry_tag:+--version $retry_tag }--yes"
   fi
 
-  local tag notes=
+  local tag='' notes=
   if [[ -n $release_file ]]; then
     cp "$release_file" "$tmp/release.toml"
     tag="v$(toml_get "$tmp/release.toml" version)"
   else
     local rc=0
+    # An update that did not finish, to the release its pins name, needs
+    # nothing from GitHub: after a cut in the middle of a kernel's update, the
+    # kernel that starts has lost its modules, the network's among them, and
+    # every package is in pacman's cache already.
+    if (( unfinished )) && [[ $retry_tag =~ ^v[0-9] && ( -z $want || v${want#v} == "$retry_tag" ) ]]; then
+      offline_ok=1
+    fi
     fetch_release "$tmp/release.json" "$want" "$(release_kind)" || rc=$?
-    if (( rc == 4 )); then
+    offline_ok=0
+    if (( rc == 5 )); then
+      echo "GitHub cannot be reached: finishing the update to $retry_tag from what this computer already has."
+      # The release as its pins have it, files only root writes.
+      printf 'version = "%s"\narch_date = "%s"\nnova_repo = "%s"\n' "${retry_tag#v}" \
+        "$(header_value "$MIRRORLIST" arch-date)" "$(sed -n 's/^Server = //p' "$REPOFILE" | sed -n 1p)" >"$tmp/release.toml"
+      tag=$retry_tag
+    elif (( rc == 4 )); then
       if [[ $(release_kind) != final ]]; then
         echo "No Nova release is published yet."
       else
@@ -476,6 +497,8 @@ update_release() {
       repair_current
       return 0
     fi
+  fi
+  if [[ -z $tag ]]; then
     tag=$(jq -r '.tag_name // empty' "$tmp/release.json")
     [[ -n $tag ]] || die "the release has no tag"
     # Printed in a terminal: no escape sequences from the release page.

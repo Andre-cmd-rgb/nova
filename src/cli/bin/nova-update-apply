@@ -1339,7 +1339,18 @@ main() {
   (( ! snapshot )) || env_skip=(env SNAP_PAC_SKIP=y)
   say "Updating the keyrings"
   restore_on_exit=0
-  transaction "${env_skip[@]}" pacman -Syy --needed --noconfirm archlinux-keyring nova-keyring || pacman_failed
+  # The lists a try reads are the release's (the record says whose), and
+  # whole once pacman has read them all: a try at the same release can go on
+  # without reading them again, from pacman's cache, where there is no
+  # network (lists_ready). A try at another release reads others.
+  [[ $(record_value lists) == "$tag $arch_date $nova_repo" ]] || record_set lists ''
+  if transaction "${env_skip[@]}" pacman -Syy --needed --noconfirm archlinux-keyring nova-keyring; then
+    record_set lists "$tag $arch_date $nova_repo"
+  elif (( retrying )) && [[ $(record_value lists) == "$tag $arch_date $nova_repo" ]]; then
+    warn "could not read the package lists again (no network?); going on with the ones an earlier try at $tag read, and the packages it downloaded"
+  else
+    pacman_failed
+  fi
   left=() left_files=()
   local -a overwrite=()
   if (( downgrade )); then
