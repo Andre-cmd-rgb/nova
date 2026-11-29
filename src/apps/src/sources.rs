@@ -226,16 +226,28 @@ const ICON_JOBS: usize = 8;
 
 fn arch_icons(wanted: &[(String, String)], cache: &Path) -> HashMap<(String, String), String> {
     let mut found = HashMap::new();
-    // What is to be made: from where, to where, and the icon it is.
-    let mut todo: Vec<(PathBuf, PathBuf, (String, String))> = Vec::new();
+    // What is to be made, each PNG once: from where and to where. Apps can
+    // share an icon (the eight of extra's ssr package share one), and the
+    // same PNG twice in the list was made twice, at once when the two fell
+    // to two vipsthumbnail, which write in place: one could leave it cut
+    // short, and a PNG that is there is never made again.
+    let mut todo: Vec<(PathBuf, PathBuf)> = Vec::new();
+    let mut queued: HashSet<PathBuf> = HashSet::new();
+    // The icons that wait for one, each with its PNG.
+    let mut waiting: Vec<((String, String), PathBuf)> = Vec::new();
     let icons = swcatalog().join("icons");
     for (repo, file) in wanted {
+        let key = (repo.clone(), file.clone());
         let dest = cache
             .join("icons")
             .join(repo)
             .join(Path::new(file).with_extension("png"));
         if dest.is_file() {
-            found.insert((repo.clone(), file.clone()), dest.display().to_string());
+            found.insert(key, dest.display().to_string());
+            continue;
+        }
+        if queued.contains(&dest) {
+            waiting.push((key, dest));
             continue;
         }
         let source = ["128x128", "64x64", "48x48"]
@@ -248,12 +260,14 @@ fn arch_icons(wanted: &[(String, String)], cache: &Path) -> HashMap<(String, Str
             })
             .find(|p| p.is_file());
         if let Some(source) = source {
-            todo.push((source, dest, (repo.clone(), file.clone())));
+            queued.insert(dest.clone());
+            todo.push((source, dest.clone()));
+            waiting.push((key, dest));
         }
     }
     if !todo.is_empty() {
         let mut by_dir: HashMap<PathBuf, Vec<PathBuf>> = HashMap::new();
-        for (source, dest, _) in &todo {
+        for (source, dest) in &todo {
             let dir = dest.parent().expect("a file in a folder").to_path_buf();
             let _ = fs::create_dir_all(&dir);
             by_dir.entry(dir).or_default().push(source.clone());
@@ -281,7 +295,7 @@ fn arch_icons(wanted: &[(String, String)], cache: &Path) -> HashMap<(String, Str
         for mut job in jobs {
             let _ = job.wait();
         }
-        for (_, dest, key) in todo {
+        for (key, dest) in waiting {
             if dest.is_file() {
                 found.insert(key, dest.display().to_string());
             }

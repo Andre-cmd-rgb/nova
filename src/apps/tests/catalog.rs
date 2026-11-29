@@ -68,6 +68,14 @@ const EXTRA: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
     <icon type="cached" width="128" height="128">plan9port_acme.jxl</icon>
   </component>
   <component type="desktop-application">
+    <id>sam</id>
+    <name>Sam</name>
+    <summary>Another text editor of the same package, with its icon</summary>
+    <categories><category>Development</category></categories>
+    <pkgname>plan9port</pkgname>
+    <icon type="cached" width="128" height="128">plan9port_acme.jxl</icon>
+  </component>
+  <component type="desktop-application">
     <id>gone</id>
     <name>Gone</name>
     <summary>A package the repositories no longer have</summary>
@@ -190,6 +198,24 @@ fn the_catalog_has_what_each_source_says() {
     );
     // A package the repositories do not have is no app.
     assert!(!catalog.contains(r#""id":"gone""#), "{catalog}");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn an_icon_two_apps_share_is_made_once_for_both() {
+    let dir = scratch("shared-icon");
+    let catalog = made(&dir);
+    // Made twice, by two vipsthumbnail at once, the PNG could be cut short.
+    let made = fs::read_to_string(dir.join("made.log")).unwrap();
+    assert_eq!(made, "plan9port_acme.jxl\n");
+    let icon = dir.join("cache/icons/extra/plan9port_acme.png");
+    assert_eq!(
+        catalog
+            .matches(&format!(r#""icon":"{}""#, icon.display()))
+            .count(),
+        2,
+        "{catalog}"
+    );
     let _ = fs::remove_dir_all(&dir);
 }
 
