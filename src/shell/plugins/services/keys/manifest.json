@@ -1,7 +1,7 @@
 {
   "id": "nova.keys",
   "name": "Volume and brightness keys",
-  "description": "The volume, mute, brightness and keyboard backlight keys, as Hyprland's global shortcuts: the shell sets the volume over its own PipeWire connection and a backlight with one brightnessctl, and shows the OSD itself.",
+  "description": "The volume, mute, brightness and keyboard backlight keys, as Hyprland's global shortcuts: the shell sets the volume over its own PipeWire connection and a backlight with one brightnessctl, and shows the OSD itself. It also keeps the microphone's mute light lit while the microphone is muted, however it was muted.",
   "kinds": [
     "service"
   ],

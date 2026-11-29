@@ -44,7 +44,7 @@ ModemManager comes with every install and unlocks the modems it knows. A modem t
 - **A charge limit**, where the battery has one Linux can set, read back after it is set ([below](#the-charge-limit)).
 - **Sleep that lasts**: a closed lid suspends, and after two hours asleep on battery the computer hibernates, so a weekend in a bag does not drain it.
 - **Settings → Battery**: the battery's measured runtime and health.
-- **The microphone's mute light**, the laptop's or the sound chip's (an HP's), lights with the mute key.
+- **The microphone's mute light**, the laptop's or the sound chip's (an HP's), lights while the microphone is muted, by its key, the bar, Settings or an app alike.
 - **The keyboard light** goes out while the screen is locked and comes back as it was, and its keys step it where the firmware leaves them to the system: any maker's light, the laptop's own before a USB keyboard's.
 - **An undervolt** for Intel CPUs whose firmware allows one ([power](power.md#undervolting)).
 - **A sleeping NVIDIA card**: RTX 30 series and newer sleep by themselves while unused; for GTX 16 and RTX 20, `nova doctor` gives the line that allows it.

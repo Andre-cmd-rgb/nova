@@ -32,6 +32,9 @@ ShellRoot {
     check(Model.backlightPercent("150\n", "600\n") === 25 && Model.backlightPercent("", "600") === -1 && Model.backlightPercent("5", "0") === -1, "a backlight's raw value in percent, or unread")
     check(Model.ddcStep("up") === "+5%" && Model.ddcStep("down-fine") === "1%-" && Model.ddcStep("min") === "1%", "an external display's step, as nova-brightness-display-ddc takes it")
 
+    check(Model.micLight({ muted: true }) === "on" && Model.micLight({ muted: false }) === "off", "the microphone's light lit while it is muted, dark while it is not")
+    check(Model.micLight(null) === "" && Model.micLight(undefined) === "", "no microphone leaves the light as it is")
+
     check(Model.keyboardStep(0, 2, "up") === 1 && Model.keyboardStep(2, 2, "up") === 2 && Model.keyboardStep(1, 2, "down") === 0, "a keyboard light of three levels, a level at a time")
     check(Model.keyboardStep(100, 512, "up") === 151 && Model.keyboardStep(30, 512, "down") === 0, "a tenth of a long range, to the top or off")
     check(Model.keyboardStep(1, 2, "cycle") === 2 && Model.keyboardStep(2, 2, "cycle") === 0, "cycle goes round past the top to off")

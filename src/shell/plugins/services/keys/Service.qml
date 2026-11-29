@@ -5,7 +5,8 @@ import Quickshell.Io
 import Quickshell.Services.Pipewire
 import "KeysModel.js" as Model
 
-// The volume, brightness and keyboard backlight keys, in the shell. Hyprland
+// The volume, brightness and keyboard backlight keys, in the shell, and the
+// microphone's mute light. Hyprland
 // hands them over as global shortcuts (data/hypr/keys/media.lua), and the
 // shell does the rest: the volume over its own PipeWire connection, a
 // backlight with one brightnessctl, the OSD in place. Run as commands, a press
@@ -183,6 +184,16 @@ Item {
     node.audio.muted = muted
     showOsd(Model.volumeIcon(percent, muted), percent)
   }
+
+  // ------------------------------------------- the microphone's light
+
+  // Lit while the default microphone is muted, from wherever it was muted
+  // (MicLight.qml).
+  readonly property var source: Pipewire.defaultAudioSource
+
+  PwObjectTracker { objects: root.source ? [root.source] : [] }
+
+  MicLight { audio: root.source ? root.source.audio : null }
 
   // -------------------------------------------------------- brightness
 

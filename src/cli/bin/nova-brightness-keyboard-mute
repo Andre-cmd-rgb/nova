@@ -20,9 +20,12 @@ esac
 # Yogas), and the sound chip's, hda::micmute (HP's, and others wired to the
 # chip). Each starts out following ALSA's capture switch (the kernel's
 # audio-micmute trigger), which PipeWire's mute does not always move; a level
-# set here takes over from it. Not Dell's dell-privacy::micmute: setting it
-# signals the firmware's own microphone cut-off, which goes by the trigger
-# and its own key. Most computers have none, and then there is nothing to do.
+# set here takes over from it. The shell sets one each time the default
+# microphone's mute changes, wherever it was changed (services/keys,
+# MicLight.qml), and the mute key does too, through nova-audio-input-mute.
+# Not Dell's dell-privacy::micmute: setting it signals the firmware's own
+# microphone cut-off, which goes by the trigger and its own key. Most
+# computers have none, and then there is nothing to do.
 # NOVA_LEDS_PATH is for the tests.
 leds=${NOVA_LEDS_PATH:-/sys/class/leds}
 for led in platform::micmute hda::micmute; do

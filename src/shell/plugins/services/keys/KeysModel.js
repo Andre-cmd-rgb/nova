@@ -1,6 +1,15 @@
 // The volume and brightness keys' arithmetic, as nova-audio-output-volume,
 // nova-brightness-display and nova-brightness-keyboard have it.
 
+// The microphone-mute light for the default microphone's <audio> (PipeWire's,
+// none while there is no microphone): "on" while it is muted, "off" while it
+// is not, as nova-brightness-keyboard-mute takes them, and "" with none,
+// which leaves the light as it is.
+function micLight(audio) {
+  if (!audio) return ""
+  return audio.muted ? "on" : "off"
+}
+
 // The volume <volume> (PipeWire's, 1.0 at 100%) moves to by <delta> percent.
 // Up stops at 100 even from above it; down only at 0.
 function volumeStep(volume, delta) {
