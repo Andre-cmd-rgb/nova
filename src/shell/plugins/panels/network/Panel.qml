@@ -228,12 +228,6 @@ Ui.Panel {
     refresh()
   }
 
-  // The open prompt shows a join running, or how one failed, in place of its
-  // fields: the panel's keys work then (Escape closes, Return on the row
-  // edits), and no key reaches the offer to join without the check.
-  readonly property bool askNews: ask.ssid !== "" && ((busy && doing.ssid === ask.ssid) || (!!failure && failure.ssid === ask.ssid))
-  onAskNewsChanged: if (askNews) Qt.callLater(function() { if (keys) keys.forceActiveFocus() })
-
   // The row asking for a passphrase, open through scans, and what has been
   // typed into it; `unchecked` once the user chose there to join without
   // checking the server.
@@ -518,13 +512,13 @@ Ui.Panel {
     wantHeight: stack.implicitHeight
 
     // hjkl and the arrows move the cursor, Return and Space act on it, r
-    // scans again and w turns Wi-Fi on or off. A passphrase being
-    // typed takes every key.
+    // scans again and w turns Wi-Fi on or off. An open prompt takes every
+    // key, its fields or the news in their place (NetworkItem's).
     PanelKeys {
       id: keys
       anchors.fill: parent
       panel: network
-      typing: ask.ssid !== "" && !network.askNews
+      typing: ask.ssid !== ""
       onStepped: (dx, dy) => cursor.nudge(dx, dy)
       onActivated: cursor.press()
       onStruck: function(t) {
@@ -615,6 +609,11 @@ Ui.Panel {
             // the list scrolls to it: once the cell has grown, so that the
             // scroll takes its height.
             onHeightChanged: if (entry.asking) Qt.callLater(nearby.revealAsking)
+
+            // The view gives its current row the focus whenever the rows
+            // come anew (a scan, a join's end): an open prompt there takes
+            // it on, its fields or the news in their place.
+            onActiveFocusChanged: if (activeFocus) Qt.callLater(entry.focusPrompt)
           }
 
           // The touchpad scrolls the list as GTK does.
@@ -719,6 +718,29 @@ Ui.Panel {
       if (!ask || !asking) return
       if (eap && ask.identity.trim() === "") identityField.forceActiveFocus()
       else secretField.forceActiveFocus()
+    }
+
+    // The news in place of the fields, a join running or how it failed,
+    // has the keys, as the fields had (called a turn later, as above).
+    function focusNews() {
+      if (ask && asking && news.visible) news.forceActiveFocus()
+    }
+
+    // The keys to the open prompt, whichever it shows.
+    function focusPrompt() {
+      if (!ask || !asking) return
+      if (news.visible) news.forceActiveFocus()
+      else focusFields()
+    }
+
+    // A key then: Escape puts the prompt away, and once the join failed,
+    // Return or Enter brings back the fields, with what was typed (as Edit
+    // does). No other key does anything, so that none typed on into the
+    // news reaches the panel's own (w turning Wi-Fi off, Tab, Return on the
+    // switch), and none takes the offer to join without the check.
+    function newsKey(key) {
+      if (key === Qt.Key_Escape) ask.drop()
+      else if ((key === Qt.Key_Return || key === Qt.Key_Enter) && failed) network.edit(ssid)
     }
 
     // The network's own news. A failure that is not this panel's connect
@@ -931,6 +953,12 @@ Ui.Panel {
         color: Style.normalFillFor(network.ink)
         frame: Border.controlSpec("normal", network.ink, Commons.Color.accent)
         radius: Style.cornerRadius
+        Keys.onPressed: event => {
+          event.accepted = true
+          item.newsKey(event.key)
+        }
+        onVisibleChanged: if (visible) Qt.callLater(item.focusNews)
+        Component.onCompleted: if (visible) Qt.callLater(item.focusNews)
 
         // Smaller rather than cut, down to a caption's size, at a large
         // text size.

@@ -13,8 +13,9 @@ import QtQuick
 //
 // It hears the keys before anything inside it, the item with the focus too,
 // so that Up and Down move the panel's cursor rather than scroll a list. A
-// panel with a field to type in (network's passphrase) sets <typing> while
-// the field has the focus, and every key goes to the field.
+// panel with a field to type in sets <typing> while it shows (network's:
+// while a row's prompt is open, its fields or the news in their place), and
+// every key goes on to the item with the focus, none to the panel's own.
 Item {
   id: keys
 

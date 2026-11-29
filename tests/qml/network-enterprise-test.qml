@@ -3,6 +3,7 @@
 // stub: bin/uuidgen uuidgen
 // platform: wayland
 import QtQuick
+import QtTest
 import Quickshell
 import Quickshell.Io
 import Quickshell.Networking
@@ -21,13 +22,16 @@ import "Commons/Wifi.js" as Wifi
 // confirmed is told apart from a wrong password, by wpa_supplicant's lines
 // of this card and this network alone; only the first offers to join
 // without the check, which no key takes, says what it saves, and has Edit
-// beside it; a join's end is told to it alone; an enterprise join is given
-// longer than nmcli's own wait, a passphrase's as long as any other action;
-// joined, Nova's earlier profile for the network goes, never an installer's
-// or a VPN's; a closed panel opens no prompt, and a click on the row,
-// opened again, shows the fields at once; a known network's prompt, opened
-// when its saved secrets failed, is never answered by joining the saved
-// profile again.
+// beside it; while a join runs, and while its failure shows, keys reach
+// none of the panel's own (w turning Wi-Fi off, Return on the switch, Tab),
+// for a passphrase's prompt too; a join's end is told to it alone; an
+// enterprise join is given longer than nmcli's own wait, a passphrase's as
+// long as any other action; joined, Nova's earlier profile for the network
+// goes, never an installer's or a VPN's; a closed panel opens no prompt,
+// and a click on the row, opened again, shows the fields at once; a known
+// network's prompt, opened when its saved secrets failed, is never answered
+// by joining the saved profile again. Keys are key presses (QtTest's) to
+// the panel's window, as the platform gives them.
 // tests/unit/shell/join-enterprise.bats takes the script through the rest.
 ShellRoot {
   id: test
@@ -73,6 +77,8 @@ ShellRoot {
     readonly property bool peek: false
     property var popup: null
     property var buttons: []
+    // How often a panel handed over to the one beside it (Tab).
+    property int switches: 0
     property QtObject tip: QtObject {
       function ask(button, text) {}
       function withdraw(button) {}
@@ -83,7 +89,10 @@ ShellRoot {
     function listButton(button, on) {}
     function claimPopup(key, open) { popup = open ? key : null }
     function inWindow(item, window) { return false }
-    function nextPanel(owner, step) { return false }
+    function nextPanel(owner, step) {
+      switches++
+      return false
+    }
     function run(command) {}
   }
 
@@ -127,6 +136,16 @@ ShellRoot {
   }
 
   property Panel panel: Panel { bar: test.fakeBar; networking: networking }
+
+  // Key presses, as the platform hands them to a window, to the panel's
+  // (the window this TestCase is in: a headless compositor has no keyboard
+  // to give a layer surface the focus); its helpers only, run by no test
+  // runner.
+  TestCase {
+    id: input
+    name: "input"
+    when: false
+  }
 
   FileView { id: calls; path: test.home + "/stub-calls"; printErrors: false; blockAllReads: true }
   FileView { id: sets; path: test.home + "/nmcli-set"; printErrors: false; blockAllReads: true }
@@ -230,11 +249,32 @@ ShellRoot {
     return shown(item => item.text === words) !== null
   }
 
+  // The box in place of the fields that says <words> (a join running, or
+  // how it failed).
+  function news(words) {
+    const line = shown(item => item.text === words)
+    return line ? line.parent : null
+  }
+
+  // The header's Wi-Fi switch.
+  function wifiSwitch() {
+    return shown(item => typeof item.toggled === "function" && typeof item.hovered === "function" && item.hasCursor !== undefined)
+  }
+
   // How long the panel gives the action under way before its row says it
   // timed out: its one timer running with an interval of the two.
   function patience() {
     const timer = panel.data.find(child => child.running === true && (child.interval === Model.ENTERPRISE_PATIENCE || child.interval === Wifi.PATIENCE))
     return timer ? timer.interval : 0
+  }
+
+  // Presses each key, and lets it go, as a hand on the keyboard would: to
+  // the item with the focus in the panel's window, and on up from there
+  // for as long as none takes it.
+  function press(...keys) {
+    const window = surface().contentItem
+    if (input.parent !== window) input.parent = window
+    for (const key of keys) input.keyClick(key)
   }
 
   // The calls the stubs noted, a line each, the uuid as U: all of them, or
@@ -329,7 +369,7 @@ ShellRoot {
   function ask() {
     panel.joinOrLeave(rowOf("eduroam"))
     check(field("Identity (user@domain)") !== null && field("Passphrase") !== null, "a click on an enterprise network asks for an identity and a password")
-    // The attempt takes a second, to look at the panel while it runs.
+    // The attempt takes a second: the keys are tried while it runs.
     upSleep.setText("1\n")
     start(4, test.certError("eduroam"))
     type(" ana@Uni.it ", test.secret)
@@ -342,8 +382,22 @@ ShellRoot {
     after(150, connecting)
   }
 
+  // While the join runs, the keys go to the box that says so, and do
+  // nothing: a w typed on, or a Return or Space with the switch under the
+  // pointer, leaves Wi-Fi on, and Tab stays in the panel.
   function connecting() {
     same(patience(), Model.ENTERPRISE_PATIENCE, "the panel waits longer for an enterprise join than for another, past nmcli's own wait")
+    const box = news("Connecting...")
+    check(box !== null && box.activeFocus, "joining: the box that says so has the keys")
+    press(Qt.Key_W, Qt.Key_R, Qt.Key_Space, Qt.Key_Return)
+    same([networking.wifiEnabled, panel.busy], [true, true], "w, r, Space and Return do nothing: Wi-Fi on, the join running")
+    const lever = wifiSwitch()
+    lever.hovered(true)
+    check(lever.hasCursor, "the pointer over the switch puts the cursor on it")
+    press(Qt.Key_Return, Qt.Key_Space)
+    same([networking.wifiEnabled, panel.busy], [true, true], "and Return and Space then do not turn Wi-Fi off")
+    press(Qt.Key_Tab, Qt.Key_Backtab)
+    same([fakeBar.switches, panel.opened], [0, true], "nor does Tab go to the next panel")
     when(() => !panel.busy, unconfirmed, "the join that fails the server's check ends")
   }
 
@@ -364,15 +418,14 @@ ShellRoot {
   }
 
   function unfocused() {
-    const keys = surface().keys
+    const box = news(Model.UNCONFIRMED_TEXT)
     mark = all().length
-    check(!offer().activeFocus && !keys.typing, "the offer has no focus: the panel's keys have the keys")
-    keys.activated(Qt.Key_Return)
-    same([noted().length, panel.busy, offer() !== null], [0, false, true], "a stray Return takes nothing")
-    keys.stepped(0, 0)
-    keys.activated(Qt.Key_Return)
-    same([noted().length, panel.busy], [0, false], "nor a Return on the row, which joins nothing")
-    check(field("Passphrase") !== null && offer() === null, "and brings the fields back, as Edit does")
+    check(box !== null && box.activeFocus && !offer().activeFocus, "the box that says why has the keys, never the offer")
+    press(Qt.Key_W, Qt.Key_Space, Qt.Key_Tab)
+    same([networking.wifiEnabled, fakeBar.switches, noted().length, panel.busy, offer() !== null], [true, 0, 0, false, true], "w, Space and Tab do nothing, and take no offer")
+    press(Qt.Key_Return)
+    same([noted().length, panel.busy, networking.wifiEnabled], [0, false, true], "nor does a Return, with the switch under the cursor")
+    check(field("Passphrase") !== null && offer() === null, "it brings the fields back, as Edit does")
     same([field("Identity (user@domain)").text, field("Passphrase").text], [" ana@Uni.it ", test.secret], "with what was typed")
     start(4, test.certError("eduroam"))
     field("Passphrase").accepted()
@@ -396,11 +449,17 @@ ShellRoot {
     when(() => !panel.busy, uncheckedRefused, "the join without the check ends")
   }
 
+  // While "Wrong password" shows, keys typed on do nothing either.
   function uncheckedRefused() {
     same(addLine(), made("eduroam", "ana@Uni.it", ""), "without the check: no trust, no domain")
     same(panel.failure, { ssid: "eduroam", why: "Wrong password", unconfirmed: false }, "a password the server refused is a wrong password")
     check(offer() === null, "with no offer")
-    when(() => field("Passphrase") !== null, retry, "after two seconds, the password is asked again")
+    after(100, () => {
+      check(news("Wrong password") !== null && news("Wrong password").activeFocus, "the box that says so has the keys")
+      press(Qt.Key_W, Qt.Key_Space, Qt.Key_Tab)
+      same([networking.wifiEnabled, fakeBar.switches, panel.failure !== null], [true, 0, true], "w, Space and Tab typed on into it do nothing")
+      when(() => field("Passphrase") !== null, retry, "after two seconds, the password is asked again")
+    })
   }
 
   // A try after that from the same prompt is unchecked too. NetworkManager
@@ -532,19 +591,18 @@ ShellRoot {
     same([eduroam.connects, panel.busy, noted().length], [1, false, 0], "and no join of the saved profile")
     start(4, test.certError("eduroam"))
     field("Passphrase").accepted()
-    when(() => !panel.busy, () => {
-      const keys = surface().keys
-      keys.stepped(0, 0)
-      keys.activated(Qt.Key_Return)
-      check(field("Passphrase") !== null && offer() === null, "Return on the row: the fields again")
+    when(() => !panel.busy, () => after(100, () => {
+      press(Qt.Key_Return)
+      check(field("Passphrase") !== null && offer() === null, "Return: the fields again")
       same([eduroam.connects, panel.busy], [1, false], "and no join of the saved profile either")
       panel.close()
       eduroam.known = false
       psk()
-    }, "the known network's second join ends")
+    }), "the known network's second join ends")
   }
 
-  // A passphrase's network: its join is given as long as any other action.
+  // A passphrase's prompt: the same while its join runs, and while its
+  // failure shows.
   function psk() {
     panel.open()
     panel.syncRows()
@@ -553,9 +611,22 @@ ShellRoot {
     field("Passphrase").text = "hunter22"
     field("Passphrase").accepted()
     same([house.psks, panel.busy, patience()], [1, true, Wifi.PATIENCE], "Enter joins with it, waiting as long as for any other action")
-    house.connectionFailed(ConnectionFailReason.WifiAuthTimeout)
-    same(panel.failure && panel.failure.why, "Wrong password", "a wrong passphrase: said")
-    panel.close()
-    finish()
+    after(100, () => {
+      check(news("Connecting...") !== null && news("Connecting...").activeFocus, "joining: the box that says so has the keys")
+      wifiSwitch().hovered(true)
+      press(Qt.Key_W, Qt.Key_Return, Qt.Key_Space, Qt.Key_Tab)
+      same([networking.wifiEnabled, panel.busy, fakeBar.switches], [true, true, 0], "w, Return and Space with the switch under the pointer, and Tab, do nothing")
+      house.connectionFailed(ConnectionFailReason.WifiAuthTimeout)
+      same(panel.failure && panel.failure.why, "Wrong password", "a wrong passphrase: said")
+      after(100, () => {
+        check(news("Wrong password") !== null && news("Wrong password").activeFocus, "the box that says so has the keys")
+        press(Qt.Key_W, Qt.Key_Space, Qt.Key_Tab)
+        same([networking.wifiEnabled, fakeBar.switches, house.psks], [true, 0, 1], "and keys typed on into it do nothing")
+        when(() => field("Passphrase") !== null, () => {
+          panel.close()
+          finish()
+        }, "after two seconds, the passphrase is asked again")
+      })
+    })
   }
 }
