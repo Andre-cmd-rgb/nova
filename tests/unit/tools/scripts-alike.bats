@@ -127,34 +127,77 @@ setup_file() {
 # An error, or a warning, on stderr begins with the name of the program that
 # says it, `nova-update: ...`, as the Rust programs' do: the file's own name,
 # whatever words ran it (nova update) and whatever ran it (pkexec, systemd).
-# Text cannot see every message; it sees each echo or printf to stderr, and
-# the error helpers (die, warn, fail), whose first words name a program or
-# say "error:" or "warning:" in place of one.
-MESSAGE_UNSAID=(
-  src/apps/bin/
-)
+# A file that is sourced says the name of the one that sources it,
+# ${0##*/}. error-prefix.awk says what it reads, and how.
+error_prefix() { # file
+  local name=${1##*/} shipped=0
+  [[ $(head -n 1 "$1") == '#!/bin/bash' ]] || name=''
+  [[ $1 == "$REPO_ROOT"/src/* || $1 == "$REPO_ROOT"/data/* || $1 == "$REPO_ROOT"/installer/* ]] && shipped=1
+  awk -v name="$name" -v shipped="$shipped" -f "$BATS_TEST_DIRNAME/error-prefix.awk" "$1" "$1"
+}
 
 @test "every error a script says begins with the script's own name" {
-  local file wrong=()
+  local file line wrong=() checked=0
   while IFS= read -r file; do
-    [[ $(head -n 1 "$REPO_ROOT/$file") == '#!/bin/bash' ]] || continue
-    local key skip=0
-    for key in "${MESSAGE_UNSAID[@]}"; do [[ $file != "$key"* ]] || skip=1; done
-    ((skip == 0)) || continue
-    while IFS= read -r line; do wrong+=("$file:$line"); done < <(awk -v name="${file##*/}" '
-      /^[[:space:]]*#/ { next }
-      />&2/ || /^[[:space:]]*(die|warn|fail|error|err)\(\)/ {
-        rest = $0
-        while (match(rest, /(echo|printf|out 2)( +-[a-z]+)* +["\047]/)) {
-          rest = substr(rest, RSTART + RLENGTH)
-          if (match(rest, /^(nova[a-z0-9 -]*|[Ee]rror|ERROR|[Ww]arning|WARNING|fatal):/)) {
-            said = substr(rest, 1, RLENGTH - 1)
-            if (said != name) printf "%d: says \"%s:\", not \"%s:\"\n", NR, said, name
-          }
-        }
-      }' "$REPO_ROOT/$file")
+    checked=$((checked + 1))
+    while IFS= read -r line; do wrong+=("$file:$line"); done < <(error_prefix "$REPO_ROOT/$file")
   done < <(scripts)
   [ "${#wrong[@]}" -eq 0 ] || { printf '%s\n' "${wrong[@]}"; false; }
+  [ "$checked" -ge 200 ]
+}
+
+@test "the error check reads a helper's body, a group said to stderr, printf --, and a bare error" {
+  setup_scratch
+  mkdir -p "$SCRATCH/src"
+  cat >"$SCRATCH/src/said" <<'EOF'
+#!/bin/bash
+die() {
+  local code=1
+  out 2 "error: $*"
+  exit "$code"
+}
+{
+  echo "warning: it is late"
+} >&2
+printf -- 'error: %s\n' "$1" >&2
+if [[ -z $1 ]]; then
+  echo "Nothing to say." >&2
+  exit 1
+fi
+check() {
+  echo "$1: it changed again" >&2
+  return 1
+}
+EOF
+  cat >"$SCRATCH/src/kept" <<'EOF'
+#!/bin/bash
+die() { printf 'kept: %s\n' "$*" >&2; exit 1; }
+if [[ -z ${1:-} ]]; then
+  echo "kept: the speaker tuning needs plugins:" >&2
+  sed 's/^/  /' <<<"$1" >&2
+  echo "nova update installs them." >&2
+  exit 1
+fi
+[[ -n $2 ]] || { echo "Usage: kept <a> <b>" >&2; exit 2; }
+[[ -n $3 ]] || { echo "$message" >&2; exit 1; }
+ui_warn "That is a big disk for a stick."
+ui_ask ui_confirm "Go back?" && return 1
+echo "Done." >&2
+EOF
+  printf '%s\n' '# shellcheck shell=bash' 'fail() { echo "${0##*/}: $*" >&2; exit 1; }' 'warn() { echo "nova apps: $*" >&2; }' >"$SCRATCH/src/common"
+  REPO_ROOT=$SCRATCH run error_prefix "$SCRATCH/src/said"
+  local said=$output
+  REPO_ROOT=$SCRATCH run error_prefix "$SCRATCH/src/kept"
+  local kept=$output
+  REPO_ROOT=$SCRATCH run error_prefix "$SCRATCH/src/common"
+  teardown_scratch
+  [ -z "$kept" ]
+  [ "$output" = '3: says "nova apps:", not ":"' ]
+  [ "$said" = '4: says "error:", not "said:"
+8: says "warning:", not "said:"
+10: says "error:", not "said:"
+12: an error with no name before it: "Nothing to say." >&2"
+16: an error with no name before it: "$1: it changed again" >&2"' ]
 }
 
 # A usage error, words a program does not take (one it does not know, one

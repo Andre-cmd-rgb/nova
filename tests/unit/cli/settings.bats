@@ -164,7 +164,7 @@ state() { nova-settings state | jq -c "$1"; }
 @test "state: no hibernate choice where the computer cannot hibernate" {
   mkdir -p "$NOVA_POWER_SUPPLY/BAT0"
   echo Battery >"$NOVA_POWER_SUPPLY/BAT0/type"
-  stub nova-power-hibernate 'echo "nova power hibernate: this computer cannot hibernate" >&2; exit 1'
+  stub nova-power-hibernate 'echo "nova-power-hibernate: this computer cannot hibernate" >&2; exit 1'
   [ "$(state .battery.hibernate)" = '""' ]
 }
 
@@ -195,7 +195,7 @@ state() { nova-settings state | jq -c "$1"; }
 
 @test "state: no GPU mode where the GPU cannot be switched" {
   [ "$(state .performance.gpu)" = '""' ]
-  stub nova-power-gpu 'echo "nova power gpu: this computer has no switchable discrete GPU" >&2; exit 1'
+  stub nova-power-gpu 'echo "nova-power-gpu: this computer has no switchable discrete GPU" >&2; exit 1'
   [ "$(state .performance.gpu)" = '""' ]
 }
 

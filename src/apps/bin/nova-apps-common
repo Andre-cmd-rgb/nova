@@ -39,10 +39,10 @@ apps_one() { # catalog word
   found=$(apps_find "$1" "$2")
   count=$(grep -c . <<<"$found" || true)
   if ((count == 0)); then
-    echo "nova apps: no app called '$2'; nova apps search $2 looks for it" >&2
+    echo "${0##*/}: no app called '$2'; nova apps search $2 looks for it" >&2
     return 1
   elif ((count > 1)); then
-    echo "nova apps: more than one app is called '$2'; name one by its ID:" >&2
+    echo "${0##*/}: more than one app is called '$2'; name one by its ID:" >&2
     jq -r '"  \(.id)  \(.name)"' <<<"$found" >&2
     return 1
   fi

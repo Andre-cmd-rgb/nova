@@ -232,7 +232,7 @@ approved() { # app dir
   # Reviewed in Settings: that commit, and no other.
   if [[ -n ${approve[$app]:-} ]]; then
     [[ $(git -C "$dir" rev-parse HEAD) == "${approve[$app]}" ]] && return 0
-    echo "$app: its recipe changed again since it was reviewed" >&2
+    echo "nova-apps-install: $app: its recipe changed again since it was reviewed" >&2
     return 1
   fi
   if ! base=$(built_from "$app" "$dir"); then

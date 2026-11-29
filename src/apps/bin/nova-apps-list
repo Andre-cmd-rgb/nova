@@ -11,7 +11,7 @@ HERE=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 source "$HERE/nova-apps-common"
 
 (($# == 0)) || { echo "Usage: nova apps list" >&2; exit 2; }
-catalog=$(apps_catalog) || { echo "nova apps: the App Center's catalog could not be made" >&2; exit 1; }
+catalog=$(apps_catalog) || { echo "nova-apps-list: the App Center's catalog could not be made" >&2; exit 1; }
 installed=$(nova-apps-installed)
 
 jq -r --argjson have "$installed" '

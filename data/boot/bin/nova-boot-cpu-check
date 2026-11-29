@@ -32,7 +32,7 @@ done
 
 if (( ${#missing[@]} )); then
   {
-    echo "error: this CPU does not support x86-64-v3 (missing: ${missing[*]})."
+    echo "nova-boot-cpu-check: this CPU does not support x86-64-v3 (missing: ${missing[*]})."
     echo "linux-nova is built for x86-64-v3 and would not boot here. Keep using linux-lts."
   } >&2
   exit 1

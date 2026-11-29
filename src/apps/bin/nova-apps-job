@@ -85,7 +85,7 @@ status() { # state progress text [error]
 }
 
 finish_failed() { # message
-  echo "nova apps: $1" >&2
+  echo "nova-apps-job: $1" >&2
   status failed -1 "" "$1"
   exit 1
 }

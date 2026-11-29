@@ -78,7 +78,7 @@ case ${1:-} in
   list)
     [[ $# == 1 || ($# == 2 && $2 == --active-state) ]] || usage
     if [[ $(source_name) == ac ]]; then
-      echo "Plugged in, it is always full power: the modes are for the battery." >&2
+      echo "nova-power-profile: plugged in, it is always full power: the modes are for the battery." >&2
       exit 1
     fi
     list=$(profiles) && [[ -n $list ]] || { echo "nova-power-profile: power-profiles-daemon is not running" >&2; exit 1; }
@@ -95,7 +95,7 @@ case ${1:-} in
     (($# == 2)) || usage
     available "$2" || { echo "nova-power-profile: no power mode '$2'" >&2; exit 1; }
     if [[ $(source_name) == ac ]]; then
-      echo "Plugged in, it is always full power, and every unplug starts in $battery_default." >&2
+      echo "nova-power-profile: plugged in, it is always full power, and every unplug starts in $battery_default." >&2
       exit 1
     fi
     mkdir -p "${chosen%/*}"

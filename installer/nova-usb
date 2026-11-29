@@ -77,7 +77,7 @@ say() { echo >&2; ui_title "$*"; }
 info() { ui_note "$*"; }
 die() {
   echo >&2
-  ui_error "nova usb: $*"
+  ui_error "nova-usb: $*"
   exit 1
 }
 # Words it does not take, said as a failure is, with status 2.
