@@ -4,7 +4,8 @@ load ../test_helper
 
 setup() {
   setup_scratch
-  export COLUMNS=80
+  # A screen of the test's own, whatever terminal runs it.
+  export COLUMNS=80 LINES=50
   # shellcheck source=installer/ui.bash
   source "$REPO_ROOT/installer/ui.bash"
 }
@@ -152,6 +153,68 @@ EOF
   grep -q -- '--padding 0 0 0 60 ' "$GUM_LOG"
 }
 
+@test "choices: labels the same once cut are told apart, and the selection is the one named" {
+  local base="Partition of a disk whose label goes on and on past the column's edge"
+  gum() { printf '%s\n' "$@" >"$SCRATCH/args"; }
+  COLUMNS=60 ui_choose Pick "$base two" "$base one"$'\t'1 "$base two"$'\t'2 "$base one"$'\t'3
+  mapfile -t shown < <(sed -n '/^--$/,$p' "$SCRATCH/args" | tail -n +2)
+  [ "${#shown[@]}" -eq 3 ]
+  # Three labels, each different, each in the room beside the cursor; the values whole.
+  [ "$(printf '%s\n' "${shown[@]}" | cut -f1 | sort -u | wc -l)" -eq 3 ]
+  for line in "${shown[@]}"; do [ "$(ui_width "${line%%$'\t'*}")" -le 54 ]; done
+  [ "$(printf '%s\n' "${shown[@]}" | cut -f2 | paste -sd' ')" = "1 2 3" ]
+  [[ ${shown[1]%%$'\t'*} == *"... (2)" && ${shown[2]%%$'\t'*} == *"... (3)" ]]
+  # The selection is the second's label, as shown.
+  [ "$(grep -A1 -x -- --selected "$SCRATCH/args" | tail -n 1)" = "${shown[1]%%$'\t'*}" ]
+}
+
+@test "choices: an option that reads like a flag is an option" {
+  gum() { printf '%s\n' "$@" >"$SCRATCH/args"; }
+  ui_choose "Which network?" '' $'-x\t-x' $'--height=1\t--height=1'
+  [ "$(sed -n '/^--$/,$p' "$SCRATCH/args" | paste -sd'|')" = $'--|-x\t-x|--height=1\t--height=1' ]
+}
+
+@test "widths: a wide character takes two columns, a mark none, a tab to the next stop" {
+  [ "$(ui_width '本地磁盘')" -eq 8 ]
+  [ "$(ui_width $'e\u0301te')" -eq 3 ]
+  [ "$(ui_width $'a\tb')" -eq 9 ]
+  [ "$(ui_width $'\e[1mbold\e[0m')" -eq 4 ]
+  # Cut by columns: a label of wide characters keeps to the room beside the cursor.
+  local cut
+  cut=$(COLUMNS=24 ui_fit '本地磁盘本地磁盘本地磁盘本地磁盘')
+  [ "$(ui_width "$cut")" -le 18 ]
+  [[ $cut == *... ]]
+  # A mark stays with its letter.
+  [ "$(COLUMNS=18 ui_fit $'Caf\u00e9 Cafe\u0301 more')" = $'Caf\u00e9 Cafe\u0301...' ]
+  # Wrapped by columns, and a tab as spaces.
+  run ui_wrap 10 <<<$'本地磁盘本地 and words'
+  [ "${lines[0]}" = '本地磁盘本' ]
+  run ui_wrap 12 <<<$'ab\tcd ef gh'
+  [ "${lines[0]}" = 'ab      cd' ]
+}
+
+@test "text: spaces at a break make no line of their own" {
+  ui_wrap 7 <<<'abc def      ' >"$SCRATCH/wrapped"
+  [ "$(cat "$SCRATCH/wrapped")" = 'abc def' ]
+  [ "$(wc -l <"$SCRATCH/wrapped")" -eq 1 ]
+}
+
+@test "answers: a long one goes on under itself, in the column" {
+  local line
+  COLUMNS=40 ui_answered "Computer" "a-very-long-hostname-that-runs-on-and-on-up-to-63-characters-x" 2>"$SCRATCH/answer"
+  plain <"$SCRATCH/answer" >"$SCRATCH/plain"
+  [ "$(wc -l <"$SCRATCH/plain")" -gt 1 ]
+  while IFS= read -r line; do [ "$(ui_width "$line")" -le 38 ]; done <"$SCRATCH/plain"
+  [[ $(sed -n 1p "$SCRATCH/plain") == "  Computer      a-very"* ]]
+  [[ $(sed -n 2p "$SCRATCH/plain") == "                "[a-z]* ]]
+}
+
+@test "box: on a screen too narrow for its frame, the lines alone" {
+  COLUMNS=12 ui_box "Erased     sdx" 2>"$SCRATCH/box"
+  fails grep -q '[┌│└]' "$SCRATCH/box"
+  grep -q 'Erased' "$SCRATCH/box"
+}
+
 @test "choices: a label too wide for the column is cut to fit, the value and the selection whole" {
   local long="sdb  61.5 GB  SanDisk Extreme  ·  sdb1  57.3G  exfat  \"Ventoy\"  ·  sdb2  32M  vfat  \"VTOYEFI\""
   gum() { printf '%s\n' "$@" >"$SCRATCH/args"; }
@@ -188,7 +251,7 @@ EOF
 # lists, which are given the column's margin and the room left in it.
 @test "layout: at every width, everything below the steps keeps to the column" {
   local cols width margin line left right n=0 call
-  gum() { printf '%s\0' "$@" >"$SCRATCH/gum.$BASHPID.$RANDOM"; }
+  gum() { printf '%s\0' "$@" >"$(mktemp "$SCRATCH/gum.XXXXXX")"; }
   for cols in 40 60 80 84 100 120 160 240; do
     COLUMNS=$cols LINES=50
     width=$(ui_frame_width) margin=$(ui_margin)
@@ -234,8 +297,8 @@ EOF
       for i in "${!args[@]}"; do
         case ${args[i]} in
           --padding) [ "${args[i + 1]}" = "0 0 0 $margin" ] ;;
-          # The text's width, with the "» " before it.
-          --width) [ $((args[i + 1] + 2)) -eq "$width" ] ;;
+          # The text's width, with the "» " before it and the cursor after.
+          --width) [ $((args[i + 1] + 3)) -eq "$width" ] ;;
           --header) while IFS= read -r line; do [ "$(ui_width "$line")" -le "$width" ]; done <<<"${args[i + 1]}" ;;
           # An option, cut to the room beside the cursor (not the delimiter).
           ?*$'\t'*) [ "$(ui_width "${args[i]%%$'\t'*}")" -eq $((width - cursor)) ] ;;
@@ -253,11 +316,11 @@ EOF
   stub_gum Ada secret
   [ "$(ui_input Name '' 'Your name')" = Ada ]
   [ "$(ui_secret Password)" = secret ]
-  # The column less the "» " before the text: 76 - 2.
-  [ "$(grep -c -- '--width 74 --padding 0 0 0 2 ' "$GUM_LOG")" -eq 2 ]
+  # The column less the "» " before the text and the cursor after: 76 - 3.
+  [ "$(grep -c -- '--width 73 --padding 0 0 0 2 ' "$GUM_LOG")" -eq 2 ]
   grep -q -- '^input --password' "$GUM_LOG"
   COLUMNS=25
-  [ "$(ui_field_width Name '' 'Your name')" -eq 19 ]
+  [ "$(ui_field_width Name '' 'Your name')" -eq 18 ]
   COLUMNS=1
   [ "$(ui_field_width Name '' '')" -eq 1 ]
 }
@@ -281,7 +344,7 @@ EOF
   printf 'UTC\nEurope/Rome\n' | ui_filter 'Time zone' >"$SCRATCH/answer"
   [ "$(cat "$SCRATCH/answer")" = Europe/Rome ]
   [ "$(cat "$GUM_LOG.filter")" = $'UTC\nEurope/Rome' ]
-  grep -q -- '--width 74 --padding 0 0 0 2 ' "$GUM_LOG"
+  grep -q -- '--width 73 --padding 0 0 0 2 ' "$GUM_LOG"
 }
 
 @test "box: as wide as the column, square corners, colours kept" {

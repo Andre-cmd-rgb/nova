@@ -303,7 +303,7 @@ Item {
     property string title: ""
     property string icon: ""
     default property alias parts: body.data
-    readonly property real inner: Math.min(root.column, width - Style.space(48))
+    readonly property real inner: Math.max(0, Math.min(root.column, width - Style.space(48)))
     readonly property real above: Style.space(40)
     readonly property real below: Style.space(24)
     implicitHeight: Math.max(body.implicitHeight + above + below, scroll.availableHeight)

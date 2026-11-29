@@ -205,7 +205,20 @@ ShellRoot {
     welcome.close()
     welcome.room = Qt.size(window().width, 300)
     pagesPlaced(["keys"], at => at.room <= 300 && at.top === at.above && Math.abs(at.dx) <= 1,
-      "too tall for the window: from its top, still in the middle across", finish)
+      "too tall for the window: from its top, still in the middle across", scrolledBack)
+  }
+
+  // A page scrolled down: the next one opens at its top, not as far down.
+  function scrolledBack() {
+    let flick = block()
+    while (flick && flick.contentY === undefined) flick = flick.parent
+    flick.contentY = 40
+    const was = flick.contentY
+    welcome.open(JSON.stringify({ page: "look" }))
+    when(() => welcome.page === "look" && block() !== null && block().height > 0, () => {
+      check(was > 0 && flick.contentY === 0, "a page scrolled down, the next opens at its top (" + was + ", then " + flick.contentY + ")")
+      finish()
+    }, "look: the page is made")
   }
 
   function finish() {

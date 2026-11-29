@@ -48,7 +48,38 @@ ui_sgr() { # colour
 
 # Count terminal columns, including wide and combining characters, not bytes,
 # and leaving colours out.
-ui_width() { printf '%s\n' "$@" | sed $'s/\e\\[[0-9;]*m//g' | LC_ALL=C.UTF-8 wc -L; }
+# The columns a character takes on a terminal, in awk: 0 for a combining
+# mark or a zero-width one, 2 for a wide one (East Asian, emoji), 1 for the
+# rest. The setup's own text is narrow, but a disk's label, a network's name
+# or a person's name may not be. ui_width, ui_wrap and ui_fit count alike.
+UI_AWK_COLUMNS='
+  function columns(c) {
+    if (c ~ /[\u0300-\u036f\u0483-\u0489\u0591-\u05bd\u1ab0-\u1aff\u1dc0-\u1dff\u200b-\u200f\u20d0-\u20ff\ufe00-\ufe0f\ufe20-\ufe2f]/) return 0
+    if (c ~ /[\u1100-\u115f\u231a\u231b\u2329\u232a\u23e9-\u23ec\u23f0\u23f3\u25fd\u25fe\u2614\u2615\u2648-\u2653\u267f\u2693\u26a1\u26aa\u26ab\u26bd\u26be\u26c4\u26c5\u26ce\u26d4\u26ea\u26f2-\u26f5\u26fa\u26fd\u2705\u270a\u270b\u2728\u274c\u274e\u2753-\u2755\u2757\u2795-\u2797\u27b0\u27bf\u2b1b\u2b1c\u2b50\u2b55\u2e80-\u303e\u3041-\u33ff\u3400-\u4dbf\u4e00-\u9fff\ua000-\ua4cf\ua960-\ua97f\uac00-\ud7a3\uf900-\ufaff\ufe10-\ufe19\ufe30-\ufe6f\uff00-\uff60\uffe0-\uffe6\u1f300-\u1f64f\u1f680-\u1f6ff\u1f900-\u1f9ff\u1fa70-\u1faff\u20000-\u2fffd\u30000-\u3fffd]/) return 2
+    return 1
+  }
+  # A tab as the spaces to the next stop of eight, as a terminal draws it;
+  # colours take no room.
+  function untab(line,   out, col, c, i) {
+    if (!index(line, "\t")) return line
+    out = ""; col = 0
+    for (i = 1; i <= length(line); i++) {
+      c = substr(line, i, 1)
+      if (c == "\033" && match(substr(line, i), /^\033\[[0-9;]*m/)) { out = out substr(line, i, RLENGTH); i += RLENGTH - 1; continue }
+      if (c == "\t") { do { out = out " "; col++ } while (col % 8); continue }
+      out = out c; col += columns(c)
+    }
+    return out
+  }'
+
+# The width of the widest line, as it shows: colours take no room.
+ui_width() {
+  printf '%s\n' "$@" | LC_ALL=C.UTF-8 awk "$UI_AWK_COLUMNS"'
+    { line = untab($0); gsub(/\033\[[0-9;]*m/, "", line); w = 0
+      for (i = 1; i <= length(line); i++) w += columns(substr(line, i, 1))
+      if (w > widest) widest = w }
+    END { print widest + 0 }'
+}
 
 # The size of the screen the prompts are drawn on, stderr. Not tput's: it asks
 # stdin, and where a list comes on stdin (ui_filter) it answers 80, so the list
@@ -103,43 +134,47 @@ ui_center() { # columns line...
 }
 
 # Lines on stdin, wrapped at spaces to fit a width, as they show: colours take
-# no room. A word longer than the width is cut. A line's own indentation
-# starts each of its next lines too; with label, so does the gap after its
-# label (an "Erased     sdb  61.5 GB" of a summary goes on under "sdb"). The
-# next line starts in the colours the line was in where it broke. In columns
-# by characters, which the setup's text, wide characters aside, is.
+# no room, a wide character two columns, a combining mark none, a tab up to
+# the next stop of eight. A word longer than the width is cut. A line's own
+# indentation starts each of its next lines too; with label, so does the gap
+# after its label (an "Erased     sdb  61.5 GB" of a summary goes on under
+# "sdb"). The next line starts in the colours the line was in where it broke;
+# spaces at a break go, and make no line of their own.
 ui_wrap() { # width [label]
-  LC_ALL=C.UTF-8 awk -v width="$1" -v label="${2:-}" '
+  LC_ALL=C.UTF-8 awk -v width="$1" -v label="${2:-}" "$UI_AWK_COLUMNS"'
     function set(sgr, token) { return token ~ /^\033\[0?m$/ ? "" : sgr token }
     BEGIN { if (width < 1) width = 1 }
     {
-      plain = $0
+      line = untab($0)
+      nt = 0; shown = 0
+      for (rest = line; rest != ""; rest = substr(rest, len + 1)) {
+        if (match(rest, /^\033\[[0-9;]*m/)) { tok[++nt] = substr(rest, 1, RLENGTH); sgrTok[nt] = 1; cols[nt] = 0; len = RLENGTH }
+        else { tok[++nt] = substr(rest, 1, 1); sgrTok[nt] = 0; cols[nt] = columns(tok[nt]); shown += cols[nt]; len = 1 }
+      }
+      if (shown <= width) { print line; next }
+      plain = line
       gsub(/\033\[[0-9;]*m/, "", plain)
-      if (length(plain) <= width) { print; next }
       hang = 0
       if (match(plain, /^ +/)) hang = RLENGTH
       else if (label != "" && match(plain, /[^ ]  +/)) hang = RSTART + RLENGTH - 1
       if (hang * 2 > width) hang = 0
-      nt = 0
-      for (rest = $0; rest != ""; rest = substr(rest, len + 1)) {
-        if (match(rest, /^\033\[[0-9;]*m/)) { tok[++nt] = substr(rest, 1, RLENGTH); vis[nt] = 0; len = RLENGTH }
-        else { tok[++nt] = substr(rest, 1, 1); vis[nt] = 1; len = 1 }
-      }
-      out = ""; n = 0; sgr = ""; brk = 0; text = 0; prev = ""
+      out = ""; n = 0; sgr = ""; brk = 0; text = 0; prev = ""; fresh = 0
       for (i = 1; i <= nt; i++) {
-        if (!vis[i]) { out = out tok[i]; sgr = set(sgr, tok[i]); continue }
+        if (sgrTok[i]) { out = out tok[i]; sgr = set(sgr, tok[i]); continue }
+        # A mark that takes no room stays with the character before it.
+        if (!cols[i]) { out = out tok[i]; continue }
         # A break goes where a run of spaces after some text starts.
         if (tok[i] != " ") text = 1
         else if (text && prev != " ") { brk = i; before = out; bsgr = sgr }
         prev = tok[i]
-        if (n < width) { out = out tok[i]; n++; continue }
+        if (n + cols[i] <= width || n == hang) { out = out tok[i]; n += cols[i]; fresh = 0; continue }
         # Full: up to the last space, or else up to here.
         if (brk) { print before; j = brk; sgr = bsgr } else { print out; j = i }
-        for (; j <= nt && (!vis[j] || tok[j] == " "); j++) if (!vis[j]) sgr = set(sgr, tok[j])
-        out = sprintf("%*s", hang, "") sgr; n = hang; brk = 0; text = 0; prev = ""
+        for (; j <= nt && (sgrTok[j] || tok[j] == " "); j++) if (sgrTok[j]) sgr = set(sgr, tok[j])
+        out = sprintf("%*s", hang, "") sgr; n = hang; brk = 0; text = 0; prev = ""; fresh = 1
         i = j - 1
       }
-      print out
+      if (!fresh) print out
     }'
 }
 
@@ -274,7 +309,17 @@ ui_ask() { # ui_function arg...
 # What was answered stays on screen above the next question, the way a form
 # reads: the label in grey, the answer in white, lined up in the column.
 ui_answered() { # label value
-  printf '%*s%s%-13s\e[0m %s%s\e[0m\n' "$(ui_margin)" '' "$(ui_sgr "$UI_MUTED")" "$1" "$(ui_sgr "$UI_BRIGHT")" "$2" >&2
+  local margin line first=1
+  margin=$(ui_margin)
+  # A long answer (a full name, a computer's name) goes on under itself.
+  while IFS= read -r line; do
+    if ((first)); then
+      printf '%*s%s%-13s\e[0m %s%s\e[0m\n' "$margin" '' "$(ui_sgr "$UI_MUTED")" "$1" "$(ui_sgr "$UI_BRIGHT")" "$line"
+      first=0
+    else
+      printf '%*s%14s%s%s\e[0m\n' "$margin" '' '' "$(ui_sgr "$UI_BRIGHT")" "$line"
+    fi
+  done < <(printf '%s\n' "$2" | ui_wrap $(($(ui_frame_width) - 14))) >&2
   UI_GAP=1
 }
 
@@ -290,24 +335,37 @@ ui_question() { # text
 }
 
 # An editable field fills the column, and is never wider than the screen:
-# gum's --width is the text's, and the "» " before it takes two more columns.
+# gum's --width is the text's, the "» " before it takes two more columns and
+# the cursor after it one. (gum filter takes no width: its lines are what it
+# prints, never cut, and the lists given are narrower than any column.)
 ui_field_width() {
   local cols
   cols=$(ui_columns)
-  if ((cols > 6)); then echo $(($(ui_frame_width "$cols") - 2)); else echo 1; fi
+  if ((cols > 7)); then echo $(($(ui_frame_width "$cols") - 3)); else echo 1; fi
 }
 
 # A list's label too wide for the column, beside the cursor ("» "), is cut
-# to fit, ending in "...": gum would draw it past the column to the screen's
-# edge. The console's fonts have no single-glyph ellipsis.
-ui_fit() { # label
-  local room label=$1
+# to fit, ending in "...", and then <suffix>: gum would draw it past the
+# column to the screen's edge. The console's fonts have no single-glyph
+# ellipsis.
+ui_fit() { # label [suffix]
+  local room
   room=$(($(ui_frame_width) - 2))
   ((room > 3)) || room=4
-  if (($(ui_width "$label") > room)); then
-    label=$(LC_ALL=C.UTF-8 awk -v n=$((room - 3)) '{ s = substr($0, 1, n); sub(/ +$/, "", s); print s "..." }' <<<"$label")
-  fi
-  printf '%s' "$label"
+  printf '%s' "$1" | LC_ALL=C.UTF-8 awk -v room="$room" -v suffix="${2:-}" "$UI_AWK_COLUMNS"'
+    function width(text,   w, i) { for (i = 1; i <= length(text); i++) w += columns(substr(text, i, 1)); return w + 0 }
+    { label = $0 }
+    END {
+      if (width(label suffix) <= room) { printf "%s", label suffix; exit }
+      keep = room - 3 - width(suffix); out = ""; n = 0
+      for (i = 1; i <= length(label); i++) {
+        c = substr(label, i, 1)
+        if (n + columns(c) > keep) break
+        out = out c; n += columns(c)
+      }
+      sub(/ +$/, "", out)
+      printf "%s...%s", out, suffix
+    }'
 }
 
 ui_input() { # question [value] [placeholder]
@@ -345,16 +403,29 @@ ui_password() { # question [minimum-length]
 # and the value printed, whole; an option with no tab is both. A label holds
 # no comma, since gum splits --selected on them.
 ui_choose() { # header selected-label option...
-  local header=$1 selected=$2 option args=() options=()
+  local header=$1 selected=$2 option label shown n chosen='' args=() options=()
+  local -A taken=()
   shift 2
-  [[ -z $selected ]] || args+=(--selected "$(ui_fit "$selected")")
   for option; do
     [[ $option == *$'\t'* ]] || option=$option$'\t'$option
-    options+=("$(ui_fit "${option%%$'\t'*}")"$'\t'"${option#*$'\t'}")
+    label=${option%%$'\t'*}
+    # gum keeps one value for each label shown, the last: two labels the
+    # same once cut (or the same from the start) are told apart, or the
+    # first would answer with the second's value.
+    shown=$(ui_fit "$label") n=1
+    while [[ -n ${taken["=$shown"]+set} ]]; do
+      n=$((n + 1))
+      shown=$(ui_fit "$label" " ($n)")
+    done
+    taken["=$shown"]=1
+    options+=("$shown"$'\t'"${option#*$'\t'}")
+    [[ -n $chosen || -z $selected || $label != "$selected" ]] || chosen=$shown
   done
+  [[ -z $chosen ]] || args+=(--selected "$chosen")
+  # -- before the options: a network named -x is an option, not gum's flag.
   gum choose --header "$(ui_question "$header")" --label-delimiter $'\t' --height 14 --cursor "» " --padding "0 0 0 $(ui_margin)" \
     --header.foreground "$UI_BRIGHT" --cursor.foreground "$UI_ACCENT" --selected.foreground "$UI_BRIGHT" \
-    --item.foreground "$UI_TEXT" "${args[@]}" "${options[@]}"
+    --item.foreground "$UI_TEXT" "${args[@]}" -- "${options[@]}"
 }
 
 # A long list, narrowed by typing; the lines come on stdin. They are what it
@@ -386,6 +457,12 @@ ui_confirm() { # question [yes|no]: the default
 ui_box() { # line...
   local width margin line rule pad muted lines=()
   width=$(ui_frame_width)
+  # Too narrow for a frame round any text: the lines alone.
+  if ((width < 10)); then
+    ui_text "$UI_TEXT" "$@"
+    UI_GAP=1
+    return 0
+  fi
   margin=$(ui_margin)
   muted=$(ui_sgr "$UI_MUTED")
   mapfile -t lines < <(printf '%s\n' "$@" | ui_wrap $((width - 6)) label)
