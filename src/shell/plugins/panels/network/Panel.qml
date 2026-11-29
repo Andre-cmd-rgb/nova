@@ -16,9 +16,10 @@ import "../../../Commons/Wifi.js" as Wifi
 // addresses, the band and the DNS. w in the panel turns Wi-Fi on or off, as
 // does `nova-shell nova.network toggleNetwork`.
 //
-// NetworkManager is read, and Wi-Fi acted on, through Quickshell.Networking.
-// The keys and the pointer move one cursor, from the Wi-Fi switch at the top
-// down to the networks and Settings. The networks' rows, and what they say,
+// NetworkManager is read, and Wi-Fi acted on, through Quickshell.Networking
+// (<networking>, which a test gives a stand-in of its own). The keys and the
+// pointer move one cursor, from the Wi-Fi switch at the top down to the
+// networks and Settings. The networks' rows, and what they say,
 // are Commons/Wifi.js's, which Settings' Wi-Fi page reads too.
 //
 // Ui.Panel rather than Panel: qmllint cannot see qs.Ui, takes a bare Panel
@@ -41,8 +42,9 @@ Ui.Panel {
 
   // ---- the link ------------------------------------------------------------
 
-  readonly property bool nmRunning: Networking.backend === NetworkBackendType.NetworkManager
-  readonly property var hardware: Networking.devices ? Networking.devices.values : []
+  property var networking: Networking
+  readonly property bool nmRunning: networking.backend === NetworkBackendType.NetworkManager
+  readonly property var hardware: networking.devices ? networking.devices.values : []
   readonly property var wireless: deviceOf(DeviceType.Wifi)
   readonly property var wired: deviceOf(DeviceType.Wired)
   readonly property var inRange: wireless && wireless.networks ? wireless.networks.values : []
@@ -50,7 +52,7 @@ Ui.Panel {
   // A cable that is up wins over Wi-Fi: the default route takes it.
   readonly property string medium: wired && wired.connected ? "ethernet" : joined ? "wifi" : "disconnected"
   readonly property string glyph: Model.linkGlyph(medium, joined ? Wifi.signalOf(joined) : -1)
-  readonly property bool portal: Networking.connectivity === NetworkConnectivity.Portal
+  readonly property bool portal: networking.connectivity === NetworkConnectivity.Portal
   // A switch only for a radio there is: on a wired machine it would read
   // "off" beside a live link.
   readonly property bool switchable: nmRunning && !!wireless
@@ -68,7 +70,7 @@ Ui.Panel {
 
   function toggleNetwork() {
     if (!nmRunning) return
-    Networking.wifiEnabled = !Networking.wifiEnabled
+    networking.wifiEnabled = !networking.wifiEnabled
     Qt.callLater(function() { network.refresh(true) })
   }
 
@@ -463,16 +465,16 @@ Ui.Panel {
         // the radio on or off, and is the cursor's stop above the networks.
         PanelHeader {
           glyph: network.glyph
-          dimmed: !network.nmRunning || (network.switchable && !Networking.wifiEnabled)
+          dimmed: !network.nmRunning || (network.switchable && !network.networking.wifiEnabled)
           title: Model.linkName(network.medium, !!network.wireless)
-          note: Model.linkNote(network.medium, Networking.wifiEnabled, !!network.wireless, network.portal)
+          note: Model.linkNote(network.medium, network.networking.wifiEnabled, !!network.wireless, network.portal)
           ink: network.ink
           family: network.typeface
 
           end: ToggleSwitch {
             id: wifiSwitch
             visible: network.switchable
-            checked: Networking.wifiEnabled
+            checked: network.networking.wifiEnabled
             hasCursor: cursor.on("radio") && network.switchable
             foreground: network.ink
             onHovered: function(on) { if (on) cursor.point("radio") }
@@ -480,13 +482,13 @@ Ui.Panel {
 
             PanelToolTip {
               visible: wifiSwitch.containsMouse
-              text: Networking.wifiEnabled ? "Turn Wi-Fi off" : "Turn Wi-Fi on"
+              text: network.networking.wifiEnabled ? "Turn Wi-Fi off" : "Turn Wi-Fi on"
               fontFamily: network.typeface
             }
           }
         }
 
-        Rule { visible: !!network.wireless && Networking.wifiEnabled }
+        Rule { visible: !!network.wireless && network.networking.wifiEnabled }
 
         // Held to 240 px, so that a crowded street does not run the panel off
         // the screen; the cursor's row scrolls into view.
@@ -544,7 +546,7 @@ Ui.Panel {
 
         // With no network in range, a line, as the Bluetooth panel has it.
         Words {
-          visible: !!network.wireless && Networking.wifiEnabled && network.rows.length === 0
+          visible: !!network.wireless && network.networking.wifiEnabled && network.rows.length === 0
           width: parent.width
           text: "Scanning for networks…"
           color: network.dim
@@ -610,7 +612,7 @@ Ui.Panel {
       if (job) return Wifi.UNDERWAY[job.verb]
       if (fault) return fault.why
       if (!row.connected) return ""
-      return Networking.connectivity === NetworkConnectivity.Portal ? "Sign in required" : "Connected"
+      return network.portal ? "Sign in required" : "Connected"
     }
     readonly property color tone: failed ? network.urgent : acting || (row && row.connected) ? network.ink : network.faint
 
