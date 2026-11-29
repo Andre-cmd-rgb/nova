@@ -17,8 +17,8 @@ const known = new Set(Array.from(document.querySelectorAll(".theme-list [data-th
 const current = () => known.has(root.dataset.theme) ? root.dataset.theme : "adaptive"
 const listeners = []
 
-// The photos: links to Nova's desktop over each, made the buttons of a radio
-// group. The first is the one the page opens on.
+// The photos: links to each, made the buttons of a radio group. The first is
+// the one the page opens on.
 const walls = Array.from(document.querySelectorAll(".wall[data-wallpaper]"))
 const wallOf = new Map(walls.map(wall => [wall.dataset.wallpaper, wall]))
 const opening = walls.length ? walls[0].dataset.wallpaper : ""
@@ -29,7 +29,7 @@ const picked = () => wallOf.has(root.dataset.wallpaper) ? root.dataset.wallpaper
 
 // The theme pictures: links to the whole screenshot, made toggle buttons.
 const shots = Array.from(document.querySelectorAll(".shot[data-for]"))
-for (const shot of shots) shot.setAttribute("role", "button")
+for (const shot of shots) { shot.setAttribute("role", "button"); shot.setAttribute("aria-pressed", "false") }
 const shotOf = new Map(shots.map(shot => [shot.dataset.for, shot]))
 
 // A picture shown in place of another: the next is loaded in a layer on top,
@@ -39,7 +39,10 @@ function fade(layer, src, { webp, alt } = {}) {
   const box = layer.parentElement
   const now = box.querySelector(".layer.on") || layer
   const img = el => el.tagName === "IMG" ? el : el.querySelector("img")
-  if (img(now).getAttribute("src") === src) return
+  if (img(now).getAttribute("src") === src) {
+    if (alt !== undefined) img(now).alt = alt
+    return
+  }
   let next = Array.from(box.querySelectorAll(".layer")).find(el => el !== now)
   if (!next) {
     next = now.cloneNode(true)
@@ -71,25 +74,68 @@ function paletteOf(wall) {
   return (own || wall.dataset.palette || "").split(" ")
 }
 
-// Nova's desktop over the photo: over the opening photo, in the adaptive
-// theme's dark or light mode as the visitor's system is, as the page then is.
-// Its description says first what is open on it.
-function desktopOf(wall) {
-  const both = wall.dataset.wallpaper === opening && wall.dataset.light
+const heroPhoto = document.querySelector(".hero-photo .layer")
+const stageGlow = document.querySelector(".glow .layer")
+const themeShot = document.getElementById("theme-shot")
+
+// The pictures of Nova: each a scene's windows and bar, a layer over the
+// page's own photo (style.css), in the look the page is in. A look is the
+// adaptive theme over the photo picked, the opening one dark or light as the
+// visitor's system is, or a fixed theme that has layers of its own (its
+// button's data-look); any other fixed theme leaves them in the photo's.
+const lookThemes = new Set(Array.from(document.querySelectorAll(".theme-list [data-theme][data-look]"), button => button.dataset.theme))
+const looks = Array.from(document.querySelectorAll(".look[data-scene]")).filter(look => !look.contains(themeShot))
+const labelOf = theme => ((document.querySelector(`.theme-list [data-theme="${theme}"]`) || {}).textContent || theme).trim()
+
+function adaptiveLook() {
+  const wall = wallOf.get(picked())
+  const both = wall.dataset.wallpaper === opening
   const lit = both && lightScheme.matches
-  const scene = wall.dataset.scene.charAt(0).toLowerCase() + wall.dataset.scene.slice(1)
-  const open = wall.dataset.open || "Nova's desktop"
-  const mode = both ? (lit ? "'s light mode" : "'s dark mode") : ""
   return {
-    src: lit ? wall.dataset.light : wall.getAttribute("href"),
-    alt: `${open.charAt(0).toUpperCase() + open.slice(1)}, on Nova's desktop in the adaptive theme${mode}, over a photo of ${scene}, with the bar along the top`
+    key: both ? `${opening}-${lit ? "light" : "dark"}` : wall.dataset.wallpaper,
+    words: `the adaptive theme${both ? (lit ? "'s light mode" : "'s dark mode") : ""}`,
+    wall
+  }
+}
+const themeLook = theme => ({ key: theme, words: `the ${labelOf(theme)} theme`, wall: wallOf.get(picked()) })
+const lookNow = () => current() !== "adaptive" && lookThemes.has(current()) ? themeLook(current()) : adaptiveLook()
+
+// A scene's layer in a look, and what it shows: first what is open, then
+// the look and the photo.
+function lookPicture(picture, look) {
+  const shows = look.wall.dataset.shows.charAt(0).toLowerCase() + look.wall.dataset.shows.slice(1)
+  return {
+    src: `images/looks/${look.key}/${picture.dataset.scene}.webp`,
+    alt: `${picture.dataset.open}, on Nova's desktop in ${look.words}, over a photo of ${shows}, with the bar along the top`
   }
 }
 
-const heroPhoto = document.querySelector(".hero-photo .layer")
-const stageShot = document.querySelector(".stage-screen .layer")
-const stageGlow = document.querySelector(".glow .layer")
-const themeShot = document.getElementById("theme-shot")
+// A picture of Nova shown anew: one in view, or near it, cross-fades once
+// its new layer has come; any other takes it at once, to be loaded only as it
+// nears the view, so that a look picked fetches what is seen and no more.
+function place(picture, src, alt) {
+  const box = picture.getBoundingClientRect()
+  if (box.width > 0 && box.bottom > -innerHeight && box.top < 2 * innerHeight) {
+    return fade(picture.querySelector(".layer"), src, { alt })
+  }
+  const shown = picture.querySelector(".layer.on") || picture.querySelector(".layer")
+  const img = shown.tagName === "IMG" ? shown : shown.querySelector("img")
+  for (const source of shown.querySelectorAll("source")) source.remove()
+  img.loading = "lazy"
+  if (img.getAttribute("src") !== src) img.src = src
+  img.alt = alt
+}
+
+// Every picture of Nova in the look the page is in.
+function showLooks() {
+  if (!looks.length || !wallOf.size) return
+  const look = lookNow()
+  for (const picture of looks) {
+    const { src, alt } = lookPicture(picture, look)
+    place(picture, src, alt)
+  }
+}
+
 const palettes = Array.from(document.querySelectorAll(".palette"))
 // One list of swatches, filled from the photo picked.
 const palette = palettes[0]
@@ -104,12 +150,9 @@ function showWallpaper() {
     each.setAttribute("aria-checked", String(on && adaptive))
     each.tabIndex = on ? 0 : -1
   }
-  const desktop = desktopOf(wall)
   fade(heroPhoto, wall.dataset.wallJpg, { webp: wall.dataset.wallWebp })
   fade(stageGlow, wall.dataset.thumb)
-  fade(stageShot, desktop.src, { alt: desktop.alt })
-  // The big picture of the themes follows, where it shows the adaptive theme.
-  if (themeShown === "adaptive") showThemeShot("adaptive")
+  showLooks()
   if (palette) {
     const colors = paletteOf(wall)
     palette.querySelectorAll("li").forEach((item, i) => {
@@ -122,20 +165,23 @@ function showWallpaper() {
   for (const said of document.querySelectorAll(".wall-said")) said.textContent = wall.dataset.label
 }
 
-// The big picture of the themes: Nova in the theme picked, where there is one
-// (the adaptive theme over the photo picked); else it stays as it is.
-let themeShown = ""
+// The big picture of the themes: Nova in the theme picked, where it was
+// photographed in it (the adaptive theme over the photo picked, or a fixed
+// theme in its own layer over it, or else its whole picture), and else in the
+// adaptive theme over the photo, as the other pictures of Nova then are.
 function showThemeShot(theme) {
+  const stage = themeShot && themeShot.closest(".look")
+  if (!stage || !wallOf.size) return
+  if (!shotOf.has(theme)) theme = "adaptive"
   const shot = shotOf.get(theme)
-  if (!shot || !themeShot) return
-  themeShown = theme
+  if (!shot) return
   for (const each of shots) each.setAttribute("aria-pressed", String(each === shot))
-  const wall = theme === "adaptive" && wallOf.get(picked())
-  const desktop = wall ? desktopOf(wall) : {
+  const look = theme === "adaptive" ? adaptiveLook() : lookThemes.has(theme) ? themeLook(theme) : null
+  const desktop = look ? lookPicture(stage, look) : {
     src: shot.getAttribute("href"),
     alt: `Nova in the ${shot.dataset.label} theme: a terminal and Settings at Appearance over a photo, with the bar along the top`
   }
-  fade(themeShot, desktop.src, { alt: desktop.alt })
+  place(stage, desktop.src, desktop.alt)
   for (const said of document.querySelectorAll(".shot-said")) said.textContent = shot.dataset.label
 }
 
@@ -146,13 +192,13 @@ function show(theme) {
     radio.setAttribute("aria-checked", String(on))
     radio.tabIndex = on ? 0 : -1
   }
-  const label = (document.querySelector(`.theme-list [data-theme="${theme}"]`) || {}).textContent || theme
   for (const said of document.querySelectorAll(".theme-said")) {
     said.textContent = theme === "adaptive"
       ? "Nova's adaptive theme takes its colors from your background, for the bar, the terminal and the apps at once. This page wears it too."
-      : `This page wears ${label.trim()}, one of Nova's fixed themes. A photo puts it back in the adaptive theme.`
+      : `This page wears ${labelOf(theme)}, one of Nova's fixed themes. A photo puts it back in the adaptive theme.`
   }
   showWallpaper()
+  showThemeShot(theme)
   if (themeColor) themeColor.content = getComputedStyle(root).getPropertyValue("--bg").trim() || themeColor.content
   for (const listener of listeners) listener(theme)
 }
@@ -176,7 +222,6 @@ function spread(from, change) {
 function pick(theme, from) {
   if (!known.has(theme)) return
   try { localStorage.setItem("nova-theme", theme) } catch (blocked) { }
-  showThemeShot(theme)
   if (theme === current()) return show(theme)
   spread(from, () => show(theme))
 }
@@ -194,12 +239,6 @@ function pickWallpaper(name, from) {
 }
 
 show(current())
-for (const shot of shots) {
-  const on = !!themeShot && shot.getAttribute("href") === themeShot.getAttribute("src")
-  shot.setAttribute("aria-pressed", String(on))
-  if (on) themeShown = shot.dataset.for
-}
-if (current() !== "adaptive") showThemeShot(current())
 lightScheme.addEventListener("change", () => show(current()))
 
 // A photo or a theme chosen, by a click or from the keyboard.
