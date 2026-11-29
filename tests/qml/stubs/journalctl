@@ -4,12 +4,17 @@
 # as `record` notes one. Asked for the last entry's cursor (--show-cursor),
 # it answers with an entry and "-- cursor: s=stub;i=1"; asked for what came
 # after a cursor (--after-cursor), with $HOME/journal, as wpa_supplicant's
-# lines would be. No journal of the machine's is read.
+# lines would be, or from its second time on with $HOME/journal-later where
+# there is one. No journal of the machine's is read.
 line=journalctl
 for word in "$@"; do line="$line $word"; done
 printf '%s\n' "$line" >>"$HOME/stub-calls"
 case " $* " in
   *" --show-cursor "*) printf 'an earlier entry\n-- cursor: s=stub;i=1\n' ;;
-  *" --after-cursor "*) cat "$HOME/journal" 2>/dev/null ;;
+  *" --after-cursor "*)
+    # Lines journald writes late: $HOME/journal-later from the second read.
+    if [[ -e $HOME/journal-read && -e $HOME/journal-later ]]; then cat "$HOME/journal-later"; else cat "$HOME/journal" 2>/dev/null; fi
+    touch "$HOME/journal-read"
+    ;;
 esac
 exit 0

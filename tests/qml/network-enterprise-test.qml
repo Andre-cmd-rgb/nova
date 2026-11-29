@@ -8,22 +8,26 @@ import Quickshell.Io
 import Quickshell.Networking
 import "plugins/panels/network"
 import "plugins/panels/network/Model.js" as Model
+import "Commons/Wifi.js" as Wifi
 
 // The network panel joining a WPA Enterprise network: the real Panel.qml on
 // a fake bar, given a stand-in for NetworkManager's radio and its networks
 // (the panel's <networking>), running its real bin/join-enterprise with
 // nmcli and journalctl as stubs, so that no NetworkManager and no journal
-// of the machine's is reached. The stub nmcli reads its edit prompt as the
-// real one does. What is checked: the server is checked unless the user
-// chose otherwise; the password reaches nmcli exactly, and on no command
-// line; a server not confirmed is told apart from a wrong password, by
-// wpa_supplicant's lines of this card alone; only the first offers to join
+// of the machine's is reached. The stub nmcli keeps NetworkManager's
+// profiles in a file, and reads its edit prompt as the real one does. What
+// is checked: the server is checked unless the user chose otherwise; the
+// password reaches nmcli exactly, and on no command line; a server not
+// confirmed is told apart from a wrong password, by wpa_supplicant's lines
+// of this card and this network alone; only the first offers to join
 // without the check, which no key takes, says what it saves, and has Edit
-// beside it; a join's end is told to it alone; joined, the earlier
-// enterprise profile for the network goes, never a VPN's; a closed panel
-// opens no prompt, and a click on the row, opened again, shows the fields
-// at once; a known network's prompt, opened when its saved secrets failed,
-// is never answered by joining the saved profile again.
+// beside it; a join's end is told to it alone; an enterprise join is given
+// longer than nmcli's own wait, a passphrase's as long as any other action;
+// joined, Nova's earlier profile for the network goes, never an installer's
+// or a VPN's; a closed panel opens no prompt, and a click on the row,
+// opened again, shows the fields at once; a known network's prompt, opened
+// when its saved secrets failed, is never answered by joining the saved
+// profile again.
 // tests/unit/shell/join-enterprise.bats takes the script through the rest.
 ShellRoot {
   id: test
@@ -32,17 +36,31 @@ ShellRoot {
   readonly property string uuid: "0b6d2a54-5c1e-4d7e-9a3f-2f1c8e4b7a10"
   readonly property string secret: "  pass word; $(touch pwned) "
   readonly property string cursorRead: "journalctl -q -n 1 --show-cursor -o cat"
-  readonly property string listed: "nmcli -t -f UUID,TYPE connection show"
-  readonly property string up: "nmcli --wait 25 connection up uuid U ifname wlp9s0"
+  readonly property string listed: "nmcli -t -f UUID,TYPE,NAME connection show"
+  readonly property string up: "nmcli --wait 90 connection up uuid U ifname wlp9s0"
+  readonly property string shape: "nmcli -e no -t -f connection.id,802-11-wireless.ssid,802-11-wireless-security.key-mgmt,802-1x.eap,802-1x.phase2-auth,802-1x.auth-timeout,802-1x.ca-cert,802-1x.ca-path,802-1x.system-ca-certs,802-1x.domain-suffix-match connection show uuid "
   readonly property string earlier: "1111aaaa-0000-4000-8000-000000000001"
+  readonly property string installer: "4444dddd-0000-4000-8000-000000000004"
   readonly property string linesRead: "journalctl -q -o cat --after-cursor s=stub;i=1 _SYSTEMD_UNIT=wpa_supplicant.service _UID=0"
-  readonly property string certError: "wlp9s0: CTRL-EVENT-EAP-STARTED EAP authentication started\n" +
-    "wlp9s0: CTRL-EVENT-EAP-TLS-CERT-ERROR reason=1 depth=1 subject='/CN=Uni CA' err='self-signed certificate in certificate chain'\n" +
-    "wlp9s0: CTRL-EVENT-EAP-FAILURE EAP authentication failed"
-  readonly property string refused: "wlp9s0: CTRL-EVENT-EAP-STARTED EAP authentication started\n" +
-    "wlp9s0: EAP-MSCHAPV2: failure message: 'E=691 R=0 V=3' (retry not allowed, error 691)\n" +
-    "wlp9s0: CTRL-EVENT-EAP-FAILURE EAP authentication failed"
-  readonly property string otherCard: "wlp2s0: CTRL-EVENT-EAP-TLS-CERT-ERROR reason=1 depth=0 subject='/CN=x' err='unable to get local issuer certificate'"
+
+  // wpa_supplicant's lines: trying a network on a card, and then its
+  // server's certificate refused, or the password refused.
+  function trying(ssid, card) {
+    return (card || "wlp9s0") + ": SME: Trying to authenticate with 00:11:22:33:44:55 (SSID='" + ssid + "' freq=5180 MHz)"
+  }
+
+  function certError(ssid, card) {
+    const on = card || "wlp9s0"
+    return [trying(ssid, on), on + ": CTRL-EVENT-EAP-STARTED EAP authentication started",
+      on + ": CTRL-EVENT-EAP-TLS-CERT-ERROR reason=1 depth=1 subject='/CN=Uni CA' err='self-signed certificate in certificate chain'",
+      on + ": CTRL-EVENT-EAP-FAILURE EAP authentication failed"].join("\n")
+  }
+
+  function refused(ssid) {
+    return [trying(ssid), "wlp9s0: CTRL-EVENT-EAP-STARTED EAP authentication started",
+      "wlp9s0: EAP-MSCHAPV2: failure message: 'E=691 R=0 V=3' (retry not allowed, error 691)",
+      "wlp9s0: CTRL-EVENT-EAP-FAILURE EAP authentication failed"].join("\n")
+  }
 
   property QtObject fakeBar: QtObject {
     readonly property int thickness: 30
@@ -79,15 +97,17 @@ ShellRoot {
     property real signalStrength: 0.5
     property int security: WifiSecurityType.Wpa2Eap
     property int connects: 0
+    property int psks: 0
     signal connectionFailed(int reason)
     function connect() { connects++ }
-    function connectWithPsk(psk) {}
+    function connectWithPsk(psk) { psks++ }
     function disconnect() {}
     function forget() {}
   }
 
   FakeNetwork { id: eduroam; name: "eduroam"; signalStrength: 0.8 }
   FakeNetwork { id: staff; name: "staff"; signalStrength: 0.6; security: WifiSecurityType.Wpa3SuiteB192 }
+  FakeNetwork { id: house; name: "home"; signalStrength: 0.4; security: WifiSecurityType.Wpa2Psk }
 
   QtObject {
     id: radio
@@ -95,7 +115,7 @@ ShellRoot {
     property int type: DeviceType.Wifi
     property bool connected: false
     property bool scannerEnabled: false
-    property var networks: ({ values: [eduroam, staff] })
+    property var networks: ({ values: [eduroam, staff, house] })
   }
 
   QtObject {
@@ -112,7 +132,7 @@ ShellRoot {
   FileView { id: sets; path: test.home + "/nmcli-set"; printErrors: false; blockAllReads: true }
   FileView { id: upExit; path: test.home + "/nmcli-up-exit"; printErrors: false; blockWrites: true }
   FileView { id: upSleep; path: test.home + "/nmcli-up-sleep"; printErrors: false; blockWrites: true }
-  FileView { id: profiles; path: test.home + "/nmcli-profiles"; printErrors: false; blockWrites: true }
+  FileView { id: profiles; path: test.home + "/nmcli-profiles"; printErrors: false; blockWrites: true; blockAllReads: true }
   FileView { id: journal; path: test.home + "/journal"; printErrors: false; blockWrites: true }
 
   function check(ok, what) {
@@ -210,6 +230,13 @@ ShellRoot {
     return shown(item => item.text === words) !== null
   }
 
+  // How long the panel gives the action under way before its row says it
+  // timed out: its one timer running with an interval of the two.
+  function patience() {
+    const timer = panel.data.find(child => child.running === true && (child.interval === Model.ENTERPRISE_PATIENCE || child.interval === Wifi.PATIENCE))
+    return timer ? timer.interval : 0
+  }
+
   // The calls the stubs noted, a line each, the uuid as U: all of them, or
   // those since the last start().
   function all() {
@@ -232,6 +259,15 @@ ShellRoot {
     return sets.text().split("\n").filter(line => line !== "").slice(setMark)
   }
 
+  // NetworkManager's profiles now, as the stub keeps them: a line each, its
+  // columns split by tabs (uuid, type, name, SSID, key management, EAP and
+  // inner methods, sign-in timeout, CA certificate, system CAs, domain,
+  // autoconnect), the join's uuid as U.
+  function profilesNow() {
+    profiles.reload()
+    return profiles.text().split("\n").filter(line => line !== "").map(line => line.split(test.uuid).join("U").split("\t"))
+  }
+
   // Bytes in hex ("0x...") as the UTF-8 text they are.
   function fromHex(hex) {
     return decodeURIComponent(hex.slice(2).replace(/../g, "%$&"))
@@ -248,17 +284,21 @@ ShellRoot {
     journal.setText(lines + "\n")
   }
 
-  // The script's calls for a join that fails: the profile made, the
-  // password set, the cursor taken, the attempt, wpa_supplicant's lines
-  // read, and the profile taken away.
-  function failedJoin(ssid, identity, checks) {
-    return [test.listed,
-      "nmcli connection add type wifi con-name " + ssid + " ssid " + ssid + " connection.uuid U connection.autoconnect no wifi-sec.key-mgmt wpa-eap 802-1x.eap peap 802-1x.phase2-auth mschapv2 802-1x.identity " + identity + " 802-1x.auth-timeout 8" + (checks ? " " + checks : ""),
-      "nmcli connection edit uuid U",
-      test.cursorRead,
-      "nmcli --wait 25 connection up uuid U ifname wlp9s0",
-      test.linesRead,
-      "nmcli connection delete uuid U"]
+  // The call that makes the join's profile, named as still joining, with
+  // autoconnect off.
+  function made(ssid, identity, checks) {
+    return "nmcli connection add type wifi con-name " + ssid + " (joining) ssid " + ssid + " connection.uuid U connection.autoconnect no wifi-sec.key-mgmt wpa-eap 802-1x.eap peap 802-1x.phase2-auth mschapv2 802-1x.identity " + identity + " 802-1x.auth-timeout 8" + (checks ? " " + checks : "")
+  }
+
+  // The script's calls for a join that fails: the leftovers looked for, the
+  // profile made, the password set, the cursor taken, the attempt,
+  // wpa_supplicant's lines read (once more, a moment later, when they
+  // tell nothing of this attempt), and the profile taken away.
+  function failedJoin(ssid, identity, checks, reads) {
+    const lines = [test.listed, made(ssid, identity, checks), "nmcli connection edit uuid U", test.cursorRead, test.up]
+    for (let read = 0; read < (reads || 1); read++) lines.push(test.linesRead)
+    lines.push("nmcli connection delete uuid U")
+    return lines
   }
 
   function rowOf(ssid) {
@@ -283,13 +323,15 @@ ShellRoot {
   function begin() {
     profiles.setText("\n")
     panel.open()
-    when(() => !!rowOf("eduroam") && !!rowOf("staff"), ask, "the panel lists the two enterprise networks")
+    when(() => !!rowOf("eduroam") && !!rowOf("staff") && !!rowOf("home"), ask, "the panel lists the two enterprise networks and a passphrase's")
   }
 
   function ask() {
     panel.joinOrLeave(rowOf("eduroam"))
     check(field("Identity (user@domain)") !== null && field("Passphrase") !== null, "a click on an enterprise network asks for an identity and a password")
-    start(4, test.certError)
+    // The attempt takes a second, to look at the panel while it runs.
+    upSleep.setText("1\n")
+    start(4, test.certError("eduroam"))
     type(" ana@Uni.it ", test.secret)
     same([panel.busy, !!panel.doing && panel.doing.scripted], [true, true], "Enter joins, through the script")
     // NetworkManager's word comes before the script ends, and waits for it.
@@ -297,20 +339,27 @@ ShellRoot {
     same(panel.busy, true, "NetworkManager's reason alone does not end an enterprise join")
     panel.enterpriseEnded(panel.doing.run - 1, Model.UNCONFIRMED)
     same(panel.busy, true, "nor does the end of a join begun before it")
+    after(150, connecting)
+  }
+
+  function connecting() {
+    same(patience(), Model.ENTERPRISE_PATIENCE, "the panel waits longer for an enterprise join than for another, past nmcli's own wait")
     when(() => !panel.busy, unconfirmed, "the join that fails the server's check ends")
   }
 
   function unconfirmed() {
-    same(noted(), failedJoin("eduroam", "ana@Uni.it", "802-1x.system-ca-certs yes 802-1x.domain-suffix-match uni.it"), "the profile checks the server against the realm's domain; the identity goes without the spaces at its ends; this attempt's lines, of wpa_supplicant's own unit as root, are read")
+    upSleep.setText("0\n")
+    same(noted(), failedJoin("eduroam", "ana@Uni.it", "802-1x.system-ca-certs yes 802-1x.domain-suffix-match uni.it"), "the profile, named as still joining and with autoconnect off, checks the server against the realm's domain; the identity goes without the spaces at its ends; this attempt's lines, of wpa_supplicant's own unit as root, are read")
     const given = setsNoted()
     same(given, ["802-1x.password-raw=" + Model.passwordHex(test.secret), "save"], "the password goes to nmcli's prompt as its bytes")
     check(given.length > 0 && fromHex(given[0].split("=")[1]) === test.secret, "and nmcli takes it exactly, the spaces at its ends and all")
     check(calls.text().indexOf("pass word") < 0 && calls.text().indexOf(Model.passwordHex(test.secret)) < 0, "and from no command line")
-    same(panel.failure, { ssid: "eduroam", why: Model.UNCONFIRMED_TEXT, unconfirmed: true }, "a certificate wpa_supplicant refused on this card: the server could not be confirmed")
+    same(panel.failure, { ssid: "eduroam", why: Model.UNCONFIRMED_TEXT, unconfirmed: true }, "a certificate wpa_supplicant refused on this card, for this network: the server could not be confirmed")
     check(said(Model.UNCONFIRMED_TEXT), "the prompt says so")
     check(said(Model.UNCHECKED_NOTE), "and says that joining without the check saves it unchecked")
     check(offer() !== null && button("Edit") !== null, "offering to join without the check, or to edit")
     check(field("Passphrase") === null, "in place of the fields")
+    same(profilesNow(), [], "and the profile is gone")
     after(100, unfocused)
   }
 
@@ -325,7 +374,7 @@ ShellRoot {
     same([noted().length, panel.busy], [0, false], "nor a Return on the row, which joins nothing")
     check(field("Passphrase") !== null && offer() === null, "and brings the fields back, as Edit does")
     same([field("Identity (user@domain)").text, field("Passphrase").text], [" ana@Uni.it ", test.secret], "with what was typed")
-    start(4, test.certError)
+    start(4, test.certError("eduroam"))
     field("Passphrase").accepted()
     when(() => !panel.busy, again, "the second checked join ends")
   }
@@ -334,76 +383,84 @@ ShellRoot {
     check(offer() !== null, "the same server again: the offer again")
     button("Edit").clicked()
     check(field("Passphrase") !== null && offer() === null && field("Passphrase").text === test.secret, "Edit: the fields again, with what was typed")
-    start(4, test.certError)
+    start(4, test.certError("eduroam"))
     field("Passphrase").accepted()
     when(() => !panel.busy, () => after(2300, stays), "the third checked join ends")
   }
 
   function stays() {
     check(offer() !== null && said(Model.UNCONFIRMED_TEXT), "the offer stays past the two seconds a failure shows for")
-    start(4, test.refused)
+    start(4, test.refused("eduroam"))
     offer().clicked()
     same(panel.busy, true, "taken, it joins once more")
     when(() => !panel.busy, uncheckedRefused, "the join without the check ends")
   }
 
   function uncheckedRefused() {
-    same(addLine(), failedJoin("eduroam", "ana@Uni.it", "")[1], "without the check: no trust, no domain")
+    same(addLine(), made("eduroam", "ana@Uni.it", ""), "without the check: no trust, no domain")
     same(panel.failure, { ssid: "eduroam", why: "Wrong password", unconfirmed: false }, "a password the server refused is a wrong password")
     check(offer() === null, "with no offer")
     when(() => field("Passphrase") !== null, retry, "after two seconds, the password is asked again")
   }
 
-  // NetworkManager has an earlier enterprise profile for the network, one
-  // for another, and a VPN.
+  // A try after that from the same prompt is unchecked too. NetworkManager
+  // has an earlier profile of Nova's for the network, one for another, a VPN
+  // of the same name, and an eduroam installer's with its school's
+  // certificate.
   function retry() {
-    profiles.setText(test.earlier + "\t802-11-wireless\teduroam\twpa-eap\n" +
-      "2222bbbb-0000-4000-8000-000000000002\t802-11-wireless\teduroam-guest\twpa-eap\n" +
-      "3333cccc-0000-4000-8000-000000000003\tvpn\t\t\n")
+    profiles.setText([
+      [test.earlier, "802-11-wireless", "eduroam", "eduroam", "wpa-eap", "peap", "mschapv2", "8", "", "no", "", "yes"],
+      ["2222bbbb-0000-4000-8000-000000000002", "802-11-wireless", "eduroam-guest", "eduroam-guest", "wpa-eap", "peap", "mschapv2", "8", "", "no", "", "yes"],
+      ["3333cccc-0000-4000-8000-000000000003", "vpn", "eduroam", "", "", "", "", "", "", "", "", "yes"],
+      [test.installer, "802-11-wireless", "eduroam", "eduroam", "wpa-eap", "peap", "mschapv2", "0", "/etc/eduroam/ca.pem", "no", "uni.it", "yes"]
+    ].map(row => row.join("\t")).join("\n") + "\n")
     start(0, "")
     field("Passphrase").accepted()
     when(() => noted().indexOf(test.up) >= 0, () => {
-      same(addLine(), failedJoin("eduroam", "ana@Uni.it", "")[1], "a try after that from the same prompt leaves the server unchecked too")
+      same(addLine(), made("eduroam", "ana@Uni.it", ""), "a try after that from the same prompt leaves the server unchecked too")
       eduroam.known = true
       eduroam.connected = true
-      when(() => !panel.busy && noted().some(line => line.startsWith("nmcli connection delete")), joined, "the network NetworkManager joined settles the join")
+      when(() => !panel.busy && noted().indexOf(test.shape + test.installer) >= 0, () => after(200, joined), "the network NetworkManager joined settles the join")
     }, "the script runs")
   }
 
   function joined() {
-    const lines = noted()
-    same(lines.slice(0, 4), [test.listed, "nmcli -e no -g 802-11-wireless.ssid connection show uuid " + test.earlier,
-      "nmcli -e no -g 802-11-wireless-security.key-mgmt connection show uuid " + test.earlier,
-      "nmcli -e no -g 802-11-wireless.ssid connection show uuid 2222bbbb-0000-4000-8000-000000000002"], "the Wi-Fi profiles asked for their SSID, never the VPN")
-    same(lines.slice(lines.indexOf(test.up)), [test.up, "nmcli connection modify uuid U connection.autoconnect yes", "nmcli connection delete uuid " + test.earlier], "joined: autoconnect on, and the earlier enterprise profile for the network deleted, no other")
+    same(noted().slice(noted().indexOf(test.up)), [test.up, "nmcli connection modify uuid U connection.id eduroam connection.autoconnect yes", test.listed,
+      test.shape + test.earlier, "nmcli connection delete uuid " + test.earlier, test.shape + test.installer],
+      "joined: named as the network, with autoconnect; the Wi-Fi profiles named so asked for their shape, never the VPN or another network's; Nova's earlier one deleted")
+    same(profilesNow().map(row => row[0]), ["2222bbbb-0000-4000-8000-000000000002", "3333cccc-0000-4000-8000-000000000003", test.installer, "U"], "the installer's profile, the VPN and the other network's stay")
+    same(profilesNow()[3], ["U", "802-11-wireless", "eduroam", "eduroam", "wpa-eap", "peap", "mschapv2", "8", "", "", "", "yes"], "and the join's is the network's, unchecked as chosen")
     same([panel.failure, field("Passphrase"), offer()], [null, null, null], "and no failure, and the prompt put away")
     eduroam.known = false
     eduroam.connected = false
     profiles.setText("\n")
 
-    // WPA3 Enterprise asks for an identity too. Its identity has no realm,
-    // and the only certificate error is another card's.
+    // WPA3 Enterprise asks for an identity too. Its identity has no realm.
+    // The certificate errors in the journal are another card's for this
+    // network, another network's on this card, and one before any line of
+    // this attempt's (another join's, begun before it).
     panel.joinOrLeave(rowOf("staff"))
     check(field("Identity (user@domain)") !== null, "WPA3 Enterprise asks for an identity")
-    start(4, test.otherCard)
+    start(4, ["wlp9s0: CTRL-EVENT-EAP-TLS-CERT-ERROR reason=1 depth=0 subject='/CN=x' err='unable to get local issuer certificate'",
+      test.certError("staff", "wlp2s0"), test.certError("eduroam")].join("\n"))
     type("bob", "wrong")
     staff.connectionFailed(ConnectionFailReason.NoSecrets)
     when(() => !panel.busy, anotherCard, "the join of a second network ends")
   }
 
   function anotherCard() {
-    same(addLine(), failedJoin("staff", "bob", "802-1x.system-ca-certs yes")[1], "with no realm: the system's trust alone")
-    same(panel.failure, { ssid: "staff", why: "Passphrase required", unconfirmed: false }, "another card's certificate error: NetworkManager's reason, and no offer")
+    same(noted(), failedJoin("staff", "bob", "802-1x.system-ca-certs yes", 2), "with no realm: the system's trust alone; lines that tell nothing of this attempt read once more, a moment later")
+    same(panel.failure, { ssid: "staff", why: "Passphrase required", unconfirmed: false }, "no certificate error of this attempt's: NetworkManager's reason, and no offer")
     check(offer() === null, "no offer")
     when(() => field("Passphrase") !== null, () => after(50, both), "the password asked again")
   }
 
   function both() {
     check(field("Passphrase").activeFocus && !field("Identity (user@domain)").activeFocus, "asked again with the identity typed: the password has the keys")
-    start(4, test.certError + "\n" + test.refused)
+    start(4, test.certError("staff") + "\n" + test.refused("staff"))
     field("Passphrase").accepted()
     when(() => !panel.busy, () => {
-      same(panel.failure, { ssid: "staff", why: "Wrong password", unconfirmed: false }, "both lines in one attempt: the password went to a server that passed the check, and was refused")
+      same(panel.failure, { ssid: "staff", why: "Wrong password", unconfirmed: false }, "both in one attempt: the password went to a server that passed the check, and was refused")
       check(offer() === null, "never an offer then")
       reopened()
     }, "the join with both lines ends")
@@ -429,7 +486,7 @@ ShellRoot {
   // the row says how it ended once the panel opens again.
   function closing() {
     upSleep.setText("1\n")
-    start(4, test.certError)
+    start(4, test.certError("staff"))
     type("bob", "wrong")
     panel.close()
     staff.connectionFailed(ConnectionFailReason.NoSecrets)
@@ -461,7 +518,7 @@ ShellRoot {
     eduroam.connectionFailed(ConnectionFailReason.NoSecrets)
     same([panel.busy, panel.failure && panel.failure.why], [false, "Passphrase required"], "its secrets failed: said")
     when(() => field("Identity (user@domain)") !== null, () => {
-      start(4, test.certError)
+      start(4, test.certError("eduroam"))
       type("ana@uni.it", "secret")
       when(() => !panel.busy, knownOffer, "the known network's join ends")
     }, "the prompt asks for an identity and a password")
@@ -473,7 +530,7 @@ ShellRoot {
     panel.joinOrLeave(rowOf("eduroam"))
     check(field("Passphrase") !== null && offer() === null && field("Passphrase").text === "secret", "a click on the row: the fields again, with what was typed")
     same([eduroam.connects, panel.busy, noted().length], [1, false, 0], "and no join of the saved profile")
-    start(4, test.certError)
+    start(4, test.certError("eduroam"))
     field("Passphrase").accepted()
     when(() => !panel.busy, () => {
       const keys = surface().keys
@@ -482,7 +539,23 @@ ShellRoot {
       check(field("Passphrase") !== null && offer() === null, "Return on the row: the fields again")
       same([eduroam.connects, panel.busy], [1, false], "and no join of the saved profile either")
       panel.close()
-      finish()
+      eduroam.known = false
+      psk()
     }, "the known network's second join ends")
+  }
+
+  // A passphrase's network: its join is given as long as any other action.
+  function psk() {
+    panel.open()
+    panel.syncRows()
+    panel.joinOrLeave(rowOf("home"))
+    check(field("Passphrase") !== null && field("Identity (user@domain)") === null, "a passphrase's network asks for a passphrase alone")
+    field("Passphrase").text = "hunter22"
+    field("Passphrase").accepted()
+    same([house.psks, panel.busy, patience()], [1, true, Wifi.PATIENCE], "Enter joins with it, waiting as long as for any other action")
+    house.connectionFailed(ConnectionFailReason.WifiAuthTimeout)
+    same(panel.failure && panel.failure.why, "Wrong password", "a wrong passphrase: said")
+    panel.close()
+    finish()
   }
 }

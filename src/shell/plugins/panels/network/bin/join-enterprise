@@ -25,23 +25,38 @@
 # It reaches no file but NetworkManager's own: the prompt keeps every line
 # it is given in $XDG_CACHE_HOME/nmcli-history, readable by all, and never
 # takes it away, so it is given a cache of its own that it cannot write in
-# (nmcli lets that go without a word), gone when this script is. The
-# prompt goes on past a line it refused and ends in 0 all the same: its
-# words say whether the password was set and saved.
+# (nmcli lets that go without a word), gone when this script is; no core
+# dump is kept of this script or what it starts. The prompt goes on past a
+# line it refused and ends in 0 all the same: its words say whether the
+# password was set and saved.
 #
-# The profile is made with autoconnect off, so that NetworkManager starts
-# nothing of it before the password is set and the journal's cursor taken,
-# and turned on once it has joined. Then the earlier enterprise profiles
-# for the network are deleted (Wi-Fi ones for its SSID, whatever their
-# names: a VPN or a cable's of the same name is never one, nor a
-# passphrase's, which NetworkManager never takes for an enterprise
-# network), so that NetworkManager does not go back to them, unchecked
-# perhaps.
+# Nova's own profiles. NetworkManager keeps no note of who made a profile,
+# so Nova's are told by their shape, which its joins have given them since
+# v1.0.0-rc.15: PEAP with MSCHAPv2, an 8 s sign-in timeout, no certificate
+# of their own, and named as their network. While a join runs, its profile
+# is named "<network> (joining)", with autoconnect off, so that
+# NetworkManager starts nothing of it before the password is set and the
+# journal's cursor taken; joined, it takes the network's name and
+# autoconnect. Then Nova's earlier profiles for the network are deleted, so
+# that NetworkManager does not go back to them, unchecked perhaps; never one
+# made by anything else (a VPN of the same name, a passphrase's, an eduroam
+# installer's with its school's certificate), nor a checked one after a join
+# without the check.
+#
+# Killed outright (the shell kills what it runs so when it reloads, and no
+# trap runs), the join leaves nothing that matters: nmcli's attempt dies
+# with it (a parent-death signal), and a watcher of its own, left waiting
+# for it to end, deletes the profile if it is still joining and the
+# prompt's cache. Should the watcher go too, the next join deletes every
+# profile still joining, and every cache left.
 #
 # Exit codes:
 #   0   joined
-#   3   nmcli gave up waiting (its own code): its --wait is 25 s, inside the
-#       30 s the panel waits for a join (Commons/Wifi.js, PATIENCE)
+#   3   nmcli gave up waiting (its own code), after 90 s (nmcli's own
+#       default), under the panel's patience for an enterprise join
+#       (Model.ENTERPRISE_PATIENCE). A join past its sign-in by then, at the
+#       link's addresses, is NetworkManager's to finish: its profile stays,
+#       as a joined one.
 #   10  the server could not be confirmed: wpa_supplicant refused its
 #       certificate, signed by no authority the system trusts (as a
 #       school's own often is) or for another domain. The password was not
@@ -56,15 +71,21 @@
 # lines read are wpa_supplicant's own, by the fields journald sets itself
 # (its unit, and root), never by a process name, which any process can take;
 # those after a cursor taken just before the attempt, not those of an
-# earlier one; and those of <interface>, with which wpa_supplicant begins
-# each. Both in one attempt (a roam between two access points, one of them
-# refused) is 11: the password went to a server that passed the check, and
-# was refused there. A cert error never gives 10 when the join was unchecked.
+# earlier one; those of <interface>, with which wpa_supplicant begins each;
+# and of those, the ones after its line for trying this network ("SME:
+# Trying to authenticate with ... (SSID='<network>' ...)", or "Trying to
+# associate with ..."), up to its line for another: another join on the
+# same card has its own. Lines journald has not yet written are waited for
+# once, a moment. Both in one attempt (a roam between two access points, one
+# of them refused) is 11: the password went to a server that passed the
+# check, and was refused there. A cert error never gives 10 when the join
+# was unchecked.
 #
 # On TERM (the panel gave up waiting), the attempt stops and its profile is
 # deleted; once it has joined, TERM is let go by, and the profile stays.
 
 set -u
+ulimit -c 0
 
 usage() {
   echo "usage: join-enterprise <ssid> <identity> <interface> check [<domain>] | unchecked" >&2
@@ -92,21 +113,105 @@ IFS= read -r secret || true
   exit 2
 }
 
-# The earlier enterprise profiles for this network. -e no: the SSID as it
-# is, its : and \ unescaped.
-earlier=()
-while IFS=: read -r uuid type; do
-  [[ $type == 802-11-wireless ]] || continue
-  [[ $(nmcli -e no -g 802-11-wireless.ssid connection show uuid "$uuid" 2>/dev/null) == "$ssid" ]] || continue
-  case $(nmcli -e no -g 802-11-wireless-security.key-mgmt connection show uuid "$uuid" 2>/dev/null) in
-    wpa-eap | wpa-eap-suite-b-192) earlier+=("$uuid") ;;
-  esac
-done < <(nmcli -t -f UUID,TYPE connection show 2>/dev/null)
+joining=' (joining)'
+runtime=${XDG_RUNTIME_DIR:-/tmp}
+
+# ---- Nova's own profiles
+
+# Into <field>, the fields of profile <uuid> that tell its shape, as they
+# are (-e no): <field>[connection.id] and so on. A setting it has none of
+# (802-1x on a passphrase's) leaves its fields out.
+declare -A field
+shape=(connection.id 802-11-wireless.ssid 802-11-wireless-security.key-mgmt 802-1x.eap 802-1x.phase2-auth
+  802-1x.auth-timeout 802-1x.ca-cert 802-1x.ca-path 802-1x.system-ca-certs 802-1x.domain-suffix-match)
+read_shape() { # uuid
+  local line
+  field=()
+  while IFS= read -r line; do field[${line%%:*}]=${line#*:}; done < <(IFS=,; nmcli -e no -t -f "${shape[*]}" connection show uuid "$1" 2>/dev/null)
+}
+
+# Whether the profile read is Nova's, named <name> for its network.
+novas() { # name
+  [[ ${field[connection.id]-} == "$1" && ${field[802-11-wireless-security.key-mgmt]-} == wpa-eap &&
+    ${field[802-1x.eap]-} == peap && ${field[802-1x.phase2-auth]-} == mschapv2 &&
+    ${field[802-1x.auth-timeout]-} == 8 && -z ${field[802-1x.ca-cert]-} && -z ${field[802-1x.ca-path]-} ]]
+}
+
+# Profile <uuid>'s name now, "" for one gone.
+name_of() { nmcli -e no -g connection.id connection show uuid "$1" 2>/dev/null; }
+
+# The Wi-Fi profiles, "<uuid>:<name>" a line, the name as -t writes it (its
+# : as \: and \ as \\).
+wifi() {
+  local uuid type name
+  while IFS=: read -r uuid type name; do
+    [[ $type != 802-11-wireless ]] || printf '%s:%s\n' "$uuid" "$name"
+  done < <(nmcli -t -f UUID,TYPE,NAME connection show 2>/dev/null)
+}
+
+# The leftovers of joins killed with their watchers: Nova's profiles still
+# joining, and caches.
+reap() {
+  local uuid name
+  while IFS=: read -r uuid name; do
+    [[ $name == *"$joining" ]] || continue
+    read_shape "$uuid"
+    if novas "${field[802-11-wireless.ssid]-}$joining"; then nmcli connection delete uuid "$uuid" >/dev/null 2>&1; fi
+  done < <(wifi)
+  rmdir "$runtime"/join-enterprise.* 2>/dev/null
+}
+
+# Nova's earlier profiles for this network, once it has joined: one that
+# checks the server stays when this join did not.
+replace() {
+  local uuid name named=${ssid//\\/\\\\}
+  named=${named//:/\\:}
+  while IFS=: read -r uuid name; do
+    [[ $uuid != "$u" && $name == "$named" ]] || continue
+    read_shape "$uuid"
+    [[ ${field[802-11-wireless.ssid]-} == "$ssid" ]] || continue
+    novas "$ssid" || continue
+    [[ $mode == check || ${field[802-1x.system-ca-certs]-} != yes && -z ${field[802-1x.domain-suffix-match]-} ]] || continue
+    nmcli connection delete uuid "$uuid" >/dev/null 2>&1
+  done < <(wifi)
+}
+
+# Whether NetworkManager is past this join's sign-in, at the link's
+# addresses or beyond (the device's states 70 to 100), with its profile.
+past_sign_in() {
+  local line state='' on=''
+  while IFS= read -r line; do
+    case $line in
+      GENERAL.STATE:*) state=${line#GENERAL.STATE:} state=${state%% *} ;;
+      GENERAL.CONNECTION:*) on=${line#GENERAL.CONNECTION:} ;;
+    esac
+  done < <(nmcli -e no -t -f GENERAL.STATE,GENERAL.CONNECTION device show "$iface" 2>/dev/null)
+  [[ $on == "$ssid$joining" && $state =~ ^(70|80|90|100)$ ]]
+}
+
+# ---- The join
 
 u=$(uuidgen) || exit 1
-cache=$(mktemp -d "${XDG_RUNTIME_DIR:-/tmp}/join-enterprise.XXXXXXXX") || exit 1
-trap 'rmdir "$cache" 2>/dev/null' EXIT
+reap
+cache=$(mktemp -d "$runtime/join-enterprise.XXXXXXXX") || exit 1
+watcher=''
+trap '[[ -z $watcher ]] || kill -USR1 "$watcher" 2>/dev/null; rmdir "$cache" 2>/dev/null' EXIT
 chmod 500 "$cache" || exit 1
+
+# The watcher, which outlives this script killed outright. The script's
+# own end, any other way, sends it off (USR1) with nothing to do; TERM (the
+# session ending) hurries it on.
+watch() {
+  local done=0
+  trap 'exit 0' USR1
+  trap done=1 TERM
+  while ((!done)) && kill -0 $$ 2>/dev/null; do sleep 0.2; done
+  [[ $(name_of "$u") != "$ssid$joining" ]] || nmcli connection delete uuid "$u" >/dev/null 2>&1
+  rmdir "$cache" 2>/dev/null
+}
+watch </dev/null >/dev/null 2>&1 &
+watcher=$!
+
 attempt=''
 stop() {
   [[ -z $attempt ]] || kill "$attempt" 2>/dev/null
@@ -115,55 +220,88 @@ stop() {
 }
 trap stop TERM
 
-nmcli connection add type wifi con-name "$ssid" ssid "$ssid" connection.uuid "$u" connection.autoconnect no \
+nmcli connection add type wifi con-name "$ssid$joining" ssid "$ssid" connection.uuid "$u" connection.autoconnect no \
   wifi-sec.key-mgmt wpa-eap 802-1x.eap peap 802-1x.phase2-auth mschapv2 \
   802-1x.identity "$identity" 802-1x.auth-timeout 8 "${checks[@]}" >/dev/null || exit 1
 # printf is bash's own: no process is started with the password. In the C
-# locale, nmcli's words are its own, untranslated.
+# locale, nmcli's words are its own, untranslated; they stay in memory,
+# matched as one text (a loop over its lines would put them in a file
+# beyond 64 KiB).
 edited=$(printf 'set 802-1x.password-raw %s\nsave\nquit\n' "$secret" |
   LC_ALL=C XDG_CACHE_HOME=$cache nmcli connection edit uuid "$u" 2>&1) || stop
-saved=0
-while IFS= read -r line; do
-  case $line in
-    "Error:"* | *"nmcli> Error:"*) stop ;;
-    *"($u) successfully updated.") saved=1 ;;
-  esac
-done <<<"$edited"
-((saved)) || stop
+[[ $edited != "Error:"* && $edited != *$'\n'"Error:"* && $edited != *"nmcli> Error:"* &&
+  $edited == *"($u) successfully updated."* ]] || stop
 
 # The journal from here on is this attempt's.
 mark=$(journalctl -q -n 1 --show-cursor -o cat 2>/dev/null)
 mark=${mark##*$'\n'}
 if [[ $mark == "-- cursor: "* ]]; then mark=${mark#-- cursor: }; else mark=''; fi
 
-# In the background, so that TERM is heard while nmcli waits.
-nmcli --wait 25 connection up uuid "$u" ifname "$iface" >/dev/null &
+# In the background, so that TERM is heard while nmcli waits; dying with
+# this script, should it be killed outright.
+setpriv --pdeathsig TERM -- nmcli --wait 90 connection up uuid "$u" ifname "$iface" >/dev/null &
 attempt=$!
 wait "$attempt"
 status=$?
 ((status)) || trap '' TERM
 attempt=''
 
-# Joined: back by itself from now on, and the only profile for the network.
-# Were autoconnect left off, the earlier ones stay, to go back to.
-if ((status == 0)); then
-  if nmcli connection modify uuid "$u" connection.autoconnect yes >/dev/null 2>&1; then
-    for old in "${earlier[@]}"; do nmcli connection delete uuid "$old" >/dev/null 2>&1; done
+# Joined, or NetworkManager's to finish: named as the network, back by
+# itself from now on, and Nova's only profile for it. Were that refused,
+# the earlier ones stay, to go back to.
+if ((status == 0)) || { ((status == 3)) && past_sign_in; }; then
+  trap '' TERM
+  if nmcli connection modify uuid "$u" connection.id "$ssid" connection.autoconnect yes >/dev/null 2>&1; then
+    replace
   fi
-  exit 0
+  exit "$status"
 fi
 
-said=''
-[[ -z $mark ]] || said=$(journalctl -q -o cat --after-cursor "$mark" _SYSTEMD_UNIT=wpa_supplicant.service _UID=0 2>/dev/null)
+# wpa_supplicant's name for the network in its lines: printable ASCII as
+# it is, " and \ escaped, and other bytes as \e, \n, \r, \t or \xNN.
+said_as() {
+  local LC_ALL=C text=$1 out='' c n i
+  for ((i = 0; i < ${#text}; i++)); do
+    c=${text:i:1}
+    case $c in
+      '"') out+='\"' ;;
+      \\) out+="\\\\" ;;
+      $'\e') out+='\e' ;;
+      $'\n') out+='\n' ;;
+      $'\r') out+='\r' ;;
+      $'\t') out+='\t' ;;
+      [[:print:]]) out+=$c ;;
+      *) printf -v n '%d' "'$c"; printf -v c '\\x%02x' $((n & 255)); out+=$c ;;
+    esac
+  done
+  printf '%s' "$out"
+}
+named=$(said_as "$ssid")
+
+# What wpa_supplicant said of this attempt: refused, unconfirmed.
+refused=0 unconfirmed=0
+tell() {
+  local said line ours=0
+  [[ -n $mark ]] || return
+  said=$(journalctl -q -o cat --after-cursor "$mark" _SYSTEMD_UNIT=wpa_supplicant.service _UID=0 2>/dev/null)
+  while IFS= read -r line; do
+    case $line in
+      "$iface: SME: Trying to authenticate with "* | "$iface: Trying to associate with "*)
+        ours=0
+        case $line in *" (SSID='$named' freq="* | *" with SSID '$named'") ours=1 ;; esac
+        ;;
+      "$iface: EAP-MSCHAPV2: failure message:"*) if ((ours)); then refused=1; fi ;;
+      "$iface: CTRL-EVENT-EAP-TLS-CERT-ERROR "*) if ((ours)); then unconfirmed=1; fi ;;
+    esac
+  done <<<"$said"
+}
+tell
+if ((!refused && !unconfirmed)) && [[ -n $mark ]]; then
+  sleep 0.3
+  tell
+fi
 nmcli connection delete uuid "$u" >/dev/null 2>&1
 
-refused=0 unconfirmed=0
-while IFS= read -r line; do
-  case $line in
-    "$iface: EAP-MSCHAPV2: failure message:"*) refused=1 ;;
-    "$iface: CTRL-EVENT-EAP-TLS-CERT-ERROR "*) unconfirmed=1 ;;
-  esac
-done <<<"$said"
 if ((refused)); then exit 11; fi
 if ((unconfirmed)) && [[ $mode == check ]]; then exit 10; fi
 if ((status == 3)); then exit 3; fi

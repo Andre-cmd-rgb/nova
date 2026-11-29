@@ -4,6 +4,20 @@
 # reached; tests/unit/shell/join-enterprise.bats uses it too. Each call is
 # noted in $HOME/stub-calls, a line a call, as `record` notes one.
 #
+# NetworkManager's profiles are $HOME/nmcli-profiles, one a line, split by
+# tabs: uuid, type, name, SSID, key management, EAP method, inner method,
+# sign-in timeout, CA certificate, system CAs, domain, autoconnect.
+# `connection add`, `modify` and `delete` change them as nmcli would, and
+# `connection show` lists them (-t -f UUID,TYPE,NAME) or gives one's fields
+# (-t name:value lines, or -g values), leaving out those of a setting the
+# profile has none of, and escaping : and \ unless -e no; one unknown ends
+# in 10, as nmcli does. `add` and `modify` end with the code in
+# $HOME/nmcli-add-exit and $HOME/nmcli-modify-exit (modify waits
+# $HOME/nmcli-modify-sleep seconds first), changing nothing unless it is 0.
+# `connection up` notes its process in $HOME/nmcli-up-pid, waits
+# $HOME/nmcli-up-sleep seconds, then ends with the code in
+# $HOME/nmcli-up-exit; `device show` prints $HOME/nmcli-device.
+#
 # `connection edit` reads its prompt as nmcli 1.58 does: each line stripped
 # of the spaces at either end, then `set <property> <value>`, the value what
 # follows the spaces after the property, and a value left empty asked for
@@ -16,23 +30,17 @@
 # And as nmcli does, at `quit` it writes every line it was given to
 # nmcli-history in $XDG_CACHE_HOME (else ~/.cache), letting it go without a
 # word where it cannot.
-#
-# $HOME/nmcli-profiles holds the profiles, one a line: uuid, type, SSID and
-# key management, split by tabs. `connection show` lists them (-t, UUID and
-# TYPE), or gives one's SSID or key management (-g); in -t and -g, : and \
-# are escaped unless -e no. `connection add` and `connection modify` end
-# with the code in $HOME/nmcli-add-exit and $HOME/nmcli-modify-exit, and
-# `connection modify` and `connection up` wait $HOME/nmcli-modify-sleep and
-# $HOME/nmcli-up-sleep seconds first, `up` ending with the code in
-# $HOME/nmcli-up-exit; 0 without them.
 line=nmcli
 for word in "$@"; do line="$line $word"; done
 printf '%s\n' "$line" >>"$HOME/stub-calls"
-escape=yes fields=''
+profiles=$HOME/nmcli-profiles
+touch "$profiles"
+escape=yes fields='' values=0
 while [[ ${1:-} == -* ]]; do
   case $1 in
     -e | --escape) escape=$2; shift 2 ;;
-    -f | -g | --fields | --get-values) fields=$2; shift 2 ;;
+    -f | --fields) fields=$2; shift 2 ;;
+    -g | --get-values) fields=$2 values=1; shift 2 ;;
     -w | --wait) shift 2 ;;
     *) shift ;;
   esac
@@ -45,9 +53,52 @@ strip() {
 escaped() {
   local text=$1
   if [[ $escape == yes ]]; then text=${text//\\/\\\\}; text=${text//:/\\:}; fi
-  printf '%s\n' "$text"
+  printf '%s' "$text"
 }
 code() { cat "$HOME/$1" 2>/dev/null || echo 0; }
+columns=(uuid type connection.id 802-11-wireless.ssid 802-11-wireless-security.key-mgmt 802-1x.eap 802-1x.phase2-auth
+  802-1x.auth-timeout 802-1x.ca-cert 802-1x.system-ca-certs 802-1x.domain-suffix-match connection.autoconnect)
+# <line>'s columns into <cell>: split by tabs, an empty one kept (read
+# would run them together, a tab being blank).
+split() {
+  local rest=$1
+  cell=()
+  while [[ $rest == *$'\t'* ]]; do cell+=("${rest%%$'\t'*}"); rest=${rest#*$'\t'}; done
+  cell+=("$rest")
+}
+# The profile <uuid>'s line, into <p> (by column name); fails for none.
+declare -A p
+lookup() {
+  local row
+  while IFS= read -r row; do
+    split "$row"
+    [[ ${cell[0]:-} == "$1" ]] || continue
+    for i in "${!columns[@]}"; do p[${columns[i]}]=${cell[i]:-}; done
+    return 0
+  done <"$profiles"
+  return 1
+}
+# Writes <p> back as the line of its uuid, or none with --delete.
+put() {
+  local out='' cell=()
+  while IFS= read -r row; do
+    [[ ${row%%$'\t'*} == "${p[uuid]}" ]] || out+=$row$'\n'
+  done <"$profiles"
+  if [[ ${1:-} != --delete ]]; then
+    for c in "${columns[@]}"; do cell+=("${p[$c]:-}"); done
+    out+=$(IFS=$'\t'; printf '%s' "${cell[*]}")$'\n'
+  fi
+  printf '%s' "$out" >"$profiles"
+}
+# Whether the profile in <p> has a setting of <field>'s.
+has() {
+  case $1 in
+    connection.*) return 0 ;;
+    802-11-wireless.* | 802-11-wireless-security.*) [[ ${p[type]} == 802-11-wireless && ( $1 != 802-11-wireless-security.* || -n ${p[802-11-wireless-security.key-mgmt]} ) ]] ;;
+    802-1x.*) [[ ${p[802-11-wireless-security.key-mgmt]} == wpa-eap* ]] ;;
+    *) return 1 ;;
+  esac
+}
 case "${1:-} ${2:-}" in
   "connection edit")
     uuid=${4:-}
@@ -96,25 +147,57 @@ case "${1:-} ${2:-}" in
     ;;
   "connection show")
     if [[ ${3:-} == uuid ]]; then
-      while IFS=$'\t' read -r uuid type ssid keys; do
-        [[ $uuid == "${4:-}" ]] || continue
-        case $fields in
-          802-11-wireless.ssid) escaped "$ssid" ;;
-          802-11-wireless-security.key-mgmt) escaped "$keys" ;;
-        esac
-      done <"$HOME/nmcli-profiles"
-    elif [[ -e $HOME/nmcli-profiles ]]; then
-      while IFS=$'\t' read -r uuid type _; do
-        [[ -z $uuid ]] || printf '%s:%s\n' "$uuid" "$type"
-      done <"$HOME/nmcli-profiles"
+      if ! lookup "${4:-}"; then
+        echo "Error: ${4:-} - no such connection profile." >&2
+        exit 10
+      fi
+      IFS=, read -r -a asked <<<"$fields"
+      for f in "${asked[@]}"; do
+        has "$f" || continue
+        value=$(escaped "${p[$f]:-}")
+        if ((values)); then printf '%s\n' "$value"; else printf '%s:%s\n' "$f" "$value"; fi
+      done
+    else
+      while IFS= read -r row; do
+        split "$row"
+        [[ -z ${cell[0]} ]] || printf '%s:%s:%s\n' "${cell[0]}" "${cell[1]:-}" "$(escaped "${cell[2]:-}")"
+      done <"$profiles"
     fi
     ;;
-  "connection add") exit "$(code nmcli-add-exit)" ;;
+  "connection add")
+    status=$(code nmcli-add-exit)
+    ((status == 0)) || exit "$status"
+    p=([type]=802-11-wireless [connection.autoconnect]=yes)
+    shift 2
+    while (($# >= 2)); do
+      case $1 in
+        type) if [[ $2 == wifi ]]; then p[type]=802-11-wireless; else p[type]=$2; fi ;;
+        con-name) p[connection.id]=$2 ;;
+        ssid) p[802-11-wireless.ssid]=$2 ;;
+        connection.uuid) p[uuid]=$2 ;;
+        wifi-sec.key-mgmt) p[802-11-wireless-security.key-mgmt]=$2 ;;
+        *) p[$1]=$2 ;;
+      esac
+      shift 2
+    done
+    put
+    ;;
   "connection modify")
     sleep "$(code nmcli-modify-sleep)"
-    exit "$(code nmcli-modify-exit)"
+    status=$(code nmcli-modify-exit)
+    ((status == 0)) || exit "$status"
+    lookup "${4:-}" || exit 10
+    set -- "${@:5}"
+    while (($# >= 2)); do p[$1]=$2; shift 2; done
+    put
     ;;
+  "connection delete")
+    lookup "${4:-}" || exit 10
+    put --delete
+    ;;
+  "device show") cat "$HOME/nmcli-device" 2>/dev/null ;;
   "connection up")
+    echo $$ >"$HOME/nmcli-up-pid"
     # Stopped while it waits, it takes its wait with it.
     sleep "$(code nmcli-up-sleep)" &
     trap 'kill $! 2>/dev/null; exit 143' TERM

@@ -96,6 +96,14 @@ var TIMED_OUT = 3
 var UNCONFIRMED = 10
 var REFUSED = 11
 
+// How long the panel waits for an enterprise join before its row says it
+// timed out, in ms, in place of Wifi.PATIENCE: past nmcli's own wait for
+// the attempt (90 s, its default, as the script asks), so that a slow
+// network (its addresses, NetworkManager gives 45 s) is NetworkManager's to
+// finish, with time for what the script does before and after.
+// tests/unit/shell/join-enterprise.bats checks the two.
+var ENTERPRISE_PATIENCE = 105000
+
 // What the row says once the server could not be confirmed, and what it
 // says of the one way on: joined without the check, the network is saved
 // so, and joins unchecked from then on.

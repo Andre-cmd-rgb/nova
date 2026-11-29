@@ -125,6 +125,7 @@ Ui.Panel {
     doing = { ssid: target.name || "", verb: verb, scripted: !!scripted, run: ++runs }
     failure = null
     run(target)
+    patience.interval = scripted ? Model.ENTERPRISE_PATIENCE : Wifi.PATIENCE
     patience.restart()
   }
 
@@ -474,9 +475,11 @@ Ui.Panel {
     }
   }
 
-  // A network that never answers: its row says the action timed out. An
-  // enterprise join still running is stopped, and its script takes its
-  // profile away (nmcli waits less than this, so it seldom comes to that).
+  // A network that never answers: its row says the action timed out, after
+  // Wifi.PATIENCE, or Model.ENTERPRISE_PATIENCE for an enterprise join (act
+  // sets which). An enterprise join still running is stopped, and its
+  // script takes its profile away (nmcli waits less than this, so it seldom
+  // comes to that).
   Timer {
     id: patience
     interval: Wifi.PATIENCE
