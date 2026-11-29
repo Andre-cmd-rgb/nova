@@ -27,6 +27,9 @@ ShellRoot {
     check(Util.failureText("mobile-data: the SIM is locked", "x") === "The SIM is locked.", "from a capital")
     check(Util.failureText("", "Could not.") === "Could not." && Util.failureText(undefined, "Could not.") === "Could not."
       && Util.failureText("\n  \n", "Could not.") === "Could not.", "nothing said: the page's own words")
+    check(Util.failureText("nova-dns: \n", "Could not.") === "Could not." && Util.failureText("nova-dns:", "Could not.") === "Could not."
+      && Util.failureText("nova-dns:   \t ", "Could not.") === "Could not.", "only the program's name said: the page's own words")
+    check(Util.failureText("nova-dns:  the server is down ", "x") === "The server is down.", "the spaces around the reason go")
     check(Util.stepIndex(0, -1, 4) === 3 && Util.stepIndex(3, 1, 4) === 0, "an arrow wraps round the ends")
     check(Util.stepIndex(0, -6, 4) === 0 && Util.stepIndex(1, 6, 4) === 3 && Util.stepIndex(9, -6, 12) === 3,
       "a page stops at the ends")

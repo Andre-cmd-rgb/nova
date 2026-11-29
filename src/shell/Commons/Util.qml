@@ -186,9 +186,9 @@ QtObject {
   // What a helper said on stderr as it failed, as a page says it: its last
   // line, without the "name: " a program's error begins with (nova-dns:,
   // mobile-data:), from a capital and with a full stop; <otherwise> when it
-  // said nothing.
+  // said nothing, or only its name.
   function failureText(said, otherwise) {
-    let line = String(said || "").trim().split("\n").pop().replace(/^[a-z][a-z0-9-]*: /, "")
+    let line = String(said || "").trim().split("\n").pop().replace(/^[a-z][a-z0-9-]*:( |$)/, "").trim()
     if (line === "") return otherwise
     line = line.charAt(0).toUpperCase() + line.slice(1)
     return /[.!?:]$/.test(line) ? line : line + "."
