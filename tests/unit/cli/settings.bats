@@ -198,6 +198,23 @@ state() { nova-settings state | jq -c "$1"; }
   [ "$(state .battery.health)" = null ]
 }
 
+# jq -e goes by the last of several values: a check that took `5 {...}` for
+# an object handed it on to --argjson, and the whole state failed. Every
+# command whose JSON Settings takes, each printing two values.
+@test "state: a command that prints more than one JSON value reads as none, and the rest is whole" {
+  mkdir -p "$NOVA_POWER_SUPPLY/BAT0"
+  echo Battery >"$NOVA_POWER_SUPPLY/BAT0/type"
+  local two='echo "5 {\"kind\":\"threshold\",\"displays\":[]}"'
+  local tool
+  for tool in nova-battery-limit nova-power-undervolt nova-bluetooth-le nova-monitor nova-input; do
+    stub "$tool" "$two"
+  done
+  run nova-settings state
+  [ "$status" -eq 0 ]
+  [ "$(jq -c '[.battery.limit.kind, .performance.undervolt, .bluetooth, .displays, .input]' <<<"$output")" = '["none",null,null,{"displays":[],"pending":null},{}]' ]
+  [ "$(jq -c .battery.present <<<"$output")" = true ]
+}
+
 @test "state: the user's shell.json, and Nova's default when theirs is broken" {
   mkdir -p "$HOME/.config/nova"
   echo '{"version":1,"idle":{"lock":600},"bar":{"transparent":true,"layout":{"left":[{"id":"nova.menu"}]}}}' >"$HOME/.config/nova/shell.json"

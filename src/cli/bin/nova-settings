@@ -34,7 +34,10 @@ PAGES="wifi bluetooth mobile-data notifications sound displays keyboard dictatio
 # kept, and no line after the last newline.
 LINES='def lines: [splits("\n")] | if .[-1] == "" then .[:-1] else . end;'
 # A command's text as JSON, an object or an array, or the fallback for any
-# other text, none or more than one value.
+# other text, none or more than one value. Every part checks a command's JSON
+# with this one: a second check, in bash with jq -e, went by the last of
+# several values and handed `5 {...}` to --argjson, which failed the whole
+# state.
 # shellcheck disable=SC2016 # jq's own variables
 JSON_OR='def json_or(f): (try fromjson catch null) as $v | if ($v | type) == "object" or ($v | type) == "array" then $v else f end;'
 
@@ -48,18 +51,6 @@ quiet() { "$@" 2>/dev/null || true; }
 succeeded() {
   local out
   out=$("$@" 2>/dev/null) && printf '%s\n' "$out"
-}
-
-# A command's JSON object or array, or the fallback when it fails or prints
-# anything else.
-json_or() {
-  local fallback=$1 out
-  shift
-  if out=$("$@" 2>/dev/null) && jq -e 'type == "object" or type == "array"' >/dev/null 2>&1 <<<"$out"; then
-    printf '%s\n' "$out"
-  else
-    printf '%s\n' "$fallback"
-  fi
 }
 
 themes_json() {
@@ -125,8 +116,9 @@ battery_json() {
     --argjson health "$health" --argjson cycles "$(printf '%s\n' "${cycles[@]}" | jq -sc 'map(numbers)')" \
     --arg lid "$(quiet nova-power-lid)" --arg powerButton "$(quiet nova-power-button)" \
     --arg hibernate "$(quiet nova-power-hibernate)" \
-    --argjson limit "$(json_or '{"kind":"none","limit":null,"on":false,"start":null,"lowest":null,"highest":null}' nova-battery-limit --json)" \
-    '{present: true, health: $health, cycles: $cycles, limit: $limit,
+    --arg limit "$(succeeded nova-battery-limit --json)" \
+    "$JSON_OR"' ($limit | json_or({kind: "none", limit: null, on: false, start: null, lowest: null, highest: null})) as $limit
+      | {present: true, health: $health, cycles: $cycles, limit: $limit,
       lid: $lid, powerButton: $powerButton, hibernate: $hibernate}'
 }
 
@@ -138,9 +130,8 @@ performance_json() {
   local gpu
   gpu=$(quiet nova-power-gpu mode)
   [[ $gpu == auto || $gpu == off ]] || gpu=''
-  jq -nc --arg gpu "$gpu" \
-    --argjson undervolt "$(json_or null nova-power-undervolt status --json)" \
-    '{gpu: $gpu, undervolt: $undervolt}'
+  jq -nc --arg gpu "$gpu" --arg undervolt "$(succeeded nova-power-undervolt status --json)" \
+    "$JSON_OR"' {gpu: $gpu, undervolt: ($undervolt | json_or(null))}'
 }
 
 # The radios this computer has, by rfkill type (wlan, bluetooth, wwan), switched
