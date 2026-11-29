@@ -110,6 +110,10 @@ var ENTERPRISE_PATIENCE = 105000
 var UNCONFIRMED_TEXT = "Could not confirm this is the real network"
 var UNCHECKED_NOTE = "Joining without checking saves it that way: it joins unchecked from then on, until you forget it."
 
+// Under the fields once more after it was taken: the next try, with what
+// was typed then, is not checked either.
+var UNCHECKED_AGAIN = "Not checking the server, as you chose: joined, it joins unchecked until you forget it. Change what you typed to check it again."
+
 // What a failed join's row says, by the script's code and the reason
 // NetworkManager gave, if it gave one (Wifi.failureText): a password
 // refused reads as a wrong one does there.

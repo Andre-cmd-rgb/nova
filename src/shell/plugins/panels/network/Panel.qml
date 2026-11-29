@@ -210,7 +210,8 @@ Ui.Panel {
 
   // The prompt's one choice once the server could not be confirmed: the
   // same identity and password once more, the server left unchecked, as
-  // every try after it from this prompt is.
+  // every try after it from this prompt is until what was typed changes
+  // (ask.unchecked).
   function joinUnchecked(ssid) {
     ask.unchecked = true
     send(ssid, true)
@@ -230,13 +231,17 @@ Ui.Panel {
 
   // The row asking for a passphrase, open through scans, and what has been
   // typed into it; `unchecked` once the user chose there to join without
-  // checking the server.
+  // checking the server, for what was typed then: typed anew (a realm put
+  // right), it is checked again.
   QtObject {
     id: ask
     property string ssid: ""
     property string passphrase: ""
     property string identity: ""
     property bool unchecked: false
+
+    onPassphraseChanged: unchecked = false
+    onIdentityChanged: unchecked = false
 
     // A fresh prompt starts empty. Opened as a connect fails, it shows the
     // failure first (the row's click clears it, joinOrLeave).
@@ -900,8 +905,11 @@ Ui.Panel {
         topMargin: Style.space(4)
       }
       visible: item.asking
-      implicitHeight: (identityField.visible ? identityField.implicitHeight + Style.space(4) : 0) + secretField.implicitHeight + Style.spacing.rowGap
-        + (item.offering ? note.implicitHeight + choices.implicitHeight + Style.space(12) : 0)
+      // The fields (or the news in their place), and under them the offer,
+      // or the line that says the next try is not checked.
+      readonly property real fieldsHeight: (identityField.visible ? identityField.implicitHeight + Style.space(4) : 0) + secretField.implicitHeight + Style.spacing.rowGap
+      implicitHeight: fieldsHeight + (item.offering ? note.implicitHeight + choices.implicitHeight + Style.space(12) : 0)
+        + (uncheckedLine.visible ? uncheckedLine.implicitHeight + Style.space(4) : 0)
       height: implicitHeight
 
       Field {
@@ -922,8 +930,8 @@ Ui.Panel {
         anchors {
           left: parent.left
           right: join.left
-          bottom: parent.bottom
-          bottomMargin: Style.spacing.rowGap / 2
+          top: parent.top
+          topMargin: (identityField.visible ? identityField.implicitHeight + Style.space(4) : 0) + Style.spacing.rowGap / 2
           rightMargin: Style.space(6)
         }
         visible: !item.acting && !item.failed
@@ -1015,14 +1023,27 @@ Ui.Panel {
         }
       }
 
+      // Joining without the check, as chosen once the server could not be
+      // confirmed: a try with what was typed then is not checked either,
+      // and says so, as the tick does.
+      Words {
+        id: uncheckedLine
+        anchors { left: parent.left; right: parent.right; top: parent.top; topMargin: form.fieldsHeight }
+        visible: ask.unchecked && secretField.visible
+        text: Model.UNCHECKED_AGAIN
+        color: network.dim
+        font.pixelSize: Style.font.caption
+        wrapMode: Text.WordWrap
+      }
+
       // 22 px, under the lock above it.
       PanelActionButton {
         id: join
-        anchors { right: parent.right; verticalCenter: parent.verticalCenter }
+        anchors { right: parent.right; verticalCenter: parent.top; verticalCenterOffset: form.fieldsHeight / 2 }
         visible: !item.acting && !item.failed
         enabled: !!item.row && secretField.text.length > 0 && (!item.eap || identityField.text.trim().length > 0)
         iconText: "󰄬"
-        tooltipText: "Connect"
+        tooltipText: ask.unchecked ? "Join Without Checking" : "Connect"
         foreground: network.ink
         fontFamily: network.typeface
         onClicked: item.submit()

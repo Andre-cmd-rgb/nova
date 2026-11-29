@@ -17,21 +17,22 @@ import "Commons/Wifi.js" as Wifi
 // nmcli and journalctl as stubs, so that no NetworkManager and no journal
 // of the machine's is reached. The stub nmcli keeps NetworkManager's
 // profiles in a file, and reads its edit prompt as the real one does. What
-// is checked: the server is checked unless the user chose otherwise; the
-// password reaches nmcli exactly, and on no command line; a server not
-// confirmed is told apart from a wrong password, by wpa_supplicant's lines
-// of this card and this network alone; only the first offers to join
-// without the check, which no key takes, says what it saves, and has Edit
-// beside it; while a join runs, and while its failure shows, keys reach
-// none of the panel's own (w turning Wi-Fi off, Return on the switch, Tab),
-// for a passphrase's prompt too; a join's end is told to it alone; an
-// enterprise join is given longer than nmcli's own wait, a passphrase's as
-// long as any other action; joined, Nova's earlier profile for the network
-// goes, never an installer's or a VPN's; a closed panel opens no prompt,
-// and a click on the row, opened again, shows the fields at once; a known
-// network's prompt, opened when its saved secrets failed, is never answered
-// by joining the saved profile again. Keys are key presses (QtTest's) to
-// the panel's window, as the platform gives them.
+// is checked: the server is checked unless the user chose otherwise, and
+// that choice holds for what was typed then alone, saying so; the password
+// reaches nmcli exactly, and on no command line; a server not confirmed is
+// told apart from a wrong password, by wpa_supplicant's lines of this card
+// and this network alone; only the first offers to join without the check,
+// which no key takes, says what it saves, and has Edit beside it; while a
+// join runs, and while its failure shows, keys reach none of the panel's
+// own (w turning Wi-Fi off, Return on the switch, Tab), for a passphrase's
+// prompt too; a join's end is told to it alone; an enterprise join is given
+// longer than nmcli's own wait, a passphrase's as long as any other action;
+// joined, Nova's earlier profile for the network goes, never an installer's
+// or a VPN's; a closed panel opens no prompt, and a click on the row,
+// opened again, shows the fields at once; a known network's prompt, opened
+// when its saved secrets failed, is never answered by joining the saved
+// profile again. Keys are key presses (QtTest's) to the panel's window, as
+// the platform gives them.
 // tests/unit/shell/join-enterprise.bats takes the script through the rest.
 ShellRoot {
   id: test
@@ -256,6 +257,11 @@ ShellRoot {
     return line ? line.parent : null
   }
 
+  // The prompt's tick, which joins.
+  function tick() {
+    return shown(item => item.iconText === "\u{f012c}" && typeof item.clicked === "function")
+  }
+
   // The header's Wi-Fi switch.
   function wifiSwitch() {
     return shown(item => typeof item.toggled === "function" && typeof item.hovered === "function" && item.hasCursor !== undefined)
@@ -436,6 +442,7 @@ ShellRoot {
     check(offer() !== null, "the same server again: the offer again")
     button("Edit").clicked()
     check(field("Passphrase") !== null && offer() === null && field("Passphrase").text === test.secret, "Edit: the fields again, with what was typed")
+    check(!said(Model.UNCHECKED_AGAIN) && tick().tooltipText === "Connect", "not yet chosen: nothing says the next try is unchecked")
     start(4, test.certError("eduroam"))
     field("Passphrase").accepted()
     when(() => !panel.busy, () => after(2300, stays), "the third checked join ends")
@@ -458,15 +465,33 @@ ShellRoot {
       check(news("Wrong password") !== null && news("Wrong password").activeFocus, "the box that says so has the keys")
       press(Qt.Key_W, Qt.Key_Space, Qt.Key_Tab)
       same([networking.wifiEnabled, fakeBar.switches, panel.failure !== null], [true, 0, true], "w, Space and Tab typed on into it do nothing")
-      when(() => field("Passphrase") !== null, retry, "after two seconds, the password is asked again")
+      when(() => field("Passphrase") !== null, stillUnchecked, "after two seconds, the password is asked again")
     })
   }
 
-  // A try after that from the same prompt is unchecked too. NetworkManager
-  // has an earlier profile of Nova's for the network, one for another, a VPN
-  // of the same name, and an eduroam installer's with its school's
-  // certificate.
-  function retry() {
+  // The choice holds for what was typed then, and the prompt says so.
+  function stillUnchecked() {
+    check(said(Model.UNCHECKED_AGAIN), "under the fields: the next try is not checked either, and why")
+    const line = shown(item => item.text === Model.UNCHECKED_AGAIN)
+    const box = field("Passphrase")
+    check(line.y >= box.y + box.height && line.y + line.height <= line.parent.height && tick().y + tick().height <= line.y,
+      "below the password and the tick, within the prompt")
+    same(tick().tooltipText, "Join Without Checking", "and the tick says so")
+    start(4, test.refused("eduroam"))
+    field("Passphrase").accepted()
+    when(() => !panel.busy, () => {
+      same(addLine(), made("eduroam", "ana@Uni.it", ""), "a try with what was typed then is not checked")
+      when(() => field("Passphrase") !== null, retyped, "the password asked again")
+    }, "the second join without the check ends")
+  }
+
+  // The realm put right: checked again. NetworkManager has an earlier
+  // profile of Nova's for the network, one for another, a VPN of the same
+  // name, and an eduroam installer's with its school's certificate.
+  function retyped() {
+    check(said(Model.UNCHECKED_AGAIN), "still what was typed then: still said")
+    field("Identity (user@domain)").text = "ana@uni.it"
+    check(!said(Model.UNCHECKED_AGAIN) && tick().tooltipText === "Connect", "the identity changed: the choice is gone, and so is the line that said it")
     profiles.setText([
       [test.earlier, "802-11-wireless", "eduroam", "eduroam", "wpa-eap", "peap", "mschapv2", "8", "", "no", "", "yes"],
       ["2222bbbb-0000-4000-8000-000000000002", "802-11-wireless", "eduroam-guest", "eduroam-guest", "wpa-eap", "peap", "mschapv2", "8", "", "no", "", "yes"],
@@ -476,7 +501,7 @@ ShellRoot {
     start(0, "")
     field("Passphrase").accepted()
     when(() => noted().indexOf(test.up) >= 0, () => {
-      same(addLine(), made("eduroam", "ana@Uni.it", ""), "a try after that from the same prompt leaves the server unchecked too")
+      same(addLine(), made("eduroam", "ana@uni.it", "802-1x.system-ca-certs yes 802-1x.domain-suffix-match uni.it"), "the next try checks the server, against the realm typed now")
       eduroam.known = true
       eduroam.connected = true
       when(() => !panel.busy && noted().indexOf(test.shape + test.installer) >= 0, () => after(200, joined), "the network NetworkManager joined settles the join")
@@ -488,7 +513,7 @@ ShellRoot {
       test.shape + test.earlier, "nmcli connection delete uuid " + test.earlier, test.shape + test.installer],
       "joined: named as the network, with autoconnect; the Wi-Fi profiles named so asked for their shape, never the VPN or another network's; Nova's earlier one deleted")
     same(profilesNow().map(row => row[0]), ["2222bbbb-0000-4000-8000-000000000002", "3333cccc-0000-4000-8000-000000000003", test.installer, "U"], "the installer's profile, the VPN and the other network's stay")
-    same(profilesNow()[3], ["U", "802-11-wireless", "eduroam", "eduroam", "wpa-eap", "peap", "mschapv2", "8", "", "", "", "yes"], "and the join's is the network's, unchecked as chosen")
+    same(profilesNow()[3], ["U", "802-11-wireless", "eduroam", "eduroam", "wpa-eap", "peap", "mschapv2", "8", "", "yes", "uni.it", "yes"], "and the join's is the network's, checked")
     same([panel.failure, field("Passphrase"), offer()], [null, null, null], "and no failure, and the prompt put away")
     eduroam.known = false
     eduroam.connected = false
