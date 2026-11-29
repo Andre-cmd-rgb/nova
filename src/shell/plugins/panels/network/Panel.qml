@@ -155,16 +155,18 @@ Ui.Panel {
     refresh()
   }
 
-  // A click on a row: leave the network it is on, ask for a passphrase it
-  // has none for, or join it. A row may outlive its network; then nothing
-  // happens, rather than something to another network. On a row whose
-  // prompt is open with a failure, it brings back the fields, with what
-  // was typed (as Edit does).
+  // A click on a row: leave the network it is on, open its prompt, or join
+  // it. The prompt is a network's it has no secret for, or one already open
+  // under the row (a known network's, opened when its saved secret failed):
+  // never a join of the saved profile then. Its fields show at once, with
+  // what was typed, in place of a failure left from before (as Edit does).
+  // A row may outlive its network; then nothing happens, rather than
+  // something to another network.
   function joinOrLeave(row) {
     if (row.connected) {
       act("disconnect", row.ssid, function(n) { n.disconnect() })
-    } else if (locked(row.security) && !row.known) {
-      if (ask.ssid === row.ssid) edit(row.ssid)
+    } else if (ask.ssid === row.ssid || (locked(row.security) && !row.known)) {
+      edit(row.ssid)
       ask.open(row.ssid)
     } else {
       act("connect", row.ssid, function(n) { n.connect() })
@@ -241,15 +243,13 @@ Ui.Panel {
     property string identity: ""
     property bool unchecked: false
 
-    // A fresh prompt starts empty. A server not confirmed, still told on
-    // the row, gives way to its fields: that prompt's offer went with what
-    // was typed into it.
+    // A fresh prompt starts empty. Opened as a connect fails, it shows the
+    // failure first (the row's click clears it, joinOrLeave).
     function open(name) {
       if (ssid !== name) {
         passphrase = ""
         identity = ""
         unchecked = false
-        if (network.failure && network.failure.ssid === name && network.failure.unconfirmed) network.failure = null
       }
       ssid = name
     }
@@ -708,6 +708,16 @@ Ui.Panel {
       if (row) network.send(ssid, eap)
     }
 
+    // The field to type in once the fields show: the identity while it is
+    // empty, else the password (after a wrong one, say). Called a turn
+    // later, by when the row may be gone (the rows are made anew as the
+    // networks change) or its prompt put away: then nothing.
+    function focusFields() {
+      if (!ask || !asking) return
+      if (eap && ask.identity.trim() === "") identityField.forceActiveFocus()
+      else secretField.forceActiveFocus()
+    }
+
     // The network's own news. A failure that is not this panel's connect
     // (NetworkManager retrying by itself, say) opens no passphrase, nor does
     // one in a closed panel, nor an enterprise join's, which its script
@@ -847,7 +857,7 @@ Ui.Panel {
       running: item.failed && item.asking && !item.offering
       onTriggered: {
         network.failure = null
-        secretField.forceActiveFocus()
+        item.focusFields()
       }
     }
 
@@ -878,8 +888,8 @@ Ui.Panel {
         text: item.asking ? ask.identity : ""
         onTextChanged: if (item.asking && text !== ask.identity) ask.identity = text
         onAccepted: secretField.forceActiveFocus()
-        onVisibleChanged: if (visible) Qt.callLater(forceActiveFocus)
-        Component.onCompleted: if (visible) Qt.callLater(forceActiveFocus)
+        onVisibleChanged: if (visible) Qt.callLater(item.focusFields)
+        Component.onCompleted: if (visible) Qt.callLater(item.focusFields)
       }
 
       Field {

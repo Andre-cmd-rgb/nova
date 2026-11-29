@@ -21,8 +21,10 @@ import "plugins/panels/network/Model.js" as Model
 // without the check, which no key takes, says what it saves, and has Edit
 // beside it; a join's end is told to it alone; joined, the earlier
 // enterprise profile for the network goes, never a VPN's; a closed panel
-// opens no prompt. tests/unit/shell/join-enterprise.bats takes the script
-// through the rest.
+// opens no prompt, and a click on the row, opened again, shows the fields
+// at once; a known network's prompt, opened when its saved secrets failed,
+// is never answered by joining the saved profile again.
+// tests/unit/shell/join-enterprise.bats takes the script through the rest.
 ShellRoot {
   id: test
 
@@ -76,8 +78,9 @@ ShellRoot {
     property bool stateChanging: false
     property real signalStrength: 0.5
     property int security: WifiSecurityType.Wpa2Eap
+    property int connects: 0
     signal connectionFailed(int reason)
-    function connect() {}
+    function connect() { connects++ }
     function connectWithPsk(psk) {}
     function disconnect() {}
     function forget() {}
@@ -392,17 +395,34 @@ ShellRoot {
     same(addLine(), failedJoin("staff", "bob", "802-1x.system-ca-certs yes")[1], "with no realm: the system's trust alone")
     same(panel.failure, { ssid: "staff", why: "Passphrase required", unconfirmed: false }, "another card's certificate error: NetworkManager's reason, and no offer")
     check(offer() === null, "no offer")
-    when(() => field("Passphrase") !== null, both, "the password asked again")
+    when(() => field("Passphrase") !== null, () => after(50, both), "the password asked again")
   }
 
   function both() {
+    check(field("Passphrase").activeFocus && !field("Identity (user@domain)").activeFocus, "asked again with the identity typed: the password has the keys")
     start(4, test.certError + "\n" + test.refused)
     field("Passphrase").accepted()
     when(() => !panel.busy, () => {
       same(panel.failure, { ssid: "staff", why: "Wrong password", unconfirmed: false }, "both lines in one attempt: the password went to a server that passed the check, and was refused")
       check(offer() === null, "never an offer then")
-      when(() => field("Passphrase") !== null, closing, "the password asked again")
+      reopened()
     }, "the join with both lines ends")
+  }
+
+  // Closed while the failure shows (Escape does so too), and opened again:
+  // a click on the row shows the fields at once, the failure gone.
+  function reopened() {
+    panel.close()
+    panel.open()
+    after(100, () => {
+      check(said("Wrong password"), "opened again: the row says how the join failed")
+      panel.joinOrLeave(rowOf("staff"))
+      check(field("Passphrase") !== null && panel.failure === null, "a click on it: the fields at once, with no failure left in their place")
+      after(50, () => {
+        check(field("Identity (user@domain)").activeFocus, "the identity, empty, has the keys")
+        closing()
+      })
+    })
   }
 
   // Closed while the join runs: NetworkManager's word opens no prompt, and
@@ -410,7 +430,7 @@ ShellRoot {
   function closing() {
     upSleep.setText("1\n")
     start(4, test.certError)
-    field("Passphrase").accepted()
+    type("bob", "wrong")
     panel.close()
     staff.connectionFailed(ConnectionFailReason.NoSecrets)
     same(panel.opened, false, "the panel closes while the join runs")
@@ -424,8 +444,45 @@ ShellRoot {
         panel.joinOrLeave(rowOf("staff"))
         check(field("Passphrase") !== null && offer() === null && panel.failure === null, "a fresh prompt: the fields, empty, and no offer, as nothing typed is left to join with")
         panel.close()
-        finish()
+        known()
       })
     }, "the join of the closed panel ends")
+  }
+
+  // A known enterprise network whose saved secrets fail: the prompt opens
+  // under it, and once it shows the offer, a click or Return on the row
+  // brings back the fields, never a join of the saved profile.
+  function known() {
+    eduroam.known = true
+    panel.open()
+    panel.syncRows()
+    panel.joinOrLeave(rowOf("eduroam"))
+    same([eduroam.connects, panel.busy, !!panel.doing && panel.doing.scripted], [1, true, false], "a known network: its saved profile joined")
+    eduroam.connectionFailed(ConnectionFailReason.NoSecrets)
+    same([panel.busy, panel.failure && panel.failure.why], [false, "Passphrase required"], "its secrets failed: said")
+    when(() => field("Identity (user@domain)") !== null, () => {
+      start(4, test.certError)
+      type("ana@uni.it", "secret")
+      when(() => !panel.busy, knownOffer, "the known network's join ends")
+    }, "the prompt asks for an identity and a password")
+  }
+
+  function knownOffer() {
+    check(offer() !== null, "the server not confirmed: the offer")
+    mark = all().length
+    panel.joinOrLeave(rowOf("eduroam"))
+    check(field("Passphrase") !== null && offer() === null && field("Passphrase").text === "secret", "a click on the row: the fields again, with what was typed")
+    same([eduroam.connects, panel.busy, noted().length], [1, false, 0], "and no join of the saved profile")
+    start(4, test.certError)
+    field("Passphrase").accepted()
+    when(() => !panel.busy, () => {
+      const keys = surface().keys
+      keys.stepped(0, 0)
+      keys.activated(Qt.Key_Return)
+      check(field("Passphrase") !== null && offer() === null, "Return on the row: the fields again")
+      same([eduroam.connects, panel.busy], [1, false], "and no join of the saved profile either")
+      panel.close()
+      finish()
+    }, "the known network's second join ends")
   }
 }
