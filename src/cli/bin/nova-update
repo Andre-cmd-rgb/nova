@@ -880,21 +880,21 @@ notify_result() {
   fi
   case $st_state in
     done)
-      (( ! restart )) || nova-notification-send -g 󰚰 "Restart to finish the update" \
+      (( ! restart )) || nova-notification-send -g 󰚰 -- "Restart to finish the update" \
         "Nova $st_version is installed." "${open[@]}"
       ;;
     problems)
       local apps
       apps=$(app_list "${st_failed[@]}")
       if (( restart )); then
-        nova-notification-send -u normal -g 󰚰 "$apps could not be updated" \
+        nova-notification-send -u normal -g 󰚰 -- "$apps could not be updated" \
           "Nova $st_version is installed: restart to finish it. Settings → Updates tries $apps again." "${open[@]}"
       else
-        nova-notification-send -u normal -g 󰚰 "$apps could not be updated" \
+        nova-notification-send -u normal -g 󰚰 -- "$apps could not be updated" \
           "Settings → Updates tries again." "${open[@]}"
       fi
       ;;
-    failed) nova-notification-send -u normal -g 󰚰 "The update did not finish" "${st_error^}." "${open[@]}" ;;
+    failed) nova-notification-send -u normal -g 󰚰 -- "The update did not finish" "${st_error^}." "${open[@]}" ;;
   esac >/dev/null 2>&1 || true
 }
 

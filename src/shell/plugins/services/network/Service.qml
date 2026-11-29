@@ -34,7 +34,7 @@ Item {
   }
 
   function notificationCommand(name) {
-    return ["nova-notification-send", "-u", "normal", "-g", "󰖩",
+    return ["nova-notification-send", "-u", "normal", "-g", "󰖩", "--",
       "Sign in to " + name, "Click to open the Wi-Fi sign-in page.",
       "--exec", "nova-launch-browser", "http://ping.archlinux.org/nm-check.txt"]
   }

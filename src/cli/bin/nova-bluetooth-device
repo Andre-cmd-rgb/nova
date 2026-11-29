@@ -58,7 +58,7 @@ name() {
 }
 
 failed() { # headline description
-  nova-notification-send -u normal -g 󰂯 "$1" "$2" || true
+  nova-notification-send -u normal -g 󰂯 -- "$1" "$2" || true
   exit 1
 }
 

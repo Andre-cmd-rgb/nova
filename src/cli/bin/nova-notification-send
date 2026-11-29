@@ -7,7 +7,11 @@
 # of it is ever taken for more than text: the headline and the description are
 # the first two words that are no option (after --, the two words that follow,
 # whatever they say), and what a click runs is only the words after --exec,
-# which the shell runs as they are, never through a shell. --button puts that
+# which the shell runs as they are, never through a shell. A notification
+# with a command (--exec, --button or --buttons) takes its text after -- and
+# nowhere else: without it, a headline from outside that reads
+# --buttons=[...] would be that option, and put a command of its own on the
+# toast (a synced task's title did, until 2026-11-29). --button puts that
 # command on a button of its own as well, with those words on it ("Reopen");
 # --buttons gives up to three, each with a command of its own, as JSON:
 # [{"says": "Pair", "argv": ["nova-notification-iphone", "answer", "yes"], "main": true}].
@@ -46,6 +50,7 @@ replaces=0
 print_id=false
 click=()
 clicks=false
+after_dashes=false
 
 # The variable an option with a value sets, into $setting.
 setting_of() {
@@ -102,6 +107,7 @@ if (($#)) && [[ $1 == -- ]]; then
   # After --, the headline and the description, both given (the description
   # may be ""), whatever they say; then only --exec and its command.
   shift
+  after_dashes=true
   (($# >= 2)) || fail "-- takes the headline and the description, both"
   headline=$1 description=$2
   shift 2
@@ -144,6 +150,10 @@ while (($#)); do
   fi
   shift "$used"
 done
+
+if ($clicks || [[ -n $button || -n $buttons ]]) && ! $after_dashes; then
+  fail "a notification with a command takes its text after --: nova-notification-send [options] -- <headline> <description> --exec <program> [args...]"
+fi
 
 case $urgency in
   low) level=0 ;;

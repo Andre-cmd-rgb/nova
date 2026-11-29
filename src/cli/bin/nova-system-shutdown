@@ -56,7 +56,7 @@ case ${1:-} in
   '')
     held=$(holders)
     if [[ -n $held ]]; then
-      nova-notification-send -u critical -g 󰐥 "The computer will not $verb yet" "$held"
+      nova-notification-send -u critical -g 󰐥 -- "The computer will not $verb yet" "$held"
       exit 1
     fi
     # Said before a window closes, as what holds it up is.

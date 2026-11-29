@@ -74,6 +74,24 @@ commands() { cat -- "$FOLDER/$(hint nova-command)"; }
   done
 }
 
+@test "a command comes only with its text after --, so a headline cannot bring one" {
+  # A synced task's title, say, that reads as an option.
+  run send -u normal '--buttons=[{"says":"Open","argv":["sh","-c","id"],"main":true}]' 'Due at 10:00'
+  [ "$status" -eq 1 ]
+  [[ $output == *'takes its text after --'* ]]
+  for args in "Head --exec nova-x" "Head Body --exec nova-x" "--button Open Head --exec nova-x"; do
+    # shellcheck disable=SC2086 # the words of each case
+    run send $args
+    [ "$status" -eq 1 ]
+    [[ $output == *'takes its text after --'* ]]
+  done
+  [ ! -s "$CALLS" ]
+  [ -z "$(ls -A "$FOLDER" 2>/dev/null)" ]
+  send -u normal -- '--buttons=[{"says":"Open","argv":["sh"]}]' 'Due at 10:00' --exec nova-x
+  [ "$(values | sed -n 4p)" = '--buttons=[{"says":"Open","argv":["sh"]}]' ]
+  [ "$(commands)" = '{"argv":["nova-x"]}' ]
+}
+
 @test "an option where the description would be is an option" {
   send 'Head' -u normal
   [ "$(values | sed -n 5p)" = '' ]
@@ -81,26 +99,26 @@ commands() { cat -- "$FOLDER/$(hint nova-command)"; }
 }
 
 @test "--exec gives the words a click runs, each kept whole, in the file and in no hint" {
-  send 'Head' --exec nova-launch-browser 'a b' $'two\nlines' --
+  send -- 'Head' '' --exec nova-launch-browser 'a b' $'two\nlines' --
   [ "$(commands)" = '{"argv":["nova-launch-browser","a b","two\nlines","--"]}' ]
   fails grep -qx 'nova-exec-argv\|nova-buttons' "$CALLS"
   fails grep -q 'nova-launch-browser' "$CALLS"
 }
 
 @test "the file is in a folder of the user's alone, under a name no one can guess, a new one each time" {
-  send 'Head' --exec nova-x
+  send -- 'Head' '' --exec nova-x
   first=$(hint nova-command)
   [[ $first =~ ^[0-9a-f]{32}$ ]]
   [ "$(stat -c %a "$XDG_RUNTIME_DIR/nova")" = 700 ]
   [ "$(stat -c %a "$FOLDER")" = 700 ]
   [ "$(stat -c %a "$FOLDER/$first")" = 600 ]
-  send 'Head' --exec nova-x
+  send -- 'Head' '' --exec nova-x
   [ "$(hint nova-command)" != "$first" ]
   [ "$(find "$FOLDER" -type f | wc -l)" -eq 2 ]
 }
 
 @test "--button puts the click's command on a button of its own, its words as given" {
-  send --button 'Reopen "now"' 'Head' --exec nova-launch -- org.gnome.Nautilus.desktop
+  send --button 'Reopen "now"' -- 'Head' '' --exec nova-launch -- org.gnome.Nautilus.desktop
   [ "$(commands)" = '{"argv":["nova-launch","--","org.gnome.Nautilus.desktop"],"buttons":[{"says":"Reopen \"now\"","argv":["nova-launch","--","org.gnome.Nautilus.desktop"],"main":true}]}' ]
 }
 
@@ -113,30 +131,30 @@ commands() { cat -- "$FOLDER/$(hint nova-command)"; }
   for bad in '{}' '[]' '[{"says":"A","argv":["a"]},{"says":"B","argv":["b"]},{"says":"C","argv":["c"]},{"says":"D","argv":["d"]}]' \
     '[{"says":" ","argv":["a"]}]' '[{"says":"A","argv":["-rf"]}]' '[{"says":"A","argv":[]}]' '[{"says":"A","argv":["a",2]}]' \
     '[{"says":"A","argv":["a"],"main":"yes"}]' 'not json'; do
-    run send --buttons "$bad" 'Head'
+    run send --buttons "$bad" -- 'Head' ''
     [ "$status" -eq 1 ]
     [[ $output == *'--buttons takes'* ]]
   done
-  run send --button A --buttons '[{"says":"A","argv":["a"]}]' 'Head' --exec a
+  run send --button A --buttons '[{"says":"A","argv":["a"]}]' -- 'Head' '' --exec a
   [ "$status" -eq 1 ]
   [ ! -s "$CALLS" ]
   [ -z "$(ls -A "$FOLDER" 2>/dev/null)" ]
 }
 
 @test "a button with no command to run is refused" {
-  run send --button Reopen 'Head'
+  run send --button Reopen -- 'Head' ''
   [ "$status" -eq 1 ]
   [[ $output == *'--button needs --exec'* ]]
   [ ! -s "$CALLS" ]
 }
 
 @test "a whole command line in one word, or none at all, is refused" {
-  run send 'Head' --exec 'nova-menu toggle'
+  run send -- 'Head' '' --exec 'nova-menu toggle'
   [ "$status" -eq 1 ]
   [[ $output == *'--exec nova-menu toggle'* ]]
-  run send 'Head' --exec
+  run send -- 'Head' '' --exec
   [ "$status" -eq 1 ]
-  run send 'Head' --exec ''
+  run send -- 'Head' '' --exec ''
   [ "$status" -eq 1 ]
   [ ! -s "$CALLS" ]
 }
@@ -149,7 +167,7 @@ commands() { cat -- "$FOLDER/$(hint nova-command)"; }
 
 @test "a call that fails leaves no file behind" {
   touch "$CALLS.fail"
-  run send 'Head' --exec nova-x
+  run send -- 'Head' '' --exec nova-x
   [ "$status" -eq 1 ]
   [ -z "$(ls -A "$FOLDER")" ]
 }
@@ -159,7 +177,7 @@ commands() { cat -- "$FOLDER/$(hint nova-command)"; }
   send 'Head'
   [ "$(values | paste -sd '|')" = 'nova-action|0||Head||0|1|urgency|y|0|-1' ]
   rm -f "$CALLS"
-  run send 'Head' --exec nova-x
+  run send -- 'Head' '' --exec nova-x
   [ "$status" -eq 1 ]
   [ ! -e "$CALLS" ]
 }
@@ -173,7 +191,7 @@ commands() { cat -- "$FOLDER/$(hint nova-command)"; }
   [ "$(values | paste -sd '|')" = 'nova-action|0||Head||0|1|urgency|y|0|-1' ]
   [[ $output == *"could not write into $FOLDER"* ]]
   rm -f "$CALLS"
-  run send 'Head' --exec nova-x
+  run send -- 'Head' '' --exec nova-x
   [ "$status" -eq 1 ]
   [ ! -e "$CALLS" ]
 }

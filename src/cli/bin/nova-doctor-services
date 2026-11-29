@@ -89,7 +89,7 @@ say() { # "<scope> <unit>"...
   local -a names=()
   for entry; do names+=("$(name_of "${entry#* }")"); done
   title="$(in_words "${names[@]}") stopped"
-  nova-notification-send -u normal -g 󰀦 "${title^}" "Settings → Updates → Check for problems has more." \
+  nova-notification-send -u normal -g 󰀦 -- "${title^}" "Settings → Updates → Check for problems has more." \
     --exec nova-shell shell summon nova.settings '{"page":"updates"}' >/dev/null 2>&1
 }
 
@@ -108,7 +108,7 @@ snapshot_errors() {
   errors=$(journalctl -b -q --no-pager -o cat -p err SYSLOG_IDENTIFIER=limine-snapper-sync \
     --cursor-file="$cursor" 2>/dev/null) || true
   if [[ -n $errors ]]; then
-    nova-notification-send -u normal -g 󰀦 "The boot menu's snapshots could not be updated" \
+    nova-notification-send -u normal -g 󰀦 -- "The boot menu's snapshots could not be updated" \
       "$(tail -n 1 <<<"$errors" | cut -c1-200)" \
       --exec nova-shell shell summon nova.settings '{"page":"updates"}' >/dev/null 2>&1 || {
       rm -f -- "$cursor"

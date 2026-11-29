@@ -47,7 +47,7 @@ shot() { "$REPO_ROOT/src/cli/bin/nova-capture-screenshot" "$@"; }
   grep -qx 'region smart --keep-freeze' "$CALLS"
   grep -qx "grim -g 10,10 300x200 $file" "$CALLS"
   grep -qx 'wl-copy --type image/png PNG' "$CALLS"
-  grep -qx "notify Screenshot saved to clipboard and file Edit with Super + Alt + , (or click this) --image $file --exec nova-image-edit $file satty" "$CALLS"
+  grep -qx "notify --image $file -- Screenshot saved to clipboard and file Edit with Super + Alt + , (or click this) --exec nova-image-edit $file satty" "$CALLS"
   grep -qx "notify Created screenshot directory: $HOME/Shots -t 2000" "$CALLS"
   # The still goes as soon as grim has it, and once.
   [ "$(grep -A1 '^grim' "$CALLS" | tail -1)" = thaw ]

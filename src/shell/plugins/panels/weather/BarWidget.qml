@@ -73,7 +73,7 @@ Ui.Panel {
 
     onClicked: function (which) {
       if (!weather.bar) return
-      if (which === Qt.RightButton) weather.bar.run("nova-notification-send \"$(nova-weather-status)\"")
+      if (which === Qt.RightButton) weather.bar.run("nova-notification-send -- \"$(nova-weather-status)\" \"\"")
       else if (which === Qt.MiddleButton) weather.forecast?.refresh()
       else weather.toggle()
     }

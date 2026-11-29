@@ -153,7 +153,7 @@ Item {
       detail = clock(o.start) + "–" + clock(o.end)
     }
     if (o.item.location) detail += " · " + o.item.location
-    Quickshell.execDetached(["nova-notification-send", "-u", "normal", "-t", "30000", "-g", "󰃭", "--app-name", "Calendar", headline, detail,
+    Quickshell.execDetached(["nova-notification-send", "-u", "normal", "-t", "30000", "-g", "󰃭", "--app-name", "Calendar", "--", headline, detail,
       "--exec", "nova-shell", "shell", "summon", "nova.calendar", JSON.stringify({ date: Model.dayKey(o.start) })])
   }
 

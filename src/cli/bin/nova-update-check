@@ -36,11 +36,11 @@ flock "$lock"
 open=(--exec nova-shell shell summon nova.settings '{"page":"updates"}')
 case $answer in
   "available "*)
-    nova-notification-send -g 󰚰 "Nova ${answer#available } is available" \
+    nova-notification-send -g 󰚰 -- "Nova ${answer#available } is available" \
       "Settings → Updates installs it." "${open[@]}" >/dev/null || exit 0
     ;;
   "unfinished "*)
-    nova-notification-send -g 󰚰 "The update to Nova ${answer#unfinished } did not finish" \
+    nova-notification-send -g 󰚰 -- "The update to Nova ${answer#unfinished } did not finish" \
       "Settings → Updates finishes it." "${open[@]}" >/dev/null || exit 0
     ;;
 esac

@@ -51,7 +51,7 @@ ShellRoot {
     check(notices.length === 1, "already behind a portal at startup: one notification")
     var command = notices[0] || []
     check(command[0] === "nova-notification-send" && command[2] === "normal", "Nova's notification helper, at normal urgency")
-    check(command[5] === "Sign in to " + wifi.name, "the network name stays one literal argument")
+    check(command[5] === "--" && command[6] === "Sign in to " + wifi.name, "the network name stays one literal argument, after --")
     check(JSON.stringify(command.slice(-3)) === '["--exec","nova-launch-browser","http://ping.archlinux.org/nm-check.txt"]', "one click opens the default browser at the check URI")
 
     portal.checkPortal()
@@ -73,7 +73,7 @@ ShellRoot {
 
     wifi.name = "Train"
     portal.checkPortal()
-    check(notices.length === 3 && notices[2][5] === "Sign in to Train", "another network can ask immediately")
+    check(notices.length === 3 && notices[2][6] === "Sign in to Train", "another network can ask immediately")
     wifi.connected = false
     portal.checkPortal()
     check(notices.length === 3, "a disconnected station stays quiet")
@@ -100,7 +100,7 @@ ShellRoot {
     network.connectivity = NetworkConnectivity.Portal
     wifi.name = ""
     portal.checkPortal()
-    check(notices.length === 5 && notices[4][5] === "Sign in to Wi-Fi", "a hidden name has a short fallback")
+    check(notices.length === 5 && notices[4][6] === "Sign in to Wi-Fi", "a hidden name has a short fallback")
     radio.name = "wlan1"
     portal.checkPortal()
     check(notices.length === 6, "another radio is a different connection")
@@ -111,7 +111,7 @@ ShellRoot {
   }
 
   function finish() {
-    check(notices.length === 7 && notices[6][5] === "Sign in to Hotel", "native property changes notify without a poll")
+    check(notices.length === 7 && notices[6][6] === "Sign in to Hotel", "native property changes notify without a poll")
     network.connectivity = NetworkConnectivity.Full
     Qt.callLater(reenterPortal)
   }

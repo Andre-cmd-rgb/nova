@@ -115,7 +115,7 @@ ShellRoot {
     surfaceOf(weather).close()
     check("the surface's close closes the panel", weather.opened, false)
     button().click(Qt.RightButton)
-    check("a right click sends the weather as a notification", test.fakeBar.ran, ["nova-notification-send \"$(nova-weather-status)\""])
+    check("a right click sends the weather as a notification", test.fakeBar.ran, ["nova-notification-send -- \"$(nova-weather-status)\" \"\""])
     button().click(Qt.LeftButton)
     check("a click opens the panel", weather.opened, true)
     button().click(Qt.LeftButton)

@@ -56,4 +56,4 @@ fi
 # session's $BROWSER and its desktop's own lists, it reads mimeapps.list, which
 # is where the browser is kept.
 env -u BROWSER XDG_CURRENT_DESKTOP= xdg-settings set default-web-browser "$entry" || exit 1
-nova-notification-send -g "$glyph" "$name is now the default browser"
+nova-notification-send -g "$glyph" -- "$name is now the default browser" ""

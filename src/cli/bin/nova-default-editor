@@ -53,4 +53,4 @@ set -- "$command" "$glyph" "$name"
 
 mkdir -p "${choice%/*}"
 printf '%s\n' "$1" >"$choice"
-nova-notification-send -g "$2" "$3 is now the default editor"
+nova-notification-send -g "$2" -- "$3 is now the default editor" ""

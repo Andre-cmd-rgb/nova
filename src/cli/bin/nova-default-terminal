@@ -56,4 +56,4 @@ cat >~/.config/xdg-terminals.list <<EOF
 # The first found and valid terminal will be used
 $entry
 EOF
-nova-notification-send -g  "$name is now the default terminal"
+nova-notification-send -g  -- "$name is now the default terminal" ""

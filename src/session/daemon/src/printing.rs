@@ -549,7 +549,9 @@ pub fn notice_argv(notice: &Notice) -> Vec<String> {
     if let Some((words, _)) = &notice.button {
         argv.extend(["--button".into(), words.clone()]);
     }
-    argv.extend([notice.headline.clone(), notice.text.clone()]);
+    // After --, both are text whatever they say: a printer found on the
+    // network names itself.
+    argv.extend(["--".into(), notice.headline.clone(), notice.text.clone()]);
     if let Some((_, click)) = &notice.button {
         argv.push("--exec".into());
         argv.extend(click.iter().cloned());
@@ -1016,6 +1018,7 @@ mod tests {
                 GLYPH.into(),
                 "--button".into(),
                 "Open Printers".into(),
+                "--".into(),
                 "Printer cover open".into(),
                 "“Office” has a cover open. Close it and printing carries on.".into(),
                 "--exec".into(),
@@ -1137,7 +1140,7 @@ mod tests {
         assert_eq!(
             notices(&dir)[0],
             format!(
-                "nova-notification-send -u normal -g {GLYPH} --button Open Printers Printer out of paper “Office” is out of paper. Add paper and printing carries on. --exec nova-shell shell summon nova.settings {{\"page\":\"printers\",\"printer\":\"Office\"}}"
+                "nova-notification-send -u normal -g {GLYPH} --button Open Printers -- Printer out of paper “Office” is out of paper. Add paper and printing carries on. --exec nova-shell shell summon nova.settings {{\"page\":\"printers\",\"printer\":\"Office\"}}"
             )
         );
         wait_until("a few looks", || watch_calls(&dir) >= 4);

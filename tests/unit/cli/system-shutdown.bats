@@ -71,7 +71,7 @@ bin() {
   echo '{"type":"a(ssssuu)","data":[[["handle-lid-switch","nova-caffeine","Keeping the screen on","block",1000,2928],["shutdown","nova update","Installing Nova v1.0.1","block",0,4242],["sleep","Nova","Shutting down","delay",1000,1]]]}' >"$SCRATCH/inhibitors"
   run bin nova-system-reboot
   [ "$status" -eq 1 ]
-  grep -qx "nova-notification-send -u critical -g 󰐥 The computer will not restart yet nova update: Installing Nova v1.0.1" "$CALLS"
+  grep -qx "nova-notification-send -u critical -g 󰐥 -- The computer will not restart yet nova update: Installing Nova v1.0.1" "$CALLS"
   fails grep -q "systemd-run\|window-close-all" "$CALLS"
 }
 

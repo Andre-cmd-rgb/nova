@@ -312,7 +312,7 @@ update() { "$REPO_ROOT/src/cli/bin/nova-update" --release-file "$SCRATCH/release
   run "$REPO_ROOT/src/cli/bin/nova-update-check" --notify
   [ "$status" -eq 0 ]
   [ "$output" = "available 1.0.0-beta.2" ]
-  grep -qx 'nova-notification-send -g 󰚰 Nova 1.0.0-beta.2 is available Settings → Updates installs it. --exec nova-shell shell summon nova.settings {"page":"updates"}' "$CALLS"
+  grep -qx 'nova-notification-send -g 󰚰 -- Nova 1.0.0-beta.2 is available Settings → Updates installs it. --exec nova-shell shell summon nova.settings {"page":"updates"}' "$CALLS"
   run "$REPO_ROOT/src/cli/bin/nova-update-check" --notify
   [ "$output" = "available 1.0.0-beta.2" ]
   [ "$(grep -c '^nova-notification-send' "$CALLS")" -eq 1 ]
@@ -861,7 +861,7 @@ field() { jq -c ".$1" "$SCRATCH/run/status.json"; }
   [ "$(field failed)" = '["google-chrome"]' ]
   [ "$(field progress)" = 100 ]
   fails grep -q -- '--record' "$CALLS"
-  grep -qx "nova-notification-send -u normal -g 󰚰 Chrome could not be updated Settings → Updates tries again. --exec nova-shell shell summon nova.settings {\"page\":\"updates\"}" "$CALLS"
+  grep -qx "nova-notification-send -u normal -g 󰚰 -- Chrome could not be updated Settings → Updates tries again. --exec nova-shell shell summon nova.settings {\"page\":\"updates\"}" "$CALLS"
 }
 
 @test "Settings: an app that did not build, beside a release that waits for a restart, says both" {
@@ -872,7 +872,7 @@ field() { jq -c ".$1" "$SCRATCH/run/status.json"; }
   [ "$status" -eq 4 ]
   [ "$(field state)" = '"problems"' ]
   [ "$(field restart)" = true ]
-  grep -q '^nova-notification-send -u normal -g 󰚰 VS Code could not be updated Nova 1.0.0-beta.2 is installed: restart to finish it. Settings → Updates tries VS Code again.' "$CALLS"
+  grep -q '^nova-notification-send -u normal -g 󰚰 -- VS Code could not be updated Nova 1.0.0-beta.2 is installed: restart to finish it. Settings → Updates tries VS Code again.' "$CALLS"
   # Nova itself is in: the shell moves onto it all the same.
   [ "$(tail -n 2 "$CALLS" | paste -sd,)" = 'nova-restart-shell ,nova-session-settle restart' ]
 }

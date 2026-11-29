@@ -78,5 +78,6 @@ echo "$file"
 wl-copy --type image/png <"$file"
 # Saved and on the clipboard by now: a notification that fails does not make
 # the screenshot one.
-nova-notification-send "Screenshot saved to clipboard and file" "Edit with Super + Alt + , (or click this)" \
-  --image "$file" --exec nova-image-edit "$file" "$editor" || true
+nova-notification-send --image "$file" \
+  -- "Screenshot saved to clipboard and file" "Edit with Super + Alt + , (or click this)" \
+  --exec nova-image-edit "$file" "$editor" || true

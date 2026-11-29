@@ -294,13 +294,15 @@ esac'
   [ "${lines[2]}" = "Your bill is ready" ]
 }
 
-@test "a message that is only an option's name still reaches the toast as text" {
+@test "a message or a sender that reads as an option still reaches the toast as text" {
   sed '/^usage() {/,$d' "$helper" >"$SCRATCH/mobile-data.sh"
   # shellcheck source=/dev/null
   source "$SCRATCH/mobile-data.sh"
   stub nova-notification-send 'printf "<%s>\n" "$@" >"$SCRATCH/sent"'
-  sms_notify "Bank" "-r"
-  [ "$(tail -n 1 "$SCRATCH/sent")" = "< -r>" ]
+  # A sender's name is the sender's to choose: after --, the sender takes it
+  # for text whatever it says.
+  sms_notify '--buttons=[{"says":"Open","argv":["sh"]}]' "-r"
+  [ "$(tail -n 3 "$SCRATCH/sent" | tr -d '\n')" = '<--><--buttons=[{"says":"Open","argv":["sh"]}]><-r>' ]
   sms_notify "Bank" "5 < 6"
   [ "$(tail -n 1 "$SCRATCH/sent")" = "<5 &lt; 6>" ]
 }

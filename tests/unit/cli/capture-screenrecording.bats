@@ -151,7 +151,7 @@ stop_it() {
   grep -qx "ffmpeg -y -ss 0.1 -i $file -c:v copy ${file%.mp4}-processed.mp4 -loglevel quiet" "$CALLS"
   [ "$(cat "$file")" = DONE ]
   [ ! -e "${file%.mp4}-processed.mp4" ]
-  grep -qx "notify Screen recording saved Show in Files with Super + Alt + , (or click this) -t 10000 --image ${file%.mp4}-preview.png --exec nautilus --select $file" "$CALLS"
+  grep -qx "notify -t 10000 --image ${file%.mp4}-preview.png -- Screen recording saved Show in Files with Super + Alt + , (or click this) --exec nautilus --select $file" "$CALLS"
   grep -qx 'shell -q nova.indicators refresh' "$CALLS"
   [ ! -e "$XDG_RUNTIME_DIR/nova/screenrecord-filename" ]
 }

@@ -1390,10 +1390,9 @@ sms_archive() {
 # Nova renders a notification body as StyledText, so an unescaped & or <
 # in a message loses characters or swallows the rest of the line.
 #
-# nova-notification-send hands the server typed D-Bus arguments instead of
-# going through notify-send's argv parsing, which is the surface that would
-# read a message beginning with `--hint=` as options. notify-send is the
-# fallback for a desktop that is not Nova's.
+# The text goes after -- to both senders, so a message that begins with
+# `--image=` or `--exec` is text, not an option. notify-send is the fallback
+# for a desktop that is not Nova's.
 sms_notify() {
   local headline=$1 body=$2
   # The backslashes are load-bearing: since bash 5.2 an unquoted & in the
@@ -1402,12 +1401,9 @@ sms_notify() {
   body=${body//&/\&amp;}
   body=${body//</\&lt;}
   body=${body//>/\&gt;}
-  # The description is the one word after the headline that is no option; a
-  # message that is only "-r" or "--exec" would be taken for one and lost.
-  [[ $body != -* ]] || body=" $body"
   if have nova-notification-send; then
     nova-notification-send --app-name "Mobile Data" -u normal \
-      -g "$(printf '\U000F0361')" "$headline" "$body" >/dev/null 2>&1
+      -g "$(printf '\U000F0361')" -- "$headline" "$body" >/dev/null 2>&1
   elif have notify-send; then
     notify-send -a "Mobile Data" -u normal -- "$headline" "$body" >/dev/null 2>&1
   fi

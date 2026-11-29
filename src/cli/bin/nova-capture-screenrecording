@@ -154,8 +154,9 @@ announce() { # file
   if ffmpeg -y -i "$file" -ss 00:00:00.1 -vframes 1 -q:v 2 "$still" -loglevel quiet 2>/dev/null; then
     image=(--image "$still")
   fi
-  nova-notification-send "Screen recording saved" "Show in Files with Super + Alt + , (or click this)" \
-    -t 10000 "${image[@]}" --exec nautilus --select "$file"
+  nova-notification-send -t 10000 "${image[@]}" \
+    -- "Screen recording saved" "Show in Files with Super + Alt + , (or click this)" \
+    --exec nautilus --select "$file"
   { sleep 2 && rm -f "$still"; } &
 }
 

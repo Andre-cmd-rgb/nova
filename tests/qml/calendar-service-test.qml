@@ -104,6 +104,9 @@ ShellRoot {
     const now = Date.now()
     check("said on time: not before its time, and within two seconds of it", now >= alarm && now - alarm < 2500, true)
     check("said once, as itself", said().length === 1 && said()[0].indexOf("Stand-up") >= 0, true)
+    // After --, a title is text whatever it says: one that reads as an option
+    // (--buttons=...) would otherwise put a command of its own on the toast.
+    check("its title after --", said()[0].indexOf("--app-name Calendar -- Stand-up") >= 0, true)
     check("and kept as said", kept() >= alarm, true)
     check("nothing more due in two days: no reminder waited for", service.nextAlarm, 0)
     keptBefore = String(stateFile.text())
