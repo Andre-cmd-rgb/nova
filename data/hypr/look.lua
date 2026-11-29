@@ -93,11 +93,12 @@ end
 
 -- A window opens from 87% of its size and fades in as the spring brings it
 -- to its place; a closing one is a picture of its last frame, which shrinks
--- to 87% and fades out in a straight line, in 0.14 s (a speed is tenths of
--- a second). Its contents, border and blur go as one only in Nova's
--- Hyprland (packaging/hyprland/UPSTREAM.md): Hyprland 0.57.2 took that
--- picture after a terminal had already given up its contents, so an empty
--- border shrank, around a blur that outlasted it.
+-- to 87% in a straight line in 0.14 s and fades out nearly as straight
+-- (almostLinear) in 0.13 s (a speed is tenths of a second). Its contents,
+-- border and blur go as one only in Nova's Hyprland
+-- (packaging/hyprland/UPSTREAM.md): Hyprland 0.57.2 took that picture
+-- after a terminal had already given up its contents, so an empty border
+-- shrank, around a blur that outlasted it.
 animate("global", 10, "default")
 animate("border", 5.39, "easeOutQuint")
 spring("windows", "settle")
