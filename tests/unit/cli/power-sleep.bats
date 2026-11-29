@@ -149,7 +149,8 @@ cli() { "$REPO_ROOT/src/cli/bin/nova-power-$1" "${@:2}"; }
 }
 
 # The lid-close handler, its world stubbed: the lid shut, no external display,
-# the lock secure, the internal panel eDP-1.
+# the lock secure, the internal panel eDP-1, and plugged in by systemd's
+# answer, logind's (1) or not (0).
 lid_close() {
   stub nova-hw-laptop-closed
   stub nova-hw-external-monitors 'exit 1'
@@ -161,10 +162,8 @@ lid_close() {
   stub nova-power-lid "echo $1"
   # logind's holds: this computer's own never count here.
   [[ -x $SCRATCH/bin/systemd-inhibit ]] || stub systemd-inhibit
-  mkdir -p "$SCRATCH/supply/AC"
-  echo Mains >"$SCRATCH/supply/AC/type"
-  echo "$2" >"$SCRATCH/supply/AC/online"
-  NOVA_POWER_SUPPLY="$SCRATCH/supply" "$REPO_ROOT/src/cli/bin/nova-system-lid-close"
+  stub systemd-ac-power "exit $((1 - $2))"
+  "$REPO_ROOT/src/cli/bin/nova-system-lid-close"
 }
 
 @test "lid close, plugged in and set to lock: locked, then the panel dark" {
@@ -172,6 +171,19 @@ lid_close() {
   grep -qx 'nova-system-lock ' "$CALLS"
   grep -qx 'hyprctl dispatch hl.dsp.dpms({ action = "off", monitor = "eDP-1" })' "$CALLS"
   [ "$(grep -o '^nova-system-lock\|^nova-shell\|^hyprctl' "$CALLS" | paste -sd ' ')" = "nova-system-lock nova-shell hyprctl" ]
+}
+
+# logind keeps a shut lid running plugged in by systemd's own reading of the
+# chargers (HandleLidSwitchExternalPower), and the handler darkens the panel
+# by the same: one of its own read the mains adapter alone, and missed a
+# charger on a USB-C port's supply that logind counted.
+@test "lid close: plugged in is systemd's answer, as logind's, and no reading of the chargers of the CLI's own" {
+  lid_close lock 1
+  grep -qx 'systemd-ac-power ' "$CALLS"
+  # nova-battery-info, the battery notification's, still has a rule of its
+  # own: the battery's figures are being reworked apart from this.
+  run grep -rlE '(/|\})online([^a-z_-]|$)' "$REPO_ROOT/src/cli" "$REPO_ROOT/data" "$REPO_ROOT/installer"
+  [ "$output" = "$REPO_ROOT/src/cli/bin/nova-battery-info" ]
 }
 
 @test "lid close that will sleep leaves the panel to the sleep" {

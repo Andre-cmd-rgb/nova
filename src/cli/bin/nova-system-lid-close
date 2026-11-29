@@ -5,16 +5,14 @@
 
 set -euo pipefail
 
-SUPPLY=${NOVA_POWER_SUPPLY:-/sys/class/power_supply}
-
-plugged_in() {
-  local supply
-  for supply in "$SUPPLY"/*; do
-    [[ -r $supply/type && $(<"$supply/type") == Mains ]] || continue
-    [[ -r $supply/online && $(<"$supply/online") == 1 ]] && return 0
-  done
-  return 1
-}
+# Whether logind counts the computer as plugged in, which is when its
+# HandleLidSwitchExternalPower (nova power lid lock) keeps it running under
+# a shut lid: systemd's own answer, from every power supply but a battery, a
+# device's own (a mouse's) and a USB-C port giving power out. A reading of
+# its own here looked at the mains adapter's supply alone, so a laptop whose
+# charger shows on its USB-C port's supply only was plugged in to logind,
+# which kept it running, and not here, which left its panel lit in the bag.
+plugged_in() { systemd-ac-power; }
 
 secured() {
   timeout 0.5s nova-shell lock status 2>/dev/null | jq -e '.secure == true' >/dev/null 2>&1
