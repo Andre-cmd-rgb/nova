@@ -4,10 +4,12 @@ import Quickshell.Io
 import Quickshell.Services.UPower
 import Quickshell.Wayland
 import qs.Commons
+import "../../../Commons/IdleTimes.js" as IdleTimes
 
 // What happens when no one is at the computer: the screensaver after
 // idle.screensaver seconds without input (shell.json, 180 by default), the
-// lock after idle.lock (300), 0 for never; the lock plugin turns the screens
+// lock after idle.lock (300), 0 for never, read as Commons/IdleTimes.js
+// reads them for Settings and the CLI; the lock plugin turns the screens
 // off and on again. Nothing of it while Caffeine is on. Each step goes to
 // the journal as "nova idle <time> <step>".
 Item {
@@ -17,8 +19,8 @@ Item {
   property var shell: null
 
   readonly property var times: shell && shell.shellConfig && shell.shellConfig.idle ? shell.shellConfig.idle : ({})
-  readonly property int saverAfter: seconds(times.screensaver, 180)
-  readonly property int lockAfter: seconds(times.lock, 300)
+  readonly property int saverAfter: IdleTimes.seconds(times.screensaver, "screensaver")
+  readonly property int lockAfter: IdleTimes.seconds(times.lock, "lock")
 
   // Caffeine's switch, a file nova caffeine makes and removes and then asks
   // for a refresh; the bar's cup shows `caffeine`.
@@ -44,13 +46,6 @@ Item {
   readonly property bool batteryLow: UPower.onBattery && !!UPower.displayDevice
     && UPower.displayDevice.isLaptopBattery && UPower.displayDevice.percentage <= 0.10
   onBatteryLowChanged: if (batteryLow && caffeine) caffeineEnds.go()
-
-  // Whole seconds from shell.json, or the default for what is not a number
-  // of them.
-  function seconds(value, otherwise) {
-    var count = Number(value)
-    return isFinite(count) && count >= 0 ? Math.floor(count) : otherwise
-  }
 
   // The inhibitors file's text as "app: reason" entries.
   function setInhibitors(text) {

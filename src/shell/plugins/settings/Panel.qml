@@ -9,6 +9,7 @@ import qs.Ui
 import "Asked.js" as Asked
 import "ChargeLimitModel.js" as ChargeLimit
 import "../../Commons/PowerMode.js" as PowerMode
+import "../../Commons/IdleTimes.js" as IdleTimes
 
 // Settings: one window over the commands Nova already has. It owns no
 // settings of its own. `nova-settings state` fills it, every change runs the
@@ -891,7 +892,7 @@ Item {
         width: p.inner
         title: "SCREENSAVER AFTER"
         ButtonGroup {
-          readonly property int seconds: Number(root.lock.screensaver === undefined ? 180 : root.lock.screensaver)
+          readonly property int seconds: IdleTimes.seconds(root.lock.screensaver, "screensaver")
           options: [
             { value: "1", label: "1 min" }, { value: "2", label: "2 min" }, { value: "3", label: "3 min" },
             { value: "5", label: "5 min" }, { value: "10", label: "10 min" }, { value: "never", label: "Never" }
@@ -905,7 +906,7 @@ Item {
         width: p.inner
         title: "LOCK WHEN UNUSED FOR"
         ButtonGroup {
-          readonly property int seconds: Number(root.lock.seconds === undefined ? 300 : root.lock.seconds)
+          readonly property int seconds: IdleTimes.seconds(root.lock.seconds, "lock")
           options: [
             { value: "1", label: "1 min" }, { value: "2", label: "2 min" }, { value: "5", label: "5 min" },
             { value: "10", label: "10 min" }, { value: "15", label: "15 min" }, { value: "30", label: "30 min" },

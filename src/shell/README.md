@@ -164,7 +164,10 @@ anything, your file is authoritative and defaults are **not** merged back in.
    and this one does not is dropped from all three as the file is read, and
    so from the file at its next save (`services/Layout.js`'s `RETIRED`).
 4. **`idle.screensaver`** and **`idle.lock`** are the seconds unused before
-   the screensaver starts and before the screen locks; 0 is never.
+   the screensaver starts and before the screen locks; 0 is never. A value
+   that is not a number (none, `null`, `"600"`) is the default, 180 and 300,
+   Nova's shell.json's: the shell, Settings and `nova idle` read it the same
+   way (`Commons/IdleTimes.js`).
 5. **`nightlight`** is the night light's schedule and warmth, which `nova
    nightlight schedule` and `nova nightlight warmth` set: `schedule` is
    `"off"`, `"sunset"` or `"hours"`, `from` and `to` the hours as `"22:00"`,

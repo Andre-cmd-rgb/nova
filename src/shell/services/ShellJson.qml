@@ -22,10 +22,10 @@ QtObject {
   readonly property string userPath: Quickshell.env("HOME") + "/.config/nova/shell.json"
 
   // What the shell has when Nova's shell.json cannot be read: enough for a
-  // working bar, no more.
+  // working bar, no more. The idle times are their defaults without it
+  // (Commons/IdleTimes.js).
   readonly property var fallback: ({
     version: 1,
-    idle: { lock: 300 },
     bar: {
       transparent: false,
       centerAnchor: "nova.clock",

@@ -22,6 +22,13 @@ holders() {
     sed 's#^\./##' | grep -vxF -- "$home" | LC_ALL=C sort)
 }
 
+# The same, for code alone: a line that is a comment does not count.
+code_holders() {
+  local pattern=$1 home=$2
+  (cd "$shell" && grep -rnE --include='*.qml' --include='*.js' -e "$pattern" . |
+    grep -vE '^[^:]+:[0-9]+:[[:space:]]*//' | cut -d: -f1 | sed 's#^\./##' | grep -vxF -- "$home" | LC_ALL=C sort -u)
+}
+
 @test "a power mode is named, and given its icon, by Commons/PowerMode.js alone" {
   # power-profiles-daemon's name for a mode, as a string to compare with or
   # look up: a place that turns it into words or an icon of its own.
@@ -54,4 +61,22 @@ holders() {
   run holders '󰤯|󰤟|󰤢|󰤥|󰤨|Passphrase required|Timed out connecting' Commons/Wifi.js
   [ "$status" -eq 0 ]
   [ "$output" = "" ]
+}
+
+@test "how long the computer waits before the screensaver and the lock is Commons/IdleTimes.js's alone" {
+  # A default of its own (180 s, 300 s) beside one of the two: the idle
+  # service read idle.lock its own way, and a null there never locked while
+  # Settings and nova idle lock said 5 min.
+  run code_holders '(screensaver|[Ll]ock)[^0-9]*[^0-9.](180|300)\b' Commons/IdleTimes.js
+  [ "$status" -eq 0 ]
+  [ "$output" = "" ]
+}
+
+@test "the idle times' defaults are Nova's shell.json's" {
+  # A shell.json without them goes by these; Nova's own sets them, which is
+  # what a computer starts with.
+  run sed -n -E 's/^var DEFAULTS = \{ screensaver: ([0-9]+), lock: ([0-9]+) \}$/\1 \2/p' "$shell/Commons/IdleTimes.js"
+  [ "$status" -eq 0 ]
+  [ -n "$output" ]
+  [ "$output" = "$(jq -r '"\(.idle.screensaver) \(.idle.lock)"' "$REPO_ROOT/data/defaults/shell.json")" ]
 }
