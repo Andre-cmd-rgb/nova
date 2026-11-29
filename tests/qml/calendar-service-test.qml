@@ -96,13 +96,18 @@ ShellRoot {
     service.store.addEvent({ title: "Stand-up", start: alarm + 60000, end: alarm + 3600000, allDay: false, reminder: -60000, repeat: "none" })
     when(() => service.nextAlarm !== 0, () => {
       check("a reminder added is waited for, at its time", service.nextAlarm, alarm)
-      when(() => said().length > 0, reminded, "the reminder is said")
+      // Said, and then kept: the file is written a moment after the
+      // notification goes, on a thread of its own, later on a busy computer.
+      when(() => said().length > 0, () => {
+        saidAt = Date.now()
+        when(() => kept() >= alarm, reminded, "the reminder is kept as said")
+      }, "the reminder is said")
     }, "the reminder added is waited for")
   }
 
+  property real saidAt: 0
   function reminded() {
-    const now = Date.now()
-    check("said on time: not before its time, and within two seconds of it", now >= alarm && now - alarm < 2500, true)
+    check("said on time: not before its time, and within two seconds of it", saidAt >= alarm && saidAt - alarm < 2500, true)
     check("said once, as itself", said().length === 1 && said()[0].indexOf("Stand-up") >= 0, true)
     // After --, a title is text whatever it says: one that reads as an option
     // (--buttons=...) would otherwise put a command of its own on the toast.
