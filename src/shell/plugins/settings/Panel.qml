@@ -713,10 +713,13 @@ Item {
       Section {
         width: p.inner
         title: "HEALTH"
+        // Of two batteries (a ThinkPad's), both together, and each one's
+        // cycles: "312 and 120 cycles".
         Line {
+          readonly property var cycles: Array.isArray(root.battery.cycles) ? root.battery.cycles : []
           label: "Battery health"
           detail: root.battery.health !== null && root.battery.health !== undefined
-            ? root.battery.health + "% of original capacity, " + (root.battery.cycles || 0) + " cycles"
+            ? root.battery.health + "% of original capacity" + (cycles.length > 0 ? ", " + cycles.join(" and ") + " cycles" : "")
             : "Not reported"
         }
       }

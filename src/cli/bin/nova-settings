@@ -55,32 +55,46 @@ text_size() {
   echo "${size:-12}"
 }
 
-# The computer's own first battery, whatever its firmware calls it (BAT0,
-# BATT, CMB0); not a mouse's.
-first_battery() {
-  local bats
-  bats=$(nova-hw-battery 2>/dev/null) || return 1
-  echo "${bats%%$'\n'*}"
+# What one battery holds when full now and what it held new: in µWh, or in
+# µAh made µWh by its design voltage, so that two batteries add up; in µAh
+# as they are where it gives no voltage, which one battery's health does not
+# need. Fails where it gives neither.
+battery_held() { # battery -> full design
+  local full design volts
+  if full=$(cat "$1/energy_full" 2>/dev/null) && design=$(cat "$1/energy_full_design" 2>/dev/null); then :
+  elif full=$(cat "$1/charge_full" 2>/dev/null) && design=$(cat "$1/charge_full_design" 2>/dev/null); then
+    volts=$(cat "$1/voltage_min_design" 2>/dev/null || true)
+    [[ $volts =~ ^[1-9][0-9]*$ && $full =~ ^[0-9]+$ && $design =~ ^[0-9]+$ ]] &&
+      full=$((full * volts / 1000000)) design=$((design * volts / 1000000))
+  else
+    return 1
+  fi
+  [[ $full =~ ^[0-9]+$ && $design =~ ^[0-9]+$ ]] || return 1
+  echo "$full $design"
 }
 
-# Health is what the battery holds now against what it held new. lid is what
-# a closed lid does plugged in, powerButton what the button does,
-# hibernate how long sleep on battery lasts before it hibernates (empty on a
-# computer that cannot).
+# Health is what the batteries hold now against what they held new, the
+# computer's own (whatever their firmware calls them: BAT0, BATT, CMB0; not a
+# mouse's), and of a ThinkPad's two both together; cycles each one's count.
+# lid is what a closed lid does plugged in, powerButton what the button
+# does, hibernate how long sleep on battery lasts before it hibernates (empty
+# on a computer that cannot).
 battery_json() {
-  local bat full design cycles health=null
-  if ! bat=$(first_battery); then
+  local bat bats full=0 design=0 f d count health=null cycles=()
+  if ! bats=$(nova-hw-battery 2>/dev/null); then
     echo '{"present":false}'
     return
   fi
-  full=$(cat "$bat/energy_full" 2>/dev/null || cat "$bat/charge_full" 2>/dev/null || echo 0)
-  design=$(cat "$bat/energy_full_design" 2>/dev/null || cat "$bat/charge_full_design" 2>/dev/null || echo 0)
-  cycles=$(cat "$bat/cycle_count" 2>/dev/null || echo 0)
-  [[ $full =~ ^[0-9]+$ && $design =~ ^[0-9]+$ ]] || full=0 design=0
-  [[ $cycles =~ ^[0-9]+$ ]] || cycles=0
+  while IFS= read -r bat; do
+    if read -r f d < <(battery_held "$bat"); then
+      full=$((full + f)) design=$((design + d))
+    fi
+    count=$(cat "$bat/cycle_count" 2>/dev/null || true)
+    [[ ! $count =~ ^[0-9]+$ ]] || cycles+=("$count")
+  done <<<"$bats"
   ((design > 0)) && health=$((full * 100 / design))
   jq -nc \
-    --argjson health "$health" --argjson cycles "$cycles" \
+    --argjson health "$health" --argjson cycles "$(printf '%s\n' "${cycles[@]}" | jq -sc 'map(numbers)')" \
     --arg lid "$(quiet nova-power-lid)" --arg powerButton "$(quiet nova-power-button)" \
     --arg hibernate "$(quiet nova-power-hibernate)" \
     --argjson limit "$(json_or '{"kind":"none","limit":null,"on":false,"start":null,"lowest":null,"highest":null}' nova-battery-limit --json)" \

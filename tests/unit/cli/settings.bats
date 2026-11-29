@@ -110,7 +110,30 @@ state() { nova-settings state | jq -c "$1"; }
   stub nova-power-lid 'echo lock'
   stub nova-power-button 'echo sleep'
   stub nova-power-hibernate 'echo 4h'
-  [ "$(state .battery)" = '{"present":true,"health":81,"cycles":586,"limit":{"kind":"threshold","limit":80,"on":true},"lid":"lock","powerButton":"sleep","hibernate":"4h"}' ]
+  [ "$(state .battery)" = '{"present":true,"health":81,"cycles":[586],"limit":{"kind":"threshold","limit":80,"on":true},"lid":"lock","powerButton":"sleep","hibernate":"4h"}' ]
+}
+
+# A ThinkPad with one battery inside and one that comes out: both together,
+# and each one's cycles. A battery that counts charge, not energy, is made
+# energy by its design voltage, so that the two add up.
+@test "state: two batteries' health together, and each one's cycles" {
+  mkdir -p "$NOVA_POWER_SUPPLY/BAT0" "$NOVA_POWER_SUPPLY/BAT1"
+  echo Battery >"$NOVA_POWER_SUPPLY/BAT0/type"
+  echo 20000000 >"$NOVA_POWER_SUPPLY/BAT0/energy_full"
+  echo 24000000 >"$NOVA_POWER_SUPPLY/BAT0/energy_full_design"
+  echo 312 >"$NOVA_POWER_SUPPLY/BAT0/cycle_count"
+  echo Battery >"$NOVA_POWER_SUPPLY/BAT1/type"
+  echo 4000000 >"$NOVA_POWER_SUPPLY/BAT1/charge_full"
+  echo 5000000 >"$NOVA_POWER_SUPPLY/BAT1/charge_full_design"
+  echo 11400000 >"$NOVA_POWER_SUPPLY/BAT1/voltage_min_design"
+  echo 120 >"$NOVA_POWER_SUPPLY/BAT1/cycle_count"
+  # (20 + 45.6) Wh of (24 + 57) Wh held new.
+  [ "$(state .battery.health)" = 80 ]
+  [ "$(state .battery.cycles)" = '[312,120]' ]
+  # One that says nothing of its size or its count is left out of each.
+  rm "$NOVA_POWER_SUPPLY/BAT1/charge_full" "$NOVA_POWER_SUPPLY/BAT1/cycle_count"
+  [ "$(state .battery.health)" = 83 ]
+  [ "$(state .battery.cycles)" = '[312]' ]
 }
 
 @test "state: no hibernate choice where the computer cannot hibernate" {
@@ -128,7 +151,7 @@ state() { nova-settings state | jq -c "$1"; }
   # An LG gram's.
   echo Battery >"$NOVA_POWER_SUPPLY/CMB0/type"
   echo 586 >"$NOVA_POWER_SUPPLY/CMB0/cycle_count"
-  [ "$(state .battery.cycles)" = 586 ]
+  [ "$(state .battery.cycles)" = '[586]' ]
 }
 
 @test "state: the power modes, GPU mode and undervolt, on Performance, battery or not" {

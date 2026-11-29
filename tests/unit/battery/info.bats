@@ -20,7 +20,8 @@ setup() {
 #!/bin/bash
 case $1 in
   -e) printf '%s\n' /org/freedesktop/UPower/devices/line_power_AC /org/freedesktop/UPower/devices/battery_hidpp_battery_0 \
-    /org/freedesktop/UPower/devices/battery_BAT0 /org/freedesktop/UPower/devices/battery_CMB0 ;;
+    /org/freedesktop/UPower/devices/battery_BAT0 /org/freedesktop/UPower/devices/battery_BAT1 \
+    /org/freedesktop/UPower/devices/battery_CMB0 /org/freedesktop/UPower/devices/DisplayDevice ;;
   -i) echo "$2" >"$SCRATCH/asked"; cat "$SCRATCH/report" ;;
 esac
 STUB
@@ -71,6 +72,33 @@ info="$REPO_ROOT/src/cli/bin/nova-battery-info"
   run "$info"
   [ "$status" -eq 0 ]
   [ -z "$output" ]
+}
+
+# A ThinkPad with a battery inside and one that comes out: the firmware
+# empties one, then the other. One read alone said the charge and size of the
+# one inside, and no draw while the other was being emptied.
+@test "two batteries: UPower's display device, both together, and the draw of both" {
+  BAT1=$NOVA_POWER_SUPPLY/BAT1
+  mkdir -p "$BAT1"
+  echo Battery >"$BAT1/type"
+  echo 0 >"$BAT/power_now"
+  echo -12000000 >"$BAT1/power_now"
+  echo 586 >"$BAT/cycle_count"
+  echo 120 >"$BAT1/cycle_count"
+  run "$info" --shell
+  [ "$status" -eq 0 ]
+  [ "$(cat "$SCRATCH/asked")" = /org/freedesktop/UPower/devices/DisplayDevice ]
+  [[ $output == *$'rate\t12W'* ]]
+  [[ $output == *$'cycles\t586 and 120'* ]]
+  # One giving no reading leaves UPower's for both.
+  rm "$BAT1/power_now"
+  run "$info" --shell
+  [[ $output == *$'rate\t20W'* ]]
+  # Current and voltage instead count the same.
+  printf '%s\n' -800000 >"$BAT1/current_now"
+  echo 15000000 >"$BAT1/voltage_now"
+  run "$info" --shell
+  [[ $output == *$'rate\t12W'* ]]
 }
 
 @test "a Dell's thresholds count only in its Custom charge type" {

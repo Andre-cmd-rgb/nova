@@ -45,6 +45,11 @@ reading taken before and one taken after tell you exactly what it cost,
 however long the machine was away and however few samples there are either
 side. Integrating the draw would lose the lot.
 
+A laptop with two batteries (a ThinkPad with one inside and one that comes
+out) is read as one: their energy, size and draw added up, as UPower's
+display device and the bar have them. The firmware empties one and then the
+other, so the one battery alone would show a run that stood still.
+
 ## The bar
 
 A battery glyph and, by default, the time left — measured from your own
@@ -107,7 +112,8 @@ out over a run, which is why runs and averages are trustworthy from the start
 while the minute-by-minute chart is smoother for runs recorded natively.
 
 Importing never overwrites: rows already on disk always win, so it is safe to
-run again.
+run again. UPower keeps a history for each battery and none for two together,
+so a laptop with two has nothing to import.
 
 ## The CLI
 
@@ -204,7 +210,7 @@ charge going in, not the computer's draw. It is off unless asked for, as a
 number that moves every two seconds is a tool rather than something to live
 with, and its read and the bar's redraw every two seconds cost a little
 power themselves. A battery that reports current and voltage instead of
-power shows none.
+power shows none, and of two batteries it reads the first.
 
 ## What is stored
 

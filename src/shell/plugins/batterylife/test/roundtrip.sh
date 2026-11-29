@@ -290,6 +290,40 @@ printf '1\n' >"$BATTERYLIFE_POWER_SUPPLY_DIR/hidpp_battery_0/present"
 printf '50\n' >"$BATTERYLIFE_POWER_SUPPLY_DIR/hidpp_battery_0/capacity"
 ok "a mouse is skipped" "45000000" "$($CLI sample --force --print | cut -f4)"
 
+echo "== two batteries, read as one =="
+# A ThinkPad's: one inside and one that comes out. The firmware empties the
+# one that comes out first, and the one inside waits, not charging.
+reset_history
+rm -rf -- "$BATTERYLIFE_POWER_SUPPLY_DIR"
+battery "Not charging" 20000000 0 23000000
+dir="$BATTERYLIFE_POWER_SUPPLY_DIR/BAT1"
+mkdir -p -- "$dir"
+printf 'Battery\n' >"$dir/type"
+printf '1\n' >"$dir/present"
+printf 'Discharging\n' >"$dir/status"
+printf '30000000\n' >"$dir/energy_now"
+printf '45000000\n' >"$dir/energy_full"
+printf '48000000\n' >"$dir/energy_full_design"
+printf '%s\n' -9000000 >"$dir/power_now"
+printf '66\n' >"$dir/capacity"
+printf '120\n' >"$dir/cycle_count"
+row=$($CLI sample --print)
+ok "both batteries' energy" "50000000" "$(cut -f4 <<<"$row")"
+ok "  their size together" "68000000" "$(cut -f5 <<<"$row")"
+ok "  the draw of the one being emptied" "9000000" "$(cut -f6 <<<"$row")"
+ok "  discharging, as one is" "D" "$(cut -f2 <<<"$row")"
+ok "  the charge of the two" "74" "$(cut -f3 <<<"$row")"
+contains "each one's cycles" "551 and 120" "$($CLI health)"
+contains "  and their design size" "of 138.1 Wh design" "$($CLI health)"
+printf 'Charging\n' >"$dir/status"
+ok "one charging: charging" "C" "$($CLI sample --force --print | cut -f2)"
+printf 'Full\n' >"$dir/status"; printf 'Full\n' >"$BATTERYLIFE_POWER_SUPPLY_DIR/BAT0/status"
+ok "both full: full" "F" "$($CLI sample --force --print | cut -f2)"
+printf 'Not charging\n' >"$BATTERYLIFE_POWER_SUPPLY_DIR/BAT0/status"
+ok "one held: not charging" "N" "$($CLI sample --force --print | cut -f2)"
+ok "no UPower history for the two together" "1" "$($CLI import >/dev/null 2>&1; echo $?)"
+rm -rf -- "$BATTERYLIFE_POWER_SUPPLY_DIR"
+
 echo "== the shape of the day and the week =="
 battery Discharging 35590000 18981000
 reset_history

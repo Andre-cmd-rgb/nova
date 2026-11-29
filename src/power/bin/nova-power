@@ -1095,12 +1095,14 @@ governor_now() {
 
 FAN_PROC=/proc/acpi/ibm/fan
 
-# The battery's draw, in microwatts: power_now, or current_now times
-# voltage_now where a battery gives those instead, of the first of the
-# computer's own batteries (a mouse's is scope Device). Some count a
-# discharge as negative.
+# The batteries' draw, in microwatts: power_now, or current_now times
+# voltage_now where a battery gives those instead, of every one of the
+# computer's own batteries added up (a mouse's is scope Device): of a
+# ThinkPad's two, the firmware empties one and the other reads 0, so the
+# first alone said no draw for as long as the second ran it. Some count a
+# discharge as negative. Fails where none gives a reading.
 battery_uw() {
-  local b uw ua uv
+  local b uw ua uv sum=0 read=1
   for b in "$SUPPLIES"/*; do
     [[ $(cat "$b/type" 2>/dev/null) == Battery && $(cat "$b/scope" 2>/dev/null) != Device ]] || continue
     uw=$(cat "$b/power_now" 2>/dev/null)
@@ -1110,10 +1112,10 @@ battery_uw() {
       [[ $ua =~ ^-?[0-9]+$ && $uv =~ ^[0-9]+$ ]] || continue
       uw=$((ua * uv / 1000000))
     fi
-    echo "${uw#-}"
-    return 0
+    sum=$((sum + ${uw#-})) read=0
   done
-  return 1
+  ((read == 0)) || return 1
+  echo "$sum"
 }
 
 # Settings' readout: what the governor and the registers say right now, as one

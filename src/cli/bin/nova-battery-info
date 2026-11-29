@@ -21,21 +21,26 @@ case ${1:-} in
     ;;
 esac
 
-# The computer's own battery, whatever its firmware calls it (BAT0, BATT, an
-# LG gram's CMB0), and UPower's device for it: battery_ and the folder's name,
-# with - : and . made _.
-battery=$(nova-hw-battery 2>/dev/null) || exit 0
-battery=${battery%%$'\n'*}
-name=${battery##*/}
-device=$(upower -e 2>/dev/null | awk -v want="/battery_${name//[-:.]/_}" \
+# The computer's own batteries, whatever its firmware calls them (BAT0, BATT,
+# an LG gram's CMB0), and UPower's device for them: for one, battery_ and the
+# folder's name, with - : and . made _; for two (a ThinkPad's, one inside and
+# one that comes out, which the firmware empties one after the other), its
+# display device, the batteries as one, as the bar shows them: their charge
+# and size together, and the state of the two.
+mapfile -t batteries < <(nova-hw-battery 2>/dev/null || true)
+((${#batteries[@]})) || exit 0
+if ((${#batteries[@]} == 1)); then
+  name=${batteries[0]##*/}
+  want=/battery_${name//[-:.]/_}
+else
+  want=/DisplayDevice
+fi
+device=$(upower -e 2>/dev/null | awk -v want="$want" \
   'substr($0, length($0) - length(want) + 1) == want && !found++' || true)
 [[ -n $device ]] || exit 0
 # In no language but UPower's own: where numbers are written 3,2, "3,2 hours"
 # would be read as three.
 report=$(LC_ALL=C upower -i "$device")
-
-# The value of one of the battery's files, or nothing.
-battery_file() { cat -- "$battery/$1" 2>/dev/null || true; }
 
 # The charge limit as nova battery limit reads it from the kernel, not UPower's
 # charge thresholds: those are what UPower would set if asked, whether or not
@@ -46,7 +51,12 @@ limit_on='' limit_end='' limit_start=''
 read -r limit_on limit_end limit_start < <(nova-battery-limit --json 2>/dev/null |
   jq -r '"\(.on) \(.limit // "") \(.start // "")"' 2>/dev/null || true) || true
 [[ $limit_on == true && $limit_end =~ ^[0-9]+$ ]] || limit_start='' limit_end=''
-cycles=$(battery_file cycle_count)
+# Each battery's own count, "586 and 120" for two.
+cycles=''
+for battery in "${batteries[@]}"; do
+  count=$(cat -- "$battery/cycle_count" 2>/dev/null) || continue
+  [[ -n $count ]] && cycles+=${cycles:+ and }$count
+done
 
 # The time is Nova's estimate, the one Settings → Battery shows: the record
 # of the battery's measured draw, weighed to the last minutes (Battery Life,
@@ -71,22 +81,39 @@ if systemd-ac-power 2>/dev/null; then plugged=1; fi
 # The power drawn now. UPower's energy-rate lags the kernel's reading by tens of
 # seconds, and the open panel is there to watch it, so the kernel's comes first:
 # power_now in microwatts or, without it, current_now in microamps times
-# voltage_now in microvolts.
-microwatts='' microamps='' microvolts=''
-# A reading the battery refuses for a moment (some do, as the charger changes)
-# leaves UPower's figure.
-if [[ -r $battery/power_now ]]; then
-  microwatts=$(cat -- "$battery/power_now" 2>/dev/null) || microwatts=''
-elif [[ -r $battery/current_now && -r $battery/voltage_now ]]; then
-  microamps=$(cat -- "$battery/current_now" 2>/dev/null) &&
-    microvolts=$(cat -- "$battery/voltage_now" 2>/dev/null) || microamps='' microvolts=''
-fi
+# voltage_now in microvolts, of every battery added up: of two, the one the
+# firmware is emptying draws, and the other reads 0. A driver that signs its
+# current gives a discharge below zero.
+#
+# The microwatts drawn from one battery, unsigned; fails where it gives no
+# reading, or refuses it for a moment (some do, as the charger changes).
+drawn() { # battery
+  local uw ua uv
+  if [[ -r $1/power_now ]]; then
+    uw=$(cat -- "$1/power_now" 2>/dev/null) || return 1
+  elif [[ -r $1/current_now && -r $1/voltage_now ]]; then
+    ua=$(cat -- "$1/current_now" 2>/dev/null) && uv=$(cat -- "$1/voltage_now" 2>/dev/null) || return 1
+    [[ $ua =~ ^-?[0-9]+$ && $uv =~ ^[0-9]+$ ]] || return 1
+    uw=$((${ua#-} * uv / 1000000))
+  else
+    return 1
+  fi
+  [[ $uw =~ ^-?[0-9]+$ ]] || return 1
+  echo "${uw#-}"
+}
+
+# A battery with no reading leaves UPower's figure, for them all.
+microwatts=0
+for battery in "${batteries[@]}"; do
+  uw=$(drawn "$battery") || { microwatts=''; break; }
+  microwatts=$((microwatts + uw))
+done
 
 # UPower's report has a line a field, "    time to empty:       3.2 hours";
 # the first line of a name is the one that counts.
 awk -F ':[[:blank:]]*' -v fields="$fields" -v plugged="$plugged" \
   -v limit_start="$limit_start" -v limit_end="$limit_end" -v cycles="$cycles" \
-  -v microwatts="$microwatts" -v microamps="$microamps" -v microvolts="$microvolts" \
+  -v microwatts="$microwatts" \
   -v estimated="$estimated" -v estimate_kind="$estimate_kind" -v estimate_seconds="$estimate_seconds" '
 {
   name = $1
@@ -143,9 +170,8 @@ END {
   }
 
   if (microwatts != "") rate = microwatts / 1e6
-  else if (microamps != "") rate = microamps * microvolts / 1e12
   else rate = word("energy-rate", 1) + 0
-  # A driver that signs its current gives a discharge below zero.
+  # A rate from UPower may be below zero too.
   if (rate < 0) rate = -rate
   watts = sprintf("%.1f", rate)
   sub(/\.0$/, "", watts)

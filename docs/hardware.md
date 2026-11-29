@@ -43,7 +43,7 @@ ModemManager comes with every install and unlocks the modems it knows. A modem t
 - **Power modes on battery**: every unplug starts in Power Saver; plugged in is always full power.
 - **A charge limit**, where the battery has one Linux can set, read back after it is set ([below](#the-charge-limit)).
 - **Sleep that lasts**: a closed lid suspends, and after two hours asleep on battery the computer hibernates, so a weekend in a bag does not drain it.
-- **Settings → Battery**: the battery's measured runtime and health.
+- **Settings → Battery**: the battery's measured runtime and health; two batteries (a ThinkPad's, one inside and one that comes out) count as one, as on the bar.
 - **The microphone's mute light**, the laptop's or the sound chip's (an HP's), lights while the microphone is muted, by its key, the bar, Settings or an app alike.
 - **The keyboard light** goes out while the screen is locked and comes back as it was, and its keys step it where the firmware leaves them to the system: any maker's light, the laptop's own before a USB keyboard's.
 - **An undervolt** for Intel CPUs whose firmware allows one ([power](power.md#undervolting)).

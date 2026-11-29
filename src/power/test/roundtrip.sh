@@ -599,7 +599,13 @@ unset -f power_side
 rm "$SUPPLIES/BAT1/power_now"
 echo -820000 >"$SUPPLIES/BAT1/current_now"; echo 12000000 >"$SUPPLIES/BAT1/voltage_now"
 chk "draw from current and voltage" "$(battery_uw)" "9840000"
-rm -r "$SUPPLIES/BAT1"
+# A ThinkPad's two: the firmware empties one, and the other reads 0.
+mkdir -p "$SUPPLIES/BAT0"
+echo Battery >"$SUPPLIES/BAT0/type"; echo 0 >"$SUPPLIES/BAT0/power_now"
+chk "two batteries: both added up"  "$(battery_uw)" "9840000"
+echo 1500000 >"$SUPPLIES/BAT0/power_now"
+chk "  each one's draw"             "$(battery_uw)" "11340000"
+rm -r "$SUPPLIES/BAT0" "$SUPPLIES/BAT1"
 chk "no battery of the computer's"  "$(battery_uw || echo none)" "none"
 
 # A killed governor's cleanup puts back everything it saved, the integrated

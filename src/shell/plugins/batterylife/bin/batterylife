@@ -132,14 +132,16 @@ setting_help() {
 
 # ------------------------------------------------------------------ battery
 #
-# One battery, found once. A laptop with two would need a sum rather than a
-# pick, but every reading below goes through here so that stays a local
-# change.
+# The computer's own batteries, found once, read as one: a ThinkPad with one
+# inside and one that comes out empties one and then the other, so the record
+# takes their energy, size and draw added up, as UPower's display device and
+# the bar do. With one alone, every reading is that battery's own. Every
+# reading below goes through here.
 
-BATTERY=""
+BATTERIES=()
 
 find_battery() {
-  [[ -n $BATTERY ]] && return 0
+  ((${#BATTERIES[@]})) && return 0
   local dir type
   for dir in "$POWER_SUPPLY_DIR"/*/; do
     [[ -r $dir/type ]] || continue
@@ -149,18 +151,18 @@ find_battery() {
     # system battery is the one the kernel scopes to the power supply.
     [[ -r $dir/present || -r $dir/energy_full || -r $dir/charge_full ]] || continue
     [[ -r $dir/scope ]] && { read -r type <"$dir/scope" 2>/dev/null; [[ $type == Device ]] && continue; }
-    BATTERY=${dir%/}
-    return 0
+    BATTERIES+=("${dir%/}")
   done
-  return 1
+  ((${#BATTERIES[@]}))
 }
 
-# A sysfs number, or the empty string. Never a partial read: these files are
-# generated on open, so a short read means the driver is busy, not zero.
-sysfs() {
+# A sysfs number of one battery, or the empty string. Never a partial read:
+# these files are generated on open, so a short read means the driver is
+# busy, not zero.
+sysfs() { # battery file
   local value
-  [[ -r $BATTERY/$1 ]] || return 1
-  read -r value <"$BATTERY/$1" 2>/dev/null || return 1
+  [[ -r $1/$2 ]] || return 1
+  read -r value <"$1/$2" 2>/dev/null || return 1
   [[ -n $value ]] || return 1
   printf '%s' "$value"
 }
@@ -171,52 +173,86 @@ sysfs() {
 # and every caller checks that status.
 # Charge-reporting batteries publish µAh and µA, which become energy only once
 # multiplied by the voltage — so that is done here rather than in six callers.
-battery_energy() {
+energy_of() { # battery
   local now full design volts
-  if now=$(sysfs energy_now) && full=$(sysfs energy_full); then
-    design=$(sysfs energy_full_design) || design=0
+  if now=$(sysfs "$1" energy_now) && full=$(sysfs "$1" energy_full); then
+    design=$(sysfs "$1" energy_full_design) || design=0
     printf '%s %s %s\n' "$now" "$full" "$design"
     return 0
   fi
-  now=$(sysfs charge_now) || return 1
-  full=$(sysfs charge_full) || return 1
-  design=$(sysfs charge_full_design) || design=0
-  volts=$(sysfs voltage_now) || volts=$(sysfs voltage_min_design) || return 1
+  now=$(sysfs "$1" charge_now) || return 1
+  full=$(sysfs "$1" charge_full) || return 1
+  design=$(sysfs "$1" charge_full_design) || design=0
+  volts=$(sysfs "$1" voltage_now) || volts=$(sysfs "$1" voltage_min_design) || return 1
   [[ $volts -gt 0 ]] 2>/dev/null || return 1
   awk -v now="$now" -v full="$full" -v design="$design" -v v="$volts" \
     'BEGIN { printf "%d %d %d\n", now * v / 1000000, full * v / 1000000, design * v / 1000000 }'
 }
 
-battery_power() {
+# Every battery's, added up; fails where one cannot be read.
+battery_energy() {
+  local bat now full design sum_now=0 sum_full=0 sum_design=0
+  for bat in "${BATTERIES[@]}"; do
+    read -r now full design < <(energy_of "$bat") || return 1
+    sum_now=$((sum_now + now)) sum_full=$((sum_full + full)) sum_design=$((sum_design + design))
+  done
+  printf '%s %s %s\n' "$sum_now" "$sum_full" "$sum_design"
+}
+
+power_of() { # battery
   local watts volts amps
-  if watts=$(sysfs power_now); then
+  if watts=$(sysfs "$1" power_now); then
     # A discharging battery on some firmware reports the magnitude as a
     # negative number. The direction is already in `status`.
     printf '%s' "${watts#-}"
     return 0
   fi
-  amps=$(sysfs current_now) || return 1
-  volts=$(sysfs voltage_now) || return 1
+  amps=$(sysfs "$1" current_now) || return 1
+  volts=$(sysfs "$1" voltage_now) || return 1
   amps=${amps#-}
   awk -v a="$amps" -v v="$volts" 'BEGIN { printf "%d", a * v / 1000000 }'
 }
 
+# Every battery's draw, added up: of two, the one being emptied draws and the
+# other reads 0. Fails where one gives no reading.
+battery_power() {
+  local bat watts sum=0
+  for bat in "${BATTERIES[@]}"; do
+    watts=$(power_of "$bat") || return 1
+    sum=$((sum + watts))
+  done
+  printf '%s' "$sum"
+}
+
 # One letter, so a row stays short: Discharging, Charging, Full, Not charging.
+# Of two batteries, as UPower's display device has them: charging while one
+# charges, else discharging while one is emptied (the other waits, not
+# charging), full when both are, and otherwise not charging, or unknown.
 battery_state() {
-  local status
-  status=$(sysfs status) || status=Unknown
-  case $status in
-  Discharging) printf 'D' ;;
-  Charging) printf 'C' ;;
-  Full) printf 'F' ;;
-  "Not charging") printf 'N' ;;
-  *) printf 'U' ;;
+  local bat status letters=''
+  for bat in "${BATTERIES[@]}"; do
+    status=$(sysfs "$bat" status) || status=Unknown
+    case $status in
+    Discharging) letters+=D ;;
+    Charging) letters+=C ;;
+    Full) letters+=F ;;
+    "Not charging") letters+=N ;;
+    *) letters+=U ;;
+    esac
+  done
+  case $letters in
+  *C*) printf 'C' ;;
+  *D*) printf 'D' ;;
+  *[UN]*) [[ $letters == *N* ]] && printf 'N' || printf 'U' ;;
+  *) printf 'F' ;;
   esac
 }
 
+# One battery's own percentage, or of two their energy together, as UPower's
+# display device counts it.
 battery_pct() {
   local pct now full
-  if pct=$(sysfs capacity); then
+  if ((${#BATTERIES[@]} == 1)) && pct=$(sysfs "${BATTERIES[0]}" capacity); then
     printf '%s' "$pct"
     return 0
   fi
@@ -225,7 +261,15 @@ battery_pct() {
   awk -v n="$now" -v f="$full" 'BEGIN { printf "%d", n * 100 / f + 0.5 }'
 }
 
-cycles() { sysfs cycle_count || printf '0'; }
+# Each battery's count, "551 and 120" for two; 0 where one says none.
+cycles() {
+  local bat count out=''
+  for bat in "${BATTERIES[@]}"; do
+    count=$(sysfs "$bat" cycle_count) || count=0
+    out+=${out:+ and }$count
+  done
+  printf '%s' "${out:-0}"
+}
 
 # --------------------------------------------------------------------- data
 #
@@ -771,8 +815,12 @@ now_value() { awk -F'\t' -v key="$1" '$1 == key { print $2; exit }' <<<"$2"; }
 # as it reads today, which is right to within the wear accumulated over the
 # window being imported — a fraction of a percent over a week.
 
+# UPower keeps a history for each battery, and none for its display device:
+# of two batteries, one's percentage is not the pair's, so there is none to
+# import.
 upower_path() {
-  local name=${BATTERY##*/}
+  ((${#BATTERIES[@]} == 1)) || return 1
+  local name=${BATTERIES[0]##*/}
   [[ -n $name ]] || return 1
   printf '/org/freedesktop/UPower/devices/battery_%s' "$name"
 }
@@ -806,6 +854,7 @@ cmd_import() {
 
   have busctl || die "busctl is required to read UPower's history"
   find_battery || die "no battery found"
+  ((${#BATTERIES[@]} == 1)) || die "UPower keeps a history for each battery, not for two together"
   read -r _ full design < <(battery_energy) || die "could not read the battery"
   ((full > 0)) || die "the battery reports no capacity"
 
