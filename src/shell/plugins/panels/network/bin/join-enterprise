@@ -22,10 +22,21 @@
 # `nmcli connection edit`, never on a command line, which every user can
 # read in /proc, and exactly: that prompt strips the spaces at either end of
 # a line, and takes a value of spaces alone for none, but hex has neither.
+# It reaches no file but NetworkManager's own: the prompt keeps every line
+# it is given in $XDG_CACHE_HOME/nmcli-history, readable by all, and never
+# takes it away, so it is given a cache of its own that it cannot write in
+# (nmcli lets that go without a word), gone when this script is. The
+# prompt goes on past a line it refused and ends in 0 all the same: its
+# words say whether the password was set and saved.
 #
-# Profiles named after the network (the panel's own from an earlier join,
-# unchecked perhaps) are deleted once this one has joined, so that
-# NetworkManager does not go back to them.
+# The profile is made with autoconnect off, so that NetworkManager starts
+# nothing of it before the password is set and the journal's cursor taken,
+# and turned on once it has joined. Then the earlier enterprise profiles
+# for the network are deleted (Wi-Fi ones for its SSID, whatever their
+# names: a VPN or a cable's of the same name is never one, nor a
+# passphrase's, which NetworkManager never takes for an enterprise
+# network), so that NetworkManager does not go back to them, unchecked
+# perhaps.
 #
 # Exit codes:
 #   0   joined
@@ -51,7 +62,7 @@
 # was refused there. A cert error never gives 10 when the join was unchecked.
 #
 # On TERM (the panel gave up waiting), the attempt stops and its profile is
-# deleted.
+# deleted; once it has joined, TERM is let go by, and the profile stays.
 
 set -u
 
@@ -74,21 +85,28 @@ case $mode in
 esac
 
 IFS= read -r secret || true
-[[ $secret =~ ^0x([0-9a-f][0-9a-f])+$ ]] || {
+# The digits listed, not a range: in some locales [0-9a-f] takes letters
+# beyond ASCII too.
+[[ $secret =~ ^0x([0123456789abcdef]{2})+$ ]] || {
   echo "join-enterprise: the password, as hex (0x...), on stdin" >&2
   exit 2
 }
 
-# The panel's earlier profiles for this network, named after it as this one
-# is: nmcli -t writes a name's : as \: and its \ as \\.
-named=${ssid//\\/\\\\}
-named=${named//:/\\:}
+# The earlier enterprise profiles for this network. -e no: the SSID as it
+# is, its : and \ unescaped.
 earlier=()
-while IFS= read -r line; do
-  [[ ${line#*:} != "$named" ]] || earlier+=("${line%%:*}")
-done < <(nmcli -t -f UUID,NAME connection show 2>/dev/null)
+while IFS=: read -r uuid type; do
+  [[ $type == 802-11-wireless ]] || continue
+  [[ $(nmcli -e no -g 802-11-wireless.ssid connection show uuid "$uuid" 2>/dev/null) == "$ssid" ]] || continue
+  case $(nmcli -e no -g 802-11-wireless-security.key-mgmt connection show uuid "$uuid" 2>/dev/null) in
+    wpa-eap | wpa-eap-suite-b-192) earlier+=("$uuid") ;;
+  esac
+done < <(nmcli -t -f UUID,TYPE connection show 2>/dev/null)
 
 u=$(uuidgen) || exit 1
+cache=$(mktemp -d "${XDG_RUNTIME_DIR:-/tmp}/join-enterprise.XXXXXXXX") || exit 1
+trap 'rmdir "$cache" 2>/dev/null' EXIT
+chmod 500 "$cache" || exit 1
 attempt=''
 stop() {
   [[ -z $attempt ]] || kill "$attempt" 2>/dev/null
@@ -97,11 +115,21 @@ stop() {
 }
 trap stop TERM
 
-nmcli connection add type wifi con-name "$ssid" ssid "$ssid" connection.uuid "$u" \
+nmcli connection add type wifi con-name "$ssid" ssid "$ssid" connection.uuid "$u" connection.autoconnect no \
   wifi-sec.key-mgmt wpa-eap 802-1x.eap peap 802-1x.phase2-auth mschapv2 \
   802-1x.identity "$identity" 802-1x.auth-timeout 8 "${checks[@]}" >/dev/null || exit 1
-# printf is bash's own: no process is started with the password.
-printf 'set 802-1x.password-raw %s\nsave\nquit\n' "$secret" | nmcli connection edit uuid "$u" >/dev/null || stop
+# printf is bash's own: no process is started with the password. In the C
+# locale, nmcli's words are its own, untranslated.
+edited=$(printf 'set 802-1x.password-raw %s\nsave\nquit\n' "$secret" |
+  LC_ALL=C XDG_CACHE_HOME=$cache nmcli connection edit uuid "$u" 2>&1) || stop
+saved=0
+while IFS= read -r line; do
+  case $line in
+    "Error:"* | *"nmcli> Error:"*) stop ;;
+    *"($u) successfully updated.") saved=1 ;;
+  esac
+done <<<"$edited"
+((saved)) || stop
 
 # The journal from here on is this attempt's.
 mark=$(journalctl -q -n 1 --show-cursor -o cat 2>/dev/null)
@@ -113,10 +141,15 @@ nmcli --wait 25 connection up uuid "$u" ifname "$iface" >/dev/null &
 attempt=$!
 wait "$attempt"
 status=$?
+((status)) || trap '' TERM
 attempt=''
 
+# Joined: back by itself from now on, and the only profile for the network.
+# Were autoconnect left off, the earlier ones stay, to go back to.
 if ((status == 0)); then
-  for old in "${earlier[@]}"; do nmcli connection delete uuid "$old" >/dev/null 2>&1; done
+  if nmcli connection modify uuid "$u" connection.autoconnect yes >/dev/null 2>&1; then
+    for old in "${earlier[@]}"; do nmcli connection delete uuid "$old" >/dev/null 2>&1; done
+  fi
   exit 0
 fi
 

@@ -4,22 +4,36 @@
 # reached; tests/unit/shell/join-enterprise.bats uses it too. Each call is
 # noted in $HOME/stub-calls, a line a call, as `record` notes one.
 #
-# `connection edit` reads its prompt as nmcli does: each line stripped of
-# the spaces at either end, then `set <property> <value>`, the value what
+# `connection edit` reads its prompt as nmcli 1.58 does: each line stripped
+# of the spaces at either end, then `set <property> <value>`, the value what
 # follows the spaces after the property, and a value left empty asked for
 # on the next line (which is then the value, stripped too). What each set
 # gave is added to $HOME/nmcli-set as <property>=<value>, and `save` as a
-# line of its own: a password nmcli would change shows changed there.
-# `connection show` prints $HOME/nmcli-profiles (UUID:NAME lines, as -t
-# writes them). `connection add` ends with the code in $HOME/nmcli-add-exit,
-# and `connection up` waits $HOME/nmcli-up-sleep seconds, then ends with the
-# code in $HOME/nmcli-up-exit; 0 without them.
+# line of its own: a password nmcli would change shows changed there. As
+# nmcli does, it says what it did after an "nmcli> " prompt, goes on past a
+# set it refused ($HOME/nmcli-set-refused) with an Error: line, and ends in
+# 0 all the same; a save it refused ($HOME/nmcli-save-refused) ends in 1.
+# And as nmcli does, at `quit` it writes every line it was given to
+# nmcli-history in $XDG_CACHE_HOME (else ~/.cache), letting it go without a
+# word where it cannot.
+#
+# $HOME/nmcli-profiles holds the profiles, one a line: uuid, type, SSID and
+# key management, split by tabs. `connection show` lists them (-t, UUID and
+# TYPE), or gives one's SSID or key management (-g); in -t and -g, : and \
+# are escaped unless -e no. `connection add` and `connection modify` end
+# with the code in $HOME/nmcli-add-exit and $HOME/nmcli-modify-exit, and
+# `connection modify` and `connection up` wait $HOME/nmcli-modify-sleep and
+# $HOME/nmcli-up-sleep seconds first, `up` ending with the code in
+# $HOME/nmcli-up-exit; 0 without them.
 line=nmcli
 for word in "$@"; do line="$line $word"; done
 printf '%s\n' "$line" >>"$HOME/stub-calls"
+escape=yes fields=''
 while [[ ${1:-} == -* ]]; do
   case $1 in
-    -f | -g | -w | --fields | --get-values | --wait) shift 2 ;;
+    -e | --escape) escape=$2; shift 2 ;;
+    -f | -g | --fields | --get-values) fields=$2; shift 2 ;;
+    -w | --wait) shift 2 ;;
     *) shift ;;
   esac
 done
@@ -28,11 +42,21 @@ strip() {
   text=${text#"${text%%[![:space:]]*}"}
   printf '%s' "${text%"${text##*[![:space:]]}"}"
 }
+escaped() {
+  local text=$1
+  if [[ $escape == yes ]]; then text=${text//\\/\\\\}; text=${text//:/\\:}; fi
+  printf '%s\n' "$text"
+}
+code() { cat "$HOME/$1" 2>/dev/null || echo 0; }
 case "${1:-} ${2:-}" in
   "connection edit")
-    asked=''
+    uuid=${4:-}
+    history=()
+    asked='' saved=0
+    echo "===| nmcli interactive connection editor |==="
     while IFS= read -r raw || [[ -n $raw ]]; do
       text=$(strip "$raw")
+      [[ -z $text ]] || history+=("$text")
       if [[ -n $asked ]]; then
         printf '%s=%s\n' "$asked" "$text" >>"$HOME/nmcli-set"
         asked=''
@@ -44,21 +68,58 @@ case "${1:-} ${2:-}" in
         set)
           property=${rest%%[[:space:]]*}
           value=$(strip "${rest#"$property"}")
-          if [[ -z $value ]]; then asked=$property; else printf '%s=%s\n' "$property" "$value" >>"$HOME/nmcli-set"; fi
+          if [[ -e $HOME/nmcli-set-refused ]]; then
+            echo "nmcli> Error: failed to set '${property#*.}' property: refused"
+          elif [[ -z $value ]]; then
+            asked=$property
+          else
+            printf '%s=%s\n' "$property" "$value" >>"$HOME/nmcli-set"
+          fi
           ;;
-        save) echo save >>"$HOME/nmcli-set" ;;
-        quit) exit 0 ;;
+        save)
+          if [[ -e $HOME/nmcli-save-refused ]]; then
+            echo "nmcli> Error: Failed to save 'stub' ($uuid) connection: refused"
+          else
+            echo save >>"$HOME/nmcli-set"
+            echo "nmcli> Connection 'stub' ($uuid) successfully updated."
+            saved=1
+          fi
+          ;;
+        quit)
+          { printf '[%s]\n' "$uuid"; for i in "${!history[@]}"; do printf '%s=%s\n' "$i" "${history[i]}"; done; } \
+            >"${XDG_CACHE_HOME:-$HOME/.cache}/nmcli-history" 2>/dev/null
+          ((saved)) || exit 1
+          exit 0
+          ;;
       esac
     done
     ;;
-  "connection show") cat "$HOME/nmcli-profiles" 2>/dev/null ;;
-  "connection add") exit "$(cat "$HOME/nmcli-add-exit" 2>/dev/null || echo 0)" ;;
+  "connection show")
+    if [[ ${3:-} == uuid ]]; then
+      while IFS=$'\t' read -r uuid type ssid keys; do
+        [[ $uuid == "${4:-}" ]] || continue
+        case $fields in
+          802-11-wireless.ssid) escaped "$ssid" ;;
+          802-11-wireless-security.key-mgmt) escaped "$keys" ;;
+        esac
+      done <"$HOME/nmcli-profiles"
+    elif [[ -e $HOME/nmcli-profiles ]]; then
+      while IFS=$'\t' read -r uuid type _; do
+        [[ -z $uuid ]] || printf '%s:%s\n' "$uuid" "$type"
+      done <"$HOME/nmcli-profiles"
+    fi
+    ;;
+  "connection add") exit "$(code nmcli-add-exit)" ;;
+  "connection modify")
+    sleep "$(code nmcli-modify-sleep)"
+    exit "$(code nmcli-modify-exit)"
+    ;;
   "connection up")
     # Stopped while it waits, it takes its wait with it.
-    sleep "$(cat "$HOME/nmcli-up-sleep" 2>/dev/null || echo 0)" &
+    sleep "$(code nmcli-up-sleep)" &
     trap 'kill $! 2>/dev/null; exit 143' TERM
     wait $!
-    exit "$(cat "$HOME/nmcli-up-exit" 2>/dev/null || echo 0)"
+    exit "$(code nmcli-up-exit)"
     ;;
 esac
 exit 0
