@@ -36,7 +36,7 @@ This document is the contract every component follows. Read it before adding cod
 | `data/mime/` | `/usr/share/applications/mimeapps.list` | Which app opens a file nobody picked one for: photos in Loupe, video and music in mpv, text in VS Code |
 | `data/firmware/` | `/usr/share/polkit-1/rules.d/` | the rule that lets nova-firmware-job tell fwupd to quit after a check |
 | `data/audio/` | `/usr/share/nova/default/audio/` | Speaker tunings, matched to the machine by `nova-audio-tuning` |
-| `data/battery/` | `/usr/lib/nova/bin/`, `/usr/lib/nova/`, a udev rule, a system unit, a polkit action, a UPower drop-in | The charge limit, and what UPower does at the battery's end |
+| `data/battery/` | `/usr/lib/nova/bin/`, `/usr/lib/nova/`, a udev rule, two system units, a polkit action and a rule, a UPower drop-in | The charge limit, what UPower does at the battery's end, and the root half of Nova's own hibernate before a battery that runs out early |
 | `data/browser/` | `/usr/lib/nova/`, Chrome's and Chromium's managed policies, a system path unit | Chrome's toolbar in the theme's color |
 | `data/defaults/` | `/usr/share/nova/default/` | The defaults the shell reads (`shell.json`, `menu.jsonc`, the launcher's hidden entries), which `~/.config/nova` overrides |
 | `data/skel/` | `/usr/share/nova/skel/` | A new account's starting files (`useradd -k`), the user's from then on: `nova-update-home` replaces one that is still byte for byte a version an earlier release shipped (`~/.bashrc`) with this release's |
@@ -321,7 +321,7 @@ A battery whose gauge ends early (a worn or third-party one: a P1's "90 Wh" pack
   - `hibernate`: the 2 h, as 1 to 24 hours, or never.
 - `lid` and `hibernate` are drop-ins in `/etc/systemd/{logind,sleep}.conf.d/`, written by `nova-power-sleep-apply` through polkit.
 - **At UPower's last 2%** the computer hibernates outright (`/etc/UPower/UPower.conf.d/10-nova.conf`): sleeping to RAM first is what would empty it.
-- **A battery that runs out before its gauge's zero** never reaches UPower's 2 %, so the shell's battery service hibernates at 2 % of the charge above the point learned (or above a recent run that ran out higher), through `nova-battery-critical`: `systemctl hibernate`, or `poweroff` where the computer cannot hibernate, as UPower would. It acts once each time it gets there, and again after a wake. UPower's own action stays as the backstop; it reads its settings only as it starts, so it is not moved there. Nothing acts at the login screen, where nothing open is lost.
+- **A battery that runs out before its gauge's zero** never reaches UPower's 2 %, so the shell's battery service hibernates at the point Battery Life gives (above). It says so 20 s before (`nova-battery-critical soon`), when a charger still stops it. Then it looks again as things are then: a sleep or a wake within the wait begins the wait again. It tries once per discharge; a charger in begins a new one. The step is root's: since systemd 257 a block lock (an agent at work) stops even the user's own hibernate. So `nova-battery-critical now` starts `nova-battery-critical.service`, which a polkit rule (`50-nova-battery-critical.rules`) lets an active local session start, and nothing more. Its `nova-battery-critical-apply` takes nothing from the session. It reads the batteries itself, acts only while one discharges at 25 % of the gauge or less, and then runs `systemctl hibernate --check-inhibitors=no`. Where logind says the computer cannot hibernate at all, it runs `poweroff` instead, past locks as UPower's root action is. The journal says which, and why. UPower's own action stays as the backstop; it reads its settings only as it starts, so it is not moved there. Nothing acts at the login screen, where nothing open is lost.
 - **The TPM key-provisioning units are skipped** unless `nova.tpm2` is on the kernel command line: an encrypted Nova disk opens with its passphrase, never the TPM, and they cost about four seconds of every measured boot.
 
 ### Unused: the screensaver and the lock
@@ -469,7 +469,7 @@ Chrome and VS Code are built on the machine from their AUR recipes, which downlo
 - shellcheck-clean (`make lint`)
 - each helper does one thing
 - errors go to stderr with a non-zero exit
-- no `sudo` inside helpers; privileged actions go through polkit (`pkexec`). The exceptions run in a terminal and say so: `nova power switch`, `nova apps install` (and the launcher's Uninstall) and `nova usb`
+- no `sudo` inside helpers; privileged actions go through polkit (`pkexec`, or for the hibernate before a battery runs out, a root unit that a polkit rule lets the session start, and that checks for itself). The exceptions run in a terminal and say so: `nova power switch`, `nova apps install` (and the launcher's Uninstall) and `nova usb`
 - a heredoc's delimiter is quoted (`<<'EOF'`) unless its body must expand, and then the body holds no backticks, which would run ([P1 fact 14](hardware/thinkpad-p1-gen4i.md))
 - code that runs as root and writes into a home takes the account from `SUDO_USER` and gives back what it creates there: under `sudo`, `$HOME` is `/root` ([P1 fact 47](hardware/thinkpad-p1-gen4i.md))
 

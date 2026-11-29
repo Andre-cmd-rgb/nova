@@ -1,0 +1,14 @@
+// The shell's battery service hibernates the computer before a battery that
+// runs out early (nova-battery-critical), past any program holding sleep off,
+// which only root may do. It starts nova-battery-critical.service, which
+// checks the battery itself and takes nothing from whoever started it. So the
+// person at the computer (an active, local session) may start that one unit,
+// and nothing more: stopping it, or any other unit, stays an administrator's.
+polkit.addRule(function (action, subject) {
+  if (action.id == "org.freedesktop.systemd1.manage-units" &&
+      action.lookup("unit") == "nova-battery-critical.service" &&
+      action.lookup("verb") == "start" &&
+      subject.active && subject.local) {
+    return polkit.Result.YES;
+  }
+});

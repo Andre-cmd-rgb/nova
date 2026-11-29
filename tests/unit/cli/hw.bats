@@ -130,6 +130,10 @@ connector() { write_file "$NOVA_DRM_PATH/$1/status" "$2"$'\n'; }
   done
   run nova-hibernation-available --now
   [ "$status" -eq 2 ]
+  # logind not there to ask: no answer, told apart from a no.
+  printf '#!/bin/bash\nexit 1\n' >"$SCRATCH/bin/busctl"
+  run nova-hibernation-available --supported
+  [ "$status" -eq 3 ]
 }
 
 @test "last sleep: deep for how long on AMD, deep on Intel, shallow, and nothing where nothing is known" {

@@ -1,13 +1,19 @@
 // stub: bin/nova-power-profile record
 // stub: bin/nova-battery-low record
+// stub: bin/nova-battery-critical record
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import qs.Commons
 import "plugins/services/battery" as Battery
 
-// The battery service with no UPower on the bus, as on a desktop: it puts
-// the power mode back once as it starts, warns of nothing, and keeps no clock
-// of its own; UPower's own changes are what it looks at.
+// The battery service. First with no UPower on the bus, as on a desktop: it
+// puts the power mode back once as it starts, warns of nothing, and keeps no
+// clock running; UPower's own changes are what it looks at. Then with the
+// charge set by hand, as UPower cannot be faked: the low warning once each
+// time, and the hibernate before a battery that runs out early, with its
+// notice and its wait, once a discharge, never with a charger in, and the
+// wait begun again after a wake.
 ShellRoot {
   id: test
 
@@ -22,28 +28,133 @@ ShellRoot {
     return callsFile.text().trim()
   }
 
-  // Up to 5 s for the start's power mode, and a moment more for anything
-  // that should not come.
+  function lines() {
+    var text = calls()
+    return text === "" ? [] : text.split("\n")
+  }
+
+  function count(line) { return lines().filter(each => each === line).length }
+
+  readonly property string soon: "nova-battery-critical soon 1"
+  readonly property string now: "nova-battery-critical now"
+
+  property int step: 0
   property int tries: 0
+  // When a step began, for what must not come within a wait; and when the
+  // charge came down to where it hibernates.
+  property real since: 0
+  property real armed: 0
+
+  // Each step waits up to 5 s for what it asked to land.
   Timer {
+    id: poll
     interval: 50
     repeat: true
     running: true
-    onTriggered: {
-      if (test.calls() === "" && ++test.tries < 100) return
-      stop()
-      settle.start()
-    }
+    onTriggered: test.go()
   }
 
-  Timer {
-    id: settle
-    interval: 300
-    onTriggered: {
-      test.check(test.calls() === "nova-power-profile restore", "the start puts the power mode back, once, and warns of nothing")
+  function waitFor(ok) {
+    if (ok || ++tries >= 100) {
+      tries = 0
+      return true
+    }
+    return false
+  }
+
+  // Waited <ms> since the step began.
+  function waited(ms) { return Date.now() - since >= ms }
+
+  function next() {
+    step++
+    since = Date.now()
+  }
+
+  function go() {
+    // The calls file is read a turn behind what is written to it: read on
+    // every tick, a check after a quiet wait sees what came within it.
+    calls()
+    if (step === 0) {
+      if (!waitFor(calls() !== "")) return
+      if (!waited(300)) return
+      test.check(calls() === "nova-power-profile restore", "the start puts the power mode back, once, and warns of nothing")
       battery.look()
-      test.check(test.calls() === "nova-power-profile restore", "no battery: a look warns of nothing")
-      test.check(!battery.data.some(child => String(child).startsWith("QQmlTimer")), "no clock of its own")
+      test.check(calls() === "nova-power-profile restore", "no battery: a look warns of nothing")
+      test.check(!battery.data.some(child => String(child).startsWith("QQmlTimer") && child.running), "no clock running of its own")
+      battery.grace = 400
+      battery.percent = 9
+      battery.low = true
+      next()
+    } else if (step === 1) {
+      if (!waitFor(count("nova-battery-low 9") >= 1)) return
+      battery.look()
+      battery.low = false
+      battery.low = true
+      next()
+    } else if (step === 2) {
+      if (!waitFor(count("nova-battery-low 9") >= 2)) return
+      test.check(count("nova-battery-low 9") === 2, "low: warned once each time it comes")
+      test.armed = Date.now()
+      battery.critical = true
+      next()
+    } else if (step === 3) {
+      if (!waitFor(count(test.soon) >= 1)) return
+      test.check(count(test.soon) === 1 && count(test.now) === 0, "down to where it hibernates: first the notice, nothing done yet")
+      next()
+    } else if (step === 4) {
+      if (!waitFor(count(test.now) >= 1)) return
+      test.check(Date.now() - test.armed >= 380, "  then the wait")
+      test.check(count(test.now) === 1, "  then the root unit, once")
+      // Still down there, as after a hibernate that came back, or a start
+      // on battery after it: no second try in this discharge.
+      battery.critical = false
+      battery.critical = true
+      Wake.woke()
+      battery.look()
+      next()
+    } else if (step === 5) {
+      if (!waited(700)) return
+      test.check(count(test.soon) === 1 && count(test.now) === 1, "once a discharge: back still down there, no second try, nor after a wake")
+      // A charger in ends the discharge; unplugged again, the next one may.
+      battery.critical = false
+      battery.plugged = true
+      battery.plugged = false
+      battery.critical = true
+      next()
+    } else if (step === 6) {
+      if (!waitFor(count(test.soon) >= 2)) return
+      test.check(count(test.soon) === 2, "a charger in and out: a new discharge, a new notice")
+      // The charger in within the wait: nothing done.
+      battery.plugged = true
+      battery.critical = false
+      next()
+    } else if (step === 7) {
+      if (!waited(700)) return
+      test.check(count(test.now) === 1, "plugged in within the wait: it does nothing")
+      battery.plugged = false
+      battery.critical = true
+      next()
+    } else if (step === 8) {
+      if (!waitFor(count(test.soon) >= 3)) return
+      if (!waited(250)) return
+      // A wake within the wait: it begins again, from then.
+      Wake.woke()
+      next()
+    } else if (step === 9) {
+      if (!waitFor(count(test.soon) >= 4)) return
+      test.check(count(test.soon) === 4, "woken within the wait: the notice again")
+      next()
+    } else if (step === 10) {
+      if (waited(300)) {
+        test.check(count(test.now) === 1, "  and the wait from the wake, not from before")
+        next()
+      }
+    } else if (step === 11) {
+      if (!waitFor(count(test.now) >= 2)) return
+      test.check(count(test.now) === 2, "  then the root unit")
+      test.check(lines().filter(each => each.startsWith("nova-battery-critical") && each !== test.soon && each !== test.now).length === 0,
+        "it gives the root half no number: only now")
+      poll.stop()
       console.log("DONE")
       Qt.quit()
     }

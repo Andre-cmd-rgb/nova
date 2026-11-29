@@ -1,0 +1,93 @@
+#!/bin/bash
+# nova-battery-critical-apply: the root half of the hibernate before a battery
+# that runs out early. nova-battery-critical.service runs it, which the shell's
+# battery service starts (nova-battery-critical now) once the charge is down to
+# where Battery Life learned this battery ends (src/shell/plugins/batterylife,
+# "Where the battery runs out").
+#
+# Root, because a program holding sleep off (an agent at work, a download)
+# stops a hibernate the person asks for too: since systemd 257 a block lock
+# holds for everyone, and passing it is an administrator's
+# (org.freedesktop.login1.hibernate-ignore-inhibit). UPower's own critical
+# action runs as root for the same reason.
+#
+# So it trusts nothing of whoever started it, and takes nothing from them: no
+# argument, no threshold, no environment. It reads the batteries itself, and
+# acts only while one is discharging and their charge by the gauge is CAP or
+# less. Then the computer hibernates, past any lock, or where it cannot
+# hibernate at all (no swap or none big enough, which logind says), it shuts
+# down, which at least leaves the disk as it should be. Anything else, it
+# leaves alone. Each time, the journal says which, and why.
+
+set -euo pipefail
+
+# As root, no NOVA_ variable is read, here or by what this runs: they are
+# test seams (tests/unit/tools/installed-tree.bats).
+if ((EUID == 0)); then for seam in $(compgen -e -X '!NOVA_*'); do unset "$seam"; done; fi
+
+SUPPLY=${NOVA_POWER_SUPPLY:-/sys/class/power_supply}
+
+# The most of the gauge at which it acts: Battery Life counts no run out
+# above it, and puts no hibernate above it (EMPTY_MAX in batterylife; a test
+# keeps the two the same). A battery fuller than that is not running out,
+# whatever the session says.
+CAP=25
+
+value() { cat -- "$1" 2>/dev/null || true; }
+
+# "draining percent" for the computer's own batteries (not a mouse's: scope
+# Device; not one out of its bay: present 0): draining 1 where one of them is
+# discharging, and their charge by the gauge in whole percent, as UPower
+# counts it: one battery's own capacity, or of two their energy together
+# (their charge where either gives no energy). Fails with none.
+gauge() {
+  local bat n=0 draining=0 pct='' e f wh=0 wh_full=0 ah=0 ah_full=0 all_wh=1 all_ah=1
+  for bat in "$SUPPLY"/*; do
+    [[ -r $bat/type && $(<"$bat/type") == Battery ]] || continue
+    if [[ -r $bat/scope && $(<"$bat/scope") == Device ]]; then continue; fi
+    if [[ -r $bat/present && $(<"$bat/present") == 0 ]]; then continue; fi
+    n=$((n + 1))
+    [[ $(value "$bat/status") != Discharging ]] || draining=1
+    pct=$(value "$bat/capacity")
+    e=$(value "$bat/energy_now") f=$(value "$bat/energy_full")
+    if [[ $e =~ ^[0-9]+$ && $f =~ ^[0-9]+$ ]]; then wh=$((wh + e)) wh_full=$((wh_full + f)); else all_wh=0; fi
+    e=$(value "$bat/charge_now") f=$(value "$bat/charge_full")
+    if [[ $e =~ ^[0-9]+$ && $f =~ ^[0-9]+$ ]]; then ah=$((ah + e)) ah_full=$((ah_full + f)); else all_ah=0; fi
+  done
+  ((n > 0)) || return 1
+  if ((n > 1)) || [[ ! $pct =~ ^[0-9]+$ ]]; then
+    if ((all_wh && wh_full > 0)); then
+      pct=$((wh * 100 / wh_full))
+    elif ((all_ah && ah_full > 0)); then
+      pct=$((ah * 100 / ah_full))
+    else
+      return 1
+    fi
+  fi
+  echo "$draining $pct"
+}
+
+if ! read -r draining percent < <(gauge); then
+  echo "No battery to read: not hibernating."
+  exit 0
+fi
+if ((!draining)); then
+  echo "The battery is at $percent% and not discharging: not hibernating."
+  exit 0
+fi
+if ((percent > CAP)); then
+  echo "The battery is at $percent%, above $CAP%: not hibernating."
+  exit 0
+fi
+
+# Whether this computer can hibernate at all, a lock or a password asked for
+# aside (nova-hibernation-available --supported): 3 is logind not there to
+# ask, and then systemctl tries without it.
+can=0
+nova-hibernation-available --supported || can=$?
+if ((can == 0 || can == 3)); then
+  echo "The battery is at $percent% and running out: hibernating, past any program holding sleep off."
+  exec systemctl hibernate --check-inhibitors=no
+fi
+echo "The battery is at $percent% and running out, and this computer cannot hibernate: shutting down."
+exec systemctl poweroff --check-inhibitors=no

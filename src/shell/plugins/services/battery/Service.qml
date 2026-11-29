@@ -10,41 +10,80 @@ import qs.Commons
 Item {
   id: battery
 
-  // Whether it was low, and down to where Nova hibernates, at the last look,
-  // so that each is acted on once each time it comes; kept through a reload
-  // of the shell.
+  // What it goes by, Charge's, on the scale from where the battery runs out:
+  // low draining at 10% or under, the warning; critical draining down to
+  // where Nova hibernates, which is only where Battery Life learned one
+  // (UPower's own action, at its 2% of the gauge, stays as it is for a gauge
+  // that is right); plugged, a charger in, which ends a discharge. Properties
+  // of their own so that a test can set them, as UPower cannot be faked.
+  property bool low: Charge.low
+  property int percent: Charge.percent
+  property bool critical: Charge.critical
+  property bool plugged: Charge.plugged
+  // How long the notice gives to plug in before it hibernates, as UPower
+  // waits 20 s before its own action; a test's is shorter.
+  property int grace: 20000
+
+  // Whether it was low at the last look, so that the warning comes once each
+  // time; and whether it has tried to hibernate in this discharge: once only,
+  // until a charger goes in. A hibernate that comes back with the battery
+  // still down there (one that failed, or a start on battery after it) is
+  // not tried again; the warning, the bar and UPower's own action remain.
+  // Kept through a reload of the shell.
   PersistentProperties {
     id: memory
     reloadableId: "nova-battery"
     property bool wasLow: false
-    property bool wasCritical: false
+    property bool tried: false
   }
 
-  // A look as the charge changes, and as the power source does. Both are
-  // Charge's, on the scale from where the battery runs out: low draining at
-  // 10% or under, the warning; critical draining at where Nova hibernates,
-  // which is only where that has been learned (UPower's own action, at its
-  // 2% of the gauge, stays as it is for a gauge that is right).
   function look() {
-    var low = Charge.low
     var warn = low && !memory.wasLow
     memory.wasLow = low
     if (warn && !warning.running) {
-      warning.command = ["nova-battery-low", String(Charge.percent)]
+      warning.command = ["nova-battery-low", String(percent)]
       warning.running = true
     }
-    var critical = Charge.critical
-    var act = critical && !memory.wasCritical
-    memory.wasCritical = critical
-    if (act && !action.running) action.running = true
+    if (!critical) countdown.stop()
+    else if (!memory.tried && !countdown.running) countdown.begin()
   }
 
   Process { id: warning }
 
-  // Hibernate, or shut down where the computer cannot, as UPower would.
+  // The notice, then the wait. When it is up the charge is looked at again
+  // as it is then, never as it was: a sleep in between (the monotonic clock
+  // a Timer runs on stands still in one, the wall clock does not) begins the
+  // wait again, and so does a wake, so that nothing is done on what UPower
+  // said before the computer slept, with a charger put in while it did. The
+  // root half checks the battery once more itself before it acts
+  // (nova-battery-critical-apply).
+  Timer {
+    id: countdown
+    interval: battery.grace
+    property real began: 0
+
+    function begin() {
+      began = Date.now()
+      notice.command = ["nova-battery-critical", "soon", String(Math.ceil(battery.grace / 1000))]
+      if (!notice.running) notice.running = true
+      restart()
+    }
+
+    onTriggered: {
+      if (!battery.critical || memory.tried) return
+      if (Date.now() - began > battery.grace + 10000) return begin()
+      memory.tried = true
+      if (!action.running) action.running = true
+    }
+  }
+
+  Process { id: notice }
+
+  // Hibernate, past any program holding sleep off, or shut down where the
+  // computer cannot hibernate at all: the root unit does, having checked.
   Process {
     id: action
-    command: ["nova-battery-critical"]
+    command: ["nova-battery-critical", "now"]
   }
 
   // The power mode last chosen for the source in use, put back at login and
@@ -72,22 +111,22 @@ Item {
 
   // The charge, draining or not, a battery put in or taken out, a plug or an
   // unplug, and the point learned: Charge says each as it changes, from
-  // UPower and Battery Life's file, so nothing here asks on a clock.
-  Connections {
-    target: Charge
-
-    function onLowChanged() { battery.look() }
-    function onCriticalChanged() { battery.look() }
+  // UPower and Battery Life's file, so nothing here asks on a clock. A
+  // charger in ends the discharge: the next may try again.
+  onLowChanged: look()
+  onCriticalChanged: look()
+  onPluggedChanged: {
+    if (plugged) memory.tried = false
+    look()
   }
 
-  // Woken still down to it (put to sleep, or hibernated and started again on
-  // battery): it hibernates again rather than run out.
+  // Woken, or the clock set: a wait under way begins again, from what is
+  // true now.
   Connections {
     target: Wake
 
     function onWoke() {
-      memory.wasCritical = false
-      battery.look()
+      if (countdown.running) countdown.begin()
     }
   }
 

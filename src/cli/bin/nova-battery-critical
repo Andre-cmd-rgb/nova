@@ -1,19 +1,44 @@
 #!/bin/bash
 
 # nova:summary=Hibernate before the battery runs out
+# nova:args=soon <seconds> | now
 # nova:hidden=true
 
 # The shell's battery service runs this once the charge is down to where
 # Nova hibernates, on a battery seen to run out before its gauge's zero
 # (Battery Life, `nova battery empty`): UPower acts at its own point on the
-# gauge, which such a battery never reaches. It does what UPower would: the
-# computer hibernates, so what is open comes back at the next start, or,
-# where it cannot hibernate now, it shuts down, which at least leaves the
-# disk as it should be. An update holds off a shut down until it is done.
+# gauge, which such a battery never reaches.
+#
+#   soon <seconds>  says it is coming, as UPower waits before its own action:
+#                   time to plug in the charger, which stops it
+#   now             starts nova-battery-critical.service, which checks the
+#                   battery itself, as root, and hibernates the computer past
+#                   any program holding sleep off, or where the computer
+#                   cannot hibernate at all, shuts it down
+#                   (data/battery/nova-battery-critical-apply)
 
 set -euo pipefail
 
-if nova-hibernation-available; then
-  exec systemctl hibernate
-fi
-exec systemctl poweroff
+usage() {
+  echo "Usage: nova-battery-critical soon <seconds> | now" >&2
+  exit 2
+}
+
+case $#:${1:-} in
+  2:soon)
+    [[ $2 =~ ^[0-9]+$ ]] || usage
+    # As the root half chooses: hibernate unless logind says the computer
+    # cannot at all (3 is no answer).
+    what=Hibernating can=0
+    nova-hibernation-available --supported || can=$?
+    ((can == 0 || can == 3)) || what="Shutting down"
+    # It goes by itself once the time is up: after the hibernate, a notice
+    # still saying it is coming would be wrong.
+    nova-notification-send -g 󰂃 -u normal "Battery nearly empty" \
+      "$what in $2 seconds. Plug in the charger to stop it." -t "$(($2 * 1000))" || true
+    ;;
+  1:now)
+    exec systemctl start --no-block nova-battery-critical.service
+    ;;
+  *) usage ;;
+esac

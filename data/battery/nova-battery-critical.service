@@ -1,0 +1,34 @@
+# Hibernates the computer before a battery that runs out early, past any
+# program holding sleep off, at the word of the shell's battery service
+# (nova-battery-critical now). 50-nova-battery-critical.rules lets the person at
+# the computer start this one unit; nova-battery-critical-apply then checks the
+# battery itself, and takes nothing from whoever started it.
+[Unit]
+Description=Hibernate before the battery runs out
+# A session that asks again and again (a hibernate that keeps coming back)
+# is not followed past the third time in ten minutes.
+StartLimitIntervalSec=10min
+StartLimitBurst=3
+
+[Service]
+Type=oneshot
+Environment=PATH=/usr/lib/nova/bin:/usr/local/bin:/usr/bin
+ExecStart=/usr/lib/nova/nova-battery-critical-apply
+TimeoutStartSec=30s
+
+# It reads the batteries in /sys and asks logind, over the system bus, whether
+# the computer can hibernate and to do it: nothing else, so the rest of the
+# system is read-only to it, the homes and the network out of reach.
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateNetwork=yes
+NoNewPrivileges=yes
+RestrictAddressFamilies=AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+ProtectHostname=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
