@@ -13,6 +13,8 @@ set -euo pipefail
 if ((EUID == 0)); then for seam in $(compgen -e -X '!NOVA_*'); do unset "$seam"; done; fi
 
 cpuinfo=${NOVA_CPUINFO:-/proc/cpuinfo}
+# x86-64-v3's flags, as the kernel names them (lzcnt is abm): the installer
+# and linux-nova.install have the same list (tests/unit/hardware/copies.bats).
 required=(avx avx2 bmi1 bmi2 f16c fma abm movbe xsave)
 
 # Without /proc (a chroot that did not mount it) there is nothing to check; stay out

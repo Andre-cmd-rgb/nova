@@ -107,14 +107,15 @@ while (($#)); do
 done
 
 # An Intel MIPI camera, an IPU6 or IPU7, by the device ids the kernel's
-# intel-ipu6 and intel-ipu7 drivers take (nova doctor has the same list).
+# intel-ipu6 and intel-ipu7 drivers take (nova doctor has the same ids and
+# packages, and tests/unit/hardware/copies.bats keeps the two alike).
 # Apps reach it through PipeWire's libcamera plugin, which WirePlumber leaves
 # a USB camera's to V4L2.
 IPU_IDS=" 0x9a19 0x4e19 0x465d 0x462e 0xa75d 0x7d19 0x645d 0xb05d "
 CAMERA_IPU=(libcamera libcamera-ipa pipewire-libcamera)
 
 # The open modules need GSP firmware, which starts with Turing; older NVIDIA
-# cards are nouveau's.
+# cards are nouveau's (as nova doctor and data/hypr/gpu.lua have it).
 TURING=0x1e00
 
 # The kernel, where none is named: the installed one. Only the modes that

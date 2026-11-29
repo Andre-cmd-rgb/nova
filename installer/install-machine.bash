@@ -6,6 +6,9 @@
 
 # ------------------------------------------------------------- the machine
 
+# The CPU flags of x86-64-v3, as the kernel names them (lzcnt is abm), the
+# same list as nova-boot-cpu-check's and linux-nova.install's
+# (tests/unit/hardware/copies.bats keeps the three alike).
 cpu_has_x86_64_v3() {
   local flags f
   flags=$(grep -m 1 '^flags' "$CPUINFO" 2>/dev/null) || return 1

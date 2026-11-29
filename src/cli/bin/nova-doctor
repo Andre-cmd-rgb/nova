@@ -389,10 +389,14 @@ nvidia_modules() {
   esac
 }
 
-# Each graphics card and the driver it is on. NVIDIA's own drives cards from
-# Turing (device 0x1e00) on, as the installer and data/hypr/gpu.lua split them;
-# an older one runs on nouveau. The card the firmware drew its boot screen on
-# drives the display, NVIDIA's when none says so, as gpu.lua takes it.
+# NVIDIA's own driver drives cards from Turing (device 0x1e00) on; an older
+# one runs on nouveau. nova-hw-packages and data/hypr/gpu.lua split them the
+# same way (tests/unit/hardware/copies.bats keeps the three alike).
+TURING=0x1e00
+
+# Each graphics card and the driver it is on. The card the firmware drew its
+# boot screen on drives the display, NVIDIA's when none says so, as gpu.lua
+# takes it.
 check_graphics() {
   local dev vendor driver nvidia_dev='' nvidia_id=0 nvidia_boots=0 other_boots=0 igpu=0 status connected setting
   local -a cards=() unbound=()
@@ -415,7 +419,7 @@ check_graphics() {
   ((${#cards[@]})) || return 0
   report -- "graphics: $(printf '%s\n' "${cards[@]}" | paste -sd, - | sed 's/,/, /g')"
   for dev in "${unbound[@]}"; do
-    if [[ $dev == "$nvidia_dev" ]] && ((nvidia_id >= 0x1e00)); then
+    if [[ $dev == "$nvidia_dev" ]] && ((nvidia_id >= TURING)); then
       report warn "the NVIDIA graphics card has no driver" \
         "NVIDIA's driver for it: sudo pacman -S --needed $(nvidia_modules) nvidia-utils, then restart"
     else
@@ -425,13 +429,13 @@ check_graphics() {
   [[ -n $nvidia_dev ]] || return 0
   driver=$(driver_of "$nvidia_dev")
 
-  if [[ $driver == nouveau ]] && ((nvidia_id < 0x1e00)); then
+  if [[ $driver == nouveau ]] && ((nvidia_id < TURING)); then
     report -- "the NVIDIA card predates NVIDIA's own driver (GTX 16 and RTX 20 on), so it runs on nouveau: fine for the desktop, slow for games"
   fi
   [[ $driver == nvidia ]] || return 0
 
   # Driving the display, NVIDIA decodes the video (data/hypr/env.lua).
-  if ((nvidia_id >= 0x1e00 && (nvidia_boots || !other_boots))) &&
+  if ((nvidia_id >= TURING && (nvidia_boots || !other_boots))) &&
     [[ -n $(pacman -T libva-nvidia-driver 2>/dev/null || true) ]]; then
     report warn "video is decoded by the CPU: NVIDIA drives the display, and its VA-API driver is not installed" \
       "sudo pacman -S libva-nvidia-driver"
@@ -527,9 +531,11 @@ check_modem_unlock() {
 }
 
 # An Intel MIPI camera: an IPU6 or IPU7, by the device ids the kernel's
-# intel-ipu6 and intel-ipu7 drivers take (nova-hw-packages has the same list).
-# Apps reach it through PipeWire's libcamera plugin.
+# intel-ipu6 and intel-ipu7 drivers take. Apps reach it through PipeWire's
+# libcamera plugin. nova-hw-packages has the same ids and packages, and
+# installs these (tests/unit/hardware/copies.bats keeps the two alike).
 IPU_IDS=" 0x9a19 0x4e19 0x465d 0x462e 0xa75d 0x7d19 0x645d 0xb05d "
+CAMERA_IPU=(libcamera libcamera-ipa pipewire-libcamera)
 check_camera() {
   local dev ipu='' missing
   for dev in "$SYS"/bus/pci/devices/*; do
@@ -541,10 +547,10 @@ check_camera() {
       "journalctl -k -b | grep -i ipu says why"
     return 0
   fi
-  missing=$(pacman -T libcamera libcamera-ipa pipewire-libcamera 2>/dev/null || true)
+  missing=$(pacman -T "${CAMERA_IPU[@]}" 2>/dev/null || true)
   if [[ -n $missing ]]; then
     report warn "apps cannot see the camera: it needs libcamera, which is not installed" \
-      "sudo pacman -S libcamera libcamera-ipa pipewire-libcamera"
+      "sudo pacman -S ${CAMERA_IPU[*]}"
   fi
 }
 
