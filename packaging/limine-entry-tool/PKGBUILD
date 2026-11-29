@@ -21,8 +21,9 @@
 #     and it conflicts with the AUR's limine-mkinitcpio-hook, which has the same files
 #   - parallel-uki.patch: limine-update builds every kernel's UKIs side by side,
 #     two at a time, and installs them one after another as before: 30% less
-#     time on the ThinkPad P1, and /tmp's peak that of one at a time (the patch's
-#     description says how; tests/unit/packaging/limine-entry-tool.bats tests it)
+#     time on the ThinkPad P1, and /tmp's peak that of one at a time or near it
+#     (the patch's description says how; tests/unit/packaging/limine-entry-tool.bats
+#     tests it)
 # Build note: gradle resolves its dependencies from Maven Central, and the GraalVM
 # toolchain is downloaded (and checksummed) below, so this build needs network access.
 
