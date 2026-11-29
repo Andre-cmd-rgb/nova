@@ -74,8 +74,11 @@
 # Exit status: 0 done; 3 installed, but the boot entries do not check out
 # (which outweighs an app); 4 finished, but an app did not go in; 1 failed.
 #
-# Closing the terminal does not stop it: from then on its output goes to
-# /var/log/nova-update.log.
+# Closing the terminal, or logging out, does not stop it: pacman's
+# transactions run in a session of their own, their output into
+# /var/log/nova-update.log, which this follows (transaction), and from then
+# on its own output goes there too. Ctrl+C in the terminal stops pacman
+# after the package it is at, as the one who typed it asks.
 #
 # Every argument is validated: this runs as root and its caller is merely whoever
 # polkit let through.
@@ -129,6 +132,7 @@ die() {
 # both go to the log: an update that has begun goes on to its end.
 out() { # fd, line
   printf '%s\n' "$2" >&"$1" && return 0
+  output_gone=1
   { exec >>"$LOG" 2>&1; } 2>/dev/null || exec >/dev/null 2>&1
   printf '==> what read the output went away; continuing here\n%s\n' "$2" >&"$1" || true
 }
@@ -333,7 +337,7 @@ install_hardware_packages() { # 1 for --noconfirm, then a command prefix for pac
   mapfile -t missing < <(hardware_missing)
   (( ${#missing[@]} )) || return 0
   say "Installing for this computer: ${missing[*]}"
-  "$@" pacman -S --needed "${confirm[@]}" "${missing[@]}" ||
+  transaction "$@" pacman -S --needed "${confirm[@]}" "${missing[@]}" ||
     warn "could not install ${missing[*]}; try again with: sudo pacman -S ${missing[*]}"
 }
 
@@ -392,7 +396,7 @@ keep_graphics_drivers() { # 1 for --noconfirm, then a command prefix for pacman
     say "Installing this computer's graphics drivers: ${graphics_missing[*]}"
     # Without them in, NVIDIA's may be the only Vulkan driver there is: they
     # stay.
-    if ! "$@" pacman -S --needed --asdeps "${confirm[@]}" "${graphics_missing[@]}"; then
+    if ! transaction "$@" pacman -S --needed --asdeps "${confirm[@]}" "${graphics_missing[@]}"; then
       warn "could not install ${graphics_missing[*]}; try again with: sudo pacman -S --asdeps ${graphics_missing[*]}"
       (( ! ${#graphics_stray[@]} )) || warn "NVIDIA's stay until they do: ${graphics_stray[*]}"
       return 0
@@ -400,7 +404,7 @@ keep_graphics_drivers() { # 1 for --noconfirm, then a command prefix for pacman
   fi
   (( ${#graphics_stray[@]} )) || return 0
   say "Removing NVIDIA drivers this computer cannot use: ${graphics_stray[*]}"
-  "$@" pacman -Rns --noconfirm "${graphics_stray[@]}" ||
+  transaction "$@" pacman -Rns --noconfirm "${graphics_stray[@]}" ||
     warn "could not remove ${graphics_stray[*]}; pacman said why above"
 }
 
@@ -450,7 +454,7 @@ install_controllers() { # 1 for --noconfirm, then a command prefix for pacman
   mapfile -t missing < <(controllers_missing)
   (( ${#missing[@]} )) || return 0
   say "Installing game controllers' rules: ${missing[*]}"
-  "$@" pacman -S --needed "${confirm[@]}" "${missing[@]}" ||
+  transaction "$@" pacman -S --needed "${confirm[@]}" "${missing[@]}" ||
     warn "could not install ${missing[*]}; try again with: sudo pacman -S ${missing[*]}"
 }
 
@@ -506,7 +510,7 @@ drop_retired() { # a command prefix for pacman
   done < "$list"
   (( ${#unneeded[@]} )) || return 0
   say "Removing what Nova no longer needs: ${unneeded[*]}"
-  "$@" pacman -Rns --noconfirm "${unneeded[@]}" ||
+  transaction "$@" pacman -Rns --noconfirm "${unneeded[@]}" ||
     warn "could not remove ${unneeded[*]}; try again with: sudo pacman -Rns ${unneeded[*]}"
 }
 
@@ -602,11 +606,114 @@ install_built_packages() { # then a command prefix for pacman
   local file status=0
   for file in "${packages[@]}"; do names+=("$(package_name "$file")"); done
   say "Installing ${names[*]}"
-  "$@" pacman -U --needed --noconfirm "${packages[@]}" || status=$?
+  transaction "$@" pacman -U --needed --noconfirm "${packages[@]}" || status=$?
   [[ -z $staged ]] || rm -rf -- "$staged"
   staged=''
   (( status == 0 )) || warn "could not install ${names[*]}; nova apps install tries again"
   return "$status"
+}
+
+# --- pacman's transactions -------------------------------------------------------
+
+# Every transaction of pacman's here runs out of the terminal's session: in
+# a session of its own, with no terminal, its output into the log (LOG),
+# which this follows onto its own output for as long as anything reads it.
+# pacman takes a hangup as it takes Ctrl+C, ending after the package it is
+# at, its hooks not run, and a terminal that closes sends its session one, a
+# logout's too: out of it, the transaction goes to its end whatever becomes
+# of the terminal, and this with it (its HUP trap). Ctrl+C in the terminal
+# still stops it, as the one who typed it asks (stop_transaction). Where it
+# would ask its questions (no --noconfirm), it asks them first, in the
+# terminal, in a run that only downloads (-w); the transaction then answers
+# as pacman's defaults do (--noconfirm), as from Settings: a choice among
+# several packages that provide a dependency, a replacement, a conflict.
+transaction() { # a command prefix ending in pacman, then pacman's arguments
+  local op
+  local -a prefix=()
+  while [[ $1 != pacman ]]; do
+    prefix+=("$1")
+    shift
+  done
+  shift
+  op=$1
+  shift
+  if [[ $op == -S* && " $* " != *" --noconfirm "* ]]; then
+    "${prefix[@]}" pacman "${op}w" "$@" || return
+    set -- --noconfirm "$@"
+  fi
+  # A line at a time: Settings reads how far it is from the lines.
+  detached "${prefix[@]}" stdbuf -oL pacman "$op" "$@"
+}
+
+# A command in a session of its own, its output appended to the log and
+# followed from there (transaction says why); its status. A command started
+# in the background starts with Ctrl+C ignored, as bash starts one: the
+# default is put back for it, which pacman's own handler then takes. The log
+# goes to LOG.old once it is past a MiB (trim_log), at the start of a run.
+detached() { # command...
+  local status=0 from=1 follower='' saved
+  mkdir -p -- "${LOG%/*}"
+  [[ ! -s $LOG ]] || from=$(($(stat -c %s -- "$LOG") + 1))
+  saved=$(trap -p INT)
+  trap stop_transaction INT
+  env --default-signal=INT,QUIT setsid "$@" >> "$LOG" 2>&1 < /dev/null &
+  transaction_pid=$!
+  if (( ! ${output_gone:-0} )); then
+    tail -s 0.05 -c "+$from" --pid="$transaction_pid" -f -- "$LOG" 2> /dev/null &
+    follower=$!
+  fi
+  wait_for "$transaction_pid" || status=$?
+  transaction_pid=''
+  eval "${saved:-trap - INT}"
+  [[ -z $follower ]] || end_follower "$follower"
+  return "$status"
+}
+
+# Its status, once it has ended: a signal this traps (the terminal's hangup,
+# Ctrl+C) ends a wait before that. bash keeps the status of a child it has
+# waited for, and gives it again.
+wait_for() { # pid
+  local status=0
+  while :; do
+    wait "$1" && status=0 || status=$?
+    kill -0 "$1" 2> /dev/null || break
+  done
+  wait "$1" 2> /dev/null && status=0 || status=$?
+  return "$status"
+}
+
+# tail ends once the command has and it has read the rest. One that would
+# not (the command's process number taken again, which it cannot tell) is
+# stopped after two seconds.
+end_follower() { # pid
+  local _
+  for _ in {1..40}; do
+    kill -0 "$1" 2> /dev/null || break
+    sleep 0.05
+  done
+  kill "$1" 2> /dev/null || true
+  wait "$1" 2> /dev/null || true
+}
+
+# Ctrl+C in the terminal: pacman's transaction is told to stop (SIGINT),
+# which is pacman's own Ctrl+C. Before its transaction it then ends with
+# nothing changed; in the middle, after the package it is at, what is in
+# staying in, and the update stays unfinished (stopped_partway).
+stop_transaction() {
+  [[ -n ${transaction_pid:-} ]] || return 0
+  if (( ! ${stopping:-0} )); then
+    stopping=1
+    say "Stopping, as Ctrl+C asks: pacman ends after the package it is at. Before its transaction began, nothing changes; after, what is in stays in, and nova update finishes the rest"
+  fi
+  kill -INT "$transaction_pid" 2> /dev/null || true
+}
+
+# The log a MiB at most, and the one before beside it: at the start of a run,
+# under the lock.
+trim_log() {
+  local size
+  size=$(stat -c %s -- "$LOG" 2> /dev/null) || return 0
+  (( size <= 1048576 )) || mv -f -- "$LOG" "$LOG.old" 2> /dev/null || true
 }
 
 # --- boot entry verification ------------------------------------------------------
@@ -773,6 +880,7 @@ pacman_failed() {
   fi
   restore_config
   close_snapshot "pacman failed"
+  (( ! ${stopping:-0} )) || die "the update to $tag was stopped (Ctrl+C) before pacman changed anything. Nothing was changed."
   die "pacman could not install $tag, and none of it went in: what pacman said is why. Nothing was changed."
 }
 
@@ -788,6 +896,7 @@ pacman_failed() {
 stopped_partway() {
   resume_reload
   close_snapshot "pacman stopped"
+  (( ! ${stopping:-0} )) || die "pacman stopped as asked (Ctrl+C), with only part of $tag in: do not restart, and update again to finish it"
   die "pacman stopped with only part of $tag in: do not restart, and update again to finish it"
 }
 
@@ -1059,7 +1168,7 @@ main() {
   local tag='' version='' arch_date='' nova_repo='' from='' snapshot=1 downgrade=0 noconfirm=0 only_boot=0 only_packages=0
   local repair=0 repairs=0 after_pacman=0 lock_fd='' pre_arg='' only_login=0 in_scope=0
   packages=() staged='' handed_refused=0 older_release=0 in_transaction=0 installed_before='' retrying=0 log_from=''
-  sync_listed=''
+  sync_listed='' output_gone=0 transaction_pid='' stopping=0
   while (( $# )); do
     case $1 in
       --check-boot)      only_boot=1; shift ;;
@@ -1127,7 +1236,7 @@ main() {
   (( after_pacman || in_scope )) || own_scope "${argv[@]}"
   # From here on, a terminal that closes, or a reader of the output that goes
   # away, stops nothing: the output goes to the log (out above).
-  trap 'exec >>"$LOG" 2>&1; echo "==> the terminal closed; continuing here"' HUP
+  trap 'output_gone=1; exec >>"$LOG" 2>&1; echo "==> the terminal closed; continuing here"' HUP
   trap '' PIPE
   # However this ends, what it staged goes with it.
   trap on_exit EXIT
@@ -1186,10 +1295,10 @@ main() {
 
   # Stopped between here and the end of pacman, the new mirror files would stay
   # without the update they belong to, so this is not stopped by Ctrl+C.
-  # pacman is, as it sets its own handler: before its transaction it stops
-  # with nothing changed, and pacman_failed puts the old files back; in the
-  # middle of it, it ends at the package it is at, and the update stays
-  # unfinished (stopped_partway).
+  # pacman is, which this hands it on to (stop_transaction): before its
+  # transaction it stops with nothing changed, and pacman_failed puts the old
+  # files back; in the middle of it, it ends at the package it is at, and the
+  # update stays unfinished (stopped_partway).
   trap '' INT
   # And which nova is in, to tell a move back (moved_back).
   local nova_before
@@ -1230,7 +1339,7 @@ main() {
   (( ! snapshot )) || env_skip=(env SNAP_PAC_SKIP=y)
   say "Updating the keyrings"
   restore_on_exit=0
-  "${env_skip[@]}" pacman -Syy --needed --noconfirm archlinux-keyring nova-keyring || pacman_failed
+  transaction "${env_skip[@]}" pacman -Syy --needed --noconfirm archlinux-keyring nova-keyring || pacman_failed
   left=() left_files=()
   local -a overwrite=()
   if (( downgrade )); then
@@ -1253,8 +1362,7 @@ main() {
   say "pacman ${pacman_args[*]}"
   installed_before=$(installed_list) in_transaction=1
   log_from=$(stat -c %s -- "$PACMAN_LOG" 2> /dev/null) || log_from=0
-  # A line at a time, also into a pipe: Settings reads how far it is from it.
-  "${env_skip[@]}" stdbuf -oL pacman "${pacman_args[@]}" "${overwrite[@]}" "${targets[@]}" || pacman_failed
+  transaction "${env_skip[@]}" pacman "${pacman_args[@]}" "${overwrite[@]}" "${targets[@]}" || pacman_failed
   all_in
   (( ! ${#left[@]} )) || drop_left_behind "${env_skip[@]}"
   trap - INT
@@ -1429,6 +1537,7 @@ take_lock() {
   exec {update_lock}>"$ROOT/run/nova-update.lock"
   flock -n "$update_lock" || die "another Nova update is running"
   clear_stale_pacman_lock
+  trim_log
 }
 
 # The lock of the run that started this one (run_installed), handed down
@@ -1483,7 +1592,7 @@ overwrite_flags() {
 # no list to go by, all of them stay.
 drop_left_behind() { # then a command prefix for pacman
   local path owned
-  if ! "$@" pacman -R --dbonly --noconfirm "${left[@]}" > /dev/null; then
+  if ! transaction "$@" pacman -R --dbonly --noconfirm "${left[@]}" > /dev/null; then
     warn "${left[*]} could not be taken out, which the older release does not have: pacman said why above"
     return 0
   fi

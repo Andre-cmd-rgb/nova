@@ -618,6 +618,116 @@ pacman -Qu" ]
   [ -z "$(ls "$NOVA_ROOT/var/tmp")" ]
 }
 
+# pacman's -Su as a terminal's session would see it: whether it is in a
+# session of its own, and the signals it gets, said in calls; taking a
+# second, and stopping as pacman does on SIGINT or SIGHUP (after the package
+# it is at, its log saying so, exit 0).
+pacman_in_session() {
+  cat >"$SCRATCH/bin/pacman" <<'STUB'
+#!/bin/bash
+echo "pacman $*" >>"$SCRATCH/calls"
+[[ $1 == -Su* ]] || exit 0
+stop=''
+trap 'stop=INT' INT
+trap 'stop=HUP' HUP
+[[ $(ps -o sid= -p $$) -eq $$ ]] && echo 'pacman: a session of its own' >>"$SCRATCH/calls"
+echo 'upgrading bash...'
+for _ in 1 2 3 4 5 6 7 8 9 10; do sleep 0.1; [[ -z $stop ]] || break; done
+mkdir -p "$NOVA_ROOT/var/log"
+if [[ -n $stop ]]; then
+  echo "pacman: got $stop" >>"$SCRATCH/calls"
+  printf '[2026-11-30T10:00:00+0100] [ALPM] %s\n' 'transaction started' 'transaction interrupted' >>"$NOVA_ROOT/var/log/pacman.log"
+else
+  echo 'upgrading glibc...'
+  printf '[2026-11-30T10:00:00+0100] [ALPM] %s\n' 'transaction started' 'transaction completed' >>"$NOVA_ROOT/var/log/pacman.log"
+fi
+STUB
+  chmod +x "$SCRATCH/bin/pacman"
+}
+
+# The update in a process group of its own, as a terminal's foreground job:
+# its Ctrl+C and hangup go to that group. Its output into $SCRATCH/out.
+update_in_terminal() {
+  PATH="$SCRATCH/bin:$PATH" setsid env --default-signal=INT "$SCRATCH/lib/nova-update-apply" --tag v1.1.0 --version 1.1.0 \
+    --arch-date 2026/10/19 --nova-repo https://example.org/repo --noconfirm >"$SCRATCH/out" 2>&1 &
+  update=$!
+}
+
+@test "pacman's transaction runs in a session of its own, its output into the log and onto the update's" {
+  prepare_update
+  pacman_in_session
+  run run_update
+  [ "$status" -eq 0 ]
+  grep -qx 'pacman: a session of its own' "$SCRATCH/calls"
+  [[ $output == *"upgrading bash..."$'\n'"upgrading glibc..."* ]]
+  # Then the update's own lines, once pacman's are all out.
+  [[ $output == *"upgrading glibc..."*"Nova is now on v1.1.0."* ]]
+  grep -qx 'upgrading glibc...' "$NOVA_ROOT/var/log/nova-update.log"
+}
+
+@test "a terminal that closes in the middle stops neither pacman nor the update" {
+  prepare_update
+  pacman_in_session
+  update_in_terminal
+  sleep 0.4
+  kill -HUP -- "-$update"
+  wait "$update" || { cat "$SCRATCH/out"; false; }
+  fails grep -q 'pacman: got' "$SCRATCH/calls"
+  grep -q "the terminal closed; continuing here" "$NOVA_ROOT/var/log/nova-update.log"
+  grep -q "Nova is now on v1.1.0." "$NOVA_ROOT/var/log/nova-update.log"
+}
+
+@test "Ctrl+C in the terminal stops pacman as the one who typed it asks, and says what that leaves" {
+  prepare_update
+  installed_old
+  pacman_in_session
+  update_in_terminal
+  sleep 0.4
+  kill -INT -- "-$update"
+  local status=0
+  wait "$update" || status=$?
+  [ "$status" -eq 1 ]
+  [ "$(grep -c 'pacman: got INT' "$SCRATCH/calls")" -eq 1 ]
+  grep -q "Stopping, as Ctrl+C asks: pacman ends after the package it is at" "$SCRATCH/out"
+  grep -q "pacman stopped as asked (Ctrl+C), with only part of v1.1.0 in: do not restart, and update again to finish it" "$SCRATCH/out"
+  [ "$(cat "$REPOFILE.nova-prev")" = 'old repo' ]
+}
+
+@test "Ctrl+C reaches the run in the system's scope too, and stops pacman once" {
+  prepare_update
+  installed_old
+  pacman_in_session
+  in_users_services
+  update_in_terminal
+  sleep 0.5
+  kill -INT -- "-$update"
+  local status=0
+  wait "$update" || status=$?
+  [ "$status" -eq 1 ]
+  [ "$(grep -c '^systemd-run' "$SCRATCH/calls")" -eq 2 ]
+  [ "$(grep -c 'pacman: got INT' "$SCRATCH/calls")" -eq 1 ]
+  grep -q "pacman stopped as asked (Ctrl+C)" "$SCRATCH/out"
+}
+
+@test "asked in a terminal, pacman's questions come first, in a run that only downloads" {
+  prepare_update
+  run env PATH="$SCRATCH/bin:$PATH" "$SCRATCH/lib/nova-update-apply" --tag v1.1.0 --version 1.1.0 \
+    --arch-date 2026/10/19 --nova-repo https://example.org/repo
+  [ "$status" -eq 0 ]
+  [ "$(cat "$SCRATCH/calls")" = "pacman -Syy --needed --noconfirm archlinux-keyring nova-keyring
+pacman -Suw
+pacman -Su --noconfirm
+pacman -Qu" ]
+  # A no there changes nothing.
+  printf '#!/bin/bash\necho "pacman $*" >>"$SCRATCH/calls"\n[[ $1 != -Suw ]]\n' >"$SCRATCH/bin/pacman"
+  put "$MIRRORLIST" 'old mirror'
+  rm -f "$MIRRORLIST.nova-prev"
+  run env PATH="$SCRATCH/bin:$PATH" "$SCRATCH/lib/nova-update-apply" --tag v1.1.0 --version 1.1.0 \
+    --arch-date 2026/10/19 --nova-repo https://example.org/repo
+  [ "$status" -eq 1 ]
+  [ "$(cat "$MIRRORLIST")" = 'old mirror' ]
+}
+
 # The move back from a snapshot that split a package in two, as openssl 4.1 did
 # on 2026-11-10: openssl-3 came in as a dependency and owns the libcrypto.so.3
 # the older openssl has itself. pacman answers as it would there; the app and

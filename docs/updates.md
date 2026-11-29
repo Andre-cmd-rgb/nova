@@ -18,7 +18,8 @@ A notification says when a release is out, and a badge stays in the bar until it
 - A snapshot is taken before and after, so you can [go back](#going-back).
 - Afterwards the shell restarts on the new release. A `pacman -Syu` of your own restarts nothing: log out and back in after it. Packages held with `IgnorePkg` stay held.
 - An update that replaced the running kernel or NVIDIA's driver asks for a restart, and `nova doctor` says so until there is one, after a `pacman -Syu` of your own too: both ask `nova-system-restart-needed`.
-- While it installs, the computer neither shuts down nor sleeps on a closed lid; it sleeps once the update is over. Logging out does not stop it either.
+- While it installs, the computer neither shuts down nor sleeps on a closed lid; it sleeps once the update is over. Closing the terminal or logging out does not stop it either: what pacman prints goes on into `/var/log/nova-update.log`.
+- **Ctrl+C** in the terminal stops it, after the package pacman is at. Before pacman begins installing, nothing has changed; after, what is in stays in, the update stays unfinished, and the next `nova update` finishes it. In a terminal pacman asks its questions as it downloads, and installs with its default answers, as from Settings.
 - On battery below 20% an update does not begin, as a battery that runs flat halfway would leave it half done: plug the computer in.
 
 The same update brings the apps outside Nova's own packages:
