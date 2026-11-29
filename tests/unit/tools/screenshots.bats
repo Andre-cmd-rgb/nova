@@ -1,8 +1,9 @@
 #!/usr/bin/env bats
 
 # tools/screenshots: what its pictures show is Nova's own. It needs a whole
-# nested session to run, so these read the tool: the photos read through the
-# tree's own nova-sandboxed, and every notification sent by Nova's own code.
+# nested session to run, so these read the tool (and run the parts of it that
+# stand alone): the photos read through the tree's own nova-sandboxed, every
+# notification sent by Nova's own code, and the battery's record kept by day.
 
 load ../test_helper
 
@@ -43,4 +44,31 @@ code() { grep -v '^[[:space:]]*#' "$REPO_ROOT/tools/$1"; }
     "$REPO_ROOT/src/shell/plugins/calendar/Service.qml"
   grep -qF "SUMMARY:Team call" <<<"$(code screenshots)"
   grep -qF "grep -qs 'Team call in 15 minutes'" <<<"$(code screenshots)"
+}
+
+@test "the battery's record keeps each sample in its own day's file, so today's chart has no hour still to come" {
+  history=$(sed -n '/^battery_history() {/,/^}/p' "$REPO_ROOT/tools/screenshots")
+  [ -n "$history" ]
+  eval "$history"
+  export TZ=Europe/Rome
+  # Early in the morning, as the pictures of 2026-11-30 were taken, and in
+  # the afternoon.
+  for when in '2026-11-30 05:20' '2026-11-30 15:40'; do
+    dir=$SCRATCH/days-${when// /-}
+    mkdir -p "$dir"
+    now=$(date -d "$when" +%s)
+    battery_history "$dir" "$now"
+    for file in "$dir"/*.tsv; do
+      day=$(basename "$file" .tsv)
+      while IFS=$'\t' read -r ts _; do
+        [ "$(date -d "@$ts" +%F)" = "$day" ] || { echo "$file has a sample of $(date -d "@$ts")"; return 1; }
+        [ "$ts" -le "$now" ] || { echo "$file has a sample after $when"; return 1; }
+      done <"$file"
+    done
+    # The run now ends at the clock's time, in today's file.
+    [ "$(cut -f1 "$dir/2026-11-30.tsv" | sort -n | tail -1)" -gt $((now - 300)) ]
+  done
+  # At 05:20 the earlier run began yesterday, and is partly in yesterday's.
+  [ -s "$SCRATCH/days-2026-11-30-05:20/2026-11-29.tsv" ]
+  [ "$(find "$SCRATCH/days-2026-11-30-15:40" -name '*.tsv' | wc -l)" -eq 1 ]
 }

@@ -42,12 +42,12 @@
 # and graphics, a made-up computer for Settings → About, and Nova's version as
 # --version gives it, by default the tree's last release tag) so nothing of the
 # machine this runs on appears in any picture. The clock is the real one, in
-# Rome's time zone (TZ): nothing sets another without touching the system's.
-# A notification in a picture is one Nova sends, in its words, sent by the
-# code that sends it (the Calendar's reminder, nova update's notice), never
-# one made up here. The session draws with Mesa alone, on a render node that
-# is not NVIDIA's, whatever the caller's environment says, so a sleeping
-# discrete GPU stays asleep.
+# Rome's time zone unless TZ names another: nothing sets another time without
+# touching the system's. A notification in a picture is one Nova sends, in
+# its words, sent by the code that sends it (the Calendar's reminder, nova
+# update's notice), never one made up here. The session draws with Mesa
+# alone, on a render node that is not NVIDIA's, whatever the caller's
+# environment says, so a sleeping discrete GPU stays asleep.
 
 set -euo pipefail
 
@@ -81,6 +81,9 @@ version=${tag#v}
 version=${version/-/}
 version=${version//-/.}
 [[ -f $background ]] || { echo "screenshots: no background $background" >&2; exit 2; }
+# The fixtures' days and hours (the battery's record, the calendar's week) in
+# the time zone the session's clock shows.
+export TZ=${TZ:-Europe/Rome}
 if [[ -n $wallpapers ]]; then
   [[ -d $wallpapers ]] || { echo "screenshots: no wallpapers folder $wallpapers" >&2; exit 2; }
   wallpapers=$(cd "$wallpapers" && pwd)
@@ -218,28 +221,34 @@ printf '42\n' >"$work/power_supply/BAT0/cycle_count"
 printf 'wlan\n' >"$work/rfkill/rfkill0/type"
 printf 'bluetooth\n' >"$work/rfkill/rfkill1/type"
 
-now_ts=$(date +%s)
-day_tsv="$work/home/.local/state/nova-batterylife/days/$(date +%F).tsv"
-# Earlier finished discharge run + current active run so Today's chart and Last runs populate.
-start_ts=$((now_ts - 21600))
-printf '%s\tF\t100\t86400000\t86400000\t0\n' "$((start_ts - 120))" >>"$day_tsv"
-for ((step = 0; step <= 60; step++)); do
-  ts=$((start_ts + step * 120))
-  energy=$((86400000 - step * 210000))
-  pct=$((energy * 100 / 86400000))
-  power=$((6100000 + (step % 5) * 420000))
-  printf '%s\tD\t%s\t%s\t86400000\t%s\n' "$ts" "$pct" "$energy" "$power" >>"$day_tsv"
-done
-# The run now: about 6.9 W for two hours, as power_now says, so that the time
-# left reads as a laptop's would (about ten hours), not a day.
-printf '%s\tC\t100\t86400000\t86400000\t0\n' "$((now_ts - 7320))" >>"$day_tsv"
-for ((step = 60; step >= 1; step--)); do
-  ts=$((now_ts - step * 120))
-  energy=$((72576000 + step * 230000))
-  pct=$((energy * 100 / 86400000))
-  power=$((6400000 + (step % 6) * 380000))
-  printf '%s\tD\t%s\t%s\t86400000\t%s\n' "$ts" "$pct" "$energy" "$power" >>"$day_tsv"
-done
+# The battery's record (Battery Life's, nova-batterylife/days): an earlier run
+# that ended four hours ago, and the run now, about 6.9 W for two hours as
+# power_now says, so that the time left reads as a laptop's would (about ten
+# hours), not a day. Each sample goes into the file of its own day, as Battery
+# Life keeps them: taken early in the morning, today's chart has no hour of
+# yesterday's in it, nor any hour still to come.
+battery_history() { # <days dir> <now, in seconds>
+  local dir=$1 now=$2 start step ts energy
+  record() { # <time> <state> <percent> <energy> <power>
+    local day
+    printf -v day '%(%F)T' "$1"
+    printf '%s\t%s\t%s\t%s\t86400000\t%s\n' "$@" >>"$dir/$day.tsv"
+  }
+  start=$((now - 21600))
+  record "$((start - 120))" F 100 86400000 0
+  for ((step = 0; step <= 60; step++)); do
+    ts=$((start + step * 120))
+    energy=$((86400000 - step * 210000))
+    record "$ts" D "$((energy * 100 / 86400000))" "$energy" "$((6100000 + (step % 5) * 420000))"
+  done
+  record "$((now - 7320))" C 100 86400000 0
+  for ((step = 60; step >= 1; step--)); do
+    ts=$((now - step * 120))
+    energy=$((72576000 + step * 230000))
+    record "$ts" D "$((energy * 100 / 86400000))" "$energy" "$((6400000 + (step % 6) * 380000))"
+  done
+}
+battery_history "$work/home/.local/state/nova-batterylife/days" "$(date +%s)"
 
 # Prepare stripped PNG copies of the main background and any wallpapers folder.
 prepare_bg() { # <src> <dest-no-ext>
@@ -784,7 +793,7 @@ renderer=(WLR_RENDERER="${WLR_RENDERER:-gles2}" WLR_RENDER_DRM_DEVICE="$render" 
 # Nova's, or none where this runs on another system, and without it there is
 # no palette, rather than one read outside the sandbox.
 sandboxed=$root/usr/lib/nova/bin/nova-sandboxed
-env -i HOME="$work/home" XDG_RUNTIME_DIR="$work/run" LANG=C.UTF-8 TZ="${TZ:-Europe/Rome}" \
+env -i HOME="$work/home" XDG_RUNTIME_DIR="$work/run" LANG=C.UTF-8 TZ="$TZ" \
   GIO_USE_VFS=local GSETTINGS_BACKEND=memory \
   VK_LOADER_DRIVERS_DISABLE='*nvidia*' __GLX_VENDOR_LIBRARY_NAME=mesa \
   PATH="$work/bin:$root/usr/lib/nova/bin:$root/usr/bin:$PATH" \
