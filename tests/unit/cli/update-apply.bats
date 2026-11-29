@@ -834,11 +834,20 @@ STUB
   fails grep -q '^systemd-run' "$SCRATCH/calls"
 }
 
+# A package in pacman's own folder of what is installed, whole: its desc and
+# files lists written.
+installed() { # folder...
+  local folder
+  for folder in "$@"; do
+    put "$NOVA_ROOT/var/lib/pacman/local/$folder/desc" "${folder%-*-*}"
+    put "$NOVA_ROOT/var/lib/pacman/local/$folder/files" '%FILES%'
+  done
+}
+
 # pacman's own folder of what is installed, with bash and glibc at the old
 # release's versions.
 installed_old() {
-  put "$NOVA_ROOT/var/lib/pacman/local/bash-5.3-1/desc" bash
-  put "$NOVA_ROOT/var/lib/pacman/local/glibc-2.42-1/desc" glibc
+  installed bash-5.3-1 glibc-2.42-1
   put "$MIRRORLIST" 'old mirror'
   put "$REPOFILE" 'old repo'
   put "$SYNC_DIR/core.db" 'old core'
@@ -968,7 +977,7 @@ STUB
   run run_update
   [ "$status" -eq 1 ]
   # A package of the stopped try that the lists no longer have is not named.
-  put "$NOVA_ROOT/var/lib/pacman/local/gone-1-1/desc" gone
+  installed gone-1-1
   touch -d "@$(($(date +%s) + 60))" "$NOVA_ROOT/var/lib/pacman/local/gone-1-1/desc"
   rm "$SCRATCH/calls"
   pacman_puts_bash 0
@@ -1029,8 +1038,8 @@ STUB
 
 @test "a move back stopped partway, with nothing older than the lists, is not called done" {
   prepare_update
-  put "$NOVA_ROOT/var/lib/pacman/local/bash-5.4-1/desc" bash
-  put "$NOVA_ROOT/var/lib/pacman/local/glibc-2.43-1/desc" glibc
+  installed bash-5.4-1
+  installed glibc-2.43-1
   put "$MIRRORLIST" 'new mirror'
   put "$REPOFILE" 'new repo'
   # bash went down, glibc not yet; pacman wrote nothing in its log.
@@ -1074,9 +1083,9 @@ boot_unchecked() {
   [ "$status" -eq 1 ]
   # Since, by hand: a zsh newer than the lists, which named would go down,
   # and two that IgnorePkg holds, by name and by pattern.
-  put "$NOVA_ROOT/var/lib/pacman/local/zsh-5.10-1/desc" zsh
-  put "$NOVA_ROOT/var/lib/pacman/local/mesa-26.0-1/desc" mesa
-  put "$NOVA_ROOT/var/lib/pacman/local/linux-nova-7.3-1/desc" linux-nova
+  installed zsh-5.10-1
+  installed mesa-26.0-1
+  installed linux-nova-7.3-1
   printf '%s\n' 'extra zsh 5.9-1 [installed: 5.10-1]' 'extra mesa 26.0-1 [installed]' 'core linux-nova 7.3-1 [installed]' >"$SCRATCH/more-lists"
   printf '#!/bin/bash\ncase $1 in IgnorePkg) printf "%%s\\n" mesa "linux-*" ;; --repo-list) printf "%%s\\n" core extra ;; esac\n' >"$SCRATCH/bin/pacman-conf"
   rm "$SCRATCH/calls"
@@ -1085,6 +1094,46 @@ boot_unchecked() {
   [ "$status" -eq 0 ]
   [[ $output == *"so that pacman finishes it: bash"$'\n'* ]]
   grep -qx 'pacman -Su --noconfirm -- bash' "$SCRATCH/calls"
+}
+
+# The power went as pacman unpacked glibc 2.43: its folder there, no desc or
+# files list yet, half of its files on the disk.
+@test "the package pacman was unpacking when the power went goes in again whole, over its own files" {
+  prepare_update
+  installed_old
+  pacman_puts_bash 1
+  run run_update
+  [ "$status" -eq 1 ]
+  rm -r "$NOVA_ROOT/var/lib/pacman/local/glibc-2.42-1"
+  mkdir -p "$NOVA_ROOT/var/lib/pacman/local/glibc-2.43-1"
+  : >"$NOVA_ROOT/var/lib/pacman/local/glibc-2.43-1/mtree"
+  put "$NOVA_ROOT/var/cache/pacman/pkg/glibc-2.43-1-x86_64.pkg.tar.zst"
+  put "$NOVA_ROOT/var/cache/pacman/pkg/glibc-2.43-1-x86_64.pkg.tar.zst.sig"
+  pacman_puts_bash 0
+  sed -i 's|^  -Sl) |  -Qlpq) [[ $3 == */glibc-2.43-1-x86_64.pkg.tar.zst ]] \&\& printf "%s\\n" /usr/ /usr/lib/ /usr/lib/libc.so.6 "/usr/share/i18n/locales/[x]" ;;\n&|' "$SCRATCH/bin/pacman"
+  # The release's glibc is the one it was unpacking.
+  sed -i 's/glibc) version=2.42-1/glibc) version=2.43-1/' "$SCRATCH/lists"
+  rm "$SCRATCH/calls"
+  run run_update
+  [ "$status" -eq 0 ]
+  [[ $output == *"pacman was putting in glibc-2.43-1 when the update stopped: it goes in again whole, over the files it had unpacked"* ]]
+  grep -qx 'pacman -Su --noconfirm --overwrite usr/lib/libc.so.6 --overwrite usr/share/i18n/locales/\\\[x\\\] -- bash glibc' "$SCRATCH/calls"
+}
+
+@test "one whose package is gone from the cache is fetched again, and without it that is said" {
+  prepare_update
+  installed_old
+  pacman_puts_bash 1
+  run run_update
+  [ "$status" -eq 1 ]
+  rm "$NOVA_ROOT/var/lib/pacman/local/glibc-2.42-1/desc"
+  rm "$SCRATCH/calls"
+  pacman_puts_bash 0
+  run run_update
+  [ "$status" -eq 0 ]
+  grep -qx 'pacman -Sw --noconfirm -- glibc' "$SCRATCH/calls"
+  [[ $output == *"pacman was putting in glibc-2.42-1 when the update stopped, and its package is not here to say which of its files it had unpacked"* ]]
+  grep -qx 'pacman -Su --noconfirm -- bash glibc' "$SCRATCH/calls"
 }
 
 @test "a try that finds the copies without a record makes one, and the next puts in again what it put in" {

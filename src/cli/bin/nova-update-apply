@@ -97,6 +97,8 @@ LOG=$ROOT/var/log/nova-update.log
 # pacman's own log (LogFile, which Nova leaves as it is): whether a
 # transaction went to its end (all_in).
 PACMAN_LOG=$ROOT/var/log/pacman.log
+# pacman's cache of the packages it downloads (CacheDir, as Nova leaves it).
+CACHE_DIR=$ROOT/var/cache/pacman/pkg
 SNAPPER_CONFIG=${NOVA_SNAPPER_CONFIG:-root}
 # There while an update's packages are all in and only its boot entries did
 # not check out: the one unfinished update that --check-boot may end. Copies
@@ -866,6 +868,56 @@ began_packages() {
     sed -E 's/-[^-]+-[^-]+$//' | LC_ALL=C sort -u
 }
 
+# pacman's folders of packages it was putting in when it stopped, the power
+# gone: libalpm takes the old version's folder out, makes the new one's,
+# unpacks the package, and writes its desc and files lists last. pacman then
+# takes such a package for installed, at its new version, with half its
+# files there and no list of them: put in again, or moved on, it would
+# refuse the files it had unpacked, which "exist in the filesystem"
+# (cut_short_overwrite).
+cut_short() {
+  local dir
+  for dir in "$ROOT"/var/lib/pacman/local/*/; do
+    [[ -d $dir ]] || continue
+    [[ ! -e ${dir}desc || ! -e ${dir}files ]] || continue
+    dir=${dir%/}
+    printf '%s\n' "${dir##*/}"
+  done
+}
+
+# A package of pacman's cache, by the folder pacman names it with once in.
+cached_package() { # folder
+  local file
+  for file in "$CACHE_DIR/$1"-*.pkg.tar*; do
+    [[ -f $file && ${file#"$CACHE_DIR/$1"-} =~ ^[a-z0-9_]+\.pkg\.tar(\.[a-z0-9]+)?$ ]] || continue
+    printf '%s\n' "$file"
+    return 0
+  done
+  return 1
+}
+
+# pacman's --overwrite for each file of the packages it was putting in when
+# it stopped (cut_short), from their own package in its cache, which the try
+# that stopped downloaded: put in again or moved on, they then write over
+# what they had unpacked, and nothing else. One no longer there is fetched
+# again where the lists still have that version; one the lists no longer
+# have at all pacman leaves as it is.
+cut_short_overwrite() { # folder...
+  local folder name file
+  for folder in "$@"; do
+    name=${folder%-*-*}
+    awk -v name="$name" '$2 == name { found = 1 } END { exit !found }' <<< "$sync_listed" || continue
+    file=$(cached_package "$folder") ||
+      { pacman -Sw --noconfirm -- "$name" >&2 && file=$(cached_package "$folder"); } || file=''
+    if [[ -z $file ]]; then
+      warn "pacman was putting in $folder when the update stopped, and its package is not here to say which of its files it had unpacked: pacman may refuse them (\"exists in filesystem\"), and then the snapshot from before the update is the way back"
+      continue
+    fi
+    out 2 "==> pacman was putting in $folder when the update stopped: it goes in again whole, over the files it had unpacked"
+    LC_ALL=C pacman -Qlpq -- "$file" 2> /dev/null | overwrite_flags
+  done
+}
+
 # Of these packages, those pacman puts in again as they are when named: the
 # ones the lists have at the version installed (pacman -Sl's "[installed]",
 # the first repository's line of each name, as pacman takes it), and that
@@ -1134,8 +1186,9 @@ main() {
   local nova_before
   nova_before=$(nova_installed) || nova_before=''
   backup_config
-  local -a began=() redo=()
+  local -a began=() redo=() cut=()
   mapfile -t began < <(began_packages)
+  (( ! retrying )) || mapfile -t cut < <(cut_short)
   say "Pointing pacman at Arch snapshot $arch_date and $tag"
   # Until pacman starts, any error must put both pins back, including a
   # failed second write after the first file was replaced: but not in a try
@@ -1160,13 +1213,14 @@ main() {
     left_behind "${foreign[@]}"
     if (( ${#left[@]} )); then
       say "The older release has no ${left[*]}: taken out with the move"
-      mapfile -t overwrite < <(overwrite_flags)
+      mapfile -t overwrite < <(printf '%s\n' "${left_files[@]}" | overwrite_flags)
     fi
   fi
   local -a targets=()
-  if (( ${#began[@]} )); then
+  if (( ${#began[@]} + ${#cut[@]} )); then
     sync_listed=$(LC_ALL=C pacman -Sl 2> /dev/null || true)
-    mapfile -t redo < <(as_in_lists "${began[@]}")
+    mapfile -t redo < <(as_in_lists "${began[@]}" "${cut[@]%-*-*}")
+    (( ! ${#cut[@]} )) || mapfile -t -O "${#overwrite[@]}" overwrite < <(cut_short_overwrite "${cut[@]}")
     if (( ${#redo[@]} )); then
       say "Putting in again what a try that stopped had put in, so that pacman finishes it: ${redo[*]}"
       targets=(-- "${redo[@]}")
@@ -1377,11 +1431,11 @@ left_behind() { # the packages no repository had before the pins changed
   mapfile -t left_files < <(pacman -Qlq "${left[@]}" | LC_ALL=C sort -u)
 }
 
-# pacman's --overwrite for each of their files, a pattern that matches that
-# file alone: no leading slash, and nothing in the name read as a wildcard.
+# pacman's --overwrite for each of the files on stdin, a pattern that
+# matches that file alone: no leading slash, and nothing in the name read as
+# a wildcard. Folders need none.
 overwrite_flags() {
-  printf '%s\n' "${left_files[@]}" |
-    sed -n -e '/\/$/d' -e '/^$/d' -e 's|^/||' -e 's/[][\\*?]/\\&/g' -e 's/^/--overwrite\n/p'
+  sed -n -e '/\/$/d' -e '/^$/d' -e 's|^/||' -e 's/[][\\*?]/\\&/g' -e 's/^/--overwrite\n/p'
 }
 
 # Out of pacman's books, and off the disk what they alone owned: pacman -R
