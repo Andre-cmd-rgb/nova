@@ -8,6 +8,7 @@ import qs.Commons as Commons
 import qs.Ui
 import "Asked.js" as Asked
 import "ChargeLimitModel.js" as ChargeLimit
+import "../../Commons/PowerMode.js" as PowerMode
 
 // Settings: one window over the commands Nova already has. It owns no
 // settings of its own. `nova-settings state` fills it, every change runs the
@@ -99,8 +100,9 @@ Item {
   // no card, Battery) gives way to the first one it has.
   onPagesChanged: if (!pages.some(function (p) { return p.id === root.page })) page = pages[0].id
 
+  // The default apps by name, and the sides of the screen; a power mode is
+  // named by PowerMode.js, as everywhere else.
   readonly property var names: ({
-    "power-saver": "Power Saver", "balanced": "Balanced", "performance": "Performance",
     "chrome": "Chrome", "chromium": "Chromium", "firefox": "Firefox", "brave": "Brave",
     "edge": "Edge", "zen": "Zen",
     "code": "VS Code", "cursor": "Cursor", "zed": "Zed", "zeditor": "Zed",
@@ -799,7 +801,7 @@ Item {
         visible: root.profiles.length > 0
         ButtonGroup {
           readonly property var active: root.profiles.filter(function (x) { return x.active })
-          options: root.profiles.map(function (x) { return { value: x.name, label: root.nameOf(x.name) } })
+          options: root.profiles.map(function (x) { return { value: x.name, label: PowerMode.name(x.name) } })
           value: active.length > 0 ? active[0].name : ""
           onChanged: function (value) {
             root.run(["nova-power-profile", "set", value],

@@ -480,6 +480,8 @@ Chrome and VS Code are built on the machine from their AUR recipes, which downlo
 
 qmllint-clean. Logic lives in singletons that can be tested against fixtures.
 
+A fact that more than one place shows is worked out in one file, which every one of them reads, so that the bar, a panel, the menu and Settings cannot give two answers: a power mode's name and icon (`Commons/PowerMode.js`). `tests/unit/shell/single-source.bats` finds, by its text, a place that works one out again by itself.
+
 Three traps that load without an error and draw nothing:
 
 - no `property var data` or `property string state` on an Item root: both shadow Item properties, and `data` is where children go;

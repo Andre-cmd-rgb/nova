@@ -6,6 +6,7 @@ import qs.Commons as Commons
 import "../calculator" as Calc
 import "../calculator/Calculator.js" as Calculator
 import "MenuModel.js" as MenuModel
+import "../../Commons/PowerMode.js" as PowerMode
 
 // Where the menu's items come from: Nova's menu.jsonc with the user's laid
 // over it, each read again when it changes; the apps of the shell's
@@ -96,12 +97,14 @@ Item {
   property var waiting: []
 
   // The bash providers: what lists the values, what prints the one set
-  // now, and what sets one; a volatile one runs again each time its menu
-  // is entered, so that a font installed since shows. "apps" is the app
-  // library; a provider of any other name fills nothing.
+  // now, and what sets one, and the words a value is shown in where they
+  // are not the value itself (a power mode, which PowerMode.js names for
+  // every place that shows one); a volatile one runs again each time its
+  // menu is entered, so that a font installed since shows. "apps" is the
+  // app library; a provider of any other name fills nothing.
   readonly property var providers: new Map([
-    ["fonts", { list: "nova-font-list", now: "nova-font-current", set: "nova-font-set", glyph: "", volatile: true }],
-    ["power-profiles", { list: "nova-power-profile list", now: "nova-power-profile get", set: "nova-power-profile set", glyph: "󰐋", volatile: false }]
+    ["fonts", { list: "nova-font-list", now: "nova-font-current", set: "nova-font-set", glyph: "", volatile: true, label: null }],
+    ["power-profiles", { list: "nova-power-profile list", now: "nova-power-profile get", set: "nova-power-profile set", glyph: "󰐋", volatile: false, label: PowerMode.name }]
   ])
 
   // Fills the menu <id> from its provider, once for this catalog: the apps
@@ -170,7 +173,7 @@ Item {
     onExited: {
       if (lister.generation === source.generation) {
         const set = lister.kind.set
-        const rows = MenuModel.providerItems(lister.menuId, lister.printed, lister.kind.glyph, value => set + " " + Util.shellQuote(value))
+        const rows = MenuModel.providerItems(lister.menuId, lister.printed, lister.kind.glyph, value => set + " " + Util.shellQuote(value), lister.kind.label)
         source.catalog = MenuModel.withFilled(source.catalog, lister.menuId, rows)
         source.updated()
         source.providerDone()

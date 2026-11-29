@@ -3,6 +3,7 @@ import Quickshell
 import Quickshell.Io
 import "plugins/menu"
 import "plugins/menu/MenuModel.js" as MenuModel
+import "Commons/PowerMode.js" as PowerMode
 import "services/AppSearch.js" as AppSearch
 
 // The menu: a user file's entry changes only what it names, a comma inside a
@@ -110,6 +111,12 @@ ShellRoot {
     check(fonts.map(row => row.id + "=" + row.icon + "=" + row.command).join(" ")
       === "style.font.jetbrains-mono=F=set JetBrains Mono style.font.fira-code=✓=set Fira Code style.font.fira-code-=F=set Fira-Code",
       "a provider's values each get a row, the one set now a ✓, and two of one id one each")
+    const modes = MenuModel.providerItems("power", "balanced\npower-saver\nbalanced\nperformance\n", "P", value => "set " + value, PowerMode.name)
+    check(modes.map(row => row.id + "=" + row.icon + "=" + row.label + "=" + row.command).join(" ")
+      === "power.power-saver=P=Power Saver=set power-saver power.balanced=✓=Balanced=set balanced power.performance=P=Performance=set performance",
+      "a power mode is shown by its name, the one Settings shows, and set by power-profiles-daemon's")
+    check(MenuModel.providerItems("power", "\npower-saver\n", "P", value => value, PowerMode.name)[0].haystack.indexOf("power saver") >= 0,
+      "and found by either")
 
     const guarded = MenuModel.catalogOf(MenuModel.readMenuFile(
       '{ "leaving": { "label": "Leaving", "when": "exit 1", "action": "d" }, "staying": { "label": "Staying", "when": "left=1; exit 0", "action": "e" }, '

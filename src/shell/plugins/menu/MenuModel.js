@@ -163,9 +163,10 @@ function withApps(catalog, apps) {
 
 // A bash provider's items for the menu <menuId>, from what it printed: the
 // value set now on the first line, then a value a line. The one set now has
-// a ✓ for its glyph, and each runs commandFor(value). Values that make the
-// same id (Fira Code and Fira-Code) get one each.
-function providerItems(menuId, printed, glyph, commandFor) {
+// a ✓ for its glyph, each is labelled labelFor(value) (the value itself
+// without one: a font's name) and runs commandFor(value). Values that make
+// the same id (Fira Code and Fira-Code) get one each.
+function providerItems(menuId, printed, glyph, commandFor, labelFor) {
   const lines = String(printed || "").split("\n").map(line => line.trim())
   const now = lines.shift()
   const ids = new Set()
@@ -174,7 +175,7 @@ function providerItems(menuId, printed, glyph, commandFor) {
     while (ids.has(id)) id += "-"
     ids.add(id)
     return searchable({
-      id: id, parent: menuId, filling: menuId, kind: "action", icon: value === now ? "✓" : glyph, label: value,
+      id: id, parent: menuId, filling: menuId, kind: "action", icon: value === now ? "✓" : glyph, label: labelFor ? labelFor(value) : value,
       line: "", title: "", command: commandFor(value), provider: "", aliases: [], when: "", checked: ""
     })
   })
