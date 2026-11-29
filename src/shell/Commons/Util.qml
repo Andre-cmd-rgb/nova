@@ -1,6 +1,6 @@
 pragma Singleton
-import Quickshell
 import QtQuick
+import Quickshell
 
 // Nova's small helpers, for the shell and its plugins alike. None keeps
 // state: what has state is Color, Style or a service.

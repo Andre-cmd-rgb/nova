@@ -1,6 +1,6 @@
+import QtQuick
 import Quickshell
 import Quickshell.Wayland
-import QtQuick
 import qs.Commons
 import qs.Commons as Commons
 import qs.Ui

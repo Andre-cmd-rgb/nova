@@ -838,3 +838,40 @@ EOF2
   run "$LINT" "$file"
   [ "$status" -eq 0 ]
 }
+
+@test "imports: an import out of its group is found; Qt's, Quickshell's, qs. and files in order pass" {
+  bad=$(sample Mixed.qml <<'EOF2'
+import Quickshell
+import QtQuick
+import qs.Commons
+import "Model.js" as Model
+import Quickshell.Io
+
+Item {
+}
+EOF2
+  )
+  good=$(sample Kept.qml <<'EOF2'
+pragma Singleton
+import QtQuick
+import QtQuick.Layouts
+import Qt.labs.folderlistmodel
+import Quickshell
+import Quickshell.Io
+import qs.Commons
+import qs.Commons as Commons
+import qs.Ui
+import "Model.js" as Model
+import "../../Commons/PowerMode.js" as PowerMode
+
+Item {
+}
+EOF2
+  )
+  run "$LINT" "$bad"
+  [ "$status" -eq 1 ]
+  [ "$(grep -c ': imports: ' <<<"$output")" -eq 2 ]
+  [[ $output == *"Mixed.qml:2: imports: "* && $output == *"Mixed.qml:5: imports: "* ]]
+  run "$LINT" "$good"
+  [ "$status" -eq 0 ]
+}

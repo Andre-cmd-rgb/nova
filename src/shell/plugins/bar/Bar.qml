@@ -1,7 +1,7 @@
+import QtQuick
 import Quickshell
 import Quickshell.Hyprland
 import Quickshell.Io
-import QtQuick
 import qs.Commons
 import qs.Commons as Commons
 import "BarModel.js" as BarModel

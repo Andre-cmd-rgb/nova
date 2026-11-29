@@ -102,6 +102,10 @@
 #             set another. Nova's own Caption and PanelSectionHeader are
 #             plain already; text cannot see a Text of another file used by
 #             another name, or words set from elsewhere
+#   imports   a QML file's imports out of their four groups, which come in
+#             this order: Qt's (QtQuick, QtQml, Qt.labs), Quickshell's, the
+#             shell's own (qs.) and then files ("Model.js", a folder), so
+#             that every file's read alike
 #
 # A statement is checked whole, at its first line: a shell line continued by
 # a backslash or ended by a pipe, || or && (50 lines at most), and a QML
@@ -605,6 +609,7 @@ awk '
     objs = 0; bdepth = 0; inBlock = 0
     pipefail = 0; marked = 0; dmarked = 0
     groupOpen = 0; groupExec = 0
+    importGroup = 0
     # The components the file makes, known before their uses, which may
     # come first: each is checked where it is made (plaintext).
     split("", made)
@@ -634,6 +639,15 @@ awk '
 
   # The type of the root object: the first object at the left margin.
   qml && root == "" && /^[A-Z][A-Za-z0-9_.]*[[:space:]]*\{/ { root = $1; sub(/\{.*/, "", root) }
+
+  # An import, after those of the groups before its own.
+  qml && FILENAME ~ /\.qml$/ && /^import[[:space:]]/ {
+    group = $2 ~ /^"/ ? 4 : $2 ~ /^qs\./ ? 3 : $2 ~ /^Quickshell/ ? 2 : 1
+    if (group < importGroup)
+      report(FILENAME, FNR, "imports", "an import out of its group: Qt\047s, then Quickshell\047s, then qs., then files")
+    else
+      importGroup = group
+  }
 
   # A comment line, in either language.
   qml && /^[[:space:]]*\/\// { next }
