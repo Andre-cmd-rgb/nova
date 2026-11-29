@@ -113,14 +113,18 @@ impl System {
     /// `powerprofilesctl launch` did, but without its 0.3 s of Python: the
     /// hold's cookie, until `release`, or until this connection goes. None
     /// where performance is the mode in force already (plugged in, where
-    /// Nova keeps it), or there is no daemon to ask. The mode is the
+    /// Nova keeps it), or no daemon says which mode is. The mode is the
     /// question, not the charger: a reading of the chargers of its own here
     /// once took a wireless mouse's battery for the computer's, and missed
     /// a USB-C charger under the battery's modes (the P1's), where the
     /// mode is power saver.
     pub fn hold_performance(&self) -> Option<u32> {
-        if self.active_profile().as_deref() == Some("performance") {
-            return None;
+        // A daemon that does not say its mode (not there, or hung) is not
+        // asked for a hold either: that call would only wait out its own
+        // timeout, at the end of a dictation.
+        match self.active_profile().as_deref() {
+            Some("performance") | None => return None,
+            Some(_) => {}
         }
         let answer = self
             .bus
@@ -184,31 +188,51 @@ mod tests {
         assert!((1..=8).contains(&n));
     }
 
-    // A power-profiles-daemon of the test's own, on a private bus: the hold
-    // is asked for as powerprofilesctl asked for it, and given back.
-    #[test]
-    fn the_performance_profile_is_held_and_given_back() {
-        let Some(private) = nova_sd::testing::PrivateBus::start() else {
-            return;
-        };
+    // A call to the daemon: its member, and its arguments.
+    type Call = (String, Vec<Value>);
+
+    // A power-profiles-daemon of the test's own in <mode> ("" for one that
+    // does not say), on a private bus: the cookie a hold got, given back at
+    // once, and what was asked of the daemon, with the arguments of a call.
+    fn held_in(mode: &'static str) -> Option<(Option<u32>, Vec<Call>)> {
+        type Asked = Rc<std::cell::RefCell<Vec<Call>>>;
+        struct Daemon {
+            mode: &'static str,
+            asked: Asked,
+        }
+        impl nova_sd::Handler for Daemon {
+            fn call(
+                &mut self,
+                call: &nova_sd::Message,
+                args: Vec<Value>,
+            ) -> nova_sd::Result<Vec<Value>> {
+                let member = call.member().unwrap_or("").to_owned();
+                let hold = member == "HoldProfile";
+                self.asked.borrow_mut().push((member, args));
+                Ok(if hold { vec![Value::Uint32(7)] } else { vec![] })
+            }
+            fn get(&mut self, _interface: &str, property: &str) -> Option<Value> {
+                self.asked
+                    .borrow_mut()
+                    .push((format!("Get {property}"), vec![]));
+                (property == "ActiveProfile" && !self.mode.is_empty())
+                    .then(|| Value::str(self.mode))
+            }
+        }
+        let private = nova_sd::testing::PrivateBus::start()?;
         let daemon = Bus::connect(&private.address).unwrap();
         daemon.request_name(PROFILES, 0).unwrap();
-        let calls = Rc::new(std::cell::RefCell::new(Vec::new()));
-        let seen = calls.clone();
+        let asked: Asked = Rc::new(std::cell::RefCell::new(Vec::new()));
         let _object = daemon
             .export(
                 PROFILES_PATH,
                 vec![nova_sd::Interface::new(PROFILES)
                     .method("HoldProfile", "sss", "u")
-                    .method("ReleaseProfile", "u", "")],
-                move |call: &nova_sd::Message, args: Vec<Value>| {
-                    seen.borrow_mut()
-                        .push((call.member().unwrap_or("").to_owned(), args));
-                    Ok(if call.member() == Some("HoldProfile") {
-                        vec![Value::Uint32(7)]
-                    } else {
-                        vec![]
-                    })
+                    .method("ReleaseProfile", "u", "")
+                    .property("ActiveProfile", "s")],
+                Daemon {
+                    mode,
+                    asked: asked.clone(),
                 },
             )
             .unwrap();
@@ -225,81 +249,43 @@ mod tests {
             let _ = daemon.wait(Some(Duration::from_millis(20)));
             let _ = daemon.dispatch();
         }
-        assert_eq!(client.join().unwrap(), Some(7));
-        let calls = calls.borrow();
-        assert_eq!(calls[0].0, "HoldProfile");
-        assert_eq!(
-            calls[0].1,
-            vec![
-                Value::str("performance"),
-                Value::str("Dictation"),
-                Value::str("nova-dictation")
-            ]
-        );
-        assert_eq!(
-            calls[1],
-            ("ReleaseProfile".to_owned(), vec![Value::Uint32(7)])
-        );
-    }
-
-    // A power-profiles-daemon of the test's own in <mode>, on a private bus:
-    // the cookie a hold got, and what was asked of the daemon.
-    fn held_in(mode: &'static str) -> Option<(Option<u32>, Vec<String>)> {
-        struct Daemon {
-            mode: &'static str,
-            asked: Rc<std::cell::RefCell<Vec<String>>>,
-        }
-        impl nova_sd::Handler for Daemon {
-            fn call(
-                &mut self,
-                call: &nova_sd::Message,
-                _args: Vec<Value>,
-            ) -> nova_sd::Result<Vec<Value>> {
-                let member = call.member().unwrap_or("").to_owned();
-                let hold = member == "HoldProfile";
-                self.asked.borrow_mut().push(member);
-                Ok(if hold { vec![Value::Uint32(7)] } else { vec![] })
-            }
-            fn get(&mut self, _interface: &str, property: &str) -> Option<Value> {
-                self.asked.borrow_mut().push(format!("Get {property}"));
-                (property == "ActiveProfile").then(|| Value::str(self.mode))
-            }
-        }
-        let private = nova_sd::testing::PrivateBus::start()?;
-        let daemon = Bus::connect(&private.address).unwrap();
-        daemon.request_name(PROFILES, 0).unwrap();
-        let asked = Rc::new(std::cell::RefCell::new(Vec::new()));
-        let _object = daemon
-            .export(
-                PROFILES_PATH,
-                vec![nova_sd::Interface::new(PROFILES)
-                    .method("HoldProfile", "sss", "u")
-                    .method("ReleaseProfile", "u", "")
-                    .property("ActiveProfile", "s")],
-                Daemon {
-                    mode,
-                    asked: asked.clone(),
-                },
-            )
-            .unwrap();
-        let address = private.address.clone();
-        let client = std::thread::spawn(move || {
-            System::on(Bus::connect(&address).unwrap())
-                .unwrap()
-                .hold_performance()
-        });
-        while !client.is_finished() {
-            let _ = daemon.wait(Some(Duration::from_millis(20)));
-            let _ = daemon.dispatch();
-        }
         let cookie = client.join().unwrap();
         let asked = asked.borrow().clone();
         Some((cookie, asked))
     }
 
+    fn members(asked: &[Call]) -> Vec<&str> {
+        asked.iter().map(|(member, _)| member.as_str()).collect()
+    }
+
+    // The hold is asked for as powerprofilesctl asked for it, and given back.
+    #[test]
+    fn the_performance_profile_is_held_and_given_back() {
+        let Some((cookie, asked)) = held_in("balanced") else {
+            return;
+        };
+        assert_eq!(cookie, Some(7));
+        assert_eq!(
+            asked[1],
+            (
+                "HoldProfile".to_owned(),
+                vec![
+                    Value::str("performance"),
+                    Value::str("Dictation"),
+                    Value::str("nova-dictation")
+                ]
+            )
+        );
+        assert_eq!(
+            asked[2],
+            ("ReleaseProfile".to_owned(), vec![Value::Uint32(7)])
+        );
+    }
+
     // The power mode decides, not the chargers: power saver or balanced keep
     // the clock low, on battery or on a USB-C charger under the battery's
-    // modes (the P1's); performance, plugged in, needs no hold.
+    // modes (the P1's); performance, plugged in, needs no hold, and a daemon
+    // that does not say its mode is not asked for one either.
     #[test]
     fn the_hold_is_asked_for_by_the_mode_in_force() {
         for mode in ["power-saver", "balanced"] {
@@ -307,12 +293,18 @@ mod tests {
                 return;
             };
             assert_eq!(cookie, Some(7), "{mode}");
-            assert_eq!(asked, ["Get ActiveProfile", "HoldProfile"], "{mode}");
+            assert_eq!(
+                members(&asked),
+                ["Get ActiveProfile", "HoldProfile", "ReleaseProfile"],
+                "{mode}"
+            );
         }
-        let Some((cookie, asked)) = held_in("performance") else {
-            return;
-        };
-        assert_eq!(cookie, None);
-        assert_eq!(asked, ["Get ActiveProfile"]);
+        for mode in ["performance", ""] {
+            let Some((cookie, asked)) = held_in(mode) else {
+                return;
+            };
+            assert_eq!(cookie, None, "{mode}");
+            assert_eq!(members(&asked), ["Get ActiveProfile"], "{mode}");
+        }
     }
 }
