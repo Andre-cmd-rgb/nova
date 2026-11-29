@@ -86,12 +86,13 @@ const CORE: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
   </component>
 </components>"#;
 
-/// The computer, and the catalog made on it.
-fn made(dir: &Path) -> String {
+/// The computer: Flathub's catalog and Arch's extra as given, Arch's core
+/// gzipped, an icon, and the stand-ins.
+fn computer(dir: &Path, flathub: &str, extra: &str) {
     let active = dir.join("flatpak/appstream/flathub/x86_64/active");
-    write(&active.join("appstream.xml"), FLATHUB);
+    write(&active.join("appstream.xml"), flathub);
     let xml = dir.join("swcatalog/xml");
-    write(&xml.join("extra.xml"), EXTRA);
+    write(&xml.join("extra.xml"), extra);
     write(&xml.join("core.xml"), CORE);
     let gzip = Command::new("gzip")
         .arg(xml.join("core.xml"))
@@ -116,14 +117,22 @@ printf 'runtime/org.gnome.Platform/x86_64/51\t432.8 MB\t1.1 GB\t\n'"#,
         r#"[ "$1" = -Sl ] || exit 1
 printf 'core htop 3.4.1-1\nextra gimp 3.2.6-1\nextra plan9port 1-1 [installed]\n'"#,
     );
-    // -s 128 -o <folder>/%s.png <file>...: a PNG named after each file.
+    // -s 128 -o <folder>/%s.png <file>...: a PNG named after each file,
+    // and each file noted in made.log.
     script(
         dir,
         "vipsthumbnail",
-        r#"out=$4; shift 4
-for f in "$@"; do n=${f##*/}; echo png >"${out%/*}/${n%.*}.png"; done"#,
+        &format!(
+            r#"out=$4; shift 4
+for f in "$@"; do n=${{f##*/}}; echo "$n" >>"{}"; echo png >"${{out%/*}}/${{n%.*}}.png"; done"#,
+            dir.join("made.log").display()
+        ),
     );
-    let output = Command::new(BIN)
+}
+
+/// nova-apps-catalog --force, run on the computer.
+fn run(dir: &Path) -> std::process::Output {
+    Command::new(BIN)
         .arg("--force")
         .env_clear()
         .env(
@@ -138,7 +147,13 @@ for f in "$@"; do n=${f##*/}; echo png >"${out%/*}/${n%.*}.png"; done"#,
         .env("NOVA_APPS_SWCATALOG", dir.join("swcatalog"))
         .env("NOVA_APPS_SYNC", dir.join("sync"))
         .output()
-        .unwrap();
+        .unwrap()
+}
+
+/// The computer, and the catalog made on it.
+fn made(dir: &Path) -> String {
+    computer(dir, FLATHUB, EXTRA);
+    let output = run(dir);
     assert!(
         output.status.success(),
         "{}",
@@ -176,4 +191,44 @@ fn the_catalog_has_what_each_source_says() {
     // A package the repositories do not have is no app.
     assert!(!catalog.contains(r#""id":"gone""#), "{catalog}");
     let _ = fs::remove_dir_all(&dir);
+}
+
+/// What nova-apps-catalog says when a catalog cannot be read: it fails, and
+/// makes no catalog.
+fn refused(name: &str, flathub: &str, extra: &str, core_gz: Option<&str>) -> String {
+    let dir = scratch(name);
+    computer(&dir, flathub, extra);
+    if let Some(text) = core_gz {
+        write(&dir.join("swcatalog/xml/core.xml.gz"), text);
+    }
+    let output = run(&dir);
+    assert!(!output.status.success());
+    assert!(!dir.join("cache/catalog.json").exists());
+    let _ = fs::remove_dir_all(&dir);
+    String::from_utf8(output.stderr).unwrap()
+}
+
+// The catalogs are read side by side, each in a thread of its own; one that
+// cannot be read fails the whole, with the error it gave, Flathub's first,
+// as when they were read one after another.
+#[test]
+fn a_catalog_that_cannot_be_read_fails_the_whole_flathubs_first() {
+    let broken = "<components><component><id>cut short";
+    let flathub = refused("broken-flathub", broken, EXTRA, None);
+    assert!(
+        flathub.starts_with("nova-apps-catalog: Flathub's catalog: "),
+        "{flathub}"
+    );
+    let arch = refused("broken-arch", FLATHUB, broken, None);
+    assert!(
+        arch.starts_with("nova-apps-catalog: Arch's extra catalog: "),
+        "{arch}"
+    );
+    assert_eq!(refused("broken-both", broken, broken, None), flathub);
+    let gzip = refused("broken-gzip", FLATHUB, EXTRA, Some("not gzip"));
+    assert!(
+        gzip.starts_with("nova-apps-catalog: ")
+            && gzip.ends_with("core.xml.gz: gzip could not read it\n"),
+        "{gzip}"
+    );
 }
