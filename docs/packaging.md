@@ -93,10 +93,21 @@ To retire: once Arch ships a cmatrix with those commits, delete `packaging/cmatr
 
 ## whisper-cpp
 
-**Built from the release tag with the copy of ggml the tag carries**, the CPU its only backend, and no ffmpeg, as dictation hands the engine its samples, never a file. `nova-dictationd` opens its `libparakeet.so.1`; `parakeet-cli` stays in the package for measuring against.
+**Built from the release tag with the copy of ggml the tag carries**, with its CPU and Vulkan backends, and no ffmpeg, as dictation hands the engine its samples, never a file. `nova-dictationd` opens its `libparakeet.so.1`; `parakeet-cli` stays in the package for measuring against (`-ng` keeps it off the GPU).
 
 - **Why Nova's own:** Arch's `extra/whisper-cpp` links Arch's own `ggml`, which is updated apart from it. ggml 0.29 (2026-11-08) stops whisper.cpp 1.9.5 as it loads the model, rebuilt or not, so the `[nova]` build is the one installed, `[nova]` being first in `pacman.conf`.
-- **Every CPU generation:** Nova also runs on CPUs older than x86-64-v3, so ggml's CPU backend is built for every generation (`GGML_CPU_ALL_VARIANTS`) and the best the CPU has is loaded as it starts. Those are shared libraries, kept in `/usr/lib/whisper-cpp` and found there by `RUNPATH`, apart from Arch's ggml.
+- **Every CPU generation:** Nova also runs on CPUs older than x86-64-v3, so ggml's CPU backend is built for every generation (`GGML_CPU_ALL_VARIANTS`) and the best the CPU has is loaded as it starts: `zen4` (AVX-512 with BF16) on a Ryzen 7040 or newer, `icelake` on the P1's Tiger Lake. Those are shared libraries, kept in `/usr/lib/whisper-cpp` and found there by `RUNPATH`, apart from Arch's ggml. `nova-dictationd` loads them from that folder alone (`ggml_backend_load_all_from_path`), as ggml's own `ggml_backend_load_all` would also try every `libggml-*.so` in the current folder, a service's home. `check()` fails when the build has no `x64`, `haswell`, `icelake`, `zen4` or Vulkan backend, so that a ggml that renamed one cannot leave a computer on a slower one unnoticed.
+- **The integrated GPU hears:** ggml's Vulkan backend (`GGML_VULKAN`) is one more of those libraries, and `nova-dictationd` hears on the computer's integrated GPU where ggml's Vulkan drives one, never on a discrete GPU, which a laptop would wake for it: its unit hides NVIDIA's Vulkan driver, and of the cards ggml lists only an integrated one is taken (`src/dictation/src/engine.rs`). With none, or one that will not start, the CPU hears. Measured on the ThinkPad P1 Gen 4i's Tiger Lake-H GPU, the smallest Xe (32 EU), against its 8 cores with AVX-512, the same words each time:
+
+  | | GPU | CPU |
+  |---|---|---|
+  | one hearing of 11 s of speech, its encoder | 0.58 s | 1.05 s |
+  | one hearing of 66 s (`parakeet-cli`, the whole run) | 4.2 s, 1.7 CPU seconds | 8.0 s, 62 CPU seconds |
+  | an 11 s dictation through the daemon, its words after the key is let go | 0.8 to 1.0 s | 2.1 to 3.0 s |
+  | the daemon's every hearing of a 66 s dictation, back to back (`--hear`) | 33 s, 11 CPU seconds | 70 s, 400 CPU seconds |
+  | the model's load | 0.24 to 0.38 s | 0.12 to 0.13 s |
+
+  A stand-in compositor drawing two full-screen textures at 1920x1200, 60 times a second, on the same GPU missed no frame while it heard: its worst frame took 6.8 ms (2.3 at rest, 11.6 with the CPU hearing instead). The first load after a Mesa update compiles the shaders the model uses, 1.6 s, which Mesa's cache keeps. The cost is the library, 46 MB of the package's 67 installed.
 
 - **One release at a time:** `nova-dictationd` declares libparakeet's functions and structs as that release's `include/parakeet.h` does, and passes two of them by value. The soname is the major version only (`.so.1` for every 1.x) while `parakeet_full_params` changes between minor releases, so the daemon asks `parakeet_version()` as it opens the library and treats any release but `VERSION` in `src/dictation/src/engine.rs` as no engine (Settings and `nova dictation status` say so, the journal says which). A test ties `VERSION` to this `pkgver`.
 

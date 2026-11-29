@@ -10,7 +10,8 @@
 #
 # All of it happens on this computer: the recording is in nova-dictationd's
 # memory only, and Parakeet (whisper-cpp's libparakeet) hears it on the
-# CPU. The network is used once, by `setup`, for the model.
+# integrated GPU, or the CPU where there is none. The network is used once,
+# by `setup`, for the model.
 
 set -euo pipefail
 

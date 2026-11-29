@@ -2,7 +2,7 @@
 name = "nova-dictation"
 version = "1.0.0"
 edition = "2021"
-description = "Nova's dictation: speech to text on this computer's CPU, by NVIDIA's Parakeet, while it is said"
+description = "Nova's dictation: speech to text on this computer's integrated GPU or CPU, by NVIDIA's Parakeet, while it is said"
 license = "MIT"
 rust-version = "1.89"
 

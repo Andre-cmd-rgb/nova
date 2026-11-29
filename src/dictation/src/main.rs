@@ -1,5 +1,6 @@
-// nova-dictationd: Nova's dictation, speech to text on this computer's CPU,
-// heard while it is said (src/dictation, docs/ARCHITECTURE.md).
+// nova-dictationd: Nova's dictation, speech to text on this computer's
+// integrated GPU or its CPU, heard while it is said (src/dictation,
+// docs/ARCHITECTURE.md).
 //
 //   nova-dictationd                     serves the shell on
 //                                       $XDG_RUNTIME_DIR/nova/dictation.sock,
@@ -166,10 +167,11 @@ fn serve(socket: Option<&str>) {
     let load = Box::new(move || -> Result<Box<dyn Ear>, String> {
         let started = Instant::now();
         let engine = Engine::load(&library, &model)?;
+        let cpu = Engine::backend().unwrap_or_else(|| "no CPU backend that could be named".into());
         eprintln!(
             "nova-dictationd: the model is loaded, in {} ms, on {}",
             started.elapsed().as_millis(),
-            Engine::backend().unwrap_or_else(|| "no CPU backend that could be named".into())
+            Engine::gpu().map_or(cpu.clone(), |gpu| format!("{gpu}, beside {cpu}"))
         );
         Ok(Box::new(engine))
     });

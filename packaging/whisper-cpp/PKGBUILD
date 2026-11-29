@@ -11,22 +11,35 @@
 #
 # Nova also runs on CPUs older than x86-64-v3, so ggml's CPU backend is
 # built once for each generation and the best one the CPU can run is loaded
-# as it starts, as Arch does it. Those are shared libraries, kept to themselves in
-# /usr/lib/whisper-cpp, where Arch's ggml, if installed, does not see them.
+# as it starts, as Arch does it: zen4 (AVX-512 with BF16) on a Ryzen 7040 or
+# newer, icelake on a Tiger Lake. Those are shared libraries, kept to
+# themselves in /usr/lib/whisper-cpp, where Arch's ggml, if installed, does
+# not see them.
+#
+# ggml's Vulkan backend is built too, a library loaded the same way, which
+# nova-dictationd hears on where the computer has an integrated GPU: on a
+# ThinkPad P1 Gen 4i's Tiger Lake-H GPU, the smallest Xe (32 EU), twice as
+# fast as its 8 cores, with a thirtieth of the CPU time (docs/packaging.md).
+# Without a GPU it drives, the CPU hears.
 #
 # Dictation hands the engine its samples, never a file, so ffmpeg is not
 # needed.
 
 pkgname=whisper-cpp
 pkgver=1.9.5
-# 2: above Arch's 1.9.5-1, which Nova systems had, so that pacman moves to this.
-pkgrel=2
+# 2: above Arch's 1.9.5-1, which Nova systems had, so that pacman moves to
+# this; 3: the Vulkan backend.
+pkgrel=3
 pkgdesc="Port of OpenAI's Whisper model in C/C++, with NVIDIA's Parakeet (Nova's build)"
 arch=(x86_64)
 url='https://github.com/ggml-org/whisper.cpp'
 license=(MIT)
-depends=(glibc libgcc libgomp libstdc++)
-makedepends=(cmake)
+depends=(glibc libgcc libgomp libstdc++
+         vulkan-icd-loader) # libvulkan, for the Vulkan backend
+makedepends=(cmake
+             shaderc         # glslc, which compiles ggml's Vulkan shaders
+             spirv-headers
+             vulkan-headers)
 options=(!debug !lto)
 source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
 sha256sums=('ff1a9053feb509ff9d7729703355541ae9690073a6b1c40eb692c962e0dc1720')
@@ -46,6 +59,7 @@ build() {
     -DBUILD_SHARED_LIBS=ON
     -DGGML_BACKEND_DL=ON
     -DGGML_CPU_ALL_VARIANTS=ON
+    -DGGML_VULKAN=ON
     "-DGGML_BACKEND_DIR=$_libdir"
     "-DCMAKE_INSTALL_RPATH=$_libdir"
     -DCMAKE_BUILD_WITH_INSTALL_RPATH=ON
@@ -57,14 +71,23 @@ build() {
 check() {
   # It starts, with every library found.
   LD_LIBRARY_PATH=build/bin build/bin/parakeet-cli --help >/dev/null
+  # The backends the computers Nova is measured on load: a newer ggml that
+  # renamed or dropped one would leave them on a slower one without a word.
+  local backend
+  for backend in cpu-x64 cpu-haswell cpu-icelake cpu-zen4 vulkan; do
+    [[ -e build/bin/libggml-$backend.so ]] || {
+      error 'ggml built no %s backend' "$backend"
+      return 1
+    }
+  done
 }
 
 package() {
   install -Dm755 build/bin/parakeet-cli build/bin/whisper-cli -t "$pkgdir/usr/bin/"
-  # The libraries by their sonames, and every CPU variant.
+  # The libraries by their sonames, every CPU variant, and Vulkan's.
   install -d "$pkgdir$_libdir"
   cp -P build/bin/lib*.so.* "$pkgdir$_libdir/"
-  install -m755 build/bin/libggml-cpu-*.so -t "$pkgdir$_libdir/"
+  install -m755 build/bin/libggml-cpu-*.so build/bin/libggml-vulkan.so -t "$pkgdir$_libdir/"
   install -Dm644 "whisper.cpp-$pkgver/LICENSE" -t "$pkgdir/usr/share/licenses/$pkgname/"
 }
 

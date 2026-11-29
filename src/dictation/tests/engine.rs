@@ -28,10 +28,11 @@ macro_rules! never { ($($name:ident)*) => { $(
     #[no_mangle]
     pub extern "C" fn $name() { std::process::abort() }
 )* } }
-never!(ggml_backend_load_all parakeet_log_set parakeet_context_default_params
-    parakeet_init_from_file_with_params parakeet_free parakeet_full_default_params
-    parakeet_full parakeet_full_n_segments parakeet_full_n_tokens
-    parakeet_full_get_token_data parakeet_token_to_str);
+never!(ggml_backend_load_all_from_path ggml_backend_dev_count ggml_backend_dev_get
+    ggml_backend_dev_type ggml_backend_dev_description parakeet_log_set
+    parakeet_context_default_params parakeet_init_from_file_with_params parakeet_free
+    parakeet_full_default_params parakeet_full parakeet_full_n_segments
+    parakeet_full_n_tokens parakeet_full_get_token_data parakeet_token_to_str);
 "#;
 
 /// A scratch folder, and the engine made in it.

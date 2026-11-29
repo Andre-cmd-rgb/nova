@@ -13,6 +13,10 @@ Type=exec
 ExecStart=/usr/lib/nova/nova-dictationd
 # pw-record, by name.
 Environment=PATH=/usr/local/bin:/usr/bin
+# The model is heard on an integrated GPU (src/engine.rs), and the Vulkan
+# loader would open every card to list them: NVIDIA's driver would wake a
+# laptop's sleeping card at each dictation, so it is not loaded at all.
+Environment=VK_LOADER_DRIVERS_DISABLE=*nvidia*
 # In app.slice, where systemd-oomd may end it when memory runs short, as it
 # would an app: the next dictation starts it again.
 Slice=app.slice

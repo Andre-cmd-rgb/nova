@@ -13,11 +13,24 @@
 //!
 //! ggml, under it, is built with one CPU backend for each generation of x86
 //! CPU (libggml-cpu-*.so beside the library), and the best one this CPU can
-//! run is loaded by ggml_backend_load_all() before the model, as
-//! parakeet-cli does. Without that call there is no backend at all, and the
-//! model does not load; `Engine::backend` names the one in use, which the
-//! daemon logs, so that a generic build in place of AVX-512's (several times
-//! slower) would show.
+//! run is loaded before the model, as parakeet-cli does. Without that there
+//! is no backend at all, and the model does not load; `Engine::backend`
+//! names the one in use, which the daemon logs, so that a generic build in
+//! place of AVX-512's (several times slower) would show. They are loaded
+//! from the library's own folder alone (ggml_backend_load_all_from_path):
+//! ggml_backend_load_all() also tries every libggml-*.so in the program's
+//! folder and in the current one, which for a user's service is the home,
+//! and runs the code of each to ask it how well it would do.
+//!
+//! The same call loads ggml's Vulkan backend, and the model is heard on the
+//! computer's integrated GPU where it has one: on a ThinkPad P1 Gen 4i's
+//! smallest Xe (Tiger Lake-H, 32 EU) a hearing of 66 s of speech took 4.2 s
+//! there and 8.0 s on its 8 cores, the same words, with 1.7 CPU seconds
+//! instead of 62, and a compositor's frames on the same GPU missed none
+//! (packaging.md, whisper-cpp). Never a discrete GPU, which would be woken
+//! for it on a laptop: the unit hides NVIDIA's Vulkan driver from the
+//! daemon, and of the cards ggml finds only an integrated one is used. With
+//! none, or one that ggml's Vulkan cannot drive, the CPU hears.
 
 use std::ffi::{c_char, c_int, c_void, CStr, CString};
 use std::path::Path;
@@ -111,9 +124,33 @@ const SAMPLING_GREEDY: c_int = 0;
 const GGML_LOG_LEVEL_WARN: c_int = 3;
 const GGML_LOG_LEVEL_CONT: c_int = 5;
 
+/// enum ggml_backend_dev_type (ggml-backend.h): a GPU with memory of its
+/// own, and one that shares the computer's.
+const DEVICE_GPU: c_int = 1;
+const DEVICE_IGPU: c_int = 2;
+
+/// Of ggml's devices, by their types in ggml's order, the integrated GPU's
+/// number as parakeet_context_params.gpu_device counts: among the GPUs of
+/// both kinds, as parakeet_backend_init_gpu() goes through them. None where
+/// there is no integrated GPU.
+pub fn integrated_gpu(types: &[c_int]) -> Option<c_int> {
+    types
+        .iter()
+        .filter(|&&t| t == DEVICE_GPU || t == DEVICE_IGPU)
+        .position(|&t| t == DEVICE_IGPU)
+        .and_then(|n| c_int::try_from(n).ok())
+}
+
 /// The functions of libparakeet (and of the ggml it brings) this uses.
 struct Library {
-    backend_load_all: unsafe extern "C" fn(),
+    backend_load_all_from_path: unsafe extern "C" fn(*const c_char),
+    dev_count: unsafe extern "C" fn() -> usize,
+    dev_get: unsafe extern "C" fn(usize) -> *mut c_void,
+    dev_type: unsafe extern "C" fn(*mut c_void) -> c_int,
+    dev_description: unsafe extern "C" fn(*mut c_void) -> *const c_char,
+    /// The integrated GPU the model is heard on, once the backends are
+    /// loaded: its gpu_device and its name.
+    gpu: Option<(c_int, String)>,
     log_set: unsafe extern "C" fn(Option<LogCallback>, *mut c_void),
     context_default_params: unsafe extern "C" fn() -> ContextParams,
     init_from_file: unsafe extern "C" fn(*const c_char, ContextParams) -> *mut c_void,
@@ -197,7 +234,11 @@ impl Library {
             ));
         }
         Ok(Library {
-            backend_load_all: symbol!("ggml_backend_load_all"),
+            backend_load_all_from_path: symbol!("ggml_backend_load_all_from_path"),
+            dev_count: symbol!("ggml_backend_dev_count"),
+            dev_get: symbol!("ggml_backend_dev_get"),
+            dev_type: symbol!("ggml_backend_dev_type"),
+            dev_description: symbol!("ggml_backend_dev_description"),
             log_set: symbol!("parakeet_log_set"),
             context_default_params: symbol!("parakeet_context_default_params"),
             init_from_file: symbol!("parakeet_init_from_file_with_params"),
@@ -208,7 +249,35 @@ impl Library {
             n_tokens: symbol!("parakeet_full_n_tokens"),
             token_data: symbol!("parakeet_full_get_token_data"),
             token_to_str: symbol!("parakeet_token_to_str"),
+            gpu: None,
         })
+    }
+
+    /// The integrated GPU among the devices the backends found, if any.
+    fn integrated(&self) -> Option<(c_int, String)> {
+        // SAFETY: ggml's device list, read after the backends are loaded;
+        // each device a valid one of it.
+        let devices: Vec<*mut c_void> = (0..unsafe { (self.dev_count)() })
+            .map(|i| unsafe { (self.dev_get)(i) })
+            .collect();
+        // SAFETY: as above.
+        let types: Vec<c_int> = devices
+            .iter()
+            .map(|&d| unsafe { (self.dev_type)(d) })
+            .collect();
+        let number = integrated_gpu(&types)?;
+        let device = devices[types.iter().position(|&t| t == DEVICE_IGPU)?];
+        // SAFETY: a valid device; its description, if any, NUL-terminated.
+        let name = unsafe { (self.dev_description)(device) };
+        let name = if name.is_null() {
+            "an integrated GPU".to_owned()
+        } else {
+            // SAFETY: as above.
+            unsafe { CStr::from_ptr(name) }
+                .to_string_lossy()
+                .into_owned()
+        };
+        Some((number, name))
     }
 }
 
@@ -258,16 +327,22 @@ unsafe impl Send for Engine {}
 
 static OPENED: OnceLock<Result<Library, String>> = OnceLock::new();
 
-/// The library, opened and its CPU backend loaded once a process.
+/// The library, opened and its backends loaded once a process.
 fn library(path: &str) -> Result<&'static Library, String> {
     let opened = OPENED.get_or_init(|| {
-        Library::open(path).inspect(|lib| {
+        let folder = Path::new(path).parent().unwrap_or(Path::new("."));
+        let folder = CString::new(folder.as_os_str().as_encoded_bytes())
+            .map_err(|_| "a library path with a NUL".to_owned())?;
+        Library::open(path).map(|mut lib| {
             // SAFETY: a valid callback, for the life of the process; then
-            // the backends, from the library's own directory.
+            // the backends, from the library's own folder, a NUL-terminated
+            // path.
             unsafe {
                 (lib.log_set)(Some(log), std::ptr::null_mut());
-                (lib.backend_load_all)();
+                (lib.backend_load_all_from_path)(folder.as_ptr());
             }
+            lib.gpu = lib.integrated();
+            lib
         })
     });
     opened.as_ref().map_err(Clone::clone)
@@ -280,14 +355,17 @@ unsafe extern "C" fn stop_asked(data: *mut c_void) -> bool {
 
 impl Engine {
     /// Loads <model> with the library at <library> (LIBRARY, but for tests),
-    /// on the CPU.
+    /// on the integrated GPU where there is one, else on the CPU.
     pub fn load(library_path: &str, model: &Path) -> Result<Engine, String> {
         let lib = library(library_path)?;
         let path = CString::new(model.as_os_str().as_encoded_bytes())
             .map_err(|_| "a model path with a NUL".to_owned())?;
         // SAFETY: plain values returned by the library.
         let mut params = unsafe { (lib.context_default_params)() };
-        params.use_gpu = false;
+        // A GPU that will not start leaves the model on the CPU, and
+        // libparakeet's error in the journal.
+        params.use_gpu = lib.gpu.is_some();
+        params.gpu_device = lib.gpu.as_ref().map_or(0, |(number, _)| *number);
         // SAFETY: a NUL-terminated path and the library's own parameters.
         let ctx = unsafe { (lib.init_from_file)(path.as_ptr(), params) };
         if ctx.is_null() {
@@ -354,6 +432,18 @@ impl Engine {
             .find(|name| name.starts_with("libggml-cpu-") && name.ends_with(".so"))
             .map(str::to_owned)
     }
+
+    /// The integrated GPU the model is heard on, by its name; None on the
+    /// CPU alone.
+    pub fn gpu() -> Option<String> {
+        OPENED
+            .get()?
+            .as_ref()
+            .ok()?
+            .gpu
+            .as_ref()
+            .map(|(_, name)| name.clone())
+    }
 }
 
 impl Drop for Engine {
@@ -382,6 +472,21 @@ mod tests {
         ] {
             assert!(!known(other), "{other}");
         }
+    }
+
+    // ggml's devices in its order: the CPU, then Vulkan's GPUs as the loader
+    // lists them. gpu_device counts the GPUs of both kinds.
+    #[test]
+    fn only_an_integrated_gpu_is_chosen() {
+        let (cpu, gpu, igpu, accel) = (0, DEVICE_GPU, DEVICE_IGPU, 3);
+        assert_eq!(integrated_gpu(&[cpu, igpu]), Some(0));
+        // A hybrid laptop: an AMD card beside the Intel or AMD one.
+        assert_eq!(integrated_gpu(&[cpu, gpu, igpu]), Some(1));
+        assert_eq!(integrated_gpu(&[igpu, accel, gpu, cpu]), Some(0));
+        // A desktop's card alone, or no GPU at all: the CPU.
+        assert_eq!(integrated_gpu(&[cpu, gpu]), None);
+        assert_eq!(integrated_gpu(&[cpu, accel]), None);
+        assert_eq!(integrated_gpu(&[]), None);
     }
 
     // The package and the layouts here move together, or the test fails.
