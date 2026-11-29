@@ -185,8 +185,20 @@ doctor() { "$REPO_ROOT/src/cli/bin/nova-doctor" "$@"; }
     -Qk) echo "nova: 1200 total files, 0 missing files" ;; esac'
   run doctor
   [[ $output != *"NVIDIA's driver was updated"* && $output == *"ok    the running kernel and its drivers"* ]]
+  # A module file with no version in it (one on its way in or out) says
+  # nothing of an update.
+  : >"$NOVA_NVIDIA_VERSION_FILE"
+  run doctor
+  [[ $output != *"NVIDIA's driver was updated"* && $output == *"ok    the running kernel and its drivers"* ]]
   # nova update says it from the same helper.
   grep -qx '  "${0%/\*}/nova-system-restart-needed" 2>/dev/null' "$REPO_ROOT/src/cli/bin/nova-update-apply"
+}
+
+@test "a restart helper that fails is said as itself, not as uname" {
+  printf '#!/bin/bash\nexit 5\n' >"$SCRATCH/bin/nova-system-restart-needed"
+  run doctor
+  [[ $output == *"warn  could not tell whether this boot runs what is installed"*"(exit 5)"* ]]
+  [[ $output != *"uname -r says why"* ]]
 }
 
 @test "a lock without its PAM service fails" {

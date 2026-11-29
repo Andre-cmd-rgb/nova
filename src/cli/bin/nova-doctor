@@ -170,7 +170,8 @@ check_kernel() {
       report warn "NVIDIA's driver was updated since this boot" \
         "Restart to use it; until then, apps on the NVIDIA card may not start." ;;
     0:*) report warn "${reason,} since this boot" "Restart to use what is installed." ;;
-    *) report warn "could not read which kernel is running" "uname -r says why." ;;
+    2:*) report warn "could not read which kernel is running" "uname -r says why." ;;
+    *) report warn "could not tell whether this boot runs what is installed" "nova-system-restart-needed failed (exit $status)." ;;
   esac
 }
 

@@ -41,7 +41,9 @@ if [[ -r $loaded_file ]] && installed=$(pacman -Q nvidia-utils 2>/dev/null); the
   installed=${installed#* }
   installed=${installed#*:}
   installed=${installed%-*}
-  if [[ $loaded != "$installed" ]]; then
+  # An empty file (a module on its way in or out) says no version: nothing
+  # to say, rather than an update that was not.
+  if [[ -n $loaded && $loaded != "$installed" ]]; then
     echo "The NVIDIA driver was updated"
     exit 0
   fi
