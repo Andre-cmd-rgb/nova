@@ -81,15 +81,9 @@ source_of() {
 }
 
 setup_file() {
-  local target=$BATS_FILE_TMPDIR/target name targets file
+  local file
   export ROOT=$BATS_FILE_TMPDIR/root
-  mkdir -p "$target/release"
-  for name in $(grep -ohE 'target\)/release/[A-Za-z0-9_.-]+' "$REPO_ROOT"/Makefile "$REPO_ROOT"/*/install.mk "$REPO_ROOT"/*/*/install.mk | sed 's|.*/||' | sort -u); do
-    printf '#!/bin/sh\n' >"$target/release/$name"
-  done
-  targets=$(make -s -C "$REPO_ROOT" --eval='print-%: ; @echo $($*)' print-INSTALL_TARGETS)
-  # shellcheck disable=SC2046 # the targets, a word each
-  make -s -C "$REPO_ROOT" DESTDIR="$ROOT" CARGO_TARGET_DIR="$target" $(tr ' ' '\n' <<<"$targets" | grep -vxE 'install-cursor(-tools)?') >/dev/null
+  install_tree "$ROOT"
   while IFS= read -r file; do
     [[ -f $REPO_ROOT/$file ]] && printf '%s %s\n' "$(sha1sum <"$REPO_ROOT/$file" | cut -d' ' -f1)" "$file"
   done < <(git -C "$REPO_ROOT" ls-files src data installer) >"$BATS_FILE_TMPDIR/sums"

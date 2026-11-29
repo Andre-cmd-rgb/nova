@@ -26,6 +26,20 @@ unset XDG_STATE_HOME XDG_CONFIG_HOME XDG_DATA_HOME XDG_CACHE_HOME
 export DBUS_SESSION_BUS_ADDRESS=unix:path=/nonexistent/nova-test-session-bus
 unset WAYLAND_DISPLAY DISPLAY HYPRLAND_INSTANCE_SIGNATURE
 
+# The tree as `make install` lays it out, under <root>, for the tests that
+# read it whole (from setup_file): the Rust programs as stand-ins, a line of
+# sh each, and the cursor, which needs xcursorgen, left out.
+install_tree() { # root
+  local target=$BATS_FILE_TMPDIR/target name targets
+  mkdir -p "$target/release"
+  for name in $(grep -ohE 'target\)/release/[A-Za-z0-9_.-]+' "$REPO_ROOT"/Makefile "$REPO_ROOT"/*/install.mk "$REPO_ROOT"/*/*/install.mk | sed 's|.*/||' | sort -u); do
+    printf '#!/bin/sh\n' >"$target/release/$name"
+  done
+  targets=$(make -s -C "$REPO_ROOT" --eval='print-%: ; @echo $($*)' print-INSTALL_TARGETS)
+  # shellcheck disable=SC2046 # the targets, a word each
+  make -s -C "$REPO_ROOT" DESTDIR="$1" CARGO_TARGET_DIR="$target" $(tr ' ' '\n' <<<"$targets" | grep -vxE 'install-cursor(-tools)?') >/dev/null
+}
+
 # Every test gets its own scratch directory, removed afterwards, with its own
 # runtime directory in it.
 setup_scratch() {
