@@ -155,7 +155,7 @@ root_programs() {
   [ "${#empty[@]}" -eq 0 ] || { printf 'finds nothing: %s\n' "${empty[@]}"; false; }
   # The two a drop-in and PAM start, which a look at the units alone missed.
   root_programs | grep -qx /usr/lib/nova/nova-memory-reserve
-  root_programs | grep -qx /usr/lib/nova/bin/nova-hw-laptop-open
+  root_programs | grep -qx /usr/lib/nova/bin/nova-fingerprint-allowed
 }
 
 # mkinitcpio reads its install hooks as bash, as root, inside its own run:

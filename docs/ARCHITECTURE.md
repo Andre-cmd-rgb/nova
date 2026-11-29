@@ -147,7 +147,7 @@ How files reach a system:
    - It opens the welcome while the account has the marker its skel gave it (`welcome-pending`), which the welcome takes away as it closes.
    - A greeter login does the same through the guard: the greeter's PAM stack has already unlocked the keyring.
    - Fingerprint unlock is offered only once `unlocked-once` exists.
-   - polkit's prompts and sudo take a finger from the start: neither needs the password for the keyring. Nova's `/etc/pam.d/polkit-1` shadows polkit's own, and `/etc/sudoers.d/20-nova-pam` points sudo at `nova-sudo`; both put `pam_fprintd` ahead of the stack they wrap, and skip it while the lid is shut.
+   - polkit's prompts and sudo take a finger from the start: neither needs the password for the keyring. Nova's `/etc/pam.d/polkit-1` shadows polkit's own, and `/etc/sudoers.d/20-nova-pam` points sudo at `nova-sudo`; both put `pam_fprintd` ahead of the stack they wrap, and skip it while the lid is shut or a session is locked (`nova-fingerprint-allowed`): fprintd lends the reader to one program at a time, so a sudo in the background would otherwise take the touch meant for the lock screen.
 8. **Removable drives mount only in an unlocked session.**
    - Mounting one has the kernel read its file system, so a drive plugged into a locked computer waits.
    - The lock service runs `nova-automount on` after the first unlock and `off` whenever it locks.

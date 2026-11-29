@@ -1,0 +1,38 @@
+#!/bin/bash
+
+# nova:summary=Returns true when a finger may answer sudo's or polkit's prompt: the lid is open and no session is locked
+# nova:hidden=true
+#
+# PAM runs this as root (pam_exec), on the line before pam_fprintd in the
+# stacks of sudo and polkit (/etc/pam.d/nova-sudo, /etc/pam.d/polkit-1). A no
+# skips the reader, and the prompt takes the password alone.
+#
+# No while the lid is shut: the reader is out of reach (nova-hw-laptop-open).
+#
+# No while a session is locked. fprintd lends the reader to one program at a
+# time, and under the lock a touch is meant for the lock. A program of the
+# account running sudo or pkexec in the background would otherwise take the
+# reader from the lock screen, and the next touch "to unlock" would answer
+# that program's prompt, as root, with nothing on the screen to say so. A
+# session is locked from the moment the shell's lock holds the screen until
+# it opens again (logind's LockedHint, which plugins/lock/LockedHint.qml
+# sets); the lock's own stack, nova-lock-fingerprint, does not ask this.
+#
+# No when logind cannot be asked: the password is always there.
+
+set -euo pipefail
+
+# As root, no NOVA_ variable is read, here or by what this runs: they are
+# test seams (tests/unit/tools/installed-tree.bats).
+if ((EUID == 0)); then for seam in $(compgen -e -X '!NOVA_*'); do unset "$seam"; done; fi
+
+"${0%/*}/nova-hw-laptop-open" || exit 1
+
+loginctl=${NOVA_LOGINCTL:-/usr/bin/loginctl}
+sessions=$("$loginctl" list-sessions --no-legend 2>/dev/null) || exit 1
+while read -r id _; do
+  [[ $id =~ ^[A-Za-z0-9]+$ ]] || continue
+  # A session that ended since the listing has nothing to say.
+  [[ $("$loginctl" show-session "$id" -p LockedHint --value 2>/dev/null) != yes ]] || exit 1
+done <<<"$sessions"
+exit 0
