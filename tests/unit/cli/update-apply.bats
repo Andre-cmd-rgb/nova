@@ -647,6 +647,26 @@ pacman -Qlq" ]
   [ -e "$NOVA_ROOT/usr/share/licenses/openssl/LICENSE" ]
 }
 
+@test "a try at a move back that stopped takes out what only the newer release had, as the first would have" {
+  prepare_move_back 0
+  # The first try stops partway, the older release's lists in place.
+  sed -i '/^case/a\  -Suu*) [[ -e $SCRATCH/second ]] || { mkdir -p "$NOVA_ROOT/var/lib/pacman/local/bash-5.3-1"; exit 1; } ;;' "$SCRATCH/bin/pacman"
+  run run_update --allow-downgrade
+  [ "$status" -eq 1 ]
+  [[ $output == *"pacman stopped with only part of v1.1.0 in"* ]]
+  # Against the older lists, what only the newer release had is no
+  # repository's either.
+  sed -i '/^  -Qqm)/s/chrome-helper ;;/chrome-helper openssl-3 ;;/' "$SCRATCH/bin/pacman"
+  grep -q 'chrome-helper openssl-3 ;;$' "$SCRATCH/bin/pacman"
+  : >"$SCRATCH/second"
+  rm "$SCRATCH/calls"
+  run run_update --allow-downgrade
+  [ "$status" -eq 0 ]
+  [[ $output == *"The older release has no openssl-3: taken out with the move"* ]]
+  fails grep -qx 'pacman -Qqm' "$SCRATCH/calls"
+  grep -qx 'pacman -R --dbonly --noconfirm openssl-3' "$SCRATCH/calls"
+}
+
 @test "one that something installed still needs stays, files and all, and the update goes on" {
   prepare_move_back 1
   run run_update --allow-downgrade

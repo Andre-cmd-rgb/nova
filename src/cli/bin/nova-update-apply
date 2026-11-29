@@ -1178,14 +1178,25 @@ main() {
   # middle of it, it ends at the package it is at, and the update stays
   # unfinished (stopped_partway).
   trap '' INT
-  # Read before the pins change: what no repository has already (the apps
-  # built here, say) is not the move's to take out.
-  local -a foreign=()
-  (( ! downgrade )) || mapfile -t foreign < <(pacman -Qqm 2> /dev/null || true)
   # And which nova is in, to tell a move back (moved_back).
   local nova_before
   nova_before=$(nova_installed) || nova_before=''
   backup_config
+  # Read before the pins change: what no repository has already (the apps
+  # built here, say) is not the move's to take out. Kept in the record for
+  # a later try, which finds the older release's lists in place, where what
+  # only the newer one had looks like no repository's too ("-" for none).
+  local -a foreign=()
+  if (( downgrade )); then
+    local kept_foreign
+    kept_foreign=$(record_value foreign)
+    if [[ -n $kept_foreign ]]; then
+      [[ $kept_foreign == - ]] || read -ra foreign <<< "$kept_foreign"
+    else
+      mapfile -t foreign < <(pacman -Qqm 2> /dev/null || true)
+      record_set foreign "${foreign[*]:--}"
+    fi
+  fi
   local -a began=() redo=() cut=()
   mapfile -t began < <(began_packages)
   (( ! retrying )) || mapfile -t cut < <(cut_short)
