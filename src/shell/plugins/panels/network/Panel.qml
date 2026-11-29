@@ -17,9 +17,11 @@ import "../../../Commons/Wifi.js" as Wifi
 // does `nova-shell nova.network toggleNetwork`.
 //
 // NetworkManager is read, and Wi-Fi acted on, through Quickshell.Networking
-// (<networking>, which a test gives a stand-in of its own). The keys and the
-// pointer move one cursor, from the Wi-Fi switch at the top down to the
-// networks and Settings. The networks' rows, and what they say,
+// (<networking>, which a test gives a stand-in of its own). A WPA
+// Enterprise network is joined through nmcli (Model.ENTERPRISE_SCRIPT), its
+// server checked first; when that check fails, the prompt says so and
+// offers to join without it. The keys and the pointer move one cursor,
+// from the Wi-Fi switch at the top down to the networks and Settings. The networks' rows, and what they say,
 // are Commons/Wifi.js's, which Settings' Wi-Fi page reads too.
 //
 // Ui.Panel rather than Panel: qmllint cannot see qs.Ui, takes a bare Panel
@@ -104,17 +106,20 @@ Ui.Panel {
     WifiClientFailed: ConnectionFailReason.WifiClientFailed
   })
 
-  // One thing done to a network at a time, { ssid, verb }: a connect,
-  // disconnect or forget, which its row shows while it runs. A failure,
-  // { ssid, why }, shows on its row until the next action.
+  // One thing done to a network at a time, { ssid, verb, scripted }: a
+  // connect, disconnect or forget, which its row shows while it runs;
+  // `scripted` for an enterprise join, which its script's end tells
+  // (enterpriseEnded). A failure, { ssid, why, unconfirmed }, shows on its
+  // row until the next action; `unconfirmed` when the network's server
+  // could not be confirmed, and the prompt offers to join without the check.
   property var doing: null
   property var failure: null
   readonly property bool busy: doing !== null
 
-  function act(verb, ssid, run) {
+  function act(verb, ssid, run, scripted) {
     var target = named(ssid)
     if (busy || !target) return
-    doing = { ssid: target.name || "", verb: verb }
+    doing = { ssid: target.name || "", verb: verb, scripted: !!scripted }
     failure = null
     run(target)
     patience.restart()
@@ -135,6 +140,12 @@ Ui.Panel {
 
   function fail(n, reason) {
     if (!n || !busy || doing.ssid !== (n.name || "")) return
+    // An enterprise join's script knows more once it ends (Model.UNCONFIRMED):
+    // NetworkManager's reason waits for it.
+    if (doing.scripted) {
+      doing.reason = reason
+      return
+    }
     patience.stop()
     failure = { ssid: doing.ssid, why: Wifi.failureText(reason, locked(n.security), reasons) }
     doing = null
@@ -155,7 +166,8 @@ Ui.Panel {
   }
 
   // Enter or the tick in a row's prompt: the passphrase, and for WPA
-  // Enterprise the identity with it.
+  // Enterprise the identity with it, the server checked unless the user
+  // chose otherwise in this prompt (joinUnchecked).
   function send(ssid, eap) {
     if (busy || ask.passphrase.length === 0) return
     var secret = ask.passphrase
@@ -163,26 +175,50 @@ Ui.Panel {
     if (!eap) {
       act("connect", ssid, function(n) { n.connectWithPsk(secret) })
     } else if (who.length > 0) {
+      var checks = Model.serverChecks(who, !ask.unchecked)
       act("connect", ssid, function() {
+        enterprise.ssid = ssid
         enterprise.secret = secret
-        enterprise.command = ["bash", "-c", Model.ENTERPRISE_SCRIPT, "nmcli-eap", ssid, who]
+        enterprise.command = ["bash", "-c", Model.ENTERPRISE_SCRIPT, "nmcli-eap", ssid, who].concat(checks)
         enterprise.running = true
-      })
+      }, true)
     }
   }
 
+  // The prompt's one choice once the server could not be confirmed: the
+  // same identity and password once more, the server left unchecked, as
+  // every try after it from this prompt is.
+  function joinUnchecked(ssid) {
+    ask.unchecked = true
+    send(ssid, true)
+  }
+
+  // The end of an enterprise join's script, with its code. Joined, the
+  // network's own news settles the action; failed, the row says why
+  // (Model.enterpriseFailure), and the prompt stays open with what was typed.
+  function enterpriseEnded(ssid, code) {
+    if (!busy || !doing.scripted || doing.ssid !== ssid || code === 0) return
+    patience.stop()
+    failure = { ssid: ssid, why: Model.enterpriseFailure(code, doing.reason, reasons), unconfirmed: code === Model.UNCONFIRMED }
+    doing = null
+    refresh()
+  }
+
   // The row asking for a passphrase, open through scans, and what has been
-  // typed into it.
+  // typed into it; `unchecked` once the user chose there to join without
+  // checking the server.
   QtObject {
     id: ask
     property string ssid: ""
     property string passphrase: ""
     property string identity: ""
+    property bool unchecked: false
 
     function open(name) {
       if (ssid !== name) {
         passphrase = ""
         identity = ""
+        unchecked = false
       }
       ssid = name
     }
@@ -191,6 +227,7 @@ Ui.Panel {
       ssid = ""
       passphrase = ""
       identity = ""
+      unchecked = false
     }
 
     // Put away, it hands the keys back to the panel.
@@ -372,15 +409,18 @@ Ui.Panel {
 
   // ---- what runs -----------------------------------------------------------
 
-  // The WPA Enterprise join (Model.ENTERPRISE_SCRIPT), the password on stdin.
+  // The WPA Enterprise join (Model.ENTERPRISE_SCRIPT), the password on
+  // stdin; its code says how it went.
   Process {
     id: enterprise
+    property string ssid: ""
     property string secret: ""
     stdinEnabled: true
     onStarted: {
       write(secret + "\n")
       secret = ""
     }
+    onExited: function(exitCode) { network.enterpriseEnded(ssid, exitCode) }
   }
 
   Timer {
@@ -606,6 +646,9 @@ Ui.Panel {
     readonly property bool acting: job !== null
     readonly property bool failed: fault !== null
     readonly property bool asking: ask.ssid !== "" && ask.ssid === ssid
+    // The server could not be confirmed, and the prompt still has what was
+    // typed: it offers to join without the check.
+    readonly property bool offering: asking && failed && !!fault.unconfirmed && ask.passphrase.length > 0 && ask.identity.length > 0
 
     readonly property string activity: {
       if (!row || asking) return ""
@@ -759,10 +802,12 @@ Ui.Panel {
       }
     }
 
-    // A failure shows in the prompt for two seconds, then it asks again.
+    // A failure shows in the prompt for two seconds, then it asks again;
+    // the offer to join without the check stays until it is taken or put
+    // away.
     Timer {
       interval: 2000
-      running: item.failed && item.asking
+      running: item.failed && item.asking && !item.offering
       onTriggered: {
         network.failure = null
         secretField.forceActiveFocus()
@@ -770,7 +815,8 @@ Ui.Panel {
     }
 
     // The passphrase, and for WPA Enterprise the identity above it: Enter or
-    // the tick joins, Escape puts it away.
+    // the tick joins, Escape puts it away. A server that could not be
+    // confirmed: why, and the one way on, under it.
     Item {
       id: form
       anchors {
@@ -783,6 +829,7 @@ Ui.Panel {
       }
       visible: item.asking
       implicitHeight: (identityField.visible ? identityField.implicitHeight + Style.space(4) : 0) + secretField.implicitHeight + Style.spacing.rowGap
+        + (offer.visible ? offer.implicitHeight + Style.space(6) : 0)
       height: implicitHeight
 
       Field {
@@ -819,9 +866,16 @@ Ui.Panel {
       }
 
       // While the join runs, and for two seconds after it fails, with why: a
-      // wrong passphrase, or a network lost, refused or gone quiet.
+      // wrong passphrase, a server not confirmed, or a network lost, refused
+      // or gone quiet. In the middle of where the passphrase was.
       BorderSurface {
-        anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter }
+        id: news
+        anchors {
+          left: parent.left
+          right: parent.right
+          top: parent.top
+          topMargin: (secretField.implicitHeight + Style.spacing.rowGap - height) / 2
+        }
         height: Style.spacing.controlHeight
         visible: item.acting || item.failed
         color: Style.normalFillFor(network.ink)
@@ -836,6 +890,23 @@ Ui.Panel {
           color: item.failed ? network.urgent : network.ink
           font.pixelSize: Style.font.bodySmall
         }
+      }
+
+      // The server could not be confirmed: one more try without the check,
+      // with what was typed. Return takes it, Escape puts the prompt away.
+      Button {
+        id: offer
+        anchors { right: parent.right; top: news.bottom; topMargin: Style.space(6) }
+        visible: item.offering
+        text: "Join Without Checking"
+        bordered: true
+        tabStop: true
+        foreground: network.ink
+        fontFamily: network.typeface
+        fontSize: Style.font.bodySmall
+        onClicked: if (item.row) network.joinUnchecked(item.ssid)
+        onVisibleChanged: if (visible) Qt.callLater(forceActiveFocus)
+        Keys.onEscapePressed: ask.drop()
       }
 
       // 22 px, under the lock above it.

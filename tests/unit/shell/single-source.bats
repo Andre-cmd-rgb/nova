@@ -132,6 +132,20 @@ upower_percent_readers() {
   [ "$output" = "" ]
 }
 
+@test "a WPA Enterprise profile is made by the network panel's Model.js alone" {
+  # Its server is checked there before the password goes to it
+  # (Model.serverChecks). A second place making such a profile of its own
+  # (Settings' Wi-Fi page joining one, say) would have to check it as well:
+  # the first such profile had no check, and gave the password's exchange to
+  # any radio with the network's name. Settings sends enterprise networks to
+  # the bar's Wi-Fi menu instead.
+  run code_holders '802-1x\.|wpa-eap' plugins/panels/network/Model.js
+  [ "$status" -eq 0 ]
+  [ "$output" = "" ]
+  run grep -rlE -- '802-1x\.|wpa-eap' "$REPO_ROOT/src" "$REPO_ROOT/data" "$REPO_ROOT/installer"
+  [ "$output" = "$shell/plugins/panels/network/Model.js" ]
+}
+
 @test "how long the computer waits before the screensaver and the lock is Commons/IdleTimes.js's alone" {
   # A default of its own (180 s, 300 s) beside one of the two: the idle
   # service read idle.lock its own way, and a null there never locked while

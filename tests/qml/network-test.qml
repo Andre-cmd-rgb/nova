@@ -3,7 +3,9 @@ import Quickshell
 import "plugins/panels/network/Model.js" as Model
 
 // The network panel's own rules: the bar's glyph, the header's words, the
-// headings over the rows, and the keys' cursor. The rows themselves are
+// headings over the rows, how an enterprise network's server is checked and
+// what its failed join says (network-enterprise-test.qml joins one), and
+// the keys' cursor. The rows themselves are
 // Commons/Wifi.js's (wifi-test.qml).
 ShellRoot {
   function check(ok, what) {
@@ -25,7 +27,14 @@ ShellRoot {
     check(same([0, 1, 2, 3, 9].map(i => Model.rowHeading([{ known: true }, { known: true }, { known: false }, { known: false }], i)), ["KNOWN NETWORKS","","OTHER NETWORKS","",""]), "headings over the known and the rest")
     check(same([0, 1].map(i => Model.rowHeading([{ known: false }, { known: false }], i)), ["OTHER NETWORKS",""]), "with none known")
     check(same([Model.canForget({ known: true, connected: false }), Model.canForget({ known: true, connected: true }), Model.canForget({ known: false }), Model.canForget(null)], [true,false,false,false]), "what can be forgotten")
-    check(same(Model.ENTERPRISE_SCRIPT, "u=$(uuidgen); IFS= read -r pw; nmcli connection add type wifi con-name \"$1\" ssid \"$1\" connection.uuid \"$u\" wifi-sec.key-mgmt wpa-eap 802-1x.eap peap 802-1x.phase2-auth mschapv2 802-1x.identity \"$2\" 802-1x.auth-timeout 8 >/dev/null && printf 'set 802-1x.password %s\\nsave\\nquit\\n' \"$pw\" | nmcli connection edit uuid \"$u\" >/dev/null && nmcli connection up uuid \"$u\" || { nmcli connection delete uuid \"$u\" >/dev/null 2>&1; false; }"), "the enterprise script")
+    check(same(["ana@Uni.it", " ana@uni.it ", "ana@b@radius.uni.it", "ana", "UNI\\ana", "ana@", "ana@localhost", "ana@uni.it.", "ana@-uni.it", "ana@uni..it", "", null].map(Model.realm), ["uni.it","uni.it","radius.uni.it","","","","","","","","",""]), "an identity's realm: a domain name after its last @, or none")
+    check(same(Model.serverChecks("ana@Uni.it", true), ["802-1x.system-ca-certs","yes","802-1x.domain-suffix-match","uni.it"]), "the server checked: the system's trust and the realm's domain")
+    check(same(Model.serverChecks("ana", true), ["802-1x.system-ca-certs","yes"]), "with no realm, the system's trust alone")
+    check(same(Model.serverChecks("ana@uni.it", false), []), "joined without the check: none")
+    const reasons = { NoSecrets: 1, WifiAuthTimeout: 2, WifiNetworkLost: 3, WifiClientDisconnected: 4, WifiClientFailed: 5 }
+    check(same([[Model.UNCONFIRMED, 1], [Model.UNCONFIRMED, undefined], [Model.REFUSED, 1], [1, 1], [1, 3], [1, undefined]].map(([code, reason]) => Model.enterpriseFailure(code, reason, reasons)), [Model.UNCONFIRMED_TEXT, Model.UNCONFIRMED_TEXT, "Wrong password", "Passphrase required", "Network lost", "Failed to connect"]), "an enterprise join's failure: its script's word over NetworkManager's reason")
+    check(Model.UNCONFIRMED !== Model.REFUSED && [0, 1, 2, 126, 127].every(code => code !== Model.UNCONFIRMED && code !== Model.REFUSED), "the script's codes are its own, not bash's or a plain failure's")
+    check(Model.ENTERPRISE_SCRIPT.indexOf("undefined") < 0 && Model.ENTERPRISE_SCRIPT.indexOf("exit " + Model.UNCONFIRMED + " ") >= 0 && Model.ENTERPRISE_SCRIPT.indexOf("exit " + Model.REFUSED + " ") >= 0, "the script ends in those codes")
 
     check(same([Model.beyond("radio", 1, { rows: true }), Model.beyond("radio", 1, { rows: false }), Model.beyond("rows", -1, { radio: true }), Model.beyond("rows", -1, { radio: false }), Model.beyond("radio", -1, { rows: true }), Model.beyond("rows", 1, { radio: true })], ["rows","radio","radio","rows","radio","rows"]), "the cursor's stops: the switch above the networks")
 

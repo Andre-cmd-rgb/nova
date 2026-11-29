@@ -1,0 +1,15 @@
+#!/bin/sh
+# nmcli as the network panel's enterprise join asks it
+# (Model.ENTERPRISE_SCRIPT): each call noted in $HOME/stub-calls, as `record`
+# notes one; what `connection edit` is given on stdin, the password with it,
+# added to $HOME/nmcli-edit; `connection up` ends with the code in
+# $HOME/nmcli-up-exit, 0 without one. Every other call does nothing, and
+# succeeds. No NetworkManager is asked anything.
+line=nmcli
+for word in "$@"; do line="$line $word"; done
+printf '%s\n' "$line" >>"$HOME/stub-calls"
+case "$1 $2" in
+  "connection edit") cat >>"$HOME/nmcli-edit" ;;
+  "connection up") exit "$(cat "$HOME/nmcli-up-exit" 2>/dev/null || echo 0)" ;;
+esac
+exit 0
