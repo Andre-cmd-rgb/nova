@@ -20,8 +20,8 @@ setup() {
   # with is written down.
   systemd-inhibit() {
     echo "systemd-inhibit $*" >>"$SCRATCH/inhibited"
-    while [[ $1 == --* ]]; do shift; done
-    "$@"
+    while (($#)) && [[ $1 == --* ]]; do shift; done
+    (($# == 0)) || "$@"
   }
 }
 
@@ -197,6 +197,20 @@ $'      eduroam                           8021x               **\n'
   run run_install
   [ "$(tail -n 1 "$SCRATCH/ran")" = "nova-install --portable" ]
   [[ $(tail -n 1 "$SCRATCH/inhibited") == *" nova-install --portable" ]]
+}
+
+@test "run_install: where logind cannot be asked, the install runs all the same" {
+  mkdir -p "$SCRATCH/bin"
+  printf '#!/bin/bash\necho "nova-install $*" >>"%s/ran"\n' "$SCRATCH" >"$SCRATCH/bin/nova-install"
+  chmod +x "$SCRATCH/bin/nova-install"
+  PATH="$SCRATCH/bin:$PATH"
+  # logind is not there: systemd-inhibit fails before any command.
+  systemd-inhibit() { echo "systemd-inhibit $*" >>"$SCRATCH/inhibited"; return 1; }
+  ui_confirm() { return 1; }
+  WHERE=install
+  run run_install
+  [ "$(cat "$SCRATCH/ran")" = "nova-install " ]
+  [[ $output != *"The install stopped."* ]]
 }
 
 @test "get_online: nowhere for a cable, straight to Wi-Fi; a cable has three seconds, and its address is waited for" {

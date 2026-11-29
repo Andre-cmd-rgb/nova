@@ -188,10 +188,16 @@ where_nova_goes() {
 # the power button (a ThinkPad X13 or X1 Carbon, a Dell XPS), enrolling a
 # finger touches it again and again, and a touch a little too firm is a
 # press. Held down, the button still turns the computer off: the firmware
-# does that itself. The command's own status comes back.
+# does that itself. The command's own status comes back. Where logind cannot
+# be asked, the command runs as it is, the button as it was: systemd-inhibit
+# would fail before it, and there would be no install at all.
 without_power_key() { # command...
-  systemd-inhibit --what=handle-power-key:handle-lid-switch --mode=block \
-    --who="Nova's installer" --why="Nova is being installed" "$@"
+  if systemd-inhibit --list --no-legend >/dev/null 2>&1; then
+    systemd-inhibit --what=handle-power-key:handle-lid-switch --mode=block \
+      --who="Nova's installer" --why="Nova is being installed" "$@"
+  else
+    "$@"
+  fi
 }
 
 # nova-install, onto this computer's disk or the USB disk (WHERE), and a

@@ -17,10 +17,6 @@ cpu_has_x86_64_v3() {
   done
 }
 
-cpu_vendor() {
-  awk -F': ' '/^vendor_id/ { print $2; exit }' "$CPUINFO" 2>/dev/null
-}
-
 # Whether the firmware has Secure Boot on. Its SecureBoot variable is four
 # bytes of attributes and one of value, 1 when on. Firmware without it has no
 # Secure Boot to be on, and one that cannot be read counts as off: this stops
