@@ -233,14 +233,11 @@ ShellRoot {
       function () {
         check(true, "a filter keeps the folders and the files that match, whatever their case")
         check(win().chosenPaths.length === 0 && win().filterIndex === 0, "and clears the selection")
+        // Two changes to the list in one go: the picker's list for each
+        // filter is what keeps Qt from losing the second (Picker.qml).
+        key(Qt.Key_H, "h", Qt.ControlModifier)
         win().chooseFilter(1)
       },
-      // One change to the list at a time, each after the one before has
-      // come back: Qt's FolderListModel (6.12) loses a change to its filters
-      // made while it is still reading the folder, and on a slow machine the
-      // filter and Control+H in one go left the list as it was.
-      function () { return rowOf("a.txt") >= 0 },
-      function () { key(Qt.Key_H, "h", Qt.ControlModifier) },
       function () { return rowOf(".hidden.txt") >= 0 },
       function () {
         check(win().hidden, "Control+H shows hidden files")
@@ -330,21 +327,14 @@ ShellRoot {
         check(names() === "docs,empty,locked,Pictures,report.pdf", "the filter's files: " + names())
         w.chooseFilter(1)
         check(w.nameInput.text === "report.txt", "the name's extension follows the filter")
+        w.chooseFilter(2)
+        check(w.nameInput.text === "report.txt", "and stays when the filter has no plain extension")
+        w.chooseFilter(0)
+        check(w.nameInput.text === "report.pdf", "and goes back")
+        w.chooseFilter(2)
       },
-      // Each filter's list back before the next filter (see Control+H above).
-      function () { return rowOf("a.txt") >= 0 && rowOf("report.pdf") < 0 },
-      function () {
-        win().chooseFilter(2)
-        check(win().nameInput.text === "report.txt", "and stays when the filter has no plain extension")
-      },
+      // Four filters in a row: the list is the last one's.
       function () { return rowOf("a.txt") >= 0 && rowOf("report.pdf") >= 0 },
-      function () {
-        win().chooseFilter(0)
-        check(win().nameInput.text === "report.pdf", "and goes back")
-      },
-      function () { return rowOf("a.txt") < 0 && rowOf("report.pdf") >= 0 },
-      function () { win().chooseFilter(2) },
-      function () { return rowOf("a.txt") >= 0 },
       function () {
         var w = win()
         w.nameInput.text = "a/b"

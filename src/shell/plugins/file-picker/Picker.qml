@@ -235,19 +235,24 @@ FloatingWindow {
   // ---------------------------------------------------------------- the list
 
   function count() {
-    return folderModel.count
+    return folderModel ? folderModel.count : 0
   }
 
   function pathAt(i) {
-    return folderModel.get(i, "filePath")
+    return folderModel ? folderModel.get(i, "filePath") : ""
   }
 
   function nameAt(i) {
-    return folderModel.get(i, "fileName")
+    return folderModel ? folderModel.get(i, "fileName") : ""
   }
 
   function isDirAt(i) {
-    return folderModel.get(i, "fileIsDir") === true
+    return !!folderModel && folderModel.get(i, "fileIsDir") === true
+  }
+
+  // The list is being read: a list not made yet counts as one.
+  function loading() {
+    return !folderModel || folderModel.status === FolderListModel.Loading
   }
 
   // Folder mode has no use for a file, which is shown but not chosen.
@@ -343,7 +348,7 @@ FloatingWindow {
 
   // Selects the path asked for as it appears in the list.
   function applyPending() {
-    if (pending === "" || folderModel.status === FolderListModel.Loading) return
+    if (pending === "" || loading()) return
     for (var i = 0; i < count(); i++) {
       if (pathAt(i) === pending) {
         pending = ""
@@ -524,7 +529,7 @@ FloatingWindow {
     id: bare
     interval: 150
     onTriggered: {
-      if (folderModel.count > 0 || folderModel.status === FolderListModel.Loading || reader.running) return
+      if (win.count() > 0 || win.loading() || reader.running) return
       reader.path = win.folder
       reader.command = ["sh", "-c", "if [ ! -r \"$1\" ] || [ ! -x \"$1\" ]; then echo no; elif [ -n \"$(ls -A -- \"$1\" | head -n 1)\" ]; then echo full; else echo empty; fi", "sh", win.folder]
       reader.running = true
@@ -624,27 +629,46 @@ FloatingWindow {
 
   // ---------------------------------------------------------------- the model
 
-  FolderListModel {
-    id: folderModel
-    folder: Model.fileUrl(win.folder)
-    showDirs: true
-    showFiles: true
-    showDirsFirst: true
-    showDotAndDotDot: false
-    showHidden: win.hidden
-    caseSensitive: false
-    sortCaseSensitive: false
-    sortField: win.sortField
-    sortReversed: win.sortReversed
-    nameFilters: win.filters.length > 0 ? win.filters[win.filterIndex].globs : []
+  // A list of its own for each filter. Qt's FolderListModel (6.12) loses a
+  // change to its name filters that comes while its thread is still reading
+  // the folder: setNameFilters wakes the thread without marking the folder
+  // as to be read again, and the list stays as it was (two filters chosen
+  // quickly showed the first one's files). A list made for one filter is
+  // never told another. A new folder, the hidden files and the order are
+  // changes Qt never loses, and go to the list there is.
+  property QtObject folderModel: null
 
-    onCountChanged: {
-      win.applyPending()
-      bare.restart()
+  Instantiator {
+    model: [win.filters.length > 0 ? win.filters[win.filterIndex].globs : []]
+
+    delegate: FolderListModel {
+      required property var modelData
+
+      folder: Model.fileUrl(win.folder)
+      showDirs: true
+      showFiles: true
+      showDirsFirst: true
+      showDotAndDotDot: false
+      showHidden: win.hidden
+      caseSensitive: false
+      sortCaseSensitive: false
+      sortField: win.sortField
+      sortReversed: win.sortReversed
+      nameFilters: modelData
+
+      onCountChanged: {
+        win.applyPending()
+        bare.restart()
+      }
+      onStatusChanged: {
+        win.applyPending()
+        bare.restart()
+      }
     }
-    onStatusChanged: {
-      win.applyPending()
-      bare.restart()
+
+    onObjectAdded: (index, object) => win.folderModel = object
+    onObjectRemoved: (index, object) => {
+      if (win.folderModel === object) win.folderModel = null
     }
   }
 
@@ -1127,7 +1151,7 @@ FloatingWindow {
         boundsBehavior: Flickable.StopAtBounds
         keyNavigationEnabled: false
         currentIndex: -1
-        model: folderModel
+        model: win.folderModel
         cacheBuffer: win.rowHeight * 6
         reuseItems: true
 
@@ -1242,7 +1266,7 @@ FloatingWindow {
 
         Text {
           anchors.centerIn: parent
-          visible: folderModel.count === 0 && folderModel.status !== FolderListModel.Loading && win.bareKind !== ""
+          visible: win.count() === 0 && !win.loading() && win.bareKind !== ""
           text: win.bareKind === "no" ? "This folder can’t be opened"
             : win.bareKind === "full" && win.filtered ? "No files of this type here"
             : "This folder is empty"
