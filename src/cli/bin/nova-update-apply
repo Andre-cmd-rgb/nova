@@ -826,6 +826,7 @@ check_space() { # esp, or nothing
 # --- main -------------------------------------------------------------------------
 
 main() {
+  local -a argv=("$@")
   local tag='' version='' arch_date='' nova_repo='' from='' snapshot=1 downgrade=0 noconfirm=0 only_boot=0 only_packages=0
   local repair=0 repairs=0 after_pacman=0 lock_fd='' pre_arg='' only_login=0
   packages=() staged='' handed_refused=0 older_release=0 in_transaction=0 installed_before=''
@@ -869,6 +870,8 @@ main() {
     check_boot
     return
   fi
+  # The steps after pacman are in the scope the update moved into.
+  (( after_pacman )) || own_scope "${argv[@]}"
   # However this ends, what it staged goes with it.
   trap on_exit EXIT
   # The steps after pacman install the copies the update made: not again.
@@ -1103,6 +1106,31 @@ repair_current() {
     die "this computer's packages are older than its package lists ($behind), and a repair now would be a partial upgrade: sudo pacman -Su brings them to the release's lists first. Nothing was changed."
   repair_steps "$noconfirm"
   install_built_packages || return 4
+}
+
+# pkexec runs this among the services of whoever asked: a terminal's scope,
+# or nova-update.service for Settings, both in that user's own service
+# manager. Two things kill everything there outright, pacman halfway through
+# its transaction too: the end of that manager, which systemd stops ten
+# seconds after the user's last logout, killing what is left in it, and
+# systemd-oomd, which Nova lets choose among the user's apps under memory
+# pressure (data/systemd/user/app.slice.d). So before anything changes, this
+# moves into a scope of the system's own, which keeps its terminal, its
+# output and its exit status, and starts again there (systemd-run --scope
+# runs the command in its own process). Where systemd will not make one, it
+# goes on where it is. NOVA_PROC_CGROUP, a test seam, stands for
+# /proc/self/cgroup.
+own_scope() { # this run's arguments
+  local cgroup
+  [[ -z $ROOT || -n ${NOVA_PROC_CGROUP:-} ]] || return 0
+  cgroup=$(cat -- "${NOVA_PROC_CGROUP:-/proc/self/cgroup}" 2> /dev/null) || return 0
+  [[ $cgroup == *"/user.slice/"* ]] || return 0
+  if ! command -v systemd-run > /dev/null 2>&1 ||
+    ! systemd-run --scope --quiet --collect -- true > /dev/null 2>&1; then
+    warn "could not move out of this session's services: a logout before the update ends would stop it"
+    return 0
+  fi
+  exec systemd-run --scope --quiet --collect --description="Nova update" -- "$0" "$@"
 }
 
 # Pacman's lock starts too late to protect the pins and their backups.

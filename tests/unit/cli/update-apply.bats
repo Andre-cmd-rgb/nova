@@ -718,6 +718,71 @@ STUB
   [ ! -e "$SCRATCH/calls" ]
 }
 
+# Started from a terminal or Settings, the root half is in the user's own
+# service manager, whose end at a logout, or systemd-oomd, kills it with
+# pacman in the middle. systemd-run --scope runs a command in its own process
+# in a scope of the system's: the stub says so, and moves it there.
+in_users_services() { # [how systemd-run answers the probe]
+  export NOVA_PROC_CGROUP=$SCRATCH/cgroup
+  echo '0::/user.slice/user-1000.slice/user@1000.service/app.slice/nova-update.service' >"$NOVA_PROC_CGROUP"
+  cat >"$SCRATCH/bin/systemd-run" <<STUB
+#!/bin/bash
+echo "systemd-run \$*" >>"\$SCRATCH/calls"
+[[ \${*: -1} != true ]] || exit ${1:-0}
+echo '0::/system.slice/run-r1.scope' >"\$NOVA_PROC_CGROUP"
+while [[ \$1 != -- ]]; do shift; done
+shift
+exec "\$@"
+STUB
+  chmod +x "$SCRATCH/bin/systemd-run"
+}
+
+@test "the update moves out of the user's services into a scope of the system's before anything changes" {
+  prepare_update
+  in_users_services
+  run run_update
+  [ "$status" -eq 0 ]
+  [[ $output == *"Nova is now on v1.1.0."* ]]
+  # Once, and first: the probe, then the run itself, its arguments whole.
+  [ "$(sed -n 1p "$SCRATCH/calls")" = 'systemd-run --scope --quiet --collect -- true' ]
+  [ "$(sed -n 2p "$SCRATCH/calls")" = "systemd-run --scope --quiet --collect --description=Nova update -- $SCRATCH/lib/nova-update-apply --tag v1.1.0 --version 1.1.0 --arch-date 2026/10/19 --nova-repo https://example.org/repo --noconfirm" ]
+  [ "$(grep -c '^systemd-run' "$SCRATCH/calls")" -eq 2 ]
+  [ "$(sed -n 3p "$SCRATCH/calls")" = 'pacman -Syy --needed --noconfirm archlinux-keyring nova-keyring' ]
+}
+
+@test "a repair and the apps alone move out of the user's services too, and the boot check stays" {
+  prepare_update
+  lists_read
+  in_users_services
+  run env PATH="$SCRATCH/bin:$PATH" "$SCRATCH/lib/nova-update-apply" --repair --noconfirm
+  [ "$status" -eq 0 ]
+  grep -q '^systemd-run --scope --quiet --collect --description=Nova update -- .*nova-update-apply --repair --noconfirm$' "$SCRATCH/calls"
+  rm "$SCRATCH/calls"
+  in_users_services
+  PATH="$SCRATCH/bin:$PATH" run check_boot_alone 0
+  [ "$status" -eq 0 ]
+  fails grep -q '^systemd-run' "$SCRATCH/calls"
+}
+
+@test "where systemd makes no scope, the update goes on where it is, and says what that risks" {
+  prepare_update
+  in_users_services 1
+  run run_update
+  [ "$status" -eq 0 ]
+  [[ $output == *"could not move out of this session's services: a logout before the update ends would stop it"* ]]
+  [[ $output == *"Nova is now on v1.1.0."* ]]
+  [ "$(grep -c '^systemd-run' "$SCRATCH/calls")" -eq 1 ]
+}
+
+@test "already in the system's own services, it stays where it is" {
+  prepare_update
+  in_users_services
+  echo '0::/system.slice/sshd.service' >"$NOVA_PROC_CGROUP"
+  run run_update
+  [ "$status" -eq 0 ]
+  fails grep -q '^systemd-run' "$SCRATCH/calls"
+}
+
 # pacman's own folder of what is installed, with bash and glibc at the old
 # release's versions.
 installed_old() {
