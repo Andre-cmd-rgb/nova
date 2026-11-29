@@ -113,6 +113,16 @@ ShellRoot {
     function onFirstChanged() { if (!BootLock.first) Qt.callLater(nova.syncPlugins) }
   }
 
+  // Should the lock never say it is drawn (its plugin failing to load), the
+  // rest is made all the same, five seconds in, as it was before the lock
+  // went first: a session without its bar is no safer, only stuck. The
+  // lock is drawn in under a second (460 to 805 ms, BootLock.first).
+  Timer {
+    interval: 5000
+    running: BootLock.first
+    onTriggered: BootLock.first = false
+  }
+
   // The tray's host, and with it its watcher (org.kde.StatusNotifierWatcher),
   // made with the registry rather than with the tray's widget: the session's
   // apps register their icons as they start, which can be before the bar is
