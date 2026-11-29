@@ -10,7 +10,7 @@ A release lives in two places. The GitHub release holds its notes, `nova-usb`, a
 
 | On the GitHub release | What reads it |
 |---|---|
-| `nova-usb` | people: makes the installer stick, with the ISO and whatever is carried |
+| `nova-usb` | people: makes the installer stick from the ISO, or a portable Nova |
 | the ISO's `.sha256` | people who write the ISO to a stick themselves |
 | `release.toml` and its `.sig` | `nova update` and the installer: the version, the Arch Linux Archive date the release was built and tested against, and the address of its `[nova]` repository |
 

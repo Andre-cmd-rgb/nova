@@ -213,8 +213,7 @@ jobs:
           overwrite: true # a re-run of a failed attempt uploads again
 
   # nova usb's writer needs root and a disk: here, a loop device on a
-  # throwaway runner. Partitions, encrypts and fills a stick image, reads it
-  # back, and restores it with the installer's own code.
+  # throwaway runner. Partitions and fills a stick image, and reads it back.
   stick:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -224,7 +223,7 @@ jobs:
       - name: Tools
         run: |
           sudo apt-get update -q
-          sudo apt-get install -yq --no-install-recommends xorriso cryptsetup dosfstools btrfs-progs zstd
+          sudo apt-get install -yq --no-install-recommends xorriso dosfstools
 
-      - name: Write a stick, read it back, put it back
+      - name: Write a stick, read it back
         run: sudo tests/usb/stick-test

@@ -255,6 +255,23 @@ END
   [ "$(grep -nF 'package_set "$kernel" "${extra[@]}" >/dev/null' <<<"$main" | cut -d: -f1)" -lt "$(grep -nF 'step "Partitioning and formatting"' <<<"$main" | cut -d: -f1)" ]
 }
 
+@test "package_set: extra packages join the set, once" {
+  : >"$NOVA_CPUINFO"
+  run package_set linux "" fprintd fprintd
+  [ "$(grep -cx fprintd <<<"$output")" = 1 ]
+  [ "$(grep -c '^$' <<<"$output")" = 0 ]
+}
+
+@test "every_package: what any computer could need, once each" {
+  run every_package
+  [ "$status" -eq 0 ]
+  for name in nova base linux-nova linux linux-lts firefox intel-ucode amd-ucode vulkan-intel vulkan-radeon nvidia-open-nova nvidia-open nvidia-open-lts nvidia-utils nvidia-prime libva-nvidia-driver lsp-plugins-lv2; do
+    grep -qx "$name" <<<"$output"
+  done
+  [ "$(sort <<<"$output" | uniq -d)" = "" ]
+  [ "$(grep -c '#\|^$' <<<"$output")" = 0 ]
+}
+
 @test "candidate_disks: a portable install takes USB and removable disks of 32 GB or more" {
   portable_mode
   boot_disk() { echo /dev/sdb; }
@@ -698,12 +715,10 @@ answers() { # key=value...
   ANSWERS=$SCRATCH/answers
 }
 
-# A live system with one disk, a few layouts and zones, and no carried things.
 plain() { sed $'s/\e\\[[0-9;]*m//g'; }
 
+# A live system with one disk, a few layouts and zones.
 questions_setup() {
-  export NOVA_CARRY="$SCRATCH/carry"
-  CARRY=$NOVA_CARRY
   mkdir -p "$NOVA_ZONEINFO/Europe"
   touch "$NOVA_ZONEINFO/UTC" "$NOVA_ZONEINFO/Europe/Rome"
   echo "MemTotal: 16000000 kB" >"$NOVA_MEMINFO"
@@ -714,7 +729,6 @@ questions_setup() {
   disk_in_use() { return 1; }
   timezones() { printf '%s\n' UTC Europe/Rome; }
   main_kernel() { echo linux-nova; }
-  machine_hash() { :; }
   # No internet unless a test says so: nothing here reaches it, and asked
   # again, the internet is there once $SCRATCH/online is.
   INTERNET=no
@@ -973,7 +987,7 @@ sda $((477 * GiB)) false false sata Samsung"
   [ "${lines[-1]}" = es ]
 }
 
-@test "the time zone: the carried one on top, else UTC, and the rest after" {
+@test "the time zone: the one chosen before on top, else UTC, and the rest after" {
   questions_setup
   timezones() { printf '%s\n' Africa/Abidjan Europe/Rome UTC; }
   stub_gum UTC
@@ -1033,17 +1047,55 @@ sda $((477 * GiB)) false false sata Samsung"
   [ "$output" = /dev/sdb ]
 }
 
-@test "the account and computer name default to what was carried from this computer" {
-  questions_setup
-  mkdir -p "$CARRY/carry"
-  echo '{"source": {"user": "ada", "name": "Ada L", "host": "engine", "machine": "m1", "timezone": "Europe/Rome"}, "items": []}' \
-    >"$CARRY/carry/manifest.json"
-  [ "$(carried_default user)" = ada ]
-  [ "$(carried_default name)" = "Ada L" ]
-  [ "$(carried_default timezone)" = Europe/Rome ]
-  [ "$(carried_default host)" = "" ]
-  machine_hash() { echo m1; }
-  [ "$(carried_default host)" = engine ]
+# The live system's fprintd and shadow tools, stubbed: busctl answers with the
+# readers in $READERS, fprintd-enroll prints $ENROLL and files a print when the
+# last line completes. The new system is in the scratch.
+fingerprint_stubs() {
+  export NOVA_FPRINT_DIR="$SCRATCH/fprint" READERS=1
+  FPRINT_DIR=$NOVA_FPRINT_DIR TARGET=$SCRATCH/target
+  mkdir -p "$SCRATCH/bin" "$TARGET"
+  printf '#!/bin/bash\n[[ $READERS == 0 ]] && echo "ao 0" || echo "ao 1 \\"/net/reactivated/Fprint/Device/0\\""\n' >"$SCRATCH/bin/busctl"
+  printf '#!/bin/bash\nexit 1\n' >"$SCRATCH/bin/id"
+  printf '#!/bin/bash\necho "useradd $*" >>"$SCRATCH/calls"\n' >"$SCRATCH/bin/useradd"
+  cat >"$SCRATCH/bin/fprintd-enroll" <<'STUB'
+#!/bin/bash
+echo "fprintd-enroll $*" >>"$SCRATCH/calls"
+printf '%s\n' "Using device /net/reactivated/Fprint/Device/0" "Enrolling right-index-finger finger." $ENROLL
+if [[ $ENROLL == *enroll-completed ]]; then
+  mkdir -p "$NOVA_FPRINT_DIR/${@: -1}/synaptics/0"
+  echo print >"$NOVA_FPRINT_DIR/${@: -1}/synaptics/0/7"
+fi
+STUB
+  chmod +x "$SCRATCH"/bin/*
+  export PATH="$SCRATCH/bin:$PATH" SCRATCH
+}
+
+@test "fingerprint_reader: only a reader fprintd can drive counts" {
+  fingerprint_stubs
+  fingerprint_reader
+  READERS=0 fails fingerprint_reader
+}
+
+@test "enroll_fingerprint: a stand-in account, the stages as words, and the print for the new system" {
+  fingerprint_stubs
+  export ENROLL="Enroll-result:enroll-stage-passed Enroll-result:enroll-retry-scan Enroll-result:enroll-completed"
+  run enroll_fingerprint nova
+  [ "$status" -eq 0 ]
+  [[ $output == *"Got it. Again."*"That did not read."*"Done."* ]]
+  grep -qx 'useradd -M -s /usr/bin/nologin nova' "$SCRATCH/calls"
+  grep -qx 'fprintd-enroll -f right-index-finger nova' "$SCRATCH/calls"
+  copy_fingerprints nova
+  [ "$(cat "$TARGET/var/lib/fprint/nova/synaptics/0/7")" = print ]
+  [ "$(stat -c %a "$TARGET/var/lib/fprint")" = 700 ]
+}
+
+@test "enroll_fingerprint: no print, no success, and nothing to copy" {
+  fingerprint_stubs
+  export ENROLL="Enroll-result:enroll-failed"
+  run enroll_fingerprint nova
+  [ "$status" -ne 0 ]
+  copy_fingerprints nova
+  [ ! -e "$TARGET/var/lib/fprint" ]
 }
 
 @test "answers: the after= script runs in the new system, next to the answers file" {

@@ -14,13 +14,12 @@ btrfs-progs
 dosfstools
 gum
 jq
-# the console font the screens set for the screen's size (installer/ui.bash)
-terminus-font
-# the things nova usb carries: LUKS2, then compressed archives
-cryptsetup
-zstd
 nova-keyring
 tzdata
+# an encrypted disk, when the install is asked for one: LUKS2
+cryptsetup
+# the console font the screens set for the screen's size (installer/ui.bash)
+terminus-font
 
 # Enrolling a fingerprint before the install
 fprintd

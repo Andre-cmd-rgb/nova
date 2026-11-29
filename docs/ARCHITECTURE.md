@@ -390,12 +390,7 @@ The rest is in the release's folder of the `nova-packages` bucket on Cloudflare 
 
 ### The stick
 
-`nova usb` (`installer/nova-usb`, also on every release page, so it runs on any Arch-based system) writes a GPT stick of its own instead of the raw ISO:
-
-| Partition | Holds |
-|---|---|
-| 1, `NOVA` | a FAT EFI partition holding the ISO's files, which archiso boots from as they are (it finds itself by a `/boot/<uuid>.uuid` file, not by the disk). Among them, `nova/repo/` holds every package any install can need (`nova-install --list-packages`, with their dependencies) and their signatures, as the `[nova-offline]` repository |
-| 2, `NOVA-DATA` | only when something is carried (the SSH keys, and the files and folders picked from the home): LUKS2, btrfs, and `carry/` with one `tar.zst` per item, `SHA256SUMS` and `manifest.json`. `nova-install --unlock` opens it before the questions; the install puts each item back into the new home once the account exists |
+`nova usb` (`installer/nova-usb`, also on every release page, so it runs on any Arch-based system) writes a GPT stick of its own instead of the raw ISO: one FAT EFI partition, `NOVA`, holding the ISO's files, which archiso boots from as they are (it finds itself by a `/boot/<uuid>.uuid` file, not by the disk). Among them, `nova/repo/` holds every package any install can need (`nova-install --list-packages`, with their dependencies) and their signatures, as the `[nova-offline]` repository, and `nova/keymap` the console layout of the computer that made the stick, which the installer offers first.
 
 - **One question per screen:** `nova usb` and the stick's installer ask with gum, under the wordmark, in a column down the middle. `installer/ui.bash` holds the prompts both use, in the terminal's sixteen colours named by what they mean, and the glyphs stay within the console fonts' code page 437 set.
 - **The stick's console:** on a Linux console, and only there, the installer sets Nova's sixteen colours (`ESC ] P`) and a Terminus font sized to the screen, and gives the kernel's colours back as it leaves (`ESC ] R`). A terminal's colours are its owner's.
@@ -410,8 +405,7 @@ A portable stick is Nova installed on a USB disk of 32 GB or more, to start any 
 **How `nova usb`'s Portable makes one:** the release's own installer does it. Its root step (`nova-usb write-portable`):
 
 1. mounts the ISO's live system read-only under a tmpfs overlay, with this computer's `/dev`, udev and network but no `efivarfs`;
-2. stages what is brought as the same `carry/` a NOVA-DATA partition holds, at `/run/nova-carry`;
-3. runs `nova-install --portable <disk>` in it, on the terminal.
+2. runs `nova-install --portable <disk>` in it, on the terminal.
 
 The live stick's `nova-install-start` offers the same when a USB disk sits beside it.
 
@@ -519,7 +513,7 @@ Waiting without a clock:
 | `tools/xwayland-game-check` | an X11 game's fullscreen modes and mouse in a nested Hyprland at the ThinkPad P1's panel and X11 scale; by hand, for each new build of `packaging/hyprland` |
 | `tools/straight-check` | the display's picture is the same, byte for byte, with Hyprland's frames drawn straight into its buffer and copied there from the work buffer, through terminals redrawn, a blurred one opened and closed and a workspace switch, and frames are drawn straight while nothing is blurred and none while something is, in a nested Hyprland at the ThinkPad P1's panel and scale, or another's with `--size` and `--scale`; by hand, for each new build of `packaging/hyprland` |
 | `tools/scanout-check` | a fullscreen window drawn with alpha and marked opaque is solitary, so direct scanout may take it, and one in a graphics card's buffer in another format than the display's goes to direct scanout, leaves and goes again, in a nested Hyprland at the ThinkPad P1's panel and scale, or another's with `--size` and `--scale`; by hand, for each new build of `packaging/hyprland` |
-| `tests/usb/stick-test` | writes and restores a real stick on a loop device, as root; in CI only |
+| `tests/usb/stick-test` | writes a real stick on a loop device and reads it back, as root; in CI only |
 | `tests/install/run` | installs a release in QEMU and boots it; in the release workflow only |
 
 ### Commits

@@ -182,9 +182,7 @@ ui_trail() { # columns
 }
 
 # A fresh screen: the wordmark, the steps (or a grey line saying where you
-# are), a rule, and any warnings given since the last screen (UI_NOTES names
-# a file collecting them), which the clearing would otherwise take away. A
-# small screen has the name alone for a wordmark.
+# are) and a rule. A small screen has the name alone for a wordmark.
 ui_header() { # [line]
   local cols rows art
   cols=$(ui_columns) rows=$(ui_rows)
@@ -204,11 +202,6 @@ ui_header() { # [line]
     ui_trail "$cols"
     ui_rule "$cols"
     echo
-    if [[ -s ${UI_NOTES:-} ]]; then
-      ui_warn "$(cat -- "$UI_NOTES")"
-      : >"$UI_NOTES"
-      echo
-    fi
   } >&2
 }
 
@@ -286,18 +279,6 @@ ui_choose() { # header selected-label option...
   shift 2
   [[ -z $selected ]] || args+=(--selected "$selected")
   gum choose --header "$(ui_question "$header")" --label-delimiter $'\t' --height 14 --cursor "» " --padding "0 0 0 $(ui_margin)" \
-    --header.foreground "$UI_BRIGHT" --cursor.foreground "$UI_ACCENT" --selected.foreground "$UI_BRIGHT" \
-    --item.foreground "$UI_TEXT" "${args[@]}" "$@"
-}
-
-# The same, ticking any number with Space; prints the values, one per line.
-ui_choose_many() { # header selected-labels(newline-separated) option...
-  local header=$1 selected args=()
-  selected=$(paste -sd, - <<<"$2")
-  shift 2
-  [[ -z $selected ]] || args+=(--selected "$selected")
-  gum choose --no-limit --header "$(ui_question "$header")" --label-delimiter $'\t' --height 20 --cursor "» " --padding "0 0 0 $(ui_margin)" \
-    --selected-prefix "[x] " --unselected-prefix "[ ] " --cursor-prefix "[ ] " \
     --header.foreground "$UI_BRIGHT" --cursor.foreground "$UI_ACCENT" --selected.foreground "$UI_BRIGHT" \
     --item.foreground "$UI_TEXT" "${args[@]}" "$@"
 }

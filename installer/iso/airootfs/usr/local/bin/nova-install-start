@@ -250,20 +250,12 @@ main() {
   ui_console_begin
   trap ui_console_end EXIT
 
-  # The keyboard first: the passphrase and the Wi-Fi password below are typed
-  # on it. nova usb leaves the layout of the computer it ran on as the default.
+  # The keyboard first: the Wi-Fi password below is typed on it. nova usb
+  # leaves the layout of the computer it ran on as the default.
   keymap_default=$(cat "$STICK/nova/keymap" 2>/dev/null) || keymap_default=us
-  # A warning nova-install gives (a stick that will not open) stays on screen
-  # past the next one's clearing.
-  UI_NOTES=$(mktemp)
-  export UI_NOTES
   keymap=$(nova-install --keymap "$keymap_default") || exit
   loadkeys "$keymap" >/dev/null 2>&1
   export NOVA_KEYMAP=$keymap
-
-  # Things carried on the stick (nova usb) are opened first, while the
-  # passphrase's layout is the one just picked.
-  nova-install --unlock || (($? != 130)) || exit 130
 
   if ! get_online; then
     screen Network

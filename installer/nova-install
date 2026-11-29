@@ -19,9 +19,8 @@
 #   nova-install --answers FILE   the same install with no questions, answered
 #                                 by FILE in key=value lines: keymap, disk,
 #                                 fullname, user, password (8 characters or
-#                                 more), hostname, timezone,
-#                                 passphrase (for things carried), erase=yes to
-#                                 go ahead, and optionally encrypt=yes with
+#                                 more), hostname, timezone, erase=yes to go
+#                                 ahead, and optionally encrypt=yes with
 #                                 disk_passphrase (8 characters or more), apps=no,
 #                                 browser=chrome|firefox (Chrome, the default,
 #                                 needs the internet and the apps step) and
@@ -33,7 +32,6 @@
 #                                 picks it), or one asked for. portable=yes in
 #                                 an answers file does the same.
 #   nova-install --portable-disks the USB disks --portable would offer
-#   nova-install --unlock         open the things carried on the stick (nova usb)
 #   nova-install --keymap [km]    the keyboard layout screen, km first; prints
 #                                 the keymap chosen (km for Esc)
 #   nova-install --list-packages  every package an install on any computer can
@@ -67,15 +65,11 @@ CPUINFO=${NOVA_CPUINFO:-/proc/cpuinfo}
 MEMINFO=${NOVA_MEMINFO:-/proc/meminfo}
 PCI_DEVICES=${NOVA_PCI_DEVICES_PATH:-/sys/bus/pci/devices}
 LOG=${NOVA_INSTALL_LOG:-/var/log/nova-install.log}
-CARRY=${NOVA_CARRY:-/run/nova-carry}
 DMI=${NOVA_DMI_PATH:-/sys/class/dmi/id}
 EFI=${NOVA_EFI_PATH:-/sys/firmware/efi}
 FPRINT_DIR=${NOVA_FPRINT_DIR:-/var/lib/fprint}
 # The answers file, for an install with no questions (--answers).
 ANSWERS=''
-CARRY_MAPPER=nova-carry
-# Left by "Enter to install without them", so the passphrase is asked once.
-CARRY_DECLINED=$CARRY.declined
 
 ESP_MIB=2048
 MIN_DISK_BYTES=$((64 * 1024 * 1024 * 1024))
@@ -119,8 +113,6 @@ if [[ -r ${BASH_SOURCE[0]%/*}/ui.bash ]]; then
   source "${BASH_SOURCE[0]%/*}/install-packages.bash"
   # shellcheck source=installer/install-system.bash
   source "${BASH_SOURCE[0]%/*}/install-system.bash"
-  # shellcheck source=installer/install-carry.bash
-  source "${BASH_SOURCE[0]%/*}/install-carry.bash"
 else
   # shellcheck source=installer/ui.bash
   source "$SHARE/ui.bash"
@@ -140,8 +132,6 @@ else
   source "$SHARE/install-packages.bash"
   # shellcheck source=installer/install-system.bash
   source "$SHARE/install-system.bash"
-  # shellcheck source=installer/install-carry.bash
-  source "$SHARE/install-carry.bash"
 fi
 
 # While the progress view is up, what is said goes into it, and into the log
@@ -157,7 +147,6 @@ info() {
 warn() {
   if ((PROGRESS)); then printf '%s\n' "$*" >&2; else ui_warn "$*"; fi
   progress_event warn "$*"
-  [[ -z ${UI_NOTES:-} ]] || printf '%s\n' "$*" >>"$UI_NOTES"
 }
 die() {
   local shown=$PROGRESS
@@ -219,13 +208,6 @@ main() {
       every_package
       return 0
       ;;
-    --unlock)
-      ((EUID == 0)) || die "run me as root."
-      console_screens
-      rm -f -- "$CARRY_DECLINED"
-      carry_unlock || true
-      return 0
-      ;;
     --keymap)
       local status=0
       console_screens
@@ -273,10 +255,6 @@ main() {
   if ! offline_repo_ready && ! internet; then
     die "this stick has no offline packages and there is no internet connection. Connect with: iwctl"
   fi
-
-  # Things carried on the stick: opened now (nova-install-start usually already
-  # has), put back once the account exists.
-  carry_ready || [[ -e $CARRY_DECLINED ]] || carry_unlock || true
 
   local kernel profile
   kernel=$(main_kernel)
@@ -360,7 +338,6 @@ main() {
   step "Account" create_user "$ACCOUNT" "$FULLNAME" "$PASSWORD"
   unset PASSWORD
   step "Fingerprint" copy_fingerprints "$ACCOUNT"
-  step "Your things" restore_carry "$ACCOUNT"
   # The services before the boot loader, and the apps after both: the apps
   # are the long part with the most to go wrong (a network, the AUR), and
   # the system that starts when they are cut short is whole without them.

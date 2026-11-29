@@ -23,29 +23,10 @@ ENROLLED_FOR=''
 # shellcheck disable=SC2034 # ui.bash says it when Ctrl+C stops a question
 UI_STOPPED="The installer stopped; nothing was changed. nova-install-start starts it again."
 
-# What carried things say about the computer they came from, as defaults.
-carried_default() { # name|user|host|timezone
-  carry_ready || return 0
-  local value
-  value=$(carry_value ".source.$1")
-  case $1 in
-    name) valid_fullname "$value" || value= ;;
-    user) valid_username "$value" || value= ;;
-    # Only for this same computer; another one deserves its own name.
-    host) [[ -n $(machine_hash) && $(machine_hash) == "$(carry_value .source.machine)" ]] && valid_hostname "$value" || value= ;;
-    timezone) valid_timezone "$value" || value= ;;
-  esac
-  echo "$value"
-}
-
-# A portable install is a computer of its own, on every network it joins, so
-# it is not named after the one it is made on.
-default_answer() {
-  if ((PORTABLE)) && [[ $1 == host ]]; then
-    echo nova-usb
-    return 0
-  fi
-  carried_default "$1"
+# The computer's name offered on its screen: a portable install is a computer
+# of its own, on every network it joins, so it has a name of its own too.
+default_hostname() {
+  ((!PORTABLE)) || echo nova-usb
 }
 
 # Why no disk is offered.
@@ -73,9 +54,9 @@ answers_from_file() {
   done
   [[ -n $DISK_LINE ]] || die "the answers file names no disk this can install on (disk=$(answer disk))"
   ! disk_in_use "${DISK_LINE%%$'\t'*}" || die "the answers file's disk is in use by the live system"
-  FULLNAME=$(answer_or fullname "$(carried_default name)")
+  FULLNAME=$(answer fullname)
   valid_fullname "$FULLNAME" || die "the answers file: a name without : in it."
-  ACCOUNT=$(answer_or user "$(carried_default user)")
+  ACCOUNT=$(answer user)
   [[ -n $ACCOUNT ]] || ACCOUNT=$(suggested_username "$FULLNAME")
   valid_username "$ACCOUNT" || die "the answers file: no account can be called '$ACCOUNT'."
   PASSWORD=$(answer password)
@@ -328,9 +309,6 @@ summary_lines() {
   echo "Time zone    $TIMEZONE, keyboard $KEYMAP"
   [[ -z $FINGERPRINT ]] || echo "Fingerprint  $FINGERPRINT"
   summary_browser
-  if carry_ready && [[ -n $(restorable_labels) ]]; then
-    echo "Your things  $(restorable_labels | paste -sd, - | sed 's/,/, /g') from $(carry_value .source.host)"
-  fi
 }
 
 # The summary in its box: each line's label in grey, and the disk that is

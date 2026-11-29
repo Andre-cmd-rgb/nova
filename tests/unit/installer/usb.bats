@@ -7,9 +7,7 @@ setup() {
   export NOVA_USB_HOME="$SCRATCH/home"
   export NOVA_USB_CACHE="$SCRATCH/cache"
   export NOVA_USB_SYSROOT="$SCRATCH/sys"
-  export NOVA_USB_STAGE_ROOT="$SCRATCH/staging"
   export NOVA_USB_UDEV_RULE="$SCRATCH/rules.d/90-nova-usb.rules"
-  export NOVA_DMI_PATH="$SCRATCH/dmi"
   mkdir -p "$NOVA_USB_HOME" "$NOVA_USB_SYSROOT" "$SCRATCH/plan"
   # shellcheck source=/dev/null
   source "$REPO_ROOT/installer/nova-usb"
@@ -31,18 +29,6 @@ disks_json() {
     sep=,
   done
   printf ']}\n'
-}
-
-# The member names of an archive the writer made, sorted.
-members() { zstd -dc "$1" | tar -t | sed 's,/$,,' | sort; }
-
-@test "items: the SSH keys and the files picked, and nothing else" {
-  [ "$(item_label ssh)" = "SSH keys" ] && [ "$(item_kind ssh)" = home ]
-  [ "$(item_label files)" = "Files and folders" ] && [ "$(item_kind files)" = folders ]
-  valid_item ssh
-  valid_item files
-  fails valid_item chrome
-  fails valid_item ''
 }
 
 @test "stick_candidates: removable or USB disks only, never the system's own" {
@@ -81,24 +67,8 @@ EOF
   [ "$(disk_contents /dev/sdb)" = $'sdb1  114.6G  exfat  "andre backups"\nsdb2  16M  no file system' ]
 }
 
-@test "ask_paths: what was typed before comes back, and a name not in the home is skipped" {
-  mkdir -p "$NOVA_USB_HOME/Projects/app" "$NOVA_USB_HOME/Work"
-  echo notes >"$NOVA_USB_HOME/Work/notes.md"
-  stub_gum "Projects/app, Work/notes.md" " Work/notes.md , nowhere" '!1'
-  TYPED_PATHS=(Projects/app Work/notes.md)
-  ask_paths
-  [ "${TYPED_PATHS[*]}" = "Projects/app Work/notes.md" ]
-  grep -q -- '--value Projects/app, Work/notes.md ' "$GUM_LOG"
-  ask_paths 2>"$SCRATCH/err"
-  [ "${TYPED_PATHS[*]}" = Work/notes.md ]
-  grep -q 'Nothing called nowhere in your home' "$SCRATCH/err"
-  # Esc leaves them as they were.
-  fails ask_paths
-  [ "${TYPED_PATHS[*]}" = Work/notes.md ]
-}
-
 @test "writer_cleanup: a mount that will not let go does not stop the rest" {
-  mkdir -p "$SCRATCH/work/data" "$SCRATCH/work/stick" "$SCRATCH/work/iso"
+  mkdir -p "$SCRATCH/work/stick" "$SCRATCH/work/iso"
   touch "$SCRATCH/rule"
   run bash -c 'source "$1"; WORK=$2/work UDEV_RULE=$2/rule
     mountpoint() { return 0; }
@@ -121,115 +91,13 @@ EOF
   NOVA_USB_ALLOW_ANY=1 stick_matches $((32 * GB)) S-nvme0n1 <<<"$internal"
 }
 
-@test "home_relative: files and folders inside the home only" {
-  mkdir -p "$NOVA_USB_HOME/Projects/Coding" "$SCRATCH/elsewhere"
-  echo notes >"$NOVA_USB_HOME/Projects/notes.md"
-  ln -s "$SCRATCH/elsewhere" "$NOVA_USB_HOME/out"
-  [ "$(home_relative Projects)" = Projects ]
-  [ "$(home_relative "$NOVA_USB_HOME/Projects/Coding/")" = Projects/Coding ]
-  [ "$(home_relative "~/Projects")" = Projects ]
-  [ "$(home_relative Projects/notes.md)" = Projects/notes.md ]
-  fails home_relative "$SCRATCH/elsewhere"
-  fails home_relative out
-  fails home_relative Missing
-  fails home_relative ../elsewhere
-  fails home_relative "$NOVA_USB_HOME"
-  # A home reached through a link is still the home.
-  ln -s "$NOVA_USB_HOME" "$SCRATCH/linked-home"
-  USB_HOME=$SCRATCH/linked-home
-  [ "$(home_relative Projects/notes.md)" = Projects/notes.md ]
-  [ "$(home_relative "$SCRATCH/linked-home/Projects")" = Projects ]
-}
-
-@test "home_entries: the top of the home with sizes, by name, the hidden left out" {
-  mkdir -p "$NOVA_USB_HOME/Documents" "$NOVA_USB_HOME/bin" "$NOVA_USB_HOME/.config"
-  head -c 5000 /dev/zero >"$NOVA_USB_HOME/Documents/a"
-  echo notes >"$NOVA_USB_HOME/notes.txt"
-  echo rc >"$NOVA_USB_HOME/.bashrc"
-  echo odd >"$NOVA_USB_HOME/with"$'\t'"tab"
-  run home_entries
-  [ "$status" -eq 0 ]
-  [ "$(cut -f2 <<<"$output" | paste -sd' ')" = "bin Documents notes.txt" ]
-  [ "$(awk -F'\t' '$2 == "Documents" { print $1 }' <<<"$output")" -ge 5000 ]
-  # A folder du cannot read all of is still listed, with what it could read.
-  if ((EUID != 0)); then
-    mkdir -p "$NOVA_USB_HOME/bin/locked"
-    chmod 000 "$NOVA_USB_HOME/bin/locked"
-    run home_entries
-    chmod 700 "$NOVA_USB_HOME/bin/locked"
-    [ "$status" -eq 0 ]
-    [ "$(cut -f2 <<<"$output" | paste -sd' ')" = "bin Documents notes.txt" ]
-  fi
-}
-
-@test "list_files: each path once, and none inside another picked" {
-  FILE_PATHS=(Work Documents/a.txt Work/notes Documents/a.txt "Odd, name" Workshop)
-  list_files "$PLAN"
-  [ "$(tr '\0' '\n' <"$PLAN/files.list" | paste -sd'|')" = "Work|Documents/a.txt|Odd, name|Workshop" ]
-  FILE_PATHS=()
-  list_files "$PLAN"
-  [ ! -s "$PLAN/files.list" ]
-  fails item_present files "$PLAN"
-}
-
-@test "archives: the SSH keys as they are, and nothing for an item with nothing here" {
-  run make_archive ssh "$PLAN" "$NOVA_USB_HOME" "$SCRATCH/ssh.tar.zst"
-  [ "$status" -eq 2 ]
-  fails item_present ssh "$PLAN"
-  mkdir -m 700 "$NOVA_USB_HOME/.ssh"
-  echo key >"$NOVA_USB_HOME/.ssh/id_ed25519"
-  chmod 600 "$NOVA_USB_HOME/.ssh/id_ed25519"
-  item_present ssh "$PLAN"
-  make_archive ssh "$PLAN" "$NOVA_USB_HOME" "$SCRATCH/ssh.tar.zst"
-  [ "$(members "$SCRATCH/ssh.tar.zst" | paste -sd' ')" = ".ssh .ssh/id_ed25519" ]
-  zstd -dc "$SCRATCH/ssh.tar.zst" | tar -tv | grep -Eq '^-rw------- .* \.ssh/id_ed25519$'
-  [ "$(item_bytes ssh "$PLAN")" -gt 0 ]
-  # Picked files that have all gone since are nothing to carry either.
-  printf '%s\0' gone.txt >"$PLAN/files.list"
-  run make_archive files "$PLAN" "$NOVA_USB_HOME" "$SCRATCH/files.tar.zst"
-  [ "$status" -eq 2 ]
-  run make_archive chrome "$PLAN" "$NOVA_USB_HOME" "$SCRATCH/chrome.tar.zst"
-  [ "$status" -eq 1 ]
-}
-
-@test "archives: the files and folders picked, less what a program tagged as its cache" {
-  local work=$NOVA_USB_HOME/Work
-  mkdir -p "$work/game/src" "$work/game/target/debug" "$work/notes/target"
-  echo main >"$work/game/src/main.rs"
-  echo 'Signature: 8a477f597d28d172789f06886806bc55' >"$work/game/target/CACHEDIR.TAG"
-  head -c 100000 /dev/zero >"$work/game/target/debug/game"
-  # A tag without the signature tags nothing.
-  echo 'keep me' >"$work/notes/target/CACHEDIR.TAG"
-  echo plan >"$work/notes/target/plan.md"
-  echo todo >"$NOVA_USB_HOME/todo.txt"
-  echo other >"$NOVA_USB_HOME/other.txt"
-  FILE_PATHS=(Work todo.txt)
-  list_files "$PLAN"
-  make_archive files "$PLAN" "$NOVA_USB_HOME" "$SCRATCH/files.tar.zst"
-  run members "$SCRATCH/files.tar.zst"
-  [[ $output == *"Work/game/src/main.rs"* && $output == *"Work/notes/target/plan.md"* ]]
-  grep -qx todo.txt <<<"$output"
-  [[ $output != *debug* && $output != *other.txt* ]]
-  # The size shown is of what is carried, with a cache or without one.
-  [ "$(item_bytes files "$PLAN")" -lt 100000 ]
-  FILE_PATHS=(Work/notes)
-  list_files "$PLAN"
-  [ "$(item_bytes files "$PLAN")" -gt 0 ]
-}
-
-@test "still_there: a listed name that leaves the home is dropped" {
-  mkdir -p "$NOVA_USB_HOME/Documents" "$SCRATCH/secret"
-  printf '%s\0' Documents ../secret "$SCRATCH/secret" Documents/../../secret >"$PLAN/files.list"
-  [ "$(still_there "$NOVA_USB_HOME" "$PLAN/files.list" | tr '\0' ' ')" = "Documents " ]
-}
-
 @test "while writing, the stick and its partitions are hidden from the desktop's automounter" {
   UDEV_RULE="$SCRATCH/rules.d/90-nova-usb.rules"
   udevadm() { :; }
   hide_from_desktop /dev/sdb
   grep -qx 'KERNEL=="sdb|sdb\[0-9\]\*", ENV{UDISKS_IGNORE}="1"' "$UDEV_RULE"
-  # What is carried, and a portable stick's encrypted root, as they are opened.
-  grep -qx 'ENV{DM_NAME}=="nova-usb-data|nova-usb-root", ENV{UDISKS_IGNORE}="1"' "$UDEV_RULE"
+  # A portable stick's encrypted root, as it is opened.
+  grep -qx 'ENV{DM_NAME}=="nova-usb-root", ENV{UDISKS_IGNORE}="1"' "$UDEV_RULE"
   hide_from_desktop /dev/nvme1n1
   grep -q 'KERNEL=="nvme1n1|nvme1n1p\[0-9\]\*"' "$UDEV_RULE"
   writer_cleanup
@@ -265,130 +133,64 @@ EOF
   fails iso_has_packages "$SCRATCH/missing.iso"
 }
 
-@test "machine_hash: nova usb and the installer agree on a computer" {
-  mkdir -p "$NOVA_DMI_PATH"
-  echo 4c4c4544-0042 >"$NOVA_DMI_PATH/product_uuid"
-  echo PF3ABCDE >"$NOVA_DMI_PATH/product_serial"
-  usb=$(machine_hash)
-  installer=$(bash -c 'source "$1"; machine_hash' _ "$REPO_ROOT/installer/nova-install")
-  [ -n "$usb" ]
-  [ "$usb" = "$installer" ]
-  rm "$NOVA_DMI_PATH"/*
-  [ -z "$(machine_hash)" ]
-}
-
 # ------------------------------------------------------------ the wizard
 
 # A wizard ready to run: one 32 GB stick, and an ISO.
 wizard_setup() {
   ISO=$SCRATCH/nova.iso DRY=1
   head -c 1000 /dev/zero >"$ISO"
-  mkdir -p "$NOVA_USB_HOME/.ssh"
-  echo key >"$NOVA_USB_HOME/.ssh/id_ed25519"
   stick_candidates() { printf '/dev/sdx\t%s\tCruzer\tS1\n' "$((32 * GB))"; }
   disk_contents() { echo 'sdx1  28G  exfat  "old"'; }
   mounted_partitions() { :; }
   console_keymap() { echo es; }
-  UI_NOTES=$SCRATCH/notes
   # The summary checks the writer's tools are there; where this machine lacks
-  # one (CI has no cryptsetup), a stand-in at the end of PATH answers for it.
+  # one, a stand-in at the end of PATH answers for it.
   local tool
   mkdir -p "$SCRATCH/writer-bin"
-  for tool in sudo sfdisk wipefs mkfs.fat tar zstd diff cryptsetup mkfs.btrfs chroot mount umount; do
+  for tool in sudo sfdisk wipefs mkfs.fat diff chroot mount umount; do
     printf '#!/bin/sh\nexit 0\n' >"$SCRATCH/writer-bin/$tool"
     chmod +x "$SCRATCH/writer-bin/$tool"
   done
   PATH=$PATH:$SCRATCH/writer-bin
 }
 
-@test "wizard: Custom with what is ticked, a passphrase, and the plan for the writer" {
+@test "wizard: Clean, its summary, and the plan for the writer" {
   wizard_setup
-  mkdir -p "$NOVA_USB_HOME/Documents"
-  echo hi >"$NOVA_USB_HOME/Documents/a.txt"
-  echo todo >"$NOVA_USB_HOME/todo.txt"
-  stub_gum 0 custom 'item:ssh\npath:Documents\npath:todo.txt' secret-pass secret-pass
+  stub_gum 0 clean
   wizard 2>"$SCRATCH/screens"
   uncolour "$SCRATCH/screens"
   [ "$(gum_replies_left)" = 0 ]
-  [ "${ITEMS[*]}" = "ssh files" ]
-  [ "${CARRIED[*]}" = "ssh files" ]
-  [ "$PASSPHRASE" = secret-pass ]
-  [ "$(tr '\0' ' ' <"$PLAN/files.list")" = "Documents todo.txt " ]
+  [ "$MODE" = clean ]
   [ "$(plan_value "$PLAN" device)" = /dev/sdx ]
-  [ "$(plan_value "$PLAN" items)" = "ssh files" ]
+  [ "$(plan_value "$PLAN" size)" = $((32 * GB)) ]
+  [ "$(plan_value "$PLAN" serial)" = S1 ]
+  [ "$(plan_value "$PLAN" iso)" = "$ISO" ]
+  [[ $(plan_value "$PLAN" installer_mib) =~ ^[1-9][0-9]*$ ]]
   [ "$(plan_value "$PLAN" keymap)" = es ]
-  [ -z "$(plan_value "$PLAN" offline)" ]
-  # The stick's list shows what is on each; the summary what is erased and
-  # brought, the files by name.
+  # The writer's orders and nothing else.
+  [ "$(cut -d= -f1 "$PLAN/plan.env" | paste -sd' ')" = "device size serial iso installer_mib keymap" ]
+  # The stick's list shows what is on each; the summary what is erased, and
+  # how much of the stick the installer takes.
   grep -q -- 'sdx  32.0 GB  Cruzer  ·  sdx1  28G  exfat  "old"' "$GUM_LOG"
   grep -q 'Erased     sdx  32.0 GB  Cruzer' "$SCRATCH/screens"
   grep -q 'now holds sdx1' "$SCRATCH/screens"
-  grep -Eq 'SSH keys +[0-9]+ B' "$SCRATCH/screens"
-  grep -Eq 'Files and folders +[0-9]+ B' "$SCRATCH/screens"
-  grep -Eqx ' *│ +~/Documents +│' "$SCRATCH/screens"
-  grep -Eqx ' *│ +~/todo.txt +│' "$SCRATCH/screens"
-}
-
-@test "wizard: the summary names the first few files, then how many more" {
-  wizard_setup
-  local i
-  for i in 1 2 3 4 5 6 7; do echo "$i" >"$NOVA_USB_HOME/file$i.txt"; done
-  stub_gum 0 custom 'path:file1.txt\npath:file2.txt\npath:file3.txt\npath:file4.txt\npath:file5.txt\npath:file6.txt\npath:file7.txt' pass-word pass-word
-  wizard 2>"$SCRATCH/screens"
-  uncolour "$SCRATCH/screens"
-  [ "${CARRIED[*]}" = files ]
-  grep -Eqx ' *│ +~/file5.txt +│' "$SCRATCH/screens"
-  fails grep -q 'file6.txt' "$SCRATCH/screens"
-  grep -Eqx ' *│ +and 2 more +│' "$SCRATCH/screens"
-}
-
-@test "wizard: the checklist has the SSH keys ticked, and the top of the home with sizes" {
-  wizard_setup
-  mkdir -p "$NOVA_USB_HOME/Documents" "$NOVA_USB_HOME/.config"
-  head -c 3000 /dev/zero >"$NOVA_USB_HOME/Documents/a"
-  echo rc >"$NOVA_USB_HOME/.bashrc"
-  echo odd >"$NOVA_USB_HOME/one, two"
-  stub_gum 0 custom '!1' '!1' '!1'
-  run wizard
-  [ "$status" -eq 1 ]
-  grep -q -- '--selected SSH keys .*[0-9] B ' "$GUM_LOG"
-  grep -Eq 'Documents/ +3 KB'$'\t''path:Documents' "$GUM_LOG"
-  # gum splits its selection on commas, so a label has none; the value keeps it.
-  grep -Eq 'one  two +[0-9]+ B'$'\t''path:one, two' "$GUM_LOG"
-  grep -q $'Something further in, typed by hand\tother' "$GUM_LOG"
-  fails grep -q 'path:\.' "$GUM_LOG"
-}
-
-@test "wizard: something further in is typed, and Esc there goes back to the checklist as it was" {
-  wizard_setup
-  mkdir -p "$NOVA_USB_HOME/Projects/app/src" "$NOVA_USB_HOME/Music"
-  echo main >"$NOVA_USB_HOME/Projects/app/src/main.rs"
-  # SSH keys unticked, Music and something further in ticked; Esc on the
-  # typing; Enter on the checklist again; then the path.
-  stub_gum 0 custom 'path:Music\nother' '!1' 'path:Music\nother' 'Projects/app, nowhere' pass-word pass-word
-  wizard 2>"$SCRATCH/screens"
-  uncolour "$SCRATCH/screens"
-  [ "$(gum_replies_left)" = 0 ]
-  [ "${CARRIED[*]}" = files ]
-  [ "$(tr '\0' ' ' <"$PLAN/files.list")" = "Music Projects/app " ]
-  grep -q 'Nothing called nowhere in your home' "$SCRATCH/screens"
-  # The second checklist kept Music ticked and the SSH keys not.
-  [ "$(grep -c -- '--selected Music/' "$GUM_LOG")" = 1 ]
-  fails grep -q -- '--selected SSH keys' <(grep -- '--selected Music/' "$GUM_LOG")
-  # The home was measured once.
-  [ "$(grep -c 'Measuring what is in your home' "$SCRATCH/screens")" = 1 ]
+  grep -q 'Installer  nova.iso' "$SCRATCH/screens"
+  grep -q 'of 32.0 GB' "$SCRATCH/screens"
+  fails grep -q -- --password "$GUM_LOG"
 }
 
 @test "wizard: Esc goes back a question, and on the first one stops" {
   wizard_setup
-  # stick, mode Custom, Esc on the checklist, then Clean instead.
-  stub_gum 0 custom '!1' clean
+  DRY=0
+  stick_candidates() { printf '/dev/sdx\t%s\tExtreme\tS1\n' "$((64 * GB))"; }
+  # stick, mode Portable, Esc on its name typed back, then Clean instead.
+  stub_gum 0 portable '!1' clean sdx
   wizard 2>/dev/null
+  [ "$(gum_replies_left)" = 0 ]
   [ "$MODE" = clean ]
-  [ "${#CARRIED[@]}" = 0 ]
   [ "$(grep -c '^choose .*What goes on the stick' "$GUM_LOG")" = 2 ]
-  # Clean asks for no passphrase.
-  fails grep -q -- --password "$GUM_LOG"
+  # The plan is Clean's now.
+  [ -z "$(plan_value "$PLAN" mode)" ]
   stub_gum '!1'
   run wizard
   [ "$status" -eq 1 ]
@@ -397,7 +199,7 @@ wizard_setup() {
 
 @test "wizard: Ctrl+C stops anywhere, with nothing written" {
   wizard_setup
-  stub_gum 0 custom '!130'
+  stub_gum 0 '!130'
   run wizard
   [ "$status" -eq 130 ]
   [[ $output == *"nova usb stopped; nothing was written."* ]]
@@ -420,49 +222,41 @@ wizard_setup() {
   [ "$(grep -c '^choose .*What goes on the stick' "$GUM_LOG")" = 2 ]
 }
 
-@test "wizard: what does not fit is not written" {
+@test "wizard: an installer bigger than the stick is not written" {
   wizard_setup
   stick_candidates() { printf '/dev/sdx\t%s\tCruzer\tS1\n' "$((3 * GB))"; }
   installer_mib() { echo 2900; }
-  stub_gum 0 custom item:ssh pass-word pass-word '!1'
+  stub_gum 0 clean
   run wizard
   [ "$status" -eq 1 ]
-  [[ $output == *"That is more than the stick holds."* ]]
-  [[ $output == *"it does not fit on the stick; nothing was written."* ]]
+  [[ $output == *"the installer is more than the stick holds; nothing was written."* ]]
+  [ ! -e "$PLAN/plan.env" ]
 }
 
-@test "wizard: Portable brings what is ticked straight into its home, and leaves the rest to the installer" {
+@test "wizard: Portable leaves the questions to the installer, and the plan says it is portable" {
   wizard_setup
   stick_candidates() { printf '/dev/sdx\t%s\tExtreme\tS1\n' "$((64 * GB))"; }
-  mkdir -p "$NOVA_USB_HOME/Documents"
-  echo hi >"$NOVA_USB_HOME/Documents/a.txt"
-  stub_gum 0 portable 'item:ssh\npath:Documents'
+  stub_gum 0 portable
   wizard 2>"$SCRATCH/screens"
   uncolour "$SCRATCH/screens"
   [ "$(gum_replies_left)" = 0 ]
   [ "$MODE" = portable ]
-  [ "${CARRIED[*]}" = "ssh files" ]
-  # No passphrase of its own, and no question about packages on the stick.
-  [ -z "$PASSPHRASE" ]
   fails grep -q -- --password "$GUM_LOG"
-  fails grep -q 'Put every package' "$GUM_LOG"
+  [ "$(cut -d= -f1 "$PLAN/plan.env" | paste -sd' ')" = "mode device size serial iso keymap" ]
   [ "$(plan_value "$PLAN" mode)" = portable ]
   [ "$(plan_value "$PLAN" device)" = /dev/sdx ]
-  [ "$(plan_value "$PLAN" items)" = "ssh files" ]
   [ "$(plan_value "$PLAN" keymap)" = es ]
-  [[ $(plan_value "$PLAN" carry_bytes) =~ ^[1-9][0-9]*$ ]]
   grep -q 'Erased     sdx  64.0 GB  Extreme' "$SCRATCH/screens"
   grep -q 'Nova       installed on it, from nova.iso' "$SCRATCH/screens"
-  grep -q 'Brought .* of yours, into its home' "$SCRATCH/screens"
-  grep -Eqx ' *│ +~/Documents +│' "$SCRATCH/screens"
   grep -q 'Asked next your name and password' "$SCRATCH/screens"
+  grep -q '14.0 GB of 64.0 GB' "$SCRATCH/screens"
   grep -q 'Nova runs as fast as the stick' "$SCRATCH/screens"
 }
 
 @test "wizard: a portable Nova needs a stick of 32 GB or more" {
   wizard_setup
   stick_candidates() { printf '/dev/sdx\t%s\tCruzer\tS1\n' "$((16 * GB))"; }
-  stub_gum 0 portable '' '!1'
+  stub_gum 0 portable '!1'
   run wizard
   [ "$status" -eq 1 ]
   [[ $output == *"A portable Nova needs a stick of 32 GB or more."* ]]
@@ -470,15 +264,16 @@ wizard_setup() {
   [ ! -e "$PLAN/plan.env" ]
 }
 
-@test "wizard: what is ticked for Custom stays ticked for Portable" {
-  wizard_setup
-  MODE=custom PICKED_PATHS=(Documents) SSH_TICKED=0
+@test "step_mode: Clean or Portable, Clean first, then the one chosen before" {
   stub_gum portable
   step_mode 2>/dev/null
   [ "$MODE" = portable ]
-  [ "${PICKED_PATHS[*]}" = Documents ]
-  [ "$SSH_TICKED" = 0 ]
-  grep -q $'Portable: Nova itself, to start any PC from the stick\tportable' "$GUM_LOG"
+  grep -q -- '--selected Clean: only the installer ' "$GUM_LOG"
+  grep -q $'Clean: only the installer\tclean Portable: Nova itself, to start any PC from the stick\tportable$' "$GUM_LOG"
+  stub_gum clean
+  step_mode 2>/dev/null
+  [ "$MODE" = clean ]
+  grep -q -- '--selected Portable: Nova itself' "$GUM_LOG"
 }
 
 @test "usb_speed: the link of the USB device above the disk, and nothing off USB" {
@@ -499,30 +294,16 @@ wizard_setup() {
   wizard_setup
   stick_candidates() { printf '/dev/sdx\t%s\tExtreme\tS1\n' "$((64 * GB))"; }
   usb_speed() { echo 480; }
-  stub_gum 0 portable ''
+  stub_gum 0 portable
   wizard 2>"$SCRATCH/screens"
   uncolour "$SCRATCH/screens"
   grep -q 'sdx is connected at USB 2 speed' "$SCRATCH/screens"
   usb_speed() { echo 10000; }
   MODE='' STICK=''
-  stub_gum 0 portable ''
+  stub_gum 0 portable
   wizard 2>"$SCRATCH/screens"
   uncolour "$SCRATCH/screens"
   fails grep -q 'USB 2 speed' "$SCRATCH/screens"
-}
-
-@test "write_carry: the SSH keys, their sums, and the manifest; with nothing brought, the manifest alone" {
-  mkdir -p "$NOVA_USB_HOME/.ssh"
-  echo key >"$NOVA_USB_HOME/.ssh/id_ed25519"
-  write_carry "$SCRATCH/out" "$PLAN" "$NOVA_USB_HOME" "$(id -un)" ssh 2>/dev/null
-  [ "$(members "$SCRATCH/out/carry/ssh.tar.zst")" = $'.ssh\n.ssh/id_ed25519' ]
-  jq -e '.items | length == 1 and .[0].id == "ssh"' "$SCRATCH/out/carry/manifest.json" >/dev/null
-  (cd "$SCRATCH/out/carry" && sha256sum --quiet -c SHA256SUMS)
-  [ "$(wc -l <"$SCRATCH/out/carry/SHA256SUMS")" = 2 ]
-  write_carry "$SCRATCH/none" "$PLAN" "$NOVA_USB_HOME" "$(id -un)" "" 2>/dev/null
-  jq -e --arg user "$(id -un)" '.items == [] and .source.user == $user' "$SCRATCH/none/carry/manifest.json" >/dev/null
-  (cd "$SCRATCH/none/carry" && sha256sum --quiet -c SHA256SUMS)
-  [ "$(wc -l <"$SCRATCH/none/carry/SHA256SUMS")" = 1 ]
 }
 
 @test "installer_term: the terminal's own type when the live system knows it, else xterm-256color" {
@@ -546,8 +327,8 @@ wizard_setup() {
 }
 
 @test "installer_down: the installer's root comes apart even when a mount will not let go" {
-  WORK=$SCRATCH/work ROOTFS=$SCRATCH/work/root CARRY_STAGE=$SCRATCH/stage
-  mkdir -p "$ROOTFS" "$CARRY_STAGE/carry"
+  WORK=$SCRATCH/work ROOTFS=$SCRATCH/work/root
+  mkdir -p "$ROOTFS"
   installer_processes() { :; }
   mountpoint() { return 0; }
   umount() { echo "umount $*" >>"$SCRATCH/calls"; return 32; }
@@ -556,7 +337,6 @@ wizard_setup() {
   grep -qx "umount -R $ROOTFS" "$SCRATCH/calls"
   grep -qx "umount -R -l $ROOTFS" "$SCRATCH/calls"
   grep -qx "umount $WORK/lower" "$SCRATCH/calls"
-  [ ! -e "$CARRY_STAGE" ]
 }
 
 @test "the nova-usb on a release page carries its look and wordmark inside" {
@@ -692,10 +472,3 @@ https://packages.example.org/v1.0.0/nova-1.0.0-x86_64.iso" ]
   [[ $output == *"release.toml is not signed by Nova's key"* ]]
 }
 
-@test "local_timezone: this computer's zone, for the installer to offer first" {
-  mkdir -p "$NOVA_USB_SYSROOT/etc"
-  ln -s /usr/share/zoneinfo/Europe/Rome "$NOVA_USB_SYSROOT/etc/localtime"
-  [ "$(local_timezone)" = Europe/Rome ]
-  rm "$NOVA_USB_SYSROOT/etc/localtime"
-  [ "$(local_timezone)" = "" ]
-}

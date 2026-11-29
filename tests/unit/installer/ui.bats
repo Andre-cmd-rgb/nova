@@ -5,7 +5,6 @@ load ../test_helper
 setup() {
   setup_scratch
   export COLUMNS=80
-  UI_NOTES=$SCRATCH/notes
   # shellcheck source=installer/ui.bash
   source "$REPO_ROOT/installer/ui.bash"
 }
@@ -66,10 +65,8 @@ EOF
   [ "${output//$'\r'/}" = 200 ]
 }
 
-@test "header: the wordmark in the middle, then the step, a rule over the column, and the notes" {
+@test "header: the wordmark in the middle, then the step, and a rule over the column" {
   ui_wordmark() { printf '  *\nNOVA\n'; }
-  UI_NOTES=$SCRATCH/notes
-  printf 'Look again.\n' >"$UI_NOTES"
   ui_header Setup 2>"$SCRATCH/header"
   plain <"$SCRATCH/header" >"$SCRATCH/plain"
   [ "$(sed -n 2p "$SCRATCH/plain")" = "$(printf '%38s  *' '')" ]
@@ -77,8 +74,8 @@ EOF
   [ "$(sed -n 6p "$SCRATCH/plain")" = "$(printf '%37sSetup' '')" ]
   # The column: 76 wide on 80 columns, from the third.
   [ "$(sed -n 7p "$SCRATCH/plain")" = "  $(printf '─%.0s' {1..76})" ]
-  [ "$(sed -n 9p "$SCRATCH/plain")" = '  Look again.' ]
-  [ ! -s "$UI_NOTES" ]
+  [ "$(sed -n 8p "$SCRATCH/plain")" = '' ]
+  [ "$(wc -l <"$SCRATCH/plain")" = 8 ]
 }
 
 @test "header: the star in the second colour, the letters in the accent" {
@@ -140,10 +137,9 @@ EOF
   ui_choose Pick '' $'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789\tlong internal value ignored' >"$SCRATCH/answer"
   [ "$(cat "$SCRATCH/answer")" = answer ]
   grep -q -- '--padding 0 0 0 2 ' "$GUM_LOG"
-  stub_gum $'one\ntwo'
-  COLUMNS=200 ui_choose_many Pick '' $'One\t1' $'Two\t2' >"$SCRATCH/answer"
+  stub_gum two
+  COLUMNS=200 ui_choose Pick '' $'One\t1' $'Two\t2' >"$SCRATCH/answer"
   grep -q -- '--padding 0 0 0 60 ' "$GUM_LOG"
-  grep -q -- '--selected-prefix \[x\]  --unselected-prefix \[ \]' "$GUM_LOG"
 }
 
 @test "input and secret: fields as wide as the column, answers on stdout" {

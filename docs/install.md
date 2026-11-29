@@ -23,7 +23,6 @@ bash nova-usb --dry-run     # every question, nothing written
 It asks which stick (each listed with what it holds now), then what goes on it:
 
 - **Clean**: the installer alone.
-- **Custom**: the installer and your SSH keys and files, encrypted with a passphrase ([carrying files over](#carrying-your-files-over)).
 - **Portable**: Nova itself, to start any PC from ([a portable Nova](#a-portable-nova)).
 
 **On any other system**, check the ISO (`sha256sum -c nova-<version>-x86_64.iso.sha256`) and write it with any USB writer or `dd`.
@@ -61,10 +60,6 @@ It asks which stick (each listed with what it holds now), then what goes on it:
 **Encryption** makes the btrfs partition LUKS2: the disk asks for its passphrase at every start, and without it nothing on the disk can be read, by anyone. The EFI partition stays plain so the firmware can start the kernel. The TPM is never used.
 
 **Offline**, everything installs from the stick but VS Code and the coding agents. Once you are online, the welcome after the first unlock offers VS Code, and `mise install` sets up the agents.
-
-## Carrying your files over
-
-A **Custom** stick brings your SSH keys and the files and folders you picked, compressed and encrypted on a second partition of the stick. The installer asks for its passphrase first (Enter skips it), checks every archive, and puts each item back in the new home once your account exists. Your name, username and time zone default to the old computer's.
 
 ## A portable Nova
 

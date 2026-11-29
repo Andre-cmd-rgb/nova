@@ -1,24 +1,20 @@
 #!/bin/bash
 
-# nova:summary=Make a Nova installer stick, carry your things over on it, or put Nova itself on one to carry around
+# nova:summary=Make a Nova installer stick, or put Nova itself on one to carry around
 # nova:args=[--iso <file>] [--dry-run]
 #
-# nova-usb: make a Nova installer stick, and carry your things over on it; or
-# put Nova itself on the stick, to start any PC from.
+# nova-usb: make a Nova installer stick, or put Nova itself on the stick, to
+# start any PC from.
 #
 # Runs on any Arch-based Linux, Nova or not, as you; sudo is asked for once, at
 # the end, to write the stick. Every question comes first: the stick, then
-# Clean (only the installer), Custom: your SSH keys, and the files and
-# folders of your home you pick, or Portable. Nothing touches the stick until
-# its device name is typed back.
+# Clean (only the installer) or Portable. Nothing touches the stick until its
+# device name is typed back.
 #
 # The stick: a FAT partition with the installer (the ISO's own files, which
 # archiso boots from as they are, every package an install can need among
-# them, so it installs without a network). When anything is carried, a
-# second, LUKS2-encrypted btrfs partition holds them, compressed, with their
-# SHA-256 sums; the installer asks for its passphrase and puts them back in
-# your new home. Everything written is read back from the stick and checked
-# before it is done.
+# them, so it installs without a network). Everything written is read back
+# from the stick and checked before it is done.
 #
 # Portable: Nova installed on the stick, of 32 GB or more, as on a computer's
 # own disk, and kept there: plug it into any 64-bit PC, start the PC from it,
@@ -26,8 +22,7 @@
 # keyboard; nothing on the PC's own disk is touched. The release's own
 # installer does it (nova-install --portable), run on this computer from the
 # ISO's live system: it asks for your name, password, the stick's name and
-# encryption, then for erase to be typed. Your SSH keys and the files you pick
-# go straight into the new home. The packages come from the ISO.
+# encryption, then for erase to be typed. The packages come from the ISO.
 #
 #   nova usb                 the wizard
 #   nova usb --iso <file>    this ISO rather than the latest release's, taken as
@@ -44,7 +39,6 @@ USB_HOME=${NOVA_USB_HOME:-$HOME}
 CACHE=${NOVA_USB_CACHE:-${XDG_CACHE_HOME:-$USB_HOME/.cache}/nova/usb}
 RELEASES=${NOVA_USB_RELEASES:-https://api.github.com/repos/Andre-cmd-rgb/nova/releases}
 SYSROOT=${NOVA_USB_SYSROOT:-}
-DMI=${NOVA_DMI_PATH:-/sys/class/dmi/id}
 
 MiB=$((1024 * 1024))
 # A "4 GB" stick (about 3.7 GiB) or more: the installer, with every package an
@@ -54,9 +48,6 @@ MIN_STICK_BYTES=$((3584 * MiB))
 # --portable has it. The system, its apps and some snapshots take about 14 GB.
 MIN_PORTABLE_BYTES=$((28 * 1024 * MiB))
 PORTABLE_SYSTEM_BYTES=$((14 * 1000 * 1000 * 1000))
-# LUKS2 header, btrfs metadata and a margin, on top of what is carried.
-DATA_OVERHEAD=$((512 * MiB))
-MAPPER=nova-usb-data
 
 # The setup screens' look: installer/ui.bash, from beside this file or from
 # the nova package. The nova-usb on a release page travels alone, so
@@ -84,12 +75,6 @@ release_key() {
 
 say() { echo >&2; ui_title "$*"; }
 info() { ui_note "$*"; }
-# The wizard clears the screen between questions, so a warning given during
-# one is shown again under the next one's header (UI_NOTES, set by main).
-warn() {
-  ui_warn "$*"
-  [[ -z ${UI_NOTES:-} ]] || printf '%s\n' "$*" >>"$UI_NOTES"
-}
 die() {
   echo >&2
   ui_error "nova usb: $*"
@@ -103,108 +88,6 @@ human_size() {
 # /dev/sdb -> /dev/sdb1, /dev/nvme1n1 -> /dev/nvme1n1p1
 partition_path() {
   if [[ $1 =~ [0-9]$ ]]; then echo "${1}p$2"; else echo "$1$2"; fi
-}
-
-# ------------------------------------------------------------- what to carry
-
-# Two things can come along: your SSH keys, and files and folders you pick
-# from your home. The installer's manifest calls them "ssh" (kind home,
-# unpacked into the new home as it is) and "files" (kind folders, the paths
-# in the plan's files.list).
-item_label() { # id
-  case $1 in
-    ssh) echo "SSH keys" ;;
-    files) echo "Files and folders" ;;
-  esac
-}
-
-item_kind() { # id
-  case $1 in
-    ssh) echo home ;;
-    files) echo folders ;;
-  esac
-}
-
-valid_item() { [[ -n $(item_kind "$1") ]]; }
-
-# Bytes an item will take, roughly (uncompressed, so never an underestimate).
-item_bytes() { # id plan
-  local bytes=0
-  case $1 in
-    ssh) [[ ! -e $USB_HOME/.ssh ]] || bytes=$(du -sb -- "$USB_HOME/.ssh" 2>/dev/null | awk '{ print $1 }') ;;
-    files)
-      if [[ -s $2/files.list ]]; then
-        bytes=$(cd "$USB_HOME" && du -cb --files0-from="$2/files.list" 2>/dev/null | awk 'END { print $1 }')
-        bytes=$((bytes - $(cd "$USB_HOME" && du -cb --files0-from=<(tagged_caches "$2/files.list") 2>/dev/null | awk 'END { print $1 }')))
-      fi
-      ;;
-  esac
-  echo "${bytes:-0}"
-}
-
-# The directories in the paths listed that a program tagged as its cache with
-# a CACHEDIR.TAG (a Rust build's target, pytest's), which it makes again: tar
-# leaves them out, as backup programs do. The outermost only, home-relative,
-# NUL-separated.
-tagged_caches() { # list
-  local dir
-  (cd "$USB_HOME" && find -files0-from "$1" -type d -exec test -f '{}/CACHEDIR.TAG' ';' -prune -print0 2>/dev/null) |
-    while IFS= read -r -d '' dir; do
-      if [[ $(head -c 43 -- "$USB_HOME/$dir/CACHEDIR.TAG" 2>/dev/null) == "Signature: 8a477f597d28d172789f06886806bc55" ]]; then
-        printf '%s\0' "$dir"
-      fi
-    done
-}
-
-# An item with nothing to carry on this computer is left off the stick.
-item_present() { # id plan
-  case $1 in
-    ssh) [[ -e $USB_HOME/.ssh ]] ;;
-    files) [[ -s $2/files.list ]] ;;
-    *) return 1 ;;
-  esac
-}
-
-# A file or folder you named, as a path inside your home, or nothing if it is
-# not one.
-home_relative() {
-  local path=${1%/} home
-  home=$(realpath -e -- "$USB_HOME") || return 1
-  path=${path/#\~/$USB_HOME}
-  [[ $path == /* ]] || path=$USB_HOME/$path
-  path=$(realpath -e -- "$path" 2>/dev/null) || return 1
-  [[ $path == "$home"/* ]] || return 1
-  echo "${path#"$home"/}"
-}
-
-# What the checklist offers: the files and folders at the top of your home,
-# not the hidden ones, as "bytes<TAB>name" by name. A name with a tab or a
-# newline in it cannot travel in a list; it can still be typed. A folder du
-# cannot read all of (one a root build left behind) still gets its size.
-home_entries() {
-  local name
-  (cd "$USB_HOME" && find . -mindepth 1 -maxdepth 1 ! -name '.*' -printf '%P\0' 2>/dev/null) |
-    while IFS= read -r -d '' name; do
-      [[ $name == *[$'\t\n']* ]] || printf '%s\0' "$name"
-    done |
-    (cd "$USB_HOME" && du -sb --files0-from=- 2>/dev/null || true) | LC_ALL=C sort -f -t $'\t' -k 2
-}
-
-# The plan's files.list, which the writer reads: the paths picked,
-# home-relative and NUL-separated, each once, less any inside another picked
-# path.
-list_files() { # plan
-  local path other inside
-  local -A seen=()
-  : >"$1/files.list"
-  for path in "${FILE_PATHS[@]}"; do
-    inside=0
-    for other in "${FILE_PATHS[@]}"; do
-      [[ $path != "$other"/* ]] || inside=1
-    done
-    ((inside)) || [[ -n ${seen[$path]:-} ]] || printf '%s\0' "$path" >>"$1/files.list"
-    seen[$path]=1
-  done
 }
 
 # ----------------------------------------------------------------- the stick
@@ -373,28 +256,15 @@ release_value() { # release.toml key
 #
 # One question a screen, under the wordmark: Esc goes back a question, Ctrl+C
 # stops with nothing written. Each step_ function asks its question and returns
-# 1 for Esc. The answers are globals: STICK (its stick_candidates line), MODE
-# (clean or custom), what the checklist has ticked (SSH_TICKED, PICKED_PATHS,
-# OTHER_TICKED) and the paths typed (TYPED_PATHS), which make ITEMS and
-# FILE_PATHS, then PASSPHRASE. PLAN is the folder the writer reads its orders
+# 1 for Esc. The answers are globals: STICK (its stick_candidates line) and
+# MODE (clean or portable). PLAN is the folder the writer reads its orders
 # from.
 
-declare -gA SIZES=()
-STICK='' MODE='' PASSPHRASE='' PLAN='' ISO='' DRY=0 HOME_LIST=''
-ITEMS=() PICKED_PATHS=() TYPED_PATHS=() FILE_PATHS=() CARRIED=() SSH_TICKED=0 OTHER_TICKED=0
+STICK='' MODE='' PLAN='' ISO='' DRY=0
 UI_STOPPED="nova usb stopped; nothing was written."
 
 screen() { # [what this question is about]
   ui_header "Make a Nova stick${1:+  ·  $1}"
-}
-
-# The items that are ticked and have something to carry.
-carried_items() { # plan
-  local id
-  for id in "${ITEMS[@]}"; do
-    item_present "$id" "$1" && echo "$id"
-  done
-  return 0
 }
 
 # The removable disks, each with what is on it now, so a backup drive is
@@ -426,156 +296,29 @@ step_stick() {
 }
 
 step_mode() {
-  local options=() option selected='' before=$MODE
-  options=("Clean: only the installer"$'\t'clean "Custom: the installer and things of yours"$'\t'custom
-    "Portable: Nova itself, to start any PC from the stick"$'\t'portable)
+  local options=() option selected=''
+  options=("Clean: only the installer"$'\t'clean "Portable: Nova itself, to start any PC from the stick"$'\t'portable)
   for option in "${options[@]}"; do
-    [[ ${option#*$'\t'} != "${MODE:-custom}" ]] || selected=${option%$'\t'*}
+    [[ ${option#*$'\t'} != "${MODE:-clean}" ]] || selected=${option%$'\t'*}
   done
   screen
   ui_ask ui_choose "What goes on the stick?" "$selected" "${options[@]}" || return 1
   MODE=$REPLY
-  case $MODE in
-    clean) ITEMS=() FILE_PATHS=() ;;
-    # Custom and Portable bring the same things: what was ticked for one
-    # stays ticked for the other.
-    custom | portable)
-      [[ $before != custom && $before != portable ]] || return 0
-      ITEMS=() PICKED_PATHS=() TYPED_PATHS=() FILE_PATHS=() SSH_TICKED=0 OTHER_TICKED=0
-      [[ ! -e $USB_HOME/.ssh ]] || SSH_TICKED=1
-      ;;
-  esac
 }
 
-# The checklist: your SSH keys and what is at the top of your home, each with
-# its size, and a way to name something further in; Esc on that comes back
-# to the checklist.
-step_items() {
-  while :; do
-    checklist || return 1
-    if ((!OTHER_TICKED)); then
-      TYPED_PATHS=()
-      break
-    fi
-    ask_paths && break
-  done
-  ITEMS=()
-  ((!SSH_TICKED)) || ITEMS=(ssh)
-  FILE_PATHS=("${PICKED_PATHS[@]}" "${TYPED_PATHS[@]}")
-  list_files "$PLAN"
-  if [[ -s $PLAN/files.list ]]; then
-    ITEMS+=(files)
-    ui_note "Measuring..."
-    SIZES[files]=$(item_bytes files "$PLAN")
-  fi
-  return 0
-}
-
-checklist() {
-  local options=() selected=() bytes name label value ssh_label='' other_label
-  local -A picked=()
-  if [[ -z $HOME_LIST ]]; then
-    screen "what to bring"
-    ui_note "Measuring what is in your home..."
-    HOME_LIST=$(home_entries)$'\n'
-  fi
-  for name in "${PICKED_PATHS[@]}"; do picked[$name]=1; done
-  if [[ -e $USB_HOME/.ssh ]]; then
-    [[ -n ${SIZES[ssh]:-} ]] || SIZES[ssh]=$(item_bytes ssh "$PLAN")
-    ssh_label=$(printf '%-52s %s' "SSH keys" "$(human_size "${SIZES[ssh]}")")
-    options+=("$ssh_label"$'\t'item:ssh)
-    ((!SSH_TICKED)) || selected+=("$ssh_label")
-  fi
-  while IFS=$'\t' read -r bytes name; do
-    [[ -n $name ]] || continue
-    label=$name
-    [[ ! -d $USB_HOME/$name || -L $USB_HOME/$name ]] || label+=/
-    # gum splits its selection on commas.
-    label=$(printf '%-52s %s' "${label//,/ }" "$(human_size "$bytes")")
-    options+=("$label"$'\t'"path:$name")
-    [[ -z ${picked[$name]:-} ]] || selected+=("$label")
-  done <<<"$HOME_LIST"
-  other_label="Something further in, typed by hand"
-  options+=("$other_label"$'\t'other)
-  ((${#TYPED_PATHS[@]} == 0)) || selected+=("$other_label")
-  screen "what to bring"
-  ui_ask ui_choose_many "What to bring? Tab ticks and unticks, Enter goes on." \
-    "$(printf '%s\n' "${selected[@]}")" "${options[@]}" || return 1
-  PICKED_PATHS=() SSH_TICKED=0 OTHER_TICKED=0
-  while IFS= read -r value; do
-    case $value in
-      item:ssh) SSH_TICKED=1 ;;
-      path:*) PICKED_PATHS+=("${value#path:}") ;;
-      other) OTHER_TICKED=1 ;;
-    esac
-  done <<<"$REPLY"
-}
-
-# Files and folders anywhere in your home, typed. Returns 1 for Esc.
-ask_paths() {
-  local entered=() path rel defaults=''
-  if ((${#TYPED_PATHS[@]})); then
-    defaults=$(printf '%s, ' "${TYPED_PATHS[@]}")
-    defaults=${defaults%, }
-  fi
-  screen "something further in"
-  ui_ask ui_input "Which files or folders?" "$defaults" "inside your home, separated by commas" || return 1
-  TYPED_PATHS=()
-  IFS=, read -ra entered <<<"$REPLY"
-  for path in "${entered[@]}"; do
-    path=$(sed 's/^[[:space:]]*//; s/[[:space:]]*$//' <<<"$path")
-    [[ -n $path ]] || continue
-    if rel=$(home_relative "$path"); then TYPED_PATHS+=("$rel"); else warn "Nothing called $path in your home, skipped."; fi
-  done
-}
-
-step_passphrase() {
-  screen "passphrase"
-  ui_note $'What you bring is encrypted on the stick, and the installer asks for this\npassphrase to open it. Without it, your things stay locked.'
-  echo >&2
-  ui_ask ui_password "Choose a passphrase, 8 characters or more" 8 || return 1
-  PASSPHRASE=$REPLY
-}
-
-# What happens to which disk, and whether it fits; then the stick's name typed
-# back. Writes the plan the writer reads.
-# The summary's lines for what is brought: each item with its size, and the
-# first few files by name, so a wrong pick shows before anything is erased.
-carried_lines() {
-  local id path shown
-  for id in "${CARRIED[@]}"; do
-    printf '           %-34s %s\n' "$(item_label "$id")" "$(human_size "${SIZES[$id]}")"
-    [[ $id == files ]] || continue
-    shown=0
-    while IFS= read -r -d '' path; do
-      if ((shown == 5)); then
-        echo "             and $(($(tr -cd '\0' <"$PLAN/files.list" | wc -c) - 5)) more"
-        break
-      fi
-      echo "             ~/$path"
-      shown=$((shown + 1))
-    done <"$PLAN/files.list"
-  done
-}
-
+# What happens to which disk, and whether the installer fits; then the
+# stick's name typed back. Writes the plan the writer reads.
 step_summary() {
-  local stick size model serial id line tool tools carry_bytes=0 p1_mib need lines=()
+  local stick size model serial line tool p1_mib need lines=()
   IFS=$'\t' read -r stick size model serial <<<"$STICK"
 
   # What the writer will run, checked now rather than halfway through.
-  tools=(sudo sfdisk wipefs mkfs.fat tar zstd diff)
-  ((${#CARRIED[@]} == 0)) || tools+=(cryptsetup mkfs.btrfs)
-  for tool in "${tools[@]}"; do
+  for tool in sudo sfdisk wipefs mkfs.fat diff; do
     command -v "$tool" >/dev/null || die "writing this stick needs $tool, which is not installed."
   done
 
-  for id in "${CARRIED[@]}"; do
-    [[ -n ${SIZES[$id]:-} ]] || SIZES[$id]=$(item_bytes "$id" "$PLAN")
-    carry_bytes=$((carry_bytes + SIZES[$id]))
-  done
   p1_mib=$(installer_mib "$(stat -c %s -- "$ISO")")
   need=$((p1_mib * MiB))
-  ((${#CARRIED[@]} == 0)) || need=$((need + carry_bytes + DATA_OVERHEAD))
 
   lines=("Erased     ${stick##*/}  $(human_size "$size")$([[ $model == - ]] || echo "  $model")")
   while IFS= read -r line; do
@@ -587,23 +330,14 @@ step_summary() {
   else
     lines+=("           packages download while installing")
   fi
-  if ((${#CARRIED[@]})); then
-    lines+=("Encrypted  $(human_size "$carry_bytes") of yours")
-    mapfile -t -O "${#lines[@]}" lines < <(carried_lines)
-  fi
   lines+=("" "$(ui_bar "$need" "$size" 34)  $(human_size "$need") of $(human_size "$size")")
   screen "ready"
   ui_box "${lines[@]}"
   ((size <= 256 * 1024 * MiB)) || ui_warn "That is a big disk for a stick. Make sure it is not a backup drive."
-  if ((need > size)); then
-    ui_warn "That is more than the stick holds."
-    ui_ask ui_confirm "Go back and bring less?" && return 1
-    die "it does not fit on the stick; nothing was written."
-  fi
+  ((need <= size)) || die "the installer is more than the stick holds; nothing was written."
 
   write_plan_env "$PLAN" "device=$stick" "size=$size" "serial=$serial" "iso=$ISO" \
-    "user=$(id -un)" "home=$USB_HOME" "items=${CARRIED[*]}" "installer_mib=$p1_mib" \
-    "keymap=$(console_keymap)"
+    "installer_mib=$p1_mib" "keymap=$(console_keymap)"
   ((!DRY)) || return 0
   echo >&2
   while :; do
@@ -613,21 +347,16 @@ step_summary() {
   done
 }
 
-# Portable: what happens to which stick, whether Nova fits on it with what is
-# brought, and whether the stick is fast enough to run it; then the stick's
-# name typed back, as for the other kinds. The installer asks the rest, and
-# for erase to be typed, before it writes anything.
+# Portable: what happens to which stick, how much of it Nova takes, and
+# whether the stick is big and fast enough to run it; then the stick's name
+# typed back, as for a Clean one. The installer asks the rest, and for erase
+# to be typed, before it writes anything.
 step_portable() {
-  local stick size model serial id line tool carry_bytes=0 need lines=() speed
+  local stick size model serial line tool lines=() speed
   IFS=$'\t' read -r stick size model serial <<<"$STICK"
-  for tool in sudo chroot mount umount tar zstd; do
+  for tool in sudo chroot mount umount; do
     command -v "$tool" >/dev/null || die "a portable stick needs $tool, which is not installed."
   done
-  for id in "${CARRIED[@]}"; do
-    [[ -n ${SIZES[$id]:-} ]] || SIZES[$id]=$(item_bytes "$id" "$PLAN")
-    carry_bytes=$((carry_bytes + SIZES[$id]))
-  done
-  need=$((PORTABLE_SYSTEM_BYTES + carry_bytes))
 
   lines=("Erased     ${stick##*/}  $(human_size "$size")$([[ $model == - ]] || echo "  $model")")
   while IFS= read -r line; do
@@ -636,12 +365,8 @@ step_portable() {
   lines+=("Nova       installed on it, from ${ISO##*/}, to start any"
     "           64-bit PC from; the PC's own disk is never touched"
     "           its packages download as it is made")
-  if ((${#CARRIED[@]})); then
-    lines+=("Brought    $(human_size "$carry_bytes") of yours, into its home")
-    mapfile -t -O "${#lines[@]}" lines < <(carried_lines)
-  fi
   lines+=("Asked next your name and password, its name, encryption")
-  lines+=("" "$(ui_bar "$need" "$size" 34)  $(human_size "$need") of $(human_size "$size")")
+  lines+=("" "$(ui_bar "$PORTABLE_SYSTEM_BYTES" "$size" 34)  $(human_size "$PORTABLE_SYSTEM_BYTES") of $(human_size "$size")")
   screen "ready"
   ui_box "${lines[@]}"
   ui_note $'Nova runs as fast as the stick: a fast USB 3 stick, or an SSD in a USB case,\nfeels like an internal disk; a cheap stick is slow at a desktop\'s small writes.'
@@ -649,18 +374,14 @@ step_portable() {
   if [[ $speed =~ ^[0-9]+$ ]] && ((speed < 5000)); then
     ui_warn "${stick##*/} is connected at USB 2 speed, and Nova would be slow from it: try a USB 3 port (often blue)."
   fi
-  if ((size < MIN_PORTABLE_BYTES || need > size)); then
-    if ((size < MIN_PORTABLE_BYTES)); then
-      ui_warn "A portable Nova needs a stick of 32 GB or more."
-    else
-      ui_warn "That is more than the stick holds."
-    fi
+  if ((size < MIN_PORTABLE_BYTES)); then
+    ui_warn "A portable Nova needs a stick of 32 GB or more."
     ui_ask ui_confirm "Go back and change it?" && return 1
     die "it does not fit on the stick; nothing was written."
   fi
 
   write_plan_env "$PLAN" "mode=portable" "device=$stick" "size=$size" "serial=$serial" "iso=$ISO" \
-    "user=$(id -un)" "home=$USB_HOME" "items=${CARRIED[*]}" "keymap=$(console_keymap)" "carry_bytes=$carry_bytes"
+    "keymap=$(console_keymap)"
   ((!DRY)) || return 0
   echo >&2
   while :; do
@@ -670,22 +391,13 @@ step_portable() {
   done
 }
 
-# The questions in order, Esc stepping back one. Which are asked depends on
-# the answers so far, so the list is made again after each.
+# The questions in order, Esc stepping back one. The last one depends on the
+# mode, so the list is made again after each.
 wizard() {
   local steps=() i=0
   while :; do
-    mapfile -t CARRIED < <(carried_items "$PLAN")
     steps=(stick mode)
-    if [[ $MODE == portable ]]; then
-      # What is brought goes straight into the new home, which the installer
-      # encrypts if asked: no second partition, so no passphrase of its own.
-      steps+=(items portable)
-    else
-      [[ $MODE != custom ]] || steps+=(items)
-      ((${#CARRIED[@]} == 0)) || steps+=(passphrase)
-      steps+=(summary)
-    fi
+    if [[ $MODE == portable ]]; then steps+=(portable); else steps+=(summary); fi
     ((i < ${#steps[@]})) || return 0
     if "step_${steps[i]}"; then
       i=$((i + 1))
@@ -697,21 +409,13 @@ wizard() {
   done
 }
 
-# This computer's console keyboard layout. The stick offers it first, so the
-# passphrase and the Wi-Fi password are typed on the keys they were chosen on.
+# This computer's console keyboard layout, which the stick offers first:
+# whoever makes a stick most likely types on that layout.
 console_keymap() {
   local keymap=''
   [[ -r $SYSROOT/etc/vconsole.conf ]] &&
     keymap=$(sed -n 's/^KEYMAP=//p' "$SYSROOT/etc/vconsole.conf" | tr -d "\"'" | awk 'NR == 1')
   if [[ $keymap =~ ^[a-z][a-z0-9_-]*$ ]]; then echo "$keymap"; fi
-}
-
-# This computer's time zone, which the installer offers first.
-local_timezone() {
-  local zone
-  zone=$(readlink -- "$SYSROOT/etc/localtime" 2>/dev/null) || return 0
-  zone=${zone#*zoneinfo/}
-  if [[ $zone =~ ^[A-Za-z0-9_+-]+(/[A-Za-z0-9_+-]+)*$ ]]; then echo "$zone"; fi
 }
 
 # The plan the writer reads: key=value lines, one value each, no shell in them.
@@ -764,7 +468,7 @@ main() {
     shift
   done
   ((EUID != 0)) || die "run nova usb as yourself: it asks sudo for the writing, and reads your home as you."
-  for tool in lsblk jq curl sha256sum du gpg gpgv; do
+  for tool in lsblk jq curl sha256sum gpg gpgv; do
     command -v "$tool" >/dev/null || die "nova usb needs $tool"
   done
   command -v gum >/dev/null || die "nova usb needs gum: sudo pacman -S gum"
@@ -772,7 +476,6 @@ main() {
   # Global: the EXIT trap runs after main has returned.
   PLAN=$(mktemp -d /tmp/nova-usb.XXXXXX)
   trap 'rm -rf -- "$PLAN"' EXIT
-  UI_NOTES=$PLAN/notes
 
   screen
   if [[ -n $ISO ]]; then
@@ -801,43 +504,40 @@ main() {
   fi
   # sudo drops the environment, so the one setting the writer re-checks goes
   # through by hand.
-  printf '%s' "$PASSPHRASE" | sudo -- env NOVA_USB_ALLOW_ANY="${NOVA_USB_ALLOW_ANY:-0}" "$BASH" "$self" write "$PLAN" ||
+  sudo -- env NOVA_USB_ALLOW_ANY="${NOVA_USB_ALLOW_ANY:-0}" "$BASH" "$self" write "$PLAN" ||
     die "the stick was not written, or not finished; do not install from it."
   say "The stick is ready."
   info "Turn Secure Boot off first, in the firmware settings (Enter, then F1, as a ThinkPad"
   info "starts; F2, F1, Del or Esc on most): the stick's boot loader is not signed for it."
   info "Then boot the computer from it (F12 on most, F9, F11 or Esc on some) and follow the installer."
-  ((${#CARRIED[@]} == 0)) || info "It asks for the passphrase you just chose; without it, your things stay locked."
 }
 
 # ------------------------------------------------------------ the writer
 #
-# Everything below runs as root, through `sudo nova-usb write <plan>`, with the
-# passphrase on stdin. It trusts nothing the wizard said about the disk: it
-# checks it again, and stops on anything unexpected.
+# Everything below runs as root, through `sudo nova-usb write <plan>`. It
+# trusts nothing the wizard said about the disk: it checks it again, and stops
+# on anything unexpected.
 
 WORK=''
 UDEV_RULE=${NOVA_USB_UDEV_RULE:-/run/udev/rules.d/90-nova-usb.rules}
-# A portable stick's writer: the installer's root (installer_up), what is
-# brought on its way to the stick (stage_carry), the name nova-install
-# --portable opens the stick's encrypted partition under, and where the
-# installer's log is kept when it stops.
+# A portable stick's writer: the installer's root (installer_up), the name
+# nova-install --portable opens the stick's encrypted partition under, and
+# where the installer's log is kept when it stops.
 ROOTFS=''
-CARRY_STAGE=''
 PORTABLE_MAPPER=nova-usb-root
 INSTALL_LOG_KEPT=${NOVA_USB_INSTALL_LOG:-/var/log/nova-usb-portable.log}
 
 # A desktop automounter (nova-sessiond, on Nova) would mount the new
-# partitions, and ask for the encrypted one's passphrase, while they are being
-# written. udisks and the automounters leave alone whatever udev marks
-# UDISKS_IGNORE; the rule lasts as long as the write, and the stick shows up
-# again when it is next plugged in.
+# partitions while they are being written, and ask for a portable stick's
+# encrypted one's passphrase. udisks and the automounters leave alone whatever
+# udev marks UDISKS_IGNORE; the rule lasts as long as the write, and the stick
+# shows up again when it is next plugged in.
 hide_from_desktop() { # device
   local name=${1##*/} part
   part=$(partition_path "$name" "")
   mkdir -p -- "${UDEV_RULE%/*}"
-  printf 'KERNEL=="%s|%s[0-9]*", ENV{UDISKS_IGNORE}="1"\nENV{DM_NAME}=="%s|%s", ENV{UDISKS_IGNORE}="1"\n' \
-    "$name" "$part" "$MAPPER" "$PORTABLE_MAPPER" >"$UDEV_RULE"
+  printf 'KERNEL=="%s|%s[0-9]*", ENV{UDISKS_IGNORE}="1"\nENV{DM_NAME}=="%s", ENV{UDISKS_IGNORE}="1"\n' \
+    "$name" "$part" "$PORTABLE_MAPPER" >"$UDEV_RULE"
   udevadm control --reload 2>/dev/null || true
 }
 
@@ -850,10 +550,9 @@ writer_cleanup() {
   [[ -n $WORK ]] || return 0
   local m
   # Each step on its own: one that fails must not stop the rest.
-  for m in "$WORK/data" "$WORK/stick" "$WORK/iso"; do
+  for m in "$WORK/stick" "$WORK/iso"; do
     if mountpoint -q "$m" 2>/dev/null; then umount "$m" 2>/dev/null || true; fi
   done
-  if [[ -e /dev/mapper/$MAPPER ]]; then cryptsetup close "$MAPPER" 2>/dev/null || true; fi
   # Never into a file system that failed to unmount: that would be the stick.
   rm -rf --one-file-system -- "$WORK"
   return 0
@@ -888,8 +587,7 @@ installer_down() {
   for m in "$WORK/rw" "$WORK/lower"; do
     if mountpoint -q "$m" 2>/dev/null; then umount "$m" 2>/dev/null || true; fi
   done
-  [[ -z $CARRY_STAGE ]] || rm -rf --one-file-system -- "$CARRY_STAGE"
-  ROOTFS='' CARRY_STAGE=''
+  ROOTFS=''
 }
 
 # lsblk -J of one disk, on stdin: is it a whole removable or USB disk of this
@@ -915,7 +613,6 @@ check_stick() { # device size serial
   [[ -z $(mounted_partitions "$device") ]] || die "$device has mounted partitions. Nothing was written."
   ! lsblk -nro TYPE -- "$device" | grep -E '^(crypt|lvm|raid[0-9]*|md|dm)$' >/dev/null ||
     die "$device is in use (an open encrypted or LVM volume on it). Nothing was written."
-  [[ ! -e /dev/mapper/$MAPPER ]] || die "an earlier nova usb left /dev/mapper/$MAPPER open; close it with: sudo cryptsetup close $MAPPER"
 }
 
 wait_for() { # device
@@ -925,108 +622,6 @@ wait_for() { # device
     udevadm settle 2>/dev/null || sleep 0.1
   done
   [[ -b $1 ]]
-}
-
-# The names in a NUL-separated list that are still there. The wizard listed
-# them minutes ago, and tar gives up on a name it is handed that has gone since
-# (an editor's swap file, say). The list is the user's and the writer is root,
-# so a name that would leave the home is dropped.
-still_there() { # home list
-  local name
-  while IFS= read -r -d '' name; do
-    [[ $name != /* && /$name/ != */../* ]] || continue
-    if [[ -e $1/$name || -L $1/$name ]]; then printf '%s\0' "$name"; fi
-  done <"$2"
-}
-
-# One item as a zstd-compressed tar, as root, so the system items can be read
-# and the files keep their modes. A file changed while it was read (an open
-# Chrome, say) is a warning; a file that cannot be read at all, which is how
-# btrfs reports a checksum error, stops everything.
-make_archive() { # id plan home out
-  local id=$1 plan=$2 home=$3 out=$4 args=() err status files=''
-  args=(--create --file=- --null --verbatim-files-from -C "$home")
-  case $(item_kind "$id") in
-    home)
-      [[ -e $home/.ssh || -L $home/.ssh ]] || return 2
-      args+=(-- .ssh)
-      ;;
-    # The paths that are still there go in a file of the writer's own: the
-    # plan's directory is the user's, and a link planted there would have
-    # root write through it.
-    folders)
-      files=$(mktemp)
-      still_there "$home" "$plan/files.list" >"$files"
-      if [[ ! -s $files ]]; then
-        rm -f -- "$files"
-        return 2
-      fi
-      args+=(--exclude-caches -T "$files")
-      ;;
-    *) return 1 ;;
-  esac
-  err=$(mktemp)
-  set +e
-  tar "${args[@]}" 2>"$err" | zstd -q -f -T0 -3 -o "$out"
-  status=("${PIPESTATUS[@]}")
-  set -e
-  rm -f -- ${files:+"$files"}
-  if ((status[0] > 1 || status[1] != 0)); then
-    sed 's/^/    /' "$err" >&2
-    rm -f -- "$err"
-    return 1
-  fi
-  ((status[0] == 0)) || warn "Some files changed while they were copied; their newest version may be missing."
-  rm -f -- "$err"
-}
-
-# A hash of this computer's identity, so the installer offers its old name
-# again only on the same computer.
-machine_hash() {
-  local id
-  id=$(cat "$DMI/product_uuid" "$DMI/product_serial" 2>/dev/null) || true
-  [[ -n $id ]] || return 0
-  printf '%s' "$id" | sha256sum | awk '{ print $1 }'
-}
-
-# <dir>/carry, as the installer reads it (nova-install restore_carry): one
-# tar.zst per item, manifest.json with who they came from, and SHA256SUMS.
-# With no items, the manifest alone, which still gives the installer the
-# account's name and time zone as defaults.
-write_carry() { # dir plan home user items
-  local dir=$1/carry plan=$2 home=$3 user=$4 items=$5 entries=() id file label status
-  mkdir -p "$dir"
-  for id in $items; do
-    label=$(item_label "$id")
-    info "$label"
-    file=$id.tar.zst
-    set +e
-    make_archive "$id" "$plan" "$home" "$dir/$file"
-    status=$?
-    set -e
-    case $status in
-      0) ;;
-      2)
-        rm -f -- "$dir/$file"
-        continue
-        ;;
-      *) die "could not copy $label; the stick is not finished." ;;
-    esac
-    entries+=("$(jq -nc --arg id "$id" --arg kind "$(item_kind "$id")" --arg file "$file" --arg label "$label" \
-      --argjson bytes "$(stat -c %s -- "$dir/$file")" '{id: $id, kind: $kind, label: $label, file: $file, bytes: $bytes}')")
-  done
-  [[ -z $items ]] || ((${#entries[@]})) || die "none of the chosen things were found; nothing to carry."
-  { ((${#entries[@]} == 0)) || printf '%s\n' "${entries[@]}"; } |
-    jq -s --arg user "$user" --arg home "$home" --arg machine "$(machine_hash)" \
-      --arg name "$(getent passwd "$user" | cut -d: -f5 | cut -d, -f1)" --arg timezone "$(local_timezone)" \
-      --arg created "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg host "$(cat /proc/sys/kernel/hostname 2>/dev/null)" \
-      '{version: 1, created: $created, source: {user: $user, name: $name, home: $home, host: $host, machine: $machine, timezone: $timezone}, items: .}' \
-      >"$dir/manifest.json"
-  (
-    cd "$dir"
-    shopt -s nullglob
-    sha256sum -- manifest.json *.tar.zst >SHA256SUMS
-  )
 }
 
 # The ISO's files onto the stick one at a time, which keeps the writes to a
@@ -1049,45 +644,34 @@ copy_installer() { # iso-mount stick-mount
   return 0
 }
 
-write_stick() { # plan, with the passphrase on stdin
+write_stick() { # plan
   local plan=${1:?the writer needs a plan}
   ((EUID == 0)) || die "the writer runs as root (sudo nova-usb write <plan>)"
   [[ -r $plan/plan.env ]] || die "no plan at $plan"
-  local device size serial iso user home items installer_mib keymap passphrase=''
+  local device size serial iso installer_mib keymap
   device=$(plan_value "$plan" device)
   size=$(plan_value "$plan" size)
   serial=$(plan_value "$plan" serial)
   iso=$(plan_value "$plan" iso)
-  user=$(plan_value "$plan" user)
-  home=$(plan_value "$plan" home)
-  items=$(plan_value "$plan" items)
   installer_mib=$(plan_value "$plan" installer_mib)
   keymap=$(plan_value "$plan" keymap)
-  IFS= read -r -d '' passphrase || true
   [[ $device == /dev/* && $size =~ ^[0-9]+$ && $installer_mib =~ ^[0-9]+$ && -r $iso ]] || die "the plan is incomplete"
-  [[ -z $items || -n $passphrase ]] || die "things to carry, and no passphrase to lock them with"
-  local id
-  for id in $items; do valid_item "$id" || die "the plan names an unknown item: $id"; done
   check_stick "$device" "$size" "$serial"
 
   WORK=$(mktemp -d /tmp/nova-usb-write.XXXXXX)
   trap writer_cleanup EXIT
-  mkdir -p "$WORK/iso" "$WORK/stick" "$WORK/data"
+  mkdir -p "$WORK/iso" "$WORK/stick"
   hide_from_desktop "$device"
 
   say "Partitioning $device"
   wipefs -aq "$device"
-  {
-    echo 'label: gpt'
-    echo "size=${installer_mib}MiB, type=uefi, name=\"NOVA\""
-    [[ -z $items ]] || echo 'type=linux, name="NOVA-DATA"'
-  } | sfdisk -q --wipe always --wipe-partitions always "$device" >/dev/null
+  printf 'label: gpt\nsize=%sMiB, type=uefi, name="NOVA"\n' "$installer_mib" |
+    sfdisk -q --wipe always --wipe-partitions always "$device" >/dev/null
   partprobe "$device" 2>/dev/null || true
-  # udev looks the new partitions over first; mkfs waits for it to finish.
+  # udev looks the new partition over first; mkfs waits for it to finish.
   udevadm settle 2>/dev/null || true
-  local p1 p2
+  local p1
   p1=$(partition_path "$device" 1)
-  p2=$(partition_path "$device" 2)
   wait_for "$p1" || die "the new partition $p1 did not appear"
   mkfs.fat -F 32 -n NOVA "$p1" >/dev/null
 
@@ -1101,18 +685,6 @@ write_stick() { # plan, with the passphrase on stdin
   fi
   sync -f "$WORK/stick"
   umount "$WORK/stick"
-
-  if [[ -n $items ]]; then
-    say "Encrypting the second partition"
-    wait_for "$p2" || die "the new partition $p2 did not appear"
-    printf '%s' "$passphrase" | cryptsetup luksFormat --type luks2 --batch-mode --label NOVA-DATA --key-file - "$p2"
-    printf '%s' "$passphrase" | cryptsetup open --key-file - "$p2" "$MAPPER"
-    mkfs.btrfs -q -f -L nova-data "/dev/mapper/$MAPPER"
-    mount "/dev/mapper/$MAPPER" "$WORK/data"
-    write_carry "$WORK/data" "$plan" "$home" "$user" "$items"
-    umount "$WORK/data"
-    cryptsetup close "$MAPPER"
-  fi
   sync
 
   # Read back what was written. Unmounting dropped it from the page cache, so
@@ -1121,13 +693,6 @@ write_stick() { # plan, with the passphrase on stdin
   mount -o ro -- "$p1" "$WORK/stick"
   diff -r --exclude=keymap -- "$WORK/iso" "$WORK/stick" >/dev/null || die "the installer on the stick does not match the ISO; the stick may be failing."
   umount "$WORK/stick"
-  if [[ -n $items ]]; then
-    printf '%s' "$passphrase" | cryptsetup open --readonly --key-file - "$p2" "$MAPPER"
-    mount -o ro "/dev/mapper/$MAPPER" "$WORK/data"
-    (cd "$WORK/data/carry" && sha256sum --quiet -c SHA256SUMS) || die "what was carried does not read back the same; the stick may be failing."
-    umount "$WORK/data"
-    cryptsetup close "$MAPPER"
-  fi
   umount "$WORK/iso"
   sync
 }
@@ -1179,22 +744,6 @@ installer_up() { # iso
   cat /etc/resolv.conf >"$ROOTFS/etc/resolv.conf" 2>/dev/null || true
 }
 
-# What is brought, as carry/ (write_carry), made on this computer's disk,
-# where it can be bigger than memory, and shown to the installer read-only at
-# /run/nova-carry, where an installer stick's NOVA-DATA would be. With nothing
-# brought, the manifest alone: the account's name and time zone as defaults.
-stage_carry() { # plan home user items bytes
-  local plan=$1 home=$2 user=$3 items=$4 bytes=${5:-0} root=${NOVA_USB_STAGE_ROOT:-/var/tmp} available
-  [[ $bytes =~ ^[0-9]+$ ]] || bytes=0
-  available=$(df -PB1 -- "$root" | awk 'NR == 2 { print $4 }') || available=0
-  [[ $available =~ ^[0-9]+$ ]] && ((available >= bytes + 128 * MiB)) ||
-    die "there is no room in $root to gather what is brought on its way to the stick; bring less. Nothing was written."
-  CARRY_STAGE=$(mktemp -d "$root/nova-usb-carry.XXXXXX")
-  write_carry "$CARRY_STAGE" "$plan" "$home" "$user" "$items"
-  mkdir -p "$ROOTFS/run/nova-carry"
-  mount --bind -o ro -- "$CARRY_STAGE" "$ROOTFS/run/nova-carry"
-}
-
 # A terminal type the live system knows, so the installer's screens draw
 # right; xterm-256color stands in for one it lacks (a newer terminal's).
 installer_term() { # root
@@ -1207,20 +756,15 @@ write_portable() { # plan, with the terminal on stdin
   local plan=${1:?the writer needs a plan}
   ((EUID == 0)) || die "the writer runs as root (sudo nova-usb write-portable <plan>)"
   [[ -r $plan/plan.env ]] || die "no plan at $plan"
-  local device size serial iso user home items keymap carry_bytes id status=0
+  local device size serial iso keymap status=0
   [[ $(plan_value "$plan" mode) == portable ]] || die "the plan is not for a portable stick"
   device=$(plan_value "$plan" device)
   size=$(plan_value "$plan" size)
   serial=$(plan_value "$plan" serial)
   iso=$(plan_value "$plan" iso)
-  user=$(plan_value "$plan" user)
-  home=$(plan_value "$plan" home)
-  items=$(plan_value "$plan" items)
   keymap=$(plan_value "$plan" keymap)
-  carry_bytes=$(plan_value "$plan" carry_bytes)
   [[ $device == /dev/* && $size =~ ^[0-9]+$ && -r $iso ]] || die "the plan is incomplete"
   ((size >= MIN_PORTABLE_BYTES)) || die "a portable Nova needs a stick of 32 GB or more"
-  for id in $items; do valid_item "$id" || die "the plan names an unknown item: $id"; done
   [[ $keymap =~ ^[a-z][a-z0-9_-]*$ ]] || keymap=''
   check_stick "$device" "$size" "$serial"
   [[ ! -e /dev/mapper/$PORTABLE_MAPPER ]] ||
@@ -1233,8 +777,6 @@ write_portable() { # plan, with the terminal on stdin
   installer_up "$iso"
   grep -q -e '--portable' "$ROOTFS/usr/local/bin/nova-install" 2>/dev/null ||
     die "the installer in ${iso##*/} cannot make a portable stick: a later Nova's can. Nothing was written."
-  [[ -z $items ]] || info "Gathering what you bring"
-  stage_carry "$plan" "$home" "$user" "$items" "$carry_bytes"
   info "Setting up its keyring"
   { chroot "$ROOTFS" pacman-key --init && chroot "$ROOTFS" pacman-key --populate; } >/dev/null 2>&1 ||
     die "could not set up the installer's keyring; nothing was written."

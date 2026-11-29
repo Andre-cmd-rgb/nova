@@ -89,7 +89,7 @@ progress_row() { # step label
     "Checking the packages") echo "Checking the packages" ;;
     "Partitioning and formatting" | "Subvolumes and swap file" | "Boot configuration") echo "Preparing the disk" ;;
     "Packages, in all") echo "Installing the packages" ;;
-    "System configuration" | Snapshots | Account | Fingerprint | "Your things" | Services) echo "Setting up the system" ;;
+    "System configuration" | Snapshots | Account | Fingerprint | Services) echo "Setting up the system" ;;
     "Boot loader") echo "Installing the boot loader" ;;
     Apps) echo "Installing the apps" ;;
     *) echo Finishing ;;
@@ -192,7 +192,7 @@ progress_view() {
   # few of the log's lines, the name alone where it does not; and how many
   # of the log's lines fit under the rest.
   header() { # [lines it is drawn for]
-    head=$(COLUMNS=$cols LINES=${1:-$rows} UI_NOTES='' ui_header 2>&1)
+    head=$(COLUMNS=$cols LINES=${1:-$rows} ui_header 2>&1)
     head_lines=$(grep -c '' <<<"$head")
   }
   header

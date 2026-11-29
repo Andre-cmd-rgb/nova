@@ -4,9 +4,8 @@
 # account it makes from the answers. Sourced, never run.
 #
 # The script sourcing this defines screen [step] (the header of each screen),
-# default_answer name|user|host|timezone (that question's default, printed),
-# say, info, warn and die, and sets TARGET (the root of the system being set
-# up) and LOG.
+# default_hostname (the computer's name offered, printed), say, info, warn
+# and die, and sets TARGET (the root of the system being set up) and LOG.
 
 KBD_MODEL_MAP=${NOVA_KBD_MODEL_MAP:-/usr/share/systemd/kbd-model-map}
 # Files to remove however the script ends, for its EXIT trap: it has one of
@@ -129,14 +128,14 @@ choose_keymap() { # default
 step_you() {
   screen You
   while :; do
-    ui_ask ui_input "Your full name" "${FULLNAME:-$(default_answer name)}" || return 1
+    ui_ask ui_input "Your full name" "$FULLNAME" || return 1
     valid_fullname "$REPLY" && break
     ui_warn "A name without : in it."
   done
   FULLNAME=$REPLY
   ui_answered Name "$FULLNAME"
   while :; do
-    ui_ask ui_input "Username" "${ACCOUNT:-$(default_answer user)}" "$(suggested_username "$FULLNAME")" || return 1
+    ui_ask ui_input "Username" "$ACCOUNT" "$(suggested_username "$FULLNAME")" || return 1
     REPLY=${REPLY:-$(suggested_username "$FULLNAME")}
     valid_username "$REPLY" && break
     ui_warn "Lower-case letters, digits, - and _, starting with a letter."
@@ -151,7 +150,7 @@ step_you() {
 step_computer() {
   screen Computer
   while :; do
-    ui_ask ui_input "This computer's name" "${COMPUTER:-$(default_answer host)}" nova || return 1
+    ui_ask ui_input "This computer's name" "${COMPUTER:-$(default_hostname)}" nova || return 1
     REPLY=${REPLY:-nova}
     valid_hostname "$REPLY" && break
     ui_warn "Letters, digits and -, up to 63 characters."
@@ -159,7 +158,7 @@ step_computer() {
   COMPUTER=$REPLY
   ui_answered Name "$COMPUTER"
   while :; do
-    ui_ask choose_timezone "${TIMEZONE:-$(default_answer timezone)}" || return 1
+    ui_ask choose_timezone "$TIMEZONE" || return 1
     valid_timezone "$REPLY" && break
     ui_warn "Pick one of the list."
   done

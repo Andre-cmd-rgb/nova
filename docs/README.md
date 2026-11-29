@@ -6,7 +6,7 @@ New to Nova, or to a tiling desktop? Read [Installing Nova](install.md), then th
 
 | Page | For |
 |---|---|
-| [Installing Nova](install.md) | the USB stick, the installer's questions, encryption, carrying files over, a portable Nova |
+| [Installing Nova](install.md) | the USB stick, the installer's questions, encryption, a portable Nova |
 | [Using Nova](using.md) | the first minutes, the menu, the bar, Settings, and the everyday parts of the desktop |
 | [Keys and commands](keys.md) | every key, and the `nova` command's groups |
 | [Updates and going back](updates.md) | updates, release candidates, snapshots, when something goes wrong |
