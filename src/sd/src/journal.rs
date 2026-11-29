@@ -102,31 +102,6 @@ impl Journal {
         Ok(())
     }
 
-    /// The matches before this, or those after it.
-    pub fn add_disjunction(&mut self) -> Result<()> {
-        // SAFETY: a live journal.
-        check(
-            unsafe { ffi::sd_journal_add_disjunction(self.raw) },
-            "matching journal entries",
-        )?;
-        Ok(())
-    }
-
-    /// The matches before this, and those after it.
-    pub fn add_conjunction(&mut self) -> Result<()> {
-        // SAFETY: a live journal.
-        check(
-            unsafe { ffi::sd_journal_add_conjunction(self.raw) },
-            "matching journal entries",
-        )?;
-        Ok(())
-    }
-
-    pub fn flush_matches(&mut self) {
-        // SAFETY: a live journal.
-        unsafe { ffi::sd_journal_flush_matches(self.raw) };
-    }
-
     pub fn seek_head(&mut self) -> Result<()> {
         // SAFETY: a live journal.
         check(

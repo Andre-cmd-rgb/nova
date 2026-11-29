@@ -190,9 +190,6 @@ extern "C" {
     ) -> c_int;
     pub fn sd_journal_close(j: *mut sd_journal);
     pub fn sd_journal_add_match(j: *mut sd_journal, data: *const c_void, size: usize) -> c_int;
-    pub fn sd_journal_add_disjunction(j: *mut sd_journal) -> c_int;
-    pub fn sd_journal_add_conjunction(j: *mut sd_journal) -> c_int;
-    pub fn sd_journal_flush_matches(j: *mut sd_journal);
     pub fn sd_journal_seek_head(j: *mut sd_journal) -> c_int;
     pub fn sd_journal_seek_tail(j: *mut sd_journal) -> c_int;
     pub fn sd_journal_next(j: *mut sd_journal) -> c_int;
