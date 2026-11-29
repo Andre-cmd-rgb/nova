@@ -605,6 +605,19 @@ pacman -Qu" ]
   [ ! -e "$MIRRORLIST.nova-prev" ]
 }
 
+@test "the apps alone, whose output's reader goes away, go on to their end too" {
+  prepare_update
+  lists_read
+  mkdir -p "$NOVA_ROOT/var/log"
+  local chrome
+  chrome=$(built_package google-chrome-141.0-1-x86_64.pkg.tar.zst)
+  sed -i '1a [[ $1 != -U ]] || { sleep 0.3; echo "installing google-chrome..."; }' "$SCRATCH/bin/pacman"
+  env PATH="$SCRATCH/bin:$PATH" "$SCRATCH/lib/nova-update-apply" --packages-only --package "$chrome" 2>&1 | head -n 1 >/dev/null
+  [ "${PIPESTATUS[0]}" -eq 0 ]
+  grep -q '^pacman -U --needed --noconfirm ' "$SCRATCH/calls"
+  [ -z "$(ls "$NOVA_ROOT/var/tmp")" ]
+}
+
 # The move back from a snapshot that split a package in two, as openssl 4.1 did
 # on 2026-11-10: openssl-3 came in as a dependency and owns the libcrypto.so.3
 # the older openssl has itself. pacman answers as it would there; the app and
@@ -793,14 +806,20 @@ STUB
 # service manager, whose end at a logout, or systemd-oomd, kills it with
 # pacman in the middle. systemd-run --scope runs a command in its own process
 # in a scope of the system's: the stub says so, and moves it there.
+# With "no-scope" there, it makes no scope for the run itself, as systemd
+# can fail to; with "stays" there, the run's cgroup still reads as the
+# user's.
 in_users_services() { # [how systemd-run answers the probe]
   export NOVA_PROC_CGROUP=$SCRATCH/cgroup
   echo '0::/user.slice/user-1000.slice/user@1000.service/app.slice/nova-update.service' >"$NOVA_PROC_CGROUP"
   cat >"$SCRATCH/bin/systemd-run" <<STUB
 #!/bin/bash
 echo "systemd-run \$*" >>"\$SCRATCH/calls"
+# A run that keeps moving would never end.
+(( \$(grep -c '^systemd-run' "\$SCRATCH/calls") <= 4 )) || exit 99
 [[ \${*: -1} != true ]] || exit ${1:-0}
-echo '0::/system.slice/run-r1.scope' >"\$NOVA_PROC_CGROUP"
+[[ ! -e \$SCRATCH/no-scope ]] || { echo 'Failed to start transient scope unit: Access denied' >&2; exit 1; }
+[[ -e \$SCRATCH/stays ]] || echo '0::/system.slice/run-r1.scope' >"\$NOVA_PROC_CGROUP"
 while [[ \$1 != -- ]]; do shift; done
 shift
 exec "\$@"
@@ -814,11 +833,42 @@ STUB
   run run_update
   [ "$status" -eq 0 ]
   [[ $output == *"Nova is now on v1.1.0."* ]]
-  # Once, and first: the probe, then the run itself, its arguments whole.
-  [ "$(sed -n 1p "$SCRATCH/calls")" = 'systemd-run --scope --quiet --collect -- true' ]
-  [ "$(sed -n 2p "$SCRATCH/calls")" = "systemd-run --scope --quiet --collect --description=Nova update -- $SCRATCH/lib/nova-update-apply --tag v1.1.0 --version 1.1.0 --arch-date 2026/10/19 --nova-repo https://example.org/repo --noconfirm" ]
+  # Once, and first: the probe, then the run itself, in the system's slice,
+  # its arguments whole and unexpanded.
+  [ "$(sed -n 1p "$SCRATCH/calls")" = 'systemd-run --scope --quiet --collect --expand-environment=no --slice=system.slice -- true' ]
+  [ "$(sed -n 2p "$SCRATCH/calls")" = "systemd-run --scope --quiet --collect --expand-environment=no --slice=system.slice --description=Nova update -- $SCRATCH/lib/nova-update-apply --in-scope --tag v1.1.0 --version 1.1.0 --arch-date 2026/10/19 --nova-repo https://example.org/repo --noconfirm" ]
   [ "$(grep -c '^systemd-run' "$SCRATCH/calls")" -eq 2 ]
   [ "$(sed -n 3p "$SCRATCH/calls")" = 'pacman -Syy --needed --noconfirm archlinux-keyring nova-keyring' ]
+  # The run's own status is this one's; the mark that it started is gone.
+  printf '#!/bin/bash\necho "pacman $*" >>"$SCRATCH/calls"\n[[ $1 != -Su* ]]\n' >"$SCRATCH/bin/pacman"
+  run run_update
+  [ "$status" -eq 1 ]
+  fails ls "$NOVA_ROOT"/run/nova-update-scope.*
+}
+
+@test "a run in the scope moves no further, whatever its cgroup says, and a bad argument goes nowhere" {
+  prepare_update
+  in_users_services
+  : >"$SCRATCH/stays"
+  run run_update
+  [ "$status" -eq 0 ]
+  [ "$(grep -c '^systemd-run' "$SCRATCH/calls")" -eq 2 ]
+  rm "$SCRATCH/calls"
+  run run_update --tag 'v$HOME'
+  [ "$status" -eq 1 ]
+  [[ $output == *"bad --tag"* ]]
+  [ ! -e "$SCRATCH/calls" ]
+}
+
+@test "where systemd makes no scope for the run, the update goes on where it is" {
+  prepare_update
+  in_users_services
+  : >"$SCRATCH/no-scope"
+  run run_update
+  [ "$status" -eq 0 ]
+  [[ $output == *"could not move out of this session's services: a logout before the update ends would stop it"* ]]
+  [[ $output == *"Nova is now on v1.1.0."* ]]
+  [ "$(grep -c '^systemd-run' "$SCRATCH/calls")" -eq 2 ]
 }
 
 @test "a repair and the apps alone move out of the user's services too, and the boot check stays" {
@@ -827,7 +877,7 @@ STUB
   in_users_services
   run env PATH="$SCRATCH/bin:$PATH" "$SCRATCH/lib/nova-update-apply" --repair --noconfirm
   [ "$status" -eq 0 ]
-  grep -q '^systemd-run --scope --quiet --collect --description=Nova update -- .*nova-update-apply --repair --noconfirm$' "$SCRATCH/calls"
+  grep -q '^systemd-run --scope --quiet --collect --expand-environment=no --slice=system.slice --description=Nova update -- .*nova-update-apply --in-scope --repair --noconfirm$' "$SCRATCH/calls"
   rm "$SCRATCH/calls"
   in_users_services
   PATH="$SCRATCH/bin:$PATH" run check_boot_alone 0

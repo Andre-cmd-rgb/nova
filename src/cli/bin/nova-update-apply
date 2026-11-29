@@ -1057,7 +1057,7 @@ check_power() {
 main() {
   local -a argv=("$@")
   local tag='' version='' arch_date='' nova_repo='' from='' snapshot=1 downgrade=0 noconfirm=0 only_boot=0 only_packages=0
-  local repair=0 repairs=0 after_pacman=0 lock_fd='' pre_arg='' only_login=0
+  local repair=0 repairs=0 after_pacman=0 lock_fd='' pre_arg='' only_login=0 in_scope=0
   packages=() staged='' handed_refused=0 older_release=0 in_transaction=0 installed_before='' retrying=0 log_from=''
   sync_listed=''
   while (( $# )); do
@@ -1068,6 +1068,7 @@ main() {
       --repairs)         repairs=1; shift ;;
       --login-command)   only_login=1; shift ;;
       --after-pacman)    after_pacman=1; shift ;;
+      --in-scope)        in_scope=1; shift ;;
       --lock-fd)         lock_fd=${2:?}; shift 2 ;;
       --pre)             pre_arg=${2:?}; shift 2 ;;
       --package)         packages+=("${2:?}"); shift 2 ;;
@@ -1083,6 +1084,12 @@ main() {
     esac
   done
 
+  # Started in a scope of the system's (own_scope), which the run that
+  # started it, systemd-run's parent, is told of; this never leaves it again.
+  if (( in_scope )); then
+    mkdir -p "$ROOT/run"
+    : > "$ROOT/run/nova-update-scope.$PPID"
+  fi
   # Reads, as whoever runs it, and changes nothing.
   if (( repairs )); then
     repairs_said
@@ -1100,16 +1107,34 @@ main() {
     check_boot
     return
   fi
+  # Every argument checked before anything else is run with them; the steps
+  # after pacman check the copies they are handed themselves.
+  local file
+  if (( ! after_pacman )); then
+    for file in "${packages[@]}"; do valid_package "$file" || die "bad --package: $file"; done
+  fi
+  if (( only_packages )); then
+    (( ${#packages[@]} )) || die "--packages-only needs a --package"
+  elif (( ! repair )); then
+    [[ $tag =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]] || die "bad --tag"
+    [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ && v$version == "$tag" ]] || die "bad --version"
+    [[ $arch_date =~ ^[0-9]{4}/[0-9]{2}/[0-9]{2}$ ]] || die "bad --arch-date"
+    [[ $nova_repo =~ ^https://[A-Za-z0-9._~:/%+-]+$ ]] || die "bad --nova-repo"
+    [[ -z $from || $from =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]] || die "bad --from"
+    [[ -z $pre_arg || $pre_arg =~ ^[0-9]+$ ]] || die "bad --pre"
+  fi
   # The steps after pacman are in the scope the update moved into.
-  (( after_pacman )) || own_scope "${argv[@]}"
+  (( after_pacman || in_scope )) || own_scope "${argv[@]}"
+  # From here on, a terminal that closes, or a reader of the output that goes
+  # away, stops nothing: the output goes to the log (out above).
+  trap 'exec >>"$LOG" 2>&1; echo "==> the terminal closed; continuing here"' HUP
+  trap '' PIPE
   # However this ends, what it staged goes with it.
   trap on_exit EXIT
   # The steps after pacman install the copies the update made: not again.
   (( after_pacman && ! only_packages && ! repair )) || stage_packages
   if (( only_packages )); then
-    (( ${#packages[@]} )) || die "--packages-only needs a --package"
     take_lock
-    local file
     local -a names=()
     for file in "${packages[@]}"; do names+=("$(package_name "$file")"); done
     not_partial "installing ${names[*]}"
@@ -1121,20 +1146,12 @@ main() {
     repair_current
     return
   fi
-  [[ $tag =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]] || die "bad --tag"
-  [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ && v$version == "$tag" ]] || die "bad --version"
-  [[ $arch_date =~ ^[0-9]{4}/[0-9]{2}/[0-9]{2}$ ]] || die "bad --arch-date"
-  [[ $nova_repo =~ ^https://[A-Za-z0-9._~:/%+-]+$ ]] || die "bad --nova-repo"
-  [[ -z $from || $from =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]] || die "bad --from"
   label="nova update ${from:+$from -> }$tag" pre=''
 
   if (( after_pacman )); then
-    [[ -z $pre_arg || $pre_arg =~ ^[0-9]+$ ]] || die "bad --pre"
     pre=$pre_arg
     take_handed_lock "$lock_fd"
     handed_packages
-    trap 'exec >>"$LOG" 2>&1; echo "==> the terminal closed; continuing here"' HUP
-    trap '' PIPE
     restore_on_exit=0
     trap on_exit EXIT
     after_pacman
@@ -1153,11 +1170,7 @@ main() {
   check_space "$esp"
   check_power
 
-  # Read by pacman_failed. pacman finishes a transaction when the terminal
-  # closes; so does this, writing to the log instead. With SIGPIPE ignored, a
-  # reader that goes away stops neither this nor pacman (out() above).
-  trap 'exec >>"$LOG" 2>&1; echo "==> the terminal closed; continuing here"' HUP
-  trap '' PIPE
+  # Read by pacman_failed.
   restore_on_exit=0
   trap on_exit EXIT
   hold_power
@@ -1377,23 +1390,37 @@ not_partial() { # what would go in, in words
 # seconds after the user's last logout, killing what is left in it, and
 # systemd-oomd, which Nova lets choose among the user's apps under memory
 # pressure (data/systemd/user/app.slice.d). So before anything changes, this
-# moves into a scope of the system's own, which keeps its terminal, its
-# output and its exit status, and starts again there (systemd-run --scope
-# runs the command in its own process). Where systemd will not make one, it
-# goes on where it is. NOVA_PROC_CGROUP, a test seam, stands for
-# /proc/self/cgroup.
+# starts again in a scope of the system's own (system.slice, named so), which
+# keeps its terminal and its output (systemd-run --scope runs the command in
+# its own process), and waits for it, to end with its status. Its arguments
+# go as they are, $ and all (--expand-environment=no). That run, told it is
+# in the scope (--in-scope), never moves again, and says it started with a
+# file in /run named for this process, which only root can write: where it
+# did not (systemd made no scope), or systemd will not make one at all, this
+# goes on where it is, and says so. In the foreground, not as a background
+# job, which bash would start with Ctrl+C ignored for good. NOVA_PROC_CGROUP,
+# a test seam, stands for /proc/self/cgroup.
 own_scope() { # this run's arguments
-  local cgroup
+  local cgroup status=0 started=$ROOT/run/nova-update-scope.$$
   [[ -z $ROOT || -n ${NOVA_PROC_CGROUP:-} ]] || return 0
   cgroup=$(cat -- "${NOVA_PROC_CGROUP:-/proc/self/cgroup}" 2> /dev/null) || return 0
   [[ $cgroup == *"/user.slice/"* ]] || return 0
-  if ! command -v systemd-run > /dev/null 2>&1 ||
-    ! systemd-run --scope --quiet --collect -- true > /dev/null 2>&1; then
-    warn "could not move out of this session's services: a logout before the update ends would stop it"
-    return 0
+  local -a run=(systemd-run --scope --quiet --collect --expand-environment=no --slice=system.slice)
+  if command -v systemd-run > /dev/null 2>&1 && "${run[@]}" -- true > /dev/null 2>&1; then
+    rm -f -- "$started"
+    # Handlers, not ignored, which the run would inherit: it takes these
+    # signals as they come (Ctrl+C its own), and this outlasts them.
+    trap : HUP INT PIPE
+    "${run[@]}" --description="Nova update" -- "$0" --in-scope "$@" && status=0 || status=$?
+    trap - HUP INT PIPE
+    if [[ -e $started ]]; then
+      rm -f -- "$started"
+      exit "$status"
+    fi
   fi
-  exec systemd-run --scope --quiet --collect --description="Nova update" -- "$0" "$@"
+  warn "could not move out of this session's services: a logout before the update ends would stop it"
 }
+
 
 # Pacman's lock starts too late to protect the pins and their backups.
 # /run is owned by root, so another account cannot supply this lock file.
