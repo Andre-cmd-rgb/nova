@@ -257,7 +257,7 @@ END
 
 @test "package_set: extra packages join the set, once" {
   : >"$NOVA_CPUINFO"
-  run package_set linux "" fprintd fprintd
+  run package_set linux fprintd fprintd
   [ "$(grep -cx fprintd <<<"$output")" = 1 ]
   [ "$(grep -c '^$' <<<"$output")" = 0 ]
 }

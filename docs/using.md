@@ -64,7 +64,7 @@ Open it from the menu, or with `nova settings <page>`. A page shows only where t
 | Page | What is on it | `nova settings` |
 |---|---|---|
 | Wi-Fi | the radio, networks, and the connection's address, band and DNS | `wifi` |
-| Bluetooth | the radio, Bluetooth Low Energy, [iPhone notifications](iphone.md), devices | `bluetooth` |
+| Bluetooth | the radio, Bluetooth Low Energy, devices | `bluetooth` |
 | Mobile Data | on or off, the SIM's PIN, signal and data used | `mobile-data` |
 | Notifications | [Do Not Disturb](#do-not-disturb) and its hours | `notifications` |
 | Sound | outputs, inputs, volumes | `sound` |
@@ -178,4 +178,4 @@ Settings → Printers. A modern USB or network printer needs no setting up; an o
 - The login screen types in the layout chosen at install; the lock screen in the one in use.
 - Nova is in English. Chinese, Japanese and Korean text needs `sudo pacman -S noto-fonts-cjk`, and has no input method yet.
 
-More: [iPhone notifications](iphone.md), and [power and battery](power.md).
+More: [power and battery](power.md).

@@ -84,7 +84,7 @@ done
 # new one is not left out unnoticed.
 groups=(
   "Start|README install using keys"
-  "Everyday|updates apps themes iphone"
+  "Everyday|updates apps themes"
   "Your computer|hardware power patches"
 )
 pages=()

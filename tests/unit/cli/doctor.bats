@@ -921,6 +921,8 @@ bundle_world() {
       "2026-11-16T10:00:01+01:00 nova-airdropd[640]: this computer is \"Den\" to senders" \
       "2026-11-16T10:00:01+01:00 nova-airdrop-bell[650]: near: 1a2b 3c4d 5e6f 7a8b" \
       "    with a line that goes with it" \
+      "2026-11-16T10:00:01+01:00 nova-iphone-notifications[660]: nova-iphone-notifications: Anna B connected" \
+      "    with a line that goes with it" \
       "2026-11-16T10:00:02+01:00 nova-powerd[900]: tier 2" \
       "    and a line that goes with it" \
       "2026-11-16T10:00:03+01:00 ModemManager[744]: <info> not Nova" \
@@ -1012,10 +1014,10 @@ quickshell 1.0-1" ]
   grep -q 'kernel: usb 3-9' "$dir/journal-this-start-nova.txt"
   fails grep -q ModemManager "$dir/journal-this-start-nova.txt"
   grep -q 'NetworkManager\[700\]' "$dir/journal-this-start-warnings.txt"
-  # AirDrop's lines, from a start before the update that took it away: none,
-  # nor the lines that went with them.
+  # AirDrop's lines and the iPhone notifications', from a start before the
+  # update that took them away: none, nor the lines that went with them.
   fails grep -rqi -e airdrop -e 1a2b -e 'goes with it' "$dir"/journal-*-warnings.txt
-  fails grep -rqi -e airdrop -e 1a2b -e 'to senders' -e 'with a line' "$dir"/journal-*-nova.txt
+  fails grep -rqi -e airdrop -e 1a2b -e 'to senders' -e 'with a line' -e iphone -e Anna "$dir"/journal-*-nova.txt
 }
 
 @test "--bundle: nothing in it says whose computer it is" {

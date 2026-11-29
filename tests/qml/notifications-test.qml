@@ -34,10 +34,10 @@ ShellRoot {
       && Notes.runnable("[\"-rf\"]") === null && Notes.runnable("[\"a\",2]") === null
       && Notes.runnable("not json") === null && Notes.runnable("") === null,
       "a click runs an array of strings, a program first, or nothing")
-    var buttons = JSON.stringify([{ says: " Cancel ", argv: ["nova-notification-iphone", "answer", "no"] }, { says: "Pair", argv: ["nova-notification-iphone", "answer", "yes"], main: true },
+    var buttons = JSON.stringify([{ says: " Later ", argv: ["nova-launch", "--later"] }, { says: "Reopen", argv: ["nova-launch", "--", "sketch.desktop"], main: true },
       { says: "", argv: ["x"] }, { says: "Bad", argv: ["-rf"] }, { says: "Fourth", argv: ["a"] }, { says: "Fifth", argv: ["b"] }, { says: "Sixth", argv: ["c"] }])
-    check(JSON.stringify(Notes.buttonsOf(buttons)) === JSON.stringify([{ says: "Cancel", argv: ["nova-notification-iphone", "answer", "no"], main: false },
-        { says: "Pair", argv: ["nova-notification-iphone", "answer", "yes"], main: true }, { says: "Fourth", argv: ["a"], main: false }])
+    check(JSON.stringify(Notes.buttonsOf(buttons)) === JSON.stringify([{ says: "Later", argv: ["nova-launch", "--later"], main: false },
+        { says: "Reopen", argv: ["nova-launch", "--", "sketch.desktop"], main: true }, { says: "Fourth", argv: ["a"], main: false }])
       && Notes.buttonsOf("").length === 0 && Notes.buttonsOf("{\"says\":\"x\"}").length === 0 && Notes.buttonsOf("[null,7]").length === 0,
       "buttons: what each says and the command it runs, three at most, those without words or a sound command left out")
     check([Notes.progressOf("40"), Notes.progressOf(140), Notes.progressOf(-3), Notes.progressOf(""), Notes.progressOf(undefined), Notes.progressOf("x"), Notes.progressOf(0), Notes.progressOf(-1)].join() === "40,100,-1,-1,-1,-1,0,-1",
@@ -66,15 +66,6 @@ ShellRoot {
       && JSON.stringify(Notes.commandsOf('{"argv":["-rf"],"buttons":7}')) === JSON.stringify({ execArgv: "", buttons: "" })
       && Notes.commandsOf("") === null && Notes.commandsOf("[1]") === null && Notes.commandsOf("null") === null && Notes.commandsOf("{") === null,
       "a commands file: a click's command and the buttons, each as the toast checks them; anything but an object is none")
-    check(Notes.quiet({ hints: { "nova-quiet": true } }) && !Notes.quiet({ hints: {} }) && !Notes.quiet({})
-      && !Notes.quiet({ get hints() { throw new Error("gone") } }),
-      "one sent with nova-quiet goes to the history alone")
-    check(Notes.fromIphone({ hints: { "nova-iphone": true } }) && !Notes.fromIphone({ hints: { "nova-iphone": "false" } })
-      && !Notes.fromIphone({}) && !Notes.fromIphone({ get hints() { throw new Error("gone") } })
-      && Notes.rowOf({ id: 4, appName: "WhatsApp", hints: { "nova-iphone": true } }, 1).iphone === true
-      && Notes.historyRow({ iphone: true }).iphone === true && Notes.historyRow({}).iphone === false
-      && Notes.parseFiles(Notes.line({ id: 4, app: "WhatsApp", timestamp: 1, iphone: true }))[0].iphone === true,
-      "one from an iPhone (nova-iphone) is marked so in its row, and its file keeps the mark")
     check(Notes.lifetime(2, 99999) === 0 && Notes.lifetime(0, 0) === 5000 && Notes.lifetime(1, -1) === 8000
       && Notes.lifetime(1, 12000.4) === 12000 && Notes.lifetime(1, 60000) === 30000,
       "a toast stays 5 s low, 8 s normal, longer if asked up to 30 s, and a critical one until closed")
@@ -96,10 +87,10 @@ ShellRoot {
         .every(value => Notes.sentPicture(value) === ""),
       "a toast shows a sent picture from a file or Quickshell's memory, never one from the network")
     check(Notes.line({ id: 3, originalId: 3, app: "a", timestamp: 5, deadline: 9, extra: 1 })
-      === "{\"id\":3,\"originalId\":3,\"app\":\"a\",\"appIcon\":\"\",\"summary\":\"\",\"body\":\"\",\"image\":\"\",\"glyph\":\"\",\"execArgv\":\"\",\"buttons\":\"\",\"urgency\":1,\"expireTimeout\":0,\"progress\":-1,\"timestamp\":5,\"iphone\":false,\"asks\":false,\"deadline\":9,\"version\":2}",
+      === "{\"id\":3,\"originalId\":3,\"app\":\"a\",\"appIcon\":\"\",\"summary\":\"\",\"body\":\"\",\"image\":\"\",\"glyph\":\"\",\"execArgv\":\"\",\"buttons\":\"\",\"urgency\":1,\"expireTimeout\":0,\"progress\":-1,\"timestamp\":5,\"asks\":false,\"deadline\":9,\"version\":2}",
       "a toast's file: one line, its keys in order")
     const offerFile = Notes.line(Notes.forDisk({ id: 3, originalId: 3, timestamp: 5, execArgv: "[\"x\"]", buttons: buttons }, "/s/").entry)
-    check(offerFile.indexOf("nova-notification-iphone") < 0 && offerFile.indexOf("\"x\"") < 0 && JSON.parse(offerFile).asks === true
+    check(offerFile.indexOf("nova-launch") < 0 && offerFile.indexOf("\"x\"") < 0 && JSON.parse(offerFile).asks === true
       && Notes.moot(Notes.parseFiles(offerFile)[0]) && Notes.parseFiles(offerFile)[0].buttons === ""
       && Notes.parseFiles("{\"id\":1,\"timestamp\":2,\"execArgv\":\"[\\\"sh\\\"]\",\"buttons\":" + JSON.stringify(buttons) + "}")[0].execArgv === "",
       "a toast's file keeps no command, only whether it asked something; one that names a command runs none")
@@ -139,7 +130,7 @@ ShellRoot {
     var sent = { id: 7, appName: "Mail", appIcon: "", summary: 5, body: "b", image: "", urgency: 0, expireTimeout: -3,
       hints: { "nova-glyph": "g", "nova-exec-argv": "[\"x\"]", "nova-buttons": buttons } }
     var row = Notes.rowOf(sent, 50)
-    check(JSON.stringify(row) === "{\"id\":7,\"originalId\":7,\"app\":\"Mail\",\"appIcon\":\"\",\"summary\":\"5\",\"body\":\"b\",\"image\":\"\",\"glyph\":\"g\",\"execArgv\":\"\",\"buttons\":\"\",\"urgency\":0,\"expireTimeout\":0,\"progress\":-1,\"timestamp\":50,\"iphone\":false,\"asks\":false}"
+    check(JSON.stringify(row) === "{\"id\":7,\"originalId\":7,\"app\":\"Mail\",\"appIcon\":\"\",\"summary\":\"5\",\"body\":\"b\",\"image\":\"\",\"glyph\":\"g\",\"execArgv\":\"\",\"buttons\":\"\",\"urgency\":0,\"expireTimeout\":0,\"progress\":-1,\"timestamp\":50,\"asks\":false}"
       && Notes.rowOf(sent, 50, 3).id === 3 && Notes.rowOf(sent, 50, 3).originalId === 3,
       "a notification's row: its roles in the file's order, low urgency kept, under the toast's own id when given; a command or buttons in its hints are no part of it")
     var transfer = Notes.rowOf({ id: 8, appName: "nova-action", summary: "s", urgency: 2, hints: { "value": 35 } }, 60)
@@ -150,7 +141,7 @@ ShellRoot {
       "an update counts when it changes what is drawn")
     check(JSON.stringify(Notes.plain({ timestamp: 1, id: 2, extra: 3 })) === JSON.stringify({ id: 2, originalId: undefined, app: undefined,
       appIcon: undefined, summary: undefined, body: undefined, image: undefined, glyph: undefined, execArgv: undefined, buttons: undefined, urgency: undefined,
-      expireTimeout: undefined, progress: undefined, timestamp: 1, iphone: undefined, asks: undefined }), "a model's row as a plain one: its roles only")
+      expireTimeout: undefined, progress: undefined, timestamp: 1, asks: undefined }), "a model's row as a plain one: its roles only")
     console.log("DONE")
     Qt.quit()
   }

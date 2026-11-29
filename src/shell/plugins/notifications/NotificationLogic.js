@@ -114,29 +114,6 @@ function markedTransient(notification) {
   }
 }
 
-// One its sender sends to the history with no toast, as do-not-disturb
-// would (the nova-quiet hint): an iPhone's notification that the iPhone
-// itself delivered quietly.
-function quiet(notification) {
-  return flagged(notification, "nova-quiet")
-}
-
-// One from an iPhone (the nova-iphone hint, nova-iphone-notifications'): its
-// app is the iPhone's, and a click brings forward no app of this computer's
-// that has the same name.
-function fromIphone(notification) {
-  return flagged(notification, "nova-iphone")
-}
-
-// Whether the notification has hint <name>, true; asking one gone may throw.
-function flagged(notification, name) {
-  try {
-    return notification.hints?.[name] === true
-  } catch (gone) {
-    return false
-  }
-}
-
 // ------------------------------------------------------------- commands
 //
 // What a click on a toast runs, and its buttons, come only from a file its
@@ -190,11 +167,11 @@ function command(argv) {
   return sound ? argv : null
 }
 
-// The buttons of a toast, its row's buttons, which Nova's own have (the
-// iPhone's pairing question has Cancel and Pair): a JSON array of at most
-// three, each what it `says`, the command a press runs (`argv`, as runnable
-// takes it), and whether it is the `main` one. Anything else is no buttons, and a
-// button with no words or no sound command is left out.
+// The buttons of a toast, its row's buttons, which Nova's own have (a
+// crashed app's Reopen): a JSON array of at most three, each what it `says`,
+// the command a press runs (`argv`, as runnable takes it), and whether it is
+// the `main` one. Anything else is no buttons, and a button with no words or
+// no sound command is left out.
 function buttonsOf(value) {
   var list
   try {
@@ -234,11 +211,10 @@ function lifetime(urgency, expireTimeout) {
 // ------------------------------------------------------------------- rows
 
 // A row's roles, in the order its file has them. The card draws those from
-// app to progress, so they are what an update changes. `iphone` is whether
-// it came from an iPhone (fromIphone), which a click looks at. execArgv and
-// buttons are the commands its sender left (commandsOf); a file has them
-// empty, whatever it says, and says `asks` for a toast that had buttons.
-var ROLES = ["id", "originalId", "app", "appIcon", "summary", "body", "image", "glyph", "execArgv", "buttons", "urgency", "expireTimeout", "progress", "timestamp", "iphone", "asks"]
+// app to progress, so they are what an update changes. execArgv and buttons
+// are the commands its sender left (commandsOf); a file has them empty,
+// whatever it says, and says `asks` for a toast that had buttons.
+var ROLES = ["id", "originalId", "app", "appIcon", "summary", "body", "image", "glyph", "execArgv", "buttons", "urgency", "expireTimeout", "progress", "timestamp", "asks"]
 var SHOWN = ROLES.slice(2, 13)
 var TEXTS = ROLES.slice(2, 8)
 
@@ -262,7 +238,6 @@ function historyRow(value) {
   row.expireTimeout = 0
   row.progress = -1
   row.timestamp = kept.timestamp || 0
-  row.iphone = kept.iphone === true
   row.asks = kept.asks === true || buttonsOf(kept.buttons).length > 0
   return row
 }
@@ -292,8 +267,7 @@ function rowOf(notification, timestamp, id) {
     body: notification.body,
     image: notification.image,
     glyph: hint(notification.hints, "nova-glyph"),
-    timestamp: timestamp,
-    iphone: fromIphone(notification)
+    timestamp: timestamp
   })
   row.urgency = notification.urgency
   row.expireTimeout = amount(notification.expireTimeout)

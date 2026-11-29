@@ -10,16 +10,14 @@ import "NotificationLogic.js" as Notes
 // Nova's notifications: the server on the session bus, and its toasts at the
 // top right of every screen. A toast goes after its lifetime (a critical one
 // never does) and waits while the pointer is on it; a click runs its action
-// or brings its app forward (not an iPhone's: the nova-iphone hint), a right
-// click dismisses it. Nova's own may have
-// buttons (the iPhone's Cancel and Pair) and a bar (the value hint: a
-// transfer under way). What a click or a button runs comes only from a file
+// or brings its app forward, a right click dismisses it. Nova's own may have
+// buttons (a crashed app's Reopen) and a bar (the value hint: a transfer
+// under way). What a click or a button runs comes only from a file
 // the sender left in Nova's runtime folder, never from a hint, which any
 // program may send, a sandboxed app's too (Commands.qml).
 //
 // Do-not-disturb keeps the toasts off the screen, and what they would have
-// said goes straight into the history, as does a notification sent with the
-// nova-quiet hint: the last ten toasts gone, replayed on
+// said goes straight into the history: the last ten toasts gone, replayed on
 // request. The toasts on screen are kept in files too, and come back when the
 // shell restarts. All of it is in $XDG_STATE_HOME/nova: notifications.json
 // for do-not-disturb, and notifications/ (see files.sh and ToastFiles).
@@ -275,7 +273,7 @@ Item {
       notifications.takeDown(id, row.timestamp)
     })
 
-    if (doNotDisturb && !Notes.breaksThroughDnd(notification, own) || Notes.quiet(notification)) {
+    if (doNotDisturb && !Notes.breaksThroughDnd(notification, own)) {
       // A question or a transfer under way would be stale in the history.
       if (!Notes.passing(notification, own) && !Notes.moot(row)) {
         silence(notification, row)
@@ -334,7 +332,7 @@ Item {
       }
       if (notifications.senders[row.originalId] === notification) delete notifications.senders[row.originalId]
       // Let go as run out: nobody dismissed it, and a sender may do more on
-      // a dismissal (an iPhone's notification is cleared on the iPhone).
+      // a dismissal.
       try {
         notification.expire()
       } catch (e) {
@@ -432,18 +430,17 @@ Item {
 
   // A click on toast `index`: the command it carries, run apart from the
   // shell (an installer's restarts it); else its sender's default action;
-  // else its app brought forward, as chat apps expect, but for an iPhone's,
-  // whose app is not this computer's. Then it goes. One from before has
-  // neither sender nor actions, and runs its kept file's command. One with
-  // buttons and no command is answered with its buttons: a click beside
-  // them leaves it there.
+  // else its app brought forward, as chat apps expect. Then it goes. One
+  // from before has neither sender nor actions, and runs its kept file's
+  // command. One with buttons and no command is answered with its buttons:
+  // a click beside them leaves it there.
   function invoke(index) {
     if (index < 0 || index >= toasts.count) return
     var row = toasts.get(index)
     var argv = Notes.runnable(isFromBefore(row) ? commands.kept(Notes.stem(row)).execArgv : row.execArgv)
     if (!argv && Notes.buttonsOf(row.buttons).length > 0) return
     if (argv) Util.execArgv(argv)
-    else if (!runDefault(senderOf(row)) && row.app && !row.iphone) bringForward.start(row.app)
+    else if (!runDefault(senderOf(row)) && row.app) bringForward.start(row.app)
     dismiss(index)
   }
 

@@ -23,7 +23,7 @@
 # that it starts no receiver meanwhile. Then the doorbell's links, one set
 # for each user who switched it on, go, and the units' failures are
 # forgotten; and so does what AirDrop kept: /run/nova-airdrop, and for each
-# account the receiver's certificate and the iPhones the doorbell knew
+# account the receiver's certificate and the phones the doorbell knew
 # (~/.local/state/nova/airdrop, where its units always kept them) and its
 # sockets and pictures in the runtime folder, each removed as that account.
 # Kept while an update may come from a release that had AirDrop.
@@ -31,15 +31,26 @@ AIRDROP_UNITS='nova-airdrop@ nova-airdrop-bell@ nova-airdrop-bell-wake@'
 
 # Where / is: the computer's, or, not as root, a test's stand-in for it,
 # which root never reads. Fails where there is neither.
-airdrop_root() {
+nova_root() {
   root=''
   [ "$(id -u)" -eq 0 ] && return 0
   root=${NOVA_ROOT:-}
   [ -n "$root" ]
 }
 
+# The people's accounts, a line "<uid> <gid> <home>" each: a uid from 1000
+# to 59999 and a home that is a path, so no system account and not nobody.
+people() {
+  getent passwd | while IFS=: read -r _ _ uid gid _ home _; do
+    case $uid$gid in '' | *[!0-9]*) continue ;; esac
+    [ "$uid" -ge 1000 ] && [ "$uid" -lt 60000 ] || continue
+    case $home in /?*) ;; *) continue ;; esac
+    printf '%s %s %s\n' "$uid" "$gid" "$home"
+  done
+}
+
 retire_airdrop() {
-  airdrop_root || return 0
+  nova_root || return 0
   [ -e "$root/usr/lib/systemd/system/nova-airdrop@.service" ] || return 0
   for unit in $AIRDROP_UNITS; do
     mkdir -p "$root/run/systemd/system/$unit.service.d" &&
@@ -59,10 +70,7 @@ retire_airdrop() {
   [ -z "$removed" ] || systemctl daemon-reload 2>/dev/null || true
   systemctl reset-failed 'nova-airdrop@*.service' 'nova-airdrop-bell@*.service' 'nova-airdrop-bell-wake@*.service' 2>/dev/null || true
   rm -rf -- "$root/run/nova-airdrop"
-  getent passwd | while IFS=: read -r _ _ uid gid _ home _; do
-    case $uid$gid in '' | *[!0-9]*) continue ;; esac
-    [ "$uid" -ge 1000 ] && [ "$uid" -lt 60000 ] || continue
-    case $home in /?*) ;; *) continue ;; esac
+  people | while read -r uid gid home; do
     run=$root/run/user/$uid/nova
     for path in "$home/.local/state/nova/airdrop" "$run/airdrop.sock" "$run/airdrop-bell.sock" "$run/airdrop-bell.monitors" "$run/airdrop-pictures"; do
       [ -e "$path" ] || [ -L "$path" ] || continue
@@ -73,14 +81,36 @@ retire_airdrop() {
 
 # The condition retire_airdrop put in the way of AirDrop's units, taken away.
 airdrop_starts_open() {
-  airdrop_root || return 0
+  nova_root || return 0
   for unit in $AIRDROP_UNITS; do
     rm -rf -- "$root/run/systemd/system/$unit.service.d"
   done
 }
 
+# iPhone notifications left Nova after 1.0.0-rc.15. Its service, where it
+# runs, is stopped by the nova update that installs this release
+# (nova-session-settle stops a unit of Nova's whose file is gone), and its
+# state in the runtime folder goes with it. What would be left is the link
+# `nova notification iphone on` made, for each account that switched it on,
+# in ~/.config/systemd/user (and a mask, should one have masked it): it
+# would point at nothing. It goes, removed as that account. Kept while an
+# update may come from a release that had iPhone notifications.
+IPHONE_UNIT=nova-iphone-notifications.service
+
+retire_iphone() {
+  nova_root || return 0
+  [ -e "$root/usr/lib/systemd/user/$IPHONE_UNIT" ] || return 0
+  people | while read -r uid gid home; do
+    for link in "$home/.config/systemd/user/$IPHONE_UNIT" "$home"/.config/systemd/user/*/"$IPHONE_UNIT"; do
+      [ -L "$link" ] || continue
+      setpriv --reuid="$uid" --regid="$gid" --init-groups rm -f -- "$link" 2>/dev/null || true
+    done
+  done
+}
+
 pre_upgrade() {
   retire_airdrop
+  retire_iphone
 }
 
 # greetd's boot autologin to the line this release has (since 1.0.0-rc.15,

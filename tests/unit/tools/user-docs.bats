@@ -230,9 +230,6 @@ page_words() { # page's title
       while IFS= read -r page; do
         [[ $text == "$page"* && ${#page} -gt ${#found} ]] && found=$page
       done <<<"$sidebar"
-      # The iPhone's own Settings, which the iPhone page sends you to on
-      # the phone.
-      case $text in "Bluetooth → ⓘ"*) continue ;; esac
       [[ -n $found ]] || { bad+=("Settings → $text"); continue; }
       rest=${text#"$found"}
       [[ $rest == " → "* ]] || continue

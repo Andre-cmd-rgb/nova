@@ -182,7 +182,7 @@ build() { "$REPO/tools/build-site" --out "$OUT"; }
   [ "$status" -eq 0 ]
   grep -qF '<a class="level-2" href="#a-see-through-bar">A see-through bar</a>' "$OUT/docs/themes/index.html"
   grep -qF 'rel="prev"><span>Previous</span>The App Center</a>' "$OUT/docs/themes/index.html"
-  grep -qF 'rel="next"><span>Next</span>iPhone notifications</a>' "$OUT/docs/themes/index.html"
+  grep -qF 'rel="next"><span>Next</span>Hardware support</a>' "$OUT/docs/themes/index.html"
   grep -qF '{"u":"docs/themes/#a-see-through-bar","p":"Themes and backgrounds","h":"A see-through bar",' "$OUT/docs/search-index.json"
   grep -qF '{"u":"docs/install/","p":"Installing Nova","h":"Installing Nova",' "$OUT/docs/search-index.json"
 }

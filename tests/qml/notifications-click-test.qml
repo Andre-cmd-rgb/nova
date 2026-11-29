@@ -6,10 +6,9 @@ import Quickshell.Io
 import "plugins/notifications" as Notifications
 import "plugins/notifications/NotificationLogic.js" as Notes
 
-// A click on a toast from the history, which has no sender left to ask: an
-// app of this computer's is brought forward by its name; an iPhone's (the
-// nova-iphone hint, kept in the row) is not, as an app here may have the
-// same name. No bus: the service's server has no one to serve.
+// A click on a toast from the history, which has no sender left to ask: its
+// app is brought forward by its name. No bus: the service's server has no one
+// to serve.
 ShellRoot {
   id: test
 
@@ -49,9 +48,8 @@ ShellRoot {
 
   function finish() {
     const said = called()
-    check(said.indexOf("nova-hyprland-focus-app firefox") >= 0, "a toast of this computer's app brings it forward")
-    check(said.indexOf("WhatsApp") < 0, "an iPhone's brings nothing forward")
-    check(service.toasts.count === 0, "both go once clicked")
+    check(said.indexOf("nova-hyprland-focus-app firefox") >= 0, "a toast from the history brings its app forward")
+    check(service.toasts.count === 0, "it goes once clicked")
     console.log("DONE")
     Qt.quit()
   }
@@ -59,13 +57,8 @@ ShellRoot {
   // A turn later: Quickshell takes Qt.quit() only once the shell is up.
   Component.onCompleted: Qt.callLater(() => {
     service = maker.createObject(stage, { shell: fakeShell })
-    service.replay([
-      Notes.historyRow({ id: 1, app: "WhatsApp", summary: "WhatsApp · Anna", body: "Hi", timestamp: 2, iphone: true }),
-      Notes.historyRow({ id: 2, app: "firefox", summary: "Firefox", body: "Done", timestamp: 1 })
-    ])
-    check(service.toasts.count === 2 && service.toasts.get(0).iphone === true && service.toasts.get(1).iphone === false,
-      "the replayed rows keep whether they came from an iPhone")
-    service.invoke(0)
+    service.replay([Notes.historyRow({ id: 2, app: "firefox", summary: "Firefox", body: "Done", timestamp: 1 })])
+    check(service.toasts.count === 1, "the history's toast is back")
     service.invoke(0)
     waiter.start()
   })

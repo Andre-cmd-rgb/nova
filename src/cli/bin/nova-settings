@@ -120,16 +120,6 @@ widgets_json() {
       | sort_by(.name | ascii_downcase)'
 }
 
-# iPhone notifications: whether this user switched them on (nova notification
-# iphone on), and whether the service runs. How the iPhone is, Settings reads
-# from the service itself.
-iphone_json() {
-  local on=false active=false unit=nova-iphone-notifications.service
-  systemctl --user is-enabled --quiet "$unit" 2>/dev/null && on=true
-  systemctl --user is-active --quiet "$unit" 2>/dev/null && active=true
-  printf '{"on":%s,"active":%s}\n' "$on" "$active"
-}
-
 # The default apps, and the installed ones to choose from: each helper's
 # own list (--installed), the one it sets from. A copy here lacked Brave
 # Origin, which nova-default-browser takes.
@@ -238,7 +228,6 @@ state() {
   part performance performance_json
   part radios radios_json
   part bluetooth json_or null nova-bluetooth-le --json
-  part iphone iphone_json
   part displays json_or '{"displays":[],"pending":null}' nova-monitor list --json
   part input json_or '{}' nova-input --json
   part screenTime yes_no nova-screentime enabled
@@ -261,7 +250,6 @@ state() {
     --argjson performance "$(<"$dir/performance")" \
     --argjson radios "$(<"$dir/radios")" \
     --argjson bluetooth "$(<"$dir/bluetooth")" \
-    --argjson iphone "$(<"$dir/iphone")" \
     --argjson displays "$(<"$dir/displays")" \
     --argjson input "$(<"$dir/input")" \
     --argjson screenTime "$(<"$dir/screenTime")" \
@@ -278,7 +266,6 @@ state() {
       performance: $performance,
       radios: $radios,
       bluetooth: $bluetooth,
-      iphone: $iphone,
       displays: $displays,
       input: $input,
       nightlight: ($config.nightlight | objects // {}),

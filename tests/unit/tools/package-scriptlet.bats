@@ -179,3 +179,52 @@ setpriv --reuid=1001 --regid=1001 --init-groups rm -rf -- $SCRATCH/home/guest/.l
   [ "$status" -eq 0 ]
   [ ! -s "$CALLS" ]
 }
+
+# A computer on rc.15: iPhone notifications' unit installed and switched on
+# by andre (its link, beside one of his own that is no part of it), masked by
+# guest, and a link of a system account's, which is no person's.
+rc15() {
+  local units=$NOVA_ROOT/usr/lib/systemd/user user
+  mkdir -p "$units"
+  : >"$units/nova-iphone-notifications.service"
+  user=$SCRATCH/home/andre/.config/systemd/user
+  mkdir -p "$user/graphical-session.target.wants" "$user/default.target.wants"
+  ln -s /usr/lib/systemd/user/nova-iphone-notifications.service "$user/graphical-session.target.wants/nova-iphone-notifications.service"
+  ln -s /usr/lib/systemd/user/syncthing.service "$user/default.target.wants/syncthing.service"
+  mkdir -p "$SCRATCH/home/guest/.config/systemd/user"
+  ln -s /dev/null "$SCRATCH/home/guest/.config/systemd/user/nova-iphone-notifications.service"
+  user=$SCRATCH/home/colord/.config/systemd/user/graphical-session.target.wants
+  mkdir -p "$user"
+  ln -s /usr/lib/systemd/user/nova-iphone-notifications.service "$user/nova-iphone-notifications.service"
+}
+
+@test "from a release with iPhone notifications: each person's link to its service goes, removed as that account, and nothing else's" {
+  rc15
+  pre_upgrade
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+  [ -z "$(find "$SCRATCH/home/andre" "$SCRATCH/home/guest" -name 'nova-iphone-notifications*')" ]
+  [ -L "$SCRATCH/home/andre/.config/systemd/user/default.target.wants/syncthing.service" ]
+  [ -L "$SCRATCH/home/colord/.config/systemd/user/graphical-session.target.wants/nova-iphone-notifications.service" ]
+  [ "$(cat "$CALLS")" = "setpriv --reuid=1000 --regid=1000 --init-groups rm -f -- $SCRATCH/home/andre/.config/systemd/user/graphical-session.target.wants/nova-iphone-notifications.service
+setpriv --reuid=1001 --regid=1001 --init-groups rm -f -- $SCRATCH/home/guest/.config/systemd/user/nova-iphone-notifications.service" ]
+}
+
+@test "from a release without iPhone notifications: no link is looked for" {
+  rc15
+  rm "$NOVA_ROOT/usr/lib/systemd/user/nova-iphone-notifications.service"
+  pre_upgrade
+  [ "$status" -eq 0 ]
+  [ ! -s "$CALLS" ]
+  [ -L "$SCRATCH/home/andre/.config/systemd/user/graphical-session.target.wants/nova-iphone-notifications.service" ]
+}
+
+@test "from a release with both AirDrop and iPhone notifications: both are cleared" {
+  rc14
+  rc15
+  pre_upgrade
+  [ "$status" -eq 0 ]
+  [ ! -e "$SCRATCH/home/andre/.local/state/nova/airdrop" ]
+  [ -z "$(find "$NOVA_ROOT/etc" -name 'nova-airdrop*')" ]
+  [ -z "$(find "$SCRATCH/home/andre" -name 'nova-iphone-notifications*')" ]
+}

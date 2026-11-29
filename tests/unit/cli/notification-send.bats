@@ -129,8 +129,8 @@ commands() { cat -- "$FOLDER/$(hint nova-command)"; }
 }
 
 @test "--buttons gives each button a command of its own" {
-  send -u critical -- 'Pair' 'A device' --buttons='[{"says":"Cancel","argv":["nova-x","answer","no"]},{"says":"Pair","argv":["nova-x","answer","yes"],"main":true}]'
-  [ "$(commands)" = '{"buttons":[{"says":"Cancel","argv":["nova-x","answer","no"],"main":false},{"says":"Pair","argv":["nova-x","answer","yes"],"main":true}]}' ]
+  send -u critical -- 'Head' 'Description' --buttons='[{"says":"Later","argv":["nova-x","later"]},{"says":"Now","argv":["nova-x","now"],"main":true}]'
+  [ "$(commands)" = '{"buttons":[{"says":"Later","argv":["nova-x","later"],"main":false},{"says":"Now","argv":["nova-x","now"],"main":true}]}' ]
 }
 
 @test "buttons that are not a list of up to three, each with words and a sound command, are refused" {

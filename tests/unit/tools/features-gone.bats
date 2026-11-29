@@ -1,0 +1,91 @@
+#!/usr/bin/env bats
+
+# What left Nova, all of each: AirDrop in 1.0.0-rc.15, iPhone notifications
+# after it. Nothing in the tree names one, in any case, in a file's words or
+# in its name, but the places that take it off a computer that had it, their
+# tests, and what else is named here with why. A file not listed that names
+# one fails, so that it can neither come back half-way nor be left
+# half-removed; a listed one that no longer names it fails too, so that the
+# list stays as short as it should. Files git ignores (target/, .ai-local/)
+# are not read.
+
+load ../test_helper
+
+AIRDROP=(
+  packaging/nova/nova.install             # stops its units on an update from a release that had it, and removes what it kept
+  tests/unit/tools/package-scriptlet.bats # that, tested
+  src/cli/bin/nova-doctor                 # keeps its lines, of the starts before the update, out of a bug report
+  tests/unit/cli/doctor.bats              # that, tested
+  src/shell/services/Layout.js            # drops its plugin from an older shell.json as the shell reads it
+  src/cli/bin/nova-shell-config           # and as the CLI reads it
+  tests/qml/shell-json-test.qml           # the shell's side, tested
+  tests/unit/cli/bar.bats                 # the CLI's side, tested, and the two lists held equal
+  src/shell/plugins/menu/MenuModel.js     # drops its entries from an older menu.jsonc as the menu reads it
+  tests/qml/menu-test.qml                 # that, tested
+  src/cli/retired                         # the packages it alone needed, which nova update may remove, and why
+  tests/unit/tools/features-gone.bats     # this check
+)
+
+# The word is the phone's too: what names an iPhone for something else is
+# listed as well.
+IPHONE=(
+  packaging/nova/nova.install             # removes each account's link to its service on an update from a release that had it
+  tests/unit/tools/package-scriptlet.bats # that, tested
+  src/cli/bin/nova-doctor                 # keeps its lines, of the starts before the update, out of a bug report
+  tests/unit/cli/doctor.bats              # that, tested
+  packaging/nova/PKGBUILD                 # an iPhone's files in Files (gvfs-afc) and its photos in Quick Look (libheif)
+  src/dictation/src/tidy.rs               # dictation writes "iPhone" as Apple does
+  tests/unit/tools/features-gone.bats     # this check
+)
+
+# The check reads the tree through git. Where git cannot (a copy of the
+# sources without .git, a checkout git takes for somebody else's), it would
+# find nothing and pass without having looked: skipped there, and a failure
+# where every test must run (CI's NOVA_STRICT_TESTS).
+setup() {
+  git -C "$REPO_ROOT" rev-parse --is-inside-work-tree >/dev/null 2>&1 && return 0
+  [[ -z ${NOVA_STRICT_TESTS:-} ]] || { echo "git cannot read $REPO_ROOT" >&2; return 1; }
+  skip "git cannot read the tree"
+}
+
+# The files, tracked or new, that name <word> in their words or their name.
+naming() { # word
+  git -C "$REPO_ROOT" grep --untracked -I -il -e "$1"
+  { git -C "$REPO_ROOT" ls-files; git -C "$REPO_ROOT" ls-files --others --exclude-standard; } | grep -i -e "$1"
+}
+
+# Nothing names <word> but the files listed after it; <what> is what it is.
+named_only_in() { # word what file...
+  local word=$1 what=$2 path wrong=()
+  shift 2
+  while IFS= read -r path; do
+    [[ " $* " == *" $path "* ]] || wrong+=("$path")
+  done < <(naming "$word" | sort -u)
+  [ "${#wrong[@]}" -eq 0 ] || { printf 'names %s, which Nova no longer has: %s\n' "$what" "${wrong[@]}"; false; }
+}
+
+# Each file listed after <what> still names <word>.
+still_named_in() { # word what file...
+  local word=$1 what=$2 path stale=()
+  shift 2
+  for path; do
+    grep -qi -e "$word" "$REPO_ROOT/$path" || stale+=("$path")
+  done
+  [ "${#stale[@]}" -eq 0 ] || { printf 'no longer names %s: take it off the list: %s\n' "$what" "${stale[@]}"; false; }
+}
+
+@test "nothing in the tree names AirDrop but the places that take it off a computer that had it" {
+  named_only_in airdrop AirDrop "${AIRDROP[@]}"
+}
+
+@test "each place allowed to name AirDrop still does" {
+  still_named_in airdrop AirDrop "${AIRDROP[@]}"
+}
+
+@test "nothing in the tree names the iPhone but the places that take its notifications off a computer that had them, and the phone's other uses" {
+  named_only_in iphone "the iPhone (iPhone notifications, or a use to list here with why)" "${IPHONE[@]}"
+}
+
+@test "each place allowed to name the iPhone still does" {
+  still_named_in iphone "the iPhone" "${IPHONE[@]}"
+}

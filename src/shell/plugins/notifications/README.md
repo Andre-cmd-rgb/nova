@@ -12,8 +12,9 @@ show and how long it stays, are in `NotificationLogic.js`.
 
 A toast of Nova's own can run a command when it is clicked (Super+Alt+comma
 clicks the newest), and can have up to three buttons, each with a command of
-its own: a crashed app's Reopen, the iPhone's Cancel and Pair. The shell runs these as they are, never through a shell,
-and outside any sandbox, so they must come from Nova and nowhere else.
+its own: a crashed app's Reopen, a printer's Open Printers. The shell runs
+these as they are, never through a shell, and outside any sandbox, so they
+must come from Nova and nowhere else.
 
 A notification's hints cannot say that: any program on the session bus may
 send them, a sandboxed app's too, since a Flatpak's calls arrive through its
@@ -40,9 +41,7 @@ and shows no button, whoever sends it.
   with commands of their own. A notification with a command takes its text
   after `--`, and the command after the text (`… -- <headline> <description>
   --button <words> --exec …`): nothing before `--` can bring one, so a word
-  from outside, a synced task's title say, is text whatever it says. The iPhone daemon
-  writes its pairing question's file itself, the same way
-  (`commands_file` in `src/iphone/daemon/src/service.rs`).
+  from outside, a synced task's title say, is text whatever it says.
 - **Claiming.** The first notification that names a file claims it
   (`components/Commands.qml`): the file becomes the toast's own,
   `<stem>.json`, its time and id, and no other notification gets anything

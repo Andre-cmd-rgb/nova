@@ -23,25 +23,22 @@
 #   ended, or was stopped, is left as it is.
 # - The account's starting files that are still as Nova shipped them follow
 #   the release too (nova-update-home: ~/.bashrc).
-# - The few units a restart costs nothing are restarted where they run, so
-#   that their new program takes over at once.
 #
-# Other units still there, running the old release's program, wait for the
-# next login: a restart would drop what one holds (nova-sessiond's apps
-# keeping the screen awake, say), for nothing the user would see.
+# Units still there, running the old release's program, wait for the next
+# login: a restart would drop what one holds (nova-sessiond's apps keeping
+# the screen awake, say), for nothing the user would see.
 #
-# `services` does all but the restarts, and `restart` only them: nova update
-# restarts those as the shell restarts, on the new release, since what they
-# send an old shell may not read (the iPhone's notifications' buttons). With
-# neither, both, as an earlier release's nova update runs it.
+# The nova update of 1.0.0-rc.15 runs it as `services`, which is all of it,
+# and then as `restart`, which restarted a service this release does not
+# have: that does nothing.
 
 set -uo pipefail
 
-step=${1:-both}
-case $step in
-  services | restart | both) ;;
+case ${1:-} in
+  '' | services) ;;
+  restart) exit 0 ;;
   *)
-    echo "usage: nova-session-settle [services|restart]" >&2
+    echo "usage: nova-session-settle" >&2
     exit 2
     ;;
 esac
@@ -55,12 +52,6 @@ WANTS=${NOVA_SESSION_WANTS:-/usr/lib/systemd/user/graphical-session.target.wants
 RETIRED_HELPERS=(
   nova-crash-watch            # nova-sessiond's crash watch now
   nova-hyprland-monitor-watch # nova-sessiond's display watch now
-)
-
-# Restarted where they run a program the release replaced, as a restart
-# loses nothing.
-RESTARTED=(
-  nova-iphone-notifications.service # the link to the iPhone is BlueZ's, and is found again
 )
 
 property() { # unit name
@@ -93,41 +84,7 @@ carry_over() { # unit
   printf '%s\n' "$session" >"$dir/automount-swept"
 }
 
-# Whether a running unit's program was installed after the unit started.
-# The change time, which installing sets; not the modification time, which
-# pacman takes from the package as it was built. So a second run, or one
-# after the unit's own restart, restarts nothing.
-replaced() { # unit
-  local started program
-  [[ $(property "$1" ActiveState) == active ]] || return 1
-  started=$(systemctl --user show --property=ExecMainStartTimestamp --timestamp=unix --value -- "$1" 2>/dev/null)
-  started=${started#@}
-  [[ $started =~ ^[0-9]+$ ]] || return 1
-  # "{ path=/usr/lib/nova/… ; argv[]=… ; … }"
-  program=$(property "$1" ExecStart)
-  program=${program#*path=}
-  program=${program%% *}
-  [[ $program == /* && -e $program ]] || return 1
-  (($(stat -c %Z -- "$program") > started))
-}
-
-# The units a restart costs nothing restarted where the release replaced
-# their program.
-restart_replaced() {
-  local unit
-  for unit in "${RESTARTED[@]}"; do
-    replaced "$unit" || continue
-    echo "Restarting $unit on the new release."
-    systemctl --user try-restart --no-block -- "$unit" >/dev/null 2>&1
-  done
-}
-
 systemctl --user daemon-reload >/dev/null 2>&1
-
-if [[ $step == restart ]]; then
-  restart_replaced
-  exit 0
-fi
 
 # Read on a descriptor of its own, so that nothing run in the loop takes the list.
 while read -r -u 3 unit load active _; do
@@ -180,6 +137,4 @@ fi
 
 # By name, from PATH, as the release installed it.
 if command -v nova-update-home >/dev/null; then nova-update-home; fi
-
-[[ $step == services ]] || restart_replaced
 exit 0

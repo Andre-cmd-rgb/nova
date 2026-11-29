@@ -58,17 +58,6 @@ state() { nova-settings state | jq -c "$1"; }
   [ "$(jq -c .updates <<<"$output")" = '{"candidates":false,"firmware":false}' ]
   [ "$(jq -c .displays <<<"$output")" = '{"displays":[],"pending":null}' ]
   [ "$(jq -c .bluetooth <<<"$output")" = null ]
-  [ "$(jq -c .iphone <<<"$output")" = '{"on":false,"active":false}' ]
-}
-
-@test "state: iPhone notifications as systemd has them for this user: switched on, and running" {
-  stub systemctl '[[ $* == "--user is-enabled --quiet nova-iphone-notifications.service" || $* == "--user is-active --quiet nova-iphone-notifications.service" ]]'
-  [ "$(state .iphone)" = '{"on":true,"active":true}' ]
-  # On, but stopped (crashed, or failing to start).
-  stub systemctl '[[ $* == "--user is-enabled --quiet nova-iphone-notifications.service" ]]'
-  [ "$(state .iphone)" = '{"on":true,"active":false}' ]
-  stub systemctl 'exit 1'
-  [ "$(state .iphone)" = '{"on":false,"active":false}' ]
 }
 
 @test "state: the displays as nova monitor lists them" {

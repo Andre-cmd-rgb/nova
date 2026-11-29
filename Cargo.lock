@@ -25,13 +25,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "nova-iphone-notifications"
-version = "1.0.0"
-dependencies = [
- "nova-sd",
-]
-
-[[package]]
 name = "nova-launch"
 version = "1.0.0"
 dependencies = [

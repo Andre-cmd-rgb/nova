@@ -5,9 +5,9 @@ import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
 
-// Bluetooth's page in Settings: the radio, iPhone notifications, the devices
-// paired with this computer, and, while the page is open, the ones nearby
-// that could be. The bar's Bluetooth menu stays the quick way in.
+// Bluetooth's page in Settings: the radio, the devices paired with this
+// computer, and, while the page is open, the ones nearby that could be. The
+// bar's Bluetooth menu stays the quick way in.
 Column {
   id: root
   spacing: Style.space(22)
@@ -35,10 +35,6 @@ Column {
   // Whether Bluetooth LE is on, as `nova bluetooth le` has it; null where it
   // cannot say. Its switch runs through Settings, which reads it back.
   property var le: null
-  // Whether iPhone notifications are switched on (nova notification iphone),
-  // and whether their service ran when Settings read its state.
-  property bool iphone: false
-  property bool iphoneRunning: false
   // <changes>: what it sets, by its path in what this view was given, which
   // Settings shows at once (SettingsState); null for none.
   signal command(var argv, var changes)
@@ -158,15 +154,6 @@ Column {
     }
   }
 
-  IphoneNotifications {
-    id: phoneNotes
-    visible: root.available
-    on: root.iphone
-    running: root.iphoneRunning
-    powered: root.powered
-    onCommand: function (argv) { root.command(argv, null) }
-  }
-
   Section {
     title: "MY DEVICES"
     visible: root.powered
@@ -202,10 +189,6 @@ Column {
       id: entry
       required property var modelData
       readonly property string busy: root.pending[modelData.address] || ""
-      // An iPhone whose notifications show here comes back by itself; a
-      // connection from here would be over classic Bluetooth, as its
-      // headset.
-      readonly property bool notifying: phoneNotes.addresses.indexOf(modelData.address) >= 0
       label: modelData.name
       detail: {
         if (entry.busy === "connecting") return modelData.paired ? "Connecting…" : "Pairing…"
@@ -228,7 +211,6 @@ Column {
           onClicked: root.act("forget", entry.modelData, "forgetting")
         }
         Button {
-          visible: !entry.notifying
           text: entry.modelData.connected ? "Disconnect" : entry.modelData.paired ? "Connect" : "Pair"
           bordered: true
           onClicked: {

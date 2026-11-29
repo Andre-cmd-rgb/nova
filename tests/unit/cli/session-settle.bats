@@ -49,8 +49,8 @@ settle() { "$REPO_ROOT/src/cli/bin/nova-session-settle" "$@"; }
 prop() { mkdir -p "$SCRATCH/props/$1" && echo "$3" >"$SCRATCH/props/$1/$2"; }
 # A unit file, and its link in graphical-session.target.wants.
 wanted() { touch "$SCRATCH/$1" && ln -s "../$1" "$NOVA_SESSION_WANTS/$1"; }
-# What it changed, past the reload it starts with and the restarts it ends with.
-changes() { grep -v -e daemon-reload -e try-restart "$CALLS"; }
+# What it changed, past the reload it starts with.
+changes() { grep -v -e daemon-reload "$CALLS"; }
 
 @test "Nova's units whose files are gone are stopped and their failure forgotten; the rest are left" {
   cat >"$SCRATCH/units" <<'EOF'
@@ -184,76 +184,33 @@ EOF
   [[ $output == *"nova-sessiond.service did not start; it will at the next login"* ]]
 }
 
-# The iPhone service running, started <seconds-ago> seconds ago, from a
-# program installed just now.
-iphone_running_since() { # seconds-ago
-  local unit=nova-iphone-notifications.service
-  touch "$SCRATCH/nova-iphone-notifications"
-  prop "$unit" ActiveState active
-  prop "$unit" ExecMainStartTimestamp "@$(($(date +%s) - $1))"
-  prop "$unit" ExecStart "{ path=$SCRATCH/nova-iphone-notifications ; argv[]=$SCRATCH/nova-iphone-notifications ; ignore_errors=no ; start_time=[n/a] ; pid=0 }"
-}
-
-@test "a unit a restart costs nothing is restarted, last, when the release replaced its program, in a session or not" {
-  rm "$SCRATCH/graphical"
-  echo 'nova-sleep-lock.service not-found active running nova-sleep-lock.service' >"$SCRATCH/units"
-  iphone_running_since 3600
-  run settle
-  [ "$status" -eq 0 ]
-  [ "$(tail -n 1 "$CALLS")" = 'systemctl --user try-restart --no-block -- nova-iphone-notifications.service' ]
-  [ "$(grep -c try-restart "$CALLS")" = 1 ]
-  [[ $output == *"Restarting nova-iphone-notifications.service on the new release."* ]]
-}
-
-@test "one started after its program was installed, or not running, is not restarted: a second run changes nothing" {
-  iphone_running_since -60
-  run settle
-  [ "$status" -eq 0 ]
-  fails grep -q try-restart "$CALLS"
-  iphone_running_since 3600
-  prop nova-iphone-notifications.service ActiveState inactive
-  run settle
-  fails grep -q try-restart "$CALLS"
-}
-
-# nova update moves the services at once, and restarts the iPhone's as the
-# shell restarts: what it sends an old shell may not read.
-@test "services: the gone stopped, the new started, nothing restarted; restart: the restarts alone" {
+# The nova update of 1.0.0-rc.15 runs it as `services`, then as `restart`.
+@test "services, as an earlier nova update asks, is all of it; restart is nothing" {
   echo 'nova-sleep-lock.service not-found active running nova-sleep-lock.service' >"$SCRATCH/units"
   wanted nova-brought.service
   prop nova-brought.service InactiveExitTimestampMonotonic 0
   prop nova-brought.service ConditionTimestampMonotonic 0
-  iphone_running_since 3600
   run settle services
   [ "$status" -eq 0 ]
   grep -qx 'systemctl --user stop -- nova-sleep-lock.service' "$CALLS"
   grep -qx 'systemctl --user start --no-block -- nova-brought.service' "$CALLS"
-  fails grep -q try-restart "$CALLS"
-  : >"$CALLS"
+  [ "$(cat "$SCRATCH/home-updated")" = ran ]
+  rm "$SCRATCH/home-updated" "$CALLS"
   run settle restart
   [ "$status" -eq 0 ]
-  [ "$(changes)" = '' ]
-  [ "$(grep -c try-restart "$CALLS")" = 1 ]
-  grep -qx 'systemctl --user try-restart --no-block -- nova-iphone-notifications.service' "$CALLS"
+  [ ! -e "$CALLS" ]
+  [ ! -e "$SCRATCH/home-updated" ]
 }
 
-@test "a step it does not know is refused, and nothing done" {
+@test "anything else is refused, and nothing done" {
   run settle restarts
   [ "$status" -eq 2 ]
-  [[ $output == *"usage: nova-session-settle [services|restart]"* ]]
+  [[ $output == *"usage: nova-session-settle"* ]]
   [ ! -e "$CALLS" ]
 }
 
-@test "the account's starting files follow the release with the services, not with the restarts" {
+@test "the account's starting files follow the release with the services" {
   run settle
   [ "$status" -eq 0 ]
   [ "$(cat "$SCRATCH/home-updated")" = ran ]
-  rm "$SCRATCH/home-updated"
-  run settle services
-  [ "$status" -eq 0 ]
-  [ "$(cat "$SCRATCH/home-updated")" = ran ]
-  rm "$SCRATCH/home-updated"
-  run settle restart
-  [ "$status" -eq 0 ]
-  [ ! -e "$SCRATCH/home-updated" ]
 }

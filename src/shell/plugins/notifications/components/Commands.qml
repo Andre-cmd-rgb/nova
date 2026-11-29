@@ -12,10 +12,9 @@ import "../NotificationLogic.js" as Notes
 // (0700; a Flatpak or a snap does not see it), as {"argv": [...], "buttons":
 // [{"says": ..., "argv": [...], "main": true}]}, each optional, under a name
 // of 32 random hex digits; the notification's nova-command hint names it.
-// nova-notification-send is the one that does (the iPhone's daemon writes its
-// pairing question's itself, the same way). A file with neither also counts:
-// the notification is Nova's own, which do-not-disturb lets through as
-// "nova-action" (Notes.breaksThroughDnd).
+// nova-notification-send is the one that does. A file with neither also
+// counts: the notification is Nova's own, which do-not-disturb lets through
+// as "nova-action" (Notes.breaksThroughDnd).
 //
 // A name is claimed once, by the first notification that names it: its file
 // becomes the toast's own, <stem>.json (files.sh claim), and stays as long as
