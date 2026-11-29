@@ -300,6 +300,11 @@ matters, judged as the page before is left, and nothing the installer has
 asked (the keyboard, the account, the computer's name and time zone, a
 fingerprint).
 
+The window floats in the middle of the screen, and each page is one block
+in the middle of the window, across and down, as far as Back and Continue
+under it leave room; a page taller than the window starts at its top and
+scrolls (`tests/qml/welcome-test.qml` checks both).
+
 It opens at the first unlock of each start while the account has
 `~/.local/state/nova/welcome-pending`, which comes with a new account from
 Nova's skel (`nova welcome first`, from `nova-session-first-unlock`), and

@@ -294,51 +294,62 @@ Item {
 
   // ---- pages --------------------------------------------------------------
 
-  // Every page: its sign and its name in the middle, and its parts below,
-  // the column's width.
-  component Page: Column {
+  // Every page: its sign and its name, and its parts below, the column's
+  // width, as one block in the middle of the window, across and down, as
+  // far as the buttons under it leave room. A page taller than the room
+  // starts at the top, and scrolls.
+  component Page: Item {
     id: frame
     property string title: ""
     property string icon: ""
+    default property alias parts: body.data
     readonly property real inner: Math.min(root.column, width - Style.space(48))
-    topPadding: Style.space(40)
-    bottomPadding: Style.space(24)
-    leftPadding: (width - inner) / 2
-    rightPadding: leftPadding
-    spacing: Style.space(26)
+    readonly property real above: Style.space(40)
+    readonly property real below: Style.space(24)
+    implicitHeight: Math.max(body.implicitHeight + above + below, scroll.availableHeight)
 
     Column {
+      id: body
+      objectName: "welcome-page"
+      x: (frame.width - width) / 2
+      // The page is the window's from its top, so the window's middle is
+      // half its height down.
+      y: Math.max(frame.above, Math.min((window.height - implicitHeight) / 2, frame.height - implicitHeight - frame.below))
       width: frame.inner
-      spacing: Style.space(10)
-      Text {
-        textFormat: Text.PlainText
-        width: parent.width
-        visible: text !== ""
-        text: frame.icon
-        color: Commons.Color.accent
-        font.family: Style.font.family
-        font.pixelSize: Style.font.displayLarge * 1.5
-        horizontalAlignment: Text.AlignHCenter
-      }
-      Heading {
-        width: parent.width
-        visible: text !== ""
-        text: frame.title
-        font.pixelSize: Style.font.display
-        horizontalAlignment: Text.AlignHCenter
-        wrapMode: Text.WordWrap
+      spacing: Style.space(26)
+
+      Column {
+        width: frame.inner
+        spacing: Style.space(10)
+        visible: frame.icon !== "" || frame.title !== ""
+        Text {
+          textFormat: Text.PlainText
+          width: parent.width
+          visible: text !== ""
+          text: frame.icon
+          color: Commons.Color.accent
+          font.family: Style.font.family
+          font.pixelSize: Style.font.displayLarge * 1.5
+          horizontalAlignment: Text.AlignHCenter
+        }
+        Heading {
+          width: parent.width
+          visible: text !== ""
+          text: frame.title
+          font.pixelSize: Style.font.display
+          horizontalAlignment: Text.AlignHCenter
+          wrapMode: Text.WordWrap
+        }
       }
     }
   }
 
   Component {
     id: welcomePage
-    // The wordmark and the greeting, in the middle of the window.
-    Item {
-      implicitHeight: Math.max(greeting.implicitHeight + Style.space(80), scroll.availableHeight)
+    // The wordmark and the greeting.
+    Page {
       Column {
-        id: greeting
-        anchors.centerIn: parent
+        anchors.horizontalCenter: parent.horizontalCenter
         spacing: Style.space(32)
         Wordmark {
           anchors.horizontalCenter: parent.horizontalCenter

@@ -1,6 +1,7 @@
 // stub: bin/nova-settings nova-settings
 // stub: bin/nova-welcome record
 // stub: bin/nova-update-run record
+// warns: This plugin does not support propagateSizeHints()
 import QtQuick
 import Quickshell
 import Quickshell.Io
@@ -8,8 +9,9 @@ import "plugins/settings" as Settings
 import "plugins/settings/WelcomeModel.js" as Model
 
 // The welcome: which pages come, and when; VS Code and the browsers in its words;
-// the wordmark read from its text; and the window gone through with
-// Continue and Back, which takes the account's marker away as it closes.
+// the wordmark read from its text; the window gone through with Continue and
+// Back, which takes the account's marker away as it closes; and every page in
+// the middle of the window, across and down, or from its top when too tall.
 // There is no bus here, so no network: the Wi-Fi page is there for a card.
 ShellRoot {
   id: test
@@ -74,6 +76,50 @@ ShellRoot {
   }
 
   Settings.Welcome { id: welcome }
+
+  function window() {
+    for (let i = 0; i < welcome.data.length; i++)
+      if (welcome.data[i] && welcome.data[i].contentItem !== undefined) return welcome.data[i]
+    return null
+  }
+
+  // The page's block: its sign, its name and its parts.
+  function block() {
+    function walk(item) {
+      if (!item) return null
+      if (item.objectName === "welcome-page") return item
+      for (let i = 0; i < item.children.length; i++) {
+        const found = walk(item.children[i])
+        if (found) return found
+      }
+      return null
+    }
+    return walk(window().contentItem)
+  }
+
+  // Where the page's block is in the window: how far its middle is from the
+  // window's, across and down, and its top.
+  function placed() {
+    const w = window(), b = block()
+    const at = b.mapToItem(w.contentItem, 0, 0)
+    return { dx: Math.round(at.x + b.width / 2 - w.width / 2), dy: Math.round(at.y + b.height / 2 - w.height / 2),
+      top: Math.round(at.y), above: Math.round(b.parent.above), height: b.height, room: w.height }
+  }
+
+  // Each page in <pages> opened in turn, and its block checked by <ok>.
+  function pagesPlaced(pages, ok, what, then) {
+    if (pages.length === 0) {
+      then()
+      return
+    }
+    welcome.open(JSON.stringify({ page: pages[0] }))
+    // A turn for the page to be made and laid out.
+    when(() => block() !== null && block().height > 0, () => {
+      const at = placed()
+      check(ok(at), pages[0] + ": " + what + " (" + JSON.stringify(at) + ")")
+      pagesPlaced(pages.slice(1), ok, what, then)
+    }, pages[0] + ": the page is made")
+  }
 
   // A turn later: Quickshell takes Qt.quit() only once the shell is up.
   Component.onCompleted: Qt.callLater(run)
@@ -146,8 +192,20 @@ ShellRoot {
       check(true, "Done closes it, and the account is done with it")
       welcome.open(JSON.stringify({ page: "keys" }))
       check(welcome.page === "keys", "opened again on the page asked for")
-      finish()
+      pagesPlaced(["welcome", "wifi", "look", "keys"], at => Math.abs(at.dx) <= 1 && Math.abs(at.dy) <= 1,
+        "in the middle of the window, across and down", tooTall)
     }, "Done closes it, and the account is done with it")
+  }
+
+  // A screen with little room: the window as tall as it leaves, and a page
+  // taller than that starts at the top, to scroll, never above it. The
+  // offscreen platform warns that it keeps no window size limits, which the
+  // smaller room changes.
+  function tooTall() {
+    welcome.close()
+    welcome.room = Qt.size(window().width, 300)
+    pagesPlaced(["keys"], at => at.room <= 300 && at.top === at.above && Math.abs(at.dx) <= 1,
+      "too tall for the window: from its top, still in the middle across", finish)
   }
 
   function finish() {
