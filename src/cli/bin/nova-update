@@ -861,6 +861,12 @@ settings_update() {
   esac
 }
 
+# A message ended as a sentence: with its own full stop, which most of
+# nova-update-apply's already have, or with one added.
+sentence() {
+  if [[ $1 =~ [.!?]$ ]]; then printf '%s' "$1"; else printf '%s.' "$1"; fi
+}
+
 # For a window that may be closed by now: what is left to do. Nova installed
 # needs saying only when it waits for a restart, and Nova already current
 # never; nor do apps that were updated, which are simply newer, nor an app
@@ -888,7 +894,7 @@ notify_result() {
           "Settings → Updates tries again." "${open[@]}"
       fi
       ;;
-    failed) nova-notification-send -u normal -g 󰚰 -- "The update did not finish" "${st_error^}." "${open[@]}" ;;
+    failed) nova-notification-send -u normal -g 󰚰 -- "The update did not finish" "$(sentence "${st_error^}")" "${open[@]}" ;;
   esac >/dev/null 2>&1 || true
 }
 

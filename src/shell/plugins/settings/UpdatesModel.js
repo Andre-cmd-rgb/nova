@@ -33,12 +33,19 @@ function state(status, alive) {
   return s === "running" && !alive ? "stopped" : s
 }
 
+// A message ended as a sentence: with its own full stop, which most of the
+// root half's already have, or with one added.
+function sentence(text) {
+  var t = String(text || "").replace(/\s+$/, "")
+  return /[.!?…]$/.test(t) ? t : t + "."
+}
+
 // {detail, action}: action is "update", "repair", "check", "restart", "retry"
 // or "". A repair is made by the same run as an update.
 function summary(status, check, alive) {
   var s = state(status, alive)
   if (s === "running") return { detail: (status.text || "Updating") + "…", action: "" }
-  if (s === "failed") return { detail: "The update did not finish: " + (status.error || "it failed") + ".", action: "retry" }
+  if (s === "failed") return { detail: "The update did not finish: " + sentence(status.error || "it failed"), action: "retry" }
   if (s === "stopped") return { detail: "The update stopped before it finished.", action: "retry" }
   if (s === "problems") {
     var apps = appList(status.failed) || "An app"

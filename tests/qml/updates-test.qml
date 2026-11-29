@@ -34,6 +34,7 @@ ShellRoot {
     check(Model.fraction(running) === 0.22 && Model.fraction(building) === -1 && Model.fraction(none) === -1, "how far, or not known")
     check(Model.state(running, false) === "stopped" && Model.summary(running, "", false).action === "retry", "a run killed from outside is not running")
     check(Model.summary(failed, "", true).detail === "The update did not finish: cannot reach GitHub." && Model.summary(failed, "", true).action === "retry", "a failure says why, and offers another try")
+    check(Model.summary({ state: "failed", error: "pacman could not install v1.1.0. Nothing was changed." }, "", true).detail === "The update did not finish: pacman could not install v1.1.0. Nothing was changed.", "a reason that ends its own sentence gets no second full stop")
     check(Model.summary(restart, "current", true).action === "restart", "installed, a restart to finish")
     check(Model.summary(done, "current", true).detail === "Nova and its apps are up to date.", "done: the check speaks again")
     check(JSON.stringify(Model.summary(problems, "apps google-chrome visual-studio-code-bin", true)) === '{"detail":"Chrome and VS Code could not be updated.","action":"retry"}', "finished with problems: the apps named, and another try")

@@ -721,12 +721,13 @@ field() { jq -c ".$1" "$SCRATCH/run/status.json"; }
 }
 
 @test "Settings: a root step that fails says why" {
-  stub nova-update-apply 'echo "nova update: pacman failed; check its output above." >&2; exit 1'
+  stub nova-update-apply 'echo "nova update: pacman could not install v1.0.0-beta.2, and none of it went in: what pacman said is why. Nothing was changed." >&2; exit 1'
   stub nova-notification-send
   run settings_update
   [ "$(field state)" = '"failed"' ]
-  [ "$(field error)" = '"pacman failed; check its output above."' ]
-  grep -q '^nova-notification-send .*The update did not finish Pacman failed; check its output above.' "$CALLS"
+  [ "$(field error)" = '"pacman could not install v1.0.0-beta.2, and none of it went in: what pacman said is why. Nothing was changed."' ]
+  # Its own full stop, and no second one.
+  grep -qF -- '-- The update did not finish Pacman could not install v1.0.0-beta.2, and none of it went in: what pacman said is why. Nothing was changed. --exec' "$CALLS"
 }
 
 @test "Settings: what stops it before the root step says why, also with the window closed" {
