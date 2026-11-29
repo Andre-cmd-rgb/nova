@@ -110,7 +110,16 @@ state() { nova-settings state | jq -c "$1"; }
   stub nova-power-lid 'echo lock'
   stub nova-power-button 'echo sleep'
   stub nova-power-hibernate 'echo 4h'
-  [ "$(state .battery)" = '{"present":true,"health":81,"cycles":[586],"limit":{"kind":"threshold","limit":80,"on":true},"lid":"lock","powerButton":"sleep","hibernate":"4h"}' ]
+  [ "$(state .battery)" = '{"present":true,"health":81,"cycles":[586],"limit":{"kind":"threshold","limit":80,"on":true},"lid":"lock","powerButton":"sleep","hibernate":"4h","empty":{"percent":0,"runs":0,"hibernate":0}}' ]
+}
+
+@test "state: where the battery runs out, as Battery Life learned it" {
+  mkdir -p "$NOVA_POWER_SUPPLY/BAT0"
+  echo Battery >"$NOVA_POWER_SUPPLY/BAT0/type"
+  stub nova-battery '[[ $1 == empty && $2 == --json ]] && echo "{\"percent\":11.18,\"runs\":2,\"hibernate\":12.96}"'
+  [ "$(state .battery.empty)" = '{"percent":11.18,"runs":2,"hibernate":12.96}' ]
+  stub nova-battery 'exit 1'
+  [ "$(state .battery.empty.percent)" = 0 ]
 }
 
 # A ThinkPad with one battery inside and one that comes out: both together,

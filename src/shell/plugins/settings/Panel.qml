@@ -733,6 +733,20 @@ Item {
             ? root.battery.health + "% of original capacity" + (cycles.length > 0 ? ", " + cycles.join(" and ") + " cycles" : "")
             : "Not reported"
         }
+        // Where Battery Life has seen this battery run out before its gauge's
+        // zero (nova battery empty): the charge everywhere is shown from
+        // there. Forget gives the gauge's own zero back.
+        Line {
+          readonly property real empty: Number((root.battery.empty || {}).percent || 0)
+          visible: empty > 0
+          label: "Runs out early"
+          detail: "This battery runs out at about " + Math.round(empty) + "% on its gauge; Nova counts that as empty."
+          Button {
+            text: "Forget"
+            bordered: true
+            onClicked: root.run(["nova-battery", "forget", "empty"], { "battery.empty.percent": 0 })
+          }
+        }
       }
 
       // Only where the battery has a limit Nova can set: a percentage, of

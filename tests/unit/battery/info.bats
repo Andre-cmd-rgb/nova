@@ -257,3 +257,33 @@ nova_time() {
   run grep -rlE 'timeToEmpty|time to empty' "$REPO_ROOT/src" "$REPO_ROOT/data" "$REPO_ROOT/installer"
   [ "$output" = "$REPO_ROOT/src/cli/bin/nova-battery-info" ]
 }
+
+# A battery seen to run out at 11 % of its gauge (Battery Life, nova battery
+# empty): the charge shown runs from there, as on the bar.
+@test "a battery that runs out early: the charge from where it does" {
+  printf '#!/bin/bash\n[[ $1 == empty ]] && echo 11.18\n' >"$SCRATCH/bin/nova-battery"
+  chmod +x "$SCRATCH/bin/nova-battery"
+  run "$info" --shell
+  [[ $output == *$'percentage\t35%'* ]]
+  run "$info"
+  [[ $output == "Battery 35%  ·  "* ]]
+  # Below it, 0 %, not less.
+  sed -i 's/42%/9%/' "$SCRATCH/report"
+  run "$info" --shell
+  [[ $output == *$'percentage\t0%'* ]]
+  # Resting full is full on it too.
+  echo 1 >"$SCRATCH/ac"
+  printf '%s\n' '    state:               fully-charged' '    percentage:          97%' >"$SCRATCH/report"
+  run "$info" --shell
+  [[ $output == *$'percentage\t100%'* ]]
+}
+
+@test "nothing learned, or no Battery Life: the gauge's own" {
+  printf '#!/bin/bash\nexit 0\n' >"$SCRATCH/bin/nova-battery"
+  chmod +x "$SCRATCH/bin/nova-battery"
+  run "$info" --shell
+  [[ $output == *$'percentage\t42%'* ]]
+  printf '#!/bin/bash\n[[ $1 == empty ]] && echo banana\n' >"$SCRATCH/bin/nova-battery"
+  run "$info" --shell
+  [[ $output == *$'percentage\t42%'* ]]
+}

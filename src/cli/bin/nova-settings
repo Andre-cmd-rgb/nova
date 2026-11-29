@@ -90,7 +90,9 @@ battery_held() { # battery -> full design unit
 # mouse's), and of a ThinkPad's two both together; cycles each one's count.
 # lid is what a closed lid does plugged in, powerButton what the button
 # does, hibernate how long sleep on battery lasts before it hibernates (empty
-# on a computer that cannot).
+# on a computer that cannot). empty is where this battery runs out, as
+# Battery Life learned it from the times it did (nova battery empty): the
+# gauge's percent counted as empty, 0 where none is learned.
 battery_json() {
   local bat bats full=0 design=0 f d u count health=null cycles=() held=()
   if ! bats=$(nova-hw-battery 2>/dev/null); then
@@ -117,9 +119,11 @@ battery_json() {
     --arg lid "$(quiet nova-power-lid)" --arg powerButton "$(quiet nova-power-button)" \
     --arg hibernate "$(quiet nova-power-hibernate)" \
     --arg limit "$(succeeded nova-battery-limit --json)" \
+    --arg empty "$(succeeded nova-battery empty --json)" \
     "$JSON_OR"' ($limit | json_or({kind: "none", limit: null, on: false, start: null, lowest: null, highest: null})) as $limit
+      | ($empty | json_or({percent: 0, runs: 0, hibernate: 0})) as $empty
       | {present: true, health: $health, cycles: $cycles, limit: $limit,
-      lid: $lid, powerButton: $powerButton, hibernate: $hibernate}'
+      lid: $lid, powerButton: $powerButton, hibernate: $hibernate, empty: $empty}'
 }
 
 # Performance's page: gpu (when the discrete GPU is on: auto or off, or empty

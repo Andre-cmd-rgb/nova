@@ -7,8 +7,10 @@
 # The battery in one line, as the battery notification shows it, or with
 # --shell as the power panel's fields, a name and a value a line. UPower gives
 # the battery's charge, size and state; Nova's own record the time left or to
-# full (nova battery time); the kernel the power drawn right now and the cycle
-# count; systemd whether a charger is in; nova battery limit, the charge limit.
+# full (nova battery time), and where the battery runs out, which the charge
+# is shown from (nova battery empty); the kernel the power drawn right now and
+# the cycle count; systemd whether a charger is in; nova battery limit, the
+# charge limit.
 
 set -euo pipefail
 
@@ -71,6 +73,13 @@ if estimate=$(nova-battery time 2>/dev/null); then
   [[ $estimate_kind =~ ^(left|full)$ && $estimate_seconds =~ ^[0-9]+$ ]] || estimate_kind='' estimate_seconds=''
 fi
 
+# Where this battery runs out, as Battery Life learned it from the times it
+# did, in percent of the gauge: the charge shown runs from there (0 %) to
+# full, as on the bar (Commons/Charge.qml). Nothing where none is learned, or
+# with no Battery Life.
+empty=$(nova-battery empty 2>/dev/null) || empty=''
+[[ $empty =~ ^[0-9]+([.][0-9]+)?$ ]] || empty=''
+
 # Whether a charger is in: systemd's answer, logind's, from every power supply
 # but a battery, a device's own (a mouse's) and a USB-C port giving power out.
 # The mains adapter's supply alone missed a charger that shows on a USB-C
@@ -113,7 +122,7 @@ done
 # the first line of a name is the one that counts.
 awk -F ':[[:blank:]]*' -v fields="$fields" -v plugged="$plugged" \
   -v limit_start="$limit_start" -v limit_end="$limit_end" -v cycles="$cycles" \
-  -v microwatts="$microwatts" \
+  -v microwatts="$microwatts" -v empty="$empty" \
   -v estimated="$estimated" -v estimate_kind="$estimate_kind" -v estimate_seconds="$estimate_seconds" '
 {
   name = $1
@@ -152,8 +161,12 @@ function clock(minutes) {
 }
 
 END {
-  percent = word("percentage", 1)
-  if (percent != "") percent = int(percent)
+  # The charge by the gauge, as UPower gives it (of two batteries, to the
+  # hundredth), for the charge limit and the rest, which go by the gauge;
+  # shown on the scale from where the battery runs out, rounded as the bar
+  # rounds it.
+  gauge = word("percentage", 1)
+  percent = gauge == "" ? "" : int(gauge)
   size = word("energy-full", 1)
   if (size != "") size = sprintf("%.0f", size)
   state = word("state", 1)
@@ -191,6 +204,11 @@ END {
   # resting full: the charger tops it up only once it falls a few percent. It
   # reads 100%, as on the bar (ChargeRule.js in the shell).
   if (plugged && limit_end == "" && state == "fully-charged" && percent != "" && percent >= 95) percent = 100
+  else if (percent != "") {
+    shown = gauge + 0
+    if (empty + 0 > 0) shown = (shown - empty) / (100 - empty) * 100
+    percent = shown < 0 ? 0 : int(shown + 0.5)
+  }
 
   if (fields) {
     printf "percentage\t%s%%\nstate\t%s\nrate\t%sW\nsize\t%sWh\ntime\t%s\n", \

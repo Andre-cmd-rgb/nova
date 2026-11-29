@@ -72,7 +72,7 @@ Open it from the menu, or with `nova settings <page>`. A page shows only where t
 | Keyboard & Mouse | layouts, key repeat, pointer speed, scrolling, tap to click | `keyboard` |
 | Dictation | the speech model, the last dictation, your spellings | `dictation` |
 | Printers | printers, their queues and ink; Add Printer | `printers` |
-| Battery | measured battery life, health, charge limit, the lid and the power button | `battery` |
+| Battery | measured battery life, health, where a battery that ends early runs out, charge limit, the lid and the power button | `battery` |
 | Performance | the power mode, the discrete GPU, the undervolt | `performance` |
 | Screen Time | where your time went, per app; `nova screentime forget <app>` deletes one app's | `screentime` |
 | Appearance | theme, background, font, text size ([themes](themes.md)) | `appearance` |

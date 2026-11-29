@@ -232,7 +232,8 @@ first start Battery Life looks back over the battery's whole record, so a
 battery that ran out before it was installed is learned at once.
 
 The result is `~/.local/state/nova-batterylife/empty`, which everything that
-shows the charge reads: the bar, the warnings, Caffeine's end and
+shows the charge reads: the bar, its battery panel and the battery
+notification, the warnings, Caffeine's end, Settings → Battery and
 `nova battery`.
 
 - **The charge shown runs from there**: the point learned is 0 %, a full
@@ -245,8 +246,9 @@ shows the charge reads: the bar, the warnings, Caffeine's end and
   action stays as it is, as the backstop for a gauge that is right. A
   `CriticalPowerAction` of `Ignore` stops Nova's too.
 - **A full charge** in the runs list lasts to where it runs out.
-- `nova battery empty` prints the point, and `nova battery forget empty`
-  forgets it.
+- **Settings → Battery** says it in a sentence, with a button to forget it;
+  `nova battery forget empty` does the same, and `nova battery empty` prints
+  the point.
 
 ```
 $ nova battery health
