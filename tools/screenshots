@@ -10,7 +10,9 @@
 # --wallpapers, else site/wallpapers), or another JPEG, PNG or SVG named here.
 # Nova over it is in the adaptive theme's dark mode, as the site opens: the
 # opening desktop (docs/images/desktop.jpg) is three terminals Hyprland tiles,
-# running btop, fastfetch and cmatrix.
+# running btop, fastfetch and cmatrix. The README's four pictures under it
+# (docs/images/readme-*.jpg) are the menu, the Calendar, the App Center and
+# Quick Look of the doc pictures, each cropped to its window at 3:2.
 # When --wallpapers <dir> is given (typically site/wallpapers), the same
 # session takes the landing page's pictures, which follow what its visitor
 # picks: each of its scenes (the opening desktop, the menu, the Calendar, the
