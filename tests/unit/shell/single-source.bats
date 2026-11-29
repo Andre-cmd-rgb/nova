@@ -43,10 +43,17 @@ code_holders() {
   # The bar's battery panel, Battery Life and Settings each read the list
   # (nova-power-profile list --active-state) and parsed it their own way, and
   # set a mode themselves: a mode chosen in one showed in another only at its
-  # next read. Nova's own scripts take no copy either.
-  run code_holders 'nova-power-profile", "(list|set)"|active-state' Commons/PowerModes.qml
+  # next read. Nova's own scripts take no copy either. Both the split form
+  # ("nova-power-profile", "set") and one string ("nova-power-profile set")
+  # count.
+  #
+  # Listed: the menu (MenuSource.qml) lists and sets the modes through its
+  # bash providers, as it does fonts, and runs the pick detached, so
+  # Settings → Performance, if open, shows a mode chosen there at its next
+  # read.
+  run code_holders 'nova-power-profile[", ]+(list|get|set)|active-state' Commons/PowerModes.qml
   [ "$status" -eq 0 ]
-  [ "$output" = "" ]
+  [ "$output" = "plugins/menu/MenuSource.qml" ]
   run grep -rl -- '--active-state' "$REPO_ROOT/src/cli" "$REPO_ROOT/data" "$REPO_ROOT/installer"
   [ "$output" = "$REPO_ROOT/src/cli/bin/nova-power-profile" ]
 }

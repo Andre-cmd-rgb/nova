@@ -58,10 +58,23 @@ QtObject {
   // may have begun before what it is asked for.
   property bool askedAgain: false
 
+  // The sets asked for so far, and how many there were as the read running
+  // began: a read begun before a set says the mode before it, and is not
+  // taken for the one in use, however late it ends.
+  property int sets: 0
+  property int readFrom: 0
+  // A set that failed: power-profiles-daemon gone, say. A read of nothing
+  // after it means none are on offer, not one about to come back.
+  property bool lostSet: false
+
   function refresh() {
     if (holds === 0) return
-    if (reader.running) askedAgain = true
-    else reader.running = true
+    if (reader.running) {
+      askedAgain = true
+    } else {
+      readFrom = sets
+      reader.running = true
+    }
   }
 
   function take(text) {
@@ -72,9 +85,16 @@ QtObject {
       return
     }
     var read = PowerMode.list(text)
-    if (read.names.length === 0) return
+    if (read.names.length === 0) {
+      if (lostSet) {
+        names = []
+        active = ""
+      }
+      return
+    }
+    lostSet = false
     names = read.names
-    if (!setting) active = read.active
+    if (!setting && readFrom === sets) active = read.active
   }
 
   property Process reader: Process {
@@ -99,6 +119,7 @@ QtObject {
     if (!name) return
     wanted = String(name)
     active = wanted
+    sets++
     if (!setter.running) next()
   }
 
@@ -109,7 +130,8 @@ QtObject {
   }
 
   property Process setter: Process {
-    onExited: {
+    onExited: (exitCode, exitStatus) => {
+      if (exitCode !== 0) modes.lostSet = true
       if (modes.wanted !== "") modes.next()
       else modes.refresh()
     }

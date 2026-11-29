@@ -165,8 +165,41 @@ ShellRoot {
     when(() => calls().length === before + 3, () => later(900, () => {
       same(calls().slice(before), ["nova-power-profile set balanced", "nova-power-profile set power-saver", list],
         "  the first set, then the last, then read")
-      write(home + "/power-modes-delay", "0", unplug)
+      write(home + "/power-modes-delay", "0", () => write(home + "/power-modes-list-delay", "0.8", slowRead))
     }), "the sets")
+  }
+
+  // Every mode shown in use, in turn.
+  property var shown: []
+  Connections {
+    target: PowerModes
+    function onActiveChanged() { test.shown = test.shown.concat([PowerModes.active]) }
+  }
+
+  // A read slower than a set: begun before it, it ends after the set is
+  // done, and says the mode before it, which is not shown again.
+  function slowRead() {
+    PowerModes.refresh()
+    later(100, () => {
+      shown = []
+      PowerModes.set("balanced")
+      const before = calls().length
+      when(() => calls().length >= before + 2, () => later(1800, () => {
+        same(shown, ["balanced"], "a read begun before a set, ended after it, does not show the mode before it again")
+        write(home + "/power-modes-gone", "", gone)
+      }), "the set and the read after it")
+    })
+  }
+
+  // power-profiles-daemon gone: the mode chosen is not set, and a read of
+  // nothing after that failed set means there are none to show.
+  function gone() {
+    PowerModes.set("performance")
+    const before = calls().length
+    when(() => calls().length >= before + 1 && PowerModes.names.length === 0, () => {
+      same([PowerModes.names, PowerModes.active], [[], ""], "a set that fails, then a read of none: no modes, none in use")
+      write(home + "/power-modes-list-delay", "0", unplug)
+    }, "the failed set and the read after it")
   }
 
   function unplug() {
