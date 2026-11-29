@@ -54,6 +54,13 @@ function asksForSecret(security, open, enhancedOpen) {
   return security !== open && security !== enhancedOpen
 }
 
+// Whether a network signs in with an identity as well (802.1X): WPA and
+// WPA2 Enterprise, and WPA3 Enterprise's 192-bit mode, which a passphrase
+// alone would never join. <types> is Quickshell's WifiSecurityType.
+function isEnterprise(security, types) {
+  return security === types.Wpa2Eap || security === types.WpaEap || security === types.Wpa3SuiteB192
+}
+
 // ---- Actions
 
 // Whether <network> is where <verb> ("connect", "disconnect" or "forget")

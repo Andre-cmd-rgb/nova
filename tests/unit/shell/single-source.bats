@@ -146,6 +146,15 @@ upower_percent_readers() {
   [ "$output" = "$shell/plugins/panels/network/Model.js" ]
 }
 
+@test "whether a network is an enterprise one is Commons/Wifi.js's alone" {
+  # The bar's Wi-Fi menu and Settings' Wi-Fi page each compared the
+  # security with WPA and WPA2 Enterprise themselves, and both left out
+  # WPA3 Enterprise, which the menu then offered a passphrase alone.
+  run code_holders '[=!]== *WifiSecurityType\.(Wpa2Eap|WpaEap|Wpa3SuiteB192)' Commons/Wifi.js
+  [ "$status" -eq 0 ]
+  [ "$output" = "" ]
+}
+
 @test "how long the computer waits before the screensaver and the lock is Commons/IdleTimes.js's alone" {
   # A default of its own (180 s, 300 s) beside one of the two: the idle
   # service read idle.lock its own way, and a null there never locked while

@@ -636,7 +636,7 @@ Ui.Panel {
 
     readonly property string ssid: row ? row.ssid : ""
     readonly property bool locked: row ? network.locked(row.security) : false
-    readonly property bool eap: !!row && (row.security === WifiSecurityType.Wpa2Eap || row.security === WifiSecurityType.WpaEap)
+    readonly property bool eap: !!row && Wifi.isEnterprise(row.security, WifiSecurityType)
     readonly property bool canForget: Model.canForget(row)
     readonly property bool cursorHere: cursor.stop === "rows" && cursor.row === index
     readonly property bool crossLit: cursorHere && cursor.atCross && canForget

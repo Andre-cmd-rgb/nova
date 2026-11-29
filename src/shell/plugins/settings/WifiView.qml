@@ -96,7 +96,7 @@ Column {
     var list = Wifi.rows(networkObjects).map(function (row) {
       return Object.assign(row, {
         secured: needsPassword(row.security),
-        enterprise: row.security === WifiSecurityType.Wpa2Eap || row.security === WifiSecurityType.WpaEap
+        enterprise: Wifi.isEnterprise(row.security, WifiSecurityType)
       })
     })
     var text = JSON.stringify(list)

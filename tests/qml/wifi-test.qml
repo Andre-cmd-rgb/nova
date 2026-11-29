@@ -4,7 +4,8 @@ import "Commons/Wifi.js" as Wifi
 
 // Wi-Fi networks as the bar's Wi-Fi menu and Settings' Wi-Fi page both show
 // them (Commons/Wifi.js): which are listed and in what order, their bars,
-// which take a secret, when an action is over, and what a row says.
+// which take a secret and which an identity too, when an action is over,
+// and what a row says.
 ShellRoot {
   function check(ok, what) {
     console.log((ok ? "ok   " : "FAIL ") + what)
@@ -26,6 +27,8 @@ ShellRoot {
     check(same(Wifi.sortRows([{ ssid: "a", connected: false, known: false, signal: 90 }, { ssid: "b", connected: false, known: true, signal: 20 }, { ssid: "c", connected: true, known: true, signal: 10 }, { ssid: "d", connected: false, known: true, signal: 70 }, { ssid: "e", connected: false, known: false, signal: 95 }]).map(r => r.ssid), ["c","d","b","e","a"]), "the rows in order")
     check(same([Wifi.asksForSecret(0, 0, 9), Wifi.asksForSecret(9, 0, 9), Wifi.asksForSecret(3, 0, 9)], [false,false,true]), "what asks for a secret")
     check(same([1, 2, 3, 4, 5, 6].map(r => Wifi.failureText(r, true, { NoSecrets: 1, WifiAuthTimeout: 2, WifiNetworkLost: 3, WifiClientDisconnected: 4, WifiClientFailed: 5 })), ["Passphrase required","Wrong password","Network lost","Disconnected","Connection failed","Failed to connect"]), "a failure's words")
+    const types = { Wpa3SuiteB192: 0, Sae: 1, Wpa2Eap: 2, Wpa2Psk: 3, WpaEap: 4, WpaPsk: 5, Owe: 9 }
+    check(same([0, 1, 2, 3, 4, 5, 9].map(security => Wifi.isEnterprise(security, types)), [true, false, true, false, true, false, false]), "the enterprise networks: WPA and WPA2 Enterprise, and WPA3 Enterprise's 192-bit mode")
     check(same([1, 2, 3].map(r => Wifi.failureText(r, false, { NoSecrets: 1, WifiAuthTimeout: 2, WifiNetworkLost: 3, WifiClientDisconnected: 4, WifiClientFailed: 5 })), ["Failed to connect","Failed to connect","Network lost"]), "on an open network")
     check(same([1, 2, 3].map(r => Wifi.asksAgain(r, true, { NoSecrets: 1, WifiAuthTimeout: 2, WifiNetworkLost: 3, WifiClientDisconnected: 4, WifiClientFailed: 5 })).concat([Wifi.asksAgain(1, false, { NoSecrets: 1, WifiAuthTimeout: 2, WifiNetworkLost: 3, WifiClientDisconnected: 4, WifiClientFailed: 5 })]), [true,true,false,false]), "asked again")
     check(same([Wifi.UNDERWAY, Wifi.TIMED_OUT], [{"connect":"Connecting…","disconnect":"Disconnecting…","forget":"Forgetting…"},{"connect":"Timed out connecting","disconnect":"Timed out disconnecting","forget":"Timed out forgetting"}]), "what a row says meanwhile")
