@@ -7,7 +7,8 @@ import qs.Ui
 // What the update badge (SystemUpdate.qml) shows, asked once for every
 // screen's copy of it, while a copy holds it: nova-update-check every six
 // hours, and again once an update run says it is done. Its answers are said
-// as a notification by the check itself (--notify), once.
+// as a notification by the check itself (--notify), once. Settings → Updates
+// asks the same check, and hands its answer to heard() here too.
 BarWidgetService {
   id: check
 

@@ -970,6 +970,7 @@ Item {
         width: p.inner
         UpdatesView {
           width: parent.width
+          shell: root.shell
           version: root.about.version || ""
           onFinished: root.load()
           onChecking: firmwareView.check()

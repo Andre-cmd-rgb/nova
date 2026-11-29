@@ -10,7 +10,7 @@ Nova follows Arch Linux two weeks behind, tested:
 2. Once it has been tried on real hardware, it becomes a release.
 3. Your computer stays on its release's packages, and the Arch snapshot it was tested against, until you update.
 
-A notification says when a release is out, and a badge stays in the bar until it is installed.
+A notification says when a release is out, and a badge stays in the bar until it is installed. The bar looks every six hours; Settings → Updates looks each time it opens, and what it finds shows on the badge at once.
 
 ## Installing an update
 

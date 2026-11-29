@@ -12,10 +12,14 @@ import "UpdatesModel.js" as Model
 // here, to be read before it is built.
 //
 // UpdateRun follows the run: closed and opened again, the page finds it where
-// it is.
+// it is. The bar's update badge asks nova-update-check the same question,
+// every six hours: what this page hears, the badge is told at once, so that
+// the two never disagree in between.
 Column {
   id: root
 
+  // Set by Settings, for the badge's service.
+  property var shell: null
   property string version: ""
   // A run ended: Settings reads its state again.
   signal finished()
@@ -93,13 +97,23 @@ Column {
     onTriggered: logFile.reload()
   }
 
+  // The badge's service (SystemUpdateCheck.qml) takes the answer as if it
+  // had asked: one that says nothing it knows (an error) leaves it as it is.
+  function tellBadge(answer) {
+    var badge = shell && typeof shell.serviceFor === "function" ? shell.serviceFor("nova.system-update") : null
+    if (badge && typeof badge.heard === "function") badge.heard(answer)
+  }
+
   Process {
     id: checkProc
     command: ["nova-update-check"]
     onStarted: root.check = ""
     stdout: StdioCollector {
       waitForEnd: true
-      onStreamFinished: root.check = String(text || "").trim() || "error"
+      onStreamFinished: {
+        root.check = String(text || "").trim() || "error"
+        root.tellBadge(root.check)
+      }
     }
   }
 
