@@ -188,9 +188,10 @@ done
 # Every theme's colors as the site uses them, from its palette, derived the
 # way Nova derives what a palette leaves out (src/theme/src/palette.rs). Each
 # theme is a [data-theme] block of themes.css, and a line of $work/themes:
-# name, label, background, accent. A text color that does not read on every
-# surface of its theme (4.5:1; the focus ring 3:1) is blended toward the
-# theme's text until it does; one that cannot fails the build.
+# name, label, background, accent (the adaptive theme's: those it wears now).
+# A text color that does not read on every surface of its theme (4.5:1; the
+# focus ring 3:1) is blended toward the theme's text until it does; one that
+# cannot fails the build.
 read -r -d '' palettes <<'AWK' || true
 function hex(c) { return c ~ /^#[0-9a-fA-F]{6}$/ }
 function channel(c, i) { return strtonum("0x" substr(c, 2 + 2 * i, 2)) }
@@ -319,11 +320,16 @@ ENDFILE {
   block = sprintf("color-scheme:%s;", v["mode"])
   n = split("bg bg-deep bg-raised sel sel-fg fg fg-soft muted line edge accent link focus red orange yellow green cyan blue magenta", order, " ")
   for (i = 1; i <= n; i++) block = block sprintf("--%s:%s;", order[i], out[order[i]])
-  if (theme == "adaptive") print ":root,[data-theme=\"adaptive\"]{" block "}" > css
+  # The adaptive theme's swatch: the colors it would wear now (light on a
+  # light system, the photo picked), whatever theme the page is in. Set on
+  # :root alone, as the picker's own adaptive button would take them anew.
+  swatch = sprintf("--adaptive-bg:%s;--adaptive-accent:%s;", out["bg"], out["accent"])
+  if (theme == "adaptive") print ":root,[data-theme=\"adaptive\"]{" block "}:root{" swatch "}" > css
   else if (theme == "adaptive-light") {
-    print "@media (prefers-color-scheme: light){:root,[data-theme=\"adaptive\"]{" block "}}" > css
+    print "@media (prefers-color-scheme: light){:root,[data-theme=\"adaptive\"]{" block "}:root{" swatch "}}" > css
     # The opening photo picked again keeps the light palette it opened with.
     light_block = block
+    light_swatch = swatch
     wallrow(opening ".light")
   }
   else if (index(theme, "wall:") == 1) {
@@ -336,14 +342,17 @@ ENDFILE {
       print ":root{" photo "}" > css
       if (light_block != "") print "@media (prefers-color-scheme: light){:root[data-theme=\"adaptive\"][data-wallpaper=\"" wname "\"]{" light_block "}}" > css
     }
-    print ":root[data-wallpaper=\"" wname "\"]{" photo "}" > css
+    print ":root[data-wallpaper=\"" wname "\"]{" photo swatch "}" > css
+    if (wname == opening && light_swatch != "")
+      print "@media (prefers-color-scheme: light){:root[data-wallpaper=\"" wname "\"]{" light_swatch "}}" > css
     wallrow(wname)
   }
   else print "[data-theme=\"" theme "\"]{" block "}" > css
   if (theme != "adaptive-light" && index(theme, "wall:") != 1) {
     n = split(theme, part, "-"); label = ""
     for (i = 1; i <= n; i++) label = label (i > 1 ? " " : "") toupper(substr(part[i], 1, 1)) substr(part[i], 2)
-    printf "%s\t%s\t%s\t%s\n", theme, label, out["bg"], out["accent"] > list
+    if (theme == "adaptive") printf "%s\t%s\t%s\t%s\n", theme, label, "var(--adaptive-bg)", "var(--adaptive-accent)" > list
+    else printf "%s\t%s\t%s\t%s\n", theme, label, out["bg"], out["accent"] > list
   }
 }
 END { exit bad }

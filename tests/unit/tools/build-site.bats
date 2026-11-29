@@ -152,6 +152,29 @@ build() { "$REPO/tools/build-site" --out "$OUT"; }
   grep -qF '>Test Theme</button>' "$OUT/index.html"
 }
 
+@test "the adaptive theme's swatch shows the colors it would wear now: light on a light system, the photo picked" {
+  run build
+  [ "$status" -eq 0 ]
+  # The swatch takes them from the page...
+  grep -qF 'data-theme="adaptive"><span class="swatch" style="--swatch-bg:var(--adaptive-bg);--swatch-accent:var(--adaptive-accent)"' "$OUT/docs/index.html"
+  # ...which sets them on :root alone, never on a [data-theme] the picker's
+  # own adaptive button would match and so set anew: the opening photo's,
+  # dark and light, and each photo's while it is picked.
+  selectors=$(grep -o '[^{}]*{[^{}]*--adaptive-bg' "$OUT/themes.css" | sed 's/{.*//')
+  bad=$(grep -vxE ':root(\[data-wallpaper="[a-z0-9-]+"\])?' <<<"$selectors" || true)
+  [ -z "$bad" ] || { echo "$bad"; return 1; }
+  photos=$(find "$REPO/site/wallpapers" -maxdepth 1 -name '*.jpg' | wc -l)
+  [ "$(grep -c '^:root$' <<<"$selectors")" -eq 2 ]
+  [ "$(grep -c 'data-wallpaper' <<<"$selectors")" -eq $((photos + 1)) ]
+  # On a light system, the opening photo's light palette, picked or not.
+  light=$(grep -o '@media (prefers-color-scheme: light){:root,\[data-theme="adaptive"\]{color-scheme:light;--bg:#[0-9a-f]\{6\}' "$OUT/themes.css" | sed 's/.*--bg://')
+  [ -n "$light" ]
+  open=$(grep -o '<a class="wall" href="images/desktop.jpg" data-wallpaper="[a-z0-9-]*"' "$OUT/index.html" | sed 's/.*data-wallpaper="//; s/"$//')
+  [ -n "$open" ]
+  grep -qF "}:root{--adaptive-bg:$light;" "$OUT/themes.css"
+  grep -qF "@media (prefers-color-scheme: light){:root[data-wallpaper=\"$open\"]{--adaptive-bg:$light;" "$OUT/themes.css"
+}
+
 @test "a faint color is blended until it reads, and a theme whose text cannot read fails" {
   run build
   [ "$status" -eq 0 ]
