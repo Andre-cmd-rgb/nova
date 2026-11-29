@@ -1293,6 +1293,27 @@ STUB
   grep -q '√ Disk   √ Install' "$SCRATCH/plain"
 }
 
+@test "progress: the last frame keeps the header the view had, on a screen with room for the wordmark" {
+  : >"$SCRATCH/log"
+  printf '%s\n' $'step\tPackages, in all' $'part\tInstalling\t10' $'count\t5\t10\tmesa' >"$SCRATCH/events"
+  COLUMNS=160 LINES=50 timeout 5 bash -c 'source "$1"; set +e; LOG=$3
+    PROGRESS_ROWS=("Installing the packages" Finishing) PROGRESS_WEIGHTS=(1000 0)
+    PROGRESS_PACKAGE_PARTS=(0 0 0 1000 0)
+    UI_TRAIL="Disk Install" UI_AT=Install
+    { cat "$2"; sleep 0.5; printf "end\tok\n"; } | progress_view' _ "$REPO_ROOT/installer/nova-install" "$SCRATCH/events" "$SCRATCH/log" 2>"$SCRATCH/view" || true
+  plain() { sed $'s/\e\\[[0-9;?]*[A-Za-z]//g'; }
+  # Each frame starts at the screen's top; the first and the last have the
+  # same header, the big wordmark, not the name alone over its rows.
+  awk 'BEGIN { RS = "\033\\[H" } /Disk/ && !seen++ { print > first } { last = $0 } END { print last > final }' \
+    first="$SCRATCH/first" final="$SCRATCH/final" "$SCRATCH/view"
+  plain <"$SCRATCH/first" >"$SCRATCH/first.txt"
+  plain <"$SCRATCH/final" >"$SCRATCH/final.txt"
+  fails grep -Eqx ' *nova *' "$SCRATCH/first.txt"
+  fails grep -Eqx ' *nova *' "$SCRATCH/final.txt"
+  grep -q '√ Disk   √ Install' "$SCRATCH/final.txt"
+  [ "$(grep -n '√ Disk' "$SCRATCH/final.txt" | cut -d: -f1)" = "$(grep -n 'Disk' "$SCRATCH/first.txt" | head -n 1 | cut -d: -f1)" ]
+}
+
 @test "progress: the bar never goes back, and a failed install's stops where it was, in the error colour" {
   : >"$SCRATCH/log"
   # The packages counted to 600 of 700, then a smaller count of another part

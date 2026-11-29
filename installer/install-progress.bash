@@ -175,7 +175,7 @@ progress_view() {
   trap - ERR
   # Counted in characters, the bar's blocks too.
   local LC_ALL=C.UTF-8
-  local cols rows head head_lines kind a b c i w all=0 at=-1 started now row_started last=0
+  local cols rows head head_lines head_rows kind a b c i w all=0 at=-1 started now row_started last=0
   local detail='' part=0 part_name='' part_started n=0 total=0 item='' best=0 tail_n=0
   local -a warnings=()
   local c_text c_bright c_muted c_accent c_warn c_error c_good width margin pad
@@ -192,7 +192,8 @@ progress_view() {
   # few of the log's lines, the name alone where it does not; and how many
   # of the log's lines fit under the rest.
   header() { # [lines it is drawn for]
-    head=$(COLUMNS=$cols LINES=${1:-$rows} ui_header 2>&1)
+    head_rows=${1:-$rows}
+    head=$(COLUMNS=$cols LINES=$head_rows ui_header 2>&1)
     head_lines=$(grep -c '' <<<"$head")
   }
   header
@@ -310,9 +311,10 @@ progress_view() {
       for label in "${log[@]}"; do line "$c_muted" "  $label"; done
     fi
     if [[ ${1:-} == ok ]]; then
-      # The last one under the steps all ticked.
+      # The last one under the steps all ticked, in the header the view
+      # had: one of another height would leave the old one's rows on screen.
       UI_AT='*'
-      header $((head_lines > 15 ? rows : 33))
+      header "$head_rows"
     elif [[ ${1:-} == fail ]]; then
       # Under the name alone, to leave room for the error and the log's
       # last lines.
