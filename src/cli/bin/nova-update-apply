@@ -17,8 +17,11 @@
 #      are refreshed with -yy because pacman skips a database that is not newer
 #      than its local copy, which is exactly the case when moving to an older
 #      snapshot.
-#   4. pacman -Su (-Suu with --allow-downgrade). A failed step puts the previous
-#      mirror and repository files back, and the databases that went with them.
+#   4. pacman -Su (-Suu with --allow-downgrade). A pacman that fails before it
+#      has changed a package puts the previous mirror and repository files
+#      back, and the databases that went with them. One that stops partway
+#      (stopped_partway) leaves the update unfinished, for the next nova update
+#      to finish, which puts in again what it had put in (began_packages).
 #      Going back to an older release takes with it the packages only the newer
 #      one had (left_behind, below).
 #   5. the repairs (repair_steps): install anything the new release adds to this
@@ -96,6 +99,11 @@ SNAPPER_CONFIG=${NOVA_SNAPPER_CONFIG:-root}
 # kept without it are of an update whose packages may be half in (the power
 # went), which boot entries that check out say nothing about.
 BOOT_UNCHECKED=$REPOFILE.nova-boot-unchecked
+# Made as an update makes the copies of what was there before it, and gone
+# once its pacman transaction is all in: while it is there, the packages
+# pacman wrote down after it are what a try that stopped put in
+# (began_packages).
+BEGAN=$REPOFILE.nova-began
 # The room an update needs on / (check_space says why), in MiB.
 ROOT_NEED_MIB=4096
 
@@ -166,12 +174,14 @@ backup_config() {
   fi
   if (( kept )); then
     warn "an earlier update did not finish; keeping the files from before it to go back to"
+  else
+    touch -- "$BEGAN"
   fi
 }
 
 restore_config() {
   local f restored=0
-  rm -f "$BOOT_UNCHECKED"
+  rm -f "$BOOT_UNCHECKED" "$BEGAN"
   for f in "$MIRRORLIST" "$REPOFILE"; do
     if [[ -e $f.nova-prev ]]; then mv -f "$f.nova-prev" "$f"; restored=1; fi
     if [[ -e $f.nova-absent ]]; then rm -f "$f" "$f.nova-absent"; restored=1; fi
@@ -193,7 +203,7 @@ drop_backup() {
   local f
   for f in "$MIRRORLIST" "$REPOFILE"; do rm -f "$f.nova-prev" "$f.nova-absent"; done
   rm -rf "$SYNC_DIR.nova-prev"
-  rm -f "$BOOT_UNCHECKED"
+  rm -f "$BOOT_UNCHECKED" "$BEGAN"
 }
 
 snapshot() { # description, then extra snapper arguments; prints the snapshot number
@@ -618,19 +628,107 @@ reboot_reason() {
   "${0%/*}/nova-system-restart-needed" 2>/dev/null
 }
 
-# pacman failed: the previous files back, the snapshot pair closed, and
-# Hyprland reloading again (the hook that would have done it runs only after
-# a transaction that went through).
-pacman_failed() {
-  restore_config
+# Hyprland reloading again, after a transaction that did not go through: the
+# hook that would have done it runs only after one that did.
+resume_reload() {
   NOVA_HYPRLAND_RELOAD_GUARD_RUN_ROOT=$ROOT/run/user NOVA_HYPRLAND_RELOAD_GUARD_STATE_DIR=$ROOT/run/nova/hyprland-reload-guard \
     "${0%/*}/nova-hyprland-reload-guard" resume 2>/dev/null || true
+}
+
+# What is installed, as pacman's own folder of it has it: a folder a package
+# at its version. Read before the release's transaction and again should it
+# fail, to tell one that changed nothing from one that stopped partway.
+installed_list() {
+  local dir
+  for dir in "$ROOT"/var/lib/pacman/local/*/; do
+    [[ -d $dir ]] || continue
+    dir=${dir%/}
+    printf '%s\n' "${dir##*/}"
+  done
+}
+
+# pacman failed. Before it changed a package (a download that failed, a
+# conflict, a no at its question), the previous files go back, the snapshot
+# pair is closed, and the system is as it was. After (stopped_partway), they
+# would put the old release's lists over packages of the new one.
+pacman_failed() {
+  resume_reload
+  if (( ${in_transaction:-0} )) && [[ $(installed_list) != "$installed_before" ]]; then
+    stopped_partway
+  fi
+  restore_config
   if [[ -n $pre ]]; then
     snapshot "$label (pacman failed)" --type post --pre-number "$pre" > /dev/null ||
       warn "could not close snapshot $pre"
     warn "snapshot $pre was taken before the attempt"
   fi
-  die "pacman failed; check its output above. The system is as pacman left it: run nova update again once the problem is fixed."
+  die "pacman could not install $tag, and none of it went in: what pacman said is why. Nothing was changed."
+}
+
+# pacman stopped with part of the release in: those packages the new
+# release's, the rest still the old one's, and pacman's own steps after a
+# transaction (its hooks: the kernel's boot images and module lists, the
+# caches apps read) run for none of them. The previous files put back over
+# that would make it look finished, and a restart could start a kernel whose
+# image was never made. So the update stays unfinished, as after a power
+# cut: the release's lists stay, beside the copies of the ones before, and
+# the next nova update goes on from here, putting in again what this one put
+# in, its hooks with it (began_packages). Exits 1.
+stopped_partway() {
+  resume_reload
+  if [[ -n $pre ]]; then
+    snapshot "$label (pacman stopped)" --type post --pre-number "$pre" > /dev/null ||
+      warn "could not close snapshot $pre"
+    warn "snapshot $pre is the state before this update"
+  fi
+  die "pacman stopped with only part of $tag in: do not restart, and update again to finish it"
+}
+
+# The installed packages older than the package lists, those IgnorePkg and
+# IgnoreGroup hold back aside, a name each, on one line.
+packages_behind() {
+  LC_ALL=C pacman -Qu 2> /dev/null | grep -v '\[ignored\]$' | awk '{ print $1 }' | paste -sd' ' || true
+}
+
+# pacman can end a transaction early and still exit 0: Ctrl+C or a hangup in
+# the middle of it lets it finish the package it is at and stop there, its
+# hooks not run, and libalpm counts an interrupted transaction as committed
+# (alpm_trans_interrupt). So the release is in only once no package is
+# behind its lists, whatever pacman said. Then the mark of what a stopped
+# try put in has done its work.
+all_in() {
+  local behind
+  behind=$(packages_behind)
+  if [[ -n $behind ]]; then
+    warn "pacman ended with packages still to update: $behind"
+    stopped_partway
+  fi
+  in_transaction=0
+  rm -f -- "$BEGAN"
+}
+
+# What an earlier try at this update put in before it stopped (pacman
+# stopped partway, the power went, the end of the session killed it): the
+# packages pacman wrote down after that try began (BEGAN), whose hooks may
+# never have run. Named in this try's transaction, pacman installs them
+# again, and runs their hooks. Read before this try's keyrings go in, which
+# are its own.
+began_packages() {
+  [[ -e $BEGAN ]] || return 0
+  local desc dir
+  for desc in "$ROOT"/var/lib/pacman/local/*/desc; do
+    [[ -f $desc && $desc -nt $BEGAN ]] || continue
+    dir=${desc%/desc}
+    dir=${dir##*/}
+    printf '%s\n' "${dir%-*-*}"
+  done
+}
+
+# Those of these packages the release's lists have: pacman refuses the whole
+# transaction for a name it cannot find.
+in_lists() { # package...
+  (( $# )) || return 0
+  LC_ALL=C comm -12 <(printf '%s\n' "$@" | LC_ALL=C sort -u) <(pacman -Slq 2> /dev/null | LC_ALL=C sort -u)
 }
 
 # What to do about boot entries that do not check out, after the update or a
@@ -730,7 +828,7 @@ check_space() { # esp, or nothing
 main() {
   local tag='' version='' arch_date='' nova_repo='' from='' snapshot=1 downgrade=0 noconfirm=0 only_boot=0 only_packages=0
   local repair=0 repairs=0 after_pacman=0 lock_fd='' pre_arg='' only_login=0
-  packages=() staged='' handed_refused=0 older_release=0
+  packages=() staged='' handed_refused=0 older_release=0 in_transaction=0 installed_before=''
   while (( $# )); do
     case $1 in
       --check-boot)      only_boot=1; shift ;;
@@ -837,9 +935,11 @@ main() {
   fi
 
   # Stopped between here and the end of pacman, the new mirror files would stay
-  # without the update they belong to. Like pacman's own commit, this does not
-  # stop halfway: Ctrl+C still reaches pacman, which sets its own handler, and
-  # stops it cleanly, and pacman_failed puts the old files back.
+  # without the update they belong to, so this is not stopped by Ctrl+C.
+  # pacman is, as it sets its own handler: before its transaction it stops
+  # with nothing changed, and pacman_failed puts the old files back; in the
+  # middle of it, it ends at the package it is at, and the update stays
+  # unfinished (stopped_partway).
   trap '' INT
   # Read before the pins change: what no repository has already (the apps
   # built here, say) is not the move's to take out.
@@ -849,6 +949,8 @@ main() {
   local nova_before
   nova_before=$(nova_installed) || nova_before=''
   backup_config
+  local -a began=() redo=()
+  mapfile -t began < <(began_packages)
   say "Pointing pacman at Arch snapshot $arch_date and $tag"
   # Until pacman starts, any error must put both pins back, including a
   # failed second write after the first file was replaced.
@@ -874,9 +976,15 @@ main() {
       mapfile -t overwrite < <(overwrite_flags)
     fi
   fi
+  if (( ${#began[@]} )); then
+    mapfile -t redo < <(in_lists "${began[@]}")
+    (( ! ${#redo[@]} )) || say "Putting in again what a try that stopped had put in, so that pacman finishes it: ${redo[*]}"
+  fi
   say "pacman ${pacman_args[*]}"
+  installed_before=$(installed_list) in_transaction=1
   # A line at a time, also into a pipe: Settings reads how far it is from it.
-  "${env_skip[@]}" stdbuf -oL pacman "${pacman_args[@]}" "${overwrite[@]}" || pacman_failed
+  "${env_skip[@]}" stdbuf -oL pacman "${pacman_args[@]}" "${overwrite[@]}" "${redo[@]}" || pacman_failed
+  all_in
   (( ! ${#left[@]} )) || drop_left_behind "${env_skip[@]}"
   trap - INT
 

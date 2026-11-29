@@ -248,7 +248,8 @@ whole_update() {
   run whole_update
   [ "$status" -eq 0 ]
   [ "$(cat "$SCRATCH/calls")" = "pacman -Syy --needed --noconfirm archlinux-keyring nova-keyring
-pacman -Su --noconfirm" ]
+pacman -Su --noconfirm
+pacman -Qu" ]
   [[ $output == *"Snapshot 7 taken"* ]]
   [[ $output == *"Arch snapshot 2026/10/19 and v1.1.0"* ]]
   [[ $output == *"Boot entries look right"* ]]
@@ -546,7 +547,8 @@ STUB
   run_update 2>&1 | head -n 1 >/dev/null
   [ "${PIPESTATUS[0]}" -eq 0 ]
   [ "$(cat "$SCRATCH/calls")" = "pacman -Syy --needed --noconfirm archlinux-keyring nova-keyring
-pacman -Su --noconfirm" ]
+pacman -Su --noconfirm
+pacman -Qu" ]
   grep -q "what read the output went away; continuing here" "$NOVA_ROOT/var/log/nova-update.log"
   grep -q "Nova is now on v1.1.0." "$NOVA_ROOT/var/log/nova-update.log"
   [ ! -e "$MIRRORLIST.nova-prev" ]
@@ -584,6 +586,7 @@ pacman -Syy --needed --noconfirm archlinux-keyring nova-keyring
 pacman -Qqdm
 pacman -Qlq openssl-3
 pacman -Suu --noconfirm --overwrite usr/lib/libcrypto.so.3 --overwrite usr/share/licenses/openssl-3/LICENSE\\[1\\]
+pacman -Qu
 pacman -R --dbonly --noconfirm openssl-3
 pacman -Qlq" ]
   [[ $output == *"The older release has no openssl-3: taken out with the move"* ]]
@@ -624,7 +627,8 @@ pacman -Qlq" ]
   [ "$(cat "$SCRATCH/calls")" = "pacman -Qqm
 pacman -Syy --needed --noconfirm archlinux-keyring nova-keyring
 pacman -Qqdm
-pacman -Suu --noconfirm" ]
+pacman -Suu --noconfirm
+pacman -Qu" ]
 }
 
 # tail sees the update gone within a second; a restart asked for in that
@@ -712,6 +716,109 @@ STUB
   [ "$(cat "$MIRRORLIST")" = 'old mirror' ]
   [ "$(cat "$REPOFILE")" = 'old repo' ]
   [ ! -e "$SCRATCH/calls" ]
+}
+
+# pacman's own folder of what is installed, with bash and glibc at the old
+# release's versions.
+installed_old() {
+  put "$NOVA_ROOT/var/lib/pacman/local/bash-5.3-1/desc" bash
+  put "$NOVA_ROOT/var/lib/pacman/local/glibc-2.42-1/desc" glibc
+  put "$MIRRORLIST" 'old mirror'
+  put "$REPOFILE" 'old repo'
+  put "$SYNC_DIR/core.db" 'old core'
+}
+
+# pacman's -Su putting bash 5.4 in, as its transaction does, a minute after
+# the update began, and ending with the status given. -Qu says glibc is still
+# behind when told to.
+pacman_puts_bash() { # status of -Su
+  cat >"$SCRATCH/bin/pacman" <<STUB
+#!/bin/bash
+echo "pacman \$*" >>"\$SCRATCH/calls"
+case \$1 in
+  -Su*)
+    local=\$NOVA_ROOT/var/lib/pacman/local
+    [[ ! -d \$local/bash-5.3-1 ]] || mv "\$local/bash-5.3-1" "\$local/bash-5.4-1"
+    touch -d "@\$((\$(date +%s) + 60))" "\$local/bash-5.4-1/desc"
+    exit $1
+    ;;
+  -Qu) [[ ! -e \$SCRATCH/behind ]] || echo 'glibc 2.42-1 -> 2.43-1' ;;
+  -Slq) printf '%s\n' glibc bash ;;
+esac
+exit 0
+STUB
+}
+
+@test "a pacman that fails before it changes a package puts the previous files back" {
+  prepare_update
+  installed_old
+  printf '#!/bin/bash\necho "pacman $*" >>"$SCRATCH/calls"\n[[ $1 != -Su* ]]\n' >"$SCRATCH/bin/pacman"
+  run run_update
+  [ "$status" -eq 1 ]
+  [[ $output == *"pacman could not install v1.1.0, and none of it went in"* ]]
+  [ "$(cat "$MIRRORLIST")" = 'old mirror' ]
+  [ "$(cat "$REPOFILE")" = 'old repo' ]
+  [ ! -e "$REPOFILE.nova-prev" ] && [ ! -e "$REPOFILE.nova-began" ]
+}
+
+# A package that would not unpack (the disk, a damaged file): pacman stops
+# with the packages before it in, and none of its hooks run.
+@test "a pacman that fails partway leaves the update unfinished, not the old lists over new packages" {
+  prepare_update
+  installed_old
+  pacman_puts_bash 1
+  run run_update
+  [ "$status" -eq 1 ]
+  [[ $output == *"pacman stopped with only part of v1.1.0 in: do not restart, and update again to finish it"* ]]
+  [[ $output == *"snapshot 7 is the state before this update"* ]]
+  [[ $output != *"Nova is now on"* ]]
+  # The release's lists stay, beside the copies an update that did not finish
+  # keeps: nova update --check says it, and the next nova update finishes it.
+  grep -q 2026/10/19 "$MIRRORLIST"
+  [ "$(cat "$MIRRORLIST.nova-prev")" = 'old mirror' ]
+  [ "$(cat "$REPOFILE.nova-prev")" = 'old repo' ]
+  [ -d "$SYNC_DIR.nova-prev" ]
+  [ -e "$REPOFILE.nova-began" ]
+  fails grep -q -- '-Rns\|limine-update' "$SCRATCH/calls"
+}
+
+@test "a pacman Ctrl+C stopped partway, which exits 0, has not put the release in either" {
+  prepare_update
+  installed_old
+  pacman_puts_bash 0
+  : >"$SCRATCH/behind"
+  run run_update
+  [ "$status" -eq 1 ]
+  [[ $output == *"pacman ended with packages still to update: glibc"* ]]
+  [[ $output == *"do not restart, and update again to finish it"* ]]
+  [[ $output != *"Nova is now on"* ]]
+  [ "$(cat "$REPOFILE.nova-prev")" = 'old repo' ]
+}
+
+@test "the next try puts in again what the stopped one put in, so that pacman's hooks run for it" {
+  prepare_update
+  installed_old
+  pacman_puts_bash 1
+  run run_update
+  [ "$status" -eq 1 ]
+  # A package of the stopped try that the lists no longer have is not named.
+  put "$NOVA_ROOT/var/lib/pacman/local/gone-1-1/desc" gone
+  touch -d "@$(($(date +%s) + 60))" "$NOVA_ROOT/var/lib/pacman/local/gone-1-1/desc"
+  rm "$SCRATCH/calls"
+  pacman_puts_bash 0
+  run run_update
+  [ "$status" -eq 0 ]
+  [[ $output == *"Putting in again what a try that stopped had put in, so that pacman finishes it: bash"* ]]
+  grep -qx 'pacman -Su --noconfirm bash' "$SCRATCH/calls"
+  [[ $output == *"Nova is now on v1.1.0."* ]]
+  [ ! -e "$REPOFILE.nova-prev" ] && [ ! -e "$REPOFILE.nova-began" ]
+  # Finished, the next update, some time later, is a first try again:
+  # nothing put in again.
+  touch -d @1000000000 "$NOVA_ROOT"/var/lib/pacman/local/*/desc
+  rm "$SCRATCH/calls"
+  run run_update
+  [ "$status" -eq 0 ]
+  grep -qx 'pacman -Su --noconfirm' "$SCRATCH/calls"
 }
 
 @test "boot verification must finish before recovery copies are dropped" {
@@ -847,6 +954,7 @@ lists_read() {
   [ "$status" -eq 0 ]
   [[ $(cat "$SCRATCH/calls") =~ ^"pacman -Syy --needed --noconfirm archlinux-keyring nova-keyring
 pacman -Su --noconfirm
+pacman -Qu
 pacman -U --needed --noconfirm $NOVA_ROOT/var/tmp/nova-update."[A-Za-z0-9]+"/visual-studio-code-bin-1.106.0-1-x86_64.pkg.tar.zst"$ ]]
 }
 
