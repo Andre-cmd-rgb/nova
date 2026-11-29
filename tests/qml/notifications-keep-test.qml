@@ -150,7 +150,7 @@ ShellRoot {
   // Five Nova toasts' files, each with a click's command of its own.
   Process {
     id: senders
-    command: ["sh", "-c", "for which in a b c d e; do nova-notification-send Saved --exec nova-x opened-$which || exit 1; done"]
+    command: ["sh", "-c", "for which in a b c d e; do nova-notification-send -- Saved '' --exec nova-x opened-$which || exit 1; done"]
     onExited: code => test.sent(code)
   }
 

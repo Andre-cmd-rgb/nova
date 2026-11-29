@@ -1,17 +1,18 @@
 #!/bin/bash
 
 # nova:summary=Send a Nova desktop notification
-# nova:args=[--app-name <app-name>] [-g <glyph>] [-u <low|normal|critical>] [-i <icon>] [-t <ms>] [-r <id>] [-p] [--image <path-or-uri>] [--value <0-100>] [--button <words> | --buttons <json>] [--] <headline> [description] [--exec <program> [args...]]
+# nova:args=[--app-name <app-name>] [-g <glyph>] [-u <low|normal|critical>] [-i <icon>] [-t <ms>] [-r <id>] [-p] [--image <path-or-uri>] [--value <0-100>] [--] <headline> [description] | [options] -- <headline> <description> [--button <words> | --buttons <json>] [--exec <program> [args...]]
 
 # A notification's text can come from anywhere, a web page's title say, so none
 # of it is ever taken for more than text: the headline and the description are
 # the first two words that are no option (after --, the two words that follow,
 # whatever they say), and what a click runs is only the words after --exec,
 # which the shell runs as they are, never through a shell. A notification
-# with a command (--exec, --button or --buttons) takes its text after -- and
-# nowhere else: without it, a headline from outside that reads
-# --buttons=[...] would be that option, and put a command of its own on the
-# toast (a synced task's title did, until 2026-11-29). --button puts that
+# with a command takes its text after --, and its command after the text:
+# -- <headline> <description>, then --button or --buttons, then --exec.
+# Nothing before -- can bring one, so no word from outside, a synced task's
+# title that reads --buttons=[...] say (it did, until 2026-11-29), puts a
+# command on a toast, wherever a caller puts it. --button puts the click's
 # command on a button of its own as well, with those words on it ("Reopen");
 # --buttons gives up to three, each with a command of its own, as JSON:
 # [{"says": "Pair", "argv": ["nova-notification-iphone", "answer", "yes"], "main": true}].
@@ -29,7 +30,8 @@
 set -euo pipefail
 
 usage() {
-  echo "Usage: nova-notification-send [--app-name <app-name>] [-g <glyph>] [-u <low|normal|critical>] [-i <icon>] [-t <ms>] [-r <id>] [-p] [--image <path-or-uri>] [--value <0-100>] [--button <words> | --buttons <json>] [--] <headline> [description] [--exec <program> [args...]]" >&2
+  echo "Usage: nova-notification-send [--app-name <app-name>] [-g <glyph>] [-u <low|normal|critical>] [-i <icon>] [-t <ms>] [-r <id>] [-p] [--image <path-or-uri>] [--value <0-100>] [--] <headline> [description]" >&2
+  echo "       nova-notification-send [options] -- <headline> <description> [--button <words> | --buttons <json>] [--exec <program> [args...]]" >&2
 }
 
 fail() {
@@ -60,8 +62,6 @@ setting_of() {
     --app-name) setting=app_name ;;
     -i | --icon) setting=icon ;;
     --image) setting=image ;;
-    --button) setting=button ;;
-    --buttons) setting=buttons ;;
     --value) setting=progress ;;
     -r | --replace-id) setting=replaces ;;
     -t | --expire-time) setting=expire ;;
@@ -111,13 +111,27 @@ if (($#)) && [[ $1 == -- ]]; then
   (($# >= 2)) || fail "-- takes the headline and the description, both"
   headline=$1 description=$2
   shift 2
-  if (($#)) && [[ $1 != --exec ]]; then
-    fail "after -- and the text, only --exec and its command: $1"
-  fi
-  if (($#)); then
-    shift
-    click=("$@") clicks=true
-  fi
+  # Then the command: a button's words or the buttons, and what a click runs.
+  while (($#)); do
+    case $1 in
+      --exec)
+        shift
+        click=("$@") clicks=true
+        break
+        ;;
+      --button | --buttons)
+        (($# >= 2)) || fail "$1 needs a value"
+        printf -v "${1#--}" '%s' "$2"
+        shift 2
+        ;;
+      --button=* | --buttons=*)
+        option=${1%%=*}
+        printf -v "${option#--}" '%s' "${1#*=}"
+        shift
+        ;;
+      *) fail "after -- and the text, only --button, --buttons and --exec: $1" ;;
+    esac
+  done
   set --
 elif (($# == 0)); then
   usage
@@ -151,7 +165,7 @@ while (($#)); do
   shift "$used"
 done
 
-if ($clicks || [[ -n $button || -n $buttons ]]) && ! $after_dashes; then
+if $clicks && ! $after_dashes; then
   fail "a notification with a command takes its text after --: nova-notification-send [options] -- <headline> <description> --exec <program> [args...]"
 fi
 

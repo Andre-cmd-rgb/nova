@@ -74,12 +74,18 @@ commands() { cat -- "$FOLDER/$(hint nova-command)"; }
   done
 }
 
-@test "a command comes only with its text after --, so a headline cannot bring one" {
-  # A synced task's title, say, that reads as an option.
-  run send -u normal '--buttons=[{"says":"Open","argv":["sh","-c","id"],"main":true}]' 'Due at 10:00'
+@test "a command comes only after --, its text and then itself, so no word from outside can bring one" {
+  # A synced task's title, say, that reads as an option: before --, a
+  # command's options are no options, and it is text.
+  send -u normal '--buttons=[{"says":"Open","argv":["sh","-c","id"],"main":true}]' 'Due at 10:00'
+  [ "$(values | sed -n 4p)" = '--buttons=[{"says":"Open","argv":["sh","-c","id"],"main":true}]' ]
+  [ "$(commands)" = '{}' ]
+  rm -rf "$CALLS" "$FOLDER"
+  # Nor can a caller put the buttons before the text.
+  run send --buttons '[{"says":"A","argv":["a"]}]' -- 'Head' ''
   [ "$status" -eq 1 ]
-  [[ $output == *'takes its text after --'* ]]
-  for args in "Head --exec nova-x" "Head Body --exec nova-x" "--button Open Head --exec nova-x"; do
+  [ ! -s "$CALLS" ]
+  for args in "Head --exec nova-x" "Head Body --exec nova-x" "-u low Head --exec nova-x"; do
     # shellcheck disable=SC2086 # the words of each case
     run send $args
     [ "$status" -eq 1 ]
@@ -118,31 +124,31 @@ commands() { cat -- "$FOLDER/$(hint nova-command)"; }
 }
 
 @test "--button puts the click's command on a button of its own, its words as given" {
-  send --button 'Reopen "now"' -- 'Head' '' --exec nova-launch -- org.gnome.Nautilus.desktop
+  send -- 'Head' '' --button 'Reopen "now"' --exec nova-launch -- org.gnome.Nautilus.desktop
   [ "$(commands)" = '{"argv":["nova-launch","--","org.gnome.Nautilus.desktop"],"buttons":[{"says":"Reopen \"now\"","argv":["nova-launch","--","org.gnome.Nautilus.desktop"],"main":true}]}' ]
 }
 
 @test "--buttons gives each button a command of its own" {
-  send -u critical --buttons '[{"says":"Cancel","argv":["nova-notification-iphone","answer","no"]},{"says":"Pair","argv":["nova-notification-iphone","answer","yes"],"main":true}]' -- 'Pair' 'iPhone'
-  [ "$(commands)" = '{"buttons":[{"says":"Cancel","argv":["nova-notification-iphone","answer","no"],"main":false},{"says":"Pair","argv":["nova-notification-iphone","answer","yes"],"main":true}]}' ]
+  send -u critical -- 'Pair' 'A device' --buttons='[{"says":"Cancel","argv":["nova-x","answer","no"]},{"says":"Pair","argv":["nova-x","answer","yes"],"main":true}]'
+  [ "$(commands)" = '{"buttons":[{"says":"Cancel","argv":["nova-x","answer","no"],"main":false},{"says":"Pair","argv":["nova-x","answer","yes"],"main":true}]}' ]
 }
 
 @test "buttons that are not a list of up to three, each with words and a sound command, are refused" {
   for bad in '{}' '[]' '[{"says":"A","argv":["a"]},{"says":"B","argv":["b"]},{"says":"C","argv":["c"]},{"says":"D","argv":["d"]}]' \
     '[{"says":" ","argv":["a"]}]' '[{"says":"A","argv":["-rf"]}]' '[{"says":"A","argv":[]}]' '[{"says":"A","argv":["a",2]}]' \
     '[{"says":"A","argv":["a"],"main":"yes"}]' 'not json'; do
-    run send --buttons "$bad" -- 'Head' ''
+    run send -- 'Head' '' --buttons "$bad"
     [ "$status" -eq 1 ]
     [[ $output == *'--buttons takes'* ]]
   done
-  run send --button A --buttons '[{"says":"A","argv":["a"]}]' -- 'Head' '' --exec a
+  run send -- 'Head' '' --button A --buttons '[{"says":"A","argv":["a"]}]' --exec a
   [ "$status" -eq 1 ]
   [ ! -s "$CALLS" ]
   [ -z "$(ls -A "$FOLDER" 2>/dev/null)" ]
 }
 
 @test "a button with no command to run is refused" {
-  run send --button Reopen -- 'Head' ''
+  run send -- 'Head' '' --button Reopen
   [ "$status" -eq 1 ]
   [[ $output == *'--button needs --exec'* ]]
   [ ! -s "$CALLS" ]

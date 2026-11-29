@@ -97,9 +97,9 @@ ShellRoot {
   // button, and a file of commands beside the folder, which no name may reach.
   Process {
     id: senders
-    command: ["sh", "-c", 'nova-notification-send -u critical --buttons \'[{"says":"Open","argv":["nova-x","pressed"],"main":true}]\' -- Offer b --exec nova-x offer-clicked'
-      + ' && nova-notification-send Saved --exec nova-x opened && nova-notification-send Quiet'
-      + ' && nova-notification-send -u critical --buttons \'[{"says":"Pair","argv":["nova-x","paired"],"main":true}]\' -- Pair b'
+    command: ["sh", "-c", 'nova-notification-send -u critical -- Offer b --buttons \'[{"says":"Open","argv":["nova-x","pressed"],"main":true}]\' --exec nova-x offer-clicked'
+      + ' && nova-notification-send -- Saved "" --exec nova-x opened && nova-notification-send Quiet'
+      + ' && nova-notification-send -u critical -- Pair b --buttons \'[{"says":"Pair","argv":["nova-x","paired"],"main":true}]\''
       + ' && umask 077 && printf %s \'{"argv":["nova-x","outside"]}\' >"$XDG_RUNTIME_DIR/nova/secret"']
     onExited: code => test.sent(code)
   }

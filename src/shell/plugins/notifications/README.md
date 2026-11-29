@@ -38,9 +38,9 @@ and shows no button, whoever sends it.
   Nova program sends one: `--exec <program> [args...]` for a click,
   `--button <words>` to put that on a button, `--buttons <json>` for buttons
   with commands of their own. A notification with a command takes its text
-  after `--` (`… -- <headline> <description> --exec …`), so a headline from
-  outside, a synced task's title say, is text whatever it says, and can bring
-  no command in. The iPhone daemon
+  after `--`, and the command after the text (`… -- <headline> <description>
+  --button <words> --exec …`): nothing before `--` can bring one, so a word
+  from outside, a synced task's title say, is text whatever it says. The iPhone daemon
   writes its pairing question's file itself, the same way
   (`commands_file` in `src/iphone/daemon/src/service.rs`).
 - **Claiming.** The first notification that names a file claims it

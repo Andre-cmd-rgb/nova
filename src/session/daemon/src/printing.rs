@@ -546,14 +546,11 @@ pub fn notice_argv(notice: &Notice) -> Vec<String> {
     if let Some(ms) = notice.expire_ms {
         argv.extend(["-t".into(), ms.to_string()]);
     }
-    if let Some((words, _)) = &notice.button {
-        argv.extend(["--button".into(), words.clone()]);
-    }
     // After --, both are text whatever they say: a printer found on the
-    // network names itself.
+    // network names itself. The button and the command come after them.
     argv.extend(["--".into(), notice.headline.clone(), notice.text.clone()]);
-    if let Some((_, click)) = &notice.button {
-        argv.push("--exec".into());
+    if let Some((words, click)) = &notice.button {
+        argv.extend(["--button".into(), words.clone(), "--exec".into()]);
         argv.extend(click.iter().cloned());
     }
     argv
@@ -970,10 +967,11 @@ mod tests {
             payload,
             "{\"page\":\"printers\",\"printer\":\"Of\\\"fice\\\\\\n--exec\"}"
         );
-        // The words are the text's, never options of nova-notification-send.
+        // The words are the text's, after --, never options of
+        // nova-notification-send.
         let argv = notice_argv(&found[0].notice);
-        let exec = argv.iter().rposition(|w| w == "--exec").unwrap();
-        assert_eq!(argv[exec - 1], text);
+        let dashes = argv.iter().position(|w| w == "--").unwrap();
+        assert_eq!(argv[dashes + 2], text);
     }
 
     #[test]
@@ -1016,11 +1014,11 @@ mod tests {
                 "normal".into(),
                 "-g".into(),
                 GLYPH.into(),
-                "--button".into(),
-                "Open Printers".into(),
                 "--".into(),
                 "Printer cover open".into(),
                 "“Office” has a cover open. Close it and printing carries on.".into(),
+                "--button".into(),
+                "Open Printers".into(),
                 "--exec".into(),
                 "nova-shell".into(),
                 "shell".into(),
@@ -1140,7 +1138,7 @@ mod tests {
         assert_eq!(
             notices(&dir)[0],
             format!(
-                "nova-notification-send -u normal -g {GLYPH} --button Open Printers -- Printer out of paper “Office” is out of paper. Add paper and printing carries on. --exec nova-shell shell summon nova.settings {{\"page\":\"printers\",\"printer\":\"Office\"}}"
+                "nova-notification-send -u normal -g {GLYPH} -- Printer out of paper “Office” is out of paper. Add paper and printing carries on. --button Open Printers --exec nova-shell shell summon nova.settings {{\"page\":\"printers\",\"printer\":\"Office\"}}"
             )
         );
         wait_until("a few looks", || watch_calls(&dir) >= 4);
