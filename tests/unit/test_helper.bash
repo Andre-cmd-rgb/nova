@@ -119,6 +119,11 @@ GUM
 # The screens a test saved, without their colours, to grep as they read.
 uncolour() { sed -i $'s/\e\\[[0-9;]*m//g' "$@"; }
 
+# What a screen said, on one line and without its colours: the setup's text
+# wraps to its column (installer/ui.bash), each line in the colour, so a
+# message is matched with its lines joined and its runs of spaces made one.
+said() { sed $'s/\e\\[[0-9;]*m//g' <<<"$1" | tr -s ' \n' '  '; }
+
 # The replies stub_gum has not given yet.
 gum_replies_left() { wc -l <"$GUM_REPLIES"; }
 

@@ -444,7 +444,7 @@ https://packages.example.org/v1.0.0/nova-1.0.0-x86_64.iso" ]
   sed -i 's/^[0-9a-f]*/0000/' "$SCRATCH/served/nova-1.0.0-x86_64.iso.sha256"
   run fetch_release
   [ "$status" -ne 0 ]
-  [[ $output == *"nova-1.0.0-x86_64.iso.sha256 is not signed by Nova's key"* ]]
+  [[ $(said "$output") == *"nova-1.0.0-x86_64.iso.sha256 is not signed by Nova's key"* ]]
   [ ! -e "$NOVA_USB_CACHE/v1.0.0/nova-1.0.0-x86_64.iso.sha256" ]
   fails grep -q '/nova-1.0.0-x86_64.iso$' "$SCRATCH/downloaded"
 }

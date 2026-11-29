@@ -5,6 +5,12 @@
 # this is), and one question at a time below, asked with gum
 # (github.com/charmbracelet/gum), in a column down the middle of the screen.
 #
+# The frame starts on the screen's first row and is centered across it, never
+# down it. Everything below the steps keeps to the column: text, answers,
+# boxes and the bar start at its left edge and wrap before its right one, and
+# gum's prompts, fields and lists are drawn in it the same way
+# (tests/unit/installer/ui.bats checks both edges at several widths).
+#
 # Every ui_ prompt prints its answer on stdout and returns gum's status: 0 for
 # an answer, 1 for Esc (or No), 130 for Ctrl+C. ui_ask runs one and keeps the
 # answer in REPLY, so a script can step back on Esc and stop on Ctrl+C.
@@ -96,14 +102,55 @@ ui_center() { # columns line...
   done < <(printf '%s\n' "$@")
 }
 
-# Lines in one colour, at the column's left edge.
+# Lines on stdin, wrapped at spaces to fit a width, as they show: colours take
+# no room. A word longer than the width is cut. A line's own indentation
+# starts each of its next lines too; with label, so does the gap after its
+# label (an "Erased     sdb  61.5 GB" of a summary goes on under "sdb"). The
+# next line starts in the colours the line was in where it broke. In columns
+# by characters, which the setup's text, wide characters aside, is.
+ui_wrap() { # width [label]
+  LC_ALL=C.UTF-8 awk -v width="$1" -v label="${2:-}" '
+    function set(sgr, token) { return token ~ /^\033\[0?m$/ ? "" : sgr token }
+    BEGIN { if (width < 1) width = 1 }
+    {
+      plain = $0
+      gsub(/\033\[[0-9;]*m/, "", plain)
+      if (length(plain) <= width) { print; next }
+      hang = 0
+      if (match(plain, /^ +/)) hang = RLENGTH
+      else if (label != "" && match(plain, /[^ ]  +/)) hang = RSTART + RLENGTH - 1
+      if (hang * 2 > width) hang = 0
+      nt = 0
+      for (rest = $0; rest != ""; rest = substr(rest, len + 1)) {
+        if (match(rest, /^\033\[[0-9;]*m/)) { tok[++nt] = substr(rest, 1, RLENGTH); vis[nt] = 0; len = RLENGTH }
+        else { tok[++nt] = substr(rest, 1, 1); vis[nt] = 1; len = 1 }
+      }
+      out = ""; n = 0; sgr = ""; brk = 0; text = 0; prev = ""
+      for (i = 1; i <= nt; i++) {
+        if (!vis[i]) { out = out tok[i]; sgr = set(sgr, tok[i]); continue }
+        # A break goes where a run of spaces after some text starts.
+        if (tok[i] != " ") text = 1
+        else if (text && prev != " ") { brk = i; before = out; bsgr = sgr }
+        prev = tok[i]
+        if (n < width) { out = out tok[i]; n++; continue }
+        # Full: up to the last space, or else up to here.
+        if (brk) { print before; j = brk; sgr = bsgr } else { print out; j = i }
+        for (; j <= nt && (!vis[j] || tok[j] == " "); j++) if (!vis[j]) sgr = set(sgr, tok[j])
+        out = sprintf("%*s", hang, "") sgr; n = hang; brk = 0; text = 0; prev = ""
+        i = j - 1
+      }
+      print out
+    }'
+}
+
+# Lines in one colour, at the column's left edge, wrapped to its width.
 ui_text() { # colour line...
   local colour=$1 margin line
   shift
   margin=$(ui_margin)
   while IFS= read -r line; do
     if [[ -n $line ]]; then printf '%*s%s%s\e[0m\n' "$margin" '' "$(ui_sgr "$colour")" "$line"; else echo; fi
-  done < <(printf '%s\n' "$@") >&2
+  done < <(printf '%s\n' "$@" | ui_wrap "$(ui_frame_width)") >&2
   UI_GAP=0
 }
 
@@ -154,11 +201,12 @@ ui_mark() { # columns
 
 # The steps of a setup, UI_TRAIL (one word each, in order), with the one this
 # screen is UI_AT: √ for those done, » for this one, · for those to come. Too
-# wide for the column, it is "Step 3 of 7  ·  Disk". A screen in none of the
-# steps (one saying this computer is not ready) has none; UI_AT='*' ticks
-# them all, once the last is done.
+# wide for the column, the steps close up, and still too wide, it is "Step 3
+# of 7  ·  Disk": an install's eight fit the column of a wide screen only so.
+# A screen in none of the steps (one saying this computer is not ready) has
+# none; UI_AT='*' ticks them all, once the last is done.
 ui_trail() { # columns
-  local cols=$1 steps=() i at=-1 out='' mark colour gap=''
+  local cols=$1 steps=() i at=-1 out='' mark colour gap shown=()
   read -ra steps <<<"${UI_TRAIL:-}"
   for i in "${!steps[@]}"; do [[ ${steps[i]} != "${UI_AT:-}" ]] || at=$i; done
   [[ ${UI_AT:-} != '*' ]] || at=${#steps[@]}
@@ -171,8 +219,12 @@ ui_trail() { # columns
     else
       mark='·' colour=$UI_MUTED
     fi
-    out+="$gap$(ui_sgr "$colour")$mark ${steps[i]}"$'\e[0m'
-    gap='   '
+    shown+=("$(ui_sgr "$colour")$mark ${steps[i]}"$'\e[0m')
+  done
+  for gap in '   ' '  '; do
+    out=${shown[0]}
+    for ((i = 1; i < ${#shown[@]}; i++)); do out+="$gap${shown[i]}"; done
+    (($(ui_width "$out") > $(ui_frame_width "$cols"))) || break
   done
   if (($(ui_width "$out") > $(ui_frame_width "$cols"))); then
     i=$((at < ${#steps[@]} ? at : ${#steps[@]} - 1))
@@ -182,7 +234,9 @@ ui_trail() { # columns
 }
 
 # A fresh screen: the wordmark, the steps (or a grey line saying where you
-# are) and a rule. A small screen has the name alone for a wordmark.
+# are) and a rule. A small screen has the name alone for a wordmark. The
+# wordmark's top is the screen's first row: the frame starts at the top,
+# with no band above it.
 ui_header() { # [line]
   local cols rows art
   cols=$(ui_columns) rows=$(ui_rows)
@@ -190,7 +244,6 @@ ui_header() { # [line]
   [[ ! -t 2 ]] || printf '\e[H\e[2J' >&2
   UI_GAP=0
   {
-    echo
     if (($(ui_width "$art") + 2 <= cols && rows >= 34)); then
       ui_mark "$cols"
       ((rows < 40)) || echo
@@ -227,18 +280,34 @@ ui_answered() { # label value
 
 # A question under answers, or under a box, has a line between them; the
 # question's own, so it goes with the question and the answers stay together.
-# Text in between (a warning) sits right above the question again.
+# Text in between (a warning) sits right above the question again. A question
+# too long for the column goes on over more lines, as text does.
 UI_GAP=0
 ui_question() { # text
-  if ((UI_GAP)); then printf '\n%s' "$1"; else printf '%s' "$1"; fi
+  local text
+  text=$(printf '%s\n' "$1" | ui_wrap "$(ui_frame_width)")
+  if ((UI_GAP)); then printf '\n%s' "$text"; else printf '%s' "$text"; fi
 }
 
-# An editable field is as wide as the column, and never wider than the
-# screen.
+# An editable field fills the column, and is never wider than the screen:
+# gum's --width is the text's, and the "» " before it takes two more columns.
 ui_field_width() {
   local cols
   cols=$(ui_columns)
-  if ((cols > 4)); then ui_frame_width "$cols"; else echo 1; fi
+  if ((cols > 6)); then echo $(($(ui_frame_width "$cols") - 2)); else echo 1; fi
+}
+
+# A list's label too wide for the column, beside the cursor ("» "), is cut
+# to fit, ending in "...": gum would draw it past the column to the screen's
+# edge. The console's fonts have no single-glyph ellipsis.
+ui_fit() { # label
+  local room label=$1
+  room=$(($(ui_frame_width) - 2))
+  ((room > 3)) || room=4
+  if (($(ui_width "$label") > room)); then
+    label=$(LC_ALL=C.UTF-8 awk -v n=$((room - 3)) '{ s = substr($0, 1, n); sub(/ +$/, "", s); print s "..." }' <<<"$label")
+  fi
+  printf '%s' "$label"
 }
 
 ui_input() { # question [value] [placeholder]
@@ -272,18 +341,25 @@ ui_password() { # question [minimum-length]
   done
 }
 
-# Options are "label<TAB>value": the label is shown, the value printed. A
-# label holds no comma, since gum splits --selected on them.
+# Options are "label<TAB>value": the label is shown, fitted to the column,
+# and the value printed, whole; an option with no tab is both. A label holds
+# no comma, since gum splits --selected on them.
 ui_choose() { # header selected-label option...
-  local header=$1 selected=$2 args=()
+  local header=$1 selected=$2 option args=() options=()
   shift 2
-  [[ -z $selected ]] || args+=(--selected "$selected")
+  [[ -z $selected ]] || args+=(--selected "$(ui_fit "$selected")")
+  for option; do
+    [[ $option == *$'\t'* ]] || option=$option$'\t'$option
+    options+=("$(ui_fit "${option%%$'\t'*}")"$'\t'"${option#*$'\t'}")
+  done
   gum choose --header "$(ui_question "$header")" --label-delimiter $'\t' --height 14 --cursor "» " --padding "0 0 0 $(ui_margin)" \
     --header.foreground "$UI_BRIGHT" --cursor.foreground "$UI_ACCENT" --selected.foreground "$UI_BRIGHT" \
-    --item.foreground "$UI_TEXT" "${args[@]}" "$@"
+    --item.foreground "$UI_TEXT" "${args[@]}" "${options[@]}"
 }
 
-# A long list, narrowed by typing; the lines come on stdin.
+# A long list, narrowed by typing; the lines come on stdin. They are what it
+# prints, so they are never cut: the lists given (layouts, time zones) are
+# narrower than any column.
 ui_filter() { # header [placeholder]
   gum filter --header "$(ui_question "$1")" --placeholder "${2:-Type to narrow the list}" --height 14 --indicator "»" \
     --prompt "» " --width "$(ui_field_width)" --padding "0 0 0 $(ui_margin)" \
@@ -304,22 +380,22 @@ ui_confirm() { # question [yes|no]: the default
     "${args[@]}" "$(ui_question "$1")"
 }
 
-# A framed summary, one argument per line, as wide as the column; colours in a
+# A framed summary, one argument per line, as wide as the column: a line too
+# long for it goes on under itself, past its label (ui_wrap); colours in a
 # line are kept.
 ui_box() { # line...
-  local width margin line rule pad muted
+  local width margin line rule pad muted lines=()
   width=$(ui_frame_width)
   margin=$(ui_margin)
   muted=$(ui_sgr "$UI_MUTED")
-  for line; do
-    (($(ui_width "$line") + 6 <= width)) || width=$(($(ui_width "$line") + 6))
-  done
+  mapfile -t lines < <(printf '%s\n' "$@" | ui_wrap $((width - 6)) label)
   printf -v rule '%*s' $((width - 2)) ''
   rule=${rule// /─}
   {
     printf '%*s%s┌%s┐\e[0m\n' "$margin" '' "$muted" "$rule"
-    for line; do
+    for line in "${lines[@]}"; do
       pad=$((width - 6 - $(ui_width "$line")))
+      ((pad >= 0)) || pad=0
       printf '%*s%s│\e[0m  %s\e[0m%*s  %s│\e[0m\n' "$margin" '' "$muted" "$line" "$pad" '' "$muted"
     done
     printf '%*s%s└%s┘\e[0m\n' "$margin" '' "$muted" "$rule"

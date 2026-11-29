@@ -764,7 +764,7 @@ questions_setup() {
   answers disk=/dev/vda user=ada password=s3cret-pass encrypt=yes disk_passphrase=short
   run answers_from_file
   [ "$status" -ne 0 ]
-  [[ $output == *"encrypt=yes needs a disk_passphrase of at least 8 characters"* ]]
+  [[ $(said "$output") == *"encrypt=yes needs a disk_passphrase of at least 8 characters"* ]]
   answers disk=/dev/vda user=ada password=s3cret-pass encrypt=maybe
   run answers_from_file
   [[ $output == *"encrypt=yes or encrypt=no"* ]]
@@ -821,7 +821,7 @@ questions_setup() {
   answers disk=/dev/sda user=ada password=s3cret-pass
   run answers_from_file
   [ "$status" -ne 0 ]
-  [[ $output == *"names no disk this can install on (disk=/dev/sda)"* ]]
+  [[ $(said "$output") == *"names no disk this can install on (disk=/dev/sda)"* ]]
 }
 
 @test "screens: a password shorter than 8 characters is asked again" {

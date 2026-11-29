@@ -65,17 +65,17 @@ EOF
   [ "${output//$'\r'/}" = 200 ]
 }
 
-@test "header: the wordmark in the middle, then the step, and a rule over the column" {
+@test "header: the wordmark on the first row and in the middle, then the step, and a rule over the column" {
   ui_wordmark() { printf '  *\nNOVA\n'; }
   ui_header Setup 2>"$SCRATCH/header"
   plain <"$SCRATCH/header" >"$SCRATCH/plain"
-  [ "$(sed -n 2p "$SCRATCH/plain")" = "$(printf '%38s  *' '')" ]
-  [ "$(sed -n 3p "$SCRATCH/plain")" = "$(printf '%38sNOVA' '')" ]
-  [ "$(sed -n 6p "$SCRATCH/plain")" = "$(printf '%37sSetup' '')" ]
+  [ "$(sed -n 1p "$SCRATCH/plain")" = "$(printf '%38s  *' '')" ]
+  [ "$(sed -n 2p "$SCRATCH/plain")" = "$(printf '%38sNOVA' '')" ]
+  [ "$(sed -n 5p "$SCRATCH/plain")" = "$(printf '%37sSetup' '')" ]
   # The column: 76 wide on 80 columns, from the third.
-  [ "$(sed -n 7p "$SCRATCH/plain")" = "  $(printf '─%.0s' {1..76})" ]
-  [ "$(sed -n 8p "$SCRATCH/plain")" = '' ]
-  [ "$(wc -l <"$SCRATCH/plain")" = 8 ]
+  [ "$(sed -n 6p "$SCRATCH/plain")" = "  $(printf '─%.0s' {1..76})" ]
+  [ "$(sed -n 7p "$SCRATCH/plain")" = '' ]
+  [ "$(wc -l <"$SCRATCH/plain")" = 7 ]
 }
 
 @test "header: the star in the second colour, the letters in the accent" {
@@ -89,10 +89,10 @@ EOF
   COLUMNS=30
   ui_header Setup 2>"$SCRATCH/header"
   plain <"$SCRATCH/header" >"$SCRATCH/plain"
-  [ "$(sed -n 2p "$SCRATCH/plain")" = "$(printf '%13snova' '')" ]
+  [ "$(sed -n 1p "$SCRATCH/plain")" = "$(printf '%13snova' '')" ]
   [ "$(ui_width "$(cat "$SCRATCH/plain")")" -le 30 ]
   COLUMNS=200 LINES=25 ui_header Setup 2>"$SCRATCH/header"
-  [ "$(plain <"$SCRATCH/header" | sed -n 2p)" = "$(printf '%98snova' '')" ]
+  [ "$(plain <"$SCRATCH/header" | sed -n 1p)" = "$(printf '%98snova' '')" ]
 }
 
 @test "header: the released single file USB writer renders the same screen" {
@@ -111,6 +111,16 @@ EOF
   [ "$(plain <"$SCRATCH/trail")" = "$(printf '%26s√ Keyboard   » Disk   · You' '')" ]
   grep -q $'\e\\[35m√ Keyboard\e\\[0m   \e\\[97m» Disk' "$SCRATCH/trail"
   grep -q $'\e\\[90m· You' "$SCRATCH/trail"
+}
+
+@test "trail: too wide for the column, the steps close up first" {
+  # An install's eight: 87 columns apart, 80 closed up, the widest column.
+  UI_TRAIL="Keyboard Network Disk You Computer Browser Review Install" UI_AT=Install
+  [ "$(ui_trail 84 | plain)" = '  √ Keyboard  √ Network  √ Disk  √ You  √ Computer  √ Browser  √ Review  » Install' ]
+  [ "$(ui_trail 160 | plain)" = "$(printf '%40s' '')√ Keyboard  √ Network  √ Disk  √ You  √ Computer  √ Browser  √ Review  » Install" ]
+  # Seven fit as they are.
+  UI_TRAIL="Keyboard Network Disk You Computer Review Install" UI_AT=Disk
+  [ "$(ui_trail 84 | plain | sed 's/^ *//')" = '√ Keyboard   √ Network   » Disk   · You   · Computer   · Review   · Install' ]
 }
 
 @test "trail: too wide for the column, the step's number; in no step, nothing; at the end, all" {
@@ -142,14 +152,112 @@ EOF
   grep -q -- '--padding 0 0 0 60 ' "$GUM_LOG"
 }
 
+@test "choices: a label too wide for the column is cut to fit, the value and the selection whole" {
+  local long="sdb  61.5 GB  SanDisk Extreme  ·  sdb1  57.3G  exfat  \"Ventoy\"  ·  sdb2  32M  vfat  \"VTOYEFI\""
+  gum() { printf '%s\n' "$@" >"$SCRATCH/args"; }
+  COLUMNS=80 ui_choose Pick "$long" "$long"$'\t'0 $'Short\t1' 'Bare and much too long for the column of a screen of eighty columns, so it is cut'
+  # 76 less the cursor's two, the last three of them the dots.
+  local cut="sdb  61.5 GB  SanDisk Extreme  ·  sdb1  57.3G  exfat  \"Ventoy\"  ·  sdb2..."
+  [ "$(ui_width "$cut")" -eq 74 ]
+  grep -qxF -- "$cut"$'\t'0 "$SCRATCH/args"
+  grep -qxF -- $'Short\t1' "$SCRATCH/args"
+  # A bare option prints itself, whole, whatever is shown.
+  grep -qxF -- $'Bare and much too long for the column of a screen of eighty columns, so...\tBare and much too long for the column of a screen of eighty columns, so it is cut' "$SCRATCH/args"
+  [ "$(grep -A1 -x -- --selected "$SCRATCH/args" | tail -n 1)" = "$cut" ]
+}
+
+@test "text: a paragraph wider than the column wraps inside it, keeping indentation and colours" {
+  COLUMNS=30
+  ui_note 'Nova installs over the network, so it needs a connection first.' 2>"$SCRATCH/note"
+  [ "$(plain <"$SCRATCH/note")" = $'  Nova installs over the\n  network, so it needs a\n  connection first.' ]
+  # Every line in the colour.
+  [ "$(grep -c $'^  \e\\[90m' "$SCRATCH/note")" -eq 3 ]
+  ui_note '  ( 33/412) installing package-33 at last' 2>"$SCRATCH/note"
+  [ "$(plain <"$SCRATCH/note")" = $'    ( 33/412) installing\n    package-33 at last' ]
+  # A word longer than the column is cut; bold goes on onto the next line.
+  ui_title "/var/log/nova-install.log.1.and.more" 2>"$SCRATCH/note"
+  [ "$(plain <"$SCRATCH/note")" = $'  /var/log/nova-install.log.\n  1.and.more' ]
+  grep -q $'^  \e\\[97m\e\\[1m1.and.more' "$SCRATCH/note"
+  # A question goes over lines, as gum shows its header.
+  [ "$(ui_question 'No network. Plug in an Ethernet cable, then Yes.')" = $'No network. Plug in an\nEthernet cable, then Yes.' ]
+}
+
+# The rule the screens keep, at any width: the frame starts on the first row,
+# and everything below the steps is in the column, from its left edge to its
+# right one: text, answers, warnings, boxes, and gum's prompts, fields and
+# lists, which are given the column's margin and the room left in it.
+@test "layout: at every width, everything below the steps keeps to the column" {
+  local cols width margin line left right n=0 call
+  gum() { printf '%s\0' "$@" >"$SCRATCH/gum.$BASHPID.$RANDOM"; }
+  for cols in 40 60 80 84 100 120 160 240; do
+    COLUMNS=$cols LINES=50
+    width=$(ui_frame_width) margin=$(ui_margin)
+    [ "$((margin * 2 + width))" -ge $((cols - 1)) ]
+    [ "$((margin * 2 + width))" -le "$cols" ]
+    {
+      UI_TRAIL="Keyboard Network Disk You Computer Browser Review Install" UI_AT=Disk ui_header Setup
+      ui_note "Without a network, Nova installs from the stick. Chrome, VS Code, Claude Code and Codex need the network, so they come later."
+      ui_answered Name "Ada Lovelace"
+      ui_box $'\e[33mErased       \e[97mnvme0n1  1.0 TB  WD_BLACK SN850X 1000GB with a model name that is long' \
+        "             now holds nvme0n1p3  952.6G  ntfs  \"Windows\"" "" "$(ui_bar 1 4 34)  3.6 GB of 61.5 GB"
+      ui_warn "That is a big disk for a stick. Make sure it is not a backup drive before it is erased."
+      ui_error "nova-install: the install stopped at install-packages.bash:123 (pacstrap -K /mnt base), in the step Packages, in all."
+    } 2>"$SCRATCH/screen"
+    plain <"$SCRATCH/screen" >"$SCRATCH/plain"
+    # The wordmark's first row is the screen's.
+    [ -n "$(sed -n 1p "$SCRATCH/plain" | tr -d ' ')" ]
+    n=0
+    while IFS= read -r line; do
+      n=$((n + 1))
+      [ -n "${line// /}" ] || continue
+      left=${line%%[! ]*}
+      right=$(ui_width "$line")
+      [ "${#left}" -ge "$margin" ] || { echo "$cols columns, line $n starts at ${#left}: $line"; return 1; }
+      [ "$right" -le $((margin + width)) ] || { echo "$cols columns, line $n ends at $right: $line"; return 1; }
+    done <"$SCRATCH/plain"
+    # The rule and the box span the column exactly.
+    [ "$(grep -c "^$(printf '%*s' "$margin" '')─" "$SCRATCH/plain")" -eq 1 ]
+    while IFS= read -r line; do
+      [ "$(ui_width "$line")" -eq $((margin + width)) ]
+    done < <(grep -e '─' -e '│' "$SCRATCH/plain")
+
+    rm -f "$SCRATCH"/gum.*
+    ui_input "Your full name" "Ada" >/dev/null
+    ui_secret "The disk's passphrase" >/dev/null
+    printf 'UTC\n' | ui_filter "Time zone" >/dev/null
+    ui_choose "Which disk? Everything on it will be erased." '' "$(printf 'd%.0s' {1..300})"$'\t'0 >/dev/null
+    ui_confirm "No network. Plug in an Ethernet cable, then Yes; No goes on without one." >/dev/null
+    [ "$(ls "$SCRATCH"/gum.* | wc -l)" -eq 5 ]
+    for call in "$SCRATCH"/gum.*; do
+      mapfile -d '' -t args <"$call"
+      local i kind=${args[0]} cursor=2
+      for i in "${!args[@]}"; do
+        case ${args[i]} in
+          --padding) [ "${args[i + 1]}" = "0 0 0 $margin" ] ;;
+          # The text's width, with the "» " before it.
+          --width) [ $((args[i + 1] + 2)) -eq "$width" ] ;;
+          --header) while IFS= read -r line; do [ "$(ui_width "$line")" -le "$width" ]; done <<<"${args[i + 1]}" ;;
+          # An option, cut to the room beside the cursor (not the delimiter).
+          ?*$'\t'*) [ "$(ui_width "${args[i]%%$'\t'*}")" -eq $((width - cursor)) ] ;;
+        esac
+      done
+      # gum confirm's question is its last argument.
+      if [[ $kind == confirm ]]; then
+        while IFS= read -r line; do [ "$(ui_width "$line")" -le "$width" ]; done <<<"${args[-1]}"
+      fi
+    done
+  done
+}
+
 @test "input and secret: fields as wide as the column, answers on stdout" {
   stub_gum Ada secret
   [ "$(ui_input Name '' 'Your name')" = Ada ]
   [ "$(ui_secret Password)" = secret ]
-  [ "$(grep -c -- '--width 76 --padding 0 0 0 2 ' "$GUM_LOG")" -eq 2 ]
+  # The column less the "» " before the text: 76 - 2.
+  [ "$(grep -c -- '--width 74 --padding 0 0 0 2 ' "$GUM_LOG")" -eq 2 ]
   grep -q -- '^input --password' "$GUM_LOG"
   COLUMNS=25
-  [ "$(ui_field_width Name '' 'Your name')" -eq 21 ]
+  [ "$(ui_field_width Name '' 'Your name')" -eq 19 ]
   COLUMNS=1
   [ "$(ui_field_width Name '' '')" -eq 1 ]
 }
@@ -173,20 +281,29 @@ EOF
   printf 'UTC\nEurope/Rome\n' | ui_filter 'Time zone' >"$SCRATCH/answer"
   [ "$(cat "$SCRATCH/answer")" = Europe/Rome ]
   [ "$(cat "$GUM_LOG.filter")" = $'UTC\nEurope/Rome' ]
-  grep -q -- '--width 76 --padding 0 0 0 2 ' "$GUM_LOG"
+  grep -q -- '--width 74 --padding 0 0 0 2 ' "$GUM_LOG"
 }
 
-@test "box: as wide as the column, or as its longest line, square corners, colours kept" {
+@test "box: as wide as the column, square corners, colours kept" {
   ui_box abcd $'\e[33mxy\e[0m' 2>"$SCRATCH/box"
   [ "$(plain <"$SCRATCH/box" | sed -n 1p)" = "  ┌$(printf '─%.0s' {1..74})┐" ]
   [ "$(plain <"$SCRATCH/box" | sed -n 2p)" = "  │  abcd$(printf '%66s' '')  │" ]
   [ "$(plain <"$SCRATCH/box" | sed -n 3p)" = "  │  xy$(printf '%68s' '')  │" ]
   [ "$(plain <"$SCRATCH/box" | sed -n 4p)" = "  └$(printf '─%.0s' {1..74})┘" ]
   grep -q $'\e\\[33mxy' "$SCRATCH/box"
-  local long
-  printf -v long '%90s' x
-  ui_box "$long" 2>"$SCRATCH/box"
-  [ "$(ui_width "$(plain <"$SCRATCH/box" | sed -n 2p)")" -eq $((2 + 96)) ]
+}
+
+@test "box: a line too long for the column goes on under itself, past its label, in its colours" {
+  ui_box $'\e[90mLayout       \e[37m2 GiB EFI partition, btrfs with snapshots, 31 GiB swap file' \
+    'Time zone    Europe/Rome' 2>"$SCRATCH/box"
+  plain <"$SCRATCH/box" >"$SCRATCH/plain"
+  [ "$(sed -n 2p "$SCRATCH/plain")" = "  │  Layout       2 GiB EFI partition, btrfs with snapshots, 31 GiB swap$(printf '%3s' '')  │" ]
+  [ "$(sed -n 3p "$SCRATCH/plain")" = "  │               file$(printf '%53s' '')  │" ]
+  [ "$(sed -n 4p "$SCRATCH/plain")" = "  │  Time zone    Europe/Rome$(printf '%46s' '')  │" ]
+  # The next line starts in the value's colour, not the label's.
+  grep -q $'             \e\\[90m\e\\[37mfile' "$SCRATCH/box"
+  local line
+  while IFS= read -r line; do [ "$(ui_width "$line")" -eq 78 ]; done <"$SCRATCH/plain"
 }
 
 @test "bar: the part used in the accent, clamped to the whole" {
