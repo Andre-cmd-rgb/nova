@@ -64,7 +64,8 @@
 # --package installs a package built beforehand as the user (Chrome and VS Code,
 # by nova apps install --build), after step 5, so that an update from Settings
 # asks for authentication once. With --packages-only it installs those alone,
-# when only the apps are behind; with --repair, after the repairs. It takes those two apps alone, from files of
+# when only the apps are behind, and as --repair never as a partial upgrade
+# (not_partial); with --repair, after the repairs. It takes those two apps alone, from files of
 # the account that ran pkexec (PKEXEC_UID; not always the one whose password
 # was typed), and installs copies made as they were checked.
 # One that will not go in leaves the release in, and the update goes on to its
@@ -909,7 +910,10 @@ main() {
   if (( only_packages )); then
     (( ${#packages[@]} )) || die "--packages-only needs a --package"
     take_lock
-    read_missing_lists
+    local file
+    local -a names=()
+    for file in "${packages[@]}"; do names+=("$(package_name "$file")"); done
+    not_partial "installing ${names[*]}"
     install_built_packages || return 4
     return
   fi
@@ -1119,24 +1123,31 @@ run_installed() {
 }
 
 # Step 5 on a system already on the newest release (--repair), with the built
-# apps after it. Not while an update is unfinished: that one has to end first,
-# as nova update does.
+# apps after it.
 repair_current() {
+  not_partial "a repair"
+  repair_steps "$noconfirm"
+  install_built_packages || return 4
+}
+
+# What installs from the pinned lists with no release (--repair, and the
+# apps alone, --packages-only) is never a partial upgrade. Not while an
+# update is unfinished: that one has to end first, as nova update does. Nor
+# while the packages are behind their lists: a package from them could bring
+# a library newer than what uses it. The App Center's installs keep the same
+# check (nova-apps-apply), a copy, as the root helpers share no code; those
+# IgnorePkg holds back do not count. The lists a system installed offline
+# lacks are read first.
+not_partial() { # what would go in, in words
   local f behind
   for f in "$MIRRORLIST" "$REPOFILE" "$SYNC_DIR"; do
     [[ ! -e $f.nova-prev && ! -e $f.nova-absent ]] ||
       die "the last update did not finish: nova update finishes it. Nothing was changed."
   done
   read_missing_lists
-  # Nor while the packages are behind their lists: a package from them could
-  # bring a library newer than what uses it, a partial upgrade. The App
-  # Center's installs keep the same check (nova-apps-apply), a copy, as the
-  # root helpers share no code; those IgnorePkg holds back do not count.
-  behind=$(LC_ALL=C pacman -Qu 2>/dev/null | grep -v '\[ignored\]$' | awk '{ print $1 }' | paste -sd' ' || true)
+  behind=$(packages_behind)
   [[ -z $behind ]] ||
-    die "this computer's packages are older than its package lists ($behind), and a repair now would be a partial upgrade: sudo pacman -Su brings them to the release's lists first. Nothing was changed."
-  repair_steps "$noconfirm"
-  install_built_packages || return 4
+    die "this computer's packages are older than its package lists ($behind), and $1 now would be a partial upgrade: sudo pacman -Su brings them to the release's lists first. Nothing was changed."
 }
 
 # pkexec runs this among the services of whoever asked: a terminal's scope,

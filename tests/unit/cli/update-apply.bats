@@ -1044,7 +1044,8 @@ lists_read() {
   chrome=$(built_package google-chrome-141.0.7390.54-1-x86_64.pkg.tar.zst)
   run env PATH="$SCRATCH/bin:$PATH" PKEXEC_UID="$(id -u)" "$SCRATCH/lib/nova-update-apply" --packages-only --package "$chrome"
   [ "$status" -eq 0 ]
-  [[ $(cat "$SCRATCH/calls") =~ ^"pacman -U --needed --noconfirm $NOVA_ROOT/var/tmp/nova-update."[A-Za-z0-9]+"/google-chrome-141.0.7390.54-1-x86_64.pkg.tar.zst"$ ]]
+  [[ $(cat "$SCRATCH/calls") =~ ^"pacman -Qu
+pacman -U --needed --noconfirm $NOVA_ROOT/var/tmp/nova-update."[A-Za-z0-9]+"/google-chrome-141.0.7390.54-1-x86_64.pkg.tar.zst"$ ]]
   [[ $output == *"Installing google-chrome"* ]]
   # The copy goes once it is in.
   [ -z "$(ls "$NOVA_ROOT/var/tmp")" ]
@@ -1058,7 +1059,37 @@ lists_read() {
   chrome=$(built_package google-chrome-141.0-1-x86_64.pkg.tar.lz4)
   run env PATH="$SCRATCH/bin:$PATH" "$SCRATCH/lib/nova-update-apply" --packages-only --package "$chrome"
   [ "$status" -eq 0 ]
-  [ "$(grep -oE '^pacman -[A-Za-z]+' "$SCRATCH/calls" | paste -sd' ')" = "pacman -Sy pacman -U" ]
+  [ "$(grep -oE '^pacman -[A-Za-z]+' "$SCRATCH/calls" | paste -sd' ')" = "pacman -Sy pacman -Qu pacman -U" ]
+}
+
+# Chrome's dependencies come from the pinned lists: with packages behind
+# them, a library newer than what uses it.
+@test "the apps alone go in neither while an update is unfinished nor while packages are behind" {
+  prepare_update
+  lists_read
+  printf '#!/bin/bash
+[[ $1 != -Qqp ]] || exec /usr/bin/pacman "$@"
+echo "${0##*/} $*" >>"$SCRATCH/calls"
+[[ $1 != -Qu || ! -e $SCRATCH/behind ]] || printf "glibc 2.42-1 -> 2.43-1\\nlinux 7.2-1 -> 7.3-1 [ignored]\\n"
+' >"$SCRATCH/bin/pacman"
+  local chrome
+  chrome=$(built_package google-chrome-141.0-1-x86_64.pkg.tar.zst)
+  : >"$SCRATCH/behind"
+  run env PATH="$SCRATCH/bin:$PATH" "$SCRATCH/lib/nova-update-apply" --packages-only --package "$chrome"
+  [ "$status" -eq 1 ]
+  [[ $output == *"this computer's packages are older than its package lists (glibc), and installing google-chrome now would be a partial upgrade"* ]]
+  fails grep -q '^pacman -U' "$SCRATCH/calls"
+  rm "$SCRATCH/behind"
+  put "$REPOFILE.nova-prev" 'old repo'
+  run env PATH="$SCRATCH/bin:$PATH" "$SCRATCH/lib/nova-update-apply" --packages-only --package "$chrome"
+  [ "$status" -eq 1 ]
+  [[ $output == *"the last update did not finish: nova update finishes it. Nothing was changed."* ]]
+  fails grep -q '^pacman -U' "$SCRATCH/calls"
+  [ -z "$(ls "$NOVA_ROOT/var/tmp")" ]
+  rm "$REPOFILE.nova-prev"
+  run env PATH="$SCRATCH/bin:$PATH" "$SCRATCH/lib/nova-update-apply" --packages-only --package "$chrome"
+  [ "$status" -eq 0 ]
+  grep -q '^pacman -U ' "$SCRATCH/calls"
 }
 
 @test "a release goes in with the built packages after it, under one authentication" {

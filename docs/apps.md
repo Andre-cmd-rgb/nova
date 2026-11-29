@@ -45,7 +45,7 @@ An app in more than one place is one app, and installs from Arch first: that is 
 
 - Nova has one updater: [Settings → Updates and `nova update`](updates.md) bring Arch's apps with the release, then Chrome and VS Code, then Flathub's. The App Center installs and removes; it updates nothing.
 - Arch installs go through `pkexec /usr/lib/nova/nova-apps-apply`, which installs or removes one app from Arch's catalog, what its recipe adds and the graphics drivers it needs, never a library or a part of Nova.
-- **Never a partial upgrade.** It installs with `pacman -S --needed`, never `-Sy`, against the release's pinned snapshot; it refuses while packages are behind their lists (update first), after an update that stopped halfway, and while another update or install runs.
+- **Never a partial upgrade.** It installs with `pacman -S --needed`, never `-Sy`, against the release's pinned snapshot; it refuses while packages are behind their lists (update first), after an update that stopped halfway, and while another update or install runs. Chrome and VS Code, built on your computer, go in under the same rule when they go in on their own, without a release.
 
 ## Not yet
 
