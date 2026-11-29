@@ -143,7 +143,10 @@ profile_list() { # file
   local name
   while IFS= read -r name || [[ -n $name ]]; do
     name=${name%%#*}
-    name=${name//[[:space:]]/}
+    # The spaces around it go. One inside is two names on a line, which is
+    # no package's name, and said: taken out, it made one of the two.
+    name=${name#"${name%%[![:space:]]*}"}
+    name=${name%"${name##*[![:space:]]}"}
     [[ -n $name ]] || continue
     if [[ ! $name =~ ^[a-z0-9@_+][a-z0-9@._+-]*$ ]]; then
       echo "nova-hw-packages: ignoring '$name' in $1" >&2

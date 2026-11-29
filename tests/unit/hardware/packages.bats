@@ -181,11 +181,15 @@ p1() {
   model "Laptop 1" laptop-one $'nvidia-open-nova\nfprintd # the reader\n'
   model "Laptop 2" laptop-two $'calf\n'
   every=$("$packages" --every)
-  for kernel in linux-nova linux; do
-    while IFS= read -r p; do
-      grep -qx -- "$p" <<<"$every"
-    done < <("$packages" --profile --kernel "$kernel")
+  for laptop in "Laptop 1" "Laptop 2"; do
+    echo "$laptop" >"$NOVA_DMI_PATH/product_version"
+    for kernel in linux-nova linux; do
+      while IFS= read -r p; do
+        grep -qx -- "$p" <<<"$every"
+      done < <("$packages" --profile --kernel "$kernel")
+    done
   done
+  grep -qx fprintd <<<"$every"
   grep -qx calf <<<"$every"
   [ -z "$(sort <<<"$every" | uniq -d)" ]
 }
@@ -235,11 +239,11 @@ p1() {
 }
 
 @test "--profile: a line that is no package's name is passed over, and said, as the names go to pacman as root" {
-  model "ThinkPad Example" thinkpad-example $'fprintd\n--noconfirm\n.hidden\ncalf\n'
+  model "ThinkPad Example" thinkpad-example $'fprintd\n--noconfirm\n.hidden\ncalf\n  sof-firmware  # spaces around\nlinux nvidia\n'
   run --separate-stderr "$packages" --profile
   [ "$status" -eq 0 ]
-  [ "$output" = "$(lines fprintd calf)" ]
-  [[ $stderr == *"ignoring '--noconfirm'"* && $stderr == *"ignoring '.hidden'"* ]]
+  [ "$output" = "$(lines fprintd calf sof-firmware)" ]
+  [[ $stderr == *"ignoring '--noconfirm'"* && $stderr == *"ignoring '.hidden'"* && $stderr == *"ignoring 'linux nvidia'"* ]]
 }
 
 # The installer, nova update and nova doctor each read a model's list once,
