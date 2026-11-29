@@ -1100,6 +1100,33 @@ sda $((477 * GiB)) false false sata Samsung"
   answer_or() { echo no; }
   progress_rows
   [ "${PROGRESS_ROWS[*]}" = "Preparing the disk Installing the packages Setting up the system Installing the boot loader Finishing" ]
+  # A weight for each, the packages' the sum of their parts'.
+  [ "${#PROGRESS_WEIGHTS[@]}" -eq "${#PROGRESS_ROWS[@]}" ]
+  [ "${PROGRESS_WEIGHTS[1]}" -eq $((15 + 50 + 130 + 260 + 110)) ]
+  # An encrypted disk weighs more, and so do the packages from the internet.
+  offline_repo_ready() { return 1; }
+  ENCRYPT=yes progress_rows
+  [ "${PROGRESS_WEIGHTS[1]}" -gt 10 ]
+  [ "${PROGRESS_PACKAGE_PARTS[1]}" -gt 50 ]
+  [ "${PROGRESS_WEIGHTS[2]}" -eq $((15 + PROGRESS_PACKAGE_PARTS[1] + 130 + 260 + 110)) ]
+}
+
+@test "progress: a part's clock moves the bar up to four fifths of its time, then ever slower, never to the end" {
+  local share last=-1 t
+  progress_by_clock share 0 100
+  [ "$share" -eq 0 ]
+  progress_by_clock share 40 100
+  [ "$share" -eq 400 ]
+  progress_by_clock share 80 100
+  [ "$share" -eq 800 ]
+  for t in 0 10 50 79 80 81 100 150 300 1000 100000; do
+    progress_by_clock share "$t" 100
+    [ "$share" -ge "$last" ] && [ "$share" -lt 980 ]
+    last=$share
+  done
+  [ "$last" -gt 970 ]
+  # A part of no weight at all is no division by zero.
+  progress_by_clock share 5 0
 }
 
 @test "progress: its rows are set once the browser's packages say whether the stick needs the internet" {
@@ -1148,35 +1175,62 @@ sda $((477 * GiB)) false false sata Samsung"
   run cat "$SCRATCH/events"
   [ "${lines[0]}" = $'step\tBoot configuration' ]
   [ "${lines[1]}" = $'info\tA 31 GiB swap file' ]
-  [[ ${lines[2]} == $'took\tBoot configuration\t'[0-9]*.[0-9] ]]
-  [ "${lines[3]}" = $'part\tDownloading\t2' ]
-  [ "${lines[4]}" = $'count\t1\t2\tacl-2.4.0-1-x86_64' ]
-  [ "${lines[5]}" = $'part\tChecking signatures' ]
-  [ "${lines[6]}" = $'part\tInstalling\t2' ]
-  [ "${lines[7]}" = $'count\t1\t2\tacl' ]
-  [ "${lines[8]}" = $'count\t2\t2\tmesa' ]
-  [ "${lines[9]}" = $'part\tRunning hooks' ]
-  [ "${lines[10]}" = $'count\t5\t36\tUpdating linux initcpios' ]
+  [ "${lines[2]}" = $'part\tDownloading\t2' ]
+  [ "${lines[3]}" = $'count\t1\t2\tacl-2.4.0-1-x86_64' ]
+  [ "${lines[4]}" = $'part\tChecking signatures' ]
+  [ "${lines[5]}" = $'part\tInstalling\t2' ]
+  [ "${lines[6]}" = $'count\t1\t2\tacl' ]
+  [ "${lines[7]}" = $'count\t2\t2\tmesa' ]
+  [ "${lines[8]}" = $'part\tRunning hooks' ]
+  [ "${lines[9]}" = $'count\t5\t36\tUpdating linux initcpios' ]
+  [ "${#lines[@]}" -eq 10 ]
 }
 
-@test "progress: the view ticks each part with its time, and shows the one running with its bar" {
-  printf '%s\n' $'step\tPartitioning and formatting' $'took\tPartitioning and formatting\t62.4' \
-    $'step\tPackages, in all' $'part\tInstalling\t712' $'count\t312\t712\tmesa' $'warn\tThe theme did not apply.' >"$SCRATCH/events"
-  timeout 5 bash -c 'source "$1"; set +e; PROGRESS_ROWS=("Preparing the disk" "Installing the packages" Finishing)
+@test "progress: the view shows the part running, one bar for the whole install, its clock, warnings and the log's last lines" {
+  printf '%s\n' 'installing acl...' ':: nova-install step: Boot configuration: 0.0 s' 'installing mesa...' >"$SCRATCH/log"
+  printf '%s\n' $'step\tPartitioning and formatting' $'step\tPackages, in all' $'part\tInstalling\t712' $'count\t312\t712\tmesa' $'warn\tThe theme did not apply.' >"$SCRATCH/events"
+  COLUMNS=100 LINES=40 timeout 5 bash -c 'source "$1"; set +e; LOG=$3
+    PROGRESS_ROWS=("Preparing the disk" "Installing the packages" Finishing) PROGRESS_WEIGHTS=(0 1000 0)
+    PROGRESS_PACKAGE_PARTS=(0 0 0 1000 0)
     PROGRESS_TITLE=("Nova 1.0.3 on a test computer"); UI_TRAIL="Disk Install" UI_AT=Install
-    { cat "$2"; sleep 1.2; printf "end\tok\n"; } | progress_view' _ "$REPO_ROOT/installer/nova-install" "$SCRATCH/events" 2>"$SCRATCH/view" || true
+    { cat "$2"; sleep 1.2; printf "end\tok\n"; } | progress_view' _ "$REPO_ROOT/installer/nova-install" "$SCRATCH/events" "$SCRATCH/log" 2>"$SCRATCH/view" || true
   plain() { sed $'s/\e\\[[0-9;?]*[A-Za-z]//g'; }
   plain <"$SCRATCH/view" >"$SCRATCH/plain"
   grep -q 'Nova 1.0.3 on a test computer' "$SCRATCH/plain"
-  grep -Eq '√ Preparing the disk +1:02' "$SCRATCH/plain"
-  grep -Eq '» Installing the packages +0:0[0-9]' "$SCRATCH/plain"
-  grep -q '█* *Installing 312 of 712' <(sed 's/░/ /g' "$SCRATCH/plain")
-  grep -Eq '· Finishing *$' "$SCRATCH/plain"
+  # 312 of 712 packages unpacked, and that is all the install weighs: 43%.
+  grep -Eq 'Installing the packages +43%' "$SCRATCH/plain"
+  grep -Eq '█+░+' "$SCRATCH/plain"
+  grep -Eq 'Installing 312 of 712  ·  mesa +0:0[0-9]' "$SCRATCH/plain"
   grep -q 'The theme did not apply.' "$SCRATCH/plain"
-  # The last frame, at the end: every part and step ticked.
-  grep -Eq '√ Installing the packages +0:0[0-9]' "$SCRATCH/plain"
-  grep -q '√ Disk   √ Install' "$SCRATCH/plain"
+  # The log's last lines, without the steps' times.
+  grep -q '  installing mesa...' "$SCRATCH/plain"
+  fails grep -q 'nova-install step' "$SCRATCH/plain"
+  # The last frame, at the end: the bar full, and every step ticked.
+  grep -Eq 'Done +100%' "$SCRATCH/plain"
+  grep -Eq '^ *█+ *$' "$SCRATCH/plain"
   grep -Eq 'In all +0:0[0-9]' "$SCRATCH/plain"
+  grep -q '√ Disk   √ Install' "$SCRATCH/plain"
+}
+
+@test "progress: the bar never goes back, and a failed install's stops where it was, in the error colour" {
+  : >"$SCRATCH/log"
+  # The packages counted to 600 of 700, then a smaller count of another part
+  # (the hooks: 1 of 36) weighing less: the bar stays.
+  printf '%s\n' $'step\tPackages, in all' $'part\tInstalling\t700' $'count\t600\t700\tmesa' >"$SCRATCH/events"
+  COLUMNS=100 LINES=40 timeout 5 bash -c 'source "$1"; set +e; LOG=$3
+    PROGRESS_ROWS=("Installing the packages" Finishing) PROGRESS_WEIGHTS=(1000 0)
+    PROGRESS_PACKAGE_PARTS=(0 0 0 1000 0)
+    UI_TRAIL="Disk Install" UI_AT=Install
+    { cat "$2"; sleep 0.5; printf "%s\n" "part	Downloading	700" "count	1	700	acl"; sleep 0.5; printf "end\tfail\n"; } | progress_view' _ "$REPO_ROOT/installer/nova-install" "$SCRATCH/events" "$SCRATCH/log" 2>"$SCRATCH/view" || true
+  plain() { sed $'s/\e\\[[0-9;?]*[A-Za-z]//g'; }
+  plain <"$SCRATCH/view" >"$SCRATCH/plain"
+  # Frame after frame, the bar reads the same or more, up to 85%.
+  run sed -nE 's/^ *(Stopped: )?Installing the packages +([0-9]+)%.*/\2/p' "$SCRATCH/plain"
+  [ "$(sort -n <<<"$output")" = "$output" ]
+  [ "${lines[-1]}" = 85 ]
+  grep -Eq 'Stopped: Installing the packages +85%' "$SCRATCH/plain"
+  # In the error colour.
+  grep -q $'\e\\[31m█' "$SCRATCH/view"
 }
 
 @test "progress: a failed install's view, then the log's last lines and where the whole log is" {
