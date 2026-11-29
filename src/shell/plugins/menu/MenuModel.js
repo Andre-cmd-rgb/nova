@@ -231,7 +231,7 @@ function pathOf(catalog, item) {
 // -------------------------------------------------------------------- search
 
 // A name with . _ and - as spaces, as an item's haystack has it, so that
-// "power-saver" finds Power Saver.
+// power-profiles-daemon's name for a mode finds the mode by its words.
 function spaced(value) {
   return String(value).replace(/[._-]+/g, " ")
 }
@@ -262,7 +262,7 @@ function bare(text) {
 function rank(item, wanted, terms, depth, throughMenus) {
   const label = bare(item.label).toLowerCase()
   // The search as typed and with . _ - as spaces, against the label as it is
-  // and so spaced: "power-saver" is Power Saver's own name, "wi-fi" Wi-Fi's.
+  // and so spaced: a mode by its daemon's name is as good as its label, "wi-fi" Wi-Fi.
   const forms = Array.from(new Set([wanted, spaced(wanted)]))
   const labels = [label, spaced(label)]
   const inLabel = test => forms.some(form => labels.some(text => test(text, form)))
