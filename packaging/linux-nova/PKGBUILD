@@ -1,7 +1,7 @@
 # Maintainer: Andre-cmd-rgb <https://github.com/Andre-cmd-rgb/nova>
 #
-# Derived from the Arch Linux `linux` package (7.2.11.arch1-1, packaging commit
-# 0c178d550ec6392265d3a443333229823634bd08) by Jan Alexander Steffens (heftig) and the
+# Derived from the Arch Linux `linux` package (7.3.6.arch1-2, packaging commit
+# 20c6d386a067862dd293062ac4d7086fe2310969) by Jan Alexander Steffens (heftig) and the
 # Arch Linux kernel team, which is licensed 0BSD. The kernel itself is GPL-2.0-only.
 #
 # What differs from Arch's package (docs/packaging.md has the reasoning):
@@ -15,7 +15,7 @@
 # that the BORE patch still applies (see "Updating the kernel" in docs/packaging.md).
 
 pkgbase=linux-nova
-pkgver=7.2.11.arch1
+pkgver=7.3.6.arch1
 pkgrel=1
 pkgdesc='Nova Linux'
 url='https://github.com/Andre-cmd-rgb/nova'
@@ -55,17 +55,17 @@ _srcname=linux-${pkgver%.*}
 _srctag=v${pkgver%.*}-${pkgver##*.}
 _archlinux=https://github.com/archlinux/linux
 
-# BORE 7.0.0, "stable" series. firelzrd names the patch after the first kernel of the
-# series it targets (7.2-rc1); it applies to all of 7.2.x. Pinned to the commit that
+# BORE 7.0.0, "stable" series. firelzrd names the patch after the kernel of the series
+# it was made on (7.3-rc2); it applies to all of 7.3.x. Pinned to the commit that
 # promoted 7.0.0 to stable, so the URL can never change content under us.
 _bore_commit=1e2f57ad74e8b8b1d315c03b7abd8d74e40448b4
-_bore_patch=0001-linux7.2-rc1-bore-7.0.0.patch
+_bore_patch=0001-linux7.3-rc2-bore-7.0.0.patch
 
 source=(
   https://cdn.kernel.org/pub/linux/kernel/v${pkgver%%.*}.x/${_srcname}.tar.{xz,sign}
   $_archlinux/releases/download/$_srctag/linux-$_srctag.patch.zst{,.sig}
   config.$CARCH
-  bore-7.0.0-linux7.2.patch::https://raw.githubusercontent.com/firelzrd/bore-scheduler/$_bore_commit/patches/stable/$_bore_patch
+  bore-7.0.0-linux7.3.patch::https://raw.githubusercontent.com/firelzrd/bore-scheduler/$_bore_commit/patches/stable/$_bore_patch
   nova-config.sh
 )
 validpgpkeys=(
@@ -73,12 +73,12 @@ validpgpkeys=(
   647F28654894E3BD457199BE38DBBDC86092693E  # Greg Kroah-Hartman
   83BC8889351B5DEBBB68416EB8AC08600F108CDF  # Jan Alexander Steffens (heftig)
 )
-b2sums=('36a455379876a3f452dce7347211ac34ddfda9a445b0b8c0ee92664429a8ea85d2f1a101126b6d748545aaf18e3534f8db53d6110952f3d5487d029ff0f9a800'
+b2sums=('78da05b71d4fb975d759e7e9f74917531fc06b0740cdf9eab69b1d7b838d6a0cc19a087a629bb41eb4ae77f9ca745cd309e4d90911e4b74347016a059b3fac02'
         'SKIP'
-        '06f49715b71884a0cbad51ab4b526c1516926cb2429e7a6e485aa48ebf277811dec391ae2264501245654275a84af1df3780bf8bf8df755cf47670d6c9397703'
+        '5ca895061b555f0561546525f1ab213fe27c1ba7e6a0bbe0f4c6bc7b135db707bd8162d47d107bf2ec862a09b34f970a3b151c6267540d3b20366e102e3421e7'
         'SKIP'
-        '58babcf7bed396598de1a7c010292aebb56b2c726f9d8d28344049646d5ed814489db0e22a4e62718e5e6dcc94c581858c17b235e88dc3263fa78934d2a84104'
-        '99a35a06bb9a02ed4ebb481397d3c9abf1f18beb784bb8ff1eead8e053cb83709b6e3d950241e5d638fef835c4f0bb004f0729bfb61aea85e2d6fc762d4ff92a'
+        '717e22962ab421d31fed9e50f9c82e58dc749a76823fb540b8e4830b467aa8d38ace5121105d70d6c6ef317551bcf7b796cdc15e6c896df9d62225c320b77262'
+        'cdff5790d6698313cf3e007257a13fd575b3e5c0d6a9661a69ccb66908b5aada4c1e18afecdea38fdf4ff0d0a0b00d9c42fac44443be43170f41ea332bbcbe8e'
         'e33d14105116509c62761d866342067fe2196dfa9a4d55d912fb6dc49b49321752787137d57cfb732f37fa920705a0ab41aaf767098749da7f15dd9319c786d1')
 
 export KBUILD_BUILD_HOST=archlinux

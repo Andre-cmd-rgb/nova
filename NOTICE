@@ -62,9 +62,9 @@ The [nova] package repository also carries programs of other projects, each buil
 folder under packaging/ (Nova's own are packaging/nova and packaging/nova-keyring):
 
 - Linux (https://kernel.org, GPL-2.0-only), by packaging/linux-nova, after Arch Linux's
-  packaging of it (0BSD), with Arch's patch for the release, linux-v7.2.11-arch1.patch.zst
+  packaging of it (0BSD), with Arch's patch for the release, linux-v7.3.6-arch1.patch.zst
   (https://github.com/archlinux/linux), the BORE scheduler's patch,
-  bore-7.0.0-linux7.2.patch (https://github.com/firelzrd/bore-scheduler, GPL-2.0), and
+  bore-7.0.0-linux7.3.patch (https://github.com/firelzrd/bore-scheduler, GPL-2.0), and
   Nova's changes to Arch's configuration (packaging/linux-nova/nova-config.sh).
 - NVIDIA's open GPU kernel modules (https://github.com/NVIDIA/open-gpu-kernel-modules,
   MIT and GPL-2.0-only), unmodified, built from Arch's nvidia-open-dkms sources for
