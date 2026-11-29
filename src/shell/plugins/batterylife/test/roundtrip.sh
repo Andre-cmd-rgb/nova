@@ -27,6 +27,39 @@ export BATTERYLIFE_POWER_SUPPLY_DIR="$FIXTURE/power_supply"
 # UPower's settings, none at first: its own defaults then, 2 % kept back.
 export BATTERYLIFE_UPOWER_DIR="$FIXTURE/upower"
 DAYS="$XDG_STATE_HOME/nova-batterylife/days"
+STATE="$XDG_STATE_HOME/nova-batterylife"
+
+# The start the computer is in, and when it began (the kernel's btime), and
+# a journal of the starts before it: the machine's own are never read. The
+# journal stub answers from $FIXTURE/journal: boots.json for --list-boots,
+# and for a start <id>, pid1.<id> where its system part can be read and
+# how.<id> for the last shutdown or sleep message it holds.
+export BATTERYLIFE_BOOT_ID="$FIXTURE/boot_id" BATTERYLIFE_PROC_STAT="$FIXTURE/stat"
+printf 'now\n' >"$BATTERYLIFE_BOOT_ID"
+printf 'btime %s\n' "$(date +%s)" >"$BATTERYLIFE_PROC_STAT"
+mkdir -p -- "$FIXTURE/bin" "$FIXTURE/journal"
+cat >"$FIXTURE/bin/journalctl" <<'STUB'
+#!/bin/bash
+dir=${0%/bin/journalctl}/journal boot='' what=end
+echo "$*" >>"${dir%/journal}/journal-calls"
+while (($#)); do
+  case $1 in
+  --list-boots) what=boots ;;
+  -b) boot=$2; shift ;;
+  _PID=1) what=pid1 ;;
+  --output-fields=MESSAGE_ID) what=how ;;
+  esac
+  shift
+done
+case $what in
+boots) cat -- "$dir/boots.json" 2>/dev/null ;;
+pid1) cat -- "$dir/pid1.$boot" 2>/dev/null ;;
+how) cat -- "$dir/how.$boot" 2>/dev/null ;;
+esac
+exit 0
+STUB
+chmod +x "$FIXTURE/bin/journalctl"
+export PATH="$FIXTURE/bin:$PATH"
 
 pass=0
 fail=0
@@ -68,6 +101,9 @@ battery() {
   printf '%s\n' "$power" >"$dir/power_now"
   printf '%s\n' "$((energy * 100 / full))" >"$dir/capacity"
   printf '551\n' >"$dir/cycle_count"
+  printf 'Maker\n' >"$dir/manufacturer"
+  printf 'Pack 1\n' >"$dir/model_name"
+  printf '%s\n' "${SERIAL:-2895}" >"$dir/serial_number"
 }
 
 no_battery() { rm -rf -- "$BATTERYLIFE_POWER_SUPPLY_DIR"; }
@@ -196,6 +232,202 @@ ok "and time says nothing" "" "$($CLI time)"
 ok "but a full charge still has its figure" "true" \
   "$($CLI json | jq -r '.now.atRateSeconds > 13000')"
 
+echo "== where the battery runs out =="
+# A new record, as on a new install: its first sample has nothing before
+# its start to judge a start by, and leaves the journal alone.
+reset_history
+rm -f -- "$STATE/start" "$FIXTURE/journal-calls"
+battery Discharging 35590000 18981000
+$CLI sample >/dev/null
+ok "a new record's first sample reads no journal" "0" "$(cat -- "$FIXTURE/journal-calls" 2>/dev/null | wc -l)"
+# The P1's of 29 November: on battery from full, its gauge at 11 % (10.28 of
+# 90.33 Wh) when the journal stops, with no shutdown and no sleep; the next
+# start, with the charger in, reads 0.27 Wh. Its start began ten minutes
+# before its first sample, at 34.66 W in.
+NOW=$(date +%s)
+ID="Maker Pack_1 2895 90090000"
+# The start before (b1) and this one (b2); <how> is b1's last shutdown or
+# sleep message, "" for none.
+starts() { # end start how [readable]
+  local end=$1 start=$2
+  rm -rf -- "$FIXTURE/journal" "$STATE/deaths.tsv" "$STATE/empty"
+  mkdir -p -- "$FIXTURE/journal" "$STATE"
+  printf '[{"boot_id":"b0","first_entry":%s,"last_entry":%s},{"boot_id":"b1","first_entry":%s,"last_entry":%s},{"boot_id":"b2","first_entry":%s,"last_entry":%s}]\n' \
+    "$(((end - 90000) * 1000000))" "$(((end - 86400) * 1000000))" "$(((end - 30000) * 1000000))" \
+    "$((end * 1000000))" "$((start * 1000000))" "$((NOW * 1000000))" >"$FIXTURE/journal/boots.json"
+  [[ ${4:-yes} == no ]] || printf 'x systemd[1]: Started.\n' >"$FIXTURE/journal/pid1.b1"
+  [[ -z $3 ]] || printf '%s\n' "$3" >"$FIXTURE/journal/how.b1"
+  printf 'btime %s\n' "$start" >"$BATTERYLIFE_PROC_STAT"
+  printf 'b2\n' >"$BATTERYLIFE_BOOT_ID"
+  printf 'b1\t%s\n' "${5:-$ID}" >"$STATE/start"
+}
+# The run before: a reading a minute to the last one at <ago> seconds before
+# now, falling to <energy> of 90.33 Wh at 16 W, on battery or as <state>.
+run_to() { # ago energy [state]
+  local i
+  reset_history
+  for i in $(seq 30 -1 0); do row $(($1 + i * 60)) "${3:-D}" $(($2 + i * 267000)) 16000000 90330000; done
+  sort_history
+}
+learned() { cat -- "$STATE/empty" 2>/dev/null | awk -F'\t' -v key="$1" '$1 == key { print $2 }'; }
+woke=8811e6df2a8e40f58a94cea26f8ebf14
+
+# One start after the run: its first sample, as the battery reads then.
+# <start> is when it began, seconds before now.
+after() { # state energy power start how [readable] [battery-id]
+  starts $((NOW - 9876)) $((NOW - $4)) "$5" "${6:-yes}" "${7:-$ID}"
+  battery "$1" "$2" "$3" 91120000
+  $CLI sample >/dev/null
+}
+
+run_to 9900 10280000
+after Charging 270000 34658000 600 $woke
+ok "it ran out: the gauge's reading at its last sample is kept" "11.38" "$(cut -f2 "$STATE/deaths.tsv")"
+ok "  with the battery's energy, size and maker, model, serial and design" \
+  "10280000 90330000 $ID" "$(cut -f3- "$STATE/deaths.tsv" | tr '\t' ' ')"
+ok "  dated when the journal stopped" "$((NOW - 9876))" "$(cut -f1 "$STATE/deaths.tsv")"
+ok "nova battery empty: what Nova counts as empty" "11.38" "$($CLI empty)"
+ok "  and it hibernates at 2 % of what is above it" "13.15 1" "$(learned hibernate) $(learned runs)"
+ok "  for Settings" '{"percent":11.38,"runs":1,"hibernate":13.15}' "$($CLI empty --json)"
+ok "the run that ran out ends at 0 %" "0" "$($CLI json | jq '.sessions[0].endPct')"
+ok "  and a full charge is what it gave, to where it ran out" "true" \
+  "$($CLI json | jq '.sessions[0] | (.fullSeconds - 90330000 * (1 - 0.1138) / (.wh * 1000000 / .awake)) | fabs < 60')"
+ok "the next sample learns nothing more" "1" "$($CLI sample --force >/dev/null; wc -l <"$STATE/deaths.tsv")"
+contains "health says it" "at 11% on its gauge, where it ran out (1 time)" "$($CLI health)"
+
+run_to 9900 10280000
+after Charging 5500000 34658000 600 $woke
+ok "charged for the ten minutes since the start: counted back, it was empty" "11.38" "$($CLI empty)"
+run_to 9900 10280000
+after Charging 270000 34658000 600 98268866d1d54a499c4e98921d93bc40
+ok "a shutdown at the end of the start before: nothing learned" "" "$($CLI empty)"
+run_to 9900 10280000
+after Charging 270000 34658000 600 6bbd95ee977941e497c48be27c254128
+ok "a sleep at its end (drained asleep, or a crash in it): nothing" "" "$($CLI empty)"
+run_to 9900 10280000
+after Charging 270000 34658000 600 "" no
+ok "a journal whose system part it cannot read: nothing" "" "$($CLI empty)"
+run_to 10500 10280000
+after Charging 270000 34658000 600 $woke
+ok "the record stopped minutes before the journal: nothing" "" "$($CLI empty)"
+run_to 9900 10280000
+after Charging 10400000 34658000 20 $woke
+ok "a crash, the charge where it was: nothing" "" "$($CLI empty)"
+run_to 9900 10280000
+after Charging 5400000 34658000 20 $woke
+ok "  nor where the gauge set itself right, at rest, to what was left (6 %)" "" "$($CLI empty)"
+run_to 9900 10280000
+after Discharging 1400000 16000000 600 $woke
+ok "a start on battery, counted back to it: 4 Wh then, more than an empty one's" "" "$($CLI empty)"
+run_to $((5 * 86400)) 10280000
+starts $((NOW - 5 * 86400 + 24)) $((NOW - 600)) $woke
+battery Charging 270000 34658000 91120000
+$CLI sample >/dev/null
+ok "off for five days after a crash: drained off, nothing" "" "$($CLI empty)"
+run_to 9900 10280000 C
+after Charging 270000 34658000 600 $woke
+ok "plugged in at the end: nothing" "" "$($CLI empty)"
+run_to 9900 30000000
+after Charging 270000 34658000 600 $woke
+ok "at 33 %: not the battery running out" "" "$($CLI empty)"
+run_to 9900 10280000
+after Charging 270000 34658000 600 $woke yes "Maker Pack_1 1111 90090000"
+ok "another battery in it since: nothing" "" "$($CLI empty)"
+run_to 9900 10280000
+starts $((NOW - 9876)) $((NOW - 600)) $woke
+printf 'now\n' >"$BATTERYLIFE_BOOT_ID"
+rm -f -- "$STATE/start"
+battery Charging 270000 34658000 91120000
+$CLI sample >/dev/null
+ok "Battery Life's first start looks back over this battery's record" "11.38" "$($CLI empty)"
+run_to 9900 10280000
+starts $((NOW - 9876)) $((NOW - 600)) $woke
+printf 'now\n' >"$BATTERYLIFE_BOOT_ID"
+rm -f -- "$STATE/start"
+row 20000 D 30000000 16000000 62000000
+sort_history
+battery Charging 270000 34658000 91120000
+$CLI sample >/dev/null
+ok "  as far back as it is this battery's" "11.38" "$($CLI empty)"
+# An 87 Wh battery ran out (b0), was charged and ran (b1), and was shut
+# down; the battery in it now is another, of a size near enough (91 Wh)
+# that only where its record began tells them apart.
+reset_history
+for i in $(seq 30 -1 0); do row $((20030 + i * 60)) D $((7000000 + i * 200000)) 16000000 87000000; done
+for i in $(seq 0 5 50); do row $((18990 - i * 60)) C $((200000 + i * 500000)) 30000000 87000000; done
+sort_history
+rm -rf -- "$FIXTURE/journal" "$STATE/deaths.tsv" "$STATE/empty" "$STATE/start"
+mkdir -p -- "$FIXTURE/journal"
+printf '[{"boot_id":"b0","first_entry":%s,"last_entry":%s},{"boot_id":"b1","first_entry":%s,"last_entry":%s},{"boot_id":"b2","first_entry":%s,"last_entry":%s}]\n' \
+  "$(((NOW - 30000) * 1000000))" "$(((NOW - 20000) * 1000000))" "$(((NOW - 19000) * 1000000))" \
+  "$(((NOW - 5000) * 1000000))" "$(((NOW - 600) * 1000000))" "$((NOW * 1000000))" >"$FIXTURE/journal/boots.json"
+printf 'x\n' >"$FIXTURE/journal/pid1.b0"
+printf 'x\n' >"$FIXTURE/journal/pid1.b1"
+printf '%s\n' $woke >"$FIXTURE/journal/how.b0"
+printf '98268866d1d54a499c4e98921d93bc40\n' >"$FIXTURE/journal/how.b1"
+printf 'btime %s\n' "$((NOW - 600))" >"$BATTERYLIFE_PROC_STAT"
+printf 'now\n' >"$BATTERYLIFE_BOOT_ID"
+SERIAL=1111 battery Charging 30000000 34658000 91120000
+$CLI sample >/dev/null
+ok "  where another battery ran out before this one went in: nothing" "" "$($CLI empty)"
+
+# Five runs that ran out, of this battery, and others that do not count.
+printf '%s\n' "1	10.00	9000000	90000000	$ID" "2	40.00	36000000	90000000	$ID" \
+  "3	11.00	9900000	90000000	Other 1" "4	11.00	9900000	72000000	$ID" \
+  "5	11.00	9900000	90000000	$ID" "6	12.00	10800000	90000000	$ID" \
+  "7	11.50	10350000	90000000	$ID" "8	13.00	11700000	90000000	$ID" \
+  "9	24.00	21600000	90000000	$ID" >"$STATE/deaths.tsv"
+starts_again() { printf 'b%s\n' "$RANDOM" >"$BATTERYLIFE_BOOT_ID"; printf 'b1\t%s\n' "$ID" >"$STATE/start"; }
+battery Discharging 45000000 16000000 90000000
+starts_again
+$CLI sample --force >/dev/null
+ok "the median of this battery's last five, none above 25 %" "12.00 5" "$(learned empty) $(learned runs)"
+ok "  hibernating above the highest within 5 points of it" "14.00" "$(learned hibernate)"
+printf '[UPower]\nCriticalPowerAction=Ignore\n' >"$BATTERYLIFE_UPOWER_DIR/UPower.conf.d/50-local.conf"
+starts_again
+$CLI sample --force >/dev/null
+ok "UPower's critical action Ignore: Nova does none either" "12.00 " "$(learned empty) $(learned hibernate)"
+rm -f -- "$BATTERYLIFE_UPOWER_DIR/UPower.conf.d/50-local.conf"
+battery Discharging 36000000 16000000 72000000
+$CLI sample --force >/dev/null
+ok "a gauge that relearned its size: the runs of its old size go" "11.00 1" "$(learned empty) $(learned runs)"
+battery Discharging 45000000 16000000 90000000
+$CLI sample --force >/dev/null
+ok "  and back, back" "12.00" "$(learned empty)"
+SERIAL=1111 battery Discharging 45000000 16000000 90000000
+starts_again
+$CLI sample --force >/dev/null
+ok "another battery put in: nothing learned of it" "" "$($CLI empty)"
+ok "  the empty point is gone from the file" "" "$(learned empty)"
+battery Discharging 45000000 16000000 90000000
+starts_again
+$CLI sample --force >/dev/null
+ok "  and this one's back with it" "12.00" "$(learned empty)"
+ok "forget empty: this battery's runs go" "Forgot where this battery runs out." "$($CLI forget empty)"
+ok "  another's stay" "Other 1" "$(cut -f5 "$STATE/deaths.tsv")"
+ok "  and the gauge's zero is empty again" "" "$($CLI empty)"
+ok "  for Settings too" '{"percent":0,"runs":0,"hibernate":0}' "$($CLI empty --json)"
+
+echo "== the charge and the time left, to where it runs out =="
+# As the time left above: 20 W, half of 74.48 Wh, 6703 s to empty, with
+# this battery seen to run out at 10 % and Nova to hibernate at 11.8 %.
+reset_history
+for i in $(seq 10 -1 0); do row $((i * 180)) D $((37240000 + i * 1000000)); done
+sort_history
+battery Discharging 37240000 20000000
+printf 'battery\t%s\nfull\t74480000\nempty\t10.00\nruns\t1\nhibernate\t11.80\n' "$ID" >"$STATE/empty"
+ok "the charge shown runs from there: 50 % of the gauge is 44 %" "44 50" \
+  "$($CLI json | jq -r '"\(.now.percent) \(.now.gaugePercent)"')"
+ok "  as status says" "44%" "$($CLI status | awk 'NR == 1 { print $1 }')"
+ok "the time left is to where Nova hibernates" "true" "$(near 5121 "$(left)")"
+read -r kind seconds < <($CLI time)
+ok "  as time says" "left true" "$kind $(near "$(left)" "$seconds")"
+printf 'battery\t%s\nfull\t74480000\nempty\t10.00\nruns\t1\n' "$ID" >"$STATE/empty"
+ok "  and with no hibernate (UPower's Ignore), to where it runs out" "true" "$(near 5363 "$(left)")"
+battery Discharging 7000000 20000000
+ok "below it, 0 %, and no time left" "0 0" "$($CLI json | jq -r '"\(.now.percent) \(.now.timeLeft)"')"
+rm -f -- "$STATE/empty"
+
 echo "== near the end, the gauge's readings decide =="
 # Half an hour of 1 Wh each 180 s (20 W by the energy steps) while the gauge
 # reads 15 W, ending at 10 % and at 50 %. To UPower's 2 %, 1.49 Wh less.
@@ -323,6 +555,11 @@ ok "  their size together" "68000000" "$(cut -f5 <<<"$row")"
 ok "  the draw of the one being emptied" "9000000" "$(cut -f6 <<<"$row")"
 ok "  discharging, as one is" "D" "$(cut -f2 <<<"$row")"
 ok "  the charge of the two" "74" "$(cut -f3 <<<"$row")"
+# On the scale from where they run out, from their energy as UPower has it,
+# to the hundredth (73.53 %), as the bar rounds it: not from the 74 rounded.
+printf 'empty\t11.18\nhibernate\t12.96\n' >"$STATE/empty"
+ok "  shown from where the two run out" "70 74" "$($CLI json | jq -r '"\(.now.percent) \(.now.gaugePercent)"')"
+rm -f -- "$STATE/empty"
 contains "each one's cycles" "551 and 120" "$($CLI health)"
 contains "  and their design size" "of 138.1 Wh design" "$($CLI health)"
 printf 'Charging\n' >"$dir/status"
@@ -376,8 +613,14 @@ ok "history past the horizon is dropped" "1" \
 $CLI forget 2001-01-02 >/dev/null
 ok "a named day can be forgotten" "1" \
   "$([[ -e $DAYS/2001-01-02.tsv ]] && echo 0 || echo 1)"
+printf '1	11.00	9900000	90000000	x
+' >"$STATE/deaths.tsv"
+printf 'empty	11.00
+' >"$STATE/empty"
 $CLI forget all >/dev/null
 ok "and so can all of it" "0" "$(cat "$DAYS"/*.tsv 2>/dev/null | wc -l)"
+ok "  where the battery runs out with it" "gone" \
+  "$([[ -e $STATE/deaths.tsv || -e $STATE/empty ]] && echo kept || echo gone)"
 
 echo "== json stays json with nothing in it =="
 ok "an empty history still parses" "0" "$($CLI json >/dev/null 2>&1; echo $?)"

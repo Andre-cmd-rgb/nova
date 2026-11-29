@@ -124,6 +124,7 @@ nova battery status [--short]     charge, draw, and time left
 nova battery time                 the time left, or to full, in seconds
 nova battery sessions [n]         past discharge runs and what they cost
 nova battery health               capacity, wear, and cycle count
+nova battery empty [--json]       where this battery really runs out
 nova battery json [--days n]      everything its page draws
 
 nova battery open [--week]        show it in Settings, under Battery
@@ -132,6 +133,7 @@ nova battery import [--days n]    seed history from UPower's own log
 nova battery config [key]         show settings
 nova battery set <key> <value>    change one
 nova battery forget <date|all>    delete recorded history
+nova battery forget empty         forget where this battery runs out
 
 nova battery indicator on|off     show or hide the bar entry
 nova battery live on|off          the draw as the battery reads it, every
@@ -192,12 +194,62 @@ battery: UPower acts at `PercentageAction` (2 % unless set otherwise), or with
 `UsePercentageForPolicy=false` once `TimeAction` seconds are left, and that
 much is kept out of the figure. It is read from `/etc/UPower/UPower.conf` and
 `UPower.conf.d/` as UPower reads them; a `CriticalPowerAction` of `Ignore`
-keeps nothing back.
+keeps nothing back. Where the battery has been seen to run out before its
+gauge's zero, it is to where Nova hibernates instead (below).
 
 `GAP_SECONDS` is the one worth understanding. It is how the plugin tells a
 suspend from a sample it simply missed. Too low and a busy moment that
 delayed a sample looks like time the machine was off; too high and a short
 nap counts as runtime. Five minutes is five missed samples.
+
+## Where the battery runs out
+
+A gauge counts the charge down from what it thinks a full battery holds, and
+a worn or third-party battery's can be a tenth out. A ThinkPad P1's "90 Wh"
+pack gave 80 Wh and went off while the bar still showed 11 %, below which
+UPower's hibernate at its own 2 % never came: the power just went, and what
+was open was lost.
+
+So the first sample of each start looks at how the start before it ended,
+and learns where the battery ran out while the computer ran. It counts as
+that when all of these hold, each ruling out another way a computer stops:
+
+| Evidence | Rules out |
+|---|---|
+| the journal of the start before ends with no shutdown and no sleep, and its system part can be read | a shutdown or a reboot; a battery drained in sleep, which says nothing of where it runs out awake |
+| the record's last reading was discharging, at 25 % or less, within five minutes (`GAP_SECONDS`) of the journal's end | a crash plugged in; the record stopping a while before the computer did |
+| the first reading of the new start, counted back to the start (less what a charger put in), is 3 % or less and 3 points or more below that last reading | a crash or a power button held down: the charge stays where it was, and near the end the gauge sets itself right at rest to what was really left (the P1's read 12 % at a shutdown and 2 % seven minutes later, 13 % at a crash and 6 % after it, 0 % after each time it ran out) |
+| the drop is more than half a watt over the time off | a crash and days switched off, which drain a battery on their own |
+| the same batteries before and after (maker, model, serial, design size) | a battery swapped while the computer was off |
+
+The gauge's reading at the last sample is kept in
+`~/.local/state/nova-batterylife/deaths.tsv`. What Nova counts as empty is
+the median of the battery's last five, so one odd one moves it little; none
+above 25 % counts, so a bogus one cannot make 40 % the new empty. Only the
+battery in now counts, and only while its size by the gauge is within 5 % of
+what it was then: a gauge that relearns its size is right again. On its
+first start Battery Life looks back over the battery's whole record, so a
+battery that ran out before it was installed is learned at once.
+
+The result is `~/.local/state/nova-batterylife/empty`, which `nova battery`
+reads its figures on:
+
+- **The charge shown runs from there**: the point learned is 0 %, a full
+  battery 100 %. The record keeps the gauge's own readings.
+- **The time left is to where Nova hibernates**: UPower's `PercentageAction`
+  (2 %) of what is above the point, or, where one of the recent runs ran out
+  higher (a load spike cuts off sooner), a point above that one, at most five
+  above the median. A `CriticalPowerAction` of `Ignore` keeps back only the
+  point itself.
+- **A full charge** in the runs list lasts to where it runs out.
+- `nova battery empty` prints the point, and `nova battery forget empty`
+  forgets it.
+
+```
+$ nova battery health
+...
+Empty      at 11% on its gauge, where it ran out (2 times); Nova counts that as 0%
+```
 
 ## Live draw
 
@@ -221,8 +273,10 @@ epoch  state  percent  energy_uWh  full_uWh  power_uW
 ```
 
 Charge, draw and capacity. Nothing about what the machine was doing at the
-time, and nothing that leaves the machine. `nova battery forget all` deletes
-the lot.
+time, and nothing that leaves the machine. Beside it, `deaths.tsv` (when the
+battery ran out, the gauge's percent, energy and size then, and the battery),
+`empty` (what is learned from it) and `start` (the start the last sample was
+of). `nova battery forget all` deletes the lot.
 
 ## Charging
 
@@ -242,12 +296,14 @@ level glyph rather than a bolt, because no current is flowing.
 bash test/roundtrip.sh
 ```
 
-67 checks against a fake battery and a written history, in a temporary tree —
-the real machine is never touched. That is what makes the awkward cases
+131 checks against a fake battery, a written history and a stand-in
+journal, in a temporary tree — the real machine is never touched. That is what makes the awkward cases
 testable: a battery cannot be asked to be at 3% and charging on demand, and a
-suspend cannot be arranged to order. Covered: energy- and charge-reporting
-batteries, device batteries being skipped, the sampling floor, run detection
-across a suspend and across a charge, the charging path, retention, settings
+suspend cannot be arranged to order, nor a battery to run out. Covered:
+energy- and charge-reporting batteries, device batteries being skipped, the
+sampling floor, run detection across a suspend and across a charge, the
+charging path, a battery running out and each way of stopping that is not
+one, the point learned from several and its bounds, retention, settings
 validation, and an empty history still producing valid JSON.
 
 ## Turning it off
