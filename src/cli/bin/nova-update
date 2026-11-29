@@ -890,9 +890,11 @@ settings_update() {
 }
 
 # A message ended as a sentence: with its own full stop, which most of
-# nova-update-apply's already have, or with one added.
+# nova-update-apply's already have, or with one added; trailing space
+# trimmed. The rule of UpdatesModel.js's sentence(), which Settings uses.
 sentence() {
-  if [[ $1 =~ [.!?]$ ]]; then printf '%s' "$1"; else printf '%s.' "$1"; fi
+  local text=${1%"${1##*[![:space:]]}"}
+  if [[ $text == *[.!?] || $text == *… ]]; then printf '%s' "$text"; else printf '%s.' "$text"; fi
 }
 
 # For a window that may be closed by now: what is left to do. Nova installed

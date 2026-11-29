@@ -1060,6 +1060,14 @@ STUB
   grep -q '^systemd-run --scope --quiet --collect --expand-environment=no --slice=system.slice --description=Nova update -- .*nova-update-apply --in-scope --repair --noconfirm$' "$SCRATCH/calls"
   rm "$SCRATCH/calls"
   in_users_services
+  local chrome
+  chrome=$(built_package google-chrome-141.0-1-x86_64.pkg.tar.zst)
+  run env PATH="$SCRATCH/bin:$PATH" "$SCRATCH/lib/nova-update-apply" --packages-only --package "$chrome"
+  [ "$status" -eq 0 ]
+  grep -q "^systemd-run .* -- .*nova-update-apply --in-scope --packages-only --package $chrome\$" "$SCRATCH/calls"
+  grep -q '^pacman -U --needed --noconfirm ' "$SCRATCH/calls"
+  rm "$SCRATCH/calls"
+  in_users_services
   PATH="$SCRATCH/bin:$PATH" run check_boot_alone 0
   [ "$status" -eq 0 ]
   fails grep -q '^systemd-run' "$SCRATCH/calls"

@@ -271,7 +271,7 @@ update() { "$REPO_ROOT/src/cli/bin/nova-update" --release-file "$SCRATCH/release
   [ "$output" = "available 1.0.0-beta.3" ]
   # Stopped before nova itself went in, or with a newer release out, or with
   # no network (no cached answer, GitHub out of reach): unfinished.
-  rm "$SCRATCH/bin/pgrep"
+  stub pgrep 'exit 1'
   echo 1.0.0beta.1 >"$PKGVER"
   run "$REPO_ROOT/src/cli/bin/nova-update" --check
   [ "$output" = "unfinished 1.0.0-beta.2" ]
@@ -988,4 +988,15 @@ OUT
   run "$REPO_ROOT/src/cli/bin/nova-update-run"
   [ "$status" -eq 0 ]
   fails grep -q systemd-run "$CALLS"
+}
+
+@test "a reason is ended as a sentence as Settings ends it: trailing space trimmed, its own stop kept" {
+  # shellcheck source=/dev/null
+  source "$REPO_ROOT/src/cli/bin/nova-update"
+  [ "$(sentence "nothing was changed")" = "nothing was changed." ]
+  [ "$(sentence "Nothing was changed.")" = "Nothing was changed." ]
+  [ "$(sentence "Do not restart!  ")" = "Do not restart!" ]
+  [ "$(sentence "is it in?")" = "is it in?" ]
+  [ "$(sentence "and so on…")" = "and so on…" ]
+  [ "$(sentence "two words "$'\n')" = "two words." ]
 }

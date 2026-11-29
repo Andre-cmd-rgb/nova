@@ -160,6 +160,14 @@ teardown() { teardown_scratch; }
   NOVA_UPDATE_APPLY=$SCRATCH/update-apply run "$APPLY" built /var/cache/nova/google-chrome.pkg.tar.zst
   [ "$status" -eq 0 ]
   [ "$(cat "$CALLS")" = "apply --packages-only --package /var/cache/nova/google-chrome.pkg.tar.zst" ]
+  # After an update that stopped halfway: refused here, with this one's
+  # status, as an install is.
+  : >"$CALLS"
+  touch "$NOVA_ROOT/etc/pacman.d/nova-mirrorlist.nova-prev"
+  NOVA_UPDATE_APPLY=$SCRATCH/update-apply run "$APPLY" built /var/cache/nova/google-chrome.pkg.tar.zst
+  [ "$status" -eq 3 ]
+  [[ $output == *"the last update did not finish"* ]]
+  [ ! -s "$CALLS" ]
 }
 
 @test "arguments that are not a package's name" {

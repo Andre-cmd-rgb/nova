@@ -92,12 +92,6 @@ mkdir -p "$ROOT/run"
 exec {lock}>"$ROOT/run/nova-update.lock"
 flock -n "$lock" || die "Nova is installing an update or another app; try again once it is done" 75
 
-if [[ $action == built ]]; then
-  # Under the lock nova-update-apply takes too: it is let go first.
-  exec {lock}>&-
-  exec "$UPDATE_APPLY" --packages-only --package "$target"
-fi
-
 # An update that stopped before its end leaves the pins of the release it was
 # for beside copies of the ones before it.
 unfinished() {
@@ -108,6 +102,15 @@ unfinished() {
   [[ ! -e $REPOFILE.nova-boot-unchecked ]] || return 0
   return 1
 }
+
+if [[ $action == built ]]; then
+  # Refused with this one's status and words, as an install is: then the
+  # same check again, and the rest, in nova-update-apply.
+  ! unfinished || die "the last update did not finish: Settings, Updates finishes it, and then the app can be installed" 3
+  # Under the lock nova-update-apply takes too: it is let go first.
+  exec {lock}>&-
+  exec "$UPDATE_APPLY" --packages-only --package "$target"
+fi
 
 # Whether Arch's catalog lists the package as an app: what this installs.
 an_app() { # package

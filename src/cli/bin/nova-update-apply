@@ -7,7 +7,12 @@
 # The privileged half of `nova update`. One pkexec call runs all of it, so there is a
 # single authentication prompt and nothing privileged is left to the unprivileged side.
 #
-#   0. room enough on / and on the boot partition, or nothing begins
+#  -1. its arguments checked, then out of the user's own services into a scope
+#      of the system's (own_scope), where a logout does not kill it; from
+#      then on a closed terminal stops nothing (pacman's transactions run in
+#      a session of their own, transaction)
+#   0. room enough on / and on the boot partition, and on battery with no
+#      charger, charge enough (check_power), or nothing begins
 #   1. snapper pre-snapshot, taken first so rolling back to it restores the old
 #      mirror and repository files together with the old packages
 #   2. write /etc/pacman.d/nova-mirrorlist (Arch Linux Archive snapshot) and
@@ -871,10 +876,10 @@ close_snapshot() { # why
 # unfinished, whatever this try did, the network gone after the restart
 # that followed a power cut, say.
 pacman_failed() {
-  resume_reload
   if (( ${in_transaction:-0} )) && [[ $(installed_list) != "$installed_before" ]]; then
     stopped_partway
   fi
+  resume_reload
   if (( ${retrying:-0} )); then
     close_snapshot "pacman failed"
     die "pacman could not finish the update to $tag, which stays unfinished: what pacman said is why. Do not restart yet, and update again once that is fixed"
@@ -1183,13 +1188,15 @@ learned_empty() {
   echo "$value"
 }
 
-# Whether an update has not finished: the copies of what was there before it.
+# Whether an update has not finished: the copies of what was there before
+# it, or the mark that its boot entries did not check out (nova-apps-apply's
+# unfinished, the App Center's copy of this).
 update_unfinished() {
   local f
   for f in "$MIRRORLIST" "$REPOFILE" "$SYNC_DIR"; do
     [[ ! -e $f.nova-prev && ! -e $f.nova-absent ]] || return 0
   done
-  return 1
+  [[ -e $BOOT_UNCHECKED ]]
 }
 
 # A battery that runs out in the middle of pacman's transaction leaves the
@@ -1551,7 +1558,7 @@ not_partial() { # what would go in, in words
   read_missing_lists
   behind=$(packages_behind)
   [[ -z $behind ]] ||
-    die "this computer's packages are older than its package lists ($behind), and $1 now would be a partial upgrade: sudo pacman -Su brings them to the release's lists first. Nothing was changed."
+    die "this computer's packages are older than its package lists ($behind), and $1 now would be a partial upgrade: bring them to their lists first, with sudo pacman -Su in a terminal. Nothing was changed."
 }
 
 # pkexec runs this among the services of whoever asked: a terminal's scope,
