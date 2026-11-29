@@ -1158,18 +1158,16 @@ battery_left() {
   echo "$percent"
 }
 
-# On a charger: one of the computer's power supplies that is no battery (the
-# mains adapter, a USB-C port's) is online. One weaker than what the
-# computer draws still leaves it discharging, slower: enough for an update,
-# and a charger is all the advice below could ask for.
+# On a charger, by systemd's answer, as logind's for a shut lid and the
+# lid handler's (nova-system-lid-close): any of the computer's supplies that
+# is no battery online, the mains adapter or a USB-C port's. One weaker than
+# what the computer draws still leaves it discharging, slower: enough for an
+# update, and a charger is all the advice below could ask for. NOVA_AC_POWER,
+# a test seam, is the systemd-ac-power to ask; a test without it is on no
+# charger.
 on_charger() {
-  local supply type online
-  for supply in "$ROOT"/sys/class/power_supply/*/; do
-    type=$(cat -- "${supply}type" 2> /dev/null) || continue
-    online=$(cat -- "${supply}online" 2> /dev/null) || continue
-    [[ $type == Battery || $online != 1 ]] || return 0
-  done
-  return 1
+  [[ -z $ROOT || -n ${NOVA_AC_POWER:-} ]] || return 1
+  "${NOVA_AC_POWER:-systemd-ac-power}" 2> /dev/null
 }
 
 # Where this battery really runs out, on its gauge, as Battery Life learns it

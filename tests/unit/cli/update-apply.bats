@@ -493,6 +493,13 @@ STUB
   [ ! -e "$MIRRORLIST" ]
 }
 
+# systemd-ac-power's answer: its exit status, 0 on a charger.
+charger() { # status
+  export NOVA_AC_POWER=$SCRATCH/bin/systemd-ac-power
+  printf '#!/bin/bash\nexit %s\n' "$1" >"$NOVA_AC_POWER"
+  chmod +x "$NOVA_AC_POWER"
+}
+
 # UPower's display device, as upower -i prints it: its state and charge.
 battery() { # state percentage
   export NOVA_UPOWER=$SCRATCH/bin/upower
@@ -590,15 +597,13 @@ battery_learned() { # gauge percent
   run run_update
   [ "$status" -eq 1 ]
   [[ $output == *"the battery is at 10%"* ]]
-  # A USB-C charger weaker than the draw: still discharging, and online.
+  # A USB-C charger weaker than the draw: still discharging, and plugged in
+  # by systemd's answer, as logind's.
   battery discharging 5%
-  put "$NOVA_ROOT/sys/class/power_supply/BAT0/type" Battery
-  put "$NOVA_ROOT/sys/class/power_supply/BAT0/online" 1
-  put "$NOVA_ROOT/sys/class/power_supply/ucsi-source-psy-USBC000:001/type" USB
-  put "$NOVA_ROOT/sys/class/power_supply/ucsi-source-psy-USBC000:001/online" 0
+  charger 1
   run run_update
   [ "$status" -eq 1 ]
-  put "$NOVA_ROOT/sys/class/power_supply/ucsi-source-psy-USBC000:001/online" 1
+  charger 0
   run run_update
   [ "$status" -eq 0 ]
   [[ $output == *"Nova is now on v1.1.0."* ]]
