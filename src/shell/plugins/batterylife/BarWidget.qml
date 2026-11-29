@@ -152,7 +152,11 @@ Panel {
     var value = Number(setting("warnPercent", 15))
     return isFinite(value) ? Math.max(0, Math.min(50, Math.round(value))) : 15
   }
-  readonly property bool low: discharging && percent > 0 && percent <= warnPercent
+  // UPower's charge (Charge's) at 0% is a reading: on a battery that runs
+  // out before its gauge's zero, Nova shows 0% for the last stretch before
+  // it hibernates, the most urgent of all. Only the record's 0 can be no
+  // reading at all.
+  readonly property bool low: discharging && (deviceReady || percent > 0) && percent <= warnPercent
 
   // The bar draws its open-panel mark at 55% of the slot unless the module
   // says otherwise, which on a padded glyph-plus-text slot lands under the
