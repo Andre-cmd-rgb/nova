@@ -19,16 +19,19 @@
 # DISTRIBUTOR_DEBUGINFO_AVAILABLE and CRASH_REPORTER (its crash handler,
 # CRASH_HANDLER, stays on, as in Arch's build); and no debug package.
 #
-# pkgrel is Arch's, then Nova's revision: 1.1 is Arch's 0.3.2-1 built
-# against the snapshot's Qt. pacman takes a package from the first repository
-# that has it, and [nova] comes first in pacman.conf, so this is the one
+# pkgrel here is Arch's, then Nova's revision (1.1: revision 1 of Arch's
+# 0.3.2-1). The release workflow writes Arch's pkgrel from the snapshot and
+# puts the snapshot's Qt before the revision: 1.601200101 is revision 1
+# built against Qt 6.12.1. So a build against another Qt is another
+# version, and pacman installs it together with that Qt, on an update and on
+# a move back alike. pacman takes a package from the first repository that
+# has it, and [nova] comes first in pacman.conf, so this is the one
 # installed; being newer than Arch's build of the same pkgrel, it replaces
-# Arch's on a system that had it, as an ordinary update. The release workflow
-# writes Arch's pkgrel from the snapshot, and builds this only while pkgver
-# is the snapshot's: a newer Quickshell in Arch is released as Arch's until
-# this PKGBUILD is moved onto it (docs/packaging.md has how). CI's check
-# builds it too, against the Qt it tests with, when Arch's fails its own
-# check (quickshell --private-check-compat).
+# Arch's on a system that had it, as an ordinary update. The release builds
+# this only while pkgver is the snapshot's: a newer Quickshell in Arch is
+# released as Arch's until this PKGBUILD is moved onto it (docs/packaging.md
+# has how). CI's check builds it too, against the Qt it tests with, when
+# Arch's fails its own check (quickshell --private-check-compat).
 
 pkgname=quickshell
 pkgver=0.3.2

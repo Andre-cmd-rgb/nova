@@ -266,7 +266,19 @@ jobs:
             echo "::warning::Arch's Quickshell is $arch and packaging/quickshell is for $ours: this release has Arch's, as Arch built it, until the PKGBUILD is moved onto it (docs/packaging.md)"
             exit 0
           fi
-          sed -i "s/^pkgrel=[0-9]*\./pkgrel=${arch##*-}./" packaging/quickshell/PKGBUILD
+          # pkgrel: Arch's, a dot, then the snapshot's Qt and Nova's revision
+          # (Qt 6.12.1, revision 1: 1.601200101), so a build against another
+          # Qt is another version and pacman installs it with that Qt, on an
+          # update and on a move back alike.
+          qt=$(pacman -Si qt6-base | sed -n 's/^Version *: //p')
+          rev=$(sed -n 's/^pkgrel=[0-9]*\.//p' packaging/quickshell/PKGBUILD)
+          if [[ ! $rev =~ ^[0-9]{1,2}$ || ! ${qt%-*} =~ ^([0-9]+)\.([0-9]{1,3})\.([0-9]{1,3})$ ]]; then
+            echo "::error::cannot write Quickshell's pkgrel from Qt $qt and revision $rev"
+            exit 1
+          fi
+          printf -v rel '%s.%d%03d%03d%02d' "${arch##*-}" \
+            "$((10#${BASH_REMATCH[1]}))" "$((10#${BASH_REMATCH[2]}))" "$((10#${BASH_REMATCH[3]}))" "$((10#$rev))"
+          sed -i "s/^pkgrel=.*/pkgrel=$rel/" packaging/quickshell/PKGBUILD
           tools/build-package packaging/quickshell out/pkgs
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
