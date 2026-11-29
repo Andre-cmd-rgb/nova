@@ -16,3 +16,20 @@ Type=oneshot
 ExecStartPre=-/usr/bin/udevadm settle --timeout=20
 ExecStart=/usr/lib/nova/nova-battery-limit-apply restore
 TimeoutStartSec=30s
+
+# It reads the limit in /var/lib/nova and writes the battery's files in /sys,
+# and udevadm talks to udev on its socket in /run: nothing else, so the rest
+# of the system is read-only to it, the homes and the network out of reach.
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateNetwork=yes
+NoNewPrivileges=yes
+RestrictAddressFamilies=AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+ProtectHostname=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
