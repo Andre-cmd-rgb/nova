@@ -1,8 +1,9 @@
 # Maintainer tools: release pinning, the signed repository, the keyring, the ISO,
 # the site, the shell's plugin index and the offscreen check of its windows,
 # the checks of X11 games and of direct scanout in a nested Hyprland (each with
-# its C half), and the three Python ones that make committed files (the
-# wordmark, the emoji list, the background in the documentation's pictures).
+# its C half), of frames drawn straight and of a window's close there, and the
+# three Python ones that make committed files (the wordmark, the emoji list,
+# the background in the documentation's pictures).
 # They run in CI, when the package is built or by hand, never on an installed
 # system, so nothing here is installed; shellcheck reads the shell ones.
 
