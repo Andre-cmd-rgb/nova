@@ -63,17 +63,23 @@ BorderSurface {
   // icon shows.
   function pictureSource(value) {
     const name = Notes.iconName(value)
-    if (name !== "") return iconSource(name)
+    if (name !== "") return Quickshell.iconPath(name, true)
     const picture = Notes.sentPicture(value)
     return picture.startsWith("/") ? Util.fileUrl(picture) : picture
   }
 
-  // An icon by its name, from the theme; `check`, so that a name it lacks
-  // gives nothing rather than Qt's missing-image picture.
+  // An icon by its name, from the theme, also one sent through the icon
+  // provider (image://icon/<name>); `check`, so that a name it lacks gives
+  // nothing rather than the missing-image picture. A file is read as one,
+  // and another picture Quickshell holds is shown as it is.
   function iconSource(icon) {
     const name = String(icon || "")
-    const url = name === "" || /^(file|image):\/\//.test(name)
-    return url ? name : name.startsWith("/") ? Util.fileUrl(name) : Quickshell.iconPath(name, true)
+    const themed = Notes.iconName(name)
+    if (themed !== "") return Quickshell.iconPath(themed, true)
+    const file = Notes.localFile(name)
+    if (file !== "") return Util.fileUrl(file)
+    if (name.startsWith("image://")) return Notes.sentPicture(name)
+    return name === "" ? "" : Quickshell.iconPath(name, true)
   }
 
   onTickingChanged: ticking ? countdown.go() : countdown.hold()

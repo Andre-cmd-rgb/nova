@@ -346,6 +346,9 @@ function sentPicture(value) {
   var path = localFile(value)
   if (path !== "") return path
   var text = String(value || "")
+  // An icon's name, or none, through the icon provider: not a picture sent,
+  // but one to look up (iconName).
+  if (text.startsWith("image://icon/")) return ""
   return text.startsWith("image://") ? text : ""
 }
 
