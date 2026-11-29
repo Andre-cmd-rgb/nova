@@ -120,7 +120,8 @@ BOOT_UNCHECKED=$REPOFILE.nova-boot-unchecked
 BEGAN=$REPOFILE.nova-began
 # The room an update needs on / (check_space says why), in MiB.
 ROOT_NEED_MIB=4096
-# Below this charge, on battery, an update does not begin (check_power).
+# Below this charge, as the bar shows it, on battery with no charger, an
+# update does not begin (check_power).
 BATTERY_NEED_PERCENT=20
 
 die() {
@@ -1133,32 +1134,86 @@ check_space() { # esp, or nothing
   fi
 }
 
-# The charge of this computer's batteries, in percent, while they run it:
-# UPower's display device, every battery of the computer's own as one, as
-# the bar shows them. Fails while it is plugged in (charging, full, or held
-# at its charge limit), and where there is no battery or no UPower to ask.
-# NOVA_UPOWER, a test seam, is the upower to ask.
+# The charge of this computer's batteries, on the gauge, in percent, while
+# they run it: UPower's display device, every battery of the computer's own
+# as one, as the bar shows them, discharging (pending-discharge too: two
+# batteries changing over, or just unplugged). Fails while it is charging,
+# full or held at its charge limit, and where there is no battery, or no
+# UPower to ask within five seconds. NOVA_UPOWER, a test seam, is the upower
+# to ask.
 battery_left() {
   local info state percent
   [[ -z $ROOT || -n ${NOVA_UPOWER:-} ]] || return 1
-  info=$(LC_ALL=C "${NOVA_UPOWER:-upower}" -i /org/freedesktop/UPower/devices/DisplayDevice 2> /dev/null) || return 1
+  info=$(LC_ALL=C timeout 5 "${NOVA_UPOWER:-upower}" -i /org/freedesktop/UPower/devices/DisplayDevice 2> /dev/null) || return 1
   state=$(awk '$1 == "state:" { print $2; exit }' <<< "$info")
-  percent=$(awk '$1 == "percentage:" { sub(/%$/, "", $2); print int($2); exit }' <<< "$info")
-  [[ ($state == discharging || $state == empty) && $percent =~ ^[0-9]+$ ]] || return 1
+  percent=$(awk '$1 == "percentage:" { sub(/%$/, "", $2); print $2; exit }' <<< "$info")
+  [[ ($state == discharging || $state == pending-discharge || $state == empty) && $percent =~ ^[0-9]+([.][0-9]+)?$ ]] || return 1
   echo "$percent"
 }
 
-# A battery that runs flat in the middle of pacman's transaction leaves the
-# release half in, without the hooks that make its kernel's boot image:
-# what nova update can finish afterwards, but a computer that may not start
-# meanwhile. An update takes some minutes and a few percent; and a laptop's
-# gauge can be off by as much (the P1 Gen 4i's has died near 10% shown). So on
-# battery below BATTERY_NEED_PERCENT it does not begin.
+# On a charger: one of the computer's power supplies that is no battery (the
+# mains adapter, a USB-C port's) is online. One weaker than what the
+# computer draws still leaves it discharging, slower: enough for an update,
+# and a charger is all the advice below could ask for.
+on_charger() {
+  local supply type online
+  for supply in "$ROOT"/sys/class/power_supply/*/; do
+    type=$(cat -- "${supply}type" 2> /dev/null) || continue
+    online=$(cat -- "${supply}online" 2> /dev/null) || continue
+    [[ $type == Battery || $online != 1 ]] || return 0
+  done
+  return 1
+}
+
+# Where this battery really runs out, on its gauge, as Battery Life learns it
+# (src/shell/plugins/batterylife: the "empty" line of
+# ~/.local/state/nova-batterylife/empty), which the bar's charge starts
+# from; nothing where nothing is learned. A file of the user's who asked
+# (PKEXEC_UID): read only when it is a plain file of theirs, its point
+# within what Battery Life writes (above 0, 25 at most), and used only to
+# raise what counts as low, never to lower it.
+learned_empty() {
+  local home file value
+  [[ ${PKEXEC_UID:-} =~ ^[0-9]+$ ]] || return 0
+  home=$(getent passwd "$PKEXEC_UID" | cut -d: -f6) && [[ $home == /* ]] || return 0
+  file=$ROOT$home/.local/state/nova-batterylife/empty
+  [[ -f $file && ! -L $file && $(stat -c %u -- "$file" 2> /dev/null) == "$PKEXEC_UID" ]] || return 0
+  value=$(timeout 2 head -c 4096 -- "$file" 2> /dev/null | awk -F'\t' '$1 == "empty" { print $2; exit }') || return 0
+  [[ $value =~ ^[0-9]+([.][0-9]+)?$ ]] && awk -v e="$value" 'BEGIN { exit !(e > 0 && e <= 25) }' || return 0
+  echo "$value"
+}
+
+# Whether an update has not finished: the copies of what was there before it.
+update_unfinished() {
+  local f
+  for f in "$MIRRORLIST" "$REPOFILE" "$SYNC_DIR"; do
+    [[ ! -e $f.nova-prev && ! -e $f.nova-absent ]] || return 0
+  done
+  return 1
+}
+
+# A battery that runs out in the middle of pacman's transaction leaves the
+# release half in, without the hooks that make its kernel's boot image: what
+# nova update can finish afterwards, but a computer that may not start
+# meanwhile. An update takes some minutes and a few percent. So on battery,
+# with no charger, below BATTERY_NEED_PERCENT of the charge the bar shows
+# (from where the battery really runs out, once Battery Life has learned it:
+# the P1 Gen 4i's dies near 11% on its gauge), it does not begin. One that
+# did not finish is finished all the same: stopping leaves it half done.
 check_power() {
-  local left
-  left=$(battery_left) || return 0
-  ((left < BATTERY_NEED_PERCENT)) || return 0
-  die "the battery is at $left%, too low for an update, which a flat battery would leave half done: plug the computer in, and update then. Nothing was changed."
+  local gauge shown
+  on_charger && return 0
+  gauge=$(battery_left) || return 0
+  shown=$(awk -v g="$gauge" -v e="$(learned_empty)" 'BEGIN {
+    s = (e > 0) ? (g - e) / (100 - e) * 100 : g
+    if (s < 0) s = 0
+    printf "%d\n", s + 0.5 }')
+  ((shown < BATTERY_NEED_PERCENT)) || return 0
+  if update_unfinished; then
+    warn "the battery is at $shown%: low, but an update that did not finish is finished all the same, as stopping leaves it half done; plug in a charger if there is one"
+    return 0
+  fi
+  die "the battery is at $shown%, too low to begin an update, which a battery that runs out would leave half done: plug in a charger, any will do, and update then. Nothing was changed."
 }
 
 # --- main -------------------------------------------------------------------------
@@ -1491,11 +1546,8 @@ repair_current() {
 # IgnorePkg holds back do not count. The lists a system installed offline
 # lacks are read first.
 not_partial() { # what would go in, in words
-  local f behind
-  for f in "$MIRRORLIST" "$REPOFILE" "$SYNC_DIR"; do
-    [[ ! -e $f.nova-prev && ! -e $f.nova-absent ]] ||
-      die "the last update did not finish: nova update finishes it. Nothing was changed."
-  done
+  local behind
+  ! update_unfinished || die "the last update did not finish: nova update finishes it. Nothing was changed."
   read_missing_lists
   behind=$(packages_behind)
   [[ -z $behind ]] ||

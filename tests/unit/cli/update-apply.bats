@@ -512,7 +512,7 @@ STUB
   printf '#!/bin/bash\necho "snapper $*" >>"$SCRATCH/calls"\necho 7\n' >"$SCRATCH/bin/snapper"
   run run_update
   [ "$status" -eq 1 ]
-  [[ $output == *"the battery is at 12%, too low for an update, which a flat battery would leave half done: plug the computer in, and update then. Nothing was changed."* ]]
+  [[ $output == *"the battery is at 12%, too low to begin an update, which a battery that runs out would leave half done: plug in a charger, any will do, and update then. Nothing was changed."* ]]
   [ ! -e "$SCRATCH/calls" ]
   [ "$(cat "$MIRRORLIST")" = 'old mirror' ]
   [ ! -e "$MIRRORLIST.nova-prev" ]
@@ -535,12 +535,82 @@ STUB
   [ "$status" -eq 0 ]
 }
 
+# Battery Life's learned point, as it writes it, in the home of the user
+# who asked, under the scratch root.
+battery_learned() { # gauge percent
+  local home
+  home=$(getent passwd "$(id -u)" | cut -d: -f6)
+  put "$NOVA_ROOT$home/.local/state/nova-batterylife/empty" "$(printf 'battery\tBAT0\nfull\t80000000\nempty\t%s\nruns\t2\nhibernate\t13\n' "$1")"
+  echo "$NOVA_ROOT$home/.local/state/nova-batterylife/empty"
+}
+
+@test "the charge that counts is the bar's, from where the battery really runs out, which only raises the bar" {
+  prepare_update
+  local file
+  file=$(battery_learned 11)
+  battery discharging 25%
+  # (25 - 11) / 89: 16% shown.
+  PKEXEC_UID=$(id -u) run run_update
+  [ "$status" -eq 1 ]
+  [[ $output == *"the battery is at 16%, too low to begin an update"* ]]
+  battery discharging 30%
+  PKEXEC_UID=$(id -u) run run_update
+  [ "$status" -eq 0 ]
+  # A point Battery Life never writes, or a file not plainly the user's, is
+  # not read: the gauge's own then, at 25%.
+  battery discharging 25%
+  battery_learned 40 >/dev/null
+  PKEXEC_UID=$(id -u) run run_update
+  [ "$status" -eq 0 ]
+  mv "$file" "$file.real"
+  printf 'empty\t11\n' >"$SCRATCH/elsewhere"
+  ln -s "$SCRATCH/elsewhere" "$file"
+  PKEXEC_UID=$(id -u) run run_update
+  [ "$status" -eq 0 ]
+}
+
+@test "pending-discharge counts as on battery; a charger, however weak, as plugged in" {
+  prepare_update
+  battery pending-discharge 10%
+  run run_update
+  [ "$status" -eq 1 ]
+  [[ $output == *"the battery is at 10%"* ]]
+  # A USB-C charger weaker than the draw: still discharging, and online.
+  battery discharging 5%
+  put "$NOVA_ROOT/sys/class/power_supply/BAT0/type" Battery
+  put "$NOVA_ROOT/sys/class/power_supply/BAT0/online" 1
+  put "$NOVA_ROOT/sys/class/power_supply/ucsi-source-psy-USBC000:001/type" USB
+  put "$NOVA_ROOT/sys/class/power_supply/ucsi-source-psy-USBC000:001/online" 0
+  run run_update
+  [ "$status" -eq 1 ]
+  put "$NOVA_ROOT/sys/class/power_supply/ucsi-source-psy-USBC000:001/online" 1
+  run run_update
+  [ "$status" -eq 0 ]
+  [[ $output == *"Nova is now on v1.1.0."* ]]
+}
+
+@test "an update that did not finish is finished on a low battery, which is said" {
+  prepare_update
+  installed_old
+  put "$MIRRORLIST.nova-prev" 'older mirror'
+  battery discharging 4%
+  run run_update
+  [ "$status" -eq 0 ]
+  [[ $output == *"the battery is at 4%: low, but an update that did not finish is finished all the same"* ]]
+  [[ $output == *"Nova is now on v1.1.0."* ]]
+}
+
 @test "a repair and the apps alone go in on battery, low or not: they are no release" {
   prepare_update
   lists_read
   battery discharging 3%
   run env PATH="$SCRATCH/bin:$PATH" "$SCRATCH/lib/nova-update-apply" --repair --noconfirm
   [ "$status" -eq 0 ]
+  local chrome
+  chrome=$(built_package google-chrome-141.0-1-x86_64.pkg.tar.zst)
+  run env PATH="$SCRATCH/bin:$PATH" "$SCRATCH/lib/nova-update-apply" --packages-only --package "$chrome"
+  [ "$status" -eq 0 ]
+  grep -q '^pacman -U --needed --noconfirm ' "$SCRATCH/calls"
 }
 
 @test "a boot partition without room for its images once more stops it too" {
