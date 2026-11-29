@@ -24,17 +24,21 @@ WANTED=(
   HZ_1000=y
   HZ=1000
 
-  # Full preemption, selectable at boot (preempt=none|voluntary|full). Arch already
-  # builds with this too.
+  # Full preemption, changeable at boot. On x86, which has lazy preemption, the boot
+  # switch takes only preempt=full or preempt=lazy: none and voluntary are gone from
+  # it and from the Kconfig choice (7.2 already, 7.3 too). Arch already builds with
+  # this.
   PREEMPT=y
   PREEMPT_DYNAMIC=y
 )
 
 # Options that must end up off for the ones above to hold (they live in the same
-# Kconfig choice groups).
+# Kconfig choice groups). PREEMPT_LAZY is the one other preemption model x86 can
+# be built with; PREEMPT_NONE and PREEMPT_VOLUNTARY can no longer be chosen there,
+# and stay listed in case a Kconfig change brings them back.
 UNWANTED=(
   HZ_100 HZ_250 HZ_300
-  PREEMPT_NONE PREEMPT_VOLUNTARY
+  PREEMPT_NONE PREEMPT_VOLUNTARY PREEMPT_LAZY
 )
 
 die() { printf 'nova-config: %s\n' "$*" >&2; exit 1; }
