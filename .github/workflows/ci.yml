@@ -33,7 +33,8 @@ jobs:
     container:
       image: archlinux:base-devel@sha256:949ecb1661609ab7e8f6854ba03efd62792e7a796313738e94b040c095c20d91
       options: --cap-add=SYS_NICE # Arch's sway carries cap_sys_nice, and exec fails without it
-    timeout-minutes: 30
+    # Some 15 minutes; up to 10 more on a run that builds Quickshell for a new Qt.
+    timeout-minutes: 40
     steps:
       - name: Tools
         run: |
@@ -55,6 +56,40 @@ jobs:
 
       - name: Hand the checkout to the build user
         run: chown -R builder:builder "$GITHUB_WORKSPACE"
+
+      # Quickshell uses Qt's private API and must be built against the Qt it
+      # runs with. Arch rebuilds it some days after a Qt update, and until
+      # then it warns at every start, which fails every QML test below. Its
+      # own check says when; then Nova's (packaging/quickshell) is built
+      # against this Qt and put in its place, as each release builds it
+      # against its snapshot's. The build is kept until one of the packages
+      # it links or the PKGBUILD changes.
+      - name: Quickshell for this Qt
+        id: quickshell
+        run: |
+          if quickshell --private-check-compat; then
+            echo build=no >>"$GITHUB_OUTPUT"
+          else
+            # shellcheck disable=SC2016 # the inner shell's own
+            mapfile -t links < <(bash -c 'source "$1" && printf "%s\n" "${depends[@]}"' _ packaging/quickshell/PKGBUILD | grep -v '\.so$')
+            printf 'build=yes\nlinks=%s\n' "$(pacman -Q "${links[@]}" | sha256sum | cut -c1-16)" >>"$GITHUB_OUTPUT"
+          fi
+      - id: quickshell-built
+        if: steps.quickshell.outputs.build == 'yes'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: out/quickshell
+          key: quickshell-${{ steps.quickshell.outputs.links }}-${{ hashFiles('packaging/quickshell/**', 'tools/build-package') }}
+      - name: Build Quickshell for this Qt
+        if: steps.quickshell.outputs.build == 'yes' && steps.quickshell-built.outputs.cache-hit != 'true'
+        run: |
+          echo 'builder ALL=(ALL) NOPASSWD: ALL' >/etc/sudoers.d/90-builder
+          tools/build-package packaging/quickshell out/quickshell
+      - name: Put Quickshell for this Qt in Arch's place
+        if: steps.quickshell.outputs.build == 'yes'
+        run: |
+          pacman -U --noconfirm out/quickshell/quickshell-*.pkg.tar.zst
+          quickshell --private-check-compat
 
       - name: Shell lint
         run: sudo -u builder -H make lint-shell

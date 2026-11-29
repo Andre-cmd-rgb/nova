@@ -16,6 +16,7 @@ Every package Nova publishes has its PKGBUILD under `packaging/`.
 | `limine-entry-tool`, `limine-snapper-sync` | the AUR recipes, pinned | the boot-entry and snapshot-menu tools, which are AUR-only |
 | `whisper-cpp` | `packaging/whisper-cpp`, its release tag | dictation's speech engine, with its own copy of ggml: Arch's links Arch's ggml, which breaks it as it moves on |
 | `cmatrix` | Arch's `cmatrix` packaging, from upstream's current commit | 2.0, the last release, fills a resized window with solid blocks; upstream fixed that in 2020 and has made no release since |
+| `quickshell` | Arch's `quickshell` packaging, unchanged | the shell runs on it, and it uses Qt's private API: it must be built against the Qt it runs with, and Arch's lags a Qt update by days |
 | `hyprland` | Arch's `hyprland` packaging, plus nine patches | `xwayland:scale`: X11 apps the same size on every display, which Hyprland does not have yet; X11 games fullscreen at the resolution they set, with a mouse that turns their view; release binds that fire when the modifier is let go first, which dictation's Super+D needs; and a window group's tabs without 160 MiB of textures at 4K, no unused depth buffer on Intel's iris (48 MiB a 4K monitor), and fullscreen windows drawn with alpha sent straight to the display at a scale above 1, and back with no black frames; and a frame without effects drawn straight into the display's buffer, without the copy from a work buffer |
 
 The kernels a system boots:
@@ -139,6 +140,16 @@ To move the patches onto a new Hyprland:
 4. Build it, with `-DWITH_TESTS=ON` once to run `hyprland_gtests` and hyprtester's `keybinds.cpp` tests. Check X11 apps on two displays of different scales in a nested Hyprland: their size on each, the pointer, and menus. Run `tools/xwayland-game-check --hyprland <the new build>`: an X11 game's fullscreen modes, and its mouse in the game and in menus. Check Super+D on release with Super let go first, the tabs of a window group (Super+G), and blur behind a terminal and behind a layer with `ignore_alpha`. Run `tools/scanout-check --hyprland <the new build>`: a fullscreen window drawn with alpha and marked opaque must be solitary at scale 1.6, so that direct scanout may take it, and one in a graphics card's buffer in ABGR8888 must go to direct scanout, leave it and go again. On the P1 itself, close a fullscreen video in Chrome: nothing around the windows may flash black, and `hyprland.log` has no `Swapchain: Reconfigured` as it goes to the display or comes back. Run `tools/straight-check --hyprland <the new build>`: the display's picture must be the same with `render:draw_straight` off and on, frames must be drawn straight while nothing is blurred, and none while a terminal is. Both checks run at the P1's panel by default; `--size 1920x1200 --scale 1.5` runs them at a 13" laptop's, such as the ThinkPad X13 Gen 4's.
 
 A new patch on the same Hyprland raises Nova's revision instead (`1.7`).
+
+## quickshell
+
+**Arch's recipe, built against the Qt of the release's snapshot**, with nothing of Nova's in it but the distributor's name.
+
+- **Why Nova's own:** Quickshell, which Nova's shell is, uses Qt's private API, which Qt does not keep the same from one release to the next, patch releases too. Started on a Qt it was not built against, it warns that it is likely to crash (`quickshell --private-check-compat` exits 1). Arch rebuilds it after a Qt update, but not with it: Qt 6.12.1 came on 2026-11-25, and four days later Arch's Quickshell was still the build for 6.12.0. A release cut then would have given every system that mismatch. Each release builds its own on its snapshot instead, so the Qt it ships is the one Quickshell was built against.
+- **Its pkgrel is Arch's, a dot, and Nova's revision:** `0.3.2-1.1`, newer than Arch's build of the same pkgrel, from the first repository in `pacman.conf`, as with Hyprland above. The release workflow writes Arch's pkgrel from the snapshot and builds it once per snapshot, some 10 minutes; while the snapshot's Quickshell is another version than this `pkgver`, the release has Arch's, with a warning on the run.
+- **CI's check** runs the shell's tests on today's Arch, and builds this package there too when Arch's fails `--private-check-compat`, kept until the packages it links change.
+
+To move to a new Quickshell: take Arch's new `PKGBUILD` (`https://gitlab.archlinux.org/archlinux/packaging/packages/quickshell`), carry over the changes its header lists, note its packaging commit there, set `pkgrel=1.1` and the new checksum, and run the shell's tests (`tests/qml/run`, `tools/qml-smoke`). Once Arch rebuilds Quickshell with every Qt update it ships, this package can go.
 
 ## nova-keyring
 

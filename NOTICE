@@ -77,6 +77,9 @@ folder under packaging/ (Nova's own are packaging/nova and packaging/nova-keyrin
   groupbar-gradient-column.patch, stencil-without-depth.patch,
   opaque-region-surface-size.patch, scanout-format.patch and
   draw-straight.patch, by packaging/hyprland.
+- Quickshell (https://git.outfoxxed.me/quickshell/quickshell, LGPL-3.0-only), from its
+  release tag, unmodified, after Arch Linux's packaging of it (0BSD), by
+  packaging/quickshell.
 - cmatrix (https://github.com/abishekvashok/cmatrix, GPL-3.0-or-later), from upstream's
   commit 5c082c6, unmodified, by packaging/cmatrix.
 - limine-entry-tool and limine-snapper-sync (https://gitlab.com/Zesko/limine-entry-tool,

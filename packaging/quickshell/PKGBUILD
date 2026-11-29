@@ -1,0 +1,87 @@
+# Maintainer: Andre-cmd-rgb <https://github.com/Andre-cmd-rgb/nova>
+# Arch's packaging: Caleb Maclennan
+#
+# quickshell: Arch's Quickshell, built against the Qt of the snapshot each
+# release pins. Quickshell uses Qt's private API, which is not kept the same
+# from one Qt release to the next, patch releases too: a Qt it was not built
+# against may crash it, and it says so at every start ("Quickshell was built
+# against Qt 6.12.0 but the system has updated to Qt 6.12.1 without
+# rebuilding the package"). Arch rebuilds it after a Qt update, but not with
+# it: Qt 6.12.1 came on 2026-11-25 and Arch's Quickshell was still the build
+# for 6.12.0 four days later. Nova's shell is Quickshell, so the release
+# builds its own with the Qt it ships. Nothing of Nova's is changed in it.
+# Upstream: https://git.outfoxxed.me/quickshell/quickshell, LGPL-3.0-only.
+#
+# Arch's PKGBUILD at its packaging commit 341378af (0.3.2-1,
+# https://gitlab.archlinux.org/archlinux/packaging/packages/quickshell), with
+# three changes: Nova as the distributor, which Quickshell names in its own
+# reports; without the two options 0.3.2 does not have,
+# DISTRIBUTOR_DEBUGINFO_AVAILABLE and CRASH_REPORTER (its crash handler,
+# CRASH_HANDLER, stays on, as in Arch's build); and no debug package.
+#
+# pkgrel is Arch's, then Nova's revision: 1.1 is Arch's 0.3.2-1 built
+# against the snapshot's Qt. pacman takes a package from the first repository
+# that has it, and [nova] comes first in pacman.conf, so this is the one
+# installed; being newer than Arch's build of the same pkgrel, it replaces
+# Arch's on a system that had it, as an ordinary update. The release workflow
+# writes Arch's pkgrel from the snapshot, and builds this only while pkgver
+# is the snapshot's: a newer Quickshell in Arch is released as Arch's until
+# this PKGBUILD is moved onto it (docs/packaging.md has how). CI's check
+# builds it too, against the Qt it tests with, when Arch's fails its own
+# check (quickshell --private-check-compat).
+
+pkgname=quickshell
+pkgver=0.3.2
+pkgrel=1.1
+pkgdesc="Flexible toolkit for making desktop shells with QtQuick (Nova's build, against the release's Qt)"
+arch=(x86_64)
+url="https://git.outfoxxed.me/$pkgname/$pkgname"
+license=(LGPL-3.0-only)
+depends=(cpptrace libcpptrace.so
+         glibc # libc.so libm.so
+         hicolor-icon-theme
+         jemalloc libjemalloc.so
+         libdrm # libdrm.so
+         libgcc libgcc_s.so
+         libglvnd libEGL.so libOpenGL.so
+         libpipewire libpipewire-0.3.so
+         libstdc++ libstdc++.so
+         libxcb # libxcb.so
+         mesa # libgbm.so
+         pam libpam.so
+         polkit
+         qt6-base # libQt6Core.so libQt6DBus.so libQt6Gui.so libQt6Network.so libQt6Widgets.so
+         qt6-declarative # libQt6Qml.so libQt6Quick.so
+         qt6-svg
+         qt6-wayland # libQt6WaylandClient.so
+         wayland libwayland-client.so)
+makedepends=(cli11
+             cmake
+             ninja
+             qt6-shadertools
+             spirv-tools
+             vulkan-headers
+             wayland-protocols)
+# No -debug package: the [nova] repository carries what an install uses.
+options=(!debug)
+_archive="$pkgname-$pkgver"
+source=("$_archive.tar.gz::$url/archive/v$pkgver.tar.gz")
+sha256sums=('f14115a73c9fff6aa6399f924b632e88c3ce2cead2657f814a7825341f35baad')
+
+build() {
+	cd "$pkgname"
+	local cmake_options=(
+		-D CMAKE_BUILD_TYPE=RelWithDebInfo
+		-D DISTRIBUTOR='Nova'
+		-D CMAKE_INSTALL_PREFIX=/usr
+		-D INSTALL_QML_PREFIX=lib/qt6/qml
+	)
+	cmake -G Ninja -B build -W no-dev "${cmake_options[@]}"
+	cmake --build build
+}
+
+package() {
+	cd "$pkgname"
+	DESTDIR="$pkgdir" cmake --install build
+	install -Dm0644 -t "$pkgdir/usr/share/licenses/$pkgname/" LICENSE
+}
