@@ -145,13 +145,35 @@ upower_percent_readers() {
   [ "$output" = "src/shell/plugins/panels/network/bin/join-enterprise" ]
 }
 
+# An enterprise security type by its name, whatever is done with it: a
+# comparison either way round, a case, a list it is looked up in.
+enterprise_types='WifiSecurityType\.(Wpa2Eap|WpaEap|Wpa3SuiteB192)\b'
+
 @test "whether a network is an enterprise one is Commons/Wifi.js's alone" {
   # The bar's Wi-Fi menu and Settings' Wi-Fi page each compared the
   # security with WPA and WPA2 Enterprise themselves, and both left out
-  # WPA3 Enterprise, which the menu then offered a passphrase alone.
-  run code_holders '[=!]== *WifiSecurityType\.(Wpa2Eap|WpaEap|Wpa3SuiteB192)' Commons/Wifi.js
+  # WPA3 Enterprise, which the menu then offered a passphrase alone. Both
+  # ask Wifi.isEnterprise, given the types.
+  run code_holders "$enterprise_types" Commons/Wifi.js
   [ "$status" -eq 0 ]
   [ "$output" = "" ]
+}
+
+@test "the check finds a place telling an enterprise network itself, however it does" {
+  setup_scratch
+  mkdir -p "$SCRATCH/shell/Commons" "$SCRATCH/shell/plugins/a"
+  printf 'function isEnterprise(s, types) { return s === types.Wpa2Eap }\n' >"$SCRATCH/shell/Commons/Wifi.js"
+  printf 'Item { property bool eap: WifiSecurityType.Wpa2Eap === row.security }\n' >"$SCRATCH/shell/plugins/a/Back.qml"
+  printf 'switch (s) { case WifiSecurityType.WpaEap: return true }\n' >"$SCRATCH/shell/plugins/a/Case.js"
+  printf 'var eap = [WifiSecurityType.Wpa3SuiteB192].includes(s)\n' >"$SCRATCH/shell/plugins/a/List.js"
+  printf 'Item { property bool eap: Wifi.isEnterprise(row.security, WifiSecurityType) }\n' >"$SCRATCH/shell/plugins/a/Good.qml"
+  printf '// WifiSecurityType.Wpa2Eap is one\n' >"$SCRATCH/shell/plugins/a/Said.js"
+  shell=$SCRATCH/shell
+  run code_holders "$enterprise_types" Commons/Wifi.js
+  teardown_scratch
+  [ "$output" = "plugins/a/Back.qml
+plugins/a/Case.js
+plugins/a/List.js" ]
 }
 
 @test "how long the computer waits before the screensaver and the lock is Commons/IdleTimes.js's alone" {
