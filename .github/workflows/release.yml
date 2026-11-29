@@ -94,7 +94,7 @@ jobs:
     needs: pin
     runs-on: ubuntu-latest
     container:
-      image: archlinux:base-devel
+      image: archlinux:base-devel@sha256:949ecb1661609ab7e8f6854ba03efd62792e7a796313738e94b040c095c20d91
       volumes:
         - /mnt:/mnt # the runner's scratch disk: a kernel build tree outgrows the root disk
     # A full kernel build takes hours on a hosted runner, so a build is reused
@@ -133,7 +133,7 @@ jobs:
   nova:
     needs: pin
     runs-on: ubuntu-latest
-    container: archlinux:base-devel
+    container: archlinux:base-devel@sha256:949ecb1661609ab7e8f6854ba03efd62792e7a796313738e94b040c095c20d91
     timeout-minutes: 60
     steps:
       - name: Tools
@@ -176,7 +176,7 @@ jobs:
   whisper-cpp:
     needs: pin
     runs-on: ubuntu-latest
-    container: archlinux:base-devel
+    container: archlinux:base-devel@sha256:949ecb1661609ab7e8f6854ba03efd62792e7a796313738e94b040c095c20d91
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -205,7 +205,7 @@ jobs:
     needs: pin
     runs-on: ubuntu-latest
     container:
-      image: archlinux:base-devel
+      image: archlinux:base-devel@sha256:949ecb1661609ab7e8f6854ba03efd62792e7a796313738e94b040c095c20d91
       options: --shm-size=1g
     timeout-minutes: 45
     steps:
@@ -236,7 +236,7 @@ jobs:
   hyprland:
     needs: pin
     runs-on: ubuntu-latest
-    container: archlinux:base-devel
+    container: archlinux:base-devel@sha256:949ecb1661609ab7e8f6854ba03efd62792e7a796313738e94b040c095c20d91
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -270,7 +270,7 @@ jobs:
   nvidia:
     needs: [pin, kernel]
     runs-on: ubuntu-latest
-    container: archlinux:base-devel
+    container: archlinux:base-devel@sha256:949ecb1661609ab7e8f6854ba03efd62792e7a796313738e94b040c095c20d91
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -309,7 +309,7 @@ jobs:
   arch-packages:
     needs: pin
     runs-on: ubuntu-latest
-    container: archlinux:base-devel
+    container: archlinux:base-devel@sha256:949ecb1661609ab7e8f6854ba03efd62792e7a796313738e94b040c095c20d91
     timeout-minutes: 60
     outputs:
       key: ${{ steps.key.outputs.key }}
@@ -343,7 +343,7 @@ jobs:
   recipes:
     needs: pin
     runs-on: ubuntu-latest
-    container: archlinux:base-devel
+    container: archlinux:base-devel@sha256:949ecb1661609ab7e8f6854ba03efd62792e7a796313738e94b040c095c20d91
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -367,7 +367,7 @@ jobs:
   repo:
     needs: [kernel, nova, whisper-cpp, supernova, hyprland, nvidia]
     runs-on: ubuntu-latest
-    container: archlinux:base-devel
+    container: archlinux:base-devel@sha256:949ecb1661609ab7e8f6854ba03efd62792e7a796313738e94b040c095c20d91
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -404,7 +404,7 @@ jobs:
     needs: [pin, repo, arch-packages]
     runs-on: ubuntu-latest
     container:
-      image: archlinux:base-devel
+      image: archlinux:base-devel@sha256:949ecb1661609ab7e8f6854ba03efd62792e7a796313738e94b040c095c20d91
       options: --privileged # mkarchiso mounts /proc and /dev inside the image it builds
       volumes:
         - /mnt:/mnt # the runner's scratch disk: the live system and every package, side by side
@@ -514,7 +514,7 @@ jobs:
           - disk: plain
             bus: nvme
     container:
-      image: archlinux:base-devel
+      image: archlinux:base-devel@sha256:949ecb1661609ab7e8f6854ba03efd62792e7a796313738e94b040c095c20d91
       options: --privileged # /dev/kvm
       volumes:
         - /mnt:/mnt # the runner's scratch disk: the stick and the disk images
@@ -549,7 +549,7 @@ jobs:
     needs: [pin, repo, arch-packages]
     runs-on: ubuntu-latest
     container:
-      image: archlinux:base-devel
+      image: archlinux:base-devel@sha256:949ecb1661609ab7e8f6854ba03efd62792e7a796313738e94b040c095c20d91
       options: --privileged # /dev/kvm
       volumes:
         - /mnt:/mnt # the runner's scratch disk: the stick and the disk images

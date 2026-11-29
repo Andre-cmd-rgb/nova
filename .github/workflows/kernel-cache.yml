@@ -19,7 +19,7 @@ jobs:
     runs-on: ubuntu-latest
     # The container release.yml's kernel job saves it from: a cache is found
     # again only by the same path, packed the same way.
-    container: archlinux:base-devel
+    container: archlinux:base-devel@sha256:949ecb1661609ab7e8f6854ba03efd62792e7a796313738e94b040c095c20d91
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

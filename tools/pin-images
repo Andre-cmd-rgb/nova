@@ -1,0 +1,63 @@
+#!/bin/bash
+# pin-images: the workflows' container images, pinned to the images their
+# tags name now.
+#
+#   tools/pin-images [--check]
+#
+# Each job of the workflows runs in a container image, and the release's
+# `repo` job imports Nova's signing key in one: whoever could move a tag
+# (archlinux:base-devel) would run code next to the key. So each image is
+# written with its digest, archlinux:base-devel@sha256:<digest>, which names
+# one image for good, as each action is pinned to a commit
+# (.github/dependabot.yml). The jobs bring the image's packages up to the
+# release's Arch date as they start (tools/ci-setup), so an older image does
+# no harm; to take a newer one, run this and commit what it changes.
+# --check changes nothing: it prints each image whose tag names another one
+# now, and exits 1 if there is one. tests/unit/tools/workflows.bats checks
+# that every image carries a digest.
+
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+
+check=0
+case ${1:-} in
+  --check) check=1 ;;
+  '') ;;
+  -h | --help) sed -n '2,/^$/s/^# \{0,1\}//p' "$0"; exit 0 ;;
+  *) echo "usage: tools/pin-images [--check]" >&2; exit 2 ;;
+esac
+for tool in curl jq; do
+  command -v "$tool" >/dev/null || { echo "pin-images: needs $tool" >&2; exit 1; }
+done
+
+# Docker Hub's digest for an official image's tag: the one `docker pull`
+# fetches, a list of each architecture's image where there are several.
+digest() { # name tag
+  local token
+  token=$(curl -fsS --max-time 30 "https://auth.docker.io/token?service=registry.docker.io&scope=repository:library/$1:pull" | jq -r .token)
+  curl -fsS --max-time 30 -o /dev/null -D - -H "Authorization: Bearer $token" \
+    -H 'Accept: application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.docker.distribution.manifest.v2+json, application/vnd.oci.image.manifest.v1+json' \
+    "https://registry-1.docker.io/v2/library/$1/manifests/$2" |
+    tr -d '\r' | awk -F': ' 'tolower($1) == "docker-content-digest" { print $2 }'
+}
+
+workflows=(.github/workflows/*.yml)
+moved=0
+while IFS= read -r image; do
+  name=${image%%:*} tag=${image#*:}
+  [[ $name =~ ^[a-z0-9]+$ && $tag =~ ^[A-Za-z0-9._-]+$ ]] || { echo "pin-images: cannot read the image $image" >&2; exit 1; }
+  now=$(digest "$name" "$tag")
+  [[ $now =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "pin-images: Docker Hub gave no digest for $image" >&2; exit 1; }
+  if ((check)); then
+    uses=$(grep -hoE "(container|image): *$name:$tag(@sha256:[0-9a-f]{64})?([[:space:]]|\$)" "${workflows[@]}" || true)
+    if grep -vF "@$now" <<<"$uses" >/dev/null; then
+      echo "$name:$tag is $now now"
+      moved=1
+    fi
+  else
+    sed -E -i "s#((container|image): *)$name:$tag(@sha256:[0-9a-f]{64})?([[:space:]]|\$)#\\1$name:$tag@$now\\4#" "${workflows[@]}"
+    echo "$name:$tag@$now"
+  fi
+done < <(grep -hoE '(container|image): *[a-z0-9]+:[A-Za-z0-9._-]+' "${workflows[@]}" | sed -E 's/^(container|image): *//' | sort -u)
+exit "$moved"

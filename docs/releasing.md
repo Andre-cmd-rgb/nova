@@ -79,6 +79,8 @@ After a final release:
 
 The release workflow checks that the secret's key is the one in `nova-keyring/nova-trusted`, so a mismatch fails before anything is signed.
 
+Nothing that runs next to the key can change under a moved tag: each action is pinned to a commit (Dependabot proposes newer ones) and each container image to its digest (`archlinux:base-devel@sha256:…`). `tools/pin-images` moves every image to the one its tag names today, and `tools/pin-images --check` says whether a tag has moved since; `tests/unit/tools/workflows.bats` fails a workflow with an image or action that is not pinned.
+
 ### Replacing the key
 
 **Replacing the key (expiry, or a leak) takes a transition release.** pacman checks every signature before any package's install script runs, so a system has to trust the new key before it sees anything signed with it.

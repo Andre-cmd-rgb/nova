@@ -31,7 +31,7 @@ jobs:
   check:
     runs-on: ubuntu-latest
     container:
-      image: archlinux:base-devel
+      image: archlinux:base-devel@sha256:949ecb1661609ab7e8f6854ba03efd62792e7a796313738e94b040c095c20d91
       options: --cap-add=SYS_NICE # Arch's sway carries cap_sys_nice, and exec fails without it
     timeout-minutes: 30
     steps:

@@ -33,7 +33,7 @@ jobs:
     runs-on: ubuntu-latest
     # Arch's cmark-gfm and gawk, as CI builds the site with.
     container:
-      image: archlinux:base
+      image: archlinux:base@sha256:375a401bb3c6376b37f40b6dfa25067db37ec78d0b7af67ae6315f43a0184a9d
     steps:
       - name: Tools
         run: pacman -Syu --noconfirm --needed git cmark-gfm
