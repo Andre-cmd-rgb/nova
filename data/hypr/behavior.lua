@@ -2,12 +2,10 @@
 -- https://wiki.hypr.land/Configuring/Basics/Variables/
 
 hl.config({
-  -- A new window splits the focused one on its right or below, and a split
-  -- stays the way it was made when its windows change.
+  -- Windows tile one way, Hyprland's dwindle (its default), or float. A new
+  -- window splits the focused one on its right or below, and a split stays
+  -- the way it was made when its windows change.
   dwindle = { preserve_split = true, force_split = 2 },
-  -- Two columns to a screen in the scrolling layout (SUPER + L).
-  scrolling = { column_width = 0.49 },
-  master = { new_status = "master" },
 
   misc = {
     disable_hyprland_logo = true,

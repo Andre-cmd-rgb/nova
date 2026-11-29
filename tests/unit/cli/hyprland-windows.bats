@@ -97,17 +97,6 @@ window() { # width [side]
   [ "$output" = "Usage: nova-hyprland-window-width save|restore" ]
 }
 
-@test "workspace layout: switched, and kept as a rule the config loads again" {
-  echo '{"id": 3, "tiledLayout": "dwindle"}' >"$HYPR/activeworkspace.json"
-  nova-hyprland-workspace-layout-toggle
-  rule='hl.workspace_rule({ workspace = "3", layout = "scrolling" })'
-  [ "$(cat "$HOME/.local/state/nova/workspace-layouts/3.lua")" = "$rule" ]
-  grep -qxF "hyprctl eval $rule" "$CALLS"
-  echo '{"id": 3, "tiledLayout": "scrolling"}' >"$HYPR/activeworkspace.json"
-  nova-hyprland-workspace-layout-toggle
-  grep -qF 'layout = "dwindle"' "$HOME/.local/state/nova/workspace-layouts/3.lua"
-}
-
 @test "focus app: the window of the app used last" {
   echo '[{"address": "0xa", "class": "google-chrome", "focusHistoryID": 3},
          {"address": "0xb", "class": "Google-chrome", "focusHistoryID": 1},

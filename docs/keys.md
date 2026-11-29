@@ -34,7 +34,6 @@ The number keys, minus and equals are bound by position, so they are the same ke
 | Super+O | pop out: floating, and pinned on every workspace |
 | Super+J | split the other way |
 | Super+P | the window at its own size, centred in its tile |
-| Super+L | this workspace's layout: dwindle or scrolling |
 | Super+minus, Super+equals | resize the window across; with Shift up and down; with Alt a little, with Ctrl a lot |
 | Super+Alt+Home, Super+Home | remember the window's width, give it back |
 | Super+drag, Super+right-drag | move, resize |
@@ -66,7 +65,7 @@ The number keys, minus and equals are bound by position, so they are the same ke
 | Super+Ctrl+Delete | the laptop's display on or off; with Alt, mirror it |
 | Super+Ctrl+Z, Super+Ctrl+Alt+Z | zoom in, back to normal |
 
-Three fingers sideways on a touchpad go through the workspaces with windows, as Super+Tab does.
+Four fingers sideways on a touchpad go through the workspaces with windows, as Super+Tab does.
 
 ## Capture and the clipboard
 

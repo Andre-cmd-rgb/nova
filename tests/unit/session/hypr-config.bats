@@ -41,7 +41,7 @@ hypr() { # lua
   ' -e "$1" </dev/null
 }
 
-@test "toggles run in name order, before the workspace layouts" {
+@test "toggles run in name order, and a workspace layout kept from before runs no more" {
   write_file "$TOGGLES/window-no-gaps.lua" 'hl.config({ general = { gaps_in = 0 } })'
   write_file "$TOGGLES/display-settings.lua" 'hl.monitor({ output = "eDP-1" })'
   write_file "$TOGGLES/notes.txt" 'hl.config({ never = true })'
@@ -50,8 +50,16 @@ hypr() { # lua
   [ "$status" -eq 0 ]
   [ "${lines[0]}" = "monitor {output=eDP-1}" ]
   [ "${lines[1]}" = "config {general={gaps_in=0}}" ]
-  [ "${lines[2]}" = "workspace_rule {layout=scrolling,workspace=2}" ]
-  [ "${#lines[@]}" -eq 3 ]
+  [ "${#lines[@]}" -eq 2 ]
+}
+
+# Windows tile one way, dwindle, or float: the scrolling layout (windows in a
+# row that runs off the screen sideways) and its switch (SUPER + L) are gone,
+# and nothing sets another layout.
+@test "one tiling layout: nothing in the config sets or switches to another" {
+  run grep -rnE 'scrolling *=|master *=|layout *= *"(scrolling|master|monocle|dwindle)"|layout: *(scrolling|master)|tiledLayout|workspace-layout' "$REPO_ROOT/data/hypr"
+  [ "$status" -eq 1 ]
+  [ ! -e "$REPO_ROOT/src/cli/bin/nova-hyprland-workspace-layout-toggle" ]
 }
 
 @test "a disabled device's name is only ever data" {
@@ -166,14 +174,14 @@ hypr() { # lua
   [ "$output" = "true" ]
 }
 
-# input.lua: three fingers sideways switch workspaces with Hyprland's own
+# input.lua: four fingers sideways switch workspaces with Hyprland's own
 # swipe, which follows the fingers (a Lua function would run only once they
-# lift), and it stops at the last workspace rather than making one. Four
-# fingers do nothing, and the direction is Hyprland's, the Mac's.
-@test "three fingers sideways swipe between workspaces, and no new one is made past the last" {
+# lift), and it stops at the last workspace rather than making one. Three
+# fingers are the apps', and the direction is Hyprland's, the Mac's.
+@test "four fingers sideways swipe between workspaces, and no new one is made past the last" {
   run hypr 'require("default.hypr.lib") require("default.hypr.input")'
   [ "$status" -eq 0 ]
-  [ "$(grep '^gesture ' <<<"$output")" = "gesture {action=workspace,direction=horizontal,fingers=3}" ]
+  [ "$(grep '^gesture ' <<<"$output")" = "gesture {action=workspace,direction=horizontal,fingers=4}" ]
   [[ $output == *"gestures={workspace_swipe_create_new=false}"* ]]
   [[ $output != *workspace_swipe_invert* ]]
 }

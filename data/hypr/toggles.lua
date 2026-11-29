@@ -5,8 +5,7 @@
 require("default.hypr.lib")
 
 local toggles = nova.state .. "/toggles/hypr"
-local layouts = nova.state .. "/workspace-layouts"
-local files = nova.lua_files({ toggles, layouts })
+local files = nova.lua_files({ toggles })
 
 -- A toggle that is on is a file: a copy of one in default/hypr/toggles
 -- (nova-hyprland-toggle), or one a tool wrote, the displays (nova monitor)
@@ -21,6 +20,3 @@ if touchpad then
   touchpad:close()
   if name and name ~= "" then hl.device({ name = name, enabled = false }) end
 end
-
--- Each workspace switched to the other layout (SUPER + L).
-for _, path in ipairs(files[layouts]) do dofile(path) end

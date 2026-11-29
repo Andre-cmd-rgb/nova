@@ -17,7 +17,6 @@ nova.bind("SUPER + ALT + F", "Full width", dsp.window.fullscreen({ mode = "maxim
 nova.bind("SUPER + O", "Pop window out (float & pin)", "nova-hyprland-window-pop")
 nova.bind("SUPER + ALT + Home", "Save window width", "nova-hyprland-window-width save")
 nova.bind("SUPER + Home", "Restore window width", "nova-hyprland-window-width restore")
-nova.bind("SUPER + L", "Toggle workspace layout", "nova-hyprland-workspace-layout-toggle")
 
 nova.bind("SUPER + LEFT", "Focus on left window", dsp.focus({ direction = "l" }))
 nova.bind("SUPER + RIGHT", "Focus on right window", dsp.focus({ direction = "r" }))

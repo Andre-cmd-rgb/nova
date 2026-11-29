@@ -35,12 +35,12 @@ hl.config({
   gestures = { workspace_swipe_create_new = false },
 })
 
--- Three fingers sideways move to the workspace beside, which follows the
+-- Four fingers sideways move to the workspace beside, which follows the
 -- fingers: they go left for the next one, as on a Mac, however the touchpad
 -- scrolls. The swipe goes through the workspaces of the display the pointer
 -- is on that have windows, in their numbers' order, as Super+Tab goes
--- through them. Nothing is bound to four fingers.
-hl.gesture({ fingers = 3, direction = "horizontal", action = "workspace" })
+-- through them. Three fingers are left to the apps.
+hl.gesture({ fingers = 4, direction = "horizontal", action = "workspace" })
 
 -- Terminals each take a touchpad scroll their own way: faster in these three,
 -- slower in Ghostty.
