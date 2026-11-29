@@ -174,7 +174,9 @@ html:not(.js) .js-only { display: none !important; }
 .js:not(.scrolled) .landing .head-get { background: var(--photo-accent); border-color: var(--photo-accent); color: var(--photo-bg); }
 .search-open svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
 .search-open kbd { font-size: 0.74rem; }
-@media (max-width: 480px) { .search-open span, .search-open kbd, .theme-open .label { display: none; } }
+/* On a phone the search is its icon alone; the theme keeps its word, which is
+   all it has. */
+@media (max-width: 480px) { .search-open span, .search-open kbd { display: none; } }
 
 /* On the landing page the header stands on the opening photo, in the photo's
    own colors, until the page is scrolled (site.js); without scripts it keeps
@@ -197,16 +199,18 @@ html:not(.js) .js-only { display: none !important; }
 }
 .js:not(.scrolled) .landing .search-open kbd { background: transparent; color: inherit; border-color: color-mix(in srgb, var(--photo-fg) 40%, transparent); }
 
+/* A theme's two colors side by side, its background and its accent, split
+   down the middle: at 9 px, a whole pixel at 1x and 2x, so the edge is sharp
+   there. */
 .swatch {
   display: inline-block;
   flex: none;
   width: 18px;
   height: 18px;
   border-radius: 50%;
-  background: radial-gradient(circle at 70% 30%, var(--swatch-accent) 0 34%, var(--swatch-bg) 36%);
+  background: linear-gradient(90deg, var(--swatch-bg) 50%, var(--swatch-accent) 50%);
   box-shadow: 0 0 0 1px var(--ui-edge);
 }
-.swatch.now { --swatch-bg: var(--bg); --swatch-accent: var(--accent); box-shadow: 0 0 0 1px var(--edge); }
 
 .theme-picker { position: relative; }
 .theme-list {
