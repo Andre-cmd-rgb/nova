@@ -55,7 +55,8 @@ usage: nova power [command] [args]
   switch              turn the discrete GPU on or off, interactively
   run <cmd> [args]    run one program on the discrete GPU
   prefer <cmd> [args] the same while the card is on the bus (plugged in);
-                      else as it is, on the integrated GPU
+                      else as it is, on the integrated GPU; with no NVIDIA
+                      card, a laptop's second one by Mesa's DRI_PRIME=1
 
   boost [min|off]     lift the battery CPU caps for a while (default 30 min)
   daemon-stopped      restore what nova-powerd owned (systemd runs this)

@@ -32,7 +32,7 @@ Every computer also gets `linux-firmware`, recent laptops' sound firmware, and `
 
 ### Two graphics cards
 
-The desktop runs on the card that drives the screen, usually the integrated one, and the NVIDIA card is used for what asks for it. `nova power run <program>` starts one program on it, and a game whose desktop entry asks for it starts there when opened from the menu or the App Center. ([Power](power.md#the-discrete-gpu) has the rest.)
+The desktop runs on the card that drives the screen, usually the integrated one, and the NVIDIA card is used for what asks for it. `nova power run <program>` starts one program on it, and a game whose desktop entry asks for it starts there when opened from the menu or the App Center. On a laptop whose second card is AMD's or an Intel Arc (a Framework 16's), the same two go to it through Mesa (`DRI_PRIME=1`); a desktop's screens are on its card already. ([Power](power.md#the-discrete-gpu) has the rest.)
 
 ### A cellular modem
 

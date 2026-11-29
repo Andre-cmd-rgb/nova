@@ -20,17 +20,16 @@ setup() {
 
 teardown() { teardown_scratch; }
 
-# Where nova-power looks for the card: this machine's own NVIDIA GPU, found in
-# the real sysfs as it finds it, else the address the boot kept.
-card_at() {
-  local dev
-  for dev in /sys/bus/pci/devices/*/; do
-    [[ $(cat "${dev}vendor" 2>/dev/null) == 0x10de ]] || continue
-    case $(cat "${dev}class" 2>/dev/null) in 0x030000 | 0x030200) basename "$dev"; return ;; esac
-  done
-  echo 0000:01:00.0
+# The card at the address the boot kept, on the bus. nova-power looks for one
+# in the scratch sysfs (SYS_PCI), never in this machine's.
+card_on() { mkdir -p "$SYS_PCI/0000:01:00.0"; }
+
+# A graphics card in the scratch sysfs: <address> <vendor>.
+display() {
+  mkdir -p "$SYS_PCI/$1"
+  echo 0x030000 >"$SYS_PCI/$1/class"
+  echo "$2" >"$SYS_PCI/$1/vendor"
 }
-card_on() { mkdir -p "$SYS_PCI/$(card_at)"; }
 
 @test "run: on the card, with NVIDIA's EGL and Vulkan back, and the arguments as given" {
   card_on
@@ -60,4 +59,28 @@ card_on() { mkdir -p "$SYS_PCI/$(card_at)"; }
   [ "$status" -ne 0 ]
   [[ $output == *"prefer needs a program"* ]]
   [[ $output != *root* ]]
+}
+
+# A laptop with an AMD (or Intel Arc) card beside its integrated graphics, as
+# a Framework 16's: the panel is on the integrated one, which Mesa takes
+# unless told; DRI_PRIME=1 offloads to the other. A desktop's screens are on
+# its discrete card, so there it runs as it is.
+@test "prefer: with no NVIDIA card, a laptop's second card by Mesa's offload; a desktop's as it is" {
+  rm "$NVIDIA_PCI_CACHE"
+  export NOVA_LID_PATH=$SCRATCH/lid NOVA_DMI_PATH=$SCRATCH/dmi
+  mkdir -p "$NOVA_LID_PATH" "$NOVA_DMI_PATH"
+  printf '#!/bin/bash\nexec %q "$@"\n' "$REPO_ROOT/src/cli/bin/nova-hw-laptop" >"$SCRATCH/nova-hw-laptop"
+  chmod +x "$SCRATCH/nova-hw-laptop"
+  local show='echo "${DRI_PRIME:-none}|$*"'
+  display 0000:c1:00.0 0x1002
+  echo 10 >"$NOVA_DMI_PATH/chassis_type"
+  run env PATH="$SCRATCH:$PATH" "$POWER" prefer bash -c "$show" x one
+  [ "$output" = "none|one" ]
+  display 0000:03:00.0 0x1002
+  run env PATH="$SCRATCH:$PATH" "$POWER" prefer bash -c "$show" x one
+  [ "$output" = "1|one" ]
+  # The same two cards in a desktop.
+  echo 3 >"$NOVA_DMI_PATH/chassis_type"
+  run env PATH="$SCRATCH:$PATH" "$POWER" prefer bash -c "$show" x one
+  [ "$output" = "none|one" ]
 }

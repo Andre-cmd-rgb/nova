@@ -43,6 +43,8 @@ On a laptop with an NVIDIA card beside the integrated graphics:
 - **The card sleeps while nothing uses it**: RTX 30 series and newer by themselves; for GTX 16 and RTX 20, `nova doctor` gives the one line that allows it.
 - **`nova power run <program>`** starts one program on it. A game whose desktop entry asks for the discrete GPU (Steam's does) starts on it when opened from the menu or the App Center.
 
+A laptop's second card that is AMD's or an Intel Arc is Mesa's to use: `nova power run` and a game from the menu go to it with `DRI_PRIME=1`.
+
 On the ThinkPad P1 Gen 4i Nova goes further, as sleeping still costs that card several watts:
 
 - **On battery the card is taken off the PCI bus**, and comes back when plugged in. A game started plugged in keeps the card until it closes.

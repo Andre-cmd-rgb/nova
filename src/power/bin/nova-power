@@ -132,7 +132,7 @@ gpu_count() {
 
 detect_nvidia() {
   local dev vendor class
-  for dev in /sys/bus/pci/devices/*/; do
+  for dev in "$SYS_PCI"/*/; do
     [[ -r ${dev}vendor && -r ${dev}class ]] || continue
     vendor=$(<"${dev}vendor")
     class=$(<"${dev}class")
@@ -1960,8 +1960,19 @@ prefer)
   # discrete GPU (PrefersNonDefaultGPU, as Steam's and Minecraft's do): on
   # the card while it is on the bus, which the policy has it plugged in;
   # else as it is, on the integrated GPU, rather than not at all.
+  #
+  # With no NVIDIA card, a laptop's second card (an AMD or an Intel Arc one
+  # beside the integrated graphics, as a Framework 16's) is Mesa's to offload
+  # to, as run does: the panel is on the integrated one, which Mesa takes
+  # otherwise, so a game asking for the discrete card ran on the integrated
+  # one. Not on a desktop, whose screens are mostly on the card that is
+  # discrete: Mesa's "the other card" would be the processor's own there.
   shift
   (($# > 0)) || die 'prefer needs a program: nova power prefer <program> [args...]'
+  if [[ -z $NVIDIA_PCI ]]; then
+    if (($(gpu_count) > 1)) && nova-hw-laptop 2>/dev/null; then DRI_PRIME=1 exec "$@"; fi
+    exec "$@"
+  fi
   gpu_present || exec "$@"
   on_discrete "$@"
   ;;
