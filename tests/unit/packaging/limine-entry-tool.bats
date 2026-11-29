@@ -356,3 +356,22 @@ stops_on() { # serial|parallel signal number [script]
 @test "a TERM to the script alone, not its group, stops its builds too" {
   stops_on parallel TERM 15 script
 }
+
+# A pipe closed on the script (limine-update | head, or pacman gone): its
+# builds, which write to their files, are stopped as a TERM stops them.
+@test "a PIPE to the script alone stops its builds too" {
+  stops_on parallel PIPE 13 script
+}
+
+# A death no trap sees: the builds run on to their end, but without the
+# boot partition's lock, which the next run would wait for.
+@test "a KILL to the script alone leaves its builds running, but not holding the lock" {
+  rm -f "$T/status" "$T/script"
+  start_script parallel
+  wait_until 10 builds_started 2
+  kill -s KILL "$(<"$T/script")"
+  wait_until 10 test -s "$T/status"
+  [ "$(<"$T/status")" -eq 137 ]
+  [ -n "$(leftovers)" ]
+  flock -n "$T/boot-partition.lock" true
+}

@@ -29,10 +29,13 @@ time goes.
 
 An interrupted run stops as one built at a time did. Each build is
 mkinitcpio itself (exec), at the head of a process group of its own
-(setsid): a background job ignores SIGINT, and every build holds the boot
-partition's lock open. On INT, TERM or HUP, every build still running is
-stopped whole and waited for, mkinitcpio removing its own folder, before
-this script's folder is removed and the signal ends it.
+(setsid), as a background job ignores SIGINT. On INT, TERM, HUP or PIPE
+(a closed pipe ends a build in the foreground, not one writing to its
+files), every build still running is stopped whole and waited for,
+mkinitcpio removing its own folder, before this script's folder is
+removed and the signal ends it. A build does not hold the boot
+partition's lock, which it does not need: one left running by a death no
+trap sees (KILL) does not keep the next run from the boot partition.
 
 mkinitcpio runs its post hooks as a build ends, given that build's kernel,
 initramfs and UKI: two builds' hooks may now run at once, and an image no
@@ -134,7 +137,7 @@ behind.
  	/usr/bin/mkinitcpio "${args[@]}"
  }
  
-@@ -300,6 +345,100 @@
+@@ -300,6 +345,105 @@
  	fi
  }
  
@@ -188,7 +191,10 @@ behind.
 +		cp -- "$CMDLINE_FILE" "$cmdline" || return 0
 +	fi
 +	uki_slot
-+	start_uki "$output" "$is_fallback" "$cmdline" background >"${output}.out" 2>"${output}.err" &
++	# Without the boot partition's lock (descriptor 200), which a build does
++	# not need: a build left running by a death no trap sees (KILL) does not
++	# hold it.
++	start_uki "$output" "$is_fallback" "$cmdline" background >"${output}.out" 2>"${output}.err" 200>&- &
 +	PREBUILT[$output]=$!
 +	PREBUILT_OUTPUT[$!]=$output
 +	PREBUILT_CMDLINE[$output]=$cmdline
@@ -213,13 +219,14 @@ behind.
 +
 +# An interrupted run stops as one built at a time did. Ctrl+C at a terminal
 +# does not reach the builds, each a process group of its own, and a
-+# background job ignores SIGINT anyway; and each holds the boot partition's
-+# lock open. So every build still running is stopped, every program of it,
-+# and waited for (mkinitcpio removes its own folder as it ends); then this
-+# script's folder is removed (the EXIT trap) as the signal ends it.
++# background job ignores SIGINT anyway. So every build still running is
++# stopped, every program of it, and waited for (mkinitcpio removes its own
++# folder as it ends); then this script's folder is removed (the EXIT trap)
++# as the signal ends it. A PIPE too: a build writes to its files, not to
++# the closed pipe, and would not end of it as one in the foreground did.
 +stop_ukis() {
 +	local signal="$1" job
-+	trap '' INT TERM HUP
++	trap '' INT TERM HUP PIPE
 +	for job in $(jobs -pr); do
 +		# The process too, should it not have made its group yet.
 +		kill -TERM -- "-$job" "$job" 2>/dev/null
@@ -231,11 +238,12 @@ behind.
 +trap 'stop_ukis INT' INT
 +trap 'stop_ukis TERM' TERM
 +trap 'stop_ukis HUP' HUP
++trap 'stop_ukis PIPE' PIPE
 +
  # Main logic
  main() {
  	collect_kernels || return 1
-@@ -310,10 +449,14 @@
+@@ -310,10 +454,14 @@
  		exit 2
  	fi
  

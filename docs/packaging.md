@@ -86,7 +86,7 @@ A changed `packaging/linux-nova` means the next release rebuilds the kernel inst
     | portable (`nova usb`): no autodetect, so every image a fallback's size | 15.2 s, 390,076 KiB | 5.4 s, 545,712 KiB | 10.2 s, 390,620 KiB |
     | `MKINITCPIO_FALLBACK=yes`: a fallback for each kernel | 24.6 s, 1,021,644 KiB | 11.0 s, 1,250,360 to 1,322,656 KiB | 13.3 s, 1,022,376 KiB, up to 1,093,552 when the two fallbacks end together |
 
-  - **An interrupted run** (Ctrl+C, a TERM, a hang-up) stops every build and waits for it before the script's folder goes, as one built at a time did: each build is mkinitcpio itself, at the head of a process group of its own, as a background job ignores Ctrl+C and every build holds the boot partition's lock.
+  - **An interrupted run** (Ctrl+C, a TERM, a hang-up, a closed pipe) stops every build and waits for it before the script's folder goes, as one built at a time did: each build is mkinitcpio itself, at the head of a process group of its own, as a background job ignores Ctrl+C. A build does not hold the boot partition's lock, which it does not need, so one left running by a death no trap sees (a KILL) does not keep the next run off the boot partition.
   - **mkinitcpio's post hooks** run as each build ends, given that build's kernel, initramfs and UKI, so two builds' hooks may run at once, and an image no kernel takes has them too. sbctl's signs the UKI it is given in place and reads its database without writing it (`sbctl sign`, no `--save`), which two can do at once; a post hook that wrote one file for every build would need a lock of its own. Nova ships none, and an install needs Secure Boot off.
 - Their gradle builds download dependencies, so they need network access at build time.
 
