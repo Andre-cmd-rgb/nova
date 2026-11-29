@@ -291,6 +291,35 @@ chk "amd blockers, longest first" "$(amd_sleep_blockers | tr -s ' ' | paste -sd'
 sed -i 's/Unknown\/Fail/Success/' "$AMD_PMC/smu_fw_info"
 chk "amd blockers after a good sleep" "$(amd_sleep_blockers; echo "rc=$?")" "rc=1"
 
+# What the power mode set the processor to, as each driver keeps it: AMD's
+# boost per policy, acpi-cpufreq's for the whole CPU, Intel's as no_turbo.
+CPUFREQ=$T/cpufreq PSTATE_NO_TURBO=$T/no_turbo
+mkdir -p "$CPUFREQ/policy0"
+printf '%s\n' amd-pstate-epp >"$CPUFREQ/policy0/scaling_driver"
+printf '%s\n' powersave >"$CPUFREQ/policy0/scaling_governor"
+printf '%s\n' power >"$CPUFREQ/policy0/energy_performance_preference"
+echo 0 >"$CPUFREQ/policy0/boost"
+chk "cpu on AMD, power saver"  "$(cpu_policy)" "amd-pstate-epp, powersave, EPP power, boost off"
+printf '%s\n' performance >"$CPUFREQ/policy0/scaling_governor"
+printf '%s\n' performance >"$CPUFREQ/policy0/energy_performance_preference"
+echo 1 >"$CPUFREQ/policy0/boost"
+chk "cpu on AMD, performance"  "$(cpu_policy)" "amd-pstate-epp, performance, EPP performance, boost on"
+rm "$CPUFREQ/policy0/boost"
+printf '%s\n' intel_pstate >"$CPUFREQ/policy0/scaling_driver"
+printf '%s\n' powersave >"$CPUFREQ/policy0/scaling_governor"
+printf '%s\n' balance_power >"$CPUFREQ/policy0/energy_performance_preference"
+echo 0 >"$PSTATE_NO_TURBO"
+chk "cpu on Intel"             "$(cpu_policy)" "intel_pstate, powersave, EPP balance_power, boost on"
+echo 1 >"$PSTATE_NO_TURBO"
+chk "cpu on Intel, no turbo"   "$(cpu_policy)" "intel_pstate, powersave, EPP balance_power, boost off"
+rm "$PSTATE_NO_TURBO" "$CPUFREQ/policy0/energy_performance_preference"
+printf '%s\n' acpi-cpufreq >"$CPUFREQ/policy0/scaling_driver"
+printf '%s\n' schedutil >"$CPUFREQ/policy0/scaling_governor"
+echo 1 >"$CPUFREQ/boost"
+chk "cpu on acpi-cpufreq"      "$(cpu_policy)" "acpi-cpufreq, schedutil, boost on"
+rm -r "$CPUFREQ"
+chk "cpu with no driver"       "$(cpu_policy)" "no frequency driver"
+
 # ---------------------------------------------------------------- the GPU half
 #
 # This is the part that used to decline 96 times a fortnight with a message

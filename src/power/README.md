@@ -96,6 +96,8 @@ $ nova power status -v
   functions      none on the bus
   driver load    blocked
   governor       battery/light, 4% busy, 52 C, fans 0, 9.8 W
+  cpu            intel_pstate, powersave, EPP balance_power, boost off
+  platform       balanced
   runtime pm     8 devices set to auto
   usb pm         3 devices set to auto
   wifi ps        wlp9s0 on
@@ -104,6 +106,8 @@ $ nova power status -v
   cpu pl2        18 W burst
   cpu ceiling    45% no turbo (2.2 GHz)
 ```
+
+On another computer `governor` says Nova's is the P1's alone, and `cpu` and `platform` are what the power mode set (docs/power.md, "What a mode sets"). The `cpu pl1`, `pl2` and `ceiling` lines are Intel's RAPL limits and intel_pstate's ceiling, and are left out where there are none: an AMD processor's RAPL zone has its energy counter alone, and its power limits are the firmware's.
 
 ### Wake
 

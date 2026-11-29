@@ -1457,6 +1457,37 @@ cpu_ceiling_now() {
   return 0
 }
 
+# What the power mode set the processor to, on any computer: the frequency
+# driver and its governor, its energy preference (EPP), and whether it may
+# boost past its base clock. power-profiles-daemon sets them, and not alike:
+# on intel_pstate only the preference, on amd-pstate-epp the governor and
+# the boost too (Power Saver turns boost off, Performance's governor keeps
+# every busy core at its base clock or above), so this is where to see it.
+CPUFREQ=/sys/devices/system/cpu/cpufreq
+PLATFORM_PROFILE=/sys/firmware/acpi/platform_profile
+cpu_policy() {
+  local p=$CPUFREQ/policy0 driver governor epp boost=''
+  driver=$(cat "$p/scaling_driver" 2>/dev/null) || { printf 'no frequency driver'; return 0; }
+  governor=$(cat "$p/scaling_governor" 2>/dev/null)
+  epp=$(cat "$p/energy_performance_preference" 2>/dev/null)
+  # amd-pstate's is the policy's own, acpi-cpufreq's the whole CPU's, and
+  # intel_pstate's the other way round (no_turbo).
+  if [[ -r $p/boost ]]; then
+    boost=$(<"$p/boost")
+  elif [[ -r $CPUFREQ/boost ]]; then
+    boost=$(<"$CPUFREQ/boost")
+  elif [[ -r $PSTATE_NO_TURBO ]]; then
+    case $(<"$PSTATE_NO_TURBO") in 0) boost=1 ;; 1) boost=0 ;; esac
+  fi
+  printf '%s' "$driver${governor:+, $governor}"
+  [[ -z $epp ]] || printf ', EPP %s' "$epp"
+  case $boost in
+  1) printf ', boost on' ;;
+  0) printf ', boost off' ;;
+  esac
+  return 0
+}
+
 # The codec sleeping is the only one with a perceptible cost: a faint click
 # when audio starts after silence.
 extras() {
@@ -1770,14 +1801,24 @@ status)
       row functions "${functions:-none on the bus}"
       row 'driver load' "$([[ -e $MODPROBE_BLOCK ]] && echo blocked || echo allowed)"
     fi
-    row 'governor' "$(governor_now)"
+    if policy_machine; then
+      row 'governor' "$(governor_now)"
+    else
+      row 'governor' "none: Nova's is the ThinkPad P1 Gen 4i's alone"
+    fi
+    row 'cpu' "$(cpu_policy)"
+    [[ ! -r $PLATFORM_PROFILE ]] || row 'platform' "$(<"$PLATFORM_PROFILE")"
     row 'runtime pm' "$(runtime_pm_summary)"
     row 'usb pm' "$(usb_pm_summary)"
     row 'wifi ps' "$(wifi_powersave_now)"
     row 'pcie aspm' "$(aspm_policy)"
-    row 'cpu pl1' "$(pl1_now)"
-    row 'cpu pl2' "$(pl2_now)"
-    row 'cpu ceiling' "$(cpu_ceiling_now)"
+    # Intel's power limits (RAPL) and intel_pstate's ceiling. AMD's RAPL
+    # zone has energy only, no limits: its limits are the firmware's.
+    if [[ -e $RAPL_PL1 ]]; then
+      row 'cpu pl1' "$(pl1_now)"
+      row 'cpu pl2' "$(pl2_now)"
+    fi
+    [[ ! -e $PSTATE_MAX ]] || row 'cpu ceiling' "$(cpu_ceiling_now)"
     [[ $EUID -ne 0 ]] &&
       row '' '(not root: root-owned holders are missing from "held by")'
   fi

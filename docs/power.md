@@ -9,6 +9,18 @@ What Nova does with power on a laptop: power modes, sleep, the discrete GPU and 
 - **On the ThinkPad P1 Gen 4i, a USB-C charger counts as battery** while it charges: a 140 W brick or a power bank gives less than the laptop can draw. The battery's power modes hold, the discrete GPU stays off, and the CPU keeps the battery's limits; a mode or a GPU switch chosen on battery lasts through it, until the next plug-in to full power. Its own slim-tip adapter gives full power. `USB_C_CHARGER=ac` in `/etc/nova/power.conf` makes USB-C full power too. With both chargers in it counts as battery, and so does a USB-C monitor or dock that charges the laptop.
 - **On the ThinkPad P1 Gen 4i, on battery, USB devices left alone sleep**, as one awake keeps the whole chip awake: a mouse or a keyboard ten seconds after its last use, so the first movement after a pause can take a moment. A wired keyboard may put its lights out while it sleeps.
 
+### What a mode sets
+
+The modes are power-profiles-daemon's (0.30), and it sets an Intel processor and an AMD one differently. `nova power status -v` shows what is set now, on its `cpu` and `platform` lines.
+
+| | Power Saver | Balanced | Performance (plugged in) |
+|---|---|---|---|
+| Intel (`intel_pstate`) | energy preference `power`; turbo stays | `balance_power` on battery | `performance` |
+| AMD (`amd-pstate-epp`) | energy preference `power`, **boost off**: no core above its base clock (3.3 GHz on a Ryzen 7 7840U) | `balance_power` on battery, boost on | `performance`, and its governor: **no busy core below its base clock** |
+| the laptop's firmware (`platform_profile`, where it has one) | `low-power` (or `quiet`) | `balanced` | `performance`: higher power limits, and the fans turn up sooner |
+
+Its two AMD graphics actions (a dimmer backlight with more contrast at a low battery, the GPU's lowest clocks in Power Saver) are off, as power-profiles-daemon leaves them, and so is everything else for the graphics: each mode sets the processor and the firmware alone.
+
 ## Sleep
 
 - Closing the lid suspends. **After two hours asleep on battery the computer hibernates**, so it does not drain in a bag; plugged in it never hibernates. At the battery's last 2% it hibernates at once.
