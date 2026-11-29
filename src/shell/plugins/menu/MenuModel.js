@@ -230,11 +230,16 @@ function pathOf(catalog, item) {
 
 // -------------------------------------------------------------------- search
 
+// A name with . _ and - as spaces, as an item's haystack has it, so that
+// "power-saver" finds Power Saver.
+function spaced(value) {
+  return String(value).replace(/[._-]+/g, " ")
+}
+
 // What a search reads of an item, made with it: its label, the last part of
 // its id and its aliases, with . _ and - as spaces, as one text; and the
 // words of its line, which match only whole.
 function searchable(item) {
-  const spaced = value => String(value).replace(/[._-]+/g, " ")
   item.haystack = [item.label, spaced(item.id.split(".").pop()), item.aliases.map(spaced).join(" ")].join(" ").toLowerCase()
   item.words = item.line.toLowerCase().split(/\s+/)
   return item
@@ -256,17 +261,24 @@ function bare(text) {
 // restore ("subvolume"), which no app's lead may bring ahead of it.
 function rank(item, wanted, terms, depth, throughMenus) {
   const label = bare(item.label).toLowerCase()
+  // The search as typed and with . _ - as spaces, against the label as it is
+  // and so spaced: "power-saver" is Power Saver's own name, "wi-fi" Wi-Fi's.
+  const forms = Array.from(new Set([wanted, spaced(wanted)]))
+  const labels = [label, spaced(label)]
+  const inLabel = test => forms.some(form => labels.some(text => test(text, form)))
+  const inHaystack = test => forms.some(form => test(item.haystack, form))
+  const exact = inLabel((text, form) => text === form)
   const tiers = [
     [throughMenus, 90],
-    [label === wanted && item.parent !== "root", 0],
-    [label === wanted, 2],
+    [exact && item.parent !== "root", 0],
+    [exact, 2],
     // An app whose name has the search as a word ("zen" in Zen Browser) is
     // as good as an exact label, such as Zen in a menu.
-    [item.kind === "app" && label.split(/\s+/).includes(wanted), 0],
-    [label.startsWith(wanted), 10],
-    [label.includes(wanted), 30],
-    [(" " + item.haystack).includes(" " + wanted), 40],
-    [item.haystack.includes(wanted), 50],
+    [item.kind === "app" && forms.some(form => label.split(/\s+/).includes(form)), 0],
+    [inLabel((text, form) => text.startsWith(form)), 10],
+    [inLabel((text, form) => text.includes(form)), 30],
+    [inHaystack((text, form) => (" " + text).includes(" " + form)), 40],
+    [inHaystack((text, form) => text.includes(form)), 50],
     [terms.every(term => item.words.includes(term)), 60],
     [true, 80]
   ]
@@ -306,11 +318,11 @@ function searchRows(catalog, menuId, query, answers) {
 // neither. A term only the menus have is not enough: "restart" alone does
 // not list every row under Restart a Service.
 function matched(catalog, item, menus, terms) {
-  const own = term => item.haystack.includes(term) || item.words.includes(term)
+  const own = term => item.haystack.includes(term) || item.words.includes(term) || item.haystack.includes(spaced(term))
   if (terms.every(own)) return "own"
   if (!terms.some(own)) return ""
   const outer = menus.filter(id => id !== "root").map(id => catalog.items.get(id)).filter(Boolean)
-  return terms.every(term => own(term) || outer.some(menu => menu.haystack.includes(term))) ? "menus" : ""
+  return terms.every(term => own(term) || outer.some(menu => menu.haystack.includes(term) || menu.haystack.includes(spaced(term)))) ? "menus" : ""
 }
 
 function hiddenBetween(catalog, menus, menuId, answers) {

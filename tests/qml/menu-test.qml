@@ -115,8 +115,14 @@ ShellRoot {
     check(modes.map(row => row.id + "=" + row.icon + "=" + row.label + "=" + row.command).join(" ")
       === "power.power-saver=P=Power Saver=set power-saver power.balanced=✓=Balanced=set balanced power.performance=P=Performance=set performance",
       "a power mode is shown by its name, the one Settings shows, and set by power-profiles-daemon's")
-    check(MenuModel.providerItems("power", "\npower-saver\n", "P", value => value, PowerMode.name)[0].haystack.indexOf("power saver") >= 0,
-      "and found by either")
+    const powered = MenuModel.withFilled(MenuModel.catalogOf(MenuModel.readMenuFile(
+      '{ "power": { "label": "Power Mode", "provider": "p" }, "net": { "label": "Wi-Fi", "action": "w" } }'), new Map()),
+      "power", MenuModel.providerItems("power", "\npower-saver\nbalanced\n", "P", value => value, PowerMode.name))
+    const first = query => (MenuModel.searchRows(powered, "root", query, MenuModel.noAnswers())[0] || {}).key
+    check(["power saver", "power-saver", "Power_Saver", "saver"].every(query => first(query) === "power.power-saver"),
+      "and found first by either name, with - or _ for the space")
+    check(first("wi-fi") === "net" && first("wi fi") === "net" && first("wifi") === undefined,
+      "a label with a hyphen is found with it or a space, not run together")
 
     const guarded = MenuModel.catalogOf(MenuModel.readMenuFile(
       '{ "leaving": { "label": "Leaving", "when": "exit 1", "action": "d" }, "staying": { "label": "Staying", "when": "left=1; exit 0", "action": "e" }, '

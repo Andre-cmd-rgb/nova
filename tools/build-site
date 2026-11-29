@@ -29,7 +29,8 @@
 #                   Text colors too faint on a theme's surfaces are blended
 #                   toward its text until they read (4.5:1, WCAG AA).
 #   menu-model.js   the menu's own code (src/shell/plugins/menu/MenuModel.js,
-#                   src/shell/plugins/calculator/Calculator.js) and its entries
+#                   src/shell/plugins/calculator/Calculator.js, the power
+#                   modes' names from src/shell/Commons/PowerMode.js) and its entries
 #                   (data/defaults/menu.jsonc), which the landing page's
 #                   Super+Space runs (site/playground.js).
 #   the photos      on the landing page (the list below): each a link to Nova
@@ -98,6 +99,7 @@ github=https://github.com/Andre-cmd-rgb/nova
 # function there, or the playground would break unseen.
 menu_functions=(readMenuFile catalogOf appItems withApps providerItems withFilled menuRows searchRows answerRows listHeight resolve pathOf noAnswers)
 calculator_functions=(expression answer)
+power_mode_functions=(name)
 
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
@@ -532,6 +534,7 @@ fill() { # <file> <name=file>...
 # scope of its own, its comments left out, and menu.jsonc as a string.
 model=$here/src/shell/plugins/menu/MenuModel.js
 calculator=$here/src/shell/plugins/calculator/Calculator.js
+power_mode=$here/src/shell/Commons/PowerMode.js
 menu_file=$here/data/defaults/menu.jsonc
 for f in "${menu_functions[@]}"; do
   grep -q "^function $f(" "$model" || problem "src/shell/plugins/menu/MenuModel.js has no function $f, which the site's Super+Space runs (site/playground.js)"
@@ -539,13 +542,16 @@ done
 for f in "${calculator_functions[@]}"; do
   grep -q "^function $f(" "$calculator" || problem "src/shell/plugins/calculator/Calculator.js has no function $f, which the site's Super+Space runs (site/playground.js)"
 done
+for f in "${power_mode_functions[@]}"; do
+  grep -q "^function $f(" "$power_mode" || problem "src/shell/Commons/PowerMode.js has no function $f, which the site's Super+Space runs (site/playground.js)"
+done
 [[ -f $menu_file ]] || problem "data/defaults/menu.jsonc is not there"
 uncommented() { grep -v -e '^[[:space:]]*//' -e '^\.pragma ' -e '^[[:space:]]*$' "$1"; }
 join() { local IFS=,; echo "$*"; }
 {
   echo "// Nova's menu as the site's Super+Space runs it, made by tools/build-site from"
-  echo "// src/shell/plugins/menu/MenuModel.js, src/shell/plugins/calculator/Calculator.js"
-  echo "// and data/defaults/menu.jsonc: edit those, not this."
+  echo "// src/shell/plugins/menu/MenuModel.js, src/shell/plugins/calculator/Calculator.js,"
+  echo "// src/shell/Commons/PowerMode.js and data/defaults/menu.jsonc: edit those, not this."
   echo "const NovaMenu = (() => {"
   uncommented "$model"
   echo "return { $(join "${menu_functions[@]}") }"
@@ -553,6 +559,10 @@ join() { local IFS=,; echo "$*"; }
   echo "const NovaCalculator = (() => {"
   uncommented "$calculator"
   echo "return { $(join "${calculator_functions[@]}") }"
+  echo "})()"
+  echo "const NovaPowerMode = (() => {"
+  uncommented "$power_mode"
+  echo "return { $(join "${power_mode_functions[@]}") }"
   echo "})()"
   printf 'const NovaMenuFile = "'
   gawk 'BEGIN { ORS = "" } { gsub(/\\/, "\\\\"); gsub(/"/, "\\\""); print (NR > 1 ? "\\n" : "") $0 }' "$menu_file"

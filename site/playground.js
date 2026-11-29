@@ -7,7 +7,7 @@
 
 ;(() => {
   const card = document.getElementById("menu-card")
-  if (!card || typeof NovaMenu === "undefined" || typeof NovaCalculator === "undefined") return
+  if (!card || typeof NovaMenu === "undefined" || typeof NovaCalculator === "undefined" || typeof NovaPowerMode === "undefined") return
   const input = document.getElementById("menu-input")
   const list = document.getElementById("menu-list")
   const empty = card.querySelector(".menu-empty")
@@ -53,8 +53,9 @@
 
   let catalog = NovaMenu.catalogOf(NovaMenu.readMenuFile(NovaMenuFile), new Map())
   catalog = NovaMenu.withApps(catalog, NovaMenu.appItems(library))
-  for (const [menu, printed, set] of [["power", powerModes, "nova-power-profile set"], ["style.font", fonts, "nova-font-set"]]) {
-    if (catalog.items.has(menu)) catalog = NovaMenu.withFilled(catalog, menu, NovaMenu.providerItems(menu, printed, "", value => set + " " + quote(value)))
+  // Each labelled as the shell labels it: a power mode by its name, a font as it is.
+  for (const [menu, printed, set, label] of [["power", powerModes, "nova-power-profile set", NovaPowerMode.name], ["style.font", fonts, "nova-font-set", null]]) {
+    if (catalog.items.has(menu)) catalog = NovaMenu.withFilled(catalog, menu, NovaMenu.providerItems(menu, printed, "", value => set + " " + quote(value), label))
   }
   const answers = NovaMenu.noAnswers()
   for (const item of catalog.items.values()) {
