@@ -1,0 +1,148 @@
+window: snapshot a closing window before a null buffer replaces its image
+
+A window closes with a fade of a snapshot of its last frame, made in
+CWindow::unmapWindow(). A client that unmaps by committing no buffer, as
+xdg-shell asks and as foot does on exit, gets there from that commit's
+handler (CXDGSurfaceResource's surfaceCommit), after
+CWLSurfaceResource::commitState() has put the null buffer in place: the
+surface has no texture by then, renderWindow() skips it, and the snapshot
+holds the window's border and nothing else. The window's contents vanished
+on the first frame of its close, and its border shrank and faded around
+nothing; with blur, around a blurred box (the fade's own blur, drawn under
+the snapshot).
+
+commitState() now emits preUnmap before it applies a null buffer to a mapped
+surface that has a texture, and the window makes its close snapshots then,
+from the old image. unmapWindow() uses them, and makes them itself when
+there are none, as for a window whose role is destroyed while its buffer is
+still attached.
+
+This is the snapshot part of Hyprland's cdf50901 ("output: hold closing
+tiles until replacement geometry is ready"), which is on main after 0.57.2,
+without the monitor window transactions it comes with there.
+
+diff --git a/src/desktop/view/window/Window.cpp b/src/desktop/view/window/Window.cpp
+index 0c96988..68f2bc4 100644
+--- a/src/desktop/view/window/Window.cpp
++++ b/src/desktop/view/window/Window.cpp
+@@ -133,6 +133,9 @@ void CWindow::initialize() {
+ }
+ 
+ void CWindow::attachBackendListeners() {
++    if (const auto SURFACE = m_backend->surface(); SURFACE && !m_backend->isX11())
++        m_backendListeners.preUnmap = SURFACE->m_events.preUnmap.listen([this] { captureCloseSnapshots(); });
++
+     m_backendListeners.map               = m_backend->m_events.map.listen([this] { mapWindow(); });
+     m_backendListeners.unmap             = m_backend->m_events.unmap.listen([this] { unmapWindow(); });
+     m_backendListeners.commit            = m_backend->m_events.commit.listen([this](bool initial) { commitWindow(initial); });
+@@ -1610,6 +1613,17 @@ void CWindow::mapWindow() {
+     PWORKSPACE->ready();
+ }
+ 
++void CWindow::captureCloseSnapshots() {
++    if (!mapped() || m_closeSnapshots)
++        return;
++
++    const bool ANIMATED = !m_ruleApplicator->noAnim().valueOrDefault();
++    m_closeSnapshots    = SCloseSnapshots{
++        .monitor   = ANIMATED && g_pHyprRenderer->shouldRenderWindow(m_self.lock()) ? g_pHyprRenderer->makeSnapshotFB(m_self.lock()) : nullptr,
++        .workspace = ANIMATED ? g_pHyprRenderer->makeSnapshotFB(m_self.lock(), Render::eSceneMode::WORKSPACE_WINDOWS) : nullptr,
++    };
++}
++
+ void CWindow::unmapWindow() {
+     LOG(Log::DEBUG, "{:c} unmapped", m_self.lock());
+ 
+@@ -1646,10 +1660,11 @@ void CWindow::unmapWindow() {
+             Fullscreen::controller()->setFullscreenMode(m_self.lock(), Fullscreen::FSMODE_NONE, Fullscreen::FSMODE_NONE);
+     }
+ 
+-    // Allow the renderer to catch the last frame.
+-    const auto SNAPSHOT =
+-        g_pHyprRenderer->shouldRenderWindow(m_self.lock()) && !m_ruleApplicator->noAnim().valueOrDefault() ? g_pHyprRenderer->makeSnapshotFB(m_self.lock()) : nullptr;
+-    const auto WORKSPACE_SNAPSHOT = !m_ruleApplicator->noAnim().valueOrDefault() ? g_pHyprRenderer->makeSnapshotFB(m_self.lock(), Render::eSceneMode::WORKSPACE_WINDOWS) : nullptr;
++    // A window unmapped by a commit of no buffer was captured before that
++    // commit replaced its image (preUnmap); one unmapped by destroying its
++    // role still has it here.
++    captureCloseSnapshots();
++    const auto SNAPSHOTS = std::exchange(m_closeSnapshots, std::nullopt);
+ 
+     bool       wasLastWindow = WAS_FOCUSED;
+     PHLWINDOW  nextInGroup   = RESTORED_SWALLOW_WINDOW ? RESTORED_SWALLOW_WINDOW : [this] -> PHLWINDOW {
+@@ -1750,7 +1765,7 @@ void CWindow::unmapWindow() {
+     m_realSize->setConfig(Config::animationTree()->getAnimationPropertyConfig("windowsOut"));
+     m_presentation->alpha(WINDOW_ALPHA_FADE)->setConfig(Config::animationTree()->getAnimationPropertyConfig("fadeOut"));
+ 
+-    Desktop::fadingOutState()->add(CWindowFadeout::create(m_self.lock(), SNAPSHOT, FADEOUTALPHA, WORKSPACE_SNAPSHOT));
++    Desktop::fadingOutState()->add(CWindowFadeout::create(m_self.lock(), SNAPSHOTS->monitor, FADEOUTALPHA, SNAPSHOTS->workspace));
+ 
+     // recheck idle inhibitors
+     g_pInputManager->recheckIdleInhibitorStatus();
+diff --git a/src/desktop/view/window/Window.hpp b/src/desktop/view/window/Window.hpp
+index d0cf6bf..391d6a9 100644
+--- a/src/desktop/view/window/Window.hpp
++++ b/src/desktop/view/window/Window.hpp
+@@ -29,6 +29,7 @@ namespace Config {
+ 
+ namespace Render {
+     struct SWindowRenderPresentation;
++    class IFramebuffer;
+ }
+ 
+ namespace Layout {
+@@ -269,6 +270,7 @@ namespace Desktop::View {
+         void         attachBackendListeners();
+         void         mapWindow();
+         void         unmapWindow();
++        void         captureCloseSnapshots();
+         void         commitWindow(bool initialCommit);
+         void         destroyWindow();
+         void         onUpdateState(const SBackendStateRequest& request);
+@@ -288,6 +290,13 @@ namespace Desktop::View {
+         std::string m_lastWorkspaceAddress;
+         bool        m_lastWorkspaceSpecial = false;
+ 
++        // The window's last image, for its close animation.
++        struct SCloseSnapshots {
++            SP<Render::IFramebuffer> monitor;
++            SP<Render::IFramebuffer> workspace;
++        };
++        std::optional<SCloseSnapshots> m_closeSnapshots;
++
+         struct {
+             bool activate            = false;
+             bool activateFocusOnly   = false;
+@@ -307,6 +316,7 @@ namespace Desktop::View {
+         struct {
+             CHyprSignalListener map;
+             CHyprSignalListener unmap;
++            CHyprSignalListener preUnmap;
+             CHyprSignalListener commit;
+             CHyprSignalListener destroy;
+             CHyprSignalListener surfaceChanged;
+diff --git a/src/protocols/core/Compositor.cpp b/src/protocols/core/Compositor.cpp
+index f3fa66e..6d05d60 100644
+--- a/src/protocols/core/Compositor.cpp
++++ b/src/protocols/core/Compositor.cpp
+@@ -665,6 +665,9 @@ void CWLSurfaceResource::commitState(SSurfaceState& state) {
+     if (!state.updated.all && m_mapped)
+         return;
+ 
++    if (m_mapped && m_current.texture && state.updated.bits.buffer && !state.buffer)
++        m_events.preUnmap.emit();
++
+     auto lastTexture = m_current.texture;
+     m_current.updateFrom(state);
+ 
+diff --git a/src/protocols/core/Compositor.hpp b/src/protocols/core/Compositor.hpp
+index 2f71d25..e2fcafe 100644
+--- a/src/protocols/core/Compositor.hpp
++++ b/src/protocols/core/Compositor.hpp
+@@ -95,6 +95,7 @@ class CWLSurfaceResource {
+         CSignalT<WP<SSurfaceState>>         stateCommit;  // when placing state in queue
+         CSignalT<WP<SSurfaceState>>         stateCommit2; // when placing state in queue used for commit timing so we apply fifo/fences first.
+         CSignalT<>                          commit;       // after commit
++        CSignalT<>                          preUnmap; // before applying a null buffer, while the last image is still available
+         CSignalT<>                          map;
+         CSignalT<>                          unmap;
+         CSignalT<SP<CWLSubsurfaceResource>> newSubsurface;

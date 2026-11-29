@@ -1,7 +1,7 @@
 # Maintainer: Andre-cmd-rgb <https://github.com/Andre-cmd-rgb/nova>
 # Arch's packaging: Caleb Maclennan, ThatOneCalculator, Brenno Lemos, Gabriel Fox
 #
-# hyprland: Arch's Hyprland with nine patches.
+# hyprland: Arch's Hyprland with eleven patches.
 # - xwayland-scale.patch adds the option xwayland:scale. X11 windows are then
 #   drawn at one scale on every display, 1:1 on a display of that scale and
 #   shrunk to the size of one of a lower scale, as GNOME and KDE draw them.
@@ -54,8 +54,18 @@
 #   (tools/straight-check). A frame with blur, zoom, a screen shader, a
 #   capture or a mirror on its monitor still goes through the work buffer;
 #   render:draw_straight turns it off.
-# All nine are offered to Hyprland (UPSTREAM.md); once a Hyprland release
-# has them, this package goes and Arch's comes back.
+# - close-snapshot-before-unmap.patch takes the picture a closing window
+#   fades out as before a commit of no buffer drops its contents: a terminal
+#   unmaps that way, and its close was a border shrinking around nothing
+#   (and a blur). It is the part of Hyprland's own cdf50901, after 0.57.2,
+#   that does this.
+# - fadeout-blur-like-window.patch draws a closing window's blur as it was
+#   while the window was open: for a tile, the blur of what is under every
+#   window, not one of its neighbour moving into its place, and as strong as
+#   the window's fade, not its square root, so that the blur fades with the
+#   window instead of outlasting it.
+# The ten of Nova's own are offered to Hyprland (UPSTREAM.md); once a
+# Hyprland release has them all, this package goes and Arch's comes back.
 # Upstream: https://github.com/hyprwm/Hyprland, BSD-3-Clause.
 #
 # Arch's PKGBUILD at its packaging commit 77a60031 (0.57.2-1,
@@ -68,8 +78,9 @@
 # 0.57.2-1 with xwayland-scale.patch, 1.2 adds release-bind.patch, 1.3
 # xwayland-emulated-modes.patch and xwayland-relative-motion.patch, 1.4
 # groupbar-gradient-column.patch and stencil-without-depth.patch, 1.5
-# opaque-region-surface-size.patch, 1.6 scanout-format.patch, and 1.7
-# draw-straight.patch. pacman
+# opaque-region-surface-size.patch, 1.6 scanout-format.patch, 1.7
+# draw-straight.patch, and 1.8 close-snapshot-before-unmap.patch and
+# fadeout-blur-like-window.patch. pacman
 # takes a package from the first repository that has it, and [nova] comes
 # first in pacman.conf, so this is the one installed; being newer than Arch's
 # build of the same pkgrel, it replaces Arch's on a system that had it, as an
@@ -81,8 +92,8 @@
 
 pkgname=hyprland
 pkgver=0.57.2
-pkgrel=1.7
-pkgdesc="a highly customizable dynamic tiling Wayland compositor (Nova's build, with xwayland:scale, games' own resolutions and mouse, a release-bind fix, and 200 MiB less graphics memory at 4K: one-pixel-wide group tab gradients, no unused depth buffer on Intel; fullscreen windows drawn with alpha sent straight to the display at a scale above 1, and back without black frames; a frame without effects drawn straight into the display's buffer)"
+pkgrel=1.8
+pkgdesc="a highly customizable dynamic tiling Wayland compositor (Nova's build, with xwayland:scale, games' own resolutions and mouse, a release-bind fix, and 200 MiB less graphics memory at 4K: one-pixel-wide group tab gradients, no unused depth buffer on Intel; fullscreen windows drawn with alpha sent straight to the display at a scale above 1, and back without black frames; a frame without effects drawn straight into the display's buffer; a closing window that fades with its contents, border and blur together)"
 arch=(x86_64)
 url='https://github.com/hyprwm/Hyprland'
 license=(BSD-3-Clause)
@@ -154,7 +165,9 @@ source=("$_archive.tar.gz::$url/releases/download/v$pkgver/source-v$pkgver.tar.g
         stencil-without-depth.patch
         opaque-region-surface-size.patch
         scanout-format.patch
-        draw-straight.patch)
+        draw-straight.patch
+        close-snapshot-before-unmap.patch
+        fadeout-blur-like-window.patch)
 sha256sums=('34dbec0738ab88c8228caf89385662688ab1601ea58fbe5c60a6b6ab383db46d'
             '43cad455964609aece7a5066cf4a66ecbfba8ab06a66ec314f525fb2c4ff218d'
             '0c8a64a127c9684420bcabd780d2e251df6836290a51516f67cbe64253539e63'
@@ -164,7 +177,9 @@ sha256sums=('34dbec0738ab88c8228caf89385662688ab1601ea58fbe5c60a6b6ab383db46d'
             'b67e744a44370a46699b623d6cb06d24c12b4957462f6cd235162c39d9a7ae0d'
             '962cfd91667427abde1b916c1d97fc5a8712dbaa97b69369a53a8af5bc8df5c8'
             '34adaabf32a32125ede2637849ade3d31b82272754713a12ff83e7ea36c0ebf1'
-            'bc7d3581883ce13ed54228a26e4f084d467bdf99039f388be3f1e6027fca3450')
+            'bc7d3581883ce13ed54228a26e4f084d467bdf99039f388be3f1e6027fca3450'
+            '6e59ef12f3c9fbf0bd75031a213b8bd5b6bc719561586611a02c4dc20db78316'
+            'd5afc5219d833d78044015ab0521dcf87d2f721cc1401b900cebc9d67e83f68e')
 
 prepare() {
   ln -sf hyprland-source "$_archive"
@@ -180,6 +195,8 @@ prepare() {
   patch -Np1 -i "$srcdir/opaque-region-surface-size.patch"
   patch -Np1 -i "$srcdir/scanout-format.patch"
   patch -Np1 -i "$srcdir/draw-straight.patch"
+  patch -Np1 -i "$srcdir/close-snapshot-before-unmap.patch"
+  patch -Np1 -i "$srcdir/fadeout-blur-like-window.patch"
 }
 
 build() {
