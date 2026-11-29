@@ -186,9 +186,13 @@ printf '[UPower]\nCriticalPowerAction=Ignore\n' >"$BATTERYLIFE_UPOWER_DIR/UPower
 ok "with no action, to empty" "true" "$(near 6703 "$(left)")"
 printf '[Other]\nPercentageAction=40\n' >"$BATTERYLIFE_UPOWER_DIR/UPower.conf"
 ok "another section's settings are not UPower's" "true" "$(near 6703 "$(left)")"
+# What the bar's battery panel shows (nova-battery-info): the same time.
+read -r kind seconds < <($CLI time)
+ok "time: the time left, what json says" "left true" "$kind $(near "$(left)" "$seconds")"
 rm -f -- "$BATTERYLIFE_UPOWER_DIR/UPower.conf" "$BATTERYLIFE_UPOWER_DIR/UPower.conf.d/50-local.conf"
 battery Discharging 1000000 20000000
 ok "below the reserve there is no time left to give" "0" "$(left)"
+ok "and time says nothing" "" "$($CLI time)"
 ok "but a full charge still has its figure" "true" \
   "$($CLI json | jq -r '.now.atRateSeconds > 13000')"
 
@@ -249,6 +253,7 @@ ok "and that is what gets shown" "54" "$(jq -r '.displayWatts | round' <<<"$now"
 ok "a measured figure, which moves with the record" "false" "$(jq -r '.displayLive' <<<"$now")"
 
 contains "status quotes the fill rate, not the drain average" "54.00 W" "$($CLI status)"
+ok "time: the time to full, what json says" "full $(jq -r '.timeToFull' <<<"$now")" "$($CLI time)"
 contains "status says what it is doing" "Charging" "$($CLI status)"
 contains "no projection from charging alone" "not enough history yet" "$($CLI status)"
 
@@ -259,6 +264,7 @@ ok "state is full" "\"F\"" "$(jq -c '.state' <<<"$now")"
 ok "nothing is being drawn" "0" "$(jq -r '.displayWatts | round' <<<"$now")"
 ok "the reading as it is, which the bar takes live" "true" "$(jq -r '.displayLive' <<<"$now")"
 ok "no time to full" "0" "$(jq -c '.timeToFull' <<<"$now")"
+ok "full: time says nothing" "" "$($CLI time)"
 
 echo "== a charge-reporting battery =="
 reset_history

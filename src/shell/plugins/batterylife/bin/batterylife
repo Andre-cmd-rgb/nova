@@ -535,6 +535,10 @@ days_tsv() {
 # now goes on long enough to matter more than what is done most days. So did,
 # held against the same record on its newer runs only, a pull towards the
 # draw usual at that time of day, and a fit of every average together.
+# Held again on 2026-11-29 against 88 days (14 908 moments, the new battery's
+# among them), scored on the newest 40 %: 11.2 % median error, and nothing
+# did better. A fade from the draw now to the usual one over the hours ahead
+# was the worst, 27 to 37 %: what is being done now lasts.
 #
 # Except near the end. Below GAUGE_BELOW percent the gauge's own power
 # readings, weighed the same way, predict the rest better than its energy
@@ -994,6 +998,28 @@ cmd_status() {
   fi
 }
 
+# The time left while the battery drains, or to full while it charges, in
+# seconds: "left <seconds>" or "full <seconds>", or nothing where there is no
+# honest answer (plugged in and not charging, no battery). The bar's battery
+# panel and the battery notification show this (nova-battery-info), so that
+# they and Settings give one time, the record's, not UPower's, which divides
+# by this second's draw.
+cmd_time() {
+  local snap state left tofull
+  cache_sessions
+  snap=$(now_tsv)
+  [[ $(now_value present "$snap") == 1 ]] || return 0
+  state=$(now_value state "$snap")
+  left=$(now_value timeLeft "$snap")
+  tofull=$(now_value timeToFull "$snap")
+  if [[ $state == D && ${left:-0} -gt 0 ]]; then
+    printf 'left %s\n' "$left"
+  elif [[ $state == C && ${tofull:-0} -gt 0 ]]; then
+    printf 'full %s\n' "$tofull"
+  fi
+  return 0
+}
+
 cmd_sessions() {
   local limit=${1:-10} min
   [[ $limit =~ ^[0-9]+$ ]] || limit=10
@@ -1244,6 +1270,7 @@ nova battery — how long this battery actually lasts.
 
 Usage:
   nova battery status [--short]     charge, draw, and time left
+  nova battery time                 the time left (or to full) in seconds
   nova battery sessions [n]         past discharge runs and what they cost
   nova battery health               capacity, wear, and cycle count
   nova battery json [--days n]      everything the window draws
@@ -1280,6 +1307,7 @@ command=${1:-status}
 case $command in
 sample) cmd_sample "$@" ;;
 status | now) cmd_status "$@" ;;
+time) cmd_time ;;
 sessions | runs) cmd_sessions "$@" ;;
 health) cmd_health "$@" ;;
 json) cmd_json "$@" ;;

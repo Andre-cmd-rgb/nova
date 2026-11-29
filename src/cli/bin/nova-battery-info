@@ -6,9 +6,9 @@
 
 # The battery in one line, as the battery notification shows it, or with
 # --shell as the power panel's fields, a name and a value a line. UPower gives
-# the battery's charge, size, state and time; the kernel gives the power drawn
-# right now, whether a charger is in and the cycle count; nova battery limit,
-# the charge limit.
+# the battery's charge, size and state; Nova's own record the time left or to
+# full (nova battery time); the kernel the power drawn right now, whether a
+# charger is in and the cycle count; nova battery limit, the charge limit.
 
 set -euo pipefail
 
@@ -50,6 +50,19 @@ read -r limit_on limit_end limit_start < <(nova-battery-limit --json 2>/dev/null
 [[ $limit_on == true && $limit_end =~ ^[0-9]+$ ]] || limit_start='' limit_end=''
 cycles=$(battery_file cycle_count)
 
+# The time is Nova's estimate, the one Settings → Battery shows: the record
+# of the battery's measured draw, weighed to the last minutes (Battery Life,
+# src/shell/plugins/batterylife). UPower's divides the charge by this
+# second's draw, and moves by hours between two looks at the same desktop.
+# UPower's stands in only where Nova's cannot be had (no nova-battery); an
+# answer of nothing is Nova's too: no honest time to give.
+estimate_kind='' estimate_seconds='' estimated=0
+if estimate=$(nova-battery time 2>/dev/null); then
+  estimated=1
+  read -r estimate_kind estimate_seconds <<<"$estimate" || true
+  [[ $estimate_kind =~ ^(left|full)$ && $estimate_seconds =~ ^[0-9]+$ ]] || estimate_kind='' estimate_seconds=''
+fi
+
 # A charger is in when a mains supply is online.
 plugged=0
 for supply in "$supplies"/*; do
@@ -77,7 +90,8 @@ fi
 # the first line of a name is the one that counts.
 awk -F ':[[:blank:]]*' -v fields="$fields" -v plugged="$plugged" \
   -v limit_start="$limit_start" -v limit_end="$limit_end" -v cycles="$cycles" \
-  -v microwatts="$microwatts" -v microamps="$microamps" -v microvolts="$microvolts" '
+  -v microwatts="$microwatts" -v microamps="$microamps" -v microvolts="$microvolts" \
+  -v estimated="$estimated" -v estimate_kind="$estimate_kind" -v estimate_seconds="$estimate_seconds" '
 {
   name = $1
   sub(/^[[:blank:]]+/, "", name)
@@ -102,6 +116,13 @@ function duration(amount, unit,   minutes) {
   else if (unit ~ /^hour/) minutes = amount * 60
   else if (unit ~ /^day/) minutes = amount * 1440
   else return ""
+  return clock(minutes)
+}
+
+# A number of minutes to the nearest one, as "3h 12m" or "45m", and under
+# one as "<1m".
+function clock(minutes) {
+  if (minutes < 1) return "<1m"
   minutes = int(minutes + 0.5)
   if (minutes < 60) return minutes "m"
   return int(minutes / 60) "h" (minutes % 60 ? " " minutes % 60 "m" : "")
@@ -114,7 +135,16 @@ END {
   if (size != "") size = sprintf("%.0f", size)
   state = word("state", 1)
 
-  left = time == "" ? "" : duration(word(time, 1), word(time, 2))
+  # The time of the record, for the way the battery goes as UPower has
+  # it: none for a moment, as the charger goes in or out and the two
+  # disagree.
+  if (estimated) {
+    left = ""
+    if (estimate_kind == "left" && state == "discharging") left = clock(estimate_seconds / 60)
+    if (estimate_kind == "full" && state == "charging") left = clock(estimate_seconds / 60)
+  } else {
+    left = time == "" ? "" : duration(word(time, 1), word(time, 2))
+  }
 
   if (microwatts != "") rate = microwatts / 1e6
   else if (microamps != "") rate = microamps * microvolts / 1e12

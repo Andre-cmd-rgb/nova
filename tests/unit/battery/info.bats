@@ -154,3 +154,45 @@ reads() { # state percent plugged(0|1)
   echo 96 >"$BAT/charge_control_end_threshold"
   [ "$(reads fully-charged 96 1)" = 96% ]
 }
+
+# Nova's own time, the record's (nova battery time), as Settings shows it.
+nova_time() {
+  printf '#!/bin/bash\n[[ $1 == time ]] || exit 2\n%s\n' "$1" >"$SCRATCH/bin/nova-battery"
+  chmod +x "$SCRATCH/bin/nova-battery"
+}
+
+@test "the time is Nova's own, the one Settings shows, not UPower's" {
+  sed -i 's/state:               charging/state:               discharging/' "$SCRATCH/report"
+  printf '    time to empty:       9.5 hours\n' >>"$SCRATCH/report"
+  nova_time "echo 'left 13500'"
+  run "$info" --shell
+  [[ $output == *$'time\t3h 45m'* ]]
+  run "$info"
+  [ "$output" = 'Battery 42%  ·  3h 45m left  ·  20W / 68Wh' ]
+  # Charging: the time to full.
+  sed -i 's/state:               discharging/state:               charging/' "$SCRATCH/report"
+  nova_time "echo 'full 2400'"
+  run "$info" --shell
+  [[ $output == *$'time\t40m'* ]]
+  # Under a minute.
+  nova_time "echo 'full 40'"
+  run "$info" --shell
+  [[ $output == *$'time\t<1m'* ]]
+}
+
+@test "Nova's answer of nothing is no time, not UPower's; UPower's only without Nova's" {
+  printf '    time to full:       1.2 hours\n' >>"$SCRATCH/report"
+  # No honest time (Nova says nothing), or one for the other way the battery
+  # goes, as the charger goes in: none.
+  nova_time "true"
+  run "$info" --shell
+  [[ $output == *$'time\t'$'\n'* || $output == *$'time\t' ]]
+  [[ $output != *1h\ 12m* ]]
+  nova_time "echo 'left 13500'"
+  run "$info" --shell
+  [[ $output != *3h\ 45m* && $output != *1h\ 12m* ]]
+  # Without Nova's (no nova-battery, or one that fails): UPower's.
+  nova_time "exit 1"
+  run "$info" --shell
+  [[ $output == *$'time\t1h 12m'* ]]
+}

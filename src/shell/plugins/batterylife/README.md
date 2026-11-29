@@ -1,13 +1,16 @@
 # Battery Life
 
-Battery Life answers the one question the stock battery widget
-cannot: **how long does this battery actually last?**
+Battery Life answers the one question UPower's readout cannot: **how long
+does this battery actually last?**
 
-The built-in readout is an instantaneous estimate. It divides the charge left
-by whatever the battery happens to be drawing at the moment you look, so it
+UPower's time is an instantaneous estimate. It divides the charge left by
+whatever the battery happens to be drawing at the moment you look, so it
 swings by hours between two glances at the same idle desktop, and it forgets
 everything the second you plug in. There is no record, so there is no way to
-tell whether anything you changed helped.
+tell whether anything you changed helped. Nova shows UPower's nowhere: the
+bar's battery panel and the battery notification (Super+Ctrl+Alt+B) take
+their time from this record too (`nova battery time`, read by
+`nova-battery-info`), so every place gives the same one.
 
 This keeps the record. Every discharge run is measured — how long it lasted,
 how much charge it cost, what that works out to per hour — and the projection
@@ -112,6 +115,7 @@ Everything its page shows, and a few things it does not.
 
 ```
 nova battery status [--short]     charge, draw, and time left
+nova battery time                 the time left, or to full, in seconds
 nova battery sessions [n]         past discharge runs and what they cost
 nova battery health               capacity, wear, and cycle count
 nova battery json [--days n]      everything its page draws
