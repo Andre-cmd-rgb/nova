@@ -49,10 +49,10 @@
 # load anything from another site or run a script of its own (inline, an
 # on...= handler, a javascript: link) rather than one of the site's files,
 # when a theme is left out or its text does not read on it, when a photo has
-# no palette or credit line or a name other than lowercase letters, digits
-# and dashes, when a tab panel has no heading of its own (with scripts off its
-# tab is hidden), or when the menu's code lacks a function the playground
-# runs.
+# no palette, credit line or line on how it is known to be CC0, or a name
+# other than lowercase letters, digits and dashes, when a tab panel has no
+# heading of its own (with scripts off its tab is hidden), or when the menu's
+# code lacks a function the playground runs.
 
 set -euo pipefail
 # GitHub's heading ids keep the letters beyond ASCII, and so does this.
@@ -357,13 +357,17 @@ AWK
 # name.
 wallpaper_catalog=(
   "matterhorn|Matterhorn|Snowy mountains under a pink dusk sky|a terminal and Settings at Appearance"
-  "aurora|Aurora|Green polar lights over dark trees|the Calendar's week"
-  "forest|Forest|An evergreen forest in fog|the menu"
-  "dunes|Dunes|Desert dunes under a low sun|the App Center"
-  "coast|Coast|A chalk cliff over a pebble beach, in mist|nothing open"
-  "harbour|Harbour|A city's lights across the water at night|the background picker, with the photos in it"
   "peaks|Peaks|Snowy peaks among clouds|Quick Look on a photo"
+  "reflection|Reflection|A mountain ridge reflected in a still lake at sunset|the clock's panel, with the month and today's events"
+  "stars|Stars|The Milky Way over a granite dome at night|the battery's panel"
+  "lake|Lake|Snowy cliffs and fog over a still mountain lake|a terminal, and two notifications"
+  "ridge|Ridge|A sunlit ridge above a long lake among mountains|the weather's panel"
+  "spires|Spires|Granite spires in snow and cloud|the emoji picker"
+  "aurora|Aurora|Green polar lights over dark trees|the Calendar's week"
   "canyon|Canyon|A beam of light in a sandstone slot canyon|the Calculator"
+  "dunes|Dunes|Desert dunes under a low sun|the App Center"
+  "forest|Forest|An evergreen forest in fog|the menu"
+  "harbour|Harbour|A city's lights across the water at night|the background picker, with the photos in it"
 )
 default_wall=${wallpaper_catalog[0]%%|*}
 
@@ -426,6 +430,12 @@ if [[ -d $here/site/wallpapers ]]; then
     if [[ ! -f $here/site/wallpapers/CREDITS.md ]] ||
       ! grep -qE "^\|[[:space:]]*\`${wslug}\`[[:space:]]*\|.*https://" "$here/site/wallpapers/CREDITS.md"; then
       problem "site/wallpapers/CREDITS.md has no credit line with source URL for wallpaper $wslug"
+    fi
+    # And what shows it is CC0: for one of Unsplash's, that it was published
+    # there before 5 June 2017, which the tag Commons gives it does not prove.
+    if [[ -f $here/site/wallpapers/CREDITS.md ]] &&
+      ! grep -qE "^- \`${wslug}\`: " "$here/site/wallpapers/CREDITS.md"; then
+      problem "site/wallpapers/CREDITS.md does not say how wallpaper $wslug is known to be CC0"
     fi
   done
 fi

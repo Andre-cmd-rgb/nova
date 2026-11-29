@@ -565,8 +565,6 @@ session() {
           ipc shell summon nova.calculator '{"expression":"1920*1200"}' >/dev/null
           shot "desktop-$slug" 2.2
           ipc shell hide nova.calculator >/dev/null || true ;;
-        coast) # nothing open
-          shot "desktop-$slug" 1.5 ;;
         lake) # a terminal, and two notifications
           open_term "$slug"
           remind_soon

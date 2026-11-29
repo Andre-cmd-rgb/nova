@@ -199,7 +199,7 @@ build() { "$REPO/tools/build-site" --out "$OUT"; }
   [[ $output == *"site/index.html: a picture without its width and height"* ]]
 }
 
-@test "every photo is on the landing page with its palette, a credit line, and its author in NOTICE" {
+@test "every photo is on the landing page with its palette, a credit line, what shows it is CC0, and its author in NOTICE" {
   run build
   [ "$status" -eq 0 ]
   walls=$(find "$REPO/site/wallpapers" -maxdepth 1 -name '*.jpg' | wc -l)
@@ -232,6 +232,14 @@ build() { "$REPO/tools/build-site" --out "$OUT"; }
   run build
   [ "$status" -eq 1 ]
   [[ $output == *"site/wallpapers/CREDITS.md has no credit line with source URL for wallpaper aurora"* ]]
+  # So does taking out what shows a photo is CC0: the date it was published
+  # on Unsplash, which Commons' tag does not prove.
+  cp "$REPO_ROOT/site/wallpapers/CREDITS.md" "$REPO/site/wallpapers/CREDITS.md"
+  [ "$(grep -c '^- `' "$REPO/site/wallpapers/CREDITS.md")" -eq "$walls" ]
+  sed -i '/^- `ridge`: /d' "$REPO/site/wallpapers/CREDITS.md"
+  run build
+  [ "$status" -eq 1 ]
+  [[ $output == *"site/wallpapers/CREDITS.md does not say how wallpaper ridge is known to be CC0"* ]]
 }
 
 @test "what the page says is open over each photo is what tools/screenshots opens there" {
@@ -331,18 +339,18 @@ build() { "$REPO/tools/build-site" --out "$OUT"; }
   # taken out; cmark-gfm escapes the quotes of its own text.
   { head -n 1 "$REPO/docs/patches.md"; printf '\n%s\n' 'Before <b title=">">bold</b> after.'; tail -n +2 "$REPO/docs/patches.md"; } >"$SCRATCH/patches.md"
   mv "$SCRATCH/patches.md" "$REPO/docs/patches.md"
-  sed -i 's/^  "coast|Coast|A chalk cliff over a pebble beach, in mist|nothing open"$/  "coast|Coast \& \\"Co\\"|A <chalk> cliff|\\"nothing\\" open"/' "$REPO/tools/build-site"
-  grep -qF '"coast|Coast & \"Co\"|A <chalk> cliff|\"nothing\" open"' "$REPO/tools/build-site"
+  sed -i 's/^  "forest|Forest|An evergreen forest in fog|the menu"$/  "forest|Forest \& \\"Co\\"|A <misty> forest|\\"the\\" menu"/' "$REPO/tools/build-site"
+  grep -qF '"forest|Forest & \"Co\"|A <misty> forest|\"the\" menu"' "$REPO/tools/build-site"
   run build
   [ "$status" -eq 0 ]
   grep -qF '<meta name="description" content="Before &quot;&gt;bold after.">' "$OUT/docs/patches/index.html"
-  grep -qF 'data-wallpaper="coast" data-label="Coast &amp; &quot;Co&quot;" data-scene="A &lt;chalk&gt; cliff"' "$OUT/index.html"
-  grep -qF 'data-open="&quot;nothing&quot; open"' "$OUT/index.html"
-  grep -qF 'alt="A &lt;chalk&gt; cliff"></picture><span>Coast &amp; &quot;Co&quot;</span>' "$OUT/index.html"
+  grep -qF 'data-wallpaper="forest" data-label="Forest &amp; &quot;Co&quot;" data-scene="A &lt;misty&gt; forest"' "$OUT/index.html"
+  grep -qF 'data-open="&quot;the&quot; menu"' "$OUT/index.html"
+  grep -qF 'alt="A &lt;misty&gt; forest"></picture><span>Forest &amp; &quot;Co&quot;</span>' "$OUT/index.html"
 }
 
 @test "a photo whose name is not lowercase letters, digits and dashes fails" {
-  cp "$REPO/site/wallpapers/coast.jpg" "$REPO/site/wallpapers/My Photo.jpg"
+  cp "$REPO/site/wallpapers/forest.jpg" "$REPO/site/wallpapers/My Photo.jpg"
   run build
   [ "$status" -eq 1 ]
   [[ $output == *"site/wallpapers/My Photo.jpg: a photo's name is lowercase letters, digits and dashes"* ]]
