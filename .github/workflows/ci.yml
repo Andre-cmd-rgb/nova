@@ -63,28 +63,46 @@ jobs:
       # own check says when; then Nova's (packaging/quickshell) is built
       # against this Qt and put in its place, as each release builds it
       # against its snapshot's. The build is kept until one of the packages
-      # it links or the PKGBUILD changes.
+      # it links or the PKGBUILD changes, and kept even when a later step
+      # fails, so a run that fails is not built again on the next push.
       - name: Quickshell for this Qt
         id: quickshell
         run: |
           if quickshell --private-check-compat; then
             echo build=no >>"$GITHUB_OUTPUT"
-          else
-            # shellcheck disable=SC2016 # the inner shell's own
-            mapfile -t links < <(bash -c 'source "$1" && printf "%s\n" "${depends[@]}"' _ packaging/quickshell/PKGBUILD | grep -v '\.so$')
-            printf 'build=yes\nlinks=%s\n' "$(pacman -Q "${links[@]}" | sha256sum | cut -c1-16)" >>"$GITHUB_OUTPUT"
+            exit 0
           fi
+          arch=$(pacman -Q quickshell | cut -d' ' -f2)
+          ours=$(sed -n 's/^pkgver=//p' packaging/quickshell/PKGBUILD)
+          if [[ ${arch%-*} != "$ours" ]]; then
+            echo "::error::Arch's Quickshell $arch was built for another Qt, and packaging/quickshell is for $ours: move the PKGBUILD onto Arch's (docs/packaging.md)"
+            exit 1
+          fi
+          # The packages it links: its depends, by name, without the libraries' sonames.
+          # shellcheck disable=SC2016 # the inner shell's own
+          mapfile -t links < <(sudo -u builder -H bash -c 'source "$1" && printf "%s\n" "${depends[@]}"' _ packaging/quickshell/PKGBUILD |
+            sed -E 's/[<>=].*//' | grep -v '\.so$')
+          printf 'build=yes\nlinks=%s\n' "$(pacman -Q "${links[@]}" | sha256sum | cut -c1-16)" >>"$GITHUB_OUTPUT"
       - id: quickshell-built
         if: steps.quickshell.outputs.build == 'yes'
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: out/quickshell
           key: quickshell-${{ steps.quickshell.outputs.links }}-${{ hashFiles('packaging/quickshell/**', 'tools/build-package') }}
       - name: Build Quickshell for this Qt
         if: steps.quickshell.outputs.build == 'yes' && steps.quickshell-built.outputs.cache-hit != 'true'
         run: |
+          # makepkg installs the build dependencies through sudo; the right
+          # is the build's alone, and gone before the tests run as builder.
+          trap 'rm -f /etc/sudoers.d/90-builder' EXIT
           echo 'builder ALL=(ALL) NOPASSWD: ALL' >/etc/sudoers.d/90-builder
+          chmod 440 /etc/sudoers.d/90-builder
           tools/build-package packaging/quickshell out/quickshell
+      - if: steps.quickshell.outputs.build == 'yes' && steps.quickshell-built.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: out/quickshell
+          key: ${{ steps.quickshell-built.outputs.cache-primary-key }}
       - name: Put Quickshell for this Qt in Arch's place
         if: steps.quickshell.outputs.build == 'yes'
         run: |
