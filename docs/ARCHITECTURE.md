@@ -471,12 +471,14 @@ Chrome and VS Code are built on the machine from their AUR recipes, which downlo
 
 ### Bash
 
-- `#!/bin/bash` and `set -euo pipefail`
+- `#!/bin/bash` and `set -euo pipefail` (or `set -uo pipefail` under a "No errexit:" comment that says why)
 - 2-space indent
 - functions over copy-paste
 - shellcheck-clean (`make lint`)
 - each helper does one thing
-- errors go to stderr with a non-zero exit
+- errors go to stderr with a non-zero exit, and begin with the program's own name (`nova-dns: ...`), as the Rust programs' do; the shell's views show the reason without it (`Util.failureText`)
+- a usage error says `Usage:` and how the program is run, on stderr, and exits 2; 1 is for a failure
+- `tests/unit/tools/scripts-alike.bats` checks the first line, the `set` line, the helper header, the error prefixes and the usage errors
 - no `sudo` inside helpers; privileged actions go through polkit (`pkexec`, or for the hibernate before a battery runs out, a root unit that a polkit rule lets the session start, and that checks for itself). The exceptions run in a terminal and say so: `nova power switch`, `nova apps install` (and the launcher's Uninstall) and `nova usb`
 - a heredoc's delimiter is quoted (`<<'EOF'`) unless its body must expand, and then the body holds no backticks, which would run ([P1 fact 14](hardware/thinkpad-p1-gen4i.md))
 - code that runs as root and writes into a home takes the account from `SUDO_USER` and gives back what it creates there: under `sudo`, `$HOME` is `/root` ([P1 fact 47](hardware/thinkpad-p1-gen4i.md))
