@@ -1,4 +1,4 @@
-# The adaptive theme's colors over peaks.jpg, as `nova theme palette` gives them.
+# The adaptive theme's light colors over peaks.jpg, as `nova theme palette` gives them.
 # Written by tools/site-palettes; tools/build-site draws the site with it.
 mode = "light"
 background = "#f2f5f8"
@@ -24,4 +24,4 @@ bright_blue = "#2f5b97"
 magenta = "#7e5999"
 bright_magenta = "#6e4789"
 hyprland_active_border = "#3d6ba1 #7c6eb1 45deg"
-adaptive = "auto"
+adaptive = "light"

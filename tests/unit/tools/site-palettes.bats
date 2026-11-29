@@ -19,7 +19,7 @@ setup() {
 #!/bin/bash
 [[ $1 == palette && ${2##*/} != broken.jpg ]] || exit 1
 mkdir -p "$XDG_RUNTIME_DIR/nova" && touch "$XDG_RUNTIME_DIR/nova/sample.$$.making"
-printf '# made by the stand-in\nmode = "%s"\nbackground = "#101010"\nforeground = "#f0f0f0"\n' "${3:-dark}"
+printf '# made by the stand-in\nmode = "%s"\nasked = "%s"\nbackground = "#101010"\nforeground = "#f0f0f0"\n' "${3:-dark}" "${3:-}"
 printf 'sandboxed = "%s"\nhome = "%s"\nruntime = "%s"\nruntime-mode = "%s"\n' \
   "${NOVA_SANDBOXED-}" "${HOME-}" "${XDG_RUNTIME_DIR-}" "$(stat -c %a "$XDG_RUNTIME_DIR")"
 printf 'config = "%s"\nbus = "%s"\ndisplay = "%s%s"\n' \
@@ -33,17 +33,39 @@ teardown() { teardown_scratch; }
 
 palettes() { "$REPO_ROOT/tools/site-palettes" --root "$ROOT" --dir "$WALLS" "$@"; }
 
-@test "each photo gets its palette, and the opening one (--default) its light palette too" {
+# The value of <key> in a palette the stand-in wrote.
+said() { sed -n "s/^$1 = \"\\(.*\\)\"$/\\1/p" "$2"; }
+
+@test "each photo gets the palette Nova picks for it, and the opening one (--default) its dark and light ones" {
   run palettes --default coast
   [ "$status" -eq 0 ]
   [[ $output == *"wrote palettes for 2 wallpapers"* ]]
-  grep -qx 'mode = "dark"' "$WALLS/aurora.colors.toml"
-  grep -qx 'mode = "dark"' "$WALLS/coast.colors.toml"
-  grep -qx 'mode = "light"' "$WALLS/coast.light.colors.toml"
-  [ ! -e "$WALLS/aurora.light.colors.toml" ]
+  # Another photo: no mode asked, as Nova picks it.
+  [ -f "$WALLS/aurora.colors.toml" ] && [ -z "$(said asked "$WALLS/aurora.colors.toml")" ]
+  [ ! -e "$WALLS/aurora.dark.colors.toml" ] && [ ! -e "$WALLS/aurora.light.colors.toml" ]
+  # The opening one: each mode asked for, whichever Nova would pick.
+  [ "$(said asked "$WALLS/coast.dark.colors.toml")" = dark ]
+  [ "$(said asked "$WALLS/coast.light.colors.toml")" = light ]
+  [ ! -e "$WALLS/coast.colors.toml" ]
   # Its comment is the tool's, not the stand-in's.
   fails grep -q 'stand-in' "$WALLS/aurora.colors.toml"
+  grep -qx "# The adaptive theme's dark colors over coast.jpg, as \`nova theme palette\` gives them." "$WALLS/coast.dark.colors.toml"
   [ -z "$(find "$WALLS" -name '*.colors.toml.*')" ]
+}
+
+@test "a palette no photo has any more goes, once the others are written, and only then" {
+  # From an earlier opening photo (aurora), and before coast was it.
+  touch "$WALLS/aurora.dark.colors.toml" "$WALLS/aurora.light.colors.toml" "$WALLS/coast.colors.toml"
+  # A run that fails removes none of them.
+  touch "$WALLS/broken.jpg"
+  run palettes --default coast
+  [ "$status" -ne 0 ]
+  [ -e "$WALLS/aurora.dark.colors.toml" ] && [ -e "$WALLS/aurora.light.colors.toml" ] && [ -e "$WALLS/coast.colors.toml" ]
+  rm "$WALLS/broken.jpg"
+  run palettes --default coast
+  [ "$status" -eq 0 ]
+  [ ! -e "$WALLS/aurora.dark.colors.toml" ] && [ ! -e "$WALLS/aurora.light.colors.toml" ] && [ ! -e "$WALLS/coast.colors.toml" ]
+  [ -f "$WALLS/aurora.colors.toml" ] && [ -f "$WALLS/coast.dark.colors.toml" ] && [ -f "$WALLS/coast.light.colors.toml" ]
 }
 
 @test "a write that fails, or a photo with no palette, leaves the palette there as it was" {
@@ -68,9 +90,6 @@ background = "#000000"
   [ "$status" -ne 0 ]
   [ "$(cat "$WALLS/broken.colors.toml")" = old ]
 }
-
-# The value of <key> in a palette the stand-in wrote.
-said() { sed -n "s/^$1 = \"\\(.*\\)\"$/\\1/p" "$2"; }
 
 @test "nova-theme reads the photos through the tree's own nova-sandboxed, in a home and runtime folder of its own" {
   caller=$SCRATCH/caller
