@@ -153,7 +153,7 @@ widgets_json() {
       | map(select(((.kinds // []) | index("bar-widget")) != null and .barWidget.switchable == true)
         | {id, name: (.barWidget.displayName // .name)}
           + ((.barWidget.shownWith | strings | {shownWith: ., shownWithName: ($names[.] // .)}) // {}))
-      | sort_by(.name | ascii_downcase)' "${manifests[@]}" 2>/dev/null || echo '[]'
+      | sort_by(.name | ascii_downcase)' -- "${manifests[@]}" 2>/dev/null || echo '[]'
 }
 
 # The default apps, and the installed ones to choose from: each helper's
