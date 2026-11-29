@@ -433,8 +433,21 @@ valid_package() { # path
   [[ -z ${PKEXEC_UID:-} || $(stat -c %u -- "$1") == "$PKEXEC_UID" ]]
 }
 
+# The name a package gives itself, in its .PKGINFO: the one pacman installs
+# it as, its install script and files with it, whatever its file is called.
+inner_name() { # path
+  LC_ALL=C bsdtar -xOqf "$1" .PKGINFO 2>/dev/null | sed -n 's/^pkgname = //p'
+}
+
+# Whether a copy where only root writes is the app its file's name says.
+names_itself() { # path
+  [[ $(inner_name "$1") == "$(package_name "$1")" ]]
+}
+
 # Copied, as they are checked, to where only root writes: pacman reads them
 # long after, once the release is in, and reads the files that were checked.
+# Each copy must name itself as its file does: a file named for Chrome with
+# another package in it would go in as that package, as root.
 stage_packages() {
   (( ${#packages[@]} )) || return 0
   mkdir -p "$ROOT/var/tmp"
@@ -444,6 +457,7 @@ stage_packages() {
     valid_package "${packages[i]}" || die "bad --package: ${packages[i]}"
     copy=$staged/${packages[i]##*/}
     cp -P -- "${packages[i]}" "$copy" && [[ -f $copy && ! -L $copy ]] || die "could not copy ${packages[i]}"
+    names_itself "$copy" || die "bad --package: ${packages[i]} holds another package than its name says"
     packages[i]=$copy
   done
 }
@@ -459,7 +473,7 @@ handed_packages() {
   for file in "${packages[@]}"; do
     dir=${file%/*}
     if valid_package "$file" && [[ ${dir%.*} == "$ROOT/var/tmp/nova-update" && ${dir##*.} =~ ^[A-Za-z0-9]+$ &&
-      ! -L $dir && $(stat -c '%u %a' -- "$dir") == "$EUID 700" ]]; then
+      ! -L $dir && $(stat -c '%u %a' -- "$dir") == "$EUID 700" ]] && names_itself "$file"; then
       kept+=("$file")
     else
       warn "will not install $file: it is not one of this update's own copies"

@@ -772,9 +772,11 @@ STUB
 
 # Chrome and VS Code, built by nova update for Settings before it asks for
 # root, go in with the same authentication.
-built_package() { # file name -> its path
-  mkdir -p "$SCRATCH/build"
-  : >"$SCRATCH/build/$1"
+built_package() { # file name [the name inside] -> its path
+  local inner=${2:-${1%-*-*-*}}
+  mkdir -p "$SCRATCH/build/.pkg"
+  printf 'pkgname = %s\npkgver = 1-1\n' "$inner" >"$SCRATCH/build/.pkg/.PKGINFO"
+  (cd "$SCRATCH/build/.pkg" && bsdtar -acf "$SCRATCH/build/$1" .PKGINFO)
   echo "$SCRATCH/build/$1"
 }
 
@@ -862,6 +864,23 @@ pacman -U --needed --noconfirm $NOVA_ROOT/var/tmp/nova-update."[A-Za-z0-9]+"/vis
   run env PATH="$SCRATCH/bin:$PATH" "$SCRATCH/lib/nova-update-apply" --packages-only
   [ "$status" -ne 0 ]
   [ ! -e "$SCRATCH/calls" ]
+}
+
+@test "a file named for Chrome that holds another package goes nowhere" {
+  prepare_update
+  lists_read
+  local fake
+  fake=$(built_package google-chrome-141.0-1-x86_64.pkg.tar.zst pam)
+  run env PATH="$SCRATCH/bin:$PATH" "$SCRATCH/lib/nova-update-apply" --packages-only --package "$fake"
+  [ "$status" -ne 0 ]
+  [[ $output == *"bad --package: $fake holds another package than its name says"* ]]
+  fails grep -q '^pacman -U' "$SCRATCH/calls"
+  [ -z "$(ls "$NOVA_ROOT/var/tmp" 2>/dev/null)" ]
+  # Nor one that is no package at all.
+  : >"$fake"
+  run env PATH="$SCRATCH/bin:$PATH" "$SCRATCH/lib/nova-update-apply" --packages-only --package "$fake"
+  [ "$status" -ne 0 ]
+  [[ $output == *"holds another package than its name says"* ]]
 }
 
 @test "only Chrome and VS Code, and only the files of the user who asked" {
