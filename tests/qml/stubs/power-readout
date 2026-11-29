@@ -1,0 +1,6 @@
+#!/bin/sh
+# nova-power as Settings' readout asks it: each call noted in $HOME/stub-calls,
+# as `record` notes one, and $HOME/readout printed, the readout of a computer
+# the governor never runs on without it.
+printf 'nova-power %s\n' "$*" >>"$HOME/stub-calls"
+cat "$HOME/readout" 2>/dev/null || echo '{"source":"ac","governed":false,"governor":null}'

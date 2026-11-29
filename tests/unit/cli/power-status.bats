@@ -124,11 +124,16 @@ shown() { # label
   [ "$(shown 'discrete GPU')" = asleep ]
 }
 
-@test "Settings' readout: the power by the same word" {
+# Settings reads it every two seconds where the governor may run, the P1,
+# and once elsewhere (governed).
+@test "Settings' readout: the power by the same word, and whether the governor runs here at all" {
   desktop
   run "$POWER" status --json
-  [ "$(jq -r .source <<<"$output")" = ac ]
+  [ "$(jq -c '[.source, .governed]' <<<"$output")" = '["ac",false]' ]
   echo 0 >"$SCRATCH/ac"
   run "$POWER" status --json
   [ "$(jq -r .source <<<"$output")" = battery ]
+  echo 'ThinkPad P1 Gen 4i' >"$NOVA_DMI_PATH/product_version"
+  run "$POWER" status --json
+  [ "$(jq -r .governed <<<"$output")" = true ]
 }

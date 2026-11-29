@@ -589,11 +589,11 @@ echo Battery >"$SUPPLIES/BAT1/type"; echo 9870000 >"$SUPPLIES/BAT1/power_now"
 : >"$DAEMON_OWNS_CPU"; echo 'battery/mid 71 64 held 11.3' >"$DAEMON_STATE"; : >"$BOOST_STATE"
 power_side() { echo battery; }
 chk "readout on battery"           "$(status_json)" \
-  '{"source":"battery","governor":{"tier":"mid","busy":71,"temp":64,"fans":"held","watts":11.3},"pl1":18,"pl2":28,"ceiling":70,"turbo":true,"boost":true,"fanRpm":2581,"batteryWatts":9.87}'
+  '{"source":"battery","governed":true,"governor":{"tier":"mid","busy":71,"temp":64,"fans":"held","watts":11.3},"pl1":18,"pl2":28,"ceiling":70,"turbo":true,"boost":true,"fanRpm":2581,"batteryWatts":9.87}'
 echo 'ac 3 ? ec ?' >"$DAEMON_STATE"; echo 1 >"$PSTATE_NO_TURBO"; rm -f "$BOOST_STATE" "$FAN_PROC"
 power_side() { echo ac; }
 chk "readout, a figure missing"    "$(status_json)" \
-  '{"source":"ac","governor":{"tier":null,"busy":3,"temp":null,"fans":"ec","watts":null},"pl1":18,"pl2":28,"ceiling":70,"turbo":false,"boost":false,"fanRpm":null,"batteryWatts":null}'
+  '{"source":"ac","governed":true,"governor":{"tier":null,"busy":3,"temp":null,"fans":"ec","watts":null},"pl1":18,"pl2":28,"ceiling":70,"turbo":false,"boost":false,"fanRpm":null,"batteryWatts":null}'
 rm -f "$DAEMON_OWNS_CPU"
 chk "readout without the governor" "$(status_json | jq -c .governor)" "null"
 chk "readout on a USB-C charger"   "$(power_side() { echo usb-c; }; status_json | jq -c '[.source, .batteryWatts]')" '["usb-c",null]'

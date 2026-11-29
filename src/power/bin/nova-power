@@ -1176,13 +1176,15 @@ battery_uw() {
 # Settings' readout: what the governor and the registers say right now, as one
 # JSON object. Files only, no GPU holder scan, so it is cheap enough to read
 # every couple of seconds. A figure this machine does not give is null; the
-# governor is null while nova-powerd is not running.
+# governor is null while nova-powerd is not running. governed says whether it
+# ever runs here (the P1 alone): where it does not, one read is enough.
 status_json() {
-  local mode='' busy='' temp='' fan='' watts='' running=false source=battery battery=''
+  local mode='' busy='' temp='' fan='' watts='' running=false source=battery battery='' governed=false
   daemon_owns_cpu && read -r mode busy temp fan watts 2>/dev/null <"$DAEMON_STATE" && running=true
+  policy_machine && governed=true
   source=$(shown_side)
   [[ $source != battery ]] || battery=$(battery_uw)
-  jq -cn --arg source "$source" --argjson running "$running" --arg mode "$mode" \
+  jq -cn --arg source "$source" --argjson running "$running" --argjson governed "$governed" --arg mode "$mode" \
     --arg busy "$busy" --arg temp "$temp" --arg fans "$fan" --arg watts "$watts" \
     --arg pl1 "$(pl1_in_force)" --arg pl2 "$(cat "$RAPL_PL2" 2>/dev/null)" \
     --arg ceiling "$(cat "$PSTATE_MAX" 2>/dev/null)" --arg noTurbo "$(cat "$PSTATE_NO_TURBO" 2>/dev/null)" \
@@ -1191,7 +1193,7 @@ status_json() {
     def num: tonumber? // null;
     def watts: num | if . == null then null else . / 1000000 end;
     {
-      source: $source,
+      source: $source, governed: $governed,
       governor: (if $running then {
         tier: (if $mode | startswith("battery/") then $mode[8:] else null end),
         busy: ($busy | num), temp: ($temp | num), fans: $fans, watts: ($watts | num)

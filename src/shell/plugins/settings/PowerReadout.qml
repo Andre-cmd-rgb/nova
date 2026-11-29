@@ -5,7 +5,9 @@ import "Readout.js" as Readout
 // Performance's live readout: what Nova's power governor has set and
 // what the computer is doing under it, read every two seconds while the page
 // is open. It is `nova power status --json`, the figures `nova power status
-// -v` prints, and it hides where the governor does not run.
+// -v` prints, and it hides where the governor does not run. Where it never
+// runs (any computer but the P1: governed false) it is read once, not every
+// two seconds for nothing to show.
 Section {
   id: root
   title: "RIGHT NOW"
@@ -32,7 +34,7 @@ Section {
   Timer {
     interval: 2000
     repeat: true
-    running: true
+    running: root.info.governed !== false
     triggeredOnStart: true
     onTriggered: if (!readProc.running) readProc.running = true
   }
