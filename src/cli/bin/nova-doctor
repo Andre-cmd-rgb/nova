@@ -288,14 +288,20 @@ check_boot_fallback() {
 # often this start's kernel log has them.
 undervolt_state='' undervolt_offset='' undervolt_reason=''
 check_undervolt() {
-  local undervolt state offset reason mce
+  local undervolt state offset reason intel mce
   local -a also=()
   undervolt=$(nova-power-undervolt status --json 2>/dev/null) || return 0
   # A unit separator, not a tab: bash runs empty tab fields together.
-  IFS=$'\x1f' read -r state offset reason < <(jq -r '[.state,
+  IFS=$'\x1f' read -r state offset reason intel < <(jq -r '[.state,
     (if .core == null then "" elif .core == .cache then "\(.core) mV" else "\(.core) mV on the core and \(.cache) mV on the cache" end),
-    (.reason // "")] | join("\u001f")' <<<"$undervolt" 2>/dev/null) || true
+    (.reason // ""), (.intel | tostring)] | join("\u001f")' <<<"$undervolt" 2>/dev/null) || true
   undervolt_state=$state undervolt_offset=$offset undervolt_reason=$reason
+  # An offset on a processor that takes none (an AMD one) came with the disk
+  # from another computer: the service holds it, and nothing here applies it.
+  if [[ $intel == false && $state != off ]]; then
+    report -- "an undervolt${offset:+ of $offset} is set, which this processor does not take" "nova power undervolt off forgets it"
+    return 0
+  fi
   case $state in
     applied) report ok "the CPU is undervolted by $offset" ;;
     held)

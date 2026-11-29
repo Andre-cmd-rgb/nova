@@ -436,6 +436,8 @@ nova power undervolt off
 
 Settings → Performance has the same, with a slider each for the core and the cache.
 
+An AMD processor has no such mailbox, and the undervolt is Intel's alone: `nova power undervolt` says so, `set`, `on` and `compare` stop before the password, Settings shows no sliders, and no register is read for it, as root either. An offset that came with the disk from an Intel computer is held at boot (it is that CPU's, not this one's); status and `nova doctor` say it is set and that `nova power undervolt off` forgets it.
+
 #### Core and cache
 
 **On some of these CPUs the core and the cache share one voltage**, at the higher of what the two offsets ask for: a core offset deeper than the cache's changes nothing there, and a core alone nothing at all. On the P1 Gen 4i the core's is its own: at 4.4 GHz, -80 mV on the core with -70 on the cache ran 10 mV below -70 on both.

@@ -264,6 +264,17 @@ doctor() { "$REPO_ROOT/src/cli/bin/nova-doctor" "$@"; }
   [[ $output == *"warn  the CPU's undervolt is held: a freeze"* ]]
 }
 
+@test "an undervolt that came with the disk to a processor that takes none is said once, with how to forget it" {
+  stub nova-power-undervolt 'echo "{\"core\":-65,\"cache\":-60,\"state\":\"held\",\"reason\":\"this is not an Intel CPU\",\"intel\":false}"'
+  run doctor
+  [[ $output == *"--    an undervolt of -65 mV on the core and -60 mV on the cache is set, which this processor does not take"$'\n'"      nova power undervolt off forgets it"* ]]
+  [[ $output != *"undervolt is held"* ]]
+  # With none set, nothing.
+  stub nova-power-undervolt 'echo "{\"core\":null,\"cache\":null,\"state\":\"off\",\"reason\":null,\"intel\":false}"'
+  run doctor
+  [[ $output != *"undervolt"* ]]
+}
+
 @test "patches: those on named, one that cannot apply a warning, a memory test due said" {
   printf 'ram\ton\t\nbluetooth\tother\tit was made for another computer\nwake\tbad\t/etc/udev/rules.d/90-nova-patch-wake.rules is there already, and not from a patch\n' >"$NOVA_PATCH_STATUS"
   write_file "$NOVA_RAM_TEST"

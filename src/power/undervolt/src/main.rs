@@ -176,6 +176,10 @@ fn boot_id(paths: &Paths) -> io::Result<String> {
     Ok(fs::read_to_string(&paths.boot_id)?.trim().to_string())
 }
 
+/// Why a processor that is not Intel's (an AMD one) takes no offset.
+const NOT_INTEL: &str = "Nova's undervolt goes through an Intel processor's \
+                         overclocking mailbox, which this one does not have";
+
 fn intel(paths: &Paths) -> bool {
     fs::read_to_string(&paths.cpuinfo)
         .map(|t| {
@@ -455,17 +459,25 @@ fn status(paths: &Paths, open: Open, json: bool) -> io::Result<String> {
     };
     // `intel`: a CPU that takes an offset this way at all, which Settings
     // offers the undervolt on.
+    let intel = intel(paths);
     if json {
         let mv = |pick: fn(Offsets) -> i32| offsets.map_or("null".into(), |o| pick(o).to_string());
         return Ok(format!(
-            "{{\"core\":{},\"cache\":{},\"state\":\"{state}\",\"reason\":{},\"intel\":{}}}",
+            "{{\"core\":{},\"cache\":{},\"state\":\"{state}\",\"reason\":{},\"intel\":{intel}}}",
             mv(|o| o.core),
             mv(|o| o.cache),
             reason.as_deref().map_or("null".into(), json_string),
-            intel(paths),
         ));
     }
     let mut text = match (state, offsets) {
+        // Nothing takes here, so there is nothing to set and nothing to put
+        // on again. An offset found anyway came with the disk from another
+        // computer, or from before this said so, and the service holds it.
+        (_, Some(o)) if !intel => format!(
+            "An undervolt of {o} is set, but this processor takes none: {NOT_INTEL}.\n\
+             nova power undervolt off forgets it."
+        ),
+        _ if !intel => format!("This processor takes no undervolt: {NOT_INTEL}."),
         ("held", _) => format!(
             "The undervolt{} is held: {}.\n\
              nova power undervolt on applies it again; nova power undervolt set <mV> sets a smaller one.",
@@ -479,8 +491,10 @@ fn status(paths: &Paths, open: Open, json: bool) -> io::Result<String> {
         ),
         _ => "No undervolt is set; nova power undervolt set <mV> sets one.".to_string(),
     };
-    // The CPU's own answer, where this may read its registers (root).
-    if let Ok(mut msr) = open() {
+    // The CPU's own answer, where this may read its registers (root) and
+    // they are an Intel processor's: an AMD one has no mailbox to ask.
+    let msr = if intel { open().ok() } else { None };
+    if let Some(mut msr) = msr {
         let lock = match mailbox::locked(msr.as_mut()) {
             Ok(true) => "on",
             Ok(false) => "off",
@@ -758,6 +772,36 @@ mod tests {
         fs::write(&m.paths.cpuinfo, "vendor_id\t: AuthenticAMD\n").unwrap();
         assert!(m.run(apply).contains("not an Intel CPU"));
         assert_eq!(m.writes(), 0);
+    }
+
+    // On an AMD processor status says there is nothing to set, rather than
+    // how to set one, and asks its registers for no Intel mailbox even as
+    // root. An offset that came with the disk from an Intel computer is
+    // held at boot, and status says how to forget it, not to put it on again.
+    #[test]
+    fn an_amd_cpu_is_told_it_takes_none() {
+        let m = Machine::new();
+        fs::write(&m.paths.cpuinfo, "vendor_id\t: AuthenticAMD\n").unwrap();
+        assert_eq!(
+            m.run(|p, o| status(p, o, false)),
+            format!("This processor takes no undervolt: {NOT_INTEL}.")
+        );
+        assert_eq!(
+            m.json(),
+            r#"{"core":null,"cache":null,"state":"off","reason":null,"intel":false}"#
+        );
+
+        m.set_offset("-65 -60");
+        m.run(apply);
+        assert_eq!(m.writes(), 0);
+        assert_eq!(
+            m.run(|p, o| status(p, o, false)),
+            format!(
+                "An undervolt of -65 mV on the core and -60 mV on the cache is set, but this \
+                 processor takes none: {NOT_INTEL}.\nnova power undervolt off forgets it."
+            )
+        );
+        assert!(m.json().contains(r#""state":"held""#));
     }
 
     #[test]

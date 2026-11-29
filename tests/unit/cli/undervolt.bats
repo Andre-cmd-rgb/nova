@@ -246,7 +246,27 @@ FAKE
   run undervolt set -70
   [ "$status" -eq 126 ]
   [ ! -e "$NOVA_UNDERVOLT_STATE/offset" ]
-  ! grep -q '^nova-undervolt' "$CALLS"
+  # Only the question, before it, of whether this CPU takes one at all.
+  [ -z "$output" ]
+  [ "$(grep '^nova-undervolt' "$CALLS")" = "nova-undervolt status --json" ]
+}
+
+@test "a processor that takes none (an AMD one) is told so before the password; off still forgets one" {
+  stub nova-undervolt '[[ ${2:-} == --json ]] && echo "{\"core\":null,\"cache\":null,\"state\":\"off\",\"reason\":null,\"intel\":false}" || echo "This processor takes no undervolt."'
+  for verb in "set -70" "set -80 -70" on "compare -80 -70"; do
+    # shellcheck disable=SC2086 # the verb and its numbers, split
+    run undervolt $verb
+    [ "$status" -eq 1 ]
+    [ "$output" = "This processor takes no undervolt." ]
+  done
+  fails grep -q '^pkexec' "$CALLS"
+  [ ! -e "$NOVA_UNDERVOLT_STATE/offset" ]
+  mkdir -p "$NOVA_UNDERVOLT_STATE"
+  echo "-65 -60" >"$NOVA_UNDERVOLT_STATE/offset"
+  run undervolt off
+  [ "$status" -eq 0 ]
+  [ ! -e "$NOVA_UNDERVOLT_STATE/offset" ]
+  grep -qx "pkexec $NOVA_POWER_UNDERVOLT_APPLY off" "$CALLS"
 }
 
 @test "anything else is a usage error" {

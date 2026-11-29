@@ -63,7 +63,7 @@ It starts only on models whose tiers have been measured, which today is the P1. 
 
 ## Undervolting
 
-`nova power undervolt` lowers an Intel CPU's voltage by an offset you have tested: less heat for the same speed. It works only where the firmware lets it; on most business laptops it is locked, and the command says so.
+`nova power undervolt` lowers an Intel CPU's voltage by an offset you have tested: less heat for the same speed. It works only where the firmware lets it; on most business laptops it is locked, and the command says so. An AMD processor takes none, and the command says that too; an offset that came with the disk from an Intel computer stays off there, and `nova power undervolt off` forgets it.
 
 ```sh
 nova power undervolt set -70       # the core and the cache, in mV; asks for your password

@@ -5,7 +5,8 @@
 #
 # An undervolt makes an Intel CPU run cooler and draw less for the same work,
 # where its firmware lets an offset through (a ThinkPad's only once its
-# hidden Overclocking Lock is off). Too deep an offset makes it compute wrong
+# hidden Overclocking Lock is off). An AMD CPU has no such mailbox, and this
+# says so. Too deep an offset makes it compute wrong
 # answers or freeze, and the safe depth differs from one CPU to the next, so
 # Nova sets none by itself: find yours with a stress test first.
 #
@@ -49,15 +50,22 @@ settled_status() {
   "$TOOL" status
 }
 
+# A processor that takes no offset at all (an AMD one): set and on say so
+# before the password, rather than write an offset the service only holds.
+# Off still forgets one that came with the disk from another computer.
+takes_none() { [[ $("$TOOL" status --json 2>/dev/null | jq -r '.intel' 2>/dev/null) == false ]]; }
+
 usage() { echo "Usage: nova power undervolt [status [--json] | set <mV> [<cache mV>] | on | off | compare <core mV> <cache mV> [--all]]" >&2; }
 
 case "$#:${1:-}" in
   0: | 1:status) exec "$TOOL" status ;;
   2:status) [[ $2 == --json ]] || { usage; exit 2; }; exec "$TOOL" status --json ;;
   3:compare | 4:compare)
+    if takes_none; then "$TOOL" status >&2; exit 1; fi
     if ((EUID == 0)); then exec "$APPLY" "$@"; else exec pkexec "$APPLY" "$@"; fi
     ;;
   2:set | 3:set | 1:on | 1:off)
+    if [[ $1 != off ]] && takes_none; then "$TOOL" status >&2; exit 1; fi
     status=0
     if ((EUID == 0)); then "$APPLY" "$@" || status=$?; else pkexec "$APPLY" "$@" || status=$?; fi
     # 126: the password was not given, so nothing changed.
