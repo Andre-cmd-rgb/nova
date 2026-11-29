@@ -324,12 +324,7 @@ step_summary() {
   while IFS= read -r line; do
     [[ -z $line ]] || lines+=("           now holds $line")
   done < <(disk_contents "$stick")
-  lines+=("Installer  ${ISO##*/}")
-  if iso_has_packages "$ISO"; then
-    lines+=("           with every package: it installs without internet")
-  else
-    lines+=("           packages download while installing")
-  fi
+  lines+=("Installer  ${ISO##*/}" "$(packages_line "$ISO")")
   lines+=("" "$(ui_bar "$need" "$size" 34)  $(human_size "$need") of $(human_size "$size")")
   screen "ready"
   ui_box "${lines[@]}"
@@ -364,7 +359,7 @@ step_portable() {
   done < <(disk_contents "$stick")
   lines+=("Nova       installed on it, from ${ISO##*/}, to start any"
     "           64-bit PC from; the PC's own disk is never touched"
-    "           its packages download as it is made")
+    "$(packages_line "$ISO")")
   lines+=("Asked next your name and password, its name, encryption")
   lines+=("" "$(ui_bar "$PORTABLE_SYSTEM_BYTES" "$size" 34)  $(human_size "$PORTABLE_SYSTEM_BYTES") of $(human_size "$size")")
   screen "ready"
@@ -438,6 +433,16 @@ installer_mib() { # iso-bytes
 # later do), so that a stick made from it installs without internet.
 iso_has_packages() { # iso
   bsdtar -tf "$1" nova/repo/nova-offline.db >/dev/null 2>&1
+}
+
+# Where an install from <iso> takes its packages, under it in either
+# summary: a portable Nova is installed from the ISO's own, as an install is.
+packages_line() { # iso
+  if iso_has_packages "$1"; then
+    echo "           with every package: it installs without internet"
+  else
+    echo "           packages download while installing"
+  fi
 }
 
 main() {

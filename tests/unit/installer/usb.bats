@@ -175,6 +175,7 @@ wizard_setup() {
   grep -q 'Erased     sdx  32.0 GB  Cruzer' "$SCRATCH/screens"
   grep -q 'now holds sdx1' "$SCRATCH/screens"
   grep -q 'Installer  nova.iso' "$SCRATCH/screens"
+  grep -q 'packages download while installing' "$SCRATCH/screens"
   grep -q 'of 32.0 GB' "$SCRATCH/screens"
   fails grep -q -- --password "$GUM_LOG"
 }
@@ -248,6 +249,8 @@ wizard_setup() {
   [ "$(plan_value "$PLAN" keymap)" = es ]
   grep -q 'Erased     sdx  64.0 GB  Extreme' "$SCRATCH/screens"
   grep -q 'Nova       installed on it, from nova.iso' "$SCRATCH/screens"
+  # Where its packages come from, as for an install: this ISO carries none.
+  grep -q 'packages download while installing' "$SCRATCH/screens"
   grep -q 'Asked next your name and password' "$SCRATCH/screens"
   grep -q '14.0 GB of 64.0 GB' "$SCRATCH/screens"
   grep -q 'Nova runs as fast as the stick' "$SCRATCH/screens"
