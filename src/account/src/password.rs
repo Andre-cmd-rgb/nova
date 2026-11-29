@@ -472,10 +472,7 @@ fn converse(child: &mut Child, passwords: &[Vec<u8>; 3], signals: c_int) -> Resu
             } else {
                 &[]
             };
-            output.extend_from_slice(chunk);
-            if output.len() > 16384 {
-                output.drain(..output.len() - 16384);
-            }
+            keep(&mut output, chunk);
             pending.extend_from_slice(chunk);
             while let Some((kind, end)) = prompt(&pending) {
                 pending.drain(..end);
@@ -500,6 +497,9 @@ fn converse(child: &mut Child, passwords: &[Vec<u8>; 3], signals: c_int) -> Resu
         }
         if let Some(ended) = child.ended() {
             status = Some(ended);
+            // passwd may have said why and ended between the last read and
+            // now: what it said is read before the reason is made from it.
+            drain(child.terminal, signals, &mut output)?;
             break;
         }
     }
@@ -510,6 +510,33 @@ fn converse(child: &mut Child, passwords: &[Vec<u8>; 3], signals: c_int) -> Resu
         Some(status) if exit_code(status) == 0 && sent == 3 => Ok(()),
         _ => Err(Stop::Said(reason(&output, sent, passwords))),
     }
+}
+
+/// <chunk> added to what passwd said, of which the last 16 KiB are kept.
+fn keep(output: &mut Vec<u8>, chunk: &[u8]) {
+    output.extend_from_slice(chunk);
+    if output.len() > 16384 {
+        output.drain(..output.len() - 16384);
+    }
+}
+
+/// The rest of what passwd wrote to its terminal, once it has ended: read
+/// until the terminal has no more (its end, or nothing for a moment).
+fn drain(terminal: c_int, signals: c_int, output: &mut Vec<u8>) -> Result<(), Stop> {
+    let mut buffer = [0u8; 4096];
+    while wait_for(
+        terminal,
+        signals,
+        Instant::now() + Duration::from_millis(50),
+    )? {
+        // SAFETY: a buffer as long as said, and our terminal.
+        let got = unsafe { read(terminal, buffer.as_mut_ptr().cast(), buffer.len()) };
+        if got <= 0 {
+            break;
+        }
+        keep(output, &buffer[..got as usize]);
+    }
+    Ok(())
 }
 
 fn cancel_signals() -> SigSet {
@@ -575,6 +602,20 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn what_passwd_said_last_is_read_after_it_ends() {
+        use std::io::Write;
+        use std::os::fd::AsRawFd;
+        // Its last words written and its end of the terminal closed, as an
+        // ended passwd leaves them; no signal descriptor (poll skips -1).
+        let (mut passwd, terminal) = std::os::unix::net::UnixStream::pair().unwrap();
+        passwd.write_all(b"passwd: rejected\n").unwrap();
+        drop(passwd);
+        let mut output = b"New password: ".to_vec();
+        assert!(drain(terminal.as_raw_fd(), -1, &mut output).is_ok());
+        assert_eq!(output, b"New password: passwd: rejected\n");
+    }
 
     #[test]
     fn prompts_as_pam_words_them() {
