@@ -608,7 +608,10 @@ update_release() {
   # asked for, and before Settings builds the apps: the root step checks
   # again.
   local power
-  power=$("$APPLY" --check-power ${empty:+--battery-empty "$empty"} 2>&1) || die "${power#nova-update-apply: }"
+  power=$("$APPLY" --check-power ${empty:+--battery-empty "$empty"} 2>&1) || {
+    power=${power#nova-update-apply: }
+    die "${power#nova update: }"
+  }
   # For Settings the apps are built first, and go into the same root step.
   if [[ -n $STATUS ]]; then
     release_flags=("${flags[@]}") release_tag=$tag
@@ -803,7 +806,10 @@ track() {
       '==> Taking the post-update snapshot') progress 95 "Taking a snapshot" ;;
       '==> Checking the boot '*) progress 97 "Checking the boot entries" ;;
       *': restart to finish the update.') st_restart=1 ;;
+      # nova-update-apply's error; an older one, which a move back to an
+      # earlier release runs, says it under "nova update: ".
       'nova-update-apply: '*) last_error=${line#nova-update-apply: } ;;
+      'nova update: '*) last_error=${line#nova update: } ;;
     esac
     [[ $phase == pacman ]] || continue
     if [[ $line =~ ^Packages\ \(([0-9]+)\) ]]; then
