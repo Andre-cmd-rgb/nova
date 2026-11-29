@@ -492,6 +492,56 @@ STUB
   [ ! -e "$MIRRORLIST" ]
 }
 
+# UPower's display device, as upower -i prints it: its state and charge.
+battery() { # state percentage
+  export NOVA_UPOWER=$SCRATCH/bin/upower
+  cat >"$NOVA_UPOWER" <<STUB
+#!/bin/bash
+[[ \$* == "-i /org/freedesktop/UPower/devices/DisplayDevice" ]] || exit 1
+printf '  native-path:          (null)\n  power supply:         yes\n  battery\n    present:             yes\n    state:               %s\n    percentage:          %s\n    icon-name:          '"'battery-low-symbolic'"'\n' "$1" "$2"
+STUB
+  chmod +x "$NOVA_UPOWER"
+}
+
+@test "on battery and low, an update does not begin, and says to plug in" {
+  prepare_update
+  put "$MIRRORLIST" 'old mirror'
+  battery discharging 12.4%
+  # The stub snapper says when a snapshot was asked for.
+  printf '#!/bin/bash\necho "snapper $*" >>"$SCRATCH/calls"\necho 7\n' >"$SCRATCH/bin/snapper"
+  run run_update
+  [ "$status" -eq 1 ]
+  [[ $output == *"the battery is at 12%, too low for an update, which a flat battery would leave half done: plug the computer in, and update then. Nothing was changed."* ]]
+  [ ! -e "$SCRATCH/calls" ]
+  [ "$(cat "$MIRRORLIST")" = 'old mirror' ]
+  [ ! -e "$MIRRORLIST.nova-prev" ]
+}
+
+@test "plugged in, or with charge enough, or no battery to ask about, the update goes on" {
+  local how
+  for how in 'charging 5%' 'pending-charge 8%' 'fully-charged 100%' 'discharging 20%' 'unknown 0%'; do
+    rm -f "$SCRATCH/calls"
+    prepare_update
+    # shellcheck disable=SC2086 # the state, then the charge
+    battery $how
+    run run_update
+    [ "$status" -eq 0 ] || { echo "$how: $output"; false; }
+    [[ $output == *"Nova is now on v1.1.0."* ]]
+  done
+  # A desktop's UPower, or none.
+  printf '#!/bin/bash\nexit 1\n' >"$NOVA_UPOWER"
+  run run_update
+  [ "$status" -eq 0 ]
+}
+
+@test "a repair and the apps alone go in on battery, low or not: they are no release" {
+  prepare_update
+  lists_read
+  battery discharging 3%
+  run env PATH="$SCRATCH/bin:$PATH" "$SCRATCH/lib/nova-update-apply" --repair --noconfirm
+  [ "$status" -eq 0 ]
+}
+
 @test "a boot partition without room for its images once more stops it too" {
   prepare_update
   # The fallback: 300 MiB, and the main image's few bytes, rounded up.

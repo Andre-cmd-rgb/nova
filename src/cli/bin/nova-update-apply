@@ -106,6 +106,8 @@ BOOT_UNCHECKED=$REPOFILE.nova-boot-unchecked
 BEGAN=$REPOFILE.nova-began
 # The room an update needs on / (check_space says why), in MiB.
 ROOT_NEED_MIB=4096
+# Below this charge, on battery, an update does not begin (check_power).
+BATTERY_NEED_PERCENT=20
 
 die() {
   warn "$*"
@@ -823,6 +825,34 @@ check_space() { # esp, or nothing
   fi
 }
 
+# The charge of this computer's batteries, in percent, while they run it:
+# UPower's display device, every battery of the computer's own as one, as
+# the bar shows them. Fails while it is plugged in (charging, full, or held
+# at its charge limit), and where there is no battery or no UPower to ask.
+# NOVA_UPOWER, a test seam, is the upower to ask.
+battery_left() {
+  local info state percent
+  [[ -z $ROOT || -n ${NOVA_UPOWER:-} ]] || return 1
+  info=$(LC_ALL=C "${NOVA_UPOWER:-upower}" -i /org/freedesktop/UPower/devices/DisplayDevice 2> /dev/null) || return 1
+  state=$(awk '$1 == "state:" { print $2; exit }' <<< "$info")
+  percent=$(awk '$1 == "percentage:" { sub(/%$/, "", $2); print int($2); exit }' <<< "$info")
+  [[ ($state == discharging || $state == empty) && $percent =~ ^[0-9]+$ ]] || return 1
+  echo "$percent"
+}
+
+# A battery that runs flat in the middle of pacman's transaction leaves the
+# release half in, without the hooks that make its kernel's boot image:
+# what nova update can finish afterwards, but a computer that may not start
+# meanwhile. An update takes some minutes and a few percent; and a laptop's
+# gauge can be off by as much (the P1 Gen 4i's has died near 10% shown). So on
+# battery below BATTERY_NEED_PERCENT it does not begin.
+check_power() {
+  local left
+  left=$(battery_left) || return 0
+  ((left < BATTERY_NEED_PERCENT)) || return 0
+  die "the battery is at $left%, too low for an update, which a flat battery would leave half done: plug the computer in, and update then. Nothing was changed."
+}
+
 # --- main -------------------------------------------------------------------------
 
 main() {
@@ -918,6 +948,7 @@ main() {
     die "the boot partition is not mounted at $esp; mount it (sudo mount $esp) and try again. Nothing was changed."
   fi
   check_space "$esp"
+  check_power
 
   # Read by pacman_failed. pacman finishes a transaction when the terminal
   # closes; so does this, writing to the log instead. With SIGPIPE ignored, a
