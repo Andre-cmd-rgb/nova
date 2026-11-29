@@ -164,7 +164,7 @@ usage_error() {
 }
 
 usage() {
-  sed -n '3,/^$/s/^# \{0,1\}//p' "$0"
+  sed -n '/^# nova-install:/,/^$/s/^# \{0,1\}//p' "$0"
 }
 
 # The ERR trap once the disk is being written: a step that fails ends the

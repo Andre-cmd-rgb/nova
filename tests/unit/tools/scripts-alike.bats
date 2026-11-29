@@ -124,6 +124,23 @@ setup_file() {
   [ "$checked" -ge 150 ]
 }
 
+# A helper whose help is its header prints it through nova-cmd-help, the one
+# reader of nova:args. The two that travel alone, nova-usb on a release page
+# and nova-install on the stick, read their own comment from the line that
+# names them, not from a line number.
+@test "a helper prints its header as its help one way" {
+  local wrong
+  wrong=$(cd "$REPO_ROOT" && git grep -n -E 'nova:args=/|(sed|awk)[^|;]*"(\$0|\$\{BASH_SOURCE\[0\]\})"' -- src data installer |
+    grep -vE '^src/cli/bin/nova-cmd-help:|^installer/nova-(install|usb):[0-9]+:[[:space:]]*sed -n '\''/\^# nova-(install|usb):/,/\^\$/' || true)
+  [ -z "$wrong" ] || { echo "$wrong"; false; }
+  run "$REPO_ROOT/src/cli/bin/nova-cmd-help" "$REPO_ROOT/src/cli/bin/nova-input"
+  [ "$status" -eq 0 ]
+  [ "${lines[0]}" = "Usage: nova-input $(sed -n 's/^# nova:args=//p' "$REPO_ROOT/src/cli/bin/nova-input")" ]
+  [[ ${lines[1]} != '#'* && ${lines[1]} != *nova:* ]]
+  run "$REPO_ROOT/installer/nova-install" --help
+  [[ ${lines[0]} == "nova-install: install Nova"* ]]
+}
+
 # An error, or a warning, on stderr begins with the name of the program that
 # says it, `nova-update: ...`, as the Rust programs' do: the file's own name,
 # whatever words ran it (nova update) and whatever ran it (pkexec, systemd).

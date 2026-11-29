@@ -58,7 +58,7 @@ How files reach a system:
 
 - **The command is `nova`.** Helpers are `nova-<group>-<verb>` in `/usr/lib/nova/bin`, which the session puts on `PATH`.
 - **Dispatch:** `nova` runs the longest helper name its words spell, with the remaining words as arguments. `nova theme set white` tries `nova-theme-set-white`, then `nova-theme-set`, and runs `nova-theme set white`. A group name alone that is no helper's, such as `nova capture`, lists the group's commands.
-- **Help:** each helper names itself in one-line comments under its first line, between blank lines: its summary, which `nova help` lists; the words it takes; and whether it is internal, which keeps it out of the help. They come in that order, the summary first; a helper that prints its header as its `--help` (`nova input --help`) shows the words as its usage and then the comment under them.
+- **Help:** each helper names itself in one-line comments under its first line, between blank lines: its summary, which `nova help` lists; the words it takes; and whether it is internal, which keeps it out of the help. They come in that order, the summary first; a helper that prints its header as its `--help` (`nova input --help`) runs `nova-cmd-help` on itself, which shows the words as its usage and then the comment under them (`nova-usb` and `nova-install`, which travel alone, read their own comment from the line that names them).
 
   ```bash
   #!/bin/bash

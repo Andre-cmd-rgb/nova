@@ -51,13 +51,7 @@ usage() {
 
 # Its help: how it is run, from its nova:args line, and the comment under
 # its nova: lines.
-help() {
-  awk -v name="${BASH_SOURCE[0]##*/}" '
-    sub(/^# nova:args=/, "") { print "Usage: " name " " $0 "\n" }
-    /^# nova:/ { block = 1; next }
-    block && /^#/ { on = 1; sub(/^# ?/, ""); print; next }
-    on { exit }' "${BASH_SOURCE[0]}"
-}
+help() { nova-cmd-help "${BASH_SOURCE[0]}"; }
 
 # A driver version as flatpak names its extension: 620.73.04 is nvidia-620-73-04.
 extension_name() { # version
