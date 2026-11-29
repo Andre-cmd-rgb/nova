@@ -136,6 +136,22 @@ state() { nova-settings state | jq -c "$1"; }
   [ "$(state .battery.cycles)" = '[312]' ]
 }
 
+# A battery counting charge with no design voltage cannot be made energy:
+# its µAh are not added to the other's µWh, and the other's health is the
+# computer's. Alone, its own µAh give it.
+@test "state: a battery in charge with no voltage is not added to one in energy" {
+  mkdir -p "$NOVA_POWER_SUPPLY/BAT0" "$NOVA_POWER_SUPPLY/BAT1"
+  echo Battery >"$NOVA_POWER_SUPPLY/BAT0/type"
+  echo 20000000 >"$NOVA_POWER_SUPPLY/BAT0/energy_full"
+  echo 25000000 >"$NOVA_POWER_SUPPLY/BAT0/energy_full_design"
+  echo Battery >"$NOVA_POWER_SUPPLY/BAT1/type"
+  echo 1000000 >"$NOVA_POWER_SUPPLY/BAT1/charge_full"
+  echo 4000000 >"$NOVA_POWER_SUPPLY/BAT1/charge_full_design"
+  [ "$(state .battery.health)" = 80 ]
+  rm -r "$NOVA_POWER_SUPPLY/BAT0"
+  [ "$(state .battery.health)" = 25 ]
+}
+
 @test "state: no hibernate choice where the computer cannot hibernate" {
   mkdir -p "$NOVA_POWER_SUPPLY/BAT0"
   echo Battery >"$NOVA_POWER_SUPPLY/BAT0/type"

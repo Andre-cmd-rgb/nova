@@ -55,22 +55,25 @@ text_size() {
   echo "${size:-12}"
 }
 
-# What one battery holds when full now and what it held new: in µWh, or in
-# µAh made µWh by its design voltage, so that two batteries add up; in µAh
-# as they are where it gives no voltage, which one battery's health does not
-# need. Fails where it gives neither.
-battery_held() { # battery -> full design
-  local full design volts
+# What one battery holds when full now and what it held new, and in what:
+# in µWh (wh), or in µAh made µWh by its design voltage, so that two
+# batteries add up; in µAh as they are (ah) where it gives no voltage, which
+# one battery's health does not need. Fails where it gives neither.
+battery_held() { # battery -> full design unit
+  local full design volts unit=wh
   if full=$(cat "$1/energy_full" 2>/dev/null) && design=$(cat "$1/energy_full_design" 2>/dev/null); then :
   elif full=$(cat "$1/charge_full" 2>/dev/null) && design=$(cat "$1/charge_full_design" 2>/dev/null); then
     volts=$(cat "$1/voltage_min_design" 2>/dev/null || true)
-    [[ $volts =~ ^[1-9][0-9]*$ && $full =~ ^[0-9]+$ && $design =~ ^[0-9]+$ ]] &&
+    if [[ $volts =~ ^[1-9][0-9]*$ && $full =~ ^[0-9]+$ && $design =~ ^[0-9]+$ ]]; then
       full=$((full * volts / 1000000)) design=$((design * volts / 1000000))
+    else
+      unit=ah
+    fi
   else
     return 1
   fi
   [[ $full =~ ^[0-9]+$ && $design =~ ^[0-9]+$ ]] || return 1
-  echo "$full $design"
+  echo "$full $design $unit"
 }
 
 # Health is what the batteries hold now against what they held new, the
@@ -80,18 +83,25 @@ battery_held() { # battery -> full design
 # does, hibernate how long sleep on battery lasts before it hibernates (empty
 # on a computer that cannot).
 battery_json() {
-  local bat bats full=0 design=0 f d count health=null cycles=()
+  local bat bats full=0 design=0 f d u count health=null cycles=() held=()
   if ! bats=$(nova-hw-battery 2>/dev/null); then
     echo '{"present":false}'
     return
   fi
   while IFS= read -r bat; do
-    if read -r f d < <(battery_held "$bat"); then
-      full=$((full + f)) design=$((design + d))
-    fi
+    if read -r f d u < <(battery_held "$bat"); then held+=("$f $d $u"); fi
     count=$(cat "$bat/cycle_count" 2>/dev/null || true)
     [[ ! $count =~ ^[0-9]+$ ]] || cycles+=("$count")
   done <<<"$bats"
+  # Added up in one unit: a battery in µAh with no voltage beside one in µWh
+  # is left out of the sum, which the other then is alone.
+  local only=ah
+  [[ " ${held[*]} " != *" wh "* ]] || only=wh
+  for f in "${held[@]}"; do
+    read -r f d u <<<"$f"
+    [[ $u == "$only" ]] || continue
+    full=$((full + f)) design=$((design + d))
+  done
   ((design > 0)) && health=$((full * 100 / design))
   jq -nc \
     --argjson health "$health" --argjson cycles "$(printf '%s\n' "${cycles[@]}" | jq -sc 'map(numbers)')" \

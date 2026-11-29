@@ -236,6 +236,16 @@ for i in $(seq 20 -1 0); do row $((i * 60)) D $(( 62000000 - (20 - i) * 300000 )
 sort_history
 ok "two runs, not one" "2" "$($CLI json --sessions 20 | jq '[.sessions[]] | length')"
 
+echo "== a battery taken out in the middle splits the run =="
+# Two batteries at 9 W; at minute 30 the one that comes out (27.75 Wh) is
+# swapped while the one inside runs the computer. Its energy is not used.
+reset_history
+for i in $(seq 30 -1 0); do row $((i * 60 + 1860)) D $(( 80000000 - (30 - i) * 150000 )) 9000000 102230000; done
+for i in $(seq 30 -1 0); do row $((i * 60)) D $(( 52250000 - (31 + 30 - i) * 150000 )) 9000000 74480000; done
+sort_history
+ok "  two runs, not one" "2" "$($CLI json --sessions 20 | jq '[.sessions[]] | length')"
+ok "  each at 9 W" "9 9" "$($CLI json --sessions 20 | jq -r '[.sessions[].watts | round] | join(" ")')"
+
 echo "== charging =="
 reset_history
 for i in $(seq 20 -1 0); do row $((i * 60)) C $(( 30000000 + (20 - i) * 900000 )) 54000000; done
@@ -322,6 +332,19 @@ ok "both full: full" "F" "$($CLI sample --force --print | cut -f2)"
 printf 'Not charging\n' >"$BATTERYLIFE_POWER_SUPPLY_DIR/BAT0/status"
 ok "one held: not charging" "N" "$($CLI sample --force --print | cut -f2)"
 ok "no UPower history for the two together" "1" "$($CLI import >/dev/null 2>&1; echo $?)"
+rm -rf -- "$BATTERYLIFE_POWER_SUPPLY_DIR"
+
+echo "== a battery listed but not there =="
+# A Surface Book's base, taken off: its driver keeps BAT2 listed, with
+# present 0 and nothing else to read.
+reset_history
+battery Discharging 12000000 6000000 18000000
+dir="$BATTERYLIFE_POWER_SUPPLY_DIR/BAT2"
+mkdir -p -- "$dir"
+printf 'Battery\n' >"$dir/type"
+printf '0\n' >"$dir/present"
+row=$($CLI sample --print)
+ok "the one there is read" "D 12000000 18000000 6000000" "$(cut -f2,4- <<<"$row" | tr '\t' ' ')"
 rm -rf -- "$BATTERYLIFE_POWER_SUPPLY_DIR"
 
 echo "== the shape of the day and the week =="

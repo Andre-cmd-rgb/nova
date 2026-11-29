@@ -151,6 +151,9 @@ find_battery() {
     # system battery is the one the kernel scopes to the power supply.
     [[ -r $dir/present || -r $dir/energy_full || -r $dir/charge_full ]] || continue
     [[ -r $dir/scope ]] && { read -r type <"$dir/scope" 2>/dev/null; [[ $type == Device ]] && continue; }
+    # One out of its bay that the driver keeps listed (a Surface Book's
+    # base, taken off) gives nothing but present 0: not one of the batteries.
+    [[ -r $dir/present ]] && { read -r type <"$dir/present" 2>/dev/null; [[ $type == 0 ]] && continue; }
     BATTERIES+=("${dir%/}")
   done
   ((${#BATTERIES[@]}))
@@ -261,11 +264,13 @@ battery_pct() {
   awk -v n="$now" -v f="$full" 'BEGIN { printf "%d", n * 100 / f + 0.5 }'
 }
 
-# Each battery's count, "551 and 120" for two; 0 where one says none.
+# Each battery's count, "551 and 120" for two; one that says none is left
+# out, as Settings leaves it, and 0 where none says one.
 cycles() {
   local bat count out=''
   for bat in "${BATTERIES[@]}"; do
-    count=$(sysfs "$bat" cycle_count) || count=0
+    count=$(sysfs "$bat" cycle_count) || continue
+    [[ $count =~ ^[0-9]+$ ]] || continue
     out+=${out:+ and }$count
   done
   printf '%s' "${out:-0}"
@@ -432,7 +437,7 @@ sessions_tsv() {
       open = 1; start_ts = ts; start_pct = pct; start_e = e
       end_ts = ts; end_pct = pct; full = f
       wall = 0; awake = 0; adrop = 0; tdrop = 0; samples = 1
-      prev_ts = ts; prev_e = e
+      prev_ts = ts; prev_e = e; prev_f = f
     }
     $2 != "D" { emit(0); next }
     {
@@ -443,6 +448,11 @@ sessions_tsv() {
       # was plugged in and unplugged again while nothing was watching. The run
       # ended back there; it did not last through the gap.
       if (e > prev_e + f * 0.01) { emit(0); begin(ts, pct, e, f); next }
+      # A battery taken out or put in (a ThinkPad'"'"'s that comes out, swapped
+      # while the other runs it): the energy of the batteries together moved
+      # by a whole battery, which is no energy used. The full size moves with
+      # it, and the run ends there.
+      if (f < prev_f * 0.97 || f > prev_f * 1.03) { emit(0); begin(ts, pct, e, f); next }
 
       dt = ts - prev_ts
       de = prev_e - e
@@ -451,7 +461,7 @@ sessions_tsv() {
       tdrop += de
       if (dt <= gap) { awake += dt; adrop += de }
       end_ts = ts; end_pct = pct; full = f; samples++
-      prev_ts = ts; prev_e = e
+      prev_ts = ts; prev_e = e; prev_f = f
     }
     END { emit(1) }
   '

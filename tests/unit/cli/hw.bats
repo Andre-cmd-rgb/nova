@@ -95,6 +95,12 @@ connector() { write_file "$NOVA_DRM_PATH/$1/status" "$2"$'\n'; }
   write_file "$NOVA_POWER_SUPPLY/BATT/type" Battery
   write_file "$NOVA_POWER_SUPPLY/BATT/scope" System
   [ "$(nova-hw-battery)" = "$NOVA_POWER_SUPPLY/BAT0"$'\n'"$NOVA_POWER_SUPPLY/BATT"$'\n'"$NOVA_POWER_SUPPLY/CMB0" ]
+  # One out of its bay that its driver keeps listed (a Surface Book's base,
+  # taken off) says present 0: not one of them.
+  write_file "$NOVA_POWER_SUPPLY/BAT2/type" Battery
+  write_file "$NOVA_POWER_SUPPLY/BAT2/present" 0
+  write_file "$NOVA_POWER_SUPPLY/BAT0/present" 1
+  [ "$(nova-hw-battery)" = "$NOVA_POWER_SUPPLY/BAT0"$'\n'"$NOVA_POWER_SUPPLY/BATT"$'\n'"$NOVA_POWER_SUPPLY/CMB0" ]
 }
 
 @test "match: the product name or family, any case" {

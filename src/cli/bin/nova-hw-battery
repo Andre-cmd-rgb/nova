@@ -6,7 +6,9 @@
 # A battery is a power supply of type Battery, named as the firmware names it:
 # BAT0 and BAT1 on most laptops, BATT or BATC on some ASUS, CMB0 on an LG gram.
 # A mouse's, keyboard's or headset's battery is one too, and says so with the
-# scope Device; it is not the computer's. NOVA_POWER_SUPPLY is for the tests.
+# scope Device; it is not the computer's. One out of its bay that the driver
+# keeps listed (a Surface Book's base, taken off) says present 0, and is
+# none of them either. NOVA_POWER_SUPPLY is for the tests.
 
 set -euo pipefail
 
@@ -14,6 +16,7 @@ found=1
 for supply in "${NOVA_POWER_SUPPLY:-/sys/class/power_supply}"/*; do
   [[ -r $supply/type && $(<"$supply/type") == Battery ]] || continue
   if [[ -r $supply/scope && $(<"$supply/scope") == Device ]]; then continue; fi
+  if [[ -r $supply/present && $(<"$supply/present") == 0 ]]; then continue; fi
   echo "$supply"
   found=0
 done
