@@ -96,9 +96,11 @@ var TIMED_OUT = 3
 var UNCONFIRMED = 10
 var REFUSED = 11
 
-// What the row says once the server could not be confirmed. The prompt then
-// offers one more try that leaves the server unchecked.
+// What the row says once the server could not be confirmed, and what it
+// says of the one way on: joined without the check, the network is saved
+// so, and joins unchecked from then on.
 var UNCONFIRMED_TEXT = "Could not confirm this is the real network"
+var UNCHECKED_NOTE = "Joining without checking saves it that way: it joins unchecked from then on, until you forget it."
 
 // What a failed join's row says, by the script's code and the reason
 // NetworkManager gave, if it gave one (Wifi.failureText): a password

@@ -18,8 +18,10 @@ import "plugins/panels/network/Model.js" as Model
 // chose otherwise; the password reaches nmcli exactly, and on no command
 // line; a server not confirmed is told apart from a wrong password, by
 // wpa_supplicant's lines of this card alone; only the first offers to join
-// without the check; a join's end is told to it alone.
-// tests/unit/shell/join-enterprise.bats takes the script through the rest.
+// without the check, which no key takes, says what it saves, and has Edit
+// beside it; a join's end is told to it alone; a closed panel opens no
+// prompt. tests/unit/shell/join-enterprise.bats takes the script through
+// the rest.
 ShellRoot {
   id: test
 
@@ -102,6 +104,7 @@ ShellRoot {
   FileView { id: calls; path: test.home + "/stub-calls"; printErrors: false; blockAllReads: true }
   FileView { id: sets; path: test.home + "/nmcli-set"; printErrors: false; blockAllReads: true }
   FileView { id: upExit; path: test.home + "/nmcli-up-exit"; printErrors: false; blockWrites: true }
+  FileView { id: upSleep; path: test.home + "/nmcli-up-sleep"; printErrors: false; blockWrites: true }
   FileView { id: profiles; path: test.home + "/nmcli-profiles"; printErrors: false; blockWrites: true }
   FileView { id: journal; path: test.home + "/journal"; printErrors: false; blockWrites: true }
 
@@ -293,9 +296,35 @@ ShellRoot {
     check(calls.text().indexOf("pass word") < 0 && calls.text().indexOf(Model.passwordHex(test.secret)) < 0, "and from no command line")
     same(panel.failure, { ssid: "eduroam", why: Model.UNCONFIRMED_TEXT, unconfirmed: true }, "a certificate wpa_supplicant refused on this card: the server could not be confirmed")
     check(said(Model.UNCONFIRMED_TEXT), "the prompt says so")
-    check(offer() !== null, "and offers to join without the check")
+    check(said(Model.UNCHECKED_NOTE), "and says that joining without the check saves it unchecked")
+    check(offer() !== null && button("Edit") !== null, "offering to join without the check, or to edit")
     check(field("Passphrase") === null, "in place of the fields")
-    after(2300, stays)
+    after(100, unfocused)
+  }
+
+  function unfocused() {
+    const keys = surface().keys
+    mark = all().length
+    check(!offer().activeFocus && !keys.typing, "the offer has no focus: the panel's keys have the keys")
+    keys.activated(Qt.Key_Return)
+    same([noted().length, panel.busy, offer() !== null], [0, false, true], "a stray Return takes nothing")
+    keys.stepped(0, 0)
+    keys.activated(Qt.Key_Return)
+    same([noted().length, panel.busy], [0, false], "nor a Return on the row, which joins nothing")
+    check(field("Passphrase") !== null && offer() === null, "and brings the fields back, as Edit does")
+    same([field("Identity (user@domain)").text, field("Passphrase").text], [" ana@Uni.it ", test.secret], "with what was typed")
+    start(4, test.certError)
+    field("Passphrase").accepted()
+    when(() => !panel.busy, again, "the second checked join ends")
+  }
+
+  function again() {
+    check(offer() !== null, "the same server again: the offer again")
+    button("Edit").clicked()
+    check(field("Passphrase") !== null && offer() === null && field("Passphrase").text === test.secret, "Edit: the fields again, with what was typed")
+    start(4, test.certError)
+    field("Passphrase").accepted()
+    when(() => !panel.busy, () => after(2300, stays), "the third checked join ends")
   }
 
   function stays() {
@@ -354,9 +383,31 @@ ShellRoot {
     when(() => !panel.busy, () => {
       same(panel.failure, { ssid: "staff", why: "Wrong password", unconfirmed: false }, "both lines in one attempt: the password went to a server that passed the check, and was refused")
       check(offer() === null, "never an offer then")
-      panel.close()
-      same(panel.opened, false, "the panel closes")
-      finish()
+      when(() => field("Passphrase") !== null, closing, "the password asked again")
     }, "the join with both lines ends")
+  }
+
+  // Closed while the join runs: NetworkManager's word opens no prompt, and
+  // the row says how it ended once the panel opens again.
+  function closing() {
+    upSleep.setText("1\n")
+    start(4, test.certError)
+    field("Passphrase").accepted()
+    panel.close()
+    staff.connectionFailed(ConnectionFailReason.NoSecrets)
+    same(panel.opened, false, "the panel closes while the join runs")
+    when(() => !panel.busy, () => {
+      upSleep.setText("0\n")
+      panel.open()
+      after(100, () => {
+        same(field("Passphrase"), null, "opened again: no prompt reopened behind it")
+        same(panel.failure, { ssid: "staff", why: Model.UNCONFIRMED_TEXT, unconfirmed: true }, "the row says the server could not be confirmed")
+        check(said(Model.UNCONFIRMED_TEXT), "on the row")
+        panel.joinOrLeave(rowOf("staff"))
+        check(field("Passphrase") !== null && offer() === null && panel.failure === null, "a fresh prompt: the fields, empty, and no offer, as nothing typed is left to join with")
+        panel.close()
+        finish()
+      })
+    }, "the join of the closed panel ends")
   }
 }

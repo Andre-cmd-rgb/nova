@@ -20,10 +20,10 @@ import "../../../Commons/Wifi.js" as Wifi
 // (<networking>, which a test gives a stand-in of its own). A WPA
 // Enterprise network is joined through nmcli by bin/join-enterprise, its
 // server checked first; when that check fails, the prompt says so and
-// offers to join without it. The keys and the pointer move one cursor,
-// from the Wi-Fi switch at the top down to the networks and Settings. The
-// networks' rows, and what they say, are Commons/Wifi.js's, which Settings'
-// Wi-Fi page reads too.
+// offers to join without it, or to edit what was typed. The keys and the
+// pointer move one cursor, from the Wi-Fi switch at the top down to the
+// networks and Settings. The networks' rows, and what they say, are
+// Commons/Wifi.js's, which Settings' Wi-Fi page reads too.
 //
 // Ui.Panel rather than Panel: qmllint cannot see qs.Ui, takes a bare Panel
 // for this file, and then finds the file inside itself, through its
@@ -157,11 +157,24 @@ Ui.Panel {
 
   // A click on a row: leave the network it is on, ask for a passphrase it
   // has none for, or join it. A row may outlive its network; then nothing
-  // happens, rather than something to another network.
+  // happens, rather than something to another network. On a row whose
+  // prompt is open with a failure, it brings back the fields, with what
+  // was typed (as Edit does).
   function joinOrLeave(row) {
-    if (row.connected) act("disconnect", row.ssid, function(n) { n.disconnect() })
-    else if (locked(row.security) && !row.known) ask.open(row.ssid)
-    else act("connect", row.ssid, function(n) { n.connect() })
+    if (row.connected) {
+      act("disconnect", row.ssid, function(n) { n.disconnect() })
+    } else if (locked(row.security) && !row.known) {
+      if (ask.ssid === row.ssid) edit(row.ssid)
+      ask.open(row.ssid)
+    } else {
+      act("connect", row.ssid, function(n) { n.connect() })
+    }
+  }
+
+  // The fields of <ssid>'s prompt again, with what was typed, in place of
+  // the failure it shows.
+  function edit(ssid) {
+    if (failure && failure.ssid === ssid) failure = null
   }
 
   function forget(ssid) {
@@ -212,6 +225,12 @@ Ui.Panel {
     refresh()
   }
 
+  // The open prompt shows a join running, or how one failed, in place of its
+  // fields: the panel's keys work then (Escape closes, Return on the row
+  // edits), and no key reaches the offer to join without the check.
+  readonly property bool askNews: ask.ssid !== "" && ((busy && doing.ssid === ask.ssid) || (!!failure && failure.ssid === ask.ssid))
+  onAskNewsChanged: if (askNews) Qt.callLater(function() { if (keys) keys.forceActiveFocus() })
+
   // The row asking for a passphrase, open through scans, and what has been
   // typed into it; `unchecked` once the user chose there to join without
   // checking the server.
@@ -222,11 +241,15 @@ Ui.Panel {
     property string identity: ""
     property bool unchecked: false
 
+    // A fresh prompt starts empty. A server not confirmed, still told on
+    // the row, gives way to its fields: that prompt's offer went with what
+    // was typed into it.
     function open(name) {
       if (ssid !== name) {
         passphrase = ""
         identity = ""
         unchecked = false
+        if (network.failure && network.failure.ssid === name && network.failure.unconfirmed) network.failure = null
       }
       ssid = name
     }
@@ -498,7 +521,7 @@ Ui.Panel {
       id: keys
       anchors.fill: parent
       panel: network
-      typing: ask.ssid !== ""
+      typing: ask.ssid !== "" && !network.askNews
       onStepped: (dx, dy) => cursor.nudge(dx, dy)
       onActivated: cursor.press()
       onStruck: function(t) {
@@ -686,13 +709,16 @@ Ui.Panel {
     }
 
     // The network's own news. A failure that is not this panel's connect
-    // (NetworkManager retrying by itself, say) opens no passphrase.
+    // (NetworkManager retrying by itself, say) opens no passphrase, nor does
+    // one in a closed panel, nor an enterprise join's, which its script
+    // tells once it ends.
     Connections {
       target: item.row ? network.named(item.ssid) : null
       function onConnectionFailed(reason) {
         var ours = !!network.doing && network.doing.verb === "connect" && network.doing.ssid === item.ssid
+        var scripted = ours && network.doing.scripted
         network.fail(network.named(item.ssid), reason)
-        if (ours && Wifi.asksAgain(reason, item.locked, network.reasons)) ask.open(item.ssid)
+        if (ours && !scripted && network.opened && Wifi.asksAgain(reason, item.locked, network.reasons)) ask.open(item.ssid)
       }
       function onConnectedChanged() { item.settle() }
       function onKnownChanged() { item.settle() }
@@ -840,7 +866,7 @@ Ui.Panel {
       }
       visible: item.asking
       implicitHeight: (identityField.visible ? identityField.implicitHeight + Style.space(4) : 0) + secretField.implicitHeight + Style.spacing.rowGap
-        + (offer.visible ? offer.implicitHeight + Style.space(6) : 0)
+        + (item.offering ? note.implicitHeight + choices.implicitHeight + Style.space(12) : 0)
       height: implicitHeight
 
       Field {
@@ -908,21 +934,44 @@ Ui.Panel {
         }
       }
 
-      // The server could not be confirmed: one more try without the check,
-      // with what was typed. Return takes it, Escape puts the prompt away.
-      Button {
-        id: offer
-        anchors { right: parent.right; top: news.bottom; topMargin: Style.space(6) }
+      // The server could not be confirmed: what joining without the check
+      // means, and the two ways on, Edit (back to what was typed) and one
+      // more try without the check. Neither takes the focus, so no key
+      // takes the offer, not even a Return meant for the row: only the
+      // pointer does.
+      Words {
+        id: note
+        anchors { left: parent.left; right: parent.right; top: news.bottom; topMargin: Style.space(6) }
         visible: item.offering
-        text: "Join Without Checking"
-        bordered: true
-        tabStop: true
-        foreground: network.ink
-        fontFamily: network.typeface
-        fontSize: Style.font.bodySmall
-        onClicked: if (item.row) network.joinUnchecked(item.ssid)
-        onVisibleChanged: if (visible) Qt.callLater(forceActiveFocus)
-        Keys.onEscapePressed: ask.drop()
+        text: Model.UNCHECKED_NOTE
+        color: network.dim
+        font.pixelSize: Style.font.caption
+        wrapMode: Text.WordWrap
+      }
+
+      Row {
+        id: choices
+        anchors { right: parent.right; top: note.bottom; topMargin: Style.space(6) }
+        visible: item.offering
+        spacing: Style.space(6)
+
+        Button {
+          text: "Edit"
+          bordered: true
+          foreground: network.ink
+          fontFamily: network.typeface
+          fontSize: Style.font.bodySmall
+          onClicked: network.edit(item.ssid)
+        }
+
+        Button {
+          text: "Join Without Checking"
+          bordered: true
+          foreground: network.ink
+          fontFamily: network.typeface
+          fontSize: Style.font.bodySmall
+          onClicked: if (item.row) network.joinUnchecked(item.ssid)
+        }
       }
 
       // 22 px, under the lock above it.
