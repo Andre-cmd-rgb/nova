@@ -13,7 +13,7 @@ Every package Nova publishes has its PKGBUILD under `packaging/`.
 | `nova-keyring` | `packaging/nova-keyring` | the key the `[nova]` repository is signed with, small enough for the installer ISO |
 | `linux-nova`, `linux-nova-headers` | Arch's `linux` packaging plus BORE | the kernel Nova boots on x86-64-v3 CPUs |
 | `nvidia-open-nova` | Arch's `nvidia-open` packaging | NVIDIA's open modules prebuilt for `linux-nova`, so no DKMS on the laptop |
-| `limine-entry-tool`, `limine-snapper-sync` | the AUR recipes, pinned | the boot-entry and snapshot-menu tools, which are AUR-only |
+| `limine-entry-tool`, `limine-snapper-sync` | the AUR recipes, pinned; one patch to the entry tool | the boot-entry and snapshot-menu tools, which are AUR-only; every kernel's UKIs built side by side |
 | `whisper-cpp` | `packaging/whisper-cpp`, its release tag | dictation's speech engine, with its own copy of ggml: Arch's links Arch's ggml, which breaks it as it moves on |
 | `cmatrix` | Arch's `cmatrix` packaging, from upstream's current commit | 2.0, the last release, fills a resized window with solid blocks; upstream fixed that in 2020 and has made no release since |
 | `quickshell` | Arch's `quickshell` packaging, with Nova as its distributor and no debug package | the shell runs on it, and it uses Qt's private API: it must be built against the Qt it runs with, and Arch's lags a Qt update by days |
@@ -77,9 +77,10 @@ A changed `packaging/linux-nova` means the next release rebuilds the kernel inst
 **Rebuilt from their AUR recipes, with the source pinned to a commit**, not a tag (tags can move).
 
 - `limine-entry-tool` follows the AUR's `limine-mkinitcpio-hook`, the entry tool with its mkinitcpio half: `limine-update`, the pacman hook that rebuilds the UKIs and boot entries whenever a kernel changes (and in every update of `nova`, whose `nova-blacklist` initramfs hook is one of the files it watches), and the `sd-btrfs-overlayfs` initramfs hook a snapshot boots with.
+- **`parallel-uki.patch`** builds every kernel's UKI and fallback side by side, then installs them one after another as before. `limine-mkinitcpio-install` built them one after another, and mkinitcpio spends most of a build on one processor in a folder of its own. The messages, the order of the entry tool's calls and a failed kernel's skip are the same; an image started with another command line than the one read at its turn is built again. On the ThinkPad P1, linux-nova, its fallback and linux-lts took 41 s and take 30 s (the fallback alone is 28 s of it), in every kernel update and in the installer's boot-loader step, with the same peak in `/tmp`.
 - Their gradle builds download dependencies, so they need network access at build time.
 
-To update: take the new AUR PKGBUILD, compare it with ours, pin the commit behind the new tag, and update the checksums.
+To update: take the new AUR PKGBUILD, compare it with ours, pin the commit behind the new tag, and update the checksums. Apply `parallel-uki.patch` to the new commit's `limine-mkinitcpio-install` (`patch -Np1 -d limine-entry-tool -i …/parallel-uki.patch`); where it does not apply, write it again from two copies of the file, its description at the top. It wraps `build_uki` (the build moved to `start_uki`) and adds `prebuild_ukis` before `main()`'s loop over the kernels, which must make the same checks as `process_kernel`.
 
 ## cmatrix
 

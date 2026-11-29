@@ -1,0 +1,123 @@
+limine-mkinitcpio-install: build every kernel's UKIs side by side
+
+limine-update, the pacman hook on every kernel change and the installer's
+boot-loader step, built each kernel's UKI and fallback one after another.
+mkinitcpio spends most of a build on one processor, and each run works in a
+folder of its own (mktemp -d), so nothing stops them from running at once.
+
+Every image is now started before any is installed, its output kept beside
+it. The kernels are then installed one after another, as before: build_uki
+waits for the image it would have built, shows its output where the build's
+was (both streams, in their order, on standard output: pacman and the
+installer's log take them together), and returns its status, so the
+messages, the order of the entry tool's calls and a failed kernel's skip are
+the same. An image started with another
+command line than the one read again at its turn is built again; one no
+kernel took (a fallback whose kernel's image failed) is waited for before the
+folder is removed.
+
+On the ThinkPad P1 (Intel i7-11850H, 16 threads), linux-nova, its fallback
+and linux-lts: 40.7 and 41.3 s before, 29.9 and 30.0 s after, the same three
+images (by size), and /tmp's peak 789,092 KiB before, 789,492 after (the
+fallback's 243 MB image is most of both).
+
+--- a/install/arch-linux/limine-mkinitcpio-hook/usr/share/libalpm/scripts/limine-mkinitcpio-install
++++ b/install/arch-linux/limine-mkinitcpio-hook/usr/share/libalpm/scripts/limine-mkinitcpio-install
+@@ -163,9 +163,36 @@
+ 	return 0
+ }
+ 
++# same_cmdline FILE FILE: both none, or both the same text.
++same_cmdline() {
++	if [[ -z "$1" || -z "$2" ]]; then
++		[[ -z "$1" && -z "$2" ]]
++	else
++		cmp -s -- "$1" "$2"
++	fi
++}
++
+ # build_uki OUTPUT IS_FALLBACK CMDLINE_FILE
++# An image prebuild_ukis started is waited for instead, its output shown
++# now and its status returned, when it was started with the command line
++# asked for here; with another, it is built again.
+ build_uki() {
+ 	local output="$1" is_fallback="$2" cmdline_file="$3"
++	local job="${PREBUILT[$output]:-}" started="${PREBUILT_CMDLINE[$output]:-}" status=0
++	if [[ -n "$job" ]]; then
++		unset 'PREBUILT[$output]' 'PREBUILT_CMDLINE[$output]'
++		wait "$job" || status=$?
++		if same_cmdline "$started" "$cmdline_file"; then
++			cat -- "${output}.log"
++			return "$status"
++		fi
++	fi
++	start_uki "$output" "$is_fallback" "$cmdline_file"
++}
++
++# start_uki OUTPUT IS_FALLBACK CMDLINE_FILE
++start_uki() {
++	local output="$1" is_fallback="$2" cmdline_file="$3"
+ 	local args=(--kernel "$KERNEL_VERSION")
+ 	if [[ -n "$cmdline_file" ]]; then
+ 		args+=(--cmdline "$cmdline_file")
+@@ -300,6 +327,45 @@
+ 	fi
+ }
+ 
++# Every kernel's UKI, and its fallback, is started before any is installed,
++# so that they are built side by side: mkinitcpio builds each in a folder of
++# its own and spends most of its time on one processor. They are installed
++# afterwards one after another, in the order and with the messages of one
++# built at a time, as build_uki waits for each. A kernel whose image fails
++# is skipped as before, and its fallback, built too, goes unused.
++declare -A PREBUILT=() PREBUILT_CMDLINE=()
++
++# prebuild_uki KERNEL_NAME OUTPUT IS_FALLBACK
++prebuild_uki() {
++	local name="$1" output="$2" is_fallback="$3" cmdline=""
++	# Without a command line, build_install_uki says why, as before.
++	resolve_cmdline_file "$name" 2>/dev/null || return 0
++	# A copy of its own, as build_install_uki writes the file again.
++	if [[ -n "$CMDLINE_FILE" ]]; then
++		cmdline="${output}.cmdline"
++		cp -- "$CMDLINE_FILE" "$cmdline" || return 0
++	fi
++	start_uki "$output" "$is_fallback" "$cmdline" >"${output}.log" 2>&1 &
++	PREBUILT[$output]=$!
++	PREBUILT_CMDLINE[$output]=$cmdline
++}
++
++prebuild_ukis() {
++	[[ "${ENABLE_UKI:-}" == "yes" ]] && is_uefi || return 0
++	local kernel_dir kernel_name
++	for kernel_dir in "${KERNEL_DIRS[@]}"; do
++		# process_kernel's checks: a kernel it skips is not built.
++		[[ -d "$kernel_dir" && -f "${kernel_dir}/modules.builtin" ]] || continue
++		kernel_name="$(pacman -Qqo "${kernel_dir}/modules.builtin" 2>/dev/null)" || continue
++		[[ -n "$kernel_name" ]] || continue
++		set_kernel_context "$kernel_dir" "$kernel_name" 2>/dev/null || continue
++		prebuild_uki "$KERNEL_NAME" "$TMP_DIR/${KERNEL_NAME}.efi" false
++		if [[ "${MKINITCPIO_FALLBACK:-}" == "yes" || "${MKINITCPIO_FALLBACK:-}" == "$KERNEL_NAME" ]]; then
++			prebuild_uki "${KERNEL_NAME}-fallback" "$TMP_DIR/${KERNEL_NAME}-fallback.efi" true
++		fi
++	done
++}
++
+ # Main logic
+ main() {
+ 	collect_kernels || return 1
+@@ -310,10 +376,14 @@
+ 		exit 2
+ 	fi
+ 
++	prebuild_ukis
++
+ 	local kernel_dir
+ 	for kernel_dir in "${KERNEL_DIRS[@]}"; do
+ 		process_kernel "$kernel_dir" || true
+ 	done
++	# The images no kernel took end before their folder is removed.
++	wait
+ 
+ 	if ! run_boot_hooks post; then
+ 		mutex_unlock

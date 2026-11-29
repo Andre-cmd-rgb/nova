@@ -84,8 +84,9 @@ folder under packaging/ (Nova's own are packaging/nova and packaging/nova-keyrin
   commit 5c082c6, unmodified, by packaging/cmatrix.
 - limine-entry-tool and limine-snapper-sync (https://gitlab.com/Zesko/limine-entry-tool,
   https://gitlab.com/Zesko/limine-snapper-sync, GPL-3.0), from the commits of their tags,
-  unmodified, compiled with GraalVM Community Edition's native-image, by
-  packaging/limine-entry-tool and packaging/limine-snapper-sync.
+  compiled with GraalVM Community Edition's native-image, by packaging/limine-entry-tool
+  and packaging/limine-snapper-sync; limine-snapper-sync unmodified, limine-entry-tool
+  with Nova's patch packaging/limine-entry-tool/parallel-uki.patch.
 
 The website's background photographs (site/wallpapers) and the wallpapers shown in the
 documentation screenshots are CC0 1.0 (Public Domain Dedication) photographs from
