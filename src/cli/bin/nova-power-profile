@@ -10,8 +10,9 @@
 # stretch on battery only, until the next plug-in or restart, so a mode picked
 # for one job is not left draining the battery for days. `restore` (run by the
 # shell at login and whenever the power policy changes sides, as a plug or an
-# unplug makes it) puts back performance plugged in,
-# and on battery the mode chosen since the unplug, or power-saver. Where Nova's
+# unplug makes it) puts back performance plugged in (balanced where there is
+# no performance), and on battery the mode chosen since the unplug, or
+# power-saver. Where Nova's
 # power governor runs, the mode is how high it climbs (docs/power.md).
 #
 # Plugged in and on battery are the power policy's. Where Nova's runs (the
@@ -106,7 +107,13 @@ case ${1:-} in
     if [[ $(source_name) == ac ]]; then
       # A plug-in ends the stretch on battery, and the mode chosen in it.
       rm -f "$chosen"
+      # Full power is performance where power-profiles-daemon offers it, and
+      # balanced where it does not: with no driver for performance (no
+      # platform profile, and a CPU driver it cannot set, as acpi-cpufreq
+      # or a virtual machine's) it has power-saver and balanced alone, and
+      # the power-saver of the last unplug would have stayed on the charger.
       profile=performance
+      available "$profile" || profile=balanced
     else
       profile=$(cat "$chosen" 2>/dev/null || true)
       available "$profile" || profile=$battery_default

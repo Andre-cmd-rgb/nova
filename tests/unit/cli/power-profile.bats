@@ -19,7 +19,12 @@ setup() {
 case "$*" in
   *OnBattery) if [[ ${ON_BATTERY:-} == 1 ]]; then echo "b true"; else echo "b false"; fi ;;
   *get-property*' Profiles')
-    echo '{"type":"aa{sv}","data":[{"Profile":{"type":"s","data":"power-saver"}},{"Profile":{"type":"s","data":"balanced"}},{"Profile":{"type":"s","data":"performance"}}]}' ;;
+    # With no driver for performance (PROFILES=2) it has the other two alone.
+    if [[ ${PROFILES:-3} == 2 ]]; then
+      echo '{"type":"aa{sv}","data":[{"Profile":{"type":"s","data":"power-saver"}},{"Profile":{"type":"s","data":"balanced"}}]}'
+    else
+      echo '{"type":"aa{sv}","data":[{"Profile":{"type":"s","data":"power-saver"}},{"Profile":{"type":"s","data":"balanced"}},{"Profile":{"type":"s","data":"performance"}}]}'
+    fi ;;
   *get-property*' ActiveProfile') printf '{"type":"s","data":"%s"}\n' "$(cat "$ACTIVE")" ;;
   *set-property*) echo "${*: -1}" >"$ACTIVE"; echo "set ${*: -1}" >>"$CALLS" ;;
 esac
@@ -37,6 +42,17 @@ teardown() { teardown_scratch; }
   run "$profile" restore
   [ "$status" -eq 0 ]
   [ "$(cat "$ACTIVE")" = performance ]
+}
+
+# power-profiles-daemon offers performance only with a driver for it: a
+# platform profile, or a CPU driver it can set (intel_pstate, amd-pstate-epp).
+# With acpi-cpufreq alone, or in a virtual machine, it has the other two.
+@test "plugged in where there is no performance: balanced, not the last unplug's power-saver" {
+  export PROFILES=2 ON_BATTERY=1
+  "$profile" restore
+  [ "$(cat "$ACTIVE")" = power-saver ]
+  ON_BATTERY=0 "$profile" restore
+  [ "$(cat "$ACTIVE")" = balanced ]
 }
 
 @test "plugged in: nothing to choose, and nothing kept for the battery" {
