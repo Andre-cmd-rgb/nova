@@ -12,11 +12,11 @@
 # session captures Nova in its adaptive theme on every JPEG wallpaper in that
 # folder into --site-out (default site/images) as desktop-<name>.jpg, each with
 # something else open (the Calendar, the App Center, the menu, Quick Look, the
-# background picker...), and the opening one in the adaptive theme's light mode
-# too as desktop-<name>-light.jpg. It pairs fixed themes with wallpapers that
-# suit them, spreads the feature and app pictures across different wallpapers,
-# and writes each wallpaper's real adaptive colors.toml from
-# `nova theme palette`.
+# background picker, a panel of the bar, notifications...), and the opening one
+# in the adaptive theme's light mode too as desktop-<name>-light.jpg. It pairs
+# fixed themes with wallpapers that suit them, spreads the feature and app
+# pictures across different wallpapers, and writes each wallpaper's real
+# adaptive colors.toml from `nova theme palette`.
 #
 # Every picture on a new tree, the docs' and the site's, with each photo's palette:
 #
@@ -29,6 +29,11 @@
 # middle; tray, CPU, memory, graphics, mobile data, Bluetooth, network, sound,
 # display and battery in watts on the right).
 #
+# The screen is a laptop's: 2880x1800 pixels at twice the size, 1440x900
+# points, where the windows stand as the window rules below place them; each
+# picture is then scaled to the 1920x1200 the docs and the site show, so its
+# text is as sharp as on such a screen and big enough to read on the page.
+#
 # Hyprland draws inside a headless labwc in a private home, runtime dir and
 # D-Bus session with no system bus. Hardware and network helpers that would
 # otherwise read the host computer or reach the internet are stubbed or pointed
@@ -38,9 +43,11 @@
 # --version gives it, by default the tree's last release tag) so nothing of the
 # machine this runs on appears in any picture. The clock is the real one, in
 # Rome's time zone (TZ): nothing sets another without touching the system's.
-# The session draws with Mesa alone, on a render node that is not NVIDIA's,
-# whatever the caller's environment says, so a sleeping discrete GPU stays
-# asleep.
+# A notification in a picture is one Nova sends, in its words, sent by the
+# code that sends it (the Calendar's reminder, nova update's notice), never
+# one made up here. The session draws with Mesa alone, on a render node that
+# is not NVIDIA's, whatever the caller's environment says, so a sleeping
+# discrete GPU stays asleep.
 
 set -euo pipefail
 
@@ -89,6 +96,9 @@ out=$(cd "$out" && pwd)
 
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
+# The screen: a laptop's, 2880x1800 pixels at twice the size, so 1440x900
+# points, where the window rules below place the windows.
+pixels=2880x1800
 mkdir -p "$work/home/.config/nova" "$work/home/.config/foot" "$work/home/.config/hypr" \
   "$work/home/.config/labwc" "$work/home/.local/share/nova/calendar" \
   "$work/home/.local/state/nova/settings" "$work/home/.local/state/nova-batterylife/days" \
@@ -180,14 +190,21 @@ printf '1\n' >"$card/device/boot_vga"
 printf 'connected\n' >"$work/sys/class/drm/card0-eDP-1/status"
 printf '#!/bin/sh\n[ "$*" = "-r" ] && { echo 7.2.0-1-nova; exit 0; }\nexec /usr/bin/uname "$@"\n' >"$work/bin/uname"
 printf '#!/bin/sh\n[ "$*" = "-B1 --output=size,avail /" ] && { echo "1B-blocks Avail"; echo "1000204886016 612457349120"; exit 0; }\nexec /usr/bin/df "$@"\n' >"$work/bin/df"
-chmod +x "$work/bin/nova-update-check" "$work/bin/nova-power-profile" "$work/bin/nova-battery-limit" \
+# What the session's programs say in a notification, kept in a list for the
+# scenes that wait for one; each is then sent as ever, by Nova's own sender.
+cat >"$work/bin/nova-notification-send" <<'EOF'
+#!/bin/sh
+printf '%s\n' "$*" >>"$WORK/said.log"
+exec "$NOVA_BIN/nova-notification-send" "$@"
+EOF
+chmod +x "$work/bin/nova-notification-send" "$work/bin/nova-update-check" "$work/bin/nova-power-profile" "$work/bin/nova-battery-limit" \
   "$work/bin/nova-power-hibernate" "$work/bin/nova-power-lid" "$work/bin/nova-power-button" \
   "$work/bin/nova-dictation" "$work/bin/nova-apps-installed" \
   "$work/bin/pacman" "$work/bin/nova-update" "$work/bin/uname" "$work/bin/df"
 
 # Synthetic battery fixture using Nova's own BATTERYLIFE_POWER_SUPPLY_DIR and
 # NOVA_POWER_SUPPLY testing seams, plus a clean four-hour discharge trace at
-# 2-minute intervals (within GAP_SECONDS=300) so the bar shows watts (6.80W)
+# 2-minute intervals (within GAP_SECONDS=300) so the bar shows watts (about 6.6W)
 # and Settings > Battery shows a realistic hourly chart and battery run.
 printf 'Battery\n' >"$work/power_supply/BAT0/type"
 printf '1\n' >"$work/power_supply/BAT0/present"
@@ -213,10 +230,12 @@ for ((step = 0; step <= 60; step++)); do
   power=$((6100000 + (step % 5) * 420000))
   printf '%s\tD\t%s\t%s\t86400000\t%s\n' "$ts" "$pct" "$energy" "$power" >>"$day_tsv"
 done
-printf '%s\tC\t98\t84672000\t86400000\t0\n' "$((now_ts - 10920))" >>"$day_tsv"
-for ((step = 90; step >= 1; step--)); do
+# The run now: about 6.9 W for two hours, as power_now says, so that the time
+# left reads as a laptop's would (about ten hours), not a day.
+printf '%s\tC\t100\t86400000\t86400000\t0\n' "$((now_ts - 7320))" >>"$day_tsv"
+for ((step = 60; step >= 1; step--)); do
   ts=$((now_ts - step * 120))
-  energy=$((72576000 + step * 130000))
+  energy=$((72576000 + step * 230000))
   pct=$((energy * 100 / 86400000))
   power=$((6400000 + (step % 6) * 380000))
   printf '%s\tD\t%s\t%s\t86400000\t%s\n' "$ts" "$pct" "$energy" "$power" >>"$day_tsv"
@@ -298,12 +317,17 @@ jq '.bar = {
 printf 'include=~/.config/foot/theme.ini\n[main]\nfont=JetBrainsMono Nerd Font:size=11\npad=14x14\n' \
   >"$work/home/.config/foot/foot.ini"
 
-# A week with something in it, around today.
+# A week with something in it: today's three events, and a few on each
+# other day of the week the Calendar shows (Monday to Sunday).
 event() { # days from today, start HH:MM, end HH:MM, summary
   local day
   day=$(date -d "today $1 days" +%Y%m%d)
   printf 'BEGIN:VEVENT\r\nUID:%s-%s@nova\r\nDTSTAMP:%sT000000Z\r\nDTSTART:%sT%s00\r\nDTEND:%sT%s00\r\nSUMMARY:%s\r\nEND:VEVENT\r\n' \
     "$day" "${2/:/}" "$day" "$day" "${2/:/}" "$day" "${3/:/}" "$4"
+}
+weekday() { # 1 (Monday) to 7, start, end, summary: on that day of this week, unless it is today
+  local from=$(($1 - $(date +%u)))
+  ((from == 0)) || event "$from" "${@:2}"
 }
 task() { # days from today, or none for no day; summary
   printf 'BEGIN:VTODO\r\nUID:task-%s@nova\r\nDTSTAMP:%sT000000Z\r\n' "${2// /-}" "$(date +%Y%m%d)"
@@ -312,15 +336,21 @@ task() { # days from today, or none for no day; summary
 }
 {
   printf 'BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Nova//Calendar//EN\r\n'
-  event -1 09:30 10:15 'Stand-up'
-  event -1 14:00 16:00 'Kernel 7.3: try the candidate'
   event 0 10:00 11:30 'Release notes'
   event 0 13:00 13:45 'Lunch with Sam'
   event 0 16:30 18:00 'Measure the idle draw'
-  event 1 09:00 12:00 'Theme work'
-  event 2 11:00 12:00 'Dentist'
-  event 2 15:00 17:30 'Hardware profile: Framework 13'
-  event 3 18:30 20:00 'Climbing'
+  weekday 1 09:30 10:15 'Stand-up'
+  weekday 1 14:00 16:00 'Kernel 7.3: try the candidate'
+  weekday 2 09:00 12:00 'Theme work'
+  weekday 2 15:00 16:00 'Review the installer'
+  weekday 3 11:00 12:00 'Dentist'
+  weekday 3 14:30 17:00 'Hardware profile: Framework 13'
+  weekday 4 09:30 10:15 'Stand-up'
+  weekday 4 18:30 20:00 'Climbing'
+  weekday 5 10:00 11:00 'Plan the next release'
+  weekday 5 15:30 17:00 'Test the installer stick'
+  weekday 6 09:00 12:30 'Hike'
+  weekday 7 19:00 21:00 'Dinner with friends'
   task -2 'Answer the hardware survey'
   task 0 'Send the release notes'
   task none 'Order a second USB stick'
@@ -380,7 +410,7 @@ session() {
     sleep 0.1
   done
   [[ -n $outer ]] || { echo "screenshots: labwc did not start" >&2; cat "$WORK/labwc.log" >&2; return 1; }
-  WAYLAND_DISPLAY=$outer wlr-randr --output HEADLESS-1 --custom-mode 1920x1200
+  WAYLAND_DISPLAY=$outer wlr-randr --output HEADLESS-1 --custom-mode "${PIXELS}"
 
   WAYLAND_DISPLAY=$outer start-hyprland -- --config "$HOME/.config/hypr/hyprland.lua" >"$WORK/hyprland.log" 2>&1 &
   for ((i = 0; i < 100; i++)); do
@@ -447,10 +477,47 @@ session() {
         type: "Image", size: $size, sizeText: "", items: -1, icon: [$icon, "image-x-generic"], seq: 1}')" >/dev/null
   }
 
+  # The Calendar's own reminder, said by its service as it says any: an event
+  # that starts a quarter of an hour and a few seconds from now, with a
+  # reminder 15 minutes before it, goes into the calendar's file, which the
+  # service reads again when it changes; it is said seconds later, its times
+  # the clock's. remind_gone takes the event out again.
+  local calendar=$HOME/.local/share/nova/calendar/calendar.ics
+  remind_soon() {
+    local start i
+    start=$(($(date +%s) + 15 * 60 + 4))
+    cp "$calendar" "$WORK/calendar.kept"
+    { sed '$d' "$WORK/calendar.kept"
+      printf 'BEGIN:VEVENT\r\nUID:soon@nova\r\nDTSTAMP:%(%Y%m%d)TT000000Z\r\n' -1
+      printf 'DTSTART:%(%Y%m%dT%H%M%S)T\r\nDTEND:%(%Y%m%dT%H%M%S)T\r\n' "$start" "$((start + 45 * 60))"
+      printf 'SUMMARY:Team call\r\nBEGIN:VALARM\r\nACTION:DISPLAY\r\nDESCRIPTION:Reminder\r\nTRIGGER:-PT15M\r\nEND:VALARM\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n'
+    } >"$calendar.new"
+    mv -f "$calendar.new" "$calendar"
+    for ((i = 0; i < 150; i++)); do
+      grep -qs 'Team call in 15 minutes' "$WORK/said.log" && break
+      sleep 0.1
+    done
+    grep -qs 'Team call in 15 minutes' "$WORK/said.log" || echo "screenshots: the Calendar said no reminder" >&2
+    sleep 0.8
+  }
+  remind_gone() { mv -f "$WORK/calendar.kept" "$calendar"; }
+  # nova update's own notice, by its own notify_result: an update to the
+  # tree's release is in, and waits for a restart (pacman, above, has the
+  # release installed).
+  updated() {
+    ( # shellcheck source=/dev/null
+      source "$NOVA_BIN/nova-update"
+      # What notify_result reads: the state such an update ends in.
+      # shellcheck disable=SC2034
+      release_flags=(--version "$TAG") st_restart=1 st_state='done' st_version=${TAG#v}
+      notify_result )
+    sleep 1
+  }
+
   # Opening desktop: terminal and Settings at Appearance over BACKDROP in adaptive.
   open_term "$BACKDROP"
   settings appearance
-  pointer 659 601
+  pointer 1180 616
   shot desktop 2.5
 
   # The adaptive palettes for BACKDROP (dark and light).
@@ -468,7 +535,7 @@ session() {
     sleep 1.2
     open_term "$BACKDROP" adaptive light
     settings appearance
-    pointer 659 601
+    pointer 1180 616
     shot "desktop-$BACKDROP-light" 2.5
     ipc shell hide nova.settings >/dev/null || true
     nova-theme adaptive auto >/dev/null 2>&1 || true
@@ -491,9 +558,35 @@ session() {
           ipc shell hide nova.calculator >/dev/null || true ;;
         coast) # nothing open
           shot "desktop-$slug" 1.5 ;;
+        lake) # a terminal, and two notifications
+          open_term "$slug"
+          remind_soon
+          updated
+          shot "desktop-$slug" 2
+          # Gone, as the shell's own Dismiss all does it: the Calendar's stays
+          # half a minute, over the photos after this one.
+          ipc notifications dismissAll >/dev/null || true
+          close_term
+          remind_gone ;;
+        reflection) # the clock's panel, with the month and today's events
+          ipc nova.clock open >/dev/null
+          shot "desktop-$slug" 2
+          ipc nova.clock close >/dev/null || true ;;
+        ridge) # the weather's panel
+          ipc nova.weather open >/dev/null
+          shot "desktop-$slug" 2.5
+          ipc nova.weather close >/dev/null || true ;;
+        spires) # the emoji picker
+          ipc shell summon nova.emojis '{}' >/dev/null
+          shot "desktop-$slug" 2
+          ipc shell hide nova.emojis >/dev/null || true ;;
+        stars) # the battery's panel
+          ipc nova.batterylife.bar open >/dev/null
+          shot "desktop-$slug" 2
+          ipc nova.batterylife.bar close >/dev/null || true ;;
         dunes) # the App Center
           ipc shell summon nova.store '{}' >/dev/null
-          shot "desktop-$slug" 6
+          shot "desktop-$slug" 10
           ipc shell hide nova.store >/dev/null || true ;;
         forest) # the menu
           ipc shell summon nova.menu '{"menu":"root"}' >/dev/null
@@ -526,7 +619,7 @@ session() {
   # is set (otherwise all over BACKDROP). Set the theme before the background
   # so the theme's remembered wallpaper does not overwrite it.
   local pair name bg_for
-  for pair in "tokyo-night:harbour" "catppuccin-latte:peaks" "gruvbox:dunes" "nord:forest" "rose-pine:matterhorn"; do
+  for pair in "tokyo-night:stars" "catppuccin-latte:peaks" "gruvbox:dunes" "nord:spires" "rose-pine:matterhorn"; do
     name=${pair%%:*}
     bg_for=${pair#*:}
     if [[ -n ${WALLPAPERS_LIST:-} && -f $HOME/backgrounds/$bg_for.png ]]; then
@@ -538,7 +631,7 @@ session() {
       theme "$name"
     fi
     settings appearance
-    pointer 659 601
+    pointer 1180 616
     shot "theme-$name" 2
   done
   ipc shell hide nova.settings >/dev/null || true
@@ -564,14 +657,14 @@ session() {
   shot menu 1.8
   ipc shell hide nova.menu >/dev/null || true
 
-  # Calendar over forest.
-  stage_feature forest
+  # Calendar over lake.
+  stage_feature lake
   ipc shell summon nova.calendar '{"page":"week","date":""}' >/dev/null
   shot calendar 3
   ipc shell hide nova.calendar >/dev/null || true
 
-  # Calculator over dunes.
-  stage_feature dunes
+  # Calculator over reflection.
+  stage_feature reflection
   ipc shell summon nova.calculator '{"expression":"1234*5678"}' >/dev/null
   shot calculator 2.2
   ipc shell hide nova.calculator >/dev/null || true
@@ -583,13 +676,14 @@ session() {
   shot quicklook 2.5
   ipc shell hide nova.preview >/dev/null || true
 
-  # App Center over matterhorn.
-  stage_feature matterhorn
+  # App Center over ridge.
+  stage_feature ridge
   ipc shell summon nova.store '{}' >/dev/null
   shot store 6
   ipc shell hide nova.store >/dev/null || true
 
   # Welcome wizard over matterhorn.
+  stage_feature matterhorn
   ipc shell summon nova.welcome '{}' >/dev/null
   shot welcome 2.5
   ipc shell hide nova.welcome >/dev/null || true
@@ -639,7 +733,7 @@ require("default.hypr.behavior")
 require("default.hypr.rules")
 nova.run_if_present(nova.state .. "/current/theme/hyprland.lua")
 
-hl.monitor({ output = "", mode = "1920x1200", position = "0x0", scale = 1 })
+hl.monitor({ output = "", mode = os.getenv("PIXELS"), position = "0x0", scale = 2 })
 hl.config({
   animations = { enabled = false },
   xwayland = { enabled = false },
@@ -647,10 +741,13 @@ hl.config({
 })
 
 local shell_window = "^org\\.quickshell$"
-nova.window("foot", { float = true, size = { 720, 440 }, move = { 44, 76 } })
-nova.window({ class = shell_window, title = "^Settings$" }, { size = { 860, 620 }, move = { 180, 420 } })
-nova.window({ class = shell_window, title = "^Calendar$" }, { size = { 1240, 900 }, move = { 560, 150 } })
-nova.window({ class = shell_window, title = "^Calculator$" }, { move = { 1560, 170 } })
+-- Where the windows stand, in the screen's 1440x900 points: the terminal at
+-- the top left, Settings below it to the right, over its corner only where
+-- its lines are short; the Calendar in the middle, the Calculator on the right.
+nova.window("foot", { float = true, size = { 720, 420 }, move = { 32, 60 } })
+nova.window({ class = shell_window, title = "^Settings$" }, { size = { 800, 540 }, move = { 612, 336 } })
+nova.window({ class = shell_window, title = "^Calendar$" }, { size = { 1160, 760 }, move = { 140, 100 } })
+nova.window({ class = shell_window, title = "^Calculator$" }, { move = { 1080, 70 } })
 EOF
 
 # What the session draws with: Mesa alone, on a card that is not NVIDIA's,
@@ -692,15 +789,22 @@ env -i HOME="$work/home" XDG_RUNTIME_DIR="$work/run" LANG=C.UTF-8 TZ="${TZ:-Euro
   VK_LOADER_DRIVERS_DISABLE='*nvidia*' __GLX_VENDOR_LIBRARY_NAME=mesa \
   PATH="$work/bin:$root/usr/lib/nova/bin:$root/usr/bin:$PATH" \
   NOVA_PATH="$root/usr/share/nova" NOVA_BIN="$root/usr/lib/nova/bin" NOVA_LOGIN=password \
-  NOVA_SANDBOXED="$sandboxed" \
+  NOVA_SANDBOXED="$sandboxed" TAG="$tag" \
   BATTERYLIFE_POWER_SUPPLY_DIR="$work/power_supply" NOVA_POWER_SUPPLY="$work/power_supply" \
   NOVA_RFKILL_PATH="$work/rfkill" NOVA_PROC="$work/proc" NOVA_SYS="$work/sys" NOVA_DMI_PATH="$work/dmi" \
   NOVA_REPOFILE="$work/nova-repo" NOVA_MIRRORLIST="$work/nova-mirrorlist" \
   XCURSOR_THEME=Nova XCURSOR_SIZE=24 \
   DBUS_SYSTEM_BUS_ADDRESS=unix:path=/nonexistent/system-bus \
-  "${renderer[@]}" WORK="$work" BACKDROP="$backdrop" SHELL_DIR="$root/usr/share/nova/shell" \
+  "${renderer[@]}" WORK="$work" BACKDROP="$backdrop" SHELL_DIR="$root/usr/share/nova/shell" PIXELS="$pixels" \
   WALLPAPERS_LIST="${wallpaper_list[*]}" QL_FILE="$ql_file" QL_NAME="$ql_name" QL_SMALL="$ql_small" \
   timeout 420 dbus-run-session -- bash -c "$(declare -f session); session"
+
+# Each picture from the screen's 2880x1800 pixels to the 1920x1200 the docs
+# and the site show, so that its text is drawn finer than one pixel a point.
+for each in "$work"/shots/*.png; do
+  vips resize "$each" "$work/shots/scaled.png" "$(awk -v w="${pixels%x*}" 'BEGIN { print 1920 / w }')" --kernel lanczos3
+  mv -f "$work/shots/scaled.png" "$each"
+done
 
 save() { # shot, dest-dir, name, [quality]
   vips copy "$work/shots/$1.png" "$2/$3.jpg[Q=${4:-86},strip,optimize_coding]"
@@ -714,16 +818,20 @@ save store "$out" store 86
 save welcome "$out" welcome 86
 [[ ! -f $work/shots/dictation.png ]] || save dictation "$out" dictation 86
 
-# Four themes in one picture: the corner of each with the windows in it.
+# Four themes in one picture: the corner of each that holds Settings at
+# Appearance whole, with its themes, beside the corner of the terminal
+# (Settings is at 816-1883 by 448-1168 in the scaled picture: its window
+# rule's points, times 4/3).
+crop=(704 428 1216 760)
 corners=()
 for name in desktop theme-tokyo-night theme-catppuccin-latte theme-gruvbox; do
-  vips crop "$work/shots/$name.png" "$work/shots/$name-corner.png" 0 0 1216 760
+  vips crop "$work/shots/$name.png" "$work/shots/$name-corner.png" "${crop[@]}"
   corners+=("$work/shots/$name-corner.png")
 done
 vips arrayjoin "${corners[*]}" "$work/shots/themes.png" --across 2 --shim 16 --background "255 255 255"
 vips resize "$work/shots/themes.png" "$out/themes.jpg[Q=86,strip,optimize_coding]" 0.78125
 for name in theme-nord theme-rose-pine; do
-  vips crop "$work/shots/$name.png" "$work/shots/$name-corner.png" 0 0 1216 760
+  vips crop "$work/shots/$name.png" "$work/shots/$name-corner.png" "${crop[@]}"
 done
 for name in desktop theme-tokyo-night theme-catppuccin-latte theme-gruvbox theme-nord theme-rose-pine; do
   vips resize "$work/shots/$name-corner.png" "$out/corner-${name#theme-}.jpg[Q=84,strip,optimize_coding]" 0.78125
