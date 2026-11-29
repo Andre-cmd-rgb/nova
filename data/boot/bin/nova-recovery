@@ -4,4 +4,7 @@
 # As a restart is (nova-system-shutdown --recovery): held up, it says so
 # before a window closes, and so does a boot loader that cannot be told to
 # open its menu.
+
+set -euo pipefail
+
 exec nova-system-shutdown --recovery "$@"

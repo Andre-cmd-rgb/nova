@@ -7,7 +7,9 @@
 # password, nor for text over 1 MiB, which stays on the clipboard but would
 # be held in the shell's memory and written out whole at every copy.
 
-set -o pipefail
+# No errexit: a copy that cannot be read or kept prints nothing, which the
+# history takes as nothing copied.
+set -uo pipefail
 
 store=${XDG_STATE_HOME:-$HOME/.local/state}/nova/clipboard-images
 mkdir -p "$store"

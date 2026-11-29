@@ -22,6 +22,9 @@
 # "fact N" in the comments refers to docs/hardware/thinkpad-p1-gen4i.md.
 # Root; no user session required.
 
+# No errexit: the kernel refuses some writes (a device without runtime power
+# management, a card already gone), each checked where it matters, and the
+# rest of the policy is still applied.
 set -uo pipefail
 
 # The tunables: the hardware profile's drop-ins first (nova-hw-apply copies a

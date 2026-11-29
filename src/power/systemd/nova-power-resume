@@ -1,4 +1,4 @@
-#!/bin/sh
+#!/bin/bash
 # Installed at /usr/lib/systemd/system-sleep/. Runs for every sleep operation;
 # acts on exactly one, and only on the P1 Gen 4i.
 #
@@ -18,10 +18,15 @@
 # systemd freezes user.slice while these run, so this must not talk to any user
 # service and must not block: nova-power takes a bounded flock and returns.
 
-[ "$1" = post ] || exit 0
-[ "$SYSTEMD_SLEEP_ACTION" = hibernate ] || exit 0
+set -euo pipefail
+
+# What it runs as root reads none of the tests' NOVA_ seams.
+if ((EUID == 0)); then for seam in $(compgen -e -X '!NOVA_*'); do unset "$seam"; done; fi
+
+[[ ${1:-} == post ]] || exit 0
+[[ ${SYSTEMD_SLEEP_ACTION:-} == hibernate ]] || exit 0
 
 # Shipped for every machine Nova runs on; the policy is the P1's alone.
-[ "$(cat /sys/class/dmi/id/product_version 2>/dev/null)" = "ThinkPad P1 Gen 4i" ] || exit 0
-[ -x /usr/lib/nova/bin/nova-power ] || exit 0
+[[ $(cat /sys/class/dmi/id/product_version 2>/dev/null) == "ThinkPad P1 Gen 4i" ]] || exit 0
+[[ -x /usr/lib/nova/bin/nova-power ]] || exit 0
 /usr/lib/nova/bin/nova-power post-hibernate || exit 0

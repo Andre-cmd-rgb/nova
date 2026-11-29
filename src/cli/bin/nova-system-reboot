@@ -4,4 +4,7 @@
 
 # As a shutdown is (nova-system-shutdown --restart): held up, it says so
 # before a window closes, and a restart that fails says so too.
+
+set -euo pipefail
+
 exec "$(dirname -- "$(readlink -f "${BASH_SOURCE[0]}")")/nova-system-shutdown" --restart "$@"

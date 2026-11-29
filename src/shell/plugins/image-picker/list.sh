@@ -5,6 +5,10 @@
 # picker shows each image as itself; nova-theme, which sends its own rows,
 # brings thumbnails.
 
+# No errexit: a folder that cannot be read whole still gives what it could,
+# and the folders after it theirs.
+set -uo pipefail
+
 mapfile -t folders <<<"${1:-}"
 for folder in "${folders[@]}"; do
   [[ -d $folder ]] || continue

@@ -15,6 +15,10 @@
 # in order, then the Nix profile. AppLibrary runs this whenever the installed
 # apps change; one awk reads all the files, each once.
 
+# No errexit: a folder that is not there, or a file that cannot be read, is
+# in neither list; the rest are still listed.
+set -uo pipefail
+
 desktops=${1:-}
 
 declare -A seen
@@ -59,7 +63,9 @@ collect "$HOME/.nix-profile/share/applications"
 helpers() {
   command -v pacman >/dev/null || return 0
   local line file package owned='^(.+) is owned by ([^ ]+) [^ ]+$'
-  local -A at_path dependency nova
+  # Each with a value: under set -u, ${#a[@]} of an array never given one
+  # ends the script, as it would with pacman saying no dependency.
+  local -A at_path=() dependency=() nova=()
   local -i at
   for ((at = 0; at < ${#files[@]}; at++)); do at_path[${files[at]}]=$at; done
   while IFS= read -r package; do dependency[$package]=1; done < <(LC_ALL=C pacman -Qqd 2>/dev/null)

@@ -16,6 +16,8 @@
 #
 # Prints their process IDs, as pgrep does; with --signal, sends them the
 # signal instead, as pkill does. Exits 1 when there are none, as both do.
+# No errexit: a process that ends while its environment is read is one
+# fewer, not the end of the search; and pgrep's 1 for none is the answer.
 set -uo pipefail
 
 signal=''

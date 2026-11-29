@@ -178,7 +178,9 @@
 # attempt stops and its profile is deleted; once it has joined, TERM is let
 # go by, and the profile stays.
 
-set -u
+# No errexit: how each step fails is told by a code of its own (above), and
+# the attempt's code is read from wait, which errexit would end the script on.
+set -uo pipefail
 ulimit -c 0
 
 usage() {

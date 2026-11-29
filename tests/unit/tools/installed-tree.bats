@@ -136,12 +136,12 @@ root_programs_by() { # way
 }
 
 # Every program the tree runs as root, every way, and the programs of Nova's
-# that a sh wrapper among them (a sleep hook) runs.
+# that a sleep hook among them runs.
 root_programs() {
   local way path
   for way in "${ROOT_WAYS[@]}"; do root_programs_by "$way"; done | sort -u | while IFS= read -r path; do
     echo "$path"
-    if [[ -f $ROOT$path ]] && head -n 1 "$ROOT$path" | grep -qx '#!/bin/sh'; then
+    if [[ $path == /usr/lib/systemd/system-sleep/* && -f $ROOT$path ]]; then
       grep -ohE '/usr/lib/nova/[A-Za-z0-9/_.-]+' "$ROOT$path" || true
     fi
   done | sort -u
@@ -241,7 +241,8 @@ knob_read() { # path
 # default (${NAME:-...}), with why: a seam under another name than NOVA_ would
 # pass the guard (nova-hyprland-reload-guard's hyprctl was HYPRCTL).
 ENVIRONMENT=(
-  PKEXEC_UID # pkexec's: the user who asked
+  PKEXEC_UID           # pkexec's: the user who asked
+  SYSTEMD_SLEEP_ACTION # systemd-sleep's, to its hooks: the sleep being done
 )
 
 @test "a bash program run as root that drops the seams reads no seam under another name" {

@@ -1,4 +1,4 @@
-#!/usr/bin/env bash
+# shellcheck shell=bash
 # shellcheck disable=SC2034,SC2190 # mkarchiso reads these, and declares file_permissions
 #
 # The Nova installer stick: a small Arch live system that boots straight into

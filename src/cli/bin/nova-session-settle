@@ -32,6 +32,8 @@
 # and then as `restart`, which restarted a service this release does not
 # have: that does nothing.
 
+# No errexit: a unit that will not stop or start is said, and the next is
+# still moved; one failure leaves no part of the session on the old release.
 set -uo pipefail
 
 case ${1:-} in

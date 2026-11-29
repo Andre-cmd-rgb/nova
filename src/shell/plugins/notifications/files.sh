@@ -23,6 +23,10 @@
 #   sweep <dir> <history> <images> <commands>            what no file names
 #   read <dir>                                           the files, a line each
 
+# No errexit: a job does what it can of its files (a picture that cannot be
+# copied, a file a restart took first); the service never waits on its status.
+set -uo pipefail
+
 # The pictures <from>, copied to <to>. A sender names the file, which may grow,
 # block or be a pipe: it is read for 5 s and 5 MiB at most, into a file beside,
 # and only one that ends within both takes the copy's place.
@@ -42,6 +46,7 @@ copy() {
 # they run. The names sort by the time they start with.
 trim() { # history images commands limit
   local stale
+  # lint-patterns: pipefail head -n -<count> reads to the end, to leave the last lines out
   ls -1 "$1" 2>/dev/null | sort -n | head -n "-$4" | while IFS= read -r stale; do
     rm -f "$1/$stale" "$2/${stale%.json}"-*
     [[ -z $3 ]] || rm -f "$3/$stale"

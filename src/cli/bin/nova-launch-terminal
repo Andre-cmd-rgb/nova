@@ -3,4 +3,6 @@
 # nova:summary=Open a terminal, in the focused terminal's directory
 # nova:args=[command...]
 
+set -euo pipefail
+
 exec setsid nova-launch -- xdg-terminal-exec --dir="$(nova-cmd-terminal-cwd)" "$@"

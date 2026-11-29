@@ -15,6 +15,8 @@
 # Nothing here needs root, and no window titles are ever stored: only the
 # application id, the hour it was used in, and a count of seconds.
 
+# No errexit: each command checks what it needs and says why it stops (die);
+# a record that cannot be read is skipped, not the end of a report.
 set -uo pipefail
 
 PLUGIN_ID="nova.screentime"

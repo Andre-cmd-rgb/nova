@@ -10,7 +10,9 @@
 # card) and its runtime_status; the rest only for a card that is awake and
 # whose driver Nova knows.
 
-set -u
+# No errexit: a card whose files cannot be read still gets its line, with
+# what was read of it.
+set -uo pipefail
 
 dir=${1:-/sys/class/drm}
 

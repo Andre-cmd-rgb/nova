@@ -30,6 +30,8 @@
 # session's journal): the session starts as it would without it. Always
 # exits 0.
 
+# No errexit: whatever of the profile fails, the session starts, with what
+# was read or with nothing; this always exits 0.
 set -uo pipefail
 
 limit=${NOVA_PROFILE_TIMEOUT:-5}

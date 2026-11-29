@@ -1,4 +1,4 @@
-#!/usr/bin/env bash
+# shellcheck shell=bash
 # nova-blacklist: an mkinitcpio hook, run right after autodetect. It takes the
 # modules modprobe's configuration blacklists out of what autodetect found.
 #

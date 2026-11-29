@@ -14,6 +14,8 @@
 # The functions are sourceable (tests/unit/installer/start.bats); `main` runs
 # only when executed.
 
+# No errexit: a step that fails asks again or drops to the root shell, as
+# each screen says, never the end of the console with nothing on it.
 set -uo pipefail
 
 SHARE=${NOVA_INSTALLER_SHARE:-/usr/share/nova-installer}

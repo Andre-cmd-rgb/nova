@@ -20,6 +20,8 @@
 # for another account (root with the user's HOME), the new file would be
 # root's in the user's home. Prints a line for each file replaced.
 
+# No errexit: a file that cannot be read or replaced is left as it is, and
+# the next is still looked at.
 set -uo pipefail
 
 tmp=''

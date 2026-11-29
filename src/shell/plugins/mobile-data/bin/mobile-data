@@ -10,6 +10,8 @@
 # every command here runs as your normal user — no root, no polkit rule, no
 # systemd unit.
 
+# No errexit: a modem, nmcli or ModemManager that does not answer is checked
+# where it is asked, so a status still says what it could read.
 set -uo pipefail
 
 CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/nova-mobile-data"

@@ -14,6 +14,9 @@
 # screensaver played. Hyprland is asked once, a second in, as the window has
 # had its focus by then; and from then on only if the events cannot be read.
 
+# No errexit: a hyprctl or a read that fails (Hyprland gone, the events'
+# socket closed) is taken as the screensaver's end or asked again, never the
+# end of the script with the cursor left hidden.
 set -uo pipefail
 
 APP_ID=org.nova.screensaver
