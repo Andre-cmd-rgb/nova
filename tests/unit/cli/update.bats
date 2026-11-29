@@ -43,7 +43,12 @@ setup() {
 teardown() { teardown_scratch; }
 
 stub() { # name [body]: logs "name args" to $CALLS, then runs body
-  printf '#!/bin/bash\necho "%s $*" >>"$CALLS"\n%s\n' "$1" "${2:-exit 0}" >"$SCRATCH/bin/$1"
+  local body=${2:-exit 0}
+  # nova-update-apply's battery check, whatever the stub does otherwise:
+  # it fails with what $SCRATCH/power says, where that is there.
+  [[ $1 != nova-update-apply ]] ||
+    body='[[ $1 != --check-power ]] || { [[ ! -e $SCRATCH/power ]] || { cat "$SCRATCH/power" >&2; exit 1; }; exit 0; }'$'\n'$body
+  printf '#!/bin/bash\necho "%s $*" >>"$CALLS"\n%s\n' "$1" "$body" >"$SCRATCH/bin/$1"
   chmod +x "$SCRATCH/bin/$1"
 }
 
@@ -119,7 +124,7 @@ update() { "$REPO_ROOT/src/cli/bin/nova-update" --release-file "$SCRATCH/release
 @test "Chrome and VS Code are updated after the release" {
   run update
   [ "$status" -eq 0 ]
-  [ "$(grep -oE '^(nova-update-apply|nova-apps-install)' "$CALLS" | paste -sd' ')" = "nova-update-apply nova-apps-install" ]
+  [ "$(grep -oE '^(nova-update-apply --tag|nova-apps-install)' "$CALLS" | paste -sd' ')" = "nova-update-apply --tag nova-apps-install" ]
   grep -qE '^nova-apps-install --update --result [^ ]+ --noconfirm$' "$CALLS"
 }
 
@@ -201,7 +206,7 @@ update() { "$REPO_ROOT/src/cli/bin/nova-update" --release-file "$SCRATCH/release
   run update
   [ "$status" -eq 0 ]
   [[ $output == *"Updating the apps from Flathub."* ]]
-  [ "$(grep -oE '^(nova-update-apply|nova-apps-install|flatpak update)' "$CALLS" | paste -sd' ')" = "nova-update-apply nova-apps-install flatpak update" ]
+  [ "$(grep -oE '^(nova-update-apply --tag|nova-apps-install|flatpak update)' "$CALLS" | paste -sd' ')" = "nova-update-apply --tag nova-apps-install flatpak update" ]
   grep -qx 'flatpak update --user -y --noninteractive' "$CALLS"
   fails grep -q -- '--system' "$CALLS"
 }
@@ -999,4 +1004,18 @@ OUT
   [ "$(sentence "is it in?")" = "is it in?" ]
   [ "$(sentence "and so on…")" = "and so on…" ]
   [ "$(sentence "two words "$'\n')" = "two words." ]
+}
+
+@test "a battery too low for the update is said before a password is asked for, in Settings too" {
+  echo "nova update: the battery is at 12%, too low to begin an update, which a battery that runs out would leave half done: plug in a charger, any will do, and update then. Nothing was changed." >"$SCRATCH/power"
+  run "$REPO_ROOT/src/cli/bin/nova-update" --yes --release-file "$SCRATCH/release.toml"
+  [ "$status" -eq 1 ]
+  [[ $output == *"nova update: the battery is at 12%, too low to begin an update"* ]]
+  fails grep -q '^pkexec' "$CALLS"
+  grep -qx 'nova-update-apply --check-power' "$CALLS"
+  run "$REPO_ROOT/src/cli/bin/nova-update" --status "$SCRATCH/st/status.json" --release-file "$SCRATCH/release.toml"
+  [ "$status" -eq 1 ]
+  [ "$(jq -r .state "$SCRATCH/st/status.json")" = failed ]
+  [[ $(jq -r .error "$SCRATCH/st/status.json") == "the battery is at 12%, too low to begin an update"* ]]
+  fails grep -q '^pkexec' "$CALLS"
 }

@@ -585,6 +585,11 @@ update_release() {
   (( ! assume_yes )) || flags+=(--noconfirm)
 
   [[ -x $APPLY ]] || die "missing helper: $APPLY"
+  # A battery too low for the update to begin is said before a password is
+  # asked for, and before Settings builds the apps: the root step checks
+  # again.
+  local power
+  power=$("$APPLY" --check-power 2>&1) || die "${power#nova update: }"
   # For Settings the apps are built first, and go into the same root step.
   if [[ -n $STATUS ]]; then
     release_flags=("${flags[@]}") release_tag=$tag

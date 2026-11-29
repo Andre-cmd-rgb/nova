@@ -569,6 +569,21 @@ battery_learned() { # gauge percent
   [ "$status" -eq 0 ]
 }
 
+@test "the battery check alone, as the user, changes nothing and reads the user's own learned point" {
+  prepare_update
+  battery_learned 11 >/dev/null
+  battery discharging 25%
+  run env PATH="$SCRATCH/bin:$PATH" "$SCRATCH/lib/nova-update-apply" --check-power
+  [ "$status" -eq 1 ]
+  [[ $output == *"the battery is at 16%, too low to begin an update"* ]]
+  battery discharging 40%
+  run env PATH="$SCRATCH/bin:$PATH" "$SCRATCH/lib/nova-update-apply" --check-power
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+  [ ! -e "$SCRATCH/calls" ]
+  [ ! -e "$NOVA_ROOT/run" ]
+}
+
 @test "pending-discharge counts as on battery; a charger, however weak, as plugged in" {
   prepare_update
   battery pending-discharge 10%
