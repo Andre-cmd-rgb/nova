@@ -269,6 +269,13 @@ struct Answer {
     dialog: Option<Dialog>,
 }
 
+/// Zeroes a passphrase in place once it has been used, as the keyring's
+/// prompt does its password, so that freed memory does not keep it.
+fn wipe(secret: &mut str) {
+    // SAFETY: zeroes are valid UTF-8.
+    unsafe { secret.as_bytes_mut().fill(0) };
+}
+
 /// Asks for an encrypted drive's passphrase, on a thread of its own, so that
 /// the duty goes on meanwhile; the answer comes back to it through <answers>.
 /// Asked again after a wrong one, it is on the same card (<dialog>).
@@ -494,23 +501,28 @@ impl Automount<'_> {
         if let Ok(mut all) = self.prompts.lock() {
             all.remove(&answer.path);
         }
-        let (Some(passphrase), Some(mut dialog)) = (answer.passphrase, answer.dialog) else {
+        let (Some(mut passphrase), Some(mut dialog)) = (answer.passphrase, answer.dialog) else {
             return;
         };
         if !self.on {
+            wipe(&mut passphrase);
             if !self.pending.contains(&answer.path) {
                 self.pending.push(answer.path);
             }
             return;
         }
+        let mut args = [Value::Str(passphrase), no_interaction()];
         let unlocked = self.bus.call_timeout(
             UDISKS,
             &answer.path,
             ENCRYPTED,
             "Unlock",
-            &[Value::Str(passphrase), no_interaction()],
+            &args,
             Some(Duration::from_secs(120)),
         );
+        if let Value::Str(passphrase) = &mut args[0] {
+            wipe(passphrase);
+        }
         let label = answer.label;
         let wrong = |e: &nova_sd::Error| e.name().is_some_and(|n| n.ends_with(".Error.Failed"));
         match unlocked {
