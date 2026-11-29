@@ -875,3 +875,38 @@ EOF2
   run "$LINT" "$good"
   [ "$status" -eq 0 ]
 }
+
+@test "imports: an indented import and a module in no group are found; comments and the root's text are not imports" {
+  bad=$(sample Odd.qml <<'EOF2'
+import Quickshell
+  import QtQuick
+import org.kde.kirigami
+
+Item {
+}
+EOF2
+  )
+  good=$(sample Quiet.qml <<'EOF2'
+import QtQuick
+import Quickshell
+/* An import of the old days:
+import QtQuick.Layouts
+*/
+// import QtQml
+import qs.Commons
+
+Item {
+  property string help: `
+import QtQuick
+`
+}
+EOF2
+  )
+  run "$LINT" "$bad"
+  [ "$status" -eq 1 ]
+  [ "$(grep -c ': imports: ' <<<"$output")" -eq 2 ]
+  [[ $output == *"Odd.qml:2: imports: an import out of its group"* ]]
+  [[ $output == *"Odd.qml:3: imports: an import of org.kde.kirigami, in none of the groups"* ]]
+  run "$LINT" "$good"
+  [ "$status" -eq 0 ]
+}

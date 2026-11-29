@@ -105,7 +105,8 @@
 #   imports   a QML file's imports out of their four groups, which come in
 #             this order: Qt's (QtQuick, QtQml, Qt.labs), Quickshell's, the
 #             shell's own (qs.) and then files ("Model.js", a folder), so
-#             that every file's read alike
+#             that every file's read alike; or of a module in none of them,
+#             whose group is to be given here first
 #
 # A statement is checked whole, at its first line: a shell line continued by
 # a backslash or ended by a pipe, || or && (50 lines at most), and a QML
@@ -640,15 +641,6 @@ awk '
   # The type of the root object: the first object at the left margin.
   qml && root == "" && /^[A-Z][A-Za-z0-9_.]*[[:space:]]*\{/ { root = $1; sub(/\{.*/, "", root) }
 
-  # An import, after those of the groups before its own.
-  qml && FILENAME ~ /\.qml$/ && /^import[[:space:]]/ {
-    group = $2 ~ /^"/ ? 4 : $2 ~ /^qs\./ ? 3 : $2 ~ /^Quickshell/ ? 2 : 1
-    if (group < importGroup)
-      report(FILENAME, FNR, "imports", "an import out of its group: Qt\047s, then Quickshell\047s, then qs., then files")
-    else
-      importGroup = group
-  }
-
   # A comment line, in either language.
   qml && /^[[:space:]]*\/\// { next }
   !qml && /^[[:space:]]*#/ { if ($0 ~ mark) marked = 1; if ($0 ~ dmark) dmarked = 1; next }
@@ -660,6 +652,18 @@ awk '
   qml && FILENAME ~ /\.qml$/ {
     text = $0
     if (inBlock || index(text, "//") || index(text, "/*")) text = uncomment(text)
+    # An import, above the root object and out of any comment, after those
+    # of the groups before its own.
+    if (root == "" && objs == 0 && match(text, /^[[:space:]]*import[[:space:]]+[^[:space:]]+/)) {
+      module = substr(text, RSTART, RLENGTH); sub(/^[[:space:]]*import[[:space:]]+/, "", module)
+      group = module ~ /^"/ ? 4 : module ~ /^qs(\.|$)/ ? 3 : module ~ /^Quickshell(\.|$)/ ? 2 : module ~ /^Qt/ ? 1 : 0
+      if (group == 0)
+        report(FILENAME, FNR, "imports", "an import of " module ", in none of the groups: Qt\047s, Quickshell\047s, qs. or files")
+      else if (group < importGroup)
+        report(FILENAME, FNR, "imports", "an import out of its group: Qt\047s, then Quickshell\047s, then qs., then files")
+      else
+        importGroup = group
+    }
     at = bdepth
     opener = "^[[:space:]]*(component[[:space:]]+[A-Za-z0-9_]+[[:space:]]*:[[:space:]]*|((readonly|required|default)[[:space:]]+)*property[[:space:]]+[A-Za-z_.<>]+[[:space:]]+[A-Za-z_][A-Za-z0-9_]*[[:space:]]*:[[:space:]]*|[a-z][A-Za-z0-9_.]*[[:space:]]*:[[:space:]]*)?[A-Z][A-Za-z0-9_.]*[[:space:]]*\\{"
     if (match(text, opener)) {
