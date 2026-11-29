@@ -137,7 +137,6 @@ impl Daemon {
             std::fs::create_dir_all(vocab.parent().unwrap()).unwrap();
             std::fs::write(&vocab, text).unwrap();
         }
-        std::fs::create_dir_all(dir.join("supplies")).unwrap();
         let socket = dir.join("dictation.sock");
         let listener = UnixListener::bind(&socket).unwrap();
         // The player says who it is (exec keeps the shell's pid), so that a
@@ -158,7 +157,7 @@ impl Daemon {
             let mut client = UnixStream::connect(&socket).unwrap();
             client.write_all(early.as_bytes()).unwrap();
         }
-        let (runtime, supplies) = (dir.join("run/nova/dictation"), dir.join("supplies"));
+        let runtime = dir.join("run/nova/dictation");
         let (engine, idle) = (setup.engine, setup.idle);
         // The system bus is not Send: the server is made on its own thread.
         let config = move || Config {
@@ -167,7 +166,6 @@ impl Daemon {
             recorder,
             runtime,
             vocab,
-            supplies,
             idle,
             look_threads: 1,
             last_threads: 1,
@@ -683,7 +681,6 @@ fn an_idle_daemon_with_the_system_bus_waits_without_spinning() {
             recorder: vec!["true".into()],
             runtime: dir.join("run/nova/dictation"),
             vocab: dir.join("vocab.toml"),
-            supplies: dir.join("supplies"),
             idle: Duration::from_secs(30),
             look_threads: 1,
             last_threads: 1,

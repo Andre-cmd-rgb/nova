@@ -21,7 +21,7 @@
 //
 // For tests: NOVA_DICTATION_RECORDER (what records, in pw-record's place),
 // NOVA_DICTATION_LIBRARY (the speech engine), NOVA_DICTATION_IDLE (seconds
-// the model stays loaded), NOVA_POWER_SUPPLIES.
+// the model stays loaded).
 
 use std::io::Write;
 use std::os::fd::FromRawFd;
@@ -153,8 +153,6 @@ fn serve(socket: Option<&str>) {
         recorder,
         runtime: runtime.join("dictation"),
         vocab: env_dir("XDG_CONFIG_HOME", ".config").join("nova/dictation/vocab.toml"),
-        supplies: std::env::var_os("NOVA_POWER_SUPPLIES")
-            .map_or_else(|| PathBuf::from("/sys/class/power_supply"), PathBuf::from),
         idle,
         // While the words go on: half the cores, cooler and quieter, and as
         // fast as speech comes; at a pause and for the end, which someone

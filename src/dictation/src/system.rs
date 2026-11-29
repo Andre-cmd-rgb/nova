@@ -1,12 +1,11 @@
-//! What the daemon asks of the computer: its cores, whether it runs on its
-//! battery, memory running short, a sleep coming, and the CPU's clock held
-//! up for a moment.
+//! What the daemon asks of the computer: its cores, memory running short, a
+//! sleep coming, and the CPU's clock held up for a moment where the power
+//! mode keeps it low.
 
 use std::cell::Cell;
 use std::fs;
 use std::io::Write;
 use std::os::fd::{AsRawFd, RawFd};
-use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -37,25 +36,6 @@ pub fn cores() -> usize {
         siblings.len().min(allowed)
     };
     cores.clamp(1, 8)
-}
-
-/// Whether the computer runs on its battery: it has one, and no charger is in.
-pub fn on_battery(supplies: &Path) -> bool {
-    let read = |p: PathBuf| {
-        fs::read_to_string(p)
-            .map(|s| s.trim().to_owned())
-            .unwrap_or_default()
-    };
-    let mut battery = false;
-    for supply in fs::read_dir(supplies).into_iter().flatten().flatten() {
-        let path = supply.path();
-        match read(path.join("type")).as_str() {
-            "Battery" => battery = true,
-            "Mains" | "USB" if read(path.join("online")) == "1" => return false,
-            _ => {}
-        }
-    }
-    battery
 }
 
 /// The kernel's word that memory is running short: a stall of 150 ms in two
@@ -131,8 +111,17 @@ impl System {
 
     /// Asks power-profiles-daemon to hold the performance profile, as
     /// `powerprofilesctl launch` did, but without its 0.3 s of Python: the
-    /// hold's cookie, until `release`, or until this connection goes.
+    /// hold's cookie, until `release`, or until this connection goes. None
+    /// where performance is the mode in force already (plugged in, where
+    /// Nova keeps it), or there is no daemon to ask. The mode is the
+    /// question, not the charger: a reading of the chargers of its own here
+    /// once took a wireless mouse's battery for the computer's, and missed
+    /// a USB-C charger under the battery's modes (the P1's), where the
+    /// mode is power saver.
     pub fn hold_performance(&self) -> Option<u32> {
+        if self.active_profile().as_deref() == Some("performance") {
+            return None;
+        }
         let answer = self
             .bus
             .call_timeout(
@@ -154,6 +143,25 @@ impl System {
         }
     }
 
+    /// The power mode in force: power-profiles-daemon's ActiveProfile.
+    fn active_profile(&self) -> Option<String> {
+        let answer = self
+            .bus
+            .call_timeout(
+                PROFILES,
+                PROFILES_PATH,
+                "org.freedesktop.DBus.Properties",
+                "Get",
+                &[Value::str(PROFILES), Value::str("ActiveProfile")],
+                Some(Duration::from_millis(500)),
+            )
+            .ok()?;
+        match answer.into_iter().next() {
+            Some(Value::Variant(value)) => value.as_str().map(str::to_owned),
+            _ => None,
+        }
+    }
+
     pub fn release(&self, cookie: u32) {
         let _ = self.bus.call_timeout(
             PROFILES,
@@ -169,30 +177,6 @@ impl System {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn supply(dir: &Path, name: &str, kind: &str, online: Option<&str>) {
-        let path = dir.join(name);
-        fs::create_dir_all(&path).unwrap();
-        fs::write(path.join("type"), format!("{kind}\n")).unwrap();
-        if let Some(online) = online {
-            fs::write(path.join("online"), format!("{online}\n")).unwrap();
-        }
-    }
-
-    #[test]
-    fn on_battery_with_a_battery_and_no_charger_in() {
-        let dir = nova_sd::testing::scratch("supplies");
-        assert!(!on_battery(&dir), "a desktop has no battery");
-        supply(&dir, "BAT0", "Battery", None);
-        supply(&dir, "AC", "Mains", Some("0"));
-        assert!(on_battery(&dir));
-        supply(&dir, "ucsi-source-psy-USBC000:001", "USB", Some("1"));
-        assert!(!on_battery(&dir), "a USB-C charger is a charger");
-        supply(&dir, "ucsi-source-psy-USBC000:001", "USB", Some("0"));
-        supply(&dir, "AC", "Mains", Some("1"));
-        assert!(!on_battery(&dir));
-        fs::remove_dir_all(&dir).unwrap();
-    }
 
     #[test]
     fn cores_are_one_to_eight() {
@@ -256,5 +240,79 @@ mod tests {
             calls[1],
             ("ReleaseProfile".to_owned(), vec![Value::Uint32(7)])
         );
+    }
+
+    // A power-profiles-daemon of the test's own in <mode>, on a private bus:
+    // the cookie a hold got, and what was asked of the daemon.
+    fn held_in(mode: &'static str) -> Option<(Option<u32>, Vec<String>)> {
+        struct Daemon {
+            mode: &'static str,
+            asked: Rc<std::cell::RefCell<Vec<String>>>,
+        }
+        impl nova_sd::Handler for Daemon {
+            fn call(
+                &mut self,
+                call: &nova_sd::Message,
+                _args: Vec<Value>,
+            ) -> nova_sd::Result<Vec<Value>> {
+                let member = call.member().unwrap_or("").to_owned();
+                let hold = member == "HoldProfile";
+                self.asked.borrow_mut().push(member);
+                Ok(if hold { vec![Value::Uint32(7)] } else { vec![] })
+            }
+            fn get(&mut self, _interface: &str, property: &str) -> Option<Value> {
+                self.asked.borrow_mut().push(format!("Get {property}"));
+                (property == "ActiveProfile").then(|| Value::str(self.mode))
+            }
+        }
+        let private = nova_sd::testing::PrivateBus::start()?;
+        let daemon = Bus::connect(&private.address).unwrap();
+        daemon.request_name(PROFILES, 0).unwrap();
+        let asked = Rc::new(std::cell::RefCell::new(Vec::new()));
+        let _object = daemon
+            .export(
+                PROFILES_PATH,
+                vec![nova_sd::Interface::new(PROFILES)
+                    .method("HoldProfile", "sss", "u")
+                    .method("ReleaseProfile", "u", "")
+                    .property("ActiveProfile", "s")],
+                Daemon {
+                    mode,
+                    asked: asked.clone(),
+                },
+            )
+            .unwrap();
+        let address = private.address.clone();
+        let client = std::thread::spawn(move || {
+            System::on(Bus::connect(&address).unwrap())
+                .unwrap()
+                .hold_performance()
+        });
+        while !client.is_finished() {
+            let _ = daemon.wait(Some(Duration::from_millis(20)));
+            let _ = daemon.dispatch();
+        }
+        let cookie = client.join().unwrap();
+        let asked = asked.borrow().clone();
+        Some((cookie, asked))
+    }
+
+    // The power mode decides, not the chargers: power saver or balanced keep
+    // the clock low, on battery or on a USB-C charger under the battery's
+    // modes (the P1's); performance, plugged in, needs no hold.
+    #[test]
+    fn the_hold_is_asked_for_by_the_mode_in_force() {
+        for mode in ["power-saver", "balanced"] {
+            let Some((cookie, asked)) = held_in(mode) else {
+                return;
+            };
+            assert_eq!(cookie, Some(7), "{mode}");
+            assert_eq!(asked, ["Get ActiveProfile", "HoldProfile"], "{mode}");
+        }
+        let Some((cookie, asked)) = held_in("performance") else {
+            return;
+        };
+        assert_eq!(cookie, None);
+        assert_eq!(asked, ["Get ActiveProfile"]);
     }
 }

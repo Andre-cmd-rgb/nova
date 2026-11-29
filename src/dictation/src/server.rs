@@ -47,7 +47,7 @@ use nova_sd::poll::{poll, PollFd, POLLIN, POLLPRI};
 
 use crate::dictation::{Dictation, Next, Window};
 use crate::engine::{Ear, Token};
-use crate::system::{self, Pressure, System};
+use crate::system::{Pressure, System};
 use crate::tidy;
 use crate::vocab::Vocab;
 
@@ -78,14 +78,13 @@ pub struct Config {
     pub runtime: PathBuf,
     /// The user's spellings (vocab.rs).
     pub vocab: PathBuf,
-    /// Where the power supplies are (/sys/class/power_supply).
-    pub supplies: PathBuf,
     /// How long the model stays loaded after the last dictation.
     pub idle: Duration,
     /// Threads while it is said, and for the end.
     pub look_threads: usize,
     pub last_threads: usize,
-    /// The system bus: a sleep coming, the CPU held up on battery (none in tests).
+    /// The system bus: a sleep coming, the CPU held up where the power mode
+    /// keeps it low (none in tests).
     pub system: Option<System>,
     /// Memory running short (none in tests).
     pub pressure: Option<Pressure>,
@@ -802,17 +801,17 @@ impl Server {
         }
     }
 
-    /// The end, which someone is waiting on: on every core, and on battery
-    /// with the CPU's clock held up (power saver keeps it low) for as long.
+    /// The end, which someone is waiting on: on every core, and with the
+    /// CPU's clock held up for as long where the power mode keeps it low
+    /// (power saver or balanced, on the battery's modes).
     fn hear_last(&mut self, window: Window) {
-        let battery = system::on_battery(&self.config.supplies);
         let Some(s) = self.session.as_mut() else {
             return;
         };
         if let Some(h) = s.hearing.take() {
             h.stop.store(true, Ordering::Relaxed);
         }
-        if battery && s.hold.is_none() {
+        if s.hold.is_none() {
             s.hold = self
                 .config
                 .system

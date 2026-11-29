@@ -69,7 +69,6 @@ fn daemon(dir: &Path, library: &Path, version: &str) -> Command {
             "DBUS_SYSTEM_BUS_ADDRESS",
             "unix:path=/nonexistent/nova-test-bus",
         )
-        .env("NOVA_POWER_SUPPLIES", dir.join("supplies"))
         .env("NOVA_DICTATION_RECORDER", "false")
         .env("NOVA_DICTATION_LIBRARY", library)
         .env("NOVA_TEST_ENGINE_VERSION", version)
@@ -140,7 +139,6 @@ fn a_dictation_on_an_engine_of_another_release_is_answered_no_engine() {
     let model = dir.join("data/nova-dictation/ggml-parakeet-tdt-0.6b-v3-q8_0.bin");
     std::fs::create_dir_all(model.parent().unwrap()).unwrap();
     std::fs::write(&model, "a model").unwrap();
-    std::fs::create_dir_all(dir.join("supplies")).unwrap();
     let socket = dir.join("dictation.sock");
     let listener =
         UnixListener::bind(&socket).unwrap_or_else(|e| panic!("{}: {e}", socket.display()));
