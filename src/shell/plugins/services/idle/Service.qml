@@ -1,7 +1,6 @@
 import QtQuick
 import Quickshell
 import Quickshell.Io
-import Quickshell.Services.UPower
 import Quickshell.Wayland
 import qs.Commons
 import "../../../Commons/IdleTimes.js" as IdleTimes
@@ -42,9 +41,10 @@ Item {
   property bool saverUp: false
 
   // Caffeine on battery lasts until the battery is low, so that a laptop left
-  // with its lid shut does not run flat: then nova caffeine ends it.
-  readonly property bool batteryLow: UPower.onBattery && !!UPower.displayDevice
-    && UPower.displayDevice.isLaptopBattery && UPower.displayDevice.percentage <= 0.10
+  // with its lid shut does not run flat: then nova caffeine ends it. Low is
+  // Charge's, as the warning has it, on the scale from where the battery runs
+  // out.
+  readonly property bool batteryLow: Charge.low
   onBatteryLowChanged: if (batteryLow && caffeine) caffeineEnds.go()
 
   // The inhibitors file's text as "app: reason" entries.

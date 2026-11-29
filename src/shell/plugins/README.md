@@ -177,7 +177,7 @@ linked from their names.
 | Prompts | `nova.prompts` | service `prompts/Prompts.qml` | the card nova-sessiond asks on: an encrypted drive's passphrase, a Bluetooth pairing's code, a network's password (below) |
 | [Screen Time](screentime/README.md) | `nova.screentime`, `nova.screentime-today` | service `screentime/Service.qml`; widget `screentime/BarWidget.qml`, a plugin of its own (`Today.manifest.json`) | time spent per app, and today's total on the bar while it records (off until switched on); its page is `settings/ScreenTimeView.qml` |
 | [Readouts](readouts/README.md) | `nova.readouts` | service `readouts/Service.qml`, widgets `readouts/Cpu.qml`, `Graphics.qml`, `Memory.qml` | how busy the processor and graphics card are and how much memory is in use, on the bar (off until switched on) |
-| Battery | `nova.battery` | service `services/battery/Service.qml` | the low-battery warning and the power mode |
+| Battery | `nova.battery` | service `services/battery/Service.qml` | the low-battery warning, the hibernate before the battery runs out, and the power mode |
 | Idle | `nova.idle` | service `services/idle/Service.qml` | the screensaver and the lock after `idle` in `shell.json`, and Caffeine |
 | Volume and brightness keys | `nova.keys` | service `services/keys/Service.qml` | the volume, brightness and keyboard backlight keys, and the microphone's mute light |
 | Media | `nova.media` | service `services/media/Service.qml`, widget `services/media/BarWidget.qml` | the MPRIS players, and what plays |

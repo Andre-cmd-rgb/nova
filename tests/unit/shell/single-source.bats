@@ -71,6 +71,17 @@ code_holders() {
   [ "$output" = "plugins/a/View.qml" ]
 }
 
+@test "the battery's charge is read from UPower by Commons/Charge.qml alone" {
+  # The charge runs from where the battery has been seen to run out (Battery
+  # Life's empty point), and low and the hibernate go by it: a place reading
+  # UPower's percentage itself shows the gauge's own, which on a battery that
+  # ends early says 11% as the power goes. The idle service ended Caffeine at
+  # UPower's 10% itself, beside the battery service's 10% warning.
+  run code_holders '([Dd]evice|displayDevice)\??\.percentage' Commons/Charge.qml
+  [ "$status" -eq 0 ]
+  [ "$output" = "" ]
+}
+
 @test "a Wi-Fi network's bars, and what its row says, are Commons/Wifi.js's alone" {
   # The bars' glyphs (the bar's own glyph for no Wi-Fi is not one), and the
   # words only a failed or slow join is told in: the bar's Wi-Fi menu and

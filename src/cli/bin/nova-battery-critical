@@ -1,0 +1,19 @@
+#!/bin/bash
+
+# nova:summary=Hibernate before the battery runs out
+# nova:hidden=true
+
+# The shell's battery service runs this once the charge is down to where
+# Nova hibernates, on a battery seen to run out before its gauge's zero
+# (Battery Life, `nova battery empty`): UPower acts at its own point on the
+# gauge, which such a battery never reaches. It does what UPower would: the
+# computer hibernates, so what is open comes back at the next start, or,
+# where it cannot hibernate now, it shuts down, which at least leaves the
+# disk as it should be. An update holds off a shut down until it is done.
+
+set -euo pipefail
+
+if nova-hibernation-available; then
+  exec systemctl hibernate
+fi
+exec systemctl poweroff

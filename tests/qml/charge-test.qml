@@ -10,13 +10,17 @@ import "Commons/ChargeRule.js" as ChargeRule
 // charge reads 100%, a limit or a charge short of 95% leaves it as it is.
 // Then Charge itself, with no UPower on the bus, as on a desktop: no battery,
 // so no limit is read of itself; and the limit read from nova battery limit
-// (a stub) as `nova-shell battery limitChanged` asks.
+// (a stub) as `nova-shell battery limitChanged` asks. And where the battery
+// runs out: the charge from there, low and the hibernate by it, and Battery
+// Life's file read as it changes.
 ShellRoot {
   id: test
 
   function check(ok, what) { console.log((ok ? "ok   " : "FAIL ") + what) }
 
   FileView { id: limitFile; path: Quickshell.env("HOME") + "/battery-limit.json"; printErrors: false }
+  // Battery Life's file, where the test's state is: its home's.
+  FileView { id: learnedFile; path: Quickshell.env("HOME") + "/.local/state/nova-batterylife/empty"; printErrors: false }
   FileView { id: callsFile; path: Quickshell.env("HOME") + "/stub-calls"; blockLoading: true; printErrors: false }
 
   function calls() {
@@ -38,6 +42,25 @@ ShellRoot {
       "resting is the same rule")
     check(ChargeRule.level(1.2, false, false, false) === 1 && ChargeRule.level(-1, false, false, false) === 0
       && ChargeRule.level(undefined, true, true, false) === 0, "out of range or nothing, kept to 0..1")
+
+    // Where the battery runs out, as Battery Life's file says it.
+    var found = ChargeRule.learned("battery\tSMP 5B11B79217 2895 90090000\nfull\t91120000\nempty\t11.18\nruns\t2\nhibernate\t12.96\n")
+    check(Math.abs(found.empty - 0.1118) < 1e-9 && Math.abs(found.hibernate - 0.1296) < 1e-9,
+      "the point learned and where Nova hibernates, as fractions of the gauge")
+    check(JSON.stringify(ChargeRule.learned("battery\tx\nfull\t1\n")) === '{"empty":0,"hibernate":0}'
+      && JSON.stringify(ChargeRule.learned("")) === '{"empty":0,"hibernate":0}', "nothing learned: the gauge's own zero")
+    check(ChargeRule.learned("empty\t11\n").hibernate === 0, "  and with no hibernate (UPower's Ignore), none")
+    check(ChargeRule.learned("hibernate\t13\n").hibernate === 0 && ChargeRule.learned("empty\tbanana\n").empty === 0
+      && ChargeRule.learned("empty\t140\n").empty === 0, "a hibernate with no empty point, or a number out of range, is none")
+    check(Math.round(ChargeRule.level(0.1118, false, false, false, 0.1118) * 100) === 0
+      && Math.round(ChargeRule.level(0.32, false, false, false, 0.1118) * 100) === 23
+      && ChargeRule.level(1, false, false, false, 0.1118) === 1, "the charge runs from it: 11% of the gauge is 0%, 32% is 23%, full is full")
+    check(ChargeRule.level(0.05, false, false, false, 0.1118) === 0, "below it, 0%")
+    check(ChargeRule.level(0.97, true, true, false, 0.1118) === 1, "resting full is full on it too")
+    check(ChargeRule.low(10, true) && !ChargeRule.low(11, true) && !ChargeRule.low(5, false), "low: 10% shown or under, draining")
+    check(ChargeRule.critical(0.1296, true, 0.1296) && !ChargeRule.critical(0.13, true, 0.1296)
+      && !ChargeRule.critical(0.12, false, 0.1296), "hibernate: draining, down to where Nova hibernates")
+    check(!ChargeRule.critical(0.01, true, 0), "  never where nothing is learned: UPower's own is the one")
   }
 
   property int step: 0
@@ -87,6 +110,19 @@ ShellRoot {
     } else if (step === 3) {
       if (!waitFor(calls().length >= 4)) return
       check(!Charge.limited, "an answer it cannot read is no limit")
+      check(Charge.empty === 0 && Charge.hibernateAt === 0, "nothing learned: none")
+      learnedFile.setText("empty\t11.18\nhibernate\t12.96\n")
+      step = 4
+    } else if (step === 4) {
+      if (!waitFor(Charge.empty > 0)) return
+      check(Math.abs(Charge.empty - 0.1118) < 1e-9 && Math.abs(Charge.hibernateAt - 0.1296) < 1e-9,
+        "Battery Life's file, read as it is written")
+      check(Charge.percent === 0 && !Charge.low && !Charge.critical, "  with no battery, still nothing to show or do")
+      learnedFile.setText("battery\tx\n")
+      step = 5
+    } else if (step === 5) {
+      if (!waitFor(Charge.empty === 0)) return
+      check(Charge.empty === 0 && Charge.hibernateAt === 0, "forgotten: the gauge's zero again")
       poll.stop()
       console.log("DONE")
       Qt.quit()

@@ -24,6 +24,7 @@ Its two AMD graphics actions (a dimmer backlight with more contrast at a low bat
 ## Sleep
 
 - Closing the lid suspends. **After two hours asleep on battery the computer hibernates**, so it does not drain in a bag; plugged in it never hibernates. At the battery's last 2% it hibernates at once.
+- **A battery that runs out early is learned.** A worn or third-party battery's gauge can be a tenth out, and the computer goes off at 10% shown, before anything can hibernate. After a start that followed such a power cut, Nova counts the gauge's reading then as empty: the charge shown runs from there, the time left is to it, the 10% warning comes on that scale, and the computer hibernates at its 2% (or shuts down, where it cannot hibernate). `nova battery health` says where it runs out, and `nova battery forget empty` forgets it. A battery put in its place starts again.
 - Settings → Battery sets what a closed lid does while plugged in, what the power button does, and how long before hibernating:
 
 ```sh

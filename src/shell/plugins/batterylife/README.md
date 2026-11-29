@@ -231,16 +231,19 @@ what it was then: a gauge that relearns its size is right again. On its
 first start Battery Life looks back over the battery's whole record, so a
 battery that ran out before it was installed is learned at once.
 
-The result is `~/.local/state/nova-batterylife/empty`, which `nova battery`
-reads its figures on:
+The result is `~/.local/state/nova-batterylife/empty`, which everything that
+shows the charge reads: the bar, the warnings, Caffeine's end and
+`nova battery`.
 
 - **The charge shown runs from there**: the point learned is 0 %, a full
   battery 100 %. The record keeps the gauge's own readings.
 - **The time left is to where Nova hibernates**: UPower's `PercentageAction`
   (2 %) of what is above the point, or, where one of the recent runs ran out
   higher (a load spike cuts off sooner), a point above that one, at most five
-  above the median. A `CriticalPowerAction` of `Ignore` keeps back only the
-  point itself.
+  above the median. The shell's battery service hibernates there, or powers
+  off where the computer cannot hibernate, as UPower would. UPower's own
+  action stays as it is, as the backstop for a gauge that is right. A
+  `CriticalPowerAction` of `Ignore` stops Nova's too.
 - **A full charge** in the runs list lasts to where it runs out.
 - `nova battery empty` prints the point, and `nova battery forget empty`
   forgets it.

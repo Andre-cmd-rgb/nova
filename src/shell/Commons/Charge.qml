@@ -1,5 +1,6 @@
 pragma Singleton
 import QtQuick
+import Quickshell
 import Quickshell.Io
 import Quickshell.Services.UPower
 import "ChargeRule.js" as ChargeRule
@@ -11,21 +12,63 @@ import "ChargeRule.js" as ChargeRule
 // UPower shows a battery (never, on a desktop), at every plug and unplug, and
 // when nova battery limit sets one (`nova-shell -q battery limitChanged`, from
 // Settings or a terminal).
+//
+// Where the battery has been seen to run out before its gauge's zero, Battery
+// Life's file says where (src/shell/plugins/batterylife, `empty`), and the
+// charge runs from there; so do whether it is low, which the battery service
+// warns of and Caffeine ends at, and whether it is time to hibernate, which
+// the battery service does. The file is followed as it changes, with no
+// clock: Battery Life writes it at a start, `nova battery forget empty`
+// takes the point away.
 QtObject {
   id: charge
 
   readonly property var device: UPower.displayDevice
   readonly property bool present: !!(device && device.isPresent)
   readonly property bool plugged: present && !UPower.onBattery
+  // On battery, and the battery emptying.
+  readonly property bool draining: present && UPower.onBattery && device.state === UPowerDeviceState.Discharging
   // Whether a charge limit is on, by the last read of it.
   property bool limited: false
+
+  // Where the battery runs out, and where Nova hibernates, as fractions of
+  // the gauge; 0 each where nothing is learned.
+  property real empty: 0
+  property real hibernateAt: 0
 
   readonly property bool resting: present && ChargeRule.resting(device.percentage, plugged,
     device.state === UPowerDeviceState.FullyCharged, limited)
   // The charge, 0 to 1, and in whole percent; 0 with no battery.
   readonly property real level: present ? ChargeRule.level(device.percentage, plugged,
-    device.state === UPowerDeviceState.FullyCharged, limited) : 0
+    device.state === UPowerDeviceState.FullyCharged, limited, empty) : 0
   readonly property int percent: Math.round(level * 100)
+  // Low, as it is warned of; and down to where Nova hibernates.
+  readonly property bool low: present && ChargeRule.low(percent, draining)
+  readonly property bool critical: present && ChargeRule.critical(device.percentage, draining, hibernateAt)
+
+  function takeLearned(text) {
+    var found = ChargeRule.learned(text)
+    empty = found.empty
+    hibernateAt = found.hibernate
+  }
+
+  // Battery Life's folder, made first: a file is heard of only in a folder
+  // there as the watch begins.
+  readonly property string learnedFolder: (Quickshell.env("XDG_STATE_HOME") || Quickshell.env("HOME") + "/.local/state")
+    + "/nova-batterylife"
+  property bool learnedWatched: false
+
+  property Process learnedMaker: Process {
+    running: true
+    command: ["mkdir", "-p", charge.learnedFolder]
+    onExited: charge.learnedWatched = true
+  }
+
+  property WatchedFile learnedFile: WatchedFile {
+    path: charge.learnedWatched ? charge.learnedFolder + "/empty" : ""
+    onLoaded: charge.takeLearned(text())
+    onLoadFailed: charge.takeLearned("")
+  }
 
   // Asked again while a read runs, it reads once more after: the one running
   // may have begun before the change.
