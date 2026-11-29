@@ -36,6 +36,7 @@ DropArea {
   }
 
   component Heading: Text {
+    textFormat: Text.PlainText
     width: parent.width
     topPadding: Style.space(10)
     bottomPadding: Style.space(4)

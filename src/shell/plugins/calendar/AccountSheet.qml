@@ -94,6 +94,7 @@ Sheet {
   Keys.onEnterPressed: if (mode === "add") submit(); else if (mode === "found") close()
 
   component FieldLabel: Text {
+    textFormat: Text.PlainText
     width: Style.space(100)
     anchors.verticalCenter: parent ? parent.verticalCenter : undefined
     color: Commons.Color.mutedText

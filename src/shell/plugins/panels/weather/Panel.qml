@@ -181,7 +181,6 @@ PanelKeys {
           // Larger than the type scale goes: it is the picture of the
           // weather, not text.
           Label {
-            textFormat: Text.PlainText
             anchors.verticalCenter: parent.verticalCenter
             anchors.verticalCenterOffset: 5
             text: sheet.forecast.glyph || "—"
@@ -193,7 +192,6 @@ PanelKeys {
             spacing: Style.space(2)
 
             Label {
-              textFormat: Text.PlainText
               id: number
               text: sheet.reading.temp || "—"
               font.pixelSize: 56
@@ -201,7 +199,6 @@ PanelKeys {
             }
 
             Label {
-              textFormat: Text.PlainText
               anchors.top: number.top
               anchors.topMargin: Style.space(10)
               text: sheet.forecast.now ? "°" + sheet.unit : ""
@@ -348,7 +345,6 @@ PanelKeys {
     }
 
     Label {
-      textFormat: Text.PlainText
       text: reading.value
       font.pixelSize: Style.font.title
     }
@@ -418,14 +414,12 @@ PanelKeys {
       spacing: Style.space(8)
 
       Label {
-        textFormat: Text.PlainText
         text: suggestion.modelData.name
         color: suggestion.picked ? Style.hoverStateColor(sheet.ink, Commons.Color.accent) : sheet.ink
         font.pixelSize: Style.font.body
       }
 
       Label {
-        textFormat: Text.PlainText
         anchors.verticalCenter: parent.verticalCenter
         visible: text !== ""
         text: suggestion.modelData.description
@@ -452,7 +446,6 @@ PanelKeys {
     spacing: Style.space(10)
 
     Label {
-      textFormat: Text.PlainText
       anchors.verticalCenter: parent.verticalCenter
       text: day.modelData.glyph
       font.pixelSize: Style.font.display
@@ -471,13 +464,11 @@ PanelKeys {
         spacing: Style.space(6)
 
         Label {
-          textFormat: Text.PlainText
           text: Model.degrees(sheet.imperial ? day.modelData.highF : day.modelData.highC)
           font.pixelSize: Style.font.body
         }
 
         Label {
-          textFormat: Text.PlainText
           text: Model.degrees(sheet.imperial ? day.modelData.lowF : day.modelData.lowC)
           color: sheet.faint
           font.pixelSize: Style.font.body

@@ -765,6 +765,33 @@ EOF2
   [[ $output == *"Name.qml:6: plaintext"* && $output == *"Name.qml:9: plaintext"* && $output == *"Name.qml:10: plaintext"* ]]
 }
 
+@test "plaintext: a file's own component of a Text sets its format where it is made" {
+  file=$(sample Made.qml <<'EOF2'
+import QtQuick
+
+Item {
+  property string name: ""
+  Words { text: name }
+  Plain { text: name }
+  Label { text: name }
+  Rich { text: name }
+  component Words: Text {
+    color: "white"
+  }
+  component Plain: Text { textFormat: Text.PlainText }
+  component Label: Text {
+    textFormat: Text.PlainText
+  }
+  component Rich: Label { color: "red" }
+}
+EOF2
+  )
+  run "$LINT" "$file"
+  [ "$status" -eq 1 ]
+  [ "$(grep -c ': plaintext: ' <<<"$output")" -eq 1 ]
+  [[ $output == *"Made.qml:9: plaintext: a component made of a Text"* ]]
+}
+
 @test "plaintext: one string, a format set, and Nova's plain components pass" {
   file=$(sample Plain.qml <<'EOF2'
 import QtQuick

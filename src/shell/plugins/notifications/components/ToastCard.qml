@@ -262,6 +262,7 @@ BorderSurface {
   }
 
   component Words: Text {
+    textFormat: Text.PlainText
     Layout.fillWidth: true
     color: toast.ink
     font.family: Style.font.family

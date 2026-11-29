@@ -243,6 +243,7 @@ Sheet {
   }
 
   component FieldLabel: Text {
+    textFormat: Text.PlainText
     width: Style.space(80)
     anchors.verticalCenter: parent ? parent.verticalCenter : undefined
     color: Commons.Color.mutedText
