@@ -1,0 +1,46 @@
+#!/bin/bash
+
+# nova:summary=Run a decoder on one file in a sandbox: no network, nothing of yours but that file
+# nova:hidden=true
+# nova:args=<file> <folder> <command> [<argument>...]
+#
+# A picture of a file from outside (a download, a stick, a screenshot from an
+# app maker's server) is made by a decoder: ffmpeg, poppler, libvips. A
+# crafted file that reaches a bug in one runs its own code as you, with your
+# files and the network. Run through this, the command sees the system's
+# programs and libraries (/usr, read-only), the fonts' settings, <file>,
+# read-only, at the path it was given, and <folder>, the one place it may
+# write; nothing else: no home, no network, no other process, no session bus
+# or display, no terminal to type into (--new-session), and it ends with its
+# caller. Both paths are absolute; <folder> is best a new, empty one, made
+# for this run. Quick Look's pictures (plugins/preview/bin/thumb), the App
+# Center's screenshots (nova-apps-shots) and the background picker's
+# thumbnails (nova-theme) are made so, as GNOME's thumbnailers are.
+#
+# bubblewrap makes the sandbox in namespaces of the account's own. Where it
+# cannot (no bwrap, or user namespaces turned off), the command does not run:
+# no picture, rather than one made outside.
+
+set -euo pipefail
+
+usage() { echo "usage: nova-sandboxed <file> <folder> <command> [<argument>...]" >&2; exit 2; }
+(($# >= 3)) || usage
+file=$1 folder=$2
+shift 2
+[[ $file == /* && $folder == /* ]] || usage
+# What the paths are, symbolic links followed: the sandbox has none of them.
+real_file=$(realpath -e -- "$file") && [[ -f $real_file ]] || { echo "nova-sandboxed: $file is not a file" >&2; exit 2; }
+real_folder=$(realpath -e -- "$folder") && [[ -d $real_folder ]] || { echo "nova-sandboxed: $folder is not a folder" >&2; exit 2; }
+
+args=(
+  --unshare-all --die-with-parent --new-session
+  --clearenv --setenv PATH /usr/bin --setenv LANG C.UTF-8 --setenv HOME /tmp
+  --ro-bind /usr /usr
+  --symlink usr/lib /lib --symlink usr/lib /lib64 --symlink usr/bin /bin --symlink usr/bin /sbin
+  --proc /proc --dev /dev --tmpfs /tmp
+)
+for shared in /etc/fonts /etc/ld.so.cache /etc/localtime /var/cache/fontconfig; do
+  args+=(--ro-bind-try "$shared" "$shared")
+done
+args+=(--ro-bind "$real_file" "$file" --bind "$real_folder" "$folder" --chdir /tmp)
+exec bwrap "${args[@]}" -- "$@"

@@ -9,6 +9,10 @@
 # other (Arch's catalog points at the makers' own) is made a PNG 1248
 # pixels wide, which Qt draws whatever it was. Kept in
 # ~/.cache/nova/apps/shots, by the address's hash.
+#
+# A picture from a maker's own server is whatever that server sends, so
+# libvips reads it in nova-sandboxed: that file and a folder of its own to
+# write in, and nothing else of yours, nor the network.
 
 set -euo pipefail
 
@@ -25,16 +29,22 @@ file_for() { # url
 }
 
 fetch() { # url file
-  local tmp
+  local tmp work
   tmp=$(mktemp "$2.XXXXXX")
   if curl -fsSL --proto '=https' --max-time 30 --max-filesize 20000000 -o "$tmp" -- "$1"; then
     if [[ $2 == *.png && ! $1 =~ ^https://dl\.flathub\.org/ ]]; then
-      vipsthumbnail "$tmp" --size 1248x -o "$2.made.png" >/dev/null 2>&1 && mv -f "$2.made.png" "$2"
+      work=$(mktemp -d "$2.making.XXXXXX")
+      if timeout 30 "${NOVA_SANDBOXED:-/usr/lib/nova/bin/nova-sandboxed}" "$tmp" "$work" \
+        vipsthumbnail "$tmp" --size 1248x -o "$work/made.png" >/dev/null 2>&1 &&
+        [[ -s $work/made.png && ! -L $work/made.png ]]; then
+        mv -f "$work/made.png" "$2"
+      fi
+      rm -rf -- "$work"
     else
       mv -f "$tmp" "$2"
     fi
   fi
-  rm -f -- "$tmp" "$2.made.png"
+  rm -f -- "$tmp"
 }
 
 for url in "$@"; do

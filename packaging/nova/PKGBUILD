@@ -88,6 +88,7 @@ depends=(
   gvfs-smb       # Windows shares
   poppler        # pdftoppm: Quick Look's first page of a PDF (Space on a file in Files)
   ffmpeg         # Quick Look's frame of a video and cover of a song; trimming screen recordings
+  bubblewrap     # the sandbox those decoders run in on a file from outside (nova-sandboxed)
   loupe          # photos
   mpv            # video and music
   # Sound and video for every app that plays them through GStreamer (GTK 4's

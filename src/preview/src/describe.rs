@@ -5,6 +5,9 @@
 //! URI GIO's modules can reach (an SFTP share through GVfs, say).
 
 use std::ffi::{c_char, c_int, c_void, CStr, CString};
+use std::fs::File;
+use std::io::Read;
+use std::path::Path;
 
 #[repr(C)]
 struct GError {
@@ -135,6 +138,8 @@ pub struct Description {
     pub size_text: String,
     pub items: i64,
     pub icon: Vec<String>,
+    /// Whether the shell may decode the picture itself (`drawn_as_it_is`).
+    pub drawn: bool,
 }
 
 /// Text is anything that is plain text underneath: source code,
@@ -214,6 +219,44 @@ pub fn size_text(size: u64) -> String {
     owned(unsafe { g_format_size(size) }).unwrap_or_default()
 }
 
+/// Whether the shell may decode a picture itself, inside the process that
+/// draws the lock screen and the password prompts: only the four formats
+/// every program reads, PNG, JPEG, GIF and WebP, by the file's first bytes
+/// and its name's ending both, since Qt takes the decoder an ending names
+/// before it looks inside. Any other picture, and one whose ending and
+/// contents disagree, the shell has made a PNG in a sandbox
+/// (plugins/preview/bin/thumb, nova-sandboxed).
+pub fn drawn_as_it_is(path: &Path) -> bool {
+    let Some(ending) = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|e| e.to_ascii_lowercase())
+    else {
+        return false;
+    };
+    let mut head = [0u8; 12];
+    let mut got = 0;
+    let Ok(mut file) = File::open(path) else {
+        return false;
+    };
+    while got < head.len() {
+        match file.read(&mut head[got..]) {
+            Ok(0) => break,
+            Ok(n) => got += n,
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+            Err(_) => return false,
+        }
+    }
+    let head = &head[..got];
+    match ending.as_str() {
+        "png" => head.starts_with(b"\x89PNG\r\n\x1a\n"),
+        "jpg" | "jpeg" | "jpe" | "jfif" => head.starts_with(&[0xFF, 0xD8, 0xFF]),
+        "gif" => head.starts_with(b"GIF87a") || head.starts_with(b"GIF89a"),
+        "webp" => head.len() == 12 && head.starts_with(b"RIFF") && &head[8..] == b"WEBP",
+        _ => false,
+    }
+}
+
 /// What the window needs to show <uri>.
 pub fn describe(uri: &str) -> Description {
     let c_uri = CString::new(uri.replace('\0', "")).unwrap();
@@ -236,6 +279,7 @@ pub fn describe(uri: &str) -> Description {
         size_text: String::new(),
         items: -1,
         icon: vec!["text-x-generic".into()],
+        drawn: false,
     };
     let attributes = c"standard::display-name,standard::content-type,standard::size,standard::type,standard::icon";
     let mut error = std::ptr::null_mut();
@@ -261,6 +305,7 @@ pub fn describe(uri: &str) -> Description {
     // SAFETY: as above.
     let directory = unsafe { g_file_info_get_file_type(info.0) } == G_FILE_TYPE_DIRECTORY;
     out.kind = kind_of(&content_type, directory);
+    out.drawn = out.kind == "image" && !out.path.is_empty() && drawn_as_it_is(Path::new(&out.path));
     // SAFETY: as above.
     if let Some(name) = borrowed(unsafe { g_file_info_get_display_name(info.0) }) {
         if !name.is_empty() {
@@ -353,6 +398,8 @@ impl Description {
             json_string(name, &mut out);
         }
         out.push(']');
+        field("drawn", &mut out);
+        out.push_str(if self.drawn { "true" } else { "false" });
         field("seq", &mut out);
         out.push_str(&seq.to_string());
         out.push('}');
@@ -458,10 +505,51 @@ mod tests {
             size_text: "8 bytes".into(),
             items: -1,
             icon: vec!["text-plain".into(), "text-x-generic".into()],
+            drawn: false,
         };
         assert_eq!(
             info.json(3),
-            r#"{"uri": "file:///a/\"b\".txt", "path": "/a/\"b\".txt", "name": "\"b\".txt", "kind": "text", "mime": "text/plain", "type": "plain text document", "size": 8, "sizeText": "8 bytes", "items": -1, "icon": ["text-plain", "text-x-generic"], "seq": 3}"#
+            r#"{"uri": "file:///a/\"b\".txt", "path": "/a/\"b\".txt", "name": "\"b\".txt", "kind": "text", "mime": "text/plain", "type": "plain text document", "size": 8, "sizeText": "8 bytes", "items": -1, "icon": ["text-plain", "text-x-generic"], "drawn": false, "seq": 3}"#
         );
+    }
+
+    #[test]
+    fn the_shell_draws_only_the_four_common_formats_whose_name_and_contents_agree() {
+        let dir = scratch("drawn");
+        let png = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR".as_slice();
+        let jpeg = [
+            0xFF, 0xD8, 0xFF, 0xE0, 0, 0x10, b'J', b'F', b'I', b'F', 0, 1,
+        ];
+        let webp = b"RIFF\x10\0\0\0WEBPVP8 ".as_slice();
+        let tiff = b"II*\0\x08\0\0\0\0\0\0\0".as_slice();
+        for (name, bytes, drawn) in [
+            ("a.png", png, true),
+            ("a.PNG", png, true),
+            ("a.jpg", &jpeg[..], true),
+            ("a.jpeg", &jpeg[..], true),
+            ("a.gif", b"GIF89a\x01\0\x01\0\0\0".as_slice(), true),
+            ("a.webp", webp, true),
+            // Contents that are another format's: Qt would look inside and
+            // choose that format's decoder.
+            ("tiff.jpg", tiff, false),
+            ("tiff.png", tiff, false),
+            // An ending that is another format's: Qt would choose that one's
+            // decoder for the PNG inside.
+            ("png.tga", png, false),
+            ("png.tiff", png, false),
+            ("png", png, false),
+            ("short.webp", b"RIFF".as_slice(), false),
+            ("empty.png", b"".as_slice(), false),
+        ] {
+            let path = dir.join(name);
+            std::fs::write(&path, bytes).unwrap();
+            assert_eq!(drawn_as_it_is(&path), drawn, "{name}");
+        }
+        assert!(!drawn_as_it_is(&dir.join("gone.png")));
+        let info = describe(&format!("file://{}", dir.join("a.png").display()));
+        assert_eq!((info.kind, info.drawn), ("image", true));
+        let info = describe(&format!("file://{}", dir.join("png.tga").display()));
+        assert!(!info.drawn);
+        let _ = std::fs::remove_dir_all(dir);
     }
 }

@@ -114,6 +114,7 @@ start() {
 probe() { # file option...
   local file=$1
   shift
+  # lint-patterns: decoder the recording gpu-screen-recorder has just made
   ffprobe -v error "$@" -of csv=p=0 "$file" 2>/dev/null || true
 }
 
@@ -135,6 +136,7 @@ finish() { # file
   if [[ $(probe "$file" -select_streams a -show_entries stream=codec_type) == *audio* ]]; then
     pass+=(-af "volume=enable='lt(t,0.4)':volume=0,afade=t=in:st=0.4:d=0.05,loudnorm=I=-14:TP=-1.5:LRA=11")
   fi
+  # lint-patterns: decoder the recording gpu-screen-recorder has just made
   ffmpeg "${pass[@]}" "$ready" -loglevel quiet 2>/dev/null || {
     rm -f "$ready"
     return 0
@@ -148,6 +150,7 @@ finish() { # file
 announce() { # file
   local file=$1 still=${1%.mp4}-preview.png
   local -a image=()
+  # lint-patterns: decoder the recording gpu-screen-recorder has just made
   if ffmpeg -y -i "$file" -ss 00:00:00.1 -vframes 1 -q:v 2 "$still" -loglevel quiet 2>/dev/null; then
     image=(--image "$still")
   fi

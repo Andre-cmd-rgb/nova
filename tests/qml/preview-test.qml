@@ -121,7 +121,7 @@ ShellRoot {
         check(preview.head === "", "the text of the file before is gone")
         check(window().implicitWidth < textSize.width, "and the window is the size of the folder's page, not the text's")
         var home = Quickshell.env("HOME")
-        preview.open(request({ uri: "file://" + home + "/large.pbm", path: home + "/large.pbm", name: "large.pbm", mime: "image/x-portable-bitmap", kind: "image", seq: 3 }))
+        preview.open(request({ uri: "file://" + home + "/large.pbm", path: home + "/large.pbm", name: "large.pbm", mime: "image/x-portable-bitmap", kind: "image", drawn: true, seq: 3 }))
       },
       function () { return preview.pictured },
       function () {
@@ -133,11 +133,17 @@ ShellRoot {
         check(Math.abs(w / h - 4 / 3) < 0.01, "and keeps its proportions")
         check(Math.abs(preview.picture.width / preview.picture.height - 4 / 3) < 0.01, "and is drawn at them")
         var home = Quickshell.env("HOME")
-        preview.open(request({ uri: "file://" + home + "/small.pbm", path: home + "/small.pbm", name: "small.pbm", mime: "image/x-portable-bitmap", kind: "image", seq: 4 }))
+        preview.open(request({ uri: "file://" + home + "/small.pbm", path: home + "/small.pbm", name: "small.pbm", mime: "image/x-portable-bitmap", kind: "image", drawn: true, seq: 4 }))
       },
       function () { return preview.pictured && preview.info.name === "small.pbm" },
       function () {
         check(preview.picture.implicitWidth === 300 && preview.picture.implicitHeight === 200, "a small picture is decoded at its own size, never more")
+        // The same file, as nova-previewer says of a format the shell does
+        // not decode itself.
+        var home = Quickshell.env("HOME")
+        preview.open(request({ uri: "file://" + home + "/other.pbm", path: home + "/small.pbm", name: "other.pbm", mime: "image/x-portable-bitmap", kind: "image", seq: 5 }))
+        check(preview.converted && preview.pictureSource !== "file://" + home + "/small.pbm" && !preview.moving,
+          "a picture the shell does not decode itself is never handed to Qt: bin/thumb makes it a PNG in a sandbox")
         preview.open(request({ uri: "file:///stuff", path: "/stuff", name: "stuff", kind: "folder", type: "Folder", items: 4, seq: 2 }))
       },
       function () { return !preview.pictured },

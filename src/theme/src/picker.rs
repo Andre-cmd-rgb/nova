@@ -15,6 +15,7 @@ use std::time::{Duration, Instant, SystemTime};
 use crate::error::{bail, Context, Result};
 use crate::fsutil::{base64, fnv1a, remove_if_present};
 use crate::paths::Paths;
+use crate::sandbox;
 
 pub struct Options {
     /// Captions from file names ("tokyo-night.svg" reads "Tokyo Night").
@@ -189,21 +190,29 @@ fn thumbnail_path(dir: &Path, image: &Path) -> PathBuf {
 }
 
 /// Each vipsthumbnail runs single-threaded; the callers fan out one per image.
+/// It runs in a sandbox (crate::sandbox) and writes in a folder of its own,
+/// from which the thumbnail is moved once whole.
 fn generate(image: &Path, thumb: &Path) {
-    let tmp = thumb.with_extension(format!("{}.jpg", process::id()));
-    let made = Command::new("vipsthumbnail")
-        .arg(image)
+    let image = std::path::absolute(image).unwrap_or_else(|_| image.to_path_buf());
+    let work = thumb.with_extension(format!("{}.making", process::id()));
+    let _ = fs::remove_dir_all(&work);
+    if fs::create_dir(&work).is_err() {
+        return;
+    }
+    let tmp = work.join("thumbnail.jpg");
+    let made = sandbox::decoder("vipsthumbnail", &image, &work, &[("VIPS_CONCURRENCY", "1")])
+        .arg(&image)
         .args(["--size", "1536x864", "--smartcrop", "centre", "--path"])
         .arg(format!("{}[Q=82,strip]", tmp.display()))
-        .env("VIPS_CONCURRENCY", "1")
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .status()
         .is_ok_and(|s| s.success());
-    if !(made && fs::rename(&tmp, thumb).is_ok()) {
-        let _ = fs::remove_file(&tmp);
+    if made && tmp.is_file() && !tmp.is_symlink() {
+        let _ = fs::rename(&tmp, thumb);
     }
+    let _ = fs::remove_dir_all(&work);
 }
 
 fn prune(dir: &Path, in_use: &[PathBuf]) {

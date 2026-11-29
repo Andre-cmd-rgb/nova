@@ -54,6 +54,10 @@ impl Sandbox {
         )
         .unwrap();
         fs::set_permissions(&vips, fs::Permissions::from_mode(0o755)).unwrap();
+        // nova-sandboxed <file> <folder> <command>...: the command, as it is.
+        let sandboxed = bin.join("nova-sandboxed");
+        fs::write(&sandboxed, "#!/bin/sh\nshift 2\nexec \"$@\"\n").unwrap();
+        fs::set_permissions(&sandboxed, fs::Permissions::from_mode(0o755)).unwrap();
         fs::create_dir_all(root.join("home/.config/nova/backgrounds")).unwrap();
         fs::create_dir_all(root.join("run")).unwrap();
         Sandbox { root }
@@ -69,6 +73,7 @@ impl Sandbox {
             )
             .env("HOME", self.root.join("home"))
             .env("NOVA_PATH", self.root.join("share"))
+            .env("NOVA_SANDBOXED", self.root.join("bin/nova-sandboxed"))
             .env("XDG_RUNTIME_DIR", self.root.join("run"))
             .output()
             .unwrap()

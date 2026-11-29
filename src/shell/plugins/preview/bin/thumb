@@ -5,6 +5,11 @@
 # $XDG_RUNTIME_DIR/nova/preview is the whole of what it prints. It exits 1,
 # and prints nothing, for a file that has no picture to show. A picture made
 # once is reused while the file is the same; those older than an hour go.
+#
+# The file may come from anywhere, and the decoders read every format they
+# know (ffmpeg chooses by what the file holds, not its name), so each runs in
+# nova-sandboxed: that file, a folder of its own to write in, and nothing else
+# of yours, nor the network. The shell then reads only the PNG it made.
 
 set -euo pipefail
 
@@ -14,7 +19,7 @@ file=${2:?usage: thumb <kind> <file>}
 
 dir=${XDG_RUNTIME_DIR:-/tmp}/nova/preview
 mkdir -p "$dir"
-find "$dir" -type f -mmin +60 -delete 2>/dev/null || true
+find "$dir" -mindepth 1 -maxdepth 1 -mmin +60 -exec rm -rf -- {} + 2>/dev/null || true
 
 # One name per file as it is now: its path, size and time of change.
 key=$(stat -c '%n %s %Y' -- "$file" | sha1sum)
@@ -24,31 +29,35 @@ if [[ -s $out ]]; then
   exit 0
 fi
 
-# Made under another name and moved in, so that a picture half written is
-# never one that is read.
-part=$out.$$.part.png
-trap 'rm -f "$part" "${part%.png}.png"' EXIT
+# Made in a folder of its own and moved in, so that a picture half written is
+# never one that is read, and the decoder can write nowhere else.
+[[ $file == /* ]] || file=$PWD/$file
+work=$(mktemp -d -p "$dir" .making.XXXXXX)
+trap 'rm -rf "$work"' EXIT
+part=$work/picture.png
+sandboxed() { timeout 10 "${NOVA_SANDBOXED:-/usr/lib/nova/bin/nova-sandboxed}" "$file" "$work" "$@" 2>/dev/null || return 1; }
 
 case $kind in
   pdf)
     # pdftoppm adds the .png itself.
-    timeout 10 pdftoppm -png -singlefile -f 1 -l 1 -scale-to 1600 -- "$file" "${part%.png}" 2>/dev/null
+    sandboxed pdftoppm -png -singlefile -f 1 -l 1 -scale-to 1600 -- "$file" "${part%.png}"
     ;;
   video)
     # A second in, past a black first frame; a clip shorter than that gives
     # its first.
-    timeout 10 ffmpeg -v error -y -ss 1 -i "$file" -frames:v 1 -vf "scale='min(1600,iw)':-2" "$part" 2>/dev/null || true
-    [[ -s $part ]] || timeout 10 ffmpeg -v error -y -i "$file" -frames:v 1 -vf "scale='min(1600,iw)':-2" "$part" 2>/dev/null
+    sandboxed ffmpeg -v error -y -ss 1 -i "$file" -frames:v 1 -vf "scale='min(1600,iw)':-2" "$part" || true
+    [[ -s $part ]] || sandboxed ffmpeg -v error -y -i "$file" -frames:v 1 -vf "scale='min(1600,iw)':-2" "$part"
     ;;
   audio)
-    timeout 10 ffmpeg -v error -y -i "$file" -an -frames:v 1 -vf "scale='min(1200,iw)':-2" "$part" 2>/dev/null
+    sandboxed ffmpeg -v error -y -i "$file" -an -frames:v 1 -vf "scale='min(1200,iw)':-2" "$part"
     ;;
   image)
-    timeout 10 vipsthumbnail "$file" --size 2400x2400 -o "$part" 2>/dev/null
+    sandboxed vipsthumbnail "$file" --size 2400x2400 -o "$part"
     ;;
   *) exit 1 ;;
 esac
 
-[[ -s $part ]] || exit 1
+# A PNG, by its first eight bytes, and nothing else, is what the shell reads.
+[[ -s $part && ! -L $part && $(head -c 8 -- "$part" | od -An -tx1 | tr -d ' \n') == 89504e470d0a1a0a ]] || exit 1
 mv -f "$part" "$out"
 echo "$out"

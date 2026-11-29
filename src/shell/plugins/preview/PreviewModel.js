@@ -27,6 +27,10 @@ function parse(json) {
     sizeText: text(raw.sizeText),
     items: number(raw.items),
     icon: Array.isArray(raw.icon) ? raw.icon.filter(function (n) { return typeof n === "string" }) : [],
+    // A picture the shell may decode itself (nova-previewer's
+    // drawn_as_it_is): PNG, JPEG, GIF or WebP, by its name and contents.
+    // Any other is shown through bin/thumb, which makes it a PNG in a sandbox.
+    drawn: raw.drawn === true,
     seq: number(raw.seq)
   }
 }

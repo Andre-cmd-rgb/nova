@@ -200,6 +200,11 @@ impl Sandbox {
             &bin.join("vipsthumbnail"),
             "#!/bin/sh\nimage=$1\nwhile [ $# -gt 1 ]; do shift; done\ncp \"$image\" \"$1\"\n",
         );
+        // nova-sandboxed <file> <folder> <command>...: the command, as it is.
+        write_script(
+            &bin.join("nova-sandboxed"),
+            "#!/bin/sh\nshift 2\nexec \"$@\"\n",
+        );
         // The real nova-theme-apply, which asks nova-theme for the mode.
         let apply = root.join("apply");
         fs::create_dir_all(&apply).unwrap();
@@ -217,6 +222,7 @@ impl Sandbox {
             .env("PATH", format!("{}:/usr/bin:/bin", path.display()))
             .env("HOME", self.root.join("home"))
             .env("NOVA_PATH", self.root.join("share"))
+            .env("NOVA_SANDBOXED", self.root.join("bin/nova-sandboxed"))
             .env("XDG_RUNTIME_DIR", self.root.join("run"))
             .env("DBUS_SESSION_BUS_ADDRESS", "unix:path=/nonexistent");
         command

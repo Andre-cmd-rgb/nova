@@ -2,15 +2,17 @@
 //!
 //! vipsthumbnail, which the picker's thumbnails already need, shrinks the
 //! image and writes it as a PPM: a short text header and the pixels as they
-//! are, which is read here without an image library.
+//! are, which is read here without an image library. It runs in a sandbox,
+//! as the picker's do (crate::sandbox).
 
 use std::fs;
 use std::path::Path;
-use std::process::{self, Command, Stdio};
+use std::process::{self, Stdio};
 
 use crate::error::{bail, Context, Result};
 use crate::palette::Rgb;
 use crate::paths::Paths;
+use crate::sandbox;
 
 pub struct Pixels {
     pub width: usize,
@@ -31,26 +33,37 @@ impl Pixels {
         Pixels::thumbnail(paths, image, size, false)
     }
 
+    /// libvips reads the image in a sandbox (crate::sandbox), writing in a
+    /// folder of its own.
     fn thumbnail(paths: &Paths, image: &Path, size: u32, rotate: bool) -> Result<Pixels> {
         fs::create_dir_all(&paths.runtime).context(paths.runtime.display())?;
-        let tmp = paths.runtime.join(format!("sample.{}.ppm", process::id()));
+        let image = std::path::absolute(image).unwrap_or_else(|_| image.to_path_buf());
+        let work = paths
+            .runtime
+            .join(format!("sample.{}.making", process::id()));
+        let tmp = work.join("sample.ppm");
         // vipsthumbnail puts the image's name where its output path has a %s.
         if tmp.to_string_lossy().contains('%') {
             bail!("{}: cannot be written by vipsthumbnail", tmp.display());
         }
-        let made = Command::new("vipsthumbnail")
-            .arg(image)
+        let _ = fs::remove_dir_all(&work);
+        fs::create_dir(&work).context(work.display())?;
+        let made = sandbox::decoder("vipsthumbnail", &image, &work, &[("VIPS_CONCURRENCY", "1")])
+            .arg(&image)
             .args(["--size", &format!("{size}x{size}")])
             .args((!rotate).then_some("--no-rotate"))
             .arg("--path")
             .arg(&tmp)
-            .env("VIPS_CONCURRENCY", "1")
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .status();
-        let bytes = fs::read(&tmp);
-        let _ = fs::remove_file(&tmp);
+        let bytes = if tmp.is_symlink() {
+            Err(std::io::Error::other("a link"))
+        } else {
+            fs::read(&tmp)
+        };
+        let _ = fs::remove_dir_all(&work);
         match made {
             Ok(status) if status.success() => {}
             Ok(_) => bail!("{}: vipsthumbnail could not read it", image.display()),

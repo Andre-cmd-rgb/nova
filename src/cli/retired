@@ -11,4 +11,3 @@ bluez-tools # bt-agent answered pairings; nova-sessiond's Bluetooth agent asks o
 zenity      # bt-agent's questions; Nova's card asks them
 openssl     # AirDrop's TLS; AirDrop left Nova (curl, which the Calendar's sync uses, still brings it)
 zlib        # AirDrop's unpacking; AirDrop left Nova
-bubblewrap  # AirDrop's sandbox for an offer's picture; AirDrop left Nova (Flatpak and the Image Viewer still bring it)

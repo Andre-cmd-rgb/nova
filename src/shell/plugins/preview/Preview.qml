@@ -34,7 +34,9 @@ Item {
   property var info: null
   property string thumb: ""
   property bool thumbFailed: false
-  // A file Qt could not read as an image, shown through bin/thumb instead.
+  // A picture shown through bin/thumb, made a PNG in a sandbox: one the
+  // shell does not decode itself (Model.parse, drawn), or one Qt could not
+  // read.
   property bool converted: false
   property string head: ""
   property bool closingFromHost: false
@@ -77,7 +79,7 @@ Item {
     if (!same) {
       thumb = ""
       thumbFailed = false
-      converted = false
+      converted = next.kind === "image" && !next.drawn
       head = ""
       measureRoom()
       loadMore()
@@ -134,6 +136,7 @@ Item {
   function loadMore() {
     if (!info || info.path === "") return
     if (info.kind === "pdf" || info.kind === "video" || info.kind === "audio") makeThumb(info.kind)
+    else if (info.kind === "image" && converted) makeThumb("image")
     else if (info.kind === "text") readHead()
   }
 

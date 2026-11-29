@@ -11,6 +11,7 @@ mod image;
 mod palette;
 mod paths;
 mod picker;
+mod sandbox;
 mod template;
 mod theme;
 

@@ -70,6 +70,14 @@
 #             a comment line right above it:
 #             `# lint-patterns: pipefail <why>`. A loop that breaks out of
 #             `while read` fed by a pipe is not seen
+#   decoder   a decoder of files from outside (ffmpeg, ffprobe, pdftoppm,
+#             pdftocairo, vipsthumbnail, vips, magick, convert) run as a
+#             command outside nova-sandboxed: a crafted file that reaches a
+#             bug in one runs as the account, with its files and the
+#             network. Run it through nova-sandboxed (src/cli/bin), or say on
+#             the line, or a comment line right above it, why the file is
+#             trusted: `# lint-patterns: decoder <why>`. Nova's own tools/
+#             are not checked: they read Nova's own pictures
 #   process   a QML Process that destroys itself (or what holds it) once it
 #             has exited, with no onRunningChanged: a command that cannot
 #             start is never heard to exit, only to stop running, so each
@@ -306,12 +314,23 @@ awk '
     }
   }
 
+  # Whether <seg> runs one of the decoders of outside files as a command:
+  # first in it, or after $( ( ! `, a keyword, exec, command, nice, timeout
+  # with its time, or a VAR=value in front.
+  function decodes(seg) {
+    return seg ~ /(^|\$\(|[(!`]|(^|[[:space:]])(then|else|do|if|exec|command|nice|timeout([[:space:]]+-[A-Za-z]+)*[[:space:]]+[0-9.]+[smhd]?)|(^|[[:space:]])[A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*)[[:space:]]*(ffmpeg|ffprobe|pdftoppm|pdftocairo|vipsthumbnail|vips|magick|convert)([[:space:]]|$)/
+  }
+
   function checkShell(file, line, text,   n, i, seg, segs, rest, flags, plain, opened, piece) {
     if (pipefail && !marked && text ~ /\|/) checkPipes(file, line, text)
     # Each command of the statement on its own.
     n = split(text, segs, /\|\||&&|;/)
     for (i = 1; i <= n; i++) {
       seg = segs[i]
+      # The tools in tools/ read the pictures Nova made, on a developer
+      # computer.
+      if (!dmarked && file !~ /^tools\// && seg !~ /sandboxed/ && decodes(seg))
+        report(file, line, "decoder", "a decoder run on a file outside nova-sandboxed: run it through nova-sandboxed, or say why the file is trusted: # lint-patterns: decoder <why>")
       # Run in English, or its output thrown away: not read.
       if (seg ~ /LC_ALL=C/ || seg ~ /(^|[^0-9])>[[:space:]]*\/dev\/null/) continue
       if (seg ~ /(^|[^A-Za-z0-9_-])pactl([[:space:]]+(-f[[:space:]]*[a-z]+|--format=[a-z]+|-[sn][[:space:]]*[^-[:space:]][^[:space:]]*|--(server|client-name)=[^[:space:]]+))*[[:space:]]+(list|subscribe|info|stat|get-(sink|source)-(volume|mute))/ && seg !~ /[[:space:]]short([[:space:]]|$|\))/)
@@ -358,12 +377,13 @@ awk '
   # The statement joined so far, checked as it is: at the end of a file, or
   # one joined for too long.
   function flush() {
-    if (joined == "") { marked = 0; return }
+    if (joined == "") { marked = 0; dmarked = 0; return }
     if (qml) checkQml(file, start, joined)
     else checkShell(file, start, joined)
     joined = ""
     lines = 0
     marked = 0
+    dmarked = 0
   }
 
   # A line of QML as code: a comment at its end (// or /* */), outside the
@@ -534,6 +554,7 @@ awk '
     windowType["WlSessionLockSurface"]; windowType["PanelWindow"]; windowType["FloatingWindow"]; windowType["PopupWindow"]
     # A pipe that is safe as it is, and why.
     mark = "#[[:space:]]*lint-patterns:[[:space:]]*pipefail[[:space:]]+[^[:space:]]"
+    dmark = "#[[:space:]]*lint-patterns:[[:space:]]*decoder[[:space:]]+[^[:space:]]"
   }
 
   FNR == 1 {
@@ -542,7 +563,7 @@ awk '
     start = 0; root = ""; depth = 0; lines = 0; heredoc = ""; stripped = 0
     qml = FILENAME ~ /\.(qml|js)$/
     objs = 0; bdepth = 0; inBlock = 0
-    pipefail = 0; marked = 0
+    pipefail = 0; marked = 0; dmarked = 0
   }
 
   # A file that is sourced (with `# shellcheck shell=` on its first
@@ -564,7 +585,7 @@ awk '
 
   # A comment line, in either language.
   qml && /^[[:space:]]*\/\// { next }
-  !qml && /^[[:space:]]*#/ { if ($0 ~ mark) marked = 1; next }
+  !qml && /^[[:space:]]*#/ { if ($0 ~ mark) marked = 1; if ($0 ~ dmark) dmarked = 1; next }
 
   # Objects, by the braces that open and close them: the name of a type opens
   # one (`Type {`, `name: Type {`, `component Name: Type {`, that of a property,
@@ -632,6 +653,7 @@ awk '
     if ($0 ~ /^[[:space:]]*set[[:space:]]+[^#]*-[A-Za-z]*o[[:space:]]+pipefail/) pipefail = 1
     if ($0 ~ /^[[:space:]]*set[[:space:]]+[^#]*\+o[[:space:]]+pipefail/) pipefail = 0
     if ($0 ~ mark) marked = 1
+    if ($0 ~ dmark) dmarked = 1
     # The line as code, a comment at its end left out.
     body = $0
     sub(/[[:space:]]#[^"\047]*$/, "", body)

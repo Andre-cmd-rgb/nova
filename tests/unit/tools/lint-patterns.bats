@@ -704,3 +704,38 @@ EOF
   [ "$status" -eq 0 ]
   [ -z "$output" ]
 }
+
+@test "decoder: a decoder of outside files run outside nova-sandboxed is found, however it is started" {
+  file=$(sample bad.sh <<'EOF'
+#!/bin/bash
+ffmpeg -i "$file" -frames:v 1 "$out"
+timeout 10 pdftoppm -png -- "$file" "$out"
+size=$(vipsthumbnail "$file" -o "$out")
+if VIPS_CONCURRENCY=1 vips copy "$file" "$out"; then :; fi
+[[ -s $out ]] || magick "$file" "$out"
+echo done; ffprobe -v error "$file"
+EOF
+  )
+  run "$LINT" "$file"
+  [ "$status" -eq 1 ]
+  [ "$(grep -c ': decoder: ' <<<"$output")" -eq 6 ]
+  [[ $output == *"bad.sh:7: decoder"* ]]
+}
+
+@test "decoder: one run in nova-sandboxed, a trusted file said so, and the words in text pass" {
+  file=$(sample good.sh <<'EOF'
+#!/bin/bash
+sandboxed() { timeout 10 nova-sandboxed "$file" "$work" "$@"; }
+sandboxed ffmpeg -i "$file" -frames:v 1 "$out"
+timeout 30 /usr/lib/nova/bin/nova-sandboxed "$tmp" "$work" \
+  vipsthumbnail "$tmp" -o "$work/made.png"
+# lint-patterns: decoder the recording this script has just made
+ffmpeg -i "$recording" "$ready"
+ffprobe -v error "$recording" # lint-patterns: decoder ours, just made
+echo "install ffmpeg to convert videos"
+pacman -S --needed ffmpeg
+EOF
+  )
+  run "$LINT" "$file"
+  [ "$status" -eq 0 ]
+}
