@@ -187,8 +187,8 @@ nova = "Nova"
         );
         assert_eq!(apply(VOCAB, "(hyper land)!"), "(Hyprland)!");
         assert_eq!(
-            apply(VOCAB, "Supernova is not nova-ish."),
-            "Supernova is not nova-ish."
+            apply(VOCAB, "Casanova is not nova-ish."),
+            "Casanova is not nova-ish."
         );
         assert_eq!(apply(VOCAB, "anti gravity"), "Antigravity");
     }

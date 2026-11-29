@@ -101,7 +101,7 @@ ShellRoot {
     same(walk({ online: false, installing: true, missing: [] }), ["welcome", "look", "apps", "keys"], "an install of the apps going on keeps their page")
     same(Model.next("keys", {}), "", "nothing after the keys")
 
-    same(Model.missing({ browsers: ["supernova"], editors: ["code", "nvim"] }), [], "VS Code there: none missing")
+    same(Model.missing({ browsers: ["firefox"], editors: ["code", "nvim"] }), [], "VS Code there: none missing")
     same(Model.missing({ browsers: [], editors: ["nvim"] }), code, "VS Code missing, and no browser offered: the installer asked for one")
     same(Model.missing(undefined), [], "nothing known before the state is read")
 

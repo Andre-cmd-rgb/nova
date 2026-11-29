@@ -27,19 +27,19 @@
   // The apps a new install lists, in the menu's order (by name): the desktop
   // entries of the nova package's dependencies (packaging/nova/PKGBUILD) and
   // Nova's own, less those NoDisplay or data/defaults/launcher.hides hides;
-  // Supernova, the browser an install has unless Firefox was asked for, and
-  // VS Code, which an install online builds (docs/install.md). Each entry's Name, GenericName (the line under it) and
-  // Keywords, as its desktop file has them.
+  // Chrome, the browser an install online has unless Firefox was asked for,
+  // and VS Code, both of which it builds (docs/install.md). Each entry's Name,
+  // GenericName (the line under it) and Keywords, as its desktop file has them.
   const apps = [
     { id: "nova-app-store", name: "App Center", line: "Apps", keywords: ["install", "remove", "software", "store", "apps", "flathub", "flatpak", "package"] },
     { id: "btop", name: "btop++", line: "System Monitor", keywords: ["system", "process", "task"] },
     { id: "nova-calculator", name: "Calculator", line: "", keywords: ["calc", "calculate", "math", "sum", "convert", "units", "scientific"] },
     { id: "org.gnome.Nautilus", name: "Files", line: "", keywords: ["folder", "manager", "explore", "disk", "filesystem", "nautilus"] },
     { id: "foot", name: "Foot", line: "Terminal", keywords: ["shell", "prompt", "command", "commandline"] },
+    { id: "google-chrome", name: "Google Chrome", line: "Web Browser", keywords: [] },
     { id: "org.gnome.Loupe", name: "Image Viewer", line: "", keywords: ["Picture", "Graphics", "Loupe"] },
     { id: "limine-snapper-restore", name: "Limine-snapper-restore", line: "", keywords: ["snapshot", "restore", "rollback", "recovery", "backup", "btrfs", "subvolume", "snapper", "limine", "boot", "bootloader"] },
     { id: "mpv", name: "mpv Media Player", line: "Multimedia player", keywords: ["mpv", "media", "player", "video", "audio", "tv"] },
-    { id: "supernova", name: "Supernova", line: "Web Browser", keywords: ["web", "browser", "internet"] },
     { id: "com.microsoft.VSCode", name: "Visual Studio Code", line: "Text Editor", keywords: ["vscode"] }
   ]
   const library = {

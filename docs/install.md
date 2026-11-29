@@ -40,7 +40,7 @@ It asks which stick (each listed with what it holds now), then what goes on it:
    - your name, username and password;
    - a fingerprint, where there is a reader;
    - the computer's name and time zone;
-   - your browser, when online: Supernova (Nova's own), Firefox or Chrome, which is built at the end with Supernova beside it in case that fails. Offline it is Supernova.
+   - your browser, when online: Chrome, which is built at the end with Firefox put in its place if that fails, or Firefox. Offline it is Firefox.
 3. Read the summary and type `erase`. Nothing touches the disk before that.
 4. When it is done, take the stick out and restart. The computer starts into the lock screen.
 

@@ -11,9 +11,9 @@
 #
 # Packages come from the offline repository on the stick when there is one, and
 # otherwise from the pinned Arch snapshot and [nova] repository named in the
-# release file; a browser the stick lacks (Firefox) comes from the snapshot,
-# after the stick. Either way the installed system ends up pointed at the
-# release it was installed from, which is what `nova update` moves forward.
+# release file; a package an older stick lacks comes from the snapshot, after
+# the stick. Either way the installed system ends up pointed at the release it
+# was installed from, which is what `nova update` moves forward.
 #
 #   nova-install                  the interactive install
 #   nova-install --answers FILE   the same install with no questions, answered
@@ -23,8 +23,8 @@
 #                                 passphrase (for things carried), erase=yes to
 #                                 go ahead, and optionally encrypt=yes with
 #                                 disk_passphrase (8 characters or more), apps=no,
-#                                 browser=supernova|firefox|chrome (Supernova,
-#                                 the default, without the internet) and
+#                                 browser=chrome|firefox (Chrome, the default,
+#                                 needs the internet and the apps step) and
 #                                 after=<script>, run in the new system at the
 #                                 end. tests/install/run uses it.
 #   nova-install --portable [disk]
@@ -366,7 +366,7 @@ main() {
   # the system that starts when they are cut short is whole without them.
   step "Services" enable_services
   step "Boot loader" install_bootloader
-  [[ $(answer_or apps yes) == no ]] || step "Apps" install_apps "$ACCOUNT"
+  [[ $(answer_or apps yes) == no ]] || step "Apps" install_apps "$ACCOUNT" "$arch_date" "$nova_repo"
   step "After script" run_after
   step "Finishing" finish
   progress_end ok

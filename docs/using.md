@@ -158,7 +158,7 @@ Settings → Printers. A modern USB or network printer needs no setting up; an o
 
 | App | For |
 |---|---|
-| Supernova | the web: Nova's own browser, in the theme's colors (Firefox instead, if you chose it) |
+| Chrome or Firefox | the web: the one you chose (Chrome's toolbar in the theme's color); Firefox without the internet |
 | VS Code | code (installed once the computer is online) |
 | Files (Nautilus) | files, phones, cameras, network shares |
 | foot | the terminal |
@@ -166,7 +166,7 @@ Settings → Printers. A modern USB or network printer needs no setting up; an o
 | btop | Activity: what is running (Super+Ctrl+T) |
 | Claude Code, Codex | coding agents in the terminal, through `mise` |
 
-- The installer asks which browser you want, when online: Supernova, Firefox or Chrome. Settings → Default Apps changes it, and the editor and terminal.
+- The installer asks which browser you want, when online: Chrome or Firefox. Settings → Default Apps changes it, and the editor and terminal.
 - The [App Center](apps.md) installs the rest.
 - A crashed app is said in a notification, with Reopen.
 - A variable your login profile sets (`~/.bash_profile`, `~/.profile`) holds for the whole desktop from the next login. So does a token or a password exported there: every app can read it, so keep those in the file the tool that needs them reads.

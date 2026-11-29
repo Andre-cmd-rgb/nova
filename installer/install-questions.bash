@@ -16,7 +16,7 @@ answer() { # key
 
 # The answers, asked on screen or read from the answers file.
 KEYMAP='' DISK_LINE='' FULLNAME='' ACCOUNT='' PASSWORD='' COMPUTER='' TIMEZONE='' FINGERPRINT=''
-ENCRYPT=no DISK_PASSPHRASE='' BROWSER=supernova
+ENCRYPT=no DISK_PASSPHRASE='' BROWSER=chrome
 # Who FINGERPRINT was enrolled for: going back and changing the username
 # leaves the print behind.
 ENROLLED_FOR=''
@@ -93,18 +93,17 @@ answers_from_file() {
     ((${#DISK_PASSPHRASE} >= MIN_PASSWORD)) ||
       die "the answers file: encrypt=yes needs a disk_passphrase of at least $MIN_PASSWORD characters."
   fi
-  BROWSER=$(answer_or browser supernova)
-  [[ $BROWSER =~ ^(supernova|firefox|chrome)$ ]] || die "the answers file: browser=supernova, browser=firefox or browser=chrome."
+  BROWSER=$(answer_or browser chrome)
+  [[ $BROWSER == chrome || $BROWSER == firefox ]] || die "the answers file: browser=chrome or browser=firefox."
 }
 
 # ------------------------------------------------------------------ the browser
 #
-# The web browser, which is the default one: Supernova, Nova's own, which the
-# stick carries; Firefox, from Arch's repositories; or Google Chrome, which may
-# not be passed on, so it is built from Google's release once the system is in
-# (install_apps), with Supernova beside it in case it cannot be. Firefox and
-# Chrome come over the internet: without it there is no question, and the
-# summary says why it is Supernova.
+# The web browser, which is the default one: Google Chrome, which may not be
+# passed on, so it is built from Google's release once the system is in
+# (install_apps), with Firefox put in its place if it cannot be; or Firefox,
+# from Arch, which the stick carries. Chrome needs the internet: without it
+# there is no question, and the summary says why it is Firefox.
 
 INTERNET=''
 
@@ -119,57 +118,43 @@ internet() { # [again]
   [[ $INTERNET == yes ]]
 }
 
-# The browser this install can give: Supernova without the internet, and
+# The browser this install can give: Firefox without the internet, and
 # without the apps step (answers apps=no) that would build Chrome.
 settle_browser() {
-  [[ $BROWSER != supernova ]] || return 0
+  [[ $BROWSER == chrome ]] || return 0
   if ! internet; then
-    info "No internet: Supernova is the browser. Firefox and Chrome are in the App Center once there is."
-    BROWSER=supernova
-  elif [[ $BROWSER == chrome && $(answer_or apps yes) == no ]]; then
-    info "apps=no: Chrome is built in that step, so Supernova is the browser."
-    BROWSER=supernova
+    info "No internet: Firefox is the browser. Chrome is in the App Center once there is."
+    BROWSER=firefox
+  elif [[ $(answer_or apps yes) == no ]]; then
+    info "apps=no: Chrome is built in that step, so Firefox is the browser."
+    BROWSER=firefox
   fi
   return 0
 }
 
-# What the packages step installs for it.
+# What the packages step installs for it: Chrome comes later.
 browser_packages() {
-  case $BROWSER in
-    firefox) echo firefox ;;
-    *) echo supernova ;;
-  esac
+  [[ $BROWSER == chrome ]] || echo firefox
 }
 
 step_browser() {
-  local supernova="Supernova: Nova's own, light and fast" firefox="Firefox" chrome="Google Chrome" current
+  local chrome="Google Chrome" firefox="Firefox" current
   screen Browser
-  case $BROWSER in
-    firefox) current=$firefox ;;
-    chrome) current=$chrome ;;
-    *) current=$supernova ;;
-  esac
-  ui_ask ui_choose "Your web browser?" "$current" \
-    "$supernova"$'\t'supernova "$firefox"$'\t'firefox "$chrome"$'\t'chrome || return 1
+  current=$chrome
+  [[ $BROWSER != firefox ]] || current=$firefox
+  ui_ask ui_choose "Your web browser?" "$current" "$chrome"$'\t'chrome "$firefox"$'\t'firefox || return 1
   BROWSER=$REPLY
 }
 
 summary_browser() {
-  case $BROWSER in
-    firefox) echo "Browser      Firefox" ;;
-    chrome)
-      echo "Browser      Google Chrome, built from Google's release at the end, and"
-      echo "             Supernova beside it"
-      ;;
-    *)
-      if internet; then
-        echo "Browser      Supernova"
-      else
-        echo "Browser      Supernova: Firefox and Chrome need the internet, and are in"
-        echo "             the App Center once there is"
-      fi
-      ;;
-  esac
+  if [[ $BROWSER == chrome ]]; then
+    echo "Browser      Google Chrome, built from Google's release at the end"
+  elif internet; then
+    echo "Browser      Firefox"
+  else
+    echo "Browser      Firefox: Chrome needs the internet, and is in the App Center"
+    echo "             once there is"
+  fi
 }
 
 # ------------------------------------------------------------- the screens
@@ -383,7 +368,8 @@ step_summary() {
 # has not picked it (--portable <disk>).
 # The browser's step is there only online, which is asked again when it comes
 # up (internet again): with no question it is passed over, going back as well
-# as forward, and the steps above the questions follow.
+# as forward, the browser is Firefox, and the steps above the questions
+# follow.
 questions_on_screen() { # fingerprint(yes|no): whether to offer enrolling one
   local steps=() i=0 back=0
   KEYMAP=${NOVA_KEYMAP:-}
@@ -400,6 +386,7 @@ questions_on_screen() { # fingerprint(yes|no): whether to offer enrolling one
       internet again || true
       questions_trail "${steps[@]}"
       if ! internet; then
+        BROWSER=firefox
         if ((back)); then i=$((i - 1)); else i=$((i + 1)); fi
         continue
       fi

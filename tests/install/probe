@@ -107,12 +107,12 @@ probe() {
   if fresh_install; then
     check "steam-devices gives the user game controllers" pacman -Q steam-devices
   fi
-  # The browser the answers file left to its default, from the stick or the
-  # internet. nova does not depend on it, and an update never changes the
-  # browser someone uses.
+  # The browser an install without the apps step has (the answers say
+  # apps=no, which builds Chrome), from the stick. nova does not depend on
+  # it, and an update never changes the browser someone uses.
   if fresh_install; then
-    check "Supernova is installed and the default browser" \
-      bash -c "pacman -Q supernova && grep -qx x-scheme-handler/https=supernova.desktop /home/$user/.config/mimeapps.list"
+    check "Firefox is installed and the default browser" \
+      bash -c "pacman -Q firefox && grep -qx x-scheme-handler/https=firefox.desktop /home/$user/.config/mimeapps.list"
   fi
   check "no NVIDIA userspace on a machine without an NVIDIA card" \
     bash -c 'grep -qsx 0x10de /sys/bus/pci/devices/*/vendor || ! pacman -Q nvidia-utils'

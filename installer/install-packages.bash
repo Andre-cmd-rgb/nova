@@ -151,6 +151,19 @@ install_packages() { # kernel profile arch_date nova_repo [package...]
   ((status == 0)) || die "pacstrap failed three times; the log is in $LOG. The disk is erased already: running the install again starts it over."
 }
 
+# Packages put in once the system is whole (Firefox, when Chrome could not be
+# built), from where the install's came. -M keeps the mirror list
+# write_system_config wrote, and snap-pac takes no snapshot of a system that
+# is not started yet.
+add_packages() { # arch-date nova-repo package...
+  local conf status=0
+  conf=$(mktemp /tmp/nova-pacstrap.XXXXXX.conf)
+  pacstrap_conf "$1" "$2" >"$conf"
+  SNAP_PAC_SKIP=y logged pacstrap -C "$conf" -M "$TARGET" "${@:3}" || status=$?
+  rm -f -- "$conf"
+  return "$status"
+}
+
 # pacstrap's output, line by line: into the log, onto the terminal (or, under
 # the progress view, its parts and counts into the view), and the time of
 # each of its parts into the log as steps of their own, from the lines pacman

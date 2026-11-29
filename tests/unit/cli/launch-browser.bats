@@ -45,9 +45,7 @@ launch() { "$REPO_ROOT/src/cli/bin/nova-launch-browser" "$@"; }
   launch --private
   browser microsoft-edge.desktop microsoft-edge-stable
   launch --private
-  browser supernova.desktop supernova
-  launch --private
-  [ "$(cut -d' ' -f3- "$CALLS")" = "$(printf '%s\n' '--incognito https://example.org' --private-window --inprivate --private)" ]
+  [ "$(cut -d' ' -f3- "$CALLS")" = "$(printf '%s\n' '--incognito https://example.org' --private-window --inprivate)" ]
 }
 
 @test "the browser is handed the page, and never run to read its --help" {

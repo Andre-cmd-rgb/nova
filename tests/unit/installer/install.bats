@@ -375,7 +375,7 @@ secure_boot() { # 0|1
   LOG=$SCRATCH/log
   mkdir -p "$NOVA_OFFLINE_REPO" "$SCRATCH/db"
   local name
-  for name in supernova fprintd; do
+  for name in firefox fprintd; do
     mkdir "$SCRATCH/db/$name-1-1"
     printf '%%NAME%%\n%s\n\n%%VERSION%%\n1-1\n\n%%ARCH%%\nany\n\n%%FILENAME%%\n%s-1-1-any.pkg.tar\n\n' \
       "$name" "$name" >"$SCRATCH/db/$name-1-1/desc"
@@ -384,9 +384,9 @@ secure_boot() { # 0|1
   ln -s nova-offline.db.tar.gz "$NOVA_OFFLINE_REPO/nova-offline.db"
   local before
   before=$(find /tmp -maxdepth 1 -name 'nova-stick.*' 2>/dev/null | sort)
-  ! stick_lacks supernova fprintd
-  stick_lacks firefox
-  stick_lacks supernova firefox
+  ! stick_lacks firefox fprintd
+  stick_lacks google-chrome
+  stick_lacks firefox google-chrome
   ! stick_lacks
   # Its pacman's files go with it.
   [ "$(find /tmp -maxdepth 1 -name 'nova-stick.*' 2>/dev/null | sort)" = "$before" ]
@@ -1091,7 +1091,7 @@ sda $((477 * GiB)) false false sata Samsung"
   progress_rows
   [ "${PROGRESS_ROWS[0]}" = "Checking the packages" ]
   [ "${PROGRESS_ROWS[5]}" = "Installing the apps" ]
-  # From the stick, with Firefox, which it lacks, from the internet: the
+  # From the stick, with a package it lacks from the internet: the
   # packages are checked online too.
   offline_repo_ready() { return 0; }
   ONLINE_TOO=1 progress_rows
@@ -1232,68 +1232,76 @@ sda $((477 * GiB)) false false sata Samsung"
 
 # --- the browser ---------------------------------------------------------------
 
-@test "browser: Supernova unless the answers name Firefox or Chrome, and nothing else" {
+@test "browser: Chrome unless the answers name Firefox, and nothing else" {
   questions_setup
   answers disk=/dev/vda user=ada password=s3cret-pass
   answers_from_file
-  [ "$BROWSER" = supernova ]
+  [ "$BROWSER" = chrome ]
   answers disk=/dev/vda user=ada password=s3cret-pass browser=firefox
   answers_from_file
   [ "$BROWSER" = firefox ]
   answers disk=/dev/vda user=ada password=s3cret-pass browser=opera
   run answers_from_file
   [ "$status" -ne 0 ]
-  [[ $output == *"browser=supernova, browser=firefox or browser=chrome"* ]]
+  [[ $output == *"browser=chrome or browser=firefox"* ]]
 }
 
-@test "browser: without the internet, or without the apps step that builds Chrome, it is Supernova, and said" {
+@test "browser: without the internet, or without the apps step that builds Chrome, it is Firefox, and said" {
   questions_setup
-  BROWSER=firefox INTERNET=no
+  BROWSER=chrome INTERNET=no
   settle_browser 2>"$SCRATCH/said"
-  [ "$BROWSER" = supernova ]
-  grep -q "No internet: Supernova is the browser" "$SCRATCH/said"
+  [ "$BROWSER" = firefox ]
+  grep -q "No internet: Firefox is the browser" "$SCRATCH/said"
   answers apps=no
   BROWSER=chrome INTERNET=yes
-  settle_browser 2>/dev/null
-  [ "$BROWSER" = supernova ]
+  settle_browser 2>"$SCRATCH/said"
+  [ "$BROWSER" = firefox ]
+  grep -q "apps=no: Chrome is built in that step, so Firefox is the browser" "$SCRATCH/said"
   answers apps=yes
   BROWSER=chrome INTERNET=yes
   settle_browser
   [ "$BROWSER" = chrome ]
+  # Firefox asked for stays Firefox, said or not.
+  BROWSER=firefox INTERNET=no
+  settle_browser 2>"$SCRATCH/said"
+  [ "$BROWSER" = firefox ]
+  [ ! -s "$SCRATCH/said" ]
 }
 
 @test "browser: what the packages step installs, and what the summary says" {
   questions_setup
-  BROWSER=supernova INTERNET=yes
-  [ "$(browser_packages)" = supernova ]
-  [ "$(summary_browser)" = "Browser      Supernova" ]
-  INTERNET=no
-  [[ $(summary_browser) == *"Firefox and Chrome need the internet"* ]]
-  BROWSER=firefox
+  BROWSER=firefox INTERNET=yes
   [ "$(browser_packages)" = firefox ]
   [ "$(summary_browser)" = "Browser      Firefox" ]
-  # Chrome is built at the end, with Supernova in the packages in case it cannot be.
-  BROWSER=chrome
-  [ "$(browser_packages)" = supernova ]
-  [[ $(summary_browser) == *"Google Chrome, built from Google's release at the end"*"Supernova beside it"* ]]
+  INTERNET=no
+  [[ $(summary_browser) == *"Firefox: Chrome needs the internet"* ]]
+  # Chrome is built at the end: nothing of it in the packages.
+  BROWSER=chrome INTERNET=yes
+  [ -z "$(browser_packages)" ]
+  [ "$(summary_browser)" = "Browser      Google Chrome, built from Google's release at the end" ]
 }
 
-@test "browser: the account's mimeapps.list names the one asked for, PDFs too, and no other line changes" {
+@test "browser: the skel names Firefox, for the web, web pages and PDFs; Chrome takes all four, and no other line changes" {
   export NOVA_TARGET=$SCRATCH/mnt
   TARGET=$NOVA_TARGET
   mkdir -p "$TARGET/home/ada/.config"
   cp "$REPO_ROOT/data/skel/.config/mimeapps.list" "$TARGET/home/ada/.config/"
-  grep -qx 'x-scheme-handler/https=supernova.desktop' "$TARGET/home/ada/.config/mimeapps.list"
-  set_browser ada firefox.desktop
-  [ "$(cat "$TARGET/home/ada/.config/mimeapps.list")" = "$(printf '%s\n' '[Default Applications]' \
+  local skel
+  skel=$(printf '%s\n' '[Default Applications]' \
     x-scheme-handler/http=firefox.desktop x-scheme-handler/https=firefox.desktop text/html=firefox.desktop \
     application/pdf=firefox.desktop inode/directory=org.gnome.Nautilus.desktop \
-    'text/plain=com.microsoft.VSCode.desktop;code.desktop;')" ]
+    'text/plain=com.microsoft.VSCode.desktop;code.desktop;')
+  [ "$(cat "$TARGET/home/ada/.config/mimeapps.list")" = "$skel" ]
   set_browser ada google-chrome.desktop
   [ "$(grep -c 'google-chrome.desktop' "$TARGET/home/ada/.config/mimeapps.list")" -eq 4 ]
+  [ "$(sed 's/google-chrome/firefox/' "$TARGET/home/ada/.config/mimeapps.list")" = "$skel" ]
+  # A list without a PDF line gets one.
+  sed -i '/^application\/pdf=/d' "$TARGET/home/ada/.config/mimeapps.list"
+  set_browser ada firefox.desktop
+  [ "$(cat "$TARGET/home/ada/.config/mimeapps.list")" = "$skel" ]
 }
 
-@test "apps: VS Code online, Chrome only when asked for and the default once it is in, Supernova when it is not" {
+@test "apps: VS Code online, Chrome only when asked for and the default once it is in, Firefox put in when it is not" {
   export NOVA_TARGET=$SCRATCH/mnt
   TARGET=$NOVA_TARGET
   mkdir -p "$TARGET/etc/sudoers.d" "$TARGET/home/ada/.config"
@@ -1304,23 +1312,52 @@ sda $((477 * GiB)) false false sata Samsung"
   rm() { :; }
   umount() { return 0; }
   as_user() { shift; echo "$*" >>"$SCRATCH/ran"; [[ " $* " != *" google-chrome "* || -z ${CHROME_FAILS:-} ]]; }
-  BROWSER=supernova install_apps ada 2>/dev/null
+  add_packages() { echo "add_packages $*" >>"$SCRATCH/ran"; }
+  BROWSER=firefox install_apps ada 2026/10/19 https://example.org/repo 2>/dev/null
   [ "$(grep -c nova-apps-install "$SCRATCH/ran")" -eq 1 ]
   grep -qx 'nova-apps-install --noconfirm --only visual-studio-code-bin' "$SCRATCH/ran"
+  fails grep -q add_packages "$SCRATCH/ran"
   : >"$SCRATCH/ran"
-  BROWSER=chrome install_apps ada 2>/dev/null
+  BROWSER=chrome install_apps ada 2026/10/19 https://example.org/repo 2>/dev/null
   [ "$(grep nova-apps-install "$SCRATCH/ran" | head -1)" = 'nova-apps-install --noconfirm --only google-chrome' ]
   grep -qx 'x-scheme-handler/https=google-chrome.desktop' "$TARGET/home/ada/.config/mimeapps.list"
+  fails grep -q add_packages "$SCRATCH/ran"
+  # Chrome that cannot be built: Firefox from where the packages came, which
+  # the skel names already.
   cp "$REPO_ROOT/data/skel/.config/mimeapps.list" "$TARGET/home/ada/.config/"
-  CHROME_FAILS=1 BROWSER=chrome run install_apps ada
-  [[ $output == *"Chrome did not install, so Supernova is the browser"* ]]
-  grep -qx 'x-scheme-handler/https=supernova.desktop' "$TARGET/home/ada/.config/mimeapps.list"
-  # Offline: nothing built, and what comes later said.
-  curl() { return 7; }
   : >"$SCRATCH/ran"
-  BROWSER=supernova run install_apps ada
+  CHROME_FAILS=1 BROWSER=chrome run install_apps ada 2026/10/19 https://example.org/repo
+  [[ $output == *"Chrome did not install, so Firefox is the browser"* ]]
+  grep -qx 'add_packages 2026/10/19 https://example.org/repo firefox' "$SCRATCH/ran"
+  grep -qx 'x-scheme-handler/https=firefox.desktop' "$TARGET/home/ada/.config/mimeapps.list"
+  # And when Firefox cannot be put in either, that is said.
+  add_packages() { return 1; }
+  CHROME_FAILS=1 BROWSER=chrome run install_apps ada 2026/10/19 https://example.org/repo
+  [[ $output == *"Firefox did not install either"* ]]
+  # Offline: nothing built, what comes later said, and Firefox in Chrome's
+  # place.
+  curl() { return 7; }
+  add_packages() { echo "add_packages $*" >>"$SCRATCH/ran"; }
+  : >"$SCRATCH/ran"
+  BROWSER=firefox run install_apps ada 2026/10/19 https://example.org/repo
   [[ $output == *"the welcome offers VS Code"* ]]
   [ ! -s "$SCRATCH/ran" ]
+  BROWSER=chrome run install_apps ada 2026/10/19 https://example.org/repo
+  [ "$(cat "$SCRATCH/ran")" = 'add_packages 2026/10/19 https://example.org/repo firefox' ]
+}
+
+@test "add_packages: pacstrap onto the system there, from the install's repositories, its mirror list kept, no snapshot taken" {
+  LOG=$SCRATCH/log TARGET=$SCRATCH/mnt
+  : >"$LOG"
+  offline_repo_ready() { return 0; }
+  pacstrap() { printf '%s\n' "SNAP_PAC_SKIP=${SNAP_PAC_SKIP:-} $*" >"$SCRATCH/pacstrap"; cat "$2" >"$SCRATCH/conf"; }
+  add_packages 2026/10/19 https://example.org/repo firefox
+  [ "$(sed 's#/tmp/nova-pacstrap\.[^ ]*#CONF#' "$SCRATCH/pacstrap")" = "SNAP_PAC_SKIP=y -C CONF -M $TARGET firefox" ]
+  grep -qx '\[nova-offline\]' "$SCRATCH/conf"
+  # Its configuration goes with it.
+  [ ! -e "$(awk '{ print $3 }' "$SCRATCH/pacstrap")" ]
+  pacstrap() { return 1; }
+  fails add_packages 2026/10/19 https://example.org/repo firefox
 }
 
 @test "screens: a network that comes up during the questions brings the browser question, and its step above them" {
@@ -1346,11 +1383,12 @@ sda $((477 * GiB)) false false sata Samsung"
   questions_on_screen no 2>"$SCRATCH/screens"
   [ "$(gum_replies_left)" = 0 ]
   fails grep -q 'Your web browser?' "$GUM_LOG"
+  [ "$BROWSER" = firefox ]
   # The computer's questions twice: the time zone is its filter.
   [ "$(grep -c '^filter' "$GUM_LOG")" -eq 2 ]
 }
 
-@test "screens: online, the browser is asked after the computer, Supernova first, and the summary says it" {
+@test "screens: online, the browser is asked after the computer, Chrome first, and the summary says it" {
   questions_setup
   NOVA_KEYMAP=es INTERNET=yes
   stub_gum 0 no "Ada Lovelace" "" s3cret-pass s3cret-pass "" Europe/Rome firefox erase
@@ -1359,6 +1397,6 @@ sda $((477 * GiB)) false false sata Samsung"
   [ "$(gum_replies_left)" = 0 ]
   [ "$BROWSER" = firefox ]
   grep -q '^choose .*Your web browser?' "$GUM_LOG"
-  [[ $(grep '^choose .*Your web browser?' "$GUM_LOG") == *"Supernova: Nova's own"*Firefox*"Google Chrome"* ]]
+  [[ $(grep '^choose .*Your web browser?' "$GUM_LOG") == *"Google Chrome"*Firefox* ]]
   grep -q 'Browser      Firefox' "$SCRATCH/screens"
 }

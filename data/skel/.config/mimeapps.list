@@ -1,6 +1,7 @@
 [Default Applications]
-x-scheme-handler/http=supernova.desktop
-x-scheme-handler/https=supernova.desktop
-text/html=supernova.desktop
+x-scheme-handler/http=firefox.desktop
+x-scheme-handler/https=firefox.desktop
+text/html=firefox.desktop
+application/pdf=firefox.desktop
 inode/directory=org.gnome.Nautilus.desktop
 text/plain=com.microsoft.VSCode.desktop;code.desktop;

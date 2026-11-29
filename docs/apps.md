@@ -32,8 +32,6 @@ An `<app>` is its ID (`org.gimp.GIMP`), package (`gimp`) or name (`chrome`).
 
 An app in more than one place is one app, and installs from Arch first: that is the version the release was tested with, it uses the system's theme, fonts and file dialogs, and it is usually far smaller (GIMP: 43 MB from Arch, 103 MB plus a 433 MB runtime from Flathub). Discord goes to Flathub first: it wants its newest release, which a pinned snapshot lags behind. Flathub has its own case: no password, often a newer version, a sandbox. **From** offers the other source.
 
-Supernova, Nova's browser, comes with Nova and updates with it; it is not in the App Center.
-
 ## Games
 
 - **Steam**, and any app that needs Vulkan, installs from Arch with the Vulkan driver for your graphics card (32-bit too for Steam), and nothing for a card you don't have.

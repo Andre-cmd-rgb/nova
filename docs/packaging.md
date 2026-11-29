@@ -15,7 +15,6 @@ Every package Nova publishes has its PKGBUILD under `packaging/`.
 | `nvidia-open-nova` | Arch's `nvidia-open` packaging | NVIDIA's open modules prebuilt for `linux-nova`, so no DKMS on the laptop |
 | `limine-entry-tool`, `limine-snapper-sync` | the AUR recipes, pinned | the boot-entry and snapshot-menu tools, which are AUR-only |
 | `whisper-cpp` | `packaging/whisper-cpp`, its release tag | dictation's speech engine, with its own copy of ggml: Arch's links Arch's ggml, which breaks it as it moves on |
-| `supernova` | `packaging/supernova`, a pinned commit of [Supernova](https://github.com/Andre-cmd-rgb/supernova) | Nova's own browser; in no Arch repository |
 | `cmatrix` | Arch's `cmatrix` packaging, from upstream's current commit | 2.0, the last release, fills a resized window with solid blocks; upstream fixed that in 2020 and has made no release since |
 | `hyprland` | Arch's `hyprland` packaging, plus nine patches | `xwayland:scale`: X11 apps the same size on every display, which Hyprland does not have yet; X11 games fullscreen at the resolution they set, with a mouse that turns their view; release binds that fire when the modifier is let go first, which dictation's Super+D needs; and a window group's tabs without 160 MiB of textures at 4K, no unused depth buffer on Intel's iris (48 MiB a 4K monitor), and fullscreen windows drawn with alpha sent straight to the display at a scale above 1, and back with no black frames; and a frame without effects drawn straight into the display's buffer, without the copy from a work buffer |
 
@@ -112,17 +111,6 @@ To retire: once Arch ships a cmatrix with those commits, delete `packaging/cmatr
 - **One release at a time:** `nova-dictationd` declares libparakeet's functions and structs as that release's `include/parakeet.h` does, and passes two of them by value. The soname is the major version only (`.so.1` for every 1.x) while `parakeet_full_params` changes between minor releases, so the daemon asks `parakeet_version()` as it opens the library and treats any release but `VERSION` in `src/dictation/src/engine.rs` as no engine (Settings and `nova dictation status` say so, the journal says which). A test ties `VERSION` to this `pkgver`.
 
 To update: bump `pkgver` to a newer tag, then the checksum (`makepkg -g`); check every declaration in `src/dictation/src/engine.rs` against the new `include/parakeet.h`, and only then move its `VERSION` to the same tag (the test fails until both agree). Arch's version no longer matters.
-
-## supernova
-
-**Supernova's own PKGBUILD (`packaging/arch/PKGBUILD` in its repository), built from the Supernova commit `_commit` pins.**
-
-- **What it is:** Nova's browser, on the castlabs Electron for Content Security that Supernova's `electron.lock` pins (Chromium plus Google's licensed Widevine, so Netflix and Spotify play). `prepare()` stops the build if the PKGBUILD's castlabs version, URL or checksum differ from that `electron.lock`.
-- **The default browser, not a dependency:** `nova` does not depend on it; the installer installs it unless Firefox is asked for (Chrome, built online from its AUR recipe, comes beside it), from the stick's offline repository too (`every_package` in `installer/install-machine.bash`), and the skel's `mimeapps.list` names it. It is not in the App Center's catalog.
-- **Two changes from Supernova's copy:** the source is the pinned commit of the published repository instead of a local checkout, and `check()`, which runs Supernova's unit tests and starts the browser headless (`tools/smoke.sh`), runs it without Chromium's sandbox where user namespaces are forbidden, as in CI's Docker containers. The job's container has a 1 GB `/dev/shm`, since Docker's 64 MB is too little for Chromium.
-- **No setuid helper:** `chrome-sandbox` is not shipped; Chromium's sandbox runs on user namespaces, which Arch's kernels allow.
-
-To update: set `_commit` to a newer commit of Supernova's `main`, carry over any change to its `packaging/arch/PKGBUILD`, and build.
 
 ## hyprland
 

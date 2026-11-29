@@ -83,11 +83,6 @@ folder under packaging/ (Nova's own are packaging/nova and packaging/nova-keyrin
   https://gitlab.com/Zesko/limine-snapper-sync, GPL-3.0), from the commits of their tags,
   unmodified, compiled with GraalVM Community Edition's native-image, by
   packaging/limine-entry-tool and packaging/limine-snapper-sync.
-- Supernova, Nova's browser (https://github.com/Andre-cmd-rgb/supernova, MIT), from the
-  commit it pins, by packaging/supernova. It runs on castlabs' Electron for Content
-  Security (https://github.com/castlabs/electron-releases), unmodified: Electron (MIT) and
-  Chromium (BSD-style and others, LICENSES.chromium.html in the package). Supernova's
-  own NOTICE, in the package, names the rest.
 
 The website's background photographs (site/wallpapers) and the wallpapers shown in the
 documentation screenshots are CC0 1.0 (Public Domain Dedication) photographs from

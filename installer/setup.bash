@@ -264,12 +264,10 @@ create_user() {
   # Settings sets one: not worth stopping a setup for.
   as_user "$user" nova-theme set white ||
     warn "The theme did not apply; choose one in Settings, Appearance."
-  [[ $BROWSER != firefox ]] || set_browser "$user" firefox.desktop
 }
 
 # The account's default browser, in the mimeapps.list it has from Nova's
-# skel, which names Supernova: for the web and web pages, and for PDFs, which
-# Firefox and Chrome open and Supernova does not.
+# skel, which names Firefox: for the web, web pages and PDFs.
 set_browser() { # user desktop-entry
   local list=$TARGET/home/$1/.config/mimeapps.list
   [[ -f $list ]] || return 0
@@ -280,14 +278,16 @@ set_browser() { # user desktop-entry
 # Chrome when it is the browser asked for, VS Code (built from their AUR
 # recipes, since neither may be redistributed) and the mise tools, Claude Code
 # and Codex. Online only, and never fatal: the system is complete without
-# them (Supernova is there beside Chrome), the welcome offers VS Code at the
-# first login online, and mise install finishes the rest.
-install_apps() {
-  local user=$1 rule=$TARGET/etc/sudoers.d/90-nova-install-apps names=VS\ Code
+# them, Firefox comes in Chrome's place when it cannot be built, the welcome
+# offers VS Code at the first login online, and mise install finishes the
+# rest.
+install_apps() { # user arch-date nova-repo
+  local user=$1 rule=$TARGET/etc/sudoers.d/90-nova-install-apps names=VS\ Code chrome=no
   [[ $BROWSER != chrome ]] || names="Chrome, VS Code"
   if ! curl -fsI --max-time 10 -o /dev/null https://aur.archlinux.org/; then
     warn "No internet: $names, Claude Code and Codex are not installed."
     warn "Once connected, the welcome offers VS Code, and mise install sets up the rest."
+    [[ $BROWSER != chrome ]] || firefox_instead "$2" "$3"
     return 0
   fi
   say "Installing $names, Claude Code and Codex"
@@ -300,12 +300,9 @@ install_apps() {
   install -m 440 /dev/null "$rule"
   CLEANUP+=("$rule")
   if mount --bind "$held" "$rule"; then
-    if [[ $BROWSER == chrome ]]; then
-      if as_user "$user" nova-apps-install --noconfirm --only google-chrome; then
-        set_browser "$user" google-chrome.desktop
-      else
-        warn "Chrome did not install, so Supernova is the browser; the App Center installs Chrome."
-      fi
+    if [[ $BROWSER == chrome ]] && as_user "$user" nova-apps-install --noconfirm --only google-chrome; then
+      set_browser "$user" google-chrome.desktop
+      chrome=yes
     fi
     as_user "$user" nova-apps-install --noconfirm --only visual-studio-code-bin ||
       warn "VS Code did not install; the App Center installs it."
@@ -314,6 +311,18 @@ install_apps() {
     warn "$names did not install; the App Center installs them."
   fi
   rm -f -- "$rule" "$held"
+  if [[ $BROWSER == chrome && $chrome == no ]]; then
+    warn "Chrome did not install, so Firefox is the browser; the App Center installs Chrome."
+    firefox_instead "$2" "$3"
+  fi
   as_user "$user" mise install --yes ||
     warn "The mise tools did not install; run mise install after the first login."
+}
+
+# Firefox, which the skel's mimeapps.list names already, when Chrome could not
+# be built: from where the packages came, the stick or the internet.
+firefox_instead() { # arch-date nova-repo
+  info "Installing Firefox in Chrome's place"
+  add_packages "$1" "$2" firefox ||
+    warn "Firefox did not install either; the App Center installs a browser."
 }
