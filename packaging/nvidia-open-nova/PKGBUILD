@@ -1,7 +1,7 @@
 # Maintainer: Andre-cmd-rgb <https://github.com/Andre-cmd-rgb/nova>
 #
-# Derived from the Arch Linux `nvidia-open` package (615.78.08-3, packaging commit
-# ef1950544c4648b37ba56fec7b58b8ef866e2b42) by Sven-Hendrik Haase and Peter Jung,
+# Derived from the Arch Linux `nvidia-open` package (620.73.04-3, packaging commit
+# a0da7d6512faf0e363799b13204dd9ca597d0183) by Sven-Hendrik Haase and Peter Jung,
 # licensed 0BSD. It builds the same open kernel modules, from the same
 # nvidia-open-dkms sources, against linux-nova instead of linux.
 #
@@ -9,11 +9,12 @@
 # release's Arch Linux Archive snapshot because userspace and modules have to match
 # exactly, and the linux-nova build the modules are for. A change in either makes a
 # newer package. The release workflow writes it from the snapshot and the kernel it
-# just built (see docs/packaging.md); the value here is the last one released. Out of
+# just built (see docs/packaging.md); the value here is only the last pair it was built
+# for, by a release or by hand after a kernel update. Out of
 # step, the build fails loudly: it cannot resolve nvidia-open-dkms=$_nvidia.
 
 pkgname=nvidia-open-nova
-pkgver=615.78.08_7.2.11.arch1_1
+pkgver=620.73.04_7.3.6.arch1_1
 pkgrel=1
 _nvidia=${pkgver%%_*}
 pkgdesc='NVIDIA open kernel modules for linux-nova'
@@ -37,7 +38,7 @@ package() {
 
   # Modules are specific to one kernel build, so depend on exactly the linux-nova this
   # was built against. The kernel release is <pkgver with the first '-' as '.'>-<pkgrel>
-  # followed by '-nova', e.g. 7.2.11-arch1-1-nova is package version 7.2.11.arch1-1.
+  # followed by '-nova', e.g. 7.3.6-arch1-1-nova is package version 7.3.6.arch1-1.
   _kernpkgver=${_kernver%-nova}
   _kernpkgver=${_kernpkgver/-/.}
   # (The ${:+} form keeps `makepkg --printsrcinfo`, which evaluates this line without

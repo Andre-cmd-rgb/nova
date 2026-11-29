@@ -66,11 +66,11 @@ A changed `packaging/linux-nova` means the next release rebuilds the kernel inst
 
 ## nvidia-open-nova
 
-**Its `pkgver` joins two versions**, NVIDIA's and the `linux-nova` build the modules are for: `615.78.08_7.2.11.arch1_1`.
+**Its `pkgver` joins two versions**, NVIDIA's and the `linux-nova` build the modules are for: `620.73.04_7.3.6.arch1_1`.
 
 - NVIDIA's must equal `extra/nvidia-utils` in the release's Arch snapshot, because userspace and modules have to match exactly.
 - The release workflow writes both from the snapshot and the kernel it built, so a new driver in Arch, or a new kernel, needs nothing by hand.
-- The committed value is only the last one released.
+- The committed value is only the last pair it was built for, by a release or by hand after a kernel update.
 
 ## limine-entry-tool and limine-snapper-sync
 
