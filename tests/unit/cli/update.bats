@@ -253,7 +253,7 @@ update() { "$REPO_ROOT/src/cli/bin/nova-update" --release-file "$SCRATCH/release
   [ "$output" = "available 1.0.0-beta.2" ]
 }
 
-@test "the check says an update that did not finish, unless a newer release is out" {
+@test "the check says an update that did not finish first, before a release, and without GitHub" {
   echo 1.0.0beta.2 >"$PKGVER"
   export NOVA_UPDATE_CACHE="$SCRATCH/cache" NOVA_UPDATE_API=http://127.0.0.1:9
   echo "$(date +%s) v1.0.0-beta.2" >"$NOVA_UPDATE_CACHE"
@@ -269,6 +269,16 @@ update() { "$REPO_ROOT/src/cli/bin/nova-update" --release-file "$SCRATCH/release
   echo "$(date +%s) v1.0.0-beta.3" >"$NOVA_UPDATE_CACHE"
   run "$REPO_ROOT/src/cli/bin/nova-update" --check
   [ "$output" = "available 1.0.0-beta.3" ]
+  # Stopped before nova itself went in, or with a newer release out, or with
+  # no network (no cached answer, GitHub out of reach): unfinished.
+  rm "$SCRATCH/bin/pgrep"
+  echo 1.0.0beta.1 >"$PKGVER"
+  run "$REPO_ROOT/src/cli/bin/nova-update" --check
+  [ "$output" = "unfinished 1.0.0-beta.2" ]
+  rm "$NOVA_UPDATE_CACHE"
+  run "$REPO_ROOT/src/cli/bin/nova-update" --check
+  [ "$status" -eq 0 ]
+  [ "$output" = "unfinished 1.0.0-beta.2" ]
 }
 
 @test "the check says a repair that is due when nothing else waits, and asks no authentication for it" {
