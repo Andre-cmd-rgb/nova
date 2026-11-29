@@ -11,8 +11,8 @@ import "../../Commons/Wifi.js" as Wifi
 // (WifiLinkView). The bar's Wi-Fi menu stays the quick way in, and joins the
 // enterprise (802.1X) networks this page leaves to it: those ask for an
 // identity too, and their server is checked there, in one place
-// (panels/network/Model.js). The two list the same networks, in the same
-// order, with the same bars and words (Commons/Wifi.js).
+// (panels/network/bin/join-enterprise). The two list the same networks, in
+// the same order, with the same bars and words (Commons/Wifi.js).
 Column {
   id: root
   spacing: Style.space(22)

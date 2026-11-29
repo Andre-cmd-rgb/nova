@@ -11,26 +11,30 @@ import "plugins/panels/network/Model.js" as Model
 
 // The network panel joining a WPA Enterprise network: the real Panel.qml on
 // a fake bar, given a stand-in for NetworkManager's radio and its networks
-// (the panel's <networking>), with nmcli and journalctl as stubs, so that no
-// NetworkManager and no journal of the machine's is reached. What is
-// checked: the server is checked unless the user chose otherwise, the
-// password reaches nmcli on stdin and never on a command line, a server
-// that could not be confirmed is told apart from a wrong password by
-// wpa_supplicant's lines, and only the first offers to join without the
-// check.
+// (the panel's <networking>), running its real bin/join-enterprise with
+// nmcli and journalctl as stubs, so that no NetworkManager and no journal
+// of the machine's is reached. The stub nmcli reads its edit prompt as the
+// real one does. What is checked: the server is checked unless the user
+// chose otherwise; the password reaches nmcli exactly, and on no command
+// line; a server not confirmed is told apart from a wrong password, by
+// wpa_supplicant's lines of this card alone; only the first offers to join
+// without the check; a join's end is told to it alone.
+// tests/unit/shell/join-enterprise.bats takes the script through the rest.
 ShellRoot {
   id: test
 
   readonly property string home: Quickshell.env("HOME")
   readonly property string uuid: "0b6d2a54-5c1e-4d7e-9a3f-2f1c8e4b7a10"
-  readonly property string secret: "pass word; $(touch pwned)"
+  readonly property string secret: "  pass word; $(touch pwned) "
+  readonly property string cursorRead: "journalctl -q -n 1 --show-cursor -o cat"
+  readonly property string linesRead: "journalctl -q -o cat --after-cursor s=stub;i=1 _SYSTEMD_UNIT=wpa_supplicant.service _UID=0"
   readonly property string certError: "wlp9s0: CTRL-EVENT-EAP-STARTED EAP authentication started\n" +
     "wlp9s0: CTRL-EVENT-EAP-TLS-CERT-ERROR reason=1 depth=1 subject='/CN=Uni CA' err='self-signed certificate in certificate chain'\n" +
-    "wlp9s0: CTRL-EVENT-EAP-FAILURE EAP authentication failed\n"
+    "wlp9s0: CTRL-EVENT-EAP-FAILURE EAP authentication failed"
   readonly property string refused: "wlp9s0: CTRL-EVENT-EAP-STARTED EAP authentication started\n" +
-    "wlp9s0: CTRL-EVENT-EAP-PEER-CERT depth=0 subject='/CN=radius.uni.it' hash=00\n" +
     "wlp9s0: EAP-MSCHAPV2: failure message: 'E=691 R=0 V=3' (retry not allowed, error 691)\n" +
-    "wlp9s0: CTRL-EVENT-EAP-FAILURE EAP authentication failed\n"
+    "wlp9s0: CTRL-EVENT-EAP-FAILURE EAP authentication failed"
+  readonly property string otherCard: "wlp2s0: CTRL-EVENT-EAP-TLS-CERT-ERROR reason=1 depth=0 subject='/CN=x' err='unable to get local issuer certificate'"
 
   property QtObject fakeBar: QtObject {
     readonly property int thickness: 30
@@ -74,10 +78,11 @@ ShellRoot {
   }
 
   FakeNetwork { id: eduroam; name: "eduroam"; signalStrength: 0.8 }
-  FakeNetwork { id: staff; name: "staff"; signalStrength: 0.6 }
+  FakeNetwork { id: staff; name: "staff"; signalStrength: 0.6; security: WifiSecurityType.Wpa3SuiteB192 }
 
   QtObject {
     id: radio
+    property string name: "wlp9s0"
     property int type: DeviceType.Wifi
     property bool connected: false
     property bool scannerEnabled: false
@@ -95,8 +100,9 @@ ShellRoot {
   property Panel panel: Panel { bar: test.fakeBar; networking: networking }
 
   FileView { id: calls; path: test.home + "/stub-calls"; printErrors: false; blockAllReads: true }
-  FileView { id: edits; path: test.home + "/nmcli-edit"; printErrors: false; blockAllReads: true }
+  FileView { id: sets; path: test.home + "/nmcli-set"; printErrors: false; blockAllReads: true }
   FileView { id: upExit; path: test.home + "/nmcli-up-exit"; printErrors: false; blockWrites: true }
+  FileView { id: profiles; path: test.home + "/nmcli-profiles"; printErrors: false; blockWrites: true }
   FileView { id: journal; path: test.home + "/journal"; printErrors: false; blockWrites: true }
 
   function check(ok, what) {
@@ -181,8 +187,13 @@ ShellRoot {
     return shown(item => item.placeholderText === placeholder)
   }
 
+  // A button by its words, shown.
+  function button(words) {
+    return shown(item => item.text === words && typeof item.clicked === "function")
+  }
+
   function offer() {
-    return shown(item => item.text === "Join Without Checking")
+    return button("Join Without Checking")
   }
 
   function said(words) {
@@ -202,27 +213,49 @@ ShellRoot {
     return all().slice(mark)
   }
 
+  // What nmcli's edit prompt set, since the last start(): the stub notes
+  // each set as <property>=<value>, as the real prompt would take it.
+  property int setMark: 0
+
+  function setsNoted() {
+    sets.reload()
+    return sets.text().split("\n").filter(line => line !== "").slice(setMark)
+  }
+
+  // Bytes in hex ("0x...") as the UTF-8 text they are.
+  function fromHex(hex) {
+    return decodeURIComponent(hex.slice(2).replace(/../g, "%$&"))
+  }
+
   // A join to come: how nmcli's `connection up` ends, and what the journal
   // has of it. Never an empty text: a FileView that has not read its file
   // takes "" for what it holds already, and writes nothing.
   function start(code, lines) {
     mark = all().length
+    sets.reload()
+    setMark = sets.text().split("\n").filter(line => line !== "").length
     upExit.setText(code + "\n")
     journal.setText(lines + "\n")
   }
 
-  // The join's nmcli profile, with the server's checks after it.
-  function made(ssid, identity, checks) {
-    return ["nmcli connection add type wifi con-name " + ssid + " ssid " + ssid + " connection.uuid U wifi-sec.key-mgmt wpa-eap 802-1x.eap peap 802-1x.phase2-auth mschapv2 802-1x.identity " + identity + " 802-1x.auth-timeout 8" + (checks ? " " + checks : ""),
+  // The script's calls for a join that fails: the profile made, the
+  // password set, the cursor taken, the attempt, wpa_supplicant's lines
+  // read, and the profile taken away.
+  function failedJoin(ssid, identity, checks) {
+    return ["nmcli -t -f UUID,NAME connection show",
+      "nmcli connection add type wifi con-name " + ssid + " ssid " + ssid + " connection.uuid U wifi-sec.key-mgmt wpa-eap 802-1x.eap peap 802-1x.phase2-auth mschapv2 802-1x.identity " + identity + " 802-1x.auth-timeout 8" + (checks ? " " + checks : ""),
       "nmcli connection edit uuid U",
-      "nmcli connection up uuid U"]
+      test.cursorRead,
+      "nmcli --wait 25 connection up uuid U ifname wlp9s0",
+      test.linesRead,
+      "nmcli connection delete uuid U"]
   }
 
   function rowOf(ssid) {
     return panel.rows.find(row => row.ssid === ssid)
   }
 
-  // Types into the prompt open under <ssid>'s row, and presses Enter.
+  // Types into the open prompt, and presses Enter.
   function type(identity, password) {
     field("Identity (user@domain)").text = identity
     const box = field("Passphrase")
@@ -233,6 +266,7 @@ ShellRoot {
   Component.onCompleted: Qt.callLater(begin)
 
   function begin() {
+    profiles.setText("1111aaaa-0000-4000-8000-000000000001:eduroam\n2222bbbb-0000-4000-8000-000000000002:eduroam-guest\n")
     panel.open()
     when(() => !!rowOf("eduroam") && !!rowOf("staff"), ask, "the panel lists the two enterprise networks")
   }
@@ -241,23 +275,23 @@ ShellRoot {
     panel.joinOrLeave(rowOf("eduroam"))
     check(field("Identity (user@domain)") !== null && field("Passphrase") !== null, "a click on an enterprise network asks for an identity and a password")
     start(4, test.certError)
-    type("ana@Uni.it", test.secret)
+    type(" ana@Uni.it ", test.secret)
     same([panel.busy, !!panel.doing && panel.doing.scripted], [true, true], "Enter joins, through the script")
     // NetworkManager's word comes before the script ends, and waits for it.
     eduroam.connectionFailed(ConnectionFailReason.NoSecrets)
     same(panel.busy, true, "NetworkManager's reason alone does not end an enterprise join")
+    panel.enterpriseEnded(panel.doing.run - 1, Model.UNCONFIRMED)
+    same(panel.busy, true, "nor does the end of a join begun before it")
     when(() => !panel.busy, unconfirmed, "the join that fails the server's check ends")
   }
 
   function unconfirmed() {
-    const lines = noted()
-    same(lines.slice(0, 3), made("eduroam", "ana@Uni.it", "802-1x.system-ca-certs yes 802-1x.domain-suffix-match uni.it"), "the profile checks the server: the system's trust, and the realm's domain")
-    check(/^journalctl -q -b -o cat --since @[0-9]+ _COMM=wpa_supplicant$/.test(lines[3] || ""), "the join failed: wpa_supplicant's lines since it began are read")
-    same(lines.slice(4), ["nmcli connection delete uuid U"], "and the profile is taken away")
-    edits.reload()
-    same(edits.text(), "set 802-1x.password " + test.secret + "\nsave\nquit\n", "the password reaches nmcli on stdin, as it was typed")
-    check(calls.text().indexOf("pass word") < 0, "and on no command line")
-    same(panel.failure, { ssid: "eduroam", why: Model.UNCONFIRMED_TEXT, unconfirmed: true }, "a certificate wpa_supplicant refused: the server could not be confirmed")
+    same(noted(), failedJoin("eduroam", "ana@Uni.it", "802-1x.system-ca-certs yes 802-1x.domain-suffix-match uni.it"), "the profile checks the server against the realm's domain; the identity goes without the spaces at its ends; this attempt's lines, of wpa_supplicant's own unit as root, are read")
+    const given = setsNoted()
+    same(given, ["802-1x.password-raw=" + Model.passwordHex(test.secret), "save"], "the password goes to nmcli's prompt as its bytes")
+    check(given.length > 0 && fromHex(given[0].split("=")[1]) === test.secret, "and nmcli takes it exactly, the spaces at its ends and all")
+    check(calls.text().indexOf("pass word") < 0 && calls.text().indexOf(Model.passwordHex(test.secret)) < 0, "and from no command line")
+    same(panel.failure, { ssid: "eduroam", why: Model.UNCONFIRMED_TEXT, unconfirmed: true }, "a certificate wpa_supplicant refused on this card: the server could not be confirmed")
     check(said(Model.UNCONFIRMED_TEXT), "the prompt says so")
     check(offer() !== null, "and offers to join without the check")
     check(field("Passphrase") === null, "in place of the fields")
@@ -273,54 +307,56 @@ ShellRoot {
   }
 
   function uncheckedRefused() {
-    same(noted().slice(0, 3), made("eduroam", "ana@Uni.it", ""), "without the check: no trust, no domain, the identity and password as typed")
+    same(noted()[1], failedJoin("eduroam", "ana@Uni.it", "")[1], "without the check: no trust, no domain")
     same(panel.failure, { ssid: "eduroam", why: "Wrong password", unconfirmed: false }, "a password the server refused is a wrong password")
-    check(offer() === null, "with no offer to join without the check")
+    check(offer() === null, "with no offer")
     when(() => field("Passphrase") !== null, retry, "after two seconds, the password is asked again")
   }
 
   function retry() {
     start(0, "")
     field("Passphrase").accepted()
-    when(() => noted().length >= 3, () => {
-      same(noted(), made("eduroam", "ana@Uni.it", ""), "a try after that from the same prompt leaves the server unchecked too")
+    when(() => noted().indexOf("nmcli --wait 25 connection up uuid U ifname wlp9s0") >= 0, () => {
+      same(noted()[1], failedJoin("eduroam", "ana@Uni.it", "")[1], "a try after that from the same prompt leaves the server unchecked too")
       eduroam.known = true
       eduroam.connected = true
-      when(() => !panel.busy, joined, "the network NetworkManager joined settles the join")
+      when(() => !panel.busy && noted().length >= 6, joined, "the network NetworkManager joined settles the join")
     }, "the script runs")
   }
 
   function joined() {
-    same([panel.failure, field("Passphrase"), offer()], [null, null, null], "joined: no failure, and the prompt put away")
+    same(noted().slice(4), ["nmcli --wait 25 connection up uuid U ifname wlp9s0", "nmcli connection delete uuid 1111aaaa-0000-4000-8000-000000000001"], "joined: the earlier profile named after the network is deleted, no other")
+    same([panel.failure, field("Passphrase"), offer()], [null, null, null], "and no failure, and the prompt put away")
     eduroam.known = false
     eduroam.connected = false
+    profiles.setText("\n")
 
-    // A network with no realm in its identity, and a wrong password.
+    // WPA3 Enterprise asks for an identity too. Its identity has no realm,
+    // and the only certificate error is another card's.
     panel.joinOrLeave(rowOf("staff"))
-    start(4, test.refused)
+    check(field("Identity (user@domain)") !== null, "WPA3 Enterprise asks for an identity")
+    start(4, test.otherCard)
     type("bob", "wrong")
-    when(() => !panel.busy, staffRefused, "the join of a second network ends")
-  }
-
-  function staffRefused() {
-    same(noted().slice(0, 3), made("staff", "bob", "802-1x.system-ca-certs yes"), "with no realm: the system's trust alone")
-    same(panel.failure, { ssid: "staff", why: "Wrong password", unconfirmed: false }, "its password refused: wrong")
-    check(offer() === null, "and no offer to join without the check")
-    when(() => field("Passphrase") !== null, unread, "the password asked again")
-  }
-
-  // A journal the user cannot read, or one with nothing of the join's: the
-  // row says what NetworkManager said.
-  function unread() {
-    start(4, "")
-    field("Passphrase").accepted()
     staff.connectionFailed(ConnectionFailReason.NoSecrets)
+    when(() => !panel.busy, anotherCard, "the join of a second network ends")
+  }
+
+  function anotherCard() {
+    same(noted()[1], failedJoin("staff", "bob", "802-1x.system-ca-certs yes")[1], "with no realm: the system's trust alone")
+    same(panel.failure, { ssid: "staff", why: "Passphrase required", unconfirmed: false }, "another card's certificate error: NetworkManager's reason, and no offer")
+    check(offer() === null, "no offer")
+    when(() => field("Passphrase") !== null, both, "the password asked again")
+  }
+
+  function both() {
+    start(4, test.certError + "\n" + test.refused)
+    field("Passphrase").accepted()
     when(() => !panel.busy, () => {
-      same(panel.failure, { ssid: "staff", why: "Passphrase required", unconfirmed: false }, "nothing in the journal: NetworkManager's reason")
-      check(offer() === null, "and no offer")
+      same(panel.failure, { ssid: "staff", why: "Wrong password", unconfirmed: false }, "both lines in one attempt: the password went to a server that passed the check, and was refused")
+      check(offer() === null, "never an offer then")
       panel.close()
       same(panel.opened, false, "the panel closes")
       finish()
-    }, "the join with nothing in the journal ends")
+    }, "the join with both lines ends")
   }
 }

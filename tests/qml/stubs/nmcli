@@ -1,15 +1,64 @@
-#!/bin/sh
+#!/bin/bash
 # nmcli as the network panel's enterprise join asks it
-# (Model.ENTERPRISE_SCRIPT): each call noted in $HOME/stub-calls, as `record`
-# notes one; what `connection edit` is given on stdin, the password with it,
-# added to $HOME/nmcli-edit; `connection up` ends with the code in
-# $HOME/nmcli-up-exit, 0 without one. Every other call does nothing, and
-# succeeds. No NetworkManager is asked anything.
+# (panels/network/bin/join-enterprise), with nothing of NetworkManager's
+# reached; tests/unit/shell/join-enterprise.bats uses it too. Each call is
+# noted in $HOME/stub-calls, a line a call, as `record` notes one.
+#
+# `connection edit` reads its prompt as nmcli does: each line stripped of
+# the spaces at either end, then `set <property> <value>`, the value what
+# follows the spaces after the property, and a value left empty asked for
+# on the next line (which is then the value, stripped too). What each set
+# gave is added to $HOME/nmcli-set as <property>=<value>, and `save` as a
+# line of its own: a password nmcli would change shows changed there.
+# `connection show` prints $HOME/nmcli-profiles (UUID:NAME lines, as -t
+# writes them). `connection add` ends with the code in $HOME/nmcli-add-exit,
+# and `connection up` waits $HOME/nmcli-up-sleep seconds, then ends with the
+# code in $HOME/nmcli-up-exit; 0 without them.
 line=nmcli
 for word in "$@"; do line="$line $word"; done
 printf '%s\n' "$line" >>"$HOME/stub-calls"
-case "$1 $2" in
-  "connection edit") cat >>"$HOME/nmcli-edit" ;;
-  "connection up") exit "$(cat "$HOME/nmcli-up-exit" 2>/dev/null || echo 0)" ;;
+while [[ ${1:-} == -* ]]; do
+  case $1 in
+    -f | -g | -w | --fields | --get-values | --wait) shift 2 ;;
+    *) shift ;;
+  esac
+done
+strip() {
+  local text=$1
+  text=${text#"${text%%[![:space:]]*}"}
+  printf '%s' "${text%"${text##*[![:space:]]}"}"
+}
+case "${1:-} ${2:-}" in
+  "connection edit")
+    asked=''
+    while IFS= read -r raw || [[ -n $raw ]]; do
+      text=$(strip "$raw")
+      if [[ -n $asked ]]; then
+        printf '%s=%s\n' "$asked" "$text" >>"$HOME/nmcli-set"
+        asked=''
+        continue
+      fi
+      command=${text%%[[:space:]]*}
+      rest=$(strip "${text#"$command"}")
+      case $command in
+        set)
+          property=${rest%%[[:space:]]*}
+          value=$(strip "${rest#"$property"}")
+          if [[ -z $value ]]; then asked=$property; else printf '%s=%s\n' "$property" "$value" >>"$HOME/nmcli-set"; fi
+          ;;
+        save) echo save >>"$HOME/nmcli-set" ;;
+        quit) exit 0 ;;
+      esac
+    done
+    ;;
+  "connection show") cat "$HOME/nmcli-profiles" 2>/dev/null ;;
+  "connection add") exit "$(cat "$HOME/nmcli-add-exit" 2>/dev/null || echo 0)" ;;
+  "connection up")
+    # Stopped while it waits, it takes its wait with it.
+    sleep "$(cat "$HOME/nmcli-up-sleep" 2>/dev/null || echo 0)" &
+    trap 'kill $! 2>/dev/null; exit 143' TERM
+    wait $!
+    exit "$(cat "$HOME/nmcli-up-exit" 2>/dev/null || echo 0)"
+    ;;
 esac
 exit 0

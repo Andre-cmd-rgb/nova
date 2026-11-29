@@ -1,10 +1,15 @@
-#!/bin/sh
-# journalctl as the network panel's enterprise join reads it once the join
-# failed: the call noted in $HOME/stub-calls, as `record` notes one, and
-# $HOME/journal printed as the lines it found, nothing without one. No
-# journal of the machine's is read.
+#!/bin/bash
+# journalctl as the network panel's enterprise join reads it
+# (panels/network/bin/join-enterprise): each call noted in $HOME/stub-calls,
+# as `record` notes one. Asked for the last entry's cursor (--show-cursor),
+# it answers with an entry and "-- cursor: s=stub;i=1"; asked for what came
+# after a cursor (--after-cursor), with $HOME/journal, as wpa_supplicant's
+# lines would be. No journal of the machine's is read.
 line=journalctl
 for word in "$@"; do line="$line $word"; done
 printf '%s\n' "$line" >>"$HOME/stub-calls"
-cat "$HOME/journal" 2>/dev/null
+case " $* " in
+  *" --show-cursor "*) printf 'an earlier entry\n-- cursor: s=stub;i=1\n' ;;
+  *" --after-cursor "*) cat "$HOME/journal" 2>/dev/null ;;
+esac
 exit 0

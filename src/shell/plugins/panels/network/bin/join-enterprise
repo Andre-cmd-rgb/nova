@@ -1,0 +1,137 @@
+#!/bin/bash
+# Joins a WPA Enterprise network (PEAP with MSCHAPv2) for the bar's network
+# panel (Panel.qml), and says in its exit code how it went:
+#
+#   join-enterprise <ssid> <identity> <interface> check [<domain>]
+#   join-enterprise <ssid> <identity> <interface> unchecked
+#
+# The server is checked before the password goes to it, as Android has done
+# since version 11: `check` asks for a certificate that leads to one the
+# system trusts (802-1x.system-ca-certs, /etc/ssl/certs) and, given the
+# identity's realm as <domain>, one for that domain
+# (802-1x.domain-suffix-match: "uni.it" takes radius.uni.it, not
+# fakeuni.it). Without the check, any radio nearby with the network's name
+# gets the identity and an MSCHAPv2 exchange that is cracked offline, and
+# the saved profile goes back to it by itself. With no domain, the system's
+# trust alone is checked, which a server with a certificate for any domain
+# passes. `unchecked` is the user's choice once the check failed: the
+# profile is saved without it.
+#
+# The password comes on stdin, one line: its UTF-8 bytes in hex, "0x..."
+# (Model.passwordHex). It goes to 802-1x.password-raw through the prompt of
+# `nmcli connection edit`, never on a command line, which every user can
+# read in /proc, and exactly: that prompt strips the spaces at either end of
+# a line, and takes a value of spaces alone for none, but hex has neither.
+#
+# Profiles named after the network (the panel's own from an earlier join,
+# unchecked perhaps) are deleted once this one has joined, so that
+# NetworkManager does not go back to them.
+#
+# Exit codes:
+#   0   joined
+#   3   nmcli gave up waiting (its own code): its --wait is 25 s, inside the
+#       30 s the panel waits for a join (Commons/Wifi.js, PATIENCE)
+#   10  the server could not be confirmed: wpa_supplicant refused its
+#       certificate, signed by no authority the system trusts (as a
+#       school's own often is) or for another domain. The password was not
+#       sent: PEAP checks the server before the password goes through.
+#   11  the server, past that check, refused the identity and password
+#   2   asked wrongly; 1 anything else, which NetworkManager's reason tells
+#
+# NetworkManager cannot tell 10 from 11: it takes both for secrets that did
+# not work, asks for new ones, and with none given ends in NoSecrets.
+# wpa_supplicant tells them apart in its lines in the journal, which Nova's
+# user reads as a member of wheel; a user who cannot read them gets 1. The
+# lines read are wpa_supplicant's own, by the fields journald sets itself
+# (its unit, and root), never by a process name, which any process can take;
+# those after a cursor taken just before the attempt, not those of an
+# earlier one; and those of <interface>, with which wpa_supplicant begins
+# each. Both in one attempt (a roam between two access points, one of them
+# refused) is 11: the password went to a server that passed the check, and
+# was refused there. A cert error never gives 10 when the join was unchecked.
+#
+# On TERM (the panel gave up waiting), the attempt stops and its profile is
+# deleted.
+
+set -u
+
+usage() {
+  echo "usage: join-enterprise <ssid> <identity> <interface> check [<domain>] | unchecked" >&2
+  exit 2
+}
+
+(($# >= 4)) || usage
+ssid=$1 identity=$2 iface=$3 mode=$4 domain=${5:-}
+[[ -n $ssid && -n $identity && -n $iface ]] || usage
+checks=()
+case $mode in
+  check)
+    checks=(802-1x.system-ca-certs yes)
+    [[ -z $domain ]] || checks+=(802-1x.domain-suffix-match "$domain")
+    ;;
+  unchecked) ;;
+  *) usage ;;
+esac
+
+IFS= read -r secret || true
+[[ $secret =~ ^0x([0-9a-f][0-9a-f])+$ ]] || {
+  echo "join-enterprise: the password, as hex (0x...), on stdin" >&2
+  exit 2
+}
+
+# The panel's earlier profiles for this network, named after it as this one
+# is: nmcli -t writes a name's : as \: and its \ as \\.
+named=${ssid//\\/\\\\}
+named=${named//:/\\:}
+earlier=()
+while IFS= read -r line; do
+  [[ ${line#*:} != "$named" ]] || earlier+=("${line%%:*}")
+done < <(nmcli -t -f UUID,NAME connection show 2>/dev/null)
+
+u=$(uuidgen) || exit 1
+attempt=''
+stop() {
+  [[ -z $attempt ]] || kill "$attempt" 2>/dev/null
+  nmcli connection delete uuid "$u" >/dev/null 2>&1
+  exit 1
+}
+trap stop TERM
+
+nmcli connection add type wifi con-name "$ssid" ssid "$ssid" connection.uuid "$u" \
+  wifi-sec.key-mgmt wpa-eap 802-1x.eap peap 802-1x.phase2-auth mschapv2 \
+  802-1x.identity "$identity" 802-1x.auth-timeout 8 "${checks[@]}" >/dev/null || exit 1
+# printf is bash's own: no process is started with the password.
+printf 'set 802-1x.password-raw %s\nsave\nquit\n' "$secret" | nmcli connection edit uuid "$u" >/dev/null || stop
+
+# The journal from here on is this attempt's.
+mark=$(journalctl -q -n 1 --show-cursor -o cat 2>/dev/null)
+mark=${mark##*$'\n'}
+if [[ $mark == "-- cursor: "* ]]; then mark=${mark#-- cursor: }; else mark=''; fi
+
+# In the background, so that TERM is heard while nmcli waits.
+nmcli --wait 25 connection up uuid "$u" ifname "$iface" >/dev/null &
+attempt=$!
+wait "$attempt"
+status=$?
+attempt=''
+
+if ((status == 0)); then
+  for old in "${earlier[@]}"; do nmcli connection delete uuid "$old" >/dev/null 2>&1; done
+  exit 0
+fi
+
+said=''
+[[ -z $mark ]] || said=$(journalctl -q -o cat --after-cursor "$mark" _SYSTEMD_UNIT=wpa_supplicant.service _UID=0 2>/dev/null)
+nmcli connection delete uuid "$u" >/dev/null 2>&1
+
+refused=0 unconfirmed=0
+while IFS= read -r line; do
+  case $line in
+    "$iface: EAP-MSCHAPV2: failure message:"*) refused=1 ;;
+    "$iface: CTRL-EVENT-EAP-TLS-CERT-ERROR "*) unconfirmed=1 ;;
+  esac
+done <<<"$said"
+if ((refused)); then exit 11; fi
+if ((unconfirmed)) && [[ $mode == check ]]; then exit 10; fi
+if ((status == 3)); then exit 3; fi
+exit 1

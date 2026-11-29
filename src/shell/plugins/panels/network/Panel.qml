@@ -18,11 +18,12 @@ import "../../../Commons/Wifi.js" as Wifi
 //
 // NetworkManager is read, and Wi-Fi acted on, through Quickshell.Networking
 // (<networking>, which a test gives a stand-in of its own). A WPA
-// Enterprise network is joined through nmcli (Model.ENTERPRISE_SCRIPT), its
+// Enterprise network is joined through nmcli by bin/join-enterprise, its
 // server checked first; when that check fails, the prompt says so and
 // offers to join without it. The keys and the pointer move one cursor,
-// from the Wi-Fi switch at the top down to the networks and Settings. The networks' rows, and what they say,
-// are Commons/Wifi.js's, which Settings' Wi-Fi page reads too.
+// from the Wi-Fi switch at the top down to the networks and Settings. The
+// networks' rows, and what they say, are Commons/Wifi.js's, which Settings'
+// Wi-Fi page reads too.
 //
 // Ui.Panel rather than Panel: qmllint cannot see qs.Ui, takes a bare Panel
 // for this file, and then finds the file inside itself, through its
@@ -106,20 +107,22 @@ Ui.Panel {
     WifiClientFailed: ConnectionFailReason.WifiClientFailed
   })
 
-  // One thing done to a network at a time, { ssid, verb, scripted }: a
-  // connect, disconnect or forget, which its row shows while it runs;
+  // One thing done to a network at a time, { ssid, verb, scripted, run }:
+  // a connect, disconnect or forget, which its row shows while it runs;
   // `scripted` for an enterprise join, which its script's end tells
-  // (enterpriseEnded). A failure, { ssid, why, unconfirmed }, shows on its
-  // row until the next action; `unconfirmed` when the network's server
-  // could not be confirmed, and the prompt offers to join without the check.
+  // (enterpriseEnded); `run` counts the actions, so that a script's end is
+  // told to its own. A failure, { ssid, why, unconfirmed }, shows on its row
+  // until the next action; `unconfirmed` when the network's server could not
+  // be confirmed, and the prompt offers to join without the check.
   property var doing: null
   property var failure: null
+  property int runs: 0
   readonly property bool busy: doing !== null
 
   function act(verb, ssid, run, scripted) {
     var target = named(ssid)
     if (busy || !target) return
-    doing = { ssid: target.name || "", verb: verb, scripted: !!scripted }
+    doing = { ssid: target.name || "", verb: verb, scripted: !!scripted, run: ++runs }
     failure = null
     run(target)
     patience.restart()
@@ -167,23 +170,27 @@ Ui.Panel {
 
   // Enter or the tick in a row's prompt: the passphrase, and for WPA
   // Enterprise the identity with it, the server checked unless the user
-  // chose otherwise in this prompt (joinUnchecked).
+  // chose otherwise in this prompt (joinUnchecked). One enterprise join
+  // runs at a time, on the Wi-Fi card the panel shows.
   function send(ssid, eap) {
     if (busy || ask.passphrase.length === 0) return
     var secret = ask.passphrase
-    var who = ask.identity
     if (!eap) {
       act("connect", ssid, function(n) { n.connectWithPsk(secret) })
-    } else if (who.length > 0) {
-      var checks = Model.serverChecks(who, !ask.unchecked)
-      act("connect", ssid, function() {
-        enterprise.ssid = ssid
-        enterprise.secret = secret
-        enterprise.command = ["bash", "-c", Model.ENTERPRISE_SCRIPT, "nmcli-eap", ssid, who].concat(checks)
-        enterprise.running = true
-      }, true)
+      return
     }
+    if (ask.identity.trim() === "" || enterprise.running || !wireless || !wireless.name) return
+    var args = Model.joinArgs(ssid, ask.identity, wireless.name, !ask.unchecked)
+    act("connect", ssid, function() {
+      enterprise.run = network.doing.run
+      enterprise.secret = Model.passwordHex(secret)
+      enterprise.command = [network.joiner].concat(args)
+      enterprise.running = true
+    }, true)
   }
+
+  // bin/join-enterprise, by its path.
+  readonly property string joiner: decodeURIComponent(String(Qt.resolvedUrl("bin/join-enterprise")).replace(/^file:\/\//, ""))
 
   // The prompt's one choice once the server could not be confirmed: the
   // same identity and password once more, the server left unchecked, as
@@ -193,13 +200,14 @@ Ui.Panel {
     send(ssid, true)
   }
 
-  // The end of an enterprise join's script, with its code. Joined, the
+  // The end of the enterprise join <run>, with its script's code: told to
+  // that join alone, never to one begun after it gave up. Joined, the
   // network's own news settles the action; failed, the row says why
   // (Model.enterpriseFailure), and the prompt stays open with what was typed.
-  function enterpriseEnded(ssid, code) {
-    if (!busy || !doing.scripted || doing.ssid !== ssid || code === 0) return
+  function enterpriseEnded(run, code) {
+    if (!busy || !doing.scripted || doing.run !== run || code === 0) return
     patience.stop()
-    failure = { ssid: ssid, why: Model.enterpriseFailure(code, doing.reason, reasons), unconfirmed: code === Model.UNCONFIRMED }
+    failure = { ssid: doing.ssid, why: Model.enterpriseFailure(code, doing.reason, reasons), unconfirmed: code === Model.UNCONFIRMED }
     doing = null
     refresh()
   }
@@ -409,18 +417,18 @@ Ui.Panel {
 
   // ---- what runs -----------------------------------------------------------
 
-  // The WPA Enterprise join (Model.ENTERPRISE_SCRIPT), the password on
-  // stdin; its code says how it went.
+  // The WPA Enterprise join (bin/join-enterprise), the password on stdin
+  // (Model.passwordHex); its code says how it went, to the action <run>.
   Process {
     id: enterprise
-    property string ssid: ""
+    property int run: 0
     property string secret: ""
     stdinEnabled: true
     onStarted: {
       write(secret + "\n")
       secret = ""
     }
-    onExited: function(exitCode) { network.enterpriseEnded(ssid, exitCode) }
+    onExited: function(exitCode) { network.enterpriseEnded(run, exitCode) }
   }
 
   Timer {
@@ -443,12 +451,15 @@ Ui.Panel {
     }
   }
 
-  // A network that never answers: its row says the action timed out.
+  // A network that never answers: its row says the action timed out. An
+  // enterprise join still running is stopped, and its script takes its
+  // profile away (nmcli waits less than this, so it seldom comes to that).
   Timer {
     id: patience
     interval: Wifi.PATIENCE
     onTriggered: {
       if (!network.busy) return
+      if (network.doing.scripted && enterprise.running) enterprise.signal(15)
       network.failure = { ssid: network.doing.ssid, why: Wifi.TIMED_OUT[network.doing.verb] }
       network.doing = null
       network.refresh()
@@ -648,7 +659,7 @@ Ui.Panel {
     readonly property bool asking: ask.ssid !== "" && ask.ssid === ssid
     // The server could not be confirmed, and the prompt still has what was
     // typed: it offers to join without the check.
-    readonly property bool offering: asking && failed && !!fault.unconfirmed && ask.passphrase.length > 0 && ask.identity.length > 0
+    readonly property bool offering: asking && failed && !!fault.unconfirmed && ask.passphrase.length > 0 && ask.identity.trim().length > 0
 
     readonly property string activity: {
       if (!row || asking) return ""
@@ -882,13 +893,18 @@ Ui.Panel {
         frame: Border.controlSpec("normal", network.ink, Commons.Color.accent)
         radius: Style.cornerRadius
 
+        // Smaller rather than cut, down to a caption's size, at a large
+        // text size.
         Words {
-          anchors.fill: parent
+          anchors { fill: parent; leftMargin: Style.space(6); rightMargin: Style.space(6) }
           horizontalAlignment: Text.AlignHCenter
           verticalAlignment: Text.AlignVCenter
           text: item.fault ? item.fault.why : "Connecting..."
           color: item.failed ? network.urgent : network.ink
           font.pixelSize: Style.font.bodySmall
+          fontSizeMode: Text.HorizontalFit
+          minimumPixelSize: Style.font.caption
+          elide: Text.ElideRight
         }
       }
 
@@ -914,7 +930,7 @@ Ui.Panel {
         id: join
         anchors { right: parent.right; verticalCenter: parent.verticalCenter }
         visible: !item.acting && !item.failed
-        enabled: !!item.row && secretField.text.length > 0 && (!item.eap || identityField.text.length > 0)
+        enabled: !!item.row && secretField.text.length > 0 && (!item.eap || identityField.text.trim().length > 0)
         iconText: "󰄬"
         tooltipText: "Connect"
         foreground: network.ink

@@ -132,18 +132,17 @@ upower_percent_readers() {
   [ "$output" = "" ]
 }
 
-@test "a WPA Enterprise profile is made by the network panel's Model.js alone" {
-  # Its server is checked there before the password goes to it
-  # (Model.serverChecks). A second place making such a profile of its own
-  # (Settings' Wi-Fi page joining one, say) would have to check it as well:
-  # the first such profile had no check, and gave the password's exchange to
-  # any radio with the network's name. Settings sends enterprise networks to
-  # the bar's Wi-Fi menu instead.
-  run code_holders '802-1x\.|wpa-eap' plugins/panels/network/Model.js
+@test "a WPA Enterprise profile is made by the network panel's bin/join-enterprise alone" {
+  # Its server is checked there before the password goes to it. A second
+  # place making such a profile of its own (Settings' Wi-Fi page joining
+  # one, say) would have to check it as well: the first such profile had no
+  # check, and gave the password's exchange to any radio with the network's
+  # name. Settings sends enterprise networks to the bar's Wi-Fi menu
+  # instead. A line that is a comment (# or //) does not count.
+  run bash -c "cd '$REPO_ROOT' && grep -rnE -e '802-1x\.|wpa-eap' src data installer |
+    grep -vE '^[^:]+:[0-9]+:[[:space:]]*(#|//)' | cut -d: -f1 | LC_ALL=C sort -u"
   [ "$status" -eq 0 ]
-  [ "$output" = "" ]
-  run grep -rlE -- '802-1x\.|wpa-eap' "$REPO_ROOT/src" "$REPO_ROOT/data" "$REPO_ROOT/installer"
-  [ "$output" = "$shell/plugins/panels/network/Model.js" ]
+  [ "$output" = "src/shell/plugins/panels/network/bin/join-enterprise" ]
 }
 
 @test "whether a network is an enterprise one is Commons/Wifi.js's alone" {

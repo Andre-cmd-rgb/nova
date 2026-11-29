@@ -50,76 +50,51 @@ function canForget(network) {
 
 // ---- Joining a WPA Enterprise network
 
-// The network's server is checked before the password goes to it, as
-// Android has done since version 11: the certificate it shows has to lead
-// to one the system trusts (802-1x.system-ca-certs, /etc/ssl/certs) and,
-// where the identity has a realm, be for that domain
-// (802-1x.domain-suffix-match: "uni.it" takes radius.uni.it, not
-// fakeuni.it). Without the check, any radio nearby with the network's name
-// gets the identity and an MSCHAPv2 exchange that is cracked offline, and
-// the saved profile goes back to it by itself. With no realm, the system's
-// trust alone is checked, which a server with a certificate for any domain
-// passes.
+// bin/join-enterprise joins one, its server checked first (it says how and
+// why); these are the panel's sides of it.
 
 // The realm of an enterprise identity: what follows its last @, in lower
-// case, where that is a domain name ("ana@Uni.it" gives "uni.it"); "" for
-// an identity with none ("ana", "UNI\ana").
+// case and without a dot at its end, where that is a domain name
+// ("ana@Uni.it" gives "uni.it"); "" for an identity with none ("ana",
+// "UNI\ana"), and for an address ("ana@10.0.0.1"), which no certificate's
+// name is matched against: a domain ends in a name, not a number.
 function realm(identity) {
   const text = String(identity || "").trim().toLowerCase()
   const at = text.lastIndexOf("@")
-  const domain = at < 0 ? "" : text.slice(at + 1)
-  return /^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z0-9]([a-z0-9-]*[a-z0-9])?$/.test(domain) ? domain : ""
+  const domain = at < 0 ? "" : text.slice(at + 1).replace(/\.$/, "")
+  return /^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]([a-z0-9-]*[a-z0-9])?$/.test(domain) ? domain : ""
 }
 
-// The settings that check the server, as nmcli takes them: none once the
-// user chose to join without the check (see UNCONFIRMED).
-function serverChecks(identity, checked) {
-  if (!checked) return []
-  const domain = realm(identity)
-  return ["802-1x.system-ca-certs", "yes"].concat(domain ? ["802-1x.domain-suffix-match", domain] : [])
+// The script's arguments: the network, the identity (spaces at either end
+// are no part of one), the Wi-Fi card, and the server checked against the
+// realm's domain, or, once the user chose so, not checked.
+function joinArgs(ssid, identity, device, checked) {
+  const who = String(identity || "").trim()
+  return [ssid, who, device].concat(checked ? ["check", realm(who)] : ["unchecked"])
 }
 
-// Two ways a join fails that NetworkManager does not tell apart: it takes
-// both for secrets that did not work and asks for new ones, and with none
-// given the join ends in NoSecrets (or WifiAuthTimeout). wpa_supplicant
-// tells them apart, in its lines in the journal; the script's code says
-// which it found:
-//   UNCONFIRMED  it refused the server's certificate
-//                ("CTRL-EVENT-EAP-TLS-CERT-ERROR ... err='...'"): signed by
-//                no authority the system trusts, as a school's own often
-//                is, or for another domain than the realm's. The password
-//                was never sent: PEAP checks the server before the
-//                password goes through.
-//   REFUSED      the server, past that check, refused the identity and
-//                password ("EAP-MSCHAPV2: failure message: ...").
+// The password as the script takes it on stdin: its UTF-8 bytes in hex,
+// "0x...", which nmcli's prompt hands on exactly, spaces at either end and
+// all, and which has no line break to end the line early.
+function passwordHex(password) {
+  let hex = "0x"
+  for (const letter of String(password)) {
+    const c = letter.codePointAt(0)
+    const bytes = c < 0x80 ? [c]
+      : c < 0x800 ? [0xc0 | c >> 6, 0x80 | c & 63]
+      : c < 0x10000 ? [0xe0 | c >> 12, 0x80 | c >> 6 & 63, 0x80 | c & 63]
+      : [0xf0 | c >> 18, 0x80 | c >> 12 & 63, 0x80 | c >> 6 & 63, 0x80 | c & 63]
+    for (const b of bytes) hex += (b + 0x100).toString(16).slice(1)
+  }
+  return hex
+}
+
+// The script's codes for what NetworkManager's reasons do not tell
+// (bin/join-enterprise): nmcli gave up waiting, the server could not be
+// confirmed, and its password refused.
+var TIMED_OUT = 3
 var UNCONFIRMED = 10
 var REFUSED = 11
-
-// Joins a WPA Enterprise network: makes its profile, with the name in $1,
-// the identity in $2 and the server's checks (serverChecks) after them, sets
-// the password and brings it up, and takes the profile away again if any of
-// that fails. The password comes on stdin and reaches nmcli through its
-// `connection edit` prompt, as anything on a command line can be read by
-// every user in /proc; printf is bash's own, so it starts no process with
-// the password either.
-//
-// A failed join ends in a code that says why, where wpa_supplicant's lines
-// in the journal since the join began tell it (UNCONFIRMED, REFUSED); Nova's
-// user is in wheel, which reads the system journal. A user who cannot read
-// it gets 1, and the row says what NetworkManager's reason says.
-var ENTERPRISE_SCRIPT =
-  "u=$(uuidgen); IFS= read -r pw; t=$EPOCHSECONDS;" +
-  " nmcli connection add type wifi con-name \"$1\" ssid \"$1\" connection.uuid \"$u\"" +
-  " wifi-sec.key-mgmt wpa-eap 802-1x.eap peap 802-1x.phase2-auth mschapv2" +
-  " 802-1x.identity \"$2\" 802-1x.auth-timeout 8 \"${@:3}\" >/dev/null" +
-  " && printf 'set 802-1x.password %s\\nsave\\nquit\\n' \"$pw\" | nmcli connection edit uuid \"$u\" >/dev/null" +
-  " && nmcli connection up uuid \"$u\" && exit 0;" +
-  " said=$(journalctl -q -b -o cat --since \"@$t\" _COMM=wpa_supplicant 2>/dev/null);" +
-  " nmcli connection delete uuid \"$u\" >/dev/null 2>&1;" +
-  " case $said in" +
-  " *CTRL-EVENT-EAP-TLS-CERT-ERROR*) exit " + UNCONFIRMED + " ;;" +
-  " *'EAP-MSCHAPV2: failure message'*) exit " + REFUSED + " ;;" +
-  " esac; exit 1"
 
 // What the row says once the server could not be confirmed. The prompt then
 // offers one more try that leaves the server unchecked.
@@ -130,6 +105,7 @@ var UNCONFIRMED_TEXT = "Could not confirm this is the real network"
 // refused reads as a wrong one does there.
 function enterpriseFailure(code, reason, reasons) {
   if (code === UNCONFIRMED) return UNCONFIRMED_TEXT
+  if (code === TIMED_OUT) return Wifi.TIMED_OUT.connect
   return Wifi.failureText(code === REFUSED ? reasons.WifiAuthTimeout : reason, true, reasons)
 }
 
