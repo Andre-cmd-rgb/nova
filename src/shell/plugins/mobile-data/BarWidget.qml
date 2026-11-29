@@ -76,14 +76,9 @@ Panel {
     return ""
   }
 
-  readonly property string usedText: formatBytes(parseFloat(info.used_bytes || "0"))
-
-  readonly property string resetText: {
-    if (!info.next_reset) return "—"
-    var d = new Date(info.next_reset + "T00:00:00")
-    if (isNaN(d.getTime())) return "—"
-    return Qt.formatDate(d, "MMM d")
-  }
+  // As Settings → Mobile Data says them (Commons/DataUsage.qml).
+  readonly property string usedText: DataUsage.bytes(info.used_bytes)
+  readonly property string resetText: DataUsage.resetDay(info.next_reset) || "—"
 
   function refresh() {
     modem?.refresh()
@@ -93,19 +88,8 @@ Panel {
     modem?.toggleData()
   }
 
-  function formatBytes(bytes) {
-    var n = Number(bytes)
-    if (!isFinite(n) || n < 0) n = 0
-    // Decimal, as a plan's allowance is counted and as the Finder says
-    // sizes.
-    if (n < 1000) return Math.round(n) + " B"
-    if (n < 1e6) return (n / 1e3).toFixed(1) + " KB"
-    if (n < 1e9) return (n / 1e6).toFixed(1) + " MB"
-    return (n / 1e9).toFixed(2) + " GB"
-  }
-
   function formatRate(bytesPerSec) {
-    return formatBytes(bytesPerSec) + "/s"
+    return DataUsage.bytes(bytesPerSec) + "/s"
   }
 
   function formatPing() {

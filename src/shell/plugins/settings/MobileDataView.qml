@@ -72,19 +72,6 @@ Column {
     return message.length > 0 ? message.charAt(0).toUpperCase() + message.slice(1) + "." : "That did not work."
   }
 
-  function bytes(value) {
-    var n = Number(value || 0)
-    if (n >= 1e9) return (n / 1e9).toFixed(2) + " GB"
-    if (n >= 1e6) return Math.round(n / 1e6) + " MB"
-    return Math.round(n / 1e3) + " kB"
-  }
-
-  // "2026-12-01" as "Dec 1", as the bar's card has it.
-  function day(iso) {
-    var d = new Date(String(iso || "") + "T00:00:00")
-    return isNaN(d.getTime()) ? "" : Qt.formatDate(d, "MMM d")
-  }
-
   readonly property string summary: {
     // The network, its technology and the rest are in the Connection rows.
     switch (modem) {
@@ -287,7 +274,8 @@ Column {
         { label: "Technology", value: root.info.tech || "" },
         { label: "Signal", value: Number(root.info.signal || 0) > 0 ? root.info.signal + "%" : "" },
         { label: "IP address", value: root.info.ip || "" },
-        { label: "Used this month", value: root.bytes(root.info.used_bytes) + (root.day(root.info.next_reset) ? "  ·  resets " + root.day(root.info.next_reset) : "") }
+        // As the bar's card says them (Commons/DataUsage.qml).
+        { label: "Used this month", value: DataUsage.bytes(root.info.used_bytes) + (DataUsage.resetDay(root.info.next_reset) ? "  ·  resets " + DataUsage.resetDay(root.info.next_reset) : "") }
       ]
       delegate: Line {
         required property var modelData

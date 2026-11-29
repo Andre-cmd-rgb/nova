@@ -8,7 +8,9 @@ desktop notifications.
 Everything runs as your normal user through NetworkManager — no root, no polkit
 rule, no systemd unit, no daemon of its own. The asking is the plugin's
 service's, in the shell (`Service.qml`), once for every screen's bar, and
-each screen's widget (`BarWidget.qml`) shows what it found.
+each screen's widget (`BarWidget.qml`) shows what it found. The month's use
+and the day it starts again read the same on the card and in Settings →
+Mobile Data: both put them in words through `Commons/DataUsage.qml`.
 
 ```
 ┌─────────────────────────────┐

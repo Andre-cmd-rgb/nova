@@ -4,6 +4,7 @@
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import qs.Commons
 
 // The mobile data bar widget, the real BarWidget.qml, and its plugin's
 // service, the real Service.qml, fed states by a stub of the helper the
@@ -204,8 +205,10 @@ ShellRoot {
     check("connected: shown in the bar", widget.visible, true)
     check("connected: the meta line names the operator and the technology", widget.metaText, "Smoke · 5G")
     check("connected: no hint", widget.hintText, "")
-    check("sizes count in thousands, as a plan does", [widget.formatBytes(999), widget.formatBytes(1500), widget.formatBytes(2500000), widget.formatBytes(1e9), widget.formatRate(12000)],
-      ["999 B", "1.5 KB", "2.5 MB", "1.00 GB", "12.0 KB/s"])
+    check("sizes count in thousands, as a plan does", [DataUsage.bytes(999), DataUsage.bytes(1500), DataUsage.bytes(2500000), DataUsage.bytes(1e9), widget.formatRate(12000), DataUsage.bytes(-3), DataUsage.bytes(undefined)],
+      ["999 B", "1.5 KB", "2.5 MB", "1.00 GB", "12.0 KB/s", "0 B", "0 B"])
+    check("connected: the month's use and the day it starts again", [widget.usedText, widget.resetText, DataUsage.resetDay(""), DataUsage.resetDay("soon")],
+      ["1.0 MB", "Dec 1", "", ""])
     widget.open()
     check("connected: the panel opens", surface().open, true)
     check("connected: the switch is on", toggleSwitch()?.checked, true)

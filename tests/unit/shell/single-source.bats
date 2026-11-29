@@ -80,3 +80,11 @@ code_holders() {
   [ -n "$output" ]
   [ "$output" = "$(jq -r '"\(.idle.screensaver) \(.idle.lock)"' "$REPO_ROOT/data/defaults/shell.json")" ]
 }
+
+@test "the month's mobile data is put in words by Commons/DataUsage.qml alone" {
+  # The bar's card and Settings → Mobile Data each had their own: 1.5 MB on
+  # one was 2 MB on the other, and kB beside KB.
+  run bash -c "cd '$shell' && grep -rnE --include='*.qml' --include='*.js' -e 'used_bytes|next_reset' . |
+    grep -vE '^[^:]+:[0-9]+:[[:space:]]*//' | grep -vE 'DataUsage\.(bytes|resetDay)\(' | grep -v '^\./Commons/DataUsage\.qml:'"
+  [ "$output" = "" ]
+}
