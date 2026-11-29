@@ -14,10 +14,13 @@
 # So it trusts nothing of whoever started it, and takes nothing from them: no
 # argument, no threshold, no environment. It reads the batteries itself, and
 # acts only while one is discharging and their charge by the gauge is CAP or
-# less. Then the computer hibernates, past any lock, or where it cannot
-# hibernate at all (no swap or none big enough, which logind says), it shuts
-# down, which at least leaves the disk as it should be. Anything else, it
-# leaves alone. Each time, the journal says which, and why.
+# less. Then the computer hibernates, past any lock. Where logind says it
+# cannot hibernate now (no swap, or not enough for what is in memory at the
+# moment), it does nothing: a power-off would lose what is open as surely as
+# the battery running out, and would cut short what a shutdown lock holds
+# (nova update), on the word of a swap only short for a while. The session
+# has said to plug in the charger (nova-battery-critical soon), and UPower's
+# own action stays. Each time, the journal says what it did, and why.
 
 set -euo pipefail
 
@@ -35,13 +38,28 @@ CAP=25
 
 value() { cat -- "$1" 2>/dev/null || true; }
 
+# One battery's energy now and full, in µWh: its own, or its charge by its
+# voltage, as Battery Life and UPower count it. Fails where it gives neither.
+energy() { # battery
+  local now full volts
+  now=$(value "$1/energy_now") full=$(value "$1/energy_full")
+  if [[ $now =~ ^[0-9]+$ && $full =~ ^[0-9]+$ ]]; then
+    echo "$now $full"
+    return 0
+  fi
+  now=$(value "$1/charge_now") full=$(value "$1/charge_full") volts=$(value "$1/voltage_now")
+  [[ $volts =~ ^[1-9][0-9]*$ ]] || volts=$(value "$1/voltage_min_design")
+  [[ $now =~ ^[0-9]+$ && $full =~ ^[0-9]+$ && $volts =~ ^[1-9][0-9]*$ ]] || return 1
+  echo "$((now * volts / 1000000)) $((full * volts / 1000000))"
+}
+
 # "draining percent" for the computer's own batteries (not a mouse's: scope
 # Device; not one out of its bay: present 0): draining 1 where one of them is
 # discharging, and their charge by the gauge in whole percent, as UPower
-# counts it: one battery's own capacity, or of two their energy together
-# (their charge where either gives no energy). Fails with none.
+# counts it: one battery's own capacity, or of two their energy together.
+# Fails with none, or two of which one gives no energy.
 gauge() {
-  local bat n=0 draining=0 pct='' e f wh=0 wh_full=0 ah=0 ah_full=0 all_wh=1 all_ah=1
+  local bat n=0 draining=0 pct='' now full wh=0 wh_full=0 all=1
   for bat in "$SUPPLY"/*; do
     [[ -r $bat/type && $(<"$bat/type") == Battery ]] || continue
     if [[ -r $bat/scope && $(<"$bat/scope") == Device ]]; then continue; fi
@@ -49,20 +67,12 @@ gauge() {
     n=$((n + 1))
     [[ $(value "$bat/status") != Discharging ]] || draining=1
     pct=$(value "$bat/capacity")
-    e=$(value "$bat/energy_now") f=$(value "$bat/energy_full")
-    if [[ $e =~ ^[0-9]+$ && $f =~ ^[0-9]+$ ]]; then wh=$((wh + e)) wh_full=$((wh_full + f)); else all_wh=0; fi
-    e=$(value "$bat/charge_now") f=$(value "$bat/charge_full")
-    if [[ $e =~ ^[0-9]+$ && $f =~ ^[0-9]+$ ]]; then ah=$((ah + e)) ah_full=$((ah_full + f)); else all_ah=0; fi
+    if read -r now full < <(energy "$bat"); then wh=$((wh + now)) wh_full=$((wh_full + full)); else all=0; fi
   done
   ((n > 0)) || return 1
   if ((n > 1)) || [[ ! $pct =~ ^[0-9]+$ ]]; then
-    if ((all_wh && wh_full > 0)); then
-      pct=$((wh * 100 / wh_full))
-    elif ((all_ah && ah_full > 0)); then
-      pct=$((ah * 100 / ah_full))
-    else
-      return 1
-    fi
+    ((all && wh_full > 0)) || return 1
+    pct=$((wh * 100 / wh_full))
   fi
   echo "$draining $pct"
 }
@@ -80,14 +90,14 @@ if ((percent > CAP)); then
   exit 0
 fi
 
-# Whether this computer can hibernate at all, a lock or a password asked for
+# Whether this computer can hibernate now, a lock or a password asked for
 # aside (nova-hibernation-available --supported): 3 is logind not there to
 # ask, and then systemctl tries without it.
 can=0
 nova-hibernation-available --supported || can=$?
-if ((can == 0 || can == 3)); then
-  echo "The battery is at $percent% and running out: hibernating, past any program holding sleep off."
-  exec systemctl hibernate --check-inhibitors=no
+if ((can != 0 && can != 3)); then
+  echo "The battery is at $percent% and running out, and this computer cannot hibernate now: nothing done."
+  exit 0
 fi
-echo "The battery is at $percent% and running out, and this computer cannot hibernate: shutting down."
-exec systemctl poweroff --check-inhibitors=no
+echo "The battery is at $percent% and running out: hibernating, past any program holding sleep off."
+exec systemctl hibernate --check-inhibitors=no

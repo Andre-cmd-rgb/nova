@@ -273,8 +273,12 @@ notification, the warnings, Caffeine's end, Settings → Battery and
 - **The hibernate.** The shell's battery service says it 20 s before, when a
   charger still stops it, and tries once per discharge. It starts a root
   unit, which checks the battery itself and hibernates past any program
-  holding sleep off, or shuts down where the computer cannot hibernate at
-  all (`docs/ARCHITECTURE.md`, "Sleep").
+  holding sleep off (`docs/ARCHITECTURE.md`, "Sleep"). Where the computer
+  cannot hibernate now (no swap, or too little for what is in memory at the
+  moment), it does nothing, and the notice says to plug in the charger or
+  save your work: a power-off would lose what is open as surely as the
+  battery running out, and cut short what holds a shutdown off, such as
+  `nova update`.
   UPower's own action stays as it is, as the backstop for a gauge that is
   right. A `CriticalPowerAction` of `Ignore` stops Nova's too.
 - **A full charge** in the runs list lasts to the same point as the

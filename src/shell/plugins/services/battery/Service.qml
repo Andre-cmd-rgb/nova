@@ -79,8 +79,9 @@ Item {
 
   Process { id: notice }
 
-  // Hibernate, past any program holding sleep off, or shut down where the
-  // computer cannot hibernate at all: the root unit does, having checked.
+  // Hibernate, past any program holding sleep off: the root unit does,
+  // having checked, and where the computer cannot hibernate now does
+  // nothing, never a power-off (the notice has said to plug in).
   Process {
     id: action
     command: ["nova-battery-critical", "now"]

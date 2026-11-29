@@ -13,8 +13,8 @@
 #                   time to plug in the charger, which stops it
 #   now             starts nova-battery-critical.service, which checks the
 #                   battery itself, as root, and hibernates the computer past
-#                   any program holding sleep off, or where the computer
-#                   cannot hibernate at all, shuts it down
+#                   any program holding sleep off; where the computer cannot
+#                   hibernate now, it does nothing, and soon has said so
 #                   (data/battery/nova-battery-critical-apply)
 
 set -euo pipefail
@@ -28,14 +28,19 @@ case $#:${1:-} in
   2:soon)
     [[ $2 =~ ^[0-9]+$ ]] || usage
     # As the root half chooses: hibernate unless logind says the computer
-    # cannot at all (3 is no answer).
-    what=Hibernating can=0
+    # cannot now (3 is no answer, and it tries).
+    can=0
     nova-hibernation-available --supported || can=$?
-    ((can == 0 || can == 3)) || what="Shutting down"
-    # It goes by itself once the time is up: after the hibernate, a notice
-    # still saying it is coming would be wrong.
-    nova-notification-send -g 󰂃 -u normal "Battery nearly empty" \
-      "$what in $2 seconds. Plug in the charger to stop it." -t "$(($2 * 1000))" || true
+    if ((can == 0 || can == 3)); then
+      # It goes by itself once the time is up: after the hibernate, a notice
+      # still saying it is coming would be wrong.
+      nova-notification-send -g 󰂃 -u normal "Battery nearly empty" \
+        "Hibernating in $2 seconds. Plug in the charger to stop it." -t "$(($2 * 1000))" || true
+    else
+      # Nothing will be done, so it stays until it is read.
+      nova-notification-send -g 󰂃 -u critical "Battery nearly empty" \
+        "This computer cannot hibernate now. Plug in the charger, or save your work: the battery may run out at any moment." || true
+    fi
     ;;
   1:now)
     exec systemctl start --no-block nova-battery-critical.service

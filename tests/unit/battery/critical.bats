@@ -3,8 +3,8 @@
 # The hibernate before a battery that runs out early. nova-battery-critical
 # is the shell's half: a notice it is coming, then the root unit started.
 # nova-battery-critical-apply is root's half, which the unit runs: it reads
-# the batteries itself and hibernates past any lock, or shuts down where the
-# computer cannot hibernate at all. Nothing is asked of this machine's own
+# the batteries itself and hibernates past any lock, and where the computer
+# cannot hibernate now does nothing: never a power-off. Nothing is asked of this machine's own
 # systemd, logind or batteries: systemctl, nova-hibernation-available and the
 # notification are stubs, and the batteries a folder of the scratch's.
 
@@ -45,6 +45,15 @@ battery() { # name status capacity [energy_now energy_full]
   fi
 }
 
+# One that gives its charge (µAh) and voltage (µV) instead.
+charge_battery() { # name status capacity charge_now charge_full voltage_now
+  local bat=$NOVA_POWER_SUPPLY/$1
+  battery "$1" "$2" "$3"
+  echo "$4" >"$bat/charge_now"
+  echo "$5" >"$bat/charge_full"
+  echo "$6" >"$bat/voltage_now"
+}
+
 calls() { cat "$SCRATCH/calls" 2>/dev/null || true; }
 
 # ------------------------------------------------------------ the shell's half
@@ -60,11 +69,14 @@ calls() { cat "$SCRATCH/calls" 2>/dev/null || true; }
   [ "$status" -eq 0 ]
   [ -z "$(calls)" ]
   [[ $(cat "$SCRATCH/notices") == *"Battery nearly empty Hibernating in 20 seconds. Plug in the charger to stop it. -t 20000" ]]
-  # Where the computer cannot hibernate at all, it says so; with no answer
-  # from logind, the root half tries to hibernate, and so it says that.
+  # Where the computer cannot hibernate now, nothing will be done: it says
+  # so, to plug in, and stays; with no answer from logind, the root half
+  # tries to hibernate, and so it says that.
   echo 1 >"$SCRATCH/can"
   "$critical" soon 20
-  [[ $(tail -n 1 "$SCRATCH/notices") == *"Shutting down in 20 seconds."* ]]
+  [[ $(tail -n 1 "$SCRATCH/notices") == *"-u critical Battery nearly empty This computer cannot hibernate now. Plug in the charger, or save your work: the battery may run out at any moment." ]]
+  [[ $(tail -n 1 "$SCRATCH/notices") != *"-t "* ]]
+  [[ $(cat "$SCRATCH/notices") != *"Shutting down"* ]]
   echo 3 >"$SCRATCH/can"
   "$critical" soon 20
   [[ $(tail -n 1 "$SCRATCH/notices") == *"Hibernating in 20 seconds."* ]]
@@ -101,13 +113,18 @@ calls() { cat "$SCRATCH/calls" 2>/dev/null || true; }
   [ "$(calls)" = "systemctl hibernate --check-inhibitors=no" ]
 }
 
-@test "where the computer cannot hibernate at all, it shuts down, and says why" {
+# A power-off would lose what is open as the battery running out does, and
+# would pass nova update's shutdown lock; logind's no can be a swap short for
+# a moment. The session has said to plug in, and UPower's action stays.
+@test "where the computer cannot hibernate now, it does nothing, never a power-off, and says why" {
   battery BAT0 Discharging 12
   echo 1 >"$SCRATCH/can"
   run "$apply"
   [ "$status" -eq 0 ]
-  [ "$(calls)" = "systemctl poweroff --check-inhibitors=no" ]
-  [[ $output == *"this computer cannot hibernate: shutting down." ]]
+  [ -z "$(calls)" ]
+  [[ $output == "The battery is at 12% and running out, and this computer cannot hibernate now: nothing done." ]]
+  run grep -c poweroff "$apply"
+  [ "$output" = 0 ]
 }
 
 @test "it checks the battery itself: above the cap, charging, held, or none, it does nothing" {
@@ -164,6 +181,25 @@ calls() { cat "$SCRATCH/calls" 2>/dev/null || true; }
   [[ $output == *"at 52%, above 25%"* ]]
 }
 
+@test "two batteries, one by its charge: counted by its voltage, as UPower counts it" {
+  # 4 Wh of 23, and 0.2 Ah of 2 at 10 V (2 Wh of 20): 13% together.
+  battery BAT0 "Not charging" 17 4000000 23000000
+  charge_battery BAT1 Discharging 10 200000 2000000 10000000
+  run "$apply"
+  [[ $output == "The battery is at 13% and running out: hibernating"* ]]
+  # Both by their charge, at their own voltages: 1.2 Ah of 4 at 15 V (18 Wh
+  # of 60) and 0 of 2 at 10 V (of 20): 22%, not the 20% of their charges.
+  charge_battery BAT0 "Not charging" 30 1200000 4000000 15000000
+  charge_battery BAT1 Discharging 0 0 2000000 10000000
+  rm "$NOVA_POWER_SUPPLY"/BAT0/energy_* "$NOVA_POWER_SUPPLY"/BAT1/energy_* 2>/dev/null || true
+  run "$apply"
+  [[ $output == "The battery is at 22% and running out: hibernating"* ]]
+  # One that gives neither: no reading, nothing done.
+  rm "$NOVA_POWER_SUPPLY/BAT1/voltage_now"
+  run "$apply"
+  [[ $output == "No battery to read: not hibernating." ]]
+}
+
 # The cap is Battery Life's EMPTY_MAX: what it learns never asks for a
 # hibernate the root half refuses.
 @test "the root half's cap is the most Battery Life learns" {
@@ -180,6 +216,11 @@ calls() { cat "$SCRATCH/calls" 2>/dev/null || true; }
   local unit="$REPO_ROOT/data/battery/nova-battery-critical.service" rules="$REPO_ROOT/data/battery/50-nova-battery-critical.rules"
   grep -qx 'ExecStart=/usr/lib/nova/nova-battery-critical-apply' "$unit"
   grep -qx 'Type=oneshot' "$unit"
+  # No start turned away for coming too often: the one that matters may be
+  # the next.
+  grep -qx 'StartLimitIntervalSec=0' "$unit"
+  run grep -c StartLimitBurst "$unit"
+  [ "$output" = 0 ]
   [ "$(grep -c 'action.lookup("unit") == "nova-battery-critical.service"' "$rules")" -eq 1 ]
   grep -q 'install -Dm755 data/battery/nova-battery-critical-apply $(DESTDIR)$(NOVA_LIB)/nova-battery-critical-apply' "$REPO_ROOT/data/battery/install.mk"
   grep -q 'data/battery/50-nova-battery-critical.rules $(DESTDIR)$(PREFIX)/share/polkit-1/rules.d/50-nova-battery-critical.rules' "$REPO_ROOT/data/battery/install.mk"

@@ -5,10 +5,10 @@
 # battery itself, and takes nothing from whoever started it.
 [Unit]
 Description=Hibernate before the battery runs out
-# A session that asks again and again (a hibernate that keeps coming back)
-# is not followed past the third time in ten minutes.
-StartLimitIntervalSec=10min
-StartLimitBurst=3
+# Never refused for starting too often: a limit would only turn away the
+# start that matters, and each start checks the battery again. The shell asks
+# once a discharge.
+StartLimitIntervalSec=0
 
 [Service]
 Type=oneshot
