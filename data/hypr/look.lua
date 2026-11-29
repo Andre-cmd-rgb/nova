@@ -67,15 +67,19 @@ bezier("quick", 0.15, 0, 0.1, 1)
 -- the way per second (hyprutils scales the speed for single numbers, not for
 -- a position or a size), so a window split the other way while it is still
 -- opening still turns at once, less sharply.
--- This one is damped to 0.95 of critical (damping 38; critical is 2 x the
--- square root of its stiffness, 40): it comes to rest without passing its
+-- This one is damped to 0.95 of critical (damping 42; critical is 2 x the
+-- square root of its stiffness, 44): it comes to rest without passing its
 -- place by a pixel, and without the slow last creep of a fully damped
 -- spring. The example's ("easy") overshot by 2%, an edge passing its tile by
 -- 22 pixels and coming back. Gentler than easeOutQuint and a little
--- slower: a first frame of 54 pixels (222), at most 150 a frame (222), 90%
--- of the way in 0.18 s (0.15), 99% in 0.3 s (0.25).
+-- slower, as hyprutils steps it at 60 frames a second: a first frame of 64
+-- pixels (222), at most 164 a frame (222), 90% of the way in 0.17 s (0.15),
+-- 99% in 0.28 s (0.25). It was 400/38 (54 and 150 pixels, 0.18 and 0.3 s)
+-- until windows were wanted a little quicker to open and close; the
+-- stiffness and damping went up together, keeping the damping and the
+-- start from rest.
 -- A spring takes no speed; hl.animation asks for one all the same.
-hl.curve("settle", { type = "spring", mass = 1, stiffness = 400, damping = 38 })
+hl.curve("settle", { type = "spring", mass = 1, stiffness = 484, damping = 42 })
 
 local function animate(leaf, speed, curve, style)
   hl.animation({ leaf = leaf, enabled = true, speed = speed, bezier = curve, style = style })
@@ -87,13 +91,20 @@ local function still(leaf)
   hl.animation({ leaf = leaf, enabled = false })
 end
 
+-- A window opens from 87% of its size and fades in as the spring brings it
+-- to its place; a closing one is a picture of its last frame, which shrinks
+-- to 87% and fades out in a straight line, in 0.14 s (a speed is tenths of
+-- a second). Its contents, border and blur go as one only in Nova's
+-- Hyprland (packaging/hyprland/UPSTREAM.md): Hyprland 0.57.2 took that
+-- picture after a terminal had already given up its contents, so an empty
+-- border shrank, around a blur that outlasted it.
 animate("global", 10, "default")
 animate("border", 5.39, "easeOutQuint")
 spring("windows", "settle")
 spring("windowsIn", "settle", "popin 87%")
-animate("windowsOut", 1.49, "linear", "popin 87%")
-animate("fadeIn", 1.73, "almostLinear")
-animate("fadeOut", 1.46, "almostLinear")
+animate("windowsOut", 1.36, "linear", "popin 87%")
+animate("fadeIn", 1.58, "almostLinear")
+animate("fadeOut", 1.33, "almostLinear")
 animate("fade", 3.03, "quick")
 still("fadeSwitch")
 animate("layers", 3.81, "easeOutQuint")
