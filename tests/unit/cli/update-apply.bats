@@ -436,7 +436,7 @@ STUB
   chrome=$(built_package google-chrome-141.0-1-x86_64.pkg.tar.zst)
   # The package lists cannot be read: the apps alone, and a repair.
   printf '#!/bin/bash\necho core\n' >"$SCRATCH/bin/pacman-conf"
-  printf '#!/bin/bash\necho "${0##*/} $*" >>"$SCRATCH/calls"\n[[ $1 != -Sy ]]\n' >"$SCRATCH/bin/pacman"
+  printf '#!/bin/bash\n[[ $1 != -Qqp ]] || exec /usr/bin/pacman "$@"\necho "${0##*/} $*" >>"$SCRATCH/calls"\n[[ $1 != -Sy ]]\n' >"$SCRATCH/bin/pacman"
   for only in --packages-only --repair; do
     run env PATH="$SCRATCH/bin:$PATH" "$SCRATCH/lib/nova-update-apply" "$only" --package "$chrome"
     [ "$status" -ne 0 ]
@@ -777,6 +777,10 @@ built_package() { # file name [the name inside] -> its path
   mkdir -p "$SCRATCH/build/.pkg"
   printf 'pkgname = %s\npkgver = 1-1\n' "$inner" >"$SCRATCH/build/.pkg/.PKGINFO"
   (cd "$SCRATCH/build/.pkg" && bsdtar -acf "$SCRATCH/build/$1" .PKGINFO)
+  # The name inside is pacman's to read (-Qqp), as it installs it: the stub
+  # hands that to pacman itself.
+  [[ ! -f $SCRATCH/bin/pacman ]] || grep -q -- -Qqp "$SCRATCH/bin/pacman" ||
+    sed -i '1a [[ $1 != -Qqp ]] || exec /usr/bin/pacman "$@"' "$SCRATCH/bin/pacman"
   echo "$SCRATCH/build/$1"
 }
 
@@ -881,6 +885,25 @@ pacman -U --needed --noconfirm $NOVA_ROOT/var/tmp/nova-update."[A-Za-z0-9]+"/vis
   run env PATH="$SCRATCH/bin:$PATH" "$SCRATCH/lib/nova-update-apply" --packages-only --package "$fake"
   [ "$status" -ne 0 ]
   [[ $output == *"holds another package than its name says"* ]]
+}
+
+@test "a package with two names inside goes nowhere: its name is the one pacman installs" {
+  prepare_update
+  lists_read
+  local fake
+  fake=$(built_package google-chrome-141.0-1-x86_64.pkg.tar.zst)
+  # Chrome's .PKGINFO first, which bsdtar reads, and pam's after it, which
+  # pacman takes.
+  mkdir -p "$SCRATCH/build/.other"
+  printf 'pkgname = pam\npkgver = 1-1\n' >"$SCRATCH/build/.other/.PKGINFO"
+  (cd "$SCRATCH/build/.pkg" && bsdtar -cf "$SCRATCH/build/two.tar" .PKGINFO)
+  (cd "$SCRATCH/build/.other" && bsdtar -rf "$SCRATCH/build/two.tar" .PKGINFO)
+  zstd -qf "$SCRATCH/build/two.tar" -o "$fake"
+  [ "$(pacman -Qqp -- "$fake")" = pam ]
+  run env PATH="$SCRATCH/bin:$PATH" "$SCRATCH/lib/nova-update-apply" --packages-only --package "$fake"
+  [ "$status" -ne 0 ]
+  [[ $output == *"bad --package: $fake holds another package than its name says"* ]]
+  fails grep -q '^pacman -U' "$SCRATCH/calls"
 }
 
 @test "only Chrome and VS Code, and only the files of the user who asked" {

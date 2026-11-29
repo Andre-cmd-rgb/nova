@@ -429,10 +429,13 @@ valid_package() { # path
   [[ -z ${PKEXEC_UID:-} || $(stat -c %u -- "$1") == "$PKEXEC_UID" ]]
 }
 
-# The name a package gives itself, in its .PKGINFO: the one pacman installs
-# it as, its install script and files with it, whatever its file is called.
+# The name a package gives itself: the one pacman installs it as, its install
+# script and files with it, whatever its file is called. Read by pacman
+# itself: an archive can hold two .PKGINFO, and bsdtar reads the first where
+# pacman takes the last, so a file read as Chrome went in as another package
+# (security review, 2026-11-29).
 inner_name() { # path
-  LC_ALL=C bsdtar -xOqf "$1" .PKGINFO 2>/dev/null | sed -n 's/^pkgname = //p'
+  LC_ALL=C pacman -Qqp -- "$1" 2>/dev/null
 }
 
 # Whether a copy where only root writes is the app its file's name says.
