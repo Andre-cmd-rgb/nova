@@ -1,0 +1,3 @@
+#!/bin/bash
+# Stand-in for limine-mkinitcpio-remove: noted, as the entry tool's calls are.
+echo "limine-mkinitcpio-remove $*" >>"$LIMINE_TEST/calls"

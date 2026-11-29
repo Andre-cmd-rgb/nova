@@ -1,0 +1,8 @@
+#!/bin/bash
+# Stand-in for pacman: -Qqo names the package that owns a kernel's folder
+# ($LIMINE_TEST/modules/<version>/owner); every other query finds nothing.
+if [[ $1 == -Qqo && -f ${2%/*}/owner ]]; then
+	cat -- "${2%/*}/owner"
+else
+	exit 1
+fi

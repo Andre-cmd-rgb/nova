@@ -1,29 +1,79 @@
-limine-mkinitcpio-install: build every kernel's UKIs side by side
+limine-mkinitcpio-install: build every kernel's UKIs side by side, two at a time
 
 limine-update, the pacman hook on every kernel change and the installer's
 boot-loader step, built each kernel's UKI and fallback one after another.
 mkinitcpio spends most of a build on one processor, and each run works in a
 folder of its own (mktemp -d), so nothing stops them from running at once.
 
-Every image is now started before any is installed, its output kept beside
-it. The kernels are then installed one after another, as before: build_uki
-waits for the image it would have built, shows its output where the build's
-was (both streams, in their order, on standard output: pacman and the
-installer's log take them together), and returns its status, so the
-messages, the order of the entry tool's calls and a failed kernel's skip are
-the same. An image started with another
-command line than the one read again at its turn is built again; one no
-kernel took (a fallback whose kernel's image failed) is waited for before the
-folder is removed.
+Every image is now started before any is installed, two at a time: each
+kernel's fallback first, as it takes longest, and the next image as one
+ends, each build's standard output and errors kept beside it. The kernels
+are then installed one after another, as before: build_uki waits for the
+image it would have built, shows its output where the build's was (its
+standard output, then its errors on standard error), and returns its
+status, so the messages, the order of the entry tool's calls and a failed
+kernel's skip are the same. An image started for another kernel, or with
+another command line than the one read again at its turn, is built again;
+one no kernel took (a fallback whose kernel's image failed) is waited for
+before the folder is removed.
 
-On the ThinkPad P1 (Intel i7-11850H, 16 threads), linux-nova, its fallback
-and linux-lts: 40.7 and 41.3 s before, 29.9 and 30.0 s after, the same three
-images (by size), and /tmp's peak 789,092 KiB before, 789,492 after (the
-fallback's 243 MB image is most of both).
+Why two: a build's folder in /tmp, which is RAM, holds about its image for
+most of the build and some three times it in its last second, as the
+initramfs and the UKI are written beside the files, and /tmp's peak is
+where those seconds meet. All at once, the three images of a portable
+install (each of a fallback's size: no autodetect) and two kernels'
+fallbacks met. Two at a time keep the peak of one at a time, or near it,
+and the long fallback is still built beside the short images, where the
+time goes.
+
+An interrupted run stops as one built at a time did. Each build is
+mkinitcpio itself (exec), at the head of a process group of its own
+(setsid): a background job ignores SIGINT, and every build holds the boot
+partition's lock open. On INT, TERM or HUP, every build still running is
+stopped whole and waited for, mkinitcpio removing its own folder, before
+this script's folder is removed and the signal ends it.
+
+mkinitcpio runs its post hooks as a build ends, given that build's kernel,
+initramfs and UKI: two builds' hooks may now run at once, and an image no
+kernel takes has them run too. sbctl's signs the UKI it is given, in place,
+and reads its database without writing it (sbctl sign, no --save), which
+two can do at once; a post hook that wrote one file for every build would
+need a lock of its own.
+
+Measured on the ThinkPad P1 (Intel i7-11850H, 16 threads), the real
+mkinitcpio sealed in a user namespace (own /tmp, /boot and /run), this
+machine's linux-nova and linux-lts, /tmp's use read every 2 ms, on AC in
+the performance profile; one at a time, all at once, two at a time (the
+median of five to seven runs):
+
+  Nova's layout, linux-nova with a fallback, and linux-lts:
+    14.9 s, 789,092 KiB; 10.3 s, 789,492 KiB; 10.6 s, 789,504 KiB
+  a portable install, no autodetect, every image a fallback's size:
+    15.2 s, 390,076 KiB; 5.4 s, 545,712 KiB; 10.2 s, 390,620 KiB
+  MKINITCPIO_FALLBACK=yes, a fallback for each kernel:
+    24.6 s, 1,021,644 KiB; 11.0 s, 1,250,360 to 1,322,656 KiB;
+    13.3 s, 1,022,376 KiB, up to 1,093,552 when the two fallbacks end
+    together
+
+In a slower power state, Nova's layout took 40.9, 29.6 and 29.2 s, with
+the same peaks.
+
+Nova's tests/unit/packaging/limine-entry-tool.bats holds the patched script
+against upstream's with stand-ins: the same output on each stream, images
+and calls in every case above, two builds at a time, and an interrupted
+run that leaves nothing behind.
 
 --- a/install/arch-linux/limine-mkinitcpio-hook/usr/share/libalpm/scripts/limine-mkinitcpio-install
 +++ b/install/arch-linux/limine-mkinitcpio-hook/usr/share/libalpm/scripts/limine-mkinitcpio-install
-@@ -163,9 +163,36 @@
+@@ -1,4 +1,7 @@
+ #!/usr/bin/env bash
++# Modified by Nova on 2026-11-29: every kernel's UKIs are built side by side
++# (prebuild_ukis), two at a time; Nova's packaging/limine-entry-tool/
++# parallel-uki.patch says how and why.
+ 
+ readonly SCRIPT_NAME="limine-mkinitcpio-install"
+ # Import functions and environment variables
+@@ -163,9 +166,44 @@
  	return 0
  }
  
@@ -38,29 +88,49 @@ fallback's 243 MB image is most of both).
 +
  # build_uki OUTPUT IS_FALLBACK CMDLINE_FILE
 +# An image prebuild_ukis started is waited for instead, its output shown
-+# now and its status returned, when it was started with the command line
-+# asked for here; with another, it is built again.
++# now (its standard output, then its errors on standard error) and its
++# status returned, when it was started for this kernel with the command
++# line asked for here; otherwise it is built again, once that build has
++# ended.
  build_uki() {
  	local output="$1" is_fallback="$2" cmdline_file="$3"
-+	local job="${PREBUILT[$output]:-}" started="${PREBUILT_CMDLINE[$output]:-}" status=0
++	local job="${PREBUILT[$output]:-}" status=0
 +	if [[ -n "$job" ]]; then
-+		unset 'PREBUILT[$output]' 'PREBUILT_CMDLINE[$output]'
-+		wait "$job" || status=$?
-+		if same_cmdline "$started" "$cmdline_file"; then
-+			cat -- "${output}.log"
++		if [[ -n "${PREBUILT_STATUS[$job]:-}" ]]; then
++			status=${PREBUILT_STATUS[$job]}
++		else
++			wait "$job" || status=$?
++		fi
++		local started="${PREBUILT_CMDLINE[$output]}" version="${PREBUILT_VERSION[$output]}"
++		unset 'PREBUILT[$output]' 'PREBUILT_CMDLINE[$output]' 'PREBUILT_VERSION[$output]' 'PREBUILT_STATUS[$job]'
++		if [[ "$version" == "$KERNEL_VERSION" ]] && same_cmdline "$started" "$cmdline_file"; then
++			cat -- "${output}.out"
++			cat -- "${output}.err" >&2
 +			return "$status"
 +		fi
 +	fi
 +	start_uki "$output" "$is_fallback" "$cmdline_file"
 +}
 +
-+# start_uki OUTPUT IS_FALLBACK CMDLINE_FILE
++# start_uki OUTPUT IS_FALLBACK CMDLINE_FILE [background]
 +start_uki() {
-+	local output="$1" is_fallback="$2" cmdline_file="$3"
++	local output="$1" is_fallback="$2" cmdline_file="$3" background="${4:-}"
  	local args=(--kernel "$KERNEL_VERSION")
  	if [[ -n "$cmdline_file" ]]; then
  		args+=(--cmdline "$cmdline_file")
-@@ -300,6 +327,45 @@
+@@ -177,6 +215,11 @@
+ 		args+=(-S autodetect)
+ 	fi
+ 	args+=("${UKI_OPTIONS[@]}")
++	if [[ "$background" == background ]]; then
++		# The job is mkinitcpio itself, at the head of a process group of its
++		# own, which stop_ukis stops whole.
++		exec setsid /usr/bin/mkinitcpio "${args[@]}"
++	fi
+ 	/usr/bin/mkinitcpio "${args[@]}"
+ }
+ 
+@@ -300,6 +343,93 @@
  	fi
  }
  
@@ -70,11 +140,36 @@ fallback's 243 MB image is most of both).
 +# afterwards one after another, in the order and with the messages of one
 +# built at a time, as build_uki waits for each. A kernel whose image fails
 +# is skipped as before, and its fallback, built too, goes unused.
-+declare -A PREBUILT=() PREBUILT_CMDLINE=()
++#
++# Two at a time, each kernel's fallback first. A build's folder in /tmp,
++# which is RAM, grows to about three times its image in its last second
++# (the files, the initramfs and the UKI at once): more at the same time
++# would raise /tmp's peak, which comes from those seconds meeting. Two keep
++# the peak of one at a time, or nearly, while the long fallback is built
++# beside the short images, which is where the time goes.
++readonly UKI_JOBS=2
++declare -A PREBUILT=() PREBUILT_CMDLINE=() PREBUILT_VERSION=() PREBUILT_STATUS=()
++
++# uki_slot: returns once fewer than UKI_JOBS builds are running, keeping the
++# status of each one that ended meanwhile for build_uki.
++uki_slot() {
++	local running job status
++	while :; do
++		# shellcheck disable=SC2207 # process IDs
++		running=($(jobs -pr))
++		((${#running[@]} >= UKI_JOBS)) || return 0
++		job="" status=0
++		wait -n -p job "${running[@]}" || status=$?
++		[[ -n "$job" ]] || return 0
++		PREBUILT_STATUS[$job]=$status
++	done
++}
 +
 +# prebuild_uki KERNEL_NAME OUTPUT IS_FALLBACK
 +prebuild_uki() {
 +	local name="$1" output="$2" is_fallback="$3" cmdline=""
++	# One build an output: two module folders of one package are one name.
++	[[ -z "${PREBUILT[$output]:-}" ]] || return 0
 +	# Without a command line, build_install_uki says why, as before.
 +	resolve_cmdline_file "$name" 2>/dev/null || return 0
 +	# A copy of its own, as build_install_uki writes the file again.
@@ -82,9 +177,11 @@ fallback's 243 MB image is most of both).
 +		cmdline="${output}.cmdline"
 +		cp -- "$CMDLINE_FILE" "$cmdline" || return 0
 +	fi
-+	start_uki "$output" "$is_fallback" "$cmdline" >"${output}.log" 2>&1 &
++	uki_slot
++	start_uki "$output" "$is_fallback" "$cmdline" background >"${output}.out" 2>"${output}.err" &
 +	PREBUILT[$output]=$!
 +	PREBUILT_CMDLINE[$output]=$cmdline
++	PREBUILT_VERSION[$output]=$KERNEL_VERSION
 +}
 +
 +prebuild_ukis() {
@@ -96,17 +193,38 @@ fallback's 243 MB image is most of both).
 +		kernel_name="$(pacman -Qqo "${kernel_dir}/modules.builtin" 2>/dev/null)" || continue
 +		[[ -n "$kernel_name" ]] || continue
 +		set_kernel_context "$kernel_dir" "$kernel_name" 2>/dev/null || continue
-+		prebuild_uki "$KERNEL_NAME" "$TMP_DIR/${KERNEL_NAME}.efi" false
 +		if [[ "${MKINITCPIO_FALLBACK:-}" == "yes" || "${MKINITCPIO_FALLBACK:-}" == "$KERNEL_NAME" ]]; then
 +			prebuild_uki "${KERNEL_NAME}-fallback" "$TMP_DIR/${KERNEL_NAME}-fallback.efi" true
 +		fi
++		prebuild_uki "$KERNEL_NAME" "$TMP_DIR/${KERNEL_NAME}.efi" false
 +	done
 +}
++
++# An interrupted run stops as one built at a time did. Ctrl+C at a terminal
++# does not reach the builds, each a process group of its own, and a
++# background job ignores SIGINT anyway; and each holds the boot partition's
++# lock open. So every build still running is stopped, every program of it,
++# and waited for (mkinitcpio removes its own folder as it ends); then this
++# script's folder is removed (the EXIT trap) as the signal ends it.
++stop_ukis() {
++	local signal="$1" job
++	trap '' INT TERM HUP
++	for job in $(jobs -pr); do
++		# The process too, should it not have made its group yet.
++		kill -TERM -- "-$job" "$job" 2>/dev/null
++	done
++	wait
++	trap - "$signal"
++	kill -s "$signal" "$$"
++}
++trap 'stop_ukis INT' INT
++trap 'stop_ukis TERM' TERM
++trap 'stop_ukis HUP' HUP
 +
  # Main logic
  main() {
  	collect_kernels || return 1
-@@ -310,10 +376,14 @@
+@@ -310,10 +440,14 @@
  		exit 2
  	fi
  

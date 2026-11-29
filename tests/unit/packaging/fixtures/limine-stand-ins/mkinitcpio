@@ -1,0 +1,35 @@
+#!/bin/bash
+# Stand-in for mkinitcpio: notes its build's start and end in
+# $LIMINE_TEST/builds (version, 1 for a fallback, the image's name), says
+# what it builds on both streams, works in a folder
+# of its own in the test's /tmp, which it removes as it ends, however it
+# ends (mkinitcpio's EXIT trap), in LIMINE_TEST_CLEANUP seconds, and takes a
+# while there in a program of its own (a fallback longer). It fails a build the test names in LIMINE_TEST_FAIL
+# ("version/fallback", 1 for a fallback), and writes the image: what it was
+# built from, which the entry tool's stand-in notes.
+kver='' cmdline=none out='' fallback=0
+while (($#)); do
+	case $1 in
+		--kernel) kver=$2 && shift ;;
+		--cmdline) cmdline=$(<"$2") && shift ;;
+		--no-cmdline) cmdline=none ;;
+		--uki | --generate) out=$2 && shift ;;
+		-S)
+			[[ $2 == autodetect ]] && fallback=1
+			shift
+			;;
+	esac
+	shift
+done
+work=$(mktemp -d "$LIMINE_TEST/tmp/mkinitcpio.XXXXXX") || exit 1
+trap 'sleep "${LIMINE_TEST_CLEANUP:-0}"; echo "end $kver $fallback ${out##*/}" >>"$LIMINE_TEST/builds"; rm -rf -- "$work"' EXIT
+echo "start $kver $fallback ${out##*/}" >>"$LIMINE_TEST/builds"
+echo "==> Starting build: '$kver' fallback=$fallback"
+echo "==> WARNING: a warning for $kver fallback=$fallback" >&2
+if ((fallback)); then sleep "${LIMINE_TEST_FALLBACK_TIME:-0.15}"; else sleep "${LIMINE_TEST_TIME:-0.05}"; fi
+if [[ " ${LIMINE_TEST_FAIL:-} " == *" $kver/$fallback "* ]]; then
+	echo "==> ERROR: the build of $kver failed" >&2
+	exit 1
+fi
+printf 'image of %s fallback=%s cmdline=%s\n' "$kver" "$fallback" "$cmdline" >"$out"
+echo "==> Image generation successful"

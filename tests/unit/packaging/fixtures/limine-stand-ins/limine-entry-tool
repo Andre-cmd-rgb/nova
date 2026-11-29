@@ -1,0 +1,22 @@
+#!/bin/bash
+# Stand-in for limine-entry-tool: each call that changes the ESP noted in
+# $LIMINE_TEST/calls, in order, with the image it was given. A kernel's
+# command line is in $LIMINE_TEST/cmdline-<name> where the test wrote one.
+# As the first image is installed it runs $LIMINE_TEST/on-install, once:
+# something that happens while the script runs.
+installed() { # call image arguments...
+	echo "$1 [$(<"$2")] ${*:3}" >>"$LIMINE_TEST/calls"
+	if [[ -x $LIMINE_TEST/on-install ]]; then
+		mv -- "$LIMINE_TEST/on-install" "$LIMINE_TEST/on-install.done"
+		"$LIMINE_TEST/on-install.done"
+	fi
+}
+case $1 in
+	--get-cmdline)
+		echo "Reading the command line of $2"
+		echo "root=UUID=0000 rw $(cat "$LIMINE_TEST/cmdline-$2" 2>/dev/null || echo quiet)"
+		;;
+	--add-uki) installed "$1 $2" "$3" "${@:4}" ;;
+	--add-kernel) installed "$1 $2 ${3##*/}" "$4" "${@:5}" ;;
+	*) echo "$*" >>"$LIMINE_TEST/calls" ;;
+esac

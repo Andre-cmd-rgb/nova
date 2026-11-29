@@ -1,0 +1,31 @@
+# shellcheck shell=bash
+# Stand-in for limine-entry-tool's /usr/lib/limine/limine-common-functions:
+# what limine-mkinitcpio-install takes from it, against the test's folders
+# ($LIMINE_TEST). The configuration comes from the environment the test
+# gives (ENABLE_UKI, MKINITCPIO_FALLBACK, CUSTOM_UKI_NAME).
+
+info_msg() { echo "$1"; }
+warning_msg() { printf 'WARNING: %s %s\n' "$1" "${2:-}" >&2; }
+error_msg() { printf 'ERROR: %s %s\n' "$1" "${2:-}" >&2; }
+
+# As the real one: the lock is file descriptor 200, which every program the
+# script starts inherits, and holds while it runs.
+mutex_lock() {
+	exec 200>"$LIMINE_TEST/boot-partition.lock"
+	flock --timeout=10 200 || {
+		warning_msg "Mutex lock timeout on $1."
+		return 1
+	}
+}
+mutex_unlock() { flock --unlock 200; }
+
+is_uefi() { [[ ${LIMINE_TEST_UEFI:-yes} == yes ]]; }
+is_sb_installed() { return 1; }
+is_snapper_installed() { return 1; }
+run_boot_hooks() { return 0; }
+
+# shellcheck disable=SC2034 # the script that sources this reads them
+initialize_header() {
+	ESP_PATH="$LIMINE_TEST/esp"
+	MACHINE_ID=0123456789abcdef0123456789abcdef
+}
