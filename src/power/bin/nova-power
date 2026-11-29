@@ -91,7 +91,8 @@ usage: nova power [command] [args]
   switch              turn the discrete GPU on or off, interactively
   run <cmd> [args]    run one program on the discrete GPU
   prefer <cmd> [args] the same while the card is on the bus (plugged in);
-                      else as it is, on the integrated GPU
+                      else as it is, on the integrated GPU; with no NVIDIA
+                      card, a laptop's second one by Mesa's DRI_PRIME=1
 
   boost [min|off]     lift the battery CPU caps for a while (default 30 min)
   daemon-stopped      restore what nova-powerd owned (systemd runs this)
@@ -211,9 +212,15 @@ power_side() {
 
 on_ac() { [[ $(power_side) == ac ]]; }
 
+# The P1 Gen 4i itself, a portable Nova started on one too: its discrete
+# card's toggle (nova power gpu, the menu's Discrete GPU) is offered there,
+# by its hardware profile, whatever Nova it runs.
+p1_model() {
+  [[ $(cat "$DMI_ID/product_version" 2>/dev/null) == "ThinkPad P1 Gen 4i" ]]
+}
+
 policy_machine() {
-  [[ ! -e $PORTABLE_MARKER ]] &&
-    [[ $(cat "$DMI_ID/product_version" 2>/dev/null) == "ThinkPad P1 Gen 4i" ]]
+  [[ ! -e $PORTABLE_MARKER ]] && p1_model
 }
 
 # The power as status and Settings' readout say it. On the P1 the policy's
@@ -1160,6 +1167,8 @@ battery_uw() {
   local b uw ua uv sum=0 read=1
   for b in "$SUPPLIES"/*; do
     [[ $(cat "$b/type" 2>/dev/null) == Battery && $(cat "$b/scope" 2>/dev/null) != Device ]] || continue
+    # Out of its bay but still listed (as nova-hw-battery leaves it out).
+    [[ $(cat "$b/present" 2>/dev/null) != 0 ]] || continue
     uw=$(cat "$b/power_now" 2>/dev/null)
     if [[ ! $uw =~ ^-?[0-9]+$ ]]; then
       ua=$(cat "$b/current_now" 2>/dev/null)
@@ -1839,7 +1848,9 @@ status)
   else
     if ! gpu_present; then
       row 'discrete GPU' off
-    elif policy_machine; then
+    elif p1_model; then
+      # On or off the bus, as its toggle moves it and reads it back: on a
+      # portable Nova started on a P1 too, where the toggle is offered.
       row 'discrete GPU' on
     else
       row 'discrete GPU' "$(gpu_sleep "$NVIDIA_PCI")"

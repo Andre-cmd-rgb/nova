@@ -102,8 +102,10 @@ shown() { # label
 }
 
 # The P1's own: its policy's side and the card on or off the bus, as nova
-# power gpu's toggle reads them; a portable Nova started on one is any laptop.
-@test "the P1: its policy's power and the card on the bus or not; a portable Nova's is any laptop's" {
+# power gpu's toggle reads them; a portable Nova started on one has the
+# power of any laptop, and the card as the P1's, as its toggle is offered
+# there too and reads the row back.
+@test "the P1: its policy's power and the card on the bus or not; a portable Nova's power is any laptop's" {
   laptop
   echo 'ThinkPad P1 Gen 4i' >"$NOVA_DMI_PATH/product_version"
   card 0000:00:02.0 0x8086 0x030000 active 1
@@ -121,7 +123,7 @@ shown() { # label
   : >"$NOVA_PORTABLE_MARKER"
   card 0000:01:00.0 0x10de 0x030000 suspended
   [ "$(shown 'power source')" = 'battery (balanced)' ]
-  [ "$(shown 'discrete GPU')" = asleep ]
+  [ "$(shown 'discrete GPU')" = on ]
 }
 
 # Settings reads it every two seconds where the governor may run, the P1,
