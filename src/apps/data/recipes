@@ -93,6 +93,7 @@ thunderbird skip libnotify # Nova has it
 thunderbird skip libotr    # OTR chat
 telegram-desktop skip xdg-desktop-portal # Nova has it
 telegram-desktop skip geoclue crow-translate webkit2gtk-4.1 webkitgtk-6.0 # location, translation, its embedded browser
+telegram-desktop skip enchant # the system's dictionaries: Telegram spell-checks with its own (hunspell, and the dictionaries it downloads)
 discord prefer flathub # Discord wants its newest release; Flathub has it the day it is out
 discord skip libpulse xdg-utils # Nova has them
 discord skip libappindicator-gtk3 # a tray icon
