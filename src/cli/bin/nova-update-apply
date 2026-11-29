@@ -216,8 +216,10 @@ hardware_missing() {
   local list
   local -a hw=() wanted=()
   [[ ! -e $ROOT/etc/nova/portable ]] || hw=(--portable)
-  # An older release's files, after a move back, may have no nova-hw-packages,
-  # and that release then adds nothing here (what this one added stays).
+  # A move back adds nothing here (what this release added stays): the older
+  # release's nova-hw-packages may not be there, or may not know --profile,
+  # which it would answer with its usage and a warning.
+  (( ! ${downgrade:-0} )) || return 0
   [[ -x ${0%/*}/nova-hw-packages ]] || return 0
   list=$(NOVA_HARDWARE=$ROOT/usr/share/nova/hardware "${0%/*}/nova-hw-packages" --profile "${hw[@]}") || {
     warn "could not tell which packages this computer's model needs"
@@ -599,6 +601,9 @@ verify_boot_entries() {
 # Why this machine has to restart to run what was installed, if it has to:
 # nova-system-restart-needed's answer, which nova doctor gives too (the
 # running kernel replaced, NVIDIA's driver updated).
+# After a move back to a release from before it (1.0.0-rc.15 and older) the
+# helper is gone and nothing is said: only the upgrade test goes back that
+# far, as a release leaves the bucket once the next is out.
 reboot_reason() {
   "${0%/*}/nova-system-restart-needed" 2>/dev/null
 }

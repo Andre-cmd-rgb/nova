@@ -924,7 +924,7 @@ pacman -U --needed --noconfirm $NOVA_ROOT/var/tmp/nova-update."[A-Za-z0-9]+"/vis
 # A model's packages after an update, with nova-hw-packages beside the script
 # and nova-hw-detect naming the model, whose list is $LIST or the P1's, and
 # pacman stubbed: -T says each one is missing, but for linux-nova unless
-# $NO_LINUX_NOVA.
+# $NO_LINUX_NOVA. $DOWNGRADE=1 makes it a move back.
 hardware_update() {
   mkdir -p "$SCRATCH/lib" "$SCRATCH/bin"
   cp "$REPO_ROOT/src/cli/bin/nova-update-apply" "$REPO_ROOT/data/hardware/bin/nova-hw-packages" "$SCRATCH/lib/"
@@ -933,7 +933,19 @@ hardware_update() {
   chmod +x "$SCRATCH/lib/nova-hw-detect" "$SCRATCH/bin/pacman"
   put "$NOVA_ROOT/usr/share/nova/hardware/thinkpad-p1-gen4i/packages" "${LIST:-$'# the P1\nnvidia-open-nova\nfprintd\n'}"
   # $0 beside the script, so its nova-hw-detect is found and its main stays put.
-  PATH="$SCRATCH/bin:$PATH" bash -c 'source "$1"; install_hardware_packages 1' "$SCRATCH/lib/test" "$SCRATCH/lib/nova-update-apply"
+  PATH="$SCRATCH/bin:$PATH" bash -c 'source "$1"; downgrade=${DOWNGRADE:-0} install_hardware_packages 1' "$SCRATCH/lib/test" "$SCRATCH/lib/nova-update-apply"
+}
+
+@test "a move back installs nothing for the model, and warns of nothing, whatever the older release's helper knows" {
+  # The older release's nova-hw-packages, from before --profile: its usage.
+  DOWNGRADE=1 run hardware_update
+  [ "$status" -eq 0 ]
+  [[ $output != *"Installing for this computer"* && $output != *"could not tell"* ]]
+  [ ! -e "$SCRATCH/calls" ]
+  printf '#!/bin/bash\necho "usage: nova-hw-packages [--graphics]" >&2\nexit 2\n' >"$SCRATCH/lib/nova-hw-packages"
+  DOWNGRADE=1 PATH="$SCRATCH/bin:$PATH" run bash -c 'source "$1"; downgrade=1 install_hardware_packages 1' "$SCRATCH/lib/test" "$SCRATCH/lib/nova-update-apply"
+  [ "$status" -eq 0 ]
+  [[ $output != *"could not tell"* && $output != *usage* ]]
 }
 
 @test "an update installs what the computer's model needs and is missing" {
