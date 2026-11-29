@@ -26,7 +26,7 @@ UNIT=nova-undervolt.service
 # with the stick to the next one. nova-undervolt.service never starts there.
 PORTABLE=${NOVA_PORTABLE_MARKER:-/etc/nova/portable}
 
-die() { printf 'nova power undervolt: %s\n' "$*" >&2; exit 1; }
+die() { printf 'nova-power-undervolt-apply: %s\n' "$*" >&2; exit 1; }
 
 valid_mv() { [[ $1 =~ ^(0|-[1-9][0-9]{0,2})$ ]] && (($1 >= -150)); }
 

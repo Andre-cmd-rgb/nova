@@ -184,8 +184,7 @@ Column {
     stderr: StdioCollector { id: actErrors }
     onExited: function (code) {
       if (code !== 0) {
-        var words = String(actErrors.text).trim().split("\n").pop().replace(/^nova-printers: /, "")
-        root.failure = words || "That did not work."
+        root.failure = Util.failureText(actErrors.text, "That did not work.")
         root.queue = []
         root.chosenNow = ({})
       }
@@ -676,7 +675,7 @@ Column {
       stderr: StdioCollector { id: discoverErrors }
       onExited: function (code) {
         addSheet.searched = true
-        if (code !== 0) root.failure = String(discoverErrors.text).trim().replace(/^nova-printers: /, "") || "Could not look for printers."
+        if (code !== 0) root.failure = Util.failureText(discoverErrors.text, "Could not look for printers.")
       }
     }
 
@@ -700,7 +699,7 @@ Column {
       }
       stderr: StdioCollector { id: modelDriverErrors }
       onExited: function (code) {
-        if (code !== 0 && current) root.failure = String(modelDriverErrors.text).trim().replace(/^nova-printers: /, "") || "Could not look for a driver."
+        if (code !== 0 && current) root.failure = Util.failureText(modelDriverErrors.text, "Could not look for a driver.")
       }
       // Done, failed, or never started (no exit then): the line says what
       // was found, and Choose… is there either way. A device chosen while
@@ -727,7 +726,7 @@ Column {
       }
       stderr: StdioCollector { id: everyDriverErrors }
       onExited: function (code) {
-        if (code !== 0) root.failure = String(everyDriverErrors.text).trim().replace(/^nova-printers: /, "") || "Could not list the drivers."
+        if (code !== 0) root.failure = Util.failureText(everyDriverErrors.text, "Could not list the drivers.")
       }
     }
 

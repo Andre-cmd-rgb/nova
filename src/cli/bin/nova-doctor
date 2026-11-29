@@ -1193,11 +1193,11 @@ bundle() {
     if ! tar -C "$bundle_work" -czf "$bundle_work/$name.tar.gz" -- "$name" ||
       ! setpriv --reuid="$SUDO_UID" --regid="${SUDO_GID:-$SUDO_UID}" --init-groups \
         bash -c 'umask 077 && cat >"$1.part" && mv -f -- "$1.part" "$1"' bash "$out" <"$bundle_work/$name.tar.gz"; then
-      echo "nova doctor: could not write $out" >&2
+      echo "nova-doctor: could not write $out" >&2
       return 1
     fi
   else
-    tar -C "$bundle_work" -czf "$out.part" -- "$name" || { echo "nova doctor: could not write $out" >&2; return 1; }
+    tar -C "$bundle_work" -czf "$out.part" -- "$name" || { echo "nova-doctor: could not write $out" >&2; return 1; }
     mv -f -- "$out.part" "$out"
   fi
 

@@ -20,7 +20,7 @@ shipped=${NOVA_PATH:-/usr/share/nova}/default/hypr/toggles/$name.lua
 
 turn_on() {
   if [[ ! -f $shipped ]]; then
-    echo "Flag not found: $name" >&2
+    echo "nova-hyprland-toggle: no flag $name" >&2
     exit 1
   fi
   mkdir -p "${flag%/*}"

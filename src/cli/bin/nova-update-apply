@@ -165,7 +165,7 @@ on_hangup() {
   output_to_log
   echo "==> the terminal closed; continuing here"
 }
-warn() { out 2 "nova update: $*"; }
+warn() { out 2 "nova-update-apply: $*"; }
 say() { out 1 "==> $*"; }
 
 write_file() { # path; content on stdin. Atomic, so pacman never reads half a file.

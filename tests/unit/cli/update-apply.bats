@@ -776,7 +776,7 @@ pacman -Qu" ]
   { run_update 2>&1 || echo $? >"$SCRATCH/status"; } | head -n 1 >/dev/null
   [ "$(cat "$SCRATCH/status")" -eq 3 ]
   grep -q "what read the output went away; continuing here" "$NOVA_ROOT/var/log/nova-update.log"
-  grep -q "nova update: the boot entries do NOT check out" "$NOVA_ROOT/var/log/nova-update.log"
+  grep -q "nova-update-apply: the boot entries do NOT check out" "$NOVA_ROOT/var/log/nova-update.log"
 }
 
 # After a logout, the root half's output is the log, and so is the output of
@@ -804,7 +804,7 @@ pacman -Qu" ]
   run bash -c 'source "$1"; LOG=$2; exec >&-; out 1 "a line"; warn "after the pipe"; echo "a command'"'"'s error" >&2' _ "$script" "$log"
   [ "$status" -eq 0 ]
   grep -qx 'a line' "$log"
-  grep -qx 'nova update: after the pipe' "$log"
+  grep -qx 'nova-update-apply: after the pipe' "$log"
   grep -qx "a command's error" "$log"
   [[ $output != *"after the pipe"* ]]
   rm -f "$log"
@@ -812,7 +812,7 @@ pacman -Qu" ]
   run env --default-signal=HUP bash -c 'source "$1"; LOG=$2; trap on_hangup HUP; kill -HUP $$; warn "after the hangup"' _ "$script" "$log"
   [ "$status" -eq 0 ]
   grep -qx '==> the terminal closed; continuing here' "$log"
-  grep -qx 'nova update: after the hangup' "$log"
+  grep -qx 'nova-update-apply: after the hangup' "$log"
   [[ $output != *"after the hangup"* ]]
 }
 
@@ -821,10 +821,10 @@ pacman -Qu" ]
 # --overwrite of cut_short_overwrite, the names of cut_in_lists).
 @test "a warning in a subshell that finds its reader gone leaves the subshell's output to its caller" {
   local script=$REPO_ROOT/src/cli/bin/nova-update-apply log=$SCRATCH/nova-update.log
-  run bash -c 'source "$1"; LOG=$2; x=$(exec 2>&-; out 2 "nova update: a warning"; echo --overwrite); echo "read: $x"' _ "$script" "$log"
+  run bash -c 'source "$1"; LOG=$2; x=$(exec 2>&-; out 2 "nova-update-apply: a warning"; echo --overwrite); echo "read: $x"' _ "$script" "$log"
   [ "$status" -eq 0 ]
   [[ $output == *"read: --overwrite"* ]]
-  grep -qx 'nova update: a warning' "$log"
+  grep -qx 'nova-update-apply: a warning' "$log"
   fails grep -q -- '--overwrite' "$log"
 }
 
@@ -936,7 +936,7 @@ update_in_terminal() {
   wait "$update" || status=$?
   [ "$status" -eq 3 ]
   grep -q "the terminal closed; continuing here" "$NOVA_ROOT/var/log/nova-update.log"
-  grep -q "nova update: the boot entries do NOT check out" "$NOVA_ROOT/var/log/nova-update.log"
+  grep -q "nova-update-apply: the boot entries do NOT check out" "$NOVA_ROOT/var/log/nova-update.log"
   fails grep -q "do NOT check out" "$SCRATCH/out"
 }
 

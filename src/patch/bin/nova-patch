@@ -31,7 +31,7 @@ ROOT=${NOVA_ROOT:-}
 PATCHES=$ROOT/etc/nova/patches
 STATUS=$ROOT/var/lib/nova/patches
 
-die() { printf 'nova patch: %s\n' "$*" >&2; exit 1; }
+die() { printf 'nova-patch: %s\n' "$*" >&2; exit 1; }
 
 usage() {
   echo "Usage: nova patch [show <name> | add <folder|zip>... | remove <name>... | export [<zip>] | apply | ram test | ram <address>...]" >&2

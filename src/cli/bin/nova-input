@@ -30,7 +30,7 @@ XKB_RULES=${NOVA_XKB_RULES:-/usr/share/X11/xkb/rules/evdev.lst}
 KEYBOARD=${NOVA_PATH:-/usr/share/nova}/default/hypr/keyboard.lua
 
 die() {
-  echo "nova input: $*" >&2
+  echo "nova-input: $*" >&2
   exit 1
 }
 
@@ -99,7 +99,7 @@ change() { # program [jq option...]
   mv "$tmp" "$SAVED"
   write_rules
   exec {held}>&-
-  hyprctl reload >/dev/null 2>&1 || echo "nova input: kept; Hyprland takes it as it starts" >&2
+  hyprctl reload >/dev/null 2>&1 || echo "nova-input: kept; Hyprland takes it as it starts" >&2
 }
 
 # The layouts keyboard.lua counts as non-Latin, a word each.

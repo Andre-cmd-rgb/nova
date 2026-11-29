@@ -65,13 +65,6 @@ Column {
     pinProc.running = true
   }
 
-  // A sentence from the helper's last line: "mobile-data: the SIM ..." as
-  // "The SIM ....".
-  function sentence(text) {
-    var message = String(text || "").trim().split("\n").pop().replace(/^mobile-data: /, "")
-    return message.length > 0 ? message.charAt(0).toUpperCase() + message.slice(1) + "." : "That did not work."
-  }
-
   readonly property string summary: {
     // The network, its technology and the rest are in the Connection rows.
     switch (modem) {
@@ -129,7 +122,7 @@ Column {
       var after = root.afterwards
       root.afterwards = null
       root.askApn = exitCode === 3
-      if (exitCode !== 0) root.failure = root.sentence(actionErrors.text)
+      if (exitCode !== 0) root.failure = Util.failureText(actionErrors.text, "That did not work.")
       else if (after) Qt.callLater(() => root.run(after))
       root.load()
     }
@@ -149,7 +142,7 @@ Column {
     }
     onExited: function (exitCode) {
       root.askApn = exitCode === 3
-      if (exitCode !== 0) root.failure = root.sentence(pinErrors.text)
+      if (exitCode !== 0) root.failure = Util.failureText(pinErrors.text, "That did not work.")
       root.load()
     }
   }

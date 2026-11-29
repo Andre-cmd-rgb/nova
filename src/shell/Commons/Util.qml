@@ -183,6 +183,17 @@ QtObject {
     }
   }
 
+  // What a helper said on stderr as it failed, as a page says it: its last
+  // line, without the "name: " a program's error begins with (nova-dns:,
+  // mobile-data:), from a capital and with a full stop; <otherwise> when it
+  // said nothing.
+  function failureText(said, otherwise) {
+    let line = String(said || "").trim().split("\n").pop().replace(/^[a-z][a-z0-9-]*: /, "")
+    if (line === "") return otherwise
+    line = line.charAt(0).toUpperCase() + line.slice(1)
+    return /[.!?:]$/.test(line) ? line : line + "."
+  }
+
   // A status command's output, as Waybar's custom modules print it: its last
   // line as JSON ({ text, class, tooltip, ... }), else the whole of it as
   // { text }; no output is {}.

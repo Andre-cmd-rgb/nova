@@ -117,7 +117,7 @@ stub() { # name [body]: logs "name args" to $CALLS, then runs body
   echo '{"mice": [{"name": "bad\ttouchpad"}]}' >"$HYPR/devices.json"
   run nova-toggle-touchpad off
   [ "$status" -eq 1 ]
-  [ "$output" = "Invalid touchpad device name" ]
+  [ "$output" = "nova-toggle-touchpad: the touchpad's name has control characters in it" ]
 }
 
 @test "touchpad: none found is said, and what was kept is forgotten all the same" {
@@ -125,7 +125,7 @@ stub() { # name [body]: logs "name args" to $CALLS, then runs body
   write_file "$HOME/.local/state/nova/toggles/hypr/touchpad-disabled-name" $'gone\n'
   run nova-toggle-touchpad on
   [ "$status" -eq 1 ]
-  [ "$output" = "No touchpad device found" ]
+  [ "$output" = "nova-toggle-touchpad: no touchpad found" ]
   [ ! -e "$HOME/.local/state/nova/toggles/hypr/touchpad-disabled-name" ]
 }
 

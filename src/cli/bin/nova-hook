@@ -18,5 +18,5 @@ hook=$HOME/.config/nova/hooks/$1
 shift
 for script in "$hook" "$hook.d"/*; do
   [[ -f $script && $script != "$hook.d"/*.sample ]] || continue
-  bash "$script" "$@" || echo "Hook failed: $script" >&2
+  bash "$script" "$@" || echo "nova-hook: $script failed" >&2
 done

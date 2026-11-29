@@ -43,7 +43,7 @@ case ${1:-} in
     elif [[ $3 =~ $coordinates ]]; then
       place=$(jq -n --arg name "$2" --argjson latitude "${3%,*}" --argjson longitude "${3#*,}" '{$name, $latitude, $longitude}')
     else
-      echo "Invalid coordinates: $3 (expected lat,lon)" >&2
+      echo "nova-weather-location: $3 is not a place (lat,lon)" >&2
       exit 1
     fi
     # Whole or not at all: the weather panel reads it while this writes.

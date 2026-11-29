@@ -115,7 +115,7 @@ set_scale() { # scale asked
 
   # The name goes into the Lua Hyprland runs, so only a plain connector name.
   if [[ ! $monitor =~ ^[A-Za-z0-9._-]+$ ]]; then
-    echo "Refusing unsafe monitor name" >&2
+    echo "nova-hyprland-monitor-scaling: refusing an unsafe monitor name" >&2
     exit 1
   fi
 

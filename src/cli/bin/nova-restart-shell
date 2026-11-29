@@ -7,7 +7,7 @@ set -euo pipefail
 export NOVA_PATH=${NOVA_PATH:-/usr/share/nova}
 config=$NOVA_PATH/shell
 if [[ ! -f $config/shell.qml ]]; then
-  echo "Nova shell config not found: $config" >&2
+  echo "nova-restart-shell: no shell config at $config" >&2
   exit 1
 fi
 
@@ -52,7 +52,7 @@ relock=false
 if nova-hyprland-session-locked; then
   lock_now
   if $secure || $asked; then
-    echo "Refusing to restart Nova shell while the session is locked." >&2
+    echo "nova-restart-shell: refusing to restart the shell while the session is locked" >&2
     exit 75
   fi
   relock=true
@@ -100,12 +100,12 @@ hyprctl dispatch 'hl.dsp.exec_cmd("nova-launch-shell")' >/dev/null
 until=$((SECONDS + 60))
 until NOVA_SHELL_IPC_TIMEOUT=0.5s nova-shell shell ping >/dev/null 2>&1; do
   if ((SECONDS >= until)); then
-    echo "Nova shell did not become ready after restart." >&2
+    echo "nova-restart-shell: the shell did not become ready after its restart" >&2
     exit 1
   fi
   sleep 0.1
 done
 if $relock && ! lock_again; then
-  echo "Nova shell restarted, but the session lock was not re-secured." >&2
+  echo "nova-restart-shell: the shell restarted, but the session lock was not secured again" >&2
   exit 1
 fi

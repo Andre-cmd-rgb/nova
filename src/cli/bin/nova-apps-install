@@ -104,7 +104,7 @@ while (($#)); do
   shift
 done
 [[ -z $only ]] || apps=("$only")
-[[ $mode == check ]] || ((EUID != 0)) || { echo "nova apps install: run this as yourself, not root" >&2; exit 1; }
+[[ $mode == check ]] || ((EUID != 0)) || { echo "nova-apps-install: run this as yourself, not root" >&2; exit 1; }
 
 # "name<TAB>version" for each app, as the AUR has it now.
 aur_versions() {
@@ -122,7 +122,7 @@ elif versions=$(aur_versions 2>/dev/null); then
 elif [[ $mode == check ]]; then
   exit 1
 else
-  echo "nova apps install: the AUR did not answer, so installed apps are left as they are" >&2
+  echo "nova-apps-install: the AUR did not answer, so installed apps are left as they are" >&2
 fi
 
 todo=() behind=()
@@ -313,12 +313,12 @@ for app in "${todo[@]}"; do
   fi
 done
 
-((${#held[@]} == 0)) || echo "nova apps install: ${held[*]} not updated: the recipe changed beyond a new version" >&2
+((${#held[@]} == 0)) || echo "nova-apps-install: ${held[*]} not updated: the recipe changed beyond a new version" >&2
 ((${#unreachable[@]} == 0)) ||
-  echo "nova apps install: could not download the recipe for ${unreachable[*]} from the AUR; run it again once online" >&2
+  echo "nova-apps-install: could not download the recipe for ${unreachable[*]} from the AUR; run it again once online" >&2
 if ((${#failed[@]})); then
-  echo "nova apps install: could not build ${failed[*]}; run it again to retry" >&2
+  echo "nova-apps-install: could not build ${failed[*]}; run it again to retry" >&2
 fi
 ((${#refused[@]} == 0)) ||
-  echo "nova apps install: ${refused[*]} built, but did not go in: nova-update-apply said why above" >&2
+  echo "nova-apps-install: ${refused[*]} built, but did not go in: nova-update-apply said why above" >&2
 ((${#held[@]} + ${#failed[@]} + ${#unreachable[@]} + ${#refused[@]} == 0))

@@ -170,7 +170,7 @@ profiles() { # yes|no ipv4-servers ipv6-servers
     [[ ${method[1]:-} != auto && ${method[1]:-} != dhcp ]] || fields+=(ipv6.ignore-auto-dns "$1" ipv6.dns "$3")
     ((${#fields[@]})) || continue
     nmcli connection modify "$uuid" "${fields[@]}" >/dev/null ||
-      echo "nova dns: NetworkManager's profile $uuid kept its own DNS servers" >&2
+      echo "nova-dns: NetworkManager's profile $uuid kept its own DNS servers" >&2
   done
 }
 
@@ -253,12 +253,12 @@ else
     IFS=, read -ra servers <<<"$typed"
   fi
   if ((${#servers[@]} < 1 || ${#servers[@]} > 4)); then
-    echo 'Error: Enter one to four DNS server addresses; nothing was changed.' >&2
+    echo 'nova-dns: enter one to four DNS server addresses; nothing was changed.' >&2
     exit 1
   fi
   for server in "${servers[@]}"; do
     valid_server "$server" || {
-      echo "Error: '$server' is not a DNS server address; nothing was changed." >&2
+      echo "nova-dns: '$server' is not a DNS server address; nothing was changed." >&2
       exit 1
     }
   done

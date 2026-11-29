@@ -50,7 +50,7 @@ toggle() {
   fi
 }
 if [[ $("$bin/nova-hw-detect" 2>/dev/null || true) != thinkpad-p1-gen4i ]]; then
-  echo "nova power gpu: this computer has no switchable discrete GPU" >&2
+  echo "nova-power-gpu: this computer has no switchable discrete GPU" >&2
   exit 1
 fi
 

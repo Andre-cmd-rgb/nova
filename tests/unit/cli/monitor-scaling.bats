@@ -80,7 +80,7 @@ set_to() { # scale as Hyprland is told it
     focused "$name" 2560 1440 1
     run nova-hyprland-monitor-scaling 2
     [ "$status" -eq 1 ]
-    [ "$output" = "Refusing unsafe monitor name" ]
+    [ "$output" = "nova-hyprland-monitor-scaling: refusing an unsafe monitor name" ]
   done
   fails grep -q eval "$CALLS"
 }

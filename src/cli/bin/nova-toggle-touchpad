@@ -18,11 +18,11 @@ device=$(nova-hw-touchpad || true)
 
 usable_device() {
   if [[ -z $device ]]; then
-    echo "No touchpad device found" >&2
+    echo "nova-toggle-touchpad: no touchpad found" >&2
     exit 1
   fi
   if [[ $device == *[[:cntrl:]]* ]]; then
-    echo "Invalid touchpad device name" >&2
+    echo "nova-toggle-touchpad: the touchpad's name has control characters in it" >&2
     exit 1
   fi
 }

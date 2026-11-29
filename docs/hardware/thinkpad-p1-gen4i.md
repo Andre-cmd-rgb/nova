@@ -1294,11 +1294,12 @@ panel): 3.0 ms a frame on average, the card at P0, 1207 MHz and about
 
 ## Working here
 
-- **CLI conventions.** Messages carry no `nova-power:` prefix: systemd
-  already stamps the unit name. `log` for things that happened, `note` for
-  things that did not need doing (the retry timer sets `QUIET=1`, so a no-op
-  every two minutes is not 720 journal lines a day), `die` for `error: ...` on
-  stderr with exit 1. State-changing subcommands refuse up front without root
+- **CLI conventions.** What it says on stdout carries no `nova-power:` prefix:
+  systemd already stamps the unit name. `log` for things that happened, `note`
+  for things that did not need doing (the retry timer sets `QUIET=1`, so a
+  no-op every two minutes is not 720 journal lines a day), `die` for
+  `nova-power: ...` on stderr with exit 1, as every Nova program names its
+  errors, which also reach a terminal. State-changing subcommands refuse up front without root
   instead of letting a dozen sysfs writes fail one at a time. No power figures
   in the CLI: they are approximate and machine-specific. `status` is three
   lines, with diagnostics behind `-v`, and must stay side-effect free: it used

@@ -56,7 +56,7 @@ stub() { # name [body]: logs "name args" to $CALLS, then runs body
 @test "toggle: a flag Nova does not ship, or a wrong action, changes nothing" {
   run nova-hyprland-toggle nope on
   [ "$status" -eq 1 ]
-  [ "$output" = "Flag not found: nope" ]
+  [ "$output" = "nova-hyprland-toggle: no flag nope" ]
   run nova-hyprland-toggle nope sideways
   [ "$status" -eq 1 ]
   [ "$output" = "Usage: nova-hyprland-toggle <flag-name> [on|off|toggle]" ]

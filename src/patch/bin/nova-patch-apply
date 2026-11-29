@@ -48,7 +48,7 @@ RAM_JOIN=$((1 << 20))
 RAM_MAX_RANGES=16
 RAM_MAX_BYTES=$((64 << 20))
 
-die() { printf 'nova patch: %s\n' "$*" >&2; exit 1; }
+die() { printf 'nova-patch-apply: %s\n' "$*" >&2; exit 1; }
 
 usage() {
   echo "Usage: nova-patch-apply apply | add <folder>... | remove <name>... | ram-test | ram-finish | ram-set <address>..." >&2

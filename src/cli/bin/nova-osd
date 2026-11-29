@@ -19,7 +19,7 @@ while (($#)); do
       exit 0
       ;;
     *)
-      echo "Unknown OSD option: $1" >&2
+      echo "nova-osd: unknown option $1" >&2
       exit 1
       ;;
   esac

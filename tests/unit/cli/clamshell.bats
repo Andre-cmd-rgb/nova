@@ -166,7 +166,7 @@ hyprctl dispatch hl.dsp.dpms({ action = "enable", monitor = "eDP-1" })' ]
   docked
   clamshell
   [ "$status" -eq 1 ]
-  [ "$output" = "Refusing unsafe internal monitor name" ]
+  [ "$output" = "nova-hyprland-monitor-clamshell: refusing an unsafe internal monitor name" ]
   [ ! -e "$toggles/internal-monitor-clamshell.lua" ]
   fails grep -q 'eval\|reload' "$CALLS"
 }

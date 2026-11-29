@@ -52,7 +52,7 @@ IFS=$'\t' read -r other_on panel panel_scale <<<"$answer" || true
 # The name goes into Lua the config runs, and into what Hyprland is told: a
 # headless output made by hand can be called anything.
 if [[ -n $panel && ! $panel =~ ^[A-Za-z0-9._-]+$ ]]; then
-  echo "Refusing unsafe internal monitor name" >&2
+  echo "nova-hyprland-monitor-clamshell: refusing an unsafe internal monitor name" >&2
   exit 1
 fi
 

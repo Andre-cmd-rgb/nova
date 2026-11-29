@@ -123,3 +123,36 @@ setup_file() {
   [ "${#wrong[@]}" -eq 0 ] || { printf '%s\n' "${wrong[@]}"; false; }
   [ "$checked" -ge 150 ]
 }
+
+# An error, or a warning, on stderr begins with the name of the program that
+# says it, `nova-update: ...`, as the Rust programs' do: the file's own name,
+# whatever words ran it (nova update) and whatever ran it (pkexec, systemd).
+# Text cannot see every message; it sees each echo or printf to stderr, and
+# the error helpers (die, warn, fail), whose first words name a program or
+# say "error:" or "warning:" in place of one.
+MESSAGE_UNSAID=(
+  src/apps/bin/
+)
+
+@test "every error a script says begins with the script's own name" {
+  local file wrong=()
+  while IFS= read -r file; do
+    [[ $(head -n 1 "$REPO_ROOT/$file") == '#!/bin/bash' ]] || continue
+    local key skip=0
+    for key in "${MESSAGE_UNSAID[@]}"; do [[ $file != "$key"* ]] || skip=1; done
+    ((skip == 0)) || continue
+    while IFS= read -r line; do wrong+=("$file:$line"); done < <(awk -v name="${file##*/}" '
+      /^[[:space:]]*#/ { next }
+      />&2/ || /^[[:space:]]*(die|warn|fail|error|err)\(\)/ {
+        rest = $0
+        while (match(rest, /(echo|printf|out 2)( +-[a-z]+)* +["\047]/)) {
+          rest = substr(rest, RSTART + RLENGTH)
+          if (match(rest, /^(nova[a-z0-9 -]*|[Ee]rror|ERROR|[Ww]arning|WARNING|fatal):/)) {
+            said = substr(rest, 1, RLENGTH - 1)
+            if (said != name) printf "%d: says \"%s:\", not \"%s:\"\n", NR, said, name
+          }
+        }
+      }' "$REPO_ROOT/$file")
+  done < <(scripts)
+  [ "${#wrong[@]}" -eq 0 ] || { printf '%s\n' "${wrong[@]}"; false; }
+}

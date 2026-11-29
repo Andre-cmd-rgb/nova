@@ -77,14 +77,14 @@ CANDIDATES=${NOVA_UPDATE_CANDIDATES:-${XDG_CONFIG_HOME:-$HOME/.config}/nova/upda
 RELEASE_KEY=${NOVA_UPDATE_KEY:-/usr/share/pacman/keyrings/nova.gpg}
 
 die() {
-  printf 'nova update: %s\n' "$*" >&2
+  printf 'nova-update: %s\n' "$*" >&2
   if [[ -n ${STATUS:-} ]]; then
     st_state=failed st_error=$*
     status_write
   fi
   exit 1
 }
-warn() { printf 'nova update: %s\n' "$*" >&2; }
+warn() { printf 'nova-update: %s\n' "$*" >&2; }
 
 # Its help: how it is run, from its nova:args line, and the comment under
 # its nova: lines.
@@ -608,7 +608,7 @@ update_release() {
   # asked for, and before Settings builds the apps: the root step checks
   # again.
   local power
-  power=$("$APPLY" --check-power ${empty:+--battery-empty "$empty"} 2>&1) || die "${power#nova update: }"
+  power=$("$APPLY" --check-power ${empty:+--battery-empty "$empty"} 2>&1) || die "${power#nova-update-apply: }"
   # For Settings the apps are built first, and go into the same root step.
   if [[ -n $STATUS ]]; then
     release_flags=("${flags[@]}") release_tag=$tag
@@ -803,7 +803,7 @@ track() {
       '==> Taking the post-update snapshot') progress 95 "Taking a snapshot" ;;
       '==> Checking the boot '*) progress 97 "Checking the boot entries" ;;
       *': restart to finish the update.') st_restart=1 ;;
-      'nova update: '*) last_error=${line#nova update: } ;;
+      'nova-update-apply: '*) last_error=${line#nova-update-apply: } ;;
     esac
     [[ $phase == pacman ]] || continue
     if [[ $line =~ ^Packages\ \(([0-9]+)\) ]]; then

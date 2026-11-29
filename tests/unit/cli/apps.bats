@@ -113,7 +113,7 @@ installed() { grep '^sudo' "$CALLS" 2>/dev/null | paste -sd' '; }
   run apps --update --noconfirm --result "$SCRATCH/result"
   [ "$status" -eq 1 ]
   [[ $output == *"the last update did not finish"* ]]
-  [[ $output == *"google-chrome built, but did not go in: nova-update-apply said why above"* ]]
+  [[ $output == *"nova-apps-install: google-chrome built, but did not go in: nova-update-apply said why above"* ]]
   [[ $output != *"could not build"* ]]
   [ "$(cat "$SCRATCH/result")" = "failed google-chrome" ]
   [ ! -e "$NOVA_AUR_STATE/google-chrome" ]

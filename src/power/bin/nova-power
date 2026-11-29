@@ -62,14 +62,15 @@ for conf in "$CONFIG_D"/*.conf "$CONFIG"; do
 done
 
 
-# systemd already stamps the unit name on every line, so the messages carry no
-# prefix of their own. `note` is for the things that happened not to need
-# doing: the retry timer's run often finds the card already where it should
-# be, and a no-op is not news, so the timer unit sets QUIET=1 and manual runs
-# stay talkative.
+# systemd already stamps the unit name on every line, so what goes to stdout
+# carries no prefix of its own; an error names the program, as every Nova
+# program's does, for the terminal it also reaches. `note` is for the things
+# that happened not to need doing: the retry timer's run often finds the card
+# already where it should be, and a no-op is not news, so the timer unit sets
+# QUIET=1 and manual runs stay talkative.
 log() { printf '%s\n' "$*"; }
 note() { [[ -n ${QUIET:-} ]] || log "$*"; }
-die() { printf 'error: %s\n' "$*" >&2; exit 1; }
+die() { printf 'nova-power: %s\n' "$*" >&2; exit 1; }
 
 # gum makes this pretty where it exists; a plain read works everywhere else.
 confirm() {
@@ -2032,10 +2033,10 @@ run)
     # No NVIDIA card: Mesa's own offload, onto the other card where there is
     # one (an Intel or AMD laptop with an AMD card too), or the only one.
     if (($(gpu_count) > 1)); then
-      echo 'nova power: the program runs on the other graphics card (DRI_PRIME=1)' >&2
+      echo 'nova-power: the program runs on the other graphics card (DRI_PRIME=1)' >&2
       DRI_PRIME=1 exec "$@"
     fi
-    echo 'nova power: this computer has one graphics card; the program runs on it' >&2
+    echo 'nova-power: this computer has one graphics card; the program runs on it' >&2
     exec "$@"
   fi
   gpu_present || die "the discrete GPU is off the bus. Plug in, or: sudo nova power gpu-on"
@@ -2096,7 +2097,7 @@ switch)
   exit 0
   ;;
 *)
-  printf 'error: unknown command: %s\n\n' "$cmd" >&2
+  printf 'nova-power: unknown command: %s\n\n' "$cmd" >&2
   usage >&2
   exit 1
   ;;

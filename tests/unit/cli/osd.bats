@@ -41,7 +41,7 @@ stub() { # name [body]: logs "name args" to $CALLS, then runs body
 @test "osd: an option it does not know is refused" {
   run "$REPO_ROOT/src/cli/bin/nova-osd" --bogus
   [ "$status" -eq 1 ]
-  [ "$output" = "Unknown OSD option: --bogus" ]
+  [ "$output" = "nova-osd: unknown option --bogus" ]
   [ ! -s "$CALLS" ]
 }
 
@@ -79,7 +79,7 @@ stub() { # name [body]: logs "name args" to $CALLS, then runs body
   rm -r "$NOVA_LEDS_PATH/tpacpi::kbd_backlight"
   run "$REPO_ROOT/src/cli/bin/nova-brightness-keyboard" up
   [ "$status" -eq 1 ]
-  [ "$output" = "No keyboard backlight device found" ]
+  [ "$output" = "nova-brightness-keyboard: no keyboard backlight device found" ]
 }
 
 @test "keyboard light: down stops at off, up at the top, and a wide range steps by a tenth" {

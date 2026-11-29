@@ -29,7 +29,7 @@ REVERT_AFTER=${NOVA_MONITOR_REVERT_AFTER:-15}
 SELF=$(realpath -- "${BASH_SOURCE[0]}")
 
 die() {
-  echo "nova monitor: $*" >&2
+  echo "nova-monitor: $*" >&2
   exit 1
 }
 

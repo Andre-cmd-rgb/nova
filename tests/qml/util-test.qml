@@ -18,6 +18,15 @@ ShellRoot {
     check(Util.decodeBase64("YmFja2dyb3VuZCA9ICMxZTFlMmUK") === "background = #1e1e2e\n", "a theme line survives the trip")
     check(Util.decodeBase64("") === "" && Util.decodeBase64(undefined) === "", "nothing decodes to nothing")
     check(Util.decodeBase64("/w==") === "", "bytes that are not UTF-8 decode to nothing")
+    // A helper's error, as Settings shows it: the last line, without the
+    // program's name, a sentence.
+    check(Util.failureText("nova-dns: '1.2.3' is not a DNS server address; nothing was changed\n", "x")
+      === "'1.2.3' is not a DNS server address; nothing was changed.", "a helper's error loses its name and gains a full stop")
+    check(Util.failureText("lpadmin said this\nnova-printers: CUPS is not running.", "x") === "CUPS is not running.",
+      "the last line, a full stop kept once")
+    check(Util.failureText("mobile-data: the SIM is locked", "x") === "The SIM is locked.", "from a capital")
+    check(Util.failureText("", "Could not.") === "Could not." && Util.failureText(undefined, "Could not.") === "Could not."
+      && Util.failureText("\n  \n", "Could not.") === "Could not.", "nothing said: the page's own words")
     check(Util.stepIndex(0, -1, 4) === 3 && Util.stepIndex(3, 1, 4) === 0, "an arrow wraps round the ends")
     check(Util.stepIndex(0, -6, 4) === 0 && Util.stepIndex(1, 6, 4) === 3 && Util.stepIndex(9, -6, 12) === 3,
       "a page stops at the ends")

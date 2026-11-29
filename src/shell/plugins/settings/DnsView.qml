@@ -50,7 +50,7 @@ Section {
     id: change
     stderr: StdioCollector { id: error }
     onExited: function (code) {
-      root.result = code === 0 ? "DNS updated." : (error.text.trim() || "Could not change DNS.")
+      root.result = code === 0 ? "DNS updated." : Util.failureText(error.text, "Could not change DNS.")
       if (code === 0) root.applied()
     }
   }

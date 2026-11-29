@@ -204,7 +204,7 @@ update() { "$REPO_ROOT/src/cli/bin/nova-update" --release-file "$SCRATCH/release
   run update
   [ "$status" -eq 4 ]
   grep -q '^nova-update-apply --tag v1.0.0-beta.2' "$CALLS"
-  [[ $output == *"nova update: Chrome could not be updated; nova apps update tries again"* ]]
+  [[ $output == *"nova-update: Chrome could not be updated; nova apps update tries again"* ]]
   # Nothing to say which: either.
   stub nova-apps-install 'exit 1'
   run update
@@ -253,10 +253,10 @@ update() { "$REPO_ROOT/src/cli/bin/nova-update" --release-file "$SCRATCH/release
   run update
   [ "$status" -eq 4 ]
   grep -qx 'flatpak update --system -y --noninteractive' "$CALLS"
-  [[ $output == *"nova update: Flathub's apps could not be updated; nova apps update tries again"* ]]
+  [[ $output == *"nova-update: Flathub's apps could not be updated; nova apps update tries again"* ]]
   stub nova-apps-install '[[ $2 != --result ]] || echo "failed google-chrome" >>"$3"; exit 1'
   run update
-  [[ $output == *"nova update: Chrome and Flathub's apps could not be updated; nova apps update tries again"* ]]
+  [[ $output == *"nova-update: Chrome and Flathub's apps could not be updated; nova apps update tries again"* ]]
 }
 
 @test "nova apps update: Chrome and VS Code, then Flathub's apps" {
@@ -786,7 +786,7 @@ field() { jq -c ".$1" "$SCRATCH/run/status.json"; }
 }
 
 @test "Settings: a root step that fails says why" {
-  stub nova-update-apply 'echo "nova update: pacman could not install v1.0.0-beta.2, and none of it went in: what pacman said is why. Nothing was changed." >&2; exit 1'
+  stub nova-update-apply 'echo "nova-update-apply: pacman could not install v1.0.0-beta.2, and none of it went in: what pacman said is why. Nothing was changed." >&2; exit 1'
   stub nova-notification-send
   run settings_update
   [ "$(field state)" = '"failed"' ]
@@ -1036,10 +1036,10 @@ OUT
 }
 
 @test "a battery too low for the update is said before a password is asked for, in Settings too" {
-  echo "nova update: the battery is at 12%, too low to begin an update, which a battery that runs out would leave half done: plug in a charger, any will do, and update then. Nothing was changed." >"$SCRATCH/power"
+  echo "nova-update-apply: the battery is at 12%, too low to begin an update, which a battery that runs out would leave half done: plug in a charger, any will do, and update then. Nothing was changed." >"$SCRATCH/power"
   run "$REPO_ROOT/src/cli/bin/nova-update" --yes --release-file "$SCRATCH/release.toml"
   [ "$status" -eq 1 ]
-  [[ $output == *"nova update: the battery is at 12%, too low to begin an update"* ]]
+  [[ $output == *"nova-update: the battery is at 12%, too low to begin an update"* ]]
   fails grep -q '^pkexec' "$CALLS"
   grep -qx 'nova-update-apply --check-power' "$CALLS"
   run "$REPO_ROOT/src/cli/bin/nova-update" --status "$SCRATCH/st/status.json" --release-file "$SCRATCH/release.toml"

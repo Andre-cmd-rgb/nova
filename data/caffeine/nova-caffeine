@@ -104,12 +104,12 @@ hold_lid() { # why
     if [[ ! -f $PREV_MODEM ]] && was=$(cat -- "$d/power/control" 2>/dev/null) && [[ -n $was ]]; then
       printf '%s\n' "$was" >"$PREV_MODEM"
     fi
-    modem_set on || echo "nova caffeine: could not keep the modem awake; it may still sleep" >&2
+    modem_set on || echo "nova-caffeine: could not keep the modem awake; it may still sleep" >&2
   fi
   if ! systemctl --user is-active --quiet "$UNIT.service"; then
     systemd-run --user --quiet --unit="$UNIT" --description="nova caffeine: no suspend on lid close" \
       systemd-inhibit --what=handle-lid-switch --who=nova-caffeine --why="$1" --mode=block sleep infinity || {
-      echo "nova caffeine: could not take the lid inhibitor" >&2
+      echo "nova-caffeine: could not take the lid inhibitor" >&2
       return 1
     }
   fi
@@ -117,7 +117,7 @@ hold_lid() { # why
   # saying the lid is safe before it is would be the one lie this must not tell.
   until lid_lock_held; do
     if ((waited++ >= 30)); then
-      echo "nova caffeine: the lid inhibitor never appeared" >&2
+      echo "nova-caffeine: the lid inhibitor never appeared" >&2
       return 1
     fi
     sleep 0.1
@@ -129,7 +129,7 @@ arm() {
   mkdir -p "$RUN_DIR"
   if laptop && ! hold_lid "$why"; then
     release >/dev/null || true
-    echo "nova caffeine: NOT on" >&2
+    echo "nova-caffeine: NOT on" >&2
     return 1
   fi
   printf '%s\n' "$why" >"$SWITCH"
@@ -212,7 +212,7 @@ toggle() { if armed; then release; else arm; fi; }
 serialized() { # command...
   mkdir -p "$RUN_DIR"
   {
-    flock -w 30 9 || { echo "nova caffeine: another change is still running" >&2; return 1; }
+    flock -w 30 9 || { echo "nova-caffeine: another change is still running" >&2; return 1; }
     "$@"
   } 9>"$RUN_DIR/caffeine.lock"
 }

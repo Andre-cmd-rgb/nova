@@ -159,7 +159,7 @@ take_out() {
 
 turn_on() {
   if [[ ! -d $tunings ]]; then
-    echo "No tunings shipped at $tunings" >&2
+    echo "nova-audio-tuning: no tunings shipped at $tunings" >&2
     exit 1
   fi
   if ! find_tuning; then
@@ -173,7 +173,7 @@ turn_on() {
   local missing
   missing=$(missing_plugins "$tuning/filter-chain.conf")
   if [[ -n $missing ]]; then
-    echo "The speaker tuning needs LV2 plugins that are not installed:" >&2
+    echo "nova-audio-tuning: the speaker tuning needs LV2 plugins that are not installed:" >&2
     sed 's/^/  /' <<<"$missing" >&2
     echo "nova update installs them, with the rest of this computer's packages." >&2
     exit 1
@@ -188,7 +188,7 @@ turn_on() {
   }
   plays_into_speakers() { [[ $(tuning_plays_into) == "$speakers" ]]; }
   if ! again 20 0.5 speakers_there; then
-    echo "The speakers, a sink matching $sink_pattern, are not there: no audio server yet." >&2
+    echo "nova-audio-tuning: the speakers, a sink matching $sink_pattern, are not there: no audio server yet." >&2
     echo "Once logged in, run: nova audio tuning on" >&2
     exit 1
   fi
@@ -198,7 +198,7 @@ turn_on() {
   # each say it is in the way.
   if has_sink easyeffects_sink || nova-session-pgrep -x easyeffects >/dev/null 2>&1 ||
     systemctl --user is-active --quiet easyeffects.service 2>/dev/null; then
-    echo "EasyEffects is running, and it takes everything played to the default output" >&2
+    echo "nova-audio-tuning: EasyEffects is running, and it takes everything played to the default output" >&2
     echo "into its own sink, past the tuning. Stop it, then turn the tuning on:" >&2
     echo >&2
     echo "  systemctl --user disable --now easyeffects.service" >&2
@@ -224,13 +224,13 @@ turn_on() {
 
   install -Dm644 "$host_shipped" "$host"
   install -Dm644 "$rendered" "$graph"
-  systemctl --user enable "$unit" >/dev/null 2>&1 || { echo "Could not enable $unit" >&2; take_out; exit 1; }
-  systemctl --user restart "$unit" >/dev/null 2>&1 || { echo "Could not start $unit" >&2; take_out; exit 1; }
+  systemctl --user enable "$unit" >/dev/null 2>&1 || { echo "nova-audio-tuning: could not enable $unit" >&2; take_out; exit 1; }
+  systemctl --user restart "$unit" >/dev/null 2>&1 || { echo "nova-audio-tuning: could not start $unit" >&2; take_out; exit 1; }
   echo "Speaker tuning installed: $description"
 
   if ! again 40 0.25 tuning_up; then
     take_out
-    echo "The tuning's sink did not come up, so the tuning is taken out again and the" >&2
+    echo "nova-audio-tuning: the tuning's sink did not come up, so the tuning is taken out again and the" >&2
     echo "audio left as it was. systemctl --user status $unit says why." >&2
     exit 1
   fi
@@ -239,7 +239,7 @@ turn_on() {
   if ! again 20 0.25 plays_into_speakers; then
     into=$(tuning_plays_into)
     take_out
-    echo "The tuning played into ${into:-nothing}, not the speakers ($speakers), so it is" >&2
+    echo "nova-audio-tuning: the tuning played into ${into:-nothing}, not the speakers ($speakers), so it is" >&2
     echo "taken out again rather than left tuning another device, and the audio left as it was." >&2
     exit 1
   fi

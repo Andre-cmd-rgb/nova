@@ -42,7 +42,7 @@ light() {
   [[ -n $first ]] && echo "$first"
 }
 device=$(light) || {
-  echo "No keyboard backlight device found" >&2
+  echo "nova-brightness-keyboard: no keyboard backlight device found" >&2
   exit 1
 }
 
