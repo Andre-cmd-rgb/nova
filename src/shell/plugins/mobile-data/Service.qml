@@ -76,7 +76,6 @@ BarWidgetService {
   // Why the last toggle failed, straight from the CLI. Cleared when one
   // succeeds, and when the link comes up by any other route.
   property string lastError: ""
-  property string actionStderr: ""
 
   // The switch throws on click and shows where we are heading while the CLI
   // call is still in flight, rather than sitting on the stale value.
@@ -180,17 +179,8 @@ BarWidgetService {
   function toggleData() {
     if (busy) return
     lastError = ""
-    actionStderr = ""
     desired = !live
     actionProc.running = true
-  }
-
-  // "mobile-data: the SIM is locked and needs its PIN" -> the part worth
-  // reading. Multi-line output keeps only its first line; the panel has room
-  // for a sentence, not a paragraph.
-  function firstLine(text) {
-    var line = String(text || "").split("\n")[0].trim()
-    return line.replace(/^mobile-data:\s*/, "")
   }
 
   onConnectedChanged: if (connected) lastError = ""
@@ -225,14 +215,14 @@ BarWidgetService {
   property Process actionProc: Process {
     command: [modem.helper, "toggle"]
     stderr: StdioCollector {
+      id: actionErrors
       waitForEnd: true
-      onStreamFinished: modem.actionStderr = text
     }
     // The CLI explains its refusals — no SIM, not registered yet, the modem
     // wants a power cycle. Dropping that on the floor left the switch flicking
     // back with no reason given anywhere but a terminal.
     onExited: function (code) {
-      modem.lastError = code === 0 ? "" : modem.firstLine(modem.actionStderr)
+      modem.lastError = code === 0 ? "" : Util.failureText(actionErrors.text, "")
       modem.panelOpen ? modem.refreshDetails() : modem.refresh()
     }
   }

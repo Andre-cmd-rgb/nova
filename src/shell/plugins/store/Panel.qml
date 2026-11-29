@@ -344,8 +344,7 @@ Item {
     }
     onExited: function (exitCode) {
       if (exitCode !== 0) {
-        var message = String(actionErrors.text || "").trim().split("\n").pop()
-        root.failure = message.length > 0 ? message : "That did not work (exit " + exitCode + ")."
+        root.failure = Util.failureText(actionErrors.text, "That did not work (exit " + exitCode + ").")
         root.pending = ({})
       }
       root.pump()

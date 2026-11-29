@@ -405,8 +405,7 @@ Item {
         calendars.added(result)
         calendars.sync()
       } else {
-        var words = String(addedErr.text || "").trim().split("\n").pop()
-        calendars.failed(words || "The account could not be added.")
+        calendars.failed(Commons.Util.failureText(addedErr.text, "The account could not be added."))
       }
     }
   }

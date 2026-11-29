@@ -1,5 +1,6 @@
 import QtQuick
 import Quickshell.Io
+import qs.Commons
 import "Asked.js" as Asked
 
 // What Settings' window and the welcome show, and how they change it.
@@ -142,8 +143,7 @@ QtObject {
       waitForEnd: true
     }
     onExited: function (exitCode) {
-      var message = String(actionErrors.text || "").trim().split("\n").pop()
-      settings.finished(exitCode, message.length > 0 ? message : "That did not work (exit " + exitCode + ").")
+      settings.finished(exitCode, Util.failureText(actionErrors.text, "That did not work (exit " + exitCode + ")."))
     }
     onRunningChanged: {
       if (!running && !over) settings.finished(-1, "Could not run " + command[0] + ".")

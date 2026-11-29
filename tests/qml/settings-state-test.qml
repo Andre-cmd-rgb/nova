@@ -98,14 +98,14 @@ ShellRoot {
     // The command set nothing: what is shown is the state as read.
     same(state.info.bar.transparent, false, "once read again, what is shown is what is set")
     same(state.failure, "", "no failure")
-    state.run(["sh", "-c", "echo 'the lock could not be set' >&2; exit 1"], { "lock.seconds": 0 })
+    state.run(["sh", "-c", "echo 'nova-idle-lock: the lock could not be set' >&2; exit 1"], { "lock.seconds": 0 })
     same(state.info.lock.seconds, 0, "a change that will fail is shown at once too")
     when(settled, failed, "the failing change runs and the state is read again")
   }
 
   function failed() {
     same(state.info.lock.seconds, 300, "a change that failed goes back to the state as it was")
-    same(state.failure, "the lock could not be set", "and its failure is said")
+    same(state.failure, "The lock could not be set.", "and its failure is said, as a sentence, without the program's name")
     const set = JSON.stringify({ bar: { transparent: true, centerAnchor: "nova.clock" }, lock: { seconds: 300 } })
     state.run(["sh", "-c", "printf '%s' '" + set + "' >\"$HOME/settings-state.json\""], { "bar.transparent": true })
     when(settled, kept, "the setting change runs and the state is read again")

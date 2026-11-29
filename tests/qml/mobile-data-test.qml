@@ -260,7 +260,7 @@ ShellRoot {
     check("the switch's toggle ran the helper's toggle, once", ran(), 1)
     check("the toggle done: the switch is no longer busy", widget.busy, false)
     widget.close()
-    failFile.setText("mobile-data: the SIM is locked and needs its PIN\nmore words\n")
+    failFile.setText("a word of nmcli's first\nmobile-data: the SIM is locked and needs its PIN\n")
   }
 
   function failing() {
@@ -269,7 +269,7 @@ ShellRoot {
   }
 
   function afterFailure() {
-    check("a refused toggle: the hint is the helper's first line, plain", widget.hintText, "the SIM is locked and needs its PIN")
+    check("a refused toggle: the hint is the helper's reason, its last line, as a sentence", widget.hintText, "The SIM is locked and needs its PIN.")
     feed(info("noservice"), "noservice", noservice)
   }
 
