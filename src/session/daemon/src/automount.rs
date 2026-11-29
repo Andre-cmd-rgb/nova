@@ -265,15 +265,40 @@ struct Answer {
     path: String,
     label: String,
     attempt: u32,
-    passphrase: Option<String>,
+    passphrase: Option<Secret>,
     dialog: Option<Dialog>,
 }
 
+/// A passphrase typed, zeroed in place when it goes, however that is: used,
+/// let go because the card was called off or the duty was gone, or not
+/// used because the drive's daemon is not on.
+struct Secret(String);
+
+impl Secret {
+    /// The passphrase, for the one call that takes it, which wipes it after.
+    fn take(mut self) -> String {
+        std::mem::take(&mut self.0)
+    }
+}
+
+impl Drop for Secret {
+    fn drop(&mut self) {
+        wipe(&mut self.0);
+    }
+}
+
 /// Zeroes a passphrase in place once it has been used, as the keyring's
-/// prompt does its password, so that freed memory does not keep it.
+/// prompt does its password, so that freed memory does not keep it. Each
+/// byte is written volatile, and the fence keeps the writes before the
+/// string is freed: a plain fill before a free may be left out as a write
+/// no one reads.
 fn wipe(secret: &mut str) {
-    // SAFETY: zeroes are valid UTF-8.
-    unsafe { secret.as_bytes_mut().fill(0) };
+    // SAFETY: zeroes are valid UTF-8, and each write is to one of the
+    // string's own bytes.
+    for byte in unsafe { secret.as_bytes_mut() } {
+        unsafe { std::ptr::write_volatile(byte, 0) };
+    }
+    std::sync::atomic::compiler_fence(std::sync::atomic::Ordering::SeqCst);
 }
 
 /// Asks for an encrypted drive's passphrase, on a thread of its own, so that
@@ -341,7 +366,7 @@ fn ask(
     prompt: &Arc<Mutex<Prompt>>,
     label: &str,
     dialog: Option<Dialog>,
-) -> (Option<String>, Option<Dialog>) {
+) -> (Option<Secret>, Option<Dialog>) {
     if prompt.lock().map_or(true, |p| p.called_off) {
         return (None, None);
     }
@@ -374,16 +399,20 @@ fn ask(
         }
         prompt.ender = dialog.ender().ok();
     }
-    let answer = dialog.answer();
+    // Taken from the card's answer at once, so that it is wiped however
+    // this ends. Typed as it is: a passphrase may begin or end in a space.
+    let passphrase = dialog
+        .answer()
+        .and_then(|mut values| values.remove("passphrase"))
+        .map(Secret);
     if let Ok(mut prompt) = prompt.lock() {
         prompt.ender = None;
         if prompt.called_off {
             return (None, None);
         }
     }
-    // Typed as it is: a passphrase may begin or end in a space.
-    match answer.and_then(|mut values| values.remove("passphrase")) {
-        Some(passphrase) if !passphrase.is_empty() => (Some(passphrase), Some(dialog)),
+    match passphrase {
+        Some(passphrase) if !passphrase.0.is_empty() => (Some(passphrase), Some(dialog)),
         _ => (None, None),
     }
 }
@@ -501,17 +530,17 @@ impl Automount<'_> {
         if let Ok(mut all) = self.prompts.lock() {
             all.remove(&answer.path);
         }
-        let (Some(mut passphrase), Some(mut dialog)) = (answer.passphrase, answer.dialog) else {
+        let (Some(passphrase), Some(mut dialog)) = (answer.passphrase, answer.dialog) else {
             return;
         };
         if !self.on {
-            wipe(&mut passphrase);
+            drop(passphrase);
             if !self.pending.contains(&answer.path) {
                 self.pending.push(answer.path);
             }
             return;
         }
-        let mut args = [Value::Str(passphrase), no_interaction()];
+        let mut args = [Value::Str(passphrase.take()), no_interaction()];
         let unlocked = self.bus.call_timeout(
             UDISKS,
             &answer.path,
@@ -697,6 +726,15 @@ mod tests {
     use std::path::Path;
 
     const DEV: &str = "/org/freedesktop/UDisks2/block_devices/";
+
+    #[test]
+    fn a_passphrase_is_zeroed_where_it_lay() {
+        let mut typed = String::from("hunter2 ");
+        wipe(&mut typed);
+        assert_eq!(typed.as_bytes(), [0; 8]);
+        // Taken for the call, it is the passphrase, and the Secret holds none.
+        assert_eq!(Secret("right".into()).take(), "right");
+    }
 
     fn bytes(text: &str) -> Value {
         let mut b: Vec<Value> = text.bytes().map(Value::Byte).collect();
