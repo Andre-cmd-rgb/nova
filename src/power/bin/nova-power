@@ -35,6 +35,15 @@ fi
 NVIDIA_PCI=""
 NVIDIA_MODULES=(nvidia_drm nvidia_modeset nvidia_uvm nvidia)
 
+# The machine the policy and the governor are for (policy_machine): its model
+# and a portable Nova's mark. As root, the real files only, so nothing in the
+# environment of a run that changes state picks them; a test, never root,
+# points them at its own, as it does the configuration.
+DMI_ID=/sys/class/dmi/id PORTABLE_MARKER=/etc/nova/portable
+if ((EUID != 0)); then
+  DMI_ID=${NOVA_DMI_PATH:-$DMI_ID} PORTABLE_MARKER=${NOVA_PORTABLE_MARKER:-$PORTABLE_MARKER}
+fi
+
 # The three kernel surfaces the GPU half reads. Spelled as overridable globals
 # for the same reason every /run path already is: test/roundtrip.sh points them
 # at a fixture and drives the functions directly. Fact 18 — anything with an
@@ -163,6 +172,7 @@ fi
 # takes power in, not while it gives it). A device's own, a mouse's, is scope
 # Device. A port's online is the state UCSI last reported, with no EC read.
 SUPPLIES=/sys/class/power_supply
+((EUID == 0)) || SUPPLIES=${NOVA_POWER_SUPPLY:-$SUPPLIES}
 # What a charger on USB-C gets: the plugged-in policy (ac), or the battery's
 # while it charges (battery). The P1 Gen 4i's hardware profile sets battery
 # (fact 59): a 140 W brick or a power bank gives it less than it can draw,
@@ -200,6 +210,51 @@ power_side() {
 }
 
 on_ac() { [[ $(power_side) == ac ]]; }
+
+policy_machine() {
+  [[ ! -e $PORTABLE_MARKER ]] &&
+    [[ $(cat "$DMI_ID/product_version" 2>/dev/null) == "ThinkPad P1 Gen 4i" ]]
+}
+
+# The power as status and Settings' readout say it. On the P1 the policy's
+# side, the one it applies. Elsewhere nothing here moves with the plug, and
+# the mains adapter's supply alone called a desktop, which has none, on
+# battery, and missed a charger on a USB-C port's supply: there it is
+# systemd's answer, logind's, ac or battery.
+shown_side() {
+  if policy_machine; then
+    power_side
+  elif systemd-ac-power 2>/dev/null; then
+    echo ac
+  else
+    echo battery
+  fi
+}
+
+# A card's sleep as the kernel's runtime power management has it, from sysfs,
+# which wakes nothing: asleep or awake.
+gpu_sleep() { # <pci address>
+  case $(cat "$SYS_PCI/$1/power/runtime_status" 2>/dev/null) in
+  suspended | suspending) echo asleep ;;
+  *) echo awake ;;
+  esac
+}
+
+# With no NVIDIA card and two graphics cards, the other one: the card the
+# firmware did not start the screen on (boot_vga, which a display controller
+# that is not VGA has none of). On a laptop that is the discrete one, an AMD
+# card or an Intel Arc beside the processor's.
+second_gpu() {
+  local dev class
+  (($(gpu_count) > 1)) || return 1
+  for dev in "$SYS_PCI"/*/; do
+    class=$(cat "${dev}class" 2>/dev/null) || continue
+    [[ $class == 0x03* && $(cat "${dev}boot_vga" 2>/dev/null) != 1 ]] || continue
+    basename "$dev"
+    return 0
+  done
+  return 1
+}
 
 gpu_present() { [[ -n $NVIDIA_PCI && -e $SYS_PCI/$NVIDIA_PCI ]]; }
 
@@ -1125,7 +1180,7 @@ battery_uw() {
 status_json() {
   local mode='' busy='' temp='' fan='' watts='' running=false source=battery battery=''
   daemon_owns_cpu && read -r mode busy temp fan watts 2>/dev/null <"$DAEMON_STATE" && running=true
-  source=$(power_side)
+  source=$(shown_side)
   [[ $source != battery ]] || battery=$(battery_uw)
   jq -cn --arg source "$source" --argjson running "$running" --arg mode "$mode" \
     --arg busy "$busy" --arg temp "$temp" --arg fans "$fan" --arg watts "$watts" \
@@ -1536,13 +1591,7 @@ exclusive() {
 # the model as well. Run by hand on another computer, these would apply that
 # laptop's battery extras and leave /run/nova-power.source behind, which the
 # shell and nova-power-profile then trust over UPower until a restart.
-# The real files only: this runs as root, so nothing in its environment
-# picks them.
-policy_machine() {
-  [[ ! -e /etc/nova/portable ]] &&
-    [[ $(cat /sys/class/dmi/id/product_version 2>/dev/null) == "ThinkPad P1 Gen 4i" ]]
-}
-
+# As root, the real files only (policy_machine).
 case $cmd in
 usb-added)
   # udev's, on every USB device bound on a P1, a portable Nova's too: there
@@ -1759,7 +1808,7 @@ status)
 
   profile=$(powerprofilesctl get 2>/dev/null)
   echo
-  side=$(power_side)
+  side=$(shown_side)
   case $side in
   ac) source=AC ;;
   usb-c) source='USB-C charger, battery policy' ;;
@@ -1767,11 +1816,32 @@ status)
   esac
   row 'power source' "$source${profile:+ ($profile)}"
 
+  # The card: on the P1 whether it is on the bus, as its policy moves it (and
+  # nova power gpu's toggle reads it so). Elsewhere it never leaves the bus,
+  # and "on" said nothing: whether it sleeps. A laptop's AMD or Intel Arc
+  # card is named by its sleep too. One card, a desktop's Radeon as an Intel
+  # laptop's own, is said to be one: "no discrete GPU" was untrue of the one.
   functions=$(gpu_slot_functions | tr '\n' ' ' | sed 's/ $//')
   if [[ -z $NVIDIA_PCI ]]; then
-    row 'discrete GPU' 'none found'
+    if second=$(second_gpu); then
+      if nova-hw-laptop 2>/dev/null; then
+        row 'discrete GPU' "$(gpu_sleep "$second")"
+      else
+        row 'second GPU' "$(gpu_sleep "$second")"
+      fi
+    elif (($(gpu_count) > 0)); then
+      row graphics 'one card'
+    else
+      row graphics 'none found'
+    fi
   else
-    row 'discrete GPU' "$(gpu_present && echo on || echo off)"
+    if ! gpu_present; then
+      row 'discrete GPU' off
+    elif policy_machine; then
+      row 'discrete GPU' on
+    else
+      row 'discrete GPU' "$(gpu_sleep "$NVIDIA_PCI")"
+    fi
     # Only the rows there is something to act on. A held card is why an unplug
     # declines; with the card off, a function still listed is the orphan that
     # used to hang this machine.

@@ -32,6 +32,11 @@ GPU_MODE_FILE=$T/gpu-mode
 RUNTIME_PM_STATE=$T/runtime-pm
 USBHID_IGNORELED=$T/ignoreled
 USBHID_STATE=$T/ignoreled-state
+# The machine the policy is for, whatever this one is: the readout says the
+# policy's side there (shown_side), and systemd's elsewhere.
+DMI_ID=$T/dmi PORTABLE_MARKER=$T/portable
+mkdir -p "$DMI_ID"
+echo 'ThinkPad P1 Gen 4i' >"$DMI_ID/product_version"
 # The retry timer is noted, never started.
 gpu_retry_later() { echo retry >>"$T/retry"; }
 
