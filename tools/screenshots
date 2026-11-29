@@ -11,15 +11,18 @@
 # Nova over it is in the adaptive theme's dark mode, as the site opens: the
 # opening desktop (docs/images/desktop.jpg) is three terminals Hyprland tiles,
 # running btop, fastfetch and cmatrix.
-# When --wallpapers <dir> is given (typically site/wallpapers), a single nested
-# session captures Nova in its adaptive theme on every JPEG wallpaper in that
-# folder into --site-out (default site/images) as desktop-<name>.jpg, each with
-# something else open (the Calendar, the App Center, the menu, Quick Look, the
-# background picker, a panel of the bar, notifications...), and the opening one
-# in the adaptive theme's light mode too as desktop-<name>-light.jpg. It pairs
-# fixed themes with wallpapers that suit them, spreads the feature and app
-# pictures across different wallpapers, and writes each wallpaper's real
-# adaptive colors.toml from `nova theme palette`.
+# When --wallpapers <dir> is given (typically site/wallpapers), the same
+# session takes the landing page's pictures, which follow what its visitor
+# picks: each of its scenes (the opening desktop, the menu, the Calendar, the
+# Calculator, Quick Look, the App Center, three pages of Settings and the
+# terminal with Settings at Appearance) in each of its looks, the adaptive
+# theme over each JPEG photo of that folder (the opening one dark and light,
+# the others in the mode Nova picks for them). Each is the scene's windows
+# and bar alone, with how much of the background shows through them, into
+# --site-out (default site/images) as looks/<look>/<scene>.webp, which the
+# page lays over its own photo. It pairs fixed themes with photos that suit
+# them, spreads the doc pictures across different photos, and writes each
+# photo's real adaptive colors.toml from `nova theme palette`.
 #
 # Every picture on a new tree, the docs' and the site's, with each photo's palette:
 #
@@ -345,12 +348,29 @@ if [[ -n $wallpapers ]]; then
   done
 fi
 
-# What Quick Look shows: a document and some code of Nova's own, two of the
-# files the terminal's git status lists, in the repository it is in. Never a
-# photo, which over a photo reads as one picture inside another.
-ql_doc=$work/home/Projects/nova/docs/themes.md ql_code=$work/home/Projects/nova/src/theme/src/adaptive.rs
-mkdir -p "${ql_doc%/*}" "${ql_code%/*}"
-cp "$here/docs/themes.md" "$ql_doc"
+# The landing page's looks and scenes (--wallpapers): it shows each scene in
+# each look a visitor can pick, the adaptive theme over one of its photos:
+# the opening one dark and light, as the page wears it on a dark and a light
+# system, every other one in the mode Nova picks for it. Each scene is shot
+# over a black background and a white one, which the shell shows by its IPC.
+looks=() scenes=()
+if [[ -n $wallpapers ]]; then
+  looks=("$backdrop-dark:$backdrop:dark" "$backdrop-light:$backdrop:light")
+  for slug in "${wallpaper_list[@]}"; do
+    [[ $slug == "$backdrop" ]] || looks+=("$slug:$slug:auto")
+  done
+  scenes=(menu calendar calculator quicklook store)
+  ! grep -q 'id: "dictation"' "$root/usr/share/nova/shell/plugins/settings/Panel.qml" || scenes+=(dictation)
+  scenes+=(updates battery appearance)
+  vips black "$work/black.png" 64 40 --bands 3
+  vips linear "$work/black.png" "$work/white.png" 1 255 --uchar
+fi
+
+# What Quick Look shows: some code of Nova's own, one of the files the
+# terminal's git status lists, in the repository it is in. Never a photo,
+# which over a photo reads as one picture inside another.
+ql_code=$work/home/Projects/nova/src/theme/src/adaptive.rs
+mkdir -p "${ql_code%/*}"
 cp "$here/src/theme/src/adaptive.rs" "$ql_code"
 
 # The full transparent bar layout: menu and workspaces on the left; indicators,
@@ -685,24 +705,118 @@ session() {
   # cmatrix stopped for a picture (STOP), and going again (CONT).
   matrix() { nova-session-pgrep --signal "$1" -x cmatrix || true; }
 
-  # The opening desktop: tiled terminals running btop, fastfetch and cmatrix
-  # (tools/build-site's list of the photos says the same of the first). Over
-  # BACKDROP, in the adaptive theme's dark mode as the site opens, whichever
-  # mode Nova would pick for the photo; in --wallpapers mode, then in its light
-  # mode, which the site shows on a light system.
+  # The landing page's looks (LOOKS, in --wallpapers mode), in each of which
+  # it shows every scene: <name>:<photo>:<mode>, the adaptive theme over one
+  # of its photos in the mode the page wears it in (dark, light, or auto, the
+  # one Nova picks for the photo).
+  look_set() { # <look>
+    local photo mode
+    IFS=: read -r _ photo mode <<<"$1"
+    nova-theme adaptive "$mode" >/dev/null 2>&1 || true
+    nova-theme bg set "$HOME/backgrounds/$photo.png" >/dev/null 2>&1 || true
+    over=''
+    sleep 1.2
+  }
+  # A scene of a look as two pictures, over a black background and over a
+  # white one (the shell's own, set by its IPC, which the theme does not
+  # follow): from the two, the pictures below the session take apart what
+  # Nova draws and how much of the background shows through it, a layer the
+  # page lays over its own photo. A pair a minute apart (the bar's clock) is
+  # taken again.
+  look_pair() { # <look> <scene> [settle]
+    local first second minute
+    sleep "${3:-1.5}"
+    for _ in 1 2; do
+      first=${over:-black}
+      [[ $first == black ]] && second=white || second=black
+      if [[ -z $over ]]; then
+        ipc background set "$WORK/$first.png" >/dev/null
+        sleep 0.8
+      fi
+      minute=$(date +%H%M)
+      grim "${pointed[@]}" "$WORK/shots/look.$1.$2.$first.png"
+      ipc background set "$WORK/$second.png" >/dev/null
+      over=$second
+      sleep 0.8
+      grim "${pointed[@]}" "$WORK/shots/look.$1.$2.$second.png"
+      [[ $(date +%H%M) != "$minute" ]] || return 0
+    done
+  }
+  # A scene of the landing page (SCENES) opened, taken in a look, and closed:
+  # its window alone over the background, the bar above it, but for the
+  # terminal and Settings at Appearance, where the terminal says the look's
+  # photo and mode.
+  look_scene() { # <look> <scene>
+    local name=${1%%:*} photo mode
+    set -- "$name" "$2" "$1"
+    case $2 in
+      menu)
+        ipc shell summon nova.menu '{"menu":"root"}' >/dev/null
+        look_pair "$1" menu 1.8
+        ipc shell hide nova.menu >/dev/null || true ;;
+      calendar)
+        ipc shell summon nova.calendar '{"page":"week","date":""}' >/dev/null
+        look_pair "$1" calendar 3
+        ipc shell hide nova.calendar >/dev/null || true ;;
+      calculator)
+        ipc shell summon nova.calculator '{"expression":"1234*5678"}' >/dev/null
+        look_pair "$1" calculator 2.2
+        ipc shell hide nova.calculator >/dev/null || true ;;
+      quicklook)
+        quicklook "$QL_CODE" text/rust "Rust source code" text-rust
+        look_pair "$1" quicklook 2.5
+        ipc shell hide nova.preview >/dev/null || true ;;
+      store)
+        ipc shell summon nova.store '{}' >/dev/null
+        look_pair "$1" store 6
+        ipc shell hide nova.store >/dev/null || true ;;
+      appearance)
+        IFS=: read -r _ photo mode <<<"$3"
+        open_term "$photo" adaptive "${mode#auto}"
+        settings appearance
+        pointer 1180 616
+        look_pair "$1" appearance 2.5
+        pointed=()
+        ipc shell hide nova.settings >/dev/null || true
+        close_term ;;
+      *) # a page of Settings
+        settings "$2"
+        look_pair "$1" "$2" 2.5
+        ipc shell hide nova.settings >/dev/null || true ;;
+    esac
+  }
+
+  # The opening desktop: tiled terminals running btop, fastfetch and cmatrix.
+  # Over BACKDROP, in the adaptive theme's dark mode as the site opens,
+  # whichever mode Nova would pick for the photo; in --wallpapers mode, then
+  # in each of the landing page's looks, the scene the page opens on.
+  local over='' look scene
   nova-theme adaptive dark >/dev/null 2>&1 || true
   sleep 1.2
   desk_open
   matrix STOP
   shot desktop 0.5
   matrix CONT
-  if [[ -n ${WALLPAPERS_LIST:-} ]]; then
-    nova-theme adaptive light >/dev/null 2>&1 || true
-    sleep 2.5
-    matrix STOP
-    shot "desktop-$BACKDROP-light" 0.5
-    nova-theme adaptive dark >/dev/null 2>&1 || true
-    sleep 1.2
+  if [[ -n ${LOOKS:-} ]]; then
+    for look in $LOOKS; do
+      look_set "$look"
+      # A terminal of the desktop's that closed (btop once did, one run in
+      # several, in a look partway through) opened again with the others, in
+      # the look's colours, rather than the pictures taken with two.
+      if ! nova-session-pgrep -x btop >/dev/null || ! nova-session-pgrep -x cmatrix >/dev/null; then
+        echo "screenshots: a terminal of the opening desktop closed; it opens again for ${look%%:*}" >&2
+        desk_close
+        desk_open
+      fi
+      # btop drawn again in the look's colours, then it and cmatrix stopped:
+      # the two pictures of the pair the same but for the background.
+      nova-session-pgrep --signal STOP -x btop || true
+      matrix STOP
+      look_pair "${look%%:*}" desktop 0.3
+      nova-session-pgrep --signal CONT -x btop || true
+      matrix CONT
+    done
+    look_set "$BACKDROP-dark:$BACKDROP:dark"
   fi
   desk_close
 
@@ -723,80 +837,20 @@ session() {
   # Every other picture in the mode Nova picks for its photo.
   nova-theme adaptive auto >/dev/null 2>&1 || true
   sleep 1.2
+  # The App Center's catalog made once, before it first opens: the first time
+  # takes seconds (the icons), and the window shows Loading… until it is done;
+  # after that, each open reads it at once.
+  nova-apps-catalog --list >/dev/null 2>&1 || true
 
-  # In --wallpapers mode: Nova in its adaptive theme over every other photo,
-  # each with something else open, as a day on Nova has it. tools/build-site's
-  # list of the photos says what each desktop shows; the two go together. A
-  # photo with no scene of its own gets the terminal and Settings.
-  if [[ -n ${WALLPAPERS_LIST:-} ]]; then
-    local slug picker each
-    for slug in $WALLPAPERS_LIST; do
-      [[ $slug == "$BACKDROP" ]] && continue
-      use_bg "$slug"
-      case $slug in
-        aurora) # the Calendar's week
-          ipc shell summon nova.calendar '{"page":"week","date":""}' >/dev/null
-          shot "desktop-$slug" 3
-          ipc shell hide nova.calendar >/dev/null || true ;;
-        canyon) # the Calculator
-          ipc shell summon nova.calculator '{"expression":"1920*1200"}' >/dev/null
-          shot "desktop-$slug" 2.2
-          ipc shell hide nova.calculator >/dev/null || true ;;
-        lake) # a terminal, and two notifications
-          open_term "$slug"
-          remind_soon
-          updated
-          shot "desktop-$slug" 2
-          # Gone, as the shell's own Dismiss all does it: the Calendar's stays
-          # half a minute, over the photos after this one.
-          ipc notifications dismissAll >/dev/null || true
-          close_term
-          remind_gone ;;
-        reflection) # the clock's panel, with the month and today's events
-          ipc nova.clock open >/dev/null
-          shot "desktop-$slug" 2
-          ipc nova.clock close >/dev/null || true ;;
-        ridge) # the weather's panel
-          ipc nova.weather open >/dev/null
-          shot "desktop-$slug" 2.5
-          ipc nova.weather close >/dev/null || true ;;
-        spires) # the emoji picker
-          ipc shell summon nova.emojis '{}' >/dev/null
-          shot "desktop-$slug" 2
-          ipc shell hide nova.emojis >/dev/null || true ;;
-        stars) # the battery's panel
-          ipc nova.batterylife.bar open >/dev/null
-          shot "desktop-$slug" 2
-          ipc nova.batterylife.bar close >/dev/null || true ;;
-        dunes) # the App Center
-          ipc shell summon nova.store '{}' >/dev/null
-          shot "desktop-$slug" 10
-          ipc shell hide nova.store >/dev/null || true ;;
-        forest) # the menu
-          ipc shell summon nova.menu '{"menu":"root"}' >/dev/null
-          shot "desktop-$slug" 1.8
-          ipc shell hide nova.menu >/dev/null || true ;;
-        harbour) # the background picker, with the photos in it
-          mkdir -p "$HOME/.config/nova/backgrounds"
-          for each in "$HOME"/backgrounds/*.png; do ln -sf "$each" "$HOME/.config/nova/backgrounds/"; done
-          nova-theme bg pick >/dev/null 2>&1 &
-          picker=$!
-          shot "desktop-$slug" 4
-          ipc shell hide nova.image-picker >/dev/null || true
-          wait "$picker" 2>/dev/null || true
-          rm -rf "$HOME/.config/nova/backgrounds" ;;
-        matterhorn) # Quick Look on a document
-          quicklook "$QL_DOC" text/markdown "Markdown document" text-markdown
-          shot "desktop-$slug" 2.5
-          ipc shell hide nova.preview >/dev/null || true ;;
-        *) # the terminal and Settings at Appearance
-          open_term "$slug"
-          settings appearance
-          shot "desktop-$slug" 2.2
-          ipc shell hide nova.settings >/dev/null || true
-          close_term ;;
-      esac
+  # In --wallpapers mode: every other scene of the landing page (SCENES) in
+  # each of its looks.
+  if [[ -n ${LOOKS:-} ]]; then
+    theme adaptive
+    for look in $LOOKS; do
+      look_set "$look"
+      for scene in $SCENES; do look_scene "$look" "$scene"; done
     done
+    nova-theme adaptive auto >/dev/null 2>&1 || true
   fi
 
   # Fixed themes, each paired with a wallpaper that suits it when --wallpapers
@@ -876,20 +930,6 @@ session() {
     stage_feature harbour
     settings dictation
     shot dictation 2.5
-    ipc shell hide nova.settings >/dev/null || true
-  fi
-
-  # Extra site showcase panels (Updates, Battery/Laptops) when running with
-  # --wallpapers.
-  if [[ -n ${WALLPAPERS_LIST:-} ]]; then
-    stage_feature dunes
-    settings updates
-    shot updates 2.2
-    ipc shell hide nova.settings >/dev/null || true
-
-    stage_feature spires
-    settings battery
-    shot battery 2.5
     ipc shell hide nova.settings >/dev/null || true
   fi
 }
@@ -984,16 +1024,16 @@ env -i HOME="$work/home" XDG_RUNTIME_DIR="$work/run" LANG=C.UTF-8 TZ="$TZ" \
   XCURSOR_THEME=Nova XCURSOR_SIZE=24 \
   DBUS_SYSTEM_BUS_ADDRESS=unix:path=/nonexistent/system-bus \
   "${renderer[@]}" WORK="$work" BACKDROP="$backdrop" SHELL_DIR="$root/usr/share/nova/shell" PIXELS="$pixels" \
-  WALLPAPERS_LIST="${wallpaper_list[*]}" QL_DOC="$ql_doc" QL_CODE="$ql_code" \
+  WALLPAPERS_LIST="${wallpaper_list[*]}" LOOKS="${looks[*]}" SCENES="${scenes[*]}" QL_CODE="$ql_code" \
   PC_HOST="$pc_host" PC_THREADS="$pc_threads" BTIME="$(($(date +%s) - 7560))" \
-  timeout 420 dbus-run-session -- bash -c "$(declare -f session); session"
+  timeout $((420 + 60 * ${#looks[@]})) dbus-run-session -- bash -c "$(declare -f session); session"
 
 # Each picture from the screen's 2880x1800 pixels to the 1920x1200 the docs
-# and the site show, so that its text is drawn finer than one pixel a point.
-for each in "$work"/shots/*.png; do
-  vips resize "$each" "$work/shots/scaled.png" "$(awk -v w="${pixels%x*}" 'BEGIN { print 1920 / w }')" --kernel lanczos3
-  mv -f "$work/shots/scaled.png" "$each"
-done
+# and the site show, so that its text is drawn finer than one pixel a point;
+# as many at once as there are processors.
+scale=$(awk -v w="${pixels%x*}" 'BEGIN { print 1920 / w }')
+printf '%s\0' "$work"/shots/*.png |
+  xargs -0 -P "$(nproc)" -I '{}' sh -c 'vips resize "$1" "$1.scaled.png" "$2" --kernel lanczos3 && mv -f "$1.scaled.png" "$1"' _ '{}' "$scale"
 
 save() { # shot, dest-dir, name, [quality]
   vips copy "$work/shots/$1.png" "$2/$3.jpg[Q=${4:-86},strip,optimize_coding]"
@@ -1026,24 +1066,61 @@ for name in theme-adaptive theme-tokyo-night theme-catppuccin-latte theme-gruvbo
   vips resize "$work/shots/$name-corner.png" "$out/corner-${name#theme-}.jpg[Q=84,strip,optimize_coding]" 0.78125
 done
 
-# Per-wallpaper desktop shots (opening backdrop is docs/images/desktop.jpg, its
-# light mode desktop-<backdrop>-light.jpg) +
-# fixed-theme full shots + extra site feature shots + site adaptive palettes.
+# The landing page's layers (--wallpapers): each scene of each look, from its
+# picture over black (B) and over white (W), taken apart into what Nova draws
+# and how much of the background shows through it: the background's share
+# of a pixel is the step from the one to the other, W - B, and Nova's own
+# color is B divided by its share, 1 - (W - B). Saved as a WebP with that
+# transparency, site/images/looks/<look>/<scene>.webp, the smaller of a
+# lossy one and a near-lossless one (a terminal's text keeps smaller in the
+# second); as many at once as there are processors. The page lays each over
+# its own photo.
+cat >"$work/matte" <<'EOF'
+#!/bin/bash
+# matte <over black> <over white> <layer.webp>
+set -euo pipefail
+b=$1 w=$2 out=$3 t=${3%.webp}
+vips subtract "$w" "$b" "$t.step.v"
+vips bandmean "$t.step.v" "$t.mean.v"
+vips linear "$t.mean.v" "$t.alpha.v" -- -1 255
+vips cast "$t.alpha.v" "$t.alpha8.v" uchar
+vips bandjoin "$b $t.alpha8.v" "$t.over.v"
+vips unpremultiply "$t.over.v" "$t.own.v"
+vips cast "$t.own.v" "$t.png" uchar
+vips webpsave "$t.png" "$t.lossy.webp" --Q 85 --alpha-q 100 --effort 6
+vips webpsave "$t.png" "$t.near.webp" --near-lossless --Q 60 --effort 6
+if (($(stat -c %s "$t.lossy.webp") <= $(stat -c %s "$t.near.webp"))); then
+  mv -f "$t.lossy.webp" "$out"
+else
+  mv -f "$t.near.webp" "$out"
+fi
+rm -f "$t".*.v "$t.png" "$t.lossy.webp" "$t.near.webp"
+EOF
+chmod +x "$work/matte"
+if ((${#looks[@]} > 0)); then
+  rm -rf "$work/looks"
+  for look in "${looks[@]}"; do
+    mkdir -p "$work/looks/${look%%:*}"
+    for scene in desktop "${scenes[@]}"; do
+      for over in black white; do
+        [[ -f $work/shots/look.${look%%:*}.$scene.$over.png ]] ||
+          { echo "screenshots: no picture of $scene in ${look%%:*} over $over" >&2; exit 1; }
+      done
+      printf '%s\0' "$work/shots/look.${look%%:*}.$scene.black.png" "$work/shots/look.${look%%:*}.$scene.white.png" \
+        "$work/looks/${look%%:*}/$scene.webp"
+    done
+  done | xargs -0 -n 3 -P "$(nproc)" "$work/matte"
+  rm -rf "$site_out/looks"
+  mv "$work/looks" "$site_out/looks"
+fi
+
+# The fixed themes' whole pictures, for the themes' big picture; the page's
+# other pictures of Nova are layers now, over whichever photo it shows.
 if [[ -n $wallpapers ]]; then
-  rm -f "$site_out/desktop-$backdrop.jpg"
-  [[ ! -f $work/shots/desktop-$backdrop-light.png ]] || save "desktop-$backdrop-light" "$site_out" "desktop-$backdrop-light" 84
-  for slug in "${wallpaper_list[@]}"; do
-    [[ $slug == "$backdrop" ]] && continue
-    [[ -f $work/shots/desktop-$slug.png ]] || continue
-    save "desktop-$slug" "$site_out" "desktop-$slug" 84
-  done
+  rm -f "$site_out"/desktop-*.jpg "$site_out/updates.jpg" "$site_out/battery.jpg"
   for name in tokyo-night catppuccin-latte gruvbox nord rose-pine; do
     [[ -f $work/shots/theme-$name.png ]] || continue
     save "theme-$name" "$site_out" "theme-$name" 84
-  done
-  for extra in updates battery; do
-    [[ -f $work/shots/$extra.png ]] || continue
-    save "$extra" "$site_out" "$extra" 84
   done
   "$here/tools/site-palettes" --root "$root" --dir "$wallpapers" --default "$backdrop"
 fi
@@ -1060,5 +1137,18 @@ if [[ -z $wallpapers ]]; then
       grep -v '^#' "$palette"; } >"$out/$backdrop.$mode.colors.toml"
   done
 fi
+
+# The README's pictures below the first: the window of four of the docs'
+# pictures, with some of its photo around it, at 3:2, so that it reads at the
+# half width GitHub gives each of two side by side. The windows stand where
+# their rules and the shell put them (the Calendar's 1160x760 points at
+# 140,100, times 4/3), the same in every run.
+readme() { # <shot> <left> <top> <width>
+  vips crop "$work/shots/$1.png" "$out/readme-$1.jpg[Q=86,strip,optimize_coding]" "$2" "$3" "$4" "$(($4 * 2 / 3))"
+}
+readme menu 337 185 1245
+readme calendar 126 84 1668
+readme store 246 140 1431
+readme quicklook 331 198 1259
 ls -l "$out"
 [[ -z $wallpapers ]] || ls -l "$site_out"

@@ -94,3 +94,45 @@ code() { grep -v '^[[:space:]]*#' "$REPO_ROOT/tools/$1"; }
   [ -s "$SCRATCH/days-2026-11-30-05:20/2026-11-29.tsv" ]
   [ "$(find "$SCRATCH/days-2026-11-30-15:40" -name '*.tsv' | wc -l)" -eq 1 ]
 }
+
+@test "a scene's layer, taken apart from its pictures over black and over white, laid over a photo is the scene over that photo" {
+  sed -n "/^cat >\"\$work\/matte\" <<'EOF'$/,/^EOF$/p" "$REPO_ROOT/tools/screenshots" | sed '1d;$d' >"$SCRATCH/matte"
+  [ -s "$SCRATCH/matte" ]
+  chmod +x "$SCRATCH/matte"
+  cd "$SCRATCH"
+  # A window: a solid red square and an 85% see-through blue one, on nothing.
+  vips black nothing.v 64 64 --bands 4
+  vips copy nothing.v window.v --interpretation srgb
+  vips draw_rect window.v "200 40 40 255" 8 8 24 24 --fill
+  vips draw_rect window.v "40 120 200 217" 36 36 20 20 --fill
+  # The screen over black, over white, and over a photo.
+  vips black dark.v 64 64 --bands 3
+  vips copy dark.v black.v --interpretation srgb
+  vips linear black.v white.v 1 255 --uchar
+  vips gaussnoise noise.v 64 64 --mean 128 --sigma 40
+  vips bandjoin "noise.v noise.v noise.v" grey.v
+  vips linear grey.v colored.v "1 0.8 0.6" "0 20 40" --uchar
+  vips copy colored.v photo.v --interpretation srgb
+  for bg in black white photo; do
+    vips composite2 "$bg.v" window.v over.v over
+    vips extract_band over.v "over-$bg.png" 0 --n 3
+  done
+  run ./matte over-black.png over-white.png layer.webp
+  [ "$status" -eq 0 ]
+  [ -s layer.webp ] && [ -z "$(find . -name 'layer.*' ! -name layer.webp)" ]
+  # The layer is the window: solid where it is, see-through by as much where
+  # it is, and nothing where it is not.
+  pixel() { vips getpoint layer.webp "$1" "$2"; }
+  read -r r g b a <<<"$(pixel 20 20)"
+  ((a == 255 && r >= 196 && r <= 204 && g >= 36 && g <= 44 && b >= 36 && b <= 44)) || { echo "solid: $r $g $b $a"; return 1; }
+  read -r r g b a <<<"$(pixel 46 46)"
+  ((a >= 215 && a <= 219 && r >= 36 && r <= 44 && g >= 116 && g <= 124 && b >= 196 && b <= 204)) || { echo "see-through: $r $g $b $a"; return 1; }
+  read -r _ _ _ a <<<"$(pixel 2 2)"
+  ((a == 0)) || { echo "nothing: alpha $a"; return 1; }
+  # And over the photo it is the screen over the photo.
+  vips composite2 photo.v layer.webp laid.v over
+  vips extract_band laid.v laid.png 0 --n 3
+  vips subtract laid.png over-photo.png step.v
+  vips abs step.v off.v
+  awk -v mean="$(vips avg off.v)" 'BEGIN { exit !(mean < 1) }' || { echo "off by $(vips avg off.v) on average"; return 1; }
+}
