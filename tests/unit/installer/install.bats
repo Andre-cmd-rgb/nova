@@ -1172,6 +1172,21 @@ sda $((477 * GiB)) false false sata Samsung"
   grep -q 'Still installing' "$SCRATCH/screen"
 }
 
+@test "progress: pacstrap's package count is read from its own line, as a number" {
+  LOG=$SCRATCH/log
+  : >"$LOG"
+  exec 7>"$SCRATCH/events"
+  PROGRESS=1 PROGRESS_PID=$$
+  offline_repo_ready() { return 1; }
+  printf '%s\n' ':: Synchronizing package databases...' 'Packages (08) a-1-1' 'warning: Packages (2) is not this line' \
+    'Packages ($(touch '"$SCRATCH"'/ran)) b-1-1' ':: Processing package changes...' 'installing a...' | pacstrap_feed 2>/dev/null
+  exec 7>&-
+  [ ! -e "$SCRATCH/ran" ]
+  run cat "$SCRATCH/events"
+  [ "${lines[0]}" = $'part\tInstalling\t8' ]
+  [ "${lines[1]}" = $'count\t1\t8\ta' ]
+}
+
 @test "progress: steps, words and pacstrap's counts go to the view, and pacstrap's lines only into the log" {
   LOG=$SCRATCH/log
   : >"$LOG"

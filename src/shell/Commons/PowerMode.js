@@ -2,10 +2,11 @@
 
 // A power mode as the shell shows it, from power-profiles-daemon's name for it
 // (what `nova-power-profile list` prints): its name in words and its icon.
-// Every place a mode is chosen reads it here, so that a mode is called the
-// same in Settings → Performance, in the menu's Power Mode, on the bar's
-// battery panel and in Battery Life (tests/unit/shell/single-source.bats
-// finds a place that names one itself).
+// Settings → Performance and the menu's Power Mode read it here, so that a
+// mode is called the same in both; the bar's battery panel and Battery Life
+// still name theirs themselves, until they are moved onto it
+// (tests/unit/shell/single-source.bats lists them, and finds any other
+// place that names one itself).
 
 // power-profiles-daemon's three, by the names GNOME and KDE show for them.
 var NAMES = { "power-saver": "Power Saver", "balanced": "Balanced", "performance": "Performance" }

@@ -2,8 +2,9 @@ import QtQuick
 import Quickshell
 import "Commons/PowerMode.js" as PowerMode
 
-// A power mode's name and icon, which Settings, the menu and the bar all take
-// from Commons/PowerMode.js: power-profiles-daemon's three by the names GNOME
+// A power mode's name and icon, which Settings and the menu take from
+// Commons/PowerMode.js (the bar's battery panel and Battery Life are still
+// to move onto it): power-profiles-daemon's three by the names GNOME
 // shows, and one it does not know in words all the same.
 ShellRoot {
   function check(ok, what) {
