@@ -15,10 +15,12 @@ set -euo pipefail
 APPLY=${NOVA_POWER_SLEEP_APPLY:-/usr/lib/nova/nova-power-sleep-apply}
 usage() { echo "Usage: nova power hibernate [<hours>h | never]" >&2; }
 
-can_hibernate() {
-  [[ $(busctl call org.freedesktop.login1 /org/freedesktop/login1 \
-    org.freedesktop.login1.Manager CanHibernate 2>/dev/null) == 's "yes"' ]]
-}
+# Whether this computer can hibernate at all, as nova doctor asks it: logind's
+# answer, which is "yes" only while nothing holds sleep off. A program that
+# does (a download, a game, an agent at work) left it "inhibited", and with a
+# plain "yes" this said the computer could not hibernate, and Settings →
+# Battery hid the choice, until the program let go.
+can_hibernate() { nova-hibernation-available --supported; }
 
 # The last word of the sleep configuration as systemd merges it, Nova's
 # own and any drop-in over it.

@@ -25,6 +25,7 @@ esac'
   echo sleep >"$SCRATCH/lid"
   echo yes >"$SCRATCH/can-hibernate"
   stub systemd-analyze 'cat "$SCRATCH/sleep.conf"'
+  ln -s "$REPO_ROOT/src/cli/bin/nova-hibernation-available" "$SCRATCH/bin/"
   printf '# /usr/lib/systemd/sleep.conf.d/10-nova.conf\n[Sleep]\nHibernateDelaySec=2h\nHibernateOnACPower=no\n' >"$SCRATCH/sleep.conf"
   export PATH="$SCRATCH/bin:$PATH"
 }
@@ -112,6 +113,20 @@ cli() { "$REPO_ROOT/src/cli/bin/nova-power-$1" "${@:2}"; }
   run cli hibernate 4h
   [ "$status" -eq 1 ]
   [ ! -e "$NOVA_HIBERNATE_DROPIN" ]
+}
+
+# logind says "yes" only while nothing holds sleep off: a download or an agent
+# that does leaves the computer one that can hibernate, and the choice stays.
+@test "hibernate: a program holding sleep off leaves the choice, as logind's newer words do too" {
+  for held in inhibited inhibitor-blocked challenge; do
+    echo "$held" >"$SCRATCH/can-hibernate"
+    run cli hibernate
+    [ "$status" -eq 0 ]
+    [ "$output" = 2h ]
+  done
+  run cli hibernate 4h
+  [ "$status" -eq 0 ]
+  grep -qx 'HibernateDelaySec=4h' "$NOVA_HIBERNATE_DROPIN"
 }
 
 @test "button: the menu until sleep or off is chosen, and back" {
