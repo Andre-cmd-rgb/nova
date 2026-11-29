@@ -75,8 +75,9 @@ folder under packaging/ (Nova's own are packaging/nova and packaging/nova-keyrin
   Nova's patches packaging/hyprland/xwayland-scale.patch, release-bind.patch,
   xwayland-emulated-modes.patch, xwayland-relative-motion.patch,
   groupbar-gradient-column.patch, stencil-without-depth.patch,
-  opaque-region-surface-size.patch, scanout-format.patch and
-  draw-straight.patch, by packaging/hyprland.
+  opaque-region-surface-size.patch, scanout-format.patch, draw-straight.patch and
+  fadeout-blur-like-window.patch, and close-snapshot-before-unmap.patch, a part of
+  Hyprland's own commit cdf50901 after the release, by packaging/hyprland.
 - Quickshell (https://git.outfoxxed.me/quickshell/quickshell, LGPL-3.0-only), from its
   release tag, unmodified, after Arch Linux's packaging of it (0BSD), by
   packaging/quickshell.
