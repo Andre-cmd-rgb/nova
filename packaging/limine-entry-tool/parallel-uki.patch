@@ -12,10 +12,11 @@ are then installed one after another, as before: build_uki waits for the
 image it would have built, shows its output where the build's was (its
 standard output, then its errors on standard error), and returns its
 status, so the messages, the order of the entry tool's calls and a failed
-kernel's skip are the same. An image started for another kernel, or with
-another command line than the one read again at its turn, is built again;
-one no kernel took (a fallback whose kernel's image failed) is waited for
-before the folder is removed.
+kernel's skip are the same, whichever build ends first: a status is kept
+under its image. An image started for another kernel, or with another
+command line than the one read again at its turn, is built again, two at
+a time still; one no kernel took (a fallback whose kernel's image failed)
+is waited for before the folder is removed.
 
 Why two: a build's folder in /tmp, which is RAM, holds about its image for
 most of the build and some three times it in its last second, as the
@@ -60,8 +61,9 @@ the same peaks.
 
 Nova's tests/unit/packaging/limine-entry-tool.bats holds the patched script
 against upstream's with stand-ins: the same output on each stream, images
-and calls in every case above, two builds at a time, and an interrupted
-run that leaves nothing behind.
+and calls in every case above, with builds that end in their order or
+another, two builds at a time, and an interrupted run that leaves nothing
+behind.
 
 --- a/install/arch-linux/limine-mkinitcpio-hook/usr/share/libalpm/scripts/limine-mkinitcpio-install
 +++ b/install/arch-linux/limine-mkinitcpio-hook/usr/share/libalpm/scripts/limine-mkinitcpio-install
@@ -73,7 +75,7 @@ run that leaves nothing behind.
  
  readonly SCRIPT_NAME="limine-mkinitcpio-install"
  # Import functions and environment variables
-@@ -163,9 +166,44 @@
+@@ -163,9 +166,46 @@
  	return 0
  }
  
@@ -91,24 +93,26 @@ run that leaves nothing behind.
 +# now (its standard output, then its errors on standard error) and its
 +# status returned, when it was started for this kernel with the command
 +# line asked for here; otherwise it is built again, once that build has
-+# ended.
++# ended and a slot is free.
  build_uki() {
  	local output="$1" is_fallback="$2" cmdline_file="$3"
 +	local job="${PREBUILT[$output]:-}" status=0
 +	if [[ -n "$job" ]]; then
-+		if [[ -n "${PREBUILT_STATUS[$job]:-}" ]]; then
-+			status=${PREBUILT_STATUS[$job]}
++		if [[ -n "${PREBUILT_STATUS[$output]:-}" ]]; then
++			status=${PREBUILT_STATUS[$output]}
 +		else
 +			wait "$job" || status=$?
++			unset 'PREBUILT_OUTPUT[$job]'
 +		fi
 +		local started="${PREBUILT_CMDLINE[$output]}" version="${PREBUILT_VERSION[$output]}"
-+		unset 'PREBUILT[$output]' 'PREBUILT_CMDLINE[$output]' 'PREBUILT_VERSION[$output]' 'PREBUILT_STATUS[$job]'
++		unset 'PREBUILT[$output]' 'PREBUILT_CMDLINE[$output]' 'PREBUILT_VERSION[$output]' 'PREBUILT_STATUS[$output]'
 +		if [[ "$version" == "$KERNEL_VERSION" ]] && same_cmdline "$started" "$cmdline_file"; then
 +			cat -- "${output}.out"
 +			cat -- "${output}.err" >&2
 +			return "$status"
 +		fi
 +	fi
++	uki_slot
 +	start_uki "$output" "$is_fallback" "$cmdline_file"
 +}
 +
@@ -118,7 +122,7 @@ run that leaves nothing behind.
  	local args=(--kernel "$KERNEL_VERSION")
  	if [[ -n "$cmdline_file" ]]; then
  		args+=(--cmdline "$cmdline_file")
-@@ -177,6 +215,11 @@
+@@ -177,6 +217,11 @@
  		args+=(-S autodetect)
  	fi
  	args+=("${UKI_OPTIONS[@]}")
@@ -130,7 +134,7 @@ run that leaves nothing behind.
  	/usr/bin/mkinitcpio "${args[@]}"
  }
  
-@@ -300,6 +343,93 @@
+@@ -300,6 +345,100 @@
  	fi
  }
  
@@ -148,10 +152,13 @@ run that leaves nothing behind.
 +# the peak of one at a time, or nearly, while the long fallback is built
 +# beside the short images, which is where the time goes.
 +readonly UKI_JOBS=2
-+declare -A PREBUILT=() PREBUILT_CMDLINE=() PREBUILT_VERSION=() PREBUILT_STATUS=()
++# For each image started: its job, the command line and kernel it was
++# started with, and its status once uki_slot has seen it end; for each job
++# still running, its image.
++declare -A PREBUILT=() PREBUILT_CMDLINE=() PREBUILT_VERSION=() PREBUILT_STATUS=() PREBUILT_OUTPUT=()
 +
 +# uki_slot: returns once fewer than UKI_JOBS builds are running, keeping the
-+# status of each one that ended meanwhile for build_uki.
++# status of each one that ended meanwhile, under its image, for build_uki.
 +uki_slot() {
 +	local running job status
 +	while :; do
@@ -161,7 +168,10 @@ run that leaves nothing behind.
 +		job="" status=0
 +		wait -n -p job "${running[@]}" || status=$?
 +		[[ -n "$job" ]] || return 0
-+		PREBUILT_STATUS[$job]=$status
++		if [[ -n "${PREBUILT_OUTPUT[$job]:-}" ]]; then
++			PREBUILT_STATUS[${PREBUILT_OUTPUT[$job]}]=$status
++			unset 'PREBUILT_OUTPUT[$job]'
++		fi
 +	done
 +}
 +
@@ -180,6 +190,7 @@ run that leaves nothing behind.
 +	uki_slot
 +	start_uki "$output" "$is_fallback" "$cmdline" background >"${output}.out" 2>"${output}.err" &
 +	PREBUILT[$output]=$!
++	PREBUILT_OUTPUT[$!]=$output
 +	PREBUILT_CMDLINE[$output]=$cmdline
 +	PREBUILT_VERSION[$output]=$KERNEL_VERSION
 +}
@@ -224,7 +235,7 @@ run that leaves nothing behind.
  # Main logic
  main() {
  	collect_kernels || return 1
-@@ -310,10 +440,14 @@
+@@ -310,10 +449,14 @@
  		exit 2
  	fi
  

@@ -7,8 +7,9 @@
 # fixture), and each run of the patched script is held against the same run
 # of upstream's, with stand-ins for mkinitcpio, the entry tool, pacman and the
 # entry tool's shell library: the same messages, the same images installed
-# with the same calls in the same order, the same status, and an interrupted
-# run that stops as upstream's does. The script names its system paths
+# with the same calls in the same order, the same status, whichever build
+# ends first, never more than two builds at once, and an interrupted run
+# that stops as upstream's does. The script names its system paths
 # outright, so each copy has them rewritten to the test's folders, and is
 # refused if one is left.
 
@@ -74,6 +75,10 @@ run_env() { env -i --default-signal PATH="$STAND_INS:/usr/bin:/bin" LANG=C LIMIN
 # What a test sets up again before each run, both scripts' alike.
 before_run() { :; }
 
+# What the patched script's run alone is given (LIMINE_TEST_HOLD, which
+# would hold upstream's, one build at a time, for nothing).
+HELD=()
+
 # The script run to its end. Its standard output and status in
 # $T/<which>.out, its standard error in $T/<which>.err, the calls it made in
 # $T/<which>.calls, the builds in $T/<which>.builds, with the test's folder
@@ -85,6 +90,7 @@ run_script() { # serial|parallel [VAR=value...]
   : >"$T/calls"
   : >"$T/builds"
   before_run
+  [[ $which == serial ]] || set -- "$@" "${HELD[@]}"
   run_env "$@" bash "$copy" <<<usr/lib/initcpio/install/nova-blacklist >"$T/$which.out" 2>"$T/$which.err" || status=$?
   echo "status $status" >>"$T/$which.out"
   mv -- "$T/calls" "$T/$which.calls"
@@ -95,7 +101,7 @@ run_script() { # serial|parallel [VAR=value...]
 }
 
 # Both scripts, the same run: the same output on each stream, status and
-# calls, and no image built by two at once.
+# calls, no image built by two at once, and two builds at a time at most.
 same_as_upstream() { # [VAR=value...]
   run_script serial "$@"
   run_script parallel "$@"
@@ -103,6 +109,7 @@ same_as_upstream() { # [VAR=value...]
   diff -u "$T/serial.err" "$T/parallel.err"
   diff -u "$T/serial.calls" "$T/parallel.calls"
   one_build_an_image "$T/parallel.builds"
+  [ "$(most_at_once "$T/parallel.builds")" -le 2 ]
 }
 
 # The builds each made, in no order.
@@ -115,6 +122,15 @@ one_build_an_image() { # builds
 }
 
 most_at_once() { awk '$1 == "start" { if (++n > m) m = n } $1 == "end" { n-- } END { print m + 0 }' "$1"; }
+
+# A build that started after another ended first, and the next build took
+# its place: its status was kept while the older one still ran, the case a
+# status kept for the wrong build would show.
+younger_ended_first() { # builds
+  awk '$1 == "start" { if (freed) found = 1; freed = 0; order[$4] = ++n; open[$4] = 1 }
+    $1 == "end" { delete open[$4]; freed = 0; for (o in open) if (order[o] < order[$4]) freed = 1 }
+    END { exit !found }' "$1"
+}
 
 # The processes of the test's run still there: each has its LIMINE_TEST in
 # its environment, which the test's own shell does not.
@@ -265,6 +281,25 @@ stops_on() { # serial|parallel signal number [script]
   [ "$(grep -c '^start 7.2.11-arch1-1-nova 0' "$T/parallel.builds")" -eq 2 ]
 }
 
+# The builds end in another order than they started: linux-lts's image,
+# the first, ends after linux-nova's fallback, once the last build has
+# started in that one's place, and some time after; with a fallback for
+# every kernel, linux-lts's fallback so. Each status is the one of its own
+# image, so nothing is installed before its build has ended, and a failure
+# is its own kernel's.
+@test "a build that ends before one started earlier: as one built at a time" {
+  local fail
+  HELD=(LIMINE_TEST_HOLD=6.18.64-1-lts/0:3)
+  for fail in '' 7.2.11-arch1-1-nova/1 6.18.64-1-lts/0; do
+    same_as_upstream LIMINE_TEST_TIMES=6.18.64-1-lts/0=0.4 LIMINE_TEST_FAIL="$fail"
+    younger_ended_first "$T/parallel.builds"
+  done
+  HELD=(LIMINE_TEST_HOLD=6.18.64-1-lts/1:4)
+  same_as_upstream MKINITCPIO_FALLBACK=yes LIMINE_TEST_TIMES=6.18.64-1-lts/1=0.4
+  younger_ended_first "$T/parallel.builds"
+  [ "$(grep -c -- --add-uki "$T/parallel.calls")" -eq 4 ]
+}
+
 # Not seen on Arch, but the script allows it: two kernels' folders whose
 # images have one name. Each image is built once at a time, and one built
 # for the first folder's kernel is not installed for the second's.
@@ -277,6 +312,20 @@ stops_on() { # serial|parallel signal number [script]
   same_as_upstream LIMINE_TEST_FAIL=7.2.10-arch1-1-nova/0
   grep -qF -- '--add-uki linux-nova-fallback [image of 7.2.11-arch1-1-nova fallback=1' "$T/parallel.calls"
   fails grep -q '7.2.10-arch1-1-nova fallback=1' "$T/parallel.calls"
+}
+
+# linux-lts's fallback has its command line changed as its kernel's image
+# is installed, while linux-nova's two are built: it is built again once
+# one of them has ended, not as a third beside them.
+@test "an image built again at its turn waits for a slot: two at a time still" {
+  before_run() {
+    rm -f "$T/cmdline-linux-lts-fallback" "$T/on-install.done"
+    printf '#!/bin/bash\necho changed >"%s/cmdline-linux-lts-fallback"\n' "$T" >"$T/on-install"
+    chmod +x "$T/on-install"
+  }
+  same_as_upstream MKINITCPIO_FALLBACK=yes LIMINE_TEST_TIME=0.3 LIMINE_TEST_FALLBACK_TIME=1
+  grep -qF -- '--add-uki linux-lts-fallback [image of 6.18.64-1-lts fallback=1 cmdline=root=UUID=0000 rw changed]' "$T/parallel.calls"
+  [ "$(grep -c '^start 6.18.64-1-lts 1' "$T/parallel.builds")" -eq 2 ]
 }
 
 # The third starts only once one of the first two has ended, the fourth
