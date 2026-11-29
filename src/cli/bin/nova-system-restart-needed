@@ -10,10 +10,11 @@
 # doctor at any time.
 #
 #   The running kernel was replaced: its package is gone, and its modules
-#     (/usr/lib/modules/<release>) with it, or kept by kernel-modules-hook
-#     until the restart, so that a device plugged in now still finds its
-#     driver, and then no package's. A kernel installed by hand, with no
-#     pkgbase file, is never said to be replaced.
+#     (/usr/lib/modules/<release>) with it, all but files no package owns,
+#     or kept by kernel-modules-hook until the restart, so that a device
+#     plugged in now still finds its driver, and then no package's. A kernel
+#     installed by hand, with its modules and no pkgbase file, is never said
+#     to be replaced.
 #   The NVIDIA driver was updated: NVIDIA's kernel module and its libraries
 #     must be the same version, and the module loaded stays the old one until
 #     a restart, so apps on the NVIDIA card may not start. A card off the bus
@@ -32,7 +33,13 @@ loaded_file=${NOVA_NVIDIA_VERSION_FILE:-/sys/module/nvidia/version}
 
 running=$(uname -r 2>/dev/null) && [[ -n $running ]] || exit 2
 dir=$modules/$running
-if [[ ! -d $dir ]] || { [[ -e $dir/pkgbase ]] && ! pacman -Qqo -- "$dir/pkgbase" >/dev/null 2>&1; }; then
+# Replaced where its package's own list of its modules is gone, as pacman's
+# depmod hook tells an installed kernel: the folder outlives the package
+# wherever a file no package owns is left in it (depmod's indexes, when the
+# transaction that replaced the kernel stopped before its hooks; a DKMS
+# module). Or where the folder is whole but no package's: kept by
+# kernel-modules-hook, which puts back a copy of all of it.
+if [[ ! -e $dir/modules.order ]] || { [[ -e $dir/pkgbase ]] && ! pacman -Qqo -- "$dir/pkgbase" >/dev/null 2>&1; }; then
   echo "The running kernel was replaced"
   exit 0
 fi

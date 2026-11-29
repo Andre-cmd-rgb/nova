@@ -16,6 +16,7 @@ setup() {
   export NOVA_HARDWARE="$SCRATCH/hardware"
   unset WAYLAND_DISPLAY HYPRLAND_INSTANCE_SIGNATURE
   mkdir -p "$HOME" "$SCRATCH/bin" "$NOVA_MODULES_DIR/6.17.0-nova1" "$NOVA_BOOT_ESP" "$NOVA_SYS/bus/pci/devices" "$NOVA_PROC"
+  write_file "$NOVA_MODULES_DIR/6.17.0-nova1/modules.order" 'kernel/fs/btrfs/btrfs.ko'
   write_file "$NOVA_SYSFS_BTRFS/f00d/devinfo/1/error_stats" $'write_errs 0\nread_errs 0\nflush_errs 0\ncorruption_errs 0\ngeneration_errs 0\n'
   write_file "$NOVA_PAM_DIR/nova-lock-password"
   write_file "$NOVA_SNAPPER_CONFIG"
@@ -167,6 +168,12 @@ doctor() { "$REPO_ROOT/src/cli/bin/nova-doctor" "$@"; }
   rm -r "$NOVA_MODULES_DIR/6.17.0-nova1"
   run doctor
   [ "$status" -eq 0 ]
+  [[ $output == *"warn  the kernel was updated since this boot"* ]]
+  # Its folder kept by files no package owns: depmod's indexes, left by a
+  # transaction stopped before its hooks, or a DKMS module.
+  write_file "$NOVA_MODULES_DIR/6.17.0-nova1/modules.alias"
+  write_file "$NOVA_MODULES_DIR/6.17.0-nova1/updates/dkms/v4l2loopback.ko.zst"
+  run doctor
   [[ $output == *"warn  the kernel was updated since this boot"* ]]
 }
 
