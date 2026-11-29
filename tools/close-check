@@ -1,31 +1,38 @@
 #!/bin/bash
-# close-check: a window closes with its contents, its border and its blur
-# fading together, checked in a nested Hyprland at a fractional scale (the
-# ThinkPad P1's 1.6 unless --scale says another).
+# close-check: a window closes with its contents and its blur fading
+# together, over what is behind it, checked in a nested Hyprland at a
+# fractional scale (the ThinkPad P1's 1.6 unless --scale says another).
 #
 #   tools/close-check [--hyprland <binary>] [--keep <dir>] [--scale <S>]
 #
 # --hyprland is the Hyprland to check, the one on PATH unless it names
 # another (a new build of packaging/hyprland). --keep keeps the logs and
-# pictures in a folder.
+# pictures in a folder. --scale is from 1 to 3; the display is 1280x720.
 #
 # A closing window is a picture of its last frame, shrinking and fading, with
 # a blur drawn under it. Hyprland 0.57.2 took that picture after a terminal
 # had given up its image (it unmaps by committing no buffer), so only its
 # border was in it; and it drew the blur as strong as the square root of the
 # fade, so the blur outlasted the window (close-snapshot-before-unmap.patch,
-# fadeout-blur-like-window.patch). Here a see-through red terminal floats
-# over a tiled one showing a checkerboard of characters, and is closed as
-# SUPER + W closes it, its close slowed to two seconds. One second in, the
-# picture must still hold its red (its contents), and the checkerboard
-# behind must show through as much as the fade lets it: a blur as strong as
-# the window's fade, not stronger. Once it has closed, the checkerboard must
-# be back as it was.
+# fadeout-blur-like-window.patch). Each close here is slowed to two seconds,
+# in a straight line, and pictured one second after the window went.
+#
+# Floating: a see-through red terminal over a tiled one showing a
+# checkerboard of characters. Halfway, the picture must still hold its red
+# (its contents), and the checkerboard must show through as much as the fade
+# lets it: the blur as strong as the fade, not its square root, and not
+# none. Once it has closed, the checkerboard must be back as it was.
+#
+# Tiled, the close he sees: a see-through red terminal beside an opaque blue
+# one, over a green wallpaper. As it closes, the blue one grows under it.
+# Halfway, its red must be there, and what shows through it must be the blue
+# one, blurred: no green, which a blur of the wallpaper alone would show
+# through the opaque window. Once it has closed, only the blue one is left.
 #
 # Like tools/straight-check, Hyprland is a window of a headless labwc, in a
 # home, runtime folder and D-Bus session of its own (one that starts no
 # services); the pictures are labwc's, taken with grim. labwc, wlr-randr,
-# grim, foot and python3 must be on PATH.
+# grim, foot, hyprctl, jq and python3 must be on PATH.
 
 set -euo pipefail
 
@@ -41,14 +48,21 @@ while (($# > 0)); do
     *) usage >&2; exit 2 ;;
   esac
 done
-# It goes into the session's configuration, so only its shape.
-[[ $scale =~ ^[1-9](\.[0-9]{1,6})?$ ]] || { echo "close-check: --scale is a number such as 1.5, not $scale" >&2; exit 2; }
+# It goes into the session's configuration, so only its shape; above 3 the
+# 1280x720 display leaves too little of a window to measure.
+if [[ ! $scale =~ ^[1-3](\.[0-9]{1,6})?$ ]] || ! awk "BEGIN { exit !($scale <= 3) }"; then
+  echo "close-check: --scale is a number from 1 to 3, such as 1.5, not $scale" >&2
+  exit 2
+fi
 hyprland=$(command -v "$hyprland") || { echo "close-check: no Hyprland $hyprland" >&2; exit 1; }
-for tool in labwc wlr-randr grim foot hyprctl dbus-run-session jq python3; do
+for tool in labwc wlr-randr grim foot hyprctl dbus-run-session jq python3 prlimit; do
   command -v "$tool" >/dev/null || { echo "close-check: needs $tool" >&2; exit 1; }
 done
 
-work=$(mktemp -d)
+# Under /tmp, whatever TMPDIR says, and short: Hyprland's sockets go in
+# <runtime folder>/hypr/<a 60-odd letter instance>/, and a socket's path
+# may be 107 bytes at most.
+work=$(mktemp -d /tmp/cc.XXXXXX)
 finish() {
   if [[ -n $keep ]]; then
     mkdir -p "$keep"
@@ -57,6 +71,8 @@ finish() {
   rm -rf "$work"
 }
 trap finish EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 mkdir -p "$work/bin" "$work/out" "$work/home/.config/hypr" "$work/home/.config/labwc" "$work/home/.config/foot" "$work/r"
 chmod 700 "$work/r"
 
@@ -92,7 +108,7 @@ cat >"$work/home/.config/labwc/rc.xml" <<'EOF'
 EOF
 # The terminal as Nova's theme has it (theme/templates/foot.ini.tpl): a
 # little see-through, asking for a blur; in red, which neither the
-# checkerboard nor a blur of it has.
+# checkerboard, the wallpaper, the blue terminal nor a blur of them has.
 cat >"$work/home/.config/foot/foot.ini" <<'EOF'
 [main]
 font=monospace:size=11
@@ -106,29 +122,39 @@ blur=yes
 [cursor]
 blink=no
 EOF
-# Nova's look (data/hypr/look.lua): borders, rounding and blur; the close
-# slowed to two seconds, in a straight line, for a picture halfway through.
-# Hyprland's nested window stays 1280x720 (labwc gives it no size).
+# Nova's look (data/hypr/look.lua): borders, rounding and blur, with
+# Hyprland's own precomputed blur for tiles (new_optimizations); no pointer
+# over what is measured. The close slowed to two seconds, in a straight
+# line; a tile's neighbour grows into its place in a tenth of a second.
+# Hyprland's nested window stays 1280x720 (labwc gives it no size); the
+# floating window is 60% of the display, whatever the scale.
+read -r float_w float_h < <(awk "BEGIN { printf \"%d %d\n\", 1280 / $scale * 0.6, 720 / $scale * 0.6 }")
 cat >"$work/home/.config/hypr/hyprland.lua" <<EOF
 hl.monitor({ output = "", mode = "1280x720", position = "0x0", scale = $scale })
 hl.config({
   general = { border_size = 2, gaps_in = 5, gaps_out = 10 },
-  decoration = { rounding = 8, shadow = { enabled = false }, blur = { enabled = true, size = 8, passes = 3 } },
+  decoration = { rounding = 8, shadow = { enabled = false }, blur = { enabled = true, size = 8, passes = 3, new_optimizations = true, xray = false } },
+  cursor = { invisible = true },
   xwayland = { enabled = false },
   ecosystem = { no_update_news = true, no_donation_nag = true },
-  misc = { disable_hyprland_logo = true, disable_splash_rendering = true },
+  misc = { disable_hyprland_logo = true, disable_splash_rendering = true, background_color = "rgb(00ff00)" },
 })
 hl.animation({ leaf = "windowsIn", enabled = true, speed = 1, bezier = "linear", style = "popin 87%" })
 hl.animation({ leaf = "fadeIn", enabled = true, speed = 1, bezier = "linear" })
+hl.animation({ leaf = "windowsMove", enabled = true, speed = 1, bezier = "linear" })
 hl.animation({ leaf = "windowsOut", enabled = true, speed = 20, bezier = "linear", style = "popin 87%" })
 hl.animation({ leaf = "fadeOut", enabled = true, speed = 20, bezier = "linear" })
-hl.window_rule({ match = { class = "^close-check\$" }, float = true, center = true, size = { 500, 280 } })
+hl.window_rule({ match = { class = "^close-check-float\$" }, float = true, center = true, size = { $float_w, $float_h } })
 EOF
 
 scene() {
   set -euo pipefail
-  labwc='' hyprland_pid='' pattern='' closing=''
-  trap 'kill ${closing:-} ${pattern:-} ${hyprland_pid:-} 2>/dev/null; sleep 0.5; kill ${labwc:-} 2>/dev/null; wait 2>/dev/null' EXIT
+  labwc='' hyprland_pid='' pattern='' blue='' closing=''
+  # shellcheck disable=SC2329 # run by the traps
+  stop() { kill ${closing:-} ${pattern:-} ${blue:-} ${hyprland_pid:-} 2>/dev/null; sleep 0.5; kill ${labwc:-} 2>/dev/null; wait 2>/dev/null; }
+  trap stop EXIT
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
   WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 labwc >"$OUT/labwc.log" 2>&1 &
   labwc=$!
   local outer='' inner='' lock='' i
@@ -151,88 +177,140 @@ scene() {
   export HYPRLAND_INSTANCE_SIGNATURE WAYLAND_DISPLAY=$inner
 
   windows() { hyprctl clients -j | jq length; }
-  wait_windows() { for ((i = 0; i < 100; i++)); do (($(windows) == $1)) && return; sleep 0.1; done; echo "no window $1" >&2; return 1; }
+  wait_windows() { for ((i = 0; i < 200; i++)); do (($(windows) == $1)) && return; sleep 0.05; done; echo "no window $1" >&2; return 1; }
   shot() { WAYLAND_DISPLAY=$outer grim -t ppm "$OUT/$1.ppm"; }
+  # close <class> <name> <windows left>: as SUPER + W closes it; pictured
+  # one second after it went, halfway through its close, and once closed.
+  close() {
+    local address
+    hyprctl clients -j | jq -c ".[] | select(.class == \"$1\") | {at, size}" >"$OUT/$2.geometry"
+    shot "$2-open"
+    address=$(hyprctl clients -j | jq -r ".[] | select(.class == \"$1\") | .address")
+    hyprctl dispatch "hl.dsp.window.close({ window = \"address:$address\" })" >/dev/null
+    wait_windows "$3"
+    sleep 1
+    shot "$2-closing"
+    wait "$closing" 2>/dev/null || true
+    closing=''
+    sleep 2
+    shot "$2-closed"
+  }
 
   sleep 1
   hyprctl dismissnotify >/dev/null
   hyprctl configerrors >"$OUT/configerrors"
-  # Behind: a tiled terminal, opaque, all of it a checkerboard of characters.
+  hyprctl monitors -j | jq '.[0].scale' >"$OUT/scale"
+
+  # Floating, over a tiled terminal, opaque, all of it a checkerboard of
+  # characters.
   # shellcheck disable=SC2016 # expanded by the terminal's own shell
   foot --app-id pattern -o colors-dark.alpha=1.0 -o colors-dark.background=000000 sh -c '
     line="" ; for i in $(seq 80); do line="$line█ "; done
     for i in $(seq 30); do printf "%s\n %s\n" "$line" "$line"; done; exec sleep 600' 2>"$OUT/pattern.log" &
   pattern=$!
   wait_windows 1
-  foot --app-id close-check sh -c 'exec sleep 600' 2>"$OUT/closing.log" &
+  foot --app-id close-check-float sh -c 'exec sleep 600' 2>"$OUT/float.log" &
   closing=$!
   wait_windows 2
   sleep 1.5
-  hyprctl clients -j | jq -c '.[] | select(.class == "close-check") | {at, size}' >"$OUT/geometry"
-  shot open
-  local address
-  address=$(hyprctl clients -j | jq -r '.[] | select(.class == "close-check") | .address')
-  hyprctl dispatch "hl.dsp.window.close({ window = \"address:$address\" })" >/dev/null
+  close close-check-float float 1
+  kill "$pattern"
+  wait "$pattern" 2>/dev/null || true
+  pattern=''
+  wait_windows 0
   sleep 1
-  shot closing
-  wait "$closing" 2>/dev/null || true
-  closing=''
-  sleep 2
-  shot closed
+
+  # Tiled, beside an opaque blue terminal that grows into its place.
+  foot --app-id blue -o colors-dark.alpha=1.0 -o colors-dark.background=0000ff sh -c 'exec sleep 600' 2>"$OUT/blue.log" &
+  blue=$!
+  wait_windows 1
+  foot --app-id close-check-tile sh -c 'exec sleep 600' 2>"$OUT/tile.log" &
+  closing=$!
+  wait_windows 2
+  sleep 1.5
+  close close-check-tile tile 1
 }
 
 renderer=()
 for name in WLR_RENDERER WLR_RENDER_DRM_DEVICE LD_LIBRARY_PATH __EGL_VENDOR_LIBRARY_FILENAMES; do
   [[ -z ${!name:-} ]] || renderer+=("$name=${!name}")
 done
-env -i HOME="$work/home" XDG_RUNTIME_DIR="$work/r" LANG=C.UTF-8 PATH="$work/bin:$PATH" \
+# A crash of the nested Hyprland leaves no core for the computer's crash
+# report (a limit of one byte is no core, even to systemd-coredump).
+prlimit --core=1:1 env -i HOME="$work/home" XDG_RUNTIME_DIR="$work/r" LANG=C.UTF-8 PATH="$work/bin:$PATH" \
   GIO_USE_VFS=local GSETTINGS_BACKEND=memory "${renderer[@]}" OUT="$work/out" HYPRLAND="$hyprland" \
   timeout 120 dbus-run-session --config-file="$work/bus.conf" -- bash -c "$(declare -f scene); scene"
 
 [[ ! -s $work/out/configerrors || $(tr -d '[:space:]' <"$work/out/configerrors") == "" ]] ||
   { echo "close-check: Hyprland did not take the configuration: $(cat "$work/out/configerrors")" >&2; exit 1; }
 
-# The middle half of the window as it was open (no shrink of the close
-# reaches it), and a strip of the checkerboard left of it, in the display's
-# pixels: how red they are (red over green) and how much of the
-# checkerboard shows (the spread of green).
+# Each window's middle half as it was open (no shrink of the close reaches
+# it), and a strip of the checkerboard left of the floating one, in the
+# display's pixels at the scale Hyprland took (the nearest to --scale that
+# gives whole logical pixels: 3.2 for 3).
 python3 - "$work/out" "$scale" <<'EOF'
 import json, statistics, sys
 
-out, scale = sys.argv[1], float(sys.argv[2])
+out, asked = sys.argv[1], float(sys.argv[2])
+scale = float(open(f"{out}/scale").read())
+if abs(scale - asked) > 0.001:
+    # Hyprland takes the nearest scale that gives whole logical pixels.
+    print(f"note  Hyprland took the scale {scale:g} for {asked:g}")
 
 
 def ppm(name):
-    with open(f"{out}/{name}.ppm", "rb") as f:
-        data = f.read()
-    parts = data.split(maxsplit=4)
-    w, h = int(parts[1]), int(parts[2])
-    return w, h, parts[4][-w * h * 3:]
+    # P6: four fields, each after whitespace or a # comment to the end of
+    # its line, then one whitespace, then the pixels.
+    data = open(f"{out}/{name}.ppm", "rb").read()
+    fields, i = [], 0
+    while len(fields) < 4:
+        while data[i : i + 1].isspace():
+            i += 1
+        if data[i : i + 1] == b"#":
+            while data[i : i + 1] not in (b"\n", b""):
+                i += 1
+            continue
+        j = i
+        while data[j : j + 1] and not data[j : j + 1].isspace():
+            j += 1
+        fields.append(data[i:j])
+        i = j
+    w, h = int(fields[1]), int(fields[2])
+    pixels = data[i + 1 : i + 1 + w * h * 3]
+    if fields[0] != b"P6" or fields[3] != b"255" or len(pixels) != w * h * 3:
+        sys.exit(f"close-check: {name}.ppm is not a whole 8-bit P6 picture")
+    return w, h, pixels
 
 
-geo = json.load(open(f"{out}/geometry"))
-x, y = geo["at"]
-cw, ch = geo["size"]
-inside = (x + cw / 4, y + ch / 4, x + 3 * cw / 4, y + 3 * ch / 4)
-outside = (15, y + ch / 4, max(x - 15, 25), y + 3 * ch / 4)
+def middle(name):
+    geo = json.load(open(f"{out}/{name}.geometry"))
+    (x, y), (cw, ch) = geo["at"], geo["size"]
+    return x, y, cw, ch, (x + cw / 4, y + ch / 4, x + 3 * cw / 4, y + 3 * ch / 4)
 
 
 def measure(name, box):
+    """The mean of red, of green and of red over green, and the spread of green."""
     w, h, px = ppm(name)
     x0, y0, x1, y1 = (int(v * scale) for v in box)
-    red, green = [], []
+    x0, x1 = max(x0, 0), min(x1, w)
+    y0, y1 = max(y0, 0), min(y1, h)
+    if x1 - x0 < 8 or y1 - y0 < 8:
+        sys.exit(f"close-check: nothing to measure in {name} at {box}")
+    red, green, redness = [], [], []
     for row in range(y0, y1, 2):
         for col in range(x0, x1, 2):
             o = (row * w + col) * 3
-            red.append(px[o] - px[o + 1])
+            red.append(px[o])
             green.append(px[o + 1])
-    return statistics.mean(red), statistics.pstdev(green)
+            redness.append(px[o] - px[o + 1])
+    return statistics.mean(red), statistics.mean(green), statistics.mean(redness), statistics.pstdev(green)
 
 
-red_open, spread_open = measure("open", inside)
-red_closing, spread_closing = measure("closing", inside)
-red_closed, spread_closed = measure("closed", inside)
-_, spread_behind = measure("open", outside)
+def num(v, places=2):
+    # Without the minus of a number that rounds to nothing.
+    text = f"{v:.{places}f}"
+    return text[1:] if text.startswith("-") and float(text) == 0 else text
+
 
 failed = False
 
@@ -243,19 +321,44 @@ def check(ok, text):
     failed |= not ok
 
 
-# Open: the terminal's red at its alpha, over a blur that leaves little of
-# the checkerboard (what it leaves, it leaves at any strength).
+# Floating. Open: the terminal's red at its alpha, over a blur that leaves
+# little of the checkerboard (what it leaves, it leaves at any strength).
+x, y, cw, ch, inside = middle("float")
+outside = (15, y + ch / 4, x - 15, y + 3 * ch / 4)
+if x - 15 < 35:
+    sys.exit(f"close-check: no room left of the floating window at scale {scale}")
+_, _, red_open, spread_open = measure("float-open", inside)
+_, _, red_closing, spread_closing = measure("float-closing", inside)
+_, _, red_closed, spread_closed = measure("float-closed", inside)
+_, _, _, spread_behind = measure("float-open", outside)
 alpha_open = red_open / 255
 left = spread_open / ((1 - alpha_open) * spread_behind) if alpha_open < 1 and spread_behind else 0
 # Closing: the picture's red at the fade's alpha times its own; what shows
-# of the checkerboard is what the picture and the blur under it leave.
+# of the checkerboard is what the picture and the blur under it leave. The
+# fade must be where its square root is clearly another number (by 0.13 or
+# more), so that the blur's strength tells the two apart.
 alpha = red_closing / 255
 fade = alpha / alpha_open if alpha_open else 0
 shows = spread_closing / spread_behind if spread_behind else 0
 blur = (1 - shows / (1 - alpha)) / (1 - min(left, 0.9)) if alpha < 1 else 1
-check(alpha_open > 0.6 and spread_behind > 60, f"the terminal open: red {red_open:.0f}, checkerboard behind {spread_behind:.0f}")
-check(0.2 < fade < 0.8, f"its contents in its close: red {red_closing:.0f} halfway, {fade:.2f} of it open")
-check(blur < fade + 0.12, f"its blur as strong as its fade: {blur:.2f} at a fade of {fade:.2f} (the square root would be {fade ** 0.5:.2f})")
-check(abs(red_closed) < 10 and spread_closed > 0.8 * spread_behind, f"nothing of it once closed: red {red_closed:.0f}, checkerboard {spread_closed:.0f} of {spread_behind:.0f}")
+root = max(fade, 0) ** 0.5
+check(alpha_open > 0.6 and spread_behind > 60, f"floating, open: red {num(red_open, 0)}, checkerboard behind {num(spread_behind, 0)}")
+check(0.25 < fade < 0.7, f"floating, its contents in its close: red {num(red_closing, 0)} halfway, {num(fade)} of it open")
+check(abs(blur - fade) < 0.12 and abs(blur - fade) < abs(blur - root), f"floating, its blur as strong as its fade: {num(blur)} at a fade of {num(fade)} (its square root would be {num(root)})")
+check(abs(red_closed) < 10 and spread_closed > 0.8 * spread_behind, f"floating, nothing of it once closed: red {num(red_closed, 0)}, checkerboard {num(spread_closed, 0)} of {num(spread_behind, 0)}")
+
+# Tiled. Nothing behind has red, so the red is the terminal's alone; the
+# green is the wallpaper's, which an opaque blue window hides.
+_, _, _, _, inside = middle("tile")
+r_open, _, _, _ = measure("tile-open", inside)
+r_closing, g_closing, _, _ = measure("tile-closing", inside)
+r_closed, g_closed, _, _ = measure("tile-closed", inside)
+fade = r_closing / r_open if r_open else 0
+# A blur of the wallpaper alone, drawn as strong as the fade, under the
+# picture: 255 x fade x (1 - 0.85 x fade) of green, 74 at a fade of 0.5.
+check(r_open > 150, f"tiled, open: red {num(r_open, 0)}")
+check(0.25 < fade < 0.7, f"tiled, its contents in its close: red {num(r_closing, 0)} halfway, {num(fade)} of it open")
+check(g_closing < 20, f"tiled, the blue window behind it, not the wallpaper: green {num(g_closing, 0)} halfway (a blur of the wallpaper alone would be {num(255 * fade * (1 - 0.85 * fade), 0)})")
+check(r_closed < 10 and g_closed < 10, f"tiled, only the blue window once closed: red {num(r_closed, 0)}, green {num(g_closed, 0)}")
 sys.exit(1 if failed else 0)
 EOF
