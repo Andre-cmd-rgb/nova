@@ -100,10 +100,15 @@ SNAPPER_CONFIG=${NOVA_SNAPPER_CONFIG:-root}
 # kept without it are of an update whose packages may be half in (the power
 # went), which boot entries that check out say nothing about.
 BOOT_UNCHECKED=$REPOFILE.nova-boot-unchecked
-# Made as an update makes the copies of what was there before it, and gone
-# once its pacman transaction is all in: while it is there, the packages
-# pacman wrote down after it are what a try that stopped put in
-# (began_packages).
+# What was installed as an update began, kept beside the copies until it is
+# all in: a try that stops leaves it to the next, which puts in again every
+# package that is not as it was then (began_packages). A list, not a time: a
+# clock set back as the network comes up would hide what was put in after it.
+# A line a package, as pacman's own folder names it (name-version-release),
+# below "# key: value" lines: snapshot, the first try's snapshot, from before
+# the update; lists, the release whose package lists a try read whole (the
+# offline retry, lists_ready); foreign, a move back's packages that no
+# repository had before it (left_behind).
 BEGAN=$REPOFILE.nova-began
 # The room an update needs on / (check_space says why), in MiB.
 ROOT_NEED_MIB=4096
@@ -178,11 +183,80 @@ backup_config() {
   # Read by pacman_failed and main: this try's copies are of what was there
   # before an earlier one, which may have put part of its packages in.
   retrying=$kept
-  if (( kept )); then
-    warn "an earlier update did not finish; keeping the files from before it to go back to"
-  else
-    touch -- "$BEGAN"
+  (( ! kept )) || warn "an earlier update did not finish; keeping the files from before it to go back to"
+  keep_record "$kept"
+  # This try owns the update from here: should it stop too, --check-boot,
+  # which ends one whose packages are all in, must not end this one. A try
+  # whose own boot check fails sets it again (after_pacman).
+  rm -f -- "$BOOT_UNCHECKED"
+}
+
+# A "# key: value" line of the record (BEGAN), or nothing.
+record_value() { # key
+  [[ -r $BEGAN ]] || return 0
+  sed -n "s/^# $1: //p" -- "$BEGAN" | sed -n 1p
+}
+
+# Its package lines.
+record_packages() {
+  [[ -r $BEGAN ]] || return 0
+  grep -v '^#' -- "$BEGAN" || true
+}
+
+# The record written whole, beside it and renamed (write_file), the package
+# lines from stdin: one that is there is whole.
+record_write() { # snapshot lists foreign
+  {
+    [[ -z $1 ]] || printf '# snapshot: %s\n' "$1"
+    [[ -z $2 ]] || printf '# lists: %s\n' "$2"
+    [[ -z $3 ]] || printf '# foreign: %s\n' "$3"
+    cat
+  } | write_file "$BEGAN"
+}
+
+# One of its "# key: value" lines set, the rest as it was.
+record_set() { # key value
+  local snapshot lists foreign
+  snapshot=$(record_value snapshot) lists=$(record_value lists) foreign=$(record_value foreign)
+  case $1 in
+    snapshot) snapshot=$2 ;;
+    lists) lists=$2 ;;
+    foreign) foreign=$2 ;;
+  esac
+  record_packages | record_write "$snapshot" "$lists" "$foreign"
+}
+
+# The record of what was in before the update, made by its first try, with
+# the snapshot taken before it. A later try keeps the one there. One that
+# finds the copies with none (1.0.0-rc.15 kept none; nor did this before it
+# was a list) makes it from what it can tell. Copies with the boot check's
+# mark are of an update whose packages were all in: what is in now. Other
+# copies are of one that stopped: what is in at the version the package
+# lists from before it have (the copy), which is what nothing put in since.
+keep_record() { # 1 when this try found the copies
+  local -a before=()
+  [[ ! -e $BEGAN ]] || return 0
+  if (( ! $1 )) || [[ -e $BOOT_UNCHECKED ]]; then
+    installed_list | record_write "$( (( $1 )) || echo "${pre:-}")" '' ''
+    return 0
   fi
+  mapfile -t before < <(lists_before)
+  if (( ! ${#before[@]} )); then
+    warn "could not tell what the update that did not finish put in: its package lists from before it are gone"
+    installed_list | record_write '' '' ''
+    return 0
+  fi
+  LC_ALL=C comm -12 <(installed_list | LC_ALL=C sort -u) <(printf '%s\n' "${before[@]}") | record_write '' '' ''
+}
+
+# The packages of the package lists from before the update (the copy beside
+# the lists), as pacman's folders name them, sorted.
+lists_before() {
+  local db
+  for db in "$SYNC_DIR.nova-prev"/*.db; do
+    [[ -f $db ]] || continue
+    bsdtar -tf "$db" 2> /dev/null | sed -n 's|^\([^/]*\)/.*|\1|p' || true
+  done | LC_ALL=C sort -u
 }
 
 restore_config() {
@@ -653,12 +727,26 @@ installed_list() {
   done
 }
 
+# The snapshot of the system as it was before the update, said: the first
+# try's, which the record keeps. A try that found the update half done with
+# no record of one (1.0.0-rc.15's, or one without snapshots) has only its
+# own, of that half-done system.
+said_snapshot() {
+  local first
+  first=$(record_value snapshot)
+  if [[ -n $first ]]; then
+    echo "snapshot $first is the state before this update"
+  elif [[ -n ${pre:-} ]]; then
+    echo "snapshot $pre is the state before this try, which found part of the update in already; the one from before the update is older (snapper list)"
+  fi
+}
+
 # The pair of the snapshot taken before this try, for one that ended early.
 close_snapshot() { # why
   [[ -n $pre ]] || return 0
   snapshot "$label ($1)" --type post --pre-number "$pre" > /dev/null ||
     warn "could not close snapshot $pre"
-  warn "snapshot $pre is the state before this update"
+  warn "$(said_snapshot)"
 }
 
 # pacman failed. Before it changed a package (a download that failed, a
@@ -718,24 +806,20 @@ all_in() {
     stopped_partway
   fi
   in_transaction=0
-  rm -f -- "$BEGAN"
+  # Every package is in, its hooks run: from here a try has nothing of this
+  # one to put in again.
+  installed_list | record_write "$(record_value snapshot)" "$(record_value lists)" "$(record_value foreign)"
 }
 
 # What an earlier try at this update put in before it stopped (pacman
 # stopped partway, the power went, the end of the session killed it): the
-# packages pacman wrote down after that try began (BEGAN), whose hooks may
-# never have run. Named in this try's transaction, pacman installs them
-# again, and runs their hooks. Read before this try's keyrings go in, which
-# are its own.
+# packages that are not as the record (BEGAN) has them, whose hooks may never
+# have run. Named in this try's transaction, pacman installs them again, and
+# runs their hooks. Read before this try's keyrings go in, which are its own.
 began_packages() {
   [[ -e $BEGAN ]] || return 0
-  local desc dir
-  for desc in "$ROOT"/var/lib/pacman/local/*/desc; do
-    [[ -f $desc && $desc -nt $BEGAN ]] || continue
-    dir=${desc%/desc}
-    dir=${dir##*/}
-    printf '%s\n' "${dir%-*-*}"
-  done
+  LC_ALL=C comm -13 <(record_packages | LC_ALL=C sort -u) <(installed_list | LC_ALL=C sort -u) |
+    sed -E 's/-[^-]+-[^-]+$//' | LC_ALL=C sort -u
 }
 
 # Those of these packages the release's lists have: pacman refuses the whole
@@ -747,7 +831,7 @@ in_lists() { # package...
 
 # What to do about boot entries that do not check out, after the update or a
 # check of them.
-boot_advice() { # [snapshot number]
+boot_advice() { # [which snapshot is the way back, said (said_snapshot)]
   local esp=''
   esp=$(find_esp) || esp=/boot
   if esp_unmounted "$esp"; then
@@ -755,7 +839,7 @@ boot_advice() { # [snapshot number]
   else
     warn "Run sudo limine-update, then nova update --check-boot to look again."
   fi
-  [[ -z ${1:-} ]] || warn "Snapshot $1 is the state before this update."
+  [[ -z ${1:-} ]] || warn "${1^}."
 }
 
 # The checks the update ends with, on their own.
@@ -1099,7 +1183,7 @@ after_pacman() {
       verify_boot_entries && { say "Boot entries repaired"; finished; return "$apps"; }
     fi
     warn "the boot entries do NOT check out. Do not reboot yet."
-    boot_advice "$pre"
+    boot_advice "$(said_snapshot)"
     : > "$BOOT_UNCHECKED"
     return 3
   fi

@@ -128,7 +128,7 @@ check_boot_alone() { # fallback check's status
   mountpoint() { return 1; }
   ROOT='' run esp_unmounted /boot
   [ "$status" -eq 0 ]
-  ROOT='' run boot_advice 12
+  ROOT='' run boot_advice "snapshot 12 is the state before this update"
   [[ $output == *"Mount the boot partition (sudo mount /boot)"* ]]
   [[ $output == *"Snapshot 12 is the state before this update."* ]]
   mountpoint() { return 0; }
@@ -964,6 +964,100 @@ STUB
   run run_update
   [ "$status" -eq 0 ]
   grep -qx 'pacman -Su --noconfirm' "$SCRATCH/calls"
+}
+
+# What an update whose packages were all in, and whose boot entries did not
+# check out, leaves: the copies, and the mark that only the boot check held
+# it up.
+boot_unchecked() {
+  put "$MIRRORLIST.nova-prev" 'older mirror'
+  put "$REPOFILE.nova-prev" 'older repo'
+  : >"$REPOFILE.nova-boot-unchecked"
+}
+
+@test "a try that finds the copies without a record makes one, and the next puts in again what it put in" {
+  prepare_update
+  installed_old
+  boot_unchecked
+  pacman_puts_bash 1
+  run run_update
+  [ "$status" -eq 1 ]
+  [[ $output == *"pacman stopped with only part of v1.1.0 in"* ]]
+  grep -qx 'glibc-2.42-1' "$REPOFILE.nova-began"
+  grep -qx 'bash-5.3-1' "$REPOFILE.nova-began"
+  # A list, not a time: a clock set back as the network came up makes what
+  # the try put in look older than the try.
+  touch -d @1000000000 "$NOVA_ROOT"/var/lib/pacman/local/*/desc
+  rm "$SCRATCH/calls"
+  pacman_puts_bash 0
+  run run_update
+  [ "$status" -eq 0 ]
+  grep -qx 'pacman -Su --noconfirm bash' "$SCRATCH/calls"
+}
+
+# 1.0.0-rc.15 kept no record: what its try put in is what is not at the
+# version the package lists from before it have.
+@test "the copies 1.0.0-rc.15 left: what is not as the lists from before the update have it goes in again" {
+  prepare_update
+  installed_old
+  mv "$NOVA_ROOT/var/lib/pacman/local/bash-5.3-1" "$NOVA_ROOT/var/lib/pacman/local/bash-5.4-1"
+  put "$MIRRORLIST.nova-prev" 'older mirror'
+  put "$REPOFILE.nova-prev" 'older repo'
+  mkdir -p "$SCRATCH/db/bash-5.3-1" "$SCRATCH/db/glibc-2.42-1" "$SYNC_DIR.nova-prev"
+  : >"$SCRATCH/db/bash-5.3-1/desc"
+  : >"$SCRATCH/db/glibc-2.42-1/desc"
+  bsdtar -czf "$SYNC_DIR.nova-prev/core.db" -C "$SCRATCH/db" bash-5.3-1 glibc-2.42-1
+  pacman_puts_bash 0
+  run run_update
+  [ "$status" -eq 0 ]
+  grep -qx 'pacman -Su --noconfirm bash' "$SCRATCH/calls"
+  # Without those lists nothing can be told, and that is said.
+  rm -rf "$SYNC_DIR.nova-prev"
+  put "$MIRRORLIST.nova-prev" 'older mirror'
+  rm "$SCRATCH/calls"
+  run run_update
+  [ "$status" -eq 0 ]
+  [[ $output == *"could not tell what the update that did not finish put in"* ]]
+  grep -qx 'pacman -Su --noconfirm' "$SCRATCH/calls"
+}
+
+@test "from the boot check's state, a try that stops is not ended by --check-boot" {
+  prepare_update
+  installed_old
+  boot_unchecked
+  pacman_puts_bash 1
+  run run_update
+  [ "$status" -eq 1 ]
+  [ ! -e "$REPOFILE.nova-boot-unchecked" ]
+  printf '#!/bin/bash\nexit 0\n' >"$SCRATCH/lib/nova-boot-check"
+  chmod +x "$SCRATCH/lib/nova-boot-check"
+  run env PATH="$SCRATCH/bin:$PATH" "$SCRATCH/lib/nova-update-apply" --check-boot
+  [ "$status" -eq 0 ]
+  [[ $output != *"The update is finished"* ]]
+  [ "$(cat "$REPOFILE.nova-prev")" = 'older repo' ]
+}
+
+@test "a try at an unfinished update names the first try's snapshot as the way back, not its own" {
+  prepare_update
+  installed_old
+  # snapper's numbers, one more each time.
+  cat >"$SCRATCH/bin/snapper" <<'STUB'
+#!/bin/bash
+n=$(cat "$SCRATCH/snapno" 2>/dev/null || echo 6); n=$((n + 1)); echo "$n" >"$SCRATCH/snapno"; echo "$n"
+STUB
+  pacman_puts_bash 1
+  run run_update
+  [ "$status" -eq 1 ]
+  [[ $output == *"snapshot 7 is the state before this update"* ]]
+  printf '#!/bin/bash\necho "pacman $*" >>"$SCRATCH/calls"\nexit 1\n' >"$SCRATCH/bin/pacman"
+  run run_update
+  [ "$status" -eq 1 ]
+  [[ $output == *"snapshot 7 is the state before this update"* ]]
+  [[ $output != *"snapshot 9 is"* ]]
+  # One without a record of it (1.0.0-rc.15's) has only its own, and says so.
+  rm "$REPOFILE.nova-began"
+  run run_update
+  [[ $output == *"snapshot 11 is the state before this try, which found part of the update in already"* ]]
 }
 
 @test "boot verification must finish before recovery copies are dropped" {
