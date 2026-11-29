@@ -1,7 +1,8 @@
 #!/bin/bash
+
 # nova:summary=Update Nova to the newest release, and the apps outside it: Chrome, VS Code and Flathub's
 # nova:args=[--version <tag>] [--check] [--dry-run] [--yes] | --check-boot | --candidates [on|off] | --status <file> [--apps-only | --apps-install]
-#
+
 # Moves this system to a Nova release: the Arch packages are taken from the Arch Linux
 # Archive snapshot the release was tested against, the nova packages from the release's
 # own signed repository, with a snapper snapshot before and after. Then it brings
@@ -84,6 +85,16 @@ die() {
   exit 1
 }
 warn() { printf 'nova update: %s\n' "$*" >&2; }
+
+# Its help: how it is run, from its nova:args line, and the comment under
+# its nova: lines.
+help() {
+  awk -v name="${BASH_SOURCE[0]##*/}" '
+    sub(/^# nova:args=/, "") { print "Usage: " name " " $0 "\n" }
+    /^# nova:/ { block = 1; next }
+    block && /^#/ { on = 1; sub(/^# ?/, ""); print; next }
+    on { exit }' "${BASH_SOURCE[0]}"
+}
 
 # v1.0.0-beta.1 -> 1.0.0beta.1, the form the nova package's pkgver takes
 tag_pkgver() {
@@ -336,7 +347,7 @@ main() {
       --apps-install)    apps_install=1; shift ;;
       --only)            only_app=${2:?--only needs an app}; apps_flags+=(--only "$only_app"); shift 2 ;;
       --approve)         apps_flags+=(--approve "${2:?--approve needs app=commit}"); shift 2 ;;
-      -h|--help)         sed -n '2,/^set /p' "${BASH_SOURCE[0]}" | sed '$d; s/^# \{0,1\}//' | sed '1,3d'; exit 0 ;;
+      -h|--help)         help; exit 0 ;;
       *) die "unknown argument: $1 (try --help)" ;;
     esac
   done

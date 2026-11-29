@@ -2,8 +2,7 @@
 
 # nova:summary=Show or set how long the computer waits, unused, before the screensaver starts
 # nova:args=[minutes|never]
-# nova:examples=nova idle screensaver | nova idle screensaver 5 | nova idle screensaver never
-#
+
 # idle.screensaver in ~/.config/nova/shell.json, in seconds; the shell picks it
 # up live. Caffeine (nova caffeine) pauses it without changing it, and
 # `nova screensaver` shows it now.

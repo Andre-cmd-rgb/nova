@@ -2,7 +2,7 @@
 
 # nova:summary=Make a Nova installer stick, or put Nova itself on one to carry around
 # nova:args=[--iso <file>] [--dry-run]
-#
+
 # nova-usb: make a Nova installer stick, or put Nova itself on the stick, to
 # start any PC from.
 #

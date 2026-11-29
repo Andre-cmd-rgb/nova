@@ -2,8 +2,7 @@
 
 # nova:summary=Caffeine: the screen stays on, and a closed lid only turns it off
 # nova:args=[on [why]|off|toggle|status]
-# nova:examples=nova caffeine | nova caffeine on "Rendering" | nova caffeine off
-#
+
 # On, the computer stops minding that nobody is at it: no screensaver, no idle
 # lock, and on a laptop, closing the lid turns the panel off and nothing else.
 # It does not sleep, lock or drop the network. Choosing Lock or Suspend still

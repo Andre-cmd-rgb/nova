@@ -2,7 +2,7 @@
 
 # nova:summary=Move the running session's services onto the release just installed
 # nova:hidden=true
-#
+
 # Run by nova update once a release is in. pacman's hook reloads the user
 # managers, which then know the new release's units; but what the release
 # took away goes on running, and what it brought starts only at the next

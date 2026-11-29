@@ -2,7 +2,7 @@
 
 # nova:summary=Print this computer's Nova hardware profile, if it has one
 # nova:hidden=true
-#
+
 # Matches the computer's DMI fields (/sys/class/dmi/id) against the models list
 # in /usr/share/nova/hardware, whose header says how a line reads;
 # data/hypr/hardware.lua reads it the same way. Exits 1, printing nothing, on

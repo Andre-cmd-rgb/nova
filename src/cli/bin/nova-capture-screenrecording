@@ -2,8 +2,7 @@
 
 # nova:summary=Start or stop screen recording
 # nova:args=[--fullscreen] [--with-desktop-audio] [--with-microphone-audio] [--resolution=<size>] [--stop-recording]
-# nova:aliases=screenrecord
-#
+
 # Env: NOVA_SCREENRECORD_USE_PORTAL=true records what the desktop portal
 # offers (gpu-screen-recorder's portal backend) instead of a region picked
 # here: for HDR, a monitor on an external GPU, or a window. It is not the

@@ -1,7 +1,8 @@
 #!/bin/bash
-# nova:hidden=true
+
 # nova:summary=Refuse to install linux-nova on a CPU without x86-64-v3
-#
+# nova:hidden=true
+
 # Run by a pacman PreTransaction hook (00-nova-cpu-check.hook) whenever linux-nova is
 # installed or upgraded. The kernel is built for the x86-64-v3 baseline and dies on its
 # first AVX2 instruction on anything older, so the transaction is aborted instead.

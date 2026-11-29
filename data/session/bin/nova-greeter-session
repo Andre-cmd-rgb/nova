@@ -3,7 +3,7 @@
 # nova:summary=Run the login greeter: Quickshell on a minimal Hyprland
 # nova:args=[--client]
 # nova:hidden=true
-#
+
 # greetd's default_session runs this as the unprivileged `greeter` user after
 # every session but the boot autologin. It starts Hyprland with the greeter
 # config, whose start hook runs `nova-greeter-session --client`: the client runs

@@ -3,7 +3,7 @@
 # nova:summary=Push the current theme to Hyprland, GTK, terminals, editors and the greeter
 # nova:args=[app...]
 # nova:hidden=true
-#
+
 # Run by `nova-theme set` after the swap, and at session start; `nova-theme bg
 # set` runs just the greeter. Each app is one function; they run in parallel and
 # none of them needs root. An app that is not installed or not running is

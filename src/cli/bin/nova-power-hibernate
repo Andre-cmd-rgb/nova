@@ -2,7 +2,7 @@
 
 # nova:summary=Choose how long the computer sleeps on battery before it hibernates, or never
 # nova:args=[<hours>h | never]
-#
+
 # Asleep on battery, the computer saves what is open to disk and turns off
 # after a while (2h unless you choose), so a weekend in a bag does not drain
 # it; the power button brings it all back. Plugged in it never hibernates.

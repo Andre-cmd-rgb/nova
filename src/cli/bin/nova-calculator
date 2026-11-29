@@ -2,7 +2,7 @@
 
 # nova:summary=Open the Calculator
 # nova:args=[expression]
-#
+
 # The calculator is a shell window (shell/plugins/calculator) that works sums
 # and conversions out with qalc, as the menu's search does. An expression,
 # such as 2*(3+4) or 5 km in miles, is put in its display, worked out.

@@ -2,7 +2,7 @@
 
 # nova:summary=Turn Bluetooth LE on or off: off keeps to classic Bluetooth, for headphones that stutter
 # nova:args=[on|off] [--json]
-#
+
 # Off is classic Bluetooth only. On some controllers, the P1's AX210 among
 # them, LE connection attempts break classic audio, and headphones stutter or
 # drop; classic alone plays them smoothly, with their best codec still (aptX,

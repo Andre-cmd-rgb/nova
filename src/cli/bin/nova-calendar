@@ -2,7 +2,7 @@
 
 # nova:summary=Open the Calendar
 # nova:args=[day|week|month] [day]
-#
+
 # The calendar is a shell window (shell/plugins/calendar) on the events and
 # tasks of the calendar on this computer, ~/.local/share/nova/calendar/
 # calendar.ics, and of the accounts' calendars beside it. The day is

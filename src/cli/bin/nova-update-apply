@@ -1,9 +1,10 @@
 #!/bin/bash
-# nova:hidden=true
+
 # nova:summary=Apply a Nova release as root (run by nova update through pkexec)
 # nova:args=--tag <tag> --version <v> --arch-date <YYYY/MM/DD> --nova-repo <url> [--battery-empty <percent>] [--package <file>]... | --packages-only --package <file>... | --repair [--package <file>]... | --repairs | --check-power [--battery-empty <percent>] | --check-boot | --login-command
+# nova:hidden=true
 # nova:after-pacman=1
-#
+
 # The privileged half of `nova update`. One pkexec call runs all of it, so there is a
 # single authentication prompt and nothing privileged is left to the unprivileged side.
 #

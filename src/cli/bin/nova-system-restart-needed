@@ -2,7 +2,7 @@
 
 # nova:summary=Say why this computer has to restart to run what is installed, if it has to
 # nova:hidden=true
-#
+
 # Prints the reason, a line, and exits 0 when it has to; exits 1, printing
 # nothing, when what runs is what is installed; 2 when it cannot tell (no
 # kernel release to read). The one answer to the question: nova update says

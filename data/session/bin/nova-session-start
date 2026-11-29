@@ -2,7 +2,7 @@
 
 # nova:summary=Start the desktop session: what greetd runs at the boot autologin and after the greeter
 # nova:hidden=true
-#
+
 # uwsm keeps the session's stdout and stderr, the console greetd hands it, as
 # a second copy of what it says, and writes every line to the journal as well
 # (journalctl -t uwsm). Nova's console shows nothing between the firmware

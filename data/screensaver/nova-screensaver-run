@@ -1,8 +1,8 @@
 #!/bin/bash
 
-# nova:hidden=true
 # nova:summary=The screensaver inside one of its terminals (nova screensaver opens them)
-#
+# nova:hidden=true
+
 # nova-screensaver-effect plays the text, one effect after another, in the
 # theme's colors, until a key comes or the window loses focus to anything that
 # is not another screensaver; then every screensaver window closes, not only

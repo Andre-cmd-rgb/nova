@@ -2,7 +2,7 @@
 
 # nova:summary=Bring the starting files Nova gave this account, where nobody changed them, to this release's
 # nova:hidden=true
-#
+
 # Run by nova-session-settle, which every nova update since 1.0.0-rc.13 runs
 # as the user once a release is in. An account's starting files come from
 # Nova's skel when the account is made (useradd -k), and are the user's from

@@ -3,7 +3,7 @@
 # nova:summary=Print the desktop entry ID of the default web browser
 # nova:args=[--file]
 # nova:hidden=true
-#
+
 # --file prints the entry's file instead: the first of that ID in the data
 # directories, the one the browser is launched from.
 

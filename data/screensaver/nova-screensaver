@@ -2,8 +2,7 @@
 
 # nova:summary=Show the screensaver now; any key ends it
 # nova:args=[stop]
-# nova:examples=nova screensaver | nova screensaver stop
-#
+
 # A terminal on each display plays the wordmark through Nova's text effects
 # (src/screensaver), in the theme's colors. The text is
 # ~/.config/nova/screensaver.txt when there is one. A key, the window losing

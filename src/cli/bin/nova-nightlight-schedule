@@ -2,8 +2,7 @@
 
 # nova:summary=Show or set when the night light comes on and goes off by itself
 # nova:args=[off | sunset | hours | <from> <to> | from <time> | to <time>]
-# nova:examples=nova nightlight schedule | nova nightlight schedule sunset | nova nightlight schedule 22:00 07:00 | nova nightlight schedule to 06:30
-#
+
 # nightlight in ~/.config/nova/shell.json, which the shell's night light
 # follows: from sunset to sunrise, by the sun where the weather's place is,
 # else where the time zone is; or at set hours every day, on the clock.

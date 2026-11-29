@@ -2,7 +2,7 @@
 
 # nova:summary=Print the place the night light's sunset and sunrise are for
 # nova:hidden=true
-#
+
 # The weather's place where it has coordinates (nova weather location), else
 # the place the time zone is named for, from the time zone tables:
 # {"latitude": 41.9, "longitude": 12.4833, "name": "Rome"}. Nothing, and a

@@ -1,9 +1,9 @@
 #!/bin/bash
 
 # nova:summary=Run a decoder on one file in a sandbox: no network, nothing of yours but that file
-# nova:hidden=true
 # nova:args=<file> <folder> <command> [<argument>...]
-#
+# nova:hidden=true
+
 # A picture of a file from outside (a download, a stick, a screenshot from an
 # app maker's server) is made by a decoder: ffmpeg, poppler, libvips. A
 # crafted file that reaches a bug in one runs its own code as you, with your

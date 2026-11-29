@@ -2,7 +2,7 @@
 
 # nova:summary=Let .local names (printers, scanners) resolve through Avahi
 # nova:hidden=true
-#
+
 # A printer found on the network is reached by its .local name, which only
 # Avahi answers, through nss-mdns's mdns_minimal in /etc/nsswitch.conf's hosts
 # line. That file is the filesystem package's, so Nova cannot ship it; pacman

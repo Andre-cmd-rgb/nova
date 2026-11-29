@@ -2,7 +2,7 @@
 
 # nova:summary=How deep this computer's last sleep went
 # nova:hidden=true
-#
+
 # One line, or nothing and exit 1 when there is nothing to say:
 #
 #   deep <us>   the last sleep reached the processor's deep sleep, for that

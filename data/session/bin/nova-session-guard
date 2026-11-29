@@ -2,7 +2,7 @@
 
 # nova:summary=End a session nobody authenticated if its lock never engages
 # nova:hidden=true
-#
+
 # Run once per session by nova-session-guard.service. greetd marks each session
 # it starts: NOVA_LOGIN=password once the greeter has checked a password,
 # NOVA_LOGIN=autologin for the boot session. A password login counts as the

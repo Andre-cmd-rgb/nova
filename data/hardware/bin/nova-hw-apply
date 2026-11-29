@@ -3,7 +3,7 @@
 # nova:summary=Install this computer's hardware profile files under /etc
 # nova:args=[--remove]
 # nova:hidden=true
-#
+
 # Run by a pacman hook whenever the nova package is installed or upgraded, and
 # with --remove when it is removed. A profile's etc/ tree is copied into /etc,
 # and anything an earlier release installed that this one no longer ships is

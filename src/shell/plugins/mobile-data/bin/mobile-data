@@ -1,6 +1,7 @@
 #!/bin/bash
+
 # nova:summary=Mobile data: the modem's connection, signal, usage and texts
-#
+
 # mobile-data — mobile broadband control and status behind Nova's mobile data
 # bar widget (nova.mobile-data), run as `nova mobile-data <command>`.
 #

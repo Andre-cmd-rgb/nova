@@ -1,7 +1,8 @@
 #!/bin/bash
+
 # nova:summary=Install an app, as the App Center does; alone, VS Code, and Chrome's updates
 # nova:args=<app> [--from nova|arch|flathub] | [--update | --check] [--noconfirm] [--build <folder>] | --review <app>
-#
+
 # With an app (its ID, package or name, as nova apps search shows them), it
 # installs that app, as the App Center would: nova-apps-job.
 #

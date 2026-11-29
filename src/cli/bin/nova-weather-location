@@ -1,7 +1,7 @@
 #!/bin/bash
 
 # nova:summary=Show or set the place the weather is for
-#
+
 #   nova-weather-location                       the place: the one set, else
 #                                               the town wttr.in places this
 #                                               computer's address in

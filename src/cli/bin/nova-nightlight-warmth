@@ -2,8 +2,7 @@
 
 # nova:summary=Show or set how warm the night light makes the screen
 # nova:args=[kelvin]
-# nova:examples=nova nightlight warmth | nova nightlight warmth 3400
-#
+
 # nightlight.temperature in ~/.config/nova/shell.json, from 2500 K, the
 # warmest, to 5500 K; 4000 K unless set. A night light on takes it at once.
 

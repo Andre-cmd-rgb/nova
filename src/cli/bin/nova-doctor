@@ -1,7 +1,8 @@
 #!/bin/bash
+
 # nova:summary=Look this computer over for problems, and say how to fix each
 # nova:args=[--json | --bundle [path]]
-#
+
 # Read-only. Run as yourself it checks the system and your session; under sudo
 # it checks the system and the boot menu's fallback entry, which lives on the
 # EFI partition only root can read. Either way it looks this computer's parts

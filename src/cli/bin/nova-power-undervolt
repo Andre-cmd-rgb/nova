@@ -2,7 +2,7 @@
 
 # nova:summary=Lower the CPU's voltage by an offset you have tested, or show it
 # nova:args=[status [--json] | set <mV> [<cache mV>] | on | off | compare <core mV> <cache mV> [--all]]
-#
+
 # An undervolt makes an Intel CPU run cooler and draw less for the same work,
 # where its firmware lets an offset through (a ThinkPad's only once its
 # hidden Overclocking Lock is off). An AMD CPU has no such mailbox, and this

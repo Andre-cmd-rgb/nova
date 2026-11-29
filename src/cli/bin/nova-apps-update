@@ -1,7 +1,8 @@
 #!/bin/bash
+
 # nova:summary=Update the apps outside Nova's release: Chrome and VS Code, and Flathub's
 # nova:args=[--noconfirm]
-#
+
 # The installed ones only: Chrome and VS Code built anew from their makers'
 # newest releases (nova-apps-install), then Flathub's apps and their
 # runtimes, in the user's installation and the system's. `nova update` does

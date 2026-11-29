@@ -2,7 +2,7 @@
 
 # nova:summary=Turn ModemManager on, once, on a computer with a cellular modem
 # nova:hidden=true
-#
+
 # Mobile data goes through ModemManager: without it NetworkManager sees no
 # modem at all. The installer adds the package on a computer with a modem on
 # PCIe, but Arch enables no service a package brings, so it never ran. This

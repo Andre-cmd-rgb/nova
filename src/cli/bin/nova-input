@@ -2,7 +2,7 @@
 
 # nova:summary=Keyboard and mouse: layouts, key repeat, pointer speed, scrolling and tapping
 # nova:args=[--json | layouts <layout[:variant]>... | switch <alts|alt-shift|ctrl-shift|none> | repeat <ms> <per-second> | speed <-1 to 1> | natural-scroll <mouse|touchpad> <on|off> | tap-to-click <on|off>]
-#
+
 # What Settings → Keyboard & Mouse changes, and how it is kept. A change is
 # ~/.local/state/nova/input.json, written out as Hyprland settings in
 # toggles/hypr/input-settings.lua, which loads after ~/.config/hypr/input.lua
@@ -34,7 +34,15 @@ die() {
   exit 1
 }
 
-usage() { sed -n '3,/^$/s/^# \{0,1\}//p' "$0"; }
+# Its help: how it is run, from its nova:args line, and the comment under
+# its nova: lines.
+help() {
+  awk -v name="${BASH_SOURCE[0]##*/}" '
+    sub(/^# nova:args=/, "") { print "Usage: " name " " $0 "\n" }
+    /^# nova:/ { block = 1; next }
+    block && /^#/ { on = 1; sub(/^# ?/, ""); print; next }
+    on { exit }' "${BASH_SOURCE[0]}"
+}
 
 # The keys that switch layouts, by the names Settings and this command use,
 # as xkb's options.
@@ -220,7 +228,7 @@ main() {
     speed) cmd_speed "${@:2}" ;;
     natural-scroll) cmd_natural_scroll "${@:2}" ;;
     tap-to-click) cmd_tap_to_click "${@:2}" ;;
-    -h | --help | help) usage ;;
+    -h | --help | help) help ;;
     *) die "no command '$1'; try nova input --help" ;;
   esac
 }

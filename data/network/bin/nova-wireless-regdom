@@ -2,7 +2,7 @@
 
 # nova:summary=Set the Wi-Fi rules of the country the time zone is in
 # nova:hidden=true
-#
+
 # Which Wi-Fi channels a radio may use, and at what power, is each country's
 # rule. Told no country, the kernel keeps to what every country allows, which
 # leaves out much of 5 GHz; Intel cards work their country out themselves,

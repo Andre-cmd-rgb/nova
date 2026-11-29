@@ -2,7 +2,7 @@
 
 # nova:summary=Show or set the power mode on battery; plugged in, it is always full power
 # nova:args=get | list [--active-state] | set <profile> | restore
-#
+
 # Talks to power-profiles-daemon over D-Bus. Plugged in there is no battery to
 # spare, so it is always performance, and there is nothing to choose (list
 # offers nothing). On battery it is the battery first: every unplug, and every

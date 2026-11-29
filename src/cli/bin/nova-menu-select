@@ -1,7 +1,6 @@
 #!/bin/bash
 
 # nova:summary=Pick one option from a menu
-# nova:name=select
 # nova:args=prompt [option...] [-- menu args...]
 
 # An option is a label, or "<glyph><TAB><label>" for one with an icon, or

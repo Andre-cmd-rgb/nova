@@ -2,7 +2,7 @@
 
 # nova:summary=Displays: resolution, refresh rate, scale, rotation and arrangement
 # nova:args=[list [--json] | set <display> <setting> <value> | keep | revert | reset <display>]
-#
+
 # What Settings → Displays changes, and how it is kept. A change applies at
 # once and is written down only when it is kept (`keep`, the page's Keep
 # button); otherwise it goes back by itself after 15 s, so a mode the display
@@ -33,7 +33,15 @@ die() {
   exit 1
 }
 
-usage() { sed -n '3,/^$/s/^# \{0,1\}//p' "$0"; }
+# Its help: how it is run, from its nova:args line, and the comment under
+# its nova: lines.
+help() {
+  awk -v name="${BASH_SOURCE[0]##*/}" '
+    sub(/^# nova:args=/, "") { print "Usage: " name " " $0 "\n" }
+    /^# nova:/ { block = 1; next }
+    block && /^#/ { on = 1; sub(/^# ?/, ""); print; next }
+    on { exit }' "${BASH_SOURCE[0]}"
+}
 
 # The jq both the list and the rules are made with.
 #
@@ -310,7 +318,7 @@ main() {
     revert) cmd_revert "${@:2}" ;;
     reset) cmd_reset "${@:2}" ;;
     remember) cmd_remember "${@:2}" ;;
-    -h | --help | help) usage ;;
+    -h | --help | help) help ;;
     *) die "no command '$1'; try nova monitor --help" ;;
   esac
 }

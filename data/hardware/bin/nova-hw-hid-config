@@ -2,7 +2,7 @@
 
 # nova:summary=Say whether a HID device's raw node is only its settings channel
 # nova:hidden=true
-#
+
 # Usage: nova-hw-hid-config <sysfs directory of a hidraw node>
 #
 # Run by udev (70-nova-hid-config.rules) for every /dev/hidraw* node. It

@@ -2,7 +2,6 @@
 
 # nova:summary=Take a screenshot
 # nova:args=[smart|region|windows|fullscreen] [slurp|copy|save] [--editor=<name>]
-# nova:aliases=screenshot
 
 # What is taken is picked by nova-capture-region, smart unless another mode
 # is named. slurp, the default, saves it to Pictures, puts it on the

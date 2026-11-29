@@ -3,7 +3,7 @@
 # nova:summary=pgrep for this session: the user's processes started with this home and runtime folder
 # nova:args=[--signal SIG] pgrep-options... pattern
 # nova:hidden=true
-#
+
 # Nova reaches running apps by name: the theme recolours the terminals and
 # signals btop, the shell ends the clipboard watchers a shell before it left,
 # a key stops the recording. A name is not a session, though: a second session

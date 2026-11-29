@@ -1,8 +1,9 @@
 #!/bin/bash
-# nova:hidden=true
+
 # nova:summary=What the memory in use is made of, line by line, as the kernel counts it
 # nova:args=[--total|--programs]
-#
+# nova:hidden=true
+
 # "In use" is MemTotal less MemAvailable, the number free, btop, fastfetch
 # and Nova's Memory readout show. The kernel works MemAvailable out
 # (si_mem_available, mm/show_mem.c) as

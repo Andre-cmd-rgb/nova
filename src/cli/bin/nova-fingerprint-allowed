@@ -2,7 +2,7 @@
 
 # nova:summary=Returns true when a finger may answer sudo's or polkit's prompt: the lid is open and no session is locked
 # nova:hidden=true
-#
+
 # PAM runs this as root (pam_exec), on the line before pam_fprintd in the
 # stacks of sudo and polkit (/etc/pam.d/nova-sudo, /etc/pam.d/polkit-1). A no
 # skips the reader, and the prompt takes the password alone.

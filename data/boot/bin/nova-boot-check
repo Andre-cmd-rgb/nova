@@ -1,8 +1,9 @@
 #!/bin/bash
+
 # nova:summary=Verify the Limine fallback entry before and after kernel changes
 # nova:args=<pre|post|status>
 # nova:hidden=true
-#
+
 # Called by the pacman hooks 00-nova-boot-check-pre and 95-nova-boot-check-post.
 #   pre     aborts the transaction (exit 1) when a fallback is missing, so a kernel
 #           update never starts from a system without a way back

@@ -2,7 +2,7 @@
 
 # nova:summary=Fixes for this one computer's faults, kept across reinstalls
 # nova:args=[show <name> | add <folder|zip>... | remove <name>... | export [<zip>] | apply | ram test | ram <address>...]
-#
+
 # A patch fixes one computer, not a model: memory with a bad spot, a Bluetooth
 # chip that needs a quirk, a start that needs a kernel option. A model's fixes
 # are its hardware profile, for every computer of that model. Each patch is a

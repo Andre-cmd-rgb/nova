@@ -1,6 +1,7 @@
 #!/bin/bash
+
 # nova:summary=Screen Time: where your time on this computer goes, per app
-#
+
 # screentime — the history behind Nova's Screen Time (nova.screentime), run as
 # `nova screentime <command>`. Off until turned on: nothing is recorded while
 # ~/.config/nova/shell.json does not name the plugin. Its bar widget

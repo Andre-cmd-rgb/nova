@@ -1,7 +1,8 @@
 #!/bin/bash
+
 # nova:summary=Dictation: hold Super+D, speak, and the words are pasted where the cursor is
 # nova:args=[status|setup|remove|last|vocab|toggle|cancel]
-#
+
 # dictation — the user's side of Nova's dictation (nova.dictation), run as
 # `nova dictation <command>`: the speech model's download, the words of the
 # last dictation, and the paste. The shell owns the shortcut and the pill at

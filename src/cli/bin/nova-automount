@@ -3,7 +3,7 @@
 # nova:summary=Mount removable drives as they are plugged in, or hold them
 # nova:args=on|off
 # nova:hidden=true
-#
+
 # Run by the lock screen: on once somebody has unlocked, off while it is
 # locked. Mounting a drive has the kernel read whatever file system is on it,
 # so a drive plugged into a locked computer waits for an unlock.

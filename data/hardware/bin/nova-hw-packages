@@ -1,9 +1,9 @@
 #!/bin/bash
 
 # nova:summary=Print the packages this computer's hardware needs
-# nova:hidden=true
 # nova:args=[--graphics | --lib32 | --needed-by | --stray | --profile | --every] [--kernel <name>] [--portable]
-#
+# nova:hidden=true
+
 # The one place that says which packages a computer's hardware needs, from
 # its CPU and the display controllers and camera in sysfs (never lspci, which
 # wakes a sleeping GPU), and from its model's profile. One per line, each once.
@@ -84,6 +84,16 @@ usage() {
   exit 2
 }
 
+# Its help: how it is run, from its nova:args line, and the comment under
+# its nova: lines.
+help() {
+  awk -v name="${BASH_SOURCE[0]##*/}" '
+    sub(/^# nova:args=/, "") { print "Usage: " name " " $0 "\n" }
+    /^# nova:/ { block = 1; next }
+    block && /^#/ { on = 1; sub(/^# ?/, ""); print; next }
+    on { exit }' "${BASH_SOURCE[0]}"
+}
+
 mode=all kernel='' portable=0
 while (($#)); do
   case $1 in
@@ -98,7 +108,7 @@ while (($#)); do
       ;;
     --portable) portable=1 ;;
     -h | --help)
-      sed -n '6,/^$/s/^# \{0,1\}//p' "$0"
+      help
       exit 0
       ;;
     *) usage ;;

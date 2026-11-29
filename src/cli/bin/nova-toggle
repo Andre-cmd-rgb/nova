@@ -2,7 +2,7 @@
 
 # nova:summary=Toggle Nova features between enabled and disabled
 # nova:args=<flag-name> [toggle|on|off]
-#
+
 # A feature is on while its flag file exists; the shell watches the directory.
 
 set -euo pipefail

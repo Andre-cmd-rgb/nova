@@ -1,7 +1,8 @@
 #!/bin/bash
-# nova:hidden=true
+
 # nova:summary=Say in a notification when one of Nova's services has failed
-#
+# nova:hidden=true
+
 # nova doctor lists the services that failed when it is asked; this says so
 # unasked. nova-doctor-services.timer runs it a minute after login, which is
 # when what failed as the computer started shows, and every ten minutes after,

@@ -2,7 +2,7 @@
 
 # nova:summary=Show the welcome a new account sees after its first unlock
 # nova:args=[first | done]
-#
+
 # The welcome is a window of the shell's (shell/plugins/settings/Welcome.qml):
 # a page each for what the installer cannot set, since it runs before there is
 # a desktop. A new account comes with a marker, welcome-pending, from Nova's

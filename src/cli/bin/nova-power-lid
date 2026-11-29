@@ -2,7 +2,7 @@
 
 # nova:summary=Choose what closing the lid does while plugged in: sleep, or lock and keep running
 # nova:args=[sleep | lock]
-#
+
 # On battery a closed lid always sleeps: a laptop in a bag must not run on
 # until it is hot and flat. Plugged in it sleeps too, unless you choose lock:
 # the computer then keeps running behind the lock screen with the panel dark,

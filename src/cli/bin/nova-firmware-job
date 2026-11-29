@@ -1,5 +1,9 @@
 #!/bin/bash
+
+# nova:summary=Check for or install device firmware through fwupd, as a user service of its own (for Settings → Updates)
+# nova:args=check | install <device>... | status
 # nova:hidden=true
+
 # Firmware belongs to a user service so closing Settings cannot stop a flash.
 
 set -euo pipefail

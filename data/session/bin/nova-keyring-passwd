@@ -2,7 +2,7 @@
 
 # nova:summary=Have passwd change the login keyring's password too
 # nova:hidden=true
-#
+
 # passwd (Menu → Update → Password) runs its own PAM stack, /etc/pam.d/passwd,
 # which shadow owns and Nova cannot ship. Without pam_gnome_keyring there, the
 # account's password changes and the login keyring stays locked with the old

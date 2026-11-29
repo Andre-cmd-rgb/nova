@@ -1,8 +1,9 @@
 #!/bin/bash
-# nova:hidden=true
+
 # nova:summary=What Settings' Printers page and the session's printing notices ask CUPS
 # nova:args=list | detail <printer> | discover | drivers [make-and-model] | add <name> <uri> <driver> | remove <printer> | pause <printer> | resume <printer> | default <printer> | test-page <printer> | cancel <printer> <job> | option <printer> <media|sides|color> <value|default> | authenticate <printer> <job> | sign-in <printer> <job> | watch [user] | subscribe | admin
-#
+# nova:hidden=true
+
 # CUPS's own tools, one command each, and JSON on standard output for the
 # page to read (watch, for nova-sessiond, prints tab-separated lines: it
 # has no JSON to read). Nothing here is parsed by a shell or as JSON that a

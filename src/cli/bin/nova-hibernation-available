@@ -1,8 +1,9 @@
 #!/bin/bash
+
 # nova:summary=Check if hibernation is supported
-# nova:hidden=true
 # nova:args=[--supported]
-#
+# nova:hidden=true
+
 # logind's own answer: it checks the kernel, the swap space against the size of
 # memory in use, and where the image would go, which is everything
 # `systemctl hibernate` will check before refusing.

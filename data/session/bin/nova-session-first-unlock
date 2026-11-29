@@ -2,7 +2,7 @@
 
 # nova:summary=Record the first unlock of this boot and start what waits for it
 # nova:hidden=true
-#
+
 # Run by the lock screen after the first password unlock, and by
 # nova-session-guard after a password login. The password never comes here:
 # pam_gnome_keyring, in nova-lock-password and nova-greeter, has already

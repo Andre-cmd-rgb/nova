@@ -2,7 +2,7 @@
 
 # nova:summary=Print what the login shell's profile sets, for the whole session
 # nova:hidden=true
-#
+
 # uwsm makes the session's environment from /etc/profile and ~/.profile, and
 # bash skips ~/.profile when there is a ~/.bash_profile, as Nova's skel and
 # Arch's have: what a user or an installer put in ~/.bash_profile (a PATH,

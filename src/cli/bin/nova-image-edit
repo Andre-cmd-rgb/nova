@@ -3,7 +3,7 @@
 # nova:summary=Open an image to mark up and crop, saving over the same file
 # nova:args=<image> [editor]
 # nova:hidden=true
-#
+
 # What a screenshot's notification and a clipboard image open. satty, unless
 # an editor is named (nova-capture-screenshot --editor=, or
 # NOVA_SCREENSHOT_EDITOR), which then gets the path as its only argument.

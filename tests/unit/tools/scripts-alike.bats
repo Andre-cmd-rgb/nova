@@ -53,3 +53,73 @@ UNSAID=(
   done < <(scripts)
   [ "${#wrong[@]}" -eq 0 ] || { printf '%s\n' "${wrong[@]}"; false; }
 }
+
+# The helpers `nova` runs are the bash programs `make install` puts in
+# /usr/lib/nova/bin. Each names itself the one way `nova help` reads, at the
+# top: after its first line, a blank one, then its summary, then the words it
+# takes (nova:args), whether it stays out of the help (nova:hidden), and
+# nova-update-apply's mark for the release it comes with (nova:after-pacman),
+# in that order, and a blank line under them. A helper that prints its header
+# as its help (nova input --help) reads it so.
+HEAD_KEYS=(summary args hidden after-pacman)
+
+# Being reworked beside this check as it was written: they take the layout
+# once that work is in.
+HEAD_UNSAID=(
+  data/battery/nova-battery-limit
+  src/apps/bin/
+  src/cli/bin/nova-battery-info
+  src/cli/bin/nova-settings
+  src/shell/plugins/batterylife/bin/batterylife
+)
+
+# The tracked file the install copied to <path>, by its bytes.
+source_of() {
+  local sum
+  sum=$(sha1sum <"$1" | cut -d' ' -f1)
+  awk -v sum="$sum" '$1 == sum { print $2; exit }' "$BATS_FILE_TMPDIR/sums"
+}
+
+setup_file() {
+  local target=$BATS_FILE_TMPDIR/target name targets file
+  export ROOT=$BATS_FILE_TMPDIR/root
+  mkdir -p "$target/release"
+  for name in $(grep -ohE 'target\)/release/[A-Za-z0-9_.-]+' "$REPO_ROOT"/Makefile "$REPO_ROOT"/*/install.mk "$REPO_ROOT"/*/*/install.mk | sed 's|.*/||' | sort -u); do
+    printf '#!/bin/sh\n' >"$target/release/$name"
+  done
+  targets=$(make -s -C "$REPO_ROOT" --eval='print-%: ; @echo $($*)' print-INSTALL_TARGETS)
+  # shellcheck disable=SC2046 # the targets, a word each
+  make -s -C "$REPO_ROOT" DESTDIR="$ROOT" CARGO_TARGET_DIR="$target" $(tr ' ' '\n' <<<"$targets" | grep -vxE 'install-cursor(-tools)?') >/dev/null
+  while IFS= read -r file; do
+    [[ -f $REPO_ROOT/$file ]] && printf '%s %s\n' "$(sha1sum <"$REPO_ROOT/$file" | cut -d' ' -f1)" "$file"
+  done < <(git -C "$REPO_ROOT" ls-files src data installer) >"$BATS_FILE_TMPDIR/sums"
+}
+
+@test "every helper starts with its nova: lines, in one order, between blank lines" {
+  local path file source key keys at line wrong=() checked=0
+  for path in "$ROOT"/usr/lib/nova/bin/nova-*; do
+    file=$(readlink -f "$path")
+    [[ -f $file && $(head -n 1 "$file") == '#!/bin/bash' ]] || continue
+    source=$(source_of "$file")
+    [[ -n $source ]] || { wrong+=("${path##*/}: not found in the tree"); continue; }
+    for key in "${HEAD_UNSAID[@]}"; do [[ $source != "$key"* ]] || continue 2; done
+    checked=$((checked + 1))
+    [[ -z $(sed -n 2p "$file") ]] || wrong+=("$source: line 2 is not blank")
+    [[ $(sed -n 3p "$file") == '# nova:summary='?* ]] || wrong+=("$source: line 3 is not its nova:summary")
+    keys='' at=3
+    while line=$(sed -n "${at}p" "$file") && [[ $line == '# nova:'* ]]; do
+      key=${line#\# nova:}
+      keys+="${key%%=*} "
+      at=$((at + 1))
+    done
+    [[ -z $(sed -n "${at}p" "$file") ]] || wrong+=("$source:$at: no blank line under the nova: lines")
+    line=$(awk -v at="$at" 'NR > at && /^# nova:/ { print NR; exit }' "$file")
+    [[ -z $line ]] || wrong+=("$source:$line: a nova: line away from the others")
+    # The keys it has, in the order of HEAD_KEYS.
+    local -a want=()
+    for key in "${HEAD_KEYS[@]}"; do [[ " $keys" != *" $key "* ]] || want+=("$key"); done
+    [[ $keys == "${want[*]} " ]] || wrong+=("$source: nova:${keys// /, nova:}not ${HEAD_KEYS[*]}, in that order, each once")
+  done
+  [ "${#wrong[@]}" -eq 0 ] || { printf '%s\n' "${wrong[@]}"; false; }
+  [ "$checked" -ge 150 ]
+}

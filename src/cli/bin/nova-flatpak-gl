@@ -1,8 +1,9 @@
 #!/bin/bash
-# nova:hidden=true
+
 # nova:summary=Keep Flatpak's NVIDIA graphics runtime in step with NVIDIA's driver
 # nova:args=drivers | check | sync [--quiet] | run <command> [args...]
-#
+# nova:hidden=true
+
 # A Flatpak app reaches NVIDIA's GPU through a runtime extension built for
 # one driver version, org.freedesktop.Platform.GL.nvidia-620-73-04 (and GL32
 # for 32-bit). flatpak picks the extensions to download, keep and mount from
@@ -46,6 +47,16 @@ MISSING=${XDG_STATE_HOME:-${HOME:-}/.local/state}/nova/flatpak-gl-missing
 usage() {
   echo "usage: nova-flatpak-gl drivers | check | sync [--quiet] | run <command> [args...]" >&2
   exit 2
+}
+
+# Its help: how it is run, from its nova:args line, and the comment under
+# its nova: lines.
+help() {
+  awk -v name="${BASH_SOURCE[0]##*/}" '
+    sub(/^# nova:args=/, "") { print "Usage: " name " " $0 "\n" }
+    /^# nova:/ { block = 1; next }
+    block && /^#/ { on = 1; sub(/^# ?/, ""); print; next }
+    on { exit }' "${BASH_SOURCE[0]}"
 }
 
 # A driver version as flatpak names its extension: 620.73.04 is nvidia-620-73-04.
@@ -207,6 +218,6 @@ case ${1:-} in
     # does not fail: the next login, nova update or the App Center tries again.
     if [[ ${2:-} == --quiet ]]; then sync --quiet >/dev/null 2>&1 || true; else sync; fi
     ;;
-  -h | --help) sed -n '5,/^$/s/^# \{0,1\}//p' "$0" ;;
+  -h | --help) help ;;
   *) usage ;;
 esac

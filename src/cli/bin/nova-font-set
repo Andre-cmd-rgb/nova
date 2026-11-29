@@ -2,8 +2,7 @@
 
 # nova:summary=Set the system monospace font
 # nova:args=<font-name>
-# nova:examples=nova font list | nova font set "JetBrainsMono Nerd Font"
-#
+
 # fontconfig is the one source of truth: the shell, foot and VS Code all ask for
 # "monospace", and this puts the chosen family first in that alias.
 

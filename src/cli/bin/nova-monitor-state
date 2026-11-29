@@ -2,7 +2,7 @@
 
 # nova:summary=Print monitor panel state for the shell
 # nova:hidden=true
-#
+
 # A value a line, in the order the shell's monitor panel reads them: the
 # brightness, the internal monitor, the first external one, the internal one
 # if it is on, the one mirrored, the focused one, the scaling, and then every

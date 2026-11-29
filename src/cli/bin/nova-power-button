@@ -2,7 +2,7 @@
 
 # nova:summary=Choose what the power button does: open the system menu, sleep, or shut down
 # nova:args=[menu | sleep | off]
-#
+
 # Yours alone, so it asks for no password: logind leaves the key to the
 # session, whose binding runs `nova power button press`. Held down for a few
 # seconds the button still powers off in firmware, whatever is chosen. While

@@ -2,7 +2,7 @@
 
 # nova:summary=Turn on Chrome's Energy Saver whenever the computer is unplugged, once per profile
 # nova:hidden=true
-#
+
 # Run at login (data/hypr/autostart.lua). Chrome's own setting (Settings,
 # Performance, Energy Saver, "Turn on when the computer is unplugged") lives
 # in Local State as performance_tuning.battery_saver_mode.state = 2. Chrome

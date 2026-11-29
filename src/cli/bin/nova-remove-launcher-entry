@@ -3,7 +3,7 @@
 # nova:summary=Remove an app from the launcher, uninstalling it when a package owns it
 # nova:args=<desktop-id> [name]
 # nova:hidden=true
-#
+
 # The launcher's Remove action, after its confirmation dialog. Pacman's
 # dependency check runs before authentication, and again during removal.
 

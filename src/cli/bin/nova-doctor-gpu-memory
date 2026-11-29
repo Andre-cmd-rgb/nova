@@ -1,8 +1,9 @@
 #!/bin/bash
-# nova:hidden=true
+
 # nova:summary=Graphics memory per process, as the kernel's DRM drivers count it
 # nova:args=[--total]
-#
+# nova:hidden=true
+
 # Each open DRM file, a client, says what its buffers take in
 # /proc/<pid>/fdinfo/<fd>: drm-total-<region>, drm-shared-<region>,
 # drm-resident-<region> and drm-purgeable-<region> (the kernel's

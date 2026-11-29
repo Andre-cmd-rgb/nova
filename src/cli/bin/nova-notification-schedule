@@ -2,8 +2,7 @@
 
 # nova:summary=Show or set the hours Do Not Disturb holds every day
 # nova:args=[off | hours | <from> <to> | from <time> | to <time>]
-# nova:examples=nova notification schedule | nova notification schedule 22:00 07:00 | nova notification schedule to 06:30 | nova notification schedule off
-#
+
 # doNotDisturb in ~/.config/nova/shell.json, which the shell's notifications
 # follow: Do Not Disturb comes on at the first time and goes off at the
 # second, every day, on the clock. `hours` alone takes the hours set before,

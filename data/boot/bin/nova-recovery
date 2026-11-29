@@ -1,4 +1,5 @@
 #!/bin/bash
+
 # nova:summary=Restart into the boot menu (snapshots, fallback and LTS entries), after closing application windows
 
 # As a restart is (nova-system-shutdown --recovery): held up, it says so

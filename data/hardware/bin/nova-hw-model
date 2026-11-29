@@ -2,7 +2,7 @@
 
 # nova:summary=Print this computer's model, as its maker names it
 # nova:hidden=true
-#
+
 # The firmware's DMI tables (/sys/class/dmi/id) have the name, in a different
 # field from maker to maker:
 #

@@ -2,7 +2,7 @@
 
 # nova:summary=Turn the discrete GPU on or off, choose when it is on, or run one program on it
 # nova:args=[status [-v] | mode [auto|off] | toggle | run <program> [args...]]
-#
+
 # On a ThinkPad P1 Gen 4i the desktop runs on the integrated GPU and the
 # discrete card is taken off the bus on battery. With no arguments this asks
 # whether to switch it; `toggle` switches it without asking, and says what it

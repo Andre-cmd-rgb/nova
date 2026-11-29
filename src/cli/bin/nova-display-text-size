@@ -2,8 +2,7 @@
 
 # nova:summary=Scale text everywhere: the shell, GTK apps and the terminal
 # nova:args=[size|reset]
-# nova:examples=nova display text-size | nova display text-size 14 | nova display text-size reset
-#
+
 # One knob for apparent text size, anchored to the shell's default of 12 px:
 #   the shell's [font] base-size in ~/.config/nova/shell.toml (watched live)
 #   GTK's text-scaling-factor, 12 px = 1.0, quantized so the interface font
