@@ -329,6 +329,15 @@ function localFile(value) {
   return path.startsWith("/") ? path : ""
 }
 
+// The icon's name in a picture sent as one (notify-send -i sends it as the
+// image-path hint, which Quickshell hands on as image://icon/<name>); "" for
+// any other picture. Shown as it is, a name the icon theme lacks would draw
+// Quickshell's missing-image checkerboard: the toast looks it up, checked.
+function iconName(value) {
+  var match = /^image:\/\/icon\/([^/?][^?]*)/.exec(String(value || ""))
+  return match ? match[1] : ""
+}
+
 // A notification's picture as the toast may show it: a local file's path, or
 // a picture Quickshell holds (image://, a picture sent as data or an icon);
 // "" for anything else. An address on the network is none: a sender's word

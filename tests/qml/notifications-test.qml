@@ -86,6 +86,10 @@ ShellRoot {
       && ["http://example.com/x.png", "https://example.com/x.png", "ftp://example.com/x.png", "qrc:/x.png", "data:image/png;base64,AA", "x.png", ""]
         .every(value => Notes.sentPicture(value) === ""),
       "a toast shows a sent picture from a file or Quickshell's memory, never one from the network")
+    check(Notes.iconName("image://icon/dialog-information") === "dialog-information"
+      && Notes.iconName("image://icon/no-such-icon?fallback=x") === "no-such-icon"
+      && ["image://icon//tmp/d.png", "image://qsimage/7/1", "/tmp/c.png", "dialog-information", ""].every(value => Notes.iconName(value) === ""),
+      "an icon's name sent as the picture is told apart, to be looked up checked")
     check(Notes.line({ id: 3, originalId: 3, app: "a", timestamp: 5, deadline: 9, extra: 1 })
       === "{\"id\":3,\"originalId\":3,\"app\":\"a\",\"appIcon\":\"\",\"summary\":\"\",\"body\":\"\",\"image\":\"\",\"glyph\":\"\",\"execArgv\":\"\",\"buttons\":\"\",\"urgency\":1,\"expireTimeout\":0,\"progress\":-1,\"timestamp\":5,\"asks\":false,\"deadline\":9,\"version\":2}",
       "a toast's file: one line, its keys in order")

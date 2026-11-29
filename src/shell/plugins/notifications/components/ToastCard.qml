@@ -58,8 +58,12 @@ BorderSurface {
   property bool pointed: false
 
   // The sent picture, a file or one Quickshell holds; never one fetched from
-  // the network (Notes.sentPicture). "" for none: the app's icon shows.
+  // the network (Notes.sentPicture). An icon's name sent as the picture is
+  // looked up in the theme, checked (Notes.iconName). "" for none: the app's
+  // icon shows.
   function pictureSource(value) {
+    const name = Notes.iconName(value)
+    if (name !== "") return iconSource(name)
     const picture = Notes.sentPicture(value)
     return picture.startsWith("/") ? Util.fileUrl(picture) : picture
   }
