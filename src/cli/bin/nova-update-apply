@@ -94,6 +94,9 @@ MIRRORLIST=$ROOT/etc/pacman.d/nova-mirrorlist
 REPOFILE=$ROOT/etc/pacman.d/nova-repo
 SYNC_DIR=$ROOT/var/lib/pacman/sync
 LOG=$ROOT/var/log/nova-update.log
+# pacman's own log (LogFile, which Nova leaves as it is): whether a
+# transaction went to its end (all_in).
+PACMAN_LOG=$ROOT/var/log/pacman.log
 SNAPPER_CONFIG=${NOVA_SNAPPER_CONFIG:-root}
 # There while an update's packages are all in and only its boot entries did
 # not check out: the one unfinished update that --check-boot may end. Copies
@@ -786,20 +789,61 @@ stopped_partway() {
   die "pacman stopped with only part of $tag in: do not restart, and update again to finish it"
 }
 
-# The installed packages older than the package lists, those IgnorePkg and
-# IgnoreGroup hold back aside, a name each, on one line.
+# The installed packages not yet at their package lists' version, those
+# IgnorePkg and IgnoreGroup hold back aside, a name each, on one line: older
+# than the lists (pacman -Qu), and on a move back (-Suu) newer too, which -Qu
+# never lists (pacman -Sl's "[installed: <another version>]", the first
+# repository's line of each name, as pacman takes it).
 packages_behind() {
+  if (( ${downgrade:-0} )); then
+    LC_ALL=C pacman -Sl 2> /dev/null | awk '!($2 in seen) { seen[$2]; if ($4 == "[installed:") print $2 }' |
+      not_held | paste -sd' ' || true
+    return 0
+  fi
   LC_ALL=C pacman -Qu 2> /dev/null | grep -v '\[ignored\]$' | awk '{ print $1 }' | paste -sd' ' || true
+}
+
+# Of the package names on stdin, those IgnorePkg and IgnoreGroup do not hold
+# back: pacman's own patterns, and the packages of its groups.
+not_held() {
+  local name pattern held
+  local -a patterns=() groups=()
+  mapfile -t patterns < <(pacman-conf IgnorePkg 2> /dev/null || true)
+  mapfile -t groups < <(pacman-conf IgnoreGroup 2> /dev/null || true)
+  (( ! ${#groups[@]} )) || mapfile -t -O "${#patterns[@]}" patterns < <(pacman -Sgq -- "${groups[@]}" 2> /dev/null || true)
+  while IFS= read -r name; do
+    held=0
+    for pattern in "${patterns[@]}"; do
+      # shellcheck disable=SC2053 # a pattern, as pacman matches it
+      if [[ -n $pattern && $name == $pattern ]]; then held=1; break; fi
+    done
+    (( held )) || printf '%s\n' "$name"
+  done
+}
+
+# What pacman's log says of the transaction this try ran: its lines since
+# the size it had before (log_from).
+transaction_logged() {
+  [[ -n ${log_from:-} && -r $PACMAN_LOG ]] || return 0
+  tail -c "+$((log_from + 1))" -- "$PACMAN_LOG" 2> /dev/null | grep -F '[ALPM] transaction ' || true
 }
 
 # pacman can end a transaction early and still exit 0: Ctrl+C or a hangup in
 # the middle of it lets it finish the package it is at and stop there, its
 # hooks not run, and libalpm counts an interrupted transaction as committed
-# (alpm_trans_interrupt). So the release is in only once no package is
-# behind its lists, whatever pacman said. Then the mark of what a stopped
-# try put in has done its work.
+# (alpm_trans_interrupt). Its log says so ("transaction interrupted"), on the
+# last package too, where nothing is left behind the lists; and one that
+# began in it ends there "completed". Where the log says nothing (one that
+# cannot be written), no package left behind its lists is what tells. Then
+# the record of what a stopped try put in has done its work.
 all_in() {
-  local behind
+  local behind logged
+  logged=$(transaction_logged)
+  if [[ -n $logged && ( $logged == *'transaction interrupted'* || $logged == *'transaction failed'* ||
+    $logged != *'transaction completed'* ) ]]; then
+    warn "pacman's log says its transaction stopped before its end"
+    stopped_partway
+  fi
   behind=$(packages_behind)
   if [[ -n $behind ]]; then
     warn "pacman ended with packages still to update: $behind"
@@ -955,7 +999,7 @@ main() {
   local -a argv=("$@")
   local tag='' version='' arch_date='' nova_repo='' from='' snapshot=1 downgrade=0 noconfirm=0 only_boot=0 only_packages=0
   local repair=0 repairs=0 after_pacman=0 lock_fd='' pre_arg='' only_login=0
-  packages=() staged='' handed_refused=0 older_release=0 in_transaction=0 installed_before='' retrying=0
+  packages=() staged='' handed_refused=0 older_release=0 in_transaction=0 installed_before='' retrying=0 log_from=''
   while (( $# )); do
     case $1 in
       --check-boot)      only_boot=1; shift ;;
@@ -1117,6 +1161,7 @@ main() {
   fi
   say "pacman ${pacman_args[*]}"
   installed_before=$(installed_list) in_transaction=1
+  log_from=$(stat -c %s -- "$PACMAN_LOG" 2> /dev/null) || log_from=0
   # A line at a time, also into a pipe: Settings reads how far it is from it.
   "${env_skip[@]}" stdbuf -oL pacman "${pacman_args[@]}" "${overwrite[@]}" "${redo[@]}" || pacman_failed
   all_in

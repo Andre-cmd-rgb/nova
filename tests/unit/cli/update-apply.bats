@@ -220,7 +220,8 @@ prepare_update() {
   cp "$REPO_ROOT/src/cli/bin/nova-update-apply" "$SCRATCH/lib/"
   # Arch's repositories without multilib, unless a test says otherwise: never
   # this computer's pacman.conf.
-  printf '#!/bin/bash\nprintf "%%s\\n" core extra\n' >"$SCRATCH/bin/pacman-conf"
+  # Nothing held back with IgnorePkg or IgnoreGroup.
+  printf '#!/bin/bash\n[[ $1 != --repo-list ]] || printf "%%s\\n" core extra\n' >"$SCRATCH/bin/pacman-conf"
   printf '#!/bin/bash\nexit 1\n' >"$SCRATCH/lib/nova-hw-detect"
   printf '#!/bin/bash\necho "${0##*/} $*" >>"$SCRATCH/calls"\n' >"$SCRATCH/bin/pacman"
   cp "$SCRATCH/bin/pacman" "$SCRATCH/bin/limine-update"
@@ -636,7 +637,7 @@ pacman -Syy --needed --noconfirm archlinux-keyring nova-keyring
 pacman -Qqdm
 pacman -Qlq openssl-3
 pacman -Suu --noconfirm --overwrite usr/lib/libcrypto.so.3 --overwrite usr/share/licenses/openssl-3/LICENSE\\[1\\]
-pacman -Qu
+pacman -Sl
 pacman -R --dbonly --noconfirm openssl-3
 pacman -Qlq" ]
   [[ $output == *"The older release has no openssl-3: taken out with the move"* ]]
@@ -678,7 +679,7 @@ pacman -Qlq" ]
 pacman -Syy --needed --noconfirm archlinux-keyring nova-keyring
 pacman -Qqdm
 pacman -Suu --noconfirm
-pacman -Qu" ]
+pacman -Sl" ]
 }
 
 # tail sees the update gone within a second; a restart asked for in that
@@ -964,6 +965,75 @@ STUB
   run run_update
   [ "$status" -eq 0 ]
   grep -qx 'pacman -Su --noconfirm' "$SCRATCH/calls"
+}
+
+# pacman's -Su putting bash 5.4 in and writing its log as pacman does, its
+# transaction ending as told: completed, or interrupted (Ctrl+C or a hangup,
+# after the package it was at), pacman exiting 0 either way.
+pacman_logs() { # how the transaction ends
+  cat >"$SCRATCH/bin/pacman" <<STUB
+#!/bin/bash
+echo "pacman \$*" >>"\$SCRATCH/calls"
+case \$1 in
+  -Su*)
+    local=\$NOVA_ROOT/var/lib/pacman/local
+    [[ ! -d \$local/bash-5.3-1 ]] || mv "\$local/bash-5.3-1" "\$local/bash-5.4-1"
+    mkdir -p "\$NOVA_ROOT/var/log"
+    printf '[2026-11-30T10:00:00+0100] [ALPM] %s\n' 'transaction started' 'upgraded bash (5.3-1 -> 5.4-1)' 'transaction $1' >>"\$NOVA_ROOT/var/log/pacman.log"
+    ;;
+  -Slq) printf '%s\n' glibc bash ;;
+esac
+exit 0
+STUB
+}
+
+@test "Ctrl+C at the last package, nothing left behind the lists: pacman's log says it stopped, and so does the update" {
+  prepare_update
+  installed_old
+  # An earlier transaction's end is not this one's.
+  put "$NOVA_ROOT/var/log/pacman.log" '[2026-11-29T09:00:00+0100] [ALPM] transaction interrupted
+'
+  pacman_logs interrupted
+  run run_update
+  [ "$status" -eq 1 ]
+  [[ $output == *"pacman's log says its transaction stopped before its end"* ]]
+  [[ $output == *"do not restart, and update again to finish it"* ]]
+  [[ $output != *"Nova is now on"* ]]
+  [ "$(cat "$REPOFILE.nova-prev")" = 'old repo' ]
+  pacman_logs completed
+  run run_update
+  [ "$status" -eq 0 ]
+  [[ $output == *"Nova is now on v1.1.0."* ]]
+}
+
+@test "a move back stopped partway, with nothing older than the lists, is not called done" {
+  prepare_update
+  put "$NOVA_ROOT/var/lib/pacman/local/bash-5.4-1/desc" bash
+  put "$NOVA_ROOT/var/lib/pacman/local/glibc-2.43-1/desc" glibc
+  put "$MIRRORLIST" 'new mirror'
+  put "$REPOFILE" 'new repo'
+  # bash went down, glibc not yet; pacman wrote nothing in its log.
+  cat >"$SCRATCH/bin/pacman" <<'STUB'
+#!/bin/bash
+echo "pacman $*" >>"$SCRATCH/calls"
+local=$NOVA_ROOT/var/lib/pacman/local
+case $1 in
+  -Suu*) mv "$local/bash-5.4-1" "$local/bash-5.3-1" ;;
+  -Sl) printf '%s\n' 'core glibc 2.42-1 [installed: 2.43-1]' 'core bash 5.3-1 [installed]' 'extra glibc 2.43-1 [installed]' ;;
+esac
+exit 0
+STUB
+  run run_update --allow-downgrade
+  [ "$status" -eq 1 ]
+  [[ $output == *"pacman ended with packages still to update: glibc"* ]]
+  [[ $output != *"Nova is now on"* ]]
+  [ "$(cat "$REPOFILE.nova-prev")" = 'new repo' ]
+  # One IgnorePkg holds back is the owner's to keep.
+  printf '#!/bin/bash\ncase $1 in IgnorePkg) echo "gli*" ;; --repo-list) printf "%%s\\n" core extra ;; esac\n' >"$SCRATCH/bin/pacman-conf"
+  mv "$NOVA_ROOT/var/lib/pacman/local/bash-5.3-1" "$NOVA_ROOT/var/lib/pacman/local/bash-5.4-1"
+  run run_update --allow-downgrade
+  [ "$status" -eq 0 ]
+  [[ $output == *"Nova is now on v1.1.0."* ]]
 }
 
 # What an update whose packages were all in, and whose boot entries did not
