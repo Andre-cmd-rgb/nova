@@ -47,7 +47,7 @@ for editor in "${editors[@]}"; do
 done
 if [[ $short != "$1" && $command != "$1" ]]; then
   echo "Usage: nova-default-editor [--installed | code|cursor|zed|sublime_text|helix|nvim|vim|emacs]" >&2
-  exit 1
+  exit 2
 fi
 set -- "$command" "$glyph" "$name"
 

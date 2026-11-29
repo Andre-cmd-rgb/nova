@@ -69,7 +69,7 @@ dns_command() {
   run dns_command Custom ::1 '::;touch /tmp/no'
   [ "$status" -eq 1 ]
   run dns_command Cloudflare 1.1.1.1
-  [ "$status" -eq 1 ]
+  [ "$status" -eq 2 ]
   run dns_command Custom <<<' '
   [ "$status" -eq 1 ]
   [ ! -e "$SCRATCH/auth-args" ]

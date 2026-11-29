@@ -993,6 +993,7 @@ nmcli connection delete uuid 5555eeee-0000-4000-8000-000000000005" ]
   [ "$status" -eq 2 ]
   run bash -c "printf '0x61\n' | '$join' join eduroam ana@uni.it wlp9s0"
   [ "$status" -eq 2 ]
+  [[ $output == "Usage: join-enterprise "* ]]
   run bash -c "printf '0x61\n' | '$join' join eduroam ana@uni.it wlp9s0 maybe"
   [ "$status" -eq 2 ]
   run bash -c "printf '0x61\n' | '$join' join eduroam ana@uni.it '' check uni.it"

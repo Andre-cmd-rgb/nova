@@ -18,7 +18,7 @@ fi
 what=${1:-up}
 if [[ ! $what =~ ^(up|down|cycle|off|restore|device)$ ]]; then
   echo "Usage: nova-brightness-keyboard [--no-osd] <up|down|cycle|off|restore|device>" >&2
-  exit 1
+  exit 2
 fi
 
 # The keyboard's light: an LED named for it, as the kernel's laptop drivers

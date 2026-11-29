@@ -16,7 +16,7 @@ export PATH=/usr/bin
 PCI_DEVICES=${NOVA_PCI_DEVICES_PATH:-/sys/bus/pci/devices}
 
 [[ ${1:-} == on || ${1:-} == auto ]] || {
-  echo "usage: nova-caffeine-modem on|auto" >&2
+  echo "Usage: nova-caffeine-modem on|auto" >&2
   exit 2
 }
 for d in "$PCI_DEVICES"/*; do

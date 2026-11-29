@@ -14,7 +14,7 @@ set -euo pipefail
 
 usage() {
   echo "Usage: nova-menu-select <prompt> [option...] [-- menu args...]" >&2
-  exit 1
+  exit 2
 }
 
 (($#)) || usage

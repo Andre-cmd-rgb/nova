@@ -15,7 +15,7 @@ mime=${1:-}
 file=${2:-}
 if [[ -z $mime || -z $file ]]; then
   echo "Usage: nova-clipboard-paste-file [--copy-only] <mime-type> <path>" >&2
-  exit 1
+  exit 2
 fi
 [[ -r $file ]] || exit 1
 

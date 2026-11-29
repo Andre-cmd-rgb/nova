@@ -59,7 +59,7 @@ impl Writer {
 
     fn complain(&mut self, path: &Path, what: &str) {
         if self.complained.insert(path.to_path_buf()) {
-            eprintln!("{}: {what}", path.display());
+            eprintln!("nova-powerd: {}: {what}", path.display());
         }
     }
 }

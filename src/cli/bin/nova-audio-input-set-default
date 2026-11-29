@@ -9,7 +9,7 @@ node=${1:-}
 source=${2:-}
 if [[ -z $node || -z $source ]]; then
   echo "Usage: nova-audio-input-set-default <node-id> <source-name>" >&2
-  exit 1
+  exit 2
 fi
 
 # WirePlumber and PulseAudio each get told; either may be missing, or the

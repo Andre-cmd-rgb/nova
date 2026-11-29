@@ -156,3 +156,34 @@ MESSAGE_UNSAID=(
   done < <(scripts)
   [ "${#wrong[@]}" -eq 0 ] || { printf '%s\n' "${wrong[@]}"; false; }
 }
+
+# A usage error says "Usage:" and how the program is run, on stderr, and
+# exits 2, as `nova` itself does; 1 is for a failure. In what Nova ships and
+# runs: tools/ and theme/ build it, and say theirs through their die. The
+# Rust programs say "Usage:" too.
+USAGE_UNSAID=(
+  src/apps/bin/
+  src/cli/bin/nova-battery-low
+  src/shell/plugins/batterylife/bin/batterylife
+)
+
+@test "every usage error says Usage: and exits 2" {
+  local file key skip line wrong=()
+  while IFS= read -r file; do
+    [[ $file == src/* || $file == data/* || $file == installer/* ]] || continue
+    skip=0
+    for key in "${USAGE_UNSAID[@]}"; do [[ $file != "$key"* ]] || skip=1; done
+    ((skip == 0)) || continue
+    while IFS= read -r line; do wrong+=("$file:$line"); done < <(awk '
+      /^[[:space:]]*#/ { next }
+      /["\047]usage:/ { printf "%d: usage: in lower case\n", NR }
+      /Usage:/ && />&2/ { at = NR }
+      at && NR <= at + 3 && match($0, /(exit|return) [0-9]+/) {
+        code = substr($0, RSTART, RLENGTH)
+        if (code !~ / 2$/) printf "%d: %s after the Usage line\n", at, code
+        at = 0
+      }' "$REPO_ROOT/$file")
+  done < <(scripts)
+  while IFS= read -r line; do wrong+=("$line: usage: in lower case"); done < <(git -C "$REPO_ROOT" grep -n -F '"usage:' -- '*.rs' | cut -d: -f1,2)
+  [ "${#wrong[@]}" -eq 0 ] || { printf '%s\n' "${wrong[@]}"; false; }
+}

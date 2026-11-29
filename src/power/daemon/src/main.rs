@@ -144,7 +144,9 @@ fn main() {
         None => say!("no integrated GPU frequency controls found"),
     }
     let Some(fw) = Firmware::capture_or_load(igpu.as_ref()) else {
-        eprintln!("no {RAPL} — this is not a machine with an Intel RAPL package domain");
+        eprintln!(
+            "nova-powerd: no {RAPL} — this is not a machine with an Intel RAPL package domain"
+        );
         std::process::exit(1);
     };
     say!(
@@ -158,7 +160,7 @@ fn main() {
     let mut fans = Fans::new();
     if cfg.fan_control && !fans.available {
         eprintln!(
-            "FAN_CONTROL=on but thinkpad_acpi has fan_control=0 — fans left to the EC. \
+            "nova-powerd: FAN_CONTROL=on but thinkpad_acpi has fan_control=0 — fans left to the EC. \
              The installer writes the modprobe option; it needs a reboot to take."
         );
     }

@@ -14,7 +14,7 @@ set -euo pipefail
 
 source nova-shell-config
 
-usage="usage: nova notification schedule [off|hours|<from> <to>|from <time>|to <time>], the times as 22:00"
+synopsis="nova notification schedule [off|hours|<from> <to>|from <time>|to <time>], the times as 22:00"
 
 said() {
   in_effect | jq -r '.doNotDisturb | objects // {} |
@@ -24,16 +24,16 @@ said() {
 
 case ${1:-} in
   "")
-    (($# == 0)) || fail "$usage"
+    (($# == 0)) || fail_usage "$synopsis"
     said
     ;;
   off | hours)
-    (($# == 1)) || fail "$usage"
+    (($# == 1)) || fail_usage "$synopsis"
     commit '.doNotDisturb = (.doNotDisturb | objects // {}) + {schedule: $schedule}' --arg schedule "$1"
     said
     ;;
   *)
-    hours=$(hours_of doNotDisturb "$@") || fail "$usage"
+    hours=$(hours_of doNotDisturb "$@") || fail_usage "$synopsis"
     read -r from to <<<"$hours"
     [[ $from != "$to" ]] || fail "Do Not Disturb's hours start and end at different times"
     commit '.doNotDisturb = (.doNotDisturb | objects // {}) + {schedule: "hours", from: $from, to: $to}' --arg from "$from" --arg to "$to"

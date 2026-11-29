@@ -9,7 +9,7 @@ case ${1:-} in
   on | off | toggle | recover) ;;
   *)
     echo "Usage: ${0##*/} {on|off|toggle|recover}" >&2
-    exit 1
+    exit 2
     ;;
 esac
 

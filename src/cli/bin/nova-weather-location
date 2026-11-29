@@ -36,7 +36,7 @@ case ${1:-} in
   --set)
     if [[ -z ${2:-} ]]; then
       echo "Usage: nova-weather-location --set <name> [lat,lon]" >&2
-      exit 1
+      exit 2
     fi
     if [[ -z ${3:-} ]]; then
       place=$(jq -n --arg name "$2" '{$name}')
@@ -56,6 +56,6 @@ case ${1:-} in
     ;;
   *)
     echo "Usage: nova-weather-location [--set <name> [lat,lon]|--clear]" >&2
-    exit 1
+    exit 2
     ;;
 esac

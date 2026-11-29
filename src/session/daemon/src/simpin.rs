@@ -35,7 +35,7 @@ fn send(bus: &Bus, sim: &str, pin: &str) -> Result<(), String> {
 pub fn main() -> i32 {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let [sim] = args.as_slice() else {
-        eprintln!("usage: nova-sim-pin <SIM object path>, the PIN on the standard input");
+        eprintln!("Usage: nova-sim-pin <SIM object path>, the PIN on the standard input");
         return 2;
     };
     let mut line = String::new();

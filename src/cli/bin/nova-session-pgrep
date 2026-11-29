@@ -25,7 +25,7 @@ if [[ ${1:-} == --signal ]]; then
   signal=${2:?--signal needs a signal}
   shift 2
 fi
-(($# > 0)) || { echo "usage: nova-session-pgrep [--signal SIG] pgrep-options... pattern" >&2; exit 2; }
+(($# > 0)) || { echo "Usage: nova-session-pgrep [--signal SIG] pgrep-options... pattern" >&2; exit 2; }
 
 home=$HOME runtime=${XDG_RUNTIME_DIR:-}
 found=()

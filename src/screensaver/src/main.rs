@@ -22,7 +22,7 @@ use rng::Rng;
 use text::Text;
 
 const USAGE: &str = "\
-nova-screensaver-effect [options] <text file>
+Usage: nova-screensaver-effect [options] <text file>
 
 Plays the text through one effect after another, until it is stopped.
 

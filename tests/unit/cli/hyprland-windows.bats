@@ -58,7 +58,7 @@ stub() { # name [body]: logs "name args" to $CALLS, then runs body
   [ "$status" -eq 1 ]
   [ "$output" = "nova-hyprland-toggle: no flag nope" ]
   run nova-hyprland-toggle nope sideways
-  [ "$status" -eq 1 ]
+  [ "$status" -eq 2 ]
   [ "$output" = "Usage: nova-hyprland-toggle <flag-name> [on|off|toggle]" ]
   run nova-hyprland-toggle-enabled
   [ "$status" -eq 2 ]
@@ -93,7 +93,7 @@ window() { # width [side]
   [ "$status" -eq 1 ]
   grep -qF "No saved width found for kitty on workspace 2" "$CALLS"
   run nova-hyprland-window-width
-  [ "$status" -eq 1 ]
+  [ "$status" -eq 2 ]
   [ "$output" = "Usage: nova-hyprland-window-width save|restore" ]
 }
 

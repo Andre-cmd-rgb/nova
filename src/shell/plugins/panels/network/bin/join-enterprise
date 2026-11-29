@@ -184,7 +184,7 @@ set -uo pipefail
 ulimit -c 0
 
 usage() {
-  echo "usage: join-enterprise join <ssid> <identity> <interface> check <domain> | unchecked" >&2
+  echo "Usage: join-enterprise join <ssid> <identity> <interface> check <domain> | unchecked" >&2
   echo "       join-enterprise look <ssid>" >&2
   exit 2
 }

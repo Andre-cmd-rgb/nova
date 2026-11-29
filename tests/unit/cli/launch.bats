@@ -37,7 +37,7 @@ setsid nova-launch -- xdg-terminal-exec --app-id=x.y -e nvim -- a\ b' ]
 
 @test "tui: no command is the usage" {
   run nova-launch-tui --app-id=x.y
-  [ "$status" -eq 1 ]
+  [ "$status" -eq 2 ]
   [ "$output" = "Usage: nova-launch-tui [--app-id=<app-id>] <command> [args...]" ]
   [ ! -s "$CALLS" ]
 }

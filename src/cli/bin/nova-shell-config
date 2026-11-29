@@ -10,6 +10,7 @@
 #                    written as the user's, and the shell told to read them;
 #                    refused while the user's are there and cannot be read
 #   fail MESSAGE     the message, after the command's name, and exit 1
+#   fail_usage WORDS "Usage: WORDS", how the command is run, and exit 2
 #   NORMALIZE        a jq program giving the settings the shape every change
 #                    can count on, to start a change with
 #   hours_of KEY ... for the schedules at set hours (nova nightlight
@@ -27,6 +28,11 @@ DEFAULTS_FILE=${NOVA_PATH:-/usr/share/nova}/default/shell.json
 fail() {
   echo "${0##*/}: $*" >&2
   exit 1
+}
+
+fail_usage() {
+  echo "Usage: $*" >&2
+  exit 2
 }
 
 # Plugins whose bar widget became a plugin of its own: the same map as

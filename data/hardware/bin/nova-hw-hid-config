@@ -48,7 +48,7 @@ if ((EUID == 0)); then for seam in $(compgen -e -X '!NOVA_*'); do unset "$seam";
 
 node=${1:-}
 [[ -n $node ]] || {
-  echo "usage: nova-hw-hid-config <sysfs directory of a hidraw node>" >&2
+  echo "Usage: nova-hw-hid-config <sysfs directory of a hidraw node>" >&2
   exit 2
 }
 

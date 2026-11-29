@@ -23,7 +23,7 @@ while (($#)); do
       ;;
     *)
       echo "Usage: nova-clipboard-open --history-index <index> [--history-md5 <md5>]" >&2
-      exit 1
+      exit 2
       ;;
   esac
 done

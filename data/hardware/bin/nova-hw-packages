@@ -80,7 +80,7 @@ else
 fi
 
 usage() {
-  echo "usage: nova-hw-packages [--graphics | --lib32 | --needed-by | --stray | --profile | --every] [--kernel <name>] [--portable]" >&2
+  echo "Usage: nova-hw-packages [--graphics | --lib32 | --needed-by | --stray | --profile | --every] [--kernel <name>] [--portable]" >&2
   exit 2
 }
 

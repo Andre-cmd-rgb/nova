@@ -7,7 +7,7 @@ set -euo pipefail
 
 if (($# == 0)); then
   echo "Usage: nova-launch-or-focus <window-pattern> [launch-command]" >&2
-  exit 1
+  exit 2
 fi
 
 pattern=$1

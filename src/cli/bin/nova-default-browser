@@ -49,7 +49,7 @@ for browser in "${browsers[@]}"; do
 done
 if [[ $short != "$1" ]]; then
   echo "Usage: nova-default-browser [--installed | chrome|chromium|firefox|brave|brave-origin|edge|zen]" >&2
-  exit 1
+  exit 2
 fi
 
 # xdg-settings reads the handler back to check what it set: without the

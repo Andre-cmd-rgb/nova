@@ -7,7 +7,7 @@ set -euo pipefail
 
 usage() {
   echo "Usage: nova-launch-tui [--app-id=<app-id>] <command> [args...]" >&2
-  exit 1
+  exit 2
 }
 
 (($# > 0)) || usage

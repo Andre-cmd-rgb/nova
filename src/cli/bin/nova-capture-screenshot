@@ -12,7 +12,7 @@ set -euo pipefail
 
 usage() {
   echo "Usage: nova-capture-screenshot [smart|region|windows|fullscreen] [slurp|copy|save] [--editor=<name>]" >&2
-  exit 1
+  exit 2
 }
 
 editor=${NOVA_SCREENSHOT_EDITOR:-satty}

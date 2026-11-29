@@ -23,7 +23,7 @@
 
 set -euo pipefail
 
-usage() { echo "usage: nova-sandboxed <file> <folder> <command> [<argument>...]" >&2; exit 2; }
+usage() { echo "Usage: nova-sandboxed <file> <folder> <command> [<argument>...]" >&2; exit 2; }
 (($# >= 3)) || usage
 file=$1 folder=$2
 shift 2

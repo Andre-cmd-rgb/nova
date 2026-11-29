@@ -9,7 +9,7 @@ node=${1:-}
 sink=${2:-}
 if [[ -z $node || -z $sink ]]; then
   echo "Usage: nova-audio-output-set-default <node-id> <sink-name>" >&2
-  exit 1
+  exit 2
 fi
 
 # WirePlumber and PulseAudio each get told; either may be missing, or the

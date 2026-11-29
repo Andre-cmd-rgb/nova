@@ -46,7 +46,7 @@ for terminal in "${terminals[@]}"; do
 done
 if [[ $short != "$1" ]]; then
   echo "Usage: nova-default-terminal [--installed | foot|alacritty|ghostty|kitty]" >&2
-  exit 1
+  exit 2
 fi
 
 # xdg-terminal-exec takes the first terminal in its list that is installed.

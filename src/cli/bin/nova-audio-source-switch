@@ -11,6 +11,6 @@ case ${1:-next} in
   previous) exec nova-shell media sourceSwitchPrevious ;;
   *)
     echo "Usage: nova-audio-source-switch [next|previous]" >&2
-    exit 1
+    exit 2
     ;;
 esac

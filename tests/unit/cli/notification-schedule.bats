@@ -44,8 +44,8 @@ settings() { jq -c "$1" "$HOME/.config/nova/shell.json"; }
   for wrong in "22:00 24:00" "22:00" "10pm 7am" "sunset" "off now" "22:00 07:00 08:00"; do
     # shellcheck disable=SC2086 # the words are the arguments
     run nova-notification-schedule $wrong
-    [ "$status" -eq 1 ]
-    [[ $output == *"usage: nova notification schedule"* ]]
+    [ "$status" -eq 2 ]
+    [[ $output == *"Usage: nova notification schedule"* ]]
   done
   run nova-notification-schedule 07:00 7:00
   [ "$status" -eq 1 ]
@@ -53,6 +53,6 @@ settings() { jq -c "$1" "$HOME/.config/nova/shell.json"; }
   run nova-notification-schedule to 22:00
   [[ $output == *"start and end at different times"* ]]
   run nova-notification-schedule from
-  [ "$status" -eq 1 ]
+  [ "$status" -eq 2 ]
   [ "$(settings .doNotDisturb)" = '{"from":"22:00","schedule":"hours","to":"07:00"}' ]
 }

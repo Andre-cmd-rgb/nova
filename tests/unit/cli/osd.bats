@@ -106,7 +106,7 @@ stub() { # name [body]: logs "name args" to $CALLS, then runs body
 
 @test "keyboard light: anything else is refused" {
   run "$REPO_ROOT/src/cli/bin/nova-brightness-keyboard" brighter
-  [ "$status" -eq 1 ]
+  [ "$status" -eq 2 ]
   [[ $output == Usage:* ]]
   [ ! -s "$CALLS" ]
 }
@@ -132,6 +132,6 @@ stub() { # name [body]: logs "name args" to $CALLS, then runs body
   [ "$status" -eq 0 ]
   [ ! -s "$CALLS" ]
   run "$REPO_ROOT/src/cli/bin/nova-brightness-keyboard-mute" toggle
-  [ "$status" -eq 1 ]
+  [ "$status" -eq 2 ]
   [[ $output == Usage:* ]]
 }

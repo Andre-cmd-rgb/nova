@@ -48,8 +48,8 @@ settings() { jq -c "$1" "$HOME/.config/nova/shell.json"; }
   for wrong in "24:00 07:00" "22:00" "22 7" "22:00 07:00 08:00" "sunrise" "off now"; do
     # shellcheck disable=SC2086 # the words are the arguments
     run nova-nightlight-schedule $wrong
-    [ "$status" -eq 1 ]
-    [[ $output == *"usage: nova nightlight schedule"* ]]
+    [ "$status" -eq 2 ]
+    [[ $output == *"Usage: nova nightlight schedule"* ]]
   done
   run nova-nightlight-schedule 7:00 07:00
   [ "$status" -eq 1 ]
@@ -57,7 +57,7 @@ settings() { jq -c "$1" "$HOME/.config/nova/shell.json"; }
   for wrong in "from" "from 25:00" "to 7" "from 21:00 22:00" "at 21:00"; do
     # shellcheck disable=SC2086 # the words are the arguments
     run nova-nightlight-schedule $wrong
-    [ "$status" -eq 1 ]
+    [ "$status" -eq 2 ]
   done
   run nova-nightlight-schedule from 7:00
   [[ $output == *"start and end at different times"* ]]
@@ -86,7 +86,7 @@ settings() { jq -c "$1" "$HOME/.config/nova/shell.json"; }
   grep -qx 'nova-toggle-nightlight on' "$CALLS"
   for wrong in 2499 5501 6500 warm "3000 K"; do
     run nova-nightlight-warmth "$wrong"
-    [ "$status" -eq 1 ]
+    [ "$status" -eq 2 ]
   done
   [ "$(nova-nightlight-warmth)" = "2500 K" ]
   echo '{"version":1,"nightlight":{"temperature":9000}}' >"$HOME/.config/nova/shell.json"

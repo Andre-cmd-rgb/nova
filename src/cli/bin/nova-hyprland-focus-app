@@ -7,7 +7,7 @@ set -euo pipefail
 
 if [[ -z ${1:-} ]]; then
   echo "Usage: nova-hyprland-focus-app <app-name>" >&2
-  exit 1
+  exit 2
 fi
 
 # The app name is a pattern for the window class, any case. Of several windows

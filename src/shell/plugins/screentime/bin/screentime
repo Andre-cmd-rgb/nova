@@ -726,7 +726,7 @@ cmd_config() {
 
 cmd_set() {
   local key=${1:-} value=${2:-}
-  [[ -n $key ]] || die "usage: screentime set <key> <value>"
+  [[ -n $key ]] || { echo "Usage: screentime set <key> <value>" >&2; exit 2; }
   key=${key^^}
   setting_default "$key" >/dev/null || die "unknown setting: $key"
   case $key in
@@ -741,7 +741,7 @@ cmd_set() {
 
 cmd_ignore() {
   local app=${1:-} list
-  [[ -n $app ]] || die "usage: screentime ignore <app-id>"
+  [[ -n $app ]] || { echo "Usage: screentime ignore <app-id>" >&2; exit 2; }
   is_ignored "$app" && {
     echo "$app is already ignored."
     return 0
@@ -753,7 +753,7 @@ cmd_ignore() {
 
 cmd_unignore() {
   local app=${1:-} list kept="" item
-  [[ -n $app ]] || die "usage: screentime unignore <app-id>"
+  [[ -n $app ]] || { echo "Usage: screentime unignore <app-id>" >&2; exit 2; }
   list=$(get_cfg IGNORE "$(setting_default IGNORE)")
   while IFS= read -r item; do
     item=${item// /}
@@ -778,7 +778,7 @@ cmd_names() {
 
 cmd_name() {
   local id=${1:-} value=${2:-}
-  [[ -n $id ]] || die "usage: screentime name <app-id> [<display name>|--reset]"
+  [[ -n $id ]] || { echo "Usage: screentime name <app-id> [<display name>|--reset]" >&2; exit 2; }
   if (($# < 2)); then
     printf '%s\n' "$(display_name "$id")"
     return 0
@@ -795,7 +795,7 @@ cmd_name() {
 # Remove one app from the stored history entirely.
 cmd_forget() {
   local app=${1:-} file lock
-  [[ -n $app ]] || die "usage: screentime forget <app-id>"
+  [[ -n $app ]] || { echo "Usage: screentime forget <app-id>" >&2; exit 2; }
   [[ -d $DAYS_DIR ]] || return 0
   { exec {lock}>"$STATE_DIR/.lock"; } 2>/dev/null
   flock -w 5 "$lock" 2>/dev/null
@@ -880,7 +880,7 @@ cmd_indicator() {
       echo "Screen Time is not on the bar."
     fi
     ;;
-  *) die "usage: screentime indicator on|off" ;;
+  *) echo "Usage: screentime indicator on|off" >&2; exit 2 ;;
   esac
 }
 

@@ -97,7 +97,7 @@ guard() { "$REPO_ROOT/src/cli/bin/nova-hyprland-reload-guard" "$@"; }
 @test "anything but pause, resume or paused is the usage, and no session is asked" {
   for verb in "" stop "pause now"; do
     run guard "$verb"
-    [ "$status" -eq 1 ]
+    [ "$status" -eq 2 ]
     [ "$output" = "Usage: nova-hyprland-reload-guard pause|resume|paused" ]
   done
   [ ! -e "$CALLS" ]

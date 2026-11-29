@@ -93,8 +93,8 @@ device() { "$REPO_ROOT/src/cli/bin/nova-bluetooth-device" "$@" 00:1B:66:AA:BB:CC
 
 @test "anything but an action and an address is refused" {
   run "$REPO_ROOT/src/cli/bin/nova-bluetooth-device" connect not-an-address
-  [ "$status" -eq 1 ]
+  [ "$status" -eq 2 ]
   run "$REPO_ROOT/src/cli/bin/nova-bluetooth-device" rename 00:1B:66:AA:BB:CC
-  [ "$status" -eq 1 ]
+  [ "$status" -eq 2 ]
   [ ! -s "$CALLS" ]
 }

@@ -221,7 +221,7 @@ apply() {
 
 usage() {
   echo "Usage: nova-dns [Cloudflare|Google|DHCP|Custom [server...]]" >&2
-  exit 1
+  exit 2
 }
 
 if (($# == 0)); then

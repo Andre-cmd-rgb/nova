@@ -451,7 +451,7 @@ state() { nova-settings state | jq -c "$1"; }
   [ "$(nova-idle-lock)" = never ]
   for bad in 0 721 abc -5 "1 2"; do
     run nova-idle-lock "$bad"
-    [ "$status" -eq 1 ]
+    [ "$status" -eq 2 ]
   done
   [ "$(jq -c .bar.layout.right "$HOME/.config/nova/shell.json" | jq length)" -gt 0 ]
 }
@@ -467,6 +467,6 @@ state() { nova-settings state | jq -c "$1"; }
   [ "$(nova-idle-screensaver)" = never ]
   for bad in 0 721 abc -5 "1 2"; do
     run nova-idle-screensaver "$bad"
-    [ "$status" -eq 1 ]
+    [ "$status" -eq 2 ]
   done
 }

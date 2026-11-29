@@ -272,7 +272,7 @@ fn main() {
             _ => fail(format!("{speed}: not a speed")),
         },
         _ => {
-            eprintln!("usage: nova-dictationd [--socket <path> | --hear <recording.pcm> | --play <recording.pcm> [<speed>] | --engine]");
+            eprintln!("Usage: nova-dictationd [--socket <path> | --hear <recording.pcm> | --play <recording.pcm> [<speed>] | --engine]");
             std::process::exit(2);
         }
     }

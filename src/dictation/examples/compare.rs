@@ -478,7 +478,7 @@ fn main() {
             std::fs::write(&args[2], bytes).expect("written");
         }
         Some("run") => run(&args[1], &args[2..]),
-        _ => eprintln!("usage: compare words <model> <pcm> | splice <in> <out> <s>:<pause>… | run <model> <pcm>[@<s>]…"),
+        _ => eprintln!("Usage: compare words <model> <pcm> | splice <in> <out> <s>:<pause>… | run <model> <pcm>[@<s>]…"),
     }
 }
 

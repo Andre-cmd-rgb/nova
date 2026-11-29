@@ -40,7 +40,7 @@ case ${1:-} in
   '' | services) ;;
   restart) exit 0 ;;
   *)
-    echo "usage: nova-session-settle" >&2
+    echo "Usage: nova-session-settle" >&2
     exit 2
     ;;
 esac

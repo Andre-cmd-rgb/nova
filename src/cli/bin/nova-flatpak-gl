@@ -45,7 +45,7 @@ LOADED_FILE=${NOVA_NVIDIA_VERSION_FILE:-/sys/module/nvidia/version}
 MISSING=${XDG_STATE_HOME:-${HOME:-}/.local/state}/nova/flatpak-gl-missing
 
 usage() {
-  echo "usage: nova-flatpak-gl drivers | check | sync [--quiet] | run <command> [args...]" >&2
+  echo "Usage: nova-flatpak-gl drivers | check | sync [--quiet] | run <command> [args...]" >&2
   exit 2
 }
 

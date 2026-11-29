@@ -100,7 +100,7 @@ band() { "$REPO_ROOT/src/cli/bin/nova-network-band" "$@"; }
   for args in 3 "5 6" auto6; do
     # shellcheck disable=SC2086 # the words of each case
     run band $args
-    [ "$status" -eq 1 ]
+    [ "$status" -eq 2 ]
   done
   [ ! -e "$CALLS" ]
 }

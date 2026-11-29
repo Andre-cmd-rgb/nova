@@ -1531,7 +1531,7 @@ cmd_sms_list() {
 
 cmd_sms_show() {
   local want=${1:-} id hash date number text
-  [[ $want =~ ^[0-9]+$ ]] || die "usage: mobile-data sms show <id>"
+  [[ $want =~ ^[0-9]+$ ]] || { echo "Usage: mobile-data sms show <id>" >&2; exit 2; }
   [[ -s $INBOX ]] || die "there are no messages"
 
   while IFS=$'\x1f' read -r id hash date number text; do
@@ -1757,7 +1757,7 @@ cmd_pin() {
 
 cmd_reset_day() {
   local day=${1:-}
-  [[ -n $day ]] || die "usage: mobile-data reset-day <1-31>"
+  [[ -n $day ]] || { echo "Usage: mobile-data reset-day <1-31>" >&2; exit 2; }
   [[ $day =~ ^[0-9]+$ ]] && ((10#$day >= 1 && 10#$day <= 31)) ||
     die "the renewal day must be 1-31"
   set_cfg RESET_DAY "$((10#$day))" || die "could not write $CONFIG"

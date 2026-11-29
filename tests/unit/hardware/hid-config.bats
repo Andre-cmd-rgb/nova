@@ -216,7 +216,7 @@ VIA=0660ff0961a1010962150026ff009508750881020963150026ff00950875089102c0
 @test "without a node it says how it is used" {
   run "$HELPER"
   [ "$status" -eq 2 ]
-  [[ $output == usage:* ]]
+  [[ $output == Usage:* ]]
 }
 
 @test "the rule: udev reads it" {

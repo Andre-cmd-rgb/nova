@@ -182,7 +182,7 @@ propose() { # <candidate json> <live json> <name>...
 
 cmd_set() {
   local name=${1:-} setting=${2:-} value=${3:-} live entry key candidate others
-  [[ -n $name && -n $setting ]] || die "usage: nova monitor set <display> <setting> <value>"
+  [[ -n $name && -n $setting ]] || { echo "Usage: nova monitor set <display> <setting> <value>" >&2; exit 2; }
   [[ $name =~ ^[A-Za-z0-9._-]+$ ]] || die "no display '$name'"
   live=$(monitors)
   jq -e --arg name "$name" 'any(.[]; .name == $name)' <<<"$live" >/dev/null || die "no display '$name'"
@@ -288,7 +288,7 @@ cmd_revert() {
 # A display back to ~/.config/hypr/monitors.lua's rules.
 cmd_reset() {
   local name=${1:-} live key kept
-  [[ -n $name ]] || die "usage: nova monitor reset <display>"
+  [[ -n $name ]] || { echo "Usage: nova monitor reset <display>" >&2; exit 2; }
   live=$(monitors)
   key=$(key_of "$live" "$name")
   [[ -n $key ]] || die "no display '$name'"

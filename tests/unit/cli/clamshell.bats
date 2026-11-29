@@ -249,7 +249,7 @@ hyprctl dispatch hl.dsp.dpms({ action = "enable" })' ]
 @test "internal and mirror: a wrong action is the usage, before Hyprland is asked" {
   for script in nova-hyprland-monitor-internal nova-hyprland-monitor-internal-mirror; do
     run "$script" sideways
-    [ "$status" -eq 1 ]
+    [ "$status" -eq 2 ]
     [ "$output" = "Usage: $script {on|off|toggle|recover}" ]
   done
   [ ! -s "$CALLS" ]

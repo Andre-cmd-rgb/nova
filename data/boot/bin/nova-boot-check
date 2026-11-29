@@ -126,7 +126,7 @@ run_check() {
 main() {
   case ${1:-} in
     pre | post | status) run_check "$1" ;;
-    *) echo "usage: nova-boot-check <pre|post|status>" >&2; return 2 ;;
+    *) echo "Usage: nova-boot-check <pre|post|status>" >&2; return 2 ;;
   esac
 }
 

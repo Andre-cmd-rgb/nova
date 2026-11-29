@@ -7,7 +7,7 @@ set -euo pipefail
 
 if (($# == 0)); then
   echo "Usage: nova-launch-or-focus-tui [--app-id=<app-id>] <command> [args...]" >&2
-  exit 1
+  exit 2
 fi
 
 # The terminal's window is found by the app id nova-launch-tui gives it, so

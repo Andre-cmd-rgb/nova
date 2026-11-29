@@ -205,7 +205,7 @@ EOF
 @test "anything else is refused, and nothing done" {
   run settle restarts
   [ "$status" -eq 2 ]
-  [[ $output == *"usage: nova-session-settle"* ]]
+  [[ $output == *"Usage: nova-session-settle"* ]]
   [ ! -e "$CALLS" ]
 }
 

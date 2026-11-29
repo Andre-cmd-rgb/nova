@@ -8,7 +8,7 @@ set -euo pipefail
 
 if (($# == 0)); then
   echo "Usage: nova-hook <name> [args...]" >&2
-  exit 1
+  exit 2
 fi
 
 # Hooks are the user's own scripts, run with bash and the arguments that came

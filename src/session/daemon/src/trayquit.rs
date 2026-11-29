@@ -1185,7 +1185,7 @@ fn tell(name: Option<&str>, why: &str) {
         .status();
 }
 
-const USAGE: &str = "usage: nova-tray-quit check|quit <id> [<title>]";
+const USAGE: &str = "Usage: nova-tray-quit check|quit <id> [<title>]";
 
 pub fn main() -> i32 {
     let args: Vec<String> = std::env::args().skip(1).collect();

@@ -7,7 +7,7 @@ set -euo pipefail
 
 usage() {
   echo "Usage: nova-hyprland-window-width save|restore" >&2
-  exit 1
+  exit 2
 }
 
 action=${1:-}

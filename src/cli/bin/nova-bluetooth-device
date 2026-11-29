@@ -16,7 +16,7 @@ case $action in
 esac
 if [[ -z $action || ! $device =~ ^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$ ]]; then
   echo "Usage: nova-bluetooth-device [pair|connect|disconnect|forget] <address>" >&2
-  exit 1
+  exit 2
 fi
 
 # bluetoothctl, given so long, its output kept and its failure no failure

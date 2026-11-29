@@ -60,6 +60,6 @@ case ${1:-} in
   is-on) is_on ;;
   *)
     echo "Usage: nova-bluetooth-power <on|off|toggle|is-on>" >&2
-    exit 1
+    exit 2
     ;;
 esac
