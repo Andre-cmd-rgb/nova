@@ -11,6 +11,14 @@
 # adaptive theme follows prefers-color-scheme: light with Nova's real light
 # palette. Each file is written beside itself and renamed into place, so a
 # failed run leaves the one there whole.
+#
+# nova-theme runs in a home and a runtime folder of its own, which go when
+# this ends: `palette` makes its sample of the photo in $XDG_RUNTIME_DIR/nova,
+# which, run from a session, would be that session's. Nothing of the caller's
+# reaches it but PATH: no bus, no display, no settings, no NOVA_SANDBOXED.
+# With --root it reads the photo through the tree's own nova-sandboxed, as the
+# computer this runs on may have none, or an older one; without, through the
+# one installed.
 
 set -euo pipefail
 
@@ -32,21 +40,23 @@ if [[ -n $root ]]; then
   root=$(cd "$root" && pwd)
   nova_theme=$root/usr/lib/nova/bin/nova-theme
   [[ -x $nova_theme ]] || { echo "site-palettes: $nova_theme is not executable" >&2; exit 1; }
-  # It reads a photo through vipsthumbnail in nova-sandboxed: the tree's
-  # own, as the computer this runs on may have none, or an older one.
-  export NOVA_SANDBOXED=${NOVA_SANDBOXED:-$root/usr/lib/nova/bin/nova-sandboxed}
 else
   nova_theme=$(command -v nova-theme || true)
   [[ -n $nova_theme ]] || { echo "site-palettes: needs nova-theme (pass --root <dir>)" >&2; exit 1; }
 fi
 
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+mkdir -m 700 "$work/run"
+mkdir "$work/home"
+sealed=(env -i HOME="$work/home" XDG_RUNTIME_DIR="$work/run" XDG_CONFIG_HOME="$work/home/.config"
+  XDG_DATA_HOME="$work/home/.local/share" XDG_STATE_HOME="$work/home/.local/state"
+  XDG_CACHE_HOME="$work/home/.cache" LANG=C.UTF-8 PATH="$PATH")
+[[ -z $root ]] || sealed+=(NOVA_SANDBOXED="$root/usr/lib/nova/bin/nova-sandboxed")
+
 write_palette() { # <photo> <out> [mode]
   local photo=$1 out=$2 mode=${3:-} raw tmp
-  if [[ -n $mode ]]; then
-    raw=$("$nova_theme" palette "$photo" "$mode")
-  else
-    raw=$("$nova_theme" palette "$photo")
-  fi
+  raw=$("${sealed[@]}" "$nova_theme" palette "$photo" ${mode:+"$mode"})
   grep -q '^background = ' <<<"$raw" || { echo "site-palettes: no palette for $photo" >&2; return 1; }
   tmp=$(mktemp "$out.XXXXXX")
   if ! {

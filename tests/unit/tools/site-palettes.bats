@@ -2,8 +2,8 @@
 
 # tools/site-palettes: each of the site's photos gets the palette Nova's own
 # `nova-theme palette` gives it, from a stand-in here, and a write that fails
-# leaves the palette there whole. nova-theme reads the photos through the
-# tree's own nova-sandboxed.
+# leaves the palette there whole. nova-theme runs sealed from the caller's
+# session, reading photos through the tree's own nova-sandboxed.
 
 load ../test_helper
 
@@ -12,13 +12,18 @@ setup() {
   ROOT=$SCRATCH/root
   WALLS=$SCRATCH/walls
   mkdir -p "$ROOT/usr/lib/nova/bin" "$WALLS"
-  # palette <photo> [light|dark]; none for broken.jpg. It says in the
-  # palette which nova-sandboxed it was given.
+  # palette <photo> [light|dark]; none for broken.jpg. Like the real one, it
+  # makes its sample in $XDG_RUNTIME_DIR/nova, and it says in the palette
+  # what it was run with.
   cat >"$ROOT/usr/lib/nova/bin/nova-theme" <<'STUB'
 #!/bin/bash
 [[ $1 == palette && ${2##*/} != broken.jpg ]] || exit 1
+mkdir -p "$XDG_RUNTIME_DIR/nova" && touch "$XDG_RUNTIME_DIR/nova/sample.$$.making"
 printf '# made by the stand-in\nmode = "%s"\nbackground = "#101010"\nforeground = "#f0f0f0"\n' "${3:-dark}"
-printf 'sandboxed = "%s"\n' "${NOVA_SANDBOXED-}"
+printf 'sandboxed = "%s"\nhome = "%s"\nruntime = "%s"\nruntime-mode = "%s"\n' \
+  "${NOVA_SANDBOXED-}" "${HOME-}" "${XDG_RUNTIME_DIR-}" "$(stat -c %a "$XDG_RUNTIME_DIR")"
+printf 'config = "%s"\nbus = "%s"\ndisplay = "%s%s"\n' \
+  "${XDG_CONFIG_HOME-}" "${DBUS_SESSION_BUS_ADDRESS-}" "${WAYLAND_DISPLAY-}" "${DISPLAY-}"
 STUB
   chmod +x "$ROOT/usr/lib/nova/bin/nova-theme"
   touch "$WALLS/aurora.jpg" "$WALLS/coast.jpg"
@@ -67,10 +72,34 @@ background = "#000000"
 # The value of <key> in a palette the stand-in wrote.
 said() { sed -n "s/^$1 = \"\\(.*\\)\"$/\\1/p" "$2"; }
 
-@test "nova-theme reads the photos through the tree's own nova-sandboxed" {
-  run palettes
+@test "nova-theme reads the photos through the tree's own nova-sandboxed, in a home and runtime folder of its own" {
+  caller=$SCRATCH/caller
+  mkdir -p "$caller/home" "$caller/run"
+  HOME=$caller/home XDG_RUNTIME_DIR=$caller/run XDG_CONFIG_HOME=$caller/home/.config \
+    NOVA_SANDBOXED=/caller/nova-sandboxed DBUS_SESSION_BUS_ADDRESS=unix:path=$caller/run/bus \
+    WAYLAND_DISPLAY=wayland-1 DISPLAY=:0 run palettes
   [ "$status" -eq 0 ]
-  # Never the computer's own /usr/lib/nova/bin one, which may be older, or
-  # not there.
-  [ "$(said sandboxed "$WALLS/aurora.colors.toml")" = "$ROOT/usr/lib/nova/bin/nova-sandboxed" ]
+  palette=$WALLS/aurora.colors.toml
+  # The tree's helper, never the computer's own /usr/lib/nova/bin one, nor
+  # the caller's.
+  [ "$(said sandboxed "$palette")" = "$ROOT/usr/lib/nova/bin/nova-sandboxed" ]
+  # A home and runtime folder of its own (the runtime folder the user's
+  # alone, as nova-theme wants it), gone once the run is done.
+  home=$(said home "$palette") runtime=$(said runtime "$palette")
+  [ -n "$home" ] && [ "$home" != "$caller/home" ] && [ ! -e "$home" ]
+  [ -n "$runtime" ] && [ "$runtime" != "$caller/run" ] && [ ! -e "$runtime" ]
+  [ "$(said runtime-mode "$palette")" = 700 ]
+  [[ $(said config "$palette") == "$home"/* ]]
+  # Nothing of the caller's session: no bus, no display, nothing written in
+  # its runtime folder.
+  [ -z "$(said bus "$palette")" ] && [ -z "$(said display "$palette")" ]
+  [ -z "$(ls -A "$caller/run")" ]
+}
+
+@test "without --root, nova-theme from PATH uses the installed nova-sandboxed, not the caller's" {
+  mkdir -p "$SCRATCH/bin"
+  cp "$ROOT/usr/lib/nova/bin/nova-theme" "$SCRATCH/bin/"
+  NOVA_SANDBOXED=/caller/nova-sandboxed PATH=$SCRATCH/bin:$PATH run "$REPO_ROOT/tools/site-palettes" --dir "$WALLS"
+  [ "$status" -eq 0 ]
+  [ -z "$(said sandboxed "$WALLS/aurora.colors.toml")" ]
 }
