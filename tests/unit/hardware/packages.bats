@@ -1,7 +1,8 @@
 #!/usr/bin/env bats
-# nova-hw-packages: the packages a computer's hardware needs, from a sysfs and
-# a cpuinfo of the test's own.
+# nova-hw-packages: the packages a computer's hardware needs, from a sysfs, a
+# cpuinfo and a model's profile of the test's own.
 
+bats_require_minimum_version 1.5.0
 load ../test_helper
 
 packages="$REPO_ROOT/data/hardware/bin/nova-hw-packages"
@@ -9,19 +10,24 @@ packages="$REPO_ROOT/data/hardware/bin/nova-hw-packages"
 setup() {
   setup_scratch
   export NOVA_CPUINFO="$SCRATCH/cpuinfo" NOVA_PCI_DEVICES_PATH="$SCRATCH/pci"
-  mkdir -p "$NOVA_PCI_DEVICES_PATH"
-  # pacman as a system with an NVIDIA kernel module installed, unless
-  # $NO_NVIDIA_MODULE, and with the packages in $DEPS installed as
-  # dependencies ($PROVIDER the one that provides nvidia-utils); anything
-  # else is the real pacman's (the test below that resolves Steam on
-  # package lists of its own).
+  # The models and their profiles, and this computer's DMI fields, of the
+  # test's own: none, unless a test makes them.
+  export NOVA_HARDWARE="$SCRATCH/hardware" NOVA_DMI_PATH="$SCRATCH/dmi"
+  mkdir -p "$NOVA_PCI_DEVICES_PATH" "$NOVA_HARDWARE" "$NOVA_DMI_PATH"
+  # pacman as a system with linux-nova installed, unless $NO_LINUX_NOVA, and
+  # an NVIDIA kernel module, unless $NO_NVIDIA_MODULE, and with the packages
+  # in $DEPS installed as dependencies ($PROVIDER the one that provides
+  # nvidia-utils); anything else is the real pacman's (the test below that
+  # resolves Steam on package lists of its own).
   REAL_PACMAN=$(command -v pacman || true)
   export REAL_PACMAN
   mkdir -p "$SCRATCH/bin"
   cat >"$SCRATCH/bin/pacman" <<'STUB'
 #!/bin/bash
 case $1 in
-  -T) [[ $2 == NVIDIA-MODULE && -z ${NO_NVIDIA_MODULE:-} ]] && exit 0; shift; printf '%s\n' "$@"; exit 127 ;;
+  -T) [[ $2 == NVIDIA-MODULE && -z ${NO_NVIDIA_MODULE:-} ]] && exit 0
+    [[ $2 == linux-nova && -z ${NO_LINUX_NOVA:-} ]] && exit 0
+    shift; printf '%s\n' "$@"; exit 127 ;;
   -Qqd) [[ $3 == nvidia-utils && -n ${PROVIDER:-} ]] && echo "$PROVIDER" && exit 0
     [[ " ${DEPS:-} " == *" $3 "* ]] && echo "$3" && exit 0; exit 1 ;;
 esac
@@ -42,6 +48,15 @@ pci() { # name class vendor device
 }
 
 cpu() { printf 'vendor_id\t: %s\n' "$1" >"$NOVA_CPUINFO"; }
+
+# This computer as a model the test's own models list knows, with the
+# profile's packages list.
+model() { # product_version profile [packages]
+  echo "$1" >"$NOVA_DMI_PATH/product_version"
+  printf '%s\t%s\n' "$1" "$2" >>"$NOVA_HARDWARE/models"
+  mkdir -p "$NOVA_HARDWARE/$2"
+  [[ -z ${3:-} ]] || printf '%s' "$3" >"$NOVA_HARDWARE/$2/packages"
+}
 
 lines() { printf '%s\n' "$@"; }
 
@@ -162,6 +177,78 @@ p1() {
   pci 0000:00:05.0 0x048000 0x8086 0xa75d
   "$packages" | grep -qx pipewire-libcamera
   grep -qx pipewire-libcamera <<<"$every"
+  # And every model's profile, on either kernel.
+  model "Laptop 1" laptop-one $'nvidia-open-nova\nfprintd # the reader\n'
+  model "Laptop 2" laptop-two $'calf\n'
+  every=$("$packages" --every)
+  for kernel in linux-nova linux; do
+    while IFS= read -r p; do
+      grep -qx -- "$p" <<<"$every"
+    done < <("$packages" --profile --kernel "$kernel")
+  done
+  grep -qx calf <<<"$every"
+  [ -z "$(sort <<<"$every" | uniq -d)" ]
+}
+
+@test "--profile: what the model's profile adds, NVIDIA's modules the kernel's" {
+  intel_only
+  model "ThinkPad Example" thinkpad-example $'# the profile\nnvidia-open-nova  # the modules\n\nfprintd\nfprintd\ncalf'
+  run "$packages" --profile --kernel linux-nova
+  [ "$status" -eq 0 ]
+  [ "$output" = "$(lines nvidia-open-nova fprintd calf)" ]
+  run "$packages" --profile --kernel linux
+  [ "$output" = "$(lines nvidia-open fprintd calf)" ]
+  # The kernel unnamed is the installed one, as for nova update and nova
+  # doctor: linux-nova where it is installed, Arch's linux otherwise.
+  run "$packages" --profile
+  [ "$output" = "$(lines nvidia-open-nova fprintd calf)" ]
+  NO_LINUX_NOVA=1 run "$packages" --profile
+  [ "$output" = "$(lines nvidia-open fprintd calf)" ]
+  # The first mode, the installer's, has them with the rest.
+  run "$packages" --kernel linux
+  [ "$output" = "$(lines intel-ucode intel-media-driver vulkan-intel nvidia-open fprintd calf)" ]
+}
+
+@test "--profile: none on a model with no profile, nor where the model cannot be read, nor for a portable Nova" {
+  intel_only
+  model "ThinkPad Example" thinkpad-example $'fprintd\n'
+  # A portable Nova starts a different computer each time: what nova update
+  # gave it alone, before the installer and nova doctor asked here.
+  run "$packages" --profile --portable
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+  run "$packages" --portable --kernel linux
+  [[ $output != *fprintd* ]]
+  echo "Another Laptop" >"$NOVA_DMI_PATH/product_version"
+  run "$packages" --profile
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+  rm "$NOVA_DMI_PATH/product_version"
+  run "$packages" --profile
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+  # A profile with no packages list (only /etc files) adds none.
+  model "Laptop Plain" laptop-plain
+  run "$packages" --profile
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+}
+
+@test "--profile: a line that is no package's name is passed over, and said, as the names go to pacman as root" {
+  model "ThinkPad Example" thinkpad-example $'fprintd\n--noconfirm\n.hidden\ncalf\n'
+  run --separate-stderr "$packages" --profile
+  [ "$status" -eq 0 ]
+  [ "$output" = "$(lines fprintd calf)" ]
+  [[ $stderr == *"ignoring '--noconfirm'"* && $stderr == *"ignoring '.hidden'"* ]]
+}
+
+# The installer, nova update and nova doctor each read a model's list once,
+# and only nova update gave a portable Nova none of it: nova-hw-packages
+# reads it for all three now, and nothing else names a profile's list.
+@test "a model's packages list is read in nova-hw-packages alone" {
+  run grep -rlE --exclude-dir=target '/(\$\{?[A-Za-z_]+\}?|\*)/packages\b' \
+    "$REPO_ROOT/src" "$REPO_ROOT/data" "$REPO_ROOT/installer"
+  [ "$output" = "$REPO_ROOT/data/hardware/bin/nova-hw-packages" ]
 }
 
 @test "arguments: one mode, a kernel's name, nothing else" {

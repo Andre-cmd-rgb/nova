@@ -240,6 +240,9 @@ doctor() { "$REPO_ROOT/src/cli/bin/nova-doctor" "$@"; }
   export NOVA_HARDWARE="$SCRATCH/hardware"
   write_file "$NOVA_HARDWARE/thinkpad-p1-gen4i/packages" $'# the profile\nfprintd\ncalf  # the tuning\nlsp-plugins-lv2\n'
   stub nova-hw-detect 'echo thinkpad-p1-gen4i'
+  # The real nova-hw-packages reads the list, as for nova update, beside the
+  # stubbed nova-hw-detect.
+  cp "$REPO_ROOT/data/hardware/bin/nova-hw-packages" "$SCRATCH/bin/"
   stub pacman 'case $1 in -Q) echo "nova 1.0.0beta.1-1" ;; -Qk) echo "nova: 1200 total files, 0 missing files" ;;
     -T) shift; for p in "$@"; do [[ $p == calf ]] && echo "$p"; done; exit 127 ;; esac'
   run doctor
@@ -249,6 +252,14 @@ doctor() { "$REPO_ROOT/src/cli/bin/nova-doctor" "$@"; }
   stub pacman 'case $1 in -Q) echo "nova 1.0.0beta.1-1" ;; -Qk) echo "nova: 1200 total files, 0 missing files" ;; esac'
   run doctor
   [[ $output == *"ok    this computer's packages are installed"* ]]
+  # A portable Nova takes no model's profile, as nova update installs none of
+  # it: nothing is missing there.
+  touch "$NOVA_PORTABLE_MARKER"
+  stub pacman 'case $1 in -Q) echo "nova 1.0.0beta.1-1" ;; -Qk) echo "nova: 1200 total files, 0 missing files" ;;
+    -T) shift; printf "%s\n" "$@"; exit 127 ;; esac'
+  run doctor
+  [[ $output == *"--    a portable Nova: no model's hardware profile"* ]]
+  [[ $output != *"packages this computer needs"* && $output != *"hardware profile: thinkpad-p1-gen4i"* ]]
 }
 
 @test "an undervolt: on, with the core's and the cache's, or held with why" {

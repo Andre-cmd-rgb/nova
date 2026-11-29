@@ -12,11 +12,14 @@ setup() {
   export NOVA_RELEASE_FILE="$SCRATCH/release.toml"
   export NOVA_ZONEINFO="$SCRATCH/zoneinfo"
   export NOVA_EFI_PATH="$SCRATCH/efi"
-  mkdir -p "$NOVA_INSTALLER_SHARE/hardware" "$NOVA_PCI_DEVICES_PATH" "$NOVA_EFI_PATH/efivars"
+  # The computer's DMI fields: none, unless a test gives some.
+  export NOVA_DMI_PATH="$SCRATCH/dmi"
+  mkdir -p "$NOVA_INSTALLER_SHARE/hardware" "$NOVA_PCI_DEVICES_PATH" "$NOVA_EFI_PATH/efivars" "$NOVA_DMI_PATH"
   cp "$REPO_ROOT/installer/packages" "$NOVA_INSTALLER_SHARE/packages"
+  # The hardware helpers and profiles, as tools/build-iso puts them on the stick.
   cp -r "$REPO_ROOT/data/hardware/thinkpad-p1-gen4i" "$NOVA_INSTALLER_SHARE/hardware/"
-  cp "$REPO_ROOT/data/hardware/bin/nova-hw-model" "$NOVA_INSTALLER_SHARE/hardware/"
-  cp "$REPO_ROOT/data/hardware/bin/nova-hw-packages" "$NOVA_INSTALLER_SHARE/hardware/"
+  cp "$REPO_ROOT/data/hardware/models" "$REPO_ROOT/data/hardware/bin/nova-hw-detect" "$REPO_ROOT/data/hardware/bin/nova-hw-model" \
+    "$REPO_ROOT/data/hardware/bin/nova-hw-packages" "$NOVA_INSTALLER_SHARE/hardware/"
   # shellcheck source=/dev/null
   source "$REPO_ROOT/installer/nova-install"
 }
@@ -193,22 +196,33 @@ END
   [ "$output" = "$(printf '%s\n' amd-ucode vulkan-nouveau)" ]
 }
 
-@test "profile_packages: nvidia-open-nova becomes nvidia-open on Arch's kernel" {
+@test "the model's profile: its packages from the stick's nova-hw-packages, with the kernel's NVIDIA modules" {
   mkdir -p "$NOVA_INSTALLER_SHARE/hardware/some-laptop"
+  printf 'Some Laptop\tsome-laptop\n' >"$NOVA_INSTALLER_SHARE/hardware/models"
   printf '# a profile\nnvidia-open-nova  # the modules\nfprintd\n' >"$NOVA_INSTALLER_SHARE/hardware/some-laptop/packages"
-  run profile_packages some-laptop linux
-  [ "$output" = "$(printf '%s\n' nvidia-open fprintd)" ]
-  run profile_packages some-laptop linux-nova
-  [ "$output" = "$(printf '%s\n' nvidia-open-nova fprintd)" ]
-  run profile_packages "" linux-nova
-  [ -z "$output" ]
+  echo "Some Laptop" >"$NOVA_DMI_PATH/product_version"
+  printf 'vendor_id\t: GenuineIntel\n' >"$NOVA_CPUINFO"
+  [ "$(hardware_profile)" = some-laptop ]
+  run hardware_packages linux
+  [ "$output" = "$(printf '%s\n' intel-ucode nvidia-open fprintd)" ]
+  run hardware_packages linux-nova
+  [ "$output" = "$(printf '%s\n' intel-ucode nvidia-open-nova fprintd)" ]
+  # Another computer has none, and so does a portable install.
+  echo "Other Laptop" >"$NOVA_DMI_PATH/product_version"
+  run hardware_packages linux-nova
+  [ "$output" = intel-ucode ]
+  echo "Some Laptop" >"$NOVA_DMI_PATH/product_version"
+  portable_mode
+  run hardware_packages linux
+  [[ $output != *fprintd* && $output != *nvidia* ]]
 }
 
 @test "package_set: the base list, both kernels and the hardware, each once" {
   { echo "$V3_FLAGS"; printf 'vendor_id\t: GenuineIntel\n'; } >"$NOVA_CPUINFO"
   pci 0000:00:02.0 0x030000 0x8086 0x9a60
   pci 0000:01:00.0 0x030000 0x10de 0x25b8
-  run package_set linux-nova thinkpad-p1-gen4i
+  echo "ThinkPad P1 Gen 4i" >"$NOVA_DMI_PATH/product_version"
+  run package_set linux-nova
   [ "$status" -eq 0 ]
   for p in base nova linux-nova linux-lts intel-ucode intel-media-driver nvidia-open-nova nvidia-utils fprintd calf lsp-plugins-lv2; do
     grep -qx "$p" <<<"$output"
@@ -222,23 +236,23 @@ END
   pci 0000:00:02.0 0x030000 0x8086 0x9a60
   printf '#!/bin/bash\nexit 1\n' >"$NOVA_INSTALLER_SHARE/hardware/nova-hw-packages"
   # As nova-install calls it, in a condition: errexit is off there.
-  run bash -c 'source "$1"; package_set linux-nova "" || echo failed' _ "$REPO_ROOT/installer/nova-install"
+  run bash -c 'source "$1"; package_set linux-nova || echo failed' _ "$REPO_ROOT/installer/nova-install"
   [[ $output == *failed* ]]
   rm "$NOVA_INSTALLER_SHARE/hardware/nova-hw-packages"
-  run bash -c 'source "$1"; package_set linux-nova "" || echo failed' _ "$REPO_ROOT/installer/nova-install"
+  run bash -c 'source "$1"; package_set linux-nova || echo failed' _ "$REPO_ROOT/installer/nova-install"
   [[ $output == *failed* ]]
   # Online, the check before the erase says so; and pacstrap is never run.
-  run packages_available linux-nova "" 2026/10/19 https://example.org/repo
+  run packages_available linux-nova 2026/10/19 https://example.org/repo
   [ "$status" -ne 0 ]
   pacstrap() { echo "pacstrap ran" >>"$SCRATCH/pacstrap"; }
-  run install_packages linux-nova "" 2026/10/19 https://example.org/repo
+  run install_packages linux-nova 2026/10/19 https://example.org/repo
   [ "$status" -ne 0 ]
   [[ $output == *"could not tell which packages this computer needs"* ]]
   [ ! -e "$SCRATCH/pacstrap" ]
   # nova-install checks it before the disk is erased, on the stick's path too.
   local main
   main=$(sed -n '/^main() {/,/^}/p' "$REPO_ROOT/installer/nova-install")
-  [ "$(grep -nF 'package_set "$kernel" "$profile" "${extra[@]}" >/dev/null' <<<"$main" | cut -d: -f1)" -lt "$(grep -nF 'step "Partitioning and formatting"' <<<"$main" | cut -d: -f1)" ]
+  [ "$(grep -nF 'package_set "$kernel" "${extra[@]}" >/dev/null' <<<"$main" | cut -d: -f1)" -lt "$(grep -nF 'step "Partitioning and formatting"' <<<"$main" | cut -d: -f1)" ]
 }
 
 @test "candidate_disks: a portable install takes USB and removable disks of 32 GB or more" {
@@ -282,7 +296,7 @@ EOF
   run hardware_packages linux
   [ "$output" = "$(printf '%s\n' intel-ucode amd-ucode intel-media-driver vulkan-intel vulkan-radeon vulkan-nouveau)" ]
   [ -z "$(hardware_profile)" ]
-  run package_set linux ''
+  run package_set linux
   [[ $output != *nvidia* ]]
   # The offline packages on an installer stick can make one too.
   every_package | grep -qx vulkan-nouveau
@@ -412,7 +426,7 @@ secure_boot() { # 0|1
     done
     echo 'installing base...'
   }
-  install_packages linux-nova '' 2026/10/19 https://example.org/repo 2>/dev/null
+  install_packages linux-nova 2026/10/19 https://example.org/repo 2>/dev/null
   grep -qx 'installing base...' "$LOG"
   # The masks go with pacstrap.
   [ ! -e "$(cat "$SCRATCH/hookdir")" ]
@@ -424,11 +438,11 @@ secure_boot() { # 0|1
   package_set() { echo base; }
   sleep() { :; }
   pacstrap() { echo try >>"$SCRATCH/tries"; [ "$(wc -l <"$SCRATCH/tries")" -ge 2 ]; }
-  install_packages linux-nova '' 2026/10/19 https://example.org/repo 2>/dev/null
+  install_packages linux-nova 2026/10/19 https://example.org/repo 2>/dev/null
   [ "$(wc -l <"$SCRATCH/tries")" -eq 2 ]
   : >"$SCRATCH/tries"
   pacstrap() { echo try >>"$SCRATCH/tries"; return 1; }
-  run install_packages linux-nova '' 2026/10/19 https://example.org/repo
+  run install_packages linux-nova 2026/10/19 https://example.org/repo
   [ "$status" -eq 1 ]
   [ "$(wc -l <"$SCRATCH/tries")" -eq 3 ]
   [[ $output == *"The disk is erased already"* ]]
@@ -442,12 +456,12 @@ secure_boot() { # 0|1
     echo "${2%/*}" >"$SCRATCH/dir"
     [[ $* != *" -Sp "* || $* != *missing-package* ]]
   }
-  run packages_available linux "" 2026/10/19 https://example.org/repo fprintd
+  run packages_available linux 2026/10/19 https://example.org/repo fprintd
   [ "$status" -eq 0 ]
   [ "$(sed -n 1p "$SCRATCH/calls")" = "pacman -Sy" ]
   [ "$(sed -n 2p "$SCRATCH/calls")" = 2 ]
   [[ $(sed -n 3p "$SCRATCH/calls") == "pacman -Sp --print-format %n base "*" fprintd" ]]
-  run packages_available linux "" 2026/10/19 https://example.org/repo missing-package
+  run packages_available linux 2026/10/19 https://example.org/repo missing-package
   [ "$status" -ne 0 ]
   [ ! -e "$(cat "$SCRATCH/dir")" ]
 }
@@ -456,7 +470,7 @@ secure_boot() { # 0|1
   mkdir -p "$NOVA_OFFLINE_REPO"
   : >"$NOVA_OFFLINE_REPO/nova-offline.db"
   pacman() { echo called >>"$SCRATCH/calls"; }
-  run packages_available linux "" 2026/10/19 https://example.org/repo
+  run packages_available linux 2026/10/19 https://example.org/repo
   [ "$status" -eq 0 ]
   [ ! -e "$SCRATCH/calls" ]
 }
@@ -470,7 +484,7 @@ secure_boot() { # 0|1
     echo "pacman ${*:7}" >>"$SCRATCH/calls"
     grep -c -e '^\[nova-offline\]$' -e '^\[extra\]$' "$2" >>"$SCRATCH/calls"
   }
-  run packages_available linux "" 2026/10/19 https://example.org/repo firefox
+  run packages_available linux 2026/10/19 https://example.org/repo firefox
   [ "$status" -eq 0 ]
   [ "$(sed -n 1p "$SCRATCH/calls")" = "pacman -Sy" ]
   [ "$(sed -n 2p "$SCRATCH/calls")" = 2 ]

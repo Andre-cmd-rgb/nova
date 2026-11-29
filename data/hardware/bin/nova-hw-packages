@@ -2,15 +2,15 @@
 
 # nova:summary=Print the packages this computer's hardware needs
 # nova:hidden=true
-# nova:args=[--graphics | --lib32 | --needed-by | --stray | --every] [--kernel <name>] [--portable]
+# nova:args=[--graphics | --lib32 | --needed-by | --stray | --profile | --every] [--kernel <name>] [--portable]
 #
 # The one place that says which packages a computer's hardware needs, from
 # its CPU and the display controllers and camera in sysfs (never lspci, which
-# wakes a sleeping GPU). One per line, each once.
+# wakes a sleeping GPU), and from its model's profile. One per line, each once.
 #
 #   (no mode)    all of it, as the installer installs it: the CPU's microcode,
 #                each display controller's drivers (NVIDIA's kernel modules
-#                for --kernel), and the camera's
+#                for --kernel), the camera's, and the profile's (--profile)
 #   --graphics   only the 64-bit OpenGL and Vulkan drivers of the display
 #                controllers
 #   --lib32      only their 32-bit OpenGL and Vulkan drivers, which Steam,
@@ -22,13 +22,28 @@
 #                installed as a dependency where no NVIDIA kernel module is
 #                installed to run it: what nova update takes out, and what
 #                nova doctor warns of
-#   --every      every package the first mode prints on any computer, for the
-#                installer stick's offline packages
-#   --kernel K   the kernel NVIDIA's modules are built for (linux-nova by
-#                default); Arch's linux and linux-lts get Arch's nvidia-open
+#   --profile    only what the model's profile adds (its packages list, for
+#                the profile nova-hw-detect names), as nova update keeps it
+#                installed and nova doctor looks for it: none on a computer
+#                Nova has no profile for, nor on a portable Nova
+#   --every      every package the first mode prints on any computer, every
+#                profile's too, for the installer stick's offline packages
+#   --kernel K   the kernel NVIDIA's modules are built for: by default the
+#                installed one, linux-nova where it is installed and Arch's
+#                linux otherwise (the installer names the one it installs);
+#                Arch's linux and linux-lts get Arch's nvidia-open
 #   --portable   for a portable Nova, which starts a different computer each
 #                time: both microcodes, every Mesa driver, and NVIDIA cards
-#                on nouveau, whose driver NVIDIA's own package blacklists
+#                on nouveau, whose driver NVIDIA's own package blacklists,
+#                and no model's profile: what is right for one model can be
+#                wrong for the next
+#
+# A profile's list (data/hardware/<profile>/packages) is a package a line, a
+# # starting a comment. nvidia-open-nova in it is NVIDIA's modules for
+# linux-nova, and the kernel's own for another (nvidia-open for Arch's). It
+# is read here alone: the installer, nova update and nova doctor read it
+# apart once, and only nova update knew to give a portable Nova none of it
+# (tests/unit/hardware/packages.bats keeps it so).
 #
 # Why a list of its own for the graphics drivers: an app that needs "a Vulkan
 # driver" (Steam needs vulkan-driver and lib32-vulkan-driver) leaves pacman
@@ -49,12 +64,14 @@
 # the graphics modes give the card nouveau's drivers then. The first mode is
 # the installer's, which installs the modules with the rest.
 #
-# NOVA_CPUINFO and NOVA_PCI_DEVICES_PATH are for tests and the installer's; a
-# bus of theirs has no card off it unless NOVA_POWER_NVIDIA_CACHE says so.
+# NOVA_CPUINFO, NOVA_PCI_DEVICES_PATH and NOVA_HARDWARE (the profiles, which
+# nova-hw-detect reads too) are for tests and the installer's; a bus of
+# theirs has no card off it unless NOVA_POWER_NVIDIA_CACHE says so.
 
 set -euo pipefail
 
 cpuinfo=${NOVA_CPUINFO:-/proc/cpuinfo}
+hardware=${NOVA_HARDWARE:-/usr/share/nova/hardware}
 pci=${NOVA_PCI_DEVICES_PATH:-/sys/bus/pci/devices}
 if [[ -n ${NOVA_PCI_DEVICES_PATH:-} ]]; then
   off_bus=${NOVA_POWER_NVIDIA_CACHE:-}
@@ -63,14 +80,14 @@ else
 fi
 
 usage() {
-  echo "usage: nova-hw-packages [--graphics | --lib32 | --needed-by | --stray | --every] [--kernel <name>] [--portable]" >&2
+  echo "usage: nova-hw-packages [--graphics | --lib32 | --needed-by | --stray | --profile | --every] [--kernel <name>] [--portable]" >&2
   exit 2
 }
 
-mode=all kernel=linux-nova portable=0
+mode=all kernel='' portable=0
 while (($#)); do
   case $1 in
-    --graphics | --lib32 | --needed-by | --stray | --every)
+    --graphics | --lib32 | --needed-by | --stray | --profile | --every)
       [[ $mode == all ]] || usage
       mode=${1#--}
       ;;
@@ -100,12 +117,61 @@ CAMERA_IPU=(libcamera libcamera-ipa pipewire-libcamera)
 # cards are nouveau's.
 TURING=0x1e00
 
+# The kernel, where none is named: the installed one. Only the modes that
+# print NVIDIA's modules ask pacman for it.
+if [[ -z $kernel && ($mode == all || $mode == profile) ]]; then
+  if pacman -T linux-nova > /dev/null 2>&1; then kernel=linux-nova; else kernel=linux; fi
+fi
+
 # The NVIDIA modules for a kernel: nvidia-open-nova only exists for
 # linux-nova. The LTS fallback kernel gets its own build, so it can drive the
 # card too.
-nvidia_modules() {
+kernel_modules() {
   if [[ $kernel == linux-nova ]]; then echo nvidia-open-nova; else echo nvidia-open; fi
+}
+
+nvidia_modules() {
+  kernel_modules
   echo nvidia-open-lts
+}
+
+# A profile's packages list, a name a line. What is no package's name is
+# passed over, and said: the names go to pacman as root, and a name never
+# begins as an option does.
+profile_list() { # file
+  local name
+  while IFS= read -r name || [[ -n $name ]]; do
+    name=${name%%#*}
+    name=${name//[[:space:]]/}
+    [[ -n $name ]] || continue
+    if [[ ! $name =~ ^[a-z0-9@_+][a-z0-9@._+-]*$ ]]; then
+      echo "nova-hw-packages: ignoring '$name' in $1" >&2
+      continue
+    fi
+    echo "$name"
+  done < "$1"
+}
+
+# What this computer's model profile adds, NVIDIA's modules the kernel's. A
+# computer nova-hw-detect knows no profile for (1), or cannot tell (2: no
+# DMI tables, as in a chroot), has none, and a portable Nova takes none.
+profile() {
+  local name status=0
+  ((!portable)) || return 0
+  name=$(NOVA_HARDWARE=$hardware "${0%/*}/nova-hw-detect") || status=$?
+  case $status in
+    0) ;;
+    1 | 2) return 0 ;;
+    *)
+      echo "nova-hw-packages: nova-hw-detect failed (exit $status)" >&2
+      return 1
+      ;;
+  esac
+  local list=$hardware/$name/packages
+  [[ -r $list ]] || return 0
+  while IFS= read -r name; do
+    if [[ $name == nvidia-open-nova ]]; then kernel_modules; else echo "$name"; fi
+  done < <(profile_list "$list")
 }
 
 # What drives each display controller, by kind: intel, amd, nvidia (NVIDIA's
@@ -236,13 +302,18 @@ all() {
   if has nvidia && { has intel || has amd; }; then echo nvidia-prime; fi
   if has nvidia; then echo libva-nvidia-driver; fi
   if ((camera)); then printf '%s\n' "${CAMERA_IPU[@]}"; fi
+  profile
 }
 
 every() {
+  local list
   printf '%s\n' intel-ucode amd-ucode intel-media-driver vulkan-intel vulkan-radeon vulkan-nouveau
   kernel=linux-nova nvidia_modules
   kernel=linux nvidia_modules
   printf '%s\n' nvidia-utils nvidia-prime libva-nvidia-driver "${CAMERA_IPU[@]}"
+  for list in "$hardware"/*/packages; do
+    if [[ -r $list ]]; then profile_list "$list"; fi
+  done
 }
 
 if [[ $mode == every ]]; then
@@ -251,6 +322,10 @@ if [[ $mode == every ]]; then
 fi
 if [[ $mode == stray ]]; then
   stray
+  exit 0
+fi
+if [[ $mode == profile ]]; then
+  profile | awk '!seen[$0]++'
   exit 0
 fi
 scan

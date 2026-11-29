@@ -84,11 +84,11 @@ EOF
 # Nothing is installed from this, so signatures are left to pacstrap. From the
 # stick alone, nothing needs asking; with ONLINE_TOO, the stick and the
 # snapshot are asked together.
-packages_available() { # kernel profile arch_date nova_repo [package...]
-  local kernel=$1 profile=$2 arch_date=$3 nova_repo=$4 dir status=0 list
+packages_available() { # kernel arch_date nova_repo [package...]
+  local kernel=$1 arch_date=$2 nova_repo=$3 dir status=0 list
   local -a packages
   packages_online || return 0
-  list=$(package_set "$kernel" "$profile" "${@:5}") || return 1
+  list=$(package_set "$kernel" "${@:4}") || return 1
   mapfile -t packages <<<"$list"
   dir=$(mktemp -d /tmp/nova-preflight.XXXXXX)
   mkdir "$dir/db"
@@ -112,11 +112,11 @@ packages_available() { # kernel profile arch_date nova_repo [package...]
 # adds its firmware entry, which limine-install does again there.
 PACSTRAP_MASKED=(90-mkinitcpio-install.hook 80-limine-efi-deploy.hook)
 
-install_packages() { # kernel profile arch_date nova_repo [package...]
-  local kernel=$1 profile=$2 arch_date=$3 nova_repo=$4 conf hooks hook list
+install_packages() { # kernel arch_date nova_repo [package...]
+  local kernel=$1 arch_date=$2 nova_repo=$3 conf hooks hook list
   # Checked before the disk was erased (nova-install); again here, as this
   # is what goes in.
-  list=$(package_set "$kernel" "$profile" "${@:5}") ||
+  list=$(package_set "$kernel" "${@:4}") ||
     die "could not tell which packages this computer needs; the log is in $LOG"
   conf=$(mktemp /tmp/nova-pacstrap.XXXXXX.conf)
   hooks=$(mktemp -d /tmp/nova-pacstrap-hooks.XXXXXX)

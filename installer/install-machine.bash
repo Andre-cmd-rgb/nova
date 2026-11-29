@@ -71,18 +71,20 @@ main_kernel() {
 }
 
 # Packages this hardware needs: the CPU's microcode, the display
-# controllers' drivers and the camera's, as nova-hw-packages finds them in
-# sysfs (the same helper nova update and the App Center ask about graphics
-# drivers). The model's own profile adds to this; see profile_packages. A
-# portable install starts a different computer each time, so it has what any
-# of them needs: both microcodes (the initramfs loads the one that fits), every
-# Mesa driver, and NVIDIA cards on nouveau, with NVK for Vulkan: NVIDIA's own
-# driver blacklists nouveau and drives nothing older than Turing, so on the
-# computers it does not fit it would leave no driver at all.
+# controllers' drivers, the camera's and what the model's profile adds, as
+# nova-hw-packages finds them (the same helper nova update and nova doctor
+# ask about the profile, and the App Center about graphics drivers), with
+# NVIDIA's modules for the kernel installed. A portable install starts a
+# different computer each time, so it has what any of them needs: both
+# microcodes (the initramfs loads the one that fits), every Mesa driver, and
+# NVIDIA cards on nouveau, with NVK for Vulkan: NVIDIA's own driver
+# blacklists nouveau and drives nothing older than Turing, so on the
+# computers it does not fit it would leave no driver at all. Nor does it take
+# a model's profile.
 hardware_packages() {
   local kernel=$1 portable=()
   ((!PORTABLE)) || portable=(--portable)
-  NOVA_CPUINFO=$CPUINFO NOVA_PCI_DEVICES_PATH=$PCI_DEVICES \
+  NOVA_CPUINFO=$CPUINFO NOVA_PCI_DEVICES_PATH=$PCI_DEVICES NOVA_HARDWARE=$SHARE/hardware NOVA_DMI_PATH=$DMI \
     "$SHARE/hardware/nova-hw-packages" --kernel "$kernel" "${portable[@]}"
 }
 
@@ -93,39 +95,22 @@ computer_model() { # fallback
 }
 
 # The model's profile, which a portable install never takes: the computer it
-# is made on is only the first of many.
+# is made on is only the first of many. Only said: its packages are
+# nova-hw-packages', with the rest.
 hardware_profile() {
   ((!PORTABLE)) || return 0
-  NOVA_HARDWARE=$SHARE/hardware "$SHARE/hardware/nova-hw-detect" 2>/dev/null || true
-}
-
-# The model profile's package list. nvidia-open-nova only exists for linux-nova,
-# so an older CPU gets Arch's nvidia-open in its place.
-profile_packages() {
-  local profile=$1 kernel=$2 name
-  [[ -n $profile && -r $SHARE/hardware/$profile/packages ]] || return 0
-  while IFS= read -r name; do
-    name=${name%%#*}
-    name=${name//[[:space:]]/}
-    [[ -n $name ]] || continue
-    if [[ $name == nvidia-open-nova && $kernel != linux-nova ]]; then name=nvidia-open; fi
-    echo "$name"
-  done <"$SHARE/hardware/$profile/packages"
+  NOVA_HARDWARE=$SHARE/hardware NOVA_DMI_PATH=$DMI "$SHARE/hardware/nova-hw-detect" 2>/dev/null || true
 }
 
 # Every package an install on any computer could ask for, for the offline
-# repository nova usb puts on a stick: one stick installs any machine.
+# repository nova usb puts on a stick: one stick installs any machine, of any
+# model Nova has a profile for.
 # Firefox is the browser an install without the internet gets.
 every_package() {
-  local list
   {
     grep -v -e '^#' -e '^[[:space:]]*$' "$SHARE/packages"
     printf '%s\n' linux-nova linux linux-lts firefox
-    "$SHARE/hardware/nova-hw-packages" --every
-    for list in "$SHARE"/hardware/*/packages; do
-      [[ -r $list ]] || continue
-      sed 's/#.*//; s/[[:space:]]//g; /^$/d' "$list"
-    done
+    NOVA_HARDWARE=$SHARE/hardware "$SHARE/hardware/nova-hw-packages" --every
   } | awk '!seen[$0]++'
 }
 
@@ -133,8 +118,8 @@ every_package() {
 # rather than leave out the microcode and the drivers, when the base list or
 # the hardware's cannot be read (nova-hw-packages missing, or failing): read
 # first and on their own, since a list in a pipe would lose the failure.
-package_set() { # kernel profile [package...]
-  local kernel=$1 profile=$2 base hardware
+package_set() { # kernel [package...]
+  local kernel=$1 base hardware
   base=$(grep -v -e '^#' -e '^[[:space:]]*$' "$SHARE/packages") || return 1
   hardware=$(hardware_packages "$kernel") || return 1
   {
@@ -142,7 +127,6 @@ package_set() { # kernel profile [package...]
     echo "$kernel"
     echo linux-lts
     printf '%s\n' "$hardware"
-    profile_packages "$profile" "$kernel"
-    printf '%s\n' "${@:3}"
+    printf '%s\n' "${@:2}"
   } | awk 'NF && !seen[$0]++'
 }

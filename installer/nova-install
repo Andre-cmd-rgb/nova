@@ -340,11 +340,11 @@ main() {
   # What pacstrap will install, from the helpers this stick carries: one that
   # fails (nova-hw-packages missing, or failing) stops the install here,
   # before the disk is erased, not at pacstrap with no microcode or drivers.
-  package_set "$kernel" "$profile" "${extra[@]}" >/dev/null ||
+  package_set "$kernel" "${extra[@]}" >/dev/null ||
     die "could not tell which packages this computer needs; nothing was changed. The log is in $LOG"
   if packages_online; then
     info "Checking that every package is there to download"
-    step "Checking the packages" packages_available "$kernel" "$profile" "$arch_date" "$nova_repo" "${extra[@]}" ||
+    step "Checking the packages" packages_available "$kernel" "$arch_date" "$nova_repo" "${extra[@]}" ||
       die "the Arch snapshot of $arch_date or Nova's repository did not have every package; nothing was changed. Try again later; the log is in $LOG"
   fi
   set -E
@@ -354,7 +354,7 @@ main() {
   unset DISK_PASSPHRASE
   step "Subvolumes and swap file" create_subvolumes_and_mount "$disk" "$swap"
   step "Boot configuration" prepare_boot_config "$disk" "$kernel"
-  step "Packages, in all" install_packages "$kernel" "$profile" "$arch_date" "$nova_repo" "${extra[@]}"
+  step "Packages, in all" install_packages "$kernel" "$arch_date" "$nova_repo" "${extra[@]}"
   step "System configuration" write_system_config "$COMPUTER" "$TIMEZONE" "$KEYMAP" "$arch_date" "$nova_repo" "$tag"
   step "Snapshots" configure_snapper
   step "Account" create_user "$ACCOUNT" "$FULLNAME" "$PASSWORD"

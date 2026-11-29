@@ -206,28 +206,24 @@ snapshot() { # description, then extra snapper arguments; prints the snapshot nu
 # Packages a release adds to this computer's hardware profile (new firmware, a driver)
 # arrive with the new nova package, so the list is read after the upgrade and the
 # missing ones go in a second transaction. A failure here leaves a working system on
-# the new release, so it warns rather than failing the update. A portable Nova
-# (/etc/nova/portable) takes none: the model it is updated on is only one of many it
-# starts, and a model's packages (NVIDIA's driver, linux-nova's modules) would not
-# start the others.
+# the new release, so it warns rather than failing the update. Which they are is
+# nova-hw-packages --profile's to say, as for the installer and nova doctor: with
+# NVIDIA's modules for the kernel installed, and none for a portable Nova
+# (/etc/nova/portable), which starts a different computer each time: a model's
+# packages (NVIDIA's driver, linux-nova's modules) would not start the others.
 # The profile's packages that are not installed, one a line.
 hardware_missing() {
-  local profile list name
-  local -a wanted=()
-  [[ ! -e $ROOT/etc/nova/portable ]] || return 0
-  profile=$(NOVA_HARDWARE=$ROOT/usr/share/nova/hardware "${0%/*}/nova-hw-detect" 2>/dev/null) || return 0
-  list=$ROOT/usr/share/nova/hardware/$profile/packages
-  [[ -r $list ]] || return 0
-  while IFS= read -r name; do
-    name=${name%%#*}
-    name=${name//[[:space:]]/}
-    [[ -n $name ]] || continue
-    [[ $name =~ ^[a-z0-9@._+-]+$ ]] || { warn "ignoring '$name' in $list"; continue; }
-    # nvidia-open-nova is built for linux-nova; another kernel has Arch's, as
-    # the installer and nova doctor read the list.
-    if [[ $name == nvidia-open-nova ]] && ! pacman -T linux-nova > /dev/null 2>&1; then name=nvidia-open; fi
-    wanted+=("$name")
-  done < "$list"
+  local list
+  local -a hw=() wanted=()
+  [[ ! -e $ROOT/etc/nova/portable ]] || hw=(--portable)
+  # An older release's files, after a move back, may have no nova-hw-packages,
+  # and that release then adds nothing here (what this one added stays).
+  [[ -x ${0%/*}/nova-hw-packages ]] || return 0
+  list=$(NOVA_HARDWARE=$ROOT/usr/share/nova/hardware "${0%/*}/nova-hw-packages" --profile "${hw[@]}") || {
+    warn "could not tell which packages this computer's model needs"
+    return 0
+  }
+  mapfile -t wanted < <(grep . <<< "$list" || true)
   (( ${#wanted[@]} )) || return 0
   pacman -T "${wanted[@]}" || true
 }

@@ -38,7 +38,6 @@ PAM_DIR=${NOVA_PAM_DIR:-/etc/pam.d}
 MODULES_DIR=${NOVA_MODULES_DIR:-/usr/lib/modules}
 SNAPPER_CONFIG=${NOVA_SNAPPER_CONFIG:-/etc/snapper/configs/root}
 ESP=${NOVA_BOOT_ESP:-/boot}
-HARDWARE=${NOVA_HARDWARE:-/usr/share/nova/hardware}
 PATCH_STATUS=${NOVA_PATCH_STATUS:-/var/lib/nova/patches}
 RAM_TEST=${NOVA_RAM_TEST:-/etc/limine-entry-tool.d/85-nova-patch-ram-test.conf}
 SYS=${NOVA_SYS:-/sys}
@@ -318,8 +317,14 @@ check_undervolt() {
 
 profile=''
 check_hardware() {
-  local list name missing
+  local missing
   local -a wanted=()
+  # A portable Nova takes no model's profile: it starts a different computer
+  # each time, and what is right for one model can be wrong for the next.
+  if [[ -e $PORTABLE_MARKER ]]; then
+    report -- "a portable Nova: no model's hardware profile, whatever this computer is"
+    return 0
+  fi
   if ! profile=$(nova-hw-detect 2>/dev/null); then
     profile=''
     report -- "no hardware profile for this model: the generic setup"
@@ -329,17 +334,9 @@ check_hardware() {
 
   # What the profile adds (firmware, a driver, the speaker tuning's plugins)
   # comes with nova update, so one missing is an update yet to run, or one
-  # that could not install it.
-  list=$HARDWARE/$profile/packages
-  [[ -r $list ]] || return 0
-  while IFS= read -r name; do
-    name=${name%%#*}
-    name=${name//[[:space:]]/}
-    [[ -n $name ]] || continue
-    # nvidia-open-nova is built for linux-nova; another kernel has Arch's.
-    if [[ $name == nvidia-open-nova ]] && ! pacman -T linux-nova >/dev/null 2>&1; then name=nvidia-open; fi
-    wanted+=("$name")
-  done <"$list"
+  # that could not install it. Which they are is nova-hw-packages', as nova
+  # update and the installer read them.
+  mapfile -t wanted < <(nova-hw-packages --profile 2>/dev/null | grep . || true)
   ((${#wanted[@]})) || return 0
   missing=$(pacman -T "${wanted[@]}" 2>/dev/null || true)
   if [[ -n $missing ]]; then

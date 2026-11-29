@@ -169,11 +169,11 @@ STUB
   cp "$REPO_ROOT/installer/packages" "$NOVA_INSTALLER_SHARE/packages"
   # The stick's helper, and a computer of the test's own (nova-install was
   # read before, so its paths are set here), never this one's.
-  cp "$REPO_ROOT/data/hardware/bin/nova-hw-packages" "$NOVA_INSTALLER_SHARE/hardware/"
+  cp "$REPO_ROOT/data/hardware/bin/nova-hw-packages" "$REPO_ROOT/data/hardware/bin/nova-hw-detect" "$NOVA_INSTALLER_SHARE/hardware/"
   CPUINFO="$SCRATCH/cpuinfo" PCI_DEVICES="$SCRATCH/pci"
   : >"$CPUINFO"
   mkdir -p "$PCI_DEVICES"
-  run package_set linux "" fprintd fprintd
+  run package_set linux fprintd fprintd
   [ "$(grep -cx fprintd <<<"$output")" = 1 ]
   [ "$(grep -c '^$' <<<"$output")" = 0 ]
 }

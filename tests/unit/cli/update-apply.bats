@@ -898,16 +898,17 @@ pacman -U --needed --noconfirm $NOVA_ROOT/var/tmp/nova-update."[A-Za-z0-9]+"/vis
   [ -z "$(ls "$NOVA_ROOT/var/tmp" 2>/dev/null)" ]
 }
 
-# A model's packages after an update, with nova-hw-detect beside the script
-# naming the model and pacman stubbed: -T says each one is missing, but for
-# linux-nova unless $NO_LINUX_NOVA.
+# A model's packages after an update, with nova-hw-packages beside the script
+# and nova-hw-detect naming the model, whose list is $LIST or the P1's, and
+# pacman stubbed: -T says each one is missing, but for linux-nova unless
+# $NO_LINUX_NOVA.
 hardware_update() {
   mkdir -p "$SCRATCH/lib" "$SCRATCH/bin"
-  cp "$REPO_ROOT/src/cli/bin/nova-update-apply" "$SCRATCH/lib/"
+  cp "$REPO_ROOT/src/cli/bin/nova-update-apply" "$REPO_ROOT/data/hardware/bin/nova-hw-packages" "$SCRATCH/lib/"
   printf '#!/bin/bash\necho thinkpad-p1-gen4i\n' >"$SCRATCH/lib/nova-hw-detect"
   printf '#!/bin/bash\nif [[ $* == "-T linux-nova" && -z $NO_LINUX_NOVA ]]; then exit 0; fi\nif [[ $1 == -T ]]; then shift; printf "%%s\\n" "$@"; exit 127; fi\necho "pacman $*" >>"%s/calls"\n' "$SCRATCH" >"$SCRATCH/bin/pacman"
   chmod +x "$SCRATCH/lib/nova-hw-detect" "$SCRATCH/bin/pacman"
-  put "$NOVA_ROOT/usr/share/nova/hardware/thinkpad-p1-gen4i/packages" $'# the P1\nnvidia-open-nova\nfprintd\n'
+  put "$NOVA_ROOT/usr/share/nova/hardware/thinkpad-p1-gen4i/packages" "${LIST:-$'# the P1\nnvidia-open-nova\nfprintd\n'}"
   # $0 beside the script, so its nova-hw-detect is found and its main stays put.
   PATH="$SCRATCH/bin:$PATH" bash -c 'source "$1"; install_hardware_packages 1' "$SCRATCH/lib/test" "$SCRATCH/lib/nova-update-apply"
 }
@@ -923,6 +924,12 @@ hardware_update() {
   NO_LINUX_NOVA=1 run hardware_update
   [ "$status" -eq 0 ]
   grep -qx 'pacman -S --needed --noconfirm nvidia-open fprintd' "$SCRATCH/calls"
+  # A line that is no package's name never reaches pacman, which would take
+  # it for an option.
+  rm "$SCRATCH/calls"
+  LIST=$'fprintd\n-rf\n' run hardware_update
+  [[ $output == *"ignoring '-rf'"* ]]
+  grep -qx 'pacman -S --needed --noconfirm fprintd' "$SCRATCH/calls"
 }
 
 @test "a portable Nova takes no model's packages, whichever computer it is updated on" {
