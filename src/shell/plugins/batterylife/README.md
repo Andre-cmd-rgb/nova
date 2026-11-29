@@ -218,39 +218,40 @@ that when all of these hold, each ruling out another way a computer stops:
 |---|---|
 | the journal of the start before ends with no shutdown and no sleep, and its system part can be read | a shutdown or a reboot; a battery drained in sleep, which says nothing of where it runs out awake |
 | the record's last reading was discharging, at 25 % or less, within five minutes (`GAP_SECONDS`) of the journal's end | a crash plugged in; the record stopping a while before the computer did |
-| the first reading of the new start, counted back to the start (less what a charger put in), is 3 % or less and 3 points or more below that last reading | a crash or a power button held down: the charge stays where it was, and near the end the gauge sets itself right at rest to what was really left (the P1's read 12 % at a shutdown and 2 % seven minutes later, 13 % at a crash and 6 % after it, 0 % after each time it ran out) |
+| the first reading of the new start, within half an hour of it, is 8 % or less as read, and counted back to the start (less what a charger put in) still 8 % or less, and 3 points or more below that last reading | a crash or a power button held down: the charge stays where it was, and near the end the gauge sets itself right at rest to what was really left (the P1's read 12 % at a shutdown and 2 % seven minutes later, 13 % at a crash and 6 % after it, 0 % after each time it ran out); the reading as read keeps a crash at 20 % with a fast charger put in at once from counting back to empty |
 | the drop is more than half a watt over the time off | a crash and days switched off, which drain a battery on their own |
 | the same batteries before and after (maker, model, serial, design size) | a battery swapped while the computer was off |
 
 The gauge's reading at the last sample is kept in
-`~/.local/state/nova-batterylife/deaths.tsv`, with what it shows. None of
-the rules above can tell a power cut from a computer that froze and kept
-draining until it was empty, so each is one of three kinds:
+`~/.local/state/nova-batterylife/deaths.tsv`, with what it shows, as one of
+two kinds:
 
 | Kind | What it is | What it moves |
 |---|---|---|
-| sure | the drop is more than three times what the last draw would take over the time off: no computer still running drains that fast (the P1's at a boot: off six minutes, 9 Wh gone) | the scale, alone |
-| death | it ran out, as far as the record shows, or froze and drained | the scale, once another agrees within 3 points |
-| near miss | it stopped as a cut-off does, but the gauge read more than 3 % at rest: a cut under a load step, or a crash (the P1's at 13.4 % as a video began, 5.9 % twelve minutes later) | where Nova hibernates, never the scale |
+| death | it ran out, as far as the record shows: 3 % or less at rest after | the scale, once another agrees within 3 points |
+| near miss | it stopped as a cut-off does, but the gauge read more than 3 % and at most 8 % at rest: a cut under a load step, or a crash (the P1's at 13.4 % as a video began, 5.9 % twelve minutes later) | where Nova hibernates, on a battery whose empty point is learned, and within 5 points above it |
 
-What Nova counts as empty is the median of the battery's last five deaths
-that agree (or are sure), so one odd one moves it little, and one alone
-moves no scale. A death alone, or a near miss, moves only where Nova
-hibernates, and never above 16 %: a freeze taken for a death costs minutes
-of battery, not a third of the charge shown. None above 25 % counts. Only the
-battery in now counts, and only while its size by the gauge is within 5 % of
-what it was then: a gauge that relearns its size is right again. On its
-first start Battery Life looks back over the battery's whole record, so a
-battery that ran out before it was installed is learned at once; what it
-finds is never sure, as the record cannot tell two packs of one model and
-size apart.
+One rule decides: **two runs that ended at the same place.** None of the
+evidence above can tell a power cut from a computer that froze and drained
+until it was empty, so one death moves nothing. What Nova counts as empty is
+the median of the battery's last five deaths that have another within 3
+points, so one odd one moves it little. Each last reading counts once: a
+start that failed in its boot spike, after the one that ran out, has the
+same last reading before it and adds nothing. A near miss alone, on a
+battery that has not run out twice, moves nothing either. None above 25 %
+counts. Only the battery in now counts, and only while its size by the gauge
+is within 5 % of what it was then. On its first start Battery Life looks
+back over the battery's whole record, so a battery that ran out before it
+was installed is learned at once; the record cannot tell two packs of one
+model and size apart, and Forget is for that.
 
-A point can still move. A discharge of the battery that runs from at or
-above a death or near miss to more than 3 points below it, in one go (no
-stop or sleep between, after which the gauge may have set itself right),
-shows that the battery does not end there, and it no longer counts. That is
-weighed at each start and as each discharge ends. New deaths come in as they
-happen, and the oldest go out of the five.
+How a point moves: new deaths come in as they happen and the oldest go out
+of the five, and the highest that agrees, within 5 points of the median,
+puts the hibernate above it, so a battery that wears on and runs out above
+where Nova hibernates moves it up. Nothing moves it down by itself: Nova
+hibernates above it, so no run goes on below it to show that the battery
+holds out longer. Forget does (Settings → Battery, or `nova battery forget
+empty`), and so does a gauge that relearns its size, or another battery.
 
 The result is `~/.local/state/nova-batterylife/empty`. Everything that shows
 the charge reads it through `nova battery empty`, which serves it only for
@@ -267,8 +268,8 @@ notification, the warnings, Caffeine's end, Settings → Battery and
 - **The time left is to where Nova hibernates**: UPower's `PercentageAction`
   (2 %) of what is above the point, or a point above the highest recent
   death within five of the median (a load spike cuts off sooner), or a point
-  above a lone death or near miss, whichever is highest, and 25 % of the
-  gauge at most. For the P1, its two deaths at 10.98 % and 11.38 % and the
+  above a near miss within five of it, whichever is highest, and 25 % of the
+  gauge at most. With no point learned, Nova hibernates nowhere of its own. For the P1, its two deaths at 10.98 % and 11.38 % and the
   near miss at 13.4 %: empty at 11.18 %, hibernate at 14.4 %.
 - **The hibernate.** The shell's battery service says it 20 s before, when a
   charger still stops it, and tries once per discharge. It starts a root
@@ -340,16 +341,18 @@ level glyph rather than a bolt, because no current is flowing.
 bash test/roundtrip.sh
 ```
 
-157 checks against a fake battery, a written history and a stand-in
+156 checks against a fake battery, a written history and a stand-in
 journal, in a temporary tree — the real machine is never touched. That is what makes the awkward cases
 testable: a battery cannot be asked to be at 3% and charging on demand, and a
 suspend cannot be arranged to order, nor a battery to run out. Covered:
 energy- and charge-reporting batteries, device batteries being skipped, the
 sampling floor, run detection across a suspend and across a charge, the
 charging path, a battery running out and each way of stopping that is not
-one, a sure death, two that agree and two that do not (a freeze among
-them), a near miss, a run past a point that unsays it, the point learned
-from several and its bounds, a file for another battery or out of bounds,
+one (a crash with a fast charger in at once among them), one death alone,
+two that agree and two that do not (a freeze among them), near misses and
+their bounds, the kernel's boot ids beside the journal's, a failed boot
+counted once, a reboot whose next start died in its boot spike, the point learned from several and its bounds, a file for
+another battery or out of bounds,
 retention, settings validation, and an empty history still producing valid
 JSON.
 

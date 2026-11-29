@@ -265,17 +265,17 @@ starts() { # end start how [readable]
   printf 'b1\t%s\n' "${5:-$ID}" >"$STATE/start"
 }
 # The run before: a reading a minute to the last one at <ago> seconds before
-# now, falling to <energy> of 90.33 Wh at 16 W (or <power>), on battery or as
-# <state>.
-run_to() { # ago energy [state] [power]
+# now, falling to <energy> of 90.33 Wh at 16 W, on battery or as <state>.
+run_to() { # ago energy [state]
   local i
   reset_history
-  for i in $(seq 30 -1 0); do row $(($1 + i * 60)) "${3:-D}" $(($2 + i * 267000)) "${4:-16000000}" 90330000; done
+  for i in $(seq 30 -1 0); do row $(($1 + i * 60)) "${3:-D}" $(($2 + i * 267000)) 16000000 90330000; done
   sort_history
 }
 learned() { cat -- "$STATE/empty" 2>/dev/null | awk -F'\t' -v key="$1" '$1 == key { print $2 }'; }
 kinds() { cut -f5 "$STATE/deaths.tsv" 2>/dev/null | tr '\n' ' ' | sed 's/ $//'; }
 woke=8811e6df2a8e40f58a94cea26f8ebf14
+shutdown=98268866d1d54a499c4e98921d93bc40
 
 # One start after the run: its first sample, as the battery reads then.
 # <start> is when it began, seconds before now; the journal of the one
@@ -288,22 +288,18 @@ after() { # state energy power start how [readable] [battery-id]
   $CLI sample >/dev/null
 }
 
-# Off for 2 h 34 min: at 16 W a computer that froze would have drained the
-# 10 Wh left in that time, so this is a death, not a sure one.
 run_to 9900 10280000
 after Charging 270000 34658000 600 $woke
 ok "it ran out: the gauge's reading at its last sample is kept" "11.38" "$(cut -f2 "$STATE/deaths.tsv")"
 ok "  with the battery's energy, size, the kind, and maker, model, serial and design" \
   "10280000 90330000 death $ID" "$(cut -f3- "$STATE/deaths.tsv" | tr '\t' ' ')"
-ok "  dated when the journal stopped" "$((NOW - 9876))" "$(cut -f1 "$STATE/deaths.tsv")"
-ok "one death alone: the scale stays the gauge's" "" "$($CLI empty)"
-ok "  Nova hibernates a point above it" "12.38 " "$(learned hibernate) $(learned runs)"
-ok "  for Settings" '{"percent":0,"runs":0,"hibernate":12.38}' "$($CLI empty --json)"
+ok "  dated by that last reading" "$((NOW - 9900))" "$(cut -f1 "$STATE/deaths.tsv")"
+ok "one death alone moves nothing: no scale, no hibernate of Nova's" "|" "$($CLI empty)|$(learned hibernate)"
+ok "  for Settings" '{"percent":0,"runs":0,"hibernate":0}' "$($CLI empty --json)"
 ok "  the run that ran out ends at the gauge's 11 %" "11" "$($CLI json | jq '.sessions[0].endPct')"
-ok "  and a full charge is what it gives, to where Nova hibernates" "true" \
-  "$($CLI json | jq '.sessions[0] | (.fullSeconds - 90330000 * (1 - 0.1238) / (.wh * 1000000 / .awake)) | fabs < 60')"
+ok "  and a full charge is what it gives, to UPower's 2 %" "true" \
+  "$($CLI json | jq '.sessions[0] | (.fullSeconds - 90330000 * 0.98 / (.wh * 1000000 / .awake)) | fabs < 60')"
 ok "the next sample learns nothing more" "1" "$($CLI sample --force >/dev/null; wc -l <"$STATE/deaths.tsv")"
-contains "health says it" "Hibernate  at 12% on its gauge, before it runs out" "$($CLI health)"
 
 # Another death of it, within 3 points (11.00 %, a week before): the two
 # agree, and the scale moves.
@@ -314,39 +310,41 @@ ok "two deaths that agree: what Nova counts as empty, their median" "11.19 2" "$
 ok "  and it hibernates at 2 % of what is above it" "12.97" "$(learned hibernate)"
 ok "  for Settings" '{"percent":11.19,"runs":2,"hibernate":12.97}' "$($CLI empty --json)"
 ok "  the run that ran out ends at 0 %" "0" "$($CLI json | jq '.sessions[0].endPct')"
+ok "  a full charge to where Nova hibernates" "true" \
+  "$($CLI json | jq '.sessions[0] | (.fullSeconds - 90330000 * (1 - 0.1297) / (.wh * 1000000 / .awake)) | fabs < 60')"
 contains "  health says it" "at 11% on its gauge, where it ran out (2 times)" "$($CLI health)"
-# The P1's of 28 November besides: a stop at 13.4 % with a video starting
-# (the draw from 10 to 15.7 W), no shutdown, and 5.9 % at rest twelve
-# minutes later: a near miss, a cut under a load step or a crash.
+contains "  and where Nova hibernates" "Hibernate  at 13% on its gauge" "$($CLI health)"
+# The P1's of 28 November besides: a stop at 13.4 % with a video starting,
+# no shutdown, and 5.9 % at rest twelve minutes later: a near miss, within
+# 5 points of the point learned.
 PRIOR+=$'\n'"$((NOW - 86400))	13.40	12104220	90330000	near	$ID"
 run_to 9900 10280000
 after Charging 270000 34658000 600 $woke
-ok "  with a near miss above it: the scale stays, Nova hibernates above the near miss" "11.19 14.40" \
+ok "  a near miss within 5 points above it: the scale stays, Nova hibernates above it" "11.19 14.40" \
   "$(learned empty) $(learned hibernate)"
+PRIOR="$((NOW - 7 * 86400))	11.00	9936300	90330000	death	$ID"$'\n'"$((NOW - 86400))	20.00	18066000	90330000	near	$ID"
+run_to 9900 10280000
+after Charging 270000 34658000 600 $woke
+ok "  one far above it (a crash at 20 %): no part in it" "11.19 12.97" "$(learned empty) $(learned hibernate)"
 # A death 11 points off the one before: a freeze at 22 % that drained on,
-# taken for a death (the run since began below it, so it stands). Neither
-# agrees with the other: no scale, and the hibernate no higher than 16 %.
+# taken for a death. Neither agrees with the other: nothing.
 PRIOR="$((NOW - 7 * 86400))	22.00	19872600	90330000	death	$ID"
 run_to 9900 10280000
 after Charging 270000 34658000 600 $woke
-ok "two that disagree (a freeze at 22 % among them): no scale" "" "$($CLI empty)"
-ok "  and the hibernate at most a point above 15 %" "16.00" "$(learned hibernate)"
+ok "two deaths that do not agree (a freeze at 22 % among them): nothing" "|" "$($CLI empty)|$(learned hibernate)"
 PRIOR=''
-
-# Off six minutes: no computer still running drains 10 Wh in that time at 16
-# W (5 Wh even at three times it): sure, and the scale moves on it alone.
-run_to 1000 10280000
-END_AGO=976 after Charging 270000 34658000 600 $woke
-ok "off six minutes after it: a sure death" "sure" "$(kinds)"
-ok "  what Nova counts as empty, alone" "11.38 1" "$($CLI empty) $(learned runs)"
-ok "  hibernating at 2 % of what is above it" "13.15" "$(learned hibernate)"
-contains "  health says it" "at 11% on its gauge, where it ran out (1 time)" "$($CLI health)"
 
 run_to 9900 10280000
 after Charging 5500000 34658000 600 $woke
 ok "charged for the ten minutes since the start: counted back, it was empty" "death" "$(kinds)"
+# A crash at 20 % (18.07 Wh), back a minute later, and a 90 W charger in
+# then: counted back over the 15 minutes to the first sample, at 90 W all
+# along, it would be empty. The first reading as read, 20 %, says not.
+run_to 1000 18066000
+END_AGO=976 after Charging 18066000 90000000 916 $woke
+ok "a crash at 20 %, a fast charger in at once: no death, the reading as read is 20 %" "" "$(kinds)"
 run_to 9900 10280000
-after Charging 270000 34658000 600 98268866d1d54a499c4e98921d93bc40
+after Charging 270000 34658000 600 $shutdown
 ok "a shutdown at the end of the start before: nothing learned" "" "$(kinds)"
 run_to 9900 10280000
 after Charging 270000 34658000 600 6bbd95ee977941e497c48be27c254128
@@ -363,10 +361,19 @@ ok "a crash, the charge where it was: nothing" "" "$(kinds)"
 run_to 9900 10280000
 after Charging 5400000 34658000 20 $woke
 ok "  where the gauge set itself right, at rest, to what was left (6 %): a near miss" "near" "$(kinds)"
-ok "  which moves only where Nova hibernates" " 12.38" "$($CLI empty) $(learned hibernate)"
+ok "  which on a battery with no empty point learned moves nothing" "|" "$($CLI empty)|$(learned hibernate)"
+run_to 9900 10280000
+after Charging 9000000 34658000 20 $woke
+ok "  nor is one at 10 % at rest a near miss: more than 8 % is no cut-off's" "" "$(kinds)"
 run_to 9900 10280000
 after Discharging 1400000 16000000 600 $woke
 ok "a start on battery, counted back to it: 4 Wh then, more than an empty one's" "near" "$(kinds)"
+# A stop at 17.7 %, and a start on battery 25 minutes before its first
+# reading of 3 Wh: counted back at 16 W, 9.7 Wh (10.6 %) at the start, more
+# than a near miss leaves.
+run_to 9900 16000000
+after Discharging 3000000 16000000 1500 $woke
+ok "  but 10.6 % then is no near miss: more than 8 % left" "" "$(kinds)"
 run_to $((5 * 86400)) 10280000
 starts $((NOW - 5 * 86400 + 24)) $((NOW - 600)) $woke
 battery Charging 270000 34658000 91120000
@@ -381,17 +388,65 @@ ok "at 33 %: not the battery running out" "" "$(kinds)"
 run_to 9900 10280000
 after Charging 270000 34658000 600 $woke yes "Maker Pack_1 1111 90090000"
 ok "another battery in it since: nothing" "" "$(kinds)"
-# The first start's look-back finds what the start's own check does, but
-# never as sure: the record cannot tell two packs of one model and size
-# apart.
+
+# Starts as the kernel and the journal name them: the kernel's boot id
+# with hyphens, the journal's without, the start file as written before
+# with them too.
+uuid() { printf '%s-%s-%s-%s-%s\n' "${1:0:8}" "${1:8:4}" "${1:12:4}" "${1:16:4}" "${1:20:12}"; }
+BX=00000000000040008000000000000001 B0=00000000000040008000000000000002
+B1=00000000000040008000000000000003 B2=00000000000040008000000000000004
+# <bX>, <b0> that ran out at <end>, <b1> from <b1start> to <b1end>, ended as
+# <b1how>, and <b2>, this one, from <b2start>; the start file names <since>.
+four_starts() { # end b1start b1end b1how b2start since
+  rm -rf -- "$FIXTURE/journal" "$STATE/deaths.tsv" "$STATE/empty"
+  mkdir -p -- "$FIXTURE/journal" "$STATE"
+  printf '[{"boot_id":"%s","first_entry":%s,"last_entry":%s},{"boot_id":"%s","first_entry":%s,"last_entry":%s},{"boot_id":"%s","first_entry":%s,"last_entry":%s},{"boot_id":"%s","first_entry":%s,"last_entry":%s}]\n' \
+    $BX "$((($1 - 90000) * 1000000))" "$((($1 - 86400) * 1000000))" \
+    $B0 "$((($1 - 30000) * 1000000))" "$(($1 * 1000000))" \
+    $B1 "$(($2 * 1000000))" "$(($3 * 1000000))" \
+    $B2 "$(($5 * 1000000))" "$((NOW * 1000000))" >"$FIXTURE/journal/boots.json"
+  printf 'x\n' >"$FIXTURE/journal/pid1.$B0"
+  printf 'x\n' >"$FIXTURE/journal/pid1.$B1"
+  [[ -z $4 ]] || printf '%s\n' "$4" >"$FIXTURE/journal/how.$B1"
+  printf 'btime %s\n' "$5" >"$BATTERYLIFE_PROC_STAT"
+  uuid $B2 >"$BATTERYLIFE_BOOT_ID"
+  printf '%s\t%s\n' "$(printf '%s' "$6" | tr -d '\n')" "$ID" >"$STATE/start"
+}
+# b0 ran out at 11 %; b1 was started and shut down without Battery Life
+# (stopped at the login screen), then b2 on the charger.
 run_to 1000 10280000
-starts $((NOW - 976)) $((NOW - 600)) $woke
+four_starts $((NOW - 976)) $((NOW - 960)) $((NOW - 700)) $shutdown $((NOW - 600)) "$(uuid $BX)"
+battery Charging 270000 34658000 91120000
+$CLI sample >/dev/null
+ok "the kernel's boot id with hyphens: the start before the last one sampled is found" "11.38 death" "$(cut -f2,5 "$STATE/deaths.tsv" | tr '\t' ' ')"
+ok "  and this start is written as the journal names it" "$B2" "$(cut -f1 "$STATE/start")"
+# b0 ran out at 11 %; b1, its retry, failed in its boot spike seconds in,
+# with no reading of its own, then b2 on the charger: one death, not two.
+run_to 1000 10280000
+four_starts $((NOW - 976)) $((NOW - 900)) $((NOW - 890)) "" $((NOW - 600)) $BX
+battery Charging 270000 34658000 91120000
+$CLI sample >/dev/null
+ok "a start that failed in its boot spike after it: the same last reading, one death" "1|" \
+  "$(wc -l <"$STATE/deaths.tsv")|$($CLI empty)"
+# The P1's of 26 November: b0 rebooted at 11 % (its journal ends with the
+# shutdown), and b1 died in its boot spike four seconds in, with no reading
+# of its own; then b2 on the charger. b1 ran out, by b0's last reading.
+run_to 1000 10280000
+four_starts $((NOW - 976)) $((NOW - 950)) $((NOW - 946)) "" $((NOW - 600)) $BX
+printf '%s\n' $shutdown >"$FIXTURE/journal/how.$B0"
+battery Charging 270000 34658000 91120000
+$CLI sample >/dev/null
+ok "a reboot, then a start that died in its boot spike: that start's death" "11.38 death" \
+  "$(cut -f2,5 "$STATE/deaths.tsv" | tr '\t' ' ')"
+
+# The first start's look-back finds what the start's own check does.
+run_to 9900 10280000
+starts $((NOW - 9876)) $((NOW - 600)) $woke
 printf 'now\n' >"$BATTERYLIFE_BOOT_ID"
 rm -f -- "$STATE/start"
 battery Charging 270000 34658000 91120000
 $CLI sample >/dev/null
-ok "Battery Life's first start looks back over this battery's record" "11.38" "$(cut -f2 "$STATE/deaths.tsv")"
-ok "  what it finds is never sure: alone, it moves no scale" "death " "$(kinds) $($CLI empty)"
+ok "Battery Life's first start looks back over this battery's record" "11.38 death" "$(cut -f2,5 "$STATE/deaths.tsv" | tr '\t' ' ')"
 run_to 9900 10280000
 starts $((NOW - 9876)) $((NOW - 600)) $woke
 printf 'now\n' >"$BATTERYLIFE_BOOT_ID"
@@ -416,7 +471,7 @@ printf '[{"boot_id":"b0","first_entry":%s,"last_entry":%s},{"boot_id":"b1","firs
 printf 'x\n' >"$FIXTURE/journal/pid1.b0"
 printf 'x\n' >"$FIXTURE/journal/pid1.b1"
 printf '%s\n' $woke >"$FIXTURE/journal/how.b0"
-printf '98268866d1d54a499c4e98921d93bc40\n' >"$FIXTURE/journal/how.b1"
+printf '%s\n' $shutdown >"$FIXTURE/journal/how.b1"
 printf 'btime %s\n' "$((NOW - 600))" >"$BATTERYLIFE_PROC_STAT"
 printf 'now\n' >"$BATTERYLIFE_BOOT_ID"
 SERIAL=1111 battery Charging 30000000 34658000 91120000
@@ -435,7 +490,7 @@ battery Discharging 45000000 16000000 90000000
 starts_again
 $CLI sample --force >/dev/null
 ok "the median of this battery's last five that agree, none above 25 %" "11.75 4" "$(learned empty) $(learned runs)"
-ok "  hibernating above the lone one far off, at most 16 %" "16.00" "$(learned hibernate)"
+ok "  hibernating above the highest within 5 points of it; the one far off has no part" "14.00" "$(learned hibernate)"
 printf '[UPower]\nCriticalPowerAction=Ignore\n' >"$BATTERYLIFE_UPOWER_DIR/UPower.conf.d/50-local.conf"
 starts_again
 $CLI sample --force >/dev/null
@@ -443,7 +498,7 @@ ok "UPower's critical action Ignore: Nova does none either" "11.75 " "$(learned 
 rm -f -- "$BATTERYLIFE_UPOWER_DIR/UPower.conf.d/50-local.conf"
 battery Discharging 36000000 16000000 72000000
 $CLI sample --force >/dev/null
-ok "a gauge that relearned its size: the runs of its old size go, the one of its new is alone" "|12.00" \
+ok "a gauge that relearned its size: the runs of its old size go, the one of its new is alone" "|" \
   "$(learned empty)|$(learned hibernate)"
 battery Discharging 45000000 16000000 90000000
 $CLI sample --force >/dev/null
@@ -471,8 +526,10 @@ ok "  this one, as it was: served" "11.75" "$($CLI empty)"
 # Anything of the user's can write the file: what is out of bounds is none.
 printf 'battery\t%s\nfull\t90000000\nempty\t40\nhibernate\t99\n' "$ID" >"$STATE/empty"
 ok "a point above 25 %, and a hibernate at 99 %: neither" '{"percent":0,"runs":0,"hibernate":0}' "$($CLI empty --json)"
-printf 'battery\t%s\nfull\t90000000\nempty\t12\nruns\t1\nhibernate\t11\n' "$ID" >"$STATE/empty"
-ok "  a hibernate below the empty point: none" '{"percent":12,"runs":1,"hibernate":0}' "$($CLI empty --json)"
+printf 'battery\t%s\nfull\t90000000\nempty\t12\nruns\t2\nhibernate\t11\n' "$ID" >"$STATE/empty"
+ok "  a hibernate below the empty point: none" '{"percent":12,"runs":2,"hibernate":0}' "$($CLI empty --json)"
+printf 'battery\t%s\nfull\t90000000\nhibernate\t16\n' "$ID" >"$STATE/empty"
+ok "  a hibernate with no empty point: none" '{"percent":0,"runs":0,"hibernate":0}' "$($CLI empty --json)"
 printf 'battery\t%s\nfull\t90000000\nempty\tbanana\nhibernate\t-3\n' "$ID" >"$STATE/empty"
 ok "  no number: none" '{"percent":0,"runs":0,"hibernate":0}' "$($CLI empty --json)"
 cp -- "$FIXTURE/empty-kept" "$STATE/empty"
@@ -483,47 +540,6 @@ ok "  and the gauge's zero is empty again" "" "$($CLI empty)"
 ok "  for Settings too" '{"percent":0,"runs":0,"hibernate":0}' "$($CLI empty --json)"
 ok "  and asked again, it says there is nothing to forget" "Nothing was learned of where this battery runs out." \
   "$($CLI forget empty)"
-
-# A point unsaid: a discharge that runs from at or above a death to more
-# than 3 points below it, in one go, after it. A freeze at 20 % taken for a
-# death (lone: Nova hibernates at 16 %), then a run from 30 % to 16 %.
-freeze="$((NOW - 3 * 86400))	19.93	17940000	90000000	death	$ID"
-battery Discharging 14400000 16000000 90000000
-reset_history
-for i in $(seq 70 -1 0); do row $((i * 60)) D $((14400000 + i * 180000)) 16000000 90000000; done
-sort_history
-printf '%s\n' "$freeze" >"$STATE/deaths.tsv"
-starts_again
-$CLI sample --force >/dev/null
-ok "a run past a lone death, in one go: it no longer counts" "" "$(learned hibernate)"
-# The same, but stopped an hour at 22 %, and on again from 19.8 % to 16 %
-# (the gauge may set itself right at rest): neither run passes it, and it
-# still counts.
-reset_history
-for i in $(seq 70 -1 30); do row $((i * 60 + 3600)) D $((14400000 + i * 180000)) 16000000 90000000; done
-for i in $(seq 19 -1 0); do row $((i * 60)) D $((14400000 + i * 180000)) 16000000 90000000; done
-sort_history
-starts_again
-$CLI sample --force >/dev/null
-ok "  a stop in between: it still counts" "16.00" "$(learned hibernate)"
-# Within a start, the discharge that ends (a charger in) is weighed at once.
-reset_history
-for i in $(seq 70 -1 1); do row $((i * 60)) D $((14400000 + i * 180000)) 16000000 90000000; done
-sort_history
-battery Charging 14400000 30000000 90000000
-$CLI sample --force >/dev/null
-ok "  a run past it ending with a charger in: weighed at once" "" "$(learned hibernate)"
-# Two that agreed, at 11 %: the battery run on to 7 %, in one go, after
-# them, unsays them both, and the scale is the gauge's again.
-printf '%s\n' "$((NOW - 3 * 86400))	11.00	9900000	90000000	death	$ID" \
-  "$((NOW - 2 * 86400))	11.40	10260000	90000000	death	$ID" >"$STATE/deaths.tsv"
-reset_history
-for i in $(seq 30 -1 0); do row $((i * 60)) D $((6300000 + i * 180000)) 16000000 90000000; done
-sort_history
-battery Discharging 6300000 16000000 90000000
-starts_again
-$CLI sample --force >/dev/null
-ok "  two that agreed, a run to 7 % after them: the gauge's scale again" "|" "$(learned empty)|$(learned hibernate)"
 rm -f -- "$STATE/deaths.tsv" "$STATE/empty"
 
 echo "== the charge and the time left, to where it runs out =="
