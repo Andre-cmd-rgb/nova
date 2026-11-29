@@ -36,6 +36,7 @@
     <a href="https://github.com/Andre-cmd-rgb/nova">GitHub</a>
   </nav>
   <div class="tools">
+    <a class="button primary head-get" href="https://github.com/Andre-cmd-rgb/nova/releases">Download</a>
     <a class="search-open" href="docs/" aria-keyshortcuts="/"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10.5 17a6.5 6.5 0 1 0 0-13 6.5 6.5 0 0 0 0 13zM15.5 15.5 20 20"/></svg><span>Search</span><kbd>/</kbd></a>
     <div class="theme-picker">
       <button type="button" class="theme-open" aria-expanded="false" aria-controls="theme-list"><span class="swatch now" aria-hidden="true"></span><span class="label">Theme</span></button>
@@ -48,19 +49,16 @@
 
 <main id="main">
   <section class="hero" aria-labelledby="hero-title">
-    <div class="hero-top">
     <div class="hero-photo" aria-hidden="true">
       <picture class="layer on"><source srcset="wallpapers/matterhorn.webp" type="image/webp"><img src="wallpapers/matterhorn.jpg" width="1920" height="1200" fetchpriority="high" alt=""></picture>
     </div>
     <div class="hero-copy">
       <h1 class="hero-mark" id="hero-title"><svg viewBox="1416 864 1176 528" role="img" aria-label="Nova"><use href="#wm-letters" class="letters"/><use href="#wm-spark" class="spark"/></svg></h1>
-      <div class="hero-text">
-        <p class="lede">A light Arch Linux desktop, with what a PC needs to run properly.</p>
-        <p class="actions">
-          <a class="button primary" href="https://github.com/Andre-cmd-rgb/nova/releases">Download</a>
-          <a class="button ghost" href="docs/install/">How to install</a>
-        </p>
-      </div>
+      <p class="lede">A light Arch Linux desktop, with what a PC needs to run properly.</p>
+      <p class="actions">
+        <a class="button primary" href="https://github.com/Andre-cmd-rgb/nova/releases">Download</a>
+        <a class="button ghost" href="docs/install/">How to install</a>
+      </p>
     </div>
 
     <div class="stage-row" id="adaptive">
@@ -72,7 +70,6 @@
         <!-- wallpapers -->
       </div>
     </div>
-    </div>
 
     <div class="stage-foot">
       <p class="stage-said"><span class="theme-said">Nova's adaptive theme takes its colors from your background, for the bar, the terminal and the apps at once. This page wears it too.</span> <span class="js-only pick-said">Pick a photo: Nova and this page take its colors.</span></p>
@@ -83,16 +80,29 @@
     </div>
   </section>
 
-  <section class="intro" aria-label="What Nova is">
-    <p class="statement"><span>Hyprland, a shell of its own, one <code>nova</code> command and a power manager, set up as one piece and installed from a USB stick.</span> <span>What it does not carry, the App Center installs when you want it.</span></p>
-    <p class="facts">For 64-bit PCs with UEFI <i>·</i> MIT licensed <i>·</i> a tested release every two weeks</p>
+  <section class="intro" aria-labelledby="intro-title">
+    <div class="head reveal">
+      <div>
+        <p class="eyebrow">What it is</p>
+        <h2 id="intro-title">One piece, set up for you</h2>
+      </div>
+    </div>
+    <p class="statement reveal"><span>Hyprland, a shell of its own, one <code>nova</code> command and a power manager, set up as one piece and installed from a USB stick.</span> <span>What it does not carry, the App Center installs when you want it.</span></p>
+    <ul class="columns reveal">
+      <li><h3>For 64-bit PCs</h3><p>Any x86-64 computer that starts with UEFI, with a disk of 64 GiB or more for Nova.</p></li>
+      <li><h3>A release every two weeks</h3><p>Each one tested before it goes out, and a snapshot taken before each update.</p></li>
+      <li><h3>MIT licensed</h3><p>Made in the open: the source, the issues and the releases are on <a href="https://github.com/Andre-cmd-rgb/nova">GitHub</a>.</p></li>
+    </ul>
   </section>
 
   <section class="menu-band" id="menu" aria-labelledby="try-title">
     <div class="head reveal">
-      <p class="eyebrow">Super+Space</p>
-      <h2 id="try-title">One key for most things</h2>
-      <p>The menu opens in the middle of the screen: apps, Settings, toggles, themes, updates, and the answer to a sum typed into it. Try it here.</p>
+      <div>
+        <p class="eyebrow">Super+Space</p>
+        <h2 id="try-title">One key for most things</h2>
+        <p>The menu opens in the middle of the screen: apps, Settings, toggles, themes, updates, and the answer to a sum typed into it. Try it here.</p>
+      </div>
+      <a class="head-link" href="docs/using/">Using Nova <span aria-hidden="true">→</span></a>
     </div>
     <div class="menu-grid reveal">
       <figure class="screen menu-real">
@@ -127,12 +137,15 @@
 
   <section class="themes" id="themes" aria-labelledby="themes-title">
     <div class="head reveal">
-      <p class="eyebrow">Themes</p>
-      <h2 id="themes-title">One theme, everywhere</h2>
-      <p>Twelve themes reach the bar, the terminal, GTK and Qt apps, Chrome and VS Code at once.<span class="js-only"> This page changes with the one you pick.</span></p>
-      <div class="theme-chips js-only" role="radiogroup" aria-label="Theme">
-        <!-- theme-picker -->
+      <div>
+        <p class="eyebrow">Themes</p>
+        <h2 id="themes-title">One theme, everywhere</h2>
+        <p>Twelve themes reach the bar, the terminal, GTK and Qt apps, Chrome and VS Code at once.<span class="js-only"> This page changes with the one you pick.</span></p>
       </div>
+      <a class="head-link" href="docs/themes/">Themes and backgrounds <span aria-hidden="true">→</span></a>
+    </div>
+    <div class="theme-chips js-only reveal" role="radiogroup" aria-label="Theme">
+      <!-- theme-picker -->
     </div>
     <figure class="theme-stage reveal">
       <div class="screen"><img class="layer on" id="theme-shot" src="images/theme-tokyo-night.jpg" width="1920" height="1200" loading="lazy" alt="Nova in the Tokyo Night theme: a terminal and Settings at Appearance over a photo, with the bar along the top"></div>
@@ -145,8 +158,11 @@
 
   <section class="tour" id="tour" aria-labelledby="tour-title">
     <div class="head reveal">
-      <p class="eyebrow">A tour</p>
-      <h2 id="tour-title">Apps of its own, where a desktop needs them</h2>
+      <div>
+        <p class="eyebrow">A tour</p>
+        <h2 id="tour-title">Apps of its own, where a desktop needs them</h2>
+      </div>
+      <a class="head-link" href="docs/apps/">The App Center <span aria-hidden="true">→</span></a>
     </div>
     <div class="tabs reveal" data-tabs>
       <div class="tab-list" role="tablist" aria-label="The tour">
@@ -188,8 +204,11 @@
 
   <section class="everyday" aria-labelledby="everyday-title">
     <div class="head reveal">
-      <p class="eyebrow">Every day</p>
-      <h2 id="everyday-title">The parts you would otherwise set up yourself</h2>
+      <div>
+        <p class="eyebrow">Every day</p>
+        <h2 id="everyday-title">The parts you would otherwise set up yourself</h2>
+      </div>
+      <a class="head-link" href="docs/updates/">Updates and going back <span aria-hidden="true">→</span></a>
     </div>
     <div class="cards">
       <article class="card reveal">
@@ -258,9 +277,16 @@ bash nova-usb</code></pre></li>
 </main>
 
 <footer>
-  <svg class="brand-mark small" viewBox="1416 864 1176 528" aria-hidden="true"><use href="#wm-letters" class="letters"/><use href="#wm-spark" class="spark"/></svg>
-  <p>MIT licensed. <a href="https://github.com/Andre-cmd-rgb/nova">Source</a> · <a href="docs/">Documentation</a> · <a href="https://github.com/Andre-cmd-rgb/nova/issues">Issues</a> · <a href="https://github.com/Andre-cmd-rgb/nova/releases">Releases</a> · <a href="credits/">Photo credits</a></p>
-  <p class="footnote">Every picture of Nova on these pages is a screenshot of it, unretouched. The photos are CC0, from Wikimedia Commons.</p>
+  <div class="foot-brand">
+    <svg class="brand-mark small" viewBox="1416 864 1176 528" aria-hidden="true"><use href="#wm-letters" class="letters"/><use href="#wm-spark" class="spark"/></svg>
+    <p>A light Arch Linux desktop, with what a PC needs to run properly.</p>
+  </div>
+  <nav class="foot-links" aria-label="More">
+    <div><p class="foot-title">Nova</p><a href="https://github.com/Andre-cmd-rgb/nova/releases">Releases</a> <a href="docs/install/">Installing Nova</a> <a href="docs/updates/">Updates</a></div>
+    <div><p class="foot-title">Documentation</p><a href="docs/">All the docs</a> <a href="docs/using/">Using Nova</a> <a href="docs/themes/">Themes</a></div>
+    <div><p class="foot-title">Project</p><a href="https://github.com/Andre-cmd-rgb/nova">Source</a> <a href="https://github.com/Andre-cmd-rgb/nova/issues">Issues</a> <a href="credits/">Photo credits</a></div>
+  </nav>
+  <p class="footnote">MIT licensed. Every picture of Nova on these pages is a screenshot of it, unretouched. The photos are CC0, from Wikimedia Commons.</p>
 </footer>
 <script src="site.js" defer></script>
 <script src="menu-model.js" defer></script>

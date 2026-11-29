@@ -22,20 +22,24 @@
   --radius: clamp(10px, 0.9vw, 16px);
   --radius-small: 10px;
   --gutter: 16px;
-  --header: 108px;
-  --width: 1520px;
-  --stage: 1360px;
+  /* The header's height: two rows on a phone (the name and the tools, then
+     the links), one from 760 pixels on. What a jump to a heading leaves
+     above it (scroll-padding-top) is this and some room. */
+  --header: 104px;
+  /* The column the words keep to, and the wider one of the pictures. */
+  --width: 1160px;
+  --wide: 1320px;
   --ease: cubic-bezier(0.22, 1, 0.36, 1);
   --glow: color-mix(in srgb, var(--accent) 30%, transparent);
   --shade: color-mix(in srgb, var(--bg-deep) 62%, transparent);
 }
 @media (min-width: 760px) { :root { --gutter: 32px; --header: 64px; } }
 @media (min-width: 1440px) { :root { --gutter: 48px; } }
-@media (min-width: 2200px) { :root { --width: 1920px; --stage: 1760px; } }
+@media (min-width: 2200px) { :root { --width: 1400px; --wide: 1640px; } }
 
 *, *::before, *::after { box-sizing: border-box; }
 [hidden] { display: none !important; }
-html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; scroll-padding-top: 84px; }
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; scroll-padding-top: calc(var(--header) + 20px); }
 @media (prefers-reduced-motion: no-preference) { html { scroll-behavior: smooth; } }
 
 /* The page's colors on body as --ui-*, for the buttons that carry a
@@ -88,9 +92,9 @@ kbd {
   text-align: center;
 }
 ::selection { background: var(--sel); color: var(--sel-fg); }
-h1, h2, h3 { line-height: 1.08; letter-spacing: -0.035em; text-wrap: balance; }
-h2 { font-size: clamp(2rem, 1.1rem + 3.1vw, 4.1rem); margin: 0 0 0.4em; }
-h3 { font-size: clamp(1.15rem, 1rem + 0.5vw, 1.5rem); margin: 0 0 0.45em; letter-spacing: -0.02em; }
+h1, h2, h3 { line-height: 1.15; letter-spacing: -0.03em; text-wrap: balance; }
+h2 { font-size: clamp(1.65rem, 1.2rem + 1.5vw, 2.6rem); margin: 0 0 0.5em; }
+h3 { font-size: clamp(1.02rem, 0.96rem + 0.25vw, 1.18rem); margin: 0 0 0.5em; letter-spacing: -0.015em; }
 p { text-wrap: pretty; }
 html:not(.js) .js-only { display: none !important; }
 /* What stands in for a script's part where none runs: the install lists'
@@ -130,8 +134,11 @@ html:not(.js) .js-only { display: none !important; }
 .brand-mark { width: 84px; height: 38px; }
 .letters { fill: currentColor; }
 .spark { fill: var(--accent); }
-.top-nav { display: flex; gap: 4px 20px; flex-wrap: wrap; order: 3; width: 100%; font-size: 0.92rem; }
-.top-nav a { color: var(--fg-soft); text-decoration: none; padding: 2px 0; transition: color 0.15s; }
+.top-nav { display: flex; gap: 0 clamp(12px, 4vw, 20px); order: 3; width: 100%; font-size: 0.92rem; }
+/* On a phone the links are a row of their own, which closes up rather than
+   wrapping onto a second: the header stays as tall as --header says. */
+@media (max-width: 380px) { .top-nav { font-size: 0.86rem; } }
+.top-nav a { color: var(--fg-soft); text-decoration: none; padding: 2px 0; white-space: nowrap; transition: color 0.15s; }
 .top-nav a:hover, .top-nav a[aria-current] { color: var(--fg); }
 .tools { display: flex; gap: 8px; margin-left: auto; align-items: center; }
 @media (min-width: 760px) {
@@ -154,6 +161,13 @@ html:not(.js) .js-only { display: none !important; }
   cursor: pointer;
 }
 .search-open:hover, .theme-open:hover { color: var(--fg); border-color: var(--edge); }
+.head-get.button.primary { min-height: 36px; padding: 0 14px; border-radius: 10px; font-size: 0.86rem; box-shadow: none; }
+/* Only where the header holds it on its one row, beside the links and the
+   tools: they need some 850 pixels with it, and 960 leaves room for a wider
+   font where the site's does not load. The opening has a Download button of
+   its own, and the install guide links the releases. */
+@media (max-width: 959px) { .head-get { display: none !important; } }
+.js:not(.scrolled) .landing .head-get { background: var(--photo-accent); border-color: var(--photo-accent); color: var(--photo-bg); }
 .search-open svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
 .search-open kbd { font-size: 0.74rem; }
 @media (max-width: 480px) { .search-open span, .search-open kbd, .theme-open .label { display: none; } }
@@ -232,16 +246,40 @@ html:not(.js) .theme-picker { display: none; }
 /* ------------------------------------------------------------- the parts */
 
 main { display: block; }
-section { padding: clamp(80px, 10vw, 168px) var(--gutter); }
-.head { max-width: var(--width); margin: 0 auto clamp(32px, 4vw, 64px); }
-.head > p:not(.eyebrow) { max-width: 60ch; margin: 0; color: var(--fg-soft); font-size: clamp(1rem, 0.94rem + 0.25vw, 1.15rem); }
+/* Each part of the page in turn, a hairline between them. */
+section { padding: clamp(64px, 7vw, 112px) var(--gutter); }
+main > section + section { border-top: 1px solid var(--line); }
+/* A part's head: what it is on the left, where to read more on the right. */
+.head {
+  display: grid;
+  gap: 18px 48px;
+  max-width: var(--wide);
+  margin: 0 auto clamp(32px, 4vw, 56px);
+}
+@media (min-width: 900px) { .head:has(> .head-link) { grid-template-columns: minmax(0, 1fr) auto; align-items: end; } }
+.head p:not(.eyebrow) { max-width: 58ch; margin: 0; color: var(--fg-soft); font-size: clamp(0.98rem, 0.94rem + 0.2vw, 1.1rem); }
+.head h2 { margin-bottom: 0.45em; }
+.head-link {
+  justify-self: start;
+  display: inline-flex;
+  gap: 10px;
+  padding-bottom: 3px;
+  border-bottom: 1px solid var(--edge);
+  color: var(--fg);
+  font-size: 0.92rem;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: border-color 0.2s, gap 0.2s var(--ease);
+}
+.head-link:hover { border-color: var(--link); gap: 14px; }
+.head-link span { color: var(--link); }
 .eyebrow {
   display: flex;
   align-items: center;
   gap: 10px;
-  margin: 0 0 18px;
+  margin: 0 0 16px;
   color: var(--link);
-  font-size: 0.8rem;
+  font-size: 0.78rem;
   font-weight: 700;
   letter-spacing: 0.14em;
   text-transform: uppercase;
@@ -253,10 +291,10 @@ section { padding: clamp(80px, 10vw, 168px) var(--gutter); }
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-height: 48px;
-  padding: 0 24px;
+  min-height: 46px;
+  padding: 0 22px;
   border: 1px solid var(--edge);
-  border-radius: 12px;
+  border-radius: 10px;
   background: var(--bg-deep);
   color: var(--fg);
   font: inherit;
@@ -271,7 +309,7 @@ section { padding: clamp(80px, 10vw, 168px) var(--gutter); }
   background: var(--link);
   border-color: var(--link);
   color: var(--bg);
-  box-shadow: 0 12px 40px -8px var(--glow);
+  box-shadow: 0 12px 40px -10px var(--glow);
 }
 .button.primary:hover { background: color-mix(in srgb, var(--link) 86%, var(--fg)); }
 
@@ -283,9 +321,8 @@ section { padding: clamp(80px, 10vw, 168px) var(--gutter); }
   border-radius: var(--radius);
   background: var(--bg-deep);
   box-shadow:
-    0 0 0 1px color-mix(in srgb, var(--fg) 13%, transparent),
-    0 34px 90px -28px rgb(0 0 0 / 0.6),
-    0 10px 28px -10px rgb(0 0 0 / 0.35);
+    0 0 0 1px color-mix(in srgb, var(--fg) 12%, transparent),
+    0 28px 70px -30px rgb(0 0 0 / 0.55);
 }
 .screen img { width: 100%; }
 /* Pictures that cross-fade: stacked in one cell, the one shown on top. */
@@ -304,36 +341,39 @@ section { padding: clamp(80px, 10vw, 168px) var(--gutter); }
 /* What eases in as it nears the view: shown from the start without scripts,
    and where site.js finds it already in view. */
 .js .reveal { transition: opacity 0.9s var(--ease), transform 0.9s var(--ease); }
-.js .reveal.reveal-wait { opacity: 0; transform: translateY(28px); }
+.js .reveal.reveal-wait { opacity: 0; transform: translateY(24px); }
 
 /* ------------------------------------------------------------ the opening */
 
-.hero { position: relative; isolation: isolate; --hero-top: calc(var(--header) + clamp(24px, 5.5vh, 96px)); padding: var(--hero-top) var(--gutter) clamp(64px, 8vw, 128px); }
-.hero-top { position: relative; max-width: calc(var(--stage) + 160px); margin: 0 auto; }
-/* The photo, edge to edge, down to where the desktop's lower part stands on
-   the page; a shade at the top under the words, the page's color below. */
+/* The words in the middle over the photo, Nova's desktop large below them,
+   and the photos to pick in a row under it. */
+.hero {
+  position: relative;
+  isolation: isolate;
+  padding: calc(var(--header) + clamp(36px, 8vh, 120px)) var(--gutter) clamp(56px, 7vw, 112px);
+}
+/* The photo, edge to edge, down behind the desktop's upper part; a shade
+   under the words, the page's color at its foot. */
 .hero-photo {
   position: absolute;
   z-index: -2;
-  top: calc(-1 * var(--hero-top));
-  bottom: 34%;
-  inset-inline: calc(50% - 50vw);
+  inset: 0 0 auto;
+  height: min(100%, calc(var(--header) + clamp(36px, 8vh, 120px) + 360px + 32vw));
   overflow: hidden;
   background: var(--photo-bg);
 }
 .hero-photo .layer { position: absolute; inset: 0; transition: opacity 1.1s var(--ease); }
-.hero-photo img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 62%; }
+.hero-photo img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 60%; }
 .hero-photo::after {
   content: "";
   position: absolute;
   inset: 0;
   background:
     linear-gradient(to bottom,
-      color-mix(in srgb, var(--photo-bg) 72%, transparent) 0,
-      color-mix(in srgb, var(--photo-bg) 34%, transparent) 26%,
-      transparent 46%,
-      transparent 64%,
-      color-mix(in srgb, var(--bg) 70%, transparent) 88%,
+      color-mix(in srgb, var(--photo-bg) 66%, transparent) 0,
+      color-mix(in srgb, var(--photo-bg) 30%, transparent) 30%,
+      transparent 50%,
+      color-mix(in srgb, var(--bg) 55%, transparent) 78%,
       var(--bg) 100%);
 }
 @media (prefers-reduced-motion: no-preference) {
@@ -346,24 +386,27 @@ section { padding: clamp(80px, 10vw, 168px) var(--gutter); }
 
 .hero-copy {
   display: grid;
-  gap: 20px clamp(32px, 5vw, 96px);
-  margin: 0 0 clamp(32px, 4.5vw, 72px);
+  justify-items: center;
+  gap: 18px;
+  max-width: 900px;
+  margin: 0 auto clamp(40px, 5.5vw, 76px);
   color: var(--photo-fg);
+  text-align: center;
   text-shadow: 0 1px 30px color-mix(in srgb, var(--photo-bg) 55%, transparent);
 }
 .hero-mark { margin: 0; line-height: 0; }
-.hero-mark svg { width: clamp(200px, 22vw, 470px); height: auto; filter: drop-shadow(0 2px 28px color-mix(in srgb, var(--photo-bg) 50%, transparent)); }
+.hero-mark svg { width: clamp(176px, 16vw, 300px); height: auto; filter: drop-shadow(0 2px 28px color-mix(in srgb, var(--photo-bg) 50%, transparent)); }
 .hero-mark .spark { fill: var(--photo-accent); }
 .lede {
-  max-width: 38ch;
-  margin: 0 0 22px;
-  font-size: clamp(1.3rem, 0.85rem + 1.45vw, 2.35rem);
+  max-width: 34ch;
+  margin: 0;
+  font-size: clamp(1.18rem, 0.9rem + 1.05vw, 1.85rem);
   font-weight: 700;
-  line-height: 1.22;
+  line-height: 1.3;
   letter-spacing: -0.025em;
   text-wrap: balance;
 }
-.actions { display: flex; flex-wrap: wrap; gap: 12px; margin: 0; text-shadow: none; }
+.actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; margin: 6px 0 0; text-shadow: none; }
 .hero .button.primary { background: var(--photo-accent); border-color: var(--photo-accent); color: var(--photo-bg); box-shadow: 0 12px 44px -8px color-mix(in srgb, var(--photo-accent) 45%, transparent); }
 .hero .button.ghost {
   border-color: color-mix(in srgb, var(--photo-fg) 30%, transparent);
@@ -373,26 +416,9 @@ section { padding: clamp(80px, 10vw, 168px) var(--gutter); }
   backdrop-filter: blur(14px);
 }
 .hero .button.ghost:hover { background: color-mix(in srgb, var(--photo-bg) 60%, transparent); }
-@media (min-width: 900px) {
-  .hero-copy { grid-template-columns: auto minmax(0, 1fr); align-items: end; }
-  .hero-text { padding-bottom: 6px; }
-}
-@media (max-width: 899px) {
-  .hero-copy { justify-items: center; text-align: center; }
-  .actions { justify-content: center; }
-  .hero-photo::after {
-    background:
-      linear-gradient(to bottom,
-        color-mix(in srgb, var(--photo-bg) 78%, transparent) 0,
-        color-mix(in srgb, var(--photo-bg) 62%, transparent) 30%,
-        color-mix(in srgb, var(--photo-bg) 20%, transparent) 52%,
-        transparent 62%,
-        color-mix(in srgb, var(--bg) 70%, transparent) 88%,
-        var(--bg) 100%);
-  }
-}
 
 /* The desktop, large, with its photo's light behind it. */
+.stage-row { max-width: var(--wide); margin: 0 auto; }
 .stage { position: relative; isolation: isolate; margin: 0; }
 .glow {
   position: absolute;
@@ -411,84 +437,58 @@ section { padding: clamp(80px, 10vw, 168px) var(--gutter); }
 @keyframes rise { from { opacity: 0; transform: translate3d(0, 56px, 0) scale(0.985); } }
 @keyframes fade-in { from { opacity: 0; } }
 
-/* The photos: a row under the desktop, which scrolls on a narrow screen, and
-   a column beside it on a wide one. */
+/* The photos: a row under the desktop, which scrolls sideways on a narrow
+   screen and holds all of them on a wide one, from where each is wide
+   enough for its name (Reflection, Matterhorn: 77 pixels). */
 .walls {
   display: grid;
   grid-auto-flow: column;
-  grid-auto-columns: minmax(112px, 1fr);
+  grid-auto-columns: 132px;
   gap: 12px;
-  margin: clamp(18px, 3vw, 32px) calc(-1 * var(--gutter)) 0;
-  padding: 6px var(--gutter) 10px;
+  margin: clamp(20px, 2.6vw, 32px) calc(-1 * var(--gutter)) 0;
+  padding: 6px var(--gutter) 12px;
   overflow-x: auto;
   scroll-snap-type: x proximity;
   scroll-padding-inline: var(--gutter);
   scrollbar-width: thin;
 }
-@media (min-width: 1000px) { .walls { margin-inline: 0; padding-inline: 4px; overflow: visible; } }
+@media (min-width: 1200px) {
+  .walls { grid-auto-columns: minmax(0, 1fr); margin-inline: 0; padding-inline: 0; overflow: visible; }
+}
 .wall {
   position: relative;
   display: grid;
-  gap: 9px;
+  gap: 8px;
   color: var(--fg-soft);
-  font-size: 0.86rem;
+  font-size: 0.8rem;
   text-decoration: none;
+  text-align: center;
   scroll-snap-align: start;
-  border-radius: 12px;
+  border-radius: 10px;
 }
-.wall picture { display: block; border-radius: 11px; }
+.wall picture { display: block; border-radius: 9px; }
 .wall img {
   width: 100%;
   aspect-ratio: 16 / 10;
   object-fit: cover;
-  border-radius: 11px;
+  border-radius: 9px;
   box-shadow: 0 0 0 1px color-mix(in srgb, var(--fg) 12%, transparent), 0 10px 24px -14px rgb(0 0 0 / 0.6);
   transition: transform 0.35s var(--ease), box-shadow 0.35s var(--ease);
 }
 .wall:hover img { transform: translateY(-3px); }
 .wall[aria-checked="true"] { color: var(--fg); font-weight: 700; }
 .wall[aria-checked="true"] img { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--accent), 0 16px 34px -14px var(--glow); }
-.wall:focus-visible { outline-offset: 6px; }
-.wall span { padding-left: 2px; }
-@media (min-width: 1200px) {
-  .stage-row { display: grid; grid-template-columns: minmax(0, 1fr) clamp(116px, 9.6vw, 196px); gap: clamp(18px, 1.6vw, 32px); }
-  .walls { grid-auto-flow: row; grid-template-rows: repeat(8, minmax(0, 1fr)); gap: clamp(8px, 0.65vw, 14px); margin: 0; padding: 0; }
-  .wall { display: block; min-height: 0; }
-  .wall picture, .wall img { height: 100%; aspect-ratio: auto; }
-  .wall:hover img { transform: translateX(-3px); }
-  /* The name on the photo, over a shade at its foot. */
-  .wall::after {
-    content: "";
-    position: absolute;
-    inset: 45% 0 0;
-    border-radius: 0 0 11px 11px;
-    background: linear-gradient(transparent, rgb(0 0 0 / 0.6));
-    pointer-events: none;
-    transition: transform 0.35s var(--ease);
-  }
-  .wall:hover::after { transform: translateX(-3px); }
-  .wall span {
-    position: absolute;
-    z-index: 1;
-    left: 10px;
-    bottom: 6px;
-    padding: 0;
-    color: #fff;
-    font-size: clamp(0.72rem, 0.6rem + 0.15vw, 0.86rem);
-    text-shadow: 0 1px 6px rgb(0 0 0 / 0.7);
-    pointer-events: none;
-  }
-  .wall[aria-checked="true"] { color: #fff; }
-}
+.wall:focus-visible { outline-offset: 5px; }
+.wall span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 
 .stage-foot {
   display: grid;
   gap: 14px 56px;
-  max-width: calc(var(--stage) + 160px);
-  margin: clamp(22px, 2.6vw, 40px) auto 0;
+  max-width: var(--wide);
+  margin: clamp(24px, 3vw, 44px) auto 0;
 }
 @media (min-width: 1100px) { .stage-foot { grid-template-columns: minmax(0, 1fr) auto; align-items: center; } }
-.stage-said { max-width: 70ch; margin: 0; color: var(--fg-soft); font-size: clamp(0.95rem, 0.9rem + 0.22vw, 1.1rem); }
+.stage-said { max-width: 64ch; margin: 0; color: var(--fg-soft); font-size: clamp(0.92rem, 0.88rem + 0.2vw, 1.04rem); }
 .pick-said { color: var(--fg); font-weight: 700; }
 
 .palette-box { display: grid; gap: 10px; color: var(--fg-soft); font-size: 0.86rem; }
@@ -517,30 +517,40 @@ section { padding: clamp(80px, 10vw, 168px) var(--gutter); }
 
 /* ----------------------------------------------------- what Nova is, said */
 
-.intro { padding-block: clamp(48px, 7vw, 120px) clamp(80px, 10vw, 168px); }
-.intro > * { max-width: var(--width); margin-inline: auto; }
 .statement {
-  font-size: clamp(1.4rem, 0.8rem + 2.25vw, 3.05rem);
+  max-width: var(--wide);
+  margin: 0 auto;
+  font-size: clamp(1.25rem, 0.95rem + 1.25vw, 2.1rem);
   font-weight: 700;
-  line-height: 1.28;
-  letter-spacing: -0.03em;
-  text-wrap: balance;
+  line-height: 1.35;
+  letter-spacing: -0.025em;
 }
 .statement code { padding: 0 0.22em; background: color-mix(in srgb, var(--accent) 18%, var(--bg-raised)); color: var(--fg); font-size: 0.92em; }
-.statement span { display: block; max-width: 34ch; }
-.statement span + span { margin-top: 0.5em; color: var(--fg-soft); }
-.facts { margin-top: 2em; margin-bottom: 0; color: var(--muted); font-size: clamp(0.85rem, 0.8rem + 0.3vw, 1.1rem); }
-.facts i { font-style: normal; color: var(--accent); padding-inline: 0.3em; }
+.statement span { display: block; max-width: 40ch; text-wrap: balance; }
+.statement span + span { margin-top: 0.55em; color: var(--fg-soft); }
+
+/* Three short ones side by side, a hairline over each. */
+.columns {
+  display: grid;
+  gap: 28px clamp(24px, 3vw, 48px);
+  max-width: var(--wide);
+  margin: clamp(48px, 6vw, 88px) auto 0;
+  padding: 0;
+  list-style: none;
+}
+@media (min-width: 800px) { .columns { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+.columns > li { padding-top: 20px; border-top: 1px solid var(--line); }
+.columns p { margin: 0; color: var(--fg-soft); }
 
 /* ------------------------------------------------- the menu, and trying it */
 
-.menu-band { background: var(--bg-deep); border-block: 1px solid var(--line); }
-.menu-grid { display: grid; gap: 28px; max-width: var(--width); margin: 0 auto; }
+.menu-band { background: var(--bg-deep); }
+.menu-grid { display: grid; gap: 28px; max-width: var(--wide); margin: 0 auto; }
 @media (min-width: 1040px) {
   .menu-grid { grid-template-columns: minmax(0, 7fr) minmax(0, 4fr); gap: 40px; }
   .menu-foot { grid-template-columns: minmax(0, 7fr) minmax(0, 4fr); gap: 40px; }
 }
-.menu-foot { display: grid; gap: 16px; max-width: var(--width); margin: 28px auto 0; }
+.menu-foot { display: grid; gap: 16px; max-width: var(--wide); margin: 28px auto 0; }
 .menu-note { margin: 0; }
 .menu-real { margin: 0; }
 .menu-live { display: grid; min-width: 0; }
@@ -651,33 +661,23 @@ html:not(.js) .menu-grid { grid-template-columns: minmax(0, 1fr); }
 
 /* ----------------------------------------------------------------- themes */
 
-.themes .head { display: grid; gap: 0 64px; }
-.themes .head > p:not(.eyebrow) { margin-bottom: 28px; }
-.theme-chips { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px; }
+.theme-chips { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px; max-width: var(--wide); margin: 0 auto clamp(28px, 3vw, 40px); }
+@media (min-width: 1000px) { .theme-chips { grid-template-columns: repeat(6, minmax(0, 1fr)); } }
 .theme-chips button { border: 1px solid var(--ui-line); background: color-mix(in srgb, var(--ui-bg-deep) 60%, transparent); }
 .theme-chips button:hover { border-color: var(--ui-edge); }
 .theme-chips button[aria-checked="true"] { border-color: var(--ui-accent); background: var(--ui-sel); color: var(--ui-sel-fg); }
-@media (min-width: 1100px) {
-  .themes .head { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: end; }
-  .themes .head .eyebrow, .themes .head h2, .themes .head > p { grid-column: 1; }
-  .theme-chips { grid-column: 2; grid-row: 1 / span 3; align-self: end; grid-template-columns: repeat(3, minmax(0, 1fr)); }
-}
-/* The picture as wide as the screen, up to its own size. */
-.theme-stage { max-width: min(1920px, 100vw); margin: 0 calc(50% - min(960px, 50vw)); }
-.theme-stage .screen { border-radius: 0; }
-@media (min-width: 1921px) { .theme-stage .screen { border-radius: var(--radius); } }
-.theme-stage figcaption, .shots { max-width: var(--width); margin-inline: auto; }
-.theme-stage figcaption { box-sizing: content-box; margin-top: 18px; padding-inline: var(--gutter); color: var(--fg-soft); }
+.theme-stage { max-width: var(--wide); margin: 0 auto; }
+.theme-stage figcaption { margin-top: 16px; color: var(--fg-soft); }
 .shot-said { color: var(--fg); font-weight: 700; }
-.shots { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; margin-top: 28px; }
+.shots { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; max-width: var(--wide); margin: 28px auto 0; }
 @media (min-width: 900px) { .shots { grid-template-columns: repeat(6, minmax(0, 1fr)); } }
-.shot { display: grid; gap: 8px; color: var(--fg-soft); font-size: 0.86rem; text-decoration: none; border-radius: 10px; }
+.shot { display: grid; gap: 8px; color: var(--fg-soft); font-size: 0.84rem; text-decoration: none; border-radius: 10px; }
 .shot img {
   width: 100%;
   aspect-ratio: 16 / 10;
   object-fit: cover;
   object-position: 0 0;
-  border-radius: 10px;
+  border-radius: 9px;
   box-shadow: 0 0 0 1px color-mix(in srgb, var(--fg) 12%, transparent);
   transition: transform 0.35s var(--ease), box-shadow 0.35s var(--ease);
 }
@@ -688,18 +688,18 @@ html:not(.js) .menu-grid { grid-template-columns: minmax(0, 1fr); }
 
 /* --------------------------------------------------------------- the tour */
 
-.tour { padding-bottom: clamp(64px, 8vw, 128px); }
 .tabs { max-width: var(--width); margin: 0 auto; }
+.tour .tabs { max-width: var(--wide); }
 .tab-list { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 22px; }
 html:not(.js) .tab-list { display: none; }
 .tab-list button {
-  padding: 9px 18px;
+  padding: 8px 16px;
   border: 1px solid var(--line);
   border-radius: 999px;
   background: transparent;
   color: var(--fg-soft);
   font: inherit;
-  font-size: 0.92rem;
+  font-size: 0.9rem;
   font-weight: 700;
   cursor: pointer;
   transition: background 0.2s, color 0.2s, border-color 0.2s;
@@ -717,16 +717,17 @@ html:not(.js) .tour .tab-panel + .tab-panel { margin-top: 64px; }
 
 /* -------------------------------------------------------------- every day */
 
-.everyday { background: var(--bg-deep); border-top: 1px solid var(--line); }
-.cards { display: grid; gap: clamp(40px, 5vw, 72px) clamp(24px, 3vw, 48px); max-width: var(--width); margin: 0 auto; }
+.everyday { background: var(--bg-deep); }
+.cards { display: grid; gap: clamp(40px, 5vw, 64px) clamp(24px, 3vw, 40px); max-width: var(--wide); margin: 0 auto; }
 @media (min-width: 1000px) { .cards { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 .card { margin: 0; }
 .card .screen { margin-bottom: 22px; }
 .card p, .more p { margin: 0; color: var(--fg-soft); max-width: 52ch; }
 .card .screen img { transition: transform 0.8s var(--ease); }
 .card:hover .screen img { transform: scale(1.015); }
-.more { display: grid; gap: 28px 48px; max-width: var(--width); margin: clamp(56px, 6vw, 96px) auto 0; padding-top: clamp(32px, 4vw, 48px); border-top: 1px solid var(--line); }
+.more { display: grid; gap: 28px clamp(24px, 3vw, 40px); max-width: var(--wide); margin: clamp(48px, 6vw, 88px) auto 0; }
 @media (min-width: 860px) { .more { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.more > div { padding-top: 20px; border-top: 1px solid var(--line); }
 
 /* ---------------------------------------------------------------- install */
 
@@ -805,23 +806,34 @@ pre code { background: none; padding: 0; font-size: 0.9rem; }
   transition: opacity 0.15s;
 }
 pre:hover .copy-code, .copy-code:focus-visible, .copy-code.done { opacity: 1; }
-@media (hover: none) { .copy-code { opacity: 1; } }
+/* On a touch screen the button stays shown: the code starts below it, not under it. */
+@media (hover: none) {
+  .copy-code { opacity: 1; }
+  pre:has(> .copy-code) { padding-top: 40px; }
+}
 
 /* ---------------------------------------------------------------- footer */
 
+/* The mark and a line, the links in columns, the fine print under them. */
 footer {
-  display: flex;
-  gap: 16px;
-  align-items: center;
-  flex-wrap: wrap;
-  padding: 36px var(--gutter);
+  display: grid;
+  gap: 32px 48px;
+  padding: clamp(48px, 6vw, 80px) max(var(--gutter), calc((100% - var(--wide)) / 2)) 40px;
   border-top: 1px solid var(--line);
   color: var(--muted);
   font-size: 0.86rem;
 }
+@media (min-width: 860px) { footer { grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); } }
 footer .brand-mark { color: var(--fg); }
 footer p { margin: 0; }
+.foot-brand { display: grid; gap: 14px; align-content: start; max-width: 34ch; }
+.foot-links { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 24px; }
+.foot-links div { display: grid; gap: 8px; align-content: start; }
+.foot-title { color: var(--fg); font-weight: 700; }
+.foot-links a { color: var(--fg-soft); text-decoration: none; }
+.foot-links a:hover { color: var(--fg); text-decoration: underline; }
 .brand-mark.small { width: 64px; height: 29px; }
+.footnote { grid-column: 1 / -1; padding-top: 24px; border-top: 1px solid var(--line); font-size: 0.8rem; }
 
 /* ------------------------------------------------------------------ docs */
 
@@ -953,7 +965,6 @@ td code { white-space: nowrap; }
 .search .none { padding: 16px; color: var(--muted); }
 .search .keys { margin: 0; padding: 8px 16px; border-top: 1px solid var(--line); font-size: 0.78rem; }
 
-footer .footnote { flex-basis: 100%; font-size: 0.8rem; }
 
 /* ------------------------------------------------- the theme's crossfade */
 
