@@ -16,8 +16,8 @@
 - **An installer stick** that needs no internet, or holds a whole Nova to start any PC from.
 
 <p>
-<img src="docs/images/menu.jpg" alt="The Nova menu in the middle of the screen: a search field, then Apps, Capture, Toggle, Style, Settings, App Center, Update and System" width="49%">
-<img src="docs/images/calendar.jpg" alt="The calendar at a week, with events on three of its days, and the tasks beside it" width="49%">
+<img src="docs/images/menu.jpg" alt="The Nova menu in the middle of the screen: a search field, then Apps, Capture, Toggle, Style, Power Mode, Settings, App Center, Update and System" width="49%">
+<img src="docs/images/calendar.jpg" alt="The calendar at a week, with events on each of its days, and the tasks beside it" width="49%">
 </p>
 
 ## Install

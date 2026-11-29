@@ -23,7 +23,7 @@ Super is the key with the Windows logo.
 
 ## The menu
 
-<img src="images/menu.jpg" alt="The Nova menu in the middle of the screen: a search field, then Apps, Capture, Toggle, Style, Settings, App Center, Update and System" width="720">
+<img src="images/menu.jpg" alt="The Nova menu in the middle of the screen: a search field, then Apps, Capture, Toggle, Style, Power Mode, Settings, App Center, Update and System" width="720">
 
 Super+Space opens it. Type to search, or go down the list:
 
@@ -88,7 +88,7 @@ A change of display settings goes back by itself after 15 seconds unless you kee
 
 ### Calendar
 
-<img src="images/calendar.jpg" alt="The calendar at a week, with events on three of its days, and the tasks beside it" width="720">
+<img src="images/calendar.jpg" alt="The calendar at a week, with events on each of its days, and the tasks beside it" width="720">
 
 Events and tasks by day, week or month: from the clock's card, or `nova calendar [day|week|month] [date]` (`2026-10-29`, `tomorrow`, `next friday`).
 
