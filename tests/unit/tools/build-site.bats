@@ -138,7 +138,7 @@ build() { "$REPO/tools/build-site" --out "$OUT"; }
   [ "$status" -eq 0 ]
   palettes=$(find "$REPO/theme/palettes" -mindepth 1 -maxdepth 1 -type d | wc -l)
   [ "$(grep -c '^\[data-theme="' "$OUT/themes.css")" -eq $((palettes - 1)) ] # adaptive is :root's
-  grep -qF ':root,[data-theme="adaptive"]{color-scheme:dark;--bg:#1b1820;' "$OUT/themes.css"
+  grep -qF ':root,[data-theme="adaptive"]{color-scheme:dark;--bg:#151a21;' "$OUT/themes.css"
   grep -qF '@media (prefers-color-scheme: light){:root,[data-theme="adaptive"]{color-scheme:light;' "$OUT/themes.css"
   [ "$(grep -o 'role="radio" aria-checked="false" data-theme="[a-z-]*"' "$OUT/docs/power/index.html" | wc -l)" -eq "$palettes" ]
   order=$(grep -o 'data-theme="[a-z-]*"><span class="swatch"' "$OUT/docs/index.html" | sed 's/data-theme="\([a-z-]*\)".*/\1/' | head -3 | tr '\n' ' ')
@@ -232,14 +232,14 @@ build() { "$REPO/tools/build-site" --out "$OUT"; }
   # A link to Nova over each photo, with the ten colors `nova theme palette`
   # gave for it, the opening one first.
   [ "$(grep -o '<a class="wall" href="images/desktop[a-z-]*\.jpg" data-wallpaper="[a-z]*"' "$OUT/index.html" | wc -l)" -eq "$walls" ]
-  grep -q '<a class="wall" href="images/desktop.jpg" data-wallpaper="matterhorn"' "$OUT/index.html"
+  grep -q '<a class="wall" href="images/desktop.jpg" data-wallpaper="peaks"' "$OUT/index.html"
   [ "$(grep -o 'data-palette="\(#[0-9a-f]\{6\} \)\{9\}#[0-9a-f]\{6\}"' "$OUT/index.html" | wc -l)" -eq "$walls" ]
   grep -qF "data-palette=\"$(sed -n 's/^background = "\(#[0-9a-f]*\)".*/\1/p' "$REPO/site/wallpapers/aurora.colors.toml") " "$OUT/index.html"
   # What is open on Nova over each, and Nova in light mode over the opening
   # one, which a light system sees first, scripts or not.
   [ "$(grep -o ' data-open="[^"]*"' "$OUT/index.html" | wc -l)" -eq "$walls" ]
-  grep -q 'data-wallpaper="matterhorn"[^>]* data-light="images/desktop-matterhorn-light.jpg"' "$OUT/index.html"
-  grep -qF '<source media="(prefers-color-scheme: light)" srcset="images/desktop-matterhorn-light.jpg"' "$OUT/index.html"
+  grep -q 'data-wallpaper="peaks"[^>]* data-light="images/desktop-peaks-light.jpg"' "$OUT/index.html"
+  grep -qF '<source media="(prefers-color-scheme: light)" srcset="images/desktop-peaks-light.jpg"' "$OUT/index.html"
   [ -f "$OUT/credits/index.html" ]
   grep -qF 'href="credits/"' "$OUT/index.html"
   grep -qF 'href="../credits/"' "$OUT/docs/index.html"
@@ -265,12 +265,48 @@ build() { "$REPO/tools/build-site" --out "$OUT"; }
   [[ $output == *"site/wallpapers/CREDITS.md does not say how wallpaper ridge is known to be CC0"* ]]
 }
 
+@test "the page opens on the first photo of the list, in its dark palette, and its light one on a light system" {
+  run build
+  [ "$status" -eq 0 ]
+  # Peaks, whose own palette is light: the page's dark one is its dark
+  # palette, picked again too, and its light one on a light system.
+  dark=$(sed -n 's/^background = "\(#[0-9a-f]*\)".*/\1/p' "$REPO/site/wallpapers/peaks.dark.colors.toml")
+  light=$(sed -n 's/^background = "\(#[0-9a-f]*\)".*/\1/p' "$REPO/site/wallpapers/peaks.light.colors.toml")
+  grep -qF ":root,[data-theme=\"adaptive\"]{color-scheme:dark;--bg:$dark;" "$OUT/themes.css"
+  grep -qF ":root[data-theme=\"adaptive\"][data-wallpaper=\"peaks\"]{color-scheme:dark;--bg:$dark;" "$OUT/themes.css"
+  grep -qF "@media (prefers-color-scheme: light){:root,[data-theme=\"adaptive\"]{color-scheme:light;--bg:$light;" "$OUT/themes.css"
+  grep -qF "@media (prefers-color-scheme: light){:root[data-theme=\"adaptive\"][data-wallpaper=\"peaks\"]{color-scheme:light;--bg:$light;" "$OUT/themes.css"
+  # The color drawn around the page before its script runs, on every page.
+  grep -qF "<meta name=\"theme-color\" content=\"$dark\">" "$OUT/index.html"
+  grep -qF "<meta name=\"theme-color\" content=\"$dark\">" "$OUT/docs/install/index.html"
+  # What site/index.html names by hand where it opens follows the list: a
+  # photo there that is not the first, or a color not its own, fails.
+  cp "$REPO/site/index.html" "$SCRATCH/index.html"
+  sed -i 's,<link rel="preload" href="wallpapers/peaks.webp",<link rel="preload" href="wallpapers/matterhorn.webp",' "$REPO/site/index.html"
+  run build
+  [ "$status" -eq 1 ]
+  [[ $output == *'site/index.html does not open on peaks, the first photo of tools/build-site'"'"'s list: it lacks <link rel="preload" href="wallpapers/peaks.webp"'* ]]
+  cp "$SCRATCH/index.html" "$REPO/site/index.html"
+  sed -i 's,<meta name="theme-color" content="#[0-9a-f]*">,<meta name="theme-color" content="#1b1820">,' "$REPO/site/index.html"
+  run build
+  [ "$status" -eq 1 ]
+  [[ $output == *"it lacks <meta name=\"theme-color\" content=\"$dark\">"* ]]
+  cp "$SCRATCH/index.html" "$REPO/site/index.html"
+  sed -i 's,<b class="wall-said">Peaks</b>,<b class="wall-said">Matterhorn</b>,' "$REPO/site/index.html"
+  run build
+  [ "$status" -eq 1 ]
+  [[ $output == *'it lacks <b class="wall-said">Peaks</b>'* ]]
+}
+
 @test "what the page says is open over each photo is what tools/screenshots opens there" {
-  # The opening photo's desktop is the terminal and Settings, which
-  # tools/screenshots takes first; every other photo has a scene of its own.
-  catalog=$(sed -n '/^wallpaper_catalog=(/,/^)/p' "$REPO_ROOT/tools/build-site" | sed -n 's/^  "\(.*\)"$/\1/p' | tail -n +2)
-  [ "$(wc -l <<<"$catalog")" -ge 5 ]
+  # The opening photo's desktop is the one tools/screenshots takes first;
+  # every other photo has a scene of its own.
+  catalog=$(sed -n '/^wallpaper_catalog=(/,/^)/p' "$REPO_ROOT/tools/build-site" | sed -n 's/^  "\(.*\)"$/\1/p')
   scenes=$(sed 's/^ *//' "$REPO_ROOT/tools/screenshots")
+  IFS='|' read -r _ _ _ open <<<"$(head -1 <<<"$catalog")"
+  grep -qxF "# The opening desktop: $open" <<<"$scenes" || { echo "tools/screenshots has no \"# The opening desktop: $open\""; return 1; }
+  catalog=$(tail -n +2 <<<"$catalog")
+  [ "$(wc -l <<<"$catalog")" -ge 5 ]
   while IFS='|' read -r slug _ _ open; do
     [ -n "$open" ] || { echo "$slug: tools/build-site does not say what is open over it"; return 1; }
     grep -qxF "$slug) # $open" <<<"$scenes" || { echo "$slug: tools/screenshots has no scene \"$slug) # $open\""; return 1; }
@@ -306,7 +342,7 @@ build() { "$REPO/tools/build-site" --out "$OUT"; }
   [ -z "$scripts" ] || { echo "$scripts"; return 1; }
   [ -z "$(grep -rlF '@import' "$OUT" --include='*.css' || true)" ]
   # And the pages do load from here: the opening photo, the fonts, the scripts.
-  grep -qF '<link rel="preload" href="wallpapers/matterhorn.webp" as="image"' "$OUT/index.html"
+  grep -qF '<link rel="preload" href="wallpapers/peaks.webp" as="image"' "$OUT/index.html"
   grep -qF '<script src="site.js" defer></script>' "$OUT/index.html"
   # Nothing runs from the page itself, so a script-src 'self' policy takes
   # every page as it is: the head's theme script is a file too, on each page.

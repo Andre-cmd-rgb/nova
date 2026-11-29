@@ -71,16 +71,18 @@ function paletteOf(wall) {
   return (own || wall.dataset.palette || "").split(" ")
 }
 
-// Nova's desktop over the photo: in the adaptive theme's light mode over the
-// opening photo where the visitor's system is light, as the page then is.
+// Nova's desktop over the photo: over the opening photo, in the adaptive
+// theme's dark or light mode as the visitor's system is, as the page then is.
 // Its description says first what is open on it.
 function desktopOf(wall) {
-  const lit = wall.dataset.wallpaper === opening && lightScheme.matches && wall.dataset.light
+  const both = wall.dataset.wallpaper === opening && wall.dataset.light
+  const lit = both && lightScheme.matches
   const scene = wall.dataset.scene.charAt(0).toLowerCase() + wall.dataset.scene.slice(1)
   const open = wall.dataset.open || "Nova's desktop"
+  const mode = both ? (lit ? "'s light mode" : "'s dark mode") : ""
   return {
-    src: lit || wall.getAttribute("href"),
-    alt: `${open.charAt(0).toUpperCase() + open.slice(1)}, on Nova's desktop in the adaptive theme${lit ? "'s light mode" : ""}, over a photo of ${scene}, with the bar along the top`
+    src: lit ? wall.dataset.light : wall.getAttribute("href"),
+    alt: `${open.charAt(0).toUpperCase() + open.slice(1)}, on Nova's desktop in the adaptive theme${mode}, over a photo of ${scene}, with the bar along the top`
   }
 }
 

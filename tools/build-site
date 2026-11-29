@@ -21,9 +21,10 @@
 # What is made from the rest of the repository, so that it cannot drift:
 #   themes.css      every theme's colors, from theme/palettes/*/colors.toml as
 #                   Nova derives them (src/theme/src/palette.rs). The adaptive
-#                   theme's are those of the photo the page opens on
-#                   (site/wallpapers/matterhorn{,.light}.colors.toml), with a
-#                   block for each other photo (site/wallpapers/*.colors.toml),
+#                   theme's are those of the photo the page opens on, the
+#                   first of the list below, dark and light as the visitor's
+#                   system is (site/wallpapers/<it>.{dark,light}.colors.toml),
+#                   with a block for each other photo (<photo>.colors.toml),
 #                   so that a photo picked puts the page in Nova's real palette
 #                   for it, and the colors of the text set on each photo.
 #                   Text colors too faint on a theme's surfaces are blended
@@ -50,9 +51,10 @@
 # on...= handler, a javascript: link) rather than one of the site's files,
 # when a theme is left out or its text does not read on it, when a photo has
 # no palette, credit line or line on how it is known to be CC0, or a name
-# other than lowercase letters, digits and dashes, when a tab panel has no
-# heading of its own (with scripts off its tab is hidden), or when the menu's
-# code lacks a function the playground runs.
+# other than lowercase letters, digits and dashes, when the landing page as
+# written does not open on the first photo of the list, when a tab panel has
+# no heading of its own (with scripts off its tab is hidden), or when the
+# menu's code lacks a function the playground runs.
 
 set -euo pipefail
 # GitHub's heading ids keep the letters beyond ASCII, and so does this.
@@ -365,8 +367,8 @@ AWK
 # the site's. A photo not listed here is shown after these, under its file's
 # name.
 wallpaper_catalog=(
-  "matterhorn|Matterhorn|Snowy mountains under a pink dusk sky|a terminal and Settings at Appearance"
-  "peaks|Peaks|Snowy peaks among clouds|Quick Look on a photo"
+  "peaks|Peaks|Snowy peaks among clouds|tiled terminals running btop, fastfetch and cmatrix"
+  "matterhorn|Matterhorn|Snowy mountains under a pink dusk sky|Quick Look on a document"
   "reflection|Reflection|A mountain ridge reflected in a still lake at sunset|the clock's panel, with the month and today's events"
   "stars|Stars|The Milky Way over a granite dome at night|the battery's panel"
   "lake|Lake|Snowy cliffs and fog over a still mountain lake|a terminal, and two notifications"
@@ -388,12 +390,12 @@ while IFS= read -r name; do
   case $name in
     adaptive)
       # The site's adaptive theme is the opening photo's, dark or light as
-      # the visitor's system prefers.
-      for mode in "" .light; do
-        [[ -f $here/site/wallpapers/$default_wall$mode.colors.toml ]] ||
-          problem "site/wallpapers/$default_wall$mode.colors.toml is not there: tools/site-palettes writes it"
+      # the visitor's system prefers, whichever Nova would pick for it.
+      for mode in dark light; do
+        [[ -f $here/site/wallpapers/$default_wall.$mode.colors.toml ]] ||
+          problem "site/wallpapers/$default_wall.$mode.colors.toml is not there: tools/site-palettes writes it"
       done
-      theme_files+=("theme=adaptive" "$here/site/wallpapers/$default_wall.colors.toml"
+      theme_files+=("theme=adaptive" "$here/site/wallpapers/$default_wall.dark.colors.toml"
         "theme=adaptive-light" "$here/site/wallpapers/$default_wall.light.colors.toml")
       ;;
     *[!a-z0-9-]* | '') problem "theme/palettes/$name: a theme's name is lowercase letters, digits and dashes" ;;
@@ -428,10 +430,13 @@ if [[ -d $here/site/wallpapers ]]; then
     [[ " ${wallpaper_slugs[*]} " == *" $wslug "* ]] || wallpaper_slugs+=("$wslug")
   done < <(find "$here/site/wallpapers" -maxdepth 1 -name '*.jpg' | sort)
   for wslug in "${wallpaper_slugs[@]}"; do
-    if [[ -f $here/site/wallpapers/$wslug.colors.toml ]]; then
-      theme_files+=("theme=wall:$wslug" "$here/site/wallpapers/$wslug.colors.toml")
+    # The opening photo, picked again, in the palette it opened with.
+    palette=$wslug.colors.toml
+    [[ $wslug != "$default_wall" ]] || palette=$wslug.dark.colors.toml
+    if [[ -f $here/site/wallpapers/$palette ]]; then
+      theme_files+=("theme=wall:$wslug" "$here/site/wallpapers/$palette")
     else
-      problem "site/wallpapers/$wslug.colors.toml is missing: run tools/site-palettes"
+      problem "site/wallpapers/$palette is missing: run tools/site-palettes"
     fi
     for req in "$wslug.webp" "thumbs/$wslug.webp" "thumbs/$wslug.jpg"; do
       [[ -f $here/site/wallpapers/$req ]] || problem "site/wallpapers/$req is missing for wallpaper $wslug"
@@ -625,6 +630,28 @@ part() { # <sed address range> <what>
   printf '%s\n' "$text"
 }
 theme_color=$(part '/<meta name="theme-color"/' 'theme-color meta')
+
+# The page as written opens on the first photo of the list: the photo itself
+# (and the copy fetched early), the glow and Nova over it, dark and light,
+# what that picture says it shows (what site.js says of it, with no mode), the
+# name over its palette, and the color a browser draws around the page before
+# its script runs (the adaptive theme's dark background).
+opening_bg=$(grep -oE '^:root,\[data-theme="adaptive"\]\{color-scheme:[a-z]+;--bg:#[0-9a-f]{6}' "$site/themes.css" | sed 's/.*--bg://' || true)
+opening_says=(
+  "<link rel=\"preload\" href=\"wallpapers/$default_wall.webp\""
+  "<source srcset=\"wallpapers/$default_wall.webp\" type=\"image/webp\"><img src=\"wallpapers/$default_wall.jpg\""
+  "src=\"wallpapers/thumbs/$default_wall.jpg\""
+  "<img src=\"images/desktop.jpg\""
+  "alt=\"$(html "${wall_open[$default_wall]^}"), on Nova's desktop in the adaptive theme, over a photo of $(html "${wall_scene[$default_wall],}"), with the bar along the top\""
+  "<b class=\"wall-said\">$(html "${wall_label[$default_wall]}")</b>"
+  "<meta name=\"theme-color\" content=\"$opening_bg\">"
+)
+[[ ! -f $here/site/images/desktop-$default_wall-light.jpg ]] ||
+  opening_says+=("srcset=\"images/desktop-$default_wall-light.jpg\"")
+for said in "${opening_says[@]}"; do
+  grep -qF "$said" "$here/site/index.html" ||
+    problem "site/index.html does not open on $default_wall, the first photo of tools/build-site's list: it lacks $said"
+done
 theme_script=$(part '/^<script src="init.js"><\/script>$/' 'init.js script in its <head>')
 preloads=$(part '/<link rel="preload" href="fonts\//' 'font preload')
 wordmark=$(part '/<svg width="0"/,/<\/svg>/' 'wordmark symbol')

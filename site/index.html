@@ -8,11 +8,11 @@
 <meta property="og:title" content="Nova">
 <meta property="og:description" content="A light Arch Linux desktop for x86-64 PCs, with what a computer needs to run properly. The rest comes from the App Center.">
 <meta property="og:image" content="https://andre-cmd-rgb.github.io/nova/images/desktop.jpg">
-<meta name="theme-color" content="#1b1820">
+<meta name="theme-color" content="#151a21">
 <script src="init.js"></script>
 <link rel="preload" href="fonts/noto-sans-mono-400.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="fonts/noto-sans-mono-700.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="preload" href="wallpapers/matterhorn.webp" as="image" type="image/webp" fetchpriority="high">
+<link rel="preload" href="wallpapers/peaks.webp" as="image" type="image/webp" fetchpriority="high">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="themes.css">
 <link rel="stylesheet" href="style.css">
@@ -50,7 +50,7 @@
 <main id="main">
   <section class="hero" aria-labelledby="hero-title">
     <div class="hero-photo" aria-hidden="true">
-      <picture class="layer on"><source srcset="wallpapers/matterhorn.webp" type="image/webp"><img src="wallpapers/matterhorn.jpg" width="1920" height="1200" fetchpriority="high" alt=""></picture>
+      <picture class="layer on"><source srcset="wallpapers/peaks.webp" type="image/webp"><img src="wallpapers/peaks.jpg" width="1920" height="1200" fetchpriority="high" alt=""></picture>
     </div>
     <div class="hero-copy">
       <h1 class="hero-mark" id="hero-title"><svg viewBox="1416 864 1176 528" role="img" aria-label="Nova"><use href="#wm-letters" class="letters"/><use href="#wm-spark" class="spark"/></svg></h1>
@@ -63,8 +63,8 @@
 
     <div class="stage-row" id="adaptive">
       <div class="stage">
-        <div class="glow" aria-hidden="true"><img class="layer on" src="wallpapers/thumbs/matterhorn.jpg" width="360" height="225" alt=""></div>
-        <div class="screen stage-screen"><picture class="layer on"><source media="(prefers-color-scheme: light)" srcset="images/desktop-matterhorn-light.jpg" width="1920" height="1200"><img src="images/desktop.jpg" width="1920" height="1200" fetchpriority="high" alt="A terminal and Settings at Appearance, on Nova's desktop in the adaptive theme, over a photo of snowy mountains under a pink dusk sky, with the bar along the top"></picture></div>
+        <div class="glow" aria-hidden="true"><img class="layer on" src="wallpapers/thumbs/peaks.jpg" width="360" height="225" alt=""></div>
+        <div class="screen stage-screen"><picture class="layer on"><source media="(prefers-color-scheme: light)" srcset="images/desktop-peaks-light.jpg" width="1920" height="1200"><img src="images/desktop.jpg" width="1920" height="1200" fetchpriority="high" alt="Tiled terminals running btop, fastfetch and cmatrix, on Nova's desktop in the adaptive theme, over a photo of snowy peaks among clouds, with the bar along the top"></picture></div>
       </div>
       <div class="walls" role="group" aria-label="Photos">
         <!-- wallpapers -->
@@ -74,7 +74,7 @@
     <div class="stage-foot">
       <p class="stage-said"><span class="theme-said">Nova's adaptive theme takes its colors from your background, for the bar, the terminal and the apps at once. This page wears it too.</span> <span class="js-only pick-said">Pick a photo: Nova and this page take its colors.</span></p>
       <div class="palette-box">
-        <p class="palette-title"><b class="wall-said">Matterhorn</b>, as <code>nova theme palette</code> reads it:</p>
+        <p class="palette-title"><b class="wall-said">Peaks</b>, as <code>nova theme palette</code> reads it:</p>
         <!-- palette -->
       </div>
     </div>
@@ -186,7 +186,7 @@
         </div>
       </div>
       <div class="tab-panel" role="tabpanel" id="panel-quicklook" aria-labelledby="tab-quicklook">
-        <figure class="screen"><img src="images/quicklook.jpg" width="1920" height="1200" loading="lazy" alt="Quick Look showing a photo of a sandstone canyon in a floating window, with its name above it, over an evergreen forest in fog"></figure>
+        <figure class="screen"><img src="images/quicklook.jpg" width="1920" height="1200" loading="lazy" alt="Quick Look showing the start of adaptive.rs, some of Nova's Rust code, in a floating window with its name above it, over an evergreen forest in fog"></figure>
         <div class="panel-copy">
           <h3>Quick Look</h3>
           <p>Space on a file in Files shows it in a floating window, with nothing else on it: a picture, a PDF's first page, a video's first frame, the start of a text. The arrows go to the next file.</p>
@@ -222,7 +222,7 @@
         <p>A tested release every two weeks, and a snapshot before each update. The boot menu's Snapshots start the system as it was before.</p>
       </article>
       <article class="card reveal">
-        <figure class="screen"><img src="images/battery.jpg" width="1920" height="1200" loading="lazy" alt="Settings at Battery in a light theme, over snowy peaks among clouds: the time left, the draw hour by hour, the battery's health and the charge limit"></figure>
+        <figure class="screen"><img src="images/battery.jpg" width="1920" height="1200" loading="lazy" alt="Settings at Battery over granite spires in snow and cloud: the time left, the draw hour by hour, the battery's health and the charge limit"></figure>
         <h3>Made for laptops</h3>
         <p>Power Saver on battery, a charge limit, sleep that hibernates after two hours, and a sleeping discrete GPU. Tuned in depth for the ThinkPad P1 Gen 4i.</p>
       </article>
