@@ -111,14 +111,13 @@ Column {
     property string asker: ""
     stderr: StdioCollector { id: complaint }
     onExited: function (code) {
-      var said = complaint.text.trim()
       if (change.asker === "band") {
-        if (code !== 0) root.refused = said || "Could not change the band."
+        if (code !== 0) root.refused = Util.failureText(complaint.text, "Could not change the band.")
         root.bandAsked = ""
         root.read()
       } else {
         if (code === 0) root.provider = root.providerAsked
-        else root.refused = said || "Could not change DNS."
+        else root.refused = Util.failureText(complaint.text, "Could not change DNS.")
         root.providerAsked = ""
       }
     }
