@@ -181,19 +181,34 @@ where_nova_goes() {
   WHERE=$REPLY
 }
 
+# A command run while the power button and the lid do nothing. The live
+# system's logind, as systemd has it, turns the computer off at a press of
+# the button and puts it to sleep as the lid closes: mid-install, either
+# stops it with the disk half written. And where the fingerprint reader is
+# the power button (a ThinkPad X13 or X1 Carbon, a Dell XPS), enrolling a
+# finger touches it again and again, and a touch a little too firm is a
+# press. Held down, the button still turns the computer off: the firmware
+# does that itself. The command's own status comes back.
+without_power_key() { # command...
+  systemd-inhibit --what=handle-power-key:handle-lid-switch --mode=block \
+    --who="Nova's installer" --why="Nova is being installed" "$@"
+}
+
 # nova-install, onto this computer's disk or the USB disk (WHERE), and a
 # restart. A try that stopped says where its log is; one stopped with Ctrl+C
 # (130), or by a computer set so Nova cannot go on it (3, Secure Boot on, say),
-# has said why already, and trying again as it is would not help.
+# has said why already, and trying again as it is would not help. Its
+# questions (the fingerprint's among them) and the install itself run with the
+# power button and the lid held off (without_power_key).
 run_install() {
   local status=0 restart="Take the stick out. Restart now?" stopped
   stopped=$'The install stopped. Its log is /var/log/nova-install.log.\nRun nova-install-start to try again.'
   if [[ $WHERE == portable ]]; then
     restart="Take this stick out and leave the new one in. Restart now?"
     stopped=$'Nova was not put on the USB disk. The log is /var/log/nova-install.log.\nRun nova-install-start to try again.'
-    nova-install --portable || status=$?
+    without_power_key nova-install --portable || status=$?
   else
-    nova-install || status=$?
+    without_power_key nova-install || status=$?
   fi
   if ((status == 0)); then
     echo

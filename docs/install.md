@@ -42,6 +42,8 @@ It asks which stick (each listed with what it holds now), then what goes on it:
    - the computer's name and time zone;
    - your browser, when online: Chrome, which is built at the end with Firefox put in its place if that fails, or Firefox. Offline it is Firefox.
 3. Read the summary and type `erase`. Nothing touches the disk before that.
+
+   From the disk's question to the end, a press of the power button and a closed lid do nothing, so neither stops the install halfway, and a fingerprint reader in the power button can be touched as often as it asks. Holding the button down still turns the computer off.
 4. When it is done, take the stick out and restart. The computer starts into the lock screen.
 
 ## What you get

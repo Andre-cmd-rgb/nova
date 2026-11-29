@@ -16,6 +16,13 @@ setup() {
   source "$REPO_ROOT/installer/iso/airootfs/usr/local/bin/nova-install-start"
   sleep() { :; }
   rfkill() { :; }
+  # Never this computer's logind: the command runs, and what it was held
+  # with is written down.
+  systemd-inhibit() {
+    echo "systemd-inhibit $*" >>"$SCRATCH/inhibited"
+    while [[ $1 == --* ]]; do shift; done
+    "$@"
+  }
 }
 
 teardown() { teardown_scratch; }
@@ -168,6 +175,28 @@ $'      eduroam                           8021x               **\n'
   stub_gum 0
   run_install 2>/dev/null
   [ "$(tail -n 1 "$SCRATCH/ran")" = "systemctl reboot" ]
+}
+
+# The live system's logind turns the computer off at a press of the power
+# button and sleeps as the lid closes. Enrolling a finger on a reader that is
+# the power button touches it again and again, and the install itself writes
+# the disk: neither may be cut short by the key or the lid.
+@test "run_install: nova-install runs, questions and all, with the power button and the lid held off" {
+  mkdir -p "$SCRATCH/bin"
+  printf '#!/bin/bash\necho "nova-install $*" >>"%s/ran"\nexit 4\n' "$SCRATCH" >"$SCRATCH/bin/nova-install"
+  chmod +x "$SCRATCH/bin/nova-install"
+  PATH="$SCRATCH/bin:$PATH"
+  WHERE=install
+  run run_install
+  # Its own status comes back through the hold: a stop is said as one.
+  [[ $output == *"The install stopped."* ]]
+  [ "$(cat "$SCRATCH/ran")" = "nova-install " ]
+  grep -q -- '--what=handle-power-key:handle-lid-switch --mode=block ' "$SCRATCH/inhibited"
+  [[ $(cat "$SCRATCH/inhibited") == *" nova-install" ]]
+  WHERE=portable
+  run run_install
+  [ "$(tail -n 1 "$SCRATCH/ran")" = "nova-install --portable" ]
+  [[ $(tail -n 1 "$SCRATCH/inhibited") == *" nova-install --portable" ]]
 }
 
 @test "get_online: nowhere for a cable, straight to Wi-Fi; a cable has three seconds, and its address is waited for" {
