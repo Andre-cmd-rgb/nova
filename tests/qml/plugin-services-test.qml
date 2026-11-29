@@ -4,7 +4,9 @@ import "services"
 
 // The services of the plugins that are on: one running object each, made
 // once however often it is synced, and destroyed when its plugin is switched
-// off. The battery's service stands in; the registry is a fake.
+// off; while only the first are wanted (the boot's lock going first), only
+// those marked `first`, and the rest at the sync after. The battery's
+// service stands in; the registry is a fake.
 ShellRoot {
   id: test
 
@@ -13,7 +15,7 @@ ShellRoot {
   property QtObject registry: QtObject {
     property var manifests: ({
       "nova.one": { id: "nova.one", kinds: ["service"] },
-      "nova.two": { id: "nova.two", kinds: ["service"] },
+      "nova.two": { id: "nova.two", kinds: ["service"], first: true },
       "nova.panel": { id: "nova.panel", kinds: ["panel"] }
     })
     function has(manifest, kind) { return manifest.kinds.indexOf(kind) >= 0 }
@@ -24,6 +26,7 @@ ShellRoot {
   property PluginServices services: PluginServices {
     registry: test.registry
     shell: test
+    firstOnly: true
   }
 
   function check(name, got, want) {
@@ -33,7 +36,12 @@ ShellRoot {
 
   Component.onCompleted: Qt.callLater(() => {
     services.sync()
+    const two = services.serviceFor("nova.two")
+    check("while only the first are wanted, only the service marked first is made", [!!services.serviceFor("nova.one"), !!two], [false, true])
+    services.firstOnly = false
+    services.sync()
     const one = services.serviceFor("nova.one")
+    check("the rest at the sync after, the first one kept", [!!one, services.serviceFor("nova.two") === two], [true, true])
     check("a service is made for each plugin that is on", [!!one, !!services.serviceFor("nova.two")], [true, true])
     check("a plugin with no service has none", services.serviceFor("nova.panel"), null)
     services.sync()

@@ -16,7 +16,9 @@
 # It runs the shell twice. As a password login: the bar comes up, every plugin
 # is listed, and the summoned windows open. Then as an autologin, with
 # /etc/pam.d/nova-lock-password in place: the shell has to lock at startup and
-# the compositor has to confirm the lock secure. Both times with what
+# the compositor has to confirm the lock secure, with the tray's watcher and
+# the notifications up by then, and the rest of the shell made behind the lock
+# once it is drawn. Both times with what
 # data/hypr/env.lua sets on this machine (the session's environment, but for
 # PATH and NOVA_PATH), and a desktop portal that holds its name and never
 # answers, as one can while a session starts: what the shell needs to start
@@ -165,6 +167,22 @@ session() { # desktop | lock
       sleep 0.1
     done
     if [[ $answer == secure ]]; then echo "ok   locked at startup, and secure"; else echo "FAIL the lock is $answer, not secure"; fi
+    # The session's autostart apps start once the lock is secure
+    # (nova-session-guard), while the rest of the shell waits for the lock
+    # to be drawn: what they reach over D-Bus is up already.
+    local name missing=''
+    for name in org.kde.StatusNotifierWatcher org.freedesktop.Notifications; do
+      [[ $(dbus-send --session --print-reply --dest=org.freedesktop.DBus /org/freedesktop/DBus \
+        org.freedesktop.DBus.NameHasOwner string:"$name" 2>/dev/null) == *'boolean true'* ]] || missing+=" $name"
+    done
+    if [[ -z $missing ]]; then echo "ok   the tray's watcher and the notifications are up as the lock is secure"; else echo "FAIL not up as the lock is secure:$missing"; fi
+    # Then the rest, once the lock is drawn: a service not made first.
+    for ((i = 0; i < 100; i++)); do
+      answer=$(ipc idle refresh || true)
+      [[ $answer != ok ]] || break
+      sleep 0.1
+    done
+    if [[ $answer == ok ]]; then echo "ok   the rest of the shell is made behind the lock"; else echo "FAIL the rest of the shell is not made behind the lock"; fi
     # The boot's lock comes in from black from its first frame (LockView):
     # the picture is of it once it has.
     sleep 0.5

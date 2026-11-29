@@ -1,9 +1,10 @@
 import QtQuick
 
 // The services of the plugins that are on, one running object each, by
-// plugin id. A service starts as soon as its plugin is on, and at once: the
-// lock is one, and comes up in the same turn as the rest at startup. One
-// switched off is destroyed.
+// plugin id. A service starts at the first sync once its plugin is on, and
+// at once; while `firstOnly` holds, only those whose manifest says `first`
+// do, and the rest at the first sync after it (shell.qml: until the boot's
+// lock is drawn). One switched off is destroyed.
 Item {
   id: pluginServices
   visible: false
@@ -11,6 +12,8 @@ Item {
   required property var registry
   // What each service is handed as `shell`.
   required property var shell
+  // Whether a sync starts only the services marked `first`.
+  property bool firstOnly: false
 
   // { id: service }. A new object at each change, so that a binding on
   // serviceFor() is told.
@@ -23,6 +26,7 @@ Item {
   function sync() {
     for (var id in registry.manifests) {
       var manifest = registry.manifests[id]
+      if (firstOnly && manifest.first !== true) continue
       if (!running[id] && !starting[id] && registry.has(manifest, "service") && registry.isOn(id)) start(id, manifest)
     }
     var kept = ({})

@@ -125,12 +125,14 @@ Item {
   }
 
   // What every end of a lock does: nothing left to wait for, to check or
-  // to blank.
+  // to blank, and the rest of the shell made, should the boot's lock have
+  // ended before it was drawn in full (Commons/BootLock.qml).
   function release() {
     wanted = false
     stopWaiting()
     forgetAttempts()
     blankTimer.stop()
+    Commons.BootLock.first = false
   }
 
   // The compositor's lock goes first. WlSessionLock then reads unlocked but
@@ -287,6 +289,9 @@ Item {
         onSubmitted: text => password.submit(text)
         onFailureSeen: password.failure = ""
         onStirred: service.wake()
+        // The boot's lock drawn in full, its fade over: the rest of the
+        // shell is made now (Commons/BootLock.qml).
+        onShownChanged: if (shown >= 1) Commons.BootLock.first = false
       }
     }
   }
@@ -627,9 +632,12 @@ Item {
   FileView {
     path: Quickshell.env("XDG_RUNTIME_DIR") + "/nova/unlocked-once"
     printErrors: false
+    // A shell started again after the boot's first unlock: no boot lock to
+    // come, nor to wait for (Commons/BootLock.qml).
     onLoaded: {
       boot.unlockedOnce = true
       boot.known = true
+      Commons.BootLock.first = false
     }
     onLoadFailed: {
       boot.known = true
@@ -700,7 +708,12 @@ Item {
   Commons.WatchedFile {
     path: "/etc/pam.d/nova-lock-password"
     onLoaded: password.pamReady = true
-    onLoadFailed: password.pamReady = false
+    // With no PAM file there is no boot lock to wait for: the rest of the
+    // shell is made, and stays out of sight (Commons/BootLock.qml).
+    onLoadFailed: {
+      password.pamReady = false
+      Commons.BootLock.first = false
+    }
   }
 
   Component.onCompleted: {

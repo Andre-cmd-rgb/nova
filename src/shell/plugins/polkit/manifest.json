@@ -6,6 +6,7 @@
     "service"
   ],
   "keepLoaded": true,
+  "first": true,
   "entryPoints": {
     "service": "PolkitAgent.qml"
   }

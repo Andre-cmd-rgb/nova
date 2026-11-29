@@ -33,6 +33,7 @@ file when it starts.
 | `keepLoaded` | a panel, overlay or menu loaded at startup, and never unloaded; each is listed, with why, in `tests/unit/shell/idle-work.bats` |
 | `enabledByDefault: false` | off until `shell.json` names it, in the bar or in `plugins` |
 | `alwaysOn: true` | no off: the bar, the lock and the volume keys |
+| `first: true` | a service made with the boot's lock, before the rest of the shell, which waits for the lock to be drawn (`Commons/BootLock.qml`): the lock, and what the session's apps reach over D-Bus as they start, once the lock is secure (the notifications, polkit's agent); listed in `tests/unit/tools/plugin-index.bats` |
 | `barWidget.defaultSection` | where the widget goes when switched on, if Nova's default layout does not have it; else the center |
 | `barWidget.switchable: true` | Settings → Menu Bar has a switch for the widget; any other widget is always on the bar |
 | `barWidget.shownWith` | the id of the plugin whose service the widget shows, and only while that plugin is on (Screen Time's widget, `nova.screentime-today`, with `nova.screentime`); Settings → Menu Bar says so under the widget's switch while that plugin is off, and the build refuses an id that is no plugin with a service |
@@ -238,7 +239,8 @@ view on every screen. The password goes through the PAM service
 `nova-lock-password`; once the boot's first unlock is done, a finger can
 unlock too, through `nova-lock-fingerprint`. An autologin session locks
 before anything shows, which is why the lock has no off: the bar and the
-desktop wait for the boot's lock (`Commons/BootLock.qml`), and what reads the
+desktop wait for the boot's lock (`Commons/BootLock.qml`), the shell makes
+only the services marked `first` until the lock is drawn, and what reads the
 login keyring of itself, the calendar's sync, waits for the boot's first
 unlock, whose password opens it (`BootLock.unlocked`). logind hears how
 the lock is (the session's LockedHint, `lock/LockedHint.qml`, said again to a

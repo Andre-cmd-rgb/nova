@@ -62,6 +62,7 @@ ShellRoot {
     command: ["sh", "-c", "mkdir -p \"$XDG_RUNTIME_DIR/nova\" && echo 1 >\"$XDG_RUNTIME_DIR/nova/unlocked-once\" && echo 2 >\"$HOME/stranded\""]
     onExited: {
       test.check(!Commons.BootLock.unlocked, "an autologin shell starts with the boot's first unlock to come")
+      test.check(Commons.BootLock.first, "and with the boot's lock to go first")
       test.service = maker.createObject(test.stage)
       test.later(1000, test.first)
     }
@@ -69,6 +70,7 @@ ShellRoot {
 
   function first() {
     check(Commons.BootLock.unlocked, "the first unlock read back from the runtime folder: the keyring's readers go on (Commons/BootLock.qml)")
+    check(!Commons.BootLock.first, "and no boot lock is waited for: the rest of the shell is made")
     check(!service.sessionOpen && !service.locked, "while the helper cannot tell, the session is not open, though nothing is locked")
     check(called("nova-automount ").length >= 1 && called("nova-automount on").length === 0, "and drives do not mount")
     // Past the 20 quick tries, 500 ms apart.

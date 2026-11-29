@@ -1,6 +1,7 @@
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import Quickshell.Services.SystemTray
 
 import qs.Commons
 
@@ -85,18 +86,40 @@ ShellRoot {
     id: pluginServices
     registry: nova.registry
     shell: nova
+    firstOnly: BootLock.first
   }
 
   // In this order: the services first, the lock among them, so that it is
-  // up before anything else is shown.
+  // up before anything else is shown. While the boot's lock goes first
+  // (Commons/BootLock.qml), only the services marked `first` are made: the
+  // lock, and what the session's apps reach over D-Bus, which they start
+  // once the lock is secure (nova-session-guard), so it is up before them.
+  // The rest come a turn after the lock is drawn; nothing of them shows
+  // before.
+  function syncPlugins() {
+    pluginServices.sync()
+    if (BootLock.first) return
+    nova.panels.sync()
+    nova.barWidgets.sync()
+  }
+
   Connections {
     target: nova.registry
-    function onUpdated() {
-      pluginServices.sync()
-      nova.panels.sync()
-      nova.barWidgets.sync()
-    }
+    function onUpdated() { nova.syncPlugins() }
   }
+
+  Connections {
+    target: BootLock
+    function onFirstChanged() { if (!BootLock.first) Qt.callLater(nova.syncPlugins) }
+  }
+
+  // The tray's host, and with it its watcher (org.kde.StatusNotifierWatcher),
+  // made with the registry rather than with the tray's widget: the session's
+  // apps register their icons as they start, which can be before the bar is
+  // made, and one that finds no watcher shows none. Only while the tray is
+  // in the bar, as before: with a watcher and no tray, an app closed to its
+  // icon would be out of reach.
+  readonly property var trayHost: nova.registry.isOn("nova.tray") && nova.registry.inBar("nova.tray") ? SystemTray : null
 
   Bar {
     id: barItem
