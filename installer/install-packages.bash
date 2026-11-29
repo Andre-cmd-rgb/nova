@@ -201,8 +201,10 @@ pacstrap_feed() {
     ((PROGRESS)) || continue
     case $part:$line in
       *':Packages ('[0-9]*')'*)
-        total=${line#Packages (}
+        # Digits alone: bash's arithmetic below would run a $( ) in it.
+        total=${line#*Packages (}
         total=${total%%)*}
+        [[ $total =~ ^[0-9]+$ ]] || total=0
         ;;
       *fetching:*' downloading...')
         ((n < total)) && n=$((n + 1))

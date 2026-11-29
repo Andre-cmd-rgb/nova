@@ -40,8 +40,16 @@ impl Auth {
     }
 }
 
+/// Whether <host> is this computer, where plain http keeps the password on
+/// it: "localhost", or a loopback address written as one. A name that only
+/// starts like one (127.example.org) is somewhere else.
 pub fn loopback(host: &str) -> bool {
-    matches!(host, "localhost" | "127.0.0.1" | "::1") || host.starts_with("127.")
+    host == "localhost"
+        || host
+            .trim_start_matches('[')
+            .trim_end_matches(']')
+            .parse::<std::net::IpAddr>()
+            .is_ok_and(|ip| ip.is_loopback())
 }
 
 fn not_an_address() -> SyncError {
@@ -307,6 +315,22 @@ fn set_header(h: &mut Vec<(String, String)>, name: &str, value: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn this_computer_is_localhost_or_a_loopback_address() {
+        for host in ["localhost", "127.0.0.1", "127.1.2.3", "::1", "[::1]"] {
+            assert!(loopback(host), "{host}");
+        }
+        for host in [
+            "127.example.org",
+            "127.0.0.1.evil.com",
+            "localhost.evil.com",
+            "10.0.0.1",
+            "",
+        ] {
+            assert!(!loopback(host), "{host}");
+        }
+    }
 
     #[test]
     fn servers_that_may_have_the_password() {
