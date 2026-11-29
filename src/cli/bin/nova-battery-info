@@ -75,8 +75,9 @@ fi
 
 # Where this battery runs out, as Battery Life learned it from the times it
 # did, in percent of the gauge: the charge shown runs from there (0 %) to
-# full, as on the bar (Commons/Charge.qml). Nothing where none is learned, or
-# with no Battery Life.
+# full, a charge limit read as itself, as on the bar (Commons/ChargeRule.js).
+# Nothing where none is learned, or with no Battery Life; nova battery empty
+# serves it only for the battery in now.
 empty=$(nova-battery empty 2>/dev/null) || empty=''
 [[ $empty =~ ^[0-9]+([.][0-9]+)?$ ]] || empty=''
 
@@ -164,7 +165,8 @@ END {
   # The charge by the gauge, as UPower gives it (of two batteries, to the
   # hundredth), for the charge limit and the rest, which go by the gauge;
   # shown on the scale from where the battery runs out, rounded as the bar
-  # rounds it.
+  # rounds it, with the limit fixed on it: a battery held at 80% reads 80%,
+  # as "Holding at 80%" says (shown, in ChargeRule.js and Battery Life).
   gauge = word("percentage", 1)
   percent = gauge == "" ? "" : int(gauge)
   size = word("energy-full", 1)
@@ -206,7 +208,10 @@ END {
   if (plugged && limit_end == "" && state == "fully-charged" && percent != "" && percent >= 95) percent = 100
   else if (percent != "") {
     shown = gauge + 0
-    if (empty + 0 > 0) shown = (shown - empty) / (100 - empty) * 100
+    if (empty + 0 > 0) {
+      top = (limit_end + 0 > empty + 0 && limit_end + 0 < 100) ? limit_end + 0 : 100
+      if (shown < top) shown = (shown - empty) / (top - empty) * top
+    }
     percent = shown < 0 ? 0 : int(shown + 0.5)
   }
 

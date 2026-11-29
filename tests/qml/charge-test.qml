@@ -1,4 +1,5 @@
 // stub: bin/nova-battery-limit nova-battery-limit
+// stub: bin/nova-battery nova-battery
 import QtQuick
 import Quickshell
 import Quickshell.Io
@@ -11,14 +12,18 @@ import "Commons/ChargeRule.js" as ChargeRule
 // Then Charge itself, with no UPower on the bus, as on a desktop: no battery,
 // so no limit is read of itself; and the limit read from nova battery limit
 // (a stub) as `nova-shell battery limitChanged` asks. And where the battery
-// runs out: the charge from there, low and the hibernate by it, and Battery
-// Life's file read as it changes.
+// runs out: the charge from there, a charge limit fixed on it, low and the
+// hibernate by it, the bounds on what is read, and Battery Life's file
+// followed as it changes, read through `nova battery empty --json` (a stub),
+// which checks that it is the battery's in now.
 ShellRoot {
   id: test
 
   function check(ok, what) { console.log((ok ? "ok   " : "FAIL ") + what) }
 
   FileView { id: limitFile; path: Quickshell.env("HOME") + "/battery-limit.json"; printErrors: false }
+  // What the stub of nova battery empty --json answers.
+  FileView { id: answerFile; path: Quickshell.env("HOME") + "/battery-empty.json"; blockWrites: true; printErrors: false }
   // Battery Life's file, where the test's state is: its home's.
   FileView { id: learnedFile; path: Quickshell.env("HOME") + "/.local/state/nova-batterylife/empty"; printErrors: false }
   FileView { id: callsFile; path: Quickshell.env("HOME") + "/stub-calls"; blockLoading: true; printErrors: false }
@@ -43,19 +48,36 @@ ShellRoot {
     check(ChargeRule.level(1.2, false, false, false) === 1 && ChargeRule.level(-1, false, false, false) === 0
       && ChargeRule.level(undefined, true, true, false) === 0, "out of range or nothing, kept to 0..1")
 
-    // Where the battery runs out, as Battery Life's file says it.
-    var found = ChargeRule.learned("battery\tSMP 5B11B79217 2895 90090000\nfull\t91120000\nempty\t11.18\nruns\t2\nhibernate\t12.96\n")
-    check(Math.abs(found.empty - 0.1118) < 1e-9 && Math.abs(found.hibernate - 0.1296) < 1e-9,
+    // Where the battery runs out, as nova battery empty --json says it.
+    var found = ChargeRule.learned('{"percent":11.18,"runs":2,"hibernate":14.4}')
+    check(Math.abs(found.empty - 0.1118) < 1e-9 && Math.abs(found.hibernate - 0.144) < 1e-9,
       "the point learned and where Nova hibernates, as fractions of the gauge")
-    check(JSON.stringify(ChargeRule.learned("battery\tx\nfull\t1\n")) === '{"empty":0,"hibernate":0}'
-      && JSON.stringify(ChargeRule.learned("")) === '{"empty":0,"hibernate":0}', "nothing learned: the gauge's own zero")
-    check(ChargeRule.learned("empty\t11\n").hibernate === 0, "  and with no hibernate (UPower's Ignore), none")
-    check(ChargeRule.learned("hibernate\t13\n").hibernate === 0 && ChargeRule.learned("empty\tbanana\n").empty === 0
-      && ChargeRule.learned("empty\t140\n").empty === 0, "a hibernate with no empty point, or a number out of range, is none")
+    check(JSON.stringify(ChargeRule.learned('{"percent":0,"runs":0,"hibernate":0}')) === '{"empty":0,"hibernate":0}'
+      && JSON.stringify(ChargeRule.learned("")) === '{"empty":0,"hibernate":0}'
+      && JSON.stringify(ChargeRule.learned("empty\t11.18\n")) === '{"empty":0,"hibernate":0}', "nothing learned, or nothing to read: the gauge's own zero")
+    check(ChargeRule.learned('{"percent":11,"runs":2,"hibernate":0}').hibernate === 0, "  and with no hibernate (UPower's Ignore), none")
+    found = ChargeRule.learned('{"percent":0,"runs":0,"hibernate":16}')
+    check(found.empty === 0 && Math.abs(found.hibernate - 0.16) < 1e-9, "ran out once: a hibernate, and the gauge's scale")
+    check(ChargeRule.learned('{"percent":"banana","hibernate":13}').empty === 0
+      && ChargeRule.learned('{"percent":11,"hibernate":99}').hibernate === 0
+      && ChargeRule.learned('{"percent":30,"hibernate":31}').empty === 0
+      && ChargeRule.learned('{"percent":-5}').empty === 0, "bounded: nothing above 25% of the gauge, nothing below 0, no word for a number")
+    check(ChargeRule.learned('{"percent":12,"hibernate":11}').hibernate === 0, "  and no hibernate below the empty point")
     check(Math.round(ChargeRule.level(0.1118, false, false, false, 0.1118) * 100) === 0
       && Math.round(ChargeRule.level(0.32, false, false, false, 0.1118) * 100) === 23
       && ChargeRule.level(1, false, false, false, 0.1118) === 1, "the charge runs from it: 11% of the gauge is 0%, 32% is 23%, full is full")
     check(ChargeRule.level(0.05, false, false, false, 0.1118) === 0, "below it, 0%")
+    // fraction, plugged, fully-charged, limited, empty, limit
+    check(Math.abs(ChargeRule.level(0.8, true, false, true, 0.1118, 0.8) - 0.8) < 1e-9
+      && Math.abs(ChargeRule.level(0.85, true, false, true, 0.1118, 0.8) - 0.85) < 1e-9,
+      "under an 80% limit, 80% reads 80%, as the limit says, and above it the gauge's")
+    check(Math.round(ChargeRule.level(0.5, false, false, true, 0.1118, 0.8) * 100) === 45
+      && Math.round(ChargeRule.level(0.1118, false, false, true, 0.1118, 0.8) * 100) === 0,
+      "  below it, from the empty point to the limit: 50% is 45%, the point 0%")
+    check(Math.abs(ChargeRule.level(0.5, false, false, true, 0, 0.8) - 0.5) < 1e-9, "  nothing learned: the gauge's own, limit or not")
+    check(Math.abs(ChargeRule.level(0.5, false, false, true, 0.1118, 0) - ChargeRule.level(0.5, false, false, false, 0.1118)) < 1e-9
+      && Math.abs(ChargeRule.level(0.5, false, false, true, 0.1118, 0.1) - ChargeRule.level(0.5, false, false, false, 0.1118)) < 1e-9,
+      "  a firmware's own limit, with no number, or one below the point: from the point to full")
     check(ChargeRule.level(0.97, true, true, false, 0.1118) === 1, "resting full is full on it too")
     check(ChargeRule.low(10, true) && !ChargeRule.low(11, true) && !ChargeRule.low(5, false), "low: 10% shown or under, draining")
     check(ChargeRule.critical(0.1296, true, 0.1296) && !ChargeRule.critical(0.13, true, 0.1296)
@@ -111,16 +133,34 @@ ShellRoot {
       if (!waitFor(calls().length >= 4)) return
       check(!Charge.limited, "an answer it cannot read is no limit")
       check(Charge.empty === 0 && Charge.hibernateAt === 0, "nothing learned: none")
-      learnedFile.setText("empty\t11.18\nhibernate\t12.96\n")
+      check(calls().filter(line => line.startsWith("nova-battery ")).length === 0, "  with no file, nothing asked")
+      answerFile.setText('{"percent":11.18,"runs":2,"hibernate":14.4}\n')
+      learnedFile.setText("battery\tMaker Pack_1 2895 90090000\nfull\t91120000\nempty\t11.18\nruns\t2\nhibernate\t14.40\n")
       step = 4
     } else if (step === 4) {
-      if (!waitFor(Charge.empty > 0)) return
-      check(Math.abs(Charge.empty - 0.1118) < 1e-9 && Math.abs(Charge.hibernateAt - 0.1296) < 1e-9,
-        "Battery Life's file, read as it is written")
+      // The calls file is read a turn behind what is written to it.
+      if (!waitFor(Charge.empty > 0 && calls().indexOf("nova-battery empty --json") >= 0)) return
+      check(Math.abs(Charge.empty - 0.1118) < 1e-9 && Math.abs(Charge.hibernateAt - 0.144) < 1e-9,
+        "Battery Life's file, followed as it is written, and read through nova battery empty --json")
+      check(calls().indexOf("nova-battery empty --json") >= 0, "  asked of nova battery empty")
       check(Charge.percent === 0 && !Charge.low && !Charge.critical, "  with no battery, still nothing to show or do")
-      learnedFile.setText("battery\tx\n")
+      // A file nova battery empty no longer stands by (another battery's):
+      // nothing.
+      answerFile.setText('{"percent":0,"runs":0,"hibernate":0}\n')
+      learnedFile.setText("battery\tOther 1 2 3\nfull\t1\nempty\t11.18\nhibernate\t99\n")
       step = 5
     } else if (step === 5) {
+      if (!waitFor(Charge.empty === 0)) return
+      check(Charge.empty === 0 && Charge.hibernateAt === 0, "a file not this battery's: the gauge's zero, whatever it says")
+      answerFile.setText('{"percent":11.18,"runs":2,"hibernate":14.4}\n')
+      learnedFile.setText("battery\tMaker Pack_1 2895 90090000\nfull\t91120000\nempty\t11.18\n")
+      step = 6
+    } else if (step === 6) {
+      if (!waitFor(Charge.empty > 0)) return
+      answerFile.setText('{"percent":0,"runs":0,"hibernate":0}\n')
+      learnedFile.setText("")
+      step = 7
+    } else if (step === 7) {
       if (!waitFor(Charge.empty === 0)) return
       check(Charge.empty === 0 && Charge.hibernateAt === 0, "forgotten: the gauge's zero again")
       poll.stop()

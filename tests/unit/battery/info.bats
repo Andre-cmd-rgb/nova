@@ -278,6 +278,24 @@ nova_time() {
   [[ $output == *$'percentage\t100%'* ]]
 }
 
+# Under a charge limit the limit is fixed on that scale, as on the bar: a
+# battery held at 80% reads 80%, as "Holding at 80%" says, and Settings.
+@test "a battery that runs out early, under a limit: held at it, it reads it" {
+  printf '#!/bin/bash\n[[ $1 == empty ]] && echo 11.18\n' >"$SCRATCH/bin/nova-battery"
+  chmod +x "$SCRATCH/bin/nova-battery"
+  echo 75 >"$BAT/charge_control_start_threshold"
+  echo 80 >"$BAT/charge_control_end_threshold"
+  sed -i -E 's/(state: +).*/\1pending-charge/; s/(percentage: +).*/\180%/' "$SCRATCH/report"
+  echo 1 >"$SCRATCH/ac"
+  run "$info"
+  [[ $output == 'Battery 80%  ·  Holding at 75-80%'* ]]
+  # Below it, from the point to the limit: 50% of the gauge is 45%.
+  [ "$(reads discharging 50 0)" = 45% ]
+  [ "$(reads discharging 11 0)" = 0% ]
+  # Above it (a limit set while fuller), the gauge's own.
+  [ "$(reads discharging 90 0)" = 90% ]
+}
+
 @test "nothing learned, or no Battery Life: the gauge's own" {
   printf '#!/bin/bash\nexit 0\n' >"$SCRATCH/bin/nova-battery"
   chmod +x "$SCRATCH/bin/nova-battery"

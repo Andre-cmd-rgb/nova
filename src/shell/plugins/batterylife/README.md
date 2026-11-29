@@ -223,37 +223,72 @@ that when all of these hold, each ruling out another way a computer stops:
 | the same batteries before and after (maker, model, serial, design size) | a battery swapped while the computer was off |
 
 The gauge's reading at the last sample is kept in
-`~/.local/state/nova-batterylife/deaths.tsv`. What Nova counts as empty is
-the median of the battery's last five, so one odd one moves it little; none
-above 25 % counts, so a bogus one cannot make 40 % the new empty. Only the
+`~/.local/state/nova-batterylife/deaths.tsv`, with what it shows. None of
+the rules above can tell a power cut from a computer that froze and kept
+draining until it was empty, so each is one of three kinds:
+
+| Kind | What it is | What it moves |
+|---|---|---|
+| sure | the drop is more than three times what the last draw would take over the time off: no computer still running drains that fast (the P1's at a boot: off six minutes, 9 Wh gone) | the scale, alone |
+| death | it ran out, as far as the record shows, or froze and drained | the scale, once another agrees within 3 points |
+| near miss | it stopped as a cut-off does, but the gauge read more than 3 % at rest: a cut under a load step, or a crash (the P1's at 13.4 % as a video began, 5.9 % twelve minutes later) | where Nova hibernates, never the scale |
+
+What Nova counts as empty is the median of the battery's last five deaths
+that agree (or are sure), so one odd one moves it little, and one alone
+moves no scale. A death alone, or a near miss, moves only where Nova
+hibernates, and never above 16 %: a freeze taken for a death costs minutes
+of battery, not a third of the charge shown. None above 25 % counts. Only the
 battery in now counts, and only while its size by the gauge is within 5 % of
 what it was then: a gauge that relearns its size is right again. On its
 first start Battery Life looks back over the battery's whole record, so a
-battery that ran out before it was installed is learned at once.
+battery that ran out before it was installed is learned at once; what it
+finds is never sure, as the record cannot tell two packs of one model and
+size apart.
 
-The result is `~/.local/state/nova-batterylife/empty`, which everything that
-shows the charge reads: the bar, its battery panel and the battery
+A point can still move. A discharge of the battery that runs from at or
+above a death or near miss to more than 3 points below it, in one go (no
+stop or sleep between, after which the gauge may have set itself right),
+shows that the battery does not end there, and it no longer counts. That is
+weighed at each start and as each discharge ends. New deaths come in as they
+happen, and the oldest go out of the five.
+
+The result is `~/.local/state/nova-batterylife/empty`. Everything that shows
+the charge reads it through `nova battery empty`, which serves it only for
+the battery in now (its maker, model, serial and design size, and its size
+by the gauge within 5 %) and only within bounds (25 % of the gauge at most),
+Battery Life on or off: the bar, its battery panel and the battery
 notification, the warnings, Caffeine's end, Settings → Battery and
 `nova battery`.
 
 - **The charge shown runs from there**: the point learned is 0 %, a full
-  battery 100 %. The record keeps the gauge's own readings.
+  battery 100 %. Under a charge limit the limit reads as itself (held at
+  80 %, it shows 80 %, as Settings says it is held), and the scale runs from
+  the point to it. The record keeps the gauge's own readings.
 - **The time left is to where Nova hibernates**: UPower's `PercentageAction`
-  (2 %) of what is above the point, or, where one of the recent runs ran out
-  higher (a load spike cuts off sooner), a point above that one, at most five
-  above the median. The shell's battery service hibernates there, or powers
-  off where the computer cannot hibernate, as UPower would. UPower's own
-  action stays as it is, as the backstop for a gauge that is right. A
-  `CriticalPowerAction` of `Ignore` stops Nova's too.
-- **A full charge** in the runs list lasts to where it runs out.
+  (2 %) of what is above the point, or a point above the highest recent
+  death within five of the median (a load spike cuts off sooner), or a point
+  above a lone death or near miss, whichever is highest, and 25 % of the
+  gauge at most. For the P1, its two deaths at 10.98 % and 11.38 % and the
+  near miss at 13.4 %: empty at 11.18 %, hibernate at 14.4 %.
+- **The hibernate.** The shell's battery service says it 20 s before, when a
+  charger still stops it, and tries once per discharge. It starts a root
+  unit, which checks the battery itself and hibernates past any program
+  holding sleep off, or shuts down where the computer cannot hibernate at
+  all (`docs/ARCHITECTURE.md`, "Sleep").
+  UPower's own action stays as it is, as the backstop for a gauge that is
+  right. A `CriticalPowerAction` of `Ignore` stops Nova's too.
+- **A full charge** in the runs list lasts to the same point as the
+  headline's: where Nova, or UPower, hibernates.
 - **Settings → Battery** says it in a sentence, with a button to forget it;
   `nova battery forget empty` does the same, and `nova battery empty` prints
-  the point.
+  the point (`--json` adds where it hibernates).
 
 ```
 $ nova battery health
 ...
+Charge     28.9 Wh  (32% on its gauge, 23% as shown)
 Empty      at 11% on its gauge, where it ran out (2 times); Nova counts that as 0%
+Hibernate  at 14% on its gauge, before it runs out
 ```
 
 ## Live draw
@@ -279,9 +314,9 @@ epoch  state  percent  energy_uWh  full_uWh  power_uW
 
 Charge, draw and capacity. Nothing about what the machine was doing at the
 time, and nothing that leaves the machine. Beside it, `deaths.tsv` (when the
-battery ran out, the gauge's percent, energy and size then, and the battery),
-`empty` (what is learned from it) and `start` (the start the last sample was
-of). `nova battery forget all` deletes the lot.
+battery ran out, the gauge's percent, energy and size then, the kind, and the
+battery), `empty` (what is learned from it) and `start` (the start the last
+sample was of). `nova battery forget all` deletes the lot.
 
 ## Charging
 
@@ -301,15 +336,18 @@ level glyph rather than a bolt, because no current is flowing.
 bash test/roundtrip.sh
 ```
 
-131 checks against a fake battery, a written history and a stand-in
+157 checks against a fake battery, a written history and a stand-in
 journal, in a temporary tree — the real machine is never touched. That is what makes the awkward cases
 testable: a battery cannot be asked to be at 3% and charging on demand, and a
 suspend cannot be arranged to order, nor a battery to run out. Covered:
 energy- and charge-reporting batteries, device batteries being skipped, the
 sampling floor, run detection across a suspend and across a charge, the
 charging path, a battery running out and each way of stopping that is not
-one, the point learned from several and its bounds, retention, settings
-validation, and an empty history still producing valid JSON.
+one, a sure death, two that agree and two that do not (a freeze among
+them), a near miss, a run past a point that unsays it, the point learned
+from several and its bounds, a file for another battery or out of bounds,
+retention, settings validation, and an empty history still producing valid
+JSON.
 
 ## Turning it off
 

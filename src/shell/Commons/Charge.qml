@@ -14,12 +14,15 @@ import "ChargeRule.js" as ChargeRule
 // Settings or a terminal).
 //
 // Where the battery has been seen to run out before its gauge's zero, Battery
-// Life's file says where (src/shell/plugins/batterylife, `empty`), and the
-// charge runs from there; so do whether it is low, which the battery service
-// warns of and Caffeine ends at, and whether it is time to hibernate, which
-// the battery service does. The file is followed as it changes, with no
-// clock: Battery Life writes it at a start, `nova battery forget empty`
-// takes the point away.
+// Life says where (src/shell/plugins/batterylife, `nova battery empty
+// --json`), and the charge runs from there; so do whether it is low, which
+// the battery service warns of and Caffeine ends at, and whether it is time
+// to hibernate, which the battery service does. Battery Life's file is
+// followed as it changes, with no clock, and read through `nova battery
+// empty`, which checks that it is the battery's in now (its serial and size:
+// Battery Life may be off, and the battery another since); so it is again as
+// a battery comes or goes and as its size changes. Under a charge limit the
+// limit reads as itself (ChargeRule.shown).
 QtObject {
   id: charge
 
@@ -28,11 +31,14 @@ QtObject {
   readonly property bool plugged: present && !UPower.onBattery
   // On battery, and the battery emptying.
   readonly property bool draining: present && UPower.onBattery && device.state === UPowerDeviceState.Discharging
-  // Whether a charge limit is on, by the last read of it.
+  // Whether a charge limit is on, by the last read of it, and where it
+  // stops, as a fraction (0 for a firmware's own, which says no number).
   property bool limited: false
+  property real limit: 0
 
   // Where the battery runs out, and where Nova hibernates, as fractions of
-  // the gauge; 0 each where nothing is learned.
+  // the gauge; 0 each where nothing is learned. A hibernate can come with no
+  // empty point: a battery that ran out once (ChargeRule.learned).
   property real empty: 0
   property real hibernateAt: 0
 
@@ -40,7 +46,7 @@ QtObject {
     device.state === UPowerDeviceState.FullyCharged, limited)
   // The charge, 0 to 1, and in whole percent; 0 with no battery.
   readonly property real level: present ? ChargeRule.level(device.percentage, plugged,
-    device.state === UPowerDeviceState.FullyCharged, limited, empty) : 0
+    device.state === UPowerDeviceState.FullyCharged, limited, empty, limit) : 0
   readonly property int percent: Math.round(level * 100)
   // Low, as it is warned of; and down to where Nova hibernates.
   readonly property bool low: present && ChargeRule.low(percent, draining)
@@ -57,6 +63,9 @@ QtObject {
   readonly property string learnedFolder: (Quickshell.env("XDG_STATE_HOME") || Quickshell.env("HOME") + "/.local/state")
     + "/nova-batterylife"
   property bool learnedWatched: false
+  // Whether the file is there: with none, nothing is learned, and nothing
+  // is asked.
+  property bool learnedThere: false
 
   property Process learnedMaker: Process {
     running: true
@@ -66,8 +75,43 @@ QtObject {
 
   property WatchedFile learnedFile: WatchedFile {
     path: charge.learnedWatched ? charge.learnedFolder + "/empty" : ""
-    onLoaded: charge.takeLearned(text())
-    onLoadFailed: charge.takeLearned("")
+    onLoaded: {
+      charge.learnedThere = true
+      charge.readLearned()
+    }
+    onLoadFailed: {
+      charge.learnedThere = false
+      charge.takeLearned("")
+    }
+  }
+
+  // Asked again while a read runs, it reads once more after, as the limit.
+  property bool learnedAskedAgain: false
+
+  function readLearned() {
+    if (!learnedThere) return
+    if (learnedRead.running) learnedAskedAgain = true
+    else learnedRead.running = true
+  }
+
+  property Process learnedRead: Process {
+    command: ["nova-battery", "empty", "--json"]
+    stdout: StdioCollector {
+      waitForEnd: true
+      onStreamFinished: charge.takeLearned(text)
+    }
+    onExited: {
+      if (!charge.learnedAskedAgain) return
+      charge.learnedAskedAgain = false
+      Qt.callLater(charge.readLearned)
+    }
+  }
+
+  // Another battery, or this one's size by the gauge relearned: the file
+  // may no longer be its.
+  property Connections size: Connections {
+    target: charge.device
+    function onEnergyCapacityChanged() { charge.readLearned() }
   }
 
   // Asked again while a read runs, it reads once more after: the one running
@@ -80,11 +124,14 @@ QtObject {
   }
 
   function takeLimit(text) {
+    var given = null
     try {
-      limited = JSON.parse(text).on === true
+      given = JSON.parse(text)
     } catch (e) {
-      limited = false
     }
+    limited = !!given && given.on === true
+    var stop = limited && given.kind === "threshold" ? Number(given.limit) : 0
+    limit = isFinite(stop) && stop > 0 && stop < 100 ? stop / 100 : 0
   }
 
   property Process limitRead: Process {
@@ -115,6 +162,9 @@ QtObject {
     }
   }
 
-  onPresentChanged: if (present) readLimit()
+  onPresentChanged: {
+    if (present) readLimit()
+    readLearned()
+  }
   Component.onCompleted: if (present) readLimit()
 }

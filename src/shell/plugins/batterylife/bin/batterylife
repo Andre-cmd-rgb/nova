@@ -367,13 +367,18 @@ cmd_sample() {
   ((force)) || ! too_soon "$state" || return 0
   ts=$(date +%s)
   day=$(date -d "@$ts" +%F)
+  # The reading before this one: a discharge that ends here may have run
+  # past a point learned (see "empty" below).
+  local before='' ended=0
+  [[ -r $(day_file "$day") ]] && IFS=$'\t' read -r _ before _ < <(tail -n 1 -- "$(day_file "$day")")
+  [[ $before == D && $state != D ]] && ended=1
 
   row=$(printf '%s\t%s\t%s\t%s\t%s\t%s' "$ts" "$state" "$pct" "$now" "$full" "$power")
   append_row "$day" "$row" || return 0
 
   # The first sample of a start looks at how the computer stopped before
   # it, with this reading among the record's (see "empty" below).
-  check_start "$full"
+  check_start "$full" "$ended"
 
   # `sample --print` gives the caller the row it just wrote, so the shell can
   # record and refresh in one exec rather than two.
@@ -473,20 +478,18 @@ rows_between() { # [from to]
 #   samples active
 #
 # The charges are as shown, on the scale from where this battery runs out
-# (learned_empty), as the bar showed them; the record keeps the gauge's.
+# (shown, in "empty"), as the bar showed them; the record keeps the gauge's.
 
 sessions_tsv() {
   local gap
   gap=$(cfg_number GAP_SECONDS 300)
-  rows_for_span "${1:-90}" | awk -F'\t' -v OFS='\t' -v gap="$gap" -v empty="$(learned_empty)" '
-    function shown(pct) {
-      if (empty + 0 <= 0) return pct
-      pct = (pct - empty) / (100 - empty) * 100
-      return pct < 0 ? 0 : int(pct + 0.5)
-    }
+  read_learned
+  rows_for_span "${1:-90}" | awk -F'\t' -v OFS='\t' -v gap="$gap" -v empty="${LEARNED_EMPTY:-0}" \
+    -v limit="${LEARNED_LIMIT:-0}" "$SHOWN_AWK"'
+    function as_shown(pct) { return int(shown(pct, empty, limit) + 0.5) }
     function emit(active,   n) {
       if (!open) return
-      print start_ts, end_ts, shown(start_pct), shown(end_pct), wall, awake, adrop, tdrop, full, samples, active
+      print start_ts, end_ts, as_shown(start_pct), as_shown(end_pct), wall, awake, adrop, tdrop, full, samples, active
       open = 0
     }
     function begin(ts, pct, e, f) {
@@ -534,6 +537,7 @@ SESSIONS_CACHED=0
 
 cache_sessions() {
   ((SESSIONS_CACHED)) && return
+  read_learned
   SESSIONS_CACHE=$(sessions_tsv 90)
   SESSIONS_CACHED=1
 }
@@ -760,12 +764,11 @@ upower_policy() {
 }
 
 reserve() {
-  local percent seconds by_percent ignore empty hibernate
+  local percent seconds by_percent ignore
   read -r percent seconds by_percent ignore < <(upower_policy)
-  empty=$(learned_empty)
-  if [[ -n $empty ]]; then
-    hibernate=$(learned_hibernate)
-    printf '%s 0\n' "${hibernate:-$empty}"
+  read_learned
+  if [[ -n $LEARNED_HIBERNATE || -n $LEARNED_EMPTY ]]; then
+    printf '%s 0\n' "${LEARNED_HIBERNATE:-$LEARNED_EMPTY}"
   elif ((ignore)); then
     printf '0 0\n'
   elif ((by_percent)); then
@@ -797,37 +800,61 @@ reserve() {
 #     end a while before it);
 #   - the first reading of this start, taken within FIRST_WITHIN of it and
 #     counted back to the start (less what a charger put in since), finds
-#     the gauge at AFTER_MAX % or less and DROP_MIN points or more below
-#     that last reading: the battery was empty, and its gauge, set right by
+#     the gauge DROP_MIN points or more below that last reading, and at
+#     AFTER_MAX % or less: the battery was empty, and its gauge, set right by
 #     the voltage, says so. Near the end a gauge also sets itself right at
 #     rest after any stop, so a crash or a power button held down shows
 #     what was really left: the P1's said 12 % at a shutdown and 2 % seven
-#     minutes later, 13 % at a crash and 6 % after it, and 0 % after each
-#     time it ran out;
+#     minutes later, and 0 % after each time it ran out;
 #   - and the drop is more than OFF_WATTS over the time off: a computer left
 #     off for days after a crash drains on its own, a few tenths of a watt
 #     at most.
 #
-# The gauge's reading at that last sample, of the batteries' size then, is
-# kept (DEATHS, a row each: when, percent, energy, full, battery). What Nova
-# counts as empty is the median of this battery's last EMPTY_RUNS (one odd
-# one moves it little), each EMPTY_MAX at most (a bogus one cannot make 40 %
-# the new empty), of the battery in now (battery_id: another put in starts
-# again) while its size by the gauge stays within SAME_FULL % of theirs (a
-# gauge that relearns its size is right again). Nova hibernates (the shell's
-# battery service) at UPower's PercentageAction of what is left above it, or,
-# where one of them ran out higher (a load spike cuts off sooner), above that
-# one, which is at most SPREAD points above the median. Written to EMPTY_FILE,
-# which everything that shows the charge reads: the shell's Charge, so the
-# bar, its panel and the warnings, nova-battery-info, Settings, and this
-# script's own figures:
+# None of that tells a power cut from a computer that froze and kept
+# draining until it was empty. So each is kept for what it shows (DEATHS, a
+# row each: when, the gauge's percent at the last sample, energy, full, kind,
+# battery):
+#
+#   sure   ran out: the drop is more than SURE_FACTOR times what the last draw
+#          would have taken over the time off, which no running computer
+#          does; the gauge set itself right at the cut (the P1's at a boot,
+#          off six minutes, 9 Wh gone);
+#   death  ran out, as far as the record shows, or drained after a freeze;
+#   near   stopped as a cut-off does, but the gauge read more than AFTER_MAX
+#          % after: a cut under a load step leaves charge that shows at rest
+#          (the P1's at 13 % as a video began, 6 % twelve minutes later), or
+#          a crash.
+#
+# What Nova counts as empty moves only on deaths that agree: the median of
+# this battery's last EMPTY_RUNS deaths, of those that are sure or have
+# another within AGREE points. One alone, or a near miss, moves only where
+# Nova hibernates, never the scale, and never above LONE_MAX: a freeze taken
+# for a death costs minutes of battery, not a third of the charge shown. A
+# point can still move later, by evidence: a discharge of this battery that
+# runs from at or above it to more than AGREE points below it, in one go
+# (no stop or sleep between, after which the gauge may have set itself
+# right), shows the battery does not end there, and that death or near miss
+# no longer counts. New deaths come in as they happen; the oldest go out.
+#
+# All of it only for the battery in now (battery_id: another put in starts
+# again), while its size by the gauge stays within SAME_FULL % of theirs (a
+# gauge that relearns its size is right again), and none above EMPTY_MAX.
+# Nova hibernates (the shell's battery service) at UPower's
+# PercentageAction of what is left above the empty point, or above the
+# highest death within SPREAD points of the median (a load spike cuts off
+# sooner), or above a lone death or near miss, whichever is highest, and at
+# EMPTY_MAX at most, the root half's own cap (nova-battery-critical-apply).
+# Written to EMPTY_FILE, which everything that shows the charge reads
+# through read_learned or `nova battery empty`, each checking that it is the
+# battery's in now: the shell's Charge, so the bar, its panel and the
+# warnings, nova-battery-info, Settings, and this script's own figures:
 #
 #   battery    the batteries it is for (battery_id)
 #   full       their size by the gauge when it was written, in µWh
-#   empty      the gauge's percent counted as empty, with nothing learned none
+#   empty      the gauge's percent counted as empty, with none agreed on none
 #   runs       of how many runs it is the median
 #   hibernate  the gauge's percent at which Nova hibernates; none with
-#              UPower's critical action Ignore
+#              nothing learned, or UPower's critical action Ignore
 
 DEATHS="$STATE_DIR/deaths.tsv"
 EMPTY_FILE="$STATE_DIR/empty"
@@ -836,6 +863,9 @@ START_FILE="$STATE_DIR/start"
 BOOT_ID="${BATTERYLIFE_BOOT_ID:-/proc/sys/kernel/random/boot_id}"
 PROC_STAT="${BATTERYLIFE_PROC_STAT:-/proc/stat}"
 
+# The most of the gauge counted as empty or hibernated at: the root half's
+# cap too (CAP in nova-battery-critical-apply; tests/unit/battery keeps the
+# two the same).
 EMPTY_MAX=25
 EMPTY_RUNS=5
 AFTER_MAX=3
@@ -847,13 +877,21 @@ SPREAD=5
 # Above the highest run's reading: the last sample can come up to a minute
 # before the power goes.
 MARGIN=1
+# Two deaths this close agree; a run this far below one says it was none.
+AGREE=3
+# The most a lone death or a near miss moves where Nova hibernates.
+LONE_MAX=15
+# How many times what the last draw takes over the time off a sure death's
+# drop is: a frozen computer draws about what it drew, not three times as
+# much.
+SURE_FACTOR=3
 
 # systemd's own: a shutdown begun, a sleep entered, a sleep left.
 SHUTDOWN_ID=98268866d1d54a499c4e98921d93bc40
 SLEEP_ID=6bbd95ee977941e497c48be27c254128
 WOKE_ID=8811e6df2a8e40f58a94cea26f8ebf14
 
-# A field of EMPTY_FILE, or nothing.
+# A field of EMPTY_FILE as written, or nothing.
 empty_field() {
   local key value
   [[ -r $EMPTY_FILE ]] || return 0
@@ -863,71 +901,174 @@ empty_field() {
   return 0
 }
 
-learned_empty() {
-  local value
-  value=$(empty_field empty)
-  [[ $value =~ ^[0-9]+([.][0-9]+)?$ ]] && printf '%s' "$value"
+# What is learned of the batteries in now, read once a run into
+# LEARNED_EMPTY, LEARNED_RUNS and LEARNED_HIBERNATE (each empty where
+# nothing is), and the charge limit's stop that the scale keeps fixed,
+# LEARNED_LIMIT. Only where EMPTY_FILE is theirs: the same batteries
+# (battery_id; Battery Life may have been off when another went in) and
+# their size by the gauge within SAME_FULL % of what it was; and only
+# numbers in bounds, as anything of the user's can write the file: empty
+# above 0 and at most EMPTY_MAX, hibernate as much and not below empty.
+# Called in the shell that uses it, so that the subshells of $( ) find it
+# read (as cache_sessions).
+LEARNED_READ=0 LEARNED_EMPTY='' LEARNED_RUNS='' LEARNED_HIBERNATE='' LEARNED_LIMIT=''
+
+# Whether <value> is a percent of the gauge above 0, at least <floor> and at
+# most EMPTY_MAX.
+in_bounds() { # value floor
+  [[ $1 =~ ^[0-9]+([.][0-9]+)?$ ]] && awk -v v="$1" -v floor="$2" -v max="$EMPTY_MAX" 'BEGIN { exit !(v > 0 && v >= floor && v <= max) }'
+}
+
+read_learned() {
+  ((LEARNED_READ)) && return 0
+  LEARNED_READ=1
+  [[ -r $EMPTY_FILE ]] && find_battery || return 0
+  local key value battery='' written='' empty='' runs='' hibernate='' full
+  while IFS=$'\t' read -r key value; do
+    case $key in
+    battery) battery=$value ;;
+    full) written=$value ;;
+    empty) empty=$value ;;
+    runs) runs=$value ;;
+    hibernate) hibernate=$value ;;
+    esac
+  done <"$EMPTY_FILE"
+  [[ -n $battery && $battery == "$(battery_id)" && $written =~ ^[0-9]+$ ]] || return 0
+  read -r _ full _ < <(battery_energy) || return 0
+  ((written > 0 && full * 100 >= written * (100 - SAME_FULL) && full * 100 <= written * (100 + SAME_FULL))) || return 0
+  if in_bounds "$empty" 0; then
+    LEARNED_EMPTY=$empty
+    [[ $runs =~ ^[0-9]+$ ]] && LEARNED_RUNS=$runs || LEARNED_RUNS=1
+  fi
+  in_bounds "$hibernate" "${LEARNED_EMPTY:-0}" && LEARNED_HIBERNATE=$hibernate
+  [[ -n $LEARNED_EMPTY ]] && LEARNED_LIMIT=$(charge_limit)
   return 0
+}
+
+learned_empty() {
+  read_learned
+  printf '%s' "$LEARNED_EMPTY"
 }
 
 learned_hibernate() {
-  local value
-  value=$(empty_field hibernate)
-  [[ $value =~ ^[0-9]+([.][0-9]+)?$ ]] && printf '%s' "$value"
-  return 0
+  read_learned
+  printf '%s' "$LEARNED_HIBERNATE"
 }
 
-# A charge in percent of the gauge on the scale that runs from where this
-# battery runs out (0) to full (100), in whole percent.
+# The stop of a charge limit that holds the battery to a number (nova battery
+# limit), in percent of the gauge, or nothing: none on, a firmware's own
+# switch with no number, or no nova battery limit to ask.
+charge_limit() {
+  have nova-battery-limit && have jq || return 0
+  nova-battery-limit --json 2>/dev/null | jq -r 'select(.on == true and .kind == "threshold"
+    and (.limit | type) == "number" and .limit > 0 and .limit < 100) | .limit' 2>/dev/null || true
+}
+
+# shown(pct, empty, limit): a charge in percent of the gauge on the scale that
+# runs from where this battery runs out (<empty>, 0 for the gauge's own zero)
+# to full; under a charge limit (<limit>, 0 for none) the limit reads as
+# itself, so that a battery the limit holds at 80 % reads 80 %, as Settings
+# and the battery panel say it is held. Not rounded. The shell's ChargeRule
+# and nova-battery-info have the same.
+SHOWN_AWK='
+function shown(pct, empty, limit,   top) {
+  if (empty + 0 <= 0) return pct + 0
+  top = (limit + 0 > empty + 0 && limit + 0 < 100) ? limit + 0 : 100
+  if (pct + 0 >= top) return pct + 0
+  pct = (pct - empty) / (top - empty) * top
+  return pct < 0 ? 0 : pct
+}'
+
+# A charge in percent of the gauge as shown (shown, above), in whole percent.
 shown_percent() { # gauge-percent
-  local empty
-  empty=$(learned_empty)
-  awk -v pct="$1" -v empty="${empty:-0}" 'BEGIN {
-    if (empty > 0) pct = (pct - empty) / (100 - empty) * 100
-    if (pct < 0) pct = 0
-    if (pct > 100) pct = 100
-    printf "%d", pct + 0.5
-  }'
+  read_learned
+  awk -v pct="$1" -v empty="${LEARNED_EMPTY:-0}" -v limit="${LEARNED_LIMIT:-0}" "$SHOWN_AWK"'
+    BEGIN { pct = shown(pct, empty, limit); if (pct > 100) pct = 100; printf "%d", pct + 0.5 }'
 }
 
-# The point from this battery's deaths: "empty runs highest", or nothing.
+# What this battery's record says of where it runs out: "empty runs high
+# lone", 0 each for none. empty is the median of the deaths that agree (or
+# are sure), runs how many, high the highest of them within SPREAD of it,
+# lone the highest lone death or near miss, at most LONE_MAX. Each death and
+# near miss is weighed against the record since: a run past it unsays it.
 learned_point() { # battery-id full
   [[ -r $DEATHS ]] || return 0
-  awk -F'\t' -v id="$1" -v full="$2" -v same="$SAME_FULL" -v keep="$EMPTY_RUNS" \
-    -v max="$EMPTY_MAX" -v spread="$SPREAD" '
-    NF >= 5 && $5 == id && $4 > 0 && $2 + 0 <= max \
-      && full - $4 <= $4 * same / 100 && $4 - full <= $4 * same / 100 { p[++n] = $2 + 0 }
+  local events since gap
+  events=$(awk -F'\t' -v id="$1" -v full="$2" -v same="$SAME_FULL" -v max="$EMPTY_MAX" '
+    NF >= 6 && $6 == id && $1 ~ /^[0-9]+$/ && $4 > 0 && $2 + 0 <= max \
+      && full - $4 <= $4 * same / 100 && $4 - full <= $4 * same / 100' "$DEATHS" | sort -t$'\t' -k1,1n)
+  [[ -n $events ]] || return 0
+  since=${events%%$'\t'*}
+  gap=$(cfg_number GAP_SECONDS 300)
+  {
+    printf '%s\n' "$events" | sed 's/^/E\t/'
+    rows_between "$since" "$(date +%s)" | sed 's/^/R\t/'
+  } | awk -F'\t' -v keep="$EMPTY_RUNS" -v spread="$SPREAD" -v agree="$AGREE" -v lonemax="$LONE_MAX" \
+    -v gap="$gap" -v same="$SAME_FULL" '
+    $1 == "E" { n++; t[n] = $2 + 0; v[n] = $3 + 0; f[n] = $5 + 0; kind[n] = $6; next }
+    $1 != "R" || NF != 7 { next }
+    {
+      ts = $2 + 0; e = $5 + 0; full = $6 + 0
+      if ($3 != "D" || full <= 0) { run = 0; next }
+      pct = e * 100 / full
+      # One go: discharging all along, no gap a stop or a sleep could hide,
+      # the same batteries.
+      if (!run || ts - prev_ts > gap || full < prev_f * 0.97 || full > prev_f * 1.03) { run = 1; run_start = ts; top = pct }
+      for (k = 1; k <= n; k++)
+        if (!unsaid[k] && run_start > t[k] && top >= v[k] && pct < v[k] - agree \
+            && full - f[k] <= f[k] * same / 100 && f[k] - full <= f[k] * same / 100) unsaid[k] = 1
+      if (pct > top) top = pct
+      prev_ts = ts; prev_f = full
+    }
+    function capped(x) { return x < lonemax ? x : lonemax }
     END {
-      if (!n) exit
-      m = 0
-      for (i = (n > keep ? n - keep + 1 : 1); i <= n; i++) v[++m] = p[i]
-      for (i = 2; i <= m; i++) {
-        x = v[i]
-        for (j = i - 1; j >= 1 && v[j] > x; j--) v[j + 1] = v[j]
-        v[j + 1] = x
+      lone = 0
+      for (k = 1; k <= n; k++) {
+        if (unsaid[k]) continue
+        if (kind[k] == "near") near[++nn] = v[k]
+        else if (kind[k] == "sure" || kind[k] == "death") { d[++m] = v[k]; sure[m] = (kind[k] == "sure") }
       }
-      median = (m % 2) ? v[(m + 1) / 2] : (v[m / 2] + v[m / 2 + 1]) / 2
-      high = median
-      for (i = 1; i <= m; i++) if (v[i] > high && v[i] <= median + spread) high = v[i]
-      printf "%.2f %d %.2f\n", median, m, high
-    }' "$DEATHS"
+      for (i = (nn > keep ? nn - keep + 1 : 1); i <= nn; i++) if (capped(near[i]) > lone) lone = capped(near[i])
+      from = m > keep ? m - keep + 1 : 1
+      for (i = from; i <= m; i++) {
+        ok = sure[i]
+        for (j = from; j <= m && !ok; j++) if (j != i && d[j] - d[i] <= agree && d[i] - d[j] <= agree) ok = 1
+        if (ok) b[++nb] = d[i]
+        else if (capped(d[i]) > lone) lone = capped(d[i])
+      }
+      median = 0; high = 0
+      if (nb) {
+        for (i = 2; i <= nb; i++) {
+          x = b[i]
+          for (j = i - 1; j >= 1 && b[j] > x; j--) b[j + 1] = b[j]
+          b[j + 1] = x
+        }
+        median = (nb % 2) ? b[(nb + 1) / 2] : (b[nb / 2] + b[nb / 2 + 1]) / 2
+        high = median
+        for (i = 1; i <= nb; i++) if (b[i] > high && b[i] <= median + spread) high = b[i]
+      }
+      printf "%.2f %d %.2f %.2f\n", median, nb, high, lone
+    }'
 }
 
 # EMPTY_FILE for the batteries in now, written only where it changed (the
 # shell watches it); gone with no death recorded.
 write_empty() { # battery-id full
-  local id=$1 full=$2 empty runs high percent ignore hibernate tmp
+  local id=$1 full=$2 empty=0 runs=0 high=0 lone=0 percent ignore hibernate='' tmp
   if [[ ! -s $DEATHS ]]; then
     rm -f -- "$EMPTY_FILE"
     return 0
   fi
-  read -r empty runs high < <(learned_point "$id" "$full") || true
+  read -r empty runs high lone < <(learned_point "$id" "$full") || true
   read -r percent _ _ ignore < <(upower_policy) || true
-  hibernate=''
-  if [[ -n ${empty:-} && ${ignore:-0} != 1 ]]; then
-    hibernate=$(awk -v e="$empty" -v p="${percent:-2}" -v h="$high" -v margin="$MARGIN" 'BEGIN {
-      at = e + (100 - e) * p / 100
+  if [[ ${ignore:-0} != 1 ]]; then
+    hibernate=$(awk -v e="${empty:-0}" -v p="${percent:-2}" -v h="${high:-0}" -v lone="${lone:-0}" \
+      -v margin="$MARGIN" -v max="$EMPTY_MAX" 'BEGIN {
+      if (e <= 0 && lone <= 0) exit
+      at = (e > 0) ? e + (100 - e) * p / 100 : p
       if (h > e && h + margin > at) at = h + margin
+      if (lone > 0 && lone + margin > at) at = lone + margin
+      if (at > max) at = max
       printf "%.2f", at
     }')
   fi
@@ -935,10 +1076,8 @@ write_empty() { # battery-id full
   tmp=$(mktemp -- "$EMPTY_FILE.XXXXXX") || return 0
   {
     printf 'battery\t%s\nfull\t%s\n' "$id" "$full"
-    if [[ -n ${empty:-} ]]; then
-      printf 'empty\t%s\nruns\t%s\n' "$empty" "$runs"
-      [[ -z $hibernate ]] || printf 'hibernate\t%s\n' "$hibernate"
-    fi
+    awk -v e="${empty:-0}" 'BEGIN { exit !(e > 0) }' && printf 'empty\t%s\nruns\t%s\n' "$empty" "$runs"
+    [[ -z $hibernate ]] || printf 'hibernate\t%s\n' "$hibernate"
   } >"$tmp"
   if cmp -s -- "$tmp" "$EMPTY_FILE"; then
     rm -f -- "$tmp"
@@ -947,20 +1086,53 @@ write_empty() { # battery-id full
   fi
 }
 
+# Runs <command> holding the lock on what is learned here, so that two
+# samples at one start (or a sample and a forget) do not both write DEATHS.
+learned_lock() { # command...
+  local lock status=0
+  mkdir -p -- "$STATE_DIR" 2>/dev/null || return 1
+  exec {lock}>"$STATE_DIR/.empty-lock" || return 1
+  if ! flock -w 10 "$lock" 2>/dev/null; then
+    exec {lock}>&-
+    return 1
+  fi
+  "$@" || status=$?
+  exec {lock}>&-
+  return "$status"
+}
+
 # Run by each sample, after its row is written: at the first of a start, the
 # starts since the last sample are looked at, and EMPTY_FILE is written for
-# the batteries in now. Within a start it is written again only where the
+# the batteries in now. Within a start it is written again where the
 # batteries' size moved by more than a run allows (3 %): one swapped while
-# the other runs the computer, or a gauge that relearned.
-check_start() { # full
-  local full=$1 boot last='' last_id='' id written
+# the other runs the computer, or a gauge that relearned; and as a discharge
+# ends (<ended>), which may have run past a point learned. Most samples find
+# nothing to do, and take no lock; what writes, writes under learned_lock,
+# and looks again there, as another sampler may have been first.
+check_start() { # full ended
+  start_work "$@" || return 0
+  learned_lock check_start_locked "$@"
+}
+
+# Whether a sample has anything to do here (check_start).
+start_work() { # full ended
+  local full=$1 ended=${2:-0} boot last='' written
+  read -r boot <"$BOOT_ID" 2>/dev/null || return 1
+  [[ -n $boot ]] || return 1
+  [[ -r $START_FILE ]] && IFS=$'\t' read -r last _ <"$START_FILE"
+  [[ $boot == "$last" ]] || return 0
+  [[ -s $DEATHS ]] || return 1
+  ((ended)) && return 0
+  written=$(empty_field full)
+  ! [[ $written =~ ^[0-9]+$ ]] || ((full * 100 < written * 97 || full * 100 > written * 103))
+}
+
+check_start_locked() { # full ended
+  local full=$1 boot last='' last_id='' id
+  start_work "$@" || return 0
   read -r boot <"$BOOT_ID" 2>/dev/null || return 0
-  [[ -n $boot ]] || return 0
   [[ -r $START_FILE ]] && IFS=$'\t' read -r last last_id <"$START_FILE"
   if [[ $boot == "$last" ]]; then
-    [[ -s $DEATHS ]] || return 0
-    written=$(empty_field full)
-    [[ $written =~ ^[0-9]+$ ]] && ((full * 100 >= written * 97 && full * 100 <= written * 103)) && return 0
     write_empty "$(battery_id)" "$full"
     return 0
   fi
@@ -978,7 +1150,8 @@ check_start() { # full
 }
 
 # Every start after <since> (a boot id; with none, every start of this
-# battery's record) that came after the battery ran out, added to DEATHS.
+# battery's record) that came after the battery ran out, or stopped as if it
+# had, added to DEATHS.
 learn_deaths() { # battery-id since
   local id=$1 since=$2 now_start boots=() pairs first
   have journalctl && have jq || return 0
@@ -990,7 +1163,9 @@ learn_deaths() { # battery-id since
   # which another battery's is not; and only where it has a reading from
   # before this start, so that a new record (a new install) leaves the
   # journal alone. After a sample the start before is this battery's
-  # (check_start).
+  # (check_start). A pack of the same model and size the record cannot tell
+  # apart, so what the look-back finds is never sure: it moves the scale
+  # only where two agree.
   first=0
   if [[ -z $since ]]; then
     first=$(rows_between | awk -F'\t' -v start="$now_start" '{ ts[NR] = $1; f[NR] = $5 + 0 }
@@ -1035,7 +1210,7 @@ learn_deaths() { # battery-id since
     [[ -r $DEATHS ]] && grep -q "^${died%%$'\t'*}"$'\t' "$DEATHS" && continue
     mkdir -p -- "$STATE_DIR" || return 0
     printf '%s\n' "$died" >>"$DEATHS"
-  done < <(deaths_at "$id" "$pairs")
+  done < <(deaths_at "$id" "$pairs" "$([[ -z $since ]] && echo 1 || echo 0)")
 }
 
 # Whether the start <boot> ended with the computer running, by its journal:
@@ -1053,25 +1228,27 @@ journal_ran_out() { # boot-id
 # the order of their starts: the start at <start> after the start <boot>,
 # whose journal ended at <end>. The record is read once, over the days they
 # span, and each pair is judged by the last reading before its start and the
-# first after. Prints "boot<TAB>row for DEATHS" for each that holds.
-deaths_at() { # battery-id pairs
+# first after. Prints "boot<TAB>row for DEATHS" for each that holds; with
+# <lookback> 1, none as sure.
+deaths_at() { # battery-id pairs lookback
   local gap from to
   gap=$(cfg_number GAP_SECONDS 300)
   read -r from to < <(awk -v gap="$gap" -v within="$FIRST_WITHIN" '
     NR == 1 || $2 - gap < from { from = $2 - gap }
     NR == 1 || $1 + within > to { to = $1 + within }
     END { print from, to }' <<<"$2")
-  rows_between "$from" "$to" | awk -F'\t' -v id="$1" -v pairs="$2" -v gap="$gap" -v max="$EMPTY_MAX" \
-    -v after_max="$AFTER_MAX" -v drop="$DROP_MIN" -v off_watts="$OFF_WATTS" -v within="$FIRST_WITHIN" '
+  rows_between "$from" "$to" | awk -F'\t' -v id="$1" -v pairs="$2" -v lookback="${3:-0}" -v gap="$gap" \
+    -v max="$EMPTY_MAX" -v after_max="$AFTER_MAX" -v drop="$DROP_MIN" -v off_watts="$OFF_WATTS" \
+    -v within="$FIRST_WITHIN" -v sure_factor="$SURE_FACTOR" '
     BEGIN {
       n = split(pairs, lines, "\n")
       for (i = 1; i <= n; i++) { split(lines[i], f, " "); start[i] = f[1] + 0; end[i] = f[2] + 0; boot[i] = f[3] }
       p = 1
     }
-    function judge(i, last, first,   l, f, lts, le, lf, fts, fstate, fe, ff, fp, dt, after, before_pct, after_pct, died, off) {
+    function judge(i, last, first,   l, f, lts, le, lf, lp, fts, fstate, fe, ff, fp, dt, after, before_pct, after_pct, died, off, kind) {
       if (last == "" || first == "") return
       split(last, l, "\t"); split(first, f, "\t")
-      lts = l[1] + 0; le = l[4] + 0; lf = l[5] + 0
+      lts = l[1] + 0; le = l[4] + 0; lf = l[5] + 0; lp = l[6] + 0
       fts = f[1] + 0; fstate = f[2]; fe = f[4] + 0; ff = f[5] + 0; fp = f[6] + 0
       if (l[2] != "D" || lf <= 0 || ff <= 0) return
       if (lts < end[i] - gap) return
@@ -1084,12 +1261,15 @@ deaths_at() { # battery-id pairs
       if (after < 0) after = 0
       before_pct = le * 100 / lf
       after_pct = after * 100 / ff
-      if (before_pct > max || after_pct > after_max || before_pct - after_pct < drop) return
+      if (before_pct > max || before_pct - after_pct < drop) return
       died = (lts > end[i]) ? lts : end[i]
       off = start[i] - died
       if (off < 60) off = 60
       if ((le - after) / 1000000 / (off / 3600) < off_watts) return
-      printf "%s\t%d\t%.2f\t%d\t%d\t%s\n", boot[i], died, before_pct, le, lf, id
+      if (after_pct > after_max) kind = "near"
+      else if (!lookback && lp > 0 && le - after > sure_factor * lp * off / 3600) kind = "sure"
+      else kind = "death"
+      printf "%s\t%d\t%.2f\t%d\t%d\t%s\t%s\n", boot[i], died, before_pct, le, lf, kind, id
     }
     {
       while (p <= n && $1 + 0 >= start[p]) { judge(p, last, $0); p++ }
@@ -1121,7 +1301,8 @@ now_tsv() {
   # The gauge's percent, and the charge shown: on the scale from where this
   # battery runs out, where that has been learned (see "empty").
   gauge_pct=$(battery_pct --exact) || gauge_pct=0
-  empty=$(learned_empty)
+  read_learned
+  empty=$LEARNED_EMPTY
   pct=$(shown_percent "$gauge_pct")
   state=$(battery_state)
   power=$(battery_power) || power=0
@@ -1481,11 +1662,14 @@ cmd_time() {
 }
 
 cmd_sessions() {
-  local limit=${1:-10} min usable
+  local limit=${1:-10} min usable reserve_pct reserve_s
   [[ $limit =~ ^[0-9]+$ ]] || limit=10
   min=$(cfg_number MIN_SESSION 600)
-  # A full charge lasts to where the battery runs out, not to its gauge's 0.
-  usable=$(awk -v e="$(learned_empty)" 'BEGIN { printf "%.4f", 1 - e / 100 }')
+  # A full charge lasts to the reserve, as the headline's (now_tsv): where
+  # Nova or UPower hibernates, not the gauge's 0.
+  read_learned
+  read -r reserve_pct reserve_s < <(reserve)
+  usable=$(awk -v r="$reserve_pct" 'BEGIN { printf "%.4f", 1 - r / 100 }')
   local any=0
   printf '%-16s  %-9s  %-8s  %-7s  %s\n' 'STARTED' 'CHARGE' 'RUNTIME' 'DRAW' 'FULL CHARGE'
   while IFS=$'\t' read -r start _ spct epct _ awake adrop _ full _ active; do
@@ -1496,10 +1680,11 @@ cmd_sessions() {
       "$(format_duration "$awake")" \
       "$(awk -v d="$adrop" -v s="$awake" \
         'BEGIN { printf "%.1f W", (s > 0) ? d / s * 3600 / 1000000 : 0 }')" \
-      "$(awk -v f="$full" -v d="$adrop" -v s="$awake" -v usable="$usable" \
+      "$(awk -v f="$full" -v d="$adrop" -v s="$awake" -v usable="$usable" -v rs="$reserve_s" \
         'BEGIN { r = (s > 0) ? d / s : 0; if (r <= 0) { print "-"; exit }
                  f *= usable
-                 t = int(f / r); printf "%dh %02dm", int(t / 3600), int((t % 3600) / 60) }')"
+                 t = int(f / r - rs); if (t < 0) t = 0
+                 printf "%dh %02dm", int(t / 3600), int((t % 3600) / 60) }')"
     [[ $active == 1 ]] && printf '%-16s  (still running)\n' ''
   done < <(sessions_tsv 90 | tac | head -n "$limit")
   ((any)) || printf '(no discharge runs longer than %s recorded yet)\n' "$(format_duration "$min")"
@@ -1515,32 +1700,44 @@ cmd_health() {
   ((design > 0)) && printf 'Health     %s%%\n' \
     "$(awk -v f="$full" -v d="$design" 'BEGIN { printf "%.1f", f * 100 / d }')"
   printf 'Cycles     %s\n' "$(cycles)"
-  printf 'Charge     %s Wh  (%s%%)\n' \
-    "$(awk -v v="$energy" 'BEGIN { printf "%.1f", v / 1000000 }')" "$(shown_percent "$(battery_pct --exact)")"
-  local empty runs
-  empty=$(learned_empty)
-  runs=$(empty_field runs)
-  [[ -z $empty ]] || printf 'Empty      at %s%% on its gauge, where it ran out (%s %s); Nova counts that as 0%%\n' \
-    "$(awk -v e="$empty" 'BEGIN { printf "%d", e + 0.5 }')" "${runs:-1}" "$([[ ${runs:-1} == 1 ]] && echo time || echo times)"
+  # The gauge's own figures beside each other, and the charge as shown where
+  # it runs from a point learned.
+  local gauge
+  gauge=$(battery_pct --exact) || gauge=0
+  read_learned
+  if [[ -n $LEARNED_EMPTY ]]; then
+    printf 'Charge     %s Wh  (%s%% on its gauge, %s%% as shown)\n' \
+      "$(awk -v v="$energy" 'BEGIN { printf "%.1f", v / 1000000 }')" \
+      "$(awk -v p="$gauge" 'BEGIN { printf "%d", p + 0.5 }')" "$(shown_percent "$gauge")"
+    printf 'Empty      at %s%% on its gauge, where it ran out (%s %s); Nova counts that as 0%%\n' \
+      "$(awk -v e="$LEARNED_EMPTY" 'BEGIN { printf "%d", e + 0.5 }')" "$LEARNED_RUNS" \
+      "$([[ $LEARNED_RUNS == 1 ]] && echo time || echo times)"
+  else
+    printf 'Charge     %s Wh  (%s%%)\n' \
+      "$(awk -v v="$energy" 'BEGIN { printf "%.1f", v / 1000000 }')" "$(awk -v p="$gauge" 'BEGIN { printf "%d", p + 0.5 }')"
+  fi
+  [[ -z $LEARNED_HIBERNATE ]] || printf 'Hibernate  at %s%% on its gauge, before it runs out\n' \
+    "$(awk -v h="$LEARNED_HIBERNATE" 'BEGIN { printf "%d", h + 0.5 }')"
 }
 
 # Where this battery runs out (see "empty"): the gauge's percent Nova counts
 # as empty, or nothing where none has been learned. With --json, for
-# Settings: that, of how many runs, and the gauge's percent at which Nova
-# hibernates; 0 each where none has been learned.
+# Settings and the shell's Charge: that, of how many runs, and the gauge's
+# percent at which Nova hibernates, which a battery that ran out once can
+# have alone; 0 each where none has been learned. Either only where the file
+# is the battery's in now, and in bounds (read_learned).
 cmd_empty() {
-  local empty
   if [[ ${1:-} != --json ]]; then
     find_battery || return 0
-    empty=$(learned_empty)
-    [[ -z $empty ]] || printf '%s\n' "$empty"
+    read_learned
+    [[ -z $LEARNED_EMPTY ]] || printf '%s\n' "$LEARNED_EMPTY"
     return 0
   fi
   have jq || die "jq is required for json output"
   find_battery || { echo '{"percent":0,"runs":0,"hibernate":0}'; return 0; }
-  empty=$(learned_empty)
-  jq -nc --arg empty "$empty" --arg runs "$([[ -z $empty ]] || empty_field runs)" \
-    --arg hibernate "$([[ -z $empty ]] || learned_hibernate)" '
+  read_learned
+  jq -nc --arg empty "$LEARNED_EMPTY" --arg runs "$([[ -z $LEARNED_EMPTY ]] || printf '%s' "$LEARNED_RUNS")" \
+    --arg hibernate "$LEARNED_HIBERNATE" '
     def num: if . == "" then 0 else tonumber end;
     { percent: ($empty | num), runs: ($runs | num), hibernate: ($hibernate | num) }'
 }
@@ -1567,6 +1764,9 @@ cmd_json() {
   cache_sessions
   snap=$(now_tsv)
   sessions=$(sessions_cached | awk -F'\t' -v min="$(cfg_number MIN_SESSION 600)" '$6 >= min')
+  # A run's full charge, as the headline's, to the reserve (cmd_sessions).
+  local reserve_pct reserve_s
+  read -r reserve_pct reserve_s < <(reserve)
 
   jq -n \
     --arg now "$snap" \
@@ -1575,7 +1775,8 @@ cmd_json() {
     --arg hours "$(hours_tsv)" \
     --argjson rangeDays "$span" \
     --argjson maxRuns "$runs" \
-    --argjson usable "$(awk -v e="$(learned_empty)" 'BEGIN { printf "%.4f", 1 - e / 100 }')" '
+    --argjson usable "$(awk -v r="$reserve_pct" 'BEGIN { printf "%.4f", 1 - r / 100 }')" \
+    --argjson reserveSeconds "${reserve_s:-0}" '
       def num: if . == null or . == "" then 0 else tonumber end;
       def lines: split("\n") | map(select(length > 0) | split("\t"));
 
@@ -1592,7 +1793,8 @@ cmd_json() {
           watts:      (if (.[5] | num) > 0
                        then (.[6] | num) / (.[5] | num) * 3600 / 1000000 else 0 end),
           fullSeconds:(if (.[5] | num) > 0 and (.[6] | num) > 0
-                       then (.[8] | num) * $usable / ((.[6] | num) / (.[5] | num)) else 0 end),
+                       then ([(.[8] | num) * $usable / ((.[6] | num) / (.[5] | num)) - $reserveSeconds, 0] | max)
+                       else 0 end),
           active:     ((.[10] | num) == 1)
         })) as $runs
       | {
@@ -1679,29 +1881,40 @@ cmd_forget() {
   local what=${1:-}
   [[ -n $what ]] || die "usage: batterylife forget <YYYY-MM-DD|empty|all>"
   if [[ $what == all ]]; then
-    rm -f -- "$DAYS_DIR"/*.tsv "$DEATHS" "$EMPTY_FILE" 2>/dev/null
+    rm -f -- "$DAYS_DIR"/*.tsv "$DEATHS" "$EMPTY_FILE" "$START_FILE" 2>/dev/null
     echo "Deleted all recorded history."
     return 0
   fi
   # Where this battery runs out: the runs it was learned from go, and the
   # gauge's zero is empty again. Another battery's stay with it.
   if [[ $what == empty ]]; then
-    local id full tmp
-    if find_battery && [[ -r $DEATHS ]]; then
-      id=$(battery_id)
-      read -r _ full _ < <(battery_energy) || full=0
-      tmp=$(mktemp -- "$DEATHS.XXXXXX") || die "could not write $DEATHS"
-      awk -F'\t' -v id="$id" '$5 != id' "$DEATHS" >"$tmp" && mv -f -- "$tmp" "$DEATHS"
-      rm -f -- "$tmp"
-      [[ -s $DEATHS ]] || rm -f -- "$DEATHS"
-      write_empty "$id" "$full"
-    fi
-    echo "Forgot where this battery runs out."
+    find_battery || die "no battery found"
+    learned_lock forget_empty || die "could not write $DEATHS"
     return 0
   fi
   [[ $what =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || die "not a date: $what"
   rm -f -- "$(day_file "$what")"
   printf 'Deleted %s.\n' "$what"
+}
+
+forget_empty() {
+  local id full tmp before=0 after=0
+  id=$(battery_id)
+  read -r _ full _ < <(battery_energy) || full=0
+  if [[ -r $DEATHS ]]; then
+    before=$(awk -F'\t' -v id="$id" '$6 == id' "$DEATHS" | wc -l)
+    tmp=$(mktemp -- "$DEATHS.XXXXXX") || return 1
+    awk -F'\t' -v id="$id" '$6 != id' "$DEATHS" >"$tmp" && mv -f -- "$tmp" "$DEATHS"
+    rm -f -- "$tmp"
+    [[ -s $DEATHS ]] || rm -f -- "$DEATHS"
+    after=0
+  fi
+  write_empty "$id" "$full"
+  if ((before > after)); then
+    echo "Forgot where this battery runs out."
+  else
+    echo "Nothing was learned of where this battery runs out."
+  fi
 }
 
 # --------------------------------------------------------------- shell glue
