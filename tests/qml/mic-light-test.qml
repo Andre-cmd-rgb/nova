@@ -7,14 +7,19 @@ import "plugins/services/keys" as Keys
 // The microphone's mute light follows the default microphone however it is
 // muted: lit at once for one that starts muted, dark when it is unmuted, and
 // left alone with no microphone at all. Mutes in quick succession end on the
-// last of them.
+// last of them, and one made with its microphone sets the light once.
 ShellRoot {
   id: test
 
   function check(ok, what) { console.log((ok ? "ok   " : "FAIL ") + what) }
 
   QtObject { id: mic; property bool muted: true }
-  QtObject { id: other; property bool muted: false }
+  QtObject { id: other; property bool muted: true }
+  QtObject { id: unmuted; property bool muted: false }
+
+  // One made with its microphone already there, which asks for its level
+  // as it is made and as the microphone is bound.
+  Component { id: bornWith; Keys.MicLight { audio: unmuted } }
 
   Keys.MicLight { id: light; audio: null }
 
@@ -61,19 +66,23 @@ ShellRoot {
         expect("off", "unmuted, it goes dark")
         return
       case 3:
-        // Muted from somewhere else, three times over while the light is set.
+        // Muted and unmuted from somewhere else while the light is still
+        // being set: the second waits for the first, and is set after it.
         mic.muted = true
         mic.muted = false
-        mic.muted = true
-        expect("on", "a run of mutes ends on the last of them")
+        expect("off", "a run of mutes ends on the last of them")
         return
       case 4:
         light.audio = other
-        expect("off", "another microphone becoming the default sets the light to its state")
+        expect("on", "another microphone becoming the default sets the light to its state")
         return
       case 5:
         light.audio = null
-        expect("off", "a microphone gone leaves the light as it was")
+        expect("on", "a microphone gone leaves the light as it was")
+        return
+      case 6:
+        bornWith.createObject(test)
+        expect("off", "one made with its microphone sets the light once")
         return
       default:
         console.log("DONE")
@@ -101,7 +110,7 @@ ShellRoot {
       let ok = test.last() === test.want
       // One call a step, two for the run: its first, and the last after it.
       if (test.step === 1 || test.step === 6) ok = ok && added === 0
-      else if (test.step === 4) ok = ok && added >= 1 && added <= 2
+      else if (test.step === 4) ok = ok && added === 2
       else ok = ok && added === 1
       test.check(ok, test.what + (ok ? "" : " (calls: " + all.join(" | ") + ")"))
       test.next()
