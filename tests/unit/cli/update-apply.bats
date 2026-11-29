@@ -859,9 +859,29 @@ case \$1 in
     exit $1
     ;;
   -Qu) [[ ! -e \$SCRATCH/behind ]] || echo 'glibc 2.42-1 -> 2.43-1' ;;
-  -Slq) printf '%s\n' glibc bash ;;
+  -Sl) source "\$SCRATCH/lists" ;;
 esac
 exit 0
+STUB
+  lists_stub
+}
+
+# pacman -Sl in that stub: the release's bash and glibc, marked as pacman
+# marks them against the folders installed, and the lines of more-lists.
+lists_stub() {
+  cat >"$SCRATCH/lists" <<'STUB'
+for name in bash glibc; do
+  case $name in bash) version=5.4-1 ;; glibc) version=2.42-1 ;; esac
+  mark=''
+  for dir in "$NOVA_ROOT/var/lib/pacman/local/$name"-*-*/; do
+    [[ -d $dir ]] || continue
+    dir=${dir%/}
+    dir=${dir##*/}
+    if [[ $dir == "$name-$version" ]]; then mark=' [installed]'; else mark=" [installed: ${dir#"$name"-}]"; fi
+  done
+  echo "core $name $version$mark"
+done
+[[ ! -r $SCRATCH/more-lists ]] || cat "$SCRATCH/more-lists"
 STUB
 }
 
@@ -955,7 +975,7 @@ STUB
   run run_update
   [ "$status" -eq 0 ]
   [[ $output == *"Putting in again what a try that stopped had put in, so that pacman finishes it: bash"* ]]
-  grep -qx 'pacman -Su --noconfirm bash' "$SCRATCH/calls"
+  grep -qx 'pacman -Su --noconfirm -- bash' "$SCRATCH/calls"
   [[ $output == *"Nova is now on v1.1.0."* ]]
   [ ! -e "$REPOFILE.nova-prev" ] && [ ! -e "$REPOFILE.nova-began" ]
   # Finished, the next update, some time later, is a first try again:
@@ -981,10 +1001,11 @@ case \$1 in
     mkdir -p "\$NOVA_ROOT/var/log"
     printf '[2026-11-30T10:00:00+0100] [ALPM] %s\n' 'transaction started' 'upgraded bash (5.3-1 -> 5.4-1)' 'transaction $1' >>"\$NOVA_ROOT/var/log/pacman.log"
     ;;
-  -Slq) printf '%s\n' glibc bash ;;
+  -Sl) source "\$SCRATCH/lists" ;;
 esac
 exit 0
 STUB
+  lists_stub
 }
 
 @test "Ctrl+C at the last package, nothing left behind the lists: pacman's log says it stopped, and so does the update" {
@@ -1045,6 +1066,27 @@ boot_unchecked() {
   : >"$REPOFILE.nova-boot-unchecked"
 }
 
+@test "put in again: only what the lists have at the version installed, never what IgnorePkg holds" {
+  prepare_update
+  installed_old
+  pacman_puts_bash 1
+  run run_update
+  [ "$status" -eq 1 ]
+  # Since, by hand: a zsh newer than the lists, which named would go down,
+  # and two that IgnorePkg holds, by name and by pattern.
+  put "$NOVA_ROOT/var/lib/pacman/local/zsh-5.10-1/desc" zsh
+  put "$NOVA_ROOT/var/lib/pacman/local/mesa-26.0-1/desc" mesa
+  put "$NOVA_ROOT/var/lib/pacman/local/linux-nova-7.3-1/desc" linux-nova
+  printf '%s\n' 'extra zsh 5.9-1 [installed: 5.10-1]' 'extra mesa 26.0-1 [installed]' 'core linux-nova 7.3-1 [installed]' >"$SCRATCH/more-lists"
+  printf '#!/bin/bash\ncase $1 in IgnorePkg) printf "%%s\\n" mesa "linux-*" ;; --repo-list) printf "%%s\\n" core extra ;; esac\n' >"$SCRATCH/bin/pacman-conf"
+  rm "$SCRATCH/calls"
+  pacman_puts_bash 0
+  run run_update
+  [ "$status" -eq 0 ]
+  [[ $output == *"so that pacman finishes it: bash"$'\n'* ]]
+  grep -qx 'pacman -Su --noconfirm -- bash' "$SCRATCH/calls"
+}
+
 @test "a try that finds the copies without a record makes one, and the next puts in again what it put in" {
   prepare_update
   installed_old
@@ -1062,7 +1104,7 @@ boot_unchecked() {
   pacman_puts_bash 0
   run run_update
   [ "$status" -eq 0 ]
-  grep -qx 'pacman -Su --noconfirm bash' "$SCRATCH/calls"
+  grep -qx 'pacman -Su --noconfirm -- bash' "$SCRATCH/calls"
 }
 
 # 1.0.0-rc.15 kept no record: what its try put in is what is not at the
@@ -1080,7 +1122,7 @@ boot_unchecked() {
   pacman_puts_bash 0
   run run_update
   [ "$status" -eq 0 ]
-  grep -qx 'pacman -Su --noconfirm bash' "$SCRATCH/calls"
+  grep -qx 'pacman -Su --noconfirm -- bash' "$SCRATCH/calls"
   # Without those lists nothing can be told, and that is said.
   rm -rf "$SYNC_DIR.nova-prev"
   put "$MIRRORLIST.nova-prev" 'older mirror'
