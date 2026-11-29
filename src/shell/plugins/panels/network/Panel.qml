@@ -81,7 +81,7 @@ Ui.Panel {
   onRowsChanged: cursor.keepRow()
 
   function syncRows() {
-    inRange.forEach(function(n) { network.settle(n) })
+    if (busy) settle(doing.ssid)
     rows = Wifi.rows(inRange)
   }
 
@@ -118,11 +118,12 @@ Ui.Panel {
     patience.restart()
   }
 
-  // The action ends once its network is where it was sent.
-  function settle(n) {
-    if (!n || !busy || doing.ssid !== (n.name || "")) return
+  // The action on <ssid> ends once its network is where it was sent, or
+  // gone from range (Wifi.arrived), as Settings' Wi-Fi page has it.
+  function settle(ssid) {
+    if (!busy || doing.ssid !== ssid) return
     var verb = doing.verb
-    if (!Wifi.arrived(verb, n)) return
+    if (!Wifi.arrived(verb, named(ssid))) return
     patience.stop()
     if (verb === "connect") ask.ssid = ""
     failure = null
@@ -621,7 +622,7 @@ Ui.Panel {
     implicitHeight: body.implicitHeight + (asking ? form.implicitHeight + Style.spacing.md : 0)
 
     function settle() {
-      if (row) network.settle(network.named(ssid))
+      if (row) network.settle(ssid)
     }
 
     function submit() {

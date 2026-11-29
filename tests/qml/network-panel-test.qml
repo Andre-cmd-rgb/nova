@@ -107,6 +107,13 @@ ShellRoot {
     check("no row leads to Settings", rowArea("Wi-Fi Settings"), null)
     check("no scanning heading", find(surface(), item => item.text === "SCANNING WI-FI…"), null)
 
+    // A network that leaves range while it is being joined or left: nothing
+    // will ever say it arrived, so the action ends then, and no row waits
+    // out the 30 seconds, as on Settings' Wi-Fi page.
+    panel.doing = { ssid: "Cafe", verb: "connect" }
+    panel.syncRows()
+    check("an action on a network gone from range ends there", [panel.busy, panel.doing], [false, null])
+
     card.close()
     check("the surface's own close closes the panel", panel.opened, false)
     check("closed: the bar's open panel is given back", fakeBar.popup, null)
