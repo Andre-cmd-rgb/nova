@@ -507,16 +507,6 @@ impl Bus {
         Ok(check(r, "asking for a bus name")? > 0)
     }
 
-    pub fn release_name(&self, name: &str) -> Result<()> {
-        let name = c(name, "a bus name")?;
-        // SAFETY: a live bus and a NUL-terminated name.
-        check(
-            unsafe { ffi::sd_bus_release_name(self.raw, name.as_ptr()) },
-            "giving up a bus name",
-        )?;
-        Ok(())
-    }
-
     /// Puts an object at <path> with <interfaces>, answered by <handler>, for
     /// as long as the slot is kept. Introspection and the Properties
     /// interface are answered from the interfaces' descriptions; calls that

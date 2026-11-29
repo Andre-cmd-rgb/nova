@@ -223,14 +223,22 @@ wizard_setup() {
   [ "$(grep -c '^choose .*What goes on the stick' "$GUM_LOG")" = 2 ]
 }
 
-@test "wizard: an installer bigger than the stick is not written" {
+@test "wizard: an installer bigger than the stick is not written, and another stick may be picked" {
   wizard_setup
   stick_candidates() { printf '/dev/sdx\t%s\tCruzer\tS1\n' "$((3 * GB))"; }
   installer_mib() { echo 2900; }
-  stub_gum 0 clean
+  # No to going back: it ends, with nothing written.
+  stub_gum 0 clean '!1'
   run wizard
   [ "$status" -eq 1 ]
+  [[ $output == *"The installer is more than sdx holds."* ]]
   [[ $output == *"the installer is more than the stick holds; nothing was written."* ]]
+  [ ! -e "$PLAN/plan.env" ]
+  # Yes: back to what goes on the stick, as for a portable stick too small.
+  stub_gum 0 clean yes '!1'
+  run wizard
+  [ "$status" -eq 1 ]
+  [ "$(grep -c '^choose .*What goes on the stick' "$GUM_LOG")" = 2 ]
   [ ! -e "$PLAN/plan.env" ]
 }
 

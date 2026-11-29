@@ -272,7 +272,7 @@ screen() { # [what this question is about]
 step_stick() {
   local sticks=() options=() mounted=() i path size model held label selected='' part where
   mapfile -t sticks < <(stick_candidates)
-  ((${#sticks[@]})) || die "no USB stick found: one of 2 GiB or more, not write-protected. Plug one in and run nova usb again (a card in a built-in reader needs NOVA_USB_ALLOW_ANY=1)."
+  ((${#sticks[@]})) || die "no USB stick found: one of 4 GB or more, not write-protected. Plug one in and run nova usb again (a card in a built-in reader needs NOVA_USB_ALLOW_ANY=1)."
   for i in "${!sticks[@]}"; do
     IFS=$'\t' read -r path size model _ <<<"${sticks[i]}"
     [[ $model != - ]] || model="unknown model"
@@ -329,7 +329,11 @@ step_summary() {
   screen "ready"
   ui_box "${lines[@]}"
   ((size <= 256 * 1024 * MiB)) || ui_warn "That is a big disk for a stick. Make sure it is not a backup drive."
-  ((need <= size)) || die "the installer is more than the stick holds; nothing was written."
+  if ((need > size)); then
+    ui_warn "The installer is more than ${stick##*/} holds."
+    ui_ask ui_confirm "Go back and change it?" && return 1
+    die "the installer is more than the stick holds; nothing was written."
+  fi
 
   write_plan_env "$PLAN" "device=$stick" "size=$size" "serial=$serial" "iso=$ISO" \
     "installer_mib=$p1_mib" "keymap=$(console_keymap)"
@@ -472,7 +476,7 @@ main() {
     esac
     shift
   done
-  ((EUID != 0)) || die "run nova usb as yourself: it asks sudo for the writing, and reads your home as you."
+  ((EUID != 0)) || die "run nova usb as yourself: it asks sudo for the writing, and keeps the ISO it downloads in your cache."
   for tool in lsblk jq curl sha256sum gpg gpgv; do
     command -v "$tool" >/dev/null || die "nova usb needs $tool"
   done

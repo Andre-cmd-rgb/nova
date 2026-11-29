@@ -99,7 +99,6 @@ extern "C" {
         userdata: *mut c_void,
     ) -> c_int;
     pub fn sd_bus_request_name(bus: *mut sd_bus, name: *const c_char, flags: u64) -> c_int;
-    pub fn sd_bus_release_name(bus: *mut sd_bus, name: *const c_char) -> c_int;
 
     pub fn sd_bus_slot_unref(slot: *mut sd_bus_slot) -> *mut sd_bus_slot;
     pub fn sd_bus_slot_set_floating(slot: *mut sd_bus_slot, b: c_int) -> c_int;

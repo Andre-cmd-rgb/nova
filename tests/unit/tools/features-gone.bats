@@ -1,7 +1,7 @@
 #!/usr/bin/env bats
 
 # What left Nova, all of each: AirDrop in 1.0.0-rc.15, iPhone notifications
-# after it. Nothing in the tree names one, in any case, in a file's words or
+# and carrying your things over on the stick after it. Nothing in the tree names one, in any case, in a file's words or
 # in its name, but the places that take it off a computer that had it, their
 # tests, and what else is named here with why. A file not listed that names
 # one fails, so that it can neither come back half-way nor be left
@@ -36,6 +36,13 @@ IPHONE=(
   packaging/nova/PKGBUILD                 # an iPhone's files in Files (gvfs-afc) and its photos in Quick Look (libheif)
   src/dictation/src/tidy.rs               # dictation writes "iPhone" as Apple does
   tests/unit/tools/features-gone.bats     # this check
+)
+
+# Carrying your things over: by its own names, as "carry" is a plain word
+# (a stick to carry around) that stays.
+CARRY_NAMES='nova-carry\|NOVA-DATA\|install-carry\|stage_carry\|restore_carry\|CARRY_DECLINED\|UI_NOTES'
+CARRY=(
+  tests/unit/tools/features-gone.bats # this check
 )
 
 # The check reads the tree through git. Where git cannot (a copy of the
@@ -88,4 +95,9 @@ still_named_in() { # word what file...
 
 @test "each place allowed to name the iPhone still does" {
   still_named_in iphone "the iPhone" "${IPHONE[@]}"
+}
+
+@test "nothing in the tree names carrying your things over, by its own names" {
+  named_only_in "$CARRY_NAMES" "carrying your things over" "${CARRY[@]}"
+  still_named_in "$CARRY_NAMES" "carrying your things over" "${CARRY[@]}"
 }

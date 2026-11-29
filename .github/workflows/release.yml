@@ -704,7 +704,7 @@ jobs:
           tools/release-notes "$TAG" "https://github.com/$GITHUB_REPOSITORY" >>notes.md
           cat >>notes.md <<EOF
 
-          **To install**, make a stick with [nova-usb]($base/nova-usb): \`bash nova-usb\` on any Arch-based system (it needs \`gum\`). It writes [the ISO]($packages/$iso), which carries every package, so the stick installs without internet. Writing the ISO to a stick of 4 GB or more yourself works too: check it against [its checksum]($base/$iso.sha256) first.
+          **To install**, make a stick with this release's [nova-usb]($base/nova-usb) (one from 1.0.0-rc.15 or before offers to bring your things over, which this installer no longer does): \`bash nova-usb\` on any Arch-based system (it needs \`gum\`). It writes [the ISO]($packages/$iso), which carries every package, so the stick installs without internet. Writing the ISO to a stick of 4 GB or more yourself works too: check it against [its checksum]($base/$iso.sha256) first.
 
           nova-usb checks the ISO against its checksum, and the checksum against Nova's signing key, which it carries. [nova-usb.sig]($packages/nova-usb.sig) is nova-usb's own signature, by the key in [nova-keyring](https://github.com/$GITHUB_REPOSITORY/tree/$TAG/packaging/nova-keyring).
 
