@@ -98,7 +98,8 @@ QtObject {
     command: ["nova-battery", "empty", "--json"]
     stdout: StdioCollector {
       waitForEnd: true
-      onStreamFinished: charge.takeLearned(text)
+      // The file gone while it ran (Forget): what it read is gone too.
+      onStreamFinished: if (charge.learnedThere) charge.takeLearned(text)
     }
     onExited: {
       if (!charge.learnedAskedAgain) return

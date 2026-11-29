@@ -39,8 +39,8 @@ var LEARNED_MAX = 0.25
 // gauge). empty is the gauge's charge counted as empty, hibernate the one at
 // which Nova hibernates, each a fraction, and 0 where nothing is learned or
 // the number is out of bounds (above LEARNED_MAX, or a hibernate below the
-// empty point). A battery that ran out once, or stopped short, can have a
-// hibernate with no empty point: the scale stays the gauge's.
+// empty point). A hibernate goes with an empty point: Battery Life learns
+// none before two deaths agree, and so gives none.
 function learned(text) {
   var found = { empty: 0, hibernate: 0 }
   var given
@@ -55,8 +55,8 @@ function learned(text) {
     return isFinite(number) && number > 0 && number <= LEARNED_MAX ? number : 0
   }
   found.empty = fraction(given.percent)
-  found.hibernate = fraction(given.hibernate)
-  if (found.hibernate > 0 && found.hibernate < found.empty) found.hibernate = 0
+  found.hibernate = found.empty > 0 ? fraction(given.hibernate) : 0
+  if (found.hibernate < found.empty) found.hibernate = 0
   return found
 }
 

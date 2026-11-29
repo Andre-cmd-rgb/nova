@@ -71,17 +71,19 @@ code_holders() {
   [ "$output" = "plugins/a/View.qml" ]
 }
 
-# The files that import Quickshell's UPower and read a percentage in code,
-# outside Commons/Charge.qml: a UPower device's, by any name it is given
+# The files of the shell that read a percentage in code, outside
+# Commons/Charge.qml: a UPower device's, by any name it is given
 # (UPower.displayDevice, a variable such as the battery service's old
-# `pack`). The power panel's facts.percentage is nova-battery-info's, the
-# charge on the same scale, and no UPower reading.
+# `pack`, a .js helper handed the device, which imports nothing). The power
+# panel's facts.percentage is nova-battery-info's, the charge on the same
+# scale, and no UPower reading.
 upower_percent_readers() {
   local file
-  (cd "$shell" && grep -rlE --include='*.qml' --include='*.js' -e '^import Quickshell\.Services\.UPower' . | sed 's#^\./##' |
+  (cd "$shell" && grep -rl --include='*.qml' --include='*.js' -e 'percentage' . | sed 's#^\./##' |
     LC_ALL=C sort | while IFS= read -r file; do
       [[ $file != Commons/Charge.qml ]] || continue
-      if grep -vE '^[[:space:]]*//' "$file" | sed -E 's/facts\.percentage//g' | grep -qE '\.percentage\b'; then echo "$file"; fi
+      if grep -vE '^[[:space:]]*//' "$file" | sed -E 's/facts\.percentage//g' |
+        grep -qE "\.percentage\b|\[[\"']percentage[\"']\]"; then echo "$file"; fi
     done)
 }
 
@@ -109,10 +111,15 @@ upower_percent_readers() {
   # The power panel's reading of nova-battery-info, and a comment: neither.
   printf '%s\n' 'import Quickshell.Services.UPower' '// UPower.displayDevice.percentage is Charge'"'"'s' \
     'Text { text: power.facts.percentage }' >"$SCRATCH/shell/plugins/c/Panel.qml"
+  # A helper handed the device, which imports nothing; and one that reads it
+  # by its name in brackets.
+  mkdir -p "$SCRATCH/shell/plugins/d"
+  printf '%s\n' 'function charge(device) { return device.percentage }' >"$SCRATCH/shell/plugins/d/Model.js"
+  printf '%s\n' 'function charge(device) { return device["percentage"] }' >"$SCRATCH/shell/plugins/d/Bits.js"
   shell=$SCRATCH/shell
   run upower_percent_readers
   teardown_scratch
-  [ "$output" = $'plugins/a/Service.qml\nplugins/b/Service.qml' ]
+  [ "$output" = $'plugins/a/Service.qml\nplugins/b/Service.qml\nplugins/d/Bits.js\nplugins/d/Model.js' ]
 }
 
 @test "a Wi-Fi network's bars, and what its row says, are Commons/Wifi.js's alone" {

@@ -27,6 +27,11 @@ ShellRoot {
   // Battery Life's file, where the test's state is: its home's.
   FileView { id: learnedFile; path: Quickshell.env("HOME") + "/.local/state/nova-batterylife/empty"; printErrors: false }
   FileView { id: callsFile; path: Quickshell.env("HOME") + "/stub-calls"; blockLoading: true; printErrors: false }
+  // While it is there, the stub of nova battery empty waits.
+  FileView { id: holdFile; path: Quickshell.env("HOME") + "/battery-empty.hold"; blockWrites: true; printErrors: false }
+  Process { id: remover }
+  property int asked: 0
+  property real since: 0
 
   function calls() {
     callsFile.reload()
@@ -57,7 +62,7 @@ ShellRoot {
       && JSON.stringify(ChargeRule.learned("empty\t11.18\n")) === '{"empty":0,"hibernate":0}', "nothing learned, or nothing to read: the gauge's own zero")
     check(ChargeRule.learned('{"percent":11,"runs":2,"hibernate":0}').hibernate === 0, "  and with no hibernate (UPower's Ignore), none")
     found = ChargeRule.learned('{"percent":0,"runs":0,"hibernate":16}')
-    check(found.empty === 0 && Math.abs(found.hibernate - 0.16) < 1e-9, "ran out once: a hibernate, and the gauge's scale")
+    check(found.empty === 0 && found.hibernate === 0, "a hibernate with no empty point: none, as Battery Life gives none")
     check(ChargeRule.learned('{"percent":"banana","hibernate":13}').empty === 0
       && ChargeRule.learned('{"percent":11,"hibernate":99}').hibernate === 0
       && ChargeRule.learned('{"percent":30,"hibernate":31}').empty === 0
@@ -163,6 +168,34 @@ ShellRoot {
     } else if (step === 7) {
       if (!waitFor(Charge.empty === 0)) return
       check(Charge.empty === 0 && Charge.hibernateAt === 0, "forgotten: the gauge's zero again")
+      // Forget while a read runs: the file goes, and what the read brings
+      // after is of a file gone.
+      answerFile.setText('{"percent":11.18,"runs":2,"hibernate":14.4}\n')
+      holdFile.setText("1\n")
+      asked = calls().filter(line => line === "nova-battery empty --json").length
+      learnedFile.setText("battery\tMaker Pack_1 2895 90090000\nfull\t91120000\nempty\t11.18\nruns\t3\n")
+      step = 8
+    } else if (step === 8) {
+      if (!waitFor(Charge.learnedRead.running && calls().filter(line => line === "nova-battery empty --json").length > asked)) return
+      remover.command = ["rm", "-f", learnedFile.path]
+      remover.running = true
+      step = 9
+    } else if (step === 9) {
+      if (remover.running || !waitFor(!Charge.learnedThere)) return
+      since = Date.now()
+      step = 10
+    } else if (step === 10) {
+      // Past the second look WatchedFile takes after a change.
+      if (Date.now() - since < 500) return
+      check(Charge.learnedRead.running, "  (the read still running well after the file went)")
+      remover.command = ["rm", "-f", holdFile.path]
+      remover.running = true
+      since = Date.now()
+      step = 11
+    } else if (step === 11) {
+      if (remover.running || Date.now() - since < 800) return
+      check(!Charge.learnedThere && Charge.empty === 0 && Charge.hibernateAt === 0,
+        "forgotten while a read ran: what it read after is not taken")
       poll.stop()
       console.log("DONE")
       Qt.quit()

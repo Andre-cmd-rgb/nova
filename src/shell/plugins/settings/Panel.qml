@@ -734,19 +734,14 @@ Item {
             : "Not reported"
         }
         // Where Battery Life has seen this battery run out before its gauge's
-        // zero (nova battery empty): the charge everywhere is shown from
-        // there. Seen once, or a stop short of it, only where Nova
-        // hibernates moves, and the line says that. Forget gives the gauge's
-        // own zero back.
+        // zero, twice at the same place (nova battery empty): the charge
+        // everywhere is shown from there, and Nova hibernates above it.
+        // Forget gives the gauge's own zero back.
         Line {
-          readonly property var learned: root.battery.empty || {}
-          readonly property real empty: Number(learned.percent || 0)
-          readonly property real hibernate: Number(learned.hibernate || 0)
-          visible: empty > 0 || hibernate > 0
+          readonly property real empty: Number((root.battery.empty || {}).percent || 0)
+          visible: empty > 0
           label: "Runs out early"
-          detail: empty > 0
-            ? "This battery runs out at about " + Math.round(empty) + "% on its gauge; Nova counts that as empty."
-            : "This battery has gone off early before, so Nova hibernates at " + Math.round(hibernate) + "% on its gauge."
+          detail: "This battery runs out at about " + Math.round(empty) + "% on its gauge; Nova counts that as empty."
           Button {
             text: "Forget"
             bordered: true

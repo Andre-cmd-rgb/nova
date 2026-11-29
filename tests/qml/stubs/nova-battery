@@ -3,6 +3,9 @@
 # wrote to $HOME/battery-empty.json, else nothing learned. Every call is noted
 # in $HOME/stub-calls, as `record` notes one.
 printf 'nova-battery %s\n' "$*" >>"$HOME/stub-calls"
+# A slow one: while $HOME/battery-empty.hold is there (5 s at most), it waits.
+i=0
+while [ -e "$HOME/battery-empty.hold" ] && [ "$i" -lt 50 ]; do sleep 0.1; i=$((i + 1)); done
 if [ "$1 $2" = "empty --json" ] && [ -f "$HOME/battery-empty.json" ]; then
   exec cat "$HOME/battery-empty.json"
 fi
