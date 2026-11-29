@@ -420,7 +420,7 @@ The live stick's `nova-install-start` offers the same when a USB disk sits besid
 - Arch's `linux` (no x86-64-v3), both microcodes, the Intel and AMD drivers and NVK. NVIDIA cards run on nouveau, since `nvidia-utils` blacklists it and the open modules drive nothing before Turing.
 - An initramfs without `autodetect` and `kms` (about 60 MB rather than 220), no swap file and no `resume=`, and hibernation off in a sleep.conf drop-in.
 - `SKIP_UEFI=yes` in `90-nova-install.conf`, so `limine-install`, the `limine` package's hook after an update included, writes Limine only to `EFI/BOOT/BOOTX64.EFI` and never into a computer's NVRAM.
-- `/etc/nova/portable`, which keeps the model's `/etc` files (`nova-hw-apply`), its packages (`nova-hw-packages --portable`, which `nova update` and `nova doctor` pass), an undervolt (`nova-undervolt.service`, `nova power undervolt`) and patches off. What reads the model at run time (Hyprland's and uwsm's per-model files, the P1's power services) still does, on whichever computer it starts.
+- `/etc/nova/portable`, which keeps the model's `/etc` files (`nova-hw-apply`), its packages (`nova-hw-packages --portable`, which `nova update` and `nova doctor` pass), an undervolt (`nova-undervolt.service`, `nova power undervolt`) and patches off. The P1's power policy and governor do not start on one (their units' `ConditionPathExists=!/etc/nova/portable`, and `nova-power` checks it too). What else reads the model at run time (Hyprland's and uwsm's per-model files, the P1's udev rules for its two GPUs) still does, on whichever computer it starts.
 
 An encrypted one is opened as `nova-usb-root` while it is made, since the computer making it may be a Nova with its own `nova-root`, and boots as `nova-root`.
 
