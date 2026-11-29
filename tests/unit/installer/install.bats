@@ -1466,12 +1466,15 @@ STUB
   cp "$REPO_ROOT/data/skel/.config/mimeapps.list" "$TARGET/home/ada/.config/"
   curl() { return 0; }
   mount() { return 0; }
-  install() { :; }
+  # The step's sudo rule, as it is written.
+  install() { [[ $* != *nova-install-apps.sudoers* ]] || cat >"$SCRATCH/rule"; }
   rm() { :; }
   umount() { return 0; }
   as_user() { shift; echo "$*" >>"$SCRATCH/ran"; [[ " $* " != *" google-chrome "* || -z ${CHROME_FAILS:-} ]]; }
   add_packages() { echo "add_packages $*" >>"$SCRATCH/ran"; }
   BROWSER=firefox install_apps ada 2026/10/19 https://example.org/repo 2>/dev/null
+  # Only the install the apps' builds go in through: no pacman of sudo's.
+  [ "$(cat "$SCRATCH/rule")" = 'ada ALL=(root) NOPASSWD: /usr/lib/nova/bin/nova-update-apply --packages-only *' ]
   [ "$(grep -c nova-apps-install "$SCRATCH/ran")" -eq 1 ]
   grep -qx 'nova-apps-install --noconfirm --only visual-studio-code-bin' "$SCRATCH/ran"
   fails grep -q add_packages "$SCRATCH/ran"

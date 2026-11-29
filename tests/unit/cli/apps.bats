@@ -21,13 +21,18 @@ setup() {
   recipe visual-studio-code-bin 1.142.0
   stub curl '[[ -s $AUR_JSON ]] || exit 7; cat "$AUR_JSON"'
   stub pacman '[[ $1 == -Q ]] || exit 1; grep "^$2 " "$INSTALLED" || exit 1'
-  stub makepkg 'echo "built ${PWD##*/}" >>"$CALLS"'
+  build_stub
   # Every repository's package list is there, unless a test removes one.
   export SYNC="$SCRATCH/db"
   mkdir -p "$SYNC/sync"
   touch "$SYNC/sync/nova.db" "$SYNC/sync/core.db" "$SYNC/sync/extra.db"
   stub pacman-conf 'case $1 in DBPath) echo "$SYNC/" ;; --repo-list) printf "%s\n" nova core extra ;; esac'
-  stub sudo 'echo "sudo $*" >>"$CALLS"'
+  # The root half, which installs what is built (nova-update-apply
+  # --packages-only): said in CALLS, the package by its name; with
+  # $SCRATCH/refused there, it refuses, as it does while an update is
+  # unfinished.
+  export NOVA_UPDATE_APPLY=/usr/lib/nova/bin/nova-update-apply
+  stub sudo 'echo "sudo ${1##*/} $2 $3 ${4##*/}" >>"$CALLS"; [[ ! -e $SCRATCH/refused ]] || { echo "nova update: the last update did not finish: nova update finishes it. Nothing was changed." >&2; exit 1; }'
   export PATH="$SCRATCH/bin:$PATH"
 }
 
@@ -63,7 +68,10 @@ recipe() { # app version [line...]
 }
 
 apps() { "$REPO_ROOT/src/cli/bin/nova-apps-install" "$@"; }
-built() { cat "$CALLS" 2>/dev/null | paste -sd' '; }
+# What was built, in order.
+built() { grep '^built' "$CALLS" 2>/dev/null | paste -sd' '; }
+# What went in through the root half, in order.
+installed() { grep '^sudo' "$CALLS" 2>/dev/null | paste -sd' '; }
 
 @test "--check names the installed apps that are behind" {
   echo "google-chrome 141.0-1" >>"$INSTALLED"
@@ -93,6 +101,22 @@ built() { cat "$CALLS" 2>/dev/null | paste -sd' '; }
   [ "$status" -eq 0 ]
   [ "$(built)" = "built google-chrome" ]
   [[ $output == *"google-chrome 141.0-1 -> 142.0-1"* ]]
+  # It goes in as Settings' and the App Center's builds do: never through
+  # makepkg's own install or a pacman of sudo's.
+  [ "$(installed)" = "sudo nova-update-apply --packages-only --package google-chrome-142.0-1-x86_64.pkg.tar" ]
+  [ "$(cat "$NOVA_AUR_STATE/google-chrome")" = "$(git -C "$NOVA_AUR/google-chrome.git" rev-parse HEAD)" ]
+}
+
+@test "one the root half refuses (an update unfinished) is said, not remembered, and fails the run" {
+  echo "google-chrome 141.0-1" >>"$INSTALLED"
+  : >"$SCRATCH/refused"
+  run apps --update --noconfirm --result "$SCRATCH/result"
+  [ "$status" -eq 1 ]
+  [[ $output == *"the last update did not finish"* ]]
+  [[ $output == *"google-chrome built, but did not go in: nova-update-apply said why above"* ]]
+  [[ $output != *"could not build"* ]]
+  [ "$(cat "$SCRATCH/result")" = "failed google-chrome" ]
+  [ ! -e "$NOVA_AUR_STATE/google-chrome" ]
 }
 
 @test "a plain install adds VS Code where it is missing and updates what is behind, never adding Chrome" {
@@ -116,10 +140,9 @@ built() { cat "$CALLS" 2>/dev/null | paste -sd' '; }
 }
 
 @test "a package built here is not compressed: it is installed and thrown away" {
-  stub makepkg 'echo "built ${PWD##*/} as $PKGEXT" >>"$CALLS"'
   run apps --noconfirm --only visual-studio-code-bin
   [ "$status" -eq 0 ]
-  [ "$(built)" = "built visual-studio-code-bin as .pkg.tar" ]
+  [ "$(installed)" = "sudo nova-update-apply --packages-only --package visual-studio-code-bin-1.142.0-1-x86_64.pkg.tar" ]
 }
 
 @test "up to date, nothing is built" {
@@ -171,12 +194,13 @@ unreachable visual-studio-code-bin" ]
   [[ $output != *"could not build"* ]]
 }
 
-@test "a system without its repositories' package lists reads them once first" {
+@test "a system without its repositories' package lists leaves them to the root half, which reads them" {
   echo "google-chrome 141.0-1" >>"$INSTALLED"
   rm "$SYNC/sync/core.db" "$SYNC/sync/extra.db"
   run apps --noconfirm
   [ "$status" -eq 0 ]
-  [ "$(built)" = "sudo pacman -Sy --noconfirm built google-chrome built visual-studio-code-bin" ]
+  [ "$(built)" = "built google-chrome built visual-studio-code-bin" ]
+  fails grep -q 'pacman -Sy' "$CALLS"
 }
 
 @test "with every package list there, nothing is read before building" {

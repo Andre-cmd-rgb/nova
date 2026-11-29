@@ -290,12 +290,13 @@ install_apps() { # user arch-date nova-repo
     return 0
   fi
   say "Installing $names, Claude Code and Codex"
-  # makepkg installs through sudo, and the account has no password prompt to
-  # answer here, so pacman alone is allowed for the length of this step. The
-  # rule is a file of the live system's, in memory, mounted over an empty one
-  # of the new system's: should the power go now, the disk holds no such rule.
+  # What nova apps install builds goes in through sudo nova-update-apply
+  # --packages-only, and the account has no password prompt to answer here,
+  # so that alone is allowed for the length of this step. The rule is a file
+  # of the live system's, in memory, mounted over an empty one of the new
+  # system's: should the power go now, the disk holds no such rule.
   local held=/run/nova-install-apps.sudoers
-  install -m 440 /dev/stdin "$held" <<<"$user ALL=(root) NOPASSWD: /usr/bin/pacman"
+  install -m 440 /dev/stdin "$held" <<<"$user ALL=(root) NOPASSWD: /usr/lib/nova/bin/nova-update-apply --packages-only *"
   install -m 440 /dev/null "$rule"
   CLEANUP+=("$rule")
   if mount --bind "$held" "$rule"; then
