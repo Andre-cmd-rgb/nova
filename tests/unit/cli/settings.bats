@@ -25,6 +25,10 @@ setup() {
   ln -s "$REPO_ROOT/src/cli/bin/nova-shell-config" "$SCRATCH/bin/nova-shell-config"
   ln -s "$REPO_ROOT/src/cli/bin/nova-hw-battery" "$SCRATCH/bin/nova-hw-battery"
   ln -s "$REPO_ROOT/data/hardware/bin/nova-hw-model" "$SCRATCH/bin/nova-hw-model"
+  # The default apps' helpers, whose lists Settings offers.
+  for tool in nova-default-browser nova-default-editor nova-default-terminal; do
+    ln -s "$REPO_ROOT/src/cli/bin/$tool" "$SCRATCH/bin/$tool"
+  done
   SAFE_PATH="$SCRATCH/bin:$SCRATCH/sys"
 }
 
@@ -235,15 +239,35 @@ state() { nova-settings state | jq -c "$1"; }
   stub fprintd-enroll
   stub busctl 'echo "ao 1 \"/net/reactivated/Fprint/Device/0\""'
   stub nova-screentime '[[ $1 == enabled ]]'
-  stub nova-default-browser 'echo chrome'
+  stub nova-cmd-default-browser 'echo google-chrome.desktop'
   [ "$(state '[.apps.browsers, .apps.terminals, .apps.browser, .screenTime, .lock.fingerprint]')" = '[["chrome"],["foot"],"chrome",true,true]' ]
 }
 
 @test "state: the browsers installed are the ones to choose, Firefox among them" {
   stub firefox
   stub google-chrome-stable
-  stub nova-default-browser 'echo firefox'
+  stub nova-cmd-default-browser 'echo firefox.desktop'
   [ "$(state '[.apps.browsers, .apps.browser]')" = '[["chrome","firefox"],"firefox"]' ]
+}
+
+# Settings kept its own copy of the browsers, editors and terminals to choose
+# from, and it lacked Brave Origin, which nova-default-browser sets: the
+# choices are the helpers' own lists now.
+@test "state: the default apps to choose are the helpers' own lists, Brave Origin and Zed's zeditor among them" {
+  stub brave-origin
+  stub zeditor
+  stub ghostty
+  stub nova-cmd-default-browser 'echo brave-origin.desktop'
+  [ "$(state '[.apps.browsers, .apps.browser, .apps.editors, .apps.terminals]')" = '[["brave-origin"],"brave-origin",["zed"],["ghostty"]]' ]
+  # Every name a helper offers is one it sets, and nova-settings names no
+  # app's program of its own.
+  local helper name
+  for helper in nova-default-browser nova-default-editor nova-default-terminal; do
+    while IFS= read -r name; do
+      [[ $(sed -n 's/^# nova:args=\[--installed | \(.*\)\]$/|\1|/p' "$REPO_ROOT/src/cli/bin/$helper") == *"|$name|"* ]]
+    done < <(PATH=$SAFE_PATH "$SCRATCH/bin/$helper" --installed)
+  done
+  fails grep -qE 'google-chrome-stable|zen-browser|zeditor|alacritty|sublime_text' "$REPO_ROOT/src/cli/bin/nova-settings"
 }
 
 @test "state: no fingerprint setup without a reader, or without fprintd" {

@@ -130,22 +130,17 @@ iphone_json() {
   printf '{"on":%s,"active":%s}\n' "$on" "$active"
 }
 
-installed() { # name:command...: the names whose command exists
-  local pair
-  for pair in "$@"; do
-    command -v "${pair#*:}" >/dev/null 2>&1 && echo "${pair%%:*}"
-  done
-  return 0
-}
-
+# The default apps, and the installed ones to choose from: each helper's
+# own list (--installed), the one it sets from. A copy here lacked Brave
+# Origin, which nova-default-browser takes.
 defaults_json() {
   jq -nc \
     --arg browser "$(quiet nova-default-browser)" \
     --arg editor "$(quiet nova-default-editor)" \
     --arg terminal "$(quiet nova-default-terminal)" \
-    --argjson browsers "$(installed chrome:google-chrome-stable chromium:chromium firefox:firefox brave:brave edge:microsoft-edge-stable zen:zen-browser | lines_json)" \
-    --argjson editors "$(installed code:code cursor:cursor zed:zeditor sublime_text:sublime_text helix:helix nvim:nvim vim:vim emacs:emacs | lines_json)" \
-    --argjson terminals "$(installed foot:foot alacritty:alacritty ghostty:ghostty kitty:kitty | lines_json)" \
+    --argjson browsers "$(quiet nova-default-browser --installed | lines_json)" \
+    --argjson editors "$(quiet nova-default-editor --installed | lines_json)" \
+    --argjson terminals "$(quiet nova-default-terminal --installed | lines_json)" \
     '{browser: $browser, editor: $editor, terminal: $terminal,
       browsers: $browsers, editors: $editors, terminals: $terminals}'
 }

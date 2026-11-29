@@ -1,18 +1,28 @@
 #!/bin/bash
 
 # nova:summary=Set the default terminal used by xdg-terminal-exec
-# nova:args=[alacritty|foot|ghostty|kitty]
+# nova:args=[--installed | foot|alacritty|ghostty|kitty]
 
 set -euo pipefail
 
-# The terminals to choose from: the name given here, the desktop entry, and
-# the name the notification shows.
+# The terminals to choose from: the name given here, which is its command
+# too, the desktop entry, and the name the notification shows. Settings
+# offers the installed ones (--installed), in this order.
 terminals=(
-  "alacritty Alacritty.desktop Alacritty"
   "foot foot.desktop Foot"
+  "alacritty Alacritty.desktop Alacritty"
   "ghostty com.mitchellh.ghostty.desktop Ghostty"
   "kitty kitty.desktop Kitty"
 )
+
+# --installed: the names given here of those installed, a line each.
+if [[ ${1:-} == --installed ]]; then
+  for terminal in "${terminals[@]}"; do
+    read -r short _ <<<"$terminal"
+    if command -v "$short" >/dev/null 2>&1; then echo "$short"; fi
+  done
+  exit 0
+fi
 
 # Without one, the terminal xdg-terminal-exec runs, by the name given here, or
 # its desktop entry (without an action after a colon) for one not among them.
@@ -35,7 +45,7 @@ for terminal in "${terminals[@]}"; do
   [[ $short != "$1" ]] || break
 done
 if [[ $short != "$1" ]]; then
-  echo "Usage: nova-default-terminal <alacritty|foot|ghostty|kitty>" >&2
+  echo "Usage: nova-default-terminal [--installed | foot|alacritty|ghostty|kitty]" >&2
   exit 1
 fi
 

@@ -1,21 +1,32 @@
 #!/bin/bash
 
 # nova:summary=Set the default browser for Nova and XDG handlers
-# nova:args=[chromium|chrome|brave|brave-origin|edge|firefox|zen]
+# nova:args=[--installed | chrome|chromium|firefox|brave|brave-origin|edge|zen]
 
 set -euo pipefail
 
 # The browsers to choose from: the name given here, the desktop entry, the
-# icon and the name the notification shows.
+# program that is there once it is installed, the icon and the name the
+# notification shows. Settings offers the installed ones (--installed), in
+# this order: its own copy of the list once lacked Brave Origin.
 browsers=(
-  "chromium chromium.desktop  Chromium"
-  "chrome google-chrome.desktop 󰊯 Chrome"
-  "brave brave-browser.desktop 󰖟 Brave"
-  "brave-origin brave-origin.desktop 󰖟 Brave Origin"
-  "edge microsoft-edge.desktop 󰇩 Edge"
-  "firefox firefox.desktop 󰈹 Firefox"
-  "zen zen.desktop 󰖟 Zen"
+  "chrome google-chrome.desktop google-chrome-stable 󰊯 Chrome"
+  "chromium chromium.desktop chromium  Chromium"
+  "firefox firefox.desktop firefox 󰈹 Firefox"
+  "brave brave-browser.desktop brave 󰖟 Brave"
+  "brave-origin brave-origin.desktop brave-origin 󰖟 Brave Origin"
+  "edge microsoft-edge.desktop microsoft-edge-stable 󰇩 Edge"
+  "zen zen.desktop zen-browser 󰖟 Zen"
 )
+
+# --installed: the names given here of those installed, a line each.
+if [[ ${1:-} == --installed ]]; then
+  for browser in "${browsers[@]}"; do
+    read -r short _ program _ <<<"$browser"
+    if command -v "$program" >/dev/null 2>&1; then echo "$short"; fi
+  done
+  exit 0
+fi
 
 # Without one, the default browser by the name given here, or its desktop
 # entry for one not among them.
@@ -33,11 +44,11 @@ if (($# == 0)); then
 fi
 
 for browser in "${browsers[@]}"; do
-  read -r short entry glyph name <<<"$browser"
+  read -r short entry _ glyph name <<<"$browser"
   [[ $short != "$1" ]] || break
 done
 if [[ $short != "$1" ]]; then
-  echo "Usage: nova-default-browser <chromium|chrome|brave|brave-origin|edge|firefox|zen>" >&2
+  echo "Usage: nova-default-browser [--installed | chrome|chromium|firefox|brave|brave-origin|edge|zen]" >&2
   exit 1
 fi
 

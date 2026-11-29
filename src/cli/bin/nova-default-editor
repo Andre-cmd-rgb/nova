@@ -1,12 +1,35 @@
 #!/bin/bash
 
 # nova:summary=Set the default editor used by nova-launch-editor
-# nova:args=[code|cursor|zed|sublime_text|helix|vim|emacs|nvim]
+# nova:args=[--installed | code|cursor|zed|sublime_text|helix|nvim|vim|emacs]
 
 set -euo pipefail
 
 # Kept as the command, on the first line, for nova-launch-editor.
 choice=${XDG_STATE_HOME:-$HOME/.local/state}/nova/defaults/editor
+
+# The editors to choose from: the name given here, the command (which is
+# there once it is installed), the icon and the name the notification shows.
+# Settings offers the installed ones (--installed), in this order.
+editors=(
+  "code code  VSCode"
+  "cursor cursor  Cursor"
+  "zed zeditor  Zed"
+  "sublime_text sublime_text  Sublime Text"
+  "helix helix  Helix"
+  "nvim nvim  Neovim"
+  "vim vim  Vim"
+  "emacs emacs  Emacs"
+)
+
+# --installed: the names given here of those installed, a line each.
+if [[ ${1:-} == --installed ]]; then
+  for editor in "${editors[@]}"; do
+    read -r short command _ <<<"$editor"
+    if command -v "$command" >/dev/null 2>&1; then echo "$short"; fi
+  done
+  exit 0
+fi
 
 if (($# == 0)); then
   editor=""
@@ -17,21 +40,16 @@ if (($# == 0)); then
   exit 0
 fi
 
-# The command, the icon and the name the notification shows.
-case $1 in
-  code) set -- code  VSCode ;;
-  cursor) set -- cursor  Cursor ;;
-  zed | zeditor) set -- zeditor  Zed ;;
-  sublime_text) set -- sublime_text  "Sublime Text" ;;
-  helix) set -- helix  Helix ;;
-  vim) set -- vim  Vim ;;
-  emacs) set -- emacs  Emacs ;;
-  nvim) set -- nvim  Neovim ;;
-  *)
-    echo "Usage: nova-default-editor <code|cursor|zed|sublime_text|helix|vim|emacs|nvim>" >&2
-    exit 1
-    ;;
-esac
+for editor in "${editors[@]}"; do
+  read -r short command glyph name <<<"$editor"
+  # zeditor, Zed's command, is its name too (what the state keeps).
+  [[ $short != "$1" && $command != "$1" ]] || break
+done
+if [[ $short != "$1" && $command != "$1" ]]; then
+  echo "Usage: nova-default-editor [--installed | code|cursor|zed|sublime_text|helix|nvim|vim|emacs]" >&2
+  exit 1
+fi
+set -- "$command" "$glyph" "$name"
 
 mkdir -p "${choice%/*}"
 printf '%s\n' "$1" >"$choice"
