@@ -16,8 +16,10 @@
 - **An installer stick** that needs no internet, or holds a whole Nova to start any PC from.
 
 <p>
-<img src="docs/images/menu.jpg" alt="The Nova menu in the middle of the screen: a search field, then Apps, Capture, Toggle, Style, Power Mode, Settings, App Center, Update and System" width="49%">
-<img src="docs/images/calendar.jpg" alt="The calendar at a week, with events on each of its days, and the tasks beside it" width="49%">
+<img src="docs/images/readme-menu.jpg" alt="The Nova menu over a terminal: a search field, then Apps, Capture, Toggle, Style, Power Mode, Settings, App Center, Update and System" width="49%">
+<img src="docs/images/readme-calendar.jpg" alt="The calendar at a week, with events on each of its days, and the tasks beside it" width="49%">
+<img src="docs/images/readme-store.jpg" alt="The App Center at Discover: popular apps such as Chrome, Firefox, VS Code, Spotify, Discord and Steam, each with a Get button, and the categories down the side" width="49%">
+<img src="docs/images/readme-quicklook.jpg" alt="Quick Look showing the start of adaptive.rs, some of Nova's Rust code, over a terminal" width="49%">
 </p>
 
 ## Install
