@@ -681,11 +681,18 @@ fi
 [[ -n $render ]] || { echo "screenshots: no render node but NVIDIA's" >&2; exit 1; }
 renderer=(WLR_RENDERER="${WLR_RENDERER:-gles2}" WLR_RENDER_DRM_DEVICE="$render" __EGL_VENDOR_LIBRARY_FILENAMES="$egl")
 [[ -z ${LD_LIBRARY_PATH:-} ]] || renderer+=("LD_LIBRARY_PATH=$LD_LIBRARY_PATH")
+# The tree's own nova-sandboxed runs the decoders (nova-theme's vipsthumbnail,
+# which reads each photo's palette; Quick Look's): the one at
+# /usr/lib/nova/bin, which they look for otherwise, is the computer's own
+# Nova's, or none where this runs on another system, and without it there is
+# no palette, rather than one read outside the sandbox.
+sandboxed=$root/usr/lib/nova/bin/nova-sandboxed
 env -i HOME="$work/home" XDG_RUNTIME_DIR="$work/run" LANG=C.UTF-8 TZ="${TZ:-Europe/Rome}" \
   GIO_USE_VFS=local GSETTINGS_BACKEND=memory \
   VK_LOADER_DRIVERS_DISABLE='*nvidia*' __GLX_VENDOR_LIBRARY_NAME=mesa \
   PATH="$work/bin:$root/usr/lib/nova/bin:$root/usr/bin:$PATH" \
   NOVA_PATH="$root/usr/share/nova" NOVA_BIN="$root/usr/lib/nova/bin" NOVA_LOGIN=password \
+  NOVA_SANDBOXED="$sandboxed" \
   BATTERYLIFE_POWER_SUPPLY_DIR="$work/power_supply" NOVA_POWER_SUPPLY="$work/power_supply" \
   NOVA_RFKILL_PATH="$work/rfkill" NOVA_PROC="$work/proc" NOVA_SYS="$work/sys" NOVA_DMI_PATH="$work/dmi" \
   NOVA_REPOFILE="$work/nova-repo" NOVA_MIRRORLIST="$work/nova-mirrorlist" \

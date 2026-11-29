@@ -2,7 +2,8 @@
 
 # tools/site-palettes: each of the site's photos gets the palette Nova's own
 # `nova-theme palette` gives it, from a stand-in here, and a write that fails
-# leaves the palette there whole.
+# leaves the palette there whole. nova-theme reads the photos through the
+# tree's own nova-sandboxed.
 
 load ../test_helper
 
@@ -11,11 +12,13 @@ setup() {
   ROOT=$SCRATCH/root
   WALLS=$SCRATCH/walls
   mkdir -p "$ROOT/usr/lib/nova/bin" "$WALLS"
-  # palette <photo> [light|dark]; none for broken.jpg.
+  # palette <photo> [light|dark]; none for broken.jpg. It says in the
+  # palette which nova-sandboxed it was given.
   cat >"$ROOT/usr/lib/nova/bin/nova-theme" <<'STUB'
 #!/bin/bash
 [[ $1 == palette && ${2##*/} != broken.jpg ]] || exit 1
 printf '# made by the stand-in\nmode = "%s"\nbackground = "#101010"\nforeground = "#f0f0f0"\n' "${3:-dark}"
+printf 'sandboxed = "%s"\n' "${NOVA_SANDBOXED-}"
 STUB
   chmod +x "$ROOT/usr/lib/nova/bin/nova-theme"
   touch "$WALLS/aurora.jpg" "$WALLS/coast.jpg"
@@ -59,4 +62,15 @@ background = "#000000"
   run palettes
   [ "$status" -ne 0 ]
   [ "$(cat "$WALLS/broken.colors.toml")" = old ]
+}
+
+# The value of <key> in a palette the stand-in wrote.
+said() { sed -n "s/^$1 = \"\\(.*\\)\"$/\\1/p" "$2"; }
+
+@test "nova-theme reads the photos through the tree's own nova-sandboxed" {
+  run palettes
+  [ "$status" -eq 0 ]
+  # Never the computer's own /usr/lib/nova/bin one, which may be older, or
+  # not there.
+  [ "$(said sandboxed "$WALLS/aurora.colors.toml")" = "$ROOT/usr/lib/nova/bin/nova-sandboxed" ]
 }

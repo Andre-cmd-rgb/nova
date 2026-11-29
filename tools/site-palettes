@@ -32,6 +32,9 @@ if [[ -n $root ]]; then
   root=$(cd "$root" && pwd)
   nova_theme=$root/usr/lib/nova/bin/nova-theme
   [[ -x $nova_theme ]] || { echo "site-palettes: $nova_theme is not executable" >&2; exit 1; }
+  # It reads a photo through vipsthumbnail in nova-sandboxed: the tree's
+  # own, as the computer this runs on may have none, or an older one.
+  export NOVA_SANDBOXED=${NOVA_SANDBOXED:-$root/usr/lib/nova/bin/nova-sandboxed}
 else
   nova_theme=$(command -v nova-theme || true)
   [[ -n $nova_theme ]] || { echo "site-palettes: needs nova-theme (pass --root <dir>)" >&2; exit 1; }
