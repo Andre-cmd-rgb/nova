@@ -42,6 +42,7 @@ Item {
 
     // The box to tick, which takes its own click and does not open the task.
     Text {
+      textFormat: Text.PlainText
       id: box
       visible: chip.isTask
       width: Style.space(16)

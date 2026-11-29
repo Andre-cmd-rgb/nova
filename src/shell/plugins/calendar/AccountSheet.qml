@@ -167,6 +167,7 @@ Sheet {
   }
 
   Text {
+    textFormat: Text.PlainText
     visible: sheet.mode === "add" && sheet.type === "google"
     width: parent.width
     text: !sheet.store || sheet.store.googleReady ? (sheet.busy ? "Continue in the browser." : "Sign in with Google in the browser.") : "Google sign-in is not set up on this computer."

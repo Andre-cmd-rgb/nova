@@ -156,6 +156,7 @@ Column {
         }
 
         Text {
+          textFormat: Text.PlainText
           visible: entry.task
           anchors.verticalCenter: parent.verticalCenter
           text: entry.done ? "󰄵" : "󰄱"

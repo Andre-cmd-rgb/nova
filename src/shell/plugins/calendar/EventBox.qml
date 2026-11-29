@@ -62,6 +62,7 @@ Rectangle {
       textFormat: Text.PlainText
     }
     Text {
+      textFormat: Text.PlainText
       visible: box.height > Style.space(30)
       width: parent.width
       text: box.calendar.clock(box.occ.start) + "–" + box.calendar.clock(box.stretch >= 0 ? Model.atMinutes(box.day, box.stretch) : box.occ.end) +

@@ -65,6 +65,7 @@ BarWidget {
       spacing: Style.space(5)
 
       Text {
+        textFormat: Text.PlainText
         anchors.verticalCenter: parent.verticalCenter
         text: root.glyph
         color: button.ink
@@ -77,6 +78,7 @@ BarWidget {
       }
 
       Text {
+        textFormat: Text.PlainText
         anchors.verticalCenter: parent.verticalCenter
         width: Math.max(implicitWidth, Math.ceil(widest.advanceWidth))
         text: root.percent >= 0 ? root.percent + "%" : "–"

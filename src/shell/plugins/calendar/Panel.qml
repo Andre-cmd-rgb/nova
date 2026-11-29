@@ -740,6 +740,7 @@ Item {
         onCanceled: root.answerScope("")
 
         Text {
+          textFormat: Text.PlainText
           width: parent.width
           text: scope.deleting ? "Delete a Repeating Event" : "Change a Repeating Event"
           color: Commons.Color.foreground
@@ -748,6 +749,7 @@ Item {
           font.bold: true
         }
         Text {
+          textFormat: Text.PlainText
           width: parent.width
           text: scope.thisOnly ? "It repeats as another program set it, so only this time can move."
             : scope.deleting ? "Delete only this time, or every time it repeats?" : "Change only this time, or every time it repeats?"

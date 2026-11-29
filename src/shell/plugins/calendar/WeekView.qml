@@ -87,6 +87,7 @@ Item {
           anchors.centerIn: parent
           spacing: Style.space(1)
           Text {
+            textFormat: Text.PlainText
             anchors.horizontalCenter: parent.horizontalCenter
             text: view.calendar.weekdayName(dayHead.modelData)
             color: dayHead.isToday ? Commons.Color.accent : Commons.Color.mutedText
@@ -96,6 +97,7 @@ Item {
             font.bold: true
           }
           Text {
+            textFormat: Text.PlainText
             anchors.horizontalCenter: parent.horizontalCenter
             text: new Date(dayHead.modelData).getDate()
             color: dayHead.isToday ? Commons.Color.accent : Commons.Color.foreground
@@ -178,6 +180,7 @@ Item {
               }
             }
             Text {
+              textFormat: Text.PlainText
               visible: !view.expanded && cell.list.length > 3
               height: view.chipHeight
               leftPadding: Style.space(4)
@@ -242,6 +245,7 @@ Item {
           height: view.hourHeight
 
           Text {
+            textFormat: Text.PlainText
             visible: index > 0
             width: view.gutter - Style.space(8)
             y: -height / 2
@@ -321,6 +325,7 @@ Item {
             radius: Style.cornerRadius > 0 ? Style.space(4) : 0
             color: Qt.alpha(Commons.Color.accent, 0.3)
             Text {
+              textFormat: Text.PlainText
               x: Style.space(6)
               y: Style.space(3)
               text: view.calendar.clock(Model.atMinutes(column.day, column.pickFrom)) + "–" + view.calendar.clock(Model.atMinutes(column.day, column.pickTo))
@@ -353,6 +358,7 @@ Item {
             border.width: Style.space(2)
             border.color: view.calendar.dragOcc ? view.calendar.colorOf(view.calendar.dragOcc.item) : Commons.Color.accent
             Text {
+              textFormat: Text.PlainText
               x: Style.space(6)
               y: Style.space(3)
               text: view.calendar.clock(Model.atMinutes(column.day, view.dropMinutes))

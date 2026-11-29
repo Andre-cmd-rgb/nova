@@ -37,6 +37,7 @@ Sheet {
   Keys.onEnterPressed: done()
 
   Text {
+    textFormat: Text.PlainText
     width: parent.width
     text: sheet.current ? (sheet.current.kind === "subscription" ? "Subscription" : "Calendar") : ""
     color: Commons.Color.foreground

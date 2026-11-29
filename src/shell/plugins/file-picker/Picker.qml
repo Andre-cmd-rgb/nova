@@ -918,6 +918,7 @@ FloatingWindow {
           spacing: Style.space(8)
 
           Text {
+            textFormat: Text.PlainText
             anchors.verticalCenter: parent.verticalCenter
             text: Model.glyph("folder")
             color: Commons.Color.accent

@@ -311,6 +311,7 @@ Item {
       width: frame.inner
       spacing: Style.space(10)
       Text {
+        textFormat: Text.PlainText
         width: parent.width
         visible: text !== ""
         text: frame.icon

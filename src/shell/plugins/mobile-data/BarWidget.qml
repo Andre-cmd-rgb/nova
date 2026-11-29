@@ -207,6 +207,7 @@ Panel {
         }
 
         Text {
+          textFormat: Text.PlainText
           visible: mobile.hintText !== ""
           width: parent.width
           wrapMode: Text.WordWrap
@@ -231,6 +232,7 @@ Panel {
     implicitHeight: Math.max(statLabel.implicitHeight, statValue.implicitHeight)
 
     Text {
+      textFormat: Text.PlainText
       id: statLabel
       anchors.left: parent.left
       anchors.verticalCenter: parent.verticalCenter
@@ -241,6 +243,7 @@ Panel {
     }
 
     Text {
+      textFormat: Text.PlainText
       id: statValue
       anchors.right: parent.right
       anchors.verticalCenter: parent.verticalCenter

@@ -369,6 +369,7 @@ Item {
                     anchors.verticalCenter: parent.verticalCenter
                     spacing: Style.space(10)
                     Text {
+                      textFormat: Text.PlainText
                       width: Style.space(18)
                       text: entry.modelData.icon
                       color: entry.selected ? Commons.Color.accent : Commons.Color.foreground
@@ -377,6 +378,7 @@ Item {
                       horizontalAlignment: Text.AlignHCenter
                     }
                     Text {
+                      textFormat: Text.PlainText
                       text: entry.modelData.label
                       color: Commons.Color.foreground
                       font.family: Style.font.family

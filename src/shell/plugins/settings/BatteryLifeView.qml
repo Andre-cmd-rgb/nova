@@ -156,6 +156,7 @@ Item {
         anchors.top: parent.top
         spacing: Style.space(2)
         Text {
+          textFormat: Text.PlainText
           text: root.headline
           color: Commons.Color.foreground
           font.family: Style.font.family
@@ -163,6 +164,7 @@ Item {
         }
 
         Text {
+          textFormat: Text.PlainText
           width: Math.max(1, titleBlock.parent.width - rangePicker.width - Style.space(16))
           wrapMode: Text.WordWrap
           text: root.subtitle
@@ -236,6 +238,7 @@ Item {
       // One readout for the whole chart rather than a popup per column:
       // no popups, and it cannot fall off the edge.
       Text {
+        textFormat: Text.PlainText
         anchors.right: parent.right
         anchors.top: parent.top
         visible: chartArea.hoveredIndex >= 0 && chartArea.hoveredIndex < chartArea.columns
@@ -251,6 +254,7 @@ Item {
       }
 
       Text {
+        textFormat: Text.PlainText
         anchors.left: parent.left
         anchors.top: parent.top
         visible: chartArea.columns > 0
@@ -335,6 +339,7 @@ Item {
           model: chartArea.columns
 
           delegate: Text {
+            textFormat: Text.PlainText
             required property int index
             width: chartArea.columnWidth
             horizontalAlignment: Text.AlignHCenter
@@ -355,6 +360,7 @@ Item {
       }
 
       Text {
+        textFormat: Text.PlainText
         anchors.centerIn: parent
         visible: chartArea.columns === 0
         width: parent.width - Style.space(40)
@@ -388,6 +394,7 @@ Item {
           width: parent.width
 
           Text {
+            textFormat: Text.PlainText
             width: parent.width * 0.26
             elide: Text.ElideRight
             text: runRow.session ? root.startedAt(runRow.session.start) : ""
@@ -398,6 +405,7 @@ Item {
           }
 
           Text {
+            textFormat: Text.PlainText
             width: parent.width * 0.26
             elide: Text.ElideRight
             text: runRow.session
@@ -409,6 +417,7 @@ Item {
           }
 
           Text {
+            textFormat: Text.PlainText
             width: parent.width * 0.24
             horizontalAlignment: Text.AlignRight
             text: runRow.session ? root.formatDuration(runRow.session.awake) : ""
@@ -418,6 +427,7 @@ Item {
           }
 
           Text {
+            textFormat: Text.PlainText
             width: parent.width * 0.24
             horizontalAlignment: Text.AlignRight
             text: runRow.session ? root.formatWatts(runRow.session.watts) : ""

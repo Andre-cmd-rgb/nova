@@ -547,6 +547,7 @@ Panel {
       spacing: Style.space(8)
 
       Text {
+        textFormat: Text.PlainText
         id: mark
         anchors.verticalCenter: parent.verticalCenter
         width: Style.space(22)

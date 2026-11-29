@@ -116,6 +116,7 @@ Item {
         anchors.top: parent.top
         spacing: Style.space(2)
         Text {
+          textFormat: Text.PlainText
           text: root.formatDuration(root.totalSeconds)
           color: root.overGoal ? Commons.Color.urgent : Commons.Color.foreground
           font.family: Style.font.family
@@ -123,6 +124,7 @@ Item {
         }
 
         Text {
+          textFormat: Text.PlainText
           text: root.subtitle
           color: Commons.Color.quieter(Commons.Color.foreground, Commons.Color.background, 0.5)
           font.family: Style.font.family
@@ -191,6 +193,7 @@ Item {
       // One readout for the whole chart rather than a popup per column:
       // no popups, and it cannot fall off the edge.
       Text {
+        textFormat: Text.PlainText
         anchors.right: parent.right
         anchors.top: parent.top
         visible: chartArea.hoveredIndex >= 0 && chartArea.hoveredIndex < chartArea.columns
@@ -277,6 +280,7 @@ Item {
           model: chartArea.columns
 
           delegate: Text {
+            textFormat: Text.PlainText
             required property int index
             width: chartArea.columnWidth
             horizontalAlignment: Text.AlignHCenter
@@ -325,6 +329,7 @@ Item {
           implicitHeight: appName.implicitHeight + Style.space(9)
 
           Text {
+            textFormat: Text.PlainText
             id: appName
             anchors.left: parent.left
             anchors.top: parent.top
@@ -337,6 +342,7 @@ Item {
           }
 
           Text {
+            textFormat: Text.PlainText
             id: appTime
             anchors.right: parent.right
             anchors.top: parent.top
@@ -375,6 +381,7 @@ Item {
       }
 
       Text {
+        textFormat: Text.PlainText
         visible: root.apps.length === 0
         width: parent.width
         wrapMode: Text.WordWrap
@@ -385,6 +392,7 @@ Item {
       }
 
       Text {
+        textFormat: Text.PlainText
         visible: root.apps.length > root.shownApps
         text: "+" + (root.apps.length - root.shownApps) + " more"
         color: Commons.Color.quieter(Commons.Color.foreground, Commons.Color.background, 0.45)

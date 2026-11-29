@@ -739,3 +739,49 @@ EOF
   run "$LINT" "$file"
   [ "$status" -eq 0 ]
 }
+
+@test "plaintext: a Text or Label whose words are worked out, with no format, is found" {
+  file=$(sample Name.qml <<'EOF2'
+import QtQuick
+import QtQuick.Controls
+
+Item {
+  property string name: ""
+  Text {
+    text: root.name
+  }
+  Label { text: name + " more" }
+  Text {
+    text: {
+      return name
+    }
+  }
+}
+EOF2
+  )
+  run "$LINT" "$file"
+  [ "$status" -eq 1 ]
+  [ "$(grep -c ': plaintext: ' <<<"$output")" -eq 3 ]
+  [[ $output == *"Name.qml:6: plaintext"* && $output == *"Name.qml:9: plaintext"* && $output == *"Name.qml:10: plaintext"* ]]
+}
+
+@test "plaintext: one string, a format set, and Nova's plain components pass" {
+  file=$(sample Plain.qml <<'EOF2'
+import QtQuick
+
+Item {
+  property string name: ""
+  Text { text: "Literal words" }
+  Text { text: 'single' }
+  Text { text: name; textFormat: Text.PlainText }
+  Text {
+    textFormat: Text.StyledText
+    text: "<b>" + name + "</b>"
+  }
+  Caption { text: name }
+}
+EOF2
+  )
+  run "$LINT" "$file"
+  [ "$status" -eq 0 ]
+}

@@ -409,6 +409,7 @@ Panel {
       spacing: Style.space(5)
 
       Text {
+        textFormat: Text.PlainText
         anchors.verticalCenter: parent.verticalCenter
         text: battery.icon
         color: battery.low ? battery.urgent : battery.textColour
@@ -418,6 +419,7 @@ Panel {
       }
 
       Text {
+        textFormat: Text.PlainText
         anchors.verticalCenter: parent.verticalCenter
         visible: battery.barText !== ""
         text: battery.barText
@@ -430,6 +432,7 @@ Panel {
       // The live draw, after a bolt: the readout's watts, if it shows them,
       // are the last minutes' average.
       Text {
+        textFormat: Text.PlainText
         anchors.verticalCenter: parent.verticalCenter
         visible: battery.liveWatts > 0
         text: "󱐋" + battery.formatWatts(battery.liveWatts)
@@ -570,6 +573,7 @@ Panel {
     implicitHeight: visible ? Math.max(statLabel.implicitHeight, statValue.implicitHeight) : 0
 
     Text {
+      textFormat: Text.PlainText
       id: statLabel
       anchors.left: parent.left
       anchors.verticalCenter: parent.verticalCenter
@@ -580,6 +584,7 @@ Panel {
     }
 
     Text {
+      textFormat: Text.PlainText
       id: statValue
       anchors.right: parent.right
       anchors.verticalCenter: parent.verticalCenter

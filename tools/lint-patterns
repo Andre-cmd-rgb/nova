@@ -86,6 +86,14 @@
 #             its. Text cannot see one destroyed from elsewhere, and takes a
 #             destroy() of something else in its block (`onStarted:
 #             old.destroy()`) for its own
+#   plaintext a QML Text or Label whose text is worked out (not one string)
+#             with no textFormat: Qt draws it as rich text when it looks
+#             like markup, and fetches an <img src> from anywhere, so a
+#             name or a message from outside (an app's, a server's) could
+#             make the shell reach a host of the sender's choosing. Set
+#             textFormat: Text.PlainText, or the format meant. Nova's own
+#             Caption and PanelSectionHeader are plain already; text cannot
+#             see a Text used by another name, or words set from elsewhere
 #
 # A statement is checked whole, at its first line: a shell line continued by
 # a backslash or ended by a pipe, || or && (50 lines at most), and a QML
@@ -451,6 +459,8 @@ awk '
       useColor[k] = objColor[n]; useWide[k] = objWide[n]; useTall[k] = objTall[n]
       for (e in edges) useEdge[k, e] = objEdge[n, e]
     }
+    if (objType[n] ~ /^(Text|Label)$/ && objText[n] == "worked out" && !objFormat[n])
+      report(FILENAME, objLine[n], "plaintext", "a Text whose words are worked out is drawn as rich text when they look like it, which fetches an <img> from anywhere: set textFormat: Text.PlainText")
     if (objType[n] == "Process" && objDestroys[n] && !objRunning[n])
       report(FILENAME, objLine[n], "process", "a Process that goes once it has exited stays for good when it cannot start, which only stops it running: end it in onRunningChanged too")
     if (n == 1) {
@@ -503,8 +513,13 @@ awk '
     ownPiece(n, piece)
   }
 
-  function ownPiece(n, piece) {
+  function ownPiece(n, piece,   value) {
     ownProperty(n, piece)
+    if (match(piece, /^[[:space:]]*text[[:space:]]*:[[:space:]]*/)) {
+      value = substr(piece, RSTART + RLENGTH); sub(/[[:space:]]*$/, "", value)
+      objText[n] = value ~ /^("([^"\\]|\\.)*"|\047([^\047\\]|\\.)*\047)$/ ? "one string" : "worked out"
+    }
+    if (piece ~ /^[[:space:]]*textFormat[[:space:]]*:/) objFormat[n] = 1
     if (piece ~ /^[[:space:]]*onRunningChanged[[:space:]]*:/) objRunning[n] = 1
   }
 
@@ -605,7 +620,7 @@ awk '
         n = ++objs
         objType[n] = type; objLine[n] = FNR; objDepth[n] = at + 1 + deeper++; objColor[n] = ""
         objWide[n] = 0; objTall[n] = 0; objSet[n] = 0; objAnchors[n] = 0
-        objDestroys[n] = 0; objRunning[n] = 0
+        objDestroys[n] = 0; objRunning[n] = 0; objText[n] = ""; objFormat[n] = 0
         for (e in edges) objEdge[n, e] = 0
       }
       ownLine(n, rest)

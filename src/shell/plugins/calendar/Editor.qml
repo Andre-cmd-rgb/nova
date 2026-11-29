@@ -251,6 +251,7 @@ Sheet {
   }
 
   component Weekday: Text {
+    textFormat: Text.PlainText
     property string date: ""
     readonly property real day: Model.parseDate(date)
     anchors.verticalCenter: parent ? parent.verticalCenter : undefined
@@ -265,6 +266,7 @@ Sheet {
     height: Math.max(heading.implicitHeight, kindChoice.implicitHeight)
 
     Text {
+      textFormat: Text.PlainText
       id: heading
       anchors.verticalCenter: parent.verticalCenter
       text: (editor.isNew ? "New " : "") + (editor.isEvent ? "Event" : "Task")
@@ -486,6 +488,7 @@ Sheet {
   }
 
   Text {
+    textFormat: Text.PlainText
     visible: editor.error !== ""
     width: parent.width
     text: editor.error

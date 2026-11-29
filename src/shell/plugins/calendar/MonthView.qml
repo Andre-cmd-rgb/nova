@@ -29,6 +29,7 @@ Item {
       model: view.weeks.length ? view.weeks[0] : []
 
       Text {
+        textFormat: Text.PlainText
         required property var modelData
         width: view.cellWidth
         height: header.height
@@ -98,6 +99,7 @@ Item {
           color: cell.isToday ? Commons.Color.accent : (numberHover.hovered ? Style.hoverFill : "transparent")
 
           Text {
+            textFormat: Text.PlainText
             id: dayNumber
             anchors.centerIn: parent
             text: new Date(cell.day).getDate() === 1 ? Qt.formatDate(new Date(cell.day), "d MMM") : new Date(cell.day).getDate()
@@ -128,6 +130,7 @@ Item {
             }
           }
           Text {
+            textFormat: Text.PlainText
             visible: cell.list.length > cell.shown
             height: view.chipHeight
             leftPadding: Style.space(4)
