@@ -1,6 +1,6 @@
 # Nova's Hyprland patches, offered to Hyprland
 
-Each patch here as a pull request to hyprwm/Hyprland, for Andre to read, change and post himself: `xwayland-scale.patch` first, then `release-bind.patch` ([below](#release-binds-whose-modifier-is-let-go-first)), `xwayland-emulated-modes.patch` ([below](#x11-games-fullscreen-at-the-resolution-they-set)) `xwayland-relative-motion.patch` ([below](#a-pointer-motion-no-mouse-made-comes-with-a-zero-relative-motion)) `groupbar-gradient-column.patch` ([below](#group-bar-gradients-from-textures-one-pixel-wide)) and `stencil-without-depth.patch` ([below](#a-stencil-texture-without-a-depth-buffer)), `opaque-region-surface-size.patch` ([below](#a-window-is-opaque-when-its-opaque-region-covers-the-surface)), `scanout-format.patch` ([below](#direct-scanout-keeps-the-format-hyprland-draws-in)), `draw-straight.patch` ([below](#a-frame-without-effects-drawn-straight-into-the-displays-buffer)), and `fadeout-blur-like-window.patch` ([below](#a-closing-windows-blur-as-the-open-windows)). Nothing here has been posted. `close-snapshot-before-unmap.patch` is not offered: it is Hyprland's own change, the snapshot part of cdf50901 on main ("output: hold closing tiles until replacement geometry is ready", 2026-11-10), carried until a release has it.
+Each patch here as a pull request to hyprwm/Hyprland, for Andre to read, change and post himself: `xwayland-scale.patch` first, then `release-bind.patch` ([below](#release-binds-whose-modifier-is-let-go-first)), `xwayland-emulated-modes.patch` ([below](#x11-games-fullscreen-at-the-resolution-they-set)) `xwayland-relative-motion.patch` ([below](#a-pointer-motion-no-mouse-made-comes-with-a-zero-relative-motion)) `groupbar-gradient-column.patch` ([below](#group-bar-gradients-from-textures-one-pixel-wide)) and `stencil-without-depth.patch` ([below](#a-stencil-texture-without-a-depth-buffer)), `opaque-region-surface-size.patch` ([below](#a-window-is-opaque-when-its-opaque-region-covers-the-surface)), `scanout-format.patch` ([below](#direct-scanout-keeps-the-format-hyprland-draws-in)), `draw-straight.patch` ([below](#a-frame-without-effects-drawn-straight-into-the-displays-buffer)), `fadeout-blur-like-window.patch` ([below](#a-closing-windows-blur-as-strong-as-its-fade)) and `fadeout-fullscreen-place.patch` ([below](#a-window-closing-from-fullscreen-fades-from-its-own-place)). Nothing here has been posted. `close-snapshot-before-unmap.patch` is not offered: it is Hyprland's own change, the snapshot part of cdf50901 on main ("output: hold closing tiles until replacement geometry is ready", 2026-11-10), carried until a release has it.
 
 ## Before posting
 
@@ -308,29 +308,44 @@ The output buffer holds a frame from two or three frames ago where the work buff
 
 `render:draw_straight` | Draw a frame that needs no effect (blur, screen shader, zoom, capture, mirror, colour conversion) straight into the monitor's buffer instead of copying it there from a work buffer. Saves a copy of the damaged area each frame. | bool | true
 
-# A closing window's blur as the open window's
+# A closing window's blur as strong as its fade
 
-`fadeout-blur-like-window.patch`, a pull request of its own. The AI policy and the rebase on main above apply to it too. On main, `create()` reads `decoration:blur:xray` as `Config::BOOL` (7d2c7921), and `effects()` already gives the blur's corners the monitor's scale (9faf58e5, "window: carry corner radii through presentation"): there the corner part is only the snapshot's scale and the one pixel less. Nova applies it after `close-snapshot-before-unmap.patch`, which main has: without that, a terminal's close holds no contents to fade with its blur.
+`fadeout-blur-like-window.patch`, a pull request of its own. The AI policy and the rebase on main above apply to it too. On main, the blur's corners are a radius for each corner (`Math::SCornerRadii`, 9faf58e5, "window: carry corner radii through presentation"), scaled by the monitor: the corner part has to be made again there, each radius as `renderWindow()` has it, one less and scaled with the snapshot. Nova applies it after `close-snapshot-before-unmap.patch`, which main has: without that, a terminal's close holds no contents to fade with its blur.
 
 ## Title
 
-fadeout: draw a closing window's blur as the open window drew it
+fadeout: draw a closing window's blur as strong as its fade
 
 ## Description
 
-While a window is open, its blur comes from `IHyprRenderer::shouldUseNewBlurOptimizations()`: with `decoration:blur:new_optimizations`, a tiled window outside a special workspace shows the precomputed blur of what is under every window, not a blur of the windows beside it. Its fade-out took the `xray` rule or `decoration:blur:xray` alone, so on its first frame a closing tile's blur turned into a live one of whatever was under it, the neighbour growing into its place among it: the neighbour's moving edge showed smeared through the closing window for the whole fade. `CWindowFadeout::create()` now makes the open window's decision, the rule first.
-
 An opening window's blur is drawn as strong as its fade (`IElementRenderer::drawSurface()` passes the fade alpha as `blurA`, and `decoration:blur:ignore_opacity`, on by default, keeps the window's own opacity out of it), but a closing one's was the square root of it (`CWindowFadeout::effects()`): at a fade of a quarter, half a blur under a quarter of the window. The blur outlasted the window's contents and border, and at the end of every close a blurred box stood where the window had been. It is now the fade alpha, so a window closes as it opened, its contents, border and blur together.
 
-The blur's corners were the window's rounding in logical pixels on a box in the monitor's: at a scale of 1.6, 8 pixels where the window's corners are 12. They are now the window's rounding in the monitor's pixels, one less as `drawSurface()` draws the surface's, and scaled with the snapshot as it shrinks.
+The blur's corners were the window's rounding in logical pixels on a box in the monitor's: at a scale of 1.6, 8 pixels where the window's are 11. They are now the window's as `IHyprRenderer::renderWindow()` has them, its rounding in the monitor's pixels, truncated, one less as `drawSurface()` draws the surface's, and scaled with the snapshot as it shrinks.
+
+The blur stays a live one of what is under the closing window. A tile closing beside another shows that neighbour, growing into its place, blurred through it, as any see-through window shows what is behind it. The precomputed blur the tile showed while open (`decoration:blur:new_optimizations`) is of what is under every window: over the neighbour, it puts the wallpaper through an opaque window: in Nova's `tools/close-check` below, 73 of 255 of a green wallpaper's green through an opaque blue window at a fade of 0.48, where a blur of the wallpaper as strong as the fade predicts 73.
 
 ### Tests
 
-In a nested Hyprland (a headless labwc's 1280x720 output at scale 1.6, Mesa's iris on Intel Tiger Lake), every frame recorded from labwc with wlr-screencopy (`copy_with_damage`, 60 a second), a see-through terminal (foot, `alpha=0.85`, `blur=yes`) closed alone, beside another and floating, and an opaque one, all on v0.57.2 with cdf50901's snapshot backported:
+In a nested Hyprland (a headless labwc's 1280x720 output at scale 1.6, Mesa's iris on Intel Tiger Lake), every frame recorded from labwc with wlr-screencopy (`copy_with_damage`, 60 a second), a see-through terminal (foot, `alpha=0.85`, `blur=yes`) closed alone, beside another and floating, and an opaque one, all on v0.57.2 with cdf50901's snapshot backported: without the patch, a blurred box at the square root of the fade stays after the contents and border have faded; with it, the blur goes with them.
 
-| | without | with the patch |
-|---|---|---|
-| a tile closing beside another | its blur turns, on the first frame, into a blur of the neighbour moving into its place: the neighbour's edge smeared through it until the fade ends | the precomputed blur it showed open; the neighbour grows under it unsmeared |
-| the end of every close | a blurred box, at the square root of the fade, after contents and border have faded | gone with them |
+Nova's `tools/close-check` measures it: a see-through terminal floating over a checkerboard of characters, its close slowed to two seconds, pictured halfway. Of the checkerboard behind, the blur left what a blur at 0.70 of full strength leaves, at a fade of 0.50 (the square root, 0.71); with the patch, the blur is as strong as the fade. It also closes a see-through tile beside an opaque blue one over a green wallpaper: no green may show through the blue window as the closing tile fades over it.
 
-Nova's `tools/close-check` measures the second: a see-through terminal floating over a checkerboard of characters, its close slowed to two seconds, pictured halfway. Of the checkerboard behind, the blur left what a blur at 0.70 of full strength leaves, at a fade of 0.50 (the square root, 0.71); with the patch, 0.50 at 0.50, and 0.51 at 0.51 at scale 1.5, 0.57 at 0.50 at scale 1.
+# A window closing from fullscreen fades from its own place
+
+`fadeout-fullscreen-place.patch`, a pull request of its own, after cdf50901 (which takes the close snapshot on `preUnmap`, while the window is still fullscreen). The AI policy and the rebase on main above apply to it too. On main, `CWindow::unmapWindow()` and `CWindowFadeout::create()` have changed with the window transactions of cdf50901 (the fade-out waits for the neighbours' new geometry): the patch's changes to both have to be made again there.
+
+## Title
+
+window: fade a window closing from fullscreen from its own place
+
+## Description
+
+A window's close snapshot is taken before `CWindow::unmapWindow()` takes it out of fullscreen: on `preUnmap`, for a client that unmaps by committing no buffer, as foot does. The fade-out, `CWindowFadeout::create()`, read the window's place and corners after that: it started from the window's place then (already the tile it was leaving fullscreen for, with animations off), shrank towards that tile, and drew its blur with rounded corners under a snapshot with square ones.
+
+The snapshots now keep the window's box and fullscreen mode with them, and a fade-out from fullscreen or maximized starts from that box, its path (the `windowsOut` style) moved onto it from the window's new goal, with no corners when the window was fullscreen.
+
+`unmapWindow()` takes the snapshots in one place for both ways of unmapping, before the window leaves fullscreen, and goes on with none rather than read an empty optional (`SNAPSHOTS->monitor`); `destroyWindow()` drops snapshots not yet used.
+
+### Tests
+
+In the same nested Hyprland, a see-through blue terminal beside another, made fullscreen and closed with SUPER + W, every frame recorded: without the patch, the closing picture's centre went from 639 to 527 pixels in two frames, towards the tile; with it, the picture shrinks about the monitor's centre (640, 360) until it has faded.

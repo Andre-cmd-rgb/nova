@@ -1,69 +1,47 @@
-fadeout: blur behind a closing window as behind it open, and as strong as its fade
-
-While a window is open its blur comes from IHyprRenderer::
-shouldUseNewBlurOptimizations(): with decoration:blur:new_optimizations, a
-tiled window outside a special workspace shows the precomputed blur of what
-is under every window, not a blur of the windows beside it. Its fade-out
-(CWindowFadeout) took the xray rule or decoration:blur:xray alone, so on its
-first frame a closing tile's blur turned into a live one of whatever was
-under it, the neighbour growing into its place among it: the neighbour's
-moving edge showed smeared through the closing window. The fade-out now
-makes the same decision as the open window, the rule first.
+fadeout: draw a closing window's blur as strong as its fade, with its corners
 
 An opening window's blur is drawn as strong as its fade (blurA is the fade
 alpha in IElementRenderer::drawSurface(), and decoration:blur:ignore_opacity
-keeps the window's own opacity out of it), but a closing one's was the
-square root of it: at a fade of a quarter, half a blur under a quarter of
-the window, its contents and border gone well before their blur. It is now
-the fade alpha, so a window closes as it opened, its contents, border and
-blur together.
+keeps the window's own opacity out of it), but a closing one's
+(CWindowFadeout::effects()) was the square root of it: at a fade of a
+quarter, half a blur under a quarter of the window, its contents and border
+gone well before their blur. It is now the fade alpha, so a window closes
+as it opened, its contents, border and blur together.
 
 The blur's corners were the window's rounding in logical pixels, drawn in
-the monitor's: at a scale of 1.6, 8 pixels where the window's are 12, the
-blur showing past the corners. They are the window's rounding in the
-monitor's pixels, less one as the surface's, scaled with the snapshot.
+the monitor's: at a scale of 1.6, 8 pixels where the window's are 11. They
+are now the window's as IHyprRenderer::renderWindow() has them, its
+rounding in the monitor's pixels, truncated, less one as the surface's, and
+scaled with the snapshot.
+
+A closing window's blur stays a live one of what is under it: a tile
+closing beside another shows that neighbour, growing into its place,
+blurred through it, as any see-through window shows what is behind it. The
+precomputed blur an open tile shows (decoration:blur:new_optimizations) is
+of what is under every window, and over that neighbour it would show the
+wallpaper through an opaque window.
 
 diff --git a/src/desktop/state/WindowFadeout.cpp b/src/desktop/state/WindowFadeout.cpp
-index b5e387f..e10d202 100644
+index b5e387f..3304d16 100644
 --- a/src/desktop/state/WindowFadeout.cpp
 +++ b/src/desktop/state/WindowFadeout.cpp
-@@ -50,7 +50,8 @@ static void damageWeakFadeout(WP<T> fadeout) {
- }
- 
- SP<CWindowFadeout> CWindowFadeout::create(PHLWINDOW window, SP<Render::IFramebuffer> snapshot, float sourceAlpha, SP<Render::IFramebuffer> workspaceSnapshot) {
--    static auto PBLURXRAY = CConfigValue<Config::INTEGER>("decoration:blur:xray");
-+    static auto PBLURXRAY        = CConfigValue<Config::INTEGER>("decoration:blur:xray");
-+    static auto PBLURNEWOPTIMIZE = CConfigValue<Config::INTEGER>("decoration:blur:new_optimizations");
- 
-     if (!window || (!snapshot && !workspaceSnapshot))
-         return nullptr;
-@@ -79,7 +80,10 @@ SP<CWindowFadeout> CWindowFadeout::create(PHLWINDOW window, SP<Render::IFramebuf
-     fadeout->m_rounding      = window->presentation().rounding();
-     fadeout->m_roundingPower = window->presentation().roundingPower();
-     fadeout->m_blur          = shouldBlurWindow(window);
--    fadeout->m_blurXray      = window->m_ruleApplicator->xray().valueOr(*PBLURXRAY != 0);
-+    // The blur the window had while open (IHyprRenderer::shouldUseNewBlurOptimizations): a tiled one
-+    // shows the precomputed blur of what is under every window, not a blur of the windows beside it.
-+    fadeout->m_blurXray =
-+        window->m_ruleApplicator->xray().valueOr(*PBLURXRAY != 0 || (*PBLURNEWOPTIMIZE != 0 && !window->isFloating() && !window->onSpecialWorkspace()));
- 
-     static auto PDIMAROUND = CConfigValue<Config::FLOAT>("decoration:dim_around");
-     if (*PDIMAROUND && window->m_ruleApplicator->dimAround().valueOrDefault())
-@@ -149,13 +153,18 @@ SFadeoutRenderEffects CWindowFadeout::effects() const {
+@@ -149,13 +149,20 @@ SFadeoutRenderEffects CWindowFadeout::effects() const {
      effects.dimAroundAlpha *= alpha();
  
      const auto MONITOR = m_monitor.lock();
 -    if (m_blur && MONITOR) {
 +    if (m_blur && MONITOR && m_sourceSize.x > 0 && m_sourceSize.y > 0) {
-+        // As the window drew its blur while open (IElementRenderer::drawSurface): its corners in the monitor's
-+        // pixels, here scaled with the snapshot, and as strong as the window's fade, so that the blur
-+        // fades with the window's contents and border instead of outlasting them.
-+        const double SCALE = std::min(m_realSize->value().x / m_sourceSize.x, m_realSize->value().y / m_sourceSize.y);
++        // As the window drew its blur while open (IElementRenderer::drawSurface): its corner in the monitor's
++        // pixels, as IHyprRenderer::renderWindow truncates it and less one as the surface's, scaled with the
++        // snapshot; and as strong as the window's fade, so that the blur fades with the window's contents
++        // and border instead of outlasting them.
++        const double SCALE  = std::min(m_realSize->value().x / m_sourceSize.x, m_realSize->value().y / m_sourceSize.y);
++        const int    CORNER = sc<int>(m_rounding * MONITOR->m_scale) - 1;
 +
          effects.preBlur = SFadeoutPreBlur{
              .box           = CBox{m_realPosition->value(), m_realSize->value()}.translate(-MONITOR->m_position).scale(MONITOR->m_scale).round(),
 -            .round         = m_rounding,
-+            .round         = std::max(sc<int>(std::round(m_rounding * MONITOR->m_scale * SCALE)) - 1, 0),
++            .round         = std::max(sc<int>(std::round(CORNER * SCALE)), 0),
              .roundingPower = m_roundingPower,
              .xray          = m_blurXray,
 -            .alpha         = std::sqrt(std::max(alpha(), 0.F)),
@@ -71,3 +49,16 @@ index b5e387f..e10d202 100644
          };
      }
  
+diff --git a/src/desktop/state/WindowFadeout.hpp b/src/desktop/state/WindowFadeout.hpp
+index 8ec69a3..297f5e8 100644
+--- a/src/desktop/state/WindowFadeout.hpp
++++ b/src/desktop/state/WindowFadeout.hpp
+@@ -27,7 +27,7 @@ namespace Desktop {
+ 
+         bool              m_blur          = false;
+         bool              m_blurXray      = false;
+-        int               m_rounding      = 0;
++        float             m_rounding      = 0.F;
+         float             m_roundingPower = 2.F;
+     };
+ }

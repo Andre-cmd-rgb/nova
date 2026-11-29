@@ -1,0 +1,189 @@
+window: a window closing from fullscreen fades from its own place
+
+A window's close snapshot is taken before CWindow::unmapWindow() takes it
+out of fullscreen: on preUnmap, for a client that unmaps by committing no
+buffer (close-snapshot-before-unmap.patch, cdf50901 on main). The fade-out,
+CWindowFadeout::create(), read the window's place and corners after that:
+it started from the window's place then (already the tile it was leaving
+fullscreen for, with animations off), shrank towards that tile, and drew
+its blur with rounded corners under a snapshot with square ones.
+
+The snapshots now keep the window's box and fullscreen mode with them, and
+a fade-out from fullscreen or maximized starts from that box, its path (the
+windowsOut style) moved onto it from the window's new goal, with no corners
+when the window was fullscreen.
+
+unmapWindow() takes the snapshots in one place for both ways of unmapping,
+before the window leaves fullscreen, and goes on with none rather than read
+an empty optional; destroyWindow() drops snapshots not yet used.
+
+diff --git a/src/desktop/state/WindowFadeout.cpp b/src/desktop/state/WindowFadeout.cpp
+index 3304d16..c1adbde 100644
+--- a/src/desktop/state/WindowFadeout.cpp
++++ b/src/desktop/state/WindowFadeout.cpp
+@@ -49,7 +49,8 @@ static void damageWeakFadeout(WP<T> fadeout) {
+         damageFadeoutMonitor(FADEOUT->monitor());
+ }
+ 
+-SP<CWindowFadeout> CWindowFadeout::create(PHLWINDOW window, SP<Render::IFramebuffer> snapshot, float sourceAlpha, SP<Render::IFramebuffer> workspaceSnapshot) {
++SP<CWindowFadeout> CWindowFadeout::create(PHLWINDOW window, SP<Render::IFramebuffer> snapshot, float sourceAlpha, SP<Render::IFramebuffer> workspaceSnapshot,
++                                          std::optional<SSnapshotPlace> place) {
+     static auto PBLURXRAY = CConfigValue<Config::INTEGER>("decoration:blur:xray");
+ 
+     if (!window || (!snapshot && !workspaceSnapshot))
+@@ -59,14 +60,16 @@ SP<CWindowFadeout> CWindowFadeout::create(PHLWINDOW window, SP<Render::IFramebuf
+     if (!MONITOR)
+         return nullptr;
+ 
++    const auto SOURCE = place ? place->box : CBox{window->position(Desktop::View::IGeometric::GEOMETRIC_CURRENT), window->size(Desktop::View::IGeometric::GEOMETRIC_CURRENT)};
++
+     auto fadeout                    = SP<CWindowFadeout>(new CWindowFadeout());
+     fadeout->m_monitor              = MONITOR;
+     fadeout->m_workspace            = window->m_workspace;
+     fadeout->m_framebuffer          = snapshot;
+     fadeout->m_workspaceFramebuffer = workspaceSnapshot;
+     fadeout->m_zIndex               = windowZIndex(window);
+-    fadeout->m_sourcePos            = window->position(Desktop::View::IGeometric::GEOMETRIC_CURRENT) - MONITOR->m_position;
+-    fadeout->m_sourceSize           = window->size(Desktop::View::IGeometric::GEOMETRIC_CURRENT);
++    fadeout->m_sourcePos            = SOURCE.pos() - MONITOR->m_position;
++    fadeout->m_sourceSize           = SOURCE.size();
+     fadeout->m_source               = {
+         .type          = eFadeoutSource::WINDOW,
+         .workspace     = window->m_workspace,
+@@ -76,7 +79,7 @@ SP<CWindowFadeout> CWindowFadeout::create(PHLWINDOW window, SP<Render::IFramebuf
+     const bool OVERFULLSCREEN =
+         window->isFloating() && window->shouldRenderOverFullscreen() && window->m_workspace && Fullscreen::controller()->hasFullscreen(window->m_workspace, true);
+     fadeout->m_plane         = !window->isFloating() ? FADEOUT_PLANE_WINDOW_TILED : (OVERFULLSCREEN ? FADEOUT_PLANE_WINDOW_OVER_FULLSCREEN : FADEOUT_PLANE_WINDOW_FLOATING);
+-    fadeout->m_rounding      = window->presentation().rounding();
++    fadeout->m_rounding      = place && place->square ? 0.F : window->presentation().rounding();
+     fadeout->m_roundingPower = window->presentation().roundingPower();
+     fadeout->m_blur          = shouldBlurWindow(window);
+     fadeout->m_blurXray      = window->m_ruleApplicator->xray().valueOr(*PBLURXRAY != 0);
+@@ -85,7 +88,18 @@ SP<CWindowFadeout> CWindowFadeout::create(PHLWINDOW window, SP<Render::IFramebuf
+     if (*PDIMAROUND && window->m_ruleApplicator->dimAround().valueOrDefault())
+         fadeout->m_effects.dimAroundAlpha = *PDIMAROUND;
+ 
+-    const auto ANIMCTX = window->presentation().animateOut();
++    auto ANIMCTX = window->presentation().animateOut();
++    if (place) {
++        // The close from the snapshot's box, and its path moved there from the window's new goal.
++        const auto GOAL = CBox{window->position(Desktop::View::IGeometric::GEOMETRIC_GOAL), window->size(Desktop::View::IGeometric::GEOMETRIC_GOAL)};
++        if (GOAL.w > 0 && GOAL.h > 0) {
++            const auto RATIO = SOURCE.size() / GOAL.size();
++            ANIMCTX.pos.to   = SOURCE.pos() + (ANIMCTX.pos.to - GOAL.pos()) * RATIO;
++            ANIMCTX.size.to  = ANIMCTX.size.to * RATIO;
++        }
++        ANIMCTX.pos.from  = SOURCE.pos();
++        ANIMCTX.size.from = SOURCE.size();
++    }
+ 
+     Animation::mgr()->createAnimation(ANIMCTX.pos.from, fadeout->m_realPosition, Config::animationTree()->getAnimationPropertyConfig("windowsOut"), AVARDAMAGE_NONE);
+     Animation::mgr()->createAnimation(ANIMCTX.size.from, fadeout->m_realSize, Config::animationTree()->getAnimationPropertyConfig("windowsOut"), AVARDAMAGE_NONE);
+diff --git a/src/desktop/state/WindowFadeout.hpp b/src/desktop/state/WindowFadeout.hpp
+index 297f5e8..3c4f6b5 100644
+--- a/src/desktop/state/WindowFadeout.hpp
++++ b/src/desktop/state/WindowFadeout.hpp
+@@ -5,7 +5,15 @@
+ namespace Desktop {
+     class CWindowFadeout final : public IFadeout {
+       public:
+-        static SP<CWindowFadeout>     create(PHLWINDOW window, SP<Render::IFramebuffer> snapshot, float sourceAlpha, SP<Render::IFramebuffer> workspaceSnapshot = nullptr);
++        // Where the window was in its snapshot, when it has moved since: a window leaves
++        // fullscreen on its way out, after its snapshot is taken.
++        struct SSnapshotPlace {
++            CBox box;
++            bool square = false;
++        };
++
++        static SP<CWindowFadeout>     create(PHLWINDOW window, SP<Render::IFramebuffer> snapshot, float sourceAlpha, SP<Render::IFramebuffer> workspaceSnapshot = nullptr,
++                                             std::optional<SSnapshotPlace> place = std::nullopt);
+ 
+         virtual PHLMONITORREF         monitor() const override;
+         virtual eFadeoutPlane         plane() const override;
+diff --git a/src/desktop/view/window/Window.cpp b/src/desktop/view/window/Window.cpp
+index 68f2bc4..10bd2c3 100644
+--- a/src/desktop/view/window/Window.cpp
++++ b/src/desktop/view/window/Window.cpp
+@@ -1618,9 +1618,13 @@ void CWindow::captureCloseSnapshots() {
+         return;
+ 
+     const bool ANIMATED = !m_ruleApplicator->noAnim().valueOrDefault();
++    const auto FSMODE   = Fullscreen::controller()->getFullscreenModes(m_self.lock()).internal;
+     m_closeSnapshots    = SCloseSnapshots{
+-        .monitor   = ANIMATED && g_pHyprRenderer->shouldRenderWindow(m_self.lock()) ? g_pHyprRenderer->makeSnapshotFB(m_self.lock()) : nullptr,
+-        .workspace = ANIMATED ? g_pHyprRenderer->makeSnapshotFB(m_self.lock(), Render::eSceneMode::WORKSPACE_WINDOWS) : nullptr,
++        .monitor    = ANIMATED && g_pHyprRenderer->shouldRenderWindow(m_self.lock()) ? g_pHyprRenderer->makeSnapshotFB(m_self.lock()) : nullptr,
++        .workspace  = ANIMATED ? g_pHyprRenderer->makeSnapshotFB(m_self.lock(), Render::eSceneMode::WORKSPACE_WINDOWS) : nullptr,
++        .box        = {position(Desktop::View::IGeometric::GEOMETRIC_CURRENT), size(Desktop::View::IGeometric::GEOMETRIC_CURRENT)},
++        .fullscreen = FSMODE != Fullscreen::FSMODE_NONE,
++        .square     = FSMODE == Fullscreen::FSMODE_FULLSCREEN,
+     };
+ }
+ 
+@@ -1650,6 +1654,12 @@ void CWindow::unmapWindow() {
+         Desktop::floatState()->remember(m_self.lock(), m_realSize->value());
+     }
+ 
++    // A window unmapped by a commit of no buffer was captured before that
++    // commit replaced its image (preUnmap); one unmapped by destroying its
++    // role still has it here. Either way, before it leaves fullscreen.
++    captureCloseSnapshots();
++    const auto SNAPSHOTS = std::exchange(m_closeSnapshots, std::nullopt).value_or(SCloseSnapshots{});
++
+     const auto SWALLOW_UNMAP_RESULT    = m_swallowing->onUnmap(IS_CURRENT_WINDOW_FS ? std::optional(CURRENT_WINDOW_FS_MODES.internal) : std::nullopt, CURRENT_FS_LAYOUT_HANDLED);
+     const auto RESTORED_SWALLOW_WINDOW = SWALLOW_UNMAP_RESULT.restoredWindow;
+ 
+@@ -1660,12 +1670,6 @@ void CWindow::unmapWindow() {
+             Fullscreen::controller()->setFullscreenMode(m_self.lock(), Fullscreen::FSMODE_NONE, Fullscreen::FSMODE_NONE);
+     }
+ 
+-    // A window unmapped by a commit of no buffer was captured before that
+-    // commit replaced its image (preUnmap); one unmapped by destroying its
+-    // role still has it here.
+-    captureCloseSnapshots();
+-    const auto SNAPSHOTS = std::exchange(m_closeSnapshots, std::nullopt);
+-
+     bool       wasLastWindow = WAS_FOCUSED;
+     PHLWINDOW  nextInGroup   = RESTORED_SWALLOW_WINDOW ? RESTORED_SWALLOW_WINDOW : [this] -> PHLWINDOW {
+         if (!m_grouping->group())
+@@ -1765,7 +1769,11 @@ void CWindow::unmapWindow() {
+     m_realSize->setConfig(Config::animationTree()->getAnimationPropertyConfig("windowsOut"));
+     m_presentation->alpha(WINDOW_ALPHA_FADE)->setConfig(Config::animationTree()->getAnimationPropertyConfig("fadeOut"));
+ 
+-    Desktop::fadingOutState()->add(CWindowFadeout::create(m_self.lock(), SNAPSHOTS->monitor, FADEOUTALPHA, SNAPSHOTS->workspace));
++    std::optional<CWindowFadeout::SSnapshotPlace> snapshotPlace;
++    if (SNAPSHOTS.fullscreen)
++        snapshotPlace = CWindowFadeout::SSnapshotPlace{.box = SNAPSHOTS.box, .square = SNAPSHOTS.square};
++
++    Desktop::fadingOutState()->add(CWindowFadeout::create(m_self.lock(), SNAPSHOTS.monitor, FADEOUTALPHA, SNAPSHOTS.workspace, snapshotPlace));
+ 
+     // recheck idle inhibitors
+     g_pInputManager->recheckIdleInhibitorStatus();
+@@ -1851,6 +1859,7 @@ void CWindow::destroyWindow() {
+     wlSurface()->unassign();
+ 
+     m_backendListeners = {};
++    m_closeSnapshots.reset();
+ 
+     g_layoutManager->removeTarget(m_target);
+ 
+diff --git a/src/desktop/view/window/Window.hpp b/src/desktop/view/window/Window.hpp
+index 391d6a9..71cdacc 100644
+--- a/src/desktop/view/window/Window.hpp
++++ b/src/desktop/view/window/Window.hpp
+@@ -290,10 +290,14 @@ namespace Desktop::View {
+         std::string m_lastWorkspaceAddress;
+         bool        m_lastWorkspaceSpecial = false;
+ 
+-        // The window's last image, for its close animation.
++        // The window's last image, for its close animation, and where it was in
++        // it: a window leaves fullscreen on its way out, after its image is taken.
+         struct SCloseSnapshots {
+             SP<Render::IFramebuffer> monitor;
+             SP<Render::IFramebuffer> workspace;
++            CBox                     box;
++            bool                     fullscreen = false; // fullscreen or maximized
++            bool                     square     = false; // fullscreen: no corners
+         };
+         std::optional<SCloseSnapshots> m_closeSnapshots;
+ 

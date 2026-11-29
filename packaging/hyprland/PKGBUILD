@@ -1,7 +1,7 @@
 # Maintainer: Andre-cmd-rgb <https://github.com/Andre-cmd-rgb/nova>
 # Arch's packaging: Caleb Maclennan, ThatOneCalculator, Brenno Lemos, Gabriel Fox
 #
-# hyprland: Arch's Hyprland with eleven patches.
+# hyprland: Arch's Hyprland with twelve patches.
 # - xwayland-scale.patch adds the option xwayland:scale. X11 windows are then
 #   drawn at one scale on every display, 1:1 on a display of that scale and
 #   shrunk to the size of one of a lower scale, as GNOME and KDE draw them.
@@ -59,12 +59,15 @@
 #   unmaps that way, and its close was a border shrinking around nothing
 #   (and a blur). It is the part of Hyprland's own cdf50901, after 0.57.2,
 #   that does this.
-# - fadeout-blur-like-window.patch draws a closing window's blur as it was
-#   while the window was open: for a tile, the blur of what is under every
-#   window, not one of its neighbour moving into its place, and as strong as
-#   the window's fade, not its square root, so that the blur fades with the
-#   window instead of outlasting it.
-# The ten of Nova's own are offered to Hyprland (UPSTREAM.md); once a
+# - fadeout-blur-like-window.patch draws a closing window's blur as strong as
+#   the window's fade, as an opening one's, not its square root, so that the
+#   blur fades with the window instead of outlasting it; and with the
+#   window's own corners at a scale above 1.
+# - fadeout-fullscreen-place.patch fades a window closing from fullscreen
+#   from its own place, with square corners: its picture is taken while it
+#   is still fullscreen, and its close shrank towards the tile it left
+#   fullscreen for.
+# The eleven of Nova's own are offered to Hyprland (UPSTREAM.md); once a
 # Hyprland release has them all, this package goes and Arch's comes back.
 # Upstream: https://github.com/hyprwm/Hyprland, BSD-3-Clause.
 #
@@ -79,8 +82,8 @@
 # xwayland-emulated-modes.patch and xwayland-relative-motion.patch, 1.4
 # groupbar-gradient-column.patch and stencil-without-depth.patch, 1.5
 # opaque-region-surface-size.patch, 1.6 scanout-format.patch, 1.7
-# draw-straight.patch, and 1.8 close-snapshot-before-unmap.patch and
-# fadeout-blur-like-window.patch. pacman
+# draw-straight.patch, and 1.8 close-snapshot-before-unmap.patch,
+# fadeout-blur-like-window.patch and fadeout-fullscreen-place.patch. pacman
 # takes a package from the first repository that has it, and [nova] comes
 # first in pacman.conf, so this is the one installed; being newer than Arch's
 # build of the same pkgrel, it replaces Arch's on a system that had it, as an
@@ -167,7 +170,8 @@ source=("$_archive.tar.gz::$url/releases/download/v$pkgver/source-v$pkgver.tar.g
         scanout-format.patch
         draw-straight.patch
         close-snapshot-before-unmap.patch
-        fadeout-blur-like-window.patch)
+        fadeout-blur-like-window.patch
+        fadeout-fullscreen-place.patch)
 sha256sums=('34dbec0738ab88c8228caf89385662688ab1601ea58fbe5c60a6b6ab383db46d'
             '43cad455964609aece7a5066cf4a66ecbfba8ab06a66ec314f525fb2c4ff218d'
             '0c8a64a127c9684420bcabd780d2e251df6836290a51516f67cbe64253539e63'
@@ -179,7 +183,8 @@ sha256sums=('34dbec0738ab88c8228caf89385662688ab1601ea58fbe5c60a6b6ab383db46d'
             '34adaabf32a32125ede2637849ade3d31b82272754713a12ff83e7ea36c0ebf1'
             'bc7d3581883ce13ed54228a26e4f084d467bdf99039f388be3f1e6027fca3450'
             '6e59ef12f3c9fbf0bd75031a213b8bd5b6bc719561586611a02c4dc20db78316'
-            'd5afc5219d833d78044015ab0521dcf87d2f721cc1401b900cebc9d67e83f68e')
+            '5f8941bcfc889e024956f4de04f50fe379bb571e16f7c2f295e8105a0bf90399'
+            'e5222b45599f72f975c6641a840db3d692574c4307c93b7ca41ddd5ba1fe7626')
 
 prepare() {
   ln -sf hyprland-source "$_archive"
@@ -197,6 +202,7 @@ prepare() {
   patch -Np1 -i "$srcdir/draw-straight.patch"
   patch -Np1 -i "$srcdir/close-snapshot-before-unmap.patch"
   patch -Np1 -i "$srcdir/fadeout-blur-like-window.patch"
+  patch -Np1 -i "$srcdir/fadeout-fullscreen-place.patch"
 }
 
 build() {
