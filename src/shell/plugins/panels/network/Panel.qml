@@ -7,6 +7,7 @@ import qs.Ui as Ui
 import qs.Commons
 import qs.Commons as Commons
 import "Model.js" as Model
+import "../../../Commons/Wifi.js" as Wifi
 
 // The network on the bar: its icon is the link the computer is on, Wi-Fi
 // with its bars, a cable, or none. A click opens the panel: Wi-Fi's switch,
@@ -17,7 +18,8 @@ import "Model.js" as Model
 //
 // NetworkManager is read, and Wi-Fi acted on, through Quickshell.Networking.
 // The keys and the pointer move one cursor, from the Wi-Fi switch at the top
-// down to the networks and Settings.
+// down to the networks and Settings. The networks' rows, and what they say,
+// are Commons/Wifi.js's, which Settings' Wi-Fi page reads too.
 //
 // Ui.Panel rather than Panel: qmllint cannot see qs.Ui, takes a bare Panel
 // for this file, and then finds the file inside itself, through its
@@ -47,7 +49,7 @@ Ui.Panel {
   readonly property var joined: inRange.find(function(n) { return n && n.connected }) || null
   // A cable that is up wins over Wi-Fi: the default route takes it.
   readonly property string medium: wired && wired.connected ? "ethernet" : joined ? "wifi" : "disconnected"
-  readonly property string glyph: Model.linkGlyph(medium, joined ? Model.signalOf(joined) : -1)
+  readonly property string glyph: Model.linkGlyph(medium, joined ? Wifi.signalOf(joined) : -1)
   readonly property bool portal: Networking.connectivity === NetworkConnectivity.Portal
   // A switch only for a radio there is: on a wired machine it would read
   // "off" beside a live link.
@@ -72,18 +74,15 @@ Ui.Panel {
 
   // ---- the networks in range -----------------------------------------------
 
-  // As plain rows, never the networks themselves (Model.networkRow says why).
+  // As plain rows, never the networks themselves (Wifi.networkRow says why).
   property var rows: []
   property bool scanning: false
 
   onRowsChanged: cursor.keepRow()
 
   function syncRows() {
-    var next = inRange.filter(function(n) { return !!n }).map(function(n) {
-      network.settle(n)
-      return Model.networkRow(n)
-    })
-    rows = Model.sortRows(next)
+    inRange.forEach(function(n) { network.settle(n) })
+    rows = Wifi.rows(inRange)
   }
 
   function rowAt(ssid) {
@@ -91,7 +90,7 @@ Ui.Panel {
   }
 
   function locked(security) {
-    return Model.asksForSecret(security, WifiSecurityType.Open, WifiSecurityType.Owe)
+    return Wifi.asksForSecret(security, WifiSecurityType.Open, WifiSecurityType.Owe)
   }
 
   // ConnectionFailReason's values by name, for the model.
@@ -116,9 +115,6 @@ Ui.Panel {
     doing = { ssid: target.name || "", verb: verb }
     failure = null
     run(target)
-    // NetworkManager gives up on a wrong saved passphrase after 25 s, and
-    // that failure has to find the action still running: the wait for an
-    // answer that never comes is longer.
     patience.restart()
   }
 
@@ -126,10 +122,7 @@ Ui.Panel {
   function settle(n) {
     if (!n || !busy || doing.ssid !== (n.name || "")) return
     var verb = doing.verb
-    var there = verb === "connect" ? n.connected
-      : verb === "disconnect" ? !n.connected && !n.stateChanging
-      : !n.known && !n.stateChanging
-    if (!there) return
+    if (!Wifi.arrived(verb, n)) return
     patience.stop()
     if (verb === "connect") ask.ssid = ""
     failure = null
@@ -140,7 +133,7 @@ Ui.Panel {
   function fail(n, reason) {
     if (!n || !busy || doing.ssid !== (n.name || "")) return
     patience.stop()
-    failure = { ssid: doing.ssid, why: Model.failureText(reason, locked(n.security), reasons) }
+    failure = { ssid: doing.ssid, why: Wifi.failureText(reason, locked(n.security), reasons) }
     doing = null
     refresh()
   }
@@ -410,10 +403,10 @@ Ui.Panel {
   // A network that never answers: its row says the action timed out.
   Timer {
     id: patience
-    interval: 30000
+    interval: Wifi.PATIENCE
     onTriggered: {
       if (!network.busy) return
-      network.failure = { ssid: network.doing.ssid, why: Model.TIMED_OUT[network.doing.verb] }
+      network.failure = { ssid: network.doing.ssid, why: Wifi.TIMED_OUT[network.doing.verb] }
       network.doing = null
       network.refresh()
     }
@@ -592,7 +585,7 @@ Ui.Panel {
   // right a lock for one that takes a secret, or a cross to forget a known
   // one (on one with a lock, for the pointer or the cursor only). A click
   // leaves it, joins it, or opens a passphrase under it. <row> is a row of
-  // Model.networkRow.
+  // Wifi.networkRow.
   component NetworkItem: CursorSurface {
     id: item
     required property var row
@@ -613,7 +606,7 @@ Ui.Panel {
 
     readonly property string activity: {
       if (!row || asking) return ""
-      if (job) return Model.UNDERWAY[job.verb]
+      if (job) return Wifi.UNDERWAY[job.verb]
       if (fault) return fault.why
       if (!row.connected) return ""
       return Networking.connectivity === NetworkConnectivity.Portal ? "Sign in required" : "Connected"
@@ -642,7 +635,7 @@ Ui.Panel {
       function onConnectionFailed(reason) {
         var ours = !!network.doing && network.doing.verb === "connect" && network.doing.ssid === item.ssid
         network.fail(network.named(item.ssid), reason)
-        if (ours && Model.asksAgain(reason, item.locked, network.reasons)) ask.open(item.ssid)
+        if (ours && Wifi.asksAgain(reason, item.locked, network.reasons)) ask.open(item.ssid)
       }
       function onConnectedChanged() { item.settle() }
       function onKnownChanged() { item.settle() }
@@ -681,7 +674,7 @@ Ui.Panel {
       Words {
         id: bars
         anchors { left: parent.left; verticalCenter: parent.verticalCenter }
-        text: item.row ? Model.signalGlyph(item.row.signal) : ""
+        text: item.row ? Wifi.signalGlyph(item.row.signal) : ""
         color: item.tone
         font.pixelSize: Style.font.title
       }

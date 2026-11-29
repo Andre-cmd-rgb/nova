@@ -45,3 +45,13 @@ holders() {
   teardown_scratch
   [ "$output" = "plugins/a/View.qml" ]
 }
+
+@test "a Wi-Fi network's bars, and what its row says, are Commons/Wifi.js's alone" {
+  # The bars' glyphs (the bar's own glyph for no Wi-Fi is not one), and the
+  # words only a failed or slow join is told in: the bar's Wi-Fi menu and
+  # Settings' Wi-Fi page each had theirs, and the same network read two bars
+  # in one and three in the other.
+  run holders '󰤯|󰤟|󰤢|󰤥|󰤨|Passphrase required|Timed out connecting' Commons/Wifi.js
+  [ "$status" -eq 0 ]
+  [ "$output" = "" ]
+}

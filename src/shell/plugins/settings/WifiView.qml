@@ -4,12 +4,14 @@ import Quickshell.Networking
 import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
+import "../../Commons/Wifi.js" as Wifi
 
 // Wi-Fi's page in Settings: the radio, the network it is on, the others in
 // reach, and below them the connection's addresses, its band and the DNS
 // (WifiLinkView). The bar's Wi-Fi menu stays the quick way in, and joins the
 // enterprise (802.1X) networks this page leaves to it: those ask for an
-// identity too.
+// identity too. The two list the same networks, in the same order, with the
+// same bars and words (Commons/Wifi.js).
 Column {
   id: root
   spacing: Style.space(22)
@@ -31,9 +33,9 @@ Column {
   readonly property var networkObjects: device && device.networks ? device.networks.values : []
   readonly property bool radioOn: Networking.wifiEnabled
 
-  // Plain snapshots, never the WifiNetwork objects themselves: NetworkManager
-  // can drop a network while a delegate still holds it, which takes Quickshell
-  // down. Actions look the network up again by name.
+  // Plain snapshots, never the WifiNetwork objects themselves
+  // (Wifi.networkRow says why), with whether each takes a password and is an
+  // enterprise one. Actions look the network up again by name.
   property var rows: []
   property string rowsText: ""
   readonly property var current: rows.length > 0 && rows[0].connected ? rows[0] : null
@@ -77,27 +79,24 @@ Column {
   }
 
   function needsPassword(security) {
-    return security !== WifiSecurityType.Open && security !== WifiSecurityType.Owe
+    return Wifi.asksForSecret(security, WifiSecurityType.Open, WifiSecurityType.Owe)
   }
 
+  // ConnectionFailReason's values by name, for Wifi.js.
+  readonly property var reasons: ({
+    NoSecrets: ConnectionFailReason.NoSecrets,
+    WifiAuthTimeout: ConnectionFailReason.WifiAuthTimeout,
+    WifiNetworkLost: ConnectionFailReason.WifiNetworkLost,
+    WifiClientDisconnected: ConnectionFailReason.WifiClientDisconnected,
+    WifiClientFailed: ConnectionFailReason.WifiClientFailed
+  })
+
   function sync() {
-    var list = []
-    for (var i = 0; i < networkObjects.length; i++) {
-      var n = networkObjects[i]
-      if (!n || !n.name) continue
-      list.push({
-        ssid: n.name,
-        connected: !!n.connected,
-        known: !!n.known,
-        signal: Math.round((n.signalStrength || 0) * 100),
-        secured: needsPassword(n.security),
-        enterprise: n.security === WifiSecurityType.Wpa2Eap || n.security === WifiSecurityType.WpaEap
+    var list = Wifi.rows(networkObjects).map(function (row) {
+      return Object.assign(row, {
+        secured: needsPassword(row.security),
+        enterprise: row.security === WifiSecurityType.Wpa2Eap || row.security === WifiSecurityType.WpaEap
       })
-    }
-    list.sort(function (a, b) {
-      if (a.connected !== b.connected) return a.connected ? -1 : 1
-      if (a.known !== b.known) return a.known ? -1 : 1
-      return b.signal - a.signal
     })
     var text = JSON.stringify(list)
     if (text !== rowsText) {
@@ -105,12 +104,7 @@ Column {
       rows = list
     }
 
-    if (busyKind === "") return
-    var network = networkFor(busySsid)
-    if (!network) finish("")
-    else if (busyKind === "connect" && network.connected) finish("")
-    else if (busyKind === "disconnect" && !network.connected && !network.stateChanging) finish("")
-    else if (busyKind === "forget" && !network.known && !network.stateChanging) finish("")
+    if (busyKind !== "" && Wifi.arrived(busyKind, networkFor(busySsid))) finish("")
   }
 
   function start(kind, ssid, action) {
@@ -152,13 +146,6 @@ Column {
     start("connect", ssid, function (n) { n.connectWithPsk(password) })
   }
 
-  function signalIcon(signal) {
-    if (signal >= 75) return "󰤨"
-    if (signal >= 50) return "󰤥"
-    if (signal >= 25) return "󰤢"
-    return "󰤟"
-  }
-
   // The radio's on/off, and a scan's results, arrive without a signal for the
   // networks already listed: a light poll keeps the rows true, and the
   // scanning on.
@@ -171,8 +158,8 @@ Column {
 
   Timer {
     id: giveUp
-    interval: 30000
-    onTriggered: root.finish("No answer from the network.")
+    interval: Wifi.PATIENCE
+    onTriggered: root.finish(Wifi.TIMED_OUT[root.busyKind] || "")
   }
 
   Connections {
@@ -180,11 +167,8 @@ Column {
     function onConnectionFailed(reason) {
       var row = root.rows.filter(function (r) { return r.ssid === root.busySsid })[0]
       var secured = !!row && row.secured
-      if (secured && (reason === ConnectionFailReason.NoSecrets || reason === ConnectionFailReason.WifiAuthTimeout)) {
-        root.askingSsid = root.busySsid
-        root.finish(reason === ConnectionFailReason.NoSecrets ? "Enter the password." : "Wrong password?")
-      } else if (reason === ConnectionFailReason.WifiNetworkLost) root.finish("Out of range.")
-      else root.finish("Could not join.")
+      if (Wifi.asksAgain(reason, secured, root.reasons)) root.askingSsid = root.busySsid
+      root.finish(Wifi.failureText(reason, secured, root.reasons))
     }
   }
 
@@ -212,7 +196,7 @@ Column {
         onVisibleChanged: if (visible) { text = ""; forceActiveFocus() }
       }
       Button {
-        text: root.busyKind === "connect" ? "Joining…" : "Join"
+        text: root.busyKind === "connect" ? Wifi.UNDERWAY.connect : "Join"
         bordered: true
         onClicked: root.joinWith(root.askingSsid, password.text)
       }
@@ -278,13 +262,9 @@ Column {
       readonly property bool busy: root.busySsid === modelData.ssid && root.busyKind !== ""
       label: modelData.ssid
       detail: {
-        if (entry.busy) {
-          if (root.busyKind === "connect") return "Joining…"
-          if (root.busyKind === "disconnect") return "Disconnecting…"
-          return "Forgetting…"
-        }
+        if (entry.busy) return Wifi.UNDERWAY[root.busyKind]
         if (root.failedSsid === entry.modelData.ssid && root.failure.length > 0) return root.failure
-        var parts = [root.signalIcon(entry.modelData.signal) + " " + entry.modelData.signal + "%"]
+        var parts = [Wifi.signalGlyph(entry.modelData.signal) + " " + entry.modelData.signal + "%"]
         parts.push(entry.modelData.enterprise ? "Enterprise" : entry.modelData.secured ? "Secured" : "Open")
         return parts.join("  ·  ")
       }
