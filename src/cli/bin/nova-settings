@@ -25,11 +25,30 @@ source nova-shell-config
 
 PAGES="wifi bluetooth mobile-data notifications sound displays keyboard dictation printers battery performance screentime appearance bar lock apps updates about"
 
+# Settings reads all of this each time it opens and after every change made
+# in it, so the JSON is made with as few jq as can make it: each is some 6 ms
+# of a processor's time. A part hands its command's text on as it is, and jq
+# makes it JSON once, here or in the jq that puts the parts together.
+#
+# A text's lines, in jq: what `jq -R . | jq -s .` makes of it, an empty line
+# kept, and no line after the last newline.
+LINES='def lines: [splits("\n")] | if .[-1] == "" then .[:-1] else . end;'
+# A command's text as JSON, an object or an array, or the fallback for any
+# other text, none or more than one value.
+# shellcheck disable=SC2016 # jq's own variables
+JSON_OR='def json_or(f): (try fromjson catch null) as $v | if ($v | type) == "object" or ($v | type) == "array" then $v else f end;'
+
 # Lines on stdin as a JSON array of strings.
-lines_json() { jq -R . | jq -sc .; }
+lines_json() { jq -Rsc "$LINES lines"; }
 
 # A command's output, or nothing if it fails or is missing.
 quiet() { "$@" 2>/dev/null || true; }
+
+# A command's output when it succeeds; nothing when it fails.
+succeeded() {
+  local out
+  out=$("$@" 2>/dev/null) && printf '%s\n' "$out"
+}
 
 # A command's JSON object or array, or the fallback when it fails or prints
 # anything else.
@@ -45,8 +64,7 @@ json_or() {
 
 themes_json() {
   quiet nova-theme list --colors |
-    jq -Rc 'split("\t") | {name: .[0], background: (.[1] // ""), foreground: (.[2] // ""), accent: (.[3] // "")}' |
-    jq -sc .
+    jq -Rsc "$LINES"' lines | map(split("\t") | {name: .[0], background: (.[1] // ""), foreground: (.[2] // ""), accent: (.[3] // "")})'
 }
 
 text_size() {
@@ -135,14 +153,16 @@ radios_json() {
 # barWidget.switchable: the others are always on the bar. One that shows only
 # while another plugin is on (barWidget.shownWith: Screen Time's) names it,
 # by id and by name.
+# All the manifests are read by one jq: a broken one, which the build
+# refuses (tools/plugin-index), leaves the list empty.
 widgets_json() {
-  find "$NOVA_PATH/shell/plugins" \( -name manifest.json -o -name '*.manifest.json' \) -print0 2>/dev/null |
-    xargs -0 -r jq -c '{id, name, kinds, barWidget}' 2>/dev/null |
-    jq -sc '(map({key: (.id // ""), value: .name}) | from_entries) as $names
+  local manifests=()
+  mapfile -d '' manifests < <(find "$NOVA_PATH/shell/plugins" \( -name manifest.json -o -name '*.manifest.json' \) -print0 2>/dev/null)
+  ((${#manifests[@]} > 0)) && jq -sc 'map(objects) | (map({key: (.id // ""), value: .name}) | from_entries) as $names
       | map(select(((.kinds // []) | index("bar-widget")) != null and .barWidget.switchable == true)
         | {id, name: (.barWidget.displayName // .name)}
           + ((.barWidget.shownWith | strings | {shownWith: ., shownWithName: ($names[.] // .)}) // {}))
-      | sort_by(.name | ascii_downcase)'
+      | sort_by(.name | ascii_downcase)' "${manifests[@]}" 2>/dev/null || echo '[]'
 }
 
 # The default apps, and the installed ones to choose from: each helper's
@@ -153,11 +173,11 @@ defaults_json() {
     --arg browser "$(quiet nova-default-browser)" \
     --arg editor "$(quiet nova-default-editor)" \
     --arg terminal "$(quiet nova-default-terminal)" \
-    --argjson browsers "$(quiet nova-default-browser --installed | lines_json)" \
-    --argjson editors "$(quiet nova-default-editor --installed | lines_json)" \
-    --argjson terminals "$(quiet nova-default-terminal --installed | lines_json)" \
-    '{browser: $browser, editor: $editor, terminal: $terminal,
-      browsers: $browsers, editors: $editors, terminals: $terminals}'
+    --arg browsers "$(quiet nova-default-browser --installed)" \
+    --arg editors "$(quiet nova-default-editor --installed)" \
+    --arg terminals "$(quiet nova-default-terminal --installed)" \
+    "$LINES"' {browser: $browser, editor: $editor, terminal: $terminal,
+      browsers: ($browsers | lines), editors: ($editors | lines), terminals: ($terminals | lines)}'
 }
 
 # How many lines a command prints; 0 when it fails.
@@ -223,10 +243,11 @@ about_json() {
 }
 
 # Each part is read at once, all of them side by side, into a file of its own:
-# the whole takes as long as the slowest part (xdg-terminal-exec, a tenth of
-# a second), not as long as all of them one after another. A part runs
-# without errexit, as a command substitution would: one that stumbles
-# halfway gives what it has, never an empty file that breaks the whole.
+# the whole takes as long as the slowest part, not as long as all of them one
+# after another. A part runs without errexit, as a command substitution
+# would: one that stumbles halfway gives what it has, never an empty file
+# that breaks the whole. The parts that are a command's JSON as it is are
+# checked in the jq that puts them together (json_or there).
 state() {
   local dir
   dir=$(mktemp -d)
@@ -240,7 +261,7 @@ state() {
       "$@"
     ) >"$dir/$name" 2>/dev/null &
   }
-  part config json_or '{}' in_effect
+  part config succeeded in_effect
   part theme quiet nova-theme current
   part themes themes_json
   part background quiet nova-theme bg current
@@ -252,9 +273,9 @@ state() {
   part battery battery_json
   part performance performance_json
   part radios radios_json
-  part bluetooth json_or null nova-bluetooth-le --json
-  part displays json_or '{"displays":[],"pending":null}' nova-monitor list --json
-  part input json_or '{}' nova-input --json
+  part bluetooth succeeded nova-bluetooth-le --json
+  part displays succeeded nova-monitor list --json
+  part input succeeded nova-input --json
   part screenTime yes_no nova-screentime enabled
   part widgets widgets_json
   part fingerprint yes_no fingerprint_reader
@@ -274,18 +295,20 @@ state() {
     --argjson battery "$(<"$dir/battery")" \
     --argjson performance "$(<"$dir/performance")" \
     --argjson radios "$(<"$dir/radios")" \
-    --argjson bluetooth "$(<"$dir/bluetooth")" \
-    --argjson displays "$(<"$dir/displays")" \
-    --argjson input "$(<"$dir/input")" \
+    --arg bluetooth "$(<"$dir/bluetooth")" \
+    --arg displays "$(<"$dir/displays")" \
+    --arg input "$(<"$dir/input")" \
     --argjson screenTime "$(<"$dir/screenTime")" \
-    --argjson config "$(<"$dir/config")" \
+    --arg config "$(<"$dir/config")" \
     --argjson widgets "$(<"$dir/widgets")" \
     --argjson fingerprint "$(<"$dir/fingerprint")" \
     --argjson defaults "$(<"$dir/defaults")" \
     --argjson about "$(<"$dir/about")" \
     --argjson candidates "$(<"$dir/candidates")" \
     --argjson firmware "$(command -v fwupdmgr >/dev/null && echo true || echo false)" \
-    '{appearance: {theme: $theme, themes: $themes, background: $background, backgrounds: $backgrounds,
+    "$JSON_OR"' ($config | json_or({})) as $config | ($bluetooth | json_or(null)) as $bluetooth
+      | ($displays | json_or({displays: [], pending: null})) as $displays | ($input | json_or({})) as $input
+      | {appearance: {theme: $theme, themes: $themes, background: $background, backgrounds: $backgrounds,
                    font: $font, fonts: $fonts, textSize: $textSize, adaptive: $adaptive},
       battery: $battery,
       performance: $performance,
