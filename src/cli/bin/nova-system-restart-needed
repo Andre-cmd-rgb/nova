@@ -1,0 +1,49 @@
+#!/bin/bash
+
+# nova:summary=Say why this computer has to restart to run what is installed, if it has to
+# nova:hidden=true
+#
+# Prints the reason, a line, and exits 0 when it has to; exits 1, printing
+# nothing, when what runs is what is installed; 2 when it cannot tell (no
+# kernel release to read). The one answer to the question: nova update says
+# it after an update ("<reason>: restart to finish the update"), and nova
+# doctor at any time.
+#
+#   The running kernel was replaced: its modules (/usr/lib/modules/<release>)
+#     are gone with the old package, so a device plugged in now may find no
+#     driver.
+#   The NVIDIA driver was updated: NVIDIA's kernel module and its libraries
+#     must be the same version, and the module loaded stays the old one until
+#     a restart, so apps on the NVIDIA card may not start. A card off the bus
+#     (the P1 on battery) has no module loaded, and nothing to say.
+#
+# NOVA_MODULES_DIR and NOVA_NVIDIA_VERSION_FILE are for the tests.
+
+set -euo pipefail
+
+# As root (nova update's half), no NOVA_ variable is read: they are test
+# seams (tests/unit/tools/installed-tree.bats).
+if ((EUID == 0)); then for seam in $(compgen -e -X '!NOVA_*'); do unset "$seam"; done; fi
+
+modules=${NOVA_MODULES_DIR:-/usr/lib/modules}
+loaded_file=${NOVA_NVIDIA_VERSION_FILE:-/sys/module/nvidia/version}
+
+running=$(uname -r 2>/dev/null) && [[ -n $running ]] || exit 2
+if [[ ! -d $modules/$running ]]; then
+  echo "The running kernel was replaced"
+  exit 0
+fi
+
+# nvidia-utils 620.73.04-1, epoch and release aside, against the module's
+# own 620.73.04.
+if [[ -r $loaded_file ]] && installed=$(pacman -Q nvidia-utils 2>/dev/null); then
+  read -r loaded <"$loaded_file" || loaded=''
+  installed=${installed#* }
+  installed=${installed#*:}
+  installed=${installed%-*}
+  if [[ $loaded != "$installed" ]]; then
+    echo "The NVIDIA driver was updated"
+    exit 0
+  fi
+fi
+exit 1

@@ -41,6 +41,10 @@ setup() {
   stub nova-hw-laptop 'exit 1'
   # As logind answers it: --supported, while this test's agent holds sleep off.
   stub nova-hibernation-available '[[ ${1:-} == --supported ]]'
+  # The restart's one answer, nova update's too, with no NVIDIA module loaded
+  # unless a test loads one.
+  cp "$REPO_ROOT/src/cli/bin/nova-system-restart-needed" "$SCRATCH/bin/"
+  export NOVA_NVIDIA_VERSION_FILE="$SCRATCH/nvidia-version"
   # As journalctl is: -g finding nothing exits 1, which under pipefail ended
   # the report once.
   stub journalctl 'for a; do [[ $a == -g || $a == --grep* ]] && exit 1; done; exit 0'
@@ -158,10 +162,31 @@ doctor() { "$REPO_ROOT/src/cli/bin/nova-doctor" "$@"; }
 }
 
 @test "a kernel updated since boot is a warning" {
+  run doctor
+  [[ $output == *"ok    the running kernel and its drivers are the installed ones (6.17.0-nova1)"* ]]
   rm -r "$NOVA_MODULES_DIR/6.17.0-nova1"
   run doctor
   [ "$status" -eq 0 ]
   [[ $output == *"warn  the kernel was updated since this boot"* ]]
+}
+
+# The question nova update answers after an update, the same way: NVIDIA's
+# module and libraries apart is a restart owed too, which nova doctor once
+# called the running kernel the installed one.
+@test "an NVIDIA driver updated since boot is a warning, as nova update says it" {
+  echo 620.73.04 >"$NOVA_NVIDIA_VERSION_FILE"
+  stub pacman 'case $* in "-Q nvidia-utils") echo "nvidia-utils 620.82.07-1" ;; -Q) echo "nova 1.0.0beta.1-1" ;;
+    -Qk) echo "nova: 1200 total files, 0 missing files" ;; esac'
+  run doctor
+  [ "$status" -eq 0 ]
+  [[ $output == *"warn  NVIDIA's driver was updated since this boot"* ]]
+  [[ $output == *"apps on the NVIDIA card may not start"* ]]
+  stub pacman 'case $* in "-Q nvidia-utils") echo "nvidia-utils 1:620.73.04-2" ;; -Q) echo "nova 1.0.0beta.1-1" ;;
+    -Qk) echo "nova: 1200 total files, 0 missing files" ;; esac'
+  run doctor
+  [[ $output != *"NVIDIA's driver was updated"* && $output == *"ok    the running kernel and its drivers"* ]]
+  # nova update says it from the same helper.
+  grep -qx '  "${0%/\*}/nova-system-restart-needed" 2>/dev/null' "$REPO_ROOT/src/cli/bin/nova-update-apply"
 }
 
 @test "a lock without its PAM service fails" {
@@ -709,7 +734,7 @@ kernel_says() { # "second message"...
   jq -e 'length > 5' <<<"$output"
   jq -e 'map(select(.level == "warn") | .what) | index("could not read how / is mounted") and
     index("could not read how full / is") and index("could not read which kernel is running")' <<<"$output"
-  [[ $output != *"is writable"* && $output != *"% full"* && $output != *"running kernel is"* ]]
+  [[ $output != *"is writable"* && $output != *"% full"* && $output != *"running kernel and"* ]]
 }
 
 @test "parts: a cellular modem with ModemManager not running warns" {

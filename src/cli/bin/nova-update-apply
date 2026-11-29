@@ -593,26 +593,11 @@ verify_boot_entries() {
   return "$ok"
 }
 
-# Why this machine has to restart to run what was installed, if it has to.
+# Why this machine has to restart to run what was installed, if it has to:
+# nova-system-restart-needed's answer, which nova doctor gives too (the
+# running kernel replaced, NVIDIA's driver updated).
 reboot_reason() {
-  local loaded installed
-  if [[ ! -d /usr/lib/modules/$(uname -r) ]]; then
-    echo "The running kernel was replaced"
-    return 0
-  fi
-  # NVIDIA's module and its libraries must be the same version; the loaded
-  # module stays the old one until a restart.
-  if [[ -r /sys/module/nvidia/version ]] && installed=$(pacman -Q nvidia-utils 2>/dev/null); then
-    read -r loaded </sys/module/nvidia/version || loaded=''
-    installed=${installed#* }
-    installed=${installed%-*}
-    installed=${installed#*:}
-    if [[ $loaded != "$installed" ]]; then
-      echo "The NVIDIA driver was updated"
-      return 0
-    fi
-  fi
-  return 1
+  "${0%/*}/nova-system-restart-needed" 2>/dev/null
 }
 
 # pacman failed: the previous files back, the snapshot pair closed, and

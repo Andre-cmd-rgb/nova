@@ -35,7 +35,6 @@ reports=()
 
 SYSFS_BTRFS=${NOVA_SYSFS_BTRFS:-/sys/fs/btrfs}
 PAM_DIR=${NOVA_PAM_DIR:-/etc/pam.d}
-MODULES_DIR=${NOVA_MODULES_DIR:-/usr/lib/modules}
 SNAPPER_CONFIG=${NOVA_SNAPPER_CONFIG:-/etc/snapper/configs/root}
 ESP=${NOVA_BOOT_ESP:-/boot}
 PATCH_STATUS=${NOVA_PATCH_STATUS:-/var/lib/nova/patches}
@@ -157,19 +156,22 @@ check_package() {
   fi
 }
 
+# Whether this boot runs what is installed: nova-system-restart-needed's
+# answer, as nova update gives it after an update.
 check_kernel() {
-  local running
-  running=$(uname -r) || true
-  if [[ -z $running ]]; then
-    report warn "could not read which kernel is running" "uname -r says why."
-    return 0
-  fi
-  if [[ -d $MODULES_DIR/$running ]]; then
-    report ok "the running kernel is the installed one ($running)"
-  else
-    report warn "the kernel was updated since this boot" \
-      "Restart to use it; until then, a device plugged in now may not work."
-  fi
+  local reason status=0
+  reason=$(nova-system-restart-needed 2>/dev/null) || status=$?
+  case $status:$reason in
+    1:*) report ok "the running kernel and its drivers are the installed ones ($(uname -r))" ;;
+    0:"The running kernel was replaced")
+      report warn "the kernel was updated since this boot" \
+        "Restart to use it; until then, a device plugged in now may not work." ;;
+    0:"The NVIDIA driver was updated")
+      report warn "NVIDIA's driver was updated since this boot" \
+        "Restart to use it; until then, apps on the NVIDIA card may not start." ;;
+    0:*) report warn "${reason,} since this boot" "Restart to use what is installed." ;;
+    *) report warn "could not read which kernel is running" "uname -r says why." ;;
+  esac
 }
 
 check_lock() {
