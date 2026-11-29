@@ -23,8 +23,9 @@
   --radius-small: 10px;
   --gutter: 16px;
   /* The header's height: two rows on a phone (the name and the tools, then
-     the links), one from 760 pixels on. What a jump to a heading leaves
-     above it (scroll-padding-top) is this and some room. */
+     the links), one from 800 pixels on, where the row fits with room for a
+     desktop browser's scrollbar (it needs some 747). What a jump to a
+     heading leaves above it (scroll-padding-top) is this and some room. */
   --header: 104px;
   /* The column the words keep to, and the wider one of the pictures. */
   --width: 1160px;
@@ -33,7 +34,8 @@
   --glow: color-mix(in srgb, var(--accent) 30%, transparent);
   --shade: color-mix(in srgb, var(--bg-deep) 62%, transparent);
 }
-@media (min-width: 760px) { :root { --gutter: 32px; --header: 64px; } }
+@media (min-width: 760px) { :root { --gutter: 32px; } }
+@media (min-width: 800px) { :root { --header: 64px; } }
 @media (min-width: 1440px) { :root { --gutter: 48px; } }
 @media (min-width: 2200px) { :root { --width: 1400px; --wide: 1640px; } }
 
@@ -136,12 +138,14 @@ html:not(.js) .js-only { display: none !important; }
 .spark { fill: var(--accent); }
 .top-nav { display: flex; gap: 0 clamp(12px, 4vw, 20px); order: 3; width: 100%; font-size: 0.92rem; }
 /* On a phone the links are a row of their own, which closes up rather than
-   wrapping onto a second: the header stays as tall as --header says. */
+   wrapping onto a second: the header stays as tall as --header says. Text
+   made larger than the row holds scrolls sideways within it, never the page. */
 @media (max-width: 380px) { .top-nav { font-size: 0.86rem; } }
+@media (max-width: 799px) { .top-nav { overflow-x: auto; scrollbar-width: none; } }
 .top-nav a { color: var(--fg-soft); text-decoration: none; padding: 2px 0; white-space: nowrap; transition: color 0.15s; }
 .top-nav a:hover, .top-nav a[aria-current] { color: var(--fg); }
 .tools { display: flex; gap: 8px; margin-left: auto; align-items: center; }
-@media (min-width: 760px) {
+@media (min-width: 800px) {
   .top-nav { order: 0; width: auto; margin-left: 16px; }
 }
 
@@ -375,6 +379,20 @@ main > section + section { border-top: 1px solid var(--line); }
       transparent 50%,
       color-mix(in srgb, var(--bg) 55%, transparent) 78%,
       var(--bg) 100%);
+}
+/* Narrower, the words stand over the photo's bright middle: a deeper shade
+   behind them keeps them readable. */
+@media (max-width: 899px) {
+  .hero-photo::after {
+    background:
+      linear-gradient(to bottom,
+        color-mix(in srgb, var(--photo-bg) 78%, transparent) 0,
+        color-mix(in srgb, var(--photo-bg) 62%, transparent) 30%,
+        color-mix(in srgb, var(--photo-bg) 20%, transparent) 52%,
+        transparent 62%,
+        color-mix(in srgb, var(--bg) 70%, transparent) 88%,
+        var(--bg) 100%);
+  }
 }
 @media (prefers-reduced-motion: no-preference) {
   .hero-photo img { animation: drift 46s ease-in-out infinite alternate; transform-origin: 58% 48%; }

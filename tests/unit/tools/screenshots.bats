@@ -23,7 +23,7 @@ code() { grep -v '^[[:space:]]*#' "$REPO_ROOT/tools/$1"; }
   # but under the tree's root: where none is installed, or an older one, it
   # read no photo at all (tests/unit/tools/site-palettes.bats runs that one).
   for tool in screenshots site-palettes; do
-    host=$(code "$tool" | grep -n '/usr/lib/nova/bin' | grep -v '\$root/usr/lib/nova/bin' || true)
+    host=$(code "$tool" | sed 's#\$root/usr/lib/nova/bin##g' | grep -n '/usr/lib/nova/bin' || true)
     [ -z "$host" ] || { echo "tools/$tool: $host"; return 1; }
   done
 }
@@ -46,13 +46,35 @@ code() { grep -v '^[[:space:]]*#' "$REPO_ROOT/tools/$1"; }
   grep -qF "grep -qs 'Team call in 15 minutes'" <<<"$(code screenshots)"
 }
 
+@test "the update's notice in the pictures is the one nova update sends for an update that waits for a restart" {
+  # The scene's own updated(), run against nova update with the release
+  # installed: what it sends, through the stand-in that keeps the list.
+  updated=$(sed -n '/^  updated() {/,/^  }/p' "$REPO_ROOT/tools/screenshots")
+  [ -n "$updated" ]
+  mkdir -p "$SCRATCH/bin"
+  printf '#!/bin/sh\n[ "$*" = "-Q nova" ] && echo "nova 1.0.0rc.15-1"\n' >"$SCRATCH/bin/pacman"
+  printf '#!/bin/sh\nprintf "%%s\\n" "$*" >>"$WORK/said.log"\n' >"$SCRATCH/bin/nova-notification-send"
+  chmod +x "$SCRATCH/bin/pacman" "$SCRATCH/bin/nova-notification-send"
+  export PATH="$SCRATCH/bin:$PATH" WORK=$SCRATCH NOVA_BIN=$REPO_ROOT/src/cli/bin TAG=v1.0.0-rc.15
+  sleep() { :; }
+  eval "$updated"
+  updated
+  grep -qF -- '-g 󰚰 -- Restart to finish the update Nova 1.0.0-rc.15 is installed.' "$SCRATCH/said.log"
+  # And a scene whose notice did not come fails, rather than taking a
+  # picture without it.
+  : >"$SCRATCH/said.log"
+  printf '#!/bin/sh\n' >"$SCRATCH/bin/pacman"
+  run updated
+  [ "$status" -ne 0 ]
+}
+
 @test "the battery's record keeps each sample in its own day's file, so today's chart has no hour still to come" {
   history=$(sed -n '/^battery_history() {/,/^}/p' "$REPO_ROOT/tools/screenshots")
   [ -n "$history" ]
   eval "$history"
   export TZ=Europe/Rome
-  # Early in the morning, as the pictures of 2026-11-30 were taken, and in
-  # the afternoon.
+  # Early in the morning, as the pictures were taken (05:20), and in the
+  # afternoon.
   for when in '2026-11-30 05:20' '2026-11-30 15:40'; do
     dir=$SCRATCH/days-${when// /-}
     mkdir -p "$dir"

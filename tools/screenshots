@@ -506,7 +506,8 @@ session() {
       grep -qs 'Team call in 15 minutes' "$WORK/said.log" && break
       sleep 0.1
     done
-    grep -qs 'Team call in 15 minutes' "$WORK/said.log" || echo "screenshots: the Calendar said no reminder" >&2
+    # A picture with the reminder missing would show what Nova did not say.
+    grep -qs 'Team call in 15 minutes' "$WORK/said.log" || { echo "screenshots: the Calendar said no reminder" >&2; return 1; }
     sleep 0.8
   }
   remind_gone() { mv -f "$WORK/calendar.kept" "$calendar"; }
@@ -520,6 +521,8 @@ session() {
       # shellcheck disable=SC2034
       release_flags=(--version "$TAG") st_restart=1 st_state='done' st_version=${TAG#v}
       notify_result )
+    # Nor one with the notice missing.
+    grep -qs 'Restart to finish the update' "$WORK/said.log" || { echo "screenshots: nova update said no notice" >&2; return 1; }
     sleep 1
   }
 

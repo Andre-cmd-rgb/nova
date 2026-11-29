@@ -434,7 +434,7 @@ if [[ -d $here/site/wallpapers ]]; then
     # And what shows it is CC0: for one of Unsplash's, that it was published
     # there before 5 June 2017, which the tag Commons gives it does not prove.
     if [[ -f $here/site/wallpapers/CREDITS.md ]] &&
-      ! grep -qE "^- \`${wslug}\`: " "$here/site/wallpapers/CREDITS.md"; then
+      ! grep -qE "^- \`${wslug}\`: .*[[:graph:]]" "$here/site/wallpapers/CREDITS.md"; then
       problem "site/wallpapers/CREDITS.md does not say how wallpaper $wslug is known to be CC0"
     fi
   done
