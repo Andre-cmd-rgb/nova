@@ -910,6 +910,36 @@ STUB
   [ "$(cat "$REPOFILE.nova-prev")" = 'old repo' ]
 }
 
+# The restart after a power cut, before the network is back: the try that
+# finishes the update cannot read the package lists. The copies are of what
+# was there before the first try, whose packages may be half in.
+@test "a try at an unfinished update that fails before pacman changes anything leaves it unfinished" {
+  prepare_update
+  installed_old
+  pacman_puts_bash 1
+  run run_update
+  [ "$status" -eq 1 ]
+  printf '#!/bin/bash\necho "pacman $*" >>"$SCRATCH/calls"\nexit 1\n' >"$SCRATCH/bin/pacman"
+  run run_update
+  [ "$status" -eq 1 ]
+  [[ $output == *"pacman could not finish the update to v1.1.0, which stays unfinished: what pacman said is why. Do not restart yet, and update again once that is fixed"* ]]
+  grep -q 2026/10/19 "$MIRRORLIST"
+  [ "$(cat "$MIRRORLIST.nova-prev")" = 'old mirror' ]
+  [ "$(cat "$REPOFILE.nova-prev")" = 'old repo' ]
+  [ -e "$REPOFILE.nova-began" ]
+  # A pin that cannot be written in such a try puts back nothing either.
+  cat >"$SCRATCH/bin/mv" <<'STUB'
+#!/bin/bash
+[[ ${3:-} != "$NOVA_ROOT/etc/pacman.d/nova-repo" || ${2:-} == *.nova-prev ]] || { echo 'mv: No space left on device' >&2; exit 1; }
+exec /usr/bin/mv "$@"
+STUB
+  chmod +x "$SCRATCH/bin/mv"
+  run run_update
+  [ "$status" -ne 0 ]
+  [ "$(cat "$MIRRORLIST.nova-prev")" = 'old mirror' ]
+  grep -q 2026/10/19 "$MIRRORLIST"
+}
+
 @test "the next try puts in again what the stopped one put in, so that pacman's hooks run for it" {
   prepare_update
   installed_old
