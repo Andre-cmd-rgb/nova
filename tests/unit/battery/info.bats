@@ -25,6 +25,10 @@ case $1 in
 esac
 STUB
   chmod +x "$SCRATCH/bin/upower"
+  # A charger in or not, by systemd's answer (1 in $SCRATCH/ac): unplugged
+  # until a test says.
+  printf '#!/bin/bash\n[[ $(cat "$SCRATCH/ac" 2>/dev/null) == 1 ]]\n' >"$SCRATCH/bin/systemd-ac-power"
+  chmod +x "$SCRATCH/bin/systemd-ac-power"
   # The limit is nova battery limit's, read with no driver of the kernel's loaded.
   export NOVA_BATTERY_LIMIT_APPLY="$REPO_ROOT/data/battery/nova-battery-limit-apply" NOVA_SYS_MODULE="$SCRATCH/module"
   export PATH="$SCRATCH/bin:$REPO_ROOT/src/cli/bin:$REPO_ROOT/data/battery:$PATH"
@@ -128,9 +132,7 @@ time_shown() {
 # UPower's state and percentage, with a charger in or not.
 reads() { # state percent plugged(0|1)
   sed -i -E "s/(state: +).*/\1$1/; s/(percentage: +).*/\1$2%/" "$SCRATCH/report"
-  mkdir -p "$NOVA_POWER_SUPPLY/AC"
-  echo Mains >"$NOVA_POWER_SUPPLY/AC/type"
-  echo "$3" >"$NOVA_POWER_SUPPLY/AC/online"
+  echo "$3" >"$SCRATCH/ac"
   "$info" --shell | sed -n 's/^percentage\t//p'
 }
 
@@ -147,6 +149,30 @@ reads() { # state percent plugged(0|1)
   [ "$(reads charging 99 1)" = 99% ]
   [ "$(reads fully-charged 99 0)" = 99% ]
   [ "$(reads discharging 99 0)" = 99% ]
+}
+
+# Plugged in is systemd's word, logind's: a charger that shows on a USB-C
+# port's supply alone is in all the same, and the mains adapter's supply is
+# not read here at all.
+@test "held by its limit on a charger systemd counts, a USB-C port's alone too" {
+  echo 75 >"$BAT/charge_control_start_threshold"
+  echo 80 >"$BAT/charge_control_end_threshold"
+  mkdir -p "$NOVA_POWER_SUPPLY/ucsi-source-psy-USBC000:001"
+  echo USB >"$NOVA_POWER_SUPPLY/ucsi-source-psy-USBC000:001/type"
+  echo 1 >"$NOVA_POWER_SUPPLY/ucsi-source-psy-USBC000:001/online"
+  sed -i -E 's/(state: +).*/\1pending-charge/; s/(percentage: +).*/\180%/' "$SCRATCH/report"
+  echo 1 >"$SCRATCH/ac"
+  run "$info" --shell
+  [[ $output == *$'state\tholding'* ]]
+  run "$info"
+  [[ $output == *'Holding at 75-80%'* ]]
+  # Unplugged by systemd's word, a mains supply online in the tree or not.
+  mkdir -p "$NOVA_POWER_SUPPLY/AC"
+  echo Mains >"$NOVA_POWER_SUPPLY/AC/type"
+  echo 1 >"$NOVA_POWER_SUPPLY/AC/online"
+  echo 0 >"$SCRATCH/ac"
+  run "$info" --shell
+  [[ $output == *$'state\tpending-charge'* ]]
 }
 
 @test "a battery a charge limit holds reads what it holds" {

@@ -195,10 +195,9 @@ lid_close() {
 @test "lid close: plugged in is systemd's answer, as logind's, and no reading of the chargers of the CLI's own" {
   lid_close lock 1
   grep -qx 'systemd-ac-power ' "$CALLS"
-  # nova-battery-info, the battery notification's, still has a rule of its
-  # own: the battery's figures are being reworked apart from this.
   run grep -rlE '(/|\})online([^a-z_-]|$)' "$REPO_ROOT/src/cli" "$REPO_ROOT/data" "$REPO_ROOT/installer"
-  [ "$output" = "$REPO_ROOT/src/cli/bin/nova-battery-info" ]
+  [ "$status" -eq 1 ]
+  [ "$output" = "" ]
 }
 
 @test "lid close that will sleep leaves the panel to the sleep" {

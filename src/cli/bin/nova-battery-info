@@ -7,12 +7,10 @@
 # The battery in one line, as the battery notification shows it, or with
 # --shell as the power panel's fields, a name and a value a line. UPower gives
 # the battery's charge, size and state; Nova's own record the time left or to
-# full (nova battery time); the kernel the power drawn right now, whether a
-# charger is in and the cycle count; nova battery limit, the charge limit.
+# full (nova battery time); the kernel the power drawn right now and the cycle
+# count; systemd whether a charger is in; nova battery limit, the charge limit.
 
 set -euo pipefail
-
-supplies=${NOVA_POWER_SUPPLY:-/sys/class/power_supply}
 
 case ${1:-} in
   '') fields=0 ;;
@@ -63,14 +61,12 @@ if estimate=$(nova-battery time 2>/dev/null); then
   [[ $estimate_kind =~ ^(left|full)$ && $estimate_seconds =~ ^[0-9]+$ ]] || estimate_kind='' estimate_seconds=''
 fi
 
-# A charger is in when a mains supply is online.
+# Whether a charger is in: systemd's answer, logind's, from every power supply
+# but a battery, a device's own (a mouse's) and a USB-C port giving power out.
+# The mains adapter's supply alone missed a charger that shows on a USB-C
+# port's supply only, and the battery held by its limit read as not held.
 plugged=0
-for supply in "$supplies"/*; do
-  [[ -r $supply/type && -r $supply/online ]] || continue
-  [[ $(<"$supply/type") == Mains && $(<"$supply/online") == 1 ]] || continue
-  plugged=1
-  break
-done
+if systemd-ac-power 2>/dev/null; then plugged=1; fi
 
 # The power drawn now. UPower's energy-rate lags the kernel's reading by tens of
 # seconds, and the open panel is there to watch it, so the kernel's comes first:
