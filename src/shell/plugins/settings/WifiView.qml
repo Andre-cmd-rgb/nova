@@ -11,8 +11,12 @@ import "../../Commons/Wifi.js" as Wifi
 // (WifiLinkView). The bar's Wi-Fi menu stays the quick way in, and joins the
 // enterprise (802.1X) networks this page leaves to it: those ask for an
 // identity too, and their server is checked there, in one place
-// (panels/network/bin/join-enterprise). The two list the same networks, in
-// the same order, with the same bars and words (Commons/Wifi.js).
+// (panels/network/bin/join-enterprise), known ones too once their saved
+// secrets fail. The two list the same networks, in the same order, with the
+// same bars and words (Commons/Wifi.js).
+//
+// NetworkManager is read, and Wi-Fi acted on, through Quickshell.Networking
+// (<networking>, which a test gives a stand-in of its own).
 Column {
   id: root
   spacing: Style.space(22)
@@ -20,7 +24,9 @@ Column {
   // Below the networks, the connection's addresses, band and DNS.
   property bool details: true
 
-  readonly property var devices:Networking.devices ? Networking.devices.values : []
+  property var networking: Networking
+
+  readonly property var devices: networking.devices ? networking.devices.values : []
   readonly property var device: {
     var fallback = null
     for (var i = 0; i < devices.length; i++) {
@@ -32,7 +38,7 @@ Column {
     return fallback
   }
   readonly property var networkObjects: device && device.networks ? device.networks.values : []
-  readonly property bool radioOn: Networking.wifiEnabled
+  readonly property bool radioOn: networking.wifiEnabled
 
   // Plain snapshots, never the WifiNetwork objects themselves
   // (Wifi.networkRow says why), with whether each takes a password and is an
@@ -131,10 +137,14 @@ Column {
     busyKind = ""
   }
 
+  // What an enterprise network's row says where it would ask for secrets:
+  // a password alone, here, would never join it.
+  readonly property string toTheMenu: "Join this one from the bar's Wi-Fi menu."
+
   function join(row) {
     if (row.enterprise && !row.known) {
       failedSsid = row.ssid
-      failure = "Join this one from the bar's Wi-Fi menu."
+      failure = toTheMenu
     } else if (row.secured && !row.known) {
       askingSsid = row.ssid
     } else {
@@ -163,12 +173,21 @@ Column {
     onTriggered: root.finish(Wifi.TIMED_OUT[root.busyKind] || "")
   }
 
+  // finish() takes the target away while its handler runs, and the network
+  // joined again later is then told its failure twice: the second time,
+  // with the join over, is passed over.
   Connections {
     target: root.busyKind === "connect" ? root.networkFor(root.busySsid) : null
     function onConnectionFailed(reason) {
+      if (root.busyKind !== "connect") return
       var row = root.rows.filter(function (r) { return r.ssid === root.busySsid })[0]
       var secured = !!row && row.secured
-      if (Wifi.asksAgain(reason, secured, root.reasons)) root.askingSsid = root.busySsid
+      var asks = Wifi.asksAgain(reason, secured, root.reasons)
+      if (asks && row.enterprise) {
+        root.finish(root.toTheMenu)
+        return
+      }
+      if (asks) root.askingSsid = root.busySsid
       root.finish(Wifi.failureText(reason, secured, root.reasons))
     }
   }
@@ -178,7 +197,7 @@ Column {
       width: parent.width
       label: "Wi-Fi"
       checked: root.radioOn
-      onClicked: Networking.wifiEnabled = !Networking.wifiEnabled
+      onClicked: root.networking.wifiEnabled = !root.networking.wifiEnabled
     }
   }
 
