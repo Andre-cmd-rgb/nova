@@ -1347,12 +1347,6 @@ main() {
     esac
   done
 
-  # Started in a scope of the system's (own_scope), which the run that
-  # started it, systemd-run's parent, is told of; this never leaves it again.
-  if (( in_scope )); then
-    mkdir -p "$ROOT/run"
-    : > "$ROOT/run/nova-update-scope.$PPID"
-  fi
   # Reads, as whoever runs it, and changes nothing.
   if (( repairs )); then
     repairs_said
@@ -1367,6 +1361,12 @@ main() {
     return 0
   fi
   (( EUID == 0 )) || [[ -n $ROOT ]] || die "this helper must run as root; use 'nova update'"
+  # Started in a scope of the system's (own_scope), which the run that
+  # started it, systemd-run's parent, is told of; this never leaves it again.
+  if (( in_scope )); then
+    mkdir -p "$ROOT/run"
+    : > "$ROOT/run/nova-update-scope.$PPID"
+  fi
   # The nova package's post_upgrade, inside pacman's transaction, which an
   # update may be running: no lock.
   if (( only_login )); then

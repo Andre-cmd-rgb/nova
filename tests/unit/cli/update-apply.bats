@@ -1182,6 +1182,17 @@ STUB
   chmod +x "$SCRATCH/bin/systemd-run"
 }
 
+# Its mark goes in /run: an ordinary account is told this is root's, as
+# without it, before it writes any.
+@test "--in-scope as an ordinary account is refused as root's, before its mark is written" {
+  prepare_update
+  run env -u NOVA_ROOT PATH="$SCRATCH/bin:$PATH" "$SCRATCH/lib/nova-update-apply" --in-scope --tag v1.1.0 \
+    --version 1.1.0 --arch-date 2026/10/19 --nova-repo https://example.org/repo --noconfirm
+  [ "$status" -ne 0 ]
+  [[ $output == *"this helper must run as root; use 'nova update'"* ]]
+  [[ $output != *"/run/nova-update-scope"* ]]
+}
+
 @test "the update moves out of the user's services into a scope of the system's before anything changes" {
   prepare_update
   in_users_services
