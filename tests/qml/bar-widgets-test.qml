@@ -5,10 +5,13 @@ import "services"
 
 // The bar's widgets from the plugins (BarWidgets), against a fake registry
 // with one widget: made while it is on, and left out when it is switched
-// off while its component is still loading. A widget made stays makeable
-// through a garbage collection: a slot built later (the bar remapped after
-// a scale change, a layout changed) makes its widget from it then, and a
-// component collected made nothing, which left the bar with the clock alone.
+// off while its component is still loading, or once it is made: Qt may
+// finish an asynchronous load before createComponent returns (its loader
+// thread can mark the load done before this one looks, under load). A
+// widget made stays makeable through a garbage collection: a slot built
+// later (the bar remapped after a scale change, a layout changed) makes its
+// widget from it then, and a component collected made nothing, which left
+// the bar with the clock alone.
 ShellRoot {
   id: test
 
@@ -53,7 +56,7 @@ ShellRoot {
     if (ran) return
     ran = true
     barWidgets.sync()
-    check("on: being made", barWidgets.making["nova.fake"] !== undefined, true)
+    check("on: being made, or made", barWidgets.making["nova.fake"] !== undefined || made(), true)
     on = false
     barWidgets.sync()
     whenMade(() => {
