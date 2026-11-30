@@ -542,49 +542,42 @@ STUB
   [ "$status" -eq 0 ]
 }
 
-# Battery Life's learned point, as it writes it, in the home of the user
-# who asked, under the scratch root.
-battery_learned() { # gauge percent
-  local home
-  home=$(getent passwd "$(id -u)" | cut -d: -f6)
-  put "$NOVA_ROOT$home/.local/state/nova-batterylife/empty" "$(printf 'battery\tBAT0\nfull\t80000000\nempty\t%s\nruns\t2\nhibernate\t13\n' "$1")"
-  echo "$NOVA_ROOT$home/.local/state/nova-batterylife/empty"
-}
-
 @test "the charge that counts is the bar's, from where the battery really runs out, which only raises the bar" {
   prepare_update
-  local file
-  file=$(battery_learned 11)
   battery discharging 25%
   # (25 - 11) / 89: 16% shown.
-  PKEXEC_UID=$(id -u) run run_update
+  run run_update --battery-empty 11
   [ "$status" -eq 1 ]
   [[ $output == *"the battery is at 16%, too low to begin an update"* ]]
   battery discharging 30%
-  PKEXEC_UID=$(id -u) run run_update
+  run run_update --battery-empty 11
   [ "$status" -eq 0 ]
-  # A point Battery Life never writes, or a file not plainly the user's, is
-  # not read: the gauge's own then, at 25%.
+  # A point Battery Life never learns lowers nothing: the gauge's own then.
   battery discharging 25%
-  battery_learned 40 >/dev/null
+  run run_update --battery-empty 40
+  [ "$status" -eq 0 ]
+  # Nor is any file read for one, not even Battery Life's: nova update hands
+  # on what nova battery empty stands by, for the battery in now.
+  local home
+  home=$(getent passwd "$(id -u)" | cut -d: -f6)
+  put "$NOVA_ROOT$home/.local/state/nova-batterylife/empty" "$(printf 'battery\tBAT0\nfull\t80000000\nempty\t11\n')"
   PKEXEC_UID=$(id -u) run run_update
   [ "$status" -eq 0 ]
-  mv "$file" "$file.real"
-  printf 'empty\t11\n' >"$SCRATCH/elsewhere"
-  ln -s "$SCRATCH/elsewhere" "$file"
-  PKEXEC_UID=$(id -u) run run_update
-  [ "$status" -eq 0 ]
+  run run_update --battery-empty 11%
+  [ "$status" -eq 1 ]
+  [[ $output == *"bad --battery-empty"* ]]
 }
 
-@test "the battery check alone, as the user, changes nothing and reads the user's own learned point" {
+@test "the battery check alone, as the user, changes nothing and counts from the point it is handed" {
   prepare_update
-  battery_learned 11 >/dev/null
   battery discharging 25%
-  run env PATH="$SCRATCH/bin:$PATH" "$SCRATCH/lib/nova-update-apply" --check-power
+  run env PATH="$SCRATCH/bin:$PATH" "$SCRATCH/lib/nova-update-apply" --check-power --battery-empty 11
   [ "$status" -eq 1 ]
   [[ $output == *"the battery is at 16%, too low to begin an update"* ]]
-  battery discharging 40%
   run env PATH="$SCRATCH/bin:$PATH" "$SCRATCH/lib/nova-update-apply" --check-power
+  [ "$status" -eq 0 ]
+  battery discharging 40%
+  run env PATH="$SCRATCH/bin:$PATH" "$SCRATCH/lib/nova-update-apply" --check-power --battery-empty 11
   [ "$status" -eq 0 ]
   [ -z "$output" ]
   [ ! -e "$SCRATCH/calls" ]

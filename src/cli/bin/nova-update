@@ -585,11 +585,19 @@ update_release() {
   (( ! assume_yes )) || flags+=(--noconfirm)
 
   [[ -x $APPLY ]] || die "missing helper: $APPLY"
+  # Where this battery really runs out, which the bar's charge counts from,
+  # as Battery Life learned it: through nova battery empty, its one reader,
+  # which stands by a point only for the battery in now. The root step takes
+  # it only to raise what counts as low.
+  local empty
+  empty=$(timeout 5 nova-battery empty 2> /dev/null) || empty=''
+  [[ $empty =~ ^[0-9]+([.][0-9]+)?$ ]] || empty=''
+  [[ -z $empty ]] || flags+=(--battery-empty "$empty")
   # A battery too low for the update to begin is said before a password is
   # asked for, and before Settings builds the apps: the root step checks
   # again.
   local power
-  power=$("$APPLY" --check-power 2>&1) || die "${power#nova update: }"
+  power=$("$APPLY" --check-power ${empty:+--battery-empty "$empty"} 2>&1) || die "${power#nova update: }"
   # For Settings the apps are built first, and go into the same root step.
   if [[ -n $STATUS ]]; then
     release_flags=("${flags[@]}") release_tag=$tag

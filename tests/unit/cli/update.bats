@@ -22,6 +22,8 @@ setup() {
   stub nova-update-apply '[[ $1 != --repairs ]] || { cat "$SCRATCH/repairs" 2>/dev/null; exit 0; }; echo 1.0.0beta.2 >"$PKGVER"'
   stub nova-shell
   stub nova-restart-shell
+  # Where the battery runs out: nothing learned, unless $SCRATCH/empty says.
+  stub nova-battery '[[ $1 != empty ]] || cat "$SCRATCH/empty" 2>/dev/null'
   # Never the session's own services: the real one would stop and start
   # this computer's.
   stub nova-session-settle
@@ -1018,4 +1020,24 @@ OUT
   [ "$(jq -r .state "$SCRATCH/st/status.json")" = failed ]
   [[ $(jq -r .error "$SCRATCH/st/status.json") == "the battery is at 12%, too low to begin an update"* ]]
   fails grep -q '^pkexec' "$CALLS"
+}
+
+@test "where the battery runs out is read through nova battery empty, and handed on to both battery checks" {
+  run update
+  [ "$status" -eq 0 ]
+  grep -qx 'nova-update-apply --check-power' "$CALLS"
+  fails grep -q -- '--battery-empty' "$CALLS"
+  : >"$CALLS"; echo 1.0.0beta.1 >"$PKGVER"
+  echo 11 >"$SCRATCH/empty"
+  run update
+  [ "$status" -eq 0 ]
+  grep -qx 'nova-battery empty' "$CALLS"
+  grep -qx 'nova-update-apply --check-power --battery-empty 11' "$CALLS"
+  grep -qE '^nova-update-apply --tag v1\.0\.0-beta\.2 .*--battery-empty 11( |$)' "$CALLS"
+  # What nova battery empty says that is no point goes nowhere.
+  : >"$CALLS"; echo 1.0.0beta.1 >"$PKGVER"
+  echo 'no battery' >"$SCRATCH/empty"
+  run update
+  [ "$status" -eq 0 ]
+  fails grep -q -- '--battery-empty' "$CALLS"
 }
