@@ -11,7 +11,10 @@ import "plugins/bar/widgets" as Widgets
 // xkbcli stubs. The service reads nothing while no copy holds it; two copies,
 // as on two screens, have it read the seat and xkb's codes once, and both
 // show the code; a click on either switches the one keyboard once; with the
-// copies gone it rests.
+// copies gone it rests. A read starts only while a copy holds the service,
+// as it is asked, and one asked during another starts as that one ends:
+// "nothing" is read from the hold, "once" once the reads are over, and the
+// click's once its 600 ms (switched) and the read after it are.
 ShellRoot {
   id: test
 
@@ -100,7 +103,7 @@ ShellRoot {
     id: devices
     path: test.home + "/devices.json"
     printErrors: false
-    onSaved: rest.start()
+    onSaved: test.rest()
   }
 
   Component {
@@ -112,16 +115,15 @@ ShellRoot {
     { name: "at-translated-set-2-keyboard", layout: "us,de", active_layout_index: 1, active_keymap: "German" }
   ] }))
 
-  // Given time, an unheld service would have read the seat by now.
-  Timer {
-    id: rest
-    interval: 500
-    onTriggered: {
-      test.check("unheld, the service reads nothing", [test.service.wanted, test.calls()], [false, []])
-      test.copies = [layout.createObject(test.stage, { bar: test.fakeBar }), layout.createObject(test.stage, { bar: test.fakeBar })]
-      test.when(() => test.copies.every(copy => copy.code === "DE") && test.calls().length === 2,
-        "held, both copies show the code", test.held)
-    }
+  // Whether no read of the seat or of xkb runs, or is owed.
+  function quiet() {
+    return !service.seat.running && !service.seat.owed && !service.xkb.running
+  }
+
+  function rest() {
+    check("unheld, the service reads nothing", [service.wanted, service.seat.running, service.xkb.running, calls()], [false, false, false, []])
+    copies = [layout.createObject(stage, { bar: fakeBar }), layout.createObject(stage, { bar: fakeBar })]
+    when(() => copies.every(copy => copy.code === "DE") && calls().length >= 2 && quiet(), "held, both copies show the code", held)
   }
 
   function held() {
@@ -130,7 +132,7 @@ ShellRoot {
     check("both copies show, with the keymap as their tip", copies.map(copy => [copy.visible, copy.keymap]),
       [[true, "German"], [true, "German"]])
     copies[1].next()
-    when(() => calls().length === 4, "a click switches the keyboard, and the seat is read again", clicked)
+    when(() => calls().length >= 4 && !service.switched.running && quiet(), "a click switches the keyboard, and the seat is read again", clicked)
   }
 
   function clicked() {
@@ -138,15 +140,9 @@ ShellRoot {
       ["hyprctl -j devices", "hyprctl switchxkblayout at-translated-set-2-keyboard next"])
     for (const copy of copies) copy.destroy()
     copies = []
-    gone.start()
-  }
-
-  Timer {
-    id: gone
-    interval: 200
-    onTriggered: {
-      test.check("with the copies gone, the service rests", [test.service.holders.length, test.service.wanted], [0, false])
-      test.finish()
-    }
+    when(() => service.holders.length === 0, "with the copies gone, the service rests", () => {
+      check("with the copies gone, the service rests", [service.holders.length, service.wanted, quiet()], [0, false, true])
+      finish()
+    })
   }
 }

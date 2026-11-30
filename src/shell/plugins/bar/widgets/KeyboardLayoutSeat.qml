@@ -70,9 +70,10 @@ BarWidgetService {
   }
 
   // The seat, read now, or while a reading runs, once more after it: that
-  // one may have started before the change asked about.
-  Process {
-    id: seat
+  // one may have started before the change asked about. Kept as a property,
+  // as are xkb and switched: tests/qml/keyboard-layout-seat-test.qml sees
+  // them run and end.
+  property Process seat: Process {
 
     property bool owed: false
 
@@ -112,8 +113,7 @@ BarWidgetService {
   }
 
   // Hyprland has switched by 600 ms after a click.
-  Timer {
-    id: switched
+  property Timer switched: Timer {
     interval: 600
     onTriggered: seat.ask()
   }
@@ -148,8 +148,7 @@ BarWidgetService {
 
   // --load-exotic for layouts such as trans (IPA), which come in the same
   // package.
-  Process {
-    id: xkb
+  property Process xkb: Process {
     command: ["xkbcli", "list", "--load-exotic"]
     stdout: StdioCollector {
       waitForEnd: true
