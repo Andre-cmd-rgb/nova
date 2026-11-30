@@ -11,14 +11,16 @@ import "plugins/calendar" as Calendar
 // day, and a look at the clock writes nothing. An event that comes in with
 // its reminder already past is not said when the next one is, and is kept as
 // looked over, so that a restart does not say it either; a change that comes
-// as a reminder falls due does not skip it.
+// as a reminder falls due does not skip it. What must not happen is read
+// from the service as it decides: a look at the clock is a call, and a
+// write starts with saidKept; a reminder said again would need the timer
+// that was aimed at it, which the change aims at the next.
 ShellRoot {
   id: test
 
   property var service: null
   property Item stage: Item {}
   property real alarm: 0
-  property string keptBefore: ""
 
   function check(name, got, want) {
     const same = JSON.stringify(got) === JSON.stringify(want)
@@ -114,20 +116,10 @@ ShellRoot {
     check("its title after --", said()[0].indexOf("--app-name Calendar -- Stand-up") >= 0, true)
     check("and kept as said", kept() >= alarm, true)
     check("nothing more due in two days: no reminder waited for", service.nextAlarm, 0)
-    keptBefore = String(stateFile.text())
+    const keptBefore = service.saidKept
     service.remind()
-    pause.start()
-  }
-
-  // A moment for a write that should not come.
-  Timer {
-    id: pause
-    interval: 700
-    onTriggered: {
-      test.kept()
-      test.check("a look at the clock with no reminder come since writes nothing", String(stateFile.text()), test.keptBefore)
-      test.addPast()
-    }
+    check("a look at the clock with no reminder come since writes nothing", service.saidKept, keptBefore)
+    addPast()
   }
 
   // A meeting made on a phone, synced after its reminder went (since the
@@ -163,17 +155,12 @@ ShellRoot {
     service.store.addEvent({ title: "Retro", start: alarm + 60000, end: alarm + 3600000, allDay: false, reminder: -60000, repeat: "none" })
     when(() => Date.now() >= alarm + 150, () => {
       service.store.addEvent({ title: "Later", start: alarm + 86400000, end: alarm + 90000000, allDay: false, reminder: -60000, repeat: "none" })
-      afterDue.start()
+      const later = alarm + 86400000 - 60000
+      when(() => said().some(line => line.indexOf("Retro") >= 0) && service.nextAlarm === later, () => {
+        const lines = said().filter(line => line.indexOf("Retro") >= 0)
+        check("a change as a reminder falls due: the reminder is said, once", lines.length, 1)
+        finish()
+      }, "a change as a reminder falls due: the reminder is said, and the next waited for")
     }, "the reminder falls due")
-  }
-
-  Timer {
-    id: afterDue
-    interval: 1800
-    onTriggered: {
-      const lines = test.said().filter(line => line.indexOf("Retro") >= 0)
-      test.check("a change as a reminder falls due: the reminder is said, once", lines.length, 1)
-      test.finish()
-    }
   }
 }
