@@ -11,6 +11,9 @@ import Quickshell.Io
 // one keeps the card; a right one, a moment later, takes it away; and the
 // next request makes it again, its field empty. The lid check is a stub that
 // says the lid is shut, so the card asks for the password, not the finger.
+// Each step waits for the card shown and the lid read; "a moment" is the
+// card's own 300 ms as it goes, measured: there as the answer comes, gone
+// no sooner than 300 ms after (less Qt's 5% for a coarse timer).
 ShellRoot {
   id: test
 
@@ -118,7 +121,19 @@ ShellRoot {
     polkit = Array.from(agent.data).find(item => item.objectName === "polkit")
     check("nothing asks: no card", agent.surface, null)
     ask()
-    later(300, asked)
+    when(cardUp, "a request: the card is made, and shown", asked)
+  }
+
+  // The card made, shown, and the lid read.
+  function cardUp() {
+    return agent.surface !== null && agent.surface.visible && !agent.lidCheck.running
+  }
+
+  // When the card last went.
+  property double goneAt: 0
+  Connections {
+    target: test.agent
+    function onSurfaceChanged() { if (test.agent.surface === null) test.goneAt = Date.now() }
   }
 
   // A request, as the agent hears one.
@@ -138,18 +153,20 @@ ShellRoot {
       [["one two"], "", true])
     flow.authenticationFailed()
     check("a wrong one: the card stays, and says so", [agent.surface !== null, agent.wrong, shows(agent.surface, "Wrong")], [true, true, true])
+    const rightAt = Date.now()
     flow.authenticationSucceeded()
     polkit.isActive = false
-    later(100, () => {
-      check("a right one: the card stays a moment", agent.surface !== null, true)
-      later(400, gone)
+    check("a right one: the card stays a moment", [agent.surface !== null, agent.lingering.running], [true, true])
+    when(() => agent.surface === null, "and then goes", () => {
+      const after = goneAt - rightAt
+      check("a moment: gone 300 ms after (" + after + " ms)", after >= 285 && after < 1000, true)
+      gone()
     })
   }
 
   function gone() {
-    check("and then goes", agent.surface, null)
     ask()
-    later(300, () => {
+    when(cardUp, "the next request makes it again", () => {
       check("the next request makes it again, its field empty", [agent.surface !== null, agent.surface?.field.text], [true, ""])
       wrongThenCancel()
     })
@@ -167,28 +184,43 @@ ShellRoot {
     agent.cancel()
     check("Escape cancels the request, and empties the field at once", [cancelled, agent.surface?.field.text], [true, ""])
     polkit.isActive = false
-    later(100, () => {
-      // One with no account chosen, as polkit may ask.
-      flow.selectedIdentity = null
-      ask()
-      later(100, () => {
-        check("a request while the last card fades: a card, its field empty, and not on the last one's wrong password",
-          [agent.surface !== null, agent.surface?.field.text, agent.wrong], [true, "", false])
-        check("with no account chosen, the field asks for a password", shows(agent.surface, "Enter password"), true)
-        finish()
-      })
+    check("the card fades", agent.lingering.running, true)
+    // One with no account chosen, as polkit may ask.
+    flow.selectedIdentity = null
+    ask()
+    when(cardUp, "a request while the last card fades: a card", () => {
+      check("a request while the last card fades: a card, its field empty, and not on the last one's wrong password",
+        [agent.surface !== null, agent.surface?.field.text, agent.wrong, agent.lingering.running], [true, "", false, false])
+      check("with no account chosen, the field asks for a password", shows(agent.surface, "Enter password"), true)
+      finish()
     })
   }
 
-  function later(ms, then) {
-    laterTimer.then = then
-    laterTimer.interval = ms
-    laterTimer.restart()
+  // <then> once <ready> holds, looked at every 50 ms; <what> fails after 5 s.
+  function when(ready, what, then) {
+    waiter.ready = ready
+    waiter.what = what
+    waiter.then = then
+    waiter.left = 100
+    waiter.restart()
   }
-
   Timer {
-    id: laterTimer
+    id: waiter
+    property var ready: null
     property var then: null
-    onTriggered: then()
+    property string what: ""
+    property int left: 0
+    interval: 50
+    repeat: true
+    onTriggered: {
+      if (ready()) {
+        stop()
+        then()
+      } else if (--left <= 0) {
+        stop()
+        test.check(what, false, true)
+        test.finish()
+      }
+    }
   }
 }

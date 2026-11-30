@@ -186,8 +186,9 @@ Item {
     Qt.callLater(takeKeys)
   }
 
-  Timer {
-    id: lingering
+  // Kept as properties, this and the lid check: tests/qml/polkit-card-test.qml
+  // sees the card linger and the lid read.
+  property Timer lingering: Timer {
     interval: 300
     onTriggered: {
       agent.leaving = false
@@ -218,8 +219,7 @@ Item {
   }
 
   // nova-hw-laptop-closed succeeds for a shut lid.
-  Process {
-    id: lidCheck
+  property Process lidCheck: Process {
     command: ["nova-hw-laptop-closed"]
     onExited: code => agent.lidShut = code === 0
   }
