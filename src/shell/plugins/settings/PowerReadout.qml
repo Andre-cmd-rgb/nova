@@ -31,7 +31,8 @@ Section {
     }
   }
 
-  Timer {
+  // What reads it; tests/qml/power-readout-test.qml sees it stop.
+  property Timer clock: Timer {
     interval: 2000
     repeat: true
     running: root.info.governed !== false
