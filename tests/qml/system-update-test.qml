@@ -10,7 +10,8 @@ import "plugins/bar/widgets" as Widgets
 // copies, as on two screens, have it ask once and both show its answer; a
 // clear or a refresh through either copy is the service's, and so is the
 // asking again once an update run says it is done; with the copies gone it
-// rests.
+// rests. The service asks only while a copy holds it: "nothing" is read
+// from the hold.
 ShellRoot {
   id: test
 
@@ -112,21 +113,23 @@ ShellRoot {
     Widgets.SystemUpdate {}
   }
 
-  Component.onCompleted: {
-    answer.setText("available 1.2.3\n")
-    rest.start()
+  Component.onCompleted: answer.setText("available 1.2.3\n")
+
+  property bool began: false
+  Connections {
+    target: answer
+    function onSaved() {
+      if (test.began) return
+      test.began = true
+      test.rest()
+    }
   }
 
-  // Given time, an unheld service would have asked by now.
-  Timer {
-    id: rest
-    interval: 500
-    onTriggered: {
-      test.check("unheld, the service asks nothing", [test.service.wanted, test.calls()], [false, []])
-      test.copies = [badge.createObject(test.stage, { bar: test.fakeBar, widgetId: "nova.system-update" }),
-        badge.createObject(test.stage, { bar: test.fakeBar, widgetId: "nova.system-update" })]
-      test.when(() => test.copies.every(copy => copy.waiting !== ""), "held, the badges show the answer", test.held)
-    }
+  function rest() {
+    check("unheld, the service asks nothing", [service.wanted, service.checker.running, calls()], [false, false, []])
+    copies = [badge.createObject(stage, { bar: fakeBar, widgetId: "nova.system-update" }),
+      badge.createObject(stage, { bar: fakeBar, widgetId: "nova.system-update" })]
+    when(() => copies.every(copy => copy.waiting !== "") && !service.checker.running, "held, the badges show the answer", held)
   }
 
   function held() {
@@ -170,15 +173,10 @@ ShellRoot {
     check("a repair alone lights no badge, and puts one away", copies.map(copy => copy.visible), [false, false])
     for (const copy of copies) copy.destroy()
     copies = []
-    gone.start()
-  }
-
-  Timer {
-    id: gone
-    interval: 200
-    onTriggered: {
-      test.check("with the copies gone, the service rests", [test.service.holders.length, test.service.wanted], [0, false])
-      test.finish()
-    }
+    // Gone at the end of the turn, each lets go as it goes.
+    when(() => service.holders.length === 0, "with the copies gone, the service rests", () => {
+      check("with the copies gone, the service rests", [service.holders.length, service.wanted], [0, false])
+      finish()
+    })
   }
 }

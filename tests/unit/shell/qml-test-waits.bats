@@ -28,8 +28,6 @@ qml=$REPO_ROOT/tests/qml
 
 waits=(
   # Waits written in the Timer.
-  "system-update-test.qml 200"
-  "system-update-test.qml 500"
   "tray-menu-test.qml 400"
   "wake-test.qml 700"
   "watched-file-test.qml 500"

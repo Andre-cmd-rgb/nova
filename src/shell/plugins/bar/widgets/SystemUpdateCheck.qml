@@ -36,8 +36,8 @@ BarWidgetService {
     else if (answer === "current" || answer === "repair") waiting = ""
   }
 
-  Process {
-    id: checker
+  // Kept as a property: tests/qml/system-update-test.qml sees it run and end.
+  property Process checker: Process {
     command: ["nova-update-check", "--notify"]
     stdout: StdioCollector {
       waitForEnd: true
