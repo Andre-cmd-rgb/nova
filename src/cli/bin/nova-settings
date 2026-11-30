@@ -2,7 +2,7 @@
 
 # nova:summary=Open Settings
 # nova:args=[wifi|bluetooth|mobile-data|notifications|sound|displays|keyboard|dictation|printers|battery|performance|screentime|appearance|bar|lock|apps|updates|about] | state
-#
+
 # Settings is a shell window (shell/plugins/settings). `state` is the one call
 # it makes to fill itself: everything it shows, as JSON, read through the same
 # commands the CLI offers, so the window and the CLI never disagree. Any piece

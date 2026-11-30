@@ -1,8 +1,9 @@
 #!/bin/bash
-# nova:hidden=true
+
 # nova:summary=Print what installing a package from Arch's repositories would add, in bytes
 # nova:args=<package> [<package it is installed with>...]
-#
+# nova:hidden=true
+
 # "<download> <installed>": the package, the ones its recipe installs with it
 # (the catalog's "with", src/apps/data/recipes, less any the release's
 # repositories lack, as nova-apps-apply leaves those out), this computer's

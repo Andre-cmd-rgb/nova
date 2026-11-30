@@ -1,8 +1,9 @@
 #!/bin/bash
-# nova:hidden=true
+
 # nova:summary=Install or remove an App Center app (nova apps install and remove, and the App Center)
 # nova:args=install|remove <app> [--from nova|arch|flathub] [--status]
-#
+# nova:hidden=true
+
 # <app> is a word the catalog knows an app by: its ID, its package, or its
 # name. An app is installed from the first place the catalog offers it from
 # (Nova's own build, then Arch's repositories, then Flathub, but Flathub first

@@ -1,7 +1,8 @@
 #!/bin/bash
+
 # nova:summary=Remove an app installed from the App Center, or with nova apps install
 # nova:args=<app>
-#
+
 # From wherever it is installed. A Flathub app's data, its sandbox folder
 # ~/.var/app/<id>, goes with it, and so do the runtimes no app uses any
 # more. An app from Arch's repositories or Nova's own keeps its files and

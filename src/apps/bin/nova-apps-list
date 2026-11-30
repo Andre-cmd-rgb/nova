@@ -1,6 +1,7 @@
 #!/bin/bash
+
 # nova:summary=List the apps installed, as the App Center's Installed page does
-#
+
 # Every app of the App Center's catalog that is installed, by name, with where
 # it came from; the ones that are part of Nova are said to be.
 

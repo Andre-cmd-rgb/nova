@@ -1,8 +1,9 @@
 #!/bin/bash
-# nova:hidden=true
+
 # nova:summary=Download an app's screenshots into the cache, for the App Center's page
 # nova:args=<url>...
-#
+# nova:hidden=true
+
 # Prints "<url><TAB><file>" for each picture there is now, in the order
 # asked, so that the shell draws files and never reaches the network
 # itself. Flathub's pictures are its thumbnails, drawn as they are; any

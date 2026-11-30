@@ -1,7 +1,8 @@
 #!/bin/bash
-# nova:hidden=true
+
 # nova:summary=Print what is installed, as JSON, for the App Center
-#
+# nova:hidden=true
+
 # One object: "flatpak", each Flathub app installed and in which
 # installation, the user's or the system's; "runtimes", the runtimes there;
 # "pacman", each package and its version; "explicit", the ones installed by

@@ -67,9 +67,7 @@ HEAD_KEYS=(summary args hidden after-pacman)
 # once that work is in.
 HEAD_UNSAID=(
   data/battery/nova-battery-limit
-  src/apps/bin/
   src/cli/bin/nova-battery-info
-  src/cli/bin/nova-settings
   src/shell/plugins/batterylife/bin/batterylife
 )
 

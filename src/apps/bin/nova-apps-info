@@ -1,7 +1,8 @@
 #!/bin/bash
+
 # nova:summary=Show what the App Center knows of an app
 # nova:args=<app>
-#
+
 # <app> is its ID, its package or its name (nova apps search finds it).
 
 set -euo pipefail
