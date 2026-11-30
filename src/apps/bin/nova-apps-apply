@@ -130,9 +130,10 @@ packages_behind() {
 
 if [[ $action == built ]]; then
   # Refused with this one's status and words, as an install is: then the
-  # same checks again, and the rest, in nova-update-apply.
+  # same checks again, and the rest, in nova-update-apply. The lists a
+  # system installed offline lacks it reads, once, as a transaction a
+  # closing terminal does not stop; behind those, it refuses in its own.
   ! unfinished || die "the last update did not finish: Settings, Updates finishes it, and then the app can be installed" 3
-  read_missing_lists
   behind=$(packages_behind)
   [[ -z $behind ]] || die "this computer's packages are older than its package lists ($behind): update Nova first, in Settings, Updates" 3
   # Under the lock nova-update-apply takes too: it is let go first.

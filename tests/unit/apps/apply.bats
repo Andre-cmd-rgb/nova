@@ -178,6 +178,18 @@ teardown() { teardown_scratch; }
   fails grep -q '^apply' "$CALLS"
 }
 
+# A list missing: nova-update-apply reads it, once, as a transaction that a
+# closing terminal does not stop; this reads none before it hands over.
+@test "a built package with a list missing leaves the reading to nova-update-apply" {
+  printf '#!/bin/bash\nprintf "%%s\\n" core extra nova\n' >"$SCRATCH/bin/pacman-conf"
+  printf '#!/bin/bash\necho "apply $*" >>"$CALLS"\n' >"$SCRATCH/update-apply"
+  chmod +x "$SCRATCH/update-apply"
+  NOVA_UPDATE_APPLY=$SCRATCH/update-apply run "$APPLY" built /var/cache/nova/google-chrome.pkg.tar.zst
+  [ "$status" -eq 0 ]
+  fails grep -q '^pacman -Sy' "$CALLS"
+  grep -qx 'apply --packages-only --package /var/cache/nova/google-chrome.pkg.tar.zst' "$CALLS"
+}
+
 # A release's stick tested before its [nova] repository is published: that
 # list cannot be read (404), the others are, and an app comes from them.
 @test "install: a list that cannot be read leaves the others, and the app goes in from them" {
