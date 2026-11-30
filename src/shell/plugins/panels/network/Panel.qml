@@ -77,17 +77,32 @@ Ui.Panel {
     Qt.callLater(function() { network.refresh(true) })
   }
 
+  // Wi-Fi turned off, here or anywhere: no network is left to join, and an
+  // open prompt goes.
+  readonly property bool wifiOn: networking.wifiEnabled
+  onWifiOnChanged: if (!wifiOn) ask.drop()
+
   // ---- the networks in range -----------------------------------------------
 
-  // As plain rows, never the networks themselves (Wifi.networkRow says why).
+  // As plain rows, never the networks themselves (Wifi.networkRow says why),
+  // taken anew only when what they show changed: the list makes every row
+  // again for new rows, an open prompt among them, and each scan moves a
+  // network's signal by a little, mostly within the same bars.
   property var rows: []
+  property string rowsShown: "[]"
   property bool scanning: false
 
   onRowsChanged: cursor.keepRow()
 
   function syncRows() {
     if (busy) settle(doing.ssid)
-    rows = Wifi.rows(inRange)
+    var list = Wifi.rows(inRange)
+    var shown = JSON.stringify(list.map(function(row) {
+      return [row.ssid, row.connected, row.known, row.security, Wifi.signalGlyph(row.signal)]
+    }))
+    if (shown === rowsShown) return
+    rowsShown = shown
+    rows = list
   }
 
   function rowAt(ssid) {
@@ -191,6 +206,9 @@ Ui.Panel {
   function send(ssid, eap) {
     if (busy || ask.passphrase.length === 0) return
     var secret = ask.passphrase
+    // Asked again after a failure, the keys go where focusFields puts them.
+    ask.at = ""
+    ask.caret = -1
     if (!eap) {
       act("connect", ssid, function(n) { n.connectWithPsk(secret) })
       return
@@ -239,6 +257,11 @@ Ui.Panel {
     property string passphrase: ""
     property string identity: ""
     property bool unchecked: false
+    // Where the keys are in it, a field ("identity" or "secret") and the
+    // place in it, so that its row made anew (a scan) puts them back there;
+    // "" before any (focusFields picks).
+    property string at: ""
+    property int caret: -1
 
     onPassphraseChanged: unchecked = false
     onIdentityChanged: unchecked = false
@@ -250,6 +273,8 @@ Ui.Panel {
         passphrase = ""
         identity = ""
         unchecked = false
+        at = ""
+        caret = -1
       }
       ssid = name
     }
@@ -259,6 +284,8 @@ Ui.Panel {
       passphrase = ""
       identity = ""
       unchecked = false
+      at = ""
+      caret = -1
     }
 
     // Put away, it hands the keys back to the panel.
@@ -438,6 +465,21 @@ Ui.Panel {
     }
   }
 
+  // The asking row's failure offers to join without the check: the server
+  // could not be confirmed, and the prompt still has what was typed.
+  readonly property bool offering: !!failure && ask.ssid !== "" && failure.ssid === ask.ssid && !!failure.unconfirmed
+    && ask.passphrase.length > 0 && ask.identity.trim().length > 0
+
+  // A failure shows in the prompt for two seconds, then it asks again; the
+  // offer stays until it is taken or put away. The panel's, not a row's: a
+  // row made anew would start the two seconds again.
+  Timer {
+    id: failureShown
+    interval: 2000
+    running: !!network.failure && ask.ssid !== "" && network.failure.ssid === ask.ssid && !network.offering
+    onTriggered: network.failure = null
+  }
+
   // ---- what runs -----------------------------------------------------------
 
   // The WPA Enterprise join (bin/join-enterprise), the password on stdin
@@ -524,6 +566,12 @@ Ui.Panel {
       anchors.fill: parent
       panel: network
       typing: ask.ssid !== ""
+      // A prompt that no field of has the keys (its row gone from range, or
+      // scrolled away, for now): Escape still puts it away.
+      Keys.onEscapePressed: event => {
+        if (ask.ssid !== "") ask.drop()
+        else event.accepted = false
+      }
       onStepped: (dx, dy) => cursor.nudge(dx, dy)
       onActivated: cursor.press()
       onStruck: function(t) {
@@ -580,6 +628,9 @@ Ui.Panel {
           ScrollBar.vertical: ScrollBar {}
 
           model: network.wireless ? network.rows : []
+          // The panel's cursor moves through the rows; the list's own keys
+          // would take the focus from a prompt's field to another row.
+          keyNavigationEnabled: false
           currentIndex: cursor.row
           onCurrentIndexChanged: if (currentIndex >= 0) positionViewAtIndex(currentIndex, ListView.Contain)
 
@@ -656,13 +707,24 @@ Ui.Panel {
     foreground: network.ink
   }
 
-  // A field of a row's prompt; Escape puts the prompt away.
+  // A field of a row's prompt: Escape puts the prompt away, and Up and
+  // Down go to the field above or below (stepped). Its <place> is where the
+  // prompt notes the keys are, and where in it (ask.at, ask.caret).
   component Field: TextField {
+    property string place: ""
+    signal stepped(int dy)
     tint: network.ink
     font { family: Style.font.family; pixelSize: Style.font.body }
     padX: Style.spacing.controlGap
     padY: Style.spacing.controlPaddingY
     Keys.onEscapePressed: ask.drop()
+    Keys.onUpPressed: stepped(-1)
+    Keys.onDownPressed: stepped(1)
+    onActiveFocusChanged: if (activeFocus && ask.ssid !== "") {
+      ask.at = place
+      ask.caret = cursorPosition
+    }
+    onCursorPositionChanged: if (activeFocus && ask.ssid !== "") ask.caret = cursorPosition
   }
 
   // A network in range: its bars, its name over what it is doing, and at the
@@ -689,7 +751,7 @@ Ui.Panel {
     readonly property bool asking: ask.ssid !== "" && ask.ssid === ssid
     // The server could not be confirmed, and the prompt still has what was
     // typed: it offers to join without the check.
-    readonly property bool offering: asking && failed && !!fault.unconfirmed && ask.passphrase.length > 0 && ask.identity.trim().length > 0
+    readonly property bool offering: asking && network.offering
 
     readonly property string activity: {
       if (!row || asking) return ""
@@ -715,14 +777,31 @@ Ui.Panel {
       if (row) network.send(ssid, eap)
     }
 
-    // The field to type in once the fields show: the identity while it is
+    // The field to type in once the fields show: where the keys were, at
+    // the same place in it (a row made anew), else the identity while it is
     // empty, else the password (after a wrong one, say). Called a turn
     // later, by when the row may be gone (the rows are made anew as the
     // networks change) or its prompt put away: then nothing.
     function focusFields() {
       if (!ask || !asking) return
-      if (eap && ask.identity.trim() === "") identityField.forceActiveFocus()
-      else secretField.forceActiveFocus()
+      var at = ask.at !== "" ? ask.at : eap && ask.identity.trim() === "" ? "identity" : "secret"
+      // Read first: the focus taken notes the field's own place.
+      var caret = at === ask.at ? ask.caret : -1
+      var field = fieldAt(at)
+      field.forceActiveFocus()
+      if (caret >= 0) field.cursorPosition = Math.min(caret, field.text.length)
+    }
+
+    // The fields shown, top to bottom.
+    function fieldAt(place) {
+      return place === "identity" && identityField.visible ? identityField : secretField
+    }
+
+    // Up or Down in a field: the one above or below, none past either end.
+    function stepField(place, dy) {
+      var order = eap ? ["identity", "secret"] : ["secret"]
+      var to = order.indexOf(place) + dy
+      if (to >= 0 && to < order.length) fieldAt(order[to]).forceActiveFocus()
     }
 
     // The news in place of the fields, a join running or how it failed,
@@ -879,18 +958,6 @@ Ui.Panel {
       }
     }
 
-    // A failure shows in the prompt for two seconds, then it asks again;
-    // the offer to join without the check stays until it is taken or put
-    // away.
-    Timer {
-      interval: 2000
-      running: item.failed && item.asking && !item.offering
-      onTriggered: {
-        network.failure = null
-        item.focusFields()
-      }
-    }
-
     // The passphrase, and for WPA Enterprise the identity above it: Enter or
     // the tick joins, Escape puts it away. A server that could not be
     // confirmed: why, and the one way on, under it.
@@ -918,6 +985,8 @@ Ui.Panel {
         visible: item.eap && !item.acting && !item.failed
         enabled: !item.acting
         placeholderText: "Identity (user@domain)"
+        place: "identity"
+        onStepped: dy => item.stepField(place, dy)
         text: item.asking ? ask.identity : ""
         onTextChanged: if (item.asking && text !== ask.identity) ask.identity = text
         onAccepted: secretField.forceActiveFocus()
@@ -938,11 +1007,13 @@ Ui.Panel {
         enabled: !item.acting
         echoMode: TextInput.Password
         placeholderText: "Passphrase"
+        place: "secret"
+        onStepped: dy => item.stepField(place, dy)
         text: item.asking ? ask.passphrase : ""
         onTextChanged: if (item.asking && text !== ask.passphrase) ask.passphrase = text
         onAccepted: item.submit()
-        onVisibleChanged: if (visible && !item.eap) Qt.callLater(forceActiveFocus)
-        Component.onCompleted: if (visible && !item.eap) Qt.callLater(forceActiveFocus)
+        onVisibleChanged: if (visible && !item.eap) Qt.callLater(item.focusFields)
+        Component.onCompleted: if (visible && !item.eap) Qt.callLater(item.focusFields)
       }
 
       // While the join runs, and for two seconds after it fails, with why: a
