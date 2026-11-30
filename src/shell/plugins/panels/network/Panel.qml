@@ -220,10 +220,11 @@ Ui.Panel {
   // Enter or the tick in a row's prompt: the passphrase, and for WPA
   // Enterprise the identity with it, the server checked unless the user
   // chose otherwise in this prompt (joinUnchecked), against its domain
-  // (ask.checked), or, into the network's own profile made by anything
-  // else, by that profile's checks (ask.saved). With no domain to check it
-  // against, nothing is joined: the prompt asks for it, the keys go there,
-  // and the one way on without it, joining without the check, is offered.
+  // (ask.checked), or as a profile of anything else's for the network and
+  // the identity's realm checks it (ask.saved), whose checks the script
+  // takes. With no domain to check it against, nothing is joined: the
+  // prompt asks for it, the keys go there, and the one way on without it,
+  // joining without the check, is offered.
   // One enterprise join runs at a time, on the Wi-Fi card the panel shows.
   function send(ssid, eap) {
     if (busy || ask.passphrase.length === 0) return
@@ -246,7 +247,7 @@ Ui.Panel {
     var how = ask.saved ? "saved" : ask.unchecked ? "unchecked" : "check"
     var args = Model.joinArgs(ssid, ask.identity, wireless.name, how, ask.shownDomain)
     act("connect", ssid, function() {
-      network.doing.domain = how === "check" ? args[4] : ""
+      network.doing.domain = how === "check" ? args[5] : ""
       network.enterprise.run = network.doing.run
       network.enterprise.secret = Model.passwordHex(secret)
       network.enterprise.command = [network.joiner].concat(args)
@@ -276,9 +277,11 @@ Ui.Panel {
   // typed, till the network joins after all (timed out, past the sign-in:
   // joinedMeanwhile). Not confirmed by Nova's check, the prompt shows the
   // server's domain checked, to change (the realm may not be the
-  // server's); by the checks of the network's own profile, it offers no
-  // join without them. A domain too broad to check against is asked for
-  // again, with why.
+  // server's); by the checks taken from a profile of anything else's, it
+  // offers no join without them, and says how to go on. A domain too
+  // broad to check against is asked for again, with why; so is one where
+  // that profile was gone by the time of the join (looked at before), and
+  // the network's profiles are looked at anew.
   function enterpriseEnded(run, code) {
     if (!busy || !doing.scripted || doing.run !== run) return
     patience.stop()
@@ -294,9 +297,20 @@ Ui.Panel {
       ask.shared = doing.domain
       ask.at = "domain"
       ask.caret = -1
+    } else if (code === Model.NEEDS_DOMAIN && mine) {
+      failure = null
+      ask.savedGone()
+      ask.openDomain()
+      ask.domainMissed = true
+      ask.at = "domain"
+      ask.caret = -1
+      look(ask.ssid)
     } else {
-      if (mine && code === Model.UNCONFIRMED) ask.openDomain()
-      if (mine && code === Model.UNCONFIRMED_SAVED) ask.saved = true
+      if (mine && code === Model.UNCONFIRMED) {
+        ask.gone = false
+        ask.openDomain()
+      }
+      if (mine && code === Model.UNCONFIRMED_SAVED) ask.savedFailed()
       failure = { ssid: doing.ssid, why: Model.enterpriseFailure(code, doing.reason, reasons), unconfirmed: code === Model.UNCONFIRMED, verb: doing.verb }
     }
     doing = null
@@ -369,12 +383,20 @@ Ui.Panel {
     property string filled: ""
     property string shared: ""
     property bool unchecked: false
-    // What bin/join-enterprise --look found of the network's profiles, for
-    // <looked>: its own, made by anything else, that checks the server, which
-    // a join goes into (saved); one that checks nothing (otherUnchecked).
+    // What bin/join-enterprise's look found of the network's profiles, for
+    // <looked>: the realms whose joins take the checks of a profile of
+    // anything else's (savedRealms), saved for the identity typed; one that
+    // checks too little (otherUnchecked). Once those checks failed for the
+    // identity's realm (failedRealm), the prompt says how to go on; once
+    // such a profile was gone at the join (gone), that it was.
     property string looked: ""
-    property bool saved: false
+    property var savedRealms: []
     property bool otherUnchecked: false
+    property string failedRealm: ""
+    property bool gone: false
+    readonly property string realm: Model.realm(identity)
+    readonly property bool saved: identity.trim() !== "" && savedRealms.indexOf(realm) >= 0
+    readonly property bool savedFailing: saved && failedRealm === realm
     // The domain field shown, the domain in it, and the one the server is
     // checked against (Model.serverDomain).
     readonly property bool domainShown: !saved && (domainAsked && Model.asksDomain(identity) || domainOpened)
@@ -389,6 +411,7 @@ Ui.Panel {
     onPassphraseChanged: unchecked = false
     onIdentityChanged: {
       unchecked = false
+      gone = false
       // The realm put in, untouched: the new identity's.
       if (domainOpened && domain === filled) {
         filled = Model.serverRealm(identity)
@@ -400,6 +423,19 @@ Ui.Panel {
 
     function askDomain() {
       if (Model.asksDomain(identity)) domainAsked = true
+    }
+
+    // The checks taken failed: the identity's realm is one whose joins take
+    // them, whatever the look said.
+    function savedFailed() {
+      if (savedRealms.indexOf(realm) < 0) savedRealms = savedRealms.concat([realm])
+      failedRealm = realm
+    }
+
+    // No profile to take the checks of after all, for the identity's realm.
+    function savedGone() {
+      savedRealms = savedRealms.filter(one => one !== realm)
+      gone = true
     }
 
     // The domain field shown, the realm in it unless something was typed.
@@ -434,8 +470,10 @@ Ui.Panel {
       shared = ""
       unchecked = false
       looked = ""
-      saved = false
+      savedRealms = []
       otherUnchecked = false
+      failedRealm = ""
+      gone = false
       at = ""
       caret = -1
     }
@@ -655,8 +693,8 @@ Ui.Panel {
     onExited: function(exitCode) { network.enterpriseEnded(run, exitCode) }
   }
 
-  // What the network's profiles are to a join (bin/join-enterprise
-  // --look), once an enterprise network's prompt opens: one look at a
+  // What the network's profiles are to a join (bin/join-enterprise look),
+  // once an enterprise network's prompt opens: one look at a
   // time, and one asked for meanwhile after it, so that what it says is
   // told to the prompt it was for (its output is read before it ends).
   Process {
@@ -681,16 +719,16 @@ Ui.Panel {
       return
     }
     looker.ssid = ssid
-    looker.command = [joiner, "--look", ssid]
+    looker.command = [joiner, "look", ssid]
     looker.running = true
   }
 
   function looked(ssid, text) {
     if (ask.ssid !== ssid) return
-    var said = String(text).split("\n")
+    var said = Model.looked(text)
     ask.looked = ssid
-    ask.saved = said.indexOf("saved") >= 0
-    ask.otherUnchecked = said.indexOf("unchecked") >= 0
+    ask.savedRealms = said.realms
+    ask.otherUnchecked = said.unchecked
   }
 
   Timer {
@@ -1210,6 +1248,7 @@ Ui.Panel {
         readonly property string say: tooBroad ? Model.DOMAIN_SHARED
           : wrong ? Model.DOMAIN_WRONG
           : ask.checked === "" ? (Model.mailRealm(ask.identity) ? Model.DOMAIN_MAIL : Model.DOMAIN_NEEDED)
+          : ask.gone ? Model.SAVED_GONE
           : ask.domainOpened ? Model.DOMAIN_OTHER : ""
         anchors { left: domainField.left; right: domainField.right; top: domainField.bottom; topMargin: Style.space(2) }
         visible: domainField.visible && say !== ""
@@ -1340,13 +1379,14 @@ Ui.Panel {
       }
 
       // What the network's profiles made by anything else mean: the join
-      // goes into the one that checks its server; one that checks nothing
-      // stays, and NetworkManager may fall back to it.
+      // takes the checks of one that checks its server, for the identity's
+      // realm, and says how to go on once they failed; one that checks too
+      // little stays, and NetworkManager may fall back to it.
       Words {
         id: aboutLine
         anchors { left: parent.left; right: parent.right; top: parent.top; topMargin: form.fieldsHeight + form.uncheckedHeight }
         visible: secretField.visible && text !== ""
-        text: [ask.saved ? Model.SAVED_NOTE : "", ask.otherUnchecked ? Model.OTHER_UNCHECKED : ""].filter(line => line !== "").join(" ")
+        text: [ask.savedFailing ? Model.SAVED_FAILED : ask.saved ? Model.SAVED_NOTE : "", ask.otherUnchecked ? Model.OTHER_UNCHECKED : ""].filter(line => line !== "").join(" ")
         color: network.dim
         font.pixelSize: Style.font.caption
         wrapMode: Text.WordWrap

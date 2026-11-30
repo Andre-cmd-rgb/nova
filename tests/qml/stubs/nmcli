@@ -3,7 +3,7 @@
 # (panels/network/bin/join-enterprise), with nothing of NetworkManager's
 # reached; tests/unit/shell/join-enterprise.bats uses it too. Each call is
 # noted in $HOME/stub-calls, a line a call, as `record` notes one; where
-# $HOME/nmcli-looks-apart is, those of a look (`join-enterprise --look`,
+# $HOME/nmcli-looks-apart is, those of a look (`join-enterprise look`,
 # which the panel runs as a prompt opens, beside its joins) are noted in
 # $HOME/stub-looks instead, so that a join's calls are told apart.
 #
@@ -11,7 +11,8 @@
 # tabs: uuid, type, name, SSID, key management, EAP method, inner method,
 # sign-in timeout, CA certificate, system CAs, domain, autoconnect, and
 # (optional) any other settings as <property>=<value> pairs split by ";".
-# `connection add`, `modify` and `delete` change them as nmcli would, and
+# `connection add`, `modify` and `delete` change them as nmcli would (a
+# setting with no column of its own kept with the other settings), and
 # `connection show` lists them (-t -f, of UUID, TYPE and NAME) or gives the
 # fields of those it is given (uuid <uuid>, one or more: -t name:value
 # lines, or -g values, an empty line between two profiles), leaving out
@@ -26,7 +27,9 @@
 # `connection up` notes its open files (their numbers) in
 # $HOME/nmcli-up-fds, its process in $HOME/nmcli-up-pid, waits
 # $HOME/nmcli-up-sleep seconds, then ends with the code in
-# $HOME/nmcli-up-exit; `device show` prints $HOME/nmcli-device.
+# $HOME/nmcli-up-exit, or, where $HOME/nmcli-up-exits has a line left, its
+# first one, taken away (a code a call); `device show` prints
+# $HOME/nmcli-device.
 #
 # `connection edit` notes the cache and readline keys it was given
 # (XDG_CACHE_HOME=..., INPUTRC=..., a line each) in $HOME/nmcli-edit-env,
@@ -50,7 +53,7 @@ if [[ -e $HOME/nmcli-looks-apart ]]; then
   # The script's own arguments, after its interpreter and its path: those
   # of a subshell of it are the same.
   mapfile -d '' -t parent <"/proc/$PPID/cmdline" 2>/dev/null
-  [[ ${parent[2]:-} != --look ]] || noted=$HOME/stub-looks
+  [[ ${parent[2]:-} != look ]] || noted=$HOME/stub-looks
 fi
 printf '%s\n' "$line" >>"$noted"
 profiles=$HOME/nmcli-profiles
@@ -107,14 +110,22 @@ lookup() {
 }
 # Writes <p> back as the line of its uuid, or none with --delete.
 put() {
-  local out='' cell=()
+  local out='' cell=() key settings=()
   while IFS= read -r row; do
     [[ ${row%%$'\t'*} == "${p[uuid]}" ]] || out+=$row$'\n'
   done <"$profiles"
   if [[ ${1:-} != --delete ]]; then
     # A line break given (a name's) is kept as <NL>, a line being a profile.
     for c in "${columns[@]}"; do v=${p[$c]:-}; cell+=("${v//$'\n'/<NL>}"); done
-    [[ -z ${p[_others]:-} ]] || cell+=("${p[_others]}")
+    # The other settings, in the order of their names.
+    while IFS= read -r key; do
+      case $key in
+        _others | connection.uuid | connection.type | "${columns[0]}" | "${columns[1]}") continue ;;
+        connection.timestamp) [[ ${p[$key]} != 0 ]] || continue ;;
+      esac
+      [[ " ${columns[*]} " == *" $key "* ]] || settings+=("$key=${p[$key]}")
+    done < <(printf '%s\n' "${!p[@]}" | LC_ALL=C sort)
+    ((${#settings[@]} == 0)) || cell+=("$(IFS=';'; printf '%s' "${settings[*]}")")
     out+=$(IFS=$'\t'; printf '%s' "${cell[*]}")$'\n'
   fi
   printf '%s' "$out" >"$profiles"
@@ -255,6 +266,11 @@ case "${1:-} ${2:-}" in
     sleep "$(code nmcli-up-sleep)" &
     trap 'kill $! 2>/dev/null; exit 143' TERM
     wait $!
+    if [[ -s $HOME/nmcli-up-exits ]]; then
+      mapfile -t exits <"$HOME/nmcli-up-exits"
+      printf '%s\n' "${exits[@]:1}" | sed '/^$/d' >"$HOME/nmcli-up-exits"
+      exit "${exits[0]}"
+    fi
     exit "$(code nmcli-up-exit)"
     ;;
 esac

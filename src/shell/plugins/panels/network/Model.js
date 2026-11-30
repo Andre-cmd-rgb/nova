@@ -129,15 +129,32 @@ var DOMAIN_WRONG = "Not a domain name: type one such as uni.it."
 var DOMAIN_SHARED = "Too broad: many organizations share it. Type your school's or office's own."
 var DOMAIN_OTHER = "The server may use another domain. Your school or office gives it."
 
-// The script's arguments: the network, the identity (spaces at either end
-// are no part of one), the Wi-Fi card, and how: "check", the server checked
-// against its domain (serverDomain, domain-suffix-match); "unchecked", not
-// checked, as the user chose; "saved", into the network's own profile,
-// made by anything else, that checks the server by its own means.
+// The script's arguments: a join, of the network, as the identity (spaces
+// at either end are no part of one), on the Wi-Fi card, and how: "check",
+// the server checked against its domain (serverDomain,
+// domain-suffix-match); "unchecked", not checked, as the user chose;
+// "saved", checked as a profile of anything else's for the network and
+// the identity's realm checks it, which the script takes into Nova's own:
+// a check with no domain, which the script takes no join of without such
+// a profile (NEEDS_DOMAIN).
 function joinArgs(ssid, identity, device, how, domain) {
   const who = String(identity || "").trim()
-  if (how === "unchecked" || how === "saved") return [ssid, who, device, how]
-  return [ssid, who, device, "check", serverDomain(who, domain)]
+  if (how === "unchecked") return ["join", ssid, who, device, "unchecked"]
+  return ["join", ssid, who, device, "check", how === "saved" ? "" : serverDomain(who, domain)]
+}
+
+// What the script's look found (bin/join-enterprise look), a word a line:
+// the realms whose joins take the checks of a profile of anything else's
+// ("saved:<realm>"), and whether one of anything else's checks too little
+// ("unchecked").
+function looked(text) {
+  const realms = []
+  let unchecked = false
+  for (const line of String(text || "").split("\n")) {
+    if (line.startsWith("saved:")) realms.push(line.slice(6))
+    else if (line === "unchecked") unchecked = true
+  }
+  return { realms: realms, unchecked: unchecked }
 }
 
 // The password as the script takes it on stdin: its UTF-8 bytes in hex,
@@ -158,24 +175,26 @@ function passwordHex(password) {
 
 // The script's codes for what NetworkManager's reasons do not tell
 // (bin/join-enterprise): nmcli gave up waiting, the server could not be
-// confirmed (by Nova's check, or by the checks of the network's own
-// profile, made by anything else), its password refused, another join
-// under way (a panel on another screen's bar), and a domain too broad to
-// check against.
+// confirmed (by Nova's check, or by the checks taken from a profile of
+// anything else's for the network), its password refused, another join
+// under way (a panel on another screen's bar), a domain too broad to check
+// against, and none to check against, with no such profile after all.
 var TIMED_OUT = 3
 var UNCONFIRMED = 10
 var REFUSED = 11
 var BUSY = 12
 var UNCONFIRMED_SAVED = 13
 var SHARED = 14
+var NEEDS_DOMAIN = 15
 var BUSY_TEXT = "Another network is being joined"
 
 // How long the panel waits for an enterprise join before its row says it
 // timed out, in ms, in place of Wifi.PATIENCE: past nmcli's own wait for
 // the attempt (90 s, its default, as the script asks), so that a slow
 // network (its addresses, NetworkManager gives 45 s) is NetworkManager's to
-// finish, with time for what the script does before and after.
-// tests/unit/shell/join-enterprise.bats checks the two.
+// finish, and for its second one, without the outer identity (begun within
+// 40 s, for 45), with time for what the script does before and after.
+// tests/unit/shell/join-enterprise.bats checks them.
 var ENTERPRISE_PATIENCE = 105000
 
 // What the row says once the server could not be confirmed, and what it
@@ -189,11 +208,15 @@ var UNCHECKED_NOTE = "Joining without checking saves it that way: it joins unche
 var UNCHECKED_AGAIN = "Not checking the server, as you chose: joined, it joins unchecked until you forget it. Change what you typed to check it again."
 
 // Under the fields, as the script found the network's profiles
-// (bin/join-enterprise --look): its own, made by anything else, that checks
-// its server, which the join goes into; one that checks nothing, which
-// NetworkManager may fall back to.
-var SAVED_NOTE = "Joins with this network's saved settings, which check its server."
-var OTHER_UNCHECKED = "Another saved profile for this network joins without checking its server. Forget the network to remove it."
+// (bin/join-enterprise look): one of anything else's (an eduroam
+// installer's) that checks its server for the identity's realm, whose
+// checks the join takes; those checks failed, the way on; one that checks
+// too little, which NetworkManager may fall back to. Gone by the time of
+// the join, the domain is asked for, with why.
+var SAVED_NOTE = "Checks the server the way this network's saved settings do."
+var SAVED_FAILED = "This network's saved settings could not confirm its server. If your school or office changed it, forget the network and join again."
+var OTHER_UNCHECKED = "Another saved profile for this network does not check its server. Forget the network to remove it."
+var SAVED_GONE = "This network's saved settings are gone. Check the server's domain."
 
 // What a failed join's row says, by the script's code and the reason
 // NetworkManager gave, if it gave one (Wifi.failureText): a password
@@ -201,6 +224,7 @@ var OTHER_UNCHECKED = "Another saved profile for this network joins without chec
 function enterpriseFailure(code, reason, reasons) {
   if (code === UNCONFIRMED || code === UNCONFIRMED_SAVED) return UNCONFIRMED_TEXT
   if (code === SHARED) return DOMAIN_SHARED
+  if (code === NEEDS_DOMAIN) return SAVED_GONE
   if (code === TIMED_OUT) return Wifi.TIMED_OUT.connect
   if (code === BUSY) return BUSY_TEXT
   return Wifi.failureText(code === REFUSED ? reasons.WifiAuthTimeout : reason, true, reasons)

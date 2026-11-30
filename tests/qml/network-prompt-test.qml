@@ -18,7 +18,7 @@ import "plugins/panels/network"
 // meanwhile; a network whose row is scrolled out of the list is still
 // heard. A prompt is opened by a click on its row, as a user opens one; an
 // enterprise network's has the panel look at its profiles
-// (bin/join-enterprise --look), with nmcli a stub, so that no
+// (bin/join-enterprise look), with nmcli a stub, so that no
 // NetworkManager of the machine's is reached. network-enterprise-test takes
 // joins through the rest.
 ShellRoot {
@@ -200,14 +200,17 @@ ShellRoot {
   }
 
   // A click on the row of <ssid>, near its top, on its name, once the list
-  // shows it; then <then>.
+  // shows it, where it is drawn (Qt Quick lays out a list once a frame, as
+  // it polishes it: a click mapped before then lands where the row was);
+  // then <then>, once a field of its prompt has the keys.
   function openRow(ssid, then) {
     when(() => rowItem(ssid) !== null, () => {
       const row = rowItem(ssid)
       const window = surface().contentItem
       if (input.parent !== window) input.parent = window
+      for (let up = row; up; up = up.parent) if (typeof up.forceLayout === "function") up.forceLayout()
       input.mouseClick(row, row.width / 3, 10)
-      then()
+      when(() => shown(item => item.placeholderText !== undefined && item.activeFocus) !== null, then, "the prompt of " + ssid + " has the keys")
     }, "the list shows " + ssid)
   }
 
@@ -254,7 +257,7 @@ ShellRoot {
   // Typing an identity while scans come.
   function kept() {
     check(list().interactive, "the list is long enough to scroll")
-    openRow("staff", () => after(100, () => {
+    openRow("staff", () => {
       check(identity() !== null && identity().activeFocus, "an enterprise network's prompt: the identity has the keys")
       typeKeys("ana")
       same(identity().text, "ana", "typed")
@@ -277,7 +280,7 @@ ShellRoot {
           })
         })
       })
-    }))
+    })
   }
 
   // Up and Down between the fields, and no further: the list's own row, its
@@ -332,12 +335,12 @@ ShellRoot {
 
   // A failure's two seconds, the rows made anew in the middle of them.
   function failed() {
-    openRow("home", () => after(100, () => {
+    openRow("home", () => {
       check(secret().activeFocus, "a passphrase's prompt: the passphrase has the keys")
       typeKeys("hunter22")
       press(Qt.Key_Return)
       failedOn()
-    }))
+    })
   }
 
   function failedOn() {
@@ -365,7 +368,7 @@ ShellRoot {
     panel.syncRows()
     after(100, () => {
       list().positionViewAtEnd()
-      openRow("far", () => after(100, () => {
+      openRow("far", () => {
         check(secret() !== null && secret().activeFocus, "far, last in the list: its prompt")
         typeKeys("hunter22")
         press(Qt.Key_Return)
@@ -386,7 +389,7 @@ ShellRoot {
           panel.close()
           finish()
         })
-      }))
+      })
     })
   }
 }

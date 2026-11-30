@@ -1,11 +1,14 @@
 #!/bin/bash
-# Joins a WPA Enterprise network (PEAP with MSCHAPv2) for the bar's network
-# panel (Panel.qml), and says in its exit code how it went:
+# Joins a WPA Enterprise network (PEAP with MSCHAPv2, or as a profile of
+# anything else's for it signs in, below) for the bar's network panel
+# (Panel.qml), and says in its exit code how it went:
 #
-#   join-enterprise <ssid> <identity> <interface> check <domain>
-#   join-enterprise <ssid> <identity> <interface> unchecked
-#   join-enterprise <ssid> <identity> <interface> saved
-#   join-enterprise --look <ssid>
+#   join-enterprise join <ssid> <identity> <interface> check <domain>
+#   join-enterprise join <ssid> <identity> <interface> unchecked
+#   join-enterprise look <ssid>
+#
+# What to do comes first, so that a network may have any name, "look" or
+# "--look" too.
 #
 # The server is checked before the password goes to it: `check` asks for a
 # certificate that leads to one the system trusts (802-1x.system-ca-certs,
@@ -20,39 +23,71 @@
 # the panel takes one (Model.domainName: "a;b.it" is none, where
 # NetworkManager would read two), nor a public suffix ("ac.uk", "github.io":
 # anyone can have a domain under one, and a certificate for it), told by
-# libpsl's psl. `unchecked` is the user's own choice, offered once the check
-# failed or no domain was given: the profile is saved without it.
+# libpsl's psl. <domain> is "" where the panel has none to give, which only
+# the checks of a profile of anything else's can stand in for (below): with
+# none, nothing is done, and the panel asks for the domain (15).
+# `unchecked` is the user's own choice, offered once the check failed or no
+# domain was given: the profile is saved without it.
 #
-# A profile made by anything else for the network that checks its server by
-# its own means (an eduroam installer's, with its school's certificate) is
-# never joined beside, nor in place of, by a weaker one: whatever the mode,
-# the join goes into it, by its uuid, its checks as they are, with the
-# identity and password typed (its old password, which NetworkManager would
-# send before the new one, taken away). `saved` asks for that, and nothing
-# else; `--look` says what the panel needs to know first, a word a line:
-# "saved" for such a profile, "unchecked" for one of anything else's that
-# checks nothing (NetworkManager may fall back to it, and the panel says
-# so).
+# A profile that anything else made for the network (an eduroam
+# installer's, CAT's or geteduroam's) may know the server better than a
+# domain does: its school's own certificate, the server's exact name. Its
+# checks count when they hold the server to its name: a certificate
+# authority (one of its own, a folder of them, or the system's) and a match
+# that a certificate for another name fails, domain-match,
+# altsubject-matches, or a domain-suffix-match that is no public suffix. An
+# authority alone (the system's bundle given as a file, as many guides
+# have it, or a school's own, beside the system's), or a subject-match (a
+# part of the name, anywhere in it), passes a certificate that others can
+# have: such a profile checks too little. When the identity typed has that
+# profile's realm, its identity's or its outer identity's (eduroam takes a
+# sign-in to its realm's own server, which another school's checks would
+# turn away), the join takes the profile's checks, its methods (TTLS with
+# PAP, say) and its outer identity into a profile of Nova's own, made as
+# any other, whatever was asked: `unchecked` too, as nothing weaker is
+# joined while they are there. Of several, it takes the one NetworkManager
+# used last. The profile it took them
+# from is never changed: its identity and password, how its secrets are
+# kept, and the card it is bound to stay as they were. Its certificate is
+# taken by its path, which nmcli reads as the user does: one only root can
+# read (one NetworkManager was given as bytes, which it keeps beside its
+# profile) cannot be, and such a profile counts for nothing.
 #
-# A new profile has an outer identity, anonymous@ the identity's realm, as
-# eduroam's own profiles (CAT) have it: the real one then goes only inside
-# the tunnel, to the server that passed the check, never in the clear to
-# whatever access point answers. With no realm it has none: the server
-# would not know where to send it.
+# `look` says what the panel needs to know first, a word a line:
+# "saved:<realm>" for each realm whose joins take another's checks so (the
+# realm "" for an identity with none), and "unchecked" for a profile of
+# anything else's for the network, signing in with a password, that checks
+# too little, which NetworkManager may fall back to (the panel says so).
+#
+# A profile Nova makes with its own check, or none, has an outer identity,
+# anonymous@ the identity's realm, as eduroam's own profiles (CAT) have it:
+# the real one then goes only inside the tunnel, to the server that passed
+# the check, never in the clear to whatever access point answers. With no
+# realm it has none, and the real one goes outside: the server would not
+# know where to send an anonymous one. Some servers judge the outer
+# identity before they show a certificate (a Windows NPS policy on the
+# user's name): an attempt whose sign-in failed before any certificate of
+# the server's came is made once more without it, the real identity
+# outside then, as before Nova gave one. The check, if asked, still holds,
+# so the password goes nowhere else, but someone posing as the network can
+# turn the first try away to learn the identity, which the outer one hid.
+# Joined so, the profile keeps no outer identity. A profile whose checks
+# were taken from another's has that one's outer identity, as its school
+# gave it, and is tried once.
 #
 # The password comes on stdin, one line: its UTF-8 bytes in hex, "0x..."
 # (Model.passwordHex). It goes to 802-1x.password-raw through the prompt of
 # `nmcli connection edit`, never on a command line, which every user can
 # read in /proc, and exactly: that prompt strips the spaces at either end of
 # a line, and takes a value of spaces alone for none, but hex has neither.
-# It reaches no file but NetworkManager's own: the prompt keeps every line
-# it is given in $XDG_CACHE_HOME/nmcli-history, readable by all, and never
-# takes it away, so its cache is /dev/null, where no file can be (nmcli
-# warns that it cannot read one there, and saves nothing); nor does it read
-# the user's readline keys (~/.inputrc), and no core dump is kept of this
-# script or what it starts. The prompt goes on past a line it refused and
-# ends in 0 all the same: its words say whether the password was set and
-# saved.
+# The prompt reads it from a pipe, and it reaches no file but
+# NetworkManager's own: the prompt keeps every line it is given in
+# $XDG_CACHE_HOME/nmcli-history, readable by all, and never takes it away,
+# so its cache is /dev/null, where no file can be (nmcli warns that it
+# cannot read one there, and saves nothing); nor does it read the user's
+# readline keys (~/.inputrc), and no core dump is kept of this script or
+# what it starts. The prompt goes on past a line it refused and ends in 0
+# all the same: its words say whether the password was set and saved.
 #
 # One join at a time: a bar on each screen has a panel of its own, and a
 # second join would take the first one's profile for a leftover. The lock
@@ -63,26 +98,29 @@
 # nothing.
 #
 # Nova's own profiles. NetworkManager keeps no note of who made a profile,
-# so Nova's are told by their shape, which its joins have given them since
-# v1.0.0-rc.15: PEAP with MSCHAPv2, an 8 s sign-in timeout, no certificate
-# or server match of their own, no outer identity but anonymous@ the realm,
-# and named as their network. While a join
-# runs, its profile is named "<network> (joining)", with autoconnect off,
-# so that NetworkManager starts nothing of it before the password is set
-# and the journal's cursor taken; joined, it takes the network's name and
-# autoconnect. Then Nova's earlier profiles for the network are deleted, so
-# that NetworkManager does not go back to them, unchecked perhaps; never one
+# so Nova gives its own a uuid of its own kind: version 8 (RFC 9562's, made
+# by an application), its last group beginning 6e6f7661 ("nova"), which
+# nothing else makes by chance; a profile of Nova's with checks taken from
+# another's is still Nova's. Those it made before were told by their shape,
+# and still are: PEAP with MSCHAPv2, an 8 s sign-in timeout, no certificate
+# or server match of their own, no outer identity but anonymous@ the realm.
+# Either way they are named as their network. While a join runs, its
+# profile is named "<network> (joining)", with autoconnect off, so that
+# NetworkManager starts nothing of it before the password is set and the
+# journal's cursor taken; joined, it takes the network's name and
+# autoconnect, and is the network's newest, which NetworkManager prefers.
+# Then Nova's earlier profiles for the network are deleted, so that
+# NetworkManager does not go back to them, unchecked perhaps; never one
 # made by anything else (a VPN of the same name, a passphrase's, an eduroam
-# installer's with its school's certificate, one given a server match by
-# hand), nor a checked one after a join without the check, nor one checked
-# against a domain after a join checked against none. The profiles are
-# listed by uuid and type alone, and each one's name and fields read by its
-# uuid, as they are (-e no): a name, the user's network's own, may have a
-# colon or a line break in it, which nmcli writes as it is. Each nmcli call
-# reads every profile NetworkManager has, so the names and SSIDs of all of
-# them are read in one call, a sieve, and only those it leaves read one by
-# one. Profiles still joining, the leftovers of joins killed with their
-# watchers, go whenever a join has made its attempt, however it went.
+# installer's), nor, after a join without the check, one of Nova's that
+# checks the server. The profiles are listed by uuid and type alone, and
+# each one's name and fields read by its uuid, as they are (-e no): a name,
+# the user's network's own, may have a colon or a line break in it, which
+# nmcli writes as it is. Each nmcli call reads every profile NetworkManager
+# has, so the names and SSIDs of all of them are read in one call, a sieve,
+# and only those it leaves read one by one. Profiles still joining, the
+# leftovers of joins killed with their watchers, go whenever a join has
+# made its attempt, however it went.
 #
 # Killed outright (the shell kills what it runs so when it reloads, and no
 # trap runs), the join leaves nothing that matters: nmcli's attempt dies
@@ -108,15 +146,16 @@
 #       sent: PEAP checks the server before the password goes through.
 #   11  the server, past that check, refused the identity and password
 #   12  another join of the user's was under way
-#   13  the server could not be confirmed by the checks of the network's
-#       own profile, made by anything else (the join went into it): none
-#       but its own are offered
+#   13  the server could not be confirmed by the checks taken from a
+#       profile of anything else's: none weaker are offered
 #   14  the domain is a public suffix, which no check is made against;
 #       nothing done
-#   2   asked wrongly (`check` with no domain or what is no domain name,
-#       `saved` with no such profile, an identity with a control character,
-#       too); 1 anything else, which NetworkManager's reason tells (no runtime
-#       dir of the user's, no psl, too)
+#   15  no domain to check the server against, and no profile of anything
+#       else's whose checks could stand in for one; nothing done
+#   2   asked wrongly (`check` with what is no domain name, an identity
+#       with a control character, too); 1 anything else, which
+#       NetworkManager's reason tells (no runtime dir of the user's, no
+#       psl, too)
 #
 # NetworkManager cannot tell 10 from 11: it takes both for secrets that did
 # not work, asks for new ones, and with none given ends in NoSecrets.
@@ -136,16 +175,15 @@
 # was unchecked.
 #
 # On TERM (the panel gave up waiting, or the user put the prompt away), the
-# attempt stops and its profile is deleted (a profile of anything else's,
-# joined into, stays); once it has joined, TERM is let go by, and the
-# profile stays.
+# attempt stops and its profile is deleted; once it has joined, TERM is let
+# go by, and the profile stays.
 
 set -u
 ulimit -c 0
 
 usage() {
-  echo "usage: join-enterprise <ssid> <identity> <interface> check <domain> | unchecked | saved" >&2
-  echo "       join-enterprise --look <ssid>" >&2
+  echo "usage: join-enterprise join <ssid> <identity> <interface> check <domain> | unchecked" >&2
+  echo "       join-enterprise look <ssid>" >&2
   exit 2
 }
 
@@ -173,46 +211,54 @@ public_suffix() { # domain
   esac
 }
 
-if [[ ${1:-} == --look ]]; then
-  (($# == 2)) && [[ -n $2 ]] || usage
-  ssid=$2 mode=look identity='' iface='' domain=''
-else
-  (($# >= 4)) || usage
-  ssid=$1 identity=$2 iface=$3 mode=$4 domain=${5:-}
-  [[ -n $ssid && -n $identity && -n $iface ]] || usage
-  # It goes to nmcli's prompt when the join goes into another's profile:
-  # a line break would be a command of its own there.
-  [[ $(LC_ALL=C; printf '%s' "${identity//[[:cntrl:]]/}") == "$identity" ]] || usage
-fi
-checks=()
-case $mode in
-  check)
-    (($# == 5)) || usage
-    domain=$(domain_name "$domain")
-    [[ -n $domain ]] || usage
-    public_suffix "$domain"
-    case $? in
-      0) exit 14 ;;
-      1) ;;
-      *)
-        echo "join-enterprise: psl (libpsl) cannot tell a public suffix" >&2
-        exit 1
-        ;;
-    esac
-    checks=(802-1x.system-ca-certs yes 802-1x.domain-suffix-match "$domain")
+# The realm of an identity: the domain name after its last @, "" for none
+# (Model.realm).
+realm_of() { # identity
+  [[ $1 != *@* ]] || domain_name "${1##*@}"
+}
+
+case ${1:-} in
+  look)
+    (($# == 2)) && [[ -n $2 ]] || usage
+    ssid=$2 identity='' iface='' mode=look domain=''
     ;;
-  unchecked | saved) (($# == 4)) || usage ;;
-  look) ;;
+  join)
+    (($# >= 5)) || usage
+    ssid=$2 identity=$3 iface=$4 mode=$5 domain=${6:-}
+    [[ -n $ssid && -n $identity && -n $iface ]] || usage
+    # No identity has a control character in it.
+    [[ $(LC_ALL=C; printf '%s' "${identity//[[:cntrl:]]/}") == "$identity" ]] || usage
+    case $mode in
+      check)
+        (($# == 6)) || usage
+        if [[ -n $domain ]]; then
+          domain=$(domain_name "$domain")
+          [[ -n $domain ]] || usage
+          public_suffix "$domain"
+          case $? in
+            0) exit 14 ;;
+            1) ;;
+            *)
+              echo "join-enterprise: psl (libpsl) cannot tell a public suffix" >&2
+              exit 1
+              ;;
+          esac
+        fi
+        ;;
+      unchecked) (($# == 5)) || usage ;;
+      *) usage ;;
+    esac
+    ;;
   *) usage ;;
 esac
 
-# The outer identity of a new profile: anonymous@ the identity's realm.
-realm=''
-[[ $identity != *@* ]] || realm=$(domain_name "${identity##*@}")
+# The outer identity of a profile of Nova's own checks: anonymous@ the
+# identity's realm.
+realm=$(realm_of "$identity")
 outer=()
 [[ -z $realm ]] || outer=(802-1x.anonymous-identity "anonymous@$realm")
 
-# The password, but for --look, which joins nothing.
+# The password, but for a look, which joins nothing.
 secret=''
 if [[ $mode != look ]]; then
   IFS= read -r secret || true
@@ -231,6 +277,9 @@ journalctl() { command journalctl "$@" 8>&- 9>&-; }
 
 joining=' (joining)'
 
+# Nova's own uuids: version 8, the last group beginning 6e6f7661.
+nova_uuid='^[0-9a-f]{8}-[0-9a-f]{4}-8[0-9a-f]{3}-[89ab][0-9a-f]{3}-6e6f7661[0-9a-f]{4}$'
+
 # ---- The profiles NetworkManager has
 
 # Into <got>, the value of <field> of profile <uuid>, exactly as it is: a
@@ -242,21 +291,22 @@ get() { # uuid field
 }
 
 # Into <field>, the fields of profile <uuid> that tell what it is:
-# <field>[connection.id] and so on. Its name and SSID are read by
-# themselves (get); the rest, no name, in one go, where a setting it has
+# <field>[connection.id] and so on, and its uuid. Its name and SSID are read
+# by themselves (get); the rest, no name, in one go, where a setting it has
 # none of (802-1x on a passphrase's) leaves its fields out, and a line that
 # is no field is passed over.
 declare -A field
 shape=(802-11-wireless-security.key-mgmt 802-1x.eap 802-1x.phase2-auth 802-1x.auth-timeout 802-1x.system-ca-certs
   802-1x.domain-suffix-match 802-1x.identity 802-1x.anonymous-identity connection.timestamp)
-# Those none of Nova's profiles has: a certificate, or a match of the
-# server's, given by anything else.
+# Those none of Nova's profiles had before they were told by their uuids: a
+# certificate, or a match of the server's, given by anything else, and an
+# inner method in EAP.
 others=(802-1x.ca-cert 802-1x.ca-path 802-1x.domain-match 802-1x.altsubject-matches 802-1x.subject-match
   802-1x.phase2-ca-cert 802-1x.phase2-ca-path 802-1x.phase2-domain-suffix-match
-  802-1x.phase2-domain-match 802-1x.phase2-subject-match 802-1x.phase2-altsubject-matches)
+  802-1x.phase2-domain-match 802-1x.phase2-subject-match 802-1x.phase2-altsubject-matches 802-1x.phase2-autheap)
 read_shape() { # uuid
   local line
-  field=()
+  field=([connection.uuid]=$1)
   while IFS= read -r line; do
     [[ $line == [!:]*:* ]] || continue
     field[${line%%:*}]=${line#*:}
@@ -267,49 +317,103 @@ read_shape() { # uuid
   field[802-11-wireless.ssid]=$got
 }
 
-# Whether the profile read is Nova's, named <name> for its network.
+# Whether the profile read is Nova's, named <name> for its network: by its
+# uuid, or, made before Nova gave its own, by its shape.
 novas() { # name
-  local other outer_id=${field[802-1x.anonymous-identity]-} own_realm=''
-  [[ ${field[connection.id]-} == "$1" && ${field[802-11-wireless-security.key-mgmt]-} == wpa-eap &&
-    ${field[802-1x.eap]-} == peap && ${field[802-1x.phase2-auth]-} == mschapv2 &&
-    ${field[802-1x.auth-timeout]-} == 8 ]] || return 1
+  local other outer_id=${field[802-1x.anonymous-identity]-} own_realm
+  [[ ${field[connection.id]-} == "$1" ]] || return 1
+  if [[ ${field[connection.uuid]} =~ $nova_uuid ]]; then
+    [[ ${field[802-11-wireless-security.key-mgmt]-} == wpa-eap* ]]
+    return
+  fi
+  [[ ${field[802-11-wireless-security.key-mgmt]-} == wpa-eap && ${field[802-1x.eap]-} == peap &&
+    ${field[802-1x.phase2-auth]-} == mschapv2 && ${field[802-1x.auth-timeout]-} == 8 ]] || return 1
   for other in "${others[@]}"; do [[ -z ${field[$other]-} ]] || return 1; done
-  # An outer identity, if any, is the one Nova gives: anonymous@ the realm.
+  # An outer identity, if any, is the one Nova gave: anonymous@ the realm.
   [[ -n $outer_id ]] || return 0
-  [[ ${field[802-1x.identity]-} != *@* ]] || own_realm=$(domain_name "${field[802-1x.identity]##*@}")
+  own_realm=$(realm_of "${field[802-1x.identity]-}")
   [[ -n $own_realm && $outer_id == "anonymous@$own_realm" ]]
 }
 
-# Whether the profile read checks its server by its own means: a CA of its
-# own, or the system's for a name it matches.
-checks_server() {
-  [[ -z ${field[802-1x.ca-cert]-} && -z ${field[802-1x.ca-path]-} ]] || return 0
-  [[ ${field[802-1x.system-ca-certs]-} == yes ]] || return 1
-  [[ -n ${field[802-1x.domain-suffix-match]-}${field[802-1x.domain-match]-}${field[802-1x.altsubject-matches]-}${field[802-1x.subject-match]-} ]]
+# Whether a profile of Nova's read checks the server at all.
+nova_checks() {
+  [[ ${field[802-1x.system-ca-certs]-} == yes ]] || [[ -n ${field[802-1x.ca-cert]-}${field[802-1x.ca-path]-}${field[802-1x.domain-suffix-match]-}${field[802-1x.domain-match]-}${field[802-1x.altsubject-matches]-}${field[802-1x.subject-match]-} ]]
+}
+
+# Whether the profile read signs in with a password: PEAP or TTLS (a list
+# of them, split by commas, as nmcli writes one), inside them a method that
+# takes one, never a certificate of the user's own (tls).
+passworded() {
+  local method rest=${field[802-1x.eap]-}
+  [[ -n $rest ]] || return 1
+  rest+=,
+  while [[ -n $rest ]]; do
+    method=${rest%%,*} rest=${rest#*,}
+    [[ $method == peap || $method == ttls ]] || return 1
+  done
+  [[ ${field[802-1x.phase2-auth]-} =~ ^(|pap|chap|mschap|mschapv2|gtc|md5)$ &&
+    ${field[802-1x.phase2-autheap]-} =~ ^(|md5|mschapv2|gtc)$ ]]
+}
+
+# Whether the profile read trusts an authority for the server's
+# certificate: its own, a folder of them, or the system's.
+authority() {
+  [[ -n ${field[802-1x.ca-cert]-}${field[802-1x.ca-path]-} || ${field[802-1x.system-ca-certs]-} == yes ]]
+}
+
+# Whether the profile read holds the server to its name: a match of all of
+# it (domain-match, altsubject-matches), or a domain-suffix-match whose
+# every domain (split by ";") is a domain name and no public suffix. A
+# subject-match, a part of the name anywhere in it, is none.
+names_server() {
+  local name rest=${field[802-1x.domain-suffix-match]-}
+  [[ -z ${field[802-1x.domain-match]-}${field[802-1x.altsubject-matches]-} ]] || return 0
+  [[ -n $rest ]] || return 1
+  rest+=';'
+  while [[ -n $rest ]]; do
+    name=$(domain_name "${rest%%;*}") rest=${rest#*;}
+    [[ -n $name ]] || return 1
+    public_suffix "$name"
+    (($? == 1)) || return 1
+  done
+}
+
+# Whether the profile read's certificate can be taken by its path: none,
+# a PKCS#11 one, or a file the user can read (nmcli reads it as they do).
+takeable() {
+  local ca=${field[802-1x.ca-cert]-}
+  [[ -z $ca || $ca == pkcs11:* ]] || [[ $ca == /* && -f $ca && -r $ca ]]
 }
 
 # Into <kind>, what profile <uuid> is to a join of <ssid>, read exactly:
 #   joining    Nova's, still joining, for any network: a leftover
 #   nova       Nova's for this network
-#   saved      anything else's for it that checks its server by its own
-#              means, with a password to sign in (PEAP or TTLS): a join of
-#              the network goes into it
-#   unchecked  anything else's for it, an enterprise one, that checks nothing
-#   ""         anything else (a passphrase's, a certificate's of its own)
+#   strong     anything else's for it, signing in with a password, whose
+#              checks hold the server to its name and can be taken; its
+#              realms (its identity's, its outer identity's, of those it
+#              has) in <realms>
+#   unchecked  anything else's for it, signing in with a password, that
+#              checks too little
+#   ""         anything else (a passphrase's, a certificate's of its own,
+#              one whose certificate only root can read)
 classify() { # uuid
-  local name net eap
-  kind=''
+  local name net
+  kind='' realms=()
   read_shape "$1"
-  name=${field[connection.id]-} net=${field[802-11-wireless.ssid]-} eap=${field[802-1x.eap]-}
+  name=${field[connection.id]-} net=${field[802-11-wireless.ssid]-}
   if [[ $name == *"$joining" ]] && novas "$net$joining"; then
     kind=joining
   elif [[ $net == "$ssid" && ${field[802-11-wireless-security.key-mgmt]-} == wpa-eap* ]]; then
     if novas "$ssid"; then
       kind=nova
-    elif ! checks_server; then
-      kind=unchecked
-    elif [[ $eap == peap || $eap == ttls ]]; then
-      kind=saved
+    elif passworded; then
+      if ! authority || ! names_server; then
+        kind=unchecked
+      elif takeable; then
+        kind=strong
+        [[ -z ${field[802-1x.identity]-} ]] || realms+=("$(realm_of "${field[802-1x.identity]}")")
+        [[ -z ${field[802-1x.anonymous-identity]-} ]] || realms+=("$(realm_of "${field[802-1x.anonymous-identity]}")")
+      fi
     fi
   fi
 }
@@ -361,20 +465,17 @@ sieve() {
 
 # ---- What the panel needs to know before it asks
 
-# A word a line: "saved", when a join goes into another's profile that
-# checks the server (the panel asks for no domain, and offers no join
-# without the check); "unchecked", when anything else left one that checks
-# nothing, which NetworkManager may fall back to (the panel says so).
 if [[ $mode == look ]]; then
-  saw_saved='' saw_unchecked=''
+  declare -A saw=()
+  saw_unchecked=''
   while IFS= read -r uuid; do
     classify "$uuid"
     case $kind in
-      saved) saw_saved=1 ;;
+      strong) for one in "${realms[@]}"; do saw[":$one"]=1; done ;;
       unchecked) saw_unchecked=1 ;;
     esac
   done < <(sieve)
-  [[ -z $saw_saved ]] || echo saved
+  for one in "${!saw[@]}"; do printf 'saved%s\n' "$one"; done | LC_ALL=C sort
   [[ -z $saw_unchecked ]] || echo unchecked
   exit 0
 fi
@@ -392,33 +493,61 @@ fi
 exec 9>>"$run/nova-join-enterprise.lock" || exit 1
 flock -n 9 || exit 12
 
-# ---- The profile joined
+# ---- How the server is checked
 
-# Another's that checks the server, the one NetworkManager used last; else
-# one of Nova's, made now.
-into='' stamp=-1
+# By the checks of a profile of anything else's for the network, of the
+# identity's realm, the one NetworkManager used last, taken with its
+# methods and outer identity (<method>, <outer>, <checks>); else by the
+# domain, or not at all, as asked.
+from='' stamp=-1 method=() checks=()
+of_realm() {
+  local one
+  for one in "${realms[@]}"; do [[ $one != "$realm" ]] || return 0; done
+  return 1
+}
+take() {
+  local key
+  method=(802-1x.eap "${field[802-1x.eap]}")
+  for key in 802-1x.phase2-auth 802-1x.phase2-autheap; do
+    [[ -z ${field[$key]-} ]] || method+=("$key" "${field[$key]}")
+  done
+  outer=()
+  [[ -z ${field[802-1x.anonymous-identity]-} ]] || outer=(802-1x.anonymous-identity "${field[802-1x.anonymous-identity]}")
+  checks=()
+  [[ ${field[802-1x.system-ca-certs]-} != yes ]] || checks+=(802-1x.system-ca-certs yes)
+  for key in 802-1x.ca-cert 802-1x.ca-path 802-1x.domain-suffix-match 802-1x.domain-match 802-1x.altsubject-matches \
+    802-1x.subject-match; do
+    [[ -z ${field[$key]-} ]] || checks+=("$key" "${field[$key]}")
+  done
+}
 while IFS= read -r uuid; do
   classify "$uuid"
-  [[ $kind == saved ]] || continue
+  if [[ $kind != strong ]] || ! of_realm; then continue; fi
   when=${field[connection.timestamp]-0}
   [[ $when =~ ^[0-9]+$ ]] || when=0
-  if ((when > stamp)); then into=$uuid stamp=$when; fi
+  ((when > stamp)) || continue
+  from=$uuid stamp=$when
+  take
 done < <(sieve)
-[[ $mode != saved || -n $into ]] || usage
-own=1
-[[ -z $into ]] || own=0
+if [[ -n $from ]]; then
+  how=taken
+else
+  how=$mode
+  method=(802-1x.eap peap 802-1x.phase2-auth mschapv2)
+  [[ $how != check ]] || checks=(802-1x.system-ca-certs yes 802-1x.domain-suffix-match "$domain")
+  [[ $how != check || -n $domain ]] || exit 15
+fi
 
 # Once the attempt was made (<tried>), however the join ends, the Wi-Fi
 # profiles gone through, once, for what goes:
 # - the leftovers of joins killed with their watchers: Nova's profiles
 #   still joining (with the lock held, none is another join of the
 #   user's);
-# - once joined (<how> "joined"), Nova's earlier profiles for this network,
-#   but never one that checks more than this join did: after a join of
-#   Nova's without the check, one that checks the server stays; after one
-#   checked against a domain, or one into another's profile, none does.
+# - once joined (<outcome> "joined"), Nova's earlier profiles for this
+#   network, but, after a join without the check, never one that checks
+#   the server.
 tried=0
-sweep() { # how
+sweep() { # outcome
   local uuid
   while IFS= read -r uuid; do
     [[ $uuid != "$u" ]] || continue
@@ -427,9 +556,7 @@ sweep() { # how
       joining) ;;
       nova)
         [[ $1 == joined ]] || continue
-        if ((own)) && [[ $mode != check ]]; then
-          [[ ${field[802-1x.system-ca-certs]-} != yes && -z ${field[802-1x.domain-suffix-match]-} ]] || continue
-        fi
+        if [[ $how == unchecked ]] && nova_checks; then continue; fi
         ;;
       *) continue ;;
     esac
@@ -475,78 +602,80 @@ watching() { # uuid name
 
 # ---- The join
 
-u=$into
-((!own)) || u=$(uuidgen) || exit 1
-# A profile made now has a watcher, its end of the pipe on 8; a watcher gone
-# already makes writing to it no reason to end otherwise.
-watcher=''
-trap 'trap "" PIPE; [[ -z $watcher ]] || printf "done\n" >&8 2>/dev/null' EXIT
-if ((own)); then
-  exec 8> >(exec bash -c "$(declare -f watching)"'; watching "$@"' watching "$u" "$ssid$joining" >/dev/null 2>&1 9>&-)
-  watcher=$!
-fi
+# A uuid of Nova's own: uuidgen's, its version 8 and its mark put in.
+u=$(uuidgen) || exit 1
+u=${u,,}
+[[ $u =~ ^([0-9a-f]{8}-[0-9a-f]{4}-)[0-9a-f]([0-9a-f]{3}-[89ab][0-9a-f]{3}-)[0-9a-f]{8}([0-9a-f]{4})$ ]] || exit 1
+u=${BASH_REMATCH[1]}8${BASH_REMATCH[2]}6e6f7661${BASH_REMATCH[3]}
+# The watcher, its end of the pipe on 8; a watcher gone already makes
+# writing to it no reason to end otherwise.
+exec 8> >(exec bash -c "$(declare -f watching)"'; watching "$@"' watching "$u" "$ssid$joining" >/dev/null 2>&1 9>&-)
+trap 'trap "" PIPE; printf "done\n" >&8 2>/dev/null' EXIT
 
 attempt=''
 stop() {
   [[ -z $attempt ]] || kill "$attempt" 2>/dev/null
-  ((!own)) || nmcli connection delete uuid "$u" >/dev/null 2>&1
+  nmcli connection delete uuid "$u" >/dev/null 2>&1
   ((!tried)) || sweep failed
   exit 1
 }
 trap stop TERM
 
 # What nmcli's prompt is given (printf is bash's own: no process is started
-# with the password): for a profile made now, the password; for another's
-# joined into, the identity typed too, and its old password taken away,
-# which NetworkManager would send before the new one (it keeps every secret
-# but those an update gives, and this one gives them).
-told() {
-  ((own)) || printf 'set 802-1x.identity %s\nset 802-1x.password-raw-flags 0\nremove 802-1x.password\n' "$identity"
-  printf 'set 802-1x.password-raw %s\nsave\nquit\n' "$secret"
-}
+# with the password).
+told() { printf 'set 802-1x.password-raw %s\nsave\nquit\n' "$secret"; }
 
-if ((own)); then
-  nmcli connection add type wifi con-name "$ssid$joining" ssid "$ssid" connection.uuid "$u" connection.autoconnect no \
-    wifi-sec.key-mgmt wpa-eap 802-1x.eap peap 802-1x.phase2-auth mschapv2 \
-    802-1x.identity "$identity" "${outer[@]}" 802-1x.auth-timeout 8 "${checks[@]}" >/dev/null || exit 1
-fi
+nmcli connection add type wifi con-name "$ssid$joining" ssid "$ssid" connection.uuid "$u" connection.autoconnect no \
+  wifi-sec.key-mgmt wpa-eap "${method[@]}" 802-1x.identity "$identity" "${outer[@]}" 802-1x.auth-timeout 8 \
+  "${checks[@]}" >/dev/null || exit 1
 # In the C locale, nmcli's words are its own, untranslated; they stay in
 # memory, matched as one text (a loop over its lines would put them in a
-# file beyond 64 KiB).
-edited=$(told | LC_ALL=C XDG_CACHE_HOME=/dev/null INPUTRC=/dev/null nmcli connection edit uuid "$u" 2>&1) || stop
+# file beyond 64 KiB). The prompt reads the password from a pipe of its
+# own, whose writer holds neither the lock nor the watcher's pipe, and whose
+# end is no part of the prompt's exit code.
+edited=$(LC_ALL=C XDG_CACHE_HOME=/dev/null INPUTRC=/dev/null nmcli connection edit uuid "$u" < <(told 8>&- 9>&-) 2>&1) || stop
 unset secret
 [[ $edited != "Error:"* && $edited != *$'\n'"Error:"* && $edited != *"nmcli> Error:"* &&
   $edited == *"($u) successfully updated."* ]] || stop
 unset edited
 
-# The journal from here on is this attempt's.
-mark=$(journalctl -q -n 1 --show-cursor -o cat 2>/dev/null)
-mark=${mark##*$'\n'}
-if [[ $mark == "-- cursor: "* ]]; then mark=${mark#-- cursor: }; else mark=''; fi
+# How long nmcli waits for the attempt (its own default), and for one more
+# without the outer identity, made only within <again_within> s of the
+# first's start: under the panel's patience, either way
+# (tests/unit/shell/join-enterprise.bats checks it).
+wait_for=90 again_within=40 again_for=45
 
-# In the background, so that TERM is heard while nmcli waits; dying with
-# this script, should it be killed outright, and holding neither the lock
-# nor the watcher's pipe then.
-tried=1
-setpriv --pdeathsig TERM -- nmcli --wait 90 connection up uuid "$u" ifname "$iface" >/dev/null 8>&- 9>&- &
-attempt=$!
-wait "$attempt"
-status=$?
-((status)) || trap '' TERM
-attempt=''
+# The attempt, in the background, so that TERM is heard while nmcli waits;
+# dying with this script, should it be killed outright, and holding neither
+# the lock nor the watcher's pipe then. The journal from just before it on
+# is its own.
+mark='' status=1
+try() { # seconds
+  mark=$(journalctl -q -n 1 --show-cursor -o cat 2>/dev/null)
+  mark=${mark##*$'\n'}
+  if [[ $mark == "-- cursor: "* ]]; then mark=${mark#-- cursor: }; else mark=''; fi
+  tried=1
+  setpriv --pdeathsig TERM -- nmcli --wait "$1" connection up uuid "$u" ifname "$iface" >/dev/null 8>&- 9>&- &
+  attempt=$!
+  wait "$attempt"
+  status=$?
+  ((status)) || trap '' TERM
+  attempt=''
+}
 
-# Joined, or NetworkManager's to finish: a profile made now named as the
-# network, back by itself from now on, and Nova's only one for it. Were that
-# refused, the earlier ones stay, to go back to.
-if ((status == 0)) || { ((status == 3)) && past_sign_in; }; then
+# Joined, or NetworkManager's to finish: the profile named as the network,
+# back by itself from now on, and Nova's only one for it. Were that refused,
+# the earlier ones stay, to go back to.
+settled() {
+  ((status == 0)) || { ((status == 3)) && past_sign_in; } || return 1
   trap '' TERM
-  if ((!own)) || nmcli connection modify uuid "$u" connection.id "$ssid" connection.autoconnect yes >/dev/null 2>&1; then
+  if nmcli connection modify uuid "$u" connection.id "$ssid" connection.autoconnect yes >/dev/null 2>&1; then
     sweep joined
   else
     sweep failed
   fi
   exit "$status"
-fi
+}
 
 # wpa_supplicant's name for the network in its lines: printable ASCII as
 # it is, " and \ escaped, and other bytes as \e, \n, \r, \t or \xNN.
@@ -569,10 +698,14 @@ said_as() {
 }
 named=$(said_as "$ssid")
 
-# What wpa_supplicant said of this attempt: refused, unconfirmed.
-refused=0 unconfirmed=0
+# What wpa_supplicant said of the attempt: the password refused, the server
+# not confirmed, the sign-in failed (<failed>), and a certificate of the
+# server's shown (<shown>). All its lines since the attempt's cursor, read
+# anew each time.
+refused=0 unconfirmed=0 failed=0 shown=0
 tell() {
   local said line ours=0
+  refused=0 unconfirmed=0 failed=0 shown=0
   [[ -n $mark ]] || return
   said=$(journalctl -q -o cat --after-cursor "$mark" _SYSTEMD_UNIT=wpa_supplicant.service _UID=0 2>/dev/null)
   while IFS= read -r line; do
@@ -583,21 +716,38 @@ tell() {
         ;;
       "$iface: EAP-MSCHAPV2: failure message:"*) if ((ours)); then refused=1; fi ;;
       "$iface: CTRL-EVENT-EAP-TLS-CERT-ERROR "*) if ((ours)); then unconfirmed=1; fi ;;
+      "$iface: CTRL-EVENT-EAP-PEER-CERT "*) if ((ours)); then shown=1; fi ;;
+      "$iface: CTRL-EVENT-EAP-FAILURE "*) if ((ours)); then failed=1; fi ;;
     esac
   done <<<"$said"
 }
-tell
-if ((!refused && !unconfirmed)) && [[ -n $mark ]]; then
-  sleep 0.3 8>&- 9>&-
+heard() {
   tell
+  if ((!refused && !unconfirmed)) && [[ -n $mark ]]; then
+    sleep 0.3 8>&- 9>&-
+    tell
+  fi
+}
+
+began=$SECONDS
+try "$wait_for"
+settled
+heard
+# Turned away before the server showed a certificate, Nova's own outer
+# identity perhaps the reason: once more without it.
+if ((status != 3 && failed && !shown && !refused && !unconfirmed && ${#outer[@]} && SECONDS - began <= again_within)) &&
+  [[ $how != taken ]] && nmcli connection modify uuid "$u" 802-1x.anonymous-identity '' >/dev/null 2>&1; then
+  try "$again_for"
+  settled
+  heard
 fi
-((!own)) || nmcli connection delete uuid "$u" >/dev/null 2>&1
+nmcli connection delete uuid "$u" >/dev/null 2>&1
 sweep failed
 
 if ((refused)); then exit 11; fi
-# Unconfirmed by the checks of another's profile, joined into, the
-# panel offers none but those; by Nova's own, a join without them.
-if ((unconfirmed)) && ((!own)); then exit 13; fi
-if ((unconfirmed)) && [[ $mode == check ]]; then exit 10; fi
+# Unconfirmed by the checks taken from another's profile, the panel offers
+# none weaker; by Nova's own, a join without them.
+if ((unconfirmed)) && [[ $how == taken ]]; then exit 13; fi
+if ((unconfirmed)) && [[ $how == check ]]; then exit 10; fi
 if ((status == 3)); then exit 3; fi
 exit 1

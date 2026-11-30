@@ -32,9 +32,12 @@ import "Commons/Wifi.js" as Wifi
 // the server's domain; once the server could not be confirmed, the domain
 // shows, the realm in it, and one typed wins over the realm; a domain too
 // broad to check against is asked for again, saying so; a profile of
-// anything else's for the network that checks its server is joined into, by
-// its uuid, with no domain asked and no offer, and the prompt says so, and
-// that one of anything else's checking nothing stays; Escape stops a join
+// anything else's for the network that checks its server, for the realm
+// typed, has its checks taken into Nova's own, never changed itself, with
+// no domain asked and no offer, and the prompt says so, and how to go on
+// once they failed, and that one of anything else's checking too little
+// stays; for another realm, Nova's own check; such a profile gone by the
+// time of the join, the domain is asked for, saying so; Escape stops a join
 // under way, its profile taken away; each network has a listener of its
 // own, kept while others come and go; a click on a row does nothing while a
 // join runs; a network missing from a scan mid-join leaves the join to its script, a
@@ -46,20 +49,20 @@ import "Commons/Wifi.js" as Wifi
 // profile again. Keys are key presses (QtTest's) to the panel's window, as
 // the platform gives them, and a prompt is opened by a click on its row, as
 // a user opens one. The look the panel has at a network's profiles as its
-// prompt opens (bin/join-enterprise --look) is noted apart from the joins.
+// prompt opens (bin/join-enterprise look) is noted apart from the joins.
 // tests/unit/shell/join-enterprise.bats takes the script through the rest.
 ShellRoot {
   id: test
 
   readonly property string home: Quickshell.env("HOME")
-  readonly property string uuid: "0b6d2a54-5c1e-4d7e-9a3f-2f1c8e4b7a10"
+  readonly property string uuid: "0b6d2a54-5c1e-8d7e-9a3f-6e6f76617a10"
   readonly property string secret: "  pass word; $(touch pwned) "
   readonly property string cursorRead: "journalctl -q -n 1 --show-cursor -o cat"
   readonly property string listed: "nmcli -t -f UUID,TYPE connection show"
   readonly property string nameRead: "nmcli -e no -g connection.id connection show uuid "
   readonly property string ssidRead: "nmcli -e no -g 802-11-wireless.ssid connection show uuid "
   readonly property string up: "nmcli --wait 90 connection up uuid U ifname wlp9s0"
-  readonly property string shape: "nmcli -e no -t -f 802-11-wireless-security.key-mgmt,802-1x.eap,802-1x.phase2-auth,802-1x.auth-timeout,802-1x.system-ca-certs,802-1x.domain-suffix-match,802-1x.identity,802-1x.anonymous-identity,connection.timestamp,802-1x.ca-cert,802-1x.ca-path,802-1x.domain-match,802-1x.altsubject-matches,802-1x.subject-match,802-1x.phase2-ca-cert,802-1x.phase2-ca-path,802-1x.phase2-domain-suffix-match,802-1x.phase2-domain-match,802-1x.phase2-subject-match,802-1x.phase2-altsubject-matches connection show uuid "
+  readonly property string shape: "nmcli -e no -t -f 802-11-wireless-security.key-mgmt,802-1x.eap,802-1x.phase2-auth,802-1x.auth-timeout,802-1x.system-ca-certs,802-1x.domain-suffix-match,802-1x.identity,802-1x.anonymous-identity,connection.timestamp,802-1x.ca-cert,802-1x.ca-path,802-1x.domain-match,802-1x.altsubject-matches,802-1x.subject-match,802-1x.phase2-ca-cert,802-1x.phase2-ca-path,802-1x.phase2-domain-suffix-match,802-1x.phase2-domain-match,802-1x.phase2-subject-match,802-1x.phase2-altsubject-matches,802-1x.phase2-autheap connection show uuid "
   readonly property string sieved: "nmcli -e no -t -f connection.uuid,connection.id,802-11-wireless.ssid connection show"
   readonly property string earlier: "1111aaaa-0000-4000-8000-000000000001"
   readonly property string guest: "2222bbbb-0000-4000-8000-000000000002"
@@ -179,6 +182,7 @@ ShellRoot {
   FileView { id: device; path: test.home + "/nmcli-device"; printErrors: false; blockWrites: true }
   FileView { id: looksApart; path: test.home + "/nmcli-looks-apart"; printErrors: false; blockWrites: true }
   FileView { id: looks; path: test.home + "/stub-looks"; printErrors: false; blockAllReads: true }
+  FileView { id: caFile; path: test.home + "/ca.pem"; printErrors: false; blockWrites: true }
 
   function check(ok, what) {
     console.log((ok ? "ok   " : "FAIL ") + what)
@@ -408,11 +412,19 @@ ShellRoot {
     return noted().find(line => line.startsWith("nmcli connection add")) || ""
   }
 
-  // A click on <item>, in the panel's window. Only on what has shown: the
-  // list lays out its rows a turn after one grows, as a user sees it.
+  // Lays out what waits to be, from <item> up: Qt Quick lays out a list or
+  // a column once a frame, as it polishes it, and a click mapped before
+  // then lands where an item was, not where it is drawn, which a user
+  // clicks on.
+  function laidOut(item) {
+    for (let up = item; up; up = up.parent) if (typeof up.forceLayout === "function") up.forceLayout()
+  }
+
+  // A click on <item>, in the panel's window, where it is drawn.
   function click(item) {
     const window = surface().contentItem
     if (input.parent !== window) input.parent = window
+    laidOut(item)
     input.mouseClick(item)
   }
 
@@ -428,15 +440,22 @@ ShellRoot {
     if (!row) return check(false, "the row of " + ssid + " is shown, to click")
     const window = surface().contentItem
     if (input.parent !== window) input.parent = window
+    laidOut(row)
     input.mouseClick(row, row.width / 3, 10)
   }
 
-  // A click on the row of <ssid> once the list shows it, then <then> a
-  // moment later, as a user types once the prompt shows.
+  // Whether a field of the prompt has the keys: the prompt shows.
+  function prompted() {
+    return shown(item => item.placeholderText !== undefined && item.activeFocus) !== null
+  }
+
+  // A click on the row of <ssid> once the list shows it, then <then> once
+  // its prompt shows, or its join is under way, as a user types once the
+  // prompt shows.
   function openRow(ssid, then) {
     when(() => rowItem(ssid) !== null, () => {
       clickRow(ssid)
-      after(100, then)
+      when(() => panel.busy || prompted(), then, "the click on " + ssid + " opened its prompt, or joined it")
     }, "the list shows " + ssid)
   }
 
@@ -635,9 +654,9 @@ ShellRoot {
       made("eduroam", "ana@uni.it", "802-1x.system-ca-certs yes 802-1x.domain-suffix-match uni.it"), "nmcli connection edit uuid U", test.cursorRead, test.up,
       "nmcli connection modify uuid U connection.id eduroam connection.autoconnect yes", test.listed, sieve(wifi.concat("U")),
       ...reads(test.earlier), "nmcli connection delete uuid " + test.earlier, ...reads(test.installer)],
-      "the Wi-Fi profiles' names and SSIDs read in one call, before the join and once joined, never the VPN's, and the network's read exactly: none to join into; joined, named as the network, with autoconnect, and Nova's earlier one deleted")
+      "the Wi-Fi profiles' names and SSIDs read in one call, before the join and once joined, never the VPN's, and the network's read exactly: none to take checks from; joined, named as the network, with autoconnect, and Nova's earlier one deleted")
     same(profilesNow().map(row => row[0]), [test.guest, "3333cccc-0000-4000-8000-000000000003", test.installer, "U"], "the installer's profile, the VPN and the other network's stay")
-    same(profilesNow()[3], ["U", "802-11-wireless", "eduroam", "eduroam", "wpa-eap", "peap", "mschapv2", "8", "", "yes", "uni.it", "yes"], "and the join's is the network's, checked")
+    same(profilesNow()[3].slice(0, 12), ["U", "802-11-wireless", "eduroam", "eduroam", "wpa-eap", "peap", "mschapv2", "8", "", "yes", "uni.it", "yes"], "and the join's is the network's, checked")
     same([panel.failure, field("Passphrase"), offer()], [null, null, null], "and no failure, and the prompt put away")
     eduroam.known = false
     eduroam.connected = false
@@ -989,16 +1008,14 @@ ShellRoot {
         const box = field(Model.DOMAIN_PLACEHOLDER)
         check(box !== null && box.text === "lab.corp.it", "Edit: the server's domain shows, the realm in it")
         check(said(Model.DOMAIN_OTHER), "saying the server may use another domain")
-        after(100, () => {
-          retype(field(Model.DOMAIN_PLACEHOLDER), "Corp.IT")
-          start(4, test.refused("staff"))
-          enter()
-          when(() => !panel.busy && addLine() !== "", () => {
-            same(addLine(), made("staff", "bob@lab.corp.it", "802-1x.system-ca-certs yes 802-1x.domain-suffix-match corp.it"), "the domain typed wins over the realm")
-            panel.close()
-            mailIdentity()
-          }, "the join checked against the domain typed ends")
-        })
+        retype(field(Model.DOMAIN_PLACEHOLDER), "Corp.IT")
+        start(4, test.refused("staff"))
+        enter()
+        when(() => !panel.busy && addLine() !== "", () => {
+          same(addLine(), made("staff", "bob@lab.corp.it", "802-1x.system-ca-certs yes 802-1x.domain-suffix-match corp.it"), "the domain typed wins over the realm")
+          panel.close()
+          mailIdentity()
+        }, "the join checked against the domain typed ends")
       }, "the join checked against the realm ends")
     })
   }
@@ -1040,19 +1057,16 @@ ShellRoot {
         const box = field(Model.DOMAIN_PLACEHOLDER)
         check(box !== null && box.text === "co.uk", "the server's domain shows, the realm in it")
         check(said(Model.DOMAIN_SHARED) && panel.failure === null && offer() === null, "saying it is too broad, with no failure and no offer")
-        after(100, () => {
-          check(field(Model.DOMAIN_PLACEHOLDER).activeFocus, "the domain has the keys")
+        when(() => !!field(Model.DOMAIN_PLACEHOLDER) && field(Model.DOMAIN_PLACEHOLDER).activeFocus, () => {
           retype(field(Model.DOMAIN_PLACEHOLDER), "ox.ac.uk")
           check(!said(Model.DOMAIN_SHARED), "another domain typed: the line goes")
-          after(100, () => {
-            enter()
-            when(() => !panel.busy && addLine() !== "", () => {
-              same(addLine(), made("staff", "bob@co.uk", "802-1x.system-ca-certs yes 802-1x.domain-suffix-match ox.ac.uk"), "checked against the domain typed")
-              panel.close()
-              cancelled()
-            }, "the join checked against a school's domain ends")
-          })
-        })
+          enter()
+          when(() => !panel.busy && addLine() !== "", () => {
+            same(addLine(), made("staff", "bob@co.uk", "802-1x.system-ca-certs yes 802-1x.domain-suffix-match ox.ac.uk"), "checked against the domain typed")
+            panel.close()
+            cancelled()
+          }, "the join checked against a school's domain ends")
+        }, "the domain has the keys")
       }, "the join with a public suffix ends")
     })
   }
@@ -1084,52 +1098,92 @@ ShellRoot {
   }
 
   // A profile of anything else's for the network that checks its server
-  // (an installer's, its school's certificate pinned, its server's name
-  // matched), and one that checks nothing: the prompt asks for no domain,
-  // offers no join without the check, and says what the join goes into and
-  // that the other stays; the join goes into the first, by its uuid, its
-  // checks as they are, with the identity and password typed, its old
-  // password taken away.
+  // (an installer's: its school's certificate, a file of the user's, the
+  // server's name matched, TTLS with PAP, an outer identity of its own),
+  // and one that checks too little. An identity of another realm's: Nova's
+  // own check, against that realm. Of the installer's realm: no domain
+  // asked for, no offer, and the prompt says the join checks the server as
+  // the saved settings do, and that the other stays; the join makes Nova's
+  // own profile with the installer's checks, methods and outer identity,
+  // the installer's never changed; those checks failed, nothing weaker is
+  // offered, and the prompt says how to go on.
   function installed() {
     panel.close()
-    profiles.setText([
-      [test.installer, "802-11-wireless", "eduroam (uni)", "eduroam", "wpa-eap", "peap", "mschapv2", "0", "/etc/eduroam/ca.pem", "no", "", "yes", "802-1x.domain-match=radius.uni.it;802-1x.identity=old@uni.it"],
-      [test.other, "802-11-wireless", "eduroam-old", "eduroam", "wpa-eap", "ttls", "pap", "0", "", "no", "", "yes"]
-    ].map(row => row.join("\t")).join("\n") + "\n")
+    caFile.setText("a certificate\n")
+    profiles.setText(test.installedRows.map(row => row.join("\t")).join("\n") + "\n")
     panel.open()
     panel.syncRows()
     openRow("eduroam", () => {
-      when(() => mentions(Model.SAVED_NOTE), () => {
-        check(mentions(Model.OTHER_UNCHECKED), "and that the one checking nothing stays")
-        retype(field("Identity (user@domain)"), "ana")
+      when(() => mentions(Model.OTHER_UNCHECKED), () => {
+        retype(field("Identity (user@domain)"), "bob@corp.it")
         press(Qt.Key_Tab)
-        check(field(Model.DOMAIN_PLACEHOLDER) === null && field("Passphrase").activeFocus, "an identity with no realm: no domain asked for, the password next")
+        check(!mentions(Model.SAVED_NOTE) && field(Model.DOMAIN_PLACEHOLDER) === null && field("Passphrase").activeFocus,
+          "an identity of another realm's: the saved settings are none of its, its realm is checked, the password next")
+        retype(field("Identity (user@domain)"), "ana@uni.it")
+        press(Qt.Key_Tab)
+        check(mentions(Model.SAVED_NOTE) && field(Model.DOMAIN_PLACEHOLDER) === null && field("Passphrase").activeFocus,
+          "of the installer's realm: checked as its saved settings do, no domain asked for, the password next")
+        check(offer() === null, "and no offer")
         retype(field("Passphrase"), test.secret)
         start(4, test.certError("eduroam"))
         press(Qt.Key_Return)
-        when(() => !panel.busy, installedUnconfirmed, "the join into the installer's profile ends")
-      }, "the prompt says the join goes into the network's saved profile")
+        when(() => !panel.busy, installedUnconfirmed, "the join with the installer's checks ends")
+      }, "the prompt says the other profile checks too little")
     })
   }
 
+  // The installer's profile, and one of anything else's that checks too
+  // little, as the stub keeps them.
+  readonly property var installedRows: [
+    [test.installer, "802-11-wireless", "eduroam (uni)", "eduroam", "wpa-eap", "ttls", "pap", "0", test.home + "/ca.pem", "no", "", "yes",
+      "802-1x.altsubject-matches=DNS:radius.uni.it;802-1x.anonymous-identity=anon@uni.it;802-1x.identity=old@uni.it"],
+    [test.other, "802-11-wireless", "eduroam-old", "eduroam", "wpa-eap", "ttls", "pap", "0", "", "no", "", "yes"]
+  ]
+
   function installedUnconfirmed() {
     const wifi = [test.installer, test.other]
-    same(noted(), [test.listed, sieve(wifi), ...reads(test.installer), ...reads(test.other), "nmcli connection edit uuid " + test.installer,
-      test.cursorRead, "nmcli --wait 90 connection up uuid " + test.installer + " ifname wlp9s0", test.linesRead, test.listed, sieve(wifi), ...reads(test.other)],
-      "no profile made: the installer's edited and joined, by its uuid, and kept")
-    same(setsNoted(), ["802-1x.identity=ana", "802-1x.password-raw-flags=0", "remove 802-1x.password", "802-1x.password-raw=" + Model.passwordHex(test.secret), "save"],
-      "with the identity and password typed, its old password taken away")
-    same(profilesNow().map(row => row.slice(0, 11)), [
-      [test.installer, "802-11-wireless", "eduroam (uni)", "eduroam", "wpa-eap", "peap", "mschapv2", "0", "/etc/eduroam/ca.pem", "no", ""],
-      [test.other, "802-11-wireless", "eduroam-old", "eduroam", "wpa-eap", "ttls", "pap", "0", "", "no", ""]], "both profiles stay, their checks as they were")
-    same(panel.failure, { ssid: "eduroam", why: Model.UNCONFIRMED_TEXT, unconfirmed: false, verb: "connect" }, "not confirmed by the profile's own checks: said")
+    const taken = "nmcli connection add type wifi con-name eduroam (joining) ssid eduroam connection.uuid U connection.autoconnect no wifi-sec.key-mgmt wpa-eap 802-1x.eap ttls 802-1x.phase2-auth pap 802-1x.identity ana@uni.it 802-1x.anonymous-identity anon@uni.it 802-1x.auth-timeout 8 802-1x.ca-cert " + test.home + "/ca.pem 802-1x.altsubject-matches DNS:radius.uni.it"
+    same(noted(), [test.listed, sieve(wifi), ...reads(test.installer), ...reads(test.other), taken, "nmcli connection edit uuid U",
+      test.cursorRead, test.up, test.linesRead, "nmcli connection delete uuid U", test.listed, sieve(wifi), ...reads(test.installer), ...reads(test.other)],
+      "a profile of Nova's own made with the installer's checks, methods and outer identity, joined, and taken away; the installer's read alone")
+    same(setsNoted(), ["802-1x.password-raw=" + Model.passwordHex(test.secret), "save"], "the password typed set in Nova's own")
+    same(profilesNow(), test.installedRows, "both profiles as they were")
+    same(panel.failure, { ssid: "eduroam", why: Model.UNCONFIRMED_TEXT, unconfirmed: false, verb: "connect" }, "not confirmed by the checks taken: said")
     check(offer() === null && button("Edit") === null, "with no offer to join without them")
     when(() => field("Passphrase") !== null, () => {
-      check(offer() === null && field(Model.DOMAIN_PLACEHOLDER) === null && mentions(Model.SAVED_NOTE), "asked again: the saved profile's checks still, no domain, no offer")
-      panel.close()
-      profiles.setText("\n")
-      listeners()
+      check(offer() === null && field(Model.DOMAIN_PLACEHOLDER) === null && mentions(Model.SAVED_FAILED) && !mentions(Model.SAVED_NOTE),
+        "asked again: no domain, no offer, and how to go on: forget the network, to join with Nova's own check")
+      savedGone()
     }, "the password asked again")
+  }
+
+  // The installer's profile gone by the time of the join (forgotten
+  // elsewhere, after the look): the script finds no checks to take and no
+  // domain, and does nothing (Model.NEEDS_DOMAIN); the prompt asks for the
+  // server's domain, the realm in it, saying the saved settings are gone,
+  // with no failure, and looks at the network's profiles anew; Enter checks
+  // the server against it.
+  function savedGone() {
+    profiles.setText("\n")
+    start(0, "")
+    const looks = looked().length
+    enter()
+    when(() => !panel.busy, () => {
+      same(noted(), [test.listed], "no checks to take, and no domain: nothing done")
+      when(() => !!field(Model.DOMAIN_PLACEHOLDER) && field(Model.DOMAIN_PLACEHOLDER).activeFocus && looked().length > looks, () => {
+        same(field(Model.DOMAIN_PLACEHOLDER).text, "uni.it", "the server's domain asked for, the realm in it, with the keys")
+        check(said(Model.SAVED_GONE) && panel.failure === null && offer() === null, "saying the saved settings are gone, with no failure and no offer")
+        check(!mentions(Model.SAVED_NOTE) && !mentions(Model.SAVED_FAILED), "and nothing more of their checks")
+        start(0, "")
+        enter()
+        when(() => !panel.busy && addLine() !== "", () => {
+          same(addLine(), made("eduroam", "ana@uni.it", "802-1x.system-ca-certs yes 802-1x.domain-suffix-match uni.it"), "Nova's own check then, against the domain")
+          panel.close()
+          profiles.setText("\n")
+          listeners()
+        }, "the join checked against the domain ends")
+      }, "the domain has the keys, and the network's profiles are looked at anew")
+    }, "the join with the saved settings gone ends")
   }
 
   // Each network in range has a listener of the panel's for NetworkManager's
