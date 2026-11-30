@@ -14,7 +14,8 @@ import "plugins/panels/network"
 // between the fields, never to another row; Escape puts the prompt away
 // even once its row has gone from range; Wi-Fi turned off puts it away; a
 // failure shows for two seconds, however often the rows are made anew
-// meanwhile. network-enterprise-test takes joins through the rest.
+// meanwhile; a network whose row is scrolled out of the list is still
+// heard. network-enterprise-test takes joins through the rest.
 ShellRoot {
   id: test
 
@@ -62,8 +63,9 @@ ShellRoot {
   FakeNetwork { id: house; name: "home"; signalStrength: 0.85 }
   FakeNetwork { id: far; name: "far"; signalStrength: 0.2 }
 
-  // Enough networks that the list scrolls.
-  readonly property var others: [1, 2, 3, 4, 5, 6, 7, 8, 9].map(n => nearby.createObject(test, { name: "net" + n, signalStrength: 0.3 + n / 100 }))
+  // Enough networks that the list scrolls, and that a row scrolled away is
+  // no longer made (past the list's cache of rows beyond its ends).
+  readonly property var others: Array.from({ length: 37 }, (_, i) => i + 1).map(n => nearby.createObject(test, { name: "net" + n, signalStrength: 0.3 + n / 100 }))
   Component { id: nearby; FakeNetwork {} }
 
   readonly property var all: [staff, house, far].concat(others)
@@ -207,7 +209,7 @@ ShellRoot {
   }
 
   // A scan that moves a network by a little, within its bars and its place
-  // (net9's, 39 to 40: still two bars, the strongest of the nine).
+  // (net37's, 67 to 68: still four bars, the strongest of the others).
   function nudge(network) {
     network.signalStrength += 0.01
     panel.syncRows()
@@ -223,7 +225,7 @@ ShellRoot {
 
   function begin() {
     panel.open()
-    when(() => panel.rows.length === 12, kept, "the panel lists the networks")
+    when(() => panel.rows.length === 40, kept, "the panel lists the networks")
   }
 
   // Typing an identity while scans come.
@@ -235,7 +237,7 @@ ShellRoot {
       typeKeys("ana")
       same(identity().text, "ana", "typed")
       const before = identity()
-      nudge(others[8])
+      nudge(others[others.length - 1])
       after(100, () => {
         check(identity() === before && before.activeFocus, "a scan that changes no bars: the rows not made anew, the keys where they were")
         rescan(far)
@@ -256,17 +258,21 @@ ShellRoot {
     })
   }
 
-  // Up and Down between the fields, and no further.
+  // Up and Down between the fields, and no further: the list's own row, its
+  // current one, stays.
   function upDown() {
-    press(Qt.Key_Down)
-    check(secret().activeFocus, "Down: the password")
-    press(Qt.Key_Down)
-    check(secret().activeFocus, "Down again: still the password, never another row")
-    press(Qt.Key_Up)
-    check(identity().activeFocus, "Up: the identity")
-    press(Qt.Key_Up)
-    check(identity().activeFocus, "Up again: still the identity")
-    same(panel.rows.findIndex(row => row.ssid === "staff"), 0, "the cursor's row as it was")
+    const row = list().currentIndex
+    const moved = []
+    const step = (key, field, what) => {
+      press(key)
+      check(field().activeFocus, what)
+      moved.push(list().currentIndex)
+    }
+    step(Qt.Key_Down, secret, "Down: the password")
+    step(Qt.Key_Down, secret, "Down again: still the password, never another row")
+    step(Qt.Key_Up, identity, "Up: the identity")
+    step(Qt.Key_Up, identity, "Up again: still the identity")
+    same(moved, [row, row, row, row], "the list's current row as it was, after each key")
     gone()
   }
 
@@ -304,8 +310,15 @@ ShellRoot {
   // A failure's two seconds, the rows made anew in the middle of them.
   function failed() {
     panel.joinOrLeave(rowOf("home"))
-    secret().insert(0, "hunter22")
-    secret().accepted()
+    after(100, () => {
+      check(secret().activeFocus, "a passphrase's prompt: the passphrase has the keys")
+      typeKeys("hunter22")
+      press(Qt.Key_Return)
+      failedOn()
+    })
+  }
+
+  function failedOn() {
     same([house.psks, panel.busy], [1, true], "Enter joins")
     house.connectionFailed(ConnectionFailReason.WifiAuthTimeout)
     same(panel.failure && panel.failure.why, "Wrong password", "a wrong passphrase: said")
@@ -315,6 +328,36 @@ ShellRoot {
         check(secret() !== null, "the passphrase asked again two seconds after, the rows made anew meanwhile")
         after(100, () => {
           check(secret() !== null && secret().activeFocus, "the passphrase has the keys")
+          panel.close()
+          scrolledAway()
+        })
+      })
+    })
+  }
+
+  // A join whose row is scrolled out of the list, so that it is no longer
+  // made: NetworkManager's word still reaches the panel.
+  function scrolledAway() {
+    far.signalStrength = 0.2
+    panel.open()
+    panel.syncRows()
+    after(100, () => {
+      list().positionViewAtEnd()
+      panel.joinOrLeave(rowOf("far"))
+      after(100, () => {
+        check(secret() !== null && secret().activeFocus, "far, last in the list: its prompt")
+        typeKeys("hunter22")
+        press(Qt.Key_Return)
+        same([far.psks, panel.busy], [1, true], "Enter joins")
+        list().positionViewAtBeginning()
+        after(100, () => {
+          check(find(surface(), item => item.ssid === "far" && item.row !== undefined) === null, "scrolled to the top: far's row is no longer made")
+          far.connectionFailed(ConnectionFailReason.WifiAuthTimeout)
+          same([panel.busy, panel.failure && panel.failure.why], [false, "Wrong password"], "its failure still heard: said")
+          far.connected = true
+          same(panel.failure, null, "and its network joined after all: the failure goes")
+          same(rowOf("far") && rowOf("far").connected, true, "the rows say it is connected")
+          far.connected = false
           panel.close()
           finish()
         })

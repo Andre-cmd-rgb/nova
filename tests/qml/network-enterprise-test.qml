@@ -29,9 +29,10 @@ import "Commons/Wifi.js" as Wifi
 // longer than nmcli's own wait, a passphrase's as long as any other action;
 // joined, Nova's earlier profile for the network goes, never an installer's
 // or a VPN's; an identity with no realm is asked for the server's domain;
-// a network missing from a scan mid-join leaves the join to its script, and
-// one NetworkManager joins after the script timed out takes its failure and
-// its prompt away; a closed panel opens no prompt, and a click on the row,
+// a network missing from a scan mid-join leaves the join to its script, a
+// script that joined ends the action at once, and a network NetworkManager
+// joins after the script timed out takes its failure and its prompt away;
+// a closed panel opens no prompt, and a click on the row,
 // opened again, shows the fields at once; a known network's prompt, opened
 // when its saved secrets failed, is never answered by joining the saved
 // profile again. Keys are key presses (QtTest's) to the panel's window, as
@@ -819,10 +820,28 @@ ShellRoot {
             check(noted().indexOf("nmcli connection modify uuid U connection.id staff connection.autoconnect yes") >= 0, "the script joined it")
             same([panel.failure, field("Passphrase") === null], [null, true], "joined, the action is over, the network still missing, and the prompt put away")
             radio.networks = { values: [eduroam, staff, house] }
-            after(100, pastSignIn)
+            after(100, joinedNotUp)
           }, "the join ends")
         })
       }, "the script runs")
+    })
+  }
+
+  // The script joined, and the network, in range, is not connected (the
+  // link gone on to another by then): the action is over at once, not at
+  // the end of the panel's patience.
+  function joinedNotUp() {
+    panel.joinOrLeave(rowOf("staff"))
+    start(0, "")
+    after(100, () => {
+      type("bob@corp.it", "secret")
+      when(() => noted().indexOf("nmcli connection modify uuid U connection.id staff connection.autoconnect yes") >= 0, () => {
+        when(() => !panel.busy, () => {
+          same([panel.failure, field("Passphrase") === null, patience(), staff.connected], [null, true, 0, false],
+            "joined, the network not connected: the action over, with no failure, the prompt put away")
+          after(100, pastSignIn)
+        }, "the action is over once the script joined")
+      }, "the script joins")
     })
   }
 

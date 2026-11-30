@@ -156,7 +156,7 @@ Ui.Panel {
     var verb = doing.verb
     var n = named(ssid)
     if (!Wifi.arrived(verb, n)) return
-    if (doing.scripted && !doing.ended && !n) return
+    if (doing.scripted && !n) return
     patience.stop()
     if (verb === "connect") ask.drop()
     failure = null
@@ -265,21 +265,52 @@ Ui.Panel {
 
   // The end of the enterprise join <run>, with its script's code: told to
   // that join alone, never to one begun after it gave up. Joined, the
-  // network's own news settles the action, or its absence from range now;
-  // failed, the row says why (Model.enterpriseFailure), and the prompt stays
-  // open with what was typed, till the network joins after all (timed out,
-  // past the sign-in: joinedMeanwhile).
+  // action is over at once, the network's news come or not (the link may
+  // have gone on to another by then: NetworkManager has the profile, and
+  // joins it again by itself); failed, the row says why
+  // (Model.enterpriseFailure), and the prompt stays open with what was
+  // typed, till the network joins after all (timed out, past the sign-in:
+  // joinedMeanwhile).
   function enterpriseEnded(run, code) {
     if (!busy || !doing.scripted || doing.run !== run) return
-    doing.ended = true
-    if (code === 0) {
-      settle(doing.ssid)
-      return
-    }
     patience.stop()
-    failure = { ssid: doing.ssid, why: Model.enterpriseFailure(code, doing.reason, reasons), unconfirmed: code === Model.UNCONFIRMED, verb: doing.verb }
+    if (code === 0) {
+      ask.drop()
+      failure = null
+    } else {
+      failure = { ssid: doing.ssid, why: Model.enterpriseFailure(code, doing.reason, reasons), unconfirmed: code === Model.UNCONFIRMED, verb: doing.verb }
+    }
     doing = null
     refresh()
+  }
+
+  // NetworkManager's word that joining network <n> failed. One that is not
+  // this panel's connect (NetworkManager retrying by itself, say) opens no
+  // passphrase, nor does one in a closed panel, nor an enterprise join's,
+  // which its script tells once it ends.
+  function heardFailed(n, reason) {
+    var ssid = n.name || ""
+    var ours = !!doing && doing.verb === "connect" && doing.ssid === ssid
+    var scripted = ours && doing.scripted
+    fail(n, reason)
+    if (ours && !scripted && opened && Wifi.asksAgain(reason, locked(n.security), reasons)) ask.open(ssid)
+  }
+
+  // Each network in range is heard here, never by its row: a row scrolled
+  // out of the list has none. A join's failure, and the network joined or
+  // left, known or forgotten, settled or not: the action under way on it
+  // settles or fails, and the rows are taken again (which puts away a
+  // prompt its network no longer needs, joinedMeanwhile).
+  Instantiator {
+    model: network.inRange
+    delegate: Connections {
+      required property var modelData
+      target: modelData
+      function onConnectionFailed(reason) { network.heardFailed(modelData, reason) }
+      function onConnectedChanged() { network.syncRows() }
+      function onKnownChanged() { network.settle(modelData.name || "") }
+      function onStateChangingChanged() { network.settle(modelData.name || "") }
+    }
   }
 
   // The row asking for a passphrase, open through scans, and what has been
@@ -824,10 +855,6 @@ Ui.Panel {
     currentFill: network.inUseFill
     implicitHeight: body.implicitHeight + (asking ? form.implicitHeight + Style.spacing.md : 0)
 
-    function settle() {
-      if (row) network.settle(ssid)
-    }
-
     // Refused for want of the server's domain, the keys go to it.
     function submit() {
       if (!row) return
@@ -888,26 +915,6 @@ Ui.Panel {
     function newsKey(key) {
       if (key === Qt.Key_Escape) ask.drop()
       else if ((key === Qt.Key_Return || key === Qt.Key_Enter) && failed) network.edit(ssid)
-    }
-
-    // The network's own news. A failure that is not this panel's connect
-    // (NetworkManager retrying by itself, say) opens no passphrase, nor does
-    // one in a closed panel, nor an enterprise join's, which its script
-    // tells once it ends.
-    Connections {
-      target: item.row ? network.named(item.ssid) : null
-      function onConnectionFailed(reason) {
-        var ours = !!network.doing && network.doing.verb === "connect" && network.doing.ssid === item.ssid
-        var scripted = ours && network.doing.scripted
-        network.fail(network.named(item.ssid), reason)
-        if (ours && !scripted && network.opened && Wifi.asksAgain(reason, item.locked, network.reasons)) ask.open(item.ssid)
-      }
-      // Joined or left: the rows taken again, which settles the action on
-      // it, and puts away a prompt it no longer needs (joinedMeanwhile).
-      // The last thing done here: the row may be made anew by it.
-      function onConnectedChanged() { network.syncRows() }
-      function onKnownChanged() { item.settle() }
-      function onStateChangingChanged() { item.settle() }
     }
 
     // The pointer moves the cursor here, and leaving does not take it away:
