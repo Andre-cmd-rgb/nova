@@ -94,7 +94,7 @@ Item {
   property bool backdropThere: false
   readonly property bool pictureWanted: looked && showPicture && picture !== "" && (!backdropThere || premade.status === Image.Error)
   readonly property bool pictureLooking: pictureWanted
-    && (listing === null || listing.modelData !== picture || listing.status !== FolderListModel.Ready)
+    && (listing === null || listing.modelData !== picture || !listing.answered)
   readonly property bool pictureThere: pictureWanted && !pictureLooking && listing.found
   property bool looked: false
   property bool waited: false
@@ -139,14 +139,27 @@ Item {
   // file (a link to one too), and with something in it. A listing of its
   // own for each picture: one moved to another folder answers for the old
   // one a while, and one moved to a folder that is not there never answers.
+  // The folder is read again as anything in it changes (nova-theme writes
+  // the backdrop and the colours beside the picture); the last answer holds
+  // while it is, or the view would take the picture for gone: shown before
+  // it came, or the photo dropped and decoded again.
   property QtObject listing: null
   Instantiator {
     model: view.pictureWanted ? [view.picture] : []
     delegate: FolderListModel {
       required property string modelData
       readonly property string name: modelData.slice(modelData.lastIndexOf("/") + 1)
-      readonly property bool found: status === FolderListModel.Ready && count > 0
-        && get(0, "fileName") === name && get(0, "fileSize") > 0
+      property bool answered: false
+      property bool found: false
+      // found first: answered with the found of before would read, for a
+      // moment, as a picture not there.
+      function take() {
+        if (status !== FolderListModel.Ready) return
+        found = count > 0 && get(0, "fileName") === name && get(0, "fileSize") > 0
+        answered = true
+      }
+      onStatusChanged: take()
+      onCountChanged: take()
       folder: Util.fileUrl(modelData.slice(0, modelData.lastIndexOf("/") + 1))
       nameFilters: [name.replace(/[\[\]*?]/g, c => "[" + c + "]")]
       showDirs: false
@@ -162,7 +175,10 @@ Item {
   onShowPictureChanged: if (looked) look()
   onBackdropChanged: if (looked) look()
   onPictureChanged: if (looked) look()
-  onReadyChanged: reveal()
+  // A turn later: ready follows the listing through several bindings, which
+  // may pass through ready for a moment as each takes the change; revealed
+  // stays.
+  onReadyChanged: Qt.callLater(reveal)
   onFramedChanged: reveal()
   Component.onCompleted: {
     field.show(typed)

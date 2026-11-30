@@ -5,6 +5,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import Quickshell.Wayland
+import Qt.labs.folderlistmodel
 import "plugins/lock"
 
 // The lock screen's view, as the lock and the greeter put it up: on a black
@@ -18,6 +19,9 @@ import "plugins/lock"
 //     from a FIFO nobody has written yet holds it, and the picture waits
 //     behind it for as long as the test likes (the FIFO, written at last,
 //     fails to load, as Qt cannot seek in it: the warning it prints);
+//   - a file written beside the picture while it loads (nova-theme writes
+//     beside it), and once it shows: its folder is read again, and the
+//     picture is still the picture, neither shown early nor dropped;
 //   - the picture once it comes: the picture, with the card;
 //   - the backdrop nova-theme makes: ready before the first frame, the
 //     finished view in it;
@@ -29,6 +33,13 @@ import "plugins/lock"
 //   - one that never comes: nothing for 1.5 s, then the same;
 //   - a fade (the boot's lock, the greeter): nothing until the window has
 //     shown a frame, black, then the picture coming in.
+//
+// Each step waits for what it checks: the picture listed (loading, it would
+// show then), the view revealed and its fade in done (shown 1); a grab is
+// of a frame drawn after. The 1.5 s is the behaviour: the view is checked
+// unrevealed at each look until its wait is over, and the wait over 1.5 s
+// after the view was made: no sooner, less Qt's 5% for a coarse timer, and
+// no later than 2.2 s.
 ShellRoot {
   id: test
 
@@ -124,17 +135,38 @@ ShellRoot {
   }
 
   property var view: null
+  property double madeAt: 0
 
   function show(props) {
     if (view) view.destroy()
+    madeAt = Date.now()
+    reads = 0
+    flips = 0
     view = viewComponent.createObject(stage, props)
+    if (view.listing) view.listing.statusChanged.connect(() => { if (view.listing.status === FolderListModel.Ready) reads++ })
+    view.pictureThereChanged.connect(() => flips++)
+    view.waitedChanged.connect(() => waitedAt = Date.now())
     return view
+  }
+
+  // The view's picture folder read, and the picture found or lost, since
+  // the count was set.
+  property int reads: 0
+  property int flips: 0
+  // When the view's wait for a picture was over.
+  property double waitedAt: 0
+
+  // A file written beside the picture: its folder read again.
+  function beside(name, what) {
+    reads = 0
+    flips = 0
+    sh.run(["sh", "-c", "echo x >\"$1\"", "sh", home + "/" + name], () => until(() => reads >= 1, 3000, what))
   }
 
   // The view as drawn.
   function grab(then) {
     view.grabToImage(result => {
-      const path = home + "/grab-" + (grabs++) + ".ppm"
+      const path = home + "/grabs/" + (grabs++) + ".ppm"
       if (!result.saveToFile(path)) {
         check(false, "the grab is saved")
         then({ drawn: -1, cells: 0, left: 0, right: 0, spread: 0 })
@@ -158,7 +190,9 @@ ShellRoot {
 
   property int step: 0
   readonly property var steps: [
-    // Files: the FIFO, the picture, and a backdrop of the same halves.
+    // Files: the FIFO, the picture, and a backdrop of the same halves; the
+    // grabs in a folder of their own, not the picture's.
+    () => sh.run(["mkdir", home + "/grabs"], next),
     () => sh.run(["mkfifo", fifo], next),
     () => sh.run(ppmCommand(halves), next),
     () => sh.run(ppmCommand(backdrop), next),
@@ -169,21 +203,31 @@ ShellRoot {
       blocker.source = "file://" + fifo
       show({ backdrop: home + "/no-backdrop.ppm", picture: halves })
       check(!view.revealed, "a picture loading: the view is not shown")
-      wait(400)
+      until(() => view.pictureThere, 3000, "a picture loading: found in its folder")
     },
     () => grab(seen => {
       check(seen.drawn === 0, "a picture loading: nothing drawn, only the window's black (" + seen.drawn + " of " + seen.cells + " cells)")
       next()
     }),
+    () => beside("beside-loading", "a file written beside the picture loading: its folder read again"),
+    () => {
+      check(!view.revealed && view.pictureThere && flips === 0, "and the picture still loading, the view not shown")
+      next()
+    },
     // The picture comes: then the picture, blurred, with the card.
     () => {
       Quickshell.execDetached(ppmCommand(fifo))
       until(() => view.pictureShown, 5000, "the picture comes once the image thread is let go")
     },
-    () => wait(400),
+    () => until(() => view.shown === 1, 1000, "the picture once it comes: faded in"),
     () => grab(seen => {
       check(seen.drawn === seen.cells, "the picture once it comes: drawn over all of it (" + seen.drawn + " of " + seen.cells + ")")
       check(seen.right - seen.left > 60, "the picture once it comes: its dark half and its light half (" + Math.round(seen.left) + ", " + Math.round(seen.right) + ")")
+      next()
+    }),
+    () => beside("beside-shown", "a file written beside the picture shown: its folder read again"),
+    () => grab(seen => {
+      check(view.pictureShown && flips === 0 && seen.drawn === seen.cells && seen.right - seen.left > 60, "and the picture stays (" + seen.drawn + " cells, " + Math.round(seen.left) + ", " + Math.round(seen.right) + ")")
       next()
     }),
 
@@ -191,12 +235,11 @@ ShellRoot {
     () => {
       show({ backdrop: backdrop, picture: home + "/never.ppm" })
       check(view.backdropShown && view.revealed && view.shown === 1, "the backdrop: ready and shown before the first frame")
-      wait(200)
+      grab(seen => {
+        check(seen.drawn === seen.cells && seen.right - seen.left > 60, "the backdrop: the finished view in the first frames (" + seen.drawn + " cells, " + Math.round(seen.left) + ", " + Math.round(seen.right) + ")")
+        next()
+      })
     },
-    () => grab(seen => {
-      check(seen.drawn === seen.cells && seen.right - seen.left > 60, "the backdrop: the finished view in the first frames (" + seen.drawn + " cells, " + Math.round(seen.left) + ", " + Math.round(seen.right) + ")")
-      next()
-    }),
 
     // A picture that is not there, nor a backdrop: the theme's colour and
     // the card, once its folder is listed, well before the wait; the log
@@ -208,7 +251,7 @@ ShellRoot {
     },
     () => {
       check(!view.waited && !view.backdropThere && !view.pictureThere, "a picture that is not there: shown without the wait")
-      wait(400)
+      until(() => view.shown === 1, 1000, "a picture that is not there: faded in")
     },
     () => grab(seen => {
       check(seen.drawn === seen.cells && Math.abs(seen.right - seen.left) < 4, "a picture that is not there: the theme's colour all over, and the card (" + seen.drawn + " cells, " + Math.round(seen.left) + ", " + Math.round(seen.right) + ")")
@@ -220,7 +263,7 @@ ShellRoot {
       show({ picture: broken })
       until(() => view.revealed, 3000, "a picture that cannot be read: the view is shown")
     },
-    () => wait(400),
+    () => until(() => view.shown === 1, 1000, "a picture that cannot be read: faded in"),
     () => grab(seen => {
       check(seen.drawn === seen.cells && Math.abs(seen.right - seen.left) < 4, "a picture that cannot be read: the theme's colour all over, and the card (" + seen.drawn + " cells, " + Math.round(seen.left) + ", " + Math.round(seen.right) + ")")
       next()
@@ -232,12 +275,20 @@ ShellRoot {
       blocker.source = ""
       blocker.source = "file://" + fifo + "?again"
       show({ picture: halves })
-      wait(1000)
+      grab(seen => {
+        check(seen.drawn === 0 && !view.waited, "a picture that does not come: nothing at first")
+        early = false
+        until(() => {
+          if (!view.waited && (view.revealed || view.shown > 0)) early = true
+          return view.waited
+        }, 3000, "a picture that does not come: waited for")
+      })
     },
-    () => grab(seen => {
-      check(seen.drawn === 0, "a picture that does not come: still nothing after 1 s")
-      wait(1200)
-    }),
+    () => {
+      const after = waitedAt - madeAt
+      check(!early && after >= 1425 && after < 2200, "a picture that does not come: nothing until 1.5 s are over, then the wait is (" + after + " ms)")
+      until(() => view.shown === 1, 1000, "a picture that does not come: faded in")
+    },
     () => grab(seen => {
       check(view.revealed && !view.pictureShown && seen.drawn === seen.cells, "a picture that does not come: the theme's colour after 1.5 s (" + seen.drawn + " cells)")
       // The reader still waiting on the FIFO is let go.
@@ -253,7 +304,7 @@ ShellRoot {
     },
     () => {
       check(view.shown < 1, "a fade: the picture comes in, not at once (" + view.shown.toFixed(2) + ")")
-      wait(600)
+      until(() => view.shown === 1, 1000, "a fade: faded in")
     },
     () => grab(seen => {
       check(seen.drawn === seen.cells && seen.right - seen.left > 60, "a fade: then the finished view (" + seen.drawn + " cells, " + Math.round(seen.left) + ", " + Math.round(seen.right) + ")")
@@ -270,15 +321,9 @@ ShellRoot {
     if (step < steps.length) steps[step++]()
   }
 
-  Timer {
-    id: pause
-    onTriggered: test.next()
-  }
-
-  function wait(ms) {
-    pause.interval = ms
-    pause.restart()
-  }
+  // Shown, or drawn in part, while a picture that does not come was waited
+  // for.
+  property bool early: false
 
   // Polls <ok> every 50 ms until it holds or <ms> pass; a check either way.
   Timer {
