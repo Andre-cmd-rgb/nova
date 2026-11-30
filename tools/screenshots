@@ -237,10 +237,71 @@ mkdir -p "$work/pc/hwmon"
 printf 'k10temp\n' >"$work/pc/hwmon/name"
 printf 'Tctl\n' >"$work/pc/hwmon/temp1_label"
 printf '48625\n' >"$work/pc/hwmon/temp1_input"
-# glibc reads the load average from the kernel (sysinfo), the same in every
-# namespace: btop's comes from /proc/loadavg, as glibc read it before.
-cc -shared -fPIC -O2 -o "$work/pc/loadavg.so" -x c - <<'EOF'
+# What the terminals' programs read of it as it runs, the processor's times
+# and the memory, a file each in $work/pc, which a writer (session, below)
+# puts a new one in place of as they change: a program opening /proc/stat or
+# /proc/meminfo opens that file instead (pc.so, preloaded), and gets a whole
+# reading, the newest. (A pipe at /proc's own path gave each reader one, but
+# a reader that opened it as the one before closed it found it empty, and
+# btop, reading the memory twice an update, stopped.) glibc reads the load
+# average from the kernel (sysinfo), the same in every namespace: btop's
+# comes from /proc/loadavg, as glibc read it before.
+cc -shared -fPIC -O2 -DPC_DIR="\"$work/pc\"" -o "$work/pc/pc.so" -x c - <<'EOF'
+#define _GNU_SOURCE
+#include <dlfcn.h>
+#include <fcntl.h>
+#include <stdarg.h>
 #include <stdio.h>
+#include <string.h>
+#include <sys/types.h>
+
+static const char *live(const char *path) {
+  if (path && !strcmp(path, "/proc/stat")) return PC_DIR "/stat";
+  if (path && !strcmp(path, "/proc/meminfo")) return PC_DIR "/meminfo";
+  return path;
+}
+
+#define FOPEN(name) \
+  FILE *name(const char *path, const char *mode) { \
+    static FILE *(*real)(const char *, const char *); \
+    if (!real) real = dlsym(RTLD_NEXT, #name); \
+    return real(live(path), mode); \
+  }
+FOPEN(fopen)
+FOPEN(fopen64)
+
+#define OPEN(name) \
+  int name(const char *path, int flags, ...) { \
+    static int (*real)(const char *, int, ...); \
+    mode_t mode = 0; \
+    if (flags & (O_CREAT | O_TMPFILE)) { \
+      va_list args; \
+      va_start(args, flags); \
+      mode = va_arg(args, mode_t); \
+      va_end(args); \
+    } \
+    if (!real) real = dlsym(RTLD_NEXT, #name); \
+    return real(live(path), flags, mode); \
+  }
+OPEN(open)
+OPEN(open64)
+
+#define OPENAT(name) \
+  int name(int dir, const char *path, int flags, ...) { \
+    static int (*real)(int, const char *, int, ...); \
+    mode_t mode = 0; \
+    if (flags & (O_CREAT | O_TMPFILE)) { \
+      va_list args; \
+      va_start(args, flags); \
+      mode = va_arg(args, mode_t); \
+      va_end(args); \
+    } \
+    if (!real) real = dlsym(RTLD_NEXT, #name); \
+    return real(dir, live(path), flags, mode); \
+  }
+OPENAT(openat)
+OPENAT(openat64)
+
 int getloadavg(double load[], int count) {
   double read[3];
   FILE *file = fopen("/proc/loadavg", "r");
@@ -321,46 +382,51 @@ EOF
 # <pid> <name> <KiB resident> <ms at once> <thousandths of a processor> <command line>
 cat >"$work/pc/procs" <<'EOF'
 1183 systemd 11776 30 0 /usr/lib/systemd/systemd --user
-1191 dbus-broker-lau 3840 8 0 /usr/bin/dbus-broker-launch --scope user
-1194 dbus-broker 5120 12 1 dbus-broker --log 4 --controller 9 --machine-id 0 --max-bytes 100000000000000
+1191 dbus-broker-lau 3840 28 0 /usr/bin/dbus-broker-launch --scope user
+1194 dbus-broker 5120 32 1 dbus-broker --log 4 --controller 9 --machine-id 0 --max-bytes 100000000000000
 1207 pipewire 13824 20 4 /usr/bin/pipewire
 1208 wireplumber 26112 25 2 /usr/bin/wireplumber
-1209 pipewire-pulse 10240 10 1 /usr/bin/pipewire-pulse
-1216 gnome-keyring-d 7424 6 0 /usr/bin/gnome-keyring-daemon --foreground --components=secrets
+1209 pipewire-pulse 10240 30 1 /usr/bin/pipewire-pulse
+1216 gnome-keyring-d 7424 26 0 /usr/bin/gnome-keyring-daemon --foreground --components=secrets
 1262 Hyprland 98304 60 55 /usr/bin/Hyprland
-1318 Xwayland 19456 15 1 /usr/bin/Xwayland :0 -rootless -core -listenfd 55 -listenfd 56 -displayfd 112 -wm 109
+1318 Xwayland 19456 35 1 /usr/bin/Xwayland :0 -rootless -core -listenfd 55 -listenfd 56 -displayfd 112 -wm 109
 1347 quickshell 176128 80 35 quickshell -n -p /usr/share/nova/shell
-1398 xdg-desktop-por 15360 10 0 /usr/lib/xdg-desktop-portal
-1404 xdg-document-po 6400 4 0 /usr/lib/xdg-document-portal
-1407 xdg-permission- 5888 3 0 /usr/lib/xdg-permission-store
-1415 xdg-desktop-por 22528 12 1 /usr/lib/xdg-desktop-portal-hyprland
-1431 xdg-desktop-por 19968 9 0 /usr/lib/xdg-desktop-portal-gtk
-1446 at-spi-bus-laun 6912 3 0 /usr/lib/at-spi-bus-launcher
-1453 at-spi2-registr 7424 3 0 /usr/lib/at-spi2-registryd --use-gnome-session
-1471 gvfsd 9472 5 0 /usr/lib/gvfsd
-1489 wl-paste 2816 2 0 wl-paste --type text --watch capture.sh text
-1491 wl-paste 2816 2 0 wl-paste --type image --watch capture.sh image
+1398 xdg-desktop-por 15360 30 0 /usr/lib/xdg-desktop-portal
+1404 xdg-document-po 6400 24 0 /usr/lib/xdg-document-portal
+1407 xdg-permission- 5888 23 0 /usr/lib/xdg-permission-store
+1415 xdg-desktop-por 22528 32 1 /usr/lib/xdg-desktop-portal-hyprland
+1431 xdg-desktop-por 19968 29 0 /usr/lib/xdg-desktop-portal-gtk
+1446 at-spi-bus-laun 6912 23 0 /usr/lib/at-spi-bus-launcher
+1453 at-spi2-registr 7424 23 0 /usr/lib/at-spi2-registryd --use-gnome-session
+1471 gvfsd 9472 25 0 /usr/lib/gvfsd
+1489 wl-paste 2816 22 0 wl-paste --type text --watch capture.sh text
+1491 wl-paste 2816 22 0 wl-paste --type image --watch capture.sh image
 2953 chrome 318464 90 15 /opt/google/chrome/chrome
-2960 chrome_crashpad 4352 2 0 /opt/google/chrome/chrome_crashpad_handler --monitor-self
+2960 chrome_crashpad 4352 22 0 /opt/google/chrome/chrome_crashpad_handler --monitor-self
 2965 chrome 62464 20 0 /opt/google/chrome/chrome --type=zygote
-2966 chrome 13312 4 0 /opt/google/chrome/chrome --type=zygote --no-zygote-sandbox
+2966 chrome 13312 24 0 /opt/google/chrome/chrome --type=zygote --no-zygote-sandbox
 2994 chrome 145408 70 65 /opt/google/chrome/chrome --type=gpu-process
-3001 chrome 50176 15 3 /opt/google/chrome/chrome --type=utility --utility-sub-type=network.mojom.NetworkService
-3009 chrome 37888 8 0 /opt/google/chrome/chrome --type=utility --utility-sub-type=storage.mojom.StorageService
+3001 chrome 50176 35 3 /opt/google/chrome/chrome --type=utility --utility-sub-type=network.mojom.NetworkService
+3009 chrome 37888 28 0 /opt/google/chrome/chrome --type=utility --utility-sub-type=storage.mojom.StorageService
 3074 chrome 241664 120 100 /opt/google/chrome/chrome --type=renderer
 3118 chrome 100352 30 4 /opt/google/chrome/chrome --type=renderer
 3163 chrome 133120 40 8 /opt/google/chrome/chrome --type=renderer
-3357 chrome 72704 12 0 /opt/google/chrome/chrome --type=renderer --extension-process
-3402 chrome 44032 6 1 /opt/google/chrome/chrome --type=utility --utility-sub-type=audio.mojom.AudioService
+3357 chrome 72704 32 0 /opt/google/chrome/chrome --type=renderer --extension-process
+3402 chrome 44032 26 1 /opt/google/chrome/chrome --type=utility --utility-sub-type=audio.mojom.AudioService
 EOF
 # They start before foot's server, which then takes the next ID. The rest is
 # the kernel's threads and the system's services, below the session, there
 # for btop's count of processes: never above it in the list, having spent no
-# time. The script ends as the kernel's thread daemon, process 2.
+# time. The script, process 2, is at once the kernel's thread daemon, idle:
+# a copy of it, left to process 1, starts the others, then ends.
 cat >"$work/pc/start" <<'EOF'
 #!/bin/bash
 set -u
 pc=$(dirname "$0")
+if [[ ${1:-} != --start ]]; then
+  ("$0" --start &)
+  PC_COMM=kthreadd exec -a kthreadd "$pc/pc-proc"
+fi
 upto() { # until the next process ID is at least $1
   local last i burnt
   while read -r last </proc/sys/kernel/ns_last_pid && ((last < $1 - 1)); do
@@ -398,7 +464,6 @@ while read -r line; do
 done <"$pc/procs"
 upto 4206
 foot --server &
-PC_COMM=kthreadd exec -a kthreadd "$pc/pc-proc"
 EOF
 chmod +x "$work/pc/start"
 # fastfetch says what it would on that computer: each line one of its own,
@@ -664,8 +729,8 @@ chmod +x "$work/bin/demo"
 # their own D-Bus session, so that all of it ends together.
 session() {
   set -euo pipefail
-  labwc='' hyprland='' shell='' term='' load='' desk='' cpu='' mem=''
-  trap 'kill $term $desk $cpu $mem $shell $hyprland $load 2>/dev/null; sleep 0.5; kill $labwc 2>/dev/null; wait 2>/dev/null' EXIT
+  labwc='' hyprland='' shell='' term='' load='' desk='' cpu=''
+  trap 'kill $term $desk $cpu $shell $hyprland $load 2>/dev/null; sleep 0.5; kill $labwc 2>/dev/null; wait 2>/dev/null' EXIT
   # The processor, a steady 12% busy: its counters grow by 100 jiffies, 12
   # of them busy, four times a second, so any two readings say 12%.
   (
@@ -797,26 +862,23 @@ session() {
 
   # btop's processor on the opening desktop: the made-up computer's threads
   # at light work, in /proc/stat's lines, their counters grown by the time
-  # since the last reading at the kernel's 100 a second (what the processes'
-  # own times are counted in, which btop shares out against them). Each
-  # reading is a step of the load: a little on every thread, wandering, and
-  # now and then a burst on a few (a page drawn, an app opened), as a machine
-  # at light work gives. /proc/stat in the terminals' namespace is a pipe,
-  # which gets one whole reading for each read, never half of one being
-  # written, as a file written over could give.
+  # passed at the kernel's 100 a second (what the processes' own times are
+  # counted in, which btop shares out against them). The load takes a step
+  # at each of btop's updates: a little on every thread, wandering, and now
+  # and then a burst on a few (a page drawn, an app opened).
   local -a base=() load=() busy=() idle=()
-  local c reading='' cpu_then=${EPOCHREALTIME/./} walk=45 burst=0 burst_mask=0 burst_level=0
-  for ((c = 0; c < PC_THREADS; c++)); do base[c]=$((15 + c * 37 % 50)) busy[c]=0 idle[c]=0; done
+  local c reading='' cpu_then=${EPOCHREALTIME/./} step_then=0 walk=60 burst=0 burst_mask=0 burst_level=0
+  for ((c = 0; c < PC_THREADS; c++)); do base[c]=$((10 + c * 37 % 50)) busy[c]=0 idle[c]=0; done
   cpu_step() { # sets load: each thread's share, in thousandths
     local c k
-    walk=$((walk + RANDOM % 31 - 15 + (45 - walk) / 6))
-    ((walk > 5)) || walk=5
-    ((walk < 120)) || walk=120
+    walk=$((walk + RANDOM % 41 - 20 + (60 - walk) / 5))
+    ((walk > 10)) || walk=10
+    ((walk < 160)) || walk=160
     if ((burst > 0)); then
       burst=$((burst - 1))
-    elif ((RANDOM % 100 < 7)); then
-      burst=$((2 + RANDOM % 6)) burst_level=$((180 + RANDOM % 520)) burst_mask=0
-      for ((k = 2 + RANDOM % 4; k > 0; k--)); do burst_mask=$((burst_mask | 1 << RANDOM % PC_THREADS)); done
+    elif ((RANDOM % 100 < 22)); then
+      burst=$((1 + RANDOM % 3)) burst_level=$((250 + RANDOM % 650)) burst_mask=0
+      for ((k = 3 + RANDOM % 5; k > 0; k--)); do burst_mask=$((burst_mask | 1 << RANDOM % PC_THREADS)); done
     fi
     for ((c = 0; c < PC_THREADS; c++)); do
       load[c]=$((base[c] + walk + RANDOM % 41 - 20))
@@ -825,13 +887,11 @@ session() {
       ((load[c] < 1000)) || load[c]=1000
     done
   }
-  cpu_reading() { # sets reading
-    local c d now elapsed all_busy=0 all_idle=0 line lines=''
-    cpu_step
+  cpu_reading() { # <now, in microseconds>; sets reading
+    local c d elapsed all_busy=0 all_idle=0 line lines=''
     # The time since the last reading, in thousandths of the kernel's ticks;
     # each thread's busy and idle times are kept in them too.
-    now=${EPOCHREALTIME/./}
-    elapsed=$(((now - cpu_then) / 10)) cpu_then=$now
+    elapsed=$((($1 - cpu_then) / 10)) cpu_then=$1
     for ((c = 0; c < PC_THREADS; c++)); do
       d=$((elapsed * load[c] / 1000))
       busy[c]=$((busy[c] + d)) idle[c]=$((idle[c] + elapsed - d))
@@ -839,26 +899,48 @@ session() {
       printf -v line 'cpu%d %d 0 0 %d 0 0 0 0 0 0\n' "$c" "$((busy[c] / 1000))" "$((idle[c] / 1000))"
       lines+=$line
     done
-    printf -v reading 'cpu  %d 0 0 %d 0 0 0 0 0 0\n%sbtime %d' "$all_busy" "$all_idle" "$lines" "$BTIME"
+    printf -v reading 'cpu  %d 0 0 %d 0 0 0 0 0 0\n%sbtime %d\n' "$all_busy" "$all_idle" "$lines" "$BTIME"
   }
-  # Its memory, as /proc/meminfo in the namespace (a pipe too) says it at each
-  # reading: what is used goes towards a mark that moves now and then (an app
-  # opened, a tab closed), a few hundred megabytes either way, and what the
-  # files took grows a little.
+  # Its memory, as /proc/meminfo says it: what is used goes towards a mark
+  # that moves now and then (an app opened, a tab closed), a gigabyte or so
+  # either way, at each of btop's updates, and what the files took grows a
+  # little.
   local mem_used=$((PC_MEM_KB - PC_AVAIL_KB)) mem_goal=$((PC_MEM_KB - PC_AVAIL_KB)) mem_cached=2600000 memory=''
-  mem_reading() { # sets memory
-    local available
-    ((RANDOM % 100 >= 5)) || mem_goal=$((PC_MEM_KB - PC_AVAIL_KB + (RANDOM % 9 - 3) * 180000))
+  mem_step() {
+    ((RANDOM % 100 >= 8)) || mem_goal=$((PC_MEM_KB - PC_AVAIL_KB + (RANDOM % 9 - 3) * 400000))
     mem_used=$((mem_used + (mem_goal - mem_used) / 4 + RANDOM % 40001 - 20000))
     mem_cached=$((mem_cached + RANDOM % 3000))
-    available=$((PC_MEM_KB - mem_used))
+  }
+  mem_reading() { # sets memory
+    local available=$((PC_MEM_KB - mem_used))
     printf -v memory '%-16s%8d kB\n' MemTotal: "$PC_MEM_KB" MemFree: "$((available - mem_cached - 478000))" \
       MemAvailable: "$available" Buffers: 182000 Cached: "$mem_cached" SwapCached: 0 Shmem: 412000 \
       SReclaimable: 296000 SwapTotal: 0 SwapFree: 0
   }
-  # btop's settings (its file) with its updates that often, in milliseconds.
+  # Both written anew four times an update of btop's (so that each of its
+  # readings finds the time grown), each into a file of its own put in place
+  # of the last at once (mv), the load and the memory stepped once an
+  # update. How often btop updates, in milliseconds, is in pc/every.
+  pc_write() {
+    local now every
+    now=${EPOCHREALTIME/./}
+    read -r every <"$WORK/pc/every" || every=2000
+    if ((now - step_then >= every * 1000)); then
+      cpu_step
+      mem_step
+      step_then=$now
+    fi
+    cpu_reading "$now"
+    mem_reading
+    printf '%s' "$reading" >"$WORK/pc/stat.new" && mv -f "$WORK/pc/stat.new" "$WORK/pc/stat"
+    printf '%s' "$memory" >"$WORK/pc/meminfo.new" && mv -f "$WORK/pc/meminfo.new" "$WORK/pc/meminfo"
+    sleep "$((every / 4000)).$(printf '%03d' $((every / 4 % 1000)))"
+  }
+  # btop's settings (its file) with its updates that often, in milliseconds,
+  # and the writer at that pace.
   btop_every() {
     sed -i "s/^update_ms = .*/update_ms = $1/" "$HOME/.config/btop/btop.conf"
+    printf '%s\n' "$1" >"$WORK/pc/every"
   }
   # The opening desktop's terminals, which Hyprland tiles as it does foot's
   # windows on Nova: btop, fastfetch and cmatrix (Nova's own build). Their
@@ -873,39 +955,21 @@ session() {
     local sock=$XDG_RUNTIME_DIR/foot-$WAYLAND_DISPLAY.sock i
     # A server killed leaves its socket, which the wait below would take for
     # the new one's.
-    rm -f "$WORK/pc/stat" "$WORK/pc/meminfo" "$WORK/pc/memory" "$sock"
-    mkfifo "$WORK/pc/stat" "$WORK/pc/meminfo"
+    rm -f "$WORK/pc/memory" "$sock"
     # The memory the processes keep resident: one file, as large as the most
     # any of them holds, which each maps as much of as it holds.
     fallocate -l "$(awk '$3 > most { most = $3 } END { print most + 0 }' "$WORK/pc/procs")K" "$WORK/pc/memory"
     # btop fills its graphs at five readings a second, then goes on at the
     # 2000 milliseconds Nova leaves it at, with them full.
     btop_every 200
-    # Each reading whole before the next is written: a reader still on the
-    # last would read the two as one. And each in one write (dd's), which a
-    # pipe keeps whole, under PIPE_BUF: btop's process list reads the first
-    # line alone, and a reading written line by line left the rest on the
-    # pipe for the next reader, whose total was then a thread's line, a spike
-    # to 100% in btop's graph. A reader that stops partway makes the write
-    # fail, and the writer goes on to the next: dying there, of SIGPIPE or of
-    # set -e, it left btop waiting on the pipe, its picture frozen.
-    { trap '' PIPE; while :; do
-        cpu_reading
-        dd of="$WORK/pc/stat" bs=4096 iflag=fullblock status=none <<<"$reading" 2>/dev/null || true
-        sleep 0.05
-      done; } &
+    # The first readings in place before anything reads them.
+    pc_write
+    { while :; do pc_write; done; } &
     cpu=$!
-    { trap '' PIPE; while :; do
-        mem_reading
-        dd of="$WORK/pc/meminfo" bs=4096 iflag=fullblock status=none <<<"$memory" 2>/dev/null || true
-        sleep 0.05
-      done; } &
-    mem=$!
-    bwrap --unshare-all --hostname "$PC_HOST" --die-with-parent --setenv LD_PRELOAD "$WORK/pc/loadavg.so" \
+    bwrap --unshare-all --hostname "$PC_HOST" --die-with-parent --setenv LD_PRELOAD "$WORK/pc/pc.so" \
       --setenv PC_COMM systemd \
       --ro-bind / / --dev-bind /dev /dev --proc /proc \
-      --ro-bind "$WORK/pc/stat" /proc/stat --ro-bind "$NOVA_PROC/cpuinfo" /proc/cpuinfo \
-      --ro-bind "$WORK/pc/meminfo" /proc/meminfo --ro-bind "$WORK/pc/loadavg" /proc/loadavg \
+      --ro-bind "$NOVA_PROC/cpuinfo" /proc/cpuinfo --ro-bind "$WORK/pc/loadavg" /proc/loadavg \
       --tmpfs /sys --dir /sys/devices/system/cpu --ro-bind "$WORK/pc/online" /sys/devices/system/cpu/online \
       --dir /sys/class/hwmon --ro-bind "$WORK/pc/hwmon" /sys/class/hwmon/hwmon2 \
       --ro-bind "$WORK/pc/passwd" /etc/passwd --ro-bind "$WORK/pc/group" /etc/group \
@@ -930,9 +994,9 @@ session() {
     sleep 2.5
   }
   desk_close() {
-    kill -KILL "$desk" "$cpu" "$mem" 2>/dev/null || true
-    wait "$desk" "$cpu" "$mem" 2>/dev/null || true
-    desk='' cpu='' mem=''
+    kill -KILL "$desk" "$cpu" 2>/dev/null || true
+    wait "$desk" "$cpu" 2>/dev/null || true
+    desk='' cpu=''
     rm -f "$WORK/pc/memory"
     sleep 0.5
   }
