@@ -10,7 +10,9 @@ import "plugins/calendar/Model.js" as Model
 // one on this computer: each in its colour, a hidden one left out, the
 // subscription's read-only; a new event put in the account's calendar, one
 // moved there; hiding, searching, the day; adding an account and removing
-// it, through nova-calendar-sync (a stub here).
+// it, through nova-calendar-sync (a stub here). A step that waits for
+// something (a file written, which a FileView does on a thread of its own;
+// the stub asked or answering) goes on once it is there, not after a time.
 ShellRoot {
   id: test
 
@@ -123,26 +125,45 @@ ShellRoot {
   property var sheet: null
 
   property var steps: []
+  // What the next step waits for, and says once it holds.
+  property var ready: null
+  property string readyWhat: ""
+  property int readyLeft: 0
 
   Timer {
     id: next
     interval: 60
     onTriggered: {
+      if (test.ready) {
+        if (!test.ready()) {
+          if (--test.readyLeft > 0) {
+            next.start()
+            return
+          }
+          test.check(false, test.readyWhat)
+          test.steps = []
+        } else {
+          test.check(true, test.readyWhat)
+        }
+        test.ready = null
+      }
       if (test.steps.length === 0) {
         console.log("DONE")
         Qt.quit()
         return
       }
       var step = test.steps.shift()
-      interval = 60
       step()
       next.start()
     }
   }
 
-  // The next step after <ms>.
-  function pause(ms) {
-    next.interval = ms
+  // The next step once <ready> holds, looked at every 60 ms; <what> fails
+  // after 6 s.
+  function until(ready, what) {
+    test.ready = ready
+    test.readyWhat = what
+    test.readyLeft = 100
   }
 
   Timer {
@@ -201,11 +222,12 @@ ShellRoot {
         editor.save()
         var item = byTitle("Planning")
         check(item && item.calendar === "aaaa1111" && item.start === local(2026, 10, 29, 9), "saved in the account's calendar")
-        check(read(test.folder + "/aaaa1111.ics").indexOf("SUMMARY:Planning") > 0, "and written in its file")
-        pause(1700)
+        until(function () { return read(test.folder + "/aaaa1111.ics").indexOf("SUMMARY:Planning") > 0 }, "and written in its file")
       },
       function () {
-        check(calls().indexOf("nova-calendar-sync sync") >= 0, "a moment later, it is synced")
+        until(function () { return calls().indexOf("nova-calendar-sync sync") >= 0 }, "a moment later, it is synced")
+      },
+      function () {
         cal.newEvent(local(2026, 10, 30, 9), local(2026, 10, 30, 10), false)
         check(editor.calendarId === "aaaa1111", "the next new event goes where the last one went")
         editor.opened = false
@@ -229,9 +251,11 @@ ShellRoot {
         choice.changed("aaaa1111")
         editor.save()
         check(byTitle("Lunch").calendar === "aaaa1111", "an event moved to another calendar is in it")
+        until(function () {
+          return read(test.folder + "/calendar.ics").indexOf("Lunch") < 0 && read(test.folder + "/aaaa1111.ics").indexOf("SUMMARY:Lunch") > 0
+        }, "it left this computer's file for the account's")
       },
       function () {
-        check(read(test.folder + "/calendar.ics").indexOf("Lunch") < 0 && read(test.folder + "/aaaa1111.ics").indexOf("SUMMARY:Lunch") > 0, "it left this computer's file for the account's")
         var report = byTitle("Report")
         cal.toggleTask(report)
         check(byTitle("Report").done && byTitle("Report").calendar === "aaaa1111", "the account's task is ticked in its own calendar")
@@ -246,10 +270,9 @@ ShellRoot {
       function () {
         cal.store.setCalendar("aaaa1111", "shown", false)
         check(titles() === "Holiday,Match", "a calendar hidden takes its items away")
-        pause(300)
+        until(function () { return calls().indexOf("nova-calendar-sync set aaaa1111 shown=false") >= 0 }, "and the list says it is hidden")
       },
       function () {
-        check(calls().indexOf("nova-calendar-sync set aaaa1111 shown=false") >= 0, "and the list says it is hidden")
         cal.query = "holi"
         var results = find(function (i) { return i.found !== undefined && i.query !== undefined })
         check(results.visible && results.found.length === 1 && results.found[0].uid === "holiday@test", "the search finds what is shown")
@@ -274,10 +297,9 @@ ShellRoot {
         sheet.user.text = "bob"
         sheet.password.text = "secret"
         sheet.submit()
-        pause(600)
+        until(function () { return sheet.error === "The user name or the password is wrong." && sheet.mode === "add" }, "a sign-in that fails says why, and stays to be tried again")
       },
       function () {
-        check(sheet.error === "The user name or the password is wrong." && sheet.mode === "add", "a sign-in that fails says why, and stays to be tried again")
         var asked = JSON.parse(read(test.home + "/stub-request"))
         check(asked.type === "caldav" && asked.url === "http://127.0.0.1:5232/" && asked.user === "bob" && asked.password === "secret", "what was typed went to nova-calendar-sync")
         var next = JSON.parse(JSON.stringify(test.config))
@@ -286,10 +308,10 @@ ShellRoot {
         answerConfig.setText(JSON.stringify(next))
         answerFile.setText(JSON.stringify({ account: next.accounts[1], calendars: [next.calendars[4]] }))
         sheet.submit()
-        pause(800)
+        until(function () { return sheet.mode === "found" && sheet.account.id === "acc2" && find(function (i) { return i.text === "Team" }) !== null },
+          "then the calendars it found are listed, to show or not")
       },
       function () {
-        check(sheet.mode === "found" && sheet.account.id === "acc2" && find(function (i) { return i.text === "Team" }) !== null, "then the calendars it found are listed, to show or not")
         check(cal.store.entry("dddd4444") !== null && cal.store.entry("dddd4444").name === "Team", "and are in the calendar list")
         sheet.close()
         cal.manageAccount(cal.store.accounts[0])
@@ -297,10 +319,7 @@ ShellRoot {
         remove.clicked()
         remove.clicked()
         check(!sheet.opened && cal.store.entry("aaaa1111") === null && cal.store.entry("cccc3333") === null && cal.store.accounts.length === 1, "an account removed takes its calendars with it")
-        pause(300)
-      },
-      function () {
-        check(calls().indexOf("nova-calendar-sync remove acc1") >= 0, "and nova-calendar-sync removes it")
+        until(function () { return calls().indexOf("nova-calendar-sync remove acc1") >= 0 }, "and nova-calendar-sync removes it")
       }
     ]
   }
