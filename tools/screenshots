@@ -35,17 +35,23 @@
 # rules (data/hypr) and the full transparent bar layout (menu and workspaces on
 # the left; indicators, clock, keyboard layout, weather and update mark in the
 # middle; tray, CPU, memory, graphics, mobile data, Bluetooth, network, sound,
-# display and battery in watts on the right).
+# display and battery on the right).
 #
 # The screen is a laptop's: 2880x1800 pixels at twice the size, 1440x900
 # points, where the windows stand as the window rules below place them; each
 # picture is then scaled to the 1920x1200 the docs and the site show, so its
-# text is as sharp as on such a screen and big enough to read on the page.
+# text is drawn finer than a pixel a point and big enough to read on the page.
+# The 1920x1200 is the made-up computer's own panel (a ThinkPad X13 Gen 4's,
+# which fastfetch names): Nova shows it at 1.5, 1280x800 points, so the
+# pictures have its pixels with a little more room around the windows than
+# it would give them.
 #
 # Hyprland draws inside a headless labwc in a private home, runtime dir and
-# D-Bus session with no system bus. Hardware and network helpers that would
-# otherwise read the host computer or reach the internet are stubbed or pointed
-# at synthetic fixtures (a synthetic battery in $WORK/power_supply, neutral
+# D-Bus session, with a system bus and a PipeWire of the session's own, never
+# the computer's. Hardware and network helpers that would otherwise read the
+# host computer or reach the internet are stubbed or pointed at synthetic
+# fixtures (a synthetic battery in $WORK/power_supply, and UPower's reading of
+# it; NetworkManager's Wi-Fi, joined; speakers and a microphone; neutral
 # weather, empty installed-apps list, a steady load for the bar's CPU, memory
 # and graphics, a made-up computer for Settings → About, and Nova's version as
 # --version gives it, by default the tree's last release tag) so nothing of the
@@ -98,8 +104,8 @@ if [[ -n $wallpapers ]]; then
   mkdir -p "$site_out"
   site_out=$(cd "$site_out" && pwd)
 fi
-for tool in labwc wlr-randr start-hyprland hyprctl qs dbus-run-session grim jq foot footclient bwrap fastfetch btop cmatrix \
-  cc rsvg-convert vips; do
+for tool in labwc wlr-randr start-hyprland hyprctl qs dbus-run-session dbus-daemon dbus-send grim jq foot footclient bwrap \
+  fastfetch btop cmatrix cc rsvg-convert vips pipewire pw-metadata pw-dump pw-cli; do
   command -v "$tool" >/dev/null || { echo "screenshots: needs $tool" >&2; exit 1; }
 done
 root=$(cd "$root" && pwd)
@@ -199,6 +205,17 @@ pc_gpu='AMD Radeon 780M Graphics'
 pc_mem_kb=32000000 pc_free_kb=20000000 pc_avail_kb=23040000
 pc_kernel=7.3.6-arch1-1-nova
 pc_disk=1000204886016 pc_disk_avail=612457349120
+# Its screen, the X13 Gen 4's 13.3-inch 1920x1200 panel at 60 Hz, at the
+# scale Nova gives it: none of its own (no hardware profile names this
+# model), so the one Hyprland picks for a display of its pixel density
+# (monitors.lua's scale = "auto": 1.5 from 140 pixels an inch up to 200,
+# and the panel's are 170). As fastfetch says it.
+pc_display='1920x1200 @ 1.5x in 13", 60 Hz [Built-in]'
+# Its battery, the X13 Gen 4's 54.7 Wh one, holding 96% of that after its
+# 42 charges, 84% full and giving 6.8 W, in µWh and µW as the kernel says.
+pc_battery_design=54700000 pc_battery_full=52512000 pc_battery_percent=84 pc_battery_power=6800000
+pc_battery_cycles=42
+pc_battery_now=$((pc_battery_full * pc_battery_percent / 100))
 mkdir -p "$work/proc/sys/kernel" "$work/dmi" "$work/pc"
 # Its kernel is not this computer's, nor one installed here: its modules are
 # gone, and nova update says to restart (the update's notice in the
@@ -318,20 +335,27 @@ printf '%s:x:%d:%d::%s:/bin/bash\n' "$pc_user" "$(id -u)" "$(id -g)" "$work/home
 printf '%s:x:%d:\n' "$pc_user" "$(id -g)" >"$work/pc/group"
 # What else runs on it, which btop lists: a Nova session at light work, with
 # Chrome open, at the process IDs two hours of uptime give, and the kernel's
-# threads before them. Each is pc-proc, under the name and command line of
+# threads before them. No X server: Nova starts one for an X11 program alone,
+# and Chrome is Wayland's. Each is pc-proc, under the name and command line of
 # the program it stands for, holding that program's memory resident (of one
 # shared file, so that all of them together take only the largest) and
-# spending the processor time it would (real time, on this computer, a third
-# of a processor in all while the opening desktop is up).
+# spending the processor time it would (real time, on this computer, about
+# half a processor in all while the opening desktop is up), more or less as
+# the load goes (pc/load, which the session writes: a pace for all, and a
+# burst for one at times, a page drawn or a window moved).
 cc -O2 -o "$work/pc/pc-proc" -x c - <<'EOF'
 // pc-proc: a process of the made-up computer's. It takes the name PC_COMM
 // gives, keeps PC_RSS KiB of the file PC_MEM resident, spends PC_BURN
 // milliseconds of processor time at once (btop orders by the time a process
 // spent) and PC_CPU thousandths of a processor from then on, until killed.
-// As process 1 of its namespace it runs its arguments and reaps what is
-// left to it, as an init does.
+// That share goes as the file PC_LOAD says, read every tenth of a second:
+// "<pace> <process> <burst>", the share times pace thousandths, and burst
+// thousandths more for the process of that ID. As process 1 of its
+// namespace it runs its arguments and reaps what is left to it, as an init
+// does.
 #define _GNU_SOURCE
 #include <fcntl.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <sys/mman.h>
 #include <sys/prctl.h>
@@ -352,10 +376,11 @@ static void spend(long usec) {
 }
 
 int main(int argc, char **argv) {
-  const char *comm = getenv("PC_COMM"), *mem = getenv("PC_MEM");
+  const char *comm = getenv("PC_COMM"), *mem = getenv("PC_MEM"), *load = getenv("PC_LOAD");
   long kib = number("PC_RSS"), burn = number("PC_BURN"), share = number("PC_CPU");
   if (comm) prctl(PR_SET_NAME, comm);
   unsetenv("PC_COMM"), unsetenv("PC_MEM"), unsetenv("PC_RSS"), unsetenv("PC_BURN"), unsetenv("PC_CPU");
+  unsetenv("PC_LOAD");
   if (getpid() == 1 && argc > 1) {
     if (fork() == 0) {
       execvp(argv[1], argv + 1);
@@ -374,8 +399,17 @@ int main(int argc, char **argv) {
   if (share <= 0)
     for (;;) pause();
   for (;;) {
-    spend(share * 100);
-    usleep(100000 - share * 100);
+    long pace = 1000, who = 0, burst = 0, now;
+    FILE *file = load ? fopen(load, "r") : NULL;
+    if (file) {
+      if (fscanf(file, "%ld %ld %ld", &pace, &who, &burst) != 3) pace = 1000, who = 0;
+      fclose(file);
+    }
+    now = share * pace / 1000 + (who == getpid() ? burst : 0);
+    if (now < 0) now = 0;
+    if (now > 1000) now = 1000;
+    spend(now * 100);
+    usleep(100000 - now * 100);
   }
 }
 EOF
@@ -389,7 +423,6 @@ cat >"$work/pc/procs" <<'EOF'
 1209 pipewire-pulse 10240 30 1 /usr/bin/pipewire-pulse
 1216 gnome-keyring-d 7424 26 0 /usr/bin/gnome-keyring-daemon --foreground --components=secrets
 1262 Hyprland 98304 60 55 /usr/bin/Hyprland
-1318 Xwayland 19456 35 1 /usr/bin/Xwayland :0 -rootless -core -listenfd 55 -listenfd 56 -displayfd 112 -wm 109
 1347 quickshell 176128 80 35 quickshell -n -p /usr/share/nova/shell
 1398 xdg-desktop-por 15360 30 0 /usr/lib/xdg-desktop-portal
 1404 xdg-document-po 6400 24 0 /usr/lib/xdg-document-portal
@@ -442,7 +475,7 @@ run() { # <pid> <name> <KiB> <ms> <thousandths> <command line...>
   upto "$1"
   local name=$2 kib=$3 ms=$4 share=$5
   shift 5
-  env -i PC_COMM="$name" PC_MEM="$pc/memory" PC_RSS="$kib" PC_BURN="$ms" PC_CPU="$share" \
+  env -i PC_COMM="$name" PC_MEM="$pc/memory" PC_RSS="$kib" PC_BURN="$ms" PC_CPU="$share" PC_LOAD="$pc/load" \
     bash -c 'exec -a "$0" "$1" "${@:2}"' "$1" "$pc/pc-proc" "${@:2}" &
 }
 threads=(rcu_gp sync_wq slub_flushwq netns kthrotld kblockd blkcg_punt_bio edac-poller kintegrityd)
@@ -483,8 +516,8 @@ jq -n --arg title "$pc_user@$pc_host" --arg host "$pc_type ($pc_model)" --arg ke
   --arg cpu "$pc_cpu_short ($pc_threads) @ $pc_ghz GHz" --arg gpu "$pc_gpu [Integrated]" \
   --arg memory "$(gib $((pc_mem_kb - pc_avail_kb))) / $(gib "$pc_mem_kb") ($(share $((pc_mem_kb - pc_avail_kb)) "$pc_mem_kb"))" \
   --arg disk "$(gib $(((pc_disk - pc_disk_avail) / 1024))) / $(gib $((pc_disk / 1024))) ($(share $((pc_disk - pc_disk_avail)) "$pc_disk")) - btrfs" \
-  --arg display "${pixels} @ 2x [Built-in]" \
-  '{logo: {source: "arch_small", padding: {right: 3}},
+  --arg display "$pc_display" \
+  '{logo: {source: "arch_small", padding: {right: 2}},
     modules: ([{type: "custom", format: ("{#1;34}" + ($title | split("@") | join("{#}@{#1;34}")) + "{#}")},
       {type: "custom", format: ("-" * ($title | length))}] +
       ([["OS", "Arch Linux x86_64"], ["Host", $host], ["Kernel", $kernel], ["Uptime", "2 hours, 6 mins"],
@@ -515,50 +548,503 @@ chmod +x "$work/bin/nova-notification-send" "$work/bin/nova-update-check" "$work
   "$work/bin/nova-dictation" "$work/bin/nova-apps-installed" \
   "$work/bin/pacman" "$work/bin/nova-update" "$work/bin/uname" "$work/bin/df"
 
-# Synthetic battery fixture using Nova's own BATTERYLIFE_POWER_SUPPLY_DIR and
-# NOVA_POWER_SUPPLY testing seams, plus a clean four-hour discharge trace at
-# 2-minute intervals (within GAP_SECONDS=300) so the bar shows watts (about 6.6W)
-# and Settings > Battery shows a realistic hourly chart and battery run.
+# The made-up computer's battery (pc_battery_*), through Nova's own
+# BATTERYLIFE_POWER_SUPPLY_DIR and NOVA_POWER_SUPPLY testing seams (UPower's
+# reading of it is pc-bus's, below), and its record at 2-minute intervals
+# (within GAP_SECONDS=300), so that Settings > Battery shows a realistic
+# hourly chart and battery run.
 printf 'Battery\n' >"$work/power_supply/BAT0/type"
 printf '1\n' >"$work/power_supply/BAT0/present"
 printf 'Discharging\n' >"$work/power_supply/BAT0/status"
-printf '84\n' >"$work/power_supply/BAT0/capacity"
-printf '72576000\n' >"$work/power_supply/BAT0/energy_now"
-printf '86400000\n' >"$work/power_supply/BAT0/energy_full"
-printf '90000000\n' >"$work/power_supply/BAT0/energy_full_design"
-printf '6800000\n' >"$work/power_supply/BAT0/power_now"
-printf '42\n' >"$work/power_supply/BAT0/cycle_count"
+printf '%s\n' "$pc_battery_percent" >"$work/power_supply/BAT0/capacity"
+printf '%s\n' "$pc_battery_now" >"$work/power_supply/BAT0/energy_now"
+printf '%s\n' "$pc_battery_full" >"$work/power_supply/BAT0/energy_full"
+printf '%s\n' "$pc_battery_design" >"$work/power_supply/BAT0/energy_full_design"
+printf '%s\n' "$pc_battery_power" >"$work/power_supply/BAT0/power_now"
+printf '%s\n' "$pc_battery_cycles" >"$work/power_supply/BAT0/cycle_count"
 printf 'wlan\n' >"$work/rfkill/rfkill0/type"
 printf 'bluetooth\n' >"$work/rfkill/rfkill1/type"
 
 # The battery's record (Battery Life's, nova-batterylife/days): an earlier run
-# that ended four hours ago, and the run now, about 6.9 W for two hours as
-# power_now says, so that the time left reads as a laptop's would (about ten
-# hours), not a day. Each sample goes into the file of its own day, as Battery
-# Life keeps them: taken early in the morning, today's chart has no hour of
-# yesterday's in it, nor any hour still to come.
+# of two hours that ended four hours ago, and the run now, about 6.9 W since
+# a full charge an hour and a quarter ago to the 84% it is at, as power_now
+# says, so that the time left reads as a laptop's would (some six hours), not
+# a day. Each sample goes into the file of its own day, as Battery Life keeps
+# them: taken early in the morning, today's chart has no hour of yesterday's
+# in it, nor any hour still to come.
 battery_history() { # <days dir> <now, in seconds>
-  local dir=$1 now=$2 start step ts energy
+  local dir=$1 now=$2 full=$pc_battery_full start step ts energy
   record() { # <time> <state> <percent> <energy> <power>
     local day
     printf -v day '%(%F)T' "$1"
-    printf '%s\t%s\t%s\t%s\t86400000\t%s\n' "$@" >>"$dir/$day.tsv"
+    printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$1" "$2" "$3" "$4" "$full" "$5" >>"$dir/$day.tsv"
   }
   start=$((now - 21600))
-  record "$((start - 120))" F 100 86400000 0
+  record "$((start - 120))" F 100 "$full" 0
   for ((step = 0; step <= 60; step++)); do
     ts=$((start + step * 120))
-    energy=$((86400000 - step * 210000))
-    record "$ts" D "$((energy * 100 / 86400000))" "$energy" "$((6100000 + (step % 5) * 420000))"
+    energy=$((full - step * 210000))
+    record "$ts" D "$((energy * 100 / full))" "$energy" "$((6100000 + (step % 5) * 420000))"
   done
-  record "$((now - 7320))" C 100 86400000 0
-  for ((step = 60; step >= 1; step--)); do
+  record "$((now - 4440))" C 100 "$full" 0
+  for ((step = 36; step >= 1; step--)); do
     ts=$((now - step * 120))
-    energy=$((72576000 + step * 230000))
-    record "$ts" D "$((energy * 100 / 86400000))" "$energy" "$((6400000 + (step % 6) * 380000))"
+    energy=$((pc_battery_now + step * 230000))
+    record "$ts" D "$((energy * 100 / full))" "$energy" "$((6400000 + (step % 6) * 380000))"
   done
 }
 battery_history "$work/home/.local/state/nova-batterylife/days" "$(date +%s)"
+
+# The made-up computer's system bus, a bus of the session's own (its address
+# is the session's DBUS_SYSTEM_BUS_ADDRESS, in the session's runtime dir):
+# what the shell reads on a computer's, NetworkManager's Wi-Fi joined to the
+# network at home and UPower's battery, from pc-bus, which serves them there
+# and on no other bus. No service is started on it as asked for (it names
+# no folder of them), and nothing else is on it.
+cat >"$work/pc/system-bus.conf" <<EOF
+<!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-Bus Bus Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd">
+<busconfig>
+  <listen>unix:path=$work/run/system_bus_socket</listen>
+  <auth>EXTERNAL</auth>
+  <policy context="default">
+    <allow user="*"/>
+    <allow own="*"/>
+    <allow send_destination="*" eavesdrop="true"/>
+    <allow eavesdrop="true"/>
+  </policy>
+</busconfig>
+EOF
+cc -O2 -o "$work/pc/pc-bus" -DPC_BATTERY_NOW="$pc_battery_now" -DPC_BATTERY_FULL="$pc_battery_full" \
+  -DPC_BATTERY_DESIGN="$pc_battery_design" -DPC_BATTERY_POWER="$pc_battery_power" \
+  -DPC_BATTERY_PERCENT="$pc_battery_percent" -DPC_BATTERY_CYCLES="$pc_battery_cycles" -x c - -lsystemd <<'EOF'
+// pc-bus: the made-up computer's system services, as much of them as the
+// shell reads, on the session's own system bus: NetworkManager with its
+// Wi-Fi joined to the network at home (one access point, its saved
+// connection, the connection active) and UPower with its battery, as
+// PC_BATTERY_* (µWh, µW, percent) give it. Nothing changes while it runs.
+// It joins the bus its argument names, and none other: never the
+// computer's own system bus, where it would stand in for the real ones.
+#define _GNU_SOURCE
+#include <errno.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <string.h>
+#include <systemd/sd-bus.h>
+#include <time.h>
+
+#define NM "/org/freedesktop/NetworkManager"
+#define DEVICE NM "/Devices/3"
+#define AP NM "/AccessPoint/1"
+#define SAVED NM "/Settings/1"
+#define ACTIVE NM "/ActiveConnection/1"
+#define UPOWER "/org/freedesktop/UPower"
+#define DISPLAY UPOWER "/devices/DisplayDevice"
+#define BATTERY UPOWER "/devices/battery_BAT0"
+#define SSID "Home"
+#define UUID "6f1c2a4e-8b3d-4f7a-9c21-5d0e7b8a3f64"
+#define WIFI_MAC "3A:5F:C1:72:0E:9B"
+
+static const char *devices[] = {DEVICE, NULL}, *aps[] = {AP, NULL}, *saved[] = {SAVED, NULL};
+static const char *actives[] = {ACTIVE, NULL}, *batteries[] = {BATTERY, NULL};
+
+// An array of object paths, NULL-terminated, at the property's place.
+static int get_paths(sd_bus *bus, const char *path, const char *interface, const char *property,
+                     sd_bus_message *reply, void *at, sd_bus_error *error) {
+  const char *const *paths = *(const char *const **)at;
+  int r = sd_bus_message_open_container(reply, 'a', "o");
+  for (; r >= 0 && *paths; paths++) r = sd_bus_message_append(reply, "o", *paths);
+  return r < 0 ? r : sd_bus_message_close_container(reply);
+}
+
+// A string's bytes, as NetworkManager gives an SSID.
+static int get_bytes(sd_bus *bus, const char *path, const char *interface, const char *property,
+                     sd_bus_message *reply, void *at, sd_bus_error *error) {
+  const char *text = *(const char **)at;
+  return sd_bus_message_append_array(reply, 'y', text, strlen(text));
+}
+
+#define CONST SD_BUS_VTABLE_PROPERTY_CONST
+#define VALUE(name, type, record, field) SD_BUS_PROPERTY(name, type, NULL, offsetof(struct record, field), CONST)
+#define PATHS(name, record, field) SD_BUS_PROPERTY(name, "ao", get_paths, offsetof(struct record, field), CONST)
+
+static int reply_paths(sd_bus_message *call, const char *const *paths) {
+  sd_bus_message *reply = NULL;
+  int r = sd_bus_message_new_method_return(call, &reply);
+  if (r >= 0) r = sd_bus_message_open_container(reply, 'a', "o");
+  for (; r >= 0 && *paths; paths++) r = sd_bus_message_append(reply, "o", *paths);
+  if (r >= 0) r = sd_bus_message_close_container(reply);
+  if (r >= 0) r = sd_bus_send(NULL, reply, NULL);
+  sd_bus_message_unref(reply);
+  return r;
+}
+
+// ---- NetworkManager
+
+struct nm {
+  int on, hardware, networking, check_available, check_enabled;
+  uint32_t connectivity, state, metered;
+  const char **devices, **actives;
+  const char *primary, *primary_type, *version;
+} nm = {1, 1, 1, 1, 1, 4, 70, 4, devices, actives, ACTIVE, "802-11-wireless", "1.54.3"};
+
+static int nm_devices(sd_bus_message *call, void *data, sd_bus_error *error) {
+  return reply_paths(call, devices);
+}
+static int nm_connectivity(sd_bus_message *call, void *data, sd_bus_error *error) {
+  return sd_bus_reply_method_return(call, "u", nm.connectivity);
+}
+
+static const sd_bus_vtable nm_vtable[] = {
+    SD_BUS_VTABLE_START(0),
+    SD_BUS_METHOD("GetDevices", "", "ao", nm_devices, 0),
+    SD_BUS_METHOD("GetAllDevices", "", "ao", nm_devices, 0),
+    SD_BUS_METHOD("CheckConnectivity", "", "u", nm_connectivity, 0),
+    VALUE("WirelessEnabled", "b", nm, on),
+    VALUE("WirelessHardwareEnabled", "b", nm, hardware),
+    VALUE("NetworkingEnabled", "b", nm, networking),
+    VALUE("ConnectivityCheckAvailable", "b", nm, check_available),
+    VALUE("ConnectivityCheckEnabled", "b", nm, check_enabled),
+    VALUE("Connectivity", "u", nm, connectivity),
+    VALUE("State", "u", nm, state),
+    VALUE("Metered", "u", nm, metered),
+    PATHS("Devices", nm, devices),
+    PATHS("AllDevices", nm, devices),
+    PATHS("ActiveConnections", nm, actives),
+    VALUE("PrimaryConnection", "o", nm, primary),
+    VALUE("PrimaryConnectionType", "s", nm, primary_type),
+    VALUE("Version", "s", nm, version),
+    SD_BUS_SIGNAL("DeviceAdded", "o", 0),
+    SD_BUS_SIGNAL("DeviceRemoved", "o", 0),
+    SD_BUS_VTABLE_END};
+
+// The Wi-Fi card, joined (State 100: activated), its interface up with a
+// carrier.
+struct device {
+  uint32_t type, state, flags, mtu;
+  int managed, autoconnect, real;
+  const char *interface, *mac, *active, *none;
+  const char **saved;
+} device = {2, 100, 0x10003, 1500, 1, 1, 1, "wlan0", WIFI_MAC, ACTIVE, "/", saved};
+
+static int device_disconnect(sd_bus_message *call, void *data, sd_bus_error *error) {
+  return sd_bus_reply_method_return(call, "");
+}
+
+static const sd_bus_vtable device_vtable[] = {
+    SD_BUS_VTABLE_START(0),
+    SD_BUS_METHOD("Disconnect", "", "", device_disconnect, 0),
+    VALUE("DeviceType", "u", device, type),
+    VALUE("State", "u", device, state),
+    VALUE("InterfaceFlags", "u", device, flags),
+    VALUE("Mtu", "u", device, mtu),
+    VALUE("Managed", "b", device, managed),
+    VALUE("Autoconnect", "b", device, autoconnect),
+    VALUE("Real", "b", device, real),
+    VALUE("Interface", "s", device, interface),
+    VALUE("IpInterface", "s", device, interface),
+    VALUE("HwAddress", "s", device, mac),
+    VALUE("ActiveConnection", "o", device, active),
+    VALUE("Ip4Config", "o", device, none),
+    VALUE("Ip6Config", "o", device, none),
+    PATHS("AvailableConnections", device, saved),
+    SD_BUS_SIGNAL("StateChanged", "uuu", 0),
+    SD_BUS_VTABLE_END};
+
+struct wireless {
+  uint32_t mode, bitrate, capabilities;
+  int64_t last_scan;
+  const char *mac, *active;
+  const char **aps;
+} wireless = {2, 864800, 0x7ff, 0, WIFI_MAC, AP, aps};
+
+static int wireless_aps(sd_bus_message *call, void *data, sd_bus_error *error) {
+  return reply_paths(call, aps);
+}
+static int wireless_scan(sd_bus_message *call, void *data, sd_bus_error *error) {
+  return sd_bus_reply_method_return(call, "");
+}
+
+static const sd_bus_vtable wireless_vtable[] = {
+    SD_BUS_VTABLE_START(0),
+    SD_BUS_METHOD("GetAccessPoints", "", "ao", wireless_aps, 0),
+    SD_BUS_METHOD("GetAllAccessPoints", "", "ao", wireless_aps, 0),
+    SD_BUS_METHOD("RequestScan", "a{sv}", "", wireless_scan, 0),
+    VALUE("Mode", "u", wireless, mode),
+    VALUE("Bitrate", "u", wireless, bitrate),
+    VALUE("WirelessCapabilities", "u", wireless, capabilities),
+    VALUE("LastScan", "x", wireless, last_scan),
+    VALUE("HwAddress", "s", wireless, mac),
+    VALUE("PermHwAddress", "s", wireless, mac),
+    VALUE("ActiveAccessPoint", "o", wireless, active),
+    PATHS("AccessPoints", wireless, aps),
+    SD_BUS_SIGNAL("AccessPointAdded", "o", 0),
+    SD_BUS_SIGNAL("AccessPointRemoved", "o", 0),
+    SD_BUS_VTABLE_END};
+
+// The home network's access point: WPA2 with a passphrase (RSN: CCMP, PSK),
+// at 5 GHz, near.
+struct ap {
+  uint32_t flags, wpa, rsn, frequency, mode, bitrate, bandwidth;
+  uint8_t strength;
+  int32_t seen;
+  const char *ssid, *mac;
+} ap = {1, 0, 0x188, 5180, 2, 1201000, 80, 74, 0, SSID, "9C:4E:2B:61:D8:07"};
+
+static const sd_bus_vtable ap_vtable[] = {
+    SD_BUS_VTABLE_START(0),
+    VALUE("Flags", "u", ap, flags),
+    VALUE("WpaFlags", "u", ap, wpa),
+    VALUE("RsnFlags", "u", ap, rsn),
+    VALUE("Frequency", "u", ap, frequency),
+    VALUE("Mode", "u", ap, mode),
+    VALUE("MaxBitrate", "u", ap, bitrate),
+    VALUE("Bandwidth", "u", ap, bandwidth),
+    VALUE("Strength", "y", ap, strength),
+    VALUE("LastSeen", "i", ap, seen),
+    VALUE("HwAddress", "s", ap, mac),
+    SD_BUS_PROPERTY("Ssid", "ay", get_bytes, offsetof(struct ap, ssid), CONST),
+    SD_BUS_VTABLE_END};
+
+// Its saved connection, and the connection active on the card.
+struct saved {
+  int unsaved;
+  uint32_t flags;
+  const char *file;
+} saved_connection = {0, 0, "/etc/NetworkManager/system-connections/" SSID ".nmconnection"};
+
+static int entry(sd_bus_message *m, const char *key, const char *type, const char *value) {
+  return sd_bus_message_append(m, "{sv}", key, type, value);
+}
+
+static int saved_settings(sd_bus_message *call, void *data, sd_bus_error *error) {
+  sd_bus_message *m = NULL;
+  int r = sd_bus_message_new_method_return(call, &m);
+#define SECTION(name) \
+  if (r >= 0) r = sd_bus_message_open_container(m, 'e', "sa{sv}"); \
+  if (r >= 0) r = sd_bus_message_append(m, "s", name); \
+  if (r >= 0) r = sd_bus_message_open_container(m, 'a', "{sv}");
+#define END \
+  if (r >= 0) r = sd_bus_message_close_container(m); \
+  if (r >= 0) r = sd_bus_message_close_container(m);
+  if (r >= 0) r = sd_bus_message_open_container(m, 'a', "{sa{sv}}");
+  SECTION("connection")
+  if (r >= 0) r = entry(m, "id", "s", SSID);
+  if (r >= 0) r = entry(m, "uuid", "s", UUID);
+  if (r >= 0) r = entry(m, "type", "s", "802-11-wireless");
+  if (r >= 0) r = entry(m, "interface-name", "s", "wlan0");
+  END
+  SECTION("802-11-wireless")
+  if (r >= 0) r = sd_bus_message_open_container(m, 'e', "sv");
+  if (r >= 0) r = sd_bus_message_append(m, "s", "ssid");
+  if (r >= 0) r = sd_bus_message_open_container(m, 'v', "ay");
+  if (r >= 0) r = sd_bus_message_append_array(m, 'y', SSID, strlen(SSID));
+  if (r >= 0) r = sd_bus_message_close_container(m);
+  if (r >= 0) r = sd_bus_message_close_container(m);
+  if (r >= 0) r = entry(m, "mode", "s", "infrastructure");
+  END
+  SECTION("802-11-wireless-security")
+  if (r >= 0) r = entry(m, "key-mgmt", "s", "wpa-psk");
+  END
+  SECTION("ipv4")
+  if (r >= 0) r = entry(m, "method", "s", "auto");
+  END
+  SECTION("ipv6")
+  if (r >= 0) r = entry(m, "method", "s", "auto");
+  END
+  if (r >= 0) r = sd_bus_message_close_container(m);
+  if (r >= 0) r = sd_bus_send(NULL, m, NULL);
+  sd_bus_message_unref(m);
+  return r;
+}
+
+static const sd_bus_vtable saved_vtable[] = {
+    SD_BUS_VTABLE_START(0),
+    SD_BUS_METHOD("GetSettings", "", "a{sa{sv}}", saved_settings, 0),
+    VALUE("Unsaved", "b", saved, unsaved),
+    VALUE("Flags", "u", saved, flags),
+    VALUE("Filename", "s", saved, file),
+    SD_BUS_SIGNAL("Updated", "", 0),
+    SD_BUS_VTABLE_END};
+
+struct active {
+  uint32_t state, state_flags;
+  int is_default, is_default6, vpn;
+  const char *connection, *ap, *id, *uuid, *type, *none;
+  const char **devices;
+} active = {2, 0, 1, 0, 0, SAVED, AP, SSID, UUID, "802-11-wireless", "/", devices};
+
+static const sd_bus_vtable active_vtable[] = {
+    SD_BUS_VTABLE_START(0),
+    VALUE("State", "u", active, state),
+    VALUE("StateFlags", "u", active, state_flags),
+    VALUE("Default", "b", active, is_default),
+    VALUE("Default6", "b", active, is_default6),
+    VALUE("Vpn", "b", active, vpn),
+    VALUE("Connection", "o", active, connection),
+    VALUE("SpecificObject", "o", active, ap),
+    VALUE("Id", "s", active, id),
+    VALUE("Uuid", "s", active, uuid),
+    VALUE("Type", "s", active, type),
+    VALUE("Ip4Config", "o", active, none),
+    VALUE("Ip6Config", "o", active, none),
+    PATHS("Devices", active, devices),
+    SD_BUS_SIGNAL("StateChanged", "uu", 0),
+    SD_BUS_VTABLE_END};
+
+// ---- UPower
+
+struct upower {
+  int on_battery, lid_closed, lid_present;
+  const char *version;
+} upower = {1, 0, 1, "1.91.1"};
+
+static int upower_devices(sd_bus_message *call, void *data, sd_bus_error *error) {
+  return reply_paths(call, batteries);
+}
+static int upower_display(sd_bus_message *call, void *data, sd_bus_error *error) {
+  return sd_bus_reply_method_return(call, "o", DISPLAY);
+}
+static int upower_critical(sd_bus_message *call, void *data, sd_bus_error *error) {
+  return sd_bus_reply_method_return(call, "s", "HybridSleep");
+}
+
+static const sd_bus_vtable upower_vtable[] = {
+    SD_BUS_VTABLE_START(0),
+    SD_BUS_METHOD("EnumerateDevices", "", "ao", upower_devices, 0),
+    SD_BUS_METHOD("GetDisplayDevice", "", "o", upower_display, 0),
+    SD_BUS_METHOD("GetCriticalAction", "", "s", upower_critical, 0),
+    VALUE("OnBattery", "b", upower, on_battery),
+    VALUE("LidIsClosed", "b", upower, lid_closed),
+    VALUE("LidIsPresent", "b", upower, lid_present),
+    VALUE("DaemonVersion", "s", upower, version),
+    SD_BUS_SIGNAL("DeviceAdded", "o", 0),
+    SD_BUS_SIGNAL("DeviceRemoved", "o", 0),
+    SD_BUS_VTABLE_END};
+
+// The battery, discharging, and the display device UPower makes of it.
+struct battery {
+  uint32_t type, state, technology, warning, level;
+  int power_supply, present, rechargeable, online;
+  int32_t cycles;
+  int64_t empty, full;
+  double percentage, energy, energy_full, design, rate, capacity, voltage;
+  const char *path, *vendor, *model, *icon;
+};
+
+static struct battery battery, display;
+
+static const sd_bus_vtable battery_vtable[] = {
+    SD_BUS_VTABLE_START(0),
+    VALUE("Type", "u", battery, type),
+    VALUE("State", "u", battery, state),
+    VALUE("Technology", "u", battery, technology),
+    VALUE("WarningLevel", "u", battery, warning),
+    VALUE("BatteryLevel", "u", battery, level),
+    VALUE("PowerSupply", "b", battery, power_supply),
+    VALUE("IsPresent", "b", battery, present),
+    VALUE("IsRechargeable", "b", battery, rechargeable),
+    VALUE("Online", "b", battery, online),
+    VALUE("ChargeCycles", "i", battery, cycles),
+    VALUE("TimeToEmpty", "x", battery, empty),
+    VALUE("TimeToFull", "x", battery, full),
+    VALUE("Percentage", "d", battery, percentage),
+    VALUE("Energy", "d", battery, energy),
+    VALUE("EnergyFull", "d", battery, energy_full),
+    VALUE("EnergyFullDesign", "d", battery, design),
+    VALUE("EnergyRate", "d", battery, rate),
+    VALUE("Capacity", "d", battery, capacity),
+    VALUE("Voltage", "d", battery, voltage),
+    VALUE("NativePath", "s", battery, path),
+    VALUE("Vendor", "s", battery, vendor),
+    VALUE("Model", "s", battery, model),
+    VALUE("IconName", "s", battery, icon),
+    SD_BUS_VTABLE_END};
+
+int main(int argc, char **argv) {
+  sd_bus *bus = NULL;
+  if (argc != 2) return 2;
+  struct timespec now;
+  clock_gettime(CLOCK_BOOTTIME, &now);
+  // Its last scan, a few seconds ago, in milliseconds of CLOCK_BOOTTIME.
+  wireless.last_scan = now.tv_sec * 1000 + now.tv_nsec / 1000000 - 6000;
+  battery = (struct battery){
+      .type = 2, .state = 2, .technology = 1, .warning = 1, .level = 1,
+      .power_supply = 1, .present = 1, .rechargeable = 1, .cycles = PC_BATTERY_CYCLES,
+      .empty = (int64_t)PC_BATTERY_NOW * 3600 / PC_BATTERY_POWER, .full = 0,
+      .percentage = PC_BATTERY_PERCENT, .energy = PC_BATTERY_NOW / 1e6, .energy_full = PC_BATTERY_FULL / 1e6,
+      .design = PC_BATTERY_DESIGN / 1e6, .rate = PC_BATTERY_POWER / 1e6,
+      .capacity = 100.0 * PC_BATTERY_FULL / PC_BATTERY_DESIGN, .voltage = 16.2,
+      .path = "BAT0", .vendor = "", .model = "", .icon = PC_BATTERY_PERCENT >= 60 ? "battery-full-symbolic" : "battery-good-symbolic"};
+  display = battery;
+  display.path = "", display.technology = 0, display.cycles = 0, display.voltage = 0;
+  if (sd_bus_new(&bus) < 0 || sd_bus_set_address(bus, argv[1]) < 0 || sd_bus_set_bus_client(bus, 1) < 0 ||
+      sd_bus_start(bus) < 0)
+    return 1;
+  struct { const char *path, *interface; const sd_bus_vtable *vtable; void *data; } objects[] = {
+      {NM, "org.freedesktop.NetworkManager", nm_vtable, &nm},
+      {DEVICE, "org.freedesktop.NetworkManager.Device", device_vtable, &device},
+      {DEVICE, "org.freedesktop.NetworkManager.Device.Wireless", wireless_vtable, &wireless},
+      {AP, "org.freedesktop.NetworkManager.AccessPoint", ap_vtable, &ap},
+      {SAVED, "org.freedesktop.NetworkManager.Settings.Connection", saved_vtable, &saved_connection},
+      {ACTIVE, "org.freedesktop.NetworkManager.Connection.Active", active_vtable, &active},
+      {UPOWER, "org.freedesktop.UPower", upower_vtable, &upower},
+      {BATTERY, "org.freedesktop.UPower.Device", battery_vtable, &battery},
+      {DISPLAY, "org.freedesktop.UPower.Device", battery_vtable, &display},
+  };
+  for (size_t i = 0; i < sizeof objects / sizeof *objects; i++)
+    if (sd_bus_add_object_vtable(bus, NULL, objects[i].path, objects[i].interface, objects[i].vtable, objects[i].data) < 0)
+      return 1;
+  if (sd_bus_request_name(bus, "org.freedesktop.NetworkManager", 0) < 0) return 1;
+  if (sd_bus_request_name(bus, "org.freedesktop.UPower", 0) < 0) return 1;
+  for (;;) {
+    int r = sd_bus_process(bus, NULL);
+    if (r < 0) return 1;
+    if (r > 0) continue;
+    r = sd_bus_wait(bus, UINT64_MAX);
+    if (r < 0 && r != -EINTR) return 1;
+  }
+}
+EOF
+# Its sound, as a laptop's PipeWire gives it with WirePlumber: speakers and a
+# microphone, the defaults, the speakers at the volume WirePlumber gives a
+# new output (0.4, cubed as PipeWire keeps it). Both are null nodes of a
+# PipeWire of the session's own (its socket in the session's runtime dir),
+# which runs (session, below) with a /dev of its own, no sound card in it,
+# and none of the computer's /run: it reaches no sound card nor the
+# computer's own PipeWire, and loads no configuration of the computer's
+# (none is named as this one is).
+mkdir -p "$work/pc/pipewire"
+cat >"$work/pc/pipewire/nova-screenshots.conf" <<'EOF'
+context.properties = {
+    core.daemon = true
+    core.name = pipewire-0
+    support.dbus = false
+    log.level = 2
+}
+context.spa-libs = {
+    audio.convert.* = audioconvert/libspa-audioconvert
+    support.*       = support/libspa-support
+}
+context.modules = [
+    { name = libpipewire-module-protocol-native }
+    { name = libpipewire-module-access }
+    { name = libpipewire-module-metadata }
+    { name = libpipewire-module-spa-node-factory }
+    { name = libpipewire-module-client-node }
+    { name = libpipewire-module-adapter }
+    { name = libpipewire-module-link-factory }
+]
+context.objects = [
+    { factory = metadata args = { metadata.name = default } }
+    { factory = adapter
+      args = { factory.name = support.null-audio-sink node.name = speakers node.description = "Speakers"
+               media.class = Audio/Sink audio.position = [ FL FR ] object.linger = true } }
+    { factory = adapter
+      args = { factory.name = support.null-audio-sink node.name = microphone node.description = "Internal Microphone"
+               media.class = Audio/Source audio.position = [ FL FR ] object.linger = true } }
+]
+EOF
 
 # Prepare stripped PNG copies of the main background and any wallpapers folder.
 prepare_bg() { # <src> <dest-no-ext>
@@ -612,7 +1098,8 @@ cp "$here/src/theme/src/adaptive.rs" "$ql_code"
 # The full transparent bar layout: menu and workspaces on the left; indicators,
 # clock (dddd HH:mm), keyboard layout, weather and update mark in the center;
 # tray, CPU, memory, graphics, mobile data, Bluetooth, network, sound, display
-# and battery in watts on the right.
+# and the battery on the right, the battery as a new install's bar has it
+# (the stock widget, nova.power: its charge's glyph alone).
 jq '.bar = {
   "centerAnchor": "nova.clock",
   "layout": {
@@ -640,7 +1127,7 @@ jq '.bar = {
       { "id": "nova.network" },
       { "id": "nova.audio" },
       { "id": "nova.monitor" },
-      { "id": "nova.batterylife", "readout": "Watts" }
+      { "id": "nova.power" }
     ]
   },
   "transparent": true
@@ -676,7 +1163,7 @@ task() { # days from today, or none for no day; summary
   weekday 2 09:00 12:00 'Theme work'
   weekday 2 15:00 16:00 'Review the installer'
   weekday 3 11:00 12:00 'Dentist'
-  weekday 3 14:30 17:00 'Hardware profile: Framework 13'
+  weekday 3 14:30 17:00 'Project planning'
   weekday 4 09:30 10:15 'Stand-up'
   weekday 4 18:30 20:00 'Climbing'
   weekday 5 10:00 11:00 'Plan the next release'
@@ -729,8 +1216,8 @@ chmod +x "$work/bin/demo"
 # their own D-Bus session, so that all of it ends together.
 session() {
   set -euo pipefail
-  labwc='' hyprland='' shell='' term='' load='' desk='' cpu=''
-  trap 'kill $term $desk $cpu $shell $hyprland $load 2>/dev/null; sleep 0.5; kill $labwc 2>/dev/null; wait 2>/dev/null' EXIT
+  labwc='' hyprland='' shell='' term='' load='' desk='' cpu='' bus='' services='' sound=''
+  trap 'kill $term $desk $cpu $shell $hyprland $load 2>/dev/null; sleep 0.5; kill $labwc $sound $services $bus 2>/dev/null; wait 2>/dev/null' EXIT
   # The processor, a steady 12% busy: its counters grow by 100 jiffies, 12
   # of them busy, four times a second, so any two readings say 12%.
   (
@@ -743,9 +1230,42 @@ session() {
     done
   ) &
   load=$!
+  # The made-up computer's system bus and its services (pc-bus), and its
+  # sound, before anything that reads them.
+  local i answer=''
+  dbus-daemon --config-file="$WORK/pc/system-bus.conf" --nofork --nopidfile >"$WORK/system-bus.log" 2>&1 &
+  bus=$!
+  for ((i = 0; i < 100; i++)); do
+    [[ -S ${DBUS_SYSTEM_BUS_ADDRESS#unix:path=} ]] && break
+    sleep 0.05
+  done
+  "$WORK/pc/pc-bus" "$DBUS_SYSTEM_BUS_ADDRESS" >"$WORK/pc-bus.log" 2>&1 &
+  services=$!
+  for ((i = 0; i < 100; i++)); do
+    answer=$(dbus-send --bus="$DBUS_SYSTEM_BUS_ADDRESS" --print-reply=literal --dest=org.freedesktop.DBus / \
+      org.freedesktop.DBus.NameHasOwner string:org.freedesktop.UPower 2>/dev/null || true)
+    [[ $answer != *true* ]] || break
+    sleep 0.05
+  done
+  [[ $answer == *true* ]] || { echo "screenshots: the system bus's services did not start" >&2; cat "$WORK/pc-bus.log" >&2; return 1; }
+  # PipeWire keeps the computer's processes in view: its access module reads
+  # a client's /proc to know it.
+  bwrap --ro-bind / / --dev /dev --proc /proc --tmpfs /run --bind "$XDG_RUNTIME_DIR" "$XDG_RUNTIME_DIR" \
+    --unshare-net --unshare-ipc --unshare-uts --die-with-parent \
+    -- pipewire -c "$WORK/pc/pipewire/nova-screenshots.conf" >"$WORK/pipewire.log" 2>&1 &
+  sound=$!
+  for ((i = 0; i < 100; i++)); do
+    [[ -S $XDG_RUNTIME_DIR/pipewire-0 ]] && break
+    sleep 0.05
+  done
+  timeout 10 pw-metadata -n default 0 default.audio.sink '{ "name": "speakers" }' Spa:String:JSON >/dev/null
+  timeout 10 pw-metadata -n default 0 default.audio.source '{ "name": "microphone" }' Spa:String:JSON >/dev/null
+  answer=$(timeout 10 pw-dump | jq -r '.[] | select(.info.props["node.name"]? == "speakers") | .id')
+  [[ -n $answer ]] || { echo "screenshots: PipeWire has no speakers" >&2; cat "$WORK/pipewire.log" >&2; return 1; }
+  timeout 10 pw-cli set-param "$answer" Props '{ channelVolumes: [ 0.064, 0.064 ], mute: false }' >/dev/null
   WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 labwc >"$WORK/labwc.log" 2>&1 &
   labwc=$!
-  local outer='' inner='' lock='' i answer=''
+  local outer='' inner='' lock=''
   for ((i = 0; i < 100; i++)); do
     outer=$(find "$XDG_RUNTIME_DIR" -maxdepth 1 -type s -name 'wayland-*' -printf '%f\n' | sed -n 1p)
     [[ -z $outer ]] || break
@@ -860,55 +1380,135 @@ session() {
     sleep 1
   }
 
-  # btop's processor on the opening desktop: the made-up computer's threads
-  # at light work, in /proc/stat's lines, their counters grown by the time
-  # passed at the kernel's 100 a second (what the processes' own times are
-  # counted in, which btop shares out against them). The load takes a step
-  # at each of btop's updates: a little on every thread, wandering, and now
-  # and then a burst on a few (a page drawn, an app opened).
-  local -a base=() load=() busy=() idle=()
-  local c reading='' cpu_then=${EPOCHREALTIME/./} step_then=0 walk=60 burst=0 burst_mask=0 burst_level=0
-  for ((c = 0; c < PC_THREADS; c++)); do base[c]=$((10 + c * 37 % 50)) busy[c]=0 idle[c]=0; done
-  cpu_step() { # sets load: each thread's share, in thousandths
-    local c k
-    walk=$((walk + RANDOM % 41 - 20 + (60 - walk) / 5))
-    ((walk > 10)) || walk=10
-    ((walk < 160)) || walk=160
+  # btop's processor on the opening desktop: the made-up computer's threads,
+  # in /proc/stat's lines, busy for as long as the namespace's processes ran
+  # (pc_spent: each a real process, pc-proc or a terminal's program, whose
+  # own times btop reads for its list), so that the threads' load and the
+  # list's agree. The threads' clock counts a quarter of the kernel's 100 a
+  # second: the half a processor or so the processes take of this computer,
+  # over the made-up one's 16 threads, reads as light work, 10% or so in all,
+  # and in btop's list each process's share of it. At each of btop's updates
+  # the load takes a step (pc/load, which the processes follow): a pace for
+  # all, wandering, and now and then a burst of one of them (a page drawn, a
+  # window moved) on a thread or two.
+  local -a busy=() idle=() weight=() burst_on=() burst_from=(3074 3074 2994 1262 1347 2953)
+  local -A ran=() quiet=() kind=()
+  local c reading='' cpu_then=${EPOCHREALTIME/./} step_then=0 pace=1000 burst=0 burst_pid=0 burst_share=0
+  local init='' spent=0 measured=0
+  for ((c = 0; c < PC_THREADS; c++)); do busy[c]=0 idle[c]=0 weight[c]=1; done
+  cpu_step() { # the load's next step, into pc/load
+    local c
+    pace=$((pace + RANDOM % 301 - 150 + (1000 - pace) / 4))
+    ((pace > 500)) || pace=500
+    ((pace < 1600)) || pace=1600
     if ((burst > 0)); then
       burst=$((burst - 1))
-    elif ((RANDOM % 100 < 22)); then
-      burst=$((1 + RANDOM % 3)) burst_level=$((250 + RANDOM % 650)) burst_mask=0
-      for ((k = 3 + RANDOM % 5; k > 0; k--)); do burst_mask=$((burst_mask | 1 << RANDOM % PC_THREADS)); done
+    elif ((RANDOM % 100 < 18)); then
+      burst=$((1 + RANDOM % 3)) burst_pid=${burst_from[RANDOM % ${#burst_from[@]}]} burst_share=$((120 + RANDOM % 240))
+      burst_on=($((RANDOM % PC_THREADS)))
+      ((RANDOM % 2)) || burst_on+=($(((burst_on[0] + 1 + RANDOM % (PC_THREADS - 1)) % PC_THREADS)))
     fi
-    for ((c = 0; c < PC_THREADS; c++)); do
-      load[c]=$((base[c] + walk + RANDOM % 41 - 20))
-      ((burst == 0 || !(burst_mask >> c & 1))) || load[c]=$((load[c] + burst_level))
-      ((load[c] > 0)) || load[c]=0
-      ((load[c] < 1000)) || load[c]=1000
-    done
+    ((burst > 0)) || burst_pid=0 burst_share=0 burst_on=()
+    for ((c = 0; c < PC_THREADS; c++)); do weight[c]=$((20 + c % 2 * 25 + RANDOM % 50)); done
+    printf '%d %d %d\n' "$pace" "$burst_pid" "$burst_share" >"$WORK/pc/load.new" && mv -f "$WORK/pc/load.new" "$WORK/pc/load"
   }
-  cpu_reading() { # <now, in microseconds>; sets reading
-    local c d elapsed all_busy=0 all_idle=0 line lines=''
-    # The time since the last reading, in thousandths of the kernel's ticks;
-    # each thread's busy and idle times are kept in them too.
-    elapsed=$((($1 - cpu_then) / 10)) cpu_then=$1
+  # How long the namespace's processes ran since the last time, in
+  # nanoseconds (spent), as the kernel counts it for each of their threads:
+  # its process 1's children (the made-up computer's processes, foot's
+  # server) and foot's (the terminals' programs). One that has not run for
+  # forty readings in a row is paused for good (the kernel's threads, the
+  # services at rest), and not read again; one first seen once they have
+  # been read began since, and all its time counts.
+  pc_spent() {
+    local i pid run t task
+    local -a pids=() more=()
+    spent=0
+    [[ -n $init ]] || { read -r init _ || :; } 2>/dev/null <"/proc/$desk/task/$desk/children" || :
+    [[ -n $init ]] || return 0
+    { read -r -a pids || :; } 2>/dev/null <"/proc/$init/task/$init/children" || :
+    for ((i = 0; i < ${#pids[@]}; i++)); do
+      pid=${pids[i]}
+      [[ -v kind[$pid] ]] || { read -r "kind[$pid]" || :; } 2>/dev/null <"/proc/$pid/comm" || kind[$pid]=''
+      [[ -v kind[$pid] ]] || kind[$pid]=''
+
+      if [[ ${kind[$pid]} == foot ]]; then
+        more=()
+        { read -r -a more || :; } 2>/dev/null <"/proc/$pid/task/$pid/children" || :
+        pids+=("${more[@]}")
+      fi
+      ((${quiet[$pid]:-0} < 40)) || continue
+      run=0
+      for task in /proc/"$pid"/task/*/schedstat; do
+        { read -r t _ && run=$((run + t)); } 2>/dev/null <"$task" || :
+      done
+      if [[ -v ran[$pid] ]]; then
+        if ((run > ran[$pid])); then
+          spent=$((spent + run - ran[$pid])) quiet[$pid]=0
+        else
+          quiet[$pid]=$((${quiet[$pid]:-0} + 1))
+        fi
+      elif ((measured)); then
+        spent=$((spent + run))
+      fi
+      ran[$pid]=$run
+    done
+    measured=1
+  }
+  cpu_reading() { # <now, in microseconds> <spent, in nanoseconds>; sets reading
+    local c d cap left hot room weights=0 all_busy=0 all_idle=0 line lines=''
+    local -a part=()
+    # In thousandths of a tick of the kernel's, 10 ms, which the processes'
+    # times are in: each thread's time since the last reading (a quarter of
+    # it, 40 µs a thousandth), and the time the processes ran (10 µs).
+    cap=$((($1 - cpu_then) / 40)) left=$(($2 / 10000))
+    for ((c = 0; c < PC_THREADS; c++)); do part[c]=0 weights=$((weights + weight[c])); done
+    # A burst on its threads: what its process was asked for, at most what
+    # they all ran. The rest over every thread, by its weight this step,
+    # none past its time.
+    if ((burst_share > 0 && ${#burst_on[@]} > 0)); then
+      hot=$((burst_share * ($1 - cpu_then) / 10000))
+      ((hot < left)) || hot=$left
+      for c in "${burst_on[@]}"; do
+        d=$((hot / ${#burst_on[@]}))
+        ((d < cap)) || d=$cap
+        part[c]=$d left=$((left - d))
+      done
+    fi
+    hot=$left
     for ((c = 0; c < PC_THREADS; c++)); do
-      d=$((elapsed * load[c] / 1000))
-      busy[c]=$((busy[c] + d)) idle[c]=$((idle[c] + elapsed - d))
+      d=$((hot * weight[c] / weights)) room=$((cap - part[c]))
+      ((d < room)) || d=$room
+      part[c]=$((part[c] + d)) left=$((left - d))
+    done
+    for ((c = 0; c < PC_THREADS && left > 0; c++)); do
+      d=$((cap - part[c]))
+      ((d < left)) || d=$left
+      part[c]=$((part[c] + d)) left=$((left - d))
+    done
+    cpu_then=$1
+    for ((c = 0; c < PC_THREADS; c++)); do
+      busy[c]=$((busy[c] + part[c])) idle[c]=$((idle[c] + cap - part[c]))
       all_busy=$((all_busy + busy[c] / 1000)) all_idle=$((all_idle + idle[c] / 1000))
       printf -v line 'cpu%d %d 0 0 %d 0 0 0 0 0 0\n' "$c" "$((busy[c] / 1000))" "$((idle[c] / 1000))"
       lines+=$line
     done
     printf -v reading 'cpu  %d 0 0 %d 0 0 0 0 0 0\n%sbtime %d\n' "$all_busy" "$all_idle" "$lines" "$BTIME"
   }
-  # Its memory, as /proc/meminfo says it: what is used goes towards a mark
-  # that moves now and then (an app opened, a tab closed), a gigabyte or so
-  # either way, at each of btop's updates, and what the files took grows a
-  # little.
-  local mem_used=$((PC_MEM_KB - PC_AVAIL_KB)) mem_goal=$((PC_MEM_KB - PC_AVAIL_KB)) mem_cached=2600000 memory=''
+  # Its memory, as /proc/meminfo says it: what is used is what fastfetch says
+  # it is (PC_MEM_KB less PC_AVAIL_KB), to within a few megabytes, as on any
+  # computer at rest; but for a while at first a few hundred megabytes more,
+  # until an app closed, which btop's graphs keep. What the files took grows
+  # a little.
+  local mem_at=$((PC_MEM_KB - PC_AVAIL_KB)) mem_used=0 mem_steps=0 mem_drop=$((30 + RANDOM % 40)) mem_cached=2600000
+  local memory=''
+  mem_used=$((mem_at + 350000 + RANDOM % 300000))
   mem_step() {
-    ((RANDOM % 100 >= 8)) || mem_goal=$((PC_MEM_KB - PC_AVAIL_KB + (RANDOM % 9 - 3) * 400000))
-    mem_used=$((mem_used + (mem_goal - mem_used) / 4 + RANDOM % 40001 - 20000))
+    mem_steps=$((mem_steps + 1))
+    if ((mem_steps < mem_drop)); then
+      mem_used=$((mem_used + RANDOM % 6001 - 2000))
+    else
+      mem_used=$((mem_used + (mem_at - 3000 - mem_used) / 3 + RANDOM % 4001 - 2000))
+    fi
     mem_cached=$((mem_cached + RANDOM % 3000))
   }
   mem_reading() { # sets memory
@@ -930,7 +1530,8 @@ session() {
       mem_step
       step_then=$now
     fi
-    cpu_reading "$now"
+    pc_spent
+    cpu_reading "$now" "$spent"
     mem_reading
     printf '%s' "$reading" >"$WORK/pc/stat.new" && mv -f "$WORK/pc/stat.new" "$WORK/pc/stat"
     printf '%s' "$memory" >"$WORK/pc/meminfo.new" && mv -f "$WORK/pc/meminfo.new" "$WORK/pc/meminfo"
@@ -962,10 +1563,8 @@ session() {
     # btop fills its graphs at five readings a second, then goes on at the
     # 2000 milliseconds Nova leaves it at, with them full.
     btop_every 200
-    # The first readings in place before anything reads them.
+    # The first readings (and load) in place before anything reads them.
     pc_write
-    { while :; do pc_write; done; } &
-    cpu=$!
     bwrap --unshare-all --hostname "$PC_HOST" --die-with-parent --setenv LD_PRELOAD "$WORK/pc/pc.so" \
       --setenv PC_COMM systemd \
       --ro-bind / / --dev-bind /dev /dev --proc /proc \
@@ -981,6 +1580,9 @@ session() {
       sleep 0.1
     done
     [[ -S $sock ]] || { echo "screenshots: the opening desktop's foot did not start" >&2; cat "$WORK/desk.log" >&2; return 1; }
+    # The readings from here on, of what its processes run from here on.
+    { while :; do pc_write; done; } &
+    cpu=$!
     footclient -N btop
     sleep 1
     footclient -N demo --fastfetch
@@ -1320,7 +1922,7 @@ env -i HOME="$work/home" XDG_RUNTIME_DIR="$work/run" LANG=C.UTF-8 TZ="$TZ" \
   NOVA_RFKILL_PATH="$work/rfkill" NOVA_PROC="$work/proc" NOVA_SYS="$work/sys" NOVA_DMI_PATH="$work/dmi" \
   NOVA_REPOFILE="$work/nova-repo" NOVA_MIRRORLIST="$work/nova-mirrorlist" \
   XCURSOR_THEME=Nova XCURSOR_SIZE=24 \
-  DBUS_SYSTEM_BUS_ADDRESS=unix:path=/nonexistent/system-bus \
+  DBUS_SYSTEM_BUS_ADDRESS="unix:path=$work/run/system_bus_socket" \
   "${renderer[@]}" WORK="$work" BACKDROP="$backdrop" SHELL_DIR="$root/usr/share/nova/shell" PIXELS="$pixels" \
   WALLPAPERS_LIST="${wallpaper_list[*]}" LOOKS="${looks[*]}" SCENES="${scenes[*]}" QL_CODE="$ql_code" \
   PC_HOST="$pc_host" PC_THREADS="$pc_threads" PC_MEM_KB="$pc_mem_kb" PC_AVAIL_KB="$pc_avail_kb" \

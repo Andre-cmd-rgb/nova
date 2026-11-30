@@ -3,12 +3,18 @@
 # tools/screenshots: what its pictures show is Nova's own. It needs a whole
 # nested session to run, so these read the tool (and run the parts of it that
 # stand alone): the photos read through the tree's own nova-sandboxed, every
-# notification sent by Nova's own code, and the battery's record kept by day.
+# notification sent by Nova's own code, the battery's record kept by day, the
+# layers taken apart, and the made-up computer's system bus and PipeWire, the
+# session's own, which reach none of the computer's.
 
 load ../test_helper
 
 setup() { setup_scratch; }
-teardown() { teardown_scratch; }
+# What a test left running (its pids in $SCRATCH/pids), stopped.
+teardown() {
+  [ ! -s "$SCRATCH/pids" ] || xargs kill <"$SCRATCH/pids" 2>/dev/null || true
+  teardown_scratch
+}
 
 # The tool's code, its comments left out.
 code() { grep -v '^[[:space:]]*#' "$REPO_ROOT/tools/$1"; }
@@ -71,6 +77,9 @@ code() { grep -v '^[[:space:]]*#' "$REPO_ROOT/tools/$1"; }
 @test "the battery's record keeps each sample in its own day's file, so today's chart has no hour still to come" {
   history=$(sed -n '/^battery_history() {/,/^}/p' "$REPO_ROOT/tools/screenshots")
   [ -n "$history" ]
+  # With the made-up computer's battery, as the tool has it.
+  eval "$(grep -E '^pc_battery_[a-z]+=' "$REPO_ROOT/tools/screenshots")"
+  [ -n "$pc_battery_full" ] && [ -n "$pc_battery_now" ]
   eval "$history"
   export TZ=Europe/Rome
   # Early in the morning, as the pictures were taken (05:20), and in the
@@ -135,4 +144,87 @@ code() { grep -v '^[[:space:]]*#' "$REPO_ROOT/tools/$1"; }
   vips subtract laid.png over-photo.png step.v
   vips abs step.v off.v
   awk -v mean="$(vips avg off.v)" 'BEGIN { exit !(mean < 1) }' || { echo "off by $(vips avg off.v) on average"; return 1; }
+}
+
+@test "the made-up computer's system bus is the session's own, and its services join no other" {
+  # The session's system bus is the one in its runtime dir, which names no
+  # services to start, and pc-bus joins the bus it is given, never the
+  # computer's own (no sd_bus_open_system or sd_bus_default_system).
+  session=$(sed -n '/^env -i /,/dbus-run-session/p' "$REPO_ROOT/tools/screenshots")
+  grep -qF 'DBUS_SYSTEM_BUS_ADDRESS="unix:path=$work/run/system_bus_socket"' <<<"$session"
+  sed -n '/^cat >"$work\/pc\/system-bus.conf" <<EOF$/,/^EOF$/p' "$REPO_ROOT/tools/screenshots" |
+    sed '1d;$d' | sed "s#\$work#$SCRATCH#g" >"$SCRATCH/system-bus.conf"
+  grep -qF "<listen>unix:path=$SCRATCH/run/system_bus_socket</listen>" "$SCRATCH/system-bus.conf"
+  fails grep -qiE 'servicedir|standard_system' "$SCRATCH/system-bus.conf"
+  sed -n '/^\/\/ pc-bus: /,/^EOF$/p' "$REPO_ROOT/tools/screenshots" | sed '$d' >"$SCRATCH/pc-bus.c"
+  [ -s "$SCRATCH/pc-bus.c" ]
+  fails grep -nE 'sd_bus_(open|default)(_system|_user)?\(' "$SCRATCH/pc-bus.c"
+  # It serves what the shell reads there: the Wi-Fi joined, and the battery
+  # the made-up computer's (pc_battery_*), as UPower gives it.
+  eval "$(grep -E '^pc_battery_[a-z]+=' "$REPO_ROOT/tools/screenshots")"
+  cc -O2 -o "$SCRATCH/pc-bus" -DPC_BATTERY_NOW="$pc_battery_now" -DPC_BATTERY_FULL="$pc_battery_full" \
+    -DPC_BATTERY_DESIGN="$pc_battery_design" -DPC_BATTERY_POWER="$pc_battery_power" \
+    -DPC_BATTERY_PERCENT="$pc_battery_percent" -DPC_BATTERY_CYCLES="$pc_battery_cycles" "$SCRATCH/pc-bus.c" -lsystemd
+  run "$SCRATCH/pc-bus"
+  [ "$status" -ne 0 ]
+  mkdir -m 700 "$SCRATCH/run"
+  dbus-daemon --config-file="$SCRATCH/system-bus.conf" --nofork --nopidfile 3>&- &
+  echo $! >>"$SCRATCH/pids"
+  address=unix:path=$SCRATCH/run/system_bus_socket
+  for _ in $(seq 100); do [ -S "$SCRATCH/run/system_bus_socket" ] && break; sleep 0.05; done
+  "$SCRATCH/pc-bus" "$address" 3>&- &
+  echo $! >>"$SCRATCH/pids"
+  nm() { gdbus call --address "$address" --dest org.freedesktop.NetworkManager "$@"; }
+  get() { gdbus call --address "$address" --dest "$1" --object-path "$2" --method org.freedesktop.DBus.Properties.Get "$3" "$4"; }
+  for _ in $(seq 100); do nm --object-path /org/freedesktop/NetworkManager \
+    --method org.freedesktop.NetworkManager.CheckConnectivity >/dev/null 2>&1 && break; sleep 0.05; done
+  devices=$(nm --object-path /org/freedesktop/NetworkManager --method org.freedesktop.NetworkManager.GetAllDevices)
+  device=$(grep -oE "/org/freedesktop/NetworkManager/Devices/[0-9]+" <<<"$devices")
+  wifi=org.freedesktop.NetworkManager.Device
+  checks=(
+    "$(get org.freedesktop.NetworkManager "$device" "$wifi" DeviceType)|<uint32 2>"
+    "$(get org.freedesktop.NetworkManager "$device" "$wifi" State)|<uint32 100>"
+    "$(get org.freedesktop.NetworkManager /org/freedesktop/NetworkManager org.freedesktop.NetworkManager Connectivity)|<uint32 4>"
+    "$(get org.freedesktop.NetworkManager /org/freedesktop/NetworkManager org.freedesktop.NetworkManager WirelessEnabled)|<true>"
+  )
+  active=$(get org.freedesktop.NetworkManager "$device" "$wifi" ActiveConnection | grep -oE "'[^']+'" | tr -d "'")
+  ap=$(get org.freedesktop.NetworkManager "$device" "$wifi.Wireless" ActiveAccessPoint | grep -oE "'[^']+'" | tr -d "'")
+  saved=$(get org.freedesktop.NetworkManager "$active" org.freedesktop.NetworkManager.Connection.Active Connection |
+    grep -oE "'[^']+'" | tr -d "'")
+  checks+=("$(get org.freedesktop.NetworkManager "$active" org.freedesktop.NetworkManager.Connection.Active State)|<uint32 2>")
+  for check in "${checks[@]}"; do
+    [ "${check%%|*}" = "(${check#*|},)" ] || { echo "$check"; return 1; }
+  done
+  # The access point's SSID is the saved connection's, as bytes both.
+  ssid=$(get org.freedesktop.NetworkManager "$ap" org.freedesktop.NetworkManager.AccessPoint Ssid)
+  settings=$(nm --object-path "$saved" --method org.freedesktop.NetworkManager.Settings.Connection.GetSettings)
+  bytes=$(grep -oE '\[byte [^]]+\]' <<<"$ssid")
+  [ -n "$bytes" ]
+  [[ $settings == *"'ssid': <$bytes>"* ]]
+  [[ $settings == *"'type': <'802-11-wireless'>"* ]]
+  strength=$(get org.freedesktop.NetworkManager "$ap" org.freedesktop.NetworkManager.AccessPoint Strength)
+  [[ $strength =~ \<byte\ 0x([0-9a-f]+)\> ]] && (( 16#${BASH_REMATCH[1]} > 50 ))
+  display=$(gdbus call --address "$address" --dest org.freedesktop.UPower --object-path /org/freedesktop/UPower \
+    --method org.freedesktop.UPower.GetDisplayDevice | grep -oE "'[^']+'" | tr -d "'")
+  battery=org.freedesktop.UPower.Device
+  [ "$(get org.freedesktop.UPower "$display" "$battery" Percentage)" = "(<$pc_battery_percent.0>,)" ]
+  [ "$(get org.freedesktop.UPower "$display" "$battery" IsPresent)" = "(<true>,)" ]
+  [ "$(get org.freedesktop.UPower "$display" "$battery" State)" = "(<uint32 2>,)" ]
+  design=$(get org.freedesktop.UPower "$display" "$battery" EnergyFullDesign | grep -oE '[0-9.]+')
+  awk -v got="$design" -v want="$pc_battery_design" 'BEGIN { exit !(got * 1e6 - want < 1 && want - got * 1e6 < 1) }'
+  [ "$(get org.freedesktop.UPower /org/freedesktop/UPower org.freedesktop.UPower OnBattery)" = "(<true>,)" ]
+}
+
+@test "the session's PipeWire has its own /dev and none of the computer's /run, and loads nothing of the computer's" {
+  code=$(code screenshots)
+  line=$(grep -A2 -E '^ *bwrap .*--dev /dev .*--tmpfs /run' <<<"$code")
+  [ -n "$line" ]
+  grep -qF -- '-- pipewire -c "$WORK/pc/pipewire/nova-screenshots.conf"' <<<"$line"
+  fails grep -qF -- '--dev-bind' <<<"$line"
+  # Its configuration: no D-Bus, no sound card's monitor, no real-time
+  # module asking the computer's services.
+  sed -n "/^cat >\"\$work\/pc\/pipewire\/nova-screenshots.conf\" <<'EOF'$/,/^EOF$/p" "$REPO_ROOT/tools/screenshots" >"$SCRATCH/pw.conf"
+  [ -s "$SCRATCH/pw.conf" ]
+  grep -qE '^ *support\.dbus = false$' "$SCRATCH/pw.conf"
+  fails grep -qiE 'alsa|bluez|module-rt|module-portal|v4l2|libcamera' "$SCRATCH/pw.conf"
 }
