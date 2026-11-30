@@ -18,7 +18,11 @@
 #   exec      `exec {fd}>file 2>/dev/null`: exec keeps every redirection on the
 #             line, so the script's stderr goes to /dev/null from there on;
 #             `{ exec {fd}>file; } 2>/dev/null` is meant (a bare
-#             `exec 2>/dev/null` says what it does, and passes)
+#             `exec 2>/dev/null` says what it does, and passes). And the
+#             other way: `{ exec >file 2>&1; } 2>/dev/null`, whose group puts
+#             its own fd 2 back as it ends, undoing the exec's: the errors
+#             stay where they were (`exec 2>/dev/null`, then the exec, is
+#             meant)
 #   grep      journalctl -g/--grep with no `||`, `if` or `!`: it exits 1 when
 #             nothing matches, which under set -e and pipefail ends the script
 #   patsub    a bare & in the replacement of ${var//pattern/replacement}: from
@@ -365,6 +369,8 @@ awk '
       if (opened ~ /^[[:space:]]*exec[[:space:]]+(\{[A-Za-z_][A-Za-z0-9_]*\}|[0-9]+)?[<>]/)
         report(file, line, "exec", "exec keeps 2>/dev/null for the rest of the script: { exec ...; } 2>/dev/null")
     }
+    if (plain ~ /\{[[:space:]]*exec([[:space:]]|[[:space:]][^}]*[^0-9&])2>[^}]*\}[[:space:]]*2>/)
+      report(file, line, "exec", "the group puts its own fd 2 back as it ends, undoing the exec\047s 2>: exec 2>/dev/null, then exec ... 2>&1")
 
     # The || has to come after it: one before it is for something else.
     if (match(text, /(^|[^A-Za-z0-9_-])journalctl[[:space:]]/) && text ~ /[[:space:]](-g|--grep(=|[[:space:]]))/ && substr(text, RSTART) !~ /\|\|/ && text !~ /^[[:space:]]*(if|while|until|!)[[:space:]]/)

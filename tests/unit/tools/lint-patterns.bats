@@ -86,6 +86,23 @@ EOF
   [[ $output == *"exec.sh:2: exec"* && $output == *"exec.sh:3: exec"* ]]
 }
 
+@test "exec: a group whose exec moves fd 2 is found, as the group puts it back; one that opens a descriptor is not" {
+  file=$(sample group.sh <<'EOF'
+#!/bin/bash
+{ exec >>"$LOG" 2>&1; } 2>/dev/null || exec >/dev/null 2>&1
+{ exec 2>"$err"; } 2>/dev/null
+{ exec {lock}>"$dir/.lock"; } 2>/dev/null || exit 0
+{ exec 3>&2; } 2>/dev/null
+exec 2>/dev/null
+exec >>"$LOG" 2>&1 || exec >/dev/null 2>&1
+EOF
+  )
+  run "$LINT" "$file"
+  [ "$status" -eq 1 ]
+  [ "$(grep -c ': exec: ' <<<"$output")" -eq 2 ]
+  [[ $output == *"group.sh:2: exec"* && $output == *"group.sh:3: exec"* ]]
+}
+
 @test "grep: journalctl -g with nothing to catch its exit 1 is found" {
   file=$(sample grep.sh <<'EOF'
 #!/bin/bash

@@ -767,6 +767,18 @@ pacman -Qu" ]
   [ ! -e "$MIRRORLIST.nova-prev" ]
 }
 
+# What the boot check says after the reader went away is in the log too.
+@test "an update whose output's reader goes away keeps its warnings, in the log" {
+  uki "nova_linux-nova.efi" 7.2.10-arch1-1-nova
+  prepare_update
+  printf '#!/bin/bash\necho "${0##*/} $*" >>"$SCRATCH/calls"\nsleep 0.3\n' >"$SCRATCH/bin/pacman"
+  mkdir -p "$NOVA_ROOT/var/log"
+  { run_update 2>&1 || echo $? >"$SCRATCH/status"; } | head -n 1 >/dev/null
+  [ "$(cat "$SCRATCH/status")" -eq 3 ]
+  grep -q "what read the output went away; continuing here" "$NOVA_ROOT/var/log/nova-update.log"
+  grep -q "nova update: the boot entries do NOT check out" "$NOVA_ROOT/var/log/nova-update.log"
+}
+
 # After a logout, the root half's output is the log, and so is the output of
 # the steps after pacman it starts, which never saw the logout (output_gone
 # unset there): pacman's lines go into the log once, never followed from
@@ -784,14 +796,36 @@ pacman -Qu" ]
   [ "$(stat -c %s "$NOVA_ROOT/var/log/nova-update.log")" -lt 4096 ]
 }
 
-# A log that cannot be opened (a full or read-only /var/log) leaves the
-# output nowhere, and never ends the run at a hangup or a broken pipe: every
-# switch of the output to the log falls back to /dev/null, as out() does.
-@test "every switch of the output to the log goes on when the log cannot be opened" {
-  run grep -n 'exec >>"$LOG" 2>&1' "$REPO_ROOT/src/cli/bin/nova-update-apply"
+# After a broken pipe or a hangup the errors go with the output, into the
+# log: never left on the reader that went away, where every warning, and
+# what snapper, limine-update and the boot check say, would be lost.
+@test "after a broken pipe or a hangup, the errors go into the log with the output" {
+  local script=$REPO_ROOT/src/cli/bin/nova-update-apply log=$SCRATCH/nova-update.log
+  run bash -c 'source "$1"; LOG=$2; exec >&-; out 1 "a line"; warn "after the pipe"; echo "a command'"'"'s error" >&2' _ "$script" "$log"
   [ "$status" -eq 0 ]
-  run grep -n 'exec >>"$LOG" 2>&1' "$REPO_ROOT/src/cli/bin/nova-update-apply"
-  [ -z "$(grep -v '{ exec >>"$LOG" 2>&1; } 2>/dev/null || exec >/dev/null 2>&1' <<<"$output")" ]
+  grep -qx 'a line' "$log"
+  grep -qx 'nova update: after the pipe' "$log"
+  grep -qx "a command's error" "$log"
+  [[ $output != *"after the pipe"* ]]
+  rm -f "$log"
+  run bash -c 'source "$1"; LOG=$2; trap on_hangup HUP; kill -HUP $$; warn "after the hangup"' _ "$script" "$log"
+  [ "$status" -eq 0 ]
+  grep -qx '==> the terminal closed; continuing here' "$log"
+  grep -qx 'nova update: after the hangup' "$log"
+  [[ $output != *"after the hangup"* ]]
+}
+
+# A log that cannot be opened (a read-only /var/log) leaves the output
+# nowhere, and never ends the run at a broken pipe or a hangup.
+@test "a switch to a log that cannot be opened leaves the output nowhere, and the run going" {
+  local script=$REPO_ROOT/src/cli/bin/nova-update-apply log=$SCRATCH/no-folder/nova-update.log
+  run bash -c 'source "$1"; LOG=$2; exec >&-; out 1 "a line"; warn "on"; echo "$(readlink /proc/$$/fd/1) $(readlink /proc/$$/fd/2)" >"$3"' _ "$script" "$log" "$SCRATCH/after-pipe"
+  [ "$status" -eq 0 ]
+  [ "$(cat "$SCRATCH/after-pipe")" = '/dev/null /dev/null' ]
+  run bash -c 'source "$1"; LOG=$2; trap on_hangup HUP; kill -HUP $$; warn "on"; echo "$(readlink /proc/$$/fd/1) $(readlink /proc/$$/fd/2)" >"$3"' _ "$script" "$log" "$SCRATCH/after-hup"
+  [ "$status" -eq 0 ]
+  [ "$(cat "$SCRATCH/after-hup")" = '/dev/null /dev/null' ]
+  [ ! -e "$SCRATCH/no-folder" ]
 }
 
 @test "the apps alone, whose output's reader goes away, go on to their end too" {
@@ -876,6 +910,21 @@ update_in_terminal() {
   fails grep -q 'pacman: got' "$SCRATCH/calls"
   grep -q "the terminal closed; continuing here" "$NOVA_ROOT/var/log/nova-update.log"
   grep -q "Nova is now on v1.1.0." "$NOVA_ROOT/var/log/nova-update.log"
+}
+
+@test "after the terminal closed, what the update warns of is in the log, not on the terminal" {
+  uki "nova_linux-nova.efi" 7.2.10-arch1-1-nova
+  prepare_update
+  pacman_in_session
+  update_in_terminal
+  until_line "$NOVA_ROOT/var/log/nova-update.log" 'upgrading bash...'
+  kill -HUP -- "-$update"
+  local status=0
+  wait "$update" || status=$?
+  [ "$status" -eq 3 ]
+  grep -q "the terminal closed; continuing here" "$NOVA_ROOT/var/log/nova-update.log"
+  grep -q "nova update: the boot entries do NOT check out" "$NOVA_ROOT/var/log/nova-update.log"
+  fails grep -q "do NOT check out" "$SCRATCH/out"
 }
 
 @test "Ctrl+C in the terminal stops pacman as the one who typed it asks, and says what that leaves" {

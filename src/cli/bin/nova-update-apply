@@ -141,8 +141,22 @@ die() {
 out() { # fd, line
   printf '%s\n' "$2" >&"$1" && return 0
   output_gone=1
-  { exec >>"$LOG" 2>&1; } 2>/dev/null || exec >/dev/null 2>&1
+  output_to_log
   printf '==> what read the output went away; continuing here\n%s\n' "$2" >&"$1" || true
+}
+# The output and the errors into the log from here on, both, or nowhere when
+# it cannot be opened (a read-only /var/log), which never ends the run. Not
+# { exec >>"$LOG" 2>&1; } 2>/dev/null: as the group ends it puts back the fd 2
+# it had, the errors still going to the reader that went away.
+output_to_log() {
+  exec 2> /dev/null
+  exec >> "$LOG" 2>&1 || exec > /dev/null 2>&1
+}
+# A hangup (the terminal closed, a logout): the rest goes to the log.
+on_hangup() {
+  output_gone=1
+  output_to_log
+  echo "==> the terminal closed; continuing here"
 }
 warn() { out 2 "nova update: $*"; }
 say() { out 1 "==> $*"; }
@@ -1402,7 +1416,7 @@ main() {
   (( after_pacman || in_scope )) || own_scope "${argv[@]}"
   # From here on, a terminal that closes, or a reader of the output that goes
   # away, stops nothing: the output goes to the log (out above).
-  trap 'output_gone=1; { exec >>"$LOG" 2>&1; } 2>/dev/null || exec >/dev/null 2>&1; echo "==> the terminal closed; continuing here"' HUP
+  trap on_hangup HUP
   trap '' PIPE
   # However this ends, what it staged goes with it.
   trap on_exit EXIT
