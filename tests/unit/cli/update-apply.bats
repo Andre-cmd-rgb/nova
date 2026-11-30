@@ -522,13 +522,14 @@ STUB
   prepare_update
   local chrome
   chrome=$(built_package google-chrome-141.0-1-x86_64.pkg.tar.zst)
-  # The package lists cannot be read: the apps alone, and a repair.
+  # The package lists cannot be read, nor the packages go in: the apps
+  # alone, and a repair.
   printf '#!/bin/bash\necho core\n' >"$SCRATCH/bin/pacman-conf"
-  printf '#!/bin/bash\n[[ $1 != -Qqp ]] || exec /usr/bin/pacman "$@"\necho "${0##*/} $*" >>"$SCRATCH/calls"\n[[ $1 != -Sy ]]\n' >"$SCRATCH/bin/pacman"
+  printf '#!/bin/bash\n[[ $1 != -Qqp ]] || exec /usr/bin/pacman "$@"\necho "${0##*/} $*" >>"$SCRATCH/calls"\n[[ $1 != -Sy && $1 != -U ]]\n' >"$SCRATCH/bin/pacman"
   for only in --packages-only --repair; do
     run env PATH="$SCRATCH/bin:$PATH" "$SCRATCH/lib/nova-update-apply" "$only" --package "$chrome"
     [ "$status" -ne 0 ]
-    grep -qx 'pacman -Sy' "$SCRATCH/calls"
+    grep -q '^pacman -Sy' "$SCRATCH/calls"
     [ -z "$(ls "$NOVA_ROOT/var/tmp")" ]
   done
   # An update whose copy of the pins cannot be made.
@@ -1818,6 +1819,25 @@ pacman -U --needed --noconfirm $NOVA_ROOT/var/tmp/nova-update."[A-Za-z0-9]+"/goo
   run env PATH="$SCRATCH/bin:$PATH" "$SCRATCH/lib/nova-update-apply" --packages-only --package "$chrome"
   [ "$status" -eq 0 ]
   [ "$(grep -oE '^pacman -[A-Za-z]+' "$SCRATCH/calls" | paste -sd' ')" = "pacman -Sy pacman -Qu pacman -U" ]
+}
+
+# A release's stick, tested before its [nova] repository is published,
+# installs a system whose [nova] list cannot be read (installer/
+# install-packages.bash): Chrome and VS Code take what they need from the
+# others, which pacman has read, in a session of its own.
+@test "--packages-only goes on with the lists there are where one cannot be read" {
+  prepare_update
+  printf '#!/bin/bash\nprintf "%%s\\n" core nova\n' >"$SCRATCH/bin/pacman-conf"
+  chmod +x "$SCRATCH/bin/pacman-conf"
+  mkdir -p "$SYNC_DIR"
+  sed -i '2a [[ $1 != -Sy ]] || { : >"$NOVA_ROOT/var/lib/pacman/sync/core.db"; echo "error: failed retrieving file '"'"'nova.db'"'"' from example.org : The requested URL returned error: 404" >&2; exit 1; }' "$SCRATCH/bin/pacman"
+  local chrome
+  chrome=$(built_package google-chrome-141.0-1-x86_64.pkg.tar.zst)
+  run env PATH="$SCRATCH/bin:$PATH" "$SCRATCH/lib/nova-update-apply" --packages-only --package "$chrome"
+  [ "$status" -eq 0 ]
+  [[ $output == *"could not read every package list"* ]]
+  grep -qx 'pacman -Sy --noconfirm' "$SCRATCH/calls"
+  grep -q '^pacman -U --needed --noconfirm ' "$SCRATCH/calls"
 }
 
 # Chrome's dependencies come from the pinned lists: with packages behind

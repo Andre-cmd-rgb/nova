@@ -595,15 +595,20 @@ handed_packages() {
 
 # A system installed offline starts with none of its repositories' package
 # lists, and pacman would find none of the apps' dependencies: they are read
-# once first. The repositories are pinned to the release, so nothing installed
-# goes out of step with them.
+# once first, as a transaction is run (a terminal that closes stops nothing).
+# The repositories are pinned to the release, so nothing installed goes out
+# of step with them (packages_behind checks after). One whose list cannot
+# be read leaves the others read: a release's [nova], which its stick, tested
+# before it is published, installs without (installer/install-packages.bash);
+# the apps' dependencies come from the rest, and pacman says what is missing.
 read_missing_lists() {
   local repo
   for repo in $(pacman-conf --repo-list 2>/dev/null); do
     if [[ ! -e $SYNC_DIR/$repo.db ]]; then
       say "Reading the package lists"
-      pacman -Sy
-      return
+      transaction pacman -Sy ||
+        warn "could not read every package list (what pacman said is why); going on with those there are"
+      return 0
     fi
   done
 }
