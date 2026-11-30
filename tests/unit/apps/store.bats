@@ -193,6 +193,20 @@ status_of() { # id field
   [ "$(sed -n 3p "$CALLS")" = "nova-apps-install --record google-chrome abc123" ]
 }
 
+@test "install: Chrome's package refused by nova-update-apply says why, not who" {
+  stub nova-apps-install 'if [[ $1 == --build ]]; then echo "built google-chrome abc123 $2/google-chrome.pkg.tar.zst" >"$2/result"; fi'
+  echo 1 >"$SCRATCH/pkexec-status"
+  printf 'nova-update-apply: pacman failed; check its output above.\n' >"$SCRATCH/apply-out"
+  run nova-apps-job install chrome --status
+  [ "$status" -eq 1 ]
+  [ "$(status_of com.google.Chrome error)" = "pacman failed; check its output above." ]
+  # In a terminal it said so itself, and the App Center's job says what failed.
+  run nova-apps-job install chrome
+  [ "$status" -eq 1 ]
+  [ "${lines[0]}" = "nova-update-apply: pacman failed; check its output above." ]
+  [ "${lines[1]}" = "nova-apps-job: pacman could not install it" ]
+}
+
 @test "install: a recipe that changed is held, and said so" {
   stub nova-apps-install 'if [[ $1 == --build ]]; then echo "held google-chrome" >"$2/result"; fi'
   run nova-apps-job install chrome

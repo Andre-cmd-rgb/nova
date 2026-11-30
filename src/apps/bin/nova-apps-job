@@ -165,10 +165,13 @@ run() { # parser command...
   return "$code"
 }
 
-# The last line of the log that says what went wrong.
+# The last line of the log that says what went wrong, without the name of
+# the program that said it: pacman's and flatpak's "error:", or one of Nova's
+# (nova-apps-apply, or the nova-update-apply it hands Chrome's package to).
+# They come from Nova's package, as this does, so each says its own name.
 last_error() {
   [[ -n $LOG && -r $LOG ]] || return 0
-  grep -E '^(error|nova-apps-apply|nova apps|nova update|nova-update|warning: could not)' "$LOG" | tail -n 1 | sed -E 's/^(error|nova-apps-apply|nova apps|nova update|nova-update): ?//'
+  grep -E '^(error|nova-[a-z0-9-]+:|warning: could not)' "$LOG" | tail -n 1 | sed -E 's/^(error|nova-[a-z0-9-]+): ?//'
 }
 
 # What went wrong, in a sentence, from the log's last error.
@@ -244,7 +247,7 @@ apply() { # action target
     126) finish_cancelled ;;
     127) finish_failed "not allowed: it takes an administrator's password" ;;
     75) finish_failed "Nova is installing an update or another app; try again once it is done" ;;
-    *) finish_failed "$(plain "pacman could not $1 it")" ;;
+    *) finish_failed "$(plain "pacman could not ${1/#built/install} it")" ;;
   esac
 }
 
