@@ -330,10 +330,11 @@ installed() {
   export PATH="$SCRATCH/bin:$SCRATCH/lib:$PATH"
 }
 
-# A process named Xwayland on display :7, waiting on a pipe nobody writes to,
-# with no child of its own, until killed: the starter waiting (its own
-# program), or an X server (another program: bash, running a script named so).
-on_display_7() { # starter | server
+# A process named Xwayland on display :<n> (7 if none), waiting on a pipe
+# nobody writes to, with no child of its own, until killed: the starter
+# waiting (its own program), or an X server (another program: bash, running a
+# script named so).
+on_display_7() { # starter | server [n]
   local script=$SCRATCH/x/Xwayland
   if [[ ! -e $script ]]; then
     mkdir -p "$SCRATCH/x"
@@ -342,12 +343,18 @@ on_display_7() { # starter | server
     chmod +x "$script"
   fi
   if [[ $1 == starter ]]; then
-    "$SCRATCH/lib/Xwayland" "$script" "$SCRATCH/never" :7 -rootless &
+    "$SCRATCH/lib/Xwayland" "$script" "$SCRATCH/never" ":${2:-7}" -rootless </dev/null >/dev/null 2>&1 3>&- &
   else
-    "$script" "$SCRATCH/never" :7 -rootless &
+    "$script" "$SCRATCH/never" ":${2:-7}" -rootless </dev/null >/dev/null 2>&1 3>&- &
   fi
   xpid=$!
   for _ in {1..100}; do [[ $(cat "/proc/$xpid/comm" 2>/dev/null) == Xwayland ]] && break; sleep 0.05; done
+}
+
+off_display() { # the one on_display_7 started, gone before the next
+  kill "$xpid" 2>/dev/null || true
+  wait "$xpid" 2>/dev/null || true
+  xpid=''
 }
 
 # Hyprland names the display, then runs the starter seconds later: a pass in
@@ -363,14 +370,29 @@ on_display_7() { # starter | server
   # The starter there, its mark not yet written: still waiting.
   on_display_7 starter
   run nova-hyprland-x11-scale
-  kill "$xpid" 2>/dev/null || true
+  off_display
+  [ "$status" -eq 0 ]
+  fails grep -q -e '^systemctl' -e '^xrdb' "$CALLS"
+  # The starter waiting since before an update replaced its file: still it.
+  on_display_7 starter
+  cp --remove-destination "$(type -P bash)" "$SCRATCH/lib/Xwayland"
+  [[ $(readlink "/proc/$xpid/exe") == *" (deleted)" ]]
+  run nova-hyprland-x11-scale
+  off_display
+  [ "$status" -eq 0 ]
+  fails grep -q -e '^systemctl' -e '^xrdb' "$CALLS"
+  # An X server on another display (gamescope's, another session's): not this
+  # one's, which still sleeps.
+  on_display_7 server 8
+  run nova-hyprland-x11-scale
+  off_display
   [ "$status" -eq 0 ]
   fails grep -q -e '^systemctl' -e '^xrdb' "$CALLS"
   # An X server without the marks (the starter's fallback, with no socket
   # for the settings): told, through the display.
   on_display_7 server
   run nova-hyprland-x11-scale
-  kill "$xpid" 2>/dev/null || true
+  off_display
   [ "$status" -eq 0 ]
   told 2
   grep -qx 'systemctl --user --no-block reload-or-restart nova-xsettings.service' "$CALLS"
@@ -384,6 +406,13 @@ on_display_7() { # starter | server
   [ "$status" -eq 0 ]
   [ "$output" = xsettingsd ]
   grep -qx 'systemctl --user --no-block restart nova-xsettings.service' "$CALLS"
+  told 2
+  # A wait mark the starter could not take away: the server runs all the same.
+  mkdir -p "$XDG_RUNTIME_DIR/nova"
+  : >"$XDG_RUNTIME_DIR/nova/xwayland-7.wait"
+  : >"$CALLS"
+  run nova-hyprland-x11-scale --new-server
+  [ "$status" -eq 0 ]
   told 2
 }
 

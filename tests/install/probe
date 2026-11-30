@@ -189,9 +189,12 @@ probe() {
   # with the session's environment (env.lua's DE) it asks X nothing.
   session_env=()
   mapfile -d '' -t session_env <"/proc/$(pgrep -u "$user" -x Xwayland | head -n 1)/environ" 2>/dev/null || true
-  as_user env -i "${session_env[@]}" xdg-settings get default-web-browser >/dev/null || true
-  check "a link's handler looked up (xdg-settings) wakes no X server" \
-    test "$(x_servers)" = /usr/lib/nova/bin/Xwayland
+  check "the session's environment names xdg-utils' generic way (DE)" \
+    grep -qxF DE=generic <(printf '%s\n' "${session_env[@]}")
+  looked=0
+  as_user env -i "${session_env[@]}" xdg-settings get default-web-browser >/dev/null || looked=$?
+  check "a link's handler is looked up (xdg-settings ran, status $looked)" test "$looked" -lt 126
+  check "and that wakes no X server" test "$(x_servers)" = /usr/lib/nova/bin/Xwayland
   # The graphics memory, which PSS does not count: on the P1 the compositor's
   # and the shell's buffers are more than their PSS. Said, not judged: this
   # machine renders in software, and its drivers count none of it.

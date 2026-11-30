@@ -87,15 +87,18 @@ starter() {
 }
 
 # Whether an X server runs on display <n> in this session: an Xwayland, the
-# starter's once it became one, never the starter itself, still waiting.
+# starter's once it became one, never the starter itself, still waiting (an
+# update may have replaced its file since it began: "... (deleted)").
 x_server() { # n
-  local pid word
+  local pid word starter_file
   local -a words
+  starter_file=$(realpath -- "$here/Xwayland" 2>/dev/null) || starter_file=$here/Xwayland
   for pid in $(nova-session-pgrep -x Xwayland); do
     [[ ! /proc/$pid/exe -ef $here/Xwayland ]] || continue
+    [[ $(readlink "/proc/$pid/exe" 2>/dev/null) != "$starter_file (deleted)" ]] || continue
     mapfile -d '' -t words <"/proc/$pid/cmdline" 2>/dev/null || continue
     for word in "${words[@]:1}"; do
-      [[ $word == :* ]] || continue
+      [[ $word =~ ^:[0-9]+$ ]] || continue
       [[ $word != ":$1" ]] || return 0
       break
     done
@@ -108,7 +111,7 @@ x=${DISPLAY#:}
 x=${x%%.*}
 if [[ -S $dir/xwayland-$x.init ]]; then
   export DISPLAY=$dir/xwayland-$x.init
-elif [[ -e $dir/xwayland-$x.wait ]] || { ! $new && starter && ! x_server "$x"; }; then
+elif ! $new && { [[ -e $dir/xwayland-$x.wait ]] || { starter && ! x_server "$x"; }; }; then
   asleep=true
 fi
 
