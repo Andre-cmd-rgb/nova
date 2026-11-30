@@ -1,5 +1,6 @@
 #!/bin/sh
-# `rfkill event` as the Bluetooth panel reads it: the lines in
-# $HOME/rfkill-event, if the test wrote any, then nothing more for a while.
-cat "$HOME/rfkill-event" 2>/dev/null
-sleep 5
+# `rfkill event` as the shell reads it: the lines in $HOME/rfkill-event, those
+# there when it starts and those a test writes after, as the real one says
+# each switch as it starts and each change after, until it is stopped. Read
+# once, a watch that started before the test wrote the file never said them.
+exec tail -n +1 -F "$HOME/rfkill-event" 2>/dev/null

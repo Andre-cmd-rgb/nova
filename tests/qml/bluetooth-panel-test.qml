@@ -11,7 +11,8 @@ import "plugins/panels/bluetooth"
 // as on a computer without Bluetooth, or with the radio's rfkill switch set
 // so that the adapter has gone from the bus. `rfkill event` and
 // nova-bluetooth-power are stubs: the first tells the panel of a switch set
-// (the lines in $HOME/rfkill-event), the second notes that it was asked.
+// (the lines in $HOME/rfkill-event, as they are written), the second notes
+// that it was asked.
 ShellRoot {
   id: test
 
@@ -126,19 +127,32 @@ ShellRoot {
   // With the switch set, rfkill says so when the panel starts.
   function second() {
     blocked = made.createObject(stage)
-    later(1000, third)
+    until(() => blocked.visible, third)
   }
 
+  // Calls <next> once <ready> holds, looking every 50 ms, or after 10 s,
+  // when its checks say what did not come. A stub is a process to start,
+  // which under load takes more than the second this once waited.
   Timer {
     id: wait
+    property var ready: null
     property var next: null
-    onTriggered: next()
+    property real deadline: 0
+    interval: 50
+    repeat: true
+    onTriggered: {
+      if (ready() || Date.now() > deadline) {
+        stop()
+        next()
+      }
+    }
   }
 
-  function later(ms, next) {
+  function until(ready, next) {
+    wait.ready = ready
     wait.next = next
-    wait.interval = ms
-    wait.restart()
+    wait.deadline = Date.now() + 10000
+    wait.start()
   }
 
   function third() {
@@ -147,11 +161,13 @@ ShellRoot {
     check("the radio's switch set: the header's note says it is off", headerOf(blocked)?.note, "Turned Off")
     surfaceOf(blocked).keys.struck("b")
     check("b with the radio off: the note says it is turning on, at once", headerOf(blocked)?.note, "Turning On…")
-    later(500, fourth)
+    until(() => {
+      calls.reload()
+      return calls.text().trim() !== ""
+    }, fourth)
   }
 
   function fourth() {
-    calls.reload()
     check("b with the radio off asks nova-bluetooth-power to turn it on", calls.text().trim(), "nova-bluetooth-power on")
     blocked.close()
     finish()
