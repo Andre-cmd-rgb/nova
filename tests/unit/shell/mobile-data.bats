@@ -101,6 +101,12 @@ info() { "$helper" info | sed -n "s/^$1=//p"; }
   [[ $output == *"no SIM. One put in brings it back"* ]]
 }
 
+@test "sms: a command it does not have is a usage error" {
+  run "$helper" sms nope
+  [ "$status" -eq 2 ]
+  [ "$output" = "mobile-data: unknown sms command: nope — try: mobile-data sms list|show|poll|clear" ]
+}
+
 @test "a SIM: nothing is switched off; taken out, the modem is, whatever it had before" {
   with_sim
   [ "$(info state)" = disabled ]

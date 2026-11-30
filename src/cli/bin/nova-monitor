@@ -269,7 +269,7 @@ cmd_revert() {
     case $1 in
       --stamp) stamp=$2; shift 2 ;;
       --after) after=$2; shift 2 ;;
-      *) die "revert takes --stamp and --after" ;;
+      *) echo "nova-monitor: revert takes --stamp and --after" >&2; exit 2 ;;
     esac
   done
   ((after == 0)) || sleep "$after"

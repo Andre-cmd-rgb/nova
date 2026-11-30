@@ -1632,7 +1632,7 @@ main() {
     for file in "${packages[@]}"; do valid_package "$file" || die "bad --package: $file"; done
   fi
   if (( only_packages )); then
-    (( ${#packages[@]} )) || die "--packages-only needs a --package"
+    (( ${#packages[@]} )) || { echo "nova-update-apply: --packages-only needs a --package" >&2; exit 2; }
   elif (( ! repair )); then
     [[ $tag =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]] || die "bad --tag"
     [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ && v$version == "$tag" ]] || die "bad --version"

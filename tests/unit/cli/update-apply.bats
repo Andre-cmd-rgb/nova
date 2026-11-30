@@ -2435,6 +2435,14 @@ lists_read() {
   [ ! -e "$SCRATCH/calls" ]
 }
 
+@test "--packages-only with no package is a usage error, and does nothing" {
+  prepare_update
+  run env PATH="$SCRATCH/bin:$PATH" PKEXEC_UID="$(id -u)" "$SCRATCH/lib/nova-update-apply" --packages-only
+  [ "$status" -eq 2 ]
+  [[ $output == *"nova-update-apply: --packages-only needs a --package"* ]]
+  [ ! -s "$SCRATCH/calls" ]
+}
+
 @test "--packages-only installs a copy of the built packages, which only root could change" {
   prepare_update
   lists_read

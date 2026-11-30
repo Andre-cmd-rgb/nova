@@ -53,7 +53,7 @@ shell() { "$REPO_ROOT/src/cli/bin/nova-shell" "$@"; }
   run shell --help
   [ "$status" -eq 0 ]
   run shell shell
-  [ "$status" -eq 1 ]
+  [ "$status" -eq 2 ]
   [ "$output" = "Usage: nova-shell <target> <method> [args...]" ]
   run shell -q shell
   [ "$status" -eq 0 ]

@@ -2028,7 +2028,7 @@ run)
   # Run one program on the discrete GPU. A computer with one graphics card
   # runs it there, as there is no other.
   shift
-  (($# > 0)) || die 'run needs a program: nova power run <program> [args...]'
+  (($# > 0)) || { echo 'nova-power: run needs a program: nova power run <program> [args...]' >&2; exit 2; }
   if [[ -z $NVIDIA_PCI ]]; then
     # No NVIDIA card: Mesa's own offload, onto the other card where there is
     # one (an Intel or AMD laptop with an AMD card too), or the only one.
@@ -2055,7 +2055,7 @@ prefer)
   # one. Not on a desktop, whose screens are mostly on the card that is
   # discrete: Mesa's "the other card" would be the processor's own there.
   shift
-  (($# > 0)) || die 'prefer needs a program: nova power prefer <program> [args...]'
+  (($# > 0)) || { echo 'nova-power: prefer needs a program: nova power prefer <program> [args...]' >&2; exit 2; }
   if [[ -z $NVIDIA_PCI ]]; then
     if (($(gpu_count) > 1)) && nova-hw-laptop 2>/dev/null; then DRI_PRIME=1 exec "$@"; fi
     exec "$@"

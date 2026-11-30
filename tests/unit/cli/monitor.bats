@@ -107,6 +107,9 @@ live_two() {
 }
 
 @test "revert: the clock's own change goes back with a reload, and a later one's clock does not touch it" {
+  run cmd_revert --soon
+  [ "$status" -eq 2 ]
+  [ "$output" = "nova-monitor: revert takes --stamp and --after" ]
   cmd_set DP-2 rotate 90
   stamp=$(jq -r .stamp "$pending")
   run cmd_revert --stamp 123

@@ -19,6 +19,13 @@ die() {
   exit 1
 }
 
+# Words it does not take: status 2, and quiet under -q too.
+usage_error() {
+  $quiet && exit 0
+  echo "$1" >&2
+  exit 2
+}
+
 if (($# == 0)) || [[ $1 == -h || $1 == --help ]]; then
   cat <<'USAGE'
 Usage: nova-shell [-q] <target> <method> [args...]
@@ -38,7 +45,7 @@ USAGE
   exit 0
 fi
 
-(($# >= 2)) || die "Usage: nova-shell <target> <method> [args...]"
+(($# >= 2)) || usage_error "Usage: nova-shell <target> <method> [args...]"
 config=${NOVA_PATH:-/usr/share/nova}/shell
 [[ -f $config/shell.qml ]] || die "nova-shell config not found: $config/shell.qml"
 

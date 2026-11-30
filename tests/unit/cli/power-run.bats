@@ -56,9 +56,12 @@ display() {
 
 @test "prefer and run need no root, and a program" {
   run "$POWER" prefer
-  [ "$status" -ne 0 ]
+  [ "$status" -eq 2 ]
   [[ $output == *"prefer needs a program"* ]]
   [[ $output != *root* ]]
+  run "$POWER" run
+  [ "$status" -eq 2 ]
+  [ "$output" = "nova-power: run needs a program: nova power run <program> [args...]" ]
 }
 
 # A laptop with an AMD (or Intel Arc) card beside its integrated graphics, as

@@ -6,20 +6,24 @@
 # is run, or the program's name and what is wrong with the words, on stderr,
 # and exits 2: 1 is for a failure. By their text:
 #
-#   - "usage:" in lower case, in a message, a heredoc or ${1:?usage: ...};
+#   - "usage:" in lower case at the start of a message, a heredoc's line or
+#     ${1:?usage: ...} (prose, "Memory usage: 42%", and comments are not);
 #   - ${1:?...}, which exits 1 for a missing word, under bash's own words
 #     ("line 3: 1: parameter null or not set"); a function's own argument
 #     (local name=${1:?}) is the function's, not the program's;
-#   - the Usage line on stderr, or a call of a usage function that prints
-#     to stderr and leaves the exit to its caller, then an exit 2 on its line
-#     or the three after, before its block ends (a }, a case's ;;, fi, done,
-#     esac);
-#   - a word it does not take ("unknown command", "no command", "is no
-#     option", "needs a value"), said through no function that exits 1 (die,
-#     fail), and an exit 2 after it, or a function that exits 2.
+#   - the Usage line on stderr (said, or a heredoc's), or a call of a usage
+#     function that prints to stderr and leaves the exit to its caller, then
+#     an exit 2 on its line or the three after, before its block ends (a },
+#     a case's ;;, fi, done, esac) or the file does;
+#   - a Usage line, or a word it does not take ("unknown command", "unknown
+#     sms command", "unknown volume action", "no command", "is no option", "needs a value", "needs a
+#     program", "needs a --package", "takes --stamp and --after"), said
+#     through no function that exits 1 (die, fail), and an exit 2 after it,
+#     or a function that exits 2.
 #
-# The first reading learns the functions: the exits each ends with, and
-# whether a usage function (one whose name says usage) prints to stderr.
+# The first reading learns the functions: the exits other than 0 each ends
+# with, and whether a usage function (one whose name says usage) prints to
+# stderr.
 # POSIX awk, as the test may run under mawk.
 
 # The line's code: what is quoted taken out, and a comment after it.
@@ -82,9 +86,10 @@ NR == FNR {
     code = code_of($0)
     if (fn ~ /usage/ && code ~ />&2/) loud[fn] = 1
     rest = code
+    # An exit 0 (die's under a quiet option) is no way it fails.
     while (match(rest, /(^|[^A-Za-z0-9_])exit([[:space:]]+[^[:space:];)}]+)?/)) {
       said = substr(rest, RSTART, RLENGTH); sub(/^[^a-z]*exit[[:space:]]*/, "", said)
-      ends_with[fn] = (said == "2" && ends_with[fn] != "1") ? "2" : "1"
+      if (said != "0") ends_with[fn] = (said == "2" && ends_with[fn] != "1") ? "2" : "1"
       rest = substr(rest, RSTART + RLENGTH)
     }
     if (code ~ /\}[[:space:]]*$/ && (code ~ /\(\)[[:space:]]*\{.*\}[[:space:]]*$/ || code ~ ("^" indent "\\}"))) fn = ""
@@ -97,11 +102,17 @@ FNR == 1 {
   for (f in sourced) if (!(f in ends_with)) ends_with[f] = sourced[f]
 }
 
-# A heredoc's text: only the case of "usage:" is read in it.
+# A heredoc's text: the case of "usage:" at the start of a line, and, in
+# one said to stderr outside a usage function that leaves the exit to its
+# caller, a Usage line, which needs an exit 2 after the heredoc.
 heredoc != "" {
-  if ($0 ~ /(^|[^A-Za-z0-9_-])usage:/) printf "%d: usage: in lower case\n", FNR
+  if ($0 ~ /^[[:space:]]*usage:/) printf "%d: usage: in lower case\n", FNR
+  if (loud_heredoc && inside == "" && $0 ~ /Usage:/) heredoc_usage = 1
   text = $0; sub(/^\t+/, "", text)
-  if (text == heredoc) heredoc = ""
+  if (text == heredoc) {
+    heredoc = ""
+    if (heredoc_usage && !at) { at = FNR; after = "the Usage text" }
+  }
   next
 }
 
@@ -117,6 +128,7 @@ heredoc != "" {
   if (match(body, /(^|[^<])<<-?[[:space:]]*["\047\\]?[A-Za-z_][A-Za-z0-9_]*/)) {
     heredoc = substr(body, RSTART, RLENGTH)
     sub(/^[^<]*<<-?[[:space:]]*["\047\\]?/, "", heredoc)
+    loud_heredoc = code ~ />&2/; heredoc_usage = 0
   }
 
   # Inside a usage function that leaves the exit to its caller, which is
@@ -129,11 +141,14 @@ heredoc != "" {
   quiet = inside != ""
   if (inside != "" && code ~ /\}[[:space:]]*$/ && (code ~ /\(\)[[:space:]]*\{/ || code ~ ("^" inside_indent "\\}"))) inside = ""
 
-  if (line ~ /(^|[^A-Za-z0-9_-])usage:/) printf "%d: usage: in lower case\n", FNR
+  # Lower case at the start of a message, in quotes or after ${N:?.
+  if (body ~ /(^[[:space:]]*|["\047?])usage:/) printf "%d: usage: in lower case\n", FNR
   if (code ~ /\$\{[0-9]+:?\?/ && code !~ /^[[:space:]]*local[[:space:]]/)
     printf "%d: ${N:?} for a missing word, which exits 1: say Usage: and exit 2\n", FNR
 
-  if (!at && !quiet && line ~ /(unknown (command|option|argument|flag)|no command|is no (command|option)|no such (command|option)|needs a value)/) {
+  if (!at && !quiet && line ~ /Usage:/ && calls_exit(calls) == "1")
+    printf "%d: a Usage line said through a function that exits 1 (die, fail): exit 2\n", FNR
+  if (!at && !quiet && line ~ /([Uu]nknown ([a-z]+ )?(command|option|argument|flag|action)|no command|is no (command|option)|no such (command|option)|needs an? (value|program|signal|--[a-z])|takes --[a-z])/) {
     called = calls_exit(calls)
     if (called == "1")
       printf "%d: a word it does not take, said through a function that exits 1 (die, fail): exit 2\n", FNR
@@ -152,3 +167,6 @@ heredoc != "" {
   }
   if (at) follow(calls)
 }
+
+# A usage said at the end of the file, with nothing after it.
+END { if (at) printf "%d: no exit 2 after %s\n", at, after }

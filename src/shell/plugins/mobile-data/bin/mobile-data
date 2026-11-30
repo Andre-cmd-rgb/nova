@@ -1565,7 +1565,10 @@ cmd_sms() {
   show | read) cmd_sms_show "${1:-}" ;;
   poll | fetch) cmd_sms_poll ;;
   clear) cmd_sms_clear ;;
-  *) die "unknown sms command: $sub — try: mobile-data sms list|show|poll|clear" ;;
+  *)
+    echo "mobile-data: unknown sms command: $sub — try: mobile-data sms list|show|poll|clear" >&2
+    exit 2
+    ;;
   esac
 }
 

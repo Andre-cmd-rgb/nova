@@ -80,12 +80,12 @@ volume() { "$REPO_ROOT/src/cli/bin/nova-audio-output-volume" "$@"; }
 
 @test "anything else is refused, and nothing is changed" {
   run volume
-  [ "$status" -eq 1 ]
+  [ "$status" -eq 2 ]
   [[ $output == Usage:* ]]
   for action in up 5 +x -- '+5%'; do
     run volume "$action"
-    [ "$status" -eq 1 ]
-    [ "$output" = "Unknown volume action: $action" ]
+    [ "$status" -eq 2 ]
+    [ "$output" = "nova-audio-output-volume: unknown volume action: $action" ]
   done
   [ ! -e "$CALLS" ]
 }

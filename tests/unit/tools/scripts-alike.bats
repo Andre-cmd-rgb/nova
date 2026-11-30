@@ -311,11 +311,23 @@ case $kind in
   h) usage; exit 2 ;;
   i) quiet; exit 0 ;;
   j) usage_error "unknown argument: $2" ;;
+  k) die "Usage: forms k <file>" ;;
+  l) fail "unknown sms command: $2" ;;
+  m) die "m needs a program: forms m <program>" ;;
+  n) die "n takes --stamp and --after" ;;
+  o) die "--only needs a --package" ;;
+  p)
+    cat >&2 <<TEXT
+Usage: forms p <file>
+TEXT
+    exit 1
+    ;;
 esac
 usage_error() { echo "forms: $*" >&2; exit 2; }
 logind() {
   return 1
 }
+echo "Usage: forms" >&2
 EOF
   cat >"$SCRATCH/kept" <<'EOF'
 #!/bin/bash
@@ -325,6 +337,15 @@ logind() {
 }
 fail_usage() {
   echo "Usage: $*" >&2
+  exit 2
+}
+echo "Memory usage: 42%" # usage: not a usage
+cat <<TEXT
+Memory usage: 42%
+TEXT
+quiet_usage() {
+  $quiet && exit 0
+  echo "Usage: kept" >&2
   exit 2
 }
 EOF
@@ -342,7 +363,14 @@ EOF
 22: exit 1 after the Usage line
 25: exit 1 after the word it does not take
 26: a word it does not take, said through a function that exits 1 (die, fail): exit 2
-27: no exit 2 after the word it does not take" ]
+27: no exit 2 after the word it does not take
+32: a Usage line said through a function that exits 1 (die, fail): exit 2
+33: a word it does not take, said through a function that exits 1 (die, fail): exit 2
+34: a word it does not take, said through a function that exits 1 (die, fail): exit 2
+35: a word it does not take, said through a function that exits 1 (die, fail): exit 2
+36: a word it does not take, said through a function that exits 1 (die, fail): exit 2
+40: exit 1 after the Usage text
+48: no exit 2 after the Usage line" ]
 }
 
 # The Rust programs say "Usage:" too, and exit 2 after it, or after a word

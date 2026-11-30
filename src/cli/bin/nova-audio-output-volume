@@ -16,11 +16,11 @@ fail() {
 # A step in percent, signed: raise and lower are the keys' 5.
 step=""
 case ${1:-} in
-  "") fail "Usage: nova-audio-output-volume <raise|lower|mute-toggle|+N|-N>" ;;
+  "") { echo "Usage: nova-audio-output-volume <raise|lower|mute-toggle|+N|-N>" >&2; exit 2; } ;;
   mute-toggle) ;;
   raise) step=+5 ;;
   lower) step=-5 ;;
-  *) [[ $1 =~ ^[+-][0-9]+$ ]] && step=$1 || fail "Unknown volume action: $1" ;;
+  *) [[ $1 =~ ^[+-][0-9]+$ ]] && step=$1 || { echo "nova-audio-output-volume: unknown volume action: $1" >&2; exit 2; } ;;
 esac
 
 # The sink under any filter in front of the output (nova-audio-output-sink):
