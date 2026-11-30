@@ -1128,9 +1128,13 @@ installed_old() {
 # the update began, and ending with the status given. -Qu says glibc is still
 # behind when told to.
 pacman_puts_bash() { # status of -Su
+  alpm_prepare
   cat >"$SCRATCH/bin/pacman" <<STUB
 #!/bin/bash
 echo "pacman \$*" >>"\$SCRATCH/calls"
+case \$1 in
+  -Su* | -Sw) source "\$SCRATCH/prepare" ;;
+esac
 case \$1 in
   -Su*)
     local=\$NOVA_ROOT/var/lib/pacman/local
@@ -1146,8 +1150,30 @@ STUB
   lists_stub
 }
 
+# libalpm's prepare, sourced by a pacman stub with pacman's arguments: a
+# transaction that names a package whose folder lacks its desc or files list
+# fails whole, as libalpm first copies the package installed with all of its
+# metadata (_alpm_sync_prepare, _alpm_pkg_dup; the host's libalpm 7.1 does
+# so on a scratch database, its folder cut short or with desc alone).
+alpm_prepare() {
+  cat >"$SCRATCH/prepare" <<'STUB'
+for dir in "$NOVA_ROOT"/var/lib/pacman/local/*/; do
+  [[ -d $dir && ! ( -e ${dir}desc && -e ${dir}files ) ]] || continue
+  dir=${dir%/}; dir=${dir##*/}
+  for arg in "$@"; do
+    if [[ $arg == "${dir%-*-*}" ]]; then
+      echo "error: could not open file $NOVA_ROOT/var/lib/pacman/local/$dir/desc: No such file or directory" >&2
+      echo "error: failed to prepare transaction (invalid or corrupted package)" >&2
+      exit 1
+    fi
+  done
+done
+STUB
+}
+
 # pacman -Sl in that stub: the release's bash and glibc, marked as pacman
-# marks them against the folders installed, and the lines of more-lists.
+# marks them against the folders installed (by a folder's name, desc or
+# not, as libalpm takes a folder cut short), and the lines of more-lists.
 lists_stub() {
   cat >"$SCRATCH/lists" <<'STUB'
 for name in bash glibc; do
@@ -1430,6 +1456,33 @@ boot_unchecked() {
   [ "$status" -eq 0 ]
   [[ $output == *"pacman was putting in glibc-2.43-1 when the update stopped: it goes in again whole, over the files it had unpacked"* ]]
   grep -qx 'pacman -Su --noconfirm --overwrite usr/lib/libc.so.6 --overwrite usr/share/i18n/locales/\\\[x\\\] -- bash glibc' "$SCRATCH/calls"
+  # Its folder, with which libalpm refuses the transaction, gone before it.
+  [ ! -e "$NOVA_ROOT/var/lib/pacman/local/glibc-2.43-1" ]
+}
+
+# The folder taken out, a try that stops before glibc is in: the record keeps
+# its name for the next, which finds no folder of it.
+@test "a package cut short is put in by a later try too, when the try that took its folder out stopped first" {
+  prepare_update
+  installed_old
+  pacman_puts_bash 1
+  run run_update
+  [ "$status" -eq 1 ]
+  rm -r "$NOVA_ROOT/var/lib/pacman/local/glibc-2.42-1"
+  mkdir -p "$NOVA_ROOT/var/lib/pacman/local/glibc-2.42-1"
+  put "$NOVA_ROOT/var/cache/pacman/pkg/glibc-2.42-1-x86_64.pkg.tar.zst"
+  pacman_puts_bash 1
+  run run_update
+  [ "$status" -eq 1 ]
+  [ ! -e "$NOVA_ROOT/var/lib/pacman/local/glibc-2.42-1" ]
+  grep -qx '# cut: glibc' "$REPOFILE.nova-began"
+  rm "$SCRATCH/calls"
+  pacman_puts_bash 0
+  run run_update
+  [ "$status" -eq 0 ]
+  grep -qx 'pacman -Su --noconfirm -- bash glibc' "$SCRATCH/calls"
+  # In, the record has nothing of it to put in again.
+  fails grep -q '^# cut:' "$REPOFILE.nova-began"
 }
 
 @test "one whose package is gone from the cache is fetched again, and without it that is said" {

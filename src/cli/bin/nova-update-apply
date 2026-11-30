@@ -222,25 +222,27 @@ record_packages() {
 
 # The record written whole, beside it and renamed (write_file), the package
 # lines from stdin: one that is there is whole.
-record_write() { # snapshot lists foreign
+record_write() { # snapshot lists foreign [cut]
   {
     [[ -z $1 ]] || printf '# snapshot: %s\n' "$1"
     [[ -z $2 ]] || printf '# lists: %s\n' "$2"
     [[ -z $3 ]] || printf '# foreign: %s\n' "$3"
+    [[ -z ${4:-} ]] || printf '# cut: %s\n' "$4"
     cat
   } | write_file "$BEGAN"
 }
 
 # One of its "# key: value" lines set, the rest as it was.
 record_set() { # key value
-  local snapshot lists foreign
-  snapshot=$(record_value snapshot) lists=$(record_value lists) foreign=$(record_value foreign)
+  local snapshot lists foreign cut
+  snapshot=$(record_value snapshot) lists=$(record_value lists) foreign=$(record_value foreign) cut=$(record_value cut)
   case $1 in
     snapshot) snapshot=$2 ;;
     lists) lists=$2 ;;
     foreign) foreign=$2 ;;
+    cut) cut=$2 ;;
   esac
-  record_packages | record_write "$snapshot" "$lists" "$foreign"
+  record_packages | record_write "$snapshot" "$lists" "$foreign" "$cut"
 }
 
 # The record of what was in before the update, made by its first try, with
@@ -987,11 +989,13 @@ began_packages() {
 
 # pacman's folders of packages it was putting in when it stopped, the power
 # gone: libalpm takes the old version's folder out, makes the new one's,
-# unpacks the package, and writes its desc and files lists last. pacman then
-# takes such a package for installed, at its new version, with half its
-# files there and no list of them: put in again, or moved on, it would
-# refuse the files it had unpacked, which "exist in the filesystem"
-# (cut_short_overwrite).
+# unpacks the package, and writes its desc and files lists last
+# (commit_single_pkg). pacman then takes such a package for installed, by
+# its folder's name, with half its files there and no list of them; and it
+# refuses every transaction that names it, or moves it on, as it first copies
+# the package installed whole (_alpm_sync_prepare: "invalid or corrupted
+# package"). So its folder goes (put_aside_cut_short), and it goes in anew,
+# over the files it had unpacked (cut_short_overwrite).
 cut_short() {
   local dir
   for dir in "$ROOT"/var/lib/pacman/local/*/; do
@@ -1013,17 +1017,47 @@ cached_package() { # folder
   return 1
 }
 
+# The packages pacman was putting in when it stopped (cut_short): their names
+# kept in the record first, so that a try that stops before they are in
+# still knows them, then their folders taken out of pacman's database, with
+# which pacman would refuse this try's transactions. Then pacman takes them
+# for packages not installed, which named it installs anew.
+put_aside_cut_short() { # folder...
+  local folder names
+  names=$( { record_value cut | tr ' ' '\n'; for folder in "$@"; do printf '%s\n' "${folder%-*-*}"; done; } |
+    sed '/^$/d' | LC_ALL=C sort -u | paste -sd' ')
+  [[ -n $names ]] || return 0
+  record_set cut "$names"
+  for folder in "$@"; do rm -rf -- "$ROOT/var/lib/pacman/local/$folder"; done
+}
+
+# Of the packages cut short (put_aside_cut_short, the record's), those
+# pacman puts in as the lists have them: not installed, or at the lists'
+# version (a later try's, which put it in), and that IgnorePkg and IgnoreGroup
+# do not hold back. Not one installed since at another version, which -Su
+# moves on its own; nor one the lists no longer have, whose files that went
+# in stay, no package's. sync_listed is pacman -Sl's answer, read once.
+cut_in_lists() { # package...
+  local name mark
+  for name in "$@"; do
+    mark=$(awk -v name="$name" '$2 == name { print ($4 == "" ? "none" : $4); found = 1; exit } END { if (!found) print "absent" }' <<< "$sync_listed")
+    case $mark in
+      none | '[installed]') printf '%s\n' "$name" ;;
+      absent) warn "pacman was putting in $name when the update stopped, and this release has no $name: what of it went in stays, no package's" ;;
+    esac
+  done | not_held
+}
+
 # pacman's --overwrite for each file of the packages it was putting in when
-# it stopped (cut_short), from their own package in its cache, which the try
-# that stopped downloaded: put in again or moved on, they then write over
-# what they had unpacked, and nothing else. One no longer there is fetched
-# again where the lists still have that version; one the lists no longer
-# have at all pacman leaves as it is.
-cut_short_overwrite() { # folder...
+# it stopped (cut_short), from their own package in its cache at the lists'
+# version, which the try that stopped downloaded: they then write over what
+# they had unpacked, and nothing else. One no longer there is fetched again;
+# one the lists lack is left out (cut_in_lists).
+cut_short_overwrite() { # package...
   local folder name file
-  for folder in "$@"; do
-    name=${folder%-*-*}
-    awk -v name="$name" '$2 == name { found = 1 } END { exit !found }' <<< "$sync_listed" || continue
+  for name in "$@"; do
+    folder=$(awk -v name="$name" '$2 == name { print $2 "-" $3; exit }' <<< "$sync_listed")
+    [[ -n $folder ]] || continue
     file=$(cached_package "$folder") ||
       { pacman -Sw --noconfirm -- "$name" >&2 && file=$(cached_package "$folder"); } || file=''
     if [[ -z $file ]]; then
@@ -1398,6 +1432,7 @@ main() {
   # before its first try (pacman_failed says why).
   (( retrying )) || restore_on_exit=1
   write_config
+  (( ! retrying )) || put_aside_cut_short "${cut[@]}"
 
   local -a pacman_args=(-Su)
   (( ! downgrade )) || pacman_args=(-Suu)
@@ -1429,11 +1464,13 @@ main() {
       mapfile -t overwrite < <(printf '%s\n' "${left_files[@]}" | overwrite_flags)
     fi
   fi
-  local -a targets=()
-  if (( ${#began[@]} + ${#cut[@]} )); then
+  local -a targets=() cut_names=()
+  read -ra cut_names <<< "$(record_value cut)"
+  if (( ${#began[@]} + ${#cut_names[@]} )); then
     sync_listed=$(LC_ALL=C pacman -Sl 2> /dev/null || true)
-    mapfile -t redo < <(as_in_lists "${began[@]}" "${cut[@]%-*-*}")
-    (( ! ${#cut[@]} )) || mapfile -t -O "${#overwrite[@]}" overwrite < <(cut_short_overwrite "${cut[@]}")
+    mapfile -t cut_names < <(cut_in_lists "${cut_names[@]}")
+    mapfile -t redo < <( { as_in_lists "${began[@]}"; printf '%s\n' "${cut_names[@]}"; } | sed '/^$/d' | LC_ALL=C sort -u)
+    (( ! ${#cut_names[@]} )) || mapfile -t -O "${#overwrite[@]}" overwrite < <(cut_short_overwrite "${cut_names[@]}")
     if (( ${#redo[@]} )); then
       say "Putting in again what a try that stopped had put in, so that pacman finishes it: ${redo[*]}"
       targets=(-- "${redo[@]}")
