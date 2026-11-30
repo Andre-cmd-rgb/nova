@@ -704,7 +704,7 @@ ask_pacman() { # variable, then pacman's arguments
   local -n ask_reply_=$1
   local status=0 saved file
   shift
-  file=$(mktemp "${TMPDIR:-/tmp}/nova-update-reply.XXXXXX")
+  file=$(mktemp -t nova-update-reply.XXXXXX) || return 1
   saved=$(trap -p INT)
   trap stop_transaction INT
   LC_ALL=C setsid -w pacman "$@" > "$file" < /dev/null &
