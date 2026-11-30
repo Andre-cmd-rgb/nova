@@ -668,7 +668,11 @@ detached() { # command...
   trap stop_transaction INT
   env --default-signal=INT,QUIT setsid "$@" >> "$LOG" 2>&1 < /dev/null &
   transaction_pid=$!
-  if (( ! ${output_gone:-0} )); then
+  # Not onto an output that is the log itself, which tail would follow into
+  # itself without end: the output after a logout, or that of the steps
+  # after pacman a run whose output went to the log started, which never saw
+  # it go.
+  if (( ! ${output_gone:-0} )) && [[ ! /proc/self/fd/1 -ef $LOG ]]; then
     tail -s 0.05 -c "+$from" --pid="$transaction_pid" -f -- "$LOG" 2> /dev/null &
     follower=$!
   fi
@@ -1379,7 +1383,7 @@ main() {
   (( after_pacman || in_scope )) || own_scope "${argv[@]}"
   # From here on, a terminal that closes, or a reader of the output that goes
   # away, stops nothing: the output goes to the log (out above).
-  trap 'output_gone=1; exec >>"$LOG" 2>&1; echo "==> the terminal closed; continuing here"' HUP
+  trap 'output_gone=1; { exec >>"$LOG" 2>&1; } 2>/dev/null || exec >/dev/null 2>&1; echo "==> the terminal closed; continuing here"' HUP
   trap '' PIPE
   # However this ends, what it staged goes with it.
   trap on_exit EXIT

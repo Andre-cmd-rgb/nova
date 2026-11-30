@@ -751,6 +751,33 @@ pacman -Qu" ]
   [ ! -e "$MIRRORLIST.nova-prev" ]
 }
 
+# After a logout, the root half's output is the log, and so is the output of
+# the steps after pacman it starts, which never saw the logout (output_gone
+# unset there): pacman's lines go into the log once, never followed from
+# the log back into it.
+@test "an update whose output is the log follows no transaction back into it" {
+  prepare_update
+  lists_read
+  local chrome
+  chrome=$(built_package google-chrome-141.0-1-x86_64.pkg.tar.zst)
+  sed -i '1a [[ $1 != -U ]] || { sleep 0.3; echo "installing google-chrome..."; }' "$SCRATCH/bin/pacman"
+  mkdir -p "$NOVA_ROOT/var/log"
+  env PATH="$SCRATCH/bin:$PATH" "$SCRATCH/lib/nova-update-apply" --packages-only --package "$chrome" \
+    >>"$NOVA_ROOT/var/log/nova-update.log" 2>&1
+  [ "$(grep -c '^installing google-chrome\.\.\.$' "$NOVA_ROOT/var/log/nova-update.log")" -eq 1 ]
+  [ "$(stat -c %s "$NOVA_ROOT/var/log/nova-update.log")" -lt 4096 ]
+}
+
+# A log that cannot be opened (a full or read-only /var/log) leaves the
+# output nowhere, and never ends the run at a hangup or a broken pipe: every
+# switch of the output to the log falls back to /dev/null, as out() does.
+@test "every switch of the output to the log goes on when the log cannot be opened" {
+  run grep -n 'exec >>"$LOG" 2>&1' "$REPO_ROOT/src/cli/bin/nova-update-apply"
+  [ "$status" -eq 0 ]
+  run grep -n 'exec >>"$LOG" 2>&1' "$REPO_ROOT/src/cli/bin/nova-update-apply"
+  [ -z "$(grep -v '{ exec >>"$LOG" 2>&1; } 2>/dev/null || exec >/dev/null 2>&1' <<<"$output")" ]
+}
+
 @test "the apps alone, whose output's reader goes away, go on to their end too" {
   prepare_update
   lists_read
