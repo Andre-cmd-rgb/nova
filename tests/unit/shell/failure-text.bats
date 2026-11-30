@@ -28,7 +28,7 @@ check() { # folder
   [ "$(grep -rlE 'stderr:[[:space:]]*StdioCollector' --include='*.qml' "$shell" | wc -l)" -ge 8 ]
 }
 
-@test "the check finds a stderr read raw, or by the collector itself, and passes failureText's" {
+@test "the check finds a stderr read raw, or by the collector itself, and passes failureText's, on its line or the next" {
   setup_scratch
   mkdir -p "$SCRATCH/shell"
   cat >"$SCRATCH/shell/Raw.qml" <<'EOF'
@@ -44,6 +44,14 @@ EOF
 Process {
   stderr: StdioCollector {
     onStreamFinished: root.said = text
+  }
+}
+EOF
+  cat >"$SCRATCH/shell/Changed.qml" <<'EOF'
+Process {
+  stderr: StdioCollector {
+    id: errors
+    onTextChanged: root.said = text
   }
 }
 EOF
@@ -65,6 +73,8 @@ Process {
     root.failure = Util.failureText(errors.text, "Could not.")
     root.other = Commons.Util.failureText( errors.text, "")
     root.read(out.text, myerrors.text)
+    root.broken = Util.failureText(
+      errors.text, "Could not.")
   }
 }
 EOF
@@ -76,7 +86,8 @@ EOF
   run check "$SCRATCH/shell"
   teardown_scratch
   [ "$status" -eq 0 ]
-  [ "$output" = "Inline.qml:3: said.text read other than as Util.failureText's first argument
+  [ "$output" = "Changed.qml:4: a stderr collector reads its own text: give it an id and hand its text to Util.failureText
+Inline.qml:3: said.text read other than as Util.failureText's first argument
 Itself.qml:3: a stderr collector reads its own text: give it an id and hand its text to Util.failureText
 Raw.qml:6: errors.text read other than as Util.failureText's first argument" ]
 }
