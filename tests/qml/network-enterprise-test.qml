@@ -44,9 +44,11 @@ ShellRoot {
   readonly property string uuid: "0b6d2a54-5c1e-4d7e-9a3f-2f1c8e4b7a10"
   readonly property string secret: "  pass word; $(touch pwned) "
   readonly property string cursorRead: "journalctl -q -n 1 --show-cursor -o cat"
-  readonly property string listed: "nmcli -e no -t -f UUID,TYPE,NAME connection show"
+  readonly property string listed: "nmcli -t -f UUID,TYPE connection show"
+  readonly property string nameRead: "nmcli -e no -g connection.id connection show uuid "
+  readonly property string ssidRead: "nmcli -e no -g 802-11-wireless.ssid connection show uuid "
   readonly property string up: "nmcli --wait 90 connection up uuid U ifname wlp9s0"
-  readonly property string shape: "nmcli -e no -t -f connection.id,802-11-wireless.ssid,802-11-wireless-security.key-mgmt,802-1x.eap,802-1x.phase2-auth,802-1x.auth-timeout,802-1x.system-ca-certs,802-1x.domain-suffix-match,802-1x.ca-cert,802-1x.ca-path,802-1x.domain-match,802-1x.altsubject-matches,802-1x.subject-match,802-1x.anonymous-identity,802-1x.phase2-ca-cert,802-1x.phase2-ca-path,802-1x.phase2-domain-suffix-match,802-1x.phase2-domain-match,802-1x.phase2-subject-match,802-1x.phase2-altsubject-matches connection show uuid "
+  readonly property string shape: "nmcli -e no -t -f 802-11-wireless-security.key-mgmt,802-1x.eap,802-1x.phase2-auth,802-1x.auth-timeout,802-1x.system-ca-certs,802-1x.domain-suffix-match,802-1x.ca-cert,802-1x.ca-path,802-1x.domain-match,802-1x.altsubject-matches,802-1x.subject-match,802-1x.anonymous-identity,802-1x.phase2-ca-cert,802-1x.phase2-ca-path,802-1x.phase2-domain-suffix-match,802-1x.phase2-domain-match,802-1x.phase2-subject-match,802-1x.phase2-altsubject-matches connection show uuid "
   readonly property string earlier: "1111aaaa-0000-4000-8000-000000000001"
   readonly property string installer: "4444dddd-0000-4000-8000-000000000004"
   readonly property string linesRead: "journalctl -q -o cat --after-cursor s=stub;i=1 _SYSTEMD_UNIT=wpa_supplicant.service _UID=0"
@@ -516,14 +518,16 @@ ShellRoot {
       same(addLine(), made("eduroam", "ana@uni.it", "802-1x.system-ca-certs yes 802-1x.domain-suffix-match uni.it"), "the next try checks the server, against the realm typed now")
       eduroam.known = true
       eduroam.connected = true
-      when(() => !panel.busy && noted().indexOf(test.shape + test.installer) >= 0, () => after(200, joined), "the network NetworkManager joined settles the join")
+      when(() => !panel.busy && noted().indexOf(test.ssidRead + test.installer) >= 0, () => after(200, joined), "the network NetworkManager joined settles the join")
     }, "the script runs")
   }
 
   function joined() {
+    const shapeOf = uuid => [test.shape + uuid, test.nameRead + uuid, test.ssidRead + uuid]
     same(noted().slice(noted().indexOf(test.up)), [test.up, "nmcli connection modify uuid U connection.id eduroam connection.autoconnect yes", test.listed,
-      test.shape + test.earlier, "nmcli connection delete uuid " + test.earlier, test.shape + test.installer],
-      "joined: named as the network, with autoconnect; the Wi-Fi profiles named so asked for their shape, never the VPN or another network's; Nova's earlier one deleted")
+      test.nameRead + test.earlier, ...shapeOf(test.earlier), "nmcli connection delete uuid " + test.earlier,
+      test.nameRead + "2222bbbb-0000-4000-8000-000000000002", test.nameRead + test.installer, ...shapeOf(test.installer)],
+      "joined: named as the network, with autoconnect; the Wi-Fi profiles asked their names, never the VPN, and those named so their shape; Nova's earlier one deleted")
     same(profilesNow().map(row => row[0]), ["2222bbbb-0000-4000-8000-000000000002", "3333cccc-0000-4000-8000-000000000003", test.installer, "U"], "the installer's profile, the VPN and the other network's stay")
     same(profilesNow()[3], ["U", "802-11-wireless", "eduroam", "eduroam", "wpa-eap", "peap", "mschapv2", "8", "", "yes", "uni.it", "yes"], "and the join's is the network's, checked")
     same([panel.failure, field("Passphrase"), offer()], [null, null, null], "and no failure, and the prompt put away")
@@ -639,9 +643,9 @@ ShellRoot {
   }
 
   // Another join under way, a panel's on another screen (holding the
-  // script's lock as one does): the row says so, and nothing is asked of
-  // NetworkManager.
-  Process { id: holder; command: ["flock", test.panel.joiner, "sleep", "3"] }
+  // user's join lock, in their runtime dir, as one does): the row says so,
+  // and nothing is asked of NetworkManager.
+  Process { id: holder; command: ["flock", Quickshell.env("XDG_RUNTIME_DIR") + "/nova-join-enterprise.lock", "sleep", "3"] }
 
   function busyJoin() {
     holder.running = true

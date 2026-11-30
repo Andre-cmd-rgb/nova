@@ -9,10 +9,11 @@
 # sign-in timeout, CA certificate, system CAs, domain, autoconnect, and
 # (optional) any other settings as <property>=<value> pairs split by ";".
 # `connection add`, `modify` and `delete` change them as nmcli would, and
-# `connection show` lists them (-t -f UUID,TYPE,NAME) or gives one's fields
-# (-t name:value lines, or -g values), leaving out those of a setting the
-# profile has none of, and escaping : and \ unless -e no; one unknown ends
-# in 10, as nmcli does. $HOME/nmcli-show-extra, where there is one, is
+# `connection show` lists them (-t -f, of UUID, TYPE and NAME) or gives
+# one's fields (-t name:value lines, or -g values), leaving out those of a
+# setting the profile has none of, and escaping : and \ unless -e no; one
+# unknown ends in 10, as nmcli does. <NL> in a profile's text is a line
+# break, which nmcli writes as it is, -e no or not. $HOME/nmcli-show-extra, where there is one, is
 # added to a profile's fields (-f), as lines that are no field. `add` and `modify` end with the code in
 # $HOME/nmcli-add-exit and $HOME/nmcli-modify-exit (modify waits
 # $HOME/nmcli-modify-sleep seconds first), changing nothing unless it is 0.
@@ -58,7 +59,7 @@ strip() {
 escaped() {
   local text=$1
   if [[ $escape == yes ]]; then text=${text//\\/\\\\}; text=${text//:/\\:}; fi
-  printf '%s' "$text"
+  printf '%s' "${text//<NL>/$'\n'}"
 }
 code() { cat "$HOME/$1" 2>/dev/null || echo 0; }
 columns=(uuid type connection.id 802-11-wireless.ssid 802-11-wireless-security.key-mgmt 802-1x.eap 802-1x.phase2-auth
@@ -96,7 +97,8 @@ put() {
     [[ ${row%%$'\t'*} == "${p[uuid]}" ]] || out+=$row$'\n'
   done <"$profiles"
   if [[ ${1:-} != --delete ]]; then
-    for c in "${columns[@]}"; do cell+=("${p[$c]:-}"); done
+    # A line break given (a name's) is kept as <NL>, a line being a profile.
+    for c in "${columns[@]}"; do v=${p[$c]:-}; cell+=("${v//$'\n'/<NL>}"); done
     [[ -z ${p[_others]:-} ]] || cell+=("${p[_others]}")
     out+=$(IFS=$'\t'; printf '%s' "${cell[*]}")$'\n'
   fi
@@ -174,9 +176,19 @@ case "${1:-} ${2:-}" in
       done
       ((values)) || [[ ! -e $HOME/nmcli-show-extra ]] || cat "$HOME/nmcli-show-extra"
     else
+      IFS=, read -r -a asked <<<"${fields:-UUID,TYPE,NAME}"
       while IFS= read -r row; do
         split "$row"
-        [[ -z ${cell[0]} ]] || printf '%s:%s:%s\n' "${cell[0]}" "${cell[1]:-}" "$(escaped "${cell[2]:-}")"
+        [[ -n ${cell[0]} ]] || continue
+        out=()
+        for f in "${asked[@]}"; do
+          case $f in
+            UUID) out+=("${cell[0]}") ;;
+            TYPE) out+=("${cell[1]:-}") ;;
+            NAME) out+=("$(escaped "${cell[2]:-}")") ;;
+          esac
+        done
+        (IFS=:; printf '%s\n' "${out[*]}")
       done <"$profiles"
     fi
     ;;

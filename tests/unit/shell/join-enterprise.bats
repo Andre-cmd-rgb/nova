@@ -18,8 +18,10 @@ load ../test_helper
 
 join=$REPO_ROOT/src/shell/plugins/panels/network/bin/join-enterprise
 uuid=0b6d2a54-5c1e-4d7e-9a3f-2f1c8e4b7a10
-listed='nmcli -e no -t -f UUID,TYPE,NAME connection show'
-shape='nmcli -e no -t -f connection.id,802-11-wireless.ssid,802-11-wireless-security.key-mgmt,802-1x.eap,802-1x.phase2-auth,802-1x.auth-timeout,802-1x.system-ca-certs,802-1x.domain-suffix-match,802-1x.ca-cert,802-1x.ca-path,802-1x.domain-match,802-1x.altsubject-matches,802-1x.subject-match,802-1x.anonymous-identity,802-1x.phase2-ca-cert,802-1x.phase2-ca-path,802-1x.phase2-domain-suffix-match,802-1x.phase2-domain-match,802-1x.phase2-subject-match,802-1x.phase2-altsubject-matches connection show uuid'
+listed='nmcli -t -f UUID,TYPE connection show'
+name_read='nmcli -e no -g connection.id connection show uuid'
+shape='nmcli -e no -t -f 802-11-wireless-security.key-mgmt,802-1x.eap,802-1x.phase2-auth,802-1x.auth-timeout,802-1x.system-ca-certs,802-1x.domain-suffix-match,802-1x.ca-cert,802-1x.ca-path,802-1x.domain-match,802-1x.altsubject-matches,802-1x.subject-match,802-1x.anonymous-identity,802-1x.phase2-ca-cert,802-1x.phase2-ca-path,802-1x.phase2-domain-suffix-match,802-1x.phase2-domain-match,802-1x.phase2-subject-match,802-1x.phase2-altsubject-matches connection show uuid'
+lock=nova-join-enterprise.lock
 cursor_read='journalctl -q -n 1 --show-cursor -o cat'
 lines_read='journalctl -q -o cat --after-cursor s=stub;i=1 _SYSTEMD_UNIT=wpa_supplicant.service _UID=0'
 up='nmcli --wait 90 connection up uuid U ifname wlp9s0'
@@ -87,22 +89,22 @@ none_left() { [ -z "$(left)" ]; }
 kept() { grep "^$uuid" "$HOME/nmcli-profiles" | cut -f3-; }
 
 # The prompt's history, wherever nmcli would have written it, what is left
-# in the runtime dir, and what is left running of a join (its watcher, its
-# nap, nmcli's attempt): nothing, all three.
+# in the runtime dir but the lock, and what is left running of a join (its
+# watcher, nmcli's attempt): nothing, all three.
 no_trace() {
   [ ! -e "$XDG_CACHE_HOME/nmcli-history" ]
   [ ! -e "$HOME/.cache/nmcli-history" ]
-  [ -z "$(ls -A "$XDG_RUNTIME_DIR")" ]
+  [ -z "$(ls -A "$XDG_RUNTIME_DIR" | grep -vx "$lock")" ]
   [ -z "$(strays)" ]
 }
 
 # The processes of this test's joins still running, by the home they were
-# given: a watcher, its nap, an attempt.
+# given: a watcher, an attempt, a sleep of any.
 strays() {
   local proc
   for proc in /proc/[0-9]*; do
     tr '\0' '\n' <"$proc/environ" 2>/dev/null | grep -qx "HOME=$HOME" || continue
-    tr '\0' ' ' <"$proc/cmdline" 2>/dev/null | grep -E '^sleep 86400 |watching|connection up' || true
+    tr '\0' ' ' <"$proc/cmdline" 2>/dev/null | grep -E '^sleep |watching|connection up' || true
   done
 }
 
@@ -344,8 +346,11 @@ nmcli connection delete uuid U" ]
   run checked secret
   [ "$status" -eq 0 ]
   [ "$(calls | grep 'connection delete')" = "nmcli connection delete uuid 1111aaaa-0000-4000-8000-000000000001" ]
-  # Only those named as the network are asked for their shape.
-  fails grep -q "show uuid 2222\|show uuid 3333\|show uuid 4444\|show uuid 8888" "$HOME/stub-calls"
+  # Only the Wi-Fi profiles are asked their names, and only those named as
+  # the network their shape.
+  fails grep -q "uuid 3333\|uuid 4444" "$HOME/stub-calls"
+  fails grep -q "$shape 2222\|$shape 8888" "$HOME/stub-calls"
+  grep -qx "$name_read 2222bbbb-0000-4000-8000-000000000002" "$HOME/stub-calls"
   [ "$(left | cut -f1 | sort | tr '\n' ' ')" = "2222bbbb-0000-4000-8000-000000000002 3333cccc-0000-4000-8000-000000000003 4444dddd-0000-4000-8000-000000000004 5555eeee-0000-4000-8000-000000000005 6666ffff-0000-4000-8000-000000000006 7777aaaa-0000-4000-8000-000000000007 8888bbbb-0000-4000-8000-000000000008 U " ]
 }
 
@@ -420,6 +425,29 @@ nmcli connection delete uuid U" ]
   eventually no_trace
 }
 
+@test "killed outright with hangups ignored (nohup, some launchers), the watcher still hears it gone at once: it goes by no signal" {
+  echo 30 >"$HOME/nmcli-up-sleep"
+  (trap '' HUP && exec "$join" eduroam ana@uni.it wlp9s0 check uni.it <<<"$(hex secret)" 3>&-) &
+  pid=$!
+  eventually test -s "$HOME/nmcli-up-pid"
+  grep -q '^SigIgn:.*[13579bdf]$' "/proc/$pid/status"
+  kill -KILL "$pid"
+  wait "$pid" || true
+  eventually none_left
+  eventually no_trace
+}
+
+@test "a network's name with a line break in it, which nmcli writes as it is: its leftovers reaped, and Nova's earlier profile replaced" {
+  novas 1111aaaa-0000-4000-8000-000000000001 'edu<NL>roam (joining)' 'edu<NL>roam'
+  novas 2222bbbb-0000-4000-8000-000000000002 'edu<NL>roam' 'edu<NL>roam'
+  novas 3333cccc-0000-4000-8000-000000000003 'edu' 'edu'
+  run joining secret $'edu\nroam' ana@uni.it wlp9s0 check uni.it
+  [ "$status" -eq 0 ]
+  [ "$(calls | grep 'connection delete')" = "nmcli connection delete uuid 1111aaaa-0000-4000-8000-000000000001
+nmcli connection delete uuid 2222bbbb-0000-4000-8000-000000000002" ]
+  [ "$(left | cut -f1 | tr '\n' ' ')" = "3333cccc-0000-4000-8000-000000000003 U " ]
+}
+
 @test "the leftovers of a join killed with its watcher go at the next join: Nova's profiles still joining, any network's; no one else's" {
   novas 1111aaaa-0000-4000-8000-000000000001 'eduroam (joining)' eduroam
   novas 2222bbbb-0000-4000-8000-000000000002 'corp (joining)' corp
@@ -428,23 +456,22 @@ nmcli connection delete uuid U" ]
   novas 5555eeee-0000-4000-8000-000000000005 'corp: (joining)' 'corp:'
   echo 4 >"$HOME/nmcli-up-exit"
   run checked secret
-  [ "$(calls | sed -n 2,6p)" = "$shape 1111aaaa-0000-4000-8000-000000000001
-nmcli connection delete uuid 1111aaaa-0000-4000-8000-000000000001
-$shape 2222bbbb-0000-4000-8000-000000000002
+  # Before the join's own profile is made.
+  [ "$(calls | sed -n '/connection add/,$d; /connection delete/p')" = "nmcli connection delete uuid 1111aaaa-0000-4000-8000-000000000001
 nmcli connection delete uuid 2222bbbb-0000-4000-8000-000000000002
-$shape 3333cccc-0000-4000-8000-000000000003" ]
+nmcli connection delete uuid 5555eeee-0000-4000-8000-000000000005" ]
   [ "$(left | cut -f1 | tr '\n' ' ')" = "3333cccc-0000-4000-8000-000000000003 4444dddd-0000-4000-8000-000000000004 " ]
   eventually no_trace
 }
 
 @test "one join at a time: one that finds another under way ends in 12, having done nothing, and leaves the other be" {
-  # Held as a join holds it: this script's own file.
-  exec {held}<"$join"
+  # Held as a join holds it: the user's own lock, in their runtime dir.
+  exec {held}>>"$XDG_RUNTIME_DIR/$lock"
   flock "$held"
   run checked secret
   [ "$status" -eq 12 ]
   [ ! -e "$HOME/stub-calls" ]
-  exec {held}<&-
+  exec {held}>&-
   # Another screen's panel joining while the first join waits for
   # NetworkManager: the first's profile is no leftover to it.
   echo 2 >"$HOME/nmcli-up-sleep"
@@ -458,6 +485,27 @@ $shape 3333cccc-0000-4000-8000-000000000003" ]
   [ "$status" -eq 0 ]
   [ "$(left)" = "$(printf 'U\teduroam')" ]
   eventually no_trace
+}
+
+@test "the lock is the user's alone: the script's own file, which anyone can read and hold, is none" {
+  exec {held}<"$join"
+  flock "$held"
+  run checked secret
+  exec {held}<&-
+  [ "$status" -eq 0 ]
+}
+
+@test "with no runtime dir of the user's own (unset, a link, or one others can write to), nothing is done" {
+  run env -u XDG_RUNTIME_DIR bash -c "printf '0x61\n' | '$join' eduroam ana@uni.it wlp9s0 check uni.it"
+  [ "$status" -eq 1 ]
+  ln -s "$XDG_RUNTIME_DIR" "$SCRATCH/link"
+  run env XDG_RUNTIME_DIR="$SCRATCH/link" bash -c "printf '0x61\n' | '$join' eduroam ana@uni.it wlp9s0 check uni.it"
+  [ "$status" -eq 1 ]
+  chmod 777 "$XDG_RUNTIME_DIR"
+  run checked secret
+  chmod 700 "$XDG_RUNTIME_DIR"
+  [ "$status" -eq 1 ]
+  [ ! -e "$HOME/stub-calls" ]
 }
 
 @test "a network whose name ends in a colon has Nova's earlier profile replaced too, and its leftovers reaped: nmcli's lines are read as they are" {
@@ -498,6 +546,8 @@ $shape 3333cccc-0000-4000-8000-000000000003" ]
   watcher=$(watcher_of "$pid")
   [ -n "$watcher" ]
   kill -TERM $watcher
+  sleep 0.2
+  kill -0 "$watcher"
   status=0
   wait "$pid" || status=$?
   [ "$status" -eq 0 ]
@@ -514,7 +564,7 @@ $shape 3333cccc-0000-4000-8000-000000000003" ]
   [ "$status" -eq 2 ]
   run bash -c "printf '0x61\n' | '$join' eduroam ana@uni.it wlp9s0 maybe"
   [ "$status" -eq 2 ]
-  run bash -c "printf '0x61\n' | '$join' eduroam ana@uni.it '' check"
+  run bash -c "printf '0x61\n' | '$join' eduroam ana@uni.it '' check uni.it"
   [ "$status" -eq 2 ]
   [ ! -e "$HOME/stub-calls" ]
 }
