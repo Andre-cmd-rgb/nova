@@ -819,6 +819,18 @@ STUB
   chmod +x "$SCRATCH/bin/pacman"
 }
 
+# Until the file has the line, ten seconds at most: a signal sent at a fixed
+# time would find pacman ready for it only on a machine with nothing else
+# to do.
+until_line() { # file line
+  local _
+  for _ in $(seq 200); do
+    grep -qxF -- "$2" "$1" 2> /dev/null && return 0
+    sleep 0.05
+  done
+  return 1
+}
+
 # The update in a process group of its own, as a terminal's foreground job:
 # its Ctrl+C and hangup go to that group. Its output into $SCRATCH/out.
 update_in_terminal() {
@@ -843,7 +855,7 @@ update_in_terminal() {
   prepare_update
   pacman_in_session
   update_in_terminal
-  sleep 0.4
+  until_line "$NOVA_ROOT/var/log/nova-update.log" 'upgrading bash...'
   kill -HUP -- "-$update"
   wait "$update" || { cat "$SCRATCH/out"; false; }
   fails grep -q 'pacman: got' "$SCRATCH/calls"
@@ -856,7 +868,7 @@ update_in_terminal() {
   installed_old
   pacman_in_session
   update_in_terminal
-  sleep 0.4
+  until_line "$NOVA_ROOT/var/log/nova-update.log" 'upgrading bash...'
   kill -INT -- "-$update"
   local status=0
   wait "$update" || status=$?
@@ -873,7 +885,7 @@ update_in_terminal() {
   pacman_in_session
   in_users_services
   update_in_terminal
-  sleep 0.5
+  until_line "$NOVA_ROOT/var/log/nova-update.log" 'upgrading bash...'
   kill -INT -- "-$update"
   local status=0
   wait "$update" || status=$?
@@ -1381,10 +1393,10 @@ STUB
   grep -qx '# lists: v1.1.0 2026/10/19 https://example.org/repo' "$REPOFILE.nova-began"
   pacman_puts_bash 0
   # pacman reading the lists until Ctrl+C, which ends it as pacman ends then.
-  sed -i '1a [[ $1 != -Syy ]] || { trap "exit 130" INT; for _ in $(seq 50); do sleep 0.1; done; exit 0; }' "$SCRATCH/bin/pacman"
+  sed -i '1a [[ $1 != -Syy ]] || { trap "exit 130" INT; echo reading >"$SCRATCH/reading"; for _ in $(seq 50); do sleep 0.1; done; exit 0; }' "$SCRATCH/bin/pacman"
   rm "$SCRATCH/calls"
   update_in_terminal
-  sleep 0.5
+  until_line "$SCRATCH/reading" reading
   kill -INT -- "-$update"
   local status=0
   wait "$update" || status=$?
