@@ -1143,7 +1143,11 @@ mod tests {
         assert!(mounted.lock().unwrap().is_empty());
         switch(&ctx, true);
         wait_until("the stick", || *mounted.lock().unwrap() == ["sdb1"]);
-        assert!(ctx.runtime.join("automount-swept").exists());
+        // Kept once every mount of the sweep has answered: after udisks
+        // mounted the stick, not with it.
+        wait_until("the sweep kept", || {
+            ctx.runtime.join("automount-swept").exists()
+        });
 
         // Unmounted on purpose, it stays so across a lock and an unlock.
         unmount(&udisks, "sdb1");
