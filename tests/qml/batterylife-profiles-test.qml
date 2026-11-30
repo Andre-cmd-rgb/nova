@@ -11,7 +11,10 @@ import qs.Commons
 // Service.qml: none read while no panel of theirs is open, then once for both
 // as one opens, on battery; a mode chosen on either shows on both at once, is
 // set once, and read once after. Then the live draw, held by the entries that
-// have it on and shown by them alone.
+// have it on and shown by them alone. A read of the modes starts only as
+// something holds them, or asks while one does, there and then; a read
+// asked during one is asked a turn after it ends: "none" is checked against
+// the holds, "once" a turn after the reads are over.
 // The service runs its helper beside its own file, so the test copies both
 // files into the scratch home, next to a stub that only notes its calls.
 ShellRoot {
@@ -85,6 +88,17 @@ ShellRoot {
     }
   }
 
+  // Nothing reads or sets the modes, nor is about to.
+  function quiet() {
+    return !PowerModes.reader.running && !PowerModes.askedAgain && !PowerModes.setter.running && PowerModes.wanted === ""
+  }
+
+  // <then> a turn after <ready> holds and the modes are quiet: after a read
+  // asked as the last one ended, which starts a turn on.
+  function whenQuiet(ready, what, then) {
+    when(() => ready() && quiet(), what, () => Qt.callLater(then))
+  }
+
   // The power profile calls, a line each.
   function calls() {
     callsFile.reload()
@@ -133,17 +147,10 @@ ShellRoot {
       return finish()
     }
     service = madeService.createObject(stage)
-    alone.start()
-  }
-
-  // Given time, a read with nothing holding the service would have come.
-  Timer {
-    id: alone
-    interval: 500
-    onTriggered: {
-      test.check("held by none, no read", test.calls(), [])
-      test.addCopies()
-    }
+    Qt.callLater(() => {
+      check("held by none, no read", [PowerModes.holds, PowerModes.reader.running, calls()], [0, false, []])
+      addCopies()
+    })
   }
 
   function addCopies() {
@@ -153,17 +160,10 @@ ShellRoot {
       return finish()
     }
     copies = [made.createObject(stage, { bar: fakeBar }), made.createObject(stage, { bar: fakeBar })]
-    closed.start()
-  }
-
-  // Given time, a read for the entries on the bar would have come.
-  Timer {
-    id: closed
-    interval: 500
-    onTriggered: {
-      test.check("on the bar, no panel open: no read", test.calls(), [])
+    Qt.callLater(() => {
+      check("on the bar, no panel open: no read", [PowerModes.holds, PowerModes.reader.running, calls()], [0, false, []])
       writer.running = true
-    }
+    })
   }
 
   // On battery by the power policy's word, which the modes are for.
@@ -175,20 +175,7 @@ ShellRoot {
 
   function openOne() {
     copies[0].opened = true
-    when(() => copies.every(copy => copy.activeProfile === "balanced"), "both copies show the modes", read)
-  }
-
-  function read() {
-    settle.start()
-  }
-
-  // Given time, a second read would have come by now.
-  Timer {
-    id: settle
-    interval: 500
-    // A read of the calls can be a moment behind the file: it is asked
-    // until it has the one call.
-    onTriggered: test.when(() => test.calls().length > 0, "the read is noted", test.readOnce)
+    whenQuiet(() => copies.every(copy => copy.activeProfile === "balanced") && calls().length > 0, "both copies show the modes", readOnce)
   }
 
   function readOnce() {
@@ -197,7 +184,7 @@ ShellRoot {
       [["power-saver", "balanced", "performance"], ["power-saver", "balanced", "performance"]])
     copies[1].setProfile("performance")
     check("a mode chosen on one shows on both at once", copies.map(copy => copy.activeProfile), ["performance", "performance"])
-    when(() => calls().length === 3, "a mode chosen is set, and read after", chosen)
+    whenQuiet(() => calls().length >= 3, "a mode chosen is set, and read after", chosen)
   }
 
   function chosen() {

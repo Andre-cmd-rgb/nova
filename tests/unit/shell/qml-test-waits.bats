@@ -28,9 +28,6 @@ qml=$REPO_ROOT/tests/qml
 
 waits=(
   # Waits written in the Timer.
-  "batterylife-profiles-test.qml 500"
-  "batterylife-profiles-test.qml 500"
-  "batterylife-profiles-test.qml 500"
   "clipboard-history-test.qml 1500"
   "dnd-schedule-test.qml 700"
   "keyboard-layout-seat-test.qml 200"
