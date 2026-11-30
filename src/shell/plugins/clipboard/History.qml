@@ -20,22 +20,26 @@ Item {
   signal updated()
 
   // What this history wrote to its file and has not read back yet, oldest
-  // first, and the last of it. Each change to the file comes back to the
-  // FileView, which reads it again: a text of its own is not parsed a second
-  // time (300 entries, and the picker's rows rebuilt, at every copy). Copies
-  // close together write the file more than once, and a read may come back
-  // between two writes, or once more after the last: the earlier text is
-  // not taken for a change from elsewhere (it would put the history back a
-  // copy or two, and the next save would lose them), nor the last read
-  // twice. Both are forgotten when a read finds something else. Compact, as
-  // nothing reads the file by eye: jq reads it for the paste helpers.
+  // first, and the text it holds now: the last it wrote, or read from
+  // elsewhere (null until the first). Each change to the file comes back to
+  // the FileView, which reads it again: a text of its own is not parsed a
+  // second time (300 entries, and the picker's rows rebuilt, at every copy).
+  // Copies close together write the file more than once, and a read may
+  // come back between two writes, or once more after the last: the earlier
+  // text is not taken for a change from elsewhere (it would put the history
+  // back a copy or two, and the next save would lose them). Nor is any text
+  // read twice in a row: a file moved into place by another writer (as
+  // `mv` and every atomic write do) says it changed more than once, and the
+  // reads after the first find the same text. The unread ones are forgotten
+  // when a read finds something else. Compact, as nothing reads the file by
+  // eye: jq reads it for the paste helpers.
   property var unread: []
-  property string written: ""
+  property var held: null
 
   function save() {
-    written = JSON.stringify(entries.slice(0, limit)) + "\n"
-    unread = unread.slice(-7).concat([written])
-    file.setText(written)
+    held = JSON.stringify(entries.slice(0, limit)) + "\n"
+    unread = unread.slice(-7).concat([held])
+    file.setText(held)
     pruneSoon.restart()
   }
 
@@ -75,15 +79,15 @@ Item {
       const at = history.unread.indexOf(text)
       if (at >= 0) {
         history.unread = history.unread.slice(at + 1)
-      } else if (history.written === "" || text !== history.written) {
+      } else if (text !== history.held) {
         history.unread = []
-        history.written = ""
+        history.held = text
         history.read(text)
       }
     }
     onLoadFailed: {
       history.unread = []
-      history.written = ""
+      history.held = null
       history.read("[]")
     }
     onFileChanged: reload()
