@@ -1103,6 +1103,7 @@ put_aside_cut_short() { # folder...
 }
 
 KEYRINGS=(archlinux-keyring nova-keyring)
+is_keyring() { [[ " ${KEYRINGS[*]} " == *" $1 "* ]]; }
 
 # The package lists the release pins, read: with what pacman -Syy is given
 # to put in too. The lists a try reads are the release's (the record says
@@ -1121,6 +1122,38 @@ read_release_lists() { # pacman arguments after -Syy
   else
     pacman_failed
   fi
+}
+
+# The keyrings, at the release's version, before anything else: pacman
+# checks its packages with them. A keyring pacman was putting in when it
+# stopped (its folder cut short, or put aside by a try that stopped then)
+# goes in again whole over the files it had unpacked, as any package cut
+# short, with the lists read first, alone, to say which: its folder out of
+# the way, which libalpm refuses, and with its --overwrite. Then the record
+# has no more of it to put in.
+update_keyrings() { # the folders cut short
+  local folder name
+  local -a folders=() names=() overwrite=() kept=()
+  for folder in "$@"; do
+    ! is_keyring "${folder%-*-*}" || folders+=("$folder")
+  done
+  for name in $(record_value cut); do
+    if is_keyring "$name"; then names+=("$name"); else kept+=("$name"); fi
+  done
+  for folder in "${folders[@]}"; do names+=("${folder%-*-*}"); done
+  if (( ! ${#names[@]} )); then
+    read_release_lists --needed --noconfirm "${KEYRINGS[@]}"
+    return 0
+  fi
+  read_release_lists --noconfirm
+  put_aside_cut_short "${folders[@]}"
+  sync_listed=$(LC_ALL=C pacman -Sl 2> /dev/null || true)
+  mapfile -t names < <(cut_in_lists "${names[@]}")
+  fetch_cut_short "${names[@]}"
+  (( ! ${#names[@]} )) || mapfile -t overwrite < <(cut_short_overwrite "${names[@]}")
+  transaction "${env_skip[@]}" pacman -S --needed --noconfirm "${overwrite[@]}" -- "${KEYRINGS[@]}" || pacman_failed
+  (( ! stopping )) || pacman_failed
+  record_set cut "${kept[*]}"
 }
 
 # Of the packages cut short (put_aside_cut_short, the record's), those
@@ -1551,7 +1584,6 @@ main() {
   (( ! retrying )) || mapfile -t cut < <(cut_short)
   say "Pointing pacman at Arch snapshot $arch_date and $tag"
   write_config
-  (( ! retrying )) || put_aside_cut_short "${cut[@]}"
 
   local -a pacman_args=(-Su)
   (( ! downgrade )) || pacman_args=(-Suu)
@@ -1562,7 +1594,15 @@ main() {
   (( ! snapshot )) || env_skip=(env SNAP_PAC_SKIP=y)
   say "Updating the keyrings"
   restore_on_exit=0
-  read_release_lists --needed --noconfirm "${KEYRINGS[@]}"
+  update_keyrings "${cut[@]}"
+  # The other packages cut short go out of -Su's way, which would refuse
+  # them, only now: a keyring depends on pacman, which a folder cut short
+  # still stands for, and which, taken out, pacman would put in again with
+  # the keyring, over the files it had unpacked ("exists in filesystem").
+  local folder
+  local -a rest=()
+  for folder in "${cut[@]}"; do is_keyring "${folder%-*-*}" || rest+=("$folder"); done
+  (( ! retrying )) || put_aside_cut_short "${rest[@]}"
   left=() left_files=()
   local -a overwrite=()
   if (( downgrade )); then

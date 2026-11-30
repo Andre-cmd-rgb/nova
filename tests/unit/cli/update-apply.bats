@@ -1846,6 +1846,59 @@ boot_unchecked() {
   fails grep -q '^# cut:' "$REPOFILE.nova-began"
 }
 
+# The power went as pacman unpacked archlinux-keyring, in the keyrings'
+# transaction of a try whose lists were never read whole: the lists alone
+# first, then the keyring again over what it had unpacked, its folder out of
+# the way, which libalpm refuses, and with its --overwrite, without which
+# pacman refuses its files ("exists in filesystem"), every try alike.
+@test "a keyring pacman was unpacking goes in again whole before the rest, the lists read alone first" {
+  prepare_update
+  installed_old
+  pacman_puts_bash 1
+  run run_update
+  [ "$status" -eq 1 ]
+  sed -i '/^# lists:/d' "$REPOFILE.nova-began"
+  mkdir -p "$NOVA_ROOT/var/lib/pacman/local/archlinux-keyring-20261101-1"
+  echo 'archlinux-keyring usr/share/pacman/keyrings/archlinux.gpg' >"$SCRATCH/unpacked"
+  echo 'core archlinux-keyring 20261101-1' >"$SCRATCH/more-lists"
+  put "$NOVA_ROOT/var/cache/pacman/pkg/archlinux-keyring-20261101-1-any.pkg.tar.zst"
+  pacman_puts_bash 0
+  sed -i 's|^  -Sl) |  -Qlpq) [[ $3 == */archlinux-keyring-20261101-1-any.pkg.tar.zst ]] \&\& printf "%s\\n" /usr/ /usr/share/pacman/keyrings/archlinux.gpg ;;\n&|' "$SCRATCH/bin/pacman"
+  rm "$SCRATCH/calls"
+  run run_update
+  [ "$status" -eq 0 ]
+  [ "$(grep -e '^pacman -Syy' -e '^pacman -S ' -e '^pacman -Su' "$SCRATCH/calls")" = "pacman -Syy --noconfirm
+pacman -S --needed --noconfirm --overwrite usr/share/pacman/keyrings/archlinux.gpg -- archlinux-keyring nova-keyring
+pacman -Su --noconfirm -- bash" ]
+  [ ! -e "$NOVA_ROOT/var/lib/pacman/local/archlinux-keyring-20261101-1" ]
+  fails grep -q '^# cut:' "$REPOFILE.nova-began"
+}
+
+# pacman cut short in a try's -Su, and the keyrings depend on it: its
+# folder, cut short, stands for it until -Su puts it in again. Taken out
+# before them, pacman would put it in with the keyring, without --overwrite.
+@test "pacman cut short stays out of the keyrings' way, and goes in again with -Su" {
+  prepare_update
+  installed_old
+  installed archlinux-keyring-20261001-1
+  pacman_puts_bash 1
+  run run_update
+  [ "$status" -eq 1 ]
+  mkdir -p "$NOVA_ROOT/var/lib/pacman/local/pacman-7.1.0-1"
+  echo 'pacman usr/bin/pacman' >"$SCRATCH/unpacked"
+  echo 'archlinux-keyring pacman' >"$SCRATCH/depends"
+  printf '%s\n' 'core archlinux-keyring 20261101-1' 'core pacman 7.1.0-1' >"$SCRATCH/more-lists"
+  put "$NOVA_ROOT/var/cache/pacman/pkg/pacman-7.1.0-1-x86_64.pkg.tar.zst"
+  pacman_puts_bash 0
+  sed -i 's|^  -Sl) |  -Qlpq) [[ $3 == */pacman-7.1.0-1-x86_64.pkg.tar.zst ]] \&\& printf "%s\\n" /usr/ /usr/bin/pacman ;;\n&|' "$SCRATCH/bin/pacman"
+  rm "$SCRATCH/calls"
+  run run_update
+  [ "$status" -eq 0 ]
+  [[ $output != *"could not read the package lists again"* ]]
+  grep -qx 'pacman -Syy --needed --noconfirm archlinux-keyring nova-keyring' "$SCRATCH/calls"
+  grep -qx 'pacman -Su --noconfirm --overwrite usr/bin/pacman -- bash pacman' "$SCRATCH/calls"
+}
+
 # A package cut short whose package is gone from the cache: pacman fetches
 # it as any transaction runs, in a session of its own, and Ctrl+C there
 # stops the update, which stays unfinished, before -Su.
