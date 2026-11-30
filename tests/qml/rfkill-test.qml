@@ -6,9 +6,10 @@ import qs.Commons
 
 // The shell's one rfkill watch (Rfkill): idle until something holds it,
 // the switches as `rfkill event` says them (a stub that prints the lines in
-// $HOME/rfkill-event, then waits), each type's blocked switches, a change
-// and a switch gone, the lines for one that begins to listen late, and the
-// watch stopped once the last hold is let go, not while another holds it.
+// $HOME/rfkill-event as they are written), each type's blocked switches, a
+// change and a switch gone, the lines for one that begins to listen late,
+// the watch stopped once the last hold is let go, not while another holds
+// it, and started again by a hold that comes before the stopped one ended.
 ShellRoot {
   id: test
 
@@ -92,9 +93,24 @@ ShellRoot {
   function stillHeld() {
     check("let go by one of two, the watch runs on", Rfkill.watch.running, true)
     Rfkill.release()
-    when(() => !Rfkill.watch.running, "let go by the last, the watch stops", () => {
-      check("stopped, it knows no switch", Rfkill.switches, {})
-      finish()
+    // In the same turn as the release, after it: the watch is asked to stop
+    // and has not ended yet.
+    Qt.callLater(heldAgain)
+  }
+
+  // Held again before the watch it stopped has ended (the Bluetooth panel
+  // made again as the last one goes): it starts again, and says the
+  // switches anew, the one gone too.
+  function heldAgain() {
+    check("let go by the last, the watch is stopped and still ending", [Rfkill.holds, Rfkill.watch.running], [0, true])
+    Rfkill.hold()
+    when(() => Rfkill.watch.running && Object.keys(Rfkill.switches).length === 3, "held again as it ends, the watch starts again", () => {
+      check("started again, it says the switches", Rfkill.blocked(Rfkill.bluetooth), { "0": true })
+      Rfkill.release()
+      when(() => !Rfkill.watch.running, "let go by the last, the watch stops", () => {
+        check("stopped, it knows no switch", Rfkill.switches, {})
+        finish()
+      })
     })
   }
 }

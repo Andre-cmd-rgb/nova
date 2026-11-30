@@ -67,11 +67,20 @@ QtObject {
     heard(change)
   }
 
+  // Whether the watch was last asked to run. Its running lags behind: one
+  // asked to stop runs until it has ended, and a hold that comes meanwhile
+  // must still ask it to run (Quickshell starts it again once the old one
+  // has ended), or the watch ends with someone holding it.
+  property bool asked: false
+
   // Started and stopped by the holds alone: a watch that ends by itself (no
-  // /dev/rfkill) is not started again until the holds change.
+  // /dev/rfkill) is not started again until the holds change. One running
+  // as asked is not asked again, which would start it once more as it ends.
   function keep() {
-    if (holds > 0 && !watch.running) watch.running = true
-    else if (holds === 0 && watch.running) watch.running = false
+    const want = holds > 0
+    if (want === asked && (!want || watch.running)) return
+    asked = want
+    watch.running = want
   }
 
   property Process watch: Process {
