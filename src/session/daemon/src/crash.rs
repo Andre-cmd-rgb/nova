@@ -902,6 +902,11 @@ mod tests {
         let mut ctx = crate::testing::context(&dir);
         crate::testing::stub(&dir, "nova-notification-send", "exit 0");
         ctx.hypr = Some(dir.join("hypr"));
+        // Processes of the test's own, none: 4242 may well run on the
+        // machine (a package build's, in a pid namespace of its own), and a
+        // window whose process runs on was closed by it, not by a crash.
+        ctx.proc = dir.join("proc");
+        fs::create_dir_all(&ctx.proc).unwrap();
         let events = hyprland(
             &dir,
             r#"[{"address":"0xabc","pid":4242,"class":"sketch","initialClass":"sketch"}]"#,
@@ -920,7 +925,7 @@ mod tests {
             follow(&ctx, &hypr, Crashes::open(source).unwrap(), folders)
         });
         let (mut hyprland, _) = events.accept().unwrap();
-        // The window goes, its process with it (4242 runs nowhere here)...
+        // The window goes, its process with it...
         std::io::Write::write_all(&mut hyprland, b"closewindow>>abc\n").unwrap();
         std::thread::sleep(Duration::from_millis(100));
         assert!(crate::testing::calls(&dir).is_empty());
