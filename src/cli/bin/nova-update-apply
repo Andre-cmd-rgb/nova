@@ -147,9 +147,15 @@ out() { # fd, line
 # The output and the errors into the log from here on, both, or nowhere when
 # it cannot be opened (a read-only /var/log), which never ends the run. Not
 # { exec >>"$LOG" 2>&1; } 2>/dev/null: as the group ends it puts back the fd 2
-# it had, the errors still going to the reader that went away.
+# it had, the errors still going to the reader that went away. In a $( ) or
+# a < <( ), only the errors: its output is what the shell that runs it reads
+# (cut_short_overwrite's --overwrite, say).
 output_to_log() {
   exec 2> /dev/null
+  if (( BASHPID != $$ )); then
+    exec 2>> "$LOG" || true
+    return 0
+  fi
   exec >> "$LOG" 2>&1 || exec > /dev/null 2>&1
 }
 # A hangup (the terminal closed, a logout): the rest goes to the log.

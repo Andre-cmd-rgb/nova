@@ -816,6 +816,18 @@ pacman -Qu" ]
   [[ $output != *"after the hangup"* ]]
 }
 
+# A warning in a $( ) or < <( ) whose stderr's reader is gone: only the
+# errors go to the log there, as the output is what the caller reads (the
+# --overwrite of cut_short_overwrite, the names of cut_in_lists).
+@test "a warning in a subshell that finds its reader gone leaves the subshell's output to its caller" {
+  local script=$REPO_ROOT/src/cli/bin/nova-update-apply log=$SCRATCH/nova-update.log
+  run bash -c 'source "$1"; LOG=$2; x=$(exec 2>&-; out 2 "nova update: a warning"; echo --overwrite); echo "read: $x"' _ "$script" "$log"
+  [ "$status" -eq 0 ]
+  [[ $output == *"read: --overwrite"* ]]
+  grep -qx 'nova update: a warning' "$log"
+  fails grep -q -- '--overwrite' "$log"
+}
+
 # A log that cannot be opened (a read-only /var/log) leaves the output
 # nowhere, and never ends the run at a broken pipe or a hangup.
 @test "a switch to a log that cannot be opened leaves the output nowhere, and the run going" {
