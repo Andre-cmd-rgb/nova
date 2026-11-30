@@ -96,11 +96,22 @@ EOF
   [[ $output == *"https://packages.example.org/v1.0.0-beta.6/nova.db cannot be read back"* ]]
 }
 
+@test "upload: an upload refused once is tried again, and arrives" {
+  sed -i '3i [[ -e $BUCKET.refused ]] || { touch "$BUCKET.refused"; exit 1; }' "$SCRATCH/bin/aws"
+  run upload "$SCRATCH/out/nova.db"
+  [ "$status" -eq 0 ]
+  [[ $output == *"nova.db failed, trying again"* ]]
+  [ "$(cat "$BUCKET/v1.0.0-beta.6/nova.db")" = db ]
+  [ "$(grep -c '^aws ' "$CALLS")" -eq 2 ]
+}
+
 @test "upload: a refused upload, or no token, stops before anything is read back" {
-  printf '#!/bin/bash\nexit 1\n' >"$SCRATCH/bin/aws"
+  printf '#!/bin/bash\necho "aws $*" >>"$CALLS"\nexit 1\n' >"$SCRATCH/bin/aws"
   run upload "$SCRATCH/out/nova.db"
   [ "$status" -ne 0 ]
   [[ $output == *"could not upload nova.db"* ]]
+  [ "$(grep -c '^aws ' "$CALLS")" -eq 3 ]
+  ! grep -q '^curl ' "$CALLS"
   unset AWS_SECRET_ACCESS_KEY
   run upload "$SCRATCH/out/nova.db"
   [ "$status" -ne 0 ]
