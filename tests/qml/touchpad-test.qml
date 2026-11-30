@@ -11,10 +11,47 @@ import qs.Ui
 // on as the fingers lift, unless they rested first, or pushed on at an end.
 // A glide stops at the end it reaches, in a ScrollView too, whose view Qt
 // lets run past it. Over a row that moves across, a swipe across is the
-// row's, and one down the page's.
+// row's, and one down the page's. The last glide is looked at once it has
+// ended, however long the machine takes to draw it.
 ShellRoot {
+  id: test
+
   function check(ok, what) {
     console.log((ok ? "ok   " : "FAIL ") + what)
+  }
+
+  function finish() {
+    console.log("DONE")
+    Qt.quit()
+  }
+
+  // <then> once <ready> holds, looked at every 50 ms; <what> fails after 5 s.
+  function when(ready, what, then) {
+    waiter.ready = ready
+    waiter.what = what
+    waiter.then = then
+    waiter.left = 100
+    waiter.restart()
+  }
+
+  Timer {
+    id: waiter
+    property var ready: null
+    property var then: null
+    property string what: ""
+    property int left: 0
+    interval: 50
+    repeat: true
+    onTriggered: {
+      if (ready()) {
+        stop()
+        then()
+      } else if (--left <= 0) {
+        stop()
+        test.check(false, what)
+        test.finish()
+      }
+    }
   }
 
   Item {
@@ -142,17 +179,10 @@ ShellRoot {
     for (t = 7000; t <= 7080; t += 10) pageScroll.take(0, -3, Qt.ScrollUpdate, t)
     pageScroll.take(0, 0, Qt.ScrollEnd, 7085)
     check(page.flicking && page.contentY < 800, "lifted short of the bottom, the view glides on toward it")
-    settle.start()
-  }
-
-  Timer {
-    id: settle
-    interval: 1500
-    onTriggered: {
+    when(() => !page.flicking && !page.moving, "the glide ends", () => {
       check(page.contentY === 800 && page.furthest === 800,
         "a glide into the bottom stops there, and never runs past it: " + page.contentY + ", at most " + page.furthest)
-      console.log("DONE")
-      Qt.quit()
-    }
+      finish()
+    })
   }
 }
