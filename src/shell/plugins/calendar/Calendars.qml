@@ -327,8 +327,10 @@ Item {
     }
   }
 
-  Process {
-    id: syncer
+  // Kept as a property: tests/qml/calendar-unlock-test.qml reads its
+  // running, true as soon as it is set; syncing follows a moment later, once
+  // the process has started.
+  property Process syncer: Process {
     command: ["nova-calendar-sync", "sync"]
     onExited: {
       statusFile.reload()
@@ -358,8 +360,9 @@ Item {
       if (Networking.connectivity === NetworkConnectivity.Full) calendars.sync()
     }
   }
-  // At login, once the list is read.
-  Timer {
+  // At login, once the list is read. Kept as a property:
+  // tests/qml/calendar-unlock-test.qml sees it fire.
+  property Timer atLogin: Timer {
     interval: 3000
     running: true
     onTriggered: calendars.sync()

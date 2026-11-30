@@ -10,6 +10,9 @@ import "plugins/calendar" as Calendar
 // for, since a sync reads the account's password from the login keyring,
 // still locked then, and the keyring would ask for its password behind the
 // lock. Once the first unlock is done, the sync asked for runs at once.
+// A sync starts as it is asked (its process set running, which reads true
+// at once), so "no sync" is checked as the login's timer has fired and as
+// sync() returns.
 ShellRoot {
   id: test
 
@@ -35,7 +38,7 @@ ShellRoot {
     onExited: {
       test.check(!Commons.BootLock.unlocked, "an autologin session starts before the boot's first unlock")
       test.calendars = made.createObject(test.stage, {})
-      test.later(3600, test.atLogin)
+      test.when(() => !test.calendars.atLogin.running, "the login's sync is asked", test.atLogin)
     }
   }
 
@@ -44,41 +47,59 @@ ShellRoot {
     Calendar.Calendars {}
   }
 
-  Timer {
-    id: wait
-    property var next: null
-    onTriggered: next()
+  // <then> once <ready> holds, looked at every 50 ms; <what> fails after 5 s.
+  function when(ready, what, then) {
+    waiter.ready = ready
+    waiter.what = what
+    waiter.then = then
+    waiter.left = 100
+    waiter.restart()
   }
-  function later(ms, next) {
-    wait.interval = ms
-    wait.next = next
-    wait.restart()
+  Timer {
+    id: waiter
+    property var ready: null
+    property var then: null
+    property string what: ""
+    property int left: 0
+    interval: 50
+    repeat: true
+    onTriggered: {
+      if (ready()) {
+        stop()
+        then()
+      } else if (--left <= 0) {
+        stop()
+        test.check(false, what)
+        test.finish()
+      }
+    }
   }
 
-  // Past the login's sync, 3 s after the start.
+  function finish() {
+    console.log("DONE")
+    Qt.quit()
+  }
+
+  // The login's sync asked, 3 s after the start: kept for the unlock.
   function atLogin() {
     check(calendars.synced, "the account's calendar is read from the list")
-    check(syncs() === 0, "no sync at login while the lock is up")
+    check(syncs() === 0 && !calendars.syncer.running && calendars.syncUnlocked, "no sync at login while the lock is up")
     calendars.sync()
-    later(300, asked)
-  }
-
-  function asked() {
-    check(syncs() === 0 && !calendars.syncing, "nor when one is asked for")
+    check(syncs() === 0 && !calendars.syncer.running, "nor when one is asked for")
     Commons.BootLock.unlocked = true
-    later(500, unlocked)
+    check(calendars.syncer.running, "the first unlock done, the sync asked for runs")
+    when(() => syncs() >= 1 && !calendars.syncer.running, "the sync run on the unlock ends", unlocked)
   }
 
   function unlocked() {
-    check(syncs() === 1, "the first unlock done, the sync asked for runs, once")
+    check(syncs() === 1, "once")
     calendars.sync()
-    later(500, after)
+    when(() => syncs() >= 2 && !calendars.syncer.running, "a sync asked for after the unlock ends", after)
   }
 
   function after() {
     check(syncs() === 2, "and from then on a sync runs when asked for")
-    console.log("DONE")
-    Qt.quit()
+    finish()
   }
 
   // A turn later: Quickshell takes Qt.quit() only once the shell is up.
