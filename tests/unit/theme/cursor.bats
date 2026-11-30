@@ -63,7 +63,8 @@ sources() { # design...
   [ "$(readlink "$THEME/cursors/hand2")" = pointer ]
   [ "$(readlink "$THEME/cursors/size_fdiag")" = nwse-resize ]
   [ "$(readlink "$THEME/cursors/e29285e634086352946a0e7090d73106")" = pointer ]
-  [ -f "$THEME/cursors/default" ] && [ ! -L "$THEME/cursors/default" ]
+  [ -f "$THEME/cursors/default" ]
+  [ ! -L "$THEME/cursors/default" ]
   bsdtar -xOf "$THEME/hyprcursors/pointer.hlc" meta.hl | grep -qx 'define_override = hand2'
   bsdtar -tf "$THEME/hyprcursors/wait.hlc" | grep -qx 'wait-24.svg'
 }

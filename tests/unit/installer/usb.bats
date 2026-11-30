@@ -106,7 +106,8 @@ EOF
 
 @test "console_keymap: this computer's console layout, quoted or not, or nothing" {
   run console_keymap
-  [ "$status" -eq 0 ] && [ -z "$output" ]
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
   mkdir -p "$NOVA_USB_SYSROOT/etc"
   printf 'KEYMAP=es\nXKBLAYOUT=es\n' >"$NOVA_USB_SYSROOT/etc/vconsole.conf"
   [ "$(console_keymap)" = es ]
@@ -292,8 +293,10 @@ wizard_setup() {
   local usb=$NOVA_USB_SYSFS/devices/pci0000:00/0000:00:14.0/usb2/2-1
   mkdir -p "$usb/2-1:1.0/host0/target0:0:0/0:0:0:0" "$NOVA_USB_SYSFS/block/sdx" "$NOVA_USB_SYSFS/block/nvme0n1" \
     "$NOVA_USB_SYSFS/devices/pci0000:00/0000:00:1d.0/nvme/nvme0"
-  echo 480 >"$usb/speed" && echo 0781 >"$usb/idVendor"
-  echo 5000 >"$usb/../speed" && echo 1d6b >"$usb/../idVendor"
+  echo 480 >"$usb/speed"
+  echo 0781 >"$usb/idVendor"
+  echo 5000 >"$usb/../speed"
+  echo 1d6b >"$usb/../idVendor"
   ln -s "$usb/2-1:1.0/host0/target0:0:0/0:0:0:0" "$NOVA_USB_SYSFS/block/sdx/device"
   ln -s "$NOVA_USB_SYSFS/devices/pci0000:00/0000:00:1d.0/nvme/nvme0" "$NOVA_USB_SYSFS/block/nvme0n1/device"
   [ "$(usb_speed /dev/sdx)" = 480 ]

@@ -146,7 +146,8 @@ MEMINFO
   sum=$(awk '/^ *-+$/ { exit } $1 ~ /^-?[0-9.]+$/ && NF > 1 { s += $1 } END { printf "%.0f", s }' <<<"$output")
   total=$(awk 'seen && $1 ~ /^[0-9.]+$/ { printf "%.0f", $1; exit } /^ *-+$/ { seen = 1 }' <<<"$output")
   [ -n "$total" ]
-  [ "$((sum - total))" -ge -1 ] && [ "$((sum - total))" -le 1 ]
+  [ "$((sum - total))" -ge -1 ]
+  [ "$((sum - total))" -le 1 ]
   [ "$total" = "$(((4856400 + 131072 + 512) / 1024))" ]
 }
 
@@ -166,7 +167,8 @@ MEMINFO
   [[ $output == *"    242.6  kernel and drivers, not counted elsewhere"* ]]
   sum=$(awk '/^ *-+$/ { exit } $1 ~ /^-?[0-9.]+$/ && NF > 1 { s += $1 } END { printf "%.0f", s }' <<<"$output")
   total=$(awk 'seen && $1 ~ /^[0-9.]+$/ { printf "%.0f", $1; exit } /^ *-+$/ { seen = 1 }' <<<"$output")
-  [ "$((sum - total))" -ge -1 ] && [ "$((sum - total))" -le 1 ]
+  [ "$((sum - total))" -ge -1 ]
+  [ "$((sum - total))" -le 1 ]
   # None, or under a MiB: no line.
   run "$SCRATCH/bin/nova-doctor-memory"
   [[ $output != *zram* ]]

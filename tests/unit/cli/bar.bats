@@ -152,7 +152,7 @@ JSON
   grep -qF nova.airdrop "$HOME/.config/nova/shell.json"
   nova-bar transparent true
   [ "$(settings '[.bar.layout.left, .bar.layout.right, .plugins, .disabledPlugins, .bar.transparent]')" = '[[],[{"id":"nova.tray"}],[{"id":"nova.screentime"}],["nova.weather"],true]' ]
-  ! grep -qF nova.airdrop "$HOME/.config/nova/shell.json"
+  fails grep -qF nova.airdrop "$HOME/.config/nova/shell.json"
 
   # The list of plugins switched off goes with its last name.
   echo '{"version":1,"disabledPlugins":["nova.airdrop"]}' >"$HOME/.config/nova/shell.json"

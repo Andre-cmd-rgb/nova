@@ -33,7 +33,8 @@ words() { tr -s ' \t' '\n' | sed '/^$/d' | sort; }
     ids+=("$(sed -n 's/^IPU_IDS="\(.*\)"$/\1/p' "$file" | words)")
     packages+=("$(sed -n 's/^CAMERA_IPU=(\(.*\))$/\1/p' "$file" | words)")
   done
-  [ -n "${ids[0]}" ] && [ -n "${packages[0]}" ]
+  [ -n "${ids[0]}" ]
+  [ -n "${packages[0]}" ]
   [ "${ids[0]}" = "${ids[1]}" ]
   [ "${packages[0]}" = "${packages[1]}" ]
   # And nova doctor names no camera package but through its list.

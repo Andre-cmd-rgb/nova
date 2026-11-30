@@ -41,8 +41,10 @@ said() { sed -n "s/^$1 = \"\\(.*\\)\"$/\\1/p" "$2"; }
   [ "$status" -eq 0 ]
   [[ $output == *"wrote palettes for 2 wallpapers"* ]]
   # Another photo: no mode asked, as Nova picks it.
-  [ -f "$WALLS/aurora.colors.toml" ] && [ -z "$(said asked "$WALLS/aurora.colors.toml")" ]
-  [ ! -e "$WALLS/aurora.dark.colors.toml" ] && [ ! -e "$WALLS/aurora.light.colors.toml" ]
+  [ -f "$WALLS/aurora.colors.toml" ]
+  [ -z "$(said asked "$WALLS/aurora.colors.toml")" ]
+  [ ! -e "$WALLS/aurora.dark.colors.toml" ]
+  [ ! -e "$WALLS/aurora.light.colors.toml" ]
   # The opening one: each mode asked for, whichever Nova would pick.
   [ "$(said asked "$WALLS/coast.dark.colors.toml")" = dark ]
   [ "$(said asked "$WALLS/coast.light.colors.toml")" = light ]
@@ -60,11 +62,15 @@ said() { sed -n "s/^$1 = \"\\(.*\\)\"$/\\1/p" "$2"; }
   touch "$WALLS/broken.jpg"
   run palettes --default coast
   [ "$status" -ne 0 ]
-  [ -e "$WALLS/aurora.dark.colors.toml" ] && [ -e "$WALLS/aurora.light.colors.toml" ] && [ -e "$WALLS/coast.colors.toml" ]
+  [ -e "$WALLS/aurora.dark.colors.toml" ]
+  [ -e "$WALLS/aurora.light.colors.toml" ]
+  [ -e "$WALLS/coast.colors.toml" ]
   rm "$WALLS/broken.jpg"
   run palettes --default coast
   [ "$status" -eq 0 ]
-  [ ! -e "$WALLS/aurora.dark.colors.toml" ] && [ ! -e "$WALLS/aurora.light.colors.toml" ] && [ ! -e "$WALLS/coast.colors.toml" ]
+  [ ! -e "$WALLS/aurora.dark.colors.toml" ]
+  [ ! -e "$WALLS/aurora.light.colors.toml" ]
+  [ ! -e "$WALLS/coast.colors.toml" ]
   [ -f "$WALLS/aurora.colors.toml" ] && [ -f "$WALLS/coast.dark.colors.toml" ] && [ -f "$WALLS/coast.light.colors.toml" ]
 }
 
@@ -105,13 +111,18 @@ background = "#000000"
   # A home and runtime folder of its own (the runtime folder the user's
   # alone, as nova-theme wants it), gone once the run is done.
   home=$(said home "$palette") runtime=$(said runtime "$palette")
-  [ -n "$home" ] && [ "$home" != "$caller/home" ] && [ ! -e "$home" ]
-  [ -n "$runtime" ] && [ "$runtime" != "$caller/run" ] && [ ! -e "$runtime" ]
+  [ -n "$home" ]
+  [ "$home" != "$caller/home" ]
+  [ ! -e "$home" ]
+  [ -n "$runtime" ]
+  [ "$runtime" != "$caller/run" ]
+  [ ! -e "$runtime" ]
   [ "$(said runtime-mode "$palette")" = 700 ]
   [[ $(said config "$palette") == "$home"/* ]]
   # Nothing of the caller's session: no bus, no display, nothing written in
   # its runtime folder.
-  [ -z "$(said bus "$palette")" ] && [ -z "$(said display "$palette")" ]
+  [ -z "$(said bus "$palette")" ]
+  [ -z "$(said display "$palette")" ]
   [ -z "$(ls -A "$caller/run")" ]
 }
 

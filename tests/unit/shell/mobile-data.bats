@@ -428,7 +428,8 @@ esac'
   modem "modem.generic.state                              : registered" \
     "modem.generic.sim                                : /org/freedesktop/ModemManager1/SIM/0"
   NOVA_MOBILE_NOW=20055 info state >/dev/null
-  [ ! -e "$state/trying" ] && [ ! -e "$state/stopped" ]
+  [ ! -e "$state/trying" ]
+  [ ! -e "$state/stopped" ]
   [ "$(cat "$SCRATCH/wwan")" = unblocked ]
 }
 
@@ -570,7 +571,7 @@ esac'
   exec 9>"$state/.setup.lock"
   flock 9
   "$helper" info >/dev/null
-  ! grep -q "connection add" "$CALLS"
+  fails grep -q "connection add" "$CALLS"
   [ ! -e "$state/sim" ]
   exec 9>&-
   "$helper" info >/dev/null
@@ -591,9 +592,9 @@ esac'
   # The SIM the profile was made for, before this was kept: taken as set up.
   "$helper" info >/dev/null
   [ -s "$state/sim" ]
-  ! grep -q "gsm.apn" "$CALLS"
+  fails grep -q "gsm.apn" "$CALLS"
   "$helper" info >/dev/null
-  ! grep -q "gsm.apn" "$CALLS"
+  fails grep -q "gsm.apn" "$CALLS"
   # Another SIM: its APN looked up, once.
   sim_card 2
   "$helper" info >/dev/null
@@ -770,7 +771,8 @@ esac'
   echo internet.it >"$SCRATCH/apn"
   echo 4 >"$SCRATCH/up-status"
   echo ON_TIMEOUT=1 >"$SCRATCH/config.tmp"
-  mkdir -p "$XDG_CONFIG_HOME/nova-mobile-data" && mv "$SCRATCH/config.tmp" "$XDG_CONFIG_HOME/nova-mobile-data/config"
+  mkdir -p "$XDG_CONFIG_HOME/nova-mobile-data"
+  mv "$SCRATCH/config.tmp" "$XDG_CONFIG_HOME/nova-mobile-data/config"
   network_manager disconnected
   modem "modem.generic.state                              : registered" \
     "modem.generic.sim                                : /org/freedesktop/ModemManager1/SIM/0"

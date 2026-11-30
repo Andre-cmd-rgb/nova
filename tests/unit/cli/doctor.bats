@@ -797,7 +797,8 @@ mm_journal() { # line...
   [[ $output == *"https://github.com/lenovo/lenovo-wwan-unlock"* ]]
   # Where ModemManager looks first, and no package's file is.
   [[ $output == *"Lenovo's unlock script turns it on, put in $NOVA_FCC_ADMIN/14c3:4d75"* ]]
-  touch "$SCRATCH/unlock" && ln -sfn "$SCRATCH/unlock" "$NOVA_FCC_PACKAGE/14c3:4d75"
+  touch "$SCRATCH/unlock"
+  ln -sfn "$SCRATCH/unlock" "$NOVA_FCC_PACKAGE/14c3:4d75"
   run doctor
   [[ $output == *"warn  the cellular modem (14c3:4d75) is locked by its maker, and ModemManager's unlock for it did not work"* ]]
 }

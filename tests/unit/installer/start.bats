@@ -119,7 +119,7 @@ $'      eduroam                           8021x               **\n'
   grep -qx 'ssid=65;61;66;' "$SCRATCH/nm/=413d42.nmconnection"
   grep -qx 'id=A=B' "$SCRATCH/nm/=413d42.nmconnection"
   grep -qx 'hidden=true' "$SCRATCH/nm/=413d42.nmconnection"
-  ! grep -q 'wifi-security' "$SCRATCH/nm/Cafe.nmconnection"
+  fails grep -q 'wifi-security' "$SCRATCH/nm/Cafe.nmconnection"
   # No passphrase to give NetworkManager: left for the person to join again.
   [ ! -e "$SCRATCH/nm/Office.nmconnection" ]
   grep -qx 'uuid=[0-9a-f-]\{36\}' "$SCRATCH/nm/Cafe.nmconnection"

@@ -111,7 +111,7 @@ EOF
   [ "$status" -ne 0 ]
   [[ $output == *"could not upload nova.db"* ]]
   [ "$(grep -c '^aws ' "$CALLS")" -eq 3 ]
-  ! grep -q '^curl ' "$CALLS"
+  fails grep -q '^curl ' "$CALLS"
   unset AWS_SECRET_ACCESS_KEY
   run upload "$SCRATCH/out/nova.db"
   [ "$status" -ne 0 ]

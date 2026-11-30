@@ -79,7 +79,8 @@ code() { grep -v '^[[:space:]]*#' "$REPO_ROOT/tools/$1"; }
   [ -n "$history" ]
   # With the made-up computer's battery, as the tool has it.
   eval "$(grep -E '^pc_battery_[a-z]+=' "$REPO_ROOT/tools/screenshots")"
-  [ -n "$pc_battery_full" ] && [ -n "$pc_battery_now" ]
+  [ -n "$pc_battery_full" ]
+  [ -n "$pc_battery_now" ]
   eval "$history"
   export TZ=Europe/Rome
   # Early in the morning, as the pictures were taken (05:20), and in the
@@ -128,7 +129,8 @@ code() { grep -v '^[[:space:]]*#' "$REPO_ROOT/tools/$1"; }
   done
   run ./matte over-black.png over-white.png layer.webp
   [ "$status" -eq 0 ]
-  [ -s layer.webp ] && [ -z "$(find . -name 'layer.*' ! -name layer.webp)" ]
+  [ -s layer.webp ]
+  [ -z "$(find . -name 'layer.*' ! -name layer.webp)" ]
   # The layer is the window: solid where it is, see-through by as much where
   # it is, and nothing where it is not.
   pixel() { vips getpoint layer.webp "$1" "$2"; }
@@ -203,7 +205,8 @@ code() { grep -v '^[[:space:]]*#' "$REPO_ROOT/tools/$1"; }
   [[ $settings == *"'ssid': <$bytes>"* ]]
   [[ $settings == *"'type': <'802-11-wireless'>"* ]]
   strength=$(get org.freedesktop.NetworkManager "$ap" org.freedesktop.NetworkManager.AccessPoint Strength)
-  [[ $strength =~ \<byte\ 0x([0-9a-f]+)\> ]] && (( 16#${BASH_REMATCH[1]} > 50 ))
+  [[ $strength =~ \<byte\ 0x([0-9a-f]+)\> ]]
+  (( 16#${BASH_REMATCH[1]} > 50 ))
   display=$(gdbus call --address "$address" --dest org.freedesktop.UPower --object-path /org/freedesktop/UPower \
     --method org.freedesktop.UPower.GetDisplayDevice | grep -oE "'[^']+'" | tr -d "'")
   battery=org.freedesktop.UPower.Device

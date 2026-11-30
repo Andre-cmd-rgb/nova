@@ -151,7 +151,8 @@ takes_verb() { # file word
     [[ -n ${SOURCES[$name]:-} ]] || { echo "the install's helpers lack $name: the parse is wrong" >&2; return 1; }
   done
   [ "${SOURCES[nova-dictation]}" = src/shell/plugins/dictation/bin/dictation ]
-  [ "${SOURCES[nova-power]}" = src/power/bin/nova-power ] && [ "${SOURCES[nova-theme]}" = - ]
+  [ "${SOURCES[nova-power]}" = src/power/bin/nova-power ]
+  [ "${SOURCES[nova-theme]}" = - ]
   local missing=() quoted command resolved verb
   [ "$(quoted_commands | wc -l)" -ge 80 ]
   while IFS= read -r quoted; do
@@ -221,7 +222,7 @@ page_words() { # page's title
   # A page's words are its own: Updates' button is not on About.
   words=$(page_words Updates)
   grep -qx 'Test release candidates' <<<"$words"
-  ! grep -qx 'Transparent' <<<"$words"
+  fails grep -qx 'Transparent' <<<"$words"
   while IFS= read -r page_file; do
     # "Settings → Page", then maybe " → What is on it", Markdown's ** dropped.
     while IFS= read -r text; do

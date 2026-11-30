@@ -32,7 +32,8 @@ saver() { jq -r '.performance_tuning.battery_saver_mode.state' "$NOVA_CHROME_LOC
 
 @test "once: a choice made in Chrome afterwards stays" {
   "$REPO_ROOT/src/cli/bin/nova-chrome-energy-saver"
-  jq '.performance_tuning.battery_saver_mode.state = 0' "$NOVA_CHROME_LOCAL_STATE" >"$SCRATCH/t" && mv "$SCRATCH/t" "$NOVA_CHROME_LOCAL_STATE"
+  jq '.performance_tuning.battery_saver_mode.state = 0' "$NOVA_CHROME_LOCAL_STATE" >"$SCRATCH/t"
+  mv "$SCRATCH/t" "$NOVA_CHROME_LOCAL_STATE"
   run "$REPO_ROOT/src/cli/bin/nova-chrome-energy-saver"
   [ "$status" -eq 0 ]
   [ "$(saver)" = 0 ]

@@ -126,15 +126,18 @@ installed() { grep '^sudo' "$CALLS" 2>/dev/null | paste -sd' '; }
   [ "$(built)" = "built visual-studio-code-bin" ]
   # Nothing installed: VS Code, which Nova installs; Chrome is the browser
   # question's or the App Center's.
-  : >"$INSTALLED" && : >"$CALLS"
+  : >"$INSTALLED"
+  : >"$CALLS"
   run apps --noconfirm
   [ "$(built)" = "built visual-studio-code-bin" ]
   # Chrome installed and behind: updated.
-  echo "google-chrome 141.0-1" >"$INSTALLED" && : >"$CALLS"
+  echo "google-chrome 141.0-1" >"$INSTALLED"
+  : >"$CALLS"
   run apps --noconfirm
   [ "$(built)" = "built google-chrome built visual-studio-code-bin" ]
   # Asked for by name, it goes in.
-  : >"$INSTALLED" && : >"$CALLS"
+  : >"$INSTALLED"
+  : >"$CALLS"
   run apps --noconfirm --only google-chrome
   [ "$(built)" = "built google-chrome" ]
 }

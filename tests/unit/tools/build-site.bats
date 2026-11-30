@@ -30,9 +30,14 @@ build() { "$REPO/tools/build-site" --out "$OUT"; }
 @test "the user docs become pages, linked to each other, with the maintainer docs on GitHub" {
   run build
   [ "$status" -eq 0 ]
-  [ -f "$OUT/index.html" ] && [ -f "$OUT/style.css" ] && [ -f "$OUT/images/desktop.jpg" ]
-  [ -f "$OUT/docs/index.html" ] && [ -f "$OUT/docs/install/index.html" ] && [ -f "$OUT/docs/power/index.html" ]
-  [ ! -e "$OUT/docs/ARCHITECTURE" ] && [ ! -e "$OUT/docs/releasing" ]
+  [ -f "$OUT/index.html" ]
+  [ -f "$OUT/style.css" ]
+  [ -f "$OUT/images/desktop.jpg" ]
+  [ -f "$OUT/docs/index.html" ]
+  [ -f "$OUT/docs/install/index.html" ]
+  [ -f "$OUT/docs/power/index.html" ]
+  [ ! -e "$OUT/docs/ARCHITECTURE" ]
+  [ ! -e "$OUT/docs/releasing" ]
   grep -qF '<h2 id="a-see-through-bar">' "$OUT/docs/themes/index.html"
   grep -qF 'href="../themes/#a-see-through-bar"' "$OUT/docs/using/index.html"
   grep -qF 'href="install/"' "$OUT/docs/index.html"
@@ -180,7 +185,7 @@ build() { "$REPO/tools/build-site" --out "$OUT"; }
   [ "$status" -eq 0 ]
   # Nord's muted (#616e88) reads at 3:1 on its background: the site's is lighter.
   grep -q '\[data-theme="nord"\]{[^}]*--muted:#[0-9a-f]\{6\};' "$OUT/themes.css"
-  ! grep -q '\[data-theme="nord"\]{[^}]*--muted:#616e88;' "$OUT/themes.css"
+  fails grep -q '\[data-theme="nord"\]{[^}]*--muted:#616e88;' "$OUT/themes.css"
   sed -i 's/^foreground = .*/foreground = "#3b4252"/' "$REPO/theme/palettes/nord/colors.toml"
   run build
   [ "$status" -eq 1 ]

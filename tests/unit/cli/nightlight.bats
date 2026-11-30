@@ -80,7 +80,7 @@ settings() { jq -c "$1" "$HOME/.config/nova/shell.json"; }
   nova-nightlight-warmth 3400
   [ "$(nova-nightlight-warmth)" = "3400 K" ]
   [ "$(settings .nightlight)" = '{"schedule":"sunset","temperature":3400}' ]
-  ! grep -qx 'nova-toggle-nightlight on' "$CALLS"
+  fails grep -qx 'nova-toggle-nightlight on' "$CALLS"
   touch "$SCRATCH/on"
   nova-nightlight-warmth 2500
   grep -qx 'nova-toggle-nightlight on' "$CALLS"

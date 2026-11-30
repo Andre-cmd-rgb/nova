@@ -95,7 +95,7 @@ stub() { # name [body]: logs "name args" to $CALLS, then runs body
   stub nova-session-pgrep 'exit 1'
   stub setsid
   nova-toggle-nightlight off
-  ! grep -qE '^(setsid|hyprctl)' "$CALLS"
+  fails grep -qE '^(setsid|hyprctl)' "$CALLS"
   grep -qx "nova-shell -q nightlight refresh" "$CALLS"
 }
 

@@ -209,7 +209,8 @@ printf "%s\n" "$out"'
   [ "$status" -eq 0 ]
   restarted=$(grep -nx 'restarted' "$CALLS" | cut -d: -f1)
   scheme=$(grep -n 'color-scheme' "$CALLS" | cut -d: -f1)
-  [ -n "$restarted" ] && [ -n "$scheme" ]
+  [ -n "$restarted" ]
+  [ -n "$scheme" ]
   (( restarted < scheme ))
 }
 

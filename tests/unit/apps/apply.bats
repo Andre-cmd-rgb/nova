@@ -373,7 +373,8 @@ STUB
 
 @test "recipe: its step once the app is in: a packaged socket turned on, and no account put in a group" {
   REPO="virt-manager qemu-desktop" recipe_machine "$(grep '^virt-manager ' "$REPO_ROOT/src/apps/data/recipes")"
-  mkdir -p "$NOVA_ROOT/usr/lib/systemd/system" && touch "$NOVA_ROOT/usr/lib/systemd/system/libvirtd.socket"
+  mkdir -p "$NOVA_ROOT/usr/lib/systemd/system"
+  touch "$NOVA_ROOT/usr/lib/systemd/system/libvirtd.socket"
   REPO="virt-manager qemu-desktop dnsmasq" PKEXEC_UID=1000 run "$APPLY" install virt-manager
   [ "$status" -eq 0 ]
   grep -qx 'systemctl enable --now -- libvirtd.socket' "$CALLS"
@@ -384,7 +385,8 @@ STUB
 
 @test "recipe: a socket no package ships stays off" {
   REPO="virt-manager" recipe_machine 'virt-manager after enable-socket evil.socket'
-  mkdir -p "$NOVA_ROOT/usr/lib/systemd/system" && touch "$NOVA_ROOT/usr/lib/systemd/system/evil.socket"
+  mkdir -p "$NOVA_ROOT/usr/lib/systemd/system"
+  touch "$NOVA_ROOT/usr/lib/systemd/system/evil.socket"
   REPO="virt-manager" run env -u PKEXEC_UID "$APPLY" install virt-manager
   [ "$status" -eq 0 ]
   [[ $output == *"evil.socket is not a socket of an installed package; it is left off"* ]]
@@ -503,7 +505,8 @@ STUB
 
 @test "remove: the socket the recipe turned on goes off when its package goes, not when it stays" {
   REPO="virt-manager" recipe_machine $'virt-manager with qemu-desktop\nvirt-manager after enable-socket libvirtd.socket'
-  mkdir -p "$NOVA_ROOT/usr/lib/systemd/system" && touch "$NOVA_ROOT/usr/lib/systemd/system/libvirtd.socket"
+  mkdir -p "$NOVA_ROOT/usr/lib/systemd/system"
+  touch "$NOVA_ROOT/usr/lib/systemd/system/libvirtd.socket"
   printf '%s\n' virt-manager qemu-desktop libvirt >"$SCRATCH/going"
   INSTALLED="virt-manager:e qemu-desktop:d libvirt:d" run "$APPLY" remove virt-manager
   [ "$status" -eq 0 ]

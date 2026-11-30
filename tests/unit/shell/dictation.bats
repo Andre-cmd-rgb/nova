@@ -232,7 +232,8 @@ waits_for() { # file [pattern]: up to three seconds
   [ "$VOCAB" = "$file" ]
   grep -qx "nova-launch-editor $file" "$CALLS"
   # Examples only: nothing is changed until the user says so.
-  ! grep -v '^#' "$file" | grep -q .
+  [ -f "$file" ]
+  fails grep -q . < <(grep -v '^#' "$file")
   echo '"quick shell" = "Quickshell"' >>"$file"
   run cmd_vocab
   [ "$status" -eq 0 ]

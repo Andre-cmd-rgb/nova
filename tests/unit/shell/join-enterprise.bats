@@ -594,6 +594,7 @@ nmcli connection delete uuid 5555eeee-0000-4000-8000-000000000005" ]
 @test "the panel waits longer for an enterprise join than nmcli does for its attempt, with time for what comes before and after" {
   wait=$(sed -n 's/.*nmcli --wait \([0-9]*\) connection up.*/\1/p' "$join")
   patience=$(sed -n 's/^var ENTERPRISE_PATIENCE = \([0-9]*\)$/\1/p' "$REPO_ROOT/src/shell/plugins/panels/network/Model.js")
-  [ -n "$wait" ] && [ -n "$patience" ]
+  [ -n "$wait" ]
+  [ -n "$patience" ]
   ((patience >= (wait + 10) * 1000))
 }

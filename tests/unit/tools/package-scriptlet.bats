@@ -139,10 +139,12 @@ ConditionPathExists=/nonexistent/airdrop-left-nova" ]
   pre_upgrade
   [ "$status" -eq 0 ]
   [ ! -e "$NOVA_ROOT/run/nova-airdrop" ]
-  [ ! -e "$SCRATCH/home/andre/.local/state/nova/airdrop" ] && [ ! -e "$SCRATCH/home/guest/.local/state/nova/airdrop" ]
+  [ ! -e "$SCRATCH/home/andre/.local/state/nova/airdrop" ]
+  [ ! -e "$SCRATCH/home/guest/.local/state/nova/airdrop" ]
   [ -z "$(find "$NOVA_ROOT/run/user" -name 'airdrop*')" ]
   # What is not AirDrop's stays, and a system account's is no person's.
-  [ -f "$SCRATCH/home/andre/.local/state/nova/monitors.json" ] && [ -e "$NOVA_ROOT/run/user/1000/nova/dictation.sock" ]
+  [ -f "$SCRATCH/home/andre/.local/state/nova/monitors.json" ]
+  [ -e "$NOVA_ROOT/run/user/1000/nova/dictation.sock" ]
   [ -f "$SCRATCH/home/colord/.local/state/nova/airdrop/phones" ]
   [ "$(grep '^setpriv' "$CALLS")" = "setpriv --reuid=1000 --regid=1000 --init-groups rm -rf -- $SCRATCH/home/andre/.local/state/nova/airdrop
 setpriv --reuid=1000 --regid=1000 --init-groups rm -rf -- $NOVA_ROOT/run/user/1000/nova/airdrop.sock

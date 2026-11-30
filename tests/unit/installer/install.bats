@@ -418,10 +418,10 @@ secure_boot() { # 0|1
   local TMPDIR=$SCRATCH/tmp
   export TMPDIR
   mkdir "$TMPDIR"
-  ! stick_lacks firefox fprintd
+  fails stick_lacks firefox fprintd
   stick_lacks google-chrome
   stick_lacks firefox google-chrome
-  ! stick_lacks
+  fails stick_lacks
   [ -z "$(ls -A "$TMPDIR")" ]
 }
 
@@ -1030,7 +1030,8 @@ sda $((477 * GiB)) false false sata Samsung"
   questions_setup
   lsblk_disks() { disks_json <<<"sdb $((64 * GiB)) true false usb Extreme"; }
   answers portable=yes disk=/dev/sdb fullname="Ada Lovelace" password=s3cret-pass
-  [[ $(answer portable) == yes ]] && portable_mode
+  [[ $(answer portable) == yes ]]
+  portable_mode
   answers_from_file
   [ "${DISK_LINE%%$'\t'*}" = /dev/sdb ]
   # The answers file says what it wants: no encryption unless it asks.
@@ -1121,7 +1122,10 @@ STUB
   in_target() { printf '%s\n' "$@" >"$SCRATCH/args"; }
   XDG_RUNTIME_DIR=/run/user/0 as_user nova nova-theme set white
   run cat "$SCRATCH/args"
-  [ "${lines[0]}" = runuser ] && [ "${lines[2]}" = nova ] && [ "${lines[4]}" = env ] && [ "${lines[5]}" = -i ]
+  [ "${lines[0]}" = runuser ]
+  [ "${lines[2]}" = nova ]
+  [ "${lines[4]}" = env ]
+  [ "${lines[5]}" = -i ]
   [[ $output == *"HOME=/home/nova"* && $output == *"PATH=/usr/lib/nova/bin:/usr/bin"* ]]
   [[ $output != *XDG_RUNTIME_DIR* ]]
   [ "${lines[-3]}" = nova-theme ] && [ "${lines[-1]}" = white ]
@@ -1201,7 +1205,8 @@ STUB
   local rows online
   rows=$(grep -n '^ *progress_rows$' "$REPO_ROOT/installer/nova-install" | cut -d: -f1)
   online=$(grep -n 'ONLINE_TOO=1' "$REPO_ROOT/installer/nova-install" | cut -d: -f1)
-  [ -n "$rows" ] && [ -n "$online" ]
+  [ -n "$rows" ]
+  [ -n "$online" ]
   [ "$online" -lt "$rows" ]
 }
 

@@ -59,7 +59,8 @@ live_two() {
 }
 
 @test "list: two displays with one description are matched by their connectors" {
-  jq '.[0].description = .[1].description | .[0].name = "DP-1"' "$LIVE" >"$LIVE.new" && mv "$LIVE.new" "$LIVE"
+  jq '.[0].description = .[1].description | .[0].name = "DP-1"' "$LIVE" >"$LIVE.new"
+  mv "$LIVE.new" "$LIVE"
   run cmd_list --json
   [ "$(jq -c '[.displays[].key]' <<<"$output")" = '["DP-1","DP-2"]' ]
 }
@@ -91,7 +92,7 @@ live_two() {
   [[ $output == *"did not take the change"* ]]
   grep -qx 'hyprctl reload' "$CALLS"
   fails grep -q '^nova-hyprland-x11-scale' "$CALLS"
-  ! grep -q '^setsid' "$CALLS"
+  fails grep -q '^setsid' "$CALLS"
   [ ! -e "$pending" ]
 }
 
@@ -151,7 +152,8 @@ live_two() {
   run cmd_set DP-2 off
   [ "$status" -eq 0 ]
   grep -qF 'hyprctl eval hl.monitor({ output = "desc:Dell Inc. DELL U2724D 7XQ1234", disabled = true })' "$CALLS"
-  jq '.[0].disabled = true' "$LIVE" >"$LIVE.new" && mv "$LIVE.new" "$LIVE"
+  jq '.[0].disabled = true' "$LIVE" >"$LIVE.new"
+  mv "$LIVE.new" "$LIVE"
   run cmd_set DP-2 off
   [ "$status" -ne 0 ]
   [[ $output == *"the only display on"* ]]
@@ -160,7 +162,8 @@ live_two() {
 }
 
 @test "on: a display off since it was plugged in comes back at its preferred mode" {
-  jq '.[1].disabled = true' "$LIVE" >"$LIVE.new" && mv "$LIVE.new" "$LIVE"
+  jq '.[1].disabled = true' "$LIVE" >"$LIVE.new"
+  mv "$LIVE.new" "$LIVE"
   run cmd_set DP-2 on
   [ "$status" -eq 0 ]
   grep -qF 'mode = "preferred", position = "auto", scale = "auto", transform = 0 })' "$CALLS"

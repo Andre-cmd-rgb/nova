@@ -75,7 +75,7 @@ update() { "$REPO_ROOT/src/cli/bin/nova-update" --release-file "$SCRATCH/release
   stub nova-shell 'exit 1'
   run update
   [ "$status" -eq 0 ]
-  ! grep -q nova-restart-shell "$CALLS"
+  fails grep -q nova-restart-shell "$CALLS"
   [ "$(grep -c '^nova-session-settle' "$CALLS")" = 1 ]
 }
 
@@ -83,7 +83,7 @@ update() { "$REPO_ROOT/src/cli/bin/nova-update" --release-file "$SCRATCH/release
   stub nova-update-apply
   run update
   [ "$status" -eq 0 ]
-  ! grep -q nova-restart-shell "$CALLS"
+  fails grep -q nova-restart-shell "$CALLS"
   ! grep -q nova-session-settle "$CALLS"
 }
 
