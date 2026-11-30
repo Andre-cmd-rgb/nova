@@ -300,7 +300,7 @@ impl Waker {
 /// A lock on a file, shared with Nova's helpers that take the same one
 /// (`flock`), held until it is dropped.
 pub struct FileLock {
-    _file: fs::File,
+    file: fs::File,
 }
 
 impl FileLock {
@@ -313,13 +313,44 @@ impl FileLock {
             .open(path)
             .ok()?;
         // LOCK_EX | LOCK_NB. SAFETY: an open descriptor.
-        (unsafe { flock(file.as_raw_fd(), 2 | 4) } == 0).then_some(FileLock { _file: file })
+        (unsafe { flock(file.as_raw_fd(), 2 | 4) } == 0).then_some(FileLock { file })
+    }
+}
+
+impl Drop for FileLock {
+    /// Let go of at once, not at the close: the lock is the open file's, and
+    /// a child that another thread forked holds a copy of the descriptor
+    /// until it runs its program, which under load can take a while. Closed
+    /// alone, the lock stayed with that copy, and the next take found it
+    /// busy (a reload loop's second pass, asked for while it ran, skipped).
+    fn drop(&mut self) {
+        // LOCK_UN. SAFETY: an open descriptor.
+        unsafe { flock(self.file.as_raw_fd(), 8) };
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    extern "C" {
+        fn dup(fd: c_int) -> c_int;
+    }
+
+    #[test]
+    fn a_lock_let_go_is_free_even_while_a_copy_of_its_descriptor_lives() {
+        let dir = nova_sd::testing::scratch("lock");
+        let path = dir.join("held.lock");
+        let lock = FileLock::try_take(&path).expect("a free lock");
+        assert!(FileLock::try_take(&path).is_none());
+        // What a child forked by another thread holds until its exec.
+        // SAFETY: an open descriptor; the copy is closed below.
+        let copy = unsafe { OwnedFd::from_raw_fd(dup(lock.file.as_raw_fd())) };
+        drop(lock);
+        assert!(FileLock::try_take(&path).is_some());
+        drop(copy);
+        let _ = fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn a_busy_program_is_started_again_and_another_error_is_not() {
