@@ -102,6 +102,33 @@ update() { "$REPO_ROOT/src/cli/bin/nova-update" --release-file "$SCRATCH/release
   ! grep -q nova-restart-shell "$CALLS"
 }
 
+# pacman stopped partway after nova went in: the rest of the system is the
+# old release's, which the shell and the services running stay whole on.
+@test "an update pacman stopped partway restarts nothing, though nova went in" {
+  stub nova-update-apply 'echo 1.0.0beta.2 >"$PKGVER"; echo "nova update: pacman stopped with only part of v1.0.0-beta.2 in" >&2; exit 1'
+  run update
+  [ "$status" -eq 1 ]
+  fails grep -q nova-restart-shell "$CALLS"
+  fails grep -q nova-session-settle "$CALLS"
+  : >"$CALLS"; echo 1.0.0beta.1 >"$PKGVER"
+  run "$REPO_ROOT/src/cli/bin/nova-update" --status "$SCRATCH/st/status.json" --release-file "$SCRATCH/release.toml"
+  [ "$(jq -r .state "$SCRATCH/st/status.json")" = failed ]
+  fails grep -q nova-restart-shell "$CALLS"
+  fails grep -q nova-session-settle "$CALLS"
+}
+
+# The update that finishes it: nova already in, the shell moves all the same.
+@test "the update that finishes one cut short moves the shell, though nova was in before it" {
+  echo 1.0.0beta.2 >"$PKGVER"
+  echo 'old repo' >"$NOVA_REPOFILE.nova-prev"
+  printf '# nova-release: v1.0.0-beta.2\nServer = https://example.org/repo\n' >"$NOVA_REPOFILE"
+  run update
+  [ "$status" -eq 0 ]
+  grep -q '^nova-update-apply --tag v1.0.0-beta.2' "$CALLS"
+  grep -qx 'nova-session-settle ' "$CALLS"
+  grep -qx 'nova-restart-shell ' "$CALLS"
+}
+
 @test "a screen locked meanwhile: the shell restarts once it is unlocked" {
   # Refused under the lock once, then done, in the unit the update leaves;
   # systemd-run runs that unit's command here and now.

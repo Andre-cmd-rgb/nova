@@ -460,7 +460,7 @@ update_release() {
 
   local unfinished=0 retry_tag
   if unfinished_update; then
-    unfinished=1
+    unfinished=1 finishing=1
     retry_tag=$(header_value "$REPOFILE" nova-release)
     warn "an earlier update did not finish; retrying the packages and boot checks"
     warn "if this run cannot finish, run: nova update ${retry_tag:+--version $retry_tag }--yes"
@@ -607,8 +607,28 @@ update_release() {
   # check out), and the shell has to follow them all the same.
   local status=0
   pkexec "$APPLY" "${flags[@]}" || status=$?
-  restart_shell "$cur_pkgver"
+  ! transaction_completed "$status" || restart_shell "$(shell_release)"
   return "$status"
+}
+
+# Whether the root step's status says pacman's transaction completed: 0, 3
+# (the boot entries did not check out after it), 4 (the release in, an app
+# not). Any other is a failure before pacman changed anything, or pacman
+# stopped partway, the system half on each release: the running shell and
+# the session's services, whole on the old one, stay on it until the update
+# is finished.
+transaction_completed() { # status
+  case $1 in 0 | 3 | 4) return 0 ;; esac
+  return 1
+}
+
+# The nova pkgver the running shell and the session's services are on, as
+# restart_shell and settle_session ask it: the one before this update; or
+# none to tell, where this finishes an update cut short, which may have put
+# nova in already, and then they move whatever nova is.
+finishing=0
+shell_release() {
+  (( finishing )) || printf '%s' "$cur_pkgver"
 }
 
 # On a system already on the newest release, the repairs that need none,
@@ -868,7 +888,7 @@ settings_update() {
     *) st_state=failed st_error=${last_error:-the update failed} ;;
   esac
   # Whatever came of the rest: a release that went in moves the session.
-  settle_session "$cur_pkgver"
+  ! transaction_completed "$status" || settle_session "$(shell_release)"
 
   local entry app commit file
   for entry in "${built[@]}"; do
@@ -893,7 +913,7 @@ settings_update() {
   notify_result
   notified=1
   # Last: a restart that takes long, or fails, changes nothing of the above.
-  restart_shell "$cur_pkgver"
+  ! transaction_completed "$status" || restart_shell "$(shell_release)"
   case $st_state in
     done) return 0 ;;
     problems) return 4 ;;
