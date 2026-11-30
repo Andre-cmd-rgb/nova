@@ -1274,7 +1274,7 @@ on_charger() {
 # only to raise what counts as low, never to lower it.
 learned_empty() {
   [[ ${battery_empty:-} =~ ^[0-9]+([.][0-9]+)?$ ]] &&
-    awk -v e="$battery_empty" 'BEGIN { exit !(e > 0 && e <= 25) }' || return 0
+    LC_ALL=C awk -v e="$battery_empty" 'BEGIN { exit !(e > 0 && e <= 25) }' || return 0
   echo "$battery_empty"
 }
 
@@ -1301,7 +1301,11 @@ check_power() {
   local gauge shown
   on_charger && return 0
   gauge=$(battery_left) || return 0
-  shown=$(awk -v g="$gauge" -v e="$(learned_empty)" 'BEGIN {
+  # On the bar's scale from where the battery runs out, up to a full one,
+  # never up to a charge limit, which the bar counts up to so that a battery
+  # held at 80% reads 80%: what is left to run on is the same under any
+  # limit, and counted up to one, 20% would be less of it.
+  shown=$(LC_ALL=C awk -v g="$gauge" -v e="$(learned_empty)" 'BEGIN {
     s = (e > 0) ? (g - e) / (100 - e) * 100 : g
     if (s < 0) s = 0
     printf "%d\n", s + 0.5 }')
