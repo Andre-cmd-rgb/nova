@@ -928,6 +928,7 @@ pacman_failed() {
   resume_reload
   if (( ${retrying:-0} )); then
     close_snapshot "pacman failed"
+    (( ! ${stopping:-0} )) || die "the update to $tag was stopped (Ctrl+C), and stays unfinished: update again to finish it"
     die "pacman could not finish the update to $tag, which stays unfinished: what pacman said is why. Do not restart yet, and update again once that is fixed"
   fi
   restore_config
@@ -1494,7 +1495,7 @@ main() {
   [[ $(record_value lists) == "$tag $arch_date $nova_repo" ]] || record_set lists ''
   if transaction "${env_skip[@]}" pacman -Syy --needed --noconfirm archlinux-keyring nova-keyring; then
     record_set lists "$tag $arch_date $nova_repo"
-  elif (( retrying )) && [[ $(record_value lists) == "$tag $arch_date $nova_repo" ]]; then
+  elif (( retrying && ! stopping )) && [[ $(record_value lists) == "$tag $arch_date $nova_repo" ]]; then
     warn "could not read the package lists again (no network?); going on with the ones an earlier try at $tag read, and the packages it downloaded"
   else
     pacman_failed

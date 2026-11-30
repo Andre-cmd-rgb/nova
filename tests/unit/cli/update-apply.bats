@@ -1369,6 +1369,31 @@ STUB
   [[ $output == *"Nova is now on v1.1.0."* ]]
 }
 
+# A try whose lists an earlier one read goes on without reading them again,
+# where pacman cannot: not where Ctrl+C is why.
+@test "Ctrl+C as a try at an unfinished update reads the lists stops it there, and says so" {
+  prepare_update
+  installed_old
+  pacman_puts_bash 1
+  run run_update
+  [ "$status" -eq 1 ]
+  grep -qx '# lists: v1.1.0 2026/10/19 https://example.org/repo' "$REPOFILE.nova-began"
+  pacman_puts_bash 0
+  # pacman reading the lists until Ctrl+C, which ends it as pacman ends then.
+  sed -i '1a [[ $1 != -Syy ]] || { trap "exit 130" INT; for _ in $(seq 50); do sleep 0.1; done; exit 0; }' "$SCRATCH/bin/pacman"
+  rm "$SCRATCH/calls"
+  update_in_terminal
+  sleep 0.5
+  kill -INT -- "-$update"
+  local status=0
+  wait "$update" || status=$?
+  [ "$status" -eq 1 ]
+  fails grep -q '^pacman -Su' "$SCRATCH/calls"
+  grep -q "the update to v1.1.0 was stopped (Ctrl+C), and stays unfinished: update again to finish it" "$SCRATCH/out"
+  fails grep -q "going on with the ones an earlier try" "$SCRATCH/out"
+  [ "$(cat "$REPOFILE.nova-prev")" = 'old repo' ]
+}
+
 @test "with no network, a try at another release, or one whose lists were never read whole, changes nothing" {
   prepare_update
   installed_old
