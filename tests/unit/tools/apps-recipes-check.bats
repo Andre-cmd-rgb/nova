@@ -143,12 +143,16 @@ EOF
 }
 
 # Where it stops a release: against the snapshot the release pins, the
-# packages its systems install apps from, before anything is published.
+# packages its systems install apps from, before anything is published; and
+# where it stops a candidate, before its tag (recipes.yml, for both).
 @test "the release runs it on the snapshot it pins, and publishes only once it passes" {
-  local wf=$REPO_ROOT/.github/workflows/release.yml job
-  job=$(sed -n '/^  recipes:$/,/^  [a-z-]*:$/p' "$wf")
+  local wf=$REPO_ROOT/.github/workflows job
+  job=$(sed -n '/^  recipes:$/,/^  [a-z-]*:$/p' "$wf/release.yml")
   [[ $job == *"needs: pin"* ]]
-  [[ $job == *'tools/ci-setup --date "${{ needs.pin.outputs.arch_date }}"'* ]]
-  [[ $job == *"tools/apps-recipes-check --flathub"* ]]
-  sed -n '/^  publish:$/,/needs:/p' "$wf" | grep -qE '^    needs: \[.*\<recipes\>.*\]$'
+  [[ $job == *"uses: ./.github/workflows/recipes.yml"* ]]
+  [[ $job == *'arch_date: ${{ needs.pin.outputs.arch_date }}'* ]]
+  sed -n '/^  publish:$/,/needs:/p' "$wf/release.yml" | grep -qE '^    needs: \[.*\<recipes\>.*\]$'
+  grep -qF 'tools/ci-setup --date "${ARCH_DATE:-$(date -u -d yesterday +%Y/%m/%d)}"' "$wf/recipes.yml"
+  grep -qF 'tools/apps-recipes-check --flathub' "$wf/recipes.yml"
+  sed -n '/^  tag:$/,/needs:/p' "$wf/candidate.yml" | grep -qE '^    needs: \[.*\<recipes\>.*\]$'
 }

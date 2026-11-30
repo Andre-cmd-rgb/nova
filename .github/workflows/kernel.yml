@@ -67,14 +67,18 @@ jobs:
         with:
           path: out/kernel
           key: linux-nova-${{ hashFiles('packaging/linux-nova/**') }}
-      # The newest build's compiler cache: this version's, or the one before's.
-      # Only looked up when nothing is built, which keeps it as a read does.
+      # The newest build's compiler cache: this version's, or else the one
+      # before's. Each build that compiled something keeps its own, under its
+      # run, and a restore takes the newest. Only looked up when nothing is
+      # built, which keeps it as a read does.
       - id: ccache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: /mnt/ccache
-          key: linux-nova-ccache-${{ hashFiles('packaging/linux-nova/**') }}
-          restore-keys: linux-nova-ccache-
+          key: linux-nova-ccache-${{ hashFiles('packaging/linux-nova/**') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            linux-nova-ccache-${{ hashFiles('packaging/linux-nova/**') }}-
+            linux-nova-ccache-
           lookup-only: ${{ steps.kernel.outputs.cache-hit == 'true' && env.BUILD != 'always' }}
       - name: Build linux-nova
         id: build
@@ -87,15 +91,26 @@ jobs:
           mkdir -p /mnt/ccache
           chown -R builder: /mnt/ccache
           sudo -u builder -H ccache --dir /mnt/ccache --zero-stats
-          NOVA_BUILD_ROOT=/mnt NOVA_CCACHE_DIR=/mnt/ccache tools/build-package packaging/linux-nova out/kernel
+          # Over the build that is kept, when asked to build it again.
+          again=()
+          [[ $BUILD != always ]] || again=(--force)
+          NOVA_BUILD_ROOT=/mnt NOVA_CCACHE_DIR=/mnt/ccache tools/build-package packaging/linux-nova out/kernel "${again[@]}"
           sudo -u builder -H ccache --dir /mnt/ccache --show-stats
       - if: steps.kernel.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: out/kernel
           key: ${{ steps.kernel.outputs.cache-primary-key }}
-      # Kept from a build that failed too: the next starts from what it compiled.
-      - if: (success() || failure()) && steps.build.outcome != 'skipped' && steps.ccache.outputs.cache-hit != 'true'
+      # Kept when the build compiled something, from one that failed too: the
+      # next starts from what it compiled. A build that stopped before it
+      # compiled anything, or found every file in the cache, keeps nothing new.
+      - id: compiled
+        if: (success() || failure()) && steps.build.outcome != 'skipped'
+        run: |
+          misses=$(sudo -u builder -H ccache --dir /mnt/ccache --print-stats 2>/dev/null |
+            awk -F '\t' '$1 == "cache_miss" { print $2 }') || misses=0
+          echo "anything=$((${misses:-0} > 0))" >>"$GITHUB_OUTPUT"
+      - if: (success() || failure()) && steps.compiled.outputs.anything == '1'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: /mnt/ccache
