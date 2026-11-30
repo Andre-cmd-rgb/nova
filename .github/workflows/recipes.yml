@@ -1,0 +1,77 @@
+# The App Center's recipes against an Arch Linux Archive snapshot: every
+# optional dependency of an Arch app on the front page decided, and every
+# package a recipe names there (tools/apps-recipes-check). Called by
+# release.yml, on the snapshot it pins, which its systems install apps from;
+# by candidate.yml, before it tags, on the one its release will pin, so a
+# miss stops it in minutes rather than after the builds; and by daily.yml on
+# yesterday's, which opens an issue on a miss.
+name: recipes
+
+on:
+  workflow_call:
+    inputs:
+      ref:
+        type: string
+        required: true
+      arch_date:
+        description: YYYY/MM/DD; empty for yesterday's
+        type: string
+        default: ''
+      stop:
+        description: Fail on a miss; false only warns
+        type: boolean
+        default: true
+    outputs:
+      problems:
+        description: What the recipes do not decide, a line each; empty when they decide it all
+        value: ${{ jobs.check.outputs.problems }}
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    container: archlinux:base-devel@sha256:949ecb1661609ab7e8f6854ba03efd62792e7a796313738e94b040c095c20d91
+    timeout-minutes: 30
+    outputs:
+      problems: ${{ steps.check.outputs.problems }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+      - id: check
+        name: Check them
+        env:
+          ARCH_DATE: ${{ inputs.arch_date }}
+          STOP: ${{ inputs.stop }}
+        run: |
+          tools/ci-setup --date "${ARCH_DATE:-$(date -u -d yesterday +%Y/%m/%d)}" rust jq archlinux-appstream-data flatpak
+          chown -R builder:builder "$GITHUB_WORKSPACE"
+          sudo -u builder -H cargo build --locked --release -p nova-apps
+          # Flathub's catalog, for the front page's IDs; Flathub stalls now and then.
+          flathub() { sudo -u builder -H env FLATPAK_USER_DIR=/tmp/flathub flatpak --user "$@"; }
+          flathub remote-add --if-not-exists flathub src/apps/data/flathub.flatpakrepo
+          for attempt in 1 2 3; do
+            flathub update --appstream --noninteractive flathub && break
+            ((attempt < 3)) || exit 1
+            sleep 30
+          done
+          # Status 1 is the recipes' to fix, each one on a line of its own,
+          # indented; any other failure is the check not running to its end
+          # (2), which stops the run whatever it was asked.
+          status=0
+          sudo -u builder -H tools/apps-recipes-check --flathub /tmp/flathub | tee /tmp/recipes.out || status=$?
+          { echo 'problems<<END_OF_PROBLEMS'; sed -n 's/^  //p' /tmp/recipes.out; echo END_OF_PROBLEMS; } >>"$GITHUB_OUTPUT"
+          if ((status == 1)) && [[ $STOP == false ]]; then
+            echo "::warning title=The App Center's recipes::this snapshot has what the recipes do not decide (the step's log says what)"
+          elif ((status == 1)); then
+            echo "::error title=The App Center's recipes::this snapshot has what the recipes do not decide (the step's log says what): decide it in src/apps/data/recipes"
+            exit 1
+          elif ((status != 0)); then
+            exit "$status"
+          fi

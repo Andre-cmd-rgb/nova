@@ -1,0 +1,63 @@
+# Every day, what Arch changed that the next release would stop on, while
+# there is time to fix it: the App Center's recipes against yesterday's
+# snapshot, which a candidate cut that day would pin (recipes.yml). A miss
+# opens an issue, or brings the open one up to date, and the issue closes on
+# the first day every one is decided. The check failing to run fails the run,
+# which GitHub mails as it does any failed run.
+name: daily
+
+on:
+  schedule:
+    - cron: '23 5 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  recipes:
+    uses: ./.github/workflows/recipes.yml
+    with:
+      ref: ${{ github.sha }}
+      stop: false
+
+  issue:
+    needs: recipes
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    timeout-minutes: 5
+    steps:
+      - name: Open, update or close the issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PROBLEMS: ${{ needs.recipes.outputs.problems }}
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          title="Arch has what the App Center's recipes do not decide"
+          open=$(gh issue list --state open --author app/github-actions --limit 100 --json number,title |
+            jq -r --arg title "$title" '.[] | select(.title == $title) | .number' | head -n1)
+          if [[ -z $PROBLEMS ]]; then
+            [[ -z $open ]] || gh issue close "$open" --comment "Every one is decided ([the check]($RUN))."
+            exit 0
+          fi
+          body=$(
+            echo "Yesterday's Arch snapshot has what \`src/apps/data/recipes\` does not decide, and the next release stops on it ([the check]($RUN)):"
+            echo
+            mapfile -t problems <<<"$PROBLEMS"
+            printf -- '- %s\n' "${problems[@]}"
+            echo
+            echo "Each needs a \`with\` or a \`skip\` with its reason (docs/apps.md); \`tools/apps-recipes-check\` checks them. This closes on the first day every one is decided."
+          )
+          if [[ -z $open ]]; then
+            gh issue create --title "$title" --body "$body"
+          elif [[ $(gh issue view "$open" --json body --jq .body | sed 1d) != "$(sed 1d <<<"$body")" ]]; then
+            # A new list: the edit alone would notify no one.
+            gh issue edit "$open" --body "$body"
+            gh issue comment "$open" --body "What is left to decide changed ([the check]($RUN))."
+          fi

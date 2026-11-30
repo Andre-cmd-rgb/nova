@@ -1,0 +1,108 @@
+# linux-nova, built once for each packaging/linux-nova and kept in the Actions
+# cache by its hash: a build takes about two hours on a hosted runner (Arch's
+# config, every module). Built here as soon as a change to it reaches main, so
+# the next release finds it ready, and by release.yml, which calls this, when
+# it is not there.
+#
+# Beside it, ccache keeps what the build compiled, so the next point release
+# (7.3.6 to 7.3.7) compiles again only the files it changes. A major release, a
+# config change or another gcc compiles nearly all of them again.
+#
+# GitHub drops a cache nothing has read for seven days, and releases are two
+# weeks apart: every third day this reads both again, which is all it takes to
+# keep them, and builds the kernel when it is not there.
+name: kernel
+
+on:
+  push:
+    branches: [main]
+    paths: ['packaging/linux-nova/**', '.github/workflows/kernel.yml']
+  schedule:
+    - cron: '41 4 */3 * *'
+  workflow_dispatch:
+    inputs:
+      rebuild:
+        description: Build it even when a build is kept, which fills the compiler's cache
+        type: boolean
+        default: false
+  workflow_call:
+    inputs:
+      ref:
+        type: string
+        required: true
+      arch_date:
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    # The same container for every run: a cache is found again only by the
+    # same path, packed the same way.
+    container:
+      image: archlinux:base-devel@sha256:949ecb1661609ab7e8f6854ba03efd62792e7a796313738e94b040c095c20d91
+      volumes:
+        - /mnt:/mnt # the runner's scratch disk: a kernel build tree outgrows the root disk
+    timeout-minutes: 350
+    # A push's build makes way for a newer push's. github.workflow is the
+    # caller's name when release.yml calls this, so a release's never does.
+    concurrency:
+      group: ${{ github.workflow == 'kernel' && github.event_name == 'push' && 'kernel-push' || format('kernel-{0}', github.run_id) }}
+      cancel-in-progress: true
+    env:
+      BUILD: ${{ inputs.rebuild && 'always' || 'when-missing' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+      - id: kernel
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: out/kernel
+          key: linux-nova-${{ hashFiles('packaging/linux-nova/**') }}
+      # The newest build's compiler cache: this version's, or the one before's.
+      # Only looked up when nothing is built, which keeps it as a read does.
+      - id: ccache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: /mnt/ccache
+          key: linux-nova-ccache-${{ hashFiles('packaging/linux-nova/**') }}
+          restore-keys: linux-nova-ccache-
+          lookup-only: ${{ steps.kernel.outputs.cache-hit == 'true' && env.BUILD != 'always' }}
+      - name: Build linux-nova
+        id: build
+        if: steps.kernel.outputs.cache-hit != 'true' || env.BUILD == 'always'
+        env:
+          ARCH_DATE: ${{ inputs.arch_date }}
+        run: |
+          # Yesterday's snapshot when no release pins one, as a candidate cut today would.
+          tools/ci-setup --date "${ARCH_DATE:-$(date -u -d yesterday +%Y/%m/%d)}" ccache
+          mkdir -p /mnt/ccache
+          chown -R builder: /mnt/ccache
+          sudo -u builder -H ccache --dir /mnt/ccache --zero-stats
+          NOVA_BUILD_ROOT=/mnt NOVA_CCACHE_DIR=/mnt/ccache tools/build-package packaging/linux-nova out/kernel
+          sudo -u builder -H ccache --dir /mnt/ccache --show-stats
+      - if: steps.kernel.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: out/kernel
+          key: ${{ steps.kernel.outputs.cache-primary-key }}
+      # Kept from a build that failed too: the next starts from what it compiled.
+      - if: (success() || failure()) && steps.build.outcome != 'skipped' && steps.ccache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: /mnt/ccache
+          key: ${{ steps.ccache.outputs.cache-primary-key }}
+      # For release.yml's jobs after this one, which take it from the run.
+      - if: inputs.ref != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: kernel
+          path: out/kernel/*.pkg.tar.zst

@@ -154,9 +154,10 @@ jobs:
       # Every optional dependency of an Arch app on the App Center's front page
       # has a with or a skip in src/apps/data/recipes. The release checks that
       # against the snapshot it pins, which its systems install from, and stops
-      # on a miss (release.yml's recipes); here, against today's Arch, which
-      # the next release's snapshot will be, a miss is a warning, so a change
-      # in Arch does not hold up every push. The front page names apps by
+      # on a miss (recipes.yml); here, against today's Arch, which the next
+      # release's snapshot will be, a miss is a warning, so a change in Arch
+      # does not hold up every push (daily.yml opens an issue on one, and
+      # candidate.yml stops before its tag). The front page names apps by
       # Flathub's IDs, so Flathub's catalog too, in a flatpak folder of the
       # check's own; Flathub stalls now and then.
       - name: The App Center's recipes

@@ -6,7 +6,9 @@
 # Builds in place, with sources and build trees under $NOVA_BUILD_ROOT (/tmp
 # if unset), and puts the packages in <out dir>. The PGP keys a PKGBUILD keeps
 # in keys/pgp (the kernel signers, for one) are imported first, so its sources
-# are verified. Set NOVA_SOURCE to pass it through to the nova PKGBUILD.
+# are verified. Set NOVA_SOURCE to pass it through to the nova PKGBUILD, and
+# NOVA_CCACHE_DIR to compile C through ccache, which keeps what it compiled
+# there for the next build (the kernel's in CI, .github/workflows/kernel.yml).
 # make uses every CPU: Arch's makepkg.conf leaves MAKEFLAGS unset, which builds
 # the kernel on one core, for longer than a CI job may run.
 set -euo pipefail
@@ -27,6 +29,20 @@ chown builder: -- "$out" "$scratch/nova-srcdest" "$scratch/nova-builddir"
 
 as_builder() { sudo -u builder -H -- "$@"; }
 
+# ccache's gcc first in PATH, as makepkg's ccache option does. Paths under the
+# build folder count from it, and the folder a file is compiled in counts not
+# at all, so a kernel's next point release, whose tree is linux-7.3.7 where
+# this one's was linux-7.3.6, finds what did not change: what its debug
+# information then names as the folder is the build before's.
+ccache=()
+if [[ -n ${NOVA_CCACHE_DIR:-} ]]; then
+  [[ -x /usr/lib/ccache/bin/gcc ]] || die "NOVA_CCACHE_DIR is set, but ccache is not installed"
+  mkdir -p -- "$NOVA_CCACHE_DIR"
+  chown -R builder: -- "$NOVA_CCACHE_DIR"
+  ccache=(PATH="/usr/lib/ccache/bin:$PATH" CCACHE_DIR="$NOVA_CCACHE_DIR"
+    CCACHE_BASEDIR="$scratch/nova-builddir" CCACHE_NOHASHDIR=1 CCACHE_MAXSIZE=5G)
+fi
+
 if compgen -G "$dir/keys/pgp/*.asc" >/dev/null; then
   as_builder gpg --batch --quiet --import "$dir"/keys/pgp/*.asc
 fi
@@ -39,7 +55,7 @@ cd -- "$dir"
 for attempt in 1 2 3; do
   status=0
   as_builder env PKGDEST="$out" SRCDEST="$scratch/nova-srcdest" BUILDDIR="$scratch/nova-builddir" \
-    MAKEFLAGS="${MAKEFLAGS:--j$(nproc)}" \
+    MAKEFLAGS="${MAKEFLAGS:--j$(nproc)}" "${ccache[@]}" \
     ${NOVA_SOURCE:+NOVA_SOURCE="$NOVA_SOURCE"} \
     makepkg --syncdeps --noconfirm --cleanbuild "$@" || status=$?
   ((status == 8 && attempt < 3)) || exit "$status"

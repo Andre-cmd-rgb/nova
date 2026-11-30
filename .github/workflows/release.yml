@@ -90,35 +90,14 @@ jobs:
           name: release-toml
           path: release.toml
 
+  # Built once for each packaging/linux-nova and kept, by kernel.yml, which
+  # builds it as soon as a change to it reaches main: a build takes hours.
   kernel:
     needs: pin
-    runs-on: ubuntu-latest
-    container:
-      image: archlinux:base-devel@sha256:949ecb1661609ab7e8f6854ba03efd62792e7a796313738e94b040c095c20d91
-      volumes:
-        - /mnt:/mnt # the runner's scratch disk: a kernel build tree outgrows the root disk
-    # A full kernel build takes hours on a hosted runner, so a build is reused
-    # until packaging/linux-nova changes. kernel-cache.yml keeps it from being
-    # dropped between two releases.
-    timeout-minutes: 350
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ env.TAG }}
-      - id: cache
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: out/kernel
-          key: linux-nova-${{ hashFiles('packaging/linux-nova/**') }}
-      - name: Build linux-nova
-        if: steps.cache.outputs.cache-hit != 'true'
-        run: |
-          tools/ci-setup --date "${{ needs.pin.outputs.arch_date }}"
-          NOVA_BUILD_ROOT=/mnt tools/build-package packaging/linux-nova out/kernel
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: kernel
-          path: out/kernel/*.pkg.tar.zst
+    uses: ./.github/workflows/kernel.yml
+    with:
+      ref: ${{ inputs.tag || github.ref_name }}
+      arch_date: ${{ needs.pin.outputs.arch_date }}
 
   # Nova's other packages, in jobs side by side: one after another they
   # took 17 minutes of a release's 40. Each build is kept under the snapshot
@@ -357,32 +336,14 @@ jobs:
           tools/arch-packages --release release.toml out/arch
 
   # The App Center's recipes against the snapshot this release pins, which
-  # its systems install apps from: every optional dependency of an Arch app
-  # on the front page decided, and every package a recipe names there
-  # (tools/apps-recipes-check). CI's run on today's Arch only warns.
+  # its systems install apps from (recipes.yml). CI's run on today's Arch
+  # only warns, and candidate.yml checks them before it tags.
   recipes:
     needs: pin
-    runs-on: ubuntu-latest
-    container: archlinux:base-devel@sha256:949ecb1661609ab7e8f6854ba03efd62792e7a796313738e94b040c095c20d91
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ env.TAG }}
-      - name: Check them
-        run: |
-          tools/ci-setup --date "${{ needs.pin.outputs.arch_date }}" rust jq archlinux-appstream-data flatpak
-          chown -R builder:builder "$GITHUB_WORKSPACE"
-          sudo -u builder -H cargo build --locked --release -p nova-apps
-          # Flathub's catalog, for the front page's IDs; Flathub stalls now and then.
-          flathub() { sudo -u builder -H env FLATPAK_USER_DIR=/tmp/flathub flatpak --user "$@"; }
-          flathub remote-add --if-not-exists flathub src/apps/data/flathub.flatpakrepo
-          for attempt in 1 2 3; do
-            flathub update --appstream --noninteractive flathub && break
-            ((attempt < 3)) || exit 1
-            sleep 30
-          done
-          sudo -u builder -H tools/apps-recipes-check --flathub /tmp/flathub
+    uses: ./.github/workflows/recipes.yml
+    with:
+      ref: ${{ inputs.tag || github.ref_name }}
+      arch_date: ${{ needs.pin.outputs.arch_date }}
 
   repo:
     needs: [kernel, nova, whisper-cpp, hyprland, quickshell, nvidia]
