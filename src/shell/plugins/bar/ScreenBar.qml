@@ -163,13 +163,22 @@ Scope {
     }
 
     depth: screenBar.bar.thickness * 2
-    visible: strength > 0 && !screenBar.bar.tucked && !BootLock.pending && !remap.remapping
+    visible: shadeDrawing.mapped
     color: "transparent"
     exclusionMode: ExclusionMode.Ignore
     WlrLayershell.namespace: "nova-bar-shade"
     WlrLayershell.layer: WlrLayer.Bottom
     WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
     mask: Region {}
+
+    // Drawn again only when it changes: each new frame of a layer under the
+    // windows has Hyprland blur the screen again (Ui/DrawOnChange).
+    DrawOnChange {
+      id: shadeDrawing
+      window: shade
+      shown: shade.strength > 0 && !screenBar.bar.tucked && !BootLock.pending && !remap.remapping
+      content: [shade.colour, shade.strength]
+    }
 
     // Three stops: it falls away faster past the bar than under it, where
     // the text is (the engine's AT_THE_TEXT is its strength there).

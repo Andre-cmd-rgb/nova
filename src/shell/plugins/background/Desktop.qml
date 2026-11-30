@@ -38,13 +38,9 @@ PanelWindow {
   }
 
   screen: modelData
-  // Not before the boot's lock is up (Commons/BootLock.qml).
-  visible: !BootLock.pending && !remap.remapping
+  visible: drawing.mapped
   anchors { top: true; bottom: true; left: true; right: true }
   color: "transparent"
-  // Always on: a background layer parked with updates off was seen to lose
-  // its buffer, a black desktop until the shell restarted.
-  updatesEnabled: true
   WlrLayershell.namespace: "nova-background"
   WlrLayershell.layer: WlrLayer.Background
   WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
@@ -53,6 +49,19 @@ PanelWindow {
   Remap {
     id: remap
     window: desktop
+  }
+
+  // Drawn again only when the picture changes: each new frame of a layer
+  // under the windows has Hyprland blur the screen again (Ui/DrawOnChange).
+  DrawOnChange {
+    id: drawing
+    window: desktop
+    // Not before the boot's lock is up (Commons/BootLock.qml).
+    shown: !BootLock.pending && !remap.remapping
+    content: [desktop.plugin.shownSource, shownImage.status]
+    // A change of background, from the band's first frame to its images
+    // let go.
+    busy: desktop.plugin.incoming !== "" || desktop.plugin.outgoing !== ""
   }
 
   // An image as the screen draws it: over all of it, cropped to fill it,

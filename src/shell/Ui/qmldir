@@ -13,6 +13,7 @@ ButtonGroup ButtonGroup.qml
 CentredGlyph CentredGlyph.qml
 ConfirmDialog ConfirmDialog.qml
 CursorSurface CursorSurface.qml
+DrawOnChange DrawOnChange.qml
 Dropdown Dropdown.qml
 LevelSlider LevelSlider.qml
 Panel Panel.qml

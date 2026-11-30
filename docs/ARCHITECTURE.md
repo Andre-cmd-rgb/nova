@@ -223,6 +223,8 @@ A see-through bar has no surface, so `nova-theme bar` measures the background al
 
 The shell draws the shade as a layer of its own (`nova-bar-shade`) under the windows, twice the bar deep, so it ends in nothing rather than in a line.
 
+The shade and the background (`nova-background`) draw a frame only when what they show changes (`src/shell/Ui/DrawOnChange.qml`, with Quickshell's `updatesEnabled`). Qt asks every window of the shell for a frame when an animation starts in any of them, and each new frame of a layer under the windows has Hyprland blur the screen again for the see-through ones: a frame of 28 to 67 ms at 3840x2400 on the P1's Intel GPU, at the start of every menu, panel and fade of the shell.
+
 ### Backgrounds
 
 `nova theme bg pick|next|set`:
