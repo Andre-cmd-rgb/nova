@@ -27,7 +27,52 @@ ShellRoot {
       test.waitForCancellation = true
       open()
       start()
-      cancelSoon.start()
+    }
+  }
+
+  // The enrolment that waits, cancelled once it runs; looked at once its
+  // end has come.
+  Connections {
+    target: sheet.enrollProc
+    function onStarted() {
+      if (!test.waitForCancellation) return
+      sheet.cancel()
+      test.check(!sheet.opened && !sheet.enrolling, "cancel closes the sheet and stops enrolment")
+      test.when(() => !sheet.enrollProc.running, "the cancelled enrolment ends", () => {
+        test.check(test.saves === 1 && !sheet.completed && sheet.error === "", "a cancelled process exit neither saves nor shows an error")
+        console.log("DONE")
+        Qt.quit()
+      })
+    }
+  }
+
+  // <then> once <ready> holds, looked at every 50 ms; <what> fails after 5 s.
+  function when(ready, what, then) {
+    waiter.ready = ready
+    waiter.what = what
+    waiter.then = then
+    waiter.left = 100
+    waiter.restart()
+  }
+
+  Timer {
+    id: waiter
+    property var ready: null
+    property var then: null
+    property string what: ""
+    property int left: 0
+    interval: 50
+    repeat: true
+    onTriggered: {
+      if (ready()) {
+        stop()
+        then()
+      } else if (--left <= 0) {
+        stop()
+        test.check(false, what)
+        console.log("DONE")
+        Qt.quit()
+      }
     }
   }
 
@@ -77,22 +122,4 @@ ShellRoot {
     sheet.start()
   })
 
-  Timer {
-    id: cancelSoon
-    interval: 100
-    onTriggered: {
-      sheet.cancel()
-      check(!sheet.opened && !sheet.enrolling, "cancel closes the sheet and stops enrolment")
-      verifyStopped.start()
-    }
-  }
-  Timer {
-    id: verifyStopped
-    interval: 200
-    onTriggered: {
-      check(test.saves === 1 && !sheet.completed && sheet.error === "", "a cancelled process exit neither saves nor shows an error")
-      console.log("DONE")
-      Qt.quit()
-    }
-  }
 }

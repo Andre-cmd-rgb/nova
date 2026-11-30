@@ -110,8 +110,8 @@ SettingsSheet {
   onCanceled: cancel()
   Component.onDestruction: cancel()
 
-  Process {
-    id: enrollProc
+  // The enrolment; tests/qml/fingerprint-test.qml sees it start and end.
+  property Process enrollProc: Process {
     environment: ({ LC_ALL: "C" })
     stdout: SplitParser { onRead: function (line) { root.acceptLine(line) } }
     stderr: SplitParser { onRead: function (line) { root.acceptLine(line) } }
