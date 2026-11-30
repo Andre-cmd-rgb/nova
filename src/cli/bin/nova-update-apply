@@ -1222,11 +1222,15 @@ mark_as_deps() { # package...
 # stopped (its folder cut short, or put aside by a try that stopped then)
 # goes in again whole over the files it had unpacked, as any package cut
 # short, with the lists read first, alone, to say which: its folder out of
-# the way, which libalpm refuses, and with its --overwrite. Then the record
-# has no more of it to put in.
+# the way, which libalpm refuses, and with its --overwrite. So do the
+# keyrings when an earlier try put aside any other package (the record's
+# cut): one they depend on, pacman say, they pull in again, and it too
+# needs its --overwrite, which for a package not in the transaction does
+# nothing. Then the record has no more of the keyrings to put in; the rest
+# -Su puts in, and says so.
 update_keyrings() { # the folders cut short
   local folder name
-  local -a folders=() names=() overwrite=() kept=()
+  local -a folders=() names=() others=() overwrite=() kept=()
   for folder in "$@"; do
     ! is_keyring "${folder%-*-*}" || folders+=("$folder")
   done
@@ -1234,7 +1238,7 @@ update_keyrings() { # the folders cut short
     if is_keyring "$name"; then names+=("$name"); else kept+=("$name"); fi
   done
   for folder in "${folders[@]}"; do names+=("${folder%-*-*}"); done
-  if (( ! ${#names[@]} )); then
+  if (( ${#names[@]} + ${#kept[@]} == 0 )); then
     read_release_lists --needed --noconfirm "${KEYRINGS[@]}"
     return 0
   fi
@@ -1242,8 +1246,10 @@ update_keyrings() { # the folders cut short
   put_aside_cut_short "${folders[@]}"
   read_sync_listed
   mapfile -t names < <(cut_in_lists "${names[@]}")
-  fetch_cut_short "${names[@]}"
+  mapfile -t others < <(cut_in_lists "${kept[@]}" 2> /dev/null)
+  fetch_cut_short "${names[@]}" "${others[@]}"
   (( ! ${#names[@]} )) || mapfile -t overwrite < <(cut_short_overwrite "${names[@]}")
+  (( ! ${#others[@]} )) || mapfile -t -O "${#overwrite[@]}" overwrite < <(cut_short_overwrite "${others[@]}" 2> /dev/null)
   transaction "${env_skip[@]}" pacman -S --needed --noconfirm "${overwrite[@]}" -- "${KEYRINGS[@]}" || pacman_failed
   (( ! stopping )) || pacman_failed
   record_set cut "${kept[*]}"

@@ -1989,6 +1989,36 @@ pacman -Su --noconfirm -- bash" ]
   grep -q "the update to v1.1.0 was stopped (Ctrl+C), and stays unfinished" "$SCRATCH/out"
 }
 
+# Try A cut pacman short, which was explicit; try B put its folder aside and
+# stopped before -Su; try C is at a release whose keyring, newer, depends on
+# pacman: the keyrings pull pacman in again, as a dependency, with its
+# --overwrite, from the lists read alone first; -Su puts it in again.
+@test "a package an earlier try put aside, which the keyrings pull in, goes in with its --overwrite" {
+  prepare_update
+  installed_old
+  installed archlinux-keyring-20261001-1 pacman-7.0.0-1
+  pacman_puts_bash 1
+  run run_update
+  [ "$status" -eq 1 ]
+  grep -q '^# explicit: .*\bpacman\b' "$REPOFILE.nova-began"
+  rm -r "$NOVA_ROOT/var/lib/pacman/local/pacman-7.0.0-1"
+  echo '# cut: pacman' >>"$REPOFILE.nova-began"
+  sed -i '/^# lists:/d' "$REPOFILE.nova-began"
+  echo 'pacman usr/bin/pacman' >"$SCRATCH/unpacked"
+  echo 'archlinux-keyring pacman' >"$SCRATCH/depends"
+  printf '%s\n' 'core archlinux-keyring 20261101-1' 'core pacman 7.1.0-1' >"$SCRATCH/more-lists"
+  put "$NOVA_ROOT/var/cache/pacman/pkg/pacman-7.1.0-1-x86_64.pkg.tar.zst"
+  pacman_puts_bash 0
+  # The keyrings' transaction pulls pacman in, as libalpm does a dependency.
+  sed -i 's|^  -Sl) |  -S) [[ " $* " != *" archlinux-keyring "* ]] \|\| { mkdir -p "$NOVA_ROOT/var/lib/pacman/local/pacman-7.1.0-1"; printf "%%REASON%%\\n1\\n" >"$NOVA_ROOT/var/lib/pacman/local/pacman-7.1.0-1/desc"; : >"$NOVA_ROOT/var/lib/pacman/local/pacman-7.1.0-1/files"; } ;;\n  -Qlpq) [[ $3 == */pacman-7.1.0-1-x86_64.pkg.tar.zst ]] \&\& printf "%s\\n" /usr/ /usr/bin/pacman ;;\n&|' "$SCRATCH/bin/pacman"
+  rm "$SCRATCH/calls"
+  run run_update
+  [ "$status" -eq 0 ]
+  [ "$(grep -e '^pacman -Syy' -e '^pacman -S ' -e '^pacman -Su' -e '^pacman -D' "$SCRATCH/calls")" = "pacman -Syy --noconfirm
+pacman -S --needed --noconfirm --overwrite usr/bin/pacman -- archlinux-keyring nova-keyring
+pacman -Su --noconfirm --overwrite usr/bin/pacman -- bash pacman" ]
+}
+
 # pacman cut short in a try's -Su, and the keyrings depend on it: its
 # folder, cut short, stands for it until -Su puts it in again. Taken out
 # before them, pacman would put it in with the keyring, without --overwrite.
