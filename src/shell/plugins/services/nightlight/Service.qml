@@ -73,9 +73,9 @@ Item {
   }
 
   // When a switch ends: the one asked for meanwhile, or else a look at what
-  // hyprsunset now says.
-  Process {
-    id: switching
+  // hyprsunset now says. Kept as a property: tests/qml/nightlight-service-test.qml
+  // sees it run and end.
+  property Process switching: Process {
 
     function start(state) {
       command = ["nova-toggle-nightlight", state]

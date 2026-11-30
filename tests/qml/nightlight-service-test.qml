@@ -11,7 +11,9 @@ import "plugins/services/nightlight" as NightLight
 // a night it turned on, leaves one turned on by hand, and forgets its last
 // turn, so that switched on again it makes it again; and a shell started
 // again in the same session makes no turn already made.
-// nova-toggle-nightlight is a stub that notes each call.
+// nova-toggle-nightlight is a stub that notes each call. Each step waits for
+// the switches it checks, and for none more coming: none runs, and none
+// waits for the one running.
 ShellRoot {
   id: test
 
@@ -37,7 +39,6 @@ ShellRoot {
 
   property var first: null
   property var second: null
-  property int step: 0
   property Item stage: Item {}
 
   function check(name, got, want) {
@@ -77,51 +78,111 @@ ShellRoot {
     NightLight.Service {}
   }
 
-  // Each step a second after the one before: the switch is a process.
-  Timer {
-    id: next
-    interval: 1200
-    onTriggered: test.go()
+  function finish() {
+    console.log("DONE")
+    Qt.quit()
   }
 
-  function go() {
-    step += 1
-    if (step === 1) {
+  // <then> once <ready> holds, looked at every 50 ms; <what> fails after 5 s.
+  function when(ready, what, then) {
+    waiter.ready = ready
+    waiter.what = what
+    waiter.then = then
+    waiter.left = 100
+    waiter.restart()
+  }
+
+  Timer {
+    id: waiter
+    property var ready: null
+    property var then: null
+    property string what: ""
+    property int left: 0
+    interval: 50
+    repeat: true
+    onTriggered: {
+      if (ready()) {
+        stop()
+        then()
+      } else if (--left <= 0) {
+        stop()
+        test.check(what, false, true)
+        test.finish()
+      }
+    }
+  }
+
+  // No switch runs, nor waits for the one running: none more comes until
+  // something asks.
+  function quiet(service) {
+    return !service.switching.running && service.waiting === ""
+  }
+
+  // <then> once <count> switches have been made and none more is coming. A
+  // step whose check is that nothing came asks for it a turn after the
+  // hours were set: the service follows new hours a turn after they change
+  // (Qt.callLater), and this is asked after it.
+  function switched(count, what, then) {
+    Qt.callLater(() => when(() => made().length >= count && quiet(first), what, then))
+  }
+
+  function step1() {
+    when(() => made().length >= 1 && quiet(first) && kept() !== "", "hours that hold now: on", () => {
       check("hours that hold now: on", made(), ["on"])
       check("the turn made is kept for the session, by its day", /^on \d{4}-\d\d-\d\d$/.test(kept()), true)
       const ahead = (first.nextTurn - Date.now()) / 60000
       check("a timer waits for the next turn, the end of the hours in an hour", ahead > 58 && ahead <= 60, true)
       first.setNightlight(false)
       fakeShell.shellConfig = hours(moved, 60)
-    } else if (step === 2) {
-      check("off by hand, and the turn five minutes earlier: still off", made(), ["on", "off"])
-      fakeShell.shellConfig = hours(60, 120)
-    } else if (step === 3) {
-      check("hours that no longer hold now: off", made(), ["on", "off", "off"])
-      fakeShell.shellConfig = hours(-60, 60)
-    } else if (step === 4) {
-      check("and that hold again: on", made().slice(3), ["on"])
-      fakeShell.shellConfig = { nightlight: { schedule: "off" } }
-    } else if (step === 5) {
+      switched(2, "off by hand, and the turn five minutes earlier: still off", () => {
+        check("off by hand, and the turn five minutes earlier: still off", made(), ["on", "off"])
+        fakeShell.shellConfig = hours(60, 120)
+        switched(3, "hours that no longer hold now: off", () => {
+          check("hours that no longer hold now: off", made(), ["on", "off", "off"])
+          fakeShell.shellConfig = hours(-60, 60)
+          switched(4, "and that hold again: on", step4)
+        })
+      })
+    })
+  }
+
+  function step4() {
+    check("and that hold again: on", made().slice(3), ["on"])
+    fakeShell.shellConfig = { nightlight: { schedule: "off" } }
+    switched(5, "the schedule off ends the night it turned on, and forgets the turn", () => {
       check("the schedule off ends the night it turned on, and forgets the turn", [made().slice(4), kept()], [["off"], ""])
       check("and waits for no turn", first.nextTurn, 0)
       fakeShell.shellConfig = hours(-60, 60)
-    } else if (step === 6) {
-      check("on again, the same hours turn it on again", made().slice(5), ["on"])
-      first.setNightlight(false)
-      first.setNightlight(true)
-    } else if (step === 7) {
-      check("off and on by hand", made().slice(6), ["off", "on"])
-      fakeShell.shellConfig = { nightlight: { schedule: "off" } }
-    } else if (step === 8) {
-      check("the schedule off leaves a night turned on by hand", made().length, 8)
+      switched(6, "on again, the same hours turn it on again", () => {
+        check("on again, the same hours turn it on again", made().slice(5), ["on"])
+        first.setNightlight(false)
+        first.setNightlight(true)
+        switched(8, "off and on by hand", step7)
+      })
+    })
+  }
+
+  function step7() {
+    check("off and on by hand", made().slice(6), ["off", "on"])
+    fakeShell.shellConfig = { nightlight: { schedule: "off" } }
+    // Switched off, it decides at once (stop), and forgets its turn.
+    switched(8, "the schedule off leaves a night turned on by hand", () => {
+      check("the schedule off leaves a night turned on by hand", [made().length, kept()], [8, ""])
       fakeShell.shellConfig = hours(-60, 60)
-    } else if (step === 9) {
-      check("on again: its turn, though the night is on already", made().slice(8), ["on"])
-      first.destroy()
-    } else if (step === 10) {
-      second = service.createObject(stage, { shell: fakeShell })
-    } else {
+      switched(9, "on again: its turn, though the night is on already", () => {
+        check("on again: its turn, though the night is on already", made().slice(8), ["on"])
+        first.destroy()
+        // Gone at the end of the turn.
+        Qt.callLater(restarted)
+      })
+    })
+  }
+
+  // Started again, it has read the turn kept once it aims its timer at the
+  // next turn, which it does as it follows the schedule after the read.
+  function restarted() {
+    second = service.createObject(stage, { shell: fakeShell })
+    when(() => second.nextTurn > 0 && quiet(second), "a shell started again reads the turn kept", () => {
       check("a shell started again makes no turn made already", made().length, 9)
       // Tromsø at midwinter: no sunrise in the days ahead.
       second.place = { latitude: 69.65, longitude: 18.96 }
@@ -130,16 +191,13 @@ ShellRoot {
       check("by the sun with no turn in the days ahead (a polar night), it looks again a day on", second.lookAgainAfter(polarNoon), polarNoon + 86400000)
       fakeShell.shellConfig = { nightlight: { schedule: "off" } }
       check("and with no schedule, never", second.lookAgainAfter(polarNoon), null)
-      console.log("DONE")
-      Qt.quit()
-      return
-    }
-    next.restart()
+      finish()
+    })
   }
 
   // A turn later: Quickshell takes Qt.quit() only once the shell is up.
   Component.onCompleted: Qt.callLater(() => {
     first = service.createObject(stage, { shell: fakeShell })
-    next.start()
+    step1()
   })
 }
