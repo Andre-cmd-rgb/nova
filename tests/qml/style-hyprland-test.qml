@@ -7,7 +7,8 @@ import qs.Commons as Commons
 
 // What Style asks Hyprland, with hyprctl a stub: its rounding and gaps once
 // as the shell starts, not again for the gaps toggle's first reading; and
-// again when the toggle changes.
+// again when the toggle changes. Each step waits for what it checks, as a
+// stub is a process to start, which under load takes more than a second.
 ShellRoot {
   id: test
 
@@ -48,13 +49,22 @@ ShellRoot {
 
   Component.onCompleted: folder.running = true
 
-  // Given time, the second reading of old would have come by now.
+  // Both asked and answered, and the toggle's file read: a second reading
+  // that it set off would be waiting now (Style's settling) or under way.
+  // Looked at every 50 ms, for 5 s at most.
   Timer {
     id: started
-    interval: 1000
+    property int left: 100
+    interval: 50
+    repeat: true
     onTriggered: {
+      const ready = test.asked().length >= 2 && Style.noGapsRead
+        && !Style.roundingQuery.running && !Style.gapsQuery.running
+      if (!ready && --left > 0) return
+      stop()
       test.check("asked once as the shell starts", test.asked().sort(),
         ["hyprctl -j getoption decoration:rounding", "hyprctl -j getoption general:gaps_out"])
+      test.check("not again for the gaps toggle's first reading", Style.settling.running, false)
       toggle.running = true
       changed.start()
     }
