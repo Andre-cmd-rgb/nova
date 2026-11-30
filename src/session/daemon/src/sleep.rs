@@ -458,6 +458,13 @@ if [[ -e '{0}/unsecured' ]]; then : >\"$marker\"; exit 1; fi",
         // The logind there at the start is no news to the shell.
         assert!(!ctx.runtime.join(NEW_LOGIND).exists());
         drop(logind_one);
+        // The new logind comes once the old one's name is free, which the
+        // bus lets go only once it has seen the old connection close: asked
+        // for before, it was still taken.
+        let probe = Bus::connect(&private.address).unwrap();
+        wait_until("the old logind's name let go", || {
+            probe.name_owner(LOGIND).is_ok_and(|owner| owner.is_none())
+        });
         let second: Handed = Arc::default();
         let _logind_two = logind(&private.address, second.clone());
         wait_until("an inhibitor from the new logind", || {
