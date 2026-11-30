@@ -304,7 +304,7 @@ keep_record() { # 1 when this try found the copies
   local -a before=()
   [[ ! -e $BEGAN ]] || return 0
   if (( ! $1 )) || [[ -e $BOOT_UNCHECKED ]]; then
-    # Each package whole, its reason in its desc, which mark_as_deps reads.
+    # Each package whole, its reason in its desc, which restore_reasons reads.
     installed_list | record_write "snapshot=$( (( $1 )) || echo "${pre:-}")" "explicit=$(explicit_names)"
     return 0
   fi
@@ -1198,23 +1198,60 @@ read_release_lists() { # pacman arguments after -Syy
   fi
 }
 
-# A package cut short goes in again as pacman puts in one it is named:
-# explicitly. One that was not before the update's first try (the record's
-# list of those: one a dependency then, or one the release brings as one) is
-# marked a dependency again, as pacman had it, never with --asdeps on the
+# A package cut short goes in again as pacman puts in one it is named,
+# explicitly, or as a dependency where the keyrings pulled it in. Each is
+# given again the reason it had before the update's first try, by the
+# record's list of the explicit ones then: a dependency, or one the release
+# brings as one, is one again; one that was explicit, or that replaces one
+# that was (as libalpm gives a replacement the reason of what it replaces:
+# sync.c), is explicit. Never with --asdeps or --asexplicit on the
 # transaction, which would mark every package it names. Without the list (a
 # record made by a later try, of a half-done system) nothing is marked.
-mark_as_deps() { # package...
-  local explicit name
-  local -a deps=()
+restore_reasons() { # package...
+  local explicit name want info replaced
+  local -a deps=() explicits=()
   explicit=$(record_value explicit)
   [[ -n $explicit ]] || return 0
   for name in "$@"; do
-    [[ " $explicit " == *" $name "* ]] || deps+=("$name")
+    want=dependency
+    if [[ " $explicit " == *" $name "* ]]; then
+      want=explicit
+    else
+      info=''
+      ask_pacman info -Si -- "$name" || true
+      for replaced in $(awk '/^[^ ]/ { replaces = ($0 ~ /^Replaces +:/); sub(/^[^:]*: */, "") } replaces && $0 != "None"' <<< "$info"); do
+        [[ " $explicit " != *" ${replaced%%[<>=]*} "* ]] || want=explicit
+      done
+    fi
+    [[ $want != "$(installed_reason "$name")" ]] || continue
+    if [[ $want == dependency ]]; then deps+=("$name"); else explicits+=("$name"); fi
   done
-  (( ${#deps[@]} )) || return 0
-  transaction pacman -D --asdeps -- "${deps[@]}" ||
-    warn "could not mark ${deps[*]} as dependencies again, as they were (sudo pacman -D --asdeps ${deps[*]} does)"
+  if (( ${#deps[@]} )); then
+    transaction pacman -D --asdeps -- "${deps[@]}" ||
+      warn "could not mark ${deps[*]} as dependencies again, as they were (sudo pacman -D --asdeps ${deps[*]} does)"
+  fi
+  if (( ${#explicits[@]} )); then
+    transaction pacman -D --asexplicit -- "${explicits[@]}" ||
+      warn "could not mark ${explicits[*]} as installed explicitly again, as they were (sudo pacman -D --asexplicit ${explicits[*]} does)"
+  fi
+}
+
+# How a package is installed, by its folder's desc: "dependency" for
+# %REASON% 1, else "explicit", as libalpm writes a reason only for a
+# dependency; one with no folder whole is one pacman was named.
+installed_reason() { # package
+  local dir
+  for dir in "$ROOT"/var/lib/pacman/local/"$1"-*/; do
+    dir=${dir%/}
+    [[ -f $dir/desc && $(sed 's/-[^-]*-[^-]*$//' <<< "${dir##*/}") == "$1" ]] || continue
+    if awk 'prev == "%REASON%" && $0 + 0 != 0 { found = 1 } { prev = $0 } END { exit !found }' "$dir/desc"; then
+      echo dependency
+    else
+      echo explicit
+    fi
+    return 0
+  done
+  echo explicit
 }
 
 # The keyrings, at the release's version, before anything else: pacman
@@ -1253,7 +1290,7 @@ update_keyrings() { # the folders cut short
   transaction "${env_skip[@]}" pacman -S --needed --noconfirm "${overwrite[@]}" -- "${KEYRINGS[@]}" || pacman_failed
   (( ! stopping )) || pacman_failed
   record_set cut "${kept[*]}"
-  mark_as_deps "${names[@]}"
+  restore_reasons "${names[@]}"
   (( ! stopping )) || pacman_failed
 }
 
@@ -1734,7 +1771,7 @@ main() {
   log_from=$(stat -c %s -- "$PACMAN_LOG" 2> /dev/null) || log_from=0
   transaction "${env_skip[@]}" pacman "${pacman_args[@]}" "${overwrite[@]}" "${targets[@]}" || pacman_failed
   all_in
-  mark_as_deps "${cut_names[@]}"
+  restore_reasons "${cut_names[@]}"
   (( ! ${#left[@]} )) || drop_left_behind "${env_skip[@]}"
   trap - INT
 

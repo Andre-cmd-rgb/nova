@@ -1425,7 +1425,14 @@ for prep_dir in "$prep_local"/*/; do
 done
 if [[ $prep_op != -S*w* && -r $SCRATCH/unpacked ]]; then
   while read -r prep_name prep_path; do
-    compgen -G "$prep_local/$prep_name-*-*/" >/dev/null && continue
+    # Installed: a folder of this name exactly, as name-version-release
+    # (pacman-mirrorlist's is not pacman's).
+    prep_has=0
+    for prep_d in "$prep_local/$prep_name"-*-*/; do
+      prep_d=${prep_d%/}; prep_d=${prep_d##*/}
+      [[ -d $prep_local/$prep_d && ${prep_d%-*-*} == "$prep_name" ]] && prep_has=1
+    done
+    (( prep_has )) && continue
     prep_in=0
     prep_named "$prep_name" && prep_in=1
     for prep_t in "${prep_targets[@]}"; do
@@ -1521,6 +1528,10 @@ STUB
   rm -r "$db/pacman-2-1"
   prep -S --needed --noconfirm archlinux-keyring
   [ "$status" -eq 1 ] && [[ $output == *"pacman: /usr/bin/pacman exists in filesystem"* ]]
+  # A folder whose name only begins as pacman's is another package's.
+  installed pacman-mirrorlist-20261101-1
+  prep -S --needed --noconfirm archlinux-keyring
+  [ "$status" -eq 1 ] && [[ $output == *"pacman: /usr/bin/pacman exists in filesystem"* ]]
 }
 
 # pacman -Sl in that stub: the release's bash and glibc, marked as pacman
@@ -1535,6 +1546,7 @@ for name in bash glibc; do
     [[ -d $dir ]] || continue
     dir=${dir%/}
     dir=${dir##*/}
+    [[ ${dir%-*-*} == "$name" ]] || continue
     if [[ $dir == "$name-$version" ]]; then mark=' [installed]'; else mark=" [installed: ${dir#"$name"-}]"; fi
   done
   echo "core $name $version$mark"
@@ -1992,7 +2004,8 @@ pacman -Su --noconfirm -- bash" ]
 # Try A cut pacman short, which was explicit; try B put its folder aside and
 # stopped before -Su; try C is at a release whose keyring, newer, depends on
 # pacman: the keyrings pull pacman in again, as a dependency, with its
-# --overwrite, from the lists read alone first; -Su puts it in again.
+# --overwrite, from the lists read alone first; -Su puts it in again, and
+# it is explicit again after.
 @test "a package an earlier try put aside, which the keyrings pull in, goes in with its --overwrite" {
   prepare_update
   installed_old
@@ -2016,7 +2029,31 @@ pacman -Su --noconfirm -- bash" ]
   [ "$status" -eq 0 ]
   [ "$(grep -e '^pacman -Syy' -e '^pacman -S ' -e '^pacman -Su' -e '^pacman -D' "$SCRATCH/calls")" = "pacman -Syy --noconfirm
 pacman -S --needed --noconfirm --overwrite usr/bin/pacman -- archlinux-keyring nova-keyring
-pacman -Su --noconfirm --overwrite usr/bin/pacman -- bash pacman" ]
+pacman -Su --noconfirm --overwrite usr/bin/pacman -- bash pacman
+pacman -D --noconfirm --asexplicit -- pacman" ]
+}
+
+# The release replaces nano with nano-plus, and nano was explicit: libalpm
+# gives a replacement the reason of what it replaces (sync.c), so nano-plus,
+# cut short and named again, stays explicit.
+@test "a package cut short that replaces an explicit one stays explicit" {
+  prepare_update
+  installed_old
+  installed nano-8.0-1
+  pacman_puts_bash 1
+  run run_update
+  [ "$status" -eq 1 ]
+  rm -r "$NOVA_ROOT/var/lib/pacman/local/nano-8.0-1"
+  mkdir -p "$NOVA_ROOT/var/lib/pacman/local/nano-plus-9.0-1"
+  put "$NOVA_ROOT/var/cache/pacman/pkg/nano-plus-9.0-1-x86_64.pkg.tar.zst"
+  echo 'extra nano-plus 9.0-1' >"$SCRATCH/more-lists"
+  pacman_puts_bash 0
+  sed -i 's|^  -Sl) |  -Si) [[ $3 != nano-plus ]] \|\| printf "%s\\n" "Name            : nano-plus" "Replaces        : nano<9" "Depends On      : glibc" ;;\n&|' "$SCRATCH/bin/pacman"
+  rm "$SCRATCH/calls"
+  run run_update
+  [ "$status" -eq 0 ]
+  grep -qx 'pacman -Su --noconfirm -- bash nano-plus' "$SCRATCH/calls"
+  fails grep -q '^pacman -D' "$SCRATCH/calls"
 }
 
 # pacman cut short in a try's -Su, and the keyrings depend on it: its
