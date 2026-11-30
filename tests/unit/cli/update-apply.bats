@@ -808,7 +808,8 @@ pacman -Qu" ]
   grep -qx "a command's error" "$log"
   [[ $output != *"after the pipe"* ]]
   rm -f "$log"
-  run bash -c 'source "$1"; LOG=$2; trap on_hangup HUP; kill -HUP $$; warn "after the hangup"' _ "$script" "$log"
+  # A hangup ignored by what started the tests, a bash could not trap.
+  run env --default-signal=HUP bash -c 'source "$1"; LOG=$2; trap on_hangup HUP; kill -HUP $$; warn "after the hangup"' _ "$script" "$log"
   [ "$status" -eq 0 ]
   grep -qx '==> the terminal closed; continuing here' "$log"
   grep -qx 'nova update: after the hangup' "$log"
@@ -822,7 +823,7 @@ pacman -Qu" ]
   run bash -c 'source "$1"; LOG=$2; exec >&-; out 1 "a line"; warn "on"; echo "$(readlink /proc/$$/fd/1) $(readlink /proc/$$/fd/2)" >"$3"' _ "$script" "$log" "$SCRATCH/after-pipe"
   [ "$status" -eq 0 ]
   [ "$(cat "$SCRATCH/after-pipe")" = '/dev/null /dev/null' ]
-  run bash -c 'source "$1"; LOG=$2; trap on_hangup HUP; kill -HUP $$; warn "on"; echo "$(readlink /proc/$$/fd/1) $(readlink /proc/$$/fd/2)" >"$3"' _ "$script" "$log" "$SCRATCH/after-hup"
+  run env --default-signal=HUP bash -c 'source "$1"; LOG=$2; trap on_hangup HUP; kill -HUP $$; warn "on"; echo "$(readlink /proc/$$/fd/1) $(readlink /proc/$$/fd/2)" >"$3"' _ "$script" "$log" "$SCRATCH/after-hup"
   [ "$status" -eq 0 ]
   [ "$(cat "$SCRATCH/after-hup")" = '/dev/null /dev/null' ]
   [ ! -e "$SCRATCH/no-folder" ]
@@ -883,7 +884,7 @@ until_line() { # file line
 # The update in a process group of its own, as a terminal's foreground job:
 # its Ctrl+C and hangup go to that group. Its output into $SCRATCH/out.
 update_in_terminal() {
-  PATH="$SCRATCH/bin:$PATH" setsid env --default-signal=INT "$SCRATCH/lib/nova-update-apply" --tag v1.1.0 --version 1.1.0 \
+  PATH="$SCRATCH/bin:$PATH" setsid env --default-signal=INT,HUP "$SCRATCH/lib/nova-update-apply" --tag v1.1.0 --version 1.1.0 \
     --arch-date 2026/10/19 --nova-repo https://example.org/repo --noconfirm >"$SCRATCH/out" 2>&1 &
   update=$!
 }
