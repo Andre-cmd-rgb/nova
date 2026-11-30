@@ -66,8 +66,10 @@ Item {
     if (!readSettle.running) readSettle.start()
   }
 
-  Timer {
-    id: readSettle
+  // Kept as properties, the timer and the two processes:
+  // tests/qml/batterylife-service-test.qml sees a read settle, run and end,
+  // and a sample end with none of them begun.
+  property Timer readSettle: Timer {
     interval: 200
     onTriggered: root.read()
   }
@@ -77,12 +79,11 @@ Item {
   property bool readStale: false
 
   function read() {
-    if (readProc.running) readStale = true
-    else readProc.running = true
+    if (reader.running) readStale = true
+    else reader.running = true
   }
 
-  Process {
-    id: readProc
+  property Process reader: Process {
     command: [root.helper, "json", "--days", "7", "--sessions", "12"]
     stdout: StdioCollector {
       waitForEnd: true
@@ -108,14 +109,13 @@ Item {
   function sample() {
     // A sample still in flight is a sample: asking twice writes two rows a
     // few milliseconds apart, which is noise in every average downstream.
-    if (sampleProc.running) return
-    sampleProc.running = true
+    if (sampler.running) return
+    sampler.running = true
   }
 
   Component.onCompleted: sample()
 
-  Process {
-    id: sampleProc
+  property Process sampler: Process {
     command: [root.helper, "sample"]
     onExited: {
       root.sampled()

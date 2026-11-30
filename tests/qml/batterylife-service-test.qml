@@ -10,7 +10,9 @@ import "plugins/batterylife" as BatteryLife
 // something holds the service (the bar's widget, the Settings page), at
 // once as the first comes; and the sampling
 // intervals from the CLI's config file, read as it is made, written and
-// removed, with no process.
+// removed, with no process. A read after a sample is asked as the sample
+// ends, and settles first: "no read" is checked as the sample has ended,
+// with no read settling or running.
 ShellRoot {
   id: test
 
@@ -79,16 +81,15 @@ ShellRoot {
     }
   }
 
-  // <next> after <ms>, for what must not come.
-  function later(ms, next) {
-    pause.next = next
-    pause.interval = ms
-    pause.restart()
+  // No sample, read or read to come under way.
+  function quiet() {
+    return !service.sampler.running && !service.readSettle.running && !service.reader.running
   }
-  Timer {
-    id: pause
-    property var next: null
-    onTriggered: next()
+
+  // What reads there are after a sample that has ended: the settling and the
+  // read, then the calls from <from> on.
+  function afterSample(from) {
+    return [service.readSettle.running, service.reader.running, calls().slice(from)]
   }
 
   Component {
@@ -98,22 +99,20 @@ ShellRoot {
 
   Component.onCompleted: Qt.callLater(() => {
     service = made.createObject(stage, { helper: "batterylife" })
-    when(() => calls().length > 0 && service.configWatched, unheld, "a sample as it starts")
+    when(() => calls().length > 0 && service.configWatched && !service.sampler.running, unheld, "a sample as it starts")
   })
 
   function unheld() {
-    later(800, () => {
-      check("a sample as it starts, and with nothing showing it, no read", calls(), ["batterylife sample"])
-      service.hold()
-      when(() => calls().length === 2, held, "the first to hold it reads at once")
-    })
+    check("a sample as it starts, and with nothing showing it, no read", afterSample(0), [false, false, ["batterylife sample"]])
+    service.hold()
+    when(() => calls().length >= 2 && quiet(), held, "the first to hold it reads at once")
   }
 
   function held() {
-    check("the first to hold it reads at once", calls()[1], read)
+    check("the first to hold it reads at once", calls().slice(1), [read])
     service.hold()
     service.sample()
-    when(() => calls().length === 4, () => {
+    when(() => calls().length >= 4 && quiet(), () => {
       check("held, a sample is read", calls().slice(2), ["batterylife sample", read])
       service.release()
       check("released once of twice, still held", service.holds, 1)
@@ -121,11 +120,11 @@ ShellRoot {
       service.release()
       check("released by both, and once too often, held by none", service.holds, 0)
       service.sample()
-      when(() => calls().length === 5, () => later(800, () => {
-        check("held by none, a sample is not read", calls().slice(4), ["batterylife sample"])
+      when(() => calls().length >= 5 && !service.sampler.running, () => {
+        check("held by none, a sample is not read", afterSample(4), [false, false, ["batterylife sample"]])
         check("no power modes: the bar's panel holds those itself (Commons/PowerModes)", calls("nova-power-profile"), [])
         settings()
-      }), "the sample")
+      }, "the sample")
     }, "the sample and its read")
   }
 
