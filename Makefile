@@ -5,6 +5,14 @@
 
 PREFIX   ?= /usr
 DESTDIR  ?=
+# Never this system's own /: the nova package puts Nova there, through
+# pacman. A build root left empty (DESTDIR unset, or a variable that was) once
+# aimed a test's install at /, which only a missing permission stopped.
+ifneq ($(filter install install-%,$(MAKECMDGOALS)),)
+ifeq ($(filter-out /,$(abspath $(or $(DESTDIR),/))),)
+$(error make install needs DESTDIR, the root to install into, and never this system's /: the nova package puts Nova there, through pacman)
+endif
+endif
 SYSCONFDIR ?= /etc
 NOVA_SHARE := $(PREFIX)/share/nova
 NOVA_LIB   := $(PREFIX)/lib/nova
