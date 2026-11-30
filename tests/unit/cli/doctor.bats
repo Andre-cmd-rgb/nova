@@ -170,6 +170,19 @@ doctor() { "$REPO_ROOT/src/cli/bin/nova-doctor" "$@"; }
   [[ $output == *"warn  the kernel was updated since this boot"* ]]
 }
 
+# kernel-modules-hook keeps the replaced kernel's modules until the restart:
+# there, and no package's.
+@test "a kernel updated since boot is a warning when its modules are kept too" {
+  echo linux-nova >"$NOVA_MODULES_DIR/6.17.0-nova1/pkgbase"
+  stub pacman 'case $1 in -Q) echo "nova 1.0.0beta.1-1" ;; -Qk) echo "nova: 1200 total files, 0 missing files" ;;
+    -Qqo) [[ -n ${OWNER:-} ]] && echo "$OWNER" ;; esac'
+  OWNER=linux-nova run doctor
+  [[ $output == *"ok    the running kernel and its drivers are the installed ones (6.17.0-nova1)"* ]]
+  run doctor
+  [ "$status" -eq 0 ]
+  [[ $output == *"warn  the kernel was updated since this boot"*"Restart to use it."* ]]
+}
+
 # The question nova update answers after an update, the same way: NVIDIA's
 # module and libraries apart is a restart owed too, which nova doctor once
 # called the running kernel the installed one.

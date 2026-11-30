@@ -131,6 +131,7 @@ depends=(
   limine-entry-tool
   limine-snapper-sync
   mkinitcpio
+  kernel-modules-hook # the running kernel's modules, kept until the restart after a kernel update (data/boot)
   zram-generator
 
   # Fonts

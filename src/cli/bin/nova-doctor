@@ -164,8 +164,7 @@ check_kernel() {
   case $status:$reason in
     1:*) report ok "the running kernel and its drivers are the installed ones ($(uname -r))" ;;
     0:"The running kernel was replaced")
-      report warn "the kernel was updated since this boot" \
-        "Restart to use it; until then, a device plugged in now may not work." ;;
+      report warn "the kernel was updated since this boot" "Restart to use it." ;;
     0:"The NVIDIA driver was updated")
       report warn "NVIDIA's driver was updated since this boot" \
         "Restart to use it; until then, apps on the NVIDIA card may not start." ;;

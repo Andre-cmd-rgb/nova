@@ -9,9 +9,11 @@
 # it after an update ("<reason>: restart to finish the update"), and nova
 # doctor at any time.
 #
-#   The running kernel was replaced: its modules (/usr/lib/modules/<release>)
-#     are gone with the old package, so a device plugged in now may find no
-#     driver.
+#   The running kernel was replaced: its package is gone, and its modules
+#     (/usr/lib/modules/<release>) with it, or kept by kernel-modules-hook
+#     until the restart, so that a device plugged in now still finds its
+#     driver, and then no package's. A kernel installed by hand, with no
+#     pkgbase file, is never said to be replaced.
 #   The NVIDIA driver was updated: NVIDIA's kernel module and its libraries
 #     must be the same version, and the module loaded stays the old one until
 #     a restart, so apps on the NVIDIA card may not start. A card off the bus
@@ -29,7 +31,8 @@ modules=${NOVA_MODULES_DIR:-/usr/lib/modules}
 loaded_file=${NOVA_NVIDIA_VERSION_FILE:-/sys/module/nvidia/version}
 
 running=$(uname -r 2>/dev/null) && [[ -n $running ]] || exit 2
-if [[ ! -d $modules/$running ]]; then
+dir=$modules/$running
+if [[ ! -d $dir ]] || { [[ -e $dir/pkgbase ]] && ! pacman -Qqo -- "$dir/pkgbase" >/dev/null 2>&1; }; then
   echo "The running kernel was replaced"
   exit 0
 fi

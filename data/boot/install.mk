@@ -1,6 +1,11 @@
 # Boot chain: initramfs, Limine, snapper and the fallback guard. snapper owns
 # /etc/conf.d/snapper, so its config ships as a template: nova-install runs
 # `snapper -c root create-config --template nova /`.
+#
+# An update that replaces the running kernel takes its modules with it, and
+# until the restart a device plugged in found no driver. kernel-modules-hook
+# keeps them there until then; its linux-modules-cleanup.service, on for
+# everyone like a package's own .wants link, clears them at the next boot.
 # Tests live in tests/unit/installer.
 
 BOOT_SRC     := data/boot
@@ -18,3 +23,5 @@ install-boot:
 	install -Dm644 $(BOOT_SRC)/snapper/root $(DESTDIR)$(PREFIX)/share/snapper/config-templates/nova
 	install -Dm644 -t $(DESTDIR)$(BOOT_HOOKS) $(BOOT_SRC)/hooks/*.hook
 	install -Dm755 -t $(DESTDIR)$(NOVA_BIN) $(BOOT_SRC)/bin/*
+	install -d $(DESTDIR)$(SYSTEMD_SYSTEM)/basic.target.wants
+	ln -sf ../linux-modules-cleanup.service $(DESTDIR)$(SYSTEMD_SYSTEM)/basic.target.wants/linux-modules-cleanup.service
