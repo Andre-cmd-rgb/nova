@@ -12,8 +12,7 @@ setup() {
   ((EUID != 0)) || skip "run the tests as an ordinary account"
   export NOVA_ROOT=$SCRATCH/root
   kver=7.2.11-arch1-1-nova
-  put "$NOVA_ROOT/usr/lib/modules/$kver/pkgbase" linux-nova
-  put "$NOVA_ROOT/usr/lib/modules/$kver/vmlinuz"
+  kernel "$kver" linux-nova
   put "$NOVA_ROOT/boot/limine.conf" '/+Nova
   //linux-nova
     protocol: efi
@@ -36,6 +35,18 @@ put() { # path [content]
   printf '%s' "${2:-}" >"$1"
 }
 
+# A kernel's folder, and its package, which owns it; "kept", as
+# kernel-modules-hook keeps the one of a running kernel an update replaced,
+# the folder alone, no package's.
+kernel() { # release pkgbase [kept]
+  put "$NOVA_ROOT/usr/lib/modules/$1/pkgbase" "$2"
+  put "$NOVA_ROOT/usr/lib/modules/$1/vmlinuz"
+  [[ ${3:-} != kept ]] || return 0
+  put "$NOVA_ROOT/var/lib/pacman/local/$2-${1//-/.}-1/desc" "$2"
+  put "$NOVA_ROOT/var/lib/pacman/local/$2-${1//-/.}-1/files" \
+    "$(printf '%s\n' %FILES% "usr/lib/modules/$1/" "usr/lib/modules/$1/pkgbase" "usr/lib/modules/$1/vmlinuz")"
+}
+
 uki() { # name kernel-version: an image whose setup header names that kernel
   mkdir -p "$NOVA_ROOT/boot/EFI/Linux"
   printf 'MZ\0\0%s (linux@archlinux) #1 SMP PREEMPT_DYNAMIC\0' "$2" >"$NOVA_ROOT/boot/EFI/Linux/$1"
@@ -56,8 +67,7 @@ uki() { # name kernel-version: an image whose setup header names that kernel
 
 @test "boot entries: a missing image and a kernel without an entry are caught" {
   rm "$NOVA_ROOT/boot/EFI/Linux/nova_linux-nova.efi"
-  put "$NOVA_ROOT/usr/lib/modules/6.18.57-2-lts/pkgbase" linux-lts
-  put "$NOVA_ROOT/usr/lib/modules/6.18.57-2-lts/vmlinuz"
+  kernel 6.18.57-2-lts linux-lts
   run verify_boot_entries
   [ "$status" -eq 1 ]
   [[ $output == *"loads /EFI/Linux/nova_linux-nova.efi but"* ]]
@@ -65,11 +75,24 @@ uki() { # name kernel-version: an image whose setup header names that kernel
 }
 
 @test "boot entries: linux is not mistaken for linux-nova or linux-lts" {
-  put "$NOVA_ROOT/usr/lib/modules/7.2.11-arch1-1/pkgbase" linux
-  put "$NOVA_ROOT/usr/lib/modules/7.2.11-arch1-1/vmlinuz"
+  kernel 7.2.11-arch1-1 linux
   run verify_boot_entries
   [ "$status" -eq 1 ]
   [[ $output == *"no boot entry for the installed kernel linux"* ]]
+}
+
+# An update that replaced the running kernel: kernel-modules-hook has put its
+# folder back, whole, until the restart, beside the new kernel's.
+@test "boot entries: the replaced kernel's folder, kept until the restart, is no kernel to boot" {
+  kernel 7.2.10-arch1-1-nova linux-nova kept
+  kernel 6.18.56-1-lts linux-lts kept
+  run verify_boot_entries
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+  # Nor counted twice in the room its images need again.
+  truncate -s 3M "$NOVA_ROOT/boot/EFI/Linux/nova_linux-nova.efi" "$NOVA_ROOT/boot/EFI/Linux/nova_linux-nova-fallback.efi"
+  run images_mib "$NOVA_ROOT/boot"
+  [ "$output" = 6 ]
 }
 
 # The check alone, as nova update --check-boot runs it, with the fallback's

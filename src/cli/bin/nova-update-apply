@@ -543,6 +543,16 @@ esp_unmounted() { # esp
   findmnt -n -s -- "$1" > /dev/null 2>&1 && ! mountpoint -q -- "$1"
 }
 
+# An installed kernel's folder (its pkgbase file): with its image, and a
+# package's, by the files lists of pacman's database (what pacman -Qo reads),
+# as limine-entry-tool tells the kernels it builds images for.
+# kernel-modules-hook puts the folder of a running kernel an update replaced
+# back whole, until the restart: no package's, and nothing to boot.
+installed_kernel() { # pkgbase file
+  [[ -r $1 && -e ${1%pkgbase}vmlinuz ]] &&
+    grep -qxF -- "${1#"$ROOT"/}" "$ROOT"/var/lib/pacman/local/*/files 2> /dev/null
+}
+
 # Succeeds when limine.conf exists, names every installed kernel, and every file it
 # loads from the boot partition is there. Entries that live in a snapshot (written by
 # limine-snapper-sync) point into the root filesystem and cannot be checked from here.
@@ -557,7 +567,7 @@ verify_boot_entries() {
   [[ -s $conf ]] || { warn "$conf is missing or empty"; return 1; }
 
   for pkgbase_file in "$ROOT"/usr/lib/modules/*/pkgbase; do
-    [[ -r $pkgbase_file && -e ${pkgbase_file%pkgbase}vmlinuz ]] || continue
+    installed_kernel "$pkgbase_file" || continue
     pkgbase=$(<"$pkgbase_file")
     kver=${pkgbase_file%/pkgbase}
     kver=${kver##*/}
@@ -668,7 +678,7 @@ free_mib() { # path
 images_mib() { # esp
   local pkgbase_file pkgbase image bytes=0
   for pkgbase_file in "$ROOT"/usr/lib/modules/*/pkgbase; do
-    [[ -r $pkgbase_file && -e ${pkgbase_file%pkgbase}vmlinuz ]] || continue
+    installed_kernel "$pkgbase_file" || continue
     pkgbase=$(<"$pkgbase_file")
     for image in "$1"/EFI/Linux/*_"$pkgbase".efi "$1"/EFI/Linux/*_"$pkgbase"-fallback.efi; do
       [[ -f $image ]] || continue
