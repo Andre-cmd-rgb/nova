@@ -33,7 +33,7 @@ packages_online() {
 stick_lacks() { # package...
   (($#)) || return 1
   local dir status=1
-  dir=$(mktemp -d /tmp/nova-stick.XXXXXX)
+  dir=$(mktemp -d -t nova-stick.XXXXXX)
   mkdir "$dir/sync"
   cp -- "$OFFLINE_REPO/nova-offline.db" "$dir/sync/nova-offline.db"
   printf '[options]\nArchitecture = auto\nSigLevel = Never\n\n[nova-offline]\nServer = file://%s\n' "$OFFLINE_REPO" >"$dir/pacman.conf"

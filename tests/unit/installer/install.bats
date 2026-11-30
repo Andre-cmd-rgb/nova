@@ -413,14 +413,16 @@ secure_boot() { # 0|1
   done
   (cd "$SCRATCH/db" && bsdtar -czf "$NOVA_OFFLINE_REPO/nova-offline.db.tar.gz" -- *)
   ln -s nova-offline.db.tar.gz "$NOVA_OFFLINE_REPO/nova-offline.db"
-  local before
-  before=$(find /tmp -maxdepth 1 -name 'nova-stick.*' 2>/dev/null | sort)
+  # Its pacman's files in a folder of their own (TMPDIR, /tmp on the stick),
+  # which go with it.
+  local TMPDIR=$SCRATCH/tmp
+  export TMPDIR
+  mkdir "$TMPDIR"
   ! stick_lacks firefox fprintd
   stick_lacks google-chrome
   stick_lacks firefox google-chrome
   ! stick_lacks
-  # Its pacman's files go with it.
-  [ "$(find /tmp -maxdepth 1 -name 'nova-stick.*' 2>/dev/null | sort)" = "$before" ]
+  [ -z "$(ls -A "$TMPDIR")" ]
 }
 
 @test "pacstrap_conf: a directory of hooks after pacman's own, in its options" {
