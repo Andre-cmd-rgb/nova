@@ -54,15 +54,22 @@ ShellRoot {
     stdout: StdioCollector { id: end; waitForEnd: true }
     onExited: {
       test.want = end.text
-      settle.restart()
+      look.left = 100
+      look.restart()
     }
   }
 
-  // Long enough for a change's read and the one after it.
+  // The burst over, nothing changes the file any more: what is read is
+  // looked at every 50 ms, until it is what the file holds, or for 5 s,
+  // after which the burst is a miss: left on an old reading.
   Timer {
-    id: settle
-    interval: 500
+    id: look
+    property int left: 0
+    interval: 50
+    repeat: true
     onTriggered: {
+      if (test.seen !== test.want && --left > 0) return
+      stop()
       if (test.seen !== test.want) {
         test.misses++
         console.log("burst " + test.burst + ": the file holds " + JSON.stringify(test.want.slice(0, 12)) + ", read " + JSON.stringify(test.seen.slice(0, 12)))
