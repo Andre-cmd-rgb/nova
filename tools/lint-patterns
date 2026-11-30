@@ -19,10 +19,11 @@
 #             line, so the script's stderr goes to /dev/null from there on;
 #             `{ exec {fd}>file; } 2>/dev/null` is meant (a bare
 #             `exec 2>/dev/null` says what it does, and passes). And the
-#             other way: `{ exec >file 2>&1; } 2>/dev/null`, whose group puts
-#             its own fd 2 back as it ends, undoing the exec's: the errors
-#             stay where they were (`exec 2>/dev/null`, then the exec, is
-#             meant)
+#             other way: `{ exec >file 2>&1; } 2>/dev/null` (or the exec's
+#             &>, the group's &> or >/dev/null 2>&1, its braces on lines of
+#             their own around the exec), whose group puts its own fd 2 back
+#             as it ends, undoing the exec's: the errors stay where they
+#             were (`exec 2>/dev/null`, then the exec, is meant)
 #   grep      journalctl -g/--grep with no `||`, `if` or `!`: it exits 1 when
 #             nothing matches, which under set -e and pipefail ends the script
 #   patsub    a bare & in the replacement of ${var//pattern/replacement}: from
@@ -369,8 +370,19 @@ awk '
       if (opened ~ /^[[:space:]]*exec[[:space:]]+(\{[A-Za-z_][A-Za-z0-9_]*\}|[0-9]+)?[<>]/)
         report(file, line, "exec", "exec keeps 2>/dev/null for the rest of the script: { exec ...; } 2>/dev/null")
     }
-    if (plain ~ /\{[[:space:]]*exec([[:space:]]|[[:space:]][^}]*[^0-9&])2>[^}]*\}[[:space:]]*2>/)
+    if (plain ~ /\{[[:space:]]*exec([[:space:]]|[[:space:]][^}]*[^0-9&])(2>|&>)[^}]*\}[^;|&]*(2>|&>)/)
       report(file, line, "exec", "the group puts its own fd 2 back as it ends, undoing the exec\047s 2>: exec 2>/dev/null, then exec ... 2>&1")
+    # The same group, its braces on lines of their own: the line of the
+    # exec is the one said.
+    if (plain ~ /^[[:space:]]*\{[[:space:]]*$/) {
+      groupOpen = 1; groupExec = 0
+    } else if (groupOpen && plain ~ /^[[:space:]]*\}/) {
+      if (groupExec && plain ~ /^[[:space:]]*\}[^;|&]*(2>|&>)/)
+        report(file, groupExec, "exec", "the group puts its own fd 2 back as it ends, undoing the exec\047s 2>: exec 2>/dev/null, then exec ... 2>&1")
+      groupOpen = 0
+    } else if (groupOpen && plain ~ /^[[:space:]]*exec([[:space:]]|[[:space:]].*[^0-9&])(2>|&>)/) {
+      groupExec = line
+    }
 
     # The || has to come after it: one before it is for something else.
     if (match(text, /(^|[^A-Za-z0-9_-])journalctl[[:space:]]/) && text ~ /[[:space:]](-g|--grep(=|[[:space:]]))/ && substr(text, RSTART) !~ /\|\|/ && text !~ /^[[:space:]]*(if|while|until|!)[[:space:]]/)
@@ -592,6 +604,7 @@ awk '
     qml = FILENAME ~ /\.(qml|js)$/
     objs = 0; bdepth = 0; inBlock = 0
     pipefail = 0; marked = 0; dmarked = 0
+    groupOpen = 0; groupExec = 0
     # The components the file makes, known before their uses, which may
     # come first: each is checked where it is made (plaintext).
     split("", made)

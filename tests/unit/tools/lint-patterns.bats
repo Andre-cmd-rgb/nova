@@ -95,12 +95,21 @@ EOF
 { exec 3>&2; } 2>/dev/null
 exec 2>/dev/null
 exec >>"$LOG" 2>&1 || exec >/dev/null 2>&1
+{ exec >>"$LOG" 2>&1; } >/dev/null 2>&1
+{ exec &>>"$LOG"; } &>/dev/null
+{
+  exec >>"$LOG" 2>&1
+} 2>/dev/null
+{
+  exec {fd}>"$LOG"
+} 2>/dev/null
 EOF
   )
   run "$LINT" "$file"
   [ "$status" -eq 1 ]
-  [ "$(grep -c ': exec: ' <<<"$output")" -eq 2 ]
+  [ "$(grep -c ': exec: ' <<<"$output")" -eq 5 ]
   [[ $output == *"group.sh:2: exec"* && $output == *"group.sh:3: exec"* ]]
+  [[ $output == *"group.sh:8: exec"* && $output == *"group.sh:9: exec"* && $output == *"group.sh:11: exec"* ]]
 }
 
 @test "grep: journalctl -g with nothing to catch its exit 1 is found" {
