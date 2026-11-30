@@ -117,8 +117,8 @@ Column {
     }
   }
 
-  Process {
-    id: reviewProc
+  // What reads a recipe; tests/qml/updates-review-test.qml sees it end.
+  property Process reviewProc: Process {
     property string pkg: ""
     command: ["nova-apps-install", "--review", pkg]
     stdout: StdioCollector {
