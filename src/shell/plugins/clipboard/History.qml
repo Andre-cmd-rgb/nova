@@ -68,14 +68,14 @@ Item {
     updated()
   }
 
-  FileView {
-    id: file
+  // The file; tests/qml/clipboard-history-test.qml hears its reads.
+  property FileView file: FileView {
     path: Commons.Color.stateHome + "/nova/clipboard-history.json"
     watchChanges: true
     atomicWrites: true
     printErrors: false
     onLoaded: {
-      const text = file.text()
+      const text = history.file.text()
       const at = history.unread.indexOf(text)
       if (at >= 0) {
         history.unread = history.unread.slice(at + 1)

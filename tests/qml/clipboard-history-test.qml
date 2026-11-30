@@ -12,7 +12,10 @@ import "plugins/clipboard/ClipboardHistory.js" as Model
 // and what the picker shows and finds. The answers are those of the rules as
 // they were before their rewrite. Then the history and its file
 // (History.qml): a copy is written out once and not read back, and a write
-// from elsewhere is read.
+// from elsewhere is read. The file's change does not always come back to
+// its FileView after its own writes (Quickshell 0.3.2 drops a reload asked
+// while a read or write is under way), so the test has it read the file
+// again, until a read finds the last write, and checks that read.
 ShellRoot {
   id: test
   function check(ok, what) {
@@ -103,10 +106,14 @@ ShellRoot {
           for (const word of ["one", "two", "three"]) holder.item.add(JSON.stringify({ type: "text", text: word }))
           check(test.updates === 4 && holder.item.entries.map(e => e.text).join(" ") === "three two one before", "each copy goes on top, at once")
           kept = holder.item.entries
-          settled.start()
           return true
         },
-        () => !settled.running,
+        // Read again at each look until a read finds the last write (one
+        // asked while a read or write is under way is dropped).
+        function () {
+          if (!test.ownRead) holder.item.file.reload()
+          return test.ownRead
+        },
         function () {
           check(test.updates === 4 && holder.item.entries === kept, "the history's own writes are not read back: once a copy, not twice")
           disk.running = true
@@ -134,9 +141,15 @@ ShellRoot {
     }
   }
   property var kept: null
-
-  // Long enough for the file's change to come back to its FileView.
-  Timer { id: settled; interval: 1500 }
+  // A read of the file found the history's last write. History's own
+  // onLoaded has taken it, or not, by then: it was connected first.
+  property bool ownRead: false
+  Connections {
+    target: holder.item ? holder.item.file : null
+    function onLoaded() {
+      if (test.kept && holder.item.file.text() === holder.item.held) test.ownRead = true
+    }
+  }
 
   Process {
     id: disk
