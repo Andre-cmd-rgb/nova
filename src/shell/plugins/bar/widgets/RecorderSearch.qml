@@ -32,8 +32,8 @@ BarWidgetService {
 
   onWantedChanged: if (wanted) look()
 
-  Process {
-    id: search
+  // The look; tests/qml/screen-recording-test.qml sees it end.
+  property Process search: Process {
     command: ["nova-session-pgrep", "-f", "^gpu-screen-recorder"]
     onExited: function(exitCode) {
       recorder.found = exitCode === 0
