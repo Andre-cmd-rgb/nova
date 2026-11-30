@@ -27,6 +27,13 @@ hl.env("XDG_SESSION_TYPE", "wayland")
 -- screen, by these.
 hl.env("XDG_CURRENT_DESKTOP", "Hyprland")
 hl.env("XDG_SESSION_DESKTOP", "Hyprland")
+-- xdg-utils (xdg-open, xdg-settings, xdg-mime) knows no Hyprland, and looks
+-- for a desktop it knows by asking the X server's root window, with xprop,
+-- twice in each script: Chrome's default-browser check, an Electron app's
+-- link handler and every link opened woke the X server (nova-xwayland) with
+-- no X11 app open, 32 MB from then on. What it settles on here is its
+-- generic way, which DE names before it asks (xdg-utils 1.2.1).
+hl.env("DE", "generic")
 
 hl.env("NOVA_PATH", nova.path)
 

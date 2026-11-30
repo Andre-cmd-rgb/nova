@@ -183,6 +183,15 @@ probe() {
   check "no X server runs at rest, Nova's starter waits for the first X11 app" \
     test "$(x_servers)" = /usr/lib/nova/bin/Xwayland
   check "nor does xsettingsd, which comes with the X server" bash -c "! pgrep -u '$user' -x xsettingsd"
+  # Apps look a link's handler up through xdg-utils (Chrome's default-browser
+  # check as it starts, an Electron app's link handler, every link opened),
+  # which knows no Hyprland and asked the X server's root window, waking it:
+  # with the session's environment (env.lua's DE) it asks X nothing.
+  session_env=()
+  mapfile -d '' -t session_env <"/proc/$(pgrep -u "$user" -x Xwayland | head -n 1)/environ" 2>/dev/null || true
+  as_user env -i "${session_env[@]}" xdg-settings get default-web-browser >/dev/null || true
+  check "a link's handler looked up (xdg-settings) wakes no X server" \
+    test "$(x_servers)" = /usr/lib/nova/bin/Xwayland
   # The graphics memory, which PSS does not count: on the P1 the compositor's
   # and the shell's buffers are more than their PSS. Said, not judged: this
   # machine renders in software, and its drivers count none of it.
