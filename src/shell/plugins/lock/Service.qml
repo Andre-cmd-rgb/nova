@@ -237,7 +237,7 @@ Item {
       service.askCompositor()
       // A screen still coming up has no workspace yet, so the stranded lock
       // question starts its count again.
-      strandedRetry.countAgain()
+      service.strandedRetry.countAgain()
       boot.askStranded()
     }
   }
@@ -413,7 +413,7 @@ Item {
       boot.lockForAutologin()
       boot.stranded = false
       boot.answered = false
-      strandedRetry.countAgain()
+      service.strandedRetry.countAgain()
       boot.askStranded()
     }
   }
@@ -589,10 +589,10 @@ Item {
     // is up, and is asked until it can (strandedRetry); the session is not
     // open meanwhile.
     function askStranded() {
-      if (answered || strandedCheck.running) return
+      if (answered || service.strandedCheck.running) return
       // A lock this shell took is nobody's orphan.
       if (service.locked) answered = true
-      else strandedCheck.running = true
+      else service.strandedCheck.running = true
     }
 
     function takeBack() {
@@ -603,8 +603,9 @@ Item {
     }
   }
 
-  Process {
-    id: strandedCheck
+  // Kept as properties, the question, its timer and the drives' mounting:
+  // tests/qml/lock-stranded-test.qml sees each ask and end.
+  property Process strandedCheck: Process {
     // bash's parent is this shell, the pid the helper leaves out: a shell
     // that crashed starts again in the same process.
     command: ["bash", "-c", "nova-hyprland-session-lock-stranded \"$PPID\""]
@@ -649,8 +650,7 @@ Item {
   // under the lock, not before the boot's first unlock, and not while a lock
   // a crashed shell may have left is unanswered (sessionOpen). One
   // nova-automount runs at a time; a change while it runs is applied after.
-  Command {
-    id: automount
+  property Process automount: Command {
     readonly property bool allowed: service.sessionOpen
     // What the run under way was asked.
     property bool asked: false
@@ -688,8 +688,7 @@ Item {
   // another locker runs, or any process named like one, which must not leave
   // it so for good once that has gone. Screens coming back start the quick
   // count again.
-  Timer {
-    id: strandedRetry
+  property Timer strandedRetry: Timer {
     interval: left > 0 ? 500 : 5000
     repeat: true
     property int left: 20
@@ -720,7 +719,7 @@ Item {
     if (bootLockDone) Commons.BootLock.pending = false
     fingerprint.recheck()
     boot.askStranded()
-    automount.apply()
+    service.automount.apply()
   }
 
   IpcHandler {
