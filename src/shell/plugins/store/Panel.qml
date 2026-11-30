@@ -312,8 +312,9 @@ Item {
     }
   }
 
-  Process {
-    id: installedProc
+  // What reads what is installed; tests/qml/store-closed-test.qml sees it
+  // end.
+  property Process installedProc: Process {
     command: ["nova-apps-installed"]
     stdout: StdioCollector {
       waitForEnd: true
