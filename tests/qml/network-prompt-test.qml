@@ -304,7 +304,7 @@ ShellRoot {
   // A failure's two seconds, the rows made anew in the middle of them.
   function failed() {
     panel.joinOrLeave(rowOf("home"))
-    secret().text = "hunter22"
+    secret().insert(0, "hunter22")
     secret().accepted()
     same([house.psks, panel.busy], [1, true], "Enter joins")
     house.connectionFailed(ConnectionFailReason.WifiAuthTimeout)

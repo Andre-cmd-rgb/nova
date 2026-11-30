@@ -31,6 +31,12 @@ ShellRoot {
     check(same(Model.joinArgs("eduroam", " ana@Uni.it ", "wlp9s0", true), ["eduroam","ana@Uni.it","wlp9s0","check","uni.it"]), "the join's arguments: the identity without spaces at its ends, the server checked against its realm")
     check(same(Model.joinArgs("staff", "bob", "wlan0", true), ["staff","bob","wlan0","check",""]), "with no realm, the system's trust alone")
     check(same(Model.joinArgs("eduroam", "ana@uni.it", "wlp9s0", false), ["eduroam","ana@uni.it","wlp9s0","unchecked"]), "joined without the check")
+    check(same(["Uni.it.", "radius.uni.it", "uni", "10.0.0.1", "uni..it", "-uni.it", "", null].map(Model.domainName), ["uni.it","radius.uni.it","","","","","",""]), "a server's domain: a domain name, in lower case, a dot at its end let go, never an address")
+    check(same(["bob", "UNI\\bob", "bob@10.0.0.1", "bob@uni.it", " ", ""].map(Model.asksDomain), [true,true,true,false,false,false]), "the domain asked for where an identity is typed with no realm")
+    check(same([["bob", ""], ["bob", " uni.it "], ["bob", "uni"], ["bob@uni.it", "uni"]].map(p => Model.domainTyped(p[0], p[1])), [true,true,false,true]), "a domain typed: a domain name or nothing; with a realm, not asked")
+    check(same(Model.joinArgs("staff", "bob", "wlan0", true, " Corp.IT "), ["staff","bob","wlan0","check","corp.it"]), "with no realm, the domain typed")
+    check(same(Model.joinArgs("staff", "bob@lab.corp.it", "wlan0", true, "corp.it"), ["staff","bob@lab.corp.it","wlan0","check","lab.corp.it"]), "with a realm, the realm")
+    check(same(Model.joinArgs("staff", "bob", "wlan0", false, "corp.it"), ["staff","bob","wlan0","unchecked"]), "joined without the check, no domain")
     check(same([" pa ss ", "   ", "a\nb\tc", "é€😀", "\u0000x"].map(Model.passwordHex), ["0x20706120737320", "0x202020", "0x610a620963", "0xc3a9e282acf09f9880", "0x0078"]), "a password as its UTF-8 bytes in hex: spaces, line breaks and all")
     const reasons = { NoSecrets: 1, WifiAuthTimeout: 2, WifiNetworkLost: 3, WifiClientDisconnected: 4, WifiClientFailed: 5 }
     check(same([[Model.UNCONFIRMED, 1], [Model.UNCONFIRMED, undefined], [Model.REFUSED, 1], [Model.TIMED_OUT, 1], [1, 1], [1, 3], [1, undefined], [2, 1]].map(([code, reason]) => Model.enterpriseFailure(code, reason, reasons)), [Model.UNCONFIRMED_TEXT, Model.UNCONFIRMED_TEXT, "Wrong password", "Timed out connecting", "Passphrase required", "Network lost", "Failed to connect", "Passphrase required"]), "an enterprise join's failure: its script's word over NetworkManager's reason")

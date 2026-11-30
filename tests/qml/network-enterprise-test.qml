@@ -356,11 +356,19 @@ ShellRoot {
     return noted().find(line => line.startsWith("nmcli connection add")) || ""
   }
 
+  // Puts <text> in a field as typing does: an edit, which leaves its tie
+  // to the prompt's own (text: ask.identity), not an assignment, which
+  // would cut it.
+  function fill(box, text) {
+    box.clear()
+    box.insert(0, text)
+  }
+
   // Types into the open prompt, and presses Enter.
   function type(identity, password) {
-    field("Identity (user@domain)").text = identity
+    fill(field("Identity (user@domain)"), identity)
     const box = field("Passphrase")
-    box.text = password
+    fill(box, password)
     box.accepted()
   }
 
@@ -490,7 +498,7 @@ ShellRoot {
   // name, and an eduroam installer's with its school's certificate.
   function retyped() {
     check(said(Model.UNCHECKED_AGAIN), "still what was typed then: still said")
-    field("Identity (user@domain)").text = "ana@uni.it"
+    fill(field("Identity (user@domain)"), "ana@uni.it")
     check(!said(Model.UNCHECKED_AGAIN) && tick().tooltipText === "Connect", "the identity changed: the choice is gone, and so is the line that said it")
     profiles.setText([
       [test.earlier, "802-11-wireless", "eduroam", "eduroam", "wpa-eap", "peap", "mschapv2", "8", "", "no", "", "yes"],
@@ -643,9 +651,58 @@ ShellRoot {
         same(panel.failure && panel.failure.why, Model.BUSY_TEXT, "another join under way: said")
         same(noted().filter(line => line.startsWith("nmcli") || line.startsWith("journalctl")), [], "and nothing asked of NetworkManager or the journal")
         panel.close()
-        when(() => !holder.running, finish, "the other join ends")
+        when(() => !holder.running, serverDomain, "the other join ends")
       }, "the join that found another under way ends")
     })
+  }
+
+  // An identity with no realm: the prompt asks for the server's domain
+  // under it, once the keys leave it (Enter), and says what is checked
+  // with none; typed, it is matched as a realm is.
+  function serverDomain() {
+    panel.open()
+    panel.syncRows()
+    panel.joinOrLeave(rowOf("staff"))
+    after(100, () => {
+      const domain = () => field(Model.DOMAIN_PLACEHOLDER)
+      press(..."bob".split(""))
+      check(domain() === null, "while the identity is typed, no domain asked for")
+      press(Qt.Key_Return)
+      check(domain() !== null && domain().activeFocus, "the identity has no realm: Enter goes to the server's domain")
+      check(said(Model.DOMAIN_EMPTY), "which says what is checked with none")
+      press(..."corp".split(""))
+      check(said(Model.DOMAIN_WRONG), "no domain name: said")
+      press(Qt.Key_Return)
+      check(field("Passphrase").activeFocus, "Enter: the password")
+      start(4, test.refused("staff"))
+      press(..."pw".split(""), Qt.Key_Return)
+      same([tick().enabled, panel.busy, noted()], [false, false, []], "with no domain name, neither the tick nor Enter joins")
+      press(Qt.Key_Up)
+      check(domain().activeFocus, "Up: the domain")
+      press(...".IT.".split(""))
+      check(!said(Model.DOMAIN_WRONG) && !said(Model.DOMAIN_EMPTY) && tick().enabled, "a domain name: no line, and the tick joins")
+      press(Qt.Key_Down, Qt.Key_Return)
+      when(() => !panel.busy && noted().length > 0, () => {
+        same(addLine(), made("staff", "bob", "802-1x.system-ca-certs yes 802-1x.domain-suffix-match corp.it"), "the server checked against the domain typed, as a realm is")
+        realmAfter()
+      }, "the join with a domain typed ends")
+    })
+  }
+
+  // The identity given a realm: the domain is no longer asked for, and the
+  // realm is what is checked.
+  function realmAfter() {
+    when(() => field("Identity (user@domain)") !== null, () => {
+      fill(field("Identity (user@domain)"), "bob@lab.corp.it")
+      check(field(Model.DOMAIN_PLACEHOLDER) === null, "an identity with a realm: no domain asked for")
+      start(4, test.refused("staff"))
+      field("Passphrase").accepted()
+      when(() => !panel.busy, () => {
+        same(addLine(), made("staff", "bob@lab.corp.it", "802-1x.system-ca-certs yes 802-1x.domain-suffix-match lab.corp.it"), "the realm checked, not the domain typed before")
+        panel.close()
+        finish()
+      }, "the join with a realm ends")
+    }, "asked again")
   }
 
   // A passphrase's prompt: the same while its join runs, and while its
@@ -655,7 +712,7 @@ ShellRoot {
     panel.syncRows()
     panel.joinOrLeave(rowOf("home"))
     check(field("Passphrase") !== null && field("Identity (user@domain)") === null, "a passphrase's network asks for a passphrase alone")
-    field("Passphrase").text = "hunter22"
+    fill(field("Passphrase"), "hunter22")
     field("Passphrase").accepted()
     same([house.psks, panel.busy, patience()], [1, true, Wifi.PATIENCE], "Enter joins with it, waiting as long as for any other action")
     after(100, () => {

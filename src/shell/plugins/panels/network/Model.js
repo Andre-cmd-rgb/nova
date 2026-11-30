@@ -53,24 +53,53 @@ function canForget(network) {
 // bin/join-enterprise joins one, its server checked first (it says how and
 // why); these are the panel's sides of it.
 
-// The realm of an enterprise identity: what follows its last @, in lower
-// case and without a dot at its end, where that is a domain name
-// ("ana@Uni.it" gives "uni.it"); "" for an identity with none ("ana",
-// "UNI\ana"), and for an address ("ana@10.0.0.1"), which no certificate's
-// name is matched against: a domain ends in a name, not a number.
-function realm(identity) {
-  const text = String(identity || "").trim().toLowerCase()
-  const at = text.lastIndexOf("@")
-  const domain = at < 0 ? "" : text.slice(at + 1).replace(/\.$/, "")
+// <text> as the domain a server's certificate is checked against, in
+// lower case and without a dot at its end, where it is a domain name
+// ("Uni.it" gives "uni.it"); "" for anything else, an address too
+// ("10.0.0.1"), which no certificate's name is matched against: a domain
+// ends in a name, not a number.
+function domainName(text) {
+  const domain = String(text || "").toLowerCase().replace(/\.$/, "")
   return /^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]([a-z0-9-]*[a-z0-9])?$/.test(domain) ? domain : ""
 }
 
+// The realm of an enterprise identity: the domain name after its last @
+// ("ana@Uni.it" gives "uni.it"); "" for an identity with none ("ana",
+// "UNI\ana", "ana@10.0.0.1").
+function realm(identity) {
+  const text = String(identity || "").trim()
+  const at = text.lastIndexOf("@")
+  return at < 0 ? "" : domainName(text.slice(at + 1))
+}
+
+// Where an identity gives no realm, the prompt asks for the server's
+// domain under it, which may be left empty: then the system's trust alone
+// is checked, which a server with a certificate for any domain passes.
+function asksDomain(identity) {
+  return String(identity || "").trim() !== "" && realm(identity) === ""
+}
+
+// Whether the server's domain as typed can be checked against: a domain
+// name, or nothing; never asked for, as the identity's realm is checked.
+function domainTyped(identity, domain) {
+  const typed = String(domain || "").trim()
+  return !asksDomain(identity) || typed === "" || domainName(typed) !== ""
+}
+
+// What the server's domain says: its field's placeholder, and its line
+// left empty, or with what is no domain.
+var DOMAIN_PLACEHOLDER = "Server domain (optional)"
+var DOMAIN_EMPTY = "Left empty, only the certificate's authority is checked."
+var DOMAIN_WRONG = "Not a domain name: type one such as uni.it, or leave it empty."
+
 // The script's arguments: the network, the identity (spaces at either end
 // are no part of one), the Wi-Fi card, and the server checked against the
-// realm's domain, or, once the user chose so, not checked.
-function joinArgs(ssid, identity, device, checked) {
+// identity's realm, else the server's domain typed where it has none
+// (domain-suffix-match both), or, once the user chose so, not checked.
+function joinArgs(ssid, identity, device, checked, domain) {
   const who = String(identity || "").trim()
-  return [ssid, who, device].concat(checked ? ["check", realm(who)] : ["unchecked"])
+  const server = realm(who) || domainName(String(domain || "").trim())
+  return [ssid, who, device].concat(checked ? ["check", server] : ["unchecked"])
 }
 
 // The password as the script takes it on stdin: its UTF-8 bytes in hex,

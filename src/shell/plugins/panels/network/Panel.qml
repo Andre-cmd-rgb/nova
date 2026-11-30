@@ -201,8 +201,9 @@ Ui.Panel {
 
   // Enter or the tick in a row's prompt: the passphrase, and for WPA
   // Enterprise the identity with it, the server checked unless the user
-  // chose otherwise in this prompt (joinUnchecked). One enterprise join
-  // runs at a time, on the Wi-Fi card the panel shows.
+  // chose otherwise in this prompt (joinUnchecked), against the domain
+  // typed where the identity gives none (Model.asksDomain). One enterprise
+  // join runs at a time, on the Wi-Fi card the panel shows.
   function send(ssid, eap) {
     if (busy || ask.passphrase.length === 0) return
     var secret = ask.passphrase
@@ -213,8 +214,9 @@ Ui.Panel {
       act("connect", ssid, function(n) { n.connectWithPsk(secret) })
       return
     }
-    if (ask.identity.trim() === "" || enterprise.running || !wireless || !wireless.name) return
-    var args = Model.joinArgs(ssid, ask.identity, wireless.name, !ask.unchecked)
+    if (ask.identity.trim() === "" || !Model.domainTyped(ask.identity, ask.domain)) return
+    if (enterprise.running || !wireless || !wireless.name) return
+    var args = Model.joinArgs(ssid, ask.identity, wireless.name, !ask.unchecked, ask.domain)
     act("connect", ssid, function() {
       enterprise.run = network.doing.run
       enterprise.secret = Model.passwordHex(secret)
@@ -256,33 +258,44 @@ Ui.Panel {
     property string ssid: ""
     property string passphrase: ""
     property string identity: ""
+    // The server's domain, asked for once the identity was typed without
+    // one (domainAsked, from when the keys left it: not while it is being
+    // typed, its @ still to come).
+    property string domain: ""
+    property bool domainAsked: false
     property bool unchecked: false
-    // Where the keys are in it, a field ("identity" or "secret") and the
-    // place in it, so that its row made anew (a scan) puts them back there;
-    // "" before any (focusFields picks).
+    // Where the keys are in it, a field ("identity", "domain" or "secret")
+    // and the place in it, so that its row made anew (a scan) puts them
+    // back there; "" before any (focusFields picks).
     property string at: ""
     property int caret: -1
 
     onPassphraseChanged: unchecked = false
     onIdentityChanged: unchecked = false
+    onDomainChanged: unchecked = false
+    onAtChanged: if (at !== "" && at !== "identity") askDomain()
+
+    function askDomain() {
+      if (Model.asksDomain(identity)) domainAsked = true
+    }
 
     // A fresh prompt starts empty. Opened as a connect fails, it shows the
     // failure first (the row's click clears it, joinOrLeave).
     function open(name) {
-      if (ssid !== name) {
-        passphrase = ""
-        identity = ""
-        unchecked = false
-        at = ""
-        caret = -1
-      }
+      if (ssid !== name) clear()
       ssid = name
     }
 
     function drop() {
       ssid = ""
+      clear()
+    }
+
+    function clear() {
       passphrase = ""
       identity = ""
+      domain = ""
+      domainAsked = false
       unchecked = false
       at = ""
       caret = -1
@@ -794,12 +807,17 @@ Ui.Panel {
 
     // The fields shown, top to bottom.
     function fieldAt(place) {
-      return place === "identity" && identityField.visible ? identityField : secretField
+      if (place === "identity" && identityField.visible) return identityField
+      if (place === "domain" && domainField.visible) return domainField
+      return secretField
     }
 
-    // Up or Down in a field: the one above or below, none past either end.
+    // Up or Down in a field, or Enter: the one above or below, none past
+    // either end. The identity left without a realm, the domain is asked
+    // for, next.
     function stepField(place, dy) {
-      var order = eap ? ["identity", "secret"] : ["secret"]
+      if (place === "identity" && dy > 0) ask.askDomain()
+      var order = !eap ? ["secret"] : domainField.visible ? ["identity", "domain", "secret"] : ["identity", "secret"]
       var to = order.indexOf(place) + dy
       if (to >= 0 && to < order.length) fieldAt(order[to]).forceActiveFocus()
     }
@@ -974,7 +992,10 @@ Ui.Panel {
       visible: item.asking
       // The fields (or the news in their place), and under them the offer,
       // or the line that says the next try is not checked.
-      readonly property real fieldsHeight: (identityField.visible ? identityField.implicitHeight + Style.space(4) : 0) + secretField.implicitHeight + Style.spacing.rowGap
+      readonly property real identityHeight: identityField.visible ? identityField.implicitHeight + Style.space(4) : 0
+      readonly property real domainHeight: domainField.visible
+        ? domainField.implicitHeight + Style.space(4) + (domainLine.visible ? domainLine.implicitHeight + Style.space(2) : 0) : 0
+      readonly property real fieldsHeight: identityHeight + domainHeight + secretField.implicitHeight + Style.spacing.rowGap
       implicitHeight: fieldsHeight + (item.offering ? note.implicitHeight + choices.implicitHeight + Style.space(12) : 0)
         + (uncheckedLine.visible ? uncheckedLine.implicitHeight + Style.space(4) : 0)
       height: implicitHeight
@@ -989,9 +1010,36 @@ Ui.Panel {
         onStepped: dy => item.stepField(place, dy)
         text: item.asking ? ask.identity : ""
         onTextChanged: if (item.asking && text !== ask.identity) ask.identity = text
-        onAccepted: secretField.forceActiveFocus()
+        onAccepted: item.stepField(place, 1)
         onVisibleChanged: if (visible) Qt.callLater(item.focusFields)
         Component.onCompleted: if (visible) Qt.callLater(item.focusFields)
+      }
+
+      // Under an identity with no realm ("ana", "UNI\ana"), the server's
+      // domain, which may be left empty, and a line on what is checked then,
+      // or on what is no domain.
+      Field {
+        id: domainField
+        anchors { left: parent.left; right: join.left; top: parent.top; topMargin: form.identityHeight; rightMargin: Style.space(6) }
+        visible: identityField.visible && ask.domainAsked && Model.asksDomain(ask.identity)
+        enabled: !item.acting
+        placeholderText: Model.DOMAIN_PLACEHOLDER
+        place: "domain"
+        onStepped: dy => item.stepField(place, dy)
+        text: item.asking ? ask.domain : ""
+        onTextChanged: if (item.asking && text !== ask.domain) ask.domain = text
+        onAccepted: item.stepField(place, 1)
+      }
+
+      Words {
+        id: domainLine
+        readonly property bool wrong: !Model.domainTyped(ask.identity, ask.domain)
+        anchors { left: domainField.left; right: domainField.right; top: domainField.bottom; topMargin: Style.space(2) }
+        visible: domainField.visible && (wrong || ask.domain.trim() === "")
+        text: wrong ? Model.DOMAIN_WRONG : Model.DOMAIN_EMPTY
+        color: wrong ? network.urgent : network.dim
+        font.pixelSize: Style.font.caption
+        wrapMode: Text.WordWrap
       }
 
       Field {
@@ -1000,7 +1048,7 @@ Ui.Panel {
           left: parent.left
           right: join.left
           top: parent.top
-          topMargin: (identityField.visible ? identityField.implicitHeight + Style.space(4) : 0) + Style.spacing.rowGap / 2
+          topMargin: form.identityHeight + form.domainHeight + Style.spacing.rowGap / 2
           rightMargin: Style.space(6)
         }
         visible: !item.acting && !item.failed
@@ -1112,7 +1160,8 @@ Ui.Panel {
         id: join
         anchors { right: parent.right; verticalCenter: parent.top; verticalCenterOffset: form.fieldsHeight / 2 }
         visible: !item.acting && !item.failed
-        enabled: !!item.row && secretField.text.length > 0 && (!item.eap || identityField.text.trim().length > 0)
+        enabled: !!item.row && secretField.text.length > 0
+          && (!item.eap || identityField.text.trim().length > 0 && Model.domainTyped(ask.identity, ask.domain))
         iconText: "󰄬"
         tooltipText: ask.unchecked ? "Join Without Checking" : "Connect"
         foreground: network.ink
