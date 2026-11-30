@@ -385,7 +385,7 @@ hardware_missing() {
   }
   mapfile -t wanted < <(grep . <<< "$list" || true)
   (( ${#wanted[@]} )) || return 0
-  pacman -T "${wanted[@]}" || true
+  apart pacman -T "${wanted[@]}" || true
 }
 
 install_hardware_packages() { # 1 for --noconfirm, then a command prefix for pacman
@@ -441,7 +441,7 @@ graphics_plan() {
   # give one (a virtual machine's): removing NVIDIA's Vulkan driver needs
   # another in its place first.
   (( ! lib32 && ! ${#graphics_stray[@]} )) || wanted=("${graphics[@]}")
-  if (( ${#wanted[@]} )); then mapfile -t graphics_missing < <(pacman -T "${wanted[@]}" || true); fi
+  if (( ${#wanted[@]} )); then mapfile -t graphics_missing < <(apart pacman -T "${wanted[@]}" || true); fi
   return 0
 }
 
@@ -502,7 +502,7 @@ login_command() {
 # and this where they are missing.
 controllers_missing() {
   pacman-conf --repo-list 2> /dev/null | grep -x multilib >/dev/null || return 0
-  pacman -T steam-devices > /dev/null 2>&1 || echo steam-devices
+  apart pacman -T steam-devices > /dev/null 2>&1 || echo steam-devices
 }
 
 install_controllers() { # 1 for --noconfirm, then a command prefix for pacman
@@ -532,7 +532,7 @@ nvidia_module_among() { # package...
   (( $# )) || return 1
   # Not a pipe: grep -q stops at the first match (verify_boot_entries says why).
   # In C, as pacman names its fields in the user's language.
-  grep -q '^Provides .*\bNVIDIA-MODULE\b' <<<"$(LC_ALL=C pacman -Si -- "$@" 2> /dev/null)"
+  grep -q '^Provides .*\bNVIDIA-MODULE\b' <<<"$(LC_ALL=C apart pacman -Si -- "$@" 2> /dev/null)"
 }
 
 # What repair_steps would do, a line a step, as it says them.
@@ -565,7 +565,7 @@ drop_retired() { # a command prefix for pacman
     name=${name//[[:space:]]/}
     # A package's name, which never begins as an option does.
     [[ $name =~ ^[a-z0-9][a-z0-9@._+-]*$ ]] || continue
-    [[ $(pacman -Qdtq "$name" 2> /dev/null) != "$name" ]] || unneeded+=("$name")
+    [[ $(apart pacman -Qdtq "$name" 2> /dev/null) != "$name" ]] || unneeded+=("$name")
   done < "$list"
   (( ${#unneeded[@]} )) || return 0
   say "Removing what Nova no longer needs: ${unneeded[*]}"
@@ -595,7 +595,7 @@ valid_package() { # path
 # pacman takes the last, so a file read as Chrome went in as another package
 # (security review, 2026-11-29).
 inner_name() { # path
-  LC_ALL=C pacman -Qqp -- "$1" 2>/dev/null
+  LC_ALL=C apart pacman -Qqp -- "$1" 2>/dev/null
 }
 
 # Whether a copy where only root writes is the app its file's name says.
@@ -679,6 +679,46 @@ install_built_packages() { # then a command prefix for pacman
 }
 
 # --- pacman's transactions -------------------------------------------------------
+
+# A query of pacman's, out of the terminal's session as a transaction is:
+# pacman puts its own handlers over an ignored SIGINT and SIGHUP, so in the
+# terminal's process group Ctrl+C or a closing terminal would end it, with
+# half an answer taken for the whole. Its status is the command's.
+apart() { # command...
+  setsid -w "$@" < /dev/null
+}
+
+# pacman's answer to a query, into the variable named, for what the update
+# goes by (-Sl, -Qu, -Qqm): as apart runs it, from this shell, where Ctrl+C
+# stops the update as in a transaction (stop_transaction sets stopping). Its
+# status is pacman's, or 1 when stopped; what a failure means is the
+# caller's to say. tests/unit/cli/update-apply.bats keeps every pacman of
+# this file in one of these, a transaction or detached.
+ask_pacman() { # variable, then pacman's arguments
+  local -n ask_reply_=$1
+  local status=0 saved file
+  shift
+  file=$(mktemp "${TMPDIR:-/tmp}/nova-update-reply.XXXXXX")
+  saved=$(trap -p INT)
+  trap stop_transaction INT
+  LC_ALL=C setsid -w pacman "$@" > "$file" < /dev/null &
+  transaction_pid=$!
+  wait_for "$transaction_pid" || status=$?
+  transaction_pid=''
+  eval "${saved:-trap - INT}"
+  # shellcheck disable=SC2034 # the caller's variable, named
+  ask_reply_=$(< "$file")
+  rm -f -- "$file"
+  (( ! ${stopping:-0} )) || return 1
+  return "$status"
+}
+
+# pacman -Sl's answer (sync_listed), what the packages cut short and those a
+# stopped try put in are read against: an update that cannot read it, or is
+# stopped as it does, ends there.
+read_sync_listed() {
+  ask_pacman sync_listed -Sl || pacman_failed
+}
 
 # Every transaction of pacman's here runs out of the terminal's session: in
 # a session of its own, with no terminal, its output into the log (LOG),
@@ -1013,13 +1053,18 @@ stopped_partway() {
 # than the lists (pacman -Qu), and on a move back (-Suu) newer too, which -Qu
 # never lists (pacman -Sl's "[installed: <another version>]", the first
 # repository's line of each name, as pacman takes it).
-packages_behind() {
+# Into behind; fails where pacman could not say, or was stopped (stopping).
+read_behind() {
+  local reply=''
   if (( ${downgrade:-0} )); then
-    LC_ALL=C pacman -Sl 2> /dev/null | awk '!($2 in seen) { seen[$2]; if ($4 == "[installed:") print $2 }' |
-      not_held | paste -sd' ' || true
+    ask_pacman reply -Sl || return 1
+    behind=$(awk '!($2 in seen) { seen[$2]; if ($4 == "[installed:") print $2 }' <<< "$reply" |
+      not_held | paste -sd' ' || true)
     return 0
   fi
-  LC_ALL=C pacman -Qu 2> /dev/null | grep -v '\[ignored\]$' | awk '{ print $1 }' | paste -sd' ' || true
+  # pacman -Qu says 1 when nothing is behind.
+  ask_pacman reply -Qu || { local status=$?; (( status == 1 && ! stopping )) || return 1; }
+  behind=$(grep -v '\[ignored\]$' <<< "$reply" | awk '{ print $1 }' | paste -sd' ' || true)
 }
 
 # Of the package names on stdin, those IgnorePkg and IgnoreGroup do not hold
@@ -1029,7 +1074,7 @@ not_held() {
   local -a patterns=() groups=()
   mapfile -t patterns < <(pacman-conf IgnorePkg 2> /dev/null || true)
   mapfile -t groups < <(pacman-conf IgnoreGroup 2> /dev/null || true)
-  (( ! ${#groups[@]} )) || mapfile -t -O "${#patterns[@]}" patterns < <(pacman -Sgq -- "${groups[@]}" 2> /dev/null || true)
+  (( ! ${#groups[@]} )) || mapfile -t -O "${#patterns[@]}" patterns < <(apart pacman -Sgq -- "${groups[@]}" 2> /dev/null || true)
   while IFS= read -r name; do
     held=0
     for pattern in "${patterns[@]}"; do
@@ -1063,7 +1108,7 @@ all_in() {
     warn "pacman's log says its transaction stopped before its end"
     stopped_partway
   fi
-  behind=$(packages_behind)
+  read_behind || pacman_failed
   if [[ -n $behind ]]; then
     warn "pacman ended with packages still to update: $behind"
     stopped_partway
@@ -1195,7 +1240,7 @@ update_keyrings() { # the folders cut short
   fi
   read_release_lists --noconfirm
   put_aside_cut_short "${folders[@]}"
-  sync_listed=$(LC_ALL=C pacman -Sl 2> /dev/null || true)
+  read_sync_listed
   mapfile -t names < <(cut_in_lists "${names[@]}")
   fetch_cut_short "${names[@]}"
   (( ! ${#names[@]} )) || mapfile -t overwrite < <(cut_short_overwrite "${names[@]}")
@@ -1203,6 +1248,7 @@ update_keyrings() { # the folders cut short
   (( ! stopping )) || pacman_failed
   record_set cut "${kept[*]}"
   mark_as_deps "${names[@]}"
+  (( ! stopping )) || pacman_failed
 }
 
 # Of the packages cut short (put_aside_cut_short, the record's), those
@@ -1256,7 +1302,7 @@ cut_short_overwrite() { # package...
       continue
     fi
     out 2 "==> pacman was putting in $folder when the update stopped: it goes in again whole, over the files it had unpacked"
-    LC_ALL=C pacman -Qlpq -- "$file" 2> /dev/null | overwrite_flags
+    LC_ALL=C apart pacman -Qlpq -- "$file" 2> /dev/null | overwrite_flags
   done
 }
 
@@ -1624,7 +1670,10 @@ main() {
     if [[ -n $kept_foreign ]]; then
       [[ $kept_foreign == - ]] || read -ra foreign <<< "$kept_foreign"
     else
-      mapfile -t foreign < <(pacman -Qqm 2> /dev/null || true)
+      # pacman -Qqm says 1 when there is none.
+      local reply=''
+      ask_pacman reply -Qqm || { local status=$?; (( status == 1 && ! stopping )) || pacman_failed; }
+      [[ -z $reply ]] || mapfile -t foreign <<< "$reply"
       record_set foreign "${foreign[*]:--}"
     fi
   fi
@@ -1664,7 +1713,7 @@ main() {
   local -a targets=() cut_names=()
   read -ra cut_names <<< "$(record_value cut)"
   if (( ${#began[@]} + ${#cut_names[@]} )); then
-    sync_listed=$(LC_ALL=C pacman -Sl 2> /dev/null || true)
+    read_sync_listed
     mapfile -t cut_names < <(cut_in_lists "${cut_names[@]}")
     mapfile -t redo < <( { as_in_lists "${began[@]}"; printf '%s\n' "${cut_names[@]}"; } | sed '/^$/d' | LC_ALL=C sort -u)
     fetch_cut_short "${cut_names[@]}"
@@ -1799,7 +1848,10 @@ not_partial() { # what would go in, in words
   local behind
   ! update_unfinished || die "the last update did not finish: nova update finishes it. Nothing was changed."
   read_missing_lists
-  behind=$(packages_behind)
+  if ! read_behind; then
+    (( ! stopping )) || die "stopped (Ctrl+C) before anything went in. Nothing was changed."
+    die "pacman could not say whether this computer's packages are at their lists' version (what it said is why). Nothing was changed."
+  fi
   [[ -z $behind ]] ||
     die "this computer's packages are older than its package lists ($behind), and $1 now would be a partial upgrade: bring them to their lists first, with sudo pacman -Su in a terminal. Nothing was changed."
 }
@@ -1886,9 +1938,9 @@ clear_stale_pacman_lock() {
 # itself among it. What was installed by hand stays: that was asked for.
 left_behind() { # the packages no repository had before the pins changed
   mapfile -t left < <(LC_ALL=C comm -13 <(printf '%s\n' "$@" | LC_ALL=C sort -u) \
-    <(pacman -Qqdm 2> /dev/null | LC_ALL=C sort -u))
+    <(apart pacman -Qqdm 2> /dev/null | LC_ALL=C sort -u))
   (( ${#left[@]} )) || return 0
-  mapfile -t left_files < <(pacman -Qlq "${left[@]}" | LC_ALL=C sort -u)
+  mapfile -t left_files < <(apart pacman -Qlq "${left[@]}" | LC_ALL=C sort -u)
 }
 
 # pacman's --overwrite for each of the files on stdin, a pattern that
@@ -1913,7 +1965,7 @@ drop_left_behind() { # then a command prefix for pacman
     return 0
   fi
   owned=$(mktemp)
-  if ! pacman -Qlq > "$owned" || [[ ! -s $owned ]]; then
+  if ! apart pacman -Qlq > "$owned" || [[ ! -s $owned ]]; then
     warn "pacman did not list what the packages own, so the files of ${left[*]} stay where they are"
     rm -f -- "$owned"
     return 0

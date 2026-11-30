@@ -1447,6 +1447,33 @@ fi
 STUB
 }
 
+# Every pacman this runs is out of the terminal's session: a transaction
+# (transaction, detached), a query whose answer the update goes by
+# (ask_pacman) or another (apart). Not one in a message or a comment.
+@test "every pacman the update runs is out of the terminal's session" {
+  local scan='
+    /^[[:space:]]*#/ { next }
+    {
+      line = $0
+      while (match(line, /(^|[^A-Za-z0-9_.\/-])pacman[[:space:]]+-[A-Za-z]/)) {
+        before = substr(line, 1, RSTART)
+        rest = substr(line, RSTART)
+        q = before; n = gsub(/"/, "", q); r = before; m = gsub(/\047/, "", r)
+        if (n % 2 == 0 && m % 2 == 0 && before !~ /(apart|stdbuf -oL|transaction[^|;&]*)[[:space:]]*[^[:space:]]*$/)
+          printf "%d: %s\n", NR, $0
+        line = substr(rest, RLENGTH + 1)
+      }
+    }'
+  run awk "$scan" "$REPO_ROOT/src/cli/bin/nova-update-apply"
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+  # One run bare, in code, is found; in a message or a comment it is not.
+  printf '%s\n' '  x=$(LC_ALL=C pacman -Sl 2>/dev/null || true)' '  warn "try sudo pacman -Su"' '  # pacman -Qu says 1' \
+    '  y=$(apart pacman -Qlpq -- "$f")' '  transaction "${env_skip[@]}" pacman -Su' >"$SCRATCH/sample"
+  run awk "$scan" "$SCRATCH/sample"
+  [ "$output" = '1:   x=$(LC_ALL=C pacman -Sl 2>/dev/null || true)' ]
+}
+
 # The stub, against what the host's libalpm did with the same folders on a
 # scratch database (a ctypes probe, as an ordinary user): archlinux-keyring
 # 2-1 in the lists, depending on pacman.
@@ -1934,6 +1961,34 @@ pacman -Su --noconfirm -- bash" ]
   fails grep -q '^# cut:' "$REPOFILE.nova-began"
 }
 
+# The keyring cut short was a dependency: marked one again before -Su, where
+# Ctrl+C stops the update as in any of its transactions.
+@test "Ctrl+C as a keyring cut short is marked a dependency again stops the update before -Su" {
+  prepare_update
+  installed_old
+  installed archlinux-keyring-20261001-1
+  printf '%%NAME%%\narchlinux-keyring\n\n%%REASON%%\n1\n\n' >"$NOVA_ROOT/var/lib/pacman/local/archlinux-keyring-20261001-1/desc"
+  pacman_puts_bash 1
+  run run_update
+  [ "$status" -eq 1 ]
+  rm -r "$NOVA_ROOT/var/lib/pacman/local/archlinux-keyring-20261001-1"
+  mkdir -p "$NOVA_ROOT/var/lib/pacman/local/archlinux-keyring-20261101-1"
+  echo 'core archlinux-keyring 20261101-1' >"$SCRATCH/more-lists"
+  put "$NOVA_ROOT/var/cache/pacman/pkg/archlinux-keyring-20261101-1-any.pkg.tar.zst"
+  pacman_puts_bash 0
+  sed -i '2a [[ $1 != -D ]] || { trap "exit 130" INT; echo marking >"$SCRATCH/marking"; for _ in $(seq 50); do sleep 0.1; done; exit 0; }' "$SCRATCH/bin/pacman"
+  rm "$SCRATCH/calls"
+  update_in_terminal
+  until_line "$SCRATCH/marking" marking
+  kill -INT -- "-$update"
+  local status=0
+  wait "$update" || status=$?
+  [ "$status" -eq 1 ]
+  grep -qx 'pacman -D --noconfirm --asdeps -- archlinux-keyring' "$SCRATCH/calls"
+  fails grep -q '^pacman -Su' "$SCRATCH/calls"
+  grep -q "the update to v1.1.0 was stopped (Ctrl+C), and stays unfinished" "$SCRATCH/out"
+}
+
 # pacman cut short in a try's -Su, and the keyrings depend on it: its
 # folder, cut short, stands for it until -Su puts it in again. Taken out
 # before them, pacman would put it in with the keyring, without --overwrite.
@@ -1981,6 +2036,65 @@ pacman -Su --noconfirm -- bash" ]
   grep -qx 'pacman -Sw: a session of its own' "$SCRATCH/calls"
   fails grep -q '^pacman -Su' "$SCRATCH/calls"
   grep -q "the update to v1.1.0 was stopped (Ctrl+C), and stays unfinished: update again to finish it" "$SCRATCH/out"
+}
+
+# pacman puts its own handlers over an ignored SIGINT and SIGHUP: in the
+# terminal's process group, a query (-Sl, -Qu) ended there with half an
+# answer, read as the whole: the cut names dropped as "absent", or nothing
+# behind, and the record cleared. Out of its session, as a transaction is.
+@test "the lists read against a hangup are read whole, and the package cut short goes in" {
+  prepare_update
+  installed_old
+  pacman_puts_bash 1
+  run run_update
+  [ "$status" -eq 1 ]
+  rm "$NOVA_ROOT/var/lib/pacman/local/glibc-2.42-1/desc"
+  put "$NOVA_ROOT/var/cache/pacman/pkg/glibc-2.42-1-x86_64.pkg.tar.zst"
+  pacman_puts_bash 0
+  sed -i 's|^  -Sl) source|  -Sl) echo listing >"$SCRATCH/listing"; sleep 0.5; source|' "$SCRATCH/bin/pacman"
+  rm "$SCRATCH/calls"
+  update_in_terminal
+  until_line "$SCRATCH/listing" listing
+  kill -HUP -- "-$update"
+  wait "$update" || { cat "$SCRATCH/out" "$NOVA_ROOT/var/log/nova-update.log"; false; }
+  grep -qx 'pacman -Su --noconfirm -- bash glibc' "$SCRATCH/calls"
+}
+
+@test "Ctrl+C while the lists are read against stops the update there, its record kept" {
+  prepare_update
+  installed_old
+  pacman_puts_bash 1
+  run run_update
+  [ "$status" -eq 1 ]
+  rm "$NOVA_ROOT/var/lib/pacman/local/glibc-2.42-1/desc"
+  pacman_puts_bash 0
+  sed -i '1a [[ $1 != -Sl ]] || { trap "exit 130" INT; echo listing >"$SCRATCH/listing"; for _ in $(seq 50); do sleep 0.1; done; exit 0; }' "$SCRATCH/bin/pacman"
+  rm "$SCRATCH/calls"
+  update_in_terminal
+  until_line "$SCRATCH/listing" listing
+  kill -INT -- "-$update"
+  local status=0
+  wait "$update" || status=$?
+  [ "$status" -eq 1 ]
+  fails grep -q '^pacman -Su' "$SCRATCH/calls"
+  grep -q "the update to v1.1.0 was stopped (Ctrl+C), and stays unfinished: update again to finish it" "$SCRATCH/out"
+  grep -qx '# cut: glibc' "$REPOFILE.nova-began"
+}
+
+@test "a hangup as pacman says what is behind leaves the answer whole, and the update unfinished" {
+  prepare_update
+  installed_old
+  pacman_puts_bash 0
+  touch "$SCRATCH/behind"
+  sed -i 's|^  -Qu) |  -Qu) echo asking >"$SCRATCH/asking"; sleep 0.5; |' "$SCRATCH/bin/pacman"
+  update_in_terminal
+  until_line "$SCRATCH/asking" asking
+  kill -HUP -- "-$update"
+  local status=0
+  wait "$update" || status=$?
+  [ "$status" -eq 1 ]
+  grep -q "pacman ended with packages still to update: glibc" "$NOVA_ROOT/var/log/nova-update.log"
+  [ "$(cat "$REPOFILE.nova-prev")" = 'old repo' ]
 }
 
 @test "one whose package is gone from the cache is fetched again, and without it that is said" {
