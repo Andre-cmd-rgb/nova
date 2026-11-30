@@ -13,7 +13,8 @@ import "plugins/polkit" as Polkit
 // shell started again under a lock it may have left), and with no lock
 // service at all. Polkit's request is a stand-in that counts its cancels,
 // and whether one is under way (`asking`) is set as polkit would; no bus, so
-// polkit's own agent does not register.
+// polkit's own agent does not register. A card is made as `shown` holds, so
+// "no card" is read from it at once; a card made or gone is waited for.
 ShellRoot {
   id: test
 
@@ -52,15 +53,33 @@ ShellRoot {
 
   function check(ok, what) { console.log((ok ? "ok   " : "FAIL ") + what) }
 
-  Timer {
-    id: wait
-    property var next: null
-    onTriggered: next()
+  // <then> once <ready> holds, looked at every 50 ms; <what> fails after 5 s.
+  function when(ready, what, then) {
+    waiter.ready = ready
+    waiter.what = what
+    waiter.then = then
+    waiter.left = 100
+    waiter.restart()
   }
-  function later(ms, next) {
-    wait.interval = ms
-    wait.next = next
-    wait.restart()
+  Timer {
+    id: waiter
+    property var ready: null
+    property var then: null
+    property string what: ""
+    property int left: 0
+    interval: 50
+    repeat: true
+    onTriggered: {
+      if (ready()) {
+        stop()
+        then()
+      } else if (--left <= 0) {
+        stop()
+        test.check(false, what)
+        console.log("DONE")
+        Qt.quit()
+      }
+    }
   }
 
   // A request as polkit starts one: its flow, under way, announced.
@@ -98,25 +117,24 @@ ShellRoot {
 
     lock.sessionOpen = true
     asked = request()
-    later(300, second)
+    when(() => agent.surface !== null, "one that starts while the session is open is asked: its card shows", second)
   }
 
   function second() {
-    check(asked.cancels === 0 && agent.shown && agent.surface !== null, "one that starts while the session is open is asked: its card shows")
+    check(asked.cancels === 0 && agent.shown, "one that starts while the session is open is asked: its card shows")
     lock.sessionOpen = false
     check(asked.cancels === 1 && !agent.shown, "and cancelled when the lock comes up, the card no longer shown")
-    later(300, third)
+    when(() => agent.surface === null, "the card's window is gone", third)
   }
 
   function third() {
-    check(agent.surface === null, "the card's window is gone")
     lock.sessionOpen = true
     check(asked.cancels === 1, "the unlock asks nothing again: the program asks anew")
     over()
     // Locked, with polkit still saying a request is under way: no card.
     lock.sessionOpen = false
     agent.asking = true
-    later(300, fourth)
+    fourth()
   }
 
   function fourth() {
