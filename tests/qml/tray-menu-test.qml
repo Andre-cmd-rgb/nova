@@ -75,17 +75,32 @@ ShellRoot {
     }
   }
 
-  // A moment for the compositor to place and size the card, then <then>.
+  // <then> once the card has settled: no question to nova-tray-quit out
+  // (its answer adds or takes the Quit row), its fade over, its rows not
+  // moving, and, shown, a frame drawn after that, which lays out what
+  // changed (a Column places its rows as the frame begins): a grab of the
+  // card answers only once one has been. Fails after 5 s.
   function settled(then) {
-    settle.then = then
-    settle.restart()
+    grabbing = false
+    grabbed = false
+    when(() => menu.asking === 0 && !fading() && !rows().moving && (!menu.visible || drawn()), then, "the card settles")
   }
 
-  Timer {
-    id: settle
-    property var then: null
-    interval: 400
-    onTriggered: then()
+  property bool grabbing: false
+  property bool grabbed: false
+  function drawn() {
+    if (!grabbing) grabbing = face().grabToImage(() => { test.grabbed = true })
+    return grabbed
+  }
+
+  // The card's face, the whole card, and whether it is fading in or out
+  // (140 ms).
+  function face() {
+    return all(menu, item => item.shown !== undefined && item.verticalInset !== undefined)[0]
+  }
+
+  function fading() {
+    return face().opacity !== (face().shown ? 1 : 0)
   }
 
   // For the wheel: its helpers only, run by no test runner.
