@@ -42,7 +42,11 @@ esac'
   config=$XDG_RUNTIME_DIR/nova/xsettingsd.conf
 }
 
-teardown() { teardown_scratch; }
+teardown() {
+  # A stand-in X server of a test that failed before it killed it.
+  [[ -z ${xpid:-} ]] || kill "$xpid" 2>/dev/null || true
+  teardown_scratch
+}
 
 stub() { # name [body]: logs "name args" to $CALLS, then runs body
   printf '#!/bin/bash\necho "%s $*" >>"$CALLS"\n%s\n' "$1" "${2:-exit 0}" >"$SCRATCH/bin/$1"
@@ -314,6 +318,73 @@ Gdk/UnscaledDPI 98304' ]
   [ "$(cat "$XDG_RUNTIME_DIR/nova/xsettingsd.env")" = "DISPLAY=$socket" ]
   grep -qx "xrdb DISPLAY=$socket" "$CALLS"
   [ "$(tail -n 1 "$CALLS")" = "$(printf 'Xft.dpi:\t192')" ]
+}
+
+# Installed as Nova installs it: the starter beside this command, first on
+# PATH. A copy of bash is the starter here, so that a process of it is one
+# (its program is the starter's file) and can be given a display to wait on.
+installed() {
+  mkdir -p "$SCRATCH/lib"
+  ln -s "$REPO_ROOT/src/cli/bin/nova-hyprland-x11-scale" "$SCRATCH/lib/nova-hyprland-x11-scale"
+  cp "$(type -P bash)" "$SCRATCH/lib/Xwayland"
+  export PATH="$SCRATCH/bin:$SCRATCH/lib:$PATH"
+}
+
+# A process named Xwayland on display :7, waiting on a pipe nobody writes to,
+# with no child of its own, until killed: the starter waiting (its own
+# program), or an X server (another program: bash, running a script named so).
+on_display_7() { # starter | server
+  local script=$SCRATCH/x/Xwayland
+  if [[ ! -e $script ]]; then
+    mkdir -p "$SCRATCH/x"
+    mkfifo "$SCRATCH/never"
+    printf '#!/bin/bash\nexec 3<>"$1"; read -r -u 3 _\n' >"$script"
+    chmod +x "$script"
+  fi
+  if [[ $1 == starter ]]; then
+    "$SCRATCH/lib/Xwayland" "$script" "$SCRATCH/never" :7 -rootless &
+  else
+    "$script" "$SCRATCH/never" :7 -rootless &
+  fi
+  xpid=$!
+  for _ in {1..100}; do [[ $(cat "/proc/$xpid/comm" 2>/dev/null) == Xwayland ]] && break; sleep 0.05; done
+}
+
+# Hyprland names the display, then runs the starter seconds later: a pass in
+# between found neither of its marks and woke the server, at every login it
+# came first (2026-11-30, nova-sessiond's first pass).
+@test "before the starter begins, the settings are written down and nothing wakes the server; an X server that runs is told" {
+  installed
+  displays eDP-1:2
+  run nova-hyprland-x11-scale
+  [ "$status" -eq 0 ]
+  [ "$(cat "$config")" = "$(printf 'Gdk/WindowScalingFactor 2\nGdk/UnscaledDPI 98304')" ]
+  fails grep -q -e '^systemctl' -e '^xrdb' "$CALLS"
+  # The starter there, its mark not yet written: still waiting.
+  on_display_7 starter
+  run nova-hyprland-x11-scale
+  kill "$xpid" 2>/dev/null || true
+  [ "$status" -eq 0 ]
+  fails grep -q -e '^systemctl' -e '^xrdb' "$CALLS"
+  # An X server without the marks (the starter's fallback, with no socket
+  # for the settings): told, through the display.
+  on_display_7 server
+  run nova-hyprland-x11-scale
+  kill "$xpid" 2>/dev/null || true
+  [ "$status" -eq 0 ]
+  told 2
+  grep -qx 'systemctl --user --no-block reload-or-restart nova-xsettings.service' "$CALLS"
+  [ "$(cat "$XDG_RUNTIME_DIR/nova/xsettingsd.env")" = "DISPLAY=:7" ]
+}
+
+@test "an X server the starter has just started is told, with or without its marks" {
+  installed
+  displays eDP-1:2
+  run nova-hyprland-x11-scale --new-server
+  [ "$status" -eq 0 ]
+  [ "$output" = xsettingsd ]
+  grep -qx 'systemctl --user --no-block restart nova-xsettings.service' "$CALLS"
+  told 2
 }
 
 @test "without the starter (a PATH of your own that leaves it out) X is the session's display, as before" {

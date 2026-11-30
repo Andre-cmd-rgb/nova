@@ -67,12 +67,48 @@ mkdir -p "$dir"
 # nobody is told: a connection would start the server. Once it runs, X is
 # reached through the socket it opens for its settings before the apps' own
 # (xwayland-N.init), and xsettingsd goes the same way (xsettingsd.env).
+#
+# Neither mark is there before the starter begins, and Hyprland names the
+# display seconds before it runs the starter, once its event loop is up (five
+# on a ThinkPad P1, 2026-11-30): a pass in between, nova-sessiond's first or
+# a theme refresh after an update, took the server for awake and woke it,
+# with no X11 app in sight. So where the starter is what Hyprland runs (the
+# Xwayland first on PATH is the one beside this command), only an X server
+# that runs is told; one still to come gets the settings as it starts, from
+# the starter's own pass. Without the starter X is the session's display, as
+# before.
+here=${BASH_SOURCE[0]%/*}
+
+# Whether the Xwayland that Hyprland runs, the first on PATH, is the starter.
+starter() {
+  local first
+  first=$(type -P Xwayland) || return 1
+  [[ $first -ef $here/Xwayland ]]
+}
+
+# Whether an X server runs on display <n> in this session: an Xwayland, the
+# starter's once it became one, never the starter itself, still waiting.
+x_server() { # n
+  local pid word
+  local -a words
+  for pid in $(nova-session-pgrep -x Xwayland); do
+    [[ ! /proc/$pid/exe -ef $here/Xwayland ]] || continue
+    mapfile -d '' -t words <"/proc/$pid/cmdline" 2>/dev/null || continue
+    for word in "${words[@]:1}"; do
+      [[ $word == :* ]] || continue
+      [[ $word != ":$1" ]] || return 0
+      break
+    done
+  done
+  return 1
+}
+
 asleep=false
 x=${DISPLAY#:}
 x=${x%%.*}
 if [[ -S $dir/xwayland-$x.init ]]; then
   export DISPLAY=$dir/xwayland-$x.init
-elif [[ -e $dir/xwayland-$x.wait ]]; then
+elif [[ -e $dir/xwayland-$x.wait ]] || { ! $new && starter && ! x_server "$x"; }; then
   asleep=true
 fi
 

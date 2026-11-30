@@ -29,6 +29,10 @@
 //!
 //! While it waits, $XDG_RUNTIME_DIR/nova/xwayland-N.wait says so:
 //! nova-hyprland-x11-scale then writes the settings down and wakes nothing.
+//! Before this has begun (Hyprland runs it seconds after it names the
+//! display) there is no mark, and the command tells only an X server it
+//! finds running on N, never this program waiting: the settings come with
+//! the server, from the pass above.
 //! Both files go whenever a starter begins on display N (its X server is
 //! the only one there can be), and before any start without them: one left
 //! by a starter that was killed asleep, or by an X server that ended, is
