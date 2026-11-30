@@ -37,7 +37,6 @@ ShellRoot {
 
   property var first: null
   property var second: null
-  property int step: 0
   property Item stage: Item {}
 
   function check(name, got, want) {
@@ -68,17 +67,51 @@ ShellRoot {
     Notifications.Service {}
   }
 
-  // Each step a moment after the one before: the file is written 200 ms
-  // after a change.
-  Timer {
-    id: next
-    interval: 700
-    onTriggered: test.go()
+  function finish() {
+    console.log("DONE")
+    Qt.quit()
   }
 
-  function go() {
-    step += 1
-    if (step === 1) {
+  // <then> once <ready> holds, looked at every 50 ms; <what> fails after 5 s.
+  function when(ready, what, then) {
+    waiter.ready = ready
+    waiter.what = what
+    waiter.then = then
+    waiter.left = 100
+    waiter.restart()
+  }
+
+  Timer {
+    id: waiter
+    property var ready: null
+    property var then: null
+    property string what: ""
+    property int left: 0
+    interval: 50
+    repeat: true
+    onTriggered: {
+      if (ready()) {
+        stop()
+        then()
+      } else if (--left <= 0) {
+        stop()
+        test.check(what, false, true)
+        test.finish()
+      }
+    }
+  }
+
+  // <then> once the service has looked at hours just set: it does a turn
+  // after they change (Qt.callLater), and this is asked after it.
+  function looked(then) {
+    Qt.callLater(then)
+  }
+
+  // Each step waits for what it checks: the switch, or the file the service
+  // writes 200 ms after a change. A step that checks nothing changed looks
+  // once the service has looked at the hours set.
+  function step1() {
+    when(() => first.doNotDisturb && kept().dnd === true, "hours that hold now: on", () => {
       check("hours that hold now: on", first.doNotDisturb, true)
       const ahead = (first.dndNext - Date.now()) / 60000
       check("a timer waits for the next turn, the end of the hours in an hour", ahead > 58 && ahead <= 60, true)
@@ -86,50 +119,77 @@ ShellRoot {
       check("kept with the turn made, by its day", [saved.dnd, /^on \d{4}-\d\d-\d\d$/.test(saved.turn), saved.bySchedule], [true, true, true])
       first.setDoNotDisturb(false)
       fakeShell.shellConfig = hours(moved, 60)
-    } else if (step === 2) {
-      check("off by hand, and the hours five minutes earlier: still off", [first.doNotDisturb, kept().dnd], [false, false])
+      looked(step2)
+    })
+  }
+
+  function step2() {
+    check("off by hand, and the hours five minutes earlier: still off", first.doNotDisturb, false)
+    when(() => kept().dnd === false, "  and kept", () => {
       first.setDoNotDisturb(true)
       fakeShell.shellConfig = hours(60, 120)
-    } else if (step === 3) {
-      check("on by hand, then hours that do not hold now: off", first.doNotDisturb, false)
-      fakeShell.shellConfig = hours(-60, 60)
-    } else if (step === 4) {
-      check("and that hold again: on", first.doNotDisturb, true)
+      when(() => !first.doNotDisturb, "on by hand, then hours that do not hold now: off", () => {
+        check("on by hand, then hours that do not hold now: off", first.doNotDisturb, false)
+        fakeShell.shellConfig = hours(-60, 60)
+        when(() => first.doNotDisturb, "and that hold again: on", step5)
+      })
+    })
+  }
+
+  function step5() {
+    check("and that hold again: on", first.doNotDisturb, true)
+    when(() => kept().turn !== "", "  its turn kept", () => {
       fakeShell.shellConfig = { doNotDisturb: { schedule: "off" } }
-    } else if (step === 5) {
-      const saved = kept()
-      check("the schedule off ends the Do Not Disturb it turned on, and forgets the turn", [first.doNotDisturb, saved.dnd, saved.turn], [false, false, ""])
-      check("and waits for no turn", first.dndNext, 0)
-      fakeShell.shellConfig = hours(-60, 60)
-    } else if (step === 6) {
-      check("on again, the same hours turn it on again", first.doNotDisturb, true)
-      first.setDoNotDisturb(false)
-      first.setDoNotDisturb(true)
-      fakeShell.shellConfig = { doNotDisturb: { schedule: "off" } }
-    } else if (step === 7) {
+      when(() => kept().turn === "", "the schedule off ends the Do Not Disturb it turned on, and forgets the turn", () => {
+        const saved = kept()
+        check("the schedule off ends the Do Not Disturb it turned on, and forgets the turn", [first.doNotDisturb, saved.dnd, saved.turn], [false, false, ""])
+        check("and waits for no turn", first.dndNext, 0)
+        fakeShell.shellConfig = hours(-60, 60)
+        when(() => first.doNotDisturb && kept().turn !== "", "on again, the same hours turn it on again", step6)
+      })
+    })
+  }
+
+  function step6() {
+    check("on again, the same hours turn it on again", first.doNotDisturb, true)
+    first.setDoNotDisturb(false)
+    first.setDoNotDisturb(true)
+    fakeShell.shellConfig = { doNotDisturb: { schedule: "off" } }
+    when(() => kept().turn === "", "the schedule off leaves one turned on by hand", () => {
       check("the schedule off leaves one turned on by hand", [first.doNotDisturb, kept().dnd], [true, true])
       fakeShell.shellConfig = hours(-60, 60)
-    } else if (step === 8) {
-      check("on again: its turn made, though Do Not Disturb is on already", kept().turn !== "", true)
-      first.setDoNotDisturb(false)
-    } else if (step === 9) {
-      check("then off by hand, and kept", [first.doNotDisturb, kept().dnd], [false, false])
-      first.destroy()
-    } else if (step === 10) {
-      second = service.createObject(stage, { shell: fakeShell })
-    } else {
+      when(() => kept().turn !== "", "on again: its turn made, though Do Not Disturb is on already", () => {
+        check("on again: its turn made, though Do Not Disturb is on already", kept().turn !== "", true)
+        first.setDoNotDisturb(false)
+        when(() => kept().dnd === false, "then off by hand, and kept", () => {
+          check("then off by hand, and kept", [first.doNotDisturb, kept().dnd], [false, false])
+          first.destroy()
+          // Gone at the end of the turn.
+          Qt.callLater(restarted)
+        })
+      })
+    })
+  }
+
+  // Started again, it has read its file once it aims its timer at the next
+  // turn, which it does as it follows the schedule after the read.
+  function restarted() {
+    second = service.createObject(stage, { shell: fakeShell })
+    when(() => second.dndNext > 0, "a shell started again reads its file", () => {
       check("a shell started again keeps the switch by hand", second.doNotDisturb, false)
-      console.log("DONE")
-      Qt.quit()
-      return
-    }
-    next.restart()
+      finish()
+    })
   }
 
   // A turn later: Quickshell takes Qt.quit() only once the shell is up.
-  Component.onCompleted: Qt.callLater(() => {
-    file.setText(JSON.stringify({ version: 3, dnd: false }) + "\n")
-    first = service.createObject(stage, { shell: fakeShell })
-    next.start()
-  })
+  // The file in place before the service reads it.
+  Component.onCompleted: Qt.callLater(() => file.setText(JSON.stringify({ version: 3, dnd: false }) + "\n"))
+  Connections {
+    target: file
+    function onSaved() {
+      if (test.first) return
+      test.first = service.createObject(test.stage, { shell: test.fakeShell })
+      test.step1()
+    }
+  }
 }
