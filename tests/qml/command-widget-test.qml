@@ -7,6 +7,9 @@ import "plugins/bar" as BarParts
 // bar with the bar's real runs (CommandRuns.qml), as on two screens: the
 // command runs once for both, and both show what it printed; an entry with
 // another interval is a run of its own; with the copies gone, the runs go.
+// Both copies are made in one turn, so a run of the second's own would have
+// written its line before that copy showed its output: once both show it,
+// the runs are counted.
 ShellRoot {
   id: test
 
@@ -99,34 +102,19 @@ ShellRoot {
   }
 
   function shown() {
-    settle.start()
-  }
-
-  // Given time, a second run would have come by now.
-  Timer {
-    id: settle
-    interval: 500
-    onTriggered: {
-      test.check("run once for both", [test.runs(), Object.keys(test.fakeBar.commands.runs).length], [1, 1])
-      test.check("both in the urgent colour, as its class says", test.copies.map(copy => copy.urgent), [true, true])
-      test.copies.push(widget.createObject(test.stage, { bar: test.fakeBar, entry: { id: "disk2", exec: test.exec, interval: 300 } }))
-      test.when(() => test.runs() === 2 && test.copies[2].text === "91%", "another interval is a run of its own", test.other)
-    }
+    check("run once for both", [runs(), Object.keys(fakeBar.commands.runs).length], [1, 1])
+    check("both in the urgent colour, as its class says", copies.map(copy => copy.urgent), [true, true])
+    copies.push(widget.createObject(stage, { bar: fakeBar, entry: { id: "disk2", exec: exec, interval: 300 } }))
+    when(() => runs() === 2 && copies[2].text === "91%", "another interval is a run of its own", other)
   }
 
   function other() {
     check("two runs", Object.keys(fakeBar.commands.runs).length, 2)
     for (const copy of copies) copy.destroy()
     copies = []
-    gone.start()
-  }
-
-  Timer {
-    id: gone
-    interval: 200
-    onTriggered: {
-      test.check("with the copies gone, the runs go", Object.keys(test.fakeBar.commands.runs).length, 0)
-      test.finish()
-    }
+    when(() => Object.keys(fakeBar.commands.runs).length === 0, "with the copies gone, the runs go", () => {
+      check("with the copies gone, the runs go", true, true)
+      finish()
+    })
   }
 }
