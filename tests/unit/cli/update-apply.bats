@@ -1355,7 +1355,8 @@ pacman_puts_bash() { # status of -Su
 #!/bin/bash
 echo "pacman \$*" >>"\$SCRATCH/calls"
 case \$1 in
-  -Su* | -Sw) source "\$SCRATCH/prepare" ;;
+  -Sl | -Sg*) ;;
+  -S*) source "\$SCRATCH/prepare" ;;
 esac
 case \$1 in
   -Su*)
@@ -1372,25 +1373,119 @@ STUB
   lists_stub
 }
 
-# libalpm's prepare, sourced by a pacman stub with pacman's arguments: a
-# transaction that names a package whose folder lacks its desc or files list
-# fails whole, as libalpm first copies the package installed with all of its
-# metadata (_alpm_sync_prepare, _alpm_pkg_dup; the host's libalpm 7.1 does
-# so on a scratch database, its folder cut short or with desc alone).
+# libalpm's prepare and its check of the files, sourced by a pacman stub with
+# pacman's arguments, as the host's libalpm 7.1 behaves on a scratch database
+# with folders cut short (no desc, or no files list) or taken out, half of
+# their files on the disk:
+# - a package named whose folder is cut short fails the transaction whole
+#   ("invalid or corrupted package": _alpm_sync_prepare first copies the
+#   package installed with all of its metadata); with --needed, one at the
+#   lists' version is skipped instead, nothing to do for it;
+# - so does -Su that moves such a folder on (the lists have another
+#   version); one at the lists' version it leaves;
+# - a package that is not installed and goes in, named or pulled in by one
+#   named ("name dependency" lines of $SCRATCH/depends), conflicts with the
+#   files of it on the disk ("name path" lines of $SCRATCH/unpacked, the path
+#   as pacman's --overwrite takes it) that no --overwrite matches ("exists in
+#   filesystem"); -Sw writes none, and checks none.
+# The lists' versions are those of the -Sl stub ($SCRATCH/lists).
 alpm_prepare() {
   cat >"$SCRATCH/prepare" <<'STUB'
-for dir in "$NOVA_ROOT"/var/lib/pacman/local/*/; do
-  [[ -d $dir && ! ( -e ${dir}desc && -e ${dir}files ) ]] || continue
-  dir=${dir%/}; dir=${dir##*/}
-  for arg in "$@"; do
-    if [[ $arg == "${dir%-*-*}" ]]; then
-      echo "error: could not open file $NOVA_ROOT/var/lib/pacman/local/$dir/desc: No such file or directory" >&2
-      echo "error: failed to prepare transaction (invalid or corrupted package)" >&2
+prep_args=("$@") prep_targets=() prep_overwrites=() prep_needed=0 prep_i=1
+prep_op=${prep_args[0]}
+while (( prep_i < ${#prep_args[@]} )); do
+  case ${prep_args[prep_i]} in
+    --needed) prep_needed=1 ;;
+    --overwrite) prep_i=$((prep_i + 1)); prep_overwrites+=("${prep_args[prep_i]}") ;;
+    --noconfirm | --) ;;
+    *) prep_targets+=("${prep_args[prep_i]}") ;;
+  esac
+  prep_i=$((prep_i + 1))
+done
+prep_listed=$( [[ ! -r $SCRATCH/lists ]] || source "$SCRATCH/lists")
+prep_version() { awk -v n="$1" '$2 == n { print $3; exit }' <<<"$prep_listed"; }
+prep_named() { local t; for t in "${prep_targets[@]}"; do [[ $t == "$1" ]] && return 0; done; return 1; }
+prep_local=$NOVA_ROOT/var/lib/pacman/local
+for prep_dir in "$prep_local"/*/; do
+  [[ -d $prep_dir && ! ( -e ${prep_dir}desc && -e ${prep_dir}files ) ]] || continue
+  prep_dir=${prep_dir%/}; prep_dir=${prep_dir##*/}
+  prep_name=${prep_dir%-*-*}
+  prep_listed_version=$(prep_version "$prep_name")
+  prep_same=0
+  [[ $prep_listed_version != "${prep_dir#"$prep_name"-}" ]] || prep_same=1
+  if { prep_named "$prep_name" && (( ! (prep_needed && prep_same) )); } ||
+    { [[ $prep_op == -S*u* && -n $prep_listed_version ]] && (( ! prep_same )); }; then
+    echo "error: could not open file $prep_local/$prep_dir/desc: No such file or directory" >&2
+    echo "error: failed to prepare transaction (invalid or corrupted package)" >&2
+    exit 1
+  fi
+done
+if [[ $prep_op != -S*w* && -r $SCRATCH/unpacked ]]; then
+  while read -r prep_name prep_path; do
+    compgen -G "$prep_local/$prep_name-*-*/" >/dev/null && continue
+    prep_in=0
+    prep_named "$prep_name" && prep_in=1
+    for prep_t in "${prep_targets[@]}"; do
+      [[ ! -r $SCRATCH/depends ]] || ! grep -qx "$prep_t $prep_name" "$SCRATCH/depends" || prep_in=1
+    done
+    (( prep_in )) || continue
+    prep_covered=0
+    for prep_o in "${prep_overwrites[@]}"; do
+      # shellcheck disable=SC2053 # a pattern, as pacman matches --overwrite
+      [[ $prep_path == $prep_o ]] && prep_covered=1
+    done
+    if (( ! prep_covered )); then
+      echo "error: failed to commit transaction (conflicting files)" >&2
+      echo "$prep_name: /$prep_path exists in filesystem" >&2
       exit 1
     fi
-  done
-done
+  done <"$SCRATCH/unpacked"
+fi
 STUB
+}
+
+# The stub, against what the host's libalpm did with the same folders on a
+# scratch database (a ctypes probe, as an ordinary user): archlinux-keyring
+# 2-1 in the lists, depending on pacman.
+@test "the libalpm stub refuses what libalpm refuses, and only that" {
+  alpm_prepare
+  lists_stub
+  echo 'core archlinux-keyring 2-1' >"$SCRATCH/more-lists"
+  echo 'archlinux-keyring pacman' >"$SCRATCH/depends"
+  printf '%s\n' 'archlinux-keyring usr/share/kr/a.gpg' 'pacman usr/bin/pacman' >"$SCRATCH/unpacked"
+  local db=$NOVA_ROOT/var/lib/pacman/local
+  installed pacman-2-1
+  prep() { run bash -c 'source "$SCRATCH/prepare"' _ "$@"; }
+  # Taken out, its files half there: they conflict, unless overwritten.
+  prep -S --needed --noconfirm archlinux-keyring
+  [ "$status" -eq 1 ] && [[ $output == *"archlinux-keyring: /usr/share/kr/a.gpg exists in filesystem"* ]]
+  prep -S --needed --noconfirm --overwrite 'usr/share/kr/*' -- archlinux-keyring
+  [ "$status" -eq 0 ]
+  # Cut short at the lists' version: skipped with --needed, refused named
+  # without it, and by -Sw; left by -Su.
+  mkdir -p "$db/archlinux-keyring-2-1"
+  prep -S --needed --noconfirm archlinux-keyring
+  [ "$status" -eq 0 ]
+  prep -Su --noconfirm -- archlinux-keyring
+  [ "$status" -eq 1 ] && [[ $output == *"(invalid or corrupted package)"* ]]
+  prep -Sw --noconfirm -- archlinux-keyring
+  [ "$status" -eq 1 ]
+  prep -Su --noconfirm
+  [ "$status" -eq 0 ]
+  # Cut short at an older version: -Su refuses to move it on.
+  mv "$db/archlinux-keyring-2-1" "$db/archlinux-keyring-1-1"
+  prep -Su --noconfirm
+  [ "$status" -eq 1 ] && [[ $output == *"(invalid or corrupted package)"* ]]
+  # pacman cut short, its folder in place: it is there for the keyring that
+  # depends on it. Taken out, the keyring pulls it in, over its files.
+  rm -r "$db/archlinux-keyring-1-1" "$db/pacman-2-1"
+  installed archlinux-keyring-1-1
+  mkdir -p "$db/pacman-2-1"
+  prep -S --needed --noconfirm archlinux-keyring
+  [ "$status" -eq 0 ]
+  rm -r "$db/pacman-2-1"
+  prep -S --needed --noconfirm archlinux-keyring
+  [ "$status" -eq 1 ] && [[ $output == *"pacman: /usr/bin/pacman exists in filesystem"* ]]
 }
 
 # pacman -Sl in that stub: the release's bash and glibc, marked as pacman
