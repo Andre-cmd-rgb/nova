@@ -81,6 +81,68 @@ uki() { # name kernel-version: an image whose setup header names that kernel
   [[ $output == *"no boot entry for the installed kernel linux"* ]]
 }
 
+# The power went as pacman unpacked the new linux-nova: its folder in the
+# database without desc or files list, its modules folder no package's, the
+# boot image the old kernel's; linux-lts whole beside it.
+@test "boot entries: a kernel pacman did not finish putting in does not pass, nor does it with its folder put aside" {
+  kernel 6.18.57-2-lts linux-lts
+  put "$NOVA_ROOT/boot/limine.conf" "$(cat "$NOVA_ROOT/boot/limine.conf")
+  //linux-lts
+    protocol: efi
+    path: boot():/EFI/Linux/nova_linux-lts.efi
+"
+  uki nova_linux-lts.efi 6.18.57-2-lts
+  run verify_boot_entries
+  [ "$status" -eq 0 ]
+  rm -r "$NOVA_ROOT"/var/lib/pacman/local/linux-nova-*
+  mkdir -p "$NOVA_ROOT/var/lib/pacman/local/linux-nova-7.3.7.arch1-1"
+  : >"$NOVA_ROOT/var/lib/pacman/local/linux-nova-7.3.7.arch1-1/mtree"
+  run verify_boot_entries
+  [ "$status" -eq 1 ]
+  [[ $output == *"pacman did not finish putting in linux-nova"* ]]
+  # A try took its folder out to put it in anew, and stopped first.
+  rm -r "$NOVA_ROOT/var/lib/pacman/local/linux-nova-7.3.7.arch1-1"
+  put "$BEGAN" "$(printf '# cut: linux-nova\nbash-5.3-1\n')"
+  run verify_boot_entries
+  [ "$status" -eq 1 ]
+  [[ $output == *"pacman did not finish putting in linux-nova"* ]]
+  run boot_advice
+  [[ $output == *"Update again (nova update), which puts them in."* ]]
+}
+
+@test "boot entries: no installed kernel at all does not pass" {
+  rm -r "$NOVA_ROOT"/var/lib/pacman/local/linux-nova-*
+  run verify_boot_entries
+  [ "$status" -eq 1 ]
+  [[ $output == *"no installed kernel found"* ]]
+}
+
+# limine-snapper-sync's entries boot a snapshot: one that names the kernel
+# is no entry of the kernel installed.
+@test "boot entries: a kernel named only in the Snapshots menu, or in a path, has no entry" {
+  put "$NOVA_ROOT/boot/limine.conf" '/+Nova
+  //Recovery
+    protocol: efi
+    path: boot():/EFI/Linux/nova_linux-nova.efi
+  //Snapshots
+    ///2026-11-30 10:00
+      ////linux-nova
+        protocol: efi
+        path: boot():/EFI/Linux/nova_linux-nova.efi
+'
+  run verify_boot_entries
+  [ "$status" -eq 1 ]
+  [[ $output == *"has no boot entry for the installed kernel linux-nova"* ]]
+  # Its own entry after the menu is one.
+  put "$NOVA_ROOT/boot/limine.conf" "$(cat "$NOVA_ROOT/boot/limine.conf")
+  //linux-nova
+    protocol: efi
+    path: boot():/EFI/Linux/nova_linux-nova.efi
+"
+  run verify_boot_entries
+  [ "$status" -eq 0 ]
+}
+
 # An update that replaced the running kernel: kernel-modules-hook has put its
 # folder back, whole, until the restart, beside the new kernel's.
 @test "boot entries: the replaced kernel's folder, kept until the restart, is no kernel to boot" {
@@ -334,7 +396,7 @@ handed_run() { # arguments
 # name it is given is missing. nova_was <version> puts one there before.
 nova_was() { # version
   rm -rf "$NOVA_ROOT"/var/lib/pacman/local/nova-[0-9]*
-  mkdir -p "$NOVA_ROOT/var/lib/pacman/local/nova-$1"
+  installed "nova-$1"
 }
 
 moving_to() { # version [older]
@@ -347,7 +409,8 @@ echo "${0##*/} $*" >>"$SCRATCH/calls"
 if [[ $1 == -Su* ]]; then
   cp "$SCRATCH/next" "$SCRATCH/lib/.next" && mv -f "$SCRATCH/lib/.next" "$SCRATCH/lib/nova-update-apply"
   rm -rf "$NOVA_ROOT"/var/lib/pacman/local/nova-[0-9]*
-  mkdir -p "$NOVA_ROOT/var/lib/pacman/local/nova-$(cat "$SCRATCH/nova-next")"
+  folder=$NOVA_ROOT/var/lib/pacman/local/nova-$(cat "$SCRATCH/nova-next")
+  mkdir -p "$folder" && : >"$folder/desc" && : >"$folder/files"
 fi
 exit 0
 STUB
@@ -357,7 +420,7 @@ STUB
   prepare_update
   # Steam is in, multilib on, and the controllers' rules not.
   printf '#!/bin/bash\nprintf "%%s\\n" core extra multilib\n' >"$SCRATCH/bin/pacman-conf"
-  mkdir -p "$NOVA_ROOT/var/lib/pacman/local/lib32-glibc-2.42-1"
+  installed lib32-glibc-2.42-1
   nova_was 1.2.0-1
   moving_to 1.1.0-1 older
   run run_update --allow-downgrade
@@ -856,7 +919,7 @@ pacman -Qlq" ]
 @test "a try at a move back that stopped takes out what only the newer release had, as the first would have" {
   prepare_move_back 0
   # The first try stops partway, the older release's lists in place.
-  sed -i '/^case/a\  -Suu*) [[ -e $SCRATCH/second ]] || { mkdir -p "$NOVA_ROOT/var/lib/pacman/local/bash-5.3-1"; exit 1; } ;;' "$SCRATCH/bin/pacman"
+  sed -i '/^case/a\  -Suu*) [[ -e $SCRATCH/second ]] || { mkdir -p "$NOVA_ROOT/var/lib/pacman/local/bash-5.3-1"; touch "$NOVA_ROOT/var/lib/pacman/local/bash-5.3-1/"{desc,files}; exit 1; } ;;' "$SCRATCH/bin/pacman"
   run run_update --allow-downgrade
   [ "$status" -eq 1 ]
   [[ $output == *"pacman stopped with only part of v1.1.0 in"* ]]
@@ -1975,7 +2038,7 @@ graphics_setup() { # pci-device...: class:vendor:device
   done
   printf 'vendor_id\t: GenuineIntel\n' >"$SCRATCH/cpuinfo"
   local p
-  for p in $INSTALLED; do mkdir -p "$NOVA_ROOT/var/lib/pacman/local/${p%:*}-1-1"; done
+  for p in $INSTALLED; do installed "${p%:*}-1-1"; done
   cat >"$SCRATCH/bin/pacman" <<'STUB'
 #!/bin/bash
 have() { local p; for p in $INSTALLED; do [[ ${p%:*} == "$1" && ( -z ${2:-} || ${p#*:} == "$2" ) ]] && return 0; done; return 1; }

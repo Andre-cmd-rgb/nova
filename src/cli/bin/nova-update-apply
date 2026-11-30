@@ -765,11 +765,38 @@ installed_kernel() { # pkgbase file
     grep -qxF -- "${1#"$ROOT"/}" "$ROOT"/var/lib/pacman/local/*/files 2> /dev/null
 }
 
-# Succeeds when limine.conf exists, names every installed kernel, and every file it
-# loads from the boot partition is there. Entries that live in a snapshot (written by
+# The packages pacman has not finished putting in, on one line: those whose
+# folder in its database is cut short (cut_short), and those whose folder a
+# try took out to put them in anew (the record's "cut"). A kernel among them
+# has no package's folder in /usr/lib/modules, and its boot image is the old
+# one, or none.
+packages_unfinished() {
+  { cut_short | sed 's/-[^-]*-[^-]*$//'; record_value cut | tr ' ' '\n'; } | sed '/^$/d' | LC_ALL=C sort -u | paste -sd' '
+}
+
+# The titles of limine.conf's entries, a line each, but those in its
+# Snapshots menu (limine-snapper-sync's, which boot a snapshot): a deeper
+# entry is in the menu of the one before it.
+main_entries() { # limine.conf
+  awk '
+    { line = $0; sub(/^[[:space:]]+/, "", line) }
+    line !~ /^\// { next }
+    {
+      depth = match(line, /[^\/]/) - 1
+      title = substr(line, depth + 1)
+      sub(/^[+-]/, "", title)
+      if (snapshots && depth > snapshots) next
+      snapshots = (tolower(title) ~ /^snapshots[[:space:]]*$/) ? depth : 0
+      if (!snapshots) print title
+    }' "$1"
+}
+
+# Succeeds when limine.conf exists, names every installed kernel (at least one) in an
+# entry of its own, not a snapshot's, every file it loads from the boot partition is
+# there, and pacman has every package in. Entries that live in a snapshot (written by
 # limine-snapper-sync) point into the root filesystem and cannot be checked from here.
 verify_boot_entries() {
-  local esp conf pkgbase_file pkgbase pattern kver uki line value rel ok=0
+  local esp conf pkgbase_file pkgbase pattern kver uki line value rel ok=0 kernels=0 entries unfinished
   esp=$(find_esp) || { warn "no limine.conf found (looked at ESP_PATH, /efi, /boot, /boot/efi)"; return 1; }
   if esp_unmounted "$esp"; then
     warn "the boot partition is not mounted at $esp"
@@ -777,19 +804,28 @@ verify_boot_entries() {
   fi
   conf=$esp/limine.conf
   [[ -s $conf ]] || { warn "$conf is missing or empty"; return 1; }
+  unfinished=$(packages_unfinished)
+  if [[ -n $unfinished ]]; then
+    warn "pacman did not finish putting in $unfinished: a kernel among them would start from an old boot image, or none"
+    ok=1
+  fi
+  entries=$(main_entries "$conf")
 
   for pkgbase_file in "$ROOT"/usr/lib/modules/*/pkgbase; do
     installed_kernel "$pkgbase_file" || continue
+    kernels=$((kernels + 1))
     pkgbase=$(<"$pkgbase_file")
     kver=${pkgbase_file%/pkgbase}
     kver=${kver##*/}
     # The name as a whole word, so linux is not found in linux-lts; still loose
-    # about how limine-entry-tool names the entry around it.
+    # about how limine-entry-tool names the entry around it. An entry's title,
+    # not a path or a comment that names it, nor a snapshot's entry, which
+    # boots the system as it was.
     pattern=${pkgbase//./\\.}
     pattern=${pattern//+/\\+}
     # Not a pipe: grep -q stops at the first match, and pipefail would count
     # the first grep's broken pipe on a long limine.conf as no match.
-    if ! grep -qE -- "(^|[^A-Za-z0-9+-])$pattern([^A-Za-z0-9+-]|$)" <<<"$(grep -v '^[[:space:]]*#' "$conf")"; then
+    if ! grep -qE -- "(^|[^A-Za-z0-9+-])$pattern([^A-Za-z0-9+-]|$)" <<<"$entries"; then
       warn "$conf has no boot entry for the installed kernel $pkgbase"
       ok=1
     fi
@@ -817,6 +853,10 @@ verify_boot_entries() {
     fi
   done < <(grep -E '^[[:space:]]*(path|kernel_path|module_path|image_path|dtb_path):' "$conf" || true)
 
+  if (( ! kernels )); then
+    warn "no installed kernel found (a package's, in /usr/lib/modules): the system would not start"
+    ok=1
+  fi
   return "$ok"
 }
 
@@ -1088,7 +1128,9 @@ as_in_lists() { # package...
 boot_advice() { # [which snapshot is the way back, said (said_snapshot)]
   local esp=''
   esp=$(find_esp) || esp=/boot
-  if esp_unmounted "$esp"; then
+  if [[ -n $(packages_unfinished) ]]; then
+    warn "Update again (nova update), which puts them in."
+  elif esp_unmounted "$esp"; then
     warn "Mount the boot partition (sudo mount $esp), run sudo limine-update, then nova update --check-boot."
   else
     warn "Run sudo limine-update, then nova update --check-boot to look again."
