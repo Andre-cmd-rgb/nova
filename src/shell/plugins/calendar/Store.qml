@@ -30,7 +30,9 @@ Item {
     reminders: calendar.kind !== "subscription" })
   onOptionsChanged: if (loaded) items = Model.items(root, options)
 
-  // An edit made here, which the sync then sends.
+  // An edit made here, said once it is in the file, which the sync then
+  // reads and sends: the file is written on a thread of its own. One whose
+  // write failed is not said; the sync would find nothing of it.
   signal edited()
 
   function read(text) {
@@ -42,7 +44,6 @@ Item {
   function commit() {
     file.setText(Model.serialize(root))
     items = Model.items(root, options)
-    edited()
   }
 
   function addEvent(fields) {
@@ -111,6 +112,7 @@ Item {
     atomicWrites: true
     printErrors: false
     onLoaded: store.read(text())
+    onSaved: store.edited()
     // No file yet: an empty calendar, written at its first edit. A file that
     // is there and cannot be read (its permissions, another program writing
     // it) is no empty calendar: taken for one, the first edit would write

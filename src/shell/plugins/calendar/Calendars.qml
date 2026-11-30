@@ -338,8 +338,9 @@ Item {
     }
   }
 
-  // Every five minutes; the network back; a moment after an edit, so that a
-  // drag and the change after it go together.
+  // Every five minutes; the network back; a moment after an edit is in its
+  // file (Store's edited), so that a drag and the change after it go
+  // together.
   Timer {
     interval: 5 * 60000
     repeat: true
