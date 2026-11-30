@@ -29,7 +29,6 @@ qml=$REPO_ROOT/tests/qml
 waits=(
   # Waits written in the Timer.
   # A Timer each test aims at its own waits, a later(ms, next) or wait(ms).
-  "lock-hint-test.qml -"
   "lock-stranded-test.qml -"
   "lock-view-test.qml -"
   "mobile-data-test.qml -"
