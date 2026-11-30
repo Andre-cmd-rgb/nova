@@ -1405,6 +1405,27 @@ EOF
   [ "$output" = $'before it started\na line of its own\nhalf a line and its end' ]
 }
 
+@test "progress: an event its clock cut in two is read whole: the end is not lost" {
+  : >"$SCRATCH/log"
+  # The end's first half, then, once the view has drawn two frames (its
+  # clock has run out on a read that had it), the rest.
+  cat >"$SCRATCH/feed" <<'EOF'
+frames() { grep -o $'\e\\[J' "$1" | wc -l; }
+drawn() { local had=$(frames "$1") t; for ((t = 0; t < 400; t++)); do (($(frames "$1") < had + 2)) || return 0; sleep 0.05; done; }
+printf '%s\n' "step	Packages, in all" "part	Installing	10" "count	5	10	mesa"
+drawn "$1"
+printf 'end\t'
+drawn "$1"
+printf 'fail\n'
+EOF
+  COLUMNS=100 LINES=40 timeout 30 bash -c 'source "$1"; set +e; LOG=$2
+    PROGRESS_ROWS=("Installing the packages" Finishing) PROGRESS_WEIGHTS=(1000 0)
+    PROGRESS_PACKAGE_PARTS=(0 0 0 1000 0)
+    UI_TRAIL="Disk Install" UI_AT=Install
+    bash "$3" "$4" | progress_view' _ "$REPO_ROOT/installer/nova-install" "$SCRATCH/log" "$SCRATCH/feed" "$SCRATCH/view" 2>"$SCRATCH/view"
+  sed $'s/\e\\[[0-9;?]*[A-Za-z]//g' "$SCRATCH/view" | grep -Eq 'Stopped: Installing the packages +50%'
+}
+
 @test "progress: a failed install's view, then the log's last lines and where the whole log is" {
   LOG=$SCRATCH/log
   printf '%s\n' 'first' ':: nova-install step: Boot loader: 1.0 s' 'nova-boot-check: 1 problem' >"$LOG"

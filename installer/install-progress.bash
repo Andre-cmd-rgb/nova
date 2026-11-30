@@ -370,8 +370,19 @@ progress_view() {
     last=$now
   }
 
+  # An event cut by the clock: read -t, its time up halfway through a line
+  # (the view held up by a loaded computer, or the line just come), keeps
+  # what it read of it, gone from the pipe, and the rest came as an event of
+  # its own, which was none; a lost end left the view drawing for good. What
+  # was read is put before the rest as it comes.
+  local event='' pending='' status
   while :; do
-    if IFS=$'\t' read -r -t 0.25 kind a b c; then
+    status=0
+    IFS= read -r -t 0.25 event || status=$?
+    ((status <= 128)) || pending+=$event
+    if ((status == 0)); then
+      IFS=$'\t' read -r kind a b c <<<"$pending$event"
+      pending=''
       case $kind in
         step)
           row_of i "$a"
