@@ -2,22 +2,29 @@
 # nmcli as the network panel's enterprise join asks it
 # (panels/network/bin/join-enterprise), with nothing of NetworkManager's
 # reached; tests/unit/shell/join-enterprise.bats uses it too. Each call is
-# noted in $HOME/stub-calls, a line a call, as `record` notes one.
+# noted in $HOME/stub-calls, a line a call, as `record` notes one; where
+# $HOME/nmcli-looks-apart is, those of a look (`join-enterprise --look`,
+# which the panel runs as a prompt opens, beside its joins) are noted in
+# $HOME/stub-looks instead, so that a join's calls are told apart.
 #
 # NetworkManager's profiles are $HOME/nmcli-profiles, one a line, split by
 # tabs: uuid, type, name, SSID, key management, EAP method, inner method,
 # sign-in timeout, CA certificate, system CAs, domain, autoconnect, and
 # (optional) any other settings as <property>=<value> pairs split by ";".
 # `connection add`, `modify` and `delete` change them as nmcli would, and
-# `connection show` lists them (-t -f, of UUID, TYPE and NAME) or gives
-# one's fields (-t name:value lines, or -g values), leaving out those of a
-# setting the profile has none of, and escaping : and \ unless -e no; one
-# unknown ends in 10, as nmcli does. <NL> in a profile's text is a line
-# break, which nmcli writes as it is, -e no or not. $HOME/nmcli-show-extra, where there is one, is
-# added to a profile's fields (-f), as lines that are no field. `add` and `modify` end with the code in
+# `connection show` lists them (-t -f, of UUID, TYPE and NAME) or gives the
+# fields of those it is given (uuid <uuid>, one or more: -t name:value
+# lines, or -g values, an empty line between two profiles), leaving out
+# those of a setting the profile has none of, and escaping : and \ unless
+# -e no; at one unknown it stops, and ends in 10, as nmcli does.
+# connection.timestamp is 0 unless the profile's other settings give it.
+# <NL> in a profile's text is a line break, which nmcli writes as it is, -e
+# no or not. $HOME/nmcli-show-extra, where there is one, is added to a
+# profile's fields (-f), as lines that are no field. `add` and `modify` end with the code in
 # $HOME/nmcli-add-exit and $HOME/nmcli-modify-exit (modify waits
 # $HOME/nmcli-modify-sleep seconds first), changing nothing unless it is 0.
-# `connection up` notes its process in $HOME/nmcli-up-pid, waits
+# `connection up` notes its open files (their numbers) in
+# $HOME/nmcli-up-fds, its process in $HOME/nmcli-up-pid, waits
 # $HOME/nmcli-up-sleep seconds, then ends with the code in
 # $HOME/nmcli-up-exit; `device show` prints $HOME/nmcli-device.
 #
@@ -27,8 +34,8 @@
 # of the spaces at either end, then `set <property> <value>`, the value what
 # follows the spaces after the property, and a value left empty asked for
 # on the next line (which is then the value, stripped too). What each set
-# gave is added to $HOME/nmcli-set as <property>=<value>, and `save` as a
-# line of its own: a password nmcli would change shows changed there. As
+# gave is added to $HOME/nmcli-set as <property>=<value>, `remove
+# <property>` and `save` as lines of their own: a password nmcli would change shows changed there. As
 # nmcli does, it says what it did after an "nmcli> " prompt, goes on past a
 # set it refused ($HOME/nmcli-set-refused) with an Error: line, and ends in
 # 0 all the same; a save it refused ($HOME/nmcli-save-refused) ends in 1.
@@ -38,7 +45,14 @@
 # it starts, as nmcli does reading the history it cannot.
 line=nmcli
 for word in "$@"; do line="$line $word"; done
-printf '%s\n' "$line" >>"$HOME/stub-calls"
+noted=$HOME/stub-calls
+if [[ -e $HOME/nmcli-looks-apart ]]; then
+  # The script's own arguments, after its interpreter and its path: those
+  # of a subshell of it are the same.
+  mapfile -d '' -t parent <"/proc/$PPID/cmdline" 2>/dev/null
+  [[ ${parent[2]:-} != --look ]] || noted=$HOME/stub-looks
+fi
+printf '%s\n' "$line" >>"$noted"
 profiles=$HOME/nmcli-profiles
 touch "$profiles"
 escape=yes fields='' values=0
@@ -83,6 +97,7 @@ lookup() {
     split "$row"
     [[ ${cell[0]:-} == "$1" ]] || continue
     for i in "${!columns[@]}"; do p[${columns[i]}]=${cell[i]:-}; done
+    p[connection.uuid]=${p[uuid]} p[connection.type]=${p[type]} p[connection.timestamp]=0
     p[_others]=${cell[others]:-}
     IFS=';' read -r -a pairs <<<"${p[_others]}"
     for pair in "${pairs[@]}"; do [[ $pair != *=* ]] || p[${pair%%=*}]=${pair#*=}; done
@@ -144,6 +159,7 @@ case "${1:-} ${2:-}" in
             printf '%s=%s\n' "$property" "$value" >>"$HOME/nmcli-set"
           fi
           ;;
+        remove) printf 'remove %s\n' "$rest" >>"$HOME/nmcli-set" ;;
         save)
           if [[ -e $HOME/nmcli-save-refused ]]; then
             echo "nmcli> Error: Failed to save 'stub' ($uuid) connection: refused"
@@ -164,17 +180,25 @@ case "${1:-} ${2:-}" in
     ;;
   "connection show")
     if [[ ${3:-} == uuid ]]; then
-      if ! lookup "${4:-}"; then
-        echo "Error: ${4:-} - no such connection profile." >&2
-        exit 10
-      fi
+      shift 2
       IFS=, read -r -a asked <<<"$fields"
-      for f in "${asked[@]}"; do
-        has "$f" || continue
-        value=$(escaped "${p[$f]:-}")
-        if ((values)); then printf '%s\n' "$value"; else printf '%s:%s\n' "$f" "$value"; fi
+      first=1
+      while [[ ${1:-} == uuid ]]; do
+        if ! lookup "${2:-}"; then
+          echo "Error: ${2:-} - no such connection profile." >&2
+          exit 10
+        fi
+        ((first)) || echo
+        first=0
+        for f in "${asked[@]}"; do
+          has "$f" || continue
+          value=$(escaped "${p[$f]:-}")
+          if ((values)); then printf '%s\n' "$value"; else printf '%s:%s\n' "$f" "$value"; fi
+        done
+        ((values)) || [[ ! -e $HOME/nmcli-show-extra ]] || cat "$HOME/nmcli-show-extra"
+        shift 2
+        p=()
       done
-      ((values)) || [[ ! -e $HOME/nmcli-show-extra ]] || cat "$HOME/nmcli-show-extra"
     else
       IFS=, read -r -a asked <<<"${fields:-UUID,TYPE,NAME}"
       while IFS= read -r row; do
@@ -225,6 +249,7 @@ case "${1:-} ${2:-}" in
     ;;
   "device show") cat "$HOME/nmcli-device" 2>/dev/null ;;
   "connection up")
+    ls /proc/$$/fd >"$HOME/nmcli-up-fds"
     echo $$ >"$HOME/nmcli-up-pid"
     # Stopped while it waits, it takes its wait with it.
     sleep "$(code nmcli-up-sleep)" &

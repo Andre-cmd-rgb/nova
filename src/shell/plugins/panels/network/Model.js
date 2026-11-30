@@ -72,35 +72,72 @@ function realm(identity) {
   return at < 0 ? "" : domainName(text.slice(at + 1))
 }
 
-// Where an identity gives no realm, the prompt asks for the server's
-// domain under it.
-function asksDomain(identity) {
-  return String(identity || "").trim() !== "" && realm(identity) === ""
+// Whether <domain> is a big mail service's ("gmail.com", "outlook.it",
+// "yahoo.co.uk"): an identity there says nothing of the network's server,
+// whose certificate is its school's or office's own, so it is no realm to
+// check that against.
+var MAIL_DOMAINS = ["gmail.com", "googlemail.com", "icloud.com", "me.com", "mac.com", "aol.com", "proton.me",
+  "protonmail.com", "pm.me", "tutanota.com", "tuta.io", "fastmail.com", "hey.com", "zoho.com", "mail.com",
+  "mail.ru", "qq.com", "163.com", "126.com", "web.de", "t-online.de", "orange.fr", "free.fr", "sfr.fr",
+  "laposte.net", "btinternet.com", "comcast.net", "alice.it", "tiscali.it", "tim.it", "email.it", "inwind.it",
+  "fastwebnet.it"]
+// Those with a domain in many countries.
+var MAIL_BRANDS = /^(hotmail|outlook|live|msn|yahoo|ymail|gmx|yandex|libero|virgilio)\.((co|com)\.)?[a-z]{2,3}$/
+
+function mailDomain(domain) {
+  return MAIL_DOMAINS.indexOf(domain) >= 0 || MAIL_BRANDS.test(domain)
 }
 
-// The domain the server's certificate is checked against: the identity's
-// realm, else the server's domain typed where it has none; "" for neither.
+// The realm the server's certificate can be checked against: the
+// identity's, unless a mail service's.
+function serverRealm(identity) {
+  const domain = realm(identity)
+  return mailDomain(domain) ? "" : domain
+}
+
+// Whether the identity's realm is a mail service's (Model.DOMAIN_MAIL).
+function mailRealm(identity) {
+  const domain = realm(identity)
+  return domain !== "" && mailDomain(domain)
+}
+
+// Where an identity gives no realm to check the server against, the prompt
+// asks for the server's domain under it.
+function asksDomain(identity) {
+  return String(identity || "").trim() !== "" && serverRealm(identity) === ""
+}
+
+// The domain the server's certificate is checked against: the server's
+// domain typed, where its field shows and has some (what is no domain
+// name gives ""), else the identity's realm (serverRealm); "" for neither.
 // A check needs one: the system's trust alone is passed by a server with a
 // certificate for any domain, which anyone can have (bin/join-enterprise
 // takes no check without one). With none, the one way on is joining
 // without the check, as the user chooses.
 function serverDomain(identity, domain) {
-  return realm(String(identity || "").trim()) || domainName(String(domain || "").trim())
+  const typed = String(domain || "").trim()
+  return typed !== "" ? domainName(typed) : serverRealm(String(identity || "").trim())
 }
 
 // What the server's domain says: its field's placeholder, and its line
-// while it is empty, or what is typed is no domain.
+// while it is empty, or what is typed is no domain, or too broad, or, once
+// the server could not be confirmed, that it may be another.
 var DOMAIN_PLACEHOLDER = "Server domain, such as uni.it"
 var DOMAIN_NEEDED = "Needed to check the network is the real one. Your school or office gives it."
+var DOMAIN_MAIL = "A mail address's domain is not the network's. Your school or office gives it."
 var DOMAIN_WRONG = "Not a domain name: type one such as uni.it."
+var DOMAIN_SHARED = "Too broad: many organizations share it. Type your school's or office's own."
+var DOMAIN_OTHER = "The server may use another domain. Your school or office gives it."
 
 // The script's arguments: the network, the identity (spaces at either end
-// are no part of one), the Wi-Fi card, and the server checked against its
-// domain (serverDomain, domain-suffix-match), or, once the user chose so,
-// not checked.
-function joinArgs(ssid, identity, device, checked, domain) {
+// are no part of one), the Wi-Fi card, and how: "check", the server checked
+// against its domain (serverDomain, domain-suffix-match); "unchecked", not
+// checked, as the user chose; "saved", into the network's own profile,
+// made by anything else, that checks the server by its own means.
+function joinArgs(ssid, identity, device, how, domain) {
   const who = String(identity || "").trim()
-  return [ssid, who, device].concat(checked ? ["check", serverDomain(who, domain)] : ["unchecked"])
+  if (how === "unchecked" || how === "saved") return [ssid, who, device, how]
+  return [ssid, who, device, "check", serverDomain(who, domain)]
 }
 
 // The password as the script takes it on stdin: its UTF-8 bytes in hex,
@@ -121,12 +158,16 @@ function passwordHex(password) {
 
 // The script's codes for what NetworkManager's reasons do not tell
 // (bin/join-enterprise): nmcli gave up waiting, the server could not be
-// confirmed, its password refused, and another join under way (a panel on
-// another screen's bar).
+// confirmed (by Nova's check, or by the checks of the network's own
+// profile, made by anything else), its password refused, another join
+// under way (a panel on another screen's bar), and a domain too broad to
+// check against.
 var TIMED_OUT = 3
 var UNCONFIRMED = 10
 var REFUSED = 11
 var BUSY = 12
+var UNCONFIRMED_SAVED = 13
+var SHARED = 14
 var BUSY_TEXT = "Another network is being joined"
 
 // How long the panel waits for an enterprise join before its row says it
@@ -147,11 +188,19 @@ var UNCHECKED_NOTE = "Joining without checking saves it that way: it joins unche
 // was typed then, is not checked either.
 var UNCHECKED_AGAIN = "Not checking the server, as you chose: joined, it joins unchecked until you forget it. Change what you typed to check it again."
 
+// Under the fields, as the script found the network's profiles
+// (bin/join-enterprise --look): its own, made by anything else, that checks
+// its server, which the join goes into; one that checks nothing, which
+// NetworkManager may fall back to.
+var SAVED_NOTE = "Joins with this network's saved settings, which check its server."
+var OTHER_UNCHECKED = "Another saved profile for this network joins without checking its server. Forget the network to remove it."
+
 // What a failed join's row says, by the script's code and the reason
 // NetworkManager gave, if it gave one (Wifi.failureText): a password
 // refused reads as a wrong one does there.
 function enterpriseFailure(code, reason, reasons) {
-  if (code === UNCONFIRMED) return UNCONFIRMED_TEXT
+  if (code === UNCONFIRMED || code === UNCONFIRMED_SAVED) return UNCONFIRMED_TEXT
+  if (code === SHARED) return DOMAIN_SHARED
   if (code === TIMED_OUT) return Wifi.TIMED_OUT.connect
   if (code === BUSY) return BUSY_TEXT
   return Wifi.failureText(code === REFUSED ? reasons.WifiAuthTimeout : reason, true, reasons)

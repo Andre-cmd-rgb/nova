@@ -56,6 +56,7 @@ depends=(
 
   # Network, Bluetooth, power, backlight, removable disks, firmware
   networkmanager
+  libpsl         # psl: a Wi-Fi server's domain too broad to check against (bin/join-enterprise)
   modemmanager   # mobile data, and the FCC unlocks Nova turns on (data/network)
   mobile-broadband-provider-info # the APN for a SIM, looked up the first time
   bluez

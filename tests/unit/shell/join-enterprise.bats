@@ -19,8 +19,9 @@ load ../test_helper
 join=$REPO_ROOT/src/shell/plugins/panels/network/bin/join-enterprise
 uuid=0b6d2a54-5c1e-4d7e-9a3f-2f1c8e4b7a10
 listed='nmcli -t -f UUID,TYPE connection show'
+sieved='nmcli -e no -t -f connection.uuid,connection.id,802-11-wireless.ssid connection show'
 name_read='nmcli -e no -g connection.id connection show uuid'
-shape='nmcli -e no -t -f 802-11-wireless-security.key-mgmt,802-1x.eap,802-1x.phase2-auth,802-1x.auth-timeout,802-1x.system-ca-certs,802-1x.domain-suffix-match,802-1x.ca-cert,802-1x.ca-path,802-1x.domain-match,802-1x.altsubject-matches,802-1x.subject-match,802-1x.anonymous-identity,802-1x.phase2-ca-cert,802-1x.phase2-ca-path,802-1x.phase2-domain-suffix-match,802-1x.phase2-domain-match,802-1x.phase2-subject-match,802-1x.phase2-altsubject-matches connection show uuid'
+shape='nmcli -e no -t -f 802-11-wireless-security.key-mgmt,802-1x.eap,802-1x.phase2-auth,802-1x.auth-timeout,802-1x.system-ca-certs,802-1x.domain-suffix-match,802-1x.identity,802-1x.anonymous-identity,connection.timestamp,802-1x.ca-cert,802-1x.ca-path,802-1x.domain-match,802-1x.altsubject-matches,802-1x.subject-match,802-1x.phase2-ca-cert,802-1x.phase2-ca-path,802-1x.phase2-domain-suffix-match,802-1x.phase2-domain-match,802-1x.phase2-subject-match,802-1x.phase2-altsubject-matches connection show uuid'
 lock=nova-join-enterprise.lock
 cursor_read='journalctl -q -n 1 --show-cursor -o cat'
 lines_read='journalctl -q -o cat --after-cursor s=stub;i=1 _SYSTEMD_UNIT=wpa_supplicant.service _UID=0'
@@ -62,8 +63,10 @@ checked() { # password
   joining "$1" eduroam ana@uni.it wlp9s0 check uni.it
 }
 
+# The call that makes the join's profile, for ana@uni.it: its outer
+# identity anonymous@ the realm.
 made() { # checks...
-  local line="nmcli connection add type wifi con-name eduroam (joining) ssid eduroam connection.uuid U connection.autoconnect no wifi-sec.key-mgmt wpa-eap 802-1x.eap peap 802-1x.phase2-auth mschapv2 802-1x.identity ana@uni.it 802-1x.auth-timeout 8"
+  local line="nmcli connection add type wifi con-name eduroam (joining) ssid eduroam connection.uuid U connection.autoconnect no wifi-sec.key-mgmt wpa-eap 802-1x.eap peap 802-1x.phase2-auth mschapv2 802-1x.identity ana@uni.it 802-1x.anonymous-identity anonymous@uni.it 802-1x.auth-timeout 8"
   (($# == 0)) || line="$line $*"
   printf '%s\n' "$line"
 }
@@ -125,14 +128,17 @@ eventually() {
 @test "a checked join: the server checked against the domain, the password exactly through nmcli's prompt, then named as the network, with autoconnect" {
   run checked "  pa ss  "
   [ "$status" -eq 0 ]
-  # Nothing asked of NetworkManager before the attempt but the profile and
-  # its password; the profiles gone through once it joined.
-  [ "$(calls)" = "$(made 802-1x.system-ca-certs yes 802-1x.domain-suffix-match uni.it)
+  # Before the attempt, the profiles looked through for another's to join
+  # into (none: none to read), the profile made and its password set; the
+  # profiles gone through once it joined (its own alone, passed over).
+  [ "$(calls)" = "$listed
+$(made 802-1x.system-ca-certs yes 802-1x.domain-suffix-match uni.it)
 nmcli connection edit uuid U
 $cursor_read
 $up
 $named
-$listed" ]
+$listed
+$sieved uuid U" ]
   [ "$(sed -n 2p "$HOME/nmcli-set")" = save ]
   given=$(sed -n '1s/^802-1x.password-raw=//p' "$HOME/nmcli-set")
   [ "$given" = "$(hex "  pa ss  ")" ]
@@ -208,7 +214,7 @@ nmcli connection delete uuid U" ]
 
 @test "unchecked: no trust, no domain" {
   joining secret eduroam ana@uni.it wlp9s0 unchecked
-  [ "$(calls | sed -n 1p)" = "$(made)" ]
+  [ "$(calls | sed -n 2p)" = "$(made)" ]
 }
 
 @test "checked, the server's domain is needed: the system's trust alone is no check, and nothing is done without one" {
@@ -224,10 +230,11 @@ nmcli connection delete uuid U" ]
   printf '%s\n' "$trying" "wlp9s0: CTRL-EVENT-EAP-STARTED EAP authentication started" "$cert_error" "wlp9s0: CTRL-EVENT-EAP-FAILURE EAP authentication failed" >"$HOME/journal"
   run checked secret
   [ "$status" -eq 10 ]
-  [ "$(calls | tail -n 4)" = "$cursor_read
+  [ "$(calls | tail -n 5)" = "$cursor_read
 $up
 $lines_read
-nmcli connection delete uuid U" ]
+nmcli connection delete uuid U
+$listed" ]
   [ -z "$(left)" ]
   fails grep -q "connection modify" "$HOME/stub-calls"
   # By journald's own fields: never by a process name, which any process
@@ -338,24 +345,185 @@ nmcli connection delete uuid U" ]
   eventually no_trace
 }
 
-@test "joined, Nova's earlier profiles for the network go, rc.15's among them; no one else's: a VPN's, a passphrase's, an eduroam installer's, another method's, another name's" {
+@test "joined, Nova's earlier profiles for the network go, rc.15's among them; no one else's: a VPN's, a passphrase's, another method's that checks nothing, another name's" {
   novas 1111aaaa-0000-4000-8000-000000000001 eduroam eduroam
   novas 2222bbbb-0000-4000-8000-000000000002 eduroam-guest eduroam-guest
   profile 3333cccc-0000-4000-8000-000000000003 vpn eduroam '' '' '' '' '' '' '' '' yes
   profile 4444dddd-0000-4000-8000-000000000004 wireguard eduroam '' '' '' '' '' '' '' '' yes
   profile 5555eeee-0000-4000-8000-000000000005 802-11-wireless eduroam eduroam wpa-psk '' '' '' '' '' '' yes
-  profile 6666ffff-0000-4000-8000-000000000006 802-11-wireless eduroam eduroam wpa-eap peap mschapv2 0 /etc/eduroam/ca.pem no uni.it yes
   profile 7777aaaa-0000-4000-8000-000000000007 802-11-wireless eduroam eduroam wpa-eap ttls pap 8 '' yes '' yes
   novas 8888bbbb-0000-4000-8000-000000000008 'eduroam 1' eduroam
   run checked secret
   [ "$status" -eq 0 ]
   [ "$(calls | grep 'connection delete')" = "nmcli connection delete uuid 1111aaaa-0000-4000-8000-000000000001" ]
-  # Only the Wi-Fi profiles are asked their names, and only those named as
-  # the network their shape.
+  # Only the Wi-Fi profiles are read, all of their names and SSIDs in one
+  # call, and only those for the network one by one ('eduroam 1' is one).
   fails grep -q "uuid 3333\|uuid 4444" "$HOME/stub-calls"
-  fails grep -q "$shape 2222\|$shape 8888" "$HOME/stub-calls"
-  grep -qx "$name_read 2222bbbb-0000-4000-8000-000000000002" "$HOME/stub-calls"
-  [ "$(left | cut -f1 | sort | tr '\n' ' ')" = "2222bbbb-0000-4000-8000-000000000002 3333cccc-0000-4000-8000-000000000003 4444dddd-0000-4000-8000-000000000004 5555eeee-0000-4000-8000-000000000005 6666ffff-0000-4000-8000-000000000006 7777aaaa-0000-4000-8000-000000000007 8888bbbb-0000-4000-8000-000000000008 U " ]
+  grep -qx "$sieved uuid 1111aaaa-0000-4000-8000-000000000001 uuid 2222bbbb-0000-4000-8000-000000000002 uuid 5555eeee-0000-4000-8000-000000000005 uuid 7777aaaa-0000-4000-8000-000000000007 uuid 8888bbbb-0000-4000-8000-000000000008" "$HOME/stub-calls"
+  fails grep -q "$shape 2222\|$name_read 2222" "$HOME/stub-calls"
+  grep -qx "$shape 8888bbbb-0000-4000-8000-000000000008" "$HOME/stub-calls"
+  [ "$(left | cut -f1 | sort | tr '\n' ' ')" = "2222bbbb-0000-4000-8000-000000000002 3333cccc-0000-4000-8000-000000000003 4444dddd-0000-4000-8000-000000000004 5555eeee-0000-4000-8000-000000000005 7777aaaa-0000-4000-8000-000000000007 8888bbbb-0000-4000-8000-000000000008 U " ]
+}
+
+# An eduroam installer's profile for the network: its school's certificate,
+# the server's name, the identity it was given.
+installer() { profile 6666ffff-0000-4000-8000-000000000006 802-11-wireless 'eduroam (uni)' eduroam wpa-eap peap mschapv2 0 /etc/eduroam/ca.pem no '' yes '802-1x.domain-match=radius.uni.it;802-1x.identity=old@uni.it'; }
+p6=6666ffff-0000-4000-8000-000000000006
+
+@test "another's profile for the network that checks its server (an installer's): the join goes into it, by its uuid, whatever was asked; its checks as they are, the identity and password set, its old password taken away; Nova's earlier one goes" {
+  novas 1111aaaa-0000-4000-8000-000000000001 eduroam eduroam
+  installer
+  for how in check unchecked saved; do
+    rm -f "$HOME/stub-calls" "$HOME/nmcli-set"
+    asked=("$how")
+    [[ $how != check ]] || asked+=(uni.it)
+    run joining "  pa ss  " eduroam ana@uni.it wlp9s0 "${asked[@]}"
+    [ "$status" -eq 0 ]
+    fails grep -q "connection add\|connection modify\|delete uuid $p6" "$HOME/stub-calls"
+    grep -qx "nmcli connection edit uuid $p6" "$HOME/stub-calls"
+    grep -qx "nmcli --wait 90 connection up uuid $p6 ifname wlp9s0" "$HOME/stub-calls"
+    [ "$(cat "$HOME/nmcli-set")" = "802-1x.identity=ana@uni.it
+802-1x.password-raw-flags=0
+remove 802-1x.password
+802-1x.password-raw=$(hex "  pa ss  ")
+save" ]
+  done
+  # As it was, but for what was set: its name, certificate, server match,
+  # identity (set through the prompt, which the stub notes alone) and
+  # autoconnect. Nova's own went at the first join.
+  [ "$(left)" = "$(printf '%s\teduroam (uni)' "$p6")" ]
+  [ "$(grep "^$p6" "$HOME/nmcli-profiles" | cut -f9,12,13)" = "$(printf '/etc/eduroam/ca.pem\tyes\t802-1x.domain-match=radius.uni.it;802-1x.identity=old@uni.it')" ]
+  eventually no_trace
+}
+
+@test "joined into another's profile, a server its checks did not confirm is 13, whatever was asked: no join without them; the profile stays" {
+  installer
+  echo 4 >"$HOME/nmcli-up-exit"
+  printf '%s\n' "$trying" "$cert_error" >"$HOME/journal"
+  run checked secret
+  [ "$status" -eq 13 ]
+  run joining secret eduroam ana@uni.it wlp9s0 unchecked
+  [ "$status" -eq 13 ]
+  [ "$(left | cut -f1)" = "$p6" ]
+  fails grep -q "delete uuid $p6\|connection add" "$HOME/stub-calls"
+}
+
+@test "saved, with no profile of another's to join into, does nothing: one that checks nothing, or signs in by a certificate of its own, is none" {
+  profile 7777aaaa-0000-4000-8000-000000000007 802-11-wireless eduroam eduroam wpa-eap peap mschapv2 8 '' yes '' yes
+  profile 8888bbbb-0000-4000-8000-000000000008 802-11-wireless eduroam eduroam wpa-eap tls '' 0 /etc/eduroam/ca.pem no uni.it yes
+  run joining secret eduroam ana@uni.it wlp9s0 saved
+  [ "$status" -eq 2 ]
+  fails grep -q "connection add\|connection edit\|connection up\|connection delete" "$HOME/stub-calls"
+}
+
+@test "--look says what the panel needs to know first: another's profile to join into, another's that checks nothing; it joins nothing, reads no password, takes no lock" {
+  run "$join" --look eduroam </dev/null
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+  novas 1111aaaa-0000-4000-8000-000000000001 eduroam eduroam
+  run "$join" --look eduroam </dev/null
+  [ -z "$output" ]
+  profile 7777aaaa-0000-4000-8000-000000000007 802-11-wireless eduroam eduroam wpa-eap ttls pap 0 '' yes '' yes
+  run "$join" --look eduroam </dev/null
+  [ "$output" = unchecked ]
+  installer
+  exec {held}>>"$XDG_RUNTIME_DIR/$lock"
+  flock "$held"
+  run "$join" --look eduroam </dev/null
+  exec {held}>&-
+  [ "$status" -eq 0 ]
+  [ "$output" = "saved
+unchecked" ]
+  run "$join" --look corp </dev/null
+  [ -z "$output" ]
+  fails grep -q "connection add\|connection edit\|connection up\|connection delete\|connection modify" "$HOME/stub-calls"
+  run "$join" --look </dev/null
+  [ "$status" -eq 2 ]
+  run "$join" --look eduroam corp </dev/null
+  [ "$status" -eq 2 ]
+}
+
+@test "stopped, or killed outright, while it joins into another's profile: the profile stays, and the lock goes" {
+  installer
+  echo 30 >"$HOME/nmcli-up-sleep"
+  "$join" eduroam ana@uni.it wlp9s0 check uni.it <<<"$(hex secret)" 3>&- &
+  pid=$!
+  eventually test -s "$HOME/nmcli-up-pid"
+  grep -qx "nmcli --wait 90 connection up uuid $p6 ifname wlp9s0" "$HOME/stub-calls"
+  kill -TERM "$pid"
+  status=0
+  wait "$pid" || status=$?
+  [ "$status" -eq 1 ]
+  rm -f "$HOME/nmcli-up-pid"
+  "$join" eduroam ana@uni.it wlp9s0 check uni.it <<<"$(hex secret)" 3>&- &
+  pid=$!
+  eventually test -s "$HOME/nmcli-up-pid"
+  attempt=$(cat "$HOME/nmcli-up-pid")
+  kill -KILL "$pid"
+  wait "$pid" || true
+  eventually fails running "$attempt"
+  fails grep -q "delete uuid $p6" "$HOME/stub-calls"
+  [ "$(left | cut -f1)" = "$p6" ]
+  echo 0 >"$HOME/nmcli-up-sleep"
+  run checked secret
+  [ "$status" -eq 0 ]
+  eventually no_trace
+}
+
+@test "the domain is checked as the panel takes one: a list, an address, a bare name or anything not a domain name is none, and nothing is done; capitals and a dot at the end are the same domain" {
+  for wrong in 'a;evil.com' 'uni.it,evil.com' 'uni.it evil.com' com .x 10.0.0.1 'uni.it ' '*.uni.it' 'uni..it' '-uni.it' 'uni.it/x'; do
+    run joining secret eduroam ana@uni.it wlp9s0 check "$wrong"
+    [ "$status" -eq 2 ]
+  done
+  [ ! -e "$HOME/stub-calls" ]
+  run joining secret eduroam ana@uni.it wlp9s0 check Uni.IT.
+  [ "$status" -eq 0 ]
+  grep -q " 802-1x.domain-suffix-match uni.it$" "$HOME/stub-calls"
+}
+
+@test "a public suffix is no domain to check against: anyone can have a domain under one, and a certificate for it; 14, and nothing done" {
+  for broad in co.uk ac.uk edu.au github.io; do
+    run joining secret eduroam ana@uni.it wlp9s0 check "$broad"
+    [ "$status" -eq 14 ]
+  done
+  [ ! -e "$HOME/stub-calls" ]
+  run joining secret eduroam ana@uni.it wlp9s0 check ox.ac.uk
+  [ "$status" -eq 0 ]
+  # psl unable to tell: nothing done either.
+  rm -f "$HOME/stub-calls"
+  printf '#!/bin/bash\nexit 1\n' >"$SCRATCH/bin/psl"
+  chmod +x "$SCRATCH/bin/psl"
+  run checked secret
+  [ "$status" -eq 1 ]
+  [ ! -e "$HOME/stub-calls" ]
+}
+
+@test "the outer identity is anonymous@ the identity's realm, as eduroam's own profiles have it; with no realm, none" {
+  joining secret eduroam ana@Uni.IT wlp9s0 check uni.it
+  grep -q " 802-1x.identity ana@Uni.IT 802-1x.anonymous-identity anonymous@uni.it 802-1x.auth-timeout 8 " "$HOME/stub-calls"
+  for who in ana 'UNI\ana' ana@10.0.0.1 'ana@'; do
+    rm -f "$HOME/stub-calls"
+    joining secret eduroam "$who" wlp9s0 check uni.it
+    grep -q "connection add" "$HOME/stub-calls"
+    fails grep -q "anonymous-identity anonymous" "$HOME/stub-calls"
+  done
+}
+
+@test "Nova's earlier profile with its outer identity, anonymous@ its realm, is Nova's; one with another is not" {
+  novas 1111aaaa-0000-4000-8000-000000000001 eduroam eduroam no '802-1x.identity=ana@uni.it;802-1x.anonymous-identity=anonymous@uni.it'
+  novas 2222bbbb-0000-4000-8000-000000000002 eduroam eduroam no '802-1x.identity=bob@uni.it;802-1x.anonymous-identity=anonymous@corp.it'
+  novas 3333cccc-0000-4000-8000-000000000003 eduroam eduroam no '802-1x.identity=bob;802-1x.anonymous-identity=anonymous@'
+  run checked secret
+  [ "$status" -eq 0 ]
+  [ "$(calls | grep 'connection delete')" = "nmcli connection delete uuid 1111aaaa-0000-4000-8000-000000000001" ]
+}
+
+@test "an identity with a control character in it is none: a line break would be a command of its own at nmcli's prompt" {
+  run joining secret eduroam $'ana@uni.it\nset 802-1x.ca-cert /tmp/x' wlp9s0 check uni.it
+  [ "$status" -eq 2 ]
+  run joining secret eduroam $'ana\t@uni.it' wlp9s0 check uni.it
+  [ "$status" -eq 2 ]
+  [ ! -e "$HOME/stub-calls" ]
 }
 
 @test "joined without the check, Nova's earlier checked profiles stay, by the system's trust or a domain; an unchecked one goes" {
@@ -398,7 +566,9 @@ nmcli connection delete uuid U" ]
   wait "$pid" || status=$?
   ((SECONDS - start < 5))
   [ "$status" -eq 1 ]
-  [ "$(calls | tail -n 1)" = "nmcli connection delete uuid U" ]
+  # Its profile gone, and then the leftovers looked for.
+  [ "$(calls | tail -n 2)" = "nmcli connection delete uuid U
+$listed" ]
   [ -z "$(left)" ]
   eventually no_trace
 }
@@ -423,11 +593,19 @@ nmcli connection delete uuid U" ]
   pid=$!
   eventually test -s "$HOME/nmcli-up-pid"
   attempt=$(cat "$HOME/nmcli-up-pid")
+  # The attempt holds neither the lock (9) nor the watcher's pipe (8): were
+  # it to outlive the join, the watcher would hear the join gone all the
+  # same, and the next join would find the lock free.
+  fails grep -qx '[89]' "$HOME/nmcli-up-fds"
   kill -KILL "$pid"
   wait "$pid" || true
   eventually fails running "$attempt"
   eventually none_left
   eventually no_trace
+  # The lock went with it: the next join joins.
+  echo 0 >"$HOME/nmcli-up-sleep"
+  run checked secret
+  [ "$status" -eq 0 ]
 }
 
 @test "killed outright with hangups ignored (nohup, some launchers), the watcher still hears it gone at once: it goes by no signal" {
@@ -453,24 +631,21 @@ nmcli connection delete uuid 2222bbbb-0000-4000-8000-000000000002" ]
   [ "$(left | cut -f1 | tr '\n' ' ')" = "3333cccc-0000-4000-8000-000000000003 U " ]
 }
 
-@test "the leftovers of a join killed with its watcher go once the next join joins: Nova's profiles still joining, any network's; no one else's" {
+@test "the leftovers of a join killed with its watcher go once the next join has made its attempt, however it went: Nova's profiles still joining, any network's; no one else's" {
   novas 1111aaaa-0000-4000-8000-000000000001 'eduroam (joining)' eduroam
   novas 2222bbbb-0000-4000-8000-000000000002 'corp (joining)' corp
   profile 3333cccc-0000-4000-8000-000000000003 802-11-wireless 'lab (joining)' lab wpa-eap peap mschapv2 0 /etc/lab.pem no '' no
   novas 4444dddd-0000-4000-8000-000000000004 'home (joining)' office
   novas 5555eeee-0000-4000-8000-000000000005 'corp: (joining)' 'corp:'
-  # A join that fails leaves them, and tells so at once.
+  # A join that fails: never before its attempt.
   echo 4 >"$HOME/nmcli-up-exit"
   run checked secret
   [ "$status" -eq 1 ]
-  fails grep -q "$listed\|delete uuid [1-5]" "$HOME/stub-calls"
-  echo 0 >"$HOME/nmcli-up-exit"
-  run checked secret
-  [ "$status" -eq 0 ]
+  [ -z "$(calls | sed -n '/connection up/q; /connection delete/p')" ]
   [ "$(calls | grep 'connection delete' | grep -v 'uuid U')" = "nmcli connection delete uuid 1111aaaa-0000-4000-8000-000000000001
 nmcli connection delete uuid 2222bbbb-0000-4000-8000-000000000002
 nmcli connection delete uuid 5555eeee-0000-4000-8000-000000000005" ]
-  [ "$(left | cut -f1 | tr '\n' ' ')" = "3333cccc-0000-4000-8000-000000000003 4444dddd-0000-4000-8000-000000000004 U " ]
+  [ "$(left | cut -f1 | tr '\n' ' ')" = "3333cccc-0000-4000-8000-000000000003 4444dddd-0000-4000-8000-000000000004 " ]
   eventually no_trace
 }
 
@@ -528,7 +703,7 @@ nmcli connection delete uuid 5555eeee-0000-4000-8000-000000000005" ]
 
 @test "a profile of Nova's shape with a certificate or a server match of its own, given by hand or by anything else, is no longer Nova's: it stays" {
   for other in 802-1x.ca-path=/etc/ssl/uni 802-1x.domain-match=uni.it 802-1x.altsubject-matches=DNS:radius.uni.it \
-    802-1x.subject-match=/CN=radius 802-1x.anonymous-identity=anonymous@uni.it 802-1x.phase2-ca-cert=/etc/uni.pem \
+    802-1x.subject-match=/CN=radius '802-1x.identity=ana@uni.it;802-1x.anonymous-identity=guest@uni.it' 802-1x.phase2-ca-cert=/etc/uni.pem \
     802-1x.phase2-ca-path=/etc/uni 802-1x.phase2-domain-suffix-match=uni.it 802-1x.phase2-domain-match=uni.it \
     802-1x.phase2-subject-match=/CN=radius 802-1x.phase2-altsubject-matches=DNS:radius.uni.it; do
     rm -f "$HOME/nmcli-profiles" "$HOME/stub-calls"

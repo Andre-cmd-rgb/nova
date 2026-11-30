@@ -220,13 +220,14 @@ Ui.Panel {
   // Enter or the tick in a row's prompt: the passphrase, and for WPA
   // Enterprise the identity with it, the server checked unless the user
   // chose otherwise in this prompt (joinUnchecked), against its domain
-  // (Model.serverDomain). With no domain to check it against, nothing is
-  // joined: the prompt asks for it, the keys go there, and the one way on
-  // without it, joining without the check, is offered. One enterprise join
-  // runs at a time, on the Wi-Fi card the panel shows.
+  // (ask.checked), or, into the network's own profile made by anything
+  // else, by that profile's checks (ask.saved). With no domain to check it
+  // against, nothing is joined: the prompt asks for it, the keys go there,
+  // and the one way on without it, joining without the check, is offered.
+  // One enterprise join runs at a time, on the Wi-Fi card the panel shows.
   function send(ssid, eap) {
     if (busy || ask.passphrase.length === 0) return
-    if (eap && ask.identity.trim() !== "" && !ask.unchecked && Model.serverDomain(ask.identity, ask.domain) === "") {
+    if (eap && ask.identity.trim() !== "" && !ask.unchecked && !ask.saved && ask.checked === "") {
       ask.domainAsked = true
       ask.domainMissed = true
       ask.at = "domain"
@@ -242,8 +243,10 @@ Ui.Panel {
       return
     }
     if (ask.identity.trim() === "" || network.enterprise.running || !wireless || !wireless.name) return
-    var args = Model.joinArgs(ssid, ask.identity, wireless.name, !ask.unchecked, ask.domain)
+    var how = ask.saved ? "saved" : ask.unchecked ? "unchecked" : "check"
+    var args = Model.joinArgs(ssid, ask.identity, wireless.name, how, ask.shownDomain)
     act("connect", ssid, function() {
+      network.doing.domain = how === "check" ? args[4] : ""
       network.enterprise.run = network.doing.run
       network.enterprise.secret = Model.passwordHex(secret)
       network.enterprise.command = [network.joiner].concat(args)
@@ -267,21 +270,48 @@ Ui.Panel {
   // that join alone, never to one begun after it gave up. Joined, the
   // action is over at once, the network's news come or not (the link may
   // have gone on to another by then: NetworkManager has the profile, and
-  // joins it again by itself); failed, the row says why
+  // joins it again by itself); put away by the user while it ran, it is
+  // over with nothing to say; failed, the row says why
   // (Model.enterpriseFailure), and the prompt stays open with what was
   // typed, till the network joins after all (timed out, past the sign-in:
-  // joinedMeanwhile).
+  // joinedMeanwhile). Not confirmed by Nova's check, the prompt shows the
+  // server's domain checked, to change (the realm may not be the
+  // server's); by the checks of the network's own profile, it offers no
+  // join without them. A domain too broad to check against is asked for
+  // again, with why.
   function enterpriseEnded(run, code) {
     if (!busy || !doing.scripted || doing.run !== run) return
     patience.stop()
+    var mine = ask.ssid === doing.ssid
     if (code === 0) {
       ask.drop()
       failure = null
+    } else if (doing.cancelled) {
+      failure = null
+    } else if (code === Model.SHARED && mine) {
+      failure = null
+      ask.openDomain()
+      ask.shared = doing.domain
+      ask.at = "domain"
+      ask.caret = -1
     } else {
+      if (mine && code === Model.UNCONFIRMED) ask.openDomain()
+      if (mine && code === Model.UNCONFIRMED_SAVED) ask.saved = true
       failure = { ssid: doing.ssid, why: Model.enterpriseFailure(code, doing.reason, reasons), unconfirmed: code === Model.UNCONFIRMED, verb: doing.verb }
     }
     doing = null
     refresh()
+  }
+
+  // Escape on the open prompt: put away, and an enterprise join of its
+  // running then stopped (its script takes its profile away), not left to
+  // save what the user turned from.
+  function putAway() {
+    if (busy && doing.scripted && doing.ssid === ask.ssid && network.enterprise.running) {
+      doing.cancelled = true
+      network.enterprise.signal(15)
+    }
+    ask.drop()
   }
 
   // NetworkManager's word that joining network <n> failed. One that is not
@@ -302,7 +332,10 @@ Ui.Panel {
   // settles or fails, and the rows are taken again (which puts away a
   // prompt its network no longer needs, joinedMeanwhile).
   Instantiator {
-    model: network.inRange
+    // The device's list of networks itself, a model (its role modelData,
+    // Quickshell's core/model.cpp): a network coming or going makes or
+    // takes its own, and leaves the rest be.
+    model: network.wireless ? network.wireless.networks : null
     delegate: Connections {
       required property var modelData
       target: modelData
@@ -329,7 +362,24 @@ Ui.Panel {
     property string domain: ""
     property bool domainAsked: false
     property bool domainMissed: false
+    // Shown after all once the server could not be confirmed against the
+    // identity's realm, which it holds then (filled) till typed over;
+    // shared, a domain the script found too broad to check against.
+    property bool domainOpened: false
+    property string filled: ""
+    property string shared: ""
     property bool unchecked: false
+    // What bin/join-enterprise --look found of the network's profiles, for
+    // <looked>: its own, made by anything else, that checks the server, which
+    // a join goes into (saved); one that checks nothing (otherUnchecked).
+    property string looked: ""
+    property bool saved: false
+    property bool otherUnchecked: false
+    // The domain field shown, the domain in it, and the one the server is
+    // checked against (Model.serverDomain).
+    readonly property bool domainShown: !saved && (domainAsked && Model.asksDomain(identity) || domainOpened)
+    readonly property string shownDomain: domainShown ? domain : ""
+    readonly property string checked: Model.serverDomain(identity, shownDomain)
     // Where the keys are in it, a field ("identity", "domain" or "secret")
     // and the place in it, so that its row made anew (a scan) puts them
     // back there; "" before any (focusFields picks).
@@ -337,12 +387,28 @@ Ui.Panel {
     property int caret: -1
 
     onPassphraseChanged: unchecked = false
-    onIdentityChanged: unchecked = false
+    onIdentityChanged: {
+      unchecked = false
+      // The realm put in, untouched: the new identity's.
+      if (domainOpened && domain === filled) {
+        filled = Model.serverRealm(identity)
+        domain = filled
+      }
+    }
     onDomainChanged: unchecked = false
     onAtChanged: if (at !== "" && at !== "identity") askDomain()
 
     function askDomain() {
       if (Model.asksDomain(identity)) domainAsked = true
+    }
+
+    // The domain field shown, the realm in it unless something was typed.
+    function openDomain() {
+      if (domain.trim() === "") {
+        filled = Model.serverRealm(identity)
+        domain = filled
+      }
+      domainOpened = true
     }
 
     // A fresh prompt starts empty. Opened as a connect fails, it shows the
@@ -363,13 +429,21 @@ Ui.Panel {
       domain = ""
       domainAsked = false
       domainMissed = false
+      domainOpened = false
+      filled = ""
+      shared = ""
       unchecked = false
+      looked = ""
+      saved = false
+      otherUnchecked = false
       at = ""
       caret = -1
     }
 
-    // Put away, it hands the keys back to the panel.
+    // Opened, the network's profiles are looked at (network.look); put
+    // away, it hands the keys back to the panel.
     onSsidChanged: {
+      if (ssid !== "") network.look(ssid)
       if (ssid !== "" || !network.opened) return
       passphrase = ""
       Qt.callLater(function() { if (keys) keys.forceActiveFocus() })
@@ -549,8 +623,10 @@ Ui.Panel {
   // could not be confirmed, and the prompt still has what was typed.
   // So it is once a join was tried with no domain to check the server
   // against: under the fields then, which ask for it.
-  readonly property bool domainMissing: ask.domainMissed && !ask.unchecked && Model.serverDomain(ask.identity, ask.domain) === ""
-  readonly property bool offering: ask.ssid !== "" && ask.passphrase.length > 0 && ask.identity.trim().length > 0
+  // Never over the network's own profile that checks the server: only its
+  // checks are offered.
+  readonly property bool domainMissing: ask.domainMissed && !ask.unchecked && !ask.saved && ask.checked === ""
+  readonly property bool offering: ask.ssid !== "" && !ask.saved && ask.passphrase.length > 0 && ask.identity.trim().length > 0
     && (!!failure && failure.ssid === ask.ssid && !!failure.unconfirmed || !failure && domainMissing)
 
   // A failure shows in the prompt for two seconds, then it asks again; the
@@ -577,6 +653,44 @@ Ui.Panel {
       secret = ""
     }
     onExited: function(exitCode) { network.enterpriseEnded(run, exitCode) }
+  }
+
+  // What the network's profiles are to a join (bin/join-enterprise
+  // --look), once an enterprise network's prompt opens: one look at a
+  // time, and one asked for meanwhile after it, so that what it says is
+  // told to the prompt it was for (its output is read before it ends).
+  Process {
+    id: looker
+    property string ssid: ""
+    property string next: ""
+    stdout: StdioCollector {
+      onStreamFinished: network.looked(looker.ssid, text)
+    }
+    onExited: {
+      var after = next
+      next = ""
+      if (after !== "") network.look(after)
+    }
+  }
+
+  function look(ssid) {
+    var n = named(ssid)
+    if (!n || !Wifi.isEnterprise(n.security, WifiSecurityType)) return
+    if (looker.running) {
+      looker.next = ssid
+      return
+    }
+    looker.ssid = ssid
+    looker.command = [joiner, "--look", ssid]
+    looker.running = true
+  }
+
+  function looked(ssid, text) {
+    if (ask.ssid !== ssid) return
+    var said = String(text).split("\n")
+    ask.looked = ssid
+    ask.saved = said.indexOf("saved") >= 0
+    ask.otherUnchecked = said.indexOf("unchecked") >= 0
   }
 
   Timer {
@@ -651,7 +765,7 @@ Ui.Panel {
       // A prompt that no field of has the keys (its row gone from range, or
       // scrolled away, for now): Escape still puts it away.
       Keys.onEscapePressed: event => {
-        if (ask.ssid !== "") ask.drop()
+        if (ask.ssid !== "") network.putAway()
         else event.accepted = false
       }
       onStepped: (dx, dy) => cursor.nudge(dx, dy)
@@ -799,7 +913,7 @@ Ui.Panel {
     font { family: Style.font.family; pixelSize: Style.font.body }
     padX: Style.spacing.controlGap
     padY: Style.spacing.controlPaddingY
-    Keys.onEscapePressed: ask.drop()
+    Keys.onEscapePressed: network.putAway()
     Keys.onUpPressed: stepped(-1)
     Keys.onDownPressed: stepped(1)
     // Tab too: through the fields shown, the domain as soon as it is asked.
@@ -906,13 +1020,14 @@ Ui.Panel {
       else focusFields()
     }
 
-    // A key then: Escape puts the prompt away, and once the join failed,
+    // A key then: Escape puts the prompt away (and stops a join running,
+    // putAway), and once the join failed,
     // Return or Enter brings back the fields, with what was typed (as Edit
     // does). No other key does anything, so that none typed on into the
     // news reaches the panel's own (w turning Wi-Fi off, Tab, Return on the
     // switch), and none takes the offer to join without the check.
     function newsKey(key) {
-      if (key === Qt.Key_Escape) ask.drop()
+      if (key === Qt.Key_Escape) network.putAway()
       else if ((key === Qt.Key_Return || key === Qt.Key_Enter) && failed) network.edit(ssid)
     }
 
@@ -1050,8 +1165,11 @@ Ui.Panel {
       readonly property real domainHeight: domainField.visible
         ? domainField.implicitHeight + Style.space(4) + (domainLine.visible ? domainLine.implicitHeight + Style.space(2) : 0) : 0
       readonly property real fieldsHeight: identityHeight + domainHeight + secretField.implicitHeight + Style.spacing.rowGap
-      implicitHeight: fieldsHeight + (item.offering ? note.implicitHeight + choices.implicitHeight + Style.space(12) : 0)
-        + (uncheckedLine.visible ? uncheckedLine.implicitHeight + Style.space(4) : 0)
+      // The lines under the fields: the next try unchecked, and what the
+      // network's other profiles mean.
+      readonly property real uncheckedHeight: uncheckedLine.visible ? uncheckedLine.implicitHeight + Style.space(4) : 0
+      readonly property real notesHeight: uncheckedHeight + (aboutLine.visible ? aboutLine.implicitHeight + Style.space(4) : 0)
+      implicitHeight: fieldsHeight + notesHeight + (item.offering ? note.implicitHeight + choices.implicitHeight + Style.space(12) : 0)
       height: implicitHeight
 
       Field {
@@ -1075,7 +1193,7 @@ Ui.Panel {
       Field {
         id: domainField
         anchors { left: parent.left; right: join.left; top: parent.top; topMargin: form.identityHeight; rightMargin: Style.space(6) }
-        visible: identityField.visible && ask.domainAsked && Model.asksDomain(ask.identity)
+        visible: identityField.visible && ask.domainShown
         enabled: !item.acting
         placeholderText: Model.DOMAIN_PLACEHOLDER
         place: "domain"
@@ -1087,10 +1205,15 @@ Ui.Panel {
 
       Words {
         id: domainLine
-        readonly property bool wrong: ask.domain.trim() !== "" && Model.serverDomain(ask.identity, ask.domain) === ""
+        readonly property bool tooBroad: ask.shared !== "" && ask.checked === ask.shared
+        readonly property bool wrong: tooBroad || ask.domain.trim() !== "" && ask.checked === ""
+        readonly property string say: tooBroad ? Model.DOMAIN_SHARED
+          : wrong ? Model.DOMAIN_WRONG
+          : ask.checked === "" ? (Model.mailRealm(ask.identity) ? Model.DOMAIN_MAIL : Model.DOMAIN_NEEDED)
+          : ask.domainOpened ? Model.DOMAIN_OTHER : ""
         anchors { left: domainField.left; right: domainField.right; top: domainField.bottom; topMargin: Style.space(2) }
-        visible: domainField.visible && Model.serverDomain(ask.identity, ask.domain) === ""
-        text: wrong ? Model.DOMAIN_WRONG : Model.DOMAIN_NEEDED
+        visible: domainField.visible && say !== ""
+        text: say
         color: wrong ? network.urgent : network.dim
         font.pixelSize: Style.font.caption
         wrapMode: Text.WordWrap
@@ -1168,7 +1291,7 @@ Ui.Panel {
           left: parent.left
           right: parent.right
           top: parent.top
-          topMargin: (news.visible ? news.anchors.topMargin + news.height : form.fieldsHeight) + Style.space(6)
+          topMargin: (news.visible ? news.anchors.topMargin + news.height : form.fieldsHeight + form.notesHeight) + Style.space(6)
         }
         visible: item.offering
         text: Model.UNCHECKED_NOTE
@@ -1211,6 +1334,19 @@ Ui.Panel {
         anchors { left: parent.left; right: parent.right; top: parent.top; topMargin: form.fieldsHeight }
         visible: ask.unchecked && secretField.visible
         text: Model.UNCHECKED_AGAIN
+        color: network.dim
+        font.pixelSize: Style.font.caption
+        wrapMode: Text.WordWrap
+      }
+
+      // What the network's profiles made by anything else mean: the join
+      // goes into the one that checks its server; one that checks nothing
+      // stays, and NetworkManager may fall back to it.
+      Words {
+        id: aboutLine
+        anchors { left: parent.left; right: parent.right; top: parent.top; topMargin: form.fieldsHeight + form.uncheckedHeight }
+        visible: secretField.visible && text !== ""
+        text: [ask.saved ? Model.SAVED_NOTE : "", ask.otherUnchecked ? Model.OTHER_UNCHECKED : ""].filter(line => line !== "").join(" ")
         color: network.dim
         font.pixelSize: Style.font.caption
         wrapMode: Text.WordWrap
