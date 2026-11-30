@@ -910,3 +910,35 @@ EOF2
   run "$LINT" "$good"
   [ "$status" -eq 0 ]
 }
+
+# The root is the first object out of a comment: one in a comment above the
+# imports leaves them checked. An import may end with a ;.
+@test "imports: an object in a comment is no root, and an import with a ; is read" {
+  bad=$(sample Late.qml <<'EOF2'
+/* Its root was once
+Item {
+}
+*/
+import Quickshell;
+import QtQuick;
+
+Item {
+}
+EOF2
+  )
+  good=$(sample Ended.qml <<'EOF2'
+import QtQuick;
+import Quickshell; // the shell's
+import qs.Commons
+
+Item {
+}
+EOF2
+  )
+  run "$LINT" "$bad"
+  [ "$status" -eq 1 ]
+  [ "$(grep -c ': imports: ' <<<"$output")" -eq 1 ]
+  [[ $output == *"Late.qml:6: imports: an import out of its group"* ]]
+  run "$LINT" "$good"
+  [ "$status" -eq 0 ]
+}

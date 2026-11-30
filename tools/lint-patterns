@@ -638,9 +638,6 @@ awk '
     next
   }
 
-  # The type of the root object: the first object at the left margin.
-  qml && root == "" && /^[A-Z][A-Za-z0-9_.]*[[:space:]]*\{/ { root = $1; sub(/\{.*/, "", root) }
-
   # A comment line, in either language.
   qml && /^[[:space:]]*\/\// { next }
   !qml && /^[[:space:]]*#/ { if ($0 ~ mark) marked = 1; if ($0 ~ dmark) dmarked = 1; next }
@@ -652,9 +649,12 @@ awk '
   qml && FILENAME ~ /\.qml$/ {
     text = $0
     if (inBlock || index(text, "//") || index(text, "/*")) text = uncomment(text)
+    # The type of the root object: the first object at the left margin, out
+    # of any comment.
+    if (root == "" && text ~ /^[A-Z][A-Za-z0-9_.]*[[:space:]]*\{/) { root = text; sub(/[[:space:]]*\{.*/, "", root) }
     # An import, above the root object and out of any comment, after those
-    # of the groups before its own.
-    if (root == "" && objs == 0 && match(text, /^[[:space:]]*import[[:space:]]+[^[:space:]]+/)) {
+    # of the groups before its own; QML lets one end with a ;.
+    if (root == "" && objs == 0 && match(text, /^[[:space:]]*import[[:space:]]+[^[:space:];]+/)) {
       module = substr(text, RSTART, RLENGTH); sub(/^[[:space:]]*import[[:space:]]+/, "", module)
       group = module ~ /^"/ ? 4 : module ~ /^qs(\.|$)/ ? 3 : module ~ /^Quickshell(\.|$)/ ? 2 : module ~ /^Qt/ ? 1 : 0
       if (group == 0)
