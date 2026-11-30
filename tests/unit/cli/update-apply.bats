@@ -557,6 +557,21 @@ STUB
   [ ! -e "$MIRRORLIST" ]
 }
 
+# pacman -Sc deletes the downloads of packages not installed: an update that
+# did not finish has its next ones there, which a try with no network puts
+# in from.
+@test "a disk too full to finish an update that did not finish keeps pacman's downloads" {
+  prepare_update
+  put "$MIRRORLIST.nova-prev" 'old mirror'
+  room 900 100000
+  run run_update --no-snapshot
+  [ "$status" -eq 1 ]
+  [[ $output == *"the disk is too full to update: / has 900 MiB free"* ]]
+  [[ $output != *"pacman -Sc"* ]]
+  [[ $output == *"keep pacman's downloads, which the update that did not finish goes on from"* ]]
+  [ ! -e "$SCRATCH/calls" ]
+}
+
 # systemd-ac-power's answer: its exit status, 0 on a charger.
 charger() { # status
   export NOVA_AC_POWER=$SCRATCH/bin/systemd-ac-power

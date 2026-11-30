@@ -1220,10 +1220,13 @@ in_words() { # MiB
 # replaces, which a snapshot's boot entry may keep: room for what they take
 # now, once more, and a little for one that grows.
 check_space() { # esp, or nothing
-  local free need
+  local free need downloads=', and sudo pacman -Sc deletes old downloads'
   if free=$(free_mib "$ROOT/") && ((free < ROOT_NEED_MIB)); then
+    # Which are the packages not installed: those of an update that did not
+    # finish too, which a try with no network puts in from.
+    ! update_unfinished || downloads="; keep pacman's downloads, which the update that did not finish goes on from"
     die "the disk is too full to update: / has $(in_words "$free") free, and an update needs $(in_words "$ROOT_NEED_MIB"), so nothing was changed." \
-      "Old snapshots keep deleted files (snapper list, then sudo snapper delete <number>), and sudo pacman -Sc deletes old downloads"
+      "Old snapshots keep deleted files (snapper list, then sudo snapper delete <number>)$downloads"
   fi
   [[ -n $1 ]] || return 0
   need=$(($(images_mib "$1") + 64))
