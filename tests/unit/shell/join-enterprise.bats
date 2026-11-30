@@ -425,7 +425,7 @@ nmcli connection delete uuid U" ]
   attempt=$(cat "$HOME/nmcli-up-pid")
   kill -KILL "$pid"
   wait "$pid" || true
-  eventually fails kill -0 "$attempt"
+  eventually fails running "$attempt"
   eventually none_left
   eventually no_trace
 }
@@ -557,7 +557,7 @@ nmcli connection delete uuid 5555eeee-0000-4000-8000-000000000005" ]
   [ -n "$watcher" ]
   kill -TERM $watcher
   sleep 0.2
-  kill -0 "$watcher"
+  running "$watcher"
   status=0
   wait "$pid" || status=$?
   [ "$status" -eq 0 ]

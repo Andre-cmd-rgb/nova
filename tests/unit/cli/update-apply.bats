@@ -664,7 +664,7 @@ STUB
   grep -qx -- '--what=shutdown:handle-lid-switch' "$SCRATCH/inhibit"
   grep -qx -- '--mode=block' "$SCRATCH/inhibit"
   fails grep -q sleep "$SCRATCH/inhibit"
-  kill -0 "$hold"
+  running "$hold"
   kill -KILL "$update"
   for _ in {1..30}; do running "$hold" || break; sleep 0.1; done
   fails running "$hold"
