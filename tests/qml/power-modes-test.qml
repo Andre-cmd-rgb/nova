@@ -11,7 +11,10 @@ import qs.Commons
 // there are none. A mode chosen shows at once, and an answer read before it
 // was set does not take it back; asked for three while the first is set, the
 // last is set after it, then read. nova-power-profile is a stub, slowed down
-// where the test needs a call still running.
+// where the test needs a call still running. A read starts as it is asked,
+// so "no read" is read from the reader at once; a read asked during one
+// starts a turn after that one ends, so each step waits for the modes to be
+// quiet, and a turn more.
 ShellRoot {
   id: test
 
@@ -56,17 +59,23 @@ ShellRoot {
     }
   }
 
-  // <then> after <ms>, time enough for a call that should not come.
-  function later(ms, then) {
-    pause.then = then
-    pause.interval = ms
-    pause.start()
+  // Nothing reads or sets the modes, nor is about to.
+  function quiet() {
+    return !PowerModes.reader.running && !PowerModes.askedAgain && !PowerModes.setter.running && PowerModes.wanted === ""
   }
 
-  Timer {
-    id: pause
-    property var then: null
-    onTriggered: then()
+  // <then> once <ready> holds and the modes are quiet, and still are a turn
+  // later: a read asked as the last one ended starts then.
+  function whenQuiet(ready, then, what) {
+    when(() => ready() && quiet(), () => Qt.callLater(() => {
+      if (quiet()) then()
+      else whenQuiet(ready, then, what)
+    }), what)
+  }
+
+  // No read under way, and the calls: what a read asked for now would show.
+  function reads() {
+    return [PowerModes.reader.running, calls()]
   }
 
   FileView {
@@ -100,23 +109,19 @@ ShellRoot {
 
   function unheld() {
     PowerModes.refresh()
-    later(500, () => {
-      same(calls(), [], "held by none: no read")
-      write(Quickshell.env("NOVA_POWER_SOURCE"), "battery\n", () => when(() => PowerSource.battery, held, "on battery"))
-    })
+    same(reads(), [false, []], "held by none: no read")
+    write(Quickshell.env("NOVA_POWER_SOURCE"), "battery\n", () => when(() => PowerSource.battery, held, "on battery"))
   }
 
   function held() {
     PowerModes.hold(test)
-    when(() => PowerModes.known && PowerModes.names.length === 3, () => {
+    whenQuiet(() => PowerModes.known && PowerModes.names.length === 3, () => {
       same(calls(), [list], "the first hold reads once")
       same([PowerModes.names, PowerModes.active], [["power-saver", "balanced", "performance"], "balanced"], "the modes, in their order, and the one in use")
       same([PowerModes.name("power-saver"), PowerModes.icon("balanced")], ["Power Saver", "󰊚"], "each named by PowerMode.js")
       PowerModes.hold(test)
-      later(300, () => {
-        same(calls(), [list], "a second hold reads nothing more")
-        write(home + "/power-modes-delay", "0.4", askedTwice)
-      })
+      same(reads(), [false, [list]], "a second hold reads nothing more")
+      write(home + "/power-modes-delay", "0.4", askedTwice)
     }, "the first read")
   }
 
@@ -124,36 +129,34 @@ ShellRoot {
     PowerModes.refresh()
     PowerModes.refresh()
     PowerModes.refresh()
-    when(() => calls().length === 3, () => later(900, () => {
+    whenQuiet(() => calls().length >= 3, () => {
       same(calls().slice(1), [list, list], "asked three times while one reads: once more after it")
       write(home + "/power-modes", "", none)
-    }), "the reads")
+    }, "the reads")
   }
 
   function none() {
     PowerModes.refresh()
-    when(() => calls().length === 4, () => later(600, () => {
+    whenQuiet(() => calls().length >= 4, () => {
       same([PowerModes.names, PowerModes.active], [["power-saver", "balanced", "performance"], "balanced"],
         "on battery, an answer of none keeps what is shown")
       write(home + "/power-modes", "power-saver\t0\nbalanced\t1\nperformance\t0\n", chosen)
-    }), "the empty answer")
+    }, "the empty answer")
   }
 
   // A read under way as a mode is chosen answers what was in use before.
   function chosen() {
     PowerModes.refresh()
-    later(100, () => {
-      PowerModes.set("power-saver")
-      same(PowerModes.active, "power-saver", "a mode chosen shows at once")
-      later(500, () => {
-        same(PowerModes.active, "power-saver", "  and the read from before it does not take it back")
-        when(() => calls().filter(line => line === list).length === 6, () => later(300, () => {
-          same(calls().slice(4), [list, "nova-power-profile set power-saver", list], "set once, then read")
-          same(PowerModes.active, "power-saver", "  and read as set")
-          three()
-        }), "the read after the set")
-      })
-    })
+    same(PowerModes.reader.running, true, "a read under way")
+    shown = []
+    PowerModes.set("power-saver")
+    same(PowerModes.active, "power-saver", "a mode chosen shows at once")
+    whenQuiet(() => calls().filter(line => line === list).length >= 6, () => {
+      same(shown, ["power-saver"], "  and the read from before it does not take it back")
+      same(calls().slice(4), [list, "nova-power-profile set power-saver", list], "set once, then read")
+      same(PowerModes.active, "power-saver", "  and read as set")
+      three()
+    }, "the read after the set")
   }
 
   function three() {
@@ -162,11 +165,11 @@ ShellRoot {
     PowerModes.set("performance")
     PowerModes.set("power-saver")
     same(PowerModes.active, "power-saver", "three chosen: the last shows")
-    when(() => calls().length === before + 3, () => later(900, () => {
+    whenQuiet(() => calls().length >= before + 3, () => {
       same(calls().slice(before), ["nova-power-profile set balanced", "nova-power-profile set power-saver", list],
         "  the first set, then the last, then read")
       write(home + "/power-modes-delay", "0", () => write(home + "/power-modes-list-delay", "0.8", slowRead))
-    }), "the sets")
+    }, "the sets")
   }
 
   // Every mode shown in use, in turn.
@@ -179,16 +182,16 @@ ShellRoot {
   // A read slower than a set: begun before it, it ends after the set is
   // done, and says the mode before it, which is not shown again.
   function slowRead() {
+    const before = calls().length
     PowerModes.refresh()
-    later(100, () => {
-      shown = []
-      PowerModes.set("balanced")
-      const before = calls().length
-      when(() => calls().length >= before + 2, () => later(1800, () => {
-        same(shown, ["balanced"], "a read begun before a set, ended after it, does not show the mode before it again")
-        write(home + "/power-modes-gone", "", gone)
-      }), "the set and the read after it")
-    })
+    same(PowerModes.reader.running, true, "a slow read under way")
+    shown = []
+    PowerModes.set("balanced")
+    // The slow read, the set, and the read after it.
+    whenQuiet(() => calls().length >= before + 3, () => {
+      same(shown, ["balanced"], "a read begun before a set, ended after it, does not show the mode before it again")
+      write(home + "/power-modes-gone", "", gone)
+    }, "the set and the read after it")
   }
 
   // power-profiles-daemon gone: the mode chosen is not set, and a read of
@@ -205,21 +208,19 @@ ShellRoot {
   function unplug() {
     write(Quickshell.env("NOVA_POWER_SOURCE"), "ac\n", () => when(() => !PowerSource.battery, () => {
       same([PowerModes.names, PowerModes.active], [[], ""], "plugged in: none, at once")
-      PowerModes.refresh()
       const before = calls().length
-      when(() => calls().length === before + 1, () => later(300, () => {
+      PowerModes.refresh()
+      whenQuiet(() => calls().length >= before + 1, () => {
         same([PowerModes.names, PowerModes.active], [[], ""], "  and none from a read plugged in")
         PowerModes.release(test)
         PowerModes.release(test)
         PowerModes.release(test)
         same(PowerModes.holds, 0, "let go by both, and once too often: held by none")
-        const after = calls().length
+        const after = calls()
         PowerModes.refresh()
-        later(400, () => {
-          same(calls().length, after, "held by none, asked: no read")
-          finish()
-        })
-      }), "the read plugged in")
+        same(reads(), [false, after], "held by none, asked: no read")
+        finish()
+      }, "the read plugged in")
     }, "plugged in"))
   }
 }
