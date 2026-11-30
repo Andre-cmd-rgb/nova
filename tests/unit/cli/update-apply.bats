@@ -1368,7 +1368,7 @@ pacman_puts_bash() { # status of -Su
 #!/bin/bash
 echo "pacman \$*" >>"\$SCRATCH/calls"
 case \$1 in
-  -Sl | -Sg*) ;;
+  -Sl | -Sg* | -Si*) ;;
   -S*) source "\$SCRATCH/prepare" ;;
 esac
 case \$1 in
@@ -1544,6 +1544,16 @@ STUB
   installed pacman-mirrorlist-20261101-1
   prep -S --needed --noconfirm archlinux-keyring
   [ "$status" -eq 1 ] && [[ $output == *"pacman: /usr/bin/pacman exists in filesystem"* ]]
+  # The stub pacman checks a transaction only: -Si, -Sl and -Sg are
+  # queries, with none to check, whatever is on the disk.
+  mkdir -p "$SCRATCH/bin"
+  pacman_puts_bash 0
+  local query
+  for query in -Si -Sl -Sgq; do
+    run bash "$SCRATCH/bin/pacman" "$query" -- pacman
+    [ "$status" -eq 0 ]
+    [[ $output != *"exists in filesystem"* ]]
+  done
 }
 
 # pacman -Sl in that stub: the release's bash and glibc, marked as pacman
