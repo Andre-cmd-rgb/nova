@@ -949,6 +949,31 @@ pacman -Qlq" ]
   [ -e "$NOVA_ROOT/usr/share/licenses/openssl/LICENSE" ]
 }
 
+# The record cannot take what no repository has (a full disk), after the
+# copies are made and before the pins change: the pins stay, and nothing
+# is left to say an update began.
+@test "a move back that stops before the pins change leaves no copies and no record" {
+  prepare_move_back 0
+  put "$MIRRORLIST" 'old mirror'
+  put "$REPOFILE" 'old repo'
+  cat >"$SCRATCH/bin/mktemp" <<'STUB'
+#!/bin/bash
+if [[ $1 == *.nova-began.XXXXXX && -e ${1%.XXXXXX} ]]; then
+  echo 'mktemp: No space left on device' >&2
+  exit 1
+fi
+exec /usr/bin/mktemp "$@"
+STUB
+  chmod +x "$SCRATCH/bin/mktemp"
+  run run_update --allow-downgrade
+  [ "$status" -ne 0 ]
+  [ "$(cat "$SCRATCH/calls")" = "pacman -Qqm" ]
+  [ "$(cat "$MIRRORLIST")" = 'old mirror' ]
+  [ "$(cat "$REPOFILE")" = 'old repo' ]
+  [ -z "$(ls "$NOVA_ROOT/etc/pacman.d" | grep -v '^nova-mirrorlist$\|^nova-repo$')" ]
+  [ ! -e "$SYNC_DIR.nova-prev" ]
+}
+
 @test "a try at a move back that stopped takes out what only the newer release had, as the first would have" {
   prepare_move_back 0
   # The first try stops partway, the older release's lists in place.
@@ -1068,6 +1093,32 @@ STUB
   [ "$(cat "$REPOFILE")" = 'old repo' ]
   [ "$(cat "$SYNC_DIR/core.db")" = 'old core' ]
   [ ! -e "$SCRATCH/calls" ]
+}
+
+# The disk full once the pins are copied, with the package lists not: what
+# the try copied goes, which would otherwise say an update did not finish
+# where none began.
+@test "a first try whose copies are not all made leaves none, and says nothing was changed" {
+  put "$MIRRORLIST" 'old mirror'
+  put "$REPOFILE" 'old repo'
+  put "$SYNC_DIR/core.db" 'old core'
+  mkdir -p "$SCRATCH/bin"
+  cat >"$SCRATCH/bin/cp" <<'STUB'
+#!/bin/bash
+if [[ ${*: -1} == */sync.nova-prev.tmp ]]; then
+  echo 'cp: No space left on device' >&2
+  exit 1
+fi
+exec /usr/bin/cp "$@"
+STUB
+  chmod +x "$SCRATCH/bin/cp"
+  run whole_update
+  [ "$status" -ne 0 ]
+  [[ $output == *"Nothing was changed."* ]]
+  [ "$(cat "$MIRRORLIST")" = 'old mirror' ]
+  [ "$(cat "$REPOFILE")" = 'old repo' ]
+  [ -z "$(ls "$NOVA_ROOT/etc/pacman.d" | grep -v '^nova-mirrorlist$\|^nova-repo$')" ]
+  [ ! -e "$SYNC_DIR.nova-prev" ] && [ ! -e "$SYNC_DIR.nova-prev.tmp" ]
 }
 
 @test "a copy of the pins that cannot be made stops the update before they change" {

@@ -175,24 +175,30 @@ write_config() {
 # A copy already there is from an update that never finished (the power went,
 # say), and holds what was in place before it: it is kept rather than replaced
 # by what that update left half done. Each copy is made aside and renamed, so
-# one that is there is whole.
+# one that is there is whole. One that cannot be made (a full disk) stops the
+# update before the pins change, and on_exit takes away what this try made
+# until then (backup_made): left, it would say an update did not finish where
+# none began.
 backup_config() {
   local f kept=0
+  backup_made=()
   for f in "$MIRRORLIST" "$REPOFILE"; do
     if [[ -e $f.nova-prev || -e $f.nova-absent ]]; then kept=1; continue; fi
     if [[ -e $f ]]; then
+      backup_made+=("$f.nova-prev.tmp" "$f.nova-prev")
       # Two commands, not one && the other, which would let a copy that
-      # fails (a full disk) pass: the update stops here, before the pins
-      # change with nothing to go back to.
+      # fails pass.
       cp -p "$f" "$f.nova-prev.tmp"
       mv -f "$f.nova-prev.tmp" "$f.nova-prev"
     else
+      backup_made+=("$f.nova-absent")
       touch "$f.nova-absent"
     fi
   done
   if [[ -d $SYNC_DIR.nova-prev ]]; then
     kept=1
   elif [[ -d $SYNC_DIR ]]; then
+    backup_made+=("$SYNC_DIR.nova-prev.tmp" "$SYNC_DIR.nova-prev")
     rm -rf "$SYNC_DIR.nova-prev.tmp"
     cp -a "$SYNC_DIR" "$SYNC_DIR.nova-prev.tmp"
     mv "$SYNC_DIR.nova-prev.tmp" "$SYNC_DIR.nova-prev"
@@ -201,7 +207,9 @@ backup_config() {
   # before an earlier one, which may have put part of its packages in.
   retrying=$kept
   (( ! kept )) || warn "an earlier update did not finish; keeping the files from before it to go back to"
+  [[ -e $BEGAN ]] || backup_made+=("$BEGAN")
   keep_record "$kept"
+  backup_made=()
   # This try owns the update from here: should it stop too, --check-boot,
   # which ends one whose packages are all in, must not end this one. A try
   # whose own boot check fails sets it again (after_pacman).
@@ -1309,7 +1317,7 @@ main() {
   local tag='' version='' arch_date='' nova_repo='' from='' snapshot=1 downgrade=0 noconfirm=0 only_boot=0 only_packages=0
   local repair=0 repairs=0 after_pacman=0 lock_fd='' pre_arg='' only_login=0 in_scope=0 only_power=0 battery_empty=''
   packages=() staged='' handed_refused=0 older_release=0 in_transaction=0 installed_before='' retrying=0 log_from=''
-  sync_listed='' output_gone=0 transaction_pid='' stopping=0
+  sync_listed='' output_gone=0 transaction_pid='' stopping=0 backup_made=()
   while (( $# )); do
     case $1 in
       --check-boot)      only_boot=1; shift ;;
@@ -1457,6 +1465,12 @@ main() {
   local nova_before
   nova_before=$(nova_installed) || nova_before=''
   backup_config
+  # Until pacman starts, any error must put both pins back, including a
+  # failed second write after the first file was replaced, and take the
+  # copies and the record away: but not in a try at an update that did not
+  # finish, whose copies are of what was there before its first try
+  # (pacman_failed says why).
+  (( retrying )) || restore_on_exit=1
   # Read before the pins change: what no repository has already (the apps
   # built here, say) is not the move's to take out. Kept in the record for
   # a later try, which finds the older release's lists in place, where what
@@ -1476,11 +1490,6 @@ main() {
   mapfile -t began < <(began_packages)
   (( ! retrying )) || mapfile -t cut < <(cut_short)
   say "Pointing pacman at Arch snapshot $arch_date and $tag"
-  # Until pacman starts, any error must put both pins back, including a
-  # failed second write after the first file was replaced: but not in a try
-  # at an update that did not finish, whose copies are of what was there
-  # before its first try (pacman_failed says why).
-  (( retrying )) || restore_on_exit=1
   write_config
   (( ! retrying )) || put_aside_cut_short "${cut[@]}"
 
@@ -1811,9 +1820,16 @@ release_power() {
   power_hold=''
 }
 
-# However the update ends: the pins back if it ends before pacman has them,
-# then the shutdown and the lid let go.
+# However the update ends: what a backup_config that did not finish made
+# taken away, the pins back if it ends before pacman has them, then the
+# shutdown and the lid let go.
 on_exit() {
+  if [[ -n ${backup_made[*]:-} ]]; then
+    # The record's, too, which write_file makes aside: ".XXXXXX".
+    rm -rf -- "${backup_made[@]}" "$BEGAN".??????
+    backup_made=()
+    warn "could not keep a copy of the mirror files and package lists to go back to (what was said above is why). Nothing was changed."
+  fi
   if (( ${restore_on_exit:-0} )); then
     restore_on_exit=0
     restore_config
