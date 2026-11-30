@@ -1507,7 +1507,8 @@ STUB
   prep() { run bash -c 'source "$SCRATCH/prepare"' _ "$@"; }
   # Taken out, its files half there: they conflict, unless overwritten.
   prep -S --needed --noconfirm archlinux-keyring
-  [ "$status" -eq 1 ] && [[ $output == *"archlinux-keyring: /usr/share/kr/a.gpg exists in filesystem"* ]]
+  [ "$status" -eq 1 ]
+  [[ $output == *"archlinux-keyring: /usr/share/kr/a.gpg exists in filesystem"* ]]
   prep -S --needed --noconfirm --overwrite 'usr/share/kr/*' -- archlinux-keyring
   [ "$status" -eq 0 ]
   # A comma splits a pattern, as pacman's own option parsing does.
@@ -1521,7 +1522,8 @@ STUB
   prep -S --needed --noconfirm archlinux-keyring
   [ "$status" -eq 0 ]
   prep -Su --noconfirm -- archlinux-keyring
-  [ "$status" -eq 1 ] && [[ $output == *"(invalid or corrupted package)"* ]]
+  [ "$status" -eq 1 ]
+  [[ $output == *"(invalid or corrupted package)"* ]]
   prep -Sw --noconfirm -- archlinux-keyring
   [ "$status" -eq 1 ]
   prep -Su --noconfirm
@@ -1529,7 +1531,8 @@ STUB
   # Cut short at an older version: -Su refuses to move it on.
   mv "$db/archlinux-keyring-2-1" "$db/archlinux-keyring-1-1"
   prep -Su --noconfirm
-  [ "$status" -eq 1 ] && [[ $output == *"(invalid or corrupted package)"* ]]
+  [ "$status" -eq 1 ]
+  [[ $output == *"(invalid or corrupted package)"* ]]
   # pacman cut short, its folder in place: it is there for the keyring that
   # depends on it. Taken out, the keyring pulls it in, over its files.
   rm -r "$db/archlinux-keyring-1-1" "$db/pacman-2-1"
@@ -1539,11 +1542,13 @@ STUB
   [ "$status" -eq 0 ]
   rm -r "$db/pacman-2-1"
   prep -S --needed --noconfirm archlinux-keyring
-  [ "$status" -eq 1 ] && [[ $output == *"pacman: /usr/bin/pacman exists in filesystem"* ]]
+  [ "$status" -eq 1 ]
+  [[ $output == *"pacman: /usr/bin/pacman exists in filesystem"* ]]
   # A folder whose name only begins as pacman's is another package's.
   installed pacman-mirrorlist-20261101-1
   prep -S --needed --noconfirm archlinux-keyring
-  [ "$status" -eq 1 ] && [[ $output == *"pacman: /usr/bin/pacman exists in filesystem"* ]]
+  [ "$status" -eq 1 ]
+  [[ $output == *"pacman: /usr/bin/pacman exists in filesystem"* ]]
   # The stub pacman checks a transaction only: -Si, -Sl and -Sg are
   # queries, with none to check, whatever is on the disk.
   mkdir -p "$SCRATCH/bin"
@@ -1753,7 +1758,8 @@ STUB
   [[ $output == *"Putting in again what a try that stopped had put in, so that pacman finishes it: bash"* ]]
   grep -qx 'pacman -Su --noconfirm -- bash' "$SCRATCH/calls"
   [[ $output == *"Nova is now on v1.1.0."* ]]
-  [ ! -e "$REPOFILE.nova-prev" ] && [ ! -e "$REPOFILE.nova-began" ]
+  [ ! -e "$REPOFILE.nova-prev" ]
+  [ ! -e "$REPOFILE.nova-began" ]
   # Finished, the next update, some time later, is a first try again:
   # nothing put in again.
   touch -d @1000000000 "$NOVA_ROOT"/var/lib/pacman/local/*/desc
@@ -3050,7 +3056,8 @@ session_start_installed() {
   local drop first
   drop=$(grep -n "compgen -e -X '!NOVA_\*'" "$REPO_ROOT/src/cli/bin/nova-update-apply" | cut -d: -f1)
   first=$(grep -nE '\$\{?NOVA_' "$REPO_ROOT/src/cli/bin/nova-update-apply" | head -1 | cut -d: -f1)
-  [ -n "$drop" ] && [ -n "$first" ]
+  [ -n "$drop" ]
+  [ -n "$first" ]
   [ "$drop" -lt "$first" ]
 }
 
