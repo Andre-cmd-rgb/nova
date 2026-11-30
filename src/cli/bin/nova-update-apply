@@ -632,11 +632,12 @@ install_built_packages() { # then a command prefix for pacman
 # at, its hooks not run, and a terminal that closes sends its session one, a
 # logout's too: out of it, the transaction goes to its end whatever becomes
 # of the terminal, and this with it (its HUP trap). Ctrl+C in the terminal
-# still stops it, as the one who typed it asks (stop_transaction). Where it
-# would ask its questions (no --noconfirm), it asks them first, in the
-# terminal, in a run that only downloads (-w); the transaction then answers
-# as pacman's defaults do (--noconfirm), as from Settings: a choice among
-# several packages that provide a dependency, a replacement, a conflict.
+# still stops it, as the one who typed it asks (stop_transaction). With no
+# terminal, pacman asks nothing: it takes its default answers (--noconfirm),
+# in a terminal as from Settings, where nova update has asked whether to
+# apply the update. Those are the release's own: the provider it lists
+# first, a replacement made, and a conflict refused, which fails the
+# transaction before it changes a package.
 transaction() { # a command prefix ending in pacman, then pacman's arguments
   local op
   local -a prefix=()
@@ -647,10 +648,7 @@ transaction() { # a command prefix ending in pacman, then pacman's arguments
   shift
   op=$1
   shift
-  if [[ $op == -S* && " $* " != *" --noconfirm "* ]]; then
-    "${prefix[@]}" pacman "${op}w" "$@" || return
-    set -- --noconfirm "$@"
-  fi
+  [[ " $* " == *" --noconfirm "* ]] || set -- --noconfirm "$@"
   # A line at a time: Settings reads how far it is from the lines.
   detached "${prefix[@]}" stdbuf -oL pacman "$op" "$@"
 }

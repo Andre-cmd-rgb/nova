@@ -882,23 +882,16 @@ update_in_terminal() {
   grep -q "pacman stopped as asked (Ctrl+C)" "$SCRATCH/out"
 }
 
-@test "asked in a terminal, pacman's questions come first, in a run that only downloads" {
+# A run in the terminal's session would end at a closed terminal or a
+# logout, and answers to it the transaction with no terminal never had.
+@test "asked in a terminal, pacman takes its default answers as from Settings, in no run of the terminal's" {
   prepare_update
   run env PATH="$SCRATCH/bin:$PATH" "$SCRATCH/lib/nova-update-apply" --tag v1.1.0 --version 1.1.0 \
     --arch-date 2026/10/19 --nova-repo https://example.org/repo
   [ "$status" -eq 0 ]
   [ "$(cat "$SCRATCH/calls")" = "pacman -Syy --needed --noconfirm archlinux-keyring nova-keyring
-pacman -Suw
 pacman -Su --noconfirm
 pacman -Qu" ]
-  # A no there changes nothing.
-  printf '#!/bin/bash\necho "pacman $*" >>"$SCRATCH/calls"\n[[ $1 != -Suw ]]\n' >"$SCRATCH/bin/pacman"
-  put "$MIRRORLIST" 'old mirror'
-  rm -f "$MIRRORLIST.nova-prev"
-  run env PATH="$SCRATCH/bin:$PATH" "$SCRATCH/lib/nova-update-apply" --tag v1.1.0 --version 1.1.0 \
-    --arch-date 2026/10/19 --nova-repo https://example.org/repo
-  [ "$status" -eq 1 ]
-  [ "$(cat "$MIRRORLIST")" = 'old mirror' ]
 }
 
 # The move back from a snapshot that split a package in two, as openssl 4.1 did
