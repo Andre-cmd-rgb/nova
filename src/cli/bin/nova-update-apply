@@ -628,8 +628,9 @@ read_missing_lists() {
   for repo in $(pacman-conf --repo-list 2>/dev/null); do
     if [[ ! -e $SYNC_DIR/$repo.db ]]; then
       say "Reading the package lists"
-      transaction pacman -Sy ||
+      transaction pacman -Sy || (( stopping )) ||
         warn "could not read every package list (what pacman said is why); going on with those there are"
+      (( ! stopping )) || die "stopped (Ctrl+C) while the package lists were read, before anything went in. Nothing was changed."
       return 0
     fi
   done
@@ -1101,6 +1102,27 @@ put_aside_cut_short() { # folder...
   for folder in "$@"; do rm -rf -- "$ROOT/var/lib/pacman/local/$folder"; done
 }
 
+KEYRINGS=(archlinux-keyring nova-keyring)
+
+# The package lists the release pins, read: with what pacman -Syy is given
+# to put in too. The lists a try reads are the release's (the record says
+# whose), and whole once pacman has read them all: a try at the same release
+# can go on without reading them again, from pacman's cache, where there is
+# no network. A try at another release reads others. pacman stopped by
+# Ctrl+C ends the update, though pacman can say it went well (all_in says
+# why).
+read_release_lists() { # pacman arguments after -Syy
+  [[ $(record_value lists) == "$tag $arch_date $nova_repo" ]] || record_set lists ''
+  if transaction "${env_skip[@]}" pacman -Syy "$@"; then
+    (( ! stopping )) || pacman_failed
+    record_set lists "$tag $arch_date $nova_repo"
+  elif (( retrying && ! stopping )) && [[ $(record_value lists) == "$tag $arch_date $nova_repo" ]]; then
+    warn "could not read the package lists again (no network?); going on with the ones an earlier try at $tag read, and the packages it downloaded"
+  else
+    pacman_failed
+  fi
+}
+
 # Of the packages cut short (put_aside_cut_short, the record's), those
 # pacman puts in as the lists have them: not installed, or at the lists'
 # version (a later try's, which put it in), and that IgnorePkg and IgnoreGroup
@@ -1118,18 +1140,35 @@ cut_in_lists() { # package...
   done | not_held
 }
 
+# The packages cut short whose own package pacman's cache no longer has, at
+# the lists' version, downloaded again (sync_listed is pacman -Sl's answer):
+# as a transaction, which a closing terminal does not stop and Ctrl+C does,
+# the update with it. Once their folders are out of the way: libalpm refuses
+# -Sw of a package whose folder is cut short, as any transaction naming it.
+# One that cannot be had cut_short_overwrite says.
+fetch_cut_short() { # package...
+  local name folder
+  local -a missing=()
+  for name in "$@"; do
+    folder=$(awk -v name="$name" '$2 == name { print $2 "-" $3; exit }' <<< "$sync_listed")
+    [[ -z $folder ]] || cached_package "$folder" > /dev/null || missing+=("$name")
+  done
+  (( ${#missing[@]} )) || return 0
+  transaction pacman -Sw --noconfirm -- "${missing[@]}" || true
+  (( ! stopping )) || pacman_failed
+}
+
 # pacman's --overwrite for each file of the packages it was putting in when
 # it stopped (cut_short), from their own package in its cache at the lists'
-# version, which the try that stopped downloaded: they then write over what
-# they had unpacked, and nothing else. One no longer there is fetched again;
-# one the lists lack is left out (cut_in_lists).
+# version, which the try that stopped downloaded, or fetch_cut_short again:
+# they then write over what they had unpacked, and nothing else. One the
+# lists lack is left out (cut_in_lists).
 cut_short_overwrite() { # package...
   local folder name file
   for name in "$@"; do
     folder=$(awk -v name="$name" '$2 == name { print $2 "-" $3; exit }' <<< "$sync_listed")
     [[ -n $folder ]] || continue
-    file=$(cached_package "$folder") ||
-      { pacman -Sw --noconfirm -- "$name" >&2 && file=$(cached_package "$folder"); } || file=''
+    file=$(cached_package "$folder") || file=''
     if [[ -z $file ]]; then
       warn "pacman was putting in $folder when the update stopped, and its package is not here to say which of its files it had unpacked: pacman may refuse them (\"exists in filesystem\"), and then the snapshot from before the update is the way back"
       continue
@@ -1523,18 +1562,7 @@ main() {
   (( ! snapshot )) || env_skip=(env SNAP_PAC_SKIP=y)
   say "Updating the keyrings"
   restore_on_exit=0
-  # The lists a try reads are the release's (the record says whose), and
-  # whole once pacman has read them all: a try at the same release can go on
-  # without reading them again, from pacman's cache, where there is no
-  # network (lists_ready). A try at another release reads others.
-  [[ $(record_value lists) == "$tag $arch_date $nova_repo" ]] || record_set lists ''
-  if transaction "${env_skip[@]}" pacman -Syy --needed --noconfirm archlinux-keyring nova-keyring; then
-    record_set lists "$tag $arch_date $nova_repo"
-  elif (( retrying && ! stopping )) && [[ $(record_value lists) == "$tag $arch_date $nova_repo" ]]; then
-    warn "could not read the package lists again (no network?); going on with the ones an earlier try at $tag read, and the packages it downloaded"
-  else
-    pacman_failed
-  fi
+  read_release_lists --needed --noconfirm "${KEYRINGS[@]}"
   left=() left_files=()
   local -a overwrite=()
   if (( downgrade )); then
@@ -1550,6 +1578,7 @@ main() {
     sync_listed=$(LC_ALL=C pacman -Sl 2> /dev/null || true)
     mapfile -t cut_names < <(cut_in_lists "${cut_names[@]}")
     mapfile -t redo < <( { as_in_lists "${began[@]}"; printf '%s\n' "${cut_names[@]}"; } | sed '/^$/d' | LC_ALL=C sort -u)
+    fetch_cut_short "${cut_names[@]}"
     (( ! ${#cut_names[@]} )) || mapfile -t -O "${#overwrite[@]}" overwrite < <(cut_short_overwrite "${cut_names[@]}")
     if (( ${#redo[@]} )); then
       say "Putting in again what a try that stopped had put in, so that pacman finishes it: ${redo[*]}"

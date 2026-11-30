@@ -1629,6 +1629,24 @@ STUB
   [ "$(cat "$REPOFILE.nova-prev")" = 'old repo' ]
 }
 
+# pacman ends a transaction Ctrl+C stopped after the package it is at, and
+# exits 0: the update ends there all the same, before -Su.
+@test "Ctrl+C in the keyrings' transaction stops the update there, though pacman says it went well" {
+  prepare_update
+  installed_old
+  pacman_puts_bash 0
+  sed -i '1a [[ $1 != -Syy ]] || { trap "exit 0" INT; echo reading >"$SCRATCH/reading"; for _ in $(seq 50); do sleep 0.1; done; exit 0; }' "$SCRATCH/bin/pacman"
+  update_in_terminal
+  until_line "$SCRATCH/reading" reading
+  kill -INT -- "-$update"
+  local status=0
+  wait "$update" || status=$?
+  [ "$status" -eq 1 ]
+  fails grep -q '^pacman -Su' "$SCRATCH/calls"
+  grep -q "the update to v1.1.0 was stopped (Ctrl+C) before pacman changed anything. Nothing was changed." "$SCRATCH/out"
+  [ "$(cat "$REPOFILE")" = 'old repo' ]
+}
+
 @test "with no network, a try at another release, or one whose lists were never read whole, changes nothing" {
   prepare_update
   installed_old
@@ -1826,6 +1844,30 @@ boot_unchecked() {
   grep -qx 'pacman -Su --noconfirm -- bash glibc' "$SCRATCH/calls"
   # In, the record has nothing of it to put in again.
   fails grep -q '^# cut:' "$REPOFILE.nova-began"
+}
+
+# A package cut short whose package is gone from the cache: pacman fetches
+# it as any transaction runs, in a session of its own, and Ctrl+C there
+# stops the update, which stays unfinished, before -Su.
+@test "Ctrl+C while a package cut short is fetched again stops the update there" {
+  prepare_update
+  installed_old
+  pacman_puts_bash 1
+  run run_update
+  [ "$status" -eq 1 ]
+  rm "$NOVA_ROOT/var/lib/pacman/local/glibc-2.42-1/desc"
+  pacman_puts_bash 0
+  sed -i '1a [[ $1 != -Sw ]] || { [[ $(ps -o sid= -p $$) -eq $$ ]] \&\& echo "pacman -Sw: a session of its own" >>"$SCRATCH/calls"; trap "exit 130" INT; echo fetching >"$SCRATCH/fetching"; for _ in $(seq 50); do sleep 0.1; done; exit 0; }' "$SCRATCH/bin/pacman"
+  rm "$SCRATCH/calls"
+  update_in_terminal
+  until_line "$SCRATCH/fetching" fetching
+  kill -INT -- "-$update"
+  local status=0
+  wait "$update" || status=$?
+  [ "$status" -eq 1 ]
+  grep -qx 'pacman -Sw: a session of its own' "$SCRATCH/calls"
+  fails grep -q '^pacman -Su' "$SCRATCH/calls"
+  grep -q "the update to v1.1.0 was stopped (Ctrl+C), and stays unfinished: update again to finish it" "$SCRATCH/out"
 }
 
 @test "one whose package is gone from the cache is fetched again, and without it that is said" {
@@ -2072,6 +2114,25 @@ pacman -U --needed --noconfirm $NOVA_ROOT/var/tmp/nova-update."[A-Za-z0-9]+"/goo
   [[ $output == *"could not read every package list"* ]]
   grep -qx 'pacman -Sy --noconfirm' "$SCRATCH/calls"
   grep -q '^pacman -U --needed --noconfirm ' "$SCRATCH/calls"
+}
+
+@test "Ctrl+C while the apps alone read the package lists stops them there" {
+  prepare_update
+  printf '#!/bin/bash\nprintf "%%s\\n" core nova\n' >"$SCRATCH/bin/pacman-conf"
+  chmod +x "$SCRATCH/bin/pacman-conf"
+  mkdir -p "$SYNC_DIR"
+  sed -i '2a [[ $1 != -Sy ]] || { trap "exit 130" INT; echo reading >"$SCRATCH/reading"; for _ in $(seq 50); do sleep 0.1; done; exit 0; }' "$SCRATCH/bin/pacman"
+  local chrome apply status=0
+  chrome=$(built_package google-chrome-141.0-1-x86_64.pkg.tar.zst)
+  PATH="$SCRATCH/bin:$PATH" setsid env --default-signal=INT,HUP "$SCRATCH/lib/nova-update-apply" --packages-only --package "$chrome" >"$SCRATCH/out" 2>&1 &
+  apply=$!
+  until_line "$SCRATCH/reading" reading
+  kill -INT -- "-$apply"
+  wait "$apply" || status=$?
+  [ "$status" -eq 1 ]
+  grep -q "stopped (Ctrl+C) while the package lists were read, before anything went in" "$SCRATCH/out"
+  fails grep -q 'going on with those there are' "$SCRATCH/out"
+  fails grep -q '^pacman -U' "$SCRATCH/calls"
 }
 
 # Chrome's dependencies come from the pinned lists: with packages behind
