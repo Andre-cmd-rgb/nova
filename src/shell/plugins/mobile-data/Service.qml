@@ -219,9 +219,10 @@ BarWidgetService {
   }
 
   // Turning the radio back on re-enumerates the modem, so this can take
-  // fifteen seconds or so; `busy` holds the switch in place meanwhile.
-  Process {
-    id: actionProc
+  // fifteen seconds or so; `busy` holds the switch in place meanwhile. Kept
+  // as a property: tests/qml/mobile-data-test.qml reads its running, true as
+  // soon as it is set, where busy follows once it has started.
+  property Process actionProc: Process {
     command: [modem.helper, "toggle"]
     stderr: StdioCollector {
       waitForEnd: true

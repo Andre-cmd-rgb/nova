@@ -13,7 +13,10 @@ import qs.Commons
 // the stub, and loads those. The stub answers with the text the test writes
 // to $HOME/mobile-info and notes a `toggle` in $HOME/mobile-ran. A second
 // copy of the widget, as on a second screen, shows the same service, and
-// with both gone the service rests.
+// with both gone the service rests. Each step waits for what it checks: a
+// toggle for its run to end (the process itself, not busy, which follows it
+// once started), the parked modem's look for the state it reads, with a
+// deadline from the service's own 3 s after ModemManager's signal.
 ShellRoot {
   id: test
 
@@ -93,6 +96,18 @@ ShellRoot {
     id: failFile
     path: test.home + "/mobile-fail"
     printErrors: false
+    onSaved: test.failing()
+  }
+
+  // The toggles the helper ran.
+  function ran() {
+    ranFile.reload()
+    return String(ranFile.text() || "").split("\n").filter(line => line === "toggle").length
+  }
+
+  // A toggle asked has run <count> times in all and ended.
+  function toggled(count) {
+    return ran() >= count && !service.actionProc.running
   }
 
   function check(name, got, want) {
@@ -169,17 +184,33 @@ ShellRoot {
     Qt.quit()
   }
 
-  // The next turn after <ms>, for what takes the stub a moment.
-  function later(ms, next) {
-    laterTimer.next = next
-    laterTimer.interval = ms
-    laterTimer.restart()
+  // <then> once <ready> holds, looked at every 50 ms; <what> fails after
+  // <seconds>, or 5.
+  function when(ready, what, then, seconds) {
+    waiter.ready = ready
+    waiter.what = what
+    waiter.then = then
+    waiter.left = (seconds || 5) * 20
+    waiter.restart()
   }
-
   Timer {
-    id: laterTimer
-    property var next: null
-    onTriggered: next()
+    id: waiter
+    property var ready: null
+    property var then: null
+    property string what: ""
+    property int left: 0
+    interval: 50
+    repeat: true
+    onTriggered: {
+      if (ready()) {
+        stop()
+        then()
+      } else if (--left <= 0) {
+        stop()
+        test.check(what, false, true)
+        test.finish()
+      }
+    }
   }
 
   Component.onCompleted: copyFile.setText(installed.text())
@@ -222,21 +253,19 @@ ShellRoot {
     check("disabled: the switch is off", toggleSwitch()?.checked, false)
     toggleSwitch().toggled()
     check("disabled: the switch's toggle sets the switch heading on", widget.desired, true)
-    later(1500, afterToggle)
+    when(() => toggled(1), "the switch's toggle ends", afterToggle)
   }
 
   function afterToggle() {
-    ranFile.reload()
-    check("the switch's toggle ran the helper's toggle, once", ranFile.text().trim(), "toggle")
+    check("the switch's toggle ran the helper's toggle, once", ran(), 1)
     check("the toggle done: the switch is no longer busy", widget.busy, false)
     widget.close()
     failFile.setText("mobile-data: the SIM is locked and needs its PIN\nmore words\n")
-    later(300, failing)
   }
 
   function failing() {
     widget.toggleData()
-    later(1500, afterFailure)
+    when(() => toggled(2), "a refused toggle ends", afterFailure)
   }
 
   function afterFailure() {
@@ -286,7 +315,7 @@ ShellRoot {
     // polls stopped.
     then = null
     infoFile.setText(info("disconnected"))
-    later(4500, simHeard)
+    when(() => widget.wwanState === "disconnected", "parked: a SIM going in is heard, and the widget looks by itself", simHeard, 8)
   }
 
   function simHeard() {
@@ -295,7 +324,7 @@ ShellRoot {
     check("a second copy holds the same service, and shows its state", [service.holders.length, second.wwanState], [2, "disconnected"])
     second.destroy()
     widget.destroy()
-    later(200, gone)
+    when(() => service.holders.length === 0, "the copies go", gone)
   }
 
   function gone() {
