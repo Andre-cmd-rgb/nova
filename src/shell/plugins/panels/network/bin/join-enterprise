@@ -55,7 +55,10 @@
 # against a domain after a join checked against none. The profiles are
 # listed by uuid and type alone, and each one's name and fields read by its
 # uuid, as they are (-e no): a name, the user's network's own, may have a
-# colon or a line break in it, which nmcli writes as it is.
+# colon or a line break in it, which nmcli writes as it is. Each nmcli call
+# reads every profile NetworkManager has, so they are gone through once a
+# join, after it has joined: nothing of it before the attempt, nor before a
+# failure is told.
 #
 # Killed outright (the shell kills what it runs so when it reloads, and no
 # trap runs), the join leaves nothing that matters: nmcli's attempt dies
@@ -64,8 +67,9 @@
 # joining. The watcher reads a pipe whose other end this script alone
 # holds: the moment the script ends, it reads "done" (its own end) or
 # nothing (killed), whatever the signals it was given or how they are set.
-# Should the watcher go too, the next join deletes every profile still
-# joining.
+# Should the watcher go too, the next join that joins deletes every
+# profile still joining (with autoconnect off, NetworkManager starts none of
+# them meanwhile).
 #
 # Exit codes:
 #   0   joined
@@ -204,33 +208,31 @@ wifi() {
   done < <(nmcli -t -f UUID,TYPE connection show 2>/dev/null)
 }
 
-# The leftovers of joins killed with their watchers: Nova's profiles still
-# joining. With the lock held, none is another join of the user's.
-reap() {
-  local uuid
-  while IFS= read -r uuid; do
-    get "$uuid" connection.id
-    [[ $got == *"$joining" ]] || continue
-    read_shape "$uuid"
-    if novas "${field[802-11-wireless.ssid]-}$joining"; then nmcli connection delete uuid "$uuid" >/dev/null 2>&1; fi
-  done < <(wifi)
-}
-
-# Nova's earlier profiles for this network, once it has joined: never one
-# that checks more than this join did. After a join without the check, one
-# that checks the server stays; after one checked against a domain, none
-# does (that domain is the one that worked).
-replace() {
+# Once joined, the Wi-Fi profiles gone through, once, for what goes:
+# - the leftovers of joins killed with their watchers: Nova's profiles
+#   still joining (with the lock held, none is another join of the
+#   user's);
+# - Nova's earlier profiles for this network, but never one that checks
+#   more than this join did: after a join without the check, one that
+#   checks the server stays; after one checked against a domain, none does
+#   (that domain is the one that worked).
+sweep() {
   local uuid
   while IFS= read -r uuid; do
     [[ $uuid != "$u" ]] || continue
     get "$uuid" connection.id
-    [[ $got == "$ssid" ]] || continue
-    read_shape "$uuid"
-    [[ ${field[802-11-wireless.ssid]-} == "$ssid" ]] || continue
-    novas "$ssid" || continue
-    [[ $mode == check && -n $domain ]] ||
-      [[ ${field[802-1x.system-ca-certs]-} != yes && -z ${field[802-1x.domain-suffix-match]-} ]] || continue
+    if [[ $got == *"$joining" ]]; then
+      read_shape "$uuid"
+      novas "${field[802-11-wireless.ssid]-}$joining" || continue
+    elif [[ $got == "$ssid" ]]; then
+      read_shape "$uuid"
+      [[ ${field[802-11-wireless.ssid]-} == "$ssid" ]] || continue
+      novas "$ssid" || continue
+      [[ $mode == check && -n $domain ]] ||
+        [[ ${field[802-1x.system-ca-certs]-} != yes && -z ${field[802-1x.domain-suffix-match]-} ]] || continue
+    else
+      continue
+    fi
     nmcli connection delete uuid "$uuid" >/dev/null 2>&1
   done < <(wifi)
 }
@@ -274,7 +276,6 @@ watching() { # uuid name
 # ---- The join
 
 u=$(uuidgen) || exit 1
-reap
 # Its end of the pipe, on 8; a watcher gone already makes writing to it no
 # reason to end otherwise.
 watcher=''
@@ -325,7 +326,7 @@ attempt=''
 if ((status == 0)) || { ((status == 3)) && past_sign_in; }; then
   trap '' TERM
   if nmcli connection modify uuid "$u" connection.id "$ssid" connection.autoconnect yes >/dev/null 2>&1; then
-    replace
+    sweep
   fi
   exit "$status"
 fi

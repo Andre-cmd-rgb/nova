@@ -125,8 +125,9 @@ eventually() {
 @test "a checked join: the server checked against the domain, the password exactly through nmcli's prompt, then named as the network, with autoconnect" {
   run checked "  pa ss  "
   [ "$status" -eq 0 ]
-  [ "$(calls)" = "$listed
-$(made 802-1x.system-ca-certs yes 802-1x.domain-suffix-match uni.it)
+  # Nothing asked of NetworkManager before the attempt but the profile and
+  # its password; the profiles gone through once it joined.
+  [ "$(calls)" = "$(made 802-1x.system-ca-certs yes 802-1x.domain-suffix-match uni.it)
 nmcli connection edit uuid U
 $cursor_read
 $up
@@ -207,7 +208,7 @@ nmcli connection delete uuid U" ]
 
 @test "unchecked: no trust, no domain" {
   joining secret eduroam ana@uni.it wlp9s0 unchecked
-  [ "$(calls | sed -n 2p)" = "$(made)" ]
+  [ "$(calls | sed -n 1p)" = "$(made)" ]
 }
 
 @test "checked, the server's domain is needed: the system's trust alone is no check, and nothing is done without one" {
@@ -452,19 +453,24 @@ nmcli connection delete uuid 2222bbbb-0000-4000-8000-000000000002" ]
   [ "$(left | cut -f1 | tr '\n' ' ')" = "3333cccc-0000-4000-8000-000000000003 U " ]
 }
 
-@test "the leftovers of a join killed with its watcher go at the next join: Nova's profiles still joining, any network's; no one else's" {
+@test "the leftovers of a join killed with its watcher go once the next join joins: Nova's profiles still joining, any network's; no one else's" {
   novas 1111aaaa-0000-4000-8000-000000000001 'eduroam (joining)' eduroam
   novas 2222bbbb-0000-4000-8000-000000000002 'corp (joining)' corp
   profile 3333cccc-0000-4000-8000-000000000003 802-11-wireless 'lab (joining)' lab wpa-eap peap mschapv2 0 /etc/lab.pem no '' no
   novas 4444dddd-0000-4000-8000-000000000004 'home (joining)' office
   novas 5555eeee-0000-4000-8000-000000000005 'corp: (joining)' 'corp:'
+  # A join that fails leaves them, and tells so at once.
   echo 4 >"$HOME/nmcli-up-exit"
   run checked secret
-  # Before the join's own profile is made.
-  [ "$(calls | sed -n '/connection add/,$d; /connection delete/p')" = "nmcli connection delete uuid 1111aaaa-0000-4000-8000-000000000001
+  [ "$status" -eq 1 ]
+  fails grep -q "$listed\|delete uuid [1-5]" "$HOME/stub-calls"
+  echo 0 >"$HOME/nmcli-up-exit"
+  run checked secret
+  [ "$status" -eq 0 ]
+  [ "$(calls | grep 'connection delete' | grep -v 'uuid U')" = "nmcli connection delete uuid 1111aaaa-0000-4000-8000-000000000001
 nmcli connection delete uuid 2222bbbb-0000-4000-8000-000000000002
 nmcli connection delete uuid 5555eeee-0000-4000-8000-000000000005" ]
-  [ "$(left | cut -f1 | tr '\n' ' ')" = "3333cccc-0000-4000-8000-000000000003 4444dddd-0000-4000-8000-000000000004 " ]
+  [ "$(left | cut -f1 | tr '\n' ' ')" = "3333cccc-0000-4000-8000-000000000003 4444dddd-0000-4000-8000-000000000004 U " ]
   eventually no_trace
 }
 

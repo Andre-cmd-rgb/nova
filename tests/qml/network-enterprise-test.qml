@@ -346,12 +346,12 @@ ShellRoot {
     return "nmcli connection add type wifi con-name " + ssid + " (joining) ssid " + ssid + " connection.uuid U connection.autoconnect no wifi-sec.key-mgmt wpa-eap 802-1x.eap peap 802-1x.phase2-auth mschapv2 802-1x.identity " + identity + " 802-1x.auth-timeout 8" + (checks ? " " + checks : "")
   }
 
-  // The script's calls for a join that fails: the leftovers looked for, the
-  // profile made, the password set, the cursor taken, the attempt,
-  // wpa_supplicant's lines read (once more, a moment later, when they
-  // tell nothing of this attempt), and the profile taken away.
+  // The script's calls for a join that fails: the profile made, the
+  // password set, the cursor taken, the attempt, wpa_supplicant's lines
+  // read (once more, a moment later, when they tell nothing of this
+  // attempt), and the profile taken away; no other profile looked at.
   function failedJoin(ssid, identity, checks, reads) {
-    const lines = [test.listed, made(ssid, identity, checks), "nmcli connection edit uuid U", test.cursorRead, test.up]
+    const lines = [made(ssid, identity, checks), "nmcli connection edit uuid U", test.cursorRead, test.up]
     for (let read = 0; read < (reads || 1); read++) lines.push(test.linesRead)
     lines.push("nmcli connection delete uuid U")
     return lines
