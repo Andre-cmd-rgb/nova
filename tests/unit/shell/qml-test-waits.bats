@@ -27,9 +27,11 @@ load ../test_helper
 qml=$REPO_ROOT/tests/qml
 
 waits=(
-  # Waits written in the Timer.
+  # Waits written in the Timer, kept as they are about time.
+  # The rows made anew 1.2 s into a failure's two seconds: when, in them, is
+  # the case under test (a timer of the row's would start again then).
+  "network-prompt-test.qml 1200"
   # A Timer each test aims at its own waits, a later(ms, next) or wait(ms).
-  "network-prompt-test.qml -"
   "notifications-commands-test.qml -"
   "notifications-keep-test.qml -"
   "polkit-card-test.qml -"

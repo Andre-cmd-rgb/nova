@@ -15,7 +15,12 @@ import "plugins/panels/network"
 // even once its row has gone from range; Wi-Fi turned off puts it away; a
 // failure shows for two seconds, however often the rows are made anew
 // meanwhile; a network whose row is scrolled out of the list is still
-// heard. network-enterprise-test takes joins through the rest.
+// heard. network-enterprise-test takes joins through the rest. Each step
+// waits for what it acts on: the box that is to have the keys has them (the
+// prompt hands them on a turn later), or the rows as they are to be, and a
+// frame drawn after, which lays them out. The failure's two seconds are the
+// behaviour: the rows are made anew 1.2 s into them, and the passphrase is
+// checked asked again 2 s after the failure, not 2 s after that.
 ShellRoot {
   id: test
 
@@ -141,16 +146,48 @@ ShellRoot {
     }
   }
 
-  function after(ms, then) {
-    later.then = then
-    later.interval = ms
-    later.start()
+  // <then> once <ready> holds and a frame has been drawn after it, which
+  // lays out what changed; fails <what> after 5 s.
+  function shows(ready, then, what) {
+    grabbing = false
+    grabbed = false
+    when(() => ready() && drawn(), then, what)
   }
 
+  property bool grabbing: false
+  property bool grabbed: false
+  function drawn() {
+    if (!grabbing) grabbing = card().grabToImage(() => { test.grabbed = true })
+    return grabbed
+  }
+
+  // The panel's card, all it shows (Ui/PopupFace.qml).
+  function card() {
+    return find(surface(), item => item.contentShown !== undefined && item.contentFades !== undefined)
+  }
+
+  // Whether <box> is shown and has the keys.
+  function keys(box) {
+    return box !== null && box.activeFocus
+  }
+
+  // The rows made anew 1.2 s into a failure's two seconds: when, in them,
+  // is the case under test (a timer of the row's would start again then).
   Timer {
-    id: later
-    property var then: null
-    onTriggered: then()
+    id: midway
+    interval: 1200
+    onTriggered: test.rescan(far)
+  }
+
+  // When the failure showed, and when it went.
+  property double failedAt: 0
+  property double askedAt: 0
+  Connections {
+    target: test.panel
+    function onFailureChanged() {
+      if (test.panel.failure) test.failedAt = Date.now()
+      else test.askedAt = Date.now()
+    }
   }
 
   function surface() {
@@ -232,30 +269,32 @@ ShellRoot {
   function kept() {
     check(list().interactive, "the list is long enough to scroll")
     panel.joinOrLeave(rowOf("staff"))
-    after(100, () => {
-      check(identity() !== null && identity().activeFocus, "an enterprise network's prompt: the identity has the keys")
+    shows(() => keys(identity()), () => {
       typeKeys("ana")
       same(identity().text, "ana", "typed")
       const before = identity()
+      const rows = panel.rows
       nudge(others[others.length - 1])
-      after(100, () => {
-        check(identity() === before && before.activeFocus, "a scan that changes no bars: the rows not made anew, the keys where they were")
+      // The rows would be made anew as they are taken, and laid out by the
+      // next frame.
+      shows(() => true, () => {
+        check(panel.rows === rows && identity() === before && before.activeFocus, "a scan that changes no bars: the rows not made anew, the keys where they were")
         rescan(far)
-        after(100, () => {
-          check(identity() !== before, "a row changed: the rows are made anew")
-          check(identity().activeFocus && !secret().activeFocus, "and the keys stay in the identity, half typed")
+        shows(() => identity() !== before && keys(identity()), () => {
+          check(!secret().activeFocus, "a row changed: the rows are made anew, and the keys stay in the identity, half typed")
           typeKeys("@uni.it")
           same([identity().text, secret().text], ["ana@uni.it", ""], "where the rest of it goes")
           identity().cursorPosition = 3
+          const was = identity()
           rescan(far)
-          after(100, () => {
+          shows(() => identity() !== was && keys(identity()), () => {
             typeKeys("x")
             same(identity().text, "anax@uni.it", "at the same place in it")
             upDown()
-          })
-        })
-      })
-    })
+          }, "made anew again, the identity has the keys")
+        }, "a row changed: the rows made anew, the identity with the keys")
+      }, "a frame after the scan")
+    }, "an enterprise network's prompt: the identity has the keys")
   }
 
   // Up and Down between the fields, and no further: the list's own row, its
@@ -279,17 +318,17 @@ ShellRoot {
   // The asking network gone from range: no field is left to take Escape.
   function gone() {
     radio.networks = { values: test.all.filter(n => n !== staff) }
-    after(100, () => {
-      check(identity() === null, "the network gone: its prompt with it, for now")
+    shows(() => identity() === null, () => {
       press(Qt.Key_Escape)
       radio.networks = { values: test.all }
-      after(100, () => {
+      // Its row back, laid out: the prompt would be under it.
+      shows(() => !!rowOf("staff"), () => {
         same([identity() === null, panel.opened], [true, true], "Escape put the prompt away, the panel still open")
         press(Qt.Key_Escape)
         same(panel.opened, false, "and Escape again closes the panel")
         wifiOff()
-      })
-    })
+      }, "the network back, its row shown")
+    }, "the network gone: its prompt with it, for now")
   }
 
   // Wi-Fi turned off with a prompt open.
@@ -301,38 +340,35 @@ ShellRoot {
     wifiSwitch().toggled()
     same(networking.wifiEnabled, false, "Wi-Fi turned off")
     wifiSwitch().toggled()
-    after(100, () => {
-      check(secret() === null, "the prompt went with it")
-      failed()
-    })
+    shows(() => secret() === null, failed, "the prompt went with it")
   }
 
   // A failure's two seconds, the rows made anew in the middle of them.
   function failed() {
     panel.joinOrLeave(rowOf("home"))
-    after(100, () => {
-      check(secret().activeFocus, "a passphrase's prompt: the passphrase has the keys")
+    shows(() => keys(secret()), () => {
       typeKeys("hunter22")
       press(Qt.Key_Return)
       failedOn()
-    })
+    }, "a passphrase's prompt: the passphrase has the keys")
   }
 
   function failedOn() {
     same([house.psks, panel.busy], [1, true], "Enter joins")
+    askedAt = 0
     house.connectionFailed(ConnectionFailReason.WifiAuthTimeout)
     same(panel.failure && panel.failure.why, "Wrong password", "a wrong passphrase: said")
-    after(1200, () => {
-      rescan(far)
-      after(1000, () => {
-        check(secret() !== null, "the passphrase asked again two seconds after, the rows made anew meanwhile")
-        after(100, () => {
-          check(secret() !== null && secret().activeFocus, "the passphrase has the keys")
-          panel.close()
-          scrolledAway()
-        })
-      })
-    })
+    midway.restart()
+    when(() => askedAt > 0 && !midway.running, () => {
+      // Qt's coarse timers may fire 5% early; one started again 1.2 s in
+      // would end at 3.2 s.
+      const after = askedAt - failedAt
+      check(after >= 1900 && after < 2900, "the passphrase asked again two seconds after, the rows made anew meanwhile (" + after + " ms)")
+      shows(() => keys(secret()), () => {
+        panel.close()
+        scrolledAway()
+      }, "the passphrase has the keys")
+    }, "the passphrase asked again")
   }
 
   // A join whose row is scrolled out of the list, so that it is no longer
@@ -341,17 +377,15 @@ ShellRoot {
     far.signalStrength = 0.2
     panel.open()
     panel.syncRows()
-    after(100, () => {
+    shows(() => list() !== null && list().count === 40, () => {
       list().positionViewAtEnd()
       panel.joinOrLeave(rowOf("far"))
-      after(100, () => {
-        check(secret() !== null && secret().activeFocus, "far, last in the list: its prompt")
+      shows(() => keys(secret()), () => {
         typeKeys("hunter22")
         press(Qt.Key_Return)
         same([far.psks, panel.busy], [1, true], "Enter joins")
         list().positionViewAtBeginning()
-        after(100, () => {
-          check(find(surface(), item => item.ssid === "far" && item.row !== undefined) === null, "scrolled to the top: far's row is no longer made")
+        shows(() => find(surface(), item => item.ssid === "far" && item.row !== undefined) === null, () => {
           far.connectionFailed(ConnectionFailReason.WifiAuthTimeout)
           same([panel.busy, panel.failure && panel.failure.why], [false, "Wrong password"], "its failure still heard: said")
           far.connected = true
@@ -360,8 +394,8 @@ ShellRoot {
           far.connected = false
           panel.close()
           finish()
-        })
-      })
-    })
+        }, "scrolled to the top: far's row is no longer made")
+      }, "far, last in the list: its prompt")
+    }, "opened again, the rows laid out")
   }
 }
