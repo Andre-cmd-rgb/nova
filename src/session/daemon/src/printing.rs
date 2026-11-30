@@ -1073,8 +1073,11 @@ mod tests {
     }
 
     /// What `nova-printers watch` says from now on.
+    /// What the next looks find. Whole, as the real watch answers: written
+    /// in place, a look that came between the emptying and the writing found
+    /// no job, and the watch stopped.
     fn watch_says(dir: &Path, text: &str) {
-        std::fs::write(dir.join("watch"), text).unwrap();
+        crate::common::write_atomically(&dir.join("watch"), text).unwrap();
     }
 
     fn watch_calls(dir: &Path) -> usize {
