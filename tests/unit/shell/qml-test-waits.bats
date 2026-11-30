@@ -11,9 +11,13 @@
 # (its process ended, its state set), as tests/qml/store-closed-test.qml
 # does.
 #
-# The Timers listed here are the fixed waits not converted yet, one line a
-# Timer (fixed-waits.awk): each one converted leaves the list, and a new one
-# fails this test.
+# The Timers listed here are the fixed waits kept, one line a Timer
+# (fixed-waits.awk), each about time: its length, or when it comes in
+# another wait, is the behaviour under test, and why is said beside it. A
+# new one fails this test. A time that is the behaviour is otherwise
+# measured, not slept through: the moment a thing came, from Date.now() as
+# it came, checked against its bounds (lock-view's 1.5 s, polkit-card's
+# 300 ms).
 #
 # What a test reads when it looks is the file as it is then: a FileView it
 # reads again at each look (reload(), then text()) says blockAllReads.
@@ -31,8 +35,6 @@ waits=(
   # The rows made anew 1.2 s into a failure's two seconds: when, in them, is
   # the case under test (a timer of the row's would start again then).
   "network-prompt-test.qml 1200"
-  # A Timer each test aims at its own waits, a later(ms, next) or wait(ms).
-  "settings-state-test.qml -"
 )
 
 @test "a QML test waits for what it checks: no fixed wait but the ones listed" {

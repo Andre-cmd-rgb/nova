@@ -61,19 +61,6 @@ ShellRoot {
     }
   }
 
-  // The next turn after <ms>.
-  function later(ms, next) {
-    laterTimer.next = next
-    laterTimer.interval = ms
-    laterTimer.restart()
-  }
-
-  Timer {
-    id: laterTimer
-    property var next: null
-    onTriggered: next()
-  }
-
   FileView {
     id: stateFile
     path: test.home + "/settings-state.json"
@@ -126,12 +113,12 @@ ShellRoot {
 
   function kept() {
     same(state.info.bar.transparent, true, "a change that took is shown as read")
-    // A read begun while a change's command still runs comes back without it.
+    // A read begun while a change's command still runs comes back without it:
+    // the command starts as the change is asked.
     state.run(["sh", "-c", "sleep 0.8"], { "bar.centerAnchor": "nova.weather" })
-    later(100, () => {
-      state.load()
-      when(() => !state.stateProc.running && state.actionProc.running, readMidway, "a read during the change comes back")
-    })
+    same(state.actionProc.running, true, "the change's command runs")
+    state.load()
+    when(() => !state.stateProc.running && state.actionProc.running, readMidway, "a read during the change comes back")
   }
 
   function readMidway() {
