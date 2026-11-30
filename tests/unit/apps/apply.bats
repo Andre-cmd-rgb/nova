@@ -159,7 +159,7 @@ teardown() { teardown_scratch; }
   chmod +x "$SCRATCH/update-apply"
   NOVA_UPDATE_APPLY=$SCRATCH/update-apply run "$APPLY" built /var/cache/nova/google-chrome.pkg.tar.zst
   [ "$status" -eq 0 ]
-  [ "$(cat "$CALLS")" = "apply --packages-only --package /var/cache/nova/google-chrome.pkg.tar.zst" ]
+  [ "$(grep -v '^pacman' "$CALLS")" = "apply --packages-only --package /var/cache/nova/google-chrome.pkg.tar.zst" ]
   # After an update that stopped halfway: refused here, with this one's
   # status, as an install is.
   : >"$CALLS"
@@ -168,6 +168,25 @@ teardown() { teardown_scratch; }
   [ "$status" -eq 3 ]
   [[ $output == *"the last update did not finish"* ]]
   [ ! -s "$CALLS" ]
+  # Packages behind their lists: refused here too, in the App Center's words.
+  rm "$NOVA_ROOT/etc/pacman.d/nova-mirrorlist.nova-prev"
+  printf 'glibc 2.41-1 -> 2.42-1\n' >"$SCRATCH/behind"
+  : >"$CALLS"
+  NOVA_UPDATE_APPLY=$SCRATCH/update-apply run "$APPLY" built /var/cache/nova/google-chrome.pkg.tar.zst
+  [ "$status" -eq 3 ]
+  [[ $output == *"this computer's packages are older than its package lists (glibc): update Nova first, in Settings, Updates"* ]]
+  fails grep -q '^apply' "$CALLS"
+}
+
+# A release's stick tested before its [nova] repository is published: that
+# list cannot be read (404), the others are, and an app comes from them.
+@test "install: a list that cannot be read leaves the others, and the app goes in from them" {
+  printf '#!/bin/bash\nprintf "%%s\\n" core extra nova\n' >"$SCRATCH/bin/pacman-conf"
+  sed -i '2a [[ $1 != -Sy ]] || { echo "error: failed retrieving file '"'"'nova.db'"'"' : The requested URL returned error: 404" >\&2; exit 1; }' "$SCRATCH/bin/pacman"
+  run "$APPLY" install gimp
+  [ "$status" -eq 0 ]
+  [[ $output == *"could not read every package list"* ]]
+  grep -qx 'pacman -S --needed --noconfirm -- gimp' "$CALLS"
 }
 
 @test "arguments that are not a package's name" {

@@ -103,10 +103,38 @@ unfinished() {
   return 1
 }
 
+# The package lists a system installed from a stick has none of. The pins
+# make them the release's snapshot, the one the packages are from. One whose
+# list cannot be read leaves the others read: a release's [nova], which its
+# stick, tested before it is published, installs without (installer/
+# install-packages.bash); an app comes from the rest, and pacman says what
+# is missing.
+read_missing_lists() {
+  local repo
+  for repo in $(pacman-conf --repo-list 2>/dev/null); do
+    if [[ ! -e $SYNC_DIR/$repo.db ]]; then
+      say "Reading the package lists"
+      pacman -Sy --noconfirm ||
+        echo "nova-apps-apply: could not read every package list (what pacman said is why); going on with those there are" >&2
+      return 0
+    fi
+  done
+}
+
+# The packages behind their lists, those IgnorePkg holds back aside, on one
+# line: an update not finished, after which an install would be a partial
+# upgrade. nova-update-apply keeps a copy of this check (apply.bats runs both).
+packages_behind() {
+  LC_ALL=C pacman -Qu 2>/dev/null | grep -v '\[ignored\]$' | awk '{ print $1 }' | paste -sd' ' || true
+}
+
 if [[ $action == built ]]; then
   # Refused with this one's status and words, as an install is: then the
-  # same check again, and the rest, in nova-update-apply.
+  # same checks again, and the rest, in nova-update-apply.
   ! unfinished || die "the last update did not finish: Settings, Updates finishes it, and then the app can be installed" 3
+  read_missing_lists
+  behind=$(packages_behind)
+  [[ -z $behind ]] || die "this computer's packages are older than its package lists ($behind): update Nova first, in Settings, Updates" 3
   # Under the lock nova-update-apply takes too: it is let go first.
   exec {lock}>&-
   exec "$UPDATE_APPLY" --packages-only --package "$target"
@@ -122,18 +150,6 @@ an_app() { # package
   return 1
 }
 
-# The package lists a system installed from a stick has none of. The pins
-# make them the release's snapshot, the one the packages are from.
-read_missing_lists() {
-  local repo
-  for repo in $(pacman-conf --repo-list 2>/dev/null); do
-    if [[ ! -e $SYNC_DIR/$repo.db ]]; then
-      say "Reading the package lists"
-      pacman -Sy --noconfirm
-      return
-    fi
-  done
-}
 
 # This computer's graphics drivers, as nova-hw-packages finds them: as root
 # with nothing of the caller's environment.
@@ -318,8 +334,7 @@ install_app() {
   read_recipe
   read_missing_lists
   pacman -Si -- "$target" >/dev/null 2>&1 || die "$target is not in the release's repositories"
-  # nova-update-apply's repair keeps a copy of this check (apply.bats runs both).
-  behind=$(LC_ALL=C pacman -Qu 2>/dev/null | grep -v '\[ignored\]$' | awk '{ print $1 }' | paste -sd' ' || true)
+  behind=$(packages_behind)
   [[ -z $behind ]] || die "this computer's packages are older than its package lists ($behind): update Nova first, in Settings, Updates" 3
   local name
   local -a extras=() gone=() drivers=() new_extras=() new_drivers=()
