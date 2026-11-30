@@ -91,10 +91,13 @@ function passwordHex(password) {
 
 // The script's codes for what NetworkManager's reasons do not tell
 // (bin/join-enterprise): nmcli gave up waiting, the server could not be
-// confirmed, and its password refused.
+// confirmed, its password refused, and another join under way (a panel on
+// another screen's bar).
 var TIMED_OUT = 3
 var UNCONFIRMED = 10
 var REFUSED = 11
+var BUSY = 12
+var BUSY_TEXT = "Another network is being joined"
 
 // How long the panel waits for an enterprise join before its row says it
 // timed out, in ms, in place of Wifi.PATIENCE: past nmcli's own wait for
@@ -120,6 +123,7 @@ var UNCHECKED_AGAIN = "Not checking the server, as you chose: joined, it joins u
 function enterpriseFailure(code, reason, reasons) {
   if (code === UNCONFIRMED) return UNCONFIRMED_TEXT
   if (code === TIMED_OUT) return Wifi.TIMED_OUT.connect
+  if (code === BUSY) return BUSY_TEXT
   return Wifi.failureText(code === REFUSED ? reasons.WifiAuthTimeout : reason, true, reasons)
 }
 

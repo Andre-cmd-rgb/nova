@@ -41,9 +41,9 @@ ShellRoot {
   readonly property string uuid: "0b6d2a54-5c1e-4d7e-9a3f-2f1c8e4b7a10"
   readonly property string secret: "  pass word; $(touch pwned) "
   readonly property string cursorRead: "journalctl -q -n 1 --show-cursor -o cat"
-  readonly property string listed: "nmcli -t -f UUID,TYPE,NAME connection show"
+  readonly property string listed: "nmcli -e no -t -f UUID,TYPE,NAME connection show"
   readonly property string up: "nmcli --wait 90 connection up uuid U ifname wlp9s0"
-  readonly property string shape: "nmcli -e no -t -f connection.id,802-11-wireless.ssid,802-11-wireless-security.key-mgmt,802-1x.eap,802-1x.phase2-auth,802-1x.auth-timeout,802-1x.ca-cert,802-1x.ca-path,802-1x.system-ca-certs,802-1x.domain-suffix-match connection show uuid "
+  readonly property string shape: "nmcli -e no -t -f connection.id,802-11-wireless.ssid,802-11-wireless-security.key-mgmt,802-1x.eap,802-1x.phase2-auth,802-1x.auth-timeout,802-1x.system-ca-certs,802-1x.domain-suffix-match,802-1x.ca-cert,802-1x.ca-path,802-1x.domain-match,802-1x.altsubject-matches,802-1x.subject-match,802-1x.anonymous-identity,802-1x.phase2-ca-cert,802-1x.phase2-ca-path,802-1x.phase2-domain-suffix-match,802-1x.phase2-domain-match,802-1x.phase2-subject-match,802-1x.phase2-altsubject-matches connection show uuid "
   readonly property string earlier: "1111aaaa-0000-4000-8000-000000000001"
   readonly property string installer: "4444dddd-0000-4000-8000-000000000004"
   readonly property string linesRead: "journalctl -q -o cat --after-cursor s=stub;i=1 _SYSTEMD_UNIT=wpa_supplicant.service _UID=0"
@@ -626,6 +626,28 @@ ShellRoot {
     }), "the known network's second join ends")
   }
 
+  // Another join under way, a panel's on another screen (holding the
+  // script's lock as one does): the row says so, and nothing is asked of
+  // NetworkManager.
+  Process { id: holder; command: ["flock", test.panel.joiner, "sleep", "3"] }
+
+  function busyJoin() {
+    holder.running = true
+    after(300, () => {
+      panel.open()
+      panel.syncRows()
+      panel.joinOrLeave(rowOf("staff"))
+      start(0, "")
+      type("bob@corp.it", "secret")
+      when(() => !panel.busy, () => {
+        same(panel.failure && panel.failure.why, Model.BUSY_TEXT, "another join under way: said")
+        same(noted().filter(line => line.startsWith("nmcli") || line.startsWith("journalctl")), [], "and nothing asked of NetworkManager or the journal")
+        panel.close()
+        when(() => !holder.running, finish, "the other join ends")
+      }, "the join that found another under way ends")
+    })
+  }
+
   // A passphrase's prompt: the same while its join runs, and while its
   // failure shows.
   function psk() {
@@ -649,7 +671,7 @@ ShellRoot {
         same([networking.wifiEnabled, fakeBar.switches, house.psks], [true, 0, 1], "and keys typed on into it do nothing")
         when(() => field("Passphrase") !== null, () => {
           panel.close()
-          finish()
+          busyJoin()
         }, "after two seconds, the passphrase is asked again")
       })
     })

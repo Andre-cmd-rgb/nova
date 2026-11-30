@@ -5,17 +5,19 @@
 #   join-enterprise <ssid> <identity> <interface> check [<domain>]
 #   join-enterprise <ssid> <identity> <interface> unchecked
 #
-# The server is checked before the password goes to it, as Android has done
-# since version 11: `check` asks for a certificate that leads to one the
-# system trusts (802-1x.system-ca-certs, /etc/ssl/certs) and, given the
-# identity's realm as <domain>, one for that domain
-# (802-1x.domain-suffix-match: "uni.it" takes radius.uni.it, not
+# The server is checked before the password goes to it: `check` asks for a
+# certificate that leads to one the system trusts (802-1x.system-ca-certs,
+# /etc/ssl/certs) and, given <domain> (the identity's realm, or the
+# server's domain the user typed where the identity has none), one for that
+# domain (802-1x.domain-suffix-match: "uni.it" takes radius.uni.it, not
 # fakeuni.it). Without the check, any radio nearby with the network's name
 # gets the identity and an MSCHAPv2 exchange that is cracked offline, and
 # the saved profile goes back to it by itself. With no domain, the system's
 # trust alone is checked, which a server with a certificate for any domain
-# passes. `unchecked` is the user's choice once the check failed: the
-# profile is saved without it.
+# passes: Android, since version 11, joins no such network without a
+# domain; Nova's prompt asks for one where the identity gives none, and
+# says what is checked when it is left empty. `unchecked` is the user's
+# choice once the check failed: the profile is saved without it.
 #
 # The password comes on stdin, one line: its UTF-8 bytes in hex, "0x..."
 # (Model.passwordHex). It goes to 802-1x.password-raw through the prompt of
@@ -24,44 +26,54 @@
 # a line, and takes a value of spaces alone for none, but hex has neither.
 # It reaches no file but NetworkManager's own: the prompt keeps every line
 # it is given in $XDG_CACHE_HOME/nmcli-history, readable by all, and never
-# takes it away, so it is given a cache of its own that it cannot write in
-# (nmcli lets that go without a word), gone when this script is; no core
-# dump is kept of this script or what it starts. The prompt goes on past a
-# line it refused and ends in 0 all the same: its words say whether the
-# password was set and saved.
+# takes it away, so its cache is /dev/null, where no file can be (nmcli
+# warns that it cannot read one there, and saves nothing); nor does it read
+# the user's readline keys (~/.inputrc), and no core dump is kept of this
+# script or what it starts. The prompt goes on past a line it refused and
+# ends in 0 all the same: its words say whether the password was set and
+# saved.
+#
+# One join at a time, on the machine: a bar on each screen has a panel of
+# its own, and a second join would take the first one's profile for a
+# leftover. The lock is this file's own (flock), let go when the join and
+# what it started end, however they end; a join that finds it held ends in
+# 12, having done nothing.
 #
 # Nova's own profiles. NetworkManager keeps no note of who made a profile,
 # so Nova's are told by their shape, which its joins have given them since
 # v1.0.0-rc.15: PEAP with MSCHAPv2, an 8 s sign-in timeout, no certificate
-# of their own, and named as their network. While a join runs, its profile
-# is named "<network> (joining)", with autoconnect off, so that
-# NetworkManager starts nothing of it before the password is set and the
-# journal's cursor taken; joined, it takes the network's name and
+# or server match of their own, and named as their network. While a join
+# runs, its profile is named "<network> (joining)", with autoconnect off,
+# so that NetworkManager starts nothing of it before the password is set
+# and the journal's cursor taken; joined, it takes the network's name and
 # autoconnect. Then Nova's earlier profiles for the network are deleted, so
 # that NetworkManager does not go back to them, unchecked perhaps; never one
 # made by anything else (a VPN of the same name, a passphrase's, an eduroam
-# installer's with its school's certificate), nor a checked one after a join
-# without the check.
+# installer's with its school's certificate, one given a server match by
+# hand), nor a checked one after a join without the check. nmcli's lines
+# are read as they are (-e no): a name is all that follows a profile's
+# uuid and type, its colons too.
 #
 # Killed outright (the shell kills what it runs so when it reloads, and no
 # trap runs), the join leaves nothing that matters: nmcli's attempt dies
-# with it (a parent-death signal), and a watcher of its own, left waiting
-# for it to end, deletes the profile if it is still joining and the
-# prompt's cache. Should the watcher go too, the next join deletes every
-# profile still joining, and every cache left.
+# with it, and a watcher, a process of its own that knows nothing of the
+# password, deletes the profile if it is still joining; both are told by a
+# parent-death signal, the moment it ends. Should the watcher go too, the
+# next join deletes every profile still joining.
 #
 # Exit codes:
 #   0   joined
 #   3   nmcli gave up waiting (its own code), after 90 s (nmcli's own
 #       default), under the panel's patience for an enterprise join
 #       (Model.ENTERPRISE_PATIENCE). A join past its sign-in by then, at the
-#       link's addresses, is NetworkManager's to finish: its profile stays,
-#       as a joined one.
+#       link's addresses (the card's state, on this join's profile), is
+#       NetworkManager's to finish: its profile stays, as a joined one.
 #   10  the server could not be confirmed: wpa_supplicant refused its
 #       certificate, signed by no authority the system trusts (as a
 #       school's own often is) or for another domain. The password was not
 #       sent: PEAP checks the server before the password goes through.
 #   11  the server, past that check, refused the identity and password
+#   12  another join was under way
 #   2   asked wrongly; 1 anything else, which NetworkManager's reason tells
 #
 # NetworkManager cannot tell 10 from 11: it takes both for secrets that did
@@ -113,61 +125,76 @@ IFS= read -r secret || true
   exit 2
 }
 
+# The lock: read-only is enough for flock, and every user can read this
+# file, so a join of another account's is waited out too (NetworkManager's
+# profiles are the machine's).
+exec 9<"${BASH_SOURCE[0]}" || exit 1
+flock -n 9 || exit 12
+
 joining=' (joining)'
-runtime=${XDG_RUNTIME_DIR:-/tmp}
 
 # ---- Nova's own profiles
 
 # Into <field>, the fields of profile <uuid> that tell its shape, as they
 # are (-e no): <field>[connection.id] and so on. A setting it has none of
-# (802-1x on a passphrase's) leaves its fields out.
+# (802-1x on a passphrase's) leaves its fields out; a line that is no field
+# (a name's own line break) is passed over.
 declare -A field
 shape=(connection.id 802-11-wireless.ssid 802-11-wireless-security.key-mgmt 802-1x.eap 802-1x.phase2-auth
-  802-1x.auth-timeout 802-1x.ca-cert 802-1x.ca-path 802-1x.system-ca-certs 802-1x.domain-suffix-match)
+  802-1x.auth-timeout 802-1x.system-ca-certs 802-1x.domain-suffix-match)
+# Those none of Nova's profiles has: a certificate, or a match of the
+# server's, given by anything else.
+others=(802-1x.ca-cert 802-1x.ca-path 802-1x.domain-match 802-1x.altsubject-matches 802-1x.subject-match
+  802-1x.anonymous-identity 802-1x.phase2-ca-cert 802-1x.phase2-ca-path 802-1x.phase2-domain-suffix-match
+  802-1x.phase2-domain-match 802-1x.phase2-subject-match 802-1x.phase2-altsubject-matches)
 read_shape() { # uuid
   local line
   field=()
-  while IFS= read -r line; do field[${line%%:*}]=${line#*:}; done < <(IFS=,; nmcli -e no -t -f "${shape[*]}" connection show uuid "$1" 2>/dev/null)
+  while IFS= read -r line; do
+    [[ $line == [!:]*:* ]] || continue
+    field[${line%%:*}]=${line#*:}
+  done < <(IFS=,; nmcli -e no -t -f "${shape[*]},${others[*]}" connection show uuid "$1" 2>/dev/null)
 }
 
 # Whether the profile read is Nova's, named <name> for its network.
 novas() { # name
+  local other
   [[ ${field[connection.id]-} == "$1" && ${field[802-11-wireless-security.key-mgmt]-} == wpa-eap &&
     ${field[802-1x.eap]-} == peap && ${field[802-1x.phase2-auth]-} == mschapv2 &&
-    ${field[802-1x.auth-timeout]-} == 8 && -z ${field[802-1x.ca-cert]-} && -z ${field[802-1x.ca-path]-} ]]
+    ${field[802-1x.auth-timeout]-} == 8 ]] || return 1
+  for other in "${others[@]}"; do [[ -z ${field[$other]-} ]] || return 1; done
 }
 
-# Profile <uuid>'s name now, "" for one gone.
-name_of() { nmcli -e no -g connection.id connection show uuid "$1" 2>/dev/null; }
-
-# The Wi-Fi profiles, "<uuid>:<name>" a line, the name as -t writes it (its
-# : as \: and \ as \\).
+# The Wi-Fi profiles, "<uuid>:<name>" a line, the name as it is: a uuid and
+# a type have no colon, so the name is all that follows the second.
 wifi() {
-  local uuid type name
-  while IFS=: read -r uuid type name; do
-    [[ $type != 802-11-wireless ]] || printf '%s:%s\n' "$uuid" "$name"
-  done < <(nmcli -t -f UUID,TYPE,NAME connection show 2>/dev/null)
+  local line uuid type
+  while IFS= read -r line; do
+    uuid=${line%%:*} line=${line#*:}
+    type=${line%%:*}
+    [[ $type != 802-11-wireless ]] || printf '%s:%s\n' "$uuid" "${line#*:}"
+  done < <(nmcli -e no -t -f UUID,TYPE,NAME connection show 2>/dev/null)
 }
 
 # The leftovers of joins killed with their watchers: Nova's profiles still
-# joining, and caches.
+# joining. With the lock held, none is another join's.
 reap() {
-  local uuid name
-  while IFS=: read -r uuid name; do
-    [[ $name == *"$joining" ]] || continue
+  local line uuid
+  while IFS= read -r line; do
+    uuid=${line%%:*}
+    [[ ${line#*:} == *"$joining" ]] || continue
     read_shape "$uuid"
     if novas "${field[802-11-wireless.ssid]-}$joining"; then nmcli connection delete uuid "$uuid" >/dev/null 2>&1; fi
   done < <(wifi)
-  rmdir "$runtime"/join-enterprise.* 2>/dev/null
 }
 
 # Nova's earlier profiles for this network, once it has joined: one that
 # checks the server stays when this join did not.
 replace() {
-  local uuid name named=${ssid//\\/\\\\}
-  named=${named//:/\\:}
-  while IFS=: read -r uuid name; do
-    [[ $uuid != "$u" && $name == "$named" ]] || continue
+  local line uuid
+  while IFS= read -r line; do
+    uuid=${line%%:*}
+    [[ $uuid != "$u" && ${line#*:} == "$ssid" ]] || continue
     read_shape "$uuid"
     [[ ${field[802-11-wireless.ssid]-} == "$ssid" ]] || continue
     novas "$ssid" || continue
@@ -177,39 +204,59 @@ replace() {
 }
 
 # Whether NetworkManager is past this join's sign-in, at the link's
-# addresses or beyond (the device's states 70 to 100), with its profile.
+# addresses or beyond (the device's states 70 to 100), on this join's
+# profile, by its uuid.
 past_sign_in() {
   local line state='' on=''
   while IFS= read -r line; do
     case $line in
       GENERAL.STATE:*) state=${line#GENERAL.STATE:} state=${state%% *} ;;
-      GENERAL.CONNECTION:*) on=${line#GENERAL.CONNECTION:} ;;
+      GENERAL.CON-UUID:*) on=${line#GENERAL.CON-UUID:} ;;
     esac
-  done < <(nmcli -e no -t -f GENERAL.STATE,GENERAL.CONNECTION device show "$iface" 2>/dev/null)
-  [[ $on == "$ssid$joining" && $state =~ ^(70|80|90|100)$ ]]
+  done < <(nmcli -e no -t -f GENERAL.STATE,GENERAL.CON-UUID device show "$iface" 2>/dev/null)
+  [[ $on == "$u" && $state =~ ^(70|80|90|100)$ ]]
+}
+
+# The watcher, run as a process of its own, which holds nothing of the
+# script's (no memory, and no file it had open, so that nothing waits on
+# it): <parent>'s end, any way, comes as a parent-death signal (HUP), with
+# no waiting in turns; then it deletes profile <uuid> if it is still named
+# <name>. The parent's own end sends it off first (USR1), with nothing to
+# do. It lets TERM go by: the parent, told too, deletes the profile itself,
+# or keeps it once joined, and a watcher acting then would take a profile
+# being named as its network. Its nap (a sleep to wait on, as bash has no
+# other wait that a signal ends) is the watcher's alone, and goes with it.
+# shellcheck disable=SC2329 # run through declare -f, below
+watching() { # parent uuid name
+  local fd
+  for fd in /proc/self/fd/*; do
+    fd=${fd##*/}
+    ((fd <= 2)) || exec {fd}>&-
+  done
+  gone=0 nap=''
+  trap 'exit 0' USR1
+  trap 'gone=1' HUP
+  trap '[[ -z $nap ]] || kill "$nap" 2>/dev/null' EXIT
+  # Its parent gone before the signal was set: it is not coming.
+  [[ $PPID == "$1" ]] || gone=1
+  while ((!gone)); do
+    trap - TERM
+    sleep 86400 &
+    nap=$!
+    trap '' TERM
+    wait "$nap"
+  done
+  [[ $(nmcli -e no -g connection.id connection show uuid "$2" 2>/dev/null) != "$3" ]] || nmcli connection delete uuid "$2" >/dev/null 2>&1
 }
 
 # ---- The join
 
 u=$(uuidgen) || exit 1
 reap
-cache=$(mktemp -d "$runtime/join-enterprise.XXXXXXXX") || exit 1
 watcher=''
-trap '[[ -z $watcher ]] || kill -USR1 "$watcher" 2>/dev/null; rmdir "$cache" 2>/dev/null' EXIT
-chmod 500 "$cache" || exit 1
-
-# The watcher, which outlives this script killed outright. The script's
-# own end, any other way, sends it off (USR1) with nothing to do; TERM (the
-# session ending) hurries it on.
-watch() {
-  local done=0
-  trap 'exit 0' USR1
-  trap done=1 TERM
-  while ((!done)) && kill -0 $$ 2>/dev/null; do sleep 0.2; done
-  [[ $(name_of "$u") != "$ssid$joining" ]] || nmcli connection delete uuid "$u" >/dev/null 2>&1
-  rmdir "$cache" 2>/dev/null
-}
-watch </dev/null >/dev/null 2>&1 &
+trap '[[ -z $watcher ]] || kill -USR1 "$watcher" 2>/dev/null' EXIT
+setpriv --pdeathsig HUP -- bash -c "$(declare -f watching)"'; watching "$@"' watching "$$" "$u" "$ssid$joining" \
+  </dev/null >/dev/null 2>&1 9<&- &
 watcher=$!
 
 attempt=''
@@ -228,9 +275,11 @@ nmcli connection add type wifi con-name "$ssid$joining" ssid "$ssid" connection.
 # matched as one text (a loop over its lines would put them in a file
 # beyond 64 KiB).
 edited=$(printf 'set 802-1x.password-raw %s\nsave\nquit\n' "$secret" |
-  LC_ALL=C XDG_CACHE_HOME=$cache nmcli connection edit uuid "$u" 2>&1) || stop
+  LC_ALL=C XDG_CACHE_HOME=/dev/null INPUTRC=/dev/null nmcli connection edit uuid "$u" 2>&1) || stop
+unset secret
 [[ $edited != "Error:"* && $edited != *$'\n'"Error:"* && $edited != *"nmcli> Error:"* &&
   $edited == *"($u) successfully updated."* ]] || stop
+unset edited
 
 # The journal from here on is this attempt's.
 mark=$(journalctl -q -n 1 --show-cursor -o cat 2>/dev/null)
@@ -238,8 +287,8 @@ mark=${mark##*$'\n'}
 if [[ $mark == "-- cursor: "* ]]; then mark=${mark#-- cursor: }; else mark=''; fi
 
 # In the background, so that TERM is heard while nmcli waits; dying with
-# this script, should it be killed outright.
-setpriv --pdeathsig TERM -- nmcli --wait 90 connection up uuid "$u" ifname "$iface" >/dev/null &
+# this script, should it be killed outright, and holding no lock then.
+setpriv --pdeathsig TERM -- nmcli --wait 90 connection up uuid "$u" ifname "$iface" >/dev/null 9<&- &
 attempt=$!
 wait "$attempt"
 status=$?

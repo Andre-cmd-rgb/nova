@@ -161,7 +161,7 @@ depends=(
   psmisc         # fuser, for nova-power
   socat          # Hyprland event socket
   systemd
-  util-linux     # setpriv, rfkill, logger
+  util-linux     # setpriv, flock, rfkill, logger
 )
 makedepends=(
   git            # pkgver() and the VCS source

@@ -6,19 +6,23 @@
 #
 # NetworkManager's profiles are $HOME/nmcli-profiles, one a line, split by
 # tabs: uuid, type, name, SSID, key management, EAP method, inner method,
-# sign-in timeout, CA certificate, system CAs, domain, autoconnect.
+# sign-in timeout, CA certificate, system CAs, domain, autoconnect, and
+# (optional) any other settings as <property>=<value> pairs split by ";".
 # `connection add`, `modify` and `delete` change them as nmcli would, and
 # `connection show` lists them (-t -f UUID,TYPE,NAME) or gives one's fields
 # (-t name:value lines, or -g values), leaving out those of a setting the
 # profile has none of, and escaping : and \ unless -e no; one unknown ends
-# in 10, as nmcli does. `add` and `modify` end with the code in
+# in 10, as nmcli does. $HOME/nmcli-show-extra, where there is one, is
+# added to a profile's fields (-f), as lines that are no field. `add` and `modify` end with the code in
 # $HOME/nmcli-add-exit and $HOME/nmcli-modify-exit (modify waits
 # $HOME/nmcli-modify-sleep seconds first), changing nothing unless it is 0.
 # `connection up` notes its process in $HOME/nmcli-up-pid, waits
 # $HOME/nmcli-up-sleep seconds, then ends with the code in
 # $HOME/nmcli-up-exit; `device show` prints $HOME/nmcli-device.
 #
-# `connection edit` reads its prompt as nmcli 1.58 does: each line stripped
+# `connection edit` notes the cache and readline keys it was given
+# (XDG_CACHE_HOME=..., INPUTRC=..., a line each) in $HOME/nmcli-edit-env,
+# and reads its prompt as nmcli 1.58 does: each line stripped
 # of the spaces at either end, then `set <property> <value>`, the value what
 # follows the spaces after the property, and a value left empty asked for
 # on the next line (which is then the value, stripped too). What each set
@@ -29,7 +33,8 @@
 # 0 all the same; a save it refused ($HOME/nmcli-save-refused) ends in 1.
 # And as nmcli does, at `quit` it writes every line it was given to
 # nmcli-history in $XDG_CACHE_HOME (else ~/.cache), letting it go without a
-# word where it cannot.
+# word where it cannot; a cache that is no folder (/dev/null) it warns of as
+# it starts, as nmcli does reading the history it cannot.
 line=nmcli
 for word in "$@"; do line="$line $word"; done
 printf '%s\n' "$line" >>"$HOME/stub-calls"
@@ -58,6 +63,7 @@ escaped() {
 code() { cat "$HOME/$1" 2>/dev/null || echo 0; }
 columns=(uuid type connection.id 802-11-wireless.ssid 802-11-wireless-security.key-mgmt 802-1x.eap 802-1x.phase2-auth
   802-1x.auth-timeout 802-1x.ca-cert 802-1x.system-ca-certs 802-1x.domain-suffix-match connection.autoconnect)
+others=${#columns[@]}
 # <line>'s columns into <cell>: split by tabs, an empty one kept (read
 # would run them together, a tab being blank).
 split() {
@@ -66,14 +72,19 @@ split() {
   while [[ $rest == *$'\t'* ]]; do cell+=("${rest%%$'\t'*}"); rest=${rest#*$'\t'}; done
   cell+=("$rest")
 }
-# The profile <uuid>'s line, into <p> (by column name); fails for none.
+# The profile <uuid>'s line, into <p> (by column name, and the other
+# settings by their own, all of them as written in p[_others]); fails for
+# none.
 declare -A p
 lookup() {
-  local row
+  local row pair
   while IFS= read -r row; do
     split "$row"
     [[ ${cell[0]:-} == "$1" ]] || continue
     for i in "${!columns[@]}"; do p[${columns[i]}]=${cell[i]:-}; done
+    p[_others]=${cell[others]:-}
+    IFS=';' read -r -a pairs <<<"${p[_others]}"
+    for pair in "${pairs[@]}"; do [[ $pair != *=* ]] || p[${pair%%=*}]=${pair#*=}; done
     return 0
   done <"$profiles"
   return 1
@@ -86,6 +97,7 @@ put() {
   done <"$profiles"
   if [[ ${1:-} != --delete ]]; then
     for c in "${columns[@]}"; do cell+=("${p[$c]:-}"); done
+    [[ -z ${p[_others]:-} ]] || cell+=("${p[_others]}")
     out+=$(IFS=$'\t'; printf '%s' "${cell[*]}")$'\n'
   fi
   printf '%s' "$out" >"$profiles"
@@ -104,6 +116,9 @@ case "${1:-} ${2:-}" in
     uuid=${4:-}
     history=()
     asked='' saved=0
+    printf 'XDG_CACHE_HOME=%s\nINPUTRC=%s\n' "${XDG_CACHE_HOME-unset}" "${INPUTRC-unset}" >"$HOME/nmcli-edit-env"
+    cache=${XDG_CACHE_HOME:-$HOME/.cache}
+    [[ ! -e $cache || -d $cache ]] || echo "Warning: $cache/nmcli-history parse error: Not a directory" >&2
     echo "===| nmcli interactive connection editor |==="
     while IFS= read -r raw || [[ -n $raw ]]; do
       text=$(strip "$raw")
@@ -138,7 +153,7 @@ case "${1:-} ${2:-}" in
           ;;
         quit)
           { printf '[%s]\n' "$uuid"; for i in "${!history[@]}"; do printf '%s=%s\n' "$i" "${history[i]}"; done; } \
-            >"${XDG_CACHE_HOME:-$HOME/.cache}/nmcli-history" 2>/dev/null
+            >"$cache/nmcli-history" 2>/dev/null
           ((saved)) || exit 1
           exit 0
           ;;
@@ -157,6 +172,7 @@ case "${1:-} ${2:-}" in
         value=$(escaped "${p[$f]:-}")
         if ((values)); then printf '%s\n' "$value"; else printf '%s:%s\n' "$f" "$value"; fi
       done
+      ((values)) || [[ ! -e $HOME/nmcli-show-extra ]] || cat "$HOME/nmcli-show-extra"
     else
       while IFS= read -r row; do
         split "$row"
