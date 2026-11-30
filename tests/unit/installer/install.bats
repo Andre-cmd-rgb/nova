@@ -1269,14 +1269,28 @@ STUB
   [ "${#lines[@]}" -eq 10 ]
 }
 
+# What a test's feeder of the view's news sources: shown <view> <words>
+# waits until the view has drawn <words> (its frames go to <view>), for 20 s
+# at most, after which the test fails on what is missing. A feeder that
+# slept instead took for granted a view drawn by then: one slow to start
+# (a loaded computer) read the news of both sides of the sleep at once, and
+# drew neither the first part's bar nor its count.
+view_feeder() {
+  /usr/bin/cat >"$SCRATCH/shown" <<'EOF'
+shown() { local t; for ((t = 0; t < 400; t++)); do grep -q -- "$2" "$1" && return 0; sleep 0.05; done; }
+EOF
+}
+
 @test "progress: the view shows the part running, one bar for the whole install, its clock, warnings and the log's last lines" {
   printf '%s\n' 'installing acl...' ':: nova-install step: Boot configuration: 0.0 s' 'installing mesa...' >"$SCRATCH/log"
   printf '%s\n' $'step\tPartitioning and formatting' $'step\tPackages, in all' $'part\tInstalling\t712' $'count\t312\t712\tmesa' $'warn\tThe theme did not apply.' >"$SCRATCH/events"
-  COLUMNS=100 LINES=40 timeout 5 bash -c 'source "$1"; set +e; LOG=$3
+  # The end once a frame has had the warning, the last of the news.
+  view_feeder
+  COLUMNS=100 LINES=40 timeout 30 bash -c 'source "$1"; set +e; LOG=$3
     PROGRESS_ROWS=("Preparing the disk" "Installing the packages" Finishing) PROGRESS_WEIGHTS=(0 1000 0)
     PROGRESS_PACKAGE_PARTS=(0 0 0 1000 0)
     PROGRESS_TITLE=("Nova 1.0.3 on a test computer"); UI_TRAIL="Disk Install" UI_AT=Install
-    { cat "$2"; sleep 1.2; printf "end\tok\n"; } | progress_view' _ "$REPO_ROOT/installer/nova-install" "$SCRATCH/events" "$SCRATCH/log" 2>"$SCRATCH/view" || true
+    { source "$4"; cat "$2"; shown "$5" "The theme did not apply."; printf "end\tok\n"; } | progress_view' _ "$REPO_ROOT/installer/nova-install" "$SCRATCH/events" "$SCRATCH/log" "$SCRATCH/shown" "$SCRATCH/view" 2>"$SCRATCH/view" || true
   plain() { sed $'s/\e\\[[0-9;?]*[A-Za-z]//g'; }
   plain <"$SCRATCH/view" >"$SCRATCH/plain"
   grep -q 'Nova 1.0.3 on a test computer' "$SCRATCH/plain"
@@ -1298,11 +1312,13 @@ STUB
 @test "progress: the last frame keeps the header the view had, on a screen with room for the wordmark" {
   : >"$SCRATCH/log"
   printf '%s\n' $'step\tPackages, in all' $'part\tInstalling\t10' $'count\t5\t10\tmesa' >"$SCRATCH/events"
-  COLUMNS=160 LINES=50 timeout 5 bash -c 'source "$1"; set +e; LOG=$3
+  # The end once a frame has had the count.
+  view_feeder
+  COLUMNS=160 LINES=50 timeout 30 bash -c 'source "$1"; set +e; LOG=$3
     PROGRESS_ROWS=("Installing the packages" Finishing) PROGRESS_WEIGHTS=(1000 0)
     PROGRESS_PACKAGE_PARTS=(0 0 0 1000 0)
     UI_TRAIL="Disk Install" UI_AT=Install
-    { cat "$2"; sleep 0.5; printf "end\tok\n"; } | progress_view' _ "$REPO_ROOT/installer/nova-install" "$SCRATCH/events" "$SCRATCH/log" 2>"$SCRATCH/view" || true
+    { source "$4"; cat "$2"; shown "$5" "Installing 5 of 10"; printf "end\tok\n"; } | progress_view' _ "$REPO_ROOT/installer/nova-install" "$SCRATCH/events" "$SCRATCH/log" "$SCRATCH/shown" "$SCRATCH/view" 2>"$SCRATCH/view" || true
   plain() { sed $'s/\e\\[[0-9;?]*[A-Za-z]//g'; }
   # Each frame starts at the screen's top; the first and the last have the
   # same header, the big wordmark, not the name alone over its rows.
@@ -1321,11 +1337,14 @@ STUB
   # The packages counted to 600 of 700, then a smaller count of another part
   # (the hooks: 1 of 36) weighing less: the bar stays.
   printf '%s\n' $'step\tPackages, in all' $'part\tInstalling\t700' $'count\t600\t700\tmesa' >"$SCRATCH/events"
-  COLUMNS=100 LINES=40 timeout 5 bash -c 'source "$1"; set +e; LOG=$3
+  # Each part's news once a frame has had the one before.
+  view_feeder
+  COLUMNS=100 LINES=40 timeout 30 bash -c 'source "$1"; set +e; LOG=$3
     PROGRESS_ROWS=("Installing the packages" Finishing) PROGRESS_WEIGHTS=(1000 0)
     PROGRESS_PACKAGE_PARTS=(0 0 0 1000 0)
     UI_TRAIL="Disk Install" UI_AT=Install
-    { cat "$2"; sleep 0.5; printf "%s\n" "part	Downloading	700" "count	1	700	acl"; sleep 0.5; printf "end\tfail\n"; } | progress_view' _ "$REPO_ROOT/installer/nova-install" "$SCRATCH/events" "$SCRATCH/log" 2>"$SCRATCH/view" || true
+    { source "$4"; cat "$2"; shown "$5" "Installing 600 of 700"; printf "%s\n" "part	Downloading	700" "count	1	700	acl"
+      shown "$5" "Downloading 1 of 700"; printf "end\tfail\n"; } | progress_view' _ "$REPO_ROOT/installer/nova-install" "$SCRATCH/events" "$SCRATCH/log" "$SCRATCH/shown" "$SCRATCH/view" 2>"$SCRATCH/view" || true
   plain() { sed $'s/\e\\[[0-9;?]*[A-Za-z]//g'; }
   plain <"$SCRATCH/view" >"$SCRATCH/plain"
   # Frame after frame, the bar reads the same or more, up to 85%.
