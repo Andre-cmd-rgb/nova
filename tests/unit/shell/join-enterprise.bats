@@ -210,9 +210,12 @@ nmcli connection delete uuid U" ]
   [ "$(calls | sed -n 2p)" = "$(made)" ]
 }
 
-@test "checked with no realm: the system's trust alone" {
-  joining secret eduroam ana@uni.it wlp9s0 check
-  [ "$(calls | sed -n 2p)" = "$(made 802-1x.system-ca-certs yes)" ]
+@test "checked, the server's domain is needed: the system's trust alone is no check, and nothing is done without one" {
+  run joining secret eduroam ana wlp9s0 check
+  [ "$status" -eq 2 ]
+  run joining secret eduroam ana wlp9s0 check ''
+  [ "$status" -eq 2 ]
+  [ ! -e "$HOME/stub-calls" ]
 }
 
 @test "a certificate wpa_supplicant refused for this network, on this card, in this attempt: the server could not be confirmed, and the profile is taken away" {
@@ -354,9 +357,10 @@ nmcli connection delete uuid U" ]
   [ "$(left | cut -f1 | sort | tr '\n' ' ')" = "2222bbbb-0000-4000-8000-000000000002 3333cccc-0000-4000-8000-000000000003 4444dddd-0000-4000-8000-000000000004 5555eeee-0000-4000-8000-000000000005 6666ffff-0000-4000-8000-000000000006 7777aaaa-0000-4000-8000-000000000007 8888bbbb-0000-4000-8000-000000000008 U " ]
 }
 
-@test "joined without the check, Nova's earlier checked profile stays; an unchecked one goes" {
+@test "joined without the check, Nova's earlier checked profiles stay, by the system's trust or a domain; an unchecked one goes" {
   novas 1111aaaa-0000-4000-8000-000000000001 eduroam eduroam yes
   novas 2222bbbb-0000-4000-8000-000000000002 eduroam eduroam no
+  profile 3333cccc-0000-4000-8000-000000000003 802-11-wireless eduroam eduroam wpa-eap peap mschapv2 8 '' no uni.it yes
   run joining secret eduroam ana@uni.it wlp9s0 unchecked
   [ "$status" -eq 0 ]
   [ "$(calls | grep 'connection delete')" = "nmcli connection delete uuid 2222bbbb-0000-4000-8000-000000000002" ]
@@ -565,6 +569,8 @@ nmcli connection delete uuid 5555eeee-0000-4000-8000-000000000005" ]
   run bash -c "printf '0x61\n' | '$join' eduroam ana@uni.it wlp9s0 maybe"
   [ "$status" -eq 2 ]
   run bash -c "printf '0x61\n' | '$join' eduroam ana@uni.it '' check uni.it"
+  [ "$status" -eq 2 ]
+  run bash -c "printf '0x61\n' | '$join' eduroam ana wlp9s0 check"
   [ "$status" -eq 2 ]
   [ ! -e "$HOME/stub-calls" ]
 }

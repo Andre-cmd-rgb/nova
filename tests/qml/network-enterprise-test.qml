@@ -282,11 +282,14 @@ ShellRoot {
 
   // Presses each key, and lets it go, as a hand on the keyboard would: to
   // the item with the focus in the panel's window, and on up from there
-  // for as long as none takes it.
+  // for as long as none takes it. A key with modifiers is [key, modifiers].
   function press(...keys) {
     const window = surface().contentItem
     if (input.parent !== window) input.parent = window
-    for (const key of keys) input.keyClick(key)
+    for (const key of keys) {
+      if (Array.isArray(key)) input.keyClick(key[0], key[1])
+      else input.keyClick(key)
+    }
   }
 
   // The calls the stubs noted, a line each, the uuid as U: all of them, or
@@ -362,20 +365,44 @@ ShellRoot {
     return noted().find(line => line.startsWith("nmcli connection add")) || ""
   }
 
-  // Puts <text> in a field as typing does: an edit, which leaves its tie
-  // to the prompt's own (text: ask.identity), not an assignment, which
-  // would cut it.
-  function fill(box, text) {
-    box.clear()
-    box.insert(0, text)
+  // A click on <item>, in the panel's window. Only on what has shown: the
+  // list lays out its rows a turn after one grows, as a user sees it.
+  function click(item) {
+    const window = surface().contentItem
+    if (input.parent !== window) input.parent = window
+    input.mouseClick(item)
   }
 
-  // Types into the open prompt, and presses Enter.
-  function type(identity, password) {
-    fill(field("Identity (user@domain)"), identity)
+  // All of <box> typed anew, as a user does: a click in it first, unless it
+  // has the keys already (Enter, Tab or a fresh prompt gave them).
+  function retype(box, text) {
+    if (!box.activeFocus) click(box)
+    press([Qt.Key_A, Qt.ControlModifier])
+    if (text === "") press(Qt.Key_Delete)
+    else press(...text.split(""))
+  }
+
+  // Types into the open prompt as a user does: the identity, then Enter,
+  // which goes to the server's domain where one is asked for (typed then,
+  // and Enter again), else to the password; the password, then Enter. Keys
+  // alone once in the identity.
+  function type(identity, password, domain) {
+    retype(field("Identity (user@domain)"), identity)
+    press(Qt.Key_Return)
+    const asked = field(Model.DOMAIN_PLACEHOLDER)
+    if (asked !== null && asked.activeFocus) {
+      retype(asked, domain || "")
+      press(Qt.Key_Return)
+    }
+    retype(field("Passphrase"), password)
+    press(Qt.Key_Return)
+  }
+
+  // Return in the password field, as typed there.
+  function enter() {
     const box = field("Passphrase")
-    fill(box, password)
-    box.accepted()
+    if (!box.activeFocus) click(box)
+    press(Qt.Key_Return)
   }
 
   Component.onCompleted: Qt.callLater(begin)
@@ -392,14 +419,17 @@ ShellRoot {
     // The attempt takes a second: the keys are tried while it runs.
     upSleep.setText("1\n")
     start(4, test.certError("eduroam"))
-    type(" ana@Uni.it ", test.secret)
-    same([panel.busy, !!panel.doing && panel.doing.scripted], [true, true], "Enter joins, through the script")
-    // NetworkManager's word comes before the script ends, and waits for it.
-    eduroam.connectionFailed(ConnectionFailReason.NoSecrets)
-    same(panel.busy, true, "NetworkManager's reason alone does not end an enterprise join")
-    panel.enterpriseEnded(panel.doing.run - 1, Model.UNCONFIRMED)
-    same(panel.busy, true, "nor does the end of a join begun before it")
-    after(150, connecting)
+    // Typed once the prompt shows, as a user does.
+    after(100, () => {
+      type(" ana@Uni.it ", test.secret)
+      same([panel.busy, !!panel.doing && panel.doing.scripted], [true, true], "Enter joins, through the script")
+      // NetworkManager's word comes before the script ends, and waits for it.
+      eduroam.connectionFailed(ConnectionFailReason.NoSecrets)
+      same(panel.busy, true, "NetworkManager's reason alone does not end an enterprise join")
+      panel.enterpriseEnded(panel.doing.run - 1, Model.UNCONFIRMED)
+      same(panel.busy, true, "nor does the end of a join begun before it")
+      after(150, connecting)
+    })
   }
 
   // While the join runs, the keys go to the box that says so, and do
@@ -448,7 +478,7 @@ ShellRoot {
     check(field("Passphrase") !== null && offer() === null, "it brings the fields back, as Edit does")
     same([field("Identity (user@domain)").text, field("Passphrase").text], [" ana@Uni.it ", test.secret], "with what was typed")
     start(4, test.certError("eduroam"))
-    field("Passphrase").accepted()
+    enter()
     when(() => !panel.busy, again, "the second checked join ends")
   }
 
@@ -458,7 +488,7 @@ ShellRoot {
     check(field("Passphrase") !== null && offer() === null && field("Passphrase").text === test.secret, "Edit: the fields again, with what was typed")
     check(!said(Model.UNCHECKED_AGAIN) && tick().tooltipText === "Connect", "not yet chosen: nothing says the next try is unchecked")
     start(4, test.certError("eduroam"))
-    field("Passphrase").accepted()
+    enter()
     when(() => !panel.busy, () => after(2300, stays), "the third checked join ends")
   }
 
@@ -492,7 +522,7 @@ ShellRoot {
       "below the password and the tick, within the prompt")
     same(tick().tooltipText, "Join Without Checking", "and the tick says so")
     start(4, test.refused("eduroam"))
-    field("Passphrase").accepted()
+    enter()
     when(() => !panel.busy, () => {
       same(addLine(), made("eduroam", "ana@Uni.it", ""), "a try with what was typed then is not checked")
       when(() => field("Passphrase") !== null, retyped, "the password asked again")
@@ -504,7 +534,7 @@ ShellRoot {
   // name, and an eduroam installer's with its school's certificate.
   function retyped() {
     check(said(Model.UNCHECKED_AGAIN), "still what was typed then: still said")
-    fill(field("Identity (user@domain)"), "ana@uni.it")
+    retype(field("Identity (user@domain)"), "ana@uni.it")
     check(!said(Model.UNCHECKED_AGAIN) && tick().tooltipText === "Connect", "the identity changed: the choice is gone, and so is the line that said it")
     profiles.setText([
       [test.earlier, "802-11-wireless", "eduroam", "eduroam", "wpa-eap", "peap", "mschapv2", "8", "", "no", "", "yes"],
@@ -513,7 +543,7 @@ ShellRoot {
       [test.installer, "802-11-wireless", "eduroam", "eduroam", "wpa-eap", "peap", "mschapv2", "0", "/etc/eduroam/ca.pem", "no", "uni.it", "yes"]
     ].map(row => row.join("\t")).join("\n") + "\n")
     start(0, "")
-    field("Passphrase").accepted()
+    enter()
     when(() => noted().indexOf(test.up) >= 0, () => {
       same(addLine(), made("eduroam", "ana@uni.it", "802-1x.system-ca-certs yes 802-1x.domain-suffix-match uni.it"), "the next try checks the server, against the realm typed now")
       eduroam.known = true
@@ -543,13 +573,15 @@ ShellRoot {
     check(field("Identity (user@domain)") !== null, "WPA3 Enterprise asks for an identity")
     start(4, ["wlp9s0: CTRL-EVENT-EAP-TLS-CERT-ERROR reason=1 depth=0 subject='/CN=x' err='unable to get local issuer certificate'",
       test.certError("staff", "wlp2s0"), test.certError("eduroam")].join("\n"))
-    type("bob", "wrong")
-    staff.connectionFailed(ConnectionFailReason.NoSecrets)
-    when(() => !panel.busy, anotherCard, "the join of a second network ends")
+    after(100, () => {
+      type("bob", "wrong", "corp.it")
+      staff.connectionFailed(ConnectionFailReason.NoSecrets)
+      when(() => !panel.busy, anotherCard, "the join of a second network ends")
+    })
   }
 
   function anotherCard() {
-    same(noted(), failedJoin("staff", "bob", "802-1x.system-ca-certs yes", 2), "with no realm: the system's trust alone; lines that tell nothing of this attempt read once more, a moment later")
+    same(noted(), failedJoin("staff", "bob", "802-1x.system-ca-certs yes 802-1x.domain-suffix-match corp.it", 2), "with no realm: checked against the domain typed; lines that tell nothing of this attempt read once more, a moment later")
     same(panel.failure, { ssid: "staff", why: "Passphrase required", unconfirmed: false, verb: "connect" }, "no certificate error of this attempt's: NetworkManager's reason, and no offer")
     check(offer() === null, "no offer")
     when(() => field("Passphrase") !== null, () => after(50, both), "the password asked again")
@@ -558,7 +590,7 @@ ShellRoot {
   function both() {
     check(field("Passphrase").activeFocus && !field("Identity (user@domain)").activeFocus, "asked again with the identity typed: the password has the keys")
     start(4, test.certError("staff") + "\n" + test.refused("staff"))
-    field("Passphrase").accepted()
+    enter()
     when(() => !panel.busy, () => {
       same(panel.failure, { ssid: "staff", why: "Wrong password", unconfirmed: false, verb: "connect" }, "both in one attempt: the password went to a server that passed the check, and was refused")
       check(offer() === null, "never an offer then")
@@ -587,7 +619,7 @@ ShellRoot {
   function closing() {
     upSleep.setText("1\n")
     start(4, test.certError("staff"))
-    type("bob", "wrong")
+    type("bob", "wrong", "corp.it")
     panel.close()
     staff.connectionFailed(ConnectionFailReason.NoSecrets)
     same(panel.opened, false, "the panel closes while the join runs")
@@ -631,7 +663,7 @@ ShellRoot {
     check(field("Passphrase") !== null && offer() === null && field("Passphrase").text === "secret", "a click on the row: the fields again, with what was typed")
     same([eduroam.connects, panel.busy, noted().length], [1, false, 0], "and no join of the saved profile")
     start(4, test.certError("eduroam"))
-    field("Passphrase").accepted()
+    enter()
     when(() => !panel.busy, () => after(100, () => {
       press(Qt.Key_Return)
       check(field("Passphrase") !== null && offer() === null, "Return: the fields again")
@@ -654,46 +686,100 @@ ShellRoot {
       panel.syncRows()
       panel.joinOrLeave(rowOf("staff"))
       start(0, "")
-      type("bob@corp.it", "secret")
-      when(() => !panel.busy, () => {
-        same(panel.failure && panel.failure.why, Model.BUSY_TEXT, "another join under way: said")
-        same(noted().filter(line => line.startsWith("nmcli") || line.startsWith("journalctl")), [], "and nothing asked of NetworkManager or the journal")
-        panel.close()
-        when(() => !holder.running, serverDomain, "the other join ends")
-      }, "the join that found another under way ends")
+      after(100, () => {
+        type("bob@corp.it", "secret")
+        when(() => !panel.busy, () => {
+          same(panel.failure && panel.failure.why, Model.BUSY_TEXT, "another join under way: said")
+          same(noted().filter(line => line.startsWith("nmcli") || line.startsWith("journalctl")), [], "and nothing asked of NetworkManager or the journal")
+          panel.close()
+          when(() => !holder.running, serverDomain, "the other join ends")
+        }, "the join that found another under way ends")
+      })
     })
   }
 
   // An identity with no realm: the prompt asks for the server's domain
-  // under it, once the keys leave it (Enter), and says what is checked
-  // with none; typed, it is matched as a realm is.
+  // under it, once the keys leave it (Enter or Tab), and says why; with no
+  // domain, nothing is joined, the keys go back to it, and the one way on
+  // without it is offered; typed, it is matched as a realm is.
   function serverDomain() {
     panel.open()
     panel.syncRows()
     panel.joinOrLeave(rowOf("staff"))
     after(100, () => {
       const domain = () => field(Model.DOMAIN_PLACEHOLDER)
+      const nothingJoined = () => [panel.busy, noted().filter(line => line.startsWith("nmcli") || line.startsWith("journalctl"))]
+      start(4, test.refused("staff"))
       press(..."bob".split(""))
       check(domain() === null, "while the identity is typed, no domain asked for")
+      press(Qt.Key_Tab)
+      check(domain() !== null && domain().activeFocus, "the identity has no realm: Tab goes to the server's domain")
+      check(said(Model.DOMAIN_NEEDED) && offer() === null, "which says it is needed, no offer yet")
       press(Qt.Key_Return)
-      check(domain() !== null && domain().activeFocus, "the identity has no realm: Enter goes to the server's domain")
-      check(said(Model.DOMAIN_EMPTY), "which says what is checked with none")
-      press(..."corp".split(""))
-      check(said(Model.DOMAIN_WRONG), "no domain name: said")
-      press(Qt.Key_Return)
-      check(field("Passphrase").activeFocus, "Enter: the password")
-      start(4, test.refused("staff"))
+      check(field("Passphrase").activeFocus, "Enter, the domain left empty: the password")
       press(..."pw".split(""), Qt.Key_Return)
-      same([tick().enabled, panel.busy, noted()], [false, false, []], "with no domain name, neither the tick nor Enter joins")
-      press(Qt.Key_Up)
-      check(domain().activeFocus, "Up: the domain")
-      press(...".IT.".split(""))
-      check(!said(Model.DOMAIN_WRONG) && !said(Model.DOMAIN_EMPTY) && tick().enabled, "a domain name: no line, and the tick joins")
-      press(Qt.Key_Down, Qt.Key_Return)
-      when(() => !panel.busy && noted().length > 0, () => {
-        same(addLine(), made("staff", "bob", "802-1x.system-ca-certs yes 802-1x.domain-suffix-match corp.it"), "the server checked against the domain typed, as a realm is")
-        realmAfter()
-      }, "the join with a domain typed ends")
+      after(50, () => {
+        same(nothingJoined(), [false, []], "with no domain, Enter joins nothing")
+        check(domain().activeFocus, "and the keys go to the domain")
+        check(offer() !== null && said(Model.UNCHECKED_NOTE) && button("Edit") === null, "the one way on without it offered: Join Without Checking, and what it means")
+        press(..."corp".split(""))
+        check(said(Model.DOMAIN_WRONG) && offer() !== null, "no domain name: said, and still offered")
+        click(tick())
+        after(50, () => {
+          same(nothingJoined(), [false, []], "nor does the tick join")
+          press(...".IT.".split(""))
+          check(!said(Model.DOMAIN_WRONG) && !said(Model.DOMAIN_NEEDED) && offer() === null, "a domain name: no line, no offer")
+          press(Qt.Key_Down, Qt.Key_Return)
+          when(() => !panel.busy && noted().length > 0, () => {
+            same(addLine(), made("staff", "bob", "802-1x.system-ca-certs yes 802-1x.domain-suffix-match corp.it"), "the server checked against the domain typed, as a realm is")
+            panel.close()
+            passwordFirst()
+          }, "the join with a domain typed ends")
+        })
+      })
+    })
+  }
+
+  // The password typed first, then an identity with no realm, then the
+  // tick: the domain was never asked for, and nothing is joined till it is.
+  function passwordFirst() {
+    panel.open()
+    panel.syncRows()
+    panel.joinOrLeave(rowOf("staff"))
+    after(100, () => {
+      start(4, test.refused("staff"))
+      retype(field("Passphrase"), "pw")
+      retype(field("Identity (user@domain)"), "bob")
+      click(tick())
+      after(50, () => {
+        same([panel.busy, noted().length], [false, 0], "the password first, then the identity: the tick joins nothing")
+        check(field(Model.DOMAIN_PLACEHOLDER) !== null && field(Model.DOMAIN_PLACEHOLDER).activeFocus, "the domain is asked for, with the keys")
+        panel.close()
+        realmTakenAway()
+      })
+    })
+  }
+
+  // An identity with a realm, its realm then taken away: nothing joined.
+  function realmTakenAway() {
+    panel.open()
+    panel.syncRows()
+    panel.joinOrLeave(rowOf("staff"))
+    after(100, () => {
+      start(4, test.refused("staff"))
+      retype(field("Identity (user@domain)"), "bob@uni.it")
+      retype(field("Passphrase"), "pw")
+      retype(field("Identity (user@domain)"), "bob")
+      click(tick())
+      after(50, () => {
+        same([panel.busy, noted().length], [false, 0], "bob@uni.it made bob: the tick joins nothing")
+        check(field(Model.DOMAIN_PLACEHOLDER) !== null && field(Model.DOMAIN_PLACEHOLDER).activeFocus, "the domain is asked for, with the keys")
+        click(offer())
+        when(() => !panel.busy && noted().length > 0, () => {
+          same(addLine(), made("staff", "bob", ""), "Join Without Checking: joined so, by the user's choice")
+          realmAfter()
+        }, "the join without the check ends")
+      })
     })
   }
 
@@ -701,10 +787,10 @@ ShellRoot {
   // realm is what is checked.
   function realmAfter() {
     when(() => field("Identity (user@domain)") !== null, () => {
-      fill(field("Identity (user@domain)"), "bob@lab.corp.it")
+      retype(field("Identity (user@domain)"), "bob@lab.corp.it")
       check(field(Model.DOMAIN_PLACEHOLDER) === null, "an identity with a realm: no domain asked for")
       start(4, test.refused("staff"))
-      field("Passphrase").accepted()
+      enter()
       when(() => !panel.busy, () => {
         same(addLine(), made("staff", "bob@lab.corp.it", "802-1x.system-ca-certs yes 802-1x.domain-suffix-match lab.corp.it"), "the realm checked, not the domain typed before")
         panel.close()
@@ -775,24 +861,26 @@ ShellRoot {
     panel.syncRows()
     panel.joinOrLeave(rowOf("home"))
     check(field("Passphrase") !== null && field("Identity (user@domain)") === null, "a passphrase's network asks for a passphrase alone")
-    fill(field("Passphrase"), "hunter22")
-    field("Passphrase").accepted()
-    same([house.psks, panel.busy, patience()], [1, true, Wifi.PATIENCE], "Enter joins with it, waiting as long as for any other action")
     after(100, () => {
-      check(news("Connecting...") !== null && news("Connecting...").activeFocus, "joining: the box that says so has the keys")
-      wifiSwitch().hovered(true)
-      press(Qt.Key_W, Qt.Key_Return, Qt.Key_Space, Qt.Key_Tab)
-      same([networking.wifiEnabled, panel.busy, fakeBar.switches], [true, true, 0], "w, Return and Space with the switch under the pointer, and Tab, do nothing")
-      house.connectionFailed(ConnectionFailReason.WifiAuthTimeout)
-      same(panel.failure && panel.failure.why, "Wrong password", "a wrong passphrase: said")
+      retype(field("Passphrase"), "hunter22")
+      press(Qt.Key_Return)
+      same([house.psks, panel.busy, patience()], [1, true, Wifi.PATIENCE], "Enter joins with it, waiting as long as for any other action")
       after(100, () => {
-        check(news("Wrong password") !== null && news("Wrong password").activeFocus, "the box that says so has the keys")
-        press(Qt.Key_W, Qt.Key_Space, Qt.Key_Tab)
-        same([networking.wifiEnabled, fakeBar.switches, house.psks], [true, 0, 1], "and keys typed on into it do nothing")
-        when(() => field("Passphrase") !== null, () => {
-          panel.close()
-          busyJoin()
-        }, "after two seconds, the passphrase is asked again")
+        check(news("Connecting...") !== null && news("Connecting...").activeFocus, "joining: the box that says so has the keys")
+        wifiSwitch().hovered(true)
+        press(Qt.Key_W, Qt.Key_Return, Qt.Key_Space, Qt.Key_Tab)
+        same([networking.wifiEnabled, panel.busy, fakeBar.switches], [true, true, 0], "w, Return and Space with the switch under the pointer, and Tab, do nothing")
+        house.connectionFailed(ConnectionFailReason.WifiAuthTimeout)
+        same(panel.failure && panel.failure.why, "Wrong password", "a wrong passphrase: said")
+        after(100, () => {
+          check(news("Wrong password") !== null && news("Wrong password").activeFocus, "the box that says so has the keys")
+          press(Qt.Key_W, Qt.Key_Space, Qt.Key_Tab)
+          same([networking.wifiEnabled, fakeBar.switches, house.psks], [true, 0, 1], "and keys typed on into it do nothing")
+          when(() => field("Passphrase") !== null, () => {
+            panel.close()
+            busyJoin()
+          }, "after two seconds, the passphrase is asked again")
+        })
       })
     })
   }

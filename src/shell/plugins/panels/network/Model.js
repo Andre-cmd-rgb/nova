@@ -73,33 +73,34 @@ function realm(identity) {
 }
 
 // Where an identity gives no realm, the prompt asks for the server's
-// domain under it, which may be left empty: then the system's trust alone
-// is checked, which a server with a certificate for any domain passes.
+// domain under it.
 function asksDomain(identity) {
   return String(identity || "").trim() !== "" && realm(identity) === ""
 }
 
-// Whether the server's domain as typed can be checked against: a domain
-// name, or nothing; never asked for, as the identity's realm is checked.
-function domainTyped(identity, domain) {
-  const typed = String(domain || "").trim()
-  return !asksDomain(identity) || typed === "" || domainName(typed) !== ""
+// The domain the server's certificate is checked against: the identity's
+// realm, else the server's domain typed where it has none; "" for neither.
+// A check needs one: the system's trust alone is passed by a server with a
+// certificate for any domain, which anyone can have (bin/join-enterprise
+// takes no check without one). With none, the one way on is joining
+// without the check, as the user chooses.
+function serverDomain(identity, domain) {
+  return realm(String(identity || "").trim()) || domainName(String(domain || "").trim())
 }
 
 // What the server's domain says: its field's placeholder, and its line
-// left empty, or with what is no domain.
-var DOMAIN_PLACEHOLDER = "Server domain (optional)"
-var DOMAIN_EMPTY = "Left empty, only the certificate's authority is checked."
-var DOMAIN_WRONG = "Not a domain name: type one such as uni.it, or leave it empty."
+// while it is empty, or what is typed is no domain.
+var DOMAIN_PLACEHOLDER = "Server domain, such as uni.it"
+var DOMAIN_NEEDED = "Needed to check the network is the real one. Your school or office gives it."
+var DOMAIN_WRONG = "Not a domain name: type one such as uni.it."
 
 // The script's arguments: the network, the identity (spaces at either end
-// are no part of one), the Wi-Fi card, and the server checked against the
-// identity's realm, else the server's domain typed where it has none
-// (domain-suffix-match both), or, once the user chose so, not checked.
+// are no part of one), the Wi-Fi card, and the server checked against its
+// domain (serverDomain, domain-suffix-match), or, once the user chose so,
+// not checked.
 function joinArgs(ssid, identity, device, checked, domain) {
   const who = String(identity || "").trim()
-  const server = realm(who) || domainName(String(domain || "").trim())
-  return [ssid, who, device].concat(checked ? ["check", server] : ["unchecked"])
+  return [ssid, who, device].concat(checked ? ["check", serverDomain(who, domain)] : ["unchecked"])
 }
 
 // The password as the script takes it on stdin: its UTF-8 bytes in hex,

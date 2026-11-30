@@ -219,11 +219,20 @@ Ui.Panel {
 
   // Enter or the tick in a row's prompt: the passphrase, and for WPA
   // Enterprise the identity with it, the server checked unless the user
-  // chose otherwise in this prompt (joinUnchecked), against the domain
-  // typed where the identity gives none (Model.asksDomain). One enterprise
-  // join runs at a time, on the Wi-Fi card the panel shows.
+  // chose otherwise in this prompt (joinUnchecked), against its domain
+  // (Model.serverDomain). With no domain to check it against, nothing is
+  // joined: the prompt asks for it, the keys go there, and the one way on
+  // without it, joining without the check, is offered. One enterprise join
+  // runs at a time, on the Wi-Fi card the panel shows.
   function send(ssid, eap) {
     if (busy || ask.passphrase.length === 0) return
+    if (eap && ask.identity.trim() !== "" && !ask.unchecked && Model.serverDomain(ask.identity, ask.domain) === "") {
+      ask.domainAsked = true
+      ask.domainMissed = true
+      ask.at = "domain"
+      ask.caret = -1
+      return
+    }
     var secret = ask.passphrase
     // Asked again after a failure, the keys go where focusFields puts them.
     ask.at = ""
@@ -232,8 +241,7 @@ Ui.Panel {
       act("connect", ssid, function(n) { n.connectWithPsk(secret) })
       return
     }
-    if (ask.identity.trim() === "" || !Model.domainTyped(ask.identity, ask.domain)) return
-    if (enterprise.running || !wireless || !wireless.name) return
+    if (ask.identity.trim() === "" || enterprise.running || !wireless || !wireless.name) return
     var args = Model.joinArgs(ssid, ask.identity, wireless.name, !ask.unchecked, ask.domain)
     act("connect", ssid, function() {
       enterprise.run = network.doing.run
@@ -285,9 +293,11 @@ Ui.Panel {
     property string identity: ""
     // The server's domain, asked for once the identity was typed without
     // one (domainAsked, from when the keys left it: not while it is being
-    // typed, its @ still to come).
+    // typed, its @ still to come); domainMissed once a join was tried
+    // without it.
     property string domain: ""
     property bool domainAsked: false
+    property bool domainMissed: false
     property bool unchecked: false
     // Where the keys are in it, a field ("identity", "domain" or "secret")
     // and the place in it, so that its row made anew (a scan) puts them
@@ -321,6 +331,7 @@ Ui.Panel {
       identity = ""
       domain = ""
       domainAsked = false
+      domainMissed = false
       unchecked = false
       at = ""
       caret = -1
@@ -505,8 +516,11 @@ Ui.Panel {
 
   // The asking row's failure offers to join without the check: the server
   // could not be confirmed, and the prompt still has what was typed.
-  readonly property bool offering: !!failure && ask.ssid !== "" && failure.ssid === ask.ssid && !!failure.unconfirmed
-    && ask.passphrase.length > 0 && ask.identity.trim().length > 0
+  // So it is once a join was tried with no domain to check the server
+  // against: under the fields then, which ask for it.
+  readonly property bool domainMissing: ask.domainMissed && !ask.unchecked && Model.serverDomain(ask.identity, ask.domain) === ""
+  readonly property bool offering: ask.ssid !== "" && ask.passphrase.length > 0 && ask.identity.trim().length > 0
+    && (!!failure && failure.ssid === ask.ssid && !!failure.unconfirmed || !failure && domainMissing)
 
   // A failure shows in the prompt for two seconds, then it asks again; the
   // offer stays until it is taken or put away. The panel's, not a row's: a
@@ -758,6 +772,9 @@ Ui.Panel {
     Keys.onEscapePressed: ask.drop()
     Keys.onUpPressed: stepped(-1)
     Keys.onDownPressed: stepped(1)
+    // Tab too: through the fields shown, the domain as soon as it is asked.
+    Keys.onTabPressed: stepped(1)
+    Keys.onBacktabPressed: stepped(-1)
     onActiveFocusChanged: if (activeFocus && ask.ssid !== "") {
       ask.at = place
       ask.caret = cursorPosition
@@ -811,8 +828,11 @@ Ui.Panel {
       if (row) network.settle(ssid)
     }
 
+    // Refused for want of the server's domain, the keys go to it.
     function submit() {
-      if (row) network.send(ssid, eap)
+      if (!row) return
+      network.send(ssid, eap)
+      if (ask.at === "domain" && !network.busy) Qt.callLater(focusFields)
     }
 
     // The field to type in once the fields show: where the keys were, at
@@ -837,9 +857,9 @@ Ui.Panel {
       return secretField
     }
 
-    // Up or Down in a field, or Enter: the one above or below, none past
-    // either end. The identity left without a realm, the domain is asked
-    // for, next.
+    // Up or Down in a field, Tab or Backtab, or Enter: the one above or
+    // below, none past either end. The identity left without a realm, the
+    // domain is asked for, next.
     function stepField(place, dy) {
       if (place === "identity" && dy > 0) ask.askDomain()
       var order = !eap ? ["secret"] : domainField.visible ? ["identity", "domain", "secret"] : ["identity", "secret"]
@@ -1044,8 +1064,8 @@ Ui.Panel {
       }
 
       // Under an identity with no realm ("ana", "UNI\ana"), the server's
-      // domain, which may be left empty, and a line on what is checked then,
-      // or on what is no domain.
+      // domain, which the check needs, and a line on why while it is
+      // empty, or on what is no domain.
       Field {
         id: domainField
         anchors { left: parent.left; right: join.left; top: parent.top; topMargin: form.identityHeight; rightMargin: Style.space(6) }
@@ -1061,10 +1081,10 @@ Ui.Panel {
 
       Words {
         id: domainLine
-        readonly property bool wrong: !Model.domainTyped(ask.identity, ask.domain)
+        readonly property bool wrong: ask.domain.trim() !== "" && Model.serverDomain(ask.identity, ask.domain) === ""
         anchors { left: domainField.left; right: domainField.right; top: domainField.bottom; topMargin: Style.space(2) }
-        visible: domainField.visible && (wrong || ask.domain.trim() === "")
-        text: wrong ? Model.DOMAIN_WRONG : Model.DOMAIN_EMPTY
+        visible: domainField.visible && Model.serverDomain(ask.identity, ask.domain) === ""
+        text: wrong ? Model.DOMAIN_WRONG : Model.DOMAIN_NEEDED
         color: wrong ? network.urgent : network.dim
         font.pixelSize: Style.font.caption
         wrapMode: Text.WordWrap
@@ -1130,14 +1150,20 @@ Ui.Panel {
         }
       }
 
-      // The server could not be confirmed: what joining without the check
-      // means, and the two ways on, Edit (back to what was typed) and one
-      // more try without the check. Neither takes the focus, so no key
-      // takes the offer, not even a Return meant for the row: only the
-      // pointer does.
+      // The server could not be confirmed, or no domain was given to
+      // check it against: what joining without the check means, and the
+      // ways on, Edit (back to what was typed, once it failed) and one more
+      // try without the check. Neither takes the focus, so no key takes the
+      // offer, not even a Return meant for the row: only the pointer does.
+      // Under the news once it failed, else under the fields.
       Words {
         id: note
-        anchors { left: parent.left; right: parent.right; top: news.bottom; topMargin: Style.space(6) }
+        anchors {
+          left: parent.left
+          right: parent.right
+          top: parent.top
+          topMargin: (news.visible ? news.anchors.topMargin + news.height : form.fieldsHeight) + Style.space(6)
+        }
         visible: item.offering
         text: Model.UNCHECKED_NOTE
         color: network.dim
@@ -1152,6 +1178,7 @@ Ui.Panel {
         spacing: Style.space(6)
 
         Button {
+          visible: item.failed
           text: "Edit"
           bordered: true
           foreground: network.ink
@@ -1188,8 +1215,7 @@ Ui.Panel {
         id: join
         anchors { right: parent.right; verticalCenter: parent.top; verticalCenterOffset: form.fieldsHeight / 2 }
         visible: !item.acting && !item.failed
-        enabled: !!item.row && secretField.text.length > 0
-          && (!item.eap || identityField.text.trim().length > 0 && Model.domainTyped(ask.identity, ask.domain))
+        enabled: !!item.row && secretField.text.length > 0 && (!item.eap || identityField.text.trim().length > 0)
         iconText: "󰄬"
         tooltipText: ask.unchecked ? "Join Without Checking" : "Connect"
         foreground: network.ink

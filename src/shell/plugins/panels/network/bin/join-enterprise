@@ -2,22 +2,21 @@
 # Joins a WPA Enterprise network (PEAP with MSCHAPv2) for the bar's network
 # panel (Panel.qml), and says in its exit code how it went:
 #
-#   join-enterprise <ssid> <identity> <interface> check [<domain>]
+#   join-enterprise <ssid> <identity> <interface> check <domain>
 #   join-enterprise <ssid> <identity> <interface> unchecked
 #
 # The server is checked before the password goes to it: `check` asks for a
 # certificate that leads to one the system trusts (802-1x.system-ca-certs,
-# /etc/ssl/certs) and, given <domain> (the identity's realm, or the
-# server's domain the user typed where the identity has none), one for that
-# domain (802-1x.domain-suffix-match: "uni.it" takes radius.uni.it, not
-# fakeuni.it). Without the check, any radio nearby with the network's name
-# gets the identity and an MSCHAPv2 exchange that is cracked offline, and
-# the saved profile goes back to it by itself. With no domain, the system's
-# trust alone is checked, which a server with a certificate for any domain
-# passes: Android, since version 11, joins no such network without a
-# domain; Nova's prompt asks for one where the identity gives none, and
-# says what is checked when it is left empty. `unchecked` is the user's
-# choice once the check failed: the profile is saved without it.
+# /etc/ssl/certs), for <domain> (802-1x.domain-suffix-match: "uni.it" takes
+# radius.uni.it, not fakeuni.it): the identity's realm, or the server's
+# domain the user typed where the identity has none. Without the check, any
+# radio nearby with the network's name gets the identity and an MSCHAPv2
+# exchange that is cracked offline, and the saved profile goes back to it by
+# itself. The system's trust alone is no check: a server with a certificate
+# for any domain, which anyone can have, passes it. So `check` takes no
+# join without a domain, as Android, since version 11, joins none. `unchecked`
+# is the user's own choice, offered once the check failed or no domain was
+# given: the profile is saved without it.
 #
 # The password comes on stdin, one line: its UTF-8 bytes in hex, "0x..."
 # (Model.passwordHex). It goes to 802-1x.password-raw through the prompt of
@@ -52,7 +51,8 @@
 # that NetworkManager does not go back to them, unchecked perhaps; never one
 # made by anything else (a VPN of the same name, a passphrase's, an eduroam
 # installer's with its school's certificate, one given a server match by
-# hand), nor a checked one after a join without the check. The profiles are
+# hand), nor a checked one after a join without the check, nor one checked
+# against a domain after a join checked against none. The profiles are
 # listed by uuid and type alone, and each one's name and fields read by its
 # uuid, as they are (-e no): a name, the user's network's own, may have a
 # colon or a line break in it, which nmcli writes as it is.
@@ -80,8 +80,8 @@
 #       sent: PEAP checks the server before the password goes through.
 #   11  the server, past that check, refused the identity and password
 #   12  another join of the user's was under way
-#   2   asked wrongly; 1 anything else, which NetworkManager's reason tells
-#       (no runtime dir of the user's, too)
+#   2   asked wrongly (`check` with no domain, too); 1 anything else, which
+#       NetworkManager's reason tells (no runtime dir of the user's, too)
 #
 # NetworkManager cannot tell 10 from 11: it takes both for secrets that did
 # not work, asks for new ones, and with none given ends in NoSecrets.
@@ -107,7 +107,7 @@ set -u
 ulimit -c 0
 
 usage() {
-  echo "usage: join-enterprise <ssid> <identity> <interface> check [<domain>] | unchecked" >&2
+  echo "usage: join-enterprise <ssid> <identity> <interface> check <domain> | unchecked" >&2
   exit 2
 }
 
@@ -117,8 +117,8 @@ ssid=$1 identity=$2 iface=$3 mode=$4 domain=${5:-}
 checks=()
 case $mode in
   check)
-    checks=(802-1x.system-ca-certs yes)
-    [[ -z $domain ]] || checks+=(802-1x.domain-suffix-match "$domain")
+    [[ -n $domain ]] || usage
+    checks=(802-1x.system-ca-certs yes 802-1x.domain-suffix-match "$domain")
     ;;
   unchecked) ;;
   *) usage ;;
@@ -216,8 +216,10 @@ reap() {
   done < <(wifi)
 }
 
-# Nova's earlier profiles for this network, once it has joined: one that
-# checks the server stays when this join did not.
+# Nova's earlier profiles for this network, once it has joined: never one
+# that checks more than this join did. After a join without the check, one
+# that checks the server stays; after one checked against a domain, none
+# does (that domain is the one that worked).
 replace() {
   local uuid
   while IFS= read -r uuid; do
@@ -227,7 +229,8 @@ replace() {
     read_shape "$uuid"
     [[ ${field[802-11-wireless.ssid]-} == "$ssid" ]] || continue
     novas "$ssid" || continue
-    [[ $mode == check || ${field[802-1x.system-ca-certs]-} != yes && -z ${field[802-1x.domain-suffix-match]-} ]] || continue
+    [[ $mode == check && -n $domain ]] ||
+      [[ ${field[802-1x.system-ca-certs]-} != yes && -z ${field[802-1x.domain-suffix-match]-} ]] || continue
     nmcli connection delete uuid "$uuid" >/dev/null 2>&1
   done < <(wifi)
 }
