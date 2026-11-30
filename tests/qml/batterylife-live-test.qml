@@ -8,7 +8,9 @@ import "plugins/batterylife" as BatteryLife
 // Battery Life's live draw (nova battery live on): the battery's power_now,
 // read every two seconds while a bar entry holds liveDraw and the computer
 // is on battery, and nothing read and nothing shown otherwise. The battery is
-// a folder of the scratch home, in /sys/class/power_supply's place.
+// a folder of the scratch home, in /sys/class/power_supply's place. Its file
+// has no path, and its clock does not run, unless the draw is on (liveOn):
+// "nothing read" is read from that.
 ShellRoot {
   id: test
 
@@ -55,18 +57,6 @@ ShellRoot {
     }
   }
 
-  // <next> after <ms>, for what must not come.
-  function later(ms, next) {
-    pause.next = next
-    pause.interval = ms
-    pause.restart()
-  }
-  Timer {
-    id: pause
-    property var next: null
-    onTriggered: next()
-  }
-
   // The battery's reading, in µW.
   property var then: null
   function draw(microwatts, next) {
@@ -101,8 +91,8 @@ ShellRoot {
     service = made.createObject(stage, {
       helper: "batterylife", powerSupplies: test.supplies, liveBattery: "BAT0", onBattery: true
     })
-    later(2500, () => {
-      check("with nothing holding it, no reading", service.liveWatts, 0)
+    Qt.callLater(() => {
+      check("with nothing holding it, no reading", [service.liveOn, service.liveWatts], [false, 0])
       service.liveDraw.hold()
       when(() => service.liveWatts > 0, first, "held on battery, the battery's reading")
     })
@@ -117,8 +107,8 @@ ShellRoot {
     check("the next reading, a negative one as its size", service.liveWatts, 20.5)
     service.onBattery = false
     check("plugged in, none", service.liveWatts, 0)
-    draw(7000000, () => later(2500, () => {
-      check("plugged in, none read", service.liveWatts, 0)
+    draw(7000000, () => {
+      check("plugged in, none read", [service.liveOn, service.liveWatts], [false, 0])
       service.onBattery = true
       when(() => service.liveWatts > 0, () => {
         check("on battery again, read at once", service.liveWatts, 7)
@@ -126,11 +116,11 @@ ShellRoot {
         service.liveDraw.release()
         check("released, and once too often, held by none", service.liveDraw.holds, 0)
         check("and none shown", service.liveWatts, 0)
-        draw(9000000, () => later(2500, () => {
-          check("held by none, none read", service.liveWatts, 0)
+        draw(9000000, () => {
+          check("held by none, none read", [service.liveOn, service.liveWatts], [false, 0])
           finish()
-        }))
+        })
       }, "on battery again, a reading")
-    }))
+    })
   }
 }

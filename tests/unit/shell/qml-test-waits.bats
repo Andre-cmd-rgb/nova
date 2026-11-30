@@ -29,7 +29,6 @@ qml=$REPO_ROOT/tests/qml
 waits=(
   # Waits written in the Timer.
   # A Timer each test aims at its own waits, a later(ms, next) or wait(ms).
-  "batterylife-live-test.qml -"
   "batterylife-service-test.qml -"
   "calendar-unlock-test.qml -"
   "lock-hint-test.qml -"
