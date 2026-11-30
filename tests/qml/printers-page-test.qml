@@ -28,7 +28,7 @@ ShellRoot {
   FileView { id: listFile; path: test.home + "/pr-list"; printErrors: false; onSaved: test.saved() }
   FileView { id: failFile; path: test.home + "/pr-fail"; printErrors: false; onSaved: test.saved() }
   FileView { id: driversFailFile; path: test.home + "/pr-drivers-fail"; printErrors: false; onSaved: test.saved() }
-  FileView { id: ranFile; path: test.home + "/pr-ran"; blockLoading: true; printErrors: false; onSaved: test.saved() }
+  FileView { id: ranFile; path: test.home + "/pr-ran"; blockAllReads: true; printErrors: false; onSaved: test.saved() }
 
   property var then: null
   function write(file, text, next) {

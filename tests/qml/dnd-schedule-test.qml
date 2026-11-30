@@ -59,7 +59,7 @@ ShellRoot {
   FileView {
     id: file
     path: test.state
-    blockLoading: true
+    blockAllReads: true
     printErrors: false
   }
 

@@ -85,7 +85,7 @@ ShellRoot {
   FileView {
     id: ranFile
     path: test.home + "/mobile-ran"
-    blockLoading: true
+    blockAllReads: true
     printErrors: false
   }
 

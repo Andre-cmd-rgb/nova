@@ -34,7 +34,7 @@ ShellRoot {
   FileView { id: infoFile; path: test.home + "/md-info"; printErrors: false; onSaved: test.saved() }
   FileView { id: onStatus; path: test.home + "/md-on-status"; printErrors: false; onSaved: test.saved() }
   FileView { id: onError; path: test.home + "/md-on-error"; printErrors: false; onSaved: test.saved() }
-  FileView { id: ranFile; path: test.home + "/md-ran"; blockLoading: true; printErrors: false }
+  FileView { id: ranFile; path: test.home + "/md-ran"; blockAllReads: true; printErrors: false }
 
   function ran() {
     ranFile.reload()

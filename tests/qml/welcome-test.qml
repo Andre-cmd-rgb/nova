@@ -72,7 +72,7 @@ ShellRoot {
     id: calls
     path: Quickshell.env("HOME") + "/stub-calls"
     printErrors: false
-    blockLoading: true
+    blockAllReads: true
   }
 
   Settings.Welcome { id: welcome }

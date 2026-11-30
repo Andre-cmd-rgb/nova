@@ -56,7 +56,7 @@ ShellRoot {
     id: done
     path: Quickshell.env("HOME") + "/done"
     printErrors: false
-    blockLoading: true
+    blockAllReads: true
   }
 
   Component.onCompleted: Qt.callLater(run)

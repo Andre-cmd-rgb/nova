@@ -14,6 +14,13 @@
 # The Timers listed here are the fixed waits not converted yet, one line a
 # Timer (fixed-waits.awk): each one converted leaves the list, and a new one
 # fails this test.
+#
+# What a test reads when it looks is the file as it is then: a FileView it
+# reads again at each look (reload(), then text()) says blockAllReads.
+# Quickshell's blockLoading blocks only until the file has loaded once;
+# after that, reload() reads on in the background and text() answers at
+# once with the read before, so a check counted one look behind
+# (fresh-reads.awk).
 
 load ../test_helper
 
@@ -95,6 +102,48 @@ EOF
   run awk -f "$BATS_TEST_DIRNAME/fixed-waits.awk" "$SCRATCH/A.qml" "$SCRATCH/B.qml"
   local want
   want=$(printf '%s\n' 1500 300 200 - - - - | sed "s#^#$SCRATCH/A.qml #"; echo "$SCRATCH/B.qml 100")
+  teardown_scratch
+  [ "$output" = "$want" ]
+}
+
+@test "a file a QML test reads again at each look is read as it is then" {
+  run bash -c "cd '$qml' && find . -name '*.qml' -print0 | LC_ALL=C sort -z |
+    xargs -0 awk -f '$BATS_TEST_DIRNAME/fresh-reads.awk' | sed 's#^\./##'"
+  [ "$status" -eq 0 ]
+  [ "$output" = "" ]
+}
+
+@test "the fresh-read check sees a reader that answers with the read before, however it is held" {
+  setup_scratch
+  # Counted: calls (blockLoading, read again), held (by a property), multi
+  # (its own lines). Not: once (read once), fresh (blockAllReads), plain
+  # (read in the background, heard by onLoaded), gone (a comment).
+  cat >"$SCRATCH/A.qml" <<'EOF'
+Item {
+  FileView { id: calls; path: "calls"; blockLoading: true; printErrors: false }
+  FileView { id: once; blockLoading: true }
+  FileView { id: fresh; blockLoading: true; blockAllReads: true }
+  FileView { id: plain; onLoaded: seen(text()) }
+  property FileView held: FileView { blockLoading: true }
+  FileView {
+    id: multi
+    blockLoading: true
+  }
+  FileView { id: gone; blockLoading: true }
+  function look() {
+    calls.reload()
+    fresh.reload()
+    plain.reload()
+    held.reload()
+    multi . reload()
+    // gone.reload()
+    return once.text()
+  }
+}
+EOF
+  run awk -f "$BATS_TEST_DIRNAME/fresh-reads.awk" "$SCRATCH/A.qml"
+  local want
+  want=$(printf '%s\n' calls held multi | sed "s#^#$SCRATCH/A.qml #")
   teardown_scratch
   [ "$output" = "$want" ]
 }

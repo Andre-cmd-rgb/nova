@@ -40,7 +40,7 @@ ShellRoot {
     path: test.home + "/asked"
     preload: false
     printErrors: false
-    blockLoading: true
+    blockAllReads: true
   }
 
   FileView {
@@ -65,7 +65,7 @@ ShellRoot {
     path: test.home + "/held"
     preload: false
     printErrors: false
-    blockLoading: true
+    blockAllReads: true
   }
 
   function holding() {

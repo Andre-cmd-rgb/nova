@@ -91,7 +91,7 @@ ShellRoot {
   FileView {
     id: calls
     path: Quickshell.env("HOME") + "/stub-calls"
-    blockLoading: true
+    blockAllReads: true
     printErrors: false
   }
 

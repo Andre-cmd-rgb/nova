@@ -61,14 +61,14 @@ ShellRoot {
   FileView {
     id: calls
     path: test.home + "/stub-calls"
-    blockLoading: true
+    blockAllReads: true
     printErrors: false
   }
 
   FileView {
     id: turn
     path: Quickshell.env("XDG_RUNTIME_DIR") + "/nova/nightlight-turn"
-    blockLoading: true
+    blockAllReads: true
     printErrors: false
   }
 

@@ -21,7 +21,7 @@ ShellRoot {
 
   Battery.Service { id: battery }
 
-  FileView { id: callsFile; path: Quickshell.env("HOME") + "/stub-calls"; blockLoading: true; printErrors: false }
+  FileView { id: callsFile; path: Quickshell.env("HOME") + "/stub-calls"; blockAllReads: true; printErrors: false }
 
   function calls() {
     callsFile.reload()

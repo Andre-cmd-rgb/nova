@@ -101,7 +101,7 @@ ShellRoot {
   FileView {
     id: probe
     printErrors: false
-    blockLoading: true
+    blockAllReads: true
   }
   function answered(fifo) {
     const out = outs[fifo]

@@ -32,8 +32,8 @@ ShellRoot {
     Qt.quit()
   }
 
-  FileView { id: callsFile; path: Quickshell.env("HOME") + "/stub-calls"; blockLoading: true; printErrors: false }
-  FileView { id: stateFile; path: test.service ? test.service.statePath : ""; blockLoading: true; printErrors: false }
+  FileView { id: callsFile; path: Quickshell.env("HOME") + "/stub-calls"; blockAllReads: true; printErrors: false }
+  FileView { id: stateFile; path: test.service ? test.service.statePath : ""; blockAllReads: true; printErrors: false }
 
   function said() {
     callsFile.reload()

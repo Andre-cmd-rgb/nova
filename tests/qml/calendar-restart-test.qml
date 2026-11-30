@@ -45,7 +45,7 @@ ShellRoot {
       "SUMMARY:" + title, "BEGIN:VALARM", "ACTION:DISPLAY", "TRIGGER:-PT20M", "END:VALARM", "END:VEVENT"])
   }
 
-  FileView { id: callsFile; path: test.home + "/stub-calls"; blockLoading: true; printErrors: false }
+  FileView { id: callsFile; path: test.home + "/stub-calls"; blockAllReads: true; printErrors: false }
 
   function said() {
     callsFile.reload()

@@ -87,7 +87,7 @@ ShellRoot {
   FileView {
     id: askedFile
     path: test.home + "/mobile-asked"
-    blockLoading: true
+    blockAllReads: true
     printErrors: false
   }
 

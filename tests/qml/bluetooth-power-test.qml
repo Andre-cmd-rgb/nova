@@ -61,7 +61,7 @@ ShellRoot {
     id: calls
     path: test.home + "/stub-calls"
     printErrors: false
-    blockLoading: true
+    blockAllReads: true
   }
 
   FileView {

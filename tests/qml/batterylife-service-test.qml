@@ -30,7 +30,7 @@ ShellRoot {
     Qt.quit()
   }
 
-  FileView { id: callsFile; path: test.home + "/stub-calls"; blockLoading: true; printErrors: false }
+  FileView { id: callsFile; path: test.home + "/stub-calls"; blockAllReads: true; printErrors: false }
   FileView { id: configFile; path: test.config; printErrors: false; onSaved: test.saved() }
 
   // The calls of the CLI, or of <command>.

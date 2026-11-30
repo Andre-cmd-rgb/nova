@@ -21,7 +21,7 @@ ShellRoot {
 
   readonly property string file: Quickshell.env("NOVA_POWER_SOURCE")
 
-  FileView { id: callsFile; path: Quickshell.env("HOME") + "/stub-calls"; blockLoading: true; printErrors: false }
+  FileView { id: callsFile; path: Quickshell.env("HOME") + "/stub-calls"; blockAllReads: true; printErrors: false }
 
   function restores() {
     callsFile.reload()

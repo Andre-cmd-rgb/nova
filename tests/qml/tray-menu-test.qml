@@ -106,7 +106,7 @@ ShellRoot {
     id: calls
     path: test.home + "/stub-calls"
     printErrors: false
-    blockLoading: true
+    blockAllReads: true
   }
 
   // ----- the bar, the icon's place on it, and the card -----

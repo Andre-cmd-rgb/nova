@@ -26,7 +26,7 @@ ShellRoot {
   FileView { id: answerFile; path: Quickshell.env("HOME") + "/battery-empty.json"; blockWrites: true; printErrors: false }
   // Battery Life's file, where the test's state is: its home's.
   FileView { id: learnedFile; path: Quickshell.env("HOME") + "/.local/state/nova-batterylife/empty"; printErrors: false }
-  FileView { id: callsFile; path: Quickshell.env("HOME") + "/stub-calls"; blockLoading: true; printErrors: false }
+  FileView { id: callsFile; path: Quickshell.env("HOME") + "/stub-calls"; blockAllReads: true; printErrors: false }
   // While it is there, the stub of nova battery empty waits.
   FileView { id: holdFile; path: Quickshell.env("HOME") + "/battery-empty.hold"; blockWrites: true; printErrors: false }
   Process { id: remover }

@@ -82,7 +82,7 @@ ShellRoot {
   FileView {
     id: runsFile
     path: test.home + "/runs"
-    blockLoading: true
+    blockAllReads: true
     printErrors: false
   }
 
