@@ -65,20 +65,20 @@ shell() { "$REPO_ROOT/src/cli/bin/nova-shell" "$@"; }
   rm "$NOVA_PATH/shell/shell.qml"
   run shell shell ping
   [ "$status" -eq 1 ]
-  [ "$output" = "nova-shell config not found: $NOVA_PATH/shell/shell.qml" ]
+  [ "$output" = "nova-shell: the shell's config is not there: $NOVA_PATH/shell/shell.qml" ]
   [ ! -e "$CALLS" ]
 }
 
 @test "no shell reached, a shell that hangs, and one still starting" {
   QS_STATUS=1 run shell shell ping
   [ "$status" -eq 1 ]
-  [ "$output" = "nova-shell is not running" ]
+  [ "$output" = "nova-shell: the shell is not running" ]
   QS_STATUS=hang NOVA_SHELL_IPC_TIMEOUT=0.2s run shell shell ping
   [ "$status" -eq 1 ]
-  [ "$output" = "nova-shell is not responding" ]
+  [ "$output" = "nova-shell: the shell is not responding" ]
   QS_REPLY="Not ready to accept queries yet, try again" run shell shell ping
   [ "$status" -eq 1 ]
-  [ "$output" = "nova-shell is not ready" ]
+  [ "$output" = "nova-shell: the shell is not ready" ]
 }
 
 @test "a call the shell refuses comes out as qs worded it, with a 1" {
@@ -86,7 +86,7 @@ shell() { "$REPO_ROOT/src/cli/bin/nova-shell" "$@"; }
     "Too few arguments provided (2 needed)" "Too many arguments provided (1 needed)"; do
     QS_REPLY=$reply run shell nova.menu nothing
     [ "$status" -eq 1 ]
-    [ "$output" = "$reply" ]
+    [ "$output" = "nova-shell: $reply" ]
   done
   # Only as the whole answer, or its start.
   QS_REPLY="Function not found. Or so it says" run shell nova.menu nothing

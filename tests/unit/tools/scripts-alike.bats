@@ -192,7 +192,7 @@ error_prefix() { # file
   [ "$checked" -ge 200 ]
 }
 
-@test "the error check reads a helper's body, a group said to stderr, printf --, and a bare error" {
+@test "the error check reads a helper's body, a group said to stderr, printf --, a bare error and a bare helper's words" {
   setup_scratch
   mkdir -p "$SCRATCH/src"
   cat >"$SCRATCH/src/said" <<'EOF'
@@ -214,6 +214,16 @@ check() {
   echo "$1: it changed again" >&2
   return 1
 }
+gone() {
+  echo "It is gone." >&2
+  rm -f "$1"
+  exit 1
+}
+echo "No code." >&2
+exit "$code"
+err() { echo "$*" >&2; return 1; }
+err "Out of room."
+err "said: out of room"
 EOF
   cat >"$SCRATCH/src/kept" <<'EOF'
 #!/bin/bash
@@ -229,6 +239,12 @@ fi
 ui_warn "That is a big disk for a stick."
 ui_ask ui_confirm "Go back?" && return 1
 echo "Done." >&2
+echo "Starting." >&2
+[[ -x /bin/true ]] || exit 1
+if [[ -n ${4:-} ]]; then
+  echo "Note: it is late." >&2
+fi
+exit 1
 EOF
   printf '%s\n' '# shellcheck shell=bash' 'fail() { echo "${0##*/}: $*" >&2; exit 1; }' 'warn() { echo "nova apps: $*" >&2; }' >"$SCRATCH/src/common"
   REPO_ROOT=$SCRATCH run error_prefix "$SCRATCH/src/said"
@@ -238,12 +254,15 @@ EOF
   REPO_ROOT=$SCRATCH run error_prefix "$SCRATCH/src/common"
   teardown_scratch
   [ -z "$kept" ]
-  [ "$output" = '3: says "nova apps:", not ":"' ]
+  [ "$output" = '3: says "nova apps:", not "${0##*/}:"' ]
   [ "$said" = '4: says "error:", not "said:"
 8: says "warning:", not "said:"
 10: says "error:", not "said:"
 12: an error with no name before it: "Nothing to say." >&2"
-16: an error with no name before it: "$1: it changed again" >&2"' ]
+16: an error with no name before it: "$1: it changed again" >&2"
+20: an error with no name before it: "It is gone." >&2"
+24: an error with no name before it: "No code." >&2"
+27: an error with no name before it: "Out of room.""' ]
 }
 
 # A usage error, words a program does not take (one it does not know, one

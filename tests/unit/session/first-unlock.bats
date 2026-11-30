@@ -54,7 +54,7 @@ unlock() { "$REPO_ROOT/data/session/bin/nova-session-first-unlock"; }
 @test "a shell that cannot open the welcome leaves the unlock done, and the welcome for the next start" {
   mkdir -p "$XDG_STATE_HOME/nova"
   : >"$XDG_STATE_HOME/nova/welcome-pending"
-  printf '#!/bin/bash\necho "nova-shell is not running" >&2\nexit 1\n' >"$SCRATCH/bin/nova-shell"
+  printf '#!/bin/bash\necho "nova-shell: the shell is not running" >&2\nexit 1\n' >"$SCRATCH/bin/nova-shell"
   run unlock
   [ "$status" -eq 0 ]
   [ -e "$XDG_RUNTIME_DIR/nova/unlocked-once" ]

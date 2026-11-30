@@ -94,10 +94,10 @@ volume() { "$REPO_ROOT/src/cli/bin/nova-audio-output-volume" "$@"; }
   : >"$SCRATCH/volume"
   run volume raise
   [ "$status" -eq 1 ]
-  [ "$output" = "Could not read volume for alsa_output.speakers." ]
+  [ "$output" = "nova-audio-output-volume: could not read volume for alsa_output.speakers." ]
   : >"$SCRATCH/sink"
   run volume raise
   [ "$status" -eq 1 ]
-  [ "$output" = "Could not resolve an audio sink to control." ]
+  [ "$output" = "nova-audio-output-volume: could not resolve an audio sink to control." ]
   [ ! -e "$CALLS" ]
 }

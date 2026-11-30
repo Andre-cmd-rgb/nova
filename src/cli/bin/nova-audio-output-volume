@@ -9,7 +9,7 @@
 set -euo pipefail
 
 fail() {
-  echo "$*" >&2
+  echo "nova-audio-output-volume: $*" >&2
   exit 1
 }
 
@@ -27,7 +27,7 @@ esac
 # the volume moves how loud it is, and the filter keeps getting its input at
 # full scale.
 sink=$(nova-audio-output-sink)
-[[ -n $sink ]] || fail "Could not resolve an audio sink to control."
+[[ -n $sink ]] || fail "could not resolve an audio sink to control."
 
 # The volume in percent, the first pactl gives (its scale is wpctl's, so the
 # OSD reads the same either way); nothing when it cannot say.
@@ -52,7 +52,7 @@ if [[ -z $step ]]; then
   pactl set-sink-mute "$sink" toggle
 else
   was=$(percent)
-  [[ -n $was ]] || fail "Could not read volume for $sink."
+  [[ -n $was ]] || fail "could not read volume for $sink."
   # Up stops at 100%, even from above it, where something else set it; down
   # at 0. A step is decimal, a leading zero and all. Changing it unmutes.
   amount=$((10#${step:1}))

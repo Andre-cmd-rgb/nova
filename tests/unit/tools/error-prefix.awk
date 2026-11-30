@@ -14,12 +14,17 @@
 #
 #   - a message whose first word names a program, or says "error:" or
 #     "warning:" in place of one, names this one;
-#   - in what Nova ships, the message a failure ends with (an exit or
-#     return other than 0 on its line or the next), the first of the lines
-#     said together before it, begins with the name (${0##*/} in a file
-#     that is sourced), or with "Usage:"; the installer's screens (ui_warn,
-#     ui_error outside its die) are no such message; one that is only a
-#     variable or a format ("$message", '%s\n') is not read.
+#   - in what Nova ships, the message a failure ends with, the first of the
+#     lines said together before it, begins with the name (${0##*/} in a
+#     file that is sourced), or with "Usage:". A failure is an exit or
+#     return other than 0 (a number, or a variable: exit "$code") on the
+#     message's line, or standing on its own a line or two of clean-up
+#     after it, before its block ends; one under a condition of its own
+#     ([[ ... ]] || exit 1) is that line's. The installer's screens
+#     (ui_warn, ui_error outside its die) are no such message; one that is
+#     only a variable or a format ("$message", '%s\n') is not read;
+#   - an error helper that says its words bare (echo "$*" >&2) is given
+#     them with the name, in what Nova ships.
 #
 # POSIX awk, as the test may run under mawk.
 
@@ -38,15 +43,18 @@ function message(s) {
 }
 
 # The first reading: the lines inside a { ...; } >&2 group, and inside an
-# error helper.
+# error helper, and the helpers that say their words bare.
 NR == FNR {
   code = code_of($0)
   if (helper == "" && match(code, /^[[:space:]]*(die|warn|fail|err|error|usage_error)[[:space:]]*\(\)/)) {
     helper = code; indent = helper; sub(/[^[:space:]].*/, "", indent)
+    sub(/^[[:space:]]*/, "", helper); sub(/[[:space:]]*\(.*/, "", helper)
     start = FNR
   }
   if (helper != "") {
     loud[FNR] = 1
+    if ($0 ~ /(echo([[:space:]]+-[a-z]+)*[[:space:]]+"(\$\*|\$@|\$1|\$\{1\})"|printf([[:space:]]+--)?[[:space:]]+["\047]%s(\\n)?["\047])[^#]*>&2/ && $0 !~ /ui_(error|warn)/)
+      bare[helper] = 1
     if (code ~ /\}[[:space:]]*$/ && (FNR == start || code ~ ("^" indent "\\}"))) helper = ""
     next
   }
@@ -58,7 +66,15 @@ NR == FNR {
   next
 }
 
-FNR == 1 { heredoc = ""; run = 0 }
+FNR == 1 { heredoc = ""; run = 0; own = name == "" ? "${0##*/}" : name }
+
+# A failure's message without the name, from the line it begins on (one
+# that names another program, or says error:, is said so above).
+function nameless(at, text) {
+  if (text ~ /^(nova[a-z0-9 -]*|[Ee]rror|ERROR|[Ww]arning|WARNING|fatal):/) return
+  if (text !~ ("^(" name ":|\\$\\{0##\\*/\\}:|Usage:|[\"\047[:space:]]|\\\\n|$)") && text !~ /^(\$(\{[^}]*\}|[A-Za-z_][A-Za-z0-9_]*|[*@0-9])|%s)(\\n)?["\047]/)
+    printf "%d: an error with no name before it: \"%s\"\n", at, substr(text, 1, 40)
+}
 
 heredoc != "" {
   text = $0; sub(/^\t+/, "", text)
@@ -83,7 +99,7 @@ heredoc != "" {
     while ((said = message(rest)) != "") {
       if (match(said, /^(nova[a-z0-9 -]*|[Ee]rror|ERROR|[Ww]arning|WARNING|fatal):/)) {
         who = substr(said, 1, RLENGTH - 1)
-        if (who != name) printf "%d: says \"%s:\", not \"%s:\"\n", FNR, who, name
+        if (who != name) printf "%d: says \"%s:\", not \"%s:\"\n", FNR, who, own
       }
       rest = said
     }
@@ -92,17 +108,25 @@ heredoc != "" {
   # The message a failure ends with: the first of the lines said together
   # right before it.
   if (!shipped) next
+  code = code_of(line)
+  # A helper that says its words bare, given words without the name.
+  if (match(line, /(^|[^A-Za-z0-9_-])(die|warn|fail|err|error|usage_error)[[:space:]]+["\047]/)) {
+    called = substr(line, RSTART, RLENGTH); gsub(/^[^a-z]+|[[:space:]"\047]+$/, "", called)
+    if (called in bare) nameless(FNR, substr(line, RSTART + RLENGTH))
+  }
   said = message(line)
   if (line ~ /(^|[^A-Za-z0-9_-])ui_(error|warn)[[:space:]]/ && !loud[FNR]) said = ""
-  ends = code_of(line) ~ /(^|[^A-Za-z0-9_])(exit|return)[[:space:]]+[1-9][0-9]*/
+  # (A word in quotes, exit "$code", is "" in the code.)
+  failure = "(exit|return)[[:space:]]+([1-9][0-9]*|\"\"|\\$)"
   if (stderr && said != "") {
-    if (!run) { run = FNR; first = said }
-  } else if (!ends && !(stderr && line ~ />&2/)) {
-    run = 0
-  }
-  if (run && ends) {
-    if (first !~ ("^(" name ":|\\$\\{0##\\*/\\}:|Usage:|[\"\047[:space:]]|\\\\n|$)") && first !~ /^(\$(\{[^}]*\}|[A-Za-z_][A-Za-z0-9_]*|[*@0-9])|%s)(\\n)?["\047]/)
-      printf "%d: an error with no name before it: \"%s\"\n", run, substr(first, 1, 40)
-    run = 0
+    if (!run) { run = FNR; first = said; gap = 0 }
+    if (code ~ ("(^|[^A-Za-z0-9_])" failure)) { nameless(run, first); run = 0 }
+  } else if (run) {
+    # After it: a failure on its own line ends it, one under a condition is
+    # that line's, and so is what comes after a block opens or closes, or
+    # two lines on.
+    if (code ~ ("^[[:space:]]*" failure)) { nameless(run, first); run = 0 }
+    else if (code ~ ("(^|[^A-Za-z0-9_])" failure) || code ~ /^[[:space:]]*(\}|;;|if|elif|else|fi|while|until|for|do|done|case|esac)([[:space:];]|$)/ || code ~ /(;;|[[:space:];](then|do|in)|\{)[[:space:]]*$/) run = 0
+    else if (!(stderr && line ~ />&2/) && ++gap > 2) run = 0
   }
 }

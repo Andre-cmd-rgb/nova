@@ -14,7 +14,7 @@ setup() {
 #!/bin/bash
 echo "$*" >>"$CALLS"
 [[ $1 == -q ]] && exit 0
-if [[ $ANSWER == absent ]]; then echo "nova-shell is not running" >&2; exit 1; fi
+if [[ $ANSWER == absent ]]; then echo "nova-shell: the shell is not running" >&2; exit 1; fi
 echo "$ANSWER"
 STUB
   printf '#!/bin/bash\n' >"$SCRATCH/bin/sleep"
