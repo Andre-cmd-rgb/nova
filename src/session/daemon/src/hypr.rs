@@ -84,11 +84,10 @@ mod tests {
         let listener = UnixListener::bind(dir.join(".socket2.sock")).unwrap();
         let mut events = Events::connect(&dir).unwrap();
         let (mut hyprland, _) = listener.accept().unwrap();
+        // What is written to a local socket is there to read once written.
         hyprland.write_all(b"openwindow>>abc,1,foot,a ti").unwrap();
-        std::thread::sleep(Duration::from_millis(20));
         assert_eq!(events.lines().unwrap(), Some(vec![]));
         hyprland.write_all(b"tle\nclosewindow>>abc\n").unwrap();
-        std::thread::sleep(Duration::from_millis(20));
         assert_eq!(
             events.lines().unwrap(),
             Some(vec![
@@ -96,8 +95,11 @@ mod tests {
                 "closewindow>>abc".into()
             ])
         );
+        // Hyprland ends, and its socket with it: shut here, as closed alone
+        // it stayed open while a child that another test's thread forked
+        // held a copy, until that child ran its program.
+        hyprland.shutdown(std::net::Shutdown::Both).unwrap();
         drop(hyprland);
-        std::thread::sleep(Duration::from_millis(20));
         assert_eq!(events.lines().unwrap(), None);
         assert_eq!(split("closewindow>>abc"), ("closewindow", "abc"));
         assert_eq!(split("configreloaded>>"), ("configreloaded", ""));
