@@ -101,15 +101,21 @@ jobs:
         with:
           path: out/kernel
           key: ${{ steps.kernel.outputs.cache-primary-key }}
-      # Kept when the build compiled something, from one that failed too: the
-      # next starts from what it compiled. A build that stopped before it
-      # compiled anything, or found every file in the cache, keeps nothing new.
+      # Kept when the build compiled more than one file in a hundred anew,
+      # from one that failed too: the next starts from what it compiled. What
+      # is kept is the whole cache, the one restored with what this added, so
+      # the newest holds what each older one did, and daily.yml keeps only it.
+      # A few files more are not worth another 3.6 GB of the 10 GB GitHub
+      # keeps for the repository (a rebuild of the same kernel missed 8 of
+      # 26,097, 2026-11-30); a build that compiled nothing keeps nothing.
       - id: compiled
         if: (success() || failure()) && steps.build.outcome != 'skipped'
         run: |
-          misses=$(sudo -u builder -H ccache --dir /mnt/ccache --print-stats 2>/dev/null |
-            awk -F '\t' '$1 == "cache_miss" { print $2 }') || misses=0
-          echo "anything=$((${misses:-0} > 0))" >>"$GITHUB_OUTPUT"
+          read -r hits misses < <(sudo -u builder -H ccache --dir /mnt/ccache --print-stats 2>/dev/null |
+            awk -F '\t' '$1 == "direct_cache_hit" || $1 == "preprocessed_cache_hit" { hits += $2 }
+              $1 == "cache_miss" { misses = $2 } END { print hits + 0, misses + 0 }') || { hits=0 misses=0; }
+          echo "compiled $misses of $((hits + misses)) anew"
+          echo "anything=$((misses * 100 > hits + misses))" >>"$GITHUB_OUTPUT"
       - if: (success() || failure()) && steps.compiled.outputs.anything == '1'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:

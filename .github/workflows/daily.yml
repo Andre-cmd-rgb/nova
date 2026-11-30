@@ -3,7 +3,8 @@
 # snapshot, which a candidate cut that day would pin (recipes.yml). A miss
 # opens an issue, or brings the open one up to date, and the issue closes on
 # the first day every one is decided. The check failing to run fails the run,
-# which GitHub mails as it does any failed run.
+# which GitHub mails as it does any failed run. And of the kernel's compiler
+# caches (kernel.yml), only the newest is kept.
 name: daily
 
 on:
@@ -19,6 +20,27 @@ defaults:
     shell: bash
 
 jobs:
+  # The kernel's compiler cache is 3.6 GB of the 10 GB GitHub keeps for the
+  # repository, past which it drops the caches read longest ago, a release's
+  # packages among them. kernel.yml restores the newest and keeps it whole
+  # with what it compiled, so the newest holds what each older one did.
+  caches:
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    timeout-minutes: 5
+    steps:
+      - name: Drop the kernel's older compiler caches
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh cache list --key linux-nova-ccache- --sort created_at --order desc --limit 100 --json id,key --jq '.[1:][] | "\(.id) \(.key)"' |
+            while read -r id key; do
+              echo "dropping $key"
+              gh cache delete "$id"
+            done
+
   recipes:
     uses: ./.github/workflows/recipes.yml
     with:
