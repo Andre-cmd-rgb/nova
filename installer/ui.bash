@@ -41,9 +41,13 @@ UI_PALETTE=(0d111e f48e9f 71d69f f2be62 91adff cba6ff 12bff4 c4c9d6
 # The widest the column of questions gets, on a wide screen.
 UI_FRAME_MAX=80
 
-# The escape that writes in one of the sixteen.
-ui_sgr() { # colour
-  if (($1 < 8)); then printf '\e[%dm' $((30 + $1)); else printf '\e[%dm' $((82 + $1)); fi
+# The escape that writes in one of the sixteen: said, or into the variable
+# named, which starts no subshell (the wordmark's lines and the install's
+# view ask for theirs this way).
+ui_sgr() { # colour [variable]
+  local code=$((30 + $1))
+  (($1 < 8)) || code=$((82 + $1))
+  if (($# > 1)); then printf -v "$2" '\e[%dm' "$code"; else printf '\e[%dm' "$code"; fi
 }
 
 # Count terminal columns, including wide and combining characters, not bytes,
@@ -220,7 +224,9 @@ ui_wordmark() {
 # star in the second colour, as the screensaver draws it. The star is what
 # stands above the letters, and everything in its columns below.
 ui_mark() { # columns
-  local cols=$1 art=() line star='' left lead LC_ALL=C.UTF-8
+  local cols=$1 art=() line star='' left lead accent second LC_ALL=C.UTF-8
+  ui_sgr "$UI_ACCENT" accent
+  ui_sgr "$UI_SECOND" second
   mapfile -t art < <(ui_wordmark)
   for line in "${art[@]}"; do
     [[ $line == ' '* ]] || break
@@ -230,7 +236,7 @@ ui_mark() { # columns
   [[ -n $star ]] || star=$(ui_width "${art[@]}")
   left=$(ui_left "$(ui_width "${art[@]}")" "$cols")
   for line in "${art[@]}"; do
-    printf '%*s%s%s%s%s\e[0m\n' "$left" '' "$(ui_sgr "$UI_ACCENT")" "${line:0:star}" "$(ui_sgr "$UI_SECOND")" "${line:star}"
+    printf '%*s%s%s%s%s\e[0m\n' "$left" '' "$accent" "${line:0:star}" "$second" "${line:star}"
   done
 }
 
@@ -241,7 +247,7 @@ ui_mark() { # columns
 # A screen in none of the steps (one saying this computer is not ready) has
 # none; UI_AT='*' ticks them all, once the last is done.
 ui_trail() { # columns
-  local cols=$1 steps=() i at=-1 out='' mark colour gap shown=()
+  local cols=$1 steps=() i at=-1 out='' mark colour sgr gap shown=()
   read -ra steps <<<"${UI_TRAIL:-}"
   for i in "${!steps[@]}"; do [[ ${steps[i]} != "${UI_AT:-}" ]] || at=$i; done
   [[ ${UI_AT:-} != '*' ]] || at=${#steps[@]}
@@ -254,7 +260,8 @@ ui_trail() { # columns
     else
       mark='·' colour=$UI_MUTED
     fi
-    shown+=("$(ui_sgr "$colour")$mark ${steps[i]}"$'\e[0m')
+    ui_sgr "$colour" sgr
+    shown+=("$sgr$mark ${steps[i]}"$'\e[0m')
   done
   for gap in '   ' '  '; do
     out=${shown[0]}

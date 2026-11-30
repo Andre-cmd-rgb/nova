@@ -1337,6 +1337,74 @@ STUB
   grep -q $'\e\\[31m█' "$SCRATCH/view"
 }
 
+# The view's frames as the install's long minutes have them: drawn, and told
+# of steps, until <frames> frames are on screen (each ends with \e[J), then
+# the end; the log written as <writer> writes it meanwhile.
+view_until_frames() { # view-file frames [writer]
+  /usr/bin/cat >"$SCRATCH/feed" <<'EOF'
+frames() { grep -o $'\e\\[J' "$1" | wc -l; }
+printf '%s\n' "step	Packages, in all" "part	Installing	10" "count	5	10	mesa"
+[[ -z $3 ]] || source "$3"
+for ((t = 0; t < 400; t++)); do
+  (($(frames "$1") < $2)) || break
+  printf 'step\tPackages, in all\n'
+  sleep 0.05
+done
+printf 'end\tfail\n'
+EOF
+  COLUMNS=100 LINES=40 /usr/bin/timeout 60 /usr/bin/bash -c 'source "$1"; set +e; LOG=$2
+    command_not_found_handle() { echo "missing $1" >>"$RAN"; return 127; }
+    PROGRESS_ROWS=("Installing the packages" Finishing) PROGRESS_WEIGHTS=(1000 0)
+    PROGRESS_PACKAGE_PARTS=(0 0 0 1000 0)
+    UI_TRAIL="Disk Install" UI_AT=Install
+    PATH=$ORIGINAL_PATH /usr/bin/bash "$3" "$4" "$5" "$6" | progress_view' _ \
+    "$REPO_ROOT/installer/nova-install" "$SCRATCH/log" "$SCRATCH/feed" "$1" "$2" "${3:-}" 2>"$1" || true
+}
+
+@test "progress: a frame runs no program, nor does a step's news: a view that drew many ran what one that drew one ran" {
+  : >"$SCRATCH/log"
+  # Each program the view and its header run, noted as it runs; one not
+  # among them is noted as missing, so that none goes uncounted.
+  mkdir "$SCRATCH/bin"
+  local program
+  for program in awk cat grep stty; do
+    printf '#!/bin/sh\necho %s >>"$RAN"\nexec /usr/bin/%s "$@"\n' "$program" "$program" >"$SCRATCH/bin/$program"
+    chmod +x "$SCRATCH/bin/$program"
+  done
+  ORIGINAL_PATH=$PATH RAN="$SCRATCH/ran-1" PATH="$SCRATCH/bin" view_until_frames "$SCRATCH/view-1" 1
+  ORIGINAL_PATH=$PATH RAN="$SCRATCH/ran-8" PATH="$SCRATCH/bin" view_until_frames "$SCRATCH/view-8" 8
+  (($(grep -o $'\e\\[J' "$SCRATCH/view-8" | wc -l) >= 8))
+  [ -s "$SCRATCH/ran-1" ]
+  fails grep -q missing "$SCRATCH/ran-1" "$SCRATCH/ran-8"
+  # The header's, as the view starts and as it ends, and nothing for the
+  # frames between.
+  [ "$(sort "$SCRATCH/ran-8")" = "$(sort "$SCRATCH/ran-1")" ]
+}
+
+@test "progress: the log's lines written while the view runs show as they come, one being written as it is, then whole" {
+  printf '%s\n' 'before it started' >"$SCRATCH/log"
+  # Each part once the view has drawn two frames since the one before it.
+  cat >"$SCRATCH/writer" <<EOF
+drawn() { local had=\$(frames "\$1") t; for ((t = 0; t < 400; t++)); do ((\$(frames "\$1") < had + 2)) || return 0; sleep 0.05; done; }
+drawn "\$1"
+printf '%s\n' ':: nova-install step: Partitioning and formatting: 0.4 s' 'a line of its own' >>"$SCRATCH/log"
+drawn "\$1"
+printf 'half a line' >>"$SCRATCH/log"
+drawn "\$1"
+printf ' and its end\n' >>"$SCRATCH/log"
+EOF
+  ORIGINAL_PATH=$PATH RAN="$SCRATCH/ran" view_until_frames "$SCRATCH/view" 12 "$SCRATCH/writer"
+  plain() { sed $'s/\e\\[[0-9;?]*[A-Za-z]//g'; }
+  plain <"$SCRATCH/view" >"$SCRATCH/plain"
+  grep -q '  a line of its own' "$SCRATCH/plain"
+  grep -Eq '^ +half a line *$' "$SCRATCH/plain"
+  fails grep -q 'nova-install step' "$SCRATCH/plain"
+  # The last frame before the end's: the line ended once, after the others.
+  awk 'BEGIN { RS = "\033\\[H" } /Installing 5 of 10/ && !/Stopped/ { last = $0 } END { print last }' "$SCRATCH/view" | plain >"$SCRATCH/last"
+  run sed -nE 's/^ +([a-z].*[^ ]) *$/\1/p' "$SCRATCH/last"
+  [ "$output" = $'before it started\na line of its own\nhalf a line and its end' ]
+}
+
 @test "progress: a failed install's view, then the log's last lines and where the whole log is" {
   LOG=$SCRATCH/log
   printf '%s\n' 'first' ':: nova-install step: Boot loader: 1.0 s' 'nova-boot-check: 1 problem' >"$LOG"

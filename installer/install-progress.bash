@@ -83,17 +83,20 @@ PROGRESS=0 PROGRESS_PID='' PROGRESS_ROWS=() PROGRESS_WEIGHTS=() PROGRESS_TITLE=(
 # packages come over the internet (progress_rows).
 PROGRESS_PACKAGE_PARTS=(15 50 130 260 110)
 
-# The part of the view a step is in.
-progress_row() { # step label
+# The part of the view a step is in: said, or into the variable named,
+# which starts no subshell (the view asks at each step).
+progress_row() { # step [variable]
+  local row_label
   case $1 in
-    "Checking the packages") echo "Checking the packages" ;;
-    "Partitioning and formatting" | "Subvolumes and swap file" | "Boot configuration") echo "Preparing the disk" ;;
-    "Packages, in all") echo "Installing the packages" ;;
-    "System configuration" | Snapshots | Account | Fingerprint | Services) echo "Setting up the system" ;;
-    "Boot loader") echo "Installing the boot loader" ;;
-    Apps) echo "Installing the apps" ;;
-    *) echo Finishing ;;
+    "Checking the packages") row_label="Checking the packages" ;;
+    "Partitioning and formatting" | "Subvolumes and swap file" | "Boot configuration") row_label="Preparing the disk" ;;
+    "Packages, in all") row_label="Installing the packages" ;;
+    "System configuration" | Snapshots | Account | Fingerprint | Services) row_label="Setting up the system" ;;
+    "Boot loader") row_label="Installing the boot loader" ;;
+    Apps) row_label="Installing the apps" ;;
+    *) row_label=Finishing ;;
   esac
+  if (($# > 1)); then printf -v "$2" '%s' "$row_label"; else echo "$row_label"; fi
 }
 
 # The view's parts for this install, and their weights: the packages are
@@ -169,7 +172,11 @@ progress_clock() { # variable tenths
 # lines. Redrawn in place, never cleared, so it does not flicker: four times
 # a second, and on the install's news, at most ten times a second. It ends
 # at the install's end event, with the view as it ended: the bar full, or
-# stopped where the install stopped.
+# stopped where the install stopped. A frame, and a step's news, start no
+# process: the log is read on from where the last frame left it, on a
+# descriptor of the view's own, and kept to its last lines (each frame ran
+# tail, grep and tr, five processes, four times a second, the install long,
+# and a loaded computer took seconds to start the view and end it).
 progress_view() {
   set +eu
   trap - ERR
@@ -177,13 +184,19 @@ progress_view() {
   local LC_ALL=C.UTF-8
   local cols rows head head_lines head_rows kind a b c i w all=0 at=-1 started now row_started last=0
   local detail='' part=0 part_name='' part_started n=0 total=0 item='' best=0 tail_n=0
-  local -a warnings=()
+  local -a warnings=() log_last=()
+  local log_fd='' log_part='' log_text=''
   local c_text c_bright c_muted c_accent c_warn c_error c_good width margin pad
   cols=$(ui_columns) rows=$(ui_rows)
   width=$(ui_frame_width "$cols") margin=$(ui_margin "$cols")
   printf -v pad '%*s' "$margin" ''
-  c_text=$(ui_sgr "$UI_TEXT") c_bright=$(ui_sgr "$UI_BRIGHT") c_muted=$(ui_sgr "$UI_MUTED")
-  c_accent=$(ui_sgr "$UI_ACCENT") c_warn=$(ui_sgr "$UI_WARN") c_error=$(ui_sgr "$UI_ERROR") c_good=$(ui_sgr "$UI_GOOD")
+  ui_sgr "$UI_TEXT" c_text
+  ui_sgr "$UI_BRIGHT" c_bright
+  ui_sgr "$UI_MUTED" c_muted
+  ui_sgr "$UI_ACCENT" c_accent
+  ui_sgr "$UI_WARN" c_warn
+  ui_sgr "$UI_ERROR" c_error
+  ui_sgr "$UI_GOOD" c_good
   for w in "${PROGRESS_WEIGHTS[@]}"; do all=$((all + w)); done
   ((all > 0)) || all=1
   started=${EPOCHREALTIME//[!0-9]/} row_started=$started part_started=$started
@@ -203,14 +216,42 @@ progress_view() {
   ((tail_n >= 2)) || tail_n=0
   printf '\e[?25l\e[H\e[2J' >&2
 
-  # The row of a step, by its label.
-  row_of() {
-    local name i
-    name=$(progress_row "$1")
-    for i in "${!PROGRESS_ROWS[@]}"; do
-      [[ ${PROGRESS_ROWS[i]} != "$name" ]] || { echo "$i"; return; }
+  # The row of a step, by its label, into the variable named: -1 for none.
+  # shellcheck disable=SC2034 # its result goes to the caller's variable, by name
+  row_of() { # variable label
+    local -n row_index=$1
+    local name r
+    progress_row "$2" name
+    row_index=-1
+    for r in "${!PROGRESS_ROWS[@]}"; do
+      [[ ${PROGRESS_ROWS[r]} != "$name" ]] || { row_index=$r; return; }
     done
-    echo -1
+  }
+
+  # A line of the log as the view shows it, into log_text, without control
+  # characters; false for one it leaves out: the steps' times, a blank one.
+  log_clean() { # line
+    log_text=${1//[$'\001'-$'\010'$'\013'-$'\037']/}
+    [[ $1 != "$STEP_LINE"* && -n ${log_text//[[:space:]]/} ]]
+  }
+
+  # The log's lines written since the last look, read on its own descriptor
+  # (opened once there is a log): its last ten ended lines into log_last,
+  # and the one being written, so far, into log_part.
+  log_read() {
+    local text
+    if [[ -z $log_fd ]]; then
+      [[ -r $LOG ]] || return 0
+      { exec {log_fd}<"$LOG"; } 2>/dev/null || return 0
+    fi
+    while IFS= read -r -u "$log_fd" text; do
+      if log_clean "$log_part$text"; then
+        log_last+=("$log_text")
+        ((${#log_last[@]} <= 10)) || log_last=("${log_last[@]:1}")
+      fi
+      log_part=''
+    done
+    log_part+=$text
   }
 
   # A line of the column: text at its left edge, and some at its right.
@@ -262,7 +303,7 @@ progress_view() {
   }
 
   frame() { # [ok|fail]: the last one
-    local out='' label clock what filled full empty fill=$c_accent shown log=()
+    local out='' label clock what filled full empty fill=$c_accent shown i log=()
     now=${EPOCHREALTIME//[!0-9]/}
     reached shown
     ((shown <= best)) || best=$shown
@@ -306,9 +347,13 @@ progress_view() {
     # the warnings.
     if [[ -z ${1:-} ]] && ((tail_n - ${#warnings[@]} - (${#warnings[@]} ? 1 : 0) >= 2)); then
       out+=$'\e[K\n'
-      mapfile -t log < <(tail -n 60 -- "$LOG" 2>/dev/null | grep -v -e "^$STEP_LINE" -e '^[[:space:]]*$' |
-        tr -d '\000-\010\013-\037' | tail -n $((tail_n - ${#warnings[@]} - (${#warnings[@]} ? 1 : 0))))
-      for label in "${log[@]}"; do line "$c_muted" "  $label"; done
+      log_read
+      log=("${log_last[@]}")
+      # The line being written shows as it is so far.
+      ! log_clean "$log_part" || log+=("$log_text")
+      i=$((${#log[@]} - (tail_n - ${#warnings[@]} - (${#warnings[@]} ? 1 : 0))))
+      ((i >= 0)) || i=0
+      for label in "${log[@]:i}"; do line "$c_muted" "  $label"; done
     fi
     if [[ ${1:-} == ok ]]; then
       # The last one under the steps all ticked, in the header the view
@@ -329,7 +374,7 @@ progress_view() {
     if IFS=$'\t' read -r -t 0.25 kind a b c; then
       case $kind in
         step)
-          i=$(row_of "$a")
+          row_of i "$a"
           if ((i >= 0 && i != at)); then
             at=$i row_started=${EPOCHREALTIME//[!0-9]/} part_started=$row_started
             detail='' part=0 part_name='' n=0 total=0 item=''
