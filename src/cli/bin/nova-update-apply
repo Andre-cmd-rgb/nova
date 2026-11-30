@@ -1224,7 +1224,11 @@ restore_reasons() { # package...
       want=explicit
     else
       info=''
-      ask_pacman info -Si -- "$name" || true
+      # Stopped as it asks, it says nothing: the reason stays as it is, and
+      # the caller ends the update.
+      if ! ask_pacman info -Si -- "$name"; then
+        (( ! stopping )) || return 0
+      fi
       for replaced in $(awk '/^[^ ]/ { replaces = ($0 ~ /^Replaces +:/); sub(/^[^:]*: */, "") } replaces && $0 != "None"' <<< "$info"); do
         [[ " $explicit " != *" ${replaced%%[<>=]*} "* ]] || want=explicit
       done
@@ -1779,6 +1783,9 @@ main() {
   all_in
   restore_reasons "${cut_names[@]}"
   (( ! ${#left[@]} )) || drop_left_behind "${env_skip[@]}"
+  # Ctrl+C after -Su, as the reasons are given back or what is left behind
+  # goes: the update ends there, unfinished, as in any of its transactions.
+  (( ! stopping )) || pacman_failed
   trap - INT
 
   local status=0

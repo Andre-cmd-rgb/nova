@@ -1113,7 +1113,7 @@ pacman -Sl" ]
   local hold=$!
   power_hold=$hold
   on_exit
-  ! kill -0 "$hold" 2>/dev/null
+  fails running "$hold"
   [ -z "$power_hold" ]
   # With none taken, as in a scratch root, leaving is all there is to do.
   on_exit
@@ -2082,6 +2082,35 @@ pacman -D --noconfirm --asexplicit -- pacman" ]
   [ "$status" -eq 0 ]
   grep -qx 'pacman -Su --noconfirm -- bash nano-plus' "$SCRATCH/calls"
   fails grep -q '^pacman -D' "$SCRATCH/calls"
+}
+
+# Ctrl+C as pacman says what nano-plus replaces, -Su done: no answer is
+# taken for "nothing", which would mark it a dependency, and the update
+# ends there, unfinished, as in any of its transactions.
+@test "Ctrl+C as a package cut short is asked what it replaces keeps its reason, and stops the update" {
+  prepare_update
+  installed_old
+  installed nano-8.0-1
+  pacman_puts_bash 1
+  run run_update
+  [ "$status" -eq 1 ]
+  rm -r "$NOVA_ROOT/var/lib/pacman/local/nano-8.0-1"
+  mkdir -p "$NOVA_ROOT/var/lib/pacman/local/nano-plus-9.0-1"
+  put "$NOVA_ROOT/var/cache/pacman/pkg/nano-plus-9.0-1-x86_64.pkg.tar.zst"
+  echo 'extra nano-plus 9.0-1' >"$SCRATCH/more-lists"
+  pacman_puts_bash 0
+  sed -i '2a [[ $1 != -Si || $3 != nano-plus ]] || { trap "exit 130" INT; echo asking >"$SCRATCH/asking"; for _ in $(seq 50); do sleep 0.1; done; printf "%s\\n" "Name            : nano-plus" "Replaces        : nano<9"; exit 0; }' "$SCRATCH/bin/pacman"
+  rm "$SCRATCH/calls"
+  update_in_terminal
+  until_line "$SCRATCH/asking" asking
+  kill -INT -- "-$update"
+  local status=0
+  wait "$update" || status=$?
+  [ "$status" -eq 1 ]
+  grep -qx 'pacman -Su --noconfirm -- bash nano-plus' "$SCRATCH/calls"
+  fails grep -q '^pacman -D' "$SCRATCH/calls"
+  grep -q 'stopped (Ctrl+C)' "$SCRATCH/out"
+  [ -e "$REPOFILE.nova-began" ]
 }
 
 # pacman cut short in a try's -Su, and the keyrings depend on it: its
