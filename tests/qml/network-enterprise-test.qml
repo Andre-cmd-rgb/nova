@@ -28,7 +28,10 @@ import "Commons/Wifi.js" as Wifi
 // prompt too; a join's end is told to it alone; an enterprise join is given
 // longer than nmcli's own wait, a passphrase's as long as any other action;
 // joined, Nova's earlier profile for the network goes, never an installer's
-// or a VPN's; a closed panel opens no prompt, and a click on the row,
+// or a VPN's; an identity with no realm is asked for the server's domain;
+// a network missing from a scan mid-join leaves the join to its script, and
+// one NetworkManager joins after the script timed out takes its failure and
+// its prompt away; a closed panel opens no prompt, and a click on the row,
 // opened again, shows the fields at once; a known network's prompt, opened
 // when its saved secrets failed, is never answered by joining the saved
 // profile again. Keys are key presses (QtTest's) to the panel's window, as
@@ -154,6 +157,7 @@ ShellRoot {
   FileView { id: upSleep; path: test.home + "/nmcli-up-sleep"; printErrors: false; blockWrites: true }
   FileView { id: profiles; path: test.home + "/nmcli-profiles"; printErrors: false; blockWrites: true; blockAllReads: true }
   FileView { id: journal; path: test.home + "/journal"; printErrors: false; blockWrites: true }
+  FileView { id: device; path: test.home + "/nmcli-device"; printErrors: false; blockWrites: true }
 
   function check(ok, what) {
     console.log((ok ? "ok   " : "FAIL ") + what)
@@ -422,7 +426,7 @@ ShellRoot {
     same(given, ["802-1x.password-raw=" + Model.passwordHex(test.secret), "save"], "the password goes to nmcli's prompt as its bytes")
     check(given.length > 0 && fromHex(given[0].split("=")[1]) === test.secret, "and nmcli takes it exactly, the spaces at its ends and all")
     check(calls.text().indexOf("pass word") < 0 && calls.text().indexOf(Model.passwordHex(test.secret)) < 0, "and from no command line")
-    same(panel.failure, { ssid: "eduroam", why: Model.UNCONFIRMED_TEXT, unconfirmed: true }, "a certificate wpa_supplicant refused on this card, for this network: the server could not be confirmed")
+    same(panel.failure, { ssid: "eduroam", why: Model.UNCONFIRMED_TEXT, unconfirmed: true, verb: "connect" }, "a certificate wpa_supplicant refused on this card, for this network: the server could not be confirmed")
     check(said(Model.UNCONFIRMED_TEXT), "the prompt says so")
     check(said(Model.UNCHECKED_NOTE), "and says that joining without the check saves it unchecked")
     check(offer() !== null && button("Edit") !== null, "offering to join without the check, or to edit")
@@ -467,7 +471,7 @@ ShellRoot {
   // While "Wrong password" shows, keys typed on do nothing either.
   function uncheckedRefused() {
     same(addLine(), made("eduroam", "ana@Uni.it", ""), "without the check: no trust, no domain")
-    same(panel.failure, { ssid: "eduroam", why: "Wrong password", unconfirmed: false }, "a password the server refused is a wrong password")
+    same(panel.failure, { ssid: "eduroam", why: "Wrong password", unconfirmed: false, verb: "connect" }, "a password the server refused is a wrong password")
     check(offer() === null, "with no offer")
     after(100, () => {
       check(news("Wrong password") !== null && news("Wrong password").activeFocus, "the box that says so has the keys")
@@ -542,7 +546,7 @@ ShellRoot {
 
   function anotherCard() {
     same(noted(), failedJoin("staff", "bob", "802-1x.system-ca-certs yes", 2), "with no realm: the system's trust alone; lines that tell nothing of this attempt read once more, a moment later")
-    same(panel.failure, { ssid: "staff", why: "Passphrase required", unconfirmed: false }, "no certificate error of this attempt's: NetworkManager's reason, and no offer")
+    same(panel.failure, { ssid: "staff", why: "Passphrase required", unconfirmed: false, verb: "connect" }, "no certificate error of this attempt's: NetworkManager's reason, and no offer")
     check(offer() === null, "no offer")
     when(() => field("Passphrase") !== null, () => after(50, both), "the password asked again")
   }
@@ -552,7 +556,7 @@ ShellRoot {
     start(4, test.certError("staff") + "\n" + test.refused("staff"))
     field("Passphrase").accepted()
     when(() => !panel.busy, () => {
-      same(panel.failure, { ssid: "staff", why: "Wrong password", unconfirmed: false }, "both in one attempt: the password went to a server that passed the check, and was refused")
+      same(panel.failure, { ssid: "staff", why: "Wrong password", unconfirmed: false, verb: "connect" }, "both in one attempt: the password went to a server that passed the check, and was refused")
       check(offer() === null, "never an offer then")
       reopened()
     }, "the join with both lines ends")
@@ -588,7 +592,7 @@ ShellRoot {
       panel.open()
       after(100, () => {
         same(field("Passphrase"), null, "opened again: no prompt reopened behind it")
-        same(panel.failure, { ssid: "staff", why: Model.UNCONFIRMED_TEXT, unconfirmed: true }, "the row says the server could not be confirmed")
+        same(panel.failure, { ssid: "staff", why: Model.UNCONFIRMED_TEXT, unconfirmed: true, verb: "connect" }, "the row says the server could not be confirmed")
         check(said(Model.UNCONFIRMED_TEXT), "on the row")
         panel.joinOrLeave(rowOf("staff"))
         check(field("Passphrase") !== null && offer() === null && panel.failure === null, "a fresh prompt: the fields, empty, and no offer, as nothing typed is left to join with")
@@ -700,9 +704,64 @@ ShellRoot {
       when(() => !panel.busy, () => {
         same(addLine(), made("staff", "bob@lab.corp.it", "802-1x.system-ca-certs yes 802-1x.domain-suffix-match lab.corp.it"), "the realm checked, not the domain typed before")
         panel.close()
-        finish()
+        vanished()
       }, "the join with a realm ends")
     }, "asked again")
+  }
+
+  // The network missing from a scan while its join runs: the join goes on,
+  // and the action waits for its script to tell how it went.
+  function vanished() {
+    panel.open()
+    panel.syncRows()
+    panel.joinOrLeave(rowOf("staff"))
+    upSleep.setText("1\n")
+    start(0, "")
+    after(100, () => {
+      type("bob@corp.it", "secret")
+      when(() => noted().indexOf(test.up) >= 0, () => {
+        radio.networks = { values: [eduroam, house] }
+        after(100, () => {
+          same([panel.busy, !rowOf("staff"), noted().some(line => line.startsWith("nmcli connection delete"))], [true, true, false],
+            "the network missing from a scan mid-join: the join still under way, its profile kept")
+          when(() => !panel.busy, () => {
+            upSleep.setText("0\n")
+            check(noted().indexOf("nmcli connection modify uuid U connection.id staff connection.autoconnect yes") >= 0, "the script joined it")
+            same([panel.failure, field("Passphrase") === null], [null, true], "joined, the action is over, the network still missing, and the prompt put away")
+            radio.networks = { values: [eduroam, staff, house] }
+            after(100, pastSignIn)
+          }, "the join ends")
+        })
+      }, "the script runs")
+    })
+  }
+
+  // nmcli gave up waiting with the card past the sign-in, on this join's
+  // profile: the script keeps it for NetworkManager to finish, the row says
+  // the join timed out, and once the network joins, that goes, and the
+  // prompt with it.
+  function pastSignIn() {
+    panel.joinOrLeave(rowOf("staff"))
+    device.setText("GENERAL.STATE:70 (connecting (getting IP configuration))\nGENERAL.CON-UUID:" + test.uuid + "\n")
+    start(3, "")
+    after(100, () => {
+      type("bob@corp.it", "secret")
+      when(() => !panel.busy, () => {
+        same(panel.failure && panel.failure.why, Wifi.TIMED_OUT.connect, "nmcli gave up waiting: said")
+        check(noted().indexOf("nmcli connection modify uuid U connection.id staff connection.autoconnect yes") >= 0
+          && noted().indexOf("nmcli connection delete uuid U") < 0, "past the sign-in, on this join's profile: kept, as the network's")
+        staff.connected = true
+        after(100, () => {
+          same([panel.failure, field("Passphrase") === null, field("Identity (user@domain)") === null, news(Wifi.TIMED_OUT.connect) === null], [null, true, true, true],
+            "the network joined after all: no failure, and the prompt put away")
+          check(said("Connected"), "the row says it is connected")
+          staff.connected = false
+          device.setText("\n")
+          panel.close()
+          finish()
+        })
+      }, "the timed-out join ends")
+    })
   }
 
   // A passphrase's prompt: the same while its join runs, and while its

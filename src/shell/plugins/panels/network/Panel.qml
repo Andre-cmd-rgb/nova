@@ -96,6 +96,7 @@ Ui.Panel {
 
   function syncRows() {
     if (busy) settle(doing.ssid)
+    joinedMeanwhile()
     var list = Wifi.rows(inRange)
     var shown = JSON.stringify(list.map(function(row) {
       return [row.ssid, row.connected, row.known, row.security, Wifi.signalGlyph(row.signal)]
@@ -126,9 +127,10 @@ Ui.Panel {
   // a connect, disconnect or forget, which its row shows while it runs;
   // `scripted` for an enterprise join, which its script's end tells
   // (enterpriseEnded); `run` counts the actions, so that a script's end is
-  // told to its own. A failure, { ssid, why, unconfirmed }, shows on its row
-  // until the next action; `unconfirmed` when the network's server could not
-  // be confirmed, and the prompt offers to join without the check.
+  // told to its own. A failure, { ssid, why, unconfirmed, verb }, shows on
+  // its row until the next action, or a connect's until the network joins
+  // after all; `unconfirmed` when the network's server could not be
+  // confirmed, and the prompt offers to join without the check.
   property var doing: null
   property var failure: null
   property int runs: 0
@@ -145,16 +147,32 @@ Ui.Panel {
   }
 
   // The action on <ssid> ends once its network is where it was sent, or
-  // gone from range (Wifi.arrived), as Settings' Wi-Fi page has it.
+  // gone from range (Wifi.arrived), as Settings' Wi-Fi page has it; an
+  // enterprise join, while its script runs, only once joined: a network
+  // missing from a scan may be joining all the same, and the script tells
+  // how it went (enterpriseEnded).
   function settle(ssid) {
     if (!busy || doing.ssid !== ssid) return
     var verb = doing.verb
-    if (!Wifi.arrived(verb, named(ssid))) return
+    var n = named(ssid)
+    if (!Wifi.arrived(verb, n)) return
+    if (doing.scripted && !doing.ended && !n) return
     patience.stop()
-    if (verb === "connect") ask.ssid = ""
+    if (verb === "connect") ask.drop()
     failure = null
     doing = null
     refresh()
+  }
+
+  // A network joined while nothing of the panel's is under way for it
+  // (NetworkManager finishing a join its script left to it, past the
+  // sign-in, or joining it by itself): its prompt has nothing left to ask,
+  // nor its row a failure to tell.
+  function joinedMeanwhile() {
+    var under = busy ? doing.ssid : ""
+    var joined = function(ssid) { return ssid !== "" && ssid !== under && !!(named(ssid) || {}).connected }
+    if (failure && failure.verb === "connect" && joined(failure.ssid)) failure = null
+    if (joined(ask.ssid)) ask.drop()
   }
 
   function fail(n, reason) {
@@ -166,7 +184,7 @@ Ui.Panel {
       return
     }
     patience.stop()
-    failure = { ssid: doing.ssid, why: Wifi.failureText(reason, locked(n.security), reasons) }
+    failure = { ssid: doing.ssid, why: Wifi.failureText(reason, locked(n.security), reasons), verb: doing.verb }
     doing = null
     refresh()
   }
@@ -239,12 +257,19 @@ Ui.Panel {
 
   // The end of the enterprise join <run>, with its script's code: told to
   // that join alone, never to one begun after it gave up. Joined, the
-  // network's own news settles the action; failed, the row says why
-  // (Model.enterpriseFailure), and the prompt stays open with what was typed.
+  // network's own news settles the action, or its absence from range now;
+  // failed, the row says why (Model.enterpriseFailure), and the prompt stays
+  // open with what was typed, till the network joins after all (timed out,
+  // past the sign-in: joinedMeanwhile).
   function enterpriseEnded(run, code) {
-    if (!busy || !doing.scripted || doing.run !== run || code === 0) return
+    if (!busy || !doing.scripted || doing.run !== run) return
+    doing.ended = true
+    if (code === 0) {
+      settle(doing.ssid)
+      return
+    }
     patience.stop()
-    failure = { ssid: doing.ssid, why: Model.enterpriseFailure(code, doing.reason, reasons), unconfirmed: code === Model.UNCONFIRMED }
+    failure = { ssid: doing.ssid, why: Model.enterpriseFailure(code, doing.reason, reasons), unconfirmed: code === Model.UNCONFIRMED, verb: doing.verb }
     doing = null
     refresh()
   }
@@ -540,7 +565,7 @@ Ui.Panel {
     onTriggered: {
       if (!network.busy) return
       if (network.doing.scripted && enterprise.running) enterprise.signal(15)
-      network.failure = { ssid: network.doing.ssid, why: Wifi.TIMED_OUT[network.doing.verb] }
+      network.failure = { ssid: network.doing.ssid, why: Wifi.TIMED_OUT[network.doing.verb], verb: network.doing.verb }
       network.doing = null
       network.refresh()
     }
@@ -857,7 +882,10 @@ Ui.Panel {
         network.fail(network.named(item.ssid), reason)
         if (ours && !scripted && network.opened && Wifi.asksAgain(reason, item.locked, network.reasons)) ask.open(item.ssid)
       }
-      function onConnectedChanged() { item.settle() }
+      // Joined or left: the rows taken again, which settles the action on
+      // it, and puts away a prompt it no longer needs (joinedMeanwhile).
+      // The last thing done here: the row may be made anew by it.
+      function onConnectedChanged() { network.syncRows() }
       function onKnownChanged() { item.settle() }
       function onStateChangingChanged() { item.settle() }
     }
