@@ -241,13 +241,13 @@ Ui.Panel {
       act("connect", ssid, function(n) { n.connectWithPsk(secret) })
       return
     }
-    if (ask.identity.trim() === "" || enterprise.running || !wireless || !wireless.name) return
+    if (ask.identity.trim() === "" || network.enterprise.running || !wireless || !wireless.name) return
     var args = Model.joinArgs(ssid, ask.identity, wireless.name, !ask.unchecked, ask.domain)
     act("connect", ssid, function() {
-      enterprise.run = network.doing.run
-      enterprise.secret = Model.passwordHex(secret)
-      enterprise.command = [network.joiner].concat(args)
-      enterprise.running = true
+      network.enterprise.run = network.doing.run
+      network.enterprise.secret = Model.passwordHex(secret)
+      network.enterprise.command = [network.joiner].concat(args)
+      network.enterprise.running = true
     }, true)
   }
 
@@ -555,9 +555,10 @@ Ui.Panel {
 
   // A failure shows in the prompt for two seconds, then it asks again; the
   // offer stays until it is taken or put away. The panel's, not a row's: a
-  // row made anew would start the two seconds again.
-  Timer {
-    id: failureShown
+  // row made anew would start the two seconds again. Kept as a property, as
+  // is the join below: tests/qml/network-enterprise-test.qml reads that it
+  // does not run for an offer, and that the join's script has ended.
+  property Timer failureShown: Timer {
     interval: 2000
     running: !!network.failure && ask.ssid !== "" && network.failure.ssid === ask.ssid && !network.offering
     onTriggered: network.failure = null
@@ -567,8 +568,7 @@ Ui.Panel {
 
   // The WPA Enterprise join (bin/join-enterprise), the password on stdin
   // (Model.passwordHex); its code says how it went, to the action <run>.
-  Process {
-    id: enterprise
+  property Process enterprise: Process {
     property int run: 0
     property string secret: ""
     stdinEnabled: true
@@ -609,7 +609,7 @@ Ui.Panel {
     interval: Wifi.PATIENCE
     onTriggered: {
       if (!network.busy) return
-      if (network.doing.scripted && enterprise.running) enterprise.signal(15)
+      if (network.doing.scripted && network.enterprise.running) network.enterprise.signal(15)
       network.failure = { ssid: network.doing.ssid, why: Wifi.TIMED_OUT[network.doing.verb], verb: network.doing.verb }
       network.doing = null
       network.refresh()

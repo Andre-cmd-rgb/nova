@@ -29,7 +29,6 @@ qml=$REPO_ROOT/tests/qml
 waits=(
   # Waits written in the Timer.
   # A Timer each test aims at its own waits, a later(ms, next) or wait(ms).
-  "network-enterprise-test.qml -"
   "network-prompt-test.qml -"
   "notifications-commands-test.qml -"
   "notifications-keep-test.qml -"

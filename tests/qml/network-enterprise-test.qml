@@ -36,7 +36,10 @@ import "Commons/Wifi.js" as Wifi
 // opened again, shows the fields at once; a known network's prompt, opened
 // when its saved secrets failed, is never answered by joining the saved
 // profile again. Keys are key presses (QtTest's) to the panel's window, as
-// the platform gives them.
+// the platform gives them. Each step waits for what it acts on: the box
+// that is to have the keys has them (the prompt hands them on a turn later),
+// and a frame has been drawn after, so a click lands where its item shows;
+// "the offer stays" is the failure's two seconds not running for it.
 // tests/unit/shell/join-enterprise.bats takes the script through the rest.
 ShellRoot {
   id: test
@@ -205,18 +208,32 @@ ShellRoot {
     }
   }
 
-  // Calls <then> once <ms> have gone by.
-  function after(ms, then) {
-    later.then = then
-    later.interval = ms
-    later.start()
+  // <then> once <ready> holds and a frame has been drawn after it, which
+  // lays out what changed; fails <what> after 5 s.
+  function shows(ready, then, what) {
+    grabbing = false
+    grabbed = false
+    when(() => ready() && drawn(), then, what)
   }
 
-  Timer {
-    id: later
-    property var then: null
-    onTriggered: then()
+  property bool grabbing: false
+  property bool grabbed: false
+  function drawn() {
+    if (!grabbing) grabbing = card().grabToImage(() => { test.grabbed = true })
+    return grabbed
   }
+
+  // The panel's card, all it shows (Ui/PopupFace.qml).
+  function card() {
+    return find(surface(), item => item.contentShown !== undefined && item.contentFades !== undefined)
+  }
+
+  // Whether <box> is shown and has the keys.
+  function keys(box) {
+    return box !== null && box.activeFocus
+  }
+
+  function identityAsked() { return keys(field("Identity (user@domain)")) }
 
   // The panel's PanelSurface, which its widget keeps among its data.
   function surface() {
@@ -421,7 +438,7 @@ ShellRoot {
     upSleep.setText("1\n")
     start(4, test.certError("eduroam"))
     // Typed once the prompt shows, as a user does.
-    after(100, () => {
+    shows(identityAsked, () => {
       type(" ana@Uni.it ", test.secret)
       same([panel.busy, !!panel.doing && panel.doing.scripted], [true, true], "Enter joins, through the script")
       // NetworkManager's word comes before the script ends, and waits for it.
@@ -429,8 +446,8 @@ ShellRoot {
       same(panel.busy, true, "NetworkManager's reason alone does not end an enterprise join")
       panel.enterpriseEnded(panel.doing.run - 1, Model.UNCONFIRMED)
       same(panel.busy, true, "nor does the end of a join begun before it")
-      after(150, connecting)
-    })
+      shows(() => keys(news("Connecting...")), connecting, "joining: the box that says so has the keys")
+    }, "the prompt shows, the identity with the keys")
   }
 
   // While the join runs, the keys go to the box that says so, and do
@@ -438,8 +455,6 @@ ShellRoot {
   // pointer, leaves Wi-Fi on, and Tab stays in the panel.
   function connecting() {
     same(patience(), Model.ENTERPRISE_PATIENCE, "the panel waits longer for an enterprise join than for another, past nmcli's own wait")
-    const box = news("Connecting...")
-    check(box !== null && box.activeFocus, "joining: the box that says so has the keys")
     press(Qt.Key_W, Qt.Key_R, Qt.Key_Space, Qt.Key_Return)
     same([networking.wifiEnabled, panel.busy], [true, true], "w, r, Space and Return do nothing: Wi-Fi on, the join running")
     const lever = wifiSwitch()
@@ -465,13 +480,12 @@ ShellRoot {
     check(offer() !== null && button("Edit") !== null, "offering to join without the check, or to edit")
     check(field("Passphrase") === null, "in place of the fields")
     same(profilesNow(), [], "and the profile is gone")
-    after(100, unfocused)
+    shows(() => keys(news(Model.UNCONFIRMED_TEXT)), unfocused, "the box that says why has the keys")
   }
 
   function unfocused() {
-    const box = news(Model.UNCONFIRMED_TEXT)
     mark = all().length
-    check(box !== null && box.activeFocus && !offer().activeFocus, "the box that says why has the keys, never the offer")
+    check(!offer().activeFocus, "never the offer")
     press(Qt.Key_W, Qt.Key_Space, Qt.Key_Tab)
     same([networking.wifiEnabled, fakeBar.switches, noted().length, panel.busy, offer() !== null], [true, 0, 0, false, true], "w, Space and Tab do nothing, and take no offer")
     press(Qt.Key_Return)
@@ -490,11 +504,11 @@ ShellRoot {
     check(!said(Model.UNCHECKED_AGAIN) && tick().tooltipText === "Connect", "not yet chosen: nothing says the next try is unchecked")
     start(4, test.certError("eduroam"))
     enter()
-    when(() => !panel.busy, () => after(2300, stays), "the third checked join ends")
+    when(() => !panel.busy, stays, "the third checked join ends")
   }
 
   function stays() {
-    check(offer() !== null && said(Model.UNCONFIRMED_TEXT), "the offer stays past the two seconds a failure shows for")
+    check(offer() !== null && said(Model.UNCONFIRMED_TEXT) && !panel.failureShown.running, "the offer stays: the two seconds a failure shows for do not run for it")
     start(4, test.refused("eduroam"))
     offer().clicked()
     same(panel.busy, true, "taken, it joins once more")
@@ -506,12 +520,11 @@ ShellRoot {
     same(addLine(), made("eduroam", "ana@Uni.it", ""), "without the check: no trust, no domain")
     same(panel.failure, { ssid: "eduroam", why: "Wrong password", unconfirmed: false, verb: "connect" }, "a password the server refused is a wrong password")
     check(offer() === null, "with no offer")
-    after(100, () => {
-      check(news("Wrong password") !== null && news("Wrong password").activeFocus, "the box that says so has the keys")
+    shows(() => keys(news("Wrong password")), () => {
       press(Qt.Key_W, Qt.Key_Space, Qt.Key_Tab)
       same([networking.wifiEnabled, fakeBar.switches, panel.failure !== null], [true, 0, true], "w, Space and Tab typed on into it do nothing")
       when(() => field("Passphrase") !== null, stillUnchecked, "after two seconds, the password is asked again")
-    })
+    }, "the box that says so has the keys")
   }
 
   // The choice holds for what was typed then, and the prompt says so.
@@ -549,7 +562,7 @@ ShellRoot {
       same(addLine(), made("eduroam", "ana@uni.it", "802-1x.system-ca-certs yes 802-1x.domain-suffix-match uni.it"), "the next try checks the server, against the realm typed now")
       eduroam.known = true
       eduroam.connected = true
-      when(() => !panel.busy && noted().indexOf(test.ssidRead + test.installer) >= 0, () => after(200, joined), "the network NetworkManager joined settles the join")
+      when(() => !panel.busy, () => when(() => !panel.enterprise.running, joined, "the script ends"), "the network NetworkManager joined settles the join")
     }, "the script runs")
   }
 
@@ -574,22 +587,22 @@ ShellRoot {
     check(field("Identity (user@domain)") !== null, "WPA3 Enterprise asks for an identity")
     start(4, ["wlp9s0: CTRL-EVENT-EAP-TLS-CERT-ERROR reason=1 depth=0 subject='/CN=x' err='unable to get local issuer certificate'",
       test.certError("staff", "wlp2s0"), test.certError("eduroam")].join("\n"))
-    after(100, () => {
+    shows(identityAsked, () => {
       type("bob", "wrong", "corp.it")
       staff.connectionFailed(ConnectionFailReason.NoSecrets)
       when(() => !panel.busy, anotherCard, "the join of a second network ends")
-    })
+    }, "the prompt shows, the identity with the keys")
   }
 
   function anotherCard() {
     same(noted(), failedJoin("staff", "bob", "802-1x.system-ca-certs yes 802-1x.domain-suffix-match corp.it", 2), "with no realm: checked against the domain typed; lines that tell nothing of this attempt read once more, a moment later")
     same(panel.failure, { ssid: "staff", why: "Passphrase required", unconfirmed: false, verb: "connect" }, "no certificate error of this attempt's: NetworkManager's reason, and no offer")
     check(offer() === null, "no offer")
-    when(() => field("Passphrase") !== null, () => after(50, both), "the password asked again")
+    shows(() => keys(field("Passphrase")), both, "asked again with the identity typed: the password has the keys")
   }
 
   function both() {
-    check(field("Passphrase").activeFocus && !field("Identity (user@domain)").activeFocus, "asked again with the identity typed: the password has the keys")
+    check(!field("Identity (user@domain)").activeFocus, "not the identity")
     start(4, test.certError("staff") + "\n" + test.refused("staff"))
     enter()
     when(() => !panel.busy, () => {
@@ -604,15 +617,11 @@ ShellRoot {
   function reopened() {
     panel.close()
     panel.open()
-    after(100, () => {
-      check(said("Wrong password"), "opened again: the row says how the join failed")
+    shows(() => said("Wrong password"), () => {
       panel.joinOrLeave(rowOf("staff"))
       check(field("Passphrase") !== null && panel.failure === null, "a click on it: the fields at once, with no failure left in their place")
-      after(50, () => {
-        check(field("Identity (user@domain)").activeFocus, "the identity, empty, has the keys")
-        closing()
-      })
-    })
+      shows(() => keys(field("Identity (user@domain)")), closing, "the identity, empty, has the keys")
+    }, "opened again: the row says how the join failed")
   }
 
   // Closed while the join runs: NetworkManager's word opens no prompt, and
@@ -627,7 +636,7 @@ ShellRoot {
     when(() => !panel.busy, () => {
       upSleep.setText("0\n")
       panel.open()
-      after(100, () => {
+      shows(() => !!rowOf("staff"), () => {
         same(field("Passphrase"), null, "opened again: no prompt reopened behind it")
         same(panel.failure, { ssid: "staff", why: Model.UNCONFIRMED_TEXT, unconfirmed: true, verb: "connect" }, "the row says the server could not be confirmed")
         check(said(Model.UNCONFIRMED_TEXT), "on the row")
@@ -635,7 +644,7 @@ ShellRoot {
         check(field("Passphrase") !== null && offer() === null && panel.failure === null, "a fresh prompt: the fields, empty, and no offer, as nothing typed is left to join with")
         panel.close()
         known()
-      })
+      }, "opened again, the rows shown")
     }, "the join of the closed panel ends")
   }
 
@@ -665,29 +674,35 @@ ShellRoot {
     same([eduroam.connects, panel.busy, noted().length], [1, false, 0], "and no join of the saved profile")
     start(4, test.certError("eduroam"))
     enter()
-    when(() => !panel.busy, () => after(100, () => {
+    when(() => !panel.busy, () => shows(() => keys(news(Model.UNCONFIRMED_TEXT)), () => {
       press(Qt.Key_Return)
       check(field("Passphrase") !== null && offer() === null, "Return: the fields again")
       same([eduroam.connects, panel.busy], [1, false], "and no join of the saved profile either")
       panel.close()
       eduroam.known = false
       psk()
-    }), "the known network's second join ends")
+    }, "the box that says why has the keys"), "the known network's second join ends")
   }
 
   // Another join under way, a panel's on another screen (holding the
   // user's join lock, in their runtime dir, as one does): the row says so,
   // and nothing is asked of NetworkManager.
-  Process { id: holder; command: ["flock", Quickshell.env("XDG_RUNTIME_DIR") + "/nova-join-enterprise.lock", "sleep", "3"] }
+  // It says when it holds the lock.
+  Process {
+    id: holder
+    property bool holds: false
+    command: ["flock", Quickshell.env("XDG_RUNTIME_DIR") + "/nova-join-enterprise.lock", "sh", "-c", "echo held; sleep 3"]
+    stdout: SplitParser { onRead: holder.holds = true }
+  }
 
   function busyJoin() {
     holder.running = true
-    after(300, () => {
+    when(() => holder.holds, () => {
       panel.open()
       panel.syncRows()
       panel.joinOrLeave(rowOf("staff"))
       start(0, "")
-      after(100, () => {
+      shows(identityAsked, () => {
         type("bob@corp.it", "secret")
         when(() => !panel.busy, () => {
           same(panel.failure && panel.failure.why, Model.BUSY_TEXT, "another join under way: said")
@@ -695,8 +710,8 @@ ShellRoot {
           panel.close()
           when(() => !holder.running, serverDomain, "the other join ends")
         }, "the join that found another under way ends")
-      })
-    })
+      }, "the prompt shows, the identity with the keys")
+    }, "another join holds the lock")
   }
 
   // An identity with no realm: the prompt asks for the server's domain
@@ -707,7 +722,7 @@ ShellRoot {
     panel.open()
     panel.syncRows()
     panel.joinOrLeave(rowOf("staff"))
-    after(100, () => {
+    shows(identityAsked, () => {
       const domain = () => field(Model.DOMAIN_PLACEHOLDER)
       const nothingJoined = () => [panel.busy, noted().filter(line => line.startsWith("nmcli") || line.startsWith("journalctl"))]
       start(4, test.refused("staff"))
@@ -719,15 +734,14 @@ ShellRoot {
       press(Qt.Key_Return)
       check(field("Passphrase").activeFocus, "Enter, the domain left empty: the password")
       press(..."pw".split(""), Qt.Key_Return)
-      after(50, () => {
-        same(nothingJoined(), [false, []], "with no domain, Enter joins nothing")
-        check(domain().activeFocus, "and the keys go to the domain")
+      same(nothingJoined(), [false, []], "with no domain, Enter joins nothing")
+      shows(() => keys(domain()), () => {
         check(offer() !== null && said(Model.UNCHECKED_NOTE) && button("Edit") === null, "the one way on without it offered: Join Without Checking, and what it means")
         press(..."corp".split(""))
         check(said(Model.DOMAIN_WRONG) && offer() !== null, "no domain name: said, and still offered")
         click(tick())
-        after(50, () => {
-          same(nothingJoined(), [false, []], "nor does the tick join")
+        same(nothingJoined(), [false, []], "nor does the tick join")
+        shows(() => keys(domain()), () => {
           press(...".IT.".split(""))
           check(!said(Model.DOMAIN_WRONG) && !said(Model.DOMAIN_NEEDED) && offer() === null, "a domain name: no line, no offer")
           press(Qt.Key_Down, Qt.Key_Return)
@@ -736,9 +750,9 @@ ShellRoot {
             panel.close()
             passwordFirst()
           }, "the join with a domain typed ends")
-        })
-      })
-    })
+        }, "the keys back in the domain")
+      }, "and the keys go to the domain")
+    }, "the prompt shows, the identity with the keys")
   }
 
   // The password typed first, then an identity with no realm, then the
@@ -747,18 +761,17 @@ ShellRoot {
     panel.open()
     panel.syncRows()
     panel.joinOrLeave(rowOf("staff"))
-    after(100, () => {
+    shows(identityAsked, () => {
       start(4, test.refused("staff"))
       retype(field("Passphrase"), "pw")
       retype(field("Identity (user@domain)"), "bob")
       click(tick())
-      after(50, () => {
-        same([panel.busy, noted().length], [false, 0], "the password first, then the identity: the tick joins nothing")
-        check(field(Model.DOMAIN_PLACEHOLDER) !== null && field(Model.DOMAIN_PLACEHOLDER).activeFocus, "the domain is asked for, with the keys")
+      same([panel.busy, noted().length], [false, 0], "the password first, then the identity: the tick joins nothing")
+      shows(() => keys(field(Model.DOMAIN_PLACEHOLDER)), () => {
         panel.close()
         realmTakenAway()
-      })
-    })
+      }, "the domain is asked for, with the keys")
+    }, "the prompt shows, the identity with the keys")
   }
 
   // An identity with a realm, its realm then taken away: nothing joined.
@@ -766,22 +779,21 @@ ShellRoot {
     panel.open()
     panel.syncRows()
     panel.joinOrLeave(rowOf("staff"))
-    after(100, () => {
+    shows(identityAsked, () => {
       start(4, test.refused("staff"))
       retype(field("Identity (user@domain)"), "bob@uni.it")
       retype(field("Passphrase"), "pw")
       retype(field("Identity (user@domain)"), "bob")
       click(tick())
-      after(50, () => {
-        same([panel.busy, noted().length], [false, 0], "bob@uni.it made bob: the tick joins nothing")
-        check(field(Model.DOMAIN_PLACEHOLDER) !== null && field(Model.DOMAIN_PLACEHOLDER).activeFocus, "the domain is asked for, with the keys")
+      same([panel.busy, noted().length], [false, 0], "bob@uni.it made bob: the tick joins nothing")
+      shows(() => keys(field(Model.DOMAIN_PLACEHOLDER)), () => {
         click(offer())
         when(() => !panel.busy && noted().length > 0, () => {
           same(addLine(), made("staff", "bob", ""), "Join Without Checking: joined so, by the user's choice")
           realmAfter()
         }, "the join without the check ends")
-      })
-    })
+      }, "the domain is asked for, with the keys")
+    }, "the prompt shows, the identity with the keys")
   }
 
   // The identity given a realm: the domain is no longer asked for, and the
@@ -808,23 +820,23 @@ ShellRoot {
     panel.joinOrLeave(rowOf("staff"))
     upSleep.setText("1\n")
     start(0, "")
-    after(100, () => {
+    shows(identityAsked, () => {
       type("bob@corp.it", "secret")
       when(() => noted().indexOf(test.up) >= 0, () => {
         radio.networks = { values: [eduroam, house] }
-        after(100, () => {
-          same([panel.busy, !rowOf("staff"), noted().some(line => line.startsWith("nmcli connection delete"))], [true, true, false],
-            "the network missing from a scan mid-join: the join still under way, its profile kept")
-          when(() => !panel.busy, () => {
-            upSleep.setText("0\n")
-            check(noted().indexOf("nmcli connection modify uuid U connection.id staff connection.autoconnect yes") >= 0, "the script joined it")
-            same([panel.failure, field("Passphrase") === null], [null, true], "joined, the action is over, the network still missing, and the prompt put away")
-            radio.networks = { values: [eduroam, staff, house] }
-            after(100, joinedNotUp)
-          }, "the join ends")
-        })
+        // The rows are taken as the networks change, and an action whose
+        // network is gone settles then.
+        same([panel.busy, !rowOf("staff"), noted().some(line => line.startsWith("nmcli connection delete"))], [true, true, false],
+          "the network missing from a scan mid-join: the join still under way, its profile kept")
+        when(() => !panel.busy, () => {
+          upSleep.setText("0\n")
+          check(noted().indexOf("nmcli connection modify uuid U connection.id staff connection.autoconnect yes") >= 0, "the script joined it")
+          same([panel.failure, field("Passphrase") === null], [null, true], "joined, the action is over, the network still missing, and the prompt put away")
+          radio.networks = { values: [eduroam, staff, house] }
+          shows(() => !!rowOf("staff"), joinedNotUp, "the network back in range, its row shown")
+        }, "the join ends")
       }, "the script runs")
-    })
+    }, "the prompt shows, the identity with the keys")
   }
 
   // The script joined, and the network, in range, is not connected (the
@@ -833,16 +845,16 @@ ShellRoot {
   function joinedNotUp() {
     panel.joinOrLeave(rowOf("staff"))
     start(0, "")
-    after(100, () => {
+    shows(identityAsked, () => {
       type("bob@corp.it", "secret")
       when(() => noted().indexOf("nmcli connection modify uuid U connection.id staff connection.autoconnect yes") >= 0, () => {
         when(() => !panel.busy, () => {
           same([panel.failure, field("Passphrase") === null, patience(), staff.connected], [null, true, 0, false],
             "joined, the network not connected: the action over, with no failure, the prompt put away")
-          after(100, pastSignIn)
+          when(() => !panel.enterprise.running, () => shows(() => !!rowOf("staff"), pastSignIn, "the rows shown"), "the script ends")
         }, "the action is over once the script joined")
       }, "the script joins")
-    })
+    }, "the prompt shows, the identity with the keys")
   }
 
   // nmcli gave up waiting with the card past the sign-in, on this join's
@@ -853,24 +865,24 @@ ShellRoot {
     panel.joinOrLeave(rowOf("staff"))
     device.setText("GENERAL.STATE:70 (connecting (getting IP configuration))\nGENERAL.CON-UUID:" + test.uuid + "\n")
     start(3, "")
-    after(100, () => {
+    shows(identityAsked, () => {
       type("bob@corp.it", "secret")
       when(() => !panel.busy, () => {
         same(panel.failure && panel.failure.why, Wifi.TIMED_OUT.connect, "nmcli gave up waiting: said")
         check(noted().indexOf("nmcli connection modify uuid U connection.id staff connection.autoconnect yes") >= 0
           && noted().indexOf("nmcli connection delete uuid U") < 0, "past the sign-in, on this join's profile: kept, as the network's")
         staff.connected = true
-        after(100, () => {
-          same([panel.failure, field("Passphrase") === null, field("Identity (user@domain)") === null, news(Wifi.TIMED_OUT.connect) === null], [null, true, true, true],
-            "the network joined after all: no failure, and the prompt put away")
-          check(said("Connected"), "the row says it is connected")
-          staff.connected = false
-          device.setText("\n")
-          panel.close()
-          finish()
-        })
+        // The rows are taken as the network joins (its connected), and with
+        // them the prompt and the failure it no longer needs.
+        same([panel.failure, field("Passphrase") === null, field("Identity (user@domain)") === null, news(Wifi.TIMED_OUT.connect) === null], [null, true, true, true],
+          "the network joined after all: no failure, and the prompt put away")
+        check(said("Connected"), "the row says it is connected")
+        staff.connected = false
+        device.setText("\n")
+        panel.close()
+        finish()
       }, "the timed-out join ends")
-    })
+    }, "the prompt shows, the identity with the keys")
   }
 
   // A passphrase's prompt: the same while its join runs, and while its
@@ -880,27 +892,25 @@ ShellRoot {
     panel.syncRows()
     panel.joinOrLeave(rowOf("home"))
     check(field("Passphrase") !== null && field("Identity (user@domain)") === null, "a passphrase's network asks for a passphrase alone")
-    after(100, () => {
+    shows(() => keys(field("Passphrase")), () => {
       retype(field("Passphrase"), "hunter22")
       press(Qt.Key_Return)
       same([house.psks, panel.busy, patience()], [1, true, Wifi.PATIENCE], "Enter joins with it, waiting as long as for any other action")
-      after(100, () => {
-        check(news("Connecting...") !== null && news("Connecting...").activeFocus, "joining: the box that says so has the keys")
+      shows(() => keys(news("Connecting...")), () => {
         wifiSwitch().hovered(true)
         press(Qt.Key_W, Qt.Key_Return, Qt.Key_Space, Qt.Key_Tab)
         same([networking.wifiEnabled, panel.busy, fakeBar.switches], [true, true, 0], "w, Return and Space with the switch under the pointer, and Tab, do nothing")
         house.connectionFailed(ConnectionFailReason.WifiAuthTimeout)
         same(panel.failure && panel.failure.why, "Wrong password", "a wrong passphrase: said")
-        after(100, () => {
-          check(news("Wrong password") !== null && news("Wrong password").activeFocus, "the box that says so has the keys")
+        shows(() => keys(news("Wrong password")), () => {
           press(Qt.Key_W, Qt.Key_Space, Qt.Key_Tab)
           same([networking.wifiEnabled, fakeBar.switches, house.psks], [true, 0, 1], "and keys typed on into it do nothing")
           when(() => field("Passphrase") !== null, () => {
             panel.close()
             busyJoin()
           }, "after two seconds, the passphrase is asked again")
-        })
-      })
-    })
+        }, "the box that says so has the keys")
+      }, "joining: the box that says so has the keys")
+    }, "a passphrase's prompt shows, with the keys")
   }
 }
