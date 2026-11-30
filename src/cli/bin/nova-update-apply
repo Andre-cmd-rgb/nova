@@ -242,29 +242,55 @@ record_packages() {
   grep -v '^#' -- "$BEGAN" || true
 }
 
-# The record written whole, beside it and renamed (write_file), the package
-# lines from stdin: one that is there is whole.
-record_write() { # snapshot lists foreign [cut]
+# The record's "# key: value" lines, each in a word of its own.
+RECORD_KEYS=(snapshot lists foreign cut explicit)
+
+# The record written whole, beside it and renamed (write_file): a "# key:
+# value" line for each key=value given with a value, the package lines from
+# stdin. One that is there is whole.
+record_write() { # key=value...
+  local pair
   {
-    [[ -z $1 ]] || printf '# snapshot: %s\n' "$1"
-    [[ -z $2 ]] || printf '# lists: %s\n' "$2"
-    [[ -z $3 ]] || printf '# foreign: %s\n' "$3"
-    [[ -z ${4:-} ]] || printf '# cut: %s\n' "$4"
+    for pair in "$@"; do
+      [[ -z ${pair#*=} ]] || printf '# %s: %s\n' "${pair%%=*}" "${pair#*=}"
+    done
     cat
   } | write_file "$BEGAN"
 }
 
+# Its "# key: value" lines as record_write takes them, those given set as
+# given (key=value), the rest as they are.
+record_keys() { # key=value...
+  local key pair value
+  for key in "${RECORD_KEYS[@]}"; do
+    value=$(record_value "$key")
+    for pair in "$@"; do
+      [[ ${pair%%=*} != "$key" ]] || value=${pair#*=}
+    done
+    printf '%s=%s\n' "$key" "$value"
+  done
+}
+
 # One of its "# key: value" lines set, the rest as it was.
 record_set() { # key value
-  local snapshot lists foreign cut
-  snapshot=$(record_value snapshot) lists=$(record_value lists) foreign=$(record_value foreign) cut=$(record_value cut)
-  case $1 in
-    snapshot) snapshot=$2 ;;
-    lists) lists=$2 ;;
-    foreign) foreign=$2 ;;
-    cut) cut=$2 ;;
-  esac
-  record_packages | record_write "$snapshot" "$lists" "$foreign" "$cut"
+  local -a keys=()
+  mapfile -t keys < <(record_keys "$1=$2")
+  record_packages | record_write "${keys[@]}"
+}
+
+# The packages installed explicitly, by name, on a line, "-" for none: all
+# but those a desc says went in as a dependency (%REASON% 1; libalpm writes
+# the reason only for one). A folder with no desc says nothing, and counts
+# as explicit, as pacman takes a package whose reason it does not know.
+explicit_names() {
+  local -a descs=()
+  local names
+  descs=("$ROOT"/var/lib/pacman/local/*/desc)
+  [[ -e ${descs[0]} ]] || descs=()
+  names=$(LC_ALL=C comm -23 <(installed_list | sed 's/-[^-]*-[^-]*$//' | LC_ALL=C sort -u) \
+    <( (( ! ${#descs[@]} )) || LC_ALL=C awk 'FNR == 1 { prev = "" } prev == "%NAME%" { name = $0 }
+      prev == "%REASON%" && $0 + 0 != 0 { print name } { prev = $0 }' "${descs[@]}" | LC_ALL=C sort -u) | paste -sd' ')
+  printf '%s\n' "${names:--}"
 }
 
 # The record of what was in before the update, made by its first try, with
@@ -278,16 +304,17 @@ keep_record() { # 1 when this try found the copies
   local -a before=()
   [[ ! -e $BEGAN ]] || return 0
   if (( ! $1 )) || [[ -e $BOOT_UNCHECKED ]]; then
-    installed_list | record_write "$( (( $1 )) || echo "${pre:-}")" '' ''
+    # Each package whole, its reason in its desc, which mark_as_deps reads.
+    installed_list | record_write "snapshot=$( (( $1 )) || echo "${pre:-}")" "explicit=$(explicit_names)"
     return 0
   fi
   mapfile -t before < <(lists_before)
   if (( ! ${#before[@]} )); then
     warn "could not tell what the update that did not finish put in: its package lists from before it are gone"
-    installed_list | record_write '' '' ''
+    installed_list | record_write
     return 0
   fi
-  LC_ALL=C comm -12 <(installed_list | LC_ALL=C sort -u) <(printf '%s\n' "${before[@]}") | record_write '' '' ''
+  LC_ALL=C comm -12 <(installed_list | LC_ALL=C sort -u) <(printf '%s\n' "${before[@]}") | record_write
 }
 
 # The packages of the package lists from before the update (the copy beside
@@ -1044,7 +1071,9 @@ all_in() {
   in_transaction=0
   # Every package is in, its hooks run: from here a try has nothing of this
   # one to put in again.
-  installed_list | record_write "$(record_value snapshot)" "$(record_value lists)" "$(record_value foreign)"
+  local -a keys=()
+  mapfile -t keys < <(record_keys cut=)
+  installed_list | record_write "${keys[@]}"
 }
 
 # What an earlier try at this update put in before it stopped (pacman
@@ -1124,6 +1153,25 @@ read_release_lists() { # pacman arguments after -Syy
   fi
 }
 
+# A package cut short goes in again as pacman puts in one it is named:
+# explicitly. One that was not before the update's first try (the record's
+# list of those: one a dependency then, or one the release brings as one) is
+# marked a dependency again, as pacman had it, never with --asdeps on the
+# transaction, which would mark every package it names. Without the list (a
+# record made by a later try, of a half-done system) nothing is marked.
+mark_as_deps() { # package...
+  local explicit name
+  local -a deps=()
+  explicit=$(record_value explicit)
+  [[ -n $explicit ]] || return 0
+  for name in "$@"; do
+    [[ " $explicit " == *" $name "* ]] || deps+=("$name")
+  done
+  (( ${#deps[@]} )) || return 0
+  transaction pacman -D --asdeps -- "${deps[@]}" ||
+    warn "could not mark ${deps[*]} as dependencies again, as they were (sudo pacman -D --asdeps ${deps[*]} does)"
+}
+
 # The keyrings, at the release's version, before anything else: pacman
 # checks its packages with them. A keyring pacman was putting in when it
 # stopped (its folder cut short, or put aside by a try that stopped then)
@@ -1154,6 +1202,7 @@ update_keyrings() { # the folders cut short
   transaction "${env_skip[@]}" pacman -S --needed --noconfirm "${overwrite[@]}" -- "${KEYRINGS[@]}" || pacman_failed
   (( ! stopping )) || pacman_failed
   record_set cut "${kept[*]}"
+  mark_as_deps "${names[@]}"
 }
 
 # Of the packages cut short (put_aside_cut_short, the record's), those
@@ -1630,6 +1679,7 @@ main() {
   log_from=$(stat -c %s -- "$PACMAN_LOG" 2> /dev/null) || log_from=0
   transaction "${env_skip[@]}" pacman "${pacman_args[@]}" "${overwrite[@]}" "${targets[@]}" || pacman_failed
   all_in
+  mark_as_deps "${cut_names[@]}"
   (( ! ${#left[@]} )) || drop_left_behind "${env_skip[@]}"
   trap - INT
 

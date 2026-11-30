@@ -1821,6 +1821,37 @@ boot_unchecked() {
   [ ! -e "$NOVA_ROOT/var/lib/pacman/local/glibc-2.43-1" ]
 }
 
+# Named, pacman puts a package in explicitly. glibc went in as a dependency,
+# and openssl-3 is one the release brings: cut short, both are marked
+# dependencies again once in, as pacman had them. nano, which was explicit,
+# stays so.
+@test "a package cut short goes in again as the dependency it was, or the release brings it as" {
+  prepare_update
+  installed_old
+  installed nano-8.0-1
+  printf '%%NAME%%\nglibc\n\n%%VERSION%%\n2.42-1\n\n%%REASON%%\n1\n\n' >"$NOVA_ROOT/var/lib/pacman/local/glibc-2.42-1/desc"
+  pacman_puts_bash 1
+  run run_update
+  [ "$status" -eq 1 ]
+  grep -qx '# explicit: bash linux-nova nano' "$REPOFILE.nova-began"
+  local db=$NOVA_ROOT/var/lib/pacman/local cache=$NOVA_ROOT/var/cache/pacman/pkg
+  rm -r "$db/glibc-2.42-1" "$db/nano-8.0-1"
+  mkdir -p "$db/glibc-2.43-1" "$db/nano-8.1-1" "$db/openssl-3-3.5.0-1"
+  put "$cache/glibc-2.43-1-x86_64.pkg.tar.zst"
+  put "$cache/nano-8.1-1-x86_64.pkg.tar.zst"
+  put "$cache/openssl-3-3.5.0-1-x86_64.pkg.tar.zst"
+  printf '%s\n' 'extra nano 8.1-1' 'core openssl-3 3.5.0-1' >"$SCRATCH/more-lists"
+  pacman_puts_bash 0
+  sed -i 's/glibc) version=2.42-1/glibc) version=2.43-1/' "$SCRATCH/lists"
+  rm "$SCRATCH/calls"
+  run run_update
+  [ "$status" -eq 0 ]
+  grep -qx 'pacman -Su --noconfirm -- bash glibc nano openssl-3' "$SCRATCH/calls"
+  # After the transaction, never with --asdeps on it.
+  [ "$(grep -e '^pacman -Su' -e '^pacman -D' "$SCRATCH/calls")" = "pacman -Su --noconfirm -- bash glibc nano openssl-3
+pacman -D --noconfirm --asdeps -- glibc openssl-3" ]
+}
+
 # The folder taken out, a try that stops before glibc is in: the record keeps
 # its name for the next, which finds no folder of it.
 @test "a package cut short is put in by a later try too, when the try that took its folder out stopped first" {
