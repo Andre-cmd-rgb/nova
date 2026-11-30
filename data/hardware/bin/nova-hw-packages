@@ -84,9 +84,10 @@ usage() {
   exit 2
 }
 
-# Its help: how it is run, from its nova:args line, and the comment under
+# Its help, by the nova-cmd-help beside it, here and on the installer's
+# stick: how it is run, from its nova:args line, and the comment under
 # its nova: lines.
-help() { nova-cmd-help "${BASH_SOURCE[0]}"; }
+help() { "${BASH_SOURCE[0]%/*}/nova-cmd-help" "${BASH_SOURCE[0]}"; }
 
 mode=all kernel='' portable=0
 while (($#)); do

@@ -49,9 +49,9 @@ usage() {
   exit 2
 }
 
-# Its help: how it is run, from its nova:args line, and the comment under
-# its nova: lines.
-help() { nova-cmd-help "${BASH_SOURCE[0]}"; }
+# Its help, by the nova-cmd-help beside it (on PATH or not): how it is
+# run, from its nova:args line, and the comment under its nova: lines.
+help() { "${BASH_SOURCE[0]%/*}/nova-cmd-help" "${BASH_SOURCE[0]}"; }
 
 # A driver version as flatpak names its extension: 620.73.04 is nvidia-620-73-04.
 extension_name() { # version

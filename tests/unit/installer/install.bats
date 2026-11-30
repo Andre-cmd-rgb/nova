@@ -16,10 +16,13 @@ setup() {
   export NOVA_DMI_PATH="$SCRATCH/dmi"
   mkdir -p "$NOVA_INSTALLER_SHARE/hardware" "$NOVA_PCI_DEVICES_PATH" "$NOVA_EFI_PATH/efivars" "$NOVA_DMI_PATH"
   cp "$REPO_ROOT/installer/packages" "$NOVA_INSTALLER_SHARE/packages"
-  # The hardware helpers and profiles, as tools/build-iso puts them on the stick.
+  # The hardware helpers and the list of models, the files tools/build-iso
+  # puts on the stick, and a profile.
   cp -r "$REPO_ROOT/data/hardware/thinkpad-p1-gen4i" "$NOVA_INSTALLER_SHARE/hardware/"
-  cp "$REPO_ROOT/data/hardware/models" "$REPO_ROOT/data/hardware/bin/nova-hw-detect" "$REPO_ROOT/data/hardware/bin/nova-hw-model" \
-    "$REPO_ROOT/data/hardware/bin/nova-hw-packages" "$NOVA_INSTALLER_SHARE/hardware/"
+  local from to
+  while read -r from to; do
+    cp "$REPO_ROOT/$from" "$NOVA_INSTALLER_SHARE/hardware/$to"
+  done < <(sed -nE 's|^install -Dm[0-7]+ "\$root/([^"]+)" "\$share/hardware/([^"/]+)"$|\1 \2|p' "$REPO_ROOT/tools/build-iso")
   # shellcheck source=/dev/null
   source "$REPO_ROOT/installer/nova-install"
 }
@@ -47,6 +50,28 @@ disks_json() {
     sep=,
   done
   printf ']}\n'
+}
+
+# mkarchiso copies the image's files without their modes: each that is run
+# is named in profiledef.sh, or it is not one there.
+@test "the stick: every program tools/build-iso puts on it is run as one" {
+  local path checked=0 wrong=()
+  while read -r path; do
+    checked=$((checked + 1))
+    grep -qF "[\"$path\"]=\"0:0:755\"" "$REPO_ROOT/installer/iso/profiledef.sh" || wrong+=("$path")
+  done < <(sed -nE 's|^install -Dm755 "[^"]+" "\$(airootfs\|share)(/[^"]+)"$|\1 \2|p' "$REPO_ROOT/tools/build-iso" |
+    sed -E 's|^airootfs ||; s|^share |/usr/share/nova-installer|')
+  [ "${#wrong[@]}" -eq 0 ] || { printf '%s\n' "${wrong[@]}"; false; }
+  # nova-install and the hardware helpers.
+  [ "$checked" -ge 4 ]
+}
+
+# The hardware helpers find what they run beside them there, not on PATH.
+@test "the stick: nova-hw-packages says its help from there" {
+  PATH=/usr/bin:/bin run "$NOVA_INSTALLER_SHARE/hardware/nova-hw-packages" --help
+  [ "$status" -eq 0 ]
+  [[ ${lines[0]} == "Usage: nova-hw-packages "* ]]
+  [ "$(find "$NOVA_INSTALLER_SHARE/hardware" -maxdepth 1 -type f | wc -l)" -ge 5 ]
 }
 
 @test "partition_path: NVMe and MMC disks get a p before the number" {

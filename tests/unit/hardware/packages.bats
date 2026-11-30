@@ -268,8 +268,9 @@ p1() {
   [ "$status" -eq 2 ]
   run "$packages" lib32
   [ "$status" -eq 2 ]
-  # Its help is read by nova-cmd-help, beside it once installed.
-  PATH="$REPO_ROOT/src/cli/bin:$PATH" run "$packages" --help
+  # Its help is read by the nova-cmd-help beside it, installed or on the stick.
+  cp "$packages" "$REPO_ROOT/src/cli/bin/nova-cmd-help" "$SCRATCH/"
+  run "$SCRATCH/nova-hw-packages" --help
   [ "$status" -eq 0 ]
   [[ $output == *--lib32* ]]
 }

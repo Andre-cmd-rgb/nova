@@ -133,6 +133,43 @@ setup_file() {
   [[ ${lines[0]} == "nova-install: install Nova"* ]]
 }
 
+# Each runs the nova-cmd-help beside it, so its help is there whether or not
+# PATH has Nova's helpers (a full path from a terminal, or the installer's
+# stick, where nova-hw-packages has one of its own).
+@test "every helper that prints its header as its help runs nova-cmd-help from beside it" {
+  local file name checked=0 wrong=()
+  for file in "$ROOT"/usr/lib/nova/bin/*; do
+    name=${file##*/}
+    [[ $name != nova-cmd-help ]] && grep -q nova-cmd-help "$file" || continue
+    checked=$((checked + 1))
+    PATH=/usr/bin:/bin run "$file" --help
+    [[ $status -eq 0 && ${lines[0]} == "Usage: $name "* ]] || wrong+=("$name: $status ${lines[0]:-}")
+  done
+  [ "${#wrong[@]}" -eq 0 ] || { printf '%s\n' "${wrong[@]}"; false; }
+  [ "$checked" -ge 5 ]
+}
+
+# Only the comment under the header is help: none for a file with no header,
+# or with no comment under it, however many come further down; and a file
+# named like an awk variable is read as a file.
+@test "nova-cmd-help reads the header at the top of the file, and only that" {
+  setup_scratch
+  printf '%s\n' '#!/bin/bash' '' '# nova:summary=Said' '# nova:args=<x>' '' '# Its help,' '# in two lines.' '' 'set -euo pipefail' '# Not help.' >"$SCRATCH/a=b"
+  printf '%s\n' '#!/bin/bash' '' '# nova:summary=Said' '# nova:args=<x>' '' 'set -euo pipefail' '' '# Not help.' >"$SCRATCH/bare"
+  printf '%s\n' '#!/bin/bash' '' 'set -euo pipefail' '' '# nova:args=<x>' '# Not help.' >"$SCRATCH/none"
+  local named bare
+  run timeout 5 "$REPO_ROOT/src/cli/bin/nova-cmd-help" "$SCRATCH/a=b"
+  named=$output
+  run timeout 5 "$REPO_ROOT/src/cli/bin/nova-cmd-help" "$SCRATCH/bare"
+  bare=$output
+  run timeout 5 "$REPO_ROOT/src/cli/bin/nova-cmd-help" "$SCRATCH/none"
+  teardown_scratch
+  [ "$named" = $'Usage: a=b <x>\n\nIts help,\nin two lines.' ]
+  [ "$bare" = 'Usage: bare <x>' ]
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+}
+
 # An error, or a warning, on stderr begins with the name of the program that
 # says it, `nova-update: ...`, as the Rust programs' do: the file's own name,
 # whatever words ran it (nova update) and whatever ran it (pkexec, systemd).

@@ -33,9 +33,9 @@ die() {
   exit 1
 }
 
-# Its help: how it is run, from its nova:args line, and the comment under
-# its nova: lines.
-help() { nova-cmd-help "${BASH_SOURCE[0]}"; }
+# Its help, by the nova-cmd-help beside it (on PATH or not): how it is
+# run, from its nova:args line, and the comment under its nova: lines.
+help() { "${BASH_SOURCE[0]%/*}/nova-cmd-help" "${BASH_SOURCE[0]}"; }
 
 # The jq both the list and the rules are made with.
 #

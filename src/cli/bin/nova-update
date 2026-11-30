@@ -86,9 +86,9 @@ die() {
 }
 warn() { printf 'nova-update: %s\n' "$*" >&2; }
 
-# Its help: how it is run, from its nova:args line, and the comment under
-# its nova: lines.
-help() { nova-cmd-help "${BASH_SOURCE[0]}"; }
+# Its help, by the nova-cmd-help beside it (on PATH or not): how it is
+# run, from its nova:args line, and the comment under its nova: lines.
+help() { "${BASH_SOURCE[0]%/*}/nova-cmd-help" "${BASH_SOURCE[0]}"; }
 
 # v1.0.0-beta.1 -> 1.0.0beta.1, the form the nova package's pkgver takes
 tag_pkgver() {

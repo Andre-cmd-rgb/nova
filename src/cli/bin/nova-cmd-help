@@ -4,17 +4,23 @@
 # nova:args=<file>
 # nova:hidden=true
 
-# For a helper with more to say than its Usage line, which runs this on
-# itself for --help (nova input --help): "Usage: <name> <its nova:args>",
-# a blank line, and the comment under its nova: lines, up to the first line
-# that is no comment. Its words are then written once, where they are read
-# in the file too.
+# For a helper with more to say than its Usage line, which runs the
+# nova-cmd-help beside it on itself for --help (nova input --help):
+# "Usage: <name> <its nova:args>", a blank line, and the comment under
+# its nova: lines, up to the first line that is no comment. Its words are
+# then written once, where they are read in the file too. The header is the
+# file's top, under the #! line: a file that begins otherwise has none, and
+# a comment further down is never its help.
 
 set -euo pipefail
 
 (($# == 1)) || { echo "Usage: nova-cmd-help <file>" >&2; exit 2; }
+# The file on stdin: awk would take a name with an = in it for a variable
+# and an option's for an option, wherever it came.
 awk -v name="${1##*/}" '
-  sub(/^# nova:args=/, "") { print "Usage: " name " " $0 "\n" }
-  /^# nova:/ { block = 1; next }
-  block && /^#/ { on = 1; sub(/^# ?/, ""); print; next }
-  on { exit }' "$1"
+  /^# nova:/ && at < 2 { at = 1; if (sub(/^# nova:args=/, "")) print "Usage: " name " " $0 "\n"; next }
+  !at && (NR == 1 && /^#!/ || /^$/) { next }
+  at == 1 && /^$/ { at = 2; next }
+  at && /^#/ { at = 3; sub(/^# ?/, ""); print; next }
+  at == 2 && /^$/ { next }
+  { exit }' <"$1"
