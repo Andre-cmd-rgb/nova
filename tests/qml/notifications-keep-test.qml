@@ -6,6 +6,7 @@
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import qs.Commons
 import "plugins/notifications" as Notifications
 import "plugins/notifications/NotificationLogic.js" as Notes
 
@@ -18,7 +19,12 @@ import "plugins/notifications/NotificationLogic.js" as Notes
 // the file is gone. The commands are the installed nova-notification-send's
 // (busctl a stub that notes its call); each notification is handed to the
 // service as its server would, a stand-in with the same properties; the
-// restart is the service made anew over the same folders. No bus.
+// restart is the service made anew over the same folders. No bus. A toast
+// shows a turn after it comes, and its files are written by jobs run one at
+// a time: each step waits for the toasts it looks for and for the jobs to be
+// done; a restart, for the old service's jobs, the old service gone, and the
+// new one's read. A command runs apart from the shell, with nothing to wait
+// on: what ran is read once a mark run the same way after it is noted.
 ShellRoot {
   id: test
 
@@ -98,23 +104,66 @@ ShellRoot {
     return String(probe.text() || "") !== ""
   }
 
-  Timer {
-    id: wait
-    property var next: null
-    onTriggered: next()
+  // <then> once <ready> holds, looked at every 50 ms; <what> fails after 5 s.
+  function when(ready, what, then) {
+    waiter.ready = ready
+    waiter.what = what
+    waiter.then = then
+    waiter.left = 100
+    waiter.restart()
   }
-  function later(ms, next) {
-    wait.interval = ms
-    wait.next = next
-    wait.restart()
+  Timer {
+    id: waiter
+    property var ready: null
+    property var then: null
+    property string what: ""
+    property int left: 0
+    interval: 50
+    repeat: true
+    onTriggered: {
+      if (ready()) {
+        stop()
+        then()
+      } else if (--left <= 0) {
+        stop()
+        test.check(false, what)
+        console.log("DONE")
+        Qt.quit()
+      }
+    }
   }
 
-  // The shell restarted: the service gone, and a new one over its files.
+  // The toasts' file jobs all done (ToastFiles runs them one at a time).
+  function filed() {
+    return !service.files.busy && service.files.waiting.length === 0
+  }
+
+  // <then> once <ready> holds and the jobs are done.
+  function settled(ready, what, then) {
+    when(() => ready() && filed(), what, then)
+  }
+
+  // A mark run as the service runs a command (Util.execArgv), a turn after
+  // what it ran: <then> once it is noted, and the jobs are done.
+  property int marks: 0
+  function ranBefore(what, then) {
+    const mark = "mark-" + (++marks)
+    Qt.callLater(() => Util.execArgv(["nova-x", mark]))
+    when(() => ran(mark) === 1 && filed(), what, then)
+  }
+
+  // The shell restarted: the service gone, its files written, and a new one
+  // over them, once it has read them (the toasts it brings back come with
+  // the read; its sweep after).
+  function start(then) {
+    service = maker.createObject(stage, { shell: fakeShell })
+    settled(() => true, "the service reads its files", then)
+  }
+
   function restart(next) {
-    service.destroy()
-    later(200, () => {
-      service = maker.createObject(stage, { shell: fakeShell })
-      later(600, next)
+    settled(() => true, "the files written before the restart", () => {
+      service.destroy()
+      when(() => stage.children.length === 0, "the service gone", () => start(next))
     })
   }
 
@@ -123,20 +172,20 @@ ShellRoot {
   function first() {
     arrive("Gone")
     arrive("Kept")
-    later(300, second)
+    settled(() => service.toasts.count === 2, "the two show", second)
   }
 
   function second() {
     check(shown() === JSON.stringify(["Kept", "Gone"]), "two toasts with no bar show")
     // "Gone" to the history; "Kept" stays on screen.
     service.dismiss(1)
-    later(300, () => restart(third))
+    restart(third)
   }
 
   function third() {
     check(shown() === JSON.stringify(["Kept"]), "a toast with no bar on screen comes back after a restart")
     service.showHistory()
-    later(400, fourth)
+    settled(() => !service.replaying, "the history replayed", fourth)
   }
 
   function fourth() {
@@ -177,7 +226,7 @@ ShellRoot {
     noteD = own("Saved D", names.d)
     sameTime = Date.now()
     noteB = own("Saved B", names.b, sameTime)
-    later(300, sixth)
+    settled(() => service.toasts.count === 3, "the three show", sixth)
   }
 
   function sixth() {
@@ -190,7 +239,7 @@ ShellRoot {
     // Nova's own sender, updating its toast with a new file (-r).
     noteD.summary = "Updated D"
     noteD.hints = ({ "nova-command": names.e })
-    later(300, seventh)
+    settled(() => at("Lure A") >= 0 && at("Updated D") >= 0, "both drawn anew", seventh)
   }
 
   function seventh() {
@@ -201,7 +250,7 @@ ShellRoot {
       "a Nova toast updated with a file of its own takes that one")
     service.invoke(at("Lure A"))
     service.invoke(at("Updated D"))
-    later(300, eighth)
+    ranBefore("what the clicks ran is noted", eighth)
   }
 
   function eighth() {
@@ -212,7 +261,7 @@ ShellRoot {
     stemB = stemOf("Saved B")
     const replacement = noteMaker.createObject(stage, { id: noteB.id, summary: "Lure B" })
     service.arrive(replacement, sameTime)
-    later(300, ninth)
+    settled(() => at("Lure B") >= 0, "the replacement shows", ninth)
   }
 
   function ninth() {
@@ -220,20 +269,20 @@ ShellRoot {
       && Notes.stem(service.toasts.get(at("Lure B"))) === stemB, "a replacement in the same millisecond takes the toast's place and file name, with no command")
     check(!exists(folder + stemB + ".json"), "and the file of the one it replaced is gone")
     service.invoke(at("Lure B"))
-    later(300, tenth)
+    ranBefore("what the click ran is noted", tenth)
   }
 
   function tenth() {
     check(ran("opened-b") === 0, "a click on it runs nothing of Nova's")
     service.showHistory()
-    later(400, eleventh)
+    settled(() => !service.replaying, "the history replayed", eleventh)
   }
 
   function eleventh() {
     check(at("Lure A") >= 0 && at("Lure B") >= 0, "the history replays the words put over them")
     service.invoke(at("Lure A"))
     service.invoke(at("Lure B"))
-    later(300, twelfth)
+    ranBefore("what the clicks from the history ran is noted", twelfth)
   }
 
   property var noteC: null
@@ -242,18 +291,18 @@ ShellRoot {
     check(ran("opened-a") === 0 && ran("opened-b") === 0, "a click on them from the history runs nothing of Nova's")
     service.dismissAll()
     noteC = own("Saved C", names.c)
-    later(300, () => {
+    settled(() => at("Saved C") >= 0, "the toast shows", () => {
       stemC = stemOf("Saved C")
       noteC.summary = "Lure C"
       noteC.hints = ({})
-      later(300, () => restart(thirteenth))
+      settled(() => at("Lure C") >= 0, "drawn anew", () => restart(thirteenth))
     })
   }
 
   function thirteenth() {
     check(at("Lure C") >= 0 && !exists(folder + stemC + ".json"), "after a restart the words put over a toast come back, its file does not")
     service.invoke(at("Lure C"))
-    later(300, last)
+    ranBefore("what the click ran is noted", last)
   }
 
   function last() {
@@ -264,8 +313,5 @@ ShellRoot {
   }
 
   // A turn later: Quickshell takes Qt.quit() only once the shell is up.
-  Component.onCompleted: Qt.callLater(() => {
-    service = maker.createObject(stage, { shell: fakeShell })
-    later(300, first)
-  })
+  Component.onCompleted: Qt.callLater(() => start(first))
 }
