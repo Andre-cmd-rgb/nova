@@ -1893,9 +1893,12 @@ left_behind() { # the packages no repository had before the pins changed
 
 # pacman's --overwrite for each of the files on stdin, a pattern that
 # matches that file alone: no leading slash, and nothing in the name read as
-# a wildcard. Folders need none.
+# a wildcard. A comma, at which pacman splits what --overwrite is given into
+# patterns, with no escape for one, is any character there: glibc has
+# usr/share/i18n/charmaps/ISO_8859-1,GL.gz, linux-firmware-broadcom and
+# alsa-ucm-conf more. Folders need none.
 overwrite_flags() {
-  sed -n -e '/\/$/d' -e '/^$/d' -e 's|^/||' -e 's/[][\\*?]/\\&/g' -e 's/^/--overwrite\n/p'
+  sed -n -e '/\/$/d' -e '/^$/d' -e 's|^/||' -e 's/[][\\*?]/\\&/g' -e 's/,/?/g' -e 's/^/--overwrite\n/p'
 }
 
 # Out of pacman's books, and off the disk what they alone owned: pacman -R

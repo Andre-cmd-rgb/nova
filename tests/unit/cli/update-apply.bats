@@ -1388,7 +1388,8 @@ STUB
 #   named ("name dependency" lines of $SCRATCH/depends), conflicts with the
 #   files of it on the disk ("name path" lines of $SCRATCH/unpacked, the path
 #   as pacman's --overwrite takes it) that no --overwrite matches ("exists in
-#   filesystem"); -Sw writes none, and checks none.
+#   filesystem"); -Sw writes none, and checks none. pacman itself splits an
+#   --overwrite at its commas, into a pattern each.
 # The lists' versions are those of the -Sl stub ($SCRATCH/lists).
 alpm_prepare() {
   cat >"$SCRATCH/prepare" <<'STUB'
@@ -1397,7 +1398,8 @@ prep_op=${prep_args[0]}
 while (( prep_i < ${#prep_args[@]} )); do
   case ${prep_args[prep_i]} in
     --needed) prep_needed=1 ;;
-    --overwrite) prep_i=$((prep_i + 1)); prep_overwrites+=("${prep_args[prep_i]}") ;;
+    # pacman splits each at its commas: patterns, a comma between two.
+    --overwrite) prep_i=$((prep_i + 1)); IFS=, read -ra prep_parts <<<"${prep_args[prep_i]}"; prep_overwrites+=("${prep_parts[@]}") ;;
     --noconfirm | --) ;;
     *) prep_targets+=("${prep_args[prep_i]}") ;;
   esac
@@ -1462,6 +1464,11 @@ STUB
   [ "$status" -eq 1 ] && [[ $output == *"archlinux-keyring: /usr/share/kr/a.gpg exists in filesystem"* ]]
   prep -S --needed --noconfirm --overwrite 'usr/share/kr/*' -- archlinux-keyring
   [ "$status" -eq 0 ]
+  # A comma splits a pattern, as pacman's own option parsing does.
+  prep -S --needed --noconfirm --overwrite 'usr/share/kr/a.gpg,x' -- archlinux-keyring
+  [ "$status" -eq 0 ]
+  prep -S --needed --noconfirm --overwrite 'usr/share/kr/a.g,pg' -- archlinux-keyring
+  [ "$status" -eq 1 ]
   # Cut short at the lists' version: skipped with --needed, refused named
   # without it, and by -Sw; left by -Su.
   mkdir -p "$db/archlinux-keyring-2-1"
@@ -1850,6 +1857,28 @@ boot_unchecked() {
   # After the transaction, never with --asdeps on it.
   [ "$(grep -e '^pacman -Su' -e '^pacman -D' "$SCRATCH/calls")" = "pacman -Su --noconfirm -- bash glibc nano openssl-3
 pacman -D --noconfirm --asdeps -- glibc openssl-3" ]
+}
+
+# glibc has usr/share/i18n/charmaps/ISO_8859-1,GL.gz, linux-firmware-broadcom
+# and alsa-ucm-conf more such: pacman splits an --overwrite at its commas,
+# and has no escape for one, so the pattern has any character there.
+@test "a file of a package cut short whose name has a comma is overwritten all the same" {
+  prepare_update
+  installed_old
+  pacman_puts_bash 1
+  run run_update
+  [ "$status" -eq 1 ]
+  rm -r "$NOVA_ROOT/var/lib/pacman/local/glibc-2.42-1"
+  mkdir -p "$NOVA_ROOT/var/lib/pacman/local/glibc-2.43-1"
+  put "$NOVA_ROOT/var/cache/pacman/pkg/glibc-2.43-1-x86_64.pkg.tar.zst"
+  printf '%s\n' 'glibc usr/lib/libc.so.6' 'glibc usr/share/i18n/charmaps/ISO_8859-1,GL.gz' >"$SCRATCH/unpacked"
+  pacman_puts_bash 0
+  sed -i 's|^  -Sl) |  -Qlpq) [[ $3 == */glibc-2.43-1-x86_64.pkg.tar.zst ]] \&\& printf "%s\\n" /usr/ /usr/lib/libc.so.6 /usr/share/i18n/charmaps/ISO_8859-1,GL.gz ;;\n&|' "$SCRATCH/bin/pacman"
+  sed -i 's/glibc) version=2.42-1/glibc) version=2.43-1/' "$SCRATCH/lists"
+  rm "$SCRATCH/calls"
+  run run_update
+  [ "$status" -eq 0 ]
+  grep -qxF 'pacman -Su --noconfirm --overwrite usr/lib/libc.so.6 --overwrite usr/share/i18n/charmaps/ISO_8859-1?GL.gz -- bash glibc' "$SCRATCH/calls"
 }
 
 # The folder taken out, a try that stops before glibc is in: the record keeps
