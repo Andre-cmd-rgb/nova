@@ -91,6 +91,35 @@ ShellRoot {
     return find(weather, item => typeof item.click === "function" && item.slot !== undefined)
   }
 
+  // <then> once <ready> holds, looked at every 50 ms; <what> fails after 5 s.
+  function when(ready, what, then) {
+    waiter.ready = ready
+    waiter.what = what
+    waiter.then = then
+    waiter.left = 100
+    waiter.restart()
+  }
+
+  Timer {
+    id: waiter
+    property var ready: null
+    property var then: null
+    property string what: ""
+    property int left: 0
+    interval: 50
+    repeat: true
+    onTriggered: {
+      if (ready()) {
+        stop()
+        then()
+      } else if (--left <= 0) {
+        stop()
+        test.check(what, false, true)
+        test.finish()
+      }
+    }
+  }
+
   Component.onCompleted: Qt.callLater(run)
 
   function run() {
@@ -125,16 +154,10 @@ ShellRoot {
     weather.close()
     check("close closes it", weather.opened, false)
     weather.destroy()
-    later.start()
-  }
-
-  // Once the last copy has gone (destroy() is done at the end of the turn).
-  Timer {
-    id: later
-    interval: 200
-    onTriggered: {
-      test.check("the copies gone let the forecast go, and it rests", [test.forecast.holders.length, test.forecast.wanted], [0, false])
-      test.finish()
-    }
+    // Gone at the end of the turn, each copy lets go as it goes.
+    when(() => forecast.holders.length === 0, "the copies gone let the forecast go, and it rests", () => {
+      check("the copies gone let the forecast go, and it rests", [forecast.holders.length, forecast.wanted], [0, false])
+      finish()
+    })
   }
 }

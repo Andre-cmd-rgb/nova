@@ -59,32 +59,46 @@ ShellRoot {
     alone.destroy()
     fakeBar.shell.recording = true
     copies = [widget.createObject(stage, { bar: fakeBar }), widget.createObject(stage, { bar: fakeBar })]
-    waiter.start()
+    when(() => service.total !== "", "today's total", () => {
+      check("held by both copies", service.holders.length, 2)
+      check("today's total, the same on both", copies.map(copy => [copy.total !== "", copy.total === service.total]),
+        [[true, true], [true, true]])
+      for (const copy of copies) copy.destroy()
+      copies = []
+      // Gone at the end of the turn, each lets go as it goes.
+      when(() => service.holders.length === 0, "with the copies gone, the service rests from it", () => {
+        check("with the copies gone, the service rests from it", [service.holders.length, service.wanted], [0, false])
+        finish()
+      })
+    })
+  }
+
+  // <then> once <ready> holds, looked at every 50 ms; <what> fails after 5 s.
+  function when(ready, what, then) {
+    waiter.ready = ready
+    waiter.what = what
+    waiter.then = then
+    waiter.left = 100
+    waiter.restart()
   }
 
   Timer {
     id: waiter
-    property int left: 100
+    property var ready: null
+    property var then: null
+    property string what: ""
+    property int left: 0
     interval: 50
     repeat: true
     onTriggered: {
-      if (test.service.total === "" && --left > 0) return
-      stop()
-      test.check("held by both copies", test.service.holders.length, 2)
-      test.check("today's total, the same on both", test.copies.map(copy => [copy.total !== "", copy.total === test.service.total]),
-        [[true, true], [true, true]])
-      for (const copy of test.copies) copy.destroy()
-      test.copies = []
-      gone.start()
-    }
-  }
-
-  Timer {
-    id: gone
-    interval: 200
-    onTriggered: {
-      test.check("with the copies gone, the service rests from it", [test.service.holders.length, test.service.wanted], [0, false])
-      test.finish()
+      if (ready()) {
+        stop()
+        then()
+      } else if (--left <= 0) {
+        stop()
+        test.check(what, false, true)
+        test.finish()
+      }
     }
   }
 }
