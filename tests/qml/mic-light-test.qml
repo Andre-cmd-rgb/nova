@@ -36,8 +36,10 @@ ShellRoot {
     return all.length ? all[all.length - 1] : ""
   }
 
-  // Each step waits for the light it should end on (5 s at most), then a
-  // moment more for anything that should not come.
+  // Each step waits for the light it should end on (5 s at most), and for
+  // the lights to be quiet: a call starts at once as the level changes, or
+  // as the one before ends with another level asked for meanwhile, so with
+  // none running and none asked for, none more comes.
   property int step: 0
   property int before: 0
   property string want: ""
@@ -81,7 +83,7 @@ ShellRoot {
         expect("on", "a microphone gone leaves the light as it was")
         return
       case 6:
-        bornWith.createObject(test)
+        born = bornWith.createObject(test)
         expect("off", "one made with its microphone sets the light once")
         return
       default:
@@ -90,21 +92,19 @@ ShellRoot {
     }
   }
 
+  property var born: null
+
+  function quiet() {
+    return [light, born].every(one => !one || (!one.busy && one.target === one.sent))
+  }
+
   Timer {
     id: wait
     interval: 50
     repeat: true
     onTriggered: {
-      if (test.last() !== test.want && ++test.tries < 100) return
+      if (!(test.last() === test.want && test.quiet()) && ++test.tries < 100) return
       stop()
-      settle.start()
-    }
-  }
-
-  Timer {
-    id: settle
-    interval: 300
-    onTriggered: {
       const all = test.calls()
       const added = all.length - test.before
       let ok = test.last() === test.want
