@@ -116,7 +116,8 @@ impl Default for Setup {
 }
 
 struct Daemon {
-    dir: PathBuf,
+    // Its folder, gone with it (Scratch).
+    dir: nova_sd::testing::Scratch,
     socket: PathBuf,
     loads: Arc<AtomicUsize>,
     server: Option<JoinHandle<Result<(), String>>>,
@@ -249,12 +250,6 @@ impl Daemon {
             thread::sleep(Duration::from_millis(20));
         }
         None
-    }
-}
-
-impl Drop for Daemon {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.dir);
     }
 }
 

@@ -450,7 +450,7 @@ mod tests {
             "[Desktop Action x]\nName=Wrong\n[Desktop Entry]\nType=Application\nName=Files\n",
         )
         .unwrap();
-        let dirs = [dir.clone()];
+        let dirs = [dir.to_path_buf()];
         assert_eq!(app_name("firefox", &dirs), "Firefox");
         assert_eq!(app_name("Firefox", &dirs), "Firefox");
         assert_eq!(app_name("org.gnome.Nautilus", &dirs), "Files");

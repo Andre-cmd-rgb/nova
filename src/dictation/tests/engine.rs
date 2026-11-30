@@ -35,8 +35,8 @@ never!(ggml_backend_load_all_from_path ggml_backend_dev_count ggml_backend_dev_g
     parakeet_full_n_tokens parakeet_full_get_token_data parakeet_token_to_str);
 "#;
 
-/// A scratch folder, and the engine made in it.
-fn engine() -> (PathBuf, PathBuf) {
+/// A scratch folder, gone once it is dropped, and the engine made in it.
+fn engine() -> (nova_sd::testing::Scratch, PathBuf) {
     let dir = nova_sd::testing::scratch("dictation-engine");
     let source = dir.join("fake.rs");
     std::fs::write(&source, FAKE).unwrap();

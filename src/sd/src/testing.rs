@@ -3,20 +3,28 @@
 //! bus or the system bus.
 
 use std::io::{BufRead, BufReader};
-use std::path::PathBuf;
+use std::ops::Deref;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicU32, Ordering};
 
 pub struct PrivateBus {
     pub address: String,
-    pub dir: PathBuf,
+    pub dir: Scratch,
     daemon: Child,
 }
 
 static NEXT: AtomicU32 = AtomicU32::new(0);
 
-/// A folder of the test's own under the temporary one.
-pub fn scratch(what: &str) -> PathBuf {
+/// A folder of the test's own under the temporary one, gone with it: when
+/// the value is dropped, at the end of the test, the folder goes, whatever
+/// is in it. A test that passes or fails leaves nothing in /tmp (each run of
+/// the suite left a few hundred, and a day's runs filled the user's quota
+/// there). It reads as the folder's path wherever a &Path is taken.
+pub struct Scratch(PathBuf);
+
+/// A new scratch folder, named for what it holds.
+pub fn scratch(what: &str) -> Scratch {
     let dir = std::env::temp_dir().join(format!(
         "nova-sd-{what}-{}-{}",
         std::process::id(),
@@ -24,7 +32,33 @@ pub fn scratch(what: &str) -> PathBuf {
     ));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).expect("a scratch folder");
-    dir
+    Scratch(dir)
+}
+
+impl Scratch {
+    /// The folder's path, for what keeps one of its own.
+    pub fn path(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl Deref for Scratch {
+    type Target = Path;
+    fn deref(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl AsRef<Path> for Scratch {
+    fn as_ref(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
 }
 
 impl PrivateBus {
@@ -80,8 +114,24 @@ impl PrivateBus {
 
 impl Drop for PrivateBus {
     fn drop(&mut self) {
+        // The daemon first, then its folder, as the fields drop after this.
         let _ = self.daemon.kill();
         let _ = self.daemon.wait();
-        let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::scratch;
+
+    #[test]
+    fn a_scratch_folder_goes_with_its_value_whatever_it_holds() {
+        let dir = scratch("scratch");
+        let path = dir.path().to_path_buf();
+        std::fs::create_dir_all(dir.join("a/b")).unwrap();
+        std::fs::write(dir.join("a/b/c"), "x").unwrap();
+        assert!(path.is_dir());
+        drop(dir);
+        assert!(!path.exists());
     }
 }

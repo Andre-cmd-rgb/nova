@@ -1263,7 +1263,7 @@ fn attempt(
 mod tests {
     use super::*;
     use crate::testing::no_real_buses;
-    use nova_sd::testing::{scratch, PrivateBus};
+    use nova_sd::testing::{scratch, PrivateBus, Scratch};
     use nova_sd::{Handler, Interface, Message};
     use std::process::{Child, Command, Stdio};
     use std::sync::{mpsc, Arc, Mutex};
@@ -1275,7 +1275,7 @@ mod tests {
 
     /// A stand-in /proc, a process at a time.
     struct FakeProc {
-        dir: PathBuf,
+        dir: Scratch,
     }
 
     impl FakeProc {
@@ -1363,21 +1363,16 @@ mod tests {
         }
     }
 
-    impl Drop for FakeProc {
-        fn drop(&mut self) {
-            let _ = fs::remove_dir_all(&self.dir);
-        }
-    }
-
-    /// Desktop entries in a folder of the test's own.
-    fn entries(list: &[(&str, &str)]) -> (PathBuf, Vec<PathBuf>) {
+    /// Desktop entries in a folder of the test's own, which goes once the
+    /// first value is dropped: bound to a name (`_dir`), never to `_`.
+    fn entries(list: &[(&str, &str)]) -> (Scratch, Vec<PathBuf>) {
         let with: Vec<(&str, &str, &str)> =
             list.iter().map(|(id, name)| (*id, *name, "")).collect();
         entries_with(&with)
     }
 
     /// Entries with more lines of their own each.
-    fn entries_with(list: &[(&str, &str, &str)]) -> (PathBuf, Vec<PathBuf>) {
+    fn entries_with(list: &[(&str, &str, &str)]) -> (Scratch, Vec<PathBuf>) {
         let dir = scratch("trayquit-entries");
         for (id, name, more) in list {
             fs::write(
@@ -1386,7 +1381,8 @@ mod tests {
             )
             .unwrap();
         }
-        (dir.clone(), vec![dir])
+        let dirs = vec![dir.to_path_buf()];
+        (dir, dirs)
     }
 
     /// An icon whose Id and Title name no app.
@@ -1918,7 +1914,7 @@ mod tests {
         // the user hid there is not found again one folder further.
         let (system, _) = entries(&[]);
         let (user, _) = entries(&[]);
-        let folders = vec![user.clone(), system.clone()];
+        let folders = vec![user.to_path_buf(), system.to_path_buf()];
         let entry = |more: &str| format!("[Desktop Entry]\nType=Application\nName=Tool\n{more}");
         fs::write(system.join("tool.desktop"), entry("Exec=tool-bin %U\n")).unwrap();
         assert_eq!(
@@ -2500,7 +2496,7 @@ mod tests {
         // The app's process shows in /proc only once its icon is asked: one
         // started while the menu was opening.
         let fake = FakeProc::new();
-        let root = fake.dir.clone();
+        let root = fake.dir.to_path_buf();
         let me = std::process::id();
         let late = item_then(
             a,

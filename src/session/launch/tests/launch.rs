@@ -14,7 +14,7 @@ use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
 use nova_sd::poll::{poll, sooner};
-use nova_sd::testing::{scratch, PrivateBus};
+use nova_sd::testing::{scratch, PrivateBus, Scratch};
 use nova_sd::{Bus, Error, Interface, Message, Value};
 
 const BIN: &str = env!("CARGO_BIN_EXE_nova-launch");
@@ -174,7 +174,7 @@ impl Unwrap for Value {
 /// A scratch world: apps in bin, entries under share/applications, and what
 /// they wrote in out.
 struct World {
-    dir: PathBuf,
+    dir: Scratch,
 }
 
 impl World {
@@ -247,12 +247,6 @@ impl World {
             .current_dir(&self.dir)
             .output()
             .unwrap()
-    }
-}
-
-impl Drop for World {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.dir);
     }
 }
 
