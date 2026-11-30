@@ -32,7 +32,6 @@ waits=(
   # the case under test (a timer of the row's would start again then).
   "network-prompt-test.qml 1200"
   # A Timer each test aims at its own waits, a later(ms, next) or wait(ms).
-  "notifications-commands-test.qml -"
   "notifications-keep-test.qml -"
   "polkit-card-test.qml -"
   "polkit-lock-test.qml -"

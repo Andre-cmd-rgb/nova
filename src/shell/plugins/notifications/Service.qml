@@ -79,8 +79,9 @@ Item {
     }
   }
 
-  Parts.ToastFiles {
-    id: files
+  // Kept as a property: tests/qml/notifications-commands-test.qml waits for
+  // its jobs to be done.
+  property Item files: Parts.ToastFiles {
     // Beside this file, decoded: resolvedUrl percent-encodes.
     script: decodeURIComponent(String(Qt.resolvedUrl("files.sh")).replace(/^file:\/\//, ""))
     folder: notifications.stateDir + "notifications/"
@@ -91,7 +92,7 @@ Item {
   // runtime folder, never a hint (Commands.qml).
   Parts.Commands {
     id: commands
-    files: files
+    files: notifications.files
   }
 
   // A notification as a row, `id` and `timestamp` as rowOf takes them, with

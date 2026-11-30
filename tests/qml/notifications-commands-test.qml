@@ -6,6 +6,7 @@
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import qs.Commons
 import "plugins/notifications" as Notifications
 import "plugins/notifications/NotificationLogic.js" as Notes
 
@@ -15,7 +16,10 @@ import "plugins/notifications/NotificationLogic.js" as Notes
 // outside the folder. The files are the installed nova-notification-send's
 // (busctl a stub that notes its call), and each notification is handed to
 // the service as its server would, a stand-in with the same properties. No
-// bus.
+// bus. A toast shows a turn after it comes, and its files are moved by jobs
+// run one at a time: each step waits for the toasts it adds and for the jobs
+// to be done. A command runs apart from the shell, with nothing to wait on;
+// what ran is read once a mark run the same way after it is noted.
 ShellRoot {
   id: test
 
@@ -81,15 +85,52 @@ ShellRoot {
     return String(probe.text() || "") !== ""
   }
 
-  Timer {
-    id: wait
-    property var next: null
-    onTriggered: next()
+  // <then> once <ready> holds, looked at every 50 ms; <what> fails after 5 s.
+  function when(ready, what, then) {
+    waiter.ready = ready
+    waiter.what = what
+    waiter.then = then
+    waiter.left = 100
+    waiter.restart()
   }
-  function later(ms, next) {
-    wait.interval = ms
-    wait.next = next
-    wait.restart()
+  Timer {
+    id: waiter
+    property var ready: null
+    property var then: null
+    property string what: ""
+    property int left: 0
+    interval: 50
+    repeat: true
+    onTriggered: {
+      if (ready()) {
+        stop()
+        then()
+      } else if (--left <= 0) {
+        stop()
+        test.check(false, what)
+        console.log("DONE")
+        Qt.quit()
+      }
+    }
+  }
+
+  // The toasts' file jobs all done (ToastFiles runs them one at a time).
+  function filed() {
+    return !service.files.busy && service.files.waiting.length === 0
+  }
+
+  // <then> once <count> toasts show and the jobs are done.
+  function shows(count, what, then) {
+    when(() => service.toasts.count === count && filed(), what, then)
+  }
+
+  // A mark run as the service runs a command (Util.execArgv), a turn after
+  // what it ran: <then> once it is noted, and the jobs are done.
+  property int marks: 0
+  function ranBefore(what, then) {
+    const mark = "mark-" + (++marks)
+    Qt.callLater(() => Util.execArgv(["nova-x", mark]))
+    when(() => ran(mark) === 1 && filed(), what, then)
   }
 
   // The senders: an offer with a button and a click's command, a toast with
@@ -121,7 +162,7 @@ ShellRoot {
     arrive({ "nova-command": "[\"nova-x\",\"inline\"]" })
     arrive({ "nova-command": "../secret" })
     arrive({ "nova-command": "../../" + Quickshell.env("XDG_RUNTIME_DIR").replace(/^\//, "") + "/nova/secret" })
-    later(200, second)
+    shows(4, "the four show", second)
   }
 
   function second() {
@@ -130,7 +171,7 @@ ShellRoot {
     check(shown.length === 4 && shown.every(row => row.buttons === "" && row.execArgv === ""), "an argv in a hint, or a name that is none, shows no button and has no command")
     service.press(0, 0)
     while (service.toasts.count > 0) service.invoke(0)
-    later(300, third)
+    ranBefore("what they ran is noted", third)
   }
 
   property var offer: null
@@ -138,7 +179,7 @@ ShellRoot {
   function third() {
     check(ran("inline") === 0 && ran("inline-button") === 0 && ran("outside") === 0, "and runs nothing, pressed or clicked")
     offer = arrive({ "nova-command": names.offer }, { urgency: 2 })
-    later(300, fourth)
+    shows(1, "the offer shows", fourth)
   }
 
   function fourth() {
@@ -150,7 +191,7 @@ ShellRoot {
     // a name of no file, read right after the offer's.
     arrive({ "nova-command": names.offer })
     arrive({ "nova-command": "f".repeat(32) })
-    later(200, fifth)
+    shows(3, "the two more show", fifth)
   }
 
   function fifth() {
@@ -159,21 +200,21 @@ ShellRoot {
     service.dismiss(0)
     service.dismiss(0)
     service.press(0, 0)
-    later(300, sixth)
+    ranBefore("what the button ran is noted", sixth)
   }
 
   function sixth() {
     check(ran("pressed") === 1 && ran("offer-clicked") === 0, "its button runs its command, once")
     check(offer.gone === 1 && !exists(folder + offerStem + ".json"), "and the offer is gone, and its file with it")
     arrive({ "nova-command": names.saved })
-    later(300, seventh)
+    shows(1, "the toast with a click's command shows", seventh)
   }
 
   property string savedStem: ""
   function seventh() {
     savedStem = Notes.stem(service.toasts.get(0))
     service.invoke(0)
-    later(300, eighth)
+    ranBefore("what the click ran is noted", eighth)
   }
 
   function eighth() {
@@ -186,7 +227,7 @@ ShellRoot {
     ])
     service.invoke(0)
     service.invoke(0)
-    later(300, ninth)
+    ranBefore("what the replayed clicks ran is noted", ninth)
   }
 
   function ninth() {
@@ -194,7 +235,8 @@ ShellRoot {
     service.setDoNotDisturb(true)
     arrive({}, { summary: "Forged" })
     arrive({ "nova-command": names.quiet }, { summary: "Own" })
-    later(300, tenth)
+    // Each shows a turn after it came, in the order they came.
+    when(() => service.toasts.count >= 1 && filed(), "Nova's own shows", tenth)
   }
 
   function tenth() {
@@ -204,7 +246,7 @@ ShellRoot {
     service.dismissAll()
     service.setDoNotDisturb(false)
     pair = arrive({ "nova-command": names.pair }, { urgency: 2, summary: "Pair" })
-    later(300, eleventh)
+    shows(1, "the second offer shows", eleventh)
   }
 
   // A Nova offer up, and then more notifications than ever show at once,
@@ -213,13 +255,13 @@ ShellRoot {
   function eleventh() {
     check(Notes.buttonsOf(service.toasts.get(0).buttons).length === 1, "an offer of Nova's shows its button")
     for (var i = 0; i < 70; i++) arrive({ "nova-command": (i + 1).toString(16).padStart(32, "0") }, { summary: "Made up " + i })
-    later(300, twelfth)
+    when(() => service.indexWhere(row => row.summary === "Made up 69") >= 0 && filed(), "the seventy come", twelfth)
   }
 
   function twelfth() {
     // Its sender changes it in place: it is drawn anew, its claim asked again.
     pair.summary = "Pair now"
-    later(300, thirteenth)
+    when(() => service.indexWhere(row => row.summary === "Pair now") >= 0 && filed(), "the offer drawn anew", thirteenth)
   }
 
   function thirteenth() {
@@ -227,7 +269,7 @@ ShellRoot {
     check(at >= 0 && Notes.buttonsOf(service.toasts.get(at).buttons).length === 1,
       "seventy notifications naming files that are not there do not take a live offer's button away")
     service.press(at, 0)
-    later(300, fourteenth)
+    ranBefore("what the button ran is noted", fourteenth)
   }
 
   function fourteenth() {
