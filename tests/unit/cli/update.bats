@@ -150,11 +150,44 @@ update() { "$REPO_ROOT/src/cli/bin/nova-update" --release-file "$SCRATCH/release
   [[ $output == *"log out and back in"* ]]
 }
 
-@test "Chrome and VS Code are updated after the release" {
+# The apps' builds: Chrome built into the folder it is given.
+build_chrome() {
+  stub nova-apps-install 'case $1 in
+    --build) printf "built google-chrome %s %s\n" "$(printf a%.0s {1..40})" "$2/google-chrome-141.0-1-x86_64.pkg.tar.zst" >>"$2/result" ;;
+  esac'
+}
+
+@test "in a terminal, Chrome and VS Code are built first and go in with the release: one password for both" {
+  export XDG_CACHE_HOME=$SCRATCH/cache
+  build_chrome
+  stub pacman 'case $2 in google-chrome) echo "google-chrome 141.0-1" ;; *) echo "nova $(cat "$PKGVER")-1" ;; esac'
   run update
   [ "$status" -eq 0 ]
-  [ "$(grep -oE '^(nova-update-apply --tag|nova-apps-install)' "$CALLS" | paste -sd' ')" = "nova-update-apply --tag nova-apps-install" ]
-  grep -qE '^nova-apps-install --update --result [^ ]+ --noconfirm$' "$CALLS"
+  [ "$(grep -oE '^(nova-apps-install --[a-z]+|pkexec|sudo)' "$CALLS" | paste -sd' ')" = \
+    "nova-apps-install --build pkexec nova-apps-install --record" ]
+  grep -qE "^pkexec $NOVA_UPDATE_APPLY --tag v1.0.0-beta.2 .*--noconfirm --package $XDG_CACHE_HOME/nova/update-build\.[^/]+/google-chrome-141.0-1-x86_64.pkg.tar.zst\$" "$CALLS"
+  grep -qx 'nova-apps-install --build .* --update --noconfirm' "$CALLS"
+  grep -qx "nova-apps-install --record google-chrome $(printf a%.0s {1..40})" "$CALLS"
+  [ -z "$(ls "$XDG_CACHE_HOME/nova")" ]
+  # Asked first, a recipe that changed is asked about in the terminal too:
+  # no --noconfirm then.
+  : >"$CALLS"; echo 1.0.0beta.1 >"$PKGVER"
+  run bash -c 'echo y | "$1" --release-file "$2"' _ "$REPO_ROOT/src/cli/bin/nova-update" "$SCRATCH/release.toml"
+  [ "$status" -eq 0 ]
+  grep -qx 'nova-apps-install --build .* --update' "$CALLS"
+  [ "$(grep -c '^pkexec' "$CALLS")" -eq 1 ]
+}
+
+@test "in a terminal, an app the root step did not put in: Nova updated, Flathub's after it, and the app named" {
+  echo app/org.gimp.GIMP/x86_64/stable >"$SCRATCH/flatpak-user"
+  build_chrome
+  stub nova-update-apply 'echo 1.0.0beta.2 >"$PKGVER"; exit 4'
+  run update
+  [ "$status" -eq 4 ]
+  grep -q '^nova-restart-shell' "$CALLS"
+  grep -qx 'flatpak update --user -y --noninteractive' "$CALLS"
+  fails grep -q -- '--record' "$CALLS"
+  [[ $output == *"nova-update: Chrome could not be updated; nova apps update tries again"* ]]
 }
 
 @test "with Nova already current, the apps are still updated" {
@@ -177,8 +210,15 @@ update() { "$REPO_ROOT/src/cli/bin/nova-update" --release-file "$SCRATCH/release
   Installing this computer's graphics drivers: lib32-vulkan-intel"* ]]
   [ "$(grep -c '^pkexec' "$CALLS")" -eq 1 ]
   grep -qx 'pkexec .*/nova-update-apply --repair --noconfirm' "$CALLS"
-  # The apps after it, as ever.
-  grep -qE '^nova-apps-install --update --result [^ ]+ --noconfirm$' "$CALLS"
+  # The apps built before it, to go in with it.
+  grep -qx 'nova-apps-install --build .* --update --noconfirm' "$CALLS"
+  fails grep -q -- '--result' "$CALLS"
+  build_chrome
+  : >"$CALLS"
+  run update
+  [ "$(grep -c '^pkexec' "$CALLS")" -eq 1 ]
+  grep -qE '^pkexec .*/nova-update-apply --repair --noconfirm --package .*/google-chrome-141.0-1-x86_64.pkg.tar.zst$' "$CALLS"
+  stub nova-apps-install 'echo current' 
   # Asked first, without --yes; a no leaves it.
   : >"$CALLS"
   run bash -c 'echo n | "$1" --release-file "$2"' _ "$REPO_ROOT/src/cli/bin/nova-update" "$SCRATCH/release.toml"
@@ -192,15 +232,18 @@ update() { "$REPO_ROOT/src/cli/bin/nova-update" --release-file "$SCRATCH/release
   fails grep -q '^pkexec' "$CALLS"
 }
 
-@test "a failed update leaves the apps alone" {
-  stub nova-update-apply 'exit 3'
+@test "a failed update leaves the apps alone: none goes in on its own after it" {
+  build_chrome
+  stub nova-update-apply 'exit 1'
   run update
-  [ "$status" -eq 3 ]
-  ! grep -q nova-apps-install "$CALLS"
+  [ "$status" -eq 1 ]
+  [ "$(grep -c '^nova-apps-install' "$CALLS")" -eq 1 ]
+  grep -qx 'nova-apps-install --build .* --update --noconfirm' "$CALLS"
+  fails grep -q '^flatpak' "$CALLS"
 }
 
 @test "an app that will not build: Nova updated, the app named, and the run ends with problems" {
-  stub nova-apps-install '[[ $2 != --result ]] || echo "failed google-chrome" >>"$3"; exit 1'
+  stub nova-apps-install '[[ $1 != --build ]] || echo "failed google-chrome" >>"$2/result"; exit 1'
   run update
   [ "$status" -eq 4 ]
   grep -q '^nova-update-apply --tag v1.0.0-beta.2' "$CALLS"
@@ -230,12 +273,12 @@ update() { "$REPO_ROOT/src/cli/bin/nova-update" --release-file "$SCRATCH/release
   [ "$status" -eq 0 ]
 }
 
-@test "Flathub's apps are updated after Chrome and VS Code, where there are any" {
+@test "Flathub's apps are updated after the release and Chrome and VS Code, where there are any" {
   echo app/org.gimp.GIMP/x86_64/stable >"$SCRATCH/flatpak-user"
   run update
   [ "$status" -eq 0 ]
   [[ $output == *"Updating the apps from Flathub."* ]]
-  [ "$(grep -oE '^(nova-update-apply --tag|nova-apps-install|flatpak update)' "$CALLS" | paste -sd' ')" = "nova-update-apply --tag nova-apps-install flatpak update" ]
+  [ "$(grep -oE '^(nova-update-apply --tag|nova-apps-install|flatpak update)' "$CALLS" | paste -sd' ')" = "nova-apps-install nova-update-apply --tag flatpak update" ]
   grep -qx 'flatpak update --user -y --noninteractive' "$CALLS"
   fails grep -q -- '--system' "$CALLS"
 }
@@ -254,7 +297,8 @@ update() { "$REPO_ROOT/src/cli/bin/nova-update" --release-file "$SCRATCH/release
   [ "$status" -eq 4 ]
   grep -qx 'flatpak update --system -y --noninteractive' "$CALLS"
   [[ $output == *"nova-update: Flathub's apps could not be updated; nova apps update tries again"* ]]
-  stub nova-apps-install '[[ $2 != --result ]] || echo "failed google-chrome" >>"$3"; exit 1'
+  stub nova-apps-install '[[ $1 != --build ]] || echo "failed google-chrome" >>"$2/result"; exit 1'
+  echo 1.0.0beta.1 >"$PKGVER"
   run update
   [[ $output == *"nova-update: Chrome and Flathub's apps could not be updated; nova apps update tries again"* ]]
 }
@@ -273,6 +317,12 @@ update() { "$REPO_ROOT/src/cli/bin/nova-update" --release-file "$SCRATCH/release
 }
 
 @test "an app held for a recipe that changed waits, and is no problem" {
+  stub nova-apps-install '[[ $1 != --build ]] || echo "held visual-studio-code-bin" >>"$2/result"; exit 1'
+  run update
+  [ "$status" -eq 0 ]
+  [[ $output != *"could not be updated"* ]]
+  # With Nova current, and no repair: nova apps install on its own.
+  echo 1.0.0beta.2 >"$PKGVER"
   stub nova-apps-install '[[ $2 != --result ]] || echo "held visual-studio-code-bin" >>"$3"; exit 1'
   run update
   [ "$status" -eq 0 ]
@@ -777,13 +827,6 @@ nova-update-apply --check-boot" ]
 
 # --- Settings: nova update --status, with no terminal ---------------------------
 
-# The apps' builds: Chrome built into the folder it is given, and recorded.
-build_chrome() {
-  stub nova-apps-install 'case $1 in
-    --build) printf "built google-chrome %s %s\n" "$(printf a%.0s {1..40})" "$2/google-chrome-141.0-1-x86_64.pkg.tar.zst" >>"$2/result" ;;
-  esac'
-}
-
 settings_update() { # extra arguments
   "$REPO_ROOT/src/cli/bin/nova-update" --release-file "$SCRATCH/release.toml" --status "$SCRATCH/run/status.json" "$@"
 }
@@ -812,7 +855,7 @@ field() { jq -c ".$1" "$SCRATCH/run/status.json"; }
   [ "$(grep -oE '^(nova-apps-install --[a-z]+|pkexec)' "$CALLS" | paste -sd' ')" = \
     "nova-apps-install --build pkexec nova-apps-install --record" ]
   grep -qE "^pkexec $NOVA_UPDATE_APPLY --tag v1.0.0-beta.2 .*--noconfirm --package $XDG_CACHE_HOME/nova/update-build\.[^/]+/google-chrome-141.0-1-x86_64.pkg.tar.zst\$" "$CALLS"
-  grep -qx 'nova-apps-install --build .* --update' "$CALLS"
+  grep -qx 'nova-apps-install --build .* --update --noconfirm' "$CALLS"
   grep -qx "nova-apps-install --record google-chrome $(printf a%.0s {1..40})" "$CALLS"
   grep -q '^nova-notification-send .*Restart to finish the update Nova 1.0.0-beta.2 is installed.' "$CALLS"
   # The shell last, after Settings has the result.
@@ -924,7 +967,7 @@ field() { jq -c ".$1" "$SCRATCH/run/status.json"; }
   run settings_update --apps-only --only google-chrome
   [ "$(field state)" = '"done"' ]
   [ "$(field apps)" = '["google-chrome"]' ]
-  grep -qx 'nova-apps-install --build .* --update --only google-chrome' "$CALLS"
+  grep -qx 'nova-apps-install --build .* --update --noconfirm --only google-chrome' "$CALLS"
   fails grep -q '^flatpak update' "$CALLS"
   : >"$CALLS"
   run "$REPO_ROOT/src/cli/bin/nova-update" --apps-only --only google-chrome --yes
@@ -1106,7 +1149,7 @@ field() { jq -c ".$1" "$SCRATCH/run/status.json"; }
   stub pacman 'case $2 in google-chrome) echo "google-chrome 141.0-1" ;; *) echo "nova $(cat "$PKGVER")-1" ;; esac'
   run settings_update --apps-only --only google-chrome --approve "google-chrome=$(printf b%.0s {1..40})"
   [ "$(field state)" = '"done"' ]
-  grep -qx "nova-apps-install --build .* --update --only google-chrome --approve google-chrome=$(printf b%.0s {1..40})" "$CALLS"
+  grep -qx "nova-apps-install --build .* --update --noconfirm --only google-chrome --approve google-chrome=$(printf b%.0s {1..40})" "$CALLS"
   grep -qE "^pkexec $NOVA_UPDATE_APPLY --packages-only --package [^ ]+/google-chrome-141.0-1-x86_64.pkg.tar.zst\$" "$CALLS"
   fails grep -q -- '--tag' "$CALLS"
 }
@@ -1194,9 +1237,9 @@ OUT
 }
 
 @test "Settings: building says which app it is at, not what makepkg is at" {
-  STATUS=$SCRATCH/status.json
   # shellcheck source=/dev/null
   source "$REPO_ROOT/src/cli/bin/nova-update"
+  STATUS=$SCRATCH/status.json
   status_write() { echo "$st_progress $st_text: ${st_at[*]}" >>"$SCRATCH/progress"; }
   export XDG_CACHE_HOME=$SCRATCH/cache
   stub nova-apps-install 'echo "==> google-chrome"; echo "==> Making package: google-chrome 141.0-1" >&2

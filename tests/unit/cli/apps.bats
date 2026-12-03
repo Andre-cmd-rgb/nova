@@ -308,8 +308,22 @@ reviewed() { # app commit
   [ "$status" -eq 1 ]
   [ -z "$(built)" ]
   [[ $output == *"google-chrome: its AUR recipe changed more than the version"* ]]
-  [[ $output == *"Settings, Updates shows the change"* ]]
+  [[ $output == *"The App Center's Updates shows the change"* ]]
   [ ! -e "$NOVA_AUR_STATE/google-chrome" ]
+}
+
+@test "--build in a terminal shows a changed recipe, and builds it on a yes (nova update)" {
+  build_stub
+  echo "google-chrome 141.0-1" >>"$INSTALLED"
+  recipe google-chrome 142.0 'echo hello'
+  # A terminal of its own, which answers y.
+  run script -qec "$REPO_ROOT/src/cli/bin/nova-apps-install --update --build $SCRATCH/out" /dev/null <<<y
+  [[ $output == *"echo hello"* && $output == *"Build google-chrome from this recipe?"* ]]
+  [[ $(cat "$SCRATCH/out/result") == "built google-chrome "* ]]
+  # Without one, it waits.
+  rm -r "$SCRATCH/out"; mkdir "$SCRATCH/out"
+  run apps --update --build "$SCRATCH/out" <<<y
+  [ "$(cat "$SCRATCH/out/result")" = "held google-chrome" ]
 }
 
 @test "a change made after the installed version came out counts, though it kept the version" {
@@ -431,7 +445,7 @@ build_stub() {
   recipe google-chrome 142.0 'echo hello'
   run apps --update --build "$SCRATCH/out"
   [ "$(cat "$SCRATCH/out/result")" = "held google-chrome" ]
-  [[ $output == *"Settings, Updates shows the change"* ]]
+  [[ $output == *"The App Center's Updates shows the change"* ]]
   run apps --review google-chrome
   [ "$status" -eq 0 ]
   commit=$(git -C "$NOVA_AUR/google-chrome.git" rev-parse HEAD)

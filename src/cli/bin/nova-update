@@ -5,9 +5,10 @@
 
 # Moves this system to a Nova release: the Arch packages are taken from the Arch Linux
 # Archive snapshot the release was tested against, the nova packages from the release's
-# own signed repository, with a snapper snapshot before and after. Then it brings
-# Chrome and VS Code up to date, which come from their vendors outside the release,
-# and the apps from Flathub (nova apps update).
+# own signed repository, with a snapper snapshot before and after. With it, it brings
+# Chrome and VS Code up to date, which come from their vendors outside the release:
+# built first, they go in with the release, so that one password does for both. Then
+# the apps from Flathub, which need none (nova apps update).
 #
 #   nova update                     update to the newest release, then the apps
 #   nova update --system-only       Nova alone, the apps left as they are
@@ -38,9 +39,7 @@
 # starts it as a user service of its own, so that it outlives the shell it
 # restarts): Settings with --system-only, the App Center with --apps-only.
 #
-#   nova update --status F          ask nothing; build Chrome and VS Code first,
-#                                   so that one authentication installs them with
-#                                   the release; and keep F, as JSON, saying how
+#   nova update --status F          ask nothing, and keep F, as JSON, saying how
 #                                   far it is, with the whole output beside it
 #   --approve <app>=<commit>        with --apps-only, build that recipe commit,
 #                                   reviewed in the App Center (nova apps
@@ -466,22 +465,29 @@ update_apps() {
     warn "$flatpak_only could not be updated; nova update --apps-only --only $flatpak_only tries again"
     return 4
   fi
-  # Not local, as update_release's: the EXIT trap runs after main has returned.
-  if [[ -z ${tmp:-} ]]; then
-    tmp=$(mktemp -d)
-    trap cleanup EXIT
-  fi
-  local -a flags=(--update --result "$tmp/apps" "${apps_flags[@]}") missed=()
-  (( ! assume_yes )) || flags+=(--noconfirm)
+  local -a missed=()
   local status=0 kind app missing=0 flathub=0 names
-  "$APPS" "${flags[@]}" || status=$?
-  if (( status )); then
-    missing=1
-    if [[ -r $tmp/apps ]]; then
-      while read -r kind app; do
-        [[ $kind == held ]] || missed+=("$app")
-      done <"$tmp/apps"
-      (( ${#missed[@]} )) || missing=0
+  if (( apps_built )); then
+    # Built and put in with the release (apps_first): what did not go.
+    missed=("${st_failed[@]}")
+    (( ${#missed[@]} == 0 && ! apps_unsaid )) || missing=1
+  else
+    # Not local, as update_release's: the EXIT trap runs after main has returned.
+    if [[ -z ${tmp:-} ]]; then
+      tmp=$(mktemp -d)
+      trap cleanup EXIT
+    fi
+    local -a flags=(--update --result "$tmp/apps" "${apps_flags[@]}")
+    (( ! assume_yes )) || flags+=(--noconfirm)
+    "$APPS" "${flags[@]}" || status=$?
+    if (( status )); then
+      missing=1
+      if [[ -r $tmp/apps ]]; then
+        while read -r kind app; do
+          [[ $kind == held ]] || missed+=("$app")
+        done <"$tmp/apps"
+        (( ${#missed[@]} )) || missing=0
+      fi
     fi
   fi
   # Chrome or VS Code alone leaves Flathub's apps as they are.
@@ -554,6 +560,32 @@ flatpak_updates_said() {
   for scope in $(flatpak_scopes); do
     list=$("$FLATPAK" remote-ls "--$scope" --updates --app --columns=application 2>/dev/null | paste -sd' ') || continue
     [[ -z $list ]] || echo "Flathub apps to update ($scope): $list"
+  done
+}
+
+# In a terminal too, Chrome and VS Code are built before the root step that
+# installs the release, or a repair, and go in with it: one password for
+# both, as in the App Center. Not with Nova alone, nor as root (makepkg
+# refuses root; update_apps names them). update_apps then has Flathub's left.
+apps_built=0 apps_unsaid=0
+apps_first() {
+  (( ! system_only )) || return 0
+  (( ${NOVA_UPDATE_EUID:-$EUID} != 0 )) || return 0
+  build_apps
+  apps_built=1
+}
+
+# After that root step: each app built is remembered once it is in, and one
+# that is not is said with the rest (update_apps).
+apps_after() {
+  local entry app commit file
+  for entry in "${built[@]}"; do
+    read -r app commit file <<<"$entry"
+    if [[ $(pacman -Q "$app" 2>/dev/null) == "$app $(package_version "$app" "$file")" ]]; then
+      "$APPS" --record "$app" "$commit"
+    else
+      not_updated "$app" "it did not go in"
+    fi
   done
 }
 
@@ -710,11 +742,16 @@ update_release() {
     release_flags=("${flags[@]}") release_tag=$tag
     return 0
   fi
+  local -a packages=() built=()
+  apps_first
   # A failure can come after the packages are in (3: the boot entries do not
   # check out), and the shell has to follow them all the same.
   local status=0
-  pkexec "$APPLY" "${flags[@]}" || status=$?
+  pkexec "$APPLY" "${flags[@]}" "${packages[@]}" || status=$?
+  apps_after
   ! transaction_completed "$status" || restart_shell "$(shell_release)"
+  # The release in, an app not (4): said with Flathub's, after them.
+  (( status != 4 )) || status=0
   return "$(root_status "$status")"
 }
 
@@ -774,7 +811,12 @@ repair_current() {
     read -r -p "Repair it now? [y/N] " answer || answer=
     [[ $answer == [yY] || $answer == [yY][eE][sS] ]] || { echo "Left as it is; nova doctor says what is left."; return 0; }
   fi
-  pkexec "$APPLY" "${flags[@]}" || warn "the repair did not finish; nova doctor says what is left"
+  local -a packages=() built=()
+  apps_first
+  local status=0
+  pkexec "$APPLY" "${flags[@]}" "${packages[@]}" || status=$?
+  apps_after
+  (( status == 0 || status == 4 )) || warn "the repair did not finish; nova doctor says what is left"
 }
 
 # The session's services onto the new release, once nova changed: what the
@@ -876,7 +918,7 @@ at_work() { # percent text app...
   st_progress=$1 st_text=$2
   shift 2
   st_at=("$@")
-  status_write
+  [[ -z $STATUS ]] || status_write
 }
 
 progress() { # percent text: written only when either changed
@@ -988,15 +1030,25 @@ build_apps() {
   build=$(mktemp -d "$cache/update-build.XXXXXX")
   local -a flags=(--build "$build")
   (( apps_install )) || flags+=(--update)
-  local line
-  # Not in a condition: set -e stays on inside it. What did not build is in
-  # the result.
-  "$APPS" "${flags[@]}" "${apps_flags[@]}" 2>&1 | while IFS= read -r line; do
-    printf '%s\n' "$line"
-    # "==> google-chrome" as each app starts; makepkg's own "==> " lines say more.
-    [[ ! $line =~ ^==\>\ ([a-z0-9@._+-]+)$ ]] || at_work -1 "Building" "${BASH_REMATCH[1]}"
-  done || true
+  # Settings' and the App Center's runs, and --yes: no question asked.
+  (( ! assume_yes )) || flags+=(--noconfirm)
+  local line rc=0
+  if [[ -n $STATUS ]]; then
+    # Not in a condition: set -e stays on inside it. What did not build is in
+    # the result.
+    "$APPS" "${flags[@]}" "${apps_flags[@]}" 2>&1 | while IFS= read -r line; do
+      printf '%s\n' "$line"
+      # "==> google-chrome" as each app starts; makepkg's own "==> " lines say more.
+      [[ ! $line =~ ^==\>\ ([a-z0-9@._+-]+)$ ]] || at_work -1 "Building" "${BASH_REMATCH[1]}"
+    done || true
+  else
+    # In a terminal, as it is: a recipe that changed is shown there, and
+    # built if you say so (nova apps install).
+    "$APPS" "${flags[@]}" "${apps_flags[@]}" || rc=$?
+  fi
   local kind app commit file
+  # Failed with no word of which: one of them, unnamed.
+  (( rc == 0 )) || [[ -s $build/result ]] || apps_unsaid=1
   [[ -r $build/result ]] || return 0
   while read -r kind app commit file; do
     case $kind in

@@ -9,9 +9,10 @@
 # Neither may be redistributed, so Nova builds them here from their AUR
 # recipes, which download the vendors' own releases from Google and Microsoft.
 # They are outside Nova's releases, so this is also how they are updated:
-# nova update runs it with --update. Run it as yourself: makepkg refuses root.
-# Each one built goes in as Settings' and the App Center's do, through
-# nova-update-apply --packages-only, as root (sudo asks for your password):
+# nova update runs it, and the App Center's Updates through it. Run it as
+# yourself: makepkg refuses root. Each one built goes in as the App Center's
+# do, through nova-update-apply --packages-only, as root (sudo asks for your
+# password):
 # from a copy only root can change, never as a partial upgrade nor while an
 # update is unfinished, under the update's lock, out of the terminal's
 # session, the package lists read first where there are none.
@@ -43,16 +44,18 @@
 #                                  --build does (nova update, to say which
 #                                  could not be updated)
 #
-# For Settings, which shows no terminal and asks for authentication once, the
-# building and the installing are two steps:
+# For nova update, which asks for authentication once for the release and
+# the apps, in a terminal as in the App Center, the building and the
+# installing are two steps:
 #
 #   --build <folder>               build into the folder, install nothing, and
 #                                  list each app there in <folder>/result:
 #                                  "built <app> <commit> <file>", "held <app>",
 #                                  "failed <app>" or "unreachable <app>"
 #   --only <app>                   that app alone
-#   --approve <app>=<commit>       build that recipe commit, reviewed in Settings,
-#                                  even though it changed more than the version
+#   --approve <app>=<commit>       build that recipe commit, reviewed in the App
+#                                  Center, even though it changed more than the
+#                                  version
 #   --review <app>                 print "commit <hash>", then what changed in the
 #                                  recipe since it was last built here
 #   --record <app> <commit>        remember the commit, once its package is in
@@ -93,7 +96,7 @@ while (($#)); do
     --check) mode=check ;;
     --behind) mode=behind ;;
     --noconfirm) confirm=(--noconfirm) ;;
-    --build) build=${2:-}; [[ -d $build ]] || usage; confirm=(--noconfirm); listed=$build/result; shift ;;
+    --build) build=${2:-}; [[ -d $build ]] || usage; listed=$build/result; shift ;;
     --result) listed=${2:-}; [[ -n $listed ]] || usage; shift ;;
     --only) only=${2:-}; known_app "$only" || usage; shift ;;
     --approve)
@@ -242,7 +245,8 @@ reviewed_from() { # app
 }
 
 # What changed in the recipe cloned into dir since it was last built here, for
-# Settings to show: its commit first, which a build after the review must be.
+# the App Center to show: its commit first, which a build after the review
+# must be.
 review() { # app dir
   local app=$1 dir=$2 base
   echo "commit $(git -C "$dir" rev-parse HEAD)"
@@ -257,7 +261,7 @@ review() { # app dir
 # Whether the recipe cloned into dir may be built.
 approved() { # app dir
   local app=$1 dir=$2 base lines answer
-  # Reviewed in Settings: that commit, and no other.
+  # Reviewed in the App Center: that commit, and no other.
   if [[ -n ${approve[$app]:-} ]]; then
     [[ $(git -C "$dir" rev-parse HEAD) == "${approve[$app]}" ]] && return 0
     echo "nova-apps-install: $app: its recipe changed again since it was reviewed" >&2
@@ -277,11 +281,10 @@ approved() { # app dir
   else
     echo "$app: its AUR recipe changed more than the version since it was last built here."
   fi
-  if [[ -n $build ]]; then
-    echo "  Not built: Settings, Updates shows the change." >&2
-    return 1
-  elif ((${#confirm[@]})); then
-    echo "  Not built. Settings, Updates shows the change; so does nova apps update, in a terminal." >&2
+  # Asked in a terminal, building or not; with nobody there to answer (the
+  # App Center's run), or told to ask nothing, it waits.
+  if ((${#confirm[@]})) || [[ -n $build && ! -t 0 ]]; then
+    echo "  Not built. The App Center's Updates shows the change, to read before it is built; so does nova apps update, in a terminal." >&2
     return 1
   fi
   git -C "$dir" --no-pager log --format='  %h %ad %an: %s' --date=short "$base..HEAD" 2>/dev/null || true
@@ -299,7 +302,7 @@ trap 'rm -rf -- "$work"' EXIT
 # unpack; more on fewer cores.
 export PKGEXT=.pkg.tar
 
-# A line of <folder>/result, for Settings, or of --result's file.
+# A line of <folder>/result, for nova update, or of --result's file.
 result() { [[ -z $listed ]] || echo "$*" >>"$listed"; }
 
 # The app's package built into <out>, its dependencies left to the install,
