@@ -13,8 +13,10 @@
 #     (local name=${1:?}) is the function's, not the program's;
 #   - the Usage line on stderr (said, or a heredoc's), or a call of a usage
 #     function that prints to stderr and leaves the exit to its caller, then
-#     an exit 2 on its line or the three after, before its block ends (a },
-#     a case's ;;, fi, done, esac) or the file does;
+#     an exit 2 on its line or the three after, more lines said to stderr
+#     not counted, before its block ends (a }, a case's ;;, fi, done, esac)
+#     or the file does. exit "${1:-2}", a function's exit with its argument
+#     or 2, is an exit 2;
 #   - a Usage line, or a word it does not take ("unknown command", "unknown
 #     sms command", "unknown volume action", "no command", "is no option", "needs a value", "needs a
 #     program", "needs a --package", "takes --stamp and --after"), said
@@ -26,8 +28,14 @@
 # stderr.
 # POSIX awk, as the test may run under mawk.
 
-# The line's code: what is quoted taken out, and a comment after it.
-function code_of(s) {
+# The line's code: what is quoted taken out, and a comment after it; an
+# exit with an argument or a number (exit "${1:-2}") is an exit with the
+# number.
+function code_of(s,   n) {
+  while (match(s, /exit[[:space:]]+"?\$\{[0-9]+:-[0-9]+\}"?/)) {
+    n = substr(s, RSTART, RLENGTH); sub(/^[^-]*-/, "", n); sub(/\}"?$/, "", n)
+    s = substr(s, 1, RSTART - 1) "exit " n substr(s, RSTART + RLENGTH)
+  }
   gsub(/\\./, "", s)
   gsub(/"[^"]*"/, "\"\"", s)
   gsub(/'[^']*'/, "''", s)
@@ -56,8 +64,10 @@ function calls_exit(s,   f, said) {
 }
 
 # The first exit after the line at <at>, on its line or the three after,
-# before the block ends.
+# before the block ends; a line that says more on stderr, or goes on from
+# the line before it (\), is not one of the three.
 function follow(s, said, called) {
+  if (taken_at != at) { taken = 0; taken_at = at }
   called = calls_exit(s)
   if (match(s, /(^|[^A-Za-z0-9_])(exit|return)[[:space:]]+[0-9]+/)) {
     said = substr(s, RSTART, RLENGTH); sub(/^[^a-z]*/, "", said)
@@ -66,7 +76,7 @@ function follow(s, said, called) {
   } else if (called != "") {
     if (called == "1") printf "%d: a function that exits 1 after %s\n", at, after
     at = 0
-  } else if (block_ends(s) || FNR >= at + 3) {
+  } else if (block_ends(s) || (FNR > at && s !~ />&2/ && !continued && ++taken >= 3)) {
     printf "%d: no exit 2 after %s\n", at, after
     at = 0
   }
@@ -98,7 +108,7 @@ NR == FNR {
 }
 
 FNR == 1 {
-  heredoc = ""; at = 0; inside = ""
+  heredoc = ""; at = 0; inside = ""; joined = 0; taken_at = 0
   for (f in sourced) if (!(f in ends_with)) ends_with[f] = sourced[f]
 }
 
@@ -120,6 +130,7 @@ heredoc != "" {
 
 {
   line = $0
+  continued = joined; joined = line ~ /\\[[:space:]]*$/
   code = code_of(line)
   # The code as calls are read in it: no ${...}, whose words are none.
   calls = code; gsub(/\$\{[^}]*\}/, "$x", calls)

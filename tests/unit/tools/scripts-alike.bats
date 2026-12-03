@@ -305,6 +305,8 @@ usage_errors() { # file
   [ "$checked" -ge 200 ]
 }
 
+# More lines said to stderr after the Usage line do not count towards the
+# three an exit 2 is looked for in; exit "${1:-2}" exits 2.
 @test "the usage check finds each form, and stops where a usage function ends" {
   setup_scratch
   cat >"$SCRATCH/forms" <<'EOF'
@@ -350,6 +352,20 @@ Usage: forms p <file>
 TEXT
     exit 1
     ;;
+  q)
+    echo "Usage: forms q <file>" >&2
+    echo "       forms q --all" >&2
+    echo "       forms q --none" >&2
+    echo "       forms q --some" >&2
+    exit 1
+    ;;
+  r)
+    echo "Usage: forms r" >&2
+    one
+    two
+    three
+    exit 2
+    ;;
 esac
 usage_error() { echo "forms: $*" >&2; exit 2; }
 logind() {
@@ -376,6 +392,18 @@ quiet_usage() {
   echo "Usage: kept" >&2
   exit 2
 }
+long_usage() {
+  echo "Usage: kept <unit>" >&2
+  echo "       kept --all" >&2
+  echo "       kept --none" >&2
+  echo "       kept --list" >&2
+  exit 2
+}
+own_usage() {
+  echo "Usage: kept <unit>" >&2
+  exit "${1:-2}"
+}
+(($# == 1)) || own_usage 2
 EOF
   run usage_errors "$SCRATCH/forms"
   local forms=$output
@@ -398,7 +426,9 @@ EOF
 35: a word it does not take, said through a function that exits 1 (die, fail): exit 2
 36: a word it does not take, said through a function that exits 1 (die, fail): exit 2
 40: exit 1 after the Usage text
-48: no exit 2 after the Usage line" ]
+44: exit 1 after the Usage line
+51: no exit 2 after the Usage line
+62: no exit 2 after the Usage line" ]
 }
 
 # The Rust programs say "Usage:" too, and exit 2 after it, or after a word
