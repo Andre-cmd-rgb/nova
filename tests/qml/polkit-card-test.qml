@@ -1,5 +1,5 @@
 // platform: wayland
-// stub: bin/nova-hw-laptop-closed record
+// stub: bin/nova-hw-laptop-closed refusing
 import QtQuick
 import Quickshell
 import Quickshell.Io
@@ -11,10 +11,15 @@ import Quickshell.Io
 // one keeps the card; a right one, a moment later, takes it away; and the
 // next request makes it again, its field empty. The lid check is a stub that
 // says the lid is shut, so the card asks for the password, not the finger.
-// Each step waits for the card shown and the lid read; "a moment" is the
-// card's own 300 ms as it goes, measured: there as the answer comes, gone
-// no sooner than 300 ms after (less Qt's 5% for a coarse timer), and within
-// 5 s, as late as a loaded machine may be.
+// Then the lid opens, with the reader in polkit's PAM file (a copy in the
+// test's home): the card says to touch the sensor while PAM waits on the
+// reader, shakes and says so for a finger that does not match, and shows
+// the field once PAM asks for the password; fprintd's own request to add a
+// finger opens on the field, and a Return before PAM asks sends the
+// password as it does. Each step waits for the card shown and the lid read;
+// "a moment" is the card's own 300 ms as it goes, measured: there as the
+// answer comes, gone no sooner than 300 ms after (less Qt's 5% for a coarse
+// timer), and within 5 s, as late as a loaded machine may be.
 ShellRoot {
   id: test
 
@@ -42,10 +47,12 @@ ShellRoot {
   // What PAM's conversation is, as the agent reads it.
   property QtObject flow: QtObject {
     property string message: "Authentication is needed to run `/usr/bin/foo' as the super user"
+    property string actionId: "org.freedesktop.policykit.exec"
     property bool isResponseRequired: true
     property bool responseVisible: false
     property string inputPrompt: "Password: "
     property string supplementaryMessage: ""
+    property bool supplementaryIsError: false
     property bool failed: false
     // The account polkit chose, as Quickshell's Identity has it.
     property QtObject selectedIdentity: QtObject {
@@ -73,6 +80,22 @@ ShellRoot {
     blockLoading: true
   }
 
+  // polkit's PAM file, with the reader in it, as Nova's has.
+  FileView {
+    id: pamCopy
+    path: test.home + "/polkit-1"
+    printErrors: false
+    onSaved: modelCopy.setText(model.text())
+  }
+
+  // The lid stub's answer: open for as many asks as this says.
+  FileView {
+    id: lidOpen
+    path: test.home + "/refusals"
+    printErrors: false
+    onSaved: test.finger()
+  }
+
   FileView {
     id: modelCopy
     path: test.home + "/polkit/PolkitModel.js"
@@ -88,8 +111,10 @@ ShellRoot {
   }
 
   // The agent's file with its PolkitAgent, which registers on the system
-  // bus, taken out for an object of the same id that the test drives.
+  // bus, taken out for an object of the same id that the test drives, and
+  // polkit's PAM file read from the test's home.
   function standIn(text) {
+    text = text.replace('path: "/etc/pam.d/polkit-1"', 'path: "' + test.home + '/polkit-1"')
     const at = text.indexOf("\n  PolkitAgent {")
     let depth = 0, end = text.indexOf("{", at)
     for (; end < text.length; end++) {
@@ -110,7 +135,8 @@ ShellRoot {
     return false
   }
 
-  Component.onCompleted: modelCopy.setText(model.text())
+  Component.onCompleted: pamCopy.setText("auth [success=ignore default=1] pam_exec.so quiet seteuid /usr/lib/nova/bin/nova-fingerprint-allowed\n"
+    + "-auth sufficient pam_fprintd.so timeout=15\nauth include system-auth\n")
 
   function begin() {
     const made = Qt.createComponent("file://" + home + "/polkit/PolkitAgent.qml")
@@ -193,6 +219,66 @@ ShellRoot {
       check("a request while the last card fades: a card, its field empty, and not on the last one's wrong password",
         [agent.surface !== null, agent.surface?.field.text, agent.wrong, agent.lingering.running], [true, "", false, false])
       check("with no account chosen, the field asks for a password", shows(agent.surface, "Enter password"), true)
+      check("with the lid shut, the reader in PAM's file changes nothing", [agent.readerInPam, agent.byFinger], [true, false])
+      flow.authenticationSucceeded()
+      polkit.isActive = false
+      when(() => agent.surface === null, "the card goes", () => lidOpen.setText("99\n"))
+    })
+  }
+
+  // The lid open: PAM waits on the reader before it asks anything, and
+  // says what pam_fprintd says (its info, or an error for a miss).
+  function finger() {
+    flow.isResponseRequired = false
+    ask()
+    when(() => cardUp() && !agent.lidShut, "with the lid open, a card", () => {
+      check("PAM waits on the reader: the sensor's glyph, what to do, and no field",
+        [agent.byFinger, shows(agent.surface, "\u{F0237}"), shows(agent.surface, "Touch the sensor"), agent.surface.field.visible],
+        [true, true, true, false])
+      flow.supplementaryIsError = false
+      flow.supplementaryMessage = "Place your right index finger on the fingerprint reader"
+      check("pam_fprintd's own words for it are not shown", [shows(agent.surface, "Touch the sensor"), agent.missed], [true, false])
+      flow.supplementaryIsError = true
+      flow.supplementaryMessage = "Failed to match fingerprint"
+      check("a finger that does not match: the card shakes, in the error colours, and says so",
+        [agent.missed, agent.failing, shows(agent.surface, "Not recognised"), agent.byFinger], [true, true, true, true])
+      flow.supplementaryIsError = false
+      flow.supplementaryMessage = "Place your right index finger on the fingerprint reader"
+      when(() => !agent.missed, "and then waits on the reader again", () => {
+        check("and then waits on the reader again", [shows(agent.surface, "Touch the sensor"), agent.failing], [true, false])
+        // Three misses, or the reader's timeout: PAM asks for the password.
+        flow.supplementaryMessage = "Verification timed out"
+        flow.isResponseRequired = true
+        check("PAM gives up on the reader: the password field",
+          [agent.byFinger, agent.surface.field.visible, shows(agent.surface, "Enter password"), shows(agent.surface, "Touch the sensor")],
+          [false, true, true, false])
+        flow.authenticationSucceeded()
+        polkit.isActive = false
+        when(() => agent.surface === null, "the card goes", enrol)
+      })
+    })
+  }
+
+  // fprintd's own request, to add a finger: the program asking holds the
+  // reader, so the card opens on the field though the lid is open; PAM
+  // asks only once it has found the reader taken, and a Return before
+  // that sends the password when it does.
+  function enrol() {
+    flow.actionId = "net.reactivated.fprint.device.enroll"
+    flow.isResponseRequired = false
+    flow.submitted = []
+    ask()
+    when(() => cardUp() && !agent.lidShut, "adding a finger: a card", () => {
+      check("adding a finger: the field from the start", [agent.byFinger, agent.surface.field.visible], [false, true])
+      agent.answer()
+      check("Return on an empty field before PAM asks does nothing", [flow.submitted, agent.checking], [[], false])
+      agent.surface.field.text = "early"
+      agent.answer()
+      check("Return before PAM asks: nothing goes yet, and the field keeps it",
+        [flow.submitted, agent.surface.field.text, agent.checking], [[], "early", true])
+      flow.isResponseRequired = true
+      check("PAM asks: it goes then, and the field is emptied",
+        [flow.submitted, agent.surface.field.text, agent.checking, agent.answerWhenAsked], [["early"], "", true, false])
       finish()
     })
   }

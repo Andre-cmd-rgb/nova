@@ -265,7 +265,15 @@ looked for. The boot's lock and the greeter fade it in from black.
 
 When an app needs root, a card over the dimmed screen asks for the password,
 or for a finger while PAM waits on the reader, through Quickshell's polkit
-agent (`Quickshell.Services.Polkit`). The empty field names the account whose
+agent (`Quickshell.Services.Polkit`). One card, one line: the sensor's glyph
+and "Touch the sensor" while PAM waits on the reader, with a shake and "Not
+recognised" when `pam_fprintd` says a finger did not match; a padlock and the
+field once PAM asks for the password (after three misses, the reader's 15 s
+or at once with the lid shut). `pam_fprintd` cannot listen for a password
+while it waits for a finger, so the card offers one at a time. A request of
+fprintd's own, to add or remove a finger, opens on the field: the program
+asking holds the reader. A Return before PAM asks sends the password as soon
+as it does. The empty field names the account whose
 password it asks for, the identity polkit chose ("Password for andre"), and
 says "Enter password" when polkit chose none. Nothing is asked while the screen is
 locked: a request that starts then is cancelled at once, and the one on screen

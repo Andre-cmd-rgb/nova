@@ -9,15 +9,18 @@ import qs.Ui
 import "PolkitModel.js" as PolkitModel
 
 // Nova's polkit agent: when an app needs root, a card over the dimmed
-// screen asks for the password, or the finger. One at a time: the finger
-// while PAM waits on the reader, which it does when /etc/pam.d/polkit-1 has
-// it and the lid is open; the password field as soon as PAM asks for a
-// password, at once when the lid is shut and Nova's lid check skips the
-// reader.
+// screen asks for the password, or the finger. One at a time, as PAM asks:
+// "Touch the sensor" while PAM waits on the reader, which it does when
+// /etc/pam.d/polkit-1 has it and the lid is open, with a shake and "Not
+// recognised" for a finger that does not match; the password field as soon
+// as PAM asks for a password, after three misses or the reader's timeout,
+// and at once when the lid is shut and Nova's lid check skips the reader. A
+// request of fprintd's own (adding or removing a finger) comes from the
+// program that holds the reader, so it opens on the password too.
 //
-// The password is only ever the field's text. It goes to PAM on Return and
-// is cleared then, and on Escape, on a wrong answer, when a request starts
-// and when one ends.
+// The password is only ever the field's text. It goes to PAM on Return, or
+// as soon as PAM asks when Return comes first, and is cleared then, and on
+// Escape, on a wrong answer, when a request starts and when one ends.
 //
 // Nothing is asked while the screen is locked: a program of the user's could
 // start pkexec behind the lock and take the fingerprint reader, and the next
@@ -51,14 +54,20 @@ Item {
   // The request, copied from the flow, so that the card still reads the
   // same while it lingers after the flow is gone.
   property string requestMessage: ""
+  property string action: ""
   // Whose password it asks for: the account polkit chose, "" for none.
   property string account: ""
   property bool awaitingAnswer: false
   property bool echo: false
-  // A password went to PAM, and PAM has not answered yet.
+  // A password went to PAM, and PAM has not answered yet; or Return came
+  // before PAM asked, and the field's text goes when it does.
   property bool checking: false
+  property bool answerWhenAsked: false
   // PAM said no: the card shows it in the error colours for a moment.
   property bool wrong: false
+  // A finger that did not match, as pam_fprintd says while it waits on the
+  // reader: shown the same way, and the reader waits again.
+  property bool missed: false
   // Answered or cancelled: the card stays up a moment longer.
   property bool leaving: false
   property bool readerInPam: false
@@ -68,22 +77,22 @@ Item {
   property int shake: 0
 
   readonly property bool shown: (asking || leaving) && !locked
-  readonly property bool byFinger: readerInPam && !lidShut && shown && !awaitingAnswer && !checking && !wrong
-  readonly property color tint: wrong ? colors.textError : colors.accent
-  readonly property color ink: wrong ? colors.textError : colors.text
+  readonly property bool byFinger: readerInPam && !lidShut && !PolkitModel.readerHeldBy(action) && shown
+    && !awaitingAnswer && !checking && !wrong
+  readonly property bool failing: wrong || (byFinger && missed)
+  readonly property color tint: failing ? colors.textError : colors.accent
+  readonly property color ink: failing ? colors.textError : colors.text
 
   // The card's window, made while it is shown and gone after (null then):
   // it is up the moment a request starts, and holds nothing in between.
   readonly property var surface: cardLoader.item
 
-  // The finger's card is a square round the sensor; the password's is
-  // wide enough for a field.
+  // One card for the finger and the password: a line, wide enough for a
+  // field, and for what to do while PAM waits on the reader.
   readonly property int cardHeight: surface && surface.height > 0
     ? Math.min(lineHeight + padding * 2, surface.height - Style.gapsOut * 2)
     : lineHeight + padding * 2
-  readonly property int cardWidth: byFinger
-    ? cardHeight
-    : Math.min(Style.space(312), Math.max(Style.space(260), (surface ? surface.width : 0) - Style.gapsOut * 2))
+  readonly property int cardWidth: Math.min(Style.space(312), Math.max(Style.space(260), (surface ? surface.width : 0) - Style.gapsOut * 2))
 
   // ---------------------------------------------------------------- the request
 
@@ -91,6 +100,7 @@ Item {
   function follow() {
     if (!flow) return
     requestMessage = String(flow.message || "Authentication is needed...")
+    action = String(flow.actionId || "")
     account = PolkitModel.accountName(flow.selectedIdentity)
     awaitingAnswer = !!flow.isResponseRequired
     echo = !!flow.responseVisible
@@ -106,9 +116,13 @@ Item {
     lingering.stop()
     leaving = false
     checking = false
-    // A new request does not open on the last one's wrong password.
+    answerWhenAsked = false
+    // A new request does not open on the last one's wrong password, or
+    // missed finger.
     wrong = false
     wrongFor.stop()
+    missed = false
+    missedFor.stop()
     clearField()
     if (!lidCheck.running) lidCheck.running = true
     follow()
@@ -117,11 +131,14 @@ Item {
 
   function forget() {
     requestMessage = ""
+    action = ""
     account = ""
     awaitingAnswer = false
     echo = false
     checking = false
+    answerWhenAsked = false
     wrong = false
+    missed = false
     clearField()
   }
 
@@ -135,7 +152,16 @@ Item {
   // ---------------------------------------------------------------- the answer
 
   function answer() {
-    if (!flow?.isResponseRequired || !surface) return
+    if (!flow || !surface) return
+    // Return before PAM asks (it is still on the reader, or waiting for it
+    // to be free): the field keeps the text, and it goes when PAM asks.
+    if (!flow.isResponseRequired) {
+      if (surface.field.text === "") return
+      answerWhenAsked = true
+      checking = true
+      return
+    }
+    answerWhenAsked = false
     checking = true
     wrong = false
     flow.submit(surface.field.text)
@@ -146,6 +172,7 @@ Item {
   function cancel() {
     clearField()
     checking = false
+    answerWhenAsked = false
     leave()
     flow?.cancelAuthenticationRequest()
   }
@@ -165,6 +192,7 @@ Item {
       : "the session is not open yet (nova shell lock status: open, unlockedOnce, passwordPam)"))
     clearField()
     checking = false
+    answerWhenAsked = false
     flow.cancelAuthenticationRequest()
   }
 
@@ -179,6 +207,7 @@ Item {
 
   function refused() {
     checking = false
+    answerWhenAsked = false
     wrong = true
     clearField()
     wrongFor.restart()
@@ -200,6 +229,24 @@ Item {
     id: wrongFor
     interval: 1200
     onTriggered: agent.wrong = false
+  }
+
+  // What PAM said besides its questions. An error while it waits on the
+  // reader is pam_fprintd's: the finger did not match, or the touch was not
+  // read ("Failed to match fingerprint", "Place your finger on the reader
+  // again"). Its other words, and anything said while the password is
+  // asked, the card does not show.
+  function heard() {
+    if (!flow || !flow.supplementaryIsError || !flow.supplementaryMessage || !byFinger) return
+    missed = true
+    missedFor.restart()
+    shaking.restart()
+  }
+
+  Timer {
+    id: missedFor
+    interval: 1200
+    onTriggered: agent.missed = false
   }
 
   // A shake of the head: left, right, and back.
@@ -245,12 +292,16 @@ Item {
     function onIsResponseRequiredChanged() {
       agent.follow()
       if (!agent.flow || !agent.flow.isResponseRequired) agent.clearField()
+      else if (agent.answerWhenAsked) agent.answer()
       Qt.callLater(agent.takeKeys)
     }
     function onInputPromptChanged() { agent.follow() }
     function onSelectedIdentityChanged() { agent.follow() }
     function onResponseVisibleChanged() { agent.follow() }
-    function onSupplementaryMessageChanged() { agent.follow() }
+    function onSupplementaryMessageChanged() {
+      agent.follow()
+      agent.heard()
+    }
     function onFailedChanged() { agent.follow() }
     function onAuthenticationFailed() {
       agent.follow()
@@ -302,7 +353,7 @@ Item {
         height: agent.cardHeight
         radius: Style.cornerRadius
         color: agent.colors.background
-        frame: agent.wrong
+        frame: agent.failing
           ? Border.surfaceSpec("polkit", "border-error", agent.colors.borderError, Style.surfaceBorderWidth, "border-alpha")
           : Border.surfaceSpec("polkit", "border", agent.colors.border, Style.surfaceBorderWidth, "border-alpha")
         padding: agent.padding
@@ -331,21 +382,9 @@ Item {
           }
         }
 
-        // The sensor's glyph, alone in its square.
-        CentredGlyph {
-          anchors.centerIn: parent
-          width: Math.round(agent.lineHeight * 0.7)
-          height: width
-          visible: agent.byFinger
-          text: "\u{F0237}"
-          fontFamily: agent.family
-          fontSize: Math.round(agent.lineHeight * 0.7)
-          color: agent.colors.accent
-        }
-
-        // A padlock, and the password field.
+        // The sensor's glyph and what to do, while PAM waits on the reader;
+        // a padlock and the password field when it asks for a password.
         Row {
-          visible: !agent.byFinger
           anchors.fill: parent
           anchors.leftMargin: card.inset.left
           anchors.topMargin: card.inset.top
@@ -360,7 +399,7 @@ Item {
             horizontalAlignment: Text.AlignHCenter
             verticalAlignment: Text.AlignVCenter
             textFormat: Text.PlainText
-            text: "\u{F023}"
+            text: agent.byFinger ? "\u{F0237}" : "\u{F023}"
             color: agent.tint
             font.family: agent.family
             font.pixelSize: Style.font.iconLarge
@@ -377,6 +416,7 @@ Item {
               anchors.fill: parent
               verticalAlignment: TextInput.AlignVCenter
               clip: true
+              visible: !agent.byFinger
               enabled: agent.shown
               readOnly: agent.checking || agent.wrong
               echoMode: agent.echo ? TextInput.Normal : TextInput.Password
@@ -395,16 +435,19 @@ Item {
               }
             }
 
-            // The empty field says whose password it is for, or how the answer went.
+            // The empty field says whose password it is for, or how the
+            // answer went; while PAM waits on the reader, what to do, or
+            // that the finger did not match.
             Text {
               anchors.left: parent.left
               anchors.right: parent.right
               anchors.verticalCenter: parent.verticalCenter
-              visible: field.text.length === 0
+              visible: agent.byFinger || field.text.length === 0
               textFormat: Text.PlainText
-              text: agent.wrong ? "Wrong" : agent.checking ? "Checking..." : PolkitModel.passwordPrompt(agent.account)
+              text: agent.byFinger ? (agent.missed ? "Not recognised" : "Touch the sensor")
+                : agent.wrong ? "Wrong" : agent.checking ? "Checking..." : PolkitModel.passwordPrompt(agent.account)
               color: agent.ink
-              opacity: agent.wrong ? 1 : 0.36
+              opacity: agent.failing ? 1 : 0.36
               font.family: agent.family
               font.pixelSize: Style.font.iconLarge
               elide: Text.ElideRight

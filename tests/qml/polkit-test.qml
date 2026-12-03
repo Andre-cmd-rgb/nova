@@ -4,7 +4,8 @@ import "plugins/polkit/PolkitModel.js" as PolkitModel
 
 // What the polkit dialog reads from /etc/pam.d/polkit-1: whether the reader is
 // in play, so the dialog opens on the fingerprint rather than the password;
-// what the dialog says a request is for; and whose password it asks for.
+// what the dialog says a request is for; whose password it asks for; and
+// which requests come from a program that holds the reader itself.
 ShellRoot {
   function check(ok, what) {
     console.log((ok ? "ok   " : "FAIL ") + what)
@@ -15,7 +16,7 @@ ShellRoot {
 
   function run() {
     var configured = PolkitModel.fingerprintInPam
-    check(configured("auth [success=ignore default=1] pam_exec.so quiet /usr/lib/nova/bin/nova-fingerprint-allowed\n"
+    check(configured("auth [success=ignore default=1] pam_exec.so quiet seteuid /usr/lib/nova/bin/nova-fingerprint-allowed\n"
       + "-auth sufficient pam_fprintd.so timeout=15\nauth include system-auth\n"), "Nova's own polkit-1, its reader on an -auth line")
     check(configured("auth\tsufficient\tpam_fprintd.so\nauth include system-auth"), "a reader on a plain auth line")
     check(!configured("auth include system-auth\naccount include system-auth"), "polkit's own file, no reader")
@@ -35,6 +36,10 @@ ShellRoot {
       && account(undefined) === "" && account({}) === "", "no one account: a group's, or none")
     check(PolkitModel.passwordPrompt("andres") === "Password for andres" && PolkitModel.passwordPrompt("") === "Enter password",
       "the field names whose password it asks for, or asks for a password")
+    const held = PolkitModel.readerHeldBy
+    check(held("net.reactivated.fprint.device.enroll"), "adding or removing a finger: the program asking holds the reader")
+    check(!held("net.reactivated.fprint.device.verify") && !held("net.reactivated.fprint.device.setusername")
+      && !held("org.freedesktop.policykit.exec") && !held("") && !held(undefined), "any other request: the reader is free for a finger")
     console.log("DONE")
     Qt.quit()
   }

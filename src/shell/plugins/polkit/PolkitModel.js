@@ -30,3 +30,13 @@ function accountName(identity) {
 function passwordPrompt(account) {
   return account ? "Password for " + account : "Enter password"
 }
+
+// Whether the program asking holds the fingerprint reader itself, so that no
+// finger can answer: fprintd's own request to add or remove a finger, which
+// fprintd makes after that program has claimed the reader (Settings'
+// fprintd-enroll and fprintd-delete). PAM still looks at the reader first
+// (nova-fingerprint-allowed waits a moment for it), and asks for the
+// password when it finds it taken.
+function readerHeldBy(actionId) {
+  return String(actionId || "") === "net.reactivated.fprint.device.enroll"
+}
