@@ -149,6 +149,7 @@ Ui.Panel {
     host: clock
     centred: true
     keys: view.item
+    // style-values: wider than a panel, for the month and its ISO weeks
     wantWidth: Style.space(560)
     wantHeight: view.item ? view.item.implicitHeight : 0
 

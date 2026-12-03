@@ -638,7 +638,6 @@ Ui.Panel {
     widget: button
     host: network
     keys: keys
-    wantWidth: Style.spacing.panelWidth
     wantHeight: stack.implicitHeight
 
     // hjkl and the arrows move the cursor, Return and Space act on it, r

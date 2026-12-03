@@ -23,7 +23,7 @@ PopupWindow {
   required property Item widget
   required property Item host
   property bool open: false
-  property real wantWidth: Style.space(280)
+  property real wantWidth: Style.spacing.panelWidth
   property real wantHeight: 0
   property real tallest: 0
   property int padding: Style.spacing.popupPadding

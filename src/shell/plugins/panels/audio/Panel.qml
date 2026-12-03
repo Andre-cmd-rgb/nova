@@ -331,7 +331,6 @@ Panel {
     widget: button
     host: sound
     keys: keys
-    wantWidth: Style.spacing.panelWidth
     wantHeight: content.implicitHeight
     tallest: Style.space(560)
 

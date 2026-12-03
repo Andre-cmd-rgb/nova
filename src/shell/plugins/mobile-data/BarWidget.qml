@@ -125,7 +125,6 @@ Panel {
     host: mobile
     open: mobile.opened && mobile.shown
     keys: keys
-    wantWidth: Style.spacing.panelWidth
     wantHeight: column.implicitHeight
 
     PanelKeys {
@@ -221,7 +220,8 @@ Panel {
   }
 
   // Label left, value right, one line. Deliberately not a two-column grid:
-  // a single column stays legible at 250 px and needs no width arithmetic.
+  // a single column stays legible however narrow the card is, and needs no
+  // width arithmetic.
   component Stat: Item {
     id: stat
 

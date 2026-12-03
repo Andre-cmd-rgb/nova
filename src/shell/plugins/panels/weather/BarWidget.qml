@@ -86,6 +86,7 @@ Ui.Panel {
     host: weather
     centred: true
     keys: view.item
+    // style-values: wider than a panel, for the next three days in a row
     wantWidth: Style.space(480)
     wantHeight: view.item ? view.item.implicitHeight : 0
 

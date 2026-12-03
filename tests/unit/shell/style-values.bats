@@ -26,9 +26,10 @@ found() {
 }
 
 @test "the lines that keep a number of their own are few, and each says why" {
-  # The shake's three quick steps (Ui/Shake.qml) and the dictation's wave.
+  # The shake's three quick steps (Ui/Shake.qml), the dictation's wave, and
+  # the clock's, the weather's and the tray's widths.
   run bash -c "cd '$shell' && grep -rn --include='*.qml' 'style-values:' . | wc -l"
-  [ "$output" -le 5 ]
+  [ "$output" -le 8 ]
   run bash -c "cd '$shell' && grep -rnE --include='*.qml' '//[[:space:]]*style-values:[[:space:]]*$' ."
   [ "$output" = "" ]
 }

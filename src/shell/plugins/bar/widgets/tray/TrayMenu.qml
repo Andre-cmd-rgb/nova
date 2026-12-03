@@ -180,6 +180,7 @@ BarPopup {
 
   open: wanted && !empty
   padding: Style.space(8)
+  // style-values: narrower than a panel, a menu of an app's own short rows
   wantWidth: Style.space(232)
   wantHeight: headingHeight + list.implicitHeight + footerHeight
 

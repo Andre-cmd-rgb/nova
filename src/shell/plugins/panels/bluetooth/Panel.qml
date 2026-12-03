@@ -348,7 +348,6 @@ Panel {
     widget: button
     host: bluetooth
     keys: keys
-    wantWidth: Style.spacing.panelWidth
     wantHeight: stack.implicitHeight
 
     // j, k, h and l move the cursor, Return acts on what it is on, x

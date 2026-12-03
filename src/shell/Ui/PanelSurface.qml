@@ -31,7 +31,7 @@ PanelWindow {
   property bool open: host && host.opened === true
   property bool centred: false
   property Item keys: null
-  property real wantWidth: Style.space(280)
+  property real wantWidth: Style.spacing.panelWidth
   property real wantHeight: 0
   property real tallest: 0
 
