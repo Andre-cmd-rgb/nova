@@ -30,3 +30,6 @@ bright_yellow = "#d8a657"
 bright_blue = "#7daea3"
 bright_magenta = "#d3869b"
 bright_cyan = "#89b482"
+
+# Nova's wallpaper: the colors of its glass capsules, left to right.
+wallpaper = "yellow orange red magenta"
