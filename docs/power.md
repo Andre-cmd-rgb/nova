@@ -101,3 +101,6 @@ The kernel marks itself tainted at the first offset written, until the next star
 | `nova power undervolt` | the CPU's voltage offset |
 | `sudo nova power boost [minutes\|off]` | lift the CPU caps for a while (the P1's governor) |
 | `sudo nova power doctor` | what keeps the computer awake |
+| `nova battery`, `sessions`, `health` | Battery Life: the time left by what the battery actually gave, past runs, wear |
+
+Battery Life (`nova battery`, Settings → Battery) keeps its record as it goes: a reading a minute on battery and one every five minutes plugged in, each the charge, the draw and the battery's size. A reading costs under a millisecond of the processor, and but for the first of each start, which reads the journal, starts no other program.

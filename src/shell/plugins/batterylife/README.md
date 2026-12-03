@@ -171,6 +171,19 @@ must be kept. Reading the record back, which walks the whole history, it
 does after a sample only while the bar's widget or the Settings page shows
 it; the widget is not on the bar unless put there.
 
+The plugin's helper, `bin/batterylife` once installed, is a link to
+`nova-battery` (`src/battery`, Rust), which is `nova battery` too. It reads
+the batteries in `/sys/class/power_supply` itself and starts another program
+only for what only that program knows: the journal (at the first sample of a
+start), UPower's settings and history, the charge limit. A sample takes
+under a millisecond and one process, where the Bash version it replaced
+took 11 ms and 20; the page's `json` 6 ms over a week of record and 36 ms
+over 90 days (92 ms and 326 ms before, and 82 processes). Every file is
+written whole or not at all, a temporary file renamed over it, but the
+day's record, to which a sample adds its row in one write under the lock;
+a row a crash cut short is dropped at the next sample, so that it is
+never read as one with a figure missing.
+
 `RESPONSE_SECONDS` is the half-life of the weighting behind the live
 estimate. Every interval counts for half as much as one `RESPONSE_SECONDS`
 newer, so at the default the last five minutes decide the number and the
@@ -338,10 +351,11 @@ level glyph rather than a bolt, because no current is flowing.
 ## Tests
 
 ```sh
-bash test/roundtrip.sh
+bash src/battery/tests/roundtrip.sh     # from the repository's root
+cargo test -p nova-battery
 ```
 
-156 checks against a fake battery, a written history and a stand-in
+The first runs 156 checks against a fake battery, a written history and a stand-in
 journal, in a temporary tree — the real machine is never touched. That is what makes the awkward cases
 testable: a battery cannot be asked to be at 3% and charging on demand, and a
 suspend cannot be arranged to order, nor a battery to run out. Covered:
@@ -354,7 +368,10 @@ their bounds, the kernel's boot ids beside the journal's, a failed boot
 counted once, a reboot whose next start died in its boot spike, the point learned from several and its bounds, a file for
 another battery or out of bounds,
 retention, settings validation, and an empty history still producing valid
-JSON.
+JSON. The second checks the arithmetic itself (rates, runs, the learned
+point, the time left), the numbers written as awk and jq wrote them, and the
+four surprises a record meets: no battery, another one put in, the clock set
+back, and a file a crash cut or garbled.
 
 ## Turning it off
 
