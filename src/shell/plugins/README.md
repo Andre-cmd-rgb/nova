@@ -408,6 +408,13 @@ nothing to start.
 Settings' pages are the `settings.*` entries of `menu.jsonc`, under an
 action, so a search finds them and the list does not show them; their
 aliases are Settings' own search's words for the page too. A search
+lists one row for each thing its rows open, and so does the Apps menu
+(`MenuModel.js`'s `oneEach`): two rows that open one desktop entry, by its
+ID, or run one command, an Exec's field codes and quotes aside, are one, the
+better one: an app with an icon, then the menu's own entry. So the App
+Center's entry (`nova apps store %u`) stands for the menu's own App Center
+in a search, and two entries of one program are one app; two apps of one
+name that run two programs stay two. A search
 from the root that reads as a sum or a conversion (`calculator/Calculator.js`
 says which, and turns "in" into qalc's "to") goes to `qalc` once the keys
 have rested 50 ms, one run at a time, and without currencies, whose rates

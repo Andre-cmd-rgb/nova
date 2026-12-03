@@ -13,12 +13,13 @@
 // one, which the menu puts in place of the old.
 //
 // An item is { id, parent, kind, icon, label, line, title, command,
-// provider, aliases, when, checked, once, unsearched, order, haystack, words }; an
-// app's has its appId and appIcon too, and a provider's row the menu it
-// fills (filling). kind is "menu", "action" or "app"; line is the app's
-// generic name, "" for the rest; unsearched is true for an entry a search
-// does not find (search: false); order is the item's place among the items
-// when it came.
+// provider, aliases, when, checked, once, unsearched, order, haystack, words,
+// destinations }; an app's has its appId, appIcon and exec (its entry's Exec)
+// too, and a provider's row the menu it fills (filling). kind is "menu",
+// "action" or "app"; line is the app's generic name, "" for the rest;
+// unsearched is true for an entry a search does not find (search: false);
+// order is the item's place among the items when it came; destinations are
+// what it opens (destinationsOf).
 //
 // The site runs this file too, as it is (tools/build-site, site/playground.js):
 // it stays plain JavaScript, and a function the site calls that goes fails
@@ -152,7 +153,7 @@ function appItems(library) {
     return searchable({
       id: "apps." + appId, parent: "apps", kind: "app", icon: "", label: library.entryName(entry), line: line,
       title: "", command: "", provider: "", aliases: (line ? [line] : []).concat(keywords), when: "", checked: "",
-      appId: appId, appIcon: String(entry.icon || "")
+      appId: appId, appIcon: String(entry.icon || ""), exec: String(entry.execString || "")
     })
   }).filter(Boolean)
 }
@@ -238,10 +239,11 @@ function spaced(value) {
 
 // What a search reads of an item, made with it: its label, the last part of
 // its id and its aliases, with . _ and - as spaces, as one text; and the
-// words of its line, which match only whole.
+// words of its line, which match only whole. And what it opens.
 function searchable(item) {
   item.haystack = [item.label, spaced(item.id.split(".").pop()), item.aliases.map(spaced).join(" ")].join(" ").toLowerCase()
   item.words = item.line.toLowerCase().split(/\s+/)
+  item.destinations = destinationsOf(item.command, item.appId, item.exec)
   return item
 }
 
@@ -288,10 +290,11 @@ function rank(item, wanted, terms, depth, throughMenus) {
 
 // What the search <query> finds under the menu <menuId>: the menu's own
 // items best first, then those deeper down best first, under a divider when
-// there are both, each with the path of the menu it is in. A menu whose
-// when: said no keeps what is under it from the search too, down to the
-// menu searched; an entry of search: false (Restart Now, under Restart…'s
-// question) is never found, but only reached through its menu.
+// there are both, each with the path of the menu it is in, and one row for
+// each thing they open (oneEach). A menu whose when: said no keeps what is
+// under it from the search too, down to the menu searched; an entry of
+// search: false (Restart Now, under Restart…'s question) is never found,
+// but only reached through its menu.
 function searchRows(catalog, menuId, query, answers) {
   const wanted = bare(String(query).trim().toLowerCase())
   const terms = wanted.split(/\s+/).filter(Boolean)
@@ -307,9 +310,11 @@ function searchRows(catalog, menuId, query, answers) {
     ;(item.parent === menuId ? near : deeper).push({ item: item, rank: rank(item, wanted, terms, depth, how === "menus"), path: pathOf(catalog, item) })
   }
   const best = (a, b) => a.rank - b.rank || a.path.localeCompare(b.path)
-  const section = near.length && deeper.length ? "deeper" : ""
-  const row = (find, under) => listRow(find.item, answers, pathOf(catalog, catalog.items.get(find.item.parent)), under)
-  return near.sort(best).map(find => row(find, "")).concat(deeper.sort(best).map(find => row(find, section)))
+  const own = new Set(near)
+  const finds = oneEach(near.sort(best).concat(deeper.sort(best)))
+  const ownCount = finds.filter(find => own.has(find)).length
+  const section = ownCount && ownCount < finds.length ? "deeper" : ""
+  return finds.map((find, at) => listRow(find.item, answers, pathOf(catalog, catalog.items.get(find.item.parent)), at < ownCount ? "" : section))
 }
 
 // How the item has the search's terms: "own" when it has every one itself,
@@ -330,6 +335,85 @@ function hiddenBetween(catalog, menus, menuId, answers) {
     const menu = catalog.items.get(id)
     if (id === menuId || !menu) return false
     if (menu.when && answers.when.get(id) === false) return true
+  }
+  return false
+}
+
+// ------------------------------------------------------ one row a place
+
+// What an item opens, as keys that two items share when they open the same
+// thing: "entry <id>" for the desktop entry it opens, by its ID in any case
+// and without .desktop, as the App Center finds an app; and "runs <words>"
+// for the command it runs. An app has both, its Exec for the command; an
+// entry of menu.jsonc has its action's command, or the desktop entry that
+// command opens by its ID (nova-launch -- <id>.desktop, gtk-launch <id>).
+// The App Center's entry (nova apps store %u) and the menu's own App Center
+// (nova apps store) run the same command. A menu opens nothing.
+function destinationsOf(command, appId, exec) {
+  const keys = []
+  const entry = id => keys.push("entry " + String(id).replace(/\.desktop$/i, "").toLowerCase())
+  if (appId) entry(appId)
+  for (let words of [commandWords(command), execWords(exec)]) {
+    // nova-launch -- <command> runs the command, in a scope of its own.
+    if (words[0] === "nova-launch" && words[1] === "--") words = words.slice(2)
+    if (words[0] === "gtk-launch" && words.length === 2) entry(words[1])
+    else if (words.length === 1 && /^[^/]+\.desktop$/i.test(words[0])) entry(words[0])
+    else if (words.length) keys.push("runs " + words.join("\n"))
+  }
+  return Array.from(new Set(keys))
+}
+
+// A command's words as it runs them: a word in quotes ("" or '') or with a
+// \ is one word, without them, and a program in /usr/bin, /bin or
+// /usr/local/bin is named without its folder.
+const WORD = /(?:"(?:[^"\\]|\\[\s\S])*"|'[^']*'|\\[\s\S]|[^\s"'\\])+/g
+const PART = /"((?:[^"\\]|\\[\s\S])*)"|'([^']*)'|\\([\s\S])|([^"'\\]+)/g
+
+function commandWords(command) {
+  const unquoted = word => word.replace(PART, (all, double, single, escaped, plain) =>
+    double !== undefined ? double.replace(/\\([\s\S])/g, "$1") : single !== undefined ? single : escaped !== undefined ? escaped : plain)
+  const words = (String(command || "").match(WORD) || []).map(unquoted)
+  if (words.length) words[0] = words[0].replace(/^\/(?:usr\/(?:local\/)?)?bin\//, "")
+  return words
+}
+
+// An Exec's words, as a command's, without its field codes (%u, %F...) and
+// Flatpak's @@ marks, which only say where the files opened go.
+function execWords(exec) {
+  return commandWords(String(exec || "").replace(/%([%fFuUdDnNickvm])/g, (code, letter) => letter === "%" ? "%" : ""))
+    .filter(word => !/^@@[a-z]?$/.test(word))
+}
+
+// The finds, in their order, without those that open what another one
+// opens: of those, only the better one stays (better). A find is { item }.
+function oneEach(finds) {
+  const group = finds.map((find, at) => at)
+  const head = at => group[at] === at ? at : (group[at] = head(group[at]))
+  const first = new Map()
+  finds.forEach((find, at) => {
+    for (const key of find.item.destinations || []) {
+      if (first.has(key)) group[head(at)] = head(first.get(key))
+      else first.set(key, at)
+    }
+  })
+  const kept = new Map()
+  finds.forEach((find, at) => {
+    const own = head(at)
+    if (!kept.has(own) || better(find.item, finds[kept.get(own)].item)) kept.set(own, at)
+  })
+  return finds.filter((find, at) => kept.get(head(at)) === at)
+}
+
+// Whether <one> is a better row than <other>, which opens the same thing
+// and comes before it in the list. First an app with an icon of its own
+// (the App Center's entry, which a search shows with the line Apps under
+// it, over the menu's own App Center, a glyph with no line); then the
+// menu's own entry, over an app without an icon; then an app with a generic
+// name, its line in the Apps menu. Else the one first in the list stays.
+function better(one, other) {
+  const tests = [item => item.kind === "app" && item.appIcon !== "", item => item.kind !== "app", item => item.line !== ""]
+  for (const has of tests) {
+    if (has(one) !== has(other)) return has(one)
   }
   return false
 }
@@ -366,14 +450,18 @@ function listRow(item, answers, line, section) {
 }
 
 // The rows of the menu <menuId>, in the order of menu.jsonc; the apps by
-// name, as DesktopEntries may list them in another order now. An app's line
-// shows under it once anything is typed, blanks too, which search nothing.
+// name, as DesktopEntries may list them in another order now, and one row
+// for two entries of one program (oneEach). A menu of menu.jsonc keeps each
+// of its entries, as its file lists them: Update has Nova and Firmware,
+// which open the same page of Settings. An app's line shows under it once
+// anything is typed, blanks too, which search nothing.
 function menuRows(catalog, menuId, answers, lined) {
-  const rows = (catalog.kids.get(menuId) || []).filter(item => shows(catalog, item, answers))
-    .map(item => listRow(item, answers, lined ? item.line : "", ""))
-  const name = row => row.label.toLowerCase()
-  const byName = (a, b) => name(a) < name(b) ? -1 : name(a) > name(b) ? 1 : a.key < b.key ? -1 : a.key > b.key ? 1 : 0
-  return menuId === "apps" ? rows.sort(byName) : rows
+  const finds = (catalog.kids.get(menuId) || []).filter(item => shows(catalog, item, answers))
+    .map(item => ({ item: item, row: listRow(item, answers, lined ? item.line : "", "") }))
+  const name = find => find.row.label.toLowerCase()
+  const key = find => find.row.key
+  const byName = (a, b) => name(a) < name(b) ? -1 : name(a) > name(b) ? 1 : key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0
+  return (menuId === "apps" ? oneEach(finds.sort(byName)) : finds).map(find => find.row)
 }
 
 // The chooser's rows: its options that hold <query> in the label or in the

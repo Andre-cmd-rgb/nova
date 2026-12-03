@@ -28,19 +28,20 @@
   // entries of the nova package's dependencies (packaging/nova/PKGBUILD) and
   // Nova's own, less those NoDisplay or data/defaults/launcher.hides hides;
   // and Chrome, the browser an install online builds (docs/install.md). Each
-  // entry's Name, GenericName (the line under it) and Keywords, as its
-  // desktop file has them.
+  // entry's Name, GenericName (the line under it), Keywords, Icon and Exec, as
+  // its desktop file has them: the App Center's runs what the menu's own does,
+  // which a search lists once.
   const apps = [
-    { id: "nova-app-store", name: "App Center", line: "Apps", keywords: ["install", "remove", "software", "store", "apps", "flathub", "flatpak", "package"] },
-    { id: "btop", name: "btop++", line: "System Monitor", keywords: ["system", "process", "task"] },
-    { id: "nova-calculator", name: "Calculator", line: "", keywords: ["calc", "calculate", "math", "sum", "convert", "units", "scientific"] },
-    { id: "org.gnome.Nautilus", name: "Files", line: "", keywords: ["folder", "manager", "explore", "disk", "filesystem", "nautilus"] },
-    { id: "foot", name: "Foot", line: "Terminal", keywords: ["shell", "prompt", "command", "commandline"] },
-    { id: "google-chrome", name: "Google Chrome", line: "Web Browser", keywords: [] },
-    { id: "org.gnome.Loupe", name: "Image Viewer", line: "", keywords: ["Picture", "Graphics", "Loupe"] },
-    { id: "limine-snapper-restore", name: "Limine-snapper-restore", line: "", keywords: ["snapshot", "restore", "rollback", "recovery", "backup", "btrfs", "subvolume", "snapper", "limine", "boot", "bootloader"] },
-    { id: "mpv", name: "mpv Media Player", line: "Multimedia player", keywords: ["mpv", "media", "player", "video", "audio", "tv"] },
-    { id: "org.gnome.TextEditor", name: "Text Editor", line: "Text Editor", keywords: ["write", "notepad"] }
+    { id: "nova-app-store", name: "App Center", line: "Apps", keywords: ["install", "remove", "software", "store", "apps", "flathub", "flatpak", "package"], icon: "nova-app-store", execString: "nova apps store %u" },
+    { id: "btop", name: "btop++", line: "System Monitor", keywords: ["system", "process", "task"], icon: "btop", execString: "btop" },
+    { id: "nova-calculator", name: "Calculator", line: "", keywords: ["calc", "calculate", "math", "sum", "convert", "units", "scientific"], icon: "nova-calculator", execString: "nova calculator" },
+    { id: "org.gnome.Nautilus", name: "Files", line: "", keywords: ["folder", "manager", "explore", "disk", "filesystem", "nautilus"], icon: "org.gnome.Nautilus", execString: "nautilus --new-window %U" },
+    { id: "foot", name: "Foot", line: "Terminal", keywords: ["shell", "prompt", "command", "commandline"], icon: "foot", execString: "foot" },
+    { id: "google-chrome", name: "Google Chrome", line: "Web Browser", keywords: [], icon: "google-chrome", execString: "/usr/bin/google-chrome-stable %U" },
+    { id: "org.gnome.Loupe", name: "Image Viewer", line: "", keywords: ["Picture", "Graphics", "Loupe"], icon: "org.gnome.Loupe", execString: "loupe %U" },
+    { id: "limine-snapper-restore", name: "Limine-snapper-restore", line: "", keywords: ["snapshot", "restore", "rollback", "recovery", "backup", "btrfs", "subvolume", "snapper", "limine", "boot", "bootloader"], icon: "LimineSnapperSync", execString: "limine-snapper-restore" },
+    { id: "mpv", name: "mpv Media Player", line: "Multimedia player", keywords: ["mpv", "media", "player", "video", "audio", "tv"], icon: "mpv", execString: "mpv --player-operation-mode=pseudo-gui -- %U" },
+    { id: "org.gnome.TextEditor", name: "Text Editor", line: "Text Editor", keywords: ["write", "notepad"], icon: "org.gnome.TextEditor", execString: "gnome-text-editor %U" }
   ]
   const library = {
     sortedEntries: () => apps.map(entry => ({ entry: Object.assign({ icon: "", keywords: [] }, entry) })),

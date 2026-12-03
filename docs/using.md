@@ -43,7 +43,7 @@ A search finds more than the entries:
 - **Settings' pages**, by name or by a word for what is on them: volume, trackpad, dark mode.
 - **A sum or a conversion**: `2*(3+4)`, `15% of 80`, `5 km in miles`, `72 f in c`. The answer is the first row: Return copies it, Ctrl+Return opens it in the Calculator. Currencies are left out, as their rates would need the network.
 
-It finds no files and no apps that are not installed: the [App Center](apps.md) does those.
+Each thing is listed once: where an entry of the menu and an app open the same thing, the app's row stays, with its icon. It finds no files and no apps that are not installed: the [App Center](apps.md) does those.
 
 Entries of your own go in `~/.config/nova/menu.jsonc`, laid over Nova's (`/usr/share/nova/default/menu.jsonc`) entry by entry, a field at a time.
 

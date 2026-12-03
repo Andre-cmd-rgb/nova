@@ -12,7 +12,8 @@ import "services/AppSearch.js" as AppSearch
 // hides keeps what is under it out of search, a label ending in an
 // ellipsis is an exact match, a menu's word with an entry's finds the entry,
 // a when: bash cannot read or that exits answers only for its own row, two
-// apps of one name keep one order, a provider's values each get a row, a
+// apps of one name keep one order, two rows that open one thing are one (the
+// App Center's entry and the menu's own), a provider's values each get a row, a
 // guard about the shell's own state or one marked once and asked already is
 // answered without bash, and a chooser still waiting when another takes its
 // place is answered as cancelled.
@@ -95,6 +96,69 @@ ShellRoot {
     const order = entries => AppSearch.sortedEntries(entries, null).map(row => row.entry.id).join(",")
     check(order(files) === "org.c.Editor,org.a.Files,org.b.Files" && order(files.slice().reverse()) === order(files),
       "two apps of one name are listed in one order, whatever order they come in")
+
+    // One row for each thing a row opens. Nova's menu with the App Center's
+    // entry, as on Andre's P1 on 12-03, where "app" listed App Center twice:
+    // the menu's own (a glyph, no line) and the entry's (its icon, Apps).
+    const withApps = (catalog, entries) => MenuModel.withApps(catalog, MenuModel.appItems({
+      sortedEntries: () => AppSearch.sortedEntries(entries, null),
+      entrySubtext: AppSearch.entrySubtext,
+      entryName: AppSearch.entryName
+    }))
+    const store = { id: "nova-app-store", name: "App Center", genericName: "Apps", icon: "nova-app-store", execString: "nova apps store %u",
+      keywords: ["install", "remove", "software", "store", "apps", "flathub", "flatpak", "package"] }
+    const novaMenu = withApps(MenuModel.catalogOf(MenuModel.readMenuFile(shippedMenu.text()), new Map()), [store,
+      { id: "org.gnome.Nautilus", name: "Files", genericName: "", icon: "org.gnome.Nautilus", execString: "nautilus --new-window %U", keywords: [] }])
+    const search = (catalog, query) => MenuModel.searchRows(catalog, "root", query, MenuModel.noAnswers())
+    const keys = rows => rows.map(row => row.key + (row.section ? "/" + row.section : "")).join(",")
+    const app = search(novaMenu, "app")
+    const places = ["apps", "apps.nova-app-store/deeper", "settings.appearance/deeper", "settings.apps/deeper"].map(key => keys(app).split(",").indexOf(key))
+    check(app.filter(row => row.label === "App Center").length === 1 && !app.some(row => row.key === "store")
+      && places[0] === 0 && places.every((place, i) => i === 0 || place > places[i - 1]),
+      "a search for app lists the App Center once, the entry with its icon, after the divider (" + keys(app) + ")")
+    check(keys(search(novaMenu, "app center")) === "apps.nova-app-store" && keys(search(novaMenu, "store")) === "apps.nova-app-store",
+      "and the App Center alone, with no divider, for its name (" + keys(search(novaMenu, "app center")) + ")")
+    const plainStore = withApps(MenuModel.catalogOf(MenuModel.readMenuFile(shippedMenu.text()), new Map()), [Object.assign({}, store, { icon: "" })])
+    check(keys(search(plainStore, "app center")) === "store", "an entry with no icon gives way to the menu's own")
+
+    // Two entries that run one program are one app, its Exec read as the
+    // specification says: field codes, quotes, Flatpak's marks and
+    // /usr/bin/ make no other program, and %% is a %. Two apps of one name
+    // that run two programs stay two.
+    const editors = withApps(MenuModel.catalogOf(new Map(), new Map()), [
+      { id: "nova-editor", name: "Editor", genericName: "", icon: "", execString: "nova-editor" },
+      { id: "org.nova.Editor", name: "Editor", genericName: "Text Editor", icon: "org.nova.Editor", execString: '/usr/bin/nova-editor %F' },
+      { id: "org.nova.Viewer", name: "Viewer", genericName: "", icon: "viewer", execString: '/usr/bin/flatpak run --command=view org.nova.Viewer @@u %U @@' },
+      { id: "nova-viewer", name: "Viewer", genericName: "", icon: "", execString: '"/usr/bin/flatpak" run --command=view org.nova.Viewer' },
+      { id: "org.a.Notes", name: "Notes", genericName: "", icon: "a", execString: "a-notes %U" },
+      { id: "org.b.Notes", name: "Notes", genericName: "", icon: "b", execString: "b-notes %U" },
+      { id: "org.c.Percent", name: "Percent", genericName: "", icon: "", execString: "percent 100%%" },
+      { id: "org.c.Sum", name: "Sum", genericName: "", icon: "", execString: "percent 100%" }
+    ])
+    const listed = MenuModel.menuRows(editors, "apps", MenuModel.noAnswers(), false).map(row => row.key).join(",")
+    check(listed === "apps.org.nova.Editor,apps.org.a.Notes,apps.org.b.Notes,apps.org.c.Percent,apps.org.nova.Viewer"
+      && keys(search(editors, "editor")) === "apps.org.nova.Editor" && keys(search(editors, "notes")) === "apps.org.a.Notes,apps.org.b.Notes",
+      "two entries of one program are one row, the one with an icon and a line; two apps of one name stay two (" + listed + ")")
+
+    // An entry of the menu that opens an app's entry by its ID is that app,
+    // in any case; two entries of the menu that run one command are one row,
+    // the first; commands that differ only in a % are two (field codes are
+    // an Exec's alone).
+    const menuFile = MenuModel.readMenuFile('{ "files": { "label": "Files", "action": "nova-launch -- org.gnome.nautilus.desktop" }, '
+      + '"open": { "label": "Open Files", "action": "gtk-launch org.gnome.Nautilus" }, "tools": { "label": "Tools" }, '
+      + '"tools.hour": { "label": "Hour", "action": "date +%H" }, "tools.minute": { "label": "Minute Hour", "action": "date +%M" }, '
+      + '"tools.again": { "label": "Files Again", "action": "nova-launch -- gtk-launch org.gnome.Nautilus.desktop" }, '
+      + '"clock": { "label": "Clock", "action": "date" }, "tools.clock": { "label": "Clock Too", "action": "  date " } }')
+    const filesApp = { id: "org.gnome.Nautilus", name: "Files", genericName: "", icon: "org.gnome.Nautilus", execString: "nautilus --new-window %U" }
+    const ours = withApps(MenuModel.catalogOf(menuFile, new Map()), [filesApp])
+    const theirs = withApps(MenuModel.catalogOf(menuFile, new Map()), [Object.assign({}, filesApp, { icon: "" })])
+    check(keys(search(ours, "files")) === "apps.org.gnome.Nautilus" && keys(search(theirs, "files")) === "files",
+      "an entry that opens an app by its ID is that app: its row with an icon, or else the menu's own (" + keys(search(theirs, "files")) + ")")
+    check(keys(search(ours, "clock")) === "clock" && keys(search(ours, "hour")) === "tools.hour,tools.minute",
+      "two entries of one command are one row, the first; two commands that differ only in a % are two (" + keys(search(ours, "hour")) + ")")
+    const update = MenuModel.menuRows(novaMenu, "update", MenuModel.noAnswers(), false).map(row => row.key)
+    check(update.includes("update.nova") && update.includes("update.firmware"),
+      "a menu of menu.jsonc keeps each of its entries: Update's Nova and Firmware, which open one page (" + update.join(", ") + ")")
 
     check(AppSearch.launchWords("org.gnome.Nautilus").join(" ") === "nova-launch -- org.gnome.Nautilus.desktop"
       && AppSearch.launchWords("org.telegram.desktop").join(" ") === "nova-launch -- org.telegram.desktop.desktop",
