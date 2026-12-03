@@ -1,0 +1,18 @@
+# Nova's name and version in /etc/os-release (nova-os-release). After the
+# transaction: the version is then the nova just installed, and systemd's
+# tmpfiles hook has made its link to Arch's file, which this replaces, on a
+# first install too. A filesystem or systemd update cannot put Arch's back:
+# neither writes /etc/os-release where something is, and it is checked again
+# after either all the same.
+[Trigger]
+Type = Package
+Operation = Install
+Operation = Upgrade
+Target = nova
+Target = filesystem
+Target = systemd
+
+[Action]
+Description = Writing Nova's name and version into /etc/os-release...
+When = PostTransaction
+Exec = /usr/lib/nova/bin/nova-os-release

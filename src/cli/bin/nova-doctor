@@ -43,6 +43,7 @@ RAM_TEST=${NOVA_RAM_TEST:-/etc/limine-entry-tool.d/85-nova-patch-ram-test.conf}
 SYS=${NOVA_SYS:-/sys}
 PROC=${NOVA_PROC:-/proc}
 PORTABLE_MARKER=${NOVA_PORTABLE_MARKER:-/etc/nova/portable}
+OS_RELEASE=${NOVA_OS_RELEASE:-/etc/os-release}
 NTSYNC=${NOVA_NTSYNC:-/dev/ntsync}
 KEYRINGS=${XDG_DATA_HOME:-$HOME/.local/share}/keyrings
 STATE=${XDG_STATE_HOME:-$HOME/.local/state}/nova
@@ -154,6 +155,31 @@ check_package() {
     report FAIL "$missing of nova's files are missing" "sudo pacman -S nova puts them back."
   else
     report ok "$version, every file in place"
+  fi
+}
+
+# What this system says it is to every program that asks: Nova, at the
+# version installed, as nova-os-release writes it after every update. A
+# value as os-release(5) has it, quoted or not.
+os_release_value() { # key
+  sed -n -E "s/^$1=\"?([^\"]*)\"?$/\1/p" "$OS_RELEASE" 2>/dev/null | tail -n 1
+}
+
+check_identity() {
+  local id version installed name
+  # Without the package, check_package says so.
+  installed=$(nova-version --short 2>/dev/null) || return 0
+  id=$(os_release_value ID)
+  version=$(os_release_value VERSION)
+  name=$(os_release_value PRETTY_NAME)
+  if [[ $id != nova ]]; then
+    report warn "this system says it is ${name:-another system}, not Nova ($OS_RELEASE)" \
+      "sudo /usr/lib/nova/bin/nova-os-release writes Nova's."
+  elif [[ $version != "$installed" ]]; then
+    report warn "this system says it is Nova $version, and Nova $installed is installed ($OS_RELEASE)" \
+      "sudo /usr/lib/nova/bin/nova-os-release writes it again."
+  else
+    report ok "this system says it is Nova $version"
   fi
 }
 
@@ -1228,6 +1254,7 @@ faults=$(kernel_faults <<<"$kernel_log" || true)
 checked check_root_filesystem
 checked check_disk_space
 checked check_package
+checked check_identity
 checked check_kernel
 checked check_lock
 checked check_snapshots

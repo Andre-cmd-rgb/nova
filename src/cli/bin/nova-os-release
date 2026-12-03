@@ -1,0 +1,92 @@
+#!/bin/bash
+
+# nova:summary=Write Nova's name and version into /etc/os-release
+# nova:hidden=true
+
+# /etc/os-release says which system this is to every program that asks:
+# hostnamectl, fastfetch, Steam, Flatpak's apps, the initramfs, another
+# system's boot menu on the same disk. Arch's says Arch Linux and sends bug
+# reports to Arch; this writes Nova's there, with the version of the nova
+# package installed (nova-version --short):
+#
+#   NAME="Nova"  PRETTY_NAME="Nova 1.0.0"  ID=nova  ID_LIKE=arch
+#   VERSION="1.0.0"  VERSION_ID=1.0.0  HOME_URL, DOCUMENTATION_URL, BUG_REPORT_URL
+#
+# ID_LIKE=arch keeps what asks for Arch or its relatives working: fastfetch
+# shows Arch's logo, as it has none of Nova's, and Steam's runtime and
+# Python's platform module take it for one of Arch's.
+#
+# Arch's own is /usr/lib/os-release, the filesystem package's, and
+# /etc/os-release is a link to it that systemd-tmpfiles makes where there is
+# nothing (tmpfiles.d/etc.conf's L line). Every reader takes /etc/os-release
+# first (os-release(5)), mkinitcpio and the UKI's .osrel too, so Nova's is a
+# file there, in place of the link, and Arch's stays in /usr/lib as the
+# package has it: pacman -Qk filesystem finds nothing changed, and a
+# filesystem update, which replaces only that file, cannot take Nova's away.
+#
+#   nova-os-release            write it, where it is not already as written
+#   nova-os-release --remove   put the link to Arch's back, before nova goes
+#
+# Run by pacman hooks: after every transaction with nova, filesystem or
+# systemd (50-nova-os-release.hook), and with --remove before nova is
+# removed (50-nova-os-release-remove.hook). nova doctor says when it says
+# anything else. NOVA_OS_RELEASE is the file, for tests.
+set -euo pipefail
+
+# As root, no NOVA_ variable is read, here or by what this runs: they are
+# test seams (tests/unit/tools/installed-tree.bats).
+if ((EUID == 0)); then for seam in $(compgen -e -X '!NOVA_*'); do unset "$seam"; done; fi
+
+OS_RELEASE=${NOVA_OS_RELEASE:-/etc/os-release}
+here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+
+die() { printf 'nova-os-release: %s\n' "$*" >&2; exit 1; }
+
+# The new one made beside the old, then renamed over it: a reader never
+# finds half a file, and a link is replaced, never followed. The writer is
+# given the name to make.
+put() { # writer
+  local tmp
+  tmp=$(mktemp "${OS_RELEASE%/*}/.os-release.XXXXXX") || die "cannot write in ${OS_RELEASE%/*}"
+  if ! "$1" "$tmp" || ! mv -fT -- "$tmp" "$OS_RELEASE"; then
+    rm -f -- "$tmp"
+    die "could not replace $OS_RELEASE"
+  fi
+}
+
+case ${1:-} in
+  --remove)
+    # Only Nova's: a file someone wrote there themselves stays.
+    [[ -f $OS_RELEASE && ! -L $OS_RELEASE ]] && grep -qx 'ID=nova' "$OS_RELEASE" || exit 0
+    link() { rm -f -- "$1" && ln -s ../usr/lib/os-release "$1"; }
+    put link
+    exit 0
+    ;;
+  "") ;;
+  *) echo 'Usage: nova-os-release [--remove]' >&2; exit 2 ;;
+esac
+
+version=$("$here/nova-version" --short) || die "no version to write: the nova package is not installed"
+[[ $version =~ ^[0-9A-Za-z.+-]+$ ]] || die "the version '$version' is not one os-release can hold"
+# VERSION_ID: lower-case letters, digits, ".", "_" and "-" alone, so a build
+# between tags is its release's (1.0.0-rc.2+3.g5f3e2a1 is 1.0.0-rc.2).
+version_id=${version%%+*}
+
+wanted=$(cat <<EOF
+NAME="Nova"
+PRETTY_NAME="Nova $version"
+ID=nova
+ID_LIKE=arch
+VERSION="$version"
+VERSION_ID=$version_id
+HOME_URL="https://andre-cmd-rgb.github.io/nova/"
+DOCUMENTATION_URL="https://andre-cmd-rgb.github.io/nova/docs/"
+BUG_REPORT_URL="https://github.com/Andre-cmd-rgb/nova/issues"
+EOF
+)
+# Left as it is when it says this already, so its date says when it changed.
+if [[ -f $OS_RELEASE && ! -L $OS_RELEASE && $(<"$OS_RELEASE") == "$wanted" ]]; then
+  exit 0
+fi
+write() { printf '%s\n' "$wanted" >"$1" && chmod 0644 "$1"; }
+put write

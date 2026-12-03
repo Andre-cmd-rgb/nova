@@ -1,0 +1,11 @@
+# Before nova goes, /etc/os-release is the link to Arch's again, as systemd
+# makes it (nova-os-release --remove).
+[Trigger]
+Type = Package
+Operation = Remove
+Target = nova
+
+[Action]
+Description = Giving /etc/os-release back to Arch Linux...
+When = PreTransaction
+Exec = /usr/lib/nova/bin/nova-os-release --remove

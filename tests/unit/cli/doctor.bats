@@ -45,6 +45,11 @@ setup() {
   # The restart's one answer, nova update's too, with no NVIDIA module loaded
   # unless a test loads one.
   cp "$REPO_ROOT/src/cli/bin/nova-system-restart-needed" "$SCRATCH/bin/"
+  # What the system says it is, against the version nova-version reads from
+  # the package (pacman's stub, above).
+  cp "$REPO_ROOT/src/cli/bin/nova-version" "$SCRATCH/bin/"
+  export NOVA_OS_RELEASE="$SCRATCH/os-release"
+  printf 'NAME="Nova"\nPRETTY_NAME="Nova 1.0.0-beta.1"\nID=nova\nID_LIKE=arch\nVERSION="1.0.0-beta.1"\nVERSION_ID=1.0.0-beta.1\n' >"$NOVA_OS_RELEASE"
   export NOVA_NVIDIA_VERSION_FILE="$SCRATCH/nvidia-version"
   # As journalctl is: -g finding nothing exits 1, which under pipefail ended
   # the report once.
@@ -92,6 +97,22 @@ doctor() { "$REPO_ROOT/src/cli/bin/nova-doctor" "$@"; }
   [[ $output == *"ok    / is writable btrfs, with no device errors"* ]]
   [[ $output == *"ok    nova 1.0.0beta.1-1, every file in place"* ]]
   [[ $output == *"sudo nova doctor checks it"* ]]
+}
+
+@test "a system that says it is Arch, or another Nova than the one installed, warns" {
+  run doctor
+  [[ $output == *"ok    this system says it is Nova 1.0.0-beta.1"* ]]
+  printf 'NAME="Arch Linux"\nPRETTY_NAME="Arch Linux"\nID=arch\n' >"$NOVA_OS_RELEASE"
+  run doctor
+  [ "$status" -eq 0 ]
+  [[ $output == *"warn  this system says it is Arch Linux, not Nova ($NOVA_OS_RELEASE)"* ]]
+  [[ $output == *"sudo /usr/lib/nova/bin/nova-os-release writes Nova's."* ]]
+  printf 'NAME=Nova\nID=nova\nVERSION=1.0.0-rc.17\n' >"$NOVA_OS_RELEASE"
+  run doctor
+  [[ $output == *"warn  this system says it is Nova 1.0.0-rc.17, and Nova 1.0.0-beta.1 is installed"* ]]
+  rm "$NOVA_OS_RELEASE"
+  run doctor
+  [[ $output == *"warn  this system says it is another system, not Nova"* ]]
 }
 
 @test "a read-only root fails, and says where to look" {

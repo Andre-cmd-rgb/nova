@@ -124,6 +124,8 @@ How files reach a system:
 - `NOTICE` has the licenses of what Nova does build on: the color schemes behind the palettes, Unicode's emoji data, the speech model, and every program of another project the `[nova]` repository carries (each `packaging/` folder but `nova` and `nova-keyring`), with each patch Nova applies to one by name (`tests/unit/tools/notice.bats`).
 - `make check-names` (run in CI) fails on that project's name anywhere.
 
+**The system says it is Nova.** `/etc/os-release`, which every program that asks what system it runs on reads (hostnamectl, fastfetch, Steam, Flatpak's apps, the initramfs), says `NAME="Nova"`, `ID=nova`, `ID_LIKE=arch` and the version of the `nova` package installed, and sends bug reports to Nova's issues. Arch's own stays in `/usr/lib/os-release`, the `filesystem` package's file; `/etc/os-release`, which systemd-tmpfiles makes a link to it where there is nothing, is a file of Nova's in its place, written by `nova-os-release` from a pacman hook after every transaction with `nova`, `filesystem` or `systemd`, so neither package's update can put Arch's back. `ID_LIKE=arch` keeps what looks for Arch working (fastfetch shows Arch's logo). `nova doctor` warns when it says anything else, and `nova version` says the same with the kernel and the Arch snapshot.
+
 ## Session flow (boot to desktop)
 
 1. **Limine boots the UKI.** The config has `quiet: yes` and `timeout: 1`, so a key press shows the menu with snapshots. `nova recovery` reboots straight into that menu.
