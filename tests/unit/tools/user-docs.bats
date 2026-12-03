@@ -289,9 +289,7 @@ bound_keys() {
     }, { __index = function() return anything end })
     dofile(os.getenv("HYPR") .. "/lib.lua")
     nova.bind_while_layer = function(_, make) make() end
-    for _, file in ipairs({ "apps", "clipboard", "desktop", "dictation", "media", "windows" }) do
-      dofile(os.getenv("HYPR") .. "/keys/" .. file .. ".lua")
-    end' </dev/null | normal_keys
+    for file in io.popen("ls " .. os.getenv("HYPR") .. "/keys/*.lua"):lines() do dofile(file) end' </dev/null | normal_keys
 }
 
 # Key combinations, "SUPER + SHIFT + B" or "Super+Shift+B", in one form.
@@ -312,6 +310,7 @@ hypr_key() { # key
     0) echo CODE:19 ;;
     minus) echo CODE:20 ;;
     equals) echo CODE:21 ;;
+    slash) echo CODE:61 ;;
     arrows) echo LEFT ;;
     drag) echo MOUSE:272 ;;
     right-drag) echo MOUSE:273 ;;

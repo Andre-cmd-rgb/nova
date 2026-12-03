@@ -228,7 +228,7 @@ is under way replaces that pick's request, which is told it was given up.
 The windows and screens offered are `nova-capture-region --layout`'s.
 
 PRINT is the plugin's global shortcut, while the shell's backgrounds are on
-screen (`data/hypr/keys/desktop.lua`): it freezes the screen at once and
+screen (`data/hypr/keys/capture.lua`): it freezes the screen at once and
 starts `nova-capture-screenshot` with a token of its own, whose request, when
 it comes, joins the pick under way, or is given what it came to; no request
 without that token is. Without the shell, PRINT starts the command, which

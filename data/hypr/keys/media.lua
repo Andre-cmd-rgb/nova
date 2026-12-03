@@ -1,8 +1,10 @@
 -- Volume, brightness, the keyboard light, the touchpad and media keys. Every
 -- one of them works on the lock screen too.
 
-local function key(keys, description, action)
-  nova.bind(keys, description, action, { locked = true })
+nova.section("System")
+
+local function key(id, keys, description, action)
+  nova.bind(keys, description, action, { id = id, locked = true })
 end
 
 -- Volume, brightness and the keyboard light are the shell's global shortcuts
@@ -14,36 +16,36 @@ local function shell(name)
   return hl.dsp.global("nova:" .. name)
 end
 
-key("XF86AudioRaiseVolume", "Volume up", shell("volume-up"))
-key("XF86AudioLowerVolume", "Volume down", shell("volume-down"))
-key("XF86AudioMute", "Mute", shell("volume-mute"))
-key("XF86AudioMicMute", "Mute microphone", "nova-audio-input-mute")
-key("XF86MonBrightnessUp", "Brightness up", shell("brightness-up"))
-key("XF86MonBrightnessDown", "Brightness down", shell("brightness-down"))
-key("SHIFT + XF86MonBrightnessUp", "Brightness maximum", shell("brightness-max"))
-key("SHIFT + XF86MonBrightnessDown", "Brightness minimum", shell("brightness-min"))
-key("XF86KbdBrightnessUp", "Keyboard brightness up", shell("keyboard-up"))
-key("XF86KbdBrightnessDown", "Keyboard brightness down", shell("keyboard-down"))
-key("XF86KbdLightOnOff", "Keyboard backlight cycle", shell("keyboard-cycle"))
-key("XF86TouchpadToggle", "Toggle touchpad", "nova-toggle-touchpad")
-key("XF86TouchpadOn", "Enable touchpad", "nova-toggle-touchpad on")
-key("XF86TouchpadOff", "Disable touchpad", "nova-toggle-touchpad off")
+key("volume-up", "XF86AudioRaiseVolume", "Volume up", shell("volume-up"))
+key("volume-down", "XF86AudioLowerVolume", "Volume down", shell("volume-down"))
+key("mute", "XF86AudioMute", "Mute", shell("volume-mute"))
+key("mute-microphone", "XF86AudioMicMute", "Mute the microphone", "nova-audio-input-mute")
+key("brightness-up", "XF86MonBrightnessUp", "Brightness up", shell("brightness-up"))
+key("brightness-down", "XF86MonBrightnessDown", "Brightness down", shell("brightness-down"))
+key("brightness-full", "SHIFT + XF86MonBrightnessUp", "Full brightness", shell("brightness-max"))
+key("brightness-lowest", "SHIFT + XF86MonBrightnessDown", "Lowest brightness", shell("brightness-min"))
+key("keyboard-light-up", "XF86KbdBrightnessUp", "Keyboard light brighter", shell("keyboard-up"))
+key("keyboard-light-down", "XF86KbdBrightnessDown", "Keyboard light dimmer", shell("keyboard-down"))
+key("keyboard-light-level", "XF86KbdLightOnOff", "Keyboard light level", shell("keyboard-cycle"))
+key("touchpad", "XF86TouchpadToggle", "Touchpad on or off", "nova-toggle-touchpad")
+key("touchpad-on", "XF86TouchpadOn", "Touchpad on", "nova-toggle-touchpad on")
+key("touchpad-off", "XF86TouchpadOff", "Touchpad off", "nova-toggle-touchpad off")
 
 -- With ALT, in finer steps.
-key("ALT + XF86AudioRaiseVolume", "Volume up precise", shell("volume-up-fine"))
-key("ALT + XF86AudioLowerVolume", "Volume down precise", shell("volume-down-fine"))
-key("ALT + XF86MonBrightnessUp", "Brightness up precise", shell("brightness-up-fine"))
-key("ALT + XF86MonBrightnessDown", "Brightness down precise", shell("brightness-down-fine"))
+key("volume-up-a-little", "ALT + XF86AudioRaiseVolume", "Volume up a little", shell("volume-up-fine"))
+key("volume-down-a-little", "ALT + XF86AudioLowerVolume", "Volume down a little", shell("volume-down-fine"))
+key("brightness-up-a-little", "ALT + XF86MonBrightnessUp", "Brightness up a little", shell("brightness-up-fine"))
+key("brightness-down-a-little", "ALT + XF86MonBrightnessDown", "Brightness down a little", shell("brightness-down-fine"))
 
 -- The player the shell shows (its media service).
-key("XF86AudioNext", "Next track", "nova-shell media next")
-key("ALT + XF86AudioPlay", "Next track", "nova-shell media next")
-key("XF86AudioPause", "Pause", "nova-shell media playPause")
-key("XF86AudioPlay", "Play", "nova-shell media playPause")
-key("XF86AudioPrev", "Previous track", "nova-shell media previous")
-key("ALT + SHIFT + XF86AudioPlay", "Previous track", "nova-shell media previous")
-key("XF86Eject", "Eject media", "eject")
+key("next-track", "XF86AudioNext", "Next track", "nova-shell media next")
+key("next-track-play-key", "ALT + XF86AudioPlay", "Next track", "nova-shell media next")
+key("play-pause-pause-key", "XF86AudioPause", "Play or pause", "nova-shell media playPause")
+key("play-pause", "XF86AudioPlay", "Play or pause", "nova-shell media playPause")
+key("previous-track", "XF86AudioPrev", "Previous track", "nova-shell media previous")
+key("previous-track-play-key", "ALT + SHIFT + XF86AudioPlay", "Previous track", "nova-shell media previous")
+key("eject", "XF86Eject", "Eject", "eject")
 
-key("SHIFT + XF86AudioMute", "Switch audio output", "nova-audio-output-switch")
-key("SHIFT + XF86AudioPause", "Switch media source", "nova-audio-source-switch")
-key("SHIFT + XF86AudioPlay", "Switch media source", "nova-audio-source-switch")
+key("next-sound-output", "SHIFT + XF86AudioMute", "Next sound output", "nova-audio-output-switch")
+key("next-media-player-pause-key", "SHIFT + XF86AudioPause", "Next media player", "nova-audio-source-switch")
+key("next-media-player", "SHIFT + XF86AudioPlay", "Next media player", "nova-audio-source-switch")

@@ -30,8 +30,8 @@ stub() { # name body: logs "name args" to $CALLS, then runs body
 
 keybindings() { "$REPO_ROOT/src/cli/bin/nova-menu-keybindings" "$@"; }
 
-# The line --print shows for a description.
-line_of() { keybindings --print | grep -F -- "→ $1" | head -n 1; }
+# The line --print shows for a description, the whole of it.
+line_of() { keybindings --print | awk -v said="→ $1" 'substr($0, length($0) - length(said) + 1) == said' | head -n 1; }
 
 pick() { # description
   line_of "$1" >"$SCRATCH/pick"
@@ -43,10 +43,10 @@ pick() { # description
 @test "--print lists the keys, most used first, and asks Hyprland nothing" {
   run keybindings --print
   [ "$status" -eq 0 ]
-  [ "$(sed -n 1p <<<"$output")" = "SUPER + K                           → Keybindings" ]
+  [ "$(sed -n 1p <<<"$output")" = "SUPER + K                           → Search keyboard shortcuts" ]
   [ "$(sed -n 2p <<<"$output")" = "SUPER + SPACE                       → Nova menu" ]
   [ "$(sed -n 3p <<<"$output")" = "SUPER + RETURN                      → Terminal" ]
-  grep -qx 'SUPER SHIFT CTRL + EQUAL            → Expand window down a lot' <<<"$output"
+  grep -qx 'SUPER SHIFT CTRL + EQUAL            → Make window taller a lot' <<<"$output"
   grep -qx 'SUPER + LEFT MOUSE BUTTON           → Move window' <<<"$output"
   [ ! -s "$CALLS" ]
 }
@@ -56,7 +56,7 @@ pick() { # description
   grep -qx 'SUPER + D                           → Dictation (hold to speak, tap for hands-free)' <<<"$output"
 }
 
-@test "keys bound without a description, and the Copilot key, are not listed" {
+@test "keys bound without a description (the Copilot key, a release, a lid) are not listed" {
   run keybindings --print
   [ "$status" -eq 0 ]
   fails grep -E 'Lid Switch|F24|HL\.Dispatcher|function: ' <<<"$output"
@@ -65,21 +65,21 @@ pick() { # description
 }
 
 @test "a pick runs its key's dispatcher in Hyprland" {
-  pick "Keybindings"
+  pick "Search keyboard shortcuts"
   [ "$status" -eq 0 ]
   [ "$output" = ok ]
   [ "$(cat "$CALLS")" = 'nova-menu-select Keybindings -- --width 800 --height 500
 hyprctl dispatch hl.dsp.exec_cmd("nova-menu-keybindings")' ]
   cmp "$SCRATCH/options" <(keybindings --print)
 
-  pick "Shrink window up a lot"
+  pick "Make window shorter a lot"
   [ "$(tail -n 1 "$CALLS")" = 'hyprctl dispatch hl.dsp.window.resize({ relative = true, x = 0, y = -300 })' ]
   pick "Dictation (hold to speak, tap for hands-free)"
   [ "$(tail -n 1 "$CALLS")" = 'hyprctl dispatch hl.dsp.exec_cmd("nova-shell -q dictation press")' ]
 }
 
 @test "a key that runs a Lua function is listed, and its pick sends nothing" {
-  pick "Universal copy"
+  pick "Copy"
   [ "$status" -eq 1 ]
   [ "$(grep -c '^hyprctl' "$CALLS")" -eq 0 ]
 }

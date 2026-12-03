@@ -159,7 +159,7 @@ hypr() { # lua
       return found
     end
     require("default.hypr.lib")
-    require("default.hypr.keys.desktop")
+    require("default.hypr.keys.capture")
     keys["PRINT"]()
     layers = { { namespace = "nova-background", mapped = false } }
     keys["PRINT"]()

@@ -6,13 +6,19 @@ require("default.hypr.lib")
 require("default.hypr.session")
 require("default.hypr.autostart")
 
+-- Nova's keyboard shortcuts, in the order of their sections in Settings →
+-- Keyboard Shortcuts, with your changes to them from there
+-- (~/.config/hypr/shortcuts.lua).
 if nova_default_bindings ~= false then
-  require("default.hypr.keys.media")
-  require("default.hypr.keys.clipboard")
+  nova.read_shortcut_changes()
   require("default.hypr.keys.windows")
-  require("default.hypr.keys.desktop")
-  require("default.hypr.keys.dictation")
   require("default.hypr.keys.apps")
+  require("default.hypr.keys.capture")
+  require("default.hypr.keys.dictation")
+  require("default.hypr.keys.desktop")
+  require("default.hypr.keys.clipboard")
+  require("default.hypr.keys.media")
+  nova.section(nil)
 end
 
 require("default.hypr.env")

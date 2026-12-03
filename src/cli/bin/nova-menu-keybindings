@@ -103,48 +103,51 @@ end
 -- last. A line takes the rank of the last rule it matches; a third pattern is
 -- one that keeps the rule from matching.
 local ranks = {
-  { 0, "Keybindings" },
+  { 0, "Search keyboard shortcuts" },
   { 1, "Nova menu" },
   { 2, "Terminal" },
-  { 3, "Browser", "Browser%s*%(" },
-  { 4, "File manager" },
+  { 3, "Browser" },
+  { 4, "→ Files" },
   { 6, "System menu" },
-  { 7, "Theme menu" },
+  { 7, "Theme picker" },
   { 8, "Full screen" },
   { 9, "Full width" },
   { 10, "Close window" },
   { 11, "Close all windows" },
-  { 12, "Lock system" },
-  { 13, "Toggle window floating" },
-  { 14, "Toggle window split" },
+  { 12, "Lock screen" },
+  { 13, "Float or tile window" },
+  { 14, "Split the other way" },
   { 15, "Pop window" },
-  { 16, "Universal" },
+  { 16, "→ Copy$" },
+  { 16, "→ Paste$" },
+  { 16, "→ Cut$" },
   { 17, "Clipboard" },
-  { 21, "Emojis" },
-  { 22, "Color picker" },
+  { 21, "Emoji" },
+  { 22, "Pick a color" },
   { 23, "Screenshot" },
-  { 24, "Screenrecording" },
+  { 24, "screen recording" },
   { 27, "SUPER SHIFT.*%+.*B.*→.*Browser" },
-  { 28, "File manager %(cwd%)" },
+  { 28, "Files, in" },
   { 29, "Switch.*workspace" },
   { 29, "Next.*workspace" },
-  { 29, "Former.*workspace" },
+  { 29, "last workspace" },
   { 29, "Previous.*workspace" },
   { 30, "Move window to workspace" },
-  { 31, "Move window silently to workspace" },
+  { 31, "staying here" },
   { 32, "Swap window" },
   { 33, "Focus" },
   { 34, "Move window$" },
   { 35, "Resize window" },
-  { 36, "Expand window" },
-  { 37, "Shrink window" },
+  { 36, "Make window narrower" },
+  { 36, "Make window wider" },
+  { 37, "Make window shorter" },
+  { 37, "Make window taller" },
   { 38, "scratchpad" },
-  { 39, "notification" },
-  { 40, "Toggle window transparency" },
-  { 42, "Toggle nightlight" },
+  { 39, "otification" },
+  { 40, "see%-through" },
+  { 42, "Night light" },
   { 94, "group" },
-  { 95, "Scroll active workspace" },
-  { 97, "Reveal active" },
+  { 95, "mouse_" },
   { 99, "XF86" },
 }
 
@@ -255,10 +258,9 @@ if there then
   if not done then io.stderr:write("nova-menu-keybindings: ", tostring(problem), "\n") end
 end
 
--- The Copilot key (code:201) only repeats SUPER + SPACE.
 local seen = {}
 for _, entry in ipairs(keys) do
-  if entry.live and entry.key ~= "code:201" then
+  if entry.live then
     local combo = (modifiers(entry.mask) .. " + " .. key_name(entry.key)):gsub("^[ \t]*%+?[ \t]*", ""):gsub("[ \t]+$", "")
     local line = combo .. string.rep(" ", 35 - (utf8.len(combo) or #combo)) .. " → " .. entry.description
     local record = line .. "\t" .. entry.dispatcher

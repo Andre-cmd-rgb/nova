@@ -25,7 +25,7 @@
 # The shell's picker picks, where the shell runs (plugins/capture): a still
 # of every screen at once, for it is always loaded. Without it, hyprpicker
 # freezes the screen and slurp picks. While slurp is up, its keys
-# (data/hypr/keys/desktop.lua) run this again: --take-window and
+# (data/hypr/keys/capture.lua) run this again: --take-window and
 # --take-fullscreen end the pick with the highlighted window or the screen,
 # --select-window moves the highlight to another window.
 

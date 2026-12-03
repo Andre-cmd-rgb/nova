@@ -1,6 +1,8 @@
 -- SUPER + C, V and X copy, paste and cut in any window, a terminal too, and in
 -- the shell's panels.
 
+nova.section("System")
+
 -- Presses mods + key in what has the focus, a window or a layer (a panel), and
 -- lets go 50 ms later. Hyprland's send_shortcut can leave the key it sends held
 -- and repeating (https://github.com/hyprwm/Hyprland/discussions/14099), so the
@@ -25,11 +27,11 @@ local function in_terminal()
 end
 
 -- A terminal takes Ctrl + C as an interrupt, so it gets the Insert shortcuts.
-nova.bind("SUPER + C", "Universal copy", function()
+nova.bind("SUPER + C", "Copy", function()
   if in_terminal() then tap("CTRL", "Insert") else tap("CTRL", "C") end
-end)
-nova.bind("SUPER + V", "Universal paste", function()
+end, { id = "copy" })
+nova.bind("SUPER + V", "Paste", function()
   if in_terminal() then tap("SHIFT", "Insert") else tap("CTRL", "V") end
-end)
-nova.bind("SUPER + X", "Universal cut", function() tap("CTRL", "X") end)
-nova.bind("SUPER + CTRL + V", "Clipboard manager", "nova-shell shell toggle nova.clipboard")
+end, { id = "paste" })
+nova.bind("SUPER + X", "Cut", function() tap("CTRL", "X") end, { id = "cut" })
+nova.bind("SUPER + CTRL + V", "Clipboard history", "nova-shell shell toggle nova.clipboard", { id = "clipboard-history" })
