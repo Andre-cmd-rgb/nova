@@ -1,7 +1,10 @@
 # The terminal in the theme's colours. The sixteen are the palette's color0
 # to color15, in the order Nova's palette engine gives them (background, the
 # six colours, foreground; then muted, their bright sides and the brightest
-# text). nova-theme-apply links this as ~/.config/foot/theme.ini.
+# text). nova-theme-apply links this as ~/.config/foot/theme.ini. Color 8,
+# bright0, the prompt's quiet text, is muted moved only as far as it takes to
+# read at 4.5:1 on the background (src/theme/src/palette.rs): the alpha below
+# lets the wallpaper through, which takes some of that away.
 [colors-dark]
 background={{ background_strip }}
 foreground={{ foreground_strip }}

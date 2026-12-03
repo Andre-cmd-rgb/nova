@@ -145,17 +145,20 @@ pub fn legible(color: Rgb, on: Rgb, ratio: f64) -> Rgb {
 }
 
 /// `color` with only its lightness moved, away from `on`'s, by the least
-/// that reaches a WCAG contrast of `ratio` with `on`: lighter on a dark
-/// background, darker on a light one, its hue and chroma kept (but for what
-/// a screen cannot show at the new lightness). A color that reads already is
-/// kept as it is; where no lightness reaches `ratio`, `legible`'s answer.
-/// Steps of 0.005 in OKLCH's lightness.
+/// that reaches a WCAG contrast of `ratio` with `on`: lighter where it is
+/// already lighter than `on`, darker where it is darker, its hue and chroma
+/// kept (but for what a screen cannot show at the new lightness). The side
+/// is the color's own, not the one with more room: a grey a little lighter
+/// than a mid-grey background goes lighter still, though black would stand
+/// out more. A color that reads already is kept as it is; where no lightness
+/// on its side reaches `ratio`, `legible`'s answer. Steps of 0.005 in OKLCH's
+/// lightness.
 pub fn legible_lightness(color: Rgb, on: Rgb, ratio: f64) -> Rgb {
     if contrast(color, on) >= ratio {
         return color;
     }
     let start = Oklch::from_rgb(color);
-    let lighter = contrast(Rgb(255, 255, 255), on) >= contrast(Rgb(0, 0, 0), on);
+    let lighter = luminance(color) >= luminance(on);
     (1..=200)
         .map(|step| {
             let moved = f64::from(step) * 0.005;
@@ -313,9 +316,9 @@ mod tests {
     fn a_lightness_moved_keeps_its_hue_and_moves_the_least_it_must() {
         // Nord's muted on its background: lighter, as blue-grey as it was.
         let (muted, on) = (rgb("#616e88"), rgb("#2e3440"));
-        let got = legible_lightness(muted, on, 3.0);
+        let got = legible_lightness(muted, on, 4.5);
         assert!(
-            contrast(got, on) >= 3.0 && contrast(got, on) < 3.15,
+            contrast(got, on) >= 4.5 && contrast(got, on) < 4.65,
             "{got}"
         );
         let (was, now) = (Oklch::from_rgb(muted), Oklch::from_rgb(got));
@@ -334,18 +337,43 @@ mod tests {
         );
         // Rosé Pine Dawn's on its light background: darker.
         let (muted, on) = (rgb("#9893a5"), rgb("#faf4ed"));
-        let got = legible_lightness(muted, on, 3.0);
-        assert!(contrast(got, on) >= 3.0, "{got}");
+        let got = legible_lightness(muted, on, 4.5);
+        assert!(
+            contrast(got, on) >= 4.5 && contrast(got, on) < 4.65,
+            "{got}"
+        );
         assert!(Oklch::from_rgb(got).l < Oklch::from_rgb(muted).l, "{got}");
         // One that reads is kept, and a ratio nothing reaches is legible's.
         assert_eq!(
-            legible_lightness(rgb("#9399b2"), rgb("#1e1e2e"), 3.0),
+            legible_lightness(rgb("#9399b2"), rgb("#1e1e2e"), 4.5),
             rgb("#9399b2")
         );
         assert_eq!(
             legible_lightness(rgb("#777777"), rgb("#777777"), 21.0),
             legible(rgb("#777777"), rgb("#777777"), 21.0)
         );
+    }
+
+    #[test]
+    fn a_lightness_moves_on_the_side_of_the_background_the_color_is_on() {
+        // On a mid-grey, black stands out more than white (5.3:1 to 4:1),
+        // but a grey a little lighter than it goes lighter: turned dark, it
+        // would cross the background's own lightness on the way.
+        let on = rgb("#808080");
+        assert!(contrast(rgb("#000000"), on) > contrast(rgb("#ffffff"), on));
+        let light = rgb("#8a8a8a");
+        let got = legible_lightness(light, on, 3.0);
+        assert!(contrast(got, on) >= 3.0, "{got}");
+        assert!(luminance(got) > luminance(light), "{got}");
+        // And one a little darker goes darker.
+        let dark = rgb("#767676");
+        let got = legible_lightness(dark, on, 3.0);
+        assert!(contrast(got, on) >= 3.0, "{got}");
+        assert!(luminance(got) < luminance(dark), "{got}");
+        // Where its own side cannot reach the ratio, even at white, it is
+        // legible's answer, which may cross.
+        assert_eq!(legible_lightness(light, on, 4.5), legible(light, on, 4.5));
+        assert!(contrast(legible_lightness(light, on, 4.5), on) >= 4.5);
     }
 
     #[test]

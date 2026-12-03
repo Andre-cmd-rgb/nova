@@ -167,12 +167,15 @@ impl Palette {
         }
         // Color 8 is the terminal's quiet text: the prompt's status and how
         // long a command took, a program's greyed-out words. It is the
-        // theme's muted where that reads at 3:1 on the background, and else
-        // muted lighter on a dark background or darker on a light one, its
-        // hue kept: Nord's, Rosé Pine's, Tokyo Night's and Miasma's were
-        // under 3:1. The theme's own muted stays as it is for the rest.
+        // theme's muted where that reads at 4.5:1 on the background, and
+        // else muted moved further from the background on the side it is
+        // on, lighter on a dark one and darker on a light one, its hue kept.
+        // 4.5:1, WCAG's for text, and not 3:1, because foot draws the
+        // background at 85% over the blurred wallpaper: 3:1 on the solid
+        // background was about 2.5:1 over a mid-grey one. Most themes' muted
+        // is under 4.5:1. The theme's own muted stays as it is for the rest.
         if let (Some(muted), Some(on)) = (p.rgb("muted"), Rgb::parse(&bg)) {
-            p.set("color8", &legible_lightness(muted, on, 3.0).to_string());
+            p.set("color8", &legible_lightness(muted, on, 4.5).to_string());
         }
 
         if !matches!(p.get("mode"), Some("light" | "dark")) {
@@ -337,32 +340,46 @@ mod tests {
     }
 
     #[test]
-    fn color_8_reads_at_3_to_1_in_every_theme_nova_ships_its_hue_kept() {
-        use crate::color::{contrast, hue_turn, Oklch};
+    fn color_8_reads_at_4_5_to_1_in_every_theme_nova_ships_its_hue_kept() {
+        use crate::color::{contrast, hue_turn, luminance, Oklch};
         let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../theme/palettes");
-        let mut themes = 0;
-        for entry in fs::read_dir(&dir).unwrap() {
-            let name = entry.unwrap().file_name().to_string_lossy().into_owned();
-            let text = fs::read_to_string(dir.join(&name).join("colors.toml")).unwrap();
+        // Every theme Nova installs, as many as there are: a theme added
+        // later is held to this too.
+        let mut themes: Vec<String> = fs::read_dir(&dir)
+            .unwrap()
+            .map(|e| e.unwrap())
+            .filter(|e| e.path().is_dir())
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .collect();
+        themes.sort();
+        assert!(!themes.is_empty(), "no themes in {}", dir.display());
+        for name in &themes {
+            let text = fs::read_to_string(dir.join(name).join("colors.toml")).unwrap();
             let p = Palette::from_text(&text);
             let on = p.rgb("color0").unwrap();
             let (muted, eight) = (p.rgb("muted").unwrap(), p.rgb("color8").unwrap());
             let ratio = contrast(eight, on);
             assert!(
-                ratio >= 3.0,
+                ratio >= 4.5,
                 "{name}: color 8 {eight} is {ratio:.2}:1 on {on}"
             );
-            if contrast(muted, on) >= 3.0 {
+            if contrast(muted, on) >= 4.5 {
                 assert_eq!(
                     eight, muted,
                     "{name}: a muted that reads is color 8 as it is"
                 );
             } else {
-                assert!(ratio < 3.15, "{name}: {eight} went further than it had to");
+                assert!(ratio < 4.65, "{name}: {eight} went further than it had to");
                 let (was, now) = (Oklch::from_rgb(muted), Oklch::from_rgb(eight));
                 assert!(
                     was.c < 0.02 || hue_turn(was.h, now.h).abs() < 3.0,
                     "{name}: {muted} to {eight} turned its hue"
+                );
+                // Moved away from the background on muted's own side.
+                assert_eq!(
+                    luminance(eight) > luminance(muted),
+                    luminance(muted) >= luminance(on),
+                    "{name}: {muted} to {eight} crossed {on}"
                 );
                 // What the theme wrote as muted is muted still, for all
                 // that is not the terminal.
@@ -372,9 +389,7 @@ mod tests {
                     "{name}: muted itself is kept"
                 );
             }
-            themes += 1;
         }
-        assert_eq!(themes, 12);
     }
 
     #[test]
