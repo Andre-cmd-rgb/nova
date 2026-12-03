@@ -7,7 +7,8 @@ After=network-online.target nss-lookup.target
 [Service]
 Type=oneshot
 ExecStart=/usr/lib/nova/nova-browser-install
-# The download and the build, on a slow line too.
-TimeoutStartSec=1h
+# The build has an hour of its own (RuntimeMaxSec), and the wait for an
+# update's lock half an hour; a kill in pacman -U would leave Chrome half in.
+TimeoutStartSec=infinity
 Nice=10
 IOSchedulingClass=idle

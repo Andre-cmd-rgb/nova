@@ -1,11 +1,14 @@
 [Unit]
 Description=Try to install Chrome every few minutes until it is in
-# Inert on every computer the installer did not leave the file on.
+# Inert on every computer the installer did not leave the file on, and from
+# the start after it went; nova-browser-install stops it when it removes it.
 ConditionPathExists=/var/lib/nova/browser-pending
 
 [Timer]
 # A minute after boot, then three minutes after each try ends: a computer
-# that comes online gets Chrome within minutes, with nobody asked.
+# that comes online gets Chrome within minutes, with nobody asked. After a
+# failed try, nova-browser-install waits longer (15 minutes, then an hour),
+# and a run before then ends at once.
 OnBootSec=1min
 OnUnitInactiveSec=3min
 

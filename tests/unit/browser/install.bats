@@ -11,8 +11,10 @@ setup() {
   setup_scratch
   export NOVA_BROWSER_PENDING="$SCRATCH/var/lib/nova/browser-pending"
   export NOVA_BROWSER_BUILD="$SCRATCH/cache/nova-browser-build"
+  export NOVA_UPDATE_LOCK="$SCRATCH/run/nova-update.lock" NOVA_LOCK_WAIT=1
   export NOVA_BIN="$SCRATCH/lib" CALLS="$SCRATCH/calls"
-  mkdir -p "${NOVA_BROWSER_PENDING%/*}" "$NOVA_BROWSER_BUILD" "$NOVA_BIN" "$SCRATCH/bin"
+  TRIES=$SCRATCH/var/lib/nova/browser-tries FAILED=$SCRATCH/var/lib/nova/browser-failed
+  mkdir -p "${NOVA_BROWSER_PENDING%/*}" "$NOVA_BROWSER_BUILD" "$NOVA_BIN" "$SCRATCH/bin" "$SCRATCH/run"
   : >"$CALLS"
   echo ada >"$NOVA_BROWSER_PENDING"
   # Each stub notes how it was run.
@@ -21,17 +23,41 @@ setup() {
   note curl '' "$SCRATCH/bin/curl"
   note getent '[[ $2 == ada ]] && echo "ada:x:1000:1000:Ada:/home/ada:/bin/bash"' "$SCRATCH/bin/getent"
   note runuser '' "$SCRATCH/bin/runuser"
+  note systemctl '' "$SCRATCH/bin/systemctl"
+  # NetworkManager: a connection that is not metered.
+  note busctl 'echo "u 4"' "$SCRATCH/bin/busctl"
   note nova-update-apply '' "$NOVA_BIN/nova-update-apply"
   note nova-apps-install '' "$NOVA_BIN/nova-apps-install"
-  # The build: what systemd-run is asked, and a package with its result line.
-  note systemd-run 'mkdir -p "$NOVA_BROWSER_BUILD/out"; [[ -z ${BUILT:-} ]] || { : >"$NOVA_BROWSER_BUILD/out/google-chrome-1-1-x86_64.pkg.tar"; echo "$BUILT" >"$NOVA_BROWSER_BUILD/out/result"; }' "$SCRATCH/bin/systemd-run"
+  note nova-default-browser '' "$NOVA_BIN/nova-default-browser"
+  # The build: what systemd-run is asked, a download, and a package with its
+  # result line.
+  note systemd-run 'mkdir -p "$NOVA_BROWSER_BUILD/out" "$NOVA_BROWSER_BUILD/src"
+: >"$NOVA_BROWSER_BUILD/src/google-chrome-stable_1-1_amd64.deb"
+[[ -z ${BUILT:-} ]] || { : >"$NOVA_BROWSER_BUILD/out/google-chrome-1-1-x86_64.pkg.tar"; echo "$BUILT" >"$NOVA_BROWSER_BUILD/out/result"; }' \
+    "$SCRATCH/bin/systemd-run"
   export PATH="$SCRATCH/bin:$PATH"
-  export BUILT="built google-chrome $COMMIT $NOVA_BROWSER_BUILD/out/google-chrome-1-1-x86_64.pkg.tar"
+  PACKAGE=$NOVA_BROWSER_BUILD/out/google-chrome-1-1-x86_64.pkg.tar
+  export BUILT="built google-chrome $COMMIT $PACKAGE"
 }
 
 teardown() { teardown_scratch; }
 
 installer() { "$REPO_ROOT/data/browser/nova-browser-install"; }
+
+# The wait after the last failed try is over.
+later() {
+  local count
+  read -r count _ <"$TRIES"
+  echo "$count 0" >"$TRIES"
+  : >"$CALLS"
+}
+
+# Done: no more tries, the build's folder empty, and the timer stopped.
+finished() {
+  [ ! -e "$TRIES" ]
+  [ -z "$(ls -A "$NOVA_BROWSER_BUILD")" ]
+  grep -qx 'systemctl --no-block stop nova-browser-install.timer' "$CALLS"
+}
 
 @test "without the installer's file, nothing at all" {
   rm "$NOVA_BROWSER_PENDING"
@@ -40,60 +66,172 @@ installer() { "$REPO_ROOT/data/browser/nova-browser-install"; }
   [ ! -s "$CALLS" ]
 }
 
-@test "offline, it ends at once and keeps the file for the next run" {
+@test "offline, it ends at once, keeps the file for the next run, and counts no failure" {
   note curl 'exit 6' "$SCRATCH/bin/curl"
   run installer
   [ "$status" -eq 0 ]
   [ -e "$NOVA_BROWSER_PENDING" ]
-  fails grep -q 'systemd-run\|nova-update-apply' "$CALLS"
+  [ ! -e "$TRIES" ]
+  fails grep -q 'systemd-run\|nova-update-apply\|systemctl' "$CALLS"
 }
 
-@test "Chrome already in: the file goes, and nothing is built" {
+@test "on a metered connection, or one NetworkManager guesses is, it waits for another" {
+  local metered
+  for metered in 1 3; do
+    note busctl "echo 'u $metered'" "$SCRATCH/bin/busctl"
+    run installer
+    [ "$status" -eq 0 ]
+    [[ $output == *"the connection is metered"* ]]
+    [ -e "$NOVA_BROWSER_PENDING" ]
+    [ ! -e "$TRIES" ]
+    fails grep -q 'curl\|systemd-run' "$CALLS"
+  done
+  # A guess of no is no.
+  note busctl "echo 'u 4'" "$SCRATCH/bin/busctl"
+  run installer
+  [ "$status" -eq 0 ]
+  grep -q 'nova-update-apply' "$CALLS"
+}
+
+@test "Chrome already in: the file goes, nothing is built, and the timer stops" {
   note pacman 'exit 0' "$SCRATCH/bin/pacman"
+  touch "$NOVA_BROWSER_BUILD/left"
   run installer
   [ "$status" -eq 0 ]
   [ ! -e "$NOVA_BROWSER_PENDING" ]
   fails grep -q 'systemd-run' "$CALLS"
+  finished
+}
+
+@test "another browser went in since the install: the file goes, and Chrome is not added" {
+  note nova-default-browser 'echo firefox' "$NOVA_BIN/nova-default-browser"
+  run installer
+  [ "$status" -eq 0 ]
+  [[ $output == *"a browser went in since the install (firefox)"* ]]
+  [ ! -e "$NOVA_BROWSER_PENDING" ]
+  [ ! -e "$FAILED" ]
+  fails grep -q 'systemd-run\|curl' "$CALLS"
+  finished
 }
 
 @test "online: built by a user of its own, installed as an update's packages are, remembered for the account, and the file goes" {
   run installer
   [ "$status" -eq 0 ]
-  # A user that exists for the build alone, in a folder of its own.
+  # A user that exists for the build alone, in a folder of its own, for an
+  # hour at most, its downloads in that folder.
   grep -q -- '--property=DynamicUser=yes' "$CALLS"
   grep -q -- '--property=CacheDirectory=nova-browser-build' "$CALLS"
+  grep -q -- '--property=RuntimeMaxSec=1h' "$CALLS"
   grep -q -- "--setenv=HOME=$NOVA_BROWSER_BUILD" "$CALLS"
+  grep -q -- "--setenv=SRCDEST=$NOVA_BROWSER_BUILD/src" "$CALLS"
   grep -q -- "$NOVA_BIN/nova-apps-install google-chrome" "$CALLS"
-  grep -qx "nova-update-apply --packages-only --package $NOVA_BROWSER_BUILD/out/google-chrome-1-1-x86_64.pkg.tar" "$CALLS"
+  grep -qx "nova-update-apply --packages-only --package $PACKAGE" "$CALLS"
   grep -qx "runuser -u ada -- env -u XDG_STATE_HOME HOME=/home/ada $NOVA_BIN/nova-apps-install --record google-chrome $COMMIT" "$CALLS"
   [ ! -e "$NOVA_BROWSER_PENDING" ]
-  # The package is thrown away once in.
-  [ ! -e "$NOVA_BROWSER_BUILD/out" ]
   [[ $output == *"Chrome is installed"* ]]
+  # The downloads and the package go once it is in.
+  finished
 }
 
-@test "a build that fails, or an install that does, keeps the file for the next run" {
+@test "a failed build keeps the downloads, and the next try waits 3 minutes, then 15, then an hour" {
   BUILT='' run installer
   [ "$status" -eq 1 ]
+  [[ $output == *"Chrome did not build; it is tried again in 3 minutes"* ]]
   [ -e "$NOVA_BROWSER_PENDING" ]
-  fails grep -q 'nova-update-apply' "$CALLS"
-  [[ $output == *"Chrome did not build"* ]]
+  [ -e "$NOVA_BROWSER_BUILD/src/google-chrome-stable_1-1_amd64.deb" ]
+  fails grep -q 'nova-update-apply\|systemctl' "$CALLS"
+  [ "$(cut -d' ' -f1 "$TRIES")" = 1 ]
+  # A run before the wait is over ends at once.
+  : >"$CALLS"
+  run installer
+  [ "$status" -eq 0 ]
+  fails grep -q 'curl\|systemd-run' "$CALLS"
+  later
+  BUILT='' run installer
+  [[ $output == *"it is tried again in 15 minutes"* ]]
+  later
+  BUILT='' run installer
+  [[ $output == *"it is tried again in 60 minutes"* ]]
+  [ "$(cut -d' ' -f1 "$TRIES")" = 3 ]
+}
+
+@test "the fifth failure gives up: the file becomes browser-failed, for the welcome and the App Center to offer Chrome again" {
+  local try
+  BUILT='' run installer
+  for try in 2 3 4; do
+    later
+    BUILT='' run installer
+    [ -e "$NOVA_BROWSER_PENDING" ]
+  done
+  later
+  BUILT='' run installer
+  [ "$status" -eq 1 ]
+  [[ $output == *"Chrome did not build, 5 times; Chrome is no longer tried here"* ]]
+  [ ! -e "$NOVA_BROWSER_PENDING" ]
+  [ "$(cat "$FAILED")" = ada ]
+  finished
+}
+
+@test "a recipe changed beyond the release's, held, counts as a failed try" {
+  BUILT='held google-chrome' run installer
+  [ "$status" -eq 1 ]
+  [[ $output == *"changed more than the version since this Nova release checked it"* ]]
+  [ "$(cut -d' ' -f1 "$TRIES")" = 1 ]
+}
+
+@test "an AUR that does not answer is no failure" {
+  BUILT='unreachable google-chrome' run installer
+  [ "$status" -eq 0 ]
+  [ ! -e "$TRIES" ]
+  [ -e "$NOVA_BROWSER_PENDING" ]
+}
+
+@test "a package that built but did not go in is kept, and the next try installs it without building" {
   note nova-update-apply 'exit 1' "$NOVA_BIN/nova-update-apply"
   run installer
   [ "$status" -eq 1 ]
+  [[ $output == *"Chrome built, but did not go in; it is tried again in 3 minutes"* ]]
   [ -e "$NOVA_BROWSER_PENDING" ]
+  [ -e "$PACKAGE" ]
   fails grep -q 'runuser' "$CALLS"
-  [[ $output == *"did not go in"* ]]
+  later
+  note nova-update-apply '' "$NOVA_BIN/nova-update-apply"
+  run installer
+  [ "$status" -eq 0 ]
+  fails grep -q 'systemd-run' "$CALLS"
+  grep -qx "nova-update-apply --packages-only --package $PACKAGE" "$CALLS"
+  [ ! -e "$NOVA_BROWSER_PENDING" ]
+  finished
+}
+
+@test "while an update holds its lock, the package waits for a later run, and no failure is counted" {
+  local held
+  exec {held}<>"$NOVA_UPDATE_LOCK"
+  flock "$held"
+  run installer
+  exec {held}>&-
+  [ "$status" -eq 0 ]
+  [[ $output == *"a Nova update is running: Chrome, built, goes in on a later run"* ]]
+  fails grep -q 'nova-update-apply' "$CALLS"
+  [ ! -e "$TRIES" ]
+  [ -e "$PACKAGE" ]
+  : >"$CALLS"
+  run installer
+  [ "$status" -eq 0 ]
+  fails grep -q 'systemd-run' "$CALLS"
+  [ ! -e "$NOVA_BROWSER_PENDING" ]
 }
 
 @test "a result that names a file outside the build's folder is not installed" {
   BUILT="built google-chrome $COMMIT /etc/passwd" run installer
   [ "$status" -eq 1 ]
   fails grep -q 'nova-update-apply' "$CALLS"
+  later
   BUILT="built google-chrome $COMMIT $NOVA_BROWSER_BUILD/out/../../../etc/passwd" run installer
   [ "$status" -eq 1 ]
   fails grep -q 'nova-update-apply' "$CALLS"
-  BUILT="built google-chrome not-a-commit $NOVA_BROWSER_BUILD/out/google-chrome-1-1-x86_64.pkg.tar" run installer
+  later
+  BUILT="built google-chrome not-a-commit $PACKAGE" run installer
   [ "$status" -eq 1 ]
   fails grep -q 'nova-update-apply' "$CALLS"
   [ -e "$NOVA_BROWSER_PENDING" ]
@@ -104,6 +242,7 @@ installer() { "$REPO_ROOT/data/browser/nova-browser-install"; }
   run installer
   [ "$status" -eq 1 ]
   [ ! -e "$NOVA_BROWSER_PENDING" ]
+  [ -e "$FAILED" ]
   fails grep -q 'systemd-run' "$CALLS"
   echo nobody-here >"$NOVA_BROWSER_PENDING"
   run installer
@@ -121,6 +260,8 @@ installer() { "$REPO_ROOT/data/browser/nova-browser-install"; }
   grep -qx "ConditionPathExists=$file" "$service"
   grep -qx "ConditionPathExists=$file" "$timer"
   grep -qx 'ExecStart=/usr/lib/nova/nova-browser-install' "$service"
+  # The build has its hour; pacman -U is never cut short.
+  grep -qx 'TimeoutStartSec=infinity' "$service"
   grep -q 'install -Dm755 data/browser/nova-browser-install $(DESTDIR)$(NOVA_LIB)/nova-browser-install' "$REPO_ROOT/data/browser/install.mk"
   grep -q 'timers.target.wants/nova-browser-install.timer' "$REPO_ROOT/data/browser/install.mk"
   # The installer writes the same file, and Settings reads it.

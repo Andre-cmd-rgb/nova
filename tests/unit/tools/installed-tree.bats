@@ -69,6 +69,10 @@ UNBOUNDED=(
   # It rebuilds the boot entries, which a kill would leave half-written, and
   # reads only root's files.
   nova-patch-ram.service
+  # Its build has an hour of its own (RuntimeMaxSec), its wait for the
+  # update's lock half an hour (flock -w), and a kill in pacman -U would leave
+  # Chrome half-installed.
+  nova-browser-install.service
 )
 
 @test "every oneshot unit has a start timeout, or is named with why it needs none" {
