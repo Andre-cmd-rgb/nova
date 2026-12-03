@@ -75,6 +75,7 @@ Item {
     { id: "sound", label: "Sound", icon: "󰕾" },
     { id: "displays", label: "Displays", icon: "󰍹" },
     { id: "keyboard", label: "Keyboard & Mouse", icon: "󰌌" },
+    { id: "shortcuts", label: "Keyboard Shortcuts", icon: "󰧺" },
     { id: "dictation", label: "Dictation", icon: "󰍬" },
     { id: "printers", label: "Printers", icon: "󰐪" },
     { id: "battery", label: "Battery", icon: "󰁹" },
@@ -447,6 +448,7 @@ Item {
             case "sound": return soundPage
             case "displays": return displaysPage
             case "keyboard": return keyboardPage
+            case "shortcuts": return shortcutsPage
             case "dictation": return dictationPage
             case "printers": return printersPage
             case "bar": return barPage
@@ -594,6 +596,15 @@ Item {
         overlayParent: keys
         onCommand: function (argv, changes) { root.run(argv, Asked.under("input", changes)) }
       }
+    }
+  }
+
+  Component {
+    id: shortcutsPage
+    Page {
+      id: p
+      title: "Keyboard Shortcuts"
+      ShortcutsView { width: p.inner }
     }
   }
 

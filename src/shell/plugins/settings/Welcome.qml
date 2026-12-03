@@ -471,7 +471,10 @@ Item {
               spacing: Style.space(4)
               Repeater {
                 model: row.modelData.keys
-                delegate: Keycap {}
+                delegate: Keycap {
+                  required property string modelData
+                  text: modelData
+                }
               }
             }
           }
@@ -505,27 +508,6 @@ Item {
         height: mark.pixel
         color: modelData.spark ? Commons.Color.accent : Qt.alpha(Commons.Color.foreground, 0.57)
       }
-    }
-  }
-
-  // A key as it is printed on the keyboard.
-  component Keycap: Rectangle {
-    required property string modelData
-    width: Math.max(height, name.implicitWidth + Style.space(16))
-    height: name.implicitHeight + Style.space(10)
-    // style-values: a key's picture is round as the key is, in a square theme too
-    radius: Math.max(Style.space(4), Style.cornerRadius)
-    color: Qt.alpha(Commons.Color.foreground, 0.06)
-    border.width: 1
-    border.color: Qt.alpha(Commons.Color.foreground, 0.2)
-    Text {
-      id: name
-      anchors.centerIn: parent
-      text: parent.modelData
-      color: Commons.Color.foreground
-      font.family: Style.font.family
-      font.pixelSize: Style.font.bodySmall
-      textFormat: Text.PlainText
     }
   }
 }

@@ -1,0 +1,32 @@
+#!/bin/sh
+# nova-shortcuts as Settings' Keyboard Shortcuts page needs it: --json answers
+# with what the test wrote to $HOME/sc-list (a few shortcuts in three sections
+# when it wrote none), and every change is noted in $HOME/sc-ran, a line each,
+# and succeeds, unless $HOME/sc-refuse holds the words to refuse it with.
+case $1 in
+  --json)
+    if [ -f "$HOME/sc-list" ]; then
+      cat "$HOME/sc-list"
+    else
+      cat <<'JSON'
+{"file":"/home/test/.config/hypr/shortcuts.lua","changes":true,"problem":"","shortcuts":[
+ {"id":"close-window","section":"Windows","description":"Close window","keys":"SUPER + Q","defaultKeys":"SUPER + W","caps":["Super","Q"],"defaultCaps":["Super","W"],"state":"changed","mouse":false,"taken":true},
+ {"id":"float-or-tile","section":"Windows","description":"Float or tile window","keys":"SUPER + T","defaultKeys":"SUPER + T","caps":["Super","T"],"defaultCaps":["Super","T"],"state":"default","mouse":false,"taken":true},
+ {"id":"drag-window","section":"Windows","description":"Move window","keys":"SUPER + mouse:272","defaultKeys":"SUPER + mouse:272","caps":["Super","Drag"],"defaultCaps":["Super","Drag"],"state":"default","mouse":true,"taken":true},
+ {"id":"terminal","section":"Apps","description":"Terminal","keys":"SUPER + RETURN","defaultKeys":"SUPER + RETURN","caps":["Super","Return"],"defaultCaps":["Super","Return"],"state":"default","mouse":false,"taken":true},
+ {"id":"browser","section":"Apps","description":"Browser","keys":"","defaultKeys":"SUPER + SHIFT + B","caps":["Super","Shift","B"],"defaultCaps":["Super","Shift","B"],"state":"off","mouse":false,"taken":true},
+ {"id":"editor","section":"Apps","description":"Editor","keys":"SUPER + Undo","defaultKeys":"SUPER + SHIFT + N","caps":["Super","Undo"],"defaultCaps":["Super","Shift","N"],"state":"changed","mouse":false,"taken":false},
+ {"id":"search-shortcuts","section":"System","description":"Search keyboard shortcuts","keys":"SUPER + K","defaultKeys":"SUPER + K","caps":["Super","K"],"defaultCaps":["Super","K"],"state":"default","mouse":false,"taken":true}
+ ],"yours":[{"description":"SSH","keys":"SUPER + SHIFT + R","caps":["Super","Shift","R"]}]}
+JSON
+    fi
+    ;;
+  set | off | reset)
+    echo "$*" >>"$HOME/sc-ran"
+    if [ -s "$HOME/sc-refuse" ]; then
+      cat "$HOME/sc-refuse" >&2
+      exit 1
+    fi
+    ;;
+  *) exit 2 ;;
+esac

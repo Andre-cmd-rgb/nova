@@ -17,6 +17,7 @@ CursorSurface CursorSurface.qml
 DrawOnChange DrawOnChange.qml
 Dropdown Dropdown.qml
 InitialTile InitialTile.qml
+Keycap Keycap.qml
 LevelSlider LevelSlider.qml
 Panel Panel.qml
 PanelActionButton PanelActionButton.qml
