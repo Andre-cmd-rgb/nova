@@ -776,7 +776,7 @@ pacman -Qu" ]
   { run_update 2>&1 || echo $? >"$SCRATCH/status"; } | head -n 1 >/dev/null
   [ "$(cat "$SCRATCH/status")" -eq 3 ]
   grep -q "what read the output went away; continuing here" "$NOVA_ROOT/var/log/nova-update.log"
-  grep -q "nova-update-apply: the boot entries do NOT check out" "$NOVA_ROOT/var/log/nova-update.log"
+  grep -q "nova update: the boot entries do NOT check out" "$NOVA_ROOT/var/log/nova-update.log"
 }
 
 # After a logout, the root half's output is the log, and so is the output of
@@ -804,7 +804,7 @@ pacman -Qu" ]
   run bash -c 'source "$1"; LOG=$2; exec >&-; out 1 "a line"; warn "after the pipe"; echo "a command'"'"'s error" >&2' _ "$script" "$log"
   [ "$status" -eq 0 ]
   grep -qx 'a line' "$log"
-  grep -qx 'nova-update-apply: after the pipe' "$log"
+  grep -qx 'nova update: after the pipe' "$log"
   grep -qx "a command's error" "$log"
   [[ $output != *"after the pipe"* ]]
   rm -f "$log"
@@ -812,7 +812,7 @@ pacman -Qu" ]
   run env --default-signal=HUP bash -c 'source "$1"; LOG=$2; trap on_hangup HUP; kill -HUP $$; warn "after the hangup"' _ "$script" "$log"
   [ "$status" -eq 0 ]
   grep -qx '==> the terminal closed; continuing here' "$log"
-  grep -qx 'nova-update-apply: after the hangup' "$log"
+  grep -qx 'nova update: after the hangup' "$log"
   [[ $output != *"after the hangup"* ]]
 }
 
@@ -821,10 +821,10 @@ pacman -Qu" ]
 # --overwrite of cut_short_overwrite, the names of cut_in_lists).
 @test "a warning in a subshell that finds its reader gone leaves the subshell's output to its caller" {
   local script=$REPO_ROOT/src/cli/bin/nova-update-apply log=$SCRATCH/nova-update.log
-  run bash -c 'source "$1"; LOG=$2; x=$(exec 2>&-; out 2 "nova-update-apply: a warning"; echo --overwrite); echo "read: $x"' _ "$script" "$log"
+  run bash -c 'source "$1"; LOG=$2; x=$(exec 2>&-; out 2 "nova update: a warning"; echo --overwrite); echo "read: $x"' _ "$script" "$log"
   [ "$status" -eq 0 ]
   [[ $output == *"read: --overwrite"* ]]
-  grep -qx 'nova-update-apply: a warning' "$log"
+  grep -qx 'nova update: a warning' "$log"
   fails grep -q -- '--overwrite' "$log"
 }
 
@@ -936,7 +936,7 @@ update_in_terminal() {
   wait "$update" || status=$?
   [ "$status" -eq 3 ]
   grep -q "the terminal closed; continuing here" "$NOVA_ROOT/var/log/nova-update.log"
-  grep -q "nova-update-apply: the boot entries do NOT check out" "$NOVA_ROOT/var/log/nova-update.log"
+  grep -q "nova update: the boot entries do NOT check out" "$NOVA_ROOT/var/log/nova-update.log"
   fails grep -q "do NOT check out" "$SCRATCH/out"
 }
 
@@ -2428,7 +2428,7 @@ lists_read() {
   for option in --lock-fd --pre --package --tag --version --arch-date --nova-repo --from --battery-empty; do
     run main "$option"
     [ "$status" -eq 2 ]
-    [ "$output" = "nova-update-apply: $option needs a value" ]
+    [ "$output" = "nova update: $option needs a value" ]
     run main --check-power "$option" ""
     [ "$status" -eq 2 ]
   done
@@ -2439,8 +2439,35 @@ lists_read() {
   prepare_update
   run env PATH="$SCRATCH/bin:$PATH" PKEXEC_UID="$(id -u)" "$SCRATCH/lib/nova-update-apply" --packages-only
   [ "$status" -eq 2 ]
-  [[ $output == *"nova-update-apply: --packages-only needs a --package"* ]]
+  [[ $output == *"nova update: --packages-only needs a --package"* ]]
   [ ! -s "$SCRATCH/calls" ]
+}
+
+# How 1.0.0-rc.17's nova update reads why the root step failed (its track):
+# from a line that begins "nova update: ", and no other. That release runs
+# this one's root step once pacman has put it in (run_installed), so its
+# errors keep those words until no system updates from rc.17.
+rc17_reason() {
+  local line last_error=''
+  while IFS= read -r line; do
+    case $line in
+      'nova update: '*) last_error=${line#nova update: } ;;
+    esac
+  done
+  echo "${last_error:-the update failed}"
+}
+
+@test "rc.17's nova update reads why this release's root step failed, a usage error too" {
+  prepare_update
+  printf '#!/bin/bash\necho "${0##*/} $*" >>"$SCRATCH/calls"\n[[ $1 != -Su ]] || exit 1\n' >"$SCRATCH/bin/pacman"
+  local status=0
+  run_update >"$SCRATCH/out" 2>&1 || status=$?
+  [ "$status" -eq 1 ]
+  [ "$(rc17_reason <"$SCRATCH/out")" = "pacman could not install v1.1.0, and none of it went in: what pacman said is why. Nothing was changed." ]
+  status=0
+  PATH="$SCRATCH/bin:$PATH" PKEXEC_UID="$(id -u)" "$SCRATCH/lib/nova-update-apply" --packages-only >"$SCRATCH/out" 2>&1 || status=$?
+  [ "$status" -eq 2 ]
+  [ "$(rc17_reason <"$SCRATCH/out")" = "--packages-only needs a --package" ]
 }
 
 @test "--packages-only installs a copy of the built packages, which only root could change" {

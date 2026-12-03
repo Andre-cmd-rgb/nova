@@ -175,10 +175,19 @@ setup_file() {
 # whatever words ran it (nova update) and whatever ran it (pkexec, systemd).
 # A file that is sourced says the name of the one that sources it,
 # ${0##*/}. error-prefix.awk says what it reads, and how.
+#
+# A program that says another name than its file's, and why, "<file>=<name>":
+SAYS_AS=(
+  # The root step's errors begin "nova update: " while a system may update
+  # from 1.0.0-rc.17 or earlier, whose nova update reads only those words;
+  # its warn says why, and when they go.
+  "src/cli/bin/nova-update-apply=nova update"
+)
 error_prefix() { # file
-  local name=${1##*/} shipped=0
+  local name=${1##*/} shipped=0 entry
   [[ $(head -n 1 "$1") == '#!/bin/bash' ]] || name=''
   [[ $1 == "$REPO_ROOT"/src/* || $1 == "$REPO_ROOT"/data/* || $1 == "$REPO_ROOT"/installer/* ]] && shipped=1
+  for entry in "${SAYS_AS[@]}"; do [[ $1 != "$REPO_ROOT/${entry%%=*}" ]] || name=${entry#*=}; done
   awk -v name="$name" -v shipped="$shipped" -f "$BATS_TEST_DIRNAME/error-prefix.awk" "$1" "$1"
 }
 

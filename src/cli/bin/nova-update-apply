@@ -165,7 +165,16 @@ on_hangup() {
   output_to_log
   echo "==> the terminal closed; continuing here"
 }
-warn() { out 2 "nova-update-apply: $*"; }
+# The root step's errors begin "nova update: ", not with its own name as
+# every other program's do, for as long as a system may update from
+# 1.0.0-rc.17 or earlier. That release's nova update runs the
+# nova-update-apply pacman has just put in (run_installed), and takes a
+# failure's reason only from a line that begins "nova update: " (its
+# track): under any other words, a failure after pacman would show no
+# reason, or an older warning as its reason. nova update reads both from
+# this release on. Once no system updates from rc.17 or earlier, these say
+# "nova-update-apply: ", and scripts-alike.bats' SAYS_AS loses its line.
+warn() { out 2 "nova update: $*"; }
 say() { out 1 "==> $*"; }
 
 write_file() { # path; content on stdin. Atomic, so pacman never reads half a file.
@@ -1564,7 +1573,7 @@ main() {
     # An option that takes a value, and none after it.
     case $1 in
       --lock-fd | --pre | --package | --tag | --version | --arch-date | --nova-repo | --from | --battery-empty)
-        [[ -n ${2:-} ]] || { echo "nova-update-apply: $1 needs a value" >&2; exit 2; } ;;
+        [[ -n ${2:-} ]] || { echo "nova update: $1 needs a value" >&2; exit 2; } ;;
     esac
     case $1 in
       --check-boot)      only_boot=1; shift ;;
@@ -1588,7 +1597,7 @@ main() {
       --allow-downgrade) downgrade=1; shift ;;
       --noconfirm)       noconfirm=1; shift ;;
       *)
-        echo "nova-update-apply: unknown argument: $1" >&2
+        echo "nova update: unknown argument: $1" >&2
         exit 2
         ;;
     esac
@@ -1632,7 +1641,7 @@ main() {
     for file in "${packages[@]}"; do valid_package "$file" || die "bad --package: $file"; done
   fi
   if (( only_packages )); then
-    (( ${#packages[@]} )) || { echo "nova-update-apply: --packages-only needs a --package" >&2; exit 2; }
+    (( ${#packages[@]} )) || { echo "nova update: --packages-only needs a --package" >&2; exit 2; }
   elif (( ! repair )); then
     [[ $tag =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]] || die "bad --tag"
     [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ && v$version == "$tag" ]] || die "bad --version"

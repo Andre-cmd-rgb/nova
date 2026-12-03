@@ -806,8 +806,8 @@ track() {
       '==> Taking the post-update snapshot') progress 95 "Taking a snapshot" ;;
       '==> Checking the boot '*) progress 97 "Checking the boot entries" ;;
       *': restart to finish the update.') st_restart=1 ;;
-      # nova-update-apply's error; an older one, which a move back to an
-      # earlier release runs, says it under "nova update: ".
+      # nova-update-apply's error, under "nova update: " (its warn says
+      # why) and, from a later release on, under its own name.
       'nova-update-apply: '*) last_error=${line#nova-update-apply: } ;;
       'nova update: '*) last_error=${line#nova update: } ;;
     esac

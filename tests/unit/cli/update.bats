@@ -786,7 +786,7 @@ field() { jq -c ".$1" "$SCRATCH/run/status.json"; }
 }
 
 @test "Settings: a root step that fails says why" {
-  stub nova-update-apply 'echo "nova-update-apply: pacman could not install v1.0.0-beta.2, and none of it went in: what pacman said is why. Nothing was changed." >&2; exit 1'
+  stub nova-update-apply 'echo "nova update: pacman could not install v1.0.0-beta.2, and none of it went in: what pacman said is why. Nothing was changed." >&2; exit 1'
   stub nova-notification-send
   run settings_update
   [ "$(field state)" = '"failed"' ]
@@ -795,8 +795,10 @@ field() { jq -c ".$1" "$SCRATCH/run/status.json"; }
   grep -qF -- '-- The update did not finish Pacman could not install v1.0.0-beta.2, and none of it went in: what pacman said is why. Nothing was changed. --exec' "$CALLS"
 }
 
-@test "Settings: an older release's root step, as a move back runs it, says why too" {
-  stub nova-update-apply 'echo "nova update: pacman failed; check its output above." >&2; exit 1'
+# A later release's root step, which this one runs after pacman puts it in,
+# says its errors under its own name, once no system updates from rc.17.
+@test "Settings: a later release's root step, under its own name, says why too" {
+  stub nova-update-apply 'echo "nova-update-apply: pacman failed; check its output above." >&2; exit 1'
   stub nova-notification-send
   run settings_update
   [ "$(field state)" = '"failed"' ]
@@ -1044,14 +1046,14 @@ OUT
 }
 
 @test "a battery too low for the update is said before a password is asked for, in Settings too" {
-  echo "nova-update-apply: the battery is at 12%, too low to begin an update, which a battery that runs out would leave half done: plug in a charger, any will do, and update then. Nothing was changed." >"$SCRATCH/power"
+  echo "nova update: the battery is at 12%, too low to begin an update, which a battery that runs out would leave half done: plug in a charger, any will do, and update then. Nothing was changed." >"$SCRATCH/power"
   run "$REPO_ROOT/src/cli/bin/nova-update" --yes --release-file "$SCRATCH/release.toml"
   [ "$status" -eq 1 ]
   [[ $output == *"nova-update: the battery is at 12%, too low to begin an update"* ]]
   fails grep -q '^pkexec' "$CALLS"
   grep -qx 'nova-update-apply --check-power' "$CALLS"
-  # An older release's root step said "nova update:".
-  sed -i 's/^nova-update-apply: /nova update: /' "$SCRATCH/power"
+  # A later release's root step says it under its own name.
+  sed -i 's/^nova update: /nova-update-apply: /' "$SCRATCH/power"
   run "$REPO_ROOT/src/cli/bin/nova-update" --yes --release-file "$SCRATCH/release.toml"
   [[ $output == *"nova-update: the battery is at 12%, too low to begin an update"* ]]
   run "$REPO_ROOT/src/cli/bin/nova-update" --status "$SCRATCH/st/status.json" --release-file "$SCRATCH/release.toml"
