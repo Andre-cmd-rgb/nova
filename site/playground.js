@@ -27,9 +27,9 @@
   // The apps a new install lists, in the menu's order (by name): the desktop
   // entries of the nova package's dependencies (packaging/nova/PKGBUILD) and
   // Nova's own, less those NoDisplay or data/defaults/launcher.hides hides;
-  // Chrome, the browser an install online has unless Firefox was asked for,
-  // and VS Code, both of which it builds (docs/install.md). Each entry's Name,
-  // GenericName (the line under it) and Keywords, as its desktop file has them.
+  // and Chrome, the browser an install online builds (docs/install.md). Each
+  // entry's Name, GenericName (the line under it) and Keywords, as its
+  // desktop file has them.
   const apps = [
     { id: "nova-app-store", name: "App Center", line: "Apps", keywords: ["install", "remove", "software", "store", "apps", "flathub", "flatpak", "package"] },
     { id: "btop", name: "btop++", line: "System Monitor", keywords: ["system", "process", "task"] },
@@ -39,8 +39,7 @@
     { id: "google-chrome", name: "Google Chrome", line: "Web Browser", keywords: [] },
     { id: "org.gnome.Loupe", name: "Image Viewer", line: "", keywords: ["Picture", "Graphics", "Loupe"] },
     { id: "limine-snapper-restore", name: "Limine-snapper-restore", line: "", keywords: ["snapshot", "restore", "rollback", "recovery", "backup", "btrfs", "subvolume", "snapper", "limine", "boot", "bootloader"] },
-    { id: "mpv", name: "mpv Media Player", line: "Multimedia player", keywords: ["mpv", "media", "player", "video", "audio", "tv"] },
-    { id: "com.microsoft.VSCode", name: "Visual Studio Code", line: "Text Editor", keywords: ["vscode"] }
+    { id: "mpv", name: "mpv Media Player", line: "Multimedia player", keywords: ["mpv", "media", "player", "video", "audio", "tv"] }
   ]
   const library = {
     sortedEntries: () => apps.map(entry => ({ entry: Object.assign({ icon: "", keywords: [] }, entry) })),

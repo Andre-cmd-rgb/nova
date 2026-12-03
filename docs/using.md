@@ -18,7 +18,7 @@ Super is the key with the Windows logo.
 ## The first minutes
 
 - The computer starts into the lock screen. The first unlock after a start takes your password; after that a fingerprint works too, if you enrolled one.
-- The welcome comes after the first unlock, one page each for what the installer could not set: Wi-Fi when there is no connection, the theme, the night light, VS Code when the computer was installed offline and is online now, and the few keys worth learning. Closing it ends it; `nova welcome` opens it again.
+- The welcome comes after the first unlock, one page each for what the installer could not set: Wi-Fi when there is no connection, the theme, the night light, Chrome when the computer was installed offline and is online now, and the few keys worth learning. Closing it ends it; `nova welcome` opens it again.
 - `nova help` lists every command, and `nova help <group>` one group's.
 
 ## The menu
@@ -165,18 +165,17 @@ Settings → Printers. A modern USB or network printer needs no setting up; an o
 
 | App | For |
 |---|---|
-| Chrome or Firefox | the web: the one you chose (Chrome's toolbar in the theme's color); Firefox without the internet |
-| VS Code | code (installed once the computer is online) |
+| Chrome | the web, its toolbar in the theme's color (installed once the computer is online) |
 | Files (Nautilus) | files, phones, cameras, network shares |
 | foot | the terminal |
 | Loupe, mpv | photos; video and music |
 | btop | Activity: what is running (Super+Ctrl+T) |
-| Claude Code, Codex | coding agents in the terminal, through `mise` |
 
-- The installer asks which browser you want, when online: Chrome or Firefox. Settings → Default Apps changes it, and the editor and terminal.
+- Settings → Default Apps changes the browser, the editor and the terminal.
 - **Chrome blocks ads and trackers on websites** with Nova Ad Block: Chrome's own blocking engine, with the rules of EasyList, EasyPrivacy and EasyList Italy, and a stylesheet that hides the empty room pages keep for ads. It runs no script on pages and sends nothing anywhere; new lists come with Nova's updates. It is on in every profile, and `chrome://extensions` turns it off and on again. YouTube's ads are not its aim. It has no switch for one site yet: to see a site as it is, turn Nova Ad Block off in `chrome://extensions`, reload the page, and turn it back on. In Incognito it is off until you allow it there: `chrome://extensions` → Nova Ad Block → Details → Allow in Incognito.
 - **Chrome's first start** asks for Google's terms of service, in a small window in the middle of the screen, and in the European Union (Italy too) for a search engine, a choice the law has Chrome ask and Nova leaves to you. Nova has answered the rest: no usage statistics or crash reports go to Google, Chrome never asks to be the default browser (Settings → Default Apps picks it), and it shows no promotional pages. Chrome's menu says it is managed by your organization: that is these answers, the ad blocker and the toolbar's color, set in `/etc/opt/chrome/policies/managed`, where an edit is kept across updates.
-- The [App Center](apps.md) installs the rest.
+- The [App Center](apps.md) installs the rest, VS Code too.
+- Claude Code and Codex, the coding agents, are listed in `~/.config/mise/config.toml`: `mise install` in a terminal sets them up.
 - A crashed app is said in a notification, with Reopen.
 - A variable your login profile sets (`~/.bash_profile`, `~/.profile`) holds for the whole desktop from the next login. So does a token or a password exported there: every app can read it, so keep those in the file the tool that needs them reads.
 
