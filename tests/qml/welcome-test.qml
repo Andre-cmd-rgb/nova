@@ -125,7 +125,7 @@ ShellRoot {
   Component.onCompleted: Qt.callLater(run)
 
   function run() {
-    const code = ["visual-studio-code-bin"]
+    const code = ["google-chrome"]
     // An install over the network, on a laptop with Wi-Fi: nothing to fetch.
     same(walk({ loaded: true, wifi: true, online: true, nightlight: true, missing: [] }),
       ["welcome", "look", "nightlight", "keys"], "online, with the apps: the look, the night light and the keys")
@@ -147,16 +147,17 @@ ShellRoot {
     same(walk({ online: false, installing: true, missing: [] }), ["welcome", "look", "apps", "keys"], "an install of the apps going on keeps their page")
     same(Model.next("keys", {}), "", "nothing after the keys")
 
-    same(Model.missing({ browsers: ["firefox"], editors: ["code", "nvim"] }), [], "VS Code there: none missing")
-    same(Model.missing({ browsers: [], editors: ["nvim"] }), code, "VS Code missing, and no browser offered: the installer asked for one")
+    same(Model.missing({ browsers: ["chrome"], editors: ["nvim"] }), [], "Chrome there: none missing")
+    same(Model.missing({ browsers: ["firefox"], editors: [] }), [], "another browser there: that one is chosen, none missing")
+    same(Model.missing({ browsers: [], editors: ["code"] }), code, "no browser at all: Chrome, the default")
     same(Model.missing(undefined), [], "nothing known before the state is read")
 
     same(Model.apps("", {}, code), { detail: "Not installed", action: "install" }, "not installed: Install")
-    same(Model.apps("running", { text: "Building VS Code" }, code), { detail: "Building VS Code…", action: "" }, "while it installs, what it does")
+    same(Model.apps("running", { text: "Building Chrome" }, code), { detail: "Building Chrome…", action: "" }, "while it installs, what it does")
     same(Model.apps("done", {}, []), { detail: "Installed", action: "" }, "in")
     same(Model.apps("failed", { error: "not authorized to install updates" }, code),
       { detail: "Could not install: not authorized to install updates.", action: "retry" }, "refused: why, and Try Again")
-    same(Model.apps("problems", { failed: ["visual-studio-code-bin"] }, code), { detail: "Could not install.", action: "retry" }, "an app that did not build: Try Again")
+    same(Model.apps("problems", { failed: ["google-chrome"] }, code), { detail: "Could not install.", action: "retry" }, "an app that did not build: Try Again")
     same(Model.apps("cancelled", {}, code), { detail: "Not installed", action: "install" }, "the password not given: Install again")
 
     // Two lines of half blocks: a spark right of where the bottom row ends.

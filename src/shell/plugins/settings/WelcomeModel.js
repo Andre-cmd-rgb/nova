@@ -17,7 +17,7 @@
 //   portal      a network that wants a sign-in first, which a notification
 //               offers
 //   nightlight  the night light's service is on
-//   missing     VS Code's package, while it is not installed
+//   missing     Chrome's package, while there is no browser
 //   installing  nova update is installing them now
 
 var order = ["welcome", "wifi", "look", "nightlight", "apps", "keys"]
@@ -51,16 +51,17 @@ function next(from, facts) {
   return ""
 }
 
-// VS Code, which an install online builds, as Settings' state has it
-// installed (apps.editors, by short name), as the package nova apps install
-// builds: [] when it is there. The browser is the one the installer asked
-// for, and is in. Nothing before the state is read.
+// Chrome, the browser an install online builds, as the package nova apps
+// install builds, while Settings' state has no browser installed at all
+// (apps.browsers, by short name): an install with no internet, or one whose
+// build failed. A browser there, whichever it is, is the one chosen: [].
+// Nothing before the state is read.
 function missing(apps) {
-  if (!apps || !apps.editors) return []
-  return Array.prototype.indexOf.call(apps.editors, "code") < 0 ? ["visual-studio-code-bin"] : []
+  if (!apps || !apps.browsers) return []
+  return apps.browsers.length === 0 ? ["google-chrome"] : []
 }
 
-// What the apps page says under VS Code, and its button
+// What the apps page says under Chrome, and its button
 // ("install", "retry" or ""): from the run of nova update that installs them
 // (UpdateRun's state and status; "" for a run the page did not start, whose
 // end is not this page's to tell) and what is still missing.

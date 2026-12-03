@@ -16,7 +16,7 @@ import "Asked.js" as Asked
 // first), and closing it, on any page, is the account done with it (nova
 // welcome done). A page comes only where it matters (WelcomeModel.js): the
 // Wi-Fi where there is no network to be on, the theme, the night light,
-// VS Code where the install could not build it (it had no internet), and
+// Chrome where the install could not build it (it had no internet), and
 // the keys. Continue passes any of them by. The pages are Settings' own
 // parts, and what they change Settings' commands, run as Settings runs them
 // (SettingsState).
@@ -417,7 +417,7 @@ Item {
 
       // What the page offered as it opened, named as it was once they are in.
       property var offered: []
-      Component.onCompleted: offered = ["visual-studio-code-bin"]
+      Component.onCompleted: offered = ["google-chrome"]
       readonly property var line: Model.apps(root.installStarted || appsRun.running ? appsRun.state : "", appsRun.status, root.facts.missing)
 
       Section {
@@ -432,7 +432,7 @@ Item {
             tabStop: true
             onClicked: {
               root.installStarted = true
-              appsRun.start(["--apps-only", "--apps-install", "--only", "visual-studio-code-bin"])
+              appsRun.start(["--apps-only", "--apps-install", "--only", "google-chrome"])
             }
           }
         }
