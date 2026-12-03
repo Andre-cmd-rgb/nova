@@ -44,14 +44,22 @@ nova theme palette photo.jpg     # the palette a photo would give, changing noth
 
 ## Backgrounds
 
-Each theme offers its own backgrounds, your photos in `~/.config/nova/backgrounds/<theme>/` for that theme alone, and those in `~/.config/nova/backgrounds/` for every theme. Change it in Settings → Appearance, Super+Ctrl+Space, or:
+Every theme has Nova's own wallpaper, drawn in its colors: a row of glass capsules, lit from within, on dark themes a dark ground and on light ones a light ground. A theme shows its own until you pick another picture.
+
+- **Settings → Appearance** shows Nova's wallpapers, the theme's own first, then your pictures. Click one to use it. **Add…** copies pictures into `~/Pictures/Wallpapers` from anywhere and uses the first.
+- **Set as Background** in Files, the image viewer or any other app does the same: the picture is copied into `~/Pictures/Wallpapers` and becomes the background. When the app asks to show a preview, a card first shows the picture's name and the folder it is in, and nothing is set unless you say yes; an app can name any picture you can read, so the card says where it is from. Only a picture is copied (a JPEG, PNG, GIF, WebP, BMP or SVG, up to 256 MB), never through a link (a linked file, a linked folder on the way to it, or a Wallpapers folder that is a link), and no file is written over.
+- **Super+Ctrl+Space**, the menu's Style → Background, or a double click on the desktop opens the background picker, with the same pictures side by side.
 
 ```sh
-nova theme bg next             # the next one
-nova theme bg set ~/photo.jpg  # this image
+nova theme bg add --set ~/Downloads/sea.jpg   # copy it into ~/Pictures/Wallpapers and use it
+nova theme bg set ~/photo.jpg                 # use a picture where it is
+nova theme bg next                            # the next one
+nova theme bg list                            # all of them
 ```
 
-Each theme remembers its own pick.
+Each theme remembers its own pick. A photo you pick is used by every theme that has no pick of its own; picking a theme's own wallpaper again lets every theme show its own. Nova's wallpapers are in `/usr/share/nova/wallpapers`, in a package of their own (`nova-wallpapers`), which an update downloads only when they change, and an update never touches your pictures. If the picture in use is deleted, the theme shows its own again at the next login. Pictures in `~/.config/nova/backgrounds/` (every theme) and `~/.config/nova/backgrounds/<theme>/` (that theme alone) are offered too.
+
+The lock screen shows the background, blurred; it has no picture of its own, so an app that asks to set only the lock screen's is told no.
 
 ## A see-through bar
 
