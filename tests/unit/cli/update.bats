@@ -729,6 +729,22 @@ JSON
 nova-update-apply --check-boot" ]
 }
 
+# The root step's 2 is words it does not take; nova update's own 2 is an
+# update declined, so the root step's is a failure, 1, in each of the three
+# ways it runs it.
+@test "the root step's usage error is a failure, 1, not a declined update" {
+  stub nova-update-apply 'echo "nova update: unknown argument: --new" >&2; exit 2'
+  run "$REPO_ROOT/src/cli/bin/nova-update" --check-boot
+  [ "$status" -eq 1 ]
+  run update
+  [ "$status" -eq 1 ]
+  [[ $output == *"nova update: unknown argument: --new"* ]]
+  run settings_update
+  [ "$status" -eq 1 ]
+  [ "$(field state)" = '"failed"' ]
+  [ "$(field error)" = '"unknown argument: --new"' ]
+}
+
 # --- Settings: nova update --status, with no terminal ---------------------------
 
 # The apps' builds: Chrome built into the folder it is given, and recorded.

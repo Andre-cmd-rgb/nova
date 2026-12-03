@@ -358,8 +358,9 @@ main() {
   fi
   if (( check_boot )); then
     [[ -x $APPLY ]] || die "missing helper: $APPLY"
-    pkexec "$APPLY" --check-boot
-    return
+    local status=0
+    pkexec "$APPLY" --check-boot || status=$?
+    return "$(root_status "$status")"
   fi
   if [[ -n $STATUS ]]; then
     settings_update
@@ -622,7 +623,14 @@ update_release() {
   local status=0
   pkexec "$APPLY" "${flags[@]}" || status=$?
   ! transaction_completed "$status" || restart_shell "$(shell_release)"
-  return "$status"
+  return "$(root_status "$status")"
+}
+
+# The root step's status as nova update's own: its 2, words it does not take
+# (one a later release added, say), is a failure here, 1, as nova update's
+# own 2 is a declined update, which Settings shows as no failure.
+root_status() { # status
+  echo $(( $1 == 2 ? 1 : $1 ))
 }
 
 # Whether the root step's status says pacman's transaction completed: 0, 3
@@ -935,7 +943,7 @@ settings_update() {
     done) return 0 ;;
     problems) return 4 ;;
     cancelled) return 2 ;;
-    *) return $(( status ? status : 1 )) ;;
+    *) return "$(root_status $(( status ? status : 1 )))" ;;
   esac
 }
 
