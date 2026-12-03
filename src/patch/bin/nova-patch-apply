@@ -53,6 +53,9 @@ RAM_CONF=etc/limine-entry-tool.d/85-nova-patch-ram.conf
 RAM_TEST=etc/limine-entry-tool.d/85-nova-patch-ram-test.conf
 # The memory test's bad spots are joined when this close.
 RAM_JOIN=$((1 << 20))
+# Why the firmware did not take the list the last time, for nova doctor; gone
+# once it does.
+RAM_REFUSED=$STATE/$RAM_REFUSED_FILE
 # What apply does once the files are in: rebuild the boot entries, unless the
 # installer builds them next (ram-restore).
 rebuild_entries=true
@@ -323,15 +326,19 @@ add() { # <folder>...
 
 remove() { # <name>...
   local name id forget=false
-  for name; do
-    valid_name "$name" && [[ -d $PATCHES/$name ]] || die "there is no patch named $name"
-  done
-  # This computer's memory patch takes the list in its firmware with it, which
-  # would bring it back at a reinstall; another computer's leaves this one's.
-  if [[ " $* " == *" ram "* && ! -e $PORTABLE ]] && id=$(machine_id) && read_patch "$RAM" && [[ $machine == "$id" ]]; then
+  # The memory patch takes the list in the firmware with it, which would
+  # bring it back at a reinstall: this computer's, a damaged one, or none
+  # left but the list. Another computer's leaves this one's list, and a
+  # portable Nova never touches the firmware of the computer it starts.
+  if [[ " $* " == *" ram "* && ! -e $PORTABLE ]] && { [[ ! -d $RAM ]] || ! read_patch "$RAM" || ram_here; }; then
     forget=true
   fi
   for name; do
+    [[ $name == ram && ! -d $RAM ]] && $forget && [[ -e $(ram_efi_file) ]] && continue
+    valid_name "$name" && [[ -d $PATCHES/$name ]] || die "there is no patch named $name"
+  done
+  for name; do
+    [[ -d $PATCHES/$name ]] || continue
     rm -rf -- "${PATCHES:?}/$name"
     echo "Removed $name"
   done
@@ -352,11 +359,6 @@ remove() { # <name>...
 ram_ranges() {
   [[ -f $RAM/$RAM_CONF ]] || return 0
   ram_memmap <"$RAM/$RAM_CONF"
-}
-
-# Whether "start end" lines are within the limits.
-ram_within() { # <ranges>
-  (($(grep -c . <<<"$1" || true) <= RAM_MAX_RANGES && $(ram_kib <<<"$1") <= RAM_MAX_BYTES / 1024))
 }
 
 size() { # <KiB>
@@ -454,7 +456,7 @@ ram_found() { # <log> <KiB>
 }
 
 ram_finish() {
-  local tested kib log found merged new count
+  local tested kib log found merged new count start end kept='' unkept=0 note
   [[ -f $RAM/$RAM_TEST && ! -e $PORTABLE ]] || return 0
   id=$(machine_id) || return 0
   read_patch "$RAM" && [[ $machine == "$id" ]] || return 0
@@ -492,52 +494,51 @@ ram_finish() {
 
   new=$(printf '%s' "$found" | ram_merge 0)
   count=$(grep -c . <<<"$new" || true)
-  merged=$({ ram_ranges; ram_firmware || true; printf '%s' "$found"; } | ram_merge "$RAM_JOIN")
+  # Where the kernel unpacks itself no memmap= keeps it from (ram_refusal):
+  # the test finds what is there when the kernel was placed elsewhere.
+  while read -r start end; do
+    [[ -n $start ]] || continue
+    if ram_refusal "$start" "$end" '' >/dev/null; then
+      unkept=$((unkept + 1))
+    else
+      kept+="$start $end"$'\n'
+    fi
+  done <<<"$new"
+  new=$kept
+  merged=$({ ram_ranges; ram_firmware || true; printf '%s' "$new"; } | ram_merge "$RAM_JOIN")
   if ! ram_within "$merged"; then
     ram_write "$(ram_ranges)" "$tested found bad memory in $count places: too many to keep out of use, so the memory is failing and needs replacing"
     apply
     return 0
   fi
   if ((count)); then
-    ram_write "$merged" "$tested found $count"
+    note="$tested found $count"
+    ((!unkept)) || note+=", $unkept of them between 16 and 128 MiB, where the kernel unpacks itself, which no memmap= keeps it from"
+    ram_write "$merged" "$note"
   else
     ram_write "$merged" "$tested found nothing bad"
   fi
   # What it found the kernel set aside for this start already.
-  ram_take_out "$merged" "$new" "the next start"
+  ram_take_out "$merged" "$new" "from the next start"
   apply
 }
 
-# Where this computer's memory ends, from the kernel's map of it; nothing
-# where the map cannot be read.
-ram_top() {
-  local line end top=0
-  [[ -r $PROC/iomem ]] || return 0
-  while IFS= read -r line; do
-    [[ $line =~ ^[[:space:]]*[0-9a-f]+-([0-9a-f]+)\ :\ System\ RAM$ ]] || continue
-    end=$((16#${BASH_REMATCH[1]} + 1))
-    ((end <= top)) || top=$end
-  done <"$PROC/iomem"
-  ((top <= 1 << 20)) || echo "$top"
-}
-
 ram_set() { # <address>...
-  local arg start end merged top
+  local arg start end merged top why
   local -a added=()
   (($#)) || usage
   top=$(ram_top)
   for arg; do
-    [[ $arg =~ ^(0x)?([0-9a-fA-F]{1,12})(-(0x)?([0-9a-fA-F]{1,12}))?$ ]] ||
+    [[ $arg =~ ^(0[xX])?([0-9a-fA-F]{1,12})(-(0[xX])?([0-9a-fA-F]{1,12}))?$ ]] ||
       die "'$arg' is not a memory address: one in hex, such as 0x7d4e1a008, or a range, such as 0x7d4e1a000-0x7d4e1bfff"
     start=$((16#${BASH_REMATCH[2]}))
     end=$((16#${BASH_REMATCH[5]:-${BASH_REMATCH[2]}}))
     ((end >= start)) || die "'$arg' ends before it starts"
-    # Either would only put a reservation of nothing on every start's
-    # command line: the kernel keeps the first 1 MiB to itself as it is.
-    ((start >= 1 << 20)) || die "'$arg' is in the first 1 MiB, which the kernel never uses"
-    [[ -z $top ]] || ((end < top)) ||
-      die "'$arg' is past the end of this computer's memory, $(printf '0x%x' "$top")"
-    added+=("$start $((end + 1))")
+    # The pages it is in: the list in the firmware is read back by the same
+    # rules (nova-patch-ram).
+    start=$((start & ~4095)) end=$(((end | 4095) + 1))
+    if why=$(ram_refusal "$start" "$end" "$top"); then die "'$arg' is $why"; fi
+    added+=("$start $end")
   done
   ram_ready
   merged=$({ ram_ranges; ram_firmware || true; printf '%s\n' "${added[@]}"; } | ram_merge "$RAM_JOIN")
@@ -546,7 +547,7 @@ ram_set() { # <address>...
   ram_write "$merged"
   # Out of use at once, not only from the next start: until then, whatever
   # lands on a bad page is corrupted.
-  ram_take_out "$merged" "" "the next start"
+  ram_take_out "$merged" "" "from the next start"
   apply
 }
 
@@ -556,7 +557,8 @@ ram_set() { # <address>...
 # Documentation/ABI/testing/sysfs-memory-page-offline). Left alone are those
 # this start keeps out of use already: by memmap=, or <also> (what its memory
 # test found). A page the kernel cannot move (one it holds itself) is out of
-# use only from <then>. Says how it went, when there was anything to do.
+# use only <then> ("from the next start"). Says how it went, when there was
+# anything to do.
 ram_take_out() { # <ranges> <also> <then>
   local file=$SYS/devices/system/memory/soft_offline_page left start end page fd why=''
   local pages=0 failed=0
@@ -565,7 +567,7 @@ ram_take_out() { # <ranges> <also> <then>
   # More than the patch ever keeps is no list of Nova's: not page by page.
   (($(ram_kib <<<"$left") <= RAM_MAX_BYTES / 1024)) || return 0
   if [[ ! -e $file ]] || ! { exec {fd}>"$file"; } 2>/dev/null; then
-    echo "This kernel cannot take memory out of use while it runs: the bad memory is out of use from $3."
+    echo "This kernel cannot take memory out of use while it runs: the bad memory is out of use $3."
     return 0
   fi
   while read -r start end; do
@@ -578,17 +580,15 @@ ram_take_out() { # <ranges> <also> <then>
     done
   done <<<"$left"
   exec {fd}>&-
-  case ${why##*: } in
-    *busy*) why="the kernel could not move what it holds" ;;
-    *Input/output*) why="the kernel holds it itself" ;;
-    *) why="the kernel said: ${why##*: }" ;;
-  esac
+  why=$(ram_unmovable "$why")
   if ((failed == 0)); then
     echo "Took the bad memory out of use now: $(ram_page_count "$pages") ($(size $((pages * 4))))."
   elif ((failed == pages)); then
-    echo "Could not take the bad memory out of use now ($why): it is out of use from $3."
+    echo "Could not take the bad memory out of use now ($why): it is out of use $3."
+  elif ((failed == 1)); then
+    echo "Took $((pages - failed)) of the $pages pages out of use now; the other one is out of use $3 ($why)."
   else
-    echo "Took $((pages - failed)) of its $pages pages out of use now; the rest are out of use from $3 ($why)."
+    echo "Took $((pages - failed)) of the $pages pages out of use now; the other $failed are out of use $3 ($why)."
   fi
 }
 
@@ -596,49 +596,76 @@ ram_page_count() { # <n>
   if (($1 == 1)); then echo "1 page"; else echo "$1 pages"; fi
 }
 
+# Whether the memory patch is on for this computer: made for it, or for any.
+ram_here() {
+  [[ ! -e $PORTABLE ]] && read_patch "$RAM" && { [[ $machine == any ]] || { id=$(machine_id) && [[ $machine == "$id" ]]; }; }
+}
+
 # The list in the computer's firmware, so that a reinstall finds it: what was
 # there and what the memory patch keeps, written only when that is more than
 # was there (a firmware's store takes few writes) and within the limits; the
 # kernel keeps room free in the store besides. Not by a portable Nova, whose
-# computer is anyone's, nor where the computer did not start Nova through EFI.
+# computer is anyone's, nor where the computer did not start Nova through EFI;
+# nor over a list in a newer form, a newer Nova's.
 ram_save() {
-  local had want file data start end
-  [[ -d $SYS/firmware/efi/efivars && ! -e $PORTABLE ]] || return 0
-  had=$(ram_firmware) || had=''
+  local had want file data error rc=0
+  [[ -d $(ram_efivars) ]] && ram_here || return 0
+  had=$(ram_firmware) || rc=$?
+  if ((rc == 2)); then
+    echo "This computer's firmware lists bad memory in a newer form than this Nova reads, so it is left as it is: nova update brings the newer Nova."
+    return 0
+  fi
   want=$({ echo "$had"; ram_ranges; } | ram_merge 0)
-  if [[ -z $want || $want == "$(ram_merge 0 <<<"$had")" ]] || ! ram_within "$want"; then return 0; fi
+  [[ -n $want && $want != "$(ram_merge 0 <<<"$had")" ]] || return 0
+  if ! ram_within "$want"; then
+    echo "The list is more than this computer's firmware keeps ($RAM_MAX_RANGES places, $(size $((RAM_MAX_BYTES / 1024))) in all), so a reinstall would lose it: nova patch export saves it."
+    return 0
+  fi
+  # One made by hand, with memory Nova does not keep out of use, stays out.
+  ram_listable "$want" || return 0
   file=$(ram_efi_file)
   data=$(mktemp)
   # Its attributes (kept without power, and read at boot and while running:
-  # 0x7), then the list, as memmap= options.
-  {
-    printf '\x07\x00\x00\x00'
-    while read -r start end; do printf "memmap=%dK\$0x%x\n" "$(((end - start) / 1024))" "$start"; done <<<"$want"
-  } >"$data"
+  # 0x7), then the list.
+  { printf '\x07\x00\x00\x00'; ram_firmware_value "$want"; } >"$data"
   # efivarfs marks a variable it does not know of immutable, against a stray
-  # rm: unmarked to be written, then marked again. It takes the value in a
-  # single write, which dd gives it.
+  # rm: unmarked to be written, then marked again, with neither Ctrl+C nor a
+  # shutdown between. It takes the value in a single write, which dd gives
+  # it, into the file as it is (efivarfs cannot truncate one).
+  trap '' INT TERM HUP
   [[ ! -e $file ]] || chattr -i -- "$file" 2>/dev/null || true
-  if dd if="$data" of="$file" bs="$(stat -c %s -- "$data")" count=1 status=none 2>/dev/null; then
+  if error=$(dd if="$data" of="$file" bs="$(stat -c %s -- "$data")" count=1 conv=notrunc status=none 2>&1); then
+    rm -f -- "$RAM_REFUSED"
     echo "The list is in this computer's firmware too, so a reinstall keeps it."
   else
-    echo "This computer's firmware did not take the list, so a reinstall would lose it: nova patch export saves it."
+    case ${error##*: } in
+      *"No space left"*) error="its store is full" ;;
+      *"Read-only"*) error="its variables are read-only on this system" ;;
+      *) error="it said: ${error##*: }" ;;
+    esac
+    printf '%s\n' "$error" >"$RAM_REFUSED"
+    echo "This computer's firmware did not take the list ($error), so a reinstall would lose it: nova patch export saves it."
   fi
-  chattr +i -- "$file" 2>/dev/null || true
+  [[ ! -e $file ]] || chattr +i -- "$file" 2>/dev/null || true
+  trap - INT TERM HUP
   rm -f -- "$data"
 }
 
-# The list in the firmware, gone with this computer's memory patch.
+# The list in the firmware, gone with the memory patch.
 ram_forget() {
   local file
   file=$(ram_efi_file)
+  rm -f -- "$RAM_REFUSED"
   [[ -e $file ]] || return 0
+  trap '' INT TERM HUP
   chattr -i -- "$file" 2>/dev/null || true
   if rm -f -- "$file" 2>/dev/null && [[ ! -e $file ]]; then
     echo "Removed the list of bad memory from this computer's firmware"
   else
+    chattr +i -- "$file" 2>/dev/null || true
     echo "Could not remove the list of bad memory from this computer's firmware: a reinstall brings the memory patch back"
   fi
+  trap - INT TERM HUP
 }
 
 # At every start: the bad memory this start's boot entry does not keep out of
@@ -648,21 +675,21 @@ ram_forget() {
 ram_offline() {
   local known patch='' id
   known=$(ram_firmware) || known=''
-  if [[ ! -e $PORTABLE ]] && id=$(machine_id) && read_patch "$RAM" && [[ $machine == "$id" ]]; then
-    patch=$(ram_ranges)
-  fi
+  if ram_here; then patch=$(ram_ranges); fi
   known=$(printf '%s\n%s\n' "$known" "$patch" | ram_merge 0)
   [[ -n $known && -n $(ram_subtract "$known" "$(ram_kept)") ]] || return 0
   echo "This start's boot entry does not keep all of this computer's bad memory out of use: a snapshot's, or one made before the list had it."
-  ram_take_out "$known" "" "a start from the boot menu's first entry"
+  ram_take_out "$known" "" "once the computer starts from the boot menu's first entry"
 }
 
 # For the installer, in the new system it makes: the memory patch, from the
 # list an earlier Nova left in this computer's firmware. The installer builds
 # the boot entries next, with it in them, so none are built here.
 ram_restore() {
-  local firmware merged
-  firmware=$(ram_firmware) || die "the list of bad memory in this computer's firmware is damaged, so none is carried over"
+  local firmware merged rc=0
+  firmware=$(ram_firmware) || rc=$?
+  ((rc != 2)) || die "the list of bad memory in this computer's firmware is in a newer form than this Nova reads, so none is carried over"
+  ((rc == 0)) || die "the list of bad memory in this computer's firmware is damaged, so none is carried over"
   [[ -n $firmware ]] || return 0
   ram_ready
   merged=$({ ram_ranges; echo "$firmware"; } | ram_merge "$RAM_JOIN")

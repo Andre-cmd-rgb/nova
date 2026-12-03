@@ -15,7 +15,7 @@ A fix every computer of a model needs belongs in that model's [hardware profile]
 | `nova patch` | list the patches, and whether each is on |
 | `nova patch show <name>` | its notes and every file it holds |
 | `nova patch add <folder\|zip>...` | add patches (one of the same name is replaced) |
-| `nova patch remove <name>...` | remove patches, and what they put in `/etc` (and the firmware's list of bad memory, for `ram`) |
+| `nova patch remove <name>...` | remove patches, and what they put in `/etc` (and the firmware's list of bad memory, for `ram`, with no patch left too) |
 | `nova patch export [<zip>]` | save them all (`~/nova-patches-<hostname>.zip` by default) |
 | `nova patch apply` | apply them again, after editing one under `/etc/nova/patches` |
 | `nova patch ram test` | test the memory at the next start and keep its bad spots out of use |
@@ -41,15 +41,31 @@ nova patch              # after the restart: what the test found
 
 The test writes four patterns to the memory the kernel is not using and reads them back; a service then writes one `memmap=` option per bad page, and from the next start the kernel never uses those pages. A test again later adds what it finds. More than 16 places or 64 MiB is too widespread for this to help, and the patch adds nothing. Spots another test found (memtest86+, on the Nova stick's boot menu) can be added by hand: `nova patch ram 0x1d4e1a000-0x1d4e1bfff`.
 
-**Out of use at once.** A spot added by hand, or found by the test, is also taken out of use straight away, not only from the next start: the kernel moves what the page holds elsewhere and sets the page aside until the computer restarts (its `soft_offline_page`). A page the kernel holds itself cannot be moved; `nova patch ram` says so, and that page is out of use from the next start.
+**Out of use at once.** A spot added by hand, or found by the test, is also taken out of use straight away, not only from the next start: the kernel moves what the page holds elsewhere and sets the page aside until the computer restarts (its `soft_offline_page`). A page the kernel holds itself cannot be moved; `nova patch ram` says how many it took and why the others stayed ("Took 2 of the 3 pages out of use now; the other one is out of use from the next start (the kernel holds it itself)"), and those are out of use from the next start.
 
-**A reinstall keeps it.** The list is also kept in the computer's firmware, in an EFI variable of Nova's own (`NovaBadMemory-0757137a-3a33-42ca-a5e5-37c9e5a351b3`, a few lines of text), which wiping or replacing the disk does not touch. The installer reads it, puts the memory patch into the new system before it builds the boot entries, and says so: "This computer has 1 bad memory spot; Nova keeps it out of use". The variable is written only when the list grows, since a firmware's store takes few writes; `nova patch remove ram` takes it out as well. A portable Nova never writes it, but does keep the memory it lists out of use on the computer it starts.
+**A reinstall keeps it.** The list is also kept in the computer's firmware, in an EFI variable of Nova's own (`NovaBadMemory-0757137a-3a33-42ca-a5e5-37c9e5a351b3`), which wiping or replacing the disk does not touch. The installer reads it, puts the memory patch into the new system before it builds the boot entries, and says so: "This computer has 1 bad memory spot; Nova keeps it out of use". The variable is written only when the list grows, since a firmware's store takes few writes. A portable Nova never writes it, but does keep the memory it lists out of use on the computer it starts.
 
-**Every start.** A boot entry without the list, such as a snapshot's from before the memory patch had it, still gets the bad memory set aside, early in the start: `nova-patch-ram-offline.service` takes the list from the firmware and the patch, and does nothing when the boot entry has it all.
+The variable holds a few lines of text: one that names its form, then a `memmap=` option a spot.
 
-**`nova doctor`** warns when memory on the list is in use, when the firmware's list and the patch's differ, and when this start's kernel log has the signs of bad memory nobody has listed: errors the memory reported (EDAC, on memory with ECC), machine checks, and several different programs crashing.
+```
+nova-bad-memory 1
+memmap=4K$0x65c5f4000
+```
 
-It cannot cover the ~100 MB the kernel itself occupies during the test (a second test covers more), and any `memmap=` turns off the random placement of the kernel in physical memory, a small loss of hardening.
+A Nova reads only the forms it knows. A list in a newer form is a newer Nova's: an older one leaves it as it is (`nova patch ram` and `nova doctor` say so, and the installer carries nothing over), and never calls it damaged or writes over it. A list with no form line is form 1, as the first Nova to keep the list wrote it. Any system can write the variable, so every reader, the installer's too, holds the list to the rules `nova patch ram` holds an address to: whole pages, none in the first 1 MiB or between 16 and 128 MiB (below), none past the end of the computer's memory, 16 places and 64 MiB at most. A list that breaks one is called damaged, and nothing on it is set aside.
+
+`nova patch remove ram` takes the list out of the firmware too, when the patch is this computer's, damaged, or already gone; another computer's patch leaves this one's list alone. To clear it without Nova, from the Nova stick or any Linux started through EFI:
+
+```sh
+sudo chattr -i /sys/firmware/efi/efivars/NovaBadMemory-0757137a-3a33-42ca-a5e5-37c9e5a351b3
+sudo rm /sys/firmware/efi/efivars/NovaBadMemory-0757137a-3a33-42ca-a5e5-37c9e5a351b3
+```
+
+**Every start.** A boot entry without the list, such as a snapshot's from before the memory patch had it, still gets the bad memory set aside, early in the start, by `nova-patch-ram-offline.service`: it takes the list from the firmware and the patch, and does nothing when the boot entry has it all. The service is in the snapshot, so only a snapshot made since Nova had it gets this; an older one's start uses that memory.
+
+**`nova doctor`** warns when memory on the list is in use, and when the firmware's list and the patch's differ; when the firmware cannot take the list (its store full, its variables read-only, more than it holds), it says why rather than ask for `nova patch ram` again. It also warns when this start's kernel log has signs of bad memory, listed or not: errors the memory reported (EDAC, on memory with ECC), machine checks, and three or more programs crashing within a day. A crash counts only in code no crash before it was in: a program crashing again in the same place, or its threads (rustc's are named `opt cgu.0` and the like), or another in the same library, is a bug of that code, not of the memory.
+
+The test cannot cover the ~100 MB the kernel itself occupies during it (a second test covers more). Nor can the patch keep memory between 16 and 128 MiB out of use: the kernel unpacks itself there at each start, unless KASLR (the random placement of the kernel in physical memory) puts it elsewhere, and `memmap=` cannot stop it. So `nova patch ram` refuses an address there, and what the test finds there is said and left out. KASLR steers clear of up to four `memmap=` ranges; past four it is off, a small loss of hardening.
 
 ## Making a patch
 

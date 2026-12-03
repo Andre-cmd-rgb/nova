@@ -20,6 +20,11 @@ Type=oneshot
 ExecStart=/usr/lib/nova/nova-patch-apply ram-offline
 # 64 MiB at most, a page at a time: seconds.
 TimeoutStartSec=2min
+# It reads the list and writes to the kernel's soft_offline_page, in /sys
+# (so not ProtectKernelTunables): nothing of the network, or of any home.
+ProtectHome=yes
+PrivateNetwork=yes
+NoNewPrivileges=yes
 
 [Install]
 WantedBy=sysinit.target

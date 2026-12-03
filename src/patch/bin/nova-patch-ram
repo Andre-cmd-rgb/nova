@@ -10,10 +10,15 @@
 #   the memory patch    memmap= options in its boot command line file, which
 #                       the kernel is given at each start, and from then on
 #                       never uses those pages
-#   the firmware        the same options, a line each, in a variable of the
-#                       computer's own (its NVRAM), which a new disk or a
-#                       reinstall leaves alone: the installer reads it to put
-#                       the memory patch into the new system
+#   the firmware        the same options, a line each under a line that
+#                       names the form ("nova-bad-memory 1"), in a variable
+#                       of the computer's own (its NVRAM), which a new disk or
+#                       a reinstall leaves alone: the installer reads it to
+#                       put the memory patch into the new system
+#
+# Anything can write that variable (any system's root, on any disk), so what
+# is read back is held to the rules nova patch ram holds an address to
+# (ram_refusal, ram_listable), the installer's reading too.
 
 # The variable in the firmware: its name, then Nova's own vendor GUID. The
 # installer (installer/install-ram.bash) and nova-patch-ram-offline.service
@@ -27,7 +32,29 @@ RAM_EFI_VAR=NovaBadMemory-0757137a-3a33-42ca-a5e5-37c9e5a351b3
 RAM_MAX_RANGES=16
 RAM_MAX_BYTES=$((64 << 20))
 
-ram_efi_file() { printf '%s/firmware/efi/efivars/%s' "$SYS" "$RAM_EFI_VAR"; }
+# The form of the list in the firmware, its first line. A list in a newer
+# form is a newer Nova's: no older one reads it, or writes over it. One with
+# no such line is this form too: the first Nova to keep the list wrote none.
+RAM_FORM=1
+
+# Where the kernel unpacks itself at each start: from 16 MiB
+# (LOAD_PHYSICAL_ADDR), the length of its init_size (68 MiB for linux-nova
+# 7.3, linux-lts 6.18), with room to grow. With physical KASLR it goes
+# elsewhere, and out of the way of up to 4 memmap= ranges; with more, or
+# nokaslr, it goes there whatever memmap= says, so Nova sets none aside there.
+RAM_KERNEL_FROM=$((16 << 20))
+RAM_KERNEL_TO=$((128 << 20))
+
+# Why the firmware did not take the list the last time it was written, in
+# /var/lib/nova (nova-patch-apply's ram_save), for nova doctor.
+# shellcheck disable=SC2034
+RAM_REFUSED_FILE=patch-ram-firmware
+
+# The firmware's variables (efivarfs): $SYS's, unless what sources this names
+# others after it does (the installer: the live system's).
+RAM_EFIVARS=''
+ram_efivars() { printf '%s' "${RAM_EFIVARS:-$SYS/firmware/efi/efivars}"; }
+ram_efi_file() { printf '%s/%s' "$(ram_efivars)" "$RAM_EFI_VAR"; }
 
 # The ranges of the memmap=<size>$<address> options in what is read, as the
 # kernel reads them: a size in bytes, or in K, M or G, at an address in hex
@@ -109,23 +136,98 @@ ram_addresses() { # <ranges>
   echo "${words[*]}"
 }
 
-# The list in the firmware, or nothing where there is none. Fails, printing
-# nothing, on one Nova would not have written: anything but memmap= options a
-# line, or more than the limits. Any system's root can write a variable.
+# Where this computer's memory ends, from the kernel's map of it ($PROC/iomem);
+# nothing where the map cannot be read, as by anyone but root, who sees 0s.
+ram_top() {
+  local line end top=0
+  [[ -r $PROC/iomem ]] || return 0
+  while IFS= read -r line; do
+    [[ $line =~ ^[[:space:]]*[0-9a-f]+-([0-9a-f]+)\ :\ System\ RAM$ ]] || continue
+    end=$((16#${BASH_REMATCH[1]} + 1))
+    ((end <= top)) || top=$end
+  done <"$PROC/iomem"
+  ((top <= 1 << 20)) || echo "$top"
+}
+
+# Why <start> <end> is memory Nova does not keep out of use, said after "it
+# is": nothing, and a failure, when it keeps it. <top> is ram_top's, or empty.
+ram_refusal() { # <start> <end> <top>
+  if (($1 < 1 << 20)); then
+    # A reservation of nothing: the kernel keeps the first 1 MiB to itself.
+    # memmap=...$0 is a limit on memory instead, which turns physical KASLR off.
+    echo "in the first 1 MiB, which the kernel never uses"
+  elif (($1 < RAM_KERNEL_TO && $2 > RAM_KERNEL_FROM)); then
+    echo "between 16 and 128 MiB, where the kernel unpacks itself at each start, which memmap= cannot keep it from"
+  elif [[ -n $3 ]] && (($2 > $3)); then
+    echo "past the end of this computer's memory, $(printf '0x%x' "$3")"
+  else
+    return 1
+  fi
+}
+
+# Whether "start end" lines are within the limits.
+ram_within() { # <ranges>
+  (($(grep -c . <<<"$1" || true) <= RAM_MAX_RANGES && $(ram_kib <<<"$1") <= RAM_MAX_BYTES / 1024))
+}
+
+# Whether "start end" lines are a list Nova keeps: whole pages, none that
+# ram_refusal refuses, within the limits.
+ram_listable() { # <ranges>
+  local start end top
+  top=$(ram_top)
+  while read -r start end; do
+    [[ -n $start ]] || continue
+    ((start % 4096 == 0 && end % 4096 == 0 && end > start)) || return 1
+    ! ram_refusal "$start" "$end" "$top" >/dev/null || return 1
+  done <<<"$1"
+  ram_within "$1"
+}
+
+# The list in the firmware, as "start end" lines; nothing where there is none.
+# Fails, printing nothing: 1 for a list Nova would not have written (anything
+# but memmap=<KiB>K$0x<address> lines under the form's, or what ram_listable
+# refuses), 2 for one in a newer form. Any user can read it (the kernel slows
+# a reader who is not root to one read every 50 ms past 100 a second), and a
+# read that fails is taken for none.
 ram_firmware() {
-  local file text line ranges
+  local file text line first=true ranges=''
   file=$(ram_efi_file)
   [[ -e $file ]] || return 0
-  # Four bytes of attributes, then the value. Read as any user, a few times a
-  # second at most (efivarfs's limit), which a read that fails here is.
-  text=$(tail -c +5 -- "$file" 2>/dev/null | tr -d '\0') || return 0
+  # Four bytes of attributes, then the value: a few hundred bytes, at most.
+  text=$(head -c 4096 -- "$file" 2>/dev/null | tail -c +5 | tr -d '\0') || return 0
   while IFS= read -r line; do
-    [[ -z $line || $line =~ ^memmap=[1-9][0-9]{0,8}K\$0x[0-9a-f]{1,12}$ ]] || return 1
+    if $first; then
+      first=false
+      if [[ $line =~ ^nova-bad-memory\ ([1-9][0-9]{0,3})$ ]]; then
+        ((BASH_REMATCH[1] == RAM_FORM)) || return 2
+        continue
+      fi
+    fi
+    [[ -n $line ]] || continue
+    [[ $line =~ ^memmap=([1-9][0-9]{0,8})K\$0x([0-9a-f]{1,12})$ ]] || return 1
+    ranges+="$((16#${BASH_REMATCH[2]})) $((16#${BASH_REMATCH[2]} + (BASH_REMATCH[1] << 10)))"$'\n'
   done <<<"$text"
-  ranges=$(ram_memmap <<<"$text")
-  [[ -n $ranges ]] || return 0
-  (($(grep -c . <<<"$ranges") <= RAM_MAX_RANGES && $(ram_kib <<<"$ranges") <= RAM_MAX_BYTES / 1024)) || return 1
-  echo "$ranges"
+  ram_listable "$ranges" || return 1
+  printf '%s' "$ranges"
+}
+
+# The firmware's value for "start end" lines: the form's line, then a
+# memmap= option a line.
+ram_firmware_value() { # <ranges>
+  local start end
+  echo "nova-bad-memory $RAM_FORM"
+  while read -r start end; do
+    [[ -z $start ]] || printf 'memmap=%dK$0x%x\n' "$(((end - start) / 1024))" "$start"
+  done <<<"$1"
+}
+
+# What the kernel said, when it would not take a page out of use, in words.
+ram_unmovable() { # <the kernel's error>
+  case $1 in
+    *busy*) echo "the kernel could not move what it holds" ;;
+    *Input/output*) echo "the kernel holds it itself" ;;
+    *) echo "the kernel said: ${1##*: }" ;;
+  esac
 }
 
 # What this start's kernel keeps out of use from its beginning: the memmap=

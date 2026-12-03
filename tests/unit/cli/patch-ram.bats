@@ -3,9 +3,10 @@
 # The memory patch's list of bad memory beyond the boot entries: taken out of
 # use at once (the kernel's soft_offline_page, a file here that keeps what is
 # written to it), kept in the firmware (a fake efivarfs) so that a reinstall
-# finds it, and taken out of use at a start whose boot entry lacks it. Against
-# a scratch /etc and /var/lib, with pkexec, limine-update, chattr, systemctl
-# and udevadm stubbed; tests/unit/cli/patch.bats has the patch itself.
+# finds it, its form named and its addresses held to nova patch ram's rules,
+# and taken out of use at a start whose boot entry lacks it. Against a
+# scratch /etc and /var/lib, with pkexec, limine-update, chattr, systemctl,
+# udevadm and dd stubbed; tests/unit/cli/patch.bats has the patch itself.
 
 load ../test_helper
 
@@ -30,6 +31,9 @@ setup() {
   stub chattr
   stub systemctl
   stub udevadm
+  # efivarfs takes a write as the variable's whole new value, where a plain
+  # file keeps what was past its end: written whole here, as there.
+  stub dd "args=(); for a; do [[ \$a == conv=notrunc ]] || args+=(\"\$a\"); done; exec $(command -v dd) \"\${args[@]}\""
   export PATH="$SCRATCH/bin:$PATH"
 }
 
@@ -47,11 +51,19 @@ ram_conf() { grep -v '^#' "$NOVA_ROOT/etc/limine-entry-tool.d/85-nova-patch-ram.
 ram_description() { sed -n 's/^description=//p' "$NOVA_ROOT/etc/nova/patches/ram/patch"; }
 
 # The firmware's variable as efivarfs shows it: four bytes of attributes, then
-# the value. firmware_list sets it; firmware_value reads the value back.
+# the value. firmware_list sets it, in the form Nova writes (its line first);
+# firmware_value reads back the list under that line, which it checks.
 firmware_list() { # line...
+  { printf '\x07\x00\x00\x00'; printf '%s\n' "nova-bad-memory 1" "$@"; } >"$VAR"
+}
+# A list as the first Nova to keep one wrote it: no line for its form.
+firmware_list_unformed() { # line...
   { printf '\x07\x00\x00\x00'; printf '%s\n' "$@"; } >"$VAR"
 }
-firmware_value() { tail -c +5 "$VAR"; }
+firmware_value() {
+  [ "$(tail -c +5 "$VAR" | sed -n 1p)" = "nova-bad-memory 1" ] || { echo "no form line"; return 0; }
+  tail -c +5 "$VAR" | sed 1d
+}
 firmware_attributes() { od -An -tx1 -N4 "$VAR" | tr -d ' \n'; }
 
 # What was written to soft_offline_page, a line a page.
@@ -66,8 +78,39 @@ offlined() { cat "$OFFLINE"; }
   [ "$(firmware_attributes)" = 07000000 ]
   [ "$(firmware_value)" = 'memmap=4K$0x65c5f4000' ]
   [[ $output == *"The list is in this computer's firmware too, so a reinstall keeps it."* ]]
+  # In one write, into the variable as it is (efivarfs truncates none).
+  grep -q "^dd if=.* of=$VAR bs=[0-9]* count=1 conv=notrunc" "$CALLS"
   grep -qx "chattr +i -- $VAR" "$CALLS"
   grep -qx limine-update "$CALLS"
+}
+
+@test "an address at the start of its page is that page, and no more; 0X counts as 0x" {
+  run nova_patch ram 0x65c5f4000
+  [ "$status" -eq 0 ]
+  [ "$(ram_conf)" = 'KERNEL_CMDLINE[default]+=" memmap=4K$0x65c5f4000"' ]
+  [ "$(offlined)" = 0x65c5f4000 ]
+  [[ $output == *"Took the bad memory out of use now: 1 page (4 KiB)."* ]]
+  run nova_patch ram 0X1D4E1A000-0X1D4E1AFFF
+  [ "$status" -eq 0 ]
+  grep -q 'memmap=4K$0x1d4e1a000' "$NOVA_ROOT/etc/limine-entry-tool.d/85-nova-patch-ram.conf"
+}
+
+@test "pages the kernel will not move are counted, and said in words" {
+  # Every write to soft_offline_page past 4 KiB fails: 341 lines of 12 bytes
+  # go in, the rest do not (here as a file too large: the kernel says busy,
+  # or an I/O error, for a page it cannot move).
+  partly() { bash -c 'trap "" XFSZ; ulimit -f 4; exec "$@"' _ "$REPO_ROOT/src/patch/bin/nova-patch" "$@"; }
+  run partly ram 0x100000000-0x100155fff
+  [ "$status" -eq 0 ]
+  [[ $output == *"Took 341 of the 342 pages out of use now; the other one is out of use from the next start (the kernel said: File too large)."* ]]
+  nova_patch remove ram
+  run partly ram 0x100000000-0x100158fff
+  [[ $output == *"Took 341 of the 345 pages out of use now; the other 4 are out of use from the next start (the kernel said: File too large)."* ]]
+
+  # The kernel's own two.
+  source "$REPO_ROOT/src/patch/bin/nova-patch-ram"
+  [ "$(ram_unmovable 'nova-patch-apply: line 9: printf: write error: Device or resource busy')" = "the kernel could not move what it holds" ]
+  [ "$(ram_unmovable 'nova-patch-apply: line 9: printf: write error: Input/output error')" = "the kernel holds it itself" ]
 }
 
 @test "the firmware is written only when its list grows" {
@@ -85,6 +128,34 @@ offlined() { cat "$OFFLINE"; }
   [ "$(firmware_value)" = $'memmap=4K$0x1d4e1a000\nmemmap=4K$0x65c5f4000' ]
   [ "$(sed -n 1p "$CALLS")" = "chattr -i -- $VAR" ]
   grep -qx "chattr +i -- $VAR" "$CALLS"
+}
+
+@test "a firmware that does not take the list is said, with why, for nova doctor too" {
+  # A store that is full, as /dev/full is (and reads as zeros: no list).
+  ln -s /dev/full "$VAR"
+  run nova_patch ram 0x65c5f4e18
+  [ "$status" -eq 0 ]
+  [[ $output == *"This computer's firmware did not take the list (its store is full), so a reinstall would lose it: nova patch export saves it."* ]]
+  [ "$(cat "$NOVA_ROOT/var/lib/nova/patch-ram-firmware")" = "its store is full" ]
+  # Taken at last: the reason goes.
+  rm "$VAR"
+  run nova_patch ram 0x1d4e1a008
+  [[ $output == *"The list is in this computer's firmware too"* ]]
+  [ ! -e "$NOVA_ROOT/var/lib/nova/patch-ram-firmware" ]
+}
+
+@test "more than the firmware's list holds is said, and not written" {
+  local i
+  firmware_list 'memmap=4K$0x65c5f4000'
+  nova_patch ram 0x1d4e1a008
+  # A patch that came from elsewhere with more of its own (an export, by hand).
+  for ((i = 0; i < 16; i++)); do
+    printf 'KERNEL_CMDLINE[default]+=" memmap=4K$0x%x"\n' $((0x200000000 + i * 0x400000))
+  done >>"$NOVA_ROOT/etc/nova/patches/ram/etc/limine-entry-tool.d/85-nova-patch-ram.conf"
+  run apply apply
+  [ "$status" -eq 0 ]
+  [[ $output == *"The list is more than this computer's firmware keeps (16 places, 64 MiB in all), so a reinstall would lose it: nova patch export saves it."* ]]
+  [ "$(firmware_value)" = $'memmap=4K$0x1d4e1a000\nmemmap=4K$0x65c5f4000' ]
 }
 
 @test "pages this start's boot entry keeps out of use already are left alone" {
@@ -113,7 +184,8 @@ offlined() { cat "$OFFLINE"; }
 }
 
 @test "the list in the firmware joins the patch's, so a system that lost the patch gets it all back" {
-  firmware_list 'memmap=4K$0x65c5f4000'
+  # As the first Nova to keep it wrote it: read all the same.
+  firmware_list_unformed 'memmap=4K$0x65c5f4000'
   run nova_patch ram 0x1d4e1a008
   [ "$status" -eq 0 ]
   [ "$(ram_conf)" = "$(printf '%s\n' 'KERNEL_CMDLINE[default]+=" memmap=4K$0x1d4e1a000"' 'KERNEL_CMDLINE[default]+=" memmap=4K$0x65c5f4000"')" ]
@@ -136,6 +208,46 @@ offlined() { cat "$OFFLINE"; }
   [ "$(offlined)" = 0x1d4e1a000 ]
 }
 
+@test "a list in the firmware is held to the rules nova patch ram holds an address to" {
+  printf '%s\n' '00001000-0009ffff : System RAM' '00100000-6fffffff : System RAM' \
+    '100000000-87fffffff : System RAM' >"$NOVA_PROC/iomem"
+  # Each a list no Nova writes: at 0 (on x86 a limit on memory, which turns
+  # physical KASLR off), over where the kernel unpacks itself, past the end
+  # of the memory, a part of a page.
+  for bad in 'memmap=4K$0x0' 'memmap=65536K$0x1000000' 'memmap=4K$0x880000000' 'memmap=2K$0x65c5f4000' 'memmap=4K$0x65c5f4800'; do
+    : >"$OFFLINE"
+    firmware_list "$bad"
+    run apply ram-offline
+    [ "$status" -eq 0 ]
+    [ ! -s "$OFFLINE" ] || { echo "$bad was taken out of use"; false; }
+    run apply ram-restore
+    [ "$status" -eq 1 ]
+    [[ $output == *"the list of bad memory in this computer's firmware is damaged"* ]]
+  done
+  # nova patch ram refuses the same.
+  run nova_patch ram 0x1000000
+  [ "$status" -eq 1 ]
+  [[ $output == *"'0x1000000' is between 16 and 128 MiB, where the kernel unpacks itself at each start"* ]]
+  run nova_patch ram 0x7ffffff
+  [ "$status" -eq 1 ]
+  run nova_patch ram 0x8000000
+  [ "$status" -eq 0 ]
+}
+
+@test "a list in a newer form is a newer Nova's: read by none older, and left as it is" {
+  { printf '\x07\x00\x00\x00'; printf '%s\n' 'nova-bad-memory 2' 'bad 0x65c5f4000 4K'; } >"$VAR"
+  cp "$VAR" "$SCRATCH/newer"
+  run nova_patch ram 0x1d4e1a008
+  [ "$status" -eq 0 ]
+  [[ $output == *"This computer's firmware lists bad memory in a newer form than this Nova reads, so it is left as it is: nova update brings the newer Nova."* ]]
+  cmp "$VAR" "$SCRATCH/newer"
+  [ "$(ram_conf)" = 'KERNEL_CMDLINE[default]+=" memmap=4K$0x1d4e1a000"' ]
+  run apply ram-restore
+  [ "$status" -eq 1 ]
+  [[ $output == *"in a newer form than this Nova reads, so none is carried over"* ]]
+  cmp "$VAR" "$SCRATCH/newer"
+}
+
 @test "the memory test's finish takes out of use what the test did not set aside itself" {
   echo 'root=PARTUUID=x rw quiet memmap=4K$0x1d4e1a000' >"$NOVA_PROC/cmdline"
   nova_patch ram 0x1d4e1a008
@@ -153,6 +265,19 @@ offlined() { cat "$OFFLINE"; }
   [ "$(firmware_value)" = 'memmap=12K$0x1d4e1a000' ]
 }
 
+@test "what the memory test finds where the kernel unpacks itself is said, and not kept" {
+  nova_patch ram test
+  echo 'root=PARTUUID=x rw quiet memtest=4' >"$NOVA_PROC/cmdline"
+  printf 'MemTotal:       32555792 kB\nEarlyMemtestBad:       1 kB\n' >"$NOVA_PROC/meminfo"
+  printf '%s\n' 'early_memtest: # of tests: 4' \
+    '  0000000000000000 bad mem addr 0x0000000002345608 - 0x0000000002345610 reserved' \
+    '  0000000000000000 bad mem addr 0x00000001d4e1c008 - 0x00000001d4e1c010 reserved' >"$SCRATCH/kernel.log"
+  NOVA_KERNEL_LOG=$SCRATCH/kernel.log run apply ram-finish
+  [ "$status" -eq 0 ]
+  [ "$(ram_conf)" = 'KERNEL_CMDLINE[default]+=" memmap=4K$0x1d4e1c000"' ]
+  [ "$(ram_description)" = "Keeps 1 bad spot in memory (4 KiB) out of use; the memory test of $(date +%F) found 2, 1 of them between 16 and 128 MiB, where the kernel unpacks itself, which no memmap= keeps it from" ]
+}
+
 @test "nova patch remove ram takes the list out of the firmware too; another computer's patch leaves it" {
   nova_patch ram 0x65c5f4e18
   run nova_patch remove ram
@@ -166,6 +291,40 @@ offlined() { cat "$OFFLINE"; }
   run nova_patch remove ram
   [ "$status" -eq 0 ]
   [ -e "$VAR" ]
+}
+
+@test "nova patch remove ram takes the list out with no patch left, or a damaged one" {
+  # A system that lost the patch: the list alone.
+  firmware_list 'memmap=4K$0x65c5f4000'
+  run nova_patch remove ram
+  [ "$status" -eq 0 ]
+  [ ! -e "$VAR" ]
+  [[ $output == *"Removed the list of bad memory from this computer's firmware"* ]]
+  [[ $output != *"Removed ram"* ]]
+  # Neither: there is nothing to remove.
+  run nova_patch remove ram
+  [ "$status" -eq 1 ]
+  [[ $output == *"there is no patch named ram"* ]]
+
+  # A damaged patch: both go.
+  nova_patch ram 0x65c5f4e18
+  echo 'description=' >"$NOVA_ROOT/etc/nova/patches/ram/patch"
+  run nova_patch remove ram
+  [ "$status" -eq 0 ]
+  [[ $output == *"Removed ram"* ]]
+  [ ! -e "$VAR" ]
+}
+
+@test "a list the firmware will not let go of keeps its mark against a stray rm" {
+  (($(id -u))) || skip "root removes it whatever the folder's mode"
+  firmware_list 'memmap=4K$0x65c5f4000'
+  chmod a-w "$NOVA_SYS/firmware/efi/efivars"
+  run apply remove ram
+  chmod u+w "$NOVA_SYS/firmware/efi/efivars"
+  [ "$status" -eq 0 ]
+  [[ $output == *"Could not remove the list of bad memory from this computer's firmware: a reinstall brings the memory patch back"* ]]
+  [ -e "$VAR" ]
+  [ "$(grep chattr "$CALLS")" = "chattr -i -- $VAR"$'\n'"chattr +i -- $VAR" ]
 }
 
 @test "a portable Nova writes nothing into the firmware of the computer it starts" {
@@ -235,10 +394,10 @@ offlined() { cat "$OFFLINE"; }
 }
 
 # The variable's name is in places that cannot share it: they have to agree,
-# or the installer or the start's unit would look for another.
+# or the start's unit would look for another.
 @test "the firmware variable has one name everywhere" {
   local name=NovaBadMemory-$GUID place
-  for place in src/patch/bin/nova-patch-ram installer/install-ram.bash \
+  for place in src/patch/bin/nova-patch-ram \
     src/patch/systemd/nova-patch-ram-offline.service docs/patches.md; do
     grep -q "$name" "$REPO_ROOT/$place" || { echo "$place does not name $name"; false; }
   done
