@@ -52,6 +52,8 @@ Item {
     if (o.item.allDay) return 60
     return Math.max(15, Math.round((o.end - o.start) / Model.MINUTE))
   }
+  // The drop's minutes shown, cut at the day's end.
+  readonly property int dropShown: Math.min(1440 - dropMinutes, dropLength)
 
   function minutesAt(y) {
     return Math.max(0, Math.min(1440, y * 60 / hourHeight))
@@ -352,7 +354,7 @@ Item {
             x: Style.space(1)
             width: parent.width - Style.space(4)
             y: view.dropMinutes * view.hourHeight / 60
-            height: Math.max(Style.space(3), Math.min(1440 - view.dropMinutes, view.dropLength) * view.hourHeight / 60)
+            height: Math.max(Style.space(3), view.dropShown * view.hourHeight / 60)
             radius: Style.smallRadius
             color: "transparent"
             border.width: Style.space(2)

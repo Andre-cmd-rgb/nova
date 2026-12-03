@@ -29,10 +29,10 @@ found() {
   # The shake's three quick steps (Ui/Shake.qml), the dictation's wave, five
   # click targets that keep today's size however small the type (a switch, a
   # switch's row, a slider's knob and height, a bar button), the clock's, the
-  # weather's and the tray's widths, and the seam of the background's wipe.
-  # One taken away lowers this too.
+  # weather's and the tray's widths, the seam of the background's wipe, and
+  # the welcome's keycap, round as a key is. One taken away lowers this too.
   run bash -c "cd '$shell' && grep -rn --include='*.qml' 'style-values:' . | wc -l"
-  [ "$output" -le 13 ]
+  [ "$output" -le 14 ]
   run bash -c "cd '$shell' && grep -rnE --include='*.qml' '//[[:space:]]*style-values:[[:space:]]*$' ."
   [ "$output" = "" ]
 }
@@ -58,7 +58,7 @@ EOF
   cat >"$SCRATCH/shell/plugins/dictation/Dictation.qml" <<'EOF'
 Item {
   onShownChanged: Bottom.claim("dictation", 0)
-  Pill { rowWidth: 10 }
+  Pill { rowWidth: row.implicitWidth }
 }
 EOF
   # The Pill itself may use the pill's own values.
@@ -157,5 +157,152 @@ plugins/a/View.qml:47: motion
 plugins/osd/Osd.qml:6: pill
 plugins/osd/Osd.qml:7: frame
 plugins/osd/Osd.qml:2: pill
+EOF
+}
+
+@test "the check reads a property at a time, in its place, and finds a number kept, picked or written first" {
+  # Cases a review planted. V.qml, found: 3 and 4 (letter spacings of their
+  # own), 9 and 10 (corners kept at least or at most a number, first or
+  # second), 13 (a corner picked), 14 (a corner property), 16 to 19 (a
+  # number taken or added, after or before), 20 and 21 (a least and a most
+  # of their own, second), 22 and 23 (a number picked beside a scaled one),
+  # 26 to 28 (a panel's width of its own, as a number, spaceReal or
+  # rounded), 29 and 30 (lengths outside the usual names), 31 and 32 (a
+  # time picked, a duration declared), 38 (a margin), 49 (a font size
+  # picked), 51 (a least of 12 px), 52 (a panel's width wider than the
+  # class's), 53 (a number taken). Not: 5 and 6 (scaled, spaceReal too), 7
+  # and 8 (a letter spacing that multiplies), 11 and 12 (corners of Style's
+  # alone), 15 (Style's), 24 (a factor picked), 25 (a number that
+  # multiplies, which might be a count: 24 * hourHeight), 33 (a pause), 34
+  # to 36 (a timer, an opacity, a z), 37 (an image's sourceSize), 39 (a
+  # line height), 42 and 43 (a JavaScript object's keys), 47 (in a /* */
+  # comment), 50 (one pixel taken), 54 (a scaled least).
+  # W.qml, found: 8 (a least of its own after a scaled one), 9 (a corner
+  # round in a square theme), 10 (two pixels taken). Not: 3 to 6 (the line
+  # read past a ; or a }), 7 (sourceSize), 12 and 15 (JavaScript objects'
+  # keys), 17 (a Style time that multiplies), 18 (a count times a length),
+  # 19 (a bar button's margin, which it scales), 20 (a time from a speed,
+  # kept at least a floor), 21 (a number of a call inside Math.min), 22 (a
+  # font size kept at least a pixel), 23 (Style's corner).
+  setup_scratch
+  mkdir -p "$SCRATCH/shell/plugins/x"
+  cat >"$SCRATCH/shell/plugins/x/V.qml" <<'EOF'
+Item {
+  Text {
+    font.letterSpacing: 1
+    font.letterSpacing: -0.5
+    font.letterSpacing: Style.space(1)
+    font.letterSpacing: Style.spaceReal(0.5)
+    font.letterSpacing: font.pixelSize * 0.04
+    font.letterSpacing: Style.font.capsSpacing * 2
+    radius: Math.min(8, Style.cornerRadius)
+    radius: Math.max(Style.cornerRadius, 4)
+    radius: Math.min(Style.cornerRadius, height / 2)
+    radius: Style.cornerRadius > 0 ? width * 0.22 : 0
+    radius: Style.cornerRadius > 0 ? 4 : 0
+    property int corner: Math.max(4, Style.cornerRadius)
+    width: parent.width - 2 * Style.spacing.md
+    width: parent.width-20
+    width: (parent.width - 40) / 2
+    implicitWidth: 20 + label.implicitWidth
+    implicitWidth: Style.space(20) + 4
+    height: Math.max(words.implicitHeight, 54)
+    width: Math.min(parent.width, 400)
+    width: wide ? Style.space(300) : 200
+    width: wide ? 200 : Style.space(300)
+    width: Style.space(10) * (wide ? 2 : 1)
+    implicitHeight: count * 40
+    wantWidth: 320
+    wantWidth: Style.spaceReal(320)
+    wantWidth: Math.round(Style.space(320))
+    cellWidth: 40
+    property int rowHeight: 40
+    NumberAnimation { duration: slow ? 400 : 200 }
+    property int duration: 250
+    PauseAnimation { duration: 500 }
+    Timer { interval: 300 }
+    opacity: on ? 1 : 0.5
+    z: on ? 2 : 1
+    sourceSize.width: 64
+    anchors.topMargin: -4
+    lineHeight: 1.2
+    function geometry() {
+      return {
+        width: 300,
+        height: 200
+      }
+    }
+    /*
+      duration: 300
+    */
+    font.pixelSize: big ? 20 : 14
+    width: count - 1
+    implicitWidth: Math.max(12, Style.barSize(12))
+    wantWidth: Style.spacing.panelWidth + Style.space(40)
+    Layout.preferredWidth: parent.width / 3 - 10
+    implicitHeight: Math.max(Style.space(22), _knob + Style.spacing.md)
+  }
+}
+EOF
+  cat >"$SCRATCH/shell/plugins/x/W.qml" <<'EOF'
+Item {
+  Text {
+    font { letterSpacing: Style.font.capsSpacing; weight: 600 }
+    font.letterSpacing: Style.font.capsSpacing; maximumLineCount: 2
+    Layout.fillWidth: true; Layout.columnSpan: wide ? 2 : 1
+    width: Style.space(10); x: parent.width - 20
+    sourceSize.width: hi ? 128 : 64
+    width: Math.max(Style.space(40), 40)
+    radius: Math.max(Style.space(4), Style.cornerRadius)
+    height: Style.spacing.controlHeight - 2
+    model: [{
+      duration: 300
+    }]
+    property var spec: ({
+      duration: 300
+    })
+    NumberAnimation { duration: Style.motion.quick * 2 }
+    contentHeight: 24 * view.hourHeight
+    BarButton { margin: 6 }
+    NumberAnimation { duration: Math.max(6000, tape.implicitWidth * 25) }
+    implicitWidth: Math.min(Number(setting(maxWidth, 280)), line.implicitWidth)
+    font.pixelSize: Math.max(1, Math.floor(dotSize))
+    radius: Style.cornerRadius
+  }
+}
+EOF
+  run found "$SCRATCH/shell"
+  teardown_scratch
+  [ "$status" -eq 0 ]
+  diff <(printf '%s\n' "$output" | cut -d: -f1-3) - <<'EOF'
+plugins/x/V.qml:3: type
+plugins/x/V.qml:4: type
+plugins/x/V.qml:9: corner
+plugins/x/V.qml:10: corner
+plugins/x/V.qml:13: corner
+plugins/x/V.qml:14: corner
+plugins/x/V.qml:16: size
+plugins/x/V.qml:17: size
+plugins/x/V.qml:18: size
+plugins/x/V.qml:19: size
+plugins/x/V.qml:20: size
+plugins/x/V.qml:21: size
+plugins/x/V.qml:22: size
+plugins/x/V.qml:23: size
+plugins/x/V.qml:26: size
+plugins/x/V.qml:27: size
+plugins/x/V.qml:28: size
+plugins/x/V.qml:29: size
+plugins/x/V.qml:30: size
+plugins/x/V.qml:31: motion
+plugins/x/V.qml:32: motion
+plugins/x/V.qml:38: size
+plugins/x/V.qml:49: type
+plugins/x/V.qml:51: size
+plugins/x/V.qml:52: size
+plugins/x/V.qml:53: size
+plugins/x/W.qml:8: size
+plugins/x/W.qml:9: corner
+plugins/x/W.qml:10: size
 EOF
 }

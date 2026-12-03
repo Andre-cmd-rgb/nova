@@ -511,6 +511,7 @@ Item {
     required property string modelData
     width: Math.max(height, name.implicitWidth + Style.space(16))
     height: name.implicitHeight + Style.space(10)
+    // style-values: a key's picture is round as the key is, in a square theme too
     radius: Math.max(Style.space(4), Style.cornerRadius)
     color: Qt.alpha(Commons.Color.foreground, 0.06)
     border.width: 1
