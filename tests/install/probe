@@ -48,6 +48,30 @@ kept_aside() { # MB factor-in-force factor-at-rest
   fi
 }
 
+# The kernel this processor takes (installer/install-machine.bash):
+# linux-nova with x86-64-v3, and Arch's own linux without it (the release's
+# older-processor leg, tests/install/run --cpu Westmere), where pacman's hook
+# refuses linux-nova; linux-lts beside either, and each kernel with an entry
+# of its own in the boot menu, as nova update checks them. avx2 tells the two
+# apart here: the runner's processor has every flag of x86-64-v3, Westmere
+# none of the AVX ones. Every path is under <root>, this machine's own /
+# unless a test gives one.
+kernel_checks() { # [root]
+  local root=${1:-} running
+  running=$(pacman -Qqo "$root/usr/lib/modules/$(uname -r)/vmlinuz" 2>/dev/null)
+  if grep -qw avx2 "$root/proc/cpuinfo"; then
+    check "linux-nova runs, on a processor with x86-64-v3 (running: ${running:-unknown})" test "$running" = linux-nova
+  else
+    check "Arch's kernel runs, on a processor without x86-64-v3 (running: ${running:-unknown})" test "$running" = linux
+    check "linux-nova is not installed" bash -c '! pacman -Q linux-nova'
+    check "and pacman's hook refuses it here (00-nova-cpu-check.hook)" bash -c \
+      'grep -qx "Target = linux-nova" "$1/usr/share/libalpm/hooks/00-nova-cpu-check.hook" &&
+        [[ -x $1/usr/lib/nova/bin/nova-boot-cpu-check ]] && ! "$1/usr/lib/nova/bin/nova-boot-cpu-check"' _ "$root"
+  fi
+  check "linux-lts is installed beside it, the kernel to fall back on" pacman -Q linux-lts
+  check "every kernel installed has a boot entry of its own" "$root/usr/lib/nova/bin/nova-update-apply" --check-boot
+}
+
 probe() {
   probe_failures=0
   user=$(awk -F: '$3 >= 1000 && $3 < 60000 { print $1; exit }' /etc/passwd)
@@ -74,6 +98,11 @@ probe() {
     check "the root is on the encrypted disk" \
       bash -c '[[ $(findmnt -no SOURCE /) == /dev/mapper/nova-root* ]] && cryptsetup status nova-root | grep -q "type: *LUKS2"'
   fi
+
+  kernel_checks
+  # What every program that asks is told this system is (nova-os-release).
+  check "the system says it is Nova, at the version installed (/etc/os-release)" \
+    bash -c '. /etc/os-release && [[ $ID == nova && $ID_LIKE == arch && $VERSION == "$(/usr/lib/nova/bin/nova-version --short)" ]]'
 
   failed=$(systemctl --failed --plain --no-legend | awk '{ print $1 }' | paste -sd' ')
   check "no failed services${failed:+ (failed: $failed)}" test -z "$failed"

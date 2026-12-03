@@ -485,6 +485,10 @@ jobs:
   # The installer's two disks, each installed and booted: plain, Nova's
   # default, and encrypted. Both on virtio, and plain once more on NVMe, the
   # disk most laptops have, whose partitions are named nvme0n1p1 and p2.
+  # Each on the runner's own processor (host), and plain once more on one
+  # without x86-64-v3 (Westmere: x86-64-v2 with AES, the nearest model QEMU
+  # has to x86-64-v2-AES), where the installer puts Arch's own kernel in
+  # place of linux-nova, which pacman's hook refuses there.
   install-test:
     needs: [pin, iso]
     runs-on: ubuntu-latest
@@ -493,9 +497,14 @@ jobs:
       matrix:
         disk: [plain, encrypted]
         bus: [virtio]
+        cpu: [host]
         include:
           - disk: plain
             bus: nvme
+            cpu: host
+          - disk: plain
+            bus: virtio
+            cpu: Westmere
     container:
       image: archlinux:base-devel@sha256:949ecb1661609ab7e8f6854ba03efd62792e7a796313738e94b040c095c20d91
       options: --privileged # /dev/kvm
@@ -515,19 +524,19 @@ jobs:
           tools/ci-setup --date "${{ needs.pin.outputs.arch_date }}" qemu-base qemu-ui-gtk qemu-ui-opengl \
             qemu-hw-display-virtio-gpu qemu-hw-display-virtio-gpu-gl qemu-hw-display-virtio-vga \
             qemu-hw-display-virtio-vga-gl virglrenderer mesa xorg-server-xvfb edk2-ovmf mtools dosfstools libarchive
-          TMPDIR=/mnt tests/install/run --iso out/iso/nova-*.iso --logs /tmp/install-logs \
+          TMPDIR=/mnt tests/install/run --iso out/iso/nova-*.iso --logs /tmp/install-logs --cpu ${{ matrix.cpu }} \
             ${{ matrix.disk == 'encrypted' && '--encrypt' || '' }} ${{ matrix.bus == 'nvme' && '--nvme' || '' }}
       - name: Keep the serial logs
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: install-logs-${{ matrix.disk }}-${{ matrix.bus }}
+          name: install-logs-${{ matrix.disk }}-${{ matrix.bus }}${{ matrix.cpu != 'host' && format('-{0}', matrix.cpu) || '' }}
           path: /tmp/install-logs
           if-no-files-found: ignore
           overwrite: true # a re-run of a failed attempt uploads again
 
   # An installed release must move forward and back before its successor is
-  # published. This installs once, on a plain disk, beside the two install legs.
+  # published. This installs once, on a plain disk, beside the install legs.
   upgrade-test:
     needs: [pin, repo, arch-packages]
     runs-on: ubuntu-latest

@@ -437,7 +437,9 @@ An encrypted one is opened as `nova-usb-root` while it is made, since the comput
 
 1. makes a stick from the ISO as `nova usb` would;
 2. installs with no questions (`nova-install --answers`) onto a blank disk in a KVM machine;
-3. boots the result, and has a probe check the lock, Hyprland, the shell, greetd and `nova doctor` from inside.
+3. boots the result, and has a probe check the lock, Hyprland, the shell, greetd, the kernel the processor takes and `nova doctor` from inside.
+
+`release.yml` runs it on the runner's own processor, and once more on one without x86-64-v3 (`--cpu Westmere`), where the installer puts Arch's kernel in place of `linux-nova`.
 
 ### Updating
 

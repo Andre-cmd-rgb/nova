@@ -2,7 +2,7 @@
 # Installs a release from its ISO in a QEMU virtual machine, as a stick made by
 # nova usb would, then boots what was installed and checks it.
 #
-#   tests/install/run --iso <file> [--logs <dir>] [--encrypt] [--nvme]
+#   tests/install/run --iso <file> [--logs <dir>] [--encrypt] [--nvme] [--cpu <model>]
 #
 #   tests/install/run --upgrade --repo <dir> --release <release.toml> [--logs <dir>] [--nvme]
 #
@@ -17,6 +17,12 @@
 # --nvme puts the disk on an NVMe controller, as most laptops have it: the
 # installer is told /dev/nvme0n1, whose partitions are nvme0n1p1 and p2,
 # rather than virtio's /dev/vda.
+#
+# --cpu gives the machine one of QEMU's processor models (qemu-system-x86_64
+# -cpu help) in place of the computer's own (host, the default). Westmere has
+# no x86-64-v3, so the installer puts Arch's own kernel in place of
+# linux-nova, and the probe checks that and that pacman's hook refuses
+# linux-nova there.
 #
 # The stick is a disk image laid out the way nova usb lays one out: a FAT
 # partition with the ISO's files, every package an install can need among
@@ -46,7 +52,7 @@ source "$root/installer/nova-usb"
 die() { printf 'install-test: %s\n' "$*" >&2; exit 1; }
 step() { printf '\n== %s\n' "$*"; }
 
-iso='' repo='' release='' logs='' encrypt=0 upgrade=0 nvme=0
+iso='' repo='' release='' logs='' encrypt=0 upgrade=0 nvme=0 cpu=host
 while (($#)); do
   case $1 in
     --iso) iso=${2:?}; shift 2 ;;
@@ -55,11 +61,13 @@ while (($#)); do
     --logs) logs=${2:?}; shift 2 ;;
     --encrypt) encrypt=1; shift ;;
     --nvme) nvme=1; shift ;;
+    --cpu) cpu=${2:?}; shift 2 ;;
     --upgrade) upgrade=1; shift ;;
     -h | --help) sed -n '2,/^set /p' "$0" | sed '$d; s/^# \{0,1\}//'; exit 0 ;;
     *) die "unknown argument: $1 (try --help)" ;;
   esac
 done
+[[ $cpu =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || die "--cpu takes one of QEMU's processor models, not '$cpu'"
 if ((upgrade)); then
   [[ -r $repo/nova.db && -r $release ]] || die "--upgrade needs --repo <dir> and --release <release.toml>"
   repo=$(realpath -- "$repo")
@@ -208,7 +216,7 @@ machine() { # minutes serial-log [qemu options...]
   local minutes=$1 log=$2 status=0
   shift 2
   timeout "${minutes}m" env -u WAYLAND_DISPLAY DISPLAY="$display" GDK_BACKEND=x11 NO_AT_BRIDGE=1 LIBGL_ALWAYS_SOFTWARE=1 \
-    qemu-system-x86_64 -machine q35,accel=kvm -cpu host -smp 4 -m 4096 \
+    qemu-system-x86_64 -machine q35,accel=kvm -cpu "$cpu" -smp 4 -m 4096 \
     -drive if=pflash,format=raw,unit=0,readonly=on,file="$ovmf/OVMF_CODE.4m.fd" \
     -drive if=pflash,format=raw,unit=1,file="$work/vars.fd" \
     -drive file="$work/disk.img",format=raw,if=none,id=disk,cache=unsafe -device "$disk_device" \
@@ -252,5 +260,5 @@ else
   machine 20 "$work/boot.log"
   report_boot "$work/boot.log" ''
   echo
-  echo "ok   installed from the stick$( ((encrypt)) && echo " onto an encrypted disk")$( ((nvme)) && echo " on NVMe"), booted locked, and nova doctor is content"
+  echo "ok   installed from the stick$( ((encrypt)) && echo " onto an encrypted disk")$( ((nvme)) && echo " on NVMe")$([[ $cpu == host ]] || echo " on a $cpu processor"), booted locked, and nova doctor is content"
 fi
