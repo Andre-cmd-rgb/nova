@@ -167,9 +167,17 @@ struct Library {
 // left out; its warnings and errors go to the journal. A line may come in
 // parts (GGML_LOG_LEVEL_CONT), kept with the level of the first.
 static LOUD: AtomicBool = AtomicBool::new(false);
+// The hearing under way was stopped (stop_asked said so to the library): the
+// errors it says then for that ("parakeet_chunk: failed to encode", or "to
+// decode", STOP_LINES) are what stopping it does, at each end that stops a
+// hearing heard in vain, and go to the journal at debug. Any other line is
+// as loud as ever.
+static STOPPED: AtomicBool = AtomicBool::new(false);
+const STOP_LINES: [&str; 2] = ["failed to encode", "failed to decode"];
 
 unsafe extern "C" fn log(level: c_int, text: *const c_char, _data: *mut c_void) {
-    let loud = if level == GGML_LOG_LEVEL_CONT {
+    let continued = level == GGML_LOG_LEVEL_CONT;
+    let loud = if continued {
         LOUD.load(Ordering::Relaxed)
     } else {
         let loud = level >= GGML_LOG_LEVEL_WARN;
@@ -178,9 +186,25 @@ unsafe extern "C" fn log(level: c_int, text: *const c_char, _data: *mut c_void) 
     };
     if loud && !text.is_null() {
         // SAFETY: ggml passes a NUL-terminated line.
-        let line = unsafe { CStr::from_ptr(text) }.to_string_lossy();
-        eprint!("nova-dictationd: engine: {line}");
+        let text = unsafe { CStr::from_ptr(text) }.to_string_lossy();
+        eprint!(
+            "{}",
+            journal_line(&text, continued, STOPPED.load(Ordering::Relaxed))
+        );
     }
+}
+
+/// A loud line of the library's (or a part of one, <continued>), as the
+/// journal takes it from stderr: the daemon's name before a line's first
+/// part, and sd-daemon's "<7>" (debug) before it when the hearing was
+/// <stopped> and the line says it failed for that (STOP_LINES).
+fn journal_line(text: &str, continued: bool, stopped: bool) -> String {
+    if continued {
+        return text.to_owned();
+    }
+    let for_the_stop = stopped && STOP_LINES.iter().any(|words| text.contains(words));
+    let priority = if for_the_stop { "<7>" } else { "" };
+    format!("{priority}nova-dictationd: engine: {text}")
 }
 
 impl Library {
@@ -350,7 +374,11 @@ fn library(path: &str) -> Result<&'static Library, String> {
 
 unsafe extern "C" fn stop_asked(data: *mut c_void) -> bool {
     // SAFETY: the data is the &AtomicBool given to hear(), alive for its call.
-    unsafe { &*(data as *const AtomicBool) }.load(Ordering::Relaxed)
+    let stop = unsafe { &*(data as *const AtomicBool) }.load(Ordering::Relaxed);
+    if stop {
+        STOPPED.store(true, Ordering::Relaxed);
+    }
+    stop
 }
 
 impl Engine {
@@ -392,6 +420,7 @@ impl Engine {
         params.no_context = true;
         params.abort_callback = Some(stop_asked);
         params.abort_callback_user_data = stop as *const AtomicBool as *mut c_void;
+        STOPPED.store(false, Ordering::Relaxed);
         // SAFETY: the context is ours; the samples are as many as said; the
         // abort data outlives the call.
         let status = unsafe { (self.lib.full)(self.ctx, params, samples.as_ptr(), count) };
@@ -487,6 +516,41 @@ mod tests {
         assert_eq!(integrated_gpu(&[cpu, gpu]), None);
         assert_eq!(integrated_gpu(&[cpu, accel]), None);
         assert_eq!(integrated_gpu(&[]), None);
+    }
+
+    // A hearing stopped for the end says "failed to encode" as it stops:
+    // at debug, and the line's parts after its first go as they are. Any
+    // other line of a stopped hearing's, and those of one not stopped, keep
+    // their level.
+    #[test]
+    fn a_stopped_hearings_errors_go_to_the_journal_at_debug() {
+        let stopped = AtomicBool::new(true);
+        STOPPED.store(false, Ordering::Relaxed);
+        // SAFETY: the data is an &AtomicBool, alive for the call.
+        assert!(unsafe { stop_asked(&stopped as *const AtomicBool as *mut c_void) });
+        assert!(STOPPED.load(Ordering::Relaxed));
+        assert_eq!(
+            journal_line("parakeet_chunk: failed to encode\n", false, true),
+            "<7>nova-dictationd: engine: parakeet_chunk: failed to encode\n"
+        );
+        assert_eq!(
+            journal_line("parakeet_chunk: failed to decode\n", false, true),
+            "<7>nova-dictationd: engine: parakeet_chunk: failed to decode\n"
+        );
+        assert_eq!(
+            journal_line("ggml_vulkan: out of memory\n", false, true),
+            "nova-dictationd: engine: ggml_vulkan: out of memory\n"
+        );
+        assert_eq!(
+            journal_line("parakeet_chunk: failed to encode\n", false, false),
+            "nova-dictationd: engine: parakeet_chunk: failed to encode\n"
+        );
+        assert_eq!(journal_line("the rest\n", true, true), "the rest\n");
+        let going = AtomicBool::new(false);
+        STOPPED.store(false, Ordering::Relaxed);
+        // SAFETY: as above.
+        assert!(!unsafe { stop_asked(&going as *const AtomicBool as *mut c_void) });
+        assert!(!STOPPED.load(Ordering::Relaxed));
     }
 
     // The package and the layouts here move together, or the test fails.

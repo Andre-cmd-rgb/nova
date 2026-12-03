@@ -62,6 +62,33 @@ impl Ear for Tones {
     }
 }
 
+/// Tones, but its first hearing goes on until it is stopped, as Parakeet's
+/// does when the key is let go before it is done (libparakeet then says
+/// "failed to encode" and hears nothing): how many it was asked to stop, and
+/// whether the first is under way.
+struct Patient {
+    first: bool,
+    holding: Arc<AtomicBool>,
+    stopped: Arc<AtomicUsize>,
+}
+
+impl Ear for Patient {
+    fn hear(&mut self, samples: &[f32], threads: usize, stop: &AtomicBool) -> Result<Vec<Token>, String> {
+        if std::mem::take(&mut self.first) {
+            self.holding.store(true, Ordering::Relaxed);
+            let started = Instant::now();
+            while !stop.load(Ordering::Relaxed) && started.elapsed() < Duration::from_secs(10) {
+                thread::sleep(Duration::from_millis(5));
+            }
+            if stop.load(Ordering::Relaxed) {
+                self.stopped.fetch_add(1, Ordering::Relaxed);
+                return Err("stopped".into());
+            }
+        }
+        Tones.hear(samples, threads, stop)
+    }
+}
+
 /// <seconds> of a 220 Hz tone at -22 dBFS, or of silence.
 fn tone(seconds: f64, on: bool) -> Vec<i16> {
     let n = (seconds * RATE as f64) as usize;
@@ -106,6 +133,8 @@ struct Setup {
     microphone: Option<&'static str>,
     /// The lid closed, as logind would say it.
     lid_closed: bool,
+    /// The engine is Patient rather than Tones.
+    patient: bool,
 }
 
 impl Default for Setup {
@@ -121,6 +150,7 @@ impl Default for Setup {
             graph: None,
             microphone: None,
             lid_closed: false,
+            patient: false,
         }
     }
 }
@@ -130,6 +160,9 @@ struct Daemon {
     dir: nova_sd::testing::Scratch,
     socket: PathBuf,
     loads: Arc<AtomicUsize>,
+    /// Patient's first hearing is under way; the hearings it was asked to stop.
+    holding: Arc<AtomicBool>,
+    stopped: Arc<AtomicUsize>,
     server: Option<JoinHandle<Result<(), String>>>,
 }
 
@@ -195,12 +228,22 @@ impl Daemon {
         let loads = Arc::new(AtomicUsize::new(0));
         let counted = loads.clone();
         let works = setup.loads;
+        let patient = setup.patient;
+        let holding = Arc::new(AtomicBool::new(false));
+        let stopped = Arc::new(AtomicUsize::new(0));
+        let (held, asked) = (holding.clone(), stopped.clone());
         let load = Box::new(move || -> Result<Box<dyn Ear>, String> {
             counted.fetch_add(1, Ordering::Relaxed);
-            if works {
-                Ok(Box::new(Tones))
-            } else {
+            if !works {
                 Err("the model would not load".into())
+            } else if patient {
+                Ok(Box::new(Patient {
+                    first: true,
+                    holding: held.clone(),
+                    stopped: asked.clone(),
+                }))
+            } else {
+                Ok(Box::new(Tones))
             }
         });
         let server = thread::spawn(move || Server::new(config(), listener, load).unwrap().run());
@@ -208,6 +251,8 @@ impl Daemon {
             dir,
             socket,
             loads,
+            holding,
+            stopped,
             server: Some(server),
         }
     }
@@ -340,6 +385,35 @@ fn the_words_come_when_let_go_and_are_kept_for_last_for_this_user_alone() {
         Some(r#"{"type":"text","text":"Hello world. "}"#)
     );
     assert_eq!(daemon.loads.load(Ordering::Relaxed), 1);
+}
+
+// The key let go while a hearing is under way that will not hear the end:
+// it is stopped (Parakeet says "failed to encode" as it stops), and the end
+// is heard from where nothing was settled yet, so its words are all there.
+#[test]
+fn a_hearing_stopped_for_the_end_loses_no_words() {
+    let daemon = Daemon::start(Setup {
+        patient: true,
+        ..Setup::default()
+    });
+    let mut shell = daemon.connect();
+    shell.say("start");
+    assert_eq!(shell.hear().as_deref(), Some(r#"{"type":"listening"}"#));
+    // "Hello" and its pause are heard, while the rest is said: the
+    // recording plays twenty times as fast as it was said, all of it in
+    // 0.2 s.
+    let started = Instant::now();
+    while !daemon.holding.load(Ordering::Relaxed) {
+        assert!(started.elapsed() < Duration::from_secs(5), "no hearing began");
+        thread::sleep(Duration::from_millis(5));
+    }
+    thread::sleep(Duration::from_millis(400));
+    shell.say("finish");
+    assert_eq!(
+        shell.hear().as_deref(),
+        Some(r#"{"type":"text","text":"Hello world. "}"#)
+    );
+    assert_eq!(daemon.stopped.load(Ordering::Relaxed), 1, "the hearing under way was stopped");
 }
 
 #[test]
