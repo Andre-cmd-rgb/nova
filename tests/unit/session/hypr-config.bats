@@ -210,6 +210,18 @@ hypr() { # lua
   [[ $rule != *title=* && $rule != *size=* && $rule != *floating-window* ]]
 }
 
+# Chrome's first windows, its terms of service and its welcome, come before
+# Chrome has named itself: a window with no app ID. Hyprland tiles any window
+# that does not ask to float, and these do not, so a rule floats them; and no
+# rule tiles a browser's dialogs, which do ask to (a parent, a fixed size).
+@test "a window that names no app floats in the middle, and nothing tiles a browser's dialogs" {
+  run hypr 'require("default.hypr.lib") require("default.hypr.rules")'
+  [ "$status" -eq 0 ]
+  grep -qxF 'window_rule {center=true,float=true,match={class=^$,xwayland=false}}' <<<"$output"
+  run grep -E 'tile *= *true' "$REPO_ROOT/data/hypr/rules.lua"
+  [ "$status" -eq 1 ]
+}
+
 # Escape for dictation and the region picker's keys live while their layer is
 # up: slurp opens one per display, and the keys go when the last one closes.
 # The closing layer is still listed, unmapped, as its event fires.

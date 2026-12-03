@@ -16,14 +16,19 @@ nova.window(
   { no_focus = true }
 )
 
--- Browsers are opaque while focused, and Chromium's tile even when they ask
--- to float.
+-- A window that names no app floats in the middle of the screen, at the size
+-- it asks for: it is a dialog the app shows before it has named itself, such
+-- as Chrome's terms of service and welcome the first time it starts.
+nova.window({ class = "^$", xwayland = false }, { float = true, center = true })
+
+-- Browsers are opaque while focused. Their dialogs float, as every app's do
+-- (a window with a parent, or of a fixed size).
 nova.window(
   "((google-)?[cC]hrom(e|ium)|[bB]rave-browser|[mM]icrosoft-edge|Vivaldi-stable|helium)",
   { tag = "+chromium-based-browser" }
 )
 nova.window("([fF]irefox|zen|librewolf)", { tag = "+firefox-based-browser" })
-nova.window({ tag = "chromium-based-browser" }, { tag = "-default-opacity", tile = true, opacity = "1.0 0.985" })
+nova.window({ tag = "chromium-based-browser" }, { tag = "-default-opacity", opacity = "1.0 0.985" })
 nova.window({ tag = "firefox-based-browser" }, { tag = "-default-opacity", opacity = "1.0 0.985" })
 -- YouTube and Zoom installed as web apps are video, and fully opaque.
 local video_web_apps = "(^.+-youtube\\.com__.*$|^.+-app\\.zoom\\.us__wc_home.*$)"
