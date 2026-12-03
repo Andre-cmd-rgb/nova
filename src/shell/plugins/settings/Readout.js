@@ -42,9 +42,13 @@ function limits(info) {
   if (known(info.pl2)) parts.push(info.pl2 + " W in bursts")
   if (known(info.ceiling) && info.ceiling < 100) parts.push("up to " + info.ceiling + "% speed")
   if (info.turbo === false) parts.push("no turbo")
-  var head = info.source === "ac" ? "Plugged in" : (tiers[g.tier] || "On battery")
+  var head = tiers[g.tier] || "On battery"
+  // Plugged in, Performance is everything, with no tier; Balanced and Power
+  // Saver keep to the ladder there too, and say which rung.
+  if (info.source === "ac") head = tiers[g.tier] ? tiers[g.tier] + ", plugged in" : "Plugged in"
   // A USB-C charger under the battery's policy (docs/power.md): its limits.
   if (info.source === "usb-c") head = tiers[g.tier] ? tiers[g.tier] + ", on USB-C power" : "On USB-C power"
+  // A boost plugged in is everything, which says so by itself.
   if (info.boost === true && info.source !== "ac") head += ", boosted"
   return head + (parts.length > 0 ? ": " + parts.join(", ") : "")
 }

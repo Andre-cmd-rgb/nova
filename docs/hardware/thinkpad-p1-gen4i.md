@@ -119,7 +119,12 @@ platform profile to power-profiles-daemon; nova-powerd only reads it (fact 51).
 
 **5. Do not order the unit `After=power-profiles-daemon.service`.** PPD is
 itself `After=multi-user.target`, so it closes a cycle and systemd breaks it by
-*deleting PPD's start job* — PPD then does not start at boot.
+*deleting PPD's start job* — PPD then does not start at boot. Nor may
+`nova-power` call PPD before it is up: the bus would start it, behind this
+very unit, and the call would hold the boot its whole timeout for nothing.
+Not running yet, PPD has the side's mode written in the state it starts from,
+its `[State]` `Profile=`. Before its first start there is no state, and that
+one start is in Balanced.
 
 **6. supergfxctl is left out on purpose.** Reboot per switch, `hotplug_type: None`
 on non-ASUS hardware, and its `Integrated` leftovers
@@ -980,9 +985,11 @@ speed buys over the EC's ~3,600-4,000 rpm in sustained clock. The kernel's
 own documentation warns that full speed (`disengaged`) is unregulated, as fast
 as the fan goes, so the curve reaches it only under load that lasts.
 
-The battery's three modes are the ladder's range (docs/power.md): saver stays on
+The three modes are the ladder's range (docs/power.md): saver stays on
 `light`, balanced climbs it all, performance starts at `mid` and climbs four
-times as fast. Every unplug starts in saver (fact 52). The governor reads the mode from the platform profile
+times as fast. Every unplug starts in saver (fact 52). Plugged in, performance
+is everything, and since 2026-12-03 balanced and saver chosen there keep to
+the ladder as on battery. The governor reads the mode from the platform profile
 power-profiles-daemon writes, so the menu and Settings set it with nothing in
 between; fact 4 still holds, as it reads and never writes.
 

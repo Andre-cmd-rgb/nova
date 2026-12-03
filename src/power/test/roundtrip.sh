@@ -39,6 +39,22 @@ mkdir -p "$DMI_ID"
 echo 'ThinkPad P1 Gen 4i' >"$DMI_ID/product_version"
 # The retry timer is noted, never started.
 gpu_retry_later() { echo retry >>"$T/retry"; }
+# Nor is power-profiles-daemon asked, nor its saved state touched: the mode
+# is noted, with the side the shell had been told when it was set, and
+# "may start it" where the call could have started the daemon.
+# A stub of systemctl further down hands back this one when it is done.
+PPD_UP=1 PPD_STATE=$T/ppd-state.ini
+ppd_systemctl() {
+  systemctl() {
+    if [[ $* == "is-active --quiet power-profiles-daemon.service" ]]; then ((PPD_UP)); else command systemctl "$@"; fi
+  }
+}
+ppd_systemctl
+busctl() {
+  local start=' may start it'
+  [[ " $* " != *" --auto-start=no "* ]] || start=''
+  echo "${*: -1} after ${POWER_SOURCE_STATE:+$(cat "$POWER_SOURCE_STATE" 2>/dev/null)}$start" >>"$T/modes"
+}
 
 fail=0
 chk() {
@@ -512,6 +528,30 @@ source_applied battery; chk "a first source is written"  "$?:$(cat "$POWER_SOURC
 touch -d @1000 "$POWER_SOURCE_STATE"
 source_applied battery; chk "  the same one is left be"  "$?:$(stat -c %Y "$POWER_SOURCE_STATE")" "1:1000"
 chk "  with nothing beside it"   "$(find "$T" -maxdepth 1 -name 'source*' -printf '%f\n')" "source"
+# Each side starts in its mode, set before the shell hears of the change, so
+# that its restore of a mode chosen comes after; with no shell, it stays.
+: >"$T/modes"
+source_applied ac; source_applied ac; source_applied battery
+chk "a plug-in sets full power, an unplug Power Saver, before the file says so, starting no daemon" \
+  "$(paste -sd, "$T/modes")" "performance after battery,power-saver after ac"
+# At boot power-profiles-daemon is not up yet, and a call would start it
+# behind this very run, holding the boot for the call's whole timeout: it is
+# not asked, and the mode goes in the state it starts from.
+printf '[State]\nCpuDriver=intel_pstate\nProfile=power-saver\n' >"$PPD_STATE"
+rm -f "$POWER_SOURCE_STATE"; : >"$T/modes"; PPD_UP=0
+source_applied ac >/dev/null
+chk "at boot, the daemon not up yet, nothing waits on it"  "$(cat "$T/modes")" ""
+chk "  and it starts in full power"   "$(grep '^Profile=' "$PPD_STATE")" "Profile=performance"
+chk "  the rest of its state as it was" "$(head -2 "$PPD_STATE" | paste -sd,)" "[State],CpuDriver=intel_pstate"
+# Its first start has no state yet, and one with no profile in it is not
+# one this knows: neither is made or touched, and it starts as it would.
+rm -f "$PPD_STATE" "$POWER_SOURCE_STATE"
+source_applied ac >/dev/null
+chk "  with no state, none is made"   "$([[ -e $PPD_STATE ]] && echo made)" ""
+printf '[State]\nCpuDriver=intel_pstate\n[Actions]\nProfile=x\n' >"$PPD_STATE"
+rm -f "$POWER_SOURCE_STATE"; source_applied battery >/dev/null
+chk "  one with no profile is left be" "$(paste -sd, "$PPD_STATE")" "[State],CpuDriver=intel_pstate,[Actions],Profile=x"
+PPD_UP=1; echo battery >"$POWER_SOURCE_STATE"
 
 # The profile's drop-ins come first, the own file last, which wins.
 mkdir -p "$T/conf.d"
@@ -547,7 +587,7 @@ systemctl() { :; }
 gpu_on >/dev/null 2>&1
 chk "the card on the bus loads every module" "$(cat "$T/modprobe-calls")" \
                                              "-a nvidia nvidia_modeset nvidia_drm nvidia_uvm"
-unset -f modprobe systemctl
+unset -f modprobe; ppd_systemctl
 rm -rf "${SYS_PCI:?}/$NVIDIA_PCI" "$T/modprobe-calls"
 
 # A rescan that brings the card back keeps the block on until it is there,
@@ -561,7 +601,7 @@ gpu_on >/dev/null 2>&1
 chk "a rescan keeps the driver blocked"  "$(cat "$T/at-rescan" 2>/dev/null)" "blocked"
 chk "  until the card is back"          "$([[ -e $MODPROBE_BLOCK ]] && echo yes || echo no)" "no"
 chk "  and then loads it"               "$(cat "$T/modprobe-calls")" "-a nvidia nvidia_modeset nvidia_drm nvidia_uvm"
-unset -f sleep modprobe systemctl
+unset -f sleep modprobe; ppd_systemctl
 rm -rf "${SYS_PCI:?}/$NVIDIA_PCI" "$T/modprobe-calls" "$T/at-rescan" "$T/pci/rescan"
 
 # A rescan that does not bring the card back puts the modprobe block back:
@@ -594,6 +634,9 @@ echo 'ac 3 ? ec ?' >"$DAEMON_STATE"; echo 1 >"$PSTATE_NO_TURBO"; rm -f "$BOOST_S
 power_side() { echo ac; }
 chk "readout, a figure missing"    "$(status_json)" \
   '{"source":"ac","governed":true,"governor":{"tier":null,"busy":3,"temp":null,"fans":"ec","watts":null},"pl1":18,"pl2":28,"ceiling":70,"turbo":false,"boost":false,"fanRpm":null,"batteryWatts":null}'
+# Plugged in in Power Saver or Balanced, the ladder holds there too.
+echo 'ac/light 3 48 0 6.1' >"$DAEMON_STATE"
+chk "readout, a tier plugged in"   "$(status_json | jq -c '[.source, .governor.tier]')" '["ac","light"]'
 rm -f "$DAEMON_OWNS_CPU"
 chk "readout without the governor" "$(status_json | jq -c .governor)" "null"
 chk "readout on a USB-C charger"   "$(power_side() { echo usb-c; }; status_json | jq -c '[.source, .batteryWatts]')" '["usb-c",null]'
@@ -723,6 +766,10 @@ chk "on by hand in Always Off is kept"     "$([[ -e $GPU_MANUAL ]] && echo yes)"
 chk "  through a run on AC"                "$(QUIET=1 gpu_apply)" ""
 gpu_hand_off >/dev/null
 chk "  and an off by hand ends it"         "$([[ -e $GPU_MANUAL || -e $GPU_MANUAL_OFF ]] && echo left)" ""
+
+# Every stub of systemctl handed back the daemon's: none of the calls above
+# reached the computer's own power-profiles-daemon.
+chk "power-profiles-daemon stayed a stub to the end" "$(declare -f systemctl | grep -c PPD_UP)" "1"
 
 echo
 if ((fail)); then echo "FAILURES"; exit 1; else echo "all pass"; fi

@@ -9,6 +9,7 @@ Plugged in and on battery each have a power mode of their own, and plugging in o
 - **Plugged in, it is full power unless you pick another mode**: Performance, or Balanced on a computer power-profiles-daemon has no Performance for (no platform profile, and a processor driver it cannot set, as in a virtual machine). A mode you pick plugged in stays, for every time it is plugged in again and after a restart. Balanced or Power Saver plugged in makes a cooler, quieter computer.
 - **On battery, the battery comes first.** Every unplug starts in Power Saver. A mode you pick on battery lasts until the next plug-in, so a Performance picked for one job does not drain the battery for days.
 - **A computer without a battery always runs at full power**, and offers no modes.
+- **With nobody logged in** (the login screen, after a logout, or logged in over SSH alone) the ThinkPad P1 Gen 4i still switches: plugging in sets Performance and unplugging Power Saver, and it starts in the mode of the side it boots on. The very first start after an install is in Balanced, until the first plug, unplug or login. A mode you picked plugged in comes back when you log in.
 - **On the ThinkPad P1 Gen 4i, a USB-C charger counts as battery** while it charges: a 140 W brick or a power bank gives less than the laptop can draw. The battery's power mode holds, the discrete GPU stays off, and the CPU keeps the battery's limits; a mode or a GPU switch chosen on battery lasts through it, until the next plug-in to the slim-tip adapter. That adapter is plugged in. `USB_C_CHARGER=ac` in `/etc/nova/power.conf` makes USB-C plugged in too. With both chargers in it counts as battery, and so does a USB-C monitor or dock that charges the laptop.
 - **On the ThinkPad P1 Gen 4i, on battery, USB devices left alone sleep**, as one awake keeps the whole chip awake: a mouse or a keyboard ten seconds after its last use, so the first movement after a pause can take a moment. A wired keyboard may put its lights out while it sleeps.
 
@@ -60,11 +61,11 @@ On the ThinkPad P1 Gen 4i Nova goes further, as sleeping still costs that card s
 
 ## The governor
 
-On the P1 Gen 4i, `nova-powerd` also sets the CPU's power limits, the integrated GPU's clocks and the fans to the load. A browser stays cool and quiet; a long compile climbs, within about a minute, to everything the battery's mode allows. Power Saver keeps to the lowest tier.
+On the P1 Gen 4i, `nova-powerd` also sets the CPU's power limits, the integrated GPU's clocks and the fans to the load. A browser stays cool and quiet; a long compile climbs, within about a minute, to everything the mode allows. Power Saver keeps to the lowest tier. Plugged in, Performance is everything at once, as much as the cooling allows; Balanced and Power Saver plugged in climb as they do on battery, and the fans keep the plugged-in curve.
 
 ```sh
 nova power status -v           # the tier, the limits, the fans, the draw
-sudo nova power boost 60       # lift the battery caps for an hour, for a build
+sudo nova power boost 60       # lift the CPU caps for an hour, for a build
 ```
 
 It starts only on models whose tiers have been measured, which today is the P1. Its tiers, fan curves and tunables are in the [power code's notes](../src/power/README.md).

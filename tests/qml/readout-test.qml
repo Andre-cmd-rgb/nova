@@ -35,6 +35,11 @@ ShellRoot {
     plugged.governor.fans = "ec"
     check(Readout.fans(plugged) === "2586 rpm, set by the firmware", "fans the firmware runs say so")
     check(Readout.battery(plugged) === "", "no battery draw plugged in")
+    // Plugged in in Power Saver or Balanced, a tier of the ladder.
+    var pluggedTier = { source: "ac", governor: { tier: "light", busy: 3, temp: 48, fans: "0", watts: 5.2 },
+      pl1: 12, pl2: 18, ceiling: 45, turbo: false, boost: false, fanRpm: 0, batteryWatts: null }
+    check(Readout.limits(pluggedTier) === "Light, plugged in: 12 W sustained, 18 W in bursts, up to 45% speed, no turbo",
+      "plugged in under a tier: the tier, plugged in")
 
     var sparse = { source: "battery", governor: { tier: "nonsense", busy: 1, temp: null, fans: "?", watts: null },
       pl1: null, pl2: null, ceiling: null, turbo: null, boost: false, fanRpm: null, batteryWatts: 0 }

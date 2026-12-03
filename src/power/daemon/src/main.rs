@@ -13,10 +13,12 @@
 // does that, because it is a policy about *time*, and policies about time need
 // something awake to watch the clock. Hence a daemon.
 //
-// So: four tiers on battery, a dwell time before climbing, a longer one before
-// falling, and the battery's mode (saver, balanced, performance) deciding which
-// of them it may use. The temperature guard outranks the load state. On AC,
-// one mode: everything, to Nova's own limits, held there. The fans follow
+// So: four tiers, a dwell time before climbing, a longer one before falling,
+// and the power mode (saver, balanced, performance) deciding which of them it
+// may use. The temperature guard outranks the load state. Plugged in,
+// Performance, the default there, is everything, to Nova's own limits, held
+// there; Balanced and Power Saver plugged in keep to the ladder as on
+// battery. The fans follow
 // Nova's own curves, one plugged in and one on battery, and the fan watchdog
 // outranks everything: if this process dies the EC has the fans back within
 // thirty seconds without anyone having to notice.
@@ -103,18 +105,29 @@ extern "C" fn on_signal(sig: i32) {
 
 // ---------------------------------------------------------------- main
 
+// The mode as `nova power status` and Settings read it: "ac" for everything,
+// else the power source and the tier, "battery/light" or "ac/mid".
+fn state_label(cfg: &Config, mode: Mode, ac: bool) -> String {
+    match mode {
+        Mode::Full => "ac".to_string(),
+        Mode::Tier(t) => format!(
+            "{}/{}",
+            if ac { "ac" } else { "battery" },
+            cfg.tiers.get(t).map_or("?", |tier| tier.name)
+        ),
+    }
+}
+
 fn write_state(
     cfg: &Config,
     mode: Mode,
+    ac: bool,
     busy: f64,
     temp: Option<f64>,
     fan: &str,
     watts: Option<f64>,
 ) {
-    let label = match mode {
-        Mode::Ac => "ac".to_string(),
-        Mode::Battery(t) => format!("battery/{}", cfg.tiers.get(t).map_or("?", |tier| tier.name)),
-    };
+    let label = state_label(cfg, mode, ac);
     let t = temp
         .map(|t| format!("{t:.0}"))
         .unwrap_or_else(|| "?".into());
@@ -249,7 +262,10 @@ fn main() {
 
         let mode = gov.step(ac, Saving::read(), boosting(), busy, temp, now);
         gov.apply(&mut w, mode, fw, igpu.as_ref());
-        if let (Mode::Ac, Some(copy)) = (mode, mmio.as_mut()) {
+        // Everything plugged in holds the firmware's second copy of PL1 at
+        // the AC figure (fact 50); a tier's lower MSR limit is in force
+        // anyway, and a lower copy, the firmware's own, is left as it is.
+        if let (Mode::Full, Some(copy)) = (mode, mmio.as_mut()) {
             copy.hold(&mut w, cfg.ac_pl1_w * 1_000_000, now);
         }
 
@@ -274,7 +290,7 @@ fn main() {
             "ec/blind".to_string()
         };
 
-        write_state(&cfg, mode, busy, temp, &fan_label, watts);
+        write_state(&cfg, mode, ac, busy, temp, &fan_label, watts);
     }
 
     // On the way out, put everything back. systemd also has an ExecStopPost for
@@ -314,6 +330,15 @@ fn main() {
 mod tests {
     use super::*;
     use std::path::PathBuf;
+
+    #[test]
+    fn the_state_names_the_power_source_beside_the_tier() {
+        let cfg = Config::default();
+        assert_eq!(state_label(&cfg, Mode::Full, true), "ac");
+        assert_eq!(state_label(&cfg, Mode::Tier(0), false), "battery/light");
+        assert_eq!(state_label(&cfg, Mode::Tier(1), true), "ac/mid");
+        assert_eq!(state_label(&cfg, Mode::Tier(9), true), "ac/?");
+    }
 
     #[test]
     fn awake_the_time_slept_stands_still() {

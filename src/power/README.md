@@ -24,7 +24,7 @@ nova power lid lock            plugged in, a closed lid locks and the computer k
 nova power button sleep        the power button sleeps (or menu, the default, or off)
 nova power hibernate 4h        asleep on battery, hibernate after four hours (or never)
 sudo nova power doctor         what keeps the machine out of deep package states
-sudo nova power boost 60       lift the battery CPU caps for an hour
+sudo nova power boost 60       lift the CPU caps for an hour
 ```
 
 | | |
@@ -58,7 +58,7 @@ usage: nova power [command] [args]
                       else as it is, on the integrated GPU; with no NVIDIA
                       card, a laptop's second one by Mesa's DRI_PRIME=1
 
-  boost [min|off]     lift the battery CPU caps for a while (default 30 min)
+  boost [min|off]     lift the CPU caps for a while (default 30 min)
   daemon-stopped      restore what nova-powerd owned (systemd runs this)
 
   auto                apply the policy for the current power source
@@ -225,7 +225,7 @@ The energy-performance preference and the platform profile are *not* touched by 
 
 #### The ladder
 
-Four tiers on battery, and a ladder that gets harder to climb:
+Four tiers, and a ladder that gets harder to climb. It holds on battery, and plugged in in Balanced or Power Saver:
 
 | tier | PL1 | PL2 | ceiling | iGPU | reached after |
 |---|---|---|---|---|---|
@@ -241,9 +241,9 @@ Four tiers on battery, and a ladder that gets harder to climb:
 - Between the two thresholds nothing moves at all, which is what stops a load hovering on the line from oscillating.
 - `iowait` is not counted as busy: a build waiting on the NVMe is not asking for frequency.
 
-#### The battery's mode
+#### The mode
 
-**The battery's mode decides how much of the ladder there is.** The governor reads it from the platform profile power-profiles-daemon sets (the CPU's energy preference where there is none):
+**The power mode decides how much of the ladder there is.** The governor reads it from the platform profile power-profiles-daemon sets (the CPU's energy preference where there is none). Each power source has its own mode (`nova-power-profile`):
 
 | mode | tiers | climbing |
 |---|---|---|
@@ -252,7 +252,7 @@ Four tiers on battery, and a ladder that gets harder to climb:
 | performance | `mid` to `turbo` | four times as fast: 4 s to `full`, then 6 s more to `turbo` |
 
 - **Saver is where every unplug starts**, and where a restart on battery starts too: a mode chosen on battery lasts until the next plug-in. A performance chosen for one job and then forgotten stayed for a day and a half, and drew about 30 W through a YouTube video (fact 52 in the P1 Gen 4i notes).
-- **A change of mode** starts the ladder again at the new mode's bottom, as an unplug does.
+- **A change of mode** starts the ladder again at the new mode's bottom, and so does a plug or an unplug.
 - **A boost outranks the mode, and temperature outranks both:** a package past 85 °C steps down a tier, below the mode's floor too.
 
 #### Why the ceiling, and why the iGPU
@@ -265,9 +265,13 @@ PL1 is not set lower on purpose. `intel-rapl:0` is the **package** domain, with 
 
 #### Plugged in
 
-**Plugged in there is one mode: everything**, turbo and the whole frequency range, to Nova's own limits of 109 W sustained and 135 W in bursts, held in both copies of PL1 (fact 50 in the P1 Gen 4i notes).
+**Plugged in, Performance is everything**, turbo and the whole frequency range, to Nova's own limits of 109 W sustained and 135 W in bursts, held in both copies of PL1 (fact 50 in the P1 Gen 4i notes). It is the mode plugged in until another is chosen there, and a boost plugged in is everything too.
 
 They are the firmware's own figures, and nothing lower would help: under a long load the package reaches its 96 °C at 50-60 W, so its heat is the limit plugged in, and the fans are what is worth having more of.
+
+**Balanced and Power Saver plugged in keep to the ladder**, in the same range as on battery, for a computer that runs cooler and quieter at a desk: saver on `light`, balanced climbing to `turbo` in about a minute. The fans keep the plugged-in curve, and the firmware's second copy of PL1 is not held, since a tier's own limit is lower. `nova power status -v` says `ac/light` and the like, and Settings "Light, plugged in".
+
+The mode read at a plug or an unplug is the other side's for a second or two, until the shell puts this side's back; the ladder starts at the floor of whichever it reads, as at any change of mode. At boot power-profiles-daemon is not running yet when `nova-power` sets the side's mode, so that goes in the state it starts from (`/var/lib/power-profiles-daemon/state.ini`): nothing waits on the daemon, which starts after the boot's own targets, and the login screen has the side's mode. The daemon's very first start has no state yet: it starts in Balanced, and the first plug, unplug or login sets the side's mode. The shell's login puts back a mode chosen plugged in.
 
 #### One writer per register
 

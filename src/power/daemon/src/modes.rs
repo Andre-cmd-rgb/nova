@@ -7,11 +7,12 @@ use std::time::{Duration, Instant};
 use crate::paths::BOOST;
 use crate::sysfs::{read_trim, read_u64, Writer};
 
-// The battery's three modes, as power-profiles-daemon sets them from the menu
-// and Settings: the platform profile it writes, or, without one, the CPU's
-// energy preference. Plugged in there is one mode, full power, and
-// nova-power-profile keeps the profile on performance there; a USB-C charger
-// under the battery's policy (USB_C_CHARGER=battery) has the battery's modes.
+// The three power modes, as power-profiles-daemon sets them from the menu and
+// Settings: the platform profile it writes, or, without one, the CPU's energy
+// preference. Each power source has its own (nova-power-profile): plugged in
+// performance unless another is chosen, on battery power-saver at every
+// unplug; a USB-C charger under the battery's policy (USB_C_CHARGER=battery)
+// has the battery's.
 const PLATFORM_PROFILE: &str = "/sys/firmware/acpi/platform_profile";
 const EPP: &str = "/sys/devices/system/cpu/cpu0/cpufreq/energy_performance_preference";
 
@@ -274,6 +275,12 @@ mod tests {
         assert_eq!(Saving::from_profile(Some("balanced")), Saving::Balanced);
         assert_eq!(
             Saving::from_profile(Some("balance_power")),
+            Saving::Balanced
+        );
+        // Balanced's energy preference plugged in, where there is no
+        // platform profile.
+        assert_eq!(
+            Saving::from_profile(Some("balance_performance")),
             Saving::Balanced
         );
         assert_eq!(

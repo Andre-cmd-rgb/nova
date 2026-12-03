@@ -98,7 +98,7 @@ Usage: nova power [command] [args]
                       else as it is, on the integrated GPU; with no NVIDIA
                       card, a laptop's second one by Mesa's DRI_PRIME=1
 
-  boost [min|off]     lift the battery CPU caps for a while (default 30 min)
+  boost [min|off]     lift the CPU caps for a while (default 30 min)
   daemon-stopped      restore what nova-powerd owned (systemd runs this)
 
   auto                apply the policy for the current power source
@@ -656,13 +656,45 @@ GPU_MANUAL_OFF=${GPU_MANUAL_OFF:-/run/nova-power.gpu-manual-off}
 # change. Only a plug-in clears what a hand chose.
 POWER_SOURCE_STATE=${POWER_SOURCE_STATE:-/run/nova-power.source}
 
+# The power mode each side starts in: full power plugged in, Power Saver on
+# battery (nova-power-profile). Set at a change of side, before the file
+# below changes, so that the shell's restore, which that change sets off,
+# comes after it and puts back a mode chosen plugged in. With no shell to do
+# it (the greeter, after a logout, a login over SSH alone) the mode of the
+# side before stayed: the battery's Power Saver on the charger, and with it
+# the governor's battery ladder, as the governor goes by the mode plugged in
+# too (docs/power.md).
+#
+# power-profiles-daemon starts after multi-user.target and the display
+# manager, and at boot this runs before multi-user.target. Asked then, the
+# bus would start the daemon, whose start waits on this very run: the call
+# would give up after its 3 s, holding the boot that long, and set nothing.
+# So the daemon is never started from here: one not running yet has the
+# mode written in the state it starts from, its [State] Profile=. Before
+# its first start there is no state, and it starts in Balanced.
+PPD=(org.freedesktop.UPower.PowerProfiles /org/freedesktop/UPower/PowerProfiles org.freedesktop.UPower.PowerProfiles)
+PPD_STATE=/var/lib/power-profiles-daemon/state.ini
+((EUID == 0)) || PPD_STATE=${NOVA_PPD_STATE:-$PPD_STATE}
+side_mode() { # ac|battery
+  local mode=power-saver
+  [[ $1 != ac ]] || mode=performance
+  if systemctl is-active --quiet power-profiles-daemon.service; then
+    busctl --system --auto-start=no --timeout=3 set-property "${PPD[@]}" ActiveProfile s "$mode" 2>/dev/null ||
+      log "power-profiles-daemon did not take $mode; the power mode is as it was"
+  elif [[ -f $PPD_STATE ]] && awk '/^\[/ { in_state = $0 == "[State]" } in_state && /^Profile=/ { found = 1 } END { exit !found }' "$PPD_STATE"; then
+    sed -i "/^\[State\]/,/^\[/s/^Profile=.*/Profile=$mode/" "$PPD_STATE" &&
+      log "power-profiles-daemon is not running yet; it starts in $mode"
+  fi
+}
+
 # The shell follows this file for the power mode, which goes by the policy
 # and not by the charger (nova-power-profile), so it is written whole, by a
-# rename, and only when it changes.
+# rename, and only when it changes; the side's mode is set first.
 source_applied() { # ac|battery -> whether that is a change from the last run
   local last=''
   [[ -r $POWER_SOURCE_STATE ]] && read -r last <"$POWER_SOURCE_STATE"
   [[ $last != "$1" ]] || return 1
+  side_mode "$1"
   printf '%s\n' "$1" >"$POWER_SOURCE_STATE.tmp" 2>/dev/null &&
     mv -f "$POWER_SOURCE_STATE.tmp" "$POWER_SOURCE_STATE" 2>/dev/null
   return 0
@@ -1145,7 +1177,9 @@ DAEMON_STATE=/run/nova-powerd.state
 daemon_owns_cpu() { [[ -e $DAEMON_OWNS_CPU ]]; }
 
 # One line: "battery/mid 42 58 held 9.4" — mode, busy percent, package temp,
-# fans, package watts ("?" until the daemon has two readings).
+# fans, package watts ("?" until the daemon has two readings). The mode is
+# "ac" at full power, or the power source and the tier ("ac/light" plugged in
+# in Power Saver).
 governor_now() {
   local mode busy temp fan watts
   daemon_owns_cpu || { printf 'not running'; return 0; }
@@ -1209,7 +1243,7 @@ status_json() {
     {
       source: $source, governed: $governed,
       governor: (if $running then {
-        tier: (if $mode | startswith("battery/") then $mode[8:] else null end),
+        tier: ($mode | capture("^(ac|battery)/(?<tier>.+)$").tier // null),
         busy: ($busy | num), temp: ($temp | num), fans: $fans, watts: ($watts | num)
       } else null end),
       pl1: ($pl1 | watts | if . == null then null else round end),
