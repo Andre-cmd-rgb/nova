@@ -1,8 +1,8 @@
 # Keys and commands
 
-Every key Nova binds, and the `nova` command's groups. Super+K searches the keys on the computer itself and runs the one you pick; `nova help` lists every command.
+Every key Nova binds, and the `nova` command's groups. Super+K searches the keys on the computer itself and runs the one you pick, Settings → Keyboard Shortcuts changes them, and `nova help` lists every command.
 
-The number keys, minus and equals are bound by position, so they are the same keys in every keyboard layout.
+The number keys, minus, equals and slash are bound by position (the keys a US keyboard has them on), so they are the same keys in every keyboard layout.
 
 ## Apps and menus
 
@@ -15,8 +15,10 @@ The number keys, minus and equals are bound by position, so they are the same ke
 | Super+Ctrl+E | emoji |
 | Super+K | every key, searchable |
 | Super+Return | a terminal, in the focused terminal's directory |
-| Super+Shift+Return, Super+Shift+B | the browser; Super+Shift+Alt+B a private window |
-| Super+Shift+F | Files; Super+Alt+Shift+F in the focused terminal's directory |
+| Super+Shift+Return, Super+Shift+B | the browser |
+| Super+Shift+Alt+B | a private browser window |
+| Super+Shift+F | Files |
+| Super+Alt+Shift+F | Files, in the focused terminal's directory |
 | Super+Shift+N | the editor |
 | Super+Ctrl+T | Activity (btop) |
 | Calculator key | the Calculator |
@@ -34,7 +36,10 @@ The number keys, minus and equals are bound by position, so they are the same ke
 | Super+O | pop out: floating, and pinned on every workspace |
 | Super+J | split the other way |
 | Super+P | the window at its own size, centred in its tile |
-| Super+minus, Super+equals | resize the window across; with Shift up and down; with Alt a little, with Ctrl a lot |
+| Super+minus, equals | the window narrower, wider |
+| Super+Shift+minus, equals | the window shorter, taller |
+| Super+Alt+minus, equals, Super+Shift+Alt+minus, equals | the same, a little |
+| Super+Ctrl+minus, equals, Super+Shift+Ctrl+minus, equals | the same, a lot |
 | Super+Alt+Home, Super+Home | remember the window's width, give it back |
 | Super+drag, Super+right-drag | move, resize |
 | Super+Backspace | the window see-through or solid |
@@ -47,7 +52,8 @@ The number keys, minus and equals are bound by position, so they are the same ke
 |---|---|
 | Super+G | make the window a group, or undo it |
 | Super+Alt+arrows, Super+Alt+G | move the window into the group that way, out of its group |
-| Super+Alt+Tab, Super+Alt+Shift+Tab | the next, previous window in the group (also Super+Ctrl+Left and Right, Super+Alt and the wheel) |
+| Super+Alt+Tab, Super+Alt+Shift+Tab | the next, previous window in the group (also Super+Alt and the wheel) |
+| Super+Ctrl+Left, Right | the previous, next window in the group |
 | Super+Alt+1 to 5 | the group's first to fifth window |
 
 ## Workspaces and displays
@@ -55,14 +61,16 @@ The number keys, minus and equals are bound by position, so they are the same ke
 | Key | Does |
 |---|---|
 | Super+1 to Super+0 | workspace 1 to 10 |
-| Super+Shift+1 to 0 | move the window there; with Alt too, and stay here |
+| Super+Shift+1 to 0 | move the window there |
+| Super+Shift+Alt+1 to 0 | move the window there, and stay here |
 | Super+Tab, Super+Shift+Tab | the next, previous workspace with windows (also Super and the wheel) |
 | Super+Ctrl+Tab | the workspace you were on |
 | Super+S, Super+Alt+S | the scratchpad; move the window there |
 | Super+Shift+Alt+arrows | move the workspace to the display that way |
 | Ctrl+Alt+Tab, Ctrl+Alt+Shift+Tab | the next, previous display |
 | Super+slash, Super+Alt+slash | scale the display up, down |
-| Super+Ctrl+Delete | the laptop's display on or off; with Alt, mirror it |
+| Super+Ctrl+Delete | the laptop's display on or off |
+| Super+Ctrl+Alt+Delete | mirror the laptop's display, or stop |
 | Super+Ctrl+Z, Super+Ctrl+Alt+Z | zoom in, back to normal |
 
 Four fingers sideways on a touchpad go through the workspaces with windows, as Super+Tab does.
@@ -100,14 +108,28 @@ Volume, brightness, keyboard light, touchpad and media keys work on the lock scr
 
 ## Changing a key
 
-Your keys are in `~/.config/hypr/bindings.lua`. To change one of Nova's, unbind it and bind it again:
+Settings → Keyboard Shortcuts lists every key by section. Click a shortcut's keys and press the new ones: keys another shortcut has, or that are for typing (no Super), for apps (Ctrl or Alt with a key, or F1 to F12 alone) or for the text consoles (Ctrl+Alt+F1 to F12), are refused, and the row says why. Each has a switch to turn it off and Restore Default; Restore All Defaults puts every one back. A row whose keys Hyprland did not take says so. `nova shortcuts` does the same in a terminal:
+
+```sh
+nova shortcuts                                  # every shortcut, by section, with its id
+nova shortcuts set close-window "SUPER + Q"     # Close window on other keys
+nova shortcuts off browser                      # Super+Shift+B does nothing
+nova shortcuts reset close-window               # back on the keys it comes with
+nova shortcuts reset --all
+```
+
+A shortcut is named by its id, the last column of `nova shortcuts`, or by the keys it has now. A key is named as it is without Shift: `SUPER + SHIFT + 1`, not `SUPER + exclam`. The changes are kept in `~/.config/hypr/shortcuts.lua`, which Nova reads before it binds its keys, and take effect at once.
+
+If a change leaves you without a working desktop, go to a text console (Ctrl+Alt+F3), log in and run `nova shortcuts reset --all`: it works even when the config has a mistake in it, and the running Hyprland takes it at once. Deleting `~/.config/hypr/shortcuts.lua` does the same from the next login.
+
+Keys of your own go in `~/.config/hypr/bindings.lua`, which Hyprland reads after Nova's keys. A key of yours on keys Nova already uses does not replace Nova's: both run. To replace one of Nova's there, unbind it first and bind it again:
 
 ```lua
 hl.unbind("SUPER + SPACE")
 nova.bind("SUPER + SPACE", "Nova menu", "nova-menu toggle root")
 ```
 
-Nova's own are in `/usr/share/nova/default/hypr/keys/`.
+A key of yours with a description shows in Settings under Your Own. Nova's own are in `/usr/share/nova/default/hypr/keys/`.
 
 ## The nova command
 
@@ -125,6 +147,7 @@ Nova's own are in `/usr/share/nova/default/hypr/keys/`.
 | `nova dictation`, `nova calendar`, `nova calculator` | the apps of those names |
 | `nova caffeine`, `nova nightlight`, `nova notification schedule` | keeping awake, the night light, Do Not Disturb's hours |
 | `nova monitor`, `nova input`, `nova display text size` | displays, keyboard and mouse, text size |
+| `nova shortcuts` | the keyboard shortcuts: list them, change one, turn one off, restore them |
 | `nova audio`, `nova bluetooth`, `nova network band`, `nova dns` | sound, Bluetooth, Wi-Fi band, DNS |
 | `nova privacy` | what sandboxed (Flatpak) apps may use: the camera, the microphone, the location and more; `reset <app>` makes one ask again |
 | `nova battery`, `nova screentime` | battery life and its limit, Screen Time |

@@ -10,7 +10,7 @@ Nova runs on Hyprland, a tiling window manager. Sixty seconds of how it works:
 - **Windows have no title-bar buttons.** Super+W closes the window you are in.
 - **Workspaces are your desks.** Super+1 to Super+0 go to desk 1 to 10, and Super+Shift with a number takes the window along. The numbers at the left of the bar are the desks in use. On a touchpad, four fingers sideways go to the next one.
 - **Super+Space is the way in.** Type the name of an app, a setting ("wifi", "dark mode"), or a sum, and press Return.
-- **Super+K lists every key**, searchable, and runs the one you pick.
+- **Super+K lists every key**, searchable, and runs the one you pick. Settings → Keyboard Shortcuts changes them.
 - **Super+Return** opens a terminal, **Super+Shift+B** the browser, **Super+Shift+F** Files.
 
 Super is the key with the Windows logo.
@@ -73,6 +73,7 @@ Open it from the menu, or with `nova settings <page>`. A page shows only where t
 | Sound | outputs, inputs, volumes | `sound` |
 | Displays | resolution, refresh rate, scale, rotation, arrangement; the [night light](#night-light) | `displays` |
 | Keyboard & Mouse | layouts, key repeat, pointer speed, scrolling, tap to click | `keyboard` |
+| Keyboard Shortcuts | every shortcut by section, its keys changed or turned off; Restore Default ([keys](keys.md#changing-a-key)) | `shortcuts` |
 | Dictation | the speech model, the microphone, the last dictation, your spellings | `dictation` |
 | Printers | printers, their queues and ink; Add Printer | `printers` |
 | Battery | measured battery life, health, where a battery that ends early runs out, charge limit, the lid and the power button | `battery` |

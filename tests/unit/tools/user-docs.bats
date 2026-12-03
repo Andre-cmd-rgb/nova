@@ -320,12 +320,20 @@ hypr_key() { # key
 
 # The combinations a cell or a sentence writes out: "Super+Ctrl+A, B, W"
 # gives Super+Ctrl+A, Super+Ctrl+B and Super+Ctrl+W; "Super+1 to Super+0"
-# and "Super+Alt+1 to 5" both ends. One ending in a modifier is no key.
+# and "Super+Alt+1 to 5" every number between, in the keyboard's order; and
+# "Super+arrows" the four. One ending in a modifier is no key.
 written_keys() {
-  local text part mods key
+  local text part mods key range one
   while IFS= read -r text; do
     mods=''
-    for part in $(sed -E 's/, | to | or /\n/g' <<<"$text" | tr -d ' '); do
+    while IFS= read -r part; do
+      range=''
+      if [[ $part == *" to "* ]]; then
+        range=${part##* to }
+        part=${part%% to *}
+      fi
+      part=${part// /}
+      range=${range// /}
       if [[ $part == *+* ]]; then
         mods=${part%+*}+
         key=${part##*+}
@@ -334,9 +342,42 @@ written_keys() {
         key=$part
       fi
       case ${key,,} in super | shift | ctrl | alt | "") continue ;; esac
-      echo "$mods$(hypr_key "$key")"
-    done
+      if [[ -n $range && $key == [0-9] && ${range##*+} == [0-9] ]]; then
+        one=1234567890
+        one=${one#*"$key"}
+        one=$key${one%"${range##*+}"*}${range##*+}
+        grep -o . <<<"$one"
+      elif [[ ${key,,} == arrows ]]; then
+        printf '%s\n' LEFT RIGHT UP DOWN
+      else
+        echo "$key"
+      fi | while IFS= read -r one; do echo "$mods$(hypr_key "$one")"; done
+    done < <(sed -E 's/, | or /\n/g' <<<"$text")
   done | normal_keys
+}
+
+# The keys of every shortcut of Nova's, as Settings → Keyboard Shortcuts
+# lists them: the binds in a section with a description (lib.lua keeps them
+# in nova.shortcuts), not those a layer makes as it opens.
+shortcut_keys() {
+  HYPR=$REPO_ROOT/data/hypr lua -e '
+    local anything
+    anything = setmetatable({}, { __index = function() return anything end, __call = function() return {} end })
+    hl = setmetatable({
+      bind = function() return { unbind = function() end } end,
+      on = function() end,
+    }, { __index = function() return anything end })
+    dofile(os.getenv("HYPR") .. "/lib.lua")
+    for file in io.popen("ls " .. os.getenv("HYPR") .. "/keys/*.lua"):lines() do dofile(file) end
+    for _, shortcut in ipairs(nova.shortcuts) do
+      if shortcut.description then print(shortcut.keys) end
+    end' </dev/null | normal_keys
+}
+
+# The first column of each table on <page>, but the command table's, as keys.
+table_keys() { # page
+  awk -F'|' '/^## The nova command/ { stop = 1 } !stop && /^\| [A-Z]/ && $2 !~ /^ (Key|Group|Command) $/ { print $2 }' "$REPO_ROOT/$1" |
+    sed 's/Calculator key/XF86Calculator/; s/^ *//; s/ *$//' | written_keys
 }
 
 @test "every key the keys page's tables list, and every Super key a user page names, is bound" {
@@ -346,9 +387,7 @@ written_keys() {
   grep -qxF "SUPER+SPACE" <<<"$bound"
   # The first column of each table on the keys page and the README's, but
   # the command table's.
-  keys=$(for page in docs/keys.md README.md; do
-    awk -F'|' '/^## The nova command/ { stop = 1 } !stop && /^\| [A-Z]/ && $2 !~ /^ (Key|Group|Command) $/ { print $2 }' "$REPO_ROOT/$page"
-  done | sed 's/Calculator key/XF86Calculator/; s/^ *//; s/ *$//' | written_keys)
+  keys=$(table_keys docs/keys.md; table_keys README.md)
   [ "$(wc -l <<<"$keys")" -ge 80 ]
   # And Super's, wherever a page names one.
   keys+=$'\n'$(while IFS= read -r page; do
@@ -358,4 +397,16 @@ written_keys() {
     [[ -z $key ]] || grep -qxF "$key" <<<"$bound" || missing+=("$key")
   done < <(sort -u <<<"$keys")
   ((${#missing[@]} == 0)) || { printf 'not bound: %s\n' "${missing[@]}" >&2; return 1; }
+}
+
+@test "every shortcut of Nova's is in the keys page's tables, but the media keys and the wheel, which it names in words" {
+  local written missing=() key
+  written=$(table_keys docs/keys.md)
+  [ "$(wc -l <<<"$written")" -ge 150 ]
+  while IFS= read -r key; do
+    [[ $key == *XF86* || $key == *MOUSE_* ]] && continue
+    grep -qxF "$key" <<<"$written" || missing+=("$key")
+  done < <(shortcut_keys | sort -u)
+  [ "$(shortcut_keys | wc -l)" -ge 150 ]
+  ((${#missing[@]} == 0)) || { printf 'not on the keys page: %s\n' "${missing[@]}" >&2; return 1; }
 }

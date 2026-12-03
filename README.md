@@ -47,6 +47,8 @@ The [install guide](docs/install.md) has the rest.
 | Print | a screenshot |
 | Super+K | every key, searchable |
 
+Settings → Keyboard Shortcuts changes any of them, or turns it off.
+
 ## When something goes wrong
 
 - `nova doctor` looks the system over and says how to fix what it finds; `nova doctor --bundle` writes a file for a bug report, with personal details masked.
