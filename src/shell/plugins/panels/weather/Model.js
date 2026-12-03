@@ -186,6 +186,15 @@ function wttrNow(report) {
   }
 }
 
+// The time zone Open-Meteo answered in (timezone=auto: the point's own),
+// as tzdata names it ("Europe/Rome"); "" for none, and for GMT, its word
+// for a point it found none for.
+function meteoZone(report) {
+  const zone = report && typeof report.timezone === "string" ? report.timezone : ""
+  if (zone === "GMT" || !/^[A-Za-z0-9_+-]+(\/[A-Za-z0-9_+-]+)*$/.test(zone)) return ""
+  return zone
+}
+
 // Open-Meteo's weather now, in Celsius and km/h, rounded and turned.
 function meteoNow(report) {
   var now = report && report.current ? report.current : null

@@ -188,6 +188,11 @@ anything, your file is authoritative and defaults are **not** merged back in.
 6. **`doNotDisturb`** is the hours do not disturb holds every day, which `nova
    notification schedule` sets: `schedule` is `"off"` or `"hours"`, `from`
    and `to` the hours as `"22:00"`.
-7. **The clock's `format`** (`nova.clock`'s entry in `bar.layout`) gives
+7. **`timeZone.automatic`**, `true` once Settings → Date & Time or `nova
+   time zone automatic on` turns it on, sets the computer's time zone from
+   the weather's place: the zone Open-Meteo answers in goes to `nova time
+   zone --automatic` (`plugins/panels/weather/Forecast.qml`). A zone picked
+   by hand turns it off.
+8. **The clock's `format`** (`nova.clock`'s entry in `bar.layout`) gives
    every time of day the shell shows its hours: the calendar, the night
    light's and Battery's hours take 24 or 12 from it (`Commons/ClockFormat.js`).

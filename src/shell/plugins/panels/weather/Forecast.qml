@@ -16,7 +16,8 @@ import "Model.js" as Model
 // (the place's, else its area's), and knows night from day. Both are asked
 // every <minutes> (the widget's refreshMinutes, 15 by default), twice that on
 // battery, and the last answers stay on show until new ones come. The rules
-// are in Model.js.
+// are in Model.js. Open-Meteo's answer names the place's time zone, which
+// the computer's follows while Settings → Date & Time says so.
 BarWidgetService {
   id: forecast
 
@@ -158,6 +159,38 @@ BarWidgetService {
     repeat: true
     triggeredOnStart: true
     onTriggered: forecast.refresh()
+  }
+
+  // ------------------------------------------------------- its time zone
+
+  // Open-Meteo answers in the time zone of the place it was asked about,
+  // and names it. While Settings → Date & Time sets the time zone
+  // automatically (shell.json's timeZone.automatic, off unless turned on),
+  // a zone other than the one last passed on goes to nova time, which sets
+  // it where it is not the computer's already, with no password asked.
+  // Nothing more is asked of anyone: the place is the weather's already.
+  readonly property bool zoneFollows: shell?.shellConfig?.timeZone?.automatic === true
+  readonly property string meteoZone: Model.meteoZone(meteo)
+  property string zoneSent: ""
+
+  onMeteoZoneChanged: followZone()
+  // Turned on, the zone of the answer there is counts at once.
+  onZoneFollowsChanged: {
+    zoneSent = ""
+    followZone()
+  }
+
+  function followZone() {
+    if (!zoneFollows || meteoZone === "" || meteoZone === zoneSent || zoneSetter.running) return
+    zoneSent = meteoZone
+    zoneSetter.command = ["nova-time", "zone", "--automatic", meteoZone]
+    zoneSetter.running = true
+  }
+
+  // One at a time: a zone that came while one was being set goes next.
+  Process {
+    id: zoneSetter
+    onExited: forecast.followZone()
   }
 
   // ------------------------------------------------------ a place being set
