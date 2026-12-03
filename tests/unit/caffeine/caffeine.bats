@@ -189,6 +189,17 @@ add_modem() { # a modem on mhi-pci-generic, its power/control set to $1
   fails grep -q nova-notification-send "$CALLS"
 }
 
+@test "lid open: the lock hears of it, so its time to dark starts again" {
+  # The lid's opening lights the panel with no key under the lock, and the
+  # lock, not told, left it lit until one.
+  main open
+  grep -qx "nova-shell -q lock wake" "$CALLS"
+  : >"$CALLS"
+  main on >/dev/null
+  main open
+  grep -qx "nova-shell -q lock wake" "$CALLS"
+}
+
 @test "reconcile: a switch whose lid lock did not survive a restart is undone" {
   add_modem auto
   main on >/dev/null

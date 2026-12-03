@@ -83,7 +83,7 @@ Open it from the menu, or with `nova settings <page>`. A page shows only where t
 | Screen Time | where your time went, per app; `nova screentime forget <app>` deletes one app's | `screentime` |
 | Appearance | theme, background, font, text size ([themes](themes.md)) | `appearance` |
 | Menu Bar | see-through, optional widgets, which tray icons show | `bar` |
-| Lock Screen | password, waits before the screensaver and the lock, fingerprints | `lock` |
+| Lock Screen | password, waits before the screensaver and the lock, how long the locked screen stays on, fingerprints | `lock` |
 | Privacy | which apps use the camera, the microphone and the screen now; what uses your location; what sandboxed (Flatpak) apps may use, and Reset | `privacy` |
 | Default Apps | browser, code editor, terminal | `apps` |
 | Updates | updates, firmware, release candidates, Check for problems, a bug report | `updates` |
@@ -159,6 +159,8 @@ Notifications go to the history (Super+Shift+Alt+comma) instead of the screen. S
 ### Screensaver and lock
 
 After three minutes unused the screensaver plays the wordmark in your theme's colors; after five the screen locks. Settings → Lock Screen changes both. A `~/.config/nova/screensaver.txt` is played instead of the wordmark. An app that asks to keep the screen awake (a video call, a film) holds both off.
+
+On the lock screen the screen turns off five minutes after the lock or the last key when the computer is plugged in, and one minute after on battery; a key or the mouse lights it again. That is the same for every lock: at start, with Super+Ctrl+L, the lid and after the time unused. Settings → Lock Screen sets the two times, or Never; so does `nova idle screen-off plugged-in 10` (or `battery 2`, or `plugged-in never`).
 
 ### Printing
 

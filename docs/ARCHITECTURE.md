@@ -353,6 +353,7 @@ A battery whose gauge ends early (a worn or third-party one: a P1's "90 Wh" pack
 ### Unused: the screensaver and the lock
 
 - The shell's idle service (`src/shell/plugins/services/idle`) starts the screensaver after `idle.screensaver` seconds (three minutes by default) and locks after `idle.lock` (five). Both are in `shell.json` and in Settings → Lock Screen.
+- **Under the lock the screens go dark** `idle.screenOff` seconds after the last key or touch plugged in (five minutes), and `idle.screenOffOnBattery` on battery (one), by UPower's word, as `Commons/IdleTimes.js` reads them: one rule for every lock, the boot's, Super+Ctrl+L's, the lid's and the idle one. The lock service (`plugins/lock`) keeps the time; a plug or unplug under a lit lock starts the new one from then, and the lid opening under the lock starts it again (`nova caffeine open` runs `nova-shell lock wake`), as no key lit the panel. A closed lid's panel is dark at once, as before. `nova idle screen-off` and Settings → Lock Screen set the two.
 - The screensaver (`nova-screensaver`) opens a foot window on each display, where `nova-screensaver-run` has `nova-screensaver-effect` (`src/screensaver`) play the wordmark through Nova's six text effects, in the theme's accent and its border's second color, until a key, the mouse, the window losing focus or the lock ends it.
 
 ### Caffeine

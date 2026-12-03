@@ -855,6 +855,23 @@ Item {
     }
   }
 
+  // One of the lock screen's times to dark: <key> in the state's lock (and
+  // shell.json's idle), set by `nova idle screen-off <side>`, under the one
+  // title with a battery or without.
+  readonly property string screenOffTitle: "WHEN LOCKED, TURN OFF THE SCREEN AFTER"
+  component ScreenOffTimes: ButtonGroup {
+    required property string key
+    required property string side
+    readonly property int seconds: IdleTimes.seconds(root.lock[key], key)
+    options: IdleTimes.choices([1, 2, 5, 10], seconds)
+    value: IdleTimes.chosen(seconds)
+    onChanged: function (value) {
+      var changes = {}
+      changes["lock." + key] = value === "never" ? 0 : Number(value) * 60
+      root.run(["nova-idle-screen-off", side, value], changes)
+    }
+  }
+
   Component {
     id: wifiPage
     Page {
@@ -1292,11 +1309,8 @@ Item {
         title: "SCREENSAVER AFTER"
         ButtonGroup {
           readonly property int seconds: IdleTimes.seconds(root.lock.screensaver, "screensaver")
-          options: [
-            { value: "1", label: "1 min" }, { value: "2", label: "2 min" }, { value: "3", label: "3 min" },
-            { value: "5", label: "5 min" }, { value: "10", label: "10 min" }, { value: "never", label: "Never" }
-          ]
-          value: seconds <= 0 ? "never" : String(Math.ceil(seconds / 60))
+          options: IdleTimes.choices([1, 2, 3, 5, 10], seconds)
+          value: IdleTimes.chosen(seconds)
           onChanged: function (value) { root.run(["nova-idle-screensaver", value], { "lock.screensaver": value === "never" ? 0 : Number(value) * 60 }) }
         }
       }
@@ -1306,13 +1320,33 @@ Item {
         title: "LOCK WHEN UNUSED FOR"
         ButtonGroup {
           readonly property int seconds: IdleTimes.seconds(root.lock.seconds, "lock")
-          options: [
-            { value: "1", label: "1 min" }, { value: "2", label: "2 min" }, { value: "5", label: "5 min" },
-            { value: "10", label: "10 min" }, { value: "15", label: "15 min" }, { value: "30", label: "30 min" },
-            { value: "never", label: "Never" }
-          ]
-          value: seconds <= 0 ? "never" : String(Math.ceil(seconds / 60))
+          options: IdleTimes.choices([1, 2, 5, 10, 15, 30], seconds)
+          value: IdleTimes.chosen(seconds)
           onChanged: function (value) { root.run(["nova-idle-lock", value], { "lock.seconds": value === "never" ? 0 : Number(value) * 60 }) }
+        }
+      }
+
+      // How long the screen stays on under the lock after the last key, by
+      // the power source (Commons/IdleTimes.js): a group of a row each. Without
+      // a battery there is the one time, in a bare section as the ones above.
+      Section {
+        width: p.inner
+        visible: root.battery.present !== true
+        title: root.screenOffTitle
+        ScreenOffTimes { key: "screenOff"; side: "plugged-in" }
+      }
+
+      Section {
+        width: p.inner
+        visible: root.battery.present === true
+        title: root.screenOffTitle
+        Line {
+          label: "Plugged in"
+          ScreenOffTimes { key: "screenOff"; side: "plugged-in" }
+        }
+        Line {
+          label: "On battery"
+          ScreenOffTimes { key: "screenOffOnBattery"; side: "battery" }
         }
       }
 

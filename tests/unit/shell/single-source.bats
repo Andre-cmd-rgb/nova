@@ -188,10 +188,18 @@ plugins/a/List.js" ]
 @test "the idle times' defaults are Nova's shell.json's" {
   # A shell.json without them goes by these; Nova's own sets them, which is
   # what a computer starts with.
-  run sed -n -E 's/^var DEFAULTS = \{ screensaver: ([0-9]+), lock: ([0-9]+) \}$/\1 \2/p' "$shell/Commons/IdleTimes.js"
+  run sed -n -E 's/^var DEFAULTS = \{ screensaver: ([0-9]+), lock: ([0-9]+), screenOff: ([0-9]+), screenOffOnBattery: ([0-9]+) \}$/\1 \2 \3 \4/p' "$shell/Commons/IdleTimes.js"
   [ "$status" -eq 0 ]
   [ -n "$output" ]
-  [ "$output" = "$(jq -r '"\(.idle.screensaver) \(.idle.lock)"' "$REPO_ROOT/data/defaults/shell.json")" ]
+  [ "$output" = "$(jq -r '"\(.idle.screensaver) \(.idle.lock) \(.idle.screenOff) \(.idle.screenOffOnBattery)"' "$REPO_ROOT/data/defaults/shell.json")" ]
+}
+
+@test "how long the screens stay on under the lock is Commons/IdleTimes.js's alone" {
+  # The lock's own 5 s to dark, a number in its timer, went by no setting and
+  # no power source.
+  run code_holders '(screenOff|blank|dark)[^0-9]*[^0-9.](5000|60|300)\b' Commons/IdleTimes.js
+  [ "$status" -eq 0 ]
+  [ "$output" = "" ]
 }
 
 @test "the month's mobile data is put in words by Commons/DataUsage.qml alone" {

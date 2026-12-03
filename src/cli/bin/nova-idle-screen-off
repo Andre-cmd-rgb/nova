@@ -1,0 +1,48 @@
+#!/bin/bash
+
+# nova:summary=Show or set how long the screen stays on under the lock, plugged in and on battery
+# nova:args=[plugged-in|battery minutes|never]
+
+# idle.screenOff (plugged in) and idle.screenOffOnBattery in
+# ~/.config/nova/shell.json, in seconds, the time after the last key or touch
+# under the lock; the shell picks them up live, under a lock that is up too.
+# The defaults are Nova's shell.json's, as Commons/IdleTimes.js reads them.
+
+set -euo pipefail
+
+source nova-shell-config
+
+usage="nova idle screen-off [plugged-in|battery minutes|never], minutes from 1 to 720"
+
+# idle.<key> as the shell reads it: a number, or else Nova's own.
+read_seconds() { # key
+  in_effect | jq -r --arg key "$1" --slurpfile nova "$DEFAULTS_FILE" \
+    'if (.idle[$key] | type) == "number" then .idle[$key] else $nova[0].idle[$key] end'
+}
+
+words() { # seconds
+  if (($1 <= 0)); then echo never; else echo "$((($1 + 59) / 60)) min"; fi
+}
+
+case ${1:-} in
+  "")
+    (($# == 0)) || fail_usage "$usage"
+    echo "plugged in  $(words "$(read_seconds screenOff)")"
+    echo "on battery  $(words "$(read_seconds screenOffOnBattery)")"
+    ;;
+  plugged-in | battery)
+    (($# == 2)) || fail_usage "$usage"
+    if [[ $1 == battery ]]; then key=screenOffOnBattery side="On battery"; else key=screenOff side="Plugged in"; fi
+    if [[ $2 == never ]]; then
+      commit ".idle.$key = 0" && echo "$side, the screen stays on under the lock."
+      exit 0
+    fi
+    if ! [[ $2 =~ ^[0-9]{1,3}$ ]] || ((10#$2 < 1 || 10#$2 > 720)); then
+      fail_usage "$usage"
+    fi
+    minutes=$((10#$2))
+    commit ".idle.$key = \$s" --argjson s "$((minutes * 60))"
+    echo "$side, the screen turns off $minutes min after the last key under the lock."
+    ;;
+  *) fail_usage "$usage" ;;
+esac

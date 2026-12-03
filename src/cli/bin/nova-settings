@@ -271,6 +271,8 @@ state() {
     ) >"$dir/$name" 2>/dev/null &
   }
   part config succeeded in_effect
+  # Nova's own idle times, for a setting the user's shell.json lacks.
+  part idleDefaults succeeded jq -c '.idle | objects' "$DEFAULTS_FILE"
   part theme quiet nova-theme current
   part themes themes_json
   part background quiet nova-theme bg current
@@ -309,13 +311,14 @@ state() {
     --arg input "$(<"$dir/input")" \
     --argjson screenTime "$(<"$dir/screenTime")" \
     --arg config "$(<"$dir/config")" \
+    --arg idleDefaults "$(<"$dir/idleDefaults")" \
     --argjson widgets "$(<"$dir/widgets")" \
     --argjson fingerprint "$(<"$dir/fingerprint")" \
     --argjson defaults "$(<"$dir/defaults")" \
     --argjson about "$(<"$dir/about")" \
     --argjson candidates "$(<"$dir/candidates")" \
     --argjson firmware "$(command -v fwupdmgr >/dev/null && echo true || echo false)" \
-    "$JSON_OR"' ($config | json_or({})) as $config | ($bluetooth | json_or(null)) as $bluetooth
+    "$JSON_OR"' ($config | json_or({})) as $config | ($idleDefaults | json_or({})) as $nova | ($bluetooth | json_or(null)) as $bluetooth
       | ($displays | json_or({displays: [], pending: null})) as $displays | ($input | json_or({})) as $input
       | {appearance: {theme: $theme, themes: $themes, background: $background, backgrounds: $backgrounds,
                    font: $font, fonts: $fonts, textSize: $textSize, adaptive: $adaptive},
@@ -337,6 +340,8 @@ state() {
               | select(.id? == "nova.tray") | .names | objects | with_entries(select(.value | type == "string"))] | add // {})},
       lock: {seconds: (if ($config.idle.lock | type) == "number" then $config.idle.lock else 300 end),
              screensaver: (if ($config.idle.screensaver | type) == "number" then $config.idle.screensaver else 180 end),
+             screenOff: ($config.idle.screenOff | numbers // $nova.screenOff),
+             screenOffOnBattery: ($config.idle.screenOffOnBattery | numbers // $nova.screenOffOnBattery),
              fingerprint: $fingerprint},
       apps: $defaults,
       updates: {candidates: $candidates, firmware: $firmware},

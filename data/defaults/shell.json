@@ -2,7 +2,9 @@
   "version": 1,
   "idle": {
     "screensaver": 180,
-    "lock": 300
+    "lock": 300,
+    "screenOff": 300,
+    "screenOffOnBattery": 60
   },
   "bar": {
     "transparent": true,

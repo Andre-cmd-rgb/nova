@@ -2,8 +2,10 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import Quickshell.Services.Pam
+import Quickshell.Services.UPower
 import Quickshell.Wayland
 import qs.Commons as Commons
+import "../../Commons/IdleTimes.js" as IdleTimes
 
 // Nova's lock screen. Wayland's ext-session-lock holds the session and puts
 // LockView on every screen; the password opens it through PAM's
@@ -13,9 +15,22 @@ import qs.Commons as Commons
 // What hangs on the lock is looked after here as well: an autologin session
 // locks before anything shows, a lock left by a shell that crashed is taken
 // back, removable drives mount only in a session somebody has unlocked, and
-// the screens go dark 5 s after the last key under the lock.
+// the screens go dark a while after the last key under the lock: five
+// minutes plugged in, one on battery (Commons/IdleTimes.js).
 Item {
   id: service
+
+  // Injected by the shell: shell.json's idle says how long the screens stay
+  // on under the lock.
+  property var shell: null
+  readonly property var idleTimes: shell && shell.shellConfig && shell.shellConfig.idle ? shell.shellConfig.idle : ({})
+  // Whether the computer runs on its battery, as UPower says; a property of
+  // its own so that a test can set it, as UPower cannot be faked.
+  property bool onBattery: UPower.onBattery
+  // How long the screens stay on after the last key or touch under the lock,
+  // in milliseconds, 0 for never: by the power source, and the same for every
+  // lock, the boot's, Super+Ctrl+L's, the lid's and the idle one.
+  readonly property double screenOffAfter: Math.min(IdleTimes.screenOff(idleTimes, onBattery), 2000000) * 1000
 
   readonly property string user: Quickshell.env("USER") || Quickshell.env("LOGNAME")
   // greetd's session sets NOVA_LOGIN=password when the greeter has checked a
@@ -72,8 +87,9 @@ Item {
 
   // ---------------------------------------------------------------- locking
 
-  // A lock starts with an empty field and the screens dark in 5 s, and the
-  // compositor is asked once the screens have settled. Without the
+  // A lock starts with an empty field and the time to dark running
+  // (screenOffAfter), and the compositor is asked once the screens have
+  // settled. Without the
   // password's PAM file nothing could open it, so none is taken.
   //
   // The boot's own lock (`atBoot`) does not wait where one screen is up and
@@ -173,8 +189,8 @@ Item {
 
   // ---------------------------------------------------------------- the screens
 
-  // A key or a touch under the lock: the screens come on, and the 5 s to dark
-  // start again.
+  // A key or a touch under the lock: the screens come on, and the time to
+  // dark starts again.
   //
   // Every pointer move and key comes here, and nova-system-wake is some eight
   // processes (brightness, the keyboard's light, the clamshell's check): run
@@ -193,25 +209,33 @@ Item {
     if (wanted) blankTimer.arm()
   }
 
-  Timer {
-    id: blankTimer
+  // Plugged in or out under the lock, or the time changed in Settings: the
+  // new time counts from now, while the screens are on; dark, they stay so.
+  onScreenOffAfterChanged: if (wanted && !darkened) blankTimer.arm()
 
+  // The time to dark; a property, so that a test sees it run and stop.
+  property Timer blankTimer: Timer {
     // When it was last started, by the wall clock.
     property double from: 0
 
+    // Never (0) has nothing to run.
     function arm() {
       from = Date.now()
-      restart()
+      if (service.screenOffAfter > 0) restart()
+      else stop()
     }
 
-    interval: 5000
+    interval: Math.max(1000, service.screenOffAfter)
     onTriggered: {
       // Run out while the machine slept, it would blank a screen just woken
       // under the user; the wall clock shows the gap, and it starts again.
       if (Date.now() - from > interval + 2000) arm()
-      // A password being checked keeps the screen on; the fingerprint's PAM
-      // runs all through the lock, so it does not.
-      else if (service.wanted && !password.checking) {
+      // A password being checked keeps the screen on, and the time starts
+      // again, so the screen still goes off should the check never end in a
+      // key (PAM's own wait). The fingerprint's PAM runs all through the
+      // lock, so it does not.
+      else if (service.wanted && password.checking) arm()
+      else if (service.wanted) {
         service.darkened = true
         blanker.run()
       }
@@ -330,9 +354,9 @@ Item {
 
   // ---------------------------------------------------------------- password
 
-  // What the field holds, what PAM is being given, and how the last try went.
-  QtObject {
-    id: password
+  // What the field holds, what PAM is being given, and how the last try went;
+  // a property, so that a test can hold a check under way.
+  property QtObject password: QtObject {
 
     // Whether /etc/pam.d/nova-lock-password is there.
     property bool pamReady: false
@@ -758,6 +782,14 @@ Item {
         lastEvent: service.last.event,
         lastEventAt: service.last.at
       })
+    }
+
+    // Something lit a screen under the lock that was no key or touch (the
+    // lid opened: nova caffeine open): every screen comes on, and the time
+    // to dark starts again, which nothing else would start.
+    function wake(): string {
+      if (service.wanted) service.wake()
+      return "ok"
     }
 
     function preview(): string {

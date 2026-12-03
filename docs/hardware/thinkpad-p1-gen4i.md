@@ -427,12 +427,16 @@ time-to-visible.
 The modem's `mhi_wwan_ctrl mhi0_MBIM: Failed to queue buffer` is loud — 114
 lines — but takes 90 ms, so it is noise, not latency.
 
-**28. The lock screen blanks after 5 s, by design.**
-`src/shell/plugins/lock/Service.qml` has `blankTimer` at `interval: 5000`, which
-runs `nova-brightness-display off` (and the same for the keyboard backlight).
-It re-arms once across a resume, so it reads as ~10 s after opening the lid. It
-is a constant in that file, not a setting. It is only ever noticed when
-unlocking is *already* broken, so fix the unlock first.
+**28. The lock screen blanked after 5 s, by design, until 2026-12-03.**
+`src/shell/plugins/lock/Service.qml` had `blankTimer` at `interval: 5000`,
+which runs `nova-brightness-display off` (and the same for the keyboard
+backlight). It re-armed once across a resume, so it read as ~10 s after
+opening the lid, and it was a constant in that file, not a setting. Five
+seconds turned out too short to read the screen by, plugged in above all:
+now it is five minutes after the last key plugged in and one on battery, for
+every lock, set in Settings → Lock Screen or with `nova idle screen-off`
+(`Commons/IdleTimes.js`). A dark lock screen is still only ever a puzzle
+when unlocking is *already* broken, so fix the unlock first.
 
 **29. Hibernate resume leaves the discrete card powered and invisible, and
 nothing reports it.** A hibernate is a full power cycle: firmware enumerates

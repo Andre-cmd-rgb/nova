@@ -23,6 +23,7 @@ setup() {
   ln -s "$REPO_ROOT/src/cli/bin/nova-settings" "$SCRATCH/bin/nova-settings"
   ln -s "$REPO_ROOT/src/cli/bin/nova-idle-lock" "$SCRATCH/bin/nova-idle-lock"
   ln -s "$REPO_ROOT/src/cli/bin/nova-idle-screensaver" "$SCRATCH/bin/nova-idle-screensaver"
+  ln -s "$REPO_ROOT/src/cli/bin/nova-idle-screen-off" "$SCRATCH/bin/nova-idle-screen-off"
   ln -s "$REPO_ROOT/src/cli/bin/nova-shell-config" "$SCRATCH/bin/nova-shell-config"
   ln -s "$REPO_ROOT/src/cli/bin/nova-hw-battery" "$SCRATCH/bin/nova-hw-battery"
   ln -s "$REPO_ROOT/data/hardware/bin/nova-hw-model" "$SCRATCH/bin/nova-hw-model"
@@ -36,6 +37,7 @@ setup() {
 nova-settings() { PATH=$SAFE_PATH "$SCRATCH/bin/nova-settings" "$@"; }
 nova-idle-lock() { PATH=$SAFE_PATH "$SCRATCH/bin/nova-idle-lock" "$@"; }
 nova-idle-screensaver() { PATH=$SAFE_PATH "$SCRATCH/bin/nova-idle-screensaver" "$@"; }
+nova-idle-screen-off() { PATH=$SAFE_PATH "$SCRATCH/bin/nova-idle-screen-off" "$@"; }
 
 teardown() { teardown_scratch; }
 
@@ -52,7 +54,7 @@ state() { nova-settings state | jq -c "$1"; }
   [ "$(jq -c .appearance <<<"$output")" = '{"theme":"","themes":[],"background":"","backgrounds":0,"font":"","fonts":[],"textSize":12,"adaptive":""}' ]
   [ "$(jq -c .battery <<<"$output")" = '{"present":false}' ]
   [ "$(jq -c .screenTime <<<"$output")" = false ]
-  [ "$(jq -c .lock <<<"$output")" = '{"seconds":300,"screensaver":180,"fingerprint":false}' ]
+  [ "$(jq -c .lock <<<"$output")" = '{"seconds":300,"screensaver":180,"screenOff":300,"screenOffOnBattery":60,"fingerprint":false}' ]
   [ "$(jq -c '[.apps.browsers, .apps.editors, .apps.terminals]' <<<"$output")" = '[[],[],[]]' ]
   [ "$(jq -r .bar.transparent <<<"$output")" = true ]
   [ "$(jq -c '.bar.shown | index("nova.power") != null' <<<"$output")" = true ]
@@ -260,6 +262,10 @@ state() { nova-settings state | jq -c "$1"; }
   [ "$(nova-idle-lock)" = "5 min" ]
   echo '{"version":1,"idle":{"lock":600}}' >"$HOME/.config/nova/shell.json"
   [ "$(state '[.lock.seconds, .bar.transparent, .bar.shown[0]]')" = '[600,true,"nova.menu"]' ]
+  # The lock screen's times to dark: the user's, 0 (never) among them, and
+  # Nova's where the user's lack one.
+  echo '{"version":1,"idle":{"screenOffOnBattery":0}}' >"$HOME/.config/nova/shell.json"
+  [ "$(state '[.lock.screenOff, .lock.screenOffOnBattery]')" = '[300,0]' ]
 }
 
 @test "state: the bar widgets that may be switched off, from their manifests; the rest are always on" {
@@ -473,7 +479,7 @@ state() { nova-settings state | jq -c "$1"; }
   stub nova-shell
   [ "$(nova-idle-screensaver)" = "3 min" ]
   nova-idle-screensaver 5
-  [ "$(jq -c .idle "$HOME/.config/nova/shell.json")" = '{"lock":300,"screensaver":300}' ]
+  [ "$(jq -c .idle "$HOME/.config/nova/shell.json")" = '{"lock":300,"screenOff":300,"screenOffOnBattery":60,"screensaver":300}' ]
   [ "$(nova-idle-screensaver)" = "5 min" ]
   [ "$(state .lock.screensaver)" = 300 ]
   nova-idle-screensaver never
@@ -482,4 +488,45 @@ state() { nova-settings state | jq -c "$1"; }
     run nova-idle-screensaver "$bad"
     [ "$status" -eq 2 ]
   done
+}
+
+# How long the screen stays on under the lock, by the power source.
+@test "idle screen-off: Nova's times, five minutes plugged in and one on battery, a user's shell.json without them too" {
+  [ "$(nova-idle-screen-off)" = $'plugged in  5 min\non battery  1 min' ]
+  mkdir -p "$HOME/.config/nova"
+  echo '{"version":1,"idle":{"lock":600}}' >"$HOME/.config/nova/shell.json"
+  [ "$(nova-idle-screen-off)" = $'plugged in  5 min\non battery  1 min' ]
+}
+
+@test "idle screen-off: each power source's time set alone, said back, and the shell told" {
+  stub nova-shell 'echo "$*" >>"$HOME/shell-calls"'
+  [ "$(nova-idle-screen-off battery 2)" = "On battery, the screen turns off 2 min after the last key under the lock." ]
+  [ "$(jq -c '[.idle.screenOff, .idle.screenOffOnBattery]' "$HOME/.config/nova/shell.json")" = '[300,120]' ]
+  grep -qx -- '-q shell reloadConfig' "$HOME/shell-calls"
+  [ "$(nova-idle-screen-off plugged-in never)" = "Plugged in, the screen stays on under the lock." ]
+  [ "$(jq -c '[.idle.screenOff, .idle.screenOffOnBattery, .idle.lock]' "$HOME/.config/nova/shell.json")" = '[0,120,300]' ]
+  [ "$(nova-idle-screen-off)" = $'plugged in  never\non battery  2 min' ]
+  [ "$(state '[.lock.screenOff, .lock.screenOffOnBattery]')" = '[0,120]' ]
+  nova-idle-screen-off plugged-in 10
+  [ "$(nova-idle-screen-off)" = $'plugged in  10 min\non battery  2 min' ]
+}
+
+@test "idle screen-off: anything else is refused, and nothing is written" {
+  stub nova-shell
+  for wrong in "battery" "battery 0" "battery 721" "battery 1.5" "battery abc" "plugged-in 0" "plugged-in 721" \
+    "plugged-in abc" "plugged-in -5" "battery 1000" "ac 5" "plugged-in five" "5" "battery 5 6"; do
+    # shellcheck disable=SC2086 # the words are the arguments
+    run nova-idle-screen-off $wrong
+    [ "$status" -eq 2 ]
+    [[ $output == "Usage: nova idle screen-off"* ]]
+  done
+  [ ! -e "$HOME/.config/nova/shell.json" ]
+}
+
+@test "idle screen-off: a minute and twelve hours are the ends taken" {
+  stub nova-shell
+  nova-idle-screen-off battery 1
+  nova-idle-screen-off plugged-in 720
+  [ "$(jq -c '[.idle.screenOff, .idle.screenOffOnBattery]' "$HOME/.config/nova/shell.json")" = '[43200,60]' ]
+  [ "$(nova-idle-screen-off)" = $'plugged in  720 min\non battery  1 min' ]
 }

@@ -200,9 +200,14 @@ on_close() {
 
 # Hyprland's switch:off:Lid Switch. Nothing is said: Caffeine is on because
 # it was meant to be, and the bar shows it.
+#
+# Under the lock the lock is told, as no key lit the panel: every screen comes
+# on, and its time to dark starts again (five minutes plugged in, one on
+# battery), where the panel would otherwise stay lit until a key.
 on_open() {
   dpms on
   nova-hyprland-monitor-clamshell || true
+  nova-shell -q lock wake >/dev/null 2>&1 || true
 }
 
 toggle() { if armed; then release; else arm; fi; }
