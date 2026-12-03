@@ -15,9 +15,10 @@ readonly bin=${NOVA_BIN:-/usr/lib/nova/bin}
 # nova-apps-catalog the App Center's list of apps; nova-keyring-migrate and
 # nova-password-change are the session's and Settings' own, and the second
 # reads passwords on a stdin a terminal would echo; nova-pinentry,
-# nova-share-picker, nova-sim-pin and nova-tray-quit are nova-sessiond under
-# the names gpg-agent, the screen-sharing portal, mobile-data and the tray's
-# menu run it by; nova-launch starts every app, from keys, the menu and the
+# nova-share-picker, nova-sim-pin, nova-tray-quit and nova-file-picker are
+# nova-sessiond under the names gpg-agent, the screen-sharing portal,
+# mobile-data, the tray's menu and Settings' Add… for backgrounds run it
+# by; nova-launch starts every app, from keys, the menu and the
 # helpers, and takes a command, not a verb; nova-calendar-sync is the
 # Calendar's; nova-battery-info is the power panel's and the battery
 # notification's. A compiled helper missing here is listed with no summary
@@ -27,6 +28,7 @@ declare -A compiled=(
   [nova-battery]="Battery Life: measured runtime, draw and health of this battery"
   [nova-battery-info]=""
   [nova-calendar-sync]=""
+  [nova-file-picker]=""
   [nova-keyring-migrate]=""
   [nova-launch]=""
   [nova-password-change]=""
