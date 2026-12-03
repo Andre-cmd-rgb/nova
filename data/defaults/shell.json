@@ -5,7 +5,7 @@
     "lock": 300
   },
   "bar": {
-    "transparent": false,
+    "transparent": true,
     "centerAnchor": "nova.clock",
     "layout": {
       "left": [

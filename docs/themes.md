@@ -55,7 +55,7 @@ Each theme remembers its own pick.
 
 ## A see-through bar
 
-Settings → Menu Bar → **Transparent**, a double click on an empty part of the bar, or `nova bar transparent toggle`. Over a bright or busy photo, a soft shade sits behind the bar's text so it stays readable.
+The bar is see-through by default. Settings → Menu Bar → **Transparent**, a double click on an empty part of the bar, or `nova bar transparent toggle`. Over a bright or busy photo, a soft shade sits behind the bar's text so it stays readable.
 
 The terminal is a little see-through too. For a solid one, add to `~/.config/foot/foot.ini`:
 
