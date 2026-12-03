@@ -133,18 +133,31 @@ setup_file() {
   [[ ${lines[0]} == "nova-install: install Nova"* ]]
 }
 
-# Each runs the nova-cmd-help beside it, so its help is there whether or not
-# PATH has Nova's helpers (a full path from a terminal, or the installer's
-# stick, where nova-hw-packages has one of its own).
+# Each runs the nova-cmd-help beside the file itself, so its help is there
+# whether or not PATH has Nova's helpers (a full path from a terminal, or
+# the installer's stick, where nova-hw-packages has one of its own), and
+# whatever ran it: a link to it elsewhere, bash with a relative path, or
+# the source tree.
 @test "every helper that prints its header as its help runs nova-cmd-help from beside it" {
-  local file name checked=0 wrong=()
+  local file name checked=0 wrong=() source
+  setup_scratch
+  mkdir "$SCRATCH/links"
   for file in "$ROOT"/usr/lib/nova/bin/*; do
     name=${file##*/}
     [[ $name != nova-cmd-help ]] && grep -q nova-cmd-help "$file" || continue
     checked=$((checked + 1))
     PATH=/usr/bin:/bin run "$file" --help
     [[ $status -eq 0 && ${lines[0]} == "Usage: $name "* ]] || wrong+=("$name: $status ${lines[0]:-}")
+    ln -s "$file" "$SCRATCH/links/$name"
+    PATH=/usr/bin:/bin run "$SCRATCH/links/$name" --help
+    [[ $status -eq 0 && ${lines[0]} == "Usage: $name "* ]] || wrong+=("$name through a link: $status ${lines[0]:-}")
+    run bash -c 'cd "${1%/*}" && PATH=/usr/bin:/bin bash "${1##*/}" --help' _ "$file"
+    [[ $status -eq 0 && ${lines[0]} == "Usage: $name "* ]] || wrong+=("bash $name: $status ${lines[0]:-}")
+    source=$(source_of "$(readlink -f "$file")")
+    PATH=/usr/bin:/bin run "$REPO_ROOT/$source" --help
+    [[ $status -eq 0 && ${lines[0]} == "Usage: $name "* ]] || wrong+=("$source: $status ${lines[0]:-}")
   done
+  teardown_scratch
   [ "${#wrong[@]}" -eq 0 ] || { printf '%s\n' "${wrong[@]}"; false; }
   [ "$checked" -ge 5 ]
 }
