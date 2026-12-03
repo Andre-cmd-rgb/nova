@@ -16,6 +16,7 @@
 //   bluetooth-pairing  the questions of a pairing the user picked, on the shell's card
 //   printing         a printer out of paper or jammed, and a held job's password on the card, while jobs are queued
 //   batch-jobs       builds, compilers and encodes step back while something waits for a CPU
+//   camera-watch     which apps hold a camera, for the shell's privacy indicator
 //
 // A duty that fails says why and starts again after a pause, longer each time
 // in a row; the others go on meanwhile. One with nothing to do here (no
@@ -24,6 +25,7 @@
 mod automount;
 mod batch;
 mod bluetooth;
+mod camera;
 mod clock;
 mod common;
 mod crash;
@@ -52,7 +54,7 @@ use common::{Backoff, Context};
 
 type Duty = fn(&Context) -> Result<(), String>;
 
-const DUTIES: [(&str, Duty); 11] = [
+const DUTIES: [(&str, Duty); 12] = [
     (idle::DUTY, idle::run),
     (sleep::DUTY, sleep::run),
     (clock::DUTY, clock::run),
@@ -64,6 +66,7 @@ const DUTIES: [(&str, Duty); 11] = [
     (keyring::DUTY, keyring::run),
     (filechooser::DUTY, filechooser::run),
     (batch::DUTY, batch::run),
+    (camera::DUTY, camera::run),
 ];
 
 /// Runs a duty again after each failure: 2 s after the first in a row, up to
@@ -166,7 +169,9 @@ fn main() {
     // SAFETY: the set made above and a valid pointer.
     unsafe { sigwait(&stopping, &mut signal) };
     // Stopped, it holds the screen awake for nobody: the shell counts idle
-    // time again. logind's inhibitor goes with the process.
+    // time again, and says no app holds a camera. logind's inhibitor goes
+    // with the process.
     idle::clean_up(&ctx);
+    camera::clean_up(&ctx);
     std::process::exit(0);
 }

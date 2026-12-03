@@ -179,21 +179,27 @@ impl Procs {
     /// The name a process was started by: its command's file name, or else
     /// the kernel's short name for it.
     fn command(&self, pid: u32) -> Option<String> {
-        let dir = self.root.join(pid.to_string());
-        let line = fs::read(dir.join("cmdline")).unwrap_or_default();
-        let first = line.split(|b| *b == 0).next().unwrap_or_default();
-        let name = String::from_utf8_lossy(first);
-        let name = name.rsplit('/').next().unwrap_or_default().trim();
-        if !name.is_empty() {
-            return Some(name.to_owned());
-        }
-        let comm = fs::read_to_string(dir.join("comm")).ok()?;
-        Some(comm.trim().to_owned()).filter(|c| !c.is_empty())
+        command_of(&self.root, pid)
     }
 }
 
+/// The name <pid> under <root> was started by: its command's file name, or
+/// else the kernel's short name for it.
+pub fn command_of(root: &Path, pid: u32) -> Option<String> {
+    let dir = root.join(pid.to_string());
+    let line = fs::read(dir.join("cmdline")).unwrap_or_default();
+    let first = line.split(|b| *b == 0).next().unwrap_or_default();
+    let name = String::from_utf8_lossy(first);
+    let name = name.rsplit('/').next().unwrap_or_default().trim();
+    if !name.is_empty() {
+        return Some(name.to_owned());
+    }
+    let comm = fs::read_to_string(dir.join("comm")).ok()?;
+    Some(comm.trim().to_owned()).filter(|c| !c.is_empty())
+}
+
 /// <pid>'s stat, status and cgroup under <root>.
-fn read_proc(root: &Path, pid: u32) -> Option<Proc> {
+pub fn read_proc(root: &Path, pid: u32) -> Option<Proc> {
     let dir = root.join(pid.to_string());
     let stat = fs::read_to_string(dir.join("stat")).ok()?;
     // After the name, which may hold spaces and brackets: field 3 on.
@@ -229,13 +235,13 @@ fn read_proc(root: &Path, pid: u32) -> Option<Proc> {
 /// Where a cgroup is under the user's service manager: the slices it is in,
 /// outermost first, the unit, and the unit's own cgroup.
 #[derive(Debug, PartialEq)]
-struct Place {
+pub struct Place {
     slices: Vec<String>,
     unit: String,
     path: String,
 }
 
-fn place(cgroup: &str, uid: u32) -> Option<Place> {
+pub fn place(cgroup: &str, uid: u32) -> Option<Place> {
     let manager = format!("/user.slice/user-{uid}.slice/user@{uid}.service");
     let rest = cgroup.strip_prefix(&manager)?.strip_prefix('/')?;
     let mut path = manager;
@@ -285,7 +291,7 @@ fn unescape(text: &str) -> String {
 /// autostart entry's (app-<id>@autostart.service) is an app's only when its
 /// entry is one a user would call an app: not NoDisplay (the keyring's
 /// agents, the accessibility bus), not Hidden.
-fn app_of(place: &Place, folders: &[PathBuf]) -> Option<String> {
+pub fn app_of(place: &Place, folders: &[PathBuf]) -> Option<String> {
     let id = unit_app(place, folders)?;
     if place.unit.ends_with("@autostart.service") {
         let (autostart, apps): (Vec<&PathBuf>, Vec<&PathBuf>) =
@@ -371,7 +377,7 @@ fn entry_id(procs: &Procs, pid: u32, folders: &[PathBuf]) -> Option<String> {
 /// starts the program of that name and nothing more (a unit named
 /// google-chrome-stable, as nova-launch-browser names Chrome's:
 /// google-chrome.desktop).
-fn app_entry(app: &str, folders: &[PathBuf]) -> Option<PathBuf> {
+pub fn app_entry(app: &str, folders: &[PathBuf]) -> Option<PathBuf> {
     folders
         .iter()
         .map(|f| f.join(format!("{app}.desktop")))
@@ -522,7 +528,7 @@ fn icon_names(icon: &Icon, app: &str, folders: &[PathBuf]) -> bool {
 
 /// Whether <app>'s entry is a terminal's (Categories: TerminalEmulator): a
 /// terminal's unit holds what was started from it, and what it let go of.
-fn is_terminal(app: &str, folders: &[PathBuf]) -> bool {
+pub fn is_terminal(app: &str, folders: &[PathBuf]) -> bool {
     app_entry(app, folders)
         .and_then(|f| crash::entry_value(&f, "Categories"))
         .is_some_and(|c| c.split(';').any(|c| c == "TerminalEmulator"))

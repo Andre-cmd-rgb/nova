@@ -1,5 +1,5 @@
 [Unit]
-Description=Nova's session watchers: apps keeping the screen awake, the lock before sleep, crashes, displays and drives
+Description=Nova's session watchers: apps keeping the screen awake, the lock before sleep, crashes, displays, drives and the apps using a camera
 Documentation=https://github.com/Andre-cmd-rgb/nova/blob/main/docs/ARCHITECTURE.md
 # The duties ask the shell to lock and talk to Hyprland, so they need the
 # session's NOVA_PATH, WAYLAND_DISPLAY and HYPRLAND_INSTANCE_SIGNATURE, which

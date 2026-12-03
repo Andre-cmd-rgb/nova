@@ -214,7 +214,10 @@ extern "C" {
     fn flock(fd: c_int, operation: c_int) -> c_int;
 }
 
+pub const IN_ATTRIB: u32 = 0x4;
 pub const IN_CLOSE_WRITE: u32 = 0x8;
+pub const IN_CLOSE_NOWRITE: u32 = 0x10;
+pub const IN_OPEN: u32 = 0x20;
 pub const IN_MOVED_FROM: u32 = 0x40;
 pub const IN_MOVED_TO: u32 = 0x80;
 pub const IN_CREATE: u32 = 0x100;
@@ -223,7 +226,7 @@ const IN_NONBLOCK: c_int = 0o4000;
 const IN_CLOEXEC: c_int = 0o2000000;
 
 /// An inotify descriptor watching one folder for files written, made,
-/// moved and removed in it.
+/// moved and removed in it, and any more files or folders added to it.
 pub struct FolderWatch {
     file: fs::File,
 }
@@ -248,11 +251,24 @@ impl FolderWatch {
         })
     }
 
+    /// Watches <path> too, a file or a folder, for the events in <mask>.
+    pub fn add(&self, path: &Path, mask: u32) -> io::Result<()> {
+        let path = CString::new(path.as_os_str().as_encoded_bytes())
+            .map_err(|_| io::ErrorKind::InvalidInput)?;
+        // SAFETY: a live inotify descriptor and a NUL-terminated path.
+        if unsafe { inotify_add_watch(self.file.as_raw_fd(), path.as_ptr(), mask) } < 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(())
+    }
+
     pub fn fd(&self) -> RawFd {
         self.file.as_raw_fd()
     }
 
-    /// The names of the files the events waiting were about, and empties the queue.
+    /// The names of the files the events waiting were about, and empties the
+    /// queue: an event about a file watched by itself, not through its
+    /// folder, has the empty name.
     pub fn names(&self) -> Vec<String> {
         let mut names = Vec::new();
         let mut buffer = [0u8; 4096];
