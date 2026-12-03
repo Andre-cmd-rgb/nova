@@ -1,0 +1,557 @@
+.pragma library
+
+// Settings' search: what each page says, read from the QML that draws it,
+// and what a search for some words lists of it.
+//
+// Nothing here keeps a list of what is on a page. A page is the Component
+// Panel.qml's Loader shows for it, and what it says is read from that
+// Component, from the Settings files it uses, and from the files those use:
+// a title written out is a section, a label written out a row, with the
+// detail under it, the labels of the options it offers (a ButtonGroup's)
+// and its buttons' text as words of its own. A Repeater's model of labels is
+// a row each (About's). Words worked out as the page runs (a device's name,
+// a network's) are not read: they are not a setting to look for. A sheet
+// (SettingsSheet, and a file built on one) is a question asked over a page,
+// not part of it, and so is a row that asks one or says there is nothing
+// ("Keep these display settings?", "No printers"). A page's other words are its entry's aliases in
+// menu.jsonc (settings.<page>), which the menu's search goes by too.
+//
+// index() reads the pages; find() lists what a search finds; targetIn()
+// finds the row a result names on the page as it is drawn.
+
+// ---------------------------------------------------------------- reading
+
+// <text> with every comment as spaces and the inside of every string,
+// template and regular expression as spaces too, line breaks kept: the same
+// length, so that a place in one is the same place in the other, and a
+// brace, a quote or a // in a string or a comment is never read as code.
+function skeleton(text) {
+  const out = []
+  const n = text.length
+  const blank = part => part.indexOf("\n") < 0 ? " ".repeat(part.length) : part.replace(/[^\n]/g, " ")
+  const space = c => c === " " || c === "\n" || c === "\t" || c === "\r"
+  const special = /\/\/|\/\*|["'`/]/g
+  let i = 0
+  // The last character of code that is not a space: a / after one of
+  // these starts a regular expression, after anything else it divides.
+  let last = ""
+  let m
+  while ((m = special.exec(text)) !== null) {
+    const at = m.index
+    if (at > i) {
+      out.push(text.slice(i, at))
+      let k = at - 1
+      while (k >= i && space(text[k])) k--
+      if (k >= i) last = text[k]
+    }
+    const token = m[0]
+    let stop
+    if (token === "//" || token === "/*") {
+      const end = token === "//" ? text.indexOf("\n", at) : text.indexOf("*/", at + 2)
+      stop = end < 0 ? n : token === "//" ? end : end + 2
+      out.push(blank(text.slice(at, stop)))
+    } else if (token === "/" && !(last === "" || "(,=:[!&|?{};".indexOf(last) >= 0)) {
+      out.push("/")
+      last = "/"
+      stop = at + 1
+    } else {
+      // A string, a template or a regular expression: its quotes kept, all
+      // inside blanked; one its line ends before it closes ends there.
+      let j = at + 1
+      let inClass = false
+      while (j < n) {
+        const d = text[j]
+        if (d === "\\") j++
+        else if (token === "/" && d === "[") inClass = true
+        else if (token === "/" && d === "]") inClass = false
+        else if (d === token && !inClass) break
+        else if (d === "\n" && token !== "`") break
+        j++
+      }
+      j = Math.min(j, n)
+      const closed = j < n && text[j] === token
+      out.push(token, blank(text.slice(at + 1, j)), closed ? token : "")
+      last = token
+      stop = closed ? j + 1 : j
+    }
+    i = stop
+    special.lastIndex = stop
+  }
+  if (i < n) out.push(text.slice(i))
+  return out.join("")
+}
+
+// A string literal as the text it holds: "Wi-Fi", 'Wi-Fi', "\u{F042A}".
+function literal(source) {
+  const quote = source[0]
+  let inner = source.slice(1, -1)
+  if (quote === "'") inner = inner.replace(/\\'/g, "'").replace(/"/g, "\\\"")
+  inner = inner.replace(/\\u\{([0-9a-fA-F]+)\}/g, (all, hex) => String.fromCodePoint(parseInt(hex, 16)))
+  try {
+    return JSON.parse("\"" + inner + "\"")
+  } catch (notJson) {
+    return inner
+  }
+}
+
+// The objects of a QML file as a tree, under a root of no type. An object
+// is { type, qualified, props, labels, children }: the name before its
+// brace (the last part of Commons.Foo, which is qualified), its own
+// properties set to one string (and its id), by name; the label: strings in
+// the JavaScript objects of its own properties, each with the property it
+// is under ({ prop: "options", label: "Sleep" }); and the objects inside it.
+function outline(text) {
+  text = String(text || "")
+  const bare = skeleton(text)
+  const root = { type: "", qualified: false, start: -1, end: bare.length, script: false, props: {}, labels: [], children: [], blocks: [] }
+  const stack = [root]
+  const braces = /[{}]/g
+  const isName = c => c === "_" || c === "." || (c >= "a" && c <= "z") || (c >= "A" && c <= "Z") || (c >= "0" && c <= "9")
+  let m
+  while ((m = braces.exec(bare)) !== null) {
+    const i = m.index
+    if (m[0] === "{") {
+      const parent = stack[stack.length - 1]
+      // An object is a type's name and a brace (Line {, Commons.Foo {); any
+      // other brace is script's (a function, an if, an object), and so is
+      // all inside it.
+      let type = ""
+      let qualified = false
+      if (!parent.script) {
+        let k = i - 1
+        while (k >= 0 && (bare[k] === " " || bare[k] === "\n" || bare[k] === "\t" || bare[k] === "\r")) k--
+        const end = k + 1
+        while (k >= 0 && isName(bare[k])) k--
+        const parts = bare.slice(k + 1, end).split(".")
+        const last = parts[parts.length - 1]
+        if (bare[k] !== "$" && last >= "A" && last < "[" && parts.every(part => /^[A-Za-z_]\w*$/.test(part))) {
+          type = last
+          qualified = parts.length > 1
+        }
+      }
+      const block = {
+        type: type, qualified: qualified, start: i, end: bare.length,
+        script: !type, props: {}, labels: [], children: [], blocks: []
+      }
+      ;(block.script ? parent.blocks : parent.children).push(block)
+      stack.push(block)
+    } else if (stack.length > 1) {
+      stack.pop().end = i
+    }
+  }
+  read(root, text, bare)
+  return root
+}
+
+// Fills in an object's props and labels, and its children's.
+function read(object, text, bare) {
+  const from = object.start + 1
+  // Its own text: what is inside it, with what is inside its children and
+  // its script as spaces, the same length.
+  const inner = object.children.concat(object.blocks).sort((a, b) => a.start - b.start)
+  const parts = []
+  let at = from
+  for (const part of inner) {
+    // An object inside ends a statement, as a line does.
+    parts.push(bare.slice(at, part.start), " ".repeat(part.end - part.start) + (part.script ? " " : ";"))
+    at = part.end + 1
+  }
+  parts.push(bare.slice(at, object.end))
+  const body = parts.join("")
+  let m
+  // name: at the start of a statement, a property declared with one too,
+  // or a function.
+  const starts = []
+  const found = /(^|[\n;])[ \t]*(?:(?:readonly|required|default)[ \t]+)*(?:(?:property[ \t]+[\w<>.]+[ \t]+)?([a-z_]\w*)[ \t]*:|function[ \t]+\w+[ \t]*\()/g
+  const value = /[ \t]*(["']|[a-z_]\w*)?/g
+  const after = /[ \t\r]*([\n;]?)/g
+  while ((m = found.exec(body)) !== null) {
+    const start = m.index + m[0].length
+    starts.push({ name: m[2] || "function", at: from + start })
+    if (!m[2]) continue
+    value.lastIndex = start
+    const given = value.exec(body)
+    const first = given[1] || ""
+    if (first === "\"" || first === "'") {
+      const open = start + given[0].length - 1
+      const close = body.indexOf(first, open + 1)
+      if (close < 0) continue
+      after.lastIndex = close + 1
+      const tail = after.exec(body)
+      if (tail[1] || tail.index + tail[0].length === body.length) object.props[m[2]] = literal(text.slice(from + open, from + close + 1))
+    } else if (m[2] === "id" && first) {
+      object.props.id = first
+    }
+  }
+  // The label: strings in the script under each property, but a handler's
+  // or a function's, which says nothing on the page; a label worked out
+  // from something else left out.
+  const labels = /\blabel\s*:\s*(["'])/g
+  const ends = /\s*([,}\]]?)/g
+  let under = -1
+  for (const block of object.blocks) {
+    while (under + 1 < starts.length && starts[under + 1].at <= block.start) under++
+    const prop = under >= 0 ? starts[under].name : ""
+    if (prop === "function" || /^on[A-Z]/.test(prop)) continue
+    const span = bare.slice(block.start, block.end + 1)
+    if (span.indexOf("label") < 0) continue
+    labels.lastIndex = 0
+    while ((m = labels.exec(span)) !== null) {
+      const open = m.index + m[0].length - 1
+      const close = span.indexOf(m[1], open + 1)
+      if (close < 0) break
+      ends.lastIndex = close + 1
+      if (ends.exec(span)[1]) object.labels.push({ prop: prop, label: literal(text.substr(block.start + open, close + 1 - open)) })
+    }
+  }
+  for (const child of object.children) read(child, text, bare)
+}
+
+// ---------------------------------------------------------------- the index
+
+// What each page says, by the page's id: { <id>: [entry, ...] } in the
+// page's order. An entry is { kind, label, section, words }: kind "section"
+// or "row"; label its title or label as written; section the title of the
+// section it is in ("" for none); words what else it says (its detail, its
+// options, its buttons).
+//
+// <panel> is Panel.qml's text; read(type) gives the text of <type>.qml in
+// Settings' folder, or "" for a type that has none there (Text, Toggle).
+function index(panel, readType) {
+  const files = new Map()
+  const fileOf = type => {
+    if (!files.has(type)) {
+      const text = readType(type)
+      const top = text ? outline(text).children[0] : null
+      files.set(type, top || null)
+    }
+    return files.get(type)
+  }
+  // An object with what its type's file adds: its types, outermost last;
+  // its props over the file's; the file's labels and children, then its own.
+  const expand = (object, seen) => {
+    const file = object.qualified || seen.has(object.type) ? null : fileOf(object.type)
+    if (!file) return { types: [object.type], props: object.props, labels: object.labels, children: object.children }
+    const inner = expand(file, new Set(seen).add(object.type))
+    return {
+      types: [object.type].concat(inner.types),
+      props: Object.assign({}, inner.props, object.props),
+      labels: inner.labels.concat(object.labels),
+      children: inner.children.concat(object.children)
+    }
+  }
+
+  const visit = (object, at, entries) => {
+    const whole = expand(object, new Set())
+    if (whole.types.indexOf("SettingsSheet") >= 0) return
+    const props = whole.props
+    let here = at
+    if (typeof props.title === "string" && props.title.trim()) {
+      const section = { kind: "section", label: props.title.trim(), section: "", words: [] }
+      entries.push(section)
+      here = { section: section, row: null }
+    }
+    if (typeof props.label === "string" && props.label.trim()) {
+      if (/\?$|^No\s/.test(props.label.trim())) return
+      const row = { kind: "row", label: props.label.trim(), section: here.section ? here.section.label : "", words: [] }
+      if (typeof props.detail === "string" && props.detail.trim()) row.words.push(props.detail.trim())
+      entries.push(row)
+      here = { section: here.section, row: row }
+    }
+    const holder = here.row || here.section
+    if (holder && whole.types.indexOf("Button") >= 0 && typeof props.text === "string" && props.text.trim()) holder.words.push(props.text.trim())
+    for (const found of whole.labels) {
+      if (!found.label.trim()) continue
+      // A model's labels are rows a delegate draws; any other's are what a
+      // row offers.
+      if (found.prop === "model") entries.push({ kind: "row", label: found.label.trim(), section: here.section ? here.section.label : "", words: [] })
+      else if (holder) holder.words.push(found.label.trim())
+    }
+    for (const child of whole.children) visit(child, here, entries)
+  }
+
+  const top = outline(panel)
+  const objects = []
+  const gather = object => {
+    for (const child of object.children) {
+      objects.push(child)
+      gather(child)
+    }
+  }
+  gather(top)
+  const components = new Map()
+  for (const object of objects) {
+    if (object.type === "Component" && object.props.id) components.set(object.props.id, object)
+  }
+  // The page Loader's switch: case "wifi": return wifiPage, and the default.
+  const text = String(panel || "")
+  const cases = new Map()
+  let m
+  const found = /case\s+"([^"]+)"\s*:\s*return\s+(\w+)/g
+  while ((m = found.exec(text)) !== null) cases.set(m[1], m[2])
+  const fallback = (text.match(/default\s*:\s*return\s+(\w+)/) || [])[1] || ""
+
+  const pages = {}
+  for (const id of pageIds(text)) {
+    const component = components.get(cases.has(id) ? cases.get(id) : fallback)
+    const entries = []
+    // The Page in the Component: its title is the page's, not a section.
+    for (const page of component ? component.children : []) {
+      for (const child of expand(page, new Set()).children) visit(child, { section: null, row: null }, entries)
+    }
+    pages[id] = entries
+  }
+  return pages
+}
+
+// The ids of the pages in Panel.qml's allPages, in its order.
+function pageIds(panel) {
+  const list = (String(panel || "").match(/\ballPages\s*:\s*\[([\s\S]*?)\n\s*\]/) || [])[1] || ""
+  const ids = []
+  const found = /\{\s*id:\s*"([^"]+)"/g
+  let m
+  while ((m = found.exec(list)) !== null) ids.push(m[1])
+  return ids
+}
+
+// Each page's other words, by its id: the aliases of its entry in the menu,
+// settings.<id>, from MenuModel's catalog.
+function keywordsOf(catalog) {
+  const words = {}
+  for (const [id, item] of catalog.items) {
+    if (id.indexOf("settings.") === 0 && item.parent === "settings") words[id.slice(9)] = item.aliases.slice()
+  }
+  return words
+}
+
+// ---------------------------------------------------------------- searching
+
+// A text folded for comparing: lower case, without accents.
+function folded(text) {
+  return String(text || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase()
+}
+
+// The words of a text: its letters and digits, and the ones a hyphen joins
+// taken whole too, so that "Wi-Fi" is wi, fi and wifi; an apostrophe joins
+// as it is dropped (can't, cant).
+function wordsOf(text) {
+  const plain = folded(text).replace(/['’]/g, "")
+  const words = plain.split(/[^a-z0-9]+/).filter(Boolean)
+  for (const joined of plain.match(/[a-z0-9]+(?:-[a-z0-9]+)+/g) || []) words.push(joined.replace(/-/g, ""))
+  return words
+}
+
+// The words of a search: as wordsOf(), without the joined ones ("wi-fi" is
+// wi and fi, each of which Wi-Fi has).
+function termsOf(query) {
+  return folded(query).replace(/['’]/g, "").split(/[^a-z0-9]+/).filter(Boolean)
+}
+
+// A text with nothing but its letters and digits, to say whether two are
+// the same name: "wifi" is Wi-Fi, "keyboard mouse" Keyboard & Mouse.
+function compact(text) {
+  return folded(text).replace(/[^a-z0-9]+/g, "")
+}
+
+// Whether a word of a search starts a word of a text, the search's word
+// without its ending too, so that "charge" finds charging and "displays"
+// display.
+function starts(word, term) {
+  if (word.indexOf(term) === 0) return true
+  const stem = term.length >= 5 ? term.replace(/(?:ing|ed|es|e|s)$/, "") : term
+  return stem.length >= 4 && stem !== term && word.indexOf(stem) === 0
+}
+
+// Whether <words> has a word <term> starts.
+function has(words, term) {
+  return words.some(word => starts(word, term))
+}
+
+// Whether every one of <terms> starts one of <words>.
+function holds(words, terms) {
+  return terms.every(term => has(words, term))
+}
+
+// A section's title as a result shows it: one in capitals in the case of a
+// sentence ("CHARGE LIMIT", Charge limit), its words that some other text
+// writes with capitals inside them as that one does ("WI-FI BAND", Wi-Fi
+// band; "CUSTOM DNS", Custom DNS); a title of one short word stays (PIN).
+function titled(title, forms) {
+  if (/[a-z]/.test(title)) return title
+  const words = title.split(/\s+/)
+  if (words.length === 1 && title.length <= 3) return title
+  const said = words.map(word => forms[word.toLowerCase()] || word.toLowerCase()).join(" ")
+  return said.charAt(0).toUpperCase() + said.slice(1)
+}
+
+// The words written with a capital after their first letter (Wi-Fi, DNS,
+// GPU) in <texts>, by their lower case; a text all in capitals (a title)
+// says nothing of its words.
+function capitalised(texts) {
+  const forms = {}
+  for (const text of texts) {
+    if (!/[a-z]/.test(text)) continue
+    for (const word of String(text || "").split(/[\s,.;:()]+/)) {
+      if (word.length > 1 && /[A-Z]/.test(word.slice(1)) && !/[a-z]{2}[A-Z]/.test(word)) forms[word.toLowerCase()] = word
+    }
+  }
+  return forms
+}
+
+// An entry's words as find() compares them, worked out at the first search
+// and kept with it: its label compacted, its label's words, those with its
+// other words', and its section's.
+function wordsOfEntry(entry) {
+  if (!entry.known) {
+    const own = wordsOf(entry.label)
+    entry.known = {
+      label: compact(entry.label),
+      own: own,
+      said: own.concat([].concat.apply([], entry.words.map(wordsOf))),
+      section: wordsOf(entry.section)
+    }
+  }
+  return entry.known
+}
+
+// What a search for <query> lists: { rows, best }. For each page it finds,
+// best first, a row for the page, then a row for each section and row
+// found on it, in the page's order. A row of the list is
+// { kind: "page" | "section" | "row", page, icon, label, hint, target }:
+// label is what it shows, hint a line under it (the section, between two
+// rows of one name; the option or detail that matched), target what
+// targetIn() looks for ({ kind, label, section } as the page writes them;
+// null for a page). best is the index of the row the search found best.
+//
+// <read> is what SettingsIndex read: { pages, keywords, forms }, what
+// index() read of each page, each page's other words (keywordsOf()) and the
+// words some text writes with capitals (capitalised()); <pages> the pages
+// to search, in the sidebar's order, { id, label, icon }.
+function find(read, pages, query) {
+  const index = (read && read.pages) || {}
+  const keywords = (read && read.keywords) || {}
+  const forms = (read && read.forms) || {}
+  const terms = termsOf(query)
+  const wanted = compact(query)
+  if (!terms.length) return { rows: [], best: -1 }
+  const groups = []
+  pages.forEach((page, order) => {
+    const others = keywords[page.id] || []
+    const name = compact(page.label)
+    const nameWords = wordsOf(page.label)
+    const otherWords = [].concat.apply([], others.map(wordsOf))
+    // The page itself: by its name, else by its other words.
+    let pageRank = -1
+    if (name === wanted) pageRank = 0
+    else if (name.indexOf(wanted) === 0 && holds(nameWords, terms)) pageRank = 1
+    else if (holds(nameWords, terms)) pageRank = 2
+    else if (others.some(other => compact(other) === wanted)) pageRank = 2
+    else if (holds(nameWords.concat(otherWords), terms)) pageRank = 3
+    const context = nameWords.concat(otherWords)
+    const hits = []
+    for (const entry of index[page.id] || []) {
+      const known = wordsOfEntry(entry)
+      const label = known.label
+      const own = known.own
+      const said = known.said
+      const around = context.concat(known.section)
+      // Every word its own, or some its own and the rest the section's or
+      // the page's: "battery limit" finds Battery's Limit charging, and
+      // "battery" alone none of Battery's rows but those that say it.
+      if (!terms.some(term => has(said, term))) continue
+      if (!holds(said.concat(around), terms)) continue
+      let rank = 6
+      if (label === wanted) rank = 1
+      else if (label.indexOf(wanted) === 0) rank = 2
+      else if (holds(own, terms)) rank = 3
+      else if (holds(said, terms)) rank = 4
+      // The option or the detail that has a word the label does not.
+      let hint = ""
+      if (rank >= 4) {
+        const missing = terms.filter(term => !has(own, term))
+        hint = entry.words.find(word => missing.some(term => has(wordsOf(word), term))) || ""
+      }
+      hits.push({ entry: entry, rank: rank, hint: hint })
+    }
+    if (pageRank < 0 && !hits.length) return
+    groups.push({ page: page, order: order, pageRank: pageRank, hits: tidy(hits) })
+  })
+  const bestOf = group => Math.min(group.pageRank < 0 ? 99 : group.pageRank, ...group.hits.map(hit => hit.rank))
+  groups.sort((a, b) => bestOf(a) - bestOf(b) || a.order - b.order)
+
+  const rows = []
+  let best = -1
+  let bestRank = 99
+  for (const group of groups) {
+    const page = group.page
+    if (group.pageRank >= 0 && group.pageRank < bestRank) { best = rows.length; bestRank = group.pageRank }
+    rows.push({ kind: "page", page: page.id, icon: page.icon || "", label: page.label, hint: "", target: null })
+    for (const hit of group.hits) {
+      const entry = hit.entry
+      if (hit.rank < bestRank) { best = rows.length; bestRank = hit.rank }
+      rows.push({
+        kind: entry.kind, page: page.id, icon: "",
+        label: entry.kind === "section" ? titled(entry.label, forms) : entry.label,
+        hint: hit.hint ? hit.hint : hit.twin && entry.section ? titled(entry.section, forms) : "",
+        target: { kind: entry.kind, label: entry.label, section: entry.section }
+      })
+    }
+  }
+  return { rows: rows, best: best }
+}
+
+// A page's finds as a list shows them: a row once under its section (two
+// Lines of one label shown in turn), a section left out where a row in it
+// has its name (Night Light's switch, under NIGHT LIGHT), and twins (one
+// label under two sections, Sound's Volume) marked so that each says which.
+function tidy(hits) {
+  const kept = []
+  const seen = new Set()
+  for (const hit of hits) {
+    const entry = hit.entry
+    const key = entry.kind + "\n" + folded(entry.label) + "\n" + entry.section
+    if (seen.has(key)) continue
+    if (entry.kind === "section" && hits.some(other => other.entry.kind === "row" && other.entry.section === entry.label && folded(other.entry.label) === folded(entry.label))) continue
+    seen.add(key)
+    kept.push(hit)
+  }
+  for (const hit of kept) {
+    hit.twin = hit.entry.kind === "row" && kept.some(other => other !== hit && other.entry.kind === "row" && folded(other.entry.label) === folded(hit.entry.label))
+  }
+  return kept
+}
+
+// ---------------------------------------------------------------- on a page
+
+// The item a result names on <page>, the page as it is drawn: a section by
+// its title, a row by its label, among those shown; of several, the one
+// under the section the result was read in (Sound's two Volumes), else the
+// first. null when the page shows none (a row this computer has no use for).
+function targetIn(page, target) {
+  if (!page || !target) return null
+  let first = null
+  let under = null
+  const walk = (item, section) => {
+    for (const child of item.children || []) {
+      if (!child || !child.visible) continue
+      const title = typeof child.title === "string" ? child.title : ""
+      const named = target.kind === "section" ? title : typeof child.label === "string" ? child.label : ""
+      if (named === target.label) {
+        if (!first) first = child
+        if (!under && (section === target.section || target.kind === "section")) under = child
+      }
+      walk(child, title || section)
+    }
+  }
+  walk(page, "")
+  return under || first
+}
+
+// Lays out <item> and what is in it now, the innermost first, rather than
+// at the next frame: a Column places its children once a frame, and a page
+// just made has yet to be.
+function layOut(item) {
+  if (!item) return
+  for (const child of item.children || []) layOut(child)
+  if (typeof item.forceLayout === "function") item.forceLayout()
+}

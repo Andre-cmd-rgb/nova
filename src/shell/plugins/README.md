@@ -184,7 +184,7 @@ linked from their names.
 | Media | `nova.media` | service `services/media/Service.qml`, widget `services/media/BarWidget.qml` | the MPRIS players, and what plays |
 | Night Light | `nova.nightlight` | service `services/nightlight/Service.qml` | hyprsunset's colour temperature, and its schedule; its section is `settings/NightLightView.qml` |
 | Network sign-in | `nova.network-portal` | service `services/network/Service.qml` | a notification when a network asks to sign in |
-| Settings | `nova.settings` | panel `settings/Panel.qml` | Settings' window |
+| Settings | `nova.settings` | panel `settings/Panel.qml` | Settings' window, and its search (below) |
 | Welcome | `nova.welcome` | panel `settings/Welcome.qml` | a new account's welcome, made of Settings' parts (below) |
 | App Center | `nova.store` | panel `store/Panel.qml` | the App Center's window, over `nova apps`' helpers (`nova apps store`; [apps.md](../../../docs/apps.md)) |
 
@@ -314,6 +314,28 @@ until the duty says done, or wrong, when it shakes and is answered again.
 What is typed goes through the socket only, never a program's arguments or a
 file. A second dialog waits for the first to end.
 
+### Settings' search
+
+The field at the top of Settings' sidebar finds a page by its name or by its
+other words, and a section or a row by its title, its label, the line under
+it or an option it offers. Typing anywhere in the window but a field or a
+sheet starts a search, and Ctrl+F goes to the field; Up, Down and Return or
+a click pick a result, which opens its page scrolled to that place and lit
+for a second with the selected fill; Escape clears the field, and a second
+one closes the window.
+
+Nothing keeps a list of what is on a page. `SettingsIndex.qml` reads
+`Panel.qml` and the views it uses as text, at the first search (some 40 ms
+for every page on a ThinkPad P1, then a millisecond or two a key), and
+`SettingsSearch.js` takes each page's Component apart: a `title` written out
+is a section, a `label` written out a row, with its `detail` and its
+options' labels as words to find it by. So a page added later, written as
+the others are, is found with nothing more to do. A label worked out as the
+page runs (a device's name) is not read, nor a sheet, nor a row that asks a
+question or says there is nothing. A page's other words are its
+`settings.<page>` aliases in `menu.jsonc`, the very words the menu's search
+finds the page by: add one there, and both find it.
+
 ### Welcome
 
 A new account's welcome is a second plugin in Settings' directory
@@ -360,7 +382,8 @@ is kept loaded, so opening it is an IPC call to the running shell with
 nothing to start.
 
 Settings' pages are the `settings.*` entries of `menu.jsonc`, under an
-action, so a search finds them and the list does not show them. A search
+action, so a search finds them and the list does not show them; their
+aliases are Settings' own search's words for the page too. A search
 from the root that reads as a sum or a conversion (`calculator/Calculator.js`
 says which, and turns "in" into qalc's "to") goes to `qalc` once the keys
 have rested 50 ms, one run at a time, and without currencies, whose rates

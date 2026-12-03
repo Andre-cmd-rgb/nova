@@ -8,6 +8,7 @@ import qs.Commons as Commons
 import qs.Ui
 import "Asked.js" as Asked
 import "ChargeLimitModel.js" as ChargeLimit
+import "SettingsSearch.js" as SettingsSearch
 import "../../Commons/PowerMode.js" as PowerMode
 import "../../Commons/IdleTimes.js" as IdleTimes
 
@@ -20,6 +21,10 @@ import "../../Commons/IdleTimes.js" as IdleTimes
 // on theirs rather than in windows of their own. Displays is nova monitor's
 // and nova nightlight's, Keyboard & Mouse nova input's, Notifications nova
 // notification schedule's, Printers nova-printers' (CUPS's own tools).
+//
+// The search at the top of the sidebar finds pages by their names and other
+// words, and the sections and rows on them by what they say, read from the
+// pages' own QML (SettingsSearch.js); a result opens its page there.
 //
 // Summoned by the shell, from the menu or the CLI; `range` is Screen Time's
 // and Battery Life's, "today" or "week", and Printers opens at the `printer`
@@ -106,7 +111,10 @@ Item {
   })
   // A page the state shows this computer has not got (Wi-Fi on a desktop with
   // no card, Battery) gives way to the first one it has.
-  onPagesChanged: if (!pages.some(function (p) { return p.id === root.page })) page = pages[0].id
+  onPagesChanged: {
+    if (!pages.some(function (p) { return p.id === root.page })) page = pages[0].id
+    if (query !== "") search()
+  }
 
   // The default apps by name, and the sides of the screen; a power mode is
   // named by PowerMode.js, as everywhere else.
@@ -136,6 +144,7 @@ Item {
       // An unparseable payload asks for nothing.
     }
     page = allPages.some(function (p) { return p.id === payload.page }) ? payload.page : pages[0].id
+    query = ""
     range = payload.range === "week" ? "week" : "today"
     printer = ""
     printer = typeof payload.printer === "string" ? payload.printer : ""
@@ -222,6 +231,120 @@ Item {
       }
     }
     page = pages[0].id
+  }
+
+  // ---- search ---------------------------------------------------------------
+
+  // What the search holds, and what it finds on the pages this computer has
+  // (SettingsSearch.find()), found again as either changes; the pages are
+  // read for it at its first key. The cursor is the row Up, Down and Return
+  // go by, on the best as the search changes.
+  property string query: ""
+  property var found: ({ rows: [], best: -1 })
+  property int cursor: -1
+  onQueryChanged: search()
+
+  function search() {
+    found = query.trim() !== "" ? SettingsSearch.find(searchIndex.get(), pages, query) : { rows: [], best: -1 }
+    cursor = found.best
+  }
+
+  SettingsIndex { id: searchIndex }
+
+  // The keys Settings takes when what has the focus leaves them: Ctrl+F
+  // goes to the search, and a key that types a character starts one, unless
+  // a sheet is up; Escape clears the search, or else closes; Ctrl+Tab and
+  // Ctrl+Page Down go to the next page, Ctrl+Shift+Tab and Ctrl+Page Up to
+  // the one before. True for a key taken.
+  function press(event) {
+    const ctrl = (event.modifiers & Qt.ControlModifier) !== 0
+    if (ctrl && event.key === Qt.Key_F) {
+      searchField.forceActiveFocus()
+      searchField.selectAll()
+    } else if (event.key === Qt.Key_Escape) {
+      if (query !== "") query = ""
+      else requestClose()
+    } else if (ctrl && (event.key === Qt.Key_Tab || event.key === Qt.Key_PageDown)) {
+      step(1)
+    } else if (ctrl && (event.key === Qt.Key_Backtab || event.key === Qt.Key_PageUp)) {
+      step(-1)
+    } else if (types(event) && (query !== "" || event.text.trim() !== "") && !sheetUp()) {
+      searchField.forceActiveFocus()
+      query += event.text
+      searchField.cursorPosition = searchField.length
+    } else {
+      return false
+    }
+    return true
+  }
+
+  // The search field's own: Up and Down move along what it found, Return
+  // and Enter pick the row the cursor is on, Escape clears it. True for a
+  // key taken.
+  function searchKey(event) {
+    const rows = found.rows.length
+    if (event.key === Qt.Key_Down && rows > 0) cursor = Math.min(rows - 1, cursor + 1)
+    else if (event.key === Qt.Key_Up && rows > 0) cursor = Math.max(0, cursor - 1)
+    else if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter) && rows > 0) pick(cursor)
+    else if (event.key === Qt.Key_Escape && query !== "") query = ""
+    else return false
+    return true
+  }
+
+  // A key that types its character, shifted or not, from the keypad too.
+  function types(event) {
+    const code = event.text.length === 1 ? event.text.charCodeAt(0) : 0
+    return code >= 32 && code !== 127 && (event.modifiers & ~(Qt.ShiftModifier | Qt.KeypadModifier)) === 0
+  }
+
+  // Whether a sheet is over the window (a password's, a layout's), which
+  // has the keys: every sheet is a SettingsSheet in the window's keys, the
+  // pages' too (their overlayParent).
+  function sheetUp() {
+    for (let i = 0; i < keys.children.length; i++) {
+      if (keys.children[i].opened === true) return true
+    }
+    return false
+  }
+
+  // Row <index> of what the search found: a page opens; a section or a row
+  // opens its page there.
+  function pick(index) {
+    const row = found.rows[index]
+    if (!row) return
+    cursor = index
+    if (row.target) reveal(row.page, row.target)
+    else page = row.page
+  }
+
+  // Opens page <id> at <target>, a section or a row as the page writes it
+  // (SettingsSearch.targetIn()), scrolled to where it shows and lit a moment
+  // with the selected fill. A page that does not show it (a row this
+  // computer has no use for) opens as it is.
+  function reveal(id, target) {
+    page = id
+    const shown = pageLoader.item
+    SettingsSearch.layOut(shown)
+    const hit = SettingsSearch.targetIn(shown, target)
+    if (!hit) return
+    const at = hit.mapToItem(pageLoader, 0, 0)
+    const flick = scroll.contentItem
+    scrolling.to = Math.max(0, Math.min(flick.contentHeight - flick.height, at.y - Style.space(24)))
+    scrolling.restart()
+    const pad = Style.space(8)
+    mark.x = at.x - pad
+    mark.y = at.y - pad / 2
+    mark.width = hit.width + 2 * pad
+    mark.height = hit.height + pad
+    marking.restart()
+  }
+
+  NumberAnimation {
+    id: scrolling
+    target: scroll.contentItem
+    property: "contentY"
+    duration: Style.motion.quick
+    easing.type: Easing.OutCubic
   }
 
   // ---- formatting ---------------------------------------------------------
@@ -319,16 +442,7 @@ Item {
       focus: true
 
       Keys.onPressed: function (event) {
-        if (event.key === Qt.Key_Escape) {
-          root.requestClose()
-          event.accepted = true
-        } else if ((event.modifiers & Qt.ControlModifier) && (event.key === Qt.Key_Tab || event.key === Qt.Key_PageDown)) {
-          root.step(1)
-          event.accepted = true
-        } else if ((event.modifiers & Qt.ControlModifier) && (event.key === Qt.Key_Backtab || event.key === Qt.Key_PageUp)) {
-          root.step(-1)
-          event.accepted = true
-        }
+        if (root.press(event)) event.accepted = true
       }
 
       // ---- sidebar ------------------------------------------------------
@@ -340,10 +454,42 @@ Item {
         width: Style.space(200)
         color: Qt.alpha(Commons.Color.foreground, 0.03)
 
-        Flickable {
-          anchors.fill: parent
+        TextField {
+          id: searchField
+          anchors.left: parent.left
+          anchors.right: parent.right
+          anchors.top: parent.top
           anchors.margins: Style.space(12)
           anchors.topMargin: Style.space(18)
+          placeholderText: "Search"
+          text: root.query
+          onTextEdited: root.query = text
+          Keys.onPressed: function (event) {
+            if (root.searchKey(event)) event.accepted = true
+          }
+        }
+
+        SearchList {
+          anchors.left: parent.left
+          anchors.right: parent.right
+          anchors.top: searchField.bottom
+          anchors.bottom: parent.bottom
+          anchors.margins: Style.space(12)
+          anchors.topMargin: Style.space(14)
+          visible: root.query.trim() !== ""
+          rows: root.found.rows
+          cursor: root.cursor
+          onPicked: function (index) { root.pick(index) }
+        }
+
+        Flickable {
+          anchors.left: parent.left
+          anchors.right: parent.right
+          anchors.top: searchField.bottom
+          anchors.bottom: parent.bottom
+          anchors.margins: Style.space(12)
+          anchors.topMargin: Style.space(14)
+          visible: root.query.trim() === ""
           contentHeight: entries.implicitHeight
           boundsBehavior: Flickable.StopAtBounds
           clip: true
@@ -438,6 +584,28 @@ Item {
             anchors.fill: parent
             z: -1
             flickable: scroll.contentItem
+          }
+
+          // Where a search's result is on the page, lit a moment (reveal()).
+          Rectangle {
+            id: mark
+            z: 1
+            opacity: 0
+            visible: opacity > 0
+            radius: Style.cornerRadius
+            color: Style.selectedFill
+
+            SequentialAnimation on opacity {
+              id: marking
+              running: false
+              NumberAnimation { to: 1; duration: Style.motion.quick }
+              PauseAnimation { duration: Style.motion.beat }
+              NumberAnimation { to: 0; duration: Style.motion.fade }
+            }
+          }
+          onLoaded: {
+            marking.stop()
+            mark.opacity = 0
           }
           sourceComponent: {
             switch (root.page) {

@@ -85,7 +85,8 @@
 
   // Settings' pages, which a search finds under Settings (where Return on
   // Settings itself opens it at its first page), each where this computer
-  // has the page
+  // has the page. Their aliases are also the words Settings' own search
+  // finds the page by (plugins/settings/SettingsSearch.js).
   "settings.wifi": {"icon":"󰖩","label":"Wi-Fi","aliases":["wireless","network","internet"],"when":"grep -qsx wlan /sys/class/rfkill/*/type","action":"nova-settings wifi"},
   "settings.bluetooth": {"icon":"󰂯","label":"Bluetooth","aliases":["pairing"],"when":"grep -qsx bluetooth /sys/class/rfkill/*/type","action":"nova-settings bluetooth"},
   "settings.mobile-data": {"icon":"󰞃","label":"Mobile Data","aliases":["cellular","modem","sim","apn","5g","lte"],"when":"grep -qsx wwan /sys/class/rfkill/*/type","action":"nova-settings mobile-data"},
