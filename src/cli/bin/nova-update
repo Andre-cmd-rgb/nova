@@ -1,7 +1,7 @@
 #!/bin/bash
 
 # nova:summary=Update Nova to the newest release, and the apps outside it: Chrome, VS Code and Flathub's
-# nova:args=[--version <tag>] [--check] [--dry-run] [--yes] | --check-boot | --candidates [on|off] | --status <file> [--apps-only | --apps-install]
+# nova:args=[--version <tag>] [--check] [--dry-run] [--yes] [--system-only | --apps-only [--only <app>]] | --check-boot | --candidates [on|off] | --status <file> [--system-only | --apps-only | --apps-install]
 
 # Moves this system to a Nova release: the Arch packages are taken from the Arch Linux
 # Archive snapshot the release was tested against, the nova packages from the release's
@@ -9,7 +9,11 @@
 # Chrome and VS Code up to date, which come from their vendors outside the release,
 # and the apps from Flathub (nova apps update).
 #
-#   nova update                     update to the newest release
+#   nova update                     update to the newest release, then the apps
+#   nova update --system-only       Nova alone, the apps left as they are
+#   nova update --apps-only         the apps alone: Chrome, VS Code and Flathub's
+#   --only <app>                    with --apps-only, that app alone: google-chrome,
+#                                   visual-studio-code-bin, or a Flathub app's ID
 #   nova update --version v1.0.0    move to that release
 #   nova update --check             print "available <version>", "unfinished <version>"
 #                                   for an update that did not finish, "apps <name>..."
@@ -28,15 +32,17 @@
 #                                   stops; each says what is now true, and with
 #                                   neither it says which releases this gets
 #
-# Settings runs it with no terminal (nova-update-run, which starts it as a user
-# service of its own, so that it outlives the shell it restarts):
+# Settings and the App Center run it with no terminal (nova-update-run, which
+# starts it as a user service of its own, so that it outlives the shell it
+# restarts): Settings with --system-only, the App Center with --apps-only.
 #
 #   nova update --status F          ask nothing; build Chrome and VS Code first,
 #                                   so that one authentication installs them with
 #                                   the release; and keep F, as JSON, saying how
 #                                   far it is, with the whole output beside it
-#   --apps-only                     the apps alone (after a review in Settings,
-#                                   with nova apps install's --only and --approve)
+#   --approve <app>=<commit>        with --apps-only, build that recipe commit,
+#                                   reviewed in the App Center (nova apps
+#                                   install's --approve)
 #   --apps-install                  Chrome too where it is missing (VS Code only
 #                                   with --only visual-studio-code-bin)
 #
@@ -316,8 +322,26 @@ release_kind() {
 }
 
 offline_ok=0 want='' do_check=0 dry=0 assume_yes=0 downgrade=0 snapshot=1 release_file='' check_boot=0
-STATUS='' apps_only=0 apps_install=0 only_app=''
+STATUS='' apps_only=0 system_only=0 apps_install=0 only_app='' flatpak_only=''
 apps_flags=() release_flags=() release_tag=''
+
+# Chrome and VS Code, the apps nova apps install builds.
+built_here() { [[ $1 == google-chrome || $1 == visual-studio-code-bin ]]; }
+
+# A Flathub app's ID: three parts or more, as flatpak requires.
+flatpak_id() { [[ $1 =~ ^[A-Za-z_][A-Za-z0-9_-]*(\.[A-Za-z0-9_-]+){2,}$ ]]; }
+
+# --only's app: Chrome or VS Code for nova apps install, or one of Flathub's.
+only() { # app
+  only_app=$1
+  if built_here "$1"; then
+    apps_flags+=(--only "$1")
+  elif flatpak_id "$1"; then
+    flatpak_only=$1
+  else
+    die "--only takes google-chrome, visual-studio-code-bin or a Flathub app's ID, not $1"
+  fi
+}
 
 # --candidates on and off, said in a sentence, and with neither which
 # releases this computer gets.
@@ -367,14 +391,21 @@ main() {
       --check-boot)      check_boot=1; shift ;;
       --status)          STATUS=$2; assume_yes=1; shift 2 ;;
       --apps-only)       apps_only=1; shift ;;
+      --system-only)     system_only=1; shift ;;
       --apps-install)    apps_install=1; shift ;;
-      --only)            only_app=$2; apps_flags+=(--only "$only_app"); shift 2 ;;
+      --only)            only "$2"; shift 2 ;;
       --approve)         apps_flags+=(--approve "$2"); shift 2 ;;
       -h|--help)         help; exit 0 ;;
       *) die "unknown argument: $1 (try --help)" ;;
     esac
   done
 
+  if (( apps_only && system_only )); then
+    die "--apps-only and --system-only leave nothing to update together"
+  fi
+  if [[ -n $only_app ]] && (( ! apps_only )); then
+    die "--only is for the apps alone: add --apps-only"
+  fi
   if (( do_check )); then
     check_only "$want"
     return 0
@@ -391,8 +422,12 @@ main() {
   fi
   # Called plainly, not in a condition, which would switch set -e off inside it:
   # a release that fails or is declined ends the run here.
-  update_release
-  update_apps
+  if (( ! apps_only )); then
+    update_release
+  fi
+  if (( ! system_only )); then
+    update_apps
+  fi
 }
 
 # Chrome and VS Code come from their vendors through AUR recipes, outside the
@@ -401,6 +436,8 @@ main() {
 # be had, is said by name, and so are Flathub's apps when flatpak could not
 # update them; the run then ends with problems (4). One held for a recipe that
 # changed waits for a yes, which is no problem.
+#
+# With --only, that app alone: Chrome or VS Code, or one of Flathub's.
 update_apps() {
   local behind
   if (( dry )); then
@@ -418,7 +455,18 @@ update_apps() {
     [[ $behind != "apps "* ]] || echo "$(app_list ${behind#apps }) can be updated with nova apps update, run as yourself."
     return 0
   fi
-  local -a flags=(--update --result "$tmp/apps") missed=()
+  if [[ -n $flatpak_only ]]; then
+    echo "Updating $flatpak_only from Flathub."
+    update_flatpak_app "$flatpak_only" && return 0
+    warn "$flatpak_only could not be updated; nova update --apps-only --only $flatpak_only tries again"
+    return 4
+  fi
+  # Not local, as update_release's: the EXIT trap runs after main has returned.
+  if [[ -z ${tmp:-} ]]; then
+    tmp=$(mktemp -d)
+    trap cleanup EXIT
+  fi
+  local -a flags=(--update --result "$tmp/apps" "${apps_flags[@]}") missed=()
   (( ! assume_yes )) || flags+=(--noconfirm)
   local status=0 kind app missing=0 flathub=0 names
   "$APPS" "${flags[@]}" || status=$?
@@ -431,7 +479,8 @@ update_apps() {
       (( ${#missed[@]} )) || missing=0
     fi
   fi
-  if have_flatpaks; then
+  # Chrome or VS Code alone leaves Flathub's apps as they are.
+  if [[ -z $only_app ]] && have_flatpaks; then
     echo "Updating the apps from Flathub."
     update_flatpaks || flathub=1
   fi
@@ -478,6 +527,21 @@ update_flatpaks() {
     FLATPAK_GL_DRIVERS=$drivers "$FLATPAK" uninstall "--$scope" -y --noninteractive --unused </dev/null >/dev/null 2>&1 || true
   done
   return "$status"
+}
+
+# One of Flathub's apps, as update_flatpaks updates them all, in each
+# installation that has it: one that none has fails.
+update_flatpak_app() { # app
+  local scope found=0 status=0 drivers
+  drivers=$(nova-flatpak-gl drivers 2>/dev/null) || drivers=''
+  for scope in $(flatpak_scopes); do
+    "$FLATPAK" list "--$scope" --app --columns=application 2>/dev/null | grep -xF -- "$1" >/dev/null || continue
+    found=1
+    FLATPAK_GL_DRIVERS=$drivers "$FLATPAK" update "--$scope" -y --noninteractive "$1" </dev/null || status=1
+    FLATPAK_GL_DRIVERS=$drivers "$FLATPAK" uninstall "--$scope" -y --noninteractive --unused </dev/null >/dev/null 2>&1 || true
+  done
+  (( found )) || warn "$1 is not installed from Flathub"
+  (( found && ! status ))
 }
 
 flatpak_updates_said() {
@@ -754,28 +818,60 @@ restart_shell() { # the nova pkgver before the update
   esac
 }
 
-# --- Settings ---------------------------------------------------------------------
+# --- Settings and the App Center ---------------------------------------------------
 #
-# --status F: the same update, for Settings. F says, in JSON, what it is doing
-# (state "running", then "done", "problems" when Nova is updated and an app in
-# failed is not, "failed" or "cancelled", and a few words), how far it is
-# (percent, or -1 while that is unknown), what came of it, and where the whole
-# output is.
+# --status F: the same update, for Settings (--system-only) and the App Center
+# (--apps-only). F says, in JSON, what it is doing (state "running", then
+# "done", "problems" when Nova is updated and an app in failed is not,
+# "failed" or "cancelled", and a few words), how far it is (percent, or -1
+# while that is unknown), what came of it, and where the whole output is:
+#
+#   scope    "nova", "apps", or "all" for both
+#   only     the app asked for alone (--only), or ""
+#   at       the apps it is at now: one being built, the ones the root step
+#            installs, "flathub" for all of Flathub's, or one of them
+#   held     Chrome or VS Code, waiting for its changed recipe to be read
+#   apps     the apps updated; failed, those that were not, and reasons,
+#            why each was not, in a few words
+#   time     when it was last written, in seconds
 
 st_state=running st_text='' st_progress=-1 st_version='' st_error='' st_restart=0
-st_held=() st_apps=() st_failed=()
+st_held=() st_apps=() st_failed=() st_at=() st_reasons='{}'
 ST_LOG='' build='' last_error='' notified=0
+
+# What the run covers, as the state says it.
+scope() {
+  if (( apps_only )); then echo apps
+  elif (( system_only )); then echo nova
+  else echo all; fi
+}
 
 status_write() {
   jq -n --arg state "$st_state" --arg text "$st_text" --argjson progress "$st_progress" \
     --arg version "$st_version" --arg error "$st_error" --argjson restart "$st_restart" \
     --arg held "${st_held[*]}" --arg apps "${st_apps[*]}" --arg failed "${st_failed[*]}" \
-    --arg log "$ST_LOG" \
+    --arg log "$ST_LOG" --arg scope "$(scope)" --arg only "$only_app" --arg at "${st_at[*]}" \
+    --argjson reasons "$st_reasons" --argjson time "$EPOCHSECONDS" \
     'def words: split(" ") | map(select(. != ""));
      {state: $state, text: $text, progress: $progress, version: $version, error: $error,
       restart: ($restart == 1), held: ($held | words), apps: ($apps | words),
-      failed: ($failed | words), log: $log}' >"$STATUS.part" &&
+      failed: ($failed | words), reasons: $reasons, scope: $scope, only: $only,
+      at: ($at | words), log: $log, time: $time}' >"$STATUS.part" &&
     mv -f "$STATUS.part" "$STATUS"
+}
+
+# An app that was not updated, and why, in a few words.
+not_updated() { # app why
+  st_failed+=("$1")
+  st_reasons=$(jq -c --arg app "$1" --arg why "$2" '.[$app] = $why' <<<"$st_reasons")
+}
+
+# The apps it is at now, and what it does there.
+at_work() { # percent text app...
+  st_progress=$1 st_text=$2
+  shift 2
+  st_at=("$@")
+  status_write
 }
 
 progress() { # percent text: written only when either changed
@@ -799,11 +895,17 @@ cleanup() {
 }
 
 app_name() {
+  local name=''
   case $1 in
     google-chrome) echo Chrome ;;
     visual-studio-code-bin) echo "VS Code" ;;
     flathub) echo "Flathub's apps" ;;
-    *) echo "$1" ;;
+    *)
+      # One of Flathub's by its own name, where flatpak has it.
+      ! flatpak_id "$1" ||
+        name=$("$FLATPAK" list --app --columns=application,name 2>/dev/null | awk -F '\t' -v id="$1" '$1 == id && !said { print $2; said = 1 }')
+      echo "${name:-$1}"
+      ;;
   esac
 }
 
@@ -833,7 +935,12 @@ track() {
       '==> pacman -S'*) phase=pacman; progress 5 "Downloading" ;;
       '==> Installing for this computer: '* | "==> Installing this computer's graphics drivers: "* | '==> Removing NVIDIA drivers '* | "==> Installing game controllers' rules: "*)
         phase=''; progress 92 "Installing drivers" ;;
-      '==> Installing '*) phase=''; progress $(( ${#release_flags[@]} ? 93 : 50 )) "Installing apps" ;;
+      # Chrome and VS Code: after the release, or alone, with no telling how
+      # far.
+      '==> Installing '*)
+        phase=''
+        if (( ${#release_flags[@]} )); then progress 93 "Installing apps"; else progress -1 "Installing"; fi
+        ;;
       '==> Taking the post-update snapshot') progress 95 "Taking a snapshot" ;;
       '==> Checking the boot '*) progress 97 "Checking the boot entries" ;;
       *': restart to finish the update.') st_restart=1 ;;
@@ -868,7 +975,8 @@ package_version() { # app file
 }
 
 # Chrome and VS Code, behind (or Chrome missing, with --apps-install), built into
-# $build; their files are in packages afterwards, for the root step.
+# $build; their files are in packages afterwards, for the root step, and each
+# app built is in built as "<app> <commit> <file>".
 build_apps() {
   local cache=${XDG_CACHE_HOME:-$HOME/.cache}/nova
   mkdir -p "$cache"
@@ -881,7 +989,7 @@ build_apps() {
   "$APPS" "${flags[@]}" "${apps_flags[@]}" 2>&1 | while IFS= read -r line; do
     printf '%s\n' "$line"
     # "==> google-chrome" as each app starts; makepkg's own "==> " lines say more.
-    [[ ! $line =~ ^==\>\ ([a-z0-9@._+-]+)$ ]] || progress -1 "Building $(app_name "${BASH_REMATCH[1]}")"
+    [[ ! $line =~ ^==\>\ ([a-z0-9@._+-]+)$ ]] || at_work -1 "Building" "${BASH_REMATCH[1]}"
   done || true
   local kind app commit file
   [[ -r $build/result ]] || return 0
@@ -889,7 +997,8 @@ build_apps() {
     case $kind in
       built) packages+=(--package "$file"); built+=("$app $commit $file") ;;
       held) st_held+=("$app") ;;
-      *) st_failed+=("$app") ;;
+      unreachable) not_updated "$app" "could not download its recipe from the AUR: check the connection" ;;
+      *) not_updated "$app" "it could not be built" ;;
     esac
   done <"$build/result"
 }
@@ -908,8 +1017,11 @@ settings_update() {
   (( apps_only )) || update_release
   st_version=${release_tag#v}
 
+  # Nova alone builds nothing, and nor does one of Flathub's apps alone.
   local -a packages=() built=() root=()
-  build_apps
+  if (( ! system_only )) && [[ -z $flatpak_only ]]; then
+    build_apps
+  fi
   st_held+=("${waiting[@]}")
   if (( ${#release_flags[@]} )); then
     root=("${release_flags[@]}" "${packages[@]}")
@@ -919,10 +1031,12 @@ settings_update() {
     root=(--packages-only "${packages[@]}")
   fi
 
-  local cur_pkgver status=0
+  local cur_pkgver status=0 entry app commit file
+  local -a installing=()
+  for entry in "${built[@]}"; do installing+=("${entry%% *}"); done
   cur_pkgver=$(installed_pkgver)
   if (( ${#root[@]} )); then
-    progress -1 "Waiting for authentication"
+    at_work -1 "Waiting for authentication" "${installing[@]}"
     # track reads pacman's lines, which pacman translates: in English, then.
     # pkexec hands LC_ALL on, and C.UTF-8 outweighs LANGUAGE.
     LC_ALL=C.UTF-8 pkexec "$APPLY" "${root[@]}" 2>&1 | track || status=$?
@@ -938,22 +1052,33 @@ settings_update() {
   # Whatever came of the rest: a release that went in moves the session.
   ! transaction_completed "$status" || settle_session "$(shell_release)"
 
-  local entry app commit file
+  # Each app built, in or not, and why not: the root step's reason.
   for entry in "${built[@]}"; do
     read -r app commit file <<<"$entry"
     if [[ $(pacman -Q "$app" 2>/dev/null) == "$app $(package_version "$app" "$file")" ]]; then
       "$APPS" --record "$app" "$commit"
       st_apps+=("$app")
     elif [[ $st_state == 'done' ]]; then
-      st_failed+=("$app")
+      not_updated "$app" "${last_error:-it did not go in}"
+    elif [[ $st_state == failed ]]; then
+      not_updated "$app" "$st_error"
     fi
   done
   # Flathub's apps last, once the rest is in: with no root step, and no
-  # telling how far it is.
-  if [[ $st_state == 'done' ]] && have_flatpaks; then
-    progress -1 "Updating the apps from Flathub"
-    update_flatpaks || st_failed+=(flathub)
+  # telling how far it is. Not with Nova alone, nor with Chrome or VS Code
+  # alone.
+  if [[ $st_state == 'done' ]] && (( ! system_only )); then
+    if [[ -n $flatpak_only ]]; then
+      at_work -1 "Updating" "$flatpak_only"
+      if update_flatpak_app "$flatpak_only"; then st_apps+=("$flatpak_only")
+      else not_updated "$flatpak_only" "Flathub could not update it"; fi
+    elif [[ -z $only_app ]] && have_flatpaks; then
+      at_work -1 "Updating" flathub
+      if update_flatpaks; then st_apps+=(flathub)
+      else not_updated flathub "Flathub's apps could not be updated"; fi
+    fi
   fi
+  st_at=()
   # Nova done, and an app not built or not in: finished with problems.
   [[ $st_state != 'done' ]] || (( ${#st_failed[@]} == 0 )) || st_state=problems
   [[ $st_state != 'done' && $st_state != problems ]] || st_progress=100
@@ -981,13 +1106,22 @@ sentence() {
 # For a window that may be closed by now: what is left to do. Nova installed
 # needs saying only when it waits for a restart, and Nova already current
 # never; nor do apps that were updated, which are simply newer, nor an app
-# held for a recipe that changed, which Settings → Updates shows. An app that
-# could not be updated is said, and how to try again.
+# held for a recipe that changed, which the App Center shows. An app that
+# could not be updated is said, why when it is one, and where to try again.
+# The notification opens Settings, or the App Center's Updates for the apps'
+# own runs.
 notify_result() {
   local -a open=(--exec nova-shell shell summon nova.settings '{"page":"updates"}')
+  [[ $(scope) != apps ]] || open=(--exec nova-shell shell summon nova.store '{"page":"updates"}')
   local restart=0
   if (( ${#release_flags[@]} && st_restart )) && [[ -n $st_version && $(installed_pkgver) == "$(tag_pkgver "$st_version")" ]]; then
     restart=1
+  fi
+  local apps again="Try again in the App Center." why=''
+  (( ${#st_failed[@]} == 0 )) || apps=$(app_list "${st_failed[@]}")
+  if (( ${#st_failed[@]} == 1 )); then
+    why=$(jq -r --arg app "${st_failed[0]}" '.[$app] // empty' <<<"$st_reasons")
+    [[ -z $why ]] || again="$(sentence "${why^}") $again"
   fi
   case $st_state in
     done)
@@ -995,17 +1129,22 @@ notify_result() {
         "Nova $st_version is installed." "${open[@]}"
       ;;
     problems)
-      local apps
-      apps=$(app_list "${st_failed[@]}")
+      # Where the apps are tried again, unless Nova waits for a restart.
+      (( restart )) || open=(--exec nova-shell shell summon nova.store '{"page":"updates"}')
       if (( restart )); then
         nova-notification-send -u normal -g 󰚰 -- "$apps could not be updated" \
-          "Nova $st_version is installed: restart to finish it. Settings → Updates tries $apps again." "${open[@]}"
+          "Nova $st_version is installed: restart to finish it. $again" "${open[@]}"
       else
-        nova-notification-send -u normal -g 󰚰 -- "$apps could not be updated" \
-          "Settings → Updates tries again." "${open[@]}"
+        nova-notification-send -u normal -g 󰚰 -- "$apps could not be updated" "$again" "${open[@]}"
       fi
       ;;
-    failed) nova-notification-send -u normal -g 󰚰 -- "The update did not finish" "$(sentence "${st_error^}")" "${open[@]}" ;;
+    failed)
+      if [[ $(scope) == apps ]]; then
+        nova-notification-send -u normal -g 󰚰 -- "${apps:-The apps} could not be updated" "$(sentence "${st_error^}")" "${open[@]}"
+      else
+        nova-notification-send -u normal -g 󰚰 -- "The update did not finish" "$(sentence "${st_error^}")" "${open[@]}"
+      fi
+      ;;
   esac >/dev/null 2>&1 || true
 }
 

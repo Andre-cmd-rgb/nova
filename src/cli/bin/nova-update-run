@@ -1,20 +1,25 @@
 #!/bin/bash
 
-# nova:summary=Start nova update for Settings, out of sight
-# nova:args=[--apps-only | --apps-install] [--only <app>] [--approve <app>=<commit>]
+# nova:summary=Start nova update for Settings or the App Center, out of sight
+# nova:args=[--system-only | --apps-only | --apps-install] [--only <app>] [--approve <app>=<commit>]
 # nova:hidden=true
 
-# As a user service of its own, so that it outlives the Settings window that
-# started it and the shell it restarts on the new release. How far it is, is in
-# $XDG_RUNTIME_DIR/nova/update/status.json (nova update --status), and its
-# output beside it. How it ended is the state there, "done", "problems" (Nova
-# updated, Chrome or VS Code not), "failed" or "cancelled", and the service's
-# exit status, as nova update's (0, 4, 1 or 3, 2). One at a time: while one
-# runs, this does nothing.
+# As a user service of its own, so that it outlives the window that started
+# it and the shell it restarts on the new release. How far it is, is in
+# $XDG_RUNTIME_DIR/nova/update/: status.json for Nova's runs (Settings, with
+# --system-only), apps.json for the apps' (the App Center and the welcome,
+# with --apps-only), so that one never hides how the other ended; each one's
+# output beside it (nova update --status). How it ended is the state there,
+# "done", "problems" (Nova updated, Chrome or VS Code not), "failed" or
+# "cancelled", and the service's exit status, as nova update's (0, 4, 1 or 3,
+# 2). One at a time, Nova's and the apps' alike: while one runs, this does
+# nothing.
 set -euo pipefail
 
 HERE=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
-status=${XDG_RUNTIME_DIR:?}/nova/update/status.json
+name=status
+for arg; do [[ $arg != --apps-only ]] || name=apps; done
+status=${XDG_RUNTIME_DIR:?}/nova/update/$name.json
 
 ! systemctl --user --quiet is-active nova-update.service || exit 0
 mkdir -p "${status%/*}"

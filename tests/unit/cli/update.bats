@@ -796,6 +796,7 @@ field() { jq -c ".$1" "$SCRATCH/run/status.json"; }
   [ "$(field version)" = '"1.0.0-beta.2"' ]
   [ "$(field restart)" = true ]
   [ "$(field apps)" = '["google-chrome"]' ]
+  [ "$(field scope)" = '"all"' ]
   # Built first, then one root step for both, then remembered.
   [ "$(grep -oE '^(nova-apps-install --[a-z]+|pkexec)' "$CALLS" | paste -sd' ')" = \
     "nova-apps-install --build pkexec nova-apps-install --record" ]
@@ -807,6 +808,143 @@ field() { jq -c ".$1" "$SCRATCH/run/status.json"; }
   [ "$(tail -n 1 "$CALLS")" = 'nova-restart-shell ' ]
   grep -q 'Nova is now on v1.0.0-beta.2.' "$SCRATCH/run/status.log"
   [ -z "$(ls "$XDG_CACHE_HOME/nova")" ]
+}
+
+@test "Nova alone: the release, with no app built and Flathub's left as they are" {
+  echo app/org.gimp.GIMP/x86_64/stable >"$SCRATCH/flatpak-user"
+  build_chrome
+  # In a terminal.
+  run "$REPO_ROOT/src/cli/bin/nova-update" --release-file "$SCRATCH/release.toml" --yes --system-only
+  [ "$status" -eq 0 ]
+  [ "$(grep -c '^pkexec' "$CALLS")" -eq 1 ]
+  grep -q '^nova-update-apply --tag v1.0.0-beta.2' "$CALLS"
+  fails grep -q '^nova-apps-install' "$CALLS"
+  fails grep -q '^flatpak update' "$CALLS"
+  # From Settings: the same, and the state says it was Nova alone.
+  : >"$CALLS"; echo 1.0.0beta.1 >"$PKGVER"
+  run settings_update --system-only
+  [ "$status" -eq 0 ]
+  [ "$(field state)" = '"done"' ]
+  [ "$(field scope)" = '"nova"' ]
+  [ "$(field apps)" = '[]' ]
+  [ "$(grep -c '^pkexec' "$CALLS")" -eq 1 ]
+  grep -qE "^pkexec $NOVA_UPDATE_APPLY --tag v1.0.0-beta.2 .*--noconfirm\$" "$CALLS"
+  fails grep -q '^nova-apps-install' "$CALLS"
+  fails grep -q '^flatpak update' "$CALLS"
+}
+
+@test "Nova alone, already current: a repair is its one root step, with no app" {
+  echo 1.0.0beta.2 >"$PKGVER"
+  printf '%s\n' "Removing NVIDIA drivers this computer cannot use: nvidia-utils" >"$SCRATCH/repairs"
+  build_chrome
+  run settings_update --system-only
+  [ "$(field state)" = '"done"' ]
+  [ "$(grep -c '^pkexec' "$CALLS")" -eq 1 ]
+  grep -qE '^pkexec .*/nova-update-apply --repair --noconfirm$' "$CALLS"
+  fails grep -q '^nova-apps-install' "$CALLS"
+}
+
+@test "the apps alone: Chrome and VS Code, then Flathub's, and the release left as it is" {
+  echo app/org.gimp.GIMP/x86_64/stable >"$SCRATCH/flatpak-user"
+  # In a terminal.
+  run "$REPO_ROOT/src/cli/bin/nova-update" --release-file "$SCRATCH/release.toml" --yes --apps-only
+  [ "$status" -eq 0 ]
+  fails grep -q -- '--tag' "$CALLS"
+  [ "$(grep -oE '^(nova-apps-install|flatpak update)' "$CALLS" | paste -sd' ')" = "nova-apps-install flatpak update" ]
+  grep -qE '^nova-apps-install --update --result [^ ]+ --noconfirm$' "$CALLS"
+  # From the App Center: one root step for the apps built, then Flathub's.
+  : >"$CALLS"
+  export XDG_CACHE_HOME=$SCRATCH/cache
+  build_chrome
+  stub pacman 'case $2 in google-chrome) echo "google-chrome 141.0-1" ;; *) echo "nova $(cat "$PKGVER")-1" ;; esac'
+  # What the state says while the root step runs: the app it installs.
+  stub pkexec 'cp "$SCRATCH/run/status.json" "$SCRATCH/during.json"; "$@"'
+  run settings_update --apps-only
+  [ "$status" -eq 0 ]
+  [ "$(field state)" = '"done"' ]
+  [ "$(field scope)" = '"apps"' ]
+  [ "$(field apps)" = '["google-chrome","flathub"]' ]
+  [ "$(field at)" = '[]' ]
+  [ "$(jq -c '[.text, .at]' "$SCRATCH/during.json")" = '["Waiting for authentication",["google-chrome"]]' ]
+  fails grep -q -- '--tag' "$CALLS"
+  [ "$(grep -oE '^(nova-apps-install --[a-z]+|pkexec|flatpak update)' "$CALLS" | paste -sd' ')" = \
+    "nova-apps-install --build pkexec nova-apps-install --record flatpak update" ]
+  grep -qE "^pkexec $NOVA_UPDATE_APPLY --packages-only --package [^ ]+/google-chrome-141.0-1-x86_64.pkg.tar.zst\$" "$CALLS"
+}
+
+@test "the apps alone: one of Flathub's, in the installation that has it, and nothing else" {
+  echo org.gimp.GIMP >"$SCRATCH/flatpak-system"
+  echo org.inkscape.Inkscape >"$SCRATCH/flatpak-user"
+  build_chrome
+  run settings_update --apps-only --only org.gimp.GIMP
+  [ "$status" -eq 0 ]
+  [ "$(field state)" = '"done"' ]
+  [ "$(field only)" = '"org.gimp.GIMP"' ]
+  [ "$(field apps)" = '["org.gimp.GIMP"]' ]
+  grep -qx 'flatpak update --system -y --noninteractive org.gimp.GIMP' "$CALLS"
+  [ "$(grep -c '^flatpak update' "$CALLS")" -eq 1 ]
+  fails grep -q '^nova-apps-install' "$CALLS"
+  fails grep -q '^pkexec' "$CALLS"
+  # One flatpak cannot update: named, why, and the App Center opened on it.
+  : >"$CALLS"
+  echo 1 >"$SCRATCH/flatpak-status"
+  run settings_update --apps-only --only org.gimp.GIMP
+  [ "$status" -eq 4 ]
+  [ "$(field state)" = '"problems"' ]
+  [ "$(field failed)" = '["org.gimp.GIMP"]' ]
+  [ "$(field reasons)" = '{"org.gimp.GIMP":"Flathub could not update it"}' ]
+  grep -q '^nova-notification-send .* -- org.gimp.GIMP could not be updated Flathub could not update it. Try again in the App Center. --exec nova-shell shell summon nova.store {"page":"updates"}$' "$CALLS"
+  # In a terminal too.
+  : >"$CALLS"; rm "$SCRATCH/flatpak-status"
+  run "$REPO_ROOT/src/cli/bin/nova-update" --apps-only --only org.inkscape.Inkscape
+  [ "$status" -eq 0 ]
+  [ "$(grep '^flatpak update' "$CALLS")" = 'flatpak update --user -y --noninteractive org.inkscape.Inkscape' ]
+  fails grep -q '^nova-apps-install' "$CALLS"
+  # One no installation has fails.
+  run "$REPO_ROOT/src/cli/bin/nova-update" --apps-only --only org.kde.krita
+  [ "$status" -eq 4 ]
+  [[ $output == *"org.kde.krita is not installed from Flathub"* ]]
+}
+
+@test "the apps alone: Chrome alone leaves Flathub's apps as they are" {
+  echo app/org.gimp.GIMP/x86_64/stable >"$SCRATCH/flatpak-user"
+  build_chrome
+  stub pacman 'case $2 in google-chrome) echo "google-chrome 141.0-1" ;; *) echo "nova $(cat "$PKGVER")-1" ;; esac'
+  run settings_update --apps-only --only google-chrome
+  [ "$(field state)" = '"done"' ]
+  [ "$(field apps)" = '["google-chrome"]' ]
+  grep -qx 'nova-apps-install --build .* --update --only google-chrome' "$CALLS"
+  fails grep -q '^flatpak update' "$CALLS"
+  : >"$CALLS"
+  run "$REPO_ROOT/src/cli/bin/nova-update" --apps-only --only google-chrome --yes
+  grep -qE '^nova-apps-install --update --result [^ ]+ --only google-chrome --noconfirm$' "$CALLS"
+  fails grep -q '^flatpak update' "$CALLS"
+}
+
+@test "an app the root step refused, and one whose recipe could not be had: each with its reason" {
+  stub nova-apps-install 'case $1 in --build)
+    printf "built google-chrome %s %s\n" "$(printf a%.0s {1..40})" "$2/google-chrome-141.0-1-x86_64.pkg.tar.zst" >>"$2/result"
+    echo "unreachable visual-studio-code-bin" >>"$2/result" ;; esac'
+  stub nova-update-apply 'echo "nova update: this computer'"'"'s packages are older than its package lists: update Nova first" >&2; exit 1'
+  run settings_update --apps-only
+  [ "$(field state)" = '"failed"' ]
+  [ "$(field failed)" = '["visual-studio-code-bin","google-chrome"]' ]
+  [ "$(jq -r '.reasons["google-chrome"]' "$SCRATCH/run/status.json")" = "this computer's packages are older than its package lists: update Nova first" ]
+  [ "$(jq -r '.reasons["visual-studio-code-bin"]' "$SCRATCH/run/status.json")" = "could not download its recipe from the AUR: check the connection" ]
+  grep -q '^nova-notification-send .* -- VS Code and Chrome could not be updated This computer.s packages are older' "$CALLS"
+}
+
+@test "what the run is for, as asked: Nova and the apps go together or alone, never both alone" {
+  run "$REPO_ROOT/src/cli/bin/nova-update" --system-only --apps-only
+  [ "$status" -eq 1 ]
+  [[ $output == *"--apps-only and --system-only"* ]]
+  run "$REPO_ROOT/src/cli/bin/nova-update" --only google-chrome
+  [ "$status" -eq 1 ]
+  [[ $output == *"add --apps-only"* ]]
+  run "$REPO_ROOT/src/cli/bin/nova-update" --apps-only --only firefox
+  [ "$status" -eq 1 ]
+  [[ $output == *"--only takes google-chrome, visual-studio-code-bin or a Flathub app's ID"* ]]
+  fails grep -q '^pkexec' "$CALLS"
 }
 
 @test "Settings: a dismissed authentication changes nothing and says so" {
@@ -971,7 +1109,9 @@ field() { jq -c ".$1" "$SCRATCH/run/status.json"; }
   [ "$(field failed)" = '["google-chrome"]' ]
   [ "$(field progress)" = 100 ]
   fails grep -q -- '--record' "$CALLS"
-  grep -qx "nova-notification-send -u normal -g 󰚰 -- Chrome could not be updated Settings → Updates tries again. --exec nova-shell shell summon nova.settings {\"page\":\"updates\"}" "$CALLS"
+  [ "$(field reasons)" = '{"google-chrome":"it did not go in"}' ]
+  # Where the app is tried again: the App Center.
+  grep -qx "nova-notification-send -u normal -g 󰚰 -- Chrome could not be updated It did not go in. Try again in the App Center. --exec nova-shell shell summon nova.store {\"page\":\"updates\"}" "$CALLS"
 }
 
 @test "Settings: an app that did not build, beside a release that waits for a restart, says both" {
@@ -982,7 +1122,9 @@ field() { jq -c ".$1" "$SCRATCH/run/status.json"; }
   [ "$status" -eq 4 ]
   [ "$(field state)" = '"problems"' ]
   [ "$(field restart)" = true ]
-  grep -q '^nova-notification-send -u normal -g 󰚰 -- VS Code could not be updated Nova 1.0.0-beta.2 is installed: restart to finish it. Settings → Updates tries VS Code again.' "$CALLS"
+  [ "$(field reasons)" = '{"visual-studio-code-bin":"it could not be built"}' ]
+  # The restart first, in Settings, where the notification opens.
+  grep -qx '^nova-notification-send -u normal -g 󰚰 -- VS Code could not be updated Nova 1.0.0-beta.2 is installed: restart to finish it. It could not be built. Try again in the App Center. --exec nova-shell shell summon nova.settings {"page":"updates"}' "$CALLS"
   # Nova itself is in: the shell moves onto it all the same.
   [ "$(tail -n 1 "$CALLS")" = 'nova-restart-shell ' ]
 }
@@ -1040,19 +1182,19 @@ OUT
   [ "$st_restart" = 1 ]
 }
 
-@test "Settings: building says which app, not what makepkg is at" {
+@test "Settings: building says which app it is at, not what makepkg is at" {
   STATUS=$SCRATCH/status.json
   # shellcheck source=/dev/null
   source "$REPO_ROOT/src/cli/bin/nova-update"
-  status_write() { echo "$st_progress $st_text" >>"$SCRATCH/progress"; }
+  status_write() { echo "$st_progress $st_text: ${st_at[*]}" >>"$SCRATCH/progress"; }
   export XDG_CACHE_HOME=$SCRATCH/cache
   stub nova-apps-install 'echo "==> google-chrome"; echo "==> Making package: google-chrome 141.0-1" >&2
     echo "==> Retrieving sources..." >&2; echo "==> visual-studio-code-bin"'
   APPS=$SCRATCH/bin/nova-apps-install
   local -a packages=() built=()
   build_apps >/dev/null
-  [ "$(cat "$SCRATCH/progress")" = "-1 Building Chrome
--1 Building VS Code" ]
+  [ "$(cat "$SCRATCH/progress")" = "-1 Building: google-chrome
+-1 Building: visual-studio-code-bin" ]
 }
 
 @test "nova-update-run starts it as a user service of its own, one at a time" {
@@ -1062,6 +1204,11 @@ OUT
   run "$REPO_ROOT/src/cli/bin/nova-update-run" --apps-install
   [ "$status" -eq 0 ]
   grep -qx "systemd-run --user --quiet --collect --unit=nova-update --service-type=exec --setenv=PATH=$PATH -- $REPO_ROOT/src/cli/bin/nova-update --status $XDG_RUNTIME_DIR/nova/update/status.json --apps-install" "$CALLS"
+  # The apps' runs keep a file of their own, so that one never hides how
+  # Nova's ended.
+  : >"$CALLS"
+  run "$REPO_ROOT/src/cli/bin/nova-update-run" --apps-only --only google-chrome
+  grep -qx "systemd-run .* -- $REPO_ROOT/src/cli/bin/nova-update --status $XDG_RUNTIME_DIR/nova/update/apps.json --apps-only --only google-chrome" "$CALLS"
   : >"$CALLS"
   stub systemctl
   run "$REPO_ROOT/src/cli/bin/nova-update-run"
