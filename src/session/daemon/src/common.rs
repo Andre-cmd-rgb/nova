@@ -20,6 +20,22 @@ macro_rules! say {
     };
 }
 
+/// A line for the journal at debug priority, for what happens too often to
+/// be worth one at info (an app's every request to keep the screen awake):
+/// journald takes the "<7>" a line starts with for its priority, and
+/// `journalctl --user -u nova-sessiond -p debug` shows it.
+#[macro_export]
+macro_rules! debug {
+    ($duty:expr, $($arg:tt)*) => {
+        eprintln!("{}", $crate::common::debug_line($duty, &format!($($arg)*)))
+    };
+}
+
+/// What debug! writes: the priority, the duty, the words.
+pub fn debug_line(duty: &str, words: &str) -> String {
+    format!("<7>{duty}: {words}")
+}
+
 /// Where a duty finds the session, and its helpers.
 #[derive(Debug, Clone)]
 pub struct Context {
@@ -350,6 +366,14 @@ mod tests {
         assert!(FileLock::try_take(&path).is_some());
         drop(copy);
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_debug_line_carries_journalds_debug_priority() {
+        assert_eq!(
+            debug_line("idle-inhibitors", "held 1 for chrome: Video Wake Lock"),
+            "<7>idle-inhibitors: held 1 for chrome: Video Wake Lock"
+        );
     }
 
     #[test]

@@ -13,6 +13,10 @@
 //! $XDG_RUNTIME_DIR/nova/idle-inhibitors lists them, one "app<TAB>reason" a
 //! line, and the shell's idle service, which watches it, counts no one away.
 //! Lock locks the screen, as the interface has it.
+//!
+//! Each request held and let go is written to the journal at debug priority
+//! only: a browser takes and drops its video wake lock with every pause, a
+//! few hundred times a day, and the listing says what is held now.
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -23,7 +27,7 @@ use nova_sd::poll::{poll, sooner};
 use nova_sd::{Bus, Interface, Message, Slot, Value, NAME_QUEUE};
 
 use crate::common::{remove, write_atomically, Context};
-use crate::say;
+use crate::{debug, say};
 
 pub const DUTY: &str = "idle-inhibitors";
 pub const NAME: &str = "org.freedesktop.ScreenSaver";
@@ -97,7 +101,7 @@ impl Held {
             .filter(|a| !a.is_empty())
             .unwrap_or("an app".into());
         let reason = one_line(reason, 120);
-        say!(DUTY, "held {cookie} for {app}: {reason}");
+        debug!(DUTY, "held {cookie} for {app}: {reason}");
         self.requests.push((cookie, sender.into(), app, reason));
         self.publish();
         cookie
@@ -113,7 +117,7 @@ impl Held {
             return;
         };
         let (_, _, app, _) = self.requests.remove(at);
-        say!(DUTY, "let go {cookie} by {app}");
+        debug!(DUTY, "let go {cookie} by {app}");
         self.unwatch(sender);
         self.publish();
     }
@@ -123,7 +127,7 @@ impl Held {
         let before = self.requests.len();
         self.requests.retain(|(cookie, holder, app, _)| {
             if holder == sender {
-                say!(DUTY, "let go {cookie}: {app} left the bus");
+                debug!(DUTY, "let go {cookie}: {app} left the bus");
             }
             holder != sender
         });
