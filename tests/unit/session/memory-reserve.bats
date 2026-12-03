@@ -42,7 +42,8 @@ factor_for() {
   # The gap those factors make, in MiB, is the same within the rounding.
   for kb in 16108000 32555776 65700000; do
     gap=$((kb * $(factor_for "$kb") / 10000 / 1024))
-    [ "$gap" -ge 96 ] && [ "$gap" -le 104 ]
+    [ "$gap" -ge 96 ]
+    [ "$gap" -le 104 ]
   done
 }
 

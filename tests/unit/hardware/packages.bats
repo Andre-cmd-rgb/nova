@@ -162,7 +162,8 @@ p1() {
   [ -z "$(sort <<<"$output" | uniq -d)" ]
   local every=$output machine
   for machine in intel_only amd_only nvidia_only p1; do
-    rm -rf "$NOVA_PCI_DEVICES_PATH" && mkdir -p "$NOVA_PCI_DEVICES_PATH"
+    rm -rf "$NOVA_PCI_DEVICES_PATH"
+    mkdir -p "$NOVA_PCI_DEVICES_PATH"
     "$machine"
     for kernel in linux-nova linux; do
       while IFS= read -r p; do
@@ -309,7 +310,8 @@ p1() {
 
   local machine
   for machine in intel_only amd_only; do
-    rm -rf "$NOVA_PCI_DEVICES_PATH" && mkdir -p "$NOVA_PCI_DEVICES_PATH"
+    rm -rf "$NOVA_PCI_DEVICES_PATH"
+    mkdir -p "$NOVA_PCI_DEVICES_PATH"
     "$machine"
     mapfile -t drivers < <("$packages" --graphics; "$packages" --lib32)
     run resolve steam "${drivers[@]}"

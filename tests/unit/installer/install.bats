@@ -1193,7 +1193,8 @@ STUB
   [ "$share" -eq 800 ]
   for t in 0 10 50 79 80 81 100 150 300 1000 100000; do
     progress_by_clock share "$t" 100
-    [ "$share" -ge "$last" ] && [ "$share" -lt 980 ]
+    [ "$share" -ge "$last" ]
+    [ "$share" -lt 980 ]
     last=$share
   done
   [ "$last" -gt 970 ]

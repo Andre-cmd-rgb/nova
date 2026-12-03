@@ -2727,7 +2727,7 @@ STUB
   while read -r name _; do
     [[ -n $name && $name != \#* ]] || continue
     [[ $name =~ ^[a-z0-9@._+-]+$ ]]
-    ! grep -qE "^  $name( |\$)" "$REPO_ROOT/packaging/nova/PKGBUILD"
+    fails grep -qE "^  $name( |\$)" "$REPO_ROOT/packaging/nova/PKGBUILD"
   done <"$REPO_ROOT/src/cli/retired"
 }
 
@@ -3073,7 +3073,7 @@ session_start_installed() {
   done <<<"$deps"
   # And where this computer has multilib's list, none of them is in it.
   if [[ -r /var/lib/pacman/sync/multilib.db ]] && command -v pacman >/dev/null; then
-    ! grep -qxF -f <(pacman -Slq multilib 2>/dev/null) <<<"$deps"
+    fails grep -qxF -f <(pacman -Slq multilib 2>/dev/null) <<<"$deps"
   fi
 }
 

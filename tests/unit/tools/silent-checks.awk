@@ -3,17 +3,22 @@
 # Bats runs a test under set -e, and a test fails on a command that fails,
 # or on its last one. Set -e skips a failure on the left of && (a && b
 # fails only when b does) and one under ! (! a never ends the shell), so in
-# the middle of a test
-#   and    a statement with && in it, and no || after its last one:
-#          [ "$status" -eq 1 ] && [[ $output … ]] passes whatever the status
-#          is (a && b || skip takes a failure of either)
+# the middle of a test, and anywhere in the body of an if, a case, a { }
+# group or a loop (a loop's last statement counts on its last turn alone)
+#   and    a statement with && in it: [ "$status" -eq 1 ] && [[ $output … ]]
+#          passes whatever the status is
 #   not    a statement that is a ! command: ! grep -q … passes whatever grep
 #          finds (`fails grep -q …`, test_helper.bash, fails it)
+# Not a check: an && followed by a jump, a skip or a variable set ([ -e "$f"
+# ] && continue, [[ … ]] && found=1), and a failure an || takes to a skip,
+# a failure or a jump (|| skip, fail, false, return, exit, continue, break;
+# not || true or || echo).
 # A file is read as bash reads it, its @test lines as the tests' braces:
 # what is in quotes, a $( ), <( ), ${ }, [[ ]], (( )), a heredoc or a
-# comment is not the test's code, and what is inside an if, a loop, a case,
-# a { } or ( ) group or a function the test defines is left alone, as is the
-# test's last statement, whose status is the test's. `run ! cmd` is run's.
+# comment is not the test's code. Left alone: an if's or a loop's
+# condition, a function the test defines, `run ! cmd` (run's), and the last
+# statement of a test or of a ( ) subshell, whose status is the test's or
+# the subshell's (set -e ends a test on a subshell that fails).
 # POSIX awk, as the test may run under mawk.
 
 BEGIN { MARK = sprintf("%c", 1) }
@@ -33,7 +38,7 @@ function atWordStart() {
 function testLine(text, i,   end, line) {
   end = index(substr(text, i), "\n")
   line = end ? substr(text, i, end - 1) : substr(text, i)
-  if (line !~ /^@test .*\{[ \t]*$/) return 0
+  if (line !~ /^@test .*\{[ \t]*(#.*)?$/) return 0
   out = out MARK
   return i + length(line) - 1
 }
@@ -161,56 +166,99 @@ function skipHeredocs(text, i,   h, start, end, line, len) {
   return i
 }
 
-# ---- the reader: the skeleton's tokens, a test's statements as bash
-# splits them, each test's checked as its brace closes
+# ---- the reader: the skeleton's tokens, each statement as bash splits it,
+# kept at its own depth. Checked: a test's own statements (mode T), those in
+# the bodies of its ifs, loops, cases and { } groups (body), and those in a
+# ( ) subshell (sub). Not: an if's or a loop's condition, a for's words, a
+# case's patterns (cond, off), a function the test defines, or anything
+# outside a test.
 
-# Whether a token is at a test's own level, outside anything it opened.
-function level() { return inTest && depth == 1 }
+function checked(d) { return mode[d] == "T" || mode[d] == "body" || mode[d] == "sub" }
 
-function statementEnds() {
-  if (stmtWords > 0) {
-    stmts++
-    stmtLine[stmts] = stmtStart
-    stmtAnd[stmts] = curAnd
-    stmtNot[stmts] = curNot
-    stmtCompound[stmts] = curCompound
-  }
-  stmtWords = 0
-  curAnd = 0
-  curNot = 0
-  curCompound = 0
-  cmdpos = 1
+function reset(d) {
+  sw[d] = 0; sAnd[d] = 0; sNot[d] = 0; sComp[d] = 0; sGuard[d] = 0; sAfter[d] = ""; sStart[d] = 0
 }
 
-# The last statement's status is the test's.
-function testEnds(   k) {
-  for (k = 1; k < stmts; k++) {
-    if (stmtCompound[k]) continue
-    if (stmtNot[k]) print file ":" stmtLine[k] ": not"
-    else if (stmtAnd[k]) print file ":" stmtLine[k] ": and"
+# What comes after && or || that makes the failure on its left no check's:
+# after &&, a step taken only when it holds (a jump, a skip, or a variable
+# set); after ||, a failure taken on purpose (a skip, a failure, a jump).
+function guards(t) { return t ~ /^(continue|break|return|exit|skip)$/ || t ~ /^[A-Za-z_][A-Za-z0-9_]*(\[[^]]*\])?\+?=/ }
+function handles(t) { return t ~ /^(skip|fail|false|return|exit|continue|break)$/ }
+
+# A finding, kept until its test ends, which prints them in line order.
+function found(line, kind) { nf++; fLine[nf] = line; fKind[nf] = kind }
+
+function statementEnds(d,   kind) {
+  if (inTest && sw[d] > 0) {
+    kind = ""
+    if (!sComp[d]) kind = sNot[d] ? "not" : (sAnd[d] && !sGuard[d]) ? "and" : ""
+    # A test's own statements wait for its end: the last one's status is
+    # the test's. So does a subshell's, whose status is its last one's (and
+    # set -e ends a test on a subshell that fails). One in another body is
+    # silent wherever it is: a loop's last one counts on its last turn alone.
+    if (mode[d] == "T") { stmts++; stmtLine[stmts] = sStart[d]; stmtKind[stmts] = kind }
+    else if (mode[d] == "sub") {
+      if (pKind[d] != "") found(pLine[d], pKind[d])
+      pLine[d] = sStart[d]; pKind[d] = kind
+    }
+    else if (mode[d] == "body" && kind != "") found(sStart[d], kind)
   }
+  reset(d)
+}
+
+function testEnds(   k, j, l, x) {
+  for (k = 1; k < stmts; k++) if (stmtKind[k] != "") found(stmtLine[k], stmtKind[k])
+  for (k = 2; k <= nf; k++) {
+    l = fLine[k]; x = fKind[k]
+    for (j = k - 1; j >= 1 && fLine[j] > l; j--) { fLine[j + 1] = fLine[j]; fKind[j + 1] = fKind[j] }
+    fLine[j + 1] = l; fKind[j + 1] = x
+  }
+  for (k = 1; k <= nf; k++) print file ":" fLine[k] ": " fKind[k]
+  nf = 0
   stmts = 0
   inTest = 0
 }
 
-function opens(kind) {
-  if (level() && (stmtWords == 1 || funcDef)) curCompound = 1
-  stack[++depth] = kind
+function opens(kind,   parent, fdef) {
+  parent = depth
+  if (sw[parent] == 1 || funcDef) sComp[parent] = 1
+  fdef = funcDef
+  depth++
+  stack[depth] = kind
+  reset(depth)
+  pc[depth] = !fdef && checked(parent)
+  if (fdef) mode[depth] = "off"
+  else if (kind == "if" || kind == "loop") mode[depth] = "cond"
+  else if (kind == "case") mode[depth] = "off"
+  else if (kind == "(") mode[depth] = pc[depth] ? "sub" : "off"
+  else mode[depth] = pc[depth] ? "body" : "off"
+  pKind[depth] = ""
   funcDef = 0
   lastWord = ""
 }
 
+# A subshell's last statement, held back, is its status: not reported.
+function closes() {
+  statementEnds(depth)
+  pKind[depth] = ""
+  if (depth > 0) depth--
+}
+
 function token(t, line) {
   if (t == MARK) {
-    stack[++depth] = "T"
+    depth++
+    stack[depth] = "T"
+    mode[depth] = "T"
+    reset(depth)
     inTest = 1
     stmts = 0
-    stmtWords = 0
+    nf = 0
     cmdpos = 1
+    afterOp = 0
     return
   }
   if (t == "}" && cmdpos && stack[depth] == "T") {
-    if (level()) statementEnds()
+    statementEnds(depth)
     depth--
     testEnds()
     cmdpos = 1
@@ -218,36 +266,56 @@ function token(t, line) {
   }
   if (t == "\n" || t == ";" || t == "&" || t == ";;") {
     if (t == "\n" && afterOp) return
-    if (level()) statementEnds()
+    statementEnds(depth)
+    # A case's next pattern, after ;;.
+    if (t == ";;" && stack[depth] == "case") mode[depth] = "off"
     cmdpos = 1
     afterOp = 0
     return
   }
-  if (level() && stmtWords == 0) {
-    stmtStart = line
-    if (t == "!") curNot = 1
-  }
-  afterOp = 0
-  if (level()) stmtWords++
   if (t == "&&" || t == "||" || t == "|" || t == "|&") {
-    # A failure left of && is skipped unless an || after it takes it.
-    if (level() && t == "&&") curAnd = 1
-    if (level() && t == "||") curAnd = 0
+    # A failure left of && is skipped, unless an || after it takes it to a
+    # skip or a failure.
+    if (t == "&&") sAnd[depth] = 1
+    sAfter[depth] = (t == "&&" || t == "||") ? t : ""
     afterOp = 1
     cmdpos = 1
     return
   }
+  if (t == ")") {
+    if (funcDef) { sComp[depth] = 1; cmdpos = 1; return }
+    if (stack[depth] == "(") { closes(); cmdpos = 0; return }
+    # A case's pattern ends at its ), and its body comes after it.
+    if (stack[depth] == "case") { reset(depth); mode[depth] = pc[depth] ? "body" : "off"; cmdpos = 1; return }
+    cmdpos = 0
+    return
+  }
+  if (cmdpos && ((t == "fi" && stack[depth] == "if") || (t == "done" && stack[depth] == "loop") || (t == "esac" && stack[depth] == "case") || (t == "}" && stack[depth] == "{"))) {
+    closes()
+    cmdpos = 0
+    return
+  }
+  if (cmdpos && (t == "then" || t == "else") && stack[depth] == "if") { mode[depth] = pc[depth] ? "body" : "off"; return }
+  if (cmdpos && t == "elif" && stack[depth] == "if") { mode[depth] = "cond"; return }
+  # A loop's do, after its condition or its words.
+  if (t == "do" && stack[depth] == "loop" && mode[depth] == "cond") { mode[depth] = pc[depth] ? "body" : "off"; cmdpos = 1; return }
+  if (t == "in" && stack[depth] == "case" && mode[depth] == "off") return
+
+  # A word of a command, or a command that opens something.
+  if (sw[depth] == 0) {
+    sStart[depth] = line
+    if (t == "!") sNot[depth] = 1
+  }
+  sw[depth]++
+  afterOp = 0
+  if (sAfter[depth] == "&&") sGuard[depth] = guards(t)
+  if (sAfter[depth] == "||" && handles(t)) { sAnd[depth] = 0; sNot[depth] = 0; sGuard[depth] = 0 }
+  sAfter[depth] = ""
   if (t == "(") {
+    if (funcDef) return
     if (lastWord != "" && !cmdpos) { funcDef = 1; return }
     opens("(")
     cmdpos = 1
-    return
-  }
-  if (t == ")") {
-    if (funcDef) { if (level()) curCompound = 1; cmdpos = 1; return }
-    if (depth > 0 && stack[depth] == "(") depth--
-    # A case's pattern ends at its ), and a command comes after it.
-    cmdpos = (stack[depth] == "case")
     return
   }
   if (cmdpos) {
@@ -255,17 +323,8 @@ function token(t, line) {
     if (t == "if" || t == "case") { opens(t); cmdpos = 0; return }
     if (t == "while" || t == "until" || t == "for" || t == "select") { opens("loop"); cmdpos = 0; return }
     if (t == "{") { opens("{"); cmdpos = 1; return }
-    if (t == "function") { if (level() && stmtWords == 1) curCompound = 1; funcDef = 1; lastWord = ""; cmdpos = 0; return }
-    if ((t == "fi" && stack[depth] == "if") || (t == "done" && stack[depth] == "loop") || (t == "esac" && stack[depth] == "case") || (t == "}" && stack[depth] == "{")) {
-      depth--
-      cmdpos = 0
-      return
-    }
-    if (t == "then" || t == "do" || t == "else" || t == "elif") { cmdpos = 1; return }
+    if (t == "function") { if (sw[depth] == 1) sComp[depth] = 1; funcDef = 1; lastWord = ""; cmdpos = 0; return }
   }
-  # A loop's do after its words; a case's in.
-  if (t == "do" && stack[depth] == "loop") { cmdpos = 1; return }
-  if (t == "in" && stack[depth] == "case") { cmdpos = 0; return }
   # function name {: the brace comes as a command would.
   if (funcDef && lastWord == "") { lastWord = t; cmdpos = 1; return }
   funcDef = 0
@@ -275,10 +334,12 @@ function token(t, line) {
 
 function read(sk,   i, c, len, line, w, op) {
   depth = 0
+  stack[0] = "c"
+  mode[0] = "off"
+  reset(0)
   inTest = 0
   stmts = 0
-  stmtWords = 0
-  curAnd = curNot = curCompound = 0
+  nf = 0
   cmdpos = 1
   afterOp = 0
   funcDef = 0
