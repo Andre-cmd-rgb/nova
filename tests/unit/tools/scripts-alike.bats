@@ -113,33 +113,69 @@ setup_file() {
   done < <(git -C "$REPO_ROOT" ls-files src data installer) >"$BATS_FILE_TMPDIR/sums"
 }
 
+# What is wrong with a helper's header, a line each, "<line>: <what>".
+head_problems() { # file
+  local file=$1 key keys='' at=3 line
+  [[ -z $(sed -n 2p "$file") ]] || echo "2: not blank"
+  while line=$(sed -n "${at}p" "$file") && [[ $line == '# nova:'* ]]; do
+    key=${line#\# nova:}
+    keys+="${key%%=*} "
+    at=$((at + 1))
+  done
+  line=$(awk -v at="$at" 'NR > at && /^# nova:/ { print NR; exit }' "$file")
+  if [[ -z $keys ]]; then
+    echo "3: no nova: lines here, the first its nova:summary"
+    [[ -z $line ]] || echo "$line: a nova: line away from the top"
+    return 0
+  fi
+  [[ $(sed -n 3p "$file") == '# nova:summary='?* ]] || echo "3: not its nova:summary"
+  [[ -z $(sed -n "${at}p" "$file") ]] || echo "$at: no blank line under the nova: lines"
+  [[ -z $line ]] || echo "$line: a nova: line away from the others"
+  # The keys it has, in the order of HEAD_KEYS.
+  local -a want=()
+  for key in "${HEAD_KEYS[@]}"; do [[ " $keys" != *" $key "* ]] || want+=("$key"); done
+  if [[ $keys != "${want[*]} " ]]; then
+    keys=${keys% }
+    want=("${HEAD_KEYS[@]/#/nova:}")
+    echo "3: nova:${keys// /, nova:}, not in the order ${want[*]}, each once"
+  fi
+}
+
 @test "every helper starts with its nova: lines, in one order, between blank lines" {
-  local path file source key keys at line wrong=() checked=0
+  local path file source key line wrong=() checked=0
   for path in "$ROOT"/usr/lib/nova/bin/nova-*; do
     file=$(readlink -f "$path")
     [[ -f $file && $(head -n 1 "$file") == '#!/bin/bash' ]] || continue
     source=$(source_of "$file")
     [[ -n $source ]] || { wrong+=("${path##*/}: not found in the tree"); continue; }
-    for key in "${HEAD_UNSAID[@]}"; do [[ $source != "$key"* ]] || continue 2; done
+    for key in "${HEAD_UNSAID[@]}"; do [[ $source != "$key" ]] || continue 2; done
     checked=$((checked + 1))
-    [[ -z $(sed -n 2p "$file") ]] || wrong+=("$source: line 2 is not blank")
-    [[ $(sed -n 3p "$file") == '# nova:summary='?* ]] || wrong+=("$source: line 3 is not its nova:summary")
-    keys='' at=3
-    while line=$(sed -n "${at}p" "$file") && [[ $line == '# nova:'* ]]; do
-      key=${line#\# nova:}
-      keys+="${key%%=*} "
-      at=$((at + 1))
-    done
-    [[ -z $(sed -n "${at}p" "$file") ]] || wrong+=("$source:$at: no blank line under the nova: lines")
-    line=$(awk -v at="$at" 'NR > at && /^# nova:/ { print NR; exit }' "$file")
-    [[ -z $line ]] || wrong+=("$source:$line: a nova: line away from the others")
-    # The keys it has, in the order of HEAD_KEYS.
-    local -a want=()
-    for key in "${HEAD_KEYS[@]}"; do [[ " $keys" != *" $key "* ]] || want+=("$key"); done
-    [[ $keys == "${want[*]} " ]] || wrong+=("$source: nova:${keys// /, nova:}not ${HEAD_KEYS[*]}, in that order, each once")
+    while IFS= read -r line; do wrong+=("$source:$line"); done < <(head_problems "$file")
   done
   [ "${#wrong[@]}" -eq 0 ] || { printf '%s\n' "${wrong[@]}"; false; }
   [ "$checked" -ge 150 ]
+}
+
+@test "the header check says what is wrong: no nova: lines, their order, a blank line, one away" {
+  setup_scratch
+  printf '%s\n' '#!/bin/bash' '' 'set -euo pipefail' '# nova:summary=Late' >"$SCRATCH/none"
+  printf '%s\n' '#!/bin/bash' '' '# nova:args=<x>' '# nova:summary=Said' '' 'set -euo pipefail' >"$SCRATCH/order"
+  printf '%s\n' '#!/bin/bash' 'x=1' '# nova:summary=Said' 'set -euo pipefail' '# nova:hidden=true' >"$SCRATCH/apart"
+  printf '%s\n' '#!/bin/bash' '' '# nova:summary=Said' '# nova:args=<x>' '# nova:hidden=true' '' 'set -euo pipefail' >"$SCRATCH/kept"
+  local none order apart kept
+  none=$(head_problems "$SCRATCH/none")
+  order=$(head_problems "$SCRATCH/order")
+  apart=$(head_problems "$SCRATCH/apart")
+  kept=$(head_problems "$SCRATCH/kept")
+  teardown_scratch
+  [ "$none" = '3: no nova: lines here, the first its nova:summary
+4: a nova: line away from the top' ]
+  [ "$order" = '3: not its nova:summary
+3: nova:args, nova:summary, not in the order nova:summary nova:args nova:hidden nova:after-pacman, each once' ]
+  [ "$apart" = '2: not blank
+4: no blank line under the nova: lines
+5: a nova: line away from the others' ]
+  [ -z "$kept" ]
 }
 
 # A helper whose help is its header prints it through nova-cmd-help, the one
