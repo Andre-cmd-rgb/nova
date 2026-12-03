@@ -1,0 +1,9 @@
+#!/bin/sh
+# nova-theme as Settings' backgrounds need it: `bg list --thumbnails` answers
+# with what the test wrote to $HOME/bg-list; anything else is noted in
+# $HOME/theme-ran, a line each.
+case "$1 $2" in
+  'bg list') cat "$HOME/bg-list" 2>/dev/null ;;
+  *) echo "$*" >>"$HOME/theme-ran" ;;
+esac
+exit 0

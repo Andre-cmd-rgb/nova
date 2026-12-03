@@ -391,6 +391,7 @@ Item {
         appearance: root.info.appearance || ({})
         background: Number((root.info.appearance || {}).backgrounds) > 1
         onCommand: function (argv, changes) { settingsState.run(argv, Asked.under("appearance", changes)) }
+        onFailed: function (message) { settingsState.failure = message }
       }
     }
   }
