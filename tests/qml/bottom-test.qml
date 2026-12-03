@@ -11,6 +11,8 @@ import "plugins/osd"
 // in its phase, and is drawn again once the message is gone. The newest of
 // the same rank holds the place; a message holds it over a pill that comes
 // meanwhile, and the pill is back after it.
+// Each step waits for what it checks, up to three seconds: a fade's time
+// is the card's own, and a machine under load runs it late.
 ShellRoot {
   id: test
 
@@ -30,71 +32,103 @@ ShellRoot {
 
   function card(plugin) { return windowOf(plugin).contentItem.children[0] }
 
-  property int step: 0
-
-  Timer {
-    interval: 400
-    repeat: true
-    running: true
-    onTriggered: test.next()
+  // Looks every 50 ms until <ready> holds, then goes on to <then>; three
+  // seconds without it is a failure, said as <what>.
+  function when(ready, what, then) {
+    waiter.ready = ready
+    waiter.what = what
+    waiter.then = then
+    waiter.left = 60
+    waiter.restart()
   }
 
-  function next() {
-    switch (step++) {
-    case 0:
-      check(Bottom.holder === "", "nobody holds the place at first")
-      dictation.pressedAt = Date.now()
-      dictation.phase = "listening"
-      break
-    case 1:
-      check(Bottom.holder === "dictation" && dictation.seen, "the pill holds the place while it listens")
-      check(windowOf(dictation).visible && card(dictation).opacity === 1, "and is drawn")
-      osd.open(JSON.stringify({ icon: "system-run", message: "Launching Files…", duration: "1200" }))
-      break
-    case 2:
-      check(Bottom.holder === "osd" && osd.seen && !dictation.seen, "a message takes the place from the pill")
+  Timer {
+    id: waiter
+    property var ready: null
+    property var then: null
+    property string what: ""
+    property int left: 0
+    interval: 50
+    repeat: true
+    onTriggered: {
+      if (ready()) {
+        stop()
+        then()
+      } else if (--left <= 0) {
+        stop()
+        test.check(false, what)
+        console.log("DONE")
+        Qt.quit()
+      }
+    }
+  }
+
+  // A turn later: Quickshell takes Qt.quit() only once the shell is up.
+  Component.onCompleted: Qt.callLater(start)
+
+  function start() {
+    check(Bottom.holder === "", "nobody holds the place at first")
+    dictation.pressedAt = Date.now()
+    dictation.phase = "listening"
+    when(() => Bottom.holder === "dictation" && dictation.seen, "the pill holds the place while it listens", () => {
+      check(true, "the pill holds the place while it listens")
+      when(() => windowOf(dictation).visible && card(dictation).opacity === 1, "and is drawn", messageComes)
+    })
+  }
+
+  function messageComes() {
+    check(true, "and is drawn")
+    osd.open(JSON.stringify({ icon: "system-run", message: "Launching Files…", duration: "1200" }))
+    when(() => Bottom.holder === "osd" && osd.seen && !dictation.seen, "a message takes the place from the pill", () => {
+      check(true, "a message takes the place from the pill")
       check(dictation.phase === "listening" && dictation.shown, "dictation carries on, only its pill is out of sight")
-      check(windowOf(osd).visible && card(osd).opacity === 1, "the message's card is drawn")
-      check(card(dictation).opacity === 0, "the pill's card is faded out")
-      check(Math.abs(windowOf(osd).margins.bottom - Bottom.foot) < 0.5, "the card's foot is the pill's")
-      dictation.phase = "transcribing"
-      break
-    case 3:
-      check(Bottom.holder === "osd" && dictation.phase === "transcribing", "the pill's phase changing meanwhile takes nothing back")
-      break
-    case 4:
-    case 5:
-    case 6:
-      break
-    case 7:
-      check(!osd.opened && Bottom.holder === "dictation" && dictation.seen, "the pill is back once the message's time is over")
-      check(dictation.look === "transcribing" && card(dictation).opacity === 1, "still current, and drawn")
-      dictation.phase = "message"
-      osd.open(JSON.stringify({ value: "40", max: "100", progressText: "40%", duration: "0" }))
-      break
-    case 8:
-      check(Bottom.holder === "osd", "a level's card takes it too")
+      when(() => windowOf(osd).visible && card(osd).opacity === 1, "the message's card is drawn", () => {
+        check(true, "the message's card is drawn")
+        when(() => card(dictation).opacity === 0, "the pill's card is faded out", messageHolds)
+      })
+    })
+  }
+
+  function messageHolds() {
+    check(true, "the pill's card is faded out")
+    check(Math.abs(windowOf(osd).margins.bottom - Bottom.foot) < 0.5, "the card's foot is the pill's")
+    // The pill claims and lets go of the place as its phase changes
+    // (Dictation.qml's onShownChanged): had it taken it back, it would hold
+    // it as the phase is set.
+    dictation.phase = "transcribing"
+    check(Bottom.holder === "osd" && dictation.phase === "transcribing", "the pill's phase changing meanwhile takes nothing back")
+    when(() => !osd.opened && Bottom.holder === "dictation" && dictation.seen, "the pill is back once the message's time is over", () => {
+      check(true, "the pill is back once the message's time is over")
+      when(() => dictation.look === "transcribing" && card(dictation).opacity === 1, "still current, and drawn", levelComes)
+    })
+  }
+
+  function levelComes() {
+    check(true, "still current, and drawn")
+    dictation.phase = "message"
+    osd.open(JSON.stringify({ value: "40", max: "100", progressText: "40%", duration: "0" }))
+    when(() => Bottom.holder === "osd", "a level's card takes it too", () => {
+      check(true, "a level's card takes it too")
       dictation.phase = "idle"
-      break
-    case 9:
       check(Bottom.holder === "osd" && !dictation.seen, "the pill ending out of sight does not give the place away")
       osd.close()
-      break
-    case 10:
-      check(Bottom.holder === "", "nobody holds it once both are done")
-      Bottom.claim("a", 0)
-      Bottom.claim("b", 0)
-      check(Bottom.holder === "b", "of the same rank the newest holds")
-      Bottom.claim("c", 1)
-      Bottom.claim("d", 0)
-      check(Bottom.holder === "c", "a higher rank holds over a newer, lower one")
-      Bottom.release("c")
-      check(Bottom.holder === "d", "and the newest of the rest after it")
-      Bottom.release("d"); Bottom.release("b"); Bottom.release("a"); Bottom.release("a")
-      check(Bottom.holder === "", "released claims are gone")
-      console.log("DONE")
-      Qt.quit()
-      break
-    }
+      when(() => Bottom.holder === "", "nobody holds it once both are done", claims)
+    })
+  }
+
+  function claims() {
+    check(true, "nobody holds it once both are done")
+    Bottom.claim("a", 0)
+    Bottom.claim("b", 0)
+    check(Bottom.holder === "b", "of the same rank the newest holds")
+    Bottom.claim("c", 1)
+    Bottom.claim("d", 0)
+    check(Bottom.holder === "c", "a higher rank holds over a newer, lower one")
+    Bottom.release("c")
+    check(Bottom.holder === "d", "and the newest of the rest after it")
+    Bottom.release("d"); Bottom.release("b"); Bottom.release("a"); Bottom.release("a")
+    check(Bottom.holder === "", "released claims are gone")
+    console.log("DONE")
+    Qt.quit()
   }
 }
