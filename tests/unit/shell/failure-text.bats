@@ -5,8 +5,8 @@
 # Nova's begins with (nova-dns: ...), and makes it a sentence, or gives the
 # view's own words where it said nothing. A view that showed a helper's
 # stderr as it came said "nova-power-gpu: this computer has no switchable
-# discrete GPU" on Settings' banner. failure-text.awk finds a stderr read any
-# other way.
+# discrete GPU" on Settings' banner. failure-text.awk finds a stderr read
+# another way, where it can tell by the text, and says what it cannot.
 
 load ../test_helper
 
@@ -90,4 +90,60 @@ EOF
 Inline.qml:3: said.text read other than as Util.failureText's first argument
 Itself.qml:3: a stderr collector reads its own text: give it an id and hand its text to Util.failureText
 Raw.qml:6: errors.text read other than as Util.failureText's first argument" ]
+}
+
+# A collector declared by itself and named as the stderr, or written on the
+# line after stderr:, is one too; and only Util's failureText takes its
+# text, not Wifi.js's, nor a view's own of that name.
+@test "the check finds a stderr collector declared apart or a line down, and a failureText not Util's" {
+  setup_scratch
+  mkdir -p "$SCRATCH/shell"
+  cat >"$SCRATCH/shell/Apart.qml" <<'EOF'
+Item {
+  StdioCollector { id: errors; waitForEnd: true }
+  StdioCollector {
+    id: heard
+    onStreamFinished: root.said = text
+  }
+  StdioCollector { id: out }
+  Process {
+    stderr: errors
+    stdout: out
+    onExited: root.failure = errors.text.trim() + out.text
+  }
+  Process { stderr: heard }
+}
+EOF
+  cat >"$SCRATCH/shell/Down.qml" <<'EOF'
+Process {
+  stderr:
+    StdioCollector {
+      id: errors
+      waitForEnd: true
+    }
+  onExited: root.failure = errors.text
+}
+EOF
+  cat >"$SCRATCH/shell/Others.qml" <<'EOF'
+Process {
+  stderr: StdioCollector {
+    id: errors
+    property string paid: label
+  }
+  function failureText(s) { return s }
+  onExited: {
+    root.failure = Wifi.failureText(errors.text, true, root.reasons)
+    root.other = failureText(errors.text)
+    root.kept = Util.failureText(errors.text, label.text)
+  }
+}
+EOF
+  run check "$SCRATCH/shell"
+  teardown_scratch
+  [ "$status" -eq 0 ]
+  [ "$output" = "Apart.qml:5: a stderr collector reads its own text: give it an id and hand its text to Util.failureText
+Apart.qml:11: errors.text read other than as Util.failureText's first argument
+Down.qml:7: errors.text read other than as Util.failureText's first argument
+Others.qml:8: errors.text read other than as Util.failureText's first argument
+Others.qml:9: errors.text read other than as Util.failureText's first argument" ]
 }
