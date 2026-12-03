@@ -1,0 +1,25 @@
+[Unit]
+Description=Keep the bad memory this start's boot entry does not know of out of use
+Documentation=https://github.com/Andre-cmd-rgb/nova/blob/main/docs/patches.md
+# As early as it can: a page that nothing holds yet is set aside at once,
+# where one in use has its contents moved first. A boot entry with the
+# memory patch's memmap= options in it (the usual one) leaves it nothing to
+# do; a snapshot's from before the list grew does not.
+DefaultDependencies=no
+After=systemd-remount-fs.service
+Before=sysinit.target shutdown.target
+Conflicts=shutdown.target
+# Only where there is a list: the memory patch, or the firmware's (which
+# nova-patch-ram names), and a kernel that can set memory aside as it runs.
+ConditionPathExists=|/etc/nova/patches/ram/patch
+ConditionPathExists=|/sys/firmware/efi/efivars/NovaBadMemory-0757137a-3a33-42ca-a5e5-37c9e5a351b3
+ConditionPathExists=/sys/devices/system/memory/soft_offline_page
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/nova/nova-patch-apply ram-offline
+# 64 MiB at most, a page at a time: seconds.
+TimeoutStartSec=2min
+
+[Install]
+WantedBy=sysinit.target

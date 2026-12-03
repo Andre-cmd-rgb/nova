@@ -19,8 +19,10 @@
 #   nova patch apply               apply them again, after editing one by hand
 #   nova patch ram test            test the memory at the next start, and keep
 #                                  the bad spots it finds out of use
-#   nova patch ram <address>...    keep the memory at these addresses out of use
-#                                  (in hex, as memtest86+ shows them)
+#   nova patch ram <address>...    keep the memory at these addresses out of use,
+#                                  now and at every start (in hex, as memtest86+
+#                                  shows them); the list goes into the firmware
+#                                  too, so that a reinstall keeps it
 #
 # Changing them asks for the administrator's password, each time.
 

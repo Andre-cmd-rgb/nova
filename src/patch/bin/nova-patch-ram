@@ -1,0 +1,173 @@
+# shellcheck shell=bash
+# nova-patch-ram: this computer's bad memory, as Nova keeps a list of it and
+# the running kernel keeps it out of use. Sourced, never run: by
+# nova-patch-apply, which changes the list, and by nova doctor, which only
+# reads it. Each sets SYS and PROC (/sys and /proc, or a test's) first.
+#
+# Memory is spoken of in ranges, a "start end" line each: byte addresses, the
+# end not included. The list is kept in two places:
+#
+#   the memory patch    memmap= options in its boot command line file, which
+#                       the kernel is given at each start, and from then on
+#                       never uses those pages
+#   the firmware        the same options, a line each, in a variable of the
+#                       computer's own (its NVRAM), which a new disk or a
+#                       reinstall leaves alone: the installer reads it to put
+#                       the memory patch into the new system
+
+# The variable in the firmware: its name, then Nova's own vendor GUID. The
+# installer (installer/install-ram.bash) and nova-patch-ram-offline.service
+# name it too, and tests/unit/cli/patch-ram.bats checks they agree.
+RAM_EFI_VAR=NovaBadMemory-0757137a-3a33-42ca-a5e5-37c9e5a351b3
+
+# Past these the memory is failing in more places than setting some aside can
+# fix: the memory patch keeps no more, and a list in the firmware with more is
+# not one Nova wrote. 16 ranges keep the command line well short of its 2048
+# bytes.
+RAM_MAX_RANGES=16
+RAM_MAX_BYTES=$((64 << 20))
+
+ram_efi_file() { printf '%s/firmware/efi/efivars/%s' "$SYS" "$RAM_EFI_VAR"; }
+
+# The ranges of the memmap=<size>$<address> options in what is read, as the
+# kernel reads them: a size in bytes, or in K, M or G, at an address in hex
+# (0x) or decimal, several to an option when commas part them. Comment lines
+# and the other forms of memmap= (@ # !, memory put to other uses) are left
+# out, and quotes around an option do not count.
+ram_memmap() {
+  local line word part size address unit
+  local -a words parts
+  while IFS= read -r line || [[ -n $line ]]; do
+    [[ $line != '#'* ]] || continue
+    read -r -a words <<<"${line//\"/ }"
+    for word in "${words[@]}"; do
+      [[ $word == memmap=* ]] || continue
+      IFS=, read -r -a parts <<<"${word#memmap=}"
+      for part in "${parts[@]}"; do
+        [[ $part =~ ^(0x[0-9a-fA-F]{1,12}|[1-9][0-9]{0,14})([KMG]?)\$(0x[0-9a-fA-F]{1,12}|[1-9][0-9]{0,14}|0)([KMG]?)$ ]] || continue
+        ram_unit "${BASH_REMATCH[2]}"
+        size=$((BASH_REMATCH[1] << unit))
+        ram_unit "${BASH_REMATCH[4]}"
+        address=$((BASH_REMATCH[3] << unit))
+        # Past any memory there is: no reservation, only a number gone round.
+        ((size > 0 && size < 1 << 52 && address < 1 << 52)) || continue
+        echo "$address $((address + size))"
+      done
+    done
+  done
+}
+
+ram_unit() { # K|M|G|'': sets unit, the shift it stands for
+  case $1 in
+    K) unit=10 ;;
+    M) unit=20 ;;
+    G) unit=30 ;;
+    *) unit=0 ;;
+  esac
+}
+
+# "start end" lines, in any order, to whole 4 KiB pages, sorted, with those
+# up to <gap> bytes apart joined.
+ram_merge() { # <gap>
+  local gap=$1 start end first='' last=''
+  while read -r start end; do
+    [[ -n $start ]] || continue
+    start=$((start & ~4095)) end=$(((end + 4095) & ~4095))
+    if [[ -n $first ]] && ((start <= last + gap)); then
+      ((end <= last)) || last=$end
+      continue
+    fi
+    [[ -z $first ]] || echo "$first $last"
+    first=$start last=$end
+  done < <(sort -n -k1,1)
+  [[ -z $first ]] || echo "$first $last"
+}
+
+# How much "start end" lines cover, in KiB.
+ram_kib() {
+  local start end total=0
+  while read -r start end; do
+    [[ -z $start ]] || total=$((total + end - start))
+  done
+  echo $((total / 1024))
+}
+
+# How many ranges: "1 bad spot", "2 bad spots".
+ram_spots() { # <ranges>
+  local count
+  count=$(grep -c . <<<"$1" || true)
+  if ((count == 1)); then echo "1 bad spot"; else echo "$count bad spots"; fi
+}
+
+# <ranges> as nova patch ram takes them: 0x65c5f4000-0x65c5f4fff, a word each.
+ram_addresses() { # <ranges>
+  local start end
+  local -a words=()
+  while read -r start end; do
+    [[ -z $start ]] || words+=("$(printf '0x%x-0x%x' "$start" "$((end - 1))")")
+  done <<<"$1"
+  echo "${words[*]}"
+}
+
+# The list in the firmware, or nothing where there is none. Fails, printing
+# nothing, on one Nova would not have written: anything but memmap= options a
+# line, or more than the limits. Any system's root can write a variable.
+ram_firmware() {
+  local file text line ranges
+  file=$(ram_efi_file)
+  [[ -e $file ]] || return 0
+  # Four bytes of attributes, then the value. Read as any user, a few times a
+  # second at most (efivarfs's limit), which a read that fails here is.
+  text=$(tail -c +5 -- "$file" 2>/dev/null | tr -d '\0') || return 0
+  while IFS= read -r line; do
+    [[ -z $line || $line =~ ^memmap=[1-9][0-9]{0,8}K\$0x[0-9a-f]{1,12}$ ]] || return 1
+  done <<<"$text"
+  ranges=$(ram_memmap <<<"$text")
+  [[ -n $ranges ]] || return 0
+  (($(grep -c . <<<"$ranges") <= RAM_MAX_RANGES && $(ram_kib <<<"$ranges") <= RAM_MAX_BYTES / 1024)) || return 1
+  echo "$ranges"
+}
+
+# What this start's kernel keeps out of use from its beginning: the memmap=
+# options on its command line, each to whole pages, as the kernel leaves out
+# any page one touches.
+ram_kept() {
+  local start end
+  [[ -r $PROC/cmdline ]] || return 0
+  while read -r start end; do
+    echo "$((start & ~4095)) $(((end + 4095) & ~4095))"
+  done < <(ram_memmap <"$PROC/cmdline")
+}
+
+# The parts of <ranges> that none of <covered> covers.
+ram_subtract() { # <ranges> <covered>
+  local start end from to piece
+  local -a pieces next
+  while read -r start end; do
+    [[ -n $start ]] || continue
+    pieces=("$start $end")
+    while read -r from to; do
+      [[ -n $from ]] || continue
+      next=()
+      for piece in "${pieces[@]}"; do
+        read -r start end <<<"$piece"
+        if ((to <= start || from >= end)); then
+          next+=("$piece")
+          continue
+        fi
+        ((from <= start)) || next+=("$start $from")
+        ((to >= end)) || next+=("$to $end")
+      done
+      pieces=("${next[@]}")
+    done <<<"$2"
+    if ((${#pieces[@]})); then printf '%s\n' "${pieces[@]}"; fi
+  done <<<"$1"
+}
+
+# How much memory the kernel has taken out of use while it ran (soft-offlined,
+# or found bad itself), in KiB: what /proc/meminfo calls HardwareCorrupted.
+ram_taken_out() {
+  local kib
+  kib=$(sed -n 's/^HardwareCorrupted: *\([0-9]*\) kB$/\1/p' "$PROC/meminfo" 2>/dev/null) || kib=''
+  echo "${kib:-0}"
+}

@@ -1,8 +1,9 @@
 #!/bin/bash
 # nova-patch-apply: the root half of `nova patch`. Run through pkexec
 # (org.nova.patch, which asks for the administrator's password every time: a
-# patch's files go into /etc, where they can do anything root can), and by
-# nova-patch-ram.service at the start that runs a memory test.
+# patch's files go into /etc, where they can do anything root can); by
+# nova-patch-ram.service at the start that runs a memory test; by
+# nova-patch-ram-offline.service at every start; and by the installer.
 #
 #   apply                 put into /etc what this computer's patches hold, and
 #                         take out what a changed or removed one no longer does
@@ -11,6 +12,11 @@
 #   ram-test              test the memory at the next start
 #   ram-finish            at that start: keep the bad spots it found out of use
 #   ram-set <address>...  keep the memory at these addresses out of use
+#   ram-offline           at every start: take out of use now what of the bad
+#                         memory this start's boot entry did not
+#   ram-restore           for the installer: the memory patch, from the list
+#                         in the computer's firmware, in a new system whose
+#                         boot entries it builds next
 #
 # A patch is data, never a program: a patch file (its description, and the
 # computer it is for) and the files it puts in /etc, each named after it so
@@ -29,6 +35,11 @@ ROOT=${NOVA_ROOT:-}
 SYS=${NOVA_SYS:-/sys}
 PROC=${NOVA_PROC:-/proc}
 KERNEL_LOG=${NOVA_KERNEL_LOG:-}
+# The list of bad memory, where it is kept, and what the kernel keeps out of
+# use (RAM_MAX_RANGES and RAM_MAX_BYTES, the limits, are its).
+HERE=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+# shellcheck source=src/patch/bin/nova-patch-ram
+source "$HERE/nova-patch-ram"
 PATCHES=$ROOT/etc/nova/patches
 STATE=$ROOT/var/lib/nova
 MANIFEST=$STATE/patch-files # what the patches put in /etc, so a removed one's files go too
@@ -40,18 +51,16 @@ PORTABLE=$ROOT/etc/nova/portable
 RAM=$PATCHES/ram
 RAM_CONF=etc/limine-entry-tool.d/85-nova-patch-ram.conf
 RAM_TEST=etc/limine-entry-tool.d/85-nova-patch-ram-test.conf
-# The memory test's bad spots are joined when this close, and kept out of use
-# only up to these limits: past them the memory is failing in more places than
-# setting some aside can fix. 16 ranges keep the command line well short of
-# its 2048 bytes.
+# The memory test's bad spots are joined when this close.
 RAM_JOIN=$((1 << 20))
-RAM_MAX_RANGES=16
-RAM_MAX_BYTES=$((64 << 20))
+# What apply does once the files are in: rebuild the boot entries, unless the
+# installer builds them next (ram-restore).
+rebuild_entries=true
 
 die() { printf 'nova-patch-apply: %s\n' "$*" >&2; exit 1; }
 
 usage() {
-  echo "Usage: nova-patch-apply apply | add <folder>... | remove <name>... | ram-test | ram-finish | ram-set <address>..." >&2
+  echo "Usage: nova-patch-apply apply | add <folder>... | remove <name>... | ram-test | ram-finish | ram-set <address>... | ram-offline | ram-restore" >&2
   exit 2
 }
 
@@ -179,7 +188,7 @@ rebuild_boot() {
 # Puts into /etc the files of each patch for this computer, and takes out
 # those a patch no longer has, or a patch no longer here had.
 apply() {
-  local id='' folder name rel clash rebuild=false systemd=false udev=false
+  local id='' folder name rel clash rebuild=false systemd=false udev=false ram_on=false
   local -a status=() changed=()
   local -A ours=() want=() owner=()
   local -a names
@@ -228,6 +237,7 @@ apply() {
       owner[$rel]=$name
     done
     status+=("$name	on	")
+    [[ $name != ram ]] || ram_on=true
   done
 
   # The list first, of what was a patch's and what is about to be: a file
@@ -252,6 +262,7 @@ apply() {
 
   write_lines "$MANIFEST" "${!want[@]}"
   write_lines "$STATUS" "${status[@]}"
+  if $ram_on; then ram_save; fi
 
   ((${#changed[@]})) || return 0
   for rel in "${changed[@]}"; do
@@ -263,7 +274,7 @@ apply() {
   done
   if $systemd; then systemctl daemon-reload || true; fi
   if $udev; then udevadm control --reload || true; fi
-  if $rebuild; then rebuild_boot; fi
+  if $rebuild && $rebuild_entries; then rebuild_boot; fi
   echo "This takes full effect at the next start."
 }
 
@@ -311,14 +322,20 @@ add() { # <folder>...
 }
 
 remove() { # <name>...
-  local name
+  local name id forget=false
   for name; do
     valid_name "$name" && [[ -d $PATCHES/$name ]] || die "there is no patch named $name"
   done
+  # This computer's memory patch takes the list in its firmware with it, which
+  # would bring it back at a reinstall; another computer's leaves this one's.
+  if [[ " $* " == *" ram "* && ! -e $PORTABLE ]] && id=$(machine_id) && read_patch "$RAM" && [[ $machine == "$id" ]]; then
+    forget=true
+  fi
   for name; do
     rm -rf -- "${PATCHES:?}/$name"
     echo "Removed $name"
   done
+  if $forget; then ram_forget; fi
   apply
 }
 
@@ -327,40 +344,19 @@ remove() { # <name>...
 # for that start, and logs each; the next start's kernel is told to keep them
 # out of use with memmap=<size>$<address>, a line each in the patch's boot
 # command line file. Its bad spots, "start end" a line (end exclusive), are
-# read back from that file.
+# read back from that file. The same list goes into the computer's firmware
+# (ram_save), and what the running kernel was not told of is taken out of use
+# at once (ram_take_out): nova-patch-ram has both places, and what the kernel
+# keeps out of use.
 
 ram_ranges() {
-  local line
   [[ -f $RAM/$RAM_CONF ]] || return 0
-  while IFS= read -r line; do
-    if [[ $line =~ memmap=([0-9]+)K\$0x([0-9a-f]+) ]]; then
-      echo "$((16#${BASH_REMATCH[2]})) $((16#${BASH_REMATCH[2]} + BASH_REMATCH[1] * 1024))"
-    fi
-  done <"$RAM/$RAM_CONF"
+  ram_memmap <"$RAM/$RAM_CONF"
 }
 
-# "start end" lines, in any order, to whole 4 KiB pages, sorted, with those
-# up to <gap> bytes apart joined.
-ram_merge() { # <gap>
-  local gap=$1 start end first='' last=''
-  while read -r start end; do
-    [[ -n $start ]] || continue
-    start=$((start & ~4095)) end=$(((end + 4095) & ~4095))
-    if [[ -n $first ]] && ((start <= last + gap)); then
-      ((end <= last)) || last=$end
-      continue
-    fi
-    [[ -z $first ]] || echo "$first $last"
-    first=$start last=$end
-  done < <(sort -n -k1,1)
-  [[ -z $first ]] || echo "$first $last"
-}
-
-# How much "start end" lines cover, in KiB.
-ram_kib() {
-  local start end total=0
-  while read -r start end; do total=$((total + end - start)); done
-  echo $((total / 1024))
+# Whether "start end" lines are within the limits.
+ram_within() { # <ranges>
+  (($(grep -c . <<<"$1" || true) <= RAM_MAX_RANGES && $(ram_kib <<<"$1") <= RAM_MAX_BYTES / 1024))
 }
 
 size() { # <KiB>
@@ -402,6 +398,10 @@ with one memmap=<size>$<address> each, to set them aside from the start.
 `nova patch ram test` has the kernel test the memory at the next start (up to
 a minute longer, on a dark screen) and adds what it finds; `nova patch ram
 <address>...` adds addresses another test found, such as memtest86+'s.
+
+The list is kept in the computer's firmware too (its NVRAM), which a new disk
+or a reinstall leaves alone: the installer reads it and puts this patch into
+the new system. `nova patch remove ram` takes it out of the firmware as well.
 
 Only this computer's memory has these spots: the patch is off on any other.
 Move the memory to another computer and the spots go with it, so test there.
@@ -492,14 +492,19 @@ ram_finish() {
 
   new=$(printf '%s' "$found" | ram_merge 0)
   count=$(grep -c . <<<"$new" || true)
-  merged=$({ ram_ranges; printf '%s' "$found"; } | ram_merge "$RAM_JOIN")
-  if (($(grep -c . <<<"$merged" || true) > RAM_MAX_RANGES || $(ram_kib <<<"$merged") > RAM_MAX_BYTES / 1024)); then
+  merged=$({ ram_ranges; ram_firmware || true; printf '%s' "$found"; } | ram_merge "$RAM_JOIN")
+  if ! ram_within "$merged"; then
     ram_write "$(ram_ranges)" "$tested found bad memory in $count places: too many to keep out of use, so the memory is failing and needs replacing"
-  elif ((count)); then
+    apply
+    return 0
+  fi
+  if ((count)); then
     ram_write "$merged" "$tested found $count"
   else
     ram_write "$merged" "$tested found nothing bad"
   fi
+  # What it found the kernel set aside for this start already.
+  ram_take_out "$merged" "$new" "the next start"
   apply
 }
 
@@ -535,15 +540,146 @@ ram_set() { # <address>...
     added+=("$start $((end + 1))")
   done
   ram_ready
-  merged=$({ ram_ranges; printf '%s\n' "${added[@]}"; } | ram_merge "$RAM_JOIN")
-  if (($(grep -c . <<<"$merged") > RAM_MAX_RANGES || $(ram_kib <<<"$merged") > RAM_MAX_BYTES / 1024)); then
+  merged=$({ ram_ranges; ram_firmware || true; printf '%s\n' "${added[@]}"; } | ram_merge "$RAM_JOIN")
+  ram_within "$merged" ||
     die "that is more memory, or more places, than Nova keeps out of use ($RAM_MAX_RANGES places, $(size $((RAM_MAX_BYTES / 1024))) in all): memory failing that widely needs replacing"
-  fi
   ram_write "$merged"
+  # Out of use at once, not only from the next start: until then, whatever
+  # lands on a bad page is corrupted.
+  ram_take_out "$merged" "" "the next start"
+  apply
+}
+
+# Takes the pages of <ranges> out of use now, while the kernel runs: it moves
+# what each holds elsewhere and never hands the page out again until the
+# computer restarts (soft offline, the kernel's
+# Documentation/ABI/testing/sysfs-memory-page-offline). Left alone are those
+# this start keeps out of use already: by memmap=, or <also> (what its memory
+# test found). A page the kernel cannot move (one it holds itself) is out of
+# use only from <then>. Says how it went, when there was anything to do.
+ram_take_out() { # <ranges> <also> <then>
+  local file=$SYS/devices/system/memory/soft_offline_page left start end page fd why=''
+  local pages=0 failed=0
+  left=$(ram_subtract "$1" "$(ram_kept; echo "$2")")
+  [[ -n $left ]] || return 0
+  # More than the patch ever keeps is no list of Nova's: not page by page.
+  (($(ram_kib <<<"$left") <= RAM_MAX_BYTES / 1024)) || return 0
+  if [[ ! -e $file ]] || ! { exec {fd}>"$file"; } 2>/dev/null; then
+    echo "This kernel cannot take memory out of use while it runs: the bad memory is out of use from $3."
+    return 0
+  fi
+  while read -r start end; do
+    for ((page = start; page < end; page += 4096)); do
+      pages=$((pages + 1))
+      printf '0x%x\n' "$page" 2>/dev/null 1>&"$fd" && continue
+      # Once more, the first time, for what the kernel says.
+      if [[ -z $why ]] && why=$({ printf '0x%x\n' "$page" 1>&"$fd"; } 2>&1); then continue; fi
+      failed=$((failed + 1))
+    done
+  done <<<"$left"
+  exec {fd}>&-
+  case ${why##*: } in
+    *busy*) why="the kernel could not move what it holds" ;;
+    *Input/output*) why="the kernel holds it itself" ;;
+    *) why="the kernel said: ${why##*: }" ;;
+  esac
+  if ((failed == 0)); then
+    echo "Took the bad memory out of use now: $(ram_page_count "$pages") ($(size $((pages * 4))))."
+  elif ((failed == pages)); then
+    echo "Could not take the bad memory out of use now ($why): it is out of use from $3."
+  else
+    echo "Took $((pages - failed)) of its $pages pages out of use now; the rest are out of use from $3 ($why)."
+  fi
+}
+
+ram_page_count() { # <n>
+  if (($1 == 1)); then echo "1 page"; else echo "$1 pages"; fi
+}
+
+# The list in the computer's firmware, so that a reinstall finds it: what was
+# there and what the memory patch keeps, written only when that is more than
+# was there (a firmware's store takes few writes) and within the limits; the
+# kernel keeps room free in the store besides. Not by a portable Nova, whose
+# computer is anyone's, nor where the computer did not start Nova through EFI.
+ram_save() {
+  local had want file data start end
+  [[ -d $SYS/firmware/efi/efivars && ! -e $PORTABLE ]] || return 0
+  had=$(ram_firmware) || had=''
+  want=$({ echo "$had"; ram_ranges; } | ram_merge 0)
+  if [[ -z $want || $want == "$(ram_merge 0 <<<"$had")" ]] || ! ram_within "$want"; then return 0; fi
+  file=$(ram_efi_file)
+  data=$(mktemp)
+  # Its attributes (kept without power, and read at boot and while running:
+  # 0x7), then the list, as memmap= options.
+  {
+    printf '\x07\x00\x00\x00'
+    while read -r start end; do printf "memmap=%dK\$0x%x\n" "$(((end - start) / 1024))" "$start"; done <<<"$want"
+  } >"$data"
+  # efivarfs marks a variable it does not know of immutable, against a stray
+  # rm: unmarked to be written, then marked again. It takes the value in a
+  # single write, which dd gives it.
+  [[ ! -e $file ]] || chattr -i -- "$file" 2>/dev/null || true
+  if dd if="$data" of="$file" bs="$(stat -c %s -- "$data")" count=1 status=none 2>/dev/null; then
+    echo "The list is in this computer's firmware too, so a reinstall keeps it."
+  else
+    echo "This computer's firmware did not take the list, so a reinstall would lose it: nova patch export saves it."
+  fi
+  chattr +i -- "$file" 2>/dev/null || true
+  rm -f -- "$data"
+}
+
+# The list in the firmware, gone with this computer's memory patch.
+ram_forget() {
+  local file
+  file=$(ram_efi_file)
+  [[ -e $file ]] || return 0
+  chattr -i -- "$file" 2>/dev/null || true
+  if rm -f -- "$file" 2>/dev/null && [[ ! -e $file ]]; then
+    echo "Removed the list of bad memory from this computer's firmware"
+  else
+    echo "Could not remove the list of bad memory from this computer's firmware: a reinstall brings the memory patch back"
+  fi
+}
+
+# At every start: the bad memory this start's boot entry does not keep out of
+# use (a snapshot's from before the list grew, one made by hand), from the
+# firmware's list and this computer's memory patch, taken out of use now. The
+# firmware's is the computer's own, so a portable Nova takes it too.
+ram_offline() {
+  local known patch='' id
+  known=$(ram_firmware) || known=''
+  if [[ ! -e $PORTABLE ]] && id=$(machine_id) && read_patch "$RAM" && [[ $machine == "$id" ]]; then
+    patch=$(ram_ranges)
+  fi
+  known=$(printf '%s\n%s\n' "$known" "$patch" | ram_merge 0)
+  [[ -n $known && -n $(ram_subtract "$known" "$(ram_kept)") ]] || return 0
+  echo "This start's boot entry does not keep all of this computer's bad memory out of use: a snapshot's, or one made before the list had it."
+  ram_take_out "$known" "" "a start from the boot menu's first entry"
+}
+
+# For the installer, in the new system it makes: the memory patch, from the
+# list an earlier Nova left in this computer's firmware. The installer builds
+# the boot entries next, with it in them, so none are built here.
+ram_restore() {
+  local firmware merged
+  firmware=$(ram_firmware) || die "the list of bad memory in this computer's firmware is damaged, so none is carried over"
+  [[ -n $firmware ]] || return 0
+  ram_ready
+  merged=$({ ram_ranges; echo "$firmware"; } | ram_merge "$RAM_JOIN")
+  ram_within "$merged" || die "the list of bad memory in this computer's firmware is more than Nova keeps out of use"
+  ram_write "$merged" "the install of $(date +%F) carried the list over from this computer's firmware"
+  rebuild_entries=false
   apply
 }
 
 (($#)) || usage
+# Early in every start: it writes to nothing but the kernel, so it takes no
+# lock, and needs no /var.
+if [[ $1 == ram-offline ]]; then
+  (($# == 1)) || usage
+  ram_offline
+  exit 0
+fi
 mkdir -p -- "$STATE"
 exec 9>"$STATE/patch.lock"
 flock 9
@@ -555,5 +691,6 @@ case $1 in
   ram-test) (($# == 1)) || usage; ram_test ;;
   ram-finish) (($# == 1)) || usage; ram_finish ;;
   ram-set) ram_set "${@:2}" ;;
+  ram-restore) (($# == 1)) || usage; ram_restore ;;
   *) usage ;;
 esac

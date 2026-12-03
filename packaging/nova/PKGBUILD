@@ -147,6 +147,7 @@ depends=(
   base-devel     # nova apps install builds Chrome and VS Code from their AUR recipes
   curl           # and libcurl: HTTP and TLS for the Calendar's sync (nova-calendar-sync)
   dosfstools     # mkfs.fat for nova usb, fsck.fat for the boot partition
+  e2fsprogs      # chattr: the list of bad memory nova patch ram keeps in the firmware
   fontconfig     # fc-list, fc-match
   git            # nova apps install
   glib2          # gsettings; and GIO, which Quick Look's front (nova-previewer) reads a file with

@@ -3,7 +3,7 @@
 A patch fixes one computer's own fault: memory with a bad spot, a Bluetooth chip that needs a quirk, a start that hangs without a kernel option.
 
 - It lives in `/etc/nova/patches/<name>`, and is bound to that computer: on another one it does nothing.
-- A reinstall keeps it: `nova patch export` saves every patch in one zip, `nova patch add` brings them back.
+- A reinstall keeps it: `nova patch export` saves every patch in one zip, `nova patch add` brings them back. The memory patch comes back by itself, from a list in the computer's firmware.
 - It is data, never a program: a `patch` file, notes, and files for `/etc`, each named after the patch, so a patch can add to `/etc` but never replace what is there.
 
 A fix every computer of a model needs belongs in that model's [hardware profile](hardware.md#hardware-profiles); a fix for everyone is a change to Nova; a preference goes in `~/.config`.
@@ -15,11 +15,11 @@ A fix every computer of a model needs belongs in that model's [hardware profile]
 | `nova patch` | list the patches, and whether each is on |
 | `nova patch show <name>` | its notes and every file it holds |
 | `nova patch add <folder\|zip>...` | add patches (one of the same name is replaced) |
-| `nova patch remove <name>...` | remove patches, and what they put in `/etc` |
+| `nova patch remove <name>...` | remove patches, and what they put in `/etc` (and the firmware's list of bad memory, for `ram`) |
 | `nova patch export [<zip>]` | save them all (`~/nova-patches-<hostname>.zip` by default) |
 | `nova patch apply` | apply them again, after editing one under `/etc/nova/patches` |
 | `nova patch ram test` | test the memory at the next start and keep its bad spots out of use |
-| `nova patch ram <address>...` | keep the memory at these addresses out of use |
+| `nova patch ram <address>...` | keep the memory at these addresses out of use, now and at every start |
 
 Adding, removing and applying ask for the administrator's password every time. `nova doctor` lists the patches that are on, and any that cannot apply.
 
@@ -28,11 +28,11 @@ Adding, removing and applying ask for the administrator's password every time. `
 1. Before reinstalling: `nova patch export`, and keep the zip off the disk you are about to wipe.
 2. After: `nova patch add nova-patches-<hostname>.zip`, then restart.
 
-A patch made for this computer comes back on; one made for another is added but stays off.
+A patch made for this computer comes back on; one made for another is added but stays off. The memory patch needs neither step: the installer finds its list in the computer's firmware (below).
 
 ## The memory patch
 
-Memory with a bad spot (a cell that always reads 1, or 0) silently corrupts whatever lands there. New memory is the fix; until then Nova can keep the bad spots out of use:
+Memory with a bad spot (a cell that always reads 1, or 0) silently corrupts whatever lands there: programs crash at random, compilers most of all, and files can be damaged. New memory is the fix; until then Nova can keep the bad spots out of use:
 
 ```sh
 nova patch ram test     # then restart: the kernel tests the free memory, up to a minute longer
@@ -40,6 +40,14 @@ nova patch              # after the restart: what the test found
 ```
 
 The test writes four patterns to the memory the kernel is not using and reads them back; a service then writes one `memmap=` option per bad page, and from the next start the kernel never uses those pages. A test again later adds what it finds. More than 16 places or 64 MiB is too widespread for this to help, and the patch adds nothing. Spots another test found (memtest86+, on the Nova stick's boot menu) can be added by hand: `nova patch ram 0x1d4e1a000-0x1d4e1bfff`.
+
+**Out of use at once.** A spot added by hand, or found by the test, is also taken out of use straight away, not only from the next start: the kernel moves what the page holds elsewhere and sets the page aside until the computer restarts (its `soft_offline_page`). A page the kernel holds itself cannot be moved; `nova patch ram` says so, and that page is out of use from the next start.
+
+**A reinstall keeps it.** The list is also kept in the computer's firmware, in an EFI variable of Nova's own (`NovaBadMemory-0757137a-3a33-42ca-a5e5-37c9e5a351b3`, a few lines of text), which wiping or replacing the disk does not touch. The installer reads it, puts the memory patch into the new system before it builds the boot entries, and says so: "This computer has 1 bad memory spot; Nova keeps it out of use". The variable is written only when the list grows, since a firmware's store takes few writes; `nova patch remove ram` takes it out as well. A portable Nova never writes it, but does keep the memory it lists out of use on the computer it starts.
+
+**Every start.** A boot entry without the list, such as a snapshot's from before the memory patch had it, still gets the bad memory set aside, early in the start: `nova-patch-ram-offline.service` takes the list from the firmware and the patch, and does nothing when the boot entry has it all.
+
+**`nova doctor`** warns when memory on the list is in use, when the firmware's list and the patch's differ, and when this start's kernel log has the signs of bad memory nobody has listed: errors the memory reported (EDAC, on memory with ECC), machine checks, and several different programs crashing.
 
 It cannot cover the ~100 MB the kernel itself occupies during the test (a second test covers more), and any `memmap=` turns off the random placement of the kernel in physical memory, a small loss of hardening.
 
