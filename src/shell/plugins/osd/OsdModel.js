@@ -60,7 +60,6 @@ function asText(value) {
 //   words       the message, or the level's readout: progressText, or else
 //               the percentage
 //   duration    in ms, 0 to stay until closed, 1200 when none is given
-//   fromPlayer  a player's, whose words get more room
 function parse(request) {
   var message = String(request.message || "")
   var given = asText(request.value)
@@ -75,31 +74,27 @@ function parse(request) {
     level,
     fill: value / max,
     words: message || (level ? String(request.progressText || percent + "%") : ""),
-    duration: isNaN(duration) ? 1200 : Math.max(0, duration),
-    fromPlayer: /^(media|player)/.test(String(request.icon || "").toLowerCase())
+    duration: isNaN(duration) ? 1200 : Math.max(0, duration)
   }
 }
 
-// Where the card's pieces go, from its content's left edge, for a face of
-// parse() and what the card measured of it:
+// Where the pill's pieces go, from the left of its row, for a face of
+// parse() and what the OSD measured of it:
 //   ink, widestInk        the icon's ink, and the widest level icon's
 //   inkMax                the most ink an icon is given, if set
 //   readout, words        the widest readout's advance, and the words'
-//   gap, bar, wordsMax    the gaps, the bar's length, the words' most room
-//   wordsGap              where the words start after the icon, if given
+//   gap, bar, wordsMax    the pill's gap, its level's length, the words'
+//                         most room
 // The icon sits in a column, as wide as its ink, or beside a level the
-// widest icon's, and no wider than inkMax. The bar starts a gap after it.
-// Words beside a large icon look further from it than they are, as both
-// fall away from their edges, so they start two thirds of the gap after it,
-// or wordsGap after it, and stop at wordsMax; a readout comes a gap after
-// the bar, as wide as the widest readout, and ends at the card's padding.
+// widest icon's, and no wider than inkMax. Each piece starts a gap after
+// the one before: the level after the icon, and its readout after it, as
+// wide as the widest readout; words after the icon, cut at wordsMax.
 function layout(face, sizes) {
   var most = sizes.inkMax === undefined ? Infinity : sizes.inkMax
   var ink = Math.min(Math.ceil(sizes.ink), most)
   var column = face.level ? Math.min(Math.max(ink, Math.ceil(sizes.widestInk)), most) : ink
   var barX = column + sizes.gap
-  var wordsGap = sizes.wordsGap === undefined ? Math.round(sizes.gap * 2 / 3) : sizes.wordsGap
-  var textX = face.level ? barX + sizes.bar + sizes.gap : column + wordsGap
+  var textX = face.level ? barX + sizes.bar + sizes.gap : column + sizes.gap
   var textWidth = face.level ? Math.ceil(sizes.readout)
     : Math.min(Math.ceil(sizes.words), sizes.wordsMax)
   return {
@@ -112,12 +107,10 @@ function layout(face, sizes) {
   }
 }
 
-// The widest a card can be inside its frame, for any face: a notice's (its
-// padding each side, an icon of <notice>.inkMax, its words' gap and their
-// most room) or a level's (its padding, an icon of <level>.inkMax, the bar
-// between two gaps, the widest readout). The window holds that much whatever
-// it shows, so that it keeps its size.
-function room(notice, level) {
-  return Math.max(2 * notice.pad + notice.inkMax + notice.wordsGap + notice.wordsMax,
-    2 * level.pad + level.inkMax + level.gap + level.bar + level.gap + Math.ceil(level.readout))
+// The widest row any face makes: a notice's (an icon of inkMax, a gap and
+// its words' most room) or a level's (an icon of inkMax, the level between
+// two gaps, the widest readout). The window holds that much, and its
+// padding, whatever it shows, so that it keeps its size.
+function room(sizes) {
+  return sizes.inkMax + sizes.gap + Math.max(sizes.wordsMax, sizes.bar + sizes.gap + Math.ceil(sizes.readout))
 }

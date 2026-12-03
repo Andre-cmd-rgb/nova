@@ -1,12 +1,14 @@
 // platform: wayland
 import QtQuick
 import Quickshell
+import qs.Ui
 import "plugins/osd"
 
 // The OSD's window, the real Osd.qml on a headless compositor: it keeps one
 // size whatever it shows, a level, a player's long notice, "Microphone
 // muted" and then "Microphone on", and each card sits inside it, at its foot,
-// in the middle. A window that took each card's size let Hyprland draw a
+// in the middle. Every card is a pill, the dictation's height: the volume's
+// was once twice it. A window that took each card's size let Hyprland draw a
 // narrower card into the size of the one before, its edge smeared over the
 // rest.
 ShellRoot {
@@ -15,6 +17,9 @@ ShellRoot {
   function check(ok, what) { console.log((ok ? "ok   " : "FAIL ") + what) }
 
   Osd { id: osd }
+
+  // A pill as the dictation's is, for its height.
+  Pill { id: pill }
 
   // The window is no Item: it is among the OSD's data, not its children.
   function windowOf() {
@@ -27,6 +32,7 @@ ShellRoot {
 
   readonly property var faces: [
     { value: "40", max: "100", progressText: "40%" },
+    { icon: "brightness", value: "100" },
     { icon: "media-play", message: "A song with a very long name, by a band with a longer one" },
     { icon: "microphone-muted", message: "Microphone muted" },
     { icon: "microphone", message: "Microphone on" },
@@ -53,7 +59,8 @@ ShellRoot {
         foot: Math.abs(card.y + card.height - window.implicitHeight) < 0.5,
         // Centred to the whole pixel.
         middle: Math.abs(card.x + card.width / 2 - window.implicitWidth / 2) <= 0.5,
-        cardWidth: card.width
+        cardWidth: card.width,
+        cardHeight: card.height
       })
     }
     if (step < faces.length) {
@@ -67,7 +74,8 @@ ShellRoot {
     check(seen.every(s => s.width === first.width && s.height === first.height), "one size for every face")
     check(seen.every(s => s.inside), "every card inside the window")
     check(seen.every(s => s.foot && s.middle), "every card at the window's foot, in the middle")
-    check(seen[2].cardWidth > seen[3].cardWidth, "the card itself still takes its words' size")
+    check(seen[3].cardWidth > seen[4].cardWidth, "the card itself still takes its words' size")
+    check(pill.height > 0 && seen.every(s => s.cardHeight === pill.height), "every card, a level's too, is a pill's height")
     console.log("DONE")
     Qt.quit()
   }

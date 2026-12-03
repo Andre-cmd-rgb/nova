@@ -4,7 +4,7 @@ import "plugins/osd/OsdModel.js" as Face
 
 // What the OSD makes of a request: a level and its readout, a message, and
 // how long it stays, from the strings nova-osd sends and the numbers the
-// shell's keys and panels do; and where each piece goes on the card.
+// shell's keys and panels do; and where each piece goes on the pill.
 ShellRoot {
   function check(ok, what) {
     console.log((ok ? "ok   " : "FAIL ") + what)
@@ -35,48 +35,39 @@ ShellRoot {
     check(Face.parse({ icon: "" }).glyph === Face.glyphFor("volume-muted", -1) && Face.parse({ icon: "constructor" }).glyph === "constructor",
       "a name the OSD does not know is shown as it is, one Object has too")
 
-    check(Face.parse({ icon: "Media-Play" }).glyph === Face.glyphFor("media-play") && Face.parse({ icon: "Media-Play" }).fromPlayer
-      && Face.parse({ icon: "player-next" }).fromPlayer && !Face.parse({ icon: "volume" }).fromPlayer,
-      "the icon's name is matched whatever its case, and a player's is known")
+    check(Face.parse({ icon: "Media-Play" }).glyph === Face.glyphFor("media-play"),
+      "the icon's name is matched whatever its case")
 
     const waves = [0, 1, 33, 34, 66, 67, 100].map(v => Face.parse({ value: v }).glyph)
     const icons = Face.ICONS
     check(JSON.stringify(waves) === JSON.stringify([icons["volume-muted"], icons["volume-low"], icons["volume-low"], icons["volume-medium"],
       icons["volume-medium"], icons["volume-high"], icons["volume-high"]]), "the speaker's waves: none at 0, then one to a third, two to two thirds, three")
 
-    var sizes = { ink: 20.4, widestInk: 25.2, readout: 40.5, words: 30, gap: 16, bar: 142, wordsMax: 190 }
+    // As the pill sets them out: one gap between every two pieces.
+    var sizes = { ink: 20.4, widestInk: 25.2, readout: 40.5, words: 30, gap: 9, bar: 110, wordsMax: 420 }
     var level = Face.layout(keys, sizes)
-    check(level.ink === 21 && level.column === 26 && level.barX === 42 && level.textX === 200 && level.textWidth === 41
-      && level.width === 241, "a level: the icon's column as wide as the widest icon, the bar, the readout")
+    check(level.ink === 21 && level.column === 26 && level.barX === 35 && level.textX === 154 && level.textWidth === 41
+      && level.width === 195, "a level: the icon's column as wide as the widest icon, a gap, the level, a gap, the readout")
     sizes.words = 500
     var long = Face.layout(message, sizes)
-    check(long.column === 21 && long.textX === 32 && long.textWidth === 190 && long.width === 222,
-      "words two thirds of a gap after the icon, cut at their room")
+    check(long.column === 21 && long.textX === 30 && long.textWidth === 420 && long.width === 450,
+      "words a gap after the icon, cut at their room")
     check(Face.layout(Face.parse({ icon: "keyboard", message: "" }), sizes).width === 21, "an icon alone: its ink")
-    sizes.ink = 12.2
-    sizes.words = 120
-    sizes.wordsGap = 9
-    var notice = Face.layout(message, sizes)
-    check(notice.column === 13 && notice.textX === 22 && notice.textWidth === 120 && notice.width === 142
-      && Face.layout(keys, sizes).textX === level.textX,
-      "a notice as the dictation pill has it: its words the pill's gap after the icon; a level as it was")
+    check(Face.layout(Face.parse({ icon: "media-play", message: "Song" }), sizes).textX === long.textX,
+      "a player's words start where any notice's do")
 
     // The window keeps one size, so no face is wider than the room: an icon's
     // ink stops at inkMax, and a level's readout is the widest readout's.
-    sizes.words = 500
     check(Face.layout(keys, sizes).textWidth === 41, "a level's readout as wide as the widest, whatever it says")
     sizes.inkMax = 24
     sizes.ink = 40
     check(Face.layout(message, sizes).column === 24 && Face.layout(keys, sizes).column === 24,
       "an icon's ink no wider than its most")
-    var notices = { pad: 10, inkMax: 40, wordsGap: 9, wordsMax: 325 }
-    var levels = { pad: 16, inkMax: 80, gap: 16, bar: 142, readout: 40.5 }
-    check(Face.room(notices, levels) === 394 && Face.room(notices, Object.assign({}, levels, { bar: 300 })) === 485,
+    var pill = { inkMax: 28, gap: 9, bar: 110, readout: 40.5, wordsMax: 420 }
+    check(Face.room(pill) === 457 && Face.room(Object.assign({}, pill, { bar: 600 })) === 687,
       "the room is the wider of the widest notice and the widest level")
-    sizes = { ink: 20, widestInk: 25, inkMax: 40, readout: 40.5, words: 9999, gap: 16, bar: 142, wordsMax: 325, wordsGap: 9 }
-    check(Face.layout(message, sizes).width <= Face.room(notices, levels) - 2 * notices.pad
-      && Face.layout(keys, Object.assign({}, sizes, { inkMax: 80, wordsGap: undefined, wordsMax: 190 })).width
-        <= Face.room(notices, levels) - 2 * levels.pad,
+    sizes = { ink: 20, widestInk: 25, inkMax: 28, readout: 40.5, words: 9999, gap: 9, bar: 110, wordsMax: 420 }
+    check(Face.layout(message, sizes).width <= Face.room(pill) && Face.layout(keys, sizes).width <= Face.room(pill),
       "no face is wider than the room")
     console.log("DONE")
     Qt.quit()
