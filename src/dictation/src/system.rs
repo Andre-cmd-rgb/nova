@@ -139,8 +139,8 @@ impl System {
     /// Asks power-profiles-daemon to hold the performance profile, as
     /// `powerprofilesctl launch` did, but without its 0.3 s of Python: the
     /// hold's cookie, until `release`, or until this connection goes. None
-    /// where performance is the mode in force already (plugged in, where
-    /// Nova keeps it), or no daemon says which mode is. The mode is the
+    /// where performance is the mode in force already (plugged in, Nova's
+    /// default there), or no daemon says which mode is. The mode is the
     /// question, not the charger: a reading of the chargers of its own here
     /// once took a wireless mouse's battery for the computer's, and missed
     /// a USB-C charger under the battery's modes (the P1's), where the

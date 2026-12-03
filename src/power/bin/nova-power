@@ -767,10 +767,11 @@ gpu_on() {
   return 0
 }
 
-# Power profiles are left to the Nova shell, which switches them on AC and
-# battery and remembers what you picked for each (nova-power-profile,
-# ~/.local/state/nova/power-profile/). Setting them here too meant both ran on
-# every plug event and the last writer won.
+# Power profiles are left to the Nova shell, which puts back each power
+# source's own at every plug and unplug (nova-power-profile: the plugged-in
+# choice in ~/.local/state/nova, the battery's for its stretch in the runtime
+# directory). Setting them here too meant both ran on every plug event and
+# the last writer won (fact 4).
 
 # ------------------------------------------------------------------ tunables
 #

@@ -1,19 +1,27 @@
 #!/bin/bash
 
-# nova:summary=Show or set the power mode on battery; plugged in, it is always full power
+# nova:summary=Show or set the power mode, plugged in and on battery each its own
 # nova:args=get | list [--active-state] | set <profile> | restore
 
-# Talks to power-profiles-daemon over D-Bus. Plugged in there is no battery to
-# spare, so it is always performance, and there is nothing to choose (list
-# offers nothing). On battery it is the battery first: every unplug, and every
-# start on battery, begins in power-saver. `set` changes the mode for this
-# stretch on battery only, until the next plug-in or restart, so a mode picked
-# for one job is not left draining the battery for days. `restore` (run by the
-# shell at login and whenever the power policy changes sides, as a plug or an
-# unplug makes it) puts back performance plugged in (balanced where there is
-# no performance), and on battery the mode chosen since the unplug, or
-# power-saver. Where Nova's
-# power governor runs, the mode is how high it climbs (docs/power.md).
+# Talks to power-profiles-daemon over D-Bus. Each power source has a mode of
+# its own, and a plug or an unplug switches between the two:
+#
+# - Plugged in it is performance (full power) unless another is chosen, and
+#   one chosen plugged in is kept, for every plug-in after and across a
+#   restart, in the state directory.
+# - On battery it is the battery first: every unplug, and every start on
+#   battery, begins in power-saver. `set` on battery changes the mode for this
+#   stretch only, until the next plug-in or restart, so a mode picked for one
+#   job is not left draining the battery for days (fact 52 in
+#   docs/hardware/thinkpad-p1-gen4i.md).
+# - A computer without a battery (a desktop) always runs at full power, with
+#   nothing to choose: list and set refuse.
+#
+# `set` chooses the mode of the side the computer is on now. `restore` (run by
+# the shell at login and whenever the power policy changes sides, as a plug or
+# an unplug makes it) puts back the mode of that side. Where Nova's power
+# governor runs, the mode is also how high it lets the processor climb
+# (docs/power.md).
 #
 # Plugged in and on battery are the power policy's. Where Nova's runs (the
 # ThinkPad P1 Gen 4i), that is the one nova-power last applied, which is the
@@ -22,13 +30,15 @@
 set -euo pipefail
 
 # The mode chosen on battery, kept in the runtime directory so that a restart
-# forgets it as a plug-in does.
+# forgets it as a plug-in does; and the one chosen plugged in, kept for good.
 chosen=${XDG_RUNTIME_DIR:-/run/user/$UID}/nova/power-profile
+chosen_ac=${XDG_STATE_HOME:-$HOME/.local/state}/nova/power-profile-plugged-in
 readonly ppd=(org.freedesktop.UPower.PowerProfiles /org/freedesktop/UPower/PowerProfiles org.freedesktop.UPower.PowerProfiles)
 readonly battery_default=power-saver
 # The power policy nova-power last applied, ac or battery (NOVA_POWER_SOURCE
 # for the tests).
 readonly applied=${NOVA_POWER_SOURCE:-/run/nova-power.source}
+readonly no_battery="nova-power-profile: this computer has no battery, so it always runs at full power."
 
 usage() {
   echo "Usage: nova-power-profile get | list [--active-state] | set <profile> | restore" >&2
@@ -69,6 +79,18 @@ available() {
   return 1
 }
 
+# The computer's own battery, not a mouse's (nova-hw-battery).
+has_battery() { nova-hw-battery >/dev/null 2>&1; }
+
+# Full power is performance where power-profiles-daemon offers it, and
+# balanced where it does not: with no driver for performance (no platform
+# profile, and a CPU driver it cannot set, as acpi-cpufreq or a virtual
+# machine's) it has power-saver and balanced alone, and the power-saver of the
+# last unplug would have stayed on the charger.
+full_power() {
+  if available performance; then echo performance; else echo balanced; fi
+}
+
 case ${1:-} in
   get)
     (($# == 1)) || usage
@@ -77,10 +99,7 @@ case ${1:-} in
     ;;
   list)
     [[ $# == 1 || ($# == 2 && $2 == --active-state) ]] || usage
-    if [[ $(source_name) == ac ]]; then
-      echo "nova-power-profile: plugged in, it is always full power: the modes are for the battery." >&2
-      exit 1
-    fi
+    has_battery || { echo "$no_battery" >&2; exit 1; }
     list=$(profiles) && [[ -n $list ]] || { echo "nova-power-profile: power-profiles-daemon is not running" >&2; exit 1; }
     if (($# == 2)); then
       current=$(active || true)
@@ -93,27 +112,22 @@ case ${1:-} in
     ;;
   set)
     (($# == 2)) || usage
+    has_battery || { echo "$no_battery" >&2; exit 1; }
     available "$2" || { echo "nova-power-profile: no power mode '$2'" >&2; exit 1; }
-    if [[ $(source_name) == ac ]]; then
-      echo "nova-power-profile: plugged in, it is always full power, and every unplug starts in $battery_default." >&2
-      exit 1
-    fi
-    mkdir -p "${chosen%/*}"
-    printf '%s\n' "$2" >"$chosen"
+    if [[ $(source_name) == ac ]]; then file=$chosen_ac; else file=$chosen; fi
+    mkdir -p "${file%/*}"
+    printf '%s\n' "$2" >"$file"
     apply "$2"
     ;;
   restore)
     (($# == 1)) || usage
-    if [[ $(source_name) == ac ]]; then
+    if ! has_battery; then
+      profile=$(full_power)
+    elif [[ $(source_name) == ac ]]; then
       # A plug-in ends the stretch on battery, and the mode chosen in it.
       rm -f "$chosen"
-      # Full power is performance where power-profiles-daemon offers it, and
-      # balanced where it does not: with no driver for performance (no
-      # platform profile, and a CPU driver it cannot set, as acpi-cpufreq
-      # or a virtual machine's) it has power-saver and balanced alone, and
-      # the power-saver of the last unplug would have stayed on the charger.
-      profile=performance
-      available "$profile" || profile=balanced
+      profile=$(cat "$chosen_ac" 2>/dev/null || true)
+      available "$profile" || profile=$(full_power)
     else
       profile=$(cat "$chosen" 2>/dev/null || true)
       available "$profile" || profile=$battery_default

@@ -1216,15 +1216,17 @@ Item {
       id: p
       title: "Performance"
 
+      // The mode of the power source in use: each has its own.
       Section {
         width: p.inner
-        title: "POWER MODE"
+        title: PowerMode.title(Commons.PowerModes.pluggedIn)
         visible: root.profiles.length > 0
         ButtonGroup {
           options: root.profiles.map(function (name) { return { value: name, label: PowerMode.name(name) } })
           value: Commons.PowerModes.active
           onChanged: function (value) { Commons.PowerModes.set(value) }
         }
+        Caption { text: PowerMode.lasts(Commons.PowerModes.pluggedIn) }
       }
 
       PowerReadout {

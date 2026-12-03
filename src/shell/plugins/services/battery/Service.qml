@@ -87,9 +87,11 @@ Item {
     command: ["nova-battery-critical", "now"]
   }
 
-  // The power mode last chosen for the source in use, put back at login and
-  // whenever the power policy changes sides (PowerSource: on a P1 a USB-C
-  // charger leaves it the battery's). Asked again while it runs, it runs once
+  // The power mode of the source in use, put back at login and whenever the
+  // power policy changes sides (PowerSource: on a P1 a USB-C charger leaves
+  // it the battery's): the one chosen plugged in, performance unless another
+  // is; on battery the one chosen since the unplug, or power-saver
+  // (nova-power-profile). Asked again while it runs, it runs once
   // more after, so a quick unplug and plug ends on the right side. Once it is
   // back, the modes on offer and the one in use are read again for whatever
   // shows them (PowerModes).

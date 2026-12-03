@@ -33,7 +33,7 @@ Super+Space opens it. Type to search, or go down the list:
 | Capture | screenshot, screen recording (with or without sound), text by OCR, a color off the screen, emoji |
 | Toggle | Caffeine, Do Not Disturb, Night Light, Screen Time, the bar, window gaps; the laptop display and touchpad where there is one |
 | Style | theme, background, font, a see-through bar |
-| Power Mode | the battery's power modes, where the computer has them |
+| Power Mode | the power mode, plugged in or on battery, each its own, on a computer with a battery |
 | Settings, App Center | open them |
 | Update | Nova and firmware updates, restarting a part of the desktop, the time zone, your password |
 | System | lock, suspend, hibernate, log out, restart, restart to recovery, shut down; the last four ask first |

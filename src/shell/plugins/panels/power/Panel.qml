@@ -57,8 +57,9 @@ Panel {
   // What nova-battery-info printed last, by field; the modes, and the one
   // in use, which Commons.PowerModes reads for every screen's panel, Battery
   // Life and Settings alike while one of them holds it, as this does while it
-  // is open. Plugged in there are none to choose: the modes are the
-  // battery's, which on a P1 a USB-C charger leaves it (Commons.PowerSource).
+  // is open. Each power source has its own mode, so the heading says whose
+  // it is: on a P1 a USB-C charger leaves it the battery's
+  // (Commons.PowerSource).
   property var facts: ({})
   readonly property var modes: present ? Commons.PowerModes.names : []
   readonly property string liveMode: Commons.PowerModes.active
@@ -266,7 +267,7 @@ Panel {
           spacing: Style.space(10)
 
           PanelSectionHeader {
-            text: "POWER PROFILE"
+            text: PowerMode.title(Commons.PowerModes.pluggedIn)
             foreground: power.ink
             fontFamily: power.bar.fontFamily
           }

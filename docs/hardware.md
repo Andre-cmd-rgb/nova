@@ -40,7 +40,7 @@ ModemManager comes with every install and unlocks the modems it knows. A modem t
 
 ## What a laptop gets
 
-- **Power modes on battery**: every unplug starts in Power Saver; plugged in is always full power.
+- **Power modes**: plugged in and on battery each have their own. Plugged in it is full power unless you pick another; every unplug starts in Power Saver. A computer without a battery always runs at full power.
 - **A charge limit**, where the battery has one Linux can set, read back after it is set ([below](#the-charge-limit)).
 - **Sleep that lasts**: a closed lid suspends, and after two hours asleep on battery the computer hibernates, so a weekend in a bag does not drain it.
 - **Settings → Battery**: the battery's measured runtime and health; two batteries (a ThinkPad's, one inside and one that comes out) count as one, as on the bar.

@@ -947,7 +947,7 @@ impl Server {
 
     /// The end, which someone is waiting on: on every core, and with the
     /// CPU's clock held up for as long where the power mode keeps it low
-    /// (power saver or balanced, on the battery's modes).
+    /// (power saver or balanced).
     fn hear_last(&mut self, window: Window) {
         let Some(s) = self.session.as_mut() else {
             return;

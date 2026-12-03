@@ -28,6 +28,20 @@ function icon(mode) {
   return Object.prototype.hasOwnProperty.call(ICONS, text) ? ICONS[text] : OTHER_ICON
 }
 
+// Each power source has its own mode (nova-power-profile), so a choice says
+// whose it is: in its heading, the bar's power panel's and Settings', the
+// same words in both, and in a line what a mode chosen there lasts for.
+// <pluggedIn> is Commons.PowerModes's.
+function title(pluggedIn) {
+  return pluggedIn ? "POWER MODE, PLUGGED IN" : "POWER MODE, ON BATTERY"
+}
+
+function lasts(pluggedIn) {
+  return pluggedIn
+    ? "While plugged in, and every time it is plugged in again."
+    : "On battery, until it is plugged in. Every unplug starts in Power Saver."
+}
+
 // `nova-power-profile list --active-state`: a mode, a tab, and 1 on the one
 // in use, a line each, as { names: [...], active: "" }, a mode named twice
 // taken once; nothing is none.

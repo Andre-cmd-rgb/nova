@@ -50,7 +50,7 @@ Everything ships in the `nova` package and is inert on any other computer.
 | `default/hypr/hardware/thinkpad-p1-gen4i.lua` | VA-API and GLX on the iGPU, direct scanout (facts 31, 58) |
 | `data/hardware/thinkpad-p1-gen4i/etc/` | copied into `/etc` by `nova-hw-apply` from a pacman hook: `modprobe.d/nova-hw-thinkpad-fan.conf` (fan control), `modprobe.d/nova-hw-nvidia-fbdev.conf` (`nvidia-drm fbdev=0`), `modprobe.d/nova-hw-btusb.conf` (Bluetooth autosuspend off on AC, fact 54), `modprobe.d/nova-hw-xe.conf` (`blacklist xe`, fact 49), `NetworkManager/conf.d/nova-hw-wifi-powersave.conf` (NetworkManager's hands off the Wi-Fi power-save flag), `nova/power.conf.d/50-nova-hw.conf` (a USB-C charger on the battery's policy, fact 59) and `limine-entry-tool.d/80-nova-hw.conf` (`rtc_cmos.use_acpi_alarm=1`); the `modprobe.d` and `limine-entry-tool.d` files take effect at the restart after the update that brings them, as every update of `nova` builds the boot entries again after `nova-hw-apply` |
 | `/usr/lib/systemd/{logind,sleep}.conf.d/10-nova.conf` | suspend-then-hibernate on the lid, never hibernating on AC (facts 26, 30, 38), for every Nova machine |
-| `nova-power-profile` | the battery's power mode (fact 4): every unplug starts in saver, a mode chosen lasts until the next plug-in; plugged in, always performance; by the side `/run/nova-power.source` says, so a USB-C charger has the battery's modes (fact 59) |
+| `nova-power-profile` | the power mode of each power source (fact 4): every unplug starts in saver, a mode chosen on battery lasts until the next plug-in; plugged in, performance unless another is chosen, which is kept; by the side `/run/nova-power.source` says, so a USB-C charger has the battery's mode (fact 59) |
 | `nova power gpu` | the switch, `status` and `run` |
 
 `/etc/nova/power.conf` is optional and holds the tunables below
@@ -108,7 +108,8 @@ tests parse it and source it under `sh`. Keep it POSIX.
 **4. Power profiles have one owner, and it is not the governor.** The desktop
 once remembered a profile per power source and set it on every plug event,
 and the governor set profiles too; the last writer won, and the profiles were
-lost. Now `nova-power-profile` keeps performance plugged in and saver on
+lost. Now `nova-power-profile` keeps performance plugged in, or the mode
+chosen there (since 2026-12-03, in `~/.local/state/nova`), and saver on
 battery, a mode chosen on battery lasting until the next plug-in (fact 52) in
 `$XDG_RUNTIME_DIR/nova/power-profile`, and the shell's battery service puts
 the right one back at login and on every plug and unplug (since fact 59, at

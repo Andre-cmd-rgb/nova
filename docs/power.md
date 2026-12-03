@@ -4,20 +4,25 @@ What Nova does with power on a laptop: power modes, sleep, the discrete GPU and 
 
 ## Power modes
 
-- **Plugged in, it is always full power**: Performance, or Balanced on a computer power-profiles-daemon has no Performance for (no platform profile, and a processor driver it cannot set, as in a virtual machine).
-- **On battery, the battery comes first.** Every unplug starts in Power Saver. A mode you pick (the menu's Power Mode, Settings → Performance, or `nova power profile set balanced`) lasts until the next plug-in.
-- **On the ThinkPad P1 Gen 4i, a USB-C charger counts as battery** while it charges: a 140 W brick or a power bank gives less than the laptop can draw. The battery's power modes hold, the discrete GPU stays off, and the CPU keeps the battery's limits; a mode or a GPU switch chosen on battery lasts through it, until the next plug-in to full power. Its own slim-tip adapter gives full power. `USB_C_CHARGER=ac` in `/etc/nova/power.conf` makes USB-C full power too. With both chargers in it counts as battery, and so does a USB-C monitor or dock that charges the laptop.
+Plugged in and on battery each have a power mode of their own, and plugging in or out switches between the two. You pick the mode of the one in use: the menu's Power Mode, the battery's panel on the bar, Settings → Performance, or `nova power profile set balanced`.
+
+- **Plugged in, it is full power unless you pick another mode**: Performance, or Balanced on a computer power-profiles-daemon has no Performance for (no platform profile, and a processor driver it cannot set, as in a virtual machine). A mode you pick plugged in stays, for every time it is plugged in again and after a restart. Balanced or Power Saver plugged in makes a cooler, quieter computer.
+- **On battery, the battery comes first.** Every unplug starts in Power Saver. A mode you pick on battery lasts until the next plug-in, so a Performance picked for one job does not drain the battery for days.
+- **A computer without a battery always runs at full power**, and offers no modes.
+- **On the ThinkPad P1 Gen 4i, a USB-C charger counts as battery** while it charges: a 140 W brick or a power bank gives less than the laptop can draw. The battery's power mode holds, the discrete GPU stays off, and the CPU keeps the battery's limits; a mode or a GPU switch chosen on battery lasts through it, until the next plug-in to the slim-tip adapter. That adapter is plugged in. `USB_C_CHARGER=ac` in `/etc/nova/power.conf` makes USB-C plugged in too. With both chargers in it counts as battery, and so does a USB-C monitor or dock that charges the laptop.
 - **On the ThinkPad P1 Gen 4i, on battery, USB devices left alone sleep**, as one awake keeps the whole chip awake: a mouse or a keyboard ten seconds after its last use, so the first movement after a pause can take a moment. A wired keyboard may put its lights out while it sleeps.
 
 ### What a mode sets
 
 The modes are power-profiles-daemon's (0.30), and it sets an Intel processor and an AMD one differently. `nova power status -v` shows what is set now, on its `cpu` and `platform` lines.
 
-| | Power Saver | Balanced | Performance (plugged in) |
+| | Power Saver | Balanced | Performance |
 |---|---|---|---|
-| Intel (`intel_pstate`) | energy preference `power`; turbo stays | `balance_power` on battery | `performance` |
-| AMD (`amd-pstate-epp`) | energy preference `power`, **boost off**: no core above its base clock (3.3 GHz on a Ryzen 7 7840U) | `balance_power` on battery, boost on | `performance`, and its governor: **no busy core below its base clock** |
+| Intel (`intel_pstate`) | energy preference `power`; turbo stays | `balance_power` on battery, `balance_performance` plugged in | `performance` |
+| AMD (`amd-pstate-epp`) | energy preference `power`, **boost off**: no core above its base clock (3.3 GHz on a Ryzen 7 7840U) | `balance_power` on battery, `balance_performance` plugged in; boost on | `performance`, and its governor: **no busy core below its base clock** |
 | the laptop's firmware (`platform_profile`, where it has one) | `low-power` (or `quiet`) | `balanced` | `performance`: higher power limits, and the fans turn up sooner |
+
+A mode sets the same on either power source, but for Balanced's energy preference, which power-profiles-daemon leans toward speed plugged in. On the ThinkPad P1 Gen 4i the governor goes by the mode too (below).
 
 Its two AMD graphics actions (a dimmer backlight with more contrast at a low battery, the GPU's lowest clocks in Power Saver) are off, as power-profiles-daemon leaves them, and so is everything else for the graphics: each mode sets the processor and the firmware alone.
 
@@ -86,10 +91,10 @@ The kernel marks itself tainted at the first offset written, until the next star
 | Command | Does |
 |---|---|
 | `nova power` | the power source (a USB-C charger on the battery policy says so), the discrete GPU and the draw |
-| `nova power profile get`, `set <mode>` | the battery's power mode |
+| `nova power profile get`, `set <mode>` | the power mode of the power source in use: plugged in, kept; on battery, until the next plug-in |
 | `nova power run <program>` | one program on the discrete GPU |
 | `nova power gpu toggle`, `mode auto`, `mode off` | the P1's discrete GPU on or off |
 | `nova power lid`, `button`, `hibernate` | what the lid and the button do, when it hibernates |
 | `nova power undervolt` | the CPU's voltage offset |
-| `sudo nova power boost [minutes\|off]` | lift the battery caps for a while (the P1's governor) |
+| `sudo nova power boost [minutes\|off]` | lift the CPU caps for a while (the P1's governor) |
 | `sudo nova power doctor` | what keeps the computer awake |

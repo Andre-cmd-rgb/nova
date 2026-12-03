@@ -127,7 +127,8 @@ Panel {
   // The power modes on offer and the one in use, Commons.PowerModes's, read
   // once for every screen's entry, the bar's battery panel and Settings
   // alike while one of them holds it, as this does while its panel is open;
-  // each named by it. None plugged in: they are the battery's.
+  // each named by it: the mode of the power source in use, each having its
+  // own.
   readonly property var profiles: Commons.PowerModes.names
   readonly property string activeProfile: Commons.PowerModes.active
 

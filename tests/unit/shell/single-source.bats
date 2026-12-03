@@ -39,6 +39,14 @@ code_holders() {
   [ "$output" = "" ]
 }
 
+@test "the power mode's heading is Commons/PowerMode.js's alone" {
+  # Settings said "POWER MODE" and the bar's power panel "POWER MODE, PLUGGED
+  # IN" over the same choice.
+  run code_holders '"POWER MODE' Commons/PowerMode.js
+  [ "$status" -eq 0 ]
+  [ "$output" = "" ]
+}
+
 @test "the power modes on offer are read, and set, by Commons/PowerModes.qml alone" {
   # The bar's battery panel, Battery Life and Settings each read the list
   # (nova-power-profile list --active-state) and parsed it their own way, and

@@ -21,10 +21,16 @@ import "PowerMode.js" as PowerMode
 // Each is named, and given its icon, by PowerMode.js, which name() and
 // icon() hand on to a plugin that cannot import it beside its own file.
 //
-// The modes are the battery's (nova-power-profile offers none plugged in):
-// none while the power policy is the plugged-in one (PowerSource), from the
-// moment it changes sides; on battery an answer of none, as one can be around
-// a plug or while power-profiles-daemon starts again, keeps what is shown.
+// Each power source has its mode (nova-power-profile), so the same modes are
+// on offer plugged in and on battery, and the one in use changes sides with
+// the power policy (PowerSource): the battery service puts the side's mode
+// back, then has them read again. A computer without a battery is always at
+// full power, and nova-power-profile offers it none. An answer of none, as
+// one can be around a plug or while power-profiles-daemon starts again,
+// keeps what is shown, but for one after a set that failed.
+//
+// `pluggedIn` says which side's mode the one in use is, for the words beside
+// the choice.
 QtObject {
   id: modes
 
@@ -48,11 +54,7 @@ QtObject {
     if (holds > 0) holds--
   }
 
-  readonly property bool offered: PowerSource.battery
-  onOfferedChanged: if (!offered) {
-    names = []
-    active = ""
-  }
+  readonly property bool pluggedIn: !PowerSource.battery
 
   // Asked while a read runs, it reads once more after it: the one running
   // may have begun before what it is asked for.
@@ -79,11 +81,6 @@ QtObject {
 
   function take(text) {
     known = true
-    if (!offered) {
-      names = []
-      active = ""
-      return
-    }
     var read = PowerMode.list(text)
     if (read.names.length === 0) {
       if (lostSet) {

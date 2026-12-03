@@ -1,8 +1,11 @@
 #!/usr/bin/env bats
 
 # nova-power-profile against a busctl that plays power-profiles-daemon and
-# UPower: plugged in it is always performance, and on battery it starts in
-# power-saver, with a mode chosen there kept only until the next plug-in.
+# UPower: each power source has its own mode. Plugged in it is performance
+# unless another is chosen, and that choice is kept for every plug-in after;
+# on battery it starts in power-saver, with a mode chosen there kept only
+# until the next plug-in. A computer without a battery is always at full
+# power, with nothing to choose.
 
 load ../test_helper
 
@@ -30,14 +33,20 @@ case "$*" in
 esac
 EOF
   chmod +x "$SCRATCH/bin/busctl"
-  export PATH="$SCRATCH/bin:$PATH"
+  # A laptop's battery (nova-hw-battery's word), unless a test takes it out.
+  export NOVA_POWER_SUPPLY="$SCRATCH/power_supply"
+  write_file "$NOVA_POWER_SUPPLY/BAT0/type" Battery
+  # The plugged-in choice is kept in the state directory: the scratch's.
+  export HOME="$SCRATCH/home"
+  export PATH="$SCRATCH/bin:$REPO_ROOT/src/cli/bin:$PATH"
   profile="$REPO_ROOT/src/cli/bin/nova-power-profile"
   chosen="$XDG_RUNTIME_DIR/nova/power-profile"
+  chosen_ac="$HOME/.local/state/nova/power-profile-plugged-in"
 }
 
 teardown() { teardown_scratch; }
 
-@test "plugged in: always performance, whatever was chosen on battery" {
+@test "plugged in, with nothing chosen: performance, whatever was chosen on battery" {
   write_file "$chosen" $'power-saver\n'
   run "$profile" restore
   [ "$status" -eq 0 ]
@@ -55,16 +64,67 @@ teardown() { teardown_scratch; }
   [ "$(cat "$ACTIVE")" = balanced ]
 }
 
-@test "plugged in: nothing to choose, and nothing kept for the battery" {
+@test "plugged in: the modes are on offer, and one chosen is the plugged-in one, not the battery's" {
+  run "$profile" list --active-state
+  [ "$status" -eq 0 ]
+  [ "$output" = $'power-saver\t0\nbalanced\t1\nperformance\t0' ]
+  "$profile" set power-saver
+  [ "$(cat "$ACTIVE")" = power-saver ]
+  [ "$(cat "$chosen_ac")" = power-saver ]
+  [ ! -e "$chosen" ]
+}
+
+@test "each power source remembers its own mode, and a plug or an unplug switches between them" {
+  # Plugged in, balanced chosen.
+  "$profile" set balanced
+  # Unplugged: the battery's power-saver, not the plugged-in choice.
+  ON_BATTERY=1 "$profile" restore
+  [ "$(cat "$ACTIVE")" = power-saver ]
+  # Plugged in again: balanced is back.
+  "$profile" restore
+  [ "$(cat "$ACTIVE")" = balanced ]
+  # Kept across a restart: the runtime directory is gone, the choice is not.
+  rm -rf "$XDG_RUNTIME_DIR"
+  echo performance >"$ACTIVE"
+  "$profile" restore
+  [ "$(cat "$ACTIVE")" = balanced ]
+  # On battery, performance chosen for a job: it holds while on battery...
+  ON_BATTERY=1 "$profile" restore
+  ON_BATTERY=1 "$profile" set performance
+  [ "$(cat "$ACTIVE")" = performance ]
+  [ "$(cat "$chosen_ac")" = balanced ]
+  # ...gives way to the plugged-in choice at a plug-in...
+  "$profile" restore
+  [ "$(cat "$ACTIVE")" = balanced ]
+  # ...and is gone at the next unplug, which starts in power-saver (fact 52).
+  ON_BATTERY=1 "$profile" restore
+  [ "$(cat "$ACTIVE")" = power-saver ]
+}
+
+@test "a plugged-in choice power-profiles-daemon no longer offers: full power" {
+  write_file "$chosen_ac" $'turbo\n'
+  "$profile" restore
+  [ "$(cat "$ACTIVE")" = performance ]
+}
+
+@test "no battery: always full power, and nothing to choose" {
+  rm -rf "$NOVA_POWER_SUPPLY/BAT0"
+  # A wireless mouse's battery is not the computer's.
+  write_file "$NOVA_POWER_SUPPLY/hidpp_battery_0/type" Battery
+  write_file "$NOVA_POWER_SUPPLY/hidpp_battery_0/scope" Device
+  write_file "$chosen_ac" $'power-saver\n'
   run "$profile" list --active-state
   [ "$status" -eq 1 ]
-  [[ $output == *"always full power"* ]]
-  run "$profile" set balanced
+  [[ $output == *"no battery"* ]]
+  run "$profile" set power-saver
   [ "$status" -eq 1 ]
-  [[ $output == *"starts in power-saver"* ]]
-  [ ! -e "$chosen" ]
   [ "$(cat "$ACTIVE")" = balanced ]
-  [ ! -s "$CALLS" ]
+  "$profile" restore
+  [ "$(cat "$ACTIVE")" = performance ]
+  # Without performance on offer, balanced.
+  echo power-saver >"$ACTIVE"
+  PROFILES=2 "$profile" restore
+  [ "$(cat "$ACTIVE")" = balanced ]
 }
 
 @test "on battery: a mode chosen lasts until the next plug-in" {
@@ -116,6 +176,7 @@ teardown() { teardown_scratch; }
   [ "$(cat "$ACTIVE")" = power-saver ]
   "$profile" set balanced
   [ "$(cat "$chosen")" = balanced ]
+  [ ! -e "$chosen_ac" ]
   # The slim-tip adapter: the policy's plugged in, though UPower said battery.
   echo ac >"$NOVA_POWER_SOURCE"
   ON_BATTERY=1 "$profile" restore

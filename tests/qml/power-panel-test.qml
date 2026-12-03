@@ -107,10 +107,14 @@ ShellRoot {
     check("no battery: the percentage setting still toggles", panel.settings.showPercentage, true)
     calls.reload()
     check("no battery: neither the battery nor the modes were read", calls.text(), "")
-    // Not on battery the shared modes are none, even from an answer asked
-    // for on battery that lands after the plug.
+    // Plugged in, each power source having its own mode, the modes are
+    // read as on battery, and are the plugged-in ones; they were none plugged
+    // in, whatever nova-power-profile listed. Without a battery the panel
+    // offers none (nova-power-profile lists none there either).
     PowerModes.take("power-saver\t0\nbalanced\t1\n")
-    check("not on battery: no modes to choose", [panel.modes, panel.liveMode, PowerModes.names], [[], "", []])
+    check("plugged in: the modes listed are the plugged-in ones", [PowerModes.names, PowerModes.active, PowerModes.pluggedIn],
+      [["power-saver", "balanced"], "balanced", true])
+    check("  and no battery: the panel offers none", panel.modes, [])
     finish()
   }
 }

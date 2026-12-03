@@ -5,8 +5,10 @@ import "Commons/PowerMode.js" as PowerMode
 // A power mode's name and icon, which Settings, the menu, the bar's battery
 // panel and Battery Life take from Commons/PowerMode.js:
 // power-profiles-daemon's three by the names GNOME shows, and one it does
-// not know in words all the same. And the list of them as nova-power-profile
-// prints it, which Commons/PowerModes.qml reads for them all.
+// not know in words all the same; the heading over them, plugged in or on
+// battery, the same in the panel and Settings. And the list of them as
+// nova-power-profile prints it, which Commons/PowerModes.qml reads for them
+// all.
 ShellRoot {
   function check(ok, what) {
     console.log((ok ? "ok   " : "FAIL ") + what)
@@ -33,6 +35,8 @@ ShellRoot {
     check(JSON.stringify(PowerMode.list("")) === JSON.stringify({ names: [], active: "" })
       && JSON.stringify(PowerMode.list(undefined)) === JSON.stringify({ names: [], active: "" }),
       "nothing is none")
+    check(PowerMode.title(true) === "POWER MODE, PLUGGED IN" && PowerMode.title(false) === "POWER MODE, ON BATTERY",
+      "the heading says whose mode it is, plugged in or on battery")
 
     console.log("DONE")
     Qt.quit()
