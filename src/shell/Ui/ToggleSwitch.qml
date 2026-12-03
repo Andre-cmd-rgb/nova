@@ -31,7 +31,7 @@ Item {
   property bool pressable: true
   property bool hasCursor: false
   property int ringGap: Style.space(6)
-  property int size: Math.max(22, Math.round(Style.spacing.controlHeight * 0.55))
+  property int size: Math.max(Style.space(22), Math.round(Style.spacing.controlHeight * 0.55))
   property color foreground: Commons.Color.foreground
 
   readonly property alias containsMouse: hand.containsMouse

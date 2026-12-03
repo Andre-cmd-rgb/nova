@@ -66,10 +66,11 @@ BorderSurface {
 EOF
   # Found: 3 (type), 4 (corner), 5 (size), 6 (size, a margin), 7 (motion,
   # in a Behavior), 9 (motion, on a line of its own), 11 (frame, over two
-  # lines), 13 (pill's size), 24 (motion, a control's fade). Not: 14 (a
-  # share), 15 (a comment), 16 (a string), 17 (a request's duration), 18
-  # and 20 (meant, said on the line and above), 21 (zero), 22 (a pixel), 23
-  # and 25 (Style's).
+  # lines), 13 (pill's size), 24 (motion, a control's fade), 26 (a least
+  # height of its own). Not: 14 (a share), 15 (a comment), 16 (a string),
+  # 17 (a request's duration), 18 and 20 (meant, said on the line and
+  # above), 21 (zero), 22 (a pixel), 23 and 25 (Style's), 27 (a floor of
+  # two pixels).
   cat >"$SCRATCH/shell/plugins/a/View.qml" <<'EOF'
 Item {
   Text {
@@ -96,6 +97,8 @@ Item {
     radius: Style.cornerRadius
     fade: 60
     fade: Style.motion.quick
+    implicitHeight: Math.max(54, words.implicitHeight)
+    width: Math.max(2, Style.space(3))
   }
 }
 EOF
@@ -112,6 +115,7 @@ plugins/a/View.qml:9: motion
 plugins/a/View.qml:11: frame
 plugins/a/View.qml:13: pill
 plugins/a/View.qml:24: motion
+plugins/a/View.qml:26: size
 plugins/osd/Osd.qml:6: pill
 plugins/osd/Osd.qml:7: frame
 plugins/osd/Osd.qml:2: pill

@@ -66,7 +66,7 @@ Item {
 
   visible: hasContent || holdsPlace
   opacity: hasContent && !veiled ? 1 : 0
-  implicitWidth: Math.max(12, words.implicitWidth + 2 * Style.spaceReal(margin))
+  implicitWidth: Math.max(Style.barSize(12), words.implicitWidth + 2 * Style.spaceReal(margin))
   implicitHeight: thickness
 
   onBarChanged: _list(bar)

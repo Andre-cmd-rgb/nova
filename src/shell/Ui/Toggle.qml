@@ -25,7 +25,7 @@ ControlFace {
   fade: Style.motion.quick
   radius: Style.cornerRadius
   implicitWidth: Style.space(240)
-  implicitHeight: Math.max(54, Math.max(words.implicitHeight, onOff.implicitHeight) + Style.spacing.huge)
+  implicitHeight: Math.max(Style.space(54), Math.max(words.implicitHeight, onOff.implicitHeight) + Style.spacing.huge)
 
   activeFocusOnTab: true
   Keys.onPressed: event => {

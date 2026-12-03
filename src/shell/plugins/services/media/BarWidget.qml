@@ -86,7 +86,7 @@ BarWidget {
     Item {
       id: ticker
       anchors.verticalCenter: parent.verticalCenter
-      width: Math.min(180, tape.implicitWidth)
+      width: Math.min(Style.space(180), tape.implicitWidth)
       height: playMark.height
       clip: true
       visible: widget.title !== ""

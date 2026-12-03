@@ -7,7 +7,8 @@
 #   corner  a corner of some pixels as a number
 #   size    a length of 2 px or more as a number: a width, a height, a
 #           margin, a padding, a gap, a border; it would not grow with the
-#           type and the spacing scale
+#           type and the spacing scale. The least or the most such a length
+#           is kept to (Math.max(54, ...)) too, from 10 px
 #   motion  an animation's time as a number, a control's fade's too
 #   frame   a floating card's frame (Border.surfaceSpec, popupSpec) of a
 #           width of its own
@@ -105,6 +106,12 @@ FILENAME ~ /(^|\/)Commons\/Style\.qml$/ { next }
 
   n = number(line, "(anchors\\.)?(width|height|implicitWidth|implicitHeight|spacing|rowSpacing|columnSpacing|margins|leftMargin|rightMargin|topMargin|bottomMargin|horizontalCenterOffset|verticalCenterOffset|padding|leftPadding|rightPadding|topPadding|bottomPadding|border\\.width|Layout\\.(preferred|minimum|maximum)(Width|Height))")
   if (n != "" && (n >= 2 || n <= -2)) report(FNR, "size", "Style.space(px), or the Style.spacing value for it")
+
+  # A size kept at least, or at most, a number of pixels: 10 or more is a
+  # size of its own (a row's least height), less a floor of a pixel or two.
+  if (line ~ /(^|[^A-Za-z0-9_])[A-Za-z_.]*([wW]idth|[hH]eight|[sS]ize|[mM]argin|[pP]adding|[sS]pacing|[rR]adius)[ \t]*:/ \
+    && line ~ /Math\.(max|min)\([ \t]*[1-9][0-9]+(\.[0-9]+)?[ \t]*,/)
+    report(FNR, "size", "Style.space(px) as the least or the most")
 
   n = number(line, "duration")
   if (n != "" && (line ~ /Animation[ \t]*\{/ || line ~ /^[ \t]*duration[ \t]*:/))

@@ -41,8 +41,8 @@ Item {
   // On a bar's panel, the card's colours; in a window, the window's.
   readonly property color _ink: bar ? Commons.Color.popups.text : Commons.Color.foreground
   readonly property color _paper: bar ? Commons.Color.popups.background : Commons.Color.background
-  readonly property real _lineWidth: Math.max(4, Math.round(Style.spacing.controlHeight * 0.11))
-  readonly property real _knobWidth: Math.max(14, Math.round(Style.spacing.controlHeight * 0.38))
+  readonly property real _lineWidth: Math.max(Style.spacing.trackHeight, Math.round(Style.spacing.controlHeight * 0.11))
+  readonly property real _knobWidth: Math.max(Style.space(14), Math.round(Style.spacing.controlHeight * 0.38))
   // How far along the line the knob is, 0 at <from> and 1 at <to>.
   readonly property real _share: {
     const span = to - from
