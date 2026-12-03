@@ -1,6 +1,7 @@
 // platform: wayland
 import QtQuick
 import Quickshell
+import qs.Commons as Commons
 import "plugins/dictation"
 import "plugins/osd"
 
@@ -9,7 +10,8 @@ import "plugins/osd"
 // muted" and then "Microphone on", and each card sits inside it, at its foot,
 // in the middle. Every card drawn, a level's as well as a notice's, has the
 // dictation's own card's height, padding, corner, frame and colour: the
-// volume's was once twice the dictation's pill. A window that took each
+// volume's was once twice the dictation's pill. A level's line fills in the
+// card's text colour, as a slider does. A window that took each
 // card's size let Hyprland draw a narrower card into the size of the one
 // before, its edge smeared over the rest.
 ShellRoot {
@@ -43,6 +45,16 @@ ShellRoot {
   }
 
   // What makes a card look the size it is, but for its width.
+  function levelFill(item) {
+    for (let i = 0; i < item.children.length; i++) {
+      const c = item.children[i]
+      if (c.fraction !== undefined && c.fill !== undefined && c.visible) return c.children[1].color
+      const found = levelFill(c)
+      if (found) return found
+    }
+    return null
+  }
+
   function face(card) {
     return JSON.stringify({ height: card.height, inset: card.inset, edge: card.edge, radius: card.radius, color: String(card.color) })
   }
@@ -79,7 +91,9 @@ ShellRoot {
         foot: Math.abs(card.y + card.height - window.implicitHeight) < 0.5,
         // Centred to the whole pixel.
         middle: Math.abs(card.x + card.width / 2 - window.implicitWidth / 2) <= 0.5,
-        cardWidth: card.width
+        cardWidth: card.width,
+        // A level's line: filled in the card's text colour, as a slider is.
+        fill: levelFill(card)
       })
     }
     if (step < faces.length) {
@@ -94,6 +108,8 @@ ShellRoot {
     check(seen.every(s => s.inside), "every card inside the window")
     check(seen.every(s => s.foot && s.middle), "every card at the window's foot, in the middle")
     check(seen.every(s => s.one), "one card drawn at a time")
+    check(seen.filter(s => s.fill !== null).length === 2 && seen.every(s => s.fill === null || Qt.colorEqual(s.fill, Commons.Color.popups.text)),
+      "a level fills in the card's text colour, as a slider does")
     check(seen[3].cardWidth > seen[4].cardWidth, "the card itself still takes its words' size")
     const pill = cards(windowOf(dictation).contentItem, false)
     check(pill.length === 1 && pill[0].height > 0 && seen.every(s => s.face === face(pill[0])),

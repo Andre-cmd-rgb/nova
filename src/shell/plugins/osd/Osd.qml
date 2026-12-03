@@ -159,6 +159,8 @@ Item {
         x: osd.spots.barX
         width: card.barLength
         ink: Commons.Color.popups.text
+        // A level one sets fills in the text colour, as a slider does.
+        fill: Commons.Color.popups.text
         fraction: osd.face.fill
         slides: osd.opened
       }

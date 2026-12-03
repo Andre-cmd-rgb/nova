@@ -4,8 +4,9 @@ import qs.Commons as Commons
 
 // A line that shows a share: how far a download or an install is, or a
 // level (the OSD's volume). The track, in <ink> as a slider's line is
-// (LevelSlider), filled in the accent to <fraction>, 0 to 1, sliding to a new
-// one. While that is not known (-1: the password asked for, an app
+// (LevelSlider), filled to <fraction>, 0 to 1, sliding to a new one. The fill
+// is the accent, for work under way; a level one sets (the OSD's) is filled
+// in <ink> itself, as a slider is, by setting <fill>. While that is not known (-1: the password asked for, an app
 // building) the track stands empty and still: the words beside it say what
 // is going on, and nothing is drawn over and over while it waits. Every such
 // line in the shell is this one: one thickness, round ends where the theme
@@ -17,6 +18,7 @@ Item {
   // What the line is drawn on decides its track: the window's foreground,
   // or a card's text (a pill, a notification).
   property color ink: Commons.Color.foreground
+  property color fill: Commons.Color.accent
   // Whether a new fraction slides in: not while what holds it is out of
   // sight, so that it comes back showing the new one at once.
   property bool slides: true
@@ -45,6 +47,6 @@ Item {
     width: line.width * line._shown
     height: line.height
     radius: line._radius
-    color: Commons.Color.accent
+    color: line.fill
   }
 }

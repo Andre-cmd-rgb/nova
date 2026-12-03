@@ -1,5 +1,6 @@
 import QtQuick
 import Quickshell
+import qs.Commons as Commons
 import qs.Ui
 
 // The shell's one progress line (Ui/ProgressLine.qml). A new share slides
@@ -35,6 +36,7 @@ ShellRoot {
     switch (step++) {
     case 0:
       check(fill(line).visible && fill(line).width === 100, "half a line is half filled")
+      check(Qt.colorEqual(fill(line).color, Commons.Color.accent), "in the accent, as work under way is")
       line.slides = true
       line.width = 400
       check(fill(line).width === 200, "a line made wider takes its fill with it at once")
