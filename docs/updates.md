@@ -14,6 +14,8 @@ A notification says when a release is out, and a badge stays in the bar until it
 
 ## Installing an update
 
+<img src="images/software-update.jpg" alt="Settings at Software Update: Nova's version, the next release available with Release Notes and Update Now, and under it Apps, saying app updates are in the App Center, with Open App Center" width="720">
+
 - **Settings → Software Update**, or a click on the badge, installs it with one password or fingerprint. It updates Nova alone; when apps have updates too, it says so, with a button to the App Center. **`nova update`** in a terminal installs the release and then the apps, with one password for both; `--system-only` leaves the apps, `--apps-only` does the apps alone, and `--dry-run` shows what would change.
 - A snapshot is taken before and after, so you can [go back](#going-back).
 - Afterwards the shell restarts on the new release, once pacman has all of it in: an update pacman stopped partway leaves the shell on the old release until the update that finishes it. A `pacman -Syu` of your own restarts nothing: log out and back in after it. Packages held with `IgnorePkg` stay held.

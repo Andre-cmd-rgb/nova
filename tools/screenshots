@@ -12,7 +12,10 @@
 # opening desktop (docs/images/desktop.jpg) is three terminals Hyprland tiles,
 # running btop, fastfetch and cmatrix. The README's four pictures under it
 # (docs/images/readme-*.jpg) are the menu, the Calendar, the App Center and
-# Quick Look of the doc pictures, each cropped to its window at 3:2.
+# Quick Look of the doc pictures, each cropped to its window at 3:2. The last
+# two doc pictures have updates waiting: the App Center's Updates
+# (store-updates), and Settings → Software Update (software-update) with the
+# next release out; every other one has none.
 # When --wallpapers <dir> is given (typically site/wallpapers), the same
 # session takes the landing page's pictures, which follow what its visitor
 # picks: each of its scenes (the opening desktop, the menu, the Calendar, the
@@ -91,6 +94,10 @@ if [[ -z $version ]]; then
   version=$(git -C "$here" describe --tags --abbrev=0 --match 'v[0-9]*' 2>/dev/null || echo v1.0.0)
 fi
 tag=v${version#v}
+# The release after it, as Software Update's picture has one out: the next
+# minor version.
+IFS=. read -r major minor _ <<<"${tag#v}"
+next=$major.$((minor + 1)).0
 version=${tag#v}
 version=${version/-/}
 version=${version//-/.}
@@ -160,7 +167,9 @@ printf '{"name":"Zurich","latitude":47.3769,"longitude":8.5417}\n' \
   >"$work/home/.local/state/nova/settings/weather.json"
 
 # Clean synthetic system/laptop stand-ins for Settings and bar widgets.
-printf '#!/bin/sh\necho current\n' >"$work/bin/nova-update-check"
+# Nothing to update, but in the scenes that write what waits.
+printf '#!/bin/sh\ncat "$WORK/update-check" 2>/dev/null || echo current\n' >"$work/bin/nova-update-check"
+printf '#!/bin/sh\ncat "$WORK/behind.json" 2>/dev/null || echo '\''{"apps":[],"unreachable":[]}'\''\n' >"$work/bin/nova-apps-behind"
 printf '#!/bin/sh\ncase "$1" in list) printf "power-saver\\t1\\nbalanced\\t0\\nperformance\\t0\\n" ;; *) exit 0 ;; esac\n' >"$work/bin/nova-power-profile"
 printf '#!/bin/sh\necho '\''{"kind":"threshold","limit":80,"on":true,"start":75,"lowest":50,"highest":99}'\''\n' >"$work/bin/nova-battery-limit"
 # The power page's three choices, as their helpers print them (Settings shows
@@ -545,7 +554,7 @@ cat >"$work/bin/nova-notification-send" <<'EOF'
 printf '%s\n' "$*" >>"$WORK/said.log"
 exec "$NOVA_BIN/nova-notification-send" "$@"
 EOF
-chmod +x "$work/bin/nova-notification-send" "$work/bin/nova-update-check" "$work/bin/nova-power-profile" "$work/bin/nova-battery-limit" \
+chmod +x "$work/bin/nova-notification-send" "$work/bin/nova-update-check" "$work/bin/nova-apps-behind" "$work/bin/nova-power-profile" "$work/bin/nova-battery-limit" \
   "$work/bin/nova-power-hibernate" "$work/bin/nova-power-lid" "$work/bin/nova-power-button" \
   "$work/bin/nova-dictation" "$work/bin/nova-apps-installed" \
   "$work/bin/pacman" "$work/bin/nova-update" "$work/bin/uname" "$work/bin/df"
@@ -1834,6 +1843,29 @@ session() {
     shot dictation 2.5
     ipc shell hide nova.settings >/dev/null || true
   fi
+
+  # Last, as what they find lights the bar's update badge: the App Center's
+  # Updates over ridge, with Chrome, VS Code and two of Flathub's apps behind.
+  stage_feature ridge
+  jq -nc '{apps: [
+      {kind: "nova", package: "google-chrome", version: "142.0.7444.59-1", newer: "142.0.7444.175-1"},
+      {kind: "nova", package: "visual-studio-code-bin", version: "1.106.0-1", newer: "1.106.3-1"},
+      {kind: "flathub", app: "org.gimp.GIMP", name: "GIMP", installation: "user", version: "3.0.4", newer: "3.0.6"},
+      {kind: "flathub", app: "org.kde.krita", name: "Krita", installation: "user", version: "5.2.11", newer: "5.2.13"}],
+    unreachable: []}' >"$WORK/behind.json"
+  ipc shell summon nova.store '{"page":"updates"}' >/dev/null
+  shot store-updates 5
+  ipc shell hide nova.store >/dev/null || true
+  rm -f "$WORK/behind.json"
+
+  # Settings -> Software Update over harbour: the next release out, and the
+  # apps' updates said to be in the App Center.
+  stage_feature harbour
+  printf 'available %s apps google-chrome visual-studio-code-bin\n' "$NEXT" >"$WORK/update-check"
+  settings updates
+  shot software-update 2.5
+  ipc shell hide nova.settings >/dev/null || true
+  rm -f "$WORK/update-check"
 }
 
 cat >"$work/home/.config/labwc/rc.xml" <<'EOF'
@@ -1919,7 +1951,7 @@ env -i HOME="$work/home" XDG_RUNTIME_DIR="$work/run" LANG=C.UTF-8 TZ="$TZ" \
   VK_LOADER_DRIVERS_DISABLE='*nvidia*' __GLX_VENDOR_LIBRARY_NAME=mesa \
   PATH="$work/bin:$root/usr/lib/nova/bin:$root/usr/bin:$PATH" \
   NOVA_PATH="$root/usr/share/nova" NOVA_BIN="$root/usr/lib/nova/bin" NOVA_LOGIN=password \
-  NOVA_SANDBOXED="$sandboxed" TAG="$tag" \
+  NOVA_SANDBOXED="$sandboxed" TAG="$tag" NEXT="$next" \
   BATTERYLIFE_POWER_SUPPLY_DIR="$work/power_supply" NOVA_POWER_SUPPLY="$work/power_supply" \
   NOVA_RFKILL_PATH="$work/rfkill" NOVA_PROC="$work/proc" NOVA_SYS="$work/sys" NOVA_DMI_PATH="$work/dmi" \
   NOVA_REPOFILE="$work/nova-repo" NOVA_MIRRORLIST="$work/nova-mirrorlist" \
@@ -1949,6 +1981,8 @@ save quicklook "$out" quicklook 86
 save store "$out" store 86
 save welcome "$out" welcome 86
 [[ ! -f $work/shots/dictation.png ]] || save dictation "$out" dictation 86
+save store-updates "$out" store-updates 86
+save software-update "$out" software-update 86
 
 # Four themes in one picture: the corner of each that holds Settings at
 # Appearance whole, with its themes, beside the corner of the terminal
