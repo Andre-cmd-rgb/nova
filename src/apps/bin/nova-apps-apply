@@ -92,8 +92,11 @@ esac
 ((EUID == 0)) || [[ -n $ROOT ]] || die "this runs as root; use nova apps or the App Center"
 
 mkdir -p "$ROOT/run"
-exec {lock}>"$ROOT/run/nova-update.lock"
+# Opened without emptying it: whoever holds it wrote there what it is doing,
+# which nova-update-apply says when it finds it held.
+exec {lock}<>"$ROOT/run/nova-update.lock"
 flock -n "$lock" || die "Nova is installing an update or another app; try again once it is done" 75
+echo "the App Center is installing an app" >"$ROOT/run/nova-update.lock"
 
 # An update that stopped before its end leaves the pins of the release it was
 # for beside copies of the ones before it.

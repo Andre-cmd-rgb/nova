@@ -1672,7 +1672,7 @@ main() {
     return 0
   fi
   if (( only_boot )); then
-    take_lock
+    take_lock "checking the boot entries"
     check_boot
     return
   fi
@@ -1703,16 +1703,16 @@ main() {
   # The steps after pacman install the copies the update made: not again.
   (( after_pacman && ! only_packages && ! repair )) || stage_packages
   if (( only_packages )); then
-    take_lock
     local -a names=()
     for file in "${packages[@]}"; do names+=("$(package_name "$file")"); done
+    take_lock "installing ${names[*]}"
     not_partial "installing ${names[*]}"
     hold_power
     install_built_packages || return 4
     return
   fi
   if (( repair )); then
-    take_lock
+    take_lock "repairing the last update"
     hold_power
     repair_current
     return
@@ -1729,7 +1729,7 @@ main() {
     return
   fi
 
-  take_lock
+  take_lock "$label"
 
   # Kernel images written while the boot partition is not mounted land where
   # the firmware never looks. Its pacman hook would refuse them anyway, after
@@ -2022,12 +2022,23 @@ own_scope() { # this run's arguments
 
 # Pacman's lock starts too late to protect the pins and their backups.
 # /run is owned by root, so another account cannot supply this lock file.
-take_lock() {
+# Whoever holds it writes in it what it is doing, which a run that finds it
+# held says (nova-apps-apply too); opened without emptying it, so that
+# finding it held leaves that line.
+take_lock() { # what this run does, in words
   mkdir -p "$ROOT/run"
-  exec {update_lock}>"$ROOT/run/nova-update.lock"
-  flock -n "$update_lock" || die "another Nova update is running"
+  exec {update_lock}<>"$ROOT/run/nova-update.lock"
+  flock -n "$update_lock" || lock_held
+  printf '%s\n' "$1" > "$ROOT/run/nova-update.lock"
   clear_stale_pacman_lock
   trim_log
+}
+
+lock_held() {
+  local doing=''
+  read -r doing < "$ROOT/run/nova-update.lock" 2> /dev/null || true
+  doing=${doing//[^[:print:]]/}
+  die "another Nova update is running${doing:+ (${doing:0:100})}; try again once it is done"
 }
 
 # The lock of the run that started this one (run_installed), handed down
@@ -2036,7 +2047,7 @@ take_handed_lock() { # fd
   [[ $1 =~ ^[0-9]+$ && /proc/self/fd/$1 -ef $ROOT/run/nova-update.lock ]] ||
     die "--after-pacman is the update's own step: its --lock-fd is the update's lock"
   update_lock=$1
-  flock -n "$update_lock" || die "another Nova update is running"
+  flock -n "$update_lock" || lock_held
 }
 
 # pacman's own lock, left by a computer that lost power in the middle of a

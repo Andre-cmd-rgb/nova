@@ -226,13 +226,13 @@ check_boot_alone() { # fallback check's status
   export NOVA_PROC_STAT=$SCRATCH/stat
   put "$NOVA_ROOT/var/lib/pacman/db.lck"
   touch -d @1999999000 "$NOVA_ROOT/var/lib/pacman/db.lck"
-  run take_lock
+  run take_lock "an update"
   [ "$status" -eq 0 ]
   [[ $output == *"pacman's lock was left by a computer that stopped"* ]]
   [ ! -e "$NOVA_ROOT/var/lib/pacman/db.lck" ]
   put "$NOVA_ROOT/var/lib/pacman/db.lck"
   touch -d @2000000100 "$NOVA_ROOT/var/lib/pacman/db.lck"
-  run take_lock
+  run take_lock "an update"
   [ "$status" -eq 0 ]
   [ -e "$NOVA_ROOT/var/lib/pacman/db.lck" ]
 }
@@ -2451,7 +2451,7 @@ STUB
   echo done >"$SCRATCH/release"
   wait "$first_pid"
   [ "$second_status" -ne 0 ]
-  [[ $second_output == *"another Nova update is running"* ]]
+  [[ $second_output == *"another Nova update is running (nova update v1.1.0); try again once it is done"* ]]
   [ "$(grep -c '^pacman -Syy' "$SCRATCH/calls")" -eq 1 ]
   [ "$(grep -c '^pacman -Su ' "$SCRATCH/calls")" -eq 1 ]
   # Exiting releases the lock, so the next attempt is allowed.
@@ -2540,6 +2540,26 @@ pacman -U --needed --noconfirm $NOVA_ROOT/var/tmp/nova-update."[A-Za-z0-9]+"/goo
   [[ $output == *"Installing google-chrome"* ]]
   # The copy goes once it is in.
   [ -z "$(ls "$NOVA_ROOT/var/tmp")" ]
+}
+
+# Chrome installed by itself after an offline install goes in through here: a
+# nova update that meets it says what it met.
+@test "a run that holds the lock writes what it does there, which one that finds it held says" {
+  prepare_update
+  lists_read
+  local chrome
+  chrome=$(built_package google-chrome-141.0.7390.54-1-x86_64.pkg.tar.zst)
+  run env PATH="$SCRATCH/bin:$PATH" "$SCRATCH/lib/nova-update-apply" --packages-only --package "$chrome"
+  [ "$status" -eq 0 ]
+  [ "$(cat "$NOVA_ROOT/run/nova-update.lock")" = "installing google-chrome" ]
+  exec {held}<>"$NOVA_ROOT/run/nova-update.lock"
+  flock "$held"
+  run run_update
+  exec {held}>&-
+  [ "$status" -ne 0 ]
+  [[ $output == *"another Nova update is running (installing google-chrome); try again once it is done"* ]]
+  # The one that found it held left its line.
+  [ "$(cat "$NOVA_ROOT/run/nova-update.lock")" = "installing google-chrome" ]
 }
 
 @test "--packages-only reads the package lists first on a system that has none" {
