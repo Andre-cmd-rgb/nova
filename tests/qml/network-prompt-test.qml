@@ -20,7 +20,14 @@ import "plugins/panels/network"
 // enterprise network's has the panel look at its profiles
 // (bin/join-enterprise look), with nmcli a stub, so that no
 // NetworkManager of the machine's is reached. network-enterprise-test takes
-// joins through the rest.
+// joins through the rest. Each step waits for what it acts on: the box that
+// is to have the keys has them (the prompt hands them on a turn later), or
+// the rows as they are to be, and a frame drawn after, which lays them out.
+// The failure's two seconds are the behaviour: the rows are made anew 1.2 s
+// into them, and the passphrase is checked asked again 2 s after the
+// failure, not 2 s after the rows: less than 1.9 s after them, which a
+// timer started again then could not be (a coarse timer ends 5% early at
+// most), however loaded the machine.
 ShellRoot {
   id: test
 
@@ -147,16 +154,52 @@ ShellRoot {
     }
   }
 
-  function after(ms, then) {
-    later.then = then
-    later.interval = ms
-    later.start()
+  // <then> once <ready> holds and a frame has been drawn after it, which
+  // lays out what changed; fails <what> after 5 s.
+  function shows(ready, then, what) {
+    grabbing = false
+    grabbed = false
+    when(() => ready() && drawn(), then, what)
   }
 
+  property bool grabbing: false
+  property bool grabbed: false
+  function drawn() {
+    if (!grabbing) grabbing = card().grabToImage(() => { test.grabbed = true })
+    return grabbed
+  }
+
+  // The panel's card, all it shows (Ui/PopupFace.qml).
+  function card() {
+    return find(surface(), item => item.contentShown !== undefined && item.contentFades !== undefined)
+  }
+
+  // Whether <box> is shown and has the keys.
+  function keys(box) {
+    return box !== null && box.activeFocus
+  }
+
+  // The rows made anew 1.2 s into a failure's two seconds: when, in them,
+  // is the case under test (a timer of the row's would start again then).
   Timer {
-    id: later
-    property var then: null
-    onTriggered: then()
+    id: midway
+    interval: 1200
+    onTriggered: {
+      test.rescannedAt = Date.now()
+      test.rescan(far)
+    }
+  }
+  property double rescannedAt: 0
+
+  // When the failure showed, and when it went.
+  property double failedAt: 0
+  property double askedAt: 0
+  Connections {
+    target: test.panel
+    function onFailureChanged() {
+      if (test.panel.failure) test.failedAt = Date.now()
+      else test.askedAt = Date.now()
+    }
   }
 
   function surface() {
@@ -202,7 +245,8 @@ ShellRoot {
   // A click on the row of <ssid>, near its top, on its name, once the list
   // shows it, where it is drawn (Qt Quick lays out a list once a frame, as
   // it polishes it: a click mapped before then lands where the row was);
-  // then <then>, once a field of its prompt has the keys.
+  // then <then>, once a field of its prompt has the keys and a frame has
+  // been drawn after.
   function openRow(ssid, then) {
     when(() => rowItem(ssid) !== null, () => {
       const row = rowItem(ssid)
@@ -210,7 +254,7 @@ ShellRoot {
       if (input.parent !== window) input.parent = window
       for (let up = row; up; up = up.parent) if (typeof up.forceLayout === "function") up.forceLayout()
       input.mouseClick(row, row.width / 3, 10)
-      when(() => shown(item => item.placeholderText !== undefined && item.activeFocus) !== null, then, "the prompt of " + ssid + " has the keys")
+      shows(() => shown(item => item.placeholderText !== undefined && item.activeFocus) !== null, then, "the prompt of " + ssid + " has the keys")
     }, "the list shows " + ssid)
   }
 
@@ -262,24 +306,27 @@ ShellRoot {
       typeKeys("ana")
       same(identity().text, "ana", "typed")
       const before = identity()
+      const rows = panel.rows
       nudge(others[others.length - 1])
-      after(100, () => {
-        check(identity() === before && before.activeFocus, "a scan that changes no bars: the rows not made anew, the keys where they were")
+      // The rows would be made anew as they are taken, and laid out by the
+      // next frame.
+      shows(() => true, () => {
+        check(panel.rows === rows && identity() === before && before.activeFocus, "a scan that changes no bars: the rows not made anew, the keys where they were")
         rescan(far)
-        after(100, () => {
-          check(identity() !== before, "a row changed: the rows are made anew")
-          check(identity().activeFocus && !secret().activeFocus, "and the keys stay in the identity, half typed")
+        shows(() => identity() !== before && keys(identity()), () => {
+          check(!secret().activeFocus, "a row changed: the rows are made anew, and the keys stay in the identity, half typed")
           typeKeys("@uni.it")
           same([identity().text, secret().text], ["ana@uni.it", ""], "where the rest of it goes")
           identity().cursorPosition = 3
+          const was = identity()
           rescan(far)
-          after(100, () => {
+          shows(() => identity() !== was && keys(identity()), () => {
             typeKeys("x")
             same(identity().text, "anax@uni.it", "at the same place in it")
             upDown()
-          })
-        })
-      })
+          }, "made anew again, the identity has the keys")
+        }, "a row changed: the rows made anew, the identity with the keys")
+      }, "a frame after the scan")
     })
   }
 
@@ -304,17 +351,17 @@ ShellRoot {
   // The asking network gone from range: no field is left to take Escape.
   function gone() {
     radio.networks.values = test.all.filter(n => n !== staff)
-    after(100, () => {
-      check(identity() === null, "the network gone: its prompt with it, for now")
+    shows(() => identity() === null, () => {
       press(Qt.Key_Escape)
       radio.networks.values = test.all
-      after(100, () => {
+      // Its row back, laid out: the prompt would be under it.
+      shows(() => !!rowOf("staff"), () => {
         same([identity() === null, panel.opened], [true, true], "Escape put the prompt away, the panel still open")
         press(Qt.Key_Escape)
         same(panel.opened, false, "and Escape again closes the panel")
         wifiOff()
-      })
-    })
+      }, "the network back, its row shown")
+    }, "the network gone: its prompt with it, for now")
   }
 
   // Wi-Fi turned off with a prompt open.
@@ -326,10 +373,7 @@ ShellRoot {
       wifiSwitch().toggled()
       same(networking.wifiEnabled, false, "Wi-Fi turned off")
       wifiSwitch().toggled()
-      after(100, () => {
-        check(secret() === null, "the prompt went with it")
-        failed()
-      })
+      shows(() => secret() === null, failed, "the prompt went with it")
     })
   }
 
@@ -345,19 +389,22 @@ ShellRoot {
 
   function failedOn() {
     same([house.psks, panel.busy], [1, true], "Enter joins")
+    askedAt = 0
     house.connectionFailed(ConnectionFailReason.WifiAuthTimeout)
     same(panel.failure && panel.failure.why, "Wrong password", "a wrong passphrase: said")
-    after(1200, () => {
-      rescan(far)
-      after(1000, () => {
-        check(secret() !== null, "the passphrase asked again two seconds after, the rows made anew meanwhile")
-        after(100, () => {
-          check(secret() !== null && secret().activeFocus, "the passphrase has the keys")
-          panel.close()
-          scrolledAway()
-        })
-      })
-    })
+    midway.restart()
+    when(() => askedAt > 0 && !midway.running, () => {
+      // Qt's coarse timers may fire 5% early, and late by as much as the
+      // machine is loaded: two seconds after the failure, and less than two
+      // seconds after the rows, which a timer started again then could not.
+      const after = askedAt - failedAt, sinceRows = askedAt - rescannedAt
+      check(after >= 1900 && after < 5000 && sinceRows < 1900,
+        "the passphrase asked again two seconds after, the rows made anew meanwhile (" + after + " ms, " + sinceRows + " ms after the rows)")
+      shows(() => keys(secret()), () => {
+        panel.close()
+        scrolledAway()
+      }, "the passphrase has the keys")
+    }, "the passphrase asked again")
   }
 
   // A join whose row is scrolled out of the list, so that it is no longer
@@ -366,7 +413,7 @@ ShellRoot {
     far.signalStrength = 0.2
     panel.open()
     panel.syncRows()
-    after(100, () => {
+    shows(() => list() !== null && list().count === 40, () => {
       list().positionViewAtEnd()
       openRow("far", () => {
         check(secret() !== null && secret().activeFocus, "far, last in the list: its prompt")
@@ -378,8 +425,7 @@ ShellRoot {
         // the top's, so that far's is made no more.
         list().currentIndex = 0
         list().positionViewAtBeginning()
-        after(100, () => {
-          check(find(surface(), item => item.ssid === "far" && item.row !== undefined) === null, "scrolled to the top: far's row is no longer made")
+        shows(() => find(surface(), item => item.ssid === "far" && item.row !== undefined) === null, () => {
           far.connectionFailed(ConnectionFailReason.WifiAuthTimeout)
           same([panel.busy, panel.failure && panel.failure.why], [false, "Wrong password"], "its failure still heard: said")
           far.connected = true
@@ -388,8 +434,8 @@ ShellRoot {
           far.connected = false
           panel.close()
           finish()
-        })
+        }, "scrolled to the top: far's row is no longer made")
       })
-    })
+    }, "opened again, the rows laid out")
   }
 }

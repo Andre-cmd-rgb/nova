@@ -32,10 +32,10 @@ load ../test_helper
 qml=$REPO_ROOT/tests/qml
 
 waits=(
-  # A Timer each test aims at its own waits, a later(ms, next) or wait(ms),
-  # until the network tests wait for their conditions too.
-  "network-enterprise-test.qml -"
-  "network-prompt-test.qml -"
+  # Waits written in the Timer, kept as they are about time.
+  # The rows made anew 1.2 s into a failure's two seconds: when, in them, is
+  # the case under test (a timer of the row's would start again then).
+  "network-prompt-test.qml 1200"
 )
 
 @test "a QML test waits for what it checks: no fixed wait but the ones listed" {
