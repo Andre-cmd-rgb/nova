@@ -260,6 +260,36 @@ OSD
   ipc lock hidePreview >/dev/null || true
   if [[ $answer == ok ]]; then echo "ok   lock preview"; else echo "FAIL lock preview: $answer"; fi
 
+  # The lock before a sleep (nova-system-sleep-lock, the lid's): nothing
+  # moves the screens then, so the compositor holds the lock by the time
+  # `lock now` answers, where a lock otherwise gives the screens half a
+  # second to settle first. How long it took to be secure is said, not
+  # checked, as the load of the machine it runs on decides that. Last, as
+  # nothing here can type the password to open it.
+  if [[ -f /etc/pam.d/nova-lock-password ]]; then
+    answer=$(ipc lock now || true)
+    local status
+    status=$(ipc lock status || true)
+    if [[ $answer == ok && $(jq -r '.sessionLocked == true and .pending == false' <<<"$status" 2>/dev/null) == true ]]; then
+      echo "ok   lock now: the compositor is asked at once"
+    else
+      echo "FAIL lock now: $answer, $status"
+    fi
+    for ((i = 0; i < 100; i++)); do
+      answer=$(ipc lock state || true)
+      [[ $answer != secure ]] || break
+      sleep 0.1
+    done
+    if [[ $answer == secure ]]; then echo "ok   lock now: secure"; else echo "FAIL lock now: the lock is $answer, not secure"; fi
+    # The lock's own notes, "nova lock <time> <event>", give the time from
+    # the ask to secure.
+    qs log --no-color -p "$SHELL_DIR" 2>/dev/null | sed -nE 's/.*nova lock ([0-9T:.-]+)Z (lock-requested|secure=true)$/\1 \2/p' |
+      tail -n 2 | awk '
+        function ms(t,  d, s) { split(t, d, "T"); split(d[2], s, ":"); return (s[1] * 3600 + s[2] * 60 + s[3]) * 1000 }
+        $2 == "lock-requested" { asked = ms($1) }
+        $2 == "secure=true" && asked != "" { printf "     lock now: secure %d ms after it was asked\n", ms($1) - asked }'
+  fi
+
   kill "$shell" "$portal" 2>/dev/null || true
   kill "$sway" 2>/dev/null || true
   wait 2>/dev/null || true

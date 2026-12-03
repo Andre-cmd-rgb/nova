@@ -185,7 +185,16 @@ lid_close() {
   lid_close lock 1
   grep -qx 'nova-system-lock ' "$CALLS"
   grep -qx 'hyprctl dispatch hl.dsp.dpms({ action = "off", monitor = "eDP-1" })' "$CALLS"
-  [ "$(grep -o '^nova-system-lock\|^nova-shell\|^hyprctl' "$CALLS" | paste -sd ' ')" = "nova-system-lock nova-shell hyprctl" ]
+  [ "$(grep -o '^nova-system-lock\|^nova-shell\|^hyprctl' "$CALLS" | paste -sd ' ')" = "nova-shell nova-system-lock nova-shell hyprctl" ]
+}
+
+# Nothing moves the screens as a lid shuts with no other display: the lock is
+# asked for at once, before the rest of a lock, without the half second the
+# screens are otherwise given to settle.
+@test "lid close: the lock is asked for at once, then the rest of a lock" {
+  lid_close sleep 0
+  [ "$(grep -m1 -n '^nova-shell' "$CALLS" | cut -d: -f2)" = 'nova-shell lock now' ]
+  [ "$(grep -n '^nova-shell lock now\|^nova-system-lock' "$CALLS" | cut -d: -f2 | paste -sd ,)" = 'nova-shell lock now,nova-system-lock ' ]
 }
 
 # logind keeps a shut lid running plugged in by systemd's own reading of the

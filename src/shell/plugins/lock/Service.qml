@@ -97,7 +97,7 @@ Item {
   // about as the lock starts, which nothing has done yet at boot, and until
   // the lock is up the boot goes on looking black (the bar and the desktop
   // wait for it: Commons/BootLock.qml).
-  function lockSession(atBoot) {
+  function lockSession(atBoot, beforeSleep) {
     if (!password.pamReady) {
       note("lock-denied: missing-pam")
       return false
@@ -107,9 +107,47 @@ Item {
     blankTimer.arm()
     note("lock-requested")
     if (atBoot === true && (Quickshell.screens || []).length === 1 && screensUp() === 1) askCompositor()
+    else if (beforeSleep === true && screensSettled()) askCompositor()
     else waitForScreens()
     Qt.callLater(fingerprint.recheck)
     return true
+  }
+
+  // The lock as the computer is about to sleep: the lid shut with no other
+  // display (nova-system-lid-close), or logind's PrepareForSleep
+  // (nova-system-sleep-lock). Where the screens have already settled, the
+  // compositor is asked at once, not after the 500 ms they are otherwise
+  // given: half of the time from the lid shutting to the sleep. A lock
+  // already waiting for them stops waiting, once they have settled. A dock
+  // unplugged as the lid shuts moves them, and gets the wait.
+  function lockBeforeSleep() {
+    if (!locked) return lockSession(false, true)
+    if (waiting && settling.running && screensSettled()) {
+      settling.stop()
+      askCompositor()
+    }
+    return true
+  }
+
+  // The screens have settled: there is one, every one is up, and none has
+  // come or gone for as long as a lock otherwise waits (screensQuiet).
+  function screensSettled() {
+    const known = (Quickshell.screens || []).length
+    return known > 0 && screensUp() === known && !screensQuiet.running
+  }
+
+  // A screen came or went (Quickshell's screens changed).
+  function screensMoved() {
+    screensQuiet.restart()
+  }
+
+  // Runs for as long as a lock otherwise waits from the screens' last
+  // change. A Timer keeps the monotonic clock, which a wall clock set
+  // forward cannot cut short; it stands still while the computer sleeps,
+  // so a change just before a sleep reads as recent after it, which costs
+  // the next lock no more than the wait any lock has.
+  property Timer screensQuiet: Timer {
+    interval: settling.interval
   }
 
   // Screens come and go around a lid or a dock. The compositor is asked
@@ -258,6 +296,7 @@ Item {
   Connections {
     target: Quickshell
     function onScreensChanged() {
+      service.screensMoved()
       service.askCompositor()
       // A screen still coming up has no workspace yet, so the stranded lock
       // question starts its count again.
@@ -752,6 +791,14 @@ Item {
     function lock(): string {
       if (!password.pamReady) return "missing-pam"
       if (!service.locked) service.lockSession()
+      return "ok"
+    }
+
+    // The same lock just before a sleep, with no wait for the screens to
+    // settle (lockBeforeSleep).
+    function now(): string {
+      if (!password.pamReady) return "missing-pam"
+      service.lockBeforeSleep()
       return "ok"
     }
 

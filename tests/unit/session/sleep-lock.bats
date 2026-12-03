@@ -12,10 +12,12 @@ setup() {
   export CALLS="$SCRATCH/calls" XDG_RUNTIME_DIR="$SCRATCH/run" POLLS="$SCRATCH/polls"
   mkdir -p "$SCRATCH/bin" "$XDG_RUNTIME_DIR"
   : >"$POLLS"
-  # The lock is secure from the SECURE_AFTER'th status call on.
+  # The lock is secure from the SECURE_AFTER'th status call on; asked for,
+  # it says ok, as a shell that knows `lock now` does.
   stub nova-shell 'if [[ $1 == lock && $2 == status ]]; then
       echo x >>"$POLLS"
       if (( $(wc -l <"$POLLS") > ${SECURE_AFTER:-0} )); then echo "{\"secure\":true}"; else echo "{\"requested\":true}"; fi
+    elif [[ $1 == lock ]]; then echo ok
     fi'
   stub nova-brightness-display
   stub nova-notification-send
@@ -38,6 +40,51 @@ stub() { # name [body]: logs "name args" to $CALLS, then runs body
   [ "$status" -eq 0 ]
   fails grep -q nova-brightness-display "$CALLS"
   [ ! -e "$marker" ]
+}
+
+# The lock is asked for without the half second it otherwise gives the
+# screens to settle where they have (`lock now`), and `lock lock` only of a
+# shell from before that, which an update leaves running for a while.
+@test "the lock is asked for at once, and the old way only of a shell that does not know it" {
+  run "$lock" 3000
+  [ "$status" -eq 0 ]
+  [ "$(grep -m1 '^nova-shell' "$CALLS")" = 'nova-shell lock now' ]
+  fails grep -qx 'nova-shell lock lock' "$CALLS"
+  : >"$CALLS"
+  stub nova-shell 'case $1:$2 in
+      lock:status) echo "{\"secure\":true}" ;;
+      lock:lock) echo ok ;;
+      *) echo "no function now" >&2; exit 1 ;;
+    esac'
+  run "$lock" 3000
+  [ "$status" -eq 0 ]
+  [ "$(grep -oE '^nova-shell lock (now|lock)' "$CALLS" | paste -sd,)" = 'nova-shell lock now,nova-shell lock lock' ]
+}
+
+# The two asks share a second: a shell slow to turn `lock now` down leaves
+# `lock lock` what is left of it, not a second of its own.
+@test "the old way gets what is left of the second, not one more" {
+  stub nova-shell 'case $1:$2 in
+      lock:status) echo "{\"secure\":true}" ;;
+      lock:lock) echo "timeout $NOVA_SHELL_IPC_TIMEOUT" >>"$CALLS"; echo ok ;;
+      *) sleep 0.6; exit 1 ;;
+    esac'
+  run "$lock" 3000
+  [ "$status" -eq 0 ]
+  local given
+  given=$(sed -n 's/^timeout 0\.\([0-9]*\)$/\1/p' "$CALLS")
+  [[ -n $given ]] && ((10#$given <= 400))
+}
+
+# The clamshell's check asks Hyprland, which can stall as the lid moves: the
+# lock is watched while it runs, not after. The check here lasts until the
+# lock is first looked at, or nearly its 0.4 s, and says when it ends.
+@test "the lock is watched while the clamshell's check runs, not after it" {
+  stub nova-hyprland-monitor-clamshell 'for _ in {1..35}; do [[ -s $POLLS ]] && break; sleep 0.01; done
+    echo clamshell-done >>"$CALLS"'
+  run "$lock" 3000
+  [ "$status" -eq 0 ]
+  [ "$(grep -m1 -E '^(nova-shell lock status|clamshell-done)' "$CALLS")" = 'nova-shell lock status' ]
 }
 
 @test "logind's shipped window gives a slow lock 36 seconds" {
@@ -119,7 +166,7 @@ stub() { # name [body]: logs "name args" to $CALLS, then runs body
 }
 
 @test "no lock screen configured: given up at once, and the wake told" {
-  stub nova-shell 'if [[ $1 == lock && $2 == lock ]]; then echo missing-pam; fi'
+  stub nova-shell 'if [[ $1 == lock && ($2 == now || $2 == lock) ]]; then echo missing-pam; fi'
   SECONDS=0
   run "$lock" 30000
   [ "$status" -eq 1 ]
@@ -137,9 +184,10 @@ stub() { # name [body]: logs "name args" to $CALLS, then runs body
         2) echo "{\"requested\":true}" ;;
         *) echo "{\"secure\":true}" ;;
       esac
+    elif [[ $1 == lock ]]; then echo ok
     fi'
   run "$lock" 3000
   [ "$status" -eq 0 ]
-  [ "$(grep -oE '^nova-shell lock (lock|status)' "$CALLS" | paste -sd,)" = \
-    "nova-shell lock lock,nova-shell lock status,nova-shell lock lock,nova-shell lock status,nova-shell lock status" ]
+  [ "$(grep -oE '^nova-shell lock (now|lock|status)' "$CALLS" | paste -sd,)" = \
+    "nova-shell lock now,nova-shell lock status,nova-shell lock now,nova-shell lock status,nova-shell lock status" ]
 }

@@ -85,12 +85,22 @@ shell() { # limit-ms argument...
   NOVA_SHELL_IPC_TIMEOUT=$seconds timeout --kill-after=0.1s "$seconds" nova-shell "$@"
 }
 
-# The lock asked for, with a second to answer. The shell turns one down with
-# a zero exit, and says why: only that is looked for. Whether it locked is for
-# the status to say, and asking again does no harm.
+# The lock asked for, with a second to answer: `lock now`, which skips the
+# half second a lock otherwise gives the screens to settle where they have
+# not moved for that long. A shell from before it (an update installs this
+# while the old shell runs on) answers nothing of it, and is asked for `lock
+# lock` in what is left of the second. The shell turns one down with a zero
+# exit, and says why: only that is looked for. Whether it locked is for the
+# status to say, and asking again does no harm.
 lock() {
-  local reply
-  reply=$(shell 1000 lock lock 2>/dev/null) || true
+  local reply asked
+  clock
+  asked=$now
+  reply=$(shell 1000 lock now 2>/dev/null) || true
+  if [[ $reply != ok && $reply != missing-pam ]]; then
+    clock
+    reply=$(shell $((1000 - (now - asked))) lock lock 2>/dev/null) || true
+  fi
   [[ $reply != missing-pam ]] || give_up "no lock screen is configured"
 }
 
@@ -167,10 +177,12 @@ give_up() { # why
 
 # The lock first, before anything to do with the monitors, so that a Hyprland
 # IPC call that hangs cannot use up the time before the shell has started to
-# lock. Then it is watched every tenth of a second, the last sleep going past
+# lock. The clamshell's check runs beside the wait, which it used to hold up
+# by as much as its 0.4 s: a lock up in a tenth of a second waited for it.
+# Then the lock is watched every tenth of a second, the last sleep going past
 # the deadline by one poll, well within what the budget leaves logind.
 lock
-clamshell
+clamshell &
 while woke && ((now < deadline)); do
   lock_status
   if $secure; then secured; fi
