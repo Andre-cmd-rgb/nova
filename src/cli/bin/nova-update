@@ -15,10 +15,12 @@
 #   --only <app>                    with --apps-only, that app alone: google-chrome,
 #                                   visual-studio-code-bin, or a Flathub app's ID
 #   nova update --version v1.0.0    move to that release
-#   nova update --check             print "available <version>", "unfinished <version>"
-#                                   for an update that did not finish, "apps <name>..."
-#                                   when only Chrome or VS Code is behind, "repair"
-#                                   when only a repair is due (below), or "current"
+#   nova update --check             print what waits, on one line: Nova's part,
+#                                   "available <version>", "unfinished <version>"
+#                                   for an update that did not finish, or "repair"
+#                                   when only a repair is due (below); then, when
+#                                   Chrome or VS Code is behind, "apps <name>...";
+#                                   "current" when nothing waits
 #   nova update --dry-run           show what would change, change nothing
 #   nova update --check-boot        check the boot entries again, as an update ends:
 #                                   after repairing them, before restarting
@@ -254,10 +256,12 @@ fetch_release() {
   rm -f "$list"
 }
 
-# --check: one line for the shell's update badge. Cached so a polling widget does not
-# burn the unauthenticated API rate limit (60 requests an hour).
+# --check: one line for the shell's update badge, Settings and the App Center:
+# Nova's part, then the apps', as "available 1.2.0 apps google-chrome". Cached
+# so a polling widget does not burn the unauthenticated API rate limit (60
+# requests an hour).
 check_only() {
-  local want=$1 now cached_at cached_tag tag='' rc=0 apps plan
+  local want=$1 now cached_at cached_tag tag='' rc=0 apps plan nova=''
   # An update that did not finish (stopped, or its boot entries did not check
   # out) has the release it was for in the pins, and its packages may be
   # half in: Nova looks current, or one release behind, and must not be
@@ -293,18 +297,19 @@ check_only() {
     rm -f "$tmp"
   fi
   if [[ -n $tag && $(vercmp "$(tag_pkgver "$tag")" "$(installed_pkgver)") -gt 0 ]]; then
-    echo "available ${tag#v}"
-  # A Chrome security fix is as urgent as a release; an AUR that does not
-  # answer is not news.
-  elif apps=$("$APPS" --check 2>/dev/null) && [[ $apps == "apps "* ]]; then
-    echo "$apps"
+    nova="available ${tag#v}"
   # A repair that needs no release (repair_current): asked as the user, which
-  # changes nothing. Any update makes it, so it comes after the rest.
+  # changes nothing. Any update of Nova makes it, so only without a release.
   elif [[ -x $APPLY ]] && plan=$("$APPLY" --repairs 2>/dev/null) && [[ -n $plan ]]; then
-    echo repair
-  else
-    echo current
+    nova=repair
   fi
+  # A Chrome security fix is as urgent as a release, and is said beside one;
+  # an AUR that does not answer is not news.
+  if ! apps=$("$APPS" --check 2>/dev/null) || [[ $apps != "apps "* ]]; then
+    apps=''
+  fi
+  nova+=${nova:+${apps:+ }}$apps
+  echo "${nova:-current}"
 }
 
 # The releases this system takes: "all", candidates too, for the people

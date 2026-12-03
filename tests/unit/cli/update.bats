@@ -279,7 +279,7 @@ update() { "$REPO_ROOT/src/cli/bin/nova-update" --release-file "$SCRATCH/release
   [[ $output != *"could not be updated"* ]]
 }
 
-@test "the check names the apps that are behind when Nova is current" {
+@test "the check names the apps that are behind, after Nova's own part" {
   echo 1.0.0beta.2 >"$PKGVER"
   stub nova-apps-install 'echo "apps google-chrome"'
   export NOVA_UPDATE_CACHE="$SCRATCH/cache" NOVA_UPDATE_API=http://127.0.0.1:9
@@ -287,7 +287,12 @@ update() { "$REPO_ROOT/src/cli/bin/nova-update" --release-file "$SCRATCH/release
   run "$REPO_ROOT/src/cli/bin/nova-update" --check
   [ "$status" -eq 0 ]
   [ "$output" = "apps google-chrome" ]
+  # Beside a release, both: Settings shows the one, the App Center the other.
   echo 1.0.0beta.1 >"$PKGVER"
+  run "$REPO_ROOT/src/cli/bin/nova-update" --check
+  [ "$output" = "available 1.0.0-beta.2 apps google-chrome" ]
+  # An AUR that does not answer leaves the apps out.
+  stub nova-apps-install 'exit 1'
   run "$REPO_ROOT/src/cli/bin/nova-update" --check
   [ "$output" = "available 1.0.0-beta.2" ]
 }
@@ -334,14 +339,14 @@ update() { "$REPO_ROOT/src/cli/bin/nova-update" --release-file "$SCRATCH/release
   run "$REPO_ROOT/src/cli/bin/nova-update-check" --notify
   [ "$output" = repair ]
   fails grep -q '^nova-notification-send' "$CALLS"
-  # Apps behind come first, and a release before them: the update that
-  # brings them makes the repair too.
+  # Apps behind are said after it; a release instead of it: the update that
+  # brings the release makes the repair too.
   stub nova-apps-install 'echo "apps google-chrome"'
   run "$REPO_ROOT/src/cli/bin/nova-update" --check
-  [ "$output" = "apps google-chrome" ]
+  [ "$output" = "repair apps google-chrome" ]
   echo 1.0.0beta.1 >"$PKGVER"
   run "$REPO_ROOT/src/cli/bin/nova-update" --check
-  [ "$output" = "available 1.0.0-beta.2" ]
+  [ "$output" = "available 1.0.0-beta.2 apps google-chrome" ]
   # Nothing to repair, or a helper that cannot say: current.
   echo 1.0.0beta.2 >"$PKGVER"
   stub nova-apps-install 'echo current'
@@ -377,6 +382,12 @@ update() { "$REPO_ROOT/src/cli/bin/nova-update" --release-file "$SCRATCH/release
   [ "$(grep -c '^nova-notification-send' "$CALLS")" -eq 1 ]
   # A release out after that is said again: Nova was current in between.
   echo 1.0.0beta.1 >"$PKGVER"
+  run "$REPO_ROOT/src/cli/bin/nova-update-check" --notify
+  [ "$output" = "available 1.0.0-beta.2 apps google-chrome visual-studio-code-bin" ]
+  [ "$(grep -c '^nova-notification-send' "$CALLS")" -eq 2 ]
+  grep -q '^nova-notification-send -g 󰚰 -- Nova 1.0.0-beta.2 is available ' "$CALLS"
+  # The apps caught up beside it: no news of Nova's.
+  stub nova-apps-install 'echo current'
   run "$REPO_ROOT/src/cli/bin/nova-update-check" --notify
   [ "$output" = "available 1.0.0-beta.2" ]
   [ "$(grep -c '^nova-notification-send' "$CALLS")" -eq 2 ]

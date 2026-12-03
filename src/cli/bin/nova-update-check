@@ -1,6 +1,6 @@
 #!/bin/bash
 
-# nova:summary=Print "available <version>", "unfinished <version>", "apps <app>...", "repair" or "current" (for the shell's update badge)
+# nova:summary=Print what update waits, Nova's ("available <version>", "unfinished <version>", "repair") and then "apps <app>...", or "current" (for the shell's update badge)
 # nova:args=[--notify]
 
 # A thin wrapper over `nova update --check`, which caches the answer for half an hour
@@ -12,9 +12,9 @@
 # is about Nova itself: a release to install, or an update that did not
 # finish; once for each, and again only after Nova was current in between.
 # Being current is never one, and nor are apps that are behind: the badge
-# says those, and Settings. Nor is a repair that needs no release, which
-# Settings offers and every update makes. Each screen's bar asks: one at a
-# time.
+# says those, and the App Center. Nor is a repair that needs no release,
+# which Settings offers and every update makes. Each screen's bar asks: one
+# at a time.
 set -euo pipefail
 
 HERE=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
@@ -29,20 +29,28 @@ answer=$("$HERE/nova-update" --check "$@")
 printf '%s\n' "$answer"
 ((notify)) || exit 0
 
+# Nova's part alone: apps that fall behind, or catch up, beside a release are
+# no news of Nova's.
+case $answer in
+  "apps "*) nova=current ;;
+  *" apps "*) nova=${answer%% apps *} ;;
+  *) nova=$answer ;;
+esac
+
 mkdir -p -- "${NOTIFIED%/*}"
 exec {lock}>"$NOTIFIED.lock"
 flock "$lock"
-[[ $(cat -- "$NOTIFIED" 2>/dev/null) != "$answer" ]] || exit 0
+[[ $(cat -- "$NOTIFIED" 2>/dev/null) != "$nova" ]] || exit 0
 
 open=(--exec nova-shell shell summon nova.settings '{"page":"updates"}')
-case $answer in
+case $nova in
   "available "*)
-    nova-notification-send -g 󰚰 -- "Nova ${answer#available } is available" \
+    nova-notification-send -g 󰚰 -- "Nova ${nova#available } is available" \
       "Settings → Updates installs it." "${open[@]}" >/dev/null || exit 0
     ;;
   "unfinished "*)
-    nova-notification-send -g 󰚰 -- "The update to Nova ${answer#unfinished } did not finish" \
+    nova-notification-send -g 󰚰 -- "The update to Nova ${nova#unfinished } did not finish" \
       "Settings → Updates finishes it." "${open[@]}" >/dev/null || exit 0
     ;;
 esac
-printf '%s\n' "$answer" >"$NOTIFIED"
+printf '%s\n' "$nova" >"$NOTIFIED"
