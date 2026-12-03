@@ -132,6 +132,7 @@ How files reach a system:
      - The profile gets 5 s; one that hangs or fails adds nothing. It runs without the session's VT, seat and session id, and with uwsm's `IN_UWSM_ENV_PRELOADER=true`, so a profile that starts a compositor on the first VT does not start one there.
      - It never sets the session's identity (`NOVA_LOGIN`, `XDG_SESSION_ID` and the like), the shell's own names (`UID`, `IFS`, `BASH_ENV`), or `GTK_USE_PORTAL`, which `10-nova` unsets after it.
      - Each line is a `command export`, so a name readonly in uwsm's sh is skipped, not the end of the session's start.
+   - `10-nova` also sets `XDG_SESSION_CLASS=user`, which logind knows but does not pass on. Services check it before they start: without it LocalSearch, the file index that Files searches, never ran.
 4. **Hyprland starts in the `nova-boot` submap**, which has no binds. Where nothing is drawn it shows black (`misc:background_color`, `data/hypr/behavior.lua`), as the boot and the greeter do.
 5. **The shell locks** before it draws anything else.
    - The bar and the desktop wait for the boot's lock to be secure (`Commons/BootLock.qml`), so nothing of the desktop shows before it; a greeter login, which starts unlocked, shows them at once.

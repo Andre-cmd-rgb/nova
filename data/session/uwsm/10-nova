@@ -18,6 +18,13 @@ unset GTK_USE_PORTAL
 
 export NOVA_PATH=/usr/share/nova
 
+# The kind of session this is: a user's (uwsm starts only those; the greeter
+# runs its Hyprland itself). pam_systemd tells logind but not the session,
+# and services look for it before they start: LocalSearch, the file index
+# that Files searches, starts only where XDG_SESSION_CLASS=user, so without
+# it every search in Files walked the folders again.
+export XDG_SESSION_CLASS="${XDG_SESSION_CLASS:-user}"
+
 # Helper commands (nova-<group>-<verb>) are on PATH for every app the session starts,
 # so shell code and keybindings can call them by name.
 case ":$PATH:" in

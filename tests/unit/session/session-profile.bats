@@ -104,9 +104,14 @@ EOF
   echo 'export UID NOVA_TEST_RO=2 GTK_USE_PORTAL=1 NOVA_TEST_OK=1' >"$HOME/.bash_profile"
   sed "s|/usr/lib/nova/bin/nova-session-profile|$SCRIPT|g" "$REPO_ROOT/data/session/uwsm/10-nova" >"$SCRATCH/10-nova"
   run env -i HOME="$HOME" PATH=/usr/local/bin:/usr/bin SHELL=/bin/bash XDG_RUNTIME_DIR="$XDG_RUNTIME_DIR" \
-    sh -c '. "$HOME/.profile"; . "$1"; echo "end ok=$NOVA_TEST_OK ro=$NOVA_TEST_RO portal=${GTK_USE_PORTAL-unset} path=$NOVA_PATH"' _ "$SCRATCH/10-nova"
+    sh -c '. "$HOME/.profile"; . "$1"; echo "end ok=$NOVA_TEST_OK ro=$NOVA_TEST_RO portal=${GTK_USE_PORTAL-unset} path=$NOVA_PATH class=$XDG_SESSION_CLASS"' _ "$SCRATCH/10-nova"
   [ "$status" -eq 0 ]
-  [[ $output == *"end ok=1 ro=1 portal=unset path=/usr/share/nova"* ]]
+  [[ $output == *"end ok=1 ro=1 portal=unset path=/usr/share/nova class=user"* ]]
+  # A class already set is kept.
+  run env -i HOME="$HOME" PATH=/usr/local/bin:/usr/bin XDG_SESSION_CLASS=greeter \
+    sh -c '. "$1"; echo "class=$XDG_SESSION_CLASS"' _ "$SCRATCH/10-nova"
+  [ "$status" -eq 0 ]
+  [[ $output == *"class=greeter"* ]]
 }
 
 @test "a profile that starts a compositor on the first VT does not start one here" {
