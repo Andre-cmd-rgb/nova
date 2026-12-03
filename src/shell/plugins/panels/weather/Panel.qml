@@ -377,7 +377,7 @@ PanelKeys {
         running: sheet.forecast.waiting
         from: 0
         to: 360
-        duration: 800
+        duration: Style.motion.beat
         loops: Animation.Infinite
       }
     }

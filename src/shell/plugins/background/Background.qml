@@ -192,7 +192,7 @@ Item {
     property: "progress"
     from: 0
     to: 1
-    duration: 420
+    duration: Style.motion.fade
     easing.type: Easing.InOutCubic
     onFinished: {
       background.progress = 1

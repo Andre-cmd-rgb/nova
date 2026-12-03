@@ -76,7 +76,7 @@ Item {
   onPointedAtChanged: if (!pointedAt && bar) bar.tip.withdraw(button)
 
   Behavior on opacity {
-    NumberAnimation { duration: 140; easing.type: Easing.OutCubic }
+    NumberAnimation { duration: Style.motion.quick; easing.type: Easing.OutCubic }
   }
 
   Text {
@@ -94,7 +94,7 @@ Item {
     // Not while the bar recolours everything at once.
     Behavior on color {
       enabled: !button.bar || button.bar.textFades
-      ColorAnimation { duration: 160 }
+      ColorAnimation { duration: Style.motion.quick }
     }
   }
 

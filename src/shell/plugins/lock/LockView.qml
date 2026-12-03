@@ -226,7 +226,7 @@ Item {
     // only a fade asked for, or a picture still loading, is animated.
     Behavior on opacity {
       enabled: view.fadeIn || !view.backdropShown
-      NumberAnimation { duration: 240; easing.type: Easing.OutCubic }
+      NumberAnimation { duration: Style.motion.pop; easing.type: Easing.OutCubic }
     }
 
     // The theme's background where no picture shows.

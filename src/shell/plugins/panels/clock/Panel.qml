@@ -409,7 +409,7 @@ PanelKeys {
         radius: parent.radius
         color: Style.selectedStateColor(sheet.ink, Commons.Color.accent)
 
-        Behavior on width { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
+        Behavior on width { NumberAnimation { duration: Style.motion.quick; easing.type: Easing.OutCubic } }
       }
     }
   }

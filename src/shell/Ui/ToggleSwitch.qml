@@ -77,10 +77,10 @@ Item {
       color: toggle.checked ? Style.selectedStateColor(toggle.foreground, Commons.Color.accent) : Util.faded(toggle.foreground, 1.25)
 
       Behavior on x {
-        NumberAnimation { duration: 120; easing.type: Easing.OutCubic }
+        NumberAnimation { duration: Style.motion.quick; easing.type: Easing.OutCubic }
       }
       Behavior on color {
-        ColorAnimation { duration: 120 }
+        ColorAnimation { duration: Style.motion.quick }
       }
     }
   }

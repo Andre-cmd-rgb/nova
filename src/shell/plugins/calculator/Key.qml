@@ -34,7 +34,7 @@ Rectangle {
       : "transparent"
 
     Behavior on color {
-      ColorAnimation { duration: 90 }
+      ColorAnimation { duration: Style.motion.quick }
     }
   }
 

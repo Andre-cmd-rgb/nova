@@ -31,6 +31,7 @@ PointerMoveGate PointerMoveGate.qml
 ProgressLine ProgressLine.qml
 Remap Remap.qml
 ServiceHold ServiceHold.qml
+Shake Shake.qml
 TextField TextField.qml
 Toggle Toggle.qml
 ToggleSwitch ToggleSwitch.qml

@@ -153,7 +153,7 @@ Item {
     z: 50
 
     Behavior on opacity {
-      NumberAnimation { duration: 120; easing.type: Easing.OutCubic }
+      NumberAnimation { duration: Style.motion.quick; easing.type: Easing.OutCubic }
     }
   }
 

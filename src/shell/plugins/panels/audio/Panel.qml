@@ -491,7 +491,7 @@ Panel {
                     width: parent.width * Math.max(0, Math.min(1, micPeak.peak))
                     height: parent.height
                     color: sound.ink
-                    Behavior on width { NumberAnimation { duration: 70 } }
+                    Behavior on width { NumberAnimation { duration: Style.motion.follow } }
                   }
                 }
               }

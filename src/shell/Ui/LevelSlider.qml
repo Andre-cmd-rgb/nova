@@ -100,7 +100,7 @@ Item {
 
       Behavior on width {
         enabled: !level.held
-        NumberAnimation { duration: 140; easing.type: Easing.OutCubic }
+        NumberAnimation { duration: Style.motion.quick; easing.type: Easing.OutCubic }
       }
     }
 
@@ -132,10 +132,10 @@ Item {
 
       Behavior on x {
         enabled: !level.held
-        NumberAnimation { duration: 140; easing.type: Easing.OutCubic }
+        NumberAnimation { duration: Style.motion.quick; easing.type: Easing.OutCubic }
       }
       Behavior on scale {
-        NumberAnimation { duration: 110; easing.type: Easing.OutCubic }
+        NumberAnimation { duration: Style.motion.quick; easing.type: Easing.OutCubic }
       }
     }
   }

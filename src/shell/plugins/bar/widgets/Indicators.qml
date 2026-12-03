@@ -125,7 +125,7 @@ BarWidget {
         enabled: host.showsDark
 
         Behavior on opacity {
-          NumberAnimation { duration: 120; easing.type: Easing.OutCubic }
+          NumberAnimation { duration: Style.motion.quick; easing.type: Easing.OutCubic }
         }
 
         Repeater {

@@ -74,7 +74,7 @@ BarWidget {
 
       Behavior on color {
         enabled: !widget.bar || widget.bar.textFades
-        ColorAnimation { duration: 160 }
+        ColorAnimation { duration: Style.motion.quick }
       }
     }
 

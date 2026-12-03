@@ -4,7 +4,7 @@ import qs.Commons as Commons
 
 // The card BarPopup and PanelSurface show: the popups' background, and
 // their border round the content, or a plain one in <edgeColor> when the
-// card is given a colour of its own. It fades in and out over 140 ms with
+// card is given a colour of its own. It fades in and out quickly with
 // <shown>. PanelSurface also fades the content alone, while another panel
 // takes its place (<contentShown>, <contentFades>).
 BorderSurface {
@@ -30,7 +30,7 @@ BorderSurface {
 
   Behavior on opacity {
     enabled: face.fades
-    NumberAnimation { duration: 140; easing.type: Easing.OutCubic }
+    NumberAnimation { duration: Style.motion.quick; easing.type: Easing.OutCubic }
   }
 
   Item {
@@ -44,7 +44,7 @@ BorderSurface {
 
     Behavior on opacity {
       enabled: face.contentFades
-      NumberAnimation { duration: 140; easing.type: Easing.OutCubic }
+      NumberAnimation { duration: Style.motion.quick; easing.type: Easing.OutCubic }
     }
   }
 }

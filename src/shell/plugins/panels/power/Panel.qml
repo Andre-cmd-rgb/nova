@@ -227,15 +227,15 @@ Panel {
             radius: height / 2
             color: power.ink
 
-            Behavior on width { NumberAnimation { duration: 320; easing.type: Easing.OutCubic } }
-            Behavior on color { ColorAnimation { duration: 220 } }
+            Behavior on width { NumberAnimation { duration: Style.motion.quick; easing.type: Easing.OutCubic } }
+            Behavior on color { ColorAnimation { duration: Style.motion.quick } }
 
             SequentialAnimation on opacity {
               running: power.flow === "charging" && power.opened
               loops: Animation.Infinite
               alwaysRunToEnd: true
-              NumberAnimation { from: 1.0; to: 0.55; duration: 950; easing.type: Easing.InOutSine }
-              NumberAnimation { from: 0.55; to: 1.0; duration: 950; easing.type: Easing.InOutSine }
+              NumberAnimation { from: 1.0; to: 0.55; duration: Style.motion.beat; easing.type: Easing.InOutSine }
+              NumberAnimation { from: 0.55; to: 1.0; duration: Style.motion.beat; easing.type: Easing.InOutSine }
             }
           }
         }
@@ -321,7 +321,7 @@ Panel {
     textFormat: Text.PlainText
     color: power.ink
     font.family: power.bar.fontFamily
-    Behavior on color { ColorAnimation { duration: 200 } }
+    Behavior on color { ColorAnimation { duration: Style.motion.quick } }
   }
 
   // The line under "Battery": charging, on battery, full.

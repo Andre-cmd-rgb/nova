@@ -51,7 +51,7 @@ Item {
   // Moved past its screen's edge by nova-toggle-bar.
   property bool tucked: false
 
-  component Fade: ColorAnimation { duration: 420; easing.type: Easing.InOutCubic }
+  component Fade: ColorAnimation { duration: Style.motion.fade; easing.type: Easing.InOutCubic }
 
   Behavior on textColour {
     enabled: root.textFades
@@ -63,7 +63,7 @@ Item {
   }
   Behavior on shadeStrength {
     enabled: root.textFades
-    NumberAnimation { duration: 420; easing.type: Easing.InOutCubic }
+    NumberAnimation { duration: Style.motion.fade; easing.type: Easing.InOutCubic }
   }
   Behavior on background { Fade {} }
   Behavior on urgent { Fade {} }

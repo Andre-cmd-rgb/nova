@@ -22,7 +22,7 @@ BarWidget {
   implicitWidth: visible ? Math.min(Number(setting("maxWidth", 280)), line.implicitWidth) + Style.spacing.controlPaddingX * 2 : 0
 
   Behavior on implicitWidth {
-    NumberAnimation { duration: 180; easing.type: Easing.OutCubic }
+    NumberAnimation { duration: Style.motion.quick; easing.type: Easing.OutCubic }
   }
 
   MouseArea {

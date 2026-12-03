@@ -254,7 +254,7 @@ Item {
               opacity: column.isNow ? 0.95 : 0.55
 
               Behavior on height {
-                NumberAnimation { duration: 160; easing.type: Easing.OutCubic }
+                NumberAnimation { duration: Style.motion.quick; easing.type: Easing.OutCubic }
               }
             }
 
@@ -374,7 +374,7 @@ Item {
             opacity: appRow.index === 0 ? 0.9 : 0.5
 
             Behavior on width {
-              NumberAnimation { duration: 160; easing.type: Easing.OutCubic }
+              NumberAnimation { duration: Style.motion.quick; easing.type: Easing.OutCubic }
             }
           }
         }

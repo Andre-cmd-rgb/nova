@@ -268,11 +268,9 @@ Item {
   }
 
   // A shake of the head: left, right, and back.
-  SequentialAnimation {
+  Shake {
     id: shaking
-    NumberAnimation { target: root; property: "shake"; to: -8; duration: 35; easing.type: Easing.OutQuad }
-    NumberAnimation { target: root; property: "shake"; to: 8; duration: 50; easing.type: Easing.InOutQuad }
-    NumberAnimation { target: root; property: "shake"; to: 0; duration: 55; easing.type: Easing.OutQuad }
+    target: root
   }
 
   // ---------------------------------------------------------------- the socket

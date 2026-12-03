@@ -248,14 +248,16 @@ QtObject {
   //
   // How long the shell's animations take, in ms, so that alike things move
   // alike:
-  //   follow  a live reading followed as it comes (the voice's wave)
+  //   follow  a live reading followed as it comes (the voice's wave, the
+  //           microphone's meter)
   //   quick   a control answering the pointer, a level or a line sliding to
   //           a new value, a panel's card fading
-  //   pop     a card that comes up or goes: a pill, a notification
+  //   pop     a pill that comes up, goes or changes its size, or the lock's
+  //           view coming in
   //   fade    a slow change of the whole screen's look: the bar's shade,
   //           the background
   //   beat    one way of something that goes on (a line that does not know
-  //           how far it is, a charge that breathes)
+  //           how far it is, a charge that breathes, a spinner's turn)
 
   readonly property QtObject motion: QtObject {
     readonly property int follow: 90
