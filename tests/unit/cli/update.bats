@@ -265,6 +265,11 @@ update() { "$REPO_ROOT/src/cli/bin/nova-update" --release-file "$SCRATCH/release
   [ "$status" -eq 0 ]
   [ "$(grep -oE '^(nova-apps-install|flatpak update)' "$CALLS" | paste -sd' ')" = "nova-apps-install flatpak update" ]
   grep -qx 'nova-apps-install --update --noconfirm' "$CALLS"
+  # Flathub's apps that will not update: said under its own name.
+  echo 1 >"$SCRATCH/flatpak-status"
+  run "$REPO_ROOT/src/cli/bin/nova-apps-update" --noconfirm
+  [ "$status" -eq 1 ]
+  [[ $output == *"nova-apps-update: Flathub's apps could not be updated; run nova apps update again"* ]]
 }
 
 @test "an app held for a recipe that changed waits, and is no problem" {

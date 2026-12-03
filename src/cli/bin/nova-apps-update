@@ -20,6 +20,7 @@ status=0
 "$APPS" --update "$@" || status=$?
 if have_flatpaks; then
   echo "Updating the apps from Flathub."
-  update_flatpaks || { warn "Flathub's apps could not be updated; run nova apps update again"; status=1; }
+  # Its own name, not nova update's warn's.
+  update_flatpaks || { echo "nova-apps-update: Flathub's apps could not be updated; run nova apps update again" >&2; status=1; }
 fi
 exit "$status"
