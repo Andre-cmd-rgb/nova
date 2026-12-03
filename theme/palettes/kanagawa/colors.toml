@@ -28,3 +28,6 @@ bright_yellow = "#e6c384"       # carpYellow
 bright_blue = "#7fb4ca"         # springBlue
 bright_magenta = "#938aa9"      # springViolet1
 bright_cyan = "#7aa89f"         # waveAqua2
+
+# Nova's wallpaper: the colors of its glass capsules, left to right.
+wallpaper = "cyan blue magenta"
