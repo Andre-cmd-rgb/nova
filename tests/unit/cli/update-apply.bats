@@ -1255,6 +1255,8 @@ STUB
 # user's.
 in_users_services() { # [how systemd-run answers the probe]
   export NOVA_PROC_CGROUP=$SCRATCH/cgroup
+  # A system systemd runs.
+  mkdir -p "$NOVA_ROOT/run/systemd/system"
   echo '0::/user.slice/user-1000.slice/user@1000.service/app.slice/nova-update.service' >"$NOVA_PROC_CGROUP"
   cat >"$SCRATCH/bin/systemd-run" <<STUB
 #!/bin/bash
@@ -1356,6 +1358,19 @@ STUB
   [[ $output == *"could not move out of this session's services: a logout before the update ends would stop it"* ]]
   [[ $output == *"Nova is now on v1.1.0."* ]]
   [ "$(grep -c '^systemd-run' "$SCRATCH/calls")" -eq 1 ]
+}
+
+# The installer's apps step: in a chroot of the new system, which no systemd
+# runs, as the new account, in the live system's session.
+@test "where no systemd runs, a chroot, it stays where it is and says nothing of it" {
+  prepare_update
+  in_users_services
+  rm -r "$NOVA_ROOT/run/systemd"
+  run run_update
+  [ "$status" -eq 0 ]
+  [[ $output != *"could not move out"* ]]
+  [[ $output == *"Nova is now on v1.1.0."* ]]
+  fails grep -q '^systemd-run' "$SCRATCH/calls"
 }
 
 @test "already in the system's own services, it stays where it is" {
