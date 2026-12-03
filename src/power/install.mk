@@ -3,7 +3,10 @@
 # now: shipped on every machine and inert elsewhere, each unit carries a DMI
 # condition, the udev rule and the sleep hook check the model themselves, and
 # the model's modprobe and NetworkManager drop-ins come from its hardware
-# profile (data/hardware). nova-powerd is built by the root cargo workspace.
+# profile (data/hardware). One piece applies everywhere: udevd's drop-in
+# makes /run/modprobe.d before udevd starts, an empty folder on any other
+# machine, harmless there (systemd/udevd-modprobe.conf). nova-powerd is built
+# by the root cargo workspace.
 # The history and the measurements behind every choice are in
 # docs/hardware/thinkpad-p1-gen4i.md.
 #
@@ -42,6 +45,7 @@ install-power:
 	install -Dm755 $(POWER_SRC)/systemd/nova-power-resume $(DESTDIR)$(PREFIX)/lib/systemd/system-sleep/nova-power
 	install -Dm755 $(POWER_SRC)/systemd/nova-undervolt-resume $(DESTDIR)$(PREFIX)/lib/systemd/system-sleep/nova-undervolt
 	install -Dm644 -t $(DESTDIR)$(PREFIX)/lib/udev/rules.d $(POWER_SRC)/udev/*.rules
+	install -Dm644 $(POWER_SRC)/systemd/udevd-modprobe.conf $(DESTDIR)$(SYSTEMD_SYSTEM)/systemd-udevd.service.d/10-nova-power.conf
 	# Enabled for everyone, like a package that ships its own .wants links; the
 	# DMI conditions keep them from starting anywhere but a P1 Gen 4i, and
 	# nova-undervolt's from starting before an offset is set.

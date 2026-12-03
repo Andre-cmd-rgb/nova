@@ -359,12 +359,14 @@ MODPROBE_BLOCK=/run/modprobe.d/nova-power-nvidia.conf
 # first of the two.
 #
 # udevd loads modules itself, through a libkmod context it made at its start,
-# and that context reads only the config folders that existed then:
-# /run/modprobe.d comes later, made here, so udevd never saw the block. The
-# plug-in's rescan loaded nvidia twice regardless ("NVRM: No NVIDIA devices
-# probed", 2026-11-10), and a load from a udev worker still busy at boot could
-# come after the unload. A reload makes udevd build its context again, with
-# the block, or without it once it is lifted.
+# and that context reads, and watches, only the config folders that existed
+# then. A reload builds the context again only when one of those has changed,
+# so a /run/modprobe.d made here after the boot was never seen, reload or not:
+# every plug-in's rescan loaded nvidia twice regardless ("NVRM: No NVIDIA
+# devices probed", 2026-11-10 and 2026-12-03), and a load from a udev worker
+# still busy at boot could come after the unload. The folder is made before
+# udevd starts (systemd/udevd-modprobe.conf), so the block written or lifted
+# here changes it, and the reload that follows has udevd take it in.
 block_nvidia_autoload() {
   local module want=''
   for module in "${NVIDIA_MODULES[@]}"; do

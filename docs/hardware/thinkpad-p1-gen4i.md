@@ -1132,6 +1132,18 @@ and nvidia-modprobe but never udev. On 2026-11-10 the plug-in's rescan loaded
 driver back after `gpu_off`'s unload. The block, and its removal, now end with
 `udevadm control --reload`, which makes udevd build that context again.
 
+It did not. On 2026-12-03 the plug-in at 17:08:46 loaded `nvidia` twice during
+the rescan, at .33 and .54, with the block in force, before the card's BARs
+were even assigned. udevd (systemd 262) rebuilds a builtin's state at a reload
+only when that builtin says it must, and the kmod builtin asks libkmod's
+`kmod_validate_resources()`, which compares the stamps of the folders the
+context read at its start. A folder that was not there then has no stamp, so
+nothing written into it ever counts as a change. Now a drop-in for
+`systemd-udevd.service` makes `/run/modprobe.d` before udevd starts
+(`src/power/systemd/udevd-modprobe.conf`); the block's file changes the
+folder's stamp, and the reload after it builds the context with the block.
+`src/power/test/roundtrip.sh` holds the drop-in's folder to the block's.
+
 The same review found that a card turned off by hand on AC came back within
 two minutes (the retry timer) or at the next resume, and one turned on by
 hand in Always Off went off at the first resume on AC, though power.md promised

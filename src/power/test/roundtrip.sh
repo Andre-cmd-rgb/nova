@@ -616,6 +616,14 @@ chk "  and is tried again later"        "$(cat "$T/retry" 2>/dev/null)" "retry"
 unset -f sleep
 rm -f "$T/retry"
 
+# udevd reads only the modprobe.d folders there at its start, and a reload
+# does not add one: the block's folder is made before udevd starts, or the
+# rescan at a plug-in loads the driver with the block in force (fact 55).
+block_dir=$(sed -n 's|^MODPROBE_BLOCK=\(.*\)/[^/]*$|\1|p' "$TOOL")
+chk "udevd starts with the block's folder there" \
+  "$(sed -n 's|^ExecStartPre=-/usr/bin/mkdir -p ||p' "$HERE/../systemd/udevd-modprobe.conf")" "${block_dir:-none}"
+chk "  for the udevd that runs"          "$(grep -c 'systemd/udevd-modprobe.conf .*/systemd-udevd.service.d/' "$HERE/../install.mk")" "1"
+
 # Settings' readout, from the same files.
 RAPL_PL1=$T/pl1 RAPL_PL2=$T/pl2 PSTATE_MAX=$T/max PSTATE_NO_TURBO=$T/no-turbo
 FAN_PROC=$T/fan SUPPLIES=$T/supplies BOOST_STATE=$T/boost
