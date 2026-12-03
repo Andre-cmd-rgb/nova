@@ -11,23 +11,38 @@
 # newer package. The release workflow writes it from the snapshot and the kernel it
 # just built (see docs/packaging.md); the value here is only the last pair it was built
 # for, by a release or by hand after a kernel update. Out of
-# step, the build fails loudly: it cannot resolve nvidia-open-dkms=$_nvidia.
+# step, the build fails loudly: it cannot resolve nvidia-open-dkms=$_nvidia, or
+# finds other linux-nova-headers than the kernel's half names.
 
 pkgname=nvidia-open-nova
 pkgver=620.73.04_7.3.6.arch1_1
 pkgrel=1
 _nvidia=${pkgver%%_*}
+# Modules are specific to one kernel build, so the package depends on exactly the
+# linux-nova they were built against: the package version pkgver names, 7.3.6.arch1-1
+# for 7.3.6.arch1_1. The kernel's own name does not give it (a version's first build,
+# 7.3.6-arch-nova, has no build number); build() checks the headers are that build's.
+_kernel=${pkgver#*_}
+_kernel=${_kernel%_*}-${_kernel##*_}
 pkgdesc='NVIDIA open kernel modules for linux-nova'
 arch=(x86_64)
 url='https://github.com/NVIDIA/open-gpu-kernel-modules'
 license=('MIT AND GPL-2.0-only')
-depends=("nvidia-utils=${_nvidia}" libglvnd)
-makedepends=(linux-nova-headers "nvidia-open-dkms=$_nvidia")
+depends=("linux-nova=$_kernel" "nvidia-utils=${_nvidia}" libglvnd)
+makedepends=("linux-nova-headers=$_kernel" "nvidia-open-dkms=$_nvidia")
 options=('!strip' '!debug')
 conflicts=(nvidia)
 provides=(NVIDIA-MODULE)
 
 build() {
+  # makedepends asks for these headers, but makepkg --nodeps would build against
+  # whatever is installed.
+  local headers
+  headers=$(pacman -Q linux-nova-headers)
+  if [[ ${headers#* } != "$_kernel" ]]; then
+    echo "pkgver is for linux-nova $_kernel, but linux-nova-headers ${headers#* } is installed" >&2
+    return 1
+  fi
   _kernver=$(</usr/src/linux-nova/version)
 
   fakeroot dkms build --dkmstree "${srcdir}" -m nvidia/${_nvidia} -k ${_kernver}
@@ -35,15 +50,6 @@ build() {
 
 package() {
   _kernver="$(</usr/src/linux-nova/version)"
-
-  # Modules are specific to one kernel build, so depend on exactly the linux-nova this
-  # was built against. The kernel release is <pkgver with the first '-' as '.'>-<pkgrel>
-  # followed by '-nova', e.g. 7.3.6-arch1-1-nova is package version 7.3.6.arch1-1.
-  _kernpkgver=${_kernver%-nova}
-  _kernpkgver=${_kernpkgver/-/.}
-  # (The ${:+} form keeps `makepkg --printsrcinfo`, which evaluates this line without
-  # the variable set, printing a plain "linux-nova" instead of a broken "linux-nova=".)
-  depends=("linux-nova${_kernpkgver:+=$_kernpkgver}" "nvidia-utils=${_nvidia}" libglvnd)
 
   install -Dt "${pkgdir}/usr/lib/modules/${_kernver}/extramodules" -m644 nvidia/${_nvidia}/${_kernver}/${CARCH}/module/*.ko
 

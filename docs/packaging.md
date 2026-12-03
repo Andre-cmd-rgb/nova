@@ -69,6 +69,7 @@ A changed `packaging/linux-nova` means the next release rebuilds the kernel inst
 **Its `pkgver` joins two versions**, NVIDIA's and the `linux-nova` build the modules are for: `620.73.04_7.3.6.arch1_1`.
 
 - NVIDIA's must equal `extra/nvidia-utils` in the release's Arch snapshot, because userspace and modules have to match exactly.
+- The kernel's is the package version of the `linux-nova` build, `7.3.6.arch1-1`, which the package depends on exactly: modules are built for one build, and the kernel's name does not give its package version (the first build of a version has no build number in it). `build()` fails when the `linux-nova-headers` installed are another build's.
 - The release workflow writes both from the snapshot and the kernel it built, so a new driver in Arch, or a new kernel, needs nothing by hand.
 - The committed value is only the last pair it was built for, by a release or by hand after a kernel update.
 
