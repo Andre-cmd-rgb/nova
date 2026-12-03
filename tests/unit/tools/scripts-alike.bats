@@ -12,8 +12,8 @@ scripts() {
   (cd "$REPO_ROOT" && tools/lint-patterns --list) | grep -vE '\.(qml|js)$' | grep -vE '(^|/)tests?/'
 }
 
-# Being reworked beside this check as it was written: each says the why of
-# its own `set` line once that work is in.
+# The battery programs this check leaves out: the battery-rust branch, in
+# progress, rewrites them, and takes them off this list and the two below.
 UNSAID=(
   src/shell/plugins/batterylife/bin/batterylife
 )
@@ -63,8 +63,7 @@ UNSAID=(
 # as its help (nova input --help) reads it so.
 HEAD_KEYS=(summary args hidden after-pacman)
 
-# Being reworked beside this check as it was written: they take the layout
-# once that work is in.
+# The battery programs left out, as UNSAID's are.
 HEAD_UNSAID=(
   data/battery/nova-battery-limit
   src/cli/bin/nova-battery-info
@@ -295,9 +294,9 @@ EOF
 # build it, and say theirs through their die. usage-errors.awk says what it
 # sees, and how.
 USAGE_UNSAID=(
-  src/cli/bin/nova-battery-low                  # reworked beside this check
+  src/cli/bin/nova-battery-low                  # a battery program, as UNSAID's are
   src/cli/bin/nova-update                       # its 2 is a declined update, which Settings reads
-  src/shell/plugins/batterylife/bin/batterylife # reworked beside this check
+  src/shell/plugins/batterylife/bin/batterylife # a battery program, as UNSAID's are
 )
 
 usage_errors() { # file
