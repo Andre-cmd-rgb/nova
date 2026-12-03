@@ -52,10 +52,17 @@
 # and no one takes checks for it. Of several, it takes the one NetworkManager used last. The
 # profile it took them from is never changed: its identity and password,
 # how its secrets are kept, and the card it is bound to stay as they were.
-# Its certificate is taken by its path, which nmcli reads as the user
-# does: one only root can read (one NetworkManager was given as bytes,
-# which it keeps beside its profile) cannot be, and such a profile counts
-# for nothing.
+# Its certificate is copied into a file of Nova's own, the user's alone
+# ($XDG_DATA_HOME/nova/wifi-certificates/<uuid>.crt, 0600), named by the
+# uuid of the profile it is for and gone with it: wpa_supplicant reads it
+# at every sign-in, and the other tool may change or remove its own. One
+# only root can read (one NetworkManager was given as bytes, which it keeps
+# beside its profile) cannot be copied, and such a profile counts for
+# nothing. A folder of certificates is taken by its path. A certificate,
+# or a folder of them, that someone other than root and the user could
+# change (writable by others, or in a folder that is) is a check anyone on
+# the computer can undo: such a profile checks too little. The copies of
+# profiles gone (forgotten in the panel, say) go at the next join.
 #
 # `look` says what the panel needs to know first, a word a line:
 # "saved:<realm>" for each realm whose joins take another's checks so, and
@@ -159,7 +166,7 @@
 #   2   asked wrongly (`check` with what is no domain name, an identity
 #       with a control character, too); 1 anything else, which
 #       NetworkManager's reason tells (no runtime dir of the user's, no
-#       psl, too)
+#       psl, no folder of the user's own for a certificate taken, too)
 #
 # NetworkManager cannot tell 10 from 11: it takes both for secrets that did
 # not work, asks for new ones, and with none given ends in NoSecrets.
@@ -401,11 +408,70 @@ names_server() {
     own_names "${field[802-1x.domain-suffix-match]-}" ';'
 }
 
-# Whether the profile read's certificate can be taken by its path: none,
-# a PKCS#11 one, or a file the user can read (nmcli reads it as they do).
+# Whether no one but root and the user can change what <path>s hold,
+# certificates or folders of them: each, followed through its links, every
+# folder above it (as written, and where its links lead), and what is in a
+# folder, owned by one of them and writable by no group or other but a
+# folder with the sticky bit (/tmp), in which no one renames or deletes
+# what is not theirs. 1 when another can; 2 when it cannot be told, a path
+# leading nowhere the user can see (root's own, or none). In a sandbox's
+# user namespace (the tests'), root, as every owner it does not map, shows
+# as the overflow uid.
+kept() { # path...
+  local one real line owner mode type unseen=0 owners=" 0 $EUID "
+  local -a stats=()
+  local -A at=()
+  # Into <at>, <path> and the folders above it.
+  chain() { # path
+    local p=$1
+    while :; do
+      at[$p]=1
+      [[ $p == */* && $p != / ]] || return 0
+      p=${p%/*} p=${p:-/}
+    done
+  }
+  for one; do
+    real=$(realpath -e -- "$one" 2>/dev/null) && [[ $one == /* ]] || { unseen=1; continue; }
+    chain "$one"
+    chain "$real"
+    if [[ -d $real ]]; then
+      while IFS= read -r -d '' line; do chain "$line"; done < <(realpath -e -z -- "$real"/* 2>/dev/null)
+    fi
+  done
+  ((${#at[@]})) || return 2
+  [[ $(cat /proc/self/uid_map 2>/dev/null) =~ ^[[:space:]]*0[[:space:]]+0[[:space:]]+4294967295[[:space:]]*$ ]] ||
+    owners+="$(cat /proc/sys/kernel/overflowuid 2>/dev/null) "
+  mapfile -t stats < <(stat -L -c '%u %a %F' -- "${!at[@]}" 2>/dev/null)
+  ((${#stats[@]} == ${#at[@]})) || return 2
+  for line in "${stats[@]}"; do
+    read -r owner mode type <<<"$line"
+    [[ $owners == *" $owner "* ]] || return 1
+    (((8#$mode & 8#022) == 0)) || { [[ $type == directory ]] && (((8#$mode & 8#1000) != 0)); } || return 1
+  done
+  ((!unseen)) || return 2
+}
+
+# Whether the certificates the profile read trusts, its own or a folder of
+# them, are kept from everyone but root and the user (kept); one that
+# cannot be told is not taken (takeable).
+certs_kept() {
+  local ca=${field[802-1x.ca-cert]-}
+  local -a paths=()
+  [[ -z $ca || $ca == pkcs11:* ]] || paths+=("$ca")
+  [[ -z ${field[802-1x.ca-path]-} ]] || paths+=("${field[802-1x.ca-path]}")
+  ((${#paths[@]})) || return 0
+  kept "${paths[@]}"
+  (($? != 1))
+}
+
+# Whether the profile read's certificates can be taken: none, a PKCS#11
+# one, or a file the user can read, to copy (nmcli reads it as they do);
+# a folder of them the user can read.
 takeable() {
   local ca=${field[802-1x.ca-cert]-}
-  [[ -z $ca || $ca == pkcs11:* ]] || [[ $ca == /* && -f $ca && -r $ca ]]
+  local folder=${field[802-1x.ca-path]-}
+  [[ -z $ca || $ca == pkcs11:* ]] || [[ $ca == /* && -f $ca && -r $ca ]] || return 1
+  [[ -z $folder ]] || [[ $folder == /* && -d $folder && -r $folder && -x $folder ]]
 }
 
 # Into <kind>, what profile <uuid> is to a join of <ssid>, read exactly:
@@ -416,7 +482,7 @@ takeable() {
 #              realms (its identity's, its outer identity's, of those that
 #              have one) in <realms>
 #   unchecked  anything else's for it, signing in with a password, that
-#              checks too little
+#              checks too little, or whose certificates others could change
 #   ""         anything else (a passphrase's, a certificate's of its own,
 #              one whose certificate only root can read)
 classify() { # uuid
@@ -430,7 +496,7 @@ classify() { # uuid
     if novas "$ssid"; then
       kind=nova
     elif passworded; then
-      if ! authority || ! names_server; then
+      if ! authority || ! names_server || ! certs_kept; then
         kind=unchecked
       elif takeable; then
         kind=strong
@@ -520,10 +586,23 @@ flock -n 9 || exit 12
 
 # ---- How the server is checked
 
+# A uuid of Nova's own for the join's profile: uuidgen's, its version 8 and
+# its mark put in.
+u=$(uuidgen) || exit 1
+u=${u,,}
+[[ $u =~ ^([0-9a-f]{8}-[0-9a-f]{4}-)[0-9a-f]([0-9a-f]{3}-[89ab][0-9a-f]{3}-)[0-9a-f]{8}([0-9a-f]{4})$ ]] || exit 1
+u=${BASH_REMATCH[1]}8${BASH_REMATCH[2]}6e6f7661${BASH_REMATCH[3]}
+
+# Where the certificate taken from another's profile is copied (<copy>, from
+# <ca_from>): a folder of the user's own, a file a profile.
+if [[ ${XDG_DATA_HOME:-} == /* ]]; then certs=$XDG_DATA_HOME; else certs=${HOME:-}/.local/share; fi
+certs+=/nova/wifi-certificates
+copy=$certs/$u.crt ca_from=''
+
 # By the checks of a profile of anything else's for the network, of the
 # identity's realm, the one NetworkManager used last, taken with its
-# methods and outer identity (<method>, <outer>, <checks>); else by the
-# domain, or not at all, as asked.
+# methods and outer identity (<method>, <outer>, <checks>), its certificate
+# copied; else by the domain, or not at all, as asked.
 from='' stamp=-1 method=() checks=()
 of_realm() {
   local one
@@ -539,11 +618,18 @@ take() {
   done
   outer=()
   [[ -z ${field[802-1x.anonymous-identity]-} ]] || outer=(802-1x.anonymous-identity "${field[802-1x.anonymous-identity]}")
-  checks=()
+  checks=() ca_from=''
   [[ ${field[802-1x.system-ca-certs]-} != yes ]] || checks+=(802-1x.system-ca-certs yes)
   for key in 802-1x.ca-cert 802-1x.ca-path 802-1x.domain-suffix-match 802-1x.domain-match 802-1x.altsubject-matches \
     802-1x.subject-match; do
-    [[ -z ${field[$key]-} ]] || checks+=("$key" "${field[$key]}")
+    if [[ -z ${field[$key]-} ]]; then
+      continue
+    elif [[ $key == 802-1x.ca-cert && ${field[$key]} != pkcs11:* ]]; then
+      ca_from=$(realpath -e -- "${field[$key]}" 2>/dev/null) || ca_from=${field[$key]}
+      checks+=("$key" "$copy")
+    else
+      checks+=("$key" "${field[$key]}")
+    fi
   done
   # The TLS versions it allows, as nmcli writes flags ("0x5 (tls-1-0-disable,
   # tls-1-2-disable)", or the names alone): the number, or the names; none
@@ -580,7 +666,7 @@ fi
 #   the server.
 tried=0
 sweep() { # outcome
-  local uuid
+  local uuid one
   while IFS= read -r uuid; do
     [[ $uuid != "$u" ]] || continue
     classify "$uuid"
@@ -594,6 +680,14 @@ sweep() { # outcome
     esac
     nmcli connection delete uuid "$uuid" >/dev/null 2>&1
   done < <(sieve)
+  # The copies of certificates whose profiles NetworkManager has no more
+  # (10, as nmcli says it): Nova's above, one forgotten in the panel.
+  for one in "$certs"/*.crt; do
+    uuid=${one##*/} uuid=${uuid%.crt}
+    [[ $uuid =~ $nova_uuid && $uuid != "$u" ]] || continue
+    nmcli -g connection.uuid connection show uuid "$uuid" >/dev/null 2>&1
+    (($? != 10)) || rm -f -- "$one"
+  done
 }
 
 # Whether NetworkManager is past this join's sign-in, at the link's
@@ -615,13 +709,14 @@ past_sign_in() {
 # reads, on its stdin). The pipe's other end is the script's alone: once
 # the script ends, any way, the watcher reads "done" (the script's own
 # end, the profile seen to), or nothing (killed); then it deletes profile
-# <uuid> if it is still named <name>. It ends with no signal: TERM, HUP and
-# INT go by, as the script, told too, deletes the profile itself, or keeps
-# it once joined, and a watcher acting then would take a profile being
-# named as its network.
+# <uuid> if it is still named <name>, and the copy of its certificate
+# (<certificate>) with it, or if it was never made. It ends with no
+# signal: TERM, HUP and INT go by, as the script, told too, deletes the
+# profile itself, or keeps it once joined, and a watcher acting then would
+# take a profile being named as its network.
 # shellcheck disable=SC2329 # run through declare -f, below
-watching() { # uuid name
-  local fd said=''
+watching() { # uuid name certificate
+  local fd said='' name there
   for fd in /proc/self/fd/*; do
     fd=${fd##*/}
     ((fd <= 2)) || exec {fd}>&-
@@ -629,29 +724,41 @@ watching() { # uuid name
   trap '' TERM HUP INT
   IFS= read -r said || true
   [[ $said != 'done' ]] || exit 0
-  [[ $(nmcli -e no -g connection.id connection show uuid "$1" 2>/dev/null) != "$2" ]] || nmcli connection delete uuid "$1" >/dev/null 2>&1
+  name=$(nmcli -e no -g connection.id connection show uuid "$1" 2>/dev/null)
+  there=$?
+  if ((there == 0)) && [[ $name == "$2" ]]; then
+    nmcli connection delete uuid "$1" >/dev/null 2>&1 && there=10
+  fi
+  ((there != 10)) || rm -f -- "$3"
 }
 
 # ---- The join
 
-# A uuid of Nova's own: uuidgen's, its version 8 and its mark put in.
-u=$(uuidgen) || exit 1
-u=${u,,}
-[[ $u =~ ^([0-9a-f]{8}-[0-9a-f]{4}-)[0-9a-f]([0-9a-f]{3}-[89ab][0-9a-f]{3}-)[0-9a-f]{8}([0-9a-f]{4})$ ]] || exit 1
-u=${BASH_REMATCH[1]}8${BASH_REMATCH[2]}6e6f7661${BASH_REMATCH[3]}
 # The watcher, its end of the pipe on 8; a watcher gone already makes
 # writing to it no reason to end otherwise.
-exec 8> >(exec bash -c "$(declare -f watching)"'; watching "$@"' watching "$u" "$ssid$joining" >/dev/null 2>&1 9>&-)
+exec 8> >(exec bash -c "$(declare -f watching)"'; watching "$@"' watching "$u" "$ssid$joining" "$copy" >/dev/null 2>&1 9>&-)
 trap 'trap "" PIPE; printf "done\n" >&8 2>/dev/null' EXIT
 
 attempt=''
 stop() {
   [[ -z $attempt ]] || kill "$attempt" 2>/dev/null
   nmcli connection delete uuid "$u" >/dev/null 2>&1
+  rm -f -- "$copy"
   ((!tried)) || sweep failed
   exit 1
 }
 trap stop TERM
+
+# The certificate taken, copied (<copy>): the user's alone, a new file,
+# 0600, in a folder no one else can change (kept).
+if [[ -n $ca_from ]]; then
+  if ! (umask 077 && mkdir -p -- "$certs") 2>/dev/null || ! kept "$certs" || ! rm -f -- "$copy" ||
+    ! (umask 077 && cat -- "$ca_from" >"$copy" 8>&- 9>&-) 2>/dev/null; then
+    rm -f -- "$copy"
+    echo "join-enterprise: no folder of the user's own for the certificate ($certs)" >&2
+    exit 1
+  fi
+fi
 
 # What nmcli's prompt is given (printf is bash's own: no process is started
 # with the password).
@@ -774,6 +881,7 @@ if ((status != 3 && failed && !shown && !refused && !unconfirmed && ${#outer[@]}
   heard
 fi
 nmcli connection delete uuid "$u" >/dev/null 2>&1
+rm -f -- "$copy"
 sweep failed
 
 if ((refused)); then exit 11; fi

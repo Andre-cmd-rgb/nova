@@ -38,6 +38,8 @@ setup() {
   chmod 700 "$XDG_RUNTIME_DIR"
   for tool in nmcli journalctl uuidgen; do install -m 755 "$REPO_ROOT/tests/qml/stubs/$tool" "$SCRATCH/bin/$tool"; done
   export PATH="$SCRATCH/bin:$PATH"
+  # Where the join copies a certificate it takes, a file a profile.
+  certs=$HOME/.local/share/nova/wifi-certificates
 }
 
 teardown() { teardown_scratch; }
@@ -95,13 +97,27 @@ kept() { grep "^$uuid" "$HOME/nmcli-profiles" | cut -f3-12; }
 kept_others() { grep "^$uuid" "$HOME/nmcli-profiles" | cut -f13; }
 
 # The prompt's history, wherever nmcli would have written it, what is left
-# in the runtime dir but the lock, and what is left running of a join (its
-# watcher, nmcli's attempt): nothing, all three.
+# in the runtime dir but the lock, what is left running of a join (its
+# watcher, nmcli's attempt), and a certificate's copy whose profile is gone:
+# nothing, all four.
 no_trace() {
   [ ! -e "$XDG_CACHE_HOME/nmcli-history" ]
   [ ! -e "$HOME/.cache/nmcli-history" ]
   [ -z "$(ls -A "$XDG_RUNTIME_DIR" | grep -vx "$lock")" ]
   [ -z "$(strays)" ]
+  no_stray_copies
+}
+
+no_stray_copies() { [ -z "$(stray_copies)" ]; }
+
+# The copies of certificates whose profiles NetworkManager has not.
+stray_copies() {
+  local one
+  for one in "$certs"/*; do
+    [[ -e $one ]] || continue
+    one=${one##*/}
+    grep -q "^${one%.crt}"$'\t' "$HOME/nmcli-profiles" || printf '%s\n' "$one"
+  done
 }
 
 # The processes of this test's joins still running, by the home they were
@@ -390,7 +406,7 @@ installer() { # [identity [outer identity]]
 # The call that makes Nova's own profile for ana@uni.it with the
 # installer's checks, methods and outer identity.
 made_from_installer() {
-  printf '%s\n' "nmcli connection add type wifi con-name eduroam (joining) ssid eduroam connection.uuid U connection.autoconnect no wifi-sec.key-mgmt wpa-eap 802-1x.eap ttls 802-1x.phase2-auth pap 802-1x.identity ana@uni.it 802-1x.anonymous-identity anon@uni.it 802-1x.auth-timeout 8 802-1x.ca-cert $ca 802-1x.altsubject-matches DNS:radius.uni.it"
+  printf '%s\n' "nmcli connection add type wifi con-name eduroam (joining) ssid eduroam connection.uuid U connection.autoconnect no wifi-sec.key-mgmt wpa-eap 802-1x.eap ttls 802-1x.phase2-auth pap 802-1x.identity ana@uni.it 802-1x.anonymous-identity anon@uni.it 802-1x.auth-timeout 8 802-1x.ca-cert $certs/U.crt 802-1x.altsubject-matches DNS:radius.uni.it"
 }
 
 # Whether the installer's profile was only ever read: never edited,
@@ -416,7 +432,8 @@ save" ]
     # Nova's own, named as the network, with autoconnect; its earlier one
     # gone.
     [ "$(left | LC_ALL=C sort)" = "$(printf '%s\teduroam (uni)\nU\teduroam' "$p6")" ]
-    [ "$(kept)" = "$(printf '%s\t' eduroam eduroam wpa-eap ttls pap 8 "$ca" '' '')yes" ]
+    [ "$(kept)" = "$(printf '%s\t' eduroam eduroam wpa-eap ttls pap 8 "$certs/$uuid.crt" '' '')yes" ]
+    cmp "$ca" "$certs/$uuid.crt"
   done
   eventually no_trace
 }
@@ -456,7 +473,7 @@ save" ]
     installer "$1" "$2"
     run joining secret eduroam ana@Uni.IT wlp9s0 check ''
     [ "$status" -eq 0 ]
-    grep -q "^nmcli connection add .* 802-1x.eap ttls .* 802-1x.ca-cert $ca 802-1x.altsubject-matches DNS:radius.uni.it$" "$HOME/stub-calls"
+    grep -q "^nmcli connection add .* 802-1x.eap ttls .* 802-1x.ca-cert $certs/$uuid.crt 802-1x.altsubject-matches DNS:radius.uni.it$" "$HOME/stub-calls"
     # An identity or outer identity the profile has not is no realm "".
     run joining secret eduroam bob wlp9s0 check ''
     [ "$status" -eq 15 ]
@@ -534,6 +551,93 @@ save" ]
   done
 }
 
+@test "a certificate taken from another's profile is copied into a file of Nova's own, the user's alone, by the profile's uuid: the other's file changed or gone changes nothing; the copy goes with its profile, and once a profile forgotten elsewhere is gone" {
+  installer
+  run joining secret eduroam ana@uni.it wlp9s0 check ''
+  [ "$status" -eq 0 ]
+  [ "$(calls | grep 'connection add')" = "$(made_from_installer)" ]
+  cmp "$ca" "$certs/$uuid.crt"
+  [ "$(stat -c %a "$certs/$uuid.crt")" = 600 ]
+  [ "$(stat -c %a "$certs")" = 700 ]
+  # The other's file changed, or gone: Nova's is as it was.
+  printf 'another\n' >"$ca"
+  rm "$ca"
+  [ "$(cat "$certs/$uuid.crt")" = "a certificate" ]
+  # A profile of Nova's forgotten in the panel (NetworkManager's alone):
+  # its copy goes at the next join; one of a profile still there, and a file
+  # not named as a copy of Nova's, stay.
+  sed -i "s/^$uuid\t/1111aaaa-0000-8000-8000-6e6f76610001\t/" "$HOME/nmcli-profiles"
+  mv "$certs/$uuid.crt" "$certs/1111aaaa-0000-8000-8000-6e6f76610001.crt"
+  printf 'x\n' >"$certs/2222aaaa-0000-8000-8000-6e6f76610002.crt"
+  printf 'x\n' >"$certs/notes.crt"
+  run joining secret corp bob@corp.it wlp9s0 check corp.it
+  [ "$status" -eq 0 ]
+  [ "$(ls "$certs")" = "1111aaaa-0000-8000-8000-6e6f76610001.crt
+notes.crt" ]
+  # A join that fails takes its copy with its profile.
+  rm -f "$certs"/*
+  installer
+  echo 4 >"$HOME/nmcli-up-exit"
+  printf '%s\n' "$trying" "$cert_error" >"$HOME/journal"
+  run joining secret eduroam ana@uni.it wlp9s0 check ''
+  [ "$status" -eq 13 ]
+  [ -z "$(ls -A "$certs")" ]
+  eventually no_trace
+}
+
+@test "a certificate, or a folder of them, that someone other than root and the user could change checks too little: writable by others, or in a folder that is, as written or where its links lead; one in /tmp, the user's own, is theirs" {
+  dir=$HOME/cat
+  mkdir -p "$dir" "$HOME/open" "$HOME/sticky"
+  cases=(
+    "666|755|ca"
+    "644|777|ca"
+    "644|775|ca"
+    "644|755|link"
+    "644|755|folder-open"
+    "644|755|folder-member"
+  )
+  for one in "${cases[@]}"; do
+    IFS='|' read -r file folder how <<<"$one"
+    rm -rf "$dir" "$HOME/nmcli-profiles" "$HOME/stub-calls"
+    mkdir -m "$folder" "$dir"
+    printf 'a certificate\n' >"$dir/ca.pem"
+    chmod "$file" "$dir/ca.pem"
+    cert=$dir/ca.pem others=''
+    case $how in
+      link) chmod 777 "$HOME/open"; ln -sfn "$dir/ca.pem" "$HOME/open/ca.pem"; cert=$HOME/open/ca.pem ;;
+      folder-open) chmod 777 "$dir"; cert='' others="802-1x.ca-path=$dir;" ;;
+      folder-member) chmod 666 "$dir/ca.pem"; cert='' others="802-1x.ca-path=$dir;" ;;
+    esac
+    profile "$p6" 802-11-wireless 'eduroam (uni)' eduroam wpa-eap ttls pap 0 "$cert" no '' yes "${others}802-1x.altsubject-matches=DNS:radius.uni.it;802-1x.identity=old@uni.it"
+    run "$join" look eduroam </dev/null
+    [ "$status" -eq 0 ]
+    [ "$output" = unchecked ]
+    run joining secret eduroam ana@uni.it wlp9s0 check ''
+    [ "$status" -eq 15 ]
+    run joining secret eduroam ana@uni.it wlp9s0 check uni.it
+    [ "$status" -eq 0 ]
+    [ "$(calls | grep 'connection add')" = "$(made 802-1x.system-ca-certs yes 802-1x.domain-suffix-match uni.it)" ]
+  done
+  # Kept so, a folder of them is taken by its path, and one in a folder
+  # with the sticky bit (as /tmp is) is the user's own.
+  chmod 755 "$dir" "$HOME/open"
+  chmod 644 "$dir/ca.pem"
+  chmod 1777 "$HOME/sticky"
+  printf 'a certificate\n' >"$HOME/sticky/ca.pem"
+  for given in "|802-1x.ca-path=$dir;|802-1x.ca-path $dir" "$HOME/sticky/ca.pem||802-1x.ca-cert $certs/U.crt" \
+    "$HOME/open/ca.pem||802-1x.ca-cert $certs/U.crt"; do
+    IFS='|' read -r cert others taken <<<"$given"
+    rm -f "$HOME/nmcli-profiles" "$HOME/stub-calls"
+    profile "$p6" 802-11-wireless 'eduroam (uni)' eduroam wpa-eap ttls pap 0 "$cert" no '' yes "${others}802-1x.altsubject-matches=DNS:radius.uni.it;802-1x.identity=old@uni.it"
+    run "$join" look eduroam </dev/null
+    [ "$output" = saved:uni.it ]
+    run joining secret eduroam ana@uni.it wlp9s0 check ''
+    [ "$status" -eq 0 ]
+    calls | grep 'connection add' | grep -q " 802-1x.auth-timeout 8 $taken 802-1x.altsubject-matches DNS:radius.uni.it$"
+  done
+  cmp "$HOME/open/ca.pem" "$certs/$uuid.crt"
+}
+
 @test "a profile of anything else's whose certificate cannot be taken by its path (one only root can read, one NetworkManager keeps as bytes) counts for nothing; a PKCS#11 one is taken as it is" {
   for cert in '<hidden>' "$SCRATCH/gone.pem" "$SCRATCH"; do
     rm -f "$HOME/nmcli-profiles" "$HOME/stub-calls"
@@ -571,7 +675,7 @@ save" ]
   profile "$p6" 802-11-wireless 'eduroam (uni)' eduroam wpa-eap ttls '' 0 "$HOME/ca.pem" no uni.it yes "802-1x.phase2-autheap=mschapv2;802-1x.identity=old@uni.it"
   run joining secret eduroam ana@uni.it wlp9s0 check ''
   [ "$status" -eq 0 ]
-  [ "$(calls | grep 'connection add')" = "nmcli connection add type wifi con-name eduroam (joining) ssid eduroam connection.uuid U connection.autoconnect no wifi-sec.key-mgmt wpa-eap 802-1x.eap ttls 802-1x.phase2-autheap mschapv2 802-1x.identity ana@uni.it 802-1x.auth-timeout 8 802-1x.ca-cert $HOME/ca.pem 802-1x.domain-suffix-match uni.it" ]
+  [ "$(calls | grep 'connection add')" = "nmcli connection add type wifi con-name eduroam (joining) ssid eduroam connection.uuid U connection.autoconnect no wifi-sec.key-mgmt wpa-eap 802-1x.eap ttls 802-1x.phase2-autheap mschapv2 802-1x.identity ana@uni.it 802-1x.auth-timeout 8 802-1x.ca-cert $certs/U.crt 802-1x.domain-suffix-match uni.it" ]
 }
 
 @test "a server the checks taken from another's profile did not confirm is 13, whatever was asked: none weaker offered; Nova's profile goes, the other stays" {
@@ -644,6 +748,8 @@ installer_alone() { [ "$(left | cut -f1)" = "$p6" ]; }
   wait "$pid" || true
   eventually fails running "$attempt"
   eventually installer_alone
+  # The watcher took the copy of its certificate with it.
+  eventually no_stray_copies
   only_read
   [ "$(grep "^$p6" "$HOME/nmcli-profiles")" = "$before" ]
   echo 0 >"$HOME/nmcli-up-sleep"
@@ -672,7 +778,7 @@ installer_alone() { [ "$(left | cut -f1)" = "$p6" ]; }
     [ "$output" = "saved:uni.it" ]
     run checked secret
     [ "$status" -eq 0 ]
-    grep -q "^nmcli connection add .* 802-1x.eap ttls .* 802-1x.ca-cert $ca 802-1x.altsubject-matches DNS:radius.uni.it$" "$HOME/stub-calls"
+    grep -q "^nmcli connection add .* 802-1x.eap ttls .* 802-1x.ca-cert $certs/$uuid.crt 802-1x.altsubject-matches DNS:radius.uni.it$" "$HOME/stub-calls"
     fails grep -q "connection delete uuid $theirs" "$HOME/stub-calls"
   done
 }

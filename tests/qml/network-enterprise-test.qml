@@ -1160,7 +1160,7 @@ ShellRoot {
 
   function installedUnconfirmed() {
     const wifi = [test.installer, test.other]
-    const taken = "nmcli connection add type wifi con-name eduroam (joining) ssid eduroam connection.uuid U connection.autoconnect no wifi-sec.key-mgmt wpa-eap 802-1x.eap ttls 802-1x.phase2-auth pap 802-1x.identity ana@uni.it 802-1x.anonymous-identity anon@uni.it 802-1x.auth-timeout 8 802-1x.ca-cert " + test.home + "/ca.pem 802-1x.altsubject-matches DNS:radius.uni.it"
+    const taken = "nmcli connection add type wifi con-name eduroam (joining) ssid eduroam connection.uuid U connection.autoconnect no wifi-sec.key-mgmt wpa-eap 802-1x.eap ttls 802-1x.phase2-auth pap 802-1x.identity ana@uni.it 802-1x.anonymous-identity anon@uni.it 802-1x.auth-timeout 8 802-1x.ca-cert " + test.home + "/.local/share/nova/wifi-certificates/U.crt 802-1x.altsubject-matches DNS:radius.uni.it"
     same(noted(), [test.listed, sieve(wifi), ...reads(test.installer), ...reads(test.other), taken, "nmcli connection edit uuid U",
       test.cursorRead, test.up, test.linesRead, "nmcli connection delete uuid U", test.listed, sieve(wifi), ...reads(test.installer), ...reads(test.other)],
       "a profile of Nova's own made with the installer's checks, methods and outer identity, joined, and taken away; the installer's read alone")
