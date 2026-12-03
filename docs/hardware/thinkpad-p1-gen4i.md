@@ -215,7 +215,8 @@ to find, so the governor's first installer concluded the machine had no discrete
 and refused, on every second run. Firmware always enumerates the card at boot,
 so `nova-power` records its address then, in
 `/run/nova-power.nvidia-pci`, and reads it back for the rest of the boot.
-`NVIDIA_PCI` in `/etc/nova/power.conf` still wins when it is set.
+`NVIDIA_PCI` in `/etc/nova/power.conf` still wins when it is set, and is
+recorded the same way, as nova-powerd goes by the file (fact 56).
 
 **16. The OC mailbox is locked as shipped, and the firmware can open it.**
 With the BIOS's defaults, writing −5 mV to the CPU-core plane through MSR
@@ -604,9 +605,11 @@ can hold a low level on a hot package; with no package temperature the fans go
 back to the EC; systemd's `ExecStopPost` runs `nova power daemon-stopped` for
 the kill -9 case; and the EC's own watchdog, refreshed every ~10 s, takes the
 fans back about thirty seconds after this process stops existing, needing
-nobody. The level is re-asserted on every watchdog refresh rather than only on
-change, because the EC silently takes the fans back across a resume and a cache
-would never notice.
+nobody. The level was re-asserted on every watchdog refresh, because the EC
+takes the fans back across a resume; since 2026-12-03 it is written on a change,
+after a resume and after a refresh that reached the EC too late, which is when
+the EC can have them, and once a minute besides, should the firmware take them
+some other way (fact 56).
 
 **36. The first firmware capture recorded the cap.** `nova-powerd` reads
 PL1 at startup to know what to restore on AC. Run for the first time on battery
@@ -1164,6 +1167,46 @@ otherwise, and one with no name that answers `ENXIO` at the start (`temp8`)
 is not read at all; `temp2` has a name and stays. The package's own
 temperature, which costs the EC nothing, is still read every second. Idle
 and cool, that is about one a second from the governor where it was seven.
+
+On 2026-12-03 the GPE counted 19 a second over 7 h, and its kernel thread had
+160 s of CPU. Plugged in the package sits at 50 °C or more, 5 °C from where
+the plugged-in curve starts, so "warm" was most of the day: seven sensors
+every 3 s, 4.7 a second, and a fan level written every 11 s for nothing.
+Measured that day, at 50 reads each: `acpitz` 6, the DPTF zones `SEN1`-`SEN6`
+2 each and `TCPU` 6, `/proc/acpi/ibm/fan` 11, `BAT0/power_now` under 1 (the
+driver caches it), `x86_pkg_temp` none. A system monitor left open reads most
+of those every update; btop had been, since the boot.
+
+A first answer (read every 3 s only while the sensors lead, in the curve's
+range and within 8 °C of the package or over it, else every 10 or 30 s) was
+to save nine reads in ten, and saved one in seven: the EC's own CPU sensor,
+`temp1`, follows the package a few seconds behind, 53-95 °C over the trace
+below with a median of the package's own figure and over it 41% of the time,
+so it led 87% of the time. Now it is not read at all, as the package's own
+sensor says the same for nothing. The GPU's, `temp2`, is read only while the
+card is awake, which its runtime state in sysfs says without waking it (the
+card `nova-power` recorded, fact 15, as it does at every boot, and not the
+first display controller the screen did not start on: on battery the card is
+off the bus, and an eGPU's or a dock's would be taken for it. With no record
+that first one is the card, looked for again once it is gone; with no card
+known, `temp2` is read with the board's); and
+while it is awake every sensor is read every 3 s, as a job on the card heats
+its sensor faster than the board's ever move. Otherwise the five board
+sensors are read every 10 s while they lead or move 2 °C between reads, and
+every 30 s while steady under the package. The board sensors follow the
+package's heat averaged over some 40 s, 5 °C under (to within about 3 °C),
+and move at most 14 °C in 30 s.
+
+Measured on 2026-12-04: a read-only trace, 39 minutes plugged in with other
+agents' builds running and the card off the bus (the package and the card's
+state every second, the EC every 3 s, the daemon's busy figure), replayed
+through each rule. Every 3 s while warm, as before: 1,200 reads an hour, 4.7
+interrupts a second. The first answer: 1,026 and 4.0. Now: 313 and 0.9; 326
+an hour in the quiet stretches between builds (under 15% busy, the board
+still warm and over the package), 261 through builds. No true rest came in
+the trace; with the board cool and steady it is one read in 30 s, 120 an hour.
+A fan level is written when it changes, after a resume or a watchdog refresh
+that reached the EC too late, and once a minute besides.
 
 **57. Where a cold boot's seconds go, and the image that grows with the card
 on.** The firmware's own record (`/sys/firmware/acpi/fpdt/boot/`, readable

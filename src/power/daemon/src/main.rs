@@ -45,7 +45,7 @@ use config::Config;
 use fans::{level_name, FanCurve, Fans, AC_CURVE, BATTERY_CURVE, FULL};
 use firmware::{Firmware, MmioPl1};
 use governor::{Governor, Mode};
-use inputs::{ec_interval, CpuSampler, EcSensors, PackageMeter, PackageTemp};
+use inputs::{CpuSampler, EcSensors, PackageMeter, PackageTemp};
 use modes::{boosting, IGpu, Mains, Saving};
 use paths::{CONFIG, OWNS_CPU, PSTATE_MAX, PSTATE_NO_TURBO, RAPL, STATE};
 use sysfs::{say, Writer};
@@ -275,8 +275,7 @@ fn main() {
             "ec".to_string()
         } else if let Some(t) = temp {
             let shape = if ac { AC_CURVE } else { BATTERY_CURVE };
-            let every = ec_interval(shape, curve.level, t, ec.reading);
-            let hottest = ec.hottest(now, every).map_or(t, |e| e.max(t));
+            let hottest = ec.hottest(now, shape, t).map_or(t, |e| e.max(t));
             let level = curve.step(shape, hottest, cfg.temp_critical, now);
             fans.set(&mut w, &level_name(level), cfg.fan_watchdog_secs);
             if level >= FULL {

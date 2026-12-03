@@ -1,20 +1,30 @@
 // ---------------------------------------------------------------- fans
 
 use std::io::Write;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use crate::paths::FAN;
 use crate::sysfs::{debug, read_trim, say, Writer};
+
+// How long an unchanged fan level stands before it is written again.
+const LEVEL_AGAIN: Duration = Duration::from_secs(60);
 
 // The EC owns the fans unless told otherwise, and it takes them back on its own
 // if this process stops refreshing the watchdog. That ordering is the whole
 // safety argument: the failure mode of a dead governor is a machine on the
 // EC's own curve, not one that cooks.
 pub(crate) struct Fans {
+    // thinkpad_acpi's fan file (FAN; a scratch file in the tests).
+    path: PathBuf,
     pub(crate) available: bool,
     pub(crate) level: String,
     pub(crate) last_watchdog: Instant,
+    // When the level was last written.
+    level_at: Option<Instant>,
+    // How many level writes reached the EC, for the tests.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub(crate) level_writes: u32,
 }
 
 impl Fans {
@@ -26,9 +36,12 @@ impl Fans {
             && read_trim("/sys/module/thinkpad_acpi/parameters/fan_control").as_deref()
                 == Some("Y");
         Fans {
+            path: PathBuf::from(FAN),
             available,
             level: String::new(),
             last_watchdog: Instant::now() - Duration::from_secs(3600),
+            level_at: None,
+            level_writes: 0,
         }
     }
 
@@ -36,24 +49,51 @@ impl Fans {
         if !self.available {
             return;
         }
+        self.set_at(w, level, watchdog_secs, Instant::now);
+    }
+
+    // The watchdog is thinkpad_acpi's own timer, and refreshing it asks the EC
+    // nothing; a level write is an EC transaction, and an interrupt or two
+    // (fact 56). So the level is written when it changes; where the EC may
+    // have taken the fans back, after a resume (main.rs clears the level) or
+    // a refresh that came later than the watchdog's time; and once a minute
+    // all the same, so that fans the firmware took back some other way are
+    // Nova's again within the minute. Re-asserting it on every refresh, as
+    // before, cost a write every eleven seconds for a level that had not
+    // moved. <clock> is Instant::now but in the tests: the refresh is late
+    // by when it reached the EC, so that is when it is measured.
+    fn set_at(
+        &mut self,
+        w: &mut Writer,
+        level: &str,
+        watchdog_secs: u64,
+        clock: impl Fn() -> Instant,
+    ) {
         // Refresh first, then set. If the level write fails, the watchdog we
         // just armed is what ends up mattering.
-        let mut refreshed = false;
-        if self.last_watchdog.elapsed() >= Duration::from_secs(watchdog_secs / 3 + 1)
-            && w.write(FAN, &format!("watchdog {watchdog_secs}\n"))
+        let now = clock();
+        if now.saturating_duration_since(self.last_watchdog)
+            >= Duration::from_secs(watchdog_secs / 3 + 1)
+            && w.write(&self.path, &format!("watchdog {watchdog_secs}\n"))
         {
-            self.last_watchdog = Instant::now();
-            refreshed = true;
+            if clock().saturating_duration_since(self.last_watchdog)
+                >= Duration::from_secs(watchdog_secs)
+            {
+                self.level.clear();
+            }
+            self.last_watchdog = now;
         }
-        // Re-asserted on every refresh rather than only on change, because the
-        // EC silently takes the fans back and our cache would never know: a
-        // resume resets it, and so does the watchdog firing. A proc write every
-        // ten seconds is cheaper than being wrong about it for an hour.
-        if (self.level != level || refreshed) && w.write(FAN, &format!("level {level}\n")) {
-            if self.level != level {
+        let changed = self.level != level;
+        let due = self
+            .level_at
+            .is_none_or(|t| now.saturating_duration_since(t) >= LEVEL_AGAIN);
+        if (changed || due) && w.write(&self.path, &format!("level {level}\n")) {
+            self.level_writes += 1;
+            if changed {
                 debug!("fan level {level}");
             }
             self.level = level.to_string();
+            self.level_at = Some(now);
         }
     }
 
@@ -62,7 +102,7 @@ impl Fans {
         if !self.available || self.level == "auto" {
             return;
         }
-        if w.write(FAN, "level auto\n") {
+        if w.write(&self.path, "level auto\n") {
             say!("fan level auto (released to the EC)");
             self.level = "auto".to_string();
         }
@@ -228,6 +268,7 @@ impl FanCurve {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs;
 
     // A curve stepped once a second at each temperature in turn.
     fn heat(curve: &mut FanCurve, shape: &[(f64, u8)], temps: &[f64], from: Instant) -> Vec<u8> {
@@ -314,6 +355,66 @@ mod tests {
         assert!(top < 20, "{levels:?}");
         let changes = levels[top..].windows(2).filter(|w| w[0] != w[1]).count();
         assert_eq!(changes, 0, "{levels:?}");
+    }
+
+    fn scratch_fans(name: &str, now: Instant) -> (Fans, std::path::PathBuf) {
+        let dir = crate::tests::scratch(name);
+        let file = dir.join("fan");
+        fs::write(&file, "").unwrap();
+        let fans = Fans {
+            path: file,
+            available: true,
+            level: String::new(),
+            last_watchdog: now - Duration::from_secs(3600),
+            level_at: None,
+            level_writes: 0,
+        };
+        (fans, dir)
+    }
+
+    // A level is written to the EC when it changes, and an unchanged one once
+    // a minute, not on every watchdog refresh; and once a refresh comes later
+    // than the watchdog's time, the EC may have the fans, and the level is
+    // written again.
+    #[test]
+    fn an_unchanged_level_is_written_once_a_minute() {
+        let now = Instant::now();
+        let (mut fans, dir) = scratch_fans("fans", now);
+        let mut w = Writer::new();
+        for i in 0..120 {
+            fans.set_at(&mut w, "4", 30, || now + Duration::from_secs(i));
+        }
+        // At 0 and at 60: the minute's write, should the firmware have them.
+        assert_eq!(fans.level_writes, 2);
+        fans.set_at(&mut w, "5", 30, || now + Duration::from_secs(120));
+        assert_eq!(fans.level_writes, 3);
+        // A daemon stalled past the watchdog: the level again.
+        fans.set_at(&mut w, "5", 30, || now + Duration::from_secs(200));
+        assert_eq!(fans.level_writes, 4);
+        let written = fs::read_to_string(dir.join("fan")).unwrap();
+        assert!(written.starts_with("level 5\n"), "{written:?}");
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    // A refresh asked for just inside the watchdog's time, that reaches the
+    // EC just after it: the fans were the EC's in between, and the level is
+    // written again.
+    #[test]
+    fn a_refresh_that_lands_late_writes_the_level_again() {
+        let now = Instant::now();
+        let (mut fans, dir) = scratch_fans("fans-late", now);
+        let mut w = Writer::new();
+        fans.set_at(&mut w, "4", 30, || now);
+        assert_eq!(fans.level_writes, 1);
+        let calls = std::cell::Cell::new(0u64);
+        // Asked at 29.5 s, and in at 30.5.
+        let clock = || {
+            calls.set(calls.get() + 1);
+            now + Duration::from_millis(if calls.get() == 1 { 29_500 } else { 30_500 })
+        };
+        fans.set_at(&mut w, "4", 30, clock);
+        assert_eq!(fans.level_writes, 2);
+        let _ = fs::remove_dir_all(dir);
     }
 
     #[test]

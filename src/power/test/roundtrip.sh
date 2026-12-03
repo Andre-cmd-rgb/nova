@@ -767,6 +767,26 @@ chk "  through a run on AC"                "$(QUIET=1 gpu_apply)" ""
 gpu_hand_off >/dev/null
 chk "  and an off by hand ends it"         "$([[ -e $GPU_MANUAL || -e $GPU_MANUAL_OFF ]] && echo left)" ""
 
+# The card's address is kept for nova-powerd in every case, the config's as
+# well as one found, written only when it changes; with the card off the bus
+# it is read back.
+as_root() { return 0; }
+NVIDIA_PCI_CACHE=$T/nvidia-pci
+NVIDIA_PCI=0000:01:00.0; nvidia_address
+chk "the config's card address is kept for the daemon" "$(cat "$NVIDIA_PCI_CACHE")" "0000:01:00.0"
+touch -d @1000 "$NVIDIA_PCI_CACHE"; nvidia_address
+chk "  and not written again unchanged"   "$(stat -c %Y "$NVIDIA_PCI_CACHE")" "1000"
+detect_nvidia() { echo 0000:02:00.0; }
+NVIDIA_PCI=''; nvidia_address
+chk "  and one found"                     "$NVIDIA_PCI $(cat "$NVIDIA_PCI_CACHE")" "0000:02:00.0 0000:02:00.0"
+detect_nvidia() { return 1; }
+NVIDIA_PCI=''; nvidia_address
+chk "  off the bus, the one kept"         "$NVIDIA_PCI" "0000:02:00.0"
+chk "  with nothing beside it"            "$(find "$T" -maxdepth 1 -name 'nvidia-pci*' -printf '%f\n')" "nvidia-pci"
+as_root() { return 1; }
+NVIDIA_PCI=0000:03:00.0; nvidia_address
+chk "  and never written but by root"     "$(cat "$NVIDIA_PCI_CACHE")" "0000:02:00.0"
+
 # Every stub of systemctl handed back the daemon's: none of the calls above
 # reached the computer's own power-profiles-daemon.
 chk "power-profiles-daemon stayed a stub to the end" "$(declare -f systemctl | grep -c PPD_UP)" "1"

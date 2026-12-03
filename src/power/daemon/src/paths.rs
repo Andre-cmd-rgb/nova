@@ -30,3 +30,6 @@ pub(crate) const BOOST: &str = "/run/nova-power.boost";
 // honest source for "restore everything" on AC.
 pub(crate) const BASH_RAPL_STATE: &str = "/run/nova-power.rapl";
 pub(crate) const BASH_PCT_STATE: &str = "/run/nova-power.cpupct";
+// The discrete card's PCI address, as nova-power found it at boot, kept for
+// the rest of the boot: on battery the card is off the bus.
+pub(crate) const NVIDIA_PCI: &str = "/run/nova-power.nvidia-pci";

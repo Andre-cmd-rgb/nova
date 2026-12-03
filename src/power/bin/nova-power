@@ -161,15 +161,24 @@ detect_nvidia() {
 # Once the card is off the bus there is nothing left in sysfs to find, so the
 # address found at boot (when firmware has always enumerated it) is kept in
 # /run for the rest of the boot. /run is a tmpfs, so a stale address can never
-# outlive the hardware it describes. NVIDIA_PCI in the config still wins.
+# outlive the hardware it describes. NVIDIA_PCI in the config still wins, and
+# is kept there too: nova-powerd reads the file to tell the card's sleep from
+# another display controller's (an eGPU's, a dock's) while it is off the bus.
 NVIDIA_PCI_CACHE=${NVIDIA_PCI_CACHE:-/run/nova-power.nvidia-pci}
-if [[ -z $NVIDIA_PCI ]]; then
-  if NVIDIA_PCI=$(detect_nvidia); then
-    ((EUID == 0)) && printf '%s\n' "$NVIDIA_PCI" >"$NVIDIA_PCI_CACHE" 2>/dev/null
-  else
+as_root() { ((EUID == 0)); }
+nvidia_address() { # -> NVIDIA_PCI, kept in NVIDIA_PCI_CACHE as root
+  if [[ -z $NVIDIA_PCI ]] && ! NVIDIA_PCI=$(detect_nvidia); then
     NVIDIA_PCI=$(cat "$NVIDIA_PCI_CACHE" 2>/dev/null) || NVIDIA_PCI=""
+    return 0
   fi
-fi
+  as_root || return 0
+  [[ $(cat "$NVIDIA_PCI_CACHE" 2>/dev/null) == "$NVIDIA_PCI" ]] && return 0
+  # Whole, by a rename: nova-powerd may read it at any moment.
+  printf '%s\n' "$NVIDIA_PCI" >"$NVIDIA_PCI_CACHE.tmp" 2>/dev/null &&
+    mv -f "$NVIDIA_PCI_CACHE.tmp" "$NVIDIA_PCI_CACHE" 2>/dev/null
+  return 0
+}
+nvidia_address
 
 # A charger shows on the mains adapter's supply (type Mains: on the P1 Gen 4i
 # any charger, its own slim-tip one and USB-C alike) and, on USB-C, on the

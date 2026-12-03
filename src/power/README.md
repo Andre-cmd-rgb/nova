@@ -297,10 +297,11 @@ Two curves, a level (0 to 7, then full speed) from the temperature it starts at:
 - **Plugged in** there is no battery to spare, and any load that lasts reaches full speed.
 - **On battery** a warm chassis is cheaper than a spinning fan, which is most of a watt, and the tiers keep the package cooler anyway.
 
-**The temperature** is the hottest of the package and the EC's own sensors: the board, and the discrete GPU while it is awake. The EC reads the card without waking it, and has nothing for it while it sleeps, when it makes no heat.
+**The temperature** is the hottest of the package and the EC's own sensors: the board, and the discrete GPU while it is awake. The EC reads the card without waking it, and has nothing for it while it sleeps, when it makes no heat. The EC's own CPU sensor is not read: it follows the package a few seconds behind, and the package's own sensor says the same for nothing.
 
 - The curve reads an average: of the last five seconds or so while the heat rises, the time the heatsink takes to follow, so the fans rise as heat builds and not at each one-second spike; of the last ten while it falls.
 - They rise at once and come down slowly, a level at a time, once the average is 3 °C below where the level starts: full speed after 30 s, levels 5 and 7 after 50 s each, the quiet levels after 12 s, counted while the heat falls or holds (up to a degree over the average: a steady 60 °C after a cooler minute stays just over an average closing in on it, and counted only under it, the fans stayed at 7 for good). With 12 s for every level a build's pauses set them hunting: 383 changes in a boot, a typical run 5, 7, 5, 4, 5, full in four minutes.
+- Each EC sensor read is two of the EC's interrupts, so they are read as often as the answer can matter. While the discrete GPU is awake (its runtime state in sysfs says so without waking it; the card is the one `nova-power` recorded in `/run/nova-power.nvidia-pci`, which it does at every boot on the P1, so an eGPU or a dock's display controller is not taken for it; with no record, the display controller the screen did not start on is, and looked for again once it is gone) every 3 s: a job on it heats its sensor faster than the board's ever move. Otherwise every 10 s while the board's lead (in the curve's range and within 8 °C of the package, or over it, as after a build) or move (2 °C since the read before), and every 30 s while steady under the package. Measured over 39 minutes of builds plugged in, 313 reads an hour of five sensors, 0.9 interrupts a second, where every 3 s of seven was 1,200 and 4.7 (fact 56). The package's own sensor costs the EC nothing and is read every second.
 
 Four things stand between that and a hot machine, in order:
 
@@ -309,7 +310,7 @@ Four things stand between that and a hot machine, in order:
 3. systemd's `ExecStopPost` runs `nova power daemon-stopped`, for the case where the daemon is killed outright and its own restore never runs.
 4. The EC's own watchdog, refreshed every ten seconds or so, takes the fans back about thirty seconds after this process stops existing, needing nobody.
 
-The level is re-asserted on every watchdog refresh rather than only on change, because the EC silently takes the fans back across a resume and a cache would never notice.
+The level is written when it changes; again where the EC may have taken the fans back, after a resume and when a watchdog refresh reached the EC later than the watchdog's thirty seconds; and once a minute all the same, so that fans the firmware took back some other way are Nova's again within the minute. The watchdog is `thinkpad_acpi`'s own timer and asks the EC nothing; a level write is an EC transaction, which every refresh, every 11 s, used to spend on a level that had not moved. A level change is logged at debug priority, the lowest: the journal keeps it as it keeps every line, and `journalctl -u nova-powerd` shows it, but `journalctl -u nova-powerd -p info` leaves the fan steps out, as they were most of the daemon's journal.
 
 ### Finding the rest of the watts
 
