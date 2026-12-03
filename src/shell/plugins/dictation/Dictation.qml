@@ -47,6 +47,9 @@ Item {
   property string hint: ""
   property int progress: 0
   property bool verifying: false
+  // The last download ended without the model (stopped, or the network),
+  // for Settings, which asks downloadState() and says so.
+  property bool downloadFailed: false
   // This dictation's connection: the lines waiting for it to open, whether
   // it opened, and whether nova-dictationd has answered (words or why not).
   property var queued: []
@@ -259,8 +262,31 @@ Item {
     messageTimer.stop()
     progress = 0
     verifying = false
+    downloadFailed = false
     phase = "downloading"
     setupProc.running = true
+  }
+
+  // Settings' Download. The download is this plugin's, not the Settings
+  // page's: the shell keeps it loaded, so the download goes on, with the
+  // pill's progress bar, after Settings is closed. Not while dictating.
+  function download() {
+    if (phase === "listening" || phase === "transcribing") return "busy"
+    setup()
+    return downloadState()
+  }
+
+  // Settings' Stop. The part is kept, as for Esc.
+  function stopDownload() {
+    if (!setupProc.running) return
+    phase = "idle"
+    setupProc.running = false
+  }
+
+  // "downloading <percent>", "checking", "failed" or "idle", for Settings.
+  function downloadState() {
+    if (setupProc.running) return verifying ? "checking" : "downloading " + progress
+    return downloadFailed ? "failed" : "idle"
   }
 
   function say(icon, text, hintText) {
@@ -326,6 +352,7 @@ Item {
       }
     }
     onExited: function (exitCode) {
+      root.downloadFailed = exitCode !== 0
       if (root.phase !== "downloading") return
       root.check()
       if (exitCode === 0) root.say("󰄬", "Dictation is ready", "hold Super+D and speak")
@@ -388,6 +415,9 @@ Item {
     function cancel(): string { root.cancel(); return "ok" }
     function refresh(): string { root.check(); return "ok" }
     function state(): string { return root.phase }
+    function download(): string { return root.download() }
+    function stopDownload(): string { root.stopDownload(); return "ok" }
+    function downloadState(): string { return root.downloadState() }
   }
 
   PanelWindow {

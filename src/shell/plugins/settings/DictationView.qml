@@ -8,7 +8,10 @@ import qs.Ui
 // offers it too), whether nova-dictationd has it in memory now, the last
 // dictation's words, and the user's own spellings (vocab.toml). It asks
 // `nova dictation` and systemd, never nova-dictationd's socket: a look at
-// this page does not start it.
+// this page does not start it. The download is the dictation plugin's
+// (Dictation.qml), asked for through `nova-shell dictation`: it goes on, with
+// the pill's progress bar, once Settings is closed, and this page shows it
+// again when opened.
 Column {
   id: root
   spacing: Style.space(22)
@@ -30,7 +33,42 @@ Column {
 
   readonly property bool engine: readiness !== "" && readiness.indexOf("no-engine") !== 0
   readonly property bool ready: readiness === "ready"
-  readonly property bool downloading: setup.running
+  // The plugin's downloadState(): "downloading <percent>", "checking",
+  // "failed" or "idle". Shown at once as asked, before the plugin answers.
+  property string download: "idle"
+  readonly property bool downloading: download.indexOf("downloading") === 0 || download === "checking"
+
+  function readDownload(text) {
+    var was = downloading
+    var state = String(text || "").trim()
+    // Anything else ("busy", "ok", or nothing from a shell not running) is
+    // left to the next look.
+    if (!/^(downloading \d{1,3}|checking|failed|idle)$/.test(state)) return
+    download = state
+    var m = /^downloading (\d{1,3})$/.exec(state)
+    if (m) progress = Math.min(100, parseInt(m[1], 10))
+    verifying = state === "checking"
+    if (state === "failed") failure = "The download stopped; Download carries on from where it was."
+    else if (downloading) failure = ""
+    // Finished, or stopped: the model is there or it is not.
+    if (was && !downloading) refresh()
+  }
+
+  // A look begun before a press answers for before it, and is not read.
+  property int asked: 0
+  property int lookAsked: 0
+
+  function lookDownload() {
+    if (stateProc.running || actionProc.running) return
+    lookAsked = asked
+    stateProc.running = true
+  }
+
+  function askDownload(method) {
+    asked++
+    actionProc.command = ["nova-shell", "dictation", method]
+    actionProc.running = true
+  }
 
   function refresh() {
     if (!checkProc.running) checkProc.running = true
@@ -51,7 +89,18 @@ Column {
     memory = running && bytes ? Number(bytes[1]) : 0
   }
 
-  Component.onCompleted: refresh()
+  Component.onCompleted: {
+    refresh()
+    lookDownload()
+  }
+
+  // The download's progress, while the page is open.
+  Timer {
+    interval: 500
+    repeat: true
+    running: root.visible && root.engine && !root.ready
+    onTriggered: root.lookDownload()
+  }
 
   Timer {
     interval: 3000
@@ -90,20 +139,19 @@ Column {
     }
   }
 
-  // "progress <percent>" lines, then "checking" against the model's SHA-256.
   Process {
-    id: setup
-    command: ["nova-dictation", "setup", "--progress"]
-    stdout: SplitParser {
-      onRead: function (line) {
-        var m = /^progress (\d{1,3})$/.exec(String(line).trim())
-        if (m) root.progress = Math.min(100, parseInt(m[1], 10))
-        else if (String(line).trim() === "checking") root.verifying = true
-      }
+    id: stateProc
+    command: ["nova-shell", "dictation", "downloadState"]
+    stdout: StdioCollector {
+      onStreamFinished: if (root.lookAsked === root.asked) root.readDownload(text)
     }
-    onExited: function (code) {
-      root.failure = code === 0 ? "" : "The download stopped; Download carries on from where it was."
-      root.refresh()
+  }
+
+  // `nova-shell dictation download` or `stopDownload`.
+  Process {
+    id: actionProc
+    stdout: StdioCollector {
+      onStreamFinished: root.readDownload(text)
     }
   }
 
@@ -136,13 +184,15 @@ Column {
           bordered: true
           onClicked: {
             if (root.downloading) {
-              setup.running = false
+              root.download = "idle"
+              root.askDownload("stopDownload")
               return
             }
             root.progress = 0
             root.verifying = false
             root.failure = ""
-            setup.running = true
+            root.download = "downloading 0"
+            root.askDownload("download")
           }
         }
 
@@ -160,6 +210,20 @@ Column {
             removal.running = true
           }
         }
+      }
+    }
+
+    Rectangle {
+      visible: root.downloading
+      width: parent.width
+      height: Style.space(4)
+      color: Commons.Color.muted
+
+      Rectangle {
+        width: parent.width * (root.verifying ? 100 : root.progress) / 100
+        height: parent.height
+        color: Commons.Color.accent
+        Behavior on width { NumberAnimation { duration: 400; easing.type: Easing.OutCubic } }
       }
     }
 
