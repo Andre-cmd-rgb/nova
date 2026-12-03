@@ -4,6 +4,7 @@ import Quickshell.Io
 import Quickshell.Services.SystemTray
 
 import qs.Commons
+import qs.Ui
 
 import "plugins/bar"
 import "services"
@@ -137,6 +138,11 @@ ShellRoot {
     config: nova.barConfig
     shell: nova
   }
+
+  // Two windows a screen that never draw, so that the shell's animations
+  // and timers keep their time with the still desktop the only window shown
+  // (Ui/AnimationClock).
+  AnimationClock { }
 
   Component.onCompleted: {
     var paths = {

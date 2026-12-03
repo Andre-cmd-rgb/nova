@@ -24,6 +24,13 @@ import QtQuick
 // with nothing swapped while only that frame is awaited, the window is drawn
 // again, as after a change.
 //
+// With only one window of the shell shown to the compositor, Qt would
+// advance every animation of the shell in that window's frames alone
+// (QSGThreadedRenderLoop::startOrStopAnimationTimer), and its timers with
+// them while an animation runs; a still window draws none, and all of them
+// would stop. Ui/AnimationClock keeps two windows shown that never draw, so
+// that Qt always counts more than one and runs a clock of its own.
+//
 // The window shows while <shown>: its visible binds to <mapped>, which goes
 // false a turn after <shown>, once updates are on again. Hidden with its
 // updates off, a window keeps its render thread's swapchain for the surface

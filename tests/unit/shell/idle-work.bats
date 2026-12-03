@@ -38,6 +38,7 @@ kept=(
 # services, the bar and its widgets), a file each, and why. A window plugin
 # kept loaded is in the list above instead.
 windows=(
+  Ui/AnimationClock.qml                # two pixels a screen, never drawn, for the animations' clock under a still desktop
   plugins/background/Background.qml    # the background, on screen all the time
   plugins/bar/ScreenBar.qml            # the bar, on screen all the time
   plugins/bar/widgets/Tray.qml         # a bar panel (the tray's menus)

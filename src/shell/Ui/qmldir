@@ -1,6 +1,7 @@
 module qs.Ui
 
 # Nova imports these without a version, so they are listed without one.
+AnimationClock AnimationClock.qml
 BarButton BarButton.qml
 BarIcon BarIcon.qml
 BarIndicator BarIndicator.qml
