@@ -1,5 +1,6 @@
 import QtQuick
 import Quickshell
+import Quickshell.Hyprland
 import qs.Ui
 import qs.Commons
 import qs.Commons as Commons
@@ -24,6 +25,17 @@ BarWidget {
   readonly property bool shown: title !== "" || artist !== ""
   // The bar shows a tooltip only while its widget says the pointer is on it.
   readonly property bool pointedAt: visible && pointer.containsMouse
+  // This copy's bar is out of sight: its screen shows a window fullscreen,
+  // under which Hyprland fades the bar's layer away (a test sets it).
+  // Hyprland counts a window at full width (maximized) as fullscreen on its
+  // workspace too, with the bar shown over it; the window's own state, as
+  // Hyprland gives it to the toplevel manager, tells the two apart.
+  readonly property var monitor: QsWindow.window && QsWindow.window.screen ? Hyprland.monitorFor(QsWindow.window.screen) : null
+  readonly property var workspace: monitor ? monitor.activeWorkspace : null
+  property bool covered: !!workspace && workspace.hasFullscreen
+    && workspace.toplevels.values.some(window => !!window.wayland && window.wayland.fullscreen)
+  // The title runs past.
+  readonly property bool scrolling: scroll.running
 
   property bool cardOpen: false
   // The text on the card, whose face is the popups' background.
@@ -67,9 +79,10 @@ BarWidget {
     }
 
     // 180 px of title and artist. Longer, they run past,
-    // in from the right, while they play on a bar that shows with the card
-    // closed: a frame each refresh, so only then. Stopped, they are back at
-    // the start.
+    // in from the right, while they play on a bar that shows, not tucked
+    // away nor under a fullscreen window, with the card closed: a frame each
+    // refresh, and under a fullscreen window a wakeup each, so only then.
+    // Stopped, they are back at the start.
     Item {
       id: ticker
       anchors.verticalCenter: parent.verticalCenter
@@ -86,8 +99,9 @@ BarWidget {
         font.pixelSize: Style.font.body
 
         NumberAnimation on x {
+          id: scroll
           running: tape.implicitWidth > ticker.width && !widget.cardOpen
-            && !widget.bar.tucked && widget.playing
+            && !widget.bar.tucked && !widget.covered && widget.playing
           onRunningChanged: if (!running) tape.x = 0
           loops: Animation.Infinite
           duration: Math.max(6000, tape.implicitWidth * 25)
