@@ -14,7 +14,8 @@
 # someone's desktop session.
 #
 # It runs the shell twice. As a password login: the bar comes up, every plugin
-# is listed, and the summoned windows open. Then as an autologin, with
+# is listed, and the summoned windows open, the OSD's cards and the
+# dictation's pill among them (--shots keeps a picture of each). Then as an autologin, with
 # /etc/pam.d/nova-lock-password in place: the shell has to lock at startup and
 # the compositor has to confirm the lock secure, with the tray's watcher and
 # the notifications up by then, and the rest of the shell made behind the lock
@@ -231,6 +232,26 @@ settings-dictation nova.settings {"page":"dictation"}
 clipboard nova.clipboard {}
 emojis nova.emojis {}
 SUMMON
+
+  # The pop-ups at the bottom of the screen, one at a time: the OSD's levels
+  # and a notice, then the dictation's pill, which says here why dictation
+  # cannot start (this tree has no speech engine or model).
+  while read -r name payload; do
+    answer=$(ipc shell summon nova.osd "$payload" || true)
+    sleep 1
+    shot "$name"
+    if [[ $answer == ok ]]; then echo "ok   summon $name"; else echo "FAIL summon $name: $answer"; fi
+  done <<'OSD'
+osd-volume {"icon":"volume","value":40,"duration":0}
+osd-brightness {"icon":"brightness","value":70,"duration":0}
+osd-keyboard {"icon":"keyboard","value":100,"duration":0}
+osd-microphone {"icon":"microphone-muted","message":"Microphone muted","duration":0}
+OSD
+  ipc shell hide nova.osd >/dev/null || true
+  ipc dictation press >/dev/null || true
+  sleep 1.5
+  shot dictation
+  ipc dictation cancel >/dev/null || true
 
   # The lock as it looks, made only while it is shown (Settings' Preview).
   answer=$(ipc lock preview || true)
