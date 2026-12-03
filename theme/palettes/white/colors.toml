@@ -1,5 +1,5 @@
 # Nova's own: white paper and black ink, with greys in place of colours, so
-# nothing on screen but the photo behind it has a hue. Nova's default.
+# nothing on screen but the photo behind it has a hue.
 mode = "light"
 
 background = "#ffffff"
@@ -29,3 +29,6 @@ bright_yellow = "#5c5c5c"
 bright_blue = "#262626"
 bright_magenta = "#333333"
 bright_cyan = "#525252"
+
+# Nova's wallpaper: the colors of its glass capsules, left to right.
+wallpaper = "foreground accent"

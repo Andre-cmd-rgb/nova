@@ -1273,3 +1273,27 @@ fn a_background_deleted_is_replaced_by_the_themes_own_at_the_next_login() {
     s.ok(&["refresh"]);
     assert_eq!(s.background(), white);
 }
+
+#[test]
+fn draws_novas_wallpaper_for_a_palette() {
+    let s = Sandbox::new();
+    let out = s.root.join("pills.ppm");
+    s.ok(&[
+        "wallpaper",
+        s.root
+            .join("share/themes/catppuccin/colors.toml")
+            .to_str()
+            .unwrap(),
+        out.to_str().unwrap(),
+        "160x100",
+    ]);
+    let bytes = fs::read(&out).unwrap();
+    assert!(bytes.starts_with(b"P6\n160 100\n255\n"));
+    assert_eq!(bytes.len(), b"P6\n160 100\n255\n".len() + 160 * 100 * 3);
+    assert_eq!(
+        s.run(&["wallpaper", "x.toml", out.to_str().unwrap(), "0x5"])
+            .status
+            .code(),
+        Some(2)
+    );
+}

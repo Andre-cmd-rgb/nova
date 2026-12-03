@@ -4,7 +4,8 @@
 # they run, the units, and every other way the tree starts a program as root
 # (ROOT_WAYS). Each is checked as `make install` lays the tree out
 # (install_tree: the Rust programs as stand-ins; the cursor, which needs
-# xcursorgen, and the ad blocker, which needs its rules made, left out).
+# xcursorgen, the ad blocker, which needs its rules made, and Nova's
+# wallpapers, which the theme engine itself draws, left out).
 
 load ../test_helper
 

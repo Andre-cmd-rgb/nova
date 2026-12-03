@@ -14,7 +14,7 @@ nova theme set nord      # use one
 nova theme current       # the one in use
 ```
 
-Nova has twelve: `adaptive`, `catppuccin`, `catppuccin-latte`, `everforest`, `flexoki-light`, `gruvbox`, `kanagawa`, `miasma`, `nord`, `rose-pine`, `tokyo-night` and `white` (the one a new install starts with).
+Nova has twelve: `adaptive`, `catppuccin`, `catppuccin-latte`, `everforest`, `flexoki-light`, `gruvbox`, `kanagawa`, `miasma`, `nord`, `rose-pine`, `tokyo-night` and `white` (the one a new install starts with). Each comes with its own wallpaper.
 
 A theme reaches, at once:
 
@@ -85,6 +85,12 @@ A theme is a folder with a `colors.toml` of `key = "value"` color lines. Nova's 
 mkdir -p ~/.config/nova/themes
 cp -r /usr/share/nova/themes/nord ~/.config/nova/themes/my-theme
 nova theme set my-theme      # again after each edit of its colors.toml
+```
+
+Nova's wallpaper takes the colors its `wallpaper` line names, palette keys or `#rrggbb` colors from left to right (`wallpaper = "cyan blue accent magenta"` when there is none). To draw it for your theme:
+
+```sh
+nova theme wallpaper ~/.config/nova/themes/my-theme/colors.toml ~/Pictures/Wallpapers/my-theme.png
 ```
 
 A theme may also bring files ready-made: `shell.toml` for the shell's look, `icons.theme` for an icon set, `backgrounds/`, or an app's own file (`foot.ini`, `hyprland.lua`) used instead of the one Nova renders. Templates of your own go in `~/.config/nova/templates/<file>.tpl`; a session starts with `nova theme refresh`, which renders the theme again when a template or a theme file changed since it was set, and you can run it yourself after editing one. `nova theme color <key>` prints one color of the theme in use, `nova theme color --all` all of them.
