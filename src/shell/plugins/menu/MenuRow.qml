@@ -62,26 +62,15 @@ BorderSurface {
   }
 
   // An app with no icon, or one that will not draw: its initial on a tile,
-  // as the App Center shows it (store/AppIcon.qml). Not while the icon is
+  // as the App Center shows it (Ui/InitialTile.qml). Not while the icon is
   // still loading, so that a row does not flash the tile as it scrolls in.
-  Rectangle {
+  InitialTile {
     visible: row.kind === "app" && appIcon.status !== Image.Ready && appIcon.status !== Image.Loading
-    x: appIcon.x + appIcon.width * 0.06
-    y: appIcon.y + appIcon.height * 0.06
-    width: appIcon.width * 0.88
-    height: width
-    radius: width * 0.22
-    color: Qt.alpha(Commons.Color.foreground, 0.08)
-
-    Text {
-      anchors.centerIn: parent
-      text: row.label.charAt(0).toUpperCase()
-      color: Commons.Color.quieter(Commons.Color.foreground, Commons.Color.background, 0.7)
-      font.family: Style.font.family
-      font.pixelSize: Math.round(appIcon.width * 0.42)
-      font.bold: true
-      textFormat: Text.PlainText
-    }
+    x: appIcon.x
+    y: appIcon.y
+    width: appIcon.width
+    height: appIcon.height
+    name: row.label
   }
 
   Column {

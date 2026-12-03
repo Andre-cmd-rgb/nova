@@ -1,7 +1,7 @@
 import QtQuick
 import Quickshell
 import qs.Commons
-import qs.Commons as Commons
+import qs.Ui
 
 // An app's icon: the one the icon theme has by its name, which an installed
 // app brings in every size; else the catalog's picture of it (128 pixels at
@@ -34,21 +34,9 @@ Item {
     visible: status === Image.Ready
   }
 
-  Rectangle {
+  InitialTile {
     anchors.fill: parent
-    anchors.margins: icon.size * 0.06
     visible: picture.status !== Image.Ready
-    radius: width * 0.22
-    color: Qt.alpha(Commons.Color.foreground, 0.08)
-
-    Text {
-      anchors.centerIn: parent
-      text: icon.app ? String(icon.app.name || "").charAt(0).toUpperCase() : ""
-      color: Commons.Color.quieter(Commons.Color.foreground, Commons.Color.background, 0.7)
-      font.family: Style.font.family
-      font.pixelSize: Math.round(icon.size * 0.42)
-      font.bold: true
-      textFormat: Text.PlainText
-    }
+    name: icon.app ? String(icon.app.name || "") : ""
   }
 }

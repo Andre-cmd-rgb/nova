@@ -16,6 +16,7 @@ ConfirmDialog ConfirmDialog.qml
 CursorSurface CursorSurface.qml
 DrawOnChange DrawOnChange.qml
 Dropdown Dropdown.qml
+InitialTile InitialTile.qml
 LevelSlider LevelSlider.qml
 Panel Panel.qml
 PanelActionButton PanelActionButton.qml
