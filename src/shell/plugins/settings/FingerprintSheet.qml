@@ -133,19 +133,10 @@ SettingsSheet {
     value: root.finger
     onChanged: function (value) { root.finger = value }
   }
-  Rectangle {
+  ProgressLine {
     width: parent.width
-    height: Style.space(6)
     visible: root.enrolling || root.completed
-    radius: height / 2
-    color: Util.alpha(Commons.Color.foreground, 0.12)
-    Rectangle {
-      width: parent.width * root.progress
-      height: parent.height
-      radius: height / 2
-      color: Commons.Color.accent
-      Behavior on width { NumberAnimation { duration: 150 } }
-    }
+    fraction: root.progress
   }
   Text {
     width: parent.width

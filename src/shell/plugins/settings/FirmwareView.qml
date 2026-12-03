@@ -104,16 +104,10 @@ Section {
         }
       }
       Caption { width: parent.width; text: deviceRow.modelData.summary }
-      Rectangle {
+      ProgressLine {
         visible: deviceRow.modelData.status === "installing" || deviceRow.modelData.status === "queued"
         width: parent.width
-        height: Style.space(4)
-        color: Commons.Color.muted
-        Rectangle {
-          width: parent.width * deviceRow.modelData.progress / 100
-          height: parent.height
-          color: Commons.Color.accent
-        }
+        fraction: deviceRow.modelData.progress / 100
       }
       Caption {
         visible: deviceRow.modelData.status === "installing" || deviceRow.modelData.status === "queued"

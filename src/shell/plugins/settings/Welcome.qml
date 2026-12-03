@@ -437,24 +437,11 @@ Item {
           }
         }
         // How far it is; while that is not known (an app building, the
-        // password asked for), the track alone.
-        Item {
+        // password asked for), a piece of the line going to and fro.
+        ProgressLine {
           visible: appsRun.running
           width: parent.width
-          height: Style.space(6)
-          Rectangle {
-            anchors.fill: parent
-            radius: Style.cornerRadius > 0 ? height / 2 : 0
-            color: Commons.Color.foreground
-            opacity: 0.12
-          }
-          Rectangle {
-            visible: appsRun.fraction > 0
-            width: parent.width * appsRun.fraction
-            height: parent.height
-            radius: Style.cornerRadius > 0 ? height / 2 : 0
-            color: Commons.Color.accent
-          }
+          fraction: appsRun.fraction
         }
       }
     }

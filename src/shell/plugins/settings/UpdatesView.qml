@@ -159,24 +159,11 @@ Column {
   }
 
   // How far it is; while that is not known (an app building, the password
-  // asked for), the track alone.
-  Item {
+  // asked for), a piece of the line going to and fro.
+  ProgressLine {
     visible: root.running
     width: parent.width
-    height: Style.space(6)
-    Rectangle {
-      anchors.fill: parent
-      radius: Style.cornerRadius > 0 ? height / 2 : 0
-      color: Commons.Color.foreground
-      opacity: 0.12
-    }
-    Rectangle {
-      visible: root.fraction > 0
-      width: parent.width * root.fraction
-      height: parent.height
-      radius: Style.cornerRadius > 0 ? height / 2 : 0
-      color: Commons.Color.accent
-    }
+    fraction: root.fraction
   }
 
   Caption {

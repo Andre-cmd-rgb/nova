@@ -220,24 +220,12 @@ BorderSurface {
       }
 
       // How far along it is.
-      Rectangle {
+      ProgressLine {
         Layout.fillWidth: true
         Layout.topMargin: Style.space(6)
         visible: toast.progress >= 0
-        implicitHeight: Math.max(Style.space(4), 2)
-        radius: height / 2
-        color: Util.alpha(toast.ink, 0.25)
-
-        Rectangle {
-          width: parent.width * Math.max(0, Math.min(100, toast.progress)) / 100
-          height: parent.height
-          radius: parent.radius
-          color: Commons.Color.accent
-
-          Behavior on width {
-            NumberAnimation { duration: 250; easing.type: Easing.OutCubic }
-          }
-        }
+        ink: toast.ink
+        fraction: Math.max(0, Math.min(100, toast.progress)) / 100
       }
 
       RowLayout {

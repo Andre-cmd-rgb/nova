@@ -213,18 +213,10 @@ Column {
       }
     }
 
-    Rectangle {
+    ProgressLine {
       visible: root.downloading
       width: parent.width
-      height: Style.space(4)
-      color: Commons.Color.muted
-
-      Rectangle {
-        width: parent.width * (root.verifying ? 100 : root.progress) / 100
-        height: parent.height
-        color: Commons.Color.accent
-        Behavior on width { NumberAnimation { duration: 400; easing.type: Easing.OutCubic } }
-      }
+      fraction: (root.verifying ? 100 : root.progress) / 100
     }
 
     // The bindings are data/hypr/keys/dictation.lua's; the tap's length is
