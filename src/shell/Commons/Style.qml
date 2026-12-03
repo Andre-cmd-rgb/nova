@@ -8,7 +8,8 @@ import "ColorText.js" as ColorText
 // The shell's look but for its colours. The corners and the gap to the
 // screen's edge follow Hyprland; the type scale, the spacing, the bar's size
 // and how a control looks in each state follow the [font], [spacing], [bar]
-// and [controls] sections of the shell.toml Color reads.
+// and [controls] sections of the shell.toml Color reads; how long things
+// take to move is the shell's own.
 QtObject {
   id: style
 
@@ -227,10 +228,41 @@ QtObject {
     readonly property int panelGap: style.spacingToken("panel-gap", 14)
     readonly property int panelPadding: style.spacingToken("panel-padding", 18)
     readonly property int popupPadding: style.spacingToken("popup-padding", 14)
-    // The pill a little above the bottom of the screen, one row high: the
-    // dictation's, and the OSD's notices in words, which are one size.
+    // The pill a little above the bottom of the screen, one row high, its
+    // pieces a gap apart: the dictation's and every card of the OSD, which
+    // are one size (Ui/Pill.qml).
     readonly property int pillPadding: style.spacingToken("pill-padding", 10)
     readonly property int pillRowHeight: style.spacingToken("pill-row-height", 22)
+    readonly property int pillGap: style.spacingToken("pill-gap", 9)
+    // How thick a line that shows a share is: a progress line, a level
+    // (Ui/ProgressLine.qml), a slider's line at its thinnest.
+    readonly property int trackHeight: style.spacingToken("track-height", 4)
+  }
+
+  // The frame round a surface that floats over the desktop: a bar panel's
+  // card, the menu, a notification, a pill, a prompt. A theme's [<section>]
+  // border-width sets its own (Border.surfaceSpec).
+  readonly property int surfaceBorderWidth: Math.max(1, space(2))
+
+  // ---------------------------------------------------------------- motion
+  //
+  // How long the shell's animations take, in ms, so that alike things move
+  // alike:
+  //   follow  a live reading followed as it comes (the voice's wave)
+  //   quick   a control answering the pointer, a level or a line sliding to
+  //           a new value, a panel's card fading
+  //   pop     a card that comes up or goes: a pill, a notification
+  //   fade    a slow change of the whole screen's look: the bar's shade,
+  //           the background
+  //   beat    one way of something that goes on (a line that does not know
+  //           how far it is, a charge that breathes)
+
+  readonly property QtObject motion: QtObject {
+    readonly property int follow: 90
+    readonly property int quick: 140
+    readonly property int pop: 220
+    readonly property int fade: 420
+    readonly property int beat: 900
   }
 
   // ---------------------------------------------------------------- controls

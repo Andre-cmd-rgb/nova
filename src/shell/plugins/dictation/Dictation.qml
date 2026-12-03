@@ -436,129 +436,111 @@ Item {
     // stays with the window the words are for.
     mask: Region {}
 
-    BorderSurface {
+    Pill {
       id: card
-      readonly property int pad: Style.spacing.pillPadding
-      width: card.edge.left + card.pad * 2 + row.implicitWidth + card.edge.right
-      height: card.edge.top + card.pad * 2 + root.rowHeight + card.edge.bottom
+      rowWidth: row.implicitWidth
       anchors.horizontalCenter: parent.horizontalCenter
       anchors.bottom: parent.bottom
       anchors.bottomMargin: Bottom.foot
-      color: Util.alpha(Commons.Color.popups.background, 0.97)
-      frame: Border.surfaceSpec("popups", "border", Commons.Color.popups.border, Math.max(1, Style.space(2)))
-      radius: Style.cornerRadius
       opacity: root.seen ? 1 : 0
       scale: root.seen ? 1 : 0.88
       transform: Translate {
         y: root.seen ? 0 : Style.space(10)
-        Behavior on y { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
+        Behavior on y { NumberAnimation { duration: Style.motion.pop; easing.type: Easing.OutCubic } }
       }
 
-      Behavior on opacity { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
-      Behavior on scale { NumberAnimation { duration: 260; easing.type: Easing.OutBack } }
-      Behavior on width { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
+      Behavior on opacity { NumberAnimation { duration: Style.motion.quick; easing.type: Easing.OutCubic } }
+      Behavior on scale { NumberAnimation { duration: Style.motion.pop; easing.type: Easing.OutBack } }
+      // The row keeps its own width while the pill grows or shrinks to it,
+      // and the pill clips it rather than spill it during the change.
+      Behavior on width { NumberAnimation { duration: Style.motion.pop; easing.type: Easing.OutCubic } }
 
-      // The content keeps its own width while the pill grows or shrinks to
-      // it, so it is clipped rather than spilled during the change.
-      Item {
-        anchors.fill: parent
-        anchors.margins: card.pad
-        clip: true
+      Row {
+        id: row
+        anchors.centerIn: parent
+        height: card.rowHeight
+        spacing: card.gap
 
-        Row {
-          id: row
-          anchors.centerIn: parent
+        // A wave running through the bars: as tall as the voice while it
+        // listens, and on its own while the last words are worked out.
+        Item {
+          visible: root.look === "listening" || root.look === "transcribing"
+          width: root.barCount * root.barWidth + (root.barCount - 1) * root.barGap
           height: root.rowHeight
-          spacing: Style.space(9)
 
-          // A wave running through the bars: as tall as the voice while it
-          // listens, and on its own while the last words are worked out.
-          Item {
-            visible: root.look === "listening" || root.look === "transcribing"
-            width: root.barCount * root.barWidth + (root.barCount - 1) * root.barGap
-            height: root.rowHeight
-
-            Repeater {
-              model: root.barCount
-
-              Rectangle {
-                id: bar
-                required property int index
-                readonly property real value: 0.15 + root.swing * (0.5 + 0.5 * Math.sin(root.wave - bar.index * 0.55))
-                x: bar.index * (root.barWidth + root.barGap)
-                anchors.verticalCenter: parent.verticalCenter
-                width: root.barWidth
-                height: Math.max(root.barWidth, Math.round(bar.value * root.rowHeight))
-                radius: root.barWidth / 2
-                color: Commons.Color.accent
-
-                Behavior on height { NumberAnimation { duration: 90; easing.type: Easing.OutQuad } }
-              }
-            }
-          }
-
-          // Square, the pill at its smallest.
-          Text {
-            visible: root.look === "done"
-            width: root.rowHeight
-            anchors.verticalCenter: parent.verticalCenter
-            horizontalAlignment: Text.AlignHCenter
-            textFormat: Text.PlainText
-            text: "󰄬"
-            font.family: Style.font.family
-            font.pixelSize: Style.font.title
-            color: Commons.Color.accent
-          }
-
-          Text {
-            visible: root.look === "message" || root.look === "offer" || root.look === "downloading"
-            anchors.verticalCenter: parent.verticalCenter
-            textFormat: Text.PlainText
-            text: root.look === "downloading" ? "󰇚" : root.messageIcon
-            font.family: Style.font.family
-            font.pixelSize: Style.font.title
-            color: Commons.Color.accent
-          }
-
-          Text {
-            visible: root.look === "message" || root.look === "offer" || root.look === "downloading"
-            width: Math.min(implicitWidth, Style.space(420))
-            anchors.verticalCenter: parent.verticalCenter
-            textFormat: Text.PlainText
-            text: root.look !== "downloading" ? root.message
-              : (root.verifying ? "Checking the speech model" : "Downloading the speech model")
-            font.family: Style.font.family
-            font.pixelSize: Style.font.body
-            color: Commons.Color.popups.text
-            elide: Text.ElideRight
-            maximumLineCount: 1
-          }
-
-          Rectangle {
-            visible: root.look === "downloading" && !root.verifying
-            width: Style.space(110)
-            height: Math.max(Style.space(4), 2)
-            anchors.verticalCenter: parent.verticalCenter
-            color: Util.alpha(Commons.Color.popups.text, 0.25)
+          Repeater {
+            model: root.barCount
 
             Rectangle {
-              width: parent.width * root.progress / 100
-              height: parent.height
+              id: bar
+              required property int index
+              readonly property real value: 0.15 + root.swing * (0.5 + 0.5 * Math.sin(root.wave - bar.index * 0.55))
+              x: bar.index * (root.barWidth + root.barGap)
+              anchors.verticalCenter: parent.verticalCenter
+              width: root.barWidth
+              height: Math.max(root.barWidth, Math.round(bar.value * root.rowHeight))
+              radius: root.barWidth / 2
               color: Commons.Color.accent
-              Behavior on width { NumberAnimation { duration: 400; easing.type: Easing.OutCubic } }
+
+              Behavior on height { NumberAnimation { duration: Style.motion.follow; easing.type: Easing.OutQuad } }
             }
           }
+        }
 
-          Text {
-            visible: (root.look === "message" || root.look === "offer") && root.hint !== ""
-              || root.look === "downloading" && !root.verifying
-            anchors.verticalCenter: parent.verticalCenter
-            textFormat: Text.PlainText
-            text: root.look === "downloading" ? root.progress + "%" : root.hint
-            font.family: Style.font.family
-            font.pixelSize: Style.font.body
-            color: Util.alpha(Commons.Color.popups.text, 0.6)
-          }
+        // Square, the pill at its smallest.
+        Text {
+          visible: root.look === "done"
+          width: root.rowHeight
+          anchors.verticalCenter: parent.verticalCenter
+          horizontalAlignment: Text.AlignHCenter
+          textFormat: Text.PlainText
+          text: "󰄬"
+          font.family: Style.font.family
+          font.pixelSize: card.glyphSize
+          color: Commons.Color.accent
+        }
+
+        Text {
+          visible: root.look === "message" || root.look === "offer" || root.look === "downloading"
+          anchors.verticalCenter: parent.verticalCenter
+          textFormat: Text.PlainText
+          text: root.look === "downloading" ? "󰇚" : root.messageIcon
+          font.family: Style.font.family
+          font.pixelSize: card.glyphSize
+          color: Commons.Color.accent
+        }
+
+        Text {
+          visible: root.look === "message" || root.look === "offer" || root.look === "downloading"
+          width: Math.min(implicitWidth, card.wordsMax)
+          anchors.verticalCenter: parent.verticalCenter
+          textFormat: Text.PlainText
+          text: root.look !== "downloading" ? root.message
+            : (root.verifying ? "Checking the speech model" : "Downloading the speech model")
+          font.family: Style.font.family
+          font.pixelSize: card.wordsSize
+          color: Commons.Color.popups.text
+          elide: Text.ElideRight
+          maximumLineCount: 1
+        }
+
+        ProgressLine {
+          visible: root.look === "downloading" && !root.verifying
+          width: card.barLength
+          anchors.verticalCenter: parent.verticalCenter
+          ink: Commons.Color.popups.text
+          fraction: root.progress / 100
+        }
+
+        Text {
+          visible: (root.look === "message" || root.look === "offer") && root.hint !== ""
+            || root.look === "downloading" && !root.verifying
+          anchors.verticalCenter: parent.verticalCenter
+          textFormat: Text.PlainText
+          text: root.look === "downloading" ? root.progress + "%" : root.hint
+          font.family: Style.font.family
+          font.pixelSize: card.wordsSize
+          color: Util.alpha(Commons.Color.popups.text, 0.6)
         }
       }
     }

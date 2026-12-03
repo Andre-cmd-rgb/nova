@@ -25,8 +25,10 @@ PanelSectionHeader PanelSectionHeader.qml
 PanelSeparator PanelSeparator.qml
 PanelSurface PanelSurface.qml
 PanelToolTip PanelToolTip.qml
+Pill Pill.qml
 PluggedOutputs PluggedOutputs.qml
 PointerMoveGate PointerMoveGate.qml
+ProgressLine ProgressLine.qml
 Remap Remap.qml
 ServiceHold ServiceHold.qml
 TextField TextField.qml
