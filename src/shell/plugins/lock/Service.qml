@@ -55,7 +55,7 @@ Item {
 
   function note(event) {
     last = { event: event, at: new Date().toISOString() }
-    console.log(`nova lock ${last.at} ${event}`)
+    console.info(`nova lock ${last.at} ${event}`)
   }
 
   // How many screens the lock can show on: one still coming up has no name

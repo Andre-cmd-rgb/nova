@@ -674,7 +674,7 @@ Item {
       running: true
       stdout: StdioCollector { id: said }
       onExited: code => {
-        console.log(said.text)
+        console.info(said.text)
         one.destroy()
       }
     }
@@ -719,7 +719,7 @@ Item {
   Process {
     id: kept
     command: ["true"]
-    onExited: console.log("again")
+    onExited: console.info("again")
   }
   // A Timer that goes is no Process.
   Timer { id: once; onTriggered: once.destroy() }
@@ -986,4 +986,41 @@ EOF
   [[ $output == *"Run.qml:4: visible: visible bound to line.visible"* && $output == *"Run.qml:4: visible: visible bound to words.visible"* && $output == *"Run.qml:11: visible: visible bound to inner.visible"* ]]
   run "$LINT" "$good"
   [ "$status" -eq 0 ]
+}
+
+@test "console: console.log, however written, and print(), which Qt logs at debug, are found; a level said, a comment or a string passes" {
+  file=$(sample Say.qml <<'EOF'
+import QtQuick
+
+Item {
+  // console.log in a comment is no call
+  Component.onCompleted: console.log("ready")
+  function step(what) {
+    console.info("step " + what)
+    console.debug("detail")
+    console.warn("odd")
+    myconsole.log("not the console")
+    print("said")
+    printer.print(what)
+    const help = "say it with console.log(x) or print(x)"
+    /* console.log("over")
+       print("lines") */
+    console.info(`a ${what}: print(it)`) // console.log(it)
+    console .log("spaced")
+    console["log"]("indexed")
+    console.info("console[\"log\"](x)")
+  }
+}
+EOF
+  )
+  js=$(sample say.js <<'EOF'
+function said(what) { console.log(what) }
+function told(what) { return 'print(' + what + ')' }
+EOF
+  )
+  run "$LINT" "$file" "$js"
+  [ "$status" -eq 1 ]
+  [ "$(grep -c ': console: ' <<<"$output")" -eq 5 ]
+  [[ $output == *"Say.qml:5: console"* && $output == *"Say.qml:11: console: print()"* && $output == *"say.js:1: console"* ]]
+  [[ $output == *"Say.qml:17: console"* && $output == *"Say.qml:18: console"* ]]
 }

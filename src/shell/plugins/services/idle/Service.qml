@@ -10,7 +10,10 @@ import "../../../Commons/IdleTimes.js" as IdleTimes
 // lock after idle.lock (300), 0 for never, read as Commons/IdleTimes.js
 // reads them for Settings and the CLI; the lock plugin turns the screens
 // off and on again. Nothing of it while Caffeine is on. Each step goes to
-// the journal as "nova idle <time> <step>".
+// the journal as "nova idle <time> <step>", at info. The apps keeping the
+// screen awake are not logged here: nova-sessiond, which holds their wake
+// locks, logs each one taken and let go (at debug: a browser playing video
+// takes its wake lock and lets it go at each pause).
 Item {
   id: idle
 
@@ -58,11 +61,10 @@ Item {
     }
     if (found.join("\n") === inhibitors.join("\n")) return
     inhibitors = found
-    log("inhibitors", found.length > 0 ? found.join("; ") : "none")
   }
 
   function log(step, detail) {
-    console.log("nova idle " + new Date().toISOString() + " " + step + (detail ? ": " + detail : ""))
+    console.info("nova idle " + new Date().toISOString() + " " + step + (detail ? ": " + detail : ""))
   }
 
   function setCaffeine(on) {

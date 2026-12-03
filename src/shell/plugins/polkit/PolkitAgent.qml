@@ -187,7 +187,7 @@ Item {
   function refuse() {
     if (!flow || flow === refusedFlow) return
     refusedFlow = flow
-    console.log("nova polkit agent: a request was refused: " + (!lockService || lockService.locked
+    console.info("nova polkit agent: a request was refused: " + (!lockService || lockService.locked
       ? "the screen is locked"
       : "the session is not open yet (nova shell lock status: open, unlockedOnce, passwordPam)"))
     clearField()
@@ -281,7 +281,7 @@ Item {
       else if (!agent.leaving) agent.forget()
     }
     onIsRegisteredChanged: {
-      if (isRegistered) console.log("nova polkit agent registered")
+      if (isRegistered) console.info("nova polkit agent registered")
       else console.warn("nova polkit agent is not registered; another agent may be running")
     }
   }

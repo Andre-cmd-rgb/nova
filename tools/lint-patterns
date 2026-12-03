@@ -115,6 +115,12 @@
 #             shell's own (qs.) and then files ("Model.js", a folder), so
 #             that every file's read alike; or of a module in none of them,
 #             whose group is to be given here first
+#   console   console.log or print() in QML or JavaScript, out of comments
+#             and strings: Qt logs them at debug, as console.debug, and
+#             nova-launch-shell gives the journal each line at its level, so
+#             what was meant to be kept went out with the debug lines
+#             (`journalctl -p info`). Say the level: console.info,
+#             console.debug or console.warn
 #
 # A statement is checked whole, at its first line: a shell line continued by
 # a backslash or ended by a pipe, || or && (50 lines at most), and a QML
@@ -672,13 +678,30 @@ awk '
   qml && /^[[:space:]]*\/\// { next }
   !qml && /^[[:space:]]*#/ { if ($0 ~ mark) marked = 1; if ($0 ~ dmark) dmarked = 1; next }
 
+  # The line as code, in either language: its comments left out (uncomment),
+  # once a line, as uncomment() follows a /* */ over lines.
+  qml {
+    code = $0
+    if (inBlock || index(code, "//") || index(code, "/*")) code = uncomment(code)
+    # A call out of its strings too: console.log or print(), each logged at
+    # debug. console["log"] is console.log, before its string goes.
+    calls = code
+    gsub(/\[[[:space:]]*("log"|\047log\047)[[:space:]]*\]/, ".log", calls)
+    gsub(/"([^"\\]|\\.)*"/, "\"\"", calls)
+    gsub(/\047([^\047\\]|\\.)*\047/, "\047\047", calls)
+    gsub(/`[^`]*`/, "``", calls)
+    if (calls ~ /(^|[^A-Za-z0-9_.])console[[:space:]]*\.[[:space:]]*log[[:space:]]*\(/)
+      report(FILENAME, FNR, "console", "console.log is logged at debug: say the level, console.info, console.debug or console.warn")
+    if (calls ~ /(^|[^A-Za-z0-9_.$])print[[:space:]]*\(/)
+      report(FILENAME, FNR, "console", "print() is logged at debug, as console.log: say the level, console.info, console.debug or console.warn")
+  }
+
   # Objects, by the braces that open and close them: the name of a type opens
   # one (`Type {`, `name: Type {`, `component Name: Type {`, that of a property,
   # `property T name: Type {`), and the lines one brace in are its own,
   # however they are indented; what follows its brace on its line is too.
   qml && FILENAME ~ /\.qml$/ {
-    text = $0
-    if (inBlock || index(text, "//") || index(text, "/*")) text = uncomment(text)
+    text = code
     # The type of the root object: the first object at the left margin, out
     # of any comment.
     if (root == "" && text ~ /^[A-Z][A-Za-z0-9_.]*[[:space:]]*\{/) { root = text; sub(/[[:space:]]*\{.*/, "", root) }

@@ -152,7 +152,7 @@ ShellRoot {
       defaultsPath: shellJson.defaultsPath,
       userConfigPath: shellJson.userPath
     }
-    console.log("nova-shell paths", Object.keys(paths).map(name => name + "=" + paths[name]).join(" "))
+    console.info("nova-shell paths", Object.keys(paths).map(name => name + "=" + paths[name]).join(" "))
   }
 
   // ---------------------------------------------------------------- IPC
