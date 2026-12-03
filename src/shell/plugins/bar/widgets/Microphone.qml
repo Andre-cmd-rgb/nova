@@ -1,25 +1,27 @@
 import QtQuick
-import Quickshell
-import Quickshell.Services.Pipewire
+import qs.Commons
 import qs.Ui
 
-// The default microphone, crossed out while muted and lit while a program
-// records from it. A click mutes or unmutes it, a middle click opens the
-// audio panel, and the wheel moves its volume 5% a notch.
+// The default microphone, crossed out while muted and lit while an app
+// records from a microphone, as Commons/Privacy.qml says, which the bar's
+// privacy indicator and Settings → Privacy go by too (a level meter, a
+// recording of what plays and a muted one do not light it). A click mutes
+// or unmutes it, a middle click opens the audio panel, and the wheel moves
+// its volume 5% a notch.
 BarWidget {
   id: widget
   widgetId: "nova.microphone"
 
-  readonly property var mic: Pipewire.defaultAudioSource
-  // Its audio, once PipeWire has bound it (the tracker below).
+  // The default microphone, which Commons/Privacy.qml binds while this holds
+  // it; its audio once bound.
+  readonly property var mic: Privacy.defaultMic
   readonly property var audio: mic?.audio ?? null
-  readonly property bool muted: !audio || audio.muted
-  readonly property bool heard: !muted && recording()
+  readonly property bool muted: Privacy.defaultMicMuted
+  readonly property bool heard: Privacy.microphoneLit
 
-  // Whether a program records: a stream that is no sink and is not muted.
-  function recording() {
-    const nodes = Pipewire.nodes ? Pipewire.nodes.values : []
-    return Array.prototype.some.call(nodes, node => !!node && node.isStream && node.isSink === false && !node.audio?.muted)
+  ServiceHold {
+    service: Privacy
+    holder: widget
   }
 
   // The volume moved by <step>, within 0 and 1.
@@ -31,7 +33,6 @@ BarWidget {
   implicitWidth: button.implicitWidth
   implicitHeight: button.implicitHeight
 
-  PwObjectTracker { objects: widget.mic ? [widget.mic] : [] }
 
   BarIcon {
     id: button
@@ -39,7 +40,7 @@ BarWidget {
     bar: widget.bar
     urgent: widget.heard
     glyph: widget.muted ? "\u{F036D}" : "\u{F036C}"
-    tip: widget.muted ? "Microphone muted" : widget.heard ? "Microphone in use" : "Microphone live"
+    tip: widget.muted ? "Microphone muted" : widget.heard ? Privacy.status("microphone") : "Microphone live"
 
     onClicked: mouseButton => {
       if (mouseButton === Qt.MiddleButton) widget.bar.run("nova-shell shell toggle nova.audio")
