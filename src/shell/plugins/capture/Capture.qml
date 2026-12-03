@@ -442,7 +442,7 @@ Item {
             height: face.hole ? face.hole.h : 0
             color: "transparent"
             border.color: Commons.Color.accent
-            border.width: 2
+            border.width: Math.max(1, Style.space(2))
           }
 
           // The size drawn, by its lower right corner, on the screen with the

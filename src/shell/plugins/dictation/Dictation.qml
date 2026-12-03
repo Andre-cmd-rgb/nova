@@ -64,7 +64,7 @@ Item {
   readonly property int barCount: 18
   readonly property int barWidth: Math.max(2, Style.space(3))
   readonly property int barGap: Math.max(2, Style.space(3))
-  readonly property int rowHeight: Style.spacing.pillRowHeight
+  readonly property int rowHeight: card.rowHeight
   readonly property bool shown: phase !== "idle"
   // Drawn only while it holds the bottom of the screen: a message or the
   // volume's card takes the place for its moment, and the pill is back

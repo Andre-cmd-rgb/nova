@@ -9,7 +9,7 @@ Rectangle {
   property color foreground: Commons.Color.foreground
 
   // A layout sizes it by these.
-  implicitWidth: 100
+  implicitWidth: Style.space(100)
   implicitHeight: 1
   width: parent ? parent.width : implicitWidth
   height: implicitHeight

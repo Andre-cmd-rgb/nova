@@ -9,7 +9,10 @@ import "ColorText.js" as ColorText
 // screen's edge follow Hyprland; the type scale, the spacing, the bar's size
 // and how a control looks in each state follow the [font], [spacing], [bar]
 // and [controls] sections of the shell.toml Color reads; how long things
-// take to move is the shell's own.
+// take to move is the shell's own. A size, a corner or a time is taken
+// from here, not written again as a number, and the pill at the bottom of
+// the screen is Ui/Pill.qml: tests/unit/shell/style-values.bats finds a
+// place that does otherwise.
 QtObject {
   id: style
 
