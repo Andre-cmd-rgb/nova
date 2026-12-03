@@ -1226,6 +1226,70 @@ mm_journal() { # line...
   [[ $output != *"cannot hibernate"* ]]
 }
 
+# The whole platform waits for every device to be down before it reaches
+# S0ix, NVIDIA's card too: its driver puts it down for the sleep only when
+# allowed (NVreg_EnableS0ixPowerManagement), and only where the computer and
+# the card both can. Where the card is on the bus, the driver's power file
+# says which, and whether it puts the card down while idle (runtime D3).
+@test "parts: a laptop that sleeps in s2idle with NVIDIA's driver not allowed to put its card down for it warns; allowed, a computer that cannot, S3, no driver and desktops say nothing" {
+  stub nova-hw-laptop 'exit 0'
+  write_file "$NOVA_SYS/power/mem_sleep" '[s2idle]'
+  write_file "$NOVA_SYS/module/nvidia/parameters/NVreg_EnableS0ixPowerManagement" 0
+  run doctor
+  [ "$status" -eq 0 ]
+  [[ $output == *"warn  the NVIDIA card keeps this laptop out of its deep sleep whenever it sleeps with the card on the bus, which empties the battery in a night"$'\n'"      Its driver can put the card down for the sleep: echo 'options nvidia NVreg_EnableS0ixPowerManagement=1' | sudo tee /etc/modprobe.d/nova-nvidia-s0ix.conf, then restart."* ]]
+  echo 1 >"$NOVA_SYS/module/nvidia/parameters/NVreg_EnableS0ixPowerManagement"
+  run doctor
+  [[ $output != *"NVIDIA card"* ]]
+  echo 0 >"$NOVA_SYS/module/nvidia/parameters/NVreg_EnableS0ixPowerManagement"
+  echo 's2idle [deep]' >"$NOVA_SYS/power/mem_sleep"
+  run doctor
+  [[ $output != *"NVIDIA card"* ]]
+  echo '[s2idle]' >"$NOVA_SYS/power/mem_sleep"
+  stub nova-hw-laptop 'exit 1'
+  run doctor
+  [[ $output != *"NVIDIA card"* ]]
+  stub nova-hw-laptop 'exit 0'
+  # The card on the bus, awake for good (runtime D3 off), on a computer
+  # and a card that can: a real risk.
+  local power="$NOVA_PROC/driver/nvidia/gpus/0000:01:00.0/power"
+  write_file "$power" "$(printf '%s\n' \
+    'Runtime D3 status:          Disabled by default' 'Video Memory:               Active' '' \
+    'GPU Hardware Support:' ' Video Memory Self Refresh: Supported' ' Video Memory Off:          Supported' '' \
+    'S0ix Power Management:' ' Platform Support:          Supported' ' Status:                    Disabled' '' \
+    'Notebook Dynamic Boost:     Supported')"
+  run doctor
+  [[ $output == *"warn  the NVIDIA card keeps this laptop out of its deep sleep"* ]]
+  # The driver's word, not the setting's: set, but not in force, warns;
+  # in force says nothing.
+  echo 1 >"$NOVA_SYS/module/nvidia/parameters/NVreg_EnableS0ixPowerManagement"
+  run doctor
+  [[ $output == *"warn  the NVIDIA card keeps this laptop out of its deep sleep"* ]]
+  sed -i 's/ Status: *Disabled/ Status:                    Enabled/' "$power"
+  run doctor
+  [[ $output != *"NVIDIA card"* ]]
+  sed -i 's/ Status: *Enabled/ Status:                    Disabled/' "$power"
+  echo 0 >"$NOVA_SYS/module/nvidia/parameters/NVreg_EnableS0ixPowerManagement"
+  # A card put down while idle: said, not warned of.
+  sed -i 's/^Runtime D3 status: .*/Runtime D3 status:          Enabled (fine-grained)/' "$power"
+  run doctor
+  [[ $output == *"--    the NVIDIA card sleeps when idle, but a program using it as the lid shuts keeps this laptop out of its deep sleep"$'\n'"      Its driver can put the card down for the sleep"* ]]
+  [[ $output != *"warn  the NVIDIA card"* ]]
+  sed -i 's/^Runtime D3 status: .*/Runtime D3 status:          Disabled by default/' "$power"
+  # A card that cannot keep its memory for it, or a computer that cannot
+  # let it: the setting cannot help, so nothing is said.
+  sed -i 's/Video Memory Self Refresh: *Supported/Video Memory Self Refresh: Not Supported/' "$power"
+  run doctor
+  [[ $output != *"NVIDIA card"* ]]
+  sed -i 's/Video Memory Self Refresh: .*/Video Memory Self Refresh: Supported/' "$power"
+  sed -i 's/Platform Support: *Supported/Platform Support:          Not Supported/' "$power"
+  run doctor
+  [[ $output != *"NVIDIA card"* ]]
+  rm -r "$NOVA_SYS/module/nvidia"
+  run doctor
+  [[ $output != *"NVIDIA card"* ]]
+}
+
 @test "parts: a laptop's last sleep that never reached the processor's deep sleep warns; one that did, none yet, S3, no driver and desktops say nothing" {
   working_laptop
   # The real reader, on the test's /sys (its own cases are in hw.bats).
@@ -1239,7 +1303,7 @@ mm_journal() { # line...
   mkdir -p "$NOVA_SYS/bus/platform/drivers/amd_pmc"
   run doctor
   [ "$status" -eq 0 ]
-  [[ $output == *"warn  the last sleep never reached the processor's deep sleep, so it emptied the battery almost as fast as staying awake"$'\n'"      sudo nova power doctor says what kept it awake"* ]]
+  [[ $output == *"warn  the last sleep never reached the processor's deep sleep, so it emptied the battery almost as fast as staying awake"$'\n'"      nova sleep report says what the kernel said kept it awake"* ]]
   run doctor --json
   jq -e 'any(.[]; .level == "warn" and (.what | startswith("the last sleep never reached")))' <<<"$output"
   # One that got there: 41 minutes of it.

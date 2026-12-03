@@ -1053,7 +1053,56 @@ check_hw_sleep() {
   nova-hw-laptop 2>/dev/null || return 0
   [[ $(nova-hw-last-sleep 2>/dev/null) == shallow ]] || return 0
   report warn "the last sleep never reached the processor's deep sleep, so it emptied the battery almost as fast as staying awake" \
-    "sudo nova power doctor says what kept it awake; a sleep that gets there clears this."
+    "nova sleep report says what the kernel said kept it awake, and sudo nova power doctor looks at the devices; a sleep that gets there clears this."
+}
+
+# A laptop that sleeps in s2idle with NVIDIA's driver loaded: unless that
+# driver puts the card down for the sleep (its S0ix power management,
+# NVreg_EnableS0ixPowerManagement), a card on the bus and awake as the
+# computer sleeps keeps the whole platform out of its deep sleep (S0ix), and
+# a night in a bag empties the battery: a laptop shut plugged in and then
+# carried off, say, or one whose card is never taken off the bus.
+#
+# Where the card is on the bus the driver's own word decides, read from its
+# power file, which does not wake the card (asking the card itself would):
+# its S0ix power management in force ("Status: Enabled") is fine whatever
+# the setting reads; the setting can help only where the computer and the
+# card both can ("Platform Support", "Video Memory Self Refresh"); and a
+# card the driver puts down while idle ("Runtime D3 status: Enabled") keeps
+# the computer awake only when a program uses it as the lid shuts, which is
+# said, not warned of. With the card off the bus, the setting alone: the
+# card comes back on it plugged in.
+check_nvidia_sleep() {
+  local chosen setting power support status refresh d3 said=0 risk=0 idle_off=0
+  nova-hw-laptop 2>/dev/null || return 0
+  setting=$(cat "$SYS/module/nvidia/parameters/NVreg_EnableS0ixPowerManagement" 2>/dev/null || true)
+  [[ -n $setting ]] || return 0
+  chosen=$(sed -nE 's/.*\[([^]]+)\].*/\1/p' "$SYS/power/mem_sleep" 2>/dev/null || true)
+  [[ $chosen == s2idle ]] || return 0
+  for power in "$PROC"/driver/nvidia/gpus/*/power; do
+    support=$(sed -n '/^S0ix Power Management:/,/^$/s/^ *Platform Support: *//p' "$power" 2>/dev/null || true)
+    [[ -n $support ]] || continue
+    said=1
+    status=$(sed -n '/^S0ix Power Management:/,/^$/s/^ *Status: *//p' "$power" 2>/dev/null || true)
+    refresh=$(sed -n 's/^ *Video Memory Self Refresh: *//p' "$power" 2>/dev/null || true)
+    d3=$(sed -n 's/^Runtime D3 status: *//p' "$power" 2>/dev/null || true)
+    [[ $status != Enabled ]] || continue
+    # The setting cannot help where the computer or the card cannot.
+    [[ $support == Supported && ( -z $refresh || $refresh == Supported ) ]] || continue
+    if [[ $d3 == Enabled* ]]; then idle_off=1; else risk=1; fi
+  done
+  if ((!said)); then
+    [[ $setting == 0 ]] || return 0
+    risk=1
+  fi
+  local how="Its driver can put the card down for the sleep: echo 'options nvidia NVreg_EnableS0ixPowerManagement=1' | sudo tee /etc/modprobe.d/nova-nvidia-s0ix.conf, then restart."
+  if ((risk)); then
+    report warn "the NVIDIA card keeps this laptop out of its deep sleep whenever it sleeps with the card on the bus, which empties the battery in a night" \
+      "$how" "nova sleep report shows how deep each sleep went."
+  elif ((idle_off)); then
+    report -- "the NVIDIA card sleeps when idle, but a program using it as the lid shuts keeps this laptop out of its deep sleep" \
+      "$how"
+  fi
 }
 
 # This computer's patches (nova patch), as nova-patch-apply last left them.
@@ -1505,6 +1554,7 @@ checked check_firmware
 checked check_kernel_faults
 checked check_sleep
 checked check_hw_sleep
+checked check_nvidia_sleep
 checked check_patches
 checked check_bad_memory
 checked check_games
