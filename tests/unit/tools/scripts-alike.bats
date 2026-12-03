@@ -245,6 +245,19 @@ head_problems() { # file
   [ -z "$output" ]
 }
 
+# The Usage line alone ends there: no blank line under it.
+@test "nova-cmd-help ends a help with no comment at its Usage line" {
+  setup_scratch
+  printf '%s\n' '#!/bin/bash' '' '# nova:summary=Said' '# nova:args=<x>' '' 'set -euo pipefail' >"$SCRATCH/bare"
+  "$REPO_ROOT/src/cli/bin/nova-cmd-help" "$SCRATCH/bare" >"$SCRATCH/out"
+  local lines said
+  lines=$(wc -l <"$SCRATCH/out")
+  said=$(cat "$SCRATCH/out")
+  teardown_scratch
+  [ "$lines" -eq 1 ]
+  [ "$said" = 'Usage: bare <x>' ]
+}
+
 # An error, or a warning, on stderr begins with the name of the program that
 # says it, `nova-update: ...`, as the Rust programs' do: the file's own name,
 # whatever words ran it (nova update) and whatever ran it (pkexec, systemd).

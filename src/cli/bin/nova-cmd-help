@@ -17,10 +17,12 @@ set -euo pipefail
 (($# == 1)) || { echo "Usage: nova-cmd-help <file>" >&2; exit 2; }
 # The file on stdin: awk would take a name with an = in it for a variable
 # and an option's for an option, wherever it came.
+# The Usage line waits for the comment, which a blank line comes before.
 awk -v name="${1##*/}" '
-  /^# nova:/ && at < 2 { at = 1; if (sub(/^# nova:args=/, "")) print "Usage: " name " " $0 "\n"; next }
+  /^# nova:/ && at < 2 { at = 1; if (sub(/^# nova:args=/, "")) usage = "Usage: " name " " $0; next }
   !at && (NR == 1 && /^#!/ || /^$/) { next }
   at == 1 && /^$/ { at = 2; next }
-  at && /^#/ { at = 3; sub(/^# ?/, ""); print; next }
+  at && /^#/ { if (at < 3 && usage != "") print usage "\n"; at = 3; usage = ""; sub(/^# ?/, ""); print; next }
   at == 2 && /^$/ { next }
-  { exit }' <"$1"
+  { exit }
+  END { if (usage != "") print usage }' <"$1"
