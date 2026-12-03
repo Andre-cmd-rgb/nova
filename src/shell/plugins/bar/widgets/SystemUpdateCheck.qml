@@ -9,9 +9,9 @@ import "../../../Commons/Updates.js" as Updates
 // goes, asked once for every screen's copy of it, while a copy holds it:
 // nova-update-check every six hours, and again once an update run says it is
 // done, Nova's or the apps'. Its answers are said as a notification by the
-// check itself (--notify), once. Settings → Updates asks the same check, and
-// hands its answer to heard() here too; the App Center hands what it finds
-// of Chrome and VS Code to heardApps().
+// check itself (--notify), once. Settings → Software Update asks the same
+// check, and hands its answer to heard() here too; the App Center hands what
+// it finds of Chrome and VS Code to heardApps().
 BarWidgetService {
   id: check
 

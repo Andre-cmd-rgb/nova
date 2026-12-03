@@ -220,8 +220,8 @@ page_words() { # page's title
   local sidebar words text page rest found after bad=() page_file
   sidebar=$(settings_pages)
   [ "$(wc -l <<<"$sidebar")" -ge 15 ]
-  # A page's words are its own: Updates' button is not on About.
-  words=$(page_words Updates)
+  # A page's words are its own: Software Update's button is not on About.
+  words=$(page_words "Software Update")
   grep -qx 'Test release candidates' <<<"$words"
   fails grep -qx 'Transparent' <<<"$words"
   while IFS= read -r page_file; do

@@ -416,7 +416,7 @@ build_chrome() {
   run "$REPO_ROOT/src/cli/bin/nova-update-check" --notify
   [ "$status" -eq 0 ]
   [ "$output" = "available 1.0.0-beta.2" ]
-  grep -qx 'nova-notification-send -g 󰚰 -- Nova 1.0.0-beta.2 is available Settings → Updates installs it. --exec nova-shell shell summon nova.settings {"page":"updates"}' "$CALLS"
+  grep -qx 'nova-notification-send -g 󰚰 -- Nova 1.0.0-beta.2 is available Settings → Software Update installs it. --exec nova-shell shell summon nova.settings {"page":"updates"}' "$CALLS"
   run "$REPO_ROOT/src/cli/bin/nova-update-check" --notify
   [ "$output" = "available 1.0.0-beta.2" ]
   [ "$(grep -c '^nova-notification-send' "$CALLS")" -eq 1 ]

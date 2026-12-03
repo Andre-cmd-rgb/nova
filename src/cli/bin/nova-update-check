@@ -46,11 +46,11 @@ open=(--exec nova-shell shell summon nova.settings '{"page":"updates"}')
 case $nova in
   "available "*)
     nova-notification-send -g 󰚰 -- "Nova ${nova#available } is available" \
-      "Settings → Updates installs it." "${open[@]}" >/dev/null || exit 0
+      "Settings → Software Update installs it." "${open[@]}" >/dev/null || exit 0
     ;;
   "unfinished "*)
     nova-notification-send -g 󰚰 -- "The update to Nova ${nova#unfinished } did not finish" \
-      "Settings → Updates finishes it." "${open[@]}" >/dev/null || exit 0
+      "Settings → Software Update finishes it." "${open[@]}" >/dev/null || exit 0
     ;;
 esac
 printf '%s\n' "$nova" >"$NOTIFIED"

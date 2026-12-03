@@ -4,11 +4,11 @@ import Quickshell
 import Quickshell.Io
 import "plugins/settings" as Settings
 
-// Settings' firmware section on the Updates page, as it opens on a computer
-// with fwupd: it checks once a boot, and follows the job's state file as the
-// job writes it (whole, then moved into place), the first one included.
-// Each step waits for what it checks: the check's end (the section no
-// longer busy, which a second check would make it again at once), then the
+// Settings' firmware section on the Software Update page, as it opens on a
+// computer with fwupd: it checks once a boot, and follows the job's state
+// file as the job writes it (whole, then moved into place), the first one
+// included. Each step waits for what it checks: the check's end (the section
+// no longer busy, which a second check would make it again at once), then the
 // state file read.
 ShellRoot {
   id: test

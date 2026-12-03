@@ -139,9 +139,9 @@ if [[ $action == built ]]; then
   # same checks again, and the rest, in nova-update-apply. The lists a
   # system installed offline lacks it reads, once, as a transaction a
   # closing terminal does not stop; behind those, it refuses in its own.
-  ! unfinished || die "the last update did not finish: Settings, Updates finishes it, and then the app can be installed" 3
+  ! unfinished || die "the last update did not finish: Settings → Software Update finishes it, and then the app can be installed" 3
   behind=$(packages_behind)
-  [[ -z $behind ]] || die "this computer's packages are older than its package lists ($behind): update Nova first, in Settings, Updates" 3
+  [[ -z $behind ]] || die "this computer's packages are older than its package lists ($behind): update Nova first, in Settings → Software Update" 3
   # Under the lock nova-update-apply takes too: it is let go first.
   exec {lock}>&-
   exec "$UPDATE_APPLY" --packages-only --package "$target"
@@ -334,7 +334,7 @@ extras_to_remove() { # extra...
 install_app() {
   local behind
   if unfinished; then
-    die "the last update did not finish: Settings, Updates finishes it, and then the app can be installed" 3
+    die "the last update did not finish: Settings → Software Update finishes it, and then the app can be installed" 3
   fi
   an_app "$target" || die "$target is not an app in Arch's catalog"
   # Before anything is changed, the package lists read included.
@@ -342,7 +342,7 @@ install_app() {
   read_missing_lists
   pacman -Si -- "$target" >/dev/null 2>&1 || die "$target is not in the release's repositories"
   behind=$(packages_behind)
-  [[ -z $behind ]] || die "this computer's packages are older than its package lists ($behind): update Nova first, in Settings, Updates" 3
+  [[ -z $behind ]] || die "this computer's packages are older than its package lists ($behind): update Nova first, in Settings → Software Update" 3
   local name
   local -a extras=() gone=() drivers=() new_extras=() new_drivers=()
   for name in "${RECIPE_WITH[@]}"; do

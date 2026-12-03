@@ -35,7 +35,7 @@ Super+Space opens it. Type to search, or go down the list:
 | Style | theme, background, font, a see-through bar |
 | Power Mode | the power mode, plugged in or on battery, each its own, on a computer with a battery |
 | Settings, App Center | open them |
-| Update | Nova and firmware updates, restarting a part of the desktop, the time zone, your password |
+| Update | Nova's, the apps' and firmware updates, restarting a part of the desktop, the time zone, your password |
 | System | lock, suspend, hibernate, log out, restart, restart to recovery, shut down; the last four ask first |
 
 A search finds more than the entries:
@@ -86,7 +86,7 @@ Open it from the menu, or with `nova settings <page>`. A page shows only where t
 | Lock Screen | password, waits before the screensaver and the lock, how long the locked screen stays on, fingerprints | `lock` |
 | Privacy | which apps use the camera, the microphone and the screen now; what uses your location; what sandboxed (Flatpak) apps may use, and Reset | `privacy` |
 | Default Apps | browser, editor, terminal | `apps` |
-| Updates | updates, firmware, release candidates, Check for problems, a bug report | `updates` |
+| Software Update | Nova's updates, firmware, release candidates, Check for problems, a bug report (the apps' updates are in the [App Center](apps.md)) | `updates` |
 | About | the version and the computer | `about` |
 
 A change of display settings goes back by itself after 15 seconds unless you keep it.

@@ -163,9 +163,9 @@ status_of() { # id field
   [ "$status" -eq 1 ]
   [ "$(status_of org.gimp.GIMP error)" = "Nova is installing an update or another app; try again once it is done" ]
   echo 3 >"$SCRATCH/pkexec-status"
-  printf "nova-apps-apply: this computer's packages are older than its package lists (glibc): update Nova first, in Settings, Updates\n" >"$SCRATCH/apply-out"
+  printf "nova-apps-apply: this computer's packages are older than its package lists (glibc): update Nova first, in Settings → Software Update\n" >"$SCRATCH/apply-out"
   run nova-apps-job install gimp --status
-  [ "$(status_of org.gimp.GIMP error)" = "this computer's packages are older than its package lists (glibc): update Nova first, in Settings, Updates" ]
+  [ "$(status_of org.gimp.GIMP error)" = "this computer's packages are older than its package lists (glibc): update Nova first, in Settings → Software Update" ]
 }
 
 @test "install --status: stopped from outside, it says so rather than staying under way" {

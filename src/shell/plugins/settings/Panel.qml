@@ -91,7 +91,7 @@ Item {
     { id: "lock", label: "Lock Screen", icon: "󰌾" },
     { id: "privacy", label: "Privacy", icon: "󰞀" },
     { id: "apps", label: "Default Apps", icon: "󰀻" },
-    { id: "updates", label: "Updates", icon: "󰚰", group: true },
+    { id: "updates", label: "Software Update", icon: "󰚰", group: true },
     { id: "about", label: "About", icon: "󰋼" }
   ]
   // Until the state is read, every page is offered; then only the ones this
@@ -1403,7 +1403,7 @@ Item {
     id: updatesPage
     Page {
       id: p
-      title: "Updates"
+      title: "Software Update"
 
       // Nova's row, its run, and whether it takes release candidates: one
       // group.

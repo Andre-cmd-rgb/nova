@@ -1,5 +1,5 @@
 #!/bin/sh
-# nova-apps-install --review <pkg> as the Updates page's test needs it: a
+# nova-apps-install --review <pkg> as the App Center's Updates test needs it: a
 # moment's reading, then a commit made from the app's name, so that a test
 # can tell whose review it has.
 [ "$1" = --review ] || exit 0

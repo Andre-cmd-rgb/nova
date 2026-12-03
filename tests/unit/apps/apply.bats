@@ -68,7 +68,7 @@ teardown() { teardown_scratch; }
   printf 'glibc 2.41-1 -> 2.42-1\nlinux 7.2-1 -> 7.3-1 [ignored]\n' >"$SCRATCH/behind"
   run "$APPLY" install gimp
   [ "$status" -eq 3 ]
-  [[ $output == *"this computer's packages are older than its package lists (glibc): update Nova first, in Settings, Updates"* ]]
+  [[ $output == *"this computer's packages are older than its package lists (glibc): update Nova first, in Settings → Software Update"* ]]
   fails grep -q 'pacman -S --needed' "$CALLS"
 }
 
@@ -176,7 +176,7 @@ teardown() { teardown_scratch; }
   : >"$CALLS"
   NOVA_UPDATE_APPLY=$SCRATCH/update-apply run "$APPLY" built /var/cache/nova/google-chrome.pkg.tar.zst
   [ "$status" -eq 3 ]
-  [[ $output == *"this computer's packages are older than its package lists (glibc): update Nova first, in Settings, Updates"* ]]
+  [[ $output == *"this computer's packages are older than its package lists (glibc): update Nova first, in Settings → Software Update"* ]]
   fails grep -q '^apply' "$CALLS"
 }
 
