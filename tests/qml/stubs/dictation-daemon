@@ -1,0 +1,19 @@
+#!/bin/bash
+# Stand-in for nova-dictationd in tests/qml/dictation-end-test.qml, outside
+# Quickshell (a Quickshell Socket would warn as the shell closes it):
+#   dictation-daemon listen <socket>   serves until killed (55 s at most)
+# Each connection is answered as $HOME/mode says ("words": listening, then
+# the words; "busy": that error), and is never closed from here: once the
+# shell has closed it, a line goes to $HOME/closes.
+if [[ ${1-} == listen ]]; then
+  exec timeout 55 socat UNIX-LISTEN:"$2",fork EXEC:"$0 answer"
+fi
+mode=$(cat "$HOME/mode" 2>/dev/null)
+while IFS= read -r line; do
+  case $mode:$line in
+    words:start) echo '{"type":"listening"}' ;;
+    words:finish) echo '{"type":"text","text":"Hello world. "}' ;;
+    busy:start) echo '{"type":"error","error":"busy"}' ;;
+  esac
+done
+echo closed >>"$HOME/closes"

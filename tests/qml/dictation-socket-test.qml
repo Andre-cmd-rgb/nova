@@ -10,13 +10,15 @@ import "plugins/dictation" as DictationPlugin
 // The shell's side of the dictation protocol (Dictation.qml) against a
 // stand-in Unix socket: start, listening, finish and words pasted; finish
 // queued before the connection opens; cancel flushed before closing; the
-// daemon closing mid-dictation (while listening and while transcribing);
-// "busy"; empty words ("Nothing heard"); the microphone worked out ahead
-// named in the start, and a muted one said by its name, by the shell or by
-// the daemon; one gone since not named; the words said till the microphone
-// stopped pasted; a Bluetooth headset's microphone got ready until its
-// first sound; the microphone asked for only once the model is there; and
-// an unreachable socket.
+// daemon closing mid-dictation (while listening and while transcribing),
+// which Quickshell warns of (PeerClosedError); "busy"; empty words ("Nothing
+// heard"); the microphone worked out ahead named in the start, and a muted
+// one said by its name, by the shell or by the daemon; one gone since not
+// named; the words said till the microphone stopped pasted; a Bluetooth
+// headset's microphone got ready until its first sound; the microphone
+// asked for only once the model is there; and an unreachable socket. After
+// an answer the stand-in, as nova-dictationd, leaves the connection for the
+// shell to close (dictation-end-test.qml has the end with no warning).
 ShellRoot {
   id: test
 
@@ -123,10 +125,7 @@ ShellRoot {
       received = []
       onLine = (c, line) => {
         if (line === "start") reply(c, { type: "listening" })
-        else if (line === "finish") {
-          reply(c, { type: "text", text: "Hello world. " })
-          closeClient(c)
-        }
+        else if (line === "finish") reply(c, { type: "text", text: "Hello world. " })
       }
       dictation.press()
       return true
@@ -149,10 +148,7 @@ ShellRoot {
       received = []
       onLine = (c, line) => {
         if (line === "start") reply(c, { type: "listening" })
-        else if (line === "finish") {
-          reply(c, { type: "text", text: "Quick. " })
-          closeClient(c)
-        }
+        else if (line === "finish") reply(c, { type: "text", text: "Quick. " })
       }
       dictation.press()
       dictation.finish()
@@ -229,10 +225,7 @@ ShellRoot {
     () => {
       received = []
       onLine = (c, line) => {
-        if (line === "start") {
-          reply(c, { type: "error", error: "busy" })
-          closeClient(c)
-        }
+        if (line === "start") reply(c, { type: "error", error: "busy" })
       }
       dictation.press()
       return true
@@ -248,10 +241,7 @@ ShellRoot {
       received = []
       onLine = (c, line) => {
         if (line === "start") reply(c, { type: "listening" })
-        else if (line === "finish") {
-          reply(c, { type: "text", text: "" })
-          closeClient(c)
-        }
+        else if (line === "finish") reply(c, { type: "text", text: "" })
       }
       dictation.press()
       return true
@@ -320,7 +310,6 @@ ShellRoot {
       onLine = (c, line) => {
         if (line.indexOf("start") === 0) {
           reply(c, { type: "error", error: "muted", microphone: "Desk Mic" })
-          closeClient(c)
         }
       }
       dictation.press()
@@ -361,7 +350,6 @@ ShellRoot {
         if (line.indexOf("start") === 0) {
           reply(c, { type: "listening", microphone: "desk.mic" })
           reply(c, { type: "text", text: "Said so far. ", stopped: true })
-          closeClient(c)
         }
       }
       dictation.press()

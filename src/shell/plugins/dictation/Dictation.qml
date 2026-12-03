@@ -227,20 +227,22 @@ Item {
     check()
   }
 
+  // The words or a reason end the dictation, and the connection is the
+  // shell's to close (nova-dictationd waits for it): a connection the daemon
+  // closed first would be an error to Qt, which Quickshell logs as a
+  // warning.
   function heard(line) {
     var answer = Model.answer(line)
     if (answer.type === "listening") microphone = answer.microphone
-    if (answer.type === "text") {
-      answered = true
-      if (phase === "listening" || phase === "transcribing") deliver(answer.text, answer.stopped)
-    } else if (answer.type === "error") {
-      answered = true
-      if (phase === "listening" || phase === "transcribing") failed(answer.error, answer.microphone)
-    }
+    if (answer.type !== "text" && answer.type !== "error") return
+    answered = true
+    daemon.connected = false
+    if (phase !== "listening" && phase !== "transcribing") return
+    if (answer.type === "text") deliver(answer.text, answer.stopped)
+    else failed(answer.error, answer.microphone)
   }
 
   function failed(error, microphoneName) {
-    daemon.connected = false
     if (error === "no-model") {
       readiness = ""
       offer("Dictation needs a " + modelSize + " speech model", "Super+D downloads it")

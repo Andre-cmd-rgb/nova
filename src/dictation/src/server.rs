@@ -12,11 +12,13 @@
 //!                         the microphone it records from, for the pill's
 //!                         wave; none where PipeWire could not be asked
 //!   shell   finish        let go: the rest is heard, and its words come
-//!   daemon  {"type":"text","text":"…"}            and the connection ends
+//!   daemon  {"type":"text","text":"…"}            and the shell closes the
+//!                                                 connection
 //!   daemon  {"type":"text","text":"…","stopped":true}
 //!                         unasked, before the let-go: the microphone
 //!                         stopped (unplugged, turned off), and these are
-//!                         the words said till then
+//!                         the words said till then; the shell closes the
+//!                         connection as after any words
 //!   shell   cancel        (or the connection closed before finish) stop,
 //!                         and forget it
 //!   daemon  {"type":"error","error":"…"}          no-model, no-engine,
@@ -25,10 +27,14 @@
 //!                                                 "microphone": its name
 //!   any     status        {"type":"status","loaded":…,"busy":…,"unload_in":…}
 //!
-//! Anything else closes the connection, as does holding no dictation for
-//! three seconds (QUIET), so that no client keeps the model loaded or the
-//! process past a sleep; past eight connections the oldest that holds none
-//! makes room.
+//! After its words, an error, a cancel or a status, the connection is the
+//! client's to close, and nothing more is heard from it: a connection the
+//! other end closes first is an error to Qt's QLocalSocket, which Quickshell
+//! logs as a warning (PeerClosedError), at every dictation's end when the
+//! daemon closed it. Anything else closes the connection, as does holding no
+//! dictation for three seconds (QUIET), and an answered one QUIET after its
+//! answer, so that no client keeps the model loaded or the process past a
+//! sleep; past eight connections the oldest that holds none makes room.
 //!
 //! The recording is pw-record's (16 kHz mono 16-bit, on a pipe: no file),
 //! from the microphone mic.rs chooses (not a Bluetooth headset's while it
@@ -293,6 +299,9 @@ struct Conn {
     stream: UnixStream,
     input: Vec<u8>,
     gone: bool,
+    /// Its last line said: the client closes it now.
+    answered: bool,
+    /// When it came, or was answered.
     since: Instant,
 }
 
@@ -332,6 +341,16 @@ impl Conn {
         {
             self.gone = true;
         }
+    }
+
+    /// Its last <line>, if any: the client closes the connection, or it is
+    /// closed QUIET after.
+    fn answer(&mut self, line: Option<&str>) {
+        if let Some(line) = line {
+            self.say(line);
+        }
+        self.answered = true;
+        self.since = Instant::now();
     }
 }
 
@@ -583,6 +602,7 @@ impl Server {
                 stream,
                 input: Vec::new(),
                 gone: false,
+                answered: false,
                 since: Instant::now(),
             });
         }
@@ -614,9 +634,16 @@ impl Server {
             return;
         };
         for line in conn.lines() {
-            // Nothing more is heard from a connection that has ended.
-            if self.conn(id).is_none_or(|c| c.gone) {
-                break;
+            // Nothing more is heard from a connection that has ended, and
+            // one answered that says more is not the shell.
+            match self.conn(id) {
+                None => break,
+                Some(c) if c.gone => break,
+                Some(c) if c.answered => {
+                    c.gone = true;
+                    break;
+                }
+                Some(_) => {}
             }
             match line.as_str() {
                 "start" => self.start(id, None),
@@ -627,14 +654,13 @@ impl Server {
                 "cancel" => {
                     self.cancel(id);
                     if let Some(conn) = self.conn(id) {
-                        conn.gone = true;
+                        conn.answer(None);
                     }
                 }
                 "status" => {
                     let status = self.status();
                     if let Some(conn) = self.conn(id) {
-                        conn.say(&status);
-                        conn.gone = true;
+                        conn.answer(Some(&status));
                     }
                 }
                 // Not the shell: nothing it says is waited for.
@@ -677,15 +703,19 @@ impl Server {
         )
     }
 
+    /// Connection <id> is answered <reason>, and a dictation it holds still
+    /// being said ends, as it would with the connection.
     fn refuse(&mut self, id: u64, reason: &str) {
-        self.answer_and_close(id, &error(reason));
+        self.answer_last(id, &error(reason));
     }
 
-    fn answer_and_close(&mut self, id: u64, line: &str) {
+    /// Connection <id> is answered its last <line> (it is the client's to
+    /// close), and a dictation it holds still being said ends.
+    fn answer_last(&mut self, id: u64, line: &str) {
         if let Some(conn) = self.conn(id) {
-            conn.say(line);
-            conn.gone = true;
+            conn.answer(Some(line));
         }
+        self.left(id);
     }
 
     /// A dictation, from <named> (the shell's choice) or the one mic.rs
@@ -715,7 +745,7 @@ impl Server {
             None => {
                 let choice = self.choose_microphone(lid_closed);
                 if let Some(name) = choice.as_ref().and_then(|c| c.muted.as_deref()) {
-                    return self.answer_and_close(id, &muted(name));
+                    return self.answer_last(id, &muted(name));
                 }
                 match choice {
                     Some(c) => (Some(c.source.name.clone()), c.said()),
@@ -989,11 +1019,10 @@ impl Server {
         }
         if let Some(conn) = self.conn(conn) {
             let stopped = if stopped { ",\"stopped\":true" } else { "" };
-            conn.say(&format!(
+            conn.answer(Some(&format!(
                 "{{\"type\":\"text\",\"text\":{}{stopped}}}",
                 quote(&text)
-            ));
-            conn.gone = true;
+            )));
         }
         self.end();
     }

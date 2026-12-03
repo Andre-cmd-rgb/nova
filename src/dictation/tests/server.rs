@@ -73,7 +73,12 @@ struct Patient {
 }
 
 impl Ear for Patient {
-    fn hear(&mut self, samples: &[f32], threads: usize, stop: &AtomicBool) -> Result<Vec<Token>, String> {
+    fn hear(
+        &mut self,
+        samples: &[f32],
+        threads: usize,
+        stop: &AtomicBool,
+    ) -> Result<Vec<Token>, String> {
         if std::mem::take(&mut self.first) {
             self.holding.store(true, Ordering::Relaxed);
             let started = Instant::now();
@@ -126,6 +131,8 @@ struct Setup {
     /// What a client wrote before the daemon served, and then went: as
     /// systemd's socket holds it while the daemon is still starting.
     early: Option<&'static str>,
+    /// The engine is Patient rather than Tones.
+    patient: bool,
     /// What says which microphones there are, in pw-dump's place (none: the
     /// default input, and no word of it).
     graph: Option<Vec<String>>,
@@ -133,8 +140,6 @@ struct Setup {
     microphone: Option<&'static str>,
     /// The lid closed, as logind would say it.
     lid_closed: bool,
-    /// The engine is Patient rather than Tones.
-    patient: bool,
 }
 
 impl Default for Setup {
@@ -147,10 +152,10 @@ impl Default for Setup {
             idle: Duration::from_secs(30),
             vocab: None,
             early: None,
+            patient: false,
             graph: None,
             microphone: None,
             lid_closed: false,
-            patient: false,
         }
     }
 }
@@ -371,6 +376,10 @@ fn the_words_come_when_let_go_and_are_kept_for_last_for_this_user_alone() {
         shell.dictate().as_deref(),
         Some(r#"{"type":"text","text":"Hello world. "}"#)
     );
+    // The shell closes it: a connection its peer closes is an error to Qt,
+    // which Quickshell logs as a warning.
+    assert!(shell.open(), "the connection is the shell's to close");
+    shell.say("start");
     assert_eq!(shell.hear(), None, "one connection is one dictation");
     assert_eq!(
         std::fs::read_to_string(daemon.last()).unwrap(),
@@ -404,7 +413,10 @@ fn a_hearing_stopped_for_the_end_loses_no_words() {
     // 0.2 s.
     let started = Instant::now();
     while !daemon.holding.load(Ordering::Relaxed) {
-        assert!(started.elapsed() < Duration::from_secs(5), "no hearing began");
+        assert!(
+            started.elapsed() < Duration::from_secs(5),
+            "no hearing began"
+        );
         thread::sleep(Duration::from_millis(5));
     }
     thread::sleep(Duration::from_millis(400));
@@ -413,7 +425,11 @@ fn a_hearing_stopped_for_the_end_loses_no_words() {
         shell.hear().as_deref(),
         Some(r#"{"type":"text","text":"Hello world. "}"#)
     );
-    assert_eq!(daemon.stopped.load(Ordering::Relaxed), 1, "the hearing under way was stopped");
+    assert_eq!(
+        daemon.stopped.load(Ordering::Relaxed),
+        1,
+        "the hearing under way was stopped"
+    );
 }
 
 #[test]
@@ -458,7 +474,12 @@ fn without_the_model_or_the_engine_it_says_so() {
         shell.say("start");
         let mut lines = vec![];
         while let Some(line) = shell.hear() {
+            let error = line.contains(r#""type":"error""#);
             lines.push(line);
+            if error {
+                assert!(shell.open(), "the connection is the shell's to close");
+                break;
+            }
         }
         assert_eq!(
             lines.last().map(String::as_str),
@@ -482,7 +503,12 @@ fn a_microphone_that_fails_or_goes_is_said() {
         shell.say("start");
         let mut lines = vec![];
         while let Some(line) = shell.hear() {
+            let error = line.contains(r#""type":"error""#);
             lines.push(line);
+            if error {
+                assert!(shell.open(), "the connection is the shell's to close");
+                break;
+            }
         }
         assert_eq!(
             lines.last().map(String::as_str),
@@ -511,6 +537,8 @@ fn a_microphone_that_stops_mid_dictation_gives_the_words_said_till_then() {
         shell.hear().as_deref(),
         Some(r#"{"type":"text","text":"Hello world. ","stopped":true}"#)
     );
+    assert!(shell.open(), "the connection is the shell's to close");
+    shell.say("finish");
     assert_eq!(shell.hear(), None, "one connection is one dictation");
     assert_eq!(
         std::fs::read_to_string(daemon.last()).unwrap(),
@@ -739,7 +767,8 @@ fn a_cancel_or_a_closed_connection_forgets_it() {
     assert_eq!(shell.hear().as_deref(), Some(r#"{"type":"listening"}"#));
     thread::sleep(Duration::from_millis(400));
     shell.say("cancel");
-    assert_eq!(shell.hear(), None);
+    assert!(shell.open(), "the connection is the shell's to close");
+    drop(shell);
     let mut shell = daemon.connect();
     shell.say("start");
     assert_eq!(shell.hear().as_deref(), Some(r#"{"type":"listening"}"#));
@@ -943,6 +972,20 @@ fn past_the_most_connections_the_oldest_waiting_are_closed_at_once() {
     for shell in newer {
         assert!(shell.open(), "a newer one closed");
     }
+}
+
+// An answered connection the client keeps open is closed QUIET after its
+// answer, as one that holds no dictation is.
+#[test]
+fn an_answered_connection_left_open_is_closed_after_a_while() {
+    let daemon = Daemon::start(Setup::default());
+    let mut status = daemon.connect();
+    status.say("status");
+    assert!(status.hear().unwrap().starts_with(r#"{"type":"status""#));
+    let started = Instant::now();
+    assert_eq!(status.hear(), None);
+    let took = started.elapsed();
+    assert!(took > QUIET / 2 && took < QUIET * 2, "{took:?}");
 }
 
 #[test]
