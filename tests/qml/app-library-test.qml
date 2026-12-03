@@ -7,9 +7,12 @@ import "services"
 // The menu's app library: the entries this desktop hides and those that ask
 // for the discrete GPU, from one read of them, and an app's icon found
 // though its package writes the icon after the entry, with nothing asked of
-// the library (the menu no longer looks for icons as it opens). The apps are
-// in the scratch home's ~/.local/share, which Quickshell's DesktopEntries
-// reads and watches.
+// the library (the menu no longer looks for icons as it opens); and an
+// entry rewritten as it was, which Quickshell reads all the entries again
+// for (and a file renamed in the home, which only Arch's 0.3.2 does:
+// packaging/quickshell/desktop-entry-watch.patch), asking nothing of it, and
+// a new entry after them, which does. The apps are in the scratch home's
+// ~/.local/share, which Quickshell's DesktopEntries reads and watches.
 ShellRoot {
   id: test
 
@@ -126,8 +129,64 @@ ShellRoot {
       when(() => library.iconFiles["nova-themed"] !== undefined, 10,
         "an icon theme installed alone is found, with no entry changed", () => {
           check(true, "an icon theme installed alone is found, with no entry changed")
-          finish()
+          unchanged()
         })
     })
+  }
+
+  // Quickshell reads every entry again at any change in a folder of them, as
+  // an app rewriting its entry as it was (Claude Code's URL handler, at each
+  // start); Arch's 0.3.2 also at one above, the home included, as an app
+  // saving a file of its own there by a rename. The apps are the same:
+  // Quickshell sends no change, and the library asks nothing again, no
+  // search and no new list for the menu. (253 such readings in seven hours
+  // of a session, on Arch's build, cost the library nothing.) A new entry
+  // written after them is how the test knows Quickshell has read them all:
+  // it reads the folders one scan at a time, each after the one before, so
+  // a change it sent for a rewrite comes before the new entry.
+  property bool markerSeen: false
+  property int changesBefore: 0
+  property int listsSent: 0
+  property int entrySearches: 0
+  property int listsBefore: 0
+  property int searchesBefore: 0
+
+  function unchanged() {
+    library.appsChanged.connect(() => listsSent++)
+    library.hiddenHereChanged.connect(() => entrySearches++)
+    DesktopEntries.applications.valuesChanged.connect(sent)
+    shell('for i in 1 2 3; do\n'
+      + '  printf "[Desktop Entry]\\nType=Application\\nName=Shown\\nExec=true\\nIcon=nova-shown\\n" >"$1/nova-shown.desktop.new" && mv "$1/nova-shown.desktop.new" "$1/nova-shown.desktop"\n'
+      + '  printf "{}" >"$HOME/.state.json.new" && mv "$HOME/.state.json.new" "$HOME/.state.json"\n'
+      + '  sleep 0.3\n'
+      + 'done\n'
+      + 'printf "[Desktop Entry]\\nType=Application\\nName=Marker\\nExec=true\\n" >"$1/nova-marker.desktop"', () => {
+      when(() => markerSeen, 10, "an entry written after the rewrites is listed", () => {
+        check(changesBefore === 0 && listsBefore === 0 && searchesBefore === 0,
+          "an entry rewritten as it was, or a file renamed in the home, asks nothing of the library ("
+          + changesBefore + " changes, " + listsBefore + " lists, " + searchesBefore + " searches)")
+        check(library.sortedEntries().some(row => row.entry.id === "nova-shown"), "the rewritten entry is still listed")
+        when(() => listsSent > 0, 10, "the new entry is a new list for the menu", () => {
+          check(library.sortedEntries().some(row => row.entry.id === "nova-marker"), "the new entry is listed")
+          finish()
+        })
+      })
+    })
+  }
+
+  // What the library has done is taken as Quickshell sends the new entry,
+  // before the library hears of it. (DesktopEntries is first asked for here,
+  // as in the library, once the folder of entries is there: Arch's
+  // Quickshell watches only the folders there as it starts; Nova's also
+  // watches one made later.)
+  function sent() {
+    if (markerSeen) return
+    if ((DesktopEntries.applications.values || []).some(entry => entry.id === "nova-marker")) {
+      listsBefore = listsSent
+      searchesBefore = entrySearches
+      markerSeen = true
+    } else {
+      changesBefore++
+    }
   }
 }
