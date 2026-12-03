@@ -1,9 +1,30 @@
+# The desktop entries the menu never lists, a desktop ID a line, each under a
+# line that says why: tools, not apps, that come with Nova's own packages or
+# with theirs. hidden-entries.sh hides an entry that came in for another app,
+# but never one of a package Nova depends on, which may be an app (Files,
+# Foot), and none while pacman cannot say what Nova depends on (as while it
+# updates Nova). A reason stands on a line of its own: an older shell, still
+# running as an update puts this file in, reads every line as an ID.
+
+# Avahi's browser of the services on the network
 avahi-discover
+# Avahi's list of the SSH servers on the network
 bssh
+# Avahi's list of the VNC servers on the network
 bvnc
+# CUPS's web page; Settings → Printers sets up printers
 cups
+# a second Foot, which works only while foot's server runs
 footclient
+# starts foot's server, and opens no window
 foot-server
+# restores a snapshot; Nova's way is to start it from the boot menu's Snapshots, then take Restore now
+limine-snapper-restore
+# Hardware Locality's map of the processor, from hwloc, which appstream's libraries need
+lstopo
+# a camera test tool, from v4l-utils, which FFmpeg needs
 qv4l2
+# a camera capture test tool, from v4l-utils
 qvidcap
+# uwsm's picker of the session's services
 uuctl

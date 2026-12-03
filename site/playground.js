@@ -39,7 +39,6 @@
     { id: "foot", name: "Foot", line: "Terminal", keywords: ["shell", "prompt", "command", "commandline"], icon: "foot", execString: "foot" },
     { id: "google-chrome", name: "Google Chrome", line: "Web Browser", keywords: [], icon: "google-chrome", execString: "/usr/bin/google-chrome-stable %U" },
     { id: "org.gnome.Loupe", name: "Image Viewer", line: "", keywords: ["Picture", "Graphics", "Loupe"], icon: "org.gnome.Loupe", execString: "loupe %U" },
-    { id: "limine-snapper-restore", name: "Limine-snapper-restore", line: "", keywords: ["snapshot", "restore", "rollback", "recovery", "backup", "btrfs", "subvolume", "snapper", "limine", "boot", "bootloader"], icon: "LimineSnapperSync", execString: "limine-snapper-restore" },
     { id: "mpv", name: "mpv Media Player", line: "Multimedia player", keywords: ["mpv", "media", "player", "video", "audio", "tv"], icon: "mpv", execString: "mpv --player-operation-mode=pseudo-gui -- %U" },
     { id: "org.gnome.TextEditor", name: "Text Editor", line: "Text Editor", keywords: ["write", "notepad"], icon: "org.gnome.TextEditor", execString: "gnome-text-editor %U" }
   ]

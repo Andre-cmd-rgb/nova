@@ -7,10 +7,11 @@ import "AppSearch.js" as AppSearch
 
 // The menu's apps: the desktop entries its Apps list shows, the icon drawn
 // for each, and launching or removing one. Two lists of desktop IDs keep an
-// entry out: Nova's launcher.hides, and the entries this desktop does not
-// list (hidden-entries.sh). The lists and the icons are found again when
-// the entries change (an install or a removal), and the icons when an icon
-// theme is installed or removed, never as the menu opens.
+// entry out: Nova's launcher.hides, the tools of its own packages that are
+// not apps, and the entries this desktop does not list (hidden-entries.sh).
+// The lists and the icons are found again when the entries change (an
+// install or a removal), and the icons when an icon theme is installed or
+// removed, never as the menu opens.
 // shell.qml makes one; the menu reaches it as shell.appLibrary.
 Item {
   id: library
@@ -272,8 +273,9 @@ Item {
     onLoadFailed: library.readNovaHides("")
   }
 
+  // launcher.hides: an ID a line, and lines of # that say why.
   function readNovaHides(text) {
-    hiddenByNova = idSet(text)
+    hiddenByNova = idSet(String(text || "").split("\n").map(function(line) { return line.replace(/(^|\s)#.*/, "") }).join("\n"))
     appsChanged()
   }
 
