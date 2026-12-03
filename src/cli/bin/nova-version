@@ -1,0 +1,55 @@
+#!/bin/bash
+
+# nova:summary=Say which Nova this is: its release, its kernel and its Arch snapshot
+# nova:args=[--short]
+
+# Which Nova this computer runs, the way a bug report wants it:
+#
+#   Nova 1.0.0
+#   Kernel 7.3.6-arch-nova
+#   Arch snapshot 2026/12/01
+#
+# The release is the installed nova package's version, written as its release
+# is named (the package's 1.0.0rc.17 is 1.0.0-rc.17); the kernel is the one
+# running; the snapshot is the Arch Linux Archive date nova update pinned this
+# system to, left out where it pinned none. `nova --version` runs this too.
+#
+# --short prints the version alone (1.0.0), for programs: nova-os-release
+# writes it into /etc/os-release.
+#
+# Exit status: 0; 1 when the nova package is not installed.
+set -euo pipefail
+
+# As root, no NOVA_ variable is read, here or by what this runs: they are
+# test seams (tests/unit/tools/installed-tree.bats). nova-os-release runs it
+# so, from a pacman hook.
+if ((EUID == 0)); then for seam in $(compgen -e -X '!NOVA_*'); do unset "$seam"; done; fi
+
+MIRRORLIST=${NOVA_MIRRORLIST:-/etc/pacman.d/nova-mirrorlist}
+
+short=0
+case $#:${1:-} in
+  0:) ;;
+  1:--short) short=1 ;;
+  *) echo 'Usage: nova version [--short]' >&2; exit 2 ;;
+esac
+
+# The nova package's version without its pkgrel, as its release names it: a
+# candidate's letters get back the "-" a pkgver cannot have (1.0.0rc.17 is
+# v1.0.0-rc.17's, packaging/nova/PKGBUILD's pkgver()); a build between tags
+# keeps its "+<commits>.g<hash>".
+line=$(pacman -Q nova 2>/dev/null) || { echo "nova-version: the nova package is not installed" >&2; exit 1; }
+pkgver=${line#nova }
+pkgver=${pkgver%-*}
+version=$(sed -E 's/^([0-9]+\.[0-9]+\.[0-9]+)([a-z]+\.[0-9]+)/\1-\2/' <<<"$pkgver")
+
+if ((short)); then
+  printf '%s\n' "$version"
+  exit 0
+fi
+
+printf 'Nova %s\n' "$version"
+printf 'Kernel %s\n' "$(uname -r)"
+# The "# arch-date: 2026/12/01" line nova update writes, as nova update says it.
+snapshot=$(sed -n -E 's/^# arch-date: *([0-9]{4}\/[0-9]{2}\/[0-9]{2}) *$/\1/p' "$MIRRORLIST" 2>/dev/null | head -n 1 || true)
+[[ -z $snapshot ]] || printf 'Arch snapshot %s\n' "$snapshot"

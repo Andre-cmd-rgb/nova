@@ -4,7 +4,7 @@
 # its words spell (nova-theme-set-white, nova-theme-set, then nova-theme) with
 # the remaining words as arguments. Helpers live in /usr/lib/nova/bin and
 # describe themselves with `# nova:summary=` lines; `# nova:hidden=true` keeps
-# one out of the help.
+# one out of the help. `nova --version` is `nova version`.
 
 set -euo pipefail
 
@@ -76,12 +76,16 @@ usage() {
   cat <<USAGE
 Usage: nova <command> [args...]
        nova help [group]
+       nova --version
 
 Groups: ${groups}
 
 \`nova help\` lists every command; \`nova help <group>\` one group's.
 USAGE
 }
+
+# The flag every command line program answers, as Nova's own command.
+[[ ${1:-} != --version ]] || set -- version "${@:2}"
 
 case ${1:-} in
   "" | -h | --help)

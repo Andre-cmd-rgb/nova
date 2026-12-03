@@ -156,8 +156,9 @@ takes_verb() { # file word
   local missing=() quoted command resolved verb
   [ "$(quoted_commands | wc -l)" -ge 80 ]
   while IFS= read -r quoted; do
-    # The dispatcher's own: its help, and its form.
-    case $quoted in "nova help"* | "nova <group>"*) continue ;; esac
+    # The dispatcher's own: its help, its form, and --version, which it
+    # answers as nova version (tests/unit/cli/version.bats).
+    case $quoted in "nova help"* | "nova <group>"* | "nova --version") continue ;; esac
     while IFS= read -r command; do
       resolved=$(helper_for "$command") || { missing+=("$command: no helper"); continue; }
       name=${resolved%%$'\t'*} verb=${resolved#*$'\t'}

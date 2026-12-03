@@ -120,6 +120,7 @@ Nova's own are in `/usr/share/nova/default/hypr/keys/`.
 | `nova apps` | the App Center in a terminal ([apps](apps.md)) |
 | `nova update`, `nova recovery` | updates, and the boot menu's snapshots ([updates](updates.md)) |
 | `nova doctor` | look the system over; `--bundle` writes a file for a bug report |
+| `nova version` | which Nova this is: its release, its kernel and its Arch snapshot (`nova --version` too) |
 | `nova power` | power modes, the discrete GPU, sleep, the undervolt ([power](power.md)) |
 | `nova dictation`, `nova calendar`, `nova calculator` | the apps of those names |
 | `nova caffeine`, `nova nightlight`, `nova notification schedule` | keeping awake, the night light, Do Not Disturb's hours |
