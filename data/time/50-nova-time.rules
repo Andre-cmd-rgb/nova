@@ -1,0 +1,15 @@
+// The time zone follows the computer about: Settings → Date & Time sets it
+// from the weather's place when asked to, with nobody there to type a
+// password, and a person picking one in the menu is not asked for one either,
+// as on a Mac. Network time on or off is as harmless. timedated's own policy
+// wants an administrator's password for both; so the person at the computer
+// (active, local, an administrator: wheel) may, through timedated alone,
+// which checks the zone is one it has. Setting the clock by hand stays behind
+// the password: a clock set wrong breaks every certificate and log.
+polkit.addRule(function (action, subject) {
+  if ((action.id == "org.freedesktop.timedate1.set-timezone" ||
+       action.id == "org.freedesktop.timedate1.set-ntp") &&
+      subject.active && subject.local && subject.isInGroup("wheel")) {
+    return polkit.Result.YES;
+  }
+});

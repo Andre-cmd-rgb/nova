@@ -1,0 +1,245 @@
+#!/bin/bash
+
+# nova:summary=Show or set the time zone, network time and the clock
+# nova:args=[--json | zones [--json] | zone [<Area/City> | automatic [on|off]] | network [on|off] | set <YYYY-MM-DD> <HH:MM>]
+
+# The computer's clock and time zone are systemd's timedated, through
+# timedatectl: it asks polkit, and Nova's rule (data/time) lets an
+# administrator at the computer set the zone and network time without a
+# password; setting the clock by hand asks for it. Settings → Date & Time and
+# the menu's Update → Timezone run this.
+#
+#   nova time                    the zone, and whether network time keeps the
+#                                clock right
+#   nova time --json             the same, for Settings
+#   nova time zones [--json]     the zones to choose from: every name
+#                                timedatectl takes; as JSON, those of a
+#                                country (zone.tab) and UTC, each with its
+#                                city and country
+#   nova time zone <Area/City>   the time zone, from now on; and the automatic
+#                                one off
+#   nova time zone automatic [on|off]
+#                                the time zone set from the weather's place:
+#                                timeZone.automatic in shell.json, which the
+#                                weather follows (its place, or the town it
+#                                finds from the internet address)
+#   nova time zone --automatic <Area/City>
+#                                the weather's: sets it only while automatic
+#                                is on, without asking for a password
+#   nova time network [on|off]   the clock set over the network (NTP)
+#   nova time set <date> <time>  the clock, by hand, with network time off
+#
+#   nova time zone Europe/Rome       the time zone, from now on
+#   nova time zone automatic on      the time zone follows the weather's place
+#   nova time network off            the clock is no longer set over the network
+#   nova time set 2026-12-03 22:40   the clock, with network time off
+
+set -euo pipefail
+
+# Words it does not take: how it is run, and exit 2.
+usage() {
+  echo "Usage: nova-time $*" >&2
+  exit 2
+}
+
+# Its help, by the nova-cmd-help beside it (on PATH or not), beside the
+# file itself, whatever link or relative path ran it: how it is run, from
+# its nova:args line, and the comment under its nova: lines.
+help() {
+  local self
+  self=$(readlink -f -- "${BASH_SOURCE[0]}")
+  "${self%/*}/nova-cmd-help" "$self"
+}
+
+# Help needs nothing else, nova-shell-config on PATH included.
+case ${1:-} in
+  -h | --help | help)
+    help
+    exit 0
+    ;;
+esac
+
+source nova-shell-config
+
+ZONEINFO=${NOVA_ZONEINFO:-/usr/share/zoneinfo}
+
+# timedated's own word on each, from `timedatectl show`.
+declare -A shown=()
+read_show() {
+  local key value
+  while IFS='=' read -r key value; do
+    [[ -n $key ]] && shown[$key]=$value
+  done < <(timedatectl show 2>/dev/null || true)
+}
+
+current_zone() {
+  read_show
+  echo "${shown[Timezone]:-}"
+}
+
+# A name the way the tables write one, and one timedatectl lists.
+valid_zone() {
+  [[ $1 =~ ^[A-Za-z0-9_+-]+(/[A-Za-z0-9_+-]+)*$ ]] && timedatectl list-timezones 2>/dev/null | grep -xF -- "$1" >/dev/null
+}
+
+# Whether the time zone follows the weather's place: shell.json's
+# timeZone.automatic.
+automatic() {
+  [[ $(in_effect | jq -r '.timeZone | objects | .automatic == true') == true ]]
+}
+
+set_automatic() { # true|false
+  # shellcheck disable=SC2016 # jq's own variable
+  commit '.timeZone = (.timeZone | objects // {}) + {automatic: $on}' --argjson on "$1"
+}
+
+# A zone's city and country, as "Rome<TAB>Italy": the city from its name, the
+# country from zone.tab and iso3166.tab; none for UTC and the like.
+place_of() { # zone
+  awk -F '\t' -v zone="$1" '
+    FILENAME ~ /iso3166/ { if (!/^#/) country[$1] = $2; next }
+    !/^#/ && $3 == zone { code = $1 }
+    END {
+      city = zone
+      sub(/.*\//, "", city)
+      gsub(/_/, " ", city)
+      print city "\t" (code in country ? country[code] : "")
+    }' "$ZONEINFO/iso3166.tab" "$ZONEINFO/zone.tab" 2>/dev/null || printf '%s\t\n' "${1##*/}"
+}
+
+status_json() {
+  local zone city country
+  read_show
+  zone=${shown[Timezone]:-}
+  IFS=$'\t' read -r city country < <(place_of "$zone")
+  jq -nc --arg zone "$zone" --arg city "$city" --arg country "$country" \
+    --arg ntp "${shown[NTP]:-}" --arg canNtp "${shown[CanNTP]:-}" --arg synced "${shown[NTPSynchronized]:-}" \
+    --argjson automatic "$(automatic && echo true || echo false)" \
+    '{zone: $zone, city: $city, country: $country, ntp: ($ntp == "yes"), canNtp: ($canNtp == "yes"),
+      synced: ($synced == "yes"), automaticZone: $automatic}'
+}
+
+status() {
+  local zone city country
+  read_show
+  zone=${shown[Timezone]:-}
+  IFS=$'\t' read -r city country < <(place_of "$zone")
+  echo "Time zone: ${city}${country:+, $country} ($zone)$(automatic && echo ', from the weather'"'"'s place' || true)"
+  if [[ ${shown[NTP]:-} == yes ]]; then
+    echo "Network time: on, $([[ ${shown[NTPSynchronized]:-} == yes ]] && echo synchronised || echo 'not synchronised yet')"
+  else
+    echo "Network time: off"
+  fi
+}
+
+# The zones of a country, and UTC, as JSON: [{zone, city, country}], by
+# city; the one in use among them whatever it is.
+zones_json() {
+  local zone
+  zone=$(current_zone)
+  timedatectl list-timezones 2>/dev/null |
+    awk -F '\t' -v current="$zone" '
+      FILENAME ~ /iso3166/ { if (!/^#/) country[$1] = $2; next }
+      FILENAME ~ /zone\.tab/ { if (!/^#/) code[$3] = $1; next }
+      ($0 in code) || $0 == "UTC" || $0 == current {
+        city = $0
+        sub(/.*\//, "", city)
+        gsub(/_/, " ", city)
+        print $0 "\t" city "\t" (($0 in code) && (code[$0] in country) ? country[code[$0]] : "")
+      }' "$ZONEINFO/iso3166.tab" "$ZONEINFO/zone.tab" - |
+    jq -Rsc 'split("\n") | map(select(. != "") | split("\t") | {zone: .[0], city: .[1], country: .[2]}) | sort_by(.city)'
+}
+
+zone() {
+  local zone=${1:-} was city country from_weather=false
+  if [[ $zone == --automatic ]]; then
+    from_weather=true
+    zone=${2:-}
+    (($# == 2)) || usage "zone --automatic <Area/City>"
+  elif [[ $zone == automatic ]]; then
+    (($# <= 2)) || usage "zone automatic [on|off]"
+    case ${2:-} in
+      '') automatic && echo on || echo off ;;
+      on) set_automatic true && echo "The time zone follows the weather's place." ;;
+      off) set_automatic false && echo "The time zone stays as it is set." ;;
+      *) fail "automatic is on or off, not '$2'" ;;
+    esac
+    return 0
+  fi
+  if (($# == 0)); then
+    current_zone
+    return 0
+  fi
+  (($# == 1)) || $from_weather || usage "zone <Area/City>"
+  valid_zone "$zone" || fail "no time zone '$zone'; nova time zones lists them"
+  was=$(current_zone)
+  if $from_weather; then
+    # The weather's answer counts only while the zone follows it, and asks
+    # for nothing: without the rule's yes, it is left as it is.
+    automatic || return 0
+    [[ $zone != "$was" ]] || return 0
+    timedatectl --no-ask-password set-timezone "$zone" || fail "could not set the time zone to $zone"
+  else
+    [[ $zone == "$was" ]] || timedatectl set-timezone "$zone" || fail "could not set the time zone to $zone"
+    # A zone picked by hand holds: the weather's place no longer moves it.
+    if automatic; then set_automatic false; fi
+  fi
+  # The bar's clock reads the new zone's hours now, not at its next minute.
+  nova-shell -q nova.clock refresh || true
+  IFS=$'\t' read -r city country < <(place_of "$zone")
+  if $from_weather; then
+    nova-notification-send "Time zone changed to ${city}${country:+, $country}" "From the weather's place. Settings → Date & Time turns this off." || true
+  else
+    echo "The time zone is ${city}${country:+, $country} ($zone)."
+  fi
+}
+
+network() {
+  (($# <= 1)) || usage "network [on|off]"
+  case ${1:-} in
+    '')
+      read_show
+      [[ ${shown[NTP]:-} == yes ]] && echo on || echo off
+      ;;
+    on | off)
+      read_show
+      [[ ${shown[CanNTP]:-yes} == yes ]] || fail "no network time service is installed (systemd-timesyncd)"
+      timedatectl set-ntp "$([[ $1 == on ]] && echo true || echo false)" || fail "could not turn network time $1"
+      echo "Network time is $1."
+      ;;
+    *) fail "network is on or off, not '$1'" ;;
+  esac
+}
+
+set_clock() {
+  local day=${1:-} time=${2:-}
+  (($# == 2)) || usage "set <YYYY-MM-DD> <HH:MM>"
+  [[ $day =~ ^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$ ]] || fail "a date is YYYY-MM-DD, as 2026-12-03, not '$day'"
+  date -d "$day" +%F >/dev/null 2>&1 && [[ $(date -d "$day" +%F) == "$day" ]] || fail "there is no day $day"
+  [[ $time =~ ^([01][0-9]|2[0-3]):[0-5][0-9](:[0-5][0-9])?$ ]] || fail "a time is HH:MM, as 22:40, not '$time'"
+  [[ $time == *:*:* ]] || time+=:00
+  read_show
+  [[ ${shown[NTP]:-} != yes ]] || fail "network time sets the clock; turn it off first: nova time network off"
+  timedatectl set-time "$day $time" || fail "could not set the clock"
+  nova-shell -q nova.clock refresh || true
+  echo "The clock is set to $day $time."
+}
+
+case ${1:-} in
+  '') status ;;
+  --json) status_json ;;
+  zones)
+    case ${2:-} in
+      '') timedatectl list-timezones ;;
+      --json) zones_json ;;
+      *) usage "zones [--json]" ;;
+    esac
+    ;;
+  zone) shift; zone "$@" ;;
+  network) shift; network "$@" ;;
+  set) shift; set_clock "$@" ;;
+  *)
+    echo "nova-time: no command '$1'; try nova time --help" >&2
+    exit 2
+    ;;
+esac

@@ -148,6 +148,7 @@ A key of yours with a description shows in Settings under Your Own. Nova's own a
 | `nova caffeine`, `nova idle`, `nova nightlight`, `nova notification schedule` | keeping awake, the waits before the screensaver, the lock and the screen off, the night light, Do Not Disturb's hours |
 | `nova monitor`, `nova input`, `nova display text size` | displays, keyboard and mouse, text size |
 | `nova shortcuts` | the keyboard shortcuts: list them, change one, turn one off, restore them |
+| `nova time` | the time zone, network time and the clock |
 | `nova audio`, `nova bluetooth`, `nova network band`, `nova dns` | sound, Bluetooth, Wi-Fi band, DNS |
 | `nova privacy` | what sandboxed (Flatpak) apps may use: the camera, the microphone, the location and more; `reset <app>` makes one ask again |
 | `nova battery`, `nova screentime` | battery life and its limit, Screen Time |

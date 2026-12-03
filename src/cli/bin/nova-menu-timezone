@@ -2,11 +2,12 @@
 
 # nova:summary=Select and set the system timezone
 
+# The zones and the change are nova time's, as Settings → Date & Time has
+# them: a zone picked here holds, and the automatic one goes off.
+
 set -euo pipefail
 
-timezone=$(timedatectl list-timezones | nova-menu-select "Set timezone" -- --width 520 --maxheight 520) || exit 0
+timezone=$(nova-time zones | nova-menu-select "Set timezone" -- --width 520 --maxheight 520) || exit 0
 [[ -n $timezone ]] || exit 0
-# timedated asks for authorization through polkit.
-timedatectl set-timezone "$timezone"
-nova-shell -q nova.clock refresh
+nova-time zone "$timezone" >/dev/null
 nova-notification-send "Timezone is now set to $timezone"

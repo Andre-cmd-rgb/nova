@@ -17,6 +17,7 @@ ShellRoot {
 
   FileView { id: critical; path: test.rules + "50-nova-battery-critical.rules"; blockLoading: true; printErrors: false }
   FileView { id: fwupd; path: test.rules + "50-nova-fwupd-quit.rules"; blockLoading: true; printErrors: false }
+  FileView { id: time; path: test.rules + "50-nova-time.rules"; blockLoading: true; printErrors: false }
 
   // The rules one file adds, each a function(action, subject).
   function load(file) {
@@ -66,6 +67,17 @@ ShellRoot {
     test.check(answer(quit, "org.freedesktop.fwupd.quit", {}, { groups: [] }) === "", "an account outside wheel may not")
     test.check(answer(quit, "org.freedesktop.fwupd.quit", {}, { active: false }) === "", "nor one in the background")
     test.check(answer(quit, "org.freedesktop.fwupd.update-internal", {}, {}) === "", "nothing else of fwupd's")
+
+    const clock = load(time)
+    test.check(clock.length === 1, "the time's file adds one rule")
+    for (const id of ["org.freedesktop.timedate1.set-timezone", "org.freedesktop.timedate1.set-ntp"]) {
+      test.check(answer(clock, id, {}, {}) === "yes", "an administrator at the computer may " + id.split(".").pop())
+      test.check(answer(clock, id, {}, { groups: [] }) === "", "an account outside wheel may not " + id.split(".").pop())
+      test.check(answer(clock, id, {}, { active: false }) === "", "nor one in the background: " + id.split(".").pop())
+      test.check(answer(clock, id, {}, { local: false }) === "", "nor one from far away: " + id.split(".").pop())
+    }
+    for (const id of ["org.freedesktop.timedate1.set-time", "org.freedesktop.timedate1.set-local-rtc", "org.freedesktop.locale1.set-locale"])
+      test.check(answer(clock, id, {}, {}) === "", "not " + id + ": the clock set by hand asks for the password")
 
     console.log("DONE")
     Qt.quit()
