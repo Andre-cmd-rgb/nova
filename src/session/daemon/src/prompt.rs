@@ -45,6 +45,7 @@ pub enum Glyph {
     Key,
     Keyring,
     Share,
+    Picture,
 }
 
 impl Glyph {
@@ -56,6 +57,7 @@ impl Glyph {
             Glyph::Key => "key",
             Glyph::Keyring => "keyring",
             Glyph::Share => "share",
+            Glyph::Picture => "picture",
         }
     }
 }

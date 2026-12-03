@@ -44,6 +44,7 @@ mod sleep;
 #[cfg(test)]
 mod testing;
 mod trayquit;
+mod wallpaper;
 
 use std::ffi::c_int;
 use std::thread;
@@ -123,7 +124,8 @@ fn provide_share_picker() {
 
 fn main() {
     // The same program answers for gpg-agent, for the screen-sharing portal,
-    // for mobile-data's SIM PIN and for a tray icon's Quit under other names:
+    // for mobile-data's SIM PIN, for a tray icon's Quit and for the file
+    // picker Nova's own programs open, under other names:
     // one copy of the card's and the bus's code, and no program more to keep
     // in memory.
     let called = std::env::args_os()
@@ -135,6 +137,7 @@ fn main() {
         Some("nova-share-picker") => std::process::exit(share::main()),
         Some("nova-sim-pin") => std::process::exit(simpin::main()),
         Some("nova-tray-quit") => std::process::exit(trayquit::main()),
+        Some("nova-file-picker") => std::process::exit(filechooser::main()),
         _ => {}
     }
     let ctx = match Context::from_env() {

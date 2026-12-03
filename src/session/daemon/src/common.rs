@@ -111,6 +111,49 @@ impl Context {
         }
     }
 
+    /// Runs a helper and waits for it, for <limit> at most: then it is asked
+    /// to end (SIGTERM), and made to a few seconds after. Its exit status, or
+    /// none when it could not start, a signal ended it or it ran too long.
+    pub fn run_for(&self, argv: &[&str], limit: Duration) -> Option<i32> {
+        let (program, args) = argv.split_first()?;
+        let mut command = self.command(program);
+        // What it prints (paths, for nova-theme) stays out of the journal.
+        command.args(args).stdout(Stdio::null());
+        let mut child = match retry_busy(|| command.spawn()) {
+            Ok(child) => child,
+            Err(e) => {
+                say!("nova-sessiond", "could not run {program}: {e}");
+                return None;
+            }
+        };
+        let started = std::time::Instant::now();
+        let mut asked = false;
+        loop {
+            match child.try_wait() {
+                Ok(Some(status)) => return if asked { None } else { status.code() },
+                Ok(None) => {}
+                Err(_) => return None,
+            }
+            let ran = started.elapsed();
+            if ran >= limit + Duration::from_secs(5) {
+                let _ = child.kill();
+                let _ = child.wait();
+                return None;
+            }
+            if ran >= limit && !asked {
+                say!(
+                    "nova-sessiond",
+                    "{program} ran for {}s: ending it",
+                    limit.as_secs()
+                );
+                // SAFETY: a plain call, on our own child.
+                unsafe { kill(child.id() as c_int, 15) };
+                asked = true;
+            }
+            thread::sleep(Duration::from_millis(50));
+        }
+    }
+
     /// Starts a helper without waiting for it, and reaps it once it ends.
     pub fn spawn(&self, argv: &[&str], quiet: bool) -> Option<u32> {
         let (program, args) = argv.split_first()?;
@@ -212,6 +255,7 @@ extern "C" {
     fn inotify_add_watch(fd: c_int, path: *const c_char, mask: u32) -> c_int;
     fn pipe2(fds: *mut c_int, flags: c_int) -> c_int;
     fn flock(fd: c_int, operation: c_int) -> c_int;
+    fn kill(pid: c_int, signal: c_int) -> c_int;
 }
 
 pub const IN_ATTRIB: u32 = 0x4;
