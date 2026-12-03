@@ -79,7 +79,9 @@ main_kernel() {
 # NVIDIA cards on nouveau, with NVK for Vulkan: NVIDIA's own driver
 # blacklists nouveau and drives nothing older than Turing, so on the
 # computers it does not fit it would leave no driver at all. Nor does it take
-# a model's profile.
+# a model's profile. Profiles an owner made on the live system
+# (/etc/nova/hardware) are not the new computer's, so none are read
+# (NOVA_HARDWARE_LOCAL='', here and in hardware_profile).
 hardware_packages() {
   local kernel=$1 portable=()
   ((!PORTABLE)) || portable=(--portable)

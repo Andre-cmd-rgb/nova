@@ -375,10 +375,10 @@ check_hardware() {
   fi
   report -- "hardware profile: $profile"
 
-  # What the profile adds (firmware, a driver, a reader's package) comes with
-  # nova update, so one missing is an update yet to run, or one that could not
-  # install it. Which they are is nova-hw-packages', as nova update and the
-  # installer read them.
+  # What the profile adds (firmware, a driver, a fingerprint reader's package)
+  # comes with nova update, so one missing is an update yet to run, or one that
+  # could not install it. Which they are is nova-hw-packages', as nova update
+  # and the installer read them.
   mapfile -t wanted < <(nova-hw-packages --profile 2>/dev/null | grep . || true)
   ((${#wanted[@]})) || return 0
   missing=$(pacman -T "${wanted[@]}" 2>/dev/null || true)
