@@ -1,0 +1,5 @@
+# Text Editor, its text too, light or dark as Nova's theme is: it follows
+# color-scheme, which nova-theme-apply sets, and libadwaita through the
+# settings portal. Its own default, held here so that it stays so.
+[org.gnome.TextEditor]
+style-variant='follow'

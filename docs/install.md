@@ -55,7 +55,7 @@ It asks which stick (each listed with what it holds now), then what goes on it:
 | Drivers | the microcode, firmware and graphics drivers this computer needs ([hardware](hardware.md#what-the-installer-picks)) |
 | Swap | a swap file the size of the memory, for hibernation, but no more than an eighth of the disk: on a disk less than eight times the memory, hibernating can fail when what is in memory does not fit in it |
 | Account | yours, an administrator through sudo; root's password is locked. Nova sets up one account today. |
-| Apps | Chrome, the default browser: at the end when online, else once the computer is online |
+| Apps | Nova's own (Files, Text Editor, the terminal, Loupe, mpv: [using](using.md#apps-that-come-with-nova)), and Chrome, the default browser: at the end when online, else once the computer is online |
 | Log | `/var/log/nova-install.log`, with how long each step took |
 
 **Encryption** makes the btrfs partition LUKS2: the disk asks for its passphrase at every start, and without it nothing on the disk can be read, by anyone. The EFI partition stays plain so the firmware can start the kernel. The TPM is never used.

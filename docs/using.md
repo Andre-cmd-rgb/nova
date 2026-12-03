@@ -168,6 +168,7 @@ Settings → Printers. A modern USB or network printer needs no setting up; an o
 | Chrome | the web, its toolbar in the theme's color (installed once the computer is online) |
 | Files (Nautilus) | files, phones, cameras, network shares |
 | foot | the terminal |
+| Text Editor | text files, and the code and settings files you open to read (VS Code, from the App Center, opens them where Text Editor is gone) |
 | Loupe, mpv | photos; video and music |
 | btop | Activity: what is running (Super+Ctrl+T) |
 

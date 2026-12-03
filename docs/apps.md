@@ -32,7 +32,7 @@ An `<app>` is its ID (`org.gimp.GIMP`), package (`gimp`) or name (`chrome`).
 
 An app in more than one place is one app, and installs from Arch first: that is the version the release was tested with, it uses the system's theme, fonts and file dialogs, and it is usually far smaller (GIMP: 43 MB from Arch, 103 MB plus a 433 MB runtime from Flathub). Discord goes to Flathub first: it wants its newest release, which a pinned snapshot lags behind. Flathub has its own case: no password, often a newer version, a sandbox. **From** offers the other source.
 
-The menu lists the apps you installed and Nova's own. An app that came in only because another one needs it (Hardware Locality, with Kdenlive's libraries) is a helper and stays out of the menu. Installing it from the App Center, or with `sudo pacman -D --asexplicit <package>`, makes it yours, and the menu shows it.
+The menu lists the apps you installed and Nova's own (Files, Text Editor, the terminal, Loupe, mpv), which come and update with Nova. An app that came in only because another one needs it (Hardware Locality, with Kdenlive's libraries) is a helper and stays out of the menu. Installing it from the App Center, or with `sudo pacman -D --asexplicit <package>`, makes it yours, and the menu shows it.
 
 ## Games
 

@@ -39,7 +39,8 @@
     { id: "google-chrome", name: "Google Chrome", line: "Web Browser", keywords: [] },
     { id: "org.gnome.Loupe", name: "Image Viewer", line: "", keywords: ["Picture", "Graphics", "Loupe"] },
     { id: "limine-snapper-restore", name: "Limine-snapper-restore", line: "", keywords: ["snapshot", "restore", "rollback", "recovery", "backup", "btrfs", "subvolume", "snapper", "limine", "boot", "bootloader"] },
-    { id: "mpv", name: "mpv Media Player", line: "Multimedia player", keywords: ["mpv", "media", "player", "video", "audio", "tv"] }
+    { id: "mpv", name: "mpv Media Player", line: "Multimedia player", keywords: ["mpv", "media", "player", "video", "audio", "tv"] },
+    { id: "org.gnome.TextEditor", name: "Text Editor", line: "Text Editor", keywords: ["write", "notepad"] }
   ]
   const library = {
     sortedEntries: () => apps.map(entry => ({ entry: Object.assign({ icon: "", keywords: [] }, entry) })),
