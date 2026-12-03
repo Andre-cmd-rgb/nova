@@ -66,6 +66,18 @@ rules() { # [profile]
   [ "$output" = "cm_auto_hdr=0" ]
 }
 
+# Hyprland's log has the time on each line, and only the lines it keeps
+# with its logs off: on, it would have one for each touch on the touchpad.
+@test "hypr: Hyprland's log has the time on each line, and its own logs stay off" {
+  BEHAVIOR=$REPO_ROOT/data/hypr/behavior.lua run lua -e '
+    local debug = {}
+    hl = { config = function(c) for k, v in pairs(c.debug or {}) do debug[k] = v end end }
+    dofile(os.getenv("BEHAVIOR"))
+    print("disable_time=" .. tostring(debug.disable_time) .. " disable_logs=" .. tostring(debug.disable_logs))' </dev/null
+  [ "$status" -eq 0 ]
+  [ "$output" = "disable_time=false disable_logs=nil" ]
+}
+
 # data/hypr/gpu.lua against a fake /sys/bus/pci/devices: one graphics card per
 # argument, vendor:device:boot_vga (- for no boot_vga file), and a network card,
 # which it must pass over. Prints the four facts.

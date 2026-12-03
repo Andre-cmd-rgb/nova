@@ -44,4 +44,13 @@ hl.config({
   -- color gamut is enabled but the display is not in 10-bit mode", over the
   -- video. Off, the video plays tone-mapped to the display, as in a window.
   render = { cm_auto_hdr = 0 },
+
+  -- Hyprland's log ($XDG_RUNTIME_DIR/hypr/*/hyprland.log) has the time on
+  -- each line. Its own lines stay off, as by default; the log then has
+  -- aquamarine's: how the displays, the graphics card and the input devices
+  -- came up, and after the first frame input devices and displays added and
+  -- removed, udev, modesets and the session, but no line for each input
+  -- event or cursor buffer (packaging/hyprland/aquamarine-event-lines.patch),
+  -- so a slow start, a dock or a wake can be read in it.
+  debug = { disable_time = false },
 })
