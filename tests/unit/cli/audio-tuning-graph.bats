@@ -6,7 +6,8 @@
 # made by hand. A graph PipeWire cannot load has no sink, and a control it
 # cannot set is caught too. Tones played through the P1's come out at the
 # levels measured when it was built from PipeWire's own nodes
-# (data/audio/tunings/thinkpad-p1-gen4i/filter-chain.conf).
+# (data/audio/tunings/thinkpad-p1-gen4i/filter-chain.conf), and its limiter
+# holds them to -1 dBFS without the clamps after it.
 
 load ../test_helper
 
@@ -164,31 +165,35 @@ controls_set() {
   done
 }
 
-# Three tones of 0.6 s, 0.2 s apart: 1 kHz at -12 dBFS (the equaliser alone),
-# 80 Hz at -30 dBFS (the bass enhancer) and 100 Hz at 0 dBFS (limited). Each
-# one's level, in dBFS RMS over its middle, and the loudest sample of all.
-@test "the P1's tuning: its levels as measured, and no sample above -1 dBFS" {
+# Four tones of 0.6 s, 0.2 s apart, in $SCRATCH/in.wav: 1 kHz at -12 dBFS
+# (the equaliser alone), 80 Hz at -30 dBFS (the bass enhancer), 100 Hz at
+# 0 dBFS (limited), and 8 kHz at 0 dBFS from its first sample, which the
+# limiter has to be ready for.
+tones() {
   lua - "$SCRATCH/in.wav" <<'LUA'
     local R, out = 48000, {}
-    local function tone(f, db)
+    local function tone(f, db, sudden)
       local a, n, fade = 10 ^ (db / 20), math.floor(0.6 * R), math.floor(0.01 * R)
       for i = 0, n - 1 do
-        local g = math.min(1, i / fade, (n - 1 - i) / fade)
+        local g = sudden and 1 or math.min(1, i / fade, (n - 1 - i) / fade)
         local v = a * g * math.sin(2 * math.pi * f * i / R)
         out[#out + 1] = string.pack("<ff", v, v)
       end
       for i = 1, math.floor(0.2 * R) do out[#out + 1] = string.pack("<ff", 0, 0) end
     end
-    tone(1000, -12); tone(80, -30); tone(100, 0)
+    tone(1000, -12); tone(80, -30); tone(100, 0); tone(8000, 0, true)
     local data = table.concat(out)
     local f = io.open(arg[1], "wb")
     f:write("RIFF", string.pack("<I4", 36 + #data), "WAVE", "fmt ",
       string.pack("<I4I2I2I4I4I2I2", 16, 3, 2, R, R * 8, 8, 32), "data", string.pack("<I4", #data), data)
     f:close()
 LUA
-  start_tuning "$REPO_ROOT/data/audio/tunings/thinkpad-p1-gen4i"
-  play_through
-  run lua - "$SCRATCH/out.wav" <<'LUA'
+}
+
+# What came out in $SCRATCH/out.wav: the first three tones' levels, in dBFS
+# RMS over their middle, a line each, then the loudest sample of all.
+levels() {
+  lua - "$SCRATCH/out.wav" <<'LUA'
     local f = io.open(arg[1], "rb"); local data = f:read("a"); f:close()
     local R, left, peak = 48000, {}, 0
     -- the data chunk, after the header pw-record wrote
@@ -206,8 +211,15 @@ LUA
       for i = a, b - 1 do s = s + left[i] ^ 2 end
       print(string.format("%.2f", 10 * math.log(s / (b - a), 10)))
     end
-    print(string.format("%.6f", peak))
+    print(string.format("%.9f", peak))
 LUA
+}
+
+@test "the P1's tuning: its levels as measured" {
+  tones
+  start_tuning "$REPO_ROOT/data/audio/tunings/thinkpad-p1-gen4i"
+  play_through
+  run levels
   [ "$status" -eq 0 ]
   echo "$output"
   # As measured, to 0.15 dB: -22.46, -20.51 and -3.88 (Calf's and LSP's
@@ -215,5 +227,25 @@ LUA
   awk 'NR == 1 { exit !($1 > -22.61 && $1 < -22.31) }' <<<"$output"
   awk 'NR == 2 { exit !($1 > -20.66 && $1 < -20.36) }' <<<"$output"
   awk 'NR == 3 { exit !($1 > -4.03 && $1 < -3.73) }' <<<"$output"
-  awk 'NR == 4 { exit !($1 <= 0.891001) }' <<<"$output"
+}
+
+# The graph's last nodes clamp every sample to -1 dBFS, so its own output
+# says nothing of its limiter: with those two taken out, the limiter alone
+# holds every sample to -1 dBFS, and reaches it. The sound has to be delayed
+# to meet its gain at the loudest sample: two samples off either way, the
+# sudden 8 kHz gets through.
+@test "the P1's tuning: its limiter alone, without the clamps after it, holds every sample to -1 dBFS" {
+  local dir=$SCRATCH/unclamped
+  mkdir -p "$dir"
+  sed -E 's/name = (out_[lr]) +label = clamp .*/name = \1 label = copy }/' \
+    "$REPO_ROOT/data/audio/tunings/thinkpad-p1-gen4i/filter-chain.conf" >"$dir/filter-chain.conf"
+  [ "$(grep -cE 'name = out_[lr] label = copy }' "$dir/filter-chain.conf")" -eq 2 ]
+  fails grep -q 'label = clamp .*0\.891' "$dir/filter-chain.conf"
+  tones
+  start_tuning "$dir"
+  play_through
+  run levels
+  [ "$status" -eq 0 ]
+  echo "$output"
+  awk 'NR == 4 { exit !($1 <= 0.891 * (1 + 1e-6) && $1 > 0.89) }' <<<"$output"
 }
