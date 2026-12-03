@@ -15,8 +15,8 @@ setup() {
   export NOVA_SYS="$SCRATCH/sysfs" NOVA_PROC="$SCRATCH/proc" NOVA_PORTABLE_MARKER="$SCRATCH/portable"
   export NOVA_HARDWARE="$SCRATCH/hardware"
   unset WAYLAND_DISPLAY HYPRLAND_INSTANCE_SIGNATURE
-  mkdir -p "$HOME" "$SCRATCH/bin" "$NOVA_MODULES_DIR/6.17.0-nova1" "$NOVA_BOOT_ESP" "$NOVA_SYS/bus/pci/devices" "$NOVA_PROC"
-  write_file "$NOVA_MODULES_DIR/6.17.0-nova1/modules.order" 'kernel/fs/btrfs/btrfs.ko'
+  mkdir -p "$HOME" "$SCRATCH/bin" "$NOVA_MODULES_DIR/6.17.0-arch-nova" "$NOVA_BOOT_ESP" "$NOVA_SYS/bus/pci/devices" "$NOVA_PROC"
+  write_file "$NOVA_MODULES_DIR/6.17.0-arch-nova/modules.order" 'kernel/fs/btrfs/btrfs.ko'
   write_file "$NOVA_SYSFS_BTRFS/f00d/devinfo/1/error_stats" $'write_errs 0\nread_errs 0\nflush_errs 0\ncorruption_errs 0\ngeneration_errs 0\n'
   write_file "$NOVA_PAM_DIR/nova-lock-password"
   write_file "$NOVA_SNAPPER_CONFIG"
@@ -27,7 +27,8 @@ setup() {
   # -T names what of its arguments is in NOT_INSTALLED.
   stub pacman 'case $1 in -Q) echo "nova 1.0.0beta.1-1" ;; -Qk) echo "nova: 1200 total files, $MISSING missing files" ;;
     -T) shift; for p in "$@"; do [[ " ${NOT_INSTALLED:-} " != *" $p "* ]] || echo "$p"; done ;; esac'
-  stub uname 'echo 6.17.0-nova1'
+  # The running kernel: its release, and with -v the date of its build.
+  stub uname 'case ${1:-} in -v) echo "#1 SMP PREEMPT_DYNAMIC Thu, 03 Dec 2026 10:00:00 +0000" ;; *) echo 6.17.0-arch-nova ;; esac'
   stub systemctl 'case " $* " in
     *" is-active "*"ModemManager"*) [[ -z ${MM_STOPPED:-} ]] ;;
     *" --user "*"--failed"*) [[ -z $USER_FAILED ]] || echo "$USER_FAILED loaded failed failed A unit" ;;
@@ -185,15 +186,15 @@ doctor() { "$REPO_ROOT/src/cli/bin/nova-doctor" "$@"; }
 
 @test "a kernel updated since boot is a warning" {
   run doctor
-  [[ $output == *"ok    the running kernel and its drivers are the installed ones (6.17.0-nova1)"* ]]
-  rm -r "$NOVA_MODULES_DIR/6.17.0-nova1"
+  [[ $output == *"ok    the running kernel and its drivers are the installed ones (6.17.0-arch-nova)"* ]]
+  rm -r "$NOVA_MODULES_DIR/6.17.0-arch-nova"
   run doctor
   [ "$status" -eq 0 ]
   [[ $output == *"warn  the kernel was updated since this boot"* ]]
   # Its folder kept by files no package owns: depmod's indexes, left by a
   # transaction stopped before its hooks, or a DKMS module.
-  write_file "$NOVA_MODULES_DIR/6.17.0-nova1/modules.alias"
-  write_file "$NOVA_MODULES_DIR/6.17.0-nova1/updates/dkms/v4l2loopback.ko.zst"
+  write_file "$NOVA_MODULES_DIR/6.17.0-arch-nova/modules.alias"
+  write_file "$NOVA_MODULES_DIR/6.17.0-arch-nova/updates/dkms/v4l2loopback.ko.zst"
   run doctor
   [[ $output == *"warn  the kernel was updated since this boot"* ]]
 }
@@ -201,14 +202,47 @@ doctor() { "$REPO_ROOT/src/cli/bin/nova-doctor" "$@"; }
 # kernel-modules-hook keeps the replaced kernel's modules until the restart:
 # there, and no package's.
 @test "a kernel updated since boot is a warning when its modules are kept too" {
-  echo linux-nova >"$NOVA_MODULES_DIR/6.17.0-nova1/pkgbase"
+  echo linux-nova >"$NOVA_MODULES_DIR/6.17.0-arch-nova/pkgbase"
   stub pacman 'case $1 in -Q) echo "nova 1.0.0beta.1-1" ;; -Qk) echo "nova: 1200 total files, 0 missing files" ;;
     -Qqo) [[ -n ${OWNER:-} ]] && echo "$OWNER" ;; esac'
   OWNER=linux-nova run doctor
-  [[ $output == *"ok    the running kernel and its drivers are the installed ones (6.17.0-nova1)"* ]]
+  [[ $output == *"ok    the running kernel and its drivers are the installed ones (6.17.0-arch-nova)"* ]]
   run doctor
   [ "$status" -eq 0 ]
   [[ $output == *"warn  the kernel was updated since this boot"*"Restart to use it."* ]]
+}
+
+# The same release can hold another build: the same package version put in
+# again from another build of it (one made by hand, with pacman -U) replaces
+# the files in the running kernel's folder, its package's still. The kernel
+# image there says which build it is, and with what date.
+@test "another build in the running kernel's folder is a kernel updated since boot" {
+  echo linux-nova >"$NOVA_MODULES_DIR/6.17.0-arch-nova/pkgbase"
+  stub pacman 'case $1 in -Q) echo "nova 1.0.0beta.1-1" ;; -Qk) echo "nova: 1200 total files, 0 missing files" ;;
+    -Qqo) echo linux-nova ;; esac'
+  bzimage "$NOVA_MODULES_DIR/6.17.0-arch-nova/vmlinuz" \
+    "6.17.0-arch-nova (linux-nova@archlinux) #1 SMP PREEMPT_DYNAMIC Thu, 03 Dec 2026 10:00:00 +0000"
+  run doctor
+  [[ $output == *"ok    the running kernel and its drivers are the installed ones (6.17.0-arch-nova)"* ]]
+  bzimage "$NOVA_MODULES_DIR/6.17.0-arch-nova/vmlinuz" \
+    "6.17.0-arch-nova (linux-nova@archlinux) #1 SMP PREEMPT_DYNAMIC Fri, 04 Dec 2026 08:30:00 +0000"
+  run doctor
+  [ "$status" -eq 0 ]
+  [[ $output == *"warn  the kernel was updated since this boot"*"Restart to use it."* ]]
+  # nova update asks the same helper.
+  run "$SCRATCH/bin/nova-system-restart-needed"
+  [ "$status" -eq 0 ]
+  [ "$output" = "The running kernel was replaced" ]
+  # An image that is no bzImage, or a uname that gives no version, tells
+  # nothing: no restart is asked for.
+  write_file "$NOVA_MODULES_DIR/6.17.0-arch-nova/vmlinuz" 'not a kernel'
+  run "$SCRATCH/bin/nova-system-restart-needed"
+  [ "$status" -eq 1 ]
+  bzimage "$NOVA_MODULES_DIR/6.17.0-arch-nova/vmlinuz" \
+    "6.17.0-arch-nova (linux-nova@archlinux) #1 SMP PREEMPT_DYNAMIC Fri, 04 Dec 2026 08:30:00 +0000"
+  stub uname 'case ${1:-} in -v) exit 1 ;; *) echo 6.17.0-arch-nova ;; esac'
+  run "$SCRATCH/bin/nova-system-restart-needed"
+  [ "$status" -eq 1 ]
 }
 
 # The question nova update answers after an update, the same way: NVIDIA's
@@ -438,7 +472,7 @@ working_laptop() {
 }
 
 @test "parts: firmware the kernel did not find is named once each, iwlwifi's tries not at all" {
-  stub journalctl 'printf "%s\n" "Linux version 6.17.0-nova1" \
+  stub journalctl 'printf "%s\n" "Linux version 6.17.0-arch-nova" \
     "i915 0000:00:02.0: Direct firmware load for i915/adlp_dmc.bin failed with error -2" \
     "iwlwifi 0000:00:14.3: Direct firmware load for iwlwifi-so-a0-gf-a0-89.ucode failed with error -2" \
     "i915 0000:00:02.0: Direct firmware load for i915/adlp_dmc.bin failed with error -2" \
@@ -447,7 +481,7 @@ working_laptop() {
   [ "$status" -eq 0 ]
   [[ $output == *"warn  the kernel asked for firmware that is not here: i915/adlp_dmc.bin, intel/ibt-0040-0041.sfi"$'\n'* ]]
   [[ $output == *"A device may not work fully without it."* ]]
-  stub journalctl 'printf "%s\n" "Linux version 6.17.0-nova1" "iwlwifi: Direct firmware load for iwlwifi-so-a0-gf-a0-89.ucode failed with error -2"'
+  stub journalctl 'printf "%s\n" "Linux version 6.17.0-arch-nova" "iwlwifi: Direct firmware load for iwlwifi-so-a0-gf-a0-89.ucode failed with error -2"'
   run doctor
   [[ $output != *firmware* ]]
 }
@@ -462,7 +496,7 @@ kernel_says() { # "second message"...
 }
 
 @test "kernel faults: a clean boot, a sleep and what drivers say as they start say nothing" {
-  kernel_says "0 Linux version 7.2.11-arch1-1-nova (linux-nova@archlinux)" \
+  kernel_says "0 Linux version 7.2.11-arch-nova (linux-nova@archlinux)" \
     "0 mce: CPU0: Thermal monitoring enabled (TM1)" \
     "1 mce: [Hardware Error]: CPU 0: Machine Check: 0 Bank 5: bea0000000000108" \
     "1 mce: [Hardware Error]: TSC 0 ADDR 1ffffa0da4a49 MISC d012000101000000" \
@@ -1087,7 +1121,7 @@ quickshell 1.0-1" ]
       "2026-11-16T10:00:08+01:00 ModemManager[744]: own numbers: +4915112345678, and a call from +1 (555) 123-4567" \
       "2026-11-16T10:00:09+01:00 kernel: usb 3-9: S/N: QX7781" \
       "2026-11-16T10:00:10+01:00 nova-shell[1200]: Andre Sample, andres:andres" \
-      "2026-11-16T10:00:11+01:00 kernel: Linux version 7.2.11-arch1-1-nova, 0000:00:14.0 [8086:a0f0], +12.5 ms, firmware 1.0+20251111" ;;
+      "2026-11-16T10:00:11+01:00 kernel: Linux version 7.2.11-arch-nova, 0000:00:14.0 [8086:a0f0], +12.5 ms, firmware 1.0+20251111" ;;
   esac'
   run doctor --bundle
   [ "$status" -eq 0 ]
@@ -1098,7 +1132,7 @@ NetworkManager[700]: device (enxXXXXXXXXXXXX): SSID='<network>' then ssid: <netw
 ModemManager[744]: own numbers: <number>, and a call from <number>
 kernel: usb 3-9: S/N: <serial>
 nova-shell[1200]: <name> <name>, <user>:<user>
-kernel: Linux version 7.2.11-arch1-1-nova, 0000:00:14.0 [8086:a0f0], +12.5 ms, firmware 1.0+20251111" ]
+kernel: Linux version 7.2.11-arch-nova, 0000:00:14.0 [8086:a0f0], +12.5 ms, firmware 1.0+20251111" ]
   grep -q '^2026-11-16T10:00:11+01:00 ' "$dir/journal-this-start-warnings.txt"
 }
 

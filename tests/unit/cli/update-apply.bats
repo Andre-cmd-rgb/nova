@@ -11,7 +11,7 @@ setup() {
   # As root the script drops NOVA_ROOT and works on this computer itself.
   ((EUID != 0)) || skip "run the tests as an ordinary account"
   export NOVA_ROOT=$SCRATCH/root
-  kver=7.2.11-arch1-1-nova
+  kver=7.2.11-arch-nova
   kernel "$kver" linux-nova
   put "$NOVA_ROOT/boot/limine.conf" '/+Nova
   //linux-nova
@@ -35,21 +35,29 @@ put() { # path [content]
   printf '%s' "${2:-}" >"$1"
 }
 
+# The line a kernel image carries for its build: the release, who built it
+# where, and the date it was built.
+build_line() { # release [date]
+  printf '%s (linux@archlinux) #1 SMP PREEMPT_DYNAMIC %s' "$1" "${2:-Thu, 03 Dec 2026 10:00:00 +0000}"
+}
+
 # A kernel's folder, and its package, which owns it; "kept", as
 # kernel-modules-hook keeps the one of a running kernel an update replaced,
 # the folder alone, no package's.
 kernel() { # release pkgbase [kept]
   put "$NOVA_ROOT/usr/lib/modules/$1/pkgbase" "$2"
-  put "$NOVA_ROOT/usr/lib/modules/$1/vmlinuz"
+  bzimage "$NOVA_ROOT/usr/lib/modules/$1/vmlinuz" "$(build_line "$1")"
   [[ ${3:-} != kept ]] || return 0
   put "$NOVA_ROOT/var/lib/pacman/local/$2-${1//-/.}-1/desc" "$2"
   put "$NOVA_ROOT/var/lib/pacman/local/$2-${1//-/.}-1/files" \
     "$(printf '%s\n' %FILES% "usr/lib/modules/$1/" "usr/lib/modules/$1/pkgbase" "usr/lib/modules/$1/vmlinuz")"
 }
 
-uki() { # name kernel-version: an image whose setup header names that kernel
+# A UKI of a kernel's build: the kernel image inside it carries the build's
+# line.
+uki() { # name release [build date]
   mkdir -p "$NOVA_ROOT/boot/EFI/Linux"
-  printf 'MZ\0\0%s (linux@archlinux) #1 SMP PREEMPT_DYNAMIC\0' "$2" >"$NOVA_ROOT/boot/EFI/Linux/$1"
+  printf 'MZ\0\0%s\0' "$(build_line "$2" "${3:-}")" >"$NOVA_ROOT/boot/EFI/Linux/$1"
 }
 
 @test "boot entries: every kernel has an entry and current images" {
@@ -59,10 +67,25 @@ uki() { # name kernel-version: an image whose setup header names that kernel
 }
 
 @test "boot entries: an image the kernel hook did not rebuild is caught" {
-  uki "nova_linux-nova-fallback.efi" 7.2.10-arch1-1-nova
+  uki "nova_linux-nova-fallback.efi" 7.2.10-arch-nova
   run verify_boot_entries
   [ "$status" -eq 1 ]
   [[ $output == *"EFI/Linux/nova_linux-nova-fallback.efi was not rebuilt for the installed linux-nova ($kver)"* ]]
+}
+
+# An image of another build of the same release (the same package version
+# put in again from a build made by hand) still names the release, and is
+# caught by the build's date.
+@test "boot entries: an image of an earlier build of the same release is caught" {
+  uki "nova_linux-nova.efi" "$kver" "Mon, 30 Nov 2026 08:00:00 +0000"
+  run verify_boot_entries
+  [ "$status" -eq 1 ]
+  [[ $output == *"EFI/Linux/nova_linux-nova.efi was not rebuilt for the installed linux-nova ($kver)"* ]]
+  [[ $output != *"nova_linux-nova-fallback.efi was not"* ]]
+  # A kernel image whose build cannot be read is checked by its release.
+  put "$NOVA_ROOT/usr/lib/modules/$kver/vmlinuz" 'not a bzImage'
+  run verify_boot_entries
+  [ "$status" -eq 0 ]
 }
 
 @test "boot entries: a missing image and a kernel without an entry are caught" {
@@ -146,7 +169,7 @@ uki() { # name kernel-version: an image whose setup header names that kernel
 # An update that replaced the running kernel: kernel-modules-hook has put its
 # folder back, whole, until the restart, beside the new kernel's.
 @test "boot entries: the replaced kernel's folder, kept until the restart, is no kernel to boot" {
-  kernel 7.2.10-arch1-1-nova linux-nova kept
+  kernel 7.2.10-arch-nova linux-nova kept
   kernel 6.18.56-1-lts linux-lts kept
   run verify_boot_entries
   [ "$status" -eq 0 ]
@@ -746,7 +769,7 @@ STUB
 }
 
 @test "an update whose boot entries limine-update cannot repair says so" {
-  uki "nova_linux-nova.efi" 7.2.10-arch1-1-nova
+  uki "nova_linux-nova.efi" 7.2.10-arch-nova
   run whole_update
   [ "$status" -eq 3 ]
   grep -qx 'limine-update ' "$SCRATCH/calls"
@@ -773,7 +796,7 @@ pacman -Qu" ]
 
 # What the boot check says after the reader went away is in the log too.
 @test "an update whose output's reader goes away keeps its warnings, in the log" {
-  uki "nova_linux-nova.efi" 7.2.10-arch1-1-nova
+  uki "nova_linux-nova.efi" 7.2.10-arch-nova
   prepare_update
   printf '#!/bin/bash\necho "${0##*/} $*" >>"$SCRATCH/calls"\nsleep 0.3\n' >"$SCRATCH/bin/pacman"
   mkdir -p "$NOVA_ROOT/var/log"
@@ -930,7 +953,7 @@ update_in_terminal() {
 }
 
 @test "after the terminal closed, what the update warns of is in the log, not on the terminal" {
-  uki "nova_linux-nova.efi" 7.2.10-arch1-1-nova
+  uki "nova_linux-nova.efi" 7.2.10-arch-nova
   prepare_update
   pacman_in_session
   update_in_terminal
@@ -2328,7 +2351,7 @@ STUB
 
 @test "boot verification must finish before recovery copies are dropped" {
   put "$REPOFILE" 'old repo'
-  uki "nova_linux-nova.efi" 7.2.10-arch1-1-nova
+  uki "nova_linux-nova.efi" 7.2.10-arch-nova
   run whole_update
   [ "$status" -eq 3 ]
   [ "$(cat "$REPOFILE.nova-prev")" = 'old repo' ]
@@ -2341,7 +2364,7 @@ STUB
 
 @test "--check-boot ends an update that only its boot entries held up, and no other" {
   put "$REPOFILE" 'old repo'
-  uki "nova_linux-nova.efi" 7.2.10-arch1-1-nova
+  uki "nova_linux-nova.efi" 7.2.10-arch-nova
   run whole_update
   [ "$status" -eq 3 ]
   # Not yet repaired: the copies stay.
@@ -2380,7 +2403,7 @@ STUB
   # The first finds an image not rebuilt, and is held in limine-update, which
   # then writes it.
   cp "$NOVA_ROOT/boot/EFI/Linux/nova_linux-nova.efi" "$SCRATCH/rebuilt.efi"
-  uki "nova_linux-nova.efi" 7.2.10-arch1-1-nova
+  uki "nova_linux-nova.efi" 7.2.10-arch-nova
   mkfifo "$SCRATCH/entered" "$SCRATCH/release"
   cat >"$SCRATCH/bin/limine-update" <<'STUB'
 #!/bin/bash
@@ -2591,7 +2614,7 @@ pacman -U --needed --noconfirm $NOVA_ROOT/var/tmp/nova-update."[A-Za-z0-9]+"/vis
   [[ $output == *"Nova is now on v1.1.0."* ]]
   [ ! -e "$MIRRORLIST.nova-prev" ]
   # The boot entries outweigh it.
-  uki "nova_linux-nova.efi" 7.2.10-arch1-1-nova
+  uki "nova_linux-nova.efi" 7.2.10-arch-nova
   run run_update --package "$chrome"
   [ "$status" -eq 3 ]
 }

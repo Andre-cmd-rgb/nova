@@ -14,7 +14,12 @@
 #     or kept by kernel-modules-hook until the restart, so that a device
 #     plugged in now still finds its driver, and then no package's. A kernel
 #     installed by hand, with its modules and no pkgbase file, is never said
-#     to be replaced.
+#     to be replaced for that. Or another build of the same release is in
+#     its folder, which the release alone does not tell: linux-nova gives
+#     each build a release of its own, but the same package version put in
+#     again from another build of it (one made by hand, with pacman -U)
+#     keeps it. The kernel image there names its build, with the date it
+#     was built, and this boot's must be the same (uname -r and uname -v).
 #   The NVIDIA driver was updated: NVIDIA's kernel module and its libraries
 #     must be the same version, and the module loaded stays the old one until
 #     a restart, so apps on the NVIDIA card may not start. A card off the bus
@@ -31,6 +36,27 @@ if ((EUID == 0)); then for seam in $(compgen -e -X '!NOVA_*'); do unset "$seam";
 modules=${NOVA_MODULES_DIR:-/usr/lib/modules}
 loaded_file=${NOVA_NVIDIA_VERSION_FILE:-/sys/module/nvidia/version}
 
+# The build a kernel image is, as the image says it: the line a bzImage
+# carries uncompressed for the boot loader, where its setup header's
+# kernel_version field (at 0x20E, after the "HdrS" at 0x202) points, 0x200 on.
+# "7.3.6-arch-nova (linux-nova@archlinux) #1 SMP PREEMPT_DYNAMIC Sun, 29 Nov
+# 2026 17:52:44 +0000": the release, who built it where, then what uname -v
+# says of the running kernel, with the date of its build. `file` reads it so.
+# Fails for a file that is no bzImage. The same function is in
+# nova-update-apply and tests/install/upgrade-probe
+# (tests/unit/packaging/linux-nova-release.bats keeps them alike).
+image_build() { # image
+  local magic offset line=''
+  magic=$(dd if="$1" bs=1 skip=514 count=4 status=none 2>/dev/null) && [[ $magic == HdrS ]] || return 1
+  offset=$(od -An -tu2 --endian=little -j 526 -N 2 -- "$1" 2>/dev/null) || return 1
+  offset=${offset//[[:space:]]/}
+  [[ $offset =~ ^[1-9][0-9]*$ ]] || return 1
+  # Up to its NUL; read fails at a string that runs to the end of what it is given.
+  IFS= read -r -d '' line < <(dd if="$1" bs=1 skip=$((offset + 512)) count=512 status=none 2>/dev/null) || true
+  [[ -n $line ]] || return 1
+  printf '%s\n' "$line"
+}
+
 running=$(uname -r 2>/dev/null) && [[ -n $running ]] || exit 2
 dir=$modules/$running
 # Replaced where its package's own list of its modules is gone, as pacman's
@@ -40,6 +66,14 @@ dir=$modules/$running
 # module). Or where the folder is whole but no package's: kept by
 # kernel-modules-hook, which puts back a copy of all of it.
 if [[ ! -e $dir/modules.order ]] || { [[ -e $dir/pkgbase ]] && ! pacman -Qqo -- "$dir/pkgbase" >/dev/null 2>&1; }; then
+  echo "The running kernel was replaced"
+  exit 0
+fi
+# Its folder, with another build's image: the release, then who built it
+# where, then this boot's uname -v. An image that cannot be read, or a uname
+# that says no version, tells nothing.
+if build=$(image_build "$dir/vmlinuz") && version=$(uname -v 2>/dev/null) && [[ -n $version ]] &&
+  [[ $build != "$running ("*") $version" ]]; then
   echo "The running kernel was replaced"
   exit 0
 fi

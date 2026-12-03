@@ -5,6 +5,37 @@
 set -euo pipefail
 
 value() { sed -n "s/^$2 = \"\(.*\)\"$/\1/p" "$1"; }
+
+# The build a kernel image is, as the image says it: the line a bzImage
+# carries uncompressed for the boot loader, where its setup header's
+# kernel_version field (at 0x20E, after the "HdrS" at 0x202) points, 0x200 on.
+# "7.3.6-arch-nova (linux-nova@archlinux) #1 SMP PREEMPT_DYNAMIC Sun, 29 Nov
+# 2026 17:52:44 +0000": the release, who built it where, then what uname -v
+# says of the running kernel, with the date of its build. `file` reads it so.
+# Fails for a file that is no bzImage. The same function is in
+# nova-system-restart-needed and nova-update-apply
+# (tests/unit/packaging/linux-nova-release.bats keeps them alike).
+image_build() { # image
+  local magic offset line=''
+  magic=$(dd if="$1" bs=1 skip=514 count=4 status=none 2>/dev/null) && [[ $magic == HdrS ]] || return 1
+  offset=$(od -An -tu2 --endian=little -j 526 -N 2 -- "$1" 2>/dev/null) || return 1
+  offset=${offset//[[:space:]]/}
+  [[ $offset =~ ^[1-9][0-9]*$ ]] || return 1
+  # Up to its NUL; read fails at a string that runs to the end of what it is given.
+  IFS= read -r -d '' line < <(dd if="$1" bs=1 skip=$((offset + 512)) count=512 status=none 2>/dev/null) || true
+  [[ -n $line ]] || return 1
+  printf '%s\n' "$line"
+}
+
+# The kernel running is the one installed for its release: its folder, and
+# in it the image of this very build, as a folder of the same name could
+# hold another build.
+running_kernel_installed() { # [modules folder]
+  local release build
+  release=$(uname -r)
+  build=$(image_build "${1:-/usr/lib/modules}/$release/vmlinuz") || return 1
+  [[ $build == "$release ("*") $(uname -v)" ]]
+}
 pkgver() { local v=${1#v}; printf '%s' "${v/-/}"; }
 
 release_checks() { # manifest [update]
@@ -19,7 +50,7 @@ release_checks() { # manifest [update]
   if [[ ${2:-} == update ]]; then
     check "the boot entries check out" /usr/lib/nova/bin/nova-update-apply --check-boot
   fi
-  check "the running kernel has its modules" test -d "/usr/lib/modules/$(uname -r)"
+  check "the running kernel is the one installed" running_kernel_installed
   date=$(value "$manifest" arch_date)
   repo=$(value "$manifest" nova_repo)
   check "Arch is pinned to $date" grep -Fx "# arch-date: $date" /etc/pacman.d/nova-mirrorlist

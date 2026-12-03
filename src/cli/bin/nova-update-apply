@@ -884,6 +884,27 @@ esp_unmounted() { # esp
   findmnt -n -s -- "$1" > /dev/null 2>&1 && ! mountpoint -q -- "$1"
 }
 
+# The build a kernel image is, as the image says it: the line a bzImage
+# carries uncompressed for the boot loader, where its setup header's
+# kernel_version field (at 0x20E, after the "HdrS" at 0x202) points, 0x200 on.
+# "7.3.6-arch-nova (linux-nova@archlinux) #1 SMP PREEMPT_DYNAMIC Sun, 29 Nov
+# 2026 17:52:44 +0000": the release, who built it where, then what uname -v
+# says of the running kernel, with the date of its build. `file` reads it so.
+# Fails for a file that is no bzImage. The same function is in
+# nova-system-restart-needed and tests/install/upgrade-probe
+# (tests/unit/packaging/linux-nova-release.bats keeps them alike).
+image_build() { # image
+  local magic offset line=''
+  magic=$(dd if="$1" bs=1 skip=514 count=4 status=none 2>/dev/null) && [[ $magic == HdrS ]] || return 1
+  offset=$(od -An -tu2 --endian=little -j 526 -N 2 -- "$1" 2>/dev/null) || return 1
+  offset=${offset//[[:space:]]/}
+  [[ $offset =~ ^[1-9][0-9]*$ ]] || return 1
+  # Up to its NUL; read fails at a string that runs to the end of what it is given.
+  IFS= read -r -d '' line < <(dd if="$1" bs=1 skip=$((offset + 512)) count=512 status=none 2>/dev/null) || true
+  [[ -n $line ]] || return 1
+  printf '%s\n' "$line"
+}
+
 # An installed kernel's folder (its pkgbase file): with its image, and a
 # package's, by the files lists of pacman's database (what pacman -Qo reads),
 # as limine-entry-tool tells the kernels it builds images for.
@@ -925,7 +946,7 @@ main_entries() { # limine.conf
 # there, and pacman has every package in. Entries that live in a snapshot (written by
 # limine-snapper-sync) point into the root filesystem and cannot be checked from here.
 verify_boot_entries() {
-  local esp conf pkgbase_file pkgbase pattern kver uki line value rel ok=0 kernels=0 entries unfinished
+  local esp conf pkgbase_file pkgbase pattern kver build uki line value rel ok=0 kernels=0 entries unfinished
   esp=$(find_esp) || { warn "no limine.conf found (looked at ESP_PATH, /efi, /boot, /boot/efi)"; return 1; }
   if esp_unmounted "$esp"; then
     warn "the boot partition is not mounted at $esp"
@@ -959,10 +980,15 @@ verify_boot_entries() {
       ok=1
     fi
     # An image the kernel hook did not rebuild boots the old kernel, whose
-    # modules this update removed. Each image carries its kernel's version.
+    # modules this update removed or replaced. Each image carries its
+    # kernel's build line, the one in its folder's vmlinuz, which tells an
+    # image of another build of the same release too (the same package
+    # version put in again from a build made by hand). The release where the
+    # vmlinuz says none.
+    build=$(image_build "${pkgbase_file%pkgbase}vmlinuz") || build=$kver
     for uki in "$esp"/EFI/Linux/*_"$pkgbase".efi "$esp"/EFI/Linux/*_"$pkgbase"-fallback.efi; do
       [[ -f $uki ]] || continue
-      if ! LC_ALL=C grep -aqF -- "$kver" "$uki"; then
+      if ! LC_ALL=C grep -aqF -- "$build" "$uki"; then
         warn "${uki#"$esp"/} was not rebuilt for the installed $pkgbase ($kver)"
         ok=1
       fi

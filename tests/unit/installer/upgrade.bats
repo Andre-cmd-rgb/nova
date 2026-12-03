@@ -241,6 +241,24 @@ releases() { # tag...; all published, candidates included
   [[ $output == *'nova-update-apply --check-boot'* ]]
 }
 
+# A folder of the running kernel's release can hold another build (the same
+# package version put in again from a build made by hand). The image in it
+# names its build, and the build that booted must be that one.
+@test "the running kernel counts as the one installed only when its folder's image is this very build" {
+  source "$REPO_ROOT/tests/install/upgrade-probe"
+  uname() { case $1 in -r) echo 7.3.6-arch-nova ;; -v) echo '#1 SMP PREEMPT_DYNAMIC Thu, 03 Dec 2026 10:00:00 +0000' ;; esac; }
+  run running_kernel_installed "$SCRATCH/modules"
+  [ "$status" -eq 1 ]
+  bzimage "$SCRATCH/modules/7.3.6-arch-nova/vmlinuz" '7.3.6-arch-nova (linux-nova@archlinux) #1 SMP PREEMPT_DYNAMIC Thu, 03 Dec 2026 10:00:00 +0000'
+  running_kernel_installed "$SCRATCH/modules"
+  bzimage "$SCRATCH/modules/7.3.6-arch-nova/vmlinuz" '7.3.6-arch-nova (linux-nova@archlinux) #1 SMP PREEMPT_DYNAMIC Mon, 30 Nov 2026 08:00:00 +0000'
+  run running_kernel_installed "$SCRATCH/modules"
+  [ "$status" -eq 1 ]
+  write_file "$SCRATCH/modules/7.3.6-arch-nova/vmlinuz" 'not a kernel'
+  run running_kernel_installed "$SCRATCH/modules"
+  [ "$status" -eq 1 ]
+}
+
 @test "the snapshot from before the update is found in the boot menu by the command line that boots it" {
   source "$REPO_ROOT/tests/install/upgrade-probe"
   # limine.conf as limine-entry-tool and limine-snapper-sync write it: the

@@ -95,6 +95,22 @@ write_file() {
   printf '%s' "${2:-}" >"$1"
 }
 
+# A kernel image as far as its build line goes, the line `file` and Nova read
+# from a bzImage: "HdrS" at 0x202 in its setup header, and at 0x20E where the
+# line is, counted from 0x200 (here 0x200 on, so at 0x400), ending in a NUL.
+bzimage() { # path build-line
+  mkdir -p -- "$(dirname -- "$1")"
+  {
+    head -c $((0x202)) /dev/zero
+    printf 'HdrS'
+    head -c $((0x20E - 0x206)) /dev/zero
+    printf '\x00\x02'
+    head -c $((0x400 - 0x210)) /dev/zero
+    printf '%s\0' "$2"
+    head -c 64 /dev/zero
+  } >"$1"
+}
+
 # A scripted gum on PATH, for the setup screens: each prompt answers with the
 # next of the replies given, "!1" being Esc and "!130" Ctrl+C, and a reply's
 # \n separating the lines of a multiple choice. `gum style` prints its text to
