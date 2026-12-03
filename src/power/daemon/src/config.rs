@@ -54,6 +54,12 @@ pub(crate) struct Tier {
     // sat at 1100-1200 MHz against a 350 MHz floor — to composite a desktop,
     // not to decode anything. i915's waitboost is why: a client stalling on a
     // buffer boosts the GPU to gt_boost_freq_mhz, which ships at RP0.
+    //
+    // Every tier leaves it to the driver all the same. Capped at 800 MHz in
+    // `light`, the UHD GT1 could not composite window animations at
+    // 3840x2400 without dropping frames, and a laggy desktop on battery
+    // cost more than the watts saved. LIGHT_GPU_MHZ and the others in
+    // power.conf put a cap back.
     pub(crate) gpu_mhz: u64,
 }
 
@@ -77,9 +83,9 @@ impl Default for Config {
                 // out of the same budget. 4K video decode plus a 3840x2400
                 // display pipeline is several watts of that, and a PL1 tight
                 // enough to look impressive here is a PL1 that stutters video.
-                Tier { name: "light", pl1_w: 12, pl2_w: 18, max_pct: 45, no_turbo: true, gpu_mhz: 800 },
+                Tier { name: "light", pl1_w: 12, pl2_w: 18, max_pct: 45, no_turbo: true, gpu_mhz: 0 },
                 // Something is genuinely working but has not earned the fan.
-                Tier { name: "mid", pl1_w: 18, pl2_w: 28, max_pct: 70, no_turbo: false, gpu_mhz: 1050 },
+                Tier { name: "mid", pl1_w: 18, pl2_w: 28, max_pct: 70, no_turbo: false, gpu_mhz: 0 },
                 // A compile, an export, a container build.
                 Tier { name: "full", pl1_w: 28, pl2_w: 42, max_pct: 100, no_turbo: false, gpu_mhz: 0 },
                 // Prolonged hammering: about a minute of unbroken load by the

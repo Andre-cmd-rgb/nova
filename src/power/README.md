@@ -229,8 +229,8 @@ Four tiers on battery, and a ladder that gets harder to climb:
 
 | tier | PL1 | PL2 | ceiling | iGPU | reached after |
 |---|---|---|---|---|---|
-| `light` | 12 W | 18 W | 45%, turbo off | 800 MHz | the default |
-| `mid` | 18 W | 28 W | 70% | 1050 MHz | 8 s of load |
+| `light` | 12 W | 18 W | 45%, turbo off | free | the default |
+| `mid` | 18 W | 28 W | 70% | free | 8 s of load |
 | `full` | 28 W | 42 W | 100% | free | 16 s more |
 | `turbo` | 40 W | 60 W | 100% | free | 24 s more |
 
