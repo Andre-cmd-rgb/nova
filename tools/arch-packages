@@ -49,9 +49,14 @@ trap 'rm -rf -- "$work"' EXIT
 share=$work/share
 install -Dm644 "$root/installer/packages" "$share/packages"
 install -Dm755 "$root/data/hardware/bin/nova-hw-packages" "$share/hardware/nova-hw-packages"
-while IFS= read -r -d '' packages; do
-  install -Dm644 "$root/data/hardware/profiles/$packages" "$share/hardware/profiles/$packages"
-done < <(cd "$root/data/hardware/profiles" && find . -name etc -prune -o -type f -name packages -printf '%P\0')
+# Every folder's packages file at every level of the profiles tree; one of
+# that name in a folder's etc/ is a file for /etc.
+shopt -s globstar
+for packages in "$root"/data/hardware/profiles/**/packages; do
+  rel=${packages#"${root}/data/hardware/profiles/"}
+  [[ -f $packages && /$rel != */etc/* ]] || continue
+  install -Dm644 "$packages" "$share/hardware/profiles/$rel"
+done
 {
   NOVA_INSTALLER_SHARE=$share "$root/installer/nova-install" --list-packages
   for pkgbuild in "$root"/packaging/*/PKGBUILD; do

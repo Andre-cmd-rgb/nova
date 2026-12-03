@@ -105,9 +105,10 @@ packages() { "$REPO_ROOT/tools/arch-packages" --release "$SCRATCH/release.toml" 
   key=$(grep -o "KEY: arch-packages-.*" "$REPO_ROOT/.github/workflows/release.yml")
   mapfile -t globs < <(grep -o "'[^']*'" <<<"$key" | tr -d "'")
   ((${#globs[@]}))
-  # Its own files, the ones it names under the checkout ("$root/…"), and
-  # those nova-install --list-packages sources.
+  # Its own files, the ones it names under the checkout ("$root/…", a glob
+  # with ** as the tool's), and those nova-install --list-packages sources.
   cd "$REPO_ROOT"
+  shopt -s globstar
   for file in $(grep -oE '"\$root"?/[A-Za-z0-9_./*-]+' tools/arch-packages | sed 's/^"\$root"\{0,1\}\///'); do
     # shellcheck disable=SC2206 # a glob, expanded on purpose
     files+=($file)
