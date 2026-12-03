@@ -27,7 +27,9 @@ while (($# > 0)); do
   esac
 done
 [[ -n $root && -d $root/usr/share/nova/shell ]] || { usage >&2; exit 2; }
-command -v qs >/dev/null || { echo "qml-smoke: needs quickshell (qs)" >&2; exit 1; }
+# The qs first on the caller's PATH, run by its path: the tests run with a
+# PATH of their own, and a Quickshell build is tested by putting it first.
+qs=$(command -v qs) || { echo "qml-smoke: needs quickshell (qs)" >&2; exit 1; }
 root=$(cd "$root" && pwd)
 palette=$repo/theme/palettes/$theme
 [[ -f $palette/colors.toml ]] || { echo "qml-smoke: no theme '$theme'" >&2; exit 2; }
@@ -206,14 +208,14 @@ for entry in "${windows[@]}"; do
     PATH="$work/stub:$root/usr/lib/nova/bin:$root/usr/bin:/usr/bin" \
     NOVA_PATH="$root/usr/share/nova" NOVA_BIN="$root/usr/lib/nova/bin" NOVA_THEME_DIR="$palette" \
     NOVA_POWER_SOURCE="$work/run/no-power-source" QT_QPA_PLATFORM=offscreen SMOKE_PAGES="$pages" SMOKE_OUT="$work/out" SMOKE_BG="$background" \
-    timeout 90 qs --no-color -p "$work/shell/$name.qml" >/dev/null 2>&1 || status=$?
+    timeout 90 "$qs" --no-color -p "$work/shell/$name.qml" >/dev/null 2>&1 || status=$?
   # The locale and window-mask lines are the offscreen platform's, the
   # PipeWire one the scratch session's, which has no sound server, the
   # Bluetooth, network and UPower ones (Settings' power modes are the
   # battery's) its missing system bus, and the tray's (Settings lists the
   # tray's icons) its missing session bus: not ours.
   problems=$(env -i HOME="$work/home" XDG_RUNTIME_DIR="$work/run" PATH=/usr/bin \
-    qs log --no-color -p "$work/shell/$name.qml" 2>&1 |
+    "$qs" log --no-color -p "$work/shell/$name.qml" 2>&1 |
     grep -E '^ *(WARN|ERROR|CRIT|FATAL)' |
     grep -vE 'Detected locale|window masks|pipewire context|quickshell\.(bluetooth|network\.networkmanager|service\.upower|service\.sni\.(watcher|host)): Could not connect to DBus|quickshell\.network: Network will not work' || true)
   shot_count=$(find "$work/out" -name '*.png' | wc -l)

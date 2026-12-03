@@ -32,6 +32,14 @@
 #                                    skips such a test, saying so, and one
 #                                    whose sway gives no display fails it
 #
+#   // quickshell: <patch>           needs Nova's Quickshell with this patch
+#                                    of packaging/quickshell, which names
+#                                    its patches in `qs --version`; with a
+#                                    qs that does not, the test is skipped,
+#                                    saying so
+#
+# Under NOVA_STRICT_TESTS (CI) a test that would be skipped fails instead.
+#
 # No test reaches a bus: the system and session bus addresses point at
 # nothing, so that Quickshell's Bluetooth, Networking, PipeWire and UPower
 # report no devices on any machine, and nothing of the one it runs on is
@@ -57,7 +65,9 @@ while (($# > 0)); do
 done
 ((${#tests[@]} > 0)) || tests=("$here"/*-test.qml)
 [[ -n $root && -f $root/usr/share/nova/shell/plugins/index.json ]] || { echo "qml tests: --root needs an installed shell tree" >&2; exit 2; }
-command -v qs >/dev/null || { echo "qml tests: needs quickshell (qs)" >&2; exit 1; }
+# The qs first on the caller's PATH, run by its path: the tests run with a
+# PATH of their own, and a Quickshell build is tested by putting it first.
+qs=$(command -v qs) || { echo "qml tests: needs quickshell (qs)" >&2; exit 1; }
 root=$(cd "$root" && pwd)
 plugins=$root/usr/share/nova/shell/plugins
 
@@ -98,14 +108,31 @@ start_compositor() {
   return 1
 }
 
+# A test this machine cannot run: skipped, saying why, or failed under
+# NOVA_STRICT_TESTS.
+skip() {
+  if [[ -n ${NOVA_STRICT_TESTS:-} ]]; then
+    echo "FAIL $1 (needs $2)"
+    failed=1
+  else
+    echo "skip $1 (needs $2)"
+  fi
+}
+
+qs_version=$("$qs" --version 2>/dev/null || true)
 failed=0
 for test in "${tests[@]}"; do
   name=$(basename "$test" .qml)
+  patch=$(sed -n 's#^// quickshell: ##p' "$test" | head -n 1)
+  if [[ -n $patch && $qs_version != *"$patch"* ]]; then
+    skip "$name" "Nova's Quickshell, with $patch: packaging/quickshell"
+    continue
+  fi
   platform=$(sed -n 's#^// platform: ##p' "$test" | head -n 1)
   display=()
   if [[ ${platform:-offscreen} == wayland ]]; then
     if ! command -v sway >/dev/null; then
-      echo "skip $name (needs sway)"
+      skip "$name" sway
       continue
     fi
     if ! start_compositor; then
@@ -138,9 +165,9 @@ for test in "${tests[@]}"; do
   env -i HOME="$work/home" XDG_RUNTIME_DIR="$work/run" LANG=C.UTF-8 TZ="${zone:-Europe/Rome}" PATH="$work/bin:$work/default:/usr/bin" "${display[@]}" \
     DBUS_SYSTEM_BUS_ADDRESS="unix:path=$work/no-bus" DBUS_SESSION_BUS_ADDRESS="unix:path=$work/no-bus" \
     NOVA_POWER_SOURCE="$work/power-source" TEST_PLUGINS="$plugins" TEST_PLUGIN_COUNT="$(jq length "$plugins/index.json")" \
-    timeout 60 qs --no-color -p "$work/shell/$name.qml" >/dev/null 2>&1 || status=$?
+    timeout 60 "$qs" --no-color -p "$work/shell/$name.qml" >/dev/null 2>&1 || status=$?
   ((${#stubs[@]} == 0)) || rm -f "${stubs[@]}"
-  log=$(env -i HOME="$work/home" XDG_RUNTIME_DIR="$work/run" PATH=/usr/bin qs log --no-color -p "$work/shell/$name.qml" 2>&1)
+  log=$(env -i HOME="$work/home" XDG_RUNTIME_DIR="$work/run" PATH=/usr/bin "$qs" log --no-color -p "$work/shell/$name.qml" 2>&1)
   # The locale and window-mask lines are the offscreen platform's, not ours,
   # and the lines about a bus, a PipeWire daemon or a NetworkManager are
   # Quickshell's, saying there is none. So is "got operation finished from
