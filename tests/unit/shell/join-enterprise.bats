@@ -21,7 +21,7 @@ uuid=0b6d2a54-5c1e-8d7e-9a3f-6e6f76617a10
 listed='nmcli -t -f UUID,TYPE connection show'
 sieved='nmcli -e no -t -f connection.uuid,connection.id,802-11-wireless.ssid connection show'
 name_read='nmcli -e no -g connection.id connection show uuid'
-shape='nmcli -e no -t -f 802-11-wireless-security.key-mgmt,802-1x.eap,802-1x.phase2-auth,802-1x.auth-timeout,802-1x.system-ca-certs,802-1x.domain-suffix-match,802-1x.identity,802-1x.anonymous-identity,connection.timestamp,802-1x.ca-cert,802-1x.ca-path,802-1x.domain-match,802-1x.altsubject-matches,802-1x.subject-match,802-1x.phase2-ca-cert,802-1x.phase2-ca-path,802-1x.phase2-domain-suffix-match,802-1x.phase2-domain-match,802-1x.phase2-subject-match,802-1x.phase2-altsubject-matches,802-1x.phase2-autheap connection show uuid'
+shape='nmcli -e no -t -f 802-11-wireless-security.key-mgmt,802-1x.eap,802-1x.phase2-auth,802-1x.auth-timeout,802-1x.system-ca-certs,802-1x.domain-suffix-match,802-1x.identity,802-1x.anonymous-identity,connection.timestamp,802-1x.phase1-auth-flags,802-1x.ca-cert,802-1x.ca-path,802-1x.domain-match,802-1x.altsubject-matches,802-1x.subject-match,802-1x.phase2-ca-cert,802-1x.phase2-ca-path,802-1x.phase2-domain-suffix-match,802-1x.phase2-domain-match,802-1x.phase2-subject-match,802-1x.phase2-altsubject-matches,802-1x.phase2-autheap connection show uuid'
 lock=nova-join-enterprise.lock
 cursor_read='journalctl -q -n 1 --show-cursor -o cat'
 lines_read='journalctl -q -o cat --after-cursor s=stub;i=1 _SYSTEMD_UNIT=wpa_supplicant.service _UID=0'
@@ -419,6 +419,19 @@ save" ]
     [ "$(kept)" = "$(printf '%s\t' eduroam eduroam wpa-eap ttls pap 8 "$ca" '' '')yes" ]
   done
   eventually no_trace
+}
+
+@test "the TLS versions a profile of anything else's allows are taken with its checks: its phase1-auth-flags as nmcli writes them, a number with its names, or the names; none, none" {
+  for given in '0x5 (tls-1-0-disable, tls-1-2-disable)|0x5' 'tls-1-0-disable, tls-1-1-disable|tls-1-0-disable,tls-1-1-disable' \
+    '0x0 (none)|' 'none|'; do
+    IFS='|' read -r flags taken <<<"$given"
+    rm -f "$HOME/nmcli-profiles" "$HOME/stub-calls"
+    installer
+    sed -i "s/\$/;802-1x.phase1-auth-flags=$flags/" "$HOME/nmcli-profiles"
+    run joining secret eduroam ana@uni.it wlp9s0 check ''
+    [ "$status" -eq 0 ]
+    [ "$(calls | grep 'connection add')" = "$(made_from_installer)${taken:+ 802-1x.phase1-auth-flags $taken}" ]
+  done
 }
 
 @test "the checks taken are those of the identity's realm, a profile's identity's or its outer identity's: another school's would send the identity elsewhere; of several, the one NetworkManager used last; an identity of no realm, the user's or the profile's, none" {

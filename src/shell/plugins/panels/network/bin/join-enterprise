@@ -45,11 +45,11 @@
 # profile's realm, its identity's or its outer identity's (eduroam takes a
 # sign-in to its realm's own server, which another school's checks would
 # turn away), the join takes the profile's checks, its methods (TTLS with
-# PAP, say) and its outer identity into a profile of Nova's own, made as
-# any other, whatever was asked: `unchecked` too, as nothing weaker is
-# joined while they are there. An identity of no realm ("bob", or an outer
-# "anonymous") is of none: it takes no one's checks, and no one takes
-# checks for it. Of several, it takes the one NetworkManager used last. The
+# PAP, say), its TLS versions and its outer identity into a profile of
+# Nova's own, made as any other, whatever was asked: `unchecked` too, as
+# nothing weaker is joined while they are there. An identity of no realm
+# ("bob", or an outer "anonymous") is of none: it takes no one's checks,
+# and no one takes checks for it. Of several, it takes the one NetworkManager used last. The
 # profile it took them from is never changed: its identity and password,
 # how its secrets are kept, and the card it is bound to stay as they were.
 # Its certificate is taken by its path, which nmcli reads as the user
@@ -303,7 +303,7 @@ get() { # uuid field
 # is no field is passed over.
 declare -A field
 shape=(802-11-wireless-security.key-mgmt 802-1x.eap 802-1x.phase2-auth 802-1x.auth-timeout 802-1x.system-ca-certs
-  802-1x.domain-suffix-match 802-1x.identity 802-1x.anonymous-identity connection.timestamp)
+  802-1x.domain-suffix-match 802-1x.identity 802-1x.anonymous-identity connection.timestamp 802-1x.phase1-auth-flags)
 # Those none of Nova's profiles had before they were told by their uuids: a
 # certificate, or a match of the server's, given by anything else, and an
 # inner method in EAP.
@@ -532,7 +532,7 @@ of_realm() {
   return 1
 }
 take() {
-  local key
+  local key flags
   method=(802-1x.eap "${field[802-1x.eap]}")
   for key in 802-1x.phase2-auth 802-1x.phase2-autheap; do
     [[ -z ${field[$key]-} ]] || method+=("$key" "${field[$key]}")
@@ -545,6 +545,12 @@ take() {
     802-1x.subject-match; do
     [[ -z ${field[$key]-} ]] || checks+=("$key" "${field[$key]}")
   done
+  # The TLS versions it allows, as nmcli writes flags ("0x5 (tls-1-0-disable,
+  # tls-1-2-disable)", or the names alone): the number, or the names; none
+  # for none.
+  flags=${field[802-1x.phase1-auth-flags]-}
+  flags=${flags%% (*} flags=${flags// /}
+  [[ $flags =~ ^(|0|0x0|none)$ ]] || checks+=(802-1x.phase1-auth-flags "$flags")
 }
 while IFS= read -r uuid; do
   classify "$uuid"

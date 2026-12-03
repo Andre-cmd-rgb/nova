@@ -66,7 +66,7 @@ ShellRoot {
   readonly property string nameRead: "nmcli -e no -g connection.id connection show uuid "
   readonly property string ssidRead: "nmcli -e no -g 802-11-wireless.ssid connection show uuid "
   readonly property string up: "nmcli --wait 90 connection up uuid U ifname wlp9s0"
-  readonly property string shape: "nmcli -e no -t -f 802-11-wireless-security.key-mgmt,802-1x.eap,802-1x.phase2-auth,802-1x.auth-timeout,802-1x.system-ca-certs,802-1x.domain-suffix-match,802-1x.identity,802-1x.anonymous-identity,connection.timestamp,802-1x.ca-cert,802-1x.ca-path,802-1x.domain-match,802-1x.altsubject-matches,802-1x.subject-match,802-1x.phase2-ca-cert,802-1x.phase2-ca-path,802-1x.phase2-domain-suffix-match,802-1x.phase2-domain-match,802-1x.phase2-subject-match,802-1x.phase2-altsubject-matches,802-1x.phase2-autheap connection show uuid "
+  readonly property string shape: "nmcli -e no -t -f 802-11-wireless-security.key-mgmt,802-1x.eap,802-1x.phase2-auth,802-1x.auth-timeout,802-1x.system-ca-certs,802-1x.domain-suffix-match,802-1x.identity,802-1x.anonymous-identity,connection.timestamp,802-1x.phase1-auth-flags,802-1x.ca-cert,802-1x.ca-path,802-1x.domain-match,802-1x.altsubject-matches,802-1x.subject-match,802-1x.phase2-ca-cert,802-1x.phase2-ca-path,802-1x.phase2-domain-suffix-match,802-1x.phase2-domain-match,802-1x.phase2-subject-match,802-1x.phase2-altsubject-matches,802-1x.phase2-autheap connection show uuid "
   readonly property string sieved: "nmcli -e no -t -f connection.uuid,connection.id,802-11-wireless.ssid connection show"
   readonly property string earlier: "1111aaaa-0000-4000-8000-000000000001"
   readonly property string guest: "2222bbbb-0000-4000-8000-000000000002"
