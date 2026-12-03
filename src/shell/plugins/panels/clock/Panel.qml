@@ -181,14 +181,13 @@ PanelKeys {
           spacing: Style.space(22)
 
           // On the date's baseline: centred, it would sit low beside a
-          // date with a descender. Larger than the type scale goes, to
-          // stand as tall as the date's capitals.
+          // date with a descender. As tall as the date's capitals.
           Text {
             anchors.baseline: dateText.baseline
             text: "󰃭"
             color: hero.shade
             font.family: sheet.family
-            font.pixelSize: 48
+            font.pixelSize: Style.font.heroGlyph
           }
 
           Text {
@@ -198,7 +197,7 @@ PanelKeys {
             text: Qt.formatDate(sheet.day, "MMMM d")
             color: hero.shade
             font.family: sheet.family
-            font.pixelSize: 52
+            font.pixelSize: Style.font.hero
             font.bold: true
           }
         }

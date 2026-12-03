@@ -152,6 +152,10 @@ QtObject {
     readonly property int heading: style.typeSize("heading", 1.333) // 16
     readonly property int display: style.typeSize("display", 2.0) // 24
     readonly property int displayLarge: style.typeSize("display-large", 2.333) // 28
+    // The one large figure of a panel: the clock's date, the weather's
+    // temperature; and a glyph beside it, as tall as its capitals.
+    readonly property int hero: style.typeSize("hero", 4.333) // 52
+    readonly property int heroGlyph: style.typeSize("hero-glyph", 4.0) // 48
 
     readonly property int icon: style.pixels("font.icon", title)
     readonly property int iconLarge: style.typeSize("icon-large", 1.5) // 18

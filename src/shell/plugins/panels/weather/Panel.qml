@@ -178,13 +178,13 @@ PanelKeys {
           anchors.verticalCenter: parent.verticalCenter
           spacing: sheet.inset
 
-          // Larger than the type scale goes: it is the picture of the
-          // weather, not text.
+          // Larger than the figure: it is the picture of the weather, not
+          // text.
           Label {
             anchors.verticalCenter: parent.verticalCenter
-            anchors.verticalCenterOffset: 5
+            anchors.verticalCenterOffset: Style.space(5)
             text: sheet.forecast.glyph || "—"
-            font.pixelSize: 64
+            font.pixelSize: Math.round(Style.font.heroGlyph * 4 / 3)
           }
 
           Row {
@@ -194,7 +194,7 @@ PanelKeys {
             Label {
               id: number
               text: sheet.reading.temp || "—"
-              font.pixelSize: 56
+              font.pixelSize: Style.font.hero
               font.bold: true
             }
 
