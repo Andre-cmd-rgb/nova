@@ -1,0 +1,102 @@
+#!/usr/bin/env bats
+
+# installer/install-ram.bash: the bad memory an earlier Nova left in this
+# computer's firmware, carried into the new system. Against a scratch target
+# root, a fake efivarfs and DMI, with arch-chroot standing in as the target's
+# own nova-patch-apply run on that root (as the new system's is, inside it).
+
+load ../test_helper
+
+GUID=0757137a-3a33-42ca-a5e5-37c9e5a351b3
+
+setup() {
+  setup_scratch
+  export NOVA_INSTALLER_SHARE="$SCRATCH/share"
+  export NOVA_EFI_PATH="$SCRATCH/sys/firmware/efi"
+  export NOVA_TARGET="$SCRATCH/mnt"
+  export NOVA_INSTALL_LOG="$SCRATCH/install.log"
+  mkdir -p "$NOVA_EFI_PATH/efivars" "$NOVA_TARGET/etc/limine-entry-tool.d" "$SCRATCH/bin" "$SCRATCH/proc"
+  : >"$NOVA_INSTALL_LOG"
+  write_file "$SCRATCH/sys/class/dmi/id/product_uuid" $'4c4c4544-0051-3010-8052-b4c04f4e4d32\n'
+  write_file "$SCRATCH/sys/class/dmi/id/product_serial" $'PF3XYZ12\n'
+  VAR=$NOVA_EFI_PATH/efivars/NovaBadMemory-$GUID
+  # arch-chroot <root> <program> args: the program is the new system's
+  # nova-patch-apply, run on the root it would be inside.
+  cat >"$SCRATCH/bin/arch-chroot" <<EOF
+#!/bin/bash
+echo "arch-chroot \$*" >>"$SCRATCH/calls"
+[[ \$2 == /usr/lib/nova/nova-patch-apply ]] || exit 0
+NOVA_ROOT=\$1 NOVA_SYS=$SCRATCH/sys NOVA_PROC=$SCRATCH/proc exec "$REPO_ROOT/src/patch/bin/nova-patch-apply" "\${@:3}"
+EOF
+  chmod +x "$SCRATCH/bin/arch-chroot"
+  for tool in limine-update chattr systemctl udevadm; do
+    printf '#!/bin/bash\necho "%s $*" >>"%s/calls"\n' "$tool" "$SCRATCH" >"$SCRATCH/bin/$tool"
+    chmod +x "$SCRATCH/bin/$tool"
+  done
+  : >"$SCRATCH/calls"
+  export PATH="$SCRATCH/bin:$PATH"
+  # shellcheck source=/dev/null
+  source "$REPO_ROOT/installer/nova-install"
+}
+
+teardown() { teardown_scratch; }
+
+firmware_list() { # line...
+  { printf '\x07\x00\x00\x00'; printf '%s\n' "$@"; } >"$VAR"
+}
+
+@test "the firmware's list becomes the new system's memory patch, said in one line" {
+  firmware_list 'memmap=4K$0x65c5f4000'
+  run keep_bad_memory
+  [ "$status" -eq 0 ]
+  [[ $output == *"This computer has 1 bad memory spot; Nova keeps it out of use"* ]]
+  grep -qx 'KERNEL_CMDLINE\[default\]+=" memmap=4K$0x65c5f4000"' "$NOVA_TARGET/etc/limine-entry-tool.d/85-nova-patch-ram.conf"
+  grep -q '^description=Keeps 1 bad spot in memory (4 KiB) out of use; the install of' "$NOVA_TARGET/etc/nova/patches/ram/patch"
+  grep -qx "arch-chroot $NOVA_TARGET /usr/lib/nova/nova-patch-apply ram-restore" "$SCRATCH/calls"
+  # The installer builds the entries itself, next.
+  fails grep -q limine-update "$SCRATCH/calls"
+}
+
+@test "two spots are said as two" {
+  firmware_list 'memmap=4K$0x1d4e1a000' 'memmap=4K$0x65c5f4000'
+  run keep_bad_memory
+  [[ $output == *"This computer has 2 bad memory spots; Nova keeps them out of use"* ]]
+  [ "$(grep -c "^KERNEL_CMDLINE" "$NOVA_TARGET/etc/limine-entry-tool.d/85-nova-patch-ram.conf")" -eq 2 ]
+}
+
+@test "no list, a damaged one, or a portable install: nothing is carried, nothing said" {
+  run keep_bad_memory
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+  [ ! -s "$SCRATCH/calls" ]
+
+  firmware_list 'memmap=4K$0x65c5f4000' 'something else'
+  run keep_bad_memory
+  [ -z "$output" ]
+  [ ! -s "$SCRATCH/calls" ]
+
+  firmware_list 'memmap=4K$0x65c5f4000'
+  portable_mode
+  run keep_bad_memory
+  [ -z "$output" ]
+  [ ! -e "$NOVA_TARGET/etc/nova/patches/ram" ]
+}
+
+@test "a patch the new system cannot make is a warning, and the install goes on" {
+  firmware_list 'memmap=4K$0x65c5f4000'
+  # No serial number to tell this computer from another.
+  rm -r "$SCRATCH/sys/class/dmi"
+  run keep_bad_memory
+  [ "$status" -eq 0 ]
+  [[ $output == *"Could not carry this computer's bad memory over; the log says why."* ]]
+  [ ! -e "$NOVA_TARGET/etc/limine-entry-tool.d/85-nova-patch-ram.conf" ]
+}
+
+@test "the boot loader step carries the list before it builds the entries" {
+  firmware_list 'memmap=4K$0x65c5f4000'
+  PORTABLE=0
+  run install_bootloader
+  [ "$status" -eq 0 ]
+  [ "$(grep -n 'ram-restore' "$SCRATCH/calls" | cut -d: -f1)" -lt "$(grep -n 'arch-chroot .* limine-update$' "$SCRATCH/calls" | cut -d: -f1)" ]
+  [ -e "$NOVA_TARGET/etc/limine-entry-tool.d/85-nova-patch-ram.conf" ]
+}

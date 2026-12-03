@@ -235,10 +235,10 @@ offlined() { cat "$OFFLINE"; }
 }
 
 # The variable's name is in places that cannot share it: they have to agree,
-# or the start's unit would look for another.
+# or the installer or the start's unit would look for another.
 @test "the firmware variable has one name everywhere" {
   local name=NovaBadMemory-$GUID place
-  for place in src/patch/bin/nova-patch-ram \
+  for place in src/patch/bin/nova-patch-ram installer/install-ram.bash \
     src/patch/systemd/nova-patch-ram-offline.service docs/patches.md; do
     grep -q "$name" "$REPO_ROOT/$place" || { echo "$place does not name $name"; false; }
   done

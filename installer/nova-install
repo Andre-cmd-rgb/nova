@@ -112,6 +112,8 @@ if [[ -r ${BASH_SOURCE[0]%/*}/ui.bash ]]; then
   source "${BASH_SOURCE[0]%/*}/install-packages.bash"
   # shellcheck source=installer/install-system.bash
   source "${BASH_SOURCE[0]%/*}/install-system.bash"
+  # shellcheck source=installer/install-ram.bash
+  source "${BASH_SOURCE[0]%/*}/install-ram.bash"
 else
   # shellcheck source=installer/ui.bash
   source "$SHARE/ui.bash"
@@ -131,6 +133,8 @@ else
   source "$SHARE/install-packages.bash"
   # shellcheck source=installer/install-system.bash
   source "$SHARE/install-system.bash"
+  # shellcheck source=installer/install-ram.bash
+  source "$SHARE/install-ram.bash"
 fi
 
 # While the progress view is up, what is said goes into the log alone, as

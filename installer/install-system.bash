@@ -217,6 +217,9 @@ install_bootloader() {
   else
     in_target limine-install --fallback
   fi
+  # This computer's bad memory, from its firmware, into the entries
+  # (installer/install-ram.bash).
+  keep_bad_memory
   in_target limine-update
   # The same check nova update makes: every kernel has an entry, and every file
   # an entry loads is on the ESP.

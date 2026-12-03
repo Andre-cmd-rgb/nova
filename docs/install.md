@@ -57,6 +57,7 @@ It asks which stick (each listed with what it holds now), then what goes on it:
 | Account | yours, an administrator through sudo; root's password is locked. Nova sets up one account today. |
 | Apps | Nova's own (Files, Text Editor, the terminal, Loupe, mpv: [using](using.md#apps-that-come-with-nova)), and Chrome, the default browser: at the end when online, else once the computer is online |
 | Log | `/var/log/nova-install.log`, with how long each step took |
+| Bad memory | kept out of use, when an earlier Nova on this computer found some: its list is in the firmware ([the memory patch](patches.md#the-memory-patch)) |
 
 **Encryption** makes the btrfs partition LUKS2: the disk asks for its passphrase at every start, and without it nothing on the disk can be read, by anyone. The EFI partition stays plain so the firmware can start the kernel. The TPM is never used.
 
