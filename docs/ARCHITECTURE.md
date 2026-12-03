@@ -37,7 +37,7 @@ This document is the contract every component follows. Read it before adding cod
 | `data/firmware/` | `/usr/share/polkit-1/rules.d/` | the rule that lets nova-firmware-job tell fwupd to quit after a check |
 | `data/audio/` | `/usr/share/nova/default/audio/` | Speaker tunings, matched to the machine by `nova-audio-tuning` |
 | `data/battery/` | `/usr/lib/nova/bin/`, `/usr/lib/nova/`, a udev rule, two system units, a polkit action and a rule, a UPower drop-in | The charge limit, what UPower does at the battery's end, and the root half of Nova's own hibernate before a battery that runs out early |
-| `data/browser/` | `/usr/lib/nova/`, Chrome's and Chromium's managed policies, a system path unit, a system timer | Chrome's toolbar in the theme's color; its first-run questions answered by policy (no usage statistics, no default-browser prompt, no promotions); Chrome itself after an install that could not build it |
+| `data/browser/` | `/usr/lib/nova/`, Chrome's and Chromium's managed policies, a system path unit, a system timer, `/usr/share/nova/aur/google-chrome` | Chrome's toolbar in the theme's color; its first-run questions answered by policy (no usage statistics, no default-browser prompt, no promotions); Chrome itself after an install that could not build it; the commit of Chrome's AUR recipe the release was read against |
 | `src/adblock/` | `/usr/share/nova/browser/adblock/`, Chrome's and Chromium's managed policies | Nova Ad Block: EasyList, EasyPrivacy and EasyList Italy made into Chrome's own blocking rules as Nova is built (Rust, `nova-adblock-rules`), with a stylesheet for the room pages keep for ads, packed as a signed extension that Chrome's policy installs in every profile from a local update manifest; no script of its own runs ([README](../src/adblock/README.md)) |
 | `data/defaults/` | `/usr/share/nova/default/` | The defaults the shell reads (`shell.json`, `menu.jsonc`, the launcher's hidden entries), which `~/.config/nova` overrides |
 | `data/skel/` | `/usr/share/nova/skel/` | A new account's starting files (`useradd -k`), the user's from then on: `nova-update-home` replaces one that is still byte for byte a version an earlier release shipped (`~/.bashrc`) with this release's |
@@ -474,7 +474,7 @@ Chrome and VS Code are built on the machine from their AUR recipes, which downlo
 - A recipe runs as the user and anyone can push to the AUR, so the commit each was built from is kept in `~/.local/state/nova/aur/`.
 - A new release is built unasked only when its recipe changed nothing but `pkgver`, `pkgrel` and checksums.
 - Any other change is shown in the terminal and built only on a yes; under `--yes` that app waits.
-- The first build on a machine takes the recipe as it is.
+- The first build on a machine compares the recipe with the commit the release was read against, where it ships one (`/usr/share/nova/aur/google-chrome`, from `data/browser/aur-google-chrome`): the installer's build and `nova-browser-install`'s, which nobody watches, take a new version of that recipe and nothing else. An app without one, VS Code, takes the recipe as it is, as asked for in the App Center.
 
 ## Code rules
 

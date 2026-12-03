@@ -147,6 +147,14 @@ CI has already installed and booted it in a virtual machine. What is left is the
 1. On it, following pre-releases, run `nova update` and reboot.
 2. Work through the [hardware checklist](#the-hardware-checklist).
 3. Now and then, install the ISO on a spare disk too.
+4. Read what changed in Chrome's AUR recipe since the commit in `data/browser/aur-google-chrome`, which an install's unattended build holds the recipe to:
+
+   ```sh
+   git clone https://aur.archlinux.org/google-chrome.git /tmp/google-chrome
+   git -C /tmp/google-chrome diff "$(grep -xE '[0-9a-f]{40}' data/browser/aur-google-chrome)" HEAD -- . ':!.SRCINFO'
+   ```
+
+   Where it still downloads Google's `.deb` at a pinned checksum and its install script does no more than print, put the newest commit in that file on `main`, for the next candidate.
 
 A candidate that fails is not promoted: fix `main`, and the next candidate replaces it.
 

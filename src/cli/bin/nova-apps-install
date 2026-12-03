@@ -16,12 +16,14 @@
 # update is unfinished, under the update's lock, out of the terminal's
 # session, the package lists read first where there are none.
 #
-# A recipe is a script that runs as you, and the AUR is open to anyone. The
-# first one is taken as it is; after that, each one built here is remembered
-# (~/.local/state/nova/aur/), and a new release is built unasked only when its
-# recipe changed nothing but the version and the checksums. Any other change
-# is shown, and built only once you say so; with --noconfirm, or with nobody
-# to answer, that app waits.
+# A recipe is a script that runs as you, and the AUR is open to anyone. Each
+# one built here is remembered (~/.local/state/nova/aur/), and a new release
+# is built unasked only when its recipe changed nothing but the version and
+# the checksums. Any other change is shown, and built only once you say so;
+# with --noconfirm, or with nobody to answer, that app waits. Before the first
+# build, what is compared is the recipe commit this Nova release was read
+# against (/usr/share/nova/aur/<app>, Chrome's); for an app without one, the
+# first recipe is taken as it is.
 #
 #   nova apps install              install Chrome if it is missing, the browser
 #                                  Nova installs, and update what is behind; VS
@@ -51,7 +53,8 @@
 #                                  recipe since it was last built here
 #   --record <app> <commit>        remember the commit, once its package is in
 #
-# NOVA_AUR (the AUR's address) and NOVA_AUR_STATE are for tests.
+# NOVA_AUR (the AUR's address), NOVA_AUR_STATE and NOVA_AUR_REVIEWED are for
+# tests.
 
 set -euo pipefail
 
@@ -61,6 +64,7 @@ defaults=(google-chrome)
 aur=${NOVA_AUR:-https://aur.archlinux.org}
 UPDATE_APPLY=${NOVA_UPDATE_APPLY:-$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/nova-update-apply}
 state=${NOVA_AUR_STATE:-${XDG_STATE_HOME:-$HOME/.local/state}/nova/aur}
+reviewed=${NOVA_AUR_REVIEWED:-/usr/share/nova/aur}
 
 usage() {
   echo "Usage: nova apps install <app> [--from nova|arch|flathub]" >&2
@@ -190,9 +194,10 @@ only_new_version() { # dir base, lines on stdin
 }
 
 # The recipe commit the app was last built from here, for the recipe cloned
-# into dir; or the empty tree, when that commit is not in the recipe's history
-# (it was deleted and submitted again, say) and all of it is new. Fails for an
-# app never built here.
+# into dir; for one never built here, the commit this release was read
+# against (reviewed_from); or the empty tree, when that commit is not in the
+# recipe's history (it was deleted and submitted again, say) and all of it is
+# new. Fails for an app never built here that the release has no commit for.
 built_from() { # app dir
   local app=$1 dir=$2 base='' have
   if [[ -s $state/$app ]]; then
@@ -204,13 +209,20 @@ built_from() { # app dir
     have=${have#*:}
     have=${have%-*}
     base=$(git -C "$dir" log --reverse --format=%H -G "^[[:space:]]*pkgver = ${have//./\\.}\$" -- .SRCINFO | awk 'NR == 1')
-  else
+  elif ! base=$(reviewed_from "$app"); then
     return 1
   fi
   if [[ ! $base =~ ^[0-9a-f]{40,64}$ ]] || ! git -C "$dir" cat-file -e "$base^{commit}" 2>/dev/null; then
     base=$(git -C "$dir" hash-object -t tree /dev/null)
   fi
   printf '%s\n' "$base"
+}
+
+# The recipe commit this Nova release was read against, for an app it names
+# one for: the file's first line that is a commit, below its comments.
+reviewed_from() { # app
+  [[ ! -s $state/$1 ]] && ! pacman -Q "$1" >/dev/null 2>&1 &&
+    grep -m 1 -xE '[0-9a-f]{40,64}' "$reviewed/$1" 2>/dev/null
 }
 
 # What changed in the recipe cloned into dir since it was last built here, for
@@ -244,7 +256,11 @@ approved() { # app dir
     return 0
   fi
 
-  echo "$app: its AUR recipe changed more than the version since it was last built here."
+  if reviewed_from "$app" >/dev/null; then
+    echo "$app: its AUR recipe changed more than the version since the one this Nova release was checked against."
+  else
+    echo "$app: its AUR recipe changed more than the version since it was last built here."
+  fi
   if [[ -n $build ]]; then
     echo "  Not built: Settings, Updates shows the change." >&2
     return 1

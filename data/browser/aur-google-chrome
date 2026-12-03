@@ -1,0 +1,9 @@
+# The commit of Chrome's AUR recipe (aur.archlinux.org/google-chrome.git) read
+# for this release: it downloads Google's .deb at a pinned checksum, and its
+# install script only prints two notes. Installed as
+# /usr/share/nova/aur/google-chrome. nova apps install, the installer's and
+# nova-browser-install's builds among them, builds a recipe never built on the
+# computer only when it changed nothing since this commit but the version and
+# the checksums; any other change waits for Settings, Updates, where it is
+# shown. docs/releasing.md says how to move it on.
+7c25632cb82024cfbd1ded27afb7794ca88d6e88
