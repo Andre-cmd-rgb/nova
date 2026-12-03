@@ -1,6 +1,6 @@
 #!/bin/bash
 
-# nova:summary=Install an app, as the App Center does; alone, VS Code, and Chrome's updates
+# nova:summary=Install an app, as the App Center does; alone, Chrome, and the built apps' updates
 # nova:args=<app> [--from nova|arch|flathub] | [--update | --check] [--noconfirm] [--build <folder>] | --review <app>
 
 # With an app (its ID, package or name, as nova apps search shows them), it
@@ -23,11 +23,11 @@
 # is shown, and built only once you say so; with --noconfirm, or with nobody
 # to answer, that app waits.
 #
-#   nova apps install              install VS Code if it is missing, which Nova
-#                                  installs, and update what is behind; Chrome
-#                                  goes in only asked for (--only google-chrome,
-#                                  as the installer's browser question and the
-#                                  App Center ask)
+#   nova apps install              install Chrome if it is missing, the browser
+#                                  Nova installs, and update what is behind; VS
+#                                  Code goes in only asked for (--only
+#                                  visual-studio-code-bin, as the App Center
+#                                  asks)
 #   nova apps install --update     update only the ones installed (nova apps update)
 #   nova apps install --check      print "apps <name>..." for those behind, or
 #                                  "current"; a non-zero exit when the AUR cannot
@@ -57,7 +57,7 @@ set -euo pipefail
 
 apps=(google-chrome visual-studio-code-bin)
 # What a plain install adds where it is missing: what Nova installs.
-defaults=(visual-studio-code-bin)
+defaults=(google-chrome)
 aur=${NOVA_AUR:-https://aur.archlinux.org}
 UPDATE_APPLY=${NOVA_UPDATE_APPLY:-$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/nova-update-apply}
 state=${NOVA_AUR_STATE:-${XDG_STATE_HOME:-$HOME/.local/state}/nova/aur}

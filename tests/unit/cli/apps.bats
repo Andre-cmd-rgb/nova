@@ -119,27 +119,27 @@ installed() { grep '^sudo' "$CALLS" 2>/dev/null | paste -sd' '; }
   [ ! -e "$NOVA_AUR_STATE/google-chrome" ]
 }
 
-@test "a plain install adds VS Code where it is missing and updates what is behind, never adding Chrome" {
-  echo "visual-studio-code-bin 1.141.0-1" >>"$INSTALLED"
+@test "a plain install adds Chrome where it is missing and updates what is behind, never adding VS Code" {
+  echo "google-chrome 141.0-1" >>"$INSTALLED"
   run apps --noconfirm
   [ "$status" -eq 0 ]
-  [ "$(built)" = "built visual-studio-code-bin" ]
-  # Nothing installed: VS Code, which Nova installs; Chrome is the browser
-  # question's or the App Center's.
+  [ "$(built)" = "built google-chrome" ]
+  # Nothing installed: Chrome, the browser Nova installs; VS Code is the
+  # App Center's.
   : >"$INSTALLED"
   : >"$CALLS"
   run apps --noconfirm
-  [ "$(built)" = "built visual-studio-code-bin" ]
-  # Chrome installed and behind: updated.
-  echo "google-chrome 141.0-1" >"$INSTALLED"
+  [ "$(built)" = "built google-chrome" ]
+  # VS Code installed and behind: updated.
+  echo "visual-studio-code-bin 1.141.0-1" >"$INSTALLED"
   : >"$CALLS"
   run apps --noconfirm
   [ "$(built)" = "built google-chrome built visual-studio-code-bin" ]
   # Asked for by name, it goes in.
   : >"$INSTALLED"
   : >"$CALLS"
-  run apps --noconfirm --only google-chrome
-  [ "$(built)" = "built google-chrome" ]
+  run apps --noconfirm --only visual-studio-code-bin
+  [ "$(built)" = "built visual-studio-code-bin" ]
 }
 
 @test "a package built here is not compressed: it is installed and thrown away" {
@@ -159,15 +159,15 @@ installed() { grep '^sudo' "$CALLS" 2>/dev/null | paste -sd' '; }
 
 @test "without the AUR's versions, missing apps are still installed and the rest left alone" {
   : >"$AUR_JSON"
-  echo "google-chrome 141.0-1" >>"$INSTALLED"
+  echo "visual-studio-code-bin 1.141.0-1" >>"$INSTALLED"
   run apps --noconfirm
   [ "$status" -eq 0 ]
-  [ "$(built)" = "built visual-studio-code-bin" ]
+  [ "$(built)" = "built google-chrome" ]
   [[ $output == *"the AUR did not answer"* ]]
 }
 
 @test "a build that fails is named, and fails the run" {
-  echo "google-chrome 141.0-1" >>"$INSTALLED"
+  echo "visual-studio-code-bin 1.141.0-1" >>"$INSTALLED"
   stub makepkg 'exit 1'
   run apps --noconfirm
   [ "$status" -eq 1 ]
@@ -175,7 +175,7 @@ installed() { grep '^sudo' "$CALLS" 2>/dev/null | paste -sd' '; }
 }
 
 @test "--result lists, for nova update, the apps that did not build and those that wait" {
-  echo "google-chrome 141.0-1" >>"$INSTALLED"
+  echo "visual-studio-code-bin 1.141.0-1" >>"$INSTALLED"
   stub makepkg 'exit 1'
   run apps --noconfirm --result "$SCRATCH/result"
   [ "$status" -eq 1 ]
@@ -189,7 +189,7 @@ unreachable visual-studio-code-bin" ]
 }
 
 @test "a recipe that cannot be downloaded is not called a failed build" {
-  echo "google-chrome 141.0-1" >>"$INSTALLED"
+  echo "visual-studio-code-bin 1.141.0-1" >>"$INSTALLED"
   stub git 'exit 128'
   run apps --noconfirm
   [ "$status" -eq 1 ]
@@ -198,7 +198,7 @@ unreachable visual-studio-code-bin" ]
 }
 
 @test "a system without its repositories' package lists leaves them to the root half, which reads them" {
-  echo "google-chrome 141.0-1" >>"$INSTALLED"
+  echo "visual-studio-code-bin 1.141.0-1" >>"$INSTALLED"
   rm "$SYNC/sync/core.db" "$SYNC/sync/extra.db"
   run apps --noconfirm
   [ "$status" -eq 0 ]
@@ -207,7 +207,7 @@ unreachable visual-studio-code-bin" ]
 }
 
 @test "with every package list there, nothing is read before building" {
-  echo "google-chrome 141.0-1" >>"$INSTALLED"
+  echo "visual-studio-code-bin 1.141.0-1" >>"$INSTALLED"
   run apps
   [ "$status" -eq 0 ]
   [ "$(built)" = "built google-chrome built visual-studio-code-bin" ]
