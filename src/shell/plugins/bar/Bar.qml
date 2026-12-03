@@ -8,9 +8,9 @@ import "BarModel.js" as BarModel
 
 // Nova's bar: one on every screen, along its top, with the widgets of its
 // layout in three sections. The shell hands it that part (config) and the
-// widgets the plugins made; what is changed on the bar itself (a widget
-// dragged to another place, the bar made see-through) is saved through the
-// shell, which hands the bar its new config.
+// widgets the plugins made; a widget dragged to another place on the bar is
+// saved through the shell, which hands the bar its new config. See-through
+// or solid is only a setting (nova bar transparent, Settings → Menu Bar).
 //
 // The widgets are handed this item as `bar`, and what they use of it is
 // listed in README.md. It is made of:
@@ -125,8 +125,8 @@ Item {
     }
   }
 
-  // A change to the bar as a whole is saved into shell.json through the
-  // shell, which hands it back; with no shell it is only shown.
+  // A widget dragged on the bar is saved into shell.json through the shell,
+  // which hands it back; with no shell, nothing can be dragged.
   readonly property bool saves: !!shell && typeof shell.mutateShellConfig === "function"
 
   // Runs <command> with bash, and does not wait for it.

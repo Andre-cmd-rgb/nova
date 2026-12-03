@@ -108,7 +108,7 @@ there with its reason.
 | `hide(id)` | closes it |
 | `shellConfig`, `barConfig` | the config in effect, and its `bar` part: read them, never change them; each is a new object when it changes |
 | `updateEntryInline(id, settings)` | writes the plugin's own settings, all of them, into its entries in the bar layout, else into its entry in `plugins`; saves, and answers true, only when an entry changes |
-| `mutateShellConfig(change)` | calls `change(config)` on a copy of the config, then saves it: the bar's own position and transparency, and its drag and drop |
+| `mutateShellConfig(change)` | calls `change(config)` on a copy of the config, then saves it: a widget dragged on the bar |
 | `appLibrary` | the installed apps, for the menu |
 | `bar` | the bar, for a window placed by it (the notifications) |
 

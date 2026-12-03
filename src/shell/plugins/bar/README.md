@@ -37,13 +37,13 @@ first change (on the bar, with `nova bar`, in Settings or by hand) makes the
 user's file the whole config, as the shell's README says. A `shell.json`
 without a `bar` key gets Nova's bar.
 
-On the bar itself:
+On the bar itself, drag a widget and let go beside another: it moves there,
+in another section too. A click on the bar's empty part does nothing; a
+see-through or solid bar is Settings → Menu Bar → Transparent, the menu's
+Style → Transparent Menu Bar, or `nova bar transparent`.
 
-- drag a widget, and let go beside another: it moves there, in another
-  section too.
-
-From a terminal, `nova bar transparent`, `nova bar move` and `nova bar set`
-do the same; `nova bar put` and `nova bar remove`, or Settings, switch widgets
+From a terminal, `nova bar move` moves a widget too, and `nova bar set`
+changes one of its settings; `nova bar put` and `nova bar remove`, or Settings, switch widgets
 on and off. A widget switched off keeps its entry in the layout, marked
 `"off": true`, which the bar leaves out; switched on again it is where it
 was, also after a restart. `nova-toggle-bar` hides the bar and shows it again.
@@ -51,7 +51,7 @@ was, also after a restart. `nova-toggle-bar` hides the bar and shows it again.
 The bar is always at the top. A `position` in an older `shell.json` is
 ignored, and dropped at the next write.
 
-Settings → Menu Bar has a switch only for the widgets whose manifest says
+Settings → Menu Bar has a widget switch only for the widgets whose manifest says
 `"barWidget": { "switchable": true }`: weather, media, microphone, the
 active window, the CPU, Graphics and Memory readouts and Screen Time's total (all but the weather off until switched on, as Nova's `shell.json` names only the weather; Screen Time's shows only while it records). The others are always on the bar, and those that make sense
 only on some computers (keyboard layout, mobile data, the update badge) show
