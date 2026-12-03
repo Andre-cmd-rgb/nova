@@ -48,10 +48,11 @@
 //! kept in $XDG_RUNTIME_DIR/nova/dictation/last for `nova dictation last`,
 //! so that a paste that went to the wrong window is never lost.
 //!
-//! The model is about 700 MB of memory, held only while it is of use: the
-//! process ends once the last dictation's words are out (or <idle> after
-//! them, Config), at once when the computer is about to sleep or memory runs
-//! short, and systemd starts it again at the next (nova-dictationd.socket).
+//! The model is about 0.9 GB of memory as it hears (Engine), held only while
+//! it is of use: the process ends once the last dictation's words are out
+//! (or <idle> after them, Config), at once when the computer is about to
+//! sleep or memory runs short, and systemd starts it again at the next
+//! (nova-dictationd.socket).
 //! The load, 0.3 to 0.4 s, happens while the first words are said.
 
 use std::io::{self, Read, Write};

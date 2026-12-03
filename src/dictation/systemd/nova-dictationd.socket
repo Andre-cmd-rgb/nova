@@ -5,8 +5,9 @@ PartOf=graphical-session.target
 
 [Socket]
 # The shell's way in. systemd holds it all session; nova-dictationd runs only
-# from a dictation until its words are out, and its 700 MB model with it, so
-# that nothing of it is in memory the rest of the time.
+# from a dictation until its words are out, and its model with it (about
+# 0.9 GB of memory as it hears), so that nothing of it is in memory the rest
+# of the time.
 ListenStream=%t/nova/dictation.sock
 SocketMode=0600
 DirectoryMode=0700

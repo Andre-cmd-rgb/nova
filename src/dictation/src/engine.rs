@@ -339,7 +339,12 @@ impl Ear for Engine {
     }
 }
 
-/// The model, loaded: about 670 MB of memory, and the compute buffers with it.
+/// The model, loaded. On the ThinkPad P1's integrated GPU, as it hears: 740 to
+/// 860 MB of graphics memory (the weights, 669 MB, and the compute buffers),
+/// which an integrated GPU takes from the computer's own, and 80 to 160 MB of
+/// the process's own (its resident set). systemd counts both: the service's
+/// memory peak is 0.9 GB. The model's file is read, not mapped, and stays in
+/// the page cache after, which the kernel reclaims as memory is needed.
 pub struct Engine {
     lib: &'static Library,
     ctx: *mut c_void,

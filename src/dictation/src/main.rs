@@ -57,7 +57,7 @@ const MODEL: &str = "nova-dictation/ggml-parakeet-tdt-0.6b-v3-q8_0.bin";
 /// How long the model stays loaded after the last dictation: not at all. Its
 /// load (0.3 to 0.4 s on a ThinkPad P1 Gen 4i, the model in the page cache)
 /// happens while the first words are said, so keeping it buys little, and it
-/// is 700 MB of memory.
+/// is about 0.9 GB of memory (Engine).
 const IDLE: Duration = Duration::ZERO;
 
 fn fail(e: impl std::fmt::Display) -> ! {
