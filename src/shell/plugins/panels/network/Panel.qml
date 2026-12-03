@@ -395,7 +395,7 @@ Ui.Panel {
     property string failedRealm: ""
     property bool gone: false
     readonly property string realm: Model.realm(identity)
-    readonly property bool saved: identity.trim() !== "" && savedRealms.indexOf(realm) >= 0
+    readonly property bool saved: realm !== "" && savedRealms.indexOf(realm) >= 0
     readonly property bool savedFailing: saved && failedRealm === realm
     // The domain field shown, the domain in it, and the one the server is
     // checked against (Model.serverDomain).

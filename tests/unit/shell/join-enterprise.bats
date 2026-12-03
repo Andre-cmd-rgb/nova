@@ -421,7 +421,7 @@ save" ]
   eventually no_trace
 }
 
-@test "the checks taken are those of the identity's realm, a profile's identity's or its outer identity's: another school's would send the identity elsewhere; of several, the one NetworkManager used last" {
+@test "the checks taken are those of the identity's realm, a profile's identity's or its outer identity's: another school's would send the identity elsewhere; of several, the one NetworkManager used last; an identity of no realm, the user's or the profile's, none" {
   installer
   # Another realm's: Nova's own check, against the domain.
   run joining secret eduroam bob@corp.it wlp9s0 check corp.it
@@ -448,6 +448,18 @@ save" ]
     run joining secret eduroam bob wlp9s0 check ''
     [ "$status" -eq 15 ]
   done
+  # Nor is one of no realm ("anonymous", as some guides give): an identity
+  # of none takes nothing from it.
+  rm -f "$HOME/nmcli-profiles" "$HOME/stub-calls"
+  installer old@uni.it anonymous
+  run "$join" look eduroam </dev/null
+  [ "$output" = saved:uni.it ]
+  run joining secret eduroam bob wlp9s0 check ''
+  [ "$status" -eq 15 ]
+  fails grep -q "connection add" "$HOME/stub-calls"
+  run joining secret eduroam bob wlp9s0 check uni.it
+  [ "$status" -eq 0 ]
+  [ "$(calls | grep 'connection add')" = "nmcli connection add type wifi con-name eduroam (joining) ssid eduroam connection.uuid U connection.autoconnect no wifi-sec.key-mgmt wpa-eap 802-1x.eap peap 802-1x.phase2-auth mschapv2 802-1x.identity bob 802-1x.auth-timeout 8 802-1x.system-ca-certs yes 802-1x.domain-suffix-match uni.it" ]
   # Of two, the newer.
   rm -f "$HOME/nmcli-profiles" "$HOME/stub-calls"
   installer
@@ -553,15 +565,14 @@ save" ]
   run "$join" look eduroam </dev/null
   [ "$output" = unchecked ]
   installer
-  # An identity of no realm: the realm "".
+  # An identity of no realm: none to tell.
   profile 9999aaaa-0000-4000-8000-000000000009 802-11-wireless 'eduroam (corp)' eduroam wpa-eap peap mschapv2 0 '' yes corp.it yes '802-1x.identity=bob'
   exec {held}>>"$XDG_RUNTIME_DIR/$lock"
   flock "$held"
   run "$join" look eduroam </dev/null
   exec {held}>&-
   [ "$status" -eq 0 ]
-  [ "$output" = "saved:
-saved:uni.it
+  [ "$output" = "saved:uni.it
 unchecked" ]
   run "$join" look corp </dev/null
   [ -z "$output" ]

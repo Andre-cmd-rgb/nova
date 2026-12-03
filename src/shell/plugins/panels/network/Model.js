@@ -145,13 +145,13 @@ function joinArgs(ssid, identity, device, how, domain) {
 
 // What the script's look found (bin/join-enterprise look), a word a line:
 // the realms whose joins take the checks of a profile of anything else's
-// ("saved:<realm>"), and whether one of anything else's checks too little
-// ("unchecked").
+// ("saved:<realm>"; an identity of no realm takes none), and whether one of
+// anything else's checks too little ("unchecked").
 function looked(text) {
   const realms = []
   let unchecked = false
   for (const line of String(text || "").split("\n")) {
-    if (line.startsWith("saved:")) realms.push(line.slice(6))
+    if (line.startsWith("saved:") && line.length > 6) realms.push(line.slice(6))
     else if (line === "unchecked") unchecked = true
   }
   return { realms: realms, unchecked: unchecked }

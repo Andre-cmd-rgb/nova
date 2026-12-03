@@ -45,19 +45,21 @@
 # turn away), the join takes the profile's checks, its methods (TTLS with
 # PAP, say) and its outer identity into a profile of Nova's own, made as
 # any other, whatever was asked: `unchecked` too, as nothing weaker is
-# joined while they are there. Of several, it takes the one NetworkManager
-# used last. The profile it took them
-# from is never changed: its identity and password, how its secrets are
-# kept, and the card it is bound to stay as they were. Its certificate is
-# taken by its path, which nmcli reads as the user does: one only root can
-# read (one NetworkManager was given as bytes, which it keeps beside its
-# profile) cannot be, and such a profile counts for nothing.
+# joined while they are there. An identity of no realm ("bob", or an outer
+# "anonymous") is of none: it takes no one's checks, and no one takes
+# checks for it. Of several, it takes the one NetworkManager used last. The
+# profile it took them from is never changed: its identity and password,
+# how its secrets are kept, and the card it is bound to stay as they were.
+# Its certificate is taken by its path, which nmcli reads as the user
+# does: one only root can read (one NetworkManager was given as bytes,
+# which it keeps beside its profile) cannot be, and such a profile counts
+# for nothing.
 #
 # `look` says what the panel needs to know first, a word a line:
-# "saved:<realm>" for each realm whose joins take another's checks so (the
-# realm "" for an identity with none), and "unchecked" for a profile of
-# anything else's for the network, signing in with a password, that checks
-# too little, which NetworkManager may fall back to (the panel says so).
+# "saved:<realm>" for each realm whose joins take another's checks so, and
+# "unchecked" for a profile of anything else's for the network, signing in
+# with a password, that checks too little, which NetworkManager may fall
+# back to (the panel says so).
 #
 # A profile Nova makes with its own check, or none, has an outer identity,
 # anonymous@ the identity's realm, as eduroam's own profiles (CAT) have it:
@@ -392,14 +394,14 @@ takeable() {
 #   nova       Nova's for this network
 #   strong     anything else's for it, signing in with a password, whose
 #              checks hold the server to its name and can be taken; its
-#              realms (its identity's, its outer identity's, of those it
-#              has) in <realms>
+#              realms (its identity's, its outer identity's, of those that
+#              have one) in <realms>
 #   unchecked  anything else's for it, signing in with a password, that
 #              checks too little
 #   ""         anything else (a passphrase's, a certificate's of its own,
 #              one whose certificate only root can read)
 classify() { # uuid
-  local name net
+  local name net one
   kind='' realms=()
   read_shape "$1"
   name=${field[connection.id]-} net=${field[802-11-wireless.ssid]-}
@@ -413,8 +415,10 @@ classify() { # uuid
         kind=unchecked
       elif takeable; then
         kind=strong
-        [[ -z ${field[802-1x.identity]-} ]] || realms+=("$(realm_of "${field[802-1x.identity]}")")
-        [[ -z ${field[802-1x.anonymous-identity]-} ]] || realms+=("$(realm_of "${field[802-1x.anonymous-identity]}")")
+        for one in "${field[802-1x.identity]-}" "${field[802-1x.anonymous-identity]-}"; do
+          one=$(realm_of "$one")
+          [[ -z $one ]] || realms+=("$one")
+        done
       fi
     fi
   fi
@@ -504,6 +508,7 @@ flock -n 9 || exit 12
 from='' stamp=-1 method=() checks=()
 of_realm() {
   local one
+  [[ -n $realm ]] || return 1
   for one in "${realms[@]}"; do [[ $one != "$realm" ]] || return 0; done
   return 1
 }
