@@ -81,6 +81,7 @@ Open it from the menu, or with `nova settings <page>`. A page shows only where t
 | Appearance | theme, background, font, text size ([themes](themes.md)) | `appearance` |
 | Menu Bar | see-through, optional widgets, which tray icons show | `bar` |
 | Lock Screen | password, waits before the screensaver and the lock, fingerprints | `lock` |
+| Privacy | which apps use the camera, the microphone and the screen now; what uses your location; what sandboxed (Flatpak) apps may use, and Reset | `privacy` |
 | Default Apps | browser, code editor, terminal | `apps` |
 | Updates | updates, firmware, release candidates, Check for problems, a bug report | `updates` |
 | About | the version and the computer | `about` |

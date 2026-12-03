@@ -1,0 +1,25 @@
+#!/bin/sh
+# nova-privacy as Settings' Privacy page needs it: `--json` answers with what
+# the test wrote to $HOME/privacy-list (two sandboxed apps, a camera allowed
+# and a location denied, when it wrote none); every other command is noted
+# in $HOME/privacy-ran, a line each, and succeeds, unless $HOME/privacy-fail
+# is there: then it fails as the store's refusal does.
+case $1 in
+  --json)
+    if [ -f "$HOME/privacy-list" ]; then
+      cat "$HOME/privacy-list"
+    else
+      cat <<'JSON'
+{"store":true,"apps":[
+ {"id":"org.example.Camera","flatpak":true,"direct":[],"permissions":{"camera":"yes","notifications":"ask"}},
+ {"id":"org.example.Maps","flatpak":true,"direct":["microphone"],"permissions":{"location":"no"}},
+ {"id":"org.example.Quiet","flatpak":true,"direct":[],"permissions":{}}
+ ],"location":{"service":false,"weather":"","nightlight":"Rome"}}
+JSON
+    fi
+    ;;
+  *)
+    echo "$*" >>"$HOME/privacy-ran"
+    [ ! -f "$HOME/privacy-fail" ] || { echo "nova-privacy: the permission store refused the change" >&2; exit 1; }
+    ;;
+esac

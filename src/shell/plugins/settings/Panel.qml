@@ -83,6 +83,7 @@ Item {
     { id: "appearance", label: "Appearance", icon: "󰸌", group: true },
     { id: "bar", label: "Menu Bar", icon: "󰍜" },
     { id: "lock", label: "Lock Screen", icon: "󰌾" },
+    { id: "privacy", label: "Privacy", icon: "󰞀" },
     { id: "apps", label: "Default Apps", icon: "󰀻" },
     { id: "updates", label: "Updates", icon: "󰚰", group: true },
     { id: "about", label: "About", icon: "󰋼" }
@@ -453,6 +454,7 @@ Item {
             case "performance": return performancePage
             case "screentime": return screenTimePage
             case "lock": return lockPage
+            case "privacy": return privacyPage
             case "apps": return appsPage
             case "updates": return updatesPage
             case "about": return aboutPage
@@ -601,6 +603,19 @@ Item {
       id: p
       title: "Dictation"
       DictationView { width: p.inner }
+    }
+  }
+
+  Component {
+    id: privacyPage
+    Page {
+      id: p
+      title: "Privacy"
+      PrivacyView {
+        width: p.inner
+        shell: root.shell
+        nightlight: root.info.nightlight || ({})
+      }
     }
   }
 
