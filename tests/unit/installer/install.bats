@@ -245,8 +245,14 @@ END
   [ "$output" = "$(printf '%s\n' intel-ucode nvidia-open fprintd)" ]
   run hardware_packages linux-nova
   [ "$output" = "$(printf '%s\n' intel-ucode nvidia-open-nova fprintd)" ]
-  # Another computer has none, and so does a portable install.
+  # Another computer has none, and so does a portable install. Profiles an
+  # owner made on the live system are not the new computer's.
   echo "Other Laptop" >"$NOVA_DMI_PATH/product_version"
+  NOVA_HARDWARE_LOCAL=$SCRATCH/mine
+  mkdir -p "$NOVA_HARDWARE_LOCAL/other-laptop"
+  echo 'product_version=Other Laptop' >"$NOVA_HARDWARE_LOCAL/other-laptop/match"
+  echo htop >"$NOVA_HARDWARE_LOCAL/other-laptop/packages"
+  [ -z "$(hardware_profile)" ]
   run hardware_packages linux-nova
   [ "$output" = intel-ucode ]
   echo "Some Laptop" >"$NOVA_DMI_PATH/product_version"

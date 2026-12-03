@@ -83,7 +83,7 @@ main_kernel() {
 hardware_packages() {
   local kernel=$1 portable=()
   ((!PORTABLE)) || portable=(--portable)
-  NOVA_CPUINFO=$CPUINFO NOVA_PCI_DEVICES_PATH=$PCI_DEVICES NOVA_HARDWARE=$SHARE/hardware NOVA_DMI_PATH=$DMI \
+  NOVA_CPUINFO=$CPUINFO NOVA_PCI_DEVICES_PATH=$PCI_DEVICES NOVA_HARDWARE=$SHARE/hardware NOVA_HARDWARE_LOCAL='' NOVA_DMI_PATH=$DMI \
     "$SHARE/hardware/nova-hw-packages" --kernel "$kernel" "${portable[@]}"
 }
 
@@ -98,7 +98,7 @@ computer_model() { # fallback
 # nova-hw-packages', with the rest.
 hardware_profile() {
   ((!PORTABLE)) || return 0
-  NOVA_HARDWARE=$SHARE/hardware NOVA_DMI_PATH=$DMI "$SHARE/hardware/nova-hw-detect" 2>/dev/null || true
+  NOVA_HARDWARE=$SHARE/hardware NOVA_HARDWARE_LOCAL='' NOVA_DMI_PATH=$DMI "$SHARE/hardware/nova-hw-detect" 2>/dev/null || true
 }
 
 # Every package an install on any computer could ask for, for the offline
