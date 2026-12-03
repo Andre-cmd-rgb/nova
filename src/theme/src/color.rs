@@ -144,6 +144,32 @@ pub fn legible(color: Rgb, on: Rgb, ratio: f64) -> Rgb {
     }
 }
 
+/// `color` with only its lightness moved, away from `on`'s, by the least
+/// that reaches a WCAG contrast of `ratio` with `on`: lighter on a dark
+/// background, darker on a light one, its hue and chroma kept (but for what
+/// a screen cannot show at the new lightness). A color that reads already is
+/// kept as it is; where no lightness reaches `ratio`, `legible`'s answer.
+/// Steps of 0.005 in OKLCH's lightness.
+pub fn legible_lightness(color: Rgb, on: Rgb, ratio: f64) -> Rgb {
+    if contrast(color, on) >= ratio {
+        return color;
+    }
+    let start = Oklch::from_rgb(color);
+    let lighter = contrast(Rgb(255, 255, 255), on) >= contrast(Rgb(0, 0, 0), on);
+    (1..=200)
+        .map(|step| {
+            let moved = f64::from(step) * 0.005;
+            let l = if lighter {
+                start.l + moved
+            } else {
+                start.l - moved
+            };
+            Oklch { l, ..start }.to_rgb()
+        })
+        .find(|&c| contrast(c, on) >= ratio)
+        .unwrap_or_else(|| legible(color, on, ratio))
+}
+
 /// The luminance APCA reads a color's lightness from: a plain 2.4 gamma, and
 /// near black lifted a little, as a screen's black is not none.
 pub fn apca_luminance(rgb: Rgb) -> f64 {
@@ -281,6 +307,45 @@ mod tests {
         let got = legible(rgb("#faf4ed"), rose, 4.5);
         assert!(contrast(got, rose) >= 4.5, "{got}");
         assert!(luminance(got) < luminance(rose));
+    }
+
+    #[test]
+    fn a_lightness_moved_keeps_its_hue_and_moves_the_least_it_must() {
+        // Nord's muted on its background: lighter, as blue-grey as it was.
+        let (muted, on) = (rgb("#616e88"), rgb("#2e3440"));
+        let got = legible_lightness(muted, on, 3.0);
+        assert!(
+            contrast(got, on) >= 3.0 && contrast(got, on) < 3.15,
+            "{got}"
+        );
+        let (was, now) = (Oklch::from_rgb(muted), Oklch::from_rgb(got));
+        assert!(now.l > was.l, "{got}");
+        assert!(
+            hue_turn(was.h, now.h).abs() < 2.0,
+            "{got} h {} from {}",
+            now.h,
+            was.h
+        );
+        assert!(
+            (now.c - was.c).abs() < 0.005,
+            "{got} C {} from {}",
+            now.c,
+            was.c
+        );
+        // Rosé Pine Dawn's on its light background: darker.
+        let (muted, on) = (rgb("#9893a5"), rgb("#faf4ed"));
+        let got = legible_lightness(muted, on, 3.0);
+        assert!(contrast(got, on) >= 3.0, "{got}");
+        assert!(Oklch::from_rgb(got).l < Oklch::from_rgb(muted).l, "{got}");
+        // One that reads is kept, and a ratio nothing reaches is legible's.
+        assert_eq!(
+            legible_lightness(rgb("#9399b2"), rgb("#1e1e2e"), 3.0),
+            rgb("#9399b2")
+        );
+        assert_eq!(
+            legible_lightness(rgb("#777777"), rgb("#777777"), 21.0),
+            legible(rgb("#777777"), rgb("#777777"), 21.0)
+        );
     }
 
     #[test]

@@ -8,6 +8,7 @@ use std::fmt;
 use std::fs;
 use std::path::Path;
 
+use crate::color::legible_lightness;
 use crate::error::{Context, Result};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -163,6 +164,15 @@ impl Palette {
 
         for (i, key) in ANSI.iter().enumerate() {
             p.set(&format!("color{i}"), &p.value(key));
+        }
+        // Color 8 is the terminal's quiet text: the prompt's status and how
+        // long a command took, a program's greyed-out words. It is the
+        // theme's muted where that reads at 3:1 on the background, and else
+        // muted lighter on a dark background or darker on a light one, its
+        // hue kept: Nord's, Rosé Pine's, Tokyo Night's and Miasma's were
+        // under 3:1. The theme's own muted stays as it is for the rest.
+        if let (Some(muted), Some(on)) = (p.rgb("muted"), Rgb::parse(&bg)) {
+            p.set("color8", &legible_lightness(muted, on, 3.0).to_string());
         }
 
         if !matches!(p.get("mode"), Some("light" | "dark")) {
@@ -324,6 +334,47 @@ mod tests {
         assert_eq!(p.get("color0"), Some("#ffffff"));
         assert_eq!(p.get("color15"), Some("#000000"));
         assert_eq!(p.get("purple"), p.get("magenta"));
+    }
+
+    #[test]
+    fn color_8_reads_at_3_to_1_in_every_theme_nova_ships_its_hue_kept() {
+        use crate::color::{contrast, hue_turn, Oklch};
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../theme/palettes");
+        let mut themes = 0;
+        for entry in fs::read_dir(&dir).unwrap() {
+            let name = entry.unwrap().file_name().to_string_lossy().into_owned();
+            let text = fs::read_to_string(dir.join(&name).join("colors.toml")).unwrap();
+            let p = Palette::from_text(&text);
+            let on = p.rgb("color0").unwrap();
+            let (muted, eight) = (p.rgb("muted").unwrap(), p.rgb("color8").unwrap());
+            let ratio = contrast(eight, on);
+            assert!(
+                ratio >= 3.0,
+                "{name}: color 8 {eight} is {ratio:.2}:1 on {on}"
+            );
+            if contrast(muted, on) >= 3.0 {
+                assert_eq!(
+                    eight, muted,
+                    "{name}: a muted that reads is color 8 as it is"
+                );
+            } else {
+                assert!(ratio < 3.15, "{name}: {eight} went further than it had to");
+                let (was, now) = (Oklch::from_rgb(muted), Oklch::from_rgb(eight));
+                assert!(
+                    was.c < 0.02 || hue_turn(was.h, now.h).abs() < 3.0,
+                    "{name}: {muted} to {eight} turned its hue"
+                );
+                // What the theme wrote as muted is muted still, for all
+                // that is not the terminal.
+                assert_eq!(
+                    p.get("muted"),
+                    parse(&text).0.get("muted").map(String::as_str),
+                    "{name}: muted itself is kept"
+                );
+            }
+            themes += 1;
+        }
+        assert_eq!(themes, 12);
     }
 
     #[test]
