@@ -24,6 +24,7 @@
         { "id": "nova.system-update" }
       ],
       "right": [
+        { "id": "nova.privacy" },
         { "id": "nova.tray" },
         { "id": "nova.bluetooth" },
         { "id": "nova.mobile-data" },

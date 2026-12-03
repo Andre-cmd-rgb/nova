@@ -97,7 +97,8 @@ before a rename) is the clock, while the centre has the clock. An empty
 | `nova.system-update` | A badge while a Nova or app update waits | click = updates, in Settings |
 | `nova.tray` | The system tray: the icon of every app that shows one, in the order of their ids, but those hidden (the `hidden` setting, a list of ids, or of an id and a title with a tab between where apps share an id, as Electron's do: `Commons/TrayKey.js`) | click = app · middle = its second action · right = its menu (`tray/TrayMenu.qml`; none for an icon with nothing to show), as tall as its entries up to the screen's room and scrolling past it with a sign at the end that has more, ending with Quit, which ends the app behind the icon for good (`nova-tray-quit`, offered only where it can); Settings → Menu Bar hides an icon and brings it back |
 | `nova.weather` | Weather; a card with the forecast | click = card · right = full notification |
-| `nova.microphone` | The microphone, lit while recorded | click = mute · middle = audio panel · wheel = its volume |
+| `nova.microphone` | The microphone, lit while an app records from it (not a level meter, nor a recording muted) | click = mute · middle = audio panel · wheel = its volume |
+| `nova.privacy` | While an app uses the camera, the microphone or screen sharing: an icon for each, the tooltip naming the apps ("Camera: Firefox"); nothing otherwise | click = Settings → Privacy |
 | `nova.keyboard-layout` | The keyboard layout, while there are two or more | click = next layout |
 | `nova.active-window` | The focused window's title | click = focus it · middle or right = close it |
 | `nova.spacer` | Empty room, `size` pixels | — |

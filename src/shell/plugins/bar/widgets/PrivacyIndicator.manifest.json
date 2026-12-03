@@ -1,0 +1,15 @@
+{
+  "id": "nova.privacy",
+  "name": "Privacy",
+  "description": "Shows while an app uses the camera, the microphone or the screen, and names it",
+  "kinds": [
+    "bar-widget"
+  ],
+  "entryPoints": {
+    "barWidget": "PrivacyIndicator.qml"
+  },
+  "barWidget": {
+    "defaultSection": "right",
+    "switchable": true
+  }
+}

@@ -146,7 +146,8 @@ linked from their names.
 | Active window | `nova.active-window` | widget `bar/widgets/ActiveWindow.qml` | the focused window's title |
 | Indicators | `nova.indicators` | service `bar/widgets/RecorderSearch.qml`, widget `bar/widgets/Indicators.qml` | switches: recording, night light, do not disturb, Caffeine; the recorder looked for once for every screen |
 | Keyboard layout | `nova.keyboard-layout` | service `bar/widgets/KeyboardLayoutSeat.qml`, widget `bar/widgets/KeyboardLayout.qml` | the layout's short code, with more than one layout, read once for every screen |
-| Microphone | `nova.microphone` | widget `bar/widgets/Microphone.qml` | the default microphone, muted or in use |
+| Microphone | `nova.microphone` | widget `bar/widgets/Microphone.qml` | the default microphone, muted, or lit while an app records (`Commons/Privacy.qml`) |
+| Privacy | `nova.privacy` | widget `bar/widgets/PrivacyIndicator.qml` | an icon for the camera, the microphone and screen sharing while an app uses it, its tooltip naming the apps, and nothing otherwise; a click opens Settings → Privacy |
 | Spacer | `nova.spacer` | widget `bar/widgets/Spacer.qml` | room along the bar, of its entry's `size` |
 | Nova update | `nova.system-update` | service `bar/widgets/SystemUpdateCheck.qml`, widget `bar/widgets/SystemUpdate.qml` | a badge while an update waits, asked once for every screen, and told what Settings → Updates finds |
 | System tray | `nova.tray` | widget `bar/widgets/Tray.qml` | the tray, an icon for each app, any of which can be hidden (Settings → Menu Bar); its menu ends with Quit, which ends the app behind the icon (`nova-tray-quit`, offered only where it can) |
@@ -192,6 +193,21 @@ and the power mode, Power the bar's button and panel, and Battery Life the
 record of how long a charge lasts. The power modes the last two offer, and
 Settings → Performance, are `Commons/PowerModes.qml`'s, read once for all
 three while one of them is open.
+
+Three show what uses the camera, the microphone and the screen: the privacy
+indicator, the Microphone widget's light and Settings → Privacy. All three
+go by `Commons/Privacy.qml`, which works while one of them holds it. It
+binds only PipeWire's links from a microphone, a camera or a screen shared
+through the portal to an app's stream, and the nodes at their ends; a link
+that carries data now is a use (a level meter, a filter's input and a
+recording of what plays are not), and `nova-sessiond`'s camera file adds the
+apps that open a camera's device themselves. The Microphone widget lights
+while a recording is heard through a default microphone that is on, and the
+indicator leaves the microphone to it only then, so that no recording is
+hidden. None of the three changes what an app records: WirePlumber would
+keep a stream's mute for the app's next recordings. Settings → Privacy's
+permissions are the desktop portal's permission store's, through
+`nova privacy`.
 
 ## Notes on some plugins
 
