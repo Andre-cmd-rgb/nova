@@ -4,13 +4,17 @@
 //! One connection is one dictation, a line each way at a time:
 //!
 //!   shell   start         listen: the microphone opens, the model loads
-//!   daemon  {"type":"listening"}
+//!   daemon  {"type":"listening","microphone":"<node>"}
+//!                         the microphone it records from (mic.rs), by
+//!                         PipeWire's node.name, for the pill's wave; none
+//!                         where PipeWire could not be asked
 //!   shell   finish        let go: the rest is heard, and its words come
 //!   daemon  {"type":"text","text":"…"}            and the connection ends
 //!   shell   cancel        (or the connection closed before finish) stop,
 //!                         and forget it
 //!   daemon  {"type":"error","error":"…"}          no-model, no-engine,
-//!                                                 microphone, engine, busy
+//!                                                 microphone, muted, engine,
+//!                                                 busy
 //!   any     status        {"type":"status","loaded":…,"busy":…,"unload_in":…}
 //!
 //! Anything else closes the connection, as does holding no dictation for
@@ -19,7 +23,11 @@
 //! makes room.
 //!
 //! The recording is pw-record's (16 kHz mono 16-bit, on a pipe: no file),
-//! heard on the engine thread while it is said (dictation.rs says when),
+//! from the microphone mic.rs chooses as the dictation starts (not a
+//! Bluetooth headset's while it plays music: that would stop the music for
+//! a call), started before the model loads, so that what is said from the
+//! start is kept; heard on the engine thread while it is said (dictation.rs
+//! says when),
 //! and kept in memory only until its words are out. The words, tidied
 //! (tidy.rs) and with the user's own spellings (vocab.rs), are also kept in
 //! $XDG_RUNTIME_DIR/nova/dictation/last for `nova dictation last`, so that a
@@ -47,6 +55,7 @@ use nova_sd::poll::{poll, PollFd, POLLIN, POLLPRI};
 
 use crate::dictation::{Dictation, Next, Window};
 use crate::engine::{Ear, Token};
+use crate::mic;
 use crate::system::{Pressure, System};
 use crate::tidy;
 use crate::vocab::Vocab;
@@ -72,8 +81,15 @@ pub struct Config {
     pub model: PathBuf,
     /// Whether the speech engine is installed: no-engine without it.
     pub engine: bool,
-    /// What records: pw-record, or a test's player.
+    /// What records: pw-record, or a test's player. The microphone chosen
+    /// is given to it before its own arguments, as `--target <node>`.
     pub recorder: Vec<String>,
+    /// What says which microphones there are: pw-dump, or a test's. None
+    /// records from the default input, as WirePlumber links it (tests).
+    pub graph: Option<Vec<String>>,
+    /// The microphone the user chose for dictation, if any
+    /// (~/.config/nova/dictation/microphone, mic.rs).
+    pub microphone: PathBuf,
     /// Where `last` goes.
     pub runtime: PathBuf,
     /// The user's spellings (vocab.rs).
@@ -178,11 +194,16 @@ struct Recorder {
 }
 
 impl Recorder {
-    fn spawn(command: &[String]) -> io::Result<Recorder> {
+    /// <command>, from the microphone <target> (a node.name), or the
+    /// default one.
+    fn spawn(command: &[String], target: Option<&str>) -> io::Result<Recorder> {
         let (program, args) = command
             .split_first()
             .ok_or_else(|| io::Error::other("nothing to record with"))?;
         let mut command = Command::new(program);
+        if let Some(target) = target {
+            command.args(["--target", target]);
+        }
         command
             .args(args)
             .stdin(Stdio::null())
@@ -334,6 +355,10 @@ struct Session {
     conn: u64,
     dictation: Dictation,
     recorder: Option<Recorder>,
+    /// When it started, and what it records from, for the journal's line
+    /// once its first samples are in.
+    started: Instant,
+    microphone: Option<String>,
     hearing: Option<Hearing>,
     finishing: bool,
     hold: Option<u32>,
@@ -646,7 +671,13 @@ impl Server {
         if !self.config.model.is_file() {
             return self.refuse(id, "no-model");
         }
-        let recorder = match Recorder::spawn(&self.config.recorder) {
+        let started = Instant::now();
+        let choice = self.choose_microphone();
+        if choice.as_ref().is_some_and(|c| c.muted) {
+            return self.refuse(id, "muted");
+        }
+        let target = choice.as_ref().map(|c| c.source.name.as_str());
+        let recorder = match Recorder::spawn(&self.config.recorder, target) {
             Ok(recorder) => recorder,
             Err(e) => {
                 eprintln!("nova-dictationd: could not record: {e}");
@@ -654,17 +685,33 @@ impl Server {
             }
         };
         let _ = self.worker.jobs.send(Job::Load);
+        let listening = match target {
+            Some(node) => format!("{{\"type\":\"listening\",\"microphone\":{}}}", quote(node)),
+            None => "{\"type\":\"listening\"}".to_owned(),
+        };
         self.session = Some(Session {
             conn: id,
             dictation: Dictation::new(),
             recorder: Some(recorder),
+            started,
+            microphone: Some(choice.map_or_else(|| "the default input".to_owned(), |c| c.said())),
             hearing: None,
             finishing: false,
             hold: None,
         });
         if let Some(conn) = self.conn(id) {
-            conn.say("{\"type\":\"listening\"}");
+            conn.say(&listening);
         }
+    }
+
+    /// The microphone this dictation records from (mic.rs); none for the
+    /// default input, where PipeWire could not be asked.
+    fn choose_microphone(&self) -> Option<mic::Choice> {
+        let command = self.config.graph.as_ref()?;
+        let graph = mic::read_graph(command)
+            .inspect_err(|e| eprintln!("nova-dictationd: {e}; recording from the default input"))
+            .ok()?;
+        mic::choose(&graph, mic::wanted(&self.config.microphone).as_deref())
     }
 
     fn finish(&mut self, id: u64) {
@@ -718,6 +765,12 @@ impl Server {
         };
         match recorder.read() {
             Some(samples) => {
+                if let Some(microphone) = s.microphone.take() {
+                    eprintln!(
+                        "nova-dictationd: recording from {microphone}; its first samples came {} ms after the start",
+                        s.started.elapsed().as_millis()
+                    );
+                }
                 let room = s.dictation.push(&samples);
                 if !room && !s.finishing {
                     // As long as a dictation may be: let go, as if the

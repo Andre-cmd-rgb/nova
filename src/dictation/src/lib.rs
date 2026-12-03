@@ -4,6 +4,7 @@
 pub mod dictation;
 pub mod engine;
 pub mod look;
+pub mod mic;
 pub mod server;
 pub mod settle;
 pub mod system;

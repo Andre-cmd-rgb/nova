@@ -18,8 +18,16 @@
 //   nova-dictationd --engine            whether the speech engine is one this
 //                                       can use (`nova dictation check`):
 //                                       nothing and 0 if it is, why not and 1
+//   nova-dictationd --microphone        the microphone Automatic would
+//                                       record from now (`nova dictation
+//                                       microphone`, Settings): its node,
+//                                       its name, and the Bluetooth headset
+//                                       it stands in for, tab-separated; 1
+//                                       where there is none
 //
 // For tests: NOVA_DICTATION_RECORDER (what records, in pw-record's place),
+// NOVA_DICTATION_GRAPH (what says which microphones there are, in pw-dump's
+// place; with a recorder of a test's and none, the default input),
 // NOVA_DICTATION_LIBRARY (the speech engine), NOVA_DICTATION_IDLE (seconds
 // the model stays loaded).
 
@@ -33,6 +41,7 @@ use std::time::{Duration, Instant};
 
 use nova_dictation::dictation::{Dictation, Next};
 use nova_dictation::engine::{self, Ear, Engine, LIBRARY, RATE};
+use nova_dictation::mic;
 use nova_dictation::server::{Config, Server};
 use nova_dictation::system::{self, Pressure, System};
 use nova_dictation::tidy;
@@ -57,6 +66,21 @@ fn env_dir(name: &str, under_home: &str) -> PathBuf {
         .map(PathBuf::from)
         .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(under_home)))
         .unwrap_or_else(|| fail(format!("no ${name} and no $HOME")))
+}
+
+/// What says which microphones there are: pw-dump, unless a test says
+/// otherwise (none, with a recorder of its own).
+fn graph_command() -> Option<Vec<String>> {
+    match std::env::var("NOVA_DICTATION_GRAPH") {
+        Ok(command) => Some(command.split_whitespace().map(str::to_owned).collect()),
+        Err(_) if std::env::var_os("NOVA_DICTATION_RECORDER").is_some() => None,
+        Err(_) => Some(vec!["pw-dump".into(), "--no-colors".into()]),
+    }
+}
+
+/// The user's microphone for dictation, if one was chosen (mic.rs).
+fn microphone_file() -> PathBuf {
+    env_dir("XDG_CONFIG_HOME", ".config").join("nova/dictation/microphone")
 }
 
 fn read_recording(path: &str) -> Vec<i16> {
@@ -151,6 +175,8 @@ fn serve(socket: Option<&str>) {
         engine,
         model: model.clone(),
         recorder,
+        graph: graph_command(),
+        microphone: microphone_file(),
         runtime: runtime.join("dictation"),
         vocab: env_dir("XDG_CONFIG_HOME", ".config").join("nova/dictation/vocab.toml"),
         idle,
@@ -229,6 +255,30 @@ fn engine_check() {
     }
 }
 
+/// The microphone Automatic would record from now, whatever the user chose,
+/// for `nova dictation microphone` and Settings:
+/// "<node>\t<name>\t<the headset it stands in for>".
+fn microphone() {
+    let graph = graph_command()
+        .ok_or_else(|| "no way to ask PipeWire".to_owned())
+        .and_then(|command| mic::read_graph(&command))
+        .unwrap_or_else(|e| fail(e));
+    let Some(choice) = mic::choose(&graph, None) else {
+        std::process::exit(1);
+    };
+    let instead_of = match choice.why {
+        mic::Why::InPlaceOf(headset) => headset,
+        _ => String::new(),
+    };
+    let field = |text: &str| text.replace(['\t', '\n'], " ");
+    println!(
+        "{}\t{}\t{}",
+        field(&choice.source.name),
+        field(&choice.source.description),
+        field(&instead_of)
+    );
+}
+
 /// Plays <path> on stdout at its own pace (<speed> times it), 20 ms at a
 /// time, then silence, as pw-record would from a microphone, until it is
 /// stopped.
@@ -266,13 +316,14 @@ fn main() {
         ["--socket", path] => serve(Some(path)),
         ["--hear", path] => hear(path),
         ["--engine"] => engine_check(),
+        ["--microphone"] => microphone(),
         ["--play", path] => play(path, 1.0),
         ["--play", path, speed] => match speed.parse::<f64>() {
             Ok(speed) if speed > 0.0 => play(path, speed),
             _ => fail(format!("{speed}: not a speed")),
         },
         _ => {
-            eprintln!("Usage: nova-dictationd [--socket <path> | --hear <recording.pcm> | --play <recording.pcm> [<speed>] | --engine]");
+            eprintln!("Usage: nova-dictationd [--socket <path> | --hear <recording.pcm> | --play <recording.pcm> [<speed>] | --engine | --microphone]");
             std::process::exit(2);
         }
     }

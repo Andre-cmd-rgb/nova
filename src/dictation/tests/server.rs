@@ -99,6 +99,11 @@ struct Setup {
     /// What a client wrote before the daemon served, and then went: as
     /// systemd's socket holds it while the daemon is still starting.
     early: Option<&'static str>,
+    /// What says which microphones there are, in pw-dump's place (none: the
+    /// default input, and no word of it).
+    graph: Option<Vec<String>>,
+    /// The microphone chosen for dictation, as Settings writes it.
+    microphone: Option<&'static str>,
 }
 
 impl Default for Setup {
@@ -111,6 +116,8 @@ impl Default for Setup {
             idle: Duration::from_secs(30),
             vocab: None,
             early: None,
+            graph: None,
+            microphone: None,
         }
     }
 }
@@ -159,12 +166,19 @@ impl Daemon {
             client.write_all(early.as_bytes()).unwrap();
         }
         let runtime = dir.join("run/nova/dictation");
-        let (engine, idle) = (setup.engine, setup.idle);
+        let microphone = dir.join("config/nova/dictation/microphone");
+        if let Some(text) = setup.microphone {
+            std::fs::create_dir_all(microphone.parent().unwrap()).unwrap();
+            std::fs::write(&microphone, text).unwrap();
+        }
+        let (engine, idle, graph) = (setup.engine, setup.idle, setup.graph);
         // The system bus is not Send: the server is made on its own thread.
         let config = move || Config {
             model,
             engine,
             recorder,
+            graph,
+            microphone,
             runtime,
             vocab,
             idle,
@@ -416,6 +430,139 @@ fn one_dictation_at_a_time() {
         first.hear().as_deref(),
         Some(r#"{"type":"text","text":"Hello world. "}"#)
     );
+}
+
+// The P1 with Bluetooth headphones playing music (src/mic.rs has the
+// choice itself): pw-dump in a file, and a recorder that writes down what
+// it was given before it plays the recording.
+const P1: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/tests/graphs/p1-headphones.json"
+);
+const BUILT_IN: &str =
+    "alsa_input.pci-0000_00_1f.3-platform-skl_hda_dsp_generic.HiFi__Mic1__source";
+const HEADSET: &str = "bluez_input.00:1B:66:00:00:01";
+
+/// A recorder that keeps its arguments in <dir>/recorder.args, then plays.
+fn noting_recorder(dir: &Path) -> Vec<String> {
+    let recording = dir.join("noted.pcm");
+    let bytes: Vec<u8> = hello_world().iter().flat_map(|s| s.to_le_bytes()).collect();
+    std::fs::write(&recording, bytes).unwrap();
+    let script = dir.join("recorder");
+    std::fs::write(
+        &script,
+        format!(
+            "#!/bin/sh\nprintf '%s\\n' \"$@\" >'{}'\nexec '{}' --play '{}' 20\n",
+            dir.join("recorder.args").display(),
+            env!("CARGO_BIN_EXE_nova-dictationd"),
+            recording.display()
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+    vec![script.display().to_string(), "--raw".into(), "-".into()]
+}
+
+fn noted(dir: &Path) -> Vec<String> {
+    let started = Instant::now();
+    while started.elapsed() < Duration::from_secs(2) {
+        if let Ok(text) = std::fs::read_to_string(dir.join("recorder.args")) {
+            return text.lines().map(str::to_owned).collect();
+        }
+        thread::sleep(Duration::from_millis(20));
+    }
+    panic!("no recorder started");
+}
+
+#[test]
+fn the_microphone_is_chosen_as_it_starts_given_to_pw_record_and_named_to_the_shell() {
+    let notes = nova_sd::testing::scratch("dictation-notes");
+    let daemon = Daemon::start(Setup {
+        recorder: Some(noting_recorder(&notes)),
+        graph: Some(vec!["cat".into(), P1.into()]),
+        ..Setup::default()
+    });
+    let mut shell = daemon.connect();
+    shell.say("start");
+    assert_eq!(
+        shell.hear(),
+        Some(format!(
+            r#"{{"type":"listening","microphone":"{BUILT_IN}"}}"#
+        )),
+        "the headphones play music: not their microphone"
+    );
+    assert_eq!(noted(&notes), ["--target", BUILT_IN, "--raw", "-"]);
+    thread::sleep(Duration::from_millis(400));
+    shell.say("finish");
+    assert_eq!(
+        shell.hear().as_deref(),
+        Some(r#"{"type":"text","text":"Hello world. "}"#)
+    );
+}
+
+#[test]
+fn the_microphone_chosen_for_dictation_is_recorded_from() {
+    let notes = nova_sd::testing::scratch("dictation-notes");
+    let daemon = Daemon::start(Setup {
+        recorder: Some(noting_recorder(&notes)),
+        graph: Some(vec!["cat".into(), P1.into()]),
+        microphone: Some("bluez_input.00:1B:66:00:00:01\nHD 450SE\n"),
+        ..Setup::default()
+    });
+    let mut shell = daemon.connect();
+    shell.say("start");
+    assert_eq!(
+        shell.hear(),
+        Some(format!(
+            r#"{{"type":"listening","microphone":"{HEADSET}"}}"#
+        ))
+    );
+    assert_eq!(noted(&notes)[..2], ["--target", HEADSET]);
+}
+
+#[test]
+fn a_muted_microphone_is_said_and_not_opened() {
+    let notes = nova_sd::testing::scratch("dictation-notes");
+    let muted = notes.join("muted.json");
+    let dump = std::fs::read_to_string(P1).unwrap();
+    std::fs::write(&muted, dump.replace(r#""mute": false"#, r#""mute": true"#)).unwrap();
+    let daemon = Daemon::start(Setup {
+        recorder: Some(noting_recorder(&notes)),
+        graph: Some(vec!["cat".into(), muted.display().to_string()]),
+        ..Setup::default()
+    });
+    let mut shell = daemon.connect();
+    shell.say("start");
+    assert_eq!(
+        shell.hear().as_deref(),
+        Some(r#"{"type":"error","error":"muted"}"#)
+    );
+    thread::sleep(Duration::from_millis(200));
+    assert!(
+        !notes.join("recorder.args").exists(),
+        "the microphone was opened"
+    );
+}
+
+// PipeWire not answering (pw-dump missing, or saying nothing it knows) is
+// no reason not to dictate: the default input is recorded from, as before.
+#[test]
+fn where_pipewire_cannot_be_asked_the_default_input_records() {
+    for graph in [
+        vec!["/nonexistent/pw-dump".to_owned()],
+        vec!["true".to_owned()],
+    ] {
+        let notes = nova_sd::testing::scratch("dictation-notes");
+        let daemon = Daemon::start(Setup {
+            recorder: Some(noting_recorder(&notes)),
+            graph: Some(graph),
+            ..Setup::default()
+        });
+        let mut shell = daemon.connect();
+        shell.say("start");
+        assert_eq!(shell.hear().as_deref(), Some(r#"{"type":"listening"}"#));
+        assert_eq!(noted(&notes), ["--raw", "-"]);
+    }
 }
 
 #[test]
@@ -674,6 +821,8 @@ fn an_idle_daemon_with_the_system_bus_waits_without_spinning() {
             model: dir.join("model.bin"),
             engine: true,
             recorder: vec!["true".into()],
+            graph: None,
+            microphone: dir.join("microphone"),
             runtime: dir.join("run/nova/dictation"),
             vocab: dir.join("vocab.toml"),
             idle: Duration::from_secs(30),

@@ -1,0 +1,1184 @@
+[
+  {
+    "id": 40,
+    "type": "PipeWire:Interface:Metadata",
+    "version": 3,
+    "permissions": [
+      "r",
+      "w",
+      "x"
+    ],
+    "props": {
+      "metadata.name": "default"
+    },
+    "metadata": [
+      {
+        "subject": 0,
+        "key": "default.configured.audio.sink",
+        "type": "Spa:String:JSON",
+        "value": {
+          "name": "bluez_output.00_1B_66_00_00_01.1"
+        }
+      },
+      {
+        "subject": 0,
+        "key": "default.audio.sink",
+        "type": "Spa:String:JSON",
+        "value": {
+          "name": "bluez_output.00_1B_66_00_00_01.1"
+        }
+      },
+      {
+        "subject": 0,
+        "key": "default.audio.source",
+        "type": "Spa:String:JSON",
+        "value": {
+          "name": "bluez_input.00:1B:66:00:00:01"
+        }
+      },
+      {
+        "subject": 0,
+        "key": "default.video.source",
+        "type": "Spa:String:JSON",
+        "value": {
+          "name": "v4l2_input.pci-0000_00_14.0-usb-0_8_1.0"
+        }
+      }
+    ]
+  },
+  {
+    "id": 43,
+    "type": "PipeWire:Interface:Node",
+    "version": 3,
+    "permissions": [
+      "r",
+      "w",
+      "x",
+      "m"
+    ],
+    "info": {
+      "max-input-ports": 129,
+      "max-output-ports": 0,
+      "change-mask": [
+        "input-ports",
+        "output-ports",
+        "state",
+        "props",
+        "params"
+      ],
+      "n-input-ports": 2,
+      "n-output-ports": 2,
+      "state": "suspended",
+      "error": null,
+      "props": {
+        "media.class": "Audio/Sink",
+        "node.description": "Laptop Speakers",
+        "node.link-group": "filter-chain-1176-8",
+        "node.name": "nova_speaker_tuning",
+        "node.virtual": true,
+        "object.id": 43,
+        "object.serial": 43,
+        "stream.is-live": true
+      },
+      "params": {
+        "Props": [
+          {
+            "volume": 1.0,
+            "mute": false,
+            "channelVolumes": [
+              1.0,
+              1.0
+            ],
+            "softMute": false
+          },
+          {}
+        ]
+      }
+    }
+  },
+  {
+    "id": 50,
+    "type": "PipeWire:Interface:Device",
+    "version": 3,
+    "permissions": [
+      "r",
+      "w",
+      "x",
+      "m"
+    ],
+    "info": {
+      "change-mask": [
+        "props",
+        "params"
+      ],
+      "props": {
+        "device.api": "alsa",
+        "device.bus": "pci",
+        "device.description": "500 Series Chipset Family HD Audio",
+        "device.name": "alsa_card.pci-0000_00_1f.3-platform-skl_hda_dsp_generic",
+        "media.class": "Audio/Device",
+        "object.id": 50,
+        "object.serial": 51
+      },
+      "params": {
+        "Profile": [
+          {
+            "index": 2,
+            "name": "HiFi (HDMI1, HDMI2, HDMI3, Mic1, Mic2, Speaker)",
+            "description": "Play HiFi quality Music (HDMI1, HDMI2, HDMI3, Mic1, Mic2, Speaker)",
+            "priority": 10200,
+            "available": "yes"
+          }
+        ],
+        "EnumProfile": [
+          {
+            "index": 0,
+            "name": "off",
+            "description": "Off",
+            "priority": 0,
+            "available": "yes"
+          },
+          {
+            "index": 1,
+            "name": "HiFi (HDMI1, HDMI2, HDMI3, Headphones, Mic1, Mic2)",
+            "description": "Play HiFi quality Music (HDMI1, HDMI2, HDMI3, Headphones, Mic1, Mic2)",
+            "priority": 10300,
+            "available": "no"
+          },
+          {
+            "index": 2,
+            "name": "HiFi (HDMI1, HDMI2, HDMI3, Mic1, Mic2, Speaker)",
+            "description": "Play HiFi quality Music (HDMI1, HDMI2, HDMI3, Mic1, Mic2, Speaker)",
+            "priority": 10200,
+            "available": "yes"
+          },
+          {
+            "index": 3,
+            "name": "pro-audio",
+            "description": "Pro Audio",
+            "priority": 1,
+            "available": "unknown"
+          }
+        ],
+        "Route": [
+          {
+            "index": 3,
+            "direction": "Output",
+            "name": "[Out] Speaker",
+            "description": "Speaker",
+            "priority": 100,
+            "available": "unknown",
+            "profiles": [
+              2
+            ],
+            "device": 3,
+            "devices": [
+              3
+            ],
+            "profile": 2
+          },
+          {
+            "index": 5,
+            "direction": "Input",
+            "name": "[In] Mic1",
+            "description": "Digital Microphone",
+            "priority": 100,
+            "available": "unknown",
+            "profiles": [
+              2,
+              1
+            ],
+            "device": 5,
+            "devices": [
+              5
+            ],
+            "profile": 2
+          }
+        ],
+        "EnumRoute": [
+          {
+            "index": 0,
+            "direction": "Output",
+            "name": "[Out] HDMI3",
+            "description": "HDMI / DisplayPort 3 Output",
+            "priority": 700,
+            "available": "no",
+            "profiles": [
+              2,
+              1
+            ],
+            "devices": [
+              0
+            ]
+          },
+          {
+            "index": 1,
+            "direction": "Output",
+            "name": "[Out] HDMI2",
+            "description": "HDMI / DisplayPort 2 Output",
+            "priority": 600,
+            "available": "no",
+            "profiles": [
+              2,
+              1
+            ],
+            "devices": [
+              1
+            ]
+          },
+          {
+            "index": 2,
+            "direction": "Output",
+            "name": "[Out] HDMI1",
+            "description": "HDMI / DisplayPort 1 Output",
+            "priority": 500,
+            "available": "no",
+            "profiles": [
+              2,
+              1
+            ],
+            "devices": [
+              2
+            ]
+          },
+          {
+            "index": 3,
+            "direction": "Output",
+            "name": "[Out] Speaker",
+            "description": "Speaker",
+            "priority": 100,
+            "available": "unknown",
+            "profiles": [
+              2
+            ],
+            "devices": [
+              3
+            ]
+          },
+          {
+            "index": 4,
+            "direction": "Input",
+            "name": "[In] Mic2",
+            "description": "Stereo Microphone",
+            "priority": 200,
+            "available": "no",
+            "profiles": [
+              2,
+              1
+            ],
+            "devices": [
+              4
+            ]
+          },
+          {
+            "index": 5,
+            "direction": "Input",
+            "name": "[In] Mic1",
+            "description": "Digital Microphone",
+            "priority": 100,
+            "available": "unknown",
+            "profiles": [
+              2,
+              1
+            ],
+            "devices": [
+              5
+            ]
+          },
+          {
+            "index": 6,
+            "direction": "Output",
+            "name": "[Out] Headphones",
+            "description": "Headphones",
+            "priority": 200,
+            "available": "no",
+            "profiles": [
+              1
+            ],
+            "devices": [
+              6
+            ]
+          }
+        ]
+      }
+    }
+  },
+  {
+    "id": 61,
+    "type": "PipeWire:Interface:Node",
+    "version": 3,
+    "permissions": [
+      "r",
+      "w",
+      "x",
+      "m"
+    ],
+    "info": {
+      "max-input-ports": 129,
+      "max-output-ports": 0,
+      "change-mask": [
+        "input-ports",
+        "output-ports",
+        "state",
+        "props",
+        "params"
+      ],
+      "n-input-ports": 2,
+      "n-output-ports": 2,
+      "state": "suspended",
+      "error": null,
+      "props": {
+        "card.profile.device": 0,
+        "device.api": "alsa",
+        "device.id": 50,
+        "factory.name": "api.alsa.pcm.sink",
+        "media.class": "Audio/Sink",
+        "node.description": "500 Series Chipset Family HD Audio HDMI / DisplayPort 3 Output (Stereo)",
+        "node.name": "alsa_output.pci-0000_00_1f.3-platform-skl_hda_dsp_generic.HiFi__HDMI3__sink",
+        "node.nick": "HDMI 3",
+        "object.id": 61,
+        "object.serial": 62,
+        "priority.driver": 673,
+        "priority.session": 673
+      },
+      "params": {
+        "Props": [
+          {
+            "volume": 1.0,
+            "mute": false,
+            "channelVolumes": [
+              1.0,
+              1.0
+            ],
+            "softMute": false
+          },
+          {}
+        ]
+      }
+    }
+  },
+  {
+    "id": 62,
+    "type": "PipeWire:Interface:Node",
+    "version": 3,
+    "permissions": [
+      "r",
+      "w",
+      "x",
+      "m"
+    ],
+    "info": {
+      "max-input-ports": 129,
+      "max-output-ports": 0,
+      "change-mask": [
+        "input-ports",
+        "output-ports",
+        "state",
+        "props",
+        "params"
+      ],
+      "n-input-ports": 2,
+      "n-output-ports": 2,
+      "state": "suspended",
+      "error": null,
+      "props": {
+        "card.profile.device": 1,
+        "device.api": "alsa",
+        "device.id": 50,
+        "factory.name": "api.alsa.pcm.sink",
+        "media.class": "Audio/Sink",
+        "node.description": "500 Series Chipset Family HD Audio HDMI / DisplayPort 2 Output (Stereo)",
+        "node.name": "alsa_output.pci-0000_00_1f.3-platform-skl_hda_dsp_generic.HiFi__HDMI2__sink",
+        "node.nick": "HDMI 2",
+        "object.id": 62,
+        "object.serial": 63,
+        "priority.driver": 689,
+        "priority.session": 689
+      },
+      "params": {
+        "Props": [
+          {
+            "volume": 1.0,
+            "mute": false,
+            "channelVolumes": [
+              1.0,
+              1.0
+            ],
+            "softMute": false
+          },
+          {}
+        ]
+      }
+    }
+  },
+  {
+    "id": 63,
+    "type": "PipeWire:Interface:Node",
+    "version": 3,
+    "permissions": [
+      "r",
+      "w",
+      "x",
+      "m"
+    ],
+    "info": {
+      "max-input-ports": 129,
+      "max-output-ports": 0,
+      "change-mask": [
+        "input-ports",
+        "output-ports",
+        "state",
+        "props",
+        "params"
+      ],
+      "n-input-ports": 2,
+      "n-output-ports": 2,
+      "state": "suspended",
+      "error": null,
+      "props": {
+        "card.profile.device": 2,
+        "device.api": "alsa",
+        "device.id": 50,
+        "factory.name": "api.alsa.pcm.sink",
+        "media.class": "Audio/Sink",
+        "node.description": "500 Series Chipset Family HD Audio HDMI / DisplayPort 1 Output (Stereo)",
+        "node.name": "alsa_output.pci-0000_00_1f.3-platform-skl_hda_dsp_generic.HiFi__HDMI1__sink",
+        "node.nick": "HDMI 1",
+        "object.id": 63,
+        "object.serial": 64,
+        "priority.driver": 705,
+        "priority.session": 705
+      },
+      "params": {
+        "Props": [
+          {
+            "volume": 1.0,
+            "mute": false,
+            "channelVolumes": [
+              1.0,
+              1.0
+            ],
+            "softMute": false
+          },
+          {}
+        ]
+      }
+    }
+  },
+  {
+    "id": 64,
+    "type": "PipeWire:Interface:Node",
+    "version": 3,
+    "permissions": [
+      "r",
+      "w",
+      "x",
+      "m"
+    ],
+    "info": {
+      "max-input-ports": 129,
+      "max-output-ports": 0,
+      "change-mask": [
+        "input-ports",
+        "output-ports",
+        "state",
+        "props",
+        "params"
+      ],
+      "n-input-ports": 2,
+      "n-output-ports": 2,
+      "state": "suspended",
+      "error": null,
+      "props": {
+        "card.profile.device": 3,
+        "device.api": "alsa",
+        "device.id": 50,
+        "factory.name": "api.alsa.pcm.sink",
+        "media.class": "Audio/Sink",
+        "node.description": "500 Series Chipset Family HD Audio Speaker",
+        "node.name": "alsa_output.pci-0000_00_1f.3-platform-skl_hda_dsp_generic.HiFi__Speaker__sink",
+        "node.nick": "Speaker",
+        "object.id": 64,
+        "object.serial": 65,
+        "priority.driver": 1009,
+        "priority.session": 1009
+      },
+      "params": {
+        "Props": [
+          {
+            "volume": 1.0,
+            "mute": false,
+            "channelVolumes": [
+              0.091123,
+              0.091123
+            ],
+            "softMute": false
+          },
+          {}
+        ]
+      }
+    }
+  },
+  {
+    "id": 65,
+    "type": "PipeWire:Interface:Node",
+    "version": 3,
+    "permissions": [
+      "r",
+      "w",
+      "x",
+      "m"
+    ],
+    "info": {
+      "max-input-ports": 0,
+      "max-output-ports": 129,
+      "change-mask": [
+        "input-ports",
+        "output-ports",
+        "state",
+        "props",
+        "params"
+      ],
+      "n-input-ports": 0,
+      "n-output-ports": 2,
+      "state": "suspended",
+      "error": null,
+      "props": {
+        "card.profile.device": 4,
+        "device.api": "alsa",
+        "device.id": 50,
+        "factory.name": "api.alsa.pcm.source",
+        "media.class": "Audio/Source",
+        "node.description": "500 Series Chipset Family HD Audio Stereo Microphone",
+        "node.name": "alsa_input.pci-0000_00_1f.3-platform-skl_hda_dsp_generic.HiFi__Mic2__source",
+        "node.nick": "Stereo Microphone",
+        "object.id": 65,
+        "object.serial": 66,
+        "priority.driver": 2000,
+        "priority.session": 2000
+      },
+      "params": {
+        "Props": [
+          {
+            "volume": 1.0,
+            "mute": false,
+            "channelVolumes": [
+              1.0,
+              1.0
+            ],
+            "softMute": false
+          },
+          {}
+        ]
+      }
+    }
+  },
+  {
+    "id": 66,
+    "type": "PipeWire:Interface:Node",
+    "version": 3,
+    "permissions": [
+      "r",
+      "w",
+      "x",
+      "m"
+    ],
+    "info": {
+      "max-input-ports": 0,
+      "max-output-ports": 129,
+      "change-mask": [
+        "input-ports",
+        "output-ports",
+        "state",
+        "props",
+        "params"
+      ],
+      "n-input-ports": 0,
+      "n-output-ports": 2,
+      "state": "suspended",
+      "error": null,
+      "props": {
+        "card.profile.device": 5,
+        "device.api": "alsa",
+        "device.id": 50,
+        "factory.name": "api.alsa.pcm.source",
+        "media.class": "Audio/Source",
+        "node.description": "500 Series Chipset Family HD Audio Digital Microphone",
+        "node.name": "alsa_input.pci-0000_00_1f.3-platform-skl_hda_dsp_generic.HiFi__Mic1__source",
+        "node.nick": "Digital Microphone",
+        "object.id": 66,
+        "object.serial": 67,
+        "priority.driver": 1648,
+        "priority.session": 1648
+      },
+      "params": {
+        "Props": [
+          {
+            "volume": 1.0,
+            "mute": false,
+            "channelVolumes": [
+              1.0,
+              1.0
+            ],
+            "softMute": false
+          },
+          {}
+        ]
+      }
+    }
+  },
+  {
+    "id": 108,
+    "type": "PipeWire:Interface:Device",
+    "version": 3,
+    "permissions": [
+      "r",
+      "w",
+      "x",
+      "m"
+    ],
+    "info": {
+      "change-mask": [
+        "props",
+        "params"
+      ],
+      "props": {
+        "device.api": "alsa",
+        "device.bus": "pci",
+        "device.description": "GA107 High Definition Audio Controller",
+        "device.name": "alsa_card.pci-0000_01_00.1",
+        "media.class": "Audio/Device",
+        "object.id": 108,
+        "object.serial": 499
+      },
+      "params": {
+        "Profile": [
+          {
+            "index": 0,
+            "name": "off",
+            "description": "Off",
+            "priority": 0,
+            "available": "yes"
+          }
+        ],
+        "EnumProfile": [
+          {
+            "index": 0,
+            "name": "off",
+            "description": "Off",
+            "priority": 0,
+            "available": "yes"
+          },
+          {
+            "index": 1,
+            "name": "output:hdmi-stereo",
+            "description": "Digital Stereo (HDMI) Output",
+            "priority": 5900,
+            "available": "no"
+          },
+          {
+            "index": 2,
+            "name": "output:hdmi-stereo-extra1",
+            "description": "Digital Stereo (HDMI 2) Output",
+            "priority": 5700,
+            "available": "no"
+          },
+          {
+            "index": 3,
+            "name": "output:hdmi-stereo-extra2",
+            "description": "Digital Stereo (HDMI 3) Output",
+            "priority": 5700,
+            "available": "no"
+          },
+          {
+            "index": 4,
+            "name": "output:hdmi-stereo-extra3",
+            "description": "Digital Stereo (HDMI 4) Output",
+            "priority": 5700,
+            "available": "no"
+          },
+          {
+            "index": 5,
+            "name": "output:hdmi-surround",
+            "description": "Digital Surround 5.1 (HDMI) Output",
+            "priority": 800,
+            "available": "no"
+          },
+          {
+            "index": 6,
+            "name": "output:hdmi-surround71",
+            "description": "Digital Surround 7.1 (HDMI) Output",
+            "priority": 800,
+            "available": "no"
+          },
+          {
+            "index": 7,
+            "name": "output:hdmi-surround-extra1",
+            "description": "Digital Surround 5.1 (HDMI 2) Output",
+            "priority": 600,
+            "available": "no"
+          },
+          {
+            "index": 8,
+            "name": "output:hdmi-surround71-extra1",
+            "description": "Digital Surround 7.1 (HDMI 2) Output",
+            "priority": 600,
+            "available": "no"
+          },
+          {
+            "index": 9,
+            "name": "output:hdmi-surround-extra2",
+            "description": "Digital Surround 5.1 (HDMI 3) Output",
+            "priority": 600,
+            "available": "no"
+          },
+          {
+            "index": 10,
+            "name": "output:hdmi-surround71-extra2",
+            "description": "Digital Surround 7.1 (HDMI 3) Output",
+            "priority": 600,
+            "available": "no"
+          },
+          {
+            "index": 11,
+            "name": "output:hdmi-surround-extra3",
+            "description": "Digital Surround 5.1 (HDMI 4) Output",
+            "priority": 600,
+            "available": "no"
+          },
+          {
+            "index": 12,
+            "name": "output:hdmi-surround71-extra3",
+            "description": "Digital Surround 7.1 (HDMI 4) Output",
+            "priority": 600,
+            "available": "no"
+          },
+          {
+            "index": 13,
+            "name": "pro-audio",
+            "description": "Pro Audio",
+            "priority": 1,
+            "available": "unknown"
+          }
+        ],
+        "Route": [],
+        "EnumRoute": [
+          {
+            "index": 0,
+            "direction": "Output",
+            "name": "hdmi-output-0",
+            "description": "HDMI / DisplayPort",
+            "priority": 5900,
+            "available": "no",
+            "profiles": [
+              1,
+              5,
+              6
+            ],
+            "devices": [
+              4,
+              5,
+              6
+            ]
+          },
+          {
+            "index": 1,
+            "direction": "Output",
+            "name": "hdmi-output-1",
+            "description": "HDMI / DisplayPort 2",
+            "priority": 5800,
+            "available": "no",
+            "profiles": [
+              2,
+              7,
+              8
+            ],
+            "devices": [
+              7,
+              8,
+              9
+            ]
+          },
+          {
+            "index": 2,
+            "direction": "Output",
+            "name": "hdmi-output-2",
+            "description": "HDMI / DisplayPort 3",
+            "priority": 5700,
+            "available": "no",
+            "profiles": [
+              3,
+              9,
+              10
+            ],
+            "devices": [
+              10,
+              11,
+              12
+            ]
+          },
+          {
+            "index": 3,
+            "direction": "Output",
+            "name": "hdmi-output-3",
+            "description": "HDMI / DisplayPort 4",
+            "priority": 5600,
+            "available": "no",
+            "profiles": [
+              4,
+              11,
+              12
+            ],
+            "devices": [
+              13,
+              14,
+              15
+            ]
+          }
+        ]
+      }
+    }
+  },
+  {
+    "id": 105,
+    "type": "PipeWire:Interface:Device",
+    "version": 3,
+    "permissions": [
+      "r",
+      "w",
+      "x",
+      "m"
+    ],
+    "info": {
+      "change-mask": [
+        "props",
+        "params"
+      ],
+      "props": {
+        "api.bluez5.address": "00:1B:66:00:00:01",
+        "device.api": "bluez5",
+        "device.bus": "bluetooth",
+        "device.description": "HD 450SE",
+        "device.name": "bluez_card.00_1B_66_00_00_01",
+        "media.class": "Audio/Device",
+        "object.id": 105,
+        "object.serial": 2192
+      },
+      "params": {
+        "Profile": [
+          {
+            "index": 131078,
+            "name": "a2dp-sink",
+            "description": "High Fidelity Playback (A2DP Sink, codec aptX)",
+            "available": "yes",
+            "priority": 136
+          }
+        ],
+        "EnumProfile": [
+          {
+            "index": 0,
+            "name": "off",
+            "description": "Off",
+            "available": "yes",
+            "priority": 0
+          },
+          {
+            "index": 131073,
+            "name": "a2dp-sink-sbc",
+            "description": "High Fidelity Playback (A2DP Sink, codec SBC)",
+            "available": "yes",
+            "priority": 134
+          },
+          {
+            "index": 131074,
+            "name": "a2dp-sink-sbc_xq",
+            "description": "High Fidelity Playback (A2DP Sink, codec SBC-XQ)",
+            "available": "yes",
+            "priority": 133
+          },
+          {
+            "index": 131076,
+            "name": "a2dp-sink-aac",
+            "description": "High Fidelity Playback (A2DP Sink, codec AAC)",
+            "available": "yes",
+            "priority": 135
+          },
+          {
+            "index": 131078,
+            "name": "a2dp-sink",
+            "description": "High Fidelity Playback (A2DP Sink, codec aptX)",
+            "available": "yes",
+            "priority": 136
+          },
+          {
+            "index": 131081,
+            "name": "a2dp-sink-aptx_ll",
+            "description": "High Fidelity Playback (A2DP Sink, codec aptX-LL)",
+            "available": "yes",
+            "priority": 132
+          },
+          {
+            "index": 196864,
+            "name": "headset-head-unit-cvsd",
+            "description": "Headset Head Unit (HSP/HFP, codec CVSD)",
+            "available": "yes",
+            "priority": 8
+          },
+          {
+            "index": 196865,
+            "name": "headset-head-unit",
+            "description": "Headset Head Unit (HSP/HFP, codec MSBC)",
+            "available": "yes",
+            "priority": 9
+          }
+        ],
+        "Route": [
+          {
+            "index": 0,
+            "direction": "Input",
+            "name": "bluetooth-input",
+            "description": "Bluetooth Handsfree",
+            "priority": 0,
+            "available": "yes",
+            "profiles": [
+              196864,
+              196865
+            ],
+            "device": 0,
+            "profile": 2,
+            "devices": [
+              0
+            ]
+          },
+          {
+            "index": 1,
+            "direction": "Output",
+            "name": "bluetooth-output",
+            "description": "Bluetooth",
+            "priority": 0,
+            "available": "yes",
+            "profiles": [
+              131073,
+              131074,
+              131076,
+              131078,
+              131081
+            ],
+            "device": 1,
+            "profile": 2,
+            "devices": [
+              1
+            ]
+          }
+        ],
+        "EnumRoute": [
+          {
+            "index": 0,
+            "direction": "Input",
+            "name": "bluetooth-input",
+            "description": "Bluetooth Handsfree",
+            "priority": 0,
+            "available": "yes",
+            "profiles": [
+              196864,
+              196865
+            ],
+            "devices": [
+              0
+            ]
+          },
+          {
+            "index": 1,
+            "direction": "Output",
+            "name": "bluetooth-output",
+            "description": "Bluetooth",
+            "priority": 0,
+            "available": "yes",
+            "profiles": [
+              131073,
+              131074,
+              131076,
+              131078,
+              131081
+            ],
+            "devices": [
+              1
+            ]
+          },
+          {
+            "index": 2,
+            "direction": "Output",
+            "name": "bluetooth-hf-output",
+            "description": "Bluetooth Handsfree",
+            "priority": 0,
+            "available": "yes",
+            "profiles": [
+              196864,
+              196865
+            ],
+            "devices": [
+              1
+            ]
+          }
+        ]
+      }
+    }
+  },
+  {
+    "id": 120,
+    "type": "PipeWire:Interface:Node",
+    "version": 3,
+    "permissions": [
+      "r",
+      "w",
+      "x",
+      "m"
+    ],
+    "info": {
+      "max-input-ports": 0,
+      "max-output-ports": 129,
+      "change-mask": [
+        "input-ports",
+        "output-ports",
+        "state",
+        "props",
+        "params"
+      ],
+      "n-input-ports": 0,
+      "n-output-ports": 1,
+      "state": "suspended",
+      "error": null,
+      "props": {
+        "bluez5.loopback": true,
+        "card.profile.device": 0,
+        "device.id": 105,
+        "media.class": "Audio/Source",
+        "node.description": "HD 450SE",
+        "node.link-group": "loopback-1175-18",
+        "node.name": "bluez_input.00:1B:66:00:00:01",
+        "node.virtual": false,
+        "object.id": 120,
+        "object.serial": 2194,
+        "priority.session": 2010,
+        "stream.is-live": true
+      },
+      "params": {
+        "Props": [
+          {
+            "volume": 1.0,
+            "mute": false,
+            "channelVolumes": [
+              1.0
+            ],
+            "softMute": false
+          }
+        ]
+      }
+    }
+  },
+  {
+    "id": 125,
+    "type": "PipeWire:Interface:Node",
+    "version": 3,
+    "permissions": [
+      "r",
+      "w",
+      "x",
+      "m"
+    ],
+    "info": {
+      "max-input-ports": 129,
+      "max-output-ports": 0,
+      "change-mask": [
+        "input-ports",
+        "output-ports",
+        "state",
+        "props",
+        "params"
+      ],
+      "n-input-ports": 1,
+      "n-output-ports": 1,
+      "state": "idle",
+      "error": null,
+      "props": {
+        "bluez5.loopback": true,
+        "media.class": "Stream/Input/Audio/Internal",
+        "node.description": "Bluetooth internal capture stream for HD 450SE",
+        "node.link-group": "loopback-1175-18",
+        "node.name": "bluez_capture_internal.00:1B:66:00:00:01",
+        "node.passive": true,
+        "node.virtual": true,
+        "object.id": 125,
+        "object.serial": 2195,
+        "stream.is-live": true
+      },
+      "params": {
+        "Props": [
+          {
+            "volume": 1.0,
+            "mute": false,
+            "channelVolumes": [
+              1.0
+            ],
+            "softMute": false
+          }
+        ]
+      }
+    }
+  },
+  {
+    "id": 103,
+    "type": "PipeWire:Interface:Node",
+    "version": 3,
+    "permissions": [
+      "r",
+      "w",
+      "x",
+      "m"
+    ],
+    "info": {
+      "max-input-ports": 129,
+      "max-output-ports": 0,
+      "change-mask": [
+        "input-ports",
+        "output-ports",
+        "state",
+        "props",
+        "params"
+      ],
+      "n-input-ports": 2,
+      "n-output-ports": 2,
+      "state": "suspended",
+      "error": null,
+      "props": {
+        "api.bluez5.address": "00:1B:66:00:00:01",
+        "api.bluez5.profile": "a2dp-sink",
+        "card.profile.device": 1,
+        "device.api": "bluez5",
+        "device.id": 105,
+        "factory.name": "api.bluez5.a2dp.sink",
+        "media.class": "Audio/Sink",
+        "node.description": "HD 450SE",
+        "node.name": "bluez_output.00_1B_66_00_00_01.1",
+        "object.id": 103,
+        "object.serial": 2562,
+        "priority.driver": 1010,
+        "priority.session": 1010
+      },
+      "params": {
+        "Props": [
+          {
+            "volume": 1.0,
+            "mute": false,
+            "channelVolumes": [
+              0.039304,
+              0.039304
+            ],
+            "softMute": false
+          },
+          {}
+        ]
+      }
+    }
+  }
+]
