@@ -438,10 +438,13 @@ Item {
         }
         // How far it is; while that is not known (an app building, the
         // password asked for), the line stands still and the words say why.
-        ProgressLine {
+        Block {
+          joined: true
           visible: appsRun.running
-          width: parent.width
-          fraction: appsRun.fraction
+          ProgressLine {
+            width: parent.width
+            fraction: appsRun.fraction
+          }
         }
       }
     }

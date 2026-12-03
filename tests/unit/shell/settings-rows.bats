@@ -1,0 +1,83 @@
+#!/usr/bin/env bats
+
+# Settings' rows are grouped as macOS groups them: each Section that holds a
+# row is one framed group round all of its rows (plugins/settings/Section.qml,
+# checked in tests/qml/settings-section-test.qml), and a switch (Ui/Toggle.qml)
+# draws no card of its own. So a Toggle or a Line that no Section holds would
+# stand bare, a row with no frame among framed ones, as each switch once stood
+# in a card of its own: settings-rows.awk finds one.
+
+load ../test_helper
+
+settings=$REPO_ROOT/src/shell/plugins/settings
+
+# The types that are a Section: Section itself and the views whose root is one.
+sections() {
+  printf 'Section'
+  grep -l '^Section {' "$1"/*.qml | xargs -n1 basename | sed 's/\.qml$//' | tr '\n' ' ' | sed 's/^/ /'
+}
+
+found() {
+  (cd "$1" && awk -v sections="$(sections .)" -f "$BATS_TEST_DIRNAME/settings-rows.awk" ./*.qml | sed 's#^\./##')
+}
+
+@test "every row of Settings is in a Section's group" {
+  run found "$settings"
+  [ "$status" -eq 0 ]
+  [ "$output" = "" ]
+}
+
+@test "the check finds a switch or a row out of a group, and passes the templates" {
+  setup_scratch
+  mkdir -p "$SCRATCH/settings"
+  # A view whose root is a Section, used as one by another.
+  cat >"$SCRATCH/settings/LockView.qml" <<'Q'
+Section {
+  title: "LOCK"
+}
+Q
+  # Found: 3 (a switch alone), 9 (a row in a Column), 29 (said above, but
+  # with no reason). Not: 5 (in a Section), 13 (in a view that is a
+  # Section), 16 (a template), 20 (a delegate's), 23 (in a string), 24 (in a
+  # comment), 27 (meant, said above).
+  cat >"$SCRATCH/settings/View.qml" <<'Q'
+Column {
+  width: 10
+  Toggle { label: "Alone" }
+  Section {
+    Toggle { label: "Grouped" }
+  }
+  Column {
+    spacing: 4
+    Line { label: "Bare" }
+  }
+  LockView {
+    width: 10
+    Line { label: "Grouped too" }
+  }
+  component Depth: Line {
+    Line { label: "Inside a template" }
+  }
+  Component {
+    id: row
+    Line { label: "A delegate" }
+  }
+  Text {
+    text: "Line {"
+    // Toggle {
+  }
+  // settings-rows: a banner of its own
+  Line { label: "Keep?" }
+  // settings-rows:
+  Line { label: "Why?" }
+}
+Q
+  run found "$SCRATCH/settings"
+  teardown_scratch
+  [ "$status" -eq 0 ]
+  diff <(printf '%s\n' "$output" | cut -d: -f1-2) - <<'Q'
+View.qml:3
+View.qml:9
+View.qml:29
+Q
+}

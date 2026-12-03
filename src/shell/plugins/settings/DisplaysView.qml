@@ -65,6 +65,7 @@ Column {
     border.width: 1
     border.color: Qt.alpha(Commons.Color.accent, 0.4)
 
+    // settings-rows: a banner of its own, in the accent, while new display settings wait to be kept
     Line {
       id: keep
       anchors.left: parent.left

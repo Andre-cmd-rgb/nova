@@ -213,10 +213,13 @@ Column {
       }
     }
 
-    ProgressLine {
+    Block {
+      joined: true
       visible: root.downloading
-      width: parent.width
-      fraction: (root.verifying ? 100 : root.progress) / 100
+      ProgressLine {
+        width: parent.width
+        fraction: (root.verifying ? 100 : root.progress) / 100
+      }
     }
 
     // The bindings are data/hypr/keys/dictation.lua's; the tap's length is
@@ -240,16 +243,18 @@ Column {
     title: "LAST DICTATION"
     visible: root.last !== ""
 
-    Text {
-      width: parent.width
-      text: root.last
-      color: Commons.Color.foreground
-      font.family: Style.font.family
-      font.pixelSize: Style.font.body
-      wrapMode: Text.WordWrap
-      maximumLineCount: 4
-      elide: Text.ElideRight
-      textFormat: Text.PlainText
+    Block {
+      Text {
+        width: parent.width
+        text: root.last
+        color: Commons.Color.foreground
+        font.family: Style.font.family
+        font.pixelSize: Style.font.body
+        wrapMode: Text.WordWrap
+        maximumLineCount: 4
+        elide: Text.ElideRight
+        textFormat: Text.PlainText
+      }
     }
 
     Line {

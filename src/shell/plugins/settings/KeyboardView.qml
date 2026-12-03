@@ -109,20 +109,6 @@ Column {
       text: "No layouts found"
     }
 
-    Item {
-      width: parent.width
-      height: add.height
-      // xkb takes four at most, the US a non-Latin first one gets among them.
-      Button {
-        id: add
-        anchors.right: parent.right
-        text: "Add Layout…"
-        bordered: true
-        visible: Model.room(root.layouts, root.nonLatin) > 0
-        onClicked: sheet.open()
-      }
-    }
-
     Line {
       visible: root.layouts.length > 1
       label: "Next layout"
@@ -133,6 +119,15 @@ Column {
           if (value !== "other" && value !== root.input.switch) root.command(["nova-input", "switch", value], { switch: value })
         }
       }
+    }
+
+    // xkb takes four at most, the US a non-Latin first one gets among them.
+    footer: Button {
+      anchors.right: parent.right
+      text: "Add Layout…"
+      bordered: true
+      visible: Model.room(root.layouts, root.nonLatin) > 0
+      onClicked: sheet.open()
     }
   }
 

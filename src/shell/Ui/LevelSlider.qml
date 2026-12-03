@@ -40,7 +40,16 @@ Item {
 
   // On a bar's panel, the card's colours; in a window, the window's.
   readonly property color _ink: bar ? Commons.Color.popups.text : Commons.Color.foreground
-  readonly property color _paper: bar ? Commons.Color.popups.background : Commons.Color.background
+  // What the slider is drawn on, for the knob's ring and the notches: a
+  // bar panel's card, a Settings group's fill (a Section's, read off the
+  // nearest item above with groupPaper), or the window.
+  property Item _group: null
+  readonly property color _paper: bar ? Commons.Color.popups.background
+    : _group && _group.groupRows ? _group.groupPaper : Commons.Color.background
+  Component.onCompleted: {
+    for (var above = parent; above; above = above.parent)
+      if (above.groupPaper !== undefined) { _group = above; break }
+  }
   readonly property real _lineWidth: Math.max(Style.spacing.trackHeight, Math.round(Style.spacing.controlHeight * 0.11))
   // style-values: click target
   readonly property real _knobWidth: Math.max(14, Style.space(14), Math.round(Style.spacing.controlHeight * 0.38))

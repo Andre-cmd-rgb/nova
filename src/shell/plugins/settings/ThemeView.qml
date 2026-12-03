@@ -67,9 +67,14 @@ Column {
         }
       }
     }
+  }
+
+  // The swatches stand bare, as a choice of buttons does; the adaptive
+  // theme's mode is a row of a group under them.
+  Section {
+    visible: (root.appearance.adaptive || "") !== ""
     Line {
       label: "Adaptive theme"
-      visible: (root.appearance.adaptive || "") !== ""
       ButtonGroup {
         options: [{ value: "auto", label: "Auto" }, { value: "dark", label: "Dark" }, { value: "light", label: "Light" }]
         value: root.appearance.adaptive || "auto"

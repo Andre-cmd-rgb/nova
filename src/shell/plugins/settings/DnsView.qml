@@ -41,7 +41,7 @@ Section {
       }
     }
   }
-  Caption {
+  footer: Caption {
     width: parent.width
     text: root.result || (addresses.text.length > 0 && root.servers.length === 0 ? "Enter up to four IP addresses." : "")
     visible: text.length > 0

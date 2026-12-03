@@ -87,11 +87,9 @@ Section {
 
   Repeater {
     model: root.devices
-    Column {
+    Block {
       id: deviceRow
       required property var modelData
-      width: root.width
-      spacing: Style.space(4)
       Line {
         label: deviceRow.modelData.name
         detail: deviceRow.modelData.current + " → " + deviceRow.modelData.version
@@ -115,7 +113,7 @@ Section {
       }
     }
   }
-  Caption {
+  footer: Caption {
     width: parent.width
     visible: text.length > 0
     text: root.error

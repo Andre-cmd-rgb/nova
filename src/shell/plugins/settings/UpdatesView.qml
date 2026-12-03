@@ -15,7 +15,10 @@ import "UpdatesModel.js" as Model
 // it is. The bar's update badge asks nova-update-check the same question,
 // every six hours: what this page hears, the badge is told at once, so that
 // the two never disagree in between.
-Column {
+//
+// It is a Section of Settings: Nova's row, then the run's line, words and
+// output joined under it, then a row for each app waiting to be read.
+Section {
   id: root
 
   // Set by Settings, for the badge's service.
@@ -160,34 +163,41 @@ Column {
 
   // How far it is; while that is not known (an app building, the password
   // asked for), the line stands still and the words under it say why.
-  ProgressLine {
-    visible: root.running
-    width: parent.width
-    fraction: root.fraction
-  }
+  Block {
+    joined: true
+    visible: line.visible || leftOver.visible || log.visible
 
-  Caption {
-    width: parent.width
-    text: Model.leftOver(root.status, root.alive)
-    visible: text.length > 0
-  }
+    ProgressLine {
+      id: line
+      visible: root.running
+      width: parent.width
+      fraction: root.fraction
+    }
 
-  Output {
-    visible: root.details && (root.running || root.ended)
-    text: root.logText
-    follow: true
+    Caption {
+      id: leftOver
+      width: parent.width
+      text: Model.leftOver(root.status, root.alive)
+      visible: text.length > 0
+    }
+
+    Output {
+      id: log
+      visible: root.details && (root.running || root.ended)
+      text: root.logText
+      follow: true
+    }
   }
 
   // Apps whose recipe changed more than its version: read, then built at
   // the commit that was read, or left for later.
   Repeater {
     model: root.running ? [] : (root.status.held || [])
-    delegate: Column {
+    delegate: Block {
       id: held
       required property var modelData
       readonly property bool open: root.reviewing === modelData
       readonly property string commit: open ? Model.reviewCommit(root.reviewText) : ""
-      width: root.width
       spacing: Style.space(8)
       Line {
         label: Model.appName(held.modelData)

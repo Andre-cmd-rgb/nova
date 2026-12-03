@@ -108,7 +108,7 @@ Section {
       }
     }
   }
-  Caption { width: parent.width; visible: root.error.length > 0; text: root.error }
+  footer: Caption { width: parent.width; visible: root.error.length > 0; text: root.error }
 
   FingerprintSheet {
     id: enrollment

@@ -910,7 +910,7 @@ Item {
           label: "Password"
           Button { text: "Change…"; bordered: true; onClicked: p.showPassword() }
         }
-        Caption { visible: passwordConfirmation.running; text: "Password changed." }
+        footer: Caption { visible: passwordConfirmation.running; text: "Password changed." }
       }
 
       Section {
@@ -992,20 +992,19 @@ Item {
       id: p
       title: "Updates"
 
-      Section {
+      UpdatesView {
         width: p.inner
-        UpdatesView {
-          width: parent.width
-          shell: root.shell
-          version: root.about.version || ""
-          onFinished: root.load()
-          onChecking: firmwareView.check()
-        }
-        FirmwareView {
-          id: firmwareView
-          monitor: root.updates.firmware === true
-          visible: monitor && shown
-        }
+        shell: root.shell
+        version: root.about.version || ""
+        onFinished: root.load()
+        onChecking: firmwareView.check()
+      }
+
+      FirmwareView {
+        id: firmwareView
+        width: p.inner
+        monitor: root.updates.firmware === true
+        visible: monitor && shown
       }
 
       Section {
@@ -1018,10 +1017,9 @@ Item {
         }
       }
 
-      Section {
+      DoctorView {
         width: p.inner
         title: "RECOVERY"
-        DoctorView {}
         Line {
           label: "Restart to recovery"
           detail: root.confirmRecovery ? "Restarts now, into the boot menu." : ""

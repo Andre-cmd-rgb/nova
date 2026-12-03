@@ -224,9 +224,11 @@ Column {
 
     Repeater {
       model: root.printers
+      // A row of the group, lit while it is the printer shown below.
       delegate: Rectangle {
         id: row
         required property var modelData
+        readonly property bool settingsRow: true
         readonly property bool current: modelData.name === root.selectedName
         readonly property var report: Model.status(modelData)
         readonly property string kind: Model.kind(modelData)
@@ -307,26 +309,22 @@ Column {
       }
     }
 
-    Item {
-      width: parent.width
-      height: add.height
-      visible: root.printers.length > 0
+    footer: [
       Button {
-        id: add
         anchors.right: parent.right
+        visible: root.printers.length > 0
         text: "Add Printer…"
         bordered: true
         enabled: root.may
         opacity: enabled ? 1 : 0.5
         onClicked: addSheet.open()
+      },
+      Caption {
+        width: parent.width
+        visible: root.loaded && !root.may
+        text: root.adminLine
       }
-    }
-
-    Caption {
-      width: parent.width
-      visible: root.loaded && !root.may
-      text: root.adminLine
-    }
+    ]
   }
 
   // ---- the printer chosen --------------------------------------------------------------
@@ -798,10 +796,9 @@ Column {
       text: "Looking for printers…"
     }
 
-    // The name and the driver.
-    Column {
+    // The name and the driver, a group of two rows.
+    Section {
       width: parent.width
-      spacing: Style.space(12)
       visible: addSheet.step === "details"
 
       Line {
@@ -814,12 +811,6 @@ Column {
           onAccepted: addSheet.add()
         }
       }
-      Caption {
-        width: parent.width
-        visible: addSheet.name.length > 0 && !Model.validName(addSheet.name)
-        text: "A name has no spaces, slashes or number signs."
-        color: Commons.Color.urgent
-      }
       Line {
         label: "Driver"
         detail: addSheet.driver ? addSheet.driver.name : addSheet.lookingForDriver ? "Looking for a driver…" : "No driver found"
@@ -828,6 +819,13 @@ Column {
           bordered: true
           onClicked: addSheet.all()
         }
+      }
+
+      footer: Caption {
+        width: parent.width
+        visible: addSheet.name.length > 0 && !Model.validName(addSheet.name)
+        text: "A name has no spaces, slashes or number signs."
+        color: Commons.Color.urgent
       }
     }
 

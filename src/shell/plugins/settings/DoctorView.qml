@@ -4,10 +4,8 @@ import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
 
-Column {
+Section {
   id: root
-  width: parent ? parent.width : 0
-  spacing: Style.space(8)
   property var results: []
   property string failure: ""
   readonly property bool busy: doctor.running
@@ -65,43 +63,48 @@ Column {
     label: "Check for problems"
     Button { text: root.busy ? "Checking…" : "Check"; bordered: true; enabled: !root.busy; onClicked: root.check() }
   }
-  Repeater {
-    model: root.results
-    Row {
-      id: result
-      required property var modelData
-      width: root.width
-      spacing: Style.space(8)
-      Text {
-        width: Style.space(40)
-        text: result.modelData.level
-        color: result.modelData.level === "FAIL" ? Commons.Color.urgent
-          : result.modelData.level === "--" ? Commons.Color.mutedText
-          : result.modelData.level === "warn" ? Commons.Color.quieter(Commons.Color.foreground, Commons.Color.background, 0.7)
-          : Commons.Color.foreground
-        font.family: Style.font.family
-        font.pixelSize: Style.font.bodySmall
-        textFormat: Text.PlainText
-      }
-      Column {
-        width: parent.width - Style.space(48)
+  Block {
+    joined: true
+    visible: root.results.length > 0
+    spacing: Style.space(8)
+    Repeater {
+      model: root.results
+      Row {
+        id: result
+        required property var modelData
+        width: parent.width
+        spacing: Style.space(8)
         Text {
-          width: parent.width
-          text: result.modelData.what
-          color: Commons.Color.foreground
+          width: Style.space(40)
+          text: result.modelData.level
+          color: result.modelData.level === "FAIL" ? Commons.Color.urgent
+            : result.modelData.level === "--" ? Commons.Color.mutedText
+            : result.modelData.level === "warn" ? Commons.Color.quieter(Commons.Color.foreground, Commons.Color.background, 0.7)
+            : Commons.Color.foreground
           font.family: Style.font.family
-          font.pixelSize: result.modelData.level === "--" ? Style.font.bodySmall : Style.font.body
-          wrapMode: Text.WordWrap
+          font.pixelSize: Style.font.bodySmall
           textFormat: Text.PlainText
         }
-        Repeater {
-          model: result.modelData.how
-          Caption { required property string modelData; width: parent.width; text: modelData }
+        Column {
+          width: parent.width - Style.space(48)
+          Text {
+            width: parent.width
+            text: result.modelData.what
+            color: Commons.Color.foreground
+            font.family: Style.font.family
+            font.pixelSize: result.modelData.level === "--" ? Style.font.bodySmall : Style.font.body
+            wrapMode: Text.WordWrap
+            textFormat: Text.PlainText
+          }
+          Repeater {
+            model: result.modelData.how
+            Caption { required property string modelData; width: parent.width; text: modelData }
+          }
         }
       }
     }
   }
-  Caption { width: parent.width; visible: text.length > 0; text: root.failure }
+  footer: Caption { width: parent.width; visible: text.length > 0; text: root.failure }
   // One file to attach to a bug report: this check, the journal and the rest.
   Line {
     label: "Bug report"

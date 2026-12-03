@@ -2,31 +2,36 @@ import QtQuick
 import qs.Commons
 import qs.Commons as Commons
 
-// A row that turns one thing on or off: its <label> in bold, a <detail>
-// under it when there is one, and at its end a ToggleSwitch that only shows
-// <checked>. The row takes the click, and Return, Enter and Space while it
-// has the focus, and sends clicked(); the caller flips what <checked> is
-// bound to, whatever holds it. Its face is in the focus state with the
-// focus, hover-cursor under the pointer, else normal.
+// A row that turns one thing on or off: its <label> in body type, a
+// <detail> under it when there is one, and at its end a ToggleSwitch that
+// only shows <checked>. It has no card of its own: in Settings it is a row
+// of a Section's framed group (it reads `groupRows` on what holds it, and
+// pads itself inside the frame as a Line does). The row takes the click,
+// and Return, Enter and Space while it has the focus, and sends clicked();
+// the caller flips what <checked> is bound to, whatever holds it. With the
+// focus it is lit in the focus state, so the keyboard's place shows.
 ControlFace {
   id: row
 
   property string label: ""
   property string detail: ""
   property bool checked: false
+  property bool joined: false
 
-  readonly property string _state: activeFocus ? "focus" : hand.containsMouse ? "hover-cursor" : "normal"
-  readonly property real _pad: Style.spacing.rowPaddingX
+  readonly property bool settingsRow: true
+  readonly property bool _grouped: parent ? parent.groupRows === true : false
+  readonly property real _pad: _grouped ? Style.spacing.rowPaddingX : 0
+  readonly property real _padY: _grouped ? Style.spacing.md : 0
 
   signal clicked()
 
-  fillState: _state
-  edgeState: _state
+  fillState: activeFocus ? "focus" : ""
+  edgeState: activeFocus ? "focus" : ""
   fade: Style.motion.quick
   radius: Style.cornerRadius
   implicitWidth: Style.space(240)
   // style-values: click target
-  implicitHeight: Math.max(54, Style.space(54), Math.max(words.implicitHeight, onOff.implicitHeight) + Style.spacing.huge)
+  implicitHeight: Math.max(40, Math.max(Style.spacing.controlHeight, words.implicitHeight, onOff.implicitHeight) + 2 * _padY)
 
   activeFocusOnTab: true
   Keys.onPressed: event => {
@@ -38,9 +43,9 @@ ControlFace {
   Column {
     id: words
     anchors.verticalCenter: parent.verticalCenter
-    x: row.edge.left + row._pad
-    width: onOff.x - row._pad - x
-    spacing: Style.spacing.xs
+    x: row._pad
+    width: onOff.x - Style.space(16) - x
+    spacing: Style.space(2)
 
     Text {
       width: parent.width
@@ -49,8 +54,7 @@ ControlFace {
       elide: Text.ElideRight
       color: Commons.Color.foreground
       font.family: Style.font.family
-      font.pixelSize: Style.font.subtitle
-      font.bold: true
+      font.pixelSize: Style.font.body
     }
 
     Text {
@@ -59,24 +63,22 @@ ControlFace {
       text: row.detail
       textFormat: Text.PlainText
       wrapMode: Text.WordWrap
-      color: Commons.Color.quieter(Commons.Color.foreground, Commons.Color.background, 0.67)
+      color: Commons.Color.quieter(Commons.Color.foreground, Commons.Color.background, 0.6)
       font.family: Style.font.family
-      font.pixelSize: Style.font.caption
+      font.pixelSize: Style.font.bodySmall
     }
   }
 
   ToggleSwitch {
     id: onOff
     anchors.verticalCenter: parent.verticalCenter
-    x: row.width - row.edge.right - row._pad - width
+    x: row.width - row._pad - width
     pressable: false
     checked: row.checked
   }
 
   MouseArea {
-    id: hand
     anchors.fill: parent
-    hoverEnabled: true
     cursorShape: Qt.PointingHandCursor
     onClicked: row.clicked()
   }
