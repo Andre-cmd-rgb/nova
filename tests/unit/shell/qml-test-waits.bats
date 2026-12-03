@@ -21,10 +21,11 @@
 #
 # What a test reads when it looks is the file as it is then: a FileView it
 # reads again at each look (reload(), then text()) says blockAllReads.
-# Quickshell's blockLoading blocks only until the file has loaded once;
-# after that, reload() reads on in the background and text() answers at
-# once with the read before, so a check counted one look behind
-# (fresh-reads.awk).
+# Quickshell's blockLoading blocks only until the file has loaded once, and
+# a FileView with neither never does; after that, reload() reads on in the
+# background and text() answers at once with the read before, so a check
+# counted one look behind (fresh-reads.awk). One the test waits for
+# (waitForJob()), or that hears its reads (onLoaded), is read as it is.
 
 load ../test_helper
 
@@ -89,15 +90,18 @@ EOF
 
 @test "the fresh-read check sees a reader that answers with the read before, however it is held" {
   setup_scratch
-  # Counted: calls (blockLoading, read again), held (by a property), multi
-  # (its own lines). Not: once (read once), fresh (blockAllReads), plain
-  # (read in the background, heard by onLoaded), gone (a comment).
+  # Counted: calls (blockLoading, read again), bare (neither, read again),
+  # held (by a property), multi (its own lines). Not: once (read once), fresh
+  # (blockAllReads), plain (read in the background, heard by onLoaded),
+  # waited (its read waited for), gone (a comment).
   cat >"$SCRATCH/A.qml" <<'EOF'
 Item {
   FileView { id: calls; path: "calls"; blockLoading: true; printErrors: false }
   FileView { id: once; blockLoading: true }
   FileView { id: fresh; blockLoading: true; blockAllReads: true }
   FileView { id: plain; onLoaded: seen(text()) }
+  FileView { id: bare; path: "bare" }
+  FileView { id: waited; path: "waited" }
   property FileView held: FileView { blockLoading: true }
   FileView {
     id: multi
@@ -108,6 +112,9 @@ Item {
     calls.reload()
     fresh.reload()
     plain.reload()
+    bare.reload()
+    waited.reload()
+    waited.waitForJob()
     held.reload()
     multi . reload()
     // gone.reload()
@@ -117,7 +124,7 @@ Item {
 EOF
   run awk -f "$BATS_TEST_DIRNAME/fresh-reads.awk" "$SCRATCH/A.qml"
   local want
-  want=$(printf '%s\n' calls held multi | sed "s#^#$SCRATCH/A.qml #")
+  want=$(printf '%s\n' calls bare held multi | sed "s#^#$SCRATCH/A.qml #")
   teardown_scratch
   [ "$output" = "$want" ]
 }

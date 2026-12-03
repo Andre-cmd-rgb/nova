@@ -2,10 +2,12 @@
 # read before, a line each: "<file> <id>". Run over QML files:
 # awk -f fresh-reads.awk <file>...
 # One counts when the test reload()s it, by its id or the name of the
-# property that holds it, and it says blockLoading but not blockAllReads:
-# Quickshell's blockLoading blocks only until the file has loaded once;
-# after that, reload() starts a read in the background, and text() answers
-# at once with what the read before found.
+# property that holds it, and it does not say blockAllReads: Quickshell's
+# blockLoading blocks only until the file has loaded once, and one with
+# neither never; after that, reload() starts a read in the background, and
+# text() answers at once with what the read before found. Not counted: one
+# the test waits for (name.waitForJob(), after the reload), and one with
+# neither that hears its own reads (onLoaded, onTextChanged, onDataChanged).
 # Comments and strings are left out, and a block is read whole, its braces
 # counted. POSIX awk, as the test may run under mawk.
 function strip(line) {
@@ -24,7 +26,8 @@ function count(text, brace,   copy) {
 function flush(   i, again) {
   for (i = 1; i <= n; i++) {
     again = "(^|[^A-Za-z0-9_.])" names[i] "[ \t]*\\.[ \t]*reload[ \t]*\\("
-    if (all ~ again) print file, names[i]
+    waited = "(^|[^A-Za-z0-9_.])" names[i] "[ \t]*\\.[ \t]*waitForJob[ \t]*\\("
+    if (all ~ again && all !~ waited) print file, names[i]
   }
   n = 0
   all = ""
@@ -56,7 +59,8 @@ FNR == 1 {
   depth += count(line, "{") - count(line, "}")
   if (depth > 0) next
   inside = 0
-  if (body !~ /blockLoading:[ \t]*true/ || body ~ /blockAllReads:[ \t]*true/) next
+  if (body ~ /blockAllReads:[ \t]*true/) next
+  if (body !~ /blockLoading:[ \t]*true/ && body ~ /on(Loaded|TextChanged|DataChanged)[ \t]*:/) next
   if (alias != "") names[++n] = alias
   if (match(body, /(^|[^A-Za-z0-9_.])id:[ \t]*[A-Za-z_][A-Za-z0-9_]*/)) {
     name = substr(body, RSTART, RLENGTH)
