@@ -43,7 +43,7 @@ DropArea {
     color: Commons.Color.mutedText
     font.family: Style.font.family
     font.pixelSize: Style.font.caption
-    font.letterSpacing: 1
+    font.letterSpacing: Style.font.capsSpacing
     font.bold: true
   }
 

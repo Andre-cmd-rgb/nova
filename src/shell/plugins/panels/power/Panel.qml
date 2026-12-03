@@ -329,7 +329,7 @@ Panel {
     textFormat: Text.PlainText
     text: Model.line(power.flow).toUpperCase()
     color: Commons.Color.quieter(power.ink, Commons.Color.popups.background, 0.71)
-    font { family: power.bar.fontFamily; pixelSize: Style.font.caption; bold: true; letterSpacing: 1.2 }
+    font { family: power.bar.fontFamily; pixelSize: Style.font.caption; bold: true; letterSpacing: Style.font.capsSpacing }
     elide: Text.ElideRight
   }
 

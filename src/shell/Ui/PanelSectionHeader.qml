@@ -2,10 +2,11 @@ import QtQuick
 import qs.Commons
 import qs.Commons as Commons
 
-// The bold caption over a section of a panel ("Wi-Fi networks", "Output
-// device"), between a PanelSeparator and the section's rows: the caption
-// size, a shade darker than <foreground>. It can hold a network's or a
-// device's name, so it is never read as markup.
+// The bold caption over a section of a panel or of Settings ("SOURCES",
+// "KEY REPEAT"), between a PanelSeparator and the section's rows: small
+// capitals at the caption size, spaced as every other's are, a shade
+// darker than <foreground>. It can hold a network's or a device's name, so
+// it is never read as markup.
 Text {
   property color foreground: Commons.Color.foreground
   property string fontFamily: Style.font.family
@@ -14,6 +15,7 @@ Text {
     family: fontFamily
     pixelSize: Style.font.caption
     bold: true
+    letterSpacing: Style.font.capsSpacing
   }
   color: Commons.Color.quieter(foreground, Commons.Color.popups.background, 0.71)
   textFormat: Text.PlainText

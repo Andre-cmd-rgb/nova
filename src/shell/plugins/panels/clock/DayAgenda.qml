@@ -56,7 +56,7 @@ Column {
       color: Commons.Color.quieter(agenda.ink, Commons.Color.popups.background, 0.71)
       font.family: agenda.panel.family
       font.pixelSize: Style.font.bodySmall
-      font.letterSpacing: 1
+      font.letterSpacing: Style.font.capsSpacing
     }
 
     Button {

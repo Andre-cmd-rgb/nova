@@ -319,7 +319,7 @@ PanelKeys {
           color: Commons.Color.quieter(sheet.ink, Commons.Color.popups.background, 0.71)
           font.family: sheet.family
           font.pixelSize: Style.font.body
-          font.letterSpacing: 1
+          font.letterSpacing: Style.font.capsSpacing
         }
 
         Chevron {
@@ -348,7 +348,7 @@ PanelKeys {
     color: Commons.Color.quieter(sheet.ink, Commons.Color.popups.background, 0.67)
     font.family: sheet.family
     font.pixelSize: Style.font.bodySmall
-    font.letterSpacing: 1
+    font.letterSpacing: Style.font.capsSpacing
   }
 
   // A month back (-1) or on (1), whose glyph and tooltip follow. It stands

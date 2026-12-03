@@ -326,7 +326,7 @@ PanelKeys {
   // A name, spaced and dimmer than what it names.
   component Caption: Label {
     color: sheet.soft
-    font.letterSpacing: 1
+    font.letterSpacing: Style.font.capsSpacing
   }
 
   // One of the weather now's readings: its name over its value.

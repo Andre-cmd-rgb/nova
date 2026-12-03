@@ -166,7 +166,7 @@ Row {
     textFormat: Text.PlainText
     font.family: grid.panel.family
     font.pixelSize: Style.font.caption
-    font.letterSpacing: 1
+    font.letterSpacing: Style.font.capsSpacing
     font.bold: true
   }
 }

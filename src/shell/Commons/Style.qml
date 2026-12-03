@@ -155,6 +155,10 @@ QtObject {
 
     readonly property int icon: style.pixels("font.icon", title)
     readonly property int iconLarge: style.typeSize("icon-large", 1.5) // 18
+
+    // The room between the letters of small capitals ("BLUETOOTH",
+    // "POWER PROFILE", a weekday's name), which grows with the type.
+    readonly property real capsSpacing: style.fontScale
   }
 
   // ---------------------------------------------------------------- bar

@@ -77,7 +77,7 @@ Item {
       font.family: header.family
       font.pixelSize: Style.font.caption
       font.bold: true
-      font.letterSpacing: 1.2
+      font.letterSpacing: Style.font.capsSpacing
     }
   }
 
