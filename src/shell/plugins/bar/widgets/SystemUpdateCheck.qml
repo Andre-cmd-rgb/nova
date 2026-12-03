@@ -3,17 +3,26 @@ import Quickshell
 import Quickshell.Io
 import qs.Commons
 import qs.Ui
+import "../../../Commons/Updates.js" as Updates
 
-// What the update badge (SystemUpdate.qml) shows, asked once for every
-// screen's copy of it, while a copy holds it: nova-update-check every six
-// hours, and again once an update run says it is done. Its answers are said
-// as a notification by the check itself (--notify), once. Settings → Updates
-// asks the same check, and hands its answer to heard() here too.
+// What the update badge (SystemUpdate.qml) shows, and where a click on it
+// goes, asked once for every screen's copy of it, while a copy holds it:
+// nova-update-check every six hours, and again once an update run says it is
+// done, Nova's or the apps'. Its answers are said as a notification by the
+// check itself (--notify), once. Settings → Updates asks the same check, and
+// hands its answer to heard() here too; the App Center hands what it finds
+// of Chrome and VS Code to heardApps().
 BarWidgetService {
   id: check
 
   // What waits, in the tooltip's words; "" while nothing does.
   property string waiting: ""
+  // Where a click goes: "settings" while Nova has an update (Settings says
+  // the apps' too), "store" for the apps' alone (the App Center's Updates).
+  property string opens: "settings"
+  // The last answer, as Commons/Updates.js reads it: Nova's part, and the
+  // apps behind.
+  property var said: null
 
   // Only while a copy holds it.
   function refresh() {
@@ -24,16 +33,33 @@ BarWidgetService {
     waiting = ""
   }
 
-  // nova-update-check's answer, a line: "available <version>", "unfinished
-  // <version>", "apps <app>...", "repair" or "current". Another answer
-  // leaves the badge as it is. A repair alone lights none: Settings →
-  // Updates offers it and every update makes it, and one declined would
-  // keep the badge lit for good.
+  // nova-update-check's answer, a line: Nova's part ("available <version>",
+  // "unfinished <version>", "repair"), then the apps behind ("apps
+  // <app>..."), or "current" (Commons/Updates.js). Another answer leaves the
+  // badge as it is. A repair alone lights none: Settings offers it and every
+  // update makes it, and one declined would keep the badge lit for good.
   function heard(answer) {
-    if (answer.startsWith("available ")) waiting = "Nova " + answer.slice(10) + " is available"
-    else if (answer.startsWith("unfinished ")) waiting = "The update to Nova " + answer.slice(11) + " did not finish"
-    else if (answer.startsWith("apps ")) waiting = "App updates are available"
-    else if (answer === "current" || answer === "repair") waiting = ""
+    const parsed = Updates.parse(answer)
+    if (!parsed) return
+    said = parsed
+    show()
+  }
+
+  // What the App Center found of Chrome and VS Code: the packages behind.
+  // Nova's part stays as the last answer had it.
+  function heardApps(packages) {
+    said = Object.assign({ nova: "current", version: "" }, said || {}, { apps: packages || [] })
+    show()
+  }
+
+  function show() {
+    const nova = said.nova
+    const apps = said.apps.length > 0
+    if (nova === "available") waiting = "Nova " + said.version + (apps ? " and app updates are available" : " is available")
+    else if (nova === "unfinished") waiting = "The update to Nova " + said.version + " did not finish"
+    else if (apps) waiting = "App updates are available"
+    else waiting = ""
+    opens = Updates.novaWaits(said) || !apps ? "settings" : "store"
   }
 
   // Kept as a property: tests/qml/system-update-test.qml sees it run and end.
@@ -64,9 +90,9 @@ BarWidgetService {
     onTriggered: check.refresh()
   }
 
-  // An update run keeps its state in $XDG_RUNTIME_DIR/nova/update/
-  // status.json. Its directory is made first, as a file can be watched only
-  // in a directory that is there.
+  // An update run keeps its state in $XDG_RUNTIME_DIR/nova/update/:
+  // status.json for Nova's, apps.json for the apps'. Its directory is made
+  // first, as a file can be watched only in a directory that is there.
   readonly property string runDir: Quickshell.env("XDG_RUNTIME_DIR") + "/nova/update"
   property bool runDirMade: false
 
@@ -81,8 +107,10 @@ BarWidgetService {
     onExited: check.runDirMade = true
   }
 
-  WatchedFile {
-    path: check.wanted && check.runDirMade ? check.runDir + "/status.json" : ""
+  // Nova updated, or the apps, with or without an app that could not be.
+  component RunFile: WatchedFile {
+    property string name: ""
+    path: check.wanted && check.runDirMade ? check.runDir + "/" + name + ".json" : ""
     onLoaded: {
       let state = ""
       try {
@@ -90,8 +118,10 @@ BarWidgetService {
       } catch (error) {
         return
       }
-      // Nova updated, with or without an app that could not be.
       if (state === "done" || state === "problems") check.refresh()
     }
   }
+
+  RunFile { name: "status" }
+  RunFile { name: "apps" }
 }

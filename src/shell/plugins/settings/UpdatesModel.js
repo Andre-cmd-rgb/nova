@@ -1,13 +1,16 @@
-// What the Updates page says, from nova update --check's line ("available
-// <version>", "unfinished <version>", "apps <name>...", "repair", "current",
-// or "" while it is asked, "error" when it could not be) and the run's
-// status.json ({state, text, progress, version, error, restart, held, apps,
-// failed}), and the button beside it.
+.import "../../Commons/Updates.js" as Updates
+
+// What Software Update says of Nova, from nova update --check's line (read
+// by Updates.parse: Nova's part, then the apps behind; "" while it is asked,
+// "error" when it could not be) and the status.json of Nova's own run
+// ({state, text, progress, version, error, restart, scope}), and the button
+// beside it. The apps are the App Center's: here only whether it has
+// updates for them.
 // A run's state is "running", then "done", "problems" (Nova updated, an app
-// not: those in failed), "failed" or "cancelled".
+// not, from a run that had both), "failed" or "cancelled".
 
 // "flathub" stands for the apps from Flathub, which nova update brings up to
-// date together after the rest.
+// date together after the rest. The welcome names its apps by these.
 var names = { "google-chrome": "Chrome", "visual-studio-code-bin": "VS Code", "flathub": "Flathub's apps" }
 
 function appName(pkg) {
@@ -26,13 +29,6 @@ function versionText(pkgver) {
   return String(pkgver || "").replace(/^v/, "").replace(/(\d)([a-z])/, "$1-$2")
 }
 
-// "running" only while the service is: one stopped from outside (killed)
-// left its last word behind.
-function state(status, alive) {
-  var s = status && status.state ? String(status.state) : ""
-  return s === "running" && !alive ? "stopped" : s
-}
-
 // A message ended as a sentence: with its own full stop, which most of the
 // root half's already have, or with one added.
 function sentence(text) {
@@ -41,64 +37,38 @@ function sentence(text) {
 }
 
 // {detail, action}: action is "update", "repair", "check", "restart", "retry"
-// or "". A repair is made by the same run as an update.
-function summary(status, check, alive) {
-  var s = state(status, alive)
+// or "". A repair is made by the same run as an update. <appsBusy>: the App
+// Center's run of the apps is under way, and Nova's waits for it.
+function summary(status, check, alive, appsBusy) {
+  var s = Updates.runState(status, alive)
+  // A run that had the apps too: Nova is in, and the apps are the App
+  // Center's to say.
+  if (s === "problems") s = "done"
   if (s === "running") return { detail: (status.text || "Updating") + "…", action: "" }
+  if (appsBusy) return { detail: "The App Center is updating apps. Nova can be updated once it is done.", action: "" }
   if (s === "failed") return { detail: "The update did not finish: " + sentence(status.error || "it failed"), action: "retry" }
   if (s === "stopped") return { detail: "The update stopped before it finished.", action: "retry" }
-  if (s === "problems") {
-    var apps = appList(status.failed) || "An app"
-    var left = apps + " could not be updated."
-    if (status.restart === true) return { detail: "Restart to finish the update. " + left, action: "restart" }
-    return { detail: left, action: "retry" }
-  }
   if (s === "done" && status.restart === true) return { detail: "Restart to finish the update.", action: "restart" }
 
-  var line = String(check || "")
-  if (line === "") return { detail: "Checking for updates…", action: "" }
-  if (line.indexOf("available ") === 0) return { detail: "Nova " + line.slice(10) + " is available.", action: "update" }
-  if (line.indexOf("unfinished ") === 0) return { detail: "The update to Nova " + line.slice(11) + " did not finish.", action: "update" }
-  if (line.indexOf("apps ") === 0) return { detail: "Updates for " + appList(line.slice(5).split(" ")) + " are available.", action: "update" }
-  if (line === "repair") return { detail: "Nova is up to date, and this computer's drivers need a repair.", action: "repair" }
-  if (line === "current") return { detail: "Nova and its apps are up to date.", action: "check" }
-  return { detail: "Could not check for updates.", action: "check" }
+  if (String(check || "") === "") return { detail: "Checking for updates…", action: "" }
+  var said = Updates.parse(check)
+  if (!said) return { detail: "Could not check for updates.", action: "check" }
+  if (said.nova === "available") return { detail: "Nova " + said.version + " is available.", action: "update" }
+  if (said.nova === "unfinished") return { detail: "The update to Nova " + said.version + " did not finish.", action: "update" }
+  if (said.nova === "repair") return { detail: "Nova is up to date, and this computer's drivers need a repair.", action: "repair" }
+  return { detail: "Nova is up to date.", action: "check" }
 }
 
-// The bar's fill, 0 to 1, or -1 while how far is not known.
-function fraction(status) {
-  var p = Number(status && status.progress)
-  return isFinite(p) && p >= 0 ? Math.min(1, p / 100) : -1
-}
-
-// What a failed run left undone besides: apps that did not build or go in.
-// One with problems says them in its summary.
-function leftOver(status, alive) {
-  if (state(status, alive) !== "failed") return ""
-  var failed = status.failed || []
-  return failed.length > 0 ? appList(failed) + (failed.length > 1 ? " were" : " was") + " not updated." : ""
+// Whether the check found apps behind, which the App Center updates.
+function appsWaiting(check) {
+  var said = Updates.parse(check)
+  return !!said && said.apps.length > 0
 }
 
 // The release a check found, for its notes.
 function availableVersion(check) {
-  var line = String(check || "")
-  return line.indexOf("available ") === 0 ? line.slice(10) : ""
-}
-
-// `nova apps install --review` prints "commit <hash>" first, then the change.
-function reviewCommit(text) {
-  var m = /^commit ([0-9a-f]{40,64})\n/.exec(String(text || ""))
-  return m ? m[1] : ""
-}
-
-function reviewBody(text) {
-  return String(text || "").replace(/^commit [0-9a-f]{40,64}\n/, "")
-}
-
-// The run a reviewed recipe gets: that app alone, at that commit. Its
-// arguments to nova-update-run, which UpdateRun.start puts the command before.
-function approveArgs(pkg, commit) {
-  return ["--apps-only", "--only", pkg, "--approve", pkg + "=" + commit]
+  var said = Updates.parse(check)
+  return said && said.nova === "available" ? said.version : ""
 }
 
 // The last lines of the log, which is all a glance needs.

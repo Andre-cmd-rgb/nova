@@ -9,9 +9,10 @@ import "plugins/settings" as Settings
 // Settings → Updates while an update runs, as nova update --status writes
 // it: at rest nothing of a run shows under Nova's row; once one runs, its
 // line shows, a piece sweeping while how far it is is not known, then
-// filled to the share; a failed run says what it left undone, and Details
-// shows its output; a run done leaves nothing. The run's block once bound
-// its visible to its own parts' and, hidden at rest, never showed again.
+// filled to the share; a failed run says so on Nova's row, with nothing of
+// it under the row until Details shows its output; a run done leaves
+// nothing. The run's block once bound its visible to its own parts' and,
+// hidden at rest, never showed again.
 ShellRoot {
   id: test
 
@@ -57,7 +58,6 @@ ShellRoot {
   }
   function line() { return find(page, c => c.sweeping !== undefined && c.fraction !== undefined) }
   function block() { return line().parent }
-  function words() { return find(block(), c => c.text !== undefined && c.font !== undefined && c.text === page.leftOver && c.text !== "") }
   function log() { return find(block(), c => c.follow !== undefined) }
 
   function write(state) {
@@ -85,13 +85,13 @@ ShellRoot {
 
   function failed() {
     check(true, "then filled to the share")
-    write({ state: "failed", failed: ["google-chrome"] })
-    waiter.when(() => !page.running && words() !== null && words().visible, "a failed run says what it left undone", () => {
-      check(block().visible && !line().visible, "a failed run says what it left undone, with no line")
-      check(!log().visible, "its output only under Details")
+    write({ state: "failed", error: "the download stopped" })
+    waiter.when(() => !page.running && page.ended, "a failed run ends", () => {
+      check(page.summary.action === "retry" && page.summary.detail === "The update did not finish: the download stopped.", "a failed run says so on Nova's row, with Try Again")
+      check(!block().visible, "with nothing of the run under the row")
       page.details = true
-      waiter.when(() => log().visible, "Details shows its output", () => {
-        check(true, "Details shows its output")
+      waiter.when(() => block().visible && log().visible, "Details shows its output", () => {
+        check(!line().visible, "Details shows its output, with no line")
         page.details = false
         write({ state: "done" })
         waiter.when(() => page.runState === "done" && !block().visible, "a run done leaves nothing of it", () => {

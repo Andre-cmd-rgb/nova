@@ -149,7 +149,7 @@ linked from their names.
 | Microphone | `nova.microphone` | widget `bar/widgets/Microphone.qml` | the default microphone, muted, or lit while an app records (`Commons/Privacy.qml`) |
 | Privacy | `nova.privacy` | widget `bar/widgets/PrivacyIndicator.qml` | an icon for the camera, the microphone and screen sharing while an app uses it, its tooltip naming the apps, and nothing otherwise; a click opens Settings → Privacy |
 | Spacer | `nova.spacer` | widget `bar/widgets/Spacer.qml` | room along the bar, of its entry's `size` |
-| Nova update | `nova.system-update` | service `bar/widgets/SystemUpdateCheck.qml`, widget `bar/widgets/SystemUpdate.qml` | a badge while an update waits, asked once for every screen, and told what Settings → Updates finds |
+| Nova update | `nova.system-update` | service `bar/widgets/SystemUpdateCheck.qml`, widget `bar/widgets/SystemUpdate.qml` | a badge while an update waits, asked once for every screen, and told what Settings → Software Update and the App Center's Updates find; a click opens Settings for Nova's, the App Center for the apps' alone |
 | System tray | `nova.tray` | widget `bar/widgets/Tray.qml` | the tray, an icon for each app, any of which can be hidden (Settings → Menu Bar); its menu ends with Quit, which ends the app behind the icon (`nova-tray-quit`, offered only where it can) |
 | Workspaces | `nova.workspaces` | widget `bar/widgets/Workspaces.qml` | Hyprland's workspaces |
 | [Battery Life](batterylife/README.md) | `nova.batterylife` | service `batterylife/Service.qml`, widget `batterylife/BarWidget.qml` | how long the battery lasts; its page is `settings/BatteryLifeView.qml` |
@@ -186,7 +186,7 @@ linked from their names.
 | Network sign-in | `nova.network-portal` | service `services/network/Service.qml` | a notification when a network asks to sign in |
 | Settings | `nova.settings` | panel `settings/Panel.qml` | Settings' window, and its search (below) |
 | Welcome | `nova.welcome` | panel `settings/Welcome.qml` | a new account's welcome, made of Settings' parts (below) |
-| App Center | `nova.store` | panel `store/Panel.qml` | the App Center's window, over `nova apps`' helpers (`nova apps store`; [apps.md](../../../docs/apps.md)) |
+| App Center | `nova.store` | panel `store/Panel.qml` | the App Center's window, over `nova apps`' helpers (`nova apps store`; [apps.md](../../../docs/apps.md)); its Updates (`UpdatesPage.qml`, `AppUpdates.js`) runs `nova update --apps-only` through `Commons/UpdateRun.qml` |
 
 Three have to do with the battery: Battery is the service behind the warning
 and the power mode, Power the bar's button and panel, and Battery Life the
@@ -367,9 +367,9 @@ A new account's welcome is a second plugin in Settings' directory
 (`settings/Welcome.manifest.json`), so that its pages are Settings' own
 parts (`WifiView`, `ThemeView`, `NightLightView`) and its changes Settings'
 commands, run and read back by the same `SettingsState`; Chrome and VS Code
-go in through nova update, followed by the same `UpdateRun` as Settings →
-Updates. `WelcomeModel.js` says which pages come: each only where it
-matters, judged as the page before is left, and nothing the installer has
+go in through nova update, followed by the same `UpdateRun` (Commons) as
+the App Center's Updates. `WelcomeModel.js` says which pages come: each
+only where it matters, judged as the page before is left, and nothing the installer has
 asked (the keyboard, the account, the computer's name and time zone, a
 fingerprint).
 

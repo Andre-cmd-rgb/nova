@@ -46,7 +46,10 @@ Item {
   property bool installStarted: false
 
   SettingsState { id: settingsState }
-  UpdateRun { id: appsRun }
+  UpdateRun {
+    id: appsRun
+    name: "apps"
+  }
 
   readonly property var info: settingsState.info
   readonly property bool onWifi: {

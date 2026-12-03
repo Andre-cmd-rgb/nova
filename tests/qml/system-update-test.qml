@@ -39,7 +39,15 @@ ShellRoot {
     function listButton(button, on) {}
     function copiesOf(id) { return test.copies }
     function claimPopup(key, open) { popup = open ? key : null }
-    function run(command) {}
+    function run(command) { test.ran = test.ran.concat([command]) }
+  }
+  property var ran: []
+
+  // What a click on a copy of the badge runs.
+  function click(copy) {
+    for (let i = 0; i < copy.children.length; i++)
+      if (copy.children[i].glyph !== undefined) copy.children[i].clicked(Qt.LeftButton)
+    return ran[ran.length - 1]
   }
 
   function check(name, got, want) {
@@ -108,6 +116,12 @@ ShellRoot {
     printErrors: false
   }
 
+  FileView {
+    id: appsStatus
+    path: Quickshell.env("XDG_RUNTIME_DIR") + "/nova/update/apps.json"
+    printErrors: false
+  }
+
   Component {
     id: badge
     Widgets.SystemUpdate {}
@@ -137,6 +151,7 @@ ShellRoot {
     check("which asked once", calls(), ["nova-update-check --notify"])
     check("both copies show what waits", copies.map(copy => [copy.visible, copy.waiting]),
       [[true, "Nova 1.2.3 is available"], [true, "Nova 1.2.3 is available"]])
+    check("a click opens Settings for Nova's", click(copies[0]), "nova-settings updates")
     copies[1].clear()
     check("cleared through one copy, both are", copies.map(copy => copy.visible), [false, false])
     answer.setText("unfinished 1.2.3\n")
@@ -168,6 +183,27 @@ ShellRoot {
 
   function done() {
     check("and the badges go", copies.map(copy => copy.visible), [false, false])
+    answer.setText("apps visual-studio-code-bin\n")
+  }
+
+  Connections {
+    target: answer
+    function onSaved() {
+      if (test.calls().length !== 3) return
+      appsStatus.setText(JSON.stringify({ state: "problems" }))
+      test.when(() => test.calls().length === 4 && test.copies[0].waiting !== "", "the apps' run ended, the service asks again", test.appsDone)
+    }
+  }
+
+  function appsDone() {
+    check("the apps behind: the badge, and a click opens the App Center's Updates",
+      [copies[1].waiting, click(copies[1])], ["App updates are available", "nova apps store --updates"])
+    service.heardApps([])
+    check("the App Center found them up to date: the badge goes", copies.map(copy => copy.visible), [false, false])
+    service.heard("available 1.3.0")
+    service.heardApps(["google-chrome"])
+    check("what the App Center finds of the apps leaves Nova's part as it was",
+      [copies[0].waiting, click(copies[0])], ["Nova 1.3.0 and app updates are available", "nova-settings updates"])
     service.heard("apps google-chrome")
     service.heard("repair")
     check("a repair alone lights no badge, and puts one away", copies.map(copy => copy.visible), [false, false])

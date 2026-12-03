@@ -5,20 +5,23 @@ import qs.Commons as Commons
 import qs.Ui
 import "UpdatesModel.js" as Model
 
-// Updates' place in Settings: Nova's version, whether a newer one is out, and
-// the update itself with no terminal (nova-update-run): a bar for how far it
-// is, its output under Details, and one authentication for the release and the
-// apps together. An app whose AUR recipe changed beyond a new version waits
-// here, to be read before it is built.
+// Software Update, in Settings: Nova's version, whether a newer one is out,
+// and the update itself with no terminal (nova-update-run --system-only): a
+// bar for how far it is, its output under Details, and a restart where one
+// finishes it. Nova alone: the apps outside its release (Chrome, VS Code,
+// Flathub's) are the App Center's Updates, which this only points to when
+// some have an update, as macOS's Software Update leaves apps to the App
+// Store.
 //
 // UpdateRun follows the run: closed and opened again, the page finds it where
-// it is. The bar's update badge asks nova-update-check the same question,
-// every six hours: what this page hears, the badge is told at once, so that
-// the two never disagree in between.
+// it is. The apps' run is followed too, as both are one service: while it
+// runs, Nova's waits. The bar's update badge asks nova-update-check the same
+// question, every six hours: what this page hears, the badge is told at
+// once, so that the two never disagree in between.
 //
-// It is a Section of Settings: Nova's row, then the run's line, words and
-// output joined under it, then a row for each app waiting to be read, then
-// what Settings adds (whether it takes release candidates).
+// It is a Section of Settings: Nova's row, then the run's line and output
+// joined under it, then a row that points to the App Center while apps have
+// updates, then what Settings adds (whether it takes release candidates).
 Section {
   id: root
 
@@ -34,22 +37,25 @@ Section {
   property string check: ""
   property bool details: false
   property string logText: ""
-  property string reviewing: ""
-  property string reviewText: ""
   property string lastState: ""
 
   UpdateRun { id: run }
+  UpdateRun {
+    id: appsRun
+    name: "apps"
+    // An apps' run that ended may have left apps the check found.
+    onRunningChanged: if (!running && !checkProc.running) checkProc.running = true
+  }
   readonly property var status: run.status
   readonly property bool alive: run.alive
   // Not `state`, which is Item's own.
   readonly property string runState: run.state
   readonly property bool running: run.running
-  readonly property bool ended: runState === "failed" || runState === "stopped" || runState === "problems"
-  readonly property var summary: Model.summary(status, check, alive)
+  readonly property bool ended: runState === "failed" || runState === "stopped"
+  readonly property var summary: Model.summary(status, check, alive, appsRun.running)
   readonly property real fraction: run.fraction
   readonly property string available: running ? "" : Model.availableVersion(check)
-  // What a failed run left undone, and whether its output shows.
-  readonly property string leftOver: Model.leftOver(status, alive)
+  // Whether the run's output shows.
   readonly property bool logShown: details && (running || ended)
 
   spacing: Style.space(8)
@@ -66,26 +72,16 @@ Section {
 
   function start(args) {
     details = false
-    reviewing = ""
     run.start(args)
   }
 
   function act(action) {
-    if (action === "update" || action === "repair" || action === "retry") start([])
+    if (action === "update" || action === "repair" || action === "retry") start(["--system-only"])
     else if (action === "restart") Util.execArgv(["nova-system-reboot"])
     else if (action === "check") {
       if (!checkProc.running) checkProc.running = true
       root.checking()
     }
-  }
-
-  function review(pkg) {
-    reviewing = pkg
-    reviewText = ""
-    // A read still going is for the app before: its end starts this one's.
-    if (pkg === "" || reviewProc.running) return
-    reviewProc.pkg = pkg
-    reviewProc.running = true
   }
 
   FileView {
@@ -124,21 +120,6 @@ Section {
     }
   }
 
-  // What reads a recipe; tests/qml/updates-review-test.qml sees it end.
-  property Process reviewProc: Process {
-    property string pkg: ""
-    command: ["nova-apps-install", "--review", pkg]
-    stdout: StdioCollector {
-      waitForEnd: true
-      onStreamFinished: if (reviewProc.pkg === root.reviewing) root.reviewText = String(text || "")
-    }
-    onExited: {
-      if (root.reviewing === "" || root.reviewing === pkg) return
-      pkg = root.reviewing
-      running = true
-    }
-  }
-
   Line {
     label: root.version ? "Nova " + Model.versionText(root.version) : "Nova"
     detail: root.summary.detail
@@ -166,26 +147,19 @@ Section {
   }
 
   // The run, joined under Nova's row: how far it is, a piece sweeping along
-  // the line while that is not known (an app building, the password asked
-  // for); what a failed run left undone; and its output under Details. The
-  // block's visible is bound to what its parts' are, not to theirs: a part
-  // reads as hidden while the block is (tools/lint-patterns, visible).
+  // the line while that is not known (the password asked for), and its
+  // output under Details. The block's visible is bound to what its parts'
+  // are, not to theirs: a part reads as hidden while the block is
+  // (tools/lint-patterns, visible).
   Block {
     joined: true
-    visible: root.running || root.leftOver !== "" || root.logShown
+    visible: root.running || root.logShown
 
     ProgressLine {
       id: line
       visible: root.running
       width: parent.width
       fraction: root.fraction
-    }
-
-    Caption {
-      id: leftOverWords
-      width: parent.width
-      text: root.leftOver
-      visible: root.leftOver !== ""
     }
 
     Output {
@@ -196,44 +170,16 @@ Section {
     }
   }
 
-  // Apps whose recipe changed more than its version: read, then built at
-  // the commit that was read, or left for later.
-  Repeater {
-    model: root.running ? [] : (root.status.held || [])
-    delegate: Block {
-      id: held
-      required property var modelData
-      readonly property bool open: root.reviewing === modelData
-      readonly property string commit: open ? Model.reviewCommit(root.reviewText) : ""
-      spacing: Style.space(8)
-      Line {
-        label: Model.appName(held.modelData)
-        detail: "Build recipe changed"
-        Row {
-          spacing: Style.space(8)
-          Button {
-            visible: held.commit !== ""
-            text: "Build"
-            bordered: true
-            onClicked: root.start(Model.approveArgs(held.modelData, held.commit))
-          }
-          Button {
-            text: held.open ? "Not Now" : "Review…"
-            bordered: true
-            onClicked: root.review(held.open ? "" : held.modelData)
-          }
-        }
-      }
-      Caption {
-        visible: held.open && held.commit === ""
-        width: parent.width
-        text: reviewProc.running ? "Reading the recipe…" : "Could not read the recipe."
-      }
-      Output {
-        visible: held.commit !== ""
-        text: Model.reviewBody(root.reviewText)
-        follow: false
-      }
+  // The apps' updates are the App Center's: said here only when there are
+  // some, with the way there.
+  Line {
+    visible: Model.appsWaiting(root.check)
+    label: "Apps"
+    detail: "App updates are in the App Center."
+    Button {
+      text: "Open App Center"
+      bordered: true
+      onClicked: if (root.shell && typeof root.shell.summon === "function") root.shell.summon("nova.store", JSON.stringify({ page: "updates" }))
     }
   }
 
