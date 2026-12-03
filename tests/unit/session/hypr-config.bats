@@ -390,7 +390,7 @@ session_start() { # display...
 # name it in data/, and Nova's uwsm env file's unset.
 @test "GTK_USE_PORTAL is set nowhere in data/: apps alone get it, from nova-launch" {
   # All of data/: the session's environment also comes from uwsm's env.d,
-  # some of it a model's (data/hardware/uwsm). Unset is what it may be.
+  # some of it a model's (a profile's uwsm-env). Unset is what it may be.
   run grep -rnE 'GTK_USE_PORTAL' "$REPO_ROOT/data"
   [ -z "$(grep -vE '^[^:]+:[0-9]+:[[:space:]]*(--|#|unset GTK_USE_PORTAL$)' <<<"$output")" ]
   # Nova's uwsm env file unsets it after the profile's variables, so none

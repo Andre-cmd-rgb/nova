@@ -16,9 +16,9 @@ setup() {
   export NOVA_DMI_PATH="$SCRATCH/dmi"
   mkdir -p "$NOVA_INSTALLER_SHARE/hardware" "$NOVA_PCI_DEVICES_PATH" "$NOVA_EFI_PATH/efivars" "$NOVA_DMI_PATH"
   cp "$REPO_ROOT/installer/packages" "$NOVA_INSTALLER_SHARE/packages"
-  # The hardware helpers and the list of models, the files tools/build-iso
-  # puts on the stick, and a profile.
-  cp -r "$REPO_ROOT/data/hardware/thinkpad-p1-gen4i" "$NOVA_INSTALLER_SHARE/hardware/"
+  # The hardware helpers and profiles, the files tools/build-iso puts on the
+  # stick.
+  cp -r "$REPO_ROOT/data/hardware/profiles" "$NOVA_INSTALLER_SHARE/hardware/"
   local from to
   while read -r from to; do
     cp "$REPO_ROOT/$from" "$NOVA_INSTALLER_SHARE/hardware/$to"
@@ -235,9 +235,9 @@ END
 }
 
 @test "the model's profile: its packages from the stick's nova-hw-packages, with the kernel's NVIDIA modules" {
-  mkdir -p "$NOVA_INSTALLER_SHARE/hardware/some-laptop"
-  printf 'Some Laptop\tsome-laptop\n' >"$NOVA_INSTALLER_SHARE/hardware/models"
-  printf '# a profile\nnvidia-open-nova  # the modules\nfprintd\n' >"$NOVA_INSTALLER_SHARE/hardware/some-laptop/packages"
+  mkdir -p "$NOVA_INSTALLER_SHARE/hardware/profiles/some-laptop"
+  printf 'product_version=Some Laptop\n' >"$NOVA_INSTALLER_SHARE/hardware/profiles/some-laptop/match"
+  printf '# a profile\nnvidia-open-nova  # the modules\nfprintd\n' >"$NOVA_INSTALLER_SHARE/hardware/profiles/some-laptop/packages"
   echo "Some Laptop" >"$NOVA_DMI_PATH/product_version"
   printf 'vendor_id\t: GenuineIntel\n' >"$NOVA_CPUINFO"
   [ "$(hardware_profile)" = some-laptop ]
@@ -348,7 +348,7 @@ EOF
 @test "a portable install: Arch's kernel, every computer's microcode and drivers, no model's profile" {
   printf 'vendor_id\t: GenuineIntel\n%s\n' "$V3_FLAGS" >"$NOVA_CPUINFO"
   pci 0000:01:00.0 0x030000 0x10de 0x2520
-  printf 'ThinkPad P1 Gen 4i\tthinkpad-p1-gen4i\n' >"$NOVA_INSTALLER_SHARE/hardware/models"
+  echo "ThinkPad P1 Gen 4i" >"$NOVA_DMI_PATH/product_version"
   portable_mode
   [ "$(main_kernel)" = linux ]
   run hardware_packages linux

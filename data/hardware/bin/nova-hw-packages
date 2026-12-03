@@ -22,12 +22,14 @@
 #                installed as a dependency where no NVIDIA kernel module is
 #                installed to run it: what nova update takes out, and what
 #                nova doctor warns of
-#   --profile    only what the model's profile adds (its packages list, for
-#                the profile nova-hw-detect names), as nova update keeps it
+#   --profile    only what the model's profile adds (the packages lists of
+#                the folders nova-hw-detect --folders names, the maker's down
+#                to the model's and the owner's), as nova update keeps it
 #                installed and nova doctor looks for it: none on a computer
-#                Nova has no profile for, nor on a portable Nova
-#   --every      every package the first mode prints on any computer, every
-#                profile's too, for the installer stick's offline packages
+#                no profile fits, nor on a portable Nova
+#   --every      every package the first mode prints on any computer, and
+#                every packages list in Nova's profiles, for the installer
+#                stick's offline packages
 #   --kernel K   the kernel NVIDIA's modules are built for: by default the
 #                installed one, linux-nova where it is installed and Arch's
 #                linux otherwise (the installer names the one it installs);
@@ -38,8 +40,9 @@
 #                and no model's profile: what is right for one model can be
 #                wrong for the next
 #
-# A profile's list (data/hardware/<profile>/packages) is a package a line, a
-# # starting a comment. nvidia-open-nova in it is NVIDIA's modules for
+# A profile folder's list (data/hardware/profiles/.../packages) is a package a
+# line, a # starting a comment; a profile has every list from the top of its
+# tree down, each name once. nvidia-open-nova in one is NVIDIA's modules for
 # linux-nova, and the kernel's own for another (nvidia-open for Arch's). It
 # is read here alone: the installer, nova update and nova doctor read it
 # apart once, and only nova update knew to give a portable Nova none of it
@@ -65,8 +68,9 @@
 # the installer's, which installs the modules with the rest.
 #
 # NOVA_CPUINFO, NOVA_PCI_DEVICES_PATH and NOVA_HARDWARE (the profiles, which
-# nova-hw-detect reads too) are for tests and the installer's; a bus of
-# theirs has no card off it unless NOVA_POWER_NVIDIA_CACHE says so.
+# nova-hw-detect reads too, with NOVA_HARDWARE_LOCAL) are for tests and the
+# installer's; a bus of theirs has no card off it unless
+# NOVA_POWER_NVIDIA_CACHE says so.
 
 set -euo pipefail
 
@@ -168,13 +172,14 @@ profile_list() { # file
   done < "$1"
 }
 
-# What this computer's model profile adds, NVIDIA's modules the kernel's. A
-# computer nova-hw-detect knows no profile for (1), or cannot tell (2: no
-# DMI tables, as in a chroot), has none, and a portable Nova takes none.
+# What this computer's model profile adds, NVIDIA's modules the kernel's: the
+# lists of its folders, from the top down. A computer nova-hw-detect fits no
+# profile to (1), or cannot tell (2: no DMI tables, as in a chroot), has none,
+# and a portable Nova takes none.
 profile() {
-  local name status=0
+  local folders folder name status=0
   ((!portable)) || return 0
-  name=$(NOVA_HARDWARE=$hardware "${0%/*}/nova-hw-detect") || status=$?
+  folders=$(NOVA_HARDWARE=$hardware "${0%/*}/nova-hw-detect" --folders) || status=$?
   case $status in
     0) ;;
     1 | 2) return 0 ;;
@@ -183,11 +188,12 @@ profile() {
       return 1
       ;;
   esac
-  local list=$hardware/$name/packages
-  [[ -r $list ]] || return 0
-  while IFS= read -r name; do
-    if [[ $name == nvidia-open-nova ]]; then kernel_modules; else echo "$name"; fi
-  done < <(profile_list "$list")
+  while IFS= read -r folder; do
+    [[ -n $folder && -r $folder/packages ]] || continue
+    while IFS= read -r name; do
+      if [[ $name == nvidia-open-nova ]]; then kernel_modules; else echo "$name"; fi
+    done < <(profile_list "$folder/packages")
+  done <<<"$folders"
 }
 
 # What drives each display controller, by kind: intel, amd, nvidia (NVIDIA's
@@ -327,9 +333,9 @@ every() {
   kernel=linux-nova nvidia_modules
   kernel=linux nvidia_modules
   printf '%s\n' nvidia-utils nvidia-prime libva-nvidia-driver "${CAMERA_IPU[@]}"
-  for list in "$hardware"/*/packages; do
-    if [[ -r $list ]]; then profile_list "$list"; fi
-  done
+  while IFS= read -r -d '' list; do
+    profile_list "$list"
+  done < <(find "$hardware/profiles" -name etc -prune -o -type f -name packages -print0 2>/dev/null | LC_ALL=C sort -z)
 }
 
 if [[ $mode == every ]]; then

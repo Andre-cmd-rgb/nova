@@ -117,7 +117,7 @@ cat >"$work/home/.config/labwc/rc.xml" <<'EOF'
 EOF
 
 # The panel's scale (the P1's unless --scale says another), and direct
-# scanout on as the P1's module sets it (data/hypr/hardware/thinkpad-p1-gen4i.lua).
+# scanout on as the P1's hardware profile sets it (its hyprland.lua).
 cat >"$work/home/.config/hypr/hyprland.lua" <<EOF
 hl.monitor({ output = "WAYLAND-1", mode = "preferred", position = "0x0", scale = $scale })
 hl.config({

@@ -5,11 +5,15 @@
 # nova:hidden=true
 
 # Run by a pacman hook whenever the nova package is installed or upgraded, and
-# with --remove when it is removed. A profile's etc/ tree is copied into /etc,
-# and anything an earlier release installed that this one no longer ships is
-# deleted, so the list in /var/lib/nova/hardware-files is always exactly what
-# is there. These are modprobe, NetworkManager, boot-entry and nova-power
-# drop-ins, which have no way to apply only on one model from /usr.
+# with --remove when it is removed; by hand (sudo nova hw apply) after a change
+# to a profile of the owner's in /etc/nova/hardware. The etc/ tree of every
+# folder of the computer's profile (nova-hw-detect --folders: the maker's, the
+# series', the model's, then the owner's) is copied into /etc, a later folder's
+# file in place of an earlier one's of the same name, and anything an earlier
+# run installed that is no longer there is deleted, so the list in
+# /var/lib/nova/hardware-files is always exactly what is there. These are
+# modprobe, NetworkManager, boot-entry and nova-power drop-ins, which have no
+# way to apply only on one model from /usr.
 #
 # A portable Nova (/etc/nova/portable, from nova-install --portable) takes no
 # model's files: it starts a different computer each time from the same /etc,
@@ -21,7 +25,8 @@ set -euo pipefail
 # test seams (tests/unit/tools/installed-tree.bats).
 if ((EUID == 0)); then for seam in $(compgen -e -X '!NOVA_*'); do unset "$seam"; done; fi
 
-# NOVA_HARDWARE and NOVA_ROOT exist for the tests.
+# NOVA_HARDWARE, NOVA_HARDWARE_LOCAL (read by nova-hw-detect) and NOVA_ROOT
+# exist for the tests.
 hardware=${NOVA_HARDWARE:-/usr/share/nova/hardware}
 root=${NOVA_ROOT:-}
 # pacman hooks run without the session PATH, so the sibling is found by path.
@@ -34,21 +39,28 @@ if (($# > 1)) || [[ $# == 1 && $1 != --remove ]]; then
   exit 2
 fi
 
+# Each file's path under /etc, and the file it comes from: the last folder's
+# that has one of that name.
 wanted=()
+declare -A from=()
 if (($# == 0)) && [[ ! -e $portable ]]; then
   status=0
-  profile=$("$detect") || status=$?
+  folders=$(NOVA_HARDWARE=$hardware "$detect" --folders) || status=$?
   # An upgrade from a chroot without /sys cannot tell which computer this is,
-  # which is no reason to take its files away.
-  if ((status == 2)); then
+  # which is no reason to take its files away; nor can a detector that failed.
+  if ((status >= 2)); then
     echo "nova-hw-apply: cannot read this computer's model; its hardware files are left as they are" >&2
     exit 0
   fi
-  if ((status == 0)) && [[ -d $hardware/$profile/etc ]]; then
-    src=$hardware/$profile/etc
-    while IFS= read -r -d '' file; do
-      wanted+=("${file#"$src"/}")
-    done < <(find "$src" -type f -print0 | sort -z)
+  if ((status == 0)); then
+    while IFS= read -r folder; do
+      [[ -n $folder && -d $folder/etc ]] || continue
+      while IFS= read -r -d '' file; do
+        rel=${file#"$folder/etc/"}
+        [[ -v from[$rel] ]] || wanted+=("$rel")
+        from[$rel]=$file
+      done < <(find "$folder/etc" -type f -print0 | sort -z)
+    done <<<"$folders"
   fi
 fi
 
@@ -76,7 +88,7 @@ if [[ -f $manifest ]]; then
 fi
 
 for rel in "${wanted[@]}"; do
-  install -Dm644 "$src/$rel" "$root/etc/$rel"
+  install -Dm644 "${from[$rel]}" "$root/etc/$rel"
 done
 
 mkdir -p "${manifest%/*}"

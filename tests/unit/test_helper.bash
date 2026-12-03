@@ -26,6 +26,10 @@ unset XDG_STATE_HOME XDG_CONFIG_HOME XDG_DATA_HOME XDG_CACHE_HOME
 export DBUS_SESSION_BUS_ADDRESS=unix:path=/nonexistent/nova-test-session-bus
 unset WAYLAND_DISPLAY DISPLAY HYPRLAND_INSTANCE_SIGNATURE
 
+# Nor the hardware profiles its owner made (/etc/nova/hardware): nova-hw-detect
+# reads none unless a test gives it some.
+export NOVA_HARDWARE_LOCAL=/nonexistent/nova-test-hardware
+
 # The tree as `make install` lays it out, under <root>, for the tests that
 # read it whole (from setup_file): the Rust programs as stand-ins, a line of
 # sh each; the cursor, which needs xcursorgen, and the ad blocker, which

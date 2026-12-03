@@ -75,7 +75,7 @@ export NOVA_TEST_AFTER=1'
 
 @test "the P1 hardware file parses under the greeter's strict bash" {
   mkdir -p "$NOVA_UWSM_ENV_DIR"
-  cp "$REPO_ROOT/data/hardware/uwsm/20-nova-thinkpad-p1-gen4i" "$NOVA_UWSM_ENV_DIR/"
+  cp "$REPO_ROOT/data/hardware/profiles/lenovo/thinkpad/thinkpad-p1-gen4i/uwsm-env" "$NOVA_UWSM_ENV_DIR/20-nova-thinkpad-p1-gen4i"
   run bash -c 'set -euo pipefail; source "$1"; hardware_env; echo finished' _ \
     "$REPO_ROOT/data/session/bin/nova-greeter-session"
   [ "$status" -eq 0 ]

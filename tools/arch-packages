@@ -49,10 +49,9 @@ trap 'rm -rf -- "$work"' EXIT
 share=$work/share
 install -Dm644 "$root/installer/packages" "$share/packages"
 install -Dm755 "$root/data/hardware/bin/nova-hw-packages" "$share/hardware/nova-hw-packages"
-for packages in "$root"/data/hardware/*/packages; do
-  profile=${packages%/packages}
-  install -Dm644 "$packages" "$share/hardware/${profile##*/}/packages"
-done
+while IFS= read -r -d '' packages; do
+  install -Dm644 "$root/data/hardware/profiles/$packages" "$share/hardware/profiles/$packages"
+done < <(cd "$root/data/hardware/profiles" && find . -name etc -prune -o -type f -name packages -printf '%P\0')
 {
   NOVA_INSTALLER_SHARE=$share "$root/installer/nova-install" --list-packages
   for pkgbuild in "$root"/packaging/*/PKGBUILD; do

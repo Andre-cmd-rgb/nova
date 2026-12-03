@@ -352,8 +352,8 @@ doctor() { "$REPO_ROOT/src/cli/bin/nova-doctor" "$@"; }
 
 @test "hardware: a package the profile adds and nothing has installed is a warning" {
   export NOVA_HARDWARE="$SCRATCH/hardware"
-  write_file "$NOVA_HARDWARE/thinkpad-p1-gen4i/packages" $'# the profile\nfprintd\ncalf  # the tuning\nlsp-plugins-lv2\n'
-  stub nova-hw-detect 'echo thinkpad-p1-gen4i'
+  write_file "$NOVA_HARDWARE/profiles/lenovo/thinkpad/thinkpad-p1-gen4i/packages" $'# the profile\nfprintd\ncalf  # the tuning\nlsp-plugins-lv2\n'
+  stub nova-hw-detect 'if [[ ${1:-} == --folders ]]; then echo "$NOVA_HARDWARE/profiles/lenovo/thinkpad/thinkpad-p1-gen4i"; else echo thinkpad-p1-gen4i; fi'
   # The real nova-hw-packages reads the list, as for nova update, beside the
   # stubbed nova-hw-detect.
   cp "$REPO_ROOT/data/hardware/bin/nova-hw-packages" "$SCRATCH/bin/"

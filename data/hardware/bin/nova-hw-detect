@@ -1,22 +1,76 @@
 #!/bin/bash
 
 # nova:summary=Print this computer's Nova hardware profile, if it has one
+# nova:args=[--folders]
 # nova:hidden=true
 
-# Matches the computer's DMI fields (/sys/class/dmi/id) against the models list
-# in /usr/share/nova/hardware, whose header says how a line reads;
-# data/hypr/hardware.lua reads it the same way. Exits 1, printing nothing, on
-# a computer Nova has no profile for; that is not an error, just a machine
-# without extras. Exits 2 when no field can be read at all (a chroot without
-# /sys), which is not knowing.
+# Hardware profiles are folders, laid out by maker, series and model, in two
+# trees read the same way: Nova's (/usr/share/nova/hardware/profiles, from
+# data/hardware/profiles) and the computer owner's own (/etc/nova/hardware),
+# which Nova reads and never writes. docs/hardware/README.md says how to make
+# one.
+#
+#   lenovo/thinkpad/thinkpad-p1-gen4i/match
+#
+# A folder with a `match` file is a profile, for the computers whose DMI
+# fields (/sys/class/dmi/id) fit it. A folder without one only groups the
+# profiles below it. Whatever a folder holds applies to every profile below
+# it, so what a maker's or a series' models share is written once.
+#
+# The search goes down from the top. At each level it takes the first folder
+# whose match file fits, or that has none and a profile below it that does,
+# looking at the owner's folders first, then Nova's, each in order of name.
+# The deepest folder whose match file fits is the computer's profile. A
+# folder of the owner's at the same place as one of Nova's adds to it, and
+# its match file, if it has one, is used instead of Nova's.
+#
+#   nova-hw-detect            the profile's name, its folder's: thinkpad-p1-gen4i
+#   nova-hw-detect --folders  every folder that applies, from the top down to
+#                             the profile, Nova's and then the owner's, so the
+#                             owner's always come last
+#
+# Exits 1, printing nothing, on a computer no profile fits: that is not an
+# error, just a computer without extras. Exits 2 when no DMI field can be read
+# (a chroot without /sys), which is not knowing.
+#
+# A match file has one condition a line, field=pattern, and every one has to
+# hold; a line starting with # is a comment. The fields are the ones any user
+# can read: sys_vendor, product_name, product_version, product_family,
+# product_sku, board_vendor and board_name. In a pattern `*` matches
+# anything, `|` separates alternatives, and every other character matches
+# only itself. A field the computer does not have, or one not in that list,
+# matches nothing, and so does a match file with no condition.
+#
+#   # The ThinkPad X13 Gen 4 with AMD, machine types 21J3 and 21J4.
+#   sys_vendor=LENOVO
+#   product_name=21J3*|21J4*
+#
+# NOVA_HARDWARE (Nova's tree is its profiles/), NOVA_HARDWARE_LOCAL (the
+# owner's; empty for none) and NOVA_DMI_PATH are for the tests and the
+# installer. data/hypr/hardware.lua runs this for Hyprland, so the computer
+# is recognised the same way everywhere.
 
 set -euo pipefail
+# Folders in order of name byte by byte, whatever the language.
+export LC_ALL=C
 
 hardware=${NOVA_HARDWARE:-/usr/share/nova/hardware}
+nova=$hardware/profiles
+mine=${NOVA_HARDWARE_LOCAL-/etc/nova/hardware}
 dmi=${NOVA_DMI_PATH:-/sys/class/dmi/id}
 
-# The fields a line may name: those any user can read.
-fields=(sys_vendor product_name product_version product_family board_vendor board_name)
+folders=0
+case ${1:-} in
+  '') ;;
+  --folders) folders=1 ;;
+  *)
+    echo "usage: nova-hw-detect [--folders]" >&2
+    exit 3
+    ;;
+esac
+
+# The fields a match file may name: those any user can read.
+fields=(sys_vendor product_name product_version product_family product_sku board_vendor board_name)
 
 declare -A value=()
 for field in "${fields[@]}"; do
@@ -25,40 +79,106 @@ for field in "${fields[@]}"; do
 done
 ((${#value[@]})) || exit 2
 
-# A pattern from the list: `*` matches anything, and every other character
-# only itself.
+# A pattern: `*` matches anything, `|` separates alternatives, and every
+# other character matches only itself.
 matches() { # value pattern
-  local glob='' i
-  for ((i = 0; i < ${#2}; i++)); do
-    if [[ ${2:i:1} == '*' ]]; then glob+='*'; else glob+="\\${2:i:1}"; fi
+  local alternative glob i
+  local -a alternatives=()
+  IFS='|' read -r -a alternatives <<<"$2"
+  for alternative in "${alternatives[@]}"; do
+    glob=''
+    for ((i = 0; i < ${#alternative}; i++)); do
+      if [[ ${alternative:i:1} == '*' ]]; then glob+='*'; else glob+="\\${alternative:i:1}"; fi
+    done
+    # shellcheck disable=SC2053 # a glob on purpose, made above
+    if [[ $1 == $glob ]]; then return 0; fi
   done
-  # shellcheck disable=SC2053 # a glob on purpose, made above
-  [[ $1 == $glob ]]
+  return 1
 }
 
-# One condition: field=pattern, or a bare pattern, which is product_version's.
-# A field the computer does not have matches nothing.
-holds() { # condition
-  local field=product_version pattern=$1
-  if [[ $1 =~ ^([a-z_]+)=(.*)$ && " ${fields[*]} " == *" ${BASH_REMATCH[1]} "* ]]; then
-    field=${BASH_REMATCH[1]} pattern=${BASH_REMATCH[2]}
-  fi
-  [[ -v value[$field] ]] && matches "${value[$field]}" "$pattern"
+# Whether every condition of a match file holds. One with none holds for no
+# computer.
+fits() { # match file
+  local line field conditions=0
+  while IFS= read -r line || [[ -n $line ]]; do
+    line=${line#"${line%%[![:space:]]*}"}
+    line=${line%"${line##*[![:space:]]}"}
+    [[ -n $line && $line != \#* ]] || continue
+    conditions=$((conditions + 1))
+    [[ $line =~ ^([a-z_]+)=(.*)$ ]] || return 1
+    field=${BASH_REMATCH[1]}
+    [[ " ${fields[*]} " == *" $field "* && -v value[$field] ]] || return 1
+    matches "${value[$field]}" "${BASH_REMATCH[2]}" || return 1
+  done <"$1"
+  ((conditions > 0))
 }
 
-# One model per line: its conditions and the profile, separated by tabs. Every
-# condition has to hold; the first line whose do wins.
-while IFS=$'\t' read -r -a columns; do
-  ((${#columns[@]} >= 2)) && [[ ${columns[0]} != \#* ]] || continue
-  profile=${columns[-1]%%[[:space:]]*}
-  [[ -n $profile ]] || continue
-  every=1
-  for condition in "${columns[@]:0:${#columns[@]}-1}"; do
-    holds "$condition" || { every=0; break; }
+# The folders below <rel> in either tree, the owner's first, then Nova's,
+# each in order of name, a name once: in `below`. A profile's etc/ holds its
+# files for /etc, not profiles; a name that could not be a profile's is
+# passed over.
+below=()
+children() { # rel
+  local root dir name
+  below=()
+  for root in "$mine" "$nova"; do
+    [[ -n $root ]] || continue
+    for dir in "$root${1:+/$1}"/*/; do
+      [[ -d $dir ]] || continue
+      name=${dir%/}
+      name=${name##*/}
+      [[ $name =~ ^[a-z0-9][a-z0-9._-]*$ && $name != etc ]] || continue
+      [[ " ${below[*]} " == *" $name "* ]] || below+=("$name")
+    done
   done
-  if ((every)); then
-    echo "$profile"
-    exit 0
-  fi
-done <"$hardware/models"
-exit 1
+}
+
+# The deepest profile below <rel> along the first branch that has one, in
+# `found`; 1 where none fits.
+found=''
+search() { # rel
+  local name rel match
+  local -a names
+  children "$1"
+  names=("${below[@]}")
+  for name in "${names[@]}"; do
+    rel=${1:+$1/}$name
+    match=''
+    if [[ -n $mine && -f $mine/$rel/match ]]; then
+      match=$mine/$rel/match
+    elif [[ -f $nova/$rel/match ]]; then
+      match=$nova/$rel/match
+    fi
+    if [[ -n $match ]]; then
+      fits "$match" || continue
+      found=$rel
+      search "$rel" || true
+      return 0
+    fi
+    if search "$rel"; then return 0; fi
+  done
+  return 1
+}
+
+search '' || exit 1
+
+if ((!folders)); then
+  echo "${found##*/}"
+  exit 0
+fi
+
+# Each folder from the top down to the profile's, in Nova's tree and then in
+# the owner's, where it is there.
+steps=()
+rel=''
+IFS=/ read -r -a parts <<<"$found"
+for part in "${parts[@]}"; do
+  rel=${rel:+$rel/}$part
+  steps+=("$rel")
+done
+for root in "$nova" "$mine"; do
+  [[ -n $root ]] || continue
+  for rel in "${steps[@]}"; do
+    if [[ -d $root/$rel ]]; then printf '%s\n' "$root/$rel"; fi
+  done
+done

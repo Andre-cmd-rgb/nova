@@ -90,7 +90,9 @@ The engineering notes for it, with what was measured and why, are in [the P1's n
 
 ## Hardware profiles
 
-A profile is Nova's data for one model, matched by what the firmware reports. It can hold packages the installer adds and updates keep, settings copied into `/etc` (and removed again when a release drops them), and session settings. A portable Nova takes no profile.
+A profile is Nova's data for one model, matched by what the firmware reports. Profiles are folders by maker, series and model, so what a maker's or a series' models share is written once. A profile can hold packages the installer adds and updates keep, settings copied into `/etc` (and removed again when a release drops them), Hyprland settings, and the session's environment. A portable Nova takes no profile.
+
+A computer Nova has no profile for, such as a desktop built from parts, can have one of its owner's in `/etc/nova/hardware/`, which Nova reads the same way and never changes. [How profiles work, and how to make one](hardware/README.md).
 
 A fault of one computer is never fixed in a profile, and a model's setting is never a patch.
 

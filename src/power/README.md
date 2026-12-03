@@ -341,7 +341,7 @@ The table names a suspect; `ltr_ignore` and the package C-state counters say whe
 
 ### Browsing and video
 
-Two of the levers are not the governor's at all, because they belong to the compositor. The first is in Nova's `default/hypr/hardware/thinkpad-p1-gen4i.lua`.
+Two of the levers are not the governor's at all, because they belong to the compositor. The first is in the P1's hardware profile, its `hyprland.lua` (`data/hardware/profiles/lenovo/thinkpad/thinkpad-p1-gen4i/`).
 
 #### Direct scanout
 

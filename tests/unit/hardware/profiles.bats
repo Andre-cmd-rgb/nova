@@ -1,0 +1,338 @@
+#!/usr/bin/env bats
+
+# The hardware profiles tree (data/hardware/profiles; docs/hardware/README.md):
+# how nova-hw-detect walks it and the owner's own (/etc/nova/hardware), what
+# each folder of a profile adds (etc/, packages, hyprland.lua), and Nova's own
+# profiles as they ship.
+
+bats_require_minimum_version 1.5.0
+load ../test_helper
+
+detect="$REPO_ROOT/data/hardware/bin/nova-hw-detect"
+apply="$REPO_ROOT/data/hardware/bin/nova-hw-apply"
+packages="$REPO_ROOT/data/hardware/bin/nova-hw-packages"
+
+setup() {
+  setup_scratch
+  export NOVA_HARDWARE="$SCRATCH/hardware" NOVA_HARDWARE_LOCAL="$SCRATCH/mine"
+  export NOVA_DMI_PATH="$SCRATCH/dmi" NOVA_ROOT="$SCRATCH/root"
+  mkdir -p "$NOVA_HARDWARE/profiles" "$NOVA_DMI_PATH" "$NOVA_ROOT"
+}
+
+teardown() { teardown_scratch; }
+
+lines() { printf '%s\n' "$@"; }
+
+# A folder of Nova's tree, or with --mine of the owner's, and its match file,
+# a condition a line; none for a folder that only groups.
+folder() { # [--mine] path [condition...]
+  local root=$NOVA_HARDWARE/profiles
+  if [[ $1 == --mine ]]; then
+    root=$NOVA_HARDWARE_LOCAL
+    shift
+  fi
+  mkdir -p "$root/$1"
+  (($# > 1)) || return 0
+  printf '%s\n' "${@:2}" >"$root/$1/match"
+}
+
+# This computer's DMI fields, each field=value, with the trailing space the
+# kernel's files can have.
+computer() { # field=value...
+  local pair
+  rm -rf "$NOVA_DMI_PATH"
+  mkdir -p "$NOVA_DMI_PATH"
+  for pair in "$@"; do printf '%s \n' "${pair#*=}" >"$NOVA_DMI_PATH/${pair%%=*}"; done
+}
+
+# The profile nova-hw-detect names, or - for none.
+picks() { # profile|-
+  run "$detect"
+  if [[ $1 == - ]]; then
+    [ "$status" -eq 1 ]
+    [ -z "$output" ]
+  else
+    [ "$status" -eq 0 ]
+    [ "$output" = "$1" ]
+  fi
+}
+
+# The folders --folders names, relative to their tree, the owner's as mine:.
+folders() {
+  "$detect" --folders | sed -e "s|^$NOVA_HARDWARE/profiles/||" -e "s|^$NOVA_HARDWARE_LOCAL/|mine:|"
+}
+
+@test "a profile is the deepest folder whose match file fits, and a folder without one only groups" {
+  folder lenovo
+  folder lenovo/thinkpad
+  folder lenovo/thinkpad/thinkpad-p1-gen4i 'product_version=ThinkPad P1 Gen 4i'
+  folder lenovo/thinkpad/thinkpad-x13-gen4-amd '# AMD, not the Intel one' 'sys_vendor=LENOVO' '  product_name=21J3*|21J4*  '
+  folder dell
+  folder dell/xps-13 'sys_vendor=Dell Inc.' 'product_name=XPS 13 93*'
+
+  computer sys_vendor=LENOVO product_name=20Y4S34G33 "product_version=ThinkPad P1 Gen 4i"
+  picks thinkpad-p1-gen4i
+  [ "$(folders)" = "$(lines lenovo lenovo/thinkpad lenovo/thinkpad/thinkpad-p1-gen4i)" ]
+  computer sys_vendor=LENOVO product_name=21J4000AUS "product_version=ThinkPad X13 Gen 4"
+  picks thinkpad-x13-gen4-amd
+  # The Intel X13 Gen 4 has the same name, and machine types of its own.
+  computer sys_vendor=LENOVO product_name=21EXCTO1WW "product_version=ThinkPad X13 Gen 4"
+  picks -
+  computer "sys_vendor=Dell Inc." "product_name=XPS 13 9340" product_version=A06
+  picks xps-13
+  [ "$(folders)" = "$(lines dell dell/xps-13)" ]
+  # A model with no profile has none, whatever folders group its maker's.
+  computer sys_vendor=LENOVO "product_version=ThinkPad X1 Carbon Gen 11"
+  picks -
+  run "$detect" --folders
+  [ "$status" -eq 1 ]
+  [ -z "$output" ]
+}
+
+@test "a folder with a match file of its own is a profile for every computer it fits, and one below it that fits wins" {
+  folder lenovo sys_vendor=LENOVO
+  folder lenovo/thinkpad 'product_version=ThinkPad *'
+  folder lenovo/thinkpad/thinkpad-p1-gen4i 'product_version=ThinkPad P1 Gen 4i'
+  computer sys_vendor=LENOVO "product_version=ThinkPad X1 Carbon Gen 11"
+  picks thinkpad
+  [ "$(folders)" = "$(lines lenovo lenovo/thinkpad)" ]
+  computer sys_vendor=LENOVO "product_version=Legion 5 15ACH6H"
+  picks lenovo
+  computer sys_vendor=LENOVO "product_version=ThinkPad P1 Gen 4i"
+  picks thinkpad-p1-gen4i
+  # Below a folder whose match file does not fit, nothing is looked at.
+  computer "sys_vendor=Dell Inc." "product_version=ThinkPad P1 Gen 4i"
+  picks -
+}
+
+@test "a match file: every line holds, only * and | are special, and a field it does not know or the computer lacks matches nothing" {
+  folder any-board 'board_name=*'
+  folder nothing '# a comment, and no condition'
+  folder odd 'product_name=Odd [model]?'
+  folder serial 'product_serial=1234'
+  folder two 'sys_vendor=Two' 'product_name=One|Two|Three'
+  computer "product_name=Odd [model]?"
+  picks odd
+  computer "product_name=Odd m?"
+  picks -
+  computer product_serial=1234 product_name=Something
+  picks -
+  computer product_name=Something board_name=B650
+  picks any-board
+  computer sys_vendor=Two product_name=Two
+  picks two
+  computer sys_vendor=Two product_name=Four
+  picks -
+  computer sys_vendor=Other product_name=Two
+  picks -
+}
+
+@test "a match file names the field the maker keeps the model in" {
+  folder lenovo-p1 'product_version=ThinkPad P1 Gen 4i'
+  folder framework-13-amd 'sys_vendor=Framework' 'product_name=Laptop 13 (AMD Ryzen 7040Series)'
+  folder strix-b650e 'board_vendor=ASUSTeK COMPUTER INC.' 'board_name=ROG STRIX B650E-F GAMING WIFI'
+  computer sys_vendor=Framework "product_name=Laptop 13 (AMD Ryzen 7040Series)" product_version=A6
+  picks framework-13-amd
+  computer sys_vendor=Other "product_name=Laptop 13 (AMD Ryzen 7040Series)"
+  picks -
+  computer "board_vendor=ASUSTeK COMPUTER INC." "board_name=ROG STRIX B650E-F GAMING WIFI" "product_name=System Product Name"
+  picks strix-b650e
+  computer sys_vendor=LENOVO product_name=20Y3S0CU00 "product_version=ThinkPad P1 Gen 4i"
+  picks lenovo-p1
+  computer sys_vendor=LENOVO "product_name=ThinkPad P1 Gen 4i"
+  picks -
+}
+
+@test "a computer with a name but no product_version is still known, and one with no field at all is not knowing" {
+  folder framework-13 'product_name=Laptop 13*'
+  computer "product_name=Laptop 13 (Intel Core Ultra 1)"
+  picks framework-13
+  computer
+  run "$detect"
+  [ "$status" -eq 2 ]
+  run "$detect" --folders
+  [ "$status" -eq 2 ]
+}
+
+@test "the owner's profiles: theirs are looked at first, one at a place of Nova's adds to it, and its match file is used instead" {
+  folder lenovo
+  folder lenovo/thinkpad
+  folder lenovo/thinkpad/thinkpad-x13-gen4-amd 'product_name=21J3*'
+  folder dell
+  folder dell/xps-13 'product_name=XPS 13*'
+  # A computer Nova has no profile for, at the top of the owner's tree.
+  folder --mine my-desktop 'board_name=B650 AORUS ELITE AX'
+  computer "board_name=B650 AORUS ELITE AX" "sys_vendor=Gigabyte Technology Co., Ltd."
+  picks my-desktop
+  [ "$(folders)" = "mine:my-desktop" ]
+  # One under Nova's maker and series: their folders apply too.
+  folder --mine lenovo/thinkpad/thinkpad-x1-carbon-gen11 'product_version=ThinkPad X1 Carbon Gen 11'
+  computer sys_vendor=LENOVO "product_version=ThinkPad X1 Carbon Gen 11"
+  picks thinkpad-x1-carbon-gen11
+  [ "$(folders)" = "$(lines lenovo lenovo/thinkpad mine:lenovo mine:lenovo/thinkpad mine:lenovo/thinkpad/thinkpad-x1-carbon-gen11)" ]
+  # A folder of the owner's at the place of Nova's profile adds to it.
+  folder --mine lenovo/thinkpad/thinkpad-x13-gen4-amd
+  computer sys_vendor=LENOVO product_name=21J3CTO1WW
+  picks thinkpad-x13-gen4-amd
+  [ "$(folders)" = "$(lines lenovo lenovo/thinkpad lenovo/thinkpad/thinkpad-x13-gen4-amd mine:lenovo mine:lenovo/thinkpad mine:lenovo/thinkpad/thinkpad-x13-gen4-amd)" ]
+  # With a match file of its own, that one decides.
+  folder --mine lenovo/thinkpad/thinkpad-x13-gen4-amd 'product_name=21J3CTO1WW'
+  picks thinkpad-x13-gen4-amd
+  computer sys_vendor=LENOVO product_name=21J3000AUS
+  picks -
+  # The owner's folder comes first at its level: theirs is the XPS's profile.
+  folder --mine my-xps 'product_name=XPS 13 9340'
+  computer "product_name=XPS 13 9340"
+  picks my-xps
+  computer "product_name=XPS 13 9310"
+  picks xps-13
+  # None of the owner's: an empty path is none, as for the installer.
+  NOVA_HARDWARE_LOCAL='' picks xps-13
+  computer "board_name=B650 AORUS ELITE AX"
+  NOVA_HARDWARE_LOCAL='' picks -
+}
+
+@test "a profile's etc/ is every folder's, a later folder's file in place of an earlier one's, and the owner's last" {
+  folder lenovo
+  folder lenovo/thinkpad
+  folder lenovo/thinkpad/thinkpad-x13-gen4-amd 'product_name=21J3*'
+  folder --mine lenovo/thinkpad/thinkpad-x13-gen4-amd
+  write_file "$NOVA_HARDWARE/profiles/lenovo/etc/modprobe.d/nova-hw-a.conf" "the maker's"
+  write_file "$NOVA_HARDWARE/profiles/lenovo/thinkpad/etc/modprobe.d/nova-hw-a.conf" "the series'"
+  write_file "$NOVA_HARDWARE/profiles/lenovo/thinkpad/thinkpad-x13-gen4-amd/etc/modprobe.d/nova-hw-b.conf" "the model's"
+  write_file "$NOVA_HARDWARE_LOCAL/lenovo/thinkpad/thinkpad-x13-gen4-amd/etc/modprobe.d/nova-hw-b.conf" "the owner's"
+  write_file "$NOVA_HARDWARE_LOCAL/lenovo/thinkpad/thinkpad-x13-gen4-amd/etc/udev/rules.d/90-mine.rules" "the owner's own"
+  computer sys_vendor=LENOVO product_name=21J3CTO1WW
+  run "$apply"
+  [ "$status" -eq 0 ]
+  [ "$(cat "$NOVA_ROOT/etc/modprobe.d/nova-hw-a.conf")" = "the series'" ]
+  [ "$(cat "$NOVA_ROOT/etc/modprobe.d/nova-hw-b.conf")" = "the owner's" ]
+  [ "$(cat "$NOVA_ROOT/etc/udev/rules.d/90-mine.rules")" = "the owner's own" ]
+  [ "$(sort "$NOVA_ROOT/var/lib/nova/hardware-files")" = "$(lines modprobe.d/nova-hw-a.conf modprobe.d/nova-hw-b.conf udev/rules.d/90-mine.rules)" ]
+  # The owner takes theirs away: Nova's is back, and theirs alone goes.
+  rm -r "$NOVA_HARDWARE_LOCAL/lenovo/thinkpad/thinkpad-x13-gen4-amd/etc"
+  run "$apply"
+  [ "$status" -eq 0 ]
+  [ "$(cat "$NOVA_ROOT/etc/modprobe.d/nova-hw-b.conf")" = "the model's" ]
+  [ ! -e "$NOVA_ROOT/etc/udev/rules.d/90-mine.rules" ]
+  # Nova never writes the owner's tree.
+  [ -d "$NOVA_HARDWARE_LOCAL/lenovo/thinkpad/thinkpad-x13-gen4-amd" ]
+  [ -z "$(find "$NOVA_HARDWARE_LOCAL" -type f)" ]
+}
+
+@test "a profile's packages are every folder's list, from the top down and the owner's last, each once" {
+  folder lenovo
+  folder lenovo/thinkpad
+  folder lenovo/thinkpad/thinkpad-x13-gen4-amd 'product_name=21J3*'
+  folder --mine lenovo/thinkpad/thinkpad-x13-gen4-amd
+  write_file "$NOVA_HARDWARE/profiles/lenovo/packages" $'fprintd\n'
+  write_file "$NOVA_HARDWARE/profiles/lenovo/thinkpad/packages" $'# the series\ncalf\nfprintd\n'
+  write_file "$NOVA_HARDWARE/profiles/lenovo/thinkpad/thinkpad-x13-gen4-amd/packages" $'nvidia-open-nova\nlsp-plugins-lv2'
+  write_file "$NOVA_HARDWARE_LOCAL/lenovo/thinkpad/thinkpad-x13-gen4-amd/packages" $'htop\n'
+  computer sys_vendor=LENOVO product_name=21J3CTO1WW
+  run "$packages" --profile --kernel linux-nova
+  [ "$status" -eq 0 ]
+  [ "$output" = "$(lines fprintd calf nvidia-open-nova lsp-plugins-lv2 htop)" ]
+  # The installer stick's offline packages have Nova's lists, not the owner's.
+  run "$packages" --every
+  [[ $output == *calf* && $output == *lsp-plugins-lv2* && $output != *htop* ]]
+}
+
+@test "Hyprland's loader runs the hyprland.lua of the same folders, from the top down and the owner's last" {
+  folder lenovo
+  folder lenovo/thinkpad
+  folder lenovo/thinkpad/thinkpad-p1-gen4i 'product_version=ThinkPad P1 Gen 4i'
+  folder lenovo/thinkpad/thinkpad-x13-gen4-amd 'product_name=21J3*'
+  folder --mine lenovo/thinkpad/thinkpad-x13-gen4-amd
+  folder --mine my-desktop 'board_name=B650*'
+  mkdir -p "$SCRATCH/nova/default"
+  ln -s "$NOVA_HARDWARE" "$SCRATCH/nova/hardware"
+  local dir
+  while IFS= read -r dir; do
+    printf 'print("%s")\n' "${dir#"$NOVA_HARDWARE/profiles/"}" >"$dir/hyprland.lua"
+  done < <(find "$NOVA_HARDWARE/profiles" -mindepth 1 -type d)
+  while IFS= read -r dir; do
+    printf 'print("mine:%s")\n' "${dir#"$NOVA_HARDWARE_LOCAL/"}" >"$dir/hyprland.lua"
+  done < <(find "$NOVA_HARDWARE_LOCAL" -mindepth 1 -type d)
+  hypr() {
+    NOVA_PATH=$SCRATCH/nova NOVA_BIN=$REPO_ROOT/data/hardware/bin HYPR=$REPO_ROOT/data/hypr HOME=$SCRATCH lua -e '
+      dofile(os.getenv("HYPR") .. "/lib.lua")
+      dofile(os.getenv("HYPR") .. "/hardware.lua")' </dev/null
+  }
+  computer sys_vendor=LENOVO product_name=21J3CTO1WW
+  [ "$(hypr)" = "$(lines lenovo lenovo/thinkpad lenovo/thinkpad/thinkpad-x13-gen4-amd mine:lenovo mine:lenovo/thinkpad mine:lenovo/thinkpad/thinkpad-x13-gen4-amd)" ]
+  # The owner's folders for the maker and the series apply to every model below.
+  computer "product_version=ThinkPad P1 Gen 4i"
+  [ "$(hypr)" = "$(lines lenovo lenovo/thinkpad lenovo/thinkpad/thinkpad-p1-gen4i mine:lenovo mine:lenovo/thinkpad)" ]
+  computer board_name=B650M
+  [ "$(hypr)" = "mine:my-desktop" ]
+  computer board_name=X570
+  [ -z "$(hypr)" ]
+  # No DMI tables: nothing, and Hyprland starts as usual.
+  computer
+  [ -z "$(hypr)" ]
+}
+
+# Nova's own tree, as it ships.
+
+# What a profile folder may hold. Anything else is a misspelt name nothing
+# would read, or a profile below it.
+KINDS=" match packages etc hyprland.lua uwsm-env "
+
+@test "Nova's profiles: names a profile can have, each once, only files Nova reads, and match files that can fit" {
+  local tree=$REPO_ROOT/data/hardware/profiles dir name entry line bad=() seen=" " conditions
+  while IFS= read -r dir; do
+    name=${dir##*/}
+    [[ $name =~ ^[a-z0-9][a-z0-9._-]*$ && $name != etc ]] || bad+=("$dir: not a profile's name")
+    [[ $seen != *" $name "* ]] || bad+=("$dir: a second folder of this name")
+    seen+="$name "
+    for entry in "$dir"/*; do
+      [[ -e $entry ]] || continue
+      [[ -d $entry && ${entry##*/} != etc ]] && continue
+      [[ $KINDS == *" ${entry##*/} "* ]] || bad+=("$entry: nothing reads it")
+    done
+    if [[ -f $dir/match ]]; then
+      conditions=0
+      while IFS= read -r line; do
+        [[ -n $line && $line != \#* ]] || continue
+        conditions=$((conditions + 1))
+        [[ $line =~ ^(sys_vendor|product_name|product_version|product_family|product_sku|board_vendor|board_name)=[^[:space:]] ]] ||
+          bad+=("$dir/match: $line")
+      done <"$dir/match"
+      ((conditions > 0)) || bad+=("$dir/match: no condition")
+      [ -f "$REPO_ROOT/docs/hardware/$name.md" ] || bad+=("$dir: no docs/hardware/$name.md")
+    fi
+  done < <(find "$tree" -mindepth 1 -type d -name etc -prune -o -type d -print)
+  [ "${#bad[@]}" -eq 0 ] || { printf '%s\n' "${bad[@]}"; false; }
+}
+
+# The P1's pieces moved into the tree as they were: the files it gets, from
+# the tree as `make install` lays it out, are the ones it had before.
+@test "the ThinkPad P1 Gen 4i gets exactly the files it had before the profiles tree" {
+  local root=$SCRATCH/installed module
+  make -s -C "$REPO_ROOT" DESTDIR="$root" install-hardware install-hypr >/dev/null
+  export NOVA_HARDWARE=$root/usr/share/nova/hardware NOVA_HARDWARE_LOCAL=''
+  computer sys_vendor=LENOVO product_name=20Y4S34G33 "product_version=ThinkPad P1 Gen 4i" \
+    "product_family=ThinkPad P1 Gen 4i" board_vendor=LENOVO board_name=20Y4S34G33
+  run "$root/usr/lib/nova/bin/nova-hw-apply"
+  [ "$status" -eq 0 ]
+  [ "$(cat "$NOVA_ROOT/var/lib/nova/hardware-files")" = "$(lines \
+    limine-entry-tool.d/80-nova-hw.conf \
+    modprobe.d/nova-hw-btusb.conf \
+    modprobe.d/nova-hw-nvidia-fbdev.conf \
+    modprobe.d/nova-hw-thinkpad-fan.conf \
+    modprobe.d/nova-hw-xe.conf \
+    NetworkManager/conf.d/nova-hw-wifi-powersave.conf \
+    nova/power.conf.d/50-nova-hw.conf)" ]
+  [ "$(cd "$NOVA_ROOT/etc" && find . -type f | sort)" = "$(sed 's|^|./|' "$NOVA_ROOT/var/lib/nova/hardware-files" | sort)" ]
+  run "$root/usr/lib/nova/bin/nova-hw-packages" --profile --kernel linux-nova
+  [ "$output" = "$(lines fprintd calf lsp-plugins-lv2)" ]
+  [ "$(ls "$root/usr/share/uwsm/env.d")" = 20-nova-thinkpad-p1-gen4i ]
+  [ ! -e "$root/usr/share/nova/default/hypr/hardware" ]
+  module=$(NOVA_PATH=$root/usr/share/nova NOVA_BIN=$root/usr/lib/nova/bin HOME=$SCRATCH lua -e '
+    dofile(os.getenv("NOVA_PATH") .. "/default/hypr/lib.lua")
+    nova.run_if_present = function(path) local f = io.open(path) if f then f:close() print(path) end end
+    dofile(os.getenv("NOVA_PATH") .. "/default/hypr/hardware.lua")' </dev/null)
+  [ "$module" = "$NOVA_HARDWARE/profiles/lenovo/thinkpad/thinkpad-p1-gen4i/hyprland.lua" ]
+  grep -q 'scale = 2' "$module"
+}

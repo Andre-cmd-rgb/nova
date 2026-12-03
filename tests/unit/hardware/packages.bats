@@ -10,8 +10,8 @@ packages="$REPO_ROOT/data/hardware/bin/nova-hw-packages"
 setup() {
   setup_scratch
   export NOVA_CPUINFO="$SCRATCH/cpuinfo" NOVA_PCI_DEVICES_PATH="$SCRATCH/pci"
-  # The models and their profiles, and this computer's DMI fields, of the
-  # test's own: none, unless a test makes them.
+  # The profiles, and this computer's DMI fields, of the test's own: none,
+  # unless a test makes them.
   export NOVA_HARDWARE="$SCRATCH/hardware" NOVA_DMI_PATH="$SCRATCH/dmi"
   mkdir -p "$NOVA_PCI_DEVICES_PATH" "$NOVA_HARDWARE" "$NOVA_DMI_PATH"
   # pacman as a system with linux-nova installed, unless $NO_LINUX_NOVA, and
@@ -49,13 +49,13 @@ pci() { # name class vendor device
 
 cpu() { printf 'vendor_id\t: %s\n' "$1" >"$NOVA_CPUINFO"; }
 
-# This computer as a model the test's own models list knows, with the
+# This computer as a model one of the test's own profiles fits, with the
 # profile's packages list.
 model() { # product_version profile [packages]
   echo "$1" >"$NOVA_DMI_PATH/product_version"
-  printf '%s\t%s\n' "$1" "$2" >>"$NOVA_HARDWARE/models"
-  mkdir -p "$NOVA_HARDWARE/$2"
-  [[ -z ${3:-} ]] || printf '%s' "$3" >"$NOVA_HARDWARE/$2/packages"
+  mkdir -p "$NOVA_HARDWARE/profiles/$2"
+  printf 'product_version=%s\n' "$1" >"$NOVA_HARDWARE/profiles/$2/match"
+  [[ -z ${3:-} ]] || printf '%s' "$3" >"$NOVA_HARDWARE/profiles/$2/packages"
 }
 
 lines() { printf '%s\n' "$@"; }
@@ -251,7 +251,8 @@ p1() {
 # and only nova update gave a portable Nova none of it: nova-hw-packages
 # reads it for all three now, and nothing else names a profile's list.
 @test "a model's packages list is read in nova-hw-packages alone" {
-  run grep -rlE --exclude-dir=target '/(\$\{?[A-Za-z_]+\}?|\*)/packages\b' \
+  # A list by a profile's name or folder ($folder/packages), or found in the tree.
+  run grep -rlE --exclude-dir=target '/(\$\{?[A-Za-z_]+\}?|\*)/packages\b|\$\{?[a-z_]+\}?/packages\b([^.]|$)|-name packages' \
     "$REPO_ROOT/src" "$REPO_ROOT/data" "$REPO_ROOT/installer"
   [ "$output" = "$REPO_ROOT/data/hardware/bin/nova-hw-packages" ]
 }

@@ -396,7 +396,8 @@ hardware_missing() {
   # which it would answer with its usage and a warning.
   (( ! ${downgrade:-0} )) || return 0
   [[ -x ${0%/*}/nova-hw-packages ]] || return 0
-  list=$(NOVA_HARDWARE=$ROOT/usr/share/nova/hardware "${0%/*}/nova-hw-packages" --profile "${hw[@]}") || {
+  list=$(NOVA_HARDWARE=$ROOT/usr/share/nova/hardware NOVA_HARDWARE_LOCAL=$ROOT/etc/nova/hardware \
+    "${0%/*}/nova-hw-packages" --profile "${hw[@]}") || {
     warn "could not tell which packages this computer's model needs"
     return 0
   }

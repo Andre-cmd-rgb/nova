@@ -2748,16 +2748,18 @@ pacman -U --needed --noconfirm $NOVA_ROOT/var/tmp/nova-update."[A-Za-z0-9]+"/vis
 }
 
 # A model's packages after an update, with nova-hw-packages beside the script
-# and nova-hw-detect naming the model, whose list is $LIST or the P1's, and
+# and nova-hw-detect naming the model and its folder, whose list is $LIST or
+# the P1's, and
 # pacman stubbed: -T says each one is missing, but for linux-nova unless
 # $NO_LINUX_NOVA. $DOWNGRADE=1 makes it a move back.
 hardware_update() {
   mkdir -p "$SCRATCH/lib" "$SCRATCH/bin"
   cp "$REPO_ROOT/src/cli/bin/nova-update-apply" "$REPO_ROOT/data/hardware/bin/nova-hw-packages" "$SCRATCH/lib/"
-  printf '#!/bin/bash\necho thinkpad-p1-gen4i\n' >"$SCRATCH/lib/nova-hw-detect"
+  printf '#!/bin/bash\nif [[ ${1:-} == --folders ]]; then echo "%s"; else echo thinkpad-p1-gen4i; fi\n' \
+    "$NOVA_ROOT/usr/share/nova/hardware/profiles/lenovo/thinkpad/thinkpad-p1-gen4i" >"$SCRATCH/lib/nova-hw-detect"
   printf '#!/bin/bash\nif [[ $* == "-T linux-nova" && -z $NO_LINUX_NOVA ]]; then exit 0; fi\nif [[ $1 == -T ]]; then shift; printf "%%s\\n" "$@"; exit 127; fi\necho "pacman $*" >>"%s/calls"\n' "$SCRATCH" >"$SCRATCH/bin/pacman"
   chmod +x "$SCRATCH/lib/nova-hw-detect" "$SCRATCH/bin/pacman"
-  put "$NOVA_ROOT/usr/share/nova/hardware/thinkpad-p1-gen4i/packages" "${LIST:-$'# the P1\nnvidia-open-nova\nfprintd\n'}"
+  put "$NOVA_ROOT/usr/share/nova/hardware/profiles/lenovo/thinkpad/thinkpad-p1-gen4i/packages" "${LIST:-$'# the P1\nnvidia-open-nova\nfprintd\n'}"
   # $0 beside the script, so its nova-hw-detect is found and its main stays put.
   PATH="$SCRATCH/bin:$PATH" bash -c 'source "$1"; downgrade=${DOWNGRADE:-0} install_hardware_packages 1' "$SCRATCH/lib/test" "$SCRATCH/lib/nova-update-apply"
 }
@@ -3005,8 +3007,9 @@ Removing NVIDIA drivers this computer cannot use: nvidia-utils lib32-nvidia-util
   # NVIDIA's drivers came with Steam, with no module to run them yet: the
   # model's list brings one, and with it in nothing is stray.
   INSTALLED="$BASE linux-nova:e steam:e lib32-mesa:d lib32-vulkan-intel:d lib32-nvidia-utils:d nvidia-utils:d" graphics_setup "$INTEL" "$NVIDIA"
-  printf '#!/bin/bash\necho a-model\n' >"$SCRATCH/lib/nova-hw-detect"
-  put "$NOVA_ROOT/usr/share/nova/hardware/a-model/packages" $'nvidia-open-nova\n'
+  printf '#!/bin/bash\nif [[ ${1:-} == --folders ]]; then echo "%s"; else echo a-model; fi\n' \
+    "$NOVA_ROOT/usr/share/nova/hardware/profiles/a-model" >"$SCRATCH/lib/nova-hw-detect"
+  put "$NOVA_ROOT/usr/share/nova/hardware/profiles/a-model/packages" $'nvidia-open-nova\n'
   # pacman -Si answers as pacman does: in the user's language (Italian,
   # here), unless it is run with LC_ALL=C.
   cat >"$SCRATCH/si" <<'EOF'
@@ -3022,7 +3025,7 @@ EOF
   [ "$status" -eq 0 ]
   [ "$output" = "Installing for this computer: nvidia-open-nova" ]
   # Without it in the list, they are stray.
-  put "$NOVA_ROOT/usr/share/nova/hardware/a-model/packages" $'fprintd\n'
+  put "$NOVA_ROOT/usr/share/nova/hardware/profiles/a-model/packages" $'fprintd\n'
   INSTALLED="$BASE linux-nova:e steam:e lib32-mesa:d lib32-vulkan-intel:d lib32-nvidia-utils:d nvidia-utils:d" run repair_cli --repairs
   [[ $output == *"Removing NVIDIA drivers this computer cannot use: nvidia-utils lib32-nvidia-utils"* ]]
 }

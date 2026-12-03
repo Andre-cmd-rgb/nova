@@ -44,108 +44,13 @@ model() { printf '%s\n' "$1" >"$NOVA_DMI_PATH/product_version"; }
   [ -z "$output" ]
 }
 
-@test "detect: every profile in the models list exists" {
-  local columns profile
-  while IFS=$'\t' read -r -a columns; do
-    ((${#columns[@]} >= 2)) && [[ ${columns[0]} != \#* ]] || continue
-    profile=${columns[-1]}
-    [ -d "$NOVA_HARDWARE/$profile" ]
-    [ -f "$NOVA_HARDWARE/$profile/packages" ]
-  done <"$NOVA_HARDWARE/models"
-}
-
-# A models list of the test's own, beside Nova's profiles, and a computer's
-# DMI fields, each field=value.
-models() { # line...
-  mkdir -p "$SCRATCH/hardware"
-  printf '%s\n' "$@" >"$SCRATCH/hardware/models"
-  export NOVA_HARDWARE=$SCRATCH/hardware
-}
-
-computer() { # field=value...
-  local pair
-  rm -rf "$NOVA_DMI_PATH"
-  mkdir -p "$NOVA_DMI_PATH"
-  for pair in "$@"; do printf '%s \n' "${pair#*=}" >"$NOVA_DMI_PATH/${pair%%=*}"; done
-}
-
-# The profile Hyprland's loader (data/hypr/hardware.lua) picks for the same
-# list and fields: each profile's module prints its name.
-hypr_profile() {
-  local line profile
-  mkdir -p "$SCRATCH/nova/default/hypr/hardware"
-  ln -sfn "$NOVA_HARDWARE" "$SCRATCH/nova/hardware"
-  while IFS= read -r line; do
-    profile=${line##*$'\t'}
-    printf 'print("%s")\n' "$profile" >"$SCRATCH/nova/default/hypr/hardware/$profile.lua"
-  done < <(grep -v '^#' "$NOVA_HARDWARE/models")
-  DMI=$NOVA_DMI_PATH HYPR=$REPO_ROOT/data/hypr NOVA_PATH=$SCRATCH/nova HOME=$SCRATCH lua -e '
-    local dmi, open = os.getenv("DMI"), io.open
-    io.open = function(path, mode) return open((path:gsub("^/sys/class/dmi/id", dmi)), mode) end
-    dofile(os.getenv("HYPR") .. "/lib.lua")
-    dofile(os.getenv("HYPR") .. "/hardware.lua")' </dev/null
-}
-
-# Both readers pick the same profile, this one, or none (-).
-picks() { # profile|-
-  local detected
-  detected=$("$detect") || detected=-
-  [ "$detected" = "$1" ]
-  [ "$(hypr_profile)" = "${1#-}" ]
-}
-
-@test "models: a line can name the field it matches, with the maker's beside it" {
-  models 'ThinkPad P1 Gen 4i	thinkpad-p1-gen4i' \
-    'sys_vendor=Framework	product_name=Laptop 13 (AMD Ryzen 7040Series)	framework-13-amd' \
-    'product_name=XPS 13 93*	xps-13' \
-    'board_vendor=ASUSTeK COMPUTER INC.	board_name=ROG STRIX B650E-F GAMING WIFI	strix-b650e'
-  computer sys_vendor=Framework "product_name=Laptop 13 (AMD Ryzen 7040Series)" product_version=A6
-  picks framework-13-amd
-  computer sys_vendor=Other "product_name=Laptop 13 (AMD Ryzen 7040Series)"
-  picks -
-  computer "sys_vendor=Dell Inc." "product_name=XPS 13 9340"
-  picks xps-13
-  computer "board_vendor=ASUSTeK COMPUTER INC." "board_name=ROG STRIX B650E-F GAMING WIFI" "product_name=System Product Name"
-  picks strix-b650e
-  # A bare pattern is product_version's, as it always was.
-  computer sys_vendor=LENOVO product_name=20Y3S0CU00 "product_version=ThinkPad P1 Gen 4i"
-  picks thinkpad-p1-gen4i
-  computer sys_vendor=LENOVO "product_name=ThinkPad P1 Gen 4i"
-  picks -
-}
-
-@test "models: only * is special, a field it does not know or the computer lacks matches nothing" {
-  models 'product_name=Odd [model]?	odd' 'serial=1234	serial' 'board_name=*	any-board'
-  computer "product_name=Odd [model]?"
-  picks odd
-  computer "product_name=Odd m?"
-  picks -
-  computer "product_version=serial=1234"
-  picks serial
-  computer product_name=Something
-  picks -
-  computer product_name=Something board_name=B650
-  picks any-board
-}
-
-@test "detect: a computer with a name but no product_version is still known, and none at all is not knowing" {
-  models 'product_name=Laptop 13*	framework-13'
-  computer "product_name=Laptop 13 (Intel Core Ultra 1)"
-  run "$detect"
-  [ "$status" -eq 0 ]
-  [ "$output" = framework-13 ]
-  computer
-  run "$detect"
-  [ "$status" -eq 2 ]
-}
-
 @test "apply: installs the profile and records exactly what it installed" {
   model "ThinkPad P1 Gen 4i"
   run "$apply"
   [ "$status" -eq 0 ]
   [ -f "$NOVA_ROOT/etc/modprobe.d/nova-hw-nvidia-fbdev.conf" ]
   [ -f "$NOVA_ROOT/etc/NetworkManager/conf.d/nova-hw-wifi-powersave.conf" ]
-  [ "$(wc -l <"$NOVA_ROOT/var/lib/nova/hardware-files")" -eq "$(find "$NOVA_HARDWARE/thinkpad-p1-gen4i/etc" -type f | wc -l)" ]
+  [ "$(wc -l <"$NOVA_ROOT/var/lib/nova/hardware-files")" -eq "$(find "$NOVA_HARDWARE/profiles/lenovo/thinkpad/thinkpad-p1-gen4i/etc" -type f | wc -l)" ]
 }
 
 @test "apply: a file an earlier release shipped and this one does not is removed" {
@@ -237,9 +142,9 @@ picks() { # profile|-
 # uwsm sources these with /bin/sh at every login, on every machine: one that
 # fails to parse or run costs the login (docs/hardware/thinkpad-p1-gen4i.md,
 # fact 3).
-@test "session env: every uwsm env.d file is POSIX sh that sources cleanly" {
+@test "session env: every profile's uwsm env.d file is POSIX sh that sources cleanly" {
   local f
-  for f in "$NOVA_HARDWARE"/uwsm/*; do
+  for f in $(find "$NOVA_HARDWARE/profiles" -name uwsm-env); do
     sh -n "$f"
     if command -v shellcheck >/dev/null; then shellcheck -s sh -S warning "$f"; fi
     run sh -c '. "$1" && echo sourced' sh "$f"
@@ -336,17 +241,17 @@ dmi() { # field value...
   ((10#${name%%-*} < 90))
 }
 
-# A model's document says how Nova wires it: each file its profile copies
-# into /etc is named there, by its path under /etc.
+# A model's document says how Nova wires it: each file a profile folder copies
+# into /etc is named there (docs/hardware/<folder>.md), by its path under /etc.
 @test "every file a profile puts in /etc is named in its model's document" {
-  local missing=() model file
-  for model in "$NOVA_HARDWARE"/*/etc; do
-    model=${model%/etc}
-    model=${model##*/}
+  local missing=() folder model file
+  while IFS= read -r folder; do
+    folder=${folder%/etc}
+    model=${folder##*/}
     [ -f "$REPO_ROOT/docs/hardware/$model.md" ]
     while IFS= read -r file; do
       grep -qF -- "\`$file\`" "$REPO_ROOT/docs/hardware/$model.md" || missing+=("$model: $file")
-    done < <(cd "$NOVA_HARDWARE/$model/etc" && find . -type f | sed 's|^\./||')
-  done
+    done < <(cd "$folder/etc" && find . -type f | sed 's|^\./||')
+  done < <(find "$NOVA_HARDWARE/profiles" -type d -name etc -prune -print)
   [ "${#missing[@]}" -eq 0 ] || { printf 'not named: %s\n' "${missing[@]}"; false; }
 }

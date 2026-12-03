@@ -42,6 +42,10 @@ rules() { sed -e '/^#/d' -e ':a' -e '/\\$/{N;s/\\\n *//;ba}' "$RULES"; }
 }
 
 @test "install: the rules go where udev reads them, and not among the profiles" {
-  grep -q 'lib/udev/rules.d $(HARDWARE_SRC)/udev/\*.rules' "$REPO_ROOT/data/hardware/install.mk"
-  grep -q "! -path 'udev/\*'" "$REPO_ROOT/data/hardware/install.mk"
+  local root=$BATS_TEST_TMPDIR/root rule
+  make -s -C "$REPO_ROOT" DESTDIR="$root" install-hardware >/dev/null
+  for rule in "$REPO_ROOT"/data/hardware/udev/*.rules; do
+    [ -f "$root/usr/lib/udev/rules.d/${rule##*/}" ]
+  done
+  [ -z "$(find "$root/usr/share/nova/hardware" -name '*.rules')" ]
 }

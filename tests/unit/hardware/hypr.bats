@@ -1,7 +1,7 @@
 #!/usr/bin/env bats
 
-# The Hyprland half of a hardware profile (data/hypr/hardware/), and the
-# window rules loaded after it, against a stand-in for Hyprland's Lua API that
+# The Hyprland half of a hardware profile (a profile folder's hyprland.lua,
+# data/hardware/profiles), and the window rules loaded after it, against a stand-in for Hyprland's Lua API that
 # records what the config asks for.
 
 load ../test_helper
@@ -19,7 +19,7 @@ teardown() { teardown_scratch; }
 # a window's matching rules in order, so the last opacity rule that matches
 # every window is the one each window has.
 rules() { # [profile]
-  NOVA_PATH=$SCRATCH/nova HOME=$SCRATCH PROFILE=${1:-} lua -e '
+  NOVA_PATH=$SCRATCH/nova HOME=$SCRATCH PROFILE=${1:+$REPO_ROOT/data/hardware/profiles/$1} lua -e '
     package.path = os.getenv("NOVA_PATH") .. "/?.lua;" .. package.path
     local opacity, render = "none", {}
     hl = {
@@ -31,7 +31,7 @@ rules() { # [profile]
       monitor = function() end, exec_cmd = function() end, dsp = { exec_cmd = function() end },
     }
     require("default.hypr.lib")
-    if os.getenv("PROFILE") ~= "" then require("default.hypr.hardware." .. os.getenv("PROFILE")) end
+    if os.getenv("PROFILE") ~= "" then dofile(os.getenv("PROFILE") .. "/hyprland.lua") end
     require("default.hypr.rules")
     print("opacity " .. opacity)
     local names = {}
@@ -48,7 +48,7 @@ rules() { # [profile]
 }
 
 @test "hypr: the ThinkPad P1 keeps the see-through windows" {
-  run rules thinkpad-p1-gen4i
+  run rules lenovo/thinkpad/thinkpad-p1-gen4i
   [ "$status" -eq 0 ]
   [ "${lines[0]}" = "opacity 0.985 0.96 for default-opacity" ]
   [ "${lines[1]}" = "render direct_scanout=1" ]

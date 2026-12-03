@@ -38,8 +38,8 @@
 #   surface's own coordinates, against the buffer's size in pixels, so at a
 #   scale above 1 a window drawn with alpha (Chrome, mpv) was not opaque, and
 #   a fullscreen video was composited into a new 3840x2400 frame 60 times a
-#   second instead of going straight to the display (direct scanout,
-#   data/hypr/hardware/thinkpad-p1-gen4i.lua; tools/scanout-check).
+#   second instead of going straight to the display (direct scanout, the
+#   P1's hardware profile's hyprland.lua; tools/scanout-check).
 # - scanout-format.patch keeps the format Hyprland draws in when a fullscreen
 #   window goes to the display in another (Chrome's ABGR8888): Hyprland took
 #   the window's format for its own, made its swapchain again on the way in
