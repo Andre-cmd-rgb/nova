@@ -25,7 +25,7 @@ BorderSurface {
   padding: Style.spacing.popupPadding
   radius: Style.cornerRadius
   color: Commons.Color.popups.background
-  frame: Border.popupSpec(edgeColor, Math.max(1, Style.space(2)))
+  frame: Border.popupSpec(edgeColor, Style.surfaceBorderWidth)
   opacity: shown ? 1.0 : 0
 
   Behavior on opacity {

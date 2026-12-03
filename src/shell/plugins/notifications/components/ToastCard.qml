@@ -129,7 +129,7 @@ BorderSurface {
   implicitHeight: content.implicitHeight + margin * 2 + edge.top + edge.bottom
   radius: Style.cornerRadius
   color: Commons.Color.notifications.background
-  frame: Border.surfaceSpec("notifications", "border", Commons.Color.notifications.border, Math.max(1, Style.space(2)))
+  frame: Border.surfaceSpec("notifications", "border", Commons.Color.notifications.border, Style.surfaceBorderWidth)
   clip: true
 
   HoverHandler {

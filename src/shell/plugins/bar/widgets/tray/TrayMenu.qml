@@ -512,7 +512,7 @@ BarPopup {
   component Lit: Rectangle {
     property bool on: false
     anchors.fill: parent
-    radius: Math.max(2, Style.cornerRadius)
+    radius: Style.cornerRadius
     color: on ? Style.hoverFillFor(card.ink, card.ink) : "transparent"
   }
 

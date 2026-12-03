@@ -75,7 +75,7 @@ PanelWindow {
     height: Math.min(picker.cardHeight, picker.height - Style.gapsOut * 2)
     radius: Style.cornerRadius
     color: Commons.Color.menu.background
-    frame: Border.surfaceSpec("menu", "border", Commons.Color.menu.border, Math.max(1, Style.space(2)))
+    frame: Border.surfaceSpec("menu", "border", Commons.Color.menu.border, Style.surfaceBorderWidth)
     padding: Style.spacing.panelPadding
 
     MouseArea {

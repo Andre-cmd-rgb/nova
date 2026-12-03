@@ -106,7 +106,7 @@ Column {
           y: modelData.y + 1
           width: Math.max(2, modelData.width - 2)
           height: Math.max(2, modelData.height - 2)
-          radius: Math.max(2, Style.cornerRadius / 2)
+          radius: Style.smallRadius
           color: Qt.alpha(Commons.Color.foreground, 0.06)
           border.width: modelData.focused ? 2 : 1
           border.color: modelData.focused ? Commons.Color.accent : Qt.alpha(Commons.Color.foreground, 0.25)

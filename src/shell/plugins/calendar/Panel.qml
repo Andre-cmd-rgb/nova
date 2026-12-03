@@ -692,7 +692,7 @@ Item {
         width: root.dragSize.width
         height: root.dragSize.height
         z: 30
-        radius: Style.cornerRadius > 0 ? Style.space(4) : 0
+        radius: Style.smallRadius
         color: Qt.alpha(root.dragOcc ? root.colorOf(root.dragOcc.item) : Commons.Color.accent, 0.4)
         border.width: 1
         border.color: root.dragOcc ? root.colorOf(root.dragOcc.item) : Commons.Color.accent

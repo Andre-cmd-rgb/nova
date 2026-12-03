@@ -12,7 +12,7 @@ QtObject {
   readonly property color shade: Commons.Color.menu.scrim
   readonly property color cursorPaper: Commons.Color.menu.selectedBackground
   readonly property color cursorInk: Commons.Color.menu.selectedText
-  readonly property var frame: Border.surfaceSpec("menu", "border", Commons.Color.menu.border, Math.max(1, Style.space(2)))
+  readonly property var frame: Border.surfaceSpec("menu", "border", Commons.Color.menu.border, Style.surfaceBorderWidth)
   readonly property var cursorFrame: Border.surfaceSpec("menu", "selected-border", Commons.Color.menu.selectedBorder, 0)
 
   readonly property int radius: Style.cornerRadius

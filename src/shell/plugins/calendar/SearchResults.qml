@@ -66,7 +66,7 @@ Item {
 
       Rectangle {
         anchors.fill: parent
-        radius: Style.cornerRadius > 0 ? Style.space(4) : 0
+        radius: Style.smallRadius
         color: hover.hovered ? Style.hoverFill : "transparent"
       }
       HoverHandler { id: hover }

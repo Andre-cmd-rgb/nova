@@ -31,7 +31,7 @@ Rectangle {
   width: columnWidth / modelData.columns - Style.space(4)
   height: Math.max(Style.space(14), (bottomMinutes - modelData.top) * hourHeight / 60 - Style.space(1))
   z: stretch >= 0 ? 5 : 1
-  radius: Style.cornerRadius > 0 ? Style.space(4) : 0
+  radius: Style.smallRadius
   color: Qt.alpha(tint, hover.hovered || stretch >= 0 ? 0.34 : 0.24)
   opacity: dragged ? 0.4 : 1
   clip: true

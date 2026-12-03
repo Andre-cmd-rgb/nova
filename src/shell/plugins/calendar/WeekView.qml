@@ -322,7 +322,7 @@ Item {
             width: parent.width - Style.space(4)
             y: column.pickFrom * view.hourHeight / 60
             height: (column.pickTo - column.pickFrom) * view.hourHeight / 60
-            radius: Style.cornerRadius > 0 ? Style.space(4) : 0
+            radius: Style.smallRadius
             color: Qt.alpha(Commons.Color.accent, 0.3)
             Text {
               textFormat: Text.PlainText
@@ -353,7 +353,7 @@ Item {
             width: parent.width - Style.space(4)
             y: view.dropMinutes * view.hourHeight / 60
             height: Math.max(Style.space(3), Math.min(1440 - view.dropMinutes, view.dropLength) * view.hourHeight / 60)
-            radius: Style.cornerRadius > 0 ? Style.space(4) : 0
+            radius: Style.smallRadius
             color: "transparent"
             border.width: Style.space(2)
             border.color: view.calendar.dragOcc ? view.calendar.colorOf(view.calendar.dragOcc.item) : Commons.Color.accent

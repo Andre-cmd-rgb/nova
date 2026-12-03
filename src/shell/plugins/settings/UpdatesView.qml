@@ -229,7 +229,7 @@ Column {
     height: Style.space(200)
     Rectangle {
       anchors.fill: parent
-      radius: Style.cornerRadius > 0 ? Style.space(6) : 0
+      radius: Style.cornerRadius
       color: Commons.Color.foreground
       opacity: 0.05
     }

@@ -114,7 +114,7 @@ Item {
         height: line.height + Style.space(4)
         y: (line.height - height) / 2
         x: Math.min(line.width - width, Math.max(0, line.width * index / (level.notches - 1) - width / 2))
-        radius: 1
+        radius: width / 2
         color: level._paper
       }
     }

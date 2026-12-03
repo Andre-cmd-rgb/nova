@@ -29,7 +29,7 @@ Item {
 
   Rectangle {
     anchors.fill: parent
-    radius: Style.cornerRadius > 0 ? Style.space(4) : 0
+    radius: Style.smallRadius
     color: chip.isTask ? (hover.hovered ? Style.hoverFill : "transparent")
       : Qt.alpha(chip.tint, hover.hovered ? 0.32 : 0.2)
   }

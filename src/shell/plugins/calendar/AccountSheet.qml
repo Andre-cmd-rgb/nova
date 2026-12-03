@@ -257,7 +257,7 @@ Sheet {
 
         Rectangle {
           anchors.fill: parent
-          radius: Style.cornerRadius > 0 ? Style.space(4) : 0
+          radius: Style.smallRadius
           color: rowHover.hovered ? Style.hoverFill : "transparent"
         }
         HoverHandler { id: rowHover }
@@ -272,7 +272,7 @@ Sheet {
           anchors.verticalCenter: parent.verticalCenter
           width: Style.space(16)
           height: width
-          radius: Style.cornerRadius > 0 ? Style.space(4) : 0
+          radius: Style.smallRadius
           color: row.modelData.shown ? row.hue : "transparent"
           border.width: Style.space(2)
           border.color: row.hue

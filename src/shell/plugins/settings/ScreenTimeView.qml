@@ -237,7 +237,7 @@ Item {
             // empty hour reads as an empty hour and not as a gap.
             Rectangle {
               anchors.fill: parent
-              radius: Style.cornerRadius > 0 ? Style.space(3) : 0
+              radius: Style.smallRadius
               color: Commons.Color.foreground
               opacity: chartArea.hoveredIndex === column.index ? 0.14 : 0.07
             }
@@ -249,7 +249,7 @@ Item {
               height: column.fill > 0
                 ? Math.min(parent.height, Math.max(Style.space(2), parent.height * column.fill))
                 : 0
-              radius: Style.cornerRadius > 0 ? Style.space(3) : 0
+              radius: Style.smallRadius
               color: column.isNow ? Commons.Color.accent : Commons.Color.foreground
               opacity: column.isNow ? 0.95 : 0.55
 

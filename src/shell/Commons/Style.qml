@@ -244,6 +244,11 @@ QtObject {
   // border-width sets its own (Border.surfaceSpec).
   readonly property int surfaceBorderWidth: Math.max(1, space(2))
 
+  // The corners of something small inside a surface: a calendar's event, a
+  // chip, a column of a chart, a display in Settings' arrangement. Square
+  // where the theme's windows are.
+  readonly property int smallRadius: cornerRadius > 0 ? space(4) : 0
+
   // ---------------------------------------------------------------- motion
   //
   // How long the shell's animations take, in ms, so that alike things move

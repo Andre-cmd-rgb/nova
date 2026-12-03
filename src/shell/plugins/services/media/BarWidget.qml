@@ -243,7 +243,7 @@ BarWidget {
 
     width: Style.space(64)
     height: width
-    radius: Style.spacing.labelGap
+    radius: Style.smallRadius
     color: Style.normalFillFor(widget.ink, Commons.Color.accent)
     frame: Border.controlSpec("normal", widget.ink, Commons.Color.accent)
 
@@ -277,7 +277,7 @@ BarWidget {
 
     width: parent ? parent.width : 0
     height: line.implicitHeight + Style.space(10)
-    radius: Style.spacing.labelGap
+    radius: Style.smallRadius
     color: selected ? Style.selectedFillFor(widget.ink, Commons.Color.accent) : "transparent"
     frame: selected ? Border.controlSpec("normal", widget.ink, Commons.Color.accent) : Border.none()
 

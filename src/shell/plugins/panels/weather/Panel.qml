@@ -355,7 +355,7 @@ PanelKeys {
   component ClearMark: Rectangle {
     width: Style.space(18)
     height: Style.space(18)
-    radius: Math.min(4, Style.cornerRadius)
+    radius: Style.smallRadius
     color: !sheet.forecast.waiting && pointer.containsMouse ? Style.hoverFillFor(sheet.ink, Commons.Color.accent) : "transparent"
 
     Label {

@@ -348,8 +348,8 @@ Item {
         radius: Style.cornerRadius
         color: root.colors.background
         frame: root.wrong
-          ? Border.surfaceSpec("polkit", "border-error", root.colors.borderError, Math.max(1, Style.space(2)), "border-alpha")
-          : Border.surfaceSpec("polkit", "border", root.colors.border, Math.max(1, Style.space(2)), "border-alpha")
+          ? Border.surfaceSpec("polkit", "border-error", root.colors.borderError, Style.surfaceBorderWidth, "border-alpha")
+          : Border.surfaceSpec("polkit", "border", root.colors.border, Style.surfaceBorderWidth, "border-alpha")
         padding: root.padding
 
         MouseArea {
