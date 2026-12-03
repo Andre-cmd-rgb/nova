@@ -92,20 +92,20 @@ ShellRoot {
     () => {
       blocker.source = "file://" + held
       show({ picture: halves })
-      until(() => view.pictureThere, 1000, "a picture: found")
+      until(() => view.pictureThere, "a picture: found")
     },
     () => sh.run(["stat", "-c", "%X", halves], () => {
       const read = Number(out.text.trim())
       check(read > 0 && read < 978307200, "a picture: found without being read (read at " + new Date(read * 1000).toISOString() + ")")
       Quickshell.execDetached(["sh", "-c", ppm(held)])
-      until(() => view.pictureShown, 5000, "a picture: shown once the image thread is let go")
+      until(() => view.pictureShown, "a picture: shown once the image thread is let go")
     }),
 
     // A backdrop that cannot be read beside a good picture.
     () => {
       show({ backdrop: spoilt, picture: halves })
       check(!view.backdropShown && !view.ready, "a spoilt backdrop: nothing ready before the picture")
-      until(() => view.pictureShown, 3000, "a spoilt backdrop: the picture comes")
+      until(() => view.pictureShown, "a spoilt backdrop: the picture comes")
     },
     () => {
       check(view.ready && !view.backdropShown && view.pictureThere, "a spoilt backdrop: the picture shown, ready")
@@ -125,13 +125,13 @@ ShellRoot {
     () => {
       view.picture = home + "/missing.ppm"
       check(!view.pictureThere, "a picture changed to one not there: not the old one's answer")
-      until(() => !view.pictureLooking, 1000, "a picture changed to one not there: looked for")
+      until(() => !view.pictureLooking, "a picture changed to one not there: looked for")
     },
     () => {
       check(!view.pictureThere && view.ready, "a picture changed to one not there: none")
       view.picture = halves
       check(!view.pictureThere, "a picture changed back: looked for again")
-      until(() => view.pictureShown, 3000, "a picture changed back: shown")
+      until(() => view.pictureShown, "a picture changed back: shown")
     },
 
     () => {
@@ -142,7 +142,7 @@ ShellRoot {
 
   function none(path, what) {
     show({ picture: path })
-    until(() => view.ready, 1000, what + ": ready")
+    until(() => view.ready, what + ": ready")
     after = () => {
       check(!view.pictureThere && !view.waited, what + ": none, before the wait")
       next()
@@ -151,7 +151,7 @@ ShellRoot {
 
   function found(path, what) {
     show({ picture: path })
-    until(() => view.pictureShown, 3000, what + ": shown")
+    until(() => view.pictureShown, what + ": shown")
   }
 
   property var after: null
@@ -180,10 +180,13 @@ ShellRoot {
     }
   }
 
-  function until(condition, ms, what) {
+  // Looks every 50 ms until <condition> holds, or fails <what> after 5 s:
+  // the same for every look, how long a loaded machine may take, not the
+  // check (what is about time is read from the view's waited).
+  function until(condition, what) {
     poll.condition = condition
     poll.what = what
-    poll.deadline = Date.now() + ms
+    poll.deadline = Date.now() + 5000
     poll.start()
   }
 

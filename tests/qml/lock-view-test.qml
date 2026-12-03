@@ -160,7 +160,7 @@ ShellRoot {
   function beside(name, what) {
     reads = 0
     flips = 0
-    sh.run(["sh", "-c", "echo x >\"$1\"", "sh", home + "/" + name], () => until(() => reads >= 1, 3000, what))
+    sh.run(["sh", "-c", "echo x >\"$1\"", "sh", home + "/" + name], () => until(() => reads >= 1, what))
   }
 
   // The view as drawn.
@@ -203,7 +203,7 @@ ShellRoot {
       blocker.source = "file://" + fifo
       show({ backdrop: home + "/no-backdrop.ppm", picture: halves })
       check(!view.revealed, "a picture loading: the view is not shown")
-      until(() => view.pictureThere, 3000, "a picture loading: found in its folder")
+      until(() => view.pictureThere, "a picture loading: found in its folder")
     },
     () => grab(seen => {
       check(seen.drawn === 0, "a picture loading: nothing drawn, only the window's black (" + seen.drawn + " of " + seen.cells + " cells)")
@@ -217,9 +217,9 @@ ShellRoot {
     // The picture comes: then the picture, blurred, with the card.
     () => {
       Quickshell.execDetached(ppmCommand(fifo))
-      until(() => view.pictureShown, 5000, "the picture comes once the image thread is let go")
+      until(() => view.pictureShown, "the picture comes once the image thread is let go")
     },
-    () => until(() => view.shown === 1, 1000, "the picture once it comes: faded in"),
+    () => until(() => view.shown === 1, "the picture once it comes: faded in"),
     () => grab(seen => {
       check(seen.drawn === seen.cells, "the picture once it comes: drawn over all of it (" + seen.drawn + " of " + seen.cells + ")")
       check(seen.right - seen.left > 60, "the picture once it comes: its dark half and its light half (" + Math.round(seen.left) + ", " + Math.round(seen.right) + ")")
@@ -247,11 +247,11 @@ ShellRoot {
     // not list).
     () => {
       show({ backdrop: home + "/no-backdrop.ppm", picture: home + "/missing.ppm" })
-      until(() => view.revealed, 1000, "a picture that is not there: the view is shown")
+      until(() => view.revealed, "a picture that is not there: the view is shown")
     },
     () => {
       check(!view.waited && !view.backdropThere && !view.pictureThere, "a picture that is not there: shown without the wait")
-      until(() => view.shown === 1, 1000, "a picture that is not there: faded in")
+      until(() => view.shown === 1, "a picture that is not there: faded in")
     },
     () => grab(seen => {
       check(seen.drawn === seen.cells && Math.abs(seen.right - seen.left) < 4, "a picture that is not there: the theme's colour all over, and the card (" + seen.drawn + " cells, " + Math.round(seen.left) + ", " + Math.round(seen.right) + ")")
@@ -261,9 +261,9 @@ ShellRoot {
     // One there that cannot be read: the same, once it has failed.
     () => {
       show({ picture: broken })
-      until(() => view.revealed, 3000, "a picture that cannot be read: the view is shown")
+      until(() => view.revealed, "a picture that cannot be read: the view is shown")
     },
-    () => until(() => view.shown === 1, 1000, "a picture that cannot be read: faded in"),
+    () => until(() => view.shown === 1, "a picture that cannot be read: faded in"),
     () => grab(seen => {
       check(seen.drawn === seen.cells && Math.abs(seen.right - seen.left) < 4, "a picture that cannot be read: the theme's colour all over, and the card (" + seen.drawn + " cells, " + Math.round(seen.left) + ", " + Math.round(seen.right) + ")")
       next()
@@ -281,13 +281,13 @@ ShellRoot {
         until(() => {
           if (!view.waited && (view.revealed || view.shown > 0)) early = true
           return view.waited
-        }, 3000, "a picture that does not come: waited for")
+        }, "a picture that does not come: waited for")
       })
     },
     () => {
       const after = waitedAt - madeAt
       check(!early && after >= 1425 && after < 2200, "a picture that does not come: nothing until 1.5 s are over, then the wait is (" + after + " ms)")
-      until(() => view.shown === 1, 1000, "a picture that does not come: faded in")
+      until(() => view.shown === 1, "a picture that does not come: faded in")
     },
     () => grab(seen => {
       check(view.revealed && !view.pictureShown && seen.drawn === seen.cells, "a picture that does not come: the theme's colour after 1.5 s (" + seen.drawn + " cells)")
@@ -300,11 +300,11 @@ ShellRoot {
     () => {
       show({ backdrop: backdrop, fadeIn: true })
       check(view.backdropShown && !view.revealed, "a fade: not shown before the window's first frame")
-      until(() => view.revealed, 3000, "a fade: shown after the window's first frame")
+      until(() => view.revealed, "a fade: shown after the window's first frame")
     },
     () => {
       check(view.shown < 1, "a fade: the picture comes in, not at once (" + view.shown.toFixed(2) + ")")
-      until(() => view.shown === 1, 1000, "a fade: faded in")
+      until(() => view.shown === 1, "a fade: faded in")
     },
     () => grab(seen => {
       check(seen.drawn === seen.cells && seen.right - seen.left > 60, "a fade: then the finished view (" + seen.drawn + " cells, " + Math.round(seen.left) + ", " + Math.round(seen.right) + ")")
@@ -325,7 +325,10 @@ ShellRoot {
   // for.
   property bool early: false
 
-  // Polls <ok> every 50 ms until it holds or <ms> pass; a check either way.
+  // Polls <ok> every 50 ms until it holds or 5 s pass; a check either way.
+  // The deadline is the same for every look, and long: it is how long a
+  // loaded machine may take (a fade's frames drawn in software, there), not
+  // the check. What is about time is measured (waitedAt, madeAt).
   Timer {
     id: poll
     interval: 50
@@ -342,10 +345,10 @@ ShellRoot {
     }
   }
 
-  function until(ok, ms, what) {
+  function until(ok, what) {
     poll.ok = ok
     poll.what = what
-    poll.deadline = Date.now() + ms
+    poll.deadline = Date.now() + 5000
     poll.restart()
   }
 
