@@ -205,7 +205,7 @@ calls() { cat "$SCRATCH/calls" 2>/dev/null || true; }
 @test "the root half's cap is the most Battery Life learns" {
   local cap learned
   cap=$(sed -n 's/^CAP=\([0-9]*\)$/\1/p' "$apply")
-  learned=$(sed -n 's/^EMPTY_MAX=\([0-9]*\)$/\1/p' "$REPO_ROOT/src/shell/plugins/batterylife/bin/batterylife")
+  learned=$(sed -n 's/^pub const EMPTY_MAX: u32 = \([0-9]*\);$/\1/p' "$REPO_ROOT/src/battery/src/learned.rs")
   [ -n "$cap" ]
   [ "$cap" = "$learned" ]
 }

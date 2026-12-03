@@ -7,12 +7,18 @@
 # makes the awkward cases testable at all — a battery cannot be asked to be
 # at 3% and charging on demand, and a suspend cannot be arranged to order.
 #
-#   bash test/roundtrip.sh
+#   bash src/battery/tests/roundtrip.sh
 
 set -uo pipefail
 
 HERE=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
-CLI="$HERE/../bin/batterylife"
+ROOT=$(cd -- "$HERE/../../.." && pwd)
+# nova-battery, built here where cargo is (as tests/unit builds its Rust), or
+# the one BATTERYLIFE_CLI names.
+if [[ -z ${BATTERYLIFE_CLI:-} ]] && command -v cargo >/dev/null; then
+  (cd -- "$ROOT" && cargo build --quiet --package nova-battery) || exit 1
+fi
+CLI=${BATTERYLIFE_CLI:-${CARGO_TARGET_DIR:-$ROOT/target}/debug/nova-battery}
 [[ -x $CLI ]] || {
   echo "test: $CLI is not executable" >&2
   exit 1

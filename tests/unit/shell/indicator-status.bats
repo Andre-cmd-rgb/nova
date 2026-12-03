@@ -24,8 +24,17 @@ layout() { # file id...
     --args "$@" >"$file"
 }
 
+# Battery Life's is nova-battery (src/battery), built once for these.
+setup_file() {
+  if command -v cargo >/dev/null; then
+    (cd "$REPO_ROOT" && cargo build --quiet --package nova-battery)
+  fi
+}
+
 status_of() { # plugin
-  run "$REPO_ROOT/src/shell/plugins/$1/bin/$1" indicator
+  local cli=$REPO_ROOT/src/shell/plugins/$1/bin/$1
+  [[ $1 != batterylife ]] || cli=${CARGO_TARGET_DIR:-$REPO_ROOT/target}/debug/nova-battery
+  run "$cli" indicator
 }
 
 @test "a plugin on the bar is said to be there" {

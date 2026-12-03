@@ -19,10 +19,13 @@ readonly bin=${NOVA_BIN:-/usr/lib/nova/bin}
 # the names gpg-agent, the screen-sharing portal, mobile-data and the tray's
 # menu run it by; nova-launch starts every app, from keys, the menu and the
 # helpers, and takes a command, not a verb; nova-calendar-sync is the
-# Calendar's and nova-screensaver-effect the screensaver's. A compiled helper
+# Calendar's and nova-screensaver-effect the screensaver's; nova-battery-info
+# is the power panel's and the battery notification's. A compiled helper
 # missing here is listed with no summary (tests/unit/cli/dispatcher.bats).
 declare -A compiled=(
   [nova-apps-catalog]=""
+  [nova-battery]="Battery Life: measured runtime, draw and health of this battery"
+  [nova-battery-info]=""
   [nova-calendar-sync]=""
   [nova-keyring-migrate]=""
   [nova-launch]=""

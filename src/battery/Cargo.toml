@@ -1,0 +1,24 @@
+[package]
+name = "nova-battery"
+version = "1.0.0"
+edition = "2021"
+description = "Battery Life's record of how long this battery lasts (nova battery), and the battery panel's line (nova-battery-info)"
+license = "MIT"
+rust-version = "1.89"
+
+# No crates, as everywhere in Nova. It runs every minute on battery and at
+# each look at the battery panel, so it starts with libc alone: the kernel's
+# files are read directly, and the few programs it asks (journalctl,
+# upower, busctl) are asked only where their answer is needed.
+
+[lib]
+name = "nova_battery"
+path = "src/lib.rs"
+
+[[bin]]
+name = "nova-battery"
+path = "src/main.rs"
+
+[[bin]]
+name = "nova-battery-info"
+path = "src/bin/nova-battery-info.rs"

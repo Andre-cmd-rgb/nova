@@ -1,0 +1,180 @@
+//! Files written whole or not at all, locks with a time limit, and the
+//! programs on PATH.
+
+use std::env;
+use std::ffi::{OsStr, OsString};
+use std::fs::{self, File, OpenOptions, TryLockError};
+use std::io::{self, Write};
+use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::thread;
+use std::time::{Duration, Instant};
+
+/// Writes <path> through a temporary file beside it and a rename, so that a
+/// reader (the shell follows `empty` as it changes) sees the old contents
+/// or the new, and a cut in the middle leaves the old. A link is written
+/// through, to where it leads (a config file kept with one's dotfiles). With
+/// <keep> a file there keeps its mode; a new one gets <mode>, less the
+/// umask.
+pub fn write_atomic(path: &Path, contents: &[u8], mode: u32, keep: bool) -> io::Result<()> {
+    let target = match fs::symlink_metadata(path) {
+        Ok(m) if m.file_type().is_symlink() => fs::canonicalize(path)?,
+        _ => path.to_path_buf(),
+    };
+    let kept = if keep {
+        fs::metadata(&target)
+            .ok()
+            .map(|m| m.permissions().mode() & 0o7777)
+    } else {
+        None
+    };
+    let name = target
+        .file_name()
+        .ok_or_else(|| io::Error::other("no file name"))?;
+    let mut last = io::Error::other("no temporary file");
+    for attempt in 0..100u32 {
+        let mut tmp_name = OsString::from(".");
+        tmp_name.push(name);
+        tmp_name.push(format!(".{}.{attempt}", std::process::id()));
+        let tmp = target.with_file_name(tmp_name);
+        let file = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(mode)
+            .open(&tmp);
+        let mut file = match file {
+            Ok(f) => f,
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
+                last = e;
+                continue;
+            }
+            Err(e) => return Err(e),
+        };
+        let written = file
+            .write_all(contents)
+            .and_then(|()| match kept {
+                Some(mode) => file.set_permissions(fs::Permissions::from_mode(mode)),
+                None => Ok(()),
+            })
+            .and_then(|()| file.sync_all())
+            .and_then(|()| fs::rename(&tmp, &target));
+        if written.is_err() {
+            let _ = fs::remove_file(&tmp);
+        }
+        return written;
+    }
+    Err(last)
+}
+
+/// Opens <path> as a lock file and takes the lock on it, waiting at most
+/// <wait>, as `flock -w`: the lock holds while the File is kept.
+pub fn lock(path: &Path, wait: Duration) -> io::Result<File> {
+    let file = OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .open(path)?;
+    let until = Instant::now() + wait;
+    loop {
+        match file.try_lock() {
+            Ok(()) => return Ok(file),
+            Err(TryLockError::WouldBlock) if Instant::now() < until => {
+                thread::sleep(Duration::from_millis(20))
+            }
+            Err(TryLockError::WouldBlock) => return Err(io::ErrorKind::TimedOut.into()),
+            Err(TryLockError::Error(e)) => return Err(e),
+        }
+    }
+}
+
+/// Where <name> is on PATH, as `command -v` finds it: the first entry that
+/// is an executable file.
+pub fn which(name: &str) -> Option<PathBuf> {
+    if name.contains('/') {
+        return executable(Path::new(name)).then(|| PathBuf::from(name));
+    }
+    let path = env::var_os("PATH")?;
+    env::split_paths(&path)
+        .map(|dir| {
+            if dir.as_os_str().is_empty() {
+                PathBuf::from(".")
+            } else {
+                dir
+            }
+            .join(name)
+        })
+        .find(|p| executable(p))
+}
+
+fn executable(path: &Path) -> bool {
+    fs::metadata(path).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+}
+
+/// What <program> printed and whether it succeeded; None where it could not
+/// be run. No input, and its errors go nowhere.
+pub fn output<S: AsRef<OsStr>>(program: &str, args: &[S]) -> Option<(bool, Vec<u8>)> {
+    let out = Command::new(program)
+        .args(args)
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output()
+        .ok()?;
+    Some((out.status.success(), out.stdout))
+}
+
+/// What a `$( )` makes of a program's output: trailing newlines gone.
+pub fn chomp(mut bytes: Vec<u8>) -> Vec<u8> {
+    while bytes.last() == Some(&b'\n') {
+        bytes.pop();
+    }
+    bytes
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testing::Scratch;
+
+    #[test]
+    fn writes_whole_keeps_the_mode_and_writes_through_a_link() {
+        let s = Scratch::new();
+        let file = s.path().join("empty");
+        write_atomic(&file, b"one\n", 0o600, true).unwrap();
+        assert_eq!(fs::read(&file).unwrap(), b"one\n");
+        assert_eq!(
+            fs::metadata(&file).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+        fs::set_permissions(&file, fs::Permissions::from_mode(0o644)).unwrap();
+        write_atomic(&file, b"two\n", 0o600, true).unwrap();
+        assert_eq!(
+            fs::metadata(&file).unwrap().permissions().mode() & 0o777,
+            0o644
+        );
+        let real = s.path().join("dotfiles-config");
+        fs::write(&real, "A=1\n").unwrap();
+        let link = s.path().join("config");
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        write_atomic(&link, b"A=2\n", 0o600, true).unwrap();
+        assert!(fs::symlink_metadata(&link)
+            .unwrap()
+            .file_type()
+            .is_symlink());
+        assert_eq!(fs::read(&real).unwrap(), b"A=2\n");
+        // Nothing left beside them.
+        assert_eq!(fs::read_dir(s.path()).unwrap().count(), 3);
+    }
+
+    #[test]
+    fn a_lock_held_elsewhere_is_waited_for_and_given_up() {
+        let s = Scratch::new();
+        let path = s.path().join(".lock");
+        let held = lock(&path, Duration::from_secs(1)).unwrap();
+        let t0 = Instant::now();
+        assert!(lock(&path, Duration::from_millis(100)).is_err());
+        assert!(t0.elapsed() >= Duration::from_millis(100));
+        drop(held);
+        assert!(lock(&path, Duration::from_millis(100)).is_ok());
+    }
+}

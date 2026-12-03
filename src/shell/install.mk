@@ -1,7 +1,9 @@
 # nova-shell: the Quickshell desktop and the greeter entry point, run from
 # $NOVA_PATH/shell. Plugin helper scripts keep their executable bit, and the
-# ones people run are linked into the nova CLI: nova battery, nova screentime,
-# nova mobile-data, nova dictation. The plugins' manifests are also collected into
+# ones people run are linked into the nova CLI: nova screentime, nova
+# mobile-data, nova dictation. Battery Life's helper is nova-battery, a
+# program of its own (src/battery), and its bin/batterylife a link to that
+# install-battery-life makes. The plugins' manifests are also collected into
 # plugins/index.json, the one file the shell reads to find its plugins. The
 # Calculator's desktop entry and icon put it among the apps. The allocator's
 # and Qt's buffer settings (alloc/, Rust, built by the root cargo workspace)
@@ -10,11 +12,10 @@
 INSTALL_TARGETS += install-shell
 QML_DIRS        += src/shell
 SHELL_SOURCES   += $(shell find src/shell -name '*.sh' -o -path '*/plugins/*/bin/*' -type f)
-TEST_SCRIPTS    += src/shell/plugins/batterylife/test/roundtrip.sh
 
 # CLI name, then the plugin directory and script it runs
-SHELL_CLI := battery:batterylife/bin/batterylife screentime:screentime/bin/screentime \
-	mobile-data:mobile-data/bin/mobile-data dictation:dictation/bin/dictation
+SHELL_CLI := screentime:screentime/bin/screentime mobile-data:mobile-data/bin/mobile-data \
+	dictation:dictation/bin/dictation
 
 SHELL_DATA := $(shell cd src/shell && find . -type f \( -name '*.qml' -o -name '*.js' -o -name qmldir -o -name '*.json' \))
 SHELL_EXEC := $(shell cd src/shell && find . -type f \( -name '*.sh' -o -path './plugins/*/bin/*' \) ! -path '*/test/*')

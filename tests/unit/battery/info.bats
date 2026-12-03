@@ -6,6 +6,13 @@
 
 load ../test_helper
 
+# nova-battery-info is built once for these (src/battery).
+setup_file() {
+  if command -v cargo >/dev/null; then
+    (cd "$REPO_ROOT" && cargo build --quiet --package nova-battery)
+  fi
+}
+
 setup() {
   setup_scratch
   export NOVA_POWER_SUPPLY="$SCRATCH/power_supply"
@@ -37,7 +44,7 @@ STUB
 
 teardown() { teardown_scratch; }
 
-info="$REPO_ROOT/src/cli/bin/nova-battery-info"
+info="${CARGO_TARGET_DIR:-$REPO_ROOT/target}/debug/nova-battery-info"
 
 @test "no limit set: no threshold, whatever UPower would set" {
   echo 0 >"$BAT/charge_control_start_threshold"
@@ -255,7 +262,7 @@ nova_time() {
   # A panel, widget or script that took UPower's time (timeToEmpty in QML,
   # "time to empty" from upower -i) would give a second answer again.
   run grep -rlE 'timeToEmpty|time to empty' "$REPO_ROOT/src" "$REPO_ROOT/data" "$REPO_ROOT/installer"
-  [ "$output" = "$REPO_ROOT/src/cli/bin/nova-battery-info" ]
+  [ "$output" = "$REPO_ROOT/src/battery/src/info.rs" ]
 }
 
 # A battery seen to run out at 11 % of its gauge (Battery Life, nova battery
