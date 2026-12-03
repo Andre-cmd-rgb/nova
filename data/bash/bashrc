@@ -298,12 +298,13 @@ __nova_prompt_repo() {
 }
 
 # In PS1, the status of the command that ran, if it failed, muted: "exit 1",
-# or "cancelled" for 130, Ctrl+C, after which the terminal shows only ^C. A
-# command another signal ended has bash's own words for it already, on a
-# line of their own ("Killed", "Terminated", a job's line for Ctrl+Z), so
-# its status stays a number. bash keeps $? through drawing the prompt by
-# itself, so this returns 0: a status of its own would end a shell with
-# errexit on.
+# or "cancelled" for 130, Ctrl+C, after which the terminal shows only ^C.
+# Any other status stays a number. bash names most signals on a line of its
+# own ("Killed" for 137, "Terminated" for 143, a job's line for Ctrl+Z), but
+# not all: a pipe's writer whose reader stopped early (SIGPIPE, 141, seen
+# with pipefail) comes with no words, and is shown as "exit 141". bash keeps
+# $? through drawing the prompt by itself, so this returns 0: a status of
+# its own would end a shell with errexit on.
 __nova_prompt_status() { # status
   REPLY=''
   [[ -n ${__nova_prompt_ran-} && $1 != 0 ]] || return 0
