@@ -102,6 +102,17 @@ impl Journal {
         Ok(())
     }
 
+    /// The matches before this, or those after it: entries of one kind or
+    /// of another (nova sleep report's kernel lines, or its programs').
+    pub fn add_disjunction(&mut self) -> Result<()> {
+        // SAFETY: a live journal.
+        check(
+            unsafe { ffi::sd_journal_add_disjunction(self.raw) },
+            "matching journal entries",
+        )?;
+        Ok(())
+    }
+
     pub fn seek_head(&mut self) -> Result<()> {
         // SAFETY: a live journal.
         check(

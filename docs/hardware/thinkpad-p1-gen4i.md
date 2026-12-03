@@ -11,7 +11,7 @@ a login screen.
 - **What this is:** the lab notebook of Nova's power work on the ThinkPad P1 Gen 4i (i7-11850H, RTX A2000, a 3840x2400 panel): how Nova wires it, 61 numbered facts, and what was measured.
 - **The facts are cited by number** from code comments and commit messages ("fact 54"), so their numbers never change.
 - **The discrete GPU off the bus** reclaims about 6.2 W on battery: 3.0 h on a 60.4 Wh charge, where it was about 2.3 h.
-- **Sleep** costs 1.26 W in S3, so Nova suspends, then hibernates after 2 h on battery.
+- **Sleep** cost 1.26 W in S3 (fact 26), so Nova suspends, then hibernates after 2 h on battery. On 2026-12-03 (BIOS 1.36) the firmware offered only s2idle, where fact 38 found S3: likely its Sleep State setting (Config → Power), which decides. What a night costs, `nova sleep report` says ([Power and battery](../power.md#how-a-night-went)).
 - **A monitor on one of the NVIDIA card's outputs stays dark.** The desktop runs on the Intel GPU and never drives that card's three outputs (`DP-5`, `DP-6`, `HDMI-A-2`; fact 53). Which of the laptop's ports they are, HDMI or USB-C, has not been tried port by port.
 - **The idle desktop** fell from 10.7 W to 8.5 W once two USB devices could autosuspend and the package reached PC10 (fact 54).
 - **Three hard lock-ups had one cause**: a PCI access to the discrete GPU's power domain after it was gone (facts 9 and 10).

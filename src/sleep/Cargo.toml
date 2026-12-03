@@ -1,0 +1,17 @@
+[package]
+name = "nova-sleep"
+version = "1.0.0"
+edition = "2021"
+description = "nova sleep report: each recent sleep in plain words, from what nova-sleep, the kernel and logind wrote in the journal"
+license = "MIT"
+rust-version = "1.89"
+
+# No crates, as everywhere in Nova: the journal comes from the system's
+# libsystemd, through nova-sd.
+
+[[bin]]
+name = "nova-sleep-report"
+path = "src/main.rs"
+
+[dependencies]
+nova-sd = { path = "../sd" }

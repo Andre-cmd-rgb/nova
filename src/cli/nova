@@ -34,6 +34,7 @@ declare -A compiled=(
   [nova-screensaver-effect]=""
   [nova-share-picker]=""
   [nova-sim-pin]=""
+  [nova-sleep-report]="How each recent sleep went: how deep, what it cost the battery, what woke it"
   [nova-theme]="Switch themes and backgrounds, and read theme colors"
   [nova-tray-quit]=""
   [nova-undervolt]=""

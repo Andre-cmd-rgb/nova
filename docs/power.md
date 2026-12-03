@@ -30,6 +30,9 @@ Its two AMD graphics actions (a dimmer backlight with more contrast at a low bat
 ## Sleep
 
 - Closing the lid suspends. **After two hours asleep on battery the computer hibernates**, so it does not drain in a bag; plugged in it never hibernates. At the battery's last 2% it hibernates at once.
+- **The screen locks before the computer sleeps**, so it wakes to the lock, never to your desktop. Closing the lid asks for the lock at once, and the computer sleeps as soon as the lock is up; only if a display came or went just then does the lock first wait half a second for the screens to settle. For the first seconds after a wake, the lock tries the fingerprint reader again within a second until it is back, so a finger opens it as soon as the reader can.
+- **With the lid shut, only opening it wakes the computer**, or the power button, or the timer that hibernates it. The keys, the touchpad and USB devices do not: a mouse moved on the desk, a key the screen presses in a bag. A USB network adapter set to Wake-on-LAN keeps it. With the lid open, or another display plugged in, they wake it as usual.
+- **A lid shut again just after a wake sleeps 15 seconds later.** For that long after a wake, or a start, the computer waits for a dock's displays to come back before it takes a shut lid for sleep. A dock slower than that (a DisplayLink one, or displays chained on one cable) can be given longer: a file such as `/etc/systemd/logind.conf.d/20-dock.conf` with the lines `[Login]` and `HoldoffTimeoutSec=30s`, read at the next start.
 - **A battery that runs out early is learned.** A worn or third-party battery's gauge can be a tenth out, and the computer goes off at 10% shown, before anything can hibernate. A start that followed such a power cut is noticed. Once it has gone off twice at the same place, within 3 points, Nova counts that reading as empty: the charge shown runs from there, the time left is to where it hibernates, and the 10% warning comes on that scale. Once alone moves nothing, as a freeze that drained the battery looks the same. A charge limit reads as itself on it: held at 80%, it shows 80%. Where Nova hibernates, the gauge's percent, is about 2% of what is above the point, or a point above the highest time it went off or stopped short near it, at most 25%. With the charge shown in whole percent, that is about 1–4% shown. It warns 20 seconds before, when a charger still stops it, and tries once per discharge. It hibernates past any program holding sleep off, through a root unit that checks the battery itself. Where the computer cannot hibernate now (no swap, or too little for what is in memory), it never shuts down instead: the notice says to plug in or save your work. A point moves up when the battery goes off above it; it never moves down by itself, as Nova hibernates before a run could show the battery holds out longer. Settings → Battery says where it runs out, with Forget; so does `nova battery health`, and `nova battery forget empty` forgets it too. A battery put in its place starts again, and so does a gauge that relearns its size.
 - Settings → Battery sets what a closed lid does while plugged in, what the power button does, and how long before hibernating:
 
@@ -42,6 +45,40 @@ nova power hibernate 4h        # hibernate after four hours asleep on battery (o
 On the lock screen the power button opens nothing: the menu and Shut Down do nothing there, Sleep still sleeps, and holding the button down powers the computer off as always. While the desktop is not answering (starting again after an update, say), a press is taken for one on the lock screen, except that Shut Down still shuts down when the screen is not locked.
 
 Waking from hibernation is a full start, which is why Nova keeps the start short.
+
+### How deep it sleeps
+
+A computer sleeps in one of two ways, and its firmware decides which it offers:
+
+- **S3**: the firmware powers the processor off and keeps the memory alive.
+- **s2idle**: the processor sleeps as deep as it can (S0ix, or Modern Standby), but only once every device is down too. AMD's laptops since the Ryzen 6000 offer only this, and so do most Intel ones since the 11th generation. On some ThinkPads the firmware setup's Sleep State (under Config → Power) chooses between the two.
+
+In s2idle **one device left awake keeps the whole computer out of its deep sleep**, and the battery then drains almost as fast as awake with the screen off. An NVIDIA card on the bus is the usual one: its driver puts the card down for the sleep only when allowed (`NVreg_EnableS0ixPowerManagement=1`), and only where the computer and the card both can. `nova doctor` warns when the driver says it could but does not, and the card stays awake; a card the driver puts down while idle is a risk only when a program uses it as the lid shuts, which it mentions without a warning. The [X13 Gen 4 AMD's notes](hardware/thinkpad-x13-gen4-amd-sleep.md) list what else AMD's own checks look for.
+
+### How a night went
+
+`nova sleep report` shows each sleep of the last week, oldest first:
+
+```
+$ nova sleep report
+This computer sleeps in s2idle (S0ix), the only one: the firmware offers no S3.
+
+Wed 2 Dec 23:00 to Thu 3 Dec 07:00, 8 h 0 min, on battery
+  went to sleep  0.90 s after the lid shut; locked 0.30 s after it
+  asleep         2 h 0 min suspended, in deep sleep (S0ix) 97% of it; then 6 h 0 min hibernated
+  battery        89% to 88%; while suspended 0.3% an hour (0.30 W)
+  woke           the lid opening; the fingerprint reader listened 1.4 s after
+  hibernated     by its timer, after 2 h 0 min suspended on battery
+  could not wake the keyboard, USB Receiver (the lid was shut)
+```
+
+- **went to sleep**: how long after the lid shut (or the sleep key, or the power button) the computer slept, and when the lock was up. "NOT locked" means the lock was not up in time; the screens then stayed off after the wake until it was.
+- **asleep**: how long, and for how much of the suspend the processor was in its deep sleep; S3 says so. Then the hibernate, if it came.
+- **battery**: the charge before and after, and what it cost an hour while suspended: a hibernate draws next to nothing, so its hours are left out of the rate. Above 1.5% an hour it says high. Plugged in, nothing.
+- **woke**: what woke it, how long the devices took to come back (a suspend's), and how long after the wake the fingerprint reader listened, where it did within 5 seconds.
+- **likely why**: for a sleep that cost much, or missed its deep sleep, what was written down that explains it: the kernel's own words on what kept it awake, an NVIDIA card, the firmware stirring it again and again. When nothing explains it, `sudo nova power doctor` soon after such a sleep looks at the devices.
+
+To measure a night: charge, unplug, close the lid in the evening, and run `nova sleep report` in the morning. `--days 30` reaches further back. The report reads what Nova's sleep hook (`nova-sleep`) writes in the journal before and after each sleep, beside the kernel's and the lock's own lines; the system's part of the journal is readable by the administrators (wheel). `journalctl -o export --since -2d > night.export` keeps a night's to read elsewhere with `nova sleep report --from night.export`.
 
 ## The discrete GPU
 
@@ -89,7 +126,7 @@ The kernel marks itself tainted at the first offset written, until the next star
 
 ## What uses the power
 
-`sudo nova power doctor` names what keeps the computer out of its deepest idle state: devices that never sleep, the package C-states (on Intel), how deep the last sleep went (and on AMD what held it back, when it never got there), the panel's self-refresh. `nova doctor` warns when the last sleep never reached the processor's deep sleep, which empties the battery almost as fast as staying awake. `powertop` covers the rest.
+`sudo nova power doctor` names what keeps the computer out of its deepest idle state: devices that never sleep, the package C-states (on Intel), how deep the last sleep went (and on AMD what held it back, when it never got there), the panel's self-refresh. `nova doctor` warns when the last sleep never reached the processor's deep sleep, which empties the battery almost as fast as staying awake, and when an NVIDIA card's driver may not put it down for a sleep. `nova sleep report` says how each recent sleep went. `powertop` covers the rest.
 
 | Command | Does |
 |---|---|
@@ -102,5 +139,6 @@ The kernel marks itself tainted at the first offset written, until the next star
 | `sudo nova power boost [minutes\|off]` | lift the CPU caps for a while (the P1's governor) |
 | `sudo nova power doctor` | what keeps the computer awake |
 | `nova battery`, `sessions`, `health` | Battery Life: the time left by what the battery actually gave, past runs, wear |
+| `nova sleep report` | how each recent sleep went: how deep, what it cost the battery, what woke it |
 
 Battery Life (`nova battery`, Settings → Battery) keeps its record as it goes: a reading a minute on battery and one every five minutes plugged in, each the charge, the draw and the battery's size. A reading costs under a millisecond of the processor, and but for the first of each start, which reads the journal, starts no other program.
