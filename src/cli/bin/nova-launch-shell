@@ -28,28 +28,65 @@ trap on_signal HUP INT TERM
 # (src/shell/alloc): what the shell starts, from an app to a notification's
 # action, inherits its environment, so a MALLOC_CONF or a QSG_ variable there
 # would have reached them all.
-# systemd-cat runs without it.
+# What writes its log to the journal (systemd-cat, sed) runs without it.
 # A shell from a tree without the library runs with jemalloc's own settings.
 ALLOC=${NOVA_SHELL_ALLOC:-/usr/lib/nova/libnova_shell_alloc.so}
 preload=()
 if [[ -f $ALLOC ]]; then preload=(env "LD_PRELOAD=$ALLOC${LD_PRELOAD:+:$LD_PRELOAD}"); fi
 
+# Each line of Quickshell's, as the journal's priority for its level, in
+# sd-daemon's "<N>" before it (systemd-cat reads it): DEBUG 7, INFO 6, WARN 4,
+# ERROR 3, FATAL 2, so that `journalctl -p warning` has the shell's warnings
+# and the debug lines can be left out. A line with no level of its own is a
+# message's next line when it is indented or a place (a binding loop's
+# file:///…:22:3): it has the level of the line before, but never below
+# info. Any other is another program's (PAM's, a library's on stderr), at
+# info whatever the line before it was, and so are the indented lines after
+# it. Quickshell writes the levels so only with --no-color.
+LEVELS='1{x;s/^/<6>/;x}
+/^ DEBUG[ :]/{s/^/<7>/;x;s/.*/<6>/;x;b
+}
+/^  INFO[ :]/{s/^/<6>/;x;s/.*/<6>/;x;b
+}
+/^  WARN[ :]/{s/^/<4>/;x;s/.*/<4>/;x;b
+}
+/^ ERROR[ :]/{s/^/<3>/;x;s/.*/<3>/;x;b
+}
+/^ FATAL[ :]/{s/^/<2>/;x;s/.*/<2>/;x;b
+}
+/^([[:space:]]|file:)/{G;s/^(.*)\n(.*)$/\2\1/;b
+}
+s/^/<6>/;x;s/.*/<6>/;x'
+
 # Runs the shell until it exits, and returns its status. Its log goes to the
-# journal, as nova-shell: Quickshell keeps its own on a tmpfs, so a reboot
-# would take the trail of what it did before it died. It runs in the
-# background because bash holds a trap until a foreground command returns, and
-# cuts a wait short; systemd-cat execs Quickshell (through env, with the
-# library), so the job is the shell.
+# journal, as nova-shell (`journalctl -t nova-shell`: the entries carry the
+# PID of sed, which writes them, not the shell's): Quickshell keeps its own on
+# a tmpfs, so a reboot would take the trail of what it did before it died. It
+# runs in the background because bash holds a trap until a foreground command
+# returns, and cuts a wait short; Quickshell is the job itself (env execs it,
+# with the library), and its lines go to the journal through a pipe to sed,
+# which systemd-cat runs with its output on the journal. The pipe is the
+# launcher's child, not the shell's, and its end here is closed once the shell
+# has its own, so that sed ends with the shell.
+#
+# Quickshell keeps in its log in $XDG_RUNTIME_DIR (log.qslog, for `qs log`)
+# only the lines it shows (--no-detailed-logs): without it, every debug line
+# of its own (PipeWire's loop, each file a readout reads, each Hyprland
+# event, each desktop entry found at each rescan) went there too, 1 MB an
+# hour in memory, which no one read.
 #
 # Quickshell's reload on file changes is off. An update rewriting
 # $NOVA_PATH/shell would reload it from a half-written tree, and that failed
 # reload leaves a second engine behind, which turns the next restart's IPC
 # kill into a crash. Nova restarts the shell itself instead.
 run_shell() {
-  local status
+  local status journal
+  exec {journal}> >(exec systemd-cat -t nova-shell -- sed -u -E "$LEVELS")
   QS_DISABLE_FILE_WATCHER=1 QS_NO_RELOAD_POPUP=1 \
-    systemd-cat -t nova-shell -- "${preload[@]}" quickshell -n -p "$NOVA_PATH/shell" &
+    "${preload[@]}" quickshell -n --no-color --no-detailed-logs -p "$NOVA_PATH/shell" \
+    >&"$journal" 2>&1 {journal}>&- &
   shell=$!
+  exec {journal}>&-
   # A wait cut short by a signal returns as a shell killed by one does: the
   # shell is gone once it can no longer be signalled.
   while true; do

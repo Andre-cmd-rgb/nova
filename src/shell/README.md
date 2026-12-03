@@ -9,6 +9,12 @@ and the overlays are all plugins **inside** it. So:
 - opening a panel is an IPC call to a shell that is up already, with
   nothing to start.
 
+Its log is in the journal as `nova-shell`, each line at its own level:
+`journalctl -b -t nova-shell -p warning` lists its warnings and errors, and
+`-p info` leaves out its debug lines. A line another program writes there
+(PAM's) is at info. The entries carry the PID of the `sed` that writes them,
+not the shell's, so look for them by `-t nova-shell`, not by `_PID`.
+
 What is installed under `$NOVA_PATH/shell`:
 
 ```
