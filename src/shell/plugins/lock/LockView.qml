@@ -294,9 +294,9 @@ Item {
     BorderSurface {
       id: card
 
-      // The field keeps 18 px from the border on both sides, and on both
-      // sides as much again as the finger mark takes, so that the dots stay
-      // centred and never run under the mark.
+      // The field keeps Style.space(18) from the border on both sides, and
+      // on both sides as much again as the finger mark takes, so that the
+      // dots stay centred and never run under the mark.
       readonly property real side: edge.right + Style.space(18) + (view.fingerReady ? Math.round(mark.implicitWidth + Style.space(12)) : 0)
 
       anchors.centerIn: parent

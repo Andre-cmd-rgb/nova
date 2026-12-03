@@ -16,7 +16,9 @@ import "Popups.js" as Popups
 // through the host's own close() when it has one. A click anywhere but the
 // card and the bar closes it. <wantWidth> and <wantHeight> are what the
 // content would like, fitted to the screen (and the height to <tallest>
-// when set); <edgeColor> stands in for the theme's popup border.
+// when set); <wantWidth> is a bar panel's width, Style.spacing.panelWidth,
+// unless the panel says why its own differs. <edgeColor> stands in for the
+// theme's popup border.
 PopupWindow {
   id: popup
 

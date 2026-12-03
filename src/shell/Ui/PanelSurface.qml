@@ -10,7 +10,8 @@ import "Popups.js" as Popups
 // <opened>, its close()); the card is open while the host is, unless <open>
 // is bound to something else. <wantWidth> and <wantHeight> are what the
 // content would like, which the card fits to the screen, the height to
-// <tallest> as well when that is set. <centred> puts the card in the middle
+// <tallest> as well when that is set; <wantWidth> is a bar panel's width,
+// Style.spacing.panelWidth, unless the panel says why its own differs. <centred> puts the card in the middle
 // of the bar rather than at the widget. <keys> is the item to have the
 // keyboard while the card is open, mostly the PanelKeys round the content:
 // the compositor gives the surface the keyboard, and Qt needs an item with
