@@ -15,6 +15,17 @@ macro_rules! say {
 }
 pub(crate) use say;
 
+// A line for `journalctl -p debug` alone: what changes all day, the fan level
+// above all, which was most of the daemon's journal (340 lines in a boot).
+// journald takes the <7> in front for the line's priority.
+macro_rules! debug {
+    ($($a:tt)*) => {{
+        println!("<7>{}", format_args!($($a)*));
+        let _ = std::io::stdout().flush();
+    }};
+}
+pub(crate) use debug;
+
 pub(crate) fn read_trim(path: impl AsRef<Path>) -> Option<String> {
     fs::read_to_string(path).ok().map(|s| s.trim().to_string())
 }

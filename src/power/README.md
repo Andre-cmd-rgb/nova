@@ -299,8 +299,8 @@ Two curves, a level (0 to 7, then full speed) from the temperature it starts at:
 
 **The temperature** is the hottest of the package and the EC's own sensors: the board, and the discrete GPU while it is awake. The EC reads the card without waking it, and has nothing for it while it sleeps, when it makes no heat.
 
-- The curve reads an average of the last few seconds, the time the heatsink takes to follow, so the fans rise as heat builds and not at each one-second spike.
-- They come down a level at a time, once 3 °C below where the level starts for 12 s, so a build's pauses do not set them hunting.
+- The curve reads an average: of the last five seconds or so while the heat rises, the time the heatsink takes to follow, so the fans rise as heat builds and not at each one-second spike; of the last ten while it falls.
+- They rise at once and come down slowly, a level at a time, once the average is 3 °C below where the level starts: full speed after 30 s, levels 5 and 7 after 50 s each, the quiet levels after 12 s, counted while the heat falls or holds (up to a degree over the average: a steady 60 °C after a cooler minute stays just over an average closing in on it, and counted only under it, the fans stayed at 7 for good). With 12 s for every level a build's pauses set them hunting: 383 changes in a boot, a typical run 5, 7, 5, 4, 5, full in four minutes.
 
 Four things stand between that and a hot machine, in order:
 

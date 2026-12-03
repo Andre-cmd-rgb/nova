@@ -5,7 +5,7 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use crate::paths::FAN;
-use crate::sysfs::{read_trim, say, Writer};
+use crate::sysfs::{debug, read_trim, say, Writer};
 
 // The EC owns the fans unless told otherwise, and it takes them back on its own
 // if this process stops refreshing the watchdog. That ordering is the whole
@@ -51,7 +51,7 @@ impl Fans {
         // ten seconds is cheaper than being wrong about it for an hour.
         if (self.level != level || refreshed) && w.write(FAN, &format!("level {level}\n")) {
             if self.level != level {
-                say!("fan level {level}");
+                debug!("fan level {level}");
             }
             self.level = level.to_string();
         }
@@ -110,29 +110,60 @@ fn curve_level(curve: &[(f64, u8)], temp: f64) -> u8 {
 
 // The curve, read from the heat the fans can move rather than from every spike.
 // A burst takes the package to 90 °C for a second and the heatsink barely
-// notices, so the curve reads an average of the last few seconds (the heatsink
-// takes about that long to follow): the fans rise as heat builds, not at each
-// spike. They come down a level at a time, 3 °C below where the level starts
-// and 12 s later, so a build's pauses do not set them hunting. A package
-// at its critical temperature for three polls is not a spike: full speed at
-// once.
+// notices, so the curve reads an average: of the last five seconds or so as
+// the heat rises (the heatsink takes about that long to follow), so the fans
+// rise as heat builds, not at each spike; of the last ten as it falls, as a
+// heatsink cools slower than it warms. A package at its critical temperature
+// for three polls is not a spike: full speed at once.
+//
+// They rise at once and come down slowly, a level at a time, once the average
+// is 3 °C below where the level starts: full speed after 30 s, the loud
+// levels above 4 after 50 s each, the quiet ones after 12 s. That time counts
+// while the heat falls or holds, up to a degree over the average, so a load
+// coming back does not count as cool while the average climbs back to it.
+// With 12 s for every level, counted from the first cool poll, a build's
+// pauses set them hunting: 383 changes in one boot, a typical run 5, 7, 5, 4,
+// 5, full in four minutes, and a change is what is heard.
 pub(crate) struct FanCurve {
     pub(crate) level: u8,
     average: Option<f64>,
     hot_polls: u32,
-    lower_since: Option<Instant>,
+    // How long the heat has been under the level, counted while it falls or
+    // holds: a load coming back stops the count while the average climbs
+    // back, as a slow average rising through a cool stretch is no cooling.
+    cool_for: Duration,
+    last_step: Option<Instant>,
 }
 
 impl FanCurve {
-    const DOWN_AFTER: Duration = Duration::from_secs(12);
     const DOWN_MARGIN: f64 = 3.0;
+    // Over the average by more than this, the heat is rising: a degree, the
+    // sensors' step. A steady 60 °C after a cooler minute stays just over an
+    // average closing in on it, and counted as rising, it never counted as
+    // cool: the fans stayed at 7 for good after a load.
+    const RISING_BY: f64 = 1.0;
+    const RISE: f64 = 0.2;
+    const FALL: f64 = 0.1;
+
+    // How long the average must stay under a level before the fans come down
+    // from it.
+    fn down_after(level: u8) -> Duration {
+        Duration::from_secs(if level >= FULL {
+            30
+        } else if level > 4 {
+            50
+        } else {
+            12
+        })
+    }
 
     pub(crate) fn new() -> Self {
         FanCurve {
             level: 0,
             average: None,
             hot_polls: 0,
-            lower_since: None,
+            cool_for: Duration::ZERO,
+            last_step: None,
         }
     }
 
@@ -141,7 +172,8 @@ impl FanCurve {
         self.level = 0;
         self.average = None;
         self.hot_polls = 0;
-        self.lower_since = None;
+        self.cool_for = Duration::ZERO;
+        self.last_step = None;
     }
 
     pub(crate) fn step(
@@ -151,8 +183,15 @@ impl FanCurve {
         critical: f64,
         now: Instant,
     ) -> u8 {
-        let average = self.average.map_or(temp, |a| a + (temp - a) * 0.2);
+        let rising = self.average.is_some_and(|a| temp > a + Self::RISING_BY);
+        let average = self.average.map_or(temp, |a| {
+            a + (temp - a) * if rising { Self::RISE } else { Self::FALL }
+        });
         self.average = Some(average);
+        let since_last = self
+            .last_step
+            .map_or(Duration::ZERO, |t| now.saturating_duration_since(t));
+        self.last_step = Some(now);
         self.hot_polls = if temp >= critical {
             self.hot_polls + 1
         } else {
@@ -160,17 +199,19 @@ impl FanCurve {
         };
         if self.hot_polls >= 3 {
             self.level = FULL;
-            self.lower_since = None;
+            self.cool_for = Duration::ZERO;
             return FULL;
         }
         let want = curve_level(curve, average);
         if want >= self.level || curve_level(curve, average + Self::DOWN_MARGIN) >= self.level {
             self.level = self.level.max(want);
-            self.lower_since = None;
+            self.cool_for = Duration::ZERO;
             return self.level;
         }
-        let since = *self.lower_since.get_or_insert(now);
-        if now.duration_since(since) >= Self::DOWN_AFTER {
+        if !rising {
+            self.cool_for += since_last;
+        }
+        if self.cool_for >= Self::down_after(self.level) {
             // The curve's next level down, or still.
             self.level = curve
                 .iter()
@@ -178,7 +219,7 @@ impl FanCurve {
                 .filter(|level| *level < self.level)
                 .max()
                 .unwrap_or(0);
-            self.lower_since = Some(now);
+            self.cool_for = Duration::ZERO;
         }
         self.level
     }
@@ -233,8 +274,11 @@ mod tests {
         assert_eq!(levels, [0, 0, 0, FULL]);
     }
 
+    // Full speed held 30 s once the heat is gone, the levels above 4 50 s
+    // each, the quiet ones 12 s: a load's end is heard as a slow fall, not as
+    // steps every few seconds.
     #[test]
-    fn the_fans_come_down_a_level_at_a_time_once_cool_for_twelve_seconds() {
+    fn the_fans_come_down_a_level_at_a_time_and_slowly_from_the_loud_ones() {
         let mut curve = FanCurve::new();
         let now = Instant::now();
         heat(&mut curve, AC_CURVE, &[95.0; 4], now);
@@ -242,14 +286,34 @@ mod tests {
         let levels = heat(
             &mut curve,
             AC_CURVE,
-            &[40.0; 40],
+            &[40.0; 240],
             now + Duration::from_secs(4),
         );
-        // The average takes a few seconds to fall past full's start, then 12 s
-        // a step: 7, then 5.
-        assert_eq!(levels[..10], [FULL; 10]);
-        assert!(levels.contains(&7) && levels.contains(&5), "{levels:?}");
-        assert_eq!(levels.iter().filter(|l| **l == 7).count(), 12);
+        let polls_at = |level: u8| levels.iter().filter(|l| **l == level).count();
+        assert!(polls_at(FULL) >= 30, "{levels:?}");
+        assert_eq!(polls_at(7), 50, "{levels:?}");
+        assert_eq!(polls_at(5), 50, "{levels:?}");
+        assert_eq!(polls_at(4), 12, "{levels:?}");
+        assert_eq!(polls_at(3), 12, "{levels:?}");
+        assert!(levels.windows(2).all(|w| w[1] <= w[0]), "{levels:?}");
+        assert_eq!(*levels.last().unwrap(), 0);
+    }
+
+    // A build plugged in: forty seconds of work, then twenty-five of linking
+    // or waiting on the disk, ten minutes long. The fans reach full speed and
+    // stay there. With 12 s a step they went full, 7, 5 and back up in
+    // every pause, 38 changes in the ten minutes.
+    #[test]
+    fn a_build_s_pauses_do_not_set_the_fans_hunting() {
+        let mut curve = FanCurve::new();
+        let temps: Vec<f64> = (0..10)
+            .flat_map(|_| [90.0; 40].into_iter().chain([62.0; 25]))
+            .collect();
+        let levels = heat(&mut curve, AC_CURVE, &temps, Instant::now());
+        let top = levels.iter().position(|l| *l == FULL).unwrap();
+        assert!(top < 20, "{levels:?}");
+        let changes = levels[top..].windows(2).filter(|w| w[0] != w[1]).count();
+        assert_eq!(changes, 0, "{levels:?}");
     }
 
     #[test]
@@ -266,5 +330,25 @@ mod tests {
             now + Duration::from_secs(30),
         );
         assert!(levels.iter().all(|l| *l == 4), "{levels:?}");
+    }
+
+    // A load, a minute a little cooler, then a steady 60 °C: the fans come
+    // down to the level the 60 holds (2, within 3 °C of where it starts) in
+    // under three minutes. Counted only while the heat was under the
+    // average, they stayed at 7 for good, as a steady 60 read just over an
+    // average closing in on it.
+    #[test]
+    fn a_steady_heat_after_a_load_brings_the_fans_down() {
+        let mut curve = FanCurve::new();
+        let temps: Vec<f64> = [90.0; 60]
+            .into_iter()
+            .chain([55.0; 60])
+            .chain([60.0; 1800])
+            .collect();
+        let levels = heat(&mut curve, AC_CURVE, &temps, Instant::now());
+        assert_eq!(levels[59], FULL);
+        let down = levels.iter().skip(60).position(|l| *l == 2);
+        assert!(down.is_some_and(|s| s < 180), "{down:?}");
+        assert_eq!(*levels.last().unwrap(), 2);
     }
 }
