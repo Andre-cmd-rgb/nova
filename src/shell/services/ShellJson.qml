@@ -13,7 +13,8 @@ import "Layout.js" as Layout
 // each time one is read anew. The CLI works it out the same way
 // (nova-shell-config's in_effect), including what an older file says the way
 // it no longer is said (Screen Time's entry in the bar, a plugin Nova no
-// longer has: Layout.upgraded), written so at the next save by either side.
+// longer has: Layout.upgraded), and a widget Nova's bar gained since that a
+// bar of one's own lacks, written so at the next save by either side.
 QtObject {
   id: shellJson
 
@@ -117,7 +118,7 @@ QtObject {
 
   function settle() {
     if (!defaultsSeen || !userSeen) return
-    current = withBar(Layout.upgraded(chosen()))
+    current = withBar(Layout.upgraded(chosen(), defaults))
     ready = true
   }
 

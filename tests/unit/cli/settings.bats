@@ -230,7 +230,8 @@ state() { nova-settings state | jq -c "$1"; }
 @test "state: the user's shell.json, and Nova's default when theirs is broken" {
   mkdir -p "$HOME/.config/nova"
   echo '{"version":1,"idle":{"lock":600},"bar":{"transparent":false,"layout":{"left":[{"id":"nova.menu"}]}}}' >"$HOME/.config/nova/shell.json"
-  [ "$(state '[.lock.seconds, .bar.transparent, .bar.shown]')" = '[600,false,["nova.menu"]]' ]
+  # With the privacy indicator, which Nova's bar gained (Layout.js's ADDED).
+  [ "$(state '[.lock.seconds, .bar.transparent, .bar.shown]')" = '[600,false,["nova.menu","nova.privacy"]]' ]
   echo '{broken' >"$HOME/.config/nova/shell.json"
   [ "$(state '[.lock.seconds, .bar.transparent]')" = '[300,true]' ]
 }
@@ -284,7 +285,7 @@ state() { nova-settings state | jq -c "$1"; }
 @test "state: a widget switched off is not shown, and the tray icons hidden are listed" {
   mkdir -p "$HOME/.config/nova"
   echo '{"version":1,"bar":{"layout":{"left":[{"id":"nova.menu"},{"id":"nova.media","off":true}],"right":[{"id":"nova.tray","hidden":["Telegram","nm-applet"],"names":{"Telegram":"Telegram Desktop","x":7}},{"id":"nova.weather","off":false}]}}}' >"$HOME/.config/nova/shell.json"
-  [ "$(state .bar.shown)" = '["nova.menu","nova.tray","nova.weather"]' ]
+  [ "$(state .bar.shown)" = '["nova.menu","nova.privacy","nova.tray","nova.weather"]' ]
   [ "$(state .bar.hiddenTray)" = '["Telegram","nm-applet"]' ]
   [ "$(state .bar.hiddenTrayNames)" = '{"Telegram":"Telegram Desktop"}' ]
   echo '{"version":1,"bar":{"layout":{"right":["nova.tray"]}}}' >"$HOME/.config/nova/shell.json"

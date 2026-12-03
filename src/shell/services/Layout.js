@@ -297,18 +297,55 @@ function dropRetired(config) {
   }
 }
 
+// The widgets Nova's own bar gained after people had bars of their own,
+// which a bar of one's own would otherwise never show. The privacy
+// indicator was the first. Kept in step with nova-shell-config's
+// SHELL_CONFIG_ADDED (tests/unit/cli/bar.bats). A bar records in bar.added
+// the ones it has had put in it, Nova's own bar all of them, so that each
+// comes once: one taken out by hand stays out.
+var ADDED = ["nova.privacy"]
+
+// Whether <config>'s own bar has had widget <id> put in it: bar.added.
+function hadAdded(config, id) {
+  return Array.isArray(config.bar.added) && config.bar.added.indexOf(id) >= 0
+}
+
+// Whether <config>'s own bar lacks widget <id>, which Nova's bar
+// (<defaults>) has: not named anywhere in it, not even switched off (an
+// entry switched off stays), nor in plugins or disabledPlugins.
+function lacks(config, defaults, id) {
+  return isObject(config) && isObject(config.bar) && isObject(config.bar.layout)
+    && find(defaults, id, "") !== null && locate(config, id) === null && !isOff(config, id)
+}
+
 // <config> as this shell reads it: a retired plugin is not named in it
 // (dropRetired); a bar entry of a plugin whose widget is now a plugin of its
 // own becomes that widget's entry, switched off where it stands (so that
 // switching the widget on puts it back there), keeping its settings; and the
-// plugin, if the entry was on, is named in plugins, so it is on as before. A
-// new object when that changed anything, else <config>.
-function upgraded(config) {
+// plugin, if the entry was on, is named in plugins, so it is on as before.
+// A widget of ADDED that a bar of one's own has not had put in it yet
+// (bar.added) and lacks is put in it where Nova's bar (<defaults>) has it,
+// next to the same neighbours (homePlace), and recorded in bar.added
+// whether it was put or not. A new object when that changed anything, else
+// <config>.
+function upgraded(config, defaults) {
   var gone = namesRetired(config)
   var older = Object.keys(SPLIT).filter(function(plugin) { return find(config, plugin, "") !== null })
-  if (!gone && older.length === 0) return config
+  // Only with Nova's bar to go by, and only in a bar of one's own.
+  var ownBar = isObject(defaults) && isObject(config) && isObject(config.bar) && isObject(config.bar.layout)
+  var unrecorded = ownBar ? ADDED.filter(function(id) { return !hadAdded(config, id) }) : []
+  var added = unrecorded.filter(function(id) { return lacks(config, defaults, id) })
+  if (!gone && older.length === 0 && unrecorded.length === 0) return config
   var copy = JSON.parse(JSON.stringify(config))
   if (gone) dropRetired(copy)
+  added.forEach(function(id) {
+    var section = find(defaults, id, "").section
+    if (!Array.isArray(copy.bar.layout[section])) copy.bar.layout[section] = []
+    var spot = homePlace(copy, defaults, id)
+    copy.bar.layout[spot.section].splice(spot.index, 0, { id: id })
+  })
+  if (unrecorded.length > 0)
+    copy.bar.added = (Array.isArray(copy.bar.added) ? copy.bar.added : []).concat(unrecorded)
   if (older.length === 0) return copy
   shape(copy)
   older.forEach(function(plugin) {

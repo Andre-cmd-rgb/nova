@@ -97,7 +97,8 @@ settings() { jq -cS "$1" "$HOME/.config/nova/shell.json"; }
 {"version":1,"bar":{"layout":{"left":[],"center":[],"right":[{"id":"nova.tray"},{"id":"nova.screentime","showTotal":false,"indicator":true},{"id":"nova.network"}]}},"plugins":[]}
 JSON
   nova-bar transparent true
-  [ "$(settings .bar.layout.right)" = '[{"id":"nova.tray"},{"id":"nova.screentime-today","off":true,"showTotal":false},{"id":"nova.network"}]' ]
+  # With the privacy indicator, which Nova's bar gained since (ADDED, below).
+  [ "$(settings .bar.layout.right)" = '[{"id":"nova.privacy"},{"id":"nova.tray"},{"id":"nova.screentime-today","off":true,"showTotal":false},{"id":"nova.network"}]' ]
   [ "$(settings .plugins)" = '[{"id":"nova.screentime"}]' ]
 
   # Resetting the bar on an un-migrated file still keeps Screen Time recording.
@@ -116,7 +117,7 @@ JSON
   # One beside the widget already keeps the widget once and Screen Time once.
   echo '{"version":1,"bar":{"layout":{"right":[{"id":"nova.screentime"},{"id":"nova.screentime-today"}]}},"plugins":[{"id":"nova.screentime"}]}' >"$HOME/.config/nova/shell.json"
   nova-bar transparent true
-  [ "$(settings '[.bar.layout.right, .plugins]')" = '[[{"id":"nova.screentime-today"}],[{"id":"nova.screentime"}]]' ]
+  [ "$(settings '[.bar.layout.right, .plugins]')" = '[[{"id":"nova.screentime-today"},{"id":"nova.privacy"}],[{"id":"nova.screentime"}]]' ]
 
   # A bare-string entry is on too.
   echo '{"version":1,"bar":{"layout":{"right":["nova.screentime"]}}}' >"$HOME/.config/nova/shell.json"
@@ -124,7 +125,7 @@ JSON
   [ "$(settings .plugins)" = '[{"id":"nova.screentime"}]' ]
   echo '{"version":1,"bar":{"layout":{"right":["nova.screentime"]}}}' >"$HOME/.config/nova/shell.json"
   nova-bar transparent true
-  [ "$(settings '[.bar.layout.right, .plugins]')" = '[[{"id":"nova.screentime-today","off":true}],[{"id":"nova.screentime"}]]' ]
+  [ "$(settings '[.bar.layout.right, .plugins]')" = '[[{"id":"nova.screentime-today","off":true},{"id":"nova.privacy"}],[{"id":"nova.screentime"}]]' ]
 
   # These are the cases tests/qml/shell-json-test.qml takes Layout.upgraded
   # through, with the same ends: the two rules are held to one behaviour.
@@ -148,10 +149,10 @@ JSON
 JSON
   local read
   read=$(bash -c 'source "$1"; in_effect' _ "$REPO_ROOT/src/cli/bin/nova-shell-config")
-  [ "$(jq -cS '[.bar.layout, .plugins, .disabledPlugins]' <<<"$read")" = '[{"center":[],"left":[],"right":[{"id":"nova.tray"}]},[{"id":"nova.screentime"}],["nova.weather"]]' ]
+  [ "$(jq -cS '[.bar.layout, .plugins, .disabledPlugins]' <<<"$read")" = '[{"center":[],"left":[],"right":[{"id":"nova.privacy"},{"id":"nova.tray"}]},[{"id":"nova.screentime"}],["nova.weather"]]' ]
   grep -qF nova.airdrop "$HOME/.config/nova/shell.json"
   nova-bar transparent true
-  [ "$(settings '[.bar.layout.left, .bar.layout.right, .plugins, .disabledPlugins, .bar.transparent]')" = '[[],[{"id":"nova.tray"}],[{"id":"nova.screentime"}],["nova.weather"],true]' ]
+  [ "$(settings '[.bar.layout.left, .bar.layout.right, .plugins, .disabledPlugins, .bar.transparent]')" = '[[],[{"id":"nova.privacy"},{"id":"nova.tray"}],[{"id":"nova.screentime"}],["nova.weather"],true]' ]
   fails grep -qF nova.airdrop "$HOME/.config/nova/shell.json"
 
   # The list of plugins switched off goes with its last name.
@@ -160,9 +161,9 @@ JSON
   [ "$(settings 'has("disabledPlugins")')" = false ]
 
   # A config that never named it is read as it is.
-  echo '{"version":1,"bar":{"layout":{"right":[{"id":"nova.tray"}]}},"plugins":[]}' >"$HOME/.config/nova/shell.json"
+  echo '{"version":1,"bar":{"layout":{"right":[{"id":"nova.privacy"},{"id":"nova.tray"}]}},"plugins":[]}' >"$HOME/.config/nova/shell.json"
   read=$(bash -c 'source "$1"; in_effect' _ "$REPO_ROOT/src/cli/bin/nova-shell-config")
-  [ "$(jq -cS '[.bar.layout, .plugins, has("disabledPlugins")]' <<<"$read")" = '[{"right":[{"id":"nova.tray"}]},[],false]' ]
+  [ "$(jq -cS '[.bar.layout, .plugins, has("disabledPlugins")]' <<<"$read")" = '[{"right":[{"id":"nova.privacy"},{"id":"nova.tray"}]},[],false]' ]
 
   # These are the cases tests/qml/shell-json-test.qml takes Layout.upgraded
   # through, with the same ends; and the two carry the same list.
@@ -171,6 +172,50 @@ JSON
   cli_retired=$(sed -n "s/^SHELL_CONFIG_RETIRED='\(.*\)'/\1/p" "$REPO_ROOT/src/cli/bin/nova-shell-config" | jq -cS .)
   [ -n "$js_retired" ]
   [ "$js_retired" = "$cli_retired" ]
+}
+
+@test "a widget Nova's bar gained is put in a bar of one's own where Nova's bar has it, once and recorded, matching Layout.js" {
+  # The privacy indicator came after people had bars of their own. These
+  # are the cases tests/qml/shell-json-test.qml takes Layout.upgraded
+  # through, with the same ends, against Nova's bar here.
+  local read
+  in_effect_right() { # shell.json
+    echo "$1" >"$HOME/.config/nova/shell.json"
+    bash -c 'source "$1"; in_effect' _ "$REPO_ROOT/src/cli/bin/nova-shell-config" | jq -c "${2:-.bar.layout.right}"
+  }
+  # Before the first later neighbour this bar has, else after the nearest
+  # earlier one, else at the end of the section, made where there is none.
+  [ "$(in_effect_right '{"version":1,"bar":{"layout":{"right":[{"id":"nova.tray"},{"id":"nova.power"}]}}}')" = '[{"id":"nova.privacy"},{"id":"nova.tray"},{"id":"nova.power"}]' ]
+  [ "$(in_effect_right '{"version":1,"bar":{"layout":{"right":[{"id":"nova.power"}]}}}')" = '[{"id":"nova.privacy"},{"id":"nova.power"}]' ]
+  [ "$(in_effect_right '{"version":1,"bar":{"layout":{"left":[]}}}' .bar.layout)" = '{"left":[],"right":[{"id":"nova.privacy"}]}' ]
+  # Not again where it was switched off, which keeps its entry; nor where
+  # it was moved; nor where it is listed as off.
+  [ "$(in_effect_right '{"version":1,"bar":{"layout":{"right":[{"id":"nova.privacy","off":true},{"id":"nova.tray"}]}}}')" = '[{"id":"nova.privacy","off":true},{"id":"nova.tray"}]' ]
+  [ "$(in_effect_right '{"version":1,"bar":{"layout":{"left":["nova.privacy"],"right":[{"id":"nova.tray"}]}}}' .bar.layout)" = '{"left":["nova.privacy"],"right":[{"id":"nova.tray"}]}' ]
+  [ "$(in_effect_right '{"version":1,"disabledPlugins":["nova.privacy"],"bar":{"layout":{"right":[{"id":"nova.tray"}]}}}')" = '[{"id":"nova.tray"}]' ]
+  # Recorded in bar.added, put or not, next to what the bar recorded before.
+  [ "$(in_effect_right '{"version":1,"bar":{"layout":{"right":[{"id":"nova.tray"}]}}}' .bar.added)" = '["nova.privacy"]' ]
+  [ "$(in_effect_right '{"version":1,"disabledPlugins":["nova.privacy"],"bar":{"layout":{"right":[]}}}' .bar.added)" = '["nova.privacy"]' ]
+  [ "$(in_effect_right '{"version":1,"bar":{"added":["nova.older"],"layout":{"right":[]}}}' .bar.added)" = '["nova.older","nova.privacy"]' ]
+  # Once recorded, never put again: taken out by hand, it stays out.
+  [ "$(in_effect_right '{"version":1,"bar":{"added":["nova.privacy"],"layout":{"right":[{"id":"nova.tray"}]}}}')" = '[{"id":"nova.tray"}]' ]
+  # Nova's own bar has them all recorded.
+  [ "$(jq -c .bar.added "$NOVA_PATH/default/shell.json")" = "$(sed -n "s/^SHELL_CONFIG_ADDED='\(.*\)'/\1/p" "$REPO_ROOT/src/cli/bin/nova-shell-config" | jq -c .)" ]
+  # Saved so at the next change, and not put back after it is taken out.
+  echo '{"version":1,"bar":{"layout":{"right":[{"id":"nova.tray"}]}}}' >"$HOME/.config/nova/shell.json"
+  nova-bar transparent true
+  [ "$(settings '[.bar.layout.right, .bar.added]')" = '[[{"id":"nova.privacy"},{"id":"nova.tray"}],["nova.privacy"]]' ]
+  jq '.bar.layout.right |= map(select(.id != "nova.privacy"))' "$HOME/.config/nova/shell.json" >"$HOME/.config/nova/shell.json.new"
+  mv "$HOME/.config/nova/shell.json.new" "$HOME/.config/nova/shell.json"
+  nova-bar transparent false
+  [ "$(settings .bar.layout.right)" = '[{"id":"nova.tray"}]' ]
+
+  # The shell's Layout.js and the CLI's nova-shell-config carry the same list.
+  local js_added cli_added
+  js_added=$(sed -n 's/^var ADDED = //p' "$REPO_ROOT/src/shell/services/Layout.js" | jq -cS .)
+  cli_added=$(sed -n "s/^SHELL_CONFIG_ADDED='\(.*\)'/\1/p" "$REPO_ROOT/src/cli/bin/nova-shell-config" | jq -cS .)
+  [ -n "$js_added" ]
+  [ "$js_added" = "$cli_added" ]
 }
 
 @test "put, move and set ask the shell, with only the placement given" {

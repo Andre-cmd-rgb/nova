@@ -52,12 +52,21 @@ SHELL_CONFIG_SPLIT='{"nova.screentime":"nova.screentime-today"}'
 # services/Layout.js's RETIRED, kept in step by tests/unit/cli/bar.bats.
 SHELL_CONFIG_RETIRED='["nova.airdrop"]'
 
+# Widgets Nova's bar gained after people had bars of their own: the same
+# list as services/Layout.js's ADDED, kept in step by tests/unit/cli/bar.bats.
+SHELL_CONFIG_ADDED='["nova.privacy"]'
+
 # The same migration as services/Layout.js's upgraded(): a retired plugin's
 # bar entries and its names in plugins and disabledPlugins go (and
-# disabledPlugins with them once it is empty); a bar entry of a split plugin
-# becomes its widget's entry (switched off where it stands, keeping its
-# settings minus the old indicator flag), and if any old entry was on the
-# plugin is named in plugins.
+# disabledPlugins with them once it is empty); a widget of ADDED that a bar
+# of one's own has not had put in it (bar.added) and names nowhere (nor
+# plugins or disabledPlugins) is put where Nova's bar ($nova) has it, before
+# the first of its later neighbours this bar has, else after the nearest
+# earlier one, else at the end, and recorded in bar.added either way, so
+# that one taken out by hand stays out; a bar entry
+# of a split plugin becomes its widget's entry (switched off where it
+# stands, keeping its settings minus the old indicator flag), and if any old
+# entry was on the plugin is named in plugins.
 # shellcheck disable=SC2016 # jq's own variables
 SHELL_CONFIG_UPGRADE='
   def entry_id:
@@ -77,6 +86,25 @@ SHELL_CONFIG_UPGRADE='
        else . end);
   def has_bar($id):
     any((.bar | objects | .layout | objects | (.left, .center, .right) | arrays | .[]); entry_id == $id);
+  def named_plugin($id):
+    any((.plugins | arrays | .[]); (objects | (.id // "") | tostring) == $id)
+    or any((.disabledPlugins | arrays | .[]); . == $id);
+  def own_bar: (.bar | type) == "object" and (.bar.layout | type) == "object";
+  def had_added($id): any((.bar.added | arrays | .[]); . == $id);
+  def add_widget($id):
+    ([$nova[0].bar.layout | objects | to_entries[] | select(.value | arrays | map(entry_id) | index($id))] | first) as $home
+    | if (.bar | type) != "object" or (.bar.layout | type) != "object" or $home == null
+         or has_bar($id) or named_plugin($id) then .
+      else
+        ($home.value | map(entry_id)) as $row
+        | ($row | index($id)) as $at
+        | (.bar.layout[$home.key] | if type == "array" then . else [] end) as $mine
+        | ($mine | map(entry_id)) as $ids
+        | ([$row[$at + 1:][] as $n | $ids | index($n) | numbers] | first) as $before
+        | ([$row[:$at] | reverse[] as $n | $ids | index($n) | numbers] | first) as $after
+        | (if $before != null then $before elif $after != null then $after + 1 else ($mine | length) end) as $i
+        | .bar.layout[$home.key] = $mine[:$i] + [{ id: $id }] + $mine[$i:]
+      end;
   def upgrade_split($plugin; $widget):
     if has_bar($plugin) then
       .bar = (.bar | if type == "object" then . else {} end)
@@ -113,16 +141,22 @@ SHELL_CONFIG_UPGRADE='
     else .
     end;
   drop_retired
+  | reduce $added[] as $id (.;
+      if own_bar and (had_added($id) | not) then
+        add_widget($id) | .bar.added = ((.bar.added | arrays) // []) + [$id]
+      else . end)
   | reduce ($split | to_entries[]) as $pair (.; upgrade_split($pair.key; $pair.value))'
 
 # As the shell works them out (services/ShellJson.qml, Layout.upgraded):
 # the user's where they are an object at version 1, else Nova's; retired
-# plugins dropped and older split bar entries migrated to plugins; and where
+# plugins dropped, widgets Nova's bar gained put in a bar of one's own, and
+# older split bar entries migrated to plugins; and where
 # they have no bar, Nova's bar, the one the shell draws for them.
 in_effect() {
   local file=$shell_config
   if ! jq -e 'type == "object" and .version == 1' "$file" >/dev/null 2>&1; then file=$DEFAULTS_FILE; fi
   jq -c --slurpfile nova "$DEFAULTS_FILE" --argjson split "$SHELL_CONFIG_SPLIT" --argjson retired "$SHELL_CONFIG_RETIRED" \
+    --argjson added "$SHELL_CONFIG_ADDED" \
     "$SHELL_CONFIG_UPGRADE"' | if (.bar | type) == "object" then . else .bar = $nova[0].bar end' "$file"
 }
 

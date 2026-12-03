@@ -156,6 +156,11 @@ anything, your file is authoritative and defaults are **not** merged back in.
    marked `"off": true`.** Switched off, a widget keeps its entry, marked
    so, and comes back to the same place when it is switched on again.
    Settings are inline on the entry; there are no per-plugin settings files.
+   A widget Nova's own bar gained after people had bars of their own (the
+   privacy indicator) is put once in a bar of one's own that names it
+   nowhere, where Nova's bar has it, as the file is read
+   (`services/Layout.js`'s `ADDED`), and recorded in `bar.added`: switched
+   off, it keeps its entry, and so stays off; taken out, it stays out.
 3. **Everything else is on unless switched off,** which is recorded in
    `disabledPlugins[]`. A plugin whose manifest says `"enabledByDefault":
    false` (Screen Time) is the other way round: on only while `shell.json`

@@ -106,6 +106,29 @@ ShellRoot {
     check("  the file read left as it was", naming.plugins.length, 3)
     check("  disabledPlugins goes with its last name",
       Layout.upgraded({ version: 1, disabledPlugins: ["nova.airdrop"] }).hasOwnProperty("disabledPlugins"), false)
+    // A widget Nova's bar gained (ADDED) comes to a bar of one's own where
+    // Nova's bar has it; the same cases as tests/unit/cli/bar.bats.
+    const novaRight = { version: 1, bar: { layout: { left: [{ id: "nova.menu" }], center: [], right: [{ id: "nova.privacy" }, { id: "nova.tray" }, { id: "nova.bluetooth" }, { id: "nova.power" }] } } }
+    const gained = layout => Layout.upgraded({ version: 1, bar: { layout: layout } }, novaRight).bar.layout
+    check("a widget Nova's bar gained is put in a bar of one's own, before its later neighbour",
+      JSON.stringify(gained({ right: [{ id: "nova.tray" }, { id: "nova.power" }] })), '{"right":[{"id":"nova.privacy"},{"id":"nova.tray"},{"id":"nova.power"}]}')
+    check("  before the first later one this bar has",
+      JSON.stringify(gained({ right: [{ id: "nova.power" }] })), '{"right":[{"id":"nova.privacy"},{"id":"nova.power"}]}')
+    check("  at the end of a section made for it", JSON.stringify(gained({ left: [] })), '{"left":[],"right":[{"id":"nova.privacy"}]}')
+    check("  not again where it was switched off",
+      JSON.stringify(gained({ right: [{ id: "nova.privacy", off: true }, { id: "nova.tray" }] })), '{"right":[{"id":"nova.privacy","off":true},{"id":"nova.tray"}]}')
+    check("  nor where it was moved", JSON.stringify(gained({ left: ["nova.privacy"], right: [{ id: "nova.tray" }] })), '{"left":["nova.privacy"],"right":[{"id":"nova.tray"}]}')
+    const listedOff = { version: 1, disabledPlugins: ["nova.privacy"], bar: { layout: { right: [{ id: "nova.tray" }] } } }
+    check("  nor where it is listed as off", JSON.stringify(Layout.upgraded(listedOff, novaRight).bar.layout), '{"right":[{"id":"nova.tray"}]}')
+    check("  recorded in bar.added, put or not, next to what the bar recorded before", JSON.stringify([
+      Layout.upgraded({ version: 1, bar: { layout: { right: [{ id: "nova.tray" }] } } }, novaRight).bar.added,
+      Layout.upgraded(listedOff, novaRight).bar.added,
+      Layout.upgraded({ version: 1, bar: { added: ["nova.older"], layout: { right: [] } } }, novaRight).bar.added
+    ]), '[["nova.privacy"],["nova.privacy"],["nova.older","nova.privacy"]]')
+    const recorded = { version: 1, bar: { added: ["nova.privacy"], layout: { right: [{ id: "nova.tray" }] } } }
+    check("  once recorded, never put again: taken out by hand, it stays out", Layout.upgraded(recorded, novaRight) === recorded, true)
+    const noBar = { version: 1 }
+    check("  nor to a config with no bar, which has Nova's", Layout.upgraded(noBar, novaRight) === noBar, true)
     // On disk, the older file names AirDrop too.
     user.setText(JSON.stringify(Object.assign({}, older, { plugins: [{ id: "nova.airdrop" }], disabledPlugins: ["nova.airdrop"] })) + "\n")
     waiter.start()
