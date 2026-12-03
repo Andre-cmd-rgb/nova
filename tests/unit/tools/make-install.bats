@@ -57,3 +57,12 @@ load ../test_helper
   done
   [ "${#missing[@]}" -eq 0 ] || { printf 'not built by a plain cargo build (default-members): %s\n' "${missing[@]}"; false; }
 }
+
+# Two components once named their install rules alike (install-battery): make
+# kept the later recipe, said so on its error stream, and the earlier
+# component's files were never installed.
+@test "no two rules share a name: make says nothing while it reads them" {
+  local said
+  said=$(make -n -C "$REPO_ROOT" DESTDIR="$BATS_TEST_TMPDIR/root" install 2>&1 >/dev/null)
+  [ -z "$said" ] || { echo "$said"; false; }
+}
