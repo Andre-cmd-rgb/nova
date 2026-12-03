@@ -26,10 +26,12 @@ found() {
 }
 
 @test "the lines that keep a number of their own are few, and each says why" {
-  # The shake's three quick steps (Ui/Shake.qml), the dictation's wave, and
-  # the clock's, the weather's and the tray's widths.
+  # The shake's three quick steps (Ui/Shake.qml), the dictation's wave, five
+  # click targets that keep today's size however small the type (a switch, a
+  # switch's row, a slider's knob and height, a bar button), and the clock's,
+  # the weather's and the tray's widths.
   run bash -c "cd '$shell' && grep -rn --include='*.qml' 'style-values:' . | wc -l"
-  [ "$output" -le 8 ]
+  [ "$output" -le 12 ]
   run bash -c "cd '$shell' && grep -rnE --include='*.qml' '//[[:space:]]*style-values:[[:space:]]*$' ."
   [ "$output" = "" ]
 }
