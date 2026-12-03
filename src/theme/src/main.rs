@@ -12,6 +12,7 @@ mod image;
 mod palette;
 mod paths;
 mod picker;
+mod picture;
 mod sandbox;
 mod template;
 mod theme;
@@ -23,6 +24,7 @@ use std::process::ExitCode;
 use error::{Error, Result};
 use palette::{parse_amount, Palette, Rgb};
 use paths::Paths;
+use picture::Links;
 
 const USAGE: &str = "\
 Usage: nova-theme <command> [args]
@@ -34,9 +36,15 @@ Usage: nova-theme <command> [args]
                             background, foreground and accent, tab-separated
   current                   print the current theme
   pick                      choose a theme in the picker
-  bg list                   list the backgrounds offered for the current theme
+  bg list [--thumbnails]    list the backgrounds offered for the current theme;
+                            --thumbnails adds each one's thumbnail, whose it is
+                            (nova or user) and its file, tab-separated
   bg current                print the background in use
   bg set <image>            use an image as the background
+  bg add [--set] [--no-symlinks] [--] <image>...
+                            copy pictures into ~/Pictures/Wallpapers, and print
+                            where each one is; --set uses the first,
+                            --no-symlinks refuses one reached through a link
   bg next                   switch to the next background
   bg pick                   choose a background in the picker
   backdrop                  make the lock screen's backdrop again: the
@@ -68,16 +76,22 @@ fn main() -> ExitCode {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) if e.usage => {
             if !e.message.is_empty() {
-                eprintln!("nova-theme: {e}");
+                eprintln!("nova-theme: {}", printable(&e.message));
             }
             eprint!("{USAGE}");
             ExitCode::from(2)
         }
         Err(e) => {
-            eprintln!("nova-theme: {e}");
+            eprintln!("nova-theme: {}", printable(&e.message));
             ExitCode::FAILURE
         }
     }
+}
+
+/// <text> without control characters, for a line printed: a file's name
+/// may hold a line break or a terminal's escape.
+fn printable(text: &str) -> String {
+    text.chars().filter(|c| !c.is_control()).collect()
 }
 
 fn run(args: &[&str]) -> Result<()> {
@@ -108,11 +122,42 @@ fn run(args: &[&str]) -> Result<()> {
                 ["list", "--colors"] => print_lines(theme::list_colors(&paths)),
                 ["current"] => print_lines(theme::current(&paths)),
                 ["pick"] => theme::pick(&paths),
-                ["bg", "list"] => {
-                    print_lines(background::list(&paths)?.iter().map(|p| p.display()))
+                ["bg", "list"] => print_lines(background::list(&paths)?.iter().map(|p| shown(p))),
+                ["bg", "list", "--thumbnails"] => {
+                    print_lines(background::list_with_thumbnails(&paths)?)
+                }
+                ["bg", "add", rest @ ..] => {
+                    let (options, named) = match rest.iter().position(|w| *w == "--") {
+                        Some(at) => (&rest[..at], &rest[at + 1..]),
+                        None => {
+                            let at = rest.iter().position(|w| !w.starts_with("--"));
+                            rest.split_at(at.unwrap_or(rest.len()))
+                        }
+                    };
+                    let mut set = false;
+                    let mut links = Links::Follow;
+                    for option in options {
+                        match *option {
+                            "--set" => set = true,
+                            "--no-symlinks" => links = Links::Refuse,
+                            other => {
+                                return Err(Error::usage(format!("bg add: unknown option {other}")))
+                            }
+                        }
+                    }
+                    if named.is_empty() {
+                        return Err(Error::usage("bg add takes the pictures to add"));
+                    }
+                    let images: Vec<&Path> = named.iter().map(Path::new).collect();
+                    let kept = background::add(&paths, &images, links)?;
+                    print_lines(kept.iter().map(|p| shown(p)))?;
+                    match kept.first() {
+                        Some(first) if set => background::set(&paths, first),
+                        _ => Ok(()),
+                    }
                 }
                 ["bg", "current"] => {
-                    print_lines(background::current(&paths).iter().map(|p| p.display()))
+                    print_lines(background::current(&paths).iter().map(|p| shown(p)))
                 }
                 ["bg", "set", image] => background::set(&paths, Path::new(image)),
                 ["bg", "next"] => background::next(&paths),
@@ -155,6 +200,11 @@ fn run(args: &[&str]) -> Result<()> {
             }
         }
     }
+}
+
+/// A path as a line of a listing.
+fn shown(path: &Path) -> String {
+    printable(&path.display().to_string())
 }
 
 fn print_lines<T: std::fmt::Display>(lines: impl IntoIterator<Item = T>) -> Result<()> {
