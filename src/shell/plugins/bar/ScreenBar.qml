@@ -118,31 +118,12 @@ Scope {
         }
       }
 
-      BorderSurface {
+      // A panel's tooltip's card (PanelToolTip's), the lines centred.
+      ToolTipFace {
         id: bubble
-
-        readonly property QtObject ink: Commons.Color.tooltip
-
-        // As a panel's tooltip is (PanelToolTip): the controls' padding
-        // inside its border, the words at the small body size.
-        implicitWidth: edge.left + Style.spacing.controlPaddingX + words.implicitWidth + Style.spacing.controlPaddingX + edge.right
-        implicitHeight: edge.top + Style.spacing.controlPaddingY + words.implicitHeight + Style.spacing.controlPaddingY + edge.bottom
-        color: ink.background
-        frame: Border.surfaceSpec("tooltip", "border", ink.border, Style.normalBorderWidth)
-        radius: Style.cornerRadius
-
-        Text {
-          id: words
-
-          anchors.centerIn: parent
-          text: bubbleWindow.tip.text
-          textFormat: Text.PlainText
-          color: bubble.ink.text
-          font.family: screenBar.bar.fontFamily
-          font.pixelSize: Style.font.bodySmall
-          horizontalAlignment: Text.AlignHCenter
-          verticalAlignment: Text.AlignVCenter
-        }
+        text: bubbleWindow.tip.text
+        fontFamily: screenBar.bar.fontFamily
+        horizontalAlignment: Text.AlignHCenter
       }
     }
   }

@@ -1,7 +1,6 @@
 import QtQuick
 import QtQuick.Controls
 import qs.Commons
-import qs.Commons as Commons
 
 // A tooltip in the theme's [tooltip] colours and border, for anything in a
 // panel. It goes inside the item it explains, shown while the pointer is
@@ -10,7 +9,7 @@ import qs.Commons as Commons
 //     visible: pointer.containsMouse
 //     text: "Forget network"
 //   }
-// The words sit the controls' padding inside the border. A <square> one
+// Its card is ToolTipFace, the bar's tooltip's too. A <square> one
 // (Button's) has no rounded corners and, where [tooltip] gives no border
 // width, a border of at least a pixel.
 ToolTip {
@@ -19,26 +18,16 @@ ToolTip {
   property string fontFamily: Style.font.family
   property bool square: false
 
-  readonly property var _edge: Border.surfaceSpec("tooltip", "border", Commons.Color.tooltip.border,
-    Math.max(square ? 1 : 0, Style.normalBorderWidth))
-
   delay: 400
-  topPadding: Border.top(_edge) + Style.spacing.controlPaddingY
-  rightPadding: Border.right(_edge) + Style.spacing.controlPaddingX
-  bottomPadding: Border.bottom(_edge) + Style.spacing.controlPaddingY
-  leftPadding: Border.left(_edge) + Style.spacing.controlPaddingX
-
-  background: BorderSurface {
-    radius: tip.square ? 0 : Style.cornerRadius
-    color: Commons.Color.tooltip.background
-    frame: tip._edge
-  }
-
-  contentItem: Text {
+  // The card holds its own padding and border.
+  topPadding: 0
+  rightPadding: 0
+  bottomPadding: 0
+  leftPadding: 0
+  background: null
+  contentItem: ToolTipFace {
     text: tip.text
-    textFormat: Text.PlainText
-    color: Commons.Color.tooltip.text
-    font.family: tip.fontFamily
-    font.pixelSize: Style.font.bodySmall
+    fontFamily: tip.fontFamily
+    square: tip.square
   }
 }

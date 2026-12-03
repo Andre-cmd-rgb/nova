@@ -35,6 +35,7 @@ Shake Shake.qml
 TextField TextField.qml
 Toggle Toggle.qml
 ToggleSwitch ToggleSwitch.qml
+ToolTipFace ToolTipFace.qml
 TouchpadScroll TouchpadScroll.qml
 
 # The parts the components above are built from, not for use outside them.
