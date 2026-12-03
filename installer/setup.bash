@@ -263,7 +263,7 @@ create_user() {
   install -Dm644 /dev/stdin "$TARGET/etc/tmpfiles.d/nova-faillock.conf" <<<"f /run/faillock/$user 0660 $user root -"
   # Without a theme the desktop still starts, in the default colors, and
   # Settings sets one: not worth stopping a setup for.
-  as_user "$user" nova-theme set white ||
+  as_user "$user" nova-theme set catppuccin ||
     warn "The theme did not apply; choose one in Settings, Appearance."
 }
 

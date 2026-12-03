@@ -14,7 +14,7 @@ nova theme set nord      # use one
 nova theme current       # the one in use
 ```
 
-Nova has twelve: `adaptive`, `catppuccin`, `catppuccin-latte`, `everforest`, `flexoki-light`, `gruvbox`, `kanagawa`, `miasma`, `nord`, `rose-pine`, `tokyo-night` and `white` (the one a new install starts with). Each comes with its own wallpaper.
+Nova has twelve: `adaptive`, `catppuccin` (the one a new install starts with), `catppuccin-latte`, `everforest`, `flexoki-light`, `gruvbox`, `kanagawa`, `miasma`, `nord`, `rose-pine`, `tokyo-night` and `white`. Each comes with its own wallpaper.
 
 A theme reaches, at once:
 
