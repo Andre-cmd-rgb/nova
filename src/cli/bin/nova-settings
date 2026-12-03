@@ -1,7 +1,7 @@
 #!/bin/bash
 
 # nova:summary=Open Settings
-# nova:args=[wifi|bluetooth|mobile-data|notifications|sound|displays|keyboard|shortcuts|dictation|printers|battery|performance|screentime|appearance|bar|lock|privacy|apps|updates|about] | state
+# nova:args=[wifi|bluetooth|mobile-data|notifications|sound|displays|keyboard|shortcuts|dictation|printers|battery|performance|screentime|appearance|bar|lock|privacy|apps|language|date-time|updates|about] | state
 
 # Settings is a shell window (shell/plugins/settings). `state` is the one call
 # it makes to fill itself: everything it shows, as JSON, read through the same
@@ -25,7 +25,7 @@ BROWSER_PENDING=${NOVA_BROWSER_PENDING:-/var/lib/nova/browser-pending}
 # shell reads, which is not under XDG_CONFIG_HOME.
 source nova-shell-config
 
-PAGES="wifi bluetooth mobile-data notifications sound displays keyboard shortcuts dictation printers battery performance screentime appearance bar lock privacy apps updates about"
+PAGES="wifi bluetooth mobile-data notifications sound displays keyboard shortcuts dictation printers battery performance screentime appearance bar lock privacy apps language date-time updates about"
 
 # Settings reads all of this each time it opens and after every change made
 # in it, so the JSON is made with as few jq as can make it: each is some 6 ms
@@ -293,6 +293,8 @@ state() {
   part defaults defaults_json
   part about about_json
   part candidates candidates_json
+  part time succeeded nova-time --json
+  part locale succeeded nova-locale --json
   wait
   jq -nc \
     --arg theme "$(<"$dir/theme")" \
@@ -317,6 +319,8 @@ state() {
     --argjson defaults "$(<"$dir/defaults")" \
     --argjson about "$(<"$dir/about")" \
     --argjson candidates "$(<"$dir/candidates")" \
+    --arg time "$(<"$dir/time")" \
+    --arg locale "$(<"$dir/locale")" \
     --argjson firmware "$(command -v fwupdmgr >/dev/null && echo true || echo false)" \
     "$JSON_OR"' ($config | json_or({})) as $config | ($idleDefaults | json_or({})) as $nova | ($bluetooth | json_or(null)) as $bluetooth
       | ($displays | json_or({displays: [], pending: null})) as $displays | ($input | json_or({})) as $input
@@ -344,6 +348,10 @@ state() {
              screenOffOnBattery: ($config.idle.screenOffOnBattery | numbers // $nova.screenOffOnBattery),
              fingerprint: $fingerprint},
       apps: $defaults,
+      time: ($time | json_or({})),
+      locale: ($locale | json_or({})),
+      clock: ([($config.bar.layout // {}) | (.left // [], .center // [], .right // [])[] | objects
+        | select(.id == "nova.clock" and .off != true) | {format: ((.format | strings) // ""), formatAlt: ((.formatAlt | strings) // "")}] | first // {}),
       updates: {candidates: $candidates, firmware: $firmware},
       about: $about}'
 }

@@ -195,4 +195,6 @@ anything, your file is authoritative and defaults are **not** merged back in.
    by hand turns it off.
 8. **The clock's `format`** (`nova.clock`'s entry in `bar.layout`) gives
    every time of day the shell shows its hours: the calendar, the night
-   light's and Battery's hours take 24 or 12 from it (`Commons/ClockFormat.js`).
+   light's and Battery's hours take 24 or 12 from it (`Commons/ClockFormat.js`),
+   and Settings → Date & Time's switches for 24-hour time and the date
+   rewrite it.

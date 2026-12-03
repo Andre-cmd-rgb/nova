@@ -91,6 +91,8 @@ Item {
     { id: "lock", label: "Lock Screen", icon: "󰌾" },
     { id: "privacy", label: "Privacy", icon: "󰞀" },
     { id: "apps", label: "Default Apps", icon: "󰀻" },
+    { id: "language", label: "Language & Region", icon: "󰗊" },
+    { id: "date-time", label: "Date & Time", icon: "󰃰" },
     { id: "updates", label: "Software Update", icon: "󰚰", group: true },
     { id: "about", label: "About", icon: "󰋼" }
   ]
@@ -801,6 +803,8 @@ Item {
             case "lock": return lockPage
             case "privacy": return privacyPage
             case "apps": return appsPage
+            case "language": return languagePage
+            case "date-time": return dateTimePage
             case "updates": return updatesPage
             case "about": return aboutPage
             default: return appearancePage
@@ -1415,6 +1419,35 @@ Item {
             onChanged: function (value) { root.run(["nova-default-terminal", value], { "apps.terminal": value }) }
           }
         }
+      }
+    }
+  }
+
+  Component {
+    id: languagePage
+    Page {
+      id: p
+      title: "Language & Region"
+      RegionView {
+        width: p.inner
+        locale: root.info.locale || ({})
+        overlayParent: keys
+        onCommand: function (argv, changes) { root.run(argv, Asked.under("locale", changes)) }
+      }
+    }
+  }
+
+  Component {
+    id: dateTimePage
+    Page {
+      id: p
+      title: "Date & Time"
+      DateTimeView {
+        width: p.inner
+        time: root.info.time || ({})
+        clock: root.info.clock || ({})
+        overlayParent: keys
+        onCommand: function (argv, changes) { root.run(argv, changes) }
       }
     }
   }

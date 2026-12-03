@@ -86,6 +86,8 @@ Open it from the menu, or with `nova settings <page>`. A page shows only where t
 | Lock Screen | password, waits before the screensaver and the lock, how long the locked screen stays on, fingerprints | `lock` |
 | Privacy | which apps use the camera, the microphone and the screen now; what uses your location; what sandboxed (Flatpak) apps may use, and Reset | `privacy` |
 | Default Apps | browser, editor, terminal | `apps` |
+| Language & Region | the language apps use, and the region's formats for dates, times, numbers, money and units | `language` |
+| Date & Time | network time or the clock set by hand, the time zone, the menu bar clock's 24-hour time and date | `date-time` |
 | Software Update | Nova's updates, firmware, release candidates, Check for problems, a bug report (the apps' updates are in the [App Center](apps.md)) | `updates` |
 | About | the version and the computer | `about` |
 
@@ -190,6 +192,13 @@ Settings → Printers. A modern USB or network printer needs no setting up; an o
 - **Caps Lock** is Caps Lock, as on any other keyboard. A Compose key, for letters a layout lacks, is one line in `~/.config/hypr/input.lua`.
 - **Layouts**: Settings → Keyboard & Mouse adds up to four and the keys that switch them. A layout without Latin letters comes second to US, so shortcuts keep working.
 - The login screen types in the layout chosen at install; the lock screen in the one in use.
-- Nova is in English. Chinese, Japanese and Korean text needs `sudo pacman -S noto-fonts-cjk`, and has no input method yet.
+- Nova is in English. Apps follow the language set in Settings → Language & Region (`nova locale language it_IT.UTF-8`): Chrome, and GTK and Qt apps. The region there sets how they write dates, times, numbers, money and units, with an example of each. Both are yours alone, in `~/.config/locale.conf`; a language this computer has not used yet is added as you pick it. Apps you open from then on use it; log out to have it everywhere.
+- Chinese, Japanese and Korean text needs `sudo pacman -S noto-fonts-cjk`, and has no input method yet.
+
+## Date and time
+
+- Settings → Date & Time sets the time over the network, or by hand with that off (`nova time network off`, `nova time set 2026-12-03 22:40`, which asks for your password).
+- The time zone comes from a list (`nova time zone Europe/Rome`, or Update → Timezone in the menu), or, once you turn it on, from the weather's place: where you set the weather, or the town your internet address is in. It changes only while the weather is in the menu bar, says so in a notification, and asks nothing of anyone the weather does not ask already.
+- 24-hour time and the date in the menu bar are the clock's format (`nova bar set nova.clock format "h:mm AP"`); the calendar, the night light's hours and Battery's times follow it.
 
 More: [power and battery](power.md).

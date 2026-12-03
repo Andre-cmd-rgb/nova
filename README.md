@@ -10,6 +10,7 @@
 
 - **One key for most things.** Super+Space opens the menu: apps, Settings, toggles, themes, updates, and the answer to a sum or a conversion typed into it.
 - **One theme, everywhere.** Twelve themes reach the bar, the terminal, GTK and Qt apps and Chrome at once, and VS Code when you add it. The adaptive one takes its colors from your background.
+- **Apps in your language.** Settings → Language & Region sets the language apps use and how they write dates, numbers and money, with an example of each; Nova itself is in English.
 - **Apps of its own**: a calendar that syncs with iCloud or any CalDAV server, a Calculator, and Quick Look on Space in Files.
 - **A cleaner web.** Chrome blocks ads and trackers on websites with Nova Ad Block, on Chrome's own engine with the EasyList lists: no add-on of another maker's, nothing sent anywhere.
 - **Dictation on your computer.** Hold Super+D and speak; nothing you say leaves the computer, and the speech model, 669 MB, is downloaded once, at the first use.

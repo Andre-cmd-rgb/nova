@@ -169,7 +169,7 @@ linked from their names.
 | On-screen display | `nova.osd` | panel `osd/Osd.qml` | the card for volume, brightness and messages, a pill the dictation's size (`Ui/Pill.qml`); it and the dictation pill share one place at the bottom of the screen, one at a time (`Commons/Bottom.qml`): a card takes it from the pill for its moment, and the pill is back after |
 | Audio | `nova.audio` | widget `panels/audio/Panel.qml` | the volume, and its panel |
 | Bluetooth | `nova.bluetooth` | widget `panels/bluetooth/Panel.qml` | Bluetooth, and its panel |
-| Clock | `nova.clock` | widget `panels/clock/BarWidget.qml` | the date and time, and the month's card; every time of day in the shell takes its hours from its format (`Commons/ClockFormat.js`) |
+| Clock | `nova.clock` | widget `panels/clock/BarWidget.qml` | the date and time, and the month's card; its 24-hour time and date are set on `settings/DateTimeView.qml`, and every time of day in the shell takes its hours from its format (`Commons/ClockFormat.js`) |
 | Display | `nova.monitor` | widget `panels/monitor/Panel.qml` | the screens and their brightness, and their panel |
 | Network | `nova.network` | widget `panels/network/Panel.qml` | the network link, and its panel |
 | Power | `nova.power` | widget `panels/power/Panel.qml` | the battery's charge, and its panel |

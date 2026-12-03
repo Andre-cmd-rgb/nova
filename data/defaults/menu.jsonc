@@ -106,6 +106,8 @@
   "settings.lock": {"icon":"󰌾","label":"Lock Screen","aliases":["password","screensaver","idle","fingerprint"],"action":"nova-settings lock"},
   "settings.privacy": {"icon":"󰞀","label":"Privacy","aliases":["permissions","camera","microphone access","location","screen sharing"],"action":"nova-settings privacy"},
   "settings.apps": {"icon":"󰀻","label":"Default Apps","aliases":["browser","editor","terminal"],"action":"nova-settings apps"},
+  "settings.language": {"icon":"󰗊","label":"Language & Region","aliases":["language","region","locale","formats","currency","units","metric"],"action":"nova-settings language"},
+  "settings.date-time": {"icon":"󰃰","label":"Date & Time","aliases":["time zone","timezone","clock","24-hour","network time","ntp"],"action":"nova-settings date-time"},
   "settings.updates": {"icon":"󰚰","label":"Software Update","aliases":["updates","upgrade"],"action":"nova-settings updates"},
   "settings.about": {"icon":"󰋼","label":"About","aliases":["version","computer","hostname"],"action":"nova-settings about"},
 }

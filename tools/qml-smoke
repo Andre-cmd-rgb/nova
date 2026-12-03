@@ -39,7 +39,7 @@ background=$(sed -n -E 's/^background *= *"(#[0-9a-fA-F]{6})".*/\1/p' "$palette/
 # pages. The window is the plugin's Panel, or the Type named. A page named
 # search-<word> is Settings' search for that word, typed over the page before.
 windows=(
-  "settings:wifi bluetooth mobile-data notifications sound displays keyboard shortcuts battery performance screentime appearance bar lock privacy apps updates about search-power"
+  "settings:wifi bluetooth mobile-data notifications sound displays keyboard shortcuts battery performance screentime appearance bar lock privacy apps language date-time updates about search-power"
   "settings/Welcome:welcome wifi look nightlight apps keys"
   "calendar:week day month"
   "store:discover create installed"
@@ -87,6 +87,11 @@ install -m 755 "$repo/tests/qml/stubs/nova-calendar-sync" "$work/stub/nova-calen
 # Keyboard Shortcuts with the shortcuts its page test has, changed, off and
 # refused ones among them, rather than with no Hyprland config to read.
 install -m 755 "$repo/tests/qml/stubs/nova-shortcuts" "$work/stub/nova-shortcuts"
+# Date & Time and Language & Region as on a computer set up for Rome, apps in
+# American English with the UK's formats, rather than this one's, read over
+# a system bus the run has not got.
+install -m 755 "$repo/tests/qml/stubs/nova-time" "$work/stub/nova-time"
+install -m 755 "$repo/tests/qml/stubs/nova-locale" "$work/stub/nova-locale"
 chmod +x "$work/stub/hyprctl" "$work/stub/nova-mobile-data" "$work/stub/nova-input"
 # Screen Time on, with a day recorded, so its page draws the chart and the
 # apps rather than only its switch.

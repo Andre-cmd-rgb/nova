@@ -74,6 +74,19 @@ state() { nova-settings state | jq -c "$1"; }
   [ "$(state .input)" = '{"layouts":["us","de"],"touchpad":true}' ]
 }
 
+@test "state: the time and the locale as nova time and nova locale have them, and the bar clock's format" {
+  [ "$(state '[.time, .locale, .clock.format]')" = '[{},{},"dddd HH:mm"]' ]
+  stub nova-time '[[ $* == --json ]] && echo "{\"zone\":\"Europe/Rome\",\"ntp\":true}"'
+  stub nova-locale '[[ $* == --json ]] && echo "{\"language\":{\"locale\":\"it_IT.UTF-8\"}}"'
+  mkdir -p "$HOME/.config/nova"
+  jq '.bar.layout.center[1] = {id: "nova.clock", format: "h:mm AP"}' "$NOVA_PATH/default/shell.json" >"$HOME/.config/nova/shell.json"
+  [ "$(state '[.time, .locale, .clock]')" = '[{"zone":"Europe/Rome","ntp":true},{"language":{"locale":"it_IT.UTF-8"}},{"format":"h:mm AP","formatAlt":""}]' ]
+  # Switched off, it is no clock in the bar.
+  jq '.bar.layout.center[1].off = true' "$HOME/.config/nova/shell.json" >"$SCRATCH/shell.json"
+  mv "$SCRATCH/shell.json" "$HOME/.config/nova/shell.json"
+  [ "$(state '.clock')" = '{}' ]
+}
+
 @test "state: whether this system tests release candidates, as nova update switches it" {
   [ "$(state .updates.candidates)" = false ]
   PATH=$SAFE_PATH "$REPO_ROOT/src/cli/bin/nova-update" --candidates on

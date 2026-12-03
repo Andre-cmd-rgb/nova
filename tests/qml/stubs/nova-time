@@ -1,0 +1,15 @@
+#!/bin/sh
+# nova time, as Settings → Date & Time's tests and the smoke run need it:
+#   --json         $HOME/time.json, or Rome, network time on and synchronised
+#   zones --json   six zones, a city with an accent among them
+#   anything else  noted in $HOME/stub-calls, a line a call, and done
+case "$*" in
+  --json)
+    cat "$HOME/time.json" 2>/dev/null ||
+      echo '{"zone":"Europe/Rome","city":"Rome","country":"Italy","ntp":true,"canNtp":true,"synced":true,"automaticZone":false}'
+    ;;
+  "zones --json")
+    echo '[{"zone":"Pacific/Auckland","city":"Auckland","country":"New Zealand"},{"zone":"Europe/London","city":"London","country":"Britain (UK)"},{"zone":"America/New_York","city":"New York","country":"United States"},{"zone":"Europe/Rome","city":"Rome","country":"Italy"},{"zone":"America/Sao_Paulo","city":"Sao Paulo","country":"Brazil"},{"zone":"UTC","city":"UTC","country":""}]'
+    ;;
+  *) echo "nova-time $*" >>"$HOME/stub-calls" ;;
+esac
