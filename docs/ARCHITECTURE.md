@@ -111,6 +111,7 @@ How files reach a system:
 | | `~/.local/state/nova/apps/` | the App Center's catalog, its list and the apps' pages, the icons of Arch's catalog as PNGs, and the apps' pictures (`shots/`, each until it has gone 30 days unshown): not in the cache, which Flatpak gives an app whole, as an entry in the list is what Open runs; an older Nova's `~/.cache/nova/apps/` is never read |
 | | `~/.local/state/nova-<plugin>/` | a plugin's history |
 | | `~/.local/state/nova/fontconfig/` | fontconfig's caches of the fonts, for every program of the session (Nova's fontconfig settings, see [Session flow](#session-flow-boot-to-desktop)): made by fontconfig as it first writes one, and written by the user alone |
+| User pictures | `~/Pictures/Wallpapers/` (in the folder `XDG_PICTURES_DIR` names) | the backgrounds the user added: Settings' Add…, an app's Set as Background, `nova theme bg add` |
 | User data | `~/.local/share/nova/calendar/` | the calendars: `calendar.ics`, the one on this computer, and one file for each account's calendar and each subscription |
 | | `~/.local/share/nova/wifi-certificates/` | the certificates an enterprise Wi-Fi join copied from another tool's profile for the network (an eduroam installer's), one for each of Nova's profiles that copied one, `<uuid>.crt`, the user's alone (0600, in a 0700 folder); one whose profile is gone goes at the next enterprise join (`panels/network/bin/join-enterprise`) |
 | | `~/.local/share/nova-dictation/` | the speech model, downloaded at dictation's first use |
@@ -232,7 +233,7 @@ Nova's themes live in `/usr/share/nova/themes/`. A theme of the same name in `~/
    - every template (`~/.config/nova/templates/*.tpl`, then Nova's) rendered with the palette, unless the theme already ships that file;
    - the wordmark background `backgrounds/nova.svg`.
 2. **Swap atomically:** `current/theme` is a symlink, replaced by one rename. Readers see the old theme or the new one, never a mix.
-3. **Pick the background:** the one last chosen for this theme, else the latest shared photo chosen, else the wordmark.
+3. **Pick the background:** the one last chosen for this theme, else the latest shared photo chosen, else Nova's wallpaper drawn for the theme (`/usr/share/nova/wallpapers/<name>.jpg`), else the wordmark.
 4. **Tell the shell:** a `themeTransition` IPC fades to the new background and recolors the shell in one step.
    - Meanwhile the lock's backdrop is made (`src/theme/src/backdrop.rs`): the background shrunk to 384 pixels and blurred as the lock showed it, in `current/backdrop.ppm`, about 250 KB. Its header names what it was made of (the picture's path, size and time), so a theme that keeps the photo skips it, and `nova-theme refresh` makes one that is missing (the first login after an update from a Nova without backdrops). One that cannot be made is removed. `nova-theme backdrop` makes it again whatever is there. Each is made under the theme's lock, and `refresh` and `backdrop`, which change neither theme nor background, mirror it for the greeter themselves when they changed it.
 5. **Apply** (`nova-theme-apply`, in parallel):
@@ -276,11 +277,13 @@ The shade and the background (`nova-background`) draw a frame only when what the
 
 ### Backgrounds
 
-`nova theme bg pick|next|set`:
+`nova theme bg pick|next|set|add|list`:
 
-- A theme offers its own backgrounds, `~/.config/nova/backgrounds/<theme>/`, and the shared `~/.config/nova/backgrounds/`.
+- **What a theme offers**, in this order (`bg list`; Settings → Appearance and the background picker show the same list, `bg list --thumbnails`): Nova's wallpaper drawn for it, its own backgrounds (the wordmark), Nova's wallpapers for the other themes, `~/.config/nova/backgrounds/<theme>/`, `~/.config/nova/backgrounds/`, and `~/Pictures/Wallpapers/`.
+- **Adding** (`bg add`, Settings' Add…, the portal's Set as Background) copies a picture into `~/Pictures/Wallpapers/` under its own name, never over another file (a second `sea.jpg` is `sea (2).jpg`), and the same bytes again are the same file (`src/theme/src/picture.rs`). Each is opened once and copied from that open file to a hidden file in the folder, opened once too, then named with a rename that never replaces one (where a file system has no such rename, some FUSE ones, a file made only where none is): a regular file that begins as a JPEG, PNG, GIF, WebP, BMP or SVG does (an SVG's first element `<svg>`, so no web page), of 256 MB at most; with `--no-symlinks` (the portal's) no link anywhere in its path, and a Wallpapers folder that is no link; a file of the same name there is compared without following it. The copy's name is the picture's own without control characters, a hidden file a killed copy left is removed by the next (one of a process gone, or of this one's own number), and a full disk is said of where the copy was going.
+- **A background deleted** leaves its theme's link to nothing: `nova-theme refresh`, at login, sets the theme again, which takes the one it would have without that pick.
 - Each theme remembers its pick in `~/.local/state/nova/backgrounds/by-theme/`.
-- A pick from the shared folder also becomes the default for themes that have no pick of their own.
+- A pick that is not Nova's nor the theme's own also becomes the default for themes that have no pick of their own; picking the wallpaper Nova drew for the theme in use lets go of it, so every such theme shows its own again.
 - Each `bg set` makes the lock's backdrop of the new picture (above) and mirrors both for the greeter.
 
 ### The cursor

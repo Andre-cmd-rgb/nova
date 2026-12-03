@@ -83,8 +83,9 @@ pub fn images_in(dir: &Path) -> Vec<PathBuf> {
     let mut images: Vec<PathBuf> = entries
         .filter_map(|e| e.ok().map(|e| e.path()))
         .filter(|p| is_image(p) && p.is_file())
-        // Picker rows are tab and newline separated text.
-        .filter(|p| p.to_str().is_some_and(|s| !s.contains(['\t', '\n'])))
+        // Picker rows and `bg list` are lines of tab-separated text, read in
+        // a terminal too: no tab, line break or escape in a name.
+        .filter(|p| p.to_str().is_some_and(|s| !s.chars().any(char::is_control)))
         .collect();
     images.sort();
     images
