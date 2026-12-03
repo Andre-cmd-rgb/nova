@@ -143,7 +143,7 @@ fn session_in(environ: &[u8]) -> Session {
 /// A thumbnail for each image, generated in parallel where missing. An image
 /// whose thumbnail cannot be made is shown as itself, and so is each one when
 /// the folder is refused (a link, as an app given the cache could make it).
-fn thumbnails(paths: &Paths, images: &[PathBuf]) -> Vec<PathBuf> {
+pub fn thumbnails(paths: &Paths, images: &[PathBuf]) -> Vec<PathBuf> {
     let folder = match CacheDir::open(&paths.cache, "thumbnails") {
         Ok(folder) => folder,
         Err(e) => {
