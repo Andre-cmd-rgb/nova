@@ -1,33 +1,50 @@
 // platform: wayland
 import QtQuick
 import Quickshell
-import qs.Ui
+import "plugins/dictation"
 import "plugins/osd"
 
 // The OSD's window, the real Osd.qml on a headless compositor: it keeps one
 // size whatever it shows, a level, a player's long notice, "Microphone
 // muted" and then "Microphone on", and each card sits inside it, at its foot,
-// in the middle. Every card is a pill, the dictation's height: the volume's
-// was once twice it. A window that took each card's size let Hyprland draw a
-// narrower card into the size of the one before, its edge smeared over the
-// rest.
+// in the middle. Every card drawn, a level's as well as a notice's, has the
+// dictation's own card's height, padding, corner, frame and colour: the
+// volume's was once twice the dictation's pill. A window that took each
+// card's size let Hyprland draw a narrower card into the size of the one
+// before, its edge smeared over the rest.
 ShellRoot {
   id: test
 
   function check(ok, what) { console.log((ok ? "ok   " : "FAIL ") + what) }
 
   Osd { id: osd }
+  Dictation { id: dictation }
 
-  // A pill as the dictation's is, for its height.
-  Pill { id: pill }
-
-  // The window is no Item: it is among the OSD's data, not its children.
-  function windowOf() {
-    for (let i = 0; i < osd.data.length; i++) {
-      const o = osd.data[i]
+  // A window is no Item: it is among the plugin's data, not its children.
+  function windowOf(plugin) {
+    for (let i = 0; i < plugin.data.length; i++) {
+      const o = plugin.data[i]
       if (o && o.contentItem !== undefined && o.implicitWidth !== undefined) return o
     }
     return null
+  }
+
+  // The cards under <item> (a framed surface: an inset and a frame), the
+  // ones drawn only, or all.
+  function cards(item, drawnOnly) {
+    let found = []
+    for (let i = 0; i < item.children.length; i++) {
+      const c = item.children[i]
+      if (drawnOnly && !(c.visible && c.opacity > 0)) continue
+      if (c.inset !== undefined && c.frame !== undefined) found.push(c)
+      else found = found.concat(cards(c, drawnOnly))
+    }
+    return found
+  }
+
+  // What makes a card look the size it is, but for its width.
+  function face(card) {
+    return JSON.stringify({ height: card.height, inset: card.inset, edge: card.edge, radius: card.radius, color: String(card.color) })
   }
 
   readonly property var faces: [
@@ -49,18 +66,20 @@ ShellRoot {
   }
 
   function look() {
-    const window = windowOf()
+    const window = windowOf(osd)
     if (step > 0 && window) {
-      const card = window.contentItem.children[0]
+      const drawn = cards(window.contentItem, true)
+      const card = drawn[0]
       seen.push({
+        one: drawn.length === 1,
+        face: face(card),
         width: window.implicitWidth,
         height: window.implicitHeight,
         inside: card.width <= window.implicitWidth && card.height <= window.implicitHeight,
         foot: Math.abs(card.y + card.height - window.implicitHeight) < 0.5,
         // Centred to the whole pixel.
         middle: Math.abs(card.x + card.width / 2 - window.implicitWidth / 2) <= 0.5,
-        cardWidth: card.width,
-        cardHeight: card.height
+        cardWidth: card.width
       })
     }
     if (step < faces.length) {
@@ -74,8 +93,11 @@ ShellRoot {
     check(seen.every(s => s.width === first.width && s.height === first.height), "one size for every face")
     check(seen.every(s => s.inside), "every card inside the window")
     check(seen.every(s => s.foot && s.middle), "every card at the window's foot, in the middle")
+    check(seen.every(s => s.one), "one card drawn at a time")
     check(seen[3].cardWidth > seen[4].cardWidth, "the card itself still takes its words' size")
-    check(pill.height > 0 && seen.every(s => s.cardHeight === pill.height), "every card, a level's too, is a pill's height")
+    const pill = cards(windowOf(dictation).contentItem, false)
+    check(pill.length === 1 && pill[0].height > 0 && seen.every(s => s.face === face(pill[0])),
+      "every card, a level's too, is the dictation's card but for its width")
     console.log("DONE")
     Qt.quit()
   }
