@@ -1541,6 +1541,51 @@ EOF
   [ "$(paste -sd'|' "$SCRATCH/echo")" = ' -echo | echo ' ]
 }
 
+# Under the view, every command's output goes to the log, which the new
+# system keeps: the account's password, the disk's passphrase and the Wi-Fi's
+# go on stdin or into files of root's alone, never there. The programs that
+# take them are stubs that read their stdin as those do, and print their
+# arguments, as a program that fails does.
+@test "progress: under the view, no password, passphrase or Wi-Fi password reaches the install's log" {
+  local program
+  LOG=$SCRATCH/log
+  : >"$LOG"
+  mkdir -p "$SCRATCH/bin" "$SCRATCH/target/etc/sudoers.d" "$SCRATCH/target/etc/greetd" "$SCRATCH/target/usr/share/nova/session"
+  echo 'user = "@NOVA_USER@"' >"$SCRATCH/target/usr/share/nova/session/greetd.toml"
+  for program in cryptsetup arch-chroot; do
+    printf '#!/bin/bash
+cat >/dev/null
+echo "%s $*"
+echo "%s: done" >&2
+' "$program" "$program" >"$SCRATCH/bin/$program"
+    chmod +x "$SCRATCH/bin/$program"
+  done
+  cat >"$SCRATCH/install" <<EOF
+source "$REPO_ROOT/installer/nova-install"
+set +e
+LOG=$LOG TARGET=$SCRATCH/target PATH=$SCRATCH/bin:\$PATH NOVA_IWD_DIR=$SCRATCH/iwd IWD_DIR=$SCRATCH/iwd
+ENCRYPT=yes DISK_PASSPHRASE='luks-Secret-4821' PASSWORD='account-Secret-7316'
+iwd_write_psk "Home Net" 'wifi-Secret-5940'
+PROGRESS_ROWS=(Finishing) PROGRESS_WEIGHTS=(10)
+progress_start
+step "Partitioning and formatting" encrypt_root /dev/nvme0n1p2
+step "Account" create_user ada "Ada Lovelace" "\$PASSWORD"
+step "Services" enable_services
+progress_end ok
+echo "after the view"
+EOF
+  run script -qec "bash $SCRATCH/install" /dev/null
+  [[ $output == *"after the view"* ]]
+  # The steps ran, under the view, into the log.
+  grep -q '^+ cryptsetup luksFormat' "$LOG"
+  grep -q 'arch-chroot .* chpasswd' "$LOG"
+  grep -q '^psk=wifi-Secret-5940$' "$SCRATCH/target/etc/NetworkManager/system-connections/Home Net.nmconnection"
+  fails grep -q 'luks-Secret-4821' "$LOG"
+  fails grep -q 'account-Secret-7316' "$LOG"
+  fails grep -q 'wifi-Secret-5940' "$LOG"
+  [[ $output != *Secret* ]]
+}
+
 @test "progress: m:ss, and h:mm:ss past an hour" {
   local clock
   progress_clock clock 624

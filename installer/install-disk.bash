@@ -108,14 +108,17 @@ EOF
   root=$(partition_path "$disk" 2)
   [[ -b $esp && -b $root ]] || die "the new partitions did not appear ($esp, $root)"
   logged mkfs.fat -F 32 -n NOVA-ESP "$esp"
-  if [[ $ENCRYPT == yes ]]; then
-    say "Encrypting the btrfs partition"
-    # The passphrase on stdin, never on a command line. Discards pass
-    # through (the flag kept in the header), so fstrim still reaches the SSD.
-    printf '%s' "$DISK_PASSPHRASE" | logged cryptsetup luksFormat --type luks2 --batch-mode --label nova-crypt --key-file - "$root"
-    printf '%s' "$DISK_PASSPHRASE" | logged cryptsetup open --allow-discards --persistent --key-file - "$root" "$CRYPT_NAME"
-  fi
+  [[ $ENCRYPT != yes ]] || encrypt_root "$root"
   logged mkfs.btrfs -f -L nova "$(root_device "$disk")"
+}
+
+# The btrfs partition as LUKS2, opened as CRYPT_NAME. The passphrase on
+# stdin, never on a command line, which the log has. Discards pass through
+# (the flag kept in the header), so fstrim still reaches the SSD.
+encrypt_root() { # partition
+  say "Encrypting the btrfs partition"
+  printf '%s' "$DISK_PASSPHRASE" | logged cryptsetup luksFormat --type luks2 --batch-mode --label nova-crypt --key-file - "$1"
+  printf '%s' "$DISK_PASSPHRASE" | logged cryptsetup open --allow-discards --persistent --key-file - "$1" "$CRYPT_NAME"
 }
 
 # Where the btrfs filesystem is: the partition, or the container opened on it.
