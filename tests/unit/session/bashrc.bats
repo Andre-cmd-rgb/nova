@@ -170,11 +170,16 @@ prompts_shown() { # count file
   [ "$(prompt_of ': after-term' | plain)" = '~/folder exit 143 $ ' ]
 }
 
-@test "a long folder keeps its last three past the home folder, unless the user says otherwise" {
-  mkdir -p "$HOME/a/b/c/d/e/f"
-  ibash "$SOURCE" 'cd ~/a/b/c/d/e/f' ': deep' 'cd ~/a/b' ': shallow' 'cd ~/a/b/c/d/e/f' 'PROMPT_DIRTRIM=0' ': whole'
+@test "a long folder keeps its last three past the home folder or the root, unless the user says otherwise" {
+  mkdir -p "$HOME/a/b/c/d/e/f" "$SCRATCH/outside/a/b/c"
+  ibash "$SOURCE" 'cd ~/a/b/c/d/e/f' ': deep' 'cd ~/a/b' ': shallow' \
+    "cd $SCRATCH/outside/a/b/c" ': outside' 'cd /usr/bin' ': short' \
+    'cd ~/a/b/c/d/e/f' 'PROMPT_DIRTRIM=0' ': whole'
   [ "$(prompt_of ': deep' | plain)" = '~/.../d/e/f $ ' ]
   [ "$(prompt_of ': shallow' | plain)" = '~/a/b $ ' ]
+  # Outside the home folder, bash leaves out the root's / before the dots.
+  [ "$(prompt_of ': outside' | plain)" = '.../a/b/c $ ' ]
+  [ "$(prompt_of ': short' | plain)" = '/usr/bin $ ' ]
   [ "$(prompt_of ': whole' | plain)" = '~/a/b/c/d/e/f $ ' ]
   # A value set before the file is read stays.
   ibash 'PROMPT_DIRTRIM=1' "$SOURCE" 'cd ~/a/b/c/d/e/f' ': one'
@@ -356,10 +361,13 @@ prompts_shown() { # count file
   # for one that ran long.
   ibash "$SOURCE" 'PROMPT_COMMAND+=('\''[[ ! -e ~/want ]] || { printf %s "${PS1@P}" >~/ps1; rm ~/want; }'\'')' \
     'cd ~/r' 'echo b >>a' 'false' ': c' \
-    'git add a; echo c >>a; echo n >new' 'touch ~/want; __nova_prompt_start=$((${EPOCHREALTIME//[!0-9]/} - 12000000)); false' ': long'
+    'git add a; echo c >>a; echo n >new' 'touch ~/want; __nova_prompt_start=$((${EPOCHREALTIME//[!0-9]/} - 12000000)); false' ': long' \
+    '(exit 130)' ': cancelled'
   [ "$(prompt_of ': c')" = $'\e[1;34m~/r\e[0m \e[32mmain\e[0m \e[33m*\e[0m \e[90mexit 1\e[0m $ ' ]
   [ "$(prompt_of ': long')" = $'\e[1;34m~/r\e[0m \e[32mmain\e[0m \e[33m*\e[0m\e[32m+\e[0m\e[33m%\e[0m \e[90mtook 12s\e[0m \e[90mexit 1\e[0m $ ' ]
-  fails grep -q $'\e\\[31m' "$SCRATCH/out"
+  [ "$(prompt_of ': cancelled')" = $'\e[1;34m~/r\e[0m \e[32mmain\e[0m \e[33m*\e[0m\e[32m+\e[0m\e[33m%\e[0m \e[90mcancelled\e[0m $ ' ]
+  # No red at all, plain or bright, alone or with another attribute.
+  fails grep -qE $'\e\\[([0-9;]*;)?(31|91)m' "$SCRATCH/out"
   # For readline, all that takes no room is between \001 and \002, as \[ \]
   # make it: with those parts taken out, no escape is left, and they hold
   # escapes alone.
@@ -374,15 +382,20 @@ prompts_shown() { # count file
 
 @test "no colours with NO_COLOR or TERM=dumb, the same words" {
   repo "$HOME/r"
+  long='__nova_prompt_start=$((${EPOCHREALTIME//[!0-9]/} - 12000000)); false'
   IENV=(NO_COLOR=1)
-  ibash "$SOURCE" 'cd ~/r' 'echo b >>a' 'false' ': c' 'bind -v >~/settings'
+  ibash "$SOURCE" 'cd ~/r' 'echo b >>a' 'false' ': c' "$long" ': long' '(exit 130)' ': cancelled' 'bind -v >~/settings'
   [ "$(prompt_of ': c')" = '~/r main * exit 1 $ ' ]
+  [ "$(prompt_of ': long')" = '~/r main * took 12s exit 1 $ ' ]
+  [ "$(prompt_of ': cancelled')" = '~/r main * cancelled $ ' ]
   grep -qx 'set colored-stats off' "$HOME/settings"
 
   IENV=()
   ITERM=dumb
-  ibash "$SOURCE" 'cd ~/r' 'false' ': c'
+  ibash "$SOURCE" 'cd ~/r' 'false' ': c' "$long" ': long' '(exit 130)' ': cancelled'
   [ "$(prompt_of ': c')" = '~/r main * exit 1 $ ' ]
+  [ "$(prompt_of ': long')" = '~/r main * took 12s exit 1 $ ' ]
+  [ "$(prompt_of ': cancelled')" = '~/r main * cancelled $ ' ]
 }
 
 @test "the picture's terminal (tools/screenshots) draws the prompt as Nova's bash does" {
