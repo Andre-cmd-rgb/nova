@@ -30,6 +30,19 @@ ShellRoot {
     check(Util.failureText("nova-dns: \n", "Could not.") === "Could not." && Util.failureText("nova-dns:", "Could not.") === "Could not."
       && Util.failureText("nova-dns:   \t ", "Could not.") === "Could not.", "only the program's name said: the page's own words")
     check(Util.failureText("nova-dns:  the server is down ", "x") === "The server is down.", "the spaces around the reason go")
+    check(Util.failureText("nova-settings: nova-dns: the server is down", "x") === "The server is down."
+      && Util.failureText("nova-update-apply: nova update: the battery is low", "x") === "The battery is low."
+      && Util.failureText("nova update: the battery is low", "x") === "The battery is low.", "a Nova program's name under it goes too")
+    check(Util.failureText("nova-update-apply: pacman: could not lock the database", "x") === "pacman: could not lock the database.",
+      "another program's name under it stays, in its own case")
+    // pkexec refused: the password not accepted, in the page's words.
+    var refused = "Error executing command as another user: Not authorized\n\nThis incident has been reported.\n"
+    check(Util.failureText(refused, "Could not change DNS.") === "Could not change DNS: the password was not accepted."
+      && Util.failureText(refused, "") === "The password was not accepted.", "pkexec's refusal says the password was not accepted")
+    check(Util.failureText("Error executing command as another user: Request dismissed\n", "Could not change DNS.") === "Could not change DNS."
+      && Util.failureText("Error executing command as another user: Request dismissed\n", "") === "", "pkexec closed unanswered: the page's own words")
+    check(Util.failureText("Error executing command as another user: No authentication agent found.\n", "That did not work.")
+      === "That did not work: no authentication agent found.", "another pkexec failure: the page's words, and pkexec's")
     check(Util.stepIndex(0, -1, 4) === 3 && Util.stepIndex(3, 1, 4) === 0, "an arrow wraps round the ends")
     check(Util.stepIndex(0, -6, 4) === 0 && Util.stepIndex(1, 6, 4) === 3 && Util.stepIndex(9, -6, 12) === 3,
       "a page stops at the ends")

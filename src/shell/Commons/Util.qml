@@ -185,12 +185,28 @@ QtObject {
 
   // What a helper said on stderr as it failed, as a page says it: its last
   // line, without the "name: " a program's error begins with (nova-dns:,
-  // mobile-data:), from a capital and with a full stop; <otherwise> when it
-  // said nothing, or only its name.
+  // mobile-data:), nor a Nova program's name under it (nova-settings:
+  // nova-dns:), from a capital and with a full stop; <otherwise> when it
+  // said nothing, or only its name. Another program's name under it keeps
+  // its case ("pacman: could not lock the database."). pkexec's refusal is
+  // no line of the helper's, which never ran: the page's own words, and
+  // that the password was not accepted; closed unanswered, its own words
+  // alone.
   function failureText(said, otherwise) {
-    let line = String(said || "").trim().split("\n").pop().replace(/^[a-z][a-z0-9-]*:( |$)/, "").trim()
+    const text = String(said || "")
+    const refused = /^Error executing command as another user: (.*)$/m.exec(text)
+    if (refused) {
+      const why = refused[1].trim().replace(/[.!]$/, "")
+      if (why === "Request dismissed") return otherwise
+      const reason = why === "Not authorized" ? "the password was not accepted" : why.charAt(0).toLowerCase() + why.slice(1)
+      const own = String(otherwise || "").replace(/[.!?]$/, "")
+      return own === "" ? reason.charAt(0).toUpperCase() + reason.slice(1) + "." : own + ": " + reason + "."
+    }
+    const nova = /^nova(-[a-z0-9-]+| [a-z]+):( |$)/
+    let line = text.trim().split("\n").pop().replace(/^[a-z][a-z0-9-]*:( |$)/, "").trim()
+    while (nova.test(line)) line = line.replace(nova, "").trim()
     if (line === "") return otherwise
-    line = line.charAt(0).toUpperCase() + line.slice(1)
+    if (!/^[a-z][a-z0-9-]*: /.test(line)) line = line.charAt(0).toUpperCase() + line.slice(1)
     return /[.!?:]$/.test(line) ? line : line + "."
   }
 
