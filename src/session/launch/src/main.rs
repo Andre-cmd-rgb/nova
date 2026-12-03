@@ -19,8 +19,12 @@
 //! An entry that asks for the GPU that does not draw the desktop
 //! (PrefersNonDefaultGPU) starts through `nova-power prefer`, which puts it on
 //! the discrete GPU while that is on the bus.
+//!
+//! The app gets the account's locale.conf as it is now (locale.rs): a
+//! language chosen in Settings counts from the next app opened.
 
 mod desktop;
+mod locale;
 mod unit;
 
 use std::env;
@@ -252,10 +256,15 @@ fn run(plan: &Plan, command: &[OsString]) -> std::io::Error {
 /// the lock (nova-session-guard.service has the order now). Apps started
 /// another way (by D-Bus, by an autostart entry, by the shell's own opens)
 /// keep GTK's own picker. A value someone set themselves is kept.
+///
+/// The account's locale.conf (locale.rs): the language and formats chosen
+/// in Settings, from the first app opened after the change, not only after
+/// the next login.
 fn app_environment(start: &mut Command) {
     if env::var_os("GTK_USE_PORTAL").is_none() {
         start.env("GTK_USE_PORTAL", "1");
     }
+    locale::give(start);
 }
 
 /// Starts one of several instances on its own: in a process that is not this

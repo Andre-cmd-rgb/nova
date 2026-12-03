@@ -1,0 +1,158 @@
+//! The account's language and formats for the app being started: its
+//! `locale.conf` (`$XDG_CONFIG_HOME/locale.conf`, which Settings → Language
+//! & Region and `nova locale` write), read as each app starts. The session
+//! takes the file at login (`/usr/share/uwsm/env.d/10-nova`), and so do the
+//! apps it starts then; an app opened after a change has the change, without
+//! a new login. The file is the account's whole locale: a variable it names
+//! is the app's, one it does not name is not, as 10-nova reads it. Without a
+//! file, the app keeps the session's locale.
+
+use std::path::PathBuf;
+use std::process::Command;
+
+/// The variables a locale.conf sets, as Arch's `/etc/profile.d/locale.sh`
+/// exports them.
+pub const VARIABLES: [&str; 14] = [
+    "LANG",
+    "LANGUAGE",
+    "LC_CTYPE",
+    "LC_NUMERIC",
+    "LC_TIME",
+    "LC_COLLATE",
+    "LC_MONETARY",
+    "LC_MESSAGES",
+    "LC_PAPER",
+    "LC_NAME",
+    "LC_ADDRESS",
+    "LC_TELEPHONE",
+    "LC_MEASUREMENT",
+    "LC_IDENTIFICATION",
+];
+
+/// Where the account's file is: in `$XDG_CONFIG_HOME`, else in
+/// `~/.config`.
+pub fn path() -> Option<PathBuf> {
+    let config = std::env::var_os("XDG_CONFIG_HOME")
+        .filter(|dir| !dir.is_empty())
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".config")))?;
+    Some(config.join("locale.conf"))
+}
+
+/// What <text>, a locale.conf, sets: each locale variable it names, with a
+/// value that is a locale's name (or LANGUAGE's names, with colons), its
+/// quotes off. A line of anything else is passed over: the file is read,
+/// never run.
+pub fn parse(text: &str) -> Vec<(&'static str, String)> {
+    let mut set: Vec<(&'static str, String)> = Vec::new();
+    for line in text.lines() {
+        let Some((key, value)) = line.split_once('=') else {
+            continue;
+        };
+        let Some(&name) = VARIABLES.iter().find(|name| **name == key) else {
+            continue;
+        };
+        let value = value
+            .split_whitespace()
+            .next()
+            .unwrap_or("")
+            .trim_matches(['"', '\'']);
+        if value.is_empty()
+            || !value
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || "_.@:-".contains(c))
+        {
+            continue;
+        }
+        // The last line for a variable is the one that counts, as in sh.
+        set.retain(|(was, _)| *was != name);
+        set.push((name, value.to_owned()));
+    }
+    set
+}
+
+/// Gives <start> the locale <text> sets: those variables, and none of the
+/// others. LANG is C.UTF-8 where the file names none, as locale.sh has it.
+pub fn apply(start: &mut Command, text: &str) {
+    let set = parse(text);
+    for name in VARIABLES {
+        match set.iter().find(|(named, _)| *named == name) {
+            Some((_, value)) => {
+                start.env(name, value);
+            }
+            None if name == "LANG" => {
+                start.env(name, "C.UTF-8");
+            }
+            None => {
+                start.env_remove(name);
+            }
+        }
+    }
+}
+
+/// The account's locale for <start>, where it has a file.
+pub fn give(start: &mut Command) {
+    if let Some(text) = path().and_then(|file| std::fs::read_to_string(file).ok()) {
+        apply(start, &text);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::ffi::OsStr;
+
+    fn envs(start: &Command) -> Vec<(String, Option<String>)> {
+        let mut list: Vec<(String, Option<String>)> = start
+            .get_envs()
+            .map(|(k, v)| {
+                (
+                    k.to_string_lossy().into_owned(),
+                    v.map(|v| v.to_string_lossy().into_owned()),
+                )
+            })
+            .collect();
+        list.sort();
+        list
+    }
+
+    #[test]
+    fn a_file_is_read_for_its_locale_variables_alone() {
+        let text = "# mine\nLANG=\"it_IT.UTF-8\"\nLC_TIME=en_GB.UTF-8  \nLC_ALL=C\nPATH=/nowhere\n\
+                    LC_PAPER=$(touch x)\nLANGUAGE='it:en'\nnot a line\nLC_NUMERIC=\nLC_TIME=de_DE.UTF-8\n";
+        assert_eq!(
+            parse(text),
+            vec![
+                ("LANG", "it_IT.UTF-8".to_owned()),
+                ("LANGUAGE", "it:en".to_owned()),
+                ("LC_TIME", "de_DE.UTF-8".to_owned()),
+            ]
+        );
+        assert_eq!(
+            parse("LANG=sr_RS@latin\n"),
+            vec![("LANG", "sr_RS@latin".to_owned())]
+        );
+    }
+
+    #[test]
+    fn an_app_gets_the_file_whole() {
+        let mut start = Command::new("true");
+        apply(&mut start, "LANG=it_IT.UTF-8\nLC_TIME=en_GB.UTF-8\n");
+        let got = envs(&start);
+        assert!(got.contains(&("LANG".into(), Some("it_IT.UTF-8".into()))));
+        assert!(got.contains(&("LC_TIME".into(), Some("en_GB.UTF-8".into()))));
+        // The session's others go: the file is the account's whole locale.
+        assert!(got.contains(&("LC_NUMERIC".into(), None)));
+        assert!(got.contains(&("LANGUAGE".into(), None)));
+        assert_eq!(got.len(), VARIABLES.len());
+        // Not LC_ALL, which a locale.conf does not set.
+        assert!(!start.get_envs().any(|(k, _)| k == OsStr::new("LC_ALL")));
+    }
+
+    #[test]
+    fn a_file_without_a_language_gives_c_utf8() {
+        let mut start = Command::new("true");
+        apply(&mut start, "LC_TIME=en_GB.UTF-8\n");
+        assert!(envs(&start).contains(&("LANG".into(), Some("C.UTF-8".into()))));
+    }
+}
