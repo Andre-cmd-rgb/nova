@@ -33,7 +33,9 @@ jobs:
     container:
       image: archlinux:base-devel@sha256:949ecb1661609ab7e8f6854ba03efd62792e7a796313738e94b040c095c20d91
       options: --cap-add=SYS_NICE # Arch's sway carries cap_sys_nice, and exec fails without it
-    # Some 15 minutes; up to 10 more on a run that builds Quickshell for a new Qt.
+    # Some 15 minutes; up to 10 more on a run that builds Quickshell (a new
+    # Qt, a library it links with a new soname, or a change to
+    # packaging/quickshell).
     timeout-minutes: 40
     steps:
       - name: Tools
@@ -61,32 +63,45 @@ jobs:
       - name: Hand the checkout to the build user
         run: chown -R builder:builder "$GITHUB_WORKSPACE"
 
+      # The shell is tested on the Quickshell a release ships: Nova's
+      # (packaging/quickshell), with its patch, built against this Qt as each
+      # release builds it against its snapshot's, and put in Arch's place.
       # Quickshell uses Qt's private API and must be built against the Qt it
-      # runs with. Arch rebuilds it some days after a Qt update, and until
-      # then it warns at every start, which fails every QML test below. Its
-      # own check says when; then Nova's (packaging/quickshell) is built
-      # against this Qt and put in its place, as each release builds it
-      # against its snapshot's. The build is kept until one of the packages
-      # it links or the PKGBUILD changes, and kept even when a later step
+      # runs with; Arch rebuilds it some days after a Qt update, and until
+      # then it warns at every start, which fails every QML test below. While
+      # Arch has a newer Quickshell than the PKGBUILD's, a release has Arch's,
+      # without the patch, and so do the tests, as long as Arch's passes its
+      # own check. The build is kept until Qt, the soname of a library it
+      # links or packaging/quickshell changes (any other update of what it
+      # links leaves its ABI as it was), and kept even when a later step
       # fails, so a run that fails is not built again on the next push.
       - name: Quickshell for this Qt
         id: quickshell
         run: |
-          if quickshell --private-check-compat; then
-            echo build=no >>"$GITHUB_OUTPUT"
-            exit 0
-          fi
           arch=$(pacman -Q quickshell | cut -d' ' -f2)
           ours=$(sed -n 's/^pkgver=//p' packaging/quickshell/PKGBUILD)
           if [[ ${arch%-*} != "$ours" ]]; then
+            if quickshell --private-check-compat; then
+              echo "::warning::Arch's Quickshell is $arch and packaging/quickshell is for $ours: the shell is tested on Arch's, as a release would ship it, without Nova's patch, and the QML step fails the tests that need the patch, until the PKGBUILD is moved onto it (docs/packaging.md)"
+              echo build=no >>"$GITHUB_OUTPUT"
+              exit 0
+            fi
             echo "::error::Arch's Quickshell $arch was built for another Qt, and packaging/quickshell is for $ours: move the PKGBUILD onto Arch's (docs/packaging.md)"
             exit 1
           fi
-          # The packages it links: its depends, by name, without the libraries' sonames.
+          # What its build depends on: Qt's version, whose private API it
+          # uses, and the sonames of the libraries it links (its depends
+          # ending in .so), as the packages that provide them say,
+          # libpipewire-0.3.so=0-64.
           # shellcheck disable=SC2016 # the inner shell's own
-          mapfile -t links < <(sudo -u builder -H bash -c 'source "$1" && printf "%s\n" "${depends[@]}"' _ packaging/quickshell/PKGBUILD |
-            sed -E 's/[<>=].*//' | grep -v '\.so$')
-          printf 'build=yes\nlinks=%s\n' "$(pacman -Q "${links[@]}" | sha256sum | cut -c1-16)" >>"$GITHUB_OUTPUT"
+          mapfile -t sonames < <(sudo -u builder -H bash -c 'source "$1" && printf "%s\n" "${depends[@]}"' _ packaging/quickshell/PKGBUILD |
+            grep '\.so$')
+          links=$({
+            pacman -Q qt6-base qt6-declarative qt6-svg qt6-wayland
+            LC_ALL=C pacman -Qi | sed -n 's/^Provides *: //p' | tr -s ' ' '\n' |
+              awk -F= 'NR == FNR { want[$0]; next } $1 in want' <(printf '%s\n' "${sonames[@]}") - | sort -u
+          } | sha256sum | cut -c1-16)
+          printf 'build=yes\nlinks=%s\n' "$links" >>"$GITHUB_OUTPUT"
       - id: quickshell-built
         if: steps.quickshell.outputs.build == 'yes'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

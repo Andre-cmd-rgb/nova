@@ -1,0 +1,65 @@
+window: drop a stale update request when a window's updates go back on
+
+A window whose updatesEnabled goes back to true is not always drawn again.
+setUpdatesEnabled(true) asks for a frame with QQuickWindow::update(), which
+ends in QWindow::requestUpdate(); that returns at once while the window's
+updateRequestPending is set, and on Wayland that flag can be left set for
+good:
+
+1. the window draws a frame while the compositor shows nothing of it (a
+   layer under a fullscreen window, or under an opaque one), so its frame
+   callback does not come;
+2. while it waits, something asks it for a frame (the threaded render loop
+   asks every window when an animation starts anywhere): QWindow sets
+   updateRequestPending, and QWaylandWindow::requestUpdate() returns, the
+   callback being due;
+3. after 100 ms without the callback QtWayland counts the window as not
+   exposed;
+4. the callback comes once the window shows again, but
+   QWaylandWindow::doHandleFrameCallback() delivers the pending request only
+   to a window that was exposed before it, so it is delivered to no one and
+   stays pending; the expose event that follows is dropped by the render
+   loop, the window's updates being off.
+
+From then on every update() of the window is ignored, the one
+setUpdatesEnabled(true) makes included, until something else (a resize, an
+expose with updates on) draws it. A shell that keeps a still background's
+updates off and turns them on to draw a change shows the old picture after
+a fullscreen window closes.
+
+setUpdatesEnabled(true) now clears updateRequestPending before it asks.
+When a request is pending for real, waiting for a callback still due, the
+update() right after sets it again and QtWayland delivers it with the
+callback as before: nothing is lost, and at most one frame is asked twice.
+
+Test: a background layer with its updates off, an opaque layer shown over
+it, a change drawn under it, an animation started, the opaque layer hidden
+and the background shown again, then a change: with Qt 6.12.1 under a
+headless sway 1.12, before, the last change was never drawn (no
+frameSwapped in 2 s), every run; now it is drawn at once. The same under a
+nested Hyprland, with a fullscreen window in direct scanout instead of the
+opaque layer.
+
+For Nova: packaging/quickshell/PKGBUILD applies this to Quickshell 0.3.2's
+release tarball (patch -Np1); Nova's background and bar shade keep their
+updates off while still (src/shell/Ui/DrawOnChange.qml), and its test is
+tests/qml/draw-on-change-covered-test.qml. Made against the tag v0.3.2.
+
+--- a/src/window/proxywindow.cpp
++++ b/src/window/proxywindow.cpp
+@@ -498,7 +498,14 @@ void ProxyWindowBase::setUpdatesEnabled(bool updatesEnabled) {
+ 
+ 		// The render loop discards expose and update requests while updates are disabled,
+ 		// which can leave the surface without a valid buffer. Render a frame to recover.
+-		if (updatesEnabled) this->window->update();
++		if (updatesEnabled) {
++			// An update request made while the surface waited for a frame callback is never
++			// delivered when the callback comes after the window stopped being exposed
++			// (QWaylandWindow::doHandleFrameCallback), and while it is pending
++			// QWindow::requestUpdate() ignores every later one, update() below included.
++			QWindowPrivate::get(this->window)->updateRequestPending = false;
++			this->window->update();
++		}
+ 	}
+ 
+ 	emit this->updatesEnabledChanged();

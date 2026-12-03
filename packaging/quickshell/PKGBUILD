@@ -9,33 +9,40 @@
 # rebuilding the package"). Arch rebuilds it after a Qt update, but not with
 # it: Qt 6.12.1 came on 2026-11-25 and Arch's Quickshell was still the build
 # for 6.12.0 four days later. Nova's shell is Quickshell, so the release
-# builds its own with the Qt it ships. Nothing of Nova's is changed in it.
+# builds its own with the Qt it ships, with one patch of Nova's:
+# updates-on-stale-request.patch, without which a still window of the shell
+# (its background, its bar's shade) could miss a change after a fullscreen
+# window; the patch's header has how.
 # Upstream: https://git.outfoxxed.me/quickshell/quickshell, LGPL-3.0-only.
 #
 # Arch's PKGBUILD at its packaging commit 341378af (0.3.2-1,
 # https://gitlab.archlinux.org/archlinux/packaging/packages/quickshell), with
-# three changes: Nova as the distributor, which Quickshell names in its own
-# reports; without the two options 0.3.2 does not have,
+# four changes: the patch, applied in prepare(); Nova as the distributor and
+# the patch named in the revision, both of which Quickshell names in its own
+# reports and `qs --version` (Nova's QML tests that need the patch look for
+# it there: tests/qml/run); without the two options 0.3.2 does not have,
 # DISTRIBUTOR_DEBUGINFO_AVAILABLE and CRASH_REPORTER (its crash handler,
 # CRASH_HANDLER, stays on, as in Arch's build); and no debug package.
 #
-# pkgrel here is Arch's, then Nova's revision (1.1: revision 1 of Arch's
-# 0.3.2-1). The release workflow writes Arch's pkgrel from the snapshot and
-# puts the snapshot's Qt before the revision: 1.601200101 is revision 1
-# built against Qt 6.12.1. So a build against another Qt is another
-# version, and pacman installs it together with that Qt, on an update and on
-# a move back alike. pacman takes a package from the first repository that
-# has it, and [nova] comes first in pacman.conf, so this is the one
-# installed; being newer than Arch's build of the same pkgrel, it replaces
-# Arch's on a system that had it, as an ordinary update. The release builds
-# this only while pkgver is the snapshot's: a newer Quickshell in Arch is
-# released as Arch's until this PKGBUILD is moved onto it (docs/packaging.md
-# has how). CI's check builds it too, against the Qt it tests with, when
-# Arch's fails its own check (quickshell --private-check-compat).
+# pkgrel here is Arch's, then Nova's revision: 1.1 was Arch's 0.3.2-1, the
+# code as released, and 1.2 adds updates-on-stale-request.patch. The release
+# workflow writes Arch's pkgrel from the snapshot and puts the snapshot's Qt
+# before the revision: 1.601200102 is revision 2 built against Qt 6.12.1. So
+# a build against another Qt is another version, and pacman installs it
+# together with that Qt, on an update and on a move back alike. pacman takes
+# a package from the first repository that has it, and [nova] comes first in
+# pacman.conf, so this is the one installed; being newer than Arch's build
+# of the same pkgrel, it replaces Arch's on a system that had it, as an
+# ordinary update. The release builds this only while pkgver is the
+# snapshot's: a newer Quickshell in Arch is released as Arch's, without the
+# patch, until this PKGBUILD is moved onto it (docs/packaging.md has how).
+# CI's check builds it too, against the Qt it tests with, and runs the
+# shell's tests on it while pkgver is Arch's: the shell is tested on the
+# Quickshell a release ships.
 
 pkgname=quickshell
 pkgver=0.3.2
-pkgrel=1.1
+pkgrel=1.2
 pkgdesc="Flexible toolkit for making desktop shells with QtQuick (Nova's build, against the release's Qt)"
 arch=(x86_64)
 url="https://git.outfoxxed.me/$pkgname/$pkgname"
@@ -68,14 +75,26 @@ makedepends=(cli11
 # No -debug package: the [nova] repository carries what an install uses.
 options=(!debug)
 _archive="$pkgname-$pkgver"
-source=("$_archive.tar.gz::$url/archive/v$pkgver.tar.gz")
-sha256sums=('f14115a73c9fff6aa6399f924b632e88c3ce2cead2657f814a7825341f35baad')
+_patches=(updates-on-stale-request.patch)
+source=("$_archive.tar.gz::$url/archive/v$pkgver.tar.gz"
+        "${_patches[@]}")
+sha256sums=('f14115a73c9fff6aa6399f924b632e88c3ce2cead2657f814a7825341f35baad'
+            '0adaf64906efc7e55d7429003ae412977bad9b593dfc6191e51b3eb999ee3bf7')
+
+prepare() {
+	cd "$pkgname"
+	local patch
+	for patch in "${_patches[@]}"; do
+		patch -Np1 -i "$srcdir/$patch"
+	done
+}
 
 build() {
 	cd "$pkgname"
 	local cmake_options=(
 		-D CMAKE_BUILD_TYPE=RelWithDebInfo
 		-D DISTRIBUTOR='Nova'
+		-D GIT_REVISION="v$pkgver with ${_patches[*]}"
 		-D CMAKE_INSTALL_PREFIX=/usr
 		-D INSTALL_QML_PREFIX=lib/qt6/qml
 	)
