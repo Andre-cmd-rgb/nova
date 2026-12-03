@@ -375,10 +375,10 @@ check_hardware() {
   fi
   report -- "hardware profile: $profile"
 
-  # What the profile adds (firmware, a driver, the speaker tuning's plugins)
-  # comes with nova update, so one missing is an update yet to run, or one
-  # that could not install it. Which they are is nova-hw-packages', as nova
-  # update and the installer read them.
+  # What the profile adds (firmware, a driver, a reader's package) comes with
+  # nova update, so one missing is an update yet to run, or one that could not
+  # install it. Which they are is nova-hw-packages', as nova update and the
+  # installer read them.
   mapfile -t wanted < <(nova-hw-packages --profile 2>/dev/null | grep . || true)
   ((${#wanted[@]})) || return 0
   missing=$(pacman -T "${wanted[@]}" 2>/dev/null || true)
@@ -496,11 +496,12 @@ check_graphics() {
   # (NVreg_DynamicPowerManagement=3) leaves it off for a GTX 16 or RTX 20, and
   # for a newer card on a laptop the driver does not judge supported: the P1
   # Gen 4i's RTX A2000 with driver 620 (docs/hardware/thinkpad-p1-gen4i.md,
-  # fact 61). No guess from the card's model.
+  # fact 61). No guess from the card's model. The driver's words, without
+  # case: driver 620 has both "Not supported" and "Not Supported".
   local d3
   d3=$(sed -n 's/^Runtime D3 status: *//p' "$PROC/driver/nvidia/gpus/${nvidia_dev##*/}/power" 2>/dev/null || true)
-  case $d3 in
-    'Disabled by default')
+  case ${d3,,} in
+    'disabled by default')
       if nvidia_sleep_asked; then
         report warn "the NVIDIA card never sleeps until the next restart, which costs battery and, plugged in, heat and fan noise" \
           "Its driver is set to let it sleep from its next start: restart."
@@ -511,12 +512,12 @@ check_graphics() {
       fi
       return 0
       ;;
-    Disabled)
+    disabled)
       report -- "the NVIDIA card never sleeps: its driver is set not to (NVreg_DynamicPowerManagement=0)" \
         "grep -r NVreg_DynamicPowerManagement /etc/modprobe.d names the file that sets it"
       return 0
       ;;
-    'Not supported')
+    'not supported')
       report -- "the NVIDIA card cannot sleep on this computer, which costs battery unplugged: its driver says the computer does not support it"
       return 0
       ;;

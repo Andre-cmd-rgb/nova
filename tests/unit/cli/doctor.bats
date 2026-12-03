@@ -1059,10 +1059,14 @@ GPU Hardware Support:
   run doctor
   [[ $output == *"--    the NVIDIA card never sleeps: its driver is set not to (NVreg_DynamicPowerManagement=0)"* ]]
   [[ $output != *"warn  the NVIDIA"* ]]
-  runtime_d3 0000:01:00.0 'Not supported'
-  run doctor
-  [[ $output == *"--    the NVIDIA card cannot sleep on this computer"* ]]
-  [[ $output != *"warn  the NVIDIA"* ]]
+  # Driver 620 writes this both ways.
+  local said
+  for said in 'Not supported' 'Not Supported'; do
+    runtime_d3 0000:01:00.0 "$said"
+    run doctor
+    [[ $output == *"--    the NVIDIA card cannot sleep on this computer"* ]]
+    fails grep -q 'warn  the NVIDIA' <<<"$output"
+  done
   # Asleep is asleep, whatever the file says.
   echo suspended >"$card/power/runtime_status"
   run doctor
