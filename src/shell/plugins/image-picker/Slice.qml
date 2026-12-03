@@ -104,7 +104,7 @@ Item {
   // Its edge, thicker and in the theme's colour when chosen.
   Parallelogram {
     edge: slice.chosen ? slice.picker.selectedBorder : slice.picker.unselectedBorder
-    edgeWidth: slice.chosen ? 3 : 1
+    edgeWidth: slice.chosen ? Style.space(3) : 1
   }
 
   MouseArea {

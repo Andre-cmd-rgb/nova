@@ -508,7 +508,7 @@ Item {
     required property string modelData
     width: Math.max(height, name.implicitWidth + Style.space(16))
     height: name.implicitHeight + Style.space(10)
-    radius: Math.max(4, Style.cornerRadius)
+    radius: Math.max(Style.space(4), Style.cornerRadius)
     color: Qt.alpha(Commons.Color.foreground, 0.06)
     border.width: 1
     border.color: Qt.alpha(Commons.Color.foreground, 0.2)

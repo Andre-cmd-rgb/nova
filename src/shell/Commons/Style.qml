@@ -258,6 +258,9 @@ QtObject {
   // card, the menu, a notification, a pill, a prompt. A theme's [<section>]
   // border-width sets its own (Border.surfaceSpec).
   readonly property int surfaceBorderWidth: Math.max(1, space(2))
+  // The ring round a chosen tile (a theme's swatch, a display), against a
+  // hair round the others: thicker than a hair at any size.
+  readonly property int chosenBorderWidth: Math.max(2, space(2))
 
   // The corners of something small inside a surface: a calendar's event, a
   // chip, a column of a chart, a display in Settings' arrangement. Square

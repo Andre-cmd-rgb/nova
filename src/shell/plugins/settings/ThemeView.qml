@@ -33,9 +33,9 @@ Column {
           readonly property bool current: root.appearance.theme === modelData.name
           width: Style.space(118)
           height: Style.space(70)
-          radius: Math.max(4, Style.cornerRadius)
+          radius: Math.max(Style.space(4), Style.cornerRadius)
           color: modelData.background || Commons.Color.background
-          border.width: current ? 2 : 1
+          border.width: current ? Style.chosenBorderWidth : 1
           border.color: current ? Commons.Color.accent : Qt.alpha(Commons.Color.foreground, 0.15)
 
           Rectangle {

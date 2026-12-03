@@ -135,6 +135,7 @@ PanelWindow {
     readonly property real slant: -0.18
     readonly property real topMiddle: width / 2 - slant * height / 2
     readonly property real bottomMiddle: width / 2 + slant * height / 2
+    // style-values: screen pixels past the edge, so the slanted band leaves no seam
     readonly property real halfWidth: (width / 2 + Math.abs(slant) * height / 2 + 4) * desktop.plugin.progress
 
     Shape {

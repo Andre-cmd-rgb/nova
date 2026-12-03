@@ -415,7 +415,7 @@ Item {
         id: mark
         visible: view.fingerReady
         anchors.right: parent.right
-        anchors.rightMargin: card.edge.right + 18
+        anchors.rightMargin: card.edge.right + Style.space(18)
         anchors.verticalCenter: parent.verticalCenter
         text: "\u{F0237}"
         font.pixelSize: Math.round(view.wordSize * 1.1)

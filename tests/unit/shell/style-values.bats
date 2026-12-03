@@ -28,10 +28,11 @@ found() {
 @test "the lines that keep a number of their own are few, and each says why" {
   # The shake's three quick steps (Ui/Shake.qml), the dictation's wave, five
   # click targets that keep today's size however small the type (a switch, a
-  # switch's row, a slider's knob and height, a bar button), and the clock's,
-  # the weather's and the tray's widths.
+  # switch's row, a slider's knob and height, a bar button), the clock's, the
+  # weather's and the tray's widths, and the seam of the background's wipe.
+  # One taken away lowers this too.
   run bash -c "cd '$shell' && grep -rn --include='*.qml' 'style-values:' . | wc -l"
-  [ "$output" -le 12 ]
+  [ "$output" -le 13 ]
   run bash -c "cd '$shell' && grep -rnE --include='*.qml' '//[[:space:]]*style-values:[[:space:]]*$' ."
   [ "$output" = "" ]
 }
@@ -70,10 +71,16 @@ EOF
   # Found: 3 (type), 4 (corner), 5 (size), 6 (size, a margin), 7 (motion,
   # in a Behavior), 9 (motion, on a line of its own), 11 (frame, over two
   # lines), 13 (pill's size), 24 (motion, a control's fade), 26 (a least
-  # height of its own). Not: 14 (a share), 15 (a comment), 16 (a string),
-  # 17 (a request's duration), 18 and 20 (meant, said on the line and
-  # above), 21 (zero), 22 (a pixel), 23 and 25 (Style's), 27 (a floor of
-  # two pixels).
+  # height of its own), 28 (a letter spacing), 29 (a corner kept at least
+  # a number), 30 and 31 (a number added or taken), 32 (one of two
+  # numbers), 33 (a panel's width of its own), 47 (motion, a QML object's
+  # after a JavaScript one's). Not: 14 (a share), 15 (a comment), 16 (a
+  # string), 17 (a request's duration), 18 and 20 (meant, said on the line
+  # and above), 21 (zero), 22 (a pixel), 23 and 25 (Style's), 27 (a floor
+  # of two pixels), 34 (Style's), 35 (numbers Style.space scales), 36 (a
+  # number that multiplies), 37 (a time of nought), 41 (a JavaScript
+  # object's duration), 44 (one of a Style value and a pixel), 45 (a
+  # spacing of a value or none).
   cat >"$SCRATCH/shell/plugins/a/View.qml" <<'EOF'
 Item {
   Text {
@@ -102,6 +109,27 @@ Item {
     fade: Style.motion.quick
     implicitHeight: Math.max(54, words.implicitHeight)
     width: Math.max(2, Style.space(3))
+    font.letterSpacing: 1.2
+    radius: Math.max(4, Style.cornerRadius)
+    implicitWidth: words.implicitWidth + 20
+    width: parent.width - 80
+    border.width: current ? 2 : 1
+    wantWidth: Style.space(320)
+    font.letterSpacing: Style.font.capsSpacing
+    width: Style.space(menu.wide(menu.here) ? 520 : 300) + Style.space(4)
+    width: Math.max(2, modelData.width - 2 * hair)
+    NumberAnimation { duration: 0 }
+    function say() {
+      show({
+        message: "x",
+        duration: 300
+      })
+    }
+    border.width: current ? Style.chosenBorderWidth : 1
+    font.letterSpacing: on ? gap : 0
+    NumberAnimation {
+      duration: 500
+    }
   }
 }
 EOF
@@ -119,6 +147,13 @@ plugins/a/View.qml:11: frame
 plugins/a/View.qml:13: pill
 plugins/a/View.qml:24: motion
 plugins/a/View.qml:26: size
+plugins/a/View.qml:28: type
+plugins/a/View.qml:29: corner
+plugins/a/View.qml:30: size
+plugins/a/View.qml:31: size
+plugins/a/View.qml:32: size
+plugins/a/View.qml:33: size
+plugins/a/View.qml:47: motion
 plugins/osd/Osd.qml:6: pill
 plugins/osd/Osd.qml:7: frame
 plugins/osd/Osd.qml:2: pill

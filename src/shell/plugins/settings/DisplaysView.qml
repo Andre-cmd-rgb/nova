@@ -102,13 +102,14 @@ Column {
           id: screen
           required property var modelData
           // A hair apart, so two displays edge to edge read as two.
-          x: modelData.x + 1
-          y: modelData.y + 1
-          width: Math.max(2, modelData.width - 2)
-          height: Math.max(2, modelData.height - 2)
+          readonly property int hair: 1
+          x: modelData.x + hair
+          y: modelData.y + hair
+          width: Math.max(2, modelData.width - 2 * hair)
+          height: Math.max(2, modelData.height - 2 * hair)
           radius: Style.smallRadius
           color: Qt.alpha(Commons.Color.foreground, 0.06)
-          border.width: modelData.focused ? 2 : 1
+          border.width: modelData.focused ? Style.chosenBorderWidth : 1
           border.color: modelData.focused ? Commons.Color.accent : Qt.alpha(Commons.Color.foreground, 0.25)
 
           Text {

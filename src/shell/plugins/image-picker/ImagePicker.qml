@@ -286,7 +286,7 @@ Item {
   readonly property real fit: {
     if (!(surface.width > 0 && surface.height > 0)) return 1
     var room = Math.min(surface.height * 0.62, surface.height - Style.space(40) - Style.space(30) - wordsHeight)
-    return Math.max(0.5, Math.min(1, room / 475, (surface.width - 80) / 768))
+    return Math.max(0.5, Math.min(1, room / 475, (surface.width - Style.space(80)) / 768))
   }
   readonly property int expandedWidth: Math.round(768 * fit)
   readonly property int expandedHeight: Math.round(475 * fit)
@@ -300,7 +300,7 @@ Item {
   readonly property int railWidth: expandedWidth + 13 * pitch
   readonly property real openX: (railWidth - expandedWidth) / 2
   // Under the carousel: the name, the filter, both or neither.
-  readonly property int wordsHeight: showLabels ? (filterable ? 104 : 74) : (filterable ? 60 : 30)
+  readonly property int wordsHeight: Style.space(showLabels ? (filterable ? 104 : 74) : (filterable ? 60 : 30))
 
   // ---------------------------------------------------------------- the window
 
@@ -331,7 +331,7 @@ Item {
     Item {
       anchors.centerIn: parent
       visible: selector.opened && selector.loaded && selector.settled && selector.images.length > 0
-      width: Math.min(parent.width - 80, selector.railWidth + 40)
+      width: Math.min(parent.width - Style.space(80), selector.railWidth + Style.space(40))
       height: selector.expandedHeight + Style.space(30) + selector.wordsHeight
 
       MouseArea {
