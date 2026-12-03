@@ -52,22 +52,20 @@ Item {
     })
   }
 
-  // What to draw for an entry's Icon: a URL as it is, a path as a URL, an
-  // icon name as the file found for it, else as the theme has it, and no
-  // icon, or one found nowhere, as a generic program's.
+  // What to draw for an entry's Icon: a URL as it is, a path as a URL, and
+  // an icon name as the file found for it. No icon, or a name with no file,
+  // is "", which the menu draws as the app's initial on a tile, as the App
+  // Center does. Only files found count: an icon name handed to the theme
+  // (image://icon/) that the theme then cannot draw shows as Quickshell's
+  // checkerboard, as Hardware Locality's did, and the theme can answer an
+  // app's name with an action's icon ("zoom").
   function iconSource(icon) {
     var name = String(icon || "")
-    if (!name) return genericIcon
+    if (!name) return ""
     if (/^(file|image):\/\//.test(name)) return name
     if (name[0] === "/") return Util.fileUrl(name)
-    // The files found before the theme: they are only app and device
-    // icons, where the theme can answer an app's name with an action's
-    // icon ("zoom").
-    if (iconFiles[name]) return Util.fileUrl(iconFiles[name])
-    return Quickshell.iconPath(name, true) || genericIcon
+    return iconFiles[name] ? Util.fileUrl(iconFiles[name]) : ""
   }
-
-  readonly property string genericIcon: Quickshell.iconPath("application-x-executable", true)
 
   // Straight to nova-launch, which finds the entry (AppSearch.launchWords): a
   // login shell and gtk-launch in between cost 12 ms and 30 ms of each
@@ -148,11 +146,14 @@ Item {
     }
   }
 
-  // Every app and device icon file, SVGs before PNGs: under ~/.icons,
+  // Every app, device, category and legacy icon file, SVGs before PNGs: under ~/.icons,
   // ~/.local/share/icons and each XDG data dir's icons (each folder once),
   // then in /usr/share/pixmaps, but not below it. A name keeps the first
-  // file found for it. Device icons count, as some entries name one
-  // ("printer"). One find for them all; the SVGs are taken first here.
+  // file found for it, or for a name with PNGs alone, its biggest. Device,
+  // category and legacy icons count, as some entries name one ("printer",
+  // "applications-system", and Adwaita's old "utilities-terminal" in
+  // AdwaitaLegacy's legacy/ folders). One find for them all; the SVGs are
+  // taken first here.
   Search {
     id: iconSearch
     command: ["bash", "-c", [
@@ -164,17 +165,28 @@ Item {
       '  seen[$root]=1; roots+=("$root")',
       'done',
       '((${#roots[@]})) || exit 0',
-      'exec find "${roots[@]}" -path "/usr/share/pixmaps/*" -type d -prune -o \\( -path "*/apps/*" -o -path "*/devices/*" -o -path "/usr/share/pixmaps/*" \\) \\( -name "*.svg" -o -name "*.png" \\) -print 2>/dev/null'
+      'exec find "${roots[@]}" -path "/usr/share/pixmaps/*" -type d -prune -o \\( -path "*/apps/*" -o -path "*/devices/*" -o -path "*/categories/*" -o -path "*/legacy/*" -o -path "/usr/share/pixmaps/*" \\) \\( -name "*.svg" -o -name "*.png" \\) -print 2>/dev/null'
     ].join("\n")]
     onSearched: function(lines) {
       var files = ({})
+      // A PNG's size, from its folder ("48x48", or Breeze's "48"); a file
+      // with none (pixmaps) counts as small.
+      var size = function(file) {
+        var match = /\/(\d+)(?:x\d+)?(?:@\d+x?)?\//.exec(file)
+        return match ? Number(match[1]) : 0
+      }
       for (var type of [".svg", ".png"]) {
         for (var line of lines) {
           var file = line.trim()
           if (!file.endsWith(type)) continue
           var base = file.substring(file.lastIndexOf("/") + 1)
           var name = base.substring(0, base.length - type.length)
-          if (name && !(name in files)) files[name] = file
+          if (!name) continue
+          // Of the PNGs alone for a name, the biggest: the first found
+          // could be the 16-pixel one, soft at the menu's size on a HiDPI
+          // screen.
+          if (!(name in files) || (type === ".png" && files[name].endsWith(".png") && size(file) > size(files[name])))
+            files[name] = file
         }
       }
       library.iconFiles = files

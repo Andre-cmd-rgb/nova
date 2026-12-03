@@ -46,7 +46,8 @@ BorderSurface {
   }
 
   Image {
-    visible: row.kind === "app"
+    id: appIcon
+    visible: row.kind === "app" && status === Image.Ready
     x: glyph.x + (row.look.glyphColumn - width) / 2
     y: row.labelMiddle - height / 2
     width: Style.font.iconLarge
@@ -58,6 +59,29 @@ BorderSurface {
     sourceSize.height: height * Screen.devicePixelRatio
     source: row.kind === "app" && row.menu.apps ? row.menu.apps.iconSource(row.appIcon) : ""
     asynchronous: true
+  }
+
+  // An app with no icon, or one that will not draw: its initial on a tile,
+  // as the App Center shows it (store/AppIcon.qml). Not while the icon is
+  // still loading, so that a row does not flash the tile as it scrolls in.
+  Rectangle {
+    visible: row.kind === "app" && appIcon.status !== Image.Ready && appIcon.status !== Image.Loading
+    x: appIcon.x + appIcon.width * 0.06
+    y: appIcon.y + appIcon.height * 0.06
+    width: appIcon.width * 0.88
+    height: width
+    radius: width * 0.22
+    color: Qt.alpha(Commons.Color.foreground, 0.08)
+
+    Text {
+      anchors.centerIn: parent
+      text: row.label.charAt(0).toUpperCase()
+      color: Commons.Color.quieter(Commons.Color.foreground, Commons.Color.background, 0.7)
+      font.family: Style.font.family
+      font.pixelSize: Math.round(appIcon.width * 0.42)
+      font.bold: true
+      textFormat: Text.PlainText
+    }
   }
 
   Column {

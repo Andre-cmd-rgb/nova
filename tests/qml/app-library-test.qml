@@ -79,7 +79,9 @@ ShellRoot {
       + 'printf "[Desktop Entry]\\nType=Application\\nName=Shown\\nExec=true\\nIcon=nova-shown\\n" >"$1/nova-shown.desktop"\n'
       + 'printf "[Desktop Entry]\\nType=Application\\nName=Hidden\\nExec=true\\nNoDisplay=true\\n" >"$1/nova-hidden.desktop"\n'
       + 'printf "[Desktop Entry]\\nType=Application\\nName=Game\\nExec=true\\nPrefersNonDefaultGPU=true\\n" >"$1/nova-game.desktop"\n'
-      + 'printf "<svg/>" >"$2/nova-shown.svg"', start)
+      + 'printf "<svg/>" >"$2/nova-shown.svg"\n'
+      // An icon in PNGs alone, the small one found first or not: the biggest is taken.
+      + 'for s in 16 128 22; do mkdir -p "$2/../../${s}x${s}/apps"; printf png >"$2/../../${s}x${s}/apps/nova-sized.png"; done', start)
   }
 
   Component {
@@ -98,6 +100,11 @@ ShellRoot {
     check(library.hiddenHere["nova-shown"] !== true && library.hiddenHere["nova-game"] !== true && library.prefersDiscrete["nova-hidden"] !== true,
       "one read of the entries gives both lists, each with its own entries")
     check(String(library.iconSource("nova-shown")).endsWith("/hicolor/scalable/apps/nova-shown.svg"), "an entry's icon is the file found for it")
+    check(String(library.iconSource("nova-sized")).endsWith("/hicolor/128x128/apps/nova-sized.png"), "of an icon's PNGs alone, the biggest")
+    // No file is no icon, never a name handed to the theme, which draws one
+    // it cannot find as a checkerboard; the menu draws the app's initial.
+    check(library.iconSource("nova-no-such-icon") === "", "an icon name with no file is no icon")
+    check(library.iconSource("") === "", "an entry with no icon has none")
     // An install: the entry, and its icon two seconds later, as a package
     // with much between its applications and its icons writes them.
     const before = iconSearches
