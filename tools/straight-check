@@ -1,8 +1,9 @@
 #!/bin/bash
 # straight-check: a frame Hyprland draws straight into the display's buffer
-# looks exactly as one drawn into its work buffer and copied there, checked
-# in a nested Hyprland at a laptop panel's size and scale, the ThinkPad P1's
-# unless --size and --scale say another's.
+# looks exactly as one drawn into its work buffer and copied there, and one
+# that leaves out what a window's precomputed blur covers looks exactly as one
+# that draws it all, checked in a nested Hyprland at a laptop panel's size and
+# scale, the ThinkPad P1's unless --size and --scale say another's.
 #
 #   tools/straight-check [--hyprland <binary>] [--keep <dir>] [--size <W>x<H>] [--scale <S>]
 #
@@ -14,21 +15,42 @@
 #
 # Hyprland draws every frame into a work buffer and copies it to the
 # display's buffer at the end; a frame that needs nothing of the work buffer
-# (no blur, no zoom, no screen shader, nothing captured or mirrored) is drawn
-# straight into the display's buffer instead, which saves the copy
-# (draw-straight.patch). The same scene is played twice, with
-# render:draw_straight off and on: two terminals, one printing a line late,
-# the focus going back and forth between them (only the borders redrawn),
-# then a third, see-through and blurred, which needs the work buffer, and
-# then that one closed again. After each step the picture on the display
-# must be the same, byte for byte, both ways; with it on, Hyprland's trace
-# must show frames drawn straight while nothing is blurred, and none while
-# the blurred terminal is there.
+# (no live blur, no zoom, no screen shader, nothing captured or mirrored) is
+# drawn straight into the display's buffer instead, which saves the copy
+# (draw-straight.patch). A tile's blur is the one Hyprland precomputed of
+# the background, read from a buffer of its own, and needs nothing of it
+# either (draw-straight-precomputed-blur.patch); a floating window's is a
+# live blur of what is under it, read from the work buffer. Under a tile at
+# full strength that blur is as opaque as an opaque window, and what is under
+# it is not drawn at all (precomputed-blur-opaque.patch).
+#
+# The same scene is played three times: with render:draw_straight off, with it
+# on, and with it on and render:occlude_precomputed_blur off, over a
+# checkerboard on the background layer (Quickshell's), so that a pixel left
+# undrawn shows. Two terminals, one printing a line late, the focus going back
+# and forth between them (only the borders redrawn), then a third,
+# see-through and blurred, at the opacity Nova gives windows, printing a
+# line, then that one floating, then closed again; a workspace switch; a
+# blurred tile at an opacity of 1 (its blur through the stencil), printing; a
+# terminal shown on a special workspace over the tiles and hidden again; a
+# see-through tile with a popup, blurred too; a tile resized; one made
+# fullscreen and back; a group of two; and a terminal fading in over ten
+# seconds, pictured at five, on a curve flat in its middle, so that the plays
+# picture it at the same alpha though not at the same instant. After each
+# step the picture on the display must be the same, byte for byte, in the
+# three plays (the one mid-fade within two levels). With draw_straight on,
+# Hyprland's trace must show frames drawn straight while nothing is blurred
+# and while the blurred tile prints, and none while it floats; and tiles
+# whose blur covers what is under them in every step that has one, none
+# with occlude_precomputed_blur off, and none while the blur is blended in
+# the window's shader (render:use_shader_blur_blend) or as strong as the
+# window's alpha (decoration:blur:proportional), where the two together need
+# not be opaque.
 #
 # Like tools/scanout-check, Hyprland is a window of a headless labwc, in a
 # home, runtime folder and D-Bus session of its own (one that starts no
 # services); the picture is labwc's, taken with grim, so that Hyprland itself
-# captures nothing. labwc, wlr-randr, grim and foot must be on PATH.
+# captures nothing. labwc, wlr-randr, grim, foot, qs and vips must be on PATH.
 
 set -euo pipefail
 
@@ -49,7 +71,7 @@ done
 [[ $size =~ ^[1-9][0-9]{2,4}x[1-9][0-9]{2,4}$ ]] || { echo "straight-check: --size is <width>x<height>, not $size" >&2; exit 2; }
 [[ $scale =~ ^[1-9](\.[0-9]{1,6})?$ ]] || { echo "straight-check: --scale is a number such as 1.5, not $scale" >&2; exit 2; }
 hyprland=$(command -v "$hyprland") || { echo "straight-check: no Hyprland $hyprland" >&2; exit 1; }
-for tool in labwc wlr-randr grim foot hyprctl dbus-run-session jq; do
+for tool in labwc wlr-randr grim foot qs vips hyprctl dbus-run-session jq; do
   command -v "$tool" >/dev/null || { echo "straight-check: needs $tool" >&2; exit 1; }
 done
 
@@ -86,14 +108,73 @@ cat >"$work/bus.conf" <<'EOF'
 </busconfig>
 EOF
 
-# One play of the scene, with render:draw_straight as $1, into $2. Its
-# runtime folder has a short name: Hyprland's sockets are in it, and a
-# socket's path has room for 107 bytes.
+# The checkerboard under everything, on the background layer as a wallpaper
+# is, and a see-through window with a popup, both Quickshell's.
+mkdir -p "$work/qs/wall" "$work/qs/popup"
+cat >"$work/qs/wall/shell.qml" <<'EOF'
+import QtQuick
+import Quickshell
+import Quickshell.Wayland
+
+ShellRoot {
+  PanelWindow {
+    anchors { top: true; bottom: true; left: true; right: true }
+    exclusionMode: ExclusionMode.Ignore
+    WlrLayershell.layer: WlrLayer.Background
+    WlrLayershell.namespace: "checkerboard"
+    color: "#e8e0d0"
+
+    Grid {
+      id: board
+      readonly property int side: 40
+      columns: Math.ceil(parent.width / side)
+      Repeater {
+        model: board.columns * Math.ceil(board.parent.height / board.side)
+        Rectangle {
+          required property int index
+          readonly property int row: Math.floor(index / board.columns)
+          width: board.side
+          height: board.side
+          color: (index + row) % 2 ? "#c03030" : (row % 3 ? "#2050c0" : "#20a040")
+        }
+      }
+    }
+  }
+}
+EOF
+cat >"$work/qs/popup/shell.qml" <<'EOF'
+import QtQuick
+import Quickshell
+
+ShellRoot {
+  FloatingWindow {
+    id: tile
+    implicitWidth: 640
+    implicitHeight: 480
+    color: "#6020a0c0"
+
+    PopupWindow {
+      anchor.window: tile
+      anchor.rect.x: 60
+      anchor.rect.y: 60
+      implicitWidth: 320
+      implicitHeight: 200
+      color: "#80f0f0f0"
+      visible: true
+    }
+  }
+}
+EOF
+
+# One play of the scene, with render:draw_straight as $1 and
+# render:occlude_precomputed_blur as $2, into $3. Its runtime folder has a
+# short name ($4): Hyprland's sockets are in it, and a socket's path has room
+# for 107 bytes.
 play() {
-  local straight=$1 out=$2 run=$work/r${1:0:1}
-  mkdir -p "$out" "$work/$straight/home/.config/hypr" "$work/$straight/home/.config/labwc" "$run"
+  local straight=$1 occlude=$2 out=$3 run=$work/r$4 home=$work/h$4
+  mkdir -p "$out" "$home/.config/hypr" "$home/.config/labwc" "$run"
   chmod 700 "$run"
-  cat >"$work/$straight/home/.config/labwc/rc.xml" <<'EOF'
+  cat >"$home/.config/labwc/rc.xml" <<'EOF'
 <?xml version="1.0"?>
 <labwc_config>
   <windowRules>
@@ -103,22 +184,30 @@ play() {
   </windowRules>
 </labwc_config>
 EOF
-  # Nova's look (data/hypr/look.lua): borders, rounding and blur.
-  cat >"$work/$straight/home/.config/hypr/hyprland.lua" <<EOF
+  # Nova's look (data/hypr/look.lua): borders, rounding and blur, here for
+  # popups too.
+  cat >"$home/.config/hypr/hyprland.lua" <<EOF
 hl.monitor({ output = "WAYLAND-1", mode = "preferred", position = "0x0", scale = $scale })
 hl.config({
-  render = { draw_straight = $straight },
+  render = { draw_straight = $straight, occlude_precomputed_blur = $occlude },
   general = { border_size = 2, gaps_in = 4, gaps_out = 8 },
-  decoration = { rounding = 8, shadow = { enabled = false }, blur = { enabled = true, size = 8, passes = 3 } },
+  decoration = { rounding = 8, shadow = { enabled = false }, blur = { enabled = true, size = 8, passes = 3, popups = true } },
   xwayland = { enabled = false },
   ecosystem = { no_update_news = true, no_donation_nag = true },
   misc = { disable_hyprland_logo = true, disable_splash_rendering = true },
   debug = { disable_logs = false, enable_stdout_logs = true },
 })
+-- The see-through windows at the opacity Nova gives windows (data/hypr/rules.lua).
+hl.window_rule({ match = { class = "^(blurred|fader|grouped|org.quickshell)$" }, opacity = "0.985 0.96" })
+hl.window_rule({ match = { class = "^special$" }, workspace = "special:s silent" })
+-- For the fade pictured halfway: flat in the middle, at half the way, so
+-- that a picture taken a second sooner or later is the same.
+hl.curve("plateau", { type = "bezier", points = { { 0, 1 }, { 1, 0 } } })
 EOF
-  env -i HOME="$work/$straight/home" XDG_RUNTIME_DIR="$run" LANG=C.UTF-8 PATH="$work/bin:$PATH" \
-    GIO_USE_VFS=local GSETTINGS_BACKEND=memory "${renderer[@]}" HYPRLAND_TRACE=1 OUT="$out" HYPRLAND="$hyprland" SIZE="$size" \
-    timeout 120 dbus-run-session --config-file="$work/bus.conf" -- bash -c "$(declare -f scene); scene"
+  env -i HOME="$home" XDG_RUNTIME_DIR="$run" LANG=C.UTF-8 PATH="$work/bin:$PATH" \
+    GIO_USE_VFS=local GSETTINGS_BACKEND=memory QS_DISABLE_FILE_WATCHER=1 QS_NO_RELOAD_POPUP=1 "${renderer[@]}" \
+    HYPRLAND_TRACE=1 OUT="$out" HYPRLAND="$hyprland" SIZE="$size" QSDIR="$work/qs" \
+    timeout 240 dbus-run-session --config-file="$work/bus.conf" -- bash -c "$(declare -f scene); scene"
 }
 
 # Labwc's renderer, as for tools/scanout-check.
@@ -129,8 +218,10 @@ done
 
 scene() {
   set -euo pipefail
-  labwc='' hyprland_pid='' a='' b='' c=''
-  trap 'kill ${a:-} ${b:-} ${c:-} ${hyprland_pid:-} 2>/dev/null; sleep 0.5; kill ${labwc:-} 2>/dev/null; wait 2>/dev/null' EXIT
+  labwc='' hyprland_pid='' pids=()
+  # Some have closed already: kill fails for those, and the rest still go.
+  stop() { kill "${pids[@]}" ${hyprland_pid:+"$hyprland_pid"} 2>/dev/null || true; sleep 0.5; kill ${labwc:+"$labwc"} 2>/dev/null || true; wait 2>/dev/null || true; }
+  trap stop EXIT
   WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 labwc >"$OUT/labwc.log" 2>&1 &
   labwc=$!
   local outer='' inner='' lock='' i
@@ -152,83 +243,235 @@ scene() {
   done
   [[ -n $inner ]] || { echo "Hyprland did not start" >&2; tail -20 "$OUT/hyprland.log" >&2; return 1; }
   HYPRLAND_INSTANCE_SIGNATURE=$(basename "$(dirname "$lock")")
-  export HYPRLAND_INSTANCE_SIGNATURE WAYLAND_DISPLAY=$inner
+  export HYPRLAND_INSTANCE_SIGNATURE WAYLAND_DISPLAY=$inner QT_QPA_PLATFORM=wayland
 
   windows() { hyprctl clients -j | jq length; }
   wait_windows() { for ((i = 0; i < 100; i++)); do (($(windows) == $1)) && return; sleep 0.1; done; echo "no window $1" >&2; return 1; }
   # The trace goes to standard output, which is written as it comes; the log
   # file is not.
   straight() { grep -c 'straight into its buffer' "$OUT/hyprland.log" || true; }
-  focus() { hyprctl dispatch "hl.dsp.focus({ window = \"address:$(hyprctl clients -j | jq -r ".[] | select(.pid == $1) | .address")\" })" >/dev/null; }
-  shot() { sleep 1; WAYLAND_DISPLAY=$outer grim -t ppm "$OUT/$1.ppm"; echo "$1 $(straight)" >>"$OUT/straight"; }
-  trap 'kill ${a:-} ${b:-} ${c:-} ${hyprland_pid:-} 2>/dev/null; sleep 0.5; kill ${labwc:-} 2>/dev/null; wait 2>/dev/null' EXIT
+  occluded() { grep -c 'under a precomputed blur' "$OUT/hyprland.log" || true; }
+  # Hyprland answers a dispatch it could not do with what went wrong.
+  dispatch() { local said; said=$(hyprctl dispatch "$1"); [[ $said == ok ]] || { echo "$1: $said" >&2; return 1; }; }
+  focus() { dispatch "hl.dsp.focus({ window = \"address:$(hyprctl clients -j | jq -r ".[] | select(.pid == $1) | .address")\" })"; }
+  shot() { sleep 1; WAYLAND_DISPLAY=$outer grim -t ppm "$OUT/$1.ppm"; echo "$1 $(straight)" >>"$OUT/straight"; echo "$1 $(occluded)" >>"$OUT/occluded"; }
+  close() { kill "$1"; wait "$1" 2>/dev/null || true; }
 
-  # Hyprland's own notice at the start, drawn over everything, goes first.
+  # The checkerboard first, then Hyprland's own notice at the start, drawn
+  # over everything.
+  qs -n -p "$QSDIR/wall" >"$OUT/wall.log" 2>&1 &
+  pids+=($!)
+  for ((i = 0; i < 100; i++)); do
+    [[ $(hyprctl layers -j | jq '[.. | objects | select(.namespace? == "checkerboard")] | length') == 0 ]] || break
+    sleep 0.1
+  done
+  ((i < 100)) || { echo "no checkerboard" >&2; return 1; }
   sleep 1
   hyprctl dismissnotify >/dev/null
   sleep 1
   foot -o colors-dark.alpha=1.0 sh -c 'printf "%s\n" alpha beta; sleep 3; printf "gamma\n"; exec sleep 600' &
-  a=$!
+  a=$!; pids+=("$a")
   wait_windows 1
   foot -o colors-dark.alpha=1.0 sh -c 'seq 1 40; exec sleep 600' &
-  b=$!
+  b=$!; pids+=("$b")
   wait_windows 2
   sleep 4 # gamma: a redraw of part of one window
   focus "$a"; sleep 0.3; focus "$b"; sleep 0.3; focus "$a"
   shot opaque
 
-  foot -o colors-dark.alpha=0.7 -o colors-dark.blur=yes sh -c 'sleep 2; printf "delta\n"; exec sleep 600' &
-  c=$!
+  foot --app-id blurred -o colors-dark.alpha=0.7 -o colors-dark.blur=yes sh -c 'sleep 2; printf "delta\n"; exec sleep 600' &
+  c=$!; pids+=("$c")
   wait_windows 3
   shot blurred-before
-  sleep 2 # delta, drawn through the work buffer
+  sleep 2 # delta, over the precomputed blur
   focus "$b"
   shot blurred
 
-  kill "$c"; wait "$c" 2>/dev/null || true; c=''
+  # Floating, over a live blur of the windows under it.
+  focus "$c"
+  dispatch 'hl.dsp.window.float({ action = "toggle" })'
+  shot floating-before
+  focus "$b"; sleep 0.3; focus "$c"
+  shot floating
+
+  close "$c"
   wait_windows 2
   focus "$a"; sleep 0.3; focus "$b"
   shot closed
 
   # Away to an empty workspace and back: frames moved by the slide's
   # render modifiers.
-  hyprctl dispatch 'hl.dsp.focus({ workspace = "2" })' >/dev/null
+  dispatch 'hl.dsp.focus({ workspace = "2" })'
   sleep 1
-  hyprctl dispatch 'hl.dsp.focus({ workspace = "1" })' >/dev/null
+  dispatch 'hl.dsp.focus({ workspace = "1" })'
   shot switched
+
+  # A blurred tile at an opacity of 1: its opaque pixels kept from the blur
+  # by the stencil.
+  foot --app-id stencil -o colors-dark.alpha=0.7 -o colors-dark.blur=yes sh -c 'sleep 2; printf "epsilon\n"; exec sleep 600' &
+  d=$!; pids+=("$d")
+  wait_windows 3
+  sleep 2 # epsilon
+  shot stencil
+
+  # A blurred terminal on a special workspace, shown over the tiles and
+  # hidden again.
+  foot --app-id special -o colors-dark.alpha=0.7 -o colors-dark.blur=yes sh -c 'printf "zeta\n"; exec sleep 600' &
+  e=$!; pids+=("$e")
+  wait_windows 4
+  dispatch 'hl.dsp.workspace.toggle_special("s")'
+  shot special
+  dispatch 'hl.dsp.workspace.toggle_special("s")'
+  shot special-hidden
+  close "$e"
+  wait_windows 3
+
+  # A see-through tile with a popup over it, blurred too.
+  qs -n -p "$QSDIR/popup" >"$OUT/popup.log" 2>&1 &
+  f=$!; pids+=("$f")
+  wait_windows 4
+  shot popup
+  close "$f"
+  wait_windows 3
+
+  focus "$a"
+  dispatch 'hl.dsp.window.resize({ x = 200, y = 0, relative = true })'
+  shot resized
+
+  focus "$d"
+  dispatch 'hl.dsp.window.fullscreen({ mode = "fullscreen", action = "toggle" })'
+  shot fullscreen
+  dispatch 'hl.dsp.window.fullscreen({ mode = "fullscreen", action = "toggle" })'
+  shot unfullscreen
+
+  # A group: the opaque tile and a see-through one in it, shown.
+  focus "$b"
+  dispatch 'hl.dsp.group.toggle()'
+  foot --app-id grouped -o colors-dark.alpha=0.7 -o colors-dark.blur=yes sh -c 'printf "eta\n"; exec sleep 600' &
+  g=$!; pids+=("$g")
+  wait_windows 4
+  shot group
+
+  # Halfway through a fade: a see-through terminal fading in over ten
+  # seconds, pictured at five, its blur at half its strength, which holds
+  # there for a while.
+  [[ $(hyprctl eval 'hl.animation({ leaf = "fadeIn", enabled = true, speed = 100, bezier = "plateau" })') == ok ]] || { echo "the fade was not slowed" >&2; return 1; }
+  focus "$d"
+  foot --app-id fader -o colors-dark.alpha=0.7 -o colors-dark.blur=yes sh -c 'printf "theta\n"; exec sleep 600' &
+  h=$!; pids+=("$h")
+  wait_windows 5
+  sleep 4
+  shot fading
+
+  # The blur blended into the window in its shader, then as strong as the
+  # window's alpha: a window and its blur need not be opaque together then,
+  # and nothing is to be left out under it. Then neither, and tiles are
+  # counted again. Only what a frame's damage touches is counted, and the
+  # fade damages only the fading window, whose blur is not at full strength:
+  # the focus moves between the grouped tile and the stencil one, so that
+  # the grouped one's opacity (the rule's 0.985 and 0.96) changes and draws
+  # it whole.
+  local said before to=$g
+  for blend in "true false" "false true" "false false"; do
+    read -r shader proportional <<<"$blend"
+    said=$(hyprctl eval "hl.config({ render = { use_shader_blur_blend = $shader }, decoration = { blur = { proportional = $proportional } } })")
+    [[ $said == ok ]] || { echo "blend $blend: $said" >&2; return 1; }
+    sleep 0.2
+    before=$(occluded)
+    focus "$to"
+    if [[ $to == "$g" ]]; then to=$d; else to=$g; fi
+    sleep 0.8
+    echo "$shader $proportional $before $(occluded)" >>"$OUT/blend"
+  done
 }
 
 failed=0
-play false "$work/out/copied"
-play true "$work/out/straight"
-for step in opaque blurred closed switched; do
-  if cmp -s "$work/out/copied/$step.ppm" "$work/out/straight/$step.ppm"; then
-    echo "ok    $step: the same picture drawn straight and copied"
-  else
-    echo "FAIL  $step: the picture drawn straight differs from the one copied"
-    failed=1
-  fi
-done
-counts=$(cat "$work/out/straight/straight")
+play false true "$work/out/copied" 1 || { echo "FAIL  the play with draw_straight off did not finish"; failed=1; }
+play true true "$work/out/straight" 2 || { echo "FAIL  the play with draw_straight on did not finish"; failed=1; }
+play true false "$work/out/plain" 3 || { echo "FAIL  the play with occlude_precomputed_blur off did not finish"; failed=1; }
+
+# The largest difference of a colour's level between two pictures.
+maxdiff() {
+  vips subtract "$1" "$2" "$work/d.v" 2>/dev/null &&
+    vips abs "$work/d.v" "$work/a.v" 2>/dev/null &&
+    vips max "$work/a.v" 2>/dev/null | cut -d. -f1
+  rm -f "$work/d.v" "$work/a.v"
+}
+# $1 and $2 the plays' folders, $3 what the second does, $4 what the first.
+compare() {
+  local step levels
+  for step in opaque blurred floating closed switched stencil special special-hidden popup resized fullscreen unfullscreen group fading; do
+    if [[ ! -s $1/$step.ppm || ! -s $2/$step.ppm ]]; then
+      echo "FAIL  $step: no picture ($3, $4)"
+      failed=1
+    elif cmp -s "$1/$step.ppm" "$2/$step.ppm"; then
+      echo "ok    $step: the same picture $3 and $4"
+    elif [[ $step == fading ]] && levels=$(maxdiff "$1/$step.ppm" "$2/$step.ppm") && ((levels <= 2)); then
+      echo "ok    $step: the picture $3 within $levels levels of the one $4, mid-fade"
+    else
+      echo "FAIL  $step: the picture $3 differs from the one $4 (by up to $(maxdiff "$1/$step.ppm" "$2/$step.ppm" || echo '?') levels)"
+      failed=1
+    fi
+  done
+}
+compare "$work/out/copied" "$work/out/straight" "drawn straight" "copied"
+compare "$work/out/straight" "$work/out/plain" "with what is under the precomputed blur left out" "drawing it"
+counts=$(cat "$work/out/straight/straight" 2>/dev/null || true)
 read -r _ opaque < <(grep '^opaque ' <<<"$counts")
 read -r _ before < <(grep '^blurred-before ' <<<"$counts")
 read -r _ blurred < <(grep '^blurred ' <<<"$counts")
+read -r _ floating_before < <(grep '^floating-before ' <<<"$counts")
+read -r _ floating < <(grep '^floating ' <<<"$counts")
 read -r _ closed < <(grep '^closed ' <<<"$counts")
 read -r _ switched < <(grep '^switched ' <<<"$counts")
-if ((opaque > 0 && closed > blurred && switched > closed)); then
-  echo "ok    frames drawn straight with nothing blurred ($opaque, then $((closed - blurred)) after the blur, $((switched - closed)) switching workspaces)"
+if ((opaque > 0 && closed > floating && switched > closed)); then
+  echo "ok    frames drawn straight with nothing blurred ($opaque, then $((closed - floating)) after the blur, $((switched - closed)) switching workspaces)"
 else
   echo "FAIL  no frame drawn straight with nothing blurred ($counts)"
   failed=1
 fi
-if ((blurred == before)); then
-  echo "ok    none drawn straight while a window is blurred"
+if ((blurred > before)); then
+  echo "ok    frames drawn straight over the precomputed blur of a tile ($((blurred - before)))"
 else
-  echo "FAIL  $((blurred - before)) frames drawn straight while a window is blurred"
+  echo "FAIL  no frame drawn straight while a blurred tile printed ($counts)"
+  failed=1
+fi
+if ((floating == floating_before)); then
+  echo "ok    none drawn straight while a window floats over a live blur"
+else
+  echo "FAIL  $((floating - floating_before)) frames drawn straight while a window floated over a live blur"
   failed=1
 fi
 if grep -q 'straight into its buffer' "$work/out/copied/hyprland.log"; then
   echo "FAIL  frames drawn straight with render:draw_straight off"
+  failed=1
+fi
+# Left out under the blur at all, so that the comparison above is of
+# something: in the steps of the tiles over a precomputed blur at full
+# strength (the see-through ones at Nova's opacity, the one at 1 through the
+# stencil, the one with a popup), and never with the option off.
+left=$(cat "$work/out/straight/occluded" 2>/dev/null || true)
+at() { sed -n "s/^$1 //p" <<<"$left"; }
+if [[ -n $left ]] && (($(at blurred) > $(at blurred-before) && $(at stencil) > $(at switched) && $(at popup) > $(at special-hidden) && $(at group) > $(at unfullscreen))); then
+  echo "ok    what is under a precomputed blur left out ($(at fading) times; in the blurred, stencil, popup and group steps)"
+else
+  echo "FAIL  what is under a precomputed blur not left out in every step that has one (${left//$'\n'/, })"
+  failed=1
+fi
+# Nothing left out with the blur blended in the window's shader or in
+# proportion to its alpha, and tiles counted again with neither.
+blend=$(cat "$work/out/straight/blend" 2>/dev/null || true)
+read -r _ _ shader_before shader_after < <(grep '^true false ' <<<"$blend") || true
+read -r _ _ prop_before prop_after < <(grep '^false true ' <<<"$blend") || true
+read -r _ _ none_before none_after < <(grep '^false false ' <<<"$blend") || true
+if [[ -n $blend ]] && ((shader_after == shader_before && prop_after == prop_before && none_after > none_before)); then
+  echo "ok    nothing left out under a blur blended in the window's shader or as strong as its alpha ($((none_after - none_before)) with neither)"
+else
+  echo "FAIL  left out under a blur blended in the window's shader or as strong as its alpha (${blend//$'\n'/, })"
+  failed=1
+fi
+if grep -q 'under a precomputed blur' "$work/out/plain/hyprland.log"; then
+  echo "FAIL  what is under a precomputed blur left out with render:occlude_precomputed_blur off"
   failed=1
 fi
 exit "$failed"

@@ -1,0 +1,221 @@
+pass: count a window over the precomputed blur at full strength as opaque
+
+With decoration:blur:new_optimizations, a tiled window's blur is the
+monitor's precomputed one, of the background and the bottom layers. It is
+drawn first under the window (IElementRenderer::drawSurface, by the
+window's first surface), over all of its box but the rounded corners, or
+over the region the window asked for its blur in (ext-background-effect-v1, as foot
+does) within the box (CHyprOpenGLImpl::renderTextureWithBlurInternal), and
+at full strength it is as opaque as the scene it was blurred from: what is
+under it is drawn over. CRenderPass::simplify() still drew all of it: the
+clear, the background and the bottom layers under every see-through
+terminal, in every frame, for nothing.
+
+CSurfacePassElement::precomputedBlurRegion() gives that part of such a
+window's box: the box less a square at each corner as wide as the rounding
+(the rounding is in the monitor's pixels and the box in logical ones, and a
+pixel more for the corners' antialiasing), and of a region asked for that
+leaves part of the box out, the region a pixel in from its edges. It does
+so when the blur is:
+
+- a window's: a layer's may leave out what its ignore_alpha discards;
+- the monitor's, and current: not an isolated scene (a capture, a
+  preview), and not dirty (a frame that computes it again has a
+  CPreBlurElement, which turns simplification off and draws everything, as
+  before);
+- drawn in the box as it is: no clip box, no transformer, and no visible
+  region of the window's own;
+- drawn on its own: not blended into the window in the window's shader
+  (render:use_shader_blur_blend), nor in proportion to the window's alpha
+  (decoration:blur:proportional), where the two together need not be
+  opaque;
+- at full strength: the fade, and the window's own opacity unless
+  decoration:blur:ignore_opacity (on by default) keeps it out.
+
+simplify() counts it with the element's opaque region and leaves out what
+is under it, as under an opaque window, but not in a pass with renderer
+hints (a workspace drawn moved or scaled), where the blur is drawn without
+the modification: the pass knows of those, the element does not, so
+opaqueRegion() is left as it was. With HYPRLAND_TRACE, it logs each window
+it counts so.
+
+render:occlude_precomputed_blur, on by default, turns it off: a frame drawn
+with it can be compared with one drawn without. tools/straight-check
+(Nova's) does, byte for byte, in a nested Hyprland at 3840x2400 and 1.6,
+over a checkerboard on the background layer: tiles opening, printing,
+floating and closing, a workspace switch, a blurred tile at an opacity of 1
+(its blur through the stencil), a special workspace shown over the tiles
+and hidden, a see-through tile with a popup, a resize, fullscreen and back,
+a group, and a tile halfway through a fade slowed to ten seconds; and
+from the trace, that nothing is counted with render:use_shader_blur_blend
+or decoration:blur:proportional on. A build that counts the corners as
+covered fails eight of those steps, one that counts a fading window's blur
+as at full strength fails the fade, and one without the guard for the two
+options counts windows under both.
+
+In a nested Hyprland at 3840x2400 and 1.6 on an Intel Tiger Lake iGPU
+(Mesa's iris, one channel of DDR4-3200), window animations over
+see-through blurred terminals, as Nova has them, with
+draw-straight-precomputed-blur.patch: 6.8 ms of GPU time a frame on
+average instead of 8.1, 1.01 ms a megapixel redrawn instead of 1.20
+(medians of four runs each, GL timer queries). Of a frame of a terminal
+swap, the clear took 0.1 ms instead of 1.0, and the background and the
+bottom layers 0.2 ms instead of 2.0: what is drawn under the terminals now
+is their gaps and corners.
+
+diff --git a/src/config/values/ConfigValues.cpp b/src/config/values/ConfigValues.cpp
+index 262b150..bb21b3d 100644
+--- a/src/config/values/ConfigValues.cpp
++++ b/src/config/values/ConfigValues.cpp
+@@ -671,6 +671,7 @@ std::vector<SP<IValue>> Values::getConfigValues() {
+         MS<Bool>("render:expand_undersized_textures", "Whether to expand textures that have not yet resized to be larger.", true),
+         MS<Bool>("render:xp_mode", "Disable back buffer and bottom layer rendering.", false),
+         MS<Bool>("render:draw_straight", "Draw a frame that needs no effect straight into the display's buffer, without copying it there from a work buffer.", true),
++        MS<Bool>("render:occlude_precomputed_blur", "Skip what is under a window that its precomputed blur covers at full strength, as under an opaque window.", true),
+         MS<Int>("render:ctm_animation", "Whether to enable a fade animation for CTM changes.", 2,
+                 {.min = 0, .max = 2, .map = OptionMap{{"disable", 0}, {"enable", 1}, {"auto", 2}}}),
+         MS<Bool>("render:cm_enabled", "Enable Color Management pipelines (requires restart to fully take effect)", true),
+diff --git a/src/render/pass/Pass.cpp b/src/render/pass/Pass.cpp
+index 4f7119c..5e44941 100644
+--- a/src/render/pass/Pass.cpp
++++ b/src/render/pass/Pass.cpp
+@@ -1,4 +1,5 @@
+ #include "Pass.hpp"
++#include "SurfacePassElement.hpp"
+ #include "../SceneResources.hpp"
+ #include "../OpenGL.hpp"
+ #include <algorithm>
+@@ -74,6 +75,13 @@ void CRenderPass::simplify(CRenderContext& ctx, bool willBlur, const CRegion& li
+     // TODO: use precompute blur for instances where there is nothing in between
+ 
+     CRegion newDamage = m_damage.copy().intersect(CBox{{}, pMonitor->m_transformedSize});
++
++    // A window's precomputed blur covers what is under it as an opaque window
++    // does (CSurfacePassElement::precomputedBlurRegion()), but not in a pass
++    // that moves or scales what it draws (renderer hints): the blur is drawn
++    // without the modification there.
++    const bool HINTED = std::ranges::any_of(m_passElements, [](const auto& el) { return el.element->type() == EK_HINTS; });
++
+     for (auto& el : m_passElements | std::views::reverse) {
+ 
+         if (newDamage.empty() && !el.element->undiscardable(ctx)) {
+@@ -98,6 +106,13 @@ void CRenderPass::simplify(CRenderContext& ctx, bool willBlur, const CRegion& li
+         el.elementDamage = newDamage;
+ 
+         auto opaque = el.element->opaqueRegion(ctx);
++        if (!HINTED && el.element->type() == EK_SURFACE) {
++            const auto BLURRED = sc<CSurfacePassElement*>(el.element.get())->precomputedBlurRegion(ctx);
++            if (!BLURRED.empty()) {
++                LOG(Log::TRACE, "pass: leaving out what is under a precomputed blur");
++                opaque.add(BLURRED);
++            }
++        }
+ 
+         if (!opaque.empty()) {
+             // scale and rounding is very particular so we have to use CBoxes scale and round functions
+diff --git a/src/render/pass/SurfacePassElement.cpp b/src/render/pass/SurfacePassElement.cpp
+index a67f1e5..325d783 100644
+--- a/src/render/pass/SurfacePassElement.cpp
++++ b/src/render/pass/SurfacePassElement.cpp
+@@ -2,11 +2,13 @@
+ #include "../OpenGL.hpp"
+ #include "../../desktop/view/WLSurface.hpp"
+ #include "../../desktop/view/window/Window.hpp"
++#include "../../desktop/view/window/WindowEffectsController.hpp"
+ #include "../../protocols/core/Compositor.hpp"
+ #include "../../protocols/DRMSyncobj.hpp"
+ #include "../../managers/input/InputManager.hpp"
+ #include "../../layout/LayoutManager.hpp"
+ #include "../Renderer.hpp"
++#include "../../config/ConfigValue.hpp"
+ 
+ #include <hyprutils/math/Box.hpp>
+ #include <hyprutils/math/Vector2D.hpp>
+@@ -136,6 +138,72 @@ CRegion CSurfacePassElement::opaqueRegion(Render::CRenderContext& ctx) {
+     return m_data.texture && m_data.texture->m_opaque ? boundingBox(ctx)->expand(-m_data.rounding) : CRegion{};
+ }
+ 
++CRegion CSurfacePassElement::precomputedBlurRegion(Render::CRenderContext& ctx) {
++    // A window over the monitor's precomputed blur has that blur drawn first
++    // under it (IElementRenderer::drawSurface, by its first surface), over
++    // all of its box but the corners, or of the region it asked for its blur
++    // in (ext-background-effect-v1) within the box (CHyprOpenGLImpl::
++    // renderTextureWithBlurInternal), and at full strength it is opaque
++    // there, as the blurred background it is made of: what is under it is
++    // drawn over. Only for a window (a layer's blur may leave out what its
++    // ignore_alpha discards), in the monitor's own scene (not an isolated
++    // one, which reads effects only), with the monitor's blur current (a
++    // frame that computes it again does not simplify), drawn in the box as
++    // it is: no clip box, no transformer, no visible region; and drawn on
++    // its own, not blended into the window in its shader, where the two
++    // together need not be opaque.
++    static auto POCCLUDE           = CConfigValue<Config::BOOL>("render:occlude_precomputed_blur");
++    static auto PBLURIGNOREOPACITY = CConfigValue<Config::INTEGER>("decoration:blur:ignore_opacity");
++    static auto PSHADERBLEND       = CConfigValue<Config::INTEGER>("render:use_shader_blur_blend");
++    static auto PPROPORTIONAL      = CConfigValue<Config::INTEGER>("decoration:blur:proportional");
++
++    if (!*POCCLUDE || *PSHADERBLEND || *PPROPORTIONAL)
++        return {};
++
++    if (!m_data.pWindow || m_data.pLS || m_data.popup || m_data.surfaceCounter != 0 || !m_data.pMonitor || ctx.readOnlyEffects())
++        return {};
++
++    if ((m_data.discardMode & DISCARD_ALPHA) || !m_data.clipBox.empty() || !m_data.texture || !m_data.texture->ok() || m_data.pWindow->effects().hasActiveTransformers())
++        return {};
++
++    if (m_data.pMonitor->m_blurFBDirty || !needsPrecomputeBlur(ctx) || !g_pHyprRenderer->getBlurTexture(ctx))
++        return {};
++
++    auto PSURFACE = Desktop::View::CWLSurface::fromResource(m_data.surface);
++    if (!PSURFACE || !PSURFACE->m_visibleRegion.empty())
++        return {};
++
++    // the blur's strength, as renderTextureWithBlurInternal draws it
++    const float ALPHA = m_data.alpha * m_data.fadeAlpha * PSURFACE->m_alphaModifier;
++    const float BLURA = (*PBLURIGNOREOPACITY ? m_data.fadeAlpha : ALPHA * m_data.fadeAlpha) * PSURFACE->m_overallOpacity;
++    if (BLURA < 1.F)
++        return {};
++
++    // The box less its four corners, where the blur is rounded: the rounding
++    // is in the monitor's pixels and the box in logical ones; a pixel more
++    // for the corners' antialiasing.
++    const auto   BOX = getTexBox();
++    const double R   = m_data.rounding > 0 ? m_data.rounding / m_data.pMonitor->m_scale + 1 : 0;
++    if (BOX.w <= 2 * R || BOX.h <= 2 * R)
++        return {};
++
++    CRegion covered;
++    covered.add(CBox{BOX.x + R, BOX.y, BOX.w - 2 * R, BOX.h});
++    covered.add(CBox{BOX.x, BOX.y + R, BOX.w, BOX.h - 2 * R});
++
++    if (PSURFACE->m_hasBackgroundEffect) {
++        // the region asked for, from the box's corner and not scaled with it
++        // (often unbounded: clipped first, as the blur is); a pixel in from
++        // its edges, which are scaled apart from the box's
++        CRegion asked = PSURFACE->m_blurRegion.copy().intersect(CBox{{}, BOX.size()}).translate(BOX.pos());
++        if (!CRegion{BOX}.subtract(asked).empty())
++            asked.expand(-1);
++        covered.intersect(asked);
++    }
++
++    return covered;
++}
++
+ CRegion CSurfacePassElement::visibleRegion(Render::CRenderContext& ctx, bool& cancel) {
+     auto PSURFACE = Desktop::View::CWLSurface::fromResource(m_data.surface);
+     if (!PSURFACE)
+diff --git a/src/render/pass/SurfacePassElement.hpp b/src/render/pass/SurfacePassElement.hpp
+index 86f402e..bdbd91f 100644
+--- a/src/render/pass/SurfacePassElement.hpp
++++ b/src/render/pass/SurfacePassElement.hpp
+@@ -77,6 +77,10 @@ class CSurfacePassElement : public IPassElement {
+ 
+     CBox        getTexBox();
+ 
++    // Where the precomputed blur drawn under the window covers what is under
++    // it, opaque (CRenderPass::simplify()).
++    CRegion     precomputedBlurRegion(Render::CRenderContext& ctx);
++
+   private:
+     bool m_texBoxCached = false;
+     CBox m_cachedTexBox = {};

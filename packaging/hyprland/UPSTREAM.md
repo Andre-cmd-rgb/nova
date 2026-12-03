@@ -1,6 +1,6 @@
 # Nova's Hyprland patches, offered to Hyprland
 
-Each patch here as a pull request to hyprwm/Hyprland, for Andre to read, change and post himself: `xwayland-scale.patch` first, then `release-bind.patch` ([below](#release-binds-whose-modifier-is-let-go-first)), `xwayland-emulated-modes.patch` ([below](#x11-games-fullscreen-at-the-resolution-they-set)) `xwayland-relative-motion.patch` ([below](#a-pointer-motion-no-mouse-made-comes-with-a-zero-relative-motion)) `groupbar-gradient-column.patch` ([below](#group-bar-gradients-from-textures-one-pixel-wide)) and `stencil-without-depth.patch` ([below](#a-stencil-texture-without-a-depth-buffer)), `opaque-region-surface-size.patch` ([below](#a-window-is-opaque-when-its-opaque-region-covers-the-surface)), `scanout-format.patch` ([below](#direct-scanout-keeps-the-format-hyprland-draws-in)), `draw-straight.patch` ([below](#a-frame-without-effects-drawn-straight-into-the-displays-buffer)), `fadeout-blur-like-window.patch` ([below](#a-closing-windows-blur-as-strong-as-its-fade)) and `fadeout-fullscreen-place.patch` ([below](#a-window-closing-from-fullscreen-fades-from-its-own-place)). Nothing here has been posted. `close-snapshot-before-unmap.patch` is not offered: it is Hyprland's own change, the snapshot part of cdf50901 on main ("output: hold closing tiles until replacement geometry is ready", 2026-11-10), carried until a release has it.
+Each patch here as a pull request to hyprwm/Hyprland, for Andre to read, change and post himself: `xwayland-scale.patch` first, then `release-bind.patch` ([below](#release-binds-whose-modifier-is-let-go-first)), `xwayland-emulated-modes.patch` ([below](#x11-games-fullscreen-at-the-resolution-they-set)) `xwayland-relative-motion.patch` ([below](#a-pointer-motion-no-mouse-made-comes-with-a-zero-relative-motion)) `groupbar-gradient-column.patch` ([below](#group-bar-gradients-from-textures-one-pixel-wide)) and `stencil-without-depth.patch` ([below](#a-stencil-texture-without-a-depth-buffer)), `opaque-region-surface-size.patch` ([below](#a-window-is-opaque-when-its-opaque-region-covers-the-surface)), `scanout-format.patch` ([below](#direct-scanout-keeps-the-format-hyprland-draws-in)), `draw-straight.patch` ([below](#a-frame-without-effects-drawn-straight-into-the-displays-buffer)), `fadeout-blur-like-window.patch` ([below](#a-closing-windows-blur-as-strong-as-its-fade)) and `fadeout-fullscreen-place.patch` ([below](#a-window-closing-from-fullscreen-fades-from-its-own-place)), then `blur-stencil-when-needed.patch` ([below](#a-windows-blur-through-the-stencil-only-where-it-leaves-a-pixel-out)), `precomputed-blur-opaque.patch` ([below](#a-window-over-the-precomputed-blur-counted-as-opaque)) and `draw-straight-precomputed-blur.patch` ([below](#a-frame-with-a-precomputed-blur-drawn-straight)), in that order. Nothing here has been posted. `close-snapshot-before-unmap.patch` is not offered: it is Hyprland's own change, the snapshot part of cdf50901 on main ("output: hold closing tiles until replacement geometry is ready", 2026-11-10), carried until a release has it.
 
 ## Before posting
 
@@ -349,3 +349,57 @@ The snapshots now keep the window's box and fullscreen mode with them, and a fad
 ### Tests
 
 In the same nested Hyprland, a see-through blue terminal beside another, made fullscreen and closed with SUPER + W, every frame recorded: without the patch, the closing picture's centre went from 639 to 527 pixels in two frames, towards the tile; with it, the picture shrinks about the monitor's centre (640, 360) until it has faded.
+
+# A window's blur through the stencil only where it leaves a pixel out
+
+`blur-stencil-when-needed.patch`, a pull request of its own. The AI policy and the rebase on main above apply to it too.
+
+## Title
+
+render: skip the blur stencil when it would leave no pixel out
+
+## Description
+
+`renderTextureWithBlurInternal()` draws a window into the stencil before its blurred background, so that the blur is left out where the window discards (`DISCARD_ALPHA`) or draws opaque (`DISCARD_OPAQUE`, the default for every window). A window drawn at an alpha below 1 has no pixel with `pixColor.a * alpha == 1.0`: with `DISCARD_OPAQUE` alone its stencil holds every pixel the blur pass draws, and the blur is the same without it. `blurNeedsStencil()` now says when the stencil is needed, and such a window (a see-through terminal, any window fading) skips the full-monitor clear, the pass into the stencil and the test. Where the stencil is drawn, the clear is scissored to the window's box (two pixels wider), the only part drawn and tested, except in a pass with render modifications (`renderModif` enabled with modifications, as a plugin's overview sets), which move or scale where the box is drawn: there the whole stencil is cleared, as before.
+
+### Tests
+
+In a nested Hyprland (3840x2400 at 1.6 on an Intel Tiger Lake iGPU, Mesa's iris), three see-through blurred terminals tiled, one made fullscreen and back, one floated: the parent compositor's picture (grim) is the same, pixel for pixel, with and without the patch. (Runs without it differ among themselves by a line two pixels high along a tile's edge, as frames redraw it or not; the pictures with it match one of those runs.) Nova's `tools/straight-check` draws a blurred tile at an opacity of 1, through the stencil, among its steps, and its picture is the same byte for byte drawn straight, copied, and with `precomputed-blur-opaque.patch` off. On iris the GPU time this saves alone is within the noise, as it clears a stencil fast; it lets the frame be drawn straight into the output buffer (`draw-straight-precomputed-blur.patch`), whose framebuffer has no stencil.
+
+# A window over the precomputed blur counted as opaque
+
+`precomputed-blur-opaque.patch`, a pull request of its own, after the one above (it needs nothing of it). The AI policy and the rebase on main above apply to it too.
+
+## Title
+
+pass: treat a window over the precomputed blur at full strength as opaque
+
+## Description
+
+With `new_optimizations`, a tile's blur is the monitor's precomputed one, drawn first under the window over all of its box but its rounded corners, or over the `ext-background-effect-v1` region it asked for (foot asks for one, unbounded) within the box, and opaque there, as the scene it was blurred from. `CRenderPass::simplify()` did not know, and the clear, the wallpaper and the bottom layers were drawn under every see-through tile in every frame, then covered. `CSurfacePassElement::precomputedBlurRegion()` gives that region: the box less a square at each corner as wide as the rounding (`m_data.rounding` is in monitor pixels and the box in logical ones, so divided by the scale, plus one for the antialiased edge), and a pixel in from the edges of an asked-for region that leaves part of the box out. It does for the main surface of a window (not a layer: `ignore_alpha` may leave pixels out of a layer's blur) whose precomputed blur is current (`!m_blurFBDirty`; a pre-blur frame disables simplification anyway), of the monitor's own scene (not `readOnlyEffects()`), drawn as it is (no clip box, transformer or visible region), on its own (not with `render:use_shader_blur_blend` or `decoration:blur:proportional`, where blur and window together need not be opaque) and at full strength (`blurA * overallA`, with the window's alpha unless `decoration:blur:ignore_opacity`). `simplify()` adds it to the element's opaque region, except in a pass with renderer hints (a workspace drawn translated or scaled), where the blur is drawn unmodified; `opaqueRegion()` is unchanged. A trace log names each one counted. `render:occlude_precomputed_blur` (bool, default true) turns it off, to compare pictures or rule it out.
+
+### Tests
+
+- **Nova's `tools/straight-check`** plays one scene three times in a nested Hyprland (3840x2400 at 1.6), over a checkerboard on the background layer so that a pixel left undrawn shows: with `render:draw_straight` off, on, and on with `render:occlude_precomputed_blur` off. Tiles open, print, float and close, a workspace switch, a blurred tile at an opacity of 1, a special workspace shown over the tiles and hidden, a see-through tile with a popup, a resize, fullscreen and back, a group, and a tile pictured halfway through a fade slowed to ten seconds (a curve flat in its middle, so that two plays picture the same alpha). After each step the parent compositor's picture (grim) is the same byte for byte in the three plays, and the trace shows tiles counted in every step that has one, and none with the option off. A last step turns on `render:use_shader_blur_blend`, then `decoration:blur:proportional`, as a see-through tile redraws, and the trace must count nothing under either and tiles again with neither. A build that counts the corners as covered fails eight of the steps, by up to 192 levels; one that counts a fading window's blur as at full strength fails the fade, by 63; one without the guard for the two options counts tiles under both.
+- Over see-through blurred foot tiles in window animations (an Intel Tiger Lake iGPU at 3840x2400 and 1.6, one channel of DDR4-3200, GL timer queries, medians of four runs), with `draw-straight-precomputed-blur.patch` below: 6.8 ms of GPU time a frame on average instead of 8.1. In a frame of a tile swap, the clear took 0.1 ms instead of 1.0 and the wallpaper and bottom layers 0.2 ms instead of 2.0.
+
+## The wiki's text
+
+`render:occlude_precomputed_blur` | Skip drawing what is under a window that its precomputed blur covers at full strength, as under an opaque window. Off, everything under is drawn, as before. | bool | true
+
+# A frame with a precomputed blur drawn straight
+
+`draw-straight-precomputed-blur.patch`, after `draw-straight.patch` and `blur-stencil-when-needed.patch`, whose `blurNeedsStencil()` it uses. The AI policy and the rebase on main above apply to it too.
+
+## Title
+
+render: draw frames with precomputed blur straight into the output buffer
+
+## Description
+
+`CRenderPass::drawsOnly()` refused any element needing blur. A precomputed blur is sampled from the monitor's blur framebuffer, not from the scene, so a frame with one needs nothing of the work buffer, except the stencil, which the output buffer's framebuffer does not have. It now lets through surface elements over a precomputed blur that draw it without the stencil (`blurNeedsStencil()` false: see-through or fading windows). Frames with a pre-blur element, live blur, other elements needing a precomputed blur, or a window whose blur needs the stencil go through the work buffer as before.
+
+### Tests
+
+Nova's `tools/straight-check`, extended: a blurred see-through tile printing a line is drawn straight, and the picture is the same byte for byte as the one copied from the work buffer, through the steps above; floating, over a live blur, it is not drawn straight. In the same scene, after `blur-stencil-when-needed.patch` alone: 8.3 ms a frame instead of 10.9 (medians of four runs); the copy it saves had been 2.3 ms of each.
+

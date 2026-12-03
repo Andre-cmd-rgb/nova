@@ -1,0 +1,95 @@
+render: draw a window's blur through the stencil only where it leaves a pixel out
+
+A window over blur is drawn in up to three passes
+(CHyprOpenGLImpl::renderTextureWithBlurInternal): the window into the
+stencil, its blurred background where the stencil lets it through, then the
+window. The stencil keeps the blur from the pixels the window's draw leaves
+out (DISCARD_ALPHA, a layer's or popup's ignore_alpha) or covers
+(DISCARD_OPAQUE, every window's by default: a pixel the window draws
+opaque). Below an alpha of 1 a window draws no pixel opaque, and a stencil
+of DISCARD_OPAQUE alone holds every pixel of it: the blur is drawn the same
+without it. Such a window (a see-through terminal, any window fading in or
+out) is now drawn without the stencil: no clear, no pass into it, and no
+test (blurNeedsStencil()).
+
+Where a stencil is drawn, it was cleared whole, every pixel of the monitor,
+for each window; only the window's box is drawn and tested, and only that
+(with two pixels to spare) is cleared now. Not in a pass that moves or
+scales what it draws (render modifications, a plugin's overview): the
+stencil is drawn and tested where the modification puts the box, which the
+box itself does not say, so it is cleared whole there, as before.
+
+The GPU time this saves on its own is small on Intel's iris, which clears a
+stencil fast: see draw-straight-precomputed-blur.patch, which it makes
+possible, as the display's buffer has no stencil. The picture is the same,
+pixel for pixel (a nested Hyprland at 3840x2400 and 1.6, pictured by grim
+from the compositor it runs in: three see-through blurred terminals tiled,
+one fullscreen and back, one floating over them; and tools/straight-check's
+steps, a blurred tile at an opacity of 1, through the stencil, among them).
+Runs without the patch differ among themselves by a line two pixels high
+along a tile's edge, as frames redraw it or not; the pictures with it match
+one of those runs.
+
+diff --git a/src/render/OpenGL.cpp b/src/render/OpenGL.cpp
+index 6e713b5..12c1cf5 100644
+--- a/src/render/OpenGL.cpp
++++ b/src/render/OpenGL.cpp
+@@ -1926,6 +1926,16 @@ void CHyprOpenGLImpl::renderTextureMatte(CRenderContext& ctx, SP<ITexture> tex,
+     tex->unbind();
+ }
+ 
++bool CHyprOpenGLImpl::blurNeedsStencil(uint8_t discardMode, float alpha, bool blockBlurOptimization) {
++    // The stencil keeps the blur from the pixels the window's own draw leaves
++    // out (DISCARD_ALPHA) or covers (DISCARD_OPAQUE: a pixel the window draws
++    // opaque, at its alpha). Below an alpha of 1 the window draws no pixel
++    // opaque: such a stencil would hold every pixel of the window, and the
++    // blur is drawn the same without it.
++    const bool DISCARDS = (discardMode & DISCARD_ALPHA) || ((discardMode & DISCARD_OPAQUE) && alpha >= 1.F);
++    return DISCARDS && (!blockBlurOptimization || (discardMode & DISCARD_ALPHA));
++}
++
+ void CHyprOpenGLImpl::renderTextureWithBlurInternal(CRenderContext& ctx, SP<ITexture> tex, const CBox& box, const STextureRenderData& data) {
+     auto& m_renderData = ctx.m_data;
+     RASSERT(m_renderData.pMonitor, "Tried to render texture with blur without begin()!");
+@@ -1934,7 +1944,7 @@ void CHyprOpenGLImpl::renderTextureWithBlurInternal(CRenderContext& ctx, SP<ITex
+ 
+     static auto PPROPORTIONAL = CConfigValue<Config::INTEGER>("decoration:blur:proportional");
+     static auto PBLEND        = CConfigValue<Config::INTEGER>("render:use_shader_blur_blend");
+-    const auto  NEEDS_STENCIL = data.discardMode != 0 && (!data.blockBlurOptimization || (data.discardMode & DISCARD_ALPHA));
++    const auto  NEEDS_STENCIL = blurNeedsStencil(data.discardMode, data.a, data.blockBlurOptimization);
+     const bool  SHADERBLEND   = *PBLEND || data.forceBlurBlend;
+     if (!SHADERBLEND && data.blurredBG) {
+ 
+@@ -1942,7 +1952,16 @@ void CHyprOpenGLImpl::renderTextureWithBlurInternal(CRenderContext& ctx, SP<ITex
+             disableScissor(); // allow the entire window and stencil to render
+             glStencilMask(0xFF);
+             glClearStencil(0);
++            // Only the window's box is drawn and tested below: the rest of
++            // the stencil can keep what it holds. Not in a pass that moves or
++            // scales what it draws (render modifications): the stencil is
++            // drawn and tested where the modification puts the box, so it is
++            // cleared whole there, as before.
++            const auto& MODIF = ctx.m_data.renderModif;
++            if (!MODIF.enabled || MODIF.modifs.empty())
++                scissor(ctx, box.copy().expand(2).round(), ctx.m_data.transformDamage);
+             glClear(GL_STENCIL_BUFFER_BIT);
++            disableScissor();
+ 
+             setCapStatus(GL_STENCIL_TEST, true);
+ 
+diff --git a/src/render/OpenGL.hpp b/src/render/OpenGL.hpp
+index 66052b1..3d86f20 100644
+--- a/src/render/OpenGL.hpp
++++ b/src/render/OpenGL.hpp
+@@ -243,6 +243,11 @@ namespace Render::GL {
+         bool                                      canDrawStraight(CRenderContext& ctx);
+         NColorManagement::PImageDescription       drawStraight(CRenderContext& ctx); // gives the buffer's own description, for after the frame
+ 
++        // Whether a blurred texture drawn so is drawn through the stencil
++        // (renderTextureWithBlurInternal): only when its stencil would leave
++        // out a pixel of it.
++        static bool                               blurNeedsStencil(uint8_t discardMode, float alpha, bool blockBlurOptimization);
++
+         WP<CShader>                               useShader(WP<CShader> prog);
+ 
+         bool                                      explicitSyncSupported();

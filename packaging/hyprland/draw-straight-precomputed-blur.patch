@@ -1,0 +1,53 @@
+render: draw a frame with a precomputed blur straight into the display's buffer
+
+draw-straight.patch kept every frame with a blur in the work buffer. A
+precomputed blur (decoration:blur:new_optimizations, a tile's) is drawn from
+the monitor's blur framebuffer, not from the scene: it needs nothing of the
+work buffer, but for the stencil a window's blur may be drawn through,
+which the display's buffer has not.
+
+CRenderPass::drawsOnly() now lets a frame through with windows over a
+precomputed blur that draws without the stencil (blurNeedsStencil(), from
+blur-stencil-when-needed.patch: a see-through window, or one fading). A
+frame that computes the blur (CPreBlurElement), any other element over a
+precomputed blur, a window whose blur needs the stencil, and any live blur
+still go through the work buffer, as before.
+
+In a nested Hyprland at 3840x2400 and 1.6 on an Intel Tiger Lake iGPU
+(Mesa's iris, one channel of DDR4-3200), window animations over
+see-through blurred terminals, after blur-stencil-when-needed.patch alone:
+8.3 ms of GPU time a frame on average instead of 10.9, and 34 frames of 420
+over 16.7 ms instead of 81 (medians of four runs each, GL timer queries).
+end()'s copy, a read and a write of 37 MB at 3840x2400, had been 2.3 ms
+of each. tools/straight-check
+(Nova's) checks that the picture is the same byte for byte drawn straight
+and copied, a blurred tile printing included.
+
+diff --git a/src/render/pass/Pass.cpp b/src/render/pass/Pass.cpp
+index 5e44941..9d7669a 100644
+--- a/src/render/pass/Pass.cpp
++++ b/src/render/pass/Pass.cpp
+@@ -53,8 +53,22 @@ bool CRenderPass::drawsOnly(CRenderContext& ctx) {
+             default: return false;
+         }
+ 
+-        if (el.element->needsLiveBlur(ctx) || el.element->needsPrecomputeBlur(ctx))
++        if (el.element->needsLiveBlur(ctx))
+             return false;
++
++        // A precomputed blur is drawn from the monitor's own picture of it,
++        // not from the scene, but through the stencil, which the display's
++        // buffer has not, where it needs one: a window's (drawSurface) only
++        // then; any other element with it goes through the work buffer.
++        if (el.element->needsPrecomputeBlur(ctx)) {
++            if (el.element->type() != EK_SURFACE)
++                return false;
++            const auto& DATA     = sc<CSurfacePassElement*>(el.element.get())->m_data;
++            const auto  PSURFACE = Desktop::View::CWLSurface::fromResource(DATA.surface);
++            const float ALPHA    = DATA.alpha * DATA.fadeAlpha * (PSURFACE ? PSURFACE->m_alphaModifier : 1.F);
++            if (Render::GL::CHyprOpenGLImpl::blurNeedsStencil(DATA.discardMode, ALPHA, DATA.blockBlurOptimization))
++                return false;
++        }
+     }
+ 
+     return cleared;

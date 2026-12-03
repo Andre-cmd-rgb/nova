@@ -21,7 +21,7 @@ a login screen.
 - [How Nova wires it](#how-nova-wires-it): where each piece installs
 - [The machine](#the-machine)
 - [Hard-won facts](#hard-won-facts), by topic:
-  - the compositor and the discrete GPU: 1-3, 6-10, 12, 15, 29, 37, 44-46, 48, 49, 53, 55
+  - the compositor and the discrete GPU: 1-3, 6-10, 12, 15, 29, 37, 44-46, 48, 49, 53, 55, 60
   - power profiles and the battery's mode: 4, 5, 52
   - chargers: 59
   - the CPU's limits, the governor and the fans: 13, 16, 34-36, 50, 51, 56
@@ -1258,6 +1258,39 @@ the power mode follows the side `nova-power` applied, in
 comes online first on a USB-C plug-in. `nova-power` waits up to 2 s for a
 port before it puts the card on the bus, and its journal line "its port
 showed it after" will tell.
+
+**60. On this panel the desktop in motion is bound by memory, not by the
+GPU's shaders.** Measured on 2026-11-30 in a nested Hyprland at the panel's
+3840x2400 and 1.6 on this iGPU (GL timer queries for every frame and every
+draw; the nested session in a headless labwc, as `tools/straight-check`
+runs one). The machine has one DDR4-3200 stick (slot 1 is faulty), so the
+iGPU shares about 25.6 GB/s with the CPU, and a frame of the screen is
+37 MB. A frame of a window animation over Nova's
+see-through blurred terminals took 12.2 ms of GPU time on average, a
+quarter of them over 16.7 ms, about 1.8 ms a megapixel redrawn. Each
+blurred terminal cost 0.3 to 0.95 ns a pixel against 0.065 for an opaque
+window: the clear, the background, the blur and the terminal were each
+drawn over the same pixels, and the frame copied into the display's buffer
+(2.3 ms alone). Shaders made no difference: three blur passes or two,
+colour management on or off, square corners, all within the noise; the
+blur itself off halved the time. And the shell's background and bar shade
+drew a new frame whenever any animation of the shell started (Qt asks
+every window then), and each made Hyprland blur the whole screen again: a
+frame of 28 to 67 ms at the start of a menu, a panel, a workspace switch.
+
+Nova's: the shell's two layers draw only when what they show changes
+(`src/shell/Ui/DrawOnChange.qml`), and Hyprland 0.57.2-1.9 draws a
+terminal's blur without a stencil, over nothing it hides, and straight into
+the display's buffer (`packaging/hyprland`, three patches): 6.8 ms a frame
+on average, 6% over 16.7 ms, 1.0 ms a megapixel, the same picture.
+Still over: a closing window's live blur, 20 ms a frame when it was the
+only one, which Nova keeps for the look (`fadeout-blur-like-window.patch`).
+Not readable here without root: the memory controller's counters
+(`perf_event_paranoid` 2), so the bytes are counted from the draws. The
+same session drawn on the NVIDIA card instead (the nested compositors both
+on it, so without the copy to the iGPU a real session would need for the
+panel): 3.0 ms a frame on average, the card at P0, 1207 MHz and about
+12 W while it drew, against 6.2 W idle at P8.
 
 ## Working here
 
