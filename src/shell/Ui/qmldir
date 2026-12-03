@@ -31,6 +31,7 @@ PluggedOutputs PluggedOutputs.qml
 PointerMoveGate PointerMoveGate.qml
 ProgressLine ProgressLine.qml
 Remap Remap.qml
+RowIcon RowIcon.qml
 ServiceHold ServiceHold.qml
 Shake Shake.qml
 TextField TextField.qml

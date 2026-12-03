@@ -4,9 +4,10 @@ import qs.Commons as Commons
 
 // A row that turns one thing on or off: its <label> in body type, a
 // <detail> under it when there is one, and at its end a ToggleSwitch that
-// only shows <checked>. It has no card of its own: in Settings it is a row
-// of a Section's framed group (it reads `groupRows` on what holds it, and
-// pads itself inside the frame as a Line does). The row takes the click,
+// only shows <checked>; before the label, an app's <icon> where the row
+// names one (Ui/RowIcon.qml). It has no card of its own: in Settings it is
+// a row of a Section's framed group (it reads `groupRows` on what holds it,
+// and pads itself inside the frame as a Line does). The row takes the click,
 // and Return, Enter and Space while it has the focus, and sends clicked();
 // the caller flips what <checked> is bound to, whatever holds it. With the
 // focus it is lit in the focus state, so the keyboard's place shows.
@@ -17,13 +18,17 @@ ControlFace {
   property string detail: ""
   property bool checked: false
   property bool joined: false
+  // An image's source before the label, where the row names an app; none
+  // where it cannot be drawn.
+  property string icon: ""
 
   readonly property bool settingsRow: true
-  // Where its words start, and the hairline over it (Section.qml).
-  readonly property real textX: words.x
   readonly property bool _grouped: parent ? parent.groupRows === true : false
   readonly property real _pad: _grouped ? Style.spacing.rowPaddingX : 0
   readonly property real _padY: _grouped ? Style.spacing.md : 0
+  // Where its words start, past the icon, and the hairline over it
+  // (Section.qml).
+  readonly property real textX: _pad + picture.room
 
   signal clicked()
 
@@ -42,10 +47,17 @@ ControlFace {
     row.clicked()
   }
 
+  RowIcon {
+    id: picture
+    source: row.icon
+    anchors.verticalCenter: parent.verticalCenter
+    x: row._pad
+  }
+
   Column {
     id: words
     anchors.verticalCenter: parent.verticalCenter
-    x: row._pad
+    x: row.textX
     width: onOff.x - Style.space(16) - x
     spacing: Style.space(2)
 
