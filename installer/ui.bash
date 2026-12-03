@@ -497,6 +497,20 @@ UI_FB=${NOVA_FB:-/sys/class/graphics/fb0}
 UI_FONTS=${NOVA_CONSOLE_FONTS:-/usr/share/kbd/consolefonts}
 
 # One colour of a over b, at percent of a, as rrggbb.
+# How far a colour is from grey, 0 to 255: its brightest channel less its
+# darkest.
+ui_chroma() { # rrggbb
+  local r=$((16#${1:0:2})) g=$((16#${1:2:2})) b=$((16#${1:4:2})) hi lo
+  hi=$((r > g ? r : g)) hi=$((hi > b ? hi : b))
+  lo=$((r < g ? r : g)) lo=$((lo < b ? lo : b))
+  echo $((hi - lo))
+}
+
+# How light a colour looks, 0 to 255.
+ui_luma() { # rrggbb
+  echo $(((16#${1:0:2} * 299 + 16#${1:2:2} * 587 + 16#${1:4:2} * 114) / 1000))
+}
+
 ui_mix() { # a b percent
   local a=$1 b=$2 p=$3 i out=''
   for i in 0 2 4; do
@@ -511,7 +525,10 @@ ui_mix() { # a b percent
 # the wordmark's letters in, the ink at 57% over the page, for notes; the
 # bar's track and the button not chosen, the ink at 12%, as the welcome's
 # track; the accent; and the theme's red, green, yellow and cyan for errors,
-# what is done, warnings and the rest.
+# what is done, warnings and the rest. A theme without colour (white's are
+# greys) gets a red and a yellow of the installer's own for errors and
+# warnings, which have to stand out: dark ones on a light page, light ones on
+# a dark page.
 ui_palette() {
   local line key value
   local -A c=([background]=ffffff [foreground]=121212 [accent]=575757
@@ -525,6 +542,12 @@ ui_palette() {
   fi
   local bg=${c[background]} fg=${c[foreground]} track muted text
   track=$(ui_mix "$fg" "$bg" 12) muted=$(ui_mix "$fg" "$bg" 57) text=$(ui_mix "$fg" "$bg" 85)
+  if (($(ui_chroma "${c[red]}") < 48)); then
+    if (($(ui_luma "$bg") > 128)); then c[red]=c62828; else c[red]=f48e9f; fi
+  fi
+  if (($(ui_chroma "${c[yellow]}") < 48)); then
+    if (($(ui_luma "$bg") > 128)); then c[yellow]=8a5a00; else c[yellow]=f2be62; fi
+  fi
   UI_PALETTE=("$bg" "${c[red]}" "${c[green]}" "${c[yellow]}" "$track" "${c[accent]}" "${c[cyan]}" "$text"
     "$muted" "${c[red]}" "${c[green]}" "${c[yellow]}" "$track" "${c[accent]}" "${c[cyan]}" "$fg")
 }

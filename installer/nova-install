@@ -357,6 +357,8 @@ main() {
   if ((PORTABLE)); then
     ui_good "Nova is on the USB disk."
     info "To start a PC from it, turn off Secure Boot and pick the disk in the boot menu (F12 on most PCs)."
+    info "$BITLOCKER_NOTE"
+    ! secure_boot_on || info "This PC has Secure Boot on: it starts the USB disk once that is off."
   else
     ui_good "Nova is installed."
   fi

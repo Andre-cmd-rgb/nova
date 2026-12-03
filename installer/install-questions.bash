@@ -227,7 +227,11 @@ summary_lines() {
     [[ -z $line ]] || echo "             $line"
   done < <(disk_contents "$disk")
   ((!PORTABLE)) || echo "Portable     Starts any PC from its boot menu"
-  if [[ $ENCRYPT == yes ]]; then echo "Encryption   On"; else echo "Encryption   Off"; fi
+  if [[ $ENCRYPT == yes ]]; then
+    echo "Encryption   On"
+  else
+    echo "Encryption   Off: anyone with the disk can read it"
+  fi
   echo "Account      $FULLNAME ($ACCOUNT)"
   echo "Computer     $COMPUTER"
   echo "Time zone    $TIMEZONE"

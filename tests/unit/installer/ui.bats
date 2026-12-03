@@ -406,6 +406,30 @@ EOF
   [ "${UI_PALETTE[8]}" = "$(ui_mix cdd6f4 1e1e2e 57)" ]
 }
 
+# White's red and yellow are greys, which an erased disk's warning and a failed
+# bar would not stand out in.
+@test "console: warnings and errors stand out from the text, in white's theme and in a dark one" {
+  local theme
+  for theme in white catppuccin; do
+    UI_COLORS=$REPO_ROOT/theme/palettes/$theme/colors.toml
+    ui_palette
+    [ "${UI_PALETTE[UI_WARN]}" != "${UI_PALETTE[UI_TEXT]}" ]
+    [ "${UI_PALETTE[UI_ERROR]}" != "${UI_PALETTE[UI_TEXT]}" ]
+    [ "${UI_PALETTE[UI_WARN]}" != "${UI_PALETTE[UI_ERROR]}" ]
+    [ "$(ui_chroma "${UI_PALETTE[UI_WARN]}")" -ge 48 ]
+    [ "$(ui_chroma "${UI_PALETTE[UI_ERROR]}")" -ge 48 ]
+  done
+  # On white, dark enough to read.
+  UI_COLORS=$REPO_ROOT/theme/palettes/white/colors.toml
+  ui_palette
+  [ "$(ui_luma "${UI_PALETTE[UI_WARN]}")" -lt 128 ]
+  [ "$(ui_luma "${UI_PALETTE[UI_ERROR]}")" -lt 128 ]
+  # A theme's own red stays its own.
+  UI_COLORS=$REPO_ROOT/theme/palettes/catppuccin/colors.toml
+  ui_palette
+  [ "${UI_PALETTE[UI_ERROR]}" = f38ba8 ]
+}
+
 # tools/build-iso puts the colours of the theme a new account starts in beside
 # ui.bash on the stick, from the name create_user sets; build-iso runs only in
 # CI, as root, so its way to the name is checked here.

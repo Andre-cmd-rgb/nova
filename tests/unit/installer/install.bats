@@ -886,7 +886,7 @@ questions_setup() {
   grep -q 'Erase        vda  85.9 GB  Disk' "$SCRATCH/screens"
   grep -q 'Account      Ada Lovelace (ada)' "$SCRATCH/screens"
   grep -q 'Computer     nova' "$SCRATCH/screens"
-  grep -q 'Encryption   Off' "$SCRATCH/screens"
+  grep -q 'Encryption   Off: anyone with the disk can read it' "$SCRATCH/screens"
   grep -q 'Time zone    Europe/Rome' "$SCRATCH/screens"
   grep -q 'Keyboard     es' "$SCRATCH/screens"
   grep -q 'Type erase, or press Esc to go back.' "$SCRATCH/screens"
