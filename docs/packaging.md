@@ -53,7 +53,30 @@ The PKGBUILD is Arch's `linux` with these changes, and its header comment says w
 - the BORE scheduler patch, pinned to a commit and a checksum;
 - `nova-config.sh`, the complete list of config differences from Arch's `config.x86_64` (the BORE scheduler, `HZ_1000`, …). It runs `apply` before `make olddefconfig` and `check` after, so a Kconfig change that drops one of them fails the build;
 - `KCFLAGS=-march=x86-64-v3`;
-- the `pkgbase` `linux-nova`, and no documentation package.
+- the `pkgbase` `linux-nova`, and no documentation package;
+- the kernel's name, below.
+
+### The kernel's name
+
+The kernel calls itself `7.3.6-arch-nova` (`uname -r`, and its folder in `/usr/lib/modules`): the version, then `arch` and `nova`, without the numbers Arch's naming puts in (`7.3.6-arch1-1`: Arch's revision of the release, then the build number). The numbers come back only where a build needs them to have a name of its own; the package version always has them (`pacman -Q linux-nova`).
+
+| Build | Package version | Name |
+| :--- | :--- | :--- |
+| A version's first build | `7.3.6.arch1-2` | `7.3.6-arch-nova` |
+| A rebuild of it (a changed configuration or patch) | `7.3.6.arch1-3` | `7.3.6-arch-3-nova` |
+| Arch's next revision of the release | `7.3.6.arch2-1` | `7.3.6-arch2-nova` |
+| A rebuild of that | `7.3.6.arch2-2` | `7.3.6-arch2-2-nova` |
+| The next release | `7.3.7.arch1-1` | `7.3.7-arch-nova` |
+
+A version's first build is its `pkgrel` 1. For `7.3.6.arch1` it is 2, as its 1 was built with Arch's naming, `7.3.6-arch1-1-nova`; nothing needs resetting for later versions.
+
+- **`prepare()` sets it**, as `_kernelname` in the PKGBUILD gives it: it turns the `EXTRAVERSION` Arch's patch sets, `-arch1`, into `-arch`, and writes the build number into a `localversion` file only for a rebuild. The build fails if `make kernelrelease` says anything else. `tests/unit/packaging/linux-nova-release.bats` runs `prepare()` on a stand-in kernel tree, checks that no two builds have one name, in this naming or in Arch's before it, and that nothing in the tree reads or writes Arch's form for an `arch1` (but the name of the last build that had it).
+- **Every build has a folder of its own, so the running kernel keeps its own modules until the restart**, as with Arch's naming. pacman removes the old build's folder and writes the new build's; kernel-modules-hook (a dependency of `nova`) copies the running kernel's folder aside before the transaction and puts back what is missing of it after, so the old build's folder is back whole, with only its own modules, and `linux-modules-cleanup.service` moves it away at the next boot. The test runs the hook's two commands (kernel-modules-hook 0.1.7, a fixture) in a scratch root around such updates: from `7.3.6-arch1-1-nova` to `7.3.6-arch-nova`, a rebuild, Arch's next revision, and two updates before a restart.
+- **Two builds may never share a name.** An update from one to the other would replace the files in the running kernel's folder, and kernel-modules-hook would put the old build's modules back only where the new build has none of the same name: the running kernel would load the new build's modules until the restart (the test shows that too). The kernel would load most of them: the configuration has no `CONFIG_MODVERSIONS`, so it compares no symbol versions; modules are signed, but `MODULE_SIG_FORCE` is off, so a module signed with another build's key only taints the kernel. What the kernel does check is BTF: with `CONFIG_DEBUG_INFO_BTF_MODULES` and without `CONFIG_MODULE_ALLOW_BTF_MISMATCH`, it refuses a module whose BTF does not match its own, and that module's device goes without a driver until the restart; a module whose BTF matches loads, built for another build's structures.
+- **Only a reinstall of the same package version from another build of it** (a build made by hand, put in with `pacman -U`) puts two builds in one folder; no update does. `nova-system-restart-needed` (which `nova update` and `nova doctor` ask) and `nova update`'s check of the boot images tell builds apart by the line each kernel image carries for its build, which ends with the date it was built (`7.3.6-arch-nova (linux-nova@archlinux) #1 SMP PREEMPT_DYNAMIC Sun, 29 Nov 2026 17:52:44 +0000`; `file` shows it, and `uname -v` is its end for the running kernel), not by the name alone. So does `tests/install/upgrade-probe`.
+- **`nvidia-open-nova`** depends on the exact `linux-nova` package version it was built against, which its `pkgver` names, as the name no longer gives it.
+- **DKMS** builds its modules for each new name, as for Arch's.
+- **Hibernating between an update and its restart** loses what was open, as after any kernel update: the new build refuses to resume from an image the old one wrote, and starts afresh.
 
 ### Updating the kernel
 
@@ -62,7 +85,7 @@ The PKGBUILD is Arch's `linux` with these changes, and its header comment says w
 3. Update `b2sums` (`updpkgsums`) and build. `nova-config.sh check` fails the build if a delta did not survive.
 4. Name the new Arch patch (and a new BORE patch) in `NOTICE`, which names every patch a PKGBUILD applies by its file name: `tests/unit/tools/notice.bats` fails until it does.
 
-A changed `packaging/linux-nova` means the next release rebuilds the kernel instead of reusing the cached one.
+A changed `packaging/linux-nova` means the next release rebuilds the kernel instead of reusing the cached one. A change that keeps the version (the configuration, a patch) raises `pkgrel` too, or pacman has nothing newer to install, and the build is named as a rebuild (above); a new version starts again at 1, and its first build has the bare name.
 
 ## nvidia-open-nova
 

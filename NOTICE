@@ -65,7 +65,8 @@ folder under packaging/ (Nova's own are packaging/nova and packaging/nova-keyrin
   packaging of it (0BSD), with Arch's patch for the release, linux-v7.3.6-arch1.patch.zst
   (https://github.com/archlinux/linux), the BORE scheduler's patch,
   bore-7.0.0-linux7.3.patch (https://github.com/firelzrd/bore-scheduler, GPL-2.0), and
-  Nova's changes to Arch's configuration (packaging/linux-nova/nova-config.sh).
+  Nova's changes to Arch's configuration (packaging/linux-nova/nova-config.sh) and to
+  the release name in its Makefile (prepare() in packaging/linux-nova/PKGBUILD).
 - NVIDIA's open GPU kernel modules (https://github.com/NVIDIA/open-gpu-kernel-modules,
   MIT and GPL-2.0-only), unmodified, built from Arch's nvidia-open-dkms sources for
   linux-nova, after Arch's nvidia-open packaging (0BSD), by packaging/nvidia-open-nova.
@@ -93,6 +94,11 @@ folder under packaging/ (Nova's own are packaging/nova and packaging/nova-keyrin
   limine-mkinitcpio-install, unmodified, at the commit that packaging pins, is also in
   this repository as a test's fixture (tests/unit/packaging/fixtures), under its GPL-3.0;
   the nova package does not carry it.
+
+kernel-modules-hook's two pacman hooks (https://github.com/saber-nyan/kernel-modules-hook,
+Unlicense), as Arch Linux's kernel-modules-hook 0.1.7-3 installs them, unmodified, are in
+this repository as a test's fixture (tests/unit/packaging/fixtures); the nova package
+depends on Arch's package and does not carry them.
 
 The website's background photographs (site/wallpapers) and the wallpapers shown in the
 documentation screenshots are CC0 1.0 (Public Domain Dedication) photographs from

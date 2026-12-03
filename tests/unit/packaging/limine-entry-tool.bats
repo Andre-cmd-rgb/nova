@@ -27,7 +27,7 @@ setup() {
   UPSTREAM=$BATS_TEST_DIRNAME/fixtures/limine-entry-tool-$(pinned_commit)/limine-mkinitcpio-install
   # This computer's two, linux-lts first, as /usr/lib/modules lists them.
   kernel 6.18.64-1-lts linux-lts
-  kernel 7.2.11-arch1-1-nova linux-nova
+  kernel 7.2.11-arch-nova linux-nova
 }
 
 teardown() {
@@ -216,24 +216,24 @@ stops_on() { # serial|parallel signal number [script]
 
 @test "Nova's layout, linux-nova with a fallback and linux-lts: as one built at a time" {
   same_as_upstream
-  grep -qF -- '--add-uki linux-nova-fallback [image of 7.2.11-arch1-1-nova fallback=1 cmdline=root=UUID=0000 rw quiet]' "$T/parallel.calls"
-  grep -qF '==> WARNING: a warning for 7.2.11-arch1-1-nova fallback=1' "$T/parallel.err"
+  grep -qF -- '--add-uki linux-nova-fallback [image of 7.2.11-arch-nova fallback=1 cmdline=root=UUID=0000 rw quiet]' "$T/parallel.calls"
+  grep -qF '==> WARNING: a warning for 7.2.11-arch-nova fallback=1' "$T/parallel.err"
   [ "$(grep -c -- --add-uki "$T/parallel.calls")" -eq 3 ]
   [ "$(most_at_once "$T/serial.builds")" -eq 1 ]
 }
 
 @test "a kernel whose image fails is skipped, as before, and its fallback goes unused" {
-  same_as_upstream LIMINE_TEST_FAIL=7.2.11-arch1-1-nova/0
-  grep -qF 'ERROR: mkinitcpio failed for kernel 7.2.11-arch1-1-nova, skipping.' "$T/parallel.err"
+  same_as_upstream LIMINE_TEST_FAIL=7.2.11-arch-nova/0
+  grep -qF 'ERROR: mkinitcpio failed for kernel 7.2.11-arch-nova, skipping.' "$T/parallel.err"
   # mkinitcpio's own error, on standard error as it was.
-  grep -qF '==> ERROR: the build of 7.2.11-arch1-1-nova failed' "$T/parallel.err"
+  grep -qF '==> ERROR: the build of 7.2.11-arch-nova failed' "$T/parallel.err"
   fails grep -q 'ERROR' "$T/parallel.out"
   fails grep -q -- '--add-uki linux-nova' "$T/parallel.calls"
   grep -q -- '--add-uki linux-lts ' "$T/parallel.calls"
 }
 
 @test "a fallback that fails: the kernel's image is installed, and the fallback's error shown" {
-  same_as_upstream LIMINE_TEST_FAIL=7.2.11-arch1-1-nova/1
+  same_as_upstream LIMINE_TEST_FAIL=7.2.11-arch-nova/1
   grep -q -- '--add-uki linux-nova \[' "$T/parallel.calls"
   fails grep -q -- '--add-uki linux-nova-fallback' "$T/parallel.calls"
 }
@@ -247,13 +247,13 @@ stops_on() { # serial|parallel signal number [script]
 @test "every kernel with a fallback, and with failures among them: as one built at a time" {
   same_as_upstream MKINITCPIO_FALLBACK=yes
   [ "$(grep -c -- --add-uki "$T/parallel.calls")" -eq 4 ]
-  same_as_upstream MKINITCPIO_FALLBACK=yes LIMINE_TEST_FAIL="6.18.64-1-lts/0 7.2.11-arch1-1-nova/1"
+  same_as_upstream MKINITCPIO_FALLBACK=yes LIMINE_TEST_FAIL="6.18.64-1-lts/0 7.2.11-arch-nova/1"
   [ "$(grep -c -- --add-uki "$T/parallel.calls")" -eq 1 ]
 }
 
 @test "no UKI, or no UEFI: an initramfs and a kernel entry as before, nothing built ahead" {
   same_as_upstream ENABLE_UKI=no
-  grep -q -- '--add-kernel linux-nova vmlinuz \[image of 7.2.11-arch1-1-nova fallback=1' "$T/parallel.calls"
+  grep -q -- '--add-kernel linux-nova vmlinuz \[image of 7.2.11-arch-nova fallback=1' "$T/parallel.calls"
   same_as_upstream LIMINE_TEST_UEFI=no
   grep -q -- '--add-kernel linux-lts vmlinuz' "$T/parallel.calls"
 }
@@ -277,8 +277,8 @@ stops_on() { # serial|parallel signal number [script]
     chmod +x "$T/on-install"
   }
   same_as_upstream
-  grep -qF -- '--add-uki linux-nova [image of 7.2.11-arch1-1-nova fallback=0 cmdline=root=UUID=0000 rw changed]' "$T/parallel.calls"
-  [ "$(grep -c '^start 7.2.11-arch1-1-nova 0' "$T/parallel.builds")" -eq 2 ]
+  grep -qF -- '--add-uki linux-nova [image of 7.2.11-arch-nova fallback=0 cmdline=root=UUID=0000 rw changed]' "$T/parallel.calls"
+  [ "$(grep -c '^start 7.2.11-arch-nova 0' "$T/parallel.builds")" -eq 2 ]
 }
 
 # The builds end in another order than they started: linux-lts's image,
@@ -290,7 +290,7 @@ stops_on() { # serial|parallel signal number [script]
 @test "a build that ends before one started earlier: as one built at a time" {
   local fail
   HELD=(LIMINE_TEST_HOLD=6.18.64-1-lts/0:3)
-  for fail in '' 7.2.11-arch1-1-nova/1 6.18.64-1-lts/0; do
+  for fail in '' 7.2.11-arch-nova/1 6.18.64-1-lts/0; do
     same_as_upstream LIMINE_TEST_TIMES=6.18.64-1-lts/0=0.4 LIMINE_TEST_FAIL="$fail"
     younger_ended_first "$T/parallel.builds"
   done
@@ -304,14 +304,14 @@ stops_on() { # serial|parallel signal number [script]
 # images have one name. Each image is built once at a time, and one built
 # for the first folder's kernel is not installed for the second's.
 @test "two module folders of one package: each built for its own kernel, as one built at a time" {
-  kernel 7.2.10-arch1-1-nova linux-nova
+  kernel 7.2.10-arch-nova linux-nova
   same_as_upstream
   # The second folder's images, which would share files with the first's,
   # are built at their turn, as upstream builds them.
   [ "$(builds parallel)" = "$(builds serial)" ]
-  same_as_upstream LIMINE_TEST_FAIL=7.2.10-arch1-1-nova/0
-  grep -qF -- '--add-uki linux-nova-fallback [image of 7.2.11-arch1-1-nova fallback=1' "$T/parallel.calls"
-  fails grep -q '7.2.10-arch1-1-nova fallback=1' "$T/parallel.calls"
+  same_as_upstream LIMINE_TEST_FAIL=7.2.10-arch-nova/0
+  grep -qF -- '--add-uki linux-nova-fallback [image of 7.2.11-arch-nova fallback=1' "$T/parallel.calls"
+  fails grep -q '7.2.10-arch-nova fallback=1' "$T/parallel.calls"
 }
 
 # linux-lts's fallback has its command line changed as its kernel's image
@@ -334,7 +334,7 @@ stops_on() { # serial|parallel signal number [script]
   run_script parallel MKINITCPIO_FALLBACK=yes LIMINE_TEST_TIME=0.4 LIMINE_TEST_FALLBACK_TIME=0.8
   [ "$(most_at_once "$T/parallel.builds")" -eq 2 ]
   [ "$(grep '^start' "$T/parallel.builds" | head -n 2 | cut -d' ' -f2,3 | sort | tr '\n' ,)" = "6.18.64-1-lts 0,6.18.64-1-lts 1," ]
-  [ "$(grep '^start' "$T/parallel.builds" | tail -n 2 | cut -d' ' -f2,3 | tr '\n' ,)" = "7.2.11-arch1-1-nova 1,7.2.11-arch1-1-nova 0," ]
+  [ "$(grep '^start' "$T/parallel.builds" | tail -n 2 | cut -d' ' -f2,3 | tr '\n' ,)" = "7.2.11-arch-nova 1,7.2.11-arch-nova 0," ]
 }
 
 @test "Ctrl+C stops the builds, lets the lock go and leaves nothing, as one built at a time does" {

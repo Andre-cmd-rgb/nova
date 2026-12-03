@@ -9,6 +9,11 @@
 #   - nova-config.sh: a short, reviewed list of config deltas over Arch's config
 #   - -march=x86-64-v3 for C code, via KCFLAGS
 #   - pkgbase linux-nova; no documentation package (so no sphinx/texlive/graphviz)
+#   - the kernel's name (uname -r, its /usr/lib/modules folder): a version's first
+#     build is 7.3.6-arch-nova, where Arch's naming gives 7.3.6-arch1-1. Only a
+#     rebuild of the version has its build number, 7.3.6-arch-3-nova, and only Arch's
+#     revisions from the second on have theirs, 7.3.6-arch2-nova. The package version,
+#     7.3.6.arch1-3, has both ("The kernel's name" in docs/packaging.md)
 #
 # Everything else, including the config, is Arch's. Bumping to a new Arch kernel means
 # updating the version, the Arch patch, config.x86_64 and the checksums, then checking
@@ -16,7 +21,7 @@
 
 pkgbase=linux-nova
 pkgver=7.3.6.arch1
-pkgrel=1
+pkgrel=2
 pkgdesc='Nova Linux'
 url='https://github.com/Andre-cmd-rgb/nova'
 arch=(x86_64)
@@ -85,11 +90,37 @@ export KBUILD_BUILD_HOST=archlinux
 export KBUILD_BUILD_USER=$pkgbase
 export KBUILD_BUILD_TIMESTAMP="$(date -Ru${SOURCE_DATE_EPOCH:+d @$SOURCE_DATE_EPOCH})"
 
+# The kernel's name for a build (see the header): the version, Arch's revision of it
+# (-arch for arch1), the build number unless this is the version's first build, and
+# -nova. The first build is pkgrel 1, but 7.3.6.arch1's is 2: its pkgrel 1 had Arch's
+# naming, 7.3.6-arch1-1-nova. No two builds may have one name: pacman would replace
+# the running kernel's modules in their folder, which kernel-modules-hook only keeps
+# while each build has a folder of its own.
+_revision() { # pkgver
+  local revision=-${1##*.}
+  [[ $revision == -arch1 ]] && revision=-arch
+  echo "$revision"
+}
+_rebuild() { # pkgver pkgrel
+  local first=1
+  [[ $1 == 7.3.6.arch1 ]] && first=2
+  [[ $2 == "$first" ]] || echo "-$2"
+}
+_kernelname() { # pkgver pkgrel
+  local version=${1%.*}
+  [[ $version == *.*.* ]] || version+=.0
+  echo "$version$(_revision "$1")$(_rebuild "$1" "$2")${pkgbase#linux}"
+}
+
 prepare() {
   cd $_srcname
 
+  # Arch's PKGBUILD writes the build number before -nova in every build; Nova's only
+  # in a rebuild.
   echo "Setting version..."
-  echo "-$pkgrel" > localversion.10-pkgrel
+  local rebuild
+  rebuild=$(_rebuild "$pkgver" "$pkgrel")
+  [[ -z $rebuild ]] || echo "$rebuild" > localversion.10-rebuild
   echo "${pkgbase#linux}" > localversion.20-pkgname
 
   # Arch's patch first, then BORE (array order), exactly as Arch applies its own.
@@ -103,6 +134,9 @@ prepare() {
     patch -Np1 < "../$src"
   done
 
+  # Arch's patch sets EXTRAVERSION to its revision of the release, -arch1.
+  sed -i "s/^EXTRAVERSION = -${pkgver##*.}\$/EXTRAVERSION = $(_revision "$pkgver")/" Makefile
+
   echo "Setting config..."
   cp ../config.$CARCH .config
   bash ../nova-config.sh apply .config
@@ -111,6 +145,11 @@ prepare() {
   diff -u ../config.$CARCH .config || :
 
   make -s kernelrelease > version
+  # A change in Arch's patch or in the lines above could name it otherwise.
+  if [[ $(<version) != "$(_kernelname "$pkgver" "$pkgrel")" ]]; then
+    echo "The kernel would be named $(<version), not $(_kernelname "$pkgver" "$pkgrel")" >&2
+    return 1
+  fi
   echo "Prepared $pkgbase version $(<version)"
 }
 

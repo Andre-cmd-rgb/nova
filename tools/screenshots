@@ -204,7 +204,7 @@ pc_vendor=LENOVO pc_model='ThinkPad X13 Gen 4' pc_type=21J3CTO1WW
 pc_cpu='AMD Ryzen 7 7840U w/ Radeon 780M Graphics' pc_cpu_short='AMD Ryzen 7 7840U' pc_threads=16 pc_ghz=5.13
 pc_gpu='AMD Radeon 780M Graphics'
 pc_mem_kb=32000000 pc_free_kb=20000000 pc_avail_kb=23040000
-pc_kernel=7.3.6-arch1-1-nova
+pc_kernel=7.3.6-arch-nova
 pc_disk=1000204886016 pc_disk_avail=612457349120
 # Its screen, the X13 Gen 4's 13.3-inch 1920x1200 panel at 60 Hz, at the
 # scale Nova gives it: none of its own (no hardware profile names this
