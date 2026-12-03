@@ -4,9 +4,12 @@
 # no print at all fall through to sudo's own stack, which this includes as it
 # is. The line before it skips the reader while the lid is shut, where the
 # reader is out of reach, and while a session is locked, where a touch is
-# meant for the lock (nova-fingerprint-allowed says why). Over SSH
-# pam_fprintd skips itself.
-auth       [success=ignore default=1]  pam_exec.so quiet /usr/lib/nova/bin/nova-fingerprint-allowed
+# meant for the lock; and it waits a moment while fprintd still holds the
+# reader after the last finger, so that a prompt right after another still
+# takes one (nova-fingerprint-allowed says why). It runs as root (seteuid):
+# sudo's own user could not see what fprintd holds. Over SSH pam_fprintd
+# skips itself.
+auth       [success=ignore default=1]  pam_exec.so quiet seteuid /usr/lib/nova/bin/nova-fingerprint-allowed
 -auth      sufficient                  pam_fprintd.so timeout=15
 auth       include                     sudo
 account    include                     sudo

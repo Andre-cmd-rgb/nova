@@ -1,11 +1,12 @@
 #!/bin/bash
 
-# nova:summary=Returns true when a finger may answer sudo's or polkit's prompt: the lid is open and no session is locked
+# nova:summary=Returns true when a finger may answer sudo's or polkit's prompt: the lid is open and no session is locked; waits a moment for fprintd to free the reader
 # nova:hidden=true
 
-# PAM runs this as root (pam_exec), on the line before pam_fprintd in the
-# stacks of sudo and polkit (/etc/pam.d/nova-sudo, /etc/pam.d/polkit-1). A no
-# skips the reader, and the prompt takes the password alone.
+# PAM runs this as root (pam_exec with seteuid), on the line before
+# pam_fprintd in the stacks of sudo and polkit (/etc/pam.d/nova-sudo,
+# /etc/pam.d/polkit-1). A no skips the reader, and the prompt takes the
+# password alone.
 #
 # No while the lid is shut: the reader is out of reach (nova-hw-laptop-open).
 #
@@ -19,6 +20,21 @@
 # sets); the lock's own stack, nova-lock-fingerprint, does not ask this.
 #
 # No when logind cannot be asked: the password is always there.
+#
+# Yes otherwise, but not before fprintd has let go of the reader, for up to
+# two seconds. A finger that just answered one prompt (sudo, then pkexec at
+# once) leaves the reader with fprintd for up to a second more: pam_fprintd
+# hangs up without releasing it, and fprintd closes it only then. Asked in
+# that second, fprintd refuses pam_fprintd ("Device was already claimed"),
+# which gives up at once, and the prompt would fall to the password. fprintd
+# tells no one whether it holds the reader without being asked to claim it,
+# and each such question is a warning in its log, so this looks at what
+# fprintd has open instead: the reader's device file (a USB, SPI, HID or
+# ChromeOS one, the kinds its unit may open), which libfprint holds from a
+# claim to its release. That needs root. Still held after two seconds, the
+# reader is someone's for longer (an enrolment in Settings); pam_fprintd is
+# let try and fails as it did before. After a wait the lock is asked again,
+# as it may have come meanwhile.
 
 set -euo pipefail
 
@@ -26,13 +42,50 @@ set -euo pipefail
 # test seams (tests/unit/tools/installed-tree.bats).
 if ((EUID == 0)); then for seam in $(compgen -e -X '!NOVA_*'); do unset "$seam"; done; fi
 
-"${0%/*}/nova-hw-laptop-open" || exit 1
-
 loginctl=${NOVA_LOGINCTL:-/usr/bin/loginctl}
-sessions=$("$loginctl" list-sessions --no-legend 2>/dev/null) || exit 1
-while read -r id _; do
-  [[ $id =~ ^[A-Za-z0-9]+$ ]] || continue
-  # A session that ended since the listing has nothing to say.
-  [[ $("$loginctl" show-session "$id" -p LockedHint --value 2>/dev/null) != yes ]] || exit 1
-done <<<"$sessions"
+busctl=${NOVA_BUSCTL:-/usr/bin/busctl}
+proc=${NOVA_PROC:-/proc}
+
+# Whether no session is locked, as logind says.
+none_locked() {
+  local sessions id
+  sessions=$("$loginctl" list-sessions --no-legend 2>/dev/null) || return 1
+  while read -r id _; do
+    [[ $id =~ ^[A-Za-z0-9]+$ ]] || continue
+    # A session that ended since the listing has nothing to say.
+    [[ $("$loginctl" show-session "$id" -p LockedHint --value 2>/dev/null) != yes ]] || return 1
+  done <<<"$sessions"
+}
+
+# fprintd's process, as the bus knows its name: none while fprintd is not
+# running, and asking does not start it.
+fprintd_pid() {
+  local reply
+  reply=$("$busctl" --system call org.freedesktop.DBus /org/freedesktop/DBus org.freedesktop.DBus \
+    GetConnectionUnixProcessID s net.reactivated.Fprint 2>/dev/null) || return 1
+  [[ $reply =~ ^u\ ([0-9]+)$ ]] || return 1
+  echo "${BASH_REMATCH[1]}"
+}
+
+# Whether the process <pid> has a reader's device file open.
+reader_open() { # pid
+  local fd
+  for fd in "$proc/$1"/fd/*; do
+    case $(readlink "$fd" 2>/dev/null) in
+      /dev/bus/usb/* | /dev/spidev* | /dev/hidraw* | /dev/cros_fp) return 0 ;;
+    esac
+  done
+  return 1
+}
+
+"${0%/*}/nova-hw-laptop-open" || exit 1
+none_locked || exit 1
+
+if pid=$(fprintd_pid) && reader_open "$pid"; then
+  for ((polls = 0; polls < 20; polls++)); do
+    sleep 0.1
+    reader_open "$pid" || break
+  done
+  none_locked || exit 1
+fi
 exit 0
