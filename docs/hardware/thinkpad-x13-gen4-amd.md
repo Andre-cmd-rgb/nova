@@ -30,7 +30,7 @@ The PCI and USB IDs are the Arch wiki's; the rest is Lenovo's specification (PSR
 
 | | |
 |---|---|
-| `data/hardware/profiles/lenovo/thinkpad/thinkpad-x13-gen4-amd/match` | `sys_vendor` LENOVO and `product_name` starting 21J3 or 21J4, as the kernel's own quirk for this model matches it |
+| `data/hardware/profiles/lenovo/thinkpad/thinkpad-x13-gen4-amd/match` | `sys_vendor` LENOVO, `product_version` starting "ThinkPad X13", and `product_name` starting 21J3 or 21J4, as the kernel's own quirk for this model matches it |
 | its `packages` | `fprintd`, for the fingerprint reader |
 | its `hyprland.lua` | the panel, `eDP-1`, at scale 1.25 |
 | general support | `amd-ucode` and `vulkan-radeon` from the hardware scan (`nova-hw-packages`); power-profiles-daemon; zram for the 16 GB ([Memory](#memory)) |

@@ -1,6 +1,9 @@
 # The ThinkPad X13 Gen 4 with AMD: machine types 21J3 and 21J4. The Intel X13
 # Gen 4 (21EX, 21EY) has the same name in product_version, so the machine
 # type, at the start of product_name (21J3CTO1WW), decides, as it does in the
-# kernel's own quirks for this model (ath11k's).
+# kernel's own quirks for this model (ath11k's). The name in product_version
+# keeps it apart from every other ThinkPad's profile, which name theirs there
+# (docs/hardware/README.md).
 sys_vendor=LENOVO
+product_version=ThinkPad X13*
 product_name=21J3*|21J4*

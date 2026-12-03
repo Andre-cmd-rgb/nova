@@ -13,13 +13,17 @@
 # run installed that is no longer there is deleted, so the list in
 # /var/lib/nova/hardware-files is always exactly what is there. These are
 # modprobe, NetworkManager, boot-entry and nova-power drop-ins, which have no
-# way to apply only on one model from /usr.
+# way to apply only on one model from /usr. A file already in /etc that no
+# run installed is never replaced, so never deleted either: a profile's
+# etc/fstab, say, leaves the system's in place, with a warning.
 #
 # A portable Nova (/etc/nova/portable, from nova-install --portable) takes no
 # model's files: it starts a different computer each time from the same /etc,
 # and what is right for one model can be wrong for the next.
 
 set -euo pipefail
+# One order of the files, whatever the locale: sort's is the locale's.
+export LC_ALL=C
 
 # As root, no NOVA_ variable is read, here or by what this runs: they are
 # test seams (tests/unit/tools/installed-tree.bats).
@@ -80,20 +84,28 @@ is_wanted() {
 # initramfs' pacman hook (90-mkinitcpio-install, limine-entry-tool's) builds
 # every kernel's image and boot entry again, so a change takes effect at the
 # next restart (tests/unit/hardware/hw.bats keeps the two in place).
+declare -A ours=()
 if [[ -f $manifest ]]; then
   while IFS= read -r rel; do
     [[ -n $rel && $rel != /* && $rel != *..* ]] || continue
+    ours[$rel]=1
     is_wanted "$rel" || rm -f -- "$root/etc/$rel"
   done <"$manifest"
 fi
 
+installed=()
 for rel in "${wanted[@]}"; do
+  if [[ ! -v ours[$rel] && ( -e $root/etc/$rel || -L $root/etc/$rel ) ]]; then
+    echo "nova-hw-apply: /etc/$rel is not one this installed, so it is left as it is, not replaced by ${from[$rel]}" >&2
+    continue
+  fi
   install -Dm644 "${from[$rel]}" "$root/etc/$rel"
+  installed+=("$rel")
 done
 
 mkdir -p "${manifest%/*}"
-if ((${#wanted[@]})); then
-  printf '%s\n' "${wanted[@]}" >"$manifest.new"
+if ((${#installed[@]})); then
+  printf '%s\n' "${installed[@]}" >"$manifest.new"
 else
   : >"$manifest.new"
 fi

@@ -29,6 +29,7 @@ A match file has one condition a line, `field=value`, and every line has to hold
 # The ThinkPad X13 Gen 4 with AMD: machine types 21J3 and 21J4. The Intel
 # one has the same name, so the machine type decides.
 sys_vendor=LENOVO
+product_version=ThinkPad X13*
 product_name=21J3*|21J4*
 ```
 
@@ -36,6 +37,7 @@ product_name=21J3*|21J4*
 - **In a value**, `*` matches anything and `|` separates alternatives. Every other character matches only itself.
 - **Lenovo** puts the model's name in `product_version` ("ThinkPad P1 Gen 4i") and its machine type in `product_name` ("21J3CTO1WW"). Most other makers put the name in `product_name`. A desktop built from parts is known by its mainboard, `board_name`.
 - **Lines starting with `#`** are comments. A field the computer does not have matches nothing, and so does a match file with no condition.
+- **No two profiles may fit the same computer**, unless one is below the other. Where two fit, the first in order of name wins and the other is never used there. So two profiles name a field in common with values that cannot both fit: a Lenovo's name in `product_version`, with its machine type as well where two models share a name. `tests/unit/hardware/profiles.bats` checks Nova's.
 
 `nova hw detect` prints the profile's name, and `nova hw detect --folders` every folder that applies, from the top down.
 
@@ -47,7 +49,7 @@ Every folder from the top down to the profile applies, the maker's first and the
 |---|---|---|
 | `match` | which computers the folder is for | each folder's is its own |
 | `packages` | Arch packages, one a line, `#` for comments: the installer installs them and `nova update` keeps them installed | all of them count, top first |
-| `etc/` | files for `/etc` (modprobe, NetworkManager, boot entries, `nova/power.conf.d`), copied there by `nova-hw-apply` at every install and update of Nova, and removed again when they are gone from the profile | the lower folder's file replaces the upper one's of the same path |
+| `etc/` | files for `/etc` (modprobe, NetworkManager, boot entries, `nova/power.conf.d`), copied there by `nova-hw-apply` at every install and update of Nova, readable by all (0644, whatever the profile's mode), and removed again when they are gone from the profile. A file already in `/etc` that `nova-hw-apply` did not put there is never replaced, so never removed: it says so and leaves it | the lower folder's file replaces the upper one's of the same path |
 | `hyprland.lua` | Hyprland settings, run as Hyprland loads its config: a display's scale, the environment of what it starts | each runs, top first, so the lower one wins |
 | `uwsm-env` | the session's environment before Hyprland starts, installed as `/usr/share/uwsm/env.d/20-nova-<folder>` | each is its own file |
 
@@ -92,8 +94,8 @@ sudo nova hw apply
 
 - **To add to one of Nova's profiles**, make a folder at the same place in your tree: `/etc/nova/hardware/lenovo/thinkpad/thinkpad-p1-gen4i/`. It needs no match file; Nova's is used. Your files come after all of Nova's, so yours win where both have one.
 - **For a model Nova knows the maker or series of**, put it under theirs, `/etc/nova/hardware/lenovo/thinkpad/thinkpad-x1-carbon-gen11/`, so their folders apply to it too.
-- **Your folders are looked at first** at each level, so a profile of yours wins over one of Nova's that also fits.
-- **After a change**, `sudo nova hw apply` puts its `etc/` files in place (and takes away the ones you removed), `nova update` installs its packages, and its `hyprland.lua` is read at the next login.
+- **Your folders are looked at first** at each level, so a profile of yours wins over one of Nova's that also fits. It then replaces Nova's profile entirely: a profile of yours, with its own match file, that fits a P1 means none of Nova's P1 files apply. To keep Nova's and add to it, use a folder at the same place, as above.
+- **After a change**, `sudo nova hw apply` puts its `etc/` files in place (and takes away the ones you removed), `nova update` installs its packages, and its `hyprland.lua` is read at the next login. A file in `etc/modprobe.d` or `etc/limine-entry-tool.d` is read at boot, so then also run `sudo limine-update`, which builds the boot entries again, and restart.
 - **A `uwsm-env` in your tree is not read**, as only Nova's are installed where uwsm looks. Put the session's variables in `~/.config/uwsm/env` instead.
 
 A profile that works well for a model Nova has none for can come into Nova: copy the folder into `data/hardware/profiles/` and follow the steps above.

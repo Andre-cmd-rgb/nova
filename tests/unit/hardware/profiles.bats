@@ -220,6 +220,31 @@ folders() {
   [ -z "$(find "$NOVA_HARDWARE_LOCAL" -type f)" ]
 }
 
+# The owner's etc/fstab once took /etc/fstab's place, and taking it out of
+# the profile left the computer with none.
+@test "a profile's file never replaces one in /etc that apply did not install, so never deletes it either" {
+  folder --mine my-desktop 'board_name=B650 AORUS ELITE AX'
+  write_file "$NOVA_HARDWARE_LOCAL/my-desktop/etc/fstab" "the profile's"
+  write_file "$NOVA_HARDWARE_LOCAL/my-desktop/etc/modprobe.d/my-audio.conf" "options snd_hda_intel power_save=0"
+  chmod 600 "$NOVA_HARDWARE_LOCAL/my-desktop/etc/modprobe.d/my-audio.conf"
+  write_file "$NOVA_ROOT/etc/fstab" "the system's"
+  computer board_name='B650 AORUS ELITE AX'
+  run "$apply"
+  [ "$status" -eq 0 ]
+  [[ $output == *"/etc/fstab is not one this installed, so it is left as it is"* ]]
+  [ "$(cat "$NOVA_ROOT/etc/fstab")" = "the system's" ]
+  [ -f "$NOVA_ROOT/etc/modprobe.d/my-audio.conf" ]
+  [ "$(cat "$NOVA_ROOT/var/lib/nova/hardware-files")" = modprobe.d/my-audio.conf ]
+  # Taken out of the profile, it stays, as it was never the profile's.
+  rm "$NOVA_HARDWARE_LOCAL/my-desktop/etc/fstab"
+  run "$apply"
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+  [ "$(cat "$NOVA_ROOT/etc/fstab")" = "the system's" ]
+  # And every file it does install is 0644, whatever the profile's mode.
+  [ "$(stat -c %a "$NOVA_ROOT/etc/modprobe.d/my-audio.conf")" = 644 ]
+}
+
 @test "a profile's packages are every folder's list, from the top down and the owner's last, each once" {
   folder lenovo
   folder lenovo/thinkpad
@@ -306,6 +331,144 @@ KINDS=" match packages etc hyprland.lua uwsm-env "
   [ "${#bad[@]}" -eq 0 ] || { printf '%s\n' "${bad[@]}"; false; }
 }
 
+# The pairs of profiles in <tree> that some computer would fit both of,
+# neither within the other: then the first in order of name wins, and the
+# other is never used there. A profile's conditions are its match file's and
+# those of the folders above it; two fit one computer when, field by field,
+# some value fits every pattern both have on it.
+overlapping() { # tree
+  local tree=$1 dir rel path part
+  while IFS= read -r dir; do
+    rel=${dir#./}
+    path=''
+    for part in ${rel//\// }; do
+      path+=${path:+/}$part
+      [[ -f $tree/$path/match ]] || continue
+      awk -v profile="$rel" '{ sub(/^[ \t]+/, ""); sub(/[ \t]+$/, "") }
+        $0 == "" || /^#/ { next }
+        { i = index($0, "="); print profile "\t" (i ? substr($0, 1, i - 1) : $0) "\t" (i ? substr($0, i + 1) : "") }' \
+        "$tree/$path/match"
+    done
+  done < <(cd "$tree" && find . -name etc -prune -o -type f -name match -printf '%h\n' | LC_ALL=C sort) |
+    lua -e "$OVERLAPPING"
+}
+
+OVERLAPPING=$(cat <<'LUA'
+local known = { sys_vendor = 1, product_name = 1, product_version = 1, product_family = 1,
+  product_sku = 1, board_vendor = 1, board_name = 1 }
+local profiles, order = {}, {}
+for line in io.lines() do
+  local profile, field, pattern = line:match("^([^\t]*)\t([^\t]*)\t(.*)$")
+  if not profiles[profile] then profiles[profile] = { fields = {}, never = false }; order[#order + 1] = profile end
+  local p = profiles[profile]
+  if not known[field] then p.never = true end
+  p.fields[field] = p.fields[field] or {}
+  local alternatives = {}
+  for alternative in (pattern .. "|"):gmatch("([^|]*)|") do alternatives[#alternatives + 1] = alternative end
+  table.insert(p.fields[field], alternatives)
+end
+-- Whether one string fits every glob (only * special): a walk through all of
+-- them at once, each step a star passed over or a character every glob takes.
+local function together(globs)
+  local seen = {}
+  local function walk(at)
+    local key = table.concat(at, ",")
+    if seen[key] then return false end
+    seen[key] = true
+    local over = true
+    for k, glob in ipairs(globs) do if at[k] <= #glob then over = false end end
+    if over then return true end
+    for k, glob in ipairs(globs) do
+      if glob:sub(at[k], at[k]) == "*" then
+        local next = { table.unpack(at) }; next[k] = at[k] + 1
+        if walk(next) then return true end
+      end
+    end
+    local chars = {}
+    for k, glob in ipairs(globs) do
+      local c = glob:sub(at[k], at[k])
+      if c ~= "" and c ~= "*" then chars[c] = true end
+    end
+    for c in pairs(chars) do
+      local next, ok = {}, true
+      for k, glob in ipairs(globs) do
+        local g = glob:sub(at[k], at[k])
+        if g == "*" then next[k] = at[k] elseif g == c then next[k] = at[k] + 1 else ok = false; break end
+      end
+      if ok and walk(next) then return true end
+    end
+    return false
+  end
+  local start = {}
+  for k = 1, #globs do start[k] = 1 end
+  return walk(start)
+end
+-- Whether one value fits every pattern, each one of its alternatives.
+local function fits_all(patterns, k, chosen)
+  if k > #patterns then return together(chosen) end
+  for _, alternative in ipairs(patterns[k]) do
+    chosen[k] = alternative
+    if fits_all(patterns, k + 1, chosen) then return true end
+  end
+  chosen[k] = nil
+  return false
+end
+local function both(a, b)
+  if a.never or b.never then return false end
+  local fields = {}
+  for field in pairs(a.fields) do fields[field] = true end
+  for field in pairs(b.fields) do fields[field] = true end
+  for field in pairs(fields) do
+    local patterns = {}
+    for _, p in ipairs(a.fields[field] or {}) do patterns[#patterns + 1] = p end
+    for _, p in ipairs(b.fields[field] or {}) do patterns[#patterns + 1] = p end
+    if not fits_all(patterns, 1, {}) then return false end
+  end
+  return true
+end
+for i = 1, #order do
+  for j = i + 1, #order do
+    local a, b = order[i], order[j]
+    local within = b:sub(1, #a + 1) == a .. "/" or a:sub(1, #b + 1) == b .. "/"
+    if not within and both(profiles[a], profiles[b]) then print(a .. " and " .. b) end
+  end
+end
+LUA
+)
+
+@test "two profiles that could fit one computer are found, and none of Nova's could" {
+  folder lenovo
+  folder lenovo/thinkpad 'sys_vendor=LENOVO'
+  folder lenovo/thinkpad/thinkpad-x13-gen4-amd 'product_version=ThinkPad X13 Gen 4' 'product_name=21J3*|21J4*'
+  folder lenovo/thinkpad/thinkpad-x13-gen4-intel 'product_version=ThinkPad X13 Gen 4' 'product_name=21EX*|21EY*'
+  folder lenovo/thinkpad/thinkpad-x13-gen4 'product_version=ThinkPad X13 Gen 4'
+  folder lenovo/thinkpad/thinkpad-p1 'product_version=ThinkPad P1 Gen *'
+  folder lenovo/thinkpad/thinkpad-p1-gen4i 'product_version=ThinkPad P1 Gen 4i'
+  folder lenovo/thinkpad/thinkpad-p1-gen4i/hdmi 'board_name=20Y4*'
+  folder lenovo/thinkpad/thinkpad-z13 'product_name=21D2*'
+  folder dell 'sys_vendor=Dell Inc.'
+  folder dell/xps-13 'product_name=XPS 13*'
+  folder never 'sys_vendor=LENOVO' 'colour=red'
+  run overlapping "$NOVA_HARDWARE/profiles"
+  [ "$status" -eq 0 ]
+  # Both X13s by type are a Gen 4 too; every P1 Gen 4i is a P1 Gen something;
+  # the Z13's type says nothing of the name the others go by. A profile
+  # within another, the AMD and Intel X13s, and one that fits no computer
+  # are no pair.
+  [ "$output" = "$(lines \
+    'lenovo/thinkpad/thinkpad-p1 and lenovo/thinkpad/thinkpad-p1-gen4i' \
+    'lenovo/thinkpad/thinkpad-p1 and lenovo/thinkpad/thinkpad-p1-gen4i/hdmi' \
+    'lenovo/thinkpad/thinkpad-p1 and lenovo/thinkpad/thinkpad-z13' \
+    'lenovo/thinkpad/thinkpad-p1-gen4i and lenovo/thinkpad/thinkpad-z13' \
+    'lenovo/thinkpad/thinkpad-p1-gen4i/hdmi and lenovo/thinkpad/thinkpad-z13' \
+    'lenovo/thinkpad/thinkpad-x13-gen4 and lenovo/thinkpad/thinkpad-x13-gen4-amd' \
+    'lenovo/thinkpad/thinkpad-x13-gen4 and lenovo/thinkpad/thinkpad-x13-gen4-intel' \
+    'lenovo/thinkpad/thinkpad-x13-gen4 and lenovo/thinkpad/thinkpad-z13')" ]
+  run overlapping "$REPO_ROOT/data/hardware/profiles"
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+}
+
 @test "Nova's profiles: the X13 Gen 4 with AMD by its machine types, not the Intel one of the same name" {
   export NOVA_HARDWARE=$REPO_ROOT/data/hardware
   computer sys_vendor=LENOVO product_name=21J3CTO1WW "product_version=ThinkPad X13 Gen 4" board_vendor=LENOVO board_name=21J3CTO1WW
@@ -331,14 +494,15 @@ KINDS=" match packages etc hyprland.lua uwsm-env "
     "product_family=ThinkPad P1 Gen 4i" board_vendor=LENOVO board_name=20Y4S34G33
   run "$root/usr/lib/nova/bin/nova-hw-apply"
   [ "$status" -eq 0 ]
+  # In C's order, whatever the locale: capitals first.
   [ "$(cat "$NOVA_ROOT/var/lib/nova/hardware-files")" = "$(lines \
+    NetworkManager/conf.d/nova-hw-wifi-powersave.conf \
     limine-entry-tool.d/80-nova-hw.conf \
     modprobe.d/nova-hw-btusb.conf \
     modprobe.d/nova-hw-nvidia-fbdev.conf \
     modprobe.d/nova-hw-nvidia-sleep.conf \
     modprobe.d/nova-hw-thinkpad-fan.conf \
     modprobe.d/nova-hw-xe.conf \
-    NetworkManager/conf.d/nova-hw-wifi-powersave.conf \
     nova/power.conf.d/50-nova-hw.conf)" ]
   [ "$(cd "$NOVA_ROOT/etc" && find . -type f | sort)" = "$(sed 's|^|./|' "$NOVA_ROOT/var/lib/nova/hardware-files" | sort)" ]
   run "$root/usr/lib/nova/bin/nova-hw-packages" --profile --kernel linux-nova

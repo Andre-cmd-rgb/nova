@@ -380,7 +380,7 @@ Every folder on the way down applies, the maker's first and the model's last, so
 |---|---|---|
 | `match` | `nova-hw-detect` | the folder's own; the owner's replaces Nova's at the same place |
 | `packages` | `nova-hw-packages` (the installer, `nova update`, `nova doctor`) | every folder's list, top first, each package once |
-| `etc/` | `nova-hw-apply`, from a pacman hook on every install and upgrade of `nova` | copied into `/etc`; a later folder's file replaces an earlier one's of the same path, and a file no folder has any more is removed (`/var/lib/nova/hardware-files`) |
+| `etc/` | `nova-hw-apply`, from a pacman hook on every install and upgrade of `nova` | copied into `/etc` (0644, in C's order of names); a later folder's file replaces an earlier one's of the same path, and a file no folder has any more is removed (`/var/lib/nova/hardware-files`). A file in `/etc` it did not install is never replaced, so never removed |
 | `hyprland.lua` | `data/hypr/hardware.lua`, at every config load | each folder's runs, top first, so a later setting wins |
 | `uwsm-env` | uwsm, at every login, as `/usr/share/uwsm/env.d/20-nova-<folder>` | installed on every computer and sourced by `/bin/sh`, so it checks the model itself and runs no program; Nova's tree only |
 
