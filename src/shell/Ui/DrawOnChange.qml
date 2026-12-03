@@ -31,11 +31,21 @@ import QtQuick
 // would stop. Ui/AnimationClock keeps two windows shown that never draw, so
 // that Qt always counts more than one and runs a clock of its own.
 //
+// While not <ready> (what it is to show is still being read), the window
+// draws nothing and keeps the buffer it has: no frame without its picture;
+// a frame is asked for once it is. A window being hidden, or not mapped,
+// has its updates on whatever it shows. Qt draws a window's first frame as
+// it is mapped, its updates on or not: so it is mapped only once <ready>,
+// or after a second all the same, as what it shows may never be read (a
+// background that is a pipe, or on a mount that hangs): a desktop with an
+// old frame or none beats no desktop.
+//
 // The window shows while <shown>: its visible binds to <mapped>, which goes
-// false a turn after <shown>, once updates are on again. Hidden with its
-// updates off, a window keeps its render thread's swapchain for the surface
-// that hiding destroys, and draws into nothing when shown again: a black
-// desktop until the shell restarts.
+// true once <shown> and <ready> (or <shown> for a second), and false a turn
+// after <shown> goes, once updates are on again. Hidden with its updates
+// off, a window keeps its render thread's swapchain for the surface that
+// hiding destroys, and draws into nothing when shown again: a black desktop
+// until the shell restarts.
 Item {
   id: gate
 
@@ -44,11 +54,13 @@ Item {
   // Whether the window is to be shown.
   property bool shown: true
   // For the window's visible.
-  property bool mapped: shown
+  property bool mapped: false
   // What the window shows: each change draws it again.
   property var content
   // Drawing goes on meanwhile: an animation, an image being read.
   property bool busy: false
+  // What the window shows is there to draw.
+  property bool ready: true
 
   // A change not yet synced into a frame, and the frame that takes the last
   // one: syncs and swaps are counted alike, one of each a frame.
@@ -63,8 +75,19 @@ Item {
 
   visible: false
 
+  function map() {
+    if (gate.shown && gate.ready && !gate.mapped) gate.mapped = true
+  }
+
   function changed() {
     dirty = true
+    // A frame for it, once its updates are on: a change that moves nothing
+    // in the window (busy over, a picture let go and read again) asks for
+    // none, and the window would wait with its updates on.
+    Qt.callLater(gate.ask)
+  }
+  function ask() {
+    if (gate.dirty && gate.backing && gate.window.updatesEnabled) gate.backing.update()
   }
 
   // No frame is on its way: what was synced counted as shown, and the
@@ -75,12 +98,17 @@ Item {
   }
 
   onContentChanged: changed()
+  onReadyChanged: {
+    if (ready) Qt.callLater(gate.ask)
+    map()
+  }
   onBusyChanged: changed()
   onShownChanged: {
     changed()
-    if (shown) mapped = true
+    if (shown) map()
     else Qt.callLater(function () { if (!gate.shown) gate.mapped = false })
   }
+  Component.onCompleted: map()
   onBackingChanged: {
     syncs = 0
     swaps = 0
@@ -91,7 +119,7 @@ Item {
   Binding {
     target: gate.window
     property: "updatesEnabled"
-    value: !gate.still
+    value: !gate.still && (gate.ready || !gate.shown || !gate.mapped)
   }
 
   Connections {
@@ -114,6 +142,13 @@ Item {
     function onFrameSwapped() { gate.swaps++ }
     function onSceneGraphAboutToStop() { gate.resync() }
     function onSceneGraphInvalidated() { gate.resync() }
+  }
+
+  // Shown and not ready for a second: mapped all the same.
+  Timer {
+    interval: 1000
+    running: gate.shown && !gate.mapped && !gate.ready
+    onTriggered: gate.mapped = true
   }
 
   // The frame awaited for a second: given up by Qt. A Timer runs on Qt's
