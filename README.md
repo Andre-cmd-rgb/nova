@@ -4,7 +4,7 @@
 
 **A light Arch Linux desktop, with what a PC needs to run properly.** Hyprland, a shell of its own, one `nova` command and a power manager, set up as one piece and installed from a USB stick. What it does not carry, the App Center installs when you want it.
 
-[The site](https://andre-cmd-rgb.github.io/nova/) · [Install](docs/install.md) · [Using Nova](docs/using.md) · [Keys](docs/keys.md) · [Releases](https://github.com/Andre-cmd-rgb/nova/releases)
+[The site](https://andre-cmd-rgb.github.io/nova/) · [Install](docs/install.md) · [Using Nova](docs/using.md) · [Keys](docs/keys.md) · [Releases](https://github.com/Andre-cmd-rgb/nova/releases/latest)
 
 ## What it is like
 
@@ -26,7 +26,7 @@
 
 Any 64-bit PC (x86-64) with UEFI and a disk of 64 GiB or more, with Secure Boot off.
 
-1. **Download** `nova-usb` (on an Arch-based system) or the ISO from the newest [release](https://github.com/Andre-cmd-rgb/nova/releases).
+1. **Download** `nova-usb` (on an Arch-based system) or the ISO from the newest [release](https://github.com/Andre-cmd-rgb/nova/releases/latest).
 2. **Make the stick**, 4 GB or more: `sudo pacman -S gum`, then `bash nova-usb`. Or write the ISO with any USB writer.
 3. **Start the computer from the stick** (F12 at power-on on most computers) and answer the questions. Nothing touches the disk until you type `erase`.
 

@@ -8,7 +8,7 @@ Make a USB stick, start the computer from it, answer a few questions. The stick 
 - **Secure Boot off** in the firmware settings, before the computer starts from the stick: the stick's boot loader is not signed, so with Secure Boot on the computer refuses it (on a ThinkPad, a "Secure Boot Violation" screen). Press the setup key as the computer starts (F2, F1, Del or Esc on most; Enter, then F1, on a ThinkPad) and set Secure Boot to Disabled under Security or Boot. If Windows stays on another disk and uses BitLocker or Device Encryption, have its recovery key at hand: it asks for it once Secure Boot is off.
 - **A USB stick of 4 GB or more** (32 GB for a [portable Nova](#a-portable-nova)).
 
-The newest [release](https://github.com/Andre-cmd-rgb/nova/releases) has `nova-usb`, the ISO's checksum, and a link to the ISO itself (about 3 GB).
+The newest [release](https://github.com/Andre-cmd-rgb/nova/releases/latest) has `nova-usb`, the ISO's checksum, and a link to the ISO itself (3.7 GB).
 
 ## Making the stick
 
