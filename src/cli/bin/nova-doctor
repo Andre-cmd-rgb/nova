@@ -439,7 +439,7 @@ TURING=0x1e00
 # boot screen on drives the display, NVIDIA's when none says so, as gpu.lua
 # takes it.
 check_graphics() {
-  local dev vendor driver nvidia_dev='' nvidia_id=0 nvidia_boots=0 other_boots=0 igpu=0 status connected setting
+  local dev vendor driver nvidia_dev='' nvidia_id=0 nvidia_boots=0 other_boots=0 igpu=0 status connected
   local -a cards=() unbound=()
   for dev in "$SYS"/bus/pci/devices/*; do
     [[ -r $dev/class && $(<"$dev/class") == 0x03* ]] || continue
@@ -483,31 +483,57 @@ check_graphics() {
   fi
 
   # A laptop with an iGPU beside it: the NVIDIA card should sleep while nothing
-  # uses it. The P1 Gen 4i's power governor takes it off the bus instead.
-  ((igpu)) && [[ $profile != thinkpad-p1-gen4i ]] && nova-hw-laptop 2>/dev/null || return 0
+  # uses it. The P1 Gen 4i's too: its power governor takes the card off the bus
+  # on battery, where this finds no card, and plugged in leaves it to sleep.
+  ((igpu)) && nova-hw-laptop 2>/dev/null || return 0
   status=$(cat "$nvidia_dev/power/runtime_status" 2>/dev/null || echo unknown)
   if [[ $status == suspended ]]; then
     report ok "the NVIDIA card sleeps while nothing uses it"
     return 0
   fi
+  # Whether its driver lets it sleep at all, as the driver says ("Runtime D3
+  # status"), which reading does not wake the card for. NVIDIA's default
+  # (NVreg_DynamicPowerManagement=3) leaves it off for a GTX 16 or RTX 20, and
+  # for a newer card on a laptop the driver does not judge supported: the P1
+  # Gen 4i's RTX A2000 with driver 620 (docs/hardware/thinkpad-p1-gen4i.md,
+  # fact 61). No guess from the card's model.
+  local d3
+  d3=$(sed -n 's/^Runtime D3 status: *//p' "$PROC/driver/nvidia/gpus/${nvidia_dev##*/}/power" 2>/dev/null || true)
+  case $d3 in
+    'Disabled by default')
+      if nvidia_sleep_asked; then
+        report warn "the NVIDIA card never sleeps until the next restart, which costs battery and, plugged in, heat and fan noise" \
+          "Its driver is set to let it sleep from its next start: restart."
+      else
+        report warn "the NVIDIA card never sleeps, which costs battery and, plugged in, heat and fan noise: its driver leaves that off for it" \
+          "To let it: echo 'options nvidia NVreg_DynamicPowerManagement=0x02' | sudo tee /etc/modprobe.d/nova-nvidia-sleep.conf, then restart." \
+          "If the card then misbehaves, delete that file and restart."
+      fi
+      return 0
+      ;;
+    Disabled)
+      report -- "the NVIDIA card never sleeps: its driver is set not to (NVreg_DynamicPowerManagement=0)" \
+        "grep -r NVreg_DynamicPowerManagement /etc/modprobe.d names the file that sets it"
+      return 0
+      ;;
+    'Not supported')
+      report -- "the NVIDIA card cannot sleep on this computer, which costs battery unplugged: its driver says the computer does not support it"
+      return 0
+      ;;
+  esac
   connected=0
   for status in "$nvidia_dev"/drm/card*/card*-*/status; do
     [[ -r $status && $(<"$status") == connected ]] && connected=1
   done
   ((!connected)) || return 0
-  # NVIDIA lets a laptop's card sleep by itself from Ampere (device 0x2200) on;
-  # a Turing one sleeps only when its driver is asked to, which neither NVIDIA
-  # nor Nova does unasked (data/hardware/udev/80-nova-nvidia-sleep.rules).
-  # Read from the module's parameters: asking the card itself would wake it.
-  setting=$(cat "$SYS/module/nvidia/parameters/NVreg_DynamicPowerManagement" 2>/dev/null || true)
-  if ((nvidia_id < 0x2200)) && [[ $setting == 3 || $setting == 0 ]]; then
-    report -- "the NVIDIA card stays awake while nothing uses it, which costs battery unplugged: a GTX 16 or RTX 20 sleeps only when its driver is asked to" \
-      "To ask it: echo 'options nvidia NVreg_DynamicPowerManagement=0x02' | sudo tee /etc/modprobe.d/nova-nvidia-sleep.conf, then restart." \
-      "If the card then misbehaves, delete that file and restart."
-  else
-    report -- "the NVIDIA card is awake with no display on it, which costs battery unplugged: a program is using it" \
-      "sudo fuser -v /dev/nvidia* names the programs"
-  fi
+  report -- "the NVIDIA card is awake with no display on it, which costs battery unplugged: a program is using it" \
+    "sudo fuser -v /dev/nvidia* names the programs"
+}
+
+# Whether this computer's modprobe settings ask nvidia to let its card sleep
+# (NVreg_DynamicPowerManagement 1 or 2), for a module loaded before they did.
+nvidia_sleep_asked() {
+  grep -qE '^options nvidia .*\bNVreg_DynamicPowerManagement=(0x0?)?[12]\b' <<<"$(modprobe -c 2>/dev/null)"
 }
 
 # Wi-Fi or sound hardware with no Wi-Fi device or sound card at all: its driver

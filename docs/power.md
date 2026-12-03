@@ -47,7 +47,7 @@ Waking from hibernation is a full start, which is why Nova keeps the start short
 
 On a laptop with an NVIDIA card beside the integrated graphics:
 
-- **The card sleeps while nothing uses it**: RTX 30 series and newer by themselves; for GTX 16 and RTX 20, `nova doctor` gives the one line that allows it.
+- **The card sleeps while nothing uses it**, where NVIDIA's driver allows it: by itself on most laptops with an RTX 30 series or newer. Where the driver leaves it off (every GTX 16 and RTX 20, and some newer laptops), `nova doctor` warns and gives the one line that allows it.
 - **`nova power run <program>`** starts one program on it. A game whose desktop entry asks for the discrete GPU (Steam's does) starts on it when opened from the menu or the App Center.
 
 A laptop's second card that is AMD's or an Intel Arc is Mesa's to use: `nova power run` and a game from the menu go to it with `DRI_PRIME=1`.
@@ -55,6 +55,7 @@ A laptop's second card that is AMD's or an Intel Arc is Mesa's to use: `nova pow
 On the ThinkPad P1 Gen 4i Nova goes further, as sleeping still costs that card several watts:
 
 - **On battery the card is taken off the PCI bus**, and comes back when plugged in. A game started plugged in keeps the card until it closes.
+- **Plugged in, it sleeps while nothing uses it**, set by its hardware profile, as the driver would leave it awake.
 - **Settings → Performance → Discrete GPU**: On When Plugged In (the default) or Always Off. The menu's Toggle → Discrete GPU switches it by hand until the next plug-in.
 - A card in use by a program is never pulled away: `nova power gpu` names what holds it.
 - Other apps, Flatpak's too, stay on the integrated graphics.

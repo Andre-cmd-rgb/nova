@@ -307,8 +307,9 @@ KINDS=" match packages etc hyprland.lua uwsm-env "
 }
 
 # The P1's pieces moved into the tree as they were: the files it gets, from
-# the tree as `make install` lays it out, are the ones it had before.
-@test "the ThinkPad P1 Gen 4i gets exactly the files it had before the profiles tree" {
+# the tree as `make install` lays it out, are the ones it had before, and the
+# card's sleep its profile asks for since (fact 61).
+@test "the ThinkPad P1 Gen 4i gets exactly its files: those it had before the profiles tree, and its card's sleep" {
   local root=$SCRATCH/installed module
   make -s -C "$REPO_ROOT" DESTDIR="$root" install-hardware install-hypr >/dev/null
   export NOVA_HARDWARE=$root/usr/share/nova/hardware NOVA_HARDWARE_LOCAL=''
@@ -320,6 +321,7 @@ KINDS=" match packages etc hyprland.lua uwsm-env "
     limine-entry-tool.d/80-nova-hw.conf \
     modprobe.d/nova-hw-btusb.conf \
     modprobe.d/nova-hw-nvidia-fbdev.conf \
+    modprobe.d/nova-hw-nvidia-sleep.conf \
     modprobe.d/nova-hw-thinkpad-fan.conf \
     modprobe.d/nova-hw-xe.conf \
     NetworkManager/conf.d/nova-hw-wifi-powersave.conf \

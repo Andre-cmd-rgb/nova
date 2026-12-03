@@ -47,7 +47,7 @@ ModemManager comes with every install and unlocks the modems it knows. A modem t
 - **The microphone's mute light**, the laptop's or the sound chip's (an HP's), lights while the microphone is muted, by its key, the bar, Settings or an app alike.
 - **The keyboard light** goes out while the screen is locked and comes back as it was, and its keys step it where the firmware leaves them to the system: any maker's light, the laptop's own before a USB keyboard's.
 - **An undervolt** for Intel CPUs whose firmware allows one ([power](power.md#undervolting)).
-- **A sleeping NVIDIA card**: RTX 30 series and newer sleep by themselves while unused; for GTX 16 and RTX 20, `nova doctor` gives the line that allows it.
+- **A sleeping NVIDIA card**: most RTX 30 series and newer sleep by themselves while unused; where NVIDIA's driver leaves that off (GTX 16, RTX 20, some newer laptops), `nova doctor` warns and gives the line that allows it.
 
 ### The charge limit
 
@@ -84,7 +84,7 @@ A model gets a hardware profile once someone who has it measures what it needs. 
 
 | Model | What it adds |
 |---|---|
-| Lenovo ThinkPad P1 Gen 4i | the power governor (CPU limits and fans to the load, the discrete GPU off the bus on battery), the GPU switch in Settings, its speaker tuning, and every release is tried on it before it is out |
+| Lenovo ThinkPad P1 Gen 4i | the power governor (CPU limits and fans to the load, the discrete GPU off the bus on battery and asleep while unused plugged in), the GPU switch in Settings, its speaker tuning, and every release is tried on it before it is out |
 
 The engineering notes for it, with what was measured and why, are in [the P1's notes](hardware/thinkpad-p1-gen4i.md).
 

@@ -62,6 +62,8 @@ setup() {
   # The resolver says what $STRAY says is stray, and logs how it was asked.
   stub nova-hw-packages 'echo "$*" >>"$SCRATCH/hw-asked"; for a; do case $a in --graphics) printf "%s\n" mesa vulkan-intel ;; --lib32) printf "%s\n" lib32-mesa lib32-vulkan-intel ;; --stray) printf "%s\n" ${STRAY:-} ;; esac; done'
   stub nova-flatpak-gl 'exit 0'
+  # No modprobe settings, rather than this computer's own.
+  stub modprobe 'exit 0'
   export NOVA_NTSYNC=$SCRATCH/ntsync
   touch "$NOVA_NTSYNC"
   export PATH="$SCRATCH/bin:$PATH"
@@ -988,44 +990,83 @@ kernel_says() { # "second message"...
   [[ $output != *"VA-API"* ]]
 }
 
-@test "parts: a hybrid laptop's NVIDIA card asleep is ok, awake with no display costs battery; the P1 and desktops are left out" {
+# The driver's own word on whether the card may sleep, as
+# /proc/driver/nvidia/gpus/<slot>/power has it (driver 620).
+runtime_d3() { # slot status
+  write_file "$NOVA_PROC/driver/nvidia/gpus/$1/power" "Runtime D3 status:          $2
+Tegra iGPU Rail-Gating:     Disabled
+Video Memory:               Active
+
+GPU Hardware Support:
+ Video Memory Self Refresh: Supported
+ Video Memory Off:          Supported
+"
+}
+
+@test "parts: a hybrid laptop's NVIDIA card asleep is ok, awake with no display costs battery; desktops are left out" {
   stub nova-hw-laptop 'exit 0'
   pci 0000:00:02.0 0x030000 0x8086 0x9a60 i915 1
   pci 0000:01:00.0 0x030000 0x10de 0x25b8 nvidia 0
   local card=$NOVA_SYS/bus/pci/devices/0000:01:00.0
   write_file "$card/power/runtime_status" suspended
   write_file "$card/drm/card0/card0-HDMI-A-1/status" disconnected
+  runtime_d3 0000:01:00.0 'Enabled (fine-grained)'
   run doctor
   [[ $output == *"ok    the NVIDIA card sleeps while nothing uses it"* ]]
   echo active >"$card/power/runtime_status"
   run doctor
   [ "$status" -eq 0 ]
   [[ $output == *"--    the NVIDIA card is awake with no display on it, which costs battery unplugged: a program is using it"*"sudo fuser -v /dev/nvidia* names the programs"* ]]
-  # A GTX 16 or RTX 20 sleeps only when its driver is asked to: 3 is NVIDIA's
-  # default, which leaves it off for them.
-  echo 0x1f91 >"$card/device"
-  write_file "$NOVA_SYS/module/nvidia/parameters/NVreg_DynamicPowerManagement" 3
-  run doctor
-  [ "$status" -eq 0 ]
-  [[ $output == *"--    the NVIDIA card stays awake while nothing uses it"*"a GTX 16 or RTX 20 sleeps only when its driver is asked to"*"NVreg_DynamicPowerManagement=0x02"*"/etc/modprobe.d/nova-nvidia-sleep.conf"*"delete that file"* ]]
-  # Asked to, and awake all the same: a program holds it.
-  echo 2 >"$NOVA_SYS/module/nvidia/parameters/NVreg_DynamicPowerManagement"
-  run doctor
-  [[ $output == *"awake with no display on it"*"a program is using it"* ]]
-  [[ $output != *"sleeps only when its driver is asked to"* ]]
-  echo 0x25b8 >"$card/device"
   # A display on it is what keeps it awake.
   echo connected >"$card/drm/card0/card0-HDMI-A-1/status"
   run doctor
-  [[ $output != *"NVIDIA card is awake"* ]]
+  [[ $output != *"NVIDIA card"* ]]
   echo disconnected >"$card/drm/card0/card0-HDMI-A-1/status"
+  # On the P1 Gen 4i too, plugged in, where its card is on the bus.
   stub nova-hw-detect 'echo thinkpad-p1-gen4i'
   run doctor
-  [[ $output != *"NVIDIA card"* ]]
+  [[ $output == *"NVIDIA card is awake with no display on it"* ]]
   stub nova-hw-detect 'exit 1'
   stub nova-hw-laptop 'exit 1'
   run doctor
   [[ $output != *"NVIDIA card"* ]]
+}
+
+@test "parts: an NVIDIA card its driver does not let sleep warns, whatever its model, and says how to let it" {
+  stub nova-hw-laptop 'exit 0'
+  stub nova-hw-detect 'echo thinkpad-p1-gen4i'
+  pci 0000:00:02.0 0x030000 0x8086 0x9a60 i915 1
+  pci 0000:01:00.0 0x030000 0x10de 0x25b8 nvidia 0
+  local card=$NOVA_SYS/bus/pci/devices/0000:01:00.0
+  write_file "$card/power/runtime_status" active
+  # The P1 Gen 4i's RTX A2000, an Ampere card, with driver 620's default.
+  runtime_d3 0000:01:00.0 'Disabled by default'
+  run doctor
+  [ "$status" -eq 0 ]
+  [[ $output == *"warn  the NVIDIA card never sleeps, which costs battery and, plugged in, heat and fan noise: its driver leaves that off for it"$'\n'"      To let it: echo 'options nvidia NVreg_DynamicPowerManagement=0x02' | sudo tee /etc/modprobe.d/nova-nvidia-sleep.conf, then restart."$'\n'"      If the card then misbehaves, delete that file and restart."* ]]
+  [[ $output != *"a program is using it"* ]]
+  # A GTX 16 or RTX 20 the same, from what the driver says, not its model.
+  echo 0x1f91 >"$card/device"
+  run doctor
+  [[ $output == *"warn  the NVIDIA card never sleeps"* ]]
+  # Asked to (the P1's profile does), by a module loaded before it was.
+  stub modprobe '[[ $1 == -c ]] && printf "%s\n" "options nvidia NVreg_PreserveVideoMemoryAllocations=1" "options nvidia NVreg_DynamicPowerManagement=0x02"'
+  run doctor
+  [[ $output == *"warn  the NVIDIA card never sleeps until the next restart"*"Its driver is set to let it sleep from its next start: restart."* ]]
+  [[ $output != *"To let it"* ]]
+  # Told not to, by hand: said, not warned of.
+  runtime_d3 0000:01:00.0 Disabled
+  run doctor
+  [[ $output == *"--    the NVIDIA card never sleeps: its driver is set not to (NVreg_DynamicPowerManagement=0)"* ]]
+  [[ $output != *"warn  the NVIDIA"* ]]
+  runtime_d3 0000:01:00.0 'Not supported'
+  run doctor
+  [[ $output == *"--    the NVIDIA card cannot sleep on this computer"* ]]
+  [[ $output != *"warn  the NVIDIA"* ]]
+  # Asleep is asleep, whatever the file says.
+  echo suspended >"$card/power/runtime_status"
+  run doctor
+  [[ $output == *"ok    the NVIDIA card sleeps while nothing uses it"* ]]
 }
 
 @test "parts: Wi-Fi or sound hardware with no device for it warns" {

@@ -8,7 +8,7 @@ a login screen.
 
 ## At a glance
 
-- **What this is:** the lab notebook of Nova's power work on the ThinkPad P1 Gen 4i (i7-11850H, RTX A2000, a 3840x2400 panel): how Nova wires it, 59 numbered facts, and what was measured.
+- **What this is:** the lab notebook of Nova's power work on the ThinkPad P1 Gen 4i (i7-11850H, RTX A2000, a 3840x2400 panel): how Nova wires it, 61 numbered facts, and what was measured.
 - **The facts are cited by number** from code comments and commit messages ("fact 54"), so their numbers never change.
 - **The discrete GPU off the bus** reclaims about 6.2 W on battery: 3.0 h on a 60.4 Wh charge, where it was about 2.3 h.
 - **Sleep** costs 1.26 W in S3, so Nova suspends, then hibernates after 2 h on battery.
@@ -21,7 +21,7 @@ a login screen.
 - [How Nova wires it](#how-nova-wires-it): where each piece installs
 - [The machine](#the-machine)
 - [Hard-won facts](#hard-won-facts), by topic:
-  - the compositor and the discrete GPU: 1-3, 6-10, 12, 15, 29, 37, 44-46, 48, 49, 53, 55, 60
+  - the compositor and the discrete GPU: 1-3, 6-10, 12, 15, 29, 37, 44-46, 48, 49, 53, 55, 60, 61
   - power profiles and the battery's mode: 4, 5, 52
   - chargers: 59
   - the CPU's limits, the governor and the fans: 13, 16, 34-36, 50, 51, 56
@@ -49,7 +49,7 @@ Everything ships in the `nova` package and is inert on any other computer.
 | `data/hardware/profiles/lenovo/thinkpad/thinkpad-p1-gen4i/` | its hardware profile ([how profiles work](README.md)): `match` (`product_version` is "ThinkPad P1 Gen 4i"), `packages` (`fprintd`, the speaker tuning's plugins), and the three below |
 | `/usr/share/uwsm/env.d/20-nova-thinkpad-p1-gen4i` | the profile's `uwsm-env`: the compositor pin and the hidden NVIDIA EGL vendor and Vulkan ICD (facts 1-3) |
 | the profile's `hyprland.lua` | VA-API and GLX on the iGPU, direct scanout, the panel at 2x (facts 31, 58) |
-| the profile's `etc/` | copied into `/etc` by `nova-hw-apply` from a pacman hook: `modprobe.d/nova-hw-thinkpad-fan.conf` (fan control), `modprobe.d/nova-hw-nvidia-fbdev.conf` (`nvidia-drm fbdev=0`), `modprobe.d/nova-hw-btusb.conf` (Bluetooth autosuspend off on AC, fact 54), `modprobe.d/nova-hw-xe.conf` (`blacklist xe`, fact 49), `NetworkManager/conf.d/nova-hw-wifi-powersave.conf` (NetworkManager's hands off the Wi-Fi power-save flag), `nova/power.conf.d/50-nova-hw.conf` (a USB-C charger on the battery's policy, fact 59) and `limine-entry-tool.d/80-nova-hw.conf` (`rtc_cmos.use_acpi_alarm=1`); the `modprobe.d` and `limine-entry-tool.d` files take effect at the restart after the update that brings them, as every update of `nova` builds the boot entries again after `nova-hw-apply` |
+| the profile's `etc/` | copied into `/etc` by `nova-hw-apply` from a pacman hook: `modprobe.d/nova-hw-thinkpad-fan.conf` (fan control), `modprobe.d/nova-hw-nvidia-fbdev.conf` (`nvidia-drm fbdev=0`), `modprobe.d/nova-hw-nvidia-sleep.conf` (the card's runtime sleep, fact 61), `modprobe.d/nova-hw-btusb.conf` (Bluetooth autosuspend off on AC, fact 54), `modprobe.d/nova-hw-xe.conf` (`blacklist xe`, fact 49), `NetworkManager/conf.d/nova-hw-wifi-powersave.conf` (NetworkManager's hands off the Wi-Fi power-save flag), `nova/power.conf.d/50-nova-hw.conf` (a USB-C charger on the battery's policy, fact 59) and `limine-entry-tool.d/80-nova-hw.conf` (`rtc_cmos.use_acpi_alarm=1`); the `modprobe.d` and `limine-entry-tool.d` files take effect at the restart after the update that brings them, as every update of `nova` builds the boot entries again after `nova-hw-apply` |
 | `/usr/lib/systemd/{logind,sleep}.conf.d/10-nova.conf` | suspend-then-hibernate on the lid, never hibernating on AC (facts 26, 30, 38), for every Nova machine |
 | `nova-power-profile` | the power mode of each power source (fact 4): every unplug starts in saver, a mode chosen on battery lasts until the next plug-in; plugged in, performance unless another is chosen, which is kept; by the side `/run/nova-power.source` says, so a USB-C charger has the battery's mode (fact 59) |
 | `nova power gpu` | the switch, `status` and `run` |
@@ -1368,6 +1368,32 @@ same session drawn on the NVIDIA card instead (the nested compositors both
 on it, so without the copy to the iGPU a real session would need for the
 panel): 3.0 ms a frame on average, the card at P0, 1207 MHz and about
 12 W while it drew, against 6.2 W idle at P8.
+
+**61. Plugged in, the card never slept: driver 620 leaves its runtime sleep
+off.** On 2026-12-03, on AC since the fresh install of the day before
+(driver 620.73.04, kernel 7.3.6), the card at `0000:01:00.0` read
+`runtime_status` active, with 0 ms suspended against 4.5 h active, while its
+sound function beside it was suspended; nothing held it, and the health check
+put the cost at about 6 W of heat and fan. The driver's own word,
+`/proc/driver/nvidia/gpus/0000:01:00.0/power`, was `Runtime D3 status:
+Disabled by default`, with `NVreg_DynamicPowerManagement` at 3, NVIDIA's
+default. Its README says 3 means fine-grained sleep "for Ampere or later
+notebooks with supported configurations"; this driver does not count the P1
+as one. With an earlier driver the card did sleep (fact 53: 82 min suspended
+against 4.5 active).
+
+Nova's: `NVreg_DynamicPowerManagement=0x02` from the hardware profile
+(`/etc/modprobe.d/nova-hw-nvidia-sleep.conf`), the fine-grained sleep asked
+for rather than left to the driver's judgement. It takes effect at the next
+restart, as the boot entries are built again after `nova-hw-apply`. On battery
+nothing changes: the card is off the bus. `nova doctor` now reads that
+`/proc` file, which does not wake the card, on every laptop with an NVIDIA card
+beside an iGPU, this one included, and warns when the driver has the sleep
+off. Not tried yet: the restart, after which the file should read `Enabled
+(fine-grained)` and `runtime_status` suspended within seconds of the card
+going idle; and whether `nvidia-powerd`, which `gpu_on` starts plugged in and
+which wakes 10-13 times a second, keeps the card awake (stopping it for a
+minute and watching `runtime_status` would tell).
 
 ## Working here
 
