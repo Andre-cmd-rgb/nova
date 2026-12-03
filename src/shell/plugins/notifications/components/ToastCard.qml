@@ -125,7 +125,7 @@ BorderSurface {
     }
   }
 
-  implicitWidth: Style.space(380)
+  implicitWidth: Style.spacing.panelWidth
   implicitHeight: content.implicitHeight + margin * 2 + edge.top + edge.bottom
   radius: Style.cornerRadius
   color: Commons.Color.notifications.background

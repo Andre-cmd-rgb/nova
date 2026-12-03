@@ -282,7 +282,7 @@ Panel {
     widget: button
     host: display
     keys: keys
-    wantWidth: Style.space(380)
+    wantWidth: Style.spacing.panelWidth
     wantHeight: sheet.implicitHeight
     tallest: Style.space(560)
 

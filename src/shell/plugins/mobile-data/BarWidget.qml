@@ -125,7 +125,7 @@ Panel {
     host: mobile
     open: mobile.opened && mobile.shown
     keys: keys
-    wantWidth: Style.space(250)
+    wantWidth: Style.spacing.panelWidth
     wantHeight: column.implicitHeight
 
     PanelKeys {

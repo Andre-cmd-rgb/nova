@@ -157,7 +157,7 @@ Panel {
     widget: button
     host: power
     keys: keys
-    wantWidth: Style.space(380)
+    wantWidth: Style.spacing.panelWidth
     wantHeight: sheet.implicitHeight
 
     PanelKeys {

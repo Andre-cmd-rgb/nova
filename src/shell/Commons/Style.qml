@@ -234,6 +234,10 @@ QtObject {
     readonly property int rowPaddingX: style.spacingToken("row-padding-x", 12)
     readonly property int labelGap: style.spacingToken("label-gap", 4)
     readonly property int panelGap: style.spacingToken("panel-gap", 14)
+    // How wide a bar panel's card is, and a notification: one width for
+    // each, as on a Mac's Control Center. The clock's, the weather's and
+    // the tray's menu hold more, or less, and are their own.
+    readonly property int panelWidth: style.spacingToken("panel-width", 380)
     readonly property int panelPadding: style.spacingToken("panel-padding", 18)
     readonly property int popupPadding: style.spacingToken("popup-padding", 14)
     // The pill a little above the bottom of the screen, one row high, its

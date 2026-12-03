@@ -449,10 +449,9 @@ Panel {
     widget: button
     host: battery
     keys: keys
-    // Wide enough for three named profile buttons in one row. Naming them
-    // beats three bare glyphs someone has to hover to identify, and wrapping
-    // them onto two rows for the sake of a narrower panel is not cleaner.
-    wantWidth: Style.space(320)
+    // A panel's width, room for three named profile buttons in one row.
+    // Naming them beats three bare glyphs someone has to hover to identify.
+    wantWidth: Style.spacing.panelWidth
     wantHeight: column.implicitHeight
 
     PanelKeys {

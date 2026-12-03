@@ -139,7 +139,7 @@ BarWidget {
     widget: widget
     host: widget
     open: widget.cardOpen
-    wantWidth: Style.space(320)
+    wantWidth: Style.spacing.panelWidth
     wantHeight: sheet.implicitHeight
 
     Column {
