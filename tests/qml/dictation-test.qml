@@ -3,8 +3,9 @@ import Quickshell
 import "plugins/dictation/DictationModel.js" as Model
 
 // Dictation's decisions: what SUPER + D going down and coming up does in each
-// phase, nova-dictationd's lines as the pill reads them, the microphone's
-// level and the wave's, and the lines `nova dictation setup --progress`
+// phase, nova-dictationd's lines as the pill reads them, the microphone it
+// names found among PipeWire's nodes, the microphone's level and the
+// wave's, and the lines `nova dictation setup --progress`
 // prints. Making the words ready to paste and settling them while they are
 // said are nova-dictationd's, and tested there (src/dictation).
 ShellRoot {
@@ -29,6 +30,15 @@ ShellRoot {
     check(Model.onRelease("transcribing", false, 1200) === "none" && Model.onRelease("idle", false, 50) === "none", "nor does one with nothing listening")
 
     check(Model.answer('{"type":"listening"}').type === "listening", "nova-dictationd listens")
+    var mic = "alsa_input.pci-0000_00_1f.3-platform-skl_hda_dsp_generic.HiFi__Mic1__source"
+    check(Model.answer('{"type":"listening","microphone":"' + mic + '"}').microphone === mic,
+      "from the microphone it names")
+    check(Model.answer('{"type":"listening"}').microphone === "" && Model.answer('{"type":"listening","microphone":7}').microphone === "",
+      "or the default input, where it names none")
+    var nodes = [null, { name: "bluez_input.00:1B:66:00:00:01" }, { name: mic }]
+    check(Model.nodeNamed(nodes, mic) === nodes[2], "the microphone named is found among PipeWire's nodes, a gone one passed over")
+    check(Model.nodeNamed(nodes, "alsa_input.usb-gone") === null && Model.nodeNamed(nodes, "") === null && Model.nodeNamed(null, mic) === null,
+      "one that is not there is none")
     var words = Model.answer('{"type":"text","text":"Hola, \\"Ana\\". "}')
     check(words.type === "text" && words.text === 'Hola, "Ana". ', "its words, as they are pasted")
     check(Model.answer('{"type":"text","text":""}').text === "", "nothing heard is words too, none")

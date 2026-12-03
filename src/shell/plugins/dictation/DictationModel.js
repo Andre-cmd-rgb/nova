@@ -35,8 +35,9 @@ function onRelease(phase, handsFree, heldMs) {
 }
 
 // A line from nova-dictationd (src/dictation/src/server.rs), as an object:
-// { type: "listening" }, { type: "text", text }, { type: "error", error },
-// and { type: "" } for a line that is none of those.
+// { type: "listening", microphone } (the node it records from, "" when it
+// names none), { type: "text", text }, { type: "error", error }, and
+// { type: "" } for a line that is none of those.
 function answer(line) {
   var value
   try {
@@ -45,10 +46,21 @@ function answer(line) {
     return { type: "" }
   }
   if (!value || typeof value !== "object") return { type: "" }
-  if (value.type === "listening") return { type: "listening" }
+  if (value.type === "listening")
+    return { type: "listening", microphone: typeof value.microphone === "string" ? value.microphone : "" }
   if (value.type === "text" && typeof value.text === "string") return { type: "text", text: value.text }
   if (value.type === "error" && typeof value.error === "string") return { type: "error", error: value.error }
   return { type: "" }
+}
+
+// The node of PipeWire's <nodes> named <name>, or null: the microphone
+// nova-dictationd records from, for the wave.
+function nodeNamed(nodes, name) {
+  if (!name) return null
+  var list = Array.from(nodes || [])
+  for (var i = 0; i < list.length; i++)
+    if (list[i] && String(list[i].name) === name) return list[i]
+  return null
 }
 
 // The wave's height while it listens, 0 to 1: up with the voice at once,

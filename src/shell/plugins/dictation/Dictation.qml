@@ -16,7 +16,9 @@ import "DictationModel.js" as Model
 // `nova dictation insert` (bin/dictation) pastes where the cursor is. The
 // pill at the bottom of the screen is a wave, which rises with the voice
 // while it listens and runs on its own while the last words are worked
-// out, and a check once they are in.
+// out, and a check once they are in. The microphone is the daemon's
+// choice (src/dictation/src/mic.rs: not Bluetooth headphones' while they
+// play music), which it names as it listens: the wave follows that one.
 Item {
   id: root
 
@@ -73,6 +75,13 @@ Item {
   readonly property var pipewireSource: Pipewire.defaultAudioSource
   // Not read-only, for tests/qml/dictation-socket-test.qml (no PipeWire).
   property var source: pipewireSource
+  // The microphone nova-dictationd records from, as its listening answer
+  // names it: a node's name, or "" for the default input (where it could
+  // not ask PipeWire); null until it has answered.
+  property var microphone: null
+  readonly property var pipewireNodes: Pipewire.nodes ? Pipewire.nodes.values : []
+  readonly property var recording: microphone === null ? null
+    : microphone === "" ? pipewireSource : Model.nodeNamed(pipewireNodes, microphone)
   readonly property var lockService: shell ? shell.serviceFor("nova.lock") : null
 
   onPhaseChanged: if (phase !== "idle") look = phase
@@ -130,6 +139,7 @@ Item {
     queued = ["start"]
     reached = false
     answered = false
+    microphone = null
     handsFree = hands
     pressedAt = Date.now()
     elapsed = 0
@@ -175,6 +185,7 @@ Item {
 
   function heard(line) {
     var answer = Model.answer(line)
+    if (answer.type === "listening") microphone = answer.microphone
     if (answer.type === "text") {
       answered = true
       if (phase === "listening" || phase === "transcribing") deliver(answer.text)
@@ -194,6 +205,8 @@ Item {
       say("󰀦", "Dictation is not available on this computer yet", "")
     } else if (error === "microphone") {
       say("󰍭", "The microphone stopped", "")
+    } else if (error === "muted") {
+      say("󰍭", "The microphone is muted", "")
     } else if (error === "busy") {
       say("󰀦", "Dictation is busy", "")
     } else {
@@ -324,12 +337,12 @@ Item {
     onError: if (!connected) root.closed()
   }
 
-  PwObjectTracker { objects: root.pipewireSource ? [root.pipewireSource] : [] }
+  PwObjectTracker { objects: [root.pipewireSource, root.recording].filter(node => !!node) }
 
   PwNodePeakMonitor {
     id: peakMonitor
-    node: root.pipewireSource
-    enabled: root.phase === "listening"
+    node: root.recording
+    enabled: root.phase === "listening" && !!root.recording
   }
 
   Process {
