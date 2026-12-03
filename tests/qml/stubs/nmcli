@@ -20,10 +20,12 @@
 # -e no; at one unknown it stops, and ends in 10, as nmcli does.
 # connection.timestamp is 0 unless the profile's other settings give it.
 # <NL> in a profile's text is a line break, which nmcli writes as it is, -e
-# no or not. $HOME/nmcli-show-extra, where there is one, is added to a
-# profile's fields (-f), as lines that are no field. `add` and `modify` end with the code in
-# $HOME/nmcli-add-exit and $HOME/nmcli-modify-exit (modify waits
-# $HOME/nmcli-modify-sleep seconds first), changing nothing unless it is 0.
+# no or not; <SEMI> in its other settings is a ";", which splits them
+# there. $HOME/nmcli-show-extra, where there is one, is added to a
+# profile's fields (-f), as lines that are no field. `add` and `modify` end
+# with the code in $HOME/nmcli-add-exit and $HOME/nmcli-modify-exit
+# (modify waits $HOME/nmcli-modify-sleep seconds first), changing nothing
+# unless it is 0.
 # `connection up` notes its open files (their numbers) in
 # $HOME/nmcli-up-fds, its process in $HOME/nmcli-up-pid, waits
 # $HOME/nmcli-up-sleep seconds, then ends with the code in
@@ -103,7 +105,11 @@ lookup() {
     p[connection.uuid]=${p[uuid]} p[connection.type]=${p[type]} p[connection.timestamp]=0
     p[_others]=${cell[others]:-}
     IFS=';' read -r -a pairs <<<"${p[_others]}"
-    for pair in "${pairs[@]}"; do [[ $pair != *=* ]] || p[${pair%%=*}]=${pair#*=}; done
+    for pair in "${pairs[@]}"; do
+      [[ $pair == *=* ]] || continue
+      value=${pair#*=}
+      p[${pair%%=*}]=${value//<SEMI>/;}
+    done
     return 0
   done <"$profiles"
   return 1
@@ -123,7 +129,7 @@ put() {
         _others | connection.uuid | connection.type | "${columns[0]}" | "${columns[1]}") continue ;;
         connection.timestamp) [[ ${p[$key]} != 0 ]] || continue ;;
       esac
-      [[ " ${columns[*]} " == *" $key "* ]] || settings+=("$key=${p[$key]}")
+      [[ " ${columns[*]} " == *" $key "* ]] || settings+=("$key=${p[$key]//;/<SEMI>}")
     done < <(printf '%s\n' "${!p[@]}" | LC_ALL=C sort)
     ((${#settings[@]} == 0)) || cell+=("$(IFS=';'; printf '%s' "${settings[*]}")")
     out+=$(IFS=$'\t'; printf '%s' "${cell[*]}")$'\n'

@@ -34,8 +34,10 @@
 # domain does: its school's own certificate, the server's exact name. Its
 # checks count when they hold the server to its name: a certificate
 # authority (one of its own, a folder of them, or the system's) and a match
-# that a certificate for another name fails, domain-match,
-# altsubject-matches, or a domain-suffix-match that is no public suffix. An
+# that a certificate for another name fails: domain-match, the DNS names of
+# altsubject-matches, or domain-suffix-match, every name in it a domain
+# name and no public suffix (an email address or a URI there names no
+# server, and anyone can have a domain under "co.uk", and its name). An
 # authority alone (the system's bundle given as a file, as many guides
 # have it, or a school's own, beside the system's), or a subject-match (a
 # part of the name, anywhere in it), passes a certificate that others can
@@ -365,21 +367,38 @@ authority() {
   [[ -n ${field[802-1x.ca-cert]-}${field[802-1x.ca-path]-} || ${field[802-1x.system-ca-certs]-} == yes ]]
 }
 
-# Whether the profile read holds the server to its name: a match of all of
-# it (domain-match, altsubject-matches), or a domain-suffix-match whose
-# every domain (split by ";") is a domain name and no public suffix. A
-# subject-match, a part of the name anywhere in it, is none.
-names_server() {
-  local name rest=${field[802-1x.domain-suffix-match]-}
-  [[ -z ${field[802-1x.domain-match]-}${field[802-1x.altsubject-matches]-} ]] || return 0
+# Whether every name in <list>, split by <separator>, is a domain name and
+# no public suffix; with <kind>, each one written so ("DNS:radius.uni.it",
+# spaces at either end apart), where any other ("EMAIL:", "URI:") names no
+# server. "" is none.
+own_names() { # list separator [kind]
+  local name rest=$1
   [[ -n $rest ]] || return 1
-  rest+=';'
+  rest+=$2
   while [[ -n $rest ]]; do
-    name=$(domain_name "${rest%%;*}") rest=${rest#*;}
+    name=${rest%%"$2"*} rest=${rest#*"$2"}
+    if [[ -n ${3-} ]]; then
+      name=${name#"${name%%[! ]*}"} name=${name%"${name##*[! ]}"}
+      [[ $name == "$3"* ]] || return 1
+      name=${name#"$3"}
+    fi
+    name=$(domain_name "$name")
     [[ -n $name ]] || return 1
     public_suffix "$name"
     (($? == 1)) || return 1
   done
+}
+
+# Whether the profile read holds the server to its name: a match of all of
+# it, domain-match (split by ";", as wpa_supplicant does) or the DNS names
+# of altsubject-matches (split by ",", as nmcli writes a list), or a
+# domain-suffix-match, each name in it its own (own_names). wpa_supplicant
+# asks a certificate to pass every match a profile has, so one such is
+# enough. A subject-match, a part of the name anywhere in it, is none.
+names_server() {
+  own_names "${field[802-1x.domain-match]-}" ';' ||
+    own_names "${field[802-1x.altsubject-matches]-}" , DNS: ||
+    own_names "${field[802-1x.domain-suffix-match]-}" ';'
 }
 
 # Whether the profile read's certificate can be taken by its path: none,

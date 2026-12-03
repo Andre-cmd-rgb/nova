@@ -469,7 +469,7 @@ save" ]
   [ "$(calls | grep 'connection add')" = "nmcli connection add type wifi con-name eduroam (joining) ssid eduroam connection.uuid U connection.autoconnect no wifi-sec.key-mgmt wpa-eap 802-1x.eap peap 802-1x.phase2-auth mschapv2 802-1x.identity ana@uni.it 802-1x.auth-timeout 8 802-1x.system-ca-certs yes 802-1x.domain-suffix-match uni.it" ]
 }
 
-@test "a profile of anything else's that checks too little counts for nothing, and the look says so: an authority alone (the system's bundle as a file, a folder, a school's own, beside the system's or not), a subject-match, a public suffix, a list with one, a name without an authority" {
+@test "a profile of anything else's that checks too little counts for nothing, and the look says so: an authority alone (the system's bundle as a file, a folder, a school's own, beside the system's or not), a subject-match, a server named by an email address or a URI, a public suffix, a list with one, a name without an authority" {
   printf 'a certificate\n' >"$HOME/ca.pem"
   # Its certificate, system CAs, domain-suffix-match and other settings.
   cases=(
@@ -481,6 +481,14 @@ save" ]
     "$HOME/ca.pem|no||802-1x.subject-match=/CN=radius.uni.it"
     "|yes|ac.uk|"
     "|yes|uni.it;co.uk|"
+    "|yes||802-1x.altsubject-matches=EMAIL:radius@uni.it"
+    "|yes||802-1x.altsubject-matches=URI:https://radius.uni.it"
+    "|yes||802-1x.altsubject-matches=DNS:radius.uni.it,EMAIL:x@gmail.com"
+    "|yes||802-1x.altsubject-matches=DNS:co.uk"
+    "|yes||802-1x.altsubject-matches=dns:radius.uni.it"
+    "|yes||802-1x.domain-match=co.uk"
+    "|yes||802-1x.domain-match=radius.uni.it<SEMI>github.io"
+    "|yes||802-1x.domain-match=10.0.0.1"
     "|no|uni.it|"
     "|no||802-1x.domain-match=radius.uni.it"
   )
@@ -497,6 +505,19 @@ save" ]
     run joining secret eduroam ana@uni.it wlp9s0 check ''
     [ "$status" -eq 15 ]
     [ "$(left | cut -f1 | LC_ALL=C sort | tr '\n' ' ')" = "7777aaaa-0000-4000-8000-000000000007 U " ]
+  done
+}
+
+@test "a server is held to its name by domain-match or by the DNS names of altsubject-matches, every one its own (no public suffix), or by a domain-suffix-match so; a weak match beside one takes nothing away" {
+  for others in 802-1x.domain-match=radius.uni.it '802-1x.domain-match=radius.uni.it<SEMI>radius2.uni.it' \
+    802-1x.altsubject-matches=DNS:radius.uni.it,DNS:radius2.uni.it '802-1x.altsubject-matches=DNS:radius.uni.it, DNS:radius2.uni.it' \
+    '802-1x.altsubject-matches=EMAIL:x@gmail.com;802-1x.domain-match=radius.uni.it' \
+    '802-1x.domain-match=co.uk;802-1x.domain-suffix-match=uni.it'; do
+    rm -f "$HOME/nmcli-profiles"
+    profile 7777aaaa-0000-4000-8000-000000000007 802-11-wireless 'eduroam (guide)' eduroam wpa-eap peap mschapv2 0 '' yes '' yes "802-1x.identity=old@uni.it;$others"
+    run "$join" look eduroam </dev/null
+    [ "$status" -eq 0 ]
+    [ "$output" = saved:uni.it ]
   done
 }
 
