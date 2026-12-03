@@ -37,3 +37,14 @@ menu_json() {
     | .[]')
   [ -z "$taken" ]
 }
+
+# A menu size with no value after it is words nova-menu-select does not
+# take: a usage error, 2, before any menu opens.
+@test "nova-menu-select: a size with no value is a usage error" {
+  local option
+  for option in --width --height --maxheight; do
+    run "$REPO_ROOT/src/cli/bin/nova-menu-select" Pick one two -- "$option"
+    [ "$status" -eq 2 ]
+    [ "$output" = "nova-menu-select: $option needs a value" ]
+  done
+}

@@ -34,8 +34,8 @@ if (($#)); then
     case $1 in
       --width | --height | --maxheight)
         if (($# < 2)); then
-          echo "nova-menu-select: $1 requires a value" >&2
-          exit 1
+          echo "nova-menu-select: $1 needs a value" >&2
+          exit 2
         fi
         if [[ $1 == --width ]]; then width=$2; else height=$2; fi
         shift
