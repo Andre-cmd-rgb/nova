@@ -234,3 +234,23 @@ plugins/a/List.js" ]
   run code_holders 'bluez_' Commons/AudioNodes.js
   [ "$output" = "" ]
 }
+
+@test "a time of day takes its hours from the bar clock's format, through Commons/ClockFormat.js alone" {
+  # The calendar showed 10:40 PM under en_US while the bar showed 22:40:
+  # each picked its hours its own way. A format with hours of its own, or the
+  # locale's time format, is such a place. Listed: the clock's own formats
+  # (its presets, the walk's last resort) and Nova's default shell.json in
+  # the shell.
+  run bash -c "cd '$shell' && grep -rnE --include='*.qml' --include='*.js' -e '(HH|hh|\\bh):mm|toLocaleTimeString|timeFormat\\(' . |
+    grep -vE '^[^:]+:[0-9]+:[[:space:]]*//' | cut -d: -f1 | sed 's#^\\./##' | grep -vxF Commons/ClockFormat.js | LC_ALL=C sort -u"
+  [ "$status" -eq 0 ]
+  [ "$output" = "plugins/panels/clock/Model.js
+services/ShellJson.qml" ]
+}
+
+@test "Nova's clock format is the same in ClockFormat.js, the shell's default and data/defaults" {
+  run sed -n -E 's/^var DEFAULT = "(.*)"$/\1/p' "$shell/Commons/ClockFormat.js"
+  [ -n "$output" ]
+  [ "$output" = "$(jq -r '[.bar.layout[][] | objects | select(.id == "nova.clock")][0].format' "$REPO_ROOT/data/defaults/shell.json")" ]
+  grep -qF "{ id: \"nova.clock\", format: \"$output\" }" "$shell/services/ShellJson.qml"
+}

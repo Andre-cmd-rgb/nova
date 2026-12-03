@@ -4,6 +4,7 @@ import Quickshell.Io
 import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
+import "../../Commons/ClockFormat.js" as ClockFormat
 
 // Battery Life's place in Settings' Battery page: how long a charge lasts, an
 // hour-by-hour or day-by-day chart of the draw, and the last runs on battery.
@@ -109,14 +110,16 @@ Item {
     return (w >= 10 ? w.toFixed(0) : w.toFixed(1)) + " W"
   }
 
-  // "14:03" for a run that started today, "Mon 20:16" for one that did not.
+  // "14:03" for a run that started today, "Mon 20:16" for one that did not,
+  // on the bar clock's hours.
   function startedAt(epoch) {
     var d = new Date(Number(epoch || 0) * 1000)
     var today = new Date()
     var sameDay = d.getFullYear() === today.getFullYear()
       && d.getMonth() === today.getMonth()
       && d.getDate() === today.getDate()
-    return Qt.formatDateTime(d, sameDay ? "HH:mm" : "ddd HH:mm")
+    var time = ClockFormat.timePattern(ClockFormat.twentyFourHour(ClockFormat.formatIn(shell ? shell.shellConfig : null)))
+    return Qt.formatDateTime(d, sameDay ? time : "ddd " + time)
   }
 
   // What a full charge gives at the rate in force right now. It moves with

@@ -51,6 +51,11 @@ function withWeek(format, year, month, day) {
   return format.replace(/ww/g, twoDigits(isoWeek(year, month, day)))
 }
 
+// The label for <stamp> in <format>: the bar shows this.
+function label(format, stamp) {
+  return Qt.formatDateTime(stamp, withWeek(text(format), stamp.getFullYear(), stamp.getMonth(), stamp.getDate()))
+}
+
 // ------------------------------------------------------------------ dates
 
 function twoDigits(value) {

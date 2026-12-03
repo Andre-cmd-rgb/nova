@@ -3,6 +3,7 @@ import Quickshell
 import Quickshell.Io
 import qs.Commons as Commons
 import "Model.js" as Model
+import "../../Commons/ClockFormat.js" as ClockFormat
 
 // The calendar behind its window and the bar's clock: its calendars
 // (Calendars.qml), and the reminders, said as notifications whether the window
@@ -133,7 +134,9 @@ Item {
   }
 
   function clock(time) {
-    return Qt.formatTime(new Date(time), /a/i.test(Qt.locale().timeFormat(Locale.ShortFormat)) ? "h:mm AP" : "HH:mm")
+    // On the bar clock's hours, 24 or 12.
+    var format = ClockFormat.formatIn(shell ? shell.shellConfig : null)
+    return Qt.formatTime(new Date(time), ClockFormat.timePattern(ClockFormat.twentyFourHour(format)))
   }
 
   function notify(alarm, now) {

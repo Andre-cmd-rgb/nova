@@ -4,6 +4,7 @@ import qs.Commons
 import qs.Ui
 import qs.Ui as Ui
 import "Model.js" as Model
+import "../../../Commons/ClockFormat.js" as ClockFormat
 
 // The clock in the bar: the date and time in the format kept in shell.json,
 // and under it a panel with the month (Panel.qml). A click opens the panel,
@@ -28,10 +29,10 @@ Ui.Panel {
   }
 
   // The settings holding the format and its alternate.
-  readonly property string pattern: setting("format", "dddd HH:mm")
+  readonly property string pattern: setting("format", ClockFormat.DEFAULT)
   readonly property string alternate: setting("formatAlt", "d MMMM 'W'ww yyyy")
   readonly property var ring: Model.formatRing(pattern, alternate, Model.FORMATS)
-  readonly property string label: Qt.formatDateTime(stamp, Model.withWeek(pattern, stamp.getFullYear(), stamp.getMonth(), stamp.getDate()))
+  readonly property string label: Model.label(pattern, stamp)
 
   // The day weeks start on: the setting's, else the locale's.
   readonly property int weekStart: Model.weekStart(setting("weekStartDay", null), Qt.locale().firstDayOfWeek)

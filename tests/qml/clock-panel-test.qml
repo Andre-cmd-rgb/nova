@@ -91,6 +91,15 @@ ShellRoot {
   function run() {
     clock = made.createObject(stage)
     check("the bar shows a label", clock.label.length > 0, true)
+    // The 24-hour switch of Settings → Date & Time writes the format; the
+    // label follows it at once.
+    clock.moveTo(new Date(2026, 11, 3, 22, 40))
+    clock.settings = { id: "nova.clock", format: "dddd HH:mm" }
+    check("on 24 hours", clock.label, "Thursday 22:40")
+    clock.settings = { id: "nova.clock", format: "dddd h:mm AP" }
+    check("on 12 hours, as the switch off writes it", clock.label, "Thursday 10:40 PM")
+    clock.settings = {}
+    clock.moveTo(new Date())
     check("closed at first", clock.opened, false)
     clock.open()
     check("opened: the surface is up", surfaceOf(clock).open, true)

@@ -5,6 +5,7 @@ import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
 import "Model.js" as Model
+import "../../Commons/ClockFormat.js" as ClockFormat
 
 // Calendar: a day, a week or a month of the events and tasks of Nova's
 // calendars (Service.qml, Calendars.qml), the calendars on the left, shown or
@@ -47,7 +48,8 @@ Item {
   readonly property var store: service ? service.store : (ownStore.item || null)
 
   readonly property var labelLocale: Qt.locale("en_US")
-  readonly property bool twelveHour: /a/i.test(Qt.locale().timeFormat(Locale.ShortFormat))
+  // The bar clock's hours, 24 or 12, which every time of day follows.
+  readonly property bool twelveHour: !ClockFormat.twentyFourHour(ClockFormat.formatIn(shell ? shell.shellConfig : null))
   // Where the bar's clock starts its weeks, or else where the locale does.
   readonly property int weekStart: Model.weekStartFrom(clockSetting("weekStartDay"), Qt.locale().firstDayOfWeek)
 
@@ -192,7 +194,7 @@ Item {
   }
 
   function clock(time) {
-    return Qt.formatTime(new Date(time), twelveHour ? "h:mm AP" : "HH:mm")
+    return Qt.formatTime(new Date(time), ClockFormat.timePattern(!twelveHour))
   }
 
   function hourLabel(hour) {

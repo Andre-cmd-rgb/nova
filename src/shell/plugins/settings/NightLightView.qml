@@ -2,6 +2,7 @@ import QtQuick
 import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
+import "../../Commons/ClockFormat.js" as ClockFormat
 
 // The night light's part of the Displays page: its switch, the schedule
 // that switches it by itself, and how warm it makes the screen. The
@@ -30,7 +31,8 @@ Section {
   readonly property var sun: place ? service.sun(Date.now()) : null
 
   function clock(time) {
-    return Qt.formatTime(new Date(time), "HH:mm")
+    var format = ClockFormat.formatIn(shell ? shell.shellConfig : null)
+    return Qt.formatTime(new Date(time), ClockFormat.timePattern(ClockFormat.twentyFourHour(format)))
   }
 
   title: "NIGHT LIGHT"
