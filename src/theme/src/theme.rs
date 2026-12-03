@@ -273,7 +273,7 @@ fn adaptive_colors(paths: &Paths, image: &Path, mode: Option<Mode>) -> Result<St
 /// background chosen for it. The wordmark is not one: it is drawn in the
 /// theme's own colors.
 fn photo_for(paths: &Paths, name: &str) -> Option<PathBuf> {
-    let image = background::chosen(paths, name)?;
+    let image = background::for_theme(paths, name)?;
     let rendered = fs::canonicalize(paths.rendered()).ok();
     let inside = image.starts_with(paths.theme())
         || fs::canonicalize(&image)
@@ -396,7 +396,7 @@ pub fn set(paths: &Paths, requested: &str) -> Result<()> {
 
     // Paths go through current/theme, so they survive the next render.
     let background =
-        background::chosen(paths, &name).unwrap_or_else(|| link.join("backgrounds/nova.svg"));
+        background::for_theme(paths, &name).unwrap_or_else(|| link.join("backgrounds/nova.svg"));
     replace_symlink(&background, &paths.background())?;
 
     let colors = base64(&fs::read(link.join("colors.toml")).context("colors.toml")?);
@@ -484,14 +484,19 @@ fn files_under(dir: &Path, out: &mut Vec<PathBuf>) {
 /// The theme in use, rendered and applied again when what it is made from
 /// has changed since: Nova's templates or the theme after an update of Nova,
 /// or the user's own. Run as the session starts (data/hypr/autostart.lua), so
-/// that a new template reaches a theme set before it. With no theme set, a
-/// theme no longer installed, or a render up to date, nothing is done.
+/// that a new template reaches a theme set before it. So is a theme whose
+/// background is gone (a picture deleted from ~/Pictures/Wallpapers): set
+/// again, it takes the one it would have without that pick, rather than
+/// leaving the desktop empty. With no theme set, a theme no longer
+/// installed, or a render up to date, nothing is done.
 pub fn refresh(paths: &Paths) -> Result<()> {
     let Some(name) = current(paths) else {
         return Ok(());
     };
+    let background = paths.background();
+    let gone = fs::symlink_metadata(&background).is_ok() && fs::metadata(&background).is_err();
     let kept = fs::read_to_string(paths.theme().join(MADE_FROM)).unwrap_or_default();
-    if sources(paths, &name).is_empty() || kept == made_from(paths, &name) {
+    if sources(paths, &name).is_empty() || (!gone && kept == made_from(paths, &name)) {
         // The render is as it should be; the lock's backdrop is made if it
         // is missing or of another picture (one set by a Nova from before
         // backdrops, or by hand), a moment's work once, and the greeter's

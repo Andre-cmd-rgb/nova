@@ -663,3 +663,338 @@ fn the_lock_backdrop_follows_the_background() {
     s.ok(&["bg", "set", broken.to_str().unwrap()]);
     assert!(!backdrop.exists());
 }
+
+/// Nova's wallpapers, as the package installs them, for white and nord.
+fn nova_wallpapers(s: &Sandbox) -> (PathBuf, PathBuf) {
+    let dir = s.root.join("share/wallpapers");
+    fs::create_dir_all(&dir).unwrap();
+    let (white, nord) = (dir.join("white.jpg"), dir.join("nord.jpg"));
+    fs::write(&white, ppm(PAPER, PAPER)).unwrap();
+    fs::write(&nord, ppm(DEEP_BLUE, DEEP_BLUE)).unwrap();
+    (white, nord)
+}
+
+#[test]
+fn each_theme_shows_novas_wallpaper_drawn_for_it_until_a_picture_is_picked() {
+    let s = Sandbox::new();
+    let (white, nord) = nova_wallpapers(&s);
+    s.ok(&["set", "white"]);
+    assert_eq!(s.background(), white);
+    s.ok(&["set", "nord"]);
+    assert_eq!(s.background(), nord);
+    // A theme Nova drew none for keeps its wordmark.
+    s.ok(&["set", "gruvbox"]);
+    assert_eq!(
+        s.background(),
+        s.state().join("current/theme/backgrounds/nova.svg")
+    );
+
+    // A photo is every theme's that has no pick of its own...
+    let photo = s.photo("mountain.jpg");
+    s.ok(&["bg", "set", photo.to_str().unwrap()]);
+    s.ok(&["set", "white"]);
+    assert_eq!(s.background(), photo);
+    // ...and Nova's wallpaper of another theme is a pick for this one alone.
+    s.ok(&["bg", "set", nord.to_str().unwrap()]);
+    assert_eq!(s.background(), nord);
+    s.ok(&["set", "nord"]);
+    assert_eq!(s.background(), photo);
+    // Picking the one drawn for the theme in use lets go of the photo:
+    // every theme without a pick shows its own again, and those with one
+    // keep it.
+    s.ok(&["bg", "set", nord.to_str().unwrap()]);
+    s.ok(&["set", "catppuccin"]);
+    assert_eq!(
+        s.background(),
+        s.state().join("current/theme/backgrounds/nova.svg")
+    );
+    s.ok(&["set", "white"]);
+    assert_eq!(s.background(), nord);
+    s.ok(&["set", "gruvbox"]);
+    assert_eq!(s.background(), photo);
+}
+
+#[test]
+fn lists_novas_wallpapers_first_and_the_users_after() {
+    let s = Sandbox::new();
+    let (white, nord) = nova_wallpapers(&s);
+    let mine = s.root.join("home/Pictures/Wallpapers");
+    fs::create_dir_all(&mine).unwrap();
+    fs::write(mine.join("sea.png"), b"a picture").unwrap();
+    let old = s.photo("mountain.jpg");
+    s.ok(&["set", "nord"]);
+    let wordmark = s.state().join("current/theme/backgrounds/nova.svg");
+    assert_eq!(
+        s.ok(&["bg", "list"]),
+        format!(
+            "{}\n{}\n{}\n{}\n{}\n",
+            nord.display(),
+            wordmark.display(),
+            white.display(),
+            old.display(),
+            mine.join("sea.png").display()
+        )
+    );
+    let rows = s.ok(&["bg", "list", "--thumbnails"]);
+    let origins: Vec<&str> = rows
+        .lines()
+        .map(|row| row.split('\t').nth(2).unwrap())
+        .collect();
+    assert_eq!(origins, ["nova", "nova", "nova", "user", "user"]);
+    assert!(rows.lines().all(|row| row.split('\t').count() == 4));
+}
+
+/// <words> after a JPEG's first bytes: a file that begins as a picture does.
+fn jpeg(words: &str) -> Vec<u8> {
+    let mut bytes = b"\xff\xd8\xff\xe0\0\x10JFIF\0".to_vec();
+    bytes.extend(words.as_bytes());
+    bytes
+}
+
+#[test]
+fn adding_copies_pictures_into_the_wallpapers_folder_and_overwrites_nothing() {
+    let s = Sandbox::new();
+    s.ok(&["set", "white"]);
+    let downloads = s.root.join("home/Downloads");
+    fs::create_dir_all(&downloads).unwrap();
+    let sea = downloads.join("sea.jpg");
+    fs::write(&sea, jpeg("the sea")).unwrap();
+    let folder = s.root.join("home/Pictures/Wallpapers");
+
+    assert_eq!(
+        s.ok(&["bg", "add", "--set", sea.to_str().unwrap()]),
+        format!("{}\n", folder.join("sea.jpg").display())
+    );
+    assert_eq!(fs::read(folder.join("sea.jpg")).unwrap(), jpeg("the sea"));
+    assert_eq!(s.background(), folder.join("sea.jpg"));
+    // The same picture again is the same file.
+    s.ok(&["bg", "add", sea.to_str().unwrap()]);
+    assert_eq!(fs::read_dir(&folder).unwrap().count(), 1);
+    // Another of the same name is put beside it.
+    fs::write(&sea, jpeg("another sea")).unwrap();
+    assert_eq!(
+        s.ok(&["bg", "add", sea.to_str().unwrap()]),
+        format!("{}\n", folder.join("sea (2).jpg").display())
+    );
+    assert_eq!(fs::read(folder.join("sea.jpg")).unwrap(), jpeg("the sea"));
+    // One in the folder already stays where it is.
+    let there = folder.join("sea (2).jpg");
+    assert_eq!(
+        s.ok(&["bg", "add", there.to_str().unwrap()]),
+        format!("{}\n", there.display())
+    );
+    // A name that begins as an option, after --.
+    let dashed = downloads.join("--dawn.jpg");
+    fs::write(&dashed, jpeg("dawn")).unwrap();
+    s.ok(&["bg", "add", "--", dashed.to_str().unwrap()]);
+    assert!(folder.join("--dawn.jpg").is_file());
+    // Nothing is copied unless every one is a picture.
+    let notes = downloads.join("notes.txt");
+    fs::write(&notes, b"text").unwrap();
+    let cave = downloads.join("cave.jpg");
+    fs::write(&cave, jpeg("a cave")).unwrap();
+    let out = s.run(&["bg", "add", cave.to_str().unwrap(), notes.to_str().unwrap()]);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(!folder.join("cave.jpg").exists());
+    assert_eq!(s.run(&["bg", "add"]).status.code(), Some(2));
+    assert_eq!(s.run(&["bg", "add", "--pick"]).status.code(), Some(2));
+    // No hidden copy is left behind by any of it.
+    let hidden = fs::read_dir(&folder)
+        .unwrap()
+        .filter(|e| {
+            e.as_ref()
+                .unwrap()
+                .file_name()
+                .to_string_lossy()
+                .starts_with('.')
+        })
+        .count();
+    assert_eq!(hidden, 0);
+}
+
+#[test]
+fn adding_copies_only_a_picture_and_an_apps_only_through_no_link() {
+    let s = Sandbox::new();
+    s.ok(&["set", "white"]);
+    let folder = s.root.join("home/Pictures/Wallpapers");
+    let refused = |args: &[&str], why: &str| {
+        let out = s.run(args);
+        assert_eq!(out.status.code(), Some(1), "{args:?}");
+        let said = String::from_utf8_lossy(&out.stderr);
+        assert!(said.contains(why), "{args:?}: {said}");
+        assert!(!folder.exists() || fs::read_dir(&folder).unwrap().count() == 0);
+    };
+
+    // A key, or text, named as a picture is no picture.
+    let ssh = s.root.join("home/.ssh");
+    fs::create_dir_all(&ssh).unwrap();
+    let key = ssh.join("id_ed25519");
+    fs::write(
+        &key,
+        b"-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXktdjEA\n",
+    )
+    .unwrap();
+    let app = s.root.join("home/.var/app/org.example.Photos");
+    fs::create_dir_all(&app).unwrap();
+    let text = app.join("notes.png");
+    fs::write(&text, b"a cave, in words").unwrap();
+    refused(&["bg", "add", text.to_str().unwrap()], "not a picture");
+
+    // An app's link to the key is refused as a link, through the portal...
+    let x = app.join("x.jpg");
+    std::os::unix::fs::symlink(&key, &x).unwrap();
+    refused(
+        &["bg", "add", "--set", "--no-symlinks", x.to_str().unwrap()],
+        "a link",
+    );
+    // ...and, followed, is no picture.
+    refused(&["bg", "add", x.to_str().unwrap()], "not a picture");
+    // A link anywhere in the path is refused as well, to a picture too.
+    let photo = s.root.join("home/Downloads/sea.jpg");
+    fs::create_dir_all(photo.parent().unwrap()).unwrap();
+    fs::write(&photo, jpeg("the sea")).unwrap();
+    let through = app.join("downloads");
+    std::os::unix::fs::symlink(photo.parent().unwrap(), &through).unwrap();
+    let linked = through.join("sea.jpg");
+    refused(
+        &["bg", "add", "--no-symlinks", linked.to_str().unwrap()],
+        "a link",
+    );
+    // The user's own may come through one.
+    s.ok(&["bg", "add", linked.to_str().unwrap()]);
+    assert_eq!(fs::read(folder.join("sea.jpg")).unwrap(), jpeg("the sea"));
+    fs::remove_file(folder.join("sea.jpg")).unwrap();
+
+    // No pipe (which would hold the copy up), no device.
+    let pipe = app.join("pipe.jpg");
+    assert!(Command::new("mkfifo")
+        .arg(&pipe)
+        .status()
+        .unwrap()
+        .success());
+    refused(&["bg", "add", pipe.to_str().unwrap()], "not a file");
+    std::os::unix::fs::symlink("/dev/zero", app.join("zero.jpg")).unwrap();
+    refused(
+        &["bg", "add", app.join("zero.jpg").to_str().unwrap()],
+        "not a file",
+    );
+    // Nothing larger than 256 MB (a sparse file, which takes no room).
+    let huge = app.join("huge.jpg");
+    let file = fs::File::create(&huge).unwrap();
+    std::io::Write::write_all(&mut &file, &jpeg("")).unwrap();
+    file.set_len((256 << 20) + 1).unwrap();
+    refused(&["bg", "add", huge.to_str().unwrap()], "larger than 256 MB");
+
+    // A link of the same name in the folder is never followed to compare:
+    // the copy goes beside it, and the file it points at is left as it was.
+    fs::create_dir_all(&folder).unwrap();
+    std::os::unix::fs::symlink(&key, folder.join("sea.jpg")).unwrap();
+    assert_eq!(
+        s.ok(&["bg", "add", photo.to_str().unwrap()]),
+        format!("{}\n", folder.join("sea (2).jpg").display())
+    );
+    assert!(fs::read(&key).unwrap().starts_with(b"-----BEGIN"));
+}
+
+#[test]
+fn an_apps_picture_goes_into_no_linked_folder_and_its_name_holds_no_control_character() {
+    let s = Sandbox::new();
+    s.ok(&["set", "white"]);
+    let pictures = s.root.join("home/Pictures");
+    let folder = pictures.join("Wallpapers");
+    let downloads = s.root.join("home/Downloads");
+    fs::create_dir_all(&downloads).unwrap();
+    let photo = downloads.join("sea.jpg");
+    fs::write(&photo, jpeg("the sea")).unwrap();
+
+    // A Wallpapers folder that is a link (an app that may write to Pictures
+    // made it one, to ~/.config/autostart) takes no app's picture...
+    let autostart = s.root.join("home/.config/autostart");
+    fs::create_dir_all(&autostart).unwrap();
+    fs::create_dir_all(&pictures).unwrap();
+    std::os::unix::fs::symlink(&autostart, &folder).unwrap();
+    let out = s.run(&[
+        "bg",
+        "add",
+        "--set",
+        "--no-symlinks",
+        "--",
+        photo.to_str().unwrap(),
+    ]);
+    assert_eq!(out.status.code(), Some(1));
+    let said = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        said.contains("Wallpapers: a link, which is not followed here"),
+        "{said}"
+    );
+    assert_eq!(fs::read_dir(&autostart).unwrap().count(), 0);
+    // ...and the user's own folder may be one.
+    s.ok(&["bg", "add", photo.to_str().unwrap()]);
+    assert!(autostart.join("sea.jpg").is_file());
+    fs::remove_file(&folder).unwrap();
+    fs::create_dir_all(&folder).unwrap();
+
+    // The hidden copy a killed nova-theme left is removed by the next; one
+    // a nova-theme still running writes is left to it.
+    let stale = folder.join(".nova-theme-999999999.part");
+    fs::write(&stale, b"half a picture").unwrap();
+    let running = folder.join(format!(".nova-theme-{}.part", std::process::id()));
+    fs::write(&running, b"being written").unwrap();
+    s.ok(&["bg", "add", photo.to_str().unwrap()]);
+    assert!(!stale.exists());
+    assert!(running.exists());
+    fs::remove_file(&running).unwrap();
+
+    // A terminal's escape in a name is taken out of the copy's...
+    let escape = downloads.join("\u{1b}]0;pwned\u{7}.jpg");
+    fs::write(&escape, jpeg("an escape")).unwrap();
+    assert_eq!(
+        s.ok(&["bg", "add", escape.to_str().unwrap()]),
+        format!("{}\n", folder.join("]0;pwned.jpg").display())
+    );
+    // ...and a picture put there with one is left out of the listing.
+    fs::write(folder.join("bell\u{7}.jpg"), jpeg("a bell")).unwrap();
+    let listed = s.ok(&["bg", "list"]);
+    assert!(listed.contains("]0;pwned.jpg"), "{listed}");
+    assert!(
+        !listed.chars().any(|c| c.is_control() && c != '\n'),
+        "{listed:?}"
+    );
+}
+
+// What nova-theme prints of a file's name, a listing or an error, holds no
+// control character: a line break or a terminal's escape in a name.
+#[test]
+fn names_are_printed_without_control_characters() {
+    let s = Sandbox::new();
+    s.ok(&["set", "white"]);
+    let odd = s.photo_of("bell\u{7}\u{1b}[2J.jpg", &jpeg("a bell"));
+    s.ok(&["bg", "set", odd.to_str().unwrap()]);
+    let current = s.ok(&["bg", "current"]);
+    assert!(current.ends_with("bell[2J.jpg\n"), "{current:?}");
+    let missing = s.root.join("home/Downloads/gone\u{1b}]0;x\u{7}.jpg");
+    let out = s.run(&["bg", "add", missing.to_str().unwrap()]);
+    assert_eq!(out.status.code(), Some(1));
+    let said = String::from_utf8_lossy(&out.stderr);
+    assert!(said.contains("gone]0;x.jpg"), "{said}");
+    assert!(
+        !said.chars().any(|c| c.is_control() && c != '\n'),
+        "{said:?}"
+    );
+}
+
+#[test]
+fn a_background_deleted_is_replaced_by_the_themes_own_at_the_next_login() {
+    let s = Sandbox::new();
+    let (white, _) = nova_wallpapers(&s);
+    s.ok(&["set", "white"]);
+    let sea = s.root.join("home/Downloads/sea.jpg");
+    fs::create_dir_all(sea.parent().unwrap()).unwrap();
+    fs::write(&sea, jpeg("the sea")).unwrap();
+    s.ok(&["bg", "add", "--set", sea.to_str().unwrap()]);
+    let copy = s.root.join("home/Pictures/Wallpapers/sea.jpg");
+    assert_eq!(s.background(), copy);
+    fs::remove_file(&copy).unwrap();
+    s.ok(&["refresh"]);
+    assert_eq!(s.background(), white);
+}
