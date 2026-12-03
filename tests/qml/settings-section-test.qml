@@ -10,8 +10,9 @@ import "plugins/settings"
 // and border, each parted from the one before by a hairline, and a switch
 // draws no card of its own. One that holds no row (a choice of buttons, a
 // few words) is bare, and a list that empties out leaves its words bare.
-// The title lines up with the rows' text, a footer sits under the group,
-// and a slider's knob is ringed in the group's fill.
+// The title lines up with the rows' text, a footer sits under the group, a
+// control too wide for a narrow row goes under its words, and a slider's
+// knob is ringed in the group's fill.
 ShellRoot {
   id: test
 
@@ -76,6 +77,13 @@ ShellRoot {
       }
     }
 
+    Section {
+      id: narrow
+      y: 900
+      width: 320
+      Line { id: scale; label: "Scale"; detail: "Looks like 2400 × 1500"; Rectangle { id: scales; width: 250; height: 28 } }
+      Line { id: rotation; label: "Rotation"; Rectangle { id: turns; width: 120; height: 28 } }
+    }
   }
 
   property int step: 0
@@ -125,6 +133,13 @@ ShellRoot {
       check(!emptied.framed && none.visible && group(emptied).edge.left === 0, "emptied, its words stand bare")
       check(Qt.colorEqual(slider._paper, rowsOf(sliding).groupPaper) && !Qt.colorEqual(slider._paper, Commons.Color.background),
         "a slider's knob is ringed in the group's fill")
+      check(scales.mapToItem(scale, 0, 0).y >= textIn(scale, "Looks like 2400 × 1500").mapToItem(scale, 0, 0).y
+        + textIn(scale, "Looks like 2400 × 1500").height && textIn(scale, "Looks like 2400 × 1500").lineCount === 1,
+        "a control too wide for a narrow row goes under its words, kept on one line")
+      check(Math.abs(scales.mapToItem(scale, 0, 0).x + scales.width - (scale.width - Style.spacing.rowPaddingX)) < 0.5,
+        "at the right")
+      check(Math.abs(turns.mapToItem(rotation, 0, 0).y + turns.height / 2 - rotation.height / 2) < 1,
+        "one that fits stays beside them")
       console.log("DONE")
       Qt.quit()
       break

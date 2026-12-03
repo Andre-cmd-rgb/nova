@@ -186,7 +186,7 @@ Column {
       Line {
         visible: section.d.enabled
         label: "Scale"
-        detail: "Looks like " + section.d.logicalWidth + " × " + section.d.logicalHeight
+        detail: "Looks like " + section.d.logicalWidth + "\u00a0×\u00a0" + section.d.logicalHeight
         ButtonGroup {
           id: scaleChoice
           options: Model.scaleOptions(section.d.scales, section.d.scale)
