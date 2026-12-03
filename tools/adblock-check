@@ -1,0 +1,251 @@
+#!/bin/bash
+# adblock-check: Nova Ad Block in the Chrome of this computer, installed the
+# way Nova installs it, against a page that asks for known ads and trackers.
+# Run it after tools/adblock-lists, before a release candidate.
+#
+#   tools/adblock-check [--chrome <binary>] [--rules <nova-adblock-rules>] [--keep <dir>]
+#
+# It builds the extension (src/adblock/build; --rules as there, target/
+# release's unless given) and starts Chrome headless in a sandbox of its own
+# (bubblewrap): a new profile, no network but its own loopback, and, in place
+# of the computer's, Chrome's managed policies as Nova installs them (the ad
+# blocker's and data/browser's) and /usr/share/nova/browser/adblock with the
+# new CRX and update manifest. So Chrome installs the extension as it does
+# after an update of Nova: from the policy, through the file:// update
+# manifest, checking the CRX's signature.
+#
+# Every host name leads to a small HTTPS server inside the sandbox, with a
+# certificate of its own that this Chrome is told to take (over plain HTTP,
+# Chrome itself refuses names such as youtube.com, which it knows to be
+# HTTPS only). Its page loads scripts and images from ad and tracking
+# servers (Google's ads and analytics, Amazon's, comScore's, a path EasyList
+# and EasyList Italy name), which must be blocked, and others (the page's
+# own, a CDN's, YouTube's player), which must load; and it has the boxes ad
+# networks fill, which the stylesheet must hide, beside a site's own box
+# named "ad", which it must not.
+#
+# The page is opened first in a Chrome without Nova's policies, where all of
+# it must load and show, so that what is blocked after is the extension's
+# doing; then in one with them. Until the extension is in, the ads load, and
+# the page loads again, for a minute at most.
+#
+# Needs google-chrome-stable (or --chrome), bwrap, python3, jq, openssl and
+# the build's tools; nothing runs as root and nothing of the computer's
+# Chrome is read or changed. --keep keeps Chrome's logs, the server's and
+# the reports.
+set -euo pipefail
+
+usage() { sed -n '2,/^$/s/^# \{0,1\}//p' "$0"; }
+
+here=$(cd "$(dirname "$0")/.." && pwd)
+chrome=google-chrome-stable keep='' rules=''
+while (($# > 0)); do
+  case $1 in
+    --chrome) chrome=${2:?}; shift 2 ;;
+    --rules) rules=${2:?}; shift 2 ;;
+    --keep) keep=${2:?}; shift 2 ;;
+    -h | --help) usage; exit 0 ;;
+    *) usage >&2; exit 2 ;;
+  esac
+done
+die() { printf 'adblock-check: %s\n' "$*" >&2; exit 1; }
+chrome=$(command -v "$chrome") || die "no Chrome to check"
+for tool in bwrap python3 jq openssl; do command -v "$tool" >/dev/null || die "needs $tool"; done
+# Sandbox mounts go over these, which must be there to be mounted on.
+for dir in /etc/opt/chrome/policies /usr/share/nova /run/dbus; do
+  [[ -d $dir ]] || die "no $dir on this computer to stand in for"
+done
+
+work=$(mktemp -d)
+finish() {
+  if [[ -n $keep ]]; then
+    mkdir -p "$keep"
+    cp "$work"/*.log "$work"/report*.json "$keep/" 2>/dev/null || true
+    cp "$work/profile-with/Default/Preferences" "$keep/preferences.json" 2>/dev/null || true
+  fi
+  rm -rf "$work"
+}
+trap finish EXIT
+
+"$here/src/adblock/build" "$work/build" ${rules:+"$rules"} 2>"$work/build.log" || { cat "$work/build.log" >&2; die "the build failed"; }
+id=$(jq -r '.ExtensionSettings | keys[0]' "$work/build/policy.json")
+mkdir -p "$work/managed" "$work/adblock" "$work/none"
+cp "$work/build/policy.json" "$work/managed/nova-adblock.json"
+cp "$here/data/browser/nova-first-run.json" "$work/managed/"
+cp "$work/build/nova-adblock.crx" "$work/build/updates.xml" "$work/adblock/"
+openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 2 \
+  -subj /CN=nova-check.test -keyout "$work/key.pem" -out "$work/cert.pem" 2>/dev/null
+
+cat >"$work/server.py" <<'EOF'
+import http.server, os, ssl, sys
+
+work = sys.argv[1]
+PAGE = open(os.path.join(work, "page.html"), "rb").read()
+GIF = bytes.fromhex("47494638396101000100800000ffffff00000021f90401000000002c00000000010001000002024401003b")
+
+class Handler(http.server.BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+    def reply(self, body, kind):
+        self.send_response(200)
+        self.send_header("Content-Type", kind)
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self):
+        host = self.headers.get("Host", "")
+        with open(os.path.join(work, "server.log"), "a") as log:
+            log.write(f"{host}{self.path}\n")
+        path = self.path.split("?")[0]
+        if host == "nova-check.test" and path == "/":
+            self.reply(PAGE, "text/html")
+        elif "image/" in self.headers.get("Accept", ""):
+            self.reply(GIF, "image/gif")
+        else:
+            self.reply(b"/* served */", "application/javascript")
+
+    def do_POST(self):
+        body = self.rfile.read(int(self.headers.get("Content-Length", "0")))
+        # Chrome's own requests reach this server too (all names lead here):
+        # only the page's reports are kept.
+        name = {"/report?with": "with", "/report?without": "without"}.get(self.path)
+        if self.headers.get("Host", "") == "nova-check.test" and name:
+            with open(os.path.join(work, "report.part"), "wb") as report:
+                report.write(body)
+            os.replace(os.path.join(work, "report.part"), os.path.join(work, f"report-{name}.json"))
+        self.reply(b"ok", "text/plain")
+
+tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+tls.load_cert_chain(os.path.join(work, "cert.pem"), os.path.join(work, "key.pem"))
+server = http.server.ThreadingHTTPServer(("127.0.0.1", 8137), Handler)
+server.socket = tls.wrap_socket(server.socket, server_side=True)
+server.serve_forever()
+EOF
+
+# Each URL, what it is, and whether it must be blocked.
+cat >"$work/urls" <<'EOF'
+block script https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js Google's ads (EasyList)
+block script https://securepubads.g.doubleclick.net/tag/js/gpt.js Google's ad manager (EasyList)
+block script https://c.amazon-adsystem.com/aax2/apstag.js Amazon's ads (EasyList)
+block script https://nova-check.test/ads?zone=7 an ad path on the site itself (EasyList)
+block script https://www.google-analytics.com/analytics.js Google Analytics (EasyPrivacy)
+block script https://www.googletagmanager.com/gtag/js?id=G-NOVA Google's tag manager (EasyPrivacy)
+block image https://sb.scorecardresearch.com/p?c1=2 comScore's beacon (EasyPrivacy)
+block image https://nova-check.test/banner-pubblicitari/top.gif an Italian ad path (EasyList Italy)
+load script https://nova-check.test/app.js the page's own script
+load image https://static.nova-check.test/photo.gif the page's own image
+load script https://cdn.jsdelivr.net/npm/lit@3/index.js a CDN's library
+load script https://www.youtube.com/iframe_api YouTube's player
+EOF
+
+python3 -I - "$work" <<'EOF'
+import json, sys
+work = sys.argv[1]
+tests = []
+for line in open(f"{work}/urls"):
+    want, kind, url, what = line.rstrip("\n").split(" ", 3)
+    tests.append({"want": want, "kind": kind, "url": url, "what": what})
+page = """<!doctype html>
+<title>Nova Ad Block check</title>
+<div id="content">The page's own text.</div>
+<div class="ad" id="own-ad">A box the site names "ad" for its own content.</div>
+<ins class="adsbygoogle" id="adsense" style="display:block;width:300px;height:250px"></ins>
+<div id="div-gpt-ad-1234567890-0" style="width:300px;height:250px"></div>
+<script>
+const tests = TESTS;
+const params = new URLSearchParams(location.search);
+const run = params.get("run");
+const attempt = Number(params.get("n") || 0);
+function load(t) {
+  return new Promise(done => {
+    const el = t.kind === "image" ? new Image() : document.createElement("script");
+    el.onload = () => done("loaded");
+    el.onerror = () => done("blocked");
+    el.src = t.url + (t.url.includes("?") ? "&" : "?") + "attempt=" + attempt;
+    if (t.kind !== "image") document.head.appendChild(el);
+  });
+}
+Promise.all(tests.map(load)).then(got => {
+  if (run === "with" && got[0] === "loaded" && attempt < 60) {
+    setTimeout(() => { location.search = "?run=with&n=" + (attempt + 1); }, 1000);
+    return;
+  }
+  const shown = id => getComputedStyle(document.getElementById(id)).display !== "none";
+  fetch("/report?" + run, { method: "POST", body: JSON.stringify({
+    attempt,
+    results: tests.map((t, i) => ({ ...t, got: got[i] })),
+    elements: { content: shown("content"), "own-ad": shown("own-ad"), adsense: shown("adsense"),
+                "div-gpt-ad": shown("div-gpt-ad-1234567890-0") },
+  }) });
+});
+</script>
+""".replace("TESTS", json.dumps(tests))
+open(f"{work}/page.html", "w").write(page)
+EOF
+
+cat >"$work/inside" <<'EOF'
+set -euo pipefail
+work=$1 chrome=$2 run=$3
+python3 -I "$work/server.py" "$work" & server=$!
+trap 'kill $server ${browser:-} 2>/dev/null; wait 2>/dev/null' EXIT
+"$chrome" --headless=new --user-data-dir="$work/profile-$run" --disable-gpu --no-first-run \
+  --host-resolver-rules='MAP * 127.0.0.1:8137' --ignore-certificate-errors \
+  --enable-logging=stderr "https://nova-check.test/?run=$run" >"$work/chrome-$run.log" 2>&1 & browser=$!
+for ((i = 0; i < 90; i++)); do
+  [[ -s $work/report-$run.json ]] && break
+  sleep 1
+done
+EOF
+
+# open_page <run> <policies> <ad blocker's files>: the page in a Chrome with a
+# home and runtime folder of its own, no network but the sandbox's, no
+# D-Bus, no devices but the basic ones (no GPU, so the NVIDIA card sleeps),
+# and the given folders in place of the computer's.
+open_page() {
+  env -i HOME="$work/profile-$1" PATH=/usr/bin LANG=C.UTF-8 XDG_RUNTIME_DIR="$work" \
+    bwrap --dev-bind / / --dev /dev --tmpfs /dev/shm \
+    --tmpfs /etc/opt/chrome/policies --ro-bind "$2" /etc/opt/chrome/policies/managed \
+    --tmpfs /usr/share/nova --ro-bind "$3" /usr/share/nova/browser/adblock \
+    --tmpfs /run/dbus --unshare-net --unshare-pid --die-with-parent -- bash "$work/inside" "$work" "$chrome" "$1"
+  [[ -s $work/report-$1.json ]] || die "no report from the page $1 the extension in 90 seconds (Chrome's log: --keep)"
+}
+
+# Without the extension all of it loads and shows, or the check proves nothing.
+open_page without "$work/none" "$work/none"
+if ! jq -e '[(.results[] | .got == "loaded"), (.elements[])] | all' "$work/report-without.json" >/dev/null; then
+  jq -r '(.results[] | select(.got != "loaded") | "  \(.url)"), (.elements | to_entries[] | select(.value != true) | "  the box \(.key)")' \
+    "$work/report-without.json" >&2
+  die "these fail without the extension too: the check is wrong, not the ad blocker"
+fi
+printf 'without    all %s requests load, every box shows\n' "$(jq '.results | length' "$work/report-without.json")"
+
+open_page with "$work/managed" "$work/adblock"
+installed=$(find "$work/profile-with" -path "*/Extensions/$id/*/manifest.json" -printf '%h\n' 2>/dev/null | sed -n 1p)
+[[ -n $installed ]] || die "Chrome did not install the extension $id"
+printf 'installed  %s, version %s, from the policy\n' "$id" "$(jq -r .version "$installed/manifest.json")"
+printf 'page       loaded %s times before the rules took hold\n' "$(jq .attempt "$work/report-with.json")"
+
+failed=0
+while IFS=$'\t' read -r want got url what; do
+  if [[ $want == block && $got == blocked ]] || [[ $want == load && $got == loaded ]]; then
+    printf 'ok    %-8s %s: %s\n' "$got" "$what" "$url"
+  else
+    printf 'FAIL  %-8s %s: %s\n' "$got" "$what" "$url"
+    failed=1
+  fi
+done < <(jq -r '.results[] | [.want, .got, .url, .what] | @tsv' "$work/report-with.json")
+while IFS=$'\t' read -r element shown; do
+  want=shown
+  [[ $element == adsense || $element == div-gpt-ad ]] && want=hidden
+  got=$([[ $shown == true ]] && echo shown || echo hidden)
+  if [[ $got == "$want" ]]; then
+    printf 'ok    %-8s the box %s\n' "$got" "$element"
+  else
+    printf 'FAIL  %-8s the box %s\n' "$got" "$element"
+    failed=1
+  fi
+done < <(jq -r '.elements | to_entries[] | [.key, .value] | @tsv' "$work/report-with.json")
+exit "$failed"

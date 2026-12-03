@@ -1,0 +1,189 @@
+#!/usr/bin/env bats
+
+# Nova Ad Block (src/adblock): the extension as its build packs and signs it
+# and make install lays it out, with a stand-in for nova-adblock-rules (the
+# Rust's own tests are cargo's); the lists and the version it is built from.
+# tools/adblock-check runs it in Chrome itself.
+
+load ../test_helper
+
+setup() {
+  setup_scratch
+  export CARGO_TARGET_DIR=$SCRATCH/target
+  mkdir -p "$CARGO_TARGET_DIR/release"
+  # One rule a list, as the real one writes them.
+  cat >"$CARGO_TARGET_DIR/release/nova-adblock-rules" <<'EOF'
+#!/bin/bash
+out=$1; shift
+mkdir -p "$out"
+for list in "$@"; do
+  printf '[\n{"id":1,"priority":1,"action":{"type":"block"},"condition":{"urlFilter":"/ads/"}}\n]\n' >"$out/${list%%=*}.json"
+done
+EOF
+  chmod +x "$CARGO_TARGET_DIR/release/nova-adblock-rules"
+  MANIFEST=$REPO_ROOT/src/adblock/extension/manifest.json
+}
+
+teardown() { teardown_scratch; }
+
+build() { "$REPO_ROOT/src/adblock/build" "$1" 2>"$SCRATCH/build.log"; }
+
+# A protobuf message's length-delimited fields: "<field> <offset> <length>"
+# a line, the offset in <file> of each field's bytes.
+fields() { # file
+  local file=$1 size at=0 key length n
+  size=$(stat -c %s "$file")
+  while ((at < size)); do
+    read -r key n < <(varint "$file" "$at")
+    at=$((at + n))
+    ((key % 8 == 2)) || return 1
+    read -r length n < <(varint "$file" "$at")
+    at=$((at + n))
+    echo "$((key >> 3)) $at $length"
+    at=$((at + length))
+  done
+}
+varint() { # file offset: "<value> <bytes read>"
+  local value=0 n=0 byte
+  while :; do
+    byte=$(od -An -tu1 -j "$(($2 + n))" -N1 "$1" | tr -d ' ')
+    value=$((value | (byte & 127) << (7 * n)))
+    n=$((n + 1))
+    ((byte < 128)) && break
+  done
+  echo "$value $n"
+}
+cut_out() { head -c "$(($2 + $3))" "$1" | tail -c "$3"; } # file offset length
+le32() { od -An -tu4 --endian=little -j "$2" -N4 "$1" | tr -d ' '; }
+
+@test "the CRX is a CRX3 signed over its zip by the key its ID is made from, as Chrome checks it" {
+  build "$SCRATCH/out"
+  local crx=$SCRATCH/out/nova-adblock.crx field at length header_size id
+  [ "$(head -c 4 "$crx")" = Cr24 ]
+  [ "$(le32 "$crx" 4)" -eq 3 ]
+  header_size=$(le32 "$crx" 8)
+  cut_out "$crx" 12 "$header_size" >"$SCRATCH/header"
+  tail -c +"$((12 + header_size + 1))" "$crx" >"$SCRATCH/archive.zip"
+  # The header: one RSA proof (2) and the signed data (10000), nothing else.
+  [ "$(fields "$SCRATCH/header" | cut -d' ' -f1 | tr '\n' ' ')" = "2 10000 " ]
+  while read -r field at length; do
+    case $field in
+      2) cut_out "$SCRATCH/header" "$at" "$length" >"$SCRATCH/proof" ;;
+      10000) cut_out "$SCRATCH/header" "$at" "$length" >"$SCRATCH/signed_data" ;;
+    esac
+  done < <(fields "$SCRATCH/header")
+  while read -r field at length; do
+    case $field in
+      1) cut_out "$SCRATCH/proof" "$at" "$length" >"$SCRATCH/public.der" ;;
+      2) cut_out "$SCRATCH/proof" "$at" "$length" >"$SCRATCH/signature" ;;
+    esac
+  done < <(fields "$SCRATCH/proof")
+  read -r field at length < <(fields "$SCRATCH/signed_data")
+  [ "$field" -eq 1 ] && [ "$length" -eq 16 ]
+  # The signed data's ID is the public key's hash, and the policy's ID too.
+  [ "$(cut_out "$SCRATCH/signed_data" "$at" 16 | od -An -tx1 | tr -d ' \n')" = "$(sha256sum "$SCRATCH/public.der" | cut -c1-32)" ]
+  id=$(sha256sum "$SCRATCH/public.der" | cut -c1-32 | tr '0-9a-f' 'a-p')
+  [ "$(jq -r '.ExtensionSettings | keys[]' "$SCRATCH/out/policy.json")" = "$id" ]
+  # The key is the repository's.
+  cmp "$SCRATCH/public.der" <(openssl pkey -in "$REPO_ROOT/src/adblock/signing-key.pem" -pubout -outform DER)
+  # Signed: "CRX3 SignedData", a zero byte, the signed data's length, it, the zip.
+  {
+    printf 'CRX3 SignedData\0'
+    printf "$(printf '\\%03o' "$(stat -c %s "$SCRATCH/signed_data")" 0 0 0)"
+    cat "$SCRATCH/signed_data" "$SCRATCH/archive.zip"
+  } >"$SCRATCH/signed"
+  openssl pkey -pubin -inform DER -in "$SCRATCH/public.der" -out "$SCRATCH/public.pem"
+  run openssl dgst -sha256 -verify "$SCRATCH/public.pem" -signature "$SCRATCH/signature" "$SCRATCH/signed"
+  [ "$status" -eq 0 ]
+  [ "$output" = "Verified OK" ]
+  # The zip is the extension: its manifest with the key, and a ruleset a list.
+  bsdtar -xf "$SCRATCH/archive.zip" -C "$SCRATCH" manifest.json
+  [ "$(jq -r .key "$SCRATCH/manifest.json")" = "$(base64 -w0 "$SCRATCH/public.der")" ]
+  run bsdtar -tf "$SCRATCH/archive.zip"
+  for name in hide.css icons/16.png icons/128.png rules/easylist.json rules/easyprivacy.json rules/easylistitaly.json; do
+    [[ $'\n'$output$'\n' == *$'\n'"$name"$'\n'* ]]
+  done
+}
+
+@test "make install puts the CRX where the update manifest says, and the policy installs it in Chrome and Chromium" {
+  make -s -C "$REPO_ROOT" DESTDIR="$SCRATCH/root" install-adblock
+  local root=$SCRATCH/root browser policy update_url codebase id
+  for browser in opt/chrome chromium; do
+    policy=$root/etc/$browser/policies/managed/nova-adblock.json
+    [ "$(jq -r '.ExtensionSettings[].installation_mode' "$policy")" = normal_installed ]
+    update_url=$(jq -r '.ExtensionSettings[].update_url' "$policy")
+  done
+  # The update URL is the manifest's: Chrome takes it from the policy to
+  # install, and from the manifest to update.
+  [ "$update_url" = "$(jq -r .update_url "$MANIFEST")" ]
+  [[ $update_url == file:///usr/share/nova/browser/adblock/updates.xml ]]
+  [ -f "$root${update_url#file://}" ]
+  codebase=$(sed -n "s/.*codebase='\([^']*\)'.*/\1/p" "$root${update_url#file://}")
+  [ -f "$root${codebase#file://}" ]
+  id=$(jq -r '.ExtensionSettings | keys[]' "$policy")
+  grep -qF "appid='$id'" "$root${update_url#file://}"
+  grep -qF "version='$(jq -r .version "$MANIFEST")'" "$root${update_url#file://}"
+  [ "$(stat -c %a "$root${codebase#file://}")" = 644 ]
+  # pacman keeps an edit of the policy (to turn it off for every profile).
+  for browser in opt/chrome chromium; do
+    grep -qxF "  etc/$browser/policies/managed/nova-adblock.json" "$REPO_ROOT/packaging/nova/PKGBUILD"
+  done
+}
+
+# So the package's CRX can be built again and compared, on any computer.
+@test "two builds make the same bytes, and the zip names no builder" {
+  build "$SCRATCH/one"
+  build "$SCRATCH/two"
+  cmp "$SCRATCH/one/nova-adblock.crx" "$SCRATCH/two/nova-adblock.crx"
+  # Each entry's Info-ZIP Unix field ("ux", version 1, 4-byte ids) holds
+  # owner 0 and group 0, not the builder's.
+  run grep -caP 'ux\x0b\x00\x01\x04' "$SCRATCH/one/nova-adblock.crx"
+  [ "$output" -gt 0 ]
+  run grep -caP 'ux\x0b\x00\x01\x04(?!\x00\x00\x00\x00\x04\x00\x00\x00\x00)' "$SCRATCH/one/nova-adblock.crx"
+  [ "$output" -eq 0 ]
+}
+
+@test "a ruleset the build made nothing for stops the build" {
+  printf '#!/bin/sh\nexit 0\n' >"$CARGO_TARGET_DIR/release/nova-adblock-rules"
+  run build "$SCRATCH/out"
+  [ "$status" -ne 0 ]
+  grep -q 'made no rules' "$SCRATCH/build.log"
+}
+
+@test "each ruleset the manifest names has its list, each list its ruleset, and every one is on" {
+  local named lists
+  named=$(jq -r '.declarative_net_request.rule_resources[] | .id' "$MANIFEST" | sort)
+  lists=$(find "$REPO_ROOT/src/adblock/lists" -name '*.txt' -printf '%f\n' | sed 's/\.txt$//' | sort)
+  [ "$named" = "$lists" ]
+  [ "$(jq '[.declarative_net_request.rule_resources[] | select(.enabled != true or .path != "rules/\(.id).json")] | length' "$MANIFEST")" -eq 0 ]
+  for list in "$REPO_ROOT"/src/adblock/lists/*.txt; do
+    sed -n 1p "$list" | grep '^\[Adblock Plus [0-9.]*\]' >/dev/null
+  done
+}
+
+# Chrome takes a new copy of the extension only when its version grows:
+# tools/adblock-lists sets it to the day it brings the lists.
+@test "the extension's version is no older than its newest list" {
+  local version newest list modified
+  version=$(jq -r .version "$MANIFEST")
+  [[ $version =~ ^([0-9]{4})\.([0-9]{1,2})\.([0-9]{1,2})(\.[0-9]+)?$ ]]
+  version=$(printf '%04d%02d%02d' "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}" "${BASH_REMATCH[3]}")
+  newest=0
+  for list in "$REPO_ROOT"/src/adblock/lists/*.txt; do
+    modified=$(sed -n 's/^! Last modified: //p' "$list" | sed -n 1p)
+    [ -n "$modified" ]
+    modified=$(date -u -d "${modified% UTC}" +%Y%m%d)
+    ((modified > newest)) && newest=$modified
+  done
+  ((version >= newest))
+}
+
+# A class or id a site gives its own content ("ad", "ads", "banner",
+# "sponsored") is not an ad network's: hiding it hides the site's own boxes.
+@test "the stylesheet hides only what ad networks' markup names" {
+  local css=$REPO_ROOT/src/adblock/extension/hide.css
+  run grep -nE '(^|[ ,])[.#](ad|ads|advert|advertisement|banner|sponsor|sponsored|promo)([ ,{:]|$)' "$css"
+  [ "$status" -eq 1 ]
+  # Hidden for good: display none, which the page's own style cannot undo.
+  grep -qF 'display: none !important;' "$css"
+}

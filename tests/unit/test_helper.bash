@@ -28,7 +28,8 @@ unset WAYLAND_DISPLAY DISPLAY HYPRLAND_INSTANCE_SIGNATURE
 
 # The tree as `make install` lays it out, under <root>, for the tests that
 # read it whole (from setup_file): the Rust programs as stand-ins, a line of
-# sh each, and the cursor, which needs xcursorgen, left out.
+# sh each; the cursor, which needs xcursorgen, and the ad blocker, which
+# needs its rules made by its Rust, left out.
 install_tree() { # root
   local target=$BATS_FILE_TMPDIR/target name targets
   mkdir -p "$target/release"
@@ -37,7 +38,7 @@ install_tree() { # root
   done
   targets=$(make -s -C "$REPO_ROOT" --eval='print-%: ; @echo $($*)' print-INSTALL_TARGETS)
   # shellcheck disable=SC2046 # the targets, a word each
-  make -s -C "$REPO_ROOT" DESTDIR="$1" CARGO_TARGET_DIR="$target" $(tr ' ' '\n' <<<"$targets" | grep -vxE 'install-cursor(-tools)?') >/dev/null
+  make -s -C "$REPO_ROOT" DESTDIR="$1" CARGO_TARGET_DIR="$target" $(tr ' ' '\n' <<<"$targets" | grep -vxE 'install-cursor(-tools)?|install-adblock') >/dev/null
 }
 
 # Every test gets its own scratch directory, removed afterwards, with its own

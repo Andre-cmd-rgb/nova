@@ -129,6 +129,8 @@ The release's notes say what changed (`tools/release-notes`): the commits since 
 
 A final release's notes sum those weeks up for the people who never saw its candidates: what is new, better (`perf`) and fixed, each sorted by part, a sentence said twice said once, and without the parts that are not the system people run (the site, its pictures, the tools, the tests, the release itself). Before them goes the introduction written for that version, where there is one: `docs/release-notes/<version>.md` (`1.0.0.md` for v1.0.0), plain Markdown with no heading of its own, as `main` has it when the release is built. So it can be written once the candidate is tested, before the promote, or changed on the published release afterwards (`gh release edit <tag> --notes-file …`). The first final release has none before it to compare it with: its notes are its introduction.
 
+Before each candidate, bring Nova Ad Block's filter lists up to date: `tools/adblock-lists` downloads them, checks that Chrome's rules made from them fit its limit and moves the extension's version on, and `tools/adblock-check` runs the result in this computer's Chrome, sealed off, against known ads. Commit the lists and the version together (`chore(adblock): the filter lists of <date>`).
+
 Cutting one at another time, and when a run fails:
 
 - **Nothing is built twice:** every build but `nova`'s own is kept under its snapshot and the files it is made from, so a run started again, and a promote, take the packages as they were built.
@@ -176,6 +178,7 @@ What no virtual machine can check. A line that fails is a bug to fix before appr
 - **Sound:** speakers (`nova audio tuning status`), the microphone, headphones, a Bluetooth headset; the volume and brightness keys show the OSD.
 - **Network:** Wi-Fi, Bluetooth pairing, mobile data where there is a SIM.
 - **Desktop:** the keyboard layout, at the lock screen and at the greeter after a logout too; the touchpad and keyboard backlight; Chrome, VS Code, Nautilus, foot, Claude Code and Codex start; a theme change reaches every surface; `nova doctor` finds nothing.
+- **Chrome:** `chrome://extensions` lists Nova Ad Block, on, at the version of the lists' day (Chrome takes a new one at its next start, or within five hours); a news site shows no ads; `chrome://policy` shows Nova's policies with no error.
 
 The kernel moves only when `packaging/linux-nova` is updated ([packaging.md](packaging.md#updating-the-kernel)); everything else follows the snapshot.
 

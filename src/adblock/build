@@ -1,0 +1,143 @@
+#!/bin/bash
+# Nova Ad Block, made as Nova is built: the extension, packed and signed as
+# Chrome takes it, and the policy that installs it.
+#
+#   src/adblock/build <out dir> [<nova-adblock-rules>]
+#
+# Into <out dir>:
+#   extension/            the extension unpacked: manifest.json (with the
+#                         public key, which fixes its ID), hide.css, the icons
+#                         drawn from icon.svg, and rules/<list>.json, Chrome's
+#                         rules made from each list in lists/ by
+#                         nova-adblock-rules (the Rust in src/adblock, built
+#                         by cargo; target/release's unless named)
+#   nova-adblock.crx      the extension as a CRX3 file, signed with
+#                         signing-key.pem
+#   updates.xml           the update manifest Chrome reads from the manifest's
+#                         update_url: the CRX's place and version
+#   policy.json           Chrome's managed policy (ExtensionSettings) that
+#                         installs it for every profile, from that update URL
+#
+# Chrome on Linux installs an extension from outside its Web Store only by
+# policy, from an update manifest at an http, https or file URL, and checks
+# the CRX's signature against the extension's ID. The key is in the
+# repository, readable by anyone, on purpose: it only fixes the ID. Chrome
+# takes the extension only from the file the policy names, under /usr, which
+# only root writes; a CRX signed with the same key anywhere else is never
+# offered to it.
+#
+# The policy installs it "normal_installed": in every profile, on at first,
+# and turned off and on again in chrome://extensions; it cannot be removed.
+#
+# Two builds of the same sources make the same bytes, whoever builds them:
+# the zip's entries are dated by a fixed time and given fixed modes and
+# owner (zip keeps the owner's number), and an RSA signature
+# (PKCS #1 v1.5) is the same for the same data. Needs jq, openssl, bsdtar
+# and rsvg-convert.
+set -euo pipefail
+
+here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+repo=$(cd -- "$here/../.." && pwd)
+die() { printf 'adblock build: %s\n' "$*" >&2; exit 1; }
+
+out=${1:?usage: src/adblock/build <out dir> [<nova-adblock-rules>]}
+rules=${2:-${CARGO_TARGET_DIR:-$repo/target}/release/nova-adblock-rules}
+[[ -x $rules ]] || die "no $rules: build it first (cargo build --release)"
+for tool in jq openssl bsdtar rsvg-convert; do
+  command -v "$tool" >/dev/null || die "needs $tool"
+done
+
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+ext=$work/extension
+mkdir -p "$ext/rules" "$ext/icons"
+
+key=$here/signing-key.pem
+openssl pkey -in "$key" -pubout -outform DER -out "$work/public.der"
+# The ID: the first 16 bytes of the public key's SHA-256, each hex digit
+# written as a letter from a to p.
+id=$(sha256sum "$work/public.der" | cut -c1-32 | tr '0-9a-f' 'a-p')
+
+manifest=$here/extension/manifest.json
+version=$(jq -er .version "$manifest")
+update_url=$(jq -er .update_url "$manifest")
+[[ $update_url == file:///*/updates.xml ]] || die "the manifest's update_url is no file:// URL of updates.xml"
+crx_url=${update_url%/updates.xml}/nova-adblock.crx
+
+jq --arg key "$(base64 -w0 "$work/public.der")" '. + {key: $key}' "$manifest" >"$ext/manifest.json"
+install -m644 "$here/extension/hide.css" "$ext/hide.css"
+for size in 16 32 48 128; do
+  rsvg-convert -w "$size" -h "$size" "$here/extension/icon.svg" -o "$ext/icons/$size.png"
+done
+
+# One ruleset a list, each as the manifest names it.
+lists=()
+while read -r name; do
+  [[ -f $here/lists/$name.txt ]] || die "the manifest's ruleset $name has no lists/$name.txt"
+  lists+=("$name=$here/lists/$name.txt")
+done < <(jq -r '.declarative_net_request.rule_resources[] | .id' "$manifest")
+"$rules" "$ext/rules" "${lists[@]}"
+for list in "${lists[@]}"; do
+  jq -e 'type == "array" and length > 0' "$ext/rules/${list%%=*}.json" >/dev/null 2>&1 ||
+    die "$rules made no rules for ${list%%=*}"
+done
+
+# The zip: every file dated, moded and owned alike, in name order.
+find "$ext" -type f -exec chmod 644 {} + -exec touch -h -d '1980-01-02 00:00:00 UTC' {} +
+find "$ext" -type d -exec chmod 755 {} + -exec touch -h -d '1980-01-02 00:00:00 UTC' {} +
+(cd "$ext" && find . -type f -printf '%P\n' | LC_ALL=C sort >"$work/files" &&
+  TZ=UTC bsdtar --format zip --options zip:compression=deflate --uid 0 --gid 0 -cf "$work/archive.zip" -T "$work/files")
+
+# CRX3 (Chromium's components/crx_file/crx3.proto): "Cr24", the version 3
+# and the header's length (each 4 bytes, little-endian), the header, the zip.
+# The header is a CrxFileHeader: one sha256_with_rsa proof (field 2: the
+# public key, field 1, and the signature, field 2) and signed_header_data
+# (field 10000), a SignedData holding the ID's 16 bytes (field 1). What is
+# signed is "CRX3 SignedData", a zero byte, the signed data's length (4
+# bytes, little-endian), the signed data and the zip.
+bytes() { printf "$(printf '\\%03o' "$@")"; }
+le32() { bytes $(($1 & 255)) $(($1 >> 8 & 255)) $(($1 >> 16 & 255)) $(($1 >> 24 & 255)); }
+varint() {
+  local n=$1
+  while ((n > 127)); do bytes $((n & 127 | 128)); n=$((n >> 7)); done
+  bytes "$n"
+}
+field() { # <tag bytes...> -- <file>: a length-delimited field
+  local file=${*: -1}
+  bytes "${@:1:$#-2}"
+  varint "$(stat -c %s "$file")"
+  cat "$file"
+}
+# shellcheck disable=SC2046 # the ID's 16 bytes, a word each
+bytes $(sha256sum "$work/public.der" | cut -c1-32 | sed 's/../0x& /g') >"$work/crx_id"
+field 0x0a -- "$work/crx_id" >"$work/signed_data"
+{
+  printf 'CRX3 SignedData\0'
+  le32 "$(stat -c %s "$work/signed_data")"
+  cat "$work/signed_data" "$work/archive.zip"
+} | openssl dgst -sha256 -sign "$key" -out "$work/signature"
+{ field 0x0a -- "$work/public.der"; field 0x12 -- "$work/signature"; } >"$work/proof"
+{ field 0x12 -- "$work/proof"; field 0x82 0xf1 0x04 -- "$work/signed_data"; } >"$work/header"
+
+mkdir -p "$out"
+rm -rf "$out/extension"
+cp -r "$ext" "$out/extension"
+{
+  printf 'Cr24'
+  le32 3
+  le32 "$(stat -c %s "$work/header")"
+  cat "$work/header" "$work/archive.zip"
+} >"$out/nova-adblock.crx"
+
+cat >"$out/updates.xml" <<EOF
+<?xml version='1.0' encoding='UTF-8'?>
+<gupdate xmlns='http://www.google.com/update2/response' protocol='2.0'>
+  <app appid='$id'>
+    <updatecheck codebase='$crx_url' version='$version' />
+  </app>
+</gupdate>
+EOF
+
+jq -n --arg id "$id" --arg url "$update_url" \
+  '{ExtensionSettings: {($id): {installation_mode: "normal_installed", update_url: $url}}}' >"$out/policy.json"
+chmod 644 "$out/nova-adblock.crx" "$out/updates.xml" "$out/policy.json"

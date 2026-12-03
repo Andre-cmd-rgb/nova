@@ -166,10 +166,12 @@ depends=(
 )
 makedepends=(
   git            # pkgver() and the VCS source
-  jq             # tools/plugin-index
-  librsvg        # rsvg-convert: the cursors drawn at XCursor's sizes (theme/cursor/build)
+  jq             # tools/plugin-index, src/adblock/build
+  librsvg        # rsvg-convert: the cursors drawn at XCursor's sizes (theme/cursor/build), and the ad blocker's icons
   xorg-xcursorgen # and packed as XCursor files
   hyprcursor     # hyprcursor-util: and packed as Hyprcursor's
+  libarchive     # bsdtar: Nova Ad Block zipped (src/adblock/build)
+  openssl        # and signed
   rust
 )
 checkdepends=(
@@ -204,10 +206,12 @@ install=nova.install
 # Configuration under /etc: pacman keeps local edits across upgrades.
 backup=(
   etc/UPower/UPower.conf.d/10-nova.conf
+  etc/chromium/policies/managed/nova-adblock.json
   etc/chromium/policies/managed/nova-first-run.json
   etc/limine-entry-tool.d/10-nova.conf
   etc/mkinitcpio.conf.d/10-nova.conf
   etc/mpv/mpv.conf
+  etc/opt/chrome/policies/managed/nova-adblock.json
   etc/opt/chrome/policies/managed/nova-first-run.json
   etc/pam.d/nova-greeter
   etc/pam.d/nova-greeter-session

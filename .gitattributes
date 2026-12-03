@@ -1,0 +1,4 @@
+# The ad blocker's filter lists, kept byte for byte as their authors publish
+# them (tools/adblock-lists): their trailing spaces are theirs, and a review
+# folds their diff away.
+src/adblock/lists/*.txt -whitespace linguist-vendored linguist-generated

@@ -1,0 +1,13 @@
+[package]
+name = "nova-adblock"
+version = "1.0.0"
+edition = "2021"
+description = "Nova Ad Block's rules: filter lists turned into Chrome's own blocking rules, as Nova is built"
+license = "MIT"
+rust-version = "1.89"
+
+# No crates, as everywhere in Nova: it reads text and writes JSON.
+
+[[bin]]
+name = "nova-adblock-rules"
+path = "src/main.rs"

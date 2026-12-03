@@ -1,0 +1,51 @@
+# Nova Ad Block
+
+Nova's own ad blocker for Chrome (and Chromium): a Manifest V3 extension with no script. Chrome's own engine (declarativeNetRequest) matches every request against static rulesets made from filter lists when Nova is built, and a stylesheet hides the room pages keep for ads. It makes no request of its own and sends nothing anywhere.
+
+| File | What it is |
+|---|---|
+| `lists/` | EasyList, EasyPrivacy and EasyList Italy, as their authors publish them (`tools/adblock-lists`) |
+| `src/` | `nova-adblock-rules`: each list made into one of Chrome's rulesets |
+| `extension/` | the manifest, the stylesheet (`hide.css`) and the icon |
+| `signing-key.pem` | the key the CRX is signed with, which fixes the extension's ID |
+| `build` | the extension built, packed as a CRX3, signed, with its update manifest and policy |
+
+## How Chrome takes it
+
+Chrome on Linux installs an extension from outside its Web Store only by policy. Its `ExtensionSettings` (or `ExtensionInstallForcelist`) names the extension's ID and an update URL, which may be `http`, `https` or `file`; Chrome reads the update manifest there, fetches the CRX it names, checks the CRX's signature against the ID, and installs it in every profile. Windows and macOS refuse an extension from outside the store unless the computer is managed; Linux does not. Later updates come from the `update_url` in the extension's own manifest, so it names the same file.
+
+Nova installs:
+
+- `/usr/share/nova/browser/adblock/nova-adblock.crx` and `updates.xml`;
+- `/etc/opt/chrome/policies/managed/nova-adblock.json` (and Chromium's): `installation_mode: normal_installed`, on in every profile from the start, and turned off in `chrome://extensions` by whoever wants it off. It cannot be removed there.
+
+Other routes, and why not: `--load-extension` is gone from Google's builds since Chrome 137; a file in `/usr/share/google-chrome/extensions` installs an extension as another program's, which each profile can remove for good, where the policy keeps it in every profile and says why it is there.
+
+The CRX is checked once it is built (`tests/unit/browser/adblock.bats`: the format, the signature, the ID), and in Chrome itself by `tools/adblock-check`, which opens a page of known ads and ordinary requests in this computer's Chrome, in a sandbox: first without Nova's policies, where all of it must load, then with Nova's policies and files in place of the computer's, as an update leaves them.
+
+The signing key is in the repository on purpose. It fixes the ID and guards nothing: Chrome takes the extension only from the file the policy names, under `/usr`, which only root writes.
+
+## The rules
+
+`nova-adblock-rules` reads each list's network filters (Adblock Plus syntax) and writes Chrome's rules:
+
+- `||site^` with the same options become one rule with every site in `requestDomains`. That is most of each list, and what fits them under Chrome's limit: the three lists' ~110,000 network filters are some 14,000 rules. Chrome enables an extension's rulesets for sure only up to 30,000 rules in all, so the build fails above that.
+- Any other pattern is a `urlFilter`, written as the list writes it. The options become their conditions: the resource types, `third-party`, `domain=`, `match-case`, `method=`.
+- An exception (`@@`) is an `allow` rule of the same priority, which Chrome prefers to a block; `$document` exceptions allow all a page loads (`allowAllRequests`); `$important` blocks win over exceptions.
+- Left out, never guessed at: element hiding (the stylesheet does its own), regular expressions, popups, whole pages blocked (`$document`), redirects, `csp=`, `rewrite=`, and a filter whose site is no plain name (`example.*`). A filter is left out whole rather than made broader. The build says how many of each.
+
+## The stylesheet
+
+`hide.css` hides what an ad network's own markup names (`ins.adsbygoogle`, Google's `div-gpt-ad` slots, AMP's `amp-ad`, Taboola's and Outbrain's widgets), never a class a site may use for its own content, such as `ad` or `banner`.
+
+## New lists
+
+Before each release candidate (`docs/releasing.md`):
+
+```sh
+cargo build --release -p nova-adblock
+tools/adblock-lists      # the lists, checked, and the version moved on
+tools/adblock-check      # in Chrome: ads blocked, the page's own things not
+```
+
+Chrome takes a new copy only when the version grows. It looks at each start (in a sandboxed test, a new copy was in 4 seconds after Chrome started) and every five hours while it runs. `tools/adblock-lists` sets it to the day (`2026.12.3`, then `2026.12.3.1` the same day); a change to the stylesheet or the manifest between lists needs a new version too.

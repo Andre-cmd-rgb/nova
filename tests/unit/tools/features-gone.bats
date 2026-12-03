@@ -7,7 +7,8 @@
 # one fails, so that it can neither come back half-way nor be left
 # half-removed; a listed one that no longer names it fails too, so that the
 # list stays as short as it should. Files git ignores (target/, .ai-local/)
-# are not read.
+# are not read, nor others' words kept as they publish them, which
+# .gitattributes marks linguist-vendored (the ad blocker's filter lists).
 
 load ../test_helper
 
@@ -56,9 +57,10 @@ setup() {
 }
 
 # The files, tracked or new, that name <word> in their words or their name.
+OURS=':(exclude,attr:linguist-vendored)'
 naming() { # word
-  git -C "$REPO_ROOT" grep --untracked -I -il -e "$1"
-  { git -C "$REPO_ROOT" ls-files; git -C "$REPO_ROOT" ls-files --others --exclude-standard; } | grep -i -e "$1"
+  git -C "$REPO_ROOT" grep --untracked -I -il -e "$1" -- "$OURS"
+  { git -C "$REPO_ROOT" ls-files -- "$OURS"; git -C "$REPO_ROOT" ls-files --others --exclude-standard -- "$OURS"; } | grep -i -e "$1"
 }
 
 # Nothing names <word> but the files listed after it; <what> is what it is.
@@ -83,6 +85,18 @@ still_named_in() { # word what file...
 
 @test "nothing in the tree names AirDrop but the places that take it off a computer that had it" {
   named_only_in airdrop AirDrop "${AIRDROP[@]}"
+}
+
+@test "what .gitattributes marks as others' words is not read, and nothing else is left out" {
+  # The pathspec leaves out the files so marked, and only them: what it
+  # reads and what is marked add up to the whole tree.
+  local vendored
+  vendored=$(git -C "$REPO_ROOT" ls-files -- ':(attr:linguist-vendored)')
+  [ -n "$vendored" ]
+  [ "$(git -C "$REPO_ROOT" ls-files | wc -l)" -eq "$(($(git -C "$REPO_ROOT" ls-files -- "$OURS" | wc -l) + $(wc -l <<<"$vendored")))" ]
+  # And only text kept as it was published is marked.
+  run grep -v -e '^#' -e '^$' -e '^src/adblock/lists/\*\.txt ' "$REPO_ROOT/.gitattributes"
+  [ "$status" -eq 1 ]
 }
 
 @test "each place allowed to name AirDrop still does" {

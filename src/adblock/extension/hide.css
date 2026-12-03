@@ -1,0 +1,26 @@
+/*
+ * Nova Ad Block's stylesheet: the room a page keeps for an ad, hidden.
+ *
+ * The ads themselves never load: Chrome's rules block them. What is left is
+ * the empty box the page set aside, often with a size of its own. Each
+ * selector below is an ad network's own markup, as its documentation tells
+ * publishers to write it, so that nothing a site names for itself is hidden
+ * (a class such as "ad" or "banner" is often a site's own content).
+ */
+ins.adsbygoogle,
+amp-ad,
+amp-embed,
+amp-sticky-ad,
+[id^="div-gpt-ad"],
+[id^="google_ads_iframe"],
+iframe[src*="googlesyndication.com"],
+iframe[src*="doubleclick.net"],
+iframe[src*="amazon-adsystem.com"],
+[id^="taboola-"],
+.trc_related_container,
+.OUTBRAIN,
+#carbonads,
+[id^="ezoic-pub-ad-placeholder"],
+.adthrive-ad {
+  display: none !important;
+}

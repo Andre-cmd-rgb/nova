@@ -1,0 +1,50 @@
+{
+  "manifest_version": 3,
+  "name": "Nova Ad Block",
+  "description": "Blocks ads and trackers on websites with Chrome's own engine, from EasyList, EasyPrivacy and EasyList Italy.",
+  "version": "2026.12.3",
+  "minimum_chrome_version": "121",
+  "update_url": "file:///usr/share/nova/browser/adblock/updates.xml",
+  "icons": {
+    "16": "icons/16.png",
+    "32": "icons/32.png",
+    "48": "icons/48.png",
+    "128": "icons/128.png"
+  },
+  "permissions": [
+    "declarativeNetRequest"
+  ],
+  "declarative_net_request": {
+    "rule_resources": [
+      {
+        "id": "easylist",
+        "enabled": true,
+        "path": "rules/easylist.json"
+      },
+      {
+        "id": "easyprivacy",
+        "enabled": true,
+        "path": "rules/easyprivacy.json"
+      },
+      {
+        "id": "easylistitaly",
+        "enabled": true,
+        "path": "rules/easylistitaly.json"
+      }
+    ]
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "http://*/*",
+        "https://*/*"
+      ],
+      "css": [
+        "hide.css"
+      ],
+      "all_frames": true,
+      "match_origin_as_fallback": true,
+      "run_at": "document_start"
+    }
+  ]
+}
