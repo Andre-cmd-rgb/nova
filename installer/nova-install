@@ -62,6 +62,9 @@ OFFLINE_REPO=${NOVA_OFFLINE_REPO:-$STICK/nova/repo}
 RELEASE_FILE=${NOVA_RELEASE_FILE:-$SHARE/release.toml}
 CPUINFO=${NOVA_CPUINFO:-/proc/cpuinfo}
 MEMINFO=${NOVA_MEMINFO:-/proc/meminfo}
+# The kernel's own files: its map of the memory (iomem), which the list of bad
+# memory in the firmware is checked against (install-ram.bash).
+PROC=${NOVA_PROC:-/proc}
 PCI_DEVICES=${NOVA_PCI_DEVICES_PATH:-/sys/bus/pci/devices}
 LOG=${NOVA_INSTALL_LOG:-/var/log/nova-install.log}
 DMI=${NOVA_DMI_PATH:-/sys/class/dmi/id}
@@ -112,6 +115,8 @@ if [[ -r ${BASH_SOURCE[0]%/*}/ui.bash ]]; then
   source "${BASH_SOURCE[0]%/*}/install-packages.bash"
   # shellcheck source=installer/install-system.bash
   source "${BASH_SOURCE[0]%/*}/install-system.bash"
+  # shellcheck source=src/patch/bin/nova-patch-ram
+  source "${BASH_SOURCE[0]%/*}/../src/patch/bin/nova-patch-ram"
   # shellcheck source=installer/install-ram.bash
   source "${BASH_SOURCE[0]%/*}/install-ram.bash"
 else
@@ -133,6 +138,8 @@ else
   source "$SHARE/install-packages.bash"
   # shellcheck source=installer/install-system.bash
   source "$SHARE/install-system.bash"
+  # shellcheck source=src/patch/bin/nova-patch-ram
+  source "$SHARE/nova-patch-ram"
   # shellcheck source=installer/install-ram.bash
   source "$SHARE/install-ram.bash"
 fi

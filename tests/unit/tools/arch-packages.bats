@@ -113,7 +113,9 @@ packages() { "$REPO_ROOT/tools/arch-packages" --release "$SCRATCH/release.toml" 
     files+=($file)
   done
   files+=(tools/arch-packages)
-  for file in $(sed -n 's|^ *source "${BASH_SOURCE\[0\]%/\*}/\(.*\)"$|installer/\1|p' installer/nova-install); do files+=("$file"); done
+  for file in $(sed -n 's|^ *source "${BASH_SOURCE\[0\]%/\*}/\(.*\)"$|installer/\1|p' installer/nova-install); do
+    files+=("$(realpath -m --relative-to=. -- "$file")")
+  done
   ((${#files[@]} > 8))
   for file in "${files[@]}"; do
     [[ -f $file ]] || { echo "no $file"; false; }

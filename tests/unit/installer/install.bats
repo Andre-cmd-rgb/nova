@@ -30,6 +30,19 @@ setup() {
 teardown() { teardown_scratch; }
 
 GiB=$((1024 * 1024 * 1024))
+
+# On the stick nova-install sources what it shares from its share
+# (/usr/share/nova-installer), where tools/build-iso puts it: each by name,
+# the install-*.bash stages by their glob.
+@test "tools/build-iso puts on the stick each file the installer sources from its share" {
+  local file missing=()
+  for file in $(sed -nE 's|^[[:space:]]*source "\$SHARE/([^"]+)"$|\1|p' "$REPO_ROOT/installer/nova-install"); do
+    [[ $file == install-*.bash && -f $REPO_ROOT/installer/$file ]] && continue
+    grep -qF "\"\$share/$file\"" "$REPO_ROOT/tools/build-iso" || missing+=("$file")
+  done
+  grep -qF 'for stage in "$root"/installer/install-*.bash; do' "$REPO_ROOT/tools/build-iso" || missing+=(install-*.bash)
+  [ "${#missing[@]}" -eq 0 ] || { printf 'not on the stick: %s\n' "${missing[@]}"; false; }
+}
 V3_FLAGS="flags : fpu sse avx avx2 bmi1 bmi2 f16c fma abm movbe xsave"
 
 pci() { # name class vendor device

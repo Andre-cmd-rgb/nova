@@ -64,6 +64,8 @@ install -Dm755 "$root/installer/nova-install" "$airootfs/usr/local/bin/nova-inst
 install -Dm644 "$root/installer/ui.bash" "$share/ui.bash"
 install -Dm644 "$root/installer/setup.bash" "$share/setup.bash"
 install -Dm644 "$root/installer/wifi.bash" "$share/wifi.bash"
+# The list of bad memory's reader, which install-ram.bash reads the firmware's with.
+install -Dm644 "$root/src/patch/bin/nova-patch-ram" "$share/nova-patch-ram"
 for stage in "$root"/installer/install-*.bash; do
   install -Dm644 "$stage" "$share/${stage##*/}"
 done

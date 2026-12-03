@@ -15,6 +15,8 @@ setup() {
   export NOVA_EFI_PATH="$SCRATCH/sys/firmware/efi"
   export NOVA_TARGET="$SCRATCH/mnt"
   export NOVA_INSTALL_LOG="$SCRATCH/install.log"
+  # The kernel's map of the memory, which the list is checked against.
+  export NOVA_PROC="$SCRATCH/proc"
   mkdir -p "$NOVA_EFI_PATH/efivars" "$NOVA_TARGET/etc/limine-entry-tool.d" "$SCRATCH/bin" "$SCRATCH/proc"
   : >"$NOVA_INSTALL_LOG"
   write_file "$SCRATCH/sys/class/dmi/id/product_uuid" $'4c4c4544-0051-3010-8052-b4c04f4e4d32\n'
@@ -42,7 +44,7 @@ EOF
 teardown() { teardown_scratch; }
 
 firmware_list() { # line...
-  { printf '\x07\x00\x00\x00'; printf '%s\n' "$@"; } >"$VAR"
+  { printf '\x07\x00\x00\x00'; printf '%s\n' "nova-bad-memory 1" "$@"; } >"$VAR"
 }
 
 @test "the firmware's list becomes the new system's memory patch, said in one line" {
@@ -57,11 +59,17 @@ firmware_list() { # line...
   fails grep -q limine-update "$SCRATCH/calls"
 }
 
-@test "two spots are said as two" {
+@test "two spots are said as two, and two the patch joins as one" {
   firmware_list 'memmap=4K$0x1d4e1a000' 'memmap=4K$0x65c5f4000'
   run keep_bad_memory
   [[ $output == *"This computer has 2 bad memory spots; Nova keeps them out of use"* ]]
   [ "$(grep -c "^KERNEL_CMDLINE" "$NOVA_TARGET/etc/limine-entry-tool.d/85-nova-patch-ram.conf")" -eq 2 ]
+
+  # Within 1 MiB of each other, the patch keeps them as one.
+  rm -r "$NOVA_TARGET/etc/nova" "$NOVA_TARGET/etc/limine-entry-tool.d/85-nova-patch-ram.conf"
+  firmware_list 'memmap=4K$0x1d4e1a000' 'memmap=4K$0x1d4e1c000'
+  run keep_bad_memory
+  [[ $output == *"This computer has 1 bad memory spot; Nova keeps it out of use"* ]]
 }
 
 @test "no list, a damaged one, or a portable install: nothing is carried, nothing said" {
@@ -75,11 +83,31 @@ firmware_list() { # line...
   [ -z "$output" ]
   [ ! -s "$SCRATCH/calls" ]
 
+  # Lists no Nova writes, by the rules every Nova reads it by: at 0 (on x86
+  # a limit on memory, which turns physical KASLR off), over where the
+  # kernel unpacks itself, past the end of this computer's memory.
+  printf '%s\n' '00001000-0009ffff : System RAM' '00100000-6fffffff : System RAM' \
+    '100000000-87fffffff : System RAM' >"$NOVA_PROC/iomem"
+  for bad in 'memmap=4K$0x0' 'memmap=65536K$0x1000000' 'memmap=4K$0x880000000'; do
+    firmware_list "$bad"
+    run keep_bad_memory
+    [ -z "$output" ] || { echo "$bad: $output"; false; }
+    [ ! -s "$SCRATCH/calls" ]
+  done
+
   firmware_list 'memmap=4K$0x65c5f4000'
   portable_mode
   run keep_bad_memory
   [ -z "$output" ]
   [ ! -e "$NOVA_TARGET/etc/nova/patches/ram" ]
+}
+
+@test "a list in a newer form than this installer reads is said, and left" {
+  { printf '\x07\x00\x00\x00'; printf '%s\n' 'nova-bad-memory 2' 'bad 0x65c5f4000 4K'; } >"$VAR"
+  run keep_bad_memory
+  [ "$status" -eq 0 ]
+  [[ $output == *"Could not carry this computer's bad memory over: a newer Nova listed it."* ]]
+  [ ! -s "$SCRATCH/calls" ]
 }
 
 @test "a patch the new system cannot make is a warning, and the install goes on" {
