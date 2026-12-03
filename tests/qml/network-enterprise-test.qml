@@ -235,6 +235,13 @@ ShellRoot {
 
   function identityAsked() { return keys(field("Identity (user@domain)")) }
 
+  // The fields back, one of them with the keys, as focusFields gives them a
+  // turn after they show.
+  function fieldsAsked() {
+    return field("Passphrase") !== null
+      && [field("Identity (user@domain)"), field(Model.DOMAIN_PLACEHOLDER), field("Passphrase")].some(keys)
+  }
+
   // The panel's PanelSurface, which its widget keeps among its data.
   function surface() {
     for (const child of panel.data) if (child.keys !== undefined && child.host !== undefined) return child
@@ -523,7 +530,7 @@ ShellRoot {
     shows(() => keys(news("Wrong password")), () => {
       press(Qt.Key_W, Qt.Key_Space, Qt.Key_Tab)
       same([networking.wifiEnabled, fakeBar.switches, panel.failure !== null], [true, 0, true], "w, Space and Tab typed on into it do nothing")
-      when(() => field("Passphrase") !== null, stillUnchecked, "after two seconds, the password is asked again")
+      shows(fieldsAsked, stillUnchecked, "after two seconds, the password is asked again")
     }, "the box that says so has the keys")
   }
 
@@ -539,7 +546,7 @@ ShellRoot {
     enter()
     when(() => !panel.busy, () => {
       same(addLine(), made("eduroam", "ana@Uni.it", ""), "a try with what was typed then is not checked")
-      when(() => field("Passphrase") !== null, retyped, "the password asked again")
+      shows(fieldsAsked, retyped, "the password asked again")
     }, "the second join without the check ends")
   }
 
@@ -659,7 +666,7 @@ ShellRoot {
     same([eduroam.connects, panel.busy, !!panel.doing && panel.doing.scripted], [1, true, false], "a known network: its saved profile joined")
     eduroam.connectionFailed(ConnectionFailReason.NoSecrets)
     same([panel.busy, panel.failure && panel.failure.why], [false, "Passphrase required"], "its secrets failed: said")
-    when(() => field("Identity (user@domain)") !== null, () => {
+    shows(identityAsked, () => {
       start(4, test.certError("eduroam"))
       type("ana@uni.it", "secret")
       when(() => !panel.busy, knownOffer, "the known network's join ends")
@@ -799,7 +806,7 @@ ShellRoot {
   // The identity given a realm: the domain is no longer asked for, and the
   // realm is what is checked.
   function realmAfter() {
-    when(() => field("Identity (user@domain)") !== null, () => {
+    shows(fieldsAsked, () => {
       retype(field("Identity (user@domain)"), "bob@lab.corp.it")
       check(field(Model.DOMAIN_PLACEHOLDER) === null, "an identity with a realm: no domain asked for")
       start(4, test.refused("staff"))
