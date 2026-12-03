@@ -1058,6 +1058,7 @@ Item {
         width: p.inner
         appearance: root.appearance
         onCommand: function (argv, changes) { root.run(argv, Asked.under("appearance", changes)) }
+        onFailed: function (message) { settingsState.failure = message }
       }
 
       Section {
