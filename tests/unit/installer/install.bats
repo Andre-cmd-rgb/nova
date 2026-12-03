@@ -961,14 +961,29 @@ sda $((477 * GiB)) false false sata Samsung"
   [ "$(disk_held /dev/nvme0n1)" = '"Windows" ntfs 952.6G  ·  "SYSTEM" vfat 260M' ]
   [ "$(disk_held /dev/nvme0n1 40)" = '"Windows" ntfs 952.6G  ·  +1 more' ]
   [ "$(disk_held /dev/nvme0n1 25)" = '"Windows" ntfs 952.6G' ]
+  # The largest cut short where it alone does not fit, its label first.
+  [ "$(disk_held /dev/nvme0n1 15)" = '"Windows" nt...' ]
   [ "$(disk_held /dev/nvme0n1 10)" = '2 partitions' ]
   [ "$(disk_held /dev/sda)" = 'ext4 476.9G' ]
+  [ "$(disk_held /dev/sda 8)" = '1 partition' ]
   stub_gum 1
   COLUMNS=100 step_disk 2>/dev/null
   [ "${DISK_LINE%%$'\t'*}" = /dev/sda ]
-  # As much as the column holds, 62 wide.
-  grep -q -- 'nvme0n1    1.0 TB  WD_BLACK  ·  "Windows" ntfs 952.6G	' "$GUM_LOG"
+  # The list runs past the column, to 80 wide.
+  grep -q -- 'nvme0n1    1.0 TB  WD_BLACK  ·  "Windows" ntfs 952.6G  ·  "SYSTEM" vfat 260M' "$GUM_LOG"
   grep -q -- 'sda      512.2 GB  Samsung   ·  ext4 476.9G' "$GUM_LOG"
+}
+
+# A backup drive is told from the disk to erase by its label: on an 80-column
+# console, beside a long model name, the label still shows.
+@test "disk list: at 80 columns, a labelled partition's name shows beside a long model" {
+  questions_setup
+  lsblk_disks() { disks_json <<<"sdb $((2000 * 1000 * 1000 * 1000)) false false sata WDC_WD20EZRZ-00Z5HB0"; }
+  disk_contents() { echo 'sdb1  1.8T  ext4  "Backup"'; }
+  stub_gum 0
+  COLUMNS=80 step_disk 2>/dev/null
+  grep -q -- 'sdb  2.0 TB  WDC_WD20EZRZ-00Z5HB0  ·  "Backup" ext4 1.8T' "$GUM_LOG"
+  fails grep -q 'partitions\?\b' "$GUM_LOG"
 }
 
 @test "summary: the disk that is erased in the warning colour, the labels in grey" {

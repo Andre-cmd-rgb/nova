@@ -106,7 +106,8 @@ step_keymap() {
 # What a disk holds, for the list of disks: each partition's label, file
 # system and size, the largest first (on a Windows disk, Windows), the ones
 # with neither label nor file system left out. With a width, as many as fit,
-# and how many more there are.
+# and how many more there are; the largest cut short when it alone does not
+# fit, so that its label still says whose disk it is.
 disk_held() { # disk [width]
   local width=${2:-0} entries=() i out='' more
   mapfile -t entries < <(disk_contents "$1" | awk '{
@@ -127,8 +128,11 @@ disk_held() { # disk [width]
         out+="  ·  +$((${#entries[@]} - i)) more"
       elif ((${#entries[i]} <= width)); then
         out=${entries[i]}
+      elif ((width >= 12)); then
+        out="${entries[i]:0:width-3}..."
       else
-        out="${#entries[@]} partitions"
+        out="${#entries[@]} partition"
+        ((${#entries[@]} == 1)) || out+=s
       fi
       break
     fi
@@ -137,7 +141,11 @@ disk_held() { # disk [width]
   printf '%s' "$out"
 }
 
+# The list runs wider than the column, to 80 columns from its left edge: what
+# each disk holds is what tells a backup drive from the disk to erase.
 step_disk() {
+  # shellcheck disable=SC2034 # ui_list_width's, for this screen alone
+  local UI_LIST_MAX=80
   local disks=() options=() names=() sizes=() models=() i path size model held label selected='' problem=''
   local name_width=0 size_width=0 model_width=0
   mapfile -t disks < <(candidate_disks)
@@ -154,7 +162,7 @@ step_disk() {
   # as much as fits beside the cursor.
   for i in "${!disks[@]}"; do
     printf -v label '%-*s  %*s  %-*s' "$name_width" "${names[i]}" "$size_width" "${sizes[i]}" "$model_width" "${models[i]}"
-    held=$(disk_held "${disks[i]%%$'\t'*}" $(($(ui_frame_width) - 2 - ${#label} - 5)))
+    held=$(disk_held "${disks[i]%%$'\t'*}" $(($(ui_list_width) - 2 - ${#label} - 5)))
     label="$label${held:+  ·  $held}"
     label=${label//[,$'\t']/ }
     label=${label%"${label##*[! ]}"}

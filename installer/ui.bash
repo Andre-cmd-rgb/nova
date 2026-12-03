@@ -45,6 +45,10 @@ UI_COLORS=${NOVA_UI_COLORS:-${BASH_SOURCE[0]%/*}/colors.toml}
 
 # The widest the column of questions gets, on a wide screen.
 UI_FRAME_MAX=64
+# How wide a list may run, from the column's left edge on, where a screen
+# wants it wider than the column (the disks', whose lines say what each one
+# holds); empty, the column's width.
+UI_LIST_MAX=''
 
 # The escape that writes in one of the sixteen: said, or into the variable
 # named, which starts no subshell (the wordmark's lines and the install's
@@ -118,6 +122,19 @@ ui_frame_width() { # [columns]
   width=$((cols - 4))
   ((width <= UI_FRAME_MAX)) || width=$UI_FRAME_MAX
   ((width >= 1)) || width=1
+  echo "$width"
+}
+
+# A list's width: the column's, or UI_LIST_MAX's, as far as the console goes
+# past the column's right edge.
+ui_list_width() {
+  local cols width
+  cols=$(ui_columns)
+  width=$(ui_frame_width "$cols")
+  if [[ -n $UI_LIST_MAX ]] && ((UI_LIST_MAX > width)); then
+    width=$((cols - $(ui_margin "$cols") - 1))
+    ((width <= UI_LIST_MAX)) || width=$UI_LIST_MAX
+  fi
   echo "$width"
 }
 
@@ -322,13 +339,13 @@ ui_field_width() {
   if ((cols > 7)); then echo $(($(ui_frame_width "$cols") - 3)); else echo 1; fi
 }
 
-# A list's label too wide for the column, beside the cursor ("» "), is cut
-# to fit, ending in "...", and then <suffix>: gum would draw it past the
-# column to the screen's edge. The console's fonts have no single-glyph
+# A list's label too wide for the column (or UI_LIST_MAX's width), beside
+# the cursor ("» "), is cut to fit, ending in "...", and then <suffix>: gum
+# would draw it past the column to the screen's edge. The console's fonts have no single-glyph
 # ellipsis.
 ui_fit() { # label [suffix]
   local room
-  room=$(($(ui_frame_width) - 2))
+  room=$(($(ui_list_width) - 2))
   ((room > 3)) || room=4
   printf '%s' "$1" | LC_ALL=C.UTF-8 awk -v room="$room" -v suffix="${2:-}" "$UI_AWK_COLUMNS"'
     function width(text,   w, i) { for (i = 1; i <= length(text); i++) w += columns(substr(text, i, 1)); return w + 0 }
