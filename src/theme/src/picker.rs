@@ -139,7 +139,7 @@ fn session_in(environ: &[u8]) -> Session {
 
 /// A thumbnail for each image, generated in parallel where missing. An image
 /// whose thumbnail cannot be made is shown as itself.
-fn thumbnails(paths: &Paths, images: &[PathBuf]) -> Vec<PathBuf> {
+pub fn thumbnails(paths: &Paths, images: &[PathBuf]) -> Vec<PathBuf> {
     let dir = paths.cache.join("thumbnails");
     if fs::create_dir_all(&dir).is_err() {
         return images.to_vec();

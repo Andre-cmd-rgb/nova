@@ -1,12 +1,19 @@
 //! Backgrounds, and which one each theme uses.
 //!
-//! A theme offers its own backgrounds (the wordmark rendered in its palette),
-//! the user's images for that theme in ~/.config/nova/backgrounds/<theme>/, and
-//! the user's shared images in ~/.config/nova/backgrounds/.
+//! Offered: Nova's wallpapers (/usr/share/nova/wallpapers/<theme>.jpg, one
+//! drawn for each theme, the theme's own first), the theme's own backgrounds
+//! (the wordmark rendered in its palette), and the user's pictures in
+//! ~/Pictures/Wallpapers, where `bg add` and the desktop portal's "Set as
+//! Background" copy them. Pictures in ~/.config/nova/backgrounds/<theme>/ (for
+//! that theme) and ~/.config/nova/backgrounds/ (for every theme), the places of
+//! Nova before, are offered too.
 //!
 //! A theme remembers the background picked for it. A theme with no pick of its
-//! own uses the latest shared image picked, so a photo stays put across theme
-//! switches; failing that, its wordmark.
+//! own uses the latest shared picture picked, so a photo stays put across theme
+//! switches; failing that, Nova's wallpaper drawn for it, or its wordmark.
+//! Picking one of Nova's wallpapers is a pick for the theme alone; picking the
+//! one drawn for the theme in use also lets go of the shared picture, so that
+//! every theme shows its own again.
 
 use std::env;
 use std::fs;
@@ -15,9 +22,10 @@ use std::process::{Command, Stdio};
 
 use crate::backdrop;
 use crate::error::{bail, Context, Error, Result};
-use crate::fsutil::{self, images_in, is_image, replace_symlink};
+use crate::fsutil::{self, images_in, is_image, remove_if_present, replace_symlink};
 use crate::paths::Paths;
 use crate::picker;
+use crate::picture::{self, Links};
 use crate::theme;
 
 fn by_theme(paths: &Paths) -> PathBuf {
@@ -33,21 +41,102 @@ fn current_theme(paths: &Paths) -> Result<String> {
 }
 
 /// The background last picked for `theme`, else the latest shared pick.
-pub fn chosen(paths: &Paths, theme: &str) -> Option<PathBuf> {
+fn chosen(paths: &Paths, theme: &str) -> Option<PathBuf> {
     [by_theme(paths).join(theme), shared(paths)]
         .iter()
         .filter_map(|link| fs::read_link(link).ok())
         .find(|target| target.is_file())
 }
 
-/// Every background offered for the current theme, in display order.
-pub fn list(paths: &Paths) -> Result<Vec<PathBuf>> {
+/// Nova's wallpaper drawn for `theme`, if it has one.
+pub fn made_for(paths: &Paths, theme: &str) -> Option<PathBuf> {
+    images_in(&paths.nova_wallpapers())
+        .into_iter()
+        .find(|image| image.file_stem().is_some_and(|stem| *stem == *theme))
+}
+
+/// The background `theme` shows: its pick, the shared pick, or Nova's
+/// wallpaper drawn for it. None leaves it the wordmark.
+pub fn for_theme(paths: &Paths, theme: &str) -> Option<PathBuf> {
+    chosen(paths, theme).or_else(|| made_for(paths, theme))
+}
+
+/// Who a background offered is from.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Origin {
+    Nova,
+    User,
+}
+
+impl Origin {
+    pub fn word(self) -> &'static str {
+        match self {
+            Origin::Nova => "nova",
+            Origin::User => "user",
+        }
+    }
+}
+
+/// Every background offered for the current theme, in display order: Nova's
+/// wallpaper for it, the theme's own, Nova's others, then the user's. A
+/// picture reached by two paths is offered once.
+pub fn offered(paths: &Paths) -> Result<Vec<(PathBuf, Origin)>> {
     let theme = current_theme(paths)?;
     let user = paths.config.join("backgrounds");
-    let mut images = images_in(&paths.theme().join("backgrounds"));
-    images.extend(images_in(&user.join(&theme)));
-    images.extend(images_in(&user));
-    Ok(images)
+    let own = made_for(paths, &theme);
+    let mut all: Vec<(PathBuf, Origin)> = Vec::new();
+    all.extend(own.clone().map(|image| (image, Origin::Nova)));
+    let nova = images_in(&paths.theme().join("backgrounds"))
+        .into_iter()
+        .chain(
+            images_in(&paths.nova_wallpapers())
+                .into_iter()
+                .filter(|image| Some(image) != own.as_ref()),
+        );
+    all.extend(nova.map(|image| (image, Origin::Nova)));
+    let mine = [user.join(&theme), user, paths.wallpapers()]
+        .into_iter()
+        .flat_map(|dir| images_in(&dir));
+    all.extend(mine.map(|image| (image, Origin::User)));
+    let mut seen = Vec::new();
+    all.retain(|(image, _)| {
+        let real = fs::canonicalize(image).unwrap_or_else(|_| image.clone());
+        let new = !seen.contains(&real);
+        seen.push(real);
+        new
+    });
+    Ok(all)
+}
+
+pub fn list(paths: &Paths) -> Result<Vec<PathBuf>> {
+    Ok(offered(paths)?
+        .into_iter()
+        .map(|(image, _)| image)
+        .collect())
+}
+
+/// `bg list --thumbnails`: each background, its thumbnail (made where it is
+/// missing; the picture itself where none can be), whose it is ("nova" or
+/// "user") and the file it is, as `bg current` prints the one in use;
+/// tab-separated.
+pub fn list_with_thumbnails(paths: &Paths) -> Result<Vec<String>> {
+    let offered = offered(paths)?;
+    let images: Vec<PathBuf> = offered.iter().map(|(image, _)| image.clone()).collect();
+    let thumbnails = picker::thumbnails(paths, &images);
+    Ok(offered
+        .iter()
+        .zip(thumbnails)
+        .map(|((image, origin), thumb)| {
+            let real = fs::canonicalize(image).unwrap_or_else(|_| image.clone());
+            format!(
+                "{}\t{}\t{}\t{}",
+                image.display(),
+                thumb.display(),
+                origin.word(),
+                real.display()
+            )
+        })
+        .collect())
 }
 
 pub fn current(paths: &Paths) -> Option<PathBuf> {
@@ -89,10 +178,14 @@ pub fn set(paths: &Paths, image: &Path) -> Result<()> {
         let picks = by_theme(paths);
         fs::create_dir_all(&picks).context(picks.display())?;
         replace_symlink(&image, &picks.join(&theme))?;
-        let theme_specific = image.starts_with(paths.theme())
+        let novas = image.starts_with(paths.nova_wallpapers());
+        let theme_specific = novas
+            || image.starts_with(paths.theme())
             || image.starts_with(paths.config.join("backgrounds").join(&theme));
         if !theme_specific {
             replace_symlink(&image, &shared(paths))?;
+        } else if novas && made_for(paths, &theme).is_some_and(|own| own == image) {
+            remove_if_present(&shared(paths)).context(shared(paths).display())?;
         }
     }
     if adaptive {
@@ -123,6 +216,37 @@ fn position(paths: &Paths, images: &[PathBuf]) -> Option<usize> {
     images
         .iter()
         .position(|i| fs::canonicalize(i).is_ok_and(|i| i == current))
+}
+
+/// `bg add [--set] [--no-symlinks] <image>...`: copies each picture into
+/// ~/Pictures/Wallpapers, where the pickers offer it, under its own name; one
+/// there already is left where it is, a file of the same name and bytes is
+/// taken for the same picture, and another of the same name is never written
+/// over (the copy is "name (2).jpg"). Returns where each one is now. Each is
+/// opened once and copied from that open file: a regular file that begins as
+/// a picture does, of at most 256 MB, and with `Links::Refuse` (an app's,
+/// through the desktop portal) one reached through no link, into a
+/// Wallpapers folder that is no link either (picture.rs). Nothing is copied
+/// unless every one is such a picture.
+pub fn add(paths: &Paths, images: &[&Path], links: Links) -> Result<Vec<PathBuf>> {
+    let dir = paths.wallpapers();
+    let mut opened = Vec::with_capacity(images.len());
+    for image in images {
+        if !is_image(image) {
+            bail!("{}: not a picture Nova can show", image.display());
+        }
+        opened.push(picture::open(image, links)?);
+    }
+    let folder = picture::Folder::open(&dir, links)?;
+    let mut kept = Vec::with_capacity(opened.len());
+    for picture in opened {
+        if fs::canonicalize(&dir).is_ok_and(|dir| picture.real.parent() == Some(&dir)) {
+            kept.push(dir.join(picture.real.file_name().unwrap_or_default()));
+            continue;
+        }
+        kept.push(picture.copy_into(&folder)?);
+    }
+    Ok(kept)
 }
 
 pub fn next(paths: &Paths) -> Result<()> {

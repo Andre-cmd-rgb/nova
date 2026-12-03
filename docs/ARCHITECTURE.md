@@ -105,6 +105,7 @@ How files reach a system:
 | | `~/.config/locale.conf` | the language apps use (`LANG`) and the region's formats (`LC_TIME`, `LC_NUMERIC`, `LC_MONETARY`, `LC_MEASUREMENT`, `LC_PAPER`), as `nova locale` writes it: the session reads it at login (`10-nova`), `nova-launch` gives it to each app it starts, and `nova locale` gives a change to systemd's and D-Bus's environment for what they start; a locale in it that glibc has not made is passed over; without it, the system's `/etc/locale.conf` holds. All three read it alike (`tests/unit/session/fixtures/locale.conf` and `locale-nul.conf` are each one's test): a regular file of 64 KiB at most with no NUL in it, else none, as a FIFO or a device would hold the login, an app or Settings up, and sh's `read` would drop a NUL; of its lines, those that set a locale variable, spaces before them or not, the value up to its first space, a quote off each end, the last line for a variable counting. A space is ASCII's (a tab, a vertical tab, a form feed or a carriage return too), not a no-break or an em space, and a byte that is not UTF-8 is read as any other |
 | User state | `~/.local/state/nova/` | `current/`, `rendered/`, `backgrounds/`, `aur/`; `power-profile-plugged-in`: the power mode chosen plugged in; `monitors.json`: the displays as Settings keeps them; `input.json`: the keyboard's layouts and the pointer as Settings keeps them; `notifications.json`: Do Not Disturb, and its schedule's last turn; `calendar.json`: how far the calendar's reminders have been looked at; `calendar-sync/`: what each calendar's server last had, and how each account's last sync went; `calculator.json`: the Calculator's history, and Basic or Scientific, the angle's unit and the history pane as last left; `adaptive`: the adaptive theme's Auto, Dark or Light; `welcome-pending`: a new account's, from Nova's skel, until it closes the welcome; `flathub-auto-updated`: when Flathub's apps last updated by themselves |
 | | `~/.local/state/nova-<plugin>/` | a plugin's history |
+| User pictures | `~/Pictures/Wallpapers/` (in the folder `XDG_PICTURES_DIR` names) | the backgrounds the user added: Settings' Add…, an app's Set as Background, `nova theme bg add` |
 | User data | `~/.local/share/nova/calendar/` | the calendars: `calendar.ics`, the one on this computer, and one file for each account's calendar and each subscription |
 | | `~/.local/share/nova-dictation/` | the speech model, downloaded at dictation's first use |
 | | `~/.local/share/flatpak/` | Flathub's apps, as the App Center installs them: flatpak's own |
@@ -218,7 +219,7 @@ Nova's themes live in `/usr/share/nova/themes/`. A theme of the same name in `~/
    - every template (`~/.config/nova/templates/*.tpl`, then Nova's) rendered with the palette, unless the theme already ships that file;
    - the wordmark background `backgrounds/nova.svg`.
 2. **Swap atomically:** `current/theme` is a symlink, replaced by one rename. Readers see the old theme or the new one, never a mix.
-3. **Pick the background:** the one last chosen for this theme, else the latest shared photo chosen, else the wordmark.
+3. **Pick the background:** the one last chosen for this theme, else the latest shared photo chosen, else Nova's wallpaper drawn for the theme (`/usr/share/nova/wallpapers/<name>.jpg`), else the wordmark.
 4. **Tell the shell:** a `themeTransition` IPC fades to the new background and recolors the shell in one step.
    - Meanwhile the lock's backdrop is made (`src/theme/src/backdrop.rs`): the background shrunk to 384 pixels and blurred as the lock showed it, in `current/backdrop.ppm`, about 250 KB. Its header names what it was made of (the picture's path, size and time), so a theme that keeps the photo skips it, and `nova-theme refresh` makes one that is missing (the first login after an update from a Nova without backdrops). One that cannot be made is removed. `nova-theme backdrop` makes it again whatever is there. Each is made under the theme's lock, and `refresh` and `backdrop`, which change neither theme nor background, mirror it for the greeter themselves when they changed it.
 5. **Apply** (`nova-theme-apply`, in parallel):
@@ -262,11 +263,13 @@ The shade and the background (`nova-background`) draw a frame only when what the
 
 ### Backgrounds
 
-`nova theme bg pick|next|set`:
+`nova theme bg pick|next|set|add|list`:
 
-- A theme offers its own backgrounds, `~/.config/nova/backgrounds/<theme>/`, and the shared `~/.config/nova/backgrounds/`.
+- **What a theme offers**, in this order (`bg list`; Settings → Appearance and the background picker show the same list, `bg list --thumbnails`): Nova's wallpaper drawn for it, its own backgrounds (the wordmark), Nova's wallpapers for the other themes, `~/.config/nova/backgrounds/<theme>/`, `~/.config/nova/backgrounds/`, and `~/Pictures/Wallpapers/`.
+- **Adding** (`bg add`, Settings' Add…, the portal's Set as Background) copies a picture into `~/Pictures/Wallpapers/` under its own name, never over another file (a second `sea.jpg` is `sea (2).jpg`), and the same bytes again are the same file (`src/theme/src/picture.rs`). Each is opened once and copied from that open file to a hidden file in the folder, opened once too, then named with a rename that never replaces one (where a file system has no such rename, some FUSE ones, a file made only where none is): a regular file that begins as a JPEG, PNG, GIF, WebP, BMP or SVG does (an SVG's first element `<svg>`, so no web page), of 256 MB at most; with `--no-symlinks` (the portal's) no link anywhere in its path, and a Wallpapers folder that is no link; a file of the same name there is compared without following it. The copy's name is the picture's own without control characters, a hidden file a killed copy left is removed by the next (one of a process gone, or of this one's own number), and a full disk is said of where the copy was going.
+- **A background deleted** leaves its theme's link to nothing: `nova-theme refresh`, at login, sets the theme again, which takes the one it would have without that pick.
 - Each theme remembers its pick in `~/.local/state/nova/backgrounds/by-theme/`.
-- A pick from the shared folder also becomes the default for themes that have no pick of their own.
+- A pick that is not Nova's nor the theme's own also becomes the default for themes that have no pick of their own; picking the wallpaper Nova drew for the theme in use lets go of it, so every such theme shows its own again.
 - Each `bg set` makes the lock's backdrop of the new picture (above) and mirrors both for the greeter.
 
 ### The cursor
