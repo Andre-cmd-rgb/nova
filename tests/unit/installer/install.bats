@@ -1562,14 +1562,20 @@ EOF
 
 # --- the apps ------------------------------------------------------------------
 
-@test "apps: Chrome online, through the step's own sudo rule, and nothing else; offline or failed, the welcome offers it" {
+@test "apps: Chrome online, through the step's own sudo rule, and nothing else; offline or failed, the new system installs it once online" {
   export NOVA_TARGET=$SCRATCH/mnt
   TARGET=$NOVA_TARGET
   mkdir -p "$TARGET/etc/sudoers.d"
   curl() { return 0; }
   mount() { return 0; }
-  # The step's sudo rule, as it is written.
-  install() { [[ $* != *nova-install-apps.sudoers* ]] || cat >"$SCRATCH/rule"; }
+  # The step's sudo rule, and the file that leaves Chrome for later, as they
+  # are written.
+  install() {
+    case $* in
+      *nova-install-apps.sudoers*) cat >"$SCRATCH/rule" ;;
+      *" $TARGET/var/lib/nova/browser-pending") cat >"$SCRATCH/pending" ;;
+    esac
+  }
   rm() { :; }
   umount() { return 0; }
   as_user() { shift; echo "$*" >>"$SCRATCH/ran"; [[ -z ${CHROME_FAILS:-} ]]; }
@@ -1578,17 +1584,23 @@ EOF
   [ "$(cat "$SCRATCH/rule")" = 'ada ALL=(root) NOPASSWD: /usr/lib/nova/bin/nova-update-apply --packages-only *' ]
   # Chrome alone: VS Code, Claude Code and Codex are the App Center's.
   [ "$(cat "$SCRATCH/ran")" = 'nova-apps-install --noconfirm --only google-chrome' ]
-  # A build that fails is said in the log, and the install goes on.
+  # Built: nothing left for later.
+  [ ! -e "$SCRATCH/pending" ]
+  # A build that fails is said, the install goes on, and the new system
+  # builds Chrome for the account once online (nova-browser-install).
   CHROME_FAILS=1 run install_apps ada
   [ "$status" -eq 0 ]
-  [[ $(said "$output") == *"Chrome did not install; the welcome offers it at the first login."* ]]
-  # Offline: nothing built, and what comes later said.
+  [[ $(said "$output") == *"Chrome did not install here; it installs by itself once the computer is online."* ]]
+  [ "$(cat "$SCRATCH/pending")" = ada ]
+  # Offline: nothing built, the same file, and one line that says so.
+  command rm "$SCRATCH/pending"
   curl() { return 7; }
   : >"$SCRATCH/ran"
   run install_apps ada
   [ "$status" -eq 0 ]
-  [[ $(said "$output") == *"No internet: the welcome offers Chrome at the first login online."* ]]
+  [[ $(said "$output") == *"No internet: Chrome installs by itself once the computer is online."* ]]
   [ ! -s "$SCRATCH/ran" ]
+  [ "$(cat "$SCRATCH/pending")" = ada ]
 }
 
 @test "the skel: Chrome for the web, web pages and PDFs, as the account starts" {

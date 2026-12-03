@@ -150,6 +150,8 @@ ShellRoot {
     same(Model.missing({ browsers: ["chrome"], editors: ["nvim"] }), [], "Chrome there: none missing")
     same(Model.missing({ browsers: ["firefox"], editors: [] }), [], "another browser there: that one is chosen, none missing")
     same(Model.missing({ browsers: [], editors: ["code"] }), code, "no browser at all: Chrome, the default")
+    same(Model.missing({ browsers: [], editors: [], browserPending: true }), [], "Chrome on its way by itself: not offered again")
+    same(Model.missing({ browsers: [], editors: [], browserPending: false }), code, "none on its way: offered")
     same(Model.missing(undefined), [], "nothing known before the state is read")
 
     same(Model.apps("", {}, code), { detail: "Not installed", action: "install" }, "not installed: Install")

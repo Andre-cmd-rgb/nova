@@ -18,7 +18,7 @@ Super is the key with the Windows logo.
 ## The first minutes
 
 - The computer starts into the lock screen. The first unlock after a start takes your password; after that a fingerprint works too, if you enrolled one.
-- The welcome comes after the first unlock, one page each for what the installer could not set: Wi-Fi when there is no connection, the theme, the night light, Chrome when the computer was installed offline and is online now, and the few keys worth learning. Closing it ends it; `nova welcome` opens it again.
+- The welcome comes after the first unlock, one page each for what the installer could not set: Wi-Fi when there is no connection, the theme, the night light, and the few keys worth learning. Closing it ends it; `nova welcome` opens it again.
 - `nova help` lists every command, and `nova help <group>` one group's.
 
 ## The menu

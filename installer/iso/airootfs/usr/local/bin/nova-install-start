@@ -258,7 +258,7 @@ main() {
       ui_note "This stick installs over the network. Connect with iwctl, then run nova-install-start again."
       exit 0
     fi
-    ui_note "Chrome is offered at your first login online."
+    ui_note "Chrome installs by itself once the computer is online."
     echo >&2
     ui_ask ui_confirm "Install without a network?" || exit 0
   fi

@@ -269,12 +269,14 @@ create_user() {
 
 # Chrome, the default browser, which Nova's skel names already (its
 # mimeapps.list): built from its AUR recipe, since it may not be passed on,
-# so online only. Never fatal: the system is complete without it, and the
-# welcome offers it at the first login online.
+# so online only. Never fatal: the system is complete without it, and where
+# it could not be built here, the new system builds it by itself once online
+# (browser_later).
 install_apps() { # user
   local user=$1 rule=$TARGET/etc/sudoers.d/90-nova-install-apps
   if ! curl -fsI --max-time 10 -o /dev/null https://aur.archlinux.org/; then
-    info "No internet: the welcome offers Chrome at the first login online."
+    info "No internet: Chrome installs by itself once the computer is online."
+    browser_later "$user"
     return 0
   fi
   say "Installing Chrome"
@@ -287,12 +289,21 @@ install_apps() { # user
   install -m 440 /dev/stdin "$held" <<<"$user ALL=(root) NOPASSWD: /usr/lib/nova/bin/nova-update-apply --packages-only *"
   install -m 440 /dev/null "$rule"
   CLEANUP+=("$rule")
-  if ! mount --bind "$held" "$rule"; then
-    warn "Chrome did not install; the welcome offers it at the first login."
-  else
-    as_user "$user" nova-apps-install --noconfirm --only google-chrome ||
-      warn "Chrome did not install; the welcome offers it at the first login."
+  local built=0
+  if mount --bind "$held" "$rule"; then
+    ! as_user "$user" nova-apps-install --noconfirm --only google-chrome || built=1
     umount -- "$rule" || true
   fi
   rm -f -- "$rule" "$held"
+  if ((!built)); then
+    warn "Chrome did not install here; it installs by itself once the computer is online."
+    browser_later "$user"
+  fi
+}
+
+# Chrome left for the new system: nova-browser-install.timer, on in every
+# Nova and inert without this file, builds and installs it once the computer
+# is online, for the account the file names, then removes the file.
+browser_later() { # user
+  install -Dm644 /dev/stdin "$TARGET/var/lib/nova/browser-pending" <<<"$1"
 }

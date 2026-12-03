@@ -17,7 +17,8 @@
 //   portal      a network that wants a sign-in first, which a notification
 //               offers
 //   nightlight  the night light's service is on
-//   missing     Chrome's package, while there is no browser
+//   missing     Chrome's package, while there is no browser and none is
+//               coming by itself
 //   installing  nova update is installing them now
 
 var order = ["welcome", "wifi", "look", "nightlight", "apps", "keys"]
@@ -53,11 +54,14 @@ function next(from, facts) {
 
 // Chrome, the browser an install online builds, as the package nova apps
 // install builds, while Settings' state has no browser installed at all
-// (apps.browsers, by short name): an install with no internet, or one whose
-// build failed. A browser there, whichever it is, is the one chosen: [].
+// (apps.browsers, by short name): an install whose answers left the apps
+// out. A browser there, whichever it is, is the one chosen: []. So is one on
+// its way (apps.browserPending): after an install with no internet, or whose
+// build failed, the computer installs Chrome by itself once online
+// (nova-browser-install), and a second build from here would race it.
 // Nothing before the state is read.
 function missing(apps) {
-  if (!apps || !apps.browsers) return []
+  if (!apps || !apps.browsers || apps.browserPending === true) return []
   return apps.browsers.length === 0 ? ["google-chrome"] : []
 }
 

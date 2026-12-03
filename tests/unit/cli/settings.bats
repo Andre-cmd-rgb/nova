@@ -10,6 +10,7 @@ setup() {
   export NOVA_DMI_PATH="$SCRATCH/dmi"
   export NOVA_RFKILL_PATH="$SCRATCH/rfkill"
   export NOVA_USB_PATH="$SCRATCH/usb" XDG_RUNTIME_DIR="$SCRATCH/run"
+  export NOVA_BROWSER_PENDING="$SCRATCH/browser-pending"
   mkdir -p "$NOVA_USB_PATH" "$XDG_RUNTIME_DIR"
   mkdir -p "$HOME" "$NOVA_PATH/default" "$NOVA_PATH/shell/plugins" "$NOVA_POWER_SUPPLY" "$NOVA_DMI_PATH" "$SCRATCH/bin" "$SCRATCH/sys"
   cp "$REPO_ROOT/data/defaults/shell.json" "$NOVA_PATH/default/"
@@ -308,6 +309,14 @@ state() { nova-settings state | jq -c "$1"; }
   stub google-chrome-stable
   stub nova-cmd-default-browser 'echo firefox.desktop'
   [ "$(state '[.apps.browsers, .apps.browser]')" = '[["chrome","firefox"],"firefox"]' ]
+}
+
+# After an install that could not build Chrome, the installer's file says it
+# comes by itself once online; the welcome does not offer it again.
+@test "state: whether Chrome is on its way by itself, as the installer's file says" {
+  [ "$(state '.apps.browserPending')" = false ]
+  echo ada >"$NOVA_BROWSER_PENDING"
+  [ "$(state '.apps.browserPending')" = true ]
 }
 
 # Settings kept its own copy of the browsers, editors and terminals to choose

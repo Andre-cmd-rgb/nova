@@ -19,6 +19,8 @@ USB=${NOVA_USB_PATH:-/sys/bus/usb/devices}
 PROC=${NOVA_PROC:-/proc}
 REPOFILE=${NOVA_REPOFILE:-/etc/pacman.d/nova-repo}
 MIRRORLIST=${NOVA_MIRRORLIST:-/etc/pacman.d/nova-mirrorlist}
+# The installer's word that Chrome is still to come (nova-browser-install).
+BROWSER_PENDING=${NOVA_BROWSER_PENDING:-/var/lib/nova/browser-pending}
 # The shell's settings as the shell has them (in_effect): the same path the
 # shell reads, which is not under XDG_CONFIG_HOME.
 source nova-shell-config
@@ -162,9 +164,13 @@ widgets_json() {
 
 # The default apps, and the installed ones to choose from: each helper's
 # own list (--installed), the one it sets from. A copy here lacked Brave
-# Origin, which nova-default-browser takes.
+# Origin, which nova-default-browser takes. browserPending: Chrome installs by
+# itself once online, as the installer could not build it.
 defaults_json() {
+  local pending=false
+  [[ ! -e $BROWSER_PENDING ]] || pending=true
   jq -nc \
+    --argjson pending "$pending" \
     --arg browser "$(quiet nova-default-browser)" \
     --arg editor "$(quiet nova-default-editor)" \
     --arg terminal "$(quiet nova-default-terminal)" \
@@ -172,7 +178,8 @@ defaults_json() {
     --arg editors "$(quiet nova-default-editor --installed)" \
     --arg terminals "$(quiet nova-default-terminal --installed)" \
     "$LINES"' {browser: $browser, editor: $editor, terminal: $terminal,
-      browsers: ($browsers | lines), editors: ($editors | lines), terminals: ($terminals | lines)}'
+      browsers: ($browsers | lines), editors: ($editors | lines), terminals: ($terminals | lines),
+      browserPending: $pending}'
 }
 
 # How many lines a command prints; 0 when it fails.

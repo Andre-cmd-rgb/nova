@@ -1,0 +1,13 @@
+[Unit]
+Description=Try to install Chrome every few minutes until it is in
+# Inert on every computer the installer did not leave the file on.
+ConditionPathExists=/var/lib/nova/browser-pending
+
+[Timer]
+# A minute after boot, then three minutes after each try ends: a computer
+# that comes online gets Chrome within minutes, with nobody asked.
+OnBootSec=1min
+OnUnitInactiveSec=3min
+
+[Install]
+WantedBy=timers.target

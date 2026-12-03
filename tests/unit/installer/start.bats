@@ -247,3 +247,27 @@ $'      eduroam                           8021x               **\n'
   [ "$status" -eq 0 ]
   [ -z "$output" ]
 }
+
+@test "offline, from a stick that carries the packages: one line says Chrome comes by itself, then the install is asked for" {
+  export NOVA_ANSWERS="$SCRATCH/no-answers" NOVA_OFFLINE_REPO="$SCRATCH/repo"
+  mkdir -p "$NOVA_OFFLINE_REPO"
+  : >"$NOVA_OFFLINE_REPO/nova-offline.db"
+  ui_console_begin() { :; }
+  nova-install() { echo us; }
+  loadkeys() { :; }
+  get_online() { return 1; }
+  where_nova_goes() { echo where >>"$SCRATCH/went"; }
+  run_install() { echo install >>"$SCRATCH/went"; }
+  stub_gum yes
+  run main
+  [ "$status" -eq 0 ]
+  [[ $(said "$output") == *"Chrome installs by itself once the computer is online."* ]]
+  grep -q 'Install without a network?' "$GUM_LOG"
+  [ "$(paste -sd' ' "$SCRATCH/went")" = "where install" ]
+  # No: nothing installs.
+  : >"$SCRATCH/went"
+  stub_gum '!1'
+  run main
+  [ "$status" -eq 0 ]
+  [ ! -s "$SCRATCH/went" ]
+}

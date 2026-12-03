@@ -16,10 +16,11 @@ import "Asked.js" as Asked
 // first), and closing it, on any page, is the account done with it (nova
 // welcome done). A page comes only where it matters (WelcomeModel.js): the
 // Wi-Fi where there is no network to be on, the theme, the night light,
-// Chrome where the install could not build it (it had no internet), and
-// the keys. Continue passes any of them by. The pages are Settings' own
-// parts, and what they change Settings' commands, run as Settings runs them
-// (SettingsState).
+// Chrome where there is no browser and none on its way (an install whose
+// answers left the apps out; one that could not build Chrome installs it by
+// itself once online), and the keys. Continue passes any of them by. The
+// pages are Settings' own parts, and what they change Settings' commands, run
+// as Settings runs them (SettingsState).
 //
 //   nova-shell shell summon nova.welcome '{"page":"look"}'
 Item {

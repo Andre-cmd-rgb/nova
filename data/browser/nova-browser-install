@@ -1,0 +1,94 @@
+#!/bin/bash
+# nova-browser-install: Chrome, once the computer is online, after an install
+# that could not build it.
+#
+# Chrome is the browser an install has, and it may not be redistributed, so
+# the installer builds it at its end. Without the internet, or when that build
+# failed, it leaves /var/lib/nova/browser-pending instead, which names the
+# account. While that file is there, nova-browser-install.timer runs this as
+# root every few minutes: without the internet it ends at once; with it, it
+# builds Chrome, installs it, and removes the file. Nothing is asked: Chrome
+# is what the install was to have.
+#
+# makepkg refuses root, and a package the account built could be swapped by
+# any program of the account's before root installed it. So the recipe is
+# built by a user that exists for the build alone (systemd-run's DynamicUser),
+# in a folder only it can write (CacheDirectory, under the root-only
+# /var/cache/private), and the package goes in from there as Settings' and
+# the App Center's do (nova-update-apply --packages-only): never as a partial
+# upgrade, nor while an update runs. The recipe's commit is then remembered
+# for the account, as nova apps install remembers it, so that nova update
+# builds the next release unasked. A build or an install that fails leaves the
+# file for the next run, and says why in the journal.
+set -euo pipefail
+
+# As root, no NOVA_ variable is read, here or by what this runs: they are
+# test seams (tests/unit/tools/installed-tree.bats).
+if ((EUID == 0)); then for seam in $(compgen -e -X '!NOVA_*'); do unset "$seam"; done; fi
+
+PENDING=${NOVA_BROWSER_PENDING:-/var/lib/nova/browser-pending}
+# Where the build user's CacheDirectory is, as it and root see it.
+BUILD=${NOVA_BROWSER_BUILD:-/var/cache/nova-browser-build}
+AUR=${NOVA_AUR:-https://aur.archlinux.org}
+BIN=${NOVA_BIN:-/usr/lib/nova/bin}
+APP=google-chrome
+
+say() { printf 'nova-browser-install: %s\n' "$*" >&2; }
+
+# The build, as a user of its own, into $BUILD/out: its result file's lines
+# are nova apps install --build's.
+build() {
+  systemd-run --wait --pipe --quiet --collect --service-type=exec \
+    --property=DynamicUser=yes --property=CacheDirectory="${BUILD##*/}" \
+    --property=Nice=10 --property=IOSchedulingClass=idle \
+    --setenv=HOME="$BUILD" --setenv=TMPDIR="$BUILD/tmp" \
+    -- /bin/bash -c 'mkdir -p "$HOME/out" "$TMPDIR" && exec "$1" --build "$HOME/out" --only "$2"' _ \
+    "$BIN/nova-apps-install" "$APP"
+}
+
+main() {
+  [[ -e $PENDING ]] || return 0
+  local account home line commit file
+  if pacman -Q "$APP" >/dev/null 2>&1; then
+    rm -f -- "$PENDING"
+    return 0
+  fi
+  # Not online yet: the timer tries again.
+  curl -fsI --max-time 10 -o /dev/null "$AUR/" 2>/dev/null || return 0
+
+  read -r account <"$PENDING" || account=''
+  [[ $account =~ ^[a-z_][a-z0-9_-]*$ ]] && home=$(getent passwd "$account" | cut -d: -f6) && [[ -n $home ]] || {
+    say "$PENDING names no account (${account:-nothing}); Chrome is left to the App Center"
+    rm -f -- "$PENDING"
+    return 1
+  }
+
+  rm -rf -- "$BUILD/out" "$BUILD/tmp"
+  say "building Chrome from its AUR recipe"
+  build || true
+  line=$(grep -m 1 "^built $APP " "$BUILD/out/result" 2>/dev/null) || {
+    say "Chrome did not build; it is tried again on the next run"
+    rm -rf -- "$BUILD/out" "$BUILD/tmp"
+    return 1
+  }
+  read -r _ _ commit file <<<"$line"
+  if [[ ! $commit =~ ^[0-9a-f]{40,64}$ || $file != "$BUILD/out/"* || $file == *..* || ! -f $file ]]; then
+    say "the build's result is not one of a package it built: $line"
+    rm -rf -- "$BUILD/out" "$BUILD/tmp"
+    return 1
+  fi
+  if ! "$BIN/nova-update-apply" --packages-only --package "$file"; then
+    say "Chrome built, but did not go in; it is tried again on the next run"
+    rm -rf -- "$BUILD/out" "$BUILD/tmp"
+    return 1
+  fi
+  rm -rf -- "$BUILD/out" "$BUILD/tmp"
+  runuser -u "$account" -- env -u XDG_STATE_HOME HOME="$home" "$BIN/nova-apps-install" --record "$APP" "$commit" ||
+    say "Chrome is in, but its recipe's commit was not remembered for $account"
+  rm -f -- "$PENDING"
+  say "Chrome is installed"
+}
+
+if [[ ${BASH_SOURCE[0]} == "$0" ]]; then
+  main "$@"
+fi
