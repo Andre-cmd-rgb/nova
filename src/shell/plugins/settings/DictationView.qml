@@ -1,17 +1,20 @@
 import QtQuick
 import Quickshell.Io
+import Quickshell.Services.Pipewire
 import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
+import "MicrophoneModel.js" as Mic
 
 // Dictation's page in Settings: the speech model, downloaded or not (Super+D
-// offers it too), whether nova-dictationd has it in memory now, the last
-// dictation's words, and the user's own spellings (vocab.toml). It asks
-// `nova dictation` and systemd, never nova-dictationd's socket: a look at
-// this page does not start it. The download is the dictation plugin's
-// (Dictation.qml), asked for through `nova-shell dictation`: it goes on, with
-// the pill's progress bar, once Settings is closed, and this page shows it
-// again when opened.
+// offers it too), the microphone it records from (Automatic: not Bluetooth
+// headphones' while they play music), whether nova-dictationd has it in
+// memory now, the last dictation's words, and the user's own spellings
+// (vocab.toml). It asks `nova dictation` and systemd, never
+// nova-dictationd's socket: a look at this page does not start it. The
+// download is the dictation plugin's (Dictation.qml), asked for through
+// `nova-shell dictation`: it goes on, with the pill's progress bar, once
+// Settings is closed, and this page shows it again when opened.
 Column {
   id: root
   spacing: Style.space(22)
@@ -30,6 +33,25 @@ Column {
   property bool running: false
   property real memory: 0
   property string last: ""
+  // The microphones, as plain snapshots (a list holding PipeWire's nodes
+  // outlives the ones that go, and takes Quickshell down with them), and
+  // `nova dictation microphone --shell`: the one chosen, and Automatic's.
+  readonly property var pipewireNodes: Pipewire.nodes ? Pipewire.nodes.values : []
+  property var microphones: []
+  property var microphone: Mic.read("")
+  // Why the last choice of a microphone did not stick, or "".
+  property string microphoneFailure: ""
+  onPipewireNodesChanged: {
+    syncMicrophones()
+    // A microphone come or gone, or headphones gone from music to a call
+    // and back: Automatic's may be another.
+    microphoneLater.restart()
+  }
+
+  function syncMicrophones() {
+    var list = Mic.inputs(pipewireNodes)
+    if (JSON.stringify(list) !== JSON.stringify(microphones)) microphones = list
+  }
 
   readonly property bool engine: readiness !== "" && readiness.indexOf("no-engine") !== 0
   readonly property bool ready: readiness === "ready"
@@ -73,6 +95,19 @@ Column {
   function refresh() {
     if (!checkProc.running) checkProc.running = true
     look()
+    lookMicrophone()
+  }
+
+  function lookMicrophone() {
+    if (!microphoneProc.running) microphoneProc.running = true
+  }
+
+  // "" is Automatic.
+  function chooseMicrophone(value) {
+    var label = Mic.labelIn(microphones, value)
+    chooser.command = value === "" ? ["nova-dictation", "microphone", "automatic"]
+      : ["nova-dictation", "microphone", value, label || value]
+    chooser.running = true
   }
 
   function look() {
@@ -90,6 +125,7 @@ Column {
   }
 
   Component.onCompleted: {
+    syncMicrophones()
     refresh()
     lookDownload()
   }
@@ -113,6 +149,34 @@ Column {
     interval: 4000
     running: root.confirmRemove
     onTriggered: root.confirmRemove = false
+  }
+
+  Timer {
+    id: microphoneLater
+    interval: 500
+    onTriggered: if (root.visible) root.lookMicrophone()
+  }
+
+  Connections {
+    target: Pipewire
+    function onDefaultAudioSourceChanged() { microphoneLater.restart() }
+  }
+
+  Process {
+    id: microphoneProc
+    command: ["nova-dictation", "microphone", "--shell"]
+    stdout: StdioCollector {
+      onStreamFinished: root.microphone = Mic.read(text)
+    }
+  }
+
+  Process {
+    id: chooser
+    stderr: StdioCollector { id: chooserErrors }
+    onExited: function (code) {
+      root.microphoneFailure = code === 0 ? "" : Util.failureText(chooserErrors.text, "Could not choose that microphone.")
+      root.lookMicrophone()
+    }
   }
 
   Process {
@@ -228,6 +292,19 @@ Column {
       visible: root.ready
       label: "Hold Super+D and speak"
       detail: "The words are pasted when you let go. A tap listens until the next press; Esc cancels."
+    }
+
+    // nova-dictationd records from it (src/dictation/src/mic.rs).
+    Line {
+      visible: root.engine
+      label: "Microphone"
+      detail: root.microphoneFailure || Mic.detail(root.microphones, root.microphone)
+
+      Dropdown {
+        options: Mic.choices(root.microphones, root.microphone)
+        value: root.microphone.chosen
+        onChanged: function (value) { root.chooseMicrophone(value) }
+      }
     }
 
     Line {

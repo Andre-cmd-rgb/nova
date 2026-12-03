@@ -240,6 +240,55 @@ waits_for() { # file [pattern]: up to three seconds
   grep -qx '"quick shell" = "Quickshell"' "$file"
 }
 
+@test "microphone says Automatic's, and which headphones it keeps playing" {
+  local built_in=alsa_input.pci-0000_00_1f.3-platform-skl_hda_dsp_generic.HiFi__Mic1__source
+  stub nova-dictationd "[[ \$1 == --microphone ]] && printf '%s\\t%s\\t%s\\n' $built_in 'Digital Microphone' 'HD 450SE'"
+  run cmd_microphone
+  [ "$status" -eq 0 ]
+  [ "$output" = "Automatic: Digital Microphone, so that HD 450SE keeps playing music in full quality." ]
+  run cmd_microphone --shell
+  [ "$output" = "$(printf '\t\t%s\tDigital Microphone\tHD 450SE' "$built_in")" ]
+  stub nova-dictationd "printf '%s\\t%s\\t\\n' $built_in 'Digital Microphone'"
+  run cmd_microphone
+  [ "$output" = "Automatic: Digital Microphone." ]
+  # PipeWire not answering.
+  stub nova-dictationd 'exit 1'
+  run cmd_microphone
+  [ "$status" -eq 0 ]
+  [ "$output" = "Automatic: the default input." ]
+}
+
+@test "microphone <node> <name> keeps the choice, a line each, and automatic forgets it" {
+  stub nova-dictationd "printf 'mic\\tDigital Microphone\\t\\n'"
+  run cmd_microphone bluez_input.00:1B:66:00:00:01 "HD 450SE"
+  [ "$status" -eq 0 ]
+  file=$HOME/.config/nova/dictation/microphone
+  [ "$MICROPHONE" = "$file" ]
+  [ "$(cat "$file")" = "$(printf 'bluez_input.00:1B:66:00:00:01\nHD 450SE')" ]
+  run cmd_microphone --shell
+  [ "$output" = "$(printf 'bluez_input.00:1B:66:00:00:01\tHD 450SE\tmic\tDigital Microphone\t')" ]
+  run cmd_microphone
+  [[ $output == "HD 450SE, as chosen"* ]]
+  run cmd_microphone automatic
+  [ "$status" -eq 0 ]
+  [ ! -e "$file" ]
+  run cmd_microphone --shell
+  [ "$output" = "$(printf '\t\tmic\tDigital Microphone\t')" ]
+  # A name of two lines would be two settings.
+  run cmd_microphone "$(printf 'a\nb')"
+  [ "$status" -eq 1 ]
+  [ ! -e "$file" ]
+  # Words it does not take.
+  run cmd_microphone --other
+  [ "$status" -eq 2 ]
+  [[ $output == "Usage: nova dictation microphone "* ]]
+  run cmd_microphone automatic now
+  [ "$status" -eq 2 ]
+  run cmd_microphone mic "Digital Microphone" more
+  [ "$status" -eq 2 ]
+  [ ! -e "$file" ]
+}
+
 @test "insert puts the text on the clipboard and has Hyprland press Ctrl+V, down then up" {
   stub hyprctl '[[ $1 == activewindow ]] && echo "{\"class\":\"google-chrome\",\"tags\":[\"default-opacity*\"]}"; true'
   run cmd_insert "Hola, ¿qué tal? "

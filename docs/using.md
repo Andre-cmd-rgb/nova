@@ -73,7 +73,7 @@ Open it from the menu, or with `nova settings <page>`. A page shows only where t
 | Sound | outputs, inputs, volumes | `sound` |
 | Displays | resolution, refresh rate, scale, rotation, arrangement; the [night light](#night-light) | `displays` |
 | Keyboard & Mouse | layouts, key repeat, pointer speed, scrolling, tap to click | `keyboard` |
-| Dictation | the speech model, the last dictation, your spellings | `dictation` |
+| Dictation | the speech model, the microphone, the last dictation, your spellings | `dictation` |
 | Printers | printers, their queues and ink; Add Printer | `printers` |
 | Battery | measured battery life, health, where a battery that ends early runs out, charge limit, the lid and the power button | `battery` |
 | Performance | the power mode, the discrete GPU, the undervolt | `performance` |
@@ -111,6 +111,7 @@ Hold Super+D and speak; the words are pasted where the cursor is when you let go
 - Fillers ("uh", "um") are left out, a stumbled word is written once, and "scratch that" takes back the words since the last comma or full stop.
 - The words stay on the clipboard in place of what it held, but out of its history; `nova dictation last` prints them again.
 - Words it writes another way go in your spellings (`nova dictation vocab`), a line each: `"hyper land" = "Hyprland"`.
+- It records from your input in Settings → Sound, but not from Bluetooth headphones' microphone while they play music: that would switch them to a call, with a gap in the music and then a call's sound. It takes the computer's own microphone then, and the headphones keep playing as they were. A call already on is dictated into as it is. **Settings → Dictation → Microphone** picks one for dictation alone (`nova dictation microphone`).
 
 ### Calculator and Quick Look
 
