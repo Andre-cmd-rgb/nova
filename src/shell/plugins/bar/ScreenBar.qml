@@ -17,6 +17,9 @@ Scope {
   required property Item bar
 
   readonly property var screen: modelData
+  // The tooltip's window and card, for tests/qml/bar-tooltip-test.qml.
+  readonly property alias tipWindow: bubbleWindow
+  readonly property alias tipCard: bubble
 
   // A layer window along the top of the screen, as deep as <depth>, drawn
   // over whatever the screen shows there.
