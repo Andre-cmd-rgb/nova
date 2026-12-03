@@ -457,13 +457,14 @@ save" ]
   [ "$(calls | grep 'connection add')" = "nmcli connection add type wifi con-name eduroam (joining) ssid eduroam connection.uuid U connection.autoconnect no wifi-sec.key-mgmt wpa-eap 802-1x.eap peap 802-1x.phase2-auth mschapv2 802-1x.identity ana@uni.it 802-1x.auth-timeout 8 802-1x.system-ca-certs yes 802-1x.domain-suffix-match uni.it" ]
 }
 
-@test "a profile of anything else's that checks too little counts for nothing, and the look says so: an authority alone (the system's bundle as a file, a folder, a school's own), a subject-match, a public suffix, a list with one, a name without an authority" {
+@test "a profile of anything else's that checks too little counts for nothing, and the look says so: an authority alone (the system's bundle as a file, a folder, a school's own, beside the system's or not), a subject-match, a public suffix, a list with one, a name without an authority" {
   printf 'a certificate\n' >"$HOME/ca.pem"
   # Its certificate, system CAs, domain-suffix-match and other settings.
   cases=(
     "/etc/ssl/certs/ca-certificates.crt|no||"
     "|no||802-1x.ca-path=/etc/ssl/certs"
     "$HOME/ca.pem|no||"
+    "$HOME/ca.pem|yes||"
     "|yes||802-1x.subject-match=radius.uni.it"
     "$HOME/ca.pem|no||802-1x.subject-match=/CN=radius.uni.it"
     "|yes|ac.uk|"
