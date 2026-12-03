@@ -353,6 +353,10 @@ install_app() {
   ((${#new_extras[@]} == 0)) || say "With it: ${new_extras[*]}"
   ((${#new_drivers[@]} == 0)) || say "With this computer's graphics drivers: ${new_drivers[*]}"
   stdbuf -oL pacman -S --needed --noconfirm -- "$target" "${extras[@]}" "${drivers[@]}"
+  # Asked for by name: the app is the user's now, though another app had
+  # brought it in (--needed leaves such a one a dependency), so the menu lists
+  # it and nothing takes it out with what brought it.
+  pacman -D --asexplicit -- "$target" >/dev/null
   # Dependencies, as pacman would have made them: they go with the app.
   ((${#new_extras[@]} + ${#new_drivers[@]} == 0)) || pacman -D --asdeps -- "${new_extras[@]}" "${new_drivers[@]}" >/dev/null
   ((${#RECIPE_AFTER[@]} == 0)) || run_after "${RECIPE_AFTER[@]}"

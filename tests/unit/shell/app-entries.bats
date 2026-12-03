@@ -11,6 +11,30 @@ setup() {
   mkdir -p "$HOME/.local/share/applications" "$SCRATCH/system/applications" \
     "$SCRATCH/flatpak/applications" "$SCRATCH/app"
   SCAN=$REPO_ROOT/src/shell/services/hidden-entries.sh
+  # A pacman of the test's own, which knows no packages until a test names
+  # some in $SCRATCH/owners ("<file> <package>"), $SCRATCH/deps (the ones
+  # installed as dependencies) and $SCRATCH/nova-deps (what Nova needs).
+  mkdir -p "$SCRATCH/bin"
+  : >"$SCRATCH/owners"
+  : >"$SCRATCH/deps"
+  : >"$SCRATCH/nova-deps"
+  cat >"$SCRATCH/bin/pacman" <<'PACMAN'
+#!/bin/bash
+case $1 in
+  -Qqd) cat "$SCRATCH/deps" ;;
+  -Qi) [[ $2 == nova ]] || exit 1
+    printf 'Name            : nova\nDepends On      : %s\nOptional Deps   : None\n' "$(tr '\n' ' ' <"$SCRATCH/nova-deps")" ;;
+  -Qo) shift 2
+    for file in "$@"; do
+      package=$(awk -v f="$file" '$1 == f { print $2 }' "$SCRATCH/owners")
+      if [[ -n $package ]]; then echo "$file is owned by $package 1.0-1"
+      else echo "error: No package owns $file" >&2; fi
+    done ;;
+  *) exit 1 ;;
+esac
+PACMAN
+  chmod +x "$SCRATCH/bin/pacman"
+  export SCRATCH PATH=$SCRATCH/bin:$PATH
 }
 
 teardown() { teardown_scratch; }
@@ -60,4 +84,48 @@ entry() { # dir id lines...
   [ "$status" -eq 0 ]
   [ "$(list discrete "$output")" = "kde-game steam " ]
   [ "$(list hidden "$output")" = "" ]
+}
+
+@test "hidden: a helper, which came only as a dependency of another app and not of Nova" {
+  entry "$SCRATCH/system" lstopo
+  entry "$SCRATCH/system" kdenlive
+  entry "$SCRATCH/system" files
+  entry "$SCRATCH/system" helper-hidden-too NoDisplay=true
+  entry "$HOME/.local/share" mine
+  printf '%s\n' "$SCRATCH/system/applications/lstopo.desktop hwloc" \
+    "$SCRATCH/system/applications/kdenlive.desktop kdenlive" \
+    "$SCRATCH/system/applications/files.desktop nautilus" \
+    "$SCRATCH/system/applications/helper-hidden-too.desktop hwloc" >"$SCRATCH/owners"
+  printf '%s\n' hwloc nautilus >"$SCRATCH/deps"
+  printf '%s\n' 'nautilus>=49' gum >"$SCRATCH/nova-deps"
+  run bash "$SCAN" Hyprland
+  [ "$status" -eq 0 ]
+  [ "$(list hidden "$output")" = "helper-hidden-too lstopo " ]
+  [ "$(grep -c helper-hidden-too <<<"$output")" -eq 1 ]
+}
+
+@test "hidden: an app installed by name is shown, beside helpers that are hidden" {
+  entry "$SCRATCH/system" lstopo
+  entry "$SCRATCH/system" gimp
+  printf '%s\n' "$SCRATCH/system/applications/lstopo.desktop hwloc" \
+    "$SCRATCH/system/applications/gimp.desktop gimp" >"$SCRATCH/owners"
+  printf '%s\n' hwloc babl >"$SCRATCH/deps"
+  echo nautilus >"$SCRATCH/nova-deps"
+  run bash "$SCAN" Hyprland
+  [ "$status" -eq 0 ]
+  [ "$(list hidden "$output")" = "lstopo " ]
+}
+
+@test "hidden: no helper at all while pacman does not say what Nova needs" {
+  entry "$SCRATCH/system" files
+  entry "$SCRATCH/system" lstopo
+  printf '%s\n' "$SCRATCH/system/applications/files.desktop nautilus" \
+    "$SCRATCH/system/applications/lstopo.desktop hwloc" >"$SCRATCH/owners"
+  printf '%s\n' nautilus hwloc >"$SCRATCH/deps"
+  # As while pacman updates the nova package: no entry for it.
+  sed -i 's/^  -Qi) \[\[ $2 == nova \]\] || exit 1$/  -Qi) exit 1/' "$SCRATCH/bin/pacman"
+  grep -q '^  -Qi) exit 1' "$SCRATCH/bin/pacman"
+  run bash "$SCAN" Hyprland
+  [ "$status" -eq 0 ]
+  [ "$output" = "" ]
 }

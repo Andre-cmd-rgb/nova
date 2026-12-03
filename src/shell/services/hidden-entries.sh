@@ -3,8 +3,8 @@
 #
 #   hidden <id>    an entry this desktop does not list: one marked Hidden or
 #                  NoDisplay, one whose OnlyShowIn names none of the desktops
-#                  in $1 (a colon-separated list, as XDG_CURRENT_DESKTOP), and
-#                  one whose NotShowIn names one of them
+#                  in $1 (a colon-separated list, as XDG_CURRENT_DESKTOP), one
+#                  whose NotShowIn names one of them, and a helper (below)
 #   discrete <id>  an entry that asks to run on the discrete GPU:
 #                  PrefersNonDefaultGPU=true, or KDE's older
 #                  X-KDE-RunOnDiscreteGpu=true
@@ -46,11 +46,48 @@ collect "$HOME/.nix-profile/share/applications"
 
 (( ${#files[@]} > 0 )) || exit 0
 
+# A helper is an entry of a package that came in only because another app
+# needs it: pacman installed it as a dependency, and not one of Nova's own.
+# Hardware Locality (lstopo, from hwloc, which Kdenlive's libraries need) is
+# one: a tool nobody installed and nobody means to open. An app installed by
+# name, from the App Center or with pacman -S, is shown; so are Flatpaks and
+# the user's own entries, which no package owns. The entries of the packages
+# Nova depends on are Nova's choice, made in launcher.hides. When pacman does
+# not say what Nova depends on (as while it updates the nova package, whose
+# entry is gone until its files are in), no helper is hidden: else Files and
+# Nova's other apps, all dependencies, would leave the menu.
+helpers() {
+  command -v pacman >/dev/null || return 0
+  local line file package owned='^(.+) is owned by ([^ ]+) [^ ]+$'
+  local -A at_path dependency nova
+  local -i at
+  for ((at = 0; at < ${#files[@]}; at++)); do at_path[${files[at]}]=$at; done
+  while IFS= read -r package; do dependency[$package]=1; done < <(LC_ALL=C pacman -Qqd 2>/dev/null)
+  ((${#dependency[@]})) || return 0
+  # "Depends On : a  b>=1  c", over as many lines as it takes.
+  while IFS= read -r package; do [[ -z $package ]] || nova[$package]=1; done < <(LC_ALL=C pacman -Qi nova 2>/dev/null |
+    awk '/^Depends On/ { on = 1; sub(/^[^:]*:/, ""); print; next } on && /^ / { print; next } { on = 0 }' |
+    tr -s ' ' '\n' | sed -E 's/[<>=].*//')
+  ((${#nova[@]})) || return 0
+  # "<file> is owned by <package> <version>", a line for each file a package owns.
+  while IFS= read -r line; do
+    [[ $line =~ $owned ]] || continue
+    file=${BASH_REMATCH[1]} package=${BASH_REMATCH[2]}
+    [[ -n ${at_path[$file]+set} && -n ${dependency[$package]+set} && -z ${nova[$package]+set} ]] || continue
+    at=${at_path[$file]}
+    [[ -z ${hidden_at[$at]+set} ]] || continue
+    hidden_at[$at]=1
+    printf 'hidden %s\n' "${ids[at]}"
+  done < <(LC_ALL=C pacman -Qo -- "${files[@]}" 2>/dev/null)
+}
+
 # awk prints, for each file it picks, which list and the file's place in the
 # list of files, which gives its ID. It reads the files itself with getline,
 # all in BEGIN, so that a file it cannot open is simply in neither list rather
 # than the end of the scan.
+declare -A hidden_at
 while read -r list at; do
+  [[ $list != hidden ]] || hidden_at[$((at - 1))]=1
   printf '%s %s\n' "$list" "${ids[at - 1]}"
 done < <(awk -v desktops="$desktops" '
   # Whether the ;-separated <list> names one of the desktops.
@@ -88,3 +125,5 @@ done < <(awk -v desktops="$desktops" '
     exit
   }
 ' "${files[@]}" 2>/dev/null)
+
+helpers

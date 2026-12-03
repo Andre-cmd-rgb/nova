@@ -51,6 +51,8 @@ teardown() { teardown_scratch; }
   run "$APPLY" install gimp
   [ "$status" -eq 0 ]
   grep -qx 'pacman -S --needed --noconfirm -- gimp' "$CALLS"
+  # The user's now, though another app had brought it in as a dependency.
+  grep -qx 'pacman -D --asexplicit -- gimp' "$CALLS"
   fails grep -q -- '-Sy' "$CALLS"
   fails grep -q -- '-Su' "$CALLS"
 }
@@ -276,7 +278,7 @@ STUB
   run "$APPLY" install gimp
   [ "$status" -eq 0 ]
   grep -qx 'pacman -S --needed --noconfirm -- gimp' "$CALLS"
-  fails grep -q -- '-D' "$CALLS"
+  fails grep -q -- '-D --asdeps' "$CALLS"
 }
 
 @test "install: as root nothing of the environment is read, not the root, not the helpers" {
@@ -364,7 +366,9 @@ STUB
   REPO="vlc vlc-plugins-all" INSTALLED="vlc-plugins-all:e" run "$APPLY" install vlc
   [ "$status" -eq 0 ]
   grep -qx 'pacman -S --needed --noconfirm -- vlc vlc-plugins-all' "$CALLS"
-  fails grep -q -- '-D' "$CALLS"
+  fails grep -q -- '-D --asdeps' "$CALLS"
+  # vlc alone is the user's: the extra keeps whatever it was.
+  [ "$(grep -- '-D --asexplicit' "$CALLS")" = 'pacman -D --asexplicit -- vlc' ]
 }
 
 @test "recipe: its step once the app is in: a packaged socket turned on, and no account put in a group" {

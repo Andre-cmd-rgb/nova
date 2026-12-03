@@ -4,7 +4,8 @@
 #
 #   <package> prefer flathub|arch      where the App Center offers it from first
 #   <package> with <package>...        installed with it, as dependencies, and
-#                                      taken out with it when nothing else needs them
+#                                      taken out with it when nothing else needs them;
+#                                      the menu hides an app installed so, as a helper
 #   <package> skip <package>...        an optional dependency left out on purpose
 #   <package> after <action> <operand> done as root once it is in, of one
 #                                      action: enable-socket <unit>, a .socket
