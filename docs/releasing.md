@@ -182,10 +182,10 @@ Pushing a tag by hand (`git tag -s v1.0.1 -m 'Nova 1.0.1' && git push origin v1.
 
 ### Withdrawing a broken release
 
-A release that turns out broken is never deleted, and its files stay in the bucket, because systems may already be on it. Instead:
+**Withdrawing a release means fixing forward.** A release that turns out broken is never deleted or replaced, and its files stay in the bucket, because systems may already be on it, and `nova update` never moves a system back to an older Arch snapshot unasked. What takes those systems off it is a newer release with the fix:
 
-1. **Stop offering it:** `gh release edit <tag> --draft=true`. Drafts are in no list `nova update` reads, so no other system moves to it; for a final release, `/releases/latest` falls back to the one before. Note it in the tag's release notes before, so the reason stays with it. The candidate before has no folder in the bucket any more ([below](#removing-old-releases)), so `nova-usb`, falling back to it, finds no ISO until the fix is out, unless it is the newest final release: one more reason to cut the fix at once.
-2. **Move the systems on it:** `nova update` never goes back to an older Arch snapshot unasked, so systems already on it stay there until a newer release. Cut the fix as the next candidate, from `main`, at once rather than at the next 1st or 15th; for a final release, a fixed version tagged by hand (above), its draft published once tested.
+1. **Stop offering it:** `gh release edit <tag> --draft=true`. Drafts are in no list `nova update` reads, so no other system moves to it; for a final release, `/releases/latest` falls back to the final one before, and with none before it (v1.0.0) to the list of every release. Note it in the tag's release notes before, so the reason stays with it. The releases before it have no folder in the bucket any more ([below](#removing-old-releases)) unless one is the newest final release or v1.0.0, so `nova-usb`, falling back to the one before, may find no ISO until the fix is out: one more reason to cut the fix at once.
+2. **Fix forward:** the fix on `main`, cut as the next candidate at once (Actions → candidate → Run) rather than at the next 1st or 15th. For a final release, promote that candidate as soon as it is tested, or tag a fixed version by hand (above) and publish its draft once tested. Systems on the broken release move to it at their next `nova update`.
 3. **Until then**, on each system: boot the snapshot from before the update and restore it ([going back](updates.md#going-back-to-before-an-update)).
 
 ### Removing old releases
@@ -206,7 +206,26 @@ By hand, for a folder no release removed:
 
 - **Keep the newest release's tag.** The next candidate's number comes from the tags there are (`tools/release-next`); with none at all it is `v1.0.0-rc.1`.
 
-On 2026-11-15 every release up to v1.0.2 was removed this way, with the Raspberry Pi's packages (`alarm/` and each release's `aarch64/`): Nova had been written anew since, part by part, and the numbering began again at v1.0.0-rc.1. A system still on v1.0.2 moves to it with `nova update --version v1.0.0-rc.1 --allow-downgrade`, once, since 1.0.0 counts as older than 1.0.2. On 2026-11-19 the folders of v1.0.0-rc.1 to rc.10 went too (2.7 GB), and the releases after v1.0.0-rc.11 remove those before them themselves.
+**Once, after the first final release.** v1.0.0's own run removes the folders of its candidates from the bucket, as every release removes those before it, but their releases and tags stay on GitHub. Once it is published, take them away by hand, so that v1.0.0 is the first release there is. Only v1.0.0's own candidates go. A newer release stays, with its folder and its tag: a `v1.0.1-rc.1` that the 1st or the 15th cut in the meantime has systems on it, and `tools/release-next` numbers the next candidate after it.
+
+1. **List** what would go, and read it: v1.0.0's candidates alone, and in the prune's log the folders it would remove, none of them v1.0.0's or a newer release's.
+
+   ```sh
+   old=$(gh release list --limit 100 --json tagName,isPrerelease \
+     --jq '.[] | select(.isPrerelease and (.tagName | startswith("v1.0.0-"))) | .tagName')
+   echo "$old"
+   gh workflow run prune.yml -f older_than=v1.0.0    # keeps v1.0.0 and every newer release
+   ```
+
+2. **Delete** them, once the list is right:
+
+   ```sh
+   gh workflow run prune.yml -f older_than=v1.0.0 -f delete=true
+   for tag in $old; do gh release delete "$tag" --cleanup-tag --yes; done
+   git fetch --prune --prune-tags origin             # and this clone's copies of their tags
+   ```
+
+A computer on one of those candidates moves on at its next `nova update`, as from any release whose folder is gone.
 
 ### The upgrade test
 
