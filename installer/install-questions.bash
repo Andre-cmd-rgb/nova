@@ -21,7 +21,7 @@ ENCRYPT=no DISK_PASSPHRASE=''
 # leaves the print behind.
 ENROLLED_FOR=''
 # shellcheck disable=SC2034 # ui.bash says it when Ctrl+C stops a question
-UI_STOPPED="Stopped. Nothing was changed. nova-install-start starts again."
+UI_STOPPED="Stopped. Nothing was changed. To start again: nova-install-start"
 
 # The computer's name offered on its screen: a portable install is a computer
 # of its own, on every network it joins, so it has a name of its own too.

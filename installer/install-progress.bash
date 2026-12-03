@@ -106,7 +106,9 @@ progress_row() { # step [variable]
 
 # The install's parts, and their weights: the packages are checked only when
 # any comes from the internet (ONLINE_TOO set first), the apps installed
-# only when the answers do not say apps=no. Measured as the packages' parts
+# only when the answers do not say apps=no and the internet answers (offline,
+# the apps' step only leaves Chrome for later, at once: a part of its own
+# would hold the bar short of its end, then jump). Measured as the packages' parts
 # were: the disk 1.4 s (some 8 s more encrypted, the key's derivation), the
 # system 1.2 s, the boot loader 11.2 s, and Chrome some 35 s; the check and
 # the downloads, which depend on the line, are estimates: 1.7 GB at about
@@ -123,7 +125,7 @@ progress_rows() {
   for part in "${PROGRESS_PACKAGE_PARTS[@]}"; do packages=$((packages + part)); done
   PROGRESS_ROWS+=("Preparing the disk" "Installing the packages" "Setting up the system" "Installing the boot loader")
   PROGRESS_WEIGHTS+=("$disk" "$packages" 15 115)
-  if [[ $(answer_or apps yes) != no ]]; then
+  if [[ $(answer_or apps yes) != no ]] && internet; then
     PROGRESS_ROWS+=("Installing the apps") PROGRESS_WEIGHTS+=(350)
   fi
   PROGRESS_ROWS+=(Finishing) PROGRESS_WEIGHTS+=(10)
@@ -179,7 +181,9 @@ progress_clock() { # variable tenths
 # set), the view gets the console's font for the new size, lays itself out
 # again and starts from a cleared screen. It ends at the install's end event,
 # with the view as it ended: the bar full, or stopped where the install
-# stopped, and the cursor under it. A frame, and a step's news, start no
+# stopped, and the cursor under it. An install that dies without one (killed,
+# say) ends it too: the view gives the keyboard its echo back, as
+# progress_end would have, and the cursor. A frame, and a step's news, start no
 # process (each frame ran tail, grep and tr, five processes, four times a
 # second, the install long, and a loaded computer took seconds to start the
 # view and end it).
@@ -188,6 +192,8 @@ progress_view() {
   trap - ERR
   # Counted in characters, the bar's halves too.
   local LC_ALL=C.UTF-8
+  # The install's shell, which started this one.
+  local install=$$
   local cols rows head width margin pad resized=1 line
   local kind a b i w all=0 at=-1 started now row_started last=0
   local part=0 part_started n=0 total=0 best=0
@@ -303,6 +309,11 @@ progress_view() {
   # it comes.
   local event='' pending='' status
   while :; do
+    if ! kill -0 "$install" 2>/dev/null; then
+      [[ -z $PROGRESS_TTY ]] || stty "$PROGRESS_TTY" <&2 2>/dev/null
+      printf '\e[0m\e[?25h\n' >&2
+      exit 0
+    fi
     status=0
     IFS= read -r -t 0.25 event || status=$?
     ((status <= 128)) || pending+=$event
@@ -356,9 +367,11 @@ progress_start() {
   # since a program the install starts may keep it open.
   exec 7<>"$fifo"
   rm -f -- "$fifo"
+  # The keyboard's settings before the view, which it also has, to give them
+  # back should the install die.
+  PROGRESS_TTY=$(stty -g <&2 2>/dev/null) || PROGRESS_TTY=''
   progress_view <&7 &
   PROGRESS_PID=$!
-  PROGRESS_TTY=$(stty -g <&2 2>/dev/null) || PROGRESS_TTY=''
   [[ -z $PROGRESS_TTY ]] || stty -echo <&2 2>/dev/null || true
   exec 8>&2 2>>"$LOG" 9>&1 1>>"$LOG" 6<&0 0</dev/null
   PROGRESS=1

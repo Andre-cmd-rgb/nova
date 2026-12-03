@@ -362,6 +362,7 @@ main() {
   else
     ui_good "Nova is installed."
   fi
+  ((!CHROME_LATER)) || info "Chrome installs by itself once the computer is online."
   # With nobody there (tests/install/run), the times go onto its console,
   # which the test keeps.
   if [[ -n $ANSWERS ]]; then

@@ -230,11 +230,16 @@ prefetch_packages() { # kernel [package...]
   PREFETCH_PID=$!
 }
 
-# A process and every one it started, down to the last.
+# A process and every one it started, down to the last: each one stopped
+# before its children are listed, so that it starts none after, and ended
+# before them, so that none it waits for is started again in its place.
 kill_tree() { # pid
-  local child
-  for child in $(pgrep -P "$1" 2>/dev/null); do kill_tree "$child"; done
+  local child children
+  kill -STOP "$1" 2>/dev/null || return 0
+  children=$(pgrep -P "$1" 2>/dev/null) || children=''
   kill "$1" 2>/dev/null || true
+  kill -CONT "$1" 2>/dev/null || true
+  for child in $children; do kill_tree "$child"; done
 }
 
 # The reading ahead stopped, and what it started with it: the packages are

@@ -303,7 +303,11 @@ install_apps() { # user
 
 # Chrome left for the new system: nova-browser-install.timer, on in every
 # Nova and inert without this file, builds and installs it once the computer
-# is online, for the account the file names, then removes the file.
+# is online, for the account the file names, then removes the file. The last
+# screen says so (CHROME_LATER).
+CHROME_LATER=0
 browser_later() { # user
   install -Dm644 /dev/stdin "$TARGET/var/lib/nova/browser-pending" <<<"$1"
+  # shellcheck disable=SC2034 # nova-install's, for its last screen
+  CHROME_LATER=1
 }

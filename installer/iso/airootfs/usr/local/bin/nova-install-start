@@ -26,7 +26,7 @@ PROBE=https://archive.archlinux.org/
 source "$SHARE/ui.bash"
 # shellcheck source=installer/wifi.bash
 source "$SHARE/wifi.bash"
-UI_STOPPED="Stopped. nova-install-start starts again."
+UI_STOPPED="Stopped. To start again: nova-install-start"
 
 online() { curl -fsI --max-time 5 -o /dev/null "$PROBE"; }
 
@@ -211,10 +211,11 @@ run_install() {
   else
     without_power_key nova-install || status=$?
   fi
+  # A key pressed while the install ran is not the answer to what comes
+  # next, nor a command for the shell after a failed one.
+  while read -rs -t 0.05 -n 1 _ 2>/dev/null; do :; done
   if ((status == 0)); then
     echo
-    # A key pressed while the install ran is not the answer to this.
-    while read -rs -t 0.05 -n 1 _ 2>/dev/null; do :; done
     ui_ask ui_confirm "$restart" && systemctl reboot
   elif ((status != 130 && status != 3)); then
     echo

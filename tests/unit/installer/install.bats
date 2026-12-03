@@ -1200,6 +1200,7 @@ STUB
   [ "$(progress_row "Packages, in all")" = "Installing the packages" ]
   [ "$(progress_row Account)" = "Setting up the system" ]
   [ "$(progress_row "After script")" = Finishing ]
+  INTERNET=yes
   offline_repo_ready() { return 1; }
   progress_rows
   [ "${PROGRESS_ROWS[0]}" = "Checking the packages" ]
@@ -1222,6 +1223,13 @@ STUB
   [ "${PROGRESS_WEIGHTS[1]}" -gt 15 ]
   [ "${PROGRESS_PACKAGE_PARTS[1]}" -gt 5 ]
   [ "${PROGRESS_WEIGHTS[2]}" -eq $((25 + PROGRESS_PACKAGE_PARTS[1] + 90 + 135 + 55)) ]
+  # Offline, from the stick: no part for the apps, which only leave Chrome
+  # for later.
+  answer_or() { echo "$2"; }
+  offline_repo_ready() { return 0; }
+  INTERNET=no
+  progress_rows
+  [ "${PROGRESS_ROWS[*]}" = "Preparing the disk Installing the packages Setting up the system Installing the boot loader Finishing" ]
 }
 
 @test "progress: a part's clock moves the bar up to four fifths of its time, then ever slower, never to the end" {
@@ -1541,6 +1549,36 @@ EOF
   [ "$(paste -sd'|' "$SCRATCH/echo")" = ' -echo | echo ' ]
 }
 
+# Killed, the install runs no progress_end: the view, which would draw on
+# for good, ends of itself, and gives the keyboard its echo back.
+@test "progress: an install that dies without its end leaves no view, and the keyboard's echo back" {
+  LOG=$SCRATCH/log
+  : >"$LOG"
+  cat >"$SCRATCH/install" <<EOF
+source "$REPO_ROOT/installer/nova-install"
+set +e
+LOG=$LOG
+PROGRESS_ROWS=(Finishing) PROGRESS_WEIGHTS=(10)
+progress_start
+echo "\$PROGRESS_PID" >"$SCRATCH/view-pid"
+stty -a </dev/tty | grep -o -- ' -echo ' >>"$SCRATCH/echo"
+kill -9 \$\$
+EOF
+  cat >"$SCRATCH/outer" <<EOF
+bash "$SCRATCH/install"
+view=\$(cat "$SCRATCH/view-pid")
+# Running: a zombie has ended (CI's PID 1, which the orphaned view goes to,
+# reaps nothing).
+running() { local state; read -r _ _ state _ <"/proc/\$1/stat" 2>/dev/null && [[ \$state != Z ]]; }
+for ((t = 0; t < 200; t++)); do running "\$view" || break; sleep 0.05; done
+if running "\$view"; then echo "the view goes on"; kill "\$view"; fi
+stty -a </dev/tty | grep -o -- ' echo ' >>"$SCRATCH/echo"
+EOF
+  run timeout 30 script -qec "bash $SCRATCH/outer" /dev/null 3>&-
+  [[ $output != *"the view goes on"* ]]
+  [ "$(paste -sd'|' "$SCRATCH/echo")" = ' -echo | echo ' ]
+}
+
 # Under the view, every command's output goes to the log, which the new
 # system keeps: the account's password, the disk's passphrase and the Wi-Fi's
 # go on stdin or into files of root's alone, never there. The programs that
@@ -1646,6 +1684,7 @@ EOF
   [ "$(cat "$SCRATCH/ran")" = 'nova-apps-install --noconfirm --only google-chrome' ]
   # Built: nothing left for later.
   [ ! -e "$SCRATCH/pending" ]
+  [ "$CHROME_LATER" = 0 ]
   # A build that fails is said, the install goes on, and the new system
   # builds Chrome for the account once online (nova-browser-install).
   CHROME_FAILS=1 run install_apps ada
@@ -1661,6 +1700,11 @@ EOF
   [[ $(said "$output") == *"No internet: Chrome installs by itself once the computer is online."* ]]
   [ ! -s "$SCRATCH/ran" ]
   [ "$(cat "$SCRATCH/pending")" = ada ]
+  # The last screen says so again, under "Nova is installed".
+  install_apps ada 2>/dev/null
+  [ "$CHROME_LATER" = 1 ]
+  sed -n '/^main() {/,/^}/p' "$REPO_ROOT/installer/nova-install" |
+    grep -qF '((!CHROME_LATER)) || info "Chrome installs by itself once the computer is online."'
 }
 
 @test "the skel: Chrome for the web, web pages and PDFs, as the account starts" {
