@@ -160,12 +160,13 @@ prompts_shown() { # count file
   [ "$(prompt_of ': after-127' | plain)" = '~/folder exit 127 $ ' ]
 }
 
-@test "after Ctrl+C, cancelled; after another signal, which bash names itself, its number" {
+@test "after Ctrl+C, cancelled; after Ctrl+Z, stopped; after another signal, which bash names itself, its number" {
   mkdir -p "$HOME/folder"
-  ibash "$SOURCE" 'cd ~/folder' '(kill -INT $BASHPID)' ': after-int' '(exit 130)' ': after-130' \
+  ibash "$SOURCE" 'cd ~/folder' '(kill -INT $BASHPID)' ': after-int' '(exit 130)' ': after-130' '(exit 148)' ': after-148' \
     '(kill -KILL $BASHPID)' ': after-kill' '(kill -TERM $BASHPID)' ': after-term'
   [ "$(prompt_of ': after-int' | plain)" = '~/folder cancelled $ ' ]
   [ "$(prompt_of ': after-130' | plain)" = '~/folder cancelled $ ' ]
+  [ "$(prompt_of ': after-148' | plain)" = '~/folder stopped $ ' ]
   [ "$(prompt_of ': after-kill' | plain)" = '~/folder exit 137 $ ' ]
   [ "$(prompt_of ': after-term' | plain)" = '~/folder exit 143 $ ' ]
 }
@@ -224,6 +225,17 @@ prompts_shown() { # count file
   # The test's own "no" is not a command that failed in a shell with errexit:
   # the prompt shows it, and the shell goes on.
   [ "$(prompt_of ': after-no' | plain)" = '~ exit 1 $ ' ]
+}
+
+@test "a job stopped as Ctrl+Z stops one is stopped, as bash's line for it says" {
+  mkdir -p "$HOME/folder"
+  IENV=(NO_COLOR=1)
+  # On a terminal bash keeps jobs, and a command that stops itself with
+  # Ctrl+Z's signal is a job stopped, status 148; killed after, so that
+  # the shell can end.
+  pty_bash "$SOURCE\r" 'cd ~/folder\r' "sh -c 'kill -TSTP \$\$'\r" ': after-stop\r' 'kill -KILL %1\r'
+  grep -q 'Stopped' "$SCRATCH/out" || { cat -v "$SCRATCH/out"; false; }
+  grep -qx '~/folder stopped \$ : after-stop' "$SCRATCH/out" || { cat -v "$SCRATCH/out"; false; }
 }
 
 @test "a shell with errexit on lives through Ctrl+C on an empty line" {
@@ -362,10 +374,11 @@ prompts_shown() { # count file
   ibash "$SOURCE" 'PROMPT_COMMAND+=('\''[[ ! -e ~/want ]] || { printf %s "${PS1@P}" >~/ps1; rm ~/want; }'\'')' \
     'cd ~/r' 'echo b >>a' 'false' ': c' \
     'git add a; echo c >>a; echo n >new' 'touch ~/want; __nova_prompt_start=$((${EPOCHREALTIME//[!0-9]/} - 12000000)); false' ': long' \
-    '(exit 130)' ': cancelled'
+    '(exit 130)' ': cancelled' '(exit 148)' ': stopped'
   [ "$(prompt_of ': c')" = $'\e[1;34m~/r\e[0m \e[32mmain\e[0m \e[33m*\e[0m \e[90mexit 1\e[0m $ ' ]
   [ "$(prompt_of ': long')" = $'\e[1;34m~/r\e[0m \e[32mmain\e[0m \e[33m*\e[0m\e[32m+\e[0m\e[33m%\e[0m \e[90mtook 12s\e[0m \e[90mexit 1\e[0m $ ' ]
   [ "$(prompt_of ': cancelled')" = $'\e[1;34m~/r\e[0m \e[32mmain\e[0m \e[33m*\e[0m\e[32m+\e[0m\e[33m%\e[0m \e[90mcancelled\e[0m $ ' ]
+  [ "$(prompt_of ': stopped')" = $'\e[1;34m~/r\e[0m \e[32mmain\e[0m \e[33m*\e[0m\e[32m+\e[0m\e[33m%\e[0m \e[90mstopped\e[0m $ ' ]
   # No red at all, plain or bright, alone or with another attribute.
   fails grep -qE $'\e\\[([0-9;]*;)?(31|91)m' "$SCRATCH/out"
   # For readline, all that takes no room is between \001 and \002, as \[ \]

@@ -11,8 +11,9 @@
 # a git repository git's own prompt (__git_ps1, installed with git): the
 # branch, or the commit when none is checked out, and what is under way (a
 # rebase, a merge); then the marks git uses, * changed, + staged, % new files.
-# After a command that failed, its exit status, or "cancelled" after Ctrl+C
-# (130), which bash says nothing of; after one that took NOVA_PROMPT_LONG
+# After a command that failed, its exit status, "cancelled" after Ctrl+C
+# (130), which bash says nothing of, or "stopped" after Ctrl+Z (148), as
+# bash's own line for the job says; after one that took NOVA_PROMPT_LONG
 # seconds or more (5), how long. So, by turns:
 #
 #   ~/folder $
@@ -298,9 +299,10 @@ __nova_prompt_repo() {
 }
 
 # In PS1, the status of the command that ran, if it failed, muted: "exit 1",
-# or "cancelled" for 130, Ctrl+C, after which the terminal shows only ^C.
-# Any other status stays a number. bash names most signals on a line of its
-# own ("Killed" for 137, "Terminated" for 143, a job's line for Ctrl+Z), but
+# "cancelled" for 130, Ctrl+C, after which the terminal shows only ^C, or
+# "stopped" for 148, Ctrl+Z, the word of bash's line for the job (which fg
+# takes up again). Any other status stays a number. bash names most other
+# signals on a line of its own ("Killed" for 137, "Terminated" for 143), but
 # not all: a pipe's writer whose reader stopped early (SIGPIPE, 141, seen
 # with pipefail) comes with no words, and is shown as "exit 141". bash keeps
 # $? through drawing the prompt by itself, so this returns 0: a status of
@@ -308,7 +310,11 @@ __nova_prompt_repo() {
 __nova_prompt_status() { # status
   REPLY=''
   [[ -n ${__nova_prompt_ran-} && $1 != 0 ]] || return 0
-  if [[ $1 == 130 ]]; then REPLY=cancelled; else REPLY="exit $1"; fi
+  case $1 in
+    130) REPLY=cancelled ;;
+    148) REPLY=stopped ;;
+    *) REPLY="exit $1" ;;
+  esac
   __nova_prompt_paint "${__nova_prompt_muted-}" "$REPLY"
   REPLY=" $REPLY"
   return 0
