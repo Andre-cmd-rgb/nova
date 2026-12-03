@@ -126,6 +126,7 @@ Nova's own are in `/usr/share/nova/default/hypr/keys/`.
 | `nova caffeine`, `nova nightlight`, `nova notification schedule` | keeping awake, the night light, Do Not Disturb's hours |
 | `nova monitor`, `nova input`, `nova display text size` | displays, keyboard and mouse, text size |
 | `nova audio`, `nova bluetooth`, `nova network band`, `nova dns` | sound, Bluetooth, Wi-Fi band, DNS |
+| `nova privacy` | what sandboxed (Flatpak) apps may use: the camera, the microphone, the location and more; `reset <app>` makes one ask again |
 | `nova battery`, `nova screentime` | battery life and its limit, Screen Time |
 | `nova restart shell\|audio\|wifi\|bluetooth` | start a part of the desktop again |
 | `nova patch` | fixes for one computer ([patches](patches.md)) |
