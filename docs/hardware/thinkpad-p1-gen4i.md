@@ -12,6 +12,7 @@ a login screen.
 - **The facts are cited by number** from code comments and commit messages ("fact 54"), so their numbers never change.
 - **The discrete GPU off the bus** reclaims about 6.2 W on battery: 3.0 h on a 60.4 Wh charge, where it was about 2.3 h.
 - **Sleep** costs 1.26 W in S3, so Nova suspends, then hibernates after 2 h on battery.
+- **A monitor on one of the NVIDIA card's outputs stays dark.** The desktop runs on the Intel GPU and never drives that card's three outputs (`DP-5`, `DP-6`, `HDMI-A-2`; fact 53). Which of the laptop's ports they are, HDMI or USB-C, has not been tried port by port.
 - **The idle desktop** fell from 10.7 W to 8.5 W once two USB devices could autosuspend and the package reached PC10 (fact 54).
 - **Three hard lock-ups had one cause**: a PCI access to the discrete GPU's power domain after it was gone (facts 9 and 10).
 - **Ruled out, so nobody re-tries them:** keeping the fingerprint reader powered through suspend (25), the 48 Hz mode (39), forcing VP9 or h264ify (31), `thermald`, and `supergfxctl` (6).
@@ -1394,6 +1395,13 @@ off. Not tried yet: the restart, after which the file should read `Enabled
 going idle; and whether `nvidia-powerd`, which `gpu_on` starts plugged in and
 which wakes 10-13 times a second, keeps the card awake (stopping it for a
 minute and watching `runtime_status` would tell).
+
+To undo it, should the card misbehave: deleting the file lasts only until
+the next update, which puts it back. What lasts is a file of the same name
+in the owner's profile, which replaces Nova's
+(`/etc/nova/hardware/lenovo/thinkpad/thinkpad-p1-gen4i/etc/modprobe.d/nova-hw-nvidia-sleep.conf`,
+holding only a comment for the driver's default), then `sudo nova hw apply`,
+`sudo limine-update` and a restart ([how](README.md#a-profile-of-your-own)).
 
 ## Working here
 
