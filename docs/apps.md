@@ -1,14 +1,16 @@
 # The App Center
 
-One window to find apps, install them, open them and remove them: **App Center** in the menu, or `nova apps store`. Everything it does, `nova apps` does in a terminal.
+One window to find apps, install them, keep them up to date, open them and remove them: **App Center** in the menu, or `nova apps store`. Everything it does, `nova apps` does in a terminal.
 
 ## Using it
 
-- **Discover** starts with the best-known apps (a browser, VS Code, Steam, Spotify), then a hand-picked few of each kind. The sidebar has the kinds and **Installed**.
+- **Discover** starts with the best-known apps (a browser, VS Code, Steam, Spotify), then a hand-picked few of each kind. The sidebar has the kinds, **Installed** and **Updates**.
+- **Updates** lists each app that has a newer version, with the version you have and the new one, and how many beside it in the sidebar: **Update** for one, **Update All** for every one. Each says how far it is while it installs, and one that could not be updated says why, with Update to try again. `nova apps store --updates` opens it.
 - **Search** is at the top of the sidebar (Ctrl+F); Return opens the first app found.
 - **An app's page** has its pictures, description, size and licence. **Get** installs it; **Open** starts it; **Remove…** asks once more. Where an app comes from more than one place, **From** picks which.
 - **Also installs**, on an Arch app's page, lists what comes with the app so that it works, counted in its size: VLC's plugins, Lutris's helpers (it downloads its own Wine), virt-manager's QEMU. They go with the app when nothing else needs them.
-- An install carries on with the window closed; one that fails says why in a sentence.
+- An install or an update carries on with the window closed; one that fails says why in a sentence.
+- **Chrome after an install with no internet**: the computer installs it by itself once it is online. Until then its page says so, with no Get; if that does not work, the page offers **Install Again**.
 - A web page's `appstream://` link (Flathub's **Install** button) opens the app's page.
 
 | Command | Does |
@@ -19,6 +21,7 @@ One window to find apps, install them, open them and remove them: **App Center**
 | `nova apps remove <app>` | remove it (a Flathub app's data in `~/.var/app/<id>` too) |
 | `nova apps list` | the installed apps |
 | `nova apps update` | bring Chrome, VS Code and Flathub's apps up to date |
+| `nova update --apps-only [--only <app>]` | the same, as Updates runs it: every app, or one (`google-chrome`, `visual-studio-code-bin` or a Flathub ID) |
 
 An `<app>` is its ID (`org.gimp.GIMP`), package (`gimp`) or name (`chrome`).
 
@@ -45,13 +48,14 @@ The menu lists the apps you installed and Nova's own (Files, Text Editor, the te
 
 ## Updates and privileges
 
-- Nova has one updater: [Settings → Updates and `nova update`](updates.md) bring Arch's apps with the release, then Chrome and VS Code, then Flathub's. The App Center installs and removes; it updates nothing.
+- Nova's own updates are in Settings, and the apps' updates are in the App Center. [Settings → Software Update](updates.md) installs Nova's release, which brings Arch's apps with it: they are part of the system. The App Center's **Updates** has the apps outside it, Chrome and VS Code (built on your computer) and Flathub's. **`nova update`** in a terminal does both, with one password.
+- Updating Chrome and VS Code asks for your password once, for both; Flathub's apps need none. A recipe of Chrome's or VS Code's that changed more than its version waits in Updates, with **Review…**: it shows the change, and **Build** builds that recipe and no later one.
 - Arch installs go through `pkexec /usr/lib/nova/nova-apps-apply`, which installs or removes one app from Arch's catalog, what its recipe adds and the graphics drivers it needs, never a library or a part of Nova.
 - **Never a partial upgrade.** It installs with `pacman -S --needed`, never `-Sy`, against the release's pinned snapshot; it refuses while packages are behind their lists (update first), after an update that stopped halfway, and while another update or install runs. Chrome and VS Code, built on your computer, go in under the same rule when they go in on their own, without a release, however they are built: from Settings, the App Center, or `nova apps install` and `nova apps update` in a terminal, each goes in through `nova-update-apply --packages-only` (in a terminal, sudo asks for your password).
 
 ## Not yet
 
-- Per-app updates and release notes; ratings and reviews.
+- Release notes for app updates; ratings and reviews.
 - Removing the data an Arch app keeps in your home (Flathub apps' data goes with them).
 - Apps from the AUR, other than Chrome and VS Code.
 

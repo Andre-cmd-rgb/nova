@@ -4,7 +4,8 @@ import qs.Commons as Commons
 import qs.Ui
 
 // One app in a list: its icon, name and summary, and its button: Get, Open,
-// or how far its install is. A click elsewhere on it opens its page.
+// or how far its install is; Chrome to come once online says so in place of
+// its summary. A click elsewhere on it opens its page.
 Item {
   id: tile
 
@@ -62,7 +63,7 @@ Item {
     Caption {
       width: parent.width
       visible: tile.st.action !== "busy"
-      text: tile.app ? tile.app.summary || "" : ""
+      text: tile.st.action === "later" ? tile.st.note : tile.app ? tile.app.summary || "" : ""
       wrapMode: Text.NoWrap
       elide: Text.ElideRight
     }

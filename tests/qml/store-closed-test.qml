@@ -2,6 +2,7 @@
 // stub: bin/nova-apps-catalog apps
 // stub: bin/nova-apps-installed record
 // stub: bin/nova-apps-refresh apps
+// stub: bin/nova-apps-behind apps
 // warns: nova-apps-installed
 import QtQuick
 import Quickshell

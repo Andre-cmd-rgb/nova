@@ -10,6 +10,8 @@
 #                        call; an install from Flathub then says it is
 #                        under way in status.json, and a moment later done,
 #                        with the app installed
+#   nova-apps-behind     $HOME/behind.json, or nothing behind; each call is
+#                        noted in $HOME/stub-calls
 #   nova-apps-refresh, nova-apps-shots, nova-apps-size: nothing to say
 name=$(basename "$0")
 case $name in
@@ -77,6 +79,14 @@ EOF
     fi
     ;;
   nova-apps-size) echo "0 0" ;;
+  nova-apps-behind)
+    echo "$name" >>"$HOME/stub-calls"
+    if [ -f "$HOME/behind.json" ]; then
+      cat "$HOME/behind.json"
+    else
+      echo '{"apps":[],"unreachable":[]}'
+    fi
+    ;;
   *) ;;
 esac
 exit 0

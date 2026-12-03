@@ -10,13 +10,14 @@
 //              runtimes it needs: { name: { download, installed } }
 //   installed  nova-apps-installed: { flatpak: [{ app, installation,
 //              version }], runtimes, pacman: { name: version }, explicit,
-//              nova }
+//              nova, browser: "pending" | "failed" | "" }
 //   jobs       $XDG_RUNTIME_DIR/nova/apps/status.json: { id: { action,
 //              source, state, progress, text, error, time } }
 
 .pragma library
 
-// The sidebar: the front page, the categories, and what is installed.
+// The sidebar: the front page, the categories, what is installed, and what
+// has an update (AppUpdates.js).
 var pages = [
   { id: "discover", label: "Discover", icon: "󰀻" },
   { id: "create", label: "Create", icon: "󰏘", group: true },
@@ -27,7 +28,8 @@ var pages = [
   { id: "media", label: "Music & Video", icon: "󰝚" },
   { id: "learn", label: "Learn", icon: "󰑴" },
   { id: "utilities", label: "Utilities", icon: "󰒓" },
-  { id: "installed", label: "Installed", icon: "󰄬", group: true }
+  { id: "installed", label: "Installed", icon: "󰄬", group: true },
+  { id: "updates", label: "Updates", icon: "󰚰" }
 ]
 
 function pageLabel(id) {
@@ -36,10 +38,10 @@ function pageLabel(id) {
   return ""
 }
 
-// The categories the front page shows, in order: every page but itself and
-// Installed.
+// The categories the front page shows, in order: every page but itself,
+// Installed and Updates.
 function categories() {
-  return pages.filter(function (p) { return p.id !== "discover" && p.id !== "installed" })
+  return pages.filter(function (p) { return p.id !== "discover" && p.id !== "installed" && p.id !== "updates" })
 }
 
 // The rows of the front page, in order: Popular, which is no page of its
@@ -314,18 +316,41 @@ function jobOf(app, jobs) {
   return app && jobs && jobs[app.id] ? jobs[app.id] : null
 }
 
+// Chrome after an install that could not build it (installed.browser): the
+// system installs it by itself once online ("pending"), or gave up
+// ("failed"). Only while it is not installed.
+function browserMark(app, installed, from) {
+  if (from || !installed || !installed.browser) return ""
+  var chrome = ((app && app.sources) || []).some(function (s) { return s.kind === "nova" && s.package === "google-chrome" })
+  return chrome ? String(installed.browser) : ""
+}
+
+function browserPending(installed) {
+  return !!installed && installed.browser === "pending"
+}
+
 // What the page's button and the line under it say, and how far a job is:
-// { action: "get" | "open" | "busy", progress (0..1, or -1 while not
-// known), text, error, removable, kept, removeNote }. <waiting> is a job asked for that
+// { action: "get" | "open" | "busy" | "later", progress (0..1, or -1 while
+// not known), text, error, note, getLabel, removable, kept, removeNote }.
+// "later" is Chrome while the system is to install it once online: no Get,
+// so that no second build races that one. <waiting> is a job asked for that
 // has not said anything yet (asked()).
 function status(app, installed, jobs, waiting) {
   var job = jobOf(app, jobs)
   var from = installedFrom(app, installed)
-  var out = { action: from ? "open" : "get", progress: -1, text: "", error: "", removable: false, kept: "", removeNote: "" }
+  var out = { action: from ? "open" : "get", progress: -1, text: "", error: "", note: "", getLabel: "Get", removable: false, kept: "", removeNote: "" }
   if (from) {
     out.removeNote = removeNote(app, installed)
     out.kept = kept(app, installed)
     out.removable = out.kept === ""
+  }
+  var mark = browserMark(app, installed, from)
+  if (mark === "pending") {
+    out.action = "later"
+    out.note = "Installs by itself once online."
+  } else if (mark === "failed") {
+    out.getLabel = "Install Again"
+    out.note = "It could not be installed after setup."
   }
   if (waiting) {
     out.action = "busy"

@@ -188,7 +188,7 @@ Column {
         Button {
           visible: page.st.action === "get"
           width: Math.max(implicitWidth, Style.space(88))
-          text: "Get"
+          text: page.st.getLabel || "Get"
           bordered: true
           onClicked: page.store.install(page.app, page.source ? page.source.kind : "")
         }
@@ -256,6 +256,13 @@ Column {
         width: parent.width
         visible: text.length > 0 && page.st.action === "open"
         text: page.st.kept || ""
+      }
+
+      // Chrome after setup: to come once online, or to install again.
+      Caption {
+        width: parent.width
+        visible: text.length > 0 && (page.st.action === "later" || page.st.action === "get")
+        text: page.st.note || ""
       }
     }
   }

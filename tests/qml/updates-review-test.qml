@@ -1,14 +1,13 @@
 // stub: bin/nova-apps-install nova-apps-install
-// warns: nova-update-check
 import QtQuick
 import Quickshell
-import "plugins/settings" as Settings
+import "plugins/store" as Store
 
-// Reading a held app's recipe in Updates: the commit shown, and so the one
-// Build approves, is the one read for the app that is open, also when
-// another was asked for while the first was still being read. Each step
-// waits for the recipe it checks, and every recipe the page showed is kept,
-// so that one shown on the way is seen too.
+// Reading a held app's recipe in the App Center's Updates (RecipeReview.qml):
+// the commit shown, and so the one Build approves, is the one read for the
+// app that is open, also when another was asked for while the first was
+// still being read. Each step waits for the recipe it checks, and every
+// recipe the page showed is kept, so that one shown on the way is seen too.
 ShellRoot {
   id: test
 
@@ -66,9 +65,8 @@ ShellRoot {
   // Each recipe the page has shown, in turn.
   property var shown: []
 
-  Settings.UpdatesView {
+  Store.RecipeReview {
     id: page
-    width: 600
     onReviewTextChanged: if (reviewText !== "") test.shown = test.shown.concat([reviewText.split("\n")[0]])
   }
 
@@ -79,7 +77,7 @@ ShellRoot {
     // of its own runs.
     when(() => showing("beta") && !page.reviewProc.running, "another app asked for while one is being read: its recipe is shown", () => {
       check("another app asked for while one is being read: its recipe is shown, not the first's",
-        [page.reviewing, shown], ["beta", ["commit " + commitOf("beta")]])
+        [page.reviewing, shown, page.commit, page.body], ["beta", ["commit " + commitOf("beta")], commitOf("beta"), "diff for beta\n"])
       page.review("alpha")
       check("  a read of the next runs as it is asked for", page.reviewProc.running, true)
       page.review("")

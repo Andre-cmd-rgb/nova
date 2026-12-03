@@ -30,9 +30,14 @@ rooted() {
   done | tr '\n' ' '
 }
 
+# Quiet too: the shell's shared types whose root is a QtObject (qs.Commons'
+# UpdateRun, which Settings and the App Center both hold), when <dir> is in
+# the shell.
 found() {
+  local shared=''
+  [[ ! -d $1/../../Commons ]] || shared="$(rooted "$1/../../Commons" QtObject) $(rooted "$1/../../Ui" QtObject)"
   (cd "$1" && awk -v sections="Section $(rooted . Section)" -v rows="$(rooted . Line Toggle Block)" \
-    -v quiet="$(rooted . SettingsSheet QtObject)" -f "$BATS_TEST_DIRNAME/settings-rows.awk" ./*.qml | sed 's#^\./##')
+    -v quiet="$(rooted . SettingsSheet QtObject) $shared" -f "$BATS_TEST_DIRNAME/settings-rows.awk" ./*.qml | sed 's#^\./##')
 }
 
 @test "every row of Settings is in a Section's group" {
@@ -259,6 +264,27 @@ Column {
 }
 Q
   run found "$SCRATCH/settings"
+  teardown_scratch
+  [ "$status" -eq 0 ]
+  diff <(printf '%s\n' "$output" | cut -d: -f1-2) - <<'Q'
+View.qml:4
+Q
+}
+
+@test "a type the shell shares whose root is a QtObject (Commons' UpdateRun) passes beside a Section's rows" {
+  setup_scratch
+  mkdir -p "$SCRATCH/shell/plugins/settings" "$SCRATCH/shell/Commons" "$SCRATCH/shell/Ui"
+  printf 'QtObject {\n}\n' >"$SCRATCH/shell/Commons/UpdateRun.qml"
+  printf 'Item {\n}\n' >"$SCRATCH/shell/Ui/Caption.qml"
+  # Found: 4 (Ui's Caption, which draws). Not: 3 (Commons' QtObject).
+  cat >"$SCRATCH/shell/plugins/settings/View.qml" <<'Q'
+Section {
+  Line { label: "Nova" }
+  UpdateRun { id: run }
+  Caption { text: "Beside" }
+}
+Q
+  run found "$SCRATCH/shell/plugins/settings"
   teardown_scratch
   [ "$status" -eq 0 ]
   diff <(printf '%s\n' "$output" | cut -d: -f1-2) - <<'Q'

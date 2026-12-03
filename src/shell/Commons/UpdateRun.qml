@@ -2,16 +2,20 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import qs.Commons
-import "UpdatesModel.js" as Model
+import "Updates.js" as Updates
 
 // A run of nova update started from a window (nova-update-run), which goes
-// on as a user service of its own: how far it is, from the status.json
-// nova update --status writes, which this only reads. Closed and opened
-// again, a window finds the run where it is. Settings' Updates page and the
-// welcome's apps follow it.
+// on as a user service of its own: how far it is, from the file nova update
+// --status writes, which this only reads. Closed and opened again, a window
+// finds the run where it is. Nova's runs keep status.json, which Software
+// Update follows; the apps' keep apps.json (<name> "apps"), which the App
+// Center's Updates and the welcome's apps follow. Both are one service,
+// nova-update: one at a time, so each window follows both.
 QtObject {
   id: run
 
+  // Whose runs: "status" for Nova's, "apps" for the apps'.
+  property string name: "status"
   readonly property string dir: Quickshell.env("XDG_RUNTIME_DIR") + "/nova/update"
   property var status: ({})
   // Whether the service runs, asked once a status says "running".
@@ -21,9 +25,9 @@ QtObject {
   // is there, not in one made after it started looking.
   property bool watching: false
 
-  readonly property string state: Model.state(status, alive)
+  readonly property string state: Updates.runState(status, alive)
   readonly property bool running: state === "running"
-  readonly property real fraction: Model.fraction(status)
+  readonly property real fraction: Updates.fraction(status)
 
   function start(args) {
     alive = true
@@ -38,7 +42,7 @@ QtObject {
   }
 
   property FileView file: WatchedFile {
-    path: run.watching ? run.dir + "/status.json" : ""
+    path: run.watching ? run.dir + "/" + run.name + ".json" : ""
     onLoaded: {
       try {
         var parsed = JSON.parse(text())

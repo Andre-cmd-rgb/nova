@@ -7,10 +7,12 @@ import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
 import "StoreModel.js" as Model
+import "AppUpdates.js" as AppUpdates
 
-// The App Center: one window to find apps, install them, open them and
-// remove them, from Nova's own builds (Chrome, VS Code), Arch Linux's
-// repositories and Flathub, as one list. It owns nothing of its own:
+// The App Center: one window to find apps, install them, open them, keep
+// them up to date and remove them, from Nova's own builds (Chrome, VS Code),
+// Arch Linux's repositories and Flathub, as one list. It owns nothing of
+// its own:
 //
 //   nova-apps-catalog    the apps, from the AppStream catalogs on this
 //                        computer, as a list in brief it reads, and a page
@@ -21,13 +23,21 @@ import "StoreModel.js" as Model
 //   nova-apps-run        an install or a removal, as a user service of its
 //                        own, which goes on with the window closed; how far
 //                        it is, in $XDG_RUNTIME_DIR/nova/apps/status.json
+//   nova-apps-behind     the apps that have an update (Updates): Chrome and
+//                        VS Code against their AUR recipes, Flathub's
+//   nova-update-run      their update, nova update --apps-only, also a user
+//                        service of its own (UpdateRun, apps.json); the same
+//                        that runs Nova's, from Settings, one at a time
 //
-// Updates are not here: Nova's updater keeps the apps up to date with the
-// rest (Settings, Updates; nova update).
+// Updates has the apps outside Nova's release; those from Arch Linux move
+// with it, and Settings → Software Update installs that (nova update does
+// both). What Updates finds of Chrome and VS Code, the bar's update badge is
+// told, as Settings tells it what it finds of Nova.
 //
 // Summoned by the shell, from the menu, the CLI or an appstream:// link:
 //   nova-shell shell summon nova.store '{"app":"org.gimp.GIMP"}'
 //   nova-shell shell summon nova.store '{"search":"paint"}'
+//   nova-shell shell summon nova.store '{"page":"updates"}'
 Item {
   id: root
 
@@ -64,6 +74,19 @@ Item {
   property var queue: []
   property bool watching: false
 
+  // nova-apps-behind's answer: null until one came; <behindReading> while
+  // it is asked.
+  property var behind: null
+  property bool behindReading: false
+  readonly property var updateRows: AppUpdates.rows(behind, catalog)
+
+  // The apps' update run, and Nova's, which has the same service.
+  readonly property UpdateRun appsRun: UpdateRun {
+    name: "apps"
+    onRunningChanged: if (!running) root.ranUpdate()
+  }
+  readonly property UpdateRun novaRun: UpdateRun {}
+
   readonly property var apps: catalog ? catalog.apps : []
   readonly property var shown: catalog && shownId ? catalog.byId[shownId] || null : null
   readonly property var jobs: Model.visibleJobs(allJobs, openedAt)
@@ -73,6 +96,42 @@ Item {
 
   function statusOf(app) {
     return Model.status(app, installed, jobs, Model.asked(app, jobs, pending))
+  }
+
+  // ---- Updates --------------------------------------------------------------
+
+  function updateAll() {
+    appsRun.start(AppUpdates.allArgs())
+  }
+
+  function updateOne(key) {
+    appsRun.start(AppUpdates.oneArgs(key))
+  }
+
+  // A held app, built at the commit of its recipe that was read.
+  function build(pkg, commit) {
+    appsRun.start(AppUpdates.approveArgs(pkg, commit))
+  }
+
+  function readBehind() {
+    if (behindProc.running) return
+    behindReading = true
+    behindProc.running = true
+  }
+
+  // A run that ended changed what is behind, and what is installed.
+  function ranUpdate() {
+    if (!window.visible) return
+    readBehind()
+    if (!installedProc.running) readInstalled()
+  }
+
+  // What was found of Chrome and VS Code, for the bar's update badge.
+  function tellBadge() {
+    var packages = AppUpdates.packages(behind)
+    if (packages === null || !shell || typeof shell.serviceFor !== "function") return
+    var badge = shell.serviceFor("nova.system-update")
+    if (badge && typeof badge.heardApps === "function") badge.heardApps(packages)
   }
 
   function canOpen(app) {
@@ -178,6 +237,7 @@ Item {
     if (!catalogProc.running) catalogProc.running = true
     if (!installedProc.running) readInstalled()
     if (!refreshProc.running) refreshProc.running = true
+    readBehind()
   }
 
   function readInstalled() {
@@ -327,6 +387,35 @@ Item {
         }
       }
     }
+  }
+
+  // What has an update; tests/qml/store-updates-test.qml sees it end.
+  property Process behindProc: Process {
+    command: ["nova-apps-behind"]
+    stdout: StdioCollector {
+      waitForEnd: true
+      onStreamFinished: {
+        try {
+          var parsed = JSON.parse(String(text))
+          if (parsed && typeof parsed === "object" && Array.isArray(parsed.apps)) {
+            root.behind = parsed
+            root.tellBadge()
+          }
+        } catch (e) {
+          // A bad read keeps what is on screen.
+        }
+      }
+    }
+    onExited: root.behindReading = false
+  }
+
+  // Chrome to come once online: what is installed is read again now and
+  // then, so that it says Open once the system's own install is done.
+  Timer {
+    interval: 60000
+    repeat: true
+    running: window.visible && Model.browserPending(root.installed)
+    onTriggered: if (!installedProc.running) root.readInstalled()
   }
 
   Process {
@@ -499,6 +588,30 @@ Item {
                   HoverHandler { id: hover }
                   TapHandler { onTapped: root.choose(entry.modelData.id) }
 
+                  // Updates' count, as the App Store's.
+                  Rectangle {
+                    id: count
+                    readonly property int number: entry.modelData.id === "updates" ? root.updateRows.length : 0
+                    visible: number > 0
+                    anchors.right: parent.right
+                    anchors.rightMargin: Style.space(8)
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: Math.max(height, countText.implicitWidth + Style.space(10))
+                    height: Style.space(18)
+                    radius: Style.cornerRadius > 0 ? height / 2 : 0
+                    color: Commons.Color.accent
+                    Text {
+                      id: countText
+                      anchors.centerIn: parent
+                      text: String(count.number)
+                      color: Commons.Color.background
+                      font.family: Style.font.family
+                      font.pixelSize: Style.font.bodySmall
+                      font.bold: true
+                      textFormat: Text.PlainText
+                    }
+                  }
+
                   Row {
                     anchors.left: parent.left
                     anchors.leftMargin: Style.space(10)
@@ -553,6 +666,7 @@ Item {
           if (root.searched !== "") return resultsView
           if (root.page === "discover") return discoverView
           if (root.page === "installed") return installedView
+          if (root.page === "updates") return updatesView
           return categoryView
         }
       }
@@ -810,6 +924,11 @@ Item {
         store: root
       }
     }
+  }
+
+  Component {
+    id: updatesView
+    UpdatesPage { store: root }
   }
 
   // An installed app: where it came from, Open, and Remove after a second

@@ -3,13 +3,15 @@
 # nova-apps-catalog makes the list of apps from the AppStream catalogs on
 # this computer (Arch's from archlinux-appstream-data, Flathub's from
 # flatpak); it is built by the root cargo workspace. The helpers search it,
-# say what is installed, and install and remove, as user services
-# (nova-apps-run, nova-apps-job); nova-apps-apply is the root half of an
-# install from Arch's repositories, through pkexec. featured is the front
-# page, chosen by hand; recipes says what an Arch app installs with it and
-# where it is offered from first, read root-owned by nova-apps-apply and the
-# catalog (tools/apps-recipes-check keeps it whole); flathub.flatpakrepo adds
-# Flathub with its key, from this package rather than from the network.
+# say what is installed and what has an update (nova-apps-behind), and
+# install and remove, as user services (nova-apps-run, nova-apps-job); the
+# updates themselves are nova update's (nova-update-run --apps-only).
+# nova-apps-apply is the root half of an install from Arch's repositories,
+# through pkexec. featured is the front page, chosen by hand; recipes says
+# what an Arch app installs with it and where it is offered from first, read
+# root-owned by nova-apps-apply and the catalog (tools/apps-recipes-check
+# keeps it whole); flathub.flatpakrepo adds Flathub with its key, from this
+# package rather than from the network.
 # nova-app-store.desktop puts the store in the launcher, and opens Flathub's
 # appstream:// links.
 

@@ -1,6 +1,7 @@
 // stub: bin/nova-apps-catalog apps
 // stub: bin/nova-apps-installed apps
 // stub: bin/nova-apps-refresh apps
+// stub: bin/nova-apps-behind apps
 // stub: bin/nova-apps-run apps
 // stub: bin/nova-apps-shots apps
 // stub: bin/nova-apps-size apps
