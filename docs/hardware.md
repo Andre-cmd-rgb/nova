@@ -80,13 +80,14 @@ A Thunderbolt or USB4 dock, drive or graphics enclosure gets its PCIe connection
 
 ## Tuned devices
 
-A model gets a hardware profile once someone who has it measures what it needs. Today:
+A model gets a hardware profile once someone who has it measures what it needs, or, marked as not yet tried, from its maker's specifications and others' reports. Today:
 
 | Model | What it adds |
 |---|---|
 | Lenovo ThinkPad P1 Gen 4i | the power governor (CPU limits and fans to the load, the discrete GPU off the bus on battery and asleep while unused plugged in), the GPU switch in Settings, its speaker tuning, and every release is tried on it before it is out |
+| Lenovo ThinkPad X13 Gen 4 (AMD) | the fingerprint reader's package and the panel at 1.25; not yet tried on one |
 
-The engineering notes for it, with what was measured and why, are in [the P1's notes](hardware/thinkpad-p1-gen4i.md).
+The engineering notes for each, with what was measured or found and why, are in [the P1's notes](hardware/thinkpad-p1-gen4i.md) and [the X13's](hardware/thinkpad-x13-gen4-amd.md).
 
 ## Hardware profiles
 

@@ -143,7 +143,7 @@ folders() {
   picks -
 }
 
-@test "a computer with a name but no product_version is still known, and one with no field at all is not knowing" {
+@test "a computer with a name but no product_version is still known, and one with no field at all cannot be told" {
   folder framework-13 'product_name=Laptop 13*'
   computer "product_name=Laptop 13 (Intel Core Ultra 1)"
   picks framework-13
@@ -304,6 +304,19 @@ KINDS=" match packages etc hyprland.lua uwsm-env "
     fi
   done < <(find "$tree" -mindepth 1 -type d -name etc -prune -o -type d -print)
   [ "${#bad[@]}" -eq 0 ] || { printf '%s\n' "${bad[@]}"; false; }
+}
+
+@test "Nova's profiles: the X13 Gen 4 with AMD by its machine types, not the Intel one of the same name" {
+  export NOVA_HARDWARE=$REPO_ROOT/data/hardware
+  computer sys_vendor=LENOVO product_name=21J3CTO1WW "product_version=ThinkPad X13 Gen 4" board_vendor=LENOVO board_name=21J3CTO1WW
+  picks thinkpad-x13-gen4-amd
+  computer sys_vendor=LENOVO product_name=21J4S00F00 "product_version=ThinkPad X13 Gen 4"
+  picks thinkpad-x13-gen4-amd
+  # The Intel X13 Gen 4 has the same name.
+  computer sys_vendor=LENOVO product_name=21EXCTO1WW "product_version=ThinkPad X13 Gen 4"
+  picks -
+  computer sys_vendor=LENOVO product_name=21J3CTO1WW "product_version=ThinkPad X13 Gen 4"
+  [ "$(folders)" = "$(lines lenovo lenovo/thinkpad lenovo/thinkpad/thinkpad-x13-gen4-amd)" ]
 }
 
 # The P1's pieces moved into the tree as they were: the files it gets, from

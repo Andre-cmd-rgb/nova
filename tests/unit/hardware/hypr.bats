@@ -176,3 +176,20 @@ nvidia_env() { # with|without card...
   run gpu
   [ "$output" = "false	false	false	false" ]
 }
+
+# Each profile's hyprland.lua runs against the stand-in, and the panels'
+# scales are the ones their notes give.
+@test "hypr: every profile's Hyprland settings run, and set its panel's scale" {
+  local file
+  while IFS= read -r file; do
+    FILE=$file run lua -e '
+      hl = { env = function() end, config = function() end,
+        monitor = function(m) print(m.output .. " " .. tostring(m.scale)) end }
+      dofile(os.getenv("FILE"))' </dev/null
+    [ "$status" -eq 0 ] || { echo "$file: $output"; false; }
+    case $file in
+      */thinkpad-p1-gen4i/*) [ "$output" = "eDP-1 2" ] ;;
+      */thinkpad-x13-gen4-amd/*) [ "$output" = "eDP-1 1.25" ] ;;
+    esac
+  done < <(find "$REPO_ROOT/data/hardware/profiles" -name hyprland.lua)
+}

@@ -1,0 +1,9 @@
+# What a ThinkPad X13 Gen 4 with AMD needs beyond what the installer finds by
+# itself (amd-ucode and vulkan-radeon, from the CPU and the PCI scan) and what
+# the nova package brings: the installer adds these, and nova update keeps
+# them installed.
+#
+# The fingerprint reader in the power button, a Goodix 27c6:6594 that libfprint
+# drives (its goodixmoc driver): the installer adds fprintd when the live
+# system finds a reader, and this one is known to be one it drives.
+fprintd
