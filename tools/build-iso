@@ -10,7 +10,8 @@
 # nova-keyring from the same repository first.
 #
 # Assembles a copy of installer/iso with nova-install, its stages
-# (install-*.bash) and the look of its screens (ui.bash, the wordmark), the
+# (install-*.bash) and the look of its screens (ui.bash, the wordmark, the
+# default theme's colours), the
 # release's files and the hardware profiles' package lists, then runs
 # mkarchiso on it, so it needs root and the archiso package. The ISO carries
 # every package an install on any computer can need, in nova/repo
@@ -67,6 +68,13 @@ for stage in "$root"/installer/install-*.bash; do
   install -Dm644 "$stage" "$share/${stage##*/}"
 done
 install -Dm644 "$root/theme/wordmark/nova.txt" "$share/nova.txt"
+# The colours of the theme a new account starts in (create_user sets it), for
+# the installer's screens on the stick's console to be in, as the welcome is.
+theme=$(grep -o -m 1 'nova-theme set [a-z0-9-]*' "$root/installer/setup.bash") || theme=''
+theme=${theme##* }
+[[ -n $theme && -r $root/theme/palettes/$theme/colors.toml ]] ||
+  die "installer/setup.bash sets no theme that theme/palettes has (${theme:-none})"
+install -Dm644 "$root/theme/palettes/$theme/colors.toml" "$share/colors.toml"
 install -Dm644 "$release" "$share/release.toml"
 install -Dm644 "$root/installer/packages" "$share/packages"
 install -Dm644 "$root/installer/pacman.conf" "$share/pacman.conf"

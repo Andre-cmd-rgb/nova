@@ -233,7 +233,7 @@ wizard_setup() {
   run wizard
   [ "$status" -eq 1 ]
   [[ $output == *"The installer is more than sdx holds."* ]]
-  [[ $output == *"the installer is more than the stick holds; nothing was written."* ]]
+  [[ $(said "$output") == *"the installer is more than the stick holds; nothing was written."* ]]
   [ ! -e "$PLAN/plan.env" ]
   # Yes: back to what goes on the stick, as for a portable stick too small.
   stub_gum 0 clean yes '!1'
@@ -442,7 +442,7 @@ https://packages.example.org/v1.0.0/nova-1.0.0-x86_64.iso" ]
   echo changed >>"$SCRATCH/served/release.toml"
   run fetch_release_files "$release"
   [ "$status" -ne 0 ]
-  [[ $output == *"release.toml is not signed by Nova's key"* ]]
+  [[ $(said "$output") == *"release.toml is not signed by Nova's key"* ]]
 }
 
 @test "fetch_release: a release from before beta.6, with everything on its page, still works" {
@@ -483,6 +483,6 @@ https://packages.example.org/v1.0.0/nova-1.0.0-x86_64.iso" ]
   gpgconf --kill all
   run fetch_release
   [ "$status" -ne 0 ]
-  [[ $output == *"release.toml is not signed by Nova's key"* ]]
+  [[ $(said "$output") == *"release.toml is not signed by Nova's key"* ]]
 }
 

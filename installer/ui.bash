@@ -1,14 +1,17 @@
 # shellcheck shell=bash
 # installer/ui.bash: how Nova's setup screens look, for nova usb and for the
-# installer on the stick. Every screen is the same frame: the wordmark on
-# top, in Nova's two colours, the steps under it (which are done, which one
-# this is), and one question at a time below, asked with gum
-# (github.com/charmbracelet/gum), in a column down the middle of the screen.
+# installer on the stick. They take after the welcome a new account opens on:
+# the wordmark on top, its letters grey and its spark in the accent, and under
+# it one question at a time, asked with gum (github.com/charmbracelet/gum), in
+# a column down the middle of the screen. No frames, no list of steps, no
+# key help: the question, its answers, and a note where one is needed.
 #
-# The frame starts on the screen's first row and is centered across it, never
-# down it. Everything below the steps keeps to the column: text, answers,
-# boxes and the bar start at its left edge and wrap before its right one, and
-# gum's prompts, fields and lists are drawn in it the same way
+# Each screen starts on a cleared screen (ui_header), with the wordmark at the
+# same height on every one, the install's progress included, so that going
+# from one to the next leaves nothing behind and moves nothing. Everything
+# below the wordmark keeps to the column: text, answers, the summary and the
+# bar start at its left edge and wrap before its right one, and gum's prompts,
+# fields and lists are drawn in it the same way
 # (tests/unit/installer/ui.bats checks both edges at several widths).
 #
 # Every ui_ prompt prints its answer on stdout and returns gum's status: 0 for
@@ -16,30 +19,32 @@
 # answer in REPLY, so a script can step back on Esc and stop on Ctrl+C.
 #
 # Colours are the terminal's own sixteen, by what they mean (UI_ below). On
-# the stick's own console they are Nova's (ui_console_begin), which also sets
-# a font sized to the screen; in a terminal, the terminal's own are left as
-# they are. The glyphs are ones the console's fonts all have, the kernel's own
-# and Terminus's code page 437 set (no rounded corners, no check mark: √ is
-# done, » the cursor). Sourced, never run.
+# the stick's own console they are those of the theme a new account starts in
+# (ui_console_begin), which also sets a font sized to the screen; in a
+# terminal, the terminal's own are left as they are. The glyphs are ones the
+# console's fonts all have, the kernel's own and Terminus's code page 437 set
+# (» is the cursor, ▄ the bar). Sourced, never run.
 
 # The sixteen colours by what they mean.
 UI_TEXT=7
 UI_BRIGHT=15
 UI_MUTED=8
 UI_ACCENT=5
-UI_SECOND=6
 UI_GOOD=2
 UI_WARN=3
 UI_ERROR=1
+# The bar's track, and the button not chosen: on the console a slot of its
+# own, a shade off the page (ui_palette); in a terminal, its grey.
+UI_TRACK=8
+[[ -z ${NOVA_CONSOLE:-} ]] || UI_TRACK=4
 
-# Nova's own sixteen, slot by slot, for the stick's console: a night blue to
-# draw on, its accent and second colour (the wordmark's, the screensaver's)
-# in the magenta and cyan slots, and greys that read on it at a glance.
-UI_PALETTE=(0d111e f48e9f 71d69f f2be62 91adff cba6ff 12bff4 c4c9d6
-  6b7287 ffa8b5 80ebb0 ffd48a acc2ff e0c8ff 6fd6ff f4f6fb)
+# The theme's colours the console is drawn in: on the stick, the theme a new
+# account starts in, put beside this file (tools/build-iso). Without it,
+# white's, Nova's own (theme/palettes/white).
+UI_COLORS=${NOVA_UI_COLORS:-${BASH_SOURCE[0]%/*}/colors.toml}
 
 # The widest the column of questions gets, on a wide screen.
-UI_FRAME_MAX=80
+UI_FRAME_MAX=64
 
 # The escape that writes in one of the sixteen: said, or into the variable
 # named, which starts no subshell (the wordmark's lines and the install's
@@ -199,14 +204,6 @@ ui_warn() { ui_text "$UI_WARN" "$*"; }
 ui_error() { ui_text "$UI_ERROR" "$*"; }
 ui_good() { ui_text "$UI_GOOD" "$(printf '\e[1m%s' "$*")"; }
 
-# A line of the column's width, to close off the top of the screen.
-ui_rule() { # [columns]
-  local cols=${1:-$(ui_columns)} width rule
-  width=$(ui_frame_width "$cols")
-  printf -v rule '%*s' "$width" ''
-  printf '%*s%s%s\e[0m\n' "$(ui_margin "$cols")" '' "$(ui_sgr "$UI_MUTED")" "${rule// /─}"
-}
-
 # The wordmark: beside this file on the stick, or in the repository. A released
 # nova-usb carries its own copy, inline (tools/build-iso).
 ui_wordmark() {
@@ -220,13 +217,13 @@ ui_wordmark() {
   echo nova
 }
 
-# The wordmark in the middle of the screen, the letters in the accent and the
-# star in the second colour, as the screensaver draws it. The star is what
-# stands above the letters, and everything in its columns below.
+# The wordmark in the middle of the screen as the welcome draws it: the
+# letters grey, the spark in the accent. The spark is what stands above the
+# letters, and everything in its columns below.
 ui_mark() { # columns
-  local cols=$1 art=() line star='' left lead accent second LC_ALL=C.UTF-8
-  ui_sgr "$UI_ACCENT" accent
-  ui_sgr "$UI_SECOND" second
+  local cols=$1 art=() line star='' left lead letters spark LC_ALL=C.UTF-8
+  ui_sgr "$UI_MUTED" letters
+  ui_sgr "$UI_ACCENT" spark
   mapfile -t art < <(ui_wordmark)
   for line in "${art[@]}"; do
     [[ $line == ' '* ]] || break
@@ -236,66 +233,40 @@ ui_mark() { # columns
   [[ -n $star ]] || star=$(ui_width "${art[@]}")
   left=$(ui_left "$(ui_width "${art[@]}")" "$cols")
   for line in "${art[@]}"; do
-    printf '%*s%s%s%s%s\e[0m\n' "$left" '' "$accent" "${line:0:star}" "$second" "${line:star}"
+    printf '%*s%s%s%s%s\e[0m\n' "$left" '' "$letters" "${line:0:star}" "$spark" "${line:star}"
   done
 }
 
-# The steps of a setup, UI_TRAIL (one word each, in order), with the one this
-# screen is UI_AT: √ for those done, » for this one, · for those to come. Too
-# wide for the column, the steps close up, and still too wide, it is "Step 3
-# of 7  ·  Disk": an install's eight fit the column of a wide screen only so.
-# A screen in none of the steps (one saying this computer is not ready) has
-# none; UI_AT='*' ticks them all, once the last is done.
-ui_trail() { # columns
-  local cols=$1 steps=() i at=-1 out='' mark colour sgr gap shown=()
-  read -ra steps <<<"${UI_TRAIL:-}"
-  for i in "${!steps[@]}"; do [[ ${steps[i]} != "${UI_AT:-}" ]] || at=$i; done
-  [[ ${UI_AT:-} != '*' ]] || at=${#steps[@]}
-  ((at >= 0 && ${#steps[@]})) || return 0
-  for i in "${!steps[@]}"; do
-    if ((i < at)); then
-      mark='√' colour=$UI_ACCENT
-    elif ((i == at)); then
-      mark='»' colour=$UI_BRIGHT
-    else
-      mark='·' colour=$UI_MUTED
-    fi
-    ui_sgr "$colour" sgr
-    shown+=("$sgr$mark ${steps[i]}"$'\e[0m')
-  done
-  for gap in '   ' '  '; do
-    out=${shown[0]}
-    for ((i = 1; i < ${#shown[@]}; i++)); do out+="$gap${shown[i]}"; done
-    (($(ui_width "$out") > $(ui_frame_width "$cols"))) || break
-  done
-  if (($(ui_width "$out") > $(ui_frame_width "$cols"))); then
-    i=$((at < ${#steps[@]} ? at : ${#steps[@]} - 1))
-    out="$(ui_sgr "$UI_MUTED")Step $((i + 1)) of ${#steps[@]}  ·  $(ui_sgr "$UI_BRIGHT")${steps[i]}"$'\e[0m'
-  fi
-  ui_center "$cols" "$out"
+# The rows above the wordmark, the same on every screen of a size, so that
+# it stays put from one screen to the next: a third of what the tallest
+# screen (the summary) leaves free.
+ui_top() { # rows
+  local top=$((($1 - 34) / 3))
+  ((top >= 1)) || top=1
+  echo "$top"
 }
 
-# A fresh screen: the wordmark, the steps (or a grey line saying where you
-# are) and a rule. A small screen has the name alone for a wordmark. The
-# wordmark's top is the screen's first row: the frame starts at the top,
-# with no band above it.
+# A fresh screen: the wordmark, and under it, in grey, a line saying where
+# you are when there is one. A small screen has the name alone for a
+# wordmark. On the console, a screen that has changed size since its font was
+# picked (a graphics driver taking it over) gets the font for its new size
+# first.
 ui_header() { # [line]
-  local cols rows art
+  local cols rows art i
+  ui_console_refit
   cols=$(ui_columns) rows=$(ui_rows)
   art=$(ui_wordmark)
   [[ ! -t 2 ]] || printf '\e[H\e[2J' >&2
   UI_GAP=0
   {
-    if (($(ui_width "$art") + 2 <= cols && rows >= 34)); then
+    for ((i = $(ui_top "$rows"); i > 0; i--)); do echo; done
+    if (($(ui_width "$art") + 2 <= cols && rows >= 30)); then
       ui_mark "$cols"
-      ((rows < 40)) || echo
     else
-      ui_center "$cols" "$(ui_sgr "$UI_ACCENT")"$'\e[1mnova\e[0m'
+      ui_center "$cols" "$(ui_sgr "$UI_BRIGHT")"$'\e[1mnova\e[0m'
     fi
     echo
-    [[ -z ${1:-} ]] || ui_center "$cols" "$(ui_sgr "$UI_MUTED")$1"$'\e[0m'
-    ui_trail "$cols"
-    ui_rule "$cols"
+    [[ -z ${1:-} ]] || printf '%s\n\n' "$(ui_center "$cols" "$(ui_sgr "$UI_MUTED")$1"$'\e[0m')"
     echo
   } >&2
 }
@@ -375,16 +346,17 @@ ui_fit() { # label [suffix]
     }'
 }
 
+# No key help under any of them: Enter and Esc are all there is to know.
 ui_input() { # question [value] [placeholder]
   gum input --header "$(ui_question "$1")" --prompt "» " --value "${2:-}" --placeholder "${3:-}" --char-limit 0 \
-    --width "$(ui_field_width)" --padding "0 0 0 $(ui_margin)" \
+    --no-show-help --width "$(ui_field_width)" --padding "0 0 0 $(ui_margin)" \
     --header.foreground "$UI_BRIGHT" --prompt.foreground "$UI_ACCENT" --cursor.foreground "$UI_ACCENT" \
     --placeholder.foreground "$UI_MUTED"
 }
 
 ui_secret() { # question [placeholder]
   gum input --password --header "$(ui_question "$1")" --prompt "» " --placeholder "${2:-}" --char-limit 0 \
-    --width "$(ui_field_width)" --padding "0 0 0 $(ui_margin)" \
+    --no-show-help --width "$(ui_field_width)" --padding "0 0 0 $(ui_margin)" \
     --header.foreground "$UI_BRIGHT" --prompt.foreground "$UI_ACCENT" --cursor.foreground "$UI_ACCENT" \
     --placeholder.foreground "$UI_MUTED"
 }
@@ -394,11 +366,11 @@ ui_password() { # question [minimum-length]
   local first second min=${2:-1}
   while :; do
     first=$(ui_secret "$1") || return
-    second=$(ui_secret "The same once more") || return
+    second=$(ui_secret "Type it again") || return
     if ((${#first} < min)); then
-      ui_warn "$( ((min > 1)) && echo "At least $min characters." || echo "It cannot be empty.")"
+      ui_warn "$( ((min > 1)) && echo "Use at least $min characters." || echo "It can't be empty.")"
     elif [[ $first != "$second" ]]; then
-      ui_warn "Those did not match; once more."
+      ui_warn "They don't match. Try again."
     else
       printf '%s' "$first"
       return 0
@@ -430,7 +402,7 @@ ui_choose() { # header selected-label option...
   done
   [[ -z $chosen ]] || args+=(--selected "$chosen")
   # -- before the options: a network named -x is an option, not gum's flag.
-  gum choose --header "$(ui_question "$header")" --label-delimiter $'\t' --height 14 --cursor "» " --padding "0 0 0 $(ui_margin)" \
+  gum choose --header "$(ui_question "$header")" --label-delimiter $'\t' --height 14 --cursor "» " --padding "0 0 0 $(ui_margin)" --no-show-help \
     --header.foreground "$UI_BRIGHT" --cursor.foreground "$UI_ACCENT" --selected.foreground "$UI_BRIGHT" \
     --item.foreground "$UI_TEXT" "${args[@]}" -- "${options[@]}"
 }
@@ -439,8 +411,8 @@ ui_choose() { # header selected-label option...
 # prints, so they are never cut: the lists given (layouts, time zones) are
 # narrower than any column.
 ui_filter() { # header [placeholder]
-  gum filter --header "$(ui_question "$1")" --placeholder "${2:-Type to narrow the list}" --height 14 --indicator "»" \
-    --prompt "» " --width "$(ui_field_width)" --padding "0 0 0 $(ui_margin)" \
+  gum filter --header "$(ui_question "$1")" --placeholder "${2:-Type to search}" --height 14 --indicator "»" \
+    --no-show-help --prompt "» " --width "$(ui_field_width)" --padding "0 0 0 $(ui_margin)" \
     --header.foreground "$UI_BRIGHT" --indicator.foreground "$UI_ACCENT" --match.foreground "$UI_ACCENT" \
     --prompt.foreground "$UI_ACCENT" --text.foreground "$UI_TEXT" --cursor-text.foreground "$UI_BRIGHT" \
     --placeholder.foreground "$UI_MUTED"
@@ -450,40 +422,25 @@ ui_confirm() { # question [yes|no]: the default
   local args=()
   [[ ${2:-yes} == yes ]] || args+=(--default=false)
   # gum's own margins, a column before the question and each button, would
-  # put them one in from the rest of the column.
-  gum confirm --affirmative Yes --negative No --padding "0 0 0 $(ui_margin)" \
+  # put them one in from the rest of the column. The button chosen is filled
+  # in the accent, as the welcome's Continue is; the other a shade off the
+  # page.
+  gum confirm --affirmative Yes --negative No --padding "0 0 0 $(ui_margin)" --no-show-help \
     --prompt.foreground "$UI_BRIGHT" --prompt.margin 0 \
     --selected.background "$UI_ACCENT" --selected.foreground 0 --selected.margin "0 2 0 0" \
-    --unselected.background "$UI_MUTED" --unselected.foreground "$UI_BRIGHT" --unselected.margin "0 2 0 0" \
+    --unselected.background "$UI_TRACK" --unselected.foreground "$UI_BRIGHT" --unselected.margin "0 2 0 0" \
     "${args[@]}" "$(ui_question "$1")"
 }
 
-# A framed summary, one argument per line, as wide as the column: a line too
-# long for it goes on under itself, past its label (ui_wrap); colours in a
-# line are kept.
+# A summary, one argument per line, at the column's left edge, unframed as
+# the welcome's pages are: a line too long for the column goes on under
+# itself, past its label (ui_wrap); colours in a line are kept.
 ui_box() { # line...
-  local width margin line rule pad muted lines=()
-  width=$(ui_frame_width)
-  # Too narrow for a frame round any text: the lines alone.
-  if ((width < 10)); then
-    ui_text "$UI_TEXT" "$@"
-    UI_GAP=1
-    return 0
-  fi
+  local margin line
   margin=$(ui_margin)
-  muted=$(ui_sgr "$UI_MUTED")
-  mapfile -t lines < <(printf '%s\n' "$@" | ui_wrap $((width - 6)) label)
-  printf -v rule '%*s' $((width - 2)) ''
-  rule=${rule// /─}
-  {
-    printf '%*s%s┌%s┐\e[0m\n' "$margin" '' "$muted" "$rule"
-    for line in "${lines[@]}"; do
-      pad=$((width - 6 - $(ui_width "$line")))
-      ((pad >= 0)) || pad=0
-      printf '%*s%s│\e[0m  %s\e[0m%*s  %s│\e[0m\n' "$margin" '' "$muted" "$line" "$pad" '' "$muted"
-    done
-    printf '%*s%s└%s┘\e[0m\n' "$margin" '' "$muted" "$rule"
-  } >&2
+  while IFS= read -r line; do
+    if [[ -n $line ]]; then printf '%*s%s\e[0m\n' "$margin" '' "$line"; else echo; fi
+  done < <(printf '%s\n' "$@" | ui_wrap "$(ui_frame_width)" label) >&2
   UI_GAP=1
 }
 
@@ -495,8 +452,10 @@ disk_contents() { # disk
     | "\(.name)  \(.size)  \(.fstype // "no file system")\(if .label then "  \"\(.label)\"" else "" end)"'
 }
 
-# used of total as a bar of blocks, the part used in the accent: for "does it
-# fit on the stick", and how far an install has come.
+# used of total as a thin bar, as the welcome draws one: the part used in the
+# accent on a track a shade off the page, each half a row high. For "does it
+# fit on the stick"; the install's view draws its own the same way.
+UI_BAR_GLYPH=▄
 ui_bar() { # used total [width]
   local used=$1 total=$2 width=${3:-32} filled full empty
   ((total > 0)) || total=1
@@ -505,24 +464,58 @@ ui_bar() { # used total [width]
   filled=$((used * width / total))
   printf -v full '%*s' "$filled" ''
   printf -v empty '%*s' $((width - filled)) ''
-  printf '%s%s%s%s\e[0m' "$(ui_sgr "$UI_ACCENT")" "${full// /█}" "$(ui_sgr "$UI_MUTED")" "${empty// /░}"
+  printf '%s%s%s%s\e[0m' "$(ui_sgr "$UI_ACCENT")" "${full// /$UI_BAR_GLYPH}" "$(ui_sgr "$UI_TRACK")" "${empty// /$UI_BAR_GLYPH}"
 }
 
 # ------------------------------------------------------------- the console
 #
-# The stick's own console, a Linux virtual terminal, is drawn in Nova's
-# colours and in a font sized to the screen; never a terminal's, which are
-# its owner's. The installer sets both when it starts there and gives the
-# colours back when it leaves (ui_console_end); the font, as readable in the
-# shell that follows, stays.
+# The stick's own console, a Linux virtual terminal, is drawn in the colours
+# of the theme a new account starts in, as the welcome is, and in a font
+# sized to the screen; never a terminal's, which are its owner's. The
+# installer sets both when it starts there and gives the colours back when it
+# leaves (ui_console_end); the font, as readable in the shell that follows,
+# stays.
 
 UI_FB=${NOVA_FB:-/sys/class/graphics/fb0}
 UI_FONTS=${NOVA_CONSOLE_FONTS:-/usr/share/kbd/consolefonts}
 
+# One colour of a over b, at percent of a, as rrggbb.
+ui_mix() { # a b percent
+  local a=$1 b=$2 p=$3 i out=''
+  for i in 0 2 4; do
+    printf -v out '%s%02x' "$out" $(((16#${a:i:2} * p + 16#${b:i:2} * (100 - p) + 50) / 100))
+  done
+  echo "$out"
+}
+
+# The console's sixteen, rrggbb each, into UI_PALETTE, from UI_COLORS: the
+# page and the ink; text a little softer than titles, which are the ink
+# itself (bold on the console is the bright slot); the grey the welcome draws
+# the wordmark's letters in, the ink at 57% over the page, for notes; the
+# bar's track and the button not chosen, the ink at 12%, as the welcome's
+# track; the accent; and the theme's red, green, yellow and cyan for errors,
+# what is done, warnings and the rest.
+ui_palette() {
+  local line key value
+  local -A c=([background]=ffffff [foreground]=121212 [accent]=575757
+    [red]=3d3d3d [green]=474747 [yellow]=5c5c5c [cyan]=525252)
+  if [[ -r $UI_COLORS ]]; then
+    while IFS= read -r line; do
+      [[ $line =~ ^([a-z_]+)[[:space:]]*=[[:space:]]*\"#([0-9A-Fa-f]{6})\" ]] || continue
+      key=${BASH_REMATCH[1]} value=${BASH_REMATCH[2],,}
+      [[ -z ${c[$key]+set} ]] || c[$key]=$value
+    done <"$UI_COLORS"
+  fi
+  local bg=${c[background]} fg=${c[foreground]} track muted text
+  track=$(ui_mix "$fg" "$bg" 12) muted=$(ui_mix "$fg" "$bg" 57) text=$(ui_mix "$fg" "$bg" 85)
+  UI_PALETTE=("$bg" "${c[red]}" "${c[green]}" "${c[yellow]}" "$track" "${c[accent]}" "${c[cyan]}" "$text"
+    "$muted" "${c[red]}" "${c[green]}" "${c[yellow]}" "$track" "${c[accent]}" "${c[cyan]}" "$fg")
+}
+
 # The terminal stderr is, when it is one of the console's.
 ui_console_tty() {
   local tty
-  tty=$(readlink -- "/proc/$$/fd/2" 2>/dev/null) || return 1
+  tty=$(readlink -- "/proc/$BASHPID/fd/2" 2>/dev/null) || return 1
   [[ ${TERM:-} == linux && $tty =~ ^/dev/tty[0-9]+$ ]] || return 1
   echo "$tty"
 }
@@ -530,14 +523,15 @@ ui_console_tty() {
 # The Terminus console font for a screen of the size given, as setfont takes
 # it: the largest that still gives 45 rows and 100 columns, so the text is
 # about the same size on a 1080p and a 4K panel. Above 32 pixels, the biggest
-# Terminus has, a font is shown doubled (setfont -d). Code page 437 (ter-i):
-# the set the kernel's own font has, with the ▀ and ▄ the wordmark is drawn
-# with, which the Latin-1 set (ter-1) lacks.
+# Terminus has, a font is shown doubled (setfont -d). Regular weight, as the
+# welcome's text is. Code page 437 (ter-i): the set the kernel's own font
+# has, with the ▀ and ▄ the wordmark and the bar are drawn with, which the
+# Latin-1 set (ter-1) lacks.
 ui_console_font_for() { # width height
   local width=$1 height=$2 entry h w name best=''
-  for entry in 12:6:ter-i12n 14:8:ter-i14b 16:8:ter-i16b 18:10:ter-i18b 20:10:ter-i20b 22:11:ter-i22b \
-    24:12:ter-i24b 28:14:ter-i28b 32:16:ter-i32b 36:20:ter-i18b:d 40:20:ter-i20b:d 44:22:ter-i22b:d \
-    48:24:ter-i24b:d 56:28:ter-i28b:d 64:32:ter-i32b:d; do
+  for entry in 12:6:ter-i12n 14:8:ter-i14n 16:8:ter-i16n 18:10:ter-i18n 20:10:ter-i20n 22:11:ter-i22n \
+    24:12:ter-i24n 28:14:ter-i28n 32:16:ter-i32n 36:20:ter-i18n:d 40:20:ter-i20n:d 44:22:ter-i22n:d \
+    48:24:ter-i24n:d 56:28:ter-i28n:d 64:32:ter-i32n:d; do
     IFS=: read -r h w name _ <<<"$entry"
     ((height / h >= 45 && width / w >= 100)) && best=$entry
   done
@@ -547,32 +541,49 @@ ui_console_font_for() { # width height
 }
 
 # Sets the font for the screen's size, from the framebuffer's; a kernel that
-# takes no doubled font gets the largest plain one.
+# takes no doubled font gets the largest plain one. The size it was picked
+# for goes with the screens (NOVA_CONSOLE_SIZE), for ui_console_refit.
 ui_console_font() { # tty
   local size font
-  size=$(cat -- "$UI_FB/virtual_size" 2>/dev/null) || return 0
+  { read -r size <"$UI_FB/virtual_size"; } 2>/dev/null || return 0
   [[ $size =~ ^([0-9]+),([0-9]+)$ ]] || return 0
+  export NOVA_CONSOLE_SIZE=$size
   font=$(ui_console_font_for "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}")
   [[ -r $UI_FONTS/${font%% *}.psf.gz ]] || return 0
   # shellcheck disable=SC2086 # the font and its -d
   setfont -C "$1" $font 2>/dev/null ||
-    { [[ $font != *' -d' ]] || setfont -C "$1" ter-i32b 2>/dev/null; } || true
+    { [[ $font != *' -d' ]] || setfont -C "$1" ter-i32n 2>/dev/null; } || true
 }
 
-# On the console: Nova's colours and font, once for the installer and every
-# program it starts (NOVA_CONSOLE), and a cleared screen in them.
+# On the console, a screen of another size than the font was picked for (a
+# graphics driver that took the screen over from the firmware's, with a mode
+# of its own) gets the font for its size. Read with read, which starts no
+# process: the install's view asks at every change of the screen's size.
+ui_console_refit() {
+  local size tty
+  [[ -n ${NOVA_CONSOLE:-} && -n ${NOVA_CONSOLE_SIZE:-} ]] || return 0
+  { read -r size <"$UI_FB/virtual_size"; } 2>/dev/null || return 0
+  [[ $size != "$NOVA_CONSOLE_SIZE" ]] || return 0
+  tty=$(ui_console_tty) || return 0
+  ui_console_font "$tty"
+}
+
+# On the console: the theme's colours and the font, once for the installer
+# and every program it starts (NOVA_CONSOLE), and a cleared screen in them.
 ui_console_begin() {
   local tty i
   [[ -z ${NOVA_CONSOLE:-} ]] || return 0
   tty=$(ui_console_tty) || return 0
   ui_console_font "$tty"
+  ui_palette
   for i in "${!UI_PALETTE[@]}"; do printf '\e]P%x%s' "$i" "${UI_PALETTE[i]}"; done >&2
   printf '\e[0m\e[H\e[2J' >&2
+  UI_TRACK=4
   export NOVA_CONSOLE=$$
 }
 
-# The kernel's colours back, by the program that set Nova's. What is on the
-# screen stays, the last thing said with it.
+# The kernel's colours back, by the program that set the theme's. What is on
+# the screen stays, the last thing said with it.
 ui_console_end() {
   [[ ${NOVA_CONSOLE:-} == "$$" ]] || return 0
   printf '\e[0m\e]R' >&2

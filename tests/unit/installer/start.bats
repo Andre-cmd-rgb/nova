@@ -71,7 +71,7 @@ $'      eduroam                           8021x               **\n'
   stub_gum 0 wrong none
   run connect_wifi wlan0
   [ "$status" -eq 1 ]
-  [[ $output == *"Could not connect to Home  Wi-Fi."* ]]
+  [[ $output == *"Couldn't connect to Home  Wi-Fi."* ]]
   [ "$(gum_replies_left)" = 0 ]
   [ -z "$(ls -A "$NOVA_IWD_DIR")" ]
 }
@@ -139,12 +139,12 @@ $'      eduroam                           8021x               **\n'
   stub_gum
   where_nova_goes 2>/dev/null
   [ "$WHERE" = install ]
-  fails grep -q 'Where does Nova go' "$GUM_LOG"
+  fails grep -q 'Where should Nova go' "$GUM_LOG"
   echo /dev/sdb >"$SCRATCH/portable-disks"
   stub_gum portable
   where_nova_goes 2>/dev/null
   [ "$WHERE" = portable ]
-  grep -q 'Where does Nova go' "$GUM_LOG"
+  grep -q 'Where should Nova go' "$GUM_LOG"
   stub_gum '!1'
   fails where_nova_goes 2>/dev/null
 }
@@ -158,7 +158,7 @@ $'      eduroam                           8021x               **\n'
   WHERE=install
   echo 1 >"$SCRATCH/status"
   run run_install
-  [[ $output == *"The install stopped. Its log is /var/log/nova-install.log."* ]]
+  [[ $output == *"The install stopped. The log is /var/log/nova-install.log."* ]]
   # Secure Boot on (3), or Ctrl+C (130): nova-install has said why.
   echo 3 >"$SCRATCH/status"
   run run_install

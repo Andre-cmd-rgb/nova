@@ -21,11 +21,10 @@
 #                                 fullname, user, password (8 characters or
 #                                 more), hostname, timezone, erase=yes to go
 #                                 ahead, and optionally encrypt=yes with
-#                                 disk_passphrase (8 characters or more), apps=no,
-#                                 browser=chrome|firefox (Chrome, the default,
-#                                 needs the internet and the apps step) and
-#                                 after=<script>, run in the new system at the
-#                                 end. tests/install/run uses it.
+#                                 disk_passphrase (8 characters or more), apps=no
+#                                 (no Chrome, which is built online at the end)
+#                                 and after=<script>, run in the new system at
+#                                 the end. tests/install/run uses it.
 #   nova-install --portable [disk]
 #                                 Nova onto a USB disk of 32 GB or more, to
 #                                 start any PC from: the disk given (nova usb
@@ -134,19 +133,16 @@ else
   source "$SHARE/install-system.bash"
 fi
 
-# While the progress view is up, what is said goes into it, and into the log
-# as plain lines.
+# While the progress view is up, what is said goes into the log alone, as
+# plain lines: the view shows the bar and nothing else.
 say() {
   if ((PROGRESS)); then printf '\n%s\n' "$*" >&2; else echo >&2; ui_title "$*"; fi
-  progress_event say "$*"
 }
 info() {
   if ((PROGRESS)); then printf '%s\n' "$*" >&2; else ui_note "$*"; fi
-  progress_event info "$*"
 }
 warn() {
   if ((PROGRESS)); then printf '%s\n' "$*" >&2; else ui_warn "$*"; fi
-  progress_event warn "$*"
 }
 die() {
   local shown=$PROGRESS
@@ -181,7 +177,8 @@ stopped() { # file:line command
 }
 
 # What is left to undo whenever this ends: the progress view, when it ended
-# some other way than the install's own (Ctrl+C), files to remove (CLEANUP,
+# some other way than the install's own (Ctrl+C), the packages' reading
+# ahead, files to remove (CLEANUP,
 # from installer/setup.bash) and, on the console, its colours to give back.
 leave() {
   if ((PROGRESS)); then
@@ -189,6 +186,7 @@ leave() {
     echo >&2
     ui_error "nova-install: the install stopped. The log is in $LOG."
   fi
+  prefetch_stop
   local file
   for file in "${CLEANUP[@]}"; do
     umount -- "$file" 2>/dev/null || true # the apps' sudo rule is mounted over its file
@@ -283,9 +281,12 @@ main() {
     ! disk_in_use "$PORTABLE_DISK" || die "$PORTABLE_DISK is in use (mounted, swap or LVM); nothing was changed."
   fi
 
+  # The packages are read from the stick while the questions are asked, so
+  # that the install finds them in memory (prefetch_packages).
+  prefetch_packages "$kernel" "${extra[@]}"
+
   if [[ -n $ANSWERS ]]; then
     answers_from_file
-    settle_browser
     say "Nova ${tag#v}"
     if ((PORTABLE)); then
       info "Portable, onto a USB disk"
@@ -298,14 +299,7 @@ main() {
     ((PORTABLE)) || [[ $kernel == linux-nova ]] || info "This CPU predates x86-64-v3, so Nova uses Arch's standard kernel."
   else
     questions_on_screen "$offer_fingerprint"
-    if ((PORTABLE)); then
-      PROGRESS_TITLE=("Nova ${tag#v} onto ${DISK_LINE%%$'\t'*}, to carry around")
-    else
-      PROGRESS_TITLE=("Nova ${tag#v} on $(computer_model "this computer")${profile:+, which Nova knows}")
-    fi
-    ((PORTABLE)) || [[ $kernel == linux-nova ]] || PROGRESS_TITLE+=("This CPU predates x86-64-v3, so Nova uses Arch's standard kernel.")
   fi
-  mapfile -t -O "${#extra[@]}" extra < <(browser_packages)
   ! offline_repo_ready || ! stick_lacks "${extra[@]}" || ONLINE_TOO=1
   # Its rows once ONLINE_TOO says whether the packages are checked online.
   if [[ -z $ANSWERS ]]; then
@@ -340,8 +334,8 @@ main() {
   step "Subvolumes and swap file" create_subvolumes_and_mount "$disk" "$swap"
   step "Boot configuration" prepare_boot_config "$disk" "$kernel"
   step "Packages, in all" install_packages "$kernel" "$arch_date" "$nova_repo" "${extra[@]}"
+  prefetch_stop
   step "System configuration" write_system_config "$COMPUTER" "$TIMEZONE" "$KEYMAP" "$arch_date" "$nova_repo" "$tag"
-  step "Snapshots" configure_snapper
   step "Account" create_user "$ACCOUNT" "$FULLNAME" "$PASSWORD"
   unset PASSWORD
   step "Fingerprint" copy_fingerprints "$ACCOUNT"
@@ -350,24 +344,21 @@ main() {
   # the system that starts when they are cut short is whole without them.
   step "Services" enable_services
   step "Boot loader" install_bootloader
-  [[ $(answer_or apps yes) == no ]] || step "Apps" install_apps "$ACCOUNT" "$arch_date" "$nova_repo"
+  [[ $(answer_or apps yes) == no ]] || step "Apps" install_apps "$ACCOUNT"
+  # Snapper's configuration after the apps: snap-pac would take a snapshot
+  # before and after each one goes in, and the system's history would start
+  # with four of a system nobody has used.
+  step "Snapshots" configure_snapper
   step "After script" run_after
   step "Finishing" finish
   progress_end ok
 
+  echo >&2
   if ((PORTABLE)); then
-    echo >&2
-    ui_good "Nova is on the stick."
-    info "Start any PC from it: plug it in, and pick it in the PC's boot menu (F12 on"
-    info "most, F9, F11 or Esc on some). Secure Boot has to be off, as for an install."
-    info "$BITLOCKER_NOTE"
-    ! secure_boot_on || info "This PC has Secure Boot on: it starts the stick once that is off."
-    info "The install log is kept on it, at /var/log/nova-install.log."
+    ui_good "Nova is on the USB disk."
+    info "To start a PC from it, turn off Secure Boot and pick the disk in the boot menu (F12 on most PCs)."
   else
-    echo >&2
     ui_good "Nova is installed."
-    info "Take the stick out and restart: reboot"
-    info "The install log is kept at /var/log/nova-install.log."
   fi
   # With nobody there (tests/install/run), the times go onto its console,
   # which the test keeps.

@@ -63,14 +63,7 @@ has_wired() {
   return 1
 }
 
-# The steps of an install, as every screen shows them: this program's own
-# two first (nova-install shows the rest, and is told these are done), then
-# nova-install's, as they usually are.
-export UI_TRAIL="Keyboard Network Disk You Computer Review Install"
-export NOVA_TRAIL_BEFORE="Keyboard Network"
-
-screen() { # [the step it is in]
-  UI_AT=${1:-}
+screen() {
   ui_header
 }
 
@@ -98,7 +91,7 @@ connect_wifi() { # device
   while :; do
     # A cable plugged in since, or one whose link took its time: online by it.
     if has_link && online; then return 0; fi
-    screen Network
+    screen
     ui_note "Looking for Wi-Fi networks..."
     iwctl station "$dev" scan >/dev/null 2>&1
     sleep 3
@@ -110,8 +103,8 @@ connect_wifi() { # device
       [[ $security != open ]] || ssid+="  (open)"
       options+=("$ssid"$'\t'"$i")
     done
-    options+=("A hidden network"$'\t'hidden "Look again"$'\t'again "Without a network"$'\t'none)
-    screen Network
+    options+=("Hidden network"$'\t'hidden "Search again"$'\t'again "No network"$'\t'none)
+    screen
     [[ -z $problem ]] || ui_warn "$problem"
     ui_ask ui_choose "Which Wi-Fi network?" "" "${options[@]}" || return 1
     verb=connect hidden=''
@@ -119,7 +112,7 @@ connect_wifi() { # device
       again) problem='' && continue ;;
       none) return 1 ;;
       hidden)
-        ui_ask ui_input "The network's name" || continue
+        ui_ask ui_input "Network name" || continue
         ssid=$REPLY security=psk verb=connect-hidden hidden=yes
         ;;
       *) IFS=$'\t' read -r ssid security <<<"${networks[REPLY]}" ;;
@@ -133,13 +126,13 @@ connect_wifi() { # device
       iwd_wait_known "$ssid" || true
     fi
     if iwctl --dont-ask station "$dev" "$verb" "$ssid" >/dev/null 2>&1; then
-      ui_note "Connected to $ssid, waiting for an address..."
+      ui_note "Connecting to $ssid..."
       wait_online 20 && return 0
     elif [[ $security != open ]]; then
       # A refused password is not kept for iwd to try again by itself.
       rm -f -- "$IWD_DIR/$(iwd_name "$ssid").psk"
     fi
-    problem="Could not connect to $ssid."
+    problem="Couldn't connect to $ssid."
   done
 }
 
@@ -151,7 +144,7 @@ connect_wifi() { # device
 # from the list of networks (connect_wifi).
 get_online() {
   local dev i
-  screen Network
+  screen
   ui_note "Checking the network..."
   if has_wired; then
     for ((i = 0; i < 3; i++)); do
@@ -165,7 +158,7 @@ get_online() {
     connect_wifi "$dev"
     return
   fi
-  ui_ask ui_confirm "No network. Plug in an Ethernet cable, then Yes; No goes on without one." || return 1
+  ui_ask ui_confirm "No network found. Plug in a cable and choose Yes, or choose No to go on without one." || return 1
   wait_online 15
 }
 
@@ -176,10 +169,10 @@ WHERE=install
 where_nova_goes() {
   WHERE=install
   [[ -n $(nova-install --portable-disks 2>/dev/null) ]] || return 0
-  screen Disk
-  ui_ask ui_choose "Where does Nova go?" "" \
-    "On this computer's disk"$'\t'install \
-    "On the USB disk beside this stick, to start any PC from"$'\t'portable || return 1
+  screen
+  ui_ask ui_choose "Where should Nova go?" "" \
+    "This computer's disk"$'\t'install \
+    "The USB disk, to start any PC from"$'\t'portable || return 1
   WHERE=$REPLY
 }
 
@@ -209,10 +202,10 @@ without_power_key() { # command...
 # questions (the fingerprint's among them) and the install itself run with the
 # power button and the lid held off (without_power_key).
 run_install() {
-  local status=0 restart="Take the stick out. Restart now?" stopped
-  stopped=$'The install stopped. Its log is /var/log/nova-install.log.\nRun nova-install-start to try again.'
+  local status=0 restart="Take out the stick and restart?" stopped
+  stopped=$'The install stopped. The log is /var/log/nova-install.log.\nRun nova-install-start to try again.'
   if [[ $WHERE == portable ]]; then
-    restart="Take this stick out and leave the new one in. Restart now?"
+    restart="Take out this stick, leave the USB disk in, and restart?"
     stopped=$'Nova was not put on the USB disk. The log is /var/log/nova-install.log.\nRun nova-install-start to try again.'
     without_power_key nova-install --portable || status=$?
   else
@@ -260,12 +253,12 @@ main() {
   export NOVA_KEYMAP=$keymap
 
   if ! get_online; then
-    screen Network
+    screen
     if ! offline_repo; then
-      ui_note $'Nova installs over the network, so it needs a connection first.\nConnect by hand with iwctl, then run nova-install-start again.'
+      ui_note "This stick installs over the network. Connect with iwctl, then run nova-install-start again."
       exit 0
     fi
-    ui_note $'Without a network, Nova installs from the stick. Chrome, VS Code, Claude\nCode and Codex need the network, so they come later: the App Center\ninstalls the first two, and mise install the others.'
+    ui_note "Chrome is offered at your first login online."
     echo >&2
     ui_ask ui_confirm "Install without a network?" || exit 0
   fi

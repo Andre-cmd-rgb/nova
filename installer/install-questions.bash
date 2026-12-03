@@ -16,12 +16,12 @@ answer() { # key
 
 # The answers, asked on screen or read from the answers file.
 KEYMAP='' DISK_LINE='' FULLNAME='' ACCOUNT='' PASSWORD='' COMPUTER='' TIMEZONE='' FINGERPRINT=''
-ENCRYPT=no DISK_PASSPHRASE='' BROWSER=chrome
+ENCRYPT=no DISK_PASSPHRASE=''
 # Who FINGERPRINT was enrolled for: going back and changing the username
 # leaves the print behind.
 ENROLLED_FOR=''
 # shellcheck disable=SC2034 # ui.bash says it when Ctrl+C stops a question
-UI_STOPPED="The installer stopped; nothing was changed. nova-install-start starts it again."
+UI_STOPPED="Stopped. Nothing was changed. nova-install-start starts again."
 
 # The computer's name offered on its screen: a portable install is a computer
 # of its own, on every network it joins, so it has a name of its own too.
@@ -32,9 +32,9 @@ default_hostname() {
 # Why no disk is offered.
 no_disk() {
   if ((PORTABLE)); then
-    echo "no USB disk to put Nova on: it needs a USB stick or drive of 32 GB or more, besides the stick this runs from."
+    echo "no USB disk to put Nova on. It needs a USB stick or drive of 32 GB or more, besides this one."
   else
-    echo "no disk to install on: Nova needs an internal disk of at least 64 GiB."
+    echo "no disk to install on. Nova needs an internal disk of 64 GiB or more."
   fi
 }
 
@@ -74,101 +74,27 @@ answers_from_file() {
     ((${#DISK_PASSPHRASE} >= MIN_PASSWORD)) ||
       die "the answers file: encrypt=yes needs a disk_passphrase of at least $MIN_PASSWORD characters."
   fi
-  BROWSER=$(answer_or browser chrome)
-  [[ $BROWSER == chrome || $BROWSER == firefox ]] || die "the answers file: browser=chrome or browser=firefox."
 }
 
-# ------------------------------------------------------------------ the browser
-#
-# The web browser, which is the default one: Google Chrome, which may not be
-# passed on, so it is built from Google's release once the system is in
-# (install_apps), with Firefox put in its place if it cannot be; or Firefox,
-# from Arch, which the stick carries. Chrome needs the internet: without it
-# there is no question, and the summary says why it is Firefox.
-
+# Whether the internet answers, asked once.
 INTERNET=''
-
-# Whether the internet answers: asked once, and with "again" asked again
-# after a no, as at the browser's step, so that a network that came up during
-# the questions (a cable plugged in, an address that came late) brings them.
-internet() { # [again]
-  if [[ -z $INTERNET || ($INTERNET == no && ${1:-} == again) ]]; then
+internet() {
+  if [[ -z $INTERNET ]]; then
     INTERNET=no
     curl -fsI --max-time 10 -o /dev/null https://archive.archlinux.org/ && INTERNET=yes
   fi
   [[ $INTERNET == yes ]]
 }
 
-# The browser this install can give: Firefox without the internet, and
-# without the apps step (answers apps=no) that would build Chrome.
-settle_browser() {
-  [[ $BROWSER == chrome ]] || return 0
-  if ! internet; then
-    info "No internet: Firefox is the browser. Chrome is in the App Center once there is."
-    BROWSER=firefox
-  elif [[ $(answer_or apps yes) == no ]]; then
-    info "apps=no: Chrome is built in that step, so Firefox is the browser."
-    BROWSER=firefox
-  fi
-  return 0
-}
-
-# What the packages step installs for it: Chrome comes later.
-browser_packages() {
-  [[ $BROWSER == chrome ]] || echo firefox
-}
-
-step_browser() {
-  local chrome="Google Chrome" firefox="Firefox" current
-  screen Browser
-  current=$chrome
-  [[ $BROWSER != firefox ]] || current=$firefox
-  ui_ask ui_choose "Your web browser?" "$current" "$chrome"$'\t'chrome "$firefox"$'\t'firefox || return 1
-  BROWSER=$REPLY
-}
-
-summary_browser() {
-  if [[ $BROWSER == chrome ]]; then
-    echo "Browser      Google Chrome, built from Google's release at the end"
-  elif internet; then
-    echo "Browser      Firefox"
-  else
-    echo "Browser      Firefox: Chrome needs the internet, and is in the App Center"
-    echo "             once there is"
-  fi
-}
-
 # ------------------------------------------------------------- the screens
 #
 # One question a screen under the wordmark, as nova usb asks its own: Esc goes
 # back a step, Ctrl+C stops with nothing changed. Each step_ function returns 1
-# for Esc; the keyboard, you and this computer are installer/setup.bash's.
-#
-# The steps show above each question (UI_TRAIL, ui_trail): the ones
-# nova-install-start went through first (NOVA_TRAIL_BEFORE: the keyboard, the
-# network), then this installer's own, and the install. A portable install
-# says so above them.
+# for Esc; the keyboard, you and this computer are installer/setup.bash's. A
+# portable install says so under the wordmark.
 
-screen() { # [the step it is in] [what it is about]
-  # shellcheck disable=SC2034 # ui.bash's header reads it
-  UI_AT=${1:-}
-  if ((PORTABLE)); then
-    ui_header "Portable Nova, onto a USB disk${2:+  ·  $2}"
-  else
-    ui_header "${2:-}"
-  fi
-}
-
-# The step of the trail each question is in.
-trail_step() { # step_ name
-  case $1 in
-    keymap) echo Keyboard ;;
-    disk | encryption) echo Disk ;;
-    you | fingerprint) echo You ;;
-    computer) echo Computer ;;
-    browser) echo Browser ;;
-    summary) echo Review ;;
-  esac
+screen() {
+  if ((PORTABLE)); then ui_header "Portable Nova"; else ui_header; fi
 }
 
 step_keymap() {
@@ -236,7 +162,7 @@ step_disk() {
     [[ ${disks[i]} != "$DISK_LINE" ]] || selected=$label
   done
   while :; do
-    screen Disk
+    screen
     [[ -z $problem ]] || ui_warn "$problem"
     ui_ask ui_choose "Which disk? Everything on it will be erased." "$selected" "${options[@]}" || return 1
     path=${disks[REPLY]%%$'\t'*}
@@ -244,7 +170,7 @@ step_disk() {
       DISK_LINE=${disks[REPLY]}
       return 0
     fi
-    problem="${path#/dev/} is in use by the live system (mounted, swap or LVM). Pick another."
+    problem="${path#/dev/} is in use. Pick another disk."
   done
 }
 
@@ -253,70 +179,60 @@ step_disk() {
 # the kernels, stays plain for the firmware to start them. A choice rather
 # than a yes or no, so Esc goes back to the disk.
 step_encryption() {
-  local off="No" on="Yes: a passphrase at every start"
-  screen Disk
+  local off="No" on="Yes, with a passphrase at every startup"
+  screen
   ui_ask ui_choose "Encrypt the disk?" "$([[ $ENCRYPT == yes ]] && echo "$on" || echo "$off")" \
     "$off"$'\t'no "$on"$'\t'yes || return 1
   ENCRYPT=$REPLY DISK_PASSPHRASE=''
   [[ $ENCRYPT == yes ]] || return 0
-  ui_answered Encryption on
-  ui_note "Without the passphrase nothing on the disk can be read, by anyone: keep it safe."
-  ui_ask ui_password "The disk's passphrase" "$MIN_PASSWORD" || return 1
+  ui_answered Encryption On
+  ui_note "Without the passphrase, nobody can read the disk. Keep it safe."
+  ui_ask ui_password "Passphrase" "$MIN_PASSWORD" || return 1
   DISK_PASSPHRASE=$REPLY
 }
 
 # Offered when the reader is one fprintd drives. Esc is No here.
 step_fingerprint() {
-  screen You
+  screen
   if ! ui_ask ui_confirm "Unlock with your fingerprint too?"; then
     FINGERPRINT='' ENROLLED_FOR=''
     return 0
   fi
   until enroll_fingerprint "$ACCOUNT"; do
-    ui_warn "That did not work."
+    ui_warn "That didn't work."
     if ! ui_ask ui_confirm "Try again?"; then
       FINGERPRINT='' ENROLLED_FOR=''
-      ui_note "Settings, Lock Screen sets it up later."
+      ui_note "You can add it later in Settings, Lock Screen."
       return 0
     fi
   done
-  FINGERPRINT="right index finger" ENROLLED_FOR=$ACCOUNT
+  FINGERPRINT="Right index finger" ENROLLED_FOR=$ACCOUNT
 }
 
-# What the install will do, one line each; the screens frame it, the answers
+# What the install will do, one line each; the screens show it, the answers
 # file's install logs it.
 summary_lines() {
   local disk size model line
   IFS=$'\t' read -r disk size model _ _ <<<"$DISK_LINE"
-  echo "Erased       ${disk#/dev/}  $(human_size "$size")$([[ $model == - ]] || echo "  $model")"
+  echo "Erase        ${disk#/dev/}  $(human_size "$size")$([[ $model == - ]] || echo "  $model")"
   while IFS= read -r line; do
-    [[ -z $line ]] || echo "             now holds $line"
+    [[ -z $line ]] || echo "             $line"
   done < <(disk_contents "$disk")
-  if ((PORTABLE)); then
-    echo "Layout       2 GiB EFI partition, btrfs with snapshots, no swap file"
-    echo "Portable     starts any 64-bit PC from its boot menu, with what is on it"
-    echo "             now; no PC's firmware gets a boot entry, this one included"
-  else
-    echo "Layout       2 GiB EFI partition, btrfs with snapshots, $(swap_gib "$size") GiB swap file"
-  fi
-  if [[ $ENCRYPT == yes ]]; then
-    echo "Encryption   on: the passphrase at every start"
-  else
-    echo "Encryption   off: anyone with the disk can read it"
-  fi
-  echo "Kernel       $(main_kernel), with linux-lts as the fallback"
-  echo "Account      $ACCOUNT ($FULLNAME) on $COMPUTER"
-  echo "Time zone    $TIMEZONE, keyboard $KEYMAP"
+  ((!PORTABLE)) || echo "Portable     Starts any PC from its boot menu"
+  if [[ $ENCRYPT == yes ]]; then echo "Encryption   On"; else echo "Encryption   Off"; fi
+  echo "Account      $FULLNAME ($ACCOUNT)"
+  echo "Computer     $COMPUTER"
+  echo "Time zone    $TIMEZONE"
+  echo "Keyboard     $KEYMAP"
   [[ -z $FINGERPRINT ]] || echo "Fingerprint  $FINGERPRINT"
-  summary_browser
 }
 
-# The summary in its box: each line's label in grey, and the disk that is
-# erased in the warning colour, so it is the first thing read.
+# The summary: each line's label in grey, and the disk that is erased in the
+# warning colour, so it is the first thing read; what is on it now in grey.
 summary_box() {
   local line lines=()
   while IFS= read -r line; do
-    if [[ $line == Erased* ]]; then
+    if [[ $line == Erase\ * ]]; then
       lines+=("$(ui_sgr "$UI_WARN")${line:0:13}$(ui_sgr "$UI_BRIGHT")${line:13}")
     elif [[ ${line:0:13} == *[![:space:]]* ]]; then
       lines+=("$(ui_sgr "$UI_MUTED")${line:0:13}$(ui_sgr "$UI_TEXT")${line:13}")
@@ -329,68 +245,37 @@ summary_box() {
 
 step_summary() {
   local disk=${DISK_LINE%%$'\t'*}
-  screen Review
+  screen
   summary_box
   echo >&2
-  ui_note "Nothing has been changed yet."
-  echo >&2
   while :; do
-    ui_ask ui_input "Type erase to wipe ${disk#/dev/} and $( ((PORTABLE)) && echo "put Nova on it" || echo install), or Esc to go back" || return 1
+    ui_ask ui_input "Type erase to erase ${disk#/dev/} and install Nova." || return 1
     [[ $REPLY != erase ]] || return 0
-    ui_warn "That is not erase."
+    ui_warn "Type erase, or press Esc to go back."
   done
 }
 
 # The steps in order, Esc stepping back one. The layout is asked only when
 # nova-install-start has not asked it already, and the disk only when nova usb
 # has not picked it (--portable <disk>).
-# The browser's step is there only online, which is asked again when it comes
-# up (internet again): with no question it is passed over, going back as well
-# as forward, the browser is Firefox, and the steps above the questions
-# follow.
 questions_on_screen() { # fingerprint(yes|no): whether to offer enrolling one
-  local steps=() i=0 back=0
+  local steps=() i=0
   KEYMAP=${NOVA_KEYMAP:-}
-  steps=()
   valid_keymap "$KEYMAP" || steps+=(keymap)
   [[ -n $PORTABLE_DISK ]] || steps+=(disk)
   steps+=(encryption you)
   [[ $1 != yes ]] || steps+=(fingerprint)
-  steps+=(computer browser summary)
-  questions_trail "${steps[@]}"
+  steps+=(computer summary)
   while ((i < ${#steps[@]})); do
     [[ -z $ENROLLED_FOR || $ENROLLED_FOR == "$ACCOUNT" ]] || FINGERPRINT='' ENROLLED_FOR=''
-    if [[ ${steps[i]} == browser ]]; then
-      internet again || true
-      questions_trail "${steps[@]}"
-      if ! internet; then
-        BROWSER=firefox
-        if ((back)); then i=$((i - 1)); else i=$((i + 1)); fi
-        continue
-      fi
-    fi
     if "step_${steps[i]}"; then
-      i=$((i + 1)) back=0
+      i=$((i + 1))
     elif ((i > 0)); then
-      i=$((i - 1)) back=1
+      i=$((i - 1))
     else
       die "nothing was changed."
     fi
   done
-}
-
-# The steps above each question (ui.bash's UI_TRAIL): nova-install-start's,
-# these, and the install; the browser's only online.
-questions_trail() { # step...
-  local name trail=" ${NOVA_TRAIL_BEFORE:-} "
-  for name in "$@" install; do
-    [[ $name != browser ]] || internet || continue
-    name=$(trail_step "$name")
-    name=${name:-Install}
-    [[ $trail == *" $name "* ]] || trail+="$name "
-  done
-  # shellcheck disable=SC2034 # ui.bash's header reads it
-  read -r UI_TRAIL <<<"$trail"
 }
 
 # ------------------------------------------------------------------ fingerprint
@@ -411,12 +296,12 @@ fingerprint_reader() {
 enroll_fingerprint() { # user
   local user=$1 line
   id -u "$user" >/dev/null 2>&1 || useradd -M -s /usr/bin/nologin "$user" >/dev/null 2>&1 || return 1
-  info "Touch the reader with your right index finger, lift it, and again, until it says done."
+  info "Touch the reader with your right index finger, then lift it. Again until it says Done."
   { fprintd-enroll -f right-index-finger "$user" 2>&1 || true; } | while IFS= read -r line; do
     case $line in
-      *enroll-stage-passed*) info "Got it. Again." ;;
+      *enroll-stage-passed*) info "Again." ;;
       *enroll-retry-scan* | *enroll-swipe-too-short* | *enroll-finger-not-centered* | *enroll-remove-and-retry*)
-        info "That did not read. Lift your finger and touch again."
+        info "Not read. Lift your finger and touch again."
         ;;
       *enroll-completed*) info "Done." ;;
     esac

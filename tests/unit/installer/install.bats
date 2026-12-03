@@ -290,11 +290,14 @@ END
 @test "every_package: what any computer could need, once each" {
   run every_package
   [ "$status" -eq 0 ]
-  for name in nova base linux-nova linux linux-lts firefox intel-ucode amd-ucode vulkan-intel vulkan-radeon nvidia-open-nova nvidia-open nvidia-open-lts nvidia-utils nvidia-prime libva-nvidia-driver lsp-plugins-lv2; do
+  for name in nova base linux-nova linux linux-lts intel-ucode amd-ucode vulkan-intel vulkan-radeon nvidia-open-nova nvidia-open nvidia-open-lts nvidia-utils nvidia-prime libva-nvidia-driver lsp-plugins-lv2; do
     grep -qx "$name" <<<"$output"
   done
   [ "$(sort <<<"$output" | uniq -d)" = "" ]
   [ "$(grep -c '#\|^$' <<<"$output")" = 0 ]
+  # No browser: Chrome, the default, is built online, at the end or at the
+  # first login.
+  fails grep -qx firefox <<<"$output"
 }
 
 @test "candidate_disks: a portable install takes USB and removable disks of 32 GB or more" {
@@ -364,10 +367,10 @@ secure_boot() { # 0|1
   secure_boot 1
   run computer_ready
   [ "$status" -eq 3 ]
-  [[ $output == *"Secure Boot is on, so this computer would not start Nova once installed."* ]]
-  [[ $output == *"set Secure Boot to"*"Disabled under Security or Boot"* ]]
-  [[ $output == *"BitLocker or Device Encryption asks for its recovery"* ]]
-  [[ $output == *"Nothing was changed."* ]]
+  [[ $(said "$output") == *"Secure Boot is on. Nova can't start with it on."* ]]
+  [[ $(said "$output") == *"set Secure Boot to Disabled"* ]]
+  [[ $(said "$output") == *"BitLocker or Device Encryption, it will ask for its recovery key"* ]]
+  [[ $(said "$output") == *"Nothing was changed."* ]]
   # The same with no one at the screen.
   answers disk=/dev/vda
   run computer_ready
@@ -391,7 +394,7 @@ secure_boot() { # 0|1
   EFI=$SCRATCH/no-efi
   run computer_ready
   [ "$status" -eq 3 ]
-  [[ $output == *"legacy BIOS mode; Nova needs UEFI"* ]]
+  [[ $(said "$output") == *"legacy BIOS mode. Nova needs UEFI."* ]]
 }
 
 @test "release_value: reads quoted values from release.toml" {
@@ -407,6 +410,9 @@ secure_boot() { # 0|1
   run pacstrap_conf 2026/10/19 https://example.org/repo
   [[ $output == *"[nova-offline]"$'\n'"Server = file://$NOVA_OFFLINE_REPO"* ]]
   [[ $output != *archive.archlinux.org* ]]
+  # Its packages read where they are: a cache of pacman's, after the new
+  # system's that pacstrap names.
+  grep -qx "CacheDir = $NOVA_OFFLINE_REPO/" <<<"$output"
 }
 
 @test "pacstrap_conf: otherwise the pinned snapshot and the release repository" {
@@ -415,6 +421,7 @@ secure_boot() { # 0|1
   [[ $output == *'[core]'$'\n''Server = https://archive.archlinux.org/repos/2026/10/19/$repo/os/$arch'* ]]
   [[ $output == *"[multilib]"* ]]
   [[ $output != *nova-offline* ]]
+  [[ $output != *CacheDir* ]]
 }
 
 @test "pacstrap_conf: what the stick lacks from the snapshot after it, not from the release repository" {
@@ -823,18 +830,18 @@ questions_setup() {
   answers keymap=xx disk=/dev/vda password=s3cret-pass
   run answers_from_file
   [ "$status" -ne 0 ]
-  [[ $output == *"the answers file: no keyboard layout called 'xx'."* ]]
+  [[ $(said "$output") == *"the answers file: no keyboard layout called 'xx'."* ]]
   answers disk=/dev/vda user=ada
   run answers_from_file
   [ "$status" -ne 0 ]
-  [[ $output == *"the answers file has no password"* ]]
+  [[ $(said "$output") == *"the answers file has no password"* ]]
   answers disk=/dev/vda user=ada password=s3cret-pass timezone=Mars/Olympus
   run answers_from_file
-  [[ $output == *"no time zone called 'Mars/Olympus'"* ]]
+  [[ $(said "$output") == *"no time zone called 'Mars/Olympus'"* ]]
   answers disk=/dev/vda user=ada password=secret
   run answers_from_file
   [ "$status" -ne 0 ]
-  [[ $output == *"a password of at least 8 characters"* ]]
+  [[ $(said "$output") == *"a password of at least 8 characters"* ]]
 }
 
 @test "answers: the disk has to be one the installer would offer, and free" {
@@ -859,7 +866,7 @@ questions_setup() {
   uncolour "$SCRATCH/screens"
   [ "$(gum_replies_left)" = 0 ]
   [ "$PASSWORD" = s3cret-pass ]
-  grep -q 'At least 8 characters.' "$SCRATCH/screens"
+  grep -q 'Use at least 8 characters.' "$SCRATCH/screens"
 }
 
 @test "screens: one question a screen, then erase typed back" {
@@ -876,10 +883,19 @@ questions_setup() {
   [ "$COMPUTER" = nova ]
   [ "$TIMEZONE" = Europe/Rome ]
   grep -q -- 'vda  85.9 GB  Disk  ·  "old" ext4 80G' "$GUM_LOG"
-  grep -q 'Erased       vda  85.9 GB  Disk' "$SCRATCH/screens"
-  grep -q 'Account      ada (Ada Lovelace) on nova' "$SCRATCH/screens"
-  grep -q 'Encryption   off: anyone with the disk can read it' "$SCRATCH/screens"
-  grep -q 'That is not erase.' "$SCRATCH/screens"
+  grep -q 'Erase        vda  85.9 GB  Disk' "$SCRATCH/screens"
+  grep -q 'Account      Ada Lovelace (ada)' "$SCRATCH/screens"
+  grep -q 'Computer     nova' "$SCRATCH/screens"
+  grep -q 'Encryption   Off' "$SCRATCH/screens"
+  grep -q 'Time zone    Europe/Rome' "$SCRATCH/screens"
+  grep -q 'Keyboard     es' "$SCRATCH/screens"
+  grep -q 'Type erase, or press Esc to go back.' "$SCRATCH/screens"
+  grep -q 'Type erase to erase vda and install Nova.' "$GUM_LOG"
+  # Nothing more than the answers: no layout, no kernel, no browser.
+  fails grep -q 'Layout\|Kernel\|Browser' "$SCRATCH/screens"
+  # No list of steps above the questions, and no key help under them.
+  fails grep -q '[√»·] Disk' "$SCRATCH/screens"
+  [ "$(grep -c -- '--no-show-help' "$GUM_LOG")" = "$(grep -cE '^(choose|input|filter|confirm) ' "$GUM_LOG")" ]
   [ "$ENCRYPT" = no ]
 }
 
@@ -893,7 +909,7 @@ questions_setup() {
   [ "$ENCRYPT" = yes ]
   [ "$DISK_PASSPHRASE" = disk-secret ]
   [ "$PASSWORD" = s3cret-pass ]
-  grep -q 'Encryption   on: the passphrase at every start' "$SCRATCH/screens"
+  grep -q 'Encryption   On' "$SCRATCH/screens"
   grep -q '^choose .*Encrypt the disk?' "$GUM_LOG"
   # Esc on the question: the disk again.
   stub_gum 0 '!1' 0 no '!130'
@@ -918,7 +934,7 @@ questions_setup() {
   stub_gum 0 no "Ada" '!130'
   run questions_on_screen no
   [ "$status" -eq 130 ]
-  [[ $output == *"The installer stopped; nothing was changed."* ]]
+  [[ $(said "$output") == *"Stopped. Nothing was changed."* ]]
 }
 
 @test "screens: no layout from nova-install-start asks for one first" {
@@ -928,22 +944,6 @@ questions_setup() {
   stub_gum "German (de)" '!1' '!1'
   run questions_on_screen no
   [ "$(sed -n 2p "$GUM_LOG" | cut -d' ' -f1)" = choose ]
-}
-
-@test "screens: the steps above each question, after nova-install-start's, the current one marked" {
-  questions_setup
-  NOVA_KEYMAP=es NOVA_TRAIL_BEFORE="Keyboard Network"
-  stub_gum 0 no '!130'
-  run questions_on_screen yes
-  [ "$status" -eq 130 ]
-  # The fingerprint is a question of You's, and the summary is Review.
-  [ "$(plain <<<"$output" | grep -m 1 Keyboard | sed 's/^ *//')" = "√ Keyboard   √ Network   » Disk   · You   · Computer   · Review   · Install" ]
-  # Without nova-install-start, the keyboard is a step of this one's.
-  NOVA_KEYMAP='' NOVA_TRAIL_BEFORE=''
-  loadkeys() { :; }
-  stub_gum '!130'
-  run questions_on_screen no
-  [ "$(plain <<<"$output" | grep -m 1 Keyboard | sed 's/^ *//')" = "» Keyboard   · Disk   · You   · Computer   · Review   · Install" ]
 }
 
 @test "disk list: the size and model in columns, then what is on it, the largest first, as much as fits" {
@@ -966,7 +966,8 @@ sda $((477 * GiB)) false false sata Samsung"
   stub_gum 1
   COLUMNS=100 step_disk 2>/dev/null
   [ "${DISK_LINE%%$'\t'*}" = /dev/sda ]
-  grep -q -- 'nvme0n1    1.0 TB  WD_BLACK  ·  "Windows" ntfs 952.6G  ·  "SYSTEM" vfat 260M' "$GUM_LOG"
+  # As much as the column holds, 62 wide.
+  grep -q -- 'nvme0n1    1.0 TB  WD_BLACK  ·  "Windows" ntfs 952.6G	' "$GUM_LOG"
   grep -q -- 'sda      512.2 GB  Samsung   ·  ext4 476.9G' "$GUM_LOG"
 }
 
@@ -974,25 +975,25 @@ sda $((477 * GiB)) false false sata Samsung"
   questions_setup
   DISK_LINE=$(candidate_disks) ENCRYPT=no ACCOUNT=ada FULLNAME=Ada COMPUTER=nova TIMEZONE=UTC KEYMAP=us
   summary_box 2>"$SCRATCH/box"
-  grep -q $'\e\\[33mErased       \e\\[97mvda  85.9 GB  Disk' "$SCRATCH/box"
-  grep -q $'\e\\[90mKernel       \e\\[37mlinux-nova' "$SCRATCH/box"
-  grep -q $'             \e\\[90mnow holds vda1' "$SCRATCH/box"
+  grep -q $'\e\\[33mErase        \e\\[97mvda  85.9 GB  Disk' "$SCRATCH/box"
+  grep -q $'\e\\[90mAccount      \e\\[37mAda (ada)' "$SCRATCH/box"
+  grep -q $'             \e\\[90mvda1  80G  ext4' "$SCRATCH/box"
 }
 
 @test "the keyboard layout: by name, the default on top, or typed in" {
   questions_setup
   stub_gum "German (de)"
   [ "$(choose_keymap es 2>/dev/null)" = de ]
-  stub_gum "Another layout..." it
+  stub_gum "Other..." it
   [ "$(choose_keymap es 2>/dev/null)" = it ]
   # A layout not in the list is offered on top all the same.
   stub_gum '!1'
   run choose_keymap us-intl
   [ "$status" -eq 1 ]
-  stub_gum "Another layout..." xx "Spanish (es)"
+  stub_gum "Other..." xx "Spanish (es)"
   run choose_keymap es
   [ "${lines[-1]}" = es ]
-  [[ $output == *"No keyboard layout called 'xx'."* ]]
+  [[ $(said "$output") == *"There's no layout called 'xx'."* ]]
 }
 
 @test "the keyboard layout: Ctrl+C stops, also when typing one in, and --keymap says so" {
@@ -1000,13 +1001,13 @@ sda $((477 * GiB)) false false sata Samsung"
   stub_gum '!130'
   run choose_keymap es
   [ "$status" -eq 130 ]
-  stub_gum "Another layout..." '!130'
+  stub_gum "Other..." '!130'
   run choose_keymap es
   [ "$status" -eq 130 ]
   stub_gum '!130'
   run main --keymap es
   [ "$status" -eq 130 ]
-  [[ $output == *"The installer stopped; nothing was changed."* ]]
+  [[ $(said "$output") == *"Stopped. Nothing was changed."* ]]
   # Esc keeps the default.
   stub_gum '!1'
   run main --keymap es
@@ -1042,13 +1043,11 @@ sda $((477 * GiB)) false false sata Samsung"
   [ "$DISK_PASSPHRASE" = disk-pass1 ]
   [ "$COMPUTER" = nova-usb ]
   fails grep -q 'Which disk' "$GUM_LOG"
-  grep -q -- '--selected Yes: a passphrase at every start' "$GUM_LOG"
+  grep -q -- '--selected Yes, with a passphrase at every startup' "$GUM_LOG"
   grep -q -- '--value nova-usb' "$GUM_LOG"
   grep -q 'Portable Nova' "$SCRATCH/screens"
-  grep -q 'Erased       sdb  68.7 GB  Extreme' "$SCRATCH/screens"
-  grep -q 'btrfs with snapshots, no swap file' "$SCRATCH/screens"
-  grep -q "no PC's firmware gets a boot entry" "$SCRATCH/screens"
-  grep -q 'and put Nova on it' "$GUM_LOG"
+  grep -q 'Erase        sdb  68.7 GB  Extreme' "$SCRATCH/screens"
+  grep -q 'Portable     Starts any PC from its boot menu' "$SCRATCH/screens"
 }
 
 @test "answers: portable=yes makes a portable install, onto a USB disk" {
@@ -1109,7 +1108,7 @@ STUB
   export ENROLL="Enroll-result:enroll-stage-passed Enroll-result:enroll-retry-scan Enroll-result:enroll-completed"
   run enroll_fingerprint nova
   [ "$status" -eq 0 ]
-  [[ $output == *"Got it. Again."*"That did not read."*"Done."* ]]
+  [[ $(said "$output") == *"Again."*"Not read."*"Done."* ]]
   grep -qx 'useradd -M -s /usr/bin/nologin nova' "$SCRATCH/calls"
   grep -qx 'fprintd-enroll -f right-index-finger nova' "$SCRATCH/calls"
   copy_fingerprints nova
@@ -1153,6 +1152,8 @@ STUB
   [ "${lines[5]}" = -i ]
   [[ $output == *"HOME=/home/nova"* && $output == *"PATH=/usr/lib/nova/bin:/usr/bin"* ]]
   [[ $output != *XDG_RUNTIME_DIR* ]]
+  # Its output goes to the log: no terminal for tput to ask about.
+  [[ $output == *"TERM=dumb"* ]]
   [ "${lines[-3]}" = nova-theme ] && [ "${lines[-1]}" = white ]
 }
 
@@ -1199,13 +1200,13 @@ STUB
   [ "${PROGRESS_ROWS[*]}" = "Preparing the disk Installing the packages Setting up the system Installing the boot loader Finishing" ]
   # A weight for each, the packages' the sum of their parts'.
   [ "${#PROGRESS_WEIGHTS[@]}" -eq "${#PROGRESS_ROWS[@]}" ]
-  [ "${PROGRESS_WEIGHTS[1]}" -eq $((15 + 50 + 130 + 260 + 110)) ]
+  [ "${PROGRESS_WEIGHTS[1]}" -eq $((25 + 5 + 90 + 135 + 55)) ]
   # An encrypted disk weighs more, and so do the packages from the internet.
   offline_repo_ready() { return 1; }
   ENCRYPT=yes progress_rows
-  [ "${PROGRESS_WEIGHTS[1]}" -gt 10 ]
-  [ "${PROGRESS_PACKAGE_PARTS[1]}" -gt 50 ]
-  [ "${PROGRESS_WEIGHTS[2]}" -eq $((15 + PROGRESS_PACKAGE_PARTS[1] + 130 + 260 + 110)) ]
+  [ "${PROGRESS_WEIGHTS[1]}" -gt 15 ]
+  [ "${PROGRESS_PACKAGE_PARTS[1]}" -gt 5 ]
+  [ "${PROGRESS_WEIGHTS[2]}" -eq $((25 + PROGRESS_PACKAGE_PARTS[1] + 90 + 135 + 55)) ]
 }
 
 @test "progress: a part's clock moves the bar up to four fifths of its time, then ever slower, never to the end" {
@@ -1227,7 +1228,7 @@ STUB
   progress_by_clock share 5 0
 }
 
-@test "progress: its rows are set once the browser's packages say whether the stick needs the internet" {
+@test "progress: its rows are set once the stick is known to need the internet or not" {
   local rows online
   rows=$(grep -n '^ *progress_rows$' "$REPO_ROOT/installer/nova-install" | cut -d: -f1)
   online=$(grep -n 'ONLINE_TOO=1' "$REPO_ROOT/installer/nova-install" | cut -d: -f1)
@@ -1236,7 +1237,7 @@ STUB
   [ "$online" -lt "$rows" ]
 }
 
-@test "progress: a view that is gone gets no more lines, and the screen has them again" {
+@test "progress: a view that is gone gets no more news, and the screen and keyboard are given back" {
   LOG=$SCRATCH/log
   : >"$LOG"
   sleep 60 &
@@ -1244,17 +1245,19 @@ STUB
   kill "$PROGRESS_PID"
   wait "$PROGRESS_PID" 2>/dev/null || true
   seen() {
-    exec 7>"$SCRATCH/events" 8>"$SCRATCH/screen" 2>>"$LOG"
+    exec 7>"$SCRATCH/events" 8>"$SCRATCH/screen" 9>"$SCRATCH/out" 6</dev/null 2>>"$LOG" >>"$LOG"
     PROGRESS=1
-    # The line that finds the view gone is in the log, as the view's were;
-    # the ones after it are on the screen.
-    info "Copying"
+    # The step that finds the view gone is in the log; what is said after it
+    # is on the screen again, as plain words.
+    step "Copying" true
     info "Still installing"
+    echo "Its output"
   }
   run seen
   [ ! -s "$SCRATCH/events" ]
-  grep -qx 'Copying' "$LOG"
+  grep -qx '==> Copying' "$LOG"
   grep -q 'Still installing' "$SCRATCH/screen"
+  grep -qx 'Its output' "$SCRATCH/out"
 }
 
 @test "progress: pacstrap's package count is read from its own line, as a number" {
@@ -1272,13 +1275,13 @@ STUB
   [ "${lines[1]}" = $'count\t1\t8\ta' ]
 }
 
-@test "progress: steps, words and pacstrap's counts go to the view, and pacstrap's lines only into the log" {
+@test "progress: steps and pacstrap's counts go to the view; what is said, and pacstrap's lines, only into the log" {
   LOG=$SCRATCH/log
   : >"$LOG"
   exec 7>"$SCRATCH/events"
   PROGRESS=1 PROGRESS_PID=$$
   offline_repo_ready() { return 1; }
-  step "Boot configuration" info "A 31 GiB swap file"
+  step "Boot configuration" info "A 31 GiB swap file" 2>>"$LOG"
   printf '%s\n' ':: Synchronizing package databases...' ' core downloading...' 'Packages (2) acl-2.4.0-1  mesa-1:25.2.3-1' \
     ':: Retrieving packages...' ' acl-2.4.0-1-x86_64 downloading...' 'checking keyring...' \
     ':: Processing package changes...' 'installing acl...' 'installing mesa...' \
@@ -1286,18 +1289,18 @@ STUB
   exec 7>&-
   [ ! -s "$SCRATCH/terminal" ]
   grep -qx 'installing mesa...' "$LOG"
+  grep -qx 'A 31 GiB swap file' "$LOG"
   run cat "$SCRATCH/events"
   [ "${lines[0]}" = $'step\tBoot configuration' ]
-  [ "${lines[1]}" = $'info\tA 31 GiB swap file' ]
-  [ "${lines[2]}" = $'part\tDownloading\t2' ]
-  [ "${lines[3]}" = $'count\t1\t2\tacl-2.4.0-1-x86_64' ]
-  [ "${lines[4]}" = $'part\tChecking signatures' ]
-  [ "${lines[5]}" = $'part\tInstalling\t2' ]
-  [ "${lines[6]}" = $'count\t1\t2\tacl' ]
-  [ "${lines[7]}" = $'count\t2\t2\tmesa' ]
-  [ "${lines[8]}" = $'part\tRunning hooks' ]
-  [ "${lines[9]}" = $'count\t5\t36\tUpdating linux initcpios' ]
-  [ "${#lines[@]}" -eq 10 ]
+  [ "${lines[1]}" = $'part\tDownloading\t2' ]
+  [ "${lines[2]}" = $'count\t1\t2\tacl-2.4.0-1-x86_64' ]
+  [ "${lines[3]}" = $'part\tChecking signatures' ]
+  [ "${lines[4]}" = $'part\tInstalling\t2' ]
+  [ "${lines[5]}" = $'count\t1\t2\tacl' ]
+  [ "${lines[6]}" = $'count\t2\t2\tmesa' ]
+  [ "${lines[7]}" = $'part\tRunning hooks' ]
+  [ "${lines[8]}" = $'count\t5\t36\tUpdating linux initcpios' ]
+  [ "${#lines[@]}" -eq 9 ]
 }
 
 # What a test's feeder of the view's news sources: shown <view> <words>
@@ -1309,82 +1312,113 @@ STUB
 view_feeder() {
   /usr/bin/cat >"$SCRATCH/shown" <<'EOF'
 shown() { local t; for ((t = 0; t < 400; t++)); do grep -q -- "$2" "$1" && return 0; sleep 0.05; done; }
+frames() { grep -o $'\e\\[J' "$1" | wc -l; }
+drawn() { local had=$(frames "$1") t; for ((t = 0; t < 400; t++)); do (($(frames "$1") < had + 2)) || return 0; sleep 0.05; done; }
 EOF
 }
 
-@test "progress: the view shows the part running, one bar for the whole install, its clock, warnings and the log's last lines" {
+@test "progress: the view is the wordmark, one bar for the whole install, how far it is and its clock, and nothing else" {
   printf '%s\n' 'installing acl...' ':: nova-install step: Boot configuration: 0.0 s' 'installing mesa...' >"$SCRATCH/log"
-  printf '%s\n' $'step\tPartitioning and formatting' $'step\tPackages, in all' $'part\tInstalling\t712' $'count\t312\t712\tmesa' $'warn\tThe theme did not apply.' >"$SCRATCH/events"
-  # The end once a frame has had the warning, the last of the news.
+  printf '%s\n' $'step\tPartitioning and formatting' $'step\tPackages, in all' $'part\tInstalling\t712' $'count\t312\t712\tmesa' >"$SCRATCH/events"
+  # The end once a frame has had the count, the last of the news.
   view_feeder
   COLUMNS=100 LINES=40 timeout 30 bash -c 'source "$1"; set +e; LOG=$3
     PROGRESS_ROWS=("Preparing the disk" "Installing the packages" Finishing) PROGRESS_WEIGHTS=(0 1000 0)
     PROGRESS_PACKAGE_PARTS=(0 0 0 1000 0)
-    PROGRESS_TITLE=("Nova 1.0.3 on a test computer"); UI_TRAIL="Disk Install" UI_AT=Install
-    { source "$4"; cat "$2"; shown "$5" "The theme did not apply."; printf "end\tok\n"; } | progress_view' _ "$REPO_ROOT/installer/nova-install" "$SCRATCH/events" "$SCRATCH/log" "$SCRATCH/shown" "$SCRATCH/view" 2>"$SCRATCH/view" || true
+    { source "$4"; cat "$2"; shown "$5" "43%"; printf "end\tok\n"; } | progress_view' _ "$REPO_ROOT/installer/nova-install" "$SCRATCH/events" "$SCRATCH/log" "$SCRATCH/shown" "$SCRATCH/view" 2>"$SCRATCH/view" || true
   plain() { sed $'s/\e\\[[0-9;?]*[A-Za-z]//g'; }
   plain <"$SCRATCH/view" >"$SCRATCH/plain"
-  grep -q 'Nova 1.0.3 on a test computer' "$SCRATCH/plain"
-  # 312 of 712 packages unpacked, and that is all the install weighs: 43%.
-  grep -Eq 'Installing the packages +43%' "$SCRATCH/plain"
-  grep -Eq '█+░+' "$SCRATCH/plain"
-  grep -Eq 'Installing 312 of 712  ·  mesa +0:0[0-9]' "$SCRATCH/plain"
-  grep -q 'The theme did not apply.' "$SCRATCH/plain"
-  # The log's last lines, without the steps' times.
-  grep -q '  installing mesa...' "$SCRATCH/plain"
-  fails grep -q 'nova-install step' "$SCRATCH/plain"
-  # The last frame, at the end: the bar full, and every step ticked.
-  grep -Eq 'Done +100%' "$SCRATCH/plain"
-  grep -Eq '^ *█+ *$' "$SCRATCH/plain"
-  grep -Eq 'In all +0:0[0-9]' "$SCRATCH/plain"
-  grep -q '√ Disk   √ Install' "$SCRATCH/plain"
+  # The wordmark, as the questions had it.
+  grep -q '███████▄    ▄█████▄' "$SCRATCH/plain"
+  # 312 of 712 packages unpacked, and that is all the install weighs: 43%,
+  # on the bar's left edge, its clock on the right; the column is 64 wide,
+  # from the 19th.
+  grep -Eq '^ {18}43% +0:0[0-9]$' "$SCRATCH/plain"
+  [ "$(grep -Ec '^ {18}▄{64}$' "$SCRATCH/plain")" -ge 1 ]
+  # Nothing of the part, the package, the log or a list of steps.
+  fails grep -q 'Installing\|mesa\|acl\|nova-install step\|Disk' "$SCRATCH/plain"
+  # The last frame, at the end: the bar full, in the accent.
+  grep -Eq '^ {18}100% +0:0[0-9]$' "$SCRATCH/plain"
+  grep -q $'\e\\[35m▄\\{64\\}\e\\[90m\e\\[0m' "$SCRATCH/view"
 }
 
-@test "progress: the last frame keeps the header the view had, on a screen with room for the wordmark" {
+@test "progress: every frame paints each row it covers, to the end, and the wordmark is where the questions had it" {
   : >"$SCRATCH/log"
   printf '%s\n' $'step\tPackages, in all' $'part\tInstalling\t10' $'count\t5\t10\tmesa' >"$SCRATCH/events"
-  # The end once a frame has had the count.
   view_feeder
   COLUMNS=160 LINES=50 timeout 30 bash -c 'source "$1"; set +e; LOG=$3
     PROGRESS_ROWS=("Installing the packages" Finishing) PROGRESS_WEIGHTS=(1000 0)
     PROGRESS_PACKAGE_PARTS=(0 0 0 1000 0)
-    UI_TRAIL="Disk Install" UI_AT=Install
-    { source "$4"; cat "$2"; shown "$5" "Installing 5 of 10"; printf "end\tok\n"; } | progress_view' _ "$REPO_ROOT/installer/nova-install" "$SCRATCH/events" "$SCRATCH/log" "$SCRATCH/shown" "$SCRATCH/view" 2>"$SCRATCH/view" || true
+    { source "$4"; cat "$2"; shown "$5" "50%"; printf "end\tok\n"; } | progress_view' _ "$REPO_ROOT/installer/nova-install" "$SCRATCH/events" "$SCRATCH/log" "$SCRATCH/shown" "$SCRATCH/view" 2>"$SCRATCH/view" || true
   plain() { sed $'s/\e\\[[0-9;?]*[A-Za-z]//g'; }
-  # Each frame starts at the screen's top; the first and the last have the
-  # same header, the big wordmark, not the name alone over its rows.
-  awk 'BEGIN { RS = "\033\\[H" } /Disk/ && !seen++ { print > first } { last = $0 } END { print last > final }' \
+  # Each frame starts at the screen's top: every row it writes ends by
+  # clearing what is left of it, the blank ones too, and the frame by
+  # clearing what is below it.
+  awk 'BEGIN { RS = "\033\\[H" } /\033\[J/ && !seen++ { print > first } { last = $0 } END { print last > final }' \
     first="$SCRATCH/first" final="$SCRATCH/final" "$SCRATCH/view"
-  plain <"$SCRATCH/first" >"$SCRATCH/first.txt"
-  plain <"$SCRATCH/final" >"$SCRATCH/final.txt"
-  fails grep -Eqx ' *nova *' "$SCRATCH/first.txt"
-  fails grep -Eqx ' *nova *' "$SCRATCH/final.txt"
-  grep -q '√ Disk   √ Install' "$SCRATCH/final.txt"
-  [ "$(grep -n '√ Disk' "$SCRATCH/final.txt" | cut -d: -f1)" = "$(grep -n 'Disk' "$SCRATCH/first.txt" | head -n 1 | cut -d: -f1)" ]
+  [ "$(grep -c '' "$SCRATCH/first")" -gt 15 ]
+  [ "$(grep -vc $'\e\\[K$' "$SCRATCH/first")" -eq 1 ]
+  [[ $(tail -n 1 "$SCRATCH/first") == *$'\e[J' ]]
+  # The screen cleared once, at the start.
+  [ "$(grep -o $'\e\\[2J' "$SCRATCH/view" | wc -l)" -eq 1 ]
+  # The wordmark's first row as on every question's screen of the size.
+  COLUMNS=160 LINES=50 ui_header 2>"$SCRATCH/header"
+  local at
+  at=$(plain <"$SCRATCH/header" | grep -n '[^ ]' | head -n 1 | cut -d: -f1)
+  [ "$(plain <"$SCRATCH/first" | grep -n '[^ ]' | head -n 1 | cut -d: -f1)" = "$at" ]
+  [ "$(plain <"$SCRATCH/final" | grep -n '[^ ]' | head -n 1 | cut -d: -f1)" = "$at" ]
+}
+
+# A graphics driver taking the console over, or a font set, changes the
+# screen's size: the view lays itself out again, on a cleared screen.
+@test "progress: a screen that changes size has the view laid out again for it, from a cleared screen" {
+  : >"$SCRATCH/log"
+  echo 100 >"$SCRATCH/cols"
+  mkfifo "$SCRATCH/events"
+  # Not on bats' own descriptor, and gone within 30 s whatever happens.
+  LINES=40 timeout 30 bash -c 'source "$1"; set +e; LOG=$2
+    cols_file=$3
+    ui_columns() { local c; read -r c <"$cols_file"; echo "$c"; }
+    PROGRESS_ROWS=("Installing the packages" Finishing) PROGRESS_WEIGHTS=(1000 0)
+    PROGRESS_PACKAGE_PARTS=(0 0 0 1000 0)
+    progress_view' _ "$REPO_ROOT/installer/nova-install" "$SCRATCH/log" "$SCRATCH/cols" <"$SCRATCH/events" 2>"$SCRATCH/view" 3>&- &
+  local view=$! t
+  exec 5>"$SCRATCH/events"
+  printf '%s\n' $'step\tPackages, in all' $'part\tInstalling\t10' $'count\t5\t10\tmesa' >&5
+  for ((t = 0; t < 400; t++)); do grep -q '50%' "$SCRATCH/view" && break; sleep 0.05; done
+  # 100 columns: the bar from the 19th; 160: from the 49th.
+  grep -Eq $'^ {18}\e\\[35m▄{32}' "$SCRATCH/view"
+  echo 160 >"$SCRATCH/cols"
+  pkill -WINCH -P "$view"
+  for ((t = 0; t < 400; t++)); do grep -Eq $'^ {48}\e\\[35m▄{32}' "$SCRATCH/view" && break; sleep 0.05; done
+  printf 'end\tok\n' >&5
+  exec 5>&-
+  wait "$view"
+  grep -Eq $'^ {48}\e\\[35m▄{32}' "$SCRATCH/view"
+  [ "$(grep -o $'\e\\[2J' "$SCRATCH/view" | wc -l)" -eq 2 ]
 }
 
 @test "progress: the bar never goes back, and a failed install's stops where it was, in the error colour" {
   : >"$SCRATCH/log"
   # The packages counted to 600 of 700, then a smaller count of another part
-  # (the hooks: 1 of 36) weighing less: the bar stays.
+  # (the fetching: 1 of 700) weighing nothing: the bar stays.
   printf '%s\n' $'step\tPackages, in all' $'part\tInstalling\t700' $'count\t600\t700\tmesa' >"$SCRATCH/events"
   # Each part's news once a frame has had the one before.
   view_feeder
   COLUMNS=100 LINES=40 timeout 30 bash -c 'source "$1"; set +e; LOG=$3
     PROGRESS_ROWS=("Installing the packages" Finishing) PROGRESS_WEIGHTS=(1000 0)
     PROGRESS_PACKAGE_PARTS=(0 0 0 1000 0)
-    UI_TRAIL="Disk Install" UI_AT=Install
-    { source "$4"; cat "$2"; shown "$5" "Installing 600 of 700"; printf "%s\n" "part	Downloading	700" "count	1	700	acl"
-      shown "$5" "Downloading 1 of 700"; printf "end\tfail\n"; } | progress_view' _ "$REPO_ROOT/installer/nova-install" "$SCRATCH/events" "$SCRATCH/log" "$SCRATCH/shown" "$SCRATCH/view" 2>"$SCRATCH/view" || true
+    { source "$4"; cat "$2"; shown "$5" "85%"; printf "%s\n" "part	Downloading	700" "count	1	700	acl"
+      drawn "$5"; printf "end\tfail\n"; } | progress_view' _ "$REPO_ROOT/installer/nova-install" "$SCRATCH/events" "$SCRATCH/log" "$SCRATCH/shown" "$SCRATCH/view" 2>"$SCRATCH/view" || true
   plain() { sed $'s/\e\\[[0-9;?]*[A-Za-z]//g'; }
   plain <"$SCRATCH/view" >"$SCRATCH/plain"
   # Frame after frame, the bar reads the same or more, up to 85%.
-  run sed -nE 's/^ *(Stopped: )?Installing the packages +([0-9]+)%.*/\2/p' "$SCRATCH/plain"
+  run sed -nE 's/^ *(Stopped at )?([0-9]+)%.*/\2/p' "$SCRATCH/plain"
   [ "$(sort -n <<<"$output")" = "$output" ]
   [ "${lines[-1]}" = 85 ]
-  grep -Eq 'Stopped: Installing the packages +85%' "$SCRATCH/plain"
+  grep -Eq '^ +Stopped at 85% +0:0[0-9]$' "$SCRATCH/plain"
   # In the error colour.
-  grep -q $'\e\\[31m█' "$SCRATCH/view"
+  grep -q $'\e\\[31m▄' "$SCRATCH/view"
 }
 
 # The view's frames as the install's long minutes have them: drawn, and told
@@ -1406,7 +1440,6 @@ EOF
     command_not_found_handle() { echo "missing $1" >>"$RAN"; return 127; }
     PROGRESS_ROWS=("Installing the packages" Finishing) PROGRESS_WEIGHTS=(1000 0)
     PROGRESS_PACKAGE_PARTS=(0 0 0 1000 0)
-    UI_TRAIL="Disk Install" UI_AT=Install
     PATH=$ORIGINAL_PATH /usr/bin/bash "$3" "$4" "$5" "$6" | progress_view' _ \
     "$REPO_ROOT/installer/nova-install" "$SCRATCH/log" "$SCRATCH/feed" "$1" "$2" "${3:-}" 2>"$1" || true
 }
@@ -1426,33 +1459,8 @@ EOF
   (($(grep -o $'\e\\[J' "$SCRATCH/view-8" | wc -l) >= 8))
   [ -s "$SCRATCH/ran-1" ]
   fails grep -q missing "$SCRATCH/ran-1" "$SCRATCH/ran-8"
-  # The header's, as the view starts and as it ends, and nothing for the
-  # frames between.
+  # The wordmark's, as the view starts, and nothing for the frames after.
   [ "$(sort "$SCRATCH/ran-8")" = "$(sort "$SCRATCH/ran-1")" ]
-}
-
-@test "progress: the log's lines written while the view runs show as they come, one being written as it is, then whole" {
-  printf '%s\n' 'before it started' >"$SCRATCH/log"
-  # Each part once the view has drawn two frames since the one before it.
-  cat >"$SCRATCH/writer" <<EOF
-drawn() { local had=\$(frames "\$1") t; for ((t = 0; t < 400; t++)); do ((\$(frames "\$1") < had + 2)) || return 0; sleep 0.05; done; }
-drawn "\$1"
-printf '%s\n' ':: nova-install step: Partitioning and formatting: 0.4 s' 'a line of its own' >>"$SCRATCH/log"
-drawn "\$1"
-printf 'half a line' >>"$SCRATCH/log"
-drawn "\$1"
-printf ' and its end\n' >>"$SCRATCH/log"
-EOF
-  ORIGINAL_PATH=$PATH RAN="$SCRATCH/ran" view_until_frames "$SCRATCH/view" 12 "$SCRATCH/writer"
-  plain() { sed $'s/\e\\[[0-9;?]*[A-Za-z]//g'; }
-  plain <"$SCRATCH/view" >"$SCRATCH/plain"
-  grep -q '  a line of its own' "$SCRATCH/plain"
-  grep -Eq '^ +half a line *$' "$SCRATCH/plain"
-  fails grep -q 'nova-install step' "$SCRATCH/plain"
-  # The last frame before the end's: the line ended once, after the others.
-  awk 'BEGIN { RS = "\033\\[H" } /Installing 5 of 10/ && !/Stopped/ { last = $0 } END { print last }' "$SCRATCH/view" | plain >"$SCRATCH/last"
-  run sed -nE 's/^ +([a-z].*[^ ]) *$/\1/p' "$SCRATCH/last"
-  [ "$output" = $'before it started\na line of its own\nhalf a line and its end' ]
 }
 
 @test "progress: an event its clock cut in two is read whole: the end is not lost" {
@@ -1471,9 +1479,8 @@ EOF
   COLUMNS=100 LINES=40 timeout 30 bash -c 'source "$1"; set +e; LOG=$2
     PROGRESS_ROWS=("Installing the packages" Finishing) PROGRESS_WEIGHTS=(1000 0)
     PROGRESS_PACKAGE_PARTS=(0 0 0 1000 0)
-    UI_TRAIL="Disk Install" UI_AT=Install
     bash "$3" "$4" | progress_view' _ "$REPO_ROOT/installer/nova-install" "$SCRATCH/log" "$SCRATCH/feed" "$SCRATCH/view" 2>"$SCRATCH/view"
-  sed $'s/\e\\[[0-9;?]*[A-Za-z]//g' "$SCRATCH/view" | grep -Eq 'Stopped: Installing the packages +50%'
+  sed $'s/\e\\[[0-9;?]*[A-Za-z]//g' "$SCRATCH/view" | grep -Eq 'Stopped at 50%'
 }
 
 @test "progress: a failed install's view, then the log's last lines and where the whole log is" {
@@ -1484,13 +1491,39 @@ EOF
   grep -q '  nova-boot-check: 1 problem' "$SCRATCH/tail"
   fails grep -q 'nova-install step' "$SCRATCH/tail"
   grep -q "The whole log: $LOG" "$SCRATCH/tail"
-  # Off a screen: the install's lines under the Install step's header.
-  PROGRESS_TITLE=("Nova 1.0.3 on a test computer")
-  screen() { echo "screen $1" >&2; }
+  # Off a screen: no view, and the install's lines as they come.
   progress_start 2>"$SCRATCH/plain-start"
   [ "$PROGRESS" = 0 ]
-  grep -q 'screen Install' "$SCRATCH/plain-start"
-  grep -q 'Nova 1.0.3 on a test computer' "$SCRATCH/plain-start"
+  [ ! -s "$SCRATCH/plain-start" ]
+}
+
+# On a terminal (script gives one): under the view, what the install's
+# commands print and their errors go to the log, they read nothing from the
+# keyboard, and what is typed is not echoed; all three come back at its end.
+@test "progress: under the view, nothing a command prints reaches the screen, and the keyboard is the view's" {
+  LOG=$SCRATCH/log
+  : >"$LOG"
+  cat >"$SCRATCH/install" <<EOF
+source "$REPO_ROOT/installer/nova-install"
+set +e
+LOG=$LOG
+PROGRESS_ROWS=(Finishing) PROGRESS_WEIGHTS=(10)
+progress_start
+echo "a command's output"
+echo "a command's error" >&2
+read -r -t 1 typed && echo "read: \$typed"
+stty -a </dev/tty | grep -o -- ' -echo ' >>"$SCRATCH/echo"
+progress_end ok
+stty -a </dev/tty | grep -o -- ' echo ' >>"$SCRATCH/echo"
+echo "after the view"
+EOF
+  run script -qec "bash $SCRATCH/install" /dev/null
+  [[ $output == *"after the view"* ]]
+  [[ $output != *"a command's"* ]]
+  grep -qx "a command's output" "$LOG"
+  grep -qx "a command's error" "$LOG"
+  fails grep -q 'read:' "$LOG"
+  [ "$(paste -sd'|' "$SCRATCH/echo")" = ' -echo | echo ' ]
 }
 
 @test "progress: m:ss, and h:mm:ss past an hour" {
@@ -1527,176 +1560,105 @@ EOF
   [ "$(computer_model unknown)" = "Laptop 13 (AMD Ryzen 7040Series)" ]
 }
 
-# --- the browser ---------------------------------------------------------------
+# --- the apps ------------------------------------------------------------------
 
-@test "browser: Chrome unless the answers name Firefox, and nothing else" {
-  questions_setup
-  answers disk=/dev/vda user=ada password=s3cret-pass
-  answers_from_file
-  [ "$BROWSER" = chrome ]
-  answers disk=/dev/vda user=ada password=s3cret-pass browser=firefox
-  answers_from_file
-  [ "$BROWSER" = firefox ]
-  answers disk=/dev/vda user=ada password=s3cret-pass browser=opera
-  run answers_from_file
-  [ "$status" -ne 0 ]
-  [[ $output == *"browser=chrome or browser=firefox"* ]]
-}
-
-@test "browser: without the internet, or without the apps step that builds Chrome, it is Firefox, and said" {
-  questions_setup
-  BROWSER=chrome INTERNET=no
-  settle_browser 2>"$SCRATCH/said"
-  [ "$BROWSER" = firefox ]
-  grep -q "No internet: Firefox is the browser" "$SCRATCH/said"
-  answers apps=no
-  BROWSER=chrome INTERNET=yes
-  settle_browser 2>"$SCRATCH/said"
-  [ "$BROWSER" = firefox ]
-  grep -q "apps=no: Chrome is built in that step, so Firefox is the browser" "$SCRATCH/said"
-  answers apps=yes
-  BROWSER=chrome INTERNET=yes
-  settle_browser
-  [ "$BROWSER" = chrome ]
-  # Firefox asked for stays Firefox, said or not.
-  BROWSER=firefox INTERNET=no
-  settle_browser 2>"$SCRATCH/said"
-  [ "$BROWSER" = firefox ]
-  [ ! -s "$SCRATCH/said" ]
-}
-
-@test "browser: what the packages step installs, and what the summary says" {
-  questions_setup
-  BROWSER=firefox INTERNET=yes
-  [ "$(browser_packages)" = firefox ]
-  [ "$(summary_browser)" = "Browser      Firefox" ]
-  INTERNET=no
-  [[ $(summary_browser) == *"Firefox: Chrome needs the internet"* ]]
-  # Chrome is built at the end: nothing of it in the packages.
-  BROWSER=chrome INTERNET=yes
-  [ -z "$(browser_packages)" ]
-  [ "$(summary_browser)" = "Browser      Google Chrome, built from Google's release at the end" ]
-}
-
-@test "browser: the skel names Firefox, for the web, web pages and PDFs; Chrome takes all four, and no other line changes" {
+@test "apps: Chrome online, through the step's own sudo rule, and nothing else; offline or failed, the welcome offers it" {
   export NOVA_TARGET=$SCRATCH/mnt
   TARGET=$NOVA_TARGET
-  mkdir -p "$TARGET/home/ada/.config"
-  cp "$REPO_ROOT/data/skel/.config/mimeapps.list" "$TARGET/home/ada/.config/"
-  local skel
-  skel=$(printf '%s\n' '[Default Applications]' \
-    x-scheme-handler/http=firefox.desktop x-scheme-handler/https=firefox.desktop text/html=firefox.desktop \
-    application/pdf=firefox.desktop inode/directory=org.gnome.Nautilus.desktop \
-    'text/plain=com.microsoft.VSCode.desktop;code.desktop;')
-  [ "$(cat "$TARGET/home/ada/.config/mimeapps.list")" = "$skel" ]
-  set_browser ada google-chrome.desktop
-  [ "$(grep -c 'google-chrome.desktop' "$TARGET/home/ada/.config/mimeapps.list")" -eq 4 ]
-  [ "$(sed 's/google-chrome/firefox/' "$TARGET/home/ada/.config/mimeapps.list")" = "$skel" ]
-  # A list without a PDF line gets one.
-  sed -i '/^application\/pdf=/d' "$TARGET/home/ada/.config/mimeapps.list"
-  set_browser ada firefox.desktop
-  [ "$(cat "$TARGET/home/ada/.config/mimeapps.list")" = "$skel" ]
-}
-
-@test "apps: VS Code online, Chrome only when asked for and the default once it is in, Firefox put in when it is not" {
-  export NOVA_TARGET=$SCRATCH/mnt
-  TARGET=$NOVA_TARGET
-  mkdir -p "$TARGET/etc/sudoers.d" "$TARGET/home/ada/.config"
-  cp "$REPO_ROOT/data/skel/.config/mimeapps.list" "$TARGET/home/ada/.config/"
+  mkdir -p "$TARGET/etc/sudoers.d"
   curl() { return 0; }
   mount() { return 0; }
   # The step's sudo rule, as it is written.
   install() { [[ $* != *nova-install-apps.sudoers* ]] || cat >"$SCRATCH/rule"; }
   rm() { :; }
   umount() { return 0; }
-  as_user() { shift; echo "$*" >>"$SCRATCH/ran"; [[ " $* " != *" google-chrome "* || -z ${CHROME_FAILS:-} ]]; }
-  add_packages() { echo "add_packages $*" >>"$SCRATCH/ran"; }
-  BROWSER=firefox install_apps ada 2026/10/19 https://example.org/repo 2>/dev/null
+  as_user() { shift; echo "$*" >>"$SCRATCH/ran"; [[ -z ${CHROME_FAILS:-} ]]; }
+  install_apps ada 2>/dev/null
   # Only the install the apps' builds go in through: no pacman of sudo's.
   [ "$(cat "$SCRATCH/rule")" = 'ada ALL=(root) NOPASSWD: /usr/lib/nova/bin/nova-update-apply --packages-only *' ]
-  [ "$(grep -c nova-apps-install "$SCRATCH/ran")" -eq 1 ]
-  grep -qx 'nova-apps-install --noconfirm --only visual-studio-code-bin' "$SCRATCH/ran"
-  fails grep -q add_packages "$SCRATCH/ran"
-  : >"$SCRATCH/ran"
-  BROWSER=chrome install_apps ada 2026/10/19 https://example.org/repo 2>/dev/null
-  [ "$(grep nova-apps-install "$SCRATCH/ran" | head -1)" = 'nova-apps-install --noconfirm --only google-chrome' ]
-  grep -qx 'x-scheme-handler/https=google-chrome.desktop' "$TARGET/home/ada/.config/mimeapps.list"
-  fails grep -q add_packages "$SCRATCH/ran"
-  # Chrome that cannot be built: Firefox from where the packages came, which
-  # the skel names already.
-  cp "$REPO_ROOT/data/skel/.config/mimeapps.list" "$TARGET/home/ada/.config/"
-  : >"$SCRATCH/ran"
-  CHROME_FAILS=1 BROWSER=chrome run install_apps ada 2026/10/19 https://example.org/repo
-  [[ $output == *"Chrome did not install, so Firefox is the browser"* ]]
-  grep -qx 'add_packages 2026/10/19 https://example.org/repo firefox' "$SCRATCH/ran"
-  grep -qx 'x-scheme-handler/https=firefox.desktop' "$TARGET/home/ada/.config/mimeapps.list"
-  # And when Firefox cannot be put in either, that is said.
-  add_packages() { return 1; }
-  CHROME_FAILS=1 BROWSER=chrome run install_apps ada 2026/10/19 https://example.org/repo
-  [[ $output == *"Firefox did not install either"* ]]
-  # Offline: nothing built, what comes later said, and Firefox in Chrome's
-  # place.
+  # Chrome alone: VS Code, Claude Code and Codex are the App Center's.
+  [ "$(cat "$SCRATCH/ran")" = 'nova-apps-install --noconfirm --only google-chrome' ]
+  # A build that fails is said in the log, and the install goes on.
+  CHROME_FAILS=1 run install_apps ada
+  [ "$status" -eq 0 ]
+  [[ $(said "$output") == *"Chrome did not install; the welcome offers it at the first login."* ]]
+  # Offline: nothing built, and what comes later said.
   curl() { return 7; }
-  add_packages() { echo "add_packages $*" >>"$SCRATCH/ran"; }
   : >"$SCRATCH/ran"
-  BROWSER=firefox run install_apps ada 2026/10/19 https://example.org/repo
-  [[ $output == *"the welcome offers VS Code"* ]]
+  run install_apps ada
+  [ "$status" -eq 0 ]
+  [[ $(said "$output") == *"No internet: the welcome offers Chrome at the first login online."* ]]
   [ ! -s "$SCRATCH/ran" ]
-  BROWSER=chrome run install_apps ada 2026/10/19 https://example.org/repo
-  [ "$(cat "$SCRATCH/ran")" = 'add_packages 2026/10/19 https://example.org/repo firefox' ]
 }
 
-@test "add_packages: pacstrap onto the system there, from the install's repositories, its mirror list kept, no snapshot taken" {
-  LOG=$SCRATCH/log TARGET=$SCRATCH/mnt
-  : >"$LOG"
+@test "the skel: Chrome for the web, web pages and PDFs, as the account starts" {
+  local list=$REPO_ROOT/data/skel/.config/mimeapps.list type
+  for type in x-scheme-handler/http x-scheme-handler/https text/html application/pdf; do
+    grep -qx "$type=google-chrome.desktop" "$list"
+  done
+  fails grep -q firefox "$list"
+}
+
+# snap-pac takes a snapshot before and after each package goes in once
+# snapper has a configuration: the apps' would start the new system's history
+# with snapshots of a system nobody has used.
+@test "the install: snapper's configuration after the apps, and the stick read ahead from before the questions to the packages' end" {
+  local install=$REPO_ROOT/installer/nova-install apps snapshots prefetch questions packages
+  apps=$(grep -n '^ *.*step "Apps"' "$install" | cut -d: -f1)
+  snapshots=$(grep -n '^ *step "Snapshots"' "$install" | cut -d: -f1)
+  prefetch=$(grep -n '^ *prefetch_packages ' "$install" | cut -d: -f1)
+  questions=$(grep -n '^ *questions_on_screen ' "$install" | cut -d: -f1)
+  packages=$(grep -n '^ *step "Packages, in all"' "$install" | cut -d: -f1)
+  [ -n "$apps" ]
+  [ -n "$snapshots" ]
+  [ -n "$prefetch" ]
+  [ -n "$questions" ]
+  [ -n "$packages" ]
+  [ "$apps" -lt "$snapshots" ]
+  [ "$prefetch" -lt "$questions" ]
+  [ "$(sed -n "$((packages + 1))s/^ *//p" "$install")" = prefetch_stop ]
+  # And whatever ends the installer stops it.
+  sed -n '/^leave() {/,/^}/p' "$install" | grep -q '^ *prefetch_stop$'
+}
+
+@test "reading ahead: the stick's files for what pacman would install, each signature first" {
+  mkdir -p "$NOVA_OFFLINE_REPO"
+  : >"$NOVA_OFFLINE_REPO/nova-offline.db"
+  touch "$NOVA_OFFLINE_REPO/a-1-1-x86_64.pkg.tar.zst" "$NOVA_OFFLINE_REPO/b-1-1-any.pkg.tar.zst"
+  pacman() { echo "$*" >"$SCRATCH/pacman"; printf '%s\n' a-1-1-x86_64.pkg.tar.zst gone-1-1-any.pkg.tar.zst ../b-1-1-any.pkg.tar.zst b-1-1-any.pkg.tar.zst; }
+  run stick_files a b
+  [ "$output" = "$(printf "$NOVA_OFFLINE_REPO/%s\n" a-1-1-x86_64.pkg.tar.zst.sig a-1-1-x86_64.pkg.tar.zst b-1-1-any.pkg.tar.zst.sig b-1-1-any.pkg.tar.zst)" ]
+  [[ $(cat "$SCRATCH/pacman") == *"-Sp --print-format %f -- a b" ]]
+}
+
+@test "reading ahead: as much as leaves the live system a gigabyte, read through, and stopped with all it started" {
+  echo "MemAvailable:    3145728 kB" >"$NOVA_MEMINFO"
+  [ "$(prefetch_budget)" -eq $((2 * GiB)) ]
+  echo "MemAvailable:    512000 kB" >"$NOVA_MEMINFO"
+  [ "$(prefetch_budget)" -eq 0 ]
+  # Up to the budget, and no further.
+  head -c 100 /dev/zero >"$SCRATCH/one"
+  head -c 100 /dev/zero >"$SCRATCH/two"
+  cat() { [[ $# -eq 0 ]] || echo "$*" >>"$SCRATCH/read"; command cat "$@"; }
+  printf '%s\n' "$SCRATCH/one" "$SCRATCH/gone" "$SCRATCH/two" | prefetch_read 150
+  unset -f cat
+  [ "$(cat "$SCRATCH/read")" = "-- $SCRATCH/one" ]
+  # Started only with the stick's packages and the memory for them, and
+  # stopped with what it started.
+  offline_repo_ready() { return 1; }
+  prefetch_packages linux-nova
+  [ -z "$PREFETCH_PID" ]
   offline_repo_ready() { return 0; }
-  pacstrap() { printf '%s\n' "SNAP_PAC_SKIP=${SNAP_PAC_SKIP:-} $*" >"$SCRATCH/pacstrap"; cat "$2" >"$SCRATCH/conf"; }
-  add_packages 2026/10/19 https://example.org/repo firefox
-  [ "$(sed 's#/tmp/nova-pacstrap\.[^ ]*#CONF#' "$SCRATCH/pacstrap")" = "SNAP_PAC_SKIP=y -C CONF -M $TARGET firefox" ]
-  grep -qx '\[nova-offline\]' "$SCRATCH/conf"
-  # Its configuration goes with it.
-  [ ! -e "$(awk '{ print $3 }' "$SCRATCH/pacstrap")" ]
-  pacstrap() { return 1; }
-  fails add_packages 2026/10/19 https://example.org/repo firefox
-}
-
-@test "screens: a network that comes up during the questions brings the browser question, and its step above them" {
-  questions_setup
-  NOVA_KEYMAP=es NOVA_TRAIL_BEFORE="Keyboard Network"
-  # Offline when the installer started; a cable plugged in since.
-  touch "$SCRATCH/online"
-  stub_gum 0 no "Ada Lovelace" "" s3cret-pass s3cret-pass "" Europe/Rome firefox erase
-  questions_on_screen no 2>"$SCRATCH/screens"
-  uncolour "$SCRATCH/screens"
-  [ "$(gum_replies_left)" = 0 ]
-  [ "$BROWSER" = firefox ]
-  grep -q 'Browser      Firefox' "$SCRATCH/screens"
-  # Too wide for the test's columns with the browser in, the steps are
-  # counted: the browser's is the sixth of eight.
-  grep -q 'Step 6 of 8  ·  Browser' "$SCRATCH/screens"
-}
-
-@test "screens: offline, Esc on the summary goes back past the browser, which has no question" {
-  questions_setup
-  NOVA_KEYMAP=es
-  stub_gum 0 no "Ada Lovelace" "" s3cret-pass s3cret-pass "" Europe/Rome '!1' "" Europe/Rome erase
-  questions_on_screen no 2>"$SCRATCH/screens"
-  [ "$(gum_replies_left)" = 0 ]
-  fails grep -q 'Your web browser?' "$GUM_LOG"
-  [ "$BROWSER" = firefox ]
-  # The computer's questions twice: the time zone is its filter.
-  [ "$(grep -c '^filter' "$GUM_LOG")" -eq 2 ]
-}
-
-@test "screens: online, the browser is asked after the computer, Chrome first, and the summary says it" {
-  questions_setup
-  NOVA_KEYMAP=es INTERNET=yes
-  stub_gum 0 no "Ada Lovelace" "" s3cret-pass s3cret-pass "" Europe/Rome firefox erase
-  questions_on_screen no 2>"$SCRATCH/screens"
-  uncolour "$SCRATCH/screens"
-  [ "$(gum_replies_left)" = 0 ]
-  [ "$BROWSER" = firefox ]
-  grep -q '^choose .*Your web browser?' "$GUM_LOG"
-  [[ $(grep '^choose .*Your web browser?' "$GUM_LOG") == *"Google Chrome"*Firefox* ]]
-  grep -q 'Browser      Firefox' "$SCRATCH/screens"
+  package_set() { echo base; }
+  echo "MemAvailable:    8388608 kB" >"$NOVA_MEMINFO"
+  stick_files() { sleep 30 & echo $! >"$SCRATCH/sleep"; wait; }
+  prefetch_packages linux-nova
+  [ -n "$PREFETCH_PID" ]
+  local t
+  for ((t = 0; t < 100; t++)); do [[ -s $SCRATCH/sleep ]] && break; sleep 0.05; done
+  running "$(cat "$SCRATCH/sleep")"
+  prefetch_stop
+  [ -z "$PREFETCH_PID" ]
+  for ((t = 0; t < 50; t++)); do running "$(cat "$SCRATCH/sleep")" || break; sleep 0.05; done
+  fails running "$(cat "$SCRATCH/sleep")"
 }

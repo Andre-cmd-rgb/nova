@@ -3,7 +3,7 @@
 # questions nova-install asks, on the screens of installer/ui.bash, and the
 # account it makes from the answers. Sourced, never run.
 #
-# The script sourcing this defines screen [step] (the header of each screen),
+# The script sourcing this defines screen (the header of each screen),
 # default_hostname (the computer's name offered, printed), say, info, warn
 # and die, and sets TARGET (the root of the system being set up) and LOG.
 
@@ -102,16 +102,16 @@ EOF
 choose_keymap() { # default
   local default=$1 line keymap problem=''
   while :; do
-    screen Keyboard
+    screen
     [[ -z $problem ]] || ui_warn "$problem"
     line=$({
       keymap_names | awk -F'\t' -v d="$default" '$2 == d { print $1 " (" $2 ")"; found = 1 }
         END { if (!found && d != "") print d " (" d ")" }'
       keymap_names | awk -F'\t' -v d="$default" '$2 != d { print $1 " (" $2 ")" }'
-      echo "Another layout..."
-    } | ui_filter "Keyboard layout" "Type to narrow the list: Spanish, German, ...") || return
-    if [[ $line == "Another layout..." ]]; then
-      keymap=$(ui_input "Its console keymap" "" "as listed by localectl list-keymaps") ||
+      echo "Other..."
+    } | ui_filter "Keyboard layout" "Type to search") || return
+    if [[ $line == "Other..." ]]; then
+      keymap=$(ui_input "Keymap name" "" "for example de-latin1") ||
         { (($? == 130)) && return 130; continue; }
     else
       keymap=${line##*(}
@@ -121,16 +121,16 @@ choose_keymap() { # default
       echo "$keymap"
       return 0
     fi
-    problem="No keyboard layout called '$keymap'."
+    problem="There's no layout called '$keymap'."
   done
 }
 
 step_you() {
-  screen You
+  screen
   while :; do
-    ui_ask ui_input "Your full name" "$FULLNAME" || return 1
+    ui_ask ui_input "Your name" "$FULLNAME" || return 1
     valid_fullname "$REPLY" && break
-    ui_warn "A name without : in it."
+    ui_warn "A name can't contain a colon (:)."
   done
   FULLNAME=$REPLY
   ui_answered Name "$FULLNAME"
@@ -138,29 +138,29 @@ step_you() {
     ui_ask ui_input "Username" "$ACCOUNT" "$(suggested_username "$FULLNAME")" || return 1
     REPLY=${REPLY:-$(suggested_username "$FULLNAME")}
     valid_username "$REPLY" && break
-    ui_warn "Lower-case letters, digits, - and _, starting with a letter."
+    ui_warn "Use lowercase letters, digits, - and _, and start with a letter."
   done
   ACCOUNT=$REPLY
   ui_answered Username "$ACCOUNT"
-  ui_ask ui_password "Password, for the lock screen and sudo" "$MIN_PASSWORD" || return 1
+  ui_ask ui_password "Password" "$MIN_PASSWORD" || return 1
   # shellcheck disable=SC2034 # for the script sourcing this, to create the account with
   PASSWORD=$REPLY
 }
 
 step_computer() {
-  screen Computer
+  screen
   while :; do
-    ui_ask ui_input "This computer's name" "${COMPUTER:-$(default_hostname)}" nova || return 1
+    ui_ask ui_input "Computer name" "${COMPUTER:-$(default_hostname)}" nova || return 1
     REPLY=${REPLY:-nova}
     valid_hostname "$REPLY" && break
-    ui_warn "Letters, digits and -, up to 63 characters."
+    ui_warn "Use letters, digits and -, up to 63 characters."
   done
   COMPUTER=$REPLY
   ui_answered Name "$COMPUTER"
   while :; do
     ui_ask choose_timezone "$TIMEZONE" || return 1
     valid_timezone "$REPLY" && break
-    ui_warn "Pick one of the list."
+    ui_warn "Pick one from the list."
   done
   TIMEZONE=$REPLY
 }
@@ -169,7 +169,7 @@ timezones() { timedatectl list-timezones 2>/dev/null; }
 
 choose_timezone() { # default
   { echo "${1:-UTC}"; timezones | grep -vxF -- "${1:-UTC}"; } |
-    ui_filter "Time zone" "Type a city: Rome, New York, ..."
+    ui_filter "Time zone" "Type a city"
 }
 
 # ------------------------------------------------------------- the system
@@ -187,12 +187,14 @@ in_target() {
 
 # A command as the new account, inside the new system, with an environment of
 # its own: the live system's root session would lend it XDG_RUNTIME_DIR=/run/user/0
-# and the like, which the account cannot write to.
+# and the like, which the account cannot write to. Its output goes to the
+# log, not a terminal, which TERM says (tput, in packages' install scripts,
+# complained of a terminal it did not know).
 as_user() { # user command...
   local user=$1
   shift
   in_target runuser -u "$user" -- env -i HOME="/home/$user" USER="$user" LOGNAME="$user" \
-    LANG=C.UTF-8 PATH=/usr/lib/nova/bin:/usr/bin "$@"
+    LANG=C.UTF-8 TERM=dumb PATH=/usr/lib/nova/bin:/usr/bin "$@"
 }
 
 # The XKB layout and variant for a console keymap, tab-separated, from the table
@@ -265,31 +267,17 @@ create_user() {
     warn "The theme did not apply; choose one in Settings, Appearance."
 }
 
-# The account's default browser, in the mimeapps.list it has from Nova's
-# skel, which names Firefox: for the web, web pages and PDFs.
-set_browser() { # user desktop-entry
-  local list=$TARGET/home/$1/.config/mimeapps.list
-  [[ -f $list ]] || return 0
-  sed -i -E "s#^(x-scheme-handler/https?|text/html|application/pdf)=.*#\1=$2#" "$list"
-  grep -q '^application/pdf=' "$list" || sed -i "/^text\/html=/a application/pdf=$2" "$list"
-}
-
-# Chrome when it is the browser asked for, VS Code (built from their AUR
-# recipes, since neither may be redistributed) and the mise tools, Claude Code
-# and Codex. Online only, and never fatal: the system is complete without
-# them, Firefox comes in Chrome's place when it cannot be built, the welcome
-# offers VS Code at the first login online, and mise install finishes the
-# rest.
-install_apps() { # user arch-date nova-repo
-  local user=$1 rule=$TARGET/etc/sudoers.d/90-nova-install-apps names=VS\ Code chrome=no
-  [[ $BROWSER != chrome ]] || names="Chrome, VS Code"
+# Chrome, the default browser, which Nova's skel names already (its
+# mimeapps.list): built from its AUR recipe, since it may not be passed on,
+# so online only. Never fatal: the system is complete without it, and the
+# welcome offers it at the first login online.
+install_apps() { # user
+  local user=$1 rule=$TARGET/etc/sudoers.d/90-nova-install-apps
   if ! curl -fsI --max-time 10 -o /dev/null https://aur.archlinux.org/; then
-    warn "No internet: $names, Claude Code and Codex are not installed."
-    warn "Once connected, the welcome offers VS Code, and mise install sets up the rest."
-    [[ $BROWSER != chrome ]] || firefox_instead "$2" "$3"
+    info "No internet: the welcome offers Chrome at the first login online."
     return 0
   fi
-  say "Installing $names, Claude Code and Codex"
+  say "Installing Chrome"
   # What nova apps install builds goes in through sudo nova-update-apply
   # --packages-only, and the account has no password prompt to answer here,
   # so that alone is allowed for the length of this step. The rule is a file
@@ -299,30 +287,12 @@ install_apps() { # user arch-date nova-repo
   install -m 440 /dev/stdin "$held" <<<"$user ALL=(root) NOPASSWD: /usr/lib/nova/bin/nova-update-apply --packages-only *"
   install -m 440 /dev/null "$rule"
   CLEANUP+=("$rule")
-  if mount --bind "$held" "$rule"; then
-    if [[ $BROWSER == chrome ]] && as_user "$user" nova-apps-install --noconfirm --only google-chrome; then
-      set_browser "$user" google-chrome.desktop
-      chrome=yes
-    fi
-    as_user "$user" nova-apps-install --noconfirm --only visual-studio-code-bin ||
-      warn "VS Code did not install; the App Center installs it."
-    umount -- "$rule" || true
+  if ! mount --bind "$held" "$rule"; then
+    warn "Chrome did not install; the welcome offers it at the first login."
   else
-    warn "$names did not install; the App Center installs them."
+    as_user "$user" nova-apps-install --noconfirm --only google-chrome ||
+      warn "Chrome did not install; the welcome offers it at the first login."
+    umount -- "$rule" || true
   fi
   rm -f -- "$rule" "$held"
-  if [[ $BROWSER == chrome && $chrome == no ]]; then
-    warn "Chrome did not install, so Firefox is the browser; the App Center installs Chrome."
-    firefox_instead "$2" "$3"
-  fi
-  as_user "$user" mise install --yes ||
-    warn "The mise tools did not install; run mise install after the first login."
-}
-
-# Firefox, which the skel's mimeapps.list names already, when Chrome could not
-# be built: from where the packages came, the stick or the internet.
-firefox_instead() { # arch-date nova-repo
-  info "Installing Firefox in Chrome's place"
-  add_packages "$1" "$2" firefox ||
-    warn "Firefox did not install either; the App Center installs a browser."
 }

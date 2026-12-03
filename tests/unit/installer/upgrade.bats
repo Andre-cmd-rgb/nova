@@ -309,7 +309,7 @@ CONF
   [ "$output" = "no Snapshots entry" ]
 }
 
-@test "a computer moved from the release before keeps its browser: Firefox is checked on a fresh install alone" {
+@test "a computer moved from the release before keeps its browser: the browser is checked on a fresh install alone" {
   # The candidate's probe, on the boot after the upgrade, is told so.
   local main
   main=$(sed -n '/^main() {/,/^}/p' "$REPO_ROOT/tests/install/upgrade-probe")
@@ -318,7 +318,7 @@ CONF
   [ "$status" -eq 0 ]
   run bash -c 'source "$1"; probe_upgraded=1; fresh_install' _ "$REPO_ROOT/tests/install/probe"
   [ "$status" -eq 1 ]
-  # Firefox's check is one of a fresh install's.
-  sed -n '/^  if fresh_install; then$/,/^  fi$/p' "$REPO_ROOT/tests/install/probe" | grep -q 'Firefox is installed and the default browser'
-  [ "$(grep -c 'Firefox is installed' "$REPO_ROOT/tests/install/probe")" -eq 1 ]
+  # The browser's check is one of a fresh install's.
+  sed -n '/^  if fresh_install; then$/,/^  fi$/p' "$REPO_ROOT/tests/install/probe" | grep -q 'Chrome is the default browser'
+  [ "$(grep -c 'Chrome is the default browser' "$REPO_ROOT/tests/install/probe")" -eq 1 ]
 }

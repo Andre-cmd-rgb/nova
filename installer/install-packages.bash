@@ -15,9 +15,10 @@ offline_repo_ready() {
   [[ -r $OFFLINE_REPO/nova-offline.db ]]
 }
 
-# Whether a package asked for at the questions is one the stick does not
-# carry (Firefox): then the release's Arch snapshot, which the stick was made
-# from, comes after the stick's repository, online. Set from stick_lacks.
+# Whether a package this computer needs beyond the stick's set is one the
+# stick does not carry (an older stick, made before the package joined the
+# set): then the release's Arch snapshot, which the stick was made from,
+# comes after the stick's repository, online. Set from stick_lacks.
 ONLINE_TOO=0
 
 # Whether any package comes from the internet: then every one is looked up
@@ -48,6 +49,10 @@ stick_lacks() { # package...
 # With ONLINE_TOO, the stick's first, so that only what it lacks is
 # downloaded, then the Arch snapshot: not the release's [nova], which may not
 # be published while its stick is tested, and whose packages the stick has.
+# The stick's repository is one of pacman's caches as well, after the new
+# system's (which pacstrap names): its packages are read where they are, each
+# with its signature beside it, rather than copied onto the new disk first,
+# which took a minute and a half of an install's five (2026-12-02).
 # A directory of hooks, when given, comes after pacman's own: a hook there of
 # the same name as a package's replaces it, and one linked to /dev/null masks
 # it.
@@ -60,6 +65,7 @@ SigLevel = Required DatabaseOptional
 LocalFileSigLevel = Optional
 ParallelDownloads = 5
 EOF
+  ! offline_repo_ready || printf 'CacheDir = %s/\n' "$OFFLINE_REPO"
   [[ -z $hooks ]] || printf 'HookDir = /etc/pacman.d/hooks/\nHookDir = %s/\n' "$hooks"
   if offline_repo_ready; then
     printf '\n[nova-offline]\nServer = file://%s\n' "$OFFLINE_REPO"
@@ -122,7 +128,7 @@ install_packages() { # kernel arch_date nova_repo [package...]
   hooks=$(mktemp -d /tmp/nova-pacstrap-hooks.XXXXXX)
   for hook in "${PACSTRAP_MASKED[@]}"; do ln -s /dev/null "$hooks/$hook"; done
   pacstrap_conf "$arch_date" "$nova_repo" "$hooks" >"$conf"
-  say "Installing packages (this is the long part)"
+  say "Installing the packages"
   mapfile -t packages <<<"$list"
   local from="the internet"
   ! offline_repo_ready || from="the stick"
@@ -136,12 +142,13 @@ install_packages() { # kernel arch_date nova_repo [package...]
   # installed system's.
   # A network that drops for a moment fails a download: pacstrap is run again,
   # up to three times in all, and what it fetched is in the target's package
-  # cache already, so it carries on where it stopped.
+  # cache already, so it carries on where it stopped. Its input is empty:
+  # pacman asks nothing of an install, and nobody would see it if it did.
   local status try
   for try in 1 2 3; do
     status=0
     printf '+ pacstrap -C %s -K %s %s\n' "$conf" "$TARGET" "${packages[*]}" >>"$LOG"
-    NOVA_BOOT_CHECK=skip SNAP_PAC_SKIP=y pacstrap -C "$conf" -K "$TARGET" "${packages[@]}" 2>&1 | pacstrap_feed ||
+    NOVA_BOOT_CHECK=skip SNAP_PAC_SKIP=y pacstrap -C "$conf" -K "$TARGET" "${packages[@]}" </dev/null 2>&1 | pacstrap_feed ||
       status=$?
     ((status != 0 && try < 3)) || break
     warn "pacstrap failed; trying again in $((try * 10)) seconds"
@@ -151,17 +158,92 @@ install_packages() { # kernel arch_date nova_repo [package...]
   ((status == 0)) || die "pacstrap failed three times; the log is in $LOG. The disk is erased already: running the install again starts it over."
 }
 
-# Packages put in once the system is whole (Firefox, when Chrome could not be
-# built), from where the install's came. -M keeps the mirror list
-# write_system_config wrote, and snap-pac takes no snapshot of a system that
-# is not started yet.
-add_packages() { # arch-date nova-repo package...
-  local conf status=0
-  conf=$(mktemp /tmp/nova-pacstrap.XXXXXX.conf)
-  pacstrap_conf "$1" "$2" >"$conf"
-  SNAP_PAC_SKIP=y logged pacstrap -C "$conf" -M "$TARGET" "${@:3}" || status=$?
-  rm -f -- "$conf"
-  return "$status"
+# ------------------------------------------------------------ reading ahead
+#
+# The packages are read off the stick into memory while the questions are
+# asked, a minute or two in which the stick does nothing else, so that
+# pacstrap finds them there: a USB stick reads at a fraction of an internal
+# disk's speed, and pacman reads each package twice (its signature, then its
+# files). Only what this computer installs, and only as much as leaves the
+# live system a gigabyte of memory to spare: what does not fit, pacstrap
+# reads as before. In the background, at the lowest priority, and stopped
+# once pacstrap is done (prefetch_stop): nothing waits for it, and a failure
+# costs nothing but the time it would have saved.
+
+PREFETCH_PID=''
+
+# The stick's files for the packages, and what they need, each signature
+# before its package, one per line: as pacman finds them in the stick's
+# repository alone, as stick_lacks does.
+stick_files() { # package...
+  local dir file
+  dir=$(mktemp -d -t nova-stick.XXXXXX) || return 1
+  mkdir "$dir/sync"
+  cp -- "$OFFLINE_REPO/nova-offline.db" "$dir/sync/nova-offline.db"
+  printf '[options]\nArchitecture = auto\nSigLevel = Never\n\n[nova-offline]\nServer = file://%s\n' "$OFFLINE_REPO" >"$dir/pacman.conf"
+  while IFS= read -r file; do
+    [[ $file != */* && -f $OFFLINE_REPO/$file ]] || continue
+    printf '%s\n' "$OFFLINE_REPO/$file.sig" "$OFFLINE_REPO/$file"
+  done < <(pacman --config "$dir/pacman.conf" --dbpath "$dir" --logfile /dev/null -Sp --print-format %f -- "$@" 2>/dev/null)
+  rm -rf -- "$dir"
+}
+
+# Reads the files named on stdin into memory, up to a budget of bytes: each
+# through a pipe, which no program skips reading, as one writing to
+# /dev/null may. A file that is not there is passed over.
+prefetch_read() { # budget
+  local budget=$1 file size
+  while IFS= read -r file; do
+    size=$(stat -c %s -- "$file" 2>/dev/null) || continue
+    ((budget >= size)) || return 0
+    budget=$((budget - size))
+    cat -- "$file" | cat >/dev/null
+  done
+}
+
+# The memory the live system can give the packages, in bytes: what it has
+# available, less a gigabyte for the install itself.
+prefetch_budget() {
+  local kib
+  kib=$(awk '$1 == "MemAvailable:" { print $2 }' "$MEMINFO" 2>/dev/null)
+  [[ $kib =~ ^[0-9]+$ ]] || kib=0
+  kib=$((kib - 1024 * 1024))
+  ((kib > 0)) || kib=0
+  echo $((kib * 1024))
+}
+
+prefetch_packages() { # kernel [package...]
+  offline_repo_ready || return 0
+  [[ -z $PREFETCH_PID ]] || return 0
+  local list budget packages=()
+  list=$(package_set "$@" 2>/dev/null) || return 0
+  budget=$(prefetch_budget)
+  ((budget > 0)) || return 0
+  mapfile -t packages <<<"$list"
+  (
+    trap - ERR EXIT
+    set +e
+    renice -n 19 -p "$BASHPID"
+    ionice -c 3 -p "$BASHPID"
+    stick_files "${packages[@]}" | prefetch_read "$budget"
+  ) </dev/null >/dev/null 2>&1 &
+  PREFETCH_PID=$!
+}
+
+# A process and every one it started, down to the last.
+kill_tree() { # pid
+  local child
+  for child in $(pgrep -P "$1" 2>/dev/null); do kill_tree "$child"; done
+  kill "$1" 2>/dev/null || true
+}
+
+# The reading ahead stopped, and what it started with it: the packages are
+# in.
+prefetch_stop() {
+  [[ -n $PREFETCH_PID ]] || return 0
+  kill_tree "$PREFETCH_PID"
+  wait "$PREFETCH_PID" 2>/dev/null || true
+  PREFETCH_PID=''
 }
 
 # pacstrap's output, line by line: into the log, onto the terminal (or, under

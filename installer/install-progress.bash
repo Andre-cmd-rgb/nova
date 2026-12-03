@@ -55,11 +55,10 @@ step_table() {
 # ------------------------------------------------------------- the progress view
 #
 # On a screen, the install is one view from the moment erase is typed to its
-# end, not every command's output scrolling by: under the wordmark and the
-# steps, the part it is in, one bar for the whole install with how far it
-# has come and how long it has taken, and under them, in grey, the log's
-# last lines as they are written. What would have scrolled by goes to the
-# log. With an answers file, or no terminal, it is plain lines as before.
+# end: the wordmark where every question had it, and under it one bar for the
+# whole install, how far it has come, and how long it has taken. Nothing
+# else: every command's output, and what the install says as it goes, are in
+# the log. With an answers file, or no terminal, it is plain lines as before.
 #
 # The bar moves by what each part weighs (PROGRESS_WEIGHTS, about the tenths
 # of a second each took where measured): the packages by pacman's counts, and
@@ -71,19 +70,25 @@ step_table() {
 # One process draws the view (progress_view), the only one writing to the
 # screen, so its clock runs on while a command says nothing for minutes. The
 # install tells it what happens, a line at a time, over a pipe
-# (progress_event): step (step's), say, info and warn (a part's
-# words), part and count (pacstrap's), and end.
+# (progress_event): step (step's), part and count (pacstrap's), and end.
+# Nothing else the install runs reaches the screen: its output and errors go
+# to the log, it reads nothing from the keyboard, and what is typed meanwhile
+# is not shown (progress_start).
 
-PROGRESS=0 PROGRESS_PID='' PROGRESS_ROWS=() PROGRESS_WEIGHTS=() PROGRESS_TITLE=()
+PROGRESS=0 PROGRESS_PID='' PROGRESS_ROWS=() PROGRESS_WEIGHTS=() PROGRESS_TTY=''
 
 # The packages' own parts, in pacstrap_feed's order, and what each weighs:
 # the keyring and lists, fetching the packages, checking their signatures,
 # unpacking them, and the hooks. From the stick onto an NVMe disk they took
-# 1.5, 4.9, 12.8, 26.4 and 11.1 s (2026-11-29); fetching weighs more when the
-# packages come over the internet (progress_rows).
-PROGRESS_PACKAGE_PARTS=(15 50 130 260 110)
+# about 2.3, 95.8, 9.1, 13.5 and 5.6 s (a ThinkPad P1, 2026-12-02), the
+# fetching a copy of every package off the stick; read in place now
+# (pacstrap_conf), it is close to nothing, and the stick's reading falls on
+# the signatures' check and the unpacking, or on the questions before them
+# (prefetch_packages). Fetching weighs more when the packages come over the
+# internet (progress_rows).
+PROGRESS_PACKAGE_PARTS=(25 5 90 135 55)
 
-# The part of the view a step is in: said, or into the variable named,
+# The part of the install a step is in: said, or into the variable named,
 # which starts no subshell (the view asks at each step).
 progress_row() { # step [variable]
   local row_label
@@ -91,7 +96,7 @@ progress_row() { # step [variable]
     "Checking the packages") row_label="Checking the packages" ;;
     "Partitioning and formatting" | "Subvolumes and swap file" | "Boot configuration") row_label="Preparing the disk" ;;
     "Packages, in all") row_label="Installing the packages" ;;
-    "System configuration" | Snapshots | Account | Fingerprint | Services) row_label="Setting up the system" ;;
+    "System configuration" | Account | Fingerprint | Services) row_label="Setting up the system" ;;
     "Boot loader") row_label="Installing the boot loader" ;;
     Apps) row_label="Installing the apps" ;;
     *) row_label=Finishing ;;
@@ -99,29 +104,27 @@ progress_row() { # step [variable]
   if (($# > 1)); then printf -v "$2" '%s' "$row_label"; else echo "$row_label"; fi
 }
 
-# The view's parts for this install, and their weights: the packages are
-# checked only when any comes from the internet (ONLINE_TOO set first), the
-# apps installed only when the answers do not say apps=no. Measured as the
-# packages' parts were, the disk took 0.4 s (8.3 s encrypted, the key's
-# derivation), the system 1.7 s and the boot loader 30.6 s; the check, the
-# downloads and the apps, which depend on the line and the AUR, are
-# estimates: 1.7 GB at about 30 MB/s, and some 25 s each for VS Code, the
-# mise tools (Node, Claude Code, Codex) and Chrome when it is built.
+# The install's parts, and their weights: the packages are checked only when
+# any comes from the internet (ONLINE_TOO set first), the apps installed
+# only when the answers do not say apps=no. Measured as the packages' parts
+# were: the disk 1.4 s (some 8 s more encrypted, the key's derivation), the
+# system 1.2 s, the boot loader 11.2 s, and Chrome some 35 s; the check and
+# the downloads, which depend on the line, are estimates: 1.7 GB at about
+# 30 MB/s.
 progress_rows() {
-  local disk=10 apps=600 part packages=0
-  [[ ${ENCRYPT:-no} != yes ]] || disk=85
-  [[ ${BROWSER:-} != chrome ]] || apps=850
+  local disk=15 part packages=0
+  [[ ${ENCRYPT:-no} != yes ]] || disk=95
   PROGRESS_ROWS=() PROGRESS_WEIGHTS=()
-  PROGRESS_PACKAGE_PARTS[1]=50
+  PROGRESS_PACKAGE_PARTS[1]=5
   if packages_online; then
     PROGRESS_ROWS+=("Checking the packages") PROGRESS_WEIGHTS+=(50)
     PROGRESS_PACKAGE_PARTS[1]=600
   fi
   for part in "${PROGRESS_PACKAGE_PARTS[@]}"; do packages=$((packages + part)); done
   PROGRESS_ROWS+=("Preparing the disk" "Installing the packages" "Setting up the system" "Installing the boot loader")
-  PROGRESS_WEIGHTS+=("$disk" "$packages" 20 310)
+  PROGRESS_WEIGHTS+=("$disk" "$packages" 15 115)
   if [[ $(answer_or apps yes) != no ]]; then
-    PROGRESS_ROWS+=("Installing the apps") PROGRESS_WEIGHTS+=("$apps")
+    PROGRESS_ROWS+=("Installing the apps") PROGRESS_WEIGHTS+=(350)
   fi
   PROGRESS_ROWS+=(Finishing) PROGRESS_WEIGHTS+=(10)
 }
@@ -148,8 +151,7 @@ progress_event() { # field...
   # A view that is gone reads nothing: the pipe would fill, and the install
   # wait at its next line for good. Its lines go to the screen again instead.
   if ! kill -0 "$PROGRESS_PID" 2>/dev/null; then
-    PROGRESS=0
-    exec 2>&8 8>&- 7>&-
+    progress_restore
     printf '\e[?25h\n' >&2
     return 0
   fi
@@ -167,56 +169,56 @@ progress_clock() { # variable tenths
   fi
 }
 
-# The view: the header of the Install step, PROGRESS_TITLE under it, the part
-# running, the bar and the clock, the last warnings, and the log's last
-# lines. Redrawn in place, never cleared, so it does not flicker: four times
-# a second, and on the install's news, at most ten times a second. It ends
-# at the install's end event, with the view as it ended: the bar full, or
-# stopped where the install stopped. A frame, and a step's news, start no
-# process: the log is read on from where the last frame left it, on a
-# descriptor of the view's own, and kept to its last lines (each frame ran
-# tail, grep and tr, five processes, four times a second, the install long,
-# and a loaded computer took seconds to start the view and end it).
+# The view: the wordmark at the height the questions had it (ui_header's), the
+# bar under it, and under that how far the install is and its clock. Redrawn
+# in place four times a second, and on the install's news at most ten times a
+# second, without flicker: each frame paints every row it covers to the
+# column's end (\e[K) and clears what is below it (\e[J), so nothing an
+# earlier frame, an earlier screen or the kernel wrote stays. When the
+# screen changes size (a graphics driver taking the console over, a font
+# set), the view gets the console's font for the new size, lays itself out
+# again and starts from a cleared screen. It ends at the install's end event,
+# with the view as it ended: the bar full, or stopped where the install
+# stopped, and the cursor under it. A frame, and a step's news, start no
+# process (each frame ran tail, grep and tr, five processes, four times a
+# second, the install long, and a loaded computer took seconds to start the
+# view and end it).
 progress_view() {
   set +eu
   trap - ERR
-  # Counted in characters, the bar's blocks too.
+  # Counted in characters, the bar's halves too.
   local LC_ALL=C.UTF-8
-  local cols rows head head_lines head_rows kind a b c i w all=0 at=-1 started now row_started last=0
-  local detail='' part=0 part_name='' part_started n=0 total=0 item='' best=0 tail_n=0
-  local -a warnings=() log_last=()
-  local log_fd='' log_part='' log_text=''
-  local c_text c_bright c_muted c_accent c_warn c_error c_good width margin pad
-  cols=$(ui_columns) rows=$(ui_rows)
-  width=$(ui_frame_width "$cols") margin=$(ui_margin "$cols")
-  printf -v pad '%*s' "$margin" ''
+  local cols rows head width margin pad resized=1 line
+  local kind a b i w all=0 at=-1 started now row_started last=0
+  local part=0 part_started n=0 total=0 best=0
+  local c_text c_muted c_accent c_error c_track
   ui_sgr "$UI_TEXT" c_text
-  ui_sgr "$UI_BRIGHT" c_bright
   ui_sgr "$UI_MUTED" c_muted
   ui_sgr "$UI_ACCENT" c_accent
-  ui_sgr "$UI_WARN" c_warn
   ui_sgr "$UI_ERROR" c_error
-  ui_sgr "$UI_GOOD" c_good
+  ui_sgr "$UI_TRACK" c_track
   for w in "${PROGRESS_WEIGHTS[@]}"; do all=$((all + w)); done
   ((all > 0)) || all=1
   started=${EPOCHREALTIME//[!0-9]/} row_started=$started part_started=$started
+  trap 'resized=1' WINCH
 
-  # The header, with the wordmark where it leaves room for the bar and a
-  # few of the log's lines, the name alone where it does not; and how many
-  # of the log's lines fit under the rest.
-  header() { # [lines it is drawn for]
-    head_rows=${1:-$rows}
-    head=$(COLUMNS=$cols LINES=$head_rows ui_header 2>&1)
-    head_lines=$(grep -c '' <<<"$head")
+  # The screen's size, the column and the wordmark above it, from a cleared
+  # screen: at the start, and after the screen changes size. Each of the
+  # wordmark's lines, the blank ones too, is painted to the column's end.
+  layout() {
+    resized=0
+    ui_console_refit
+    cols=$(ui_columns) rows=$(ui_rows)
+    width=$(ui_frame_width "$cols") margin=$(ui_margin "$cols")
+    printf -v pad '%*s' "$margin" ''
+    head=$(COLUMNS=$cols LINES=$rows ui_header 2>&1 && printf .)
+    head=${head%.}
+    head=${head//$'\n'/$'\e[K\n'}
+    printf '\e[?25l\e[0m\e[H\e[2J' >&2
   }
-  header
-  ((rows - head_lines >= ${#PROGRESS_TITLE[@]} + 12)) || header 33
-  tail_n=$((rows - head_lines - ${#PROGRESS_TITLE[@]} - 9))
-  ((tail_n <= 10)) || tail_n=10
-  ((tail_n >= 2)) || tail_n=0
-  printf '\e[?25l\e[H\e[2J' >&2
 
-  # The row of a step, by its label, into the variable named: -1 for none.
+  # The step of an install's part, by its label, into the variable named:
+  # -1 for none.
   # shellcheck disable=SC2034 # its result goes to the caller's variable, by name
   row_of() { # variable label
     local -n row_index=$1
@@ -226,40 +228,6 @@ progress_view() {
     for r in "${!PROGRESS_ROWS[@]}"; do
       [[ ${PROGRESS_ROWS[r]} != "$name" ]] || { row_index=$r; return; }
     done
-  }
-
-  # A line of the log as the view shows it, into log_text, without control
-  # characters; false for one it leaves out: the steps' times, a blank one.
-  log_clean() { # line
-    log_text=${1//[$'\001'-$'\010'$'\013'-$'\037']/}
-    [[ $1 != "$STEP_LINE"* && -n ${log_text//[[:space:]]/} ]]
-  }
-
-  # The log's lines written since the last look, read on its own descriptor
-  # (opened once there is a log): its last ten ended lines into log_last,
-  # and the one being written, so far, into log_part.
-  log_read() {
-    local text
-    if [[ -z $log_fd ]]; then
-      [[ -r $LOG ]] || return 0
-      { exec {log_fd}<"$LOG"; } 2>/dev/null || return 0
-    fi
-    while IFS= read -r -u "$log_fd" text; do
-      if log_clean "$log_part$text"; then
-        log_last+=("$log_text")
-        ((${#log_last[@]} <= 10)) || log_last=("${log_last[@]:1}")
-      fi
-      log_part=''
-    done
-    log_part+=$text
-  }
-
-  # A line of the column: text at its left edge, and some at its right.
-  line() { # colour text [right-colour right]
-    local right=${4:-} text
-    text=${2:0:$((width - ${#right} - 1))}
-    printf -v line '%s%s%s%s%*s\e[0m\e[K\n' "$pad" "$1" "$text" "${3:-}" $((width - ${#text})) "$right"
-    out+=$line
   }
 
   # How far the packages have come, per mille: their parts before this one,
@@ -303,96 +271,52 @@ progress_view() {
   }
 
   frame() { # [ok|fail]: the last one
-    local out='' label clock what filled full empty fill=$c_accent shown i log=()
+    local out clock left filled full empty shown fill=$c_accent
+    ((!resized)) || layout
     now=${EPOCHREALTIME//[!0-9]/}
     reached shown
     ((shown <= best)) || best=$shown
     [[ ${1:-} != ok ]] || best=1000
     progress_clock clock $(((now - started) / 100000))
-    for label in "${PROGRESS_TITLE[@]}"; do line "$c_muted" "$label"; done
-    out+=$'\e[K\n'
-    # The part, and how far the whole install is.
-    label=${PROGRESS_ROWS[at]:-Starting}
-    case ${1:-} in
-      ok) line "$c_good" "Done" "$c_bright" "100%" ;;
-      fail)
-        line "$c_error" "Stopped: $label" "$c_error" "$((best / 10))%"
-        fill=$c_error
-        ;;
-      *) line "$c_bright" "$label" "$c_bright" "$((best / 10))%" ;;
-    esac
+    left="$((best / 10))%"
+    if [[ ${1:-} == fail ]]; then
+      left="Stopped at $left"
+      fill=$c_error
+    fi
     filled=$((best * width / 1000))
     printf -v full '%*s' "$filled" ''
     printf -v empty '%*s' $((width - filled)) ''
-    out+="$pad$fill${full// /█}$c_muted${empty// /░}"$'\e[0m\e[K\n'
-    # What it does now, and the clock.
-    what=''
-    if [[ ${1:-} == ok ]]; then
-      what="In all"
-    elif [[ -n $part_name ]]; then
-      what=$part_name
-      ((total <= 0 || n <= 0)) || what+=" $n of $total"
-      [[ -z $item ]] || what+="  ·  $item"
-    elif [[ $detail != "$label" ]]; then
-      what=$detail
-    fi
-    line "$c_text" "$what" "$c_muted" "$clock"
-    if ((${#warnings[@]})); then
-      out+=$'\e[K\n'
-      # The last three.
-      i=$((${#warnings[@]} > 3 ? ${#warnings[@]} - 3 : 0))
-      for label in "${warnings[@]:i}"; do line "$c_warn" "$label"; done
-    fi
-    # The log's last lines, in grey, while it runs: as many as fit under
-    # the warnings.
-    if [[ -z ${1:-} ]] && ((tail_n - ${#warnings[@]} - (${#warnings[@]} ? 1 : 0) >= 2)); then
-      out+=$'\e[K\n'
-      log_read
-      log=("${log_last[@]}")
-      # The line being written shows as it is so far.
-      ! log_clean "$log_part" || log+=("$log_text")
-      i=$((${#log[@]} - (tail_n - ${#warnings[@]} - (${#warnings[@]} ? 1 : 0))))
-      ((i >= 0)) || i=0
-      for label in "${log[@]:i}"; do line "$c_muted" "  $label"; done
-    fi
-    if [[ ${1:-} == ok ]]; then
-      # The last one under the steps all ticked, in the header the view
-      # had: one of another height would leave the old one's rows on screen.
-      UI_AT='*'
-      header "$head_rows"
-    elif [[ ${1:-} == fail ]]; then
-      # Under the name alone, to leave room for the error and the log's
-      # last lines.
-      header 33
-      printf '\e[2J' >&2
-    fi
-    printf '\e[H%s\n\n%s\e[J' "$head" "$out" >&2
+    out="$pad$fill${full// /$UI_BAR_GLYPH}$c_track${empty// /$UI_BAR_GLYPH}"$'\e[0m\e[K\n\e[K\n'
+    w=$((width - ${#left} - ${#clock}))
+    ((w >= 1)) || w=1
+    printf -v line '%s%s%s%*s%s%s\e[0m\e[K\n' "$pad" "$c_text" "$left" "$w" '' "$c_muted" "$clock"
+    out+=$line
+    printf '\e[H%s%s\e[J' "$head" "$out" >&2
     last=$now
   }
 
-  # An event cut by the clock: read -t, its time up halfway through a line
-  # (the view held up by a loaded computer, or the line just come), keeps
-  # what it read of it, gone from the pipe, and the rest came as an event of
-  # its own, which was none; a lost end left the view drawing for good. What
-  # was read is put before the rest as it comes.
+  # An event cut by the clock, or by a change of the screen's size: read -t,
+  # its time up halfway through a line (the view held up by a loaded
+  # computer, or the line just come), keeps what it read of it, gone from the
+  # pipe, and the rest came as an event of its own, which was none; a lost end
+  # left the view drawing for good. What was read is put before the rest as
+  # it comes.
   local event='' pending='' status
   while :; do
     status=0
     IFS= read -r -t 0.25 event || status=$?
     ((status <= 128)) || pending+=$event
     if ((status == 0)); then
-      IFS=$'\t' read -r kind a b c <<<"$pending$event"
+      IFS=$'\t' read -r kind a b _ <<<"$pending$event"
       pending=''
       case $kind in
         step)
           row_of i "$a"
           if ((i >= 0 && i != at)); then
             at=$i row_started=${EPOCHREALTIME//[!0-9]/} part_started=$row_started
-            detail='' part=0 part_name='' n=0 total=0 item=''
+            part=0 n=0 total=0
           fi
           ;;
-        say | info) detail=$a ;;
-        warn) warnings+=("$a") ;;
         part)
           case $a in
             "Checking signatures") part=2 ;;
@@ -400,9 +324,9 @@ progress_view() {
             "Running hooks") part=4 ;;
             *) part=1 ;;
           esac
-          part_name=$a part_started=${EPOCHREALTIME//[!0-9]/} n=0 total=${b:-0} item=''
+          part_started=${EPOCHREALTIME//[!0-9]/} n=0 total=${b:-0}
           ;;
-        count) n=$a total=$b item=$c ;;
+        count) n=$a total=$b ;;
         end)
           frame "$a"
           printf '\e[?25h' >&2
@@ -416,17 +340,15 @@ progress_view() {
   done
 }
 
-# The view, when there is a screen to draw it on; otherwise the Install
-# step's header and its title, and the install's lines under it.
+# The view, when there is a screen to draw it on; otherwise the install's
+# lines, as they come. Under the view, the install writes nothing to the
+# screen and reads nothing from the keyboard: its output and its errors go to
+# the log, its input is empty, and the keyboard's echo is off, so a key
+# pressed meanwhile (the fingerprint reader's button, a restless hand)
+# leaves no mark on the view. All three come back at its end.
 progress_start() {
-  local fifo title
-  if [[ ! -t 2 ]]; then
-    screen Install
-    for title in "${PROGRESS_TITLE[@]}"; do info "$title"; done
-    return 0
-  fi
-  # shellcheck disable=SC2034 # ui.bash's header reads it
-  UI_AT=Install
+  local fifo
+  [[ -t 2 ]] || return 0
   fifo=$(mktemp -u /tmp/nova-progress.XXXXXX)
   mkfifo -m 600 "$fifo"
   # Read and write: the install never blocks opening it, and never dies of
@@ -436,8 +358,18 @@ progress_start() {
   rm -f -- "$fifo"
   progress_view <&7 &
   PROGRESS_PID=$!
-  exec 8>&2 2>>"$LOG"
+  PROGRESS_TTY=$(stty -g <&2 2>/dev/null) || PROGRESS_TTY=''
+  [[ -z $PROGRESS_TTY ]] || stty -echo <&2 2>/dev/null || true
+  exec 8>&2 2>>"$LOG" 9>&1 1>>"$LOG" 6<&0 0</dev/null
   PROGRESS=1
+}
+
+# The screen and the keyboard back, as they were before the view.
+progress_restore() {
+  PROGRESS=0
+  exec 2>&8 1>&9 0<&6 8>&- 9>&- 6<&- 7>&-
+  [[ -z $PROGRESS_TTY ]] || stty "$PROGRESS_TTY" <&2 2>/dev/null || true
+  PROGRESS_TTY=''
 }
 
 # The view's last frame, and the screen back for the lines after it.
@@ -447,14 +379,13 @@ progress_end() { # ok|fail
   progress_event end "$1"
   # Gone already, and the screen given back (progress_event).
   ((PROGRESS)) || return 0
-  PROGRESS=0
   for ((i = 0; i < 50; i++)); do
     kill -0 "$PROGRESS_PID" 2>/dev/null || break
     sleep 0.1
   done
   kill "$PROGRESS_PID" 2>/dev/null || true
   wait "$PROGRESS_PID" 2>/dev/null || true
-  exec 2>&8 8>&- 7>&-
+  progress_restore
   printf '\e[?25h' >&2
 }
 

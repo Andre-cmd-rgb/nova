@@ -136,12 +136,13 @@ probe() {
   if fresh_install; then
     check "steam-devices gives the user game controllers" pacman -Q steam-devices
   fi
-  # The browser an install without the apps step has (the answers say
-  # apps=no, which builds Chrome), from the stick. nova does not depend on
-  # it, and an update never changes the browser someone uses.
+  # An install without the apps step (the answers say apps=no, which builds
+  # Chrome) has no browser: the welcome offers Chrome. Chrome is the one the
+  # account starts with all the same. nova does not depend on any, and an
+  # update never changes the browser someone uses.
   if fresh_install; then
-    check "Firefox is installed and the default browser" \
-      bash -c "pacman -Q firefox && grep -qx x-scheme-handler/https=firefox.desktop /home/$user/.config/mimeapps.list"
+    check "Chrome is the default browser, and none is installed without the apps step" \
+      bash -c "! pacman -Q firefox && grep -qx x-scheme-handler/https=google-chrome.desktop /home/$user/.config/mimeapps.list"
   fi
   check "no NVIDIA userspace on a machine without an NVIDIA card" \
     bash -c 'grep -qsx 0x10de /sys/bus/pci/devices/*/vendor || ! pacman -Q nvidia-utils'

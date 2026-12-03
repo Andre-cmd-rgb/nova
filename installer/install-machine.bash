@@ -28,16 +28,16 @@ secure_boot_on() {
 }
 
 # What turning Secure Boot off costs a PC with Windows on it.
-BITLOCKER_NOTE=$'A PC with Windows and BitLocker or Device Encryption asks for its recovery\nkey at its next start once Secure Boot is off: have the key at hand first.'
+BITLOCKER_NOTE="If Windows uses BitLocker or Device Encryption, it will ask for its recovery key once Secure Boot is off. Have the key at hand."
 
 # This computer has to be set otherwise before Nova can go on it: said on a
 # screen of its own, before any question, with nothing changed. Exits 3, so
 # nova-install-start knows trying again as it is would not help.
-not_ready() { # setting what [note...]
+not_ready() { # what [note...]
   local note
-  if [[ -z $ANSWERS ]]; then screen '' "$1"; else echo >&2; fi
-  ui_error "$2"
-  for note in "${@:3}"; do
+  if [[ -z $ANSWERS ]]; then screen; else echo >&2; fi
+  ui_title "$1"
+  for note in "${@:2}"; do
     echo >&2
     ui_note "$note"
   done
@@ -52,11 +52,11 @@ not_ready() { # setting what [note...]
 computer_ready() {
   ((!PORTABLE)) || return 0
   [[ -d $EFI ]] ||
-    not_ready UEFI "This computer started the stick in legacy BIOS mode; Nova needs UEFI." \
-      $'Turn on UEFI boot in the firmware settings, then start this stick again.\nNothing was changed.'
+    not_ready "This computer started in legacy BIOS mode. Nova needs UEFI." \
+      "Turn on UEFI in the firmware settings, then start from the stick again. Nothing was changed."
   if secure_boot_on; then
-    not_ready "Secure Boot" "Secure Boot is on, so this computer would not start Nova once installed." \
-      $'Nova\'s boot loader is not signed for it. Turn Secure Boot off in the\nfirmware settings: restart, press the setup key as the computer starts (F2,\nF1, Del or Esc on most; Enter, then F1, on a ThinkPad), set Secure Boot to\nDisabled under Security or Boot, save, and start this stick again.\nNothing was changed.' \
+    not_ready "Secure Boot is on. Nova can't start with it on." \
+      "Restart, open the firmware settings (F2, F1, Del or Esc as it starts; on a ThinkPad, Enter, then F1), set Secure Boot to Disabled, and start from the stick again. Nothing was changed." \
       "$BITLOCKER_NOTE"
   fi
 }
@@ -104,11 +104,10 @@ hardware_profile() {
 # Every package an install on any computer could ask for, for the offline
 # repository nova usb puts on a stick: one stick installs any machine, of any
 # model Nova has a profile for.
-# Firefox is the browser an install without the internet gets.
 every_package() {
   {
     grep -v -e '^#' -e '^[[:space:]]*$' "$SHARE/packages"
-    printf '%s\n' linux-nova linux linux-lts firefox
+    printf '%s\n' linux-nova linux linux-lts
     NOVA_HARDWARE=$SHARE/hardware "$SHARE/hardware/nova-hw-packages" --every
   } | awk '!seen[$0]++'
 }
