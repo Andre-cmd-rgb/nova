@@ -252,6 +252,7 @@ state() {
     local name=$1
     shift
     (
+      # No errexit: a part that stumbles halfway gives what it has (above).
       set +e
       "$@"
     ) >"$dir/$name" 2>/dev/null &

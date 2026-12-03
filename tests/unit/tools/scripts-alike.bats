@@ -32,26 +32,53 @@ UNSAID=(
 # A script that is run sets errexit, nounset and pipefail before anything
 # else. One that goes on past a failure on purpose (it says what it could
 # read, or every step is checked by itself) sets nounset and pipefail alone,
-# and its comment right above says why, beginning "No errexit:".
+# and its comment right above says why, beginning "No errexit:". So does
+# one that turns errexit off further down (set +e, set +o errexit).
+set_problems() { # file
+  local file=$1 line set_at text at
+  # The comment block right above line <at>, from its first line.
+  above() { # at
+    awk -v at="$1" 'NR < at { if (/^[[:space:]]*#/) block = block $0 "\n"; else block = "" } END { printf "%s", block }' "$file"
+  }
+  # The first line that is neither blank nor a comment.
+  set_at=$(awk 'NR > 1 && !/^[[:space:]]*(#|$)/ { print NR; exit }' "$file")
+  line=$(sed -n "${set_at:-1}p" "$file")
+  case $line in
+    'set -euo pipefail') ;;
+    'set -uo pipefail')
+      [[ $(above "$set_at") == *'# No errexit: '* ]] || echo "$set_at: set -uo pipefail with no \"No errexit:\" comment right above it"
+      ;;
+    *) echo "$set_at: $line (not set -euo pipefail)" ;;
+  esac
+  while IFS=: read -r at _; do
+    [[ $(above "$at") == *'# No errexit: '* ]] || echo "$at: errexit turned off with no \"No errexit:\" comment right above it"
+  done < <(grep -nE '^[^#]*(^|[[:space:];({])set[[:space:]]+(\+[a-zA-Z]*e[a-zA-Z]*|\+o[[:space:]]+errexit)([[:space:];)]|$)' "$file")
+}
+
 @test "every script that is run starts with set -euo pipefail, or says why it has no errexit" {
-  local file line set_at text wrong=()
+  local file line wrong=()
   while IFS= read -r file; do
     [[ $(head -n 1 "$REPO_ROOT/$file") == '#!/bin/bash' ]] || continue
     [[ " ${UNSAID[*]} " != *" $file "* ]] || continue
-    # The first line that is neither blank nor a comment.
-    set_at=$(awk 'NR > 1 && !/^[[:space:]]*(#|$)/ { print NR; exit }' "$REPO_ROOT/$file")
-    line=$(sed -n "${set_at:-1}p" "$REPO_ROOT/$file")
-    case $line in
-      'set -euo pipefail') ;;
-      'set -uo pipefail')
-        # The comment block right above it, from its first line.
-        text=$(awk -v at="$set_at" 'NR < at { if (/^#/) block = block $0 "\n"; else block = "" } END { printf "%s", block }' "$REPO_ROOT/$file")
-        [[ $text == *'# No errexit: '* ]] || wrong+=("$file: set -uo pipefail with no \"No errexit:\" comment right above it")
-        ;;
-      *) wrong+=("$file:$set_at: $line (not set -euo pipefail)") ;;
-    esac
+    while IFS= read -r line; do wrong+=("$file:$line"); done < <(set_problems "$REPO_ROOT/$file")
   done < <(scripts)
   [ "${#wrong[@]}" -eq 0 ] || { printf '%s\n' "${wrong[@]}"; false; }
+}
+
+@test "the set check finds errexit off, at the top or further down, with no word why" {
+  setup_scratch
+  printf '%s\n' '#!/bin/bash' '# A script.' 'set -uo pipefail' 'echo' >"$SCRATCH/top"
+  printf '%s\n' '#!/bin/bash' '' 'set -euo pipefail' 'f() {' '  ( set +e; false )' '}' 'set +o errexit' 'set -x' >"$SCRATCH/later"
+  printf '%s\n' '#!/bin/bash' '# No errexit: it says what it read.' 'set -uo pipefail' 'f() {' '  (' '    # No errexit: a part gives what it has.' '    set +eu' '  )' '}' '# set +e here would be a comment' >"$SCRATCH/said"
+  local top later said
+  top=$(set_problems "$SCRATCH/top")
+  later=$(set_problems "$SCRATCH/later")
+  said=$(set_problems "$SCRATCH/said")
+  teardown_scratch
+  [ "$top" = '3: set -uo pipefail with no "No errexit:" comment right above it' ]
+  [ "$later" = '5: errexit turned off with no "No errexit:" comment right above it
+7: errexit turned off with no "No errexit:" comment right above it' ]
+  [ -z "$said" ]
 }
 
 # The helpers `nova` runs are the bash programs `make install` puts in
