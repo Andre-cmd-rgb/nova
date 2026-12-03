@@ -6,8 +6,10 @@
 # the nova-packages bucket on Cloudflare R2, then the GitHub release, which
 # carries nova-usb, the ISO's checksum and release.toml. Once a release is
 # published, the folders of the releases before it go from the bucket, but for
-# the newest final release's. A draft when a tag is pushed by hand, published when candidate.yml or
-# promote.yml calls it. A tag with a "-" is a pre-release. See docs/releasing.md.
+# the newest final release's, and v1.0.0's, which stays for good
+# (tools/packages-prune). A draft when a tag is pushed by hand, published when
+# candidate.yml or promote.yml calls it. A tag with a "-" is a pre-release.
+# See docs/releasing.md.
 #
 # Needs the repository secrets NOVA_REPO_KEY (the ASCII-armored private key
 # whose public half is in packaging/nova-keyring) and R2_ACCESS_KEY_ID and
@@ -685,9 +687,10 @@ jobs:
           fi
       # Last, once the release is out: the bucket keeps it, ISO and all, and
       # the newest final release, which systems that take no candidates are on
-      # until the next final one. A system on an older release reads nothing
-      # new from its folder, and nova update moves it on; releases newer than
-      # this one, which a build beside it may be filling, stay.
+      # until the next final one, and v1.0.0, which packages-prune keeps for
+      # good. A system on an older release reads nothing new from its folder,
+      # and nova update moves it on; releases newer than this one, which a
+      # build beside it may be filling, stay.
       - name: Remove the releases before it from the bucket
         if: inputs.publish
         env:

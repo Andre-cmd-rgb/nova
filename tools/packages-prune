@@ -12,9 +12,11 @@
 # folder stays; --older-than keeps that release and every newer one, which
 # release.yml does once a release is published (with --keep for the newest
 # final one), so that the bucket holds the newest releases alone, ISOs and
-# all, and never loses a folder a build beside it is filling. Everything else is listed, by folder, with its size: other
-# releases' folders, and whatever lies deeper than a release's own files or
-# outside any release (the Raspberry Pi's packages, from when Nova had them).
+# all, and never loses a folder a build beside it is filling. The releases
+# in FOREVER, below, stay too, whatever is asked. Everything else is listed,
+# by folder, with its size: other releases' folders, and whatever lies
+# deeper than a release's own files or outside any release (the Raspberry
+# Pi's packages, from when Nova had them).
 # With --delete it is then removed, and the bucket read again to see that
 # only what was kept is left. Without, nothing changes.
 #
@@ -47,6 +49,12 @@ done
 command -v aws >/dev/null && command -v jq >/dev/null || die "needs the aws CLI and jq"
 export AWS_DEFAULT_REGION=auto AWS_REQUEST_CHECKSUM_CALCULATION=when_required AWS_RESPONSE_CHECKSUM_VALIDATION=when_required
 
+# Kept for good, by every prune: release.yml's after each release, and
+# prune.yml's by hand. v1.0.0 is Nova's first release, whose ISO its notes
+# and the first announcements link. Each costs about 4 GB of the bucket for
+# as long as it stays (docs/releasing.md).
+FOREVER=(v1.0.0)
+
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 
@@ -60,7 +68,7 @@ objects() {
 # order() is a release's place among releases, as a string that sorts like it:
 # 1.0.10 after 1.0.9, a candidate before its release, a beta before a candidate.
 going() { # objects on stdin
-  awk -F'\t' -v kept="${keep[*]}" -v older="$older" '
+  awk -F'\t' -v kept="${keep[*]} ${FOREVER[*]}" -v older="$older" '
     function order(tag,   part, stage) {
       if (tag !~ /^v[0-9]+\.[0-9]+\.[0-9]+(-(beta|rc)\.[0-9]+)?$/) return ""
       split(substr(tag, 2), part, /[.-]/)
@@ -84,6 +92,11 @@ objects >"$work/all" || die "could not list the bucket"
 going <"$work/all" >"$work/going"
 kept=${keep[*]}
 [[ -z $older ]] || kept="${kept:+$kept, }$older and every newer release"
+also=()
+for tag in "${FOREVER[@]}"; do
+  [[ " ${keep[*]} $older " == *" $tag "* ]] || also+=("$tag")
+done
+((!${#also[@]})) || kept+=", and ${also[*]} for good"
 printf 'In the bucket: %d objects. Kept: %s.\n' "$(wc -l <"$work/all")" "$kept"
 if [[ ! -s $work/going ]]; then
   echo "Nothing to remove."

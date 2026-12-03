@@ -57,7 +57,7 @@ left() { (cd "$BUCKET" && find . -type f -printf '%P\n' | sort | paste -sd' '); 
 @test "without --delete it lists what would go, by folder, and removes nothing" {
   run prune --keep v1.0.2
   [ "$status" -eq 0 ]
-  [[ $output == *"In the bucket: 9 objects. Kept: v1.0.2."* ]]
+  [[ $output == *"In the bucket: 9 objects. Kept: v1.0.2, and v1.0.0 for good."* ]]
   [[ $output =~ v1\.0\.1\ +2\ objects ]]
   # What lies under a kept release's own files is not that release's.
   [[ $output =~ v1\.0\.2/aarch64\ +2\ objects ]]
@@ -109,7 +109,7 @@ left() { (cd "$BUCKET" && find . -type f -printf '%P\n' | sort | paste -sd' '); 
   put v1.0.2-rc.4/nova.db v1.0.10/nova.db v1.0.3-beta.2/nova.db v1.0.3-rc.1/nova.db
   run prune --older-than v1.0.2
   [ "$status" -eq 0 ]
-  [[ $output == *"Kept: v1.0.2 and every newer release."* ]]
+  [[ $output == *"Kept: v1.0.2 and every newer release, and v1.0.0 for good."* ]]
   run prune --older-than v1.0.2 --delete
   [ "$status" -eq 0 ]
   local key
@@ -133,4 +133,39 @@ left() { (cd "$BUCKET" && find . -type f -printf '%P\n' | sort | paste -sd' '); 
   [ ! -e "$BUCKET/v1.0.2/nova.db" ]
   run prune --older-than 'v1.0.3/..' --delete
   [ "$status" -ne 0 ]
+}
+
+@test "v1.0.0 stays for good, ISO and all, whatever a prune keeps; what lies deeper in it does not" {
+  put v1.0.0/nova.db v1.0.0/nova-1.0.0-x86_64.iso v1.0.0/aarch64/nova.db v1.0.0-rc.17/nova.db
+  run prune --older-than v1.0.2 --keep v1.0.2 --delete
+  [ "$status" -eq 0 ]
+  [ -e "$BUCKET/v1.0.0/nova.db" ]
+  [ -e "$BUCKET/v1.0.0/nova-1.0.0-x86_64.iso" ]
+  [ ! -e "$BUCKET/v1.0.0/aarch64/nova.db" ]
+  [ ! -e "$BUCKET/v1.0.0-rc.17/nova.db" ]
+  [ ! -e "$BUCKET/v1.0.1/nova.db" ]
+  # A prune by hand that names another release alone keeps it too.
+  run prune --keep v1.0.2 --delete
+  [ "$status" -eq 0 ]
+  [ -e "$BUCKET/v1.0.0/nova-1.0.0-x86_64.iso" ]
+  # It does not stand in for a release to keep.
+  run prune --delete
+  [ "$status" -ne 0 ]
+}
+
+@test "once v1.0.0 is out: its candidates' folders go, and it and every newer release's stay" {
+  # v1.0.1-rc.1, cut on the 1st or the 15th since, has systems on it.
+  put v1.0.0-rc.16/nova.db v1.0.0-rc.17/nova.db v1.0.0/nova.db v1.0.0/nova-1.0.0-x86_64.iso v1.0.1-rc.1/nova.db
+  run prune --older-than v1.0.0
+  [ "$status" -eq 0 ]
+  [[ $output == *"Kept: v1.0.0 and every newer release."* ]]
+  run prune --older-than v1.0.0 --delete
+  [ "$status" -eq 0 ]
+  [ ! -e "$BUCKET/v1.0.0-rc.16/nova.db" ]
+  [ ! -e "$BUCKET/v1.0.0-rc.17/nova.db" ]
+  [ -e "$BUCKET/v1.0.0/nova-1.0.0-x86_64.iso" ]
+  [ -e "$BUCKET/v1.0.1-rc.1/nova.db" ]
+  # Named, it is said once.
+  run prune --keep v1.0.0 --keep v1.0.1-rc.1
+  [[ $output == *"Kept: v1.0.0 v1.0.1-rc.1."* ]]
 }

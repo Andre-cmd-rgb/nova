@@ -25,10 +25,10 @@ Everything else is in the `nova-packages` bucket on Cloudflare R2, in a folder n
 | `release.toml` and its `.sig` | a copy |
 
 - **Every system stays on its release.** `release.toml` points pacman at the release's folder, and every system stays on its release's packages and Arch snapshot until `nova update` moves it to the next one.
-- **The bucket keeps the newest releases alone.** Once a release is published, the folders of the releases before it go, ISOs and all, but for the newest final release's ([below](#removing-old-releases)). A system on an older release has its packages installed already, and `nova update` needs only the newest folder to move it on.
+- **The bucket keeps the newest releases alone.** Once a release is published, the folders of the releases before it go, ISOs and all, but for the newest final release's and v1.0.0's, which stays for good ([below](#removing-old-releases)). A system on an older release has its packages installed already, and `nova update` needs only the newest folder to move it on.
 - **The bucket can move.** Since each release names its own folder, the bucket can move to another address at any release: `tools/release-pin --packages`.
 - **Packages first, then the release.** The publish job puts the files in the bucket first, trying an upload the bucket turns down three times in all, and reads each back from the public address (`tools/packages-upload`), so a release never appears on GitHub before its packages can be downloaded.
-- **The ISO carries every package.** `tools/build-iso` puts every package any install can need on it, as the `[nova-offline]` repository in `nova/repo` (`tools/offline-repo`), so every stick installs without internet, a stick of an older release too. Firefox, which the installer's browser question offers only online, is the one choice it lacks; that install downloads it from the release's Arch snapshot. That makes it about 3 GB, more than GitHub takes a release file (2 GiB): it is in the bucket, beside the packages it carries.
+- **The ISO carries every package.** `tools/build-iso` puts every package any install can need on it, as the `[nova-offline]` repository in `nova/repo` (`tools/offline-repo`), so every stick installs without internet, a stick of an older release too. Firefox, which the installer's browser question offers only online, is the one choice it lacks; that install downloads it from the release's Arch snapshot. That makes it 3.7 GB (1.0.0-rc.17's is 3,681,273,856 bytes), more than GitHub takes a release file (2 GiB): it is in the bucket, beside the packages it carries.
 - **File names:** `tools/repo-build` stops on a package file name a URL or the stick's FAT would change (an epoch's `:`, a development build's `+`).
 
 ## Versions
@@ -107,7 +107,7 @@ The packages are public and signed, so the bucket only has to serve them; it hol
    gh variable set R2_ACCOUNT_ID --body <account id>
    ```
 
-A release takes about 3.3 GB of the bucket, 3 GB of it the ISO, and the bucket keeps the newest release and the newest final one ([below](#removing-old-releases)): 7 GB at most, within R2's free 10 GB. Past that, storage costs $0.015 per GB a month, and downloads are free.
+A release takes about 4 GB of the bucket, 3.7 GB of it the ISO and 0.35 GB its packages, and the bucket keeps the newest release, the newest final one and v1.0.0 ([below](#removing-old-releases)): 12 GB at most between releases, and 16 GB for the hours a release is being made, since its folder is uploaded before the one before it goes. Storage past R2's free 10 GB costs $0.015 per GB a month, averaged over the month, so about 3 cents a month; downloads are free.
 
 ## A release twice a month
 
@@ -187,7 +187,9 @@ A release that turns out broken is never deleted, and its files stay in the buck
 
 ### Removing old releases
 
-The bucket keeps the newest releases alone, to keep what it costs to the least: once a release is published, `release.yml` removes the folder of every release before it, ISO and all (`tools/packages-prune --older-than <tag> --delete`), but for the newest final release's, which systems that take no candidates are on until the next final one (`--keep`). Folders of releases newer than it, which a build beside it may be filling, stay.
+The bucket keeps the newest releases alone, to keep what it costs to the least: once a release is published, `release.yml` removes the folder of every release before it, ISO and all (`tools/packages-prune --older-than <tag> --delete`), but for the newest final release's, which systems that take no candidates are on until the next final one (`--keep`), and v1.0.0's. Folders of releases newer than it, which a build beside it may be filling, stay.
+
+- **v1.0.0 stays for good**, ISO and all: it is Nova's first release, whose ISO its notes and the first announcements link. `tools/packages-prune` keeps it whatever a prune names (`FOREVER` there, about 4 GB).
 
 - **A system on an older release** reads nothing new from its folder: its packages are installed, and `nova update` moves it on with the newest folder alone. Until then, `pacman -Sy` finds no `[nova]` database.
 - **A stick of an older release** still installs: its ISO carries every package. The new system's first `nova update` moves it to the newest.
@@ -196,7 +198,7 @@ The bucket keeps the newest releases alone, to keep what it costs to the least: 
 
 By hand, for a folder no release removed:
 
-1. **The packages:** Actions → prune → Run, with the releases to keep (`gh workflow run prune.yml -f keep='v1.0.0 v1.0.1-rc.1'`). It lists what would go, by folder and size, and removes nothing; with *delete* ticked (`-f delete=true`) it removes it, and reads the bucket again to see that only the kept releases' own files are left (`tools/packages-prune`). It runs there because the bucket's token lives only in the repository's secrets.
+1. **The packages:** Actions → prune → Run, with the releases to keep (`gh workflow run prune.yml -f keep='v1.0.1 v1.0.2-rc.1'`), or a release to keep with every newer one, as `release.yml` prunes (`-f older_than=v1.0.1`); v1.0.0 stays whatever it names. It lists what would go, by folder and size, and removes nothing; with *delete* ticked (`-f delete=true`) it removes it, and reads the bucket again to see that only the kept releases' own files are left (`tools/packages-prune`). It runs there because the bucket's token lives only in the repository's secrets.
 2. **The release on GitHub:** `gh release delete <tag> --yes`, and its tag with `git push origin :refs/tags/<tag>`.
 
 - **Keep the newest release's tag.** The next candidate's number comes from the tags there are (`tools/release-next`); with none at all it is `v1.0.0-rc.1`.

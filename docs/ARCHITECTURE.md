@@ -392,10 +392,10 @@ A release (`v1.0.0-beta.1`, …) is a GitHub release with:
 - the ISO's `.sha256`;
 - `release.toml`, which pins the Arch Linux Archive date the release was tested against and says where its packages are.
 
-The rest is in the release's folder of the `nova-packages` bucket on Cloudflare R2 (`https://nova-packages.piserver.stream/<tag>`), which keeps the newest release, and the newest final one:
+The rest is in the release's folder of the `nova-packages` bucket on Cloudflare R2 (`https://nova-packages.piserver.stream/<tag>`), which keeps the newest release, the newest final one, and v1.0.0 for good:
 
 - the signed `[nova]` repository;
-- the installer ISO (`installer/iso`, built by `tools/build-iso`), about 3 GB, with every package any install can need on it (`nova/repo`, the `[nova-offline]` repository, from `tools/offline-repo`), so that it installs without a network, Firefox included, the browser an install has without Chrome (a package an older stick lacks the installer reads from the release's Arch snapshot after the stick, `ONLINE_TOO` in `installer/install-packages.bash`);
+- the installer ISO (`installer/iso`, built by `tools/build-iso`), 3.7 GB, with every package any install can need on it (`nova/repo`, the `[nova-offline]` repository, from `tools/offline-repo`), so that it installs without a network, Firefox included, the browser an install has without Chrome (a package an older stick lacks the installer reads from the release's Arch snapshot after the stick, `ONLINE_TOO` in `installer/install-packages.bash`);
 - a `.sig` by the repository key for each file read without pacman (`release.toml`, the ISO's `.sha256`, `nova-usb`), which `nova update` and `nova-usb` check against the key alone.
 
 [releasing.md](releasing.md) has the two-week cycle and the signing key.

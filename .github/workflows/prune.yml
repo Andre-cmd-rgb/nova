@@ -1,5 +1,6 @@
 # Removes from the package bucket what no release in use reads any more:
-# Actions → prune → Run, with the releases to keep. It lists what would go, by
+# Actions → prune → Run, with the releases to keep, or a release to keep with
+# every newer one (older_than, as release.yml prunes). It lists what would go, by
 # folder and size, and removes it only with "delete" ticked. The bucket's
 # token lives only in this repository's secrets, so this is where it is done.
 # The releases themselves, on GitHub, are removed by hand (gh release delete).
@@ -10,8 +11,13 @@ on:
   workflow_dispatch:
     inputs:
       keep:
-        description: The releases whose packages stay, e.g. v1.0.0 v1.0.1-rc.1
-        required: true
+        description: The releases whose packages stay, e.g. v1.0.1 v1.0.2-rc.1
+        required: false
+        default: ''
+      older_than:
+        description: A release whose packages stay with every newer one's, e.g. v1.0.0
+        required: false
+        default: 
       delete:
         description: Remove them (unticked, it only lists what would go)
         type: boolean
@@ -39,11 +45,13 @@ jobs:
           AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
           ACCOUNT: ${{ vars.R2_ACCOUNT_ID }}
           KEEP: ${{ inputs.keep }}
+          OLDER_THAN: ${{ inputs.older_than }}
           DELETE: ${{ inputs.delete }}
         run: |
           [[ -n $ACCOUNT ]] || { echo "::error::the R2_ACCOUNT_ID variable is not set"; exit 1; }
           args=()
           read -ra tags <<<"$KEEP"
           for tag in "${tags[@]}"; do args+=(--keep "$tag"); done
+          [[ -z $OLDER_THAN ]] || args+=(--older-than "$OLDER_THAN")
           [[ $DELETE != true ]] || args+=(--delete)
           tools/packages-prune "${args[@]}"
