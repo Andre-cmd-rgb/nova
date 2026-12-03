@@ -6,8 +6,9 @@ import "BarModel.js" as BarModel
 // the bar's start, the right one ends 8 px from its end, and the centre
 // spans the whole bar beneath them: its anchor widget at the bar's middle,
 // the widgets before and after it to either side, or with no anchor all of
-// them centred as one run. The centre's empty part takes the bar's own
-// gesture, a double click.
+// them centred as one run. A click on the bar's empty part does nothing:
+// see-through or solid is a setting (Settings → Menu Bar), never a gesture a
+// stray double click could flip.
 Item {
   id: sections
 
@@ -24,14 +25,6 @@ Item {
     id: centre
 
     anchors.fill: parent
-
-    // The bar's own gesture, on the centre's empty part: a double click
-    // makes it see-through, or solid again. Only the left button.
-    MouseArea {
-      anchors.fill: parent
-      acceptedButtons: Qt.LeftButton
-      onDoubleClicked: sections.bar.toggleSeeThrough()
-    }
 
     HoverHandler {
       onHoveredChanged: sections.bar.pointerOnCentre(hovered)

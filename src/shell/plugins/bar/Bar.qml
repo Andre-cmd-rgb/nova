@@ -15,7 +15,7 @@ import "BarModel.js" as BarModel
 // The widgets are handed this item as `bar`, and what they use of it is
 // listed in README.md. It is made of:
 //   ScreenBar   one screen's bar window, its tooltip and its overlays
-//   Sections    the three sections in that window, and the bar's double click
+//   Sections    the three sections in that window
 //   WidgetSlot  one widget's place: it loads the widget and drags it
 //   SeeThrough  the text colour of a see-through bar, and its shade
 //   Tip         the one tooltip
@@ -128,23 +128,6 @@ Item {
   // A change to the bar as a whole is saved into shell.json through the
   // shell, which hands it back; with no shell it is only shown.
   readonly property bool saves: !!shell && typeof shell.mutateShellConfig === "function"
-
-  // <key> of the bar's part set to <value>, or with nothing to save to,
-  // <show>n here alone.
-  function keep(key, value, show) {
-    if (!saves) {
-      show()
-      return
-    }
-    shell.mutateShellConfig(config => {
-      BarModel.barOf(config)[key] = value
-    })
-  }
-
-  function toggleSeeThrough() {
-    const on = !seeThrough.wanted
-    keep("transparent", on, () => seeThrough.want(on))
-  }
 
   // Runs <command> with bash, and does not wait for it.
   function run(command) {

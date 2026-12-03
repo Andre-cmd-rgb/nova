@@ -11,7 +11,7 @@ one bar along the top of every screen, each with the same widgets.
 | `Bar.qml` | The bar as a whole: its part of `shell.json`, its look, the slots of every widget on every screen, the panels and the one popup open, the tooltip, the peek, and all that a widget reads on `bar` |
 | `ScreenBar.qml` | One screen's bar: the window along the top, the tooltip that comes out of it, and the overlay drawn while a widget is dragged |
 | `BarFrame.qml` | The frame that overlay draws, and the slot a dragged widget leaves |
-| `Sections.qml` | The left, centre and right sections in that window, and the double click on its empty part |
+| `Sections.qml` | The left, centre and right sections in that window |
 | `WidgetSlot.qml` | One widget's place: it loads the widget, hands it the bar and its settings, marks it while its panel is open, and drags it |
 | `CommandWidget.qml` | A user's widget that shows what a command prints |
 | `CommandRuns.qml`, `CommandRun.qml` | The users' commands, each run once for every screen's copy of its widget |
@@ -39,8 +39,6 @@ without a `bar` key gets Nova's bar.
 
 On the bar itself:
 
-- double click an empty part for a transparent bar, and again for a solid
-  one;
 - drag a widget, and let go beside another: it moves there, in another
   section too.
 
