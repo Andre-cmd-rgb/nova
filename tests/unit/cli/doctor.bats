@@ -11,6 +11,8 @@ setup() {
   export NOVA_SYSFS_BTRFS="$SCRATCH/sys" NOVA_PAM_DIR="$SCRATCH/pam.d" NOVA_MODULES_DIR="$SCRATCH/modules"
   export NOVA_SNAPPER_CONFIG="$SCRATCH/snapper/root" NOVA_BOOT_ESP="$SCRATCH/esp"
   export NOVA_PATCH_STATUS="$SCRATCH/patches" NOVA_RAM_TEST="$SCRATCH/ram-test.conf"
+  # The memory patch's boot command line file, as applied, and the list's reader.
+  export NOVA_RAM_CONF="$SCRATCH/ram.conf" NOVA_PATCH_RAM="$REPO_ROOT/src/patch/bin/nova-patch-ram"
   # This computer's parts: a fake /sys and /proc, empty unless a test fills them.
   export NOVA_SYS="$SCRATCH/sysfs" NOVA_PROC="$SCRATCH/proc" NOVA_PORTABLE_MARKER="$SCRATCH/portable"
   export NOVA_HARDWARE="$SCRATCH/hardware"
@@ -407,6 +409,91 @@ doctor() { "$REPO_ROOT/src/cli/bin/nova-doctor" "$@"; }
   [[ $output == *"--    patches made for another computer, so off here: bluetooth"* ]]
   [[ $output == *"warn  patch wake is off: /etc/udev/rules.d/90-nova-patch-wake.rules is there already, and not from a patch"* ]]
   [[ $output == *"--    the memory test runs at the next start"* ]]
+}
+
+# The memory patch's list, applied (its boot command line file), and the
+# firmware's (efivarfs: four bytes of attributes, then the value).
+ram_patch() { # line...
+  printf 'KERNEL_CMDLINE[default]+=" %s"\n' "$@" >"$NOVA_RAM_CONF"
+}
+ram_firmware() { # line...
+  mkdir -p "$NOVA_SYS/firmware/efi/efivars"
+  { printf '\x07\x00\x00\x00'; printf '%s\n' "$@"; } >"$NOVA_SYS/firmware/efi/efivars/NovaBadMemory-0757137a-3a33-42ca-a5e5-37c9e5a351b3"
+}
+
+@test "bad memory: kept out of use from the start is ok; set aside later is said; in use warns" {
+  ram_patch 'memmap=4K$0x65c5f4000'
+  ram_firmware 'memmap=4K$0x65c5f4000'
+  echo 'root=PARTUUID=x rw memmap=4K$0x65c5f4000 quiet' >"$NOVA_PROC/cmdline"
+  run doctor
+  [ "$status" -eq 0 ]
+  [[ $output == *"ok    1 bad spot in memory kept out of use from the start (nova patch ram)"* ]]
+  [[ $output != *warn* ]]
+  # A snapshot's boot entry, from before: nova-patch-ram-offline.service set it aside.
+  echo 'root=PARTUUID=x rw quiet' >"$NOVA_PROC/cmdline"
+  printf 'MemTotal:       32555792 kB\nHardwareCorrupted:     4 kB\n' >"$NOVA_PROC/meminfo"
+  run doctor
+  [ "$status" -eq 0 ]
+  [[ $output == *"--    1 bad spot in memory set aside after this start began, not from its beginning: its boot entry does not have it"* ]]
+  [[ $output != *warn* ]]
+  # Nothing set aside: in use.
+  printf 'MemTotal:       32555792 kB\nHardwareCorrupted:     0 kB\n' >"$NOVA_PROC/meminfo"
+  run doctor
+  [ "$status" -eq 0 ]
+  [[ $output == *"warn  1 bad spot in memory in use: this start's boot entry does not keep it out of use, so what lands there is corrupted"$'\n'"      Restart from the boot menu's first entry."* ]]
+}
+
+@test "bad memory: the firmware's list and the patch's each have what the other has" {
+  echo 'root=PARTUUID=x rw memmap=4K$0x65c5f4000 memmap=4K$0x1d4e1a000' >"$NOVA_PROC/cmdline"
+  # A system installed without the list: the firmware has it, no patch does.
+  ram_firmware 'memmap=4K$0x65c5f4000'
+  run doctor
+  [[ $output == *"warn  this computer's firmware lists 1 bad spot in memory that the memory patch does not keep out of use"$'\n'"      nova patch ram 0x65c5f4000-0x65c5f4fff keeps it out of use from the next start."* ]]
+  # A patch whose spots the firmware lacks: a reinstall would lose them.
+  ram_patch 'memmap=4K$0x65c5f4000' 'memmap=4K$0x1d4e1a000'
+  ram_firmware 'memmap=4K$0x65c5f4000'
+  run doctor
+  [[ $output == *"warn  this computer's firmware does not list 1 bad spot in memory that the memory patch keeps out of use, so a reinstall would lose it"$'\n'"      nova patch ram 0x1d4e1a000-0x1d4e1afff saves it there."* ]]
+  [[ $output == *"ok    2 bad spots in memory kept out of use from the start"* ]]
+  # A list Nova did not write.
+  ram_firmware 'memmap=4K$0x65c5f4000' 'quiet'
+  run doctor
+  [[ $output == *"warn  the list of bad memory in this computer's firmware is damaged, so a reinstall would not keep it"* ]]
+}
+
+@test "bad memory: a portable Nova checks the firmware's list is out of use, and asks for no patch" {
+  write_file "$NOVA_PORTABLE_MARKER"
+  ram_firmware 'memmap=4K$0x65c5f4000'
+  printf 'MemTotal:       32555792 kB\nHardwareCorrupted:     4 kB\n' >"$NOVA_PROC/meminfo"
+  run doctor
+  [[ $output != *"memory patch"* ]]
+  [[ $output == *"--    1 bad spot in memory set aside after this start began"* ]]
+}
+
+@test "kernel faults: memory that reports errors, and different programs crashing, point to the memory test" {
+  kernel_says "100 EDAC MC0: 1 CE memory read error on CPU_SrcID#0_MC#0_Chan#1_DIMM#0 (channel:1 slot:0 page:0x65c5f4 offset:0xe18 grain:32)" \
+    "200 EDAC MC0: 1 CE memory read error on CPU_SrcID#0_MC#0_Chan#1_DIMM#0 (channel:1 slot:0 page:0x65c5f4 offset:0xe18 grain:32)"
+  run doctor
+  [ "$status" -eq 0 ]
+  [[ $output == *"warn  the memory corrected errors in what it held twice this boot: a module that does that is failing"$'\n'"      nova patch ram test tests the memory at the next start"* ]]
+  kernel_says "100 Memory failure: 0x65c5f4: recovery action for dirty LRU page: Recovered"
+  run doctor
+  [[ $output == *"warn  the memory lost what it held once this boot"* ]]
+
+  # One program crashing again and again is its own bug.
+  kernel_says "100 cc1plus[4242]: segfault at 0 ip 000055d1c0a0b1c2 sp 00007ffd2a3b4c50 error 4 in cc1plus[55d1c0800000+2000000] likely on CPU 3 (core 3, socket 0)" \
+    "110 cc1plus[4243]: segfault at 7f00 ip 000055d1c0a0b1c2 sp 00007ffd2a3b4c50 error 6 in cc1plus[55d1c0800000+2000000]" \
+    "120 cc1plus[4244]: segfault at 18 ip 000055d1c0a0b1c2 sp 00007ffd2a3b4c50 error 4 in cc1plus[55d1c0800000+2000000]"
+  run doctor
+  [[ $output != *crashed* ]]
+  # Different ones, at random places: memory, or a processor run past its limits.
+  kernel_says "100 cc1plus[4242]: segfault at 0 ip 000055d1c0a0b1c2 sp 00007ffd2a3b4c50 error 4 in cc1plus[55d1c0800000+2000000]" \
+    "130 traps: shellcheck[5151] general protection fault ip:7f3a1b2c3d4e sp:7ffd2a3b4c50 error:0 in libc.so.6[7f3a1b200000+170000]" \
+    "140 rustc[6161]: segfault at 7f2b00000010 ip 00007f2b1c2d3e4f sp 00007ffd11223344 error 6 in librustc_driver.so[7f2b1a000000+4000000]" \
+    "150 Web Content[7171]: segfault at 8 ip 00007f0011223344 sp 00007ffd55667788 error 4 in libxul.so[7f0010000000+6000000]"
+  run doctor
+  [ "$status" -eq 0 ]
+  [[ $output == *"warn  4 different programs crashed this boot (cc1plus, shellcheck, rustc, Web Content): memory with a bad spot does that, and so does a processor run past its limits"$'\n'"      nova patch ram test tests the memory at the next start"* ]]
 }
 
 @test "JSON reports keep levels and repair lines, with the same failure status" {

@@ -7,8 +7,9 @@
 # it checks the system and the boot menu's fallback entry, which lives on the
 # EFI partition only root can read. Either way it looks this computer's parts
 # over, on any model: Secure Boot, the graphics cards' drivers, Wi-Fi, sound,
-# the camera, missing firmware, the faults of a device or the processor the
-# kernel logged this boot, sleep, and what games and apps need of the system.
+# the camera, missing firmware, the faults of a device, the processor or the
+# memory the kernel logged this boot, bad memory kept out of use (nova patch
+# ram), sleep, and what games and apps need of the system.
 # Exits 1 when something is wrong; warnings alone exit 0.
 #
 # --bundle writes one .tar.gz to attach to a bug report, with this check and
@@ -40,6 +41,8 @@ SNAPPER_CONFIG=${NOVA_SNAPPER_CONFIG:-/etc/snapper/configs/root}
 ESP=${NOVA_BOOT_ESP:-/boot}
 PATCH_STATUS=${NOVA_PATCH_STATUS:-/var/lib/nova/patches}
 RAM_TEST=${NOVA_RAM_TEST:-/etc/limine-entry-tool.d/85-nova-patch-ram-test.conf}
+RAM_CONF=${NOVA_RAM_CONF:-/etc/limine-entry-tool.d/85-nova-patch-ram.conf}
+RAM_LIB=${NOVA_PATCH_RAM:-/usr/lib/nova/nova-patch-ram}
 SYS=${NOVA_SYS:-/sys}
 PROC=${NOVA_PROC:-/proc}
 PORTABLE_MARKER=${NOVA_PORTABLE_MARKER:-/etc/nova/portable}
@@ -47,6 +50,13 @@ OS_RELEASE=${NOVA_OS_RELEASE:-/etc/os-release}
 NTSYNC=${NOVA_NTSYNC:-/dev/ntsync}
 KEYRINGS=${XDG_DATA_HOME:-$HOME/.local/share}/keyrings
 STATE=${XDG_STATE_HOME:-$HOME/.local/state}/nova
+
+# The list of bad memory (nova patch ram), read as the patch's root half
+# reads it: where it is kept, and what the kernel keeps out of use.
+if [[ -r $RAM_LIB ]]; then
+  # shellcheck source=src/patch/bin/nova-patch-ram
+  source "$RAM_LIB"
+fi
 
 declare -A color=([ok]='' [warn]='' [FAIL]='' [--]='')
 reset=''
@@ -631,9 +641,17 @@ kernel_faults() {
       # (src/common/sdk/nvidia/inc/nverror.h names them all).
       card_xid = " 48 58 59 61 62 79 92 94 95 119 120 140 143 154 158 167 182 "
       least["gpu"] = 1; least["wifi"] = 2; least["bluetooth"] = 2; least["nvme"] = 1
-      least["usb"] = 2; least["thermal"] = 3; least["mce"] = 1
+      least["usb"] = 2; least["thermal"] = 3; least["mce"] = 1; least["memory"] = 1
       rank["gpu"] = 1; rank["wifi"] = 2; rank["bluetooth"] = 3; rank["nvme"] = 4
-      rank["usb"] = 5; rank["thermal"] = 6; rank["mce"] = 7
+      rank["usb"] = 5; rank["thermal"] = 6; rank["mce"] = 7; rank["memory"] = 8; rank["crash"] = 9
+    }
+    # A program that crashed, by its name: the first five named, the rest counted.
+    function crashed(name) {
+      gsub(/[[:cntrl:]]/, "?", name)
+      crashes++
+      if (name in program) return
+      program[name] = 1
+      if (++programs <= 5) names = names (names == "" ? "" : ", ") name
     }
     # "[   12.345678] kernel: amdgpu 0000:03:00.0: ring ...", as
     # journalctl -o short-monotonic writes it: the driver, the device and its
@@ -737,6 +755,23 @@ kernel_faults() {
     # from a sleep, is queued without it (machine_check_poll, MCP_QUEUE_LOG).
     msg ~ /^mce: \[Hardware Error\]: Machine check events logged/ { fault("mce", "cpu", 5) }
 
+    # Memory that reports its own errors, as memory with ECC does:
+    # drivers/edac/edac_mc.c, edac_raw_mc_handle_error ("EDAC MC0: 1 CE
+    # memory read error on ..."), corrected (CE) or not (UE); and
+    # mm/memory-failure.c, action_result, a page the processor found bad.
+    msg ~ /^EDAC ([^ ]+ )?MC[0-9]+: [0-9]+ CE / { fault("memory", "corrected", 0) }
+    msg ~ /^EDAC ([^ ]+ )?MC[0-9]+: [0-9]+ UE / || msg ~ /^Memory failure: 0x[0-9a-f]+: recovery action for / { fault("memory", "lost", 0) }
+
+    # Programs the kernel stopped for a bad memory access or instruction:
+    # arch/x86/mm/fault.c, show_signal_msg ("cc1plus[4242]: segfault at 0 ip
+    # ... error 4 in ..."), and arch/x86/kernel/traps.c ("traps: rustc[4242]
+    # general protection fault ip:..."). One program that does it has a bug;
+    # several different ones in one start are memory with a bad spot, or a
+    # processor run past its limits. One with a handler of its own (as gcc,
+    # for its internal compiler error) is not logged, so a few say much.
+    match(msg, /\[[0-9]+\]: segfault at [0-9a-f]+ ip /) { crashed(substr(msg, 1, RSTART - 1)) }
+    msg ~ /^traps: / && match(msg, /\[[0-9]+\] (general protection fault|trap invalid opcode) /) { crashed(substr(msg, 8, RSTART - 8)) }
+
     END {
       for (key in failed) if (!(key in count)) count[key] = 0
       for (key in count) {
@@ -744,6 +779,7 @@ kernel_faults() {
         if ((key in failed) || count[key] >= least[k[1]])
           print rank[k[1]] "\t" k[1] "\t" (k[1] == "bluetooth" ? hci : k[2]) "\t" count[key] "\t" ((key in failed) ? 1 : 0) "\t" more[key]
       }
+      if (programs >= 3) print rank["crash"] "\tcrash\t" names "\t" crashes "\t0\t" programs
     }
   ' | sort -t $'\t' -k1,1n -k3,3 | cut -f2-
 }
@@ -788,7 +824,9 @@ nvme_name() { # nvmeN
 
 check_kernel_faults() {
   local kind dev count failed more vendor verb
+  local -a also
   local bundle_line="nova doctor --bundle writes these lines of the kernel's into a file for a bug report."
+  local memory_test="nova patch ram test tests the memory at the next start, and keeps any bad spot out of use; memtest86+, on the Nova stick's boot menu, tests all of it."
   while IFS=$'\t' read -r kind dev count failed more; do
     case $kind in
       gpu)
@@ -849,8 +887,22 @@ check_kernel_faults() {
             "The undervolt is the likely cause: nova power undervolt set <mV> sets a smaller one, nova power undervolt off takes it off."
         else
           report warn "the processor reported machine checks $(how_often "$count") this boot: errors it caught in its own work, which can crash a program or the computer" \
-            "An undervolt or overclock (in the firmware settings or another tool) causes them; with none, heat or a failing processor." "$bundle_line"
+            "An undervolt or overclock (in the firmware settings or another tool) causes them; with none, heat, failing memory or a failing processor. nova patch ram test tests the memory." "$bundle_line"
         fi
+        ;;
+      memory)
+        if [[ $dev == corrected ]]; then
+          report warn "the memory corrected errors in what it held $(how_often "$count") this boot: a module that does that is failing" "$memory_test" "$bundle_line"
+        else
+          report warn "the memory lost what it held $(how_often "$count") this boot: a module that does that is failing, and corrupts the files and programs it holds" "$memory_test" "$bundle_line"
+        fi
+        ;;
+      crash)
+        also=()
+        [[ $undervolt_state != applied ]] || also=("The CPU is undervolted by $undervolt_offset, which does this too: nova power undervolt off takes it off.")
+        ((more <= 5)) || dev+=", and $((more - 5)) more"
+        report warn "$more different programs crashed this boot ($dev): memory with a bad spot does that, and so does a processor run past its limits" \
+          "$memory_test" "${also[@]}" "$bundle_line"
         ;;
     esac
   done <<<"$faults"
@@ -925,6 +977,47 @@ check_patches() {
   ((${#on[@]} == 0)) || report -- "this computer's patches: ${on[*]}"
   ((${#other[@]} == 0)) || report -- "patches made for another computer, so off here: ${other[*]}"
   [[ ! -e $RAM_TEST ]] || report -- "the memory test runs at the next start (nova patch ram test)"
+}
+
+# This computer's bad memory (nova patch ram): the memory patch's list and the
+# firmware's, which a reinstall keeps, each against the other and against what
+# the running kernel keeps out of use, by memmap= from its start or set aside
+# since (nova-patch-ram-offline.service), which /proc/meminfo counts but does
+# not place. Signs of bad memory nobody has listed are check_kernel_faults'.
+check_bad_memory() {
+  local patch='' firmware known missing unsaved left
+  declare -F ram_firmware >/dev/null || return 0
+  [[ ! -r $RAM_CONF ]] || patch=$(ram_memmap <"$RAM_CONF")
+  if ! firmware=$(ram_firmware); then
+    firmware=''
+    report warn "the list of bad memory in this computer's firmware is damaged, so a reinstall would not keep it" \
+      "nova patch ram <address> writes it again; nova patch remove ram takes it out."
+  fi
+  [[ -n $patch || -n $firmware ]] || return 0
+  known=$(printf '%s\n%s\n' "$patch" "$firmware" | ram_merge 0)
+  if [[ ! -e $PORTABLE_MARKER ]]; then
+    missing=$(ram_subtract "$firmware" "$patch")
+    [[ -z $missing ]] || report warn "this computer's firmware lists $(ram_spots "$missing") in memory that the memory patch does not keep out of use" \
+      "nova patch ram $(ram_addresses "$missing") keeps $(it_them "$missing") out of use from the next start."
+    unsaved=$(ram_subtract "$patch" "$firmware")
+    if [[ -n $unsaved && -d $SYS/firmware/efi/efivars ]]; then
+      report warn "this computer's firmware does not list $(ram_spots "$unsaved") in memory that the memory patch keeps out of use, so a reinstall would lose $(it_them "$unsaved")" \
+        "nova patch ram $(ram_addresses "$unsaved") saves $(it_them "$unsaved") there."
+    fi
+  fi
+  left=$(ram_subtract "$known" "$(ram_kept)")
+  if [[ -z $left ]]; then
+    report ok "$(ram_spots "$known") in memory kept out of use from the start (nova patch ram)"
+  elif (($(ram_taken_out) >= $(ram_kib <<<"$left"))); then
+    report -- "$(ram_spots "$left") in memory set aside after this start began, not from its beginning: its boot entry does not have $(it_them "$left") (a snapshot's, or one made before)"
+  else
+    report warn "$(ram_spots "$left") in memory in use: this start's boot entry does not keep $(it_them "$left") out of use, so what lands there is corrupted" \
+      "Restart from the boot menu's first entry. If it is still in use then, sudo limine-update rebuilds the boot entries."
+  fi
+}
+
+it_them() { # <ranges>
+  if (($(grep -c . <<<"$1") == 1)); then echo it; else echo them; fi
 }
 
 # ------------------------------------------------------------------ games & apps
@@ -1283,6 +1376,7 @@ checked check_kernel_faults
 checked check_sleep
 checked check_hw_sleep
 checked check_patches
+checked check_bad_memory
 checked check_games
 if $json; then printf '%s\n' "${reports[@]}" | jq -s .; fi
 exit "$failed"
