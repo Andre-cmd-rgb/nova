@@ -183,7 +183,13 @@ yes_no() { if "$@" >/dev/null 2>&1; then echo true; else echo false; fi; }
 
 fonts_json() { quiet nova-font-list | lines_json; }
 
-candidates_json() { [[ $(quiet nova-update --candidates) == on ]] && echo true || echo false; }
+# Whether this system tests release candidates: nova update's own file
+# (CANDIDATES there), which `nova update --candidates on` makes; that
+# command says it in a sentence, for people.
+candidates_json() {
+  local file=${NOVA_UPDATE_CANDIDATES:-${XDG_CONFIG_HOME:-$HOME/.config}/nova/update-candidates}
+  if [[ -e $file ]]; then echo true; else echo false; fi
+}
 
 # Fingerprint setup needs fprintd and a reader it can drive. Asking starts
 # fprintd if it is not running, which it leaves again once idle: a third of a

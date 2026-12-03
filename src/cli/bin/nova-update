@@ -25,7 +25,8 @@
 #                                   as it is: no signature is checked)
 #   nova update --candidates on     follow the release candidates too, to test
 #                                   each two weeks before it is released; off
-#                                   stops, and with neither it says which
+#                                   stops; each says what is now true, and with
+#                                   neither it says which releases this gets
 #
 # Settings runs it with no terminal (nova-update-run, which starts it as a user
 # service of its own, so that it outlives the shell it restarts):
@@ -318,15 +319,32 @@ offline_ok=0 want='' do_check=0 dry=0 assume_yes=0 downgrade=0 snapshot=1 releas
 STATUS='' apps_only=0 apps_install=0 only_app=''
 apps_flags=() release_flags=() release_tag=''
 
+# --candidates on and off, said in a sentence, and with neither which
+# releases this computer gets.
 candidates() { # [on|off]
+  local now=''
   case $1 in
     on) mkdir -p "${CANDIDATES%/*}" && : >"$CANDIDATES" ;;
     off) rm -f "$CANDIDATES" ;;
-    "") if [[ -e $CANDIDATES ]]; then echo on; else echo off; fi; return ;;
+    "") ;;
     *) die "--candidates takes on or off" ;;
   esac
-  # The cached check answered for the other kind of release.
-  rm -f "$CACHE_FILE"
+  if [[ -n $1 ]]; then
+    now='now '
+    # The cached check answered for the other kind of release.
+    rm -f "$CACHE_FILE"
+  fi
+  case $(release_kind) in
+    all) echo "This computer ${now}gets test releases (candidates) too." ;;
+    next-final)
+      if [[ -n $now ]]; then
+        echo "This computer now gets final releases only, from the next final release on."
+      else
+        echo "This computer runs a test release: it gets test releases (candidates) until the next final release, then final releases only."
+      fi
+      ;;
+    *) echo "This computer ${now}gets final releases only." ;;
+  esac
 }
 
 main() {

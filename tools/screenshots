@@ -180,13 +180,14 @@ EOF
 # pictures, nothing is, so its tiles show no one's apps.
 printf '#!/bin/sh\necho '\''{"flatpak":[],"runtimes":[],"pacman":{},"explicit":[],"nova":[]}'\''\n' >"$work/bin/nova-apps-installed"
 # Nova's version is the tree's, its last release tag as the package names it
-# (--version), not the one installed here; release candidates off.
+# (--version), not the one installed here; release candidates off, as the
+# pictures' home has no update-candidates file for Settings to find.
 cat >"$work/bin/pacman" <<STUB
 #!/bin/sh
 [ "\$*" = "-Q nova" ] && { echo "nova $version-1"; exit 0; }
 exec /usr/bin/pacman "\$@"
 STUB
-printf '#!/bin/sh\ncase "$1" in --candidates) echo off ;; *) exit 0 ;; esac\n' >"$work/bin/nova-update"
+printf '#!/bin/sh\nexit 0\n' >"$work/bin/nova-update"
 printf '# nova-release: %s\n' "$tag" >"$work/nova-repo"
 printf '# arch-date: 2026/11/01\n' >"$work/nova-mirrorlist"
 # Settings → About, the bar's CPU, memory and graphics, and fastfetch and btop

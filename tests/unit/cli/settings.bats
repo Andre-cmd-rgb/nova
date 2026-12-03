@@ -71,9 +71,12 @@ state() { nova-settings state | jq -c "$1"; }
   [ "$(state .input)" = '{"layouts":["us","de"],"touchpad":true}' ]
 }
 
-@test "state: whether this system tests release candidates" {
-  stub nova-update '[[ $* == --candidates ]] && echo on'
+@test "state: whether this system tests release candidates, as nova update switches it" {
+  [ "$(state .updates.candidates)" = false ]
+  PATH=$SAFE_PATH "$REPO_ROOT/src/cli/bin/nova-update" --candidates on
   [ "$(state .updates.candidates)" = true ]
+  PATH=$SAFE_PATH "$REPO_ROOT/src/cli/bin/nova-update" --candidates off
+  [ "$(state .updates.candidates)" = false ]
 }
 
 @test "state: themes with their colors, and the current one" {

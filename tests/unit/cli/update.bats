@@ -426,15 +426,29 @@ update() { "$REPO_ROOT/src/cli/bin/nova-update" --release-file "$SCRATCH/release
   check() { "$REPO_ROOT/src/cli/bin/nova-update" --check; }
   candidates() { "$REPO_ROOT/src/cli/bin/nova-update" --candidates "$@"; }
 
-  [ "$(candidates)" = off ]
+  # Each says what is now true, in a sentence; with neither, what is.
+  [ "$(candidates)" = "This computer gets final releases only." ]
   [ "$(check)" = current ]
-  candidates on
-  [ "$(candidates)" = on ]
+  run candidates on
+  [ "$status" -eq 0 ]
+  [ "$output" = "This computer now gets test releases (candidates) too." ]
+  [ "$(candidates)" = "This computer gets test releases (candidates) too." ]
   [ "$(check)" = "available 1.1.0-rc.1" ]
-  candidates off
+  run candidates off
+  [ "$output" = "This computer now gets final releases only." ]
   [ "$(check)" = current ]
   run candidates maybe
   [ "$status" -ne 0 ]
+  [ "$(candidates)" = "This computer gets final releases only." ]
+}
+
+@test "following candidates, on a computer that runs one: until the next final release, said so" {
+  export NOVA_UPDATE_CANDIDATES="$SCRATCH/config/update-candidates" NOVA_UPDATE_CACHE="$SCRATCH/cache"
+  candidates() { "$REPO_ROOT/src/cli/bin/nova-update" --candidates "$@"; }
+  echo 1.0.0rc.17 >"$PKGVER"
+  [ "$(candidates)" = "This computer runs a test release: it gets test releases (candidates) until the next final release, then final releases only." ]
+  [ "$(candidates on)" = "This computer now gets test releases (candidates) too." ]
+  [ "$(candidates off)" = "This computer now gets final releases only, from the next final release on." ]
 }
 
 @test "candidates: the newest release by version, whatever order GitHub lists them in" {
