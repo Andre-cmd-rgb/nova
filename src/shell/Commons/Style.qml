@@ -280,8 +280,8 @@ QtObject {
   //           view coming in
   //   fade    a slow change of the whole screen's look: the bar's shade,
   //           the background
-  //   beat    one way of something that goes on (a line that does not know
-  //           how far it is, a charge that breathes, a spinner's turn)
+  //   beat    one way of something that goes on (a charge that breathes,
+  //           a spinner's turn)
 
   readonly property QtObject motion: QtObject {
     readonly property int follow: 90

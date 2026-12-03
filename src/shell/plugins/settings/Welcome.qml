@@ -437,7 +437,7 @@ Item {
           }
         }
         // How far it is; while that is not known (an app building, the
-        // password asked for), a piece of the line going to and fro.
+        // password asked for), the line stands still and the words say why.
         ProgressLine {
           visible: appsRun.running
           width: parent.width

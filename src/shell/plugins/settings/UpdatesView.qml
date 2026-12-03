@@ -159,7 +159,7 @@ Column {
   }
 
   // How far it is; while that is not known (an app building, the password
-  // asked for), a piece of the line going to and fro.
+  // asked for), the line stands still and the words under it say why.
   ProgressLine {
     visible: root.running
     width: parent.width
