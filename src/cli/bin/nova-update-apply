@@ -1990,14 +1990,17 @@ not_partial() { # what would go in, in words
 # did not (systemd made no scope), or systemd will not make one at all, this
 # goes on where it is, and says so. In the foreground, not as a background
 # job, which bash would start with Ctrl+C ignored for good. NOVA_PROC_CGROUP,
-# a test seam, stands for /proc/self/cgroup. Where systemd does not run
-# (/run/systemd/system is how a program tells), there is no session to leave
-# and nobody to ask for a scope: the installer's chroot, whose apps step goes
-# in through here, as the new account, with the live system's cgroup.
+# a test seam, stands for /proc/self/cgroup. In a chroot, or where systemd
+# does not run (/run/systemd/system is how a program tells), there is no
+# session to leave and nobody to ask for a scope: the installer's chroot,
+# whose apps step goes in through here, as the new account, with the live
+# system's cgroup, and arch-chroot's /run, the live system's, where systemd
+# runs. systemd-detect-virt --chroot tells that one.
 own_scope() { # this run's arguments
   local cgroup status=0 started=$ROOT/run/nova-update-scope.$$
   [[ -z $ROOT || -n ${NOVA_PROC_CGROUP:-} ]] || return 0
   [[ -d $ROOT/run/systemd/system ]] || return 0
+  ! systemd-detect-virt --quiet --chroot 2> /dev/null || return 0
   cgroup=$(cat -- "${NOVA_PROC_CGROUP:-/proc/self/cgroup}" 2> /dev/null) || return 0
   [[ $cgroup == *"/user.slice/"* ]] || return 0
   local -a run=(systemd-run --scope --quiet --collect --expand-environment=no --slice=system.slice)

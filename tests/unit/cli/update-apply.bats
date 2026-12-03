@@ -1258,6 +1258,9 @@ in_users_services() { # [how systemd-run answers the probe]
   # A system systemd runs.
   mkdir -p "$NOVA_ROOT/run/systemd/system"
   echo '0::/user.slice/user-1000.slice/user@1000.service/app.slice/nova-update.service' >"$NOVA_PROC_CGROUP"
+  # Not in a chroot, unless a test says so.
+  printf '#!/bin/bash\n[[ $* == *--chroot* && -e $SCRATCH/chroot ]]\n' >"$SCRATCH/bin/systemd-detect-virt"
+  chmod +x "$SCRATCH/bin/systemd-detect-virt"
   cat >"$SCRATCH/bin/systemd-run" <<STUB
 #!/bin/bash
 echo "systemd-run \$*" >>"\$SCRATCH/calls"
@@ -1360,12 +1363,25 @@ STUB
   [ "$(grep -c '^systemd-run' "$SCRATCH/calls")" -eq 1 ]
 }
 
-# The installer's apps step: in a chroot of the new system, which no systemd
-# runs, as the new account, in the live system's session.
-@test "where no systemd runs, a chroot, it stays where it is and says nothing of it" {
+@test "where no systemd runs, it stays where it is and says nothing of it" {
   prepare_update
   in_users_services
   rm -r "$NOVA_ROOT/run/systemd"
+  run run_update
+  [ "$status" -eq 0 ]
+  [[ $output != *"could not move out"* ]]
+  [[ $output == *"Nova is now on v1.1.0."* ]]
+  fails grep -q '^systemd-run' "$SCRATCH/calls"
+}
+
+# The installer's apps step: in a chroot of the new system, as the new
+# account. arch-chroot's /run is the live system's, where systemd runs, and its
+# cgroup the live session's: only systemd-detect-virt --chroot tells.
+@test "in the installer's chroot, /run/systemd there as arch-chroot leaves it, it stays where it is and says nothing" {
+  prepare_update
+  in_users_services
+  touch "$SCRATCH/chroot"
+  [ -d "$NOVA_ROOT/run/systemd/system" ]
   run run_update
   [ "$status" -eq 0 ]
   [[ $output != *"could not move out"* ]]
