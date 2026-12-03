@@ -66,7 +66,7 @@ Item {
     tint: toggle.foreground
     fillState: toggle.checked ? "selected" : "normal"
     edgeState: fillState
-    fade: 120
+    fade: Style.motion.quick
 
     Rectangle {
       width: toggle._knob

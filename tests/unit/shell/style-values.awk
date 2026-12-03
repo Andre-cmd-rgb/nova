@@ -8,7 +8,7 @@
 #   size    a length of 2 px or more as a number: a width, a height, a
 #           margin, a padding, a gap, a border; it would not grow with the
 #           type and the spacing scale
-#   motion  an animation's time as a number
+#   motion  an animation's time as a number, a control's fade's too
 #   frame   a floating card's frame (Border.surfaceSpec, popupSpec) of a
 #           width of its own
 #   pill    the pill's sizes or its face (pill-padding, pill-row-height,
@@ -17,7 +17,8 @@
 #           that draws no Pill: the OSD's volume card was once twice the
 #           dictation's pill, each sized by itself
 #
-# A line with `// style-values: <why>` at its end, or under a comment line
+# Commons/Style.qml, where the values are, is not read. A line with
+# `// style-values: <why>` at its end, or under a comment line
 # that says it, is meant. Strings and comments are left out; a Border call
 # is read to its closing parenthesis, over lines. POSIX awk, as the test
 # may run under mawk.
@@ -68,6 +69,9 @@ FNR == 1 {
   call = ""
 }
 
+# Style itself, the values' home, is not read.
+FILENAME ~ /(^|\/)Commons\/Style\.qml$/ { next }
+
 {
   raw = $0
   line = strip(raw)
@@ -105,6 +109,9 @@ FNR == 1 {
   n = number(line, "duration")
   if (n != "" && (line ~ /Animation[ \t]*\{/ || line ~ /^[ \t]*duration[ \t]*:/))
     report(FNR, "motion", "a time of Style.motion")
+  # A control's fade (Ui/ControlFace.qml), from rest to lit.
+  n = number(line, "fade")
+  if (n != "" && n > 0) report(FNR, "motion", "a time of Style.motion")
 
   if (!pillFile() && (line ~ /Style\.spacing\.pill(Padding|RowHeight|Gap)/ || line ~ /popups\.background,[ \t]*0\.97/))
     report(FNR, "pill", "a Pill (Ui/Pill.qml), and its sizes")

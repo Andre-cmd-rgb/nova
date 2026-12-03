@@ -22,7 +22,7 @@ ControlFace {
 
   fillState: _state
   edgeState: _state
-  fade: 100
+  fade: Style.motion.quick
   radius: Style.cornerRadius
   implicitWidth: Style.space(240)
   implicitHeight: Math.max(54, Math.max(words.implicitHeight, onOff.implicitHeight) + Style.spacing.huge)

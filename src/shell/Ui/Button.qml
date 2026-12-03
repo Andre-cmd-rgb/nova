@@ -39,7 +39,7 @@ Pressable {
 
   tint: foreground
   tintAccent: accent
-  fade: 120
+  fade: Style.motion.quick
   fillState: _pointer.pressed ? "pressed"
     : _ringed ? "focus"
     : hot ? "hover-cursor"

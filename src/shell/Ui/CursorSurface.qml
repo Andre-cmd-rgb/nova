@@ -24,5 +24,5 @@ ControlFace {
   radius: Style.cornerRadius
   edgeState: _lit
   restColor: _lit === "hover-cursor" ? fill : _lit === "selected" ? currentFill : "transparent"
-  fade: 60
+  fade: Style.motion.follow
 }

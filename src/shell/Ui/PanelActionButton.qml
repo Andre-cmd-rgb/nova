@@ -23,7 +23,7 @@ Pressable {
 
   tint: foreground
   tintAccent: foreground
-  fade: 60
+  fade: Style.motion.follow
   fillState: enabled && (_pointer.containsMouse || hasCursor) ? "hover-cursor" : ""
 
   implicitWidth: _side

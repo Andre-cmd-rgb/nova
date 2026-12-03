@@ -268,8 +268,9 @@ QtObject {
   //
   // How long the shell's animations take, in ms, so that alike things move
   // alike:
-  //   follow  a live reading followed as it comes (the voice's wave, the
-  //           microphone's meter)
+  //   follow  what keeps up with the hand or a live reading: the keyboard's
+  //           cursor along a panel's rows, the voice's wave, the
+  //           microphone's meter
   //   quick   a control answering the pointer, a level or a line sliding to
   //           a new value, a panel's card fading
   //   pop     a pill that comes up, goes or changes its size, or the lock's
