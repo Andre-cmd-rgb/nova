@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<!-- nova locale: the person at the computer may make a locale glibc supports
+     ready to use without a password: it only adds one, which every account
+     may then pick, and changes no one's language. -->
+<policyconfig>
+  <vendor>Nova</vendor>
+  <action id="org.nova.locale">
+    <description>Make a language and region ready to use</description>
+    <message>Authentication is required to add a language and region</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>yes</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/nova/nova-locale-apply</annotate>
+  </action>
+</policyconfig>

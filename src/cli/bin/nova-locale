@@ -1,0 +1,277 @@
+#!/bin/bash
+
+# nova:summary=Show or set the language apps use, and the region's formats
+# nova:args=[--json | list [--json] | language <locale> | region <locale>]
+
+# The language apps speak (LANG) and the region's formats (dates, times,
+# numbers, currency, measurement, paper: LC_TIME, LC_NUMERIC, LC_MONETARY,
+# LC_MEASUREMENT, LC_PAPER) are the account's own, in
+# $XDG_CONFIG_HOME/locale.conf, the file systemd's locale.conf(5) and Arch's
+# /etc/profile.d/locale.sh read for one user. Nova's session reads it at
+# login (/usr/share/uwsm/env.d/10-nova), and nova-launch gives it to every app
+# it starts from then on: an app opened after a change has it, the rest
+# (the shell, and what started with the session) at the next login. The file
+# begins as a copy of the system's, /etc/locale.conf, and keeps any line of
+# its own it has. Nova itself is in English.
+#
+# A locale is one glibc supports in UTF-8 (/usr/share/i18n/SUPPORTED). One not
+# made yet is made once, for the whole computer, by nova-locale-apply through
+# polkit: it is added to /etc/locale.gen, so that glibc's updates make it
+# again, and compiled alone, into the locales there are.
+#
+#   nova locale                    the language and the region's formats
+#   nova locale --json             the same, for Settings, with what the
+#                                  session started with
+#   nova locale list [--json]      the locales to choose from: name,
+#                                  language, territory, and whether it is made
+#   nova locale language <locale>  the language apps use
+#   nova locale region <locale>    the region's formats
+#
+#   nova locale language it_IT.UTF-8   apps in Italian
+#   nova locale region en_GB.UTF-8     dates, numbers and units as in the UK
+
+set -euo pipefail
+
+I18N=${NOVA_I18N:-/usr/share/i18n}
+SYSTEM_CONF=${NOVA_LOCALE_CONF:-/etc/locale.conf}
+APPLY=${NOVA_LOCALE_APPLY:-/usr/lib/nova/nova-locale-apply}
+OWN_CONF=${XDG_CONFIG_HOME:-$HOME/.config}/locale.conf
+
+# The variables a locale.conf sets, as locale.sh exports them.
+VARIABLES=(LANG LANGUAGE LC_CTYPE LC_NUMERIC LC_TIME LC_COLLATE LC_MONETARY LC_MESSAGES
+  LC_PAPER LC_NAME LC_ADDRESS LC_TELEPHONE LC_MEASUREMENT LC_IDENTIFICATION)
+# The region's: what the formats follow.
+REGION=(LC_TIME LC_NUMERIC LC_MONETARY LC_MEASUREMENT LC_PAPER)
+
+fail() {
+  echo "nova-locale: $*" >&2
+  exit 1
+}
+
+# Words it does not take: how it is run, and exit 2.
+usage() {
+  echo "Usage: nova-locale $*" >&2
+  exit 2
+}
+
+# Its help, by the nova-cmd-help beside it (on PATH or not), beside the
+# file itself, whatever link or relative path ran it: how it is run, from
+# its nova:args line, and the comment under its nova: lines.
+help() {
+  local self
+  self=$(readlink -f -- "${BASH_SOURCE[0]}")
+  "${self%/*}/nova-cmd-help" "$self"
+}
+
+# A locale.conf's <variable>, its quotes off; nothing where it has none.
+conf_value() { # file variable
+  [[ -r $1 ]] || return 0
+  sed -n -E "s/^[[:space:]]*$2=[\"']?([^\"'[:space:]]*)[\"']?[[:space:]]*$/\1/p" "$1" | tail -n 1
+}
+
+# The file that holds the locale: the account's, else the system's.
+conf() {
+  if [[ -r $OWN_CONF ]]; then echo "$OWN_CONF"; else echo "$SYSTEM_CONF"; fi
+}
+
+language() {
+  local value
+  value=$(conf_value "$(conf)" LANG)
+  echo "${value:-C.UTF-8}"
+}
+
+# The region is LC_TIME's, which every format of the region follows; the
+# language's where it is not set.
+region() {
+  local value
+  value=$(conf_value "$(conf)" LC_TIME)
+  echo "${value:-$(language)}"
+}
+
+# The UTF-8 locales glibc supports, a name a line: C.UTF-8 is no language.
+supported() {
+  awk '$2 == "UTF-8" && $1 != "C.UTF-8" { print $1 }' "$I18N/SUPPORTED" 2>/dev/null
+}
+
+is_supported() { # name
+  [[ $1 =~ ^[a-z]{2,3}(_[A-Z]{2})?(\.UTF-8)?(@[a-z]+)?$ ]] && supported | grep -xF -- "$1" >/dev/null
+}
+
+# As glibc names a locale in `locale -a`: the codeset in lower case, without
+# its dash (it_IT.utf8).
+normal() { # name
+  local name=$1 codeset
+  if [[ $name =~ ^([^.@]*)\.([^@]*)(@.*)?$ ]]; then
+    codeset=${BASH_REMATCH[2],,}
+    name=${BASH_REMATCH[1]}.${codeset//-/}${BASH_REMATCH[3]}
+  fi
+  echo "$name"
+}
+
+# The locales made, by their normal names.
+made() {
+  locale -a 2>/dev/null | while IFS= read -r name; do normal "$name"; done
+}
+
+is_made() { # name
+  made | grep -xF -- "$(normal "$1")" >/dev/null
+}
+
+# The file of glibc's that describes a locale, as locale-gen finds it.
+source_of() { # name
+  local name=$1
+  if [[ ! -f $I18N/locales/$name && $name == *.* ]]; then
+    local modifier=''
+    [[ $name != *@* ]] || modifier=@${name#*@}
+    name=${name%%.*}$modifier
+  fi
+  echo "$I18N/locales/$name"
+}
+
+# Name, language and territory, tab-separated, of each name on stdin, from
+# its LC_IDENTIFICATION: "sr_RS@latin	Serbian	Serbia, Latin". A name glibc
+# has no file for keeps its language code.
+described() {
+  local name source names=() sources=()
+  while IFS= read -r name; do
+    [[ -n $name ]] || continue
+    source=$(source_of "$name")
+    if [[ -r $source ]]; then
+      names+=("$name")
+      sources+=("$source")
+    else
+      printf '%s\t%s\t\n' "$name" "${name%%[_.@]*}"
+    fi
+  done
+  ((${#names[@]} > 0)) || return 0
+  awk -v names="$(printf '%s\n' "${names[@]}")" '
+    function put(   name, modifier) {
+      if (at == 0 || done[at]++) return
+      name = list[at]
+      modifier = ""
+      if (name ~ /@/) { modifier = name; sub(/^[^@]*@/, "", modifier); modifier = toupper(substr(modifier, 1, 1)) substr(modifier, 2) }
+      if (language == "") { language = name; sub(/[_.@].*$/, "", language) }
+      print name "\t" language "\t" territory (modifier == "" ? "" : (territory == "" ? "" : ", ") modifier)
+    }
+    BEGIN { split(names, list, "\n") }
+    FNR == 1 { put(); at++; language = territory = ""; inside = 0 }
+    /^LC_IDENTIFICATION/ { inside = 1 }
+    inside && /^language[ \t]/ { language = $0; sub(/^language[ \t]+"/, "", language); sub(/".*$/, "", language) }
+    inside && /^territory[ \t]/ { territory = $0; sub(/^territory[ \t]+"/, "", territory); sub(/".*$/, "", territory) }
+    /^END LC_IDENTIFICATION/ { put(); nextfile }
+    END { put() }
+  ' "${sources[@]}"
+}
+
+# One locale as JSON: {locale, language, territory}.
+locale_json() { # name
+  local name language territory
+  IFS=$'\t' read -r name language territory < <(described <<<"$1") || true
+  jq -nc --arg locale "$1" --arg language "${language:-$1}" --arg territory "${territory:-}" \
+    '{locale: $locale, language: $language, territory: $territory}'
+}
+
+status_json() {
+  local language region
+  language=$(language)
+  region=$(region)
+  jq -nc --argjson language "$(locale_json "$language")" --argjson region "$(locale_json "$region")" \
+    --arg sessionLanguage "${LANG:-}" --arg sessionRegion "${LC_TIME:-${LANG:-}}" \
+    --argjson own "$([[ -r $OWN_CONF ]] && echo true || echo false)" \
+    '{language: $language, region: $region, own: $own,
+      session: {language: $sessionLanguage, region: $sessionRegion}}'
+}
+
+status() {
+  local name language territory
+  IFS=$'\t' read -r name language territory < <(described <<<"$(language)") || true
+  echo "Language: ${language:-$(language)}${territory:+ ($territory)}"
+  IFS=$'\t' read -r name language territory < <(described <<<"$(region)") || true
+  echo "Region: ${territory:-$(region)}${language:+ ($language)}"
+}
+
+list() {
+  local json=false
+  case ${1:-} in
+    '') ;;
+    --json) json=true ;;
+    *) usage "list [--json]" ;;
+  esac
+  if $json; then
+    supported | described | jq -Rsc --arg made "$(made)" '
+      ($made | split("\n") | map(select(. != "")) | map({(.): true}) | add // {}) as $made
+      | split("\n") | map(select(. != "") | split("\t")
+        | {locale: .[0], language: .[1], territory: (.[2] // ""),
+           made: ($made[.[0] | sub("\\.UTF-8"; ".utf8")] == true or $made[.[0] + ".utf8"] == true or $made[.[0]] == true)})
+      | sort_by(.language, .territory)'
+  else
+    supported | described
+  fi
+}
+
+# The locale made, through polkit, unless it is.
+make_ready() { # name
+  is_made "$1" && return 0
+  if ((EUID == 0)); then "$APPLY" generate "$1"; else pkexec "$APPLY" generate "$1"; fi ||
+    fail "could not make $1 ready"
+}
+
+# The account's locale.conf with <variable>s set to <name>, and the
+# <other>s gone: the lines it has of its own kept, and, made anew, the
+# system's first.
+write_conf() { # name variable... [-- other...]
+  local name=$1 tmp variable pattern set=()
+  shift
+  while (($# > 0)) && [[ $1 != -- ]]; do set+=("$1"); shift; done
+  (($# == 0)) || shift
+  mkdir -p "${OWN_CONF%/*}"
+  tmp=$(mktemp "$OWN_CONF.XXXXXX")
+  # shellcheck disable=SC2064 # the file made now
+  trap "rm -f -- '$tmp'" EXIT
+  pattern=$(IFS='|'; echo "${set[*]}${*:+|$*}")
+  {
+    if [[ -r $OWN_CONF ]]; then
+      grep -vE "^[[:space:]]*($pattern)=" "$OWN_CONF" || true
+    elif [[ -r $SYSTEM_CONF ]]; then
+      # The system's locale lines alone, a variable of its own each.
+      grep -E "^[[:space:]]*($(IFS='|'; echo "${VARIABLES[*]}"))=" "$SYSTEM_CONF" | grep -vE "^[[:space:]]*($pattern)=" || true
+    fi
+    for variable in "${set[@]}"; do printf '%s=%s\n' "$variable" "$name"; done
+  } >"$tmp"
+  mv -f "$tmp" "$OWN_CONF"
+  trap - EXIT
+}
+
+set_locale() { # language|region name
+  local which=$1 name=${2:-} language territory
+  [[ -n $name ]] || usage "$which <locale>"
+  is_supported "$name" || fail "no locale '$name' in UTF-8; nova locale list has them"
+  make_ready "$name"
+  if [[ $which == language ]]; then
+    # LANGUAGE and LC_MESSAGES would keep apps in the language they name.
+    write_conf "$name" LANG -- LANGUAGE LC_MESSAGES
+  else
+    write_conf "$name" "${REGION[@]}"
+  fi
+  IFS=$'\t' read -r _ language territory < <(described <<<"$name") || true
+  if [[ $which == language ]]; then
+    echo "Apps you open from now on are in ${language:-$name}${territory:+ ($territory)}; log out to have it everywhere."
+  else
+    echo "Apps you open from now on use the formats of ${territory:-$name}; log out to have them everywhere."
+  fi
+}
+
+case ${1:-} in
+  '') status ;;
+  --json) status_json ;;
+  list) shift; list "$@" ;;
+  language | region)
+    (($# == 2)) || usage "$1 <locale>"
+    set_locale "$1" "$2"
+    ;;
+  -h | --help | help) help ;;
+  *)
+    echo "nova-locale: no command '$1'; try nova locale --help" >&2
+    exit 2
+    ;;
+esac
