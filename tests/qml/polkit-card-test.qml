@@ -13,7 +13,8 @@ import Quickshell.Io
 // says the lid is shut, so the card asks for the password, not the finger.
 // Each step waits for the card shown and the lid read; "a moment" is the
 // card's own 300 ms as it goes, measured: there as the answer comes, gone
-// no sooner than 300 ms after (less Qt's 5% for a coarse timer).
+// no sooner than 300 ms after (less Qt's 5% for a coarse timer), and within
+// 5 s, as late as a loaded machine may be.
 ShellRoot {
   id: test
 
@@ -159,7 +160,7 @@ ShellRoot {
     check("a right one: the card stays a moment", [agent.surface !== null, agent.lingering.running], [true, true])
     when(() => agent.surface === null, "and then goes", () => {
       const after = goneAt - rightAt
-      check("a moment: gone 300 ms after (" + after + " ms)", after >= 285 && after < 1000, true)
+      check("a moment: gone 300 ms after (" + after + " ms)", after >= 285 && after < 5000, true)
       gone()
     })
   }

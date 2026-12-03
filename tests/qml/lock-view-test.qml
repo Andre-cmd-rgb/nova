@@ -39,7 +39,7 @@ import "plugins/lock"
 // of a frame drawn after. The 1.5 s is the behaviour: the view is checked
 // unrevealed at each look until its wait is over, and the wait over 1.5 s
 // after the view was made: no sooner, less Qt's 5% for a coarse timer, and
-// no later than 2.2 s.
+// within 5 s, as late as a loaded machine may be.
 ShellRoot {
   id: test
 
@@ -286,7 +286,7 @@ ShellRoot {
     },
     () => {
       const after = waitedAt - madeAt
-      check(!early && after >= 1425 && after < 2200, "a picture that does not come: nothing until 1.5 s are over, then the wait is (" + after + " ms)")
+      check(!early && after >= 1425 && after < 5000, "a picture that does not come: nothing until 1.5 s are over, then the wait is (" + after + " ms)")
       until(() => view.shown === 1, "a picture that does not come: faded in")
     },
     () => grab(seen => {

@@ -20,7 +20,9 @@ import "plugins/panels/network"
 // prompt hands them on a turn later), or the rows as they are to be, and a
 // frame drawn after, which lays them out. The failure's two seconds are the
 // behaviour: the rows are made anew 1.2 s into them, and the passphrase is
-// checked asked again 2 s after the failure, not 2 s after that.
+// checked asked again 2 s after the failure, not 2 s after the rows: less
+// than 1.9 s after them, which a timer started again then could not be (a
+// coarse timer ends 5% early at most), however loaded the machine.
 ShellRoot {
   id: test
 
@@ -176,8 +178,12 @@ ShellRoot {
   Timer {
     id: midway
     interval: 1200
-    onTriggered: test.rescan(far)
+    onTriggered: {
+      test.rescannedAt = Date.now()
+      test.rescan(far)
+    }
   }
+  property double rescannedAt: 0
 
   // When the failure showed, and when it went.
   property double failedAt: 0
@@ -360,10 +366,12 @@ ShellRoot {
     same(panel.failure && panel.failure.why, "Wrong password", "a wrong passphrase: said")
     midway.restart()
     when(() => askedAt > 0 && !midway.running, () => {
-      // Qt's coarse timers may fire 5% early; one started again 1.2 s in
-      // would end at 3.2 s.
-      const after = askedAt - failedAt
-      check(after >= 1900 && after < 2900, "the passphrase asked again two seconds after, the rows made anew meanwhile (" + after + " ms)")
+      // Qt's coarse timers may fire 5% early, and late by as much as the
+      // machine is loaded: two seconds after the failure, and less than two
+      // seconds after the rows, which a timer started again then could not.
+      const after = askedAt - failedAt, sinceRows = askedAt - rescannedAt
+      check(after >= 1900 && after < 5000 && sinceRows < 1900,
+        "the passphrase asked again two seconds after, the rows made anew meanwhile (" + after + " ms, " + sinceRows + " ms after the rows)")
       shows(() => keys(secret()), () => {
         panel.close()
         scrolledAway()
