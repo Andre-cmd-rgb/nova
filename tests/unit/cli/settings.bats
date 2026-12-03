@@ -53,7 +53,7 @@ state() { nova-settings state | jq -c "$1"; }
   [ "$(jq -c .screenTime <<<"$output")" = false ]
   [ "$(jq -c .lock <<<"$output")" = '{"seconds":300,"screensaver":180,"fingerprint":false}' ]
   [ "$(jq -c '[.apps.browsers, .apps.editors, .apps.terminals]' <<<"$output")" = '[[],[],[]]' ]
-  [ "$(jq -r .bar.transparent <<<"$output")" = false ]
+  [ "$(jq -r .bar.transparent <<<"$output")" = true ]
   [ "$(jq -c '.bar.shown | index("nova.power") != null' <<<"$output")" = true ]
   [ "$(jq -c .updates <<<"$output")" = '{"candidates":false,"firmware":false}' ]
   [ "$(jq -c .displays <<<"$output")" = '{"displays":[],"pending":null}' ]
@@ -226,10 +226,10 @@ state() { nova-settings state | jq -c "$1"; }
 
 @test "state: the user's shell.json, and Nova's default when theirs is broken" {
   mkdir -p "$HOME/.config/nova"
-  echo '{"version":1,"idle":{"lock":600},"bar":{"transparent":true,"layout":{"left":[{"id":"nova.menu"}]}}}' >"$HOME/.config/nova/shell.json"
-  [ "$(state '[.lock.seconds, .bar.transparent, .bar.shown]')" = '[600,true,["nova.menu"]]' ]
+  echo '{"version":1,"idle":{"lock":600},"bar":{"transparent":false,"layout":{"left":[{"id":"nova.menu"}]}}}' >"$HOME/.config/nova/shell.json"
+  [ "$(state '[.lock.seconds, .bar.transparent, .bar.shown]')" = '[600,false,["nova.menu"]]' ]
   echo '{broken' >"$HOME/.config/nova/shell.json"
-  [ "$(state '[.lock.seconds, .bar.transparent]')" = '[300,false]' ]
+  [ "$(state '[.lock.seconds, .bar.transparent]')" = '[300,true]' ]
 }
 
 @test "state: the night light's schedule and warmth as shell.json has them, or nothing set" {
@@ -250,11 +250,11 @@ state() { nova-settings state | jq -c "$1"; }
 
 @test "state and idle: the settings the shell has, Nova's where the user's lack a version, Nova's bar where they lack one" {
   mkdir -p "$HOME/.config/nova"
-  echo '{"idle":{"lock":60},"bar":{"transparent":true}}' >"$HOME/.config/nova/shell.json"
-  [ "$(state '[.lock.seconds, .bar.transparent]')" = '[300,false]' ]
+  echo '{"idle":{"lock":60},"bar":{"transparent":false}}' >"$HOME/.config/nova/shell.json"
+  [ "$(state '[.lock.seconds, .bar.transparent]')" = '[300,true]' ]
   [ "$(nova-idle-lock)" = "5 min" ]
   echo '{"version":1,"idle":{"lock":600}}' >"$HOME/.config/nova/shell.json"
-  [ "$(state '[.lock.seconds, .bar.transparent, .bar.shown[0]]')" = '[600,false,"nova.menu"]' ]
+  [ "$(state '[.lock.seconds, .bar.transparent, .bar.shown[0]]')" = '[600,true,"nova.menu"]' ]
 }
 
 @test "state: the bar widgets that may be switched off, from their manifests; the rest are always on" {
@@ -405,7 +405,7 @@ state() { nova-settings state | jq -c "$1"; }
   echo "ThinkPad P1 Gen 4i" >"$NOVA_DMI_PATH/product_version"
   echo LENOVO >"$NOVA_DMI_PATH/sys_vendor"
   [ "$(state .about.model)" = '"ThinkPad P1 Gen 4i"' ]
-  [ "$(state .bar.transparent)" = false ]
+  [ "$(state .bar.transparent)" = true ]
 }
 
 @test "state: the radios, once each, switched off or not" {

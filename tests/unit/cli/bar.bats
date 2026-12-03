@@ -36,23 +36,23 @@ settings() { jq -cS "$1" "$HOME/.config/nova/shell.json"; }
   grep -qx -- '-q shell reloadConfig' "$CALLS"
 }
 
-@test "see-through: off by default, toggled, set, and the result said" {
-  [ "$(nova-bar transparent)" = off ]
-  [ "$(nova-bar transparent toggle)" = 'The bar is see-through.' ]
+@test "see-through: on by default, toggled, set, and the result said" {
   [ "$(nova-bar transparent)" = on ]
-  [ "$(nova-bar transparent false)" = 'The bar is solid.' ]
+  [ "$(nova-bar transparent toggle)" = 'The bar is solid.' ]
   [ "$(nova-bar transparent)" = off ]
+  [ "$(nova-bar transparent true)" = 'The bar is see-through.' ]
+  [ "$(nova-bar transparent)" = on ]
   run nova-bar transparent maybe
   [ "$status" -eq 1 ]
 }
 
 @test "the menu reads what the shell draws from, though the user's settings are not usable" {
-  for broken in '[]' 'not json' '{"bar":{"transparent":true}}' '{"version":1,"bar":7}'; do
+  for broken in '[]' 'not json' '{"bar":{"transparent":false}}' '{"version":1,"bar":7}'; do
     echo "$broken" >"$HOME/.config/nova/shell.json"
-    [ "$(nova-bar transparent)" = off ]
+    [ "$(nova-bar transparent)" = on ]
   done
-  echo '{"version":1,"bar":{"transparent":true}}' >"$HOME/.config/nova/shell.json"
-  [ "$(nova-bar transparent)" = on ]
+  echo '{"version":1,"bar":{"transparent":false}}' >"$HOME/.config/nova/shell.json"
+  [ "$(nova-bar transparent)" = off ]
 }
 
 @test "settings that cannot be read are never written over, and an empty file is" {
