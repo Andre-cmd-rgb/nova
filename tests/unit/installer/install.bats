@@ -262,7 +262,7 @@ END
   echo "ThinkPad P1 Gen 4i" >"$NOVA_DMI_PATH/product_version"
   run package_set linux-nova
   [ "$status" -eq 0 ]
-  for p in base nova linux-nova linux-lts intel-ucode intel-media-driver nvidia-open-nova nvidia-utils fprintd calf lsp-plugins-lv2; do
+  for p in base nova linux-nova linux-lts intel-ucode intel-media-driver nvidia-open-nova nvidia-utils fprintd; do
     grep -qx "$p" <<<"$output"
   done
   [ -z "$(sort <<<"$output" | uniq -d)" ]
@@ -303,7 +303,7 @@ END
 @test "every_package: what any computer could need, once each" {
   run every_package
   [ "$status" -eq 0 ]
-  for name in nova base linux-nova linux linux-lts intel-ucode amd-ucode vulkan-intel vulkan-radeon nvidia-open-nova nvidia-open nvidia-open-lts nvidia-utils nvidia-prime libva-nvidia-driver lsp-plugins-lv2; do
+  for name in nova base linux-nova linux linux-lts intel-ucode amd-ucode vulkan-intel vulkan-radeon nvidia-open-nova nvidia-open nvidia-open-lts nvidia-utils nvidia-prime libva-nvidia-driver fprintd; do
     grep -qx "$name" <<<"$output"
   done
   [ "$(sort <<<"$output" | uniq -d)" = "" ]

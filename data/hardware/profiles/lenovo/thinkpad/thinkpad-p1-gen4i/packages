@@ -6,6 +6,3 @@
 # The fingerprint reader: the installer adds fprintd when the live system's
 # finds a reader, and this one is known to be one it drives.
 fprintd
-# The speaker tuning's LV2 plugins: Calf's bass enhancer, LSP's limiter.
-calf
-lsp-plugins-lv2

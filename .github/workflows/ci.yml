@@ -58,10 +58,12 @@ jobs:
           # opens in (tests/unit/session/mime.bats); gtk3 brings it too.
           # zram-generator: the size it makes Nova's zram for each memory size
           # (tests/unit/session/zram.bats).
+          # pipewire-audio: every speaker tuning's graph, loaded and played
+          # through in a PipeWire of the test's own (tests/unit/cli/audio-tuning-graph.bats).
           printf '\n[multilib]\nInclude = /etc/pacman.d/mirrorlist\n' >>/etc/pacman.conf
           pacman -Syu --noconfirm --needed git sudo shellcheck actionlint bats parallel jq lua rust qt6-declarative \
             quickshell ttf-jetbrains-mono-nerd noto-fonts sway grim mesa gnome-keyring glib2 libsecret socat libpulse tzdata dbus gtk3 cmark-gfm \
-            archlinux-appstream-data flatpak librsvg xorg-xcursorgen hyprcursor xdg-utils libvips rsync shared-mime-info zram-generator
+            archlinux-appstream-data flatpak librsvg xorg-xcursorgen hyprcursor xdg-utils libvips rsync shared-mime-info zram-generator pipewire-audio
           useradd -m builder
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

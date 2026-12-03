@@ -18,8 +18,8 @@ setup() {
   printf '#!/bin/sh\necho "systemctl $*" >>"%s/calls"\n' "$SCRATCH" >"$SCRATCH/bin/systemctl"
   chmod +x "$SCRATCH/bin"/*
   export PATH="$SCRATCH/bin:$REPO_ROOT/src/cli/bin:$PATH"
-  # The P1's plugins, as their bundles declare them: Calf in full, LSP through
-  # a prefix.
+  # LV2 plugins, as their bundles declare them: Calf in full, LSP through a
+  # prefix.
   export LV2_PATH="$SCRATCH/lv2"
   mkdir -p "$LV2_PATH/calf.lv2" "$LV2_PATH/lsp-plugins.lv2"
   echo '<http://calf.sourceforge.net/plugins/BassEnhancer> a lv2:Plugin ; rdfs:seeAlso <BassEnhancer.ttl> .' \
@@ -60,7 +60,16 @@ tuning="$REPO_ROOT/src/cli/bin/nova-audio-tuning"
 }
 
 @test "on: a plugin the graph needs is missing, so nothing is installed" {
-  echo "ThinkPad P1 Gen 4i" >"$NOVA_DMI_PATH/product_family"
+  # The P1's tuning needs none since it is all builtin nodes: a tuning of the
+  # test's own names Calf's and LSP's.
+  rm "$NOVA_PATH/default/audio/tunings"
+  mkdir -p "$NOVA_PATH/default/audio/tunings/plugged"
+  printf '%s\n' 'description="A laptop with plugins"' 'match_dmi=("Plugged Laptop")' "sink_pattern='^speakers\$'" \
+    >"$NOVA_PATH/default/audio/tunings/plugged/tuning.conf"
+  printf '%s\n' '{ type = lv2' 'name = bass' 'plugin = "http://calf.sourceforge.net/plugins/BassEnhancer" }' \
+    '{ type = lv2' 'name = limiter' 'plugin = "http://lsp-plug.in/plugins/lv2/limiter_stereo" }' |
+    sed 's/^/          /' >"$NOVA_PATH/default/audio/tunings/plugged/filter-chain.conf"
+  echo "Plugged Laptop" >"$NOVA_DMI_PATH/product_family"
   rm -r "$LV2_PATH/calf.lv2"
   run "$tuning" on
   [ "$status" -eq 1 ]
@@ -91,7 +100,7 @@ tuning="$REPO_ROOT/src/cli/bin/nova-audio-tuning"
     while IFS= read -r end; do
       grep -qx -- "${end%%:*}" <<<"$names" || { echo "$conf: ${end%%:*} is no node of the graph"; return 1; }
     done < <(sed -n '/^ *links = \[/,/^ *outputs /p' "$conf" | grep -oE '"[a-z0-9_]+:[A-Za-z0-9_]+"' | tr -d '"')
-    # A chain of ten a side, the bass before it and the limiter after: 22 links.
+    # Nodes joined up, not one alone: the P1's has some 150 links.
     [ "$(grep -c '{ output = ' "$conf")" -ge 2 ]
   done
 }

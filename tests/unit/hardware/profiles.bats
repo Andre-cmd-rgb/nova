@@ -320,9 +320,10 @@ KINDS=" match packages etc hyprland.lua uwsm-env "
 }
 
 # The P1's pieces moved into the tree as they were: the files it gets, from
-# the tree as `make install` lays it out, are the ones it had before, and the
-# card's sleep its profile asks for since (fact 61).
-@test "the ThinkPad P1 Gen 4i gets exactly its files: those it had before the profiles tree, and its card's sleep" {
+# the tree as `make install` lays it out, are the ones it had before, with the
+# card's sleep its profile asks for since (fact 61), and no plugins for its
+# speaker tuning, which is all PipeWire's own nodes since.
+@test "the ThinkPad P1 Gen 4i gets exactly its files: those it had before the profiles tree, its card's sleep, and no plugins" {
   local root=$SCRATCH/installed module
   make -s -C "$REPO_ROOT" DESTDIR="$root" install-hardware install-hypr >/dev/null
   export NOVA_HARDWARE=$root/usr/share/nova/hardware NOVA_HARDWARE_LOCAL=''
@@ -341,7 +342,7 @@ KINDS=" match packages etc hyprland.lua uwsm-env "
     nova/power.conf.d/50-nova-hw.conf)" ]
   [ "$(cd "$NOVA_ROOT/etc" && find . -type f | sort)" = "$(sed 's|^|./|' "$NOVA_ROOT/var/lib/nova/hardware-files" | sort)" ]
   run "$root/usr/lib/nova/bin/nova-hw-packages" --profile --kernel linux-nova
-  [ "$output" = "$(lines fprintd calf lsp-plugins-lv2)" ]
+  [ "$output" = fprintd ]
   [ "$(ls "$root/usr/share/uwsm/env.d")" = 20-nova-thinkpad-p1-gen4i ]
   [ ! -e "$root/usr/share/nova/default/hypr/hardware" ]
   module=$(NOVA_PATH=$root/usr/share/nova NOVA_BIN=$root/usr/lib/nova/bin HOME=$SCRATCH lua -e '

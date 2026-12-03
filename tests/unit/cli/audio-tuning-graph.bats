@@ -1,0 +1,219 @@
+#!/usr/bin/env bats
+
+# Every speaker tuning's graph, loaded by PipeWire as
+# nova-speaker-tuning.service loads it, in a PipeWire of the test's own: its
+# own runtime directory and HOME, no bus, no devices, a dummy driver, links
+# made by hand. A graph PipeWire cannot load has no sink, and a control it
+# cannot set is caught too. Tones played through the P1's come out at the
+# levels measured when it was built from PipeWire's own nodes
+# (data/audio/tunings/thinkpad-p1-gen4i/filter-chain.conf).
+
+load ../test_helper
+
+setup() {
+  setup_scratch
+  command -v pipewire pw-cat pw-cli pw-dump pw-link jq lua >/dev/null || { echo "needs pipewire, pipewire-audio, jq and lua" >&2; return 1; }
+  pids=()
+  run_env=(env -i HOME="$SCRATCH/home" XDG_RUNTIME_DIR="$XDG_RUNTIME_DIR" PIPEWIRE_RUNTIME_DIR="$XDG_RUNTIME_DIR"
+    XDG_CONFIG_HOME="$SCRATCH/home/.config" DBUS_SESSION_BUS_ADDRESS=unix:path=/nonexistent/nova-test-bus
+    PATH=/usr/bin LV2_PATH=/nonexistent LADSPA_PATH=/nonexistent)
+  mkdir -p "$SCRATCH/home" "$SCRATCH/daemon"
+  cat >"$SCRATCH/daemon/daemon.conf" <<'CONF'
+context.properties = {
+    default.clock.rate = 48000
+    default.clock.allowed-rates = [ 48000 ]
+    default.clock.quantum = 1024
+    default.clock.min-quantum = 1024
+    default.clock.max-quantum = 1024
+    core.daemon = true
+    core.name = pipewire-0
+    support.dbus = false
+    log.level = 1
+}
+context.spa-libs = {
+    audio.convert.* = audioconvert/libspa-audioconvert
+    support.*       = support/libspa-support
+}
+context.modules = [
+    { name = libpipewire-module-protocol-native }
+    { name = libpipewire-module-access }
+    { name = libpipewire-module-metadata }
+    { name = libpipewire-module-spa-node-factory }
+    { name = libpipewire-module-client-node }
+    { name = libpipewire-module-adapter }
+    { name = libpipewire-module-link-factory }
+]
+context.objects = [
+    { factory = spa-node-factory
+        args = { factory.name = support.node.driver node.name = Dummy-Driver node.group = pipewire.dummy priority.driver = 20000 } }
+]
+CONF
+}
+
+teardown() {
+  local pid
+  for pid in "${pids[@]}"; do kill "$pid" 2>/dev/null || true; done
+  for pid in "${pids[@]}"; do wait "$pid" 2>/dev/null || true; done
+  teardown_scratch
+}
+
+pw() { timeout 10 "${run_env[@]}" "$@"; }
+
+# Whether a node is there by name, its id printed.
+node_id() { # name
+  pw pw-cli ls Node | awk -v n="$1" '/^\tid /{ id = $2; sub(",", "", id) } $0 ~ "node.name = \"" n "\"" { print id; found = 1 } END { exit !found }'
+}
+
+# Waits for a node, then gives it stereo ports of 32-bit float, as
+# WirePlumber does for a filter and a stream.
+ports() { # name Input|Output
+  local id='' _
+  for _ in {1..100}; do id=$(node_id "$1") && break; loaded || return; sleep 0.1; done
+  [ -n "$id" ] || { echo "no node $1" >&2; return 1; }
+  pw pw-cli set-param "$id" PortConfig "{ direction: $2, mode: dsp, monitor: false, format: { mediaType: audio, mediaSubtype: raw, format: F32P, rate: 48000, channels: 2, position: [ FL FR ] } }" >/dev/null
+}
+
+# Whether the tuning's host still runs: it ends at once on a graph it cannot
+# load.
+loaded() { running "$host" || { echo "PipeWire could not load the graph" >&2; return 1; }; }
+
+# The daemon, and the tuning's graph in a host of its own as the service runs
+# it: the host config Nova ships, the graph with its speakers named.
+start_tuning() { # tuning-dir
+  local cfg=$SCRATCH/host _
+  rm -rf "$cfg" "$XDG_RUNTIME_DIR"/pipewire-0*
+  mkdir -p "$cfg/host.conf.d"
+  cp "$REPO_ROOT/data/audio/filter-chain-host.conf" "$cfg/host.conf"
+  sed 's|@SPEAKER_SINK@|test_speakers|g' "$1/filter-chain.conf" >"$cfg/host.conf.d/graph.conf"
+  "${run_env[@]}" PIPEWIRE_CONFIG_DIR="$SCRATCH/daemon" pipewire -c daemon.conf >"$SCRATCH/daemon.log" 2>&1 3>&- &
+  pids+=("$!")
+  for _ in {1..50}; do [[ -S $XDG_RUNTIME_DIR/pipewire-0 ]] && break; sleep 0.1; done
+  "${run_env[@]}" PIPEWIRE_CONFIG_DIR="$cfg" pipewire -c host.conf >"$SCRATCH/host.log" 2>&1 3>&- &
+  host=$!
+  pids+=("$host")
+  ports nova_speaker_tuning Input
+  ports nova_speaker_tuning_output Output
+  port_up in nova_speaker_tuning:playback_FR
+  port_up out nova_speaker_tuning_output:output_FR
+}
+
+# Whether a port is there.
+port_up() { # in|out node:port
+  local _
+  for _ in {1..100}; do pw pw-link "-${1:0:1}" | grep -qx -- "$2" && return; loaded || return; sleep 0.1; done
+  echo "no port $2" >&2
+  return 1
+}
+
+# Plays $SCRATCH/in.wav through the tuning into $SCRATCH/out.wav.
+play_through() {
+  local rec play _
+  "${run_env[@]}" pw-record --target 0 -P '{ node.name = test_rec }' --rate 48000 --channels 2 --format f32 \
+    "$SCRATCH/out.wav" >"$SCRATCH/rec.log" 2>&1 3>&- &
+  rec=$!
+  pids+=("$rec")
+  ports test_rec Input
+  port_up in test_rec:input_FR
+  pw pw-link nova_speaker_tuning_output:output_FL test_rec:input_FL
+  pw pw-link nova_speaker_tuning_output:output_FR test_rec:input_FR
+  "${run_env[@]}" pw-cat --playback --target 0 -P '{ node.name = test_play }' "$SCRATCH/in.wav" >"$SCRATCH/play.log" 2>&1 3>&- &
+  play=$!
+  pids+=("$play")
+  ports test_play Output
+  port_up out test_play:output_FR
+  pw pw-link test_play:output_FL nova_speaker_tuning:playback_FL
+  pw pw-link test_play:output_FR nova_speaker_tuning:playback_FR
+  for _ in {1..150}; do running "$play" || break; sleep 0.1; done
+  fails running "$play"
+  sleep 0.5
+  kill -INT "$rec"
+  for _ in {1..50}; do running "$rec" || break; sleep 0.1; done
+  fails running "$rec"
+}
+
+# Every control the graph sets, node:control and its value, a line each.
+controls_written() { # filter-chain.conf
+  grep -oE 'name += +[a-z0-9_]+ .*control = \{[^}]*\}' "$1" |
+    awk '{ name = $3; s = $0; sub(/.*control = \{/, "", s)
+      while (match(s, /"[^"]+" = [-0-9.e]+/)) {
+        p = substr(s, RSTART, RLENGTH); s = substr(s, RSTART + RLENGTH)
+        k = p; sub(/^"/, "", k); sub(/" = .*/, "", k); v = p; sub(/.*" = /, "", v)
+        printf "%s:%s\t%s\n", name, k, v } }'
+}
+
+# Every control of the graph PipeWire loaded, and its value, a line each.
+controls_set() {
+  pw pw-dump | jq -r '.[] | select(.info.props["node.name"] == "nova_speaker_tuning") | .info.params.Props[] |
+    .params // [] | [range(0; length; 2) as $i | "\(.[$i])\t\(.[$i + 1])"] | .[]'
+}
+
+# A control PipeWire does not know, or a value outside its range, does not
+# stop the graph loading: PipeWire leaves the one out and clamps the other.
+@test "every tuning: PipeWire loads its graph, sets every control as written, and its sink and output come up" {
+  local dir pid
+  for dir in "$REPO_ROOT"/data/audio/tunings/*/; do
+    start_tuning "$dir" || { echo "$dir: no sink or no output"; cat "$SCRATCH/host.log"; return 1; }
+    [ "$(controls_written "$dir/filter-chain.conf" | wc -l)" -gt 0 ]
+    awk -F'\t' -v conf="$dir" 'NR == FNR { set[$1] = $2; next }
+      !($1 in set) { print conf ": " $1 " is no control of its node"; bad = 1; next }
+      { d = set[$1] - $2; m = $2 < 0 ? -$2 : $2
+        if (d > 1e-6 + 1e-5 * m || -d > 1e-6 + 1e-5 * m) { print conf ": " $1 " is " set[$1] ", not " $2; bad = 1 } }
+      END { exit bad }' <(controls_set) <(controls_written "$dir/filter-chain.conf")
+    for pid in "${pids[@]}"; do kill "$pid"; wait "$pid" 2>/dev/null || true; done
+    pids=()
+  done
+}
+
+# Three tones of 0.6 s, 0.2 s apart: 1 kHz at -12 dBFS (the equaliser alone),
+# 80 Hz at -30 dBFS (the bass enhancer) and 100 Hz at 0 dBFS (limited). Each
+# one's level, in dBFS RMS over its middle, and the loudest sample of all.
+@test "the P1's tuning: its levels as measured, and no sample above -1 dBFS" {
+  lua - "$SCRATCH/in.wav" <<'LUA'
+    local R, out = 48000, {}
+    local function tone(f, db)
+      local a, n, fade = 10 ^ (db / 20), math.floor(0.6 * R), math.floor(0.01 * R)
+      for i = 0, n - 1 do
+        local g = math.min(1, i / fade, (n - 1 - i) / fade)
+        local v = a * g * math.sin(2 * math.pi * f * i / R)
+        out[#out + 1] = string.pack("<ff", v, v)
+      end
+      for i = 1, math.floor(0.2 * R) do out[#out + 1] = string.pack("<ff", 0, 0) end
+    end
+    tone(1000, -12); tone(80, -30); tone(100, 0)
+    local data = table.concat(out)
+    local f = io.open(arg[1], "wb")
+    f:write("RIFF", string.pack("<I4", 36 + #data), "WAVE", "fmt ",
+      string.pack("<I4I2I2I4I4I2I2", 16, 3, 2, R, R * 8, 8, 32), "data", string.pack("<I4", #data), data)
+    f:close()
+LUA
+  start_tuning "$REPO_ROOT/data/audio/tunings/thinkpad-p1-gen4i"
+  play_through
+  run lua - "$SCRATCH/out.wav" <<'LUA'
+    local f = io.open(arg[1], "rb"); local data = f:read("a"); f:close()
+    local R, left, peak = 48000, {}, 0
+    -- the data chunk, after the header pw-record wrote
+    local pos = 13
+    while data:sub(pos, pos + 3) ~= "data" do pos = pos + 8 + string.unpack("<I4", data, pos + 4) end
+    for i = pos + 8, #data - 7, 8 do
+      local l, r = string.unpack("<ff", data, i)
+      left[#left + 1] = l
+      peak = math.max(peak, math.abs(l), math.abs(r))
+    end
+    local start
+    for i, v in ipairs(left) do if math.abs(v) > 0.003 then start = i; break end end
+    for k = 0, 2 do
+      local a, b, s = start + math.floor((k * 0.8 + 0.2) * R), start + math.floor((k * 0.8 + 0.5) * R), 0
+      for i = a, b - 1 do s = s + left[i] ^ 2 end
+      print(string.format("%.2f", 10 * math.log(s / (b - a), 10)))
+    end
+    print(string.format("%.6f", peak))
+LUA
+  [ "$status" -eq 0 ]
+  echo "$output"
+  # As measured, to 0.15 dB: -22.46, -20.51 and -3.88 (Calf's and LSP's
+  # plugins gave -22.46, -20.52 and -3.79).
+  awk 'NR == 1 { exit !($1 > -22.61 && $1 < -22.31) }' <<<"$output"
+  awk 'NR == 2 { exit !($1 > -20.66 && $1 < -20.36) }' <<<"$output"
+  awk 'NR == 3 { exit !($1 > -4.03 && $1 < -3.73) }' <<<"$output"
+  awk 'NR == 4 { exit !($1 <= 0.891001) }' <<<"$output"
+}
