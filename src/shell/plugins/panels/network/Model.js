@@ -129,18 +129,23 @@ var DOMAIN_WRONG = "Not a domain name: type one such as uni.it."
 var DOMAIN_SHARED = "Too broad: many organizations share it. Type your school's or office's own."
 var DOMAIN_OTHER = "The server may use another domain. Your school or office gives it."
 
-// The script's arguments: a join, of the network, as the identity (spaces
-// at either end are no part of one), on the Wi-Fi card, and how: "check",
-// the server checked against its domain (serverDomain,
-// domain-suffix-match); "unchecked", not checked, as the user chose;
-// "saved", checked as a profile of anything else's for the network and
-// the identity's realm checks it, which the script takes into Nova's own:
-// a check with no domain, which the script takes no join of without such
-// a profile (NEEDS_DOMAIN).
+// The script's arguments: a join, of the network, on the Wi-Fi card, and
+// how: "check", the server checked against its domain (serverDomain of the
+// identity, domain-suffix-match); "unchecked", not checked, as the user
+// chose; "saved", checked as a profile of anything else's for the network
+// and the identity's realm checks it, which the script takes into Nova's
+// own: a check with no domain, which the script takes no join of without
+// such a profile (NEEDS_DOMAIN). The identity is none of them (joinInput).
 function joinArgs(ssid, identity, device, how, domain) {
-  const who = String(identity || "").trim()
-  if (how === "unchecked") return ["join", ssid, who, device, "unchecked"]
-  return ["join", ssid, who, device, "check", how === "saved" ? "" : serverDomain(who, domain)]
+  if (how === "unchecked") return ["join", ssid, device, "unchecked"]
+  return ["join", ssid, device, "check", how === "saved" ? "" : serverDomain(identity, domain)]
+}
+
+// What the script reads on stdin: the identity (spaces at either end are no
+// part of one) and the password, a line each, as passwordHex writes them.
+// Neither goes on a command line, which every user can read in /proc.
+function joinInput(identity, password) {
+  return passwordHex(String(identity || "").trim()) + "\n" + passwordHex(password) + "\n"
 }
 
 // What the script's look found (bin/join-enterprise look), a word a line:

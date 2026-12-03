@@ -410,10 +410,11 @@ ShellRoot {
 
   // The call that makes the join's profile, named as still joining, with
   // autoconnect off, and an outer identity, anonymous@ the realm, where the
-  // identity has one.
+  // identity has one, else a stand-in identity: the real one is set at
+  // nmcli's prompt.
   function made(ssid, identity, checks) {
     const realm = Model.realm(identity)
-    return "nmcli connection add type wifi con-name " + ssid + " (joining) ssid " + ssid + " connection.uuid U connection.autoconnect no wifi-sec.key-mgmt wpa-eap 802-1x.eap peap 802-1x.phase2-auth mschapv2 802-1x.identity " + identity + (realm ? " 802-1x.anonymous-identity anonymous@" + realm : "") + " 802-1x.auth-timeout 8" + (checks ? " " + checks : "")
+    return "nmcli connection add type wifi con-name " + ssid + " (joining) ssid " + ssid + " connection.uuid U connection.autoconnect no wifi-sec.key-mgmt wpa-eap 802-1x.eap peap 802-1x.phase2-auth mschapv2" + (realm ? " 802-1x.anonymous-identity anonymous@" + realm : " 802-1x.identity anonymous") + " 802-1x.auth-timeout 8" + (checks ? " " + checks : "")
   }
 
   // The script's calls for a join that fails, with no other profile: the
@@ -565,9 +566,10 @@ ShellRoot {
     upSleep.setText("0\n")
     same(noted(), failedJoin("eduroam", "ana@Uni.it", "802-1x.system-ca-certs yes 802-1x.domain-suffix-match uni.it"), "the profile, named as still joining and with autoconnect off, checks the server against the realm's domain; the identity goes without the spaces at its ends; this attempt's lines, of wpa_supplicant's own unit as root, are read")
     const given = setsNoted()
-    same(given, ["802-1x.password-raw=" + Model.passwordHex(test.secret), "save"], "the password goes to nmcli's prompt as its bytes")
-    check(given.length > 0 && fromHex(given[0].split("=")[1]) === test.secret, "and nmcli takes it exactly, the spaces at its ends and all")
-    check(calls.text().indexOf("pass word") < 0 && calls.text().indexOf(Model.passwordHex(test.secret)) < 0, "and from no command line")
+    same(given, ["802-1x.identity=ana@Uni.it", "802-1x.password-raw=" + Model.passwordHex(test.secret), "save"], "the identity, then the password as its bytes, go to nmcli's prompt")
+    check(given.length > 1 && fromHex(given[1].split("=")[1]) === test.secret, "and nmcli takes the password exactly, the spaces at its ends and all")
+    check(calls.text().indexOf("pass word") < 0 && calls.text().indexOf(Model.passwordHex(test.secret)) < 0 && calls.text().indexOf("ana@Uni.it") < 0, "and neither from a command line")
+    check(panel.enterprise.command.join(" ").indexOf("ana@Uni.it") < 0, "nor is the identity among the script's own arguments")
     same(panel.failure, { ssid: "eduroam", why: Model.UNCONFIRMED_TEXT, unconfirmed: true, verb: "connect" }, "a certificate wpa_supplicant refused on this card, for this network: the server could not be confirmed")
     check(said(Model.UNCONFIRMED_TEXT), "the prompt says so")
     check(said(Model.UNCHECKED_NOTE), "and says that joining without the check saves it unchecked")
@@ -1160,11 +1162,11 @@ ShellRoot {
 
   function installedUnconfirmed() {
     const wifi = [test.installer, test.other]
-    const taken = "nmcli connection add type wifi con-name eduroam (joining) ssid eduroam connection.uuid U connection.autoconnect no wifi-sec.key-mgmt wpa-eap 802-1x.eap ttls 802-1x.phase2-auth pap 802-1x.identity ana@uni.it 802-1x.anonymous-identity anon@uni.it 802-1x.auth-timeout 8 802-1x.ca-cert " + test.home + "/.local/share/nova/wifi-certificates/U.crt 802-1x.altsubject-matches DNS:radius.uni.it"
+    const taken = "nmcli connection add type wifi con-name eduroam (joining) ssid eduroam connection.uuid U connection.autoconnect no wifi-sec.key-mgmt wpa-eap 802-1x.eap ttls 802-1x.phase2-auth pap 802-1x.anonymous-identity anon@uni.it 802-1x.auth-timeout 8 802-1x.ca-cert " + test.home + "/.local/share/nova/wifi-certificates/U.crt 802-1x.altsubject-matches DNS:radius.uni.it"
     same(noted(), [test.listed, sieve(wifi), ...reads(test.installer), ...reads(test.other), taken, "nmcli connection edit uuid U",
       test.cursorRead, test.up, test.linesRead, "nmcli connection delete uuid U", test.listed, sieve(wifi), ...reads(test.installer), ...reads(test.other)],
       "a profile of Nova's own made with the installer's checks, methods and outer identity, joined, and taken away; the installer's read alone")
-    same(setsNoted(), ["802-1x.password-raw=" + Model.passwordHex(test.secret), "save"], "the password typed set in Nova's own")
+    same(setsNoted(), ["802-1x.identity=ana@uni.it", "802-1x.password-raw=" + Model.passwordHex(test.secret), "save"], "the identity and password typed set in Nova's own")
     same(profilesNow(), test.installedRows, "both profiles as they were")
     same(panel.failure, { ssid: "eduroam", why: Model.UNCONFIRMED_TEXT, unconfirmed: false, verb: "connect" }, "not confirmed by the checks taken: said")
     check(offer() === null && button("Edit") === null, "with no offer to join without them")

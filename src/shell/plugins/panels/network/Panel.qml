@@ -247,9 +247,9 @@ Ui.Panel {
     var how = ask.saved ? "saved" : ask.unchecked ? "unchecked" : "check"
     var args = Model.joinArgs(ssid, ask.identity, wireless.name, how, ask.shownDomain)
     act("connect", ssid, function() {
-      network.doing.domain = how === "check" ? args[5] : ""
+      network.doing.domain = how === "check" ? args[4] : ""
       network.enterprise.run = network.doing.run
-      network.enterprise.secret = Model.passwordHex(secret)
+      network.enterprise.secret = Model.joinInput(ask.identity, secret)
       network.enterprise.command = [network.joiner].concat(args)
       network.enterprise.running = true
     }, true)
@@ -680,14 +680,15 @@ Ui.Panel {
 
   // ---- what runs -----------------------------------------------------------
 
-  // The WPA Enterprise join (bin/join-enterprise), the password on stdin
-  // (Model.passwordHex); its code says how it went, to the action <run>.
+  // The WPA Enterprise join (bin/join-enterprise), the identity and the
+  // password on stdin (Model.joinInput); its code says how it went, to the
+  // action <run>.
   property Process enterprise: Process {
     property int run: 0
     property string secret: ""
     stdinEnabled: true
     onStarted: {
-      write(secret + "\n")
+      write(secret)
       secret = ""
     }
     onExited: function(exitCode) { network.enterpriseEnded(run, exitCode) }

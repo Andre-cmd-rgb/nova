@@ -3,8 +3,8 @@
 # anything else's for it signs in, below) for the bar's network panel
 # (Panel.qml), and says in its exit code how it went:
 #
-#   join-enterprise join <ssid> <identity> <interface> check <domain>
-#   join-enterprise join <ssid> <identity> <interface> unchecked
+#   join-enterprise join <ssid> <interface> check <domain>
+#   join-enterprise join <ssid> <interface> unchecked
 #   join-enterprise look <ssid>
 #
 # What to do comes first, so that a network may have any name, "look" or
@@ -86,12 +86,17 @@
 # were taken from another's has that one's outer identity, as its school
 # gave it, and is tried once.
 #
-# The password comes on stdin, one line: its UTF-8 bytes in hex, "0x..."
-# (Model.passwordHex). It goes to 802-1x.password-raw through the prompt of
-# `nmcli connection edit`, never on a command line, which every user can
-# read in /proc, and exactly: that prompt strips the spaces at either end of
-# a line, and takes a value of spaces alone for none, but hex has neither.
-# The prompt reads it from a pipe, and it reaches no file but
+# The identity and the password come on stdin, a line each: their UTF-8
+# bytes in hex, "0x..." (Model.joinInput), so that neither is ever on a
+# command line, which every user can read in /proc, this script's own
+# included. Both go through the prompt of `nmcli connection edit`: the
+# identity as it is (802-1x.identity; that prompt strips the spaces at
+# either end of a line, which an identity has none of), the password
+# exactly, to 802-1x.password-raw (it takes a value of spaces alone for
+# none, but hex has neither). The profile is made before with a stand-in
+# identity where it has no outer one, NetworkManager taking no PEAP or TTLS
+# profile with neither, and with autoconnect off, so that nothing starts
+# it so. The prompt reads them from a pipe, and they reach no file but
 # NetworkManager's own: the prompt keeps every line it is given in
 # $XDG_CACHE_HOME/nmcli-history, readable by all, and never takes it away,
 # so its cache is /dev/null, where no file can be (nmcli warns that it
@@ -164,7 +169,8 @@
 #   15  no domain to check the server against, and no profile of anything
 #       else's whose checks could stand in for one; nothing done
 #   2   asked wrongly (`check` with what is no domain name, an identity
-#       with a control character, too); 1 anything else, which
+#       with a control character, a NUL or a space at either end, too); 1
+#       anything else, which
 #       NetworkManager's reason tells (no runtime dir of the user's, no
 #       psl, no folder of the user's own for a certificate taken, too)
 #
@@ -195,8 +201,9 @@ set -uo pipefail
 ulimit -c 0
 
 usage() {
-  echo "Usage: join-enterprise join <ssid> <identity> <interface> check <domain> | unchecked" >&2
+  echo "Usage: join-enterprise join <ssid> <interface> check <domain> | unchecked" >&2
   echo "       join-enterprise look <ssid>" >&2
+  echo "       (a join's identity and password on stdin, a line each, in hex: 0x...)" >&2
   exit 2
 }
 
@@ -236,14 +243,12 @@ case ${1:-} in
     ssid=$2 identity='' iface='' mode=look domain=''
     ;;
   join)
-    (($# >= 5)) || usage
-    ssid=$2 identity=$3 iface=$4 mode=$5 domain=${6:-}
-    [[ -n $ssid && -n $identity && -n $iface ]] || usage
-    # No identity has a control character in it.
-    [[ $(LC_ALL=C; printf '%s' "${identity//[[:cntrl:]]/}") == "$identity" ]] || usage
+    (($# >= 4)) || usage
+    ssid=$2 iface=$3 mode=$4 domain=${5:-}
+    [[ -n $ssid && -n $iface ]] || usage
     case $mode in
       check)
-        (($# == 6)) || usage
+        (($# == 5)) || usage
         if [[ -n $domain ]]; then
           domain=$(domain_name "$domain")
           [[ -n $domain ]] || usage
@@ -258,30 +263,41 @@ case ${1:-} in
           esac
         fi
         ;;
-      unchecked) (($# == 5)) || usage ;;
+      unchecked) (($# == 4)) || usage ;;
       *) usage ;;
     esac
     ;;
   *) usage ;;
 esac
 
+# The identity and the password, but for a look, which joins nothing. The
+# identity is text again: no NUL in it (a variable would end there), no
+# control character (a line break would be a command of its own at nmcli's
+# prompt), and no space at either end, which the prompt would strip.
+identity='' secret=''
+if [[ $mode != look ]]; then
+  IFS= read -r identity || true
+  IFS= read -r secret || true
+  # The digits listed, not a range: in some locales [0-9a-f] takes letters
+  # beyond ASCII too.
+  [[ $identity =~ ^0x([0123456789abcdef]{2})+$ && $secret =~ ^0x([0123456789abcdef]{2})+$ ]] || {
+    echo "join-enterprise: the identity and the password, as hex (0x...), a line each on stdin" >&2
+    exit 2
+  }
+  bytes=$(((${#identity} - 2) / 2)) escaped=''
+  for ((i = 2; i < ${#identity}; i += 2)); do escaped+="\\x${identity:i:2}"; done
+  printf -v identity '%b' "$escaped"
+  unset escaped
+  [[ $(LC_ALL=C; printf '%s' "${#identity}") == "$bytes" ]] || usage
+  [[ $(LC_ALL=C; printf '%s' "${identity//[[:cntrl:]]/}") == "$identity" && $identity != [[:space:]]* &&
+    $identity != *[[:space:]] ]] || usage
+fi
+
 # The outer identity of a profile of Nova's own checks: anonymous@ the
 # identity's realm.
 realm=$(realm_of "$identity")
 outer=()
 [[ -z $realm ]] || outer=(802-1x.anonymous-identity "anonymous@$realm")
-
-# The password, but for a look, which joins nothing.
-secret=''
-if [[ $mode != look ]]; then
-  IFS= read -r secret || true
-  # The digits listed, not a range: in some locales [0-9a-f] takes letters
-  # beyond ASCII too.
-  [[ $secret =~ ^0x([0123456789abcdef]{2})+$ ]] || {
-    echo "join-enterprise: the password, as hex (0x...), on stdin" >&2
-    exit 2
-  }
-fi
 
 # nmcli and journalctl hold neither the lock nor the watcher's pipe (below):
 # killed while one runs, this script is heard gone by its watcher at once.
@@ -761,11 +777,15 @@ if [[ -n $ca_from ]]; then
 fi
 
 # What nmcli's prompt is given (printf is bash's own: no process is started
-# with the password).
-told() { printf 'set 802-1x.password-raw %s\nsave\nquit\n' "$secret"; }
+# with the identity or the password).
+told() { printf 'set 802-1x.identity %s\nset 802-1x.password-raw %s\nsave\nquit\n' "$identity" "$secret"; }
 
+# The stand-in identity, where the profile has no outer one, until the
+# prompt sets the real one.
+stand_in=()
+((${#outer[@]})) || stand_in=(802-1x.identity anonymous)
 nmcli connection add type wifi con-name "$ssid$joining" ssid "$ssid" connection.uuid "$u" connection.autoconnect no \
-  wifi-sec.key-mgmt wpa-eap "${method[@]}" 802-1x.identity "$identity" "${outer[@]}" 802-1x.auth-timeout 8 \
+  wifi-sec.key-mgmt wpa-eap "${method[@]}" "${stand_in[@]}" "${outer[@]}" 802-1x.auth-timeout 8 \
   "${checks[@]}" >/dev/null || exit 1
 # In the C locale, nmcli's words are its own, untranslated; they stay in
 # memory, matched as one text (a loop over its lines would put them in a

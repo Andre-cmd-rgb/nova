@@ -5,7 +5,10 @@
 # noted in $HOME/stub-calls, a line a call, as `record` notes one; where
 # $HOME/nmcli-looks-apart is, those of a look (`join-enterprise look`,
 # which the panel runs as a prompt opens, beside its joins) are noted in
-# $HOME/stub-looks instead, so that a join's calls are told apart.
+# $HOME/stub-looks instead, so that a join's calls are told apart. Where
+# $HOME/nmcli-spy holds a text (an identity), each call looks through every
+# process's arguments for it, and notes each one that has it in
+# $HOME/nmcli-spied, as "<pid> <arguments>".
 #
 # NetworkManager's profiles are $HOME/nmcli-profiles, one a line, split by
 # tabs: uuid, type, name, SSID, key management, EAP method, inner method,
@@ -40,7 +43,9 @@
 # follows the spaces after the property, and a value left empty asked for
 # on the next line (which is then the value, stripped too). What each set
 # gave is added to $HOME/nmcli-set as <property>=<value>, `remove
-# <property>` and `save` as lines of their own: a password nmcli would change shows changed there. As
+# <property>` and `save` as lines of their own: a password nmcli would
+# change shows changed there. A save puts what was set in the profile, but
+# a password, which NetworkManager keeps among its secrets. As
 # nmcli does, it says what it did after an "nmcli> " prompt, goes on past a
 # set it refused ($HOME/nmcli-set-refused) with an Error: line, and ends in
 # 0 all the same; a save it refused ($HOME/nmcli-save-refused) ends in 1.
@@ -58,6 +63,13 @@ if [[ -e $HOME/nmcli-looks-apart ]]; then
   [[ ${parent[2]:-} != look ]] || noted=$HOME/stub-looks
 fi
 printf '%s\n' "$line" >>"$noted"
+if [[ -s $HOME/nmcli-spy ]]; then
+  # The text read from its file: on grep's own command line, it would find
+  # itself.
+  while IFS= read -r found; do
+    printf '%s %s\n' "$(cut -d/ -f3 <<<"$found")" "$(tr '\0' ' ' <"$found" 2>/dev/null)" >>"$HOME/nmcli-spied"
+  done < <(grep -alF -f "$HOME/nmcli-spy" /proc/[0-9]*/cmdline 2>/dev/null)
+fi
 profiles=$HOME/nmcli-profiles
 touch "$profiles"
 escape=yes fields='' values=0
@@ -148,7 +160,7 @@ has() {
 case "${1:-} ${2:-}" in
   "connection edit")
     uuid=${4:-}
-    history=()
+    history=() given=()
     asked='' saved=0
     printf 'XDG_CACHE_HOME=%s\nINPUTRC=%s\n' "${XDG_CACHE_HOME-unset}" "${INPUTRC-unset}" >"$HOME/nmcli-edit-env"
     cache=${XDG_CACHE_HOME:-$HOME/.cache}
@@ -159,6 +171,7 @@ case "${1:-} ${2:-}" in
       [[ -z $text ]] || history+=("$text")
       if [[ -n $asked ]]; then
         printf '%s=%s\n' "$asked" "$text" >>"$HOME/nmcli-set"
+        given+=("$asked=$text")
         asked=''
         continue
       fi
@@ -174,6 +187,7 @@ case "${1:-} ${2:-}" in
             asked=$property
           else
             printf '%s=%s\n' "$property" "$value" >>"$HOME/nmcli-set"
+            given+=("$property=$value")
           fi
           ;;
         remove) printf 'remove %s\n' "$rest" >>"$HOME/nmcli-set" ;;
@@ -184,6 +198,10 @@ case "${1:-} ${2:-}" in
             echo save >>"$HOME/nmcli-set"
             echo "nmcli> Connection 'stub' ($uuid) successfully updated."
             saved=1
+            if lookup "$uuid"; then
+              for pair in "${given[@]}"; do [[ $pair == *password* ]] || p[${pair%%=*}]=${pair#*=}; done
+              put
+            fi
           fi
           ;;
         quit)
