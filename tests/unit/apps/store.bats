@@ -366,14 +366,67 @@ status_of() { # id field
   grep -qx 'pacman -Sp --print-format %n -- vlc vlc-plugins-all' "$CALLS"
 }
 
-@test "store: the window on an app's page, an appstream:// link's, or a search" {
+@test "store: the window on an app's page, an appstream:// link's, a search, or its Updates" {
   stub nova-shell 'echo "nova-shell $*" >>"$CALLS"'
   nova-apps-store appstream://org.gimp.GIMP
   nova-apps-store --search image editor
   nova-apps-store
+  nova-apps-store --updates
   [ "$(sed -n 1p "$CALLS")" = 'nova-shell shell summon nova.store {"app":"org.gimp.GIMP"}' ]
   [ "$(sed -n 2p "$CALLS")" = 'nova-shell shell summon nova.store {"search":"image editor"}' ]
   [ "$(sed -n 3p "$CALLS")" = 'nova-shell shell summon nova.store {}' ]
+  [ "$(sed -n 4p "$CALLS")" = 'nova-shell shell summon nova.store {"page":"updates"}' ]
+  run nova-apps-store --updates now
+  [ "$status" -eq 2 ]
+}
+
+@test "behind: Chrome and VS Code against the AUR, Flathub's in each installation, both versions" {
+  stub nova-apps-install '[[ $1 == --behind ]] && echo "google-chrome 141.0-1 142.0-1"'
+  stub flatpak 'case "$1 $2" in
+    "list --user") printf "org.gimp.GIMP\t3.0.4\tGIMP\norg.kde.krita\t5.2\tKrita\norg.example.Bare\t\tBare\n" ;;
+    "list --system") printf "com.valvesoftware.Steam\t1.0\tSteam\n" ;;
+    "remote-ls --user") printf "org.gimp.GIMP\t3.0.6\ncom.valvesoftware.Steam\t1.1\norg.example.Bare\t\n" ;;
+    "remote-ls --system") printf "com.valvesoftware.Steam\t1.1\n" ;;
+  esac'
+  run nova-apps-behind
+  [ "$status" -eq 0 ]
+  [ "$(jq -c .unreachable <<<"$output")" = '[]' ]
+  [ "$(jq -c '.apps[0]' <<<"$output")" = '{"kind":"nova","package":"google-chrome","version":"141.0-1","newer":"142.0-1"}' ]
+  # Steam's update is the system's alone: listed under the user's, it is not
+  # theirs. An app with no version keeps its name.
+  [ "$(jq -c '[.apps[1:][] | [.app, .name, .installation, .version, .newer]]' <<<"$output")" = \
+    '[["org.gimp.GIMP","GIMP","user","3.0.4","3.0.6"],["org.example.Bare","Bare","user","",""],["com.valvesoftware.Steam","Steam","system","1.0","1.1"]]' ]
+}
+
+@test "behind: the AUR or Flathub out of reach is said, and the other still answers" {
+  stub nova-apps-install 'exit 1'
+  stub flatpak 'case "$1 $2" in
+    "list --user") printf "org.gimp.GIMP\t3.0.4\n" ;;
+    "list --system") ;;
+    remote-ls*) echo "error: Unable to load summary from remote flathub" >&2; exit 1 ;;
+  esac'
+  run nova-apps-behind
+  [ "$status" -eq 0 ]
+  [ "$output" = '{"apps":[],"unreachable":["aur","flathub"]}' ]
+  # No Flathub app installed: Flathub is not asked.
+  stub flatpak 'case $1 in list) ;; *) echo "flatpak $*" >>"$CALLS"; exit 1 ;; esac'
+  stub nova-apps-install '[[ $1 == --behind ]]'
+  run nova-apps-behind
+  [ "$output" = '{"apps":[],"unreachable":[]}' ]
+  fails grep -q remote-ls "$CALLS"
+}
+
+@test "installed: Chrome to come once online, or given up on, from the browser service's marks" {
+  export NOVA_BROWSER_PENDING=$SCRATCH/browser-pending NOVA_BROWSER_FAILED=$SCRATCH/browser-failed
+  stub pacman 'exit 0'
+  run "$BIN/nova-apps-installed"
+  [ "$(jq -r .browser <<<"$output")" = "" ]
+  touch "$NOVA_BROWSER_FAILED"
+  run "$BIN/nova-apps-installed"
+  [ "$(jq -r .browser <<<"$output")" = failed ]
+  touch "$NOVA_BROWSER_PENDING"
+  run "$BIN/nova-apps-installed"
+  [ "$(jq -r .browser <<<"$output")" = pending ]
 }
 
 # --- the front page's file -----------------------------------------------------------

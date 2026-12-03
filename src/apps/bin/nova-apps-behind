@@ -1,0 +1,62 @@
+#!/bin/bash
+
+# nova:summary=Print the installed apps that have an update, as JSON, for the App Center's Updates
+# nova:hidden=true
+
+# The apps outside Nova's release that are behind: Chrome and VS Code against
+# their AUR recipes (nova apps install --behind), and Flathub's, in the
+# user's installation and the system's (flatpak remote-ls --updates). One
+# object:
+#
+#   apps         [{kind: "nova", package, version, newer}, {kind: "flathub",
+#                app, name, installation, version, newer}]: the version
+#                installed, and the newer one
+#   unreachable  where no answer could be had: "aur", "flathub"
+#
+# Apps from Arch Linux are not here: they move with Nova's release, which
+# Settings → Software Update installs. Both answers come from the network; nothing is changed.
+
+set -euo pipefail
+
+# A line each, tab between: kind, package or app, installation, installed,
+# newer, name.
+rows=() unreachable=()
+
+if behind=$(nova-apps-install --behind 2>/dev/null); then
+  while read -r package version newer; do
+    [[ -n $package ]] || continue
+    rows+=("nova"$'\t'"$package"$'\t'"system"$'\t'"$version"$'\t'"$newer")
+  done <<<"$behind"
+else
+  unreachable+=(aur)
+fi
+
+if command -v flatpak >/dev/null; then
+  for scope in user system; do
+    have=$(flatpak list "--$scope" --app --columns=application,version,name 2>/dev/null) || continue
+    [[ -n $have ]] || continue
+    if ! newer=$(flatpak remote-ls "--$scope" --updates --app --columns=application,version 2>/dev/null); then
+      [[ " ${unreachable[*]} " == *" flathub "* ]] || unreachable+=(flathub)
+      continue
+    fi
+    # Read at a mark that is no blank: a tab is, and read takes two tabs
+    # for one, which an app with no version has.
+    declare -A installed=() names=()
+    while IFS=$'\x1f' read -r app version name; do
+      [[ -z $app ]] || installed[$app]=$version names[$app]=$name
+    done < <(tr '\t' '\037' <<<"$have")
+    while IFS=$'\x1f' read -r app version; do
+      # One that is not installed here is no update of this installation's.
+      [[ -n $app && -v installed[$app] ]] || continue
+      rows+=("flathub"$'\t'"$app"$'\t'"$scope"$'\t'"${installed[$app]}"$'\t'"$version"$'\t'"${names[$app]}")
+    done < <(tr '\t' '\037' <<<"$newer")
+    unset installed names
+  done
+fi
+
+printf '%s\n' "${rows[@]}" |
+  jq -Rsc --arg unreachable "${unreachable[*]}" '
+    [split("\n")[] | select(. != "") | split("\t")
+     | if .[0] == "nova" then {kind: "nova", package: .[1], version: .[3], newer: .[4]}
+       else {kind: "flathub", app: .[1], name: (.[5] // .[1]), installation: .[2], version: .[3], newer: .[4]} end]
+    | {apps: ., unreachable: ($unreachable | split(" ") | map(select(. != "")))}'

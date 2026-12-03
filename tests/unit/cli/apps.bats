@@ -89,9 +89,33 @@ installed() { grep '^sudo' "$CALLS" 2>/dev/null | paste -sd' '; }
   [ "$output" = current ]
 }
 
-@test "--check without the AUR says nothing and fails" {
+@test "--check and --behind with neither app installed do not ask the AUR" {
   : >"$AUR_JSON"
   run apps --check
+  [ "$status" -eq 0 ]
+  [ "$output" = current ]
+  run apps --behind
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+}
+
+@test "--check without the AUR says nothing and fails" {
+  echo "google-chrome 141.0-1" >>"$INSTALLED"
+  : >"$AUR_JSON"
+  run apps --check
+  [ "$status" -ne 0 ]
+  [ -z "$output" ]
+}
+
+@test "--behind lists each installed app behind, with both versions, for the App Center" {
+  echo "google-chrome 141.0-1" >>"$INSTALLED"
+  echo "visual-studio-code-bin 1.142.0-1" >>"$INSTALLED"
+  run apps --behind
+  [ "$status" -eq 0 ]
+  [ "$output" = "google-chrome 141.0-1 142.0-1" ]
+  [ -z "$(built)" ]
+  : >"$AUR_JSON"
+  run apps --behind
   [ "$status" -ne 0 ]
   [ -z "$output" ]
 }

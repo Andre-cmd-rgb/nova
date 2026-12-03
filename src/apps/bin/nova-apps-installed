@@ -6,11 +6,18 @@
 # One object: "flatpak", each Flathub app installed and in which
 # installation, the user's or the system's; "runtimes", the runtimes there;
 # "pacman", each package and its version; "explicit", the ones installed by
-# name; and "nova", the ones the nova package needs, which are part of Nova
-# and are not removed. The App Center matches its catalog against it; nothing
-# here reaches the network.
+# name; "nova", the ones the nova package needs, which are part of Nova and
+# are not removed; and "browser", how Chrome stands after an install that
+# could not build it: "pending" while the system's own service
+# (nova-browser-install) is to install it once online, "failed" once that
+# gave up, "" otherwise. The App Center matches its catalog against it;
+# nothing here reaches the network.
 
 set -euo pipefail
+
+# The browser service's two marks, which only it writes.
+BROWSER_PENDING=${NOVA_BROWSER_PENDING:-/var/lib/nova/browser-pending}
+BROWSER_FAILED=${NOVA_BROWSER_FAILED:-/var/lib/nova/browser-failed}
 
 flatpaks='[]' runtimes='[]'
 if command -v flatpak >/dev/null; then
@@ -28,6 +35,13 @@ nova=$(LC_ALL=C pacman -Qi nova 2>/dev/null |
   tr -s ' ' '\n' | sed -E 's/[<>=].*//' | grep -vx -e '' -e None |
   jq -Rc . | jq -sc .) || nova='[]'
 
+browser=''
+if [[ -e $BROWSER_PENDING ]]; then
+  browser=pending
+elif [[ -e $BROWSER_FAILED ]]; then
+  browser=failed
+fi
+
 jq -nc --argjson flatpak "$flatpaks" --argjson runtimes "$runtimes" --argjson pacman "$packages" \
-  --argjson explicit "$explicit" --argjson nova "$nova" \
-  '{flatpak: $flatpak, runtimes: $runtimes, pacman: $pacman, explicit: $explicit, nova: $nova}'
+  --argjson explicit "$explicit" --argjson nova "$nova" --arg browser "$browser" \
+  '{flatpak: $flatpak, runtimes: $runtimes, pacman: $pacman, explicit: $explicit, nova: $nova, browser: $browser}'

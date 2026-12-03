@@ -1,12 +1,13 @@
 #!/bin/bash
 
-# nova:summary=Open the App Center, on an app's page or a search
-# nova:args=[<app> | --search <words>...]
+# nova:summary=Open the App Center, on an app's page, a search or its Updates
+# nova:args=[<app> | --search <words>... | --updates]
 
 #   nova apps store                 its front page
 #   nova apps store org.gimp.GIMP   an app's page, by its ID (an appstream://
 #                                   link, as a web page offers one, too)
 #   nova apps store --search paint  what a search finds
+#   nova apps store --updates       the apps that have an update
 
 set -euo pipefail
 
@@ -17,9 +18,13 @@ case ${1:-} in
     shift
     payload=$(jq -nc --arg q "$*" '{search: $q}')
     ;;
-  -*) echo "Usage: nova apps store [<app> | --search <words>...]" >&2; exit 2 ;;
+  --updates)
+    (($# == 1)) || { echo "Usage: nova apps store [<app> | --search <words>... | --updates]" >&2; exit 2; }
+    payload='{"page":"updates"}'
+    ;;
+  -*) echo "Usage: nova apps store [<app> | --search <words>... | --updates]" >&2; exit 2 ;;
   *)
-    (($# == 1)) || { echo "Usage: nova apps store [<app> | --search <words>...]" >&2; exit 2; }
+    (($# == 1)) || { echo "Usage: nova apps store [<app> | --search <words>... | --updates]" >&2; exit 2; }
     payload=$(jq -nc --arg app "${1#appstream:}" '{app: ($app | ltrimstr("//"))}')
     ;;
 esac
