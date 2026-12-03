@@ -175,6 +175,7 @@ makedepends=(
   hyprcursor     # hyprcursor-util: and packed as Hyprcursor's
   libarchive     # bsdtar: Nova Ad Block zipped (src/adblock/build)
   openssl        # and signed
+  libvips        # vips: Nova's wallpapers, drawn by the theme engine, saved as JPEGs (theme/wallpapers/render)
   rust
 )
 checkdepends=(

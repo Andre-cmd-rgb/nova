@@ -15,6 +15,7 @@ mod picture;
 mod sandbox;
 mod template;
 mod theme;
+mod wallpaper;
 
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -66,6 +67,10 @@ Usage: nova-theme <command> [args]
                             <#ink> <#shade> <strength>
   render <dir> <template>...
                             render templates into <dir> with <dir>/colors.toml
+  wallpaper <colors.toml> <out> [<width>x<height>]
+                            draw Nova's wallpaper in a palette's colors
+                            (3840x2400 by default): a .ppm as it is, any other
+                            picture (.png, .jpg) saved by vips
 ";
 
 fn main() -> ExitCode {
@@ -112,6 +117,22 @@ fn run(args: &[&str]) -> Result<()> {
             theme::render_dir(Path::new(dir), &templates)
         }
         ["color", rest @ ..] => color(rest),
+        ["wallpaper", colors, out, size @ ..] if size.len() <= 1 => {
+            let (width, height) = match size.first() {
+                Some(size) => size
+                    .split_once('x')
+                    .and_then(|(w, h)| Some((w.parse::<u32>().ok()?, h.parse::<u32>().ok()?)))
+                    .filter(|&(w, h)| (16..=16384).contains(&w) && (16..=16384).contains(&h))
+                    .ok_or_else(|| {
+                        Error::usage("the size is <width>x<height>, 16 to 16384 each")
+                    })?,
+                None => (3840, 2400),
+            };
+            let look = wallpaper::Look::from_palette(&Palette::load(Path::new(colors))?)
+                .map_err(|e| Error::new(format!("{colors}: {e}")))?;
+            let pixels = wallpaper::render(&look, width, height);
+            wallpaper::save(Path::new(out), width, height, &pixels)
+        }
         _ => {
             let paths = Paths::from_env()?;
             match args {

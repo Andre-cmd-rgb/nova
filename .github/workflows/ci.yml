@@ -51,7 +51,8 @@ jobs:
           # xdg-utils: what it asks of the X server in Nova's session
           # (tests/unit/session/xdg-utils.bats).
           # libvips: the landing page's layers, taken apart from their pictures
-          # as tools/screenshots does it, in its test.
+          # as tools/screenshots does it, in its test; and Nova's wallpapers,
+          # saved as JPEGs as they are installed (theme/wallpapers/render).
           # rsync: kernel-modules-hook's commands, run around a kernel update in
           # a scratch root (tests/unit/packaging/linux-nova-release.bats).
           # shared-mime-info: which type is a kind of which, for the app a file

@@ -9,8 +9,9 @@
 # chooses for every adaptive theme, over what is written here.
 adaptive = "auto"
 
-# The colours below are the theme's with no photo to take them from: with the
-# wordmark as the background, which is drawn in them.
+# The colours below are the theme's with no photo of the user's to take them
+# from: Nova's wallpaper for it is drawn in them (and gives them back), and so
+# is the wordmark, the background where no wallpaper is installed.
 mode = "dark"
 
 background = "#151926"

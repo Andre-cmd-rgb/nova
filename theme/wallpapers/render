@@ -1,0 +1,42 @@
+#!/bin/bash
+# render <nova-theme> <out-dir> [<theme-dir>...]: Nova's wallpaper for each of
+# its themes (theme/palettes/* by default), drawn by `nova-theme wallpaper`
+# in the theme's colors (src/theme/src/wallpaper.rs) and saved by vips as
+# <out-dir>/<theme>.jpg. Run as the nova-wallpapers package is built
+# (packaging/nova-wallpapers), or by `make install-wallpapers`: the pictures
+# are made from the code and the palettes, never kept in git.
+#
+# A theme folder without its colors.toml, a palette the engine refuses (a
+# word of its `wallpaper` line that is no color), or a run that draws
+# nothing fails it: a theme without its wallpaper would show the wordmark
+# without a word, the installer's default (catppuccin) among them.
+#
+# 3840x2400, the ThinkPad P1's panel, crops to 16:9 and 21:9 with the row
+# whole. JPEG at quality 92 with its colors at full resolution (no chroma
+# subsampling): the dither that keeps the long gradients free of bands
+# survives it, at about a tenth of a PNG's size.
+set -euo pipefail
+
+(($# >= 2)) || { echo "Usage: render <nova-theme> <out-dir> [<theme-dir>...]" >&2; exit 2; }
+engine=$1 out=$2
+shift 2
+here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+(($#)) || set -- "$here"/../palettes/*/
+command -v vips >/dev/null || { echo "render: vips (libvips) is needed" >&2; exit 1; }
+
+mkdir -p "$out"
+work=$(mktemp -d)
+trap 'rm -rf -- "$work"' EXIT
+drawn=0
+for dir in "$@"; do
+  theme=$(basename "$dir")
+  [[ -f $dir/colors.toml ]] || { echo "render: $dir has no colors.toml" >&2; exit 1; }
+  "$engine" wallpaper "$dir/colors.toml" "$work/$theme.ppm" 3840x2400
+  # lint-patterns: decoder the picture the theme engine has just drawn
+  vips jpegsave "$work/$theme.ppm" "$work/$theme.jpg" \
+    --Q 92 --subsample-mode off --optimize-coding --keep none
+  install -m644 "$work/$theme.jpg" "$out/$theme.jpg"
+  rm -f "$work/$theme.ppm"
+  drawn=$((drawn + 1))
+done
+((drawn > 0)) || { echo "render: no theme to draw a wallpaper for" >&2; exit 1; }
