@@ -127,6 +127,8 @@ On the 1st and the 15th, `candidate.yml` runs CI on `main` and checks the App Ce
 
 The release's notes say what changed (`tools/release-notes`): the commits since the release before it whose subjects are a `feat`, a `fix` or a `perf`, each under its part of Nova, and a link to every commit. A commit of another kind that takes something out of Nova, or changes how it is used, has a `!` after its type (`refactor(part)!: …`) and is listed too, as removed or changed. A candidate is compared with the tag before it, a final release with the final one before it. So a commit's subject is written for the person reading the notes: what Nova now does, not what the code was changed to.
 
+A final release's notes sum those weeks up for the people who never saw its candidates: what is new, better (`perf`) and fixed, each sorted by part, a sentence said twice said once, and without the parts that are not the system people run (the site, its pictures, the tools, the tests, the release itself). Before them goes the introduction written for that version, where there is one: `docs/release-notes/<version>.md` (`1.0.0.md` for v1.0.0), plain Markdown with no heading of its own, as `main` has it when the release is built. So it can be written once the candidate is tested, before the promote, or changed on the published release afterwards (`gh release edit <tag> --notes-file …`). The first final release has none before it to compare it with: its notes are its introduction.
+
 Cutting one at another time, and when a run fails:
 
 - **Nothing is built twice:** every build but `nova`'s own is kept under its snapshot and the files it is made from, so a run started again, and a promote, take the packages as they were built.
@@ -159,6 +161,7 @@ gh workflow run promote.yml --ref <tag> -f candidate=<tag>
 - Only the newest published candidate of a version can be promoted: testers on a later one have a later Arch snapshot, which `nova update` never moves back from.
 - It runs from its tag because promote reads `release.yml` from where it runs, and every tool from the candidate's commit; from `main` it refuses once the workflows there have changed.
 - A candidate due on the 1st or the 15th waits while promote runs, and after it is the next version's first (`v1.0.1-rc.1`).
+- The release's notes start with `docs/release-notes/<version>.md` where `main` has one ([above](#1-candidate)): write it, or look it over, first.
 
 ### The hardware checklist
 

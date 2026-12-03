@@ -2,7 +2,7 @@
 # release-notes: what changed in a release, for its page on GitHub, from the
 # commits since the release before it.
 #
-#   tools/release-notes <tag> <repository's address>
+#   tools/release-notes <tag> <repository's address> [--candidate <tag>] [--intro-from <ref>]
 #
 # GitHub's own notes are made from pull requests, and Nova's commits go to
 # main without one: for v1.0.0-rc.1 they listed the only two there ever were,
@@ -14,55 +14,141 @@
 # (refactor(part)!: sentence): something taken out, above all. Those are
 # listed too, as removed or changed.
 #
-# A candidate is compared with the tag before it, whichever that is. A final
-# release is compared with the final release before it: it is its last
-# candidate under another name, and people on final releases never saw the
-# candidates between. The first tag has nothing before it, and says so.
+# A candidate is compared with the tag before it, whichever that is, and
+# lists the commits as they came. A final release is compared with the final
+# release before it: it is its last candidate under another name, and people
+# on final releases never saw the candidates between. Its notes are a summary
+# of those weeks for them: New, Better (perf) and Fixed, each sorted by part,
+# a sentence said twice said once, and the parts that are not the system
+# people run (the site, its pictures, the tools, the tests, the release
+# itself: SKIPPED, below) left out. The first tag has nothing before it, and
+# says so, unless an introduction says what it is.
+#
+# A hand-written introduction goes first where there is one:
+# docs/release-notes/<version>.md (1.0.0.md for v1.0.0), as the ref
+# --intro-from names has it (release.yml gives main, where it can be written
+# after the candidate was tested), or else as the tag has it. --candidate
+# names the candidate a final release is, under its final name (promote.yml),
+# in a line after the introduction; not for the first final release, whose
+# candidates are deleted once it is out (docs/releasing.md), link and all.
 set -euo pipefail
 
-tag=${1:-} repository=${2:-}
-[[ -n $tag && -n $repository ]] || { sed -n '2,/^set /p' "$0" | sed '$d; s/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '2,/^set /p' "$0" | sed '$d; s/^# \{0,1\}//' >&2; exit 2; }
+
+tag='' repository='' candidate='' intro_from=''
+while (($#)); do
+  case $1 in
+    --candidate) candidate=${2:-}; [[ -n $candidate ]] || usage; shift 2 ;;
+    --intro-from) intro_from=${2:-}; [[ -n $intro_from ]] || usage; shift 2 ;;
+    -*) usage ;;
+    *)
+      if [[ -z $tag ]]; then tag=$1; elif [[ -z $repository ]]; then repository=$1; else usage; fi
+      shift
+      ;;
+  esac
+done
+[[ -n $tag && -n $repository ]] || usage
 git rev-parse -q --verify "$tag^{commit}" >/dev/null || { echo "release-notes: no tag $tag" >&2; exit 1; }
+final=0
+[[ $tag == *-* ]] || final=1
+
+# The parts a final release's summary leaves out: Nova's site and the
+# pictures of it, the tools that build and check it, its tests, and the
+# release machinery. None of it is on the computer people run.
+SKIPPED='site screenshots tools lint test tests ci release make docs notice'
 
 # The nearest tag before this one's commit: a final one only, for a final
 # release; and for a candidate, the final one's name where it and a candidate
 # are the same commit.
 before() { git describe --tags --abbrev=0 "$@" "$tag^" 2>/dev/null || true; }
 previous=$(before --exclude '*-*')
-if [[ $tag == *-* ]]; then
+if ((!final)); then
   nearest=$(before)
   [[ -n $previous && $(git rev-parse "$previous^{commit}") == "$(git rev-parse "${nearest:-$previous}^{commit}")" ]] ||
     previous=$nearest
 fi
 
+# The introduction written for this version, from --intro-from's ref first.
+intro() {
+  local path=docs/release-notes/${tag#v}.md ref
+  for ref in ${intro_from:+"$intro_from"} "$tag"; do
+    if git cat-file -e "$ref:$path" 2>/dev/null; then
+      git show "$ref:$path"
+      return 0
+    fi
+  done
+  return 1
+}
+
+said=0 introduced=0
+if text=$(intro); then
+  printf '%s\n' "$text"
+  said=1 introduced=1
+fi
+if [[ -n $candidate && ( -n $previous || $final == 0 ) ]]; then
+  ((!said)) || echo
+  printf 'Nova %s is [%s](%s/releases/tag/%s), tested, under its final name.\n' \
+    "${tag#v}" "$candidate" "$repository" "$candidate"
+  said=1
+fi
+
+# Nothing before it: the introduction, where there is one, says what it is.
 if [[ -z $previous ]]; then
-  printf 'The first release in this numbering, so there is none before it to compare it with. What Nova is and does is in [the README](%s#readme).\n' \
-    "$repository"
+  ((!introduced)) || exit 0
+  ((!said)) || echo
+  if ((final)); then
+    printf "Nova's first release, so there is none before it to compare it with. What Nova is and does is in [the README](%s#readme).\n" \
+      "$repository"
+  else
+    printf 'The first release in this numbering, so there is none before it to compare it with. What Nova is and does is in [the README](%s#readme).\n' \
+      "$repository"
+  fi
   exit 0
 fi
 
-# The subjects of one type, a list item each: "- **part:** sentence". The two
-# are told apart by a character no subject has, and not a tab: read takes
-# leading tabs off, and a subject without a part starts with one. The type
-# "other" is every type but the three the notes list, where marked with "!".
+# The subjects of one type, oldest first, a line each: the part, a character
+# no subject has, and the sentence. Not a tab: read takes leading tabs off,
+# and a subject without a part starts with one. The type "other" is every
+# type but the three the notes list, where marked with "!".
 changes() { # type
   local kind="$1(\\(([^)]+)\\))?!?"
   [[ $1 != other ]] || kind='[a-z]+(\(([^)]+)\))?!'
   git log --no-merges --reverse --format=%s "$previous..$tag" |
     { if [[ $1 == other ]]; then grep -v -E '^(feat|fix|perf)[(!:]' || true; else cat; fi; } |
-    sed -n -E "s/^$kind: (.+)$/\2\x1f\3/p" |
-    while IFS=$'\x1f' read -r part sentence; do
-      if [[ -n $part ]]; then printf -- '- **%s:** %s\n' "$part" "$sentence"; else printf -- '- %s\n' "$sentence"; fi
-    done
+    sed -n -E "s/^$kind: (.+)$/\2\x1f\3/p"
 }
 
+# For a final release: the parts people run alone, by part, each line once.
+summary() {
+  awk -F'\x1f' -v skipped=" $SKIPPED " 'index(skipped, " " $1 " ") == 0 && !seen[$0]++' |
+    LC_ALL=C sort -s -t $'\x1f' -k1,1
+}
+
+# A list item each: "- **part:** sentence".
+items() {
+  local part sentence
+  while IFS=$'\x1f' read -r part sentence; do
+    if [[ -n $part ]]; then printf -- '- **%s:** %s\n' "$part" "$sentence"; else printf -- '- %s\n' "$sentence"; fi
+  done
+}
+
+((!said)) || echo
 printf '## What changed since %s\n' "$previous"
+if ((final)); then
+  sections=$'feat\tNew\nperf\tBetter\nfix\tFixed\nother\tRemoved or changed'
+else
+  sections=$'feat\tNew\nfix\tFixed\nperf\tFaster\nother\tRemoved or changed'
+fi
 listed=0
 while IFS=$'\t' read -r type title; do
-  list=$(changes "$type")
+  if ((final)); then
+    list=$(changes "$type" | summary | items)
+  else
+    list=$(changes "$type" | items)
+  fi
   [[ -n $list ]] || continue
   printf '\n### %s\n\n%s\n' "$title" "$list"
   listed=1
-done <<<$'feat\tNew\nfix\tFixed\nperf\tFaster\nother\tRemoved or changed'
+done <<<"$sections"
 ((listed)) || printf '\nNothing a person using Nova would notice.\n'
 printf '\n[Every commit since %s](%s/compare/%s...%s)\n' "$previous" "$repository" "$previous" "$tag"
