@@ -524,6 +524,22 @@ Item {
     property bool reading: false
     property double startedAt: 0
     property int quickFailures: 0
+    // Quick failures in the seconds after a wake, which wait at most a
+    // second and count for nothing after them (scanAgain).
+    property int wakeFailures: 0
+    // The reader said it listens, in this scan (pam_fprintd's "Place your
+    // finger"). In the seconds after a wake it is noted, once a scan, so
+    // that `nova sleep report` can say how soon after a wake a finger
+    // opens the lock; not otherwise, as a lock left up scans again each
+    // time the reader's wait runs out.
+    property bool listening: false
+    // Runs for the seconds after a wake, on the monotonic clock (a
+    // Timer's), which a wall clock set cannot move. The quick failures in
+    // them count for nothing once it ends.
+    property Timer afterWake: Timer {
+      interval: 5000
+      onTriggered: fingerprint.wakeFailures = 0
+    }
 
     function recheck() {
       enrolment.run()
@@ -535,6 +551,7 @@ Item {
       if (!service.wanted || !session.secure || !enrolled || !boot.unlockedOnce) return
       if (fingerCheck.active || reading) return
       reading = true
+      listening = false
       startedAt = Date.now()
       if (!fingerCheck.start()) reading = false
     }
@@ -547,14 +564,38 @@ Item {
     }
 
     // A finger that does not match takes seconds to say so; pam_fprintd fails
-    // at once while the reader is gone or fprintd is down, just after a
-    // resume say. Failures that quick wait longer each time, from 250 ms to
-    // 30 s.
+    // at once while the reader is gone or fprintd is down. Failures that
+    // quick wait longer each time, from 250 ms to 30 s, but for the first
+    // seconds after a wake, while the reader comes back (the P1 Gen 4i's
+    // drops off the bus and takes some 0.6 s to return,
+    // docs/hardware/thinkpad-p1-gen4i.md, fact 23): then the wait is 250 ms
+    // and at most a second, so that the reader is listened to as soon as it
+    // is back, and fprintd, which logs each claim it refuses, is asked a
+    // few times, not twenty. Those failures count for nothing after them.
     function scanAgain() {
       if (!service.wanted || !enrolled) return
-      quickFailures = Date.now() - startedAt < 1000 ? quickFailures + 1 : 0
-      rescan.interval = Math.min(250 * Math.pow(2, quickFailures), 30000)
+      const quick = Date.now() - startedAt < 1000
+      if (afterWake.running) {
+        wakeFailures = quick ? wakeFailures + 1 : 0
+        quickFailures = 0
+        rescan.interval = Math.min(250 * Math.pow(2, Math.max(wakeFailures - 1, 0)), 1000)
+      } else {
+        wakeFailures = 0
+        quickFailures = quick ? quickFailures + 1 : 0
+        rescan.interval = Math.min(250 * Math.pow(2, quickFailures), 30000)
+      }
       rescan.restart()
+    }
+
+    // Woken (Commons/Wake.qml): a scan waiting for its turn starts at once.
+    function woke() {
+      afterWake.restart()
+      quickFailures = 0
+      wakeFailures = 0
+      if (rescan.running) {
+        rescan.stop()
+        scan()
+      }
     }
 
     // abort() says nothing, so the scan is marked over here; a finger
@@ -564,6 +605,7 @@ Item {
       fingerCheck.drop()
       reading = false
       quickFailures = 0
+      wakeFailures = 0
     }
   }
 
@@ -578,6 +620,16 @@ Item {
     user: service.user
 
     onCompleted: function(result) { fingerprint.scanned(result) }
+    onPamMessage: {
+      if (messageIsError || fingerprint.listening) return
+      fingerprint.listening = true
+      if (fingerprint.afterWake.running) service.note("fingerprint-listening")
+    }
+  }
+
+  Connections {
+    target: Commons.Wake
+    function onWoke() { fingerprint.woke() }
   }
 
   Timer {
@@ -665,6 +717,15 @@ Item {
       service.lockSession()
     }
   }
+
+  // The parts tests/qml/lock-sleep-test.qml and lock-screens-test.qml look
+  // at and set: the compositor's lock, the screens' wait, the password's
+  // PAM file found, and the fingerprint reader's tries.
+  readonly property QtObject compositorLock: session
+  readonly property Timer settleTimer: settling
+  readonly property QtObject passwordState: password
+  readonly property QtObject fingerprintState: fingerprint
+  readonly property Timer fingerprintRescan: rescan
 
   // Kept as properties, the question, its timer and the drives' mounting:
   // tests/qml/lock-stranded-test.qml sees each ask and end.

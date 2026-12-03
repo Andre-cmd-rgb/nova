@@ -267,6 +267,14 @@ nova-sessiond; its Unlock opens nothing, as only the password or the finger
 may. The session is the one Hyprland runs in, `$XDG_SESSION_ID`, or logind's
 `auto` without it.
 
+Every lock gives the screens 500 ms to settle before it asks the compositor,
+as a lid or a dock moves them. The lock before a sleep (`nova-shell lock
+now`: the lid shut with no other display, logind's PrepareForSleep) asks at
+once where none has come or gone for that long, and cuts short the wait of a
+lock already on its way. For 5 s after a wake (`Commons/Wake.qml`) a
+fingerprint scan that fails at once, the reader not back yet, is tried again
+within a second. `tests/qml/lock-sleep-test.qml` checks both, and `lock-screens-test.qml` the lock against screens that really come and go.
+
 The view (`lock/LockView.qml`, the greeter's too) draws nothing over its
 black surface until its picture is ready. That picture is the backdrop
 `nova-theme` makes whenever the background changes
