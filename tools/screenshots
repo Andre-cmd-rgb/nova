@@ -1189,7 +1189,7 @@ photo=${1:-${BACKDROP}}
 active_theme=${2:-adaptive}
 mode=${3:-}
 c() { printf '\e[%sm%s\e[0m' "$1" "$2"; }
-prompt() { printf '%s %s %s $ %s\n' "$(c '1;34' '~/Projects/nova')" "$(c 32 main)" "$(c 31 '*')" "$1"; }
+prompt() { printf '%s %s %s $ %s\n' "$(c '1;34' '~/Projects/nova')" "$(c 32 main)" "$(c 33 '*')" "$1"; }
 # --fastfetch: fastfetch run at the same prompt, which then waits as the shell
 # it is drawn as would (the opening desktop's, where btop lists it as bash).
 if [[ $photo == --fastfetch ]]; then

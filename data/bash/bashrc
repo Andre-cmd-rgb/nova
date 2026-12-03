@@ -6,19 +6,25 @@
 # interactive bash reads it: scripts, `bash -c`, `ssh host command` and the
 # installer's shells never do, nor root's shell, whose ~/.bashrc is not Nova's.
 #
-# The prompt is the folder, and in a git repository git's own prompt
-# (__git_ps1, installed with git): the branch, or the commit when none is
-# checked out, and what is under way (a rebase, a merge); then the marks git
-# uses, * changed, + staged, % new files. After a command that failed, its
-# exit status; after one that took NOVA_PROMPT_LONG seconds or more (5), how
-# long. So, by turns:
+# The prompt is the folder, its last three below the home folder or the root
+# where it is longer (bash's PROMPT_DIRTRIM, unless the user sets it), and in
+# a git repository git's own prompt (__git_ps1, installed with git): the
+# branch, or the commit when none is checked out, and what is under way (a
+# rebase, a merge); then the marks git uses, * changed, + staged, % new files.
+# After a command that failed, its exit status, or "cancelled" after Ctrl+C
+# (130), which bash says nothing of; after one that took NOVA_PROMPT_LONG
+# seconds or more (5), how long. So, by turns:
 #
 #   ~/folder $
-#   ~/Projects/nova main *+ $
+#   ~/Projects/nova main *+% $
 #   ~/Projects/nova main took 12s exit 1 $
+#   ~/.../shell/plugins/settings main cancelled $
 #
 # Colours are the terminal's own 16, which the theme sets; none with NO_COLOR
-# or TERM=dumb. Nothing runs outside a git repository. In one, the marks are
+# or TERM=dumb. The folder is blue; the branch and + green; *, % and a commit
+# checked out without a branch yellow; how long and the status in colour 8,
+# the theme's muted: a command that failed is told quietly, in no red.
+# Nothing runs outside a git repository. In one, the marks are
 # git status's, with optional locks off: the prompt never writes into the
 # repository, its index included. A repository whose changes take longer
 # than NOVA_PROMPT_GIT_BUDGET milliseconds (500) to find, at two prompts in a
@@ -84,6 +90,11 @@ if command -v mise >/dev/null; then eval "$(mise activate bash)"; fi
 
 # --- The prompt --------------------------------------------------------------
 
+# A long folder keeps its last three, past the home folder or the root:
+# ~/.../shell/plugins/settings. bash's own, for an older bash's prompt too;
+# a value of the user's, set before this file or after it, wins.
+: "${PROMPT_DIRTRIM=3}"
+
 # Written for bash 5.3: its ${ …; } runs a command in this shell, so a prompt
 # starts no process of its own. An older bash that reads this file (one a tool
 # brings with it: nix-shell's, conda's) would stop at those words as an error.
@@ -130,28 +141,33 @@ __nova_prompt_preexec() {
 # above, hands the last command's status on, so in a shell with errexit on,
 # Ctrl+C on an empty line still ends the terminal, as it did before.
 __nova_prompt_precmd() {
-  local now=${EPOCHREALTIME//[!0-9]/} long=${NOVA_PROMPT_LONG:-5} s -
+  local now=${EPOCHREALTIME//[!0-9]/} long=${NOVA_PROMPT_LONG:-5} s took REPLY -
   { set +exET; } 2>/dev/null
   case $long in '' | *[!0-9]*) long=5 ;; esac
+  # Colour 8 (90) is the theme's muted: what the prompt says of the last
+  # command, which should not pull the eye.
+  if [[ -n ${NO_COLOR-} || ${TERM:-dumb} == dumb ]]; then
+    __nova_prompt_bold='' __nova_prompt_green='' __nova_prompt_yellow='' __nova_prompt_muted='' __nova_prompt_reset=''
+  else
+    __nova_prompt_bold=$'\e[1;34m' __nova_prompt_green=$'\e[32m' __nova_prompt_yellow=$'\e[33m' __nova_prompt_muted=$'\e[90m'
+    __nova_prompt_reset=$'\e[0m'
+  fi
   __nova_prompt_ran='' __nova_prompt_took=''
   if [[ -n ${__nova_prompt_start-} ]]; then
     __nova_prompt_ran=1
     s=$(((now - __nova_prompt_start) / 1000000))
     if ((s >= long)); then
       if ((s >= 3600)); then
-        __nova_prompt_took=" took $((s / 3600))h $((s % 3600 / 60))m"
+        took="took $((s / 3600))h $((s % 3600 / 60))m"
       elif ((s >= 60)); then
-        __nova_prompt_took=" took $((s / 60))m $((s % 60))s"
+        took="took $((s / 60))m $((s % 60))s"
       else
-        __nova_prompt_took=" took ${s}s"
+        took="took ${s}s"
       fi
+      __nova_prompt_paint "$__nova_prompt_muted" "$took"
+      __nova_prompt_took=" $REPLY"
     fi
     unset __nova_prompt_start
-  fi
-  if [[ -n ${NO_COLOR-} || ${TERM:-dumb} == dumb ]]; then
-    __nova_prompt_bold='' __nova_prompt_red='' __nova_prompt_green='' __nova_prompt_reset=''
-  else
-    __nova_prompt_bold=$'\e[1;34m' __nova_prompt_red=$'\e[31m' __nova_prompt_green=$'\e[32m' __nova_prompt_reset=$'\e[0m'
   fi
   # Only for a PS1 that shows it: one of the user's own costs no git.
   if [[ $PS1 == *__nova_prompt_git* ]]; then __nova_prompt_repo; else __nova_prompt_git=''; fi
@@ -168,10 +184,11 @@ __nova_prompt_paint() { # colour text
 # words, as text: a branch's name comes from a file in the repository, and
 # one made up could carry control characters to the terminal (to move the
 # cursor, to write the clipboard), so those go, and the colours are put on
-# here, as git's prompt has them: green, or red where no branch is checked
-# out. The marks are git status's (* changed, + staged, % new), read with
+# here: green, or yellow where no branch is checked out (git's own prompt has
+# red). The marks are git status's (* changed, + staged, % new), read with
 # optional locks off, so that nothing is written; a submodule's own changes
-# are not looked into.
+# are not looked into. + is green and the others yellow, where git's prompt
+# has them red: a change is no fault.
 __nova_prompt_repo() {
   local dir=$PWD key t0 slow scope entry name value on said branch hints own=''
   local -a quiet=()
@@ -198,7 +215,7 @@ __nova_prompt_repo() {
   branch=${said%%|*}
   if [[ -n $hints ]]; then
     if [[ $branch == \(* ]]; then
-      __nova_prompt_paint "$__nova_prompt_red" "$branch"
+      __nova_prompt_paint "$__nova_prompt_yellow" "$branch"
     else
       __nova_prompt_paint "$__nova_prompt_green" "$branch"
     fi
@@ -264,9 +281,9 @@ __nova_prompt_repo() {
   slow=$(((${EPOCHREALTIME//[!0-9]/} - t0) > budget * 1000))
   if [[ -n $w$i$u ]]; then
     __nova_prompt_git+=' '
-    if [[ -n $w ]]; then __nova_prompt_paint "$__nova_prompt_red" "$w" && __nova_prompt_git+=$REPLY; fi
+    if [[ -n $w ]]; then __nova_prompt_paint "$__nova_prompt_yellow" "$w" && __nova_prompt_git+=$REPLY; fi
     if [[ -n $i ]]; then __nova_prompt_paint "$__nova_prompt_green" "$i" && __nova_prompt_git+=$REPLY; fi
-    if [[ -n $u ]]; then __nova_prompt_paint "$__nova_prompt_red" "$u" && __nova_prompt_git+=$REPLY; fi
+    if [[ -n $u ]]; then __nova_prompt_paint "$__nova_prompt_yellow" "$u" && __nova_prompt_git+=$REPLY; fi
   fi
   if ((!slow)); then
     __nova_prompt_strike=''
@@ -280,13 +297,18 @@ __nova_prompt_repo() {
   fi
 }
 
-# In PS1, the status of the command that ran, if it failed. bash keeps $?
-# through drawing the prompt by itself, so this returns 0: a status of its
-# own would end a shell with errexit on.
+# In PS1, the status of the command that ran, if it failed, muted: "exit 1",
+# or "cancelled" for 130, Ctrl+C, after which the terminal shows only ^C. A
+# command another signal ended has bash's own words for it already, on a
+# line of their own ("Killed", "Terminated", a job's line for Ctrl+Z), so
+# its status stays a number. bash keeps $? through drawing the prompt by
+# itself, so this returns 0: a status of its own would end a shell with
+# errexit on.
 __nova_prompt_status() { # status
   REPLY=''
   [[ -n ${__nova_prompt_ran-} && $1 != 0 ]] || return 0
-  __nova_prompt_paint "${__nova_prompt_red-}" "exit $1"
+  if [[ $1 == 130 ]]; then REPLY=cancelled; else REPLY="exit $1"; fi
+  __nova_prompt_paint "${__nova_prompt_muted-}" "$REPLY"
   REPLY=" $REPLY"
   return 0
 }

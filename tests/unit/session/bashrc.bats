@@ -122,6 +122,8 @@ prompts_shown() { # count file
   ibash "$SOURCE" 'cd ~/r' ': detached' 'cd sub' ': below'
   [ "$(prompt_of ': detached' | plain)" = "~/r ($sha...) \$ " ]
   [ "$(prompt_of ': below' | plain)" = "~/r/sub ($sha...) \$ " ]
+  # In yellow, where git's own prompt has it red.
+  [ "$(prompt_of ': detached')" = $'\e[1;34m~/r\e[0m \e[33m('"$sha"$'...)\e[0m $ ' ]
 }
 
 @test "what is under way, as git's prompt says it: a merge, with its conflict marked as a change" {
@@ -156,6 +158,27 @@ prompts_shown() { # count file
   [ "$(prompt_of ': after-3' | plain)" = '~/folder exit 3 $ ' ]
   [ "$(prompt_of ': after-empty' | plain)" = '~/folder $ ' ]
   [ "$(prompt_of ': after-127' | plain)" = '~/folder exit 127 $ ' ]
+}
+
+@test "after Ctrl+C, cancelled; after another signal, which bash names itself, its number" {
+  mkdir -p "$HOME/folder"
+  ibash "$SOURCE" 'cd ~/folder' '(kill -INT $BASHPID)' ': after-int' '(exit 130)' ': after-130' \
+    '(kill -KILL $BASHPID)' ': after-kill' '(kill -TERM $BASHPID)' ': after-term'
+  [ "$(prompt_of ': after-int' | plain)" = '~/folder cancelled $ ' ]
+  [ "$(prompt_of ': after-130' | plain)" = '~/folder cancelled $ ' ]
+  [ "$(prompt_of ': after-kill' | plain)" = '~/folder exit 137 $ ' ]
+  [ "$(prompt_of ': after-term' | plain)" = '~/folder exit 143 $ ' ]
+}
+
+@test "a long folder keeps its last three past the home folder, unless the user says otherwise" {
+  mkdir -p "$HOME/a/b/c/d/e/f"
+  ibash "$SOURCE" 'cd ~/a/b/c/d/e/f' ': deep' 'cd ~/a/b' ': shallow' 'cd ~/a/b/c/d/e/f' 'PROMPT_DIRTRIM=0' ': whole'
+  [ "$(prompt_of ': deep' | plain)" = '~/.../d/e/f $ ' ]
+  [ "$(prompt_of ': shallow' | plain)" = '~/a/b $ ' ]
+  [ "$(prompt_of ': whole' | plain)" = '~/a/b/c/d/e/f $ ' ]
+  # A value set before the file is read stays.
+  ibash 'PROMPT_DIRTRIM=1' "$SOURCE" 'cd ~/a/b/c/d/e/f' ': one'
+  [ "$(prompt_of ': one' | plain)" = '~/.../f $ ' ]
 }
 
 @test "after a command that took long, how long: from NOVA_PROMPT_LONG seconds, 5 unless set" {
@@ -326,13 +349,17 @@ prompts_shown() { # count file
   fails grep -qx 'ccc' "$SCRATCH/out"
 }
 
-@test "colours are the terminal's own: the folder, git's, and the status in red" {
+@test "colours are the terminal's own: the folder blue, git's green and yellow, how long and the status muted, none red" {
   repo "$HOME/r"
   # The prompt as drawn, after the command that failed: caught by a hook
-  # after the prompt's own.
+  # after the prompt's own. A command that moves its own start back stands
+  # for one that ran long.
   ibash "$SOURCE" 'PROMPT_COMMAND+=('\''[[ ! -e ~/want ]] || { printf %s "${PS1@P}" >~/ps1; rm ~/want; }'\'')' \
-    'cd ~/r' 'echo b >>a' 'false' ': c' 'touch ~/want; false' ': d'
-  [ "$(prompt_of ': c')" = $'\e[1;34m~/r\e[0m \e[32mmain\e[0m \e[31m*\e[0m \e[31mexit 1\e[0m $ ' ]
+    'cd ~/r' 'echo b >>a' 'false' ': c' \
+    'git add a; echo c >>a; echo n >new' 'touch ~/want; __nova_prompt_start=$((${EPOCHREALTIME//[!0-9]/} - 12000000)); false' ': long'
+  [ "$(prompt_of ': c')" = $'\e[1;34m~/r\e[0m \e[32mmain\e[0m \e[33m*\e[0m \e[90mexit 1\e[0m $ ' ]
+  [ "$(prompt_of ': long')" = $'\e[1;34m~/r\e[0m \e[32mmain\e[0m \e[33m*\e[0m\e[32m+\e[0m\e[33m%\e[0m \e[90mtook 12s\e[0m \e[90mexit 1\e[0m $ ' ]
+  fails grep -q $'\e\\[31m' "$SCRATCH/out"
   # For readline, all that takes no room is between \001 and \002, as \[ \]
   # make it: with those parts taken out, no escape is left, and they hold
   # escapes alone.
@@ -340,7 +367,7 @@ prompts_shown() { # count file
   [[ $ps1 == *$'\001'* ]]
   rest=$(printf '%s' "$ps1" | sed $'s/\001[^\002]*\002//g')
   [[ $rest != *$'\e'* && $rest != *$'\001'* && $rest != *$'\002'* ]]
-  [ "$rest" = '~/r main * exit 1 $ ' ]
+  [ "$rest" = '~/r main *+% took 12s exit 1 $ ' ]
   parts=$(printf '%s' "$ps1" | grep -o $'\001[^\002]*\002' | tr -d '\001\002' | sed $'s/\e\\[[0-9;]*m//g' | tr -d '\n')
   [ -z "$parts" ]
 }
