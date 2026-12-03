@@ -297,16 +297,16 @@ Item {
       // The field keeps 18 px from the border on both sides, and on both
       // sides as much again as the finger mark takes, so that the dots stay
       // centred and never run under the mark.
-      readonly property real side: edge.right + 18 + (view.fingerReady ? Math.round(mark.implicitWidth + 12) : 0)
+      readonly property real side: edge.right + Style.space(18) + (view.fingerReady ? Math.round(mark.implicitWidth + Style.space(12)) : 0)
 
       anchors.centerIn: parent
-      width: 381
-      height: 67
+      width: Style.space(381)
+      height: Style.space(67)
       radius: Style.cornerRadius
       clip: true
       color: view.ink.background
       frame: Border.surfaceSpec("lock", view.failing ? "border-error" : "border-active",
-        view.failing ? view.ink.borderError : view.ink.borderActive, 3, "border-alpha")
+        view.failing ? view.ink.borderError : view.ink.borderActive, Math.max(1, Style.space(3)), "border-alpha")
 
       TextInput {
         id: field
@@ -358,7 +358,7 @@ Item {
         // only when what this reads changes, so it reads one value.
         cursorVisible: activeFocus && view.takesInput && !view.checking && !view.failing && dotted
         cursorDelegate: Rectangle {
-          width: 2
+          width: Math.max(1, Style.space(2))
           visible: field.cursorVisible
           color: view.ink.text
         }
