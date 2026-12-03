@@ -1,7 +1,7 @@
 # Maintainer: Andre-cmd-rgb <https://github.com/Andre-cmd-rgb/nova>
 # Arch's packaging: Caleb Maclennan, ThatOneCalculator, Brenno Lemos, Gabriel Fox
 #
-# hyprland: Arch's Hyprland with fifteen patches.
+# hyprland: Arch's Hyprland with sixteen patches.
 # - xwayland-scale.patch adds the option xwayland:scale. X11 windows are then
 #   drawn at one scale on every display, 1:1 on a display of that scale and
 #   shrunk to the size of one of a lower scale, as GNOME and KDE draw them.
@@ -85,7 +85,15 @@
 #   terminals at 3840x2400 took 6.8 ms of GPU time on average instead of
 #   11.6, and 6% of them over 16.7 ms instead of 21%; tools/straight-check
 #   checks the picture, byte for byte.
-# The fourteen of Nova's own are offered to Hyprland (UPSTREAM.md); once a
+# - aquamarine-event-lines.patch leaves out of hyprland.log, with
+#   debug:disable_logs on (the default) and after the first frame,
+#   aquamarine's debug lines for each input event libinput reports and each
+#   cursor buffer: on the ThinkPad P1, 114,619 of the log's 115,058 lines in
+#   12.5 hours, a line for each touch on the touchpad, in memory. The rest
+#   stay: the startup, input devices added, identified and removed
+#   (libinput's lines about a device, kept by their words), udev,
+#   connectors, modesets and the session; and all of them under AQ_TRACE=1.
+# The fifteen of Nova's own are offered to Hyprland (UPSTREAM.md); once a
 # Hyprland release has them all, this package goes and Arch's comes back.
 # Upstream: https://github.com/hyprwm/Hyprland, BSD-3-Clause.
 #
@@ -102,21 +110,21 @@
 # opaque-region-surface-size.patch, 1.6 scanout-format.patch, 1.7
 # draw-straight.patch, 1.8 close-snapshot-before-unmap.patch,
 # fadeout-blur-like-window.patch and fadeout-fullscreen-place.patch, and 1.9
-# blur-stencil-when-needed.patch, precomputed-blur-opaque.patch and
-# draw-straight-precomputed-blur.patch. pacman
-# takes a package from the first repository that has it, and [nova] comes
-# first in pacman.conf, so this is the one installed; being newer than Arch's
-# build of the same pkgrel, it replaces Arch's on a system that had it, as an
-# ordinary update. The release
-# workflow writes Arch's pkgrel from the snapshot (Arch raises it when a
-# library Hyprland links changes its soname), and builds this only while
-# pkgver is the snapshot's: a newer Hyprland in Arch is released as Arch's,
-# unpatched, until the patches are moved onto it (docs/packaging.md has how).
+# blur-stencil-when-needed.patch, precomputed-blur-opaque.patch,
+# draw-straight-precomputed-blur.patch and aquamarine-event-lines.patch.
+# pacman takes a package from the first repository that has it, and [nova]
+# comes first in pacman.conf, so this is the one installed; being newer than
+# Arch's build of the same pkgrel, it replaces Arch's on a system that had
+# it, as an ordinary update. The release workflow writes Arch's pkgrel from
+# the snapshot (Arch raises it when a library Hyprland links changes its
+# soname), and builds this only while pkgver is the snapshot's: a newer
+# Hyprland in Arch is released as Arch's, unpatched, until the patches are
+# moved onto it (docs/packaging.md has how).
 
 pkgname=hyprland
 pkgver=0.57.2
 pkgrel=1.9
-pkgdesc="a highly customizable dynamic tiling Wayland compositor (Nova's build, with xwayland:scale, games' own resolutions and mouse, a release-bind fix, and 200 MiB less graphics memory at 4K: one-pixel-wide group tab gradients, no unused depth buffer on Intel; fullscreen windows drawn with alpha sent straight to the display at a scale above 1, and back without black frames; a frame without effects drawn straight into the display's buffer; a closing window that fades with its contents, border and blur together; a see-through window's blur drawn over nothing it hides, without a stencil, straight into the display's buffer)"
+pkgdesc="a highly customizable dynamic tiling Wayland compositor (Nova's build, with xwayland:scale, games' own resolutions and mouse, a release-bind fix, and 200 MiB less graphics memory at 4K: one-pixel-wide group tab gradients, no unused depth buffer on Intel; fullscreen windows drawn with alpha sent straight to the display at a scale above 1, and back without black frames; a frame without effects drawn straight into the display's buffer; a closing window that fades with its contents, border and blur together; a see-through window's blur drawn over nothing it hides, without a stencil, straight into the display's buffer; a log without a line for each touch on the touchpad)"
 arch=(x86_64)
 url='https://github.com/hyprwm/Hyprland'
 license=(BSD-3-Clause)
@@ -194,7 +202,8 @@ source=("$_archive.tar.gz::$url/releases/download/v$pkgver/source-v$pkgver.tar.g
         fadeout-fullscreen-place.patch
         blur-stencil-when-needed.patch
         precomputed-blur-opaque.patch
-        draw-straight-precomputed-blur.patch)
+        draw-straight-precomputed-blur.patch
+        aquamarine-event-lines.patch)
 sha256sums=('34dbec0738ab88c8228caf89385662688ab1601ea58fbe5c60a6b6ab383db46d'
             '43cad455964609aece7a5066cf4a66ecbfba8ab06a66ec314f525fb2c4ff218d'
             '0c8a64a127c9684420bcabd780d2e251df6836290a51516f67cbe64253539e63'
@@ -210,7 +219,8 @@ sha256sums=('34dbec0738ab88c8228caf89385662688ab1601ea58fbe5c60a6b6ab383db46d'
             'e5222b45599f72f975c6641a840db3d692574c4307c93b7ca41ddd5ba1fe7626'
             '5f221223c03acb260bd6e61600a78d03acdec1d475748e270126270ceeb9549c'
             '5e9442611a4755f560bfba9e5b976792fc119bc301dc0a0ae0ccf3dce51573e6'
-            'cbdeff1b2a41ccf6fa7c69125d6b2849e747cfa3e917edcfc7b6376451ecd0d9')
+            'cbdeff1b2a41ccf6fa7c69125d6b2849e747cfa3e917edcfc7b6376451ecd0d9'
+            'cbe8fde1475e385379256db442d49a6606c2bdf6d38dcdf1522752b2748c0548')
 
 prepare() {
   ln -sf hyprland-source "$_archive"
@@ -232,6 +242,7 @@ prepare() {
   patch -Np1 -i "$srcdir/blur-stencil-when-needed.patch"
   patch -Np1 -i "$srcdir/precomputed-blur-opaque.patch"
   patch -Np1 -i "$srcdir/draw-straight-precomputed-blur.patch"
+  patch -Np1 -i "$srcdir/aquamarine-event-lines.patch"
 }
 
 build() {
@@ -243,10 +254,12 @@ check() {
   # It starts, with every library found, has the option, reads the modes
   # games set through RandR, pairs motions for XWayland (a symbol it exports
   # for plugins), falls back from a stencil-only texture, asks whether a
-  # blur needs the stencil, and counts a precomputed blur as opaque, with
-  # the option that turns that off (symbols and strings of the patches;
-  # draw-straight-precomputed-blur.patch has none of its own, and
-  # tools/straight-check is its test).
+  # blur needs the stencil, counts a precomputed blur as opaque, with the
+  # option that turns that off, and knows aquamarine's lines for each cursor
+  # buffer and libinput's for a device removed (symbols and strings of the
+  # patches; draw-straight-precomputed-blur.patch has none of its own, and
+  # tools/straight-check is its test; which lines aquamarine-event-lines.patch
+  # leaves out is tests/unit/packaging/hyprland-aquamarine-lines.bats).
   "$_archive/build/Hyprland" --version >/dev/null
   grep -qa 'xwayland:scale' "$_archive/build/Hyprland"
   grep -qa '_XWAYLAND_RANDR_EMU_MONITOR_RECTS' "$_archive/build/Hyprland"
@@ -255,6 +268,8 @@ check() {
   grep -qa 'blurNeedsStencil' "$_archive/build/Hyprland"
   grep -qa 'precomputedBlurRegion' "$_archive/build/Hyprland"
   grep -qa 'render:occlude_precomputed_blur' "$_archive/build/Hyprland"
+  grep -qa 'drm: Cursor buffer imported' "$_archive/build/Hyprland"
+  grep -qa ': device removed' "$_archive/build/Hyprland"
 }
 
 package() {

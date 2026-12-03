@@ -1,0 +1,201 @@
+log: leave aquamarine's lines for each input event out while logs are off
+
+Hyprland gives aquamarine a logger connection of its own, at debug level,
+which debug:disable_logs (on by default) does not reach: with Hyprland's
+own lines off, every debug line of aquamarine's still goes to
+hyprland.log, and to the rolling log. Nearly all of them come for each
+input event libinput reports, which aquamarine logs at debug ("[libinput]
+event7 - tap: ...", each touch, tap and palm check on a touchpad, each key
+and button), and for each cursor buffer it imports ("drm: Cursor buffer
+imported into KMS"). On a laptop, 12.5 hours of ordinary use made a log of
+115,058 lines, in the runtime directory and so in memory: 114,619 of them
+those two kinds. The other 439 are the record of the session: the startup,
+input devices added, identified and removed, udev events, connectors,
+modesets and the session's changes, all a dock, a monitor or a resume
+problem leaves.
+
+aquamarine 0.16 takes a logFunction beside the connection, and uses it
+instead. Hyprland now gives it one that asks CLogger::keepAquamarineLine()
+and passes what it keeps on to the same connection: every line while the
+logs are on, under AQ_TRACE=1, and until the first frame; with them off,
+after it, all but those two kinds of debug line (isAquamarineEventLine(),
+in a header of its own). aquamarine logs every line of libinput's but its
+errors at debug, so libinput's lines about a device (one added,
+identified, turned away or removed, and input lost) come among those for
+each event: they are kept, by their words in libinput 1.32
+(LIBINPUT_DEVICE_LINES). "device removed" is the only record of an input
+device gone. The connection stays in the options too, so AQ_TRACE=1 still
+raises it to trace as before.
+
+Test: the log above, replayed through isAquamarineEventLine(): 114,619
+lines left out, 439 kept, among them every drm:, udev: and libinput: line,
+every line of libinput's about a device (a USB dongle and a Bluetooth
+headset removed, the dongle added, the discrete GPU's HDMI audio as it
+woke) and every warning and error. A nested Hyprland (Wayland backend, in
+a headless labwc) with debug:disable_logs on, then off, then on with
+AQ_TRACE=1, as two outputs are added and removed (hyprctl output create
+headless and wayland, output remove): the same aquamarine lines as
+without the patch each time, 355 up to the first frame and 66 after it,
+and the trace with AQ_TRACE. The nested backend reports no libinput
+events and imports no cursor buffer, so the lines left out are not in it.
+
+For Nova: packaging/hyprland/PKGBUILD applies this to Hyprland 0.57.2's
+release tarball (patch -Np1), after draw-straight-precomputed-blur.patch;
+tests/unit/packaging/hyprland-aquamarine-lines.bats builds the header
+into a probe, and holds the device lines against the installed libinput.
+Made against the tag v0.57.2.
+
+diff --git a/src/Compositor.cpp b/src/Compositor.cpp
+index 63a5d77..8f2639d 100644
+--- a/src/Compositor.cpp
++++ b/src/Compositor.cpp
+@@ -264,6 +264,19 @@ void CCompositor::setRandomSplash() {
+ 
+ static std::vector<SP<Aquamarine::IOutput>> pendingOutputs;
+ 
++// aquamarine's level of a line as the log's, as aquamarine maps it for its
++// connection.
++static Hyprutils::CLI::eLogLevel aquamarineLogLevel(Aquamarine::eBackendLogLevel level) {
++    switch (level) {
++        case Aquamarine::AQ_LOG_TRACE: return Hyprutils::CLI::LOG_TRACE;
++        case Aquamarine::AQ_LOG_DEBUG: return Hyprutils::CLI::LOG_DEBUG;
++        case Aquamarine::AQ_LOG_WARNING: return Hyprutils::CLI::LOG_WARN;
++        case Aquamarine::AQ_LOG_ERROR: return Hyprutils::CLI::LOG_ERR;
++        case Aquamarine::AQ_LOG_CRITICAL: return Hyprutils::CLI::LOG_CRIT;
++    }
++    return Hyprutils::CLI::LOG_DEBUG;
++}
++
+ //
+ 
+ static bool filterGlobals(const wl_client* client, const wl_global* global, void* data) {
+@@ -311,6 +324,15 @@ void CCompositor::initServer(std::string socketName, int socketFd) {
+     SP<Hyprutils::CLI::CLoggerConnection> conn = makeShared<Hyprutils::CLI::CLoggerConnection>(Log::logger->hu());
+     conn->setLogLevel(Log::DEBUG);
+     conn->setName("aquamarine");
++    // Each line through the logger's filter, then the connection as before. The
++    // connection stays in the options too: aquamarine raises its level to trace
++    // under AQ_TRACE, and the lines still go through it.
++    options.logFunction = [conn](Aquamarine::eBackendLogLevel level, std::string line) {
++        const auto HULEVEL = aquamarineLogLevel(level);
++        if (!Log::logger->keepAquamarineLine(HULEVEL, line))
++            return;
++        conn->log(HULEVEL, line);
++    };
+     options.logConnection = std::move(conn);
+ 
+     std::vector<Aquamarine::SBackendImplementationOptions> implementations;
+diff --git a/src/debug/log/AquamarineLines.hpp b/src/debug/log/AquamarineLines.hpp
+new file mode 100644
+index 0000000..f7d37d8
+--- /dev/null
++++ b/src/debug/log/AquamarineLines.hpp
+@@ -0,0 +1,42 @@
++#pragma once
++
++#include <array>
++#include <string_view>
++
++namespace Log {
++
++    // What libinput logs at info as an input device comes, goes or is turned
++    // away, and as input events are lost, in libinput 1.32's words
++    // (src/evdev.c, src/udev-seat.c). aquamarine logs every line of libinput's
++    // but its errors at debug, these among those for each event, and
++    // "device removed" is the only record of an input device gone.
++    inline constexpr std::array<std::string_view, 10> LIBINPUT_DEVICE_LINES = {
++        ": device removed",
++        ": is tagged by udev as",
++        ": device is a", // a keyboard, a touchpad, ..., or "an accelerometer, ignoring"
++        ": not tagged as supported input device",
++        ": was rejected",
++        "not using input device",
++        "failed to create input device",
++        "opening input device",
++        "no device node associated",
++        "SYN_DROPPED event",
++    };
++
++    // Whether a line of aquamarine's is one of those it logs at debug for each
++    // input event libinput reports (a touch on a touchpad, a tap, a palm check,
++    // a key, a button: "[libinput] event7 - tap: ...") or for each cursor
++    // buffer it imports ("drm: Cursor buffer imported into KMS ..."). A line of
++    // libinput's about a device (LIBINPUT_DEVICE_LINES) is none of them.
++    inline bool isAquamarineEventLine(std::string_view line) {
++        if (line.starts_with("drm: Cursor buffer imported"))
++            return true;
++        if (!line.starts_with("[libinput] "))
++            return false;
++        for (const auto& device : LIBINPUT_DEVICE_LINES) {
++            if (line.find(device) != std::string_view::npos)
++                return false;
++        }
++        return true;
++    }
++}
+diff --git a/src/debug/log/Logger.cpp b/src/debug/log/Logger.cpp
+index e007c15..eb8ff4b 100644
+--- a/src/debug/log/Logger.cpp
++++ b/src/debug/log/Logger.cpp
+@@ -1,10 +1,13 @@
+ #include "Logger.hpp"
++#include "AquamarineLines.hpp"
+ #include "RollingLogFollow.hpp"
+ 
+ #include "../../event/EventBus.hpp"
+ 
+ #include "../../config/ConfigValue.hpp"
+ 
++#include <cstdlib>
++
+ using namespace Log;
+ 
+ CLogger::CLogger() : m_isTrace(Env::isTrace()) {
+@@ -44,10 +47,20 @@ void CLogger::initIS(const std::string_view& IS) {
+ }
+ 
+ void CLogger::initCallbacks() {
+-    static auto P = Event::bus()->m_events.config.reloaded.listen([this]() { recheckCfg(); });
++    static auto P      = Event::bus()->m_events.config.reloaded.listen([this]() { recheckCfg(); });
++    static auto PSTART = Event::bus()->m_events.start.listen([this]() { m_started = true; });
+     recheckCfg();
+ }
+ 
++bool CLogger::keepAquamarineLine(Hyprutils::CLI::eLogLevel level, std::string_view line) const {
++    // AQ_TRACE=1, read as aquamarine reads it, asks for every line of its own.
++    static const bool AQTRACE = []() {
++        const auto* ENV = getenv("AQ_TRACE");
++        return ENV && std::string_view{ENV} == "1";
++    }();
++    return m_logsEnabled || !m_started || AQTRACE || level != Hyprutils::CLI::LOG_DEBUG || !isAquamarineEventLine(line);
++}
++
+ void CLogger::recheckCfg() {
+     static auto PDISABLELOGS  = CConfigValue<Config::INTEGER>("debug:disable_logs");
+     static auto PDISABLETIME  = CConfigValue<Config::INTEGER>("debug:disable_time");
+diff --git a/src/debug/log/Logger.hpp b/src/debug/log/Logger.hpp
+index 58570b3..993eb55 100644
+--- a/src/debug/log/Logger.hpp
++++ b/src/debug/log/Logger.hpp
+@@ -58,12 +58,21 @@ namespace Log {
+         const std::string&       rolling();
+         Hyprutils::CLI::CLogger& hu();
+ 
++        // Whether a line of aquamarine's goes to the log. All do while the logs
++        // are on, under AQ_TRACE=1, and until the first frame; with them off
++        // (debug:disable_logs), after it, all but its debug lines for each input
++        // event and each cursor buffer (isAquamarineEventLine), which only
++        // debugging input needs and which, on a laptop's touchpad, are nearly
++        // all of the log.
++        bool keepAquamarineLine(Hyprutils::CLI::eLogLevel level, std::string_view line) const;
++
+       private:
+         void                    recheckCfg();
+ 
+         Hyprutils::CLI::CLogger m_logger;
+         bool                    m_logsEnabled = true;
+         bool                    m_isTrace     = false;
++        bool                    m_started     = false;
+     };
+ 
+     inline UP<CLogger> logger = makeUnique<CLogger>();
