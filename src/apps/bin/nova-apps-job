@@ -166,12 +166,16 @@ run() { # parser command...
 }
 
 # The last line of the log that says what went wrong, without the name of
-# the program that said it: pacman's and flatpak's "error:", or one of Nova's
-# (nova-apps-apply, or the nova-update-apply it hands Chrome's package to).
-# They come from Nova's package, as this does, so each says its own name.
+# the program that said it: pacman's and flatpak's "error:", or one of the
+# two this runs as root: nova-apps-apply, or the nova-update-apply it hands
+# Chrome's package to, which says "nova update:" for now (its warn says
+# why). No other program's line is the job's reason: a pacman hook that
+# warns under its own name ("nova-hw-apply: ...") as pacman fails is no
+# reason pacman failed.
 last_error() {
   [[ -n $LOG && -r $LOG ]] || return 0
-  grep -E '^(error|nova-[a-z0-9-]+:|warning: could not)' "$LOG" | tail -n 1 | sed -E 's/^(error|nova-[a-z0-9-]+): ?//'
+  local own='nova-apps-apply|nova-update-apply|nova update'
+  grep -E "^(error|($own):|warning: could not)" "$LOG" | tail -n 1 | sed -E "s/^(error|$own): ?//"
 }
 
 # What went wrong, in a sentence, from the log's last error.
