@@ -204,9 +204,11 @@ install=nova.install
 # Configuration under /etc: pacman keeps local edits across upgrades.
 backup=(
   etc/UPower/UPower.conf.d/10-nova.conf
+  etc/chromium/policies/managed/nova-first-run.json
   etc/limine-entry-tool.d/10-nova.conf
   etc/mkinitcpio.conf.d/10-nova.conf
   etc/mpv/mpv.conf
+  etc/opt/chrome/policies/managed/nova-first-run.json
   etc/pam.d/nova-greeter
   etc/pam.d/nova-greeter-session
   etc/pam.d/nova-lock-fingerprint

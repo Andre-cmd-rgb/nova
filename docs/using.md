@@ -168,6 +168,7 @@ Settings → Printers. A modern USB or network printer needs no setting up; an o
 | Claude Code, Codex | coding agents in the terminal, through `mise` |
 
 - The installer asks which browser you want, when online: Chrome or Firefox. Settings → Default Apps changes it, and the editor and terminal.
+- **Chrome's first start** asks only for Google's terms of service, in a small window in the middle of the screen. Nova has answered the rest: no usage statistics or crash reports go to Google, Chrome never asks to be the default browser (Settings → Default Apps picks it), and it shows no promotional pages. Chrome's menu says it is managed by your organization: that is these answers and the toolbar's color, set in `/etc/opt/chrome/policies/managed`, where an edit is kept across updates.
 - The [App Center](apps.md) installs the rest.
 - A crashed app is said in a notification, with Reopen.
 - A variable your login profile sets (`~/.bash_profile`, `~/.profile`) holds for the whole desktop from the next login. So does a token or a password exported there: every app can read it, so keep those in the file the tool that needs them reads.

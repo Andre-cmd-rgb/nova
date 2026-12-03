@@ -37,7 +37,7 @@ This document is the contract every component follows. Read it before adding cod
 | `data/firmware/` | `/usr/share/polkit-1/rules.d/` | the rule that lets nova-firmware-job tell fwupd to quit after a check |
 | `data/audio/` | `/usr/share/nova/default/audio/` | Speaker tunings, matched to the machine by `nova-audio-tuning` |
 | `data/battery/` | `/usr/lib/nova/bin/`, `/usr/lib/nova/`, a udev rule, two system units, a polkit action and a rule, a UPower drop-in | The charge limit, what UPower does at the battery's end, and the root half of Nova's own hibernate before a battery that runs out early |
-| `data/browser/` | `/usr/lib/nova/`, Chrome's and Chromium's managed policies, a system path unit | Chrome's toolbar in the theme's color |
+| `data/browser/` | `/usr/lib/nova/`, Chrome's and Chromium's managed policies, a system path unit | Chrome's toolbar in the theme's color; its first-run questions answered by policy (no usage statistics, no default-browser prompt, no promotions) |
 | `data/defaults/` | `/usr/share/nova/default/` | The defaults the shell reads (`shell.json`, `menu.jsonc`, the launcher's hidden entries), which `~/.config/nova` overrides |
 | `data/skel/` | `/usr/share/nova/skel/` | A new account's starting files (`useradd -k`), the user's from then on: `nova-update-home` replaces one that is still byte for byte a version an earlier release shipped (`~/.bashrc`) with this release's |
 | `data/caffeine/`, `data/screensaver/` | `/usr/lib/nova/bin/`, `/usr/lib/nova/`, `/usr/share/nova/screensaver/`, a polkit action | Caffeine (the screen stays on, a closed lid only darkens it) and the screensaver |
