@@ -22,6 +22,10 @@
 
 set -euo pipefail
 
+# As root, no NOVA_ variable is read, here or by what this runs: they are
+# test seams, and one names a file this sources (NOVA_PATCH_RAM).
+if ((EUID == 0)); then for seam in $(compgen -e -X '!NOVA_*'); do unset "$seam"; done; fi
+
 json=false bundle=false bundle_to=''
 case $#:${1:-} in
   0:) ;;
@@ -625,8 +629,8 @@ check_firmware() {
 # timing out at once, a crash its driver reports twice) count once; in a
 # sleep, and for ten seconds after it, the drivers stop their devices and
 # start them again, so no Wi-Fi, Bluetooth or USB line counts there.
-kernel_faults() {
-  awk '
+kernel_faults() { # <since>: the kernel's time a day ago, or nothing
+  awk -v since="${1:-}" '
     function fault(kind, device, window,   key) {
       key = kind "\t" device
       if (!(key in first) || t - first[key] > window) {
@@ -645,10 +649,17 @@ kernel_faults() {
       rank["gpu"] = 1; rank["wifi"] = 2; rank["bluetooth"] = 3; rank["nvme"] = 4
       rank["usb"] = 5; rank["thermal"] = 6; rank["mce"] = 7; rank["memory"] = 8; rank["crash"] = 9
     }
-    # A program that crashed, by its name: the first five named, the rest counted.
-    function crashed(name) {
+    # A program that crashed in a day, by its name, counted when it crashed
+    # in code no crash before it was in: the file the kernel names after
+    # " in " (the program, or a library), or else the name. The first five
+    # named, the rest counted.
+    function crashed(name, rest,   code) {
+      if (since != "" && t <= since) return
+      code = name
+      if (match(rest, / in [^ []+\[[0-9a-f]/)) code = substr(rest, RSTART + 4, RLENGTH - 6)
+      if (code in crashed_in) return
+      crashed_in[code] = 1
       gsub(/[[:cntrl:]]/, "?", name)
-      crashes++
       if (name in program) return
       program[name] = 1
       if (++programs <= 5) names = names (names == "" ? "" : ", ") name
@@ -764,13 +775,17 @@ kernel_faults() {
 
     # Programs the kernel stopped for a bad memory access or instruction:
     # arch/x86/mm/fault.c, show_signal_msg ("cc1plus[4242]: segfault at 0 ip
-    # ... error 4 in ..."), and arch/x86/kernel/traps.c ("traps: rustc[4242]
-    # general protection fault ip:..."). One program that does it has a bug;
-    # several different ones in one start are memory with a bad spot, or a
-    # processor run past its limits. One with a handler of its own (as gcc,
-    # for its internal compiler error) is not logged, so a few say much.
-    match(msg, /\[[0-9]+\]: segfault at [0-9a-f]+ ip /) { crashed(substr(msg, 1, RSTART - 1)) }
-    msg ~ /^traps: / && match(msg, /\[[0-9]+\] (general protection fault|trap invalid opcode) /) { crashed(substr(msg, 8, RSTART - 8)) }
+    # ... error 4 in cc1plus[...]"), and arch/x86/kernel/traps.c ("traps:
+    # rustc[4242] general protection fault ip:... in libLLVM.so[...]"), by
+    # the name of the thread (rustc names them opt cgu.0 and the like) and
+    # the file the crash was in. Code that crashes again, from the same
+    # program, its threads or another that shares the library, has a bug of
+    # its own; several programs crashing in code none of the others did,
+    # within a day, can be memory with a bad spot, or a processor run past
+    # its limits. One with a handler of its own (as gcc, for its internal
+    # compiler error) is not logged, so a few say much.
+    match(msg, /\[[0-9]+\]: segfault at [0-9a-f]+ ip /) { crashed(substr(msg, 1, RSTART - 1), substr(msg, RSTART + RLENGTH)) }
+    msg ~ /^traps: / && match(msg, /\[[0-9]+\] (general protection fault|trap invalid opcode) /) { crashed(substr(msg, 8, RSTART - 8), substr(msg, RSTART + RLENGTH)) }
 
     END {
       for (key in failed) if (!(key in count)) count[key] = 0
@@ -779,7 +794,7 @@ kernel_faults() {
         if ((key in failed) || count[key] >= least[k[1]])
           print rank[k[1]] "\t" k[1] "\t" (k[1] == "bluetooth" ? hci : k[2]) "\t" count[key] "\t" ((key in failed) ? 1 : 0) "\t" more[key]
       }
-      if (programs >= 3) print rank["crash"] "\tcrash\t" names "\t" crashes "\t0\t" programs
+      if (programs >= 3) print rank["crash"] "\tcrash\t" names "\t" programs "\t0\t" programs
     }
   ' | sort -t $'\t' -k1,1n -k3,3 | cut -f2-
 }
@@ -901,7 +916,7 @@ check_kernel_faults() {
         also=()
         [[ $undervolt_state != applied ]] || also=("The CPU is undervolted by $undervolt_offset, which does this too: nova power undervolt off takes it off.")
         ((more <= 5)) || dev+=", and $((more - 5)) more"
-        report warn "$more different programs crashed this boot ($dev): memory with a bad spot does that, and so does a processor run past its limits" \
+        report warn "$more different programs crashed in the last day ($dev): that can mean bad memory, or a processor run past its limits" \
           "$memory_test" "${also[@]}" "$bundle_line"
         ;;
     esac
@@ -983,26 +998,29 @@ check_patches() {
 # firmware's, which a reinstall keeps, each against the other and against what
 # the running kernel keeps out of use, by memmap= from its start or set aside
 # since (nova-patch-ram-offline.service), which /proc/meminfo counts but does
-# not place. Signs of bad memory nobody has listed are check_kernel_faults'.
+# not place. Signs of bad memory in the kernel's log are check_kernel_faults'.
 check_bad_memory() {
-  local patch='' firmware known missing unsaved left
+  local patch='' firmware='' known missing unsaved left status=0
   declare -F ram_firmware >/dev/null || return 0
   [[ ! -r $RAM_CONF ]] || patch=$(ram_memmap <"$RAM_CONF")
-  if ! firmware=$(ram_firmware); then
-    firmware=''
-    report warn "the list of bad memory in this computer's firmware is damaged, so a reinstall would not keep it" \
-      "nova patch ram <address> writes it again; nova patch remove ram takes it out."
-  fi
+  firmware=$(ram_firmware) || status=$?
+  case $status in
+    0) ;;
+    2) report warn "this computer's firmware lists bad memory in a newer form than this Nova reads, so whether that memory is out of use is not checked" \
+      "nova update brings the Nova that reads it." ;;
+    *) report warn "the list of bad memory in this computer's firmware is damaged, so a reinstall would not keep it" \
+      "nova patch ram <address> writes it again; nova patch remove ram takes it out." ;;
+  esac
   [[ -n $patch || -n $firmware ]] || return 0
   known=$(printf '%s\n%s\n' "$patch" "$firmware" | ram_merge 0)
   if [[ ! -e $PORTABLE_MARKER ]]; then
     missing=$(ram_subtract "$firmware" "$patch")
     [[ -z $missing ]] || report warn "this computer's firmware lists $(ram_spots "$missing") in memory that the memory patch does not keep out of use" \
-      "nova patch ram $(ram_addresses "$missing") keeps $(it_them "$missing") out of use from the next start."
+      "nova patch ram $(ram_addresses "$missing") keeps $(it_them "$missing") out of use, now and at every start."
     unsaved=$(ram_subtract "$patch" "$firmware")
-    if [[ -n $unsaved && -d $SYS/firmware/efi/efivars ]]; then
+    if ((status != 2)) && [[ -n $unsaved && -d $(ram_efivars) ]]; then
       report warn "this computer's firmware does not list $(ram_spots "$unsaved") in memory that the memory patch keeps out of use, so a reinstall would lose $(it_them "$unsaved")" \
-        "nova patch ram $(ram_addresses "$unsaved") saves $(it_them "$unsaved") there."
+        "$(unsaved_how "$known" "$unsaved")"
     fi
   fi
   left=$(ram_subtract "$known" "$(ram_kept)")
@@ -1013,6 +1031,24 @@ check_bad_memory() {
   else
     report warn "$(ram_spots "$left") in memory in use: this start's boot entry does not keep $(it_them "$left") out of use, so what lands there is corrupted" \
       "Restart from the boot menu's first entry. If it is still in use then, sudo limine-update rebuilds the boot entries."
+  fi
+}
+
+# What saves <unsaved> into the firmware's list, or why nothing can: a list
+# of <all> would be over the limits, the firmware's variables are read-only
+# here, or the firmware did not take the list the last time.
+unsaved_how() { # <all> <unsaved>
+  local keep="nova patch export saves the patch, to add after a reinstall."
+  # nova-patch-apply's ram_save keeps it beside the patches' state.
+  local refused=${PATCH_STATUS%/*}/$RAM_REFUSED_FILE
+  if ! ram_within "$1"; then
+    echo "That is more than the firmware's list holds ($RAM_MAX_RANGES places, $((RAM_MAX_BYTES >> 20)) MiB in all): $keep"
+  elif awk '$3 == "efivarfs" && $4 ~ /(^|,)ro(,|$)/ { ro = 1 } END { exit !ro }' "$PROC/mounts" 2>/dev/null; then
+    echo "This system has the firmware's variables read-only: $keep"
+  elif [[ -s $refused ]]; then
+    echo "The firmware did not take it the last time ($(tr -d '[:cntrl:]' <"$refused")): $keep"
+  else
+    echo "nova patch ram $(ram_addresses "$2") saves $(it_them "$2") there."
   fi
 }
 
@@ -1342,7 +1378,11 @@ checked() { "$@" || true; }
 # kernel's faults (kernel_faults). Outside the wheel and adm groups none of
 # them show, and both say nothing.
 kernel_log=$(journalctl -k -b -q -o short-monotonic --no-hostname --no-pager 2>/dev/null || true)
-faults=$(kernel_faults <<<"$kernel_log" || true)
+# The kernel's time a day ago: that of its last line from before then, none
+# in a boot younger than a day.
+day_ago=$(journalctl -k -b -q --until=-24h -n 1 -o short-monotonic --no-hostname --no-pager 2>/dev/null |
+  sed -nE '$s/^\[ *([0-9]+\.[0-9]+)\].*/\1/p') || day_ago=''
+faults=$(kernel_faults "$day_ago" <<<"$kernel_log" || true)
 
 checked check_root_filesystem
 checked check_disk_space
