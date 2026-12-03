@@ -46,7 +46,7 @@ windows=(
 
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-mkdir -p "$work/home" "$work/run" "$work/out" "$work/shell/plugins" "$work/stub"
+mkdir -p "$work/home" "$work/run" "$work/out" "$work/shell" "$work/stub"
 chmod 700 "$work/run"
 # No compositor here: hyprctl answers as it does with no Hyprland running,
 # whether or not this machine has one installed.
@@ -133,8 +133,9 @@ EOF
   ev holiday "DTSTART;VALUE=DATE:$(day 2)"$'\r\n'"DTEND;VALUE=DATE:$(day 3)"$'\r\n'"SUMMARY:Holiday"
   printf 'END:VCALENDAR\r\n'
 } >"$work/home/.local/share/nova/calendar/c0ffee03.ics"
-ln -s "$root/usr/share/nova/shell/Commons" "$work/shell/Commons"
-ln -s "$root/usr/share/nova/shell/Ui" "$work/shell/Ui"
+# Every plugin, as in the shell: a window may use another plugin's files
+# (the menu uses the calculator's, the emoji picker the clipboard's).
+for dir in Commons Ui plugins; do ln -s "$root/usr/share/nova/shell/$dir" "$work/shell/$dir"; done
 
 # A shell that loads one window, opens it, and grabs each page after it has
 # had time to load its state, then opens it once more with no page asked for.
@@ -210,7 +211,6 @@ for entry in "${windows[@]}"; do
     type=${window#*/} name=${type,,}
   fi
   [[ $pages == - ]] && pages=$name
-  ln -sfn "$root/usr/share/nova/shell/plugins/$plugin" "$work/shell/plugins/$plugin"
   harness "$plugin" "$type" >"$work/shell/$name.qml"
   rm -rf "$work/run/quickshell" "$work/out"/*
   status=0
