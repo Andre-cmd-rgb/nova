@@ -11,3 +11,4 @@ install-cli:
 	install -Dm644 -t $(DESTDIR)$(PREFIX)/share/libalpm/hooks src/cli/hooks/*.hook
 	install -Dm644 src/cli/org.nova.update.policy $(DESTDIR)$(PREFIX)/share/polkit-1/actions/org.nova.update.policy
 	install -Dm644 src/cli/retired $(DESTDIR)$(NOVA_SHARE)/retired
+	install -Dm644 src/cli/shortcuts.lua $(DESTDIR)$(NOVA_SHARE)/shortcuts.lua

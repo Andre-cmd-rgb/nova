@@ -156,7 +156,8 @@ depends=(
   libnotify      # notify-send
   libpulse       # pactl
   libqalculate   # qalc, the sums and conversions in the menu's search and the Calculator
-  libxkbcommon   # xkbcli, for the keyboard layout widget
+  libxkbcommon   # xkbcli, for the keyboard layout widget and nova shortcuts
+  lua            # nova shortcuts and Super+K's list read the Hyprland config with it
   mise
   perl           # nova-menu-select, clipboard capture
   procps-ng      # pgrep, pkill

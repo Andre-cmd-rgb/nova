@@ -1,0 +1,70 @@
+#!/bin/bash
+
+# nova:summary=Keyboard shortcuts: list them, change one, turn one off, restore them
+# nova:args=[--json | set <id> <keys> | off <id> | reset <id> | reset --all]
+
+# Nova's keyboard shortcuts as Hyprland has them, and Settings → Keyboard
+# Shortcuts' changes to them. A shortcut is named by its id, or by the keys
+# it has now; a change is kept in ~/.config/hypr/shortcuts.lua, which Nova reads
+# before it binds its keys, and Hyprland then reads its config again, which
+# applies it. Keys another shortcut has, or that are kept for typing, apps or
+# the text consoles, are refused, and the line on stderr says why.
+#
+#   nova shortcuts                                 every shortcut, by section, with its id
+#   nova shortcuts set close-window "SUPER + Q"    Close window on Super + Q
+#   nova shortcuts off "SUPER + SHIFT + B"         the shortcut on those keys does nothing
+#   nova shortcuts reset close-window              Close window on Super + W again
+#   nova shortcuts reset --all                     every shortcut as Nova has it, even
+#                                                  when the config has a mistake
+
+set -euo pipefail
+
+# The work is shortcuts.lua's, in Nova's folder: it runs the Hyprland config
+# with a stand-in for Hyprland, to read the keys it binds.
+NOVA_PATH=${NOVA_PATH:-/usr/share/nova}
+program=$NOVA_PATH/shortcuts.lua
+
+# Its help, by the nova-cmd-help beside it (on PATH or not), beside the
+# file itself, whatever link or relative path ran it.
+help() {
+  local self
+  self=$(readlink -f -- "${BASH_SOURCE[0]}")
+  "${self%/*}/nova-cmd-help" "$self"
+}
+
+usage() {
+  echo "Usage: nova-shortcuts [--json | set <id> <keys> | off <id> | reset <id> | reset --all]" >&2
+  exit 2
+}
+
+case ${1:-} in
+  -h | --help) help; exit 0 ;;
+  "" | --json) (($# <= 1)) || usage; exec lua "$program" "$@" ;;
+  set) (($# == 3)) || usage ;;
+  off | reset) (($# == 2)) || usage ;;
+  *) usage ;;
+esac
+
+# Hyprland reads its config again: the one this session names, or from a
+# text console, which names none, the first one running.
+reload_hyprland() {
+  if [[ -n ${HYPRLAND_INSTANCE_SIGNATURE:-} ]]; then
+    hyprctl reload
+  else
+    hyprctl -i 0 reload
+  fi
+}
+
+# One change at a time: another read between this one's read and its write
+# would be lost. The lock is in the runtime folder, or one of this user's
+# own without it (a console with no session).
+mkdir -p "$HOME/.config/hypr"
+locks=${XDG_RUNTIME_DIR:-${TMPDIR:-/tmp}/nova-$UID}
+[[ -d $locks ]] || mkdir -m 700 "$locks"
+[[ -O $locks ]] || { echo "nova-shortcuts: $locks is not yours" >&2; exit 1; }
+exec {held}>>"$locks/nova-shortcuts.lock"
+flock -w 10 "$held" || { echo "nova-shortcuts: another change is still being made; try again" >&2; exit 1; }
+lua "$program" "$@"
+exec {held}>&-
+# A Hyprland that cannot be told (none running) reads it as it starts.
+reload_hyprland >/dev/null 2>&1 || echo "nova-shortcuts: kept; Hyprland takes it as it starts" >&2
