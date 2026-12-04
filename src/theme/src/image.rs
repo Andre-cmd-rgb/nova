@@ -5,13 +5,15 @@
 //! are, which is read here without an image library. It runs in a sandbox,
 //! as the picker's do (crate::sandbox).
 
-use std::fs;
+use std::fs::{self, OpenOptions};
+use std::os::unix::fs::OpenOptionsExt;
 use std::path::Path;
 use std::process::{self, Stdio};
 
 use crate::error::{bail, Context, Result};
 use crate::palette::Rgb;
 use crate::paths::Paths;
+use crate::picture::Picture;
 use crate::sandbox;
 
 pub struct Pixels {
@@ -24,18 +26,43 @@ pub struct Pixels {
 impl Pixels {
     /// `image`, shrunk to fit a square of `size` pixels.
     pub fn load(paths: &Paths, image: &Path, size: u32) -> Result<Pixels> {
-        Pixels::thumbnail(paths, image, size, true)
+        Pixels::thumbnail(paths, image, image, size, true)
     }
 
-    /// The same, turned as the shell draws it: Qt Quick's Image leaves a
-    /// photo's EXIF orientation alone, so this does too.
-    pub fn load_as_shown(paths: &Paths, image: &Path, size: u32) -> Result<Pixels> {
-        Pixels::thumbnail(paths, image, size, false)
+    /// <picture>, open and checked already, shrunk so too and turned as the
+    /// shell draws it: Qt Quick's Image leaves a photo's EXIF orientation
+    /// alone, so this does too. Its bytes are copied first into a file of
+    /// Nova's own, which the decoder is given, so that what is read is what
+    /// was checked, whatever its path names by then (the lock's backdrop,
+    /// mirrored for all).
+    pub fn load_as_shown(paths: &Paths, picture: Picture, size: u32) -> Result<Pixels> {
+        fs::create_dir_all(&paths.runtime).context(paths.runtime.display())?;
+        let named = picture.real.clone();
+        let copy = paths
+            .runtime
+            .join(format!("sample.{}.{}", process::id(), picture.kind()));
+        let _ = fs::remove_file(&copy);
+        let copied = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&copy)
+            .context(copy.display())
+            .and_then(|mut out| picture.copy_to(&mut out, &copy));
+        let pixels = copied.and_then(|()| Pixels::thumbnail(paths, &copy, &named, size, false));
+        let _ = fs::remove_file(&copy);
+        pixels
     }
 
     /// libvips reads the image in a sandbox (crate::sandbox), writing in a
-    /// folder of its own.
-    fn thumbnail(paths: &Paths, image: &Path, size: u32, rotate: bool) -> Result<Pixels> {
+    /// folder of its own; what goes wrong is said of <named>.
+    fn thumbnail(
+        paths: &Paths,
+        image: &Path,
+        named: &Path,
+        size: u32,
+        rotate: bool,
+    ) -> Result<Pixels> {
         fs::create_dir_all(&paths.runtime).context(paths.runtime.display())?;
         let image = std::path::absolute(image).unwrap_or_else(|_| image.to_path_buf());
         let work = paths
@@ -66,11 +93,11 @@ impl Pixels {
         let _ = fs::remove_dir_all(&work);
         match made {
             Ok(status) if status.success() => {}
-            Ok(_) => bail!("{}: vipsthumbnail could not read it", image.display()),
+            Ok(_) => bail!("{}: vipsthumbnail could not read it", named.display()),
             Err(e) => bail!("vipsthumbnail did not run: {e}"),
         }
         parse_ppm(&bytes.context(tmp.display())?).ok_or_else(|| {
-            crate::error::Error::new(format!("{}: not read as pixels", image.display()))
+            crate::error::Error::new(format!("{}: not read as pixels", named.display()))
         })
     }
 

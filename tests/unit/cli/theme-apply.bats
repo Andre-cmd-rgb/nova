@@ -14,7 +14,8 @@ setup() {
   export DBUS_SESSION_BUS_ADDRESS=unix:path=/nonexistent
   write_file "$XDG_STATE_HOME/nova/current/theme/colors.toml" 'background = "#ffffff"'
   mkdir -p "$SCRATCH/bin" "$HOME"
-  stub nova-theme 'echo light'
+  # greeter-copy, a stand-in: the file the link names, as it is.
+  stub nova-theme 'if [[ $1 == greeter-copy ]]; then cat -- "$2"; else echo light; fi'
   stub gsettings
   export PATH="$SCRATCH/bin:$PATH"
 }
@@ -556,6 +557,38 @@ argv() { grep -vE '^[[:space:]]*//' "$1" | sed -E 's/,([[:space:]]*\})/\1/' | jq
   [ "$status" -eq 0 ]
   [ ! -e "$NOVA_GREETER_DIR/backdrop.ppm" ]
   [ "$(ls -A "$NOVA_GREETER_DIR" | sort | tr '\n' ' ')" = 'background colors.toml ' ]
+}
+
+# The background is copied for the greeter only through nova-theme's checks
+# (greeter-copy: no link an app could have made, a picture): one an app turned
+# into a link to an SSH key, or that is no picture, is refused, and the
+# greeter keeps no older copy either, nor of one whose link names nothing
+# now, a picture deleted (src/theme/tests/cli.rs has the checks).
+@test "the greeter's background is copied through nova-theme's checks, and one refused or gone leaves none" {
+  export NOVA_GREETER_DIR=$SCRATCH/greeter
+  mkdir -p "$NOVA_GREETER_DIR"
+  stub getent "echo \"user:x:$UID:$UID::$HOME:/bin/bash\""
+  write_file "$SCRATCH/photo.jpg" 'a photo'
+  ln -s "$SCRATCH/photo.jpg" "$XDG_STATE_HOME/nova/current/background"
+  run "$REPO_ROOT/src/cli/bin/nova-theme-apply" greeter
+  [ "$status" -eq 0 ]
+  grep -qx "nova-theme greeter-copy $XDG_STATE_HOME/nova/current/background" "$CALLS"
+  [ "$(cat "$NOVA_GREETER_DIR/background")" = 'a photo' ]
+
+  stub nova-theme 'if [[ $1 == greeter-copy ]]; then echo "nova-theme: $2: a link, which is not followed here" >&2; exit 1; fi; echo light'
+  run "$REPO_ROOT/src/cli/bin/nova-theme-apply" greeter
+  [ "$status" -eq 0 ]
+  [ ! -e "$NOVA_GREETER_DIR/background" ]
+  [ "$(ls -A "$NOVA_GREETER_DIR")" = colors.toml ]
+  [[ $output == *"a link, which is not followed here"* ]]
+
+  stub nova-theme 'if [[ $1 == greeter-copy ]]; then cat -- "$2"; exit; fi; echo light'
+  run "$REPO_ROOT/src/cli/bin/nova-theme-apply" greeter
+  [ "$(cat "$NOVA_GREETER_DIR/background")" = 'a photo' ]
+  rm "$SCRATCH/photo.jpg"
+  run "$REPO_ROOT/src/cli/bin/nova-theme-apply" greeter
+  [ "$status" -eq 0 ]
+  [ ! -e "$NOVA_GREETER_DIR/background" ]
 }
 
 # The greeter runs as a user of its own: what is mirrored for it is readable

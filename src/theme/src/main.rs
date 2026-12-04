@@ -52,6 +52,9 @@ Usage: nova-theme <command> [args]
                             background, small and blurred as the lock shows it
                             (made by itself whenever the background changes),
                             and mirror it for the login screen
+  greeter-copy <file>       print the picture <file> names, for the login
+                            screen's copy: a picture Nova can show, reached
+                            through no link an app could have made
   color [--file <colors.toml>] (--all | <key> [fallback])
                             resolve palette colors, by default the current theme's
   mix <#a> <#b> <amount>    blend a toward b by a fraction (0.3) or percent (30%)
@@ -118,6 +121,11 @@ fn run(args: &[&str]) -> Result<()> {
             theme::render_dir(Path::new(dir), &templates)
         }
         ["color", rest @ ..] => color(rest),
+        ["greeter-copy", file] => {
+            let out = Path::new("standard output");
+            picture::named_by(&Paths::from_env()?, Path::new(file))?
+                .copy_to(&mut io::stdout().lock(), out)
+        }
         ["wallpaper", colors, out, size @ ..] if size.len() <= 1 => {
             let (width, height) = match size.first() {
                 Some(size) => size
