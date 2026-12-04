@@ -16,13 +16,18 @@ setup() {
   export NOVA_DMI_PATH="$SCRATCH/dmi"
   mkdir -p "$NOVA_INSTALLER_SHARE/hardware" "$NOVA_PCI_DEVICES_PATH" "$NOVA_EFI_PATH/efivars" "$NOVA_DMI_PATH"
   cp "$REPO_ROOT/installer/packages" "$NOVA_INSTALLER_SHARE/packages"
-  # The hardware helpers and profiles, the files tools/build-iso puts on the
-  # stick.
-  cp -r "$REPO_ROOT/data/hardware/profiles" "$NOVA_INSTALLER_SHARE/hardware/"
-  local from to
+  # The hardware helpers and the profiles' files, those tools/build-iso puts
+  # on the stick: the helpers by its install lines, the profiles' by its own
+  # find, run here.
+  local from to find file
   while read -r from to; do
     cp "$REPO_ROOT/$from" "$NOVA_INSTALLER_SHARE/hardware/$to"
   done < <(sed -nE 's|^install -Dm[0-7]+ "\$root/([^"]+)" "\$share/hardware/([^"/]+)"$|\1 \2|p' "$REPO_ROOT/tools/build-iso")
+  find=$(sed -n 's|^done < <(cd "\$root/data/hardware/profiles" \&\& \(find .*\))$|\1|p' "$REPO_ROOT/tools/build-iso")
+  [[ $find == find* ]]
+  while IFS= read -r -d '' file; do
+    install -Dm644 "$REPO_ROOT/data/hardware/profiles/$file" "$NOVA_INSTALLER_SHARE/hardware/profiles/$file"
+  done < <(cd "$REPO_ROOT/data/hardware/profiles" && eval "$find")
   # shellcheck source=/dev/null
   source "$REPO_ROOT/installer/nova-install"
 }
