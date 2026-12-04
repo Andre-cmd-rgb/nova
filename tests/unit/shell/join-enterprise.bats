@@ -819,13 +819,26 @@ notes.crt" ]
   mkdir -m 777 "$HOME/open"
   chmod 777 "$HOME/open"
   ln -s "$c" "$HOME/open/step"
-  for how in through relative later; do
+  # The user's own folders, below one with the sticky bit or one anyone can
+  # write to: that one's owner can rename them away and put others there.
+  mkdir -m 1777 "$HOME/sticky"
+  chmod 1777 "$HOME/sticky"
+  mkdir -m 755 "$HOME/sticky/own" "$HOME/open/own" "$HOME/open/f" "$HOME/good"
+  ln -s "$c" "$HOME/sticky/own/step"
+  ln -s "$c" "$HOME/open/own/step"
+  cp "$c" "$HOME/good/c.pem"
+  for how in through relative later below-sticky below-open back; do
     rm -rf "$HOME/cadir" "$HOME/nmcli-profiles" "$HOME/stub-calls"
     mkdir -m 700 "$HOME/cadir"
     case $how in
       through) ln -s "$HOME/open/step" "$HOME/cadir/${c##*/}" ;;
       relative) ln -s ../open/step "$HOME/cadir/${c##*/}" ;;
       later) ln -s "$HOME/open/later.pem" "$HOME/cadir/${c##*/}" ;;
+      below-sticky) ln -s "$HOME/sticky/own/step" "$HOME/cadir/${c##*/}" ;;
+      below-open) ln -s "$HOME/open/own/step" "$HOME/cadir/${c##*/}" ;;
+      # Into a folder of the open one, and back out of it by "..": once it
+      # is a link, ".." leads wherever that link does.
+      back) ln -s "$HOME/open/f/../../good/c.pem" "$HOME/cadir/${c##*/}" ;;
     esac
     profile "$p6" 802-11-wireless 'eduroam (uni)' eduroam wpa-eap ttls pap 0 '' no '' yes "802-1x.ca-path=$HOME/cadir;802-1x.altsubject-matches=DNS:radius.uni.it;802-1x.identity=old@uni.it"
     run "$join" look eduroam </dev/null
