@@ -42,13 +42,14 @@ function skeleton(text) {
   const word = c => c === "_" || c === "$" || (c >= "a" && c <= "z") || (c >= "A" && c <= "Z") || (c >= "0" && c <= "9")
   let i = 0
   // The last character of code that is not a space, and where it is: a /
-  // after one of these, or after a keyword such as return, starts a
-  // regular expression; after anything else it divides.
+  // after what ends a value (a name, a number, a closing bracket, a
+  // string) divides; after anything else (an operator, an opening bracket,
+  // =>, a keyword such as return) it starts a regular expression.
   let last = ""
   let lastAt = -1
   const opens = () => {
-    if (last === "" || "(,=:[!&|?{};".indexOf(last) >= 0) return true
-    if (!word(last)) return false
+    if (last === "") return true
+    if (!word(last)) return ")]}\"'`".indexOf(last) < 0
     let j = lastAt
     while (j >= 0 && word(text[j])) j--
     return REGEX_AFTER.indexOf(text.slice(j + 1, lastAt + 1)) >= 0
@@ -299,6 +300,8 @@ function index(panel, readType) {
   // its props and refs over the file's (a title or a label the file writes
   // and the object sets again is unread, "overridden"); whether either says
   // when it shows; the file's labels and children, then its own.
+  // <seen> holds the types being read, which a file that uses its own type,
+  // or one that uses it, is not read again for.
   const expand = (object, seen) => {
     const file = object.qualified || seen.has(object.type) ? null : fileOf(object.type)
     if (!file) return object.types ? object : Object.assign({ types: [object.type] }, object)
@@ -317,20 +320,22 @@ function index(panel, readType) {
       children: inner.children.concat(object.children)
     }
   }
+  // The types <whole> is read through, added to <seen>, for what is in it.
+  const within = (seen, whole) => whole.types.reduce((all, type) => all.add(type), new Set(seen))
   // Every string of <object> and what is in it, as unread for <why>.
-  const leave = (object, why) => {
-    const whole = expand(object, new Set())
+  const leave = (object, why, seen) => {
+    const whole = expand(object, seen)
     for (const key of ["title", "label"]) {
       if (typeof whole.props[key] === "string") unread.push({ label: whole.props[key], why: why })
     }
     for (const found of whole.labels) unread.push({ label: found.label, why: why })
     for (const found of whole.unread) unread.push({ label: found.label, why: why })
-    for (const child of whole.children) leave(child, why)
+    for (const child of whole.children) leave(child, why, within(seen, whole))
   }
 
-  const visit = (object, at, entries, commands) => {
-    const whole = expand(object, new Set())
-    if (whole.types.indexOf("SettingsSheet") >= 0) return leave(object, "sheet")
+  const visit = (object, at, entries, commands, seen) => {
+    const whole = expand(object, seen)
+    if (whole.types.indexOf("SettingsSheet") >= 0) return leave(object, "sheet", seen)
     const props = whole.props
     const conditional = at.conditional || whole.conditional
     let here = at
@@ -342,7 +347,7 @@ function index(panel, readType) {
       here = { section: section, row: null, conditional: conditional }
     }
     if (typeof props.label === "string" && props.label.trim()) {
-      if (/\?$|^No\s/.test(props.label.trim())) return leave(object, "message")
+      if (/\?$|^No\s/.test(props.label.trim())) return leave(object, "message", seen)
       const row = { kind: "row", label: props.label.trim(), section: here.section ? here.section.label : "", words: [], conditional: conditional }
       if (typeof props.detail === "string" && props.detail.trim()) row.words.push(props.detail.trim())
       entries.push(row)
@@ -364,7 +369,7 @@ function index(panel, readType) {
       else if (holder) holder.words.push(found.label.trim())
       else if (found.prop === "options") unread.push({ label: found.label, why: "no row" })
     }
-    for (const child of whole.children) visit(child, here, entries, commands)
+    for (const child of whole.children) visit(child, here, entries, commands, within(seen, whole))
   }
 
   const top = outline(panel)
@@ -397,7 +402,8 @@ function index(panel, readType) {
     const asked = []
     // The Page in the Component: its title is the page's, not a section.
     for (const page of component ? component.children : []) {
-      for (const child of expand(page, new Set()).children) visit(child, start, entries, asked)
+      const whole = expand(page, new Set())
+      for (const child of whole.children) visit(child, start, entries, asked, within(new Set(), whole))
     }
     pages[id] = entries
     if (asked.length) commands[id] = asked

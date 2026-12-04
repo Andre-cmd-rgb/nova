@@ -168,13 +168,17 @@ ShellRoot {
   // Every label and title written as plain text in the files the pages use
   // (Panel.qml's pages, and each Settings file they name, and those name)
   // is found, as a section, a row or a word of one, or is left out for one
-  // of the reader's reasons; a part of a file the reader lost would be
-  // neither.
+  // of the reader's reasons, each time it is written: a text written twice
+  // is found, or left out, twice (a page's title is its name in the
+  // sidebar). What is left out is pinned: a part of a file the reader lost
+  // would be neither, or would be left out as something else.
   function covered() {
     const whole = index.reader(index.text(index.folder + "Panel.qml"), type => /^[A-Z]\w*$/.test(type) ? index.text(index.folder + type + ".qml") : "")
-    const have = new Set(test.pages.map(page => page.label))
-    for (const id in whole.pages) for (const entry of whole.pages[id]) [entry.label].concat(entry.words).forEach(text => have.add(text.trim()))
-    const reasons = new Map(whole.unread.map(left => [left.label.trim(), left.why]))
+    const have = new Map()
+    const count = text => have.set(text.trim(), (have.get(text.trim()) || 0) + 1)
+    test.pages.forEach(page => count(page.label))
+    for (const id in whole.pages) for (const entry of whole.pages[id]) [entry.label].concat(entry.words).forEach(count)
+    whole.unread.forEach(left => count(left.label))
     const panel = index.text(index.folder + "Panel.qml")
     const texts = new Map([["Panel", panel.slice(panel.indexOf("// ---- pages"))]])
     const queue = ["Panel"]
@@ -187,23 +191,28 @@ ShellRoot {
         }
       }
     }
-    const lost = []
-    let written = 0
+    const written = new Map()
+    let strings = 0
     for (const [file, text] of texts) {
       text.split("\n").forEach((line, n) => {
         for (const said of every(/\b(?:label|title)\s*:\s*"((?:[^"\\]|\\.)*)"/g, line)) {
           const value = JSON.parse("\"" + said[1] + "\"").trim()
           if (!value) continue
-          written++
-          if (!have.has(value) && !reasons.has(value)) lost.push(file + ".qml:" + (n + 1) + " " + value)
+          strings++
+          written.set(value, (written.get(value) || []).concat([file + ".qml:" + (n + 1)]))
         }
       })
     }
-    check(texts.size > 20 && written > 100, "the pages' files and what they write are read (" + texts.size + " files, " + written + " strings)")
-    same(lost, [], "every label and title they write is found, or left out for a reason")
-    const why = Array.from(new Set(whole.unread.map(left => left.why))).sort()
-    same(why.filter(reason => ["message", "no row", "overridden", "script", "sheet", "worked out"].indexOf(reason) < 0), [], "for one of the reader's reasons (" + why.join(", ") + ")")
-    check(reasons.get("Keep these display settings?") === "message" && reasons.get("Driver") === "sheet", "a question is a message, a sheet's row the sheet's")
+    const lost = []
+    for (const [value, places] of written) {
+      if ((have.get(value) || 0) < places.length) lost.push(value + " (" + (have.get(value) || 0) + " of " + places.join(", ") + ")")
+    }
+    check(texts.size > 20 && strings > 100, "the pages' files and what they write are read (" + texts.size + " files, " + strings + " strings)")
+    same(lost, [], "every label and title they write is found, or left out for a reason, as often as it is written")
+    same(whole.unread.map(left => left.why + ": " + left.label.trim()), [
+      "worked out: PASSWORD FOR", "overridden: CUSTOM DNS", "message: Keep these display settings?", "message: No printers",
+      "sheet: Name", "sheet: Driver", "no row: Today", "no row: Week", "no row: Today", "no row: Week"],
+      "and what is left out is what the pages leave out: a title worked out, one a page sets again, a question, the words for nothing, a sheet's rows, a range's options")
 
     later()
   }
@@ -244,6 +253,7 @@ Column {
   property var searchCommand: ["nova-privacy", "--json"]
   function plain(x) { return /[{]/.test(x) }
   function kind(x) { switch (x) { case /}/.test(x): return typeof /{/ } }
+  readonly property var near: x => /[{]/.test(x) + /}/.source.length
   Section {
     title: "CAMERA AND MICROPHONE"
     Toggle {
@@ -290,11 +300,16 @@ Column {
       ["row", "Wake on camera", "CAMERA AND MICROPHONE", [], true],
       ["row", "Wake word", "CAMERA AND MICROPHONE", ["At Home", "Away"], false],
       ["row", "Location services", "", [], true]],
-      "its view's sections, rows, details and options (from a property too), its Repeater's rows, and which may not show; past regular expressions after return, case and typeof; no label worked out, no button, no sheet, no question, nothing that says there is nothing")
+      "its view's sections, rows, details and options (from a property too), its Repeater's rows, and which may not show; past regular expressions after return, case, typeof, => and +; no label worked out, no button, no sheet, no question, nothing that says there is nothing")
     same(whole.unread.map(left => left.why + ": " + left.label), ["script: not a row", "worked out: Label: ", "message: Keep these settings?",
       "message: No cameras", "sheet: Sheet row", "sheet: Another sheet's row"], "what it leaves out, and why")
     same(whole.commands, { privacy: [["nova-privacy", "--json"]] }, "the command a view names for the rows it lists as it runs")
     same(pages.general.map(entry => entry.label), ["Name"], "the switch's default is a page too")
+    const looped = Search.index(panel.replace("PrivacyView { width: p.inner }", "Mirror {}"), type => ({
+      Mirror: `Column { Mirror {} Glass {} Line { label: "Mirror row" } }`,
+      Glass: `Column { Mirror {} Line { label: "Glass row" } }`
+    })[type] || "")
+    same(looped.pages.privacy.map(entry => entry.label), ["Glass row", "Mirror row"], "a file that uses its own type, or one that uses it back, is read once")
     same(Search.rowsOf('{"shortcuts":[{"section":"Windows","description":"Close window"},{"section":"Apps","label":"Terminal"}],"yours":[{"description":"SSH"}],"file":"x"}')
       .map(row => [row.label, row.section]), [["Close window", "Windows"], ["Terminal", "Apps"], ["SSH", ""]], "a command's rows: each object with a label or a description, in its section")
     same(Search.rowsOf("not json"), [], "and none from an answer that is not JSON")
