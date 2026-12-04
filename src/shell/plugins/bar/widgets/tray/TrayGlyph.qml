@@ -1,8 +1,12 @@
 import QtQuick
 import QtQuick.Effects
+import qs.Commons
 
-// A tray icon as Quickshell hands it over, an image:// URL that already
-// finds the icons an app keeps outside an icon theme. A symbolic one, named
+// A tray icon as Quickshell hands it over, an image:// URL: pixels the app
+// sent, or an icon's name, looked up in the theme and then in a folder the
+// app names (its IconThemePath), or a file's path. The app names the file,
+// and the folder, which may hold a pipe: those are shown from a copy, once
+// made (Commons/Pictures.qml). A symbolic one, named
 // "...-symbolic", is meant to take the colour of what it sits on: drawn as
 // it is, its fill, often near white, would vanish on a light bar, so it is
 // drawn in <tint> instead.
@@ -21,7 +25,7 @@ Item {
   Image {
     id: picture
     anchors.fill: parent
-    source: glyph.url
+    source: Pictures.safe(glyph.url)
     sourceSize.width: glyph.pixels
     sourceSize.height: glyph.pixels
     fillMode: Image.PreserveAspectFit
