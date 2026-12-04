@@ -7,6 +7,9 @@
 // Picker.qml is the window, FilePicker.qml the service that listens.
 
 var MODES = ["open", "save", "folder", "save-files"]
+// The most filters, choices, places and options a pick shows, and the most
+// names a save-files pick saves, every one of which the window lists:
+// nova-sessiond refuses a SaveFiles with more (filechooser.rs's SAVED).
 var LIMIT = 64
 
 // ---------------------------------------------------------------- the words
@@ -42,9 +45,23 @@ function list(value) {
   return Array.isArray(value) ? value.slice(0, LIMIT) : []
 }
 
+// A save-files pick's names, every one: null for more than LIMIT, or for
+// one that is no plain file's name (empty, a dot-file's, with a "/" or a
+// control code), as nova-sessiond refuses them: a name the window did not
+// list would be granted all the same.
+function savedNames(value) {
+  if (value === undefined) return []
+  if (!Array.isArray(value) || value.length > LIMIT) return null
+  var plain = value.every(function (name) {
+    return typeof name === "string" && name !== "" && name.charAt(0) !== "." && name.indexOf("/") < 0
+      && name.length <= 255 && !/[\u0000-\u001f\u007f-\u009f]/.test(name)
+  })
+  return plain ? value.slice() : null
+}
+
 // The first line of a pick as the window uses it, or null for a line that
-// is not one: not JSON, not a pick, a mode it does not know, or a folder
-// that is not an absolute path.
+// is not one: not JSON, not a pick, a mode it does not know, a folder that
+// is not an absolute path, or names to save it would not list.
 function parse(line) {
   var said
   try {
@@ -81,7 +98,8 @@ function parse(line) {
     places.push({ label: text(p.label) || baseName(p.path) || "/", path: normalize(p.path), glyph: text(p.glyph) })
   })
 
-  var files = list(said.files).filter(function (f) { return typeof f === "string" && f !== "" })
+  var files = said.mode === "save-files" ? savedNames(said.files) : []
+  if (files === null) return null
   var filter = Number.isInteger(said.filter) && said.filter >= 0 && said.filter < filters.length ? said.filter : 0
 
   return {
@@ -93,7 +111,7 @@ function parse(line) {
     folder: normalize(said.folder),
     name: said.mode === "save" ? text(said.name) : "",
     select: absolute(said.select) ? normalize(said.select) : "",
-    files: said.mode === "save-files" ? files : [],
+    files: files,
     filters: filters,
     filter: filter,
     choices: choices,

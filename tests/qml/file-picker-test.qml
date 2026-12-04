@@ -97,6 +97,13 @@ ShellRoot {
     return all.join(",")
   }
 
+  // 64 names to save, as many as the window lists.
+  readonly property var sixtyFour: {
+    var all = []
+    for (var i = 0; i < 64; i++) all.push("Holiday photo " + i + ".jpg")
+    return all
+  }
+
   function pick(extra) {
     return Object.assign({
       type: "pick", mode: "open", multiple: false, title: "", app: "", accept: "", folder: test.scratch, name: "", select: "",
@@ -189,6 +196,11 @@ ShellRoot {
     check(m.isImage("PNG") && m.isImage("avif") && !m.isImage("txt") && !m.isImage(""), "the images that get a picture")
     check(m.kindOf("PDF") === "pdf" && m.kindOf("rs") === "code" && m.kindOf("zip") === "archive" && m.kindOf("xyz") === "file" && m.fileGlyph(true, "") === m.glyph("folder"), "a file's kind and glyph")
     check(m.savesLine(["a.txt", "b.txt"]) === "Saves 2 files: a.txt, b.txt" && m.savesLine(["a"]) === "Saves 1 file: a", "what save-files says")
+    var saving = function (files) { return m.parse(JSON.stringify(pick({ mode: "save-files", folder: "/h", files: files }))) }
+    var seventy = test.sixtyFour.concat([".vimrc", ".gitconfig", "x.txt"])
+    check(saving(test.sixtyFour).files.length === 64 && saving(seventy) === null && saving(["a.txt", ".vimrc"]) === null
+      && saving(["a.txt", "../b"]) === null && saving(["a.txt", ""]) === null && saving(["a\nb"]) === null && saving(["a.txt", 7]) === null,
+      "save-files: up to 64 names, each a plain file's, or no pick (67 names with .vimrc, a dot-file, a path)")
     check(m.placeFor([{ path: "/h" }, { path: "/h/Docs" }, { path: "/" }], "/h/Docs/x") === 1 && m.placeFor([{ path: "/h" }], "/hh") === -1, "the place holding a folder: the longest")
     check(m.resolveLocation("~", "/h", "/f") === "/h" && m.resolveLocation("~/x", "/h", "/f") === "/h/x" && m.resolveLocation("y", "/h", "/f") === "/f/y" && m.resolveLocation("/a/../b", "/h", "/f") === "/b",
       "a typed location")
@@ -452,11 +464,14 @@ ShellRoot {
       },
       function () { return appA.connected && !picker.window },
       // ---- save-files ----
-      function () { say(appA, pick({ mode: "save-files", files: ["a.txt", "b.txt"], places: places })) },
+      function () { say(appA, pick({ mode: "save-files", files: test.sixtyFour, places: places })) },
       function () { return ready() },
       function () {
         var w = win()
-        check(w.title === "Save Files" && w.request.files.length === 2, "a save-files window")
+        check(w.title === "Save Files" && w.request.files.length === 64, "a save-files window")
+        var list = w.savesList
+        check(test.sixtyFour.every(function (n) { return list.text.indexOf(n) >= 0 }) && !list.truncated && list.lineCount > 1,
+          "it lists every name it saves, none cut off")
         w.choose(rowOf("docs"), Qt.NoModifier)
         w.accept()
       },

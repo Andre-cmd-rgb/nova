@@ -20,6 +20,13 @@
 //! it: with its aliases and its subtypes (text/plain is every text file).
 //! Each app's last folder and the hidden files' switch are remembered.
 //!
+//! SaveFiles grants each name the app gives in the folder chosen, so the
+//! window lists every one, and nothing else is granted: a request with more
+//! than `SAVED` names, the most it lists, or with a name that is no plain
+//! file's (a dot-file's such as .vimrc, one with a "/"), is refused (2)
+//! before any window, where one Enter would have given the app the user's
+//! settings, and the code they run.
+//!
 //! Without a shell to ask on, the request goes on to GTK's portal, whose
 //! window asks instead.
 //!
@@ -47,6 +54,7 @@ use nova_sd::{
 
 use crate::common::{write_atomically, Context, Waker};
 use crate::inhibit::{self, Inhibitor};
+use crate::say;
 use crate::wallpaper;
 use nova_sd::json::{self, quote, Json};
 
@@ -67,6 +75,9 @@ const LONGEST: u64 = 4 << 20;
 const PATIENCE: Duration = Duration::from_secs(3);
 /// The apps whose last folder is remembered.
 const REMEMBERED: usize = 50;
+/// The most names SaveFiles saves at once: as many as the window lists
+/// (FilePickerModel.js's LIMIT), so that none is granted unseen.
+pub const SAVED: usize = 64;
 
 const SUCCESS: u32 = 0;
 const CANCELLED: u32 = 1;
@@ -319,6 +330,53 @@ fn bytes_text(value: Option<&Value>) -> String {
         bytes.pop();
     }
     String::from_utf8(bytes).unwrap_or_default()
+}
+
+/// Why <name> is no name SaveFiles saves under, or none for a plain file's
+/// name: a dot-file's is refused (the settings Nova and other programs keep
+/// in home, such as ~/.bashrc, run at the next login), as is one with a "/"
+/// (a path, not a name), an empty one, one too long for a file, or one with
+/// a control code, which the window could not show as it is.
+fn name_problem(name: &str) -> Option<&'static str> {
+    if name.is_empty() {
+        Some("an empty name")
+    } else if name.starts_with('.') {
+        Some("a dot-file's name")
+    } else if name.contains('/') {
+        Some("a name with a /")
+    } else if name.len() > 255 {
+        Some("a name longer than a file's")
+    } else if name.chars().any(char::is_control) {
+        Some("a name with a control code")
+    } else {
+        None
+    }
+}
+
+/// SaveFiles' names (its `files`), each a plain file's name, or why the
+/// request is refused: more than `SAVED`, the most the window lists, or a
+/// name `name_problem` refuses. None given is none saved.
+pub fn save_files(options: &Value) -> Result<Vec<String>, String> {
+    let given = options.get("files").and_then(Value::as_list).unwrap_or(&[]);
+    if given.len() > SAVED {
+        return Err(format!(
+            "{} names, more than the {SAVED} the window lists",
+            given.len()
+        ));
+    }
+    given
+        .iter()
+        .map(|file| {
+            let name = bytes_text(Some(file));
+            match name_problem(&name) {
+                Some(problem) => {
+                    let shown: String = name.chars().take(40).collect();
+                    Err(format!("{problem}, {shown:?}"))
+                }
+                None => Ok(name),
+            }
+        })
+        .collect()
 }
 
 /// A label without GTK's mnemonic underscores.
@@ -706,18 +764,9 @@ pub fn pick(
             .unwrap_or(home)
             .to_owned();
     }
+    // A request with a name refused never gets here (handle()).
     let files: Vec<String> = if mode == Mode::SaveFiles {
-        o.get("files")
-            .and_then(Value::as_list)
-            .unwrap_or(&[])
-            .iter()
-            .map(|f| bytes_text(Some(f)))
-            .filter_map(|f| {
-                Path::new(&f)
-                    .file_name()
-                    .map(|n| n.to_string_lossy().into_owned())
-            })
-            .collect()
+        save_files(o).unwrap_or_default()
     } else {
         Vec::new()
     };
@@ -1023,6 +1072,17 @@ fn handle(
     let title = args.get(3).and_then(Value::as_str).unwrap_or("").to_owned();
     let empty = Value::options(Vec::<(&str, Value)>::new());
     let options = args.get(4).unwrap_or(&empty);
+    // SaveFiles saves only names the window lists, each a plain file's: a
+    // request with more, or with a dot-file's, is refused before any window.
+    if mode == Mode::SaveFiles {
+        if let Err(why) = save_files(options) {
+            say!(DUTY, "refused {app_id:?}'s SaveFiles: {why}");
+            return Ok(vec![
+                Value::Uint32(ENDED),
+                Value::options(Vec::<(&str, Value)>::new()),
+            ]);
+        }
+    }
     let request = Request {
         mode,
         app_id: &app_id,
@@ -1692,6 +1752,52 @@ mod tests {
         assert_eq!(unpercent("/a%20b%zz%"), "/a b%zz%");
     }
 
+    fn files_value(names: &[&str]) -> Value {
+        Value::options(vec![(
+            "files",
+            Value::Array("ay".into(), names.iter().map(|n| path_bytes(n)).collect()),
+        )])
+    }
+
+    #[test]
+    fn save_files_takes_only_plain_names_and_no_more_than_the_window_lists() {
+        let names: Vec<String> = (0..SAVED).map(|i| format!("photo {i}.jpg")).collect();
+        let all: Vec<&str> = names.iter().map(String::as_str).collect();
+        assert_eq!(save_files(&files_value(&all)).unwrap(), names);
+        assert!(save_files(&no_options()).unwrap().is_empty());
+        // 67 names, as an app asked in the path sweep (B9): three more than
+        // the window lists, ~/.vimrc among them.
+        let mut more = all.clone();
+        more.extend([".vimrc", ".gitconfig", "x.txt"]);
+        let why = save_files(&files_value(&more)).unwrap_err();
+        assert!(why.starts_with("67 names"), "{why}");
+        let long = "x".repeat(256);
+        for bad in [
+            ".vimrc",
+            ".",
+            "..",
+            "a/b",
+            "../Documents",
+            "",
+            "a\nb",
+            "tab\there",
+            &long,
+        ] {
+            assert!(
+                save_files(&files_value(&["notes.txt", bad])).is_err(),
+                "{bad:?} taken"
+            );
+        }
+        let not_text = Value::options(vec![(
+            "files",
+            Value::Array(
+                "ay".into(),
+                vec![Value::Array("y".into(), vec![Value::Byte(0xE9)])],
+            ),
+        )]);
+        assert!(save_files(&not_text).is_err(), "a name that is not text");
+    }
+
     #[test]
     fn uris_and_save_names_are_the_portals() {
         assert_eq!(
@@ -1842,13 +1948,7 @@ mod tests {
         );
         assert_eq!(p.select, format!("{pictures}/cat.png"));
 
-        let options = Value::options(vec![(
-            "files",
-            Value::Array(
-                "ay".into(),
-                vec![path_bytes("/tmp/one.txt"), path_bytes("two.txt")],
-            ),
-        )]);
+        let options = files_value(&["one.txt", "two.txt"]);
         let request = Request {
             mode: Mode::SaveFiles,
             app_id: "",
@@ -2135,6 +2235,72 @@ mod tests {
             )
             .unwrap();
         assert_eq!(answer[0], Value::Uint32(ENDED));
+    }
+
+    #[test]
+    fn save_files_grants_only_the_names_the_window_lists() {
+        let dir = scratch("fc-bus-save-files");
+        let Some((bus, ctx, setup)) = start(&dir) else {
+            return;
+        };
+        let into = setup.home.join("Pictures");
+        let answer = format!(
+            r#"{{"type":"answer","paths":[{}],"filter":-1,"choices":{{}},"hidden":false}}"#,
+            quote(&into.to_string_lossy())
+        );
+        let shell = shell(&ctx.runtime, vec![Some(Box::leak(answer.into_boxed_str()))]);
+        let app = Bus::connect(&bus.address).unwrap();
+        let save = |handle: &str, names: &[&str]| {
+            app.call(
+                NAME,
+                PATH,
+                INTERFACE,
+                "SaveFiles",
+                &args(
+                    &format!("/org/freedesktop/portal/desktop/request/1_1/{handle}"),
+                    files_value(names),
+                ),
+            )
+            .unwrap()
+        };
+        let names: Vec<String> = (0..SAVED).map(|i| format!("photo {i}.jpg")).collect();
+        let all: Vec<&str> = names.iter().map(String::as_str).collect();
+
+        // 67 names, ~/.vimrc among them: refused, with no window to say so.
+        let mut more = all.clone();
+        more.extend([".vimrc", ".gitconfig", "x.txt"]);
+        assert_eq!(save("a", &more)[0], Value::Uint32(ENDED));
+        // A dot-file's name, or a path, among a few.
+        assert_eq!(save("b", &["notes.txt", ".vimrc"])[0], Value::Uint32(ENDED));
+        assert_eq!(
+            save("c", &["notes.txt", "../.bashrc"])[0],
+            Value::Uint32(ENDED)
+        );
+        assert!(
+            shell
+                .heard
+                .recv_timeout(Duration::from_millis(300))
+                .is_err(),
+            "the window was asked"
+        );
+
+        // 64 names: the window lists them all, and all are granted.
+        let answer = save("d", &all);
+        let line = json::parse(&shell.heard.recv().unwrap()).unwrap();
+        let listed: Vec<&str> = line
+            .get("files")
+            .and_then(Json::as_array)
+            .unwrap()
+            .iter()
+            .filter_map(Json::as_str)
+            .collect();
+        assert_eq!(listed, all);
+        assert_eq!(answer[0], Value::Uint32(SUCCESS));
+        let granted: Vec<String> = names
+            .iter()
+            .map(|n| uri(&format!("{}/{n}", into.to_string_lossy())))
+            .collect();
+        assert_eq!(answer[1].get("uris"), Some(&Value::strings(&granted)));
     }
 
     #[test]
