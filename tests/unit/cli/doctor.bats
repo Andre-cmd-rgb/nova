@@ -581,11 +581,11 @@ ram_firmware() { # line...
     "29191 rustc[673600]: segfault at 0 ip 00007f97e443555a sp 00007f97e14fa290 error 4 in libLLVM.so.23.1[5c055a,7f97e43e1000+5bad000] likely on CPU 11 (core 3, socket 0)"
   run doctor
   [ "$status" -eq 0 ]
-  [[ $output == *"warn  crashes at 4 different places in the last day (libLLVM.so.23.1 3 times, from rustc; Hyprland once): crashes spread over different places can come from bad memory, or a processor run past its limits"* ]]
+  [[ $output == *"warn  crashes at 4 different places in the last day (libLLVM.so.23.1 3 times, from rustc and opt cgu.0; Hyprland 3 times, at one place): crashes spread over different places can come from bad memory, or a processor run past its limits"* ]]
   # Three places warn; two do not.
   sed -i '/rustc\[673600\]/d' "$SCRATCH/kernel-log"
   run doctor
-  [[ $output == *"warn  crashes at 3 different places in the last day (libLLVM.so.23.1 twice, from rustc; Hyprland once)"* ]]
+  [[ $output == *"warn  crashes at 3 different places in the last day (libLLVM.so.23.1 twice, from rustc and opt cgu.0; Hyprland 3 times, at one place)"* ]]
   sed -i '/opt cgu.0/d' "$SCRATCH/kernel-log"
   run doctor
   [[ $output != *"different places"* ]]
@@ -600,7 +600,11 @@ ram_firmware() { # line...
     "300 make[1003]: segfault at 0 ip 00007f3333000300 sp 00007ffd00000000 error 6 in libc.so.6[b3300,7f3332f4d000+175000] likely on CPU 3 (core 3, socket 0)" \
     "400 traps: git[1004] general protection fault ip:7f4444000400 sp:7ffd00000000 error:0 in libc.so.6[c4400,7f4443f3c000+175000]"
   run doctor
-  [[ $output == *"warn  crashes at 4 different places in the last day (libc.so.6 4 times, from bash)"* ]]
+  [[ $output == *"warn  crashes at 4 different places in the last day (libc.so.6 4 times, from bash, python3, make and git)"* ]]
+  # More than four named: the rest counted.
+  printf '[  500.000000] kernel: %s\n' "cc1plus[1005]: segfault at 0 ip 00007f5555000500 sp 00007ffd00000000 error 4 in libc.so.6[d5500,7f5554f2b000+175000]" >>"$SCRATCH/kernel-log"
+  run doctor
+  [[ $output == *"warn  crashes at 5 different places in the last day (libc.so.6 5 times, from bash, python3, make, git and 1 more)"* ]]
 }
 
 @test "as root, the doctor drops the test seams before it reads one, NOVA_PATCH_RAM (a file it sources) among them" {

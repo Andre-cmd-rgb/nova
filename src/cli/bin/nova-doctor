@@ -649,13 +649,13 @@ kernel_faults() { # <since>: the kernel's time a day ago, or nothing
       rank["gpu"] = 1; rank["wifi"] = 2; rank["bluetooth"] = 3; rank["nvme"] = 4
       rank["usb"] = 5; rank["thermal"] = 6; rank["mce"] = 7; rank["memory"] = 8; rank["crash"] = 9
     }
-    # A crash in a day, counted when it was at a place in the code no crash
-    # before it was: the file the kernel names after " in " (the program, or
-    # a library) and the offset in it, "libc.so.6[9a100" of "in
-    # libc.so.6[9a100,7f1110f66000+175000]"; the file alone from a kernel
-    # that gives no offset, and the name of the program (or of its thread)
-    # where it names no file. Each file is said with how many places in it,
-    # and the program that crashed there first, where that is another.
+    # A crash in a day, at a place in the code: the file the kernel names
+    # after " in " (the program, or a library) and the offset in it,
+    # "libc.so.6[9a100" of "in libc.so.6[9a100,7f1110f66000+175000]"; the
+    # file alone from a kernel that gives no offset, and the name of the
+    # program (or of its thread) where it names no file. Each file is said
+    # with its crashes, at how many places when fewer, and the programs that
+    # crashed in it, where they are others: the first four named.
     function crashed(name, rest,   file, place) {
       if (since != "" && t <= since) return
       gsub(/[[:cntrl:]]/, "?", name)
@@ -664,13 +664,22 @@ kernel_faults() { # <since>: the kernel's time a day ago, or nothing
       gsub(/[[:cntrl:]]/, "?", file)
       place = file
       if (match(rest, / in [^ []+\[[0-9a-f]+,/)) place = substr(rest, RSTART + 4, RLENGTH - 5)
-      if (place in crashed_at) return
-      crashed_at[place] = 1
-      places++
-      if (!(file in in_file)) { files[++file_count] = file; first_from[file] = name }
-      in_file[file]++
+      if (!(file in crashes_in)) files[++file_count] = file
+      crashes_in[file]++
+      if (!(place in crashed_at)) { crashed_at[place] = 1; places++; places_in[file]++ }
+      if (name != file && !((file, name) in from_seen)) {
+        from_seen[file, name] = 1
+        if (++from_count[file] <= 4) from_name[file, from_count[file]] = name
+      }
     }
     function times(n) { return n == 1 ? "once" : n == 2 ? "twice" : n " times" }
+    # "bash", "bash and git", "bash, python3, make and git", "... and 2 more"
+    function from_said(f,   n, i, said) {
+      n = from_count[f] > 4 ? 4 : from_count[f]
+      for (i = 1; i <= n; i++) said = said (i == 1 ? "" : i == n && from_count[f] <= 4 ? " and " : ", ") from_name[f, i]
+      if (from_count[f] > 4) said = said " and " (from_count[f] - 4) " more"
+      return said
+    }
     # "[   12.345678] kernel: amdgpu 0000:03:00.0: ring ...", as
     # journalctl -o short-monotonic writes it: the driver, the device and its
     # message, a line with no time counting at 0.
@@ -806,10 +815,12 @@ kernel_faults() { # <since>: the kernel's time a day ago, or nothing
         for (n = 1; n <= file_count && n <= 4; n++) {
           best = 0
           for (i = 1; i <= file_count; i++)
-            if (!(i in told) && (best == 0 || in_file[files[i]] > in_file[files[best]])) best = i
+            if (!(i in told) && (best == 0 || places_in[files[i]] > places_in[files[best]])) best = i
           told[best] = 1
           f = files[best]
-          crashes = crashes (crashes == "" ? "" : "; ") f " " times(in_file[f]) (first_from[f] != f ? ", from " first_from[f] : "")
+          crashes = crashes (crashes == "" ? "" : "; ") f " " times(crashes_in[f])
+          if (places_in[f] < crashes_in[f]) crashes = crashes ", at " (places_in[f] == 1 ? "one place" : places_in[f] " places")
+          if (from_count[f]) crashes = crashes ", from " from_said(f)
         }
         if (file_count > 4) crashes = crashes "; and " (file_count - 4) " more"
         print rank["crash"] "\tcrash\t" crashes "\t" places "\t0\t" file_count
