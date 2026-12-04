@@ -60,7 +60,11 @@ function finish(   o, k, held, n, made, i) {
       if (sect(made[i]) || made[i] == "Component" || made[i] == "component") held = 1
     if (!held) printf "%s:%d: a %s outside a Section stands bare: put it in one\n", file, rowLine[k], rowType[k]
   }
+  # What each Section holds: every object's is kept, as one may turn out a
+  # Section once the file is read (Group { ... } over component Group:
+  # Section {).
   for (o = 1; o <= objects; o++) {
+    if (!sect(objType[o])) continue
     held = 0
     for (k = 1; k <= kids[o]; k++) {
       if (isRow[kidType[o, k]] || fileRow[kidType[o, k]]) held = 1
@@ -125,9 +129,9 @@ END { finish() }
         sub(/[ \t]+$/, "", type)
         named = substr(before, 1, RSTART - 1) ~ /[A-Za-z0-9_\]][ \t]*:[ \t]*\[?[ \t]*$/ || substr(before, 1, RSTART - 1) ~ /,[ \t]*$/
       }
-      # One of what a Section holds.
+      # One of what an object holds, kept for finish().
       repKid[depth + 1] = ""
-      if (depth > 0 && sect(stack[depth]) && !named && !declared && type != "") {
+      if (depth > 0 && objectAt[depth] && !named && !declared && type != "") {
         o = objectAt[depth]
         k = ++kids[o]
         kidType[o, k] = type; kidLine[o, k] = FNR; kidMeant[o, k] = allowed
@@ -146,13 +150,15 @@ END { finish() }
         for (d = 1; d <= depth; d++) rowHolders[rowsSeen] = rowHolders[rowsSeen] " " stack[d]
       }
       stack[++depth] = type
-      if (sect(type)) { objectAt[depth] = ++objects; kids[objects] = 0 }
+      objectAt[depth] = 0
+      if (type != "" && type != "component") { objectAt[depth] = ++objects; kids[objects] = 0; objType[objects] = type }
     } else if (c == "}" && depth > 0) {
       depth--
     } else if (c == "[") {
       # A list (footer: [ ... ]): what is in it is the list's.
       repKid[depth + 1] = ""
       stack[++depth] = "["
+      objectAt[depth] = 0
     } else if (c == "]" && depth > 0) {
       depth--
     }

@@ -8,7 +8,9 @@
 # in a card of its own: settings-rows.awk finds one. It finds words or a
 # button beside a Section's rows too, which the frame would hold unpadded,
 # against its edge: they go in a Block, a row of their own, or under the
-# group.
+# group. And it finds a section's title drawn by a PanelSectionHeader
+# outside Section.qml, which would stand at the page's edge rather than in
+# the column every Section's title stands in.
 
 load ../test_helper
 
@@ -229,5 +231,37 @@ Q
 View.qml:6
 View.qml:10
 View.qml:24
+Q
+}
+
+@test "the check reads the words in a Section component used before it is declared" {
+  setup_scratch
+  mkdir -p "$SCRATCH/settings"
+  # Found: 4 (beside a row of a Group, a Section declared under it). Not:
+  # 8 (in a Group of no row: bare), 11 (in a Column of the same name's
+  # place before: no Section).
+  cat >"$SCRATCH/settings/View.qml" <<'Q'
+Column {
+  Group {
+    Line { label: "A" }
+    Caption { text: "Beside" }
+  }
+  Group {
+    title: "BARE"
+    Caption { text: "Bare words" }
+  }
+  Column {
+    Caption { text: "Not in a Section" }
+  }
+  component Group: Section {
+    width: parent.width
+  }
+}
+Q
+  run found "$SCRATCH/settings"
+  teardown_scratch
+  [ "$status" -eq 0 ]
+  diff <(printf '%s\n' "$output" | cut -d: -f1-2) - <<'Q'
+View.qml:4
 Q
 }
