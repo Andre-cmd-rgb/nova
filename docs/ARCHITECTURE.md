@@ -454,6 +454,7 @@ The rest is in the release's folder of the `nova-packages` bucket on Cloudflare 
 - **One file:** the released `nova-usb` is one file, so `tools/inline-ui` writes `ui.bash` and the wordmark into it.
 - **memtest86+** is in a stick's boot menu.
 - **One root step:** everything that writes a disk runs in one root step (`nova-usb write`), which checks the device again before touching it. `tests/usb/stick-test` runs it against a loop device in CI.
+- **Root's own copy of the ISO:** the root step never mounts the ISO where the wizard checked it, in the account's cache or wherever `--iso` found it, which any program of the account's could change until root reads it (the security sweep of 2026-12-04, B8). It copies the ISO, with its `.sha256` and `.sig`, into a folder of its own in `/var/tmp` (on disk; on btrfs the copy shares the ISO's blocks), and checks the copy there: the SHA-256 the wizard saw, which the plan records (`iso_sha256`), and for a release's ISO (`iso_signed=1`) Nova's signature on the `.sha256` that names it. Only that copy is mounted, and it goes when the root step ends.
 
 ### A portable stick
 
@@ -461,7 +462,7 @@ A portable stick is Nova installed on a USB disk of 32 GB or more, to start any 
 
 **How `nova usb`'s Portable makes one:** the release's own installer does it. Its root step (`nova-usb write-portable`):
 
-1. mounts the ISO's live system read-only under a tmpfs overlay, with this computer's `/dev`, udev and network but no `efivarfs`;
+1. mounts the ISO's live system, from its own checked copy of the ISO, read-only under a tmpfs overlay, with this computer's `/dev`, udev and network but no `efivarfs`;
 2. runs `nova-install --portable <disk>` in it, on the terminal.
 
 The live stick's `nova-install-start` offers the same when a USB disk sits beside it.

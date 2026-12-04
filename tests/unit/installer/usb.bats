@@ -8,6 +8,8 @@ setup() {
   export NOVA_USB_CACHE="$SCRATCH/cache"
   export NOVA_USB_SYSROOT="$SCRATCH/sys"
   export NOVA_USB_UDEV_RULE="$SCRATCH/rules.d/90-nova-usb.rules"
+  # Where the writer copies the ISO, which is root's /var/tmp.
+  export NOVA_USB_ISO_COPIES="$SCRATCH/var-tmp"
   mkdir -p "$NOVA_USB_HOME" "$NOVA_USB_SYSROOT" "$SCRATCH/plan"
   # shellcheck source=/dev/null
   source "$REPO_ROOT/installer/nova-usb"
@@ -140,6 +142,7 @@ EOF
 wizard_setup() {
   ISO=$SCRATCH/nova.iso DRY=1
   head -c 1000 /dev/zero >"$ISO"
+  ISO_SHA256=$(sha256sum <"$ISO") ISO_SHA256=${ISO_SHA256%% *} ISO_SIGNED=0
   stick_candidates() { printf '/dev/sdx\t%s\tCruzer\tS1\n' "$((32 * GB))"; }
   disk_contents() { echo 'sdx1  28G  exfat  "old"'; }
   mounted_partitions() { :; }
@@ -169,7 +172,10 @@ wizard_setup() {
   [[ $(plan_value "$PLAN" installer_mib) =~ ^[1-9][0-9]*$ ]]
   [ "$(plan_value "$PLAN" keymap)" = es ]
   # The writer's orders and nothing else.
-  [ "$(cut -d= -f1 "$PLAN/plan.env" | paste -sd' ')" = "device size serial iso installer_mib keymap" ]
+  [ "$(cut -d= -f1 "$PLAN/plan.env" | paste -sd' ')" = "device size serial iso iso_sha256 iso_signed installer_mib keymap" ]
+  # The ISO as the wizard saw it, which the writer's own copy must be.
+  [ "$(plan_value "$PLAN" iso_sha256)" = "$(sha256sum <"$ISO" | cut -d' ' -f1)" ]
+  [ "$(plan_value "$PLAN" iso_signed)" = 0 ]
   # The stick's list shows what is on each; the summary what is erased, and
   # how much of the stick the installer takes.
   grep -q -- 'sdx  32.0 GB  Cruzer  ·  sdx1  28G  exfat  "old"' "$GUM_LOG"
@@ -252,7 +258,7 @@ wizard_setup() {
   [ "$(gum_replies_left)" = 0 ]
   [ "$MODE" = portable ]
   fails grep -q -- --password "$GUM_LOG"
-  [ "$(cut -d= -f1 "$PLAN/plan.env" | paste -sd' ')" = "mode device size serial iso keymap" ]
+  [ "$(cut -d= -f1 "$PLAN/plan.env" | paste -sd' ')" = "mode device size serial iso iso_sha256 iso_signed keymap" ]
   [ "$(plan_value "$PLAN" mode)" = portable ]
   [ "$(plan_value "$PLAN" device)" = /dev/sdx ]
   [ "$(plan_value "$PLAN" keymap)" = es ]
@@ -484,5 +490,122 @@ https://packages.example.org/v1.0.0/nova-1.0.0-x86_64.iso" ]
   run fetch_release
   [ "$status" -ne 0 ]
   [[ $(said "$output") == *"release.toml is not signed by Nova's key"* ]]
+}
+
+# B8 of the security sweep of 2026-12-04: the writer, as root, mounted the
+# ISO where the wizard had checked it as the account, minutes before, and a
+# Flatpak app given the cache folder could have changed it meanwhile; in
+# portable mode root then runs the ISO's installer. Root copies it into a
+# folder of its own and checks that copy, and mounts nothing else.
+
+# checked_iso as the writer runs it, in a shell of its own that cleans up as
+# the writer's does: what it said, and its status, as run gives them.
+check_as_writer() {
+  run timeout 60 bash -c 'source "$1"; trap writer_cleanup EXIT; checked_iso "$2"; echo "checked: $ISO_CHECKED"' _ \
+    "$REPO_ROOT/installer/nova-usb" "$PLAN"
+}
+
+# A release's ISO from fetch_release, and the plan the wizard writes for it.
+release_plan() {
+  serve_release
+  ISO=$(fetch_release 2>/dev/null)
+  HASH=$(listed_sha256 "$ISO.sha256" "${ISO##*/}")
+  write_plan_env "$PLAN" device=/dev/sdx "iso=$ISO" "iso_sha256=$HASH" iso_signed=1
+}
+
+@test "the writer's ISO is a copy of root's own, checked there against the hash the wizard saw and Nova's signature" {
+  release_plan
+  [[ $HASH =~ ^[0-9a-f]{64}$ ]]
+  checked_iso "$PLAN" 2>/dev/null
+  [[ $ISO_CHECKED == "$NOVA_USB_ISO_COPIES"/nova-usb-iso.*/nova-1.0.0-x86_64.iso ]]
+  [ "$(stat -c %a "${ISO_CHECKED%/*}")" = 700 ]
+  cmp "$ISO" "$ISO_CHECKED"
+  # What the account changes afterwards is not what is mounted.
+  echo trojan >"$ISO"
+  [ "$(cat "$ISO_CHECKED")" = 'an ISO' ]
+  # The copy goes with the writer.
+  writer_cleanup
+  [ ! -e "${ISO_CHECKED%/*}" ]
+  # --iso's ISO, which nothing signed, is held to the hash alone.
+  write_plan_env "$PLAN" "iso=$SCRATCH/served/nova-1.0.0-x86_64.iso" "iso_sha256=$HASH" iso_signed=0
+  check_as_writer
+  [ "$status" -eq 0 ]
+  [[ ${lines[-1]} == "checked: $NOVA_USB_ISO_COPIES"/nova-usb-iso.*/nova.iso ]]
+  [ -z "$(ls -A "$NOVA_USB_ISO_COPIES")" ]
+}
+
+@test "an ISO that changed, or was swapped for a link or a FIFO, after the wizard checked it is never mounted" {
+  release_plan
+  cp "$ISO" "$SCRATCH/good.iso"
+  # Changed: a release's file that no longer matches its .sha256.
+  echo trojan >"$ISO"
+  check_as_writer
+  [ "$status" -eq 1 ]
+  [[ $(said "$output") == *"nova-1.0.0-x86_64.iso changed since it was checked; nothing was written"* ]]
+  [ -z "$(ls -A "$NOVA_USB_ISO_COPIES")" ]
+  # A link to a file that matches: copied as the link, and refused.
+  rm "$ISO"
+  ln -s "$SCRATCH/good.iso" "$ISO"
+  check_as_writer
+  [ "$status" -eq 1 ]
+  [[ $(said "$output") == *"is not a file; nothing was written"* ]]
+  # A FIFO: refused at once, never read.
+  rm "$ISO"
+  mkfifo "$ISO"
+  check_as_writer
+  [ "$status" -eq 1 ]
+  [[ $(said "$output") == *"is not a file; nothing was written"* ]]
+  [ -z "$(ls -A "$NOVA_USB_ISO_COPIES")" ]
+  # --iso's: a hash that is not the wizard's.
+  write_plan_env "$PLAN" "iso=$SCRATCH/good.iso" "iso_sha256=$(printf 0%.0s {1..64})" iso_signed=0
+  check_as_writer
+  [ "$status" -eq 1 ]
+  [[ $(said "$output") == *"good.iso changed since it was checked"* ]]
+}
+
+@test "a release's ISO whose .sha256 changed, or was signed by another key, is never mounted" {
+  release_plan
+  local other
+  # Another ISO and its .sha256, whose old signature no longer fits.
+  echo 'another ISO' >"$ISO"
+  (cd "${ISO%/*}" && sha256sum -- "${ISO##*/}" >"${ISO##*/}.sha256")
+  write_plan_env "$PLAN" device=/dev/sdx "iso=$ISO" "iso_sha256=$(sha256sum <"$ISO" | cut -d' ' -f1)" iso_signed=1
+  check_as_writer
+  [ "$status" -eq 1 ]
+  [[ $(said "$output") == *"nova-1.0.0-x86_64.iso.sha256 is not signed by Nova's key; nothing was written"* ]]
+  # Signed again, by a key that is not Nova's.
+  other=$SCRATCH/gnupg-other
+  mkdir -m 700 "$other"
+  GNUPGHOME=$other gpg --batch --quiet --passphrase '' --quick-gen-key 'Other <other@example.org>' ed25519 sign never 2>/dev/null
+  GNUPGHOME=$other gpg --batch --quiet --yes --detach-sign --output "$ISO.sha256.sig" -- "$ISO.sha256"
+  check_as_writer
+  [ "$status" -eq 1 ]
+  [[ $(said "$output") == *"is not signed by Nova's key"* ]]
+  # Nova's signature, on a .sha256 that names another ISO than the plan's.
+  test_sign "$ISO.sha256"
+  write_plan_env "$PLAN" device=/dev/sdx "iso=$ISO" "iso_sha256=$(printf 0%.0s {1..64})" iso_signed=1
+  check_as_writer
+  [ "$status" -eq 1 ]
+  [[ $(said "$output") == *"names another ISO than the one checked before"* ]]
+  [ -z "$(ls -A "$NOVA_USB_ISO_COPIES")" ]
+}
+
+# What runs as root can only be read here: each writer checks its copy
+# before it touches the stick, and mounts that copy alone.
+@test "the writers mount no ISO but the copy checked_iso checked" {
+  local writer body
+  for writer in write_stick write_portable; do
+    body=$(declare -f "$writer")
+    grep -q 'checked_iso "$plan"' <<<"$body"
+    # checked first, then the stick.
+    [ "$(grep -nE 'checked_iso|check_stick' <<<"$body" | cut -d: -f2- | sed -E 's/^ +//; s/ .*//' | paste -sd' ')" = "checked_iso check_stick" ]
+  done
+  [ "$(declare -f write_stick | grep -cE 'mount .*loop')" -eq 1 ]
+  declare -f write_stick | grep -qE 'mount -o loop,ro -- "\$ISO_CHECKED"'
+  declare -f write_portable | grep -qE 'installer_up "\$ISO_CHECKED"'
+  # installer_up mounts the ISO it is given, and the live system inside it.
+  [ "$(declare -f installer_up | grep -cE 'mount .*loop')" -eq 2 ]
+  declare -f installer_up | grep -qE 'mount -o loop,ro -- "\$1"'
+  fails grep -qE '\$\{?iso\}?' <<<"$(declare -f write_stick write_portable)"
 }
 

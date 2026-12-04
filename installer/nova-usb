@@ -27,6 +27,14 @@
 #   nova usb                 the wizard
 #   nova usb --iso <file>    this ISO rather than the latest release's, taken as
 #                            it is, with no signature checked
+#
+# The writer, as root, never mounts the ISO where it was checked, in your
+# cache or wherever --iso found it: until the moment root reads it, any
+# program of yours could change it, a Flatpak app given your cache folder
+# among them. Root copies it, with its .sha256 and .sig, into a folder of its
+# own and checks the copy there: the SHA-256 the wizard saw (the plan's), and
+# for a release's ISO, Nova's signature on the .sha256. Only that copy is
+# mounted.
 #   nova usb --dry-run       everything but the writing
 #   nova usb --help          this text
 #
@@ -181,12 +189,18 @@ download() { # url file
 }
 
 # Checks file.sig against Nova's key alone, not the keyring pacman trusts,
-# which holds every Arch packager's. gpgv reads only an unarmored key.
-signed_by_nova() { # file
-  local keyring status=0
-  keyring=$(mktemp)
-  if ! release_key | gpg --batch --dearmor >"$keyring" 2>/dev/null ||
-    ! gpgv --quiet --keyring "$keyring" "$1.sig" "$1" >/dev/null 2>&1; then
+# which holds every Arch packager's. gpgv reads only an unarmored key. Given
+# a folder (the writer's own, as root), gpg keeps everything there, root's
+# home untouched; else the key goes in a file of /tmp.
+signed_by_nova() { # file [folder]
+  local keyring status=0 home=()
+  if [[ -n ${2:-} ]]; then
+    keyring=$2/nova.gpg home=(env GNUPGHOME="$2")
+  else
+    keyring=$(mktemp)
+  fi
+  if ! release_key | "${home[@]}" gpg --batch --dearmor >"$keyring" 2>/dev/null ||
+    ! "${home[@]}" gpgv --quiet --keyring "$keyring" "$1.sig" "$1" >/dev/null 2>&1; then
     status=1
   fi
   rm -f -- "$keyring"
@@ -254,6 +268,16 @@ fetch_release_files() { # release-json
   echo "$dir/$iso"
 }
 
+# The SHA-256 a .sha256 file gives for <name>: its one line, as sha256sum
+# writes it, "<hash>  <name>". A small file, or none.
+listed_sha256() { # file name
+  local hash listed
+  [[ -f $1 && $(stat -c %s -- "$1") -le 4096 && $(wc -l <"$1") -eq 1 ]] || return 1
+  read -r hash listed <"$1"
+  [[ $hash =~ ^[0-9a-f]{64}$ && ${listed#\*} == "$2" ]] || return 1
+  echo "$hash"
+}
+
 release_value() { # release.toml key
   sed -n "s/^[[:space:]]*$2[[:space:]]*=[[:space:]]*\"\\([^\"]*\\)\"[[:space:]]*\$/\\1/p" "$1" | awk 'NR == 1'
 }
@@ -267,6 +291,10 @@ release_value() { # release.toml key
 # from.
 
 STICK='' MODE='' PLAN='' ISO='' DRY=0
+# The ISO's SHA-256 as the wizard saw it, and 1 for a release's ISO, which
+# its signed .sha256 lies beside: the writer checks its own copy against both
+# (checked_iso).
+ISO_SHA256='' ISO_SIGNED=0
 UI_STOPPED="nova usb stopped; nothing was written."
 
 screen() { # [what this question is about]
@@ -342,7 +370,7 @@ step_summary() {
   fi
 
   write_plan_env "$PLAN" "device=$stick" "size=$size" "serial=$serial" "iso=$ISO" \
-    "installer_mib=$p1_mib" "keymap=$(console_keymap)"
+    "iso_sha256=$ISO_SHA256" "iso_signed=$ISO_SIGNED" "installer_mib=$p1_mib" "keymap=$(console_keymap)"
   ((!DRY)) || return 0
   echo >&2
   while :; do
@@ -386,7 +414,7 @@ step_portable() {
   fi
 
   write_plan_env "$PLAN" "mode=portable" "device=$stick" "size=$size" "serial=$serial" "iso=$ISO" \
-    "keymap=$(console_keymap)"
+    "iso_sha256=$ISO_SHA256" "iso_signed=$ISO_SIGNED" "keymap=$(console_keymap)"
   ((!DRY)) || return 0
   echo >&2
   while :; do
@@ -496,8 +524,14 @@ main() {
   screen
   if [[ -n $ISO ]]; then
     ISO=$(realpath -e -- "$ISO") || die "no ISO at $ISO"
+    [[ -f $ISO ]] || die "$ISO is not a file"
+    info "Reading ${ISO##*/}"
+    ISO_SHA256=$(sha256sum <"$ISO") || die "could not read $ISO"
+    ISO_SHA256=${ISO_SHA256%% *}
   else
     ISO=$(fetch_release)
+    ISO_SHA256=$(listed_sha256 "$ISO.sha256" "${ISO##*/}") || die "${ISO##*/}.sha256 names no checksum for it"
+    ISO_SIGNED=1
   fi
 
   wizard
@@ -536,6 +570,11 @@ main() {
 
 WORK=''
 UDEV_RULE=${NOVA_USB_UDEV_RULE:-/run/udev/rules.d/90-nova-usb.rules}
+# The writer's own copy of the ISO (checked_iso): its folder, made in
+# ISO_COPIES, which is on disk where /tmp is in memory, and the copy itself,
+# the only ISO the writer mounts.
+ISO_COPIES=${NOVA_USB_ISO_COPIES:-/var/tmp}
+ISO_COPY_DIR='' ISO_CHECKED=''
 # A portable stick's writer: the installer's root (installer_up), the name
 # nova-install --portable opens the stick's encrypted partition under, and
 # where the installer's log is kept when it stops.
@@ -563,15 +602,65 @@ writer_cleanup() {
     rm -f -- "$UDEV_RULE"
     udevadm control --reload 2>/dev/null || true
   fi
-  [[ -n $WORK ]] || return 0
-  local m
-  # Each step on its own: one that fails must not stop the rest.
-  for m in "$WORK/stick" "$WORK/iso"; do
-    if mountpoint -q "$m" 2>/dev/null; then umount "$m" 2>/dev/null || true; fi
-  done
-  # Never into a file system that failed to unmount: that would be the stick.
-  rm -rf --one-file-system -- "$WORK"
+  if [[ -n $WORK ]]; then
+    local m
+    # Each step on its own: one that fails must not stop the rest.
+    for m in "$WORK/stick" "$WORK/iso"; do
+      if mountpoint -q "$m" 2>/dev/null; then umount "$m" 2>/dev/null || true; fi
+    done
+    # Never into a file system that failed to unmount: that would be the stick.
+    rm -rf --one-file-system -- "$WORK"
+  fi
+  [[ -z $ISO_COPY_DIR ]] || rm -rf --one-file-system -- "$ISO_COPY_DIR"
   return 0
+}
+
+# The ISO the plan names, copied into a folder of root's own and checked
+# there; the copy is ISO_CHECKED, the only ISO the writer mounts. Where the
+# wizard checked it, in the account's cache or wherever --iso found it, any
+# program of the account's could change it until root reads it: a Flatpak
+# app given the cache folder among them (security sweep, 2026-12-04, B8). So
+# nothing of it is read before it is copied, as it is: cp -RP copies a link
+# as a link and a FIFO or a device as one, neither followed nor read. Then
+# the copy must be a file whose SHA-256 is the one the wizard saw, the
+# plan's; and a release's (iso_signed=1) must be the one its .sha256 names,
+# copied the same way, which Nova's key signed (its .sig, copied too). On
+# btrfs the copy shares the ISO's blocks (--reflink=auto), and takes no room.
+checked_iso() { # plan
+  local plan=$1 iso want signed name dir copy file listed actual
+  iso=$(plan_value "$plan" iso)
+  want=$(plan_value "$plan" iso_sha256)
+  signed=$(plan_value "$plan" iso_signed)
+  [[ $iso == /* && $want =~ ^[0-9a-f]{64}$ && $signed =~ ^[01]$ ]] || die "the plan is incomplete"
+  # A release's keeps its name, which its .sha256 gives; one of --iso's may
+  # be called anything.
+  name=nova.iso
+  if ((signed)); then
+    name=${iso##*/}
+    [[ $name =~ ^nova-[0-9A-Za-z.+-]+-x86_64\.iso$ ]] || die "the plan is incomplete"
+  fi
+  mkdir -p -- "$ISO_COPIES"
+  ISO_COPY_DIR=$(mktemp -d -p "$ISO_COPIES" nova-usb-iso.XXXXXX)
+  dir=$ISO_COPY_DIR
+  copy=$dir/$name
+  info "Checking ${iso##*/}"
+  cp -RP --reflink=auto -- "$iso" "$copy" 2>/dev/null ||
+    die "could not copy $iso into $ISO_COPIES (is there room for it?); nothing was written."
+  if ((signed)); then
+    for file in "$iso.sha256" "$iso.sha256.sig"; do
+      cp -RP -- "$file" "$dir/${file##*/}" 2>/dev/null || die "could not copy $file; nothing was written."
+      [[ -f $dir/${file##*/} && ! -L $dir/${file##*/} ]] || die "$file is not a file; nothing was written."
+    done
+    signed_by_nova "$dir/$name.sha256" "$dir" ||
+      die "$name.sha256 is not signed by Nova's key; nothing was written."
+    listed=$(listed_sha256 "$dir/$name.sha256" "$name") && [[ $listed == "$want" ]] ||
+      die "$name.sha256 names another ISO than the one checked before; nothing was written."
+  fi
+  [[ -f $copy && ! -L $copy ]] || die "$iso is not a file; nothing was written."
+  actual=$(sha256sum <"$copy") || die "could not read the copy of ${iso##*/}; nothing was written."
+  [[ ${actual%% *} == "$want" ]] ||
+    die "${iso##*/} changed since it was checked; nothing was written. Run nova usb again."
+  ISO_CHECKED=$copy
 }
 
 # The processes running inside the installer's root, or in the new system
@@ -664,18 +753,18 @@ write_stick() { # plan
   local plan=${1:?the writer needs a plan}
   ((EUID == 0)) || die "the writer runs as root (sudo nova-usb write <plan>)"
   [[ -r $plan/plan.env ]] || die "no plan at $plan"
-  local device size serial iso installer_mib keymap
+  local device size serial installer_mib keymap
   device=$(plan_value "$plan" device)
   size=$(plan_value "$plan" size)
   serial=$(plan_value "$plan" serial)
-  iso=$(plan_value "$plan" iso)
   installer_mib=$(plan_value "$plan" installer_mib)
   keymap=$(plan_value "$plan" keymap)
-  [[ $device == /dev/* && $size =~ ^[0-9]+$ && $installer_mib =~ ^[0-9]+$ && -r $iso ]] || die "the plan is incomplete"
-  check_stick "$device" "$size" "$serial"
+  [[ $device == /dev/* && $size =~ ^[0-9]+$ && $installer_mib =~ ^[0-9]+$ ]] || die "the plan is incomplete"
 
-  WORK=$(mktemp -d /tmp/nova-usb-write.XXXXXX)
   trap writer_cleanup EXIT
+  checked_iso "$plan"
+  check_stick "$device" "$size" "$serial"
+  WORK=$(mktemp -d /tmp/nova-usb-write.XXXXXX)
   mkdir -p "$WORK/iso" "$WORK/stick"
   hide_from_desktop "$device"
 
@@ -692,7 +781,7 @@ write_stick() { # plan
   mkfs.fat -F 32 -n NOVA "$p1" >/dev/null
 
   say "Copying the installer"
-  mount -o loop,ro -- "$iso" "$WORK/iso"
+  mount -o loop,ro -- "$ISO_CHECKED" "$WORK/iso"
   mount -- "$p1" "$WORK/stick"
   copy_installer "$WORK/iso" "$WORK/stick" || die "could not copy the installer onto the stick"
   if [[ $keymap =~ ^[a-z][a-z0-9_-]*$ ]]; then
@@ -772,27 +861,28 @@ write_portable() { # plan, with the terminal on stdin
   local plan=${1:?the writer needs a plan}
   ((EUID == 0)) || die "the writer runs as root (sudo nova-usb write-portable <plan>)"
   [[ -r $plan/plan.env ]] || die "no plan at $plan"
-  local device size serial iso keymap status=0
+  local device size serial keymap status=0
   [[ $(plan_value "$plan" mode) == portable ]] || die "the plan is not for a portable stick"
   device=$(plan_value "$plan" device)
   size=$(plan_value "$plan" size)
   serial=$(plan_value "$plan" serial)
-  iso=$(plan_value "$plan" iso)
   keymap=$(plan_value "$plan" keymap)
-  [[ $device == /dev/* && $size =~ ^[0-9]+$ && -r $iso ]] || die "the plan is incomplete"
+  [[ $device == /dev/* && $size =~ ^[0-9]+$ ]] || die "the plan is incomplete"
   ((size >= MIN_PORTABLE_BYTES)) || die "a portable Nova needs a stick of 32 GB or more"
   [[ $keymap =~ ^[a-z][a-z0-9_-]*$ ]] || keymap=''
+
+  trap writer_cleanup EXIT
+  checked_iso "$plan"
   check_stick "$device" "$size" "$serial"
   [[ ! -e /dev/mapper/$PORTABLE_MAPPER ]] ||
     die "an earlier nova usb left /dev/mapper/$PORTABLE_MAPPER open; close it with: sudo cryptsetup close $PORTABLE_MAPPER"
 
   WORK=$(mktemp -d /tmp/nova-usb-write.XXXXXX)
-  trap writer_cleanup EXIT
   mkdir -p "$WORK/iso"
   say "Opening the installer"
-  installer_up "$iso"
+  installer_up "$ISO_CHECKED"
   grep -q -e '--portable' "$ROOTFS/usr/local/bin/nova-install" 2>/dev/null ||
-    die "the installer in ${iso##*/} cannot make a portable stick: a later Nova's can. Nothing was written."
+    die "the installer in $(plan_value "$plan" iso) cannot make a portable stick: a later Nova's can. Nothing was written."
   info "Setting up its keyring"
   { chroot "$ROOTFS" pacman-key --init && chroot "$ROOTFS" pacman-key --populate; } >/dev/null 2>&1 ||
     die "could not set up the installer's keyring; nothing was written."

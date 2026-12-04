@@ -46,8 +46,11 @@ mkdir -p "$plan"
 truncate -s 3G "$work/stick.img"
 loop=$(losetup -fP --show "$work/stick.img")
 size=$(blockdev --getsize64 "$loop")
-write_plan() { # size
-  printf '%s\n' "device=$loop" "size=$1" "serial=-" "iso=$work/nova.iso" "installer_mib=64" "keymap=es" >"$plan/plan.env"
+hash=$(sha256sum <"$work/nova.iso")
+hash=${hash%% *}
+write_plan() { # size [the ISO's hash]
+  printf '%s\n' "device=$loop" "size=$1" "serial=-" "iso=$work/nova.iso" "iso_sha256=${2:-$hash}" "iso_signed=0" \
+    "installer_mib=64" "keymap=es" >"$plan/plan.env"
 }
 write() {
   NOVA_USB_ALLOW_ANY=${NOVA_USB_ALLOW_ANY:-1} bash "$repo/installer/nova-usb" write "$plan"
@@ -61,9 +64,18 @@ write_plan "$size"
 if NOVA_USB_ALLOW_ANY=0 write 2>/dev/null; then fail "the writer took a loop device without being allowed to"; fi
 ok "the writer refuses a disk that changed, or one it was not allowed"
 
+# An ISO that is not the one the wizard checked: the writer's own copy of it
+# does not match the plan's hash, and the stick is left alone.
+write_plan "$size" "$(printf 0%.0s {1..64})"
+if write 2>/dev/null; then fail "the writer wrote an ISO that is not the one the wizard checked"; fi
+[[ -z $(blkid -p "$loop" 2>/dev/null) ]] || fail "the stick was touched for an ISO that changed"
+[[ -z $(find /var/tmp -maxdepth 1 -name 'nova-usb-iso.*' -print -quit) ]] || fail "the writer left its copy of the ISO in /var/tmp"
+ok "the writer refuses an ISO that changed since the wizard checked it, and keeps no copy"
+
 write_plan "$size"
 write
 [[ ! -e /run/udev/rules.d/90-nova-usb.rules ]] || fail "the rule hiding the stick from udisks outlived the write"
+[[ -z $(find /var/tmp -maxdepth 1 -name 'nova-usb-iso.*' -print -quit) ]] || fail "the writer left its copy of the ISO in /var/tmp"
 ok "the writer finished, and gave the stick back to the desktop"
 
 p1=${loop}p1
