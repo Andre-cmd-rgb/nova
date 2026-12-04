@@ -215,8 +215,11 @@ pub const RECIPES: &[Recipe] = &[
         name: "Visual Studio Code",
         summary: "Code editing. Redefined.",
         maker: "Microsoft",
-        desktop: "code.desktop",
-        icon_name: "visual-studio-code",
+        // The names the AUR recipe installs now, as Microsoft's own package
+        // does (its icon in /usr/share/pixmaps); older builds had
+        // code.desktop, which Nova's skel still names for text too.
+        desktop: "com.microsoft.VSCode.desktop",
+        icon_name: "vscode",
         category: "develop",
     },
 ];
@@ -1294,6 +1297,10 @@ mod tests {
         assert_eq!(
             (code.meta.name.as_str(), code.category),
             ("Visual Studio Code", "develop")
+        );
+        assert_eq!(
+            (code.meta.desktop.as_str(), code.meta.icon_name.as_str()),
+            ("com.microsoft.VSCode.desktop", "vscode")
         );
     }
 
