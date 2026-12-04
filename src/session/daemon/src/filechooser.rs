@@ -1339,9 +1339,7 @@ pub fn serve(bus: &Bus, ctx: &Context, setup: Setup) -> Result<(), String> {
 }
 
 /// The picture files the background takes, for `--images`.
-const PICTURES: [&str; 7] = [
-    "*.jpg", "*.jpeg", "*.png", "*.webp", "*.gif", "*.bmp", "*.svg",
-];
+const PICTURES: [&str; 6] = ["*.jpg", "*.jpeg", "*.png", "*.webp", "*.gif", "*.svg"];
 
 /// nova-file-picker's words, read: the options as the portal would send them.
 pub fn cli_options(args: &[String]) -> Result<(String, Value), String> {
