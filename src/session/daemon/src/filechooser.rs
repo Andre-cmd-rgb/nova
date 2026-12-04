@@ -29,6 +29,11 @@
 //! would have it among home's hidden folders (~/.config/autostart): the
 //! default does (hidden_in_home), and the window says a save's whole path.
 //!
+//! An app's words reach the window at most `STRING` characters long (the
+//! title, the button's, a filter's or a choice's name, capped()), and an id
+//! or a glob longer, which could not be given back as it was, not at all: a
+//! 32 MiB title held the shell up for 14 s.
+//!
 //! Without a shell to ask on, the request goes on to GTK's portal, whose
 //! window asks instead.
 //!
@@ -77,6 +82,15 @@ const LONGEST: u64 = 4 << 20;
 const PATIENCE: Duration = Duration::from_secs(3);
 /// The apps whose last folder is remembered.
 const REMEMBERED: usize = 50;
+/// The most characters of an app's words the window is given (capped()):
+/// a title, a button's words, a filter's or a choice's name. A 32 MiB title
+/// held the shell up for 14 s. An id longer, which the answer must give
+/// back as it was, is dropped with what it names; so is a glob.
+pub const STRING: usize = 256;
+/// The most globs the window is given, every filter's together.
+const GLOBS: usize = 4096;
+/// The longest path the window is given: the system's own limit.
+const PATH_MAX: usize = 4096;
 /// The most names SaveFiles saves at once: as many as the window lists
 /// (FilePickerModel.js's LIMIT), so that none is granted unseen.
 pub const SAVED: usize = 64;
@@ -381,6 +395,25 @@ pub fn save_files(options: &Value) -> Result<Vec<String>, String> {
         .collect()
 }
 
+/// <text> as the window is given it: at most `STRING` characters, the last
+/// an ellipsis where it was longer.
+pub fn capped(text: &str) -> String {
+    match text.char_indices().nth(STRING) {
+        None => text.to_owned(),
+        Some(_) => {
+            let mut out: String = text.chars().take(STRING - 1).collect();
+            out.push('…');
+            out
+        }
+    }
+}
+
+/// Whether <text> is as short as the window takes an id: longer, it would
+/// be cut, and the answer could not give it back.
+fn fits(text: &str) -> bool {
+    text.char_indices().nth(STRING).is_none()
+}
+
 /// A label without GTK's mnemonic underscores.
 fn unmnemonic(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
@@ -421,6 +454,7 @@ fn filter(value: &Value, mime: &dyn Fn() -> Rc<Mime>) -> Option<Filter> {
         for glob in found {
             if !glob.is_empty()
                 && !glob.contains('/')
+                && fits(&glob)
                 && !globs.contains(&glob)
                 && globs.len() < 2000
             {
@@ -438,7 +472,7 @@ fn filter(value: &Value, mime: &dyn Fn() -> Rc<Mime>) -> Option<Filter> {
         name
     };
     Some(Filter {
-        name,
+        name: capped(&name),
         globs,
         given: value.unvariant().clone(),
     })
@@ -463,7 +497,7 @@ fn choices(value: Option<&Value>) -> Vec<Choice> {
                 .to_owned()
         };
         let (id, label, initial) = (text(0), text(1), text(3));
-        if id.is_empty() || out.iter().any(|c: &Choice| c.id == id) {
+        if id.is_empty() || !fits(&id) || out.iter().any(|c: &Choice| c.id == id) {
             continue;
         }
         let options: Vec<(String, String)> = fields
@@ -474,11 +508,11 @@ fn choices(value: Option<&Value>) -> Vec<Choice> {
             .filter_map(|o| match o {
                 Value::Struct(pair) => Some((
                     pair.first()?.as_str()?.to_owned(),
-                    pair.get(1)?.as_str()?.to_owned(),
+                    capped(pair.get(1)?.as_str()?),
                 )),
                 _ => None,
             })
-            .filter(|(id, _)| !id.is_empty())
+            .filter(|(id, _)| !id.is_empty() && fits(id))
             .take(64)
             .collect();
         let value = if options.is_empty() {
@@ -490,7 +524,7 @@ fn choices(value: Option<&Value>) -> Vec<Choice> {
         };
         out.push(Choice {
             id,
-            label: unmnemonic(&label),
+            label: capped(&unmnemonic(&label)),
             options,
             value,
         });
@@ -728,15 +762,28 @@ pub fn pick(
     if chosen.is_none() && !filters.is_empty() {
         chosen = Some(0);
     }
+    // At most GLOBS globs in all: the filters past them are not shown.
+    let mut globs = 0;
+    let shown = filters
+        .iter()
+        .take_while(|f| {
+            globs += f.globs.len();
+            globs <= GLOBS
+        })
+        .count();
+    filters.truncate(shown);
+    if chosen.is_some_and(|c| c >= shown) {
+        chosen = (shown > 0).then_some(0);
+    }
     let is_dir = |p: &str| !p.is_empty() && p.starts_with('/') && Path::new(p).is_dir();
-    let current_file = if mode == Mode::Save {
-        bytes_text(o.get("current_file"))
-    } else {
-        String::new()
-    };
+    // A path or a name too long for one is none.
+    let current_file = Some(bytes_text(o.get("current_file")))
+        .filter(|f| mode == Mode::Save && f.len() <= PATH_MAX)
+        .unwrap_or_default();
     let mut name = if mode == Mode::Save {
         o.get("current_name")
             .and_then(Value::as_str)
+            .filter(|n| n.len() <= 255)
             .unwrap_or("")
             .to_owned()
     } else {
@@ -765,6 +812,7 @@ pub fn pick(
             name = file
                 .file_name()
                 .map(|n| n.to_string_lossy().into_owned())
+                .filter(|n| n.len() <= 255)
                 .unwrap_or_default();
         }
         if !hidden {
@@ -792,9 +840,9 @@ pub fn pick(
     Pick {
         mode,
         multiple: matches!(mode, Mode::Open | Mode::Folder) && flag("multiple"),
-        title: unmnemonic(request.title).trim().to_owned(),
-        app,
-        accept: accept.trim().to_owned(),
+        title: capped(unmnemonic(request.title).trim()),
+        app: capped(&app),
+        accept: capped(accept.trim()),
         folder,
         name,
         select,
@@ -2071,6 +2119,116 @@ mod tests {
         );
         assert_eq!(p.folder, at("Documents"));
         assert!(!hidden_in_home(Path::new(&home), Path::new(&home)));
+    }
+
+    #[test]
+    fn an_apps_words_reach_the_window_capped() {
+        let dir = scratch("fc-capped");
+        let setup = setup(&dir);
+        let mime = Rc::new(Mime::load(&setup.data_dirs));
+        let load = || mime.clone();
+        let home = setup.home.to_string_lossy().into_owned();
+        let huge = "T".repeat(32 << 20);
+        let big = "W".repeat(1 << 20);
+        let many = |n: usize| {
+            let globs = (0..2000).map(|i| rule(0, &format!("*.{n}x{i}"))).collect();
+            filter_value(&format!("Many {n}"), globs)
+        };
+        let options = Value::options(vec![
+            ("accept_label", Value::str(big.as_str())),
+            ("current_name", Value::str(big.as_str())),
+            (
+                "current_file",
+                path_bytes(&format!("/{}", "d/".repeat(3000))),
+            ),
+            (
+                "filters",
+                filters_value(vec![
+                    filter_value(&big, vec![rule(0, "*.txt"), rule(0, &big)]),
+                    many(1),
+                    many(2),
+                    many(3),
+                ]),
+            ),
+            (
+                "choices",
+                Value::Array(
+                    "(ssa(ss)s)".into(),
+                    vec![
+                        Value::Struct(vec![
+                            Value::str(big.as_str()),
+                            Value::str("Dropped"),
+                            Value::Array("(ss)".into(), vec![]),
+                            Value::str("true"),
+                        ]),
+                        Value::Struct(vec![
+                            Value::str("kept"),
+                            Value::str(big.as_str()),
+                            Value::Array(
+                                "(ss)".into(),
+                                vec![
+                                    Value::Struct(vec![Value::str(big.as_str()), Value::str("a")]),
+                                    Value::Struct(vec![Value::str("b"), Value::str(big.as_str())]),
+                                ],
+                            ),
+                            Value::str("b"),
+                        ]),
+                    ],
+                ),
+            ),
+        ]);
+        let request = Request {
+            mode: Mode::Save,
+            app_id: "",
+            title: &huge,
+            options: &options,
+        };
+        let started = Instant::now();
+        let p = pick(
+            &request,
+            &load,
+            &Memory::default(),
+            Vec::new(),
+            big.clone(),
+            &home,
+        );
+        let line = p.line();
+        let short = |text: &str| text.chars().count() == STRING && text.ends_with('…');
+        assert!(short(&p.title) && short(&p.accept) && short(&p.app));
+        assert!(short(&p.filters[0].name));
+        assert_eq!(p.filters[0].globs, ["*.txt"], "a glob too long is dropped");
+        assert_eq!(p.filters.len(), 3, "at most {GLOBS} globs in all");
+        assert_eq!(
+            p.choices.len(),
+            1,
+            "a choice whose id is too long is dropped"
+        );
+        assert!(short(&p.choices[0].label) && short(&p.choices[0].options[0].1));
+        assert_eq!(p.choices[0].options.len(), 1);
+        assert_eq!((p.name.as_str(), p.select.as_str()), ("", ""));
+        assert!(line.len() < 256 << 10, "a line of {} bytes", line.len());
+        assert!(started.elapsed() < Duration::from_secs(10));
+    }
+
+    /// As long a title as the bus carries: a message is at most 32 MiB.
+    #[test]
+    fn a_title_of_16_mib_reaches_the_window_capped() {
+        let dir = scratch("fc-bus-title");
+        let Some((bus, ctx, _setup)) = start(&dir) else {
+            return;
+        };
+        let shell = shell(&ctx.runtime, vec![Some(r#"{"type":"cancel"}"#)]);
+        let app = Bus::connect(&bus.address).unwrap();
+        let mut asked = args(
+            "/org/freedesktop/portal/desktop/request/1_1/a",
+            no_options(),
+        );
+        asked[3] = Value::str("T".repeat(16 << 20));
+        let answer = app.call(NAME, PATH, INTERFACE, "OpenFile", &asked).unwrap();
+        assert_eq!(answer[0], Value::Uint32(CANCELLED));
+        let line = json::parse(&shell.heard.recv().unwrap()).unwrap();
+        let title = line.get("title").and_then(Json::as_str).unwrap();
+        assert_eq!(title.chars().count(), STRING);
     }
 
     #[test]
