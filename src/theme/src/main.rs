@@ -13,6 +13,7 @@ mod paths;
 mod picker;
 mod picture;
 mod sandbox;
+mod sharp;
 mod template;
 mod theme;
 mod wallpaper;
@@ -56,7 +57,9 @@ Usage: nova-theme <command> [args]
                             and mirror it for the login screen
   greeter-copy <file>       print the picture <file> names, for the login
                             screen's copy: a picture Nova can show, reached
-                            through no link an app could have made
+                            through no link an app could have made; for a
+                            copy of Nova's wallpaper drawn for the screens,
+                            the installed one
   color [--file <colors.toml>] (--all | <key> [fallback])
                             resolve palette colors, by default the current theme's
   mix <#a> <#b> <amount>    blend a toward b by a fraction (0.3) or percent (30%)
@@ -73,10 +76,15 @@ Usage: nova-theme <command> [args]
                             <#ink> <#shade> <strength>
   render <dir> <template>...
                             render templates into <dir> with <dir>/colors.toml
+  sharpen [<width>x<height>...]
+                            draw Nova's wallpaper in use again for the screens
+                            (Hyprland's, else of those sizes), at the lowest
+                            priority, and show it; with no size, in the
+                            background
   wallpaper <colors.toml> <out> [<width>x<height>]
                             draw Nova's wallpaper in a palette's colors
                             (3840x2400 by default): a .ppm as it is, any other
-                            picture (.png, .jpg) saved by vips
+                            picture (.jpg, .png) saved by vips
 ";
 
 fn main() -> ExitCode {
@@ -124,25 +132,31 @@ fn run(args: &[&str]) -> Result<()> {
         }
         ["color", rest @ ..] => color(rest),
         ["greeter-copy", file] => {
+            // A copy of Nova's wallpaper drawn for the screens is the
+            // installed picture's, as the lock's backdrop is: a file of the
+            // system's, reached as any other.
+            let paths = Paths::from_env()?;
+            let file = Path::new(file);
+            let named = sharp::behind(&paths, file).unwrap_or_else(|| file.to_path_buf());
             let out = Path::new("standard output");
-            picture::named_by(&Paths::from_env()?, Path::new(file))?
-                .copy_to(&mut io::stdout().lock(), out)
+            picture::named_by(&paths, &named)?.copy_to(&mut io::stdout().lock(), out)
         }
         ["wallpaper", colors, out, size @ ..] if size.len() <= 1 => {
             let (width, height) = match size.first() {
-                Some(size) => size
-                    .split_once('x')
-                    .and_then(|(w, h)| Some((w.parse::<u32>().ok()?, h.parse::<u32>().ok()?)))
-                    .filter(|&(w, h)| (16..=16384).contains(&w) && (16..=16384).contains(&h))
-                    .ok_or_else(|| {
-                        Error::usage("the size is <width>x<height>, 16 to 16384 each")
-                    })?,
-                None => (3840, 2400),
+                Some(size) => picture_size(size)?,
+                None => wallpaper::SHIPPED,
             };
             let look = wallpaper::Look::from_palette(&Palette::load(Path::new(colors))?)
                 .map_err(|e| Error::new(format!("{colors}: {e}")))?;
-            let pixels = wallpaper::render(&look, width, height);
-            wallpaper::save(Path::new(out), width, height, &pixels)
+            let pixels = wallpaper::render(&look, wallpaper::Frame::screen((width, height)));
+            wallpaper::save(
+                Path::new(out),
+                width,
+                height,
+                pixels,
+                look.jpeg_quality(),
+                wallpaper::Saving::Smallest,
+            )
         }
         _ => {
             let paths = Paths::from_env()?;
@@ -207,6 +221,14 @@ fn run(args: &[&str]) -> Result<()> {
                 ["bg", "next"] => background::next(&paths),
                 ["bg", "pick"] => background::pick(&paths),
                 ["backdrop"] => backdrop::renew(&paths, true),
+                ["sharpen"] => sharp::sharpen_now(&paths),
+                ["sharpen", sizes @ ..] => {
+                    let screens = sizes
+                        .iter()
+                        .map(|size| picture_size(size))
+                        .collect::<Result<Vec<_>>>()?;
+                    sharp::sharpen(&paths, &screens)
+                }
                 ["adaptive"] => theme::adaptive(&paths, None),
                 ["adaptive", choice] => theme::adaptive(&paths, Some(choice)),
                 ["bar", edge, thickness, screen, text, backdrop] => {
@@ -300,4 +322,12 @@ fn color(args: &[&str]) -> Result<()> {
             "color takes --all, or a key and an optional fallback",
         )),
     }
+}
+
+/// A picture's size as <width>x<height>.
+fn picture_size(size: &str) -> Result<(u32, u32)> {
+    size.split_once('x')
+        .and_then(|(w, h)| Some((w.parse::<u32>().ok()?, h.parse::<u32>().ok()?)))
+        .filter(|&(w, h)| (16..=16384).contains(&w) && (16..=16384).contains(&h))
+        .ok_or_else(|| Error::usage("the size is <width>x<height>, 16 to 16384 each"))
 }

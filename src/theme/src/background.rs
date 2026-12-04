@@ -13,7 +13,8 @@
 //! switches; failing that, Nova's wallpaper drawn for it, or its wordmark.
 //! Picking one of Nova's wallpapers is a pick for the theme alone; picking the
 //! one drawn for the theme in use also lets go of the shared picture, so that
-//! every theme shows its own again.
+//! every theme shows its own again. Nova's wallpaper is shown drawn again at
+//! the screens' size where it has been (crate::sharp), and picked as itself.
 
 use std::env;
 use std::fs;
@@ -26,6 +27,7 @@ use crate::fsutil::{self, images_in, is_image, remove_if_present, replace_symlin
 use crate::paths::Paths;
 use crate::picker;
 use crate::picture::{self, Links, Picture};
+use crate::sharp;
 use crate::theme;
 
 fn by_theme(paths: &Paths) -> PathBuf {
@@ -139,8 +141,11 @@ pub fn list_with_thumbnails(paths: &Paths) -> Result<Vec<String>> {
         .collect())
 }
 
+/// The background in use. A copy of Nova's wallpaper drawn for the screens
+/// (crate::sharp) is that wallpaper: the one offered and picked, also when
+/// the copy is gone with the cache.
 pub fn current(paths: &Paths) -> Option<PathBuf> {
-    fs::canonicalize(paths.background()).ok()
+    sharp::behind(paths, &paths.background()).or_else(|| fs::canonicalize(paths.background()).ok())
 }
 
 /// An image path as it should be stored: absolute, and through current/theme
@@ -166,6 +171,12 @@ fn stored_path(paths: &Paths, image: &Path) -> Result<PathBuf> {
 pub fn set(paths: &Paths, image: &Path) -> Result<()> {
     let theme = current_theme(paths)?;
     let image = stored_path(paths, image)?;
+    let image = sharp::original(paths, &image).unwrap_or(image);
+    // Shown, Nova's wallpaper drawn for the screens if it has been; picked,
+    // the wallpaper itself. Hyprland is asked for the screens only for one
+    // of Nova's wallpapers, and before the lock is taken.
+    let screens = sharp::screens_for(paths, &image);
+    let shown = sharp::sharpest(paths, &image, screens.as_deref());
     // An adaptive theme takes its colors from its background, so a new one
     // is the theme set again: the pick is kept here, and `theme::set` brings
     // the photo and its colors in together.
@@ -173,7 +184,7 @@ pub fn set(paths: &Paths, image: &Path) -> Result<()> {
     {
         let _lock = fsutil::lock(&paths.lock_file())?;
         if !adaptive {
-            replace_symlink(&image, &paths.background())?;
+            replace_symlink(&shown, &paths.background())?;
         }
         let picks = by_theme(paths);
         fs::create_dir_all(&picks).context(picks.display())?;
@@ -192,7 +203,7 @@ pub fn set(paths: &Paths, image: &Path) -> Result<()> {
         return theme::set(paths, &theme);
     }
 
-    let resolved = fs::canonicalize(&image).context(image.display())?;
+    let resolved = fs::canonicalize(&shown).context(shown.display())?;
     let _ = Command::new("nova-shell")
         .args(["-q", "background", "set"])
         .arg(&resolved)
@@ -207,6 +218,7 @@ pub fn set(paths: &Paths, image: &Path) -> Result<()> {
         let _ = backdrop::make(paths);
     }
     let _ = Command::new("nova-theme-apply").arg("greeter").status();
+    sharp::start(paths, screens, false);
     Ok(())
 }
 

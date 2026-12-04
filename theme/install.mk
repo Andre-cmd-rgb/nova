@@ -5,7 +5,7 @@
 #
 # Nova's wallpaper for each theme, drawn in its palette by the theme engine
 # built at the repository's root, is no part of `make install`: the package
-# nova-wallpapers has them (packaging/nova-wallpapers), 5 MB that change far
+# nova-wallpapers has them (packaging/nova-wallpapers), 9 MB that change far
 # less often than the rest. `make install-wallpapers` draws them into
 # /usr/share/nova/wallpapers (theme/wallpapers/render).
 
