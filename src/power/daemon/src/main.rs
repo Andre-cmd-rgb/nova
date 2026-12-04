@@ -33,11 +33,14 @@ mod firmware;
 mod governor;
 mod inputs;
 mod modes;
+mod pace;
 mod paths;
 mod sysfs;
+mod wake;
 
 use std::fs;
 use std::io::Write;
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
@@ -47,8 +50,10 @@ use firmware::{Firmware, MmioPl1};
 use governor::{Governor, Mode};
 use inputs::{CpuSampler, EcSensors, PackageMeter, PackageTemp};
 use modes::{boosting, IGpu, Mains, Saving};
+use pace::{long_wait, Look, Pace};
 use paths::{CONFIG, OWNS_CPU, PSTATE_MAX, PSTATE_NO_TURBO, RAPL, STATE};
 use sysfs::{say, Writer};
+use wake::{Waker, Woke};
 
 // A few symbols, declared rather than depended on. Rust links libc on this
 // target anyway, so a crate for it would be a supply chain for nothing.
@@ -118,7 +123,7 @@ fn state_label(cfg: &Config, mode: Mode, ac: bool) -> String {
     }
 }
 
-fn write_state(
+fn state_line(
     cfg: &Config,
     mode: Mode,
     ac: bool,
@@ -126,7 +131,7 @@ fn write_state(
     temp: Option<f64>,
     fan: &str,
     watts: Option<f64>,
-) {
+) -> String {
     let label = state_label(cfg, mode, ac);
     let t = temp
         .map(|t| format!("{t:.0}"))
@@ -134,7 +139,47 @@ fn write_state(
     let w = watts
         .map(|w| format!("{w:.1}"))
         .unwrap_or_else(|| "?".into());
-    let _ = fs::write(STATE, format!("{label} {busy:.0} {t} {fan} {w}\n"));
+    format!("{label} {busy:.0} {t} {fan} {w}\n")
+}
+
+// The state line, written only when it says something new, and whole: into
+// a file beside it, then renamed over it, so that a reader never finds it
+// empty or half written. Rewritten in place every look, it was a truncation
+// and a write a second whether anything had changed or not.
+struct StateFile {
+    path: PathBuf,
+    written: Option<String>,
+}
+
+impl StateFile {
+    fn new(path: impl Into<PathBuf>) -> StateFile {
+        StateFile {
+            path: path.into(),
+            written: None,
+        }
+    }
+
+    fn beside(&self) -> PathBuf {
+        let mut name = self.path.clone().into_os_string();
+        name.push(".new");
+        name.into()
+    }
+
+    fn write(&mut self, line: String) {
+        if self.written.as_ref() == Some(&line) {
+            return;
+        }
+        let beside = self.beside();
+        if fs::write(&beside, &line).is_ok() && fs::rename(&beside, &self.path).is_ok() {
+            self.written = Some(line);
+        }
+    }
+
+    fn remove(&mut self) {
+        let _ = fs::remove_file(self.beside());
+        let _ = fs::remove_file(&self.path);
+        self.written = None;
+    }
 }
 
 fn main() {
@@ -202,8 +247,31 @@ fn main() {
     // measurement of now. Discard it rather than letting it decide a tier.
     let _ = sampler.busy_pct();
 
+    // A look a second apart while anything can move, five once all is still
+    // (pace.rs), a long wait ended early by what used to be seen at the next
+    // second (wake.rs).
+    let mut waker = Waker::open();
+    let paced = |cfg: &Config| {
+        let fast = Duration::from_millis(cfg.poll_ms);
+        (
+            fast,
+            Pace::new(fast, long_wait(fast, cfg.fan_watchdog_secs)),
+        )
+    };
+    let (mut fast, mut pace) = paced(&cfg);
+    let mut wait = fast;
+    let mut state = StateFile::new(STATE);
+
     while !STOPPING.load(Ordering::SeqCst) {
-        std::thread::sleep(Duration::from_millis(cfg.poll_ms));
+        let woke = if wait > fast {
+            waker.wait(wait)
+        } else {
+            std::thread::sleep(wait);
+            Woke::Time
+        };
+        // What came while it waited: this look reads it all anyway.
+        let came = waker.drain();
+        let mut quiet = woke == Woke::Time && !came;
 
         if RELOAD.swap(false, Ordering::SeqCst) {
             cfg = Config::load();
@@ -218,6 +286,8 @@ fn main() {
             gov.applied = None;
             mains.usb_c_battery = cfg.usb_c_battery;
             mains.forget();
+            (fast, pace) = paced(&cfg);
+            quiet = false;
             say!("config reloaded");
         }
 
@@ -244,6 +314,7 @@ fn main() {
             // then the firmware's own (109 W, every clock) would hold.
             let _ = sampler.busy_pct();
             meter.forget();
+            quiet = false;
         }
 
         let busy = if slept { 0.0 } else { sampler.busy_pct() };
@@ -258,9 +329,12 @@ fn main() {
             gov.below_since = None;
             gov.applied = None;
             last_ac = ac;
+            quiet = false;
         }
 
-        let mode = gov.step(ac, Saving::read(), boosting(), busy, temp, now);
+        let saving = Saving::read();
+        let boost = boosting();
+        let mode = gov.step(ac, saving, boost, busy, temp, now);
         gov.apply(&mut w, mode, fw, igpu.as_ref());
         // Everything plugged in holds the firmware's second copy of PL1 at
         // the AC figure (fact 50); a tier's lower MSR limit is in force
@@ -271,12 +345,15 @@ fn main() {
 
         // Fans last. Without the package's own temperature there is nothing to
         // go by, and the EC has its own sensors.
-        let fan_label = if !cfg.fan_control || !fans.available {
+        let shape = if ac { AC_CURVE } else { BATTERY_CURVE };
+        let ours = cfg.fan_control && fans.available;
+        let mut hottest = temp;
+        let fan_label = if !ours {
             "ec".to_string()
         } else if let Some(t) = temp {
-            let shape = if ac { AC_CURVE } else { BATTERY_CURVE };
-            let hottest = ec.hottest(now, shape, t).map_or(t, |e| e.max(t));
-            let level = curve.step(shape, hottest, cfg.temp_critical, now);
+            let heat = ec.hottest(now, shape, t).map_or(t, |e| e.max(t));
+            hottest = Some(heat);
+            let level = curve.step(shape, heat, cfg.temp_critical, now);
             fans.set(&mut w, &level_name(level), cfg.fan_watchdog_secs);
             if level >= FULL {
                 "full".to_string()
@@ -289,7 +366,24 @@ fn main() {
             "ec/blind".to_string()
         };
 
-        write_state(&cfg, mode, ac, busy, temp, &fan_label, watts);
+        state.write(state_line(&cfg, mode, ac, busy, temp, &fan_label, watts));
+
+        let floor = saving.range(cfg.tiers.len() - 1).0;
+        wait = pace.next(&Look {
+            quiet: quiet && waker.complete(),
+            at_floor: !boost && mode == Mode::Tier(floor),
+            busy,
+            busy_fall: cfg.busy_fall,
+            temp,
+            hottest,
+            acts_at: if ours {
+                shape[0].0.min(cfg.temp_throttle)
+            } else {
+                cfg.temp_throttle
+            },
+            fans_at_rest: !ours || curve.level == 0,
+            card_awake: ours && ec.card_awake,
+        });
     }
 
     // On the way out, put everything back. systemd also has an ExecStopPost for
@@ -322,7 +416,7 @@ fn main() {
         }
     }
     let _ = fs::remove_file(OWNS_CPU);
-    let _ = fs::remove_file(STATE);
+    state.remove();
 }
 
 #[cfg(test)]
@@ -337,6 +431,32 @@ mod tests {
         assert_eq!(state_label(&cfg, Mode::Tier(0), false), "battery/light");
         assert_eq!(state_label(&cfg, Mode::Tier(1), true), "ac/mid");
         assert_eq!(state_label(&cfg, Mode::Tier(9), true), "ac/?");
+    }
+
+    // The line is written when it changes, by a rename, so a reader finds
+    // the old line or the new one, never an empty file; the same line again
+    // writes nothing.
+    #[test]
+    fn the_state_is_written_whole_and_only_when_it_changes() {
+        use std::os::unix::fs::MetadataExt;
+        let dir = scratch("state");
+        let path = dir.join("nova-powerd.state");
+        let mut state = StateFile::new(&path);
+        let inode = || fs::metadata(&path).unwrap().ino();
+        state.write("battery/light 3 45 0 6.1\n".into());
+        let first = inode();
+        state.write("battery/light 3 45 0 6.1\n".into());
+        assert_eq!(inode(), first);
+        state.write("battery/light 4 45 0 6.3\n".into());
+        assert_ne!(inode(), first);
+        assert_eq!(
+            fs::read_to_string(&path).unwrap(),
+            "battery/light 4 45 0 6.3\n"
+        );
+        assert!(!dir.join("nova-powerd.state.new").exists());
+        state.remove();
+        assert!(!path.exists());
+        let _ = fs::remove_dir_all(dir);
     }
 
     #[test]

@@ -2030,7 +2030,7 @@ governor_stopped() {
       log 'governor stopped; firmware limits and fans restored'
     fi
   fi
-  rm -f "$DAEMON_OWNS_CPU" "$DAEMON_STATE"
+  rm -f "$DAEMON_OWNS_CPU" "$DAEMON_STATE" "$DAEMON_STATE.new"
   # With the daemon gone this file's own caps apply again, if any are configured.
   on_ac || { power_limit battery; cpu_ceiling battery; }
 }

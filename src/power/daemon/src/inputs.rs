@@ -1,7 +1,7 @@
 // ---------------------------------------------------------------- inputs
 
 use std::fs;
-use std::io::Write;
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -25,8 +25,15 @@ impl CpuSampler {
         }
     }
 
+    // One read of the file's first 4 KB: the aggregate line is the first, and
+    // the whole file, a line for every CPU and every interrupt, took eleven.
     fn read() -> Option<(u64, u64)> {
-        let stat = fs::read_to_string("/proc/stat").ok()?;
+        let mut buf = [0u8; 4096];
+        let n = fs::File::open("/proc/stat").ok()?.read(&mut buf).ok()?;
+        Self::parse(std::str::from_utf8(&buf[..n]).ok()?)
+    }
+
+    fn parse(stat: &str) -> Option<(u64, u64)> {
         let line = stat.lines().next()?;
         let mut it = line.split_whitespace();
         if it.next()? != "cpu" {
@@ -220,7 +227,8 @@ impl Card {
 // (ec_interval); the hottest is kept between.
 //
 // - **The CPU's** (temp1) is not read: it follows the package, a few seconds
-//   behind, and the package's own sensor is read every second for nothing.
+//   behind, and the package's own sensor, read at every look, costs the EC
+//   nothing.
 //   Kept, it was the hottest of them through any build, and every read was
 //   one for the fans.
 // - **The GPU's** (temp2) is read while the card is awake. Asleep, or off the
@@ -233,6 +241,9 @@ pub(crate) struct EcSensors {
     gpu: Option<PathBuf>,
     card: Card,
     pub(crate) reading: Option<f64>,
+    // Whether the card was awake when last looked at, for the wait after a
+    // look (pace.rs).
+    pub(crate) card_awake: bool,
     // The reading before, to tell a steady one from one on the move.
     previous: Option<f64>,
     read_at: Option<Instant>,
@@ -345,6 +356,7 @@ impl EcSensors {
             gpu,
             card,
             reading: None,
+            card_awake: false,
             previous: None,
             read_at: None,
             reads: 0,
@@ -373,6 +385,7 @@ impl EcSensors {
             return self.reading;
         }
         let card = self.card.awake(now);
+        self.card_awake = card == Some(true);
         let every = ec_interval(
             curve,
             package,
@@ -407,6 +420,15 @@ mod tests {
     use super::*;
     use crate::fans::{AC_CURVE, BATTERY_CURVE};
     use crate::tests::scratch;
+
+    // The aggregate line, the first: busy is all but idle and iowait.
+    #[test]
+    fn the_cpu_s_busy_time_is_all_but_idle_and_iowait() {
+        let stat = "cpu  100 5 50 800 40 3 2 0 0 0\ncpu0 1 2 3 4 5 6 7 0 0 0\n";
+        assert_eq!(CpuSampler::parse(stat), Some((160, 1000)));
+        assert_eq!(CpuSampler::parse("intr 1 2 3\n"), None);
+        assert_eq!(CpuSampler::parse("cpu  1 2 3\n"), None);
+    }
 
     #[test]
     fn watts_are_energy_over_time() {

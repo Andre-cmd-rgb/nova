@@ -7,9 +7,11 @@
 # every edge.
 # --no-block because a udev rule must not wait on anything. The DMI match keeps
 # it to the one machine the policy is for (the unit checks again).
-# The touch tells nova-powerd, which then reads the charger at its next poll
-# rather than asking the EC every second (fact 56). It goes first: the daemon
-# moves the power limits, the service takes seconds over the discrete GPU.
+# The touch tells nova-powerd, which watches the file and reads the charger
+# a second later at most, rather than asking the EC every second (fact 56),
+# a long wait cut short (src/power/README.md). It goes first:
+# the daemon moves the power limits, the service takes seconds over the
+# discrete GPU.
 SUBSYSTEM=="power_supply", ATTR{type}=="Mains|USB", ATTR{[dmi/id]product_version}=="ThinkPad P1 Gen 4i", \
   RUN+="/usr/bin/touch /run/nova-powerd.mains", \
   RUN+="/usr/bin/systemctl --no-block start nova-power.service"

@@ -25,7 +25,8 @@ pub(crate) enum Mode {
 
 pub(crate) struct Governor {
     pub(crate) cfg: Config,
-    mode: Mode,
+    // The mode applied last (the tests' loops set it, as apply() would).
+    pub(crate) mode: Mode,
     // How long the load has been above climb / below fall. Only one of these
     // is ever running: they are two views of the same continuous stretch.
     pub(crate) above_since: Option<Instant>,
