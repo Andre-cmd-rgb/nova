@@ -31,8 +31,8 @@
 //! left is removed by the next: one of a process that is gone, or of this
 //! one's number, which an earlier process had. A file there already with the
 //! same bytes is taken for the same picture; one compared is never a link
-//! followed. Its name is the picture's own, without control characters.
-//! What a picture is, kind.rs says.
+//! followed. Its name is the picture's own, without control characters or
+//! marks that turn text around. What a picture is, kind.rs says.
 
 use std::ffi::{CStr, CString, OsStr, OsString};
 use std::fs::{self, File, OpenOptions};
@@ -205,6 +205,15 @@ fn checked(file: File, path: &Path) -> Result<Picture> {
         head,
         kind,
     })
+}
+
+/// A mark that turns the text after it around, or holds it to a direction:
+/// Unicode's bidirectional controls.
+fn turns_text(c: char) -> bool {
+    matches!(
+        c,
+        '\u{061c}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}'
+    )
 }
 
 /// The folders a link is followed in, for the greeter's copy and the
@@ -619,15 +628,22 @@ impl Picture {
         out.flush().context(to.display())
     }
 
-    /// The name its copy takes: its own without control characters (a tab,
-    /// a line break or a terminal's escape would break a listing), unless
-    /// that is not UTF-8 or hidden; cut so that "name (9999).ext" still fits.
+    /// The name its copy takes: its own, what is not UTF-8 in it as � (as
+    /// the portal's card said it), without control characters (a tab, a line
+    /// break or a terminal's escape would break a listing) or marks that turn
+    /// text around (a name shown as "sea.exe.jpg" that ends in "gpj.exe"),
+    /// unless that leaves it hidden or empty; cut so that "name (9999).ext"
+    /// still fits.
     fn name(&self) -> (String, String) {
         let own = self
             .asked
             .file_name()
-            .and_then(OsStr::to_str)
-            .map(|n| n.chars().filter(|c| !c.is_control()).collect::<String>())
+            .map(|n| {
+                n.to_string_lossy()
+                    .chars()
+                    .filter(|&c| !c.is_control() && !turns_text(c))
+                    .collect::<String>()
+            })
             .filter(|n| !n.is_empty() && !n.starts_with('.'));
         let name = own.unwrap_or_else(|| format!("picture.{}", self.kind));
         let (stem, extension) = match name.rfind('.') {
@@ -921,6 +937,34 @@ mod tests {
             .unwrap();
         assert_eq!(random.len(), 16, "{name}");
         drop(part);
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_copys_name_is_its_own_without_what_would_not_show_as_itself() {
+        let dir = std::env::temp_dir().join(format!("nova-picture-name-{}", process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let copied_as = |name: &OsStr| {
+            let path = dir.join(name);
+            fs::write(&path, b"\xff\xd8\xff\xe0\0\x10JFIF\0").unwrap();
+            let (stem, extension) = open(&path, Links::Refuse).unwrap().name();
+            fs::remove_file(&path).unwrap();
+            format!("{stem}{extension}")
+        };
+        assert_eq!(
+            copied_as(OsStr::new("sea\u{202e}gpj.exe.jpg")),
+            "seagpj.exe.jpg"
+        );
+        assert_eq!(
+            copied_as(OsStr::new("\u{2067}a\u{2069}\u{200f}b\u{61c}\u{200e}.jpg")),
+            "ab.jpg"
+        );
+        assert_eq!(copied_as(OsStr::new("\u{202e}.jpg")), "picture.jpg");
+        assert_eq!(
+            copied_as(OsStr::from_bytes(b"caf\xe9.jpg")),
+            "caf\u{fffd}.jpg"
+        );
         fs::remove_dir_all(&dir).unwrap();
     }
 
