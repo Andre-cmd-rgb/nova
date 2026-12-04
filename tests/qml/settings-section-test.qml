@@ -3,6 +3,7 @@ import Quickshell
 import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
+import "lib"
 import "plugins/settings"
 
 // A Settings section (plugins/settings/Section.qml) is one framed group when
@@ -10,9 +11,11 @@ import "plugins/settings"
 // and border, each parted from the one before by a hairline, and a switch
 // draws no card of its own. One that holds no row (a choice of buttons, a
 // few words) is bare, and a list that empties out leaves its words bare.
-// The title lines up with the rows' text, a footer sits under the group, a
-// control too wide for a narrow row goes under its words, and a slider's
-// knob is ringed in the group's fill.
+// Every title, a framed section's or a bare one's, stands in the rows'
+// text's column, and so do a bare section's pieces and a note under a group;
+// a footer's button ends at the group's edge. A control too wide for a
+// narrow row goes under its words, and a slider's knob is ringed in the
+// group's fill.
 ShellRoot {
   id: test
 
@@ -54,14 +57,17 @@ ShellRoot {
         Toggle { id: natural; width: parent.width; label: "Natural scrolling" }
         Line { id: hidden; visible: false; label: "Hidden" }
         Toggle { id: tap; width: parent.width; label: "Tap to click"; detail: "A light touch clicks" }
-        footer: Rectangle { id: add; anchors.right: parent.right; width: 80; height: 24 }
+        footer: [
+          Rectangle { id: add; anchors.right: parent.right; width: 80; height: 24 },
+          Caption { id: note; width: parent.width; text: "Set for every touchpad" }
+        ]
       }
 
       Section {
         id: bare
         title: "POWER MODE"
-        ButtonGroup { options: ["Quiet", "Balanced"]; value: "Quiet" }
-        Caption { width: parent.width; text: "Changes as the battery runs down" }
+        ButtonGroup { id: modes; options: ["Quiet", "Balanced"]; value: "Quiet" }
+        Caption { id: bareWords; width: parent.width; text: "Changes as the battery runs down" }
       }
 
       Section {
@@ -86,63 +92,71 @@ ShellRoot {
     }
   }
 
-  property int step: 0
+  Waiter { id: waiter }
 
-  Timer {
-    interval: 300
-    repeat: true
-    running: true
-    onTriggered: test.next()
+  // The x of <item>'s left edge, and of its right, in <section>'s terms.
+  function leftIn(section, item) { return item.mapToItem(section, 0, 0).x }
+  function rightIn(section, item) { return item.mapToItem(section, item.width, 0).x }
+
+  // A turn later: Quickshell takes Qt.quit() only once the shell is up.
+  Component.onCompleted: Qt.callLater(start)
+
+  function start() {
+    waiter.when(() => grouped.framed && hairlines(grouped).length === 2 && !bare.framed, "the sections are laid out", laidOut)
   }
 
-  function next() {
-    switch (step++) {
-    case 0: {
-      const frame = group(grouped)
-      check(grouped.framed && Qt.colorEqual(frame.color, Style.normalFillFor(Commons.Color.foreground, Commons.Color.accent))
-        && frame.edge.left === Style.normalBorderWidth && frame.radius === Style.cornerRadius,
-        "a section of rows is one group: the normal fill and border, the theme's corner")
-      check([speed, natural, tap].every(r => r.parent === rowsOf(grouped)) && rowsOf(grouped).parent === frame,
-        "its rows, switches as well, share the one frame")
-      const cuts = hairlines(grouped).map(h => h.y - rowsOf(grouped).y).sort((a, b) => a - b)
-      check(cuts.length === 2 && cuts[0] === natural.y && cuts[1] === tap.y,
-        "a hairline before each row but the first, none for a hidden one")
-      check(hairlines(grouped).every(h => h.x === rowsOf(grouped).x + Style.spacing.rowPaddingX
-        && h.x + h.width === rowsOf(grouped).x + rowsOf(grouped).width - Style.spacing.rowPaddingX),
-        "inset to the text at both ends")
-      check([speed, natural, tap].every(r => r.height >= 40), "every row at least 40 px high")
-      const words = textIn(natural, "Natural scrolling")
-      check(natural.fillState === "" && natural.edgeState === "" && natural.edge.left === 0
-        && words && !words.font.bold && words.font.pixelSize === Style.font.body,
-        "a switch has no card of its own, and its words are plain body type")
-      const title = header(grouped)
-      const label = textIn(speed, "Speed")
-      check(Math.abs(title.mapToItem(grouped, title.leftPadding, 0).x - label.mapToItem(grouped, 0, 0).x) < 0.5,
-        "the title lines up with the rows' text")
-      const foot = add.mapToItem(grouped, 0, 0)
-      check(foot.y >= frame.y + frame.height && Math.abs(foot.x + add.width - grouped.width) < 0.5,
-        "the footer sits under the group, at the right")
+  function laidOut() {
+    const frame = group(grouped)
+    check(grouped.framed && Qt.colorEqual(frame.color, Style.normalFillFor(Commons.Color.foreground, Commons.Color.accent))
+      && frame.edge.left === Style.normalBorderWidth && frame.radius === Style.cornerRadius,
+      "a section of rows is one group: the normal fill and border, the theme's corner")
+    check([speed, natural, tap].every(r => r.parent === rowsOf(grouped)) && rowsOf(grouped).parent === frame,
+      "its rows, switches as well, share the one frame")
+    const cuts = hairlines(grouped).map(h => h.y - rowsOf(grouped).y).sort((a, b) => a - b)
+    check(cuts.length === 2 && cuts[0] === natural.y && cuts[1] === tap.y,
+      "a hairline before each row but the first, none for a hidden one")
+    check(hairlines(grouped).every(h => h.x === rowsOf(grouped).x + Style.spacing.rowPaddingX
+      && h.x + h.width === rowsOf(grouped).x + rowsOf(grouped).width - Style.spacing.rowPaddingX),
+      "inset to the text at both ends")
+    check([speed, natural, tap].every(r => r.height >= 40), "every row at least 40 px high")
+    const words = textIn(natural, "Natural scrolling")
+    check(natural.fillState === "" && natural.edgeState === "" && natural.edge.left === 0
+      && words && !words.font.bold && words.font.pixelSize === Style.font.body,
+      "a switch has no card of its own, and its words are plain body type")
+    const title = header(grouped)
+    const label = textIn(speed, "Speed")
+    check(Math.abs(title.mapToItem(grouped, title.leftPadding, 0).x - label.mapToItem(grouped, 0, 0).x) < 0.5,
+      "the title lines up with the rows' text")
+    const foot = add.mapToItem(grouped, 0, 0)
+    check(foot.y >= frame.y + frame.height && Math.abs(foot.x + add.width - grouped.width) < 0.5,
+      "the footer sits under the group, at the right")
 
-      check(!bare.framed && group(bare).color.a === 0 && group(bare).edge.left === 0 && hairlines(bare).length === 0,
-        "a section of a choice of buttons and words is bare")
-      check(emptied.framed && !none.visible, "a list with a row is framed")
-      device.visible = false
-      break
-    }
-    case 1:
-      check(!emptied.framed && none.visible && group(emptied).edge.left === 0, "emptied, its words stand bare")
-      check(Qt.colorEqual(slider._paper, rowsOf(sliding).groupPaper) && !Qt.colorEqual(slider._paper, Commons.Color.background),
-        "a slider's knob is ringed in the group's fill")
-      check(scales.mapToItem(scale, 0, 0).y >= textIn(scale, "Looks like 2400 × 1500").mapToItem(scale, 0, 0).y
-        + textIn(scale, "Looks like 2400 × 1500").height && textIn(scale, "Looks like 2400 × 1500").lineCount === 1,
-        "a control too wide for a narrow row goes under its words, kept on one line")
-      check(Math.abs(scales.mapToItem(scale, 0, 0).x + scales.width - (scale.width - Style.spacing.rowPaddingX)) < 0.5,
-        "at the right")
-      check(Math.abs(turns.mapToItem(rotation, 0, 0).y + turns.height / 2 - rotation.height / 2) < 1,
-        "one that fits stays beside them")
-      console.log("DONE")
-      Qt.quit()
-      break
-    }
+    check(!bare.framed && group(bare).color.a === 0 && group(bare).edge.left === 0 && hairlines(bare).length === 0,
+      "a section of a choice of buttons and words is bare")
+    check(emptied.framed && !none.visible, "a list with a row is framed")
+    const column = header(grouped).mapToItem(grouped, header(grouped).leftPadding, 0).x
+    check(Math.abs(header(bare).mapToItem(bare, header(bare).leftPadding, 0).x - column) < 0.5,
+      "a bare section's title stands in the same column as a framed one's")
+    check(Math.abs(leftIn(bare, modes) - column) < 0.5 && Math.abs(leftIn(bare, bareWords) - column) < 0.5
+      && Math.abs(rightIn(bare, bareWords) - (bare.width - (grouped.width - rightIn(grouped, rowsOf(grouped)) + Style.spacing.rowPaddingX))) < 0.5,
+      "and its pieces, inset as a framed row's text at both ends")
+    check(Math.abs(leftIn(grouped, note) - column) < 0.5, "a note under a group starts in that column")
+    device.visible = false
+    waiter.when(() => !emptied.framed, "emptied, a section stands bare", emptiedOut)
+  }
+
+  function emptiedOut() {
+    check(!emptied.framed && none.visible && group(emptied).edge.left === 0, "emptied, its words stand bare")
+    check(Qt.colorEqual(slider._paper, rowsOf(sliding).groupPaper) && !Qt.colorEqual(slider._paper, Commons.Color.background),
+      "a slider's knob is ringed in the group's fill")
+    check(scales.mapToItem(scale, 0, 0).y >= textIn(scale, "Looks like 2400 × 1500").mapToItem(scale, 0, 0).y
+      + textIn(scale, "Looks like 2400 × 1500").height && textIn(scale, "Looks like 2400 × 1500").lineCount === 1,
+      "a control too wide for a narrow row goes under its words, kept on one line")
+    check(Math.abs(scales.mapToItem(scale, 0, 0).x + scales.width - (scale.width - Style.spacing.rowPaddingX)) < 0.5,
+      "at the right")
+    check(Math.abs(turns.mapToItem(rotation, 0, 0).y + turns.height / 2 - rotation.height / 2) < 1,
+      "one that fits stays beside them")
+    console.log("DONE")
+    Qt.quit()
   }
 }

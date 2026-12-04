@@ -11,13 +11,16 @@ import qs.Ui
 // theme's corner (square in a square theme), each row parted from the one
 // before by the panels' hairline, inset to the text, unless it is `joined`
 // to it. The rows pad themselves inside the frame (they read `groupRows` on
-// what holds them), and the title lines up with their text.
+// what holds them).
 //
 // A section that holds no row, only a button group, a chart or a few words
 // (Power Mode, Screensaver After, the displays' arrangement), is bare: its
-// pieces one under another under the title, as they are. Which it is follows
-// from what shows, so a list that empties out (no devices) leaves its words
-// bare, and one that fills is framed.
+// pieces one under another under the title, inset as a framed row's text
+// is. Which it is follows from what shows, so a list that empties out (no
+// devices) leaves its words bare, and one that fills is framed. Every
+// title, a framed section's or a bare one's, and every note under a group,
+// stands in that one column (<textInset>), so that a page's sections line
+// up whichever they are.
 //
 // <footer> goes under the group: a note on the whole of it, or a button
 // that adds to its list ("Add Layout…"), anchored to the right. Words that
@@ -32,6 +35,11 @@ Column {
   property alias footer: under.data
 
   readonly property bool framed: rows.held > 0
+  // The frame a framed section draws, and the column its rows' text stands
+  // in, from the section's edge: every title's, and a bare section's pieces'.
+  readonly property var _frame: Border.controlSpec("normal", Commons.Color.foreground, Commons.Color.accent)
+  readonly property real textInset: _frame.widths.left + Style.spacing.rowPaddingX
+  readonly property real _textInsetRight: _frame.widths.right + Style.spacing.rowPaddingX
   // Where the hairlines go, from the top of the rows.
   property var _cuts: []
   property bool _footed: false
@@ -61,7 +69,7 @@ Column {
   PanelSectionHeader {
     id: header
     visible: text.length > 0
-    leftPadding: section.framed ? group.edge.left + Style.spacing.rowPaddingX : 0
+    leftPadding: section.textInset
     bottomPadding: Style.space(8)
   }
 
@@ -73,7 +81,7 @@ Column {
     width: parent.width
     height: inset.top + rows.height + inset.bottom
     color: section.framed ? Style.normalFillFor(Commons.Color.foreground, Commons.Color.accent) : "transparent"
-    frame: section.framed ? Border.controlSpec("normal", Commons.Color.foreground, Commons.Color.accent) : Border.none()
+    frame: section.framed ? section._frame : Border.none()
     radius: Style.cornerRadius
 
     Column {
@@ -85,9 +93,12 @@ Column {
       readonly property color groupPaper: Qt.tint(Commons.Color.background, group.color)
       property int held: 0
 
-      x: group.inset.left
+      // Framed, the rows pad themselves; bare, the pieces stand in the
+      // text's column.
+      x: section.framed ? group.inset.left : section.textInset
       y: group.inset.top
-      width: Math.max(0, group.width - group.inset.left - group.inset.right)
+      width: Math.max(0, section.framed ? group.width - group.inset.left - group.inset.right
+        : group.width - section.textInset - section._textInsetRight)
       spacing: section.framed ? 0 : Style.space(8)
       onPositioningComplete: section._measure()
     }
@@ -103,9 +114,12 @@ Column {
     }
   }
 
+  // A note starts in the text's column; a button anchored to the right
+  // ends at the group's edge.
   Column {
     id: under
-    width: parent.width
+    x: section.textInset
+    width: Math.max(0, parent.width - section.textInset)
     topPadding: section._footed ? Style.space(8) : 0
     spacing: Style.space(4)
     onPositioningComplete: section._measureFooter()
