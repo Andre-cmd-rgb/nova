@@ -518,6 +518,36 @@ fn the_adaptive_theme_keeps_its_own_colors_without_a_photo_it_can_read() {
         .contains(ADAPTIVE_OWN));
 }
 
+// The adaptive theme's colors are mirrored for the login screen, which all
+// can read: its photo is reached through no link an app could have made. One
+// an app turned into a link to a picture of the user's own gives none of its
+// colors; the theme keeps the ones it came with.
+#[test]
+fn the_adaptive_theme_takes_no_colors_through_a_link_an_app_made() {
+    let s = Sandbox::new();
+    let shown = s.root.join("home/Pictures/Wallpapers/dusk.png");
+    fs::create_dir_all(shown.parent().unwrap()).unwrap();
+    fs::write(&shown, ppm(DUSK_PINK, DEEP_BLUE)).unwrap();
+    s.ok(&["set", "adaptive"]);
+    s.ok(&["bg", "set", shown.to_str().unwrap()]);
+    let dusk = s.color("background");
+    assert_ne!(dusk, ADAPTIVE_OWN);
+
+    let secret = s.root.join("home/private/paper.png");
+    fs::create_dir_all(secret.parent().unwrap()).unwrap();
+    fs::write(&secret, ppm(PAPER, PAPER)).unwrap();
+    fs::remove_file(&shown).unwrap();
+    std::os::unix::fs::symlink(&secret, &shown).unwrap();
+    let out = s.run(&["set", "adaptive"]);
+    assert!(out.status.success());
+    let said = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        said.contains("dusk.png: a link, which is not followed here"),
+        "{said}"
+    );
+    assert_eq!(s.color("background"), ADAPTIVE_OWN);
+}
+
 #[test]
 fn prints_the_palette_a_photo_gives() {
     let s = Sandbox::new();
