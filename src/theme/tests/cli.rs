@@ -1732,6 +1732,24 @@ fn a_picture_drawn_by_hand_is_written_through_no_link() {
 }
 
 #[test]
+fn while_one_sharpen_waits_for_its_turn_another_leaves_it_to_it() {
+    let s = Sandbox::new();
+    let (_, nord) = nova_wallpapers(&s);
+    s.ok(&["set", "nord"]);
+    let waiting = s.root.join("run/nova/sharpen.waiting");
+    fs::create_dir_all(waiting.parent().unwrap()).unwrap();
+    let held = fs::File::create(&waiting).unwrap();
+    held.lock().unwrap();
+    assert!(s
+        .ok(&["sharpen", "160x100"])
+        .contains("another sharpen is waiting for its turn"));
+    assert_eq!(s.background(), nord);
+    drop(held);
+    assert!(s.ok(&["sharpen", "160x100"]).contains("showing"));
+    assert_ne!(s.background(), nord);
+}
+
+#[test]
 fn a_sharpen_whose_turn_comes_late_draws_for_the_screens_there_are_then() {
     let s = Sandbox::new();
     let (_, nord) = nova_wallpapers(&s);
