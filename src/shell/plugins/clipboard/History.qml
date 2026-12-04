@@ -48,9 +48,12 @@ Item {
     save()
   }
 
+  // Clear history: the texts Open made from it for the editor go too
+  // (nova-clipboard-open --forget), and its images with the next prune.
   function clear() {
     entries = []
     save()
+    forget.running = true
   }
 
   function read(text) {
@@ -167,4 +170,9 @@ Item {
   }
 
   Process { id: prune }
+
+  Process {
+    id: forget
+    command: ["nova-clipboard-open", "--forget"]
+  }
 }
