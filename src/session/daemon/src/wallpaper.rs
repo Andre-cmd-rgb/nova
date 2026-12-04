@@ -37,6 +37,10 @@
 //!   each app, once, which says nothing of the picture.
 //! - One request at a time: another while one is under way is answered 2 at
 //!   once, so an app cannot pile cards, copies and theme changes up.
+//! - A picture not open, its first bytes read, within five seconds (on a
+//!   network folder that hangs) is refused, its open left to end on a thread
+//!   of its own, and the next request is taken; with four such under way,
+//!   every request is refused until one ends.
 //! - After a no, or a card left unanswered, the same app's requests are
 //!   answered 1 for half a minute, with no card: it cannot put the card up
 //!   again at once.
@@ -50,7 +54,9 @@ use std::os::fd::{AsRawFd, FromRawFd};
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{FileExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{mpsc, Mutex};
+use std::thread;
 use std::time::{Duration, Instant};
 
 use nova_sd::Value;
@@ -125,6 +131,14 @@ const PATIENCE: Duration = Duration::from_secs(60);
 /// How long the card waits for a yes: one left open sets nothing, and lets
 /// the requests after it be asked.
 pub const WAIT: Duration = Duration::from_secs(120);
+
+/// How long the picture may take to open and to have its first bytes read.
+const OPENING: Duration = Duration::from_secs(5);
+
+/// The opens that may be under way at once, past OPENING's on threads stuck
+/// in a file system that hangs: with as many, a request is refused at once.
+const OPENS: usize = 4;
+static OPENS_UNDER_WAY: AtomicUsize = AtomicUsize::new(0);
 
 /// How long an app's requests are refused, with no card, after a no.
 const COOL: Duration = Duration::from_secs(30);
@@ -289,6 +303,32 @@ fn picture(file: &File) -> bool {
     kind::kind(&head[..got]).is_some()
 }
 
+/// open(<path>) by <open>, on a thread of its own, if it is done within
+/// <limit>; none after that, the open left to end on its thread. With
+/// `OPENS` opens under way already, none at once.
+fn open_within(path: &Path, limit: Duration, open: fn(&Path) -> Option<Opened>) -> Option<Opened> {
+    if OPENS_UNDER_WAY.fetch_add(1, Ordering::SeqCst) >= OPENS {
+        OPENS_UNDER_WAY.fetch_sub(1, Ordering::SeqCst);
+        return None;
+    }
+    let (sender, opened) = mpsc::channel();
+    let path = path.to_owned();
+    let spawned = thread::Builder::new()
+        .name("wallpaper-open".into())
+        .stack_size(64 * 1024)
+        .spawn(move || {
+            let picture = open(&path);
+            OPENS_UNDER_WAY.fetch_sub(1, Ordering::SeqCst);
+            // Sent too late, it is dropped: the file is closed.
+            let _ = sender.send(picture);
+        });
+    if spawned.is_err() {
+        OPENS_UNDER_WAY.fetch_sub(1, Ordering::SeqCst);
+        return None;
+    }
+    opened.recv_timeout(limit).ok().flatten()
+}
+
 /// <text> as the card shows it: what would not show as itself (a line break
 /// or another control character, a mark that turns text around, a zero
 /// width) as �, and, longer than <head> and <tail>, cut in the middle to
@@ -378,7 +418,7 @@ fn answer_within(
     if nos.cooling(&request.app_id) {
         return CANCELLED;
     }
-    let Some(picture) = open(&request.path) else {
+    let Some(picture) = open_within(&request.path, OPENING, open) else {
         return ENDED;
     };
     if stop.stopped() {
@@ -864,6 +904,23 @@ mod tests {
         assert!(said_no.elapsed() >= Duration::from_millis(500));
         assert_eq!(asked("org.example.Photos", long), SET);
         assert_eq!(asks(), 4);
+    }
+
+    // A network folder that hangs: the request is refused once the open has
+    // taken five seconds (here 100 ms), and the next is taken meanwhile.
+    #[test]
+    fn a_picture_that_does_not_open_in_time_is_refused_and_the_next_is_taken() {
+        let dir = scratch("wallpaper-hangs");
+        let sea = picture(&dir.join("home"), "sea.jpg");
+        fn hangs(path: &Path) -> Option<Opened> {
+            thread::sleep(Duration::from_secs(2));
+            open(path)
+        }
+        let started = Instant::now();
+        assert!(open_within(&sea, Duration::from_millis(100), hangs).is_none());
+        assert!(started.elapsed() < Duration::from_secs(1));
+        let opened = open_within(&sea, Duration::from_secs(5), open).unwrap();
+        assert_eq!(opened.real, sea);
     }
 
     #[test]
