@@ -239,7 +239,8 @@ ShellRoot {
     same(lost, [], "every label and title they write is found, or left out for a reason, as often as it is written")
     same(whole.unread.map(left => left.why + ": " + left.label.trim()), [
       "worked out: PASSWORD FOR", "overridden: CUSTOM DNS", "message: Keep these display settings?", "message: No printers",
-      "sheet: Name", "sheet: Driver", "no row: Today", "no row: Week", "no row: Today", "no row: Week"],
+      "sheet: Name", "sheet: Driver", "no row: Today", "no row: Week", "no row: Today", "no row: Week",
+      "message: Not in use", "message: Not in use", "message: Not in use"],
       "and what is left out is what the pages leave out: a title worked out, one a page sets again, a question, the words for nothing, a sheet's rows, a range's options")
 
     later()
@@ -338,6 +339,17 @@ Column {
       Glass: `Column { Mirror {} Line { label: "Glass row" } }`
     })[type] || "")
     same(looped.pages.privacy.map(entry => entry.label), ["Glass row", "Mirror row"], "a file that uses its own type, or one that uses it back, is read once")
+    const inline = Search.index(panel.replace("PrivacyView { width: p.inner }", "Kinds {}"), type => type === "Kinds" ? `Column {
+  component Kind: Section {
+    Line { label: "Ask first" }
+    Line { label: "Not in use" }
+  }
+  Kind { title: "CAMERA" }
+  Kind { title: "MICROPHONE" }
+}` : "")
+    same(inline.pages.privacy.map(entry => entry.kind + "|" + entry.section + "|" + entry.label), ["section||CAMERA", "row|CAMERA|Ask first", "section||MICROPHONE", "row|MICROPHONE|Ask first"],
+      "an inline component is read where it is used, as Privacy's Kind is, and not where it is written")
+    same(inline.unread.map(left => left.why + ": " + left.label), ["message: Not in use", "message: Not in use"], "\"Not in use\" says there is nothing")
     same(Search.rowsOf('{"shortcuts":[{"section":"Windows","description":"Close window"},{"section":"Apps","label":"Terminal"}],"yours":[{"description":"SSH"}],"file":"x"}')
       .map(row => [row.label, row.section]), [["Close window", "Windows"], ["Terminal", "Apps"], ["SSH", ""]], "a command's rows: each object with a label or a description, in its section")
     same(Search.rowsOf("not json"), [], "and none from an answer that is not JSON")

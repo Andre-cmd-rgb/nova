@@ -15,10 +15,12 @@
 // runs (Keyboard Shortcuts) names a command that lists them
 // (searchCommand). A sheet (SettingsSheet, and a file built on one) is a
 // question asked over a page, not part of it, and so is a row that asks one
-// or says there is nothing ("Keep these display settings?", "No printers").
-// A row that says when it shows (visible:) is marked, as the page may not
-// show it here or now. A page's other words are its entry's aliases in
-// menu.jsonc (settings.<page>), which the menu's search goes by too.
+// or says there is nothing ("Keep these display settings?", "No printers",
+// "Not in use"). A row that says when it shows (visible:) is marked, as the
+// page may not show it here or now. An inline component (component Kind:
+// Section {) is read where it is used. A page's other words are its entry's
+// aliases in menu.jsonc (settings.<page>), which the menu's search goes by
+// too.
 //
 // index() reads the pages; find() lists what a search finds; targetIn()
 // finds the row a result names on the page as it is drawn.
@@ -118,16 +120,19 @@ function literal(source) {
 
 // The objects of a QML file as a tree, under a root of no type. An object
 // is { type, qualified, top, props, refs, conditional, labels, unread,
-// children }: the name before its brace (the last part of Commons.Foo,
-// which is qualified); the file's outermost object it is in; its own
+// children, definition, definitions }: the name before its brace (the last
+// part of Commons.Foo, which is qualified); the file's outermost object it
+// is in; its own
 // properties set to one string or to a list of strings (and its id), by
 // name; those set to a name alone (options: root.providers); whether it
 // says when it shows (visible:, but for true); the label: strings in the
 // JavaScript objects of its own properties, each with the property it is
 // under ({ prop: "options", label: "Sleep" }); the label and title strings
 // it does not take, each with why ({ label, why }: "worked out" for one
-// added to something, "script" for one in a handler or a function); and
-// the objects inside it.
+// added to something, "script" for one in a handler or a function); the
+// objects inside it; the name it defines, for an inline component's body
+// (component Kind: Section {); and, on the outermost object, those bodies
+// by name.
 function outline(text) {
   text = String(text || "")
   const bare = skeleton(text)
@@ -145,6 +150,7 @@ function outline(text) {
       // all inside it.
       let type = ""
       let qualified = false
+      let definition = null
       if (!parent.script) {
         let k = i - 1
         while (k >= 0 && (bare[k] === " " || bare[k] === "\n" || bare[k] === "\t" || bare[k] === "\r")) k--
@@ -155,10 +161,18 @@ function outline(text) {
         if (bare[k] !== "$" && last >= "A" && last < "[" && parts.every(part => /^[A-Za-z_]\w*$/.test(part))) {
           type = last
           qualified = parts.length > 1
+          // An inline component, component Kind: Section {: a type of the
+          // file's own, not an object on its page.
+          const named = /\bcomponent\s+([A-Z]\w*)\s*:\s*$/.exec(bare.slice(Math.max(0, k - 80), k + 1))
+          if (named && parent.top) definition = named[1]
         }
       }
       const block = blank(type, qualified, i, bare.length, !type, parent.top)
       if (!block.top && !block.script) block.top = block
+      if (definition) {
+        block.definition = definition
+        parent.top.definitions[definition] = block
+      }
       ;(block.script ? parent.blocks : parent.children).push(block)
       stack.push(block)
     } else if (stack.length > 1) {
@@ -173,7 +187,7 @@ function outline(text) {
 function blank(type, qualified, start, end, script, top) {
   return {
     type: type, qualified: qualified, start: start, end: end, script: script, top: top,
-    props: {}, refs: {}, conditional: false, labels: [], unread: [], children: [], blocks: []
+    props: {}, refs: {}, conditional: false, labels: [], unread: [], children: [], blocks: [], definitions: {}
   }
 }
 
@@ -301,9 +315,11 @@ function index(panel, readType) {
   // and the object sets again is unread, "overridden"); whether either says
   // when it shows; the file's labels and children, then its own.
   // <seen> holds the types being read, which a file that uses its own type,
-  // or one that uses it, is not read again for.
+  // or one that uses it, is not read again for. A type is a Settings file,
+  // or an inline component of the file the object is in.
   const expand = (object, seen) => {
-    const file = object.qualified || seen.has(object.type) ? null : fileOf(object.type)
+    const file = object.qualified || seen.has(object.type) ? null
+      : fileOf(object.type) || (object.top && object.top.definitions[object.type]) || null
     if (!file) return object.types ? object : Object.assign({ types: [object.type] }, object)
     const inner = expand(file, new Set(seen).add(object.type))
     for (const key of ["title", "label"]) {
@@ -330,7 +346,7 @@ function index(panel, readType) {
     }
     for (const found of whole.labels) unread.push({ label: found.label, why: why })
     for (const found of whole.unread) unread.push({ label: found.label, why: why })
-    for (const child of whole.children) leave(child, why, within(seen, whole))
+    for (const child of whole.children) if (!child.definition) leave(child, why, within(seen, whole))
   }
 
   const visit = (object, at, entries, commands, seen) => {
@@ -347,7 +363,7 @@ function index(panel, readType) {
       here = { section: section, row: null, conditional: conditional }
     }
     if (typeof props.label === "string" && props.label.trim()) {
-      if (/\?$|^No\s/.test(props.label.trim())) return leave(object, "message", seen)
+      if (/\?$|^Not?\s/.test(props.label.trim())) return leave(object, "message", seen)
       const row = { kind: "row", label: props.label.trim(), section: here.section ? here.section.label : "", words: [], conditional: conditional }
       if (typeof props.detail === "string" && props.detail.trim()) row.words.push(props.detail.trim())
       entries.push(row)
@@ -369,7 +385,7 @@ function index(panel, readType) {
       else if (holder) holder.words.push(found.label.trim())
       else if (found.prop === "options") unread.push({ label: found.label, why: "no row" })
     }
-    for (const child of whole.children) visit(child, here, entries, commands, within(seen, whole))
+    for (const child of whole.children) if (!child.definition) visit(child, here, entries, commands, within(seen, whole))
   }
 
   const top = outline(panel)
@@ -403,7 +419,7 @@ function index(panel, readType) {
     // The Page in the Component: its title is the page's, not a section.
     for (const page of component ? component.children : []) {
       const whole = expand(page, new Set())
-      for (const child of whole.children) visit(child, start, entries, asked, within(new Set(), whole))
+      for (const child of whole.children) if (!child.definition) visit(child, start, entries, asked, within(new Set(), whole))
     }
     pages[id] = entries
     if (asked.length) commands[id] = asked

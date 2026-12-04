@@ -340,11 +340,13 @@ two a key), and `SettingsSearch.js` takes each page's Component apart: a
 `title` given as plain text becomes a section, a `label` given as plain
 text a row, with its `detail` and its options' labels (written in it, or
 in a property it names, `options: root.providers`) as words to find it by.
-So a page added later, written as the others are, is found with nothing
-more to do. A row that says when it shows (`visible:`) comes after one that
-always shows. A label worked out as the page runs (a device's name) is not
-read, nor a button, nor a sheet, nor a row that asks a question or says
-there is nothing; the reader says what it left out and why, and
+An inline component (Privacy's `component Kind: Section`) is read where it
+is used. So a page added later, written as the others are, is found with
+nothing more to do. A row that says when it shows (`visible:`) comes after
+one that always shows. A label worked out as the page runs (a device's
+name) is not read, nor a button, nor a sheet, nor a row that asks a
+question or says there is nothing; the reader says what it left out and
+why, and
 `tests/qml/settings-search-test.qml` checks that every label and title the
 pages write is found, or left out, as often as it is written, and pins what
 is left out. A page whose rows all come as it runs names a command that
