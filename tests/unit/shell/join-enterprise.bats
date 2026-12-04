@@ -598,6 +598,24 @@ notes.crt" ]
   run joining secret eduroam ana@uni.it wlp9s0 check ''
   [ "$status" -eq 13 ]
   [ -z "$(ls -A "$certs")" ]
+  # A folder there already that others can read is made the user's alone.
+  chmod 755 "$certs"
+  rm -f "$HOME/nmcli-profiles" "$HOME/stub-calls" "$HOME/nmcli-up-exit" "$HOME/journal"
+  installer
+  run joining secret eduroam ana@uni.it wlp9s0 check ''
+  [ "$status" -eq 0 ]
+  [ "$(stat -c %a "$certs")" = 700 ]
+  eventually no_trace
+}
+
+@test "a certificate that could not be copied is said so, and nothing is joined" {
+  installer
+  mkdir -p "$certs/$uuid.crt"
+  run joining secret eduroam ana@uni.it wlp9s0 check ''
+  [ "$status" -eq 1 ]
+  [ "$output" = "join-enterprise: the certificate could not be copied ($(realpath "$ca"))" ]
+  fails grep -q 'connection add' "$HOME/stub-calls"
+  rmdir "$certs/$uuid.crt"
   eventually no_trace
 }
 

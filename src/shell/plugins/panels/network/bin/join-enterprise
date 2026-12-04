@@ -62,9 +62,10 @@
 # password, how its secrets are kept, and the card it is bound to stay as
 # they were. Its certificate, a file of the user's (an installer's
 # download), is copied into a file of Nova's own, the user's alone
-# ($XDG_DATA_HOME/nova/wifi-certificates/<uuid>.crt, 0600), named by the
-# uuid of the profile it is for: wpa_supplicant reads it at every sign-in,
-# and the other tool may change or remove its own. One of root's (the
+# ($XDG_DATA_HOME/nova/wifi-certificates/<uuid>.crt, 0600, in a folder
+# of 0700), named by the uuid of the profile it is for: wpa_supplicant
+# reads it at every sign-in, and the other tool may change or remove its
+# own. One of root's (the
 # system's bundle, /etc/ssl/certs/ca-certificates.crt, as school guides
 # give it) is taken by its path, which no one else can change: a copy
 # would go on trusting an authority the system has since dropped. A file
@@ -834,14 +835,15 @@ stop() {
 trap stop TERM
 
 # The certificate taken, copied (<copy>): the user's alone, a new file,
-# 0600, in a folder no one else can change (kept).
+# 0600, in a folder no one else can change (kept), 0700 (one that was
+# there already too).
 if [[ -n $ca_from ]]; then
-  if ! (umask 077 && mkdir -p -- "$certs") 2>/dev/null || ! kept "$certs"; then
+  if ! (umask 077 && mkdir -p -- "$certs") 2>/dev/null || ! kept "$certs" || ! chmod 700 -- "$certs" 2>/dev/null; then
     echo "join-enterprise: no folder of the user's own for the certificate ($certs)" >&2
     exit 1
   fi
-  if ! rm -f -- "$copy" || ! (umask 077 && cat -- "$ca_from" >"$copy" 8>&- 9>&-) 2>/dev/null; then
-    rm -f -- "$copy"
+  if ! rm -f -- "$copy" 2>/dev/null || ! (umask 077 && cat -- "$ca_from" >"$copy" 8>&- 9>&-) 2>/dev/null; then
+    rm -f -- "$copy" 2>/dev/null
     echo "join-enterprise: the certificate could not be copied ($ca_from)" >&2
     exit 1
   fi
