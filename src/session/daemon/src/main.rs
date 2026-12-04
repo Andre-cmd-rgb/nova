@@ -17,6 +17,7 @@
 //   printing         a printer out of paper or jammed, and a held job's password on the card, while jobs are queued
 //   batch-jobs       builds, compilers and encodes step back while something waits for a CPU
 //   camera-watch     which apps hold a camera, for the shell's privacy indicator
+//   file-chooser     the desktop portal: files to open and save, Set as Background, what apps hold off
 //
 // A duty that fails says why and starts again after a pause, longer each time
 // in a row; the others go on meanwhile. One with nothing to do here (no
@@ -34,6 +35,7 @@ mod exchange;
 mod filechooser;
 mod hypr;
 mod idle;
+mod inhibit;
 mod keyring;
 mod pinentry;
 mod printing;
