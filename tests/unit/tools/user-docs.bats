@@ -5,21 +5,23 @@
 # one is in that helper's source, every group of the nova command they quote
 # is in the keys page's table of them, every Super key they name is bound,
 # every key of the keys page's tables is bound, every Settings page and menu
-# entry they lead to is there under that name, and every file of Nova's in
-# /usr they name is one `make install` puts there. The pages were written
-# beside the code they describe; a renamed entry, a dropped command or option
-# or a moved file fails here, not in a newcomer's terminal.
+# entry they lead to is there under that name, every file of Nova's in /usr
+# they name is one `make install` puts there, and how many themes they say
+# Nova has, and themes.md's list of them, are the themes it has. The pages
+# were written beside the code they describe; a renamed entry, a dropped
+# command or option, a moved file or a new theme fails here, not in a
+# newcomer's terminal.
 #
 # What it does not check, so that a pass is not read as more: a short option
 # (-v), and that a long one goes with the verb it is given with (only that
 # its helper's file, or a compiled helper's crate, has it); a bracketed
 # alternative ([toggle|mode auto]), any word after the first verb, and the
 # verbs of a compiled helper (nova theme); what a command does with no verb;
-# numbers, defaults and sizes, and paths outside /usr; what a key or a value
-# means (only that a key is bound); keys without Super outside the keys
-# page's and the README's tables; menu paths not written "the menu's A → B";
-# and a Settings item only by the start of a label, title or text in that
-# page's own files.
+# numbers but the themes', defaults and sizes, and paths outside /usr; what
+# a key or a value means (only that a key is bound); keys without Super
+# outside the keys page's and the README's tables; menu paths not written
+# "the menu's A → B"; and a Settings item only by the start of a label,
+# title or text in that page's own files.
 
 load ../test_helper
 
@@ -549,4 +551,26 @@ table_keys() { # page
   done < <(shortcut_keys | sort -u)
   [ "$(shortcut_keys | wc -l)" -ge 150 ]
   ((${#missing[@]} == 0)) || { printf 'not on the keys page: %s\n' "${missing[@]}" >&2; return 1; }
+}
+
+@test "the themes the pages count, and themes.md's list of them, are the themes Nova has" {
+  local themes count word listed bad=() page said
+  local -a words=(none one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty)
+  themes=$(find "$REPO_ROOT/theme/palettes" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' | sort)
+  count=$(wc -l <<<"$themes")
+  ((count >= 10 && count <= 20))
+  word=${words[count]}
+  # "Nova has twelve: `adaptive`, `catppuccin` (…), …", and nothing else.
+  said=$(sed -n 's/^Nova has \([a-z]*\): .*/\1/p' "$REPO_ROOT/docs/themes.md")
+  [[ $said == "$word" ]] || bad+=("docs/themes.md: Nova has $said")
+  listed=$(sed -n 's/^Nova has [a-z]*: //p' "$REPO_ROOT/docs/themes.md" | grep -oE '`[a-z0-9-]+`' | tr -d '`' | sort)
+  [[ $listed == "$themes" ]] || bad+=("docs/themes.md lists: $(echo $listed)")
+  # "Twelve themes reach the bar, …", wherever a page says how many reach it.
+  while IFS= read -r page; do
+    while IFS= read -r said; do
+      [[ ${said,,} == "$word" ]] || bad+=("$page: $said themes reach")
+    done < <(grep -oE '\b[A-Za-z]+ themes reach\b' "$REPO_ROOT/$page" | sed 's/ themes reach$//')
+  done < <(pages)
+  [ "$(for page in $(pages); do grep -oE '\b[A-Za-z]+ themes reach\b' "$REPO_ROOT/$page"; done | wc -l)" -ge 2 ]
+  ((${#bad[@]} == 0)) || { echo "Nova has $word themes, not as these say:" >&2; printf '  %s\n' "${bad[@]}" >&2; return 1; }
 }
