@@ -9,10 +9,11 @@ import qs.Ui
 // with `settingsRow: true`) is one framed group, as macOS groups its
 // settings: the controls' normal fill and border round all of its rows, the
 // theme's corner (square in a square theme), each row parted from the one
-// before by the panels' hairline, inset to the text (to a row's <textX>,
-// past its icon, where it says one), unless it is `joined` to it. The rows
-// pad themselves inside the frame (they read `groupRows` on what holds
-// them).
+// before by the panels' hairline, inset to the text: from the row's
+// <textX>, where its words start (past an icon: a printer's), unless it is
+// `joined` to it. A row lit as the one chosen (<lit>: Printers') hides the
+// hairlines next to it, as macOS does. The rows pad themselves inside the
+// frame (they read `groupRows` on what holds them).
 //
 // A section that holds no row, only a button group, a chart or a few words
 // (Power Mode, Screensaver After, the displays' arrangement), is bare: its
@@ -41,24 +42,34 @@ Column {
   readonly property var _frame: Border.controlSpec("normal", Commons.Color.foreground, Commons.Color.accent)
   readonly property real textInset: _frame.widths.left + Style.spacing.rowPaddingX
   readonly property real _textInsetRight: _frame.widths.right + Style.spacing.rowPaddingX
-  // Where the hairlines go: down from the top of the rows, and in from
-  // their left.
+  // Where the hairlines go: down from the top of the rows, with the row
+  // under each and the one over it.
   property var _cuts: []
   property bool _footed: false
 
   function _measure() {
     var held = 0
     var cuts = []
+    var before = null
     for (var i = 0; i < rows.children.length; i++) {
       var row = rows.children[i]
       if (!row.visible || row.settingsRow !== true) continue
-      // A row with an icon says where its text starts (textX).
-      if (held > 0 && row.joined !== true)
-        cuts.push({ y: row.y, x: row.textX !== undefined ? row.textX : Style.spacing.rowPaddingX })
+      if (held > 0 && row.joined !== true) cuts.push({ y: row.y, row: row, before: before })
+      before = row
       held++
     }
     rows.held = held
     _cuts = cuts
+  }
+
+  // Where a hairline starts: at the text of the row under it.
+  function _cutX(cut) {
+    return cut.row && cut.row.textX !== undefined ? cut.row.textX : Style.spacing.rowPaddingX
+  }
+
+  // Whether a hairline shows: not next to a row lit.
+  function _cutShown(cut) {
+    return !(cut.row && cut.row.lit === true) && !(cut.before && cut.before.lit === true)
   }
 
   function _measureFooter() {
@@ -111,9 +122,10 @@ Column {
       model: section.framed ? section._cuts : []
       PanelSeparator {
         required property var modelData
-        x: rows.x + modelData.x
+        x: rows.x + section._cutX(modelData)
         y: rows.y + modelData.y
-        width: rows.width - modelData.x - Style.spacing.rowPaddingX
+        width: rows.width - section._cutX(modelData) - Style.spacing.rowPaddingX
+        visible: section._cutShown(modelData)
       }
     }
   }

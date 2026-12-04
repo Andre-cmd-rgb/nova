@@ -25,6 +25,8 @@ Item {
   default property alias control: slot.data
 
   readonly property bool settingsRow: true
+  // Where its words start, and the hairline over it (Section.qml).
+  readonly property real textX: labels.x
   readonly property bool _grouped: parent ? parent.groupRows === true : false
   readonly property real _padX: _grouped ? Style.spacing.rowPaddingX : 0
   readonly property real _padY: _grouped ? Style.spacing.md : 0

@@ -19,6 +19,8 @@ ControlFace {
   property bool joined: false
 
   readonly property bool settingsRow: true
+  // Where its words start, and the hairline over it (Section.qml).
+  readonly property real textX: words.x
   readonly property bool _grouped: parent ? parent.groupRows === true : false
   readonly property real _pad: _grouped ? Style.spacing.rowPaddingX : 0
   readonly property real _padY: _grouped ? Style.spacing.md : 0

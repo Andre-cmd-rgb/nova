@@ -33,6 +33,10 @@ ShellRoot {
   function hairlines(section) {
     return group(section).children.filter(c => c.visible && c.foreground !== undefined && c.height === 1)
   }
+  // Every hairline made, shown or hidden, from the top.
+  function cutsOf(section) {
+    return group(section).children.filter(c => c.foreground !== undefined && c.height === 1).sort((a, b) => a.y - b.y)
+  }
   function textIn(item, words) {
     for (let i = 0; i < item.children.length; i++) {
       const c = item.children[i]
@@ -89,13 +93,14 @@ ShellRoot {
       Section {
         id: listed
         Item { readonly property bool settingsRow: true; width: parent.width; height: 56 }
-        Item { id: printer; readonly property bool settingsRow: true; readonly property real textX: 40; width: parent.width; height: 56 }
+        Item { id: printer; readonly property bool settingsRow: true; property real textX: 40; property bool lit: false; width: parent.width; height: 56 }
         Line {
           id: byDefault
           label: "Default printer"
           Rectangle { visible: false; width: 120; height: 28 }
           Text { id: yes; text: "Yes" }
         }
+        Item { readonly property bool settingsRow: true; width: parent.width; height: 56 }
       }
     }
 
@@ -158,9 +163,12 @@ ShellRoot {
       "and its pieces, inset as a framed row's text at both ends")
     check(Math.abs(leftIn(grouped, note) - column) < 0.5, "a note under a group starts in that column")
     const listCuts = hairlines(listed).sort((a, b) => a.y - b.y)
-    check(listCuts.length === 2 && listCuts[0].x === rowsOf(listed).x + 40 && listCuts[1].x === rowsOf(listed).x + Style.spacing.rowPaddingX
+    check(listCuts.length === 3 && listCuts[0].x === rowsOf(listed).x + 40 && listCuts[1].x === rowsOf(listed).x + Style.spacing.rowPaddingX
       && listCuts[0].x + listCuts[0].width === rowsOf(listed).x + rowsOf(listed).width - Style.spacing.rowPaddingX,
       "a row with an icon has its hairline start at its text")
+    const wordsX = (row, words) => textIn(row, words).mapToItem(row, 0, 0).x
+    check(speed.textX === wordsX(speed, "Speed") && tap.textX === wordsX(tap, "Tap to click") && speed.textX === Style.spacing.rowPaddingX,
+      "a Line and a Toggle say where their words start")
     check(Math.abs(rightIn(byDefault, yes) - (byDefault.width - Style.spacing.rowPaddingX)) < 0.5,
       "of two controls that stand in for each other, the one shown stands at the right")
     device.visible = false
@@ -178,6 +186,26 @@ ShellRoot {
       "at the right")
     check(Math.abs(turns.mapToItem(rotation, 0, 0).y + turns.height / 2 - rotation.height / 2) < 1,
       "one that fits stays beside them")
+    // An app's icon that loads late moves a row's words along.
+    printer.textX = 56
+    const cut = () => hairlines(listed).sort((a, b) => a.y - b.y)
+    waiter.when(() => cut()[0].x === rowsOf(listed).x + 56, "a hairline follows its row's words as they move", lighting)
+  }
+
+  function lighting() {
+    check(true, "a hairline follows its row's words as they move")
+    printer.lit = true
+    const cut = () => cutsOf(listed)
+    waiter.when(() => !cut()[0].visible && !cut()[1].visible, "a row lit hides the hairlines next to it", () => {
+      check(true, "a row lit hides the hairlines next to it")
+      check(cut()[2].visible, "and no other")
+      printer.lit = false
+      waiter.when(() => cut().every(h => h.visible), "unlit, they are back", finished)
+    })
+  }
+
+  function finished() {
+    check(true, "unlit, they are back")
     console.log("DONE")
     Qt.quit()
   }

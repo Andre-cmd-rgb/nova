@@ -225,16 +225,17 @@ Column {
     Repeater {
       model: root.printers
       // A row of the group, lit while it is the printer shown below: the
-      // light stands in from the frame and the hairlines by the theme's
-      // small corner, and is rounded by it (square in a square theme, where
-      // it fills the row), so that it leaves no notch against them in any
-      // row. The hairline above it starts at the name, as the
-      // row's text does (textX, which the Section reads).
+      // light stands in from the frame by the theme's small corner, and is
+      // rounded by it (square in a square theme, where it fills the row),
+      // so that it leaves no notch against it in any row, and the
+      // hairlines next to it hide (lit, which the Section reads). A
+      // hairline starts at the name, as the row's text does (textX).
       delegate: Item {
         id: row
         required property var modelData
         readonly property bool settingsRow: true
         readonly property real textX: names.x
+        readonly property bool lit: current
         readonly property bool current: modelData.name === root.selectedName
         readonly property var report: Model.status(modelData)
         readonly property string kind: Model.kind(modelData)
