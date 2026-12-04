@@ -54,7 +54,7 @@ pub fn pick(
     let rows: Vec<String> = images
         .iter()
         .zip(thumbnails(paths, images))
-        .map(|(image, thumb)| format!("{}\t{}", image.display(), thumb.display()))
+        .map(|(image, thumb)| format!("{}\t{}", image.display(), shown(&thumb)))
         .collect();
 
     fs::create_dir_all(&paths.runtime).context(paths.runtime.display())?;
@@ -137,12 +137,14 @@ fn session_in(environ: &[u8]) -> Session {
     session_of(&vars)
 }
 
-/// A thumbnail for each image, generated in parallel where missing. An image
-/// whose thumbnail cannot be made is shown as itself.
-pub fn thumbnails(paths: &Paths, images: &[PathBuf]) -> Vec<PathBuf> {
+/// A thumbnail for each image, generated in parallel where missing; none for
+/// one whose thumbnail cannot be made, which the shell then shows by its
+/// name: it is never shown as itself, for the shell to decode (a picture in
+/// Wallpapers may be anything an app that can write to Pictures put there).
+pub fn thumbnails(paths: &Paths, images: &[PathBuf]) -> Vec<Option<PathBuf>> {
     let dir = paths.cache.join("thumbnails");
     if fs::create_dir_all(&dir).is_err() {
-        return images.to_vec();
+        return vec![None; images.len()];
     }
     let planned: Vec<PathBuf> = images.iter().map(|i| thumbnail_path(&dir, i)).collect();
     let missing: Vec<(&PathBuf, &PathBuf)> = images
@@ -170,11 +172,18 @@ pub fn thumbnails(paths: &Paths, images: &[PathBuf]) -> Vec<PathBuf> {
     }
 
     prune(&dir, &planned);
-    images
-        .iter()
-        .zip(planned)
-        .map(|(i, t)| if t.exists() { t } else { i.clone() })
+    planned
+        .into_iter()
+        .map(|t| t.exists().then_some(t))
         .collect()
+}
+
+/// A thumbnail as a row has it: its path, or nothing for none.
+pub fn shown(thumbnail: &Option<PathBuf>) -> String {
+    thumbnail
+        .as_ref()
+        .map(|t| t.display().to_string())
+        .unwrap_or_default()
 }
 
 fn thumbnail_path(dir: &Path, image: &Path) -> PathBuf {

@@ -810,6 +810,13 @@ fn lists_novas_wallpapers_first_and_the_users_after() {
         .collect();
     assert_eq!(origins, ["nova", "nova", "nova", "user", "user"]);
     assert!(rows.lines().all(|row| row.split('\t').count() == 4));
+    // The stand-in makes no thumbnail where the picker asks for one (its
+    // path has vips's options after it): none is listed, and never the
+    // picture itself, which the shell would decode.
+    assert!(
+        rows.lines().all(|row| row.split('\t').nth(1) == Some("")),
+        "{rows}"
+    );
 }
 
 /// <words> after a JPEG's first bytes: a file that begins as a picture does.
