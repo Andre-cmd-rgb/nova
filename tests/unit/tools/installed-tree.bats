@@ -239,6 +239,7 @@ knob_read() { # path
 # pass the guard (nova-hyprland-reload-guard's hyprctl was HYPRCTL).
 ENVIRONMENT=(
   PKEXEC_UID           # pkexec's: the user who asked
+  SUDO_UID             # sudo's: the user who asked (nova apps install, the installer)
   SYSTEMD_SLEEP_ACTION # systemd-sleep's, to its hooks: the sleep being done
 )
 

@@ -190,7 +190,10 @@ status_of() { # id field
   run nova-apps-job install chrome
   [ "$status" -eq 0 ]
   [[ $(sed -n 1p "$CALLS") == "nova-apps-install --build "*" --only google-chrome" ]]
-  [[ $(sed -n 2p "$CALLS") == "pkexec $SCRATCH/apply built "*"/google-chrome.pkg.tar.zst" ]]
+  # Built in a folder of this account's own in /tmp, the one place root
+  # takes a package from, never in ~/.cache; gone once it is in.
+  [[ $(sed -n 2p "$CALLS") =~ ^pkexec\ $SCRATCH/apply\ built\ (/tmp/nova-apps-build\.[A-Za-z0-9]+)/google-chrome\.pkg\.tar\.zst$ ]]
+  [ ! -e "${BASH_REMATCH[1]}" ]
   [ "$(sed -n 3p "$CALLS")" = "nova-apps-install --record google-chrome abc123" ]
 }
 

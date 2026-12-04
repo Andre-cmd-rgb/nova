@@ -9,6 +9,8 @@ load ../test_helper
 setup() {
   setup_scratch
   export NOVA_ROOT=$SCRATCH/root
+  # The build folder nova update makes in /tmp (built_package).
+  BUILT=$NOVA_ROOT/tmp/nova-update-build.Test01
   kver=7.2.11-arch-nova
   kernel "$kver" linux-nova
   put "$NOVA_ROOT/boot/limine.conf" '/+Nova
@@ -2458,17 +2460,29 @@ STUB
 }
 
 # Chrome and VS Code, built by nova update for Settings before it asks for
-# root, go in with the same authentication.
+# root, go in with the same authentication. Built as nova update builds them:
+# into a folder of the account's own in /tmp that only it can open (BUILT),
+# the scratch root's /tmp standing in for the computer's.
 built_package() { # file name [the name inside] -> its path
   local inner=${2:-${1%-*-*-*}}
+  private_tmp
   mkdir -p "$SCRATCH/build/.pkg"
   printf 'pkgname = %s\npkgver = 1-1\n' "$inner" >"$SCRATCH/build/.pkg/.PKGINFO"
-  (cd "$SCRATCH/build/.pkg" && bsdtar -acf "$SCRATCH/build/$1" .PKGINFO)
+  (cd "$SCRATCH/build/.pkg" && bsdtar -acf "$BUILT/$1" .PKGINFO)
   # The name inside is pacman's to read (-Qqp), as it installs it: the stub
   # hands that to pacman itself.
   [[ ! -f $SCRATCH/bin/pacman ]] || grep -q -- -Qqp "$SCRATCH/bin/pacman" ||
     sed -i '1a [[ $1 != -Qqp ]] || exec /usr/bin/pacman "$@"' "$SCRATCH/bin/pacman"
-  echo "$SCRATCH/build/$1"
+  echo "$BUILT/$1"
+}
+
+# The scratch root's /tmp, root's with the sticky bit as the computer's is,
+# and in it the build folder nova update makes there (BUILT), 0700.
+private_tmp() {
+  [[ ! -d $BUILT ]] || return 0
+  mkdir -p "$NOVA_ROOT/tmp" "$BUILT"
+  chmod 1777 "$NOVA_ROOT/tmp"
+  chmod 700 "$BUILT"
 }
 
 # One repository, whose package list is there.
@@ -2682,9 +2696,10 @@ pacman -U --needed --noconfirm $NOVA_ROOT/var/tmp/nova-update."[A-Za-z0-9]+"/vis
   prepare_update
   local chrome
   chrome=$(built_package google-chrome-141.0-1-x86_64.pkg.tar.zst)
-  ln -s "$chrome" "$SCRATCH/build/link-1-1-x86_64.pkg.tar.zst"
-  for bad in /etc/passwd "build/google-chrome-141.0-1-x86_64.pkg.tar.zst" "$SCRATCH/build/link-1-1-x86_64.pkg.tar.zst" \
-    "$SCRATCH/build/missing-1-1-x86_64.pkg.tar.zst"; do
+  ln -s "$chrome" "$BUILT/google-chrome-142.0-1-x86_64.pkg.tar.zst"
+  mkfifo "$BUILT/google-chrome-143.0-1-x86_64.pkg.tar.zst"
+  for bad in /etc/passwd "build/google-chrome-141.0-1-x86_64.pkg.tar.zst" "$BUILT/google-chrome-142.0-1-x86_64.pkg.tar.zst" \
+    "$BUILT/google-chrome-143.0-1-x86_64.pkg.tar.zst" "$BUILT/missing-1-1-x86_64.pkg.tar.zst"; do
     run env PATH="$SCRATCH/bin:$PATH" "$SCRATCH/lib/nova-update-apply" --packages-only --package "$bad"
     [ "$status" -ne 0 ]
     [[ $output == *"bad --package: $bad"* ]]
@@ -2743,6 +2758,85 @@ pacman -U --needed --noconfirm $NOVA_ROOT/var/tmp/nova-update."[A-Za-z0-9]+"/vis
   [[ $output == *"bad --package: $chrome"* ]]
   [ ! -e "$SCRATCH/calls" ]
   [ -z "$(ls "$NOVA_ROOT/var/tmp" 2>/dev/null)" ]
+}
+
+# B2 of the security sweep of 2026-12-04: nova update built Chrome in
+# ~/.cache, where a Flatpak app given the home or cache folder could swap the
+# package while the password was asked, and root checked only that the file
+# was the account's. A package from an account is taken only from a folder
+# of its own directly in /tmp, which only it can open, and the copy root
+# makes is what is checked and installed.
+@test "a package an account hands is taken only from a build folder of its own in /tmp that only it can open" {
+  prepare_update
+  lists_read
+  local chrome name=google-chrome-141.0-1-x86_64.pkg.tar.zst bad uid
+  uid=$(id -u)
+  chrome=$(built_package "$name")
+  # As nova update built it before: the account's own file, in ~/.cache.
+  mkdir -p "$SCRATCH/home/.cache/nova/update-build.Test01"
+  chmod 700 "$SCRATCH/home/.cache/nova/update-build.Test01"
+  cp "$chrome" "$SCRATCH/home/.cache/nova/update-build.Test01/"
+  # In a folder of /tmp that others can open, or deeper in one, or through
+  # a link to one.
+  mkdir -p "$NOVA_ROOT/tmp/open" "$BUILT/deeper"
+  chmod 755 "$NOVA_ROOT/tmp/open"
+  cp "$chrome" "$NOVA_ROOT/tmp/open/"
+  cp "$chrome" "$BUILT/deeper/"
+  ln -s "$BUILT" "$NOVA_ROOT/tmp/link"
+  for bad in "$SCRATCH/home/.cache/nova/update-build.Test01/$name" "$NOVA_ROOT/tmp/open/$name" \
+    "$BUILT/deeper/$name" "$NOVA_ROOT/tmp/link/$name"; do
+    for caller in PKEXEC_UID SUDO_UID; do
+      rm -f "$SCRATCH/calls"
+      run env PATH="$SCRATCH/bin:$PATH" "$caller=$uid" "$SCRATCH/lib/nova-update-apply" --packages-only --package "$bad"
+      [ "$status" -eq 1 ]
+      [[ $output == *"bad --package: $bad is not in a build folder in /tmp that only the account that asked can open"* ]]
+      [ ! -e "$SCRATCH/calls" ]
+      [ -z "$(ls "$NOVA_ROOT/var/tmp" 2>/dev/null)" ]
+    done
+  done
+  # A /tmp without its sticky bit would let another account rename the
+  # folder.
+  chmod 0777 "$NOVA_ROOT/tmp"
+  run env PATH="$SCRATCH/bin:$PATH" PKEXEC_UID="$uid" "$SCRATCH/lib/nova-update-apply" --packages-only --package "$chrome"
+  [ "$status" -eq 1 ]
+  [ ! -e "$SCRATCH/calls" ]
+  chmod 1777 "$NOVA_ROOT/tmp"
+  # From the folder nova update makes, it goes in, through sudo too.
+  for caller in PKEXEC_UID SUDO_UID; do
+    rm -f "$SCRATCH/calls"
+    run env PATH="$SCRATCH/bin:$PATH" "$caller=$uid" "$SCRATCH/lib/nova-update-apply" --packages-only --package "$chrome"
+    [ "$status" -eq 0 ]
+    grep -qE "^pacman -U --needed --noconfirm $NOVA_ROOT/var/tmp/nova-update\.[A-Za-z0-9]+/$name\$" "$SCRATCH/calls"
+  done
+}
+
+@test "nothing of a package is read before root copies it: one swapped for a FIFO or a link meanwhile is refused at once" {
+  prepare_update
+  lists_read
+  local chrome name=google-chrome-141.0-1-x86_64.pkg.tar.zst kind
+  chrome=$(built_package "$name")
+  cp "$chrome" "$SCRATCH/chrome"
+  for kind in fifo link; do
+    rm -f "$chrome"
+    cp "$SCRATCH/chrome" "$chrome"
+    # The swap comes between the check of the arguments and the copy: cp
+    # makes it first, then is the real one.
+    cat >"$SCRATCH/bin/cp" <<STUB
+#!/bin/bash
+if [[ \${*: -1} == */var/tmp/nova-update.*/$name ]]; then
+  /usr/bin/rm -f -- "$chrome"
+  if [[ $kind == fifo ]]; then /usr/bin/mkfifo -- "$chrome"; else /usr/bin/ln -s -- "$SCRATCH/chrome" "$chrome"; fi
+fi
+exec /usr/bin/cp "\$@"
+STUB
+    chmod +x "$SCRATCH/bin/cp"
+    rm -f "$SCRATCH/calls"
+    run timeout 60 env PATH="$SCRATCH/bin:$PATH" PKEXEC_UID="$(id -u)" "$SCRATCH/lib/nova-update-apply" --packages-only --package "$chrome"
+    [ "$status" -eq 1 ]
+    [[ $output == *"bad --package: $chrome"* ]]
+    fails grep -q '^pacman -U' "$SCRATCH/calls"
+    [ -z "$(ls "$NOVA_ROOT/var/tmp" 2>/dev/null)" ]
+  done
 }
 
 # A model's packages after an update, with nova-hw-packages beside the script

@@ -167,10 +167,16 @@ build_chrome() {
   [ "$status" -eq 0 ]
   [ "$(grep -oE '^(nova-apps-install --[a-z]+|pkexec|sudo)' "$CALLS" | paste -sd' ')" = \
     "nova-apps-install --build pkexec nova-apps-install --record" ]
-  grep -qE "^pkexec $NOVA_UPDATE_APPLY --tag v1.0.0-beta.2 .*--noconfirm --package $XDG_CACHE_HOME/nova/update-build\.[^/]+/google-chrome-141.0-1-x86_64.pkg.tar.zst\$" "$CALLS"
+  grep -qE "^pkexec $NOVA_UPDATE_APPLY --tag v1.0.0-beta.2 .*--noconfirm --package /tmp/nova-update-build\.[^/]+/google-chrome-141.0-1-x86_64.pkg.tar.zst\$" "$CALLS"
   grep -qx 'nova-apps-install --build .* --update --noconfirm' "$CALLS"
   grep -qx "nova-apps-install --record google-chrome $(printf a%.0s {1..40})" "$CALLS"
-  [ -z "$(ls "$XDG_CACHE_HOME/nova")" ]
+  # Built in a folder of this account's own in /tmp, the one place root takes
+  # a package from, gone once the update is done; nothing in ~/.cache, where
+  # a Flatpak app given that folder could swap it.
+  local build
+  build=$(grep -m 1 -oE '/tmp/nova-update-build\.[^/ ]+' "$CALLS")
+  [ ! -e "$build" ]
+  [ -z "$(ls -A "$XDG_CACHE_HOME/nova" 2>/dev/null)" ]
   # Asked first, a recipe that changed is asked about in the terminal too:
   # --ask then, which a build is told, or it asks nothing.
   : >"$CALLS"; echo 1.0.0beta.1 >"$PKGVER"
@@ -947,7 +953,7 @@ field() { jq -c ".$1" "$SCRATCH/run/status.json"; }
   # Built first, then one root step for both, then remembered.
   [ "$(grep -oE '^(nova-apps-install --[a-z]+|pkexec)' "$CALLS" | paste -sd' ')" = \
     "nova-apps-install --build pkexec nova-apps-install --record" ]
-  grep -qE "^pkexec $NOVA_UPDATE_APPLY --tag v1.0.0-beta.2 .*--noconfirm --package $XDG_CACHE_HOME/nova/update-build\.[^/]+/google-chrome-141.0-1-x86_64.pkg.tar.zst\$" "$CALLS"
+  grep -qE "^pkexec $NOVA_UPDATE_APPLY --tag v1.0.0-beta.2 .*--noconfirm --package /tmp/nova-update-build\.[^/]+/google-chrome-141.0-1-x86_64.pkg.tar.zst\$" "$CALLS"
   grep -qx 'nova-apps-install --build .* --update --noconfirm' "$CALLS"
   grep -qx "nova-apps-install --record google-chrome $(printf a%.0s {1..40})" "$CALLS"
   grep -q '^nova-notification-send .*Restart to finish the update Nova 1.0.0-beta.2 is installed.' "$CALLS"

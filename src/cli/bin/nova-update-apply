@@ -74,9 +74,19 @@
 # by nova apps install --build), after step 5, so that an update from Settings
 # asks for authentication once. With --packages-only it installs those alone,
 # when only the apps are behind, and as --repair never as a partial upgrade
-# (not_partial); with --repair, after the repairs. It takes those two apps alone, from files of
-# the account that ran pkexec (PKEXEC_UID; not always the one whose password
-# was typed), and installs copies made as they were checked.
+# (not_partial); with --repair, after the repairs. It takes those two apps alone.
+# A package handed by an account (pkexec's PKEXEC_UID, not always the one
+# whose password was typed; or sudo's SUDO_UID, for nova apps install in a
+# terminal and the installer) must be in a build folder of that account's
+# own, directly in /tmp, that only it can open (0700, from_build_folder). A
+# Flatpak app given the home or cache folder could swap a package built in
+# ~/.cache before root installed it, but it never sees the host's /tmp
+# (security sweep, 2026-12-04, B2). Nothing in the file is read until it is
+# copied, as it is, into a folder only root can open: a link stays a link
+# and a FIFO a FIFO, neither followed nor read. The copy is what is checked
+# and installed (stage_packages). Root's own runs set neither variable:
+# nova-browser-install hands the package its throwaway user built in root's
+# /var/cache/private.
 # One that will not go in leaves the release in, and the update goes on to its
 # end: it then ends with 4, finished with problems.
 #
@@ -615,11 +625,41 @@ package_name() { # path
 }
 
 # A package file as makepkg names one, name-version-release-arch.pkg.tar[.*],
-# of one of those apps, owned by the account that ran pkexec.
+# of one of those apps.
 valid_package() { # path
   [[ $1 == /* && -f $1 && ! -L $1 && ${1##*/} =~ ^[a-z0-9@._+-]+-[^/-]+-[^/-]+-(x86_64|any)\.pkg\.tar(\.[a-z0-9]+)?$ ]] || return 1
-  [[ " ${BUILT_APPS[*]} " == *" $(package_name "$1") "* ]] || return 1
-  [[ -z ${PKEXEC_UID:-} || $(stat -c %u -- "$1") == "$PKEXEC_UID" ]]
+  [[ " ${BUILT_APPS[*]} " == *" $(package_name "$1") "* ]]
+}
+
+# The account that handed the packages: pkexec's caller, or sudo's. Nothing
+# when root itself runs this.
+caller_uid() {
+  if [[ -n ${PKEXEC_UID:-} ]]; then echo "$PKEXEC_UID"; else echo "${SUDO_UID:-}"; fi
+}
+
+# Whether a package an account hands is in a build folder of its own,
+# directly in /tmp: a folder mktemp made, which only that account can open
+# (0700), in a /tmp that is root's, with the sticky bit, so that no other
+# account can rename the folder. Flatpak apps never see the host's /tmp.
+# Nothing in the file is read here. Root's own runs pass.
+from_build_folder() { # path
+  local caller dir tmp=$ROOT/tmp
+  caller=$(caller_uid)
+  [[ -n $caller ]] || return 0
+  dir=${1%/*}
+  [[ $1 == /* && ${dir%/*} == "$tmp" && ${dir##*/} =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || return 1
+  [[ -d $tmp && ! -L $tmp && -k $tmp && $(stat -c %u -- "$tmp") == "$EUID" ]] || return 1
+  [[ -d $dir && ! -L $dir && $(stat -c '%u %a' -- "$dir") == "$caller 700" ]]
+}
+
+# The packages, each checked for where it is before anything of it is read.
+check_package_args() {
+  local file
+  for file in "${packages[@]}"; do
+    valid_package "$file" || die "bad --package: $file"
+    from_build_folder "$file" ||
+      die "bad --package: $file is not in a build folder in /tmp that only the account that asked can open; Nova builds Chrome and VS Code in one"
+  done
 }
 
 # The name a package gives itself: the one pacman installs it as, its install
@@ -636,19 +676,23 @@ names_itself() { # path
   [[ $(inner_name "$1") == "$(package_name "$1")" ]]
 }
 
-# Copied, as they are checked, to where only root writes: pacman reads them
-# long after, once the release is in, and reads the files that were checked.
-# Each copy must name itself as its file does: a file named for Chrome with
-# another package in it would go in as that package, as root.
+# Copied first, to where only root writes, and then checked: the copy, not
+# the file it came from, which its owner could change meanwhile. pacman reads
+# them long after, once the release is in, and reads the files that were
+# checked. cp -RP copies a link as a link and a FIFO or a device as one,
+# without following or reading it, so a file swapped for one after the
+# arguments were checked is refused, and never hangs root. Each copy must
+# name itself as its file does: a file named for Chrome with another package
+# in it would go in as that package, as root.
 stage_packages() {
   (( ${#packages[@]} )) || return 0
+  check_package_args
   mkdir -p "$ROOT/var/tmp"
   staged=$(mktemp -d -p "$ROOT/var/tmp" nova-update.XXXXXX)
   local i copy
   for i in "${!packages[@]}"; do
-    valid_package "${packages[i]}" || die "bad --package: ${packages[i]}"
     copy=$staged/${packages[i]##*/}
-    cp -P -- "${packages[i]}" "$copy" && [[ -f $copy && ! -L $copy ]] || die "could not copy ${packages[i]}"
+    cp -RP -- "${packages[i]}" "$copy" 2> /dev/null && valid_package "$copy" || die "bad --package: ${packages[i]}"
     names_itself "$copy" || die "bad --package: ${packages[i]} holds another package than its name says"
     packages[i]=$copy
   done
@@ -1680,9 +1724,7 @@ main() {
   # Every argument checked before anything else is run with them; the steps
   # after pacman check the copies they are handed themselves.
   local file
-  if (( ! after_pacman )); then
-    for file in "${packages[@]}"; do valid_package "$file" || die "bad --package: $file"; done
-  fi
+  (( after_pacman )) || check_package_args
   if (( only_packages )); then
     (( ${#packages[@]} )) || { echo "nova update: --packages-only needs a --package" >&2; exit 2; }
   elif (( ! repair )); then
@@ -1926,7 +1968,8 @@ after_pacman() {
 # (or this one's again, when nova was already in), under this run's lock and
 # hold on shutting down. It installs the built packages from the copies made
 # at the start, where they are (handed_packages), which are root's: so as a
-# run of root's, without PKEXEC_UID. Their folder is this one's to remove.
+# run of root's, without PKEXEC_UID or SUDO_UID. Their folder is this one's
+# to remove.
 run_installed() {
   local next=${0%/*}/nova-update-apply status=0 file
   [[ -f $next && -x $next ]] || return 125
@@ -1939,7 +1982,7 @@ run_installed() {
   (( ! noconfirm )) || args+=(--noconfirm)
   (( ! downgrade )) || args+=(--allow-downgrade)
   for file in "${packages[@]}"; do args+=(--package "$file"); done
-  env -u PKEXEC_UID "$next" "${args[@]}" || status=$?
+  env -u PKEXEC_UID -u SUDO_UID "$next" "${args[@]}" || status=$?
   # Not started at all (126, 127): this one goes on.
   (( status != 126 && status != 127 )) || { warn "could not start $next; going on with this one"; return 125; }
   [[ -z $staged ]] || rm -rf -- "$staged"

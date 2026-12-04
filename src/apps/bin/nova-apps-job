@@ -283,12 +283,12 @@ install_arch() { # source json
 }
 
 install_nova() { # source json
-  local package cache result kind commit file
+  local package result kind commit file
   package=$(jq -r .package <<<"$1")
-  cache=${XDG_CACHE_HOME:-$HOME/.cache}/nova
-  mkdir -p "$cache"
-  # Gone as this ends (on_exit).
-  build=$(mktemp -d "$cache/apps-build.XXXXXX")
+  # Gone as this ends (on_exit). In /tmp, which only this account can open,
+  # as nova-update-apply asks: never ~/.cache, where a Flatpak app given the
+  # home or cache folder could swap the package before root installs it.
+  build=$(mktemp -d /tmp/nova-apps-build.XXXXXX)
   status running -1 "Building"
   run build_progress nova-apps-install --build "$build" --only "$package" || true
   result=$(cat "$build/result" 2>/dev/null || true)

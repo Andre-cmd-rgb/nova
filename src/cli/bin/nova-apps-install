@@ -12,8 +12,9 @@
 # nova update runs it, and the App Center's Updates through it. Run it as
 # yourself: makepkg refuses root. Each one built goes in as the App Center's
 # do, through nova-update-apply --packages-only, as root (sudo asks for your
-# password):
-# from a copy only root can change, never as a partial upgrade nor while an
+# password): built in a folder of yours in /tmp that only you can open, the
+# one place root takes it from, then from a copy only root can change, never
+# as a partial upgrade nor while an
 # update is unfinished, under the update's lock, out of the terminal's
 # session, the package lists read first where there are none.
 #
@@ -339,7 +340,12 @@ approved() { # app dir
 }
 
 work=$(mktemp -d "${TMPDIR:-/tmp}/nova-apps.XXXXXX")
-trap 'rm -rf -- "$work"' EXIT
+# What goes to sudo nova-update-apply waits in a folder of this account's own
+# in /tmp, which only it can open: the one place root takes a package from
+# (nova-update-apply's from_build_folder). --build's folder is its caller's.
+out=''
+trap 'rm -rf -- "$work" ${out:+"$out"}' EXIT
+if [[ -z $build && $mode != review ]]; then out=$(mktemp -d /tmp/nova-apps-out.XXXXXX); fi
 # Each package is installed from here and thrown away: compressing it, which
 # pacman undoes at once, is time for nothing. Measured on Chrome's 460 MB on a
 # 16-thread laptop, makepkg.conf's zstd costs 0.4 s to pack and 0.3 s to
@@ -351,10 +357,13 @@ result() { [[ -z $listed ]] || echo "$*" >>"$listed"; }
 
 # The app's package built into <out>, its dependencies left to the install,
 # which resolves them: the package alone, not a debug package beside it. Its
-# path.
+# path. The build stays in the recipe's folder, the downloads too unless the
+# caller says where (nova-browser-install keeps them): a BUILDDIR or SRCDEST
+# of the account's makepkg.conf in ~/.cache would let a Flatpak app given
+# that folder change the package as it is made.
 build_package() { # app dir out
   local file
-  (cd "$2" && PKGDEST=$3 makepkg --nodeps --clean --noconfirm >&2) &&
+  (cd "$2" && PKGDEST=$3 BUILDDIR=$2 SRCDEST=${SRCDEST:-$2} makepkg --nodeps --clean --noconfirm >&2) &&
     file=$(cd "$2" && PKGDEST=$3 makepkg --packagelist | grep -E "/$1-[^/]+\.pkg\.tar(\.[a-z0-9]+)?\$" | grep -v -- "/$1-debug-" | sed -n 1p) &&
     [[ -f $file ]] && printf '%s\n' "$file"
 }
@@ -380,7 +389,7 @@ for app in "${todo[@]}"; do
       failed+=("$app")
       result failed "$app"
     fi
-  elif ! file=$(mkdir -p "$work/out" && build_package "$app" "$dir" "$work/out"); then
+  elif ! file=$(build_package "$app" "$dir" "$out"); then
     failed+=("$app")
     result failed "$app"
   elif sudo "$UPDATE_APPLY" --packages-only --package "$file"; then

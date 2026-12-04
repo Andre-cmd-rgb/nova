@@ -460,6 +460,41 @@ build_stub() {
   mkdir -p "$SCRATCH/out"
 }
 
+# B2 of the security sweep of 2026-12-04: what root installs is made where
+# only this account reaches. The package waits for sudo in a folder of its
+# own in /tmp (the one place nova-update-apply takes one from), and makepkg
+# builds in the recipe's folder whatever the account's makepkg.conf says: a
+# BUILDDIR or SRCDEST in ~/.cache would let a Flatpak app given that folder
+# change the package as it is made.
+@test "the package for sudo waits in a folder of this account's own in /tmp, and the build stays out of makepkg.conf's folders" {
+  echo "google-chrome 141.0-1" >>"$INSTALLED"
+  stub sudo 'echo "sudo $4 $(stat -c %a -- "${4%/*}")" >>"$CALLS"'
+  stub makepkg 'name=${PWD##*/}; version=$(sed -n "s/^pkgver=//p" PKGBUILD)
+    if [[ $* == *--packagelist* ]]; then
+      echo "$PKGDEST/$name-$version-1-x86_64$PKGEXT"
+    else
+      echo "build in $BUILDDIR, downloads in $SRCDEST, from $PWD" >>"$CALLS"
+      : >"$PKGDEST/$name-$version-1-x86_64$PKGEXT"
+    fi'
+  BUILDDIR=$XDG_CACHE_HOME/makepkg run apps --update --noconfirm
+  [ "$status" -eq 0 ]
+  local line folder
+  line=$(grep '^sudo ' "$CALLS")
+  [[ $line =~ ^sudo\ (/tmp/nova-apps-out\.[A-Za-z0-9]+)/google-chrome-142\.0-1-x86_64\.pkg\.tar\ 700$ ]]
+  folder=${BASH_REMATCH[1]}
+  [ ! -e "$folder" ]
+  line=$(grep '^build in ' "$CALLS")
+  [[ $line =~ ^build\ in\ (/[^ ]+/google-chrome),\ downloads\ in\ (/[^ ]+),\ from\ (/[^ ]+)$ ]]
+  [ "${BASH_REMATCH[1]}" = "${BASH_REMATCH[3]}" ]
+  [ "${BASH_REMATCH[2]}" = "${BASH_REMATCH[3]}" ]
+  # A caller that says where the downloads go keeps them there
+  # (nova-browser-install, between its tries).
+  : >"$CALLS"
+  SRCDEST=$SCRATCH/src run apps --update --noconfirm
+  [ "$status" -eq 0 ]
+  grep -q "^build in .*, downloads in $SCRATCH/src, from " "$CALLS"
+}
+
 @test "--build builds into the folder, installs nothing and remembers nothing yet" {
   build_stub
   echo "google-chrome 141.0-1" >>"$INSTALLED"
