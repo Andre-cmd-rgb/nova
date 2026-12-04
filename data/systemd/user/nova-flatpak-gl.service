@@ -1,5 +1,8 @@
 [Unit]
 Description=Fetch Flatpak's graphics runtime for NVIDIA's installed driver, where it is missing
+# A person's session only: never in a system account's user manager, the
+# greeter's (tests/unit/session/system-account.bats).
+ConditionUser=!@system
 # A Flatpak app reaches the NVIDIA card through an extension built for one
 # driver version (nova-flatpak-gl). nova update and the App Center fetch it as
 # they go; this catches what they did not see: a driver updated otherwise, or

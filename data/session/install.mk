@@ -27,7 +27,8 @@ install-session:
 	install -Dm644 $(SESSION_SRC)/greetd/config.toml $(DESTDIR)$(NOVA_SHARE)/session/greetd.toml
 	install -Dm644 $(SESSION_SRC)/greeter/greeter-hyprland.lua $(DESTDIR)$(NOVA_SHARE)/greeter/hyprland.lua
 	# Enabled for every user: the guard is what keeps autologin safe, so it is
-	# not something a user can forget to turn on.
+	# not something a user can forget to turn on. A system account, the
+	# greeter's, never starts it (ConditionUser=!@system).
 	install -d $(DESTDIR)$(SYSTEMD_USER)/graphical-session.target.wants $(DESTDIR)$(SYSTEMD_USER)/nova-unlocked.target.wants
 	ln -sf ../nova-session-guard.service $(DESTDIR)$(SYSTEMD_USER)/graphical-session.target.wants/nova-session-guard.service
 	ln -sf ../nova-keyring-migrate.service $(DESTDIR)$(SYSTEMD_USER)/nova-unlocked.target.wants/nova-keyring-migrate.service

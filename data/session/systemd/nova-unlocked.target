@@ -1,5 +1,8 @@
 [Unit]
 Description=First password unlock of this boot
+# A person's session only: never in a system account's user manager, the
+# greeter's (tests/unit/session/system-account.bats).
+ConditionUser=!@system
 # Started by nova-session-first-unlock after the first password unlock or a
 # password login, when the login keyring is open. Services that need secrets,
 # such as the keyring migration, are WantedBy= this target. It is deliberately

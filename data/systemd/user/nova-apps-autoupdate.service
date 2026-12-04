@@ -1,5 +1,8 @@
 [Unit]
 Description=Update Flathub's apps, as the App Center's setting says
+# A person's session only: never in a system account's user manager, the
+# greeter's (tests/unit/session/system-account.bats).
+ConditionUser=!@system
 # Run by nova-apps-autoupdate.timer; off in the App Center's Updates, or with
 # nova apps autoupdate off, it does nothing.
 After=graphical-session.target

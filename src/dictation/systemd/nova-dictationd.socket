@@ -1,6 +1,9 @@
 [Unit]
 Description=Nova's dictation, started by the first one (Super+D)
 Documentation=https://github.com/Andre-cmd-rgb/nova/blob/main/docs/ARCHITECTURE.md
+# A person's session only: never in a system account's user manager, the
+# greeter's (tests/unit/session/system-account.bats).
+ConditionUser=!@system
 PartOf=graphical-session.target
 
 [Socket]

@@ -1,5 +1,8 @@
 [Unit]
 Description=Move secrets from the passwordless Default keyring into the login keyring
+# A person's session only: never in a system account's user manager, the
+# greeter's (tests/unit/session/system-account.bats).
+ConditionUser=!@system
 After=nova-unlocked.target
 # nova doctor's fix drops this marker, and the helper removes it once the
 # migration is verified.

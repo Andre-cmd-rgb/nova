@@ -81,3 +81,21 @@ export NOVA_TEST_AFTER=1'
   [ "$status" -eq 0 ]
   [ "$output" = finished ]
 }
+
+@test "the greeter's Hyprland starts no desktop session in the greeter's user manager" {
+  # Hyprland started outside systemd starts hyprland-session.target, and with
+  # it graphical-session.target and every unit a session wants, unless told
+  # not to: on 12-04 the session guard ran as the greeter and ended it.
+  mkdir -p "$SCRATCH/bin"
+  cat >"$SCRATCH/bin/Hyprland" <<'STUB'
+#!/bin/bash
+echo "${HYPRLAND_NO_SD_TARGET-unset}" >"$SCRATCH/sd-target"
+echo launched >"$XDG_RUNTIME_DIR/nova-greeter/status"
+STUB
+  printf '#!/bin/bash\necho "agreety $*" >>"$SCRATCH/agreety"\n' >"$SCRATCH/bin/agreety"
+  chmod +x "$SCRATCH/bin/Hyprland" "$SCRATCH/bin/agreety"
+  run env PATH="$SCRATCH/bin:$PATH" "$REPO_ROOT/data/session/bin/nova-greeter-session"
+  [ "$(cat "$SCRATCH/sd-target")" = 1 ]
+  [ "$status" -eq 0 ]
+  [ ! -e "$SCRATCH/agreety" ]
+}

@@ -87,7 +87,12 @@ server() {
     console
   fi
   hardware_env
-  Hyprland --config "$share/greeter/hyprland.lua" >"$runtime/hyprland.log" 2>&1 || true
+  # No desktop session in the greeter's user manager. Hyprland started outside
+  # systemd (as here, without uwsm) starts hyprland-session.target there, and
+  # with it graphical-session.target and every unit a session wants: on 12-04
+  # Nova's session guard ran as the greeter and ended it 16 s in, after every
+  # logout. Nova's units also refuse a system account (ConditionUser=!@system).
+  HYPRLAND_NO_SD_TARGET=1 Hyprland --config "$share/greeter/hyprland.lua" >"$runtime/hyprland.log" 2>&1 || true
 
   [[ $(cat "$status_file" 2>/dev/null || true) == launched ]] && exit 0
   # The greeter never handed a session to greetd: log in on the console.

@@ -1,5 +1,8 @@
 [Unit]
 Description=This laptop's speaker tuning, as a PipeWire filter chain
+# A person's session only: never in a system account's user manager, the
+# greeter's (tests/unit/session/system-account.bats).
+ConditionUser=!@system
 # WirePlumber links the chain to the speakers, which it has to have found first.
 After=pipewire.service wireplumber.service
 Requires=pipewire.service

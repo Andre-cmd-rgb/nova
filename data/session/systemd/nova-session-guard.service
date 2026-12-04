@@ -1,5 +1,8 @@
 [Unit]
 Description=Nova session guard (end an autologin session whose lock never engaged)
+# A person's session only: never in a system account's user manager, the
+# greeter's (tests/unit/session/system-account.bats).
+ConditionUser=!@system
 PartOf=graphical-session.target
 # No order against graphical-session.target, either way. A target waits for
 # a unit it wants unless that unit has DefaultDependencies=no, and this one is

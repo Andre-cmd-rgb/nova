@@ -1,5 +1,8 @@
 [Unit]
 Description=Say when one of Nova's services has failed
+# A person's session only: never in a system account's user manager, the
+# greeter's (tests/unit/session/system-account.bats).
+ConditionUser=!@system
 # Run by nova-doctor-services.timer; each failure is said once.
 After=graphical-session.target
 

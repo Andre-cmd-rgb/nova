@@ -1,5 +1,8 @@
 [Unit]
 Description=XSETTINGS for X11 apps: the scale XWayland's apps draw at, and the theme
+# A person's session only: never in a system account's user manager, the
+# greeter's (tests/unit/session/system-account.bats).
+ConditionUser=!@system
 # Started and told each change by nova-hyprland-x11-scale, which writes the
 # settings: with the X server, which Nova's Xwayland starter starts when the
 # first X11 app comes, running that script before the app is let in. It ends

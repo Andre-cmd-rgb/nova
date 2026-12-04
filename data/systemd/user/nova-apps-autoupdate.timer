@@ -1,5 +1,8 @@
 [Unit]
 Description=Update Flathub's apps by themselves, once a day
+# A person's session only: never in a system account's user manager, the
+# greeter's (tests/unit/session/system-account.bats).
+ConditionUser=!@system
 PartOf=graphical-session.target
 After=graphical-session.target
 

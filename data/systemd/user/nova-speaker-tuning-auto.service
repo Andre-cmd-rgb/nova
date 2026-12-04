@@ -1,5 +1,8 @@
 [Unit]
 Description=Turn on this laptop's speaker tuning, or keep it current
+# A person's session only: never in a system account's user manager, the
+# greeter's (tests/unit/session/system-account.bats).
+ConditionUser=!@system
 # The tuning goes in front of the speakers' sink, so the audio server has to be
 # there. nova-audio-tuning does nothing on a computer without a tuning.
 After=pipewire.service pipewire-pulse.service wireplumber.service wayland-session-waitenv.service

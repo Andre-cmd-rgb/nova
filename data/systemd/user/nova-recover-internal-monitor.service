@@ -1,5 +1,8 @@
 [Unit]
 Description=Turn the laptop's own display back on when it is off and nothing else is plugged in
+# A person's session only: never in a system account's user manager, the
+# greeter's (tests/unit/session/system-account.bats).
+ConditionUser=!@system
 # Before Hyprland starts, which would otherwise come up with no display at all.
 Before=graphical-session-pre.target
 ConditionPathExists=%S/nova/toggles/hypr/internal-monitor-disable.lua

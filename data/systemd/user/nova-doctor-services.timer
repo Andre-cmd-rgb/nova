@@ -1,5 +1,8 @@
 [Unit]
 Description=Look for failed Nova services
+# A person's session only: never in a system account's user manager, the
+# greeter's (tests/unit/session/system-account.bats).
+ConditionUser=!@system
 PartOf=graphical-session.target
 After=graphical-session.target
 
