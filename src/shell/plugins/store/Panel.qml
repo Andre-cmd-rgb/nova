@@ -121,6 +121,12 @@ Item {
     appsRun.start(AppUpdates.approveArgs(pkg, commit))
   }
 
+  // The run ends as soon as it safely can, and Nova's update need not wait
+  // for it; what it did not get to waits here for another.
+  function stopUpdates() {
+    appsRun.stop()
+  }
+
   // What has an update: the answer kept for half an hour, or with <fresh>
   // (Check Again, a run that ended) asked anew of the AUR and Flathub.
   function readBehind(fresh) {

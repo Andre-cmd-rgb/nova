@@ -15,8 +15,8 @@ import "plugins/store" as Store
 // The App Center's Updates with its helpers stubbed (stubs/apps): the apps
 // behind, by name with both versions, and their count in the sidebar, what
 // was found of Chrome and VS Code told to the bar's badge; Update for one,
-// how far it is while the others wait, and the list read again once it is
-// done; Update All; an app Flathub could not update, with why; a held
+// how far it is while the others wait, Stop, and the list read again once
+// it is done; Update All; an app Flathub could not update, with why; a held
 // recipe read and built at the commit read; nothing to start while Nova's
 // own update runs; Check Again, and the list asked anew after a run; the
 // setting that updates Flathub's apps by themselves. Then Chrome after an
@@ -197,6 +197,12 @@ ShellRoot {
       function () {
         check(row("google-chrome").st.text === "Building…" && note("Building…"), "the app at work says what it does")
         check(button("Update All") === null && button("Update", row("org.gimp.GIMP")) === null, "nothing else starts while it runs")
+        check(button("Stop") !== null, "Stop, while it runs")
+        button("Stop").clicked()
+      },
+      function () { return called("nova-update-run --stop") },
+      function () {
+        check(button("Stopping…") !== null && button("Stop") === null, "Stop asks the run to stop, and says it is stopping")
         write(home + "/behind.json", { apps: [gimp, tool], unreachable: [] })
       },
       function () { return !writer.running },
@@ -206,6 +212,7 @@ ShellRoot {
       function () { return !store.appsRun.running && rows().length === 2 },
       function () {
         check(row("google-chrome") === null && sidebarCount() === 2, "done: the list is read again, without it")
+        check(button("Stop") === null && button("Stopping…") === null && !store.appsRun.stopping, "no Stop once it is over")
         check(called("nova-apps-behind --refresh"), "asked anew, past the half hour an answer is kept")
         check(test.told[test.told.length - 1] === "", "and the badge is told Chrome is up to date")
       },

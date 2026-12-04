@@ -80,6 +80,14 @@ ListView {
           bordered: true
           onClicked: list.store.updateAll()
         }
+        // While the apps update: Stop, so that nothing need wait for a long
+        // build (Nova's update, in Settings, waits for the same service).
+        Button {
+          visible: list.running
+          text: list.store !== null && list.store.appsRun.stopping ? "Stopping…" : "Stop"
+          bordered: true
+          onClicked: list.store.stopUpdates()
+        }
       }
     }
 

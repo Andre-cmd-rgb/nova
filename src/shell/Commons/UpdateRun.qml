@@ -10,7 +10,8 @@ import "Updates.js" as Updates
 // finds the run where it is. Nova's runs keep status.json, which Software
 // Update follows; the apps' keep apps.json (<name> "apps"), which the App
 // Center's Updates and the welcome's apps follow. Both are one service,
-// nova-update: one at a time, so each window follows both.
+// nova-update: one at a time, so each window follows both. The apps' run can
+// be stopped (stop()), so that Nova's need not wait for it.
 QtObject {
   id: run
 
@@ -28,11 +29,23 @@ QtObject {
   readonly property string state: Updates.runState(status, alive)
   readonly property bool running: state === "running"
   readonly property real fraction: Updates.fraction(status)
+  // Stop was asked of this run, which ends as soon as it safely can.
+  property bool stopping: false
+  onRunningChanged: if (!running) stopping = false
 
   function start(args) {
     alive = true
     aliveAsked = false
+    stopping = false
     Util.execArgv(["nova-update-run"].concat(args))
+  }
+
+  // The apps' run ends as soon as it safely can: a build or Flathub's
+  // download at once, the root step once it is through (nova update).
+  function stop() {
+    if (stopping) return
+    stopping = true
+    Util.execArgv(["nova-update-run", "--stop"])
   }
 
   property Process folder: Process {
