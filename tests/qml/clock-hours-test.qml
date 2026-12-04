@@ -44,6 +44,11 @@ ShellRoot {
     HoursLine {}
   }
 
+  Component {
+    id: nightLight
+    NightLightView {}
+  }
+
   // A turn later: Quickshell takes Qt.quit() only once the shell is up.
   Component.onCompleted: Qt.callLater(run)
 
@@ -77,6 +82,18 @@ ShellRoot {
     check("the bar clock's format and hours, read from shell.json: its first entry that is not off, else Nova's",
       [F.formatIn(config), F.twentyFourIn(config), F.formatIn({ bar: { layout: { center: [{ id: "nova.clock" }] } } }), F.formatIn(null), F.twentyFourIn(null)],
       ["d MMMM yyyy", false, "dddd HH:mm", "dddd HH:mm", true])
+    // Taken off the bar, the clock keeps its hours: every time of day stays
+    // on 12 hours.
+    const hidden = { bar: { layout: { center: [{ id: "nova.clock", format: "d MMMM yyyy", hours: 12, off: true }] } } }
+    check("a clock off the bar keeps its format and hours",
+      [F.formatIn(hidden), F.twentyFourIn(hidden), F.twentyFourIn({ bar: { layout: { center: [{ id: "nova.clock", format: "h:mm AP", off: true }] } } })],
+      ["d MMMM yyyy", false, false])
+    // Given in JS, as the shell's own shellConfig is: createObject's
+    // properties would make its lists something else than arrays.
+    const lights = nightLight.createObject(stage)
+    lights.shell = { shellConfig: hidden, serviceFor: () => null }
+    check("and Night Light's hours with it", [lights.twentyFour, all(lights, item => item.times !== undefined && item.twentyFour !== undefined)[0].twentyFour],
+      [false, false])
 
     const evening = new Date(2026, 11, 3, 22, 40)
     check("a time of day and an hour alone, on each clock",
@@ -152,8 +169,22 @@ ShellRoot {
     check("the date shown: written into the format, on the hours it has", sent.map(s => s.argv.join(" ")), ["nova bar set nova.clock format ddd d MMM h:mm AP"])
     check("and the bar clock shows it", Clock.label(formatOf(), evening), "Thu 3 Dec 10:40 PM")
 
+    // Off the bar, its entry keeps its switches, and the sheet that sets the
+    // clock its hours.
+    view.clock = { format: "dddd h:mm AP", formatAlt: "", hours: 24 }
+    view.barShown = ["nova.menu"]
+    view.time = { zone: "Europe/Rome", ntp: false, canNtp: true }
+    check("with the clock off the bar, its hours still show, and can be changed",
+      [toggle(view, "Show in the menu bar").checked, toggle(view, "24-hour time").visible, toggle(view, "24-hour time").checked], [false, true, false])
+    view.overlayParent = stage
+    all(view, item => item.text === "Set…" && typeof item.clicked === "function")[0].clicked()
+    const sheet = all(stage, item => item.problem !== undefined && item.opened === true)[0]
+    check("and the clock set by hand is on 12 hours", all(sheet, item => item.placeholderText !== undefined && item.echoMode !== undefined).map(f => f.text)[1],
+      F.timeOf(view.now, false))
+    sheet.opened = false
+
     view.clock = {}
-    check("with no clock in the bar, no switches for it", [toggle(view, "24-hour time").visible, toggle(view, "Show the date").visible], [false, false])
+    check("with no clock in shell.json at all, no switches for its hours", [toggle(view, "24-hour time").visible, toggle(view, "Show the date").visible], [false, false])
     sent = []
     view.barShown = ["nova.menu", "nova.weather"]
     check("but its own, off", toggle(view, "Show in the menu bar").checked, false)

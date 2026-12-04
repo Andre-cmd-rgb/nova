@@ -33,6 +33,22 @@ summoned() { cat "$SCRATCH/summoned"; }
   [ ! -e "$SCRATCH/summoned" ]
 }
 
+@test "card: the bar clock's month card, or the Calendar where the bar has no clock" {
+  export HOME=$SCRATCH/home NOVA_PATH=$SCRATCH/share
+  mkdir -p "$HOME/.config/nova" "$NOVA_PATH/default"
+  cp "$REPO_ROOT/data/defaults/shell.json" "$NOVA_PATH/default/"
+  ln -s "$REPO_ROOT/src/cli/bin/nova-shell-config" "$SCRATCH/bin/nova-shell-config"
+  "$REPO_ROOT/src/cli/bin/nova-calendar" card
+  [ "$(summoned)" = 'shell toggle nova.clock' ]
+  # Taken off the bar, it has no card to open: the Calendar opens instead.
+  jq '.bar.layout |= map_values(map(if (type == "object" and .id == "nova.clock") then .off = true else . end))' \
+    "$NOVA_PATH/default/shell.json" >"$HOME/.config/nova/shell.json"
+  "$REPO_ROOT/src/cli/bin/nova-calendar" card
+  [ "$(summoned)" = 'shell toggle nova.calendar' ]
+  run "$REPO_ROOT/src/cli/bin/nova-calendar" card today
+  [ "$status" -eq 2 ]
+}
+
 @test "open: no shell to open it in says so" {
   printf '#!/bin/bash\nexit 1\n' >"$SCRATCH/bin/nova-shell"
   run "$REPO_ROOT/src/cli/bin/nova-calendar"

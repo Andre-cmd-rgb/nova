@@ -100,7 +100,7 @@ Four fingers sideways on a touchpad go through the workspaces with windows, as S
 | Super+Ctrl+comma | Do Not Disturb |
 | Super+Alt+comma, Super+Shift+Alt+comma | open the last notification, the history |
 | Super+Ctrl+A, B, W, P, D | the sound, Bluetooth, network, power, display panel |
-| Super+Ctrl+Alt+D, Super+Ctrl+Alt+W | the clock's calendar, the weather |
+| Super+Ctrl+Alt+D, Super+Ctrl+Alt+W | the clock's calendar (the Calendar, with the clock off the bar), the weather |
 | Super+Ctrl+Alt+T, Super+Ctrl+Alt+B | the time, the battery left, in a notification |
 | Super+Ctrl+1 to 9 | the panels on the bar's right, by place |
 

@@ -99,7 +99,7 @@ A change of display settings goes back by itself after 15 seconds unless you kee
 
 <img src="images/calendar.jpg" alt="The calendar at a week, with events on each of its days, and the tasks beside it" width="720">
 
-Events and tasks by day, week or month: from the clock's card, or `nova calendar [day|week|month] [date]` (`2026-10-29`, `tomorrow`, `next friday`).
+Events and tasks by day, week or month: from the clock's card, or `nova calendar [day|week|month] [date]` (`2026-10-29`, `tomorrow`, `next friday`). Super+Ctrl+Alt+D opens the clock's card, and the Calendar itself where the clock is off the menu bar (`nova calendar card`).
 
 - Drag an event to move it, its bottom edge to change its end, or across empty hours to make one. Tasks go onto a day, a time or the list beside.
 - **Add Account** syncs with iCloud (with an app-specific password) or any CalDAV server, both ways, offline edits included; an iCal link can be subscribed to, read-only. Google sign-in is not available yet.

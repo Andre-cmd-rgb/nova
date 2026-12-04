@@ -199,7 +199,8 @@ anything, your file is authoritative and defaults are **not** merged back in.
    where the account may not, `nova time` turns it off and says so. A zone
    picked by hand turns it off.
 8. **The clock's `format`** (`nova.clock`'s entry in `bar.layout`, the first
-   not `off`) gives every time of day the shell shows its hours: the
+   not `off`, else the first that is: a clock taken off the bar keeps its
+   hours) gives every time of day the shell shows its hours: the
    calendar, Night Light's and Do Not Disturb's hours, Battery's and Screen
    Time's charts and the file picker take 24 or 12 from it
    (`Commons/ClockFormat.js`), and from its **`hours`** (12 or 24) for a

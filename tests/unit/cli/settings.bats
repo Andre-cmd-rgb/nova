@@ -81,14 +81,23 @@ state() { nova-settings state | jq -c "$1"; }
   mkdir -p "$HOME/.config/nova"
   jq '.bar.layout.center[1] = {id: "nova.clock", format: "h:mm AP"}' "$NOVA_PATH/default/shell.json" >"$HOME/.config/nova/shell.json"
   [ "$(state '[.time, .locale, .clock]')" = '[{"zone":"Europe/Rome","ntp":true},{"language":{"locale":"it_IT.UTF-8"}},{"format":"h:mm AP","formatAlt":"","hours":24}]' ]
-  # Switched off, it is no clock in the bar.
+  # Switched off, it is not in the bar, but keeps its format: the hours
+  # every time of day follows.
   jq '.bar.layout.center[1].off = true' "$HOME/.config/nova/shell.json" >"$SCRATCH/shell.json"
   mv "$SCRATCH/shell.json" "$HOME/.config/nova/shell.json"
-  [ "$(state '.clock')" = '{}' ]
-  # The hours kept for a format without any.
-  jq '.bar.layout.center[1] = {id: "nova.clock", format: "d MMMM yyyy", hours: 12}' "$HOME/.config/nova/shell.json" >"$SCRATCH/shell.json"
+  [ "$(state '[.clock.format, (.bar.shown | index("nova.clock"))]')" = '["h:mm AP",null]' ]
+  # The hours kept for a format without any, off or not.
+  jq '.bar.layout.center[1] = {id: "nova.clock", format: "d MMMM yyyy", hours: 12, off: true}' "$HOME/.config/nova/shell.json" >"$SCRATCH/shell.json"
   mv "$SCRATCH/shell.json" "$HOME/.config/nova/shell.json"
   [ "$(state '.clock.hours')" = 12 ]
+  # One on the bar counts before one off it.
+  jq '.bar.layout.right += [{id: "nova.clock", format: "HH:mm"}]' "$HOME/.config/nova/shell.json" >"$SCRATCH/shell.json"
+  mv "$SCRATCH/shell.json" "$HOME/.config/nova/shell.json"
+  [ "$(state '.clock.format')" = '"HH:mm"' ]
+  # With no entry at all, none.
+  jq '.bar.layout |= map_values(map(select(.id? != "nova.clock")))' "$HOME/.config/nova/shell.json" >"$SCRATCH/shell.json"
+  mv "$SCRATCH/shell.json" "$HOME/.config/nova/shell.json"
+  [ "$(state '.clock')" = '{}' ]
 }
 
 @test "state: whether this system tests release candidates, as nova update switches it" {

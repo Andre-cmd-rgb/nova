@@ -254,19 +254,24 @@ function withDate(format, shown, kept) {
 // ------------------------------------------------------ where it is kept
 
 // The bar clock's entry in <config>, shell.json as the shell has it: the
-// first that is not switched off (`off`), as nova-settings reads it; null
-// for none.
+// first that is not switched off (`off`), else the first that is, as
+// nova-settings reads it; null for none. A clock taken off the bar keeps
+// its entry, and with it the hours every time of day follows: hidden, it
+// still says 12 or 24.
 function entryIn(config) {
   var layout = config && config.bar && config.bar.layout ? config.bar.layout : {}
   var sections = ["left", "center", "right"]
+  var hidden = null
   for (var s = 0; s < sections.length; s++) {
     var list = Array.isArray(layout[sections[s]]) ? layout[sections[s]] : []
     for (var i = 0; i < list.length; i++) {
       var entry = list[i]
-      if (entry && entry.id === "nova.clock" && entry.off !== true) return entry
+      if (!entry || entry.id !== "nova.clock") continue
+      if (entry.off !== true) return entry
+      if (hidden === null) hidden = entry
     }
   }
-  return null
+  return hidden
 }
 
 // Its format, else Nova's.

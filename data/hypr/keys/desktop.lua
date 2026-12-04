@@ -26,7 +26,8 @@ nova.bind("SUPER + CTRL + B", "Bluetooth panel", "nova-shell shell toggle nova.b
 nova.bind("SUPER + CTRL + W", "Network panel", "nova-shell shell toggle nova.network", { id = "network-panel" })
 nova.bind("SUPER + CTRL + P", "Power panel", "nova-shell shell toggle nova.power", { id = "power-panel" })
 nova.bind("SUPER + CTRL + D", "Display panel", "nova-shell shell toggle nova.monitor", { id = "display-panel" })
-nova.bind("SUPER + CTRL + ALT + D", "Calendar", "nova-shell shell toggle nova.clock", { id = "calendar" })
+-- The bar clock's month card, or the Calendar where the bar has no clock.
+nova.bind("SUPER + CTRL + ALT + D", "Calendar", "nova-calendar card", { id = "calendar" })
 nova.bind("SUPER + CTRL + ALT + W", "Weather", "nova-shell shell toggle nova.weather", { id = "weather" })
 
 -- SUPER + CTRL + a number opens the bar's panels by place: 1 is the leftmost

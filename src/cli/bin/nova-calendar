@@ -1,19 +1,35 @@
 #!/bin/bash
 
 # nova:summary=Open the Calendar
-# nova:args=[day|week|month] [day]
+# nova:args=[card | [day|week|month] [day]]
 
 # The calendar is a shell window (shell/plugins/calendar) on the events and
 # tasks of the calendar on this computer, ~/.local/share/nova/calendar/
 # calendar.ics, and of the accounts' calendars beside it. The day is
 # 2026-10-29, or what date(1) reads as one: tomorrow, next friday.
+#
+# `card` is SUPER + CTRL + ALT + D's: the bar clock's month card, opened or
+# closed, and the Calendar itself where the bar has no clock to open it
+# from (Settings → Menu Bar can take the clock off).
 
 set -euo pipefail
+
+# Whether the bar shows the clock: an entry of it in the layout, not off.
+clock_shown() {
+  source nova-shell-config
+  in_effect | jq -e '[.bar.layout // {} | (.left // [], .center // [], .right // [])[]
+    | select((type == "string" and . == "nova.clock") or (type == "object" and .id == "nova.clock" and .off != true))] | length > 0' >/dev/null
+}
 
 # The view first, so that the day can be "next week" or "next month".
 page=''
 case ${1:-} in
-  -h | --help) echo "Usage: nova calendar [day|week|month] [day]"; exit 0 ;;
+  -h | --help) echo "Usage: nova calendar [card | [day|week|month] [day]]"; exit 0 ;;
+  card)
+    (($# == 1)) || { echo "Usage: nova calendar card" >&2; exit 2; }
+    if clock_shown; then exec nova-shell shell toggle nova.clock; fi
+    exec nova-shell shell toggle nova.calendar
+    ;;
   day | week | month) page=$1; shift ;;
 esac
 words=("$@")

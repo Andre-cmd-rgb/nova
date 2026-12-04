@@ -25,8 +25,9 @@ Column {
 
   // `nova time --json`, as `nova-settings state` reads it.
   property var time: ({})
-  // The bar clock's entry in shell.json, {format, formatAlt, hours}; {}
-  // where the bar has no clock.
+  // The bar clock's entry in shell.json, {format, formatAlt, hours}, on the
+  // bar or off it: hidden, it keeps the hours every time of day follows,
+  // and its switches stay. {} where shell.json has no clock at all.
   property var clock: ({})
   // The widgets the menu bar shows (`nova settings state`'s bar.shown):
   // whether the clock is one, and the weather, whose place the automatic
