@@ -36,7 +36,7 @@ impl Pixels {
     /// was checked, whatever its path names by then (the lock's backdrop,
     /// mirrored for all).
     pub fn load_as_shown(paths: &Paths, picture: Picture, size: u32) -> Result<Pixels> {
-        fs::create_dir_all(&paths.runtime).context(paths.runtime.display())?;
+        samples_folder(&paths.runtime)?;
         let named = picture.real.clone();
         let copy = paths
             .runtime
@@ -63,7 +63,7 @@ impl Pixels {
         size: u32,
         rotate: bool,
     ) -> Result<Pixels> {
-        fs::create_dir_all(&paths.runtime).context(paths.runtime.display())?;
+        samples_folder(&paths.runtime)?;
         let image = std::path::absolute(image).unwrap_or_else(|_| image.to_path_buf());
         let work = paths
             .runtime
@@ -167,6 +167,36 @@ impl Edge {
     }
 }
 
+/// The runtime folder, ready for this process's samples (`sample.<pid>.<kind>`,
+/// a copy of up to 256 MB, and `sample.<pid>.making`, vips's folder), each
+/// removed once read: those a nova-theme killed midway left, of a process
+/// that is gone, are removed first. This one's own are replaced as they are
+/// made.
+fn samples_folder(runtime: &Path) -> Result<()> {
+    fs::create_dir_all(runtime).context(runtime.display())?;
+    for entry in fs::read_dir(runtime).context(runtime.display())?.flatten() {
+        let Some(pid) = entry
+            .file_name()
+            .to_str()
+            .and_then(|n| n.strip_prefix("sample."))
+            .and_then(|n| n.split_once('.'))
+            .and_then(|(pid, _)| pid.parse::<u32>().ok())
+        else {
+            continue;
+        };
+        if pid == process::id() || Path::new(&format!("/proc/{pid}")).exists() {
+            continue;
+        }
+        let path = entry.path();
+        // Never followed: a link is removed as itself.
+        let _ = match entry.file_type() {
+            Ok(kind) if kind.is_dir() => fs::remove_dir_all(&path),
+            _ => fs::remove_file(&path),
+        };
+    }
+    Ok(())
+}
+
 /// A binary PPM (P6) or PGM (P5), with 8 or 16 bits to a sample.
 fn parse_ppm(bytes: &[u8]) -> Option<Pixels> {
     let mut at = 0;
@@ -234,6 +264,55 @@ mod tests {
             .map(|i| at(i % width, i / width))
             .collect();
         Pixels { width, height, rgb }
+    }
+
+    #[test]
+    fn samples_left_by_a_process_that_is_gone_are_removed_and_no_others() {
+        let runtime = std::env::temp_dir().join(format!("nova-theme-samples-{}", process::id()));
+        let _ = fs::remove_dir_all(&runtime);
+        fs::create_dir_all(&runtime).unwrap();
+        let mut ended = std::process::Command::new("true").spawn().unwrap();
+        ended.wait().unwrap();
+        let gone = ended.id();
+        let me = process::id();
+        let elsewhere = runtime
+            .parent()
+            .unwrap()
+            .join(format!("nova-theme-kept-{me}"));
+        fs::write(&elsewhere, b"not a sample").unwrap();
+        for name in [
+            format!("sample.{gone}.jpg"),
+            format!("sample.{me}.png"),
+            "sample.1.webp".to_owned(),
+            "sample.x.jpg".to_owned(),
+            "backdrop.ppm".to_owned(),
+        ] {
+            fs::write(runtime.join(name), b"pixels").unwrap();
+        }
+        fs::create_dir(runtime.join(format!("sample.{gone}.making"))).unwrap();
+        fs::write(
+            runtime.join(format!("sample.{gone}.making/sample.ppm")),
+            b"P6",
+        )
+        .unwrap();
+        std::os::unix::fs::symlink(&elsewhere, runtime.join(format!("sample.{gone}.svg"))).unwrap();
+        samples_folder(&runtime).unwrap();
+        let mut left: Vec<String> = fs::read_dir(&runtime)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .collect();
+        left.sort();
+        let mut kept = vec![
+            "backdrop.ppm".to_owned(),
+            format!("sample.{me}.png"),
+            "sample.1.webp".to_owned(),
+            "sample.x.jpg".to_owned(),
+        ];
+        kept.sort();
+        assert_eq!(left, kept);
+        assert!(elsewhere.is_file());
+        let _ = fs::remove_dir_all(&runtime);
+        let _ = fs::remove_file(&elsewhere);
     }
 
     #[test]
