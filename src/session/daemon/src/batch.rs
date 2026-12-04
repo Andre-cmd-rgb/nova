@@ -1,9 +1,11 @@
 //! Known batch jobs step back by themselves: a build, a compiler or linker
 //! and a video encode run at nice 10, under SCHED_BATCH and in the idle I/O
 //! class, so that the desktop and the apps in use go first while they run,
-//! and they take what is left, which on a busy computer is most of it. The
-//! user's own processes, so no privilege is needed: anybody may lower their
-//! own processes' priority.
+//! and they take what is left, which on a busy computer is most of it. Only
+//! the user's own processes in app.slice (an app's, a terminal's), so no
+//! privilege is needed, as anybody may lower their own processes' priority,
+//! and the desktop's own helpers in session.slice (the shell's screen
+//! recording, Quick Look's decoders) are left as they are.
 //!
 //! What steps back is a short list of names (JOBS), not a database of every
 //! program: the build drivers, whose every child inherits the step back as
@@ -11,22 +13,31 @@
 //! less, too short to be found one by one), and the workers that run long
 //! enough to be found on their own (rustc under cargo, which is left alone
 //! so that what `cargo run` starts is not; the C and C++ compilers and
-//! linkers started some other way; ffmpeg).
+//! linkers started some other way; ffmpeg). What a driver starts later
+//! inherits it, whoever it runs as: `makepkg -si` installs through `sudo
+//! pacman` at nice 10, SCHED_BATCH and idle I/O too.
 //!
 //! How they are found, cheaply: the kernel's CPU pressure. A trigger on
 //! /proc/pressure/cpu wakes this duty in any two seconds in which tasks
 //! waited for a CPU for a tenth of the time (an unprivileged trigger's window
 //! is a whole number of two seconds), and only then are the processes looked
 //! at, the name and parent in each one's /proc/<pid>/stat, and whose it is
-//! asked only of those chosen. A build alone on an idle
-//! computer is left as it is, as nothing waits for it; the first time
-//! something does, it steps back within two seconds. Asleep on that one
-//! descriptor otherwise: no timer, no polling, nothing read at rest.
+//! asked only of those chosen. A build with fewer jobs than the CPUs has
+//! threads makes nothing wait and is left as it is; one that keeps every CPU
+//! busy makes its own tasks wait, and steps back within two seconds even
+//! alone, which costs it nothing while nothing else wants a CPU. A compiler
+//! that lives less than the two seconds may end before it is found: what a
+//! driver starts is caught through the driver, and rustc under cargo runs
+//! long. Asleep on that one descriptor otherwise: no timer, no polling,
+//! nothing read at rest. The duty's own thread runs as a batch job too, so
+//! its looks never come before the desktop.
 //!
 //! A process steps back once, every thread of it, and is never put back: it
 //! ends as a batch job. One already at nice 10 or more under SCHED_BATCH or
 //! SCHED_IDLE is passed over, and so is one somebody put ahead on purpose: a
-//! negative nice, or a real-time policy.
+//! negative nice, or a real-time policy; a thread put ahead that way in a
+//! process that steps back keeps its place too. Each look that steps one
+//! back says which at debug priority.
 //!
 //! The idle I/O class counts only where the disk's scheduler has classes
 //! (BFQ, mq-deadline); on an NVMe drive's "none" it changes nothing, and the
@@ -39,21 +50,23 @@ use std::os::fd::AsRawFd;
 use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 
-use nova_sd::poll::{poll, PollFd};
+use nova_sd::poll::{poll, PollFd, POLLPRI};
 
 use crate::common::Context;
-use crate::say;
+use crate::{debug, say};
 
 pub const DUTY: &str = "batch-jobs";
 
 /// The programs that step back, by the name the kernel gives them (at most
 /// 15 bytes of the file they run).
+#[rustfmt::skip]
 pub const JOBS: [&str; 17] = [
     // Build drivers: what they start inherits it.
     "make", "gmake", "ninja", "samu", "makepkg",
     // Compilers and linkers that run long enough to be found by themselves.
-    "rustc", "cc1", "cc1plus", "clang", "clang++", "ld", "ld.bfd", "ld.gold", "ld.lld", "lld",
-    "mold", // Encodes.
+    "rustc", "cc1", "cc1plus", "clang", "clang++",
+    "ld", "ld.bfd", "ld.gold", "ld.lld", "lld", "mold",
+    // Encodes.
     "ffmpeg",
 ];
 
@@ -65,6 +78,9 @@ const TRIGGER: &[u8] = b"some 200000 2000000\0";
 
 const SCHED_BATCH: c_int = 3;
 const SCHED_IDLE: c_int = 5;
+// x86-64's system call number (the C library has no wrapper); Nova builds
+// for x86-64 alone.
+#[cfg(target_arch = "x86_64")]
 const SYS_IOPRIO_SET: i64 = 251;
 const IOPRIO_WHO_PROCESS: i64 = 1;
 const IOPRIO_IDLE: i64 = 3 << 13;
@@ -113,12 +129,15 @@ pub fn is_job(name: &str) -> bool {
     JOBS.contains(&name)
 }
 
-/// Whether <p> has stepped back already, or was put ahead on purpose (a
-/// negative nice; SCHED_FIFO, SCHED_RR or SCHED_DEADLINE).
+/// Whether <p> was put ahead on purpose: a negative nice; SCHED_FIFO,
+/// SCHED_RR or SCHED_DEADLINE.
+fn ahead(p: &Proc) -> bool {
+    p.nice < 0 || matches!(p.policy, 1 | 2 | 6)
+}
+
+/// Whether <p> has stepped back already, or was put ahead on purpose.
 fn settled(p: &Proc) -> bool {
-    p.nice < 0
-        || matches!(p.policy, 1 | 2 | 6)
-        || (p.nice >= NICE && (p.policy == SCHED_BATCH || p.policy == SCHED_IDLE))
+    ahead(p) || (p.nice >= NICE && (p.policy == SCHED_BATCH || p.policy == SCHED_IDLE))
 }
 
 /// The processes of <procs> that are to step back now: each batch job, and
@@ -141,7 +160,10 @@ pub fn to_step_back(procs: &[Proc]) -> Vec<u32> {
         }
         // Only a driver's children come with it: what rustc or ffmpeg
         // starts is its own business.
-        if matches!(p.name.as_str(), "make" | "gmake" | "ninja" | "samu" | "makepkg") {
+        if matches!(
+            p.name.as_str(),
+            "make" | "gmake" | "ninja" | "samu" | "makepkg"
+        ) {
             if let Some(kids) = children.get(&p.pid) {
                 stack.extend(kids.iter().copied());
             }
@@ -152,7 +174,8 @@ pub fn to_step_back(procs: &[Proc]) -> Vec<u32> {
 }
 
 /// Every process under <proc>, whoever's: only a name and a parent are
-/// read, one file each, and whose it is only for what is chosen (owned).
+/// read, one file each, and whose it is and where it runs only for what is
+/// chosen (steps_back_here).
 pub fn processes(proc: &Path) -> Vec<Proc> {
     let Ok(entries) = fs::read_dir(proc) else {
         return Vec::new();
@@ -167,14 +190,24 @@ pub fn processes(proc: &Path) -> Vec<Proc> {
         .collect()
 }
 
-/// Whether process <pid> is <uid>'s.
-fn owned(proc: &Path, pid: u32, uid: u32) -> bool {
-    fs::metadata(proc.join(pid.to_string())).is_ok_and(|m| m.uid() == uid)
+/// Whether process <pid> is <uid>'s and runs in its app.slice, as an app's
+/// or a terminal's does; not in session.slice, where the desktop's own
+/// helpers run.
+fn steps_back_here(proc: &Path, pid: u32, uid: u32) -> bool {
+    let dir = proc.join(pid.to_string());
+    let apps = format!("/user.slice/user-{uid}.slice/user@{uid}.service/app.slice/");
+    fs::metadata(&dir).is_ok_and(|m| m.uid() == uid)
+        && fs::read_to_string(dir.join("cgroup")).is_ok_and(|c| {
+            c.lines()
+                .filter_map(|l| l.strip_prefix("0::"))
+                .any(|path| path.starts_with(&apps))
+        })
 }
 
 /// Puts every thread of process <pid> at nice 10 (or the nice it has above
-/// that), SCHED_BATCH (or the SCHED_IDLE it has) and the idle I/O class. A
-/// process that ended meanwhile is no error.
+/// that), SCHED_BATCH (or the SCHED_IDLE it has) and the idle I/O class,
+/// but for a thread put ahead on purpose. A process that ended meanwhile is
+/// no error.
 pub fn step_back(proc: &Path, pid: u32) -> io::Result<()> {
     let tasks = match fs::read_dir(proc.join(pid.to_string()).join("task")) {
         Ok(tasks) => tasks,
@@ -182,7 +215,11 @@ pub fn step_back(proc: &Path, pid: u32) -> io::Result<()> {
         Err(e) => return Err(e),
     };
     for task in tasks.flatten() {
-        let Some(tid) = task.file_name().to_str().and_then(|t| t.parse::<u32>().ok()) else {
+        let Some(tid) = task
+            .file_name()
+            .to_str()
+            .and_then(|t| t.parse::<u32>().ok())
+        else {
             continue;
         };
         let Some(now) = fs::read_to_string(task.path().join("stat"))
@@ -191,6 +228,9 @@ pub fn step_back(proc: &Path, pid: u32) -> io::Result<()> {
         else {
             continue;
         };
+        if ahead(&now) {
+            continue;
+        }
         if now.nice < NICE {
             // PRIO_PROCESS with a thread's id: that thread alone.
             // SAFETY: no pointers.
@@ -207,15 +247,30 @@ pub fn step_back(proc: &Path, pid: u32) -> io::Result<()> {
     Ok(())
 }
 
-/// One look at the user's processes: each batch job steps back. How many did.
-pub fn sweep(proc: &Path, uid: u32) -> usize {
-    let mut stepped = 0;
-    for pid in to_step_back(&processes(proc)) {
-        if owned(proc, pid, uid) && step_back(proc, pid).is_ok() {
-            stepped += 1;
+/// One look at the processes: each batch job of the user's apps steps
+/// back. Those that did, as "name pid".
+pub fn sweep(proc: &Path, uid: u32) -> Vec<String> {
+    let procs = processes(proc);
+    let mut stepped = Vec::new();
+    for pid in to_step_back(&procs) {
+        if steps_back_here(proc, pid, uid) && step_back(proc, pid).is_ok() {
+            let name = procs
+                .iter()
+                .find(|p| p.pid == pid)
+                .map_or("", |p| p.name.as_str());
+            stepped.push(format!("{name} {pid}"));
         }
     }
     stepped
+}
+
+/// Puts the calling thread at nice 10 and SCHED_BATCH.
+fn step_back_this_thread() {
+    // SAFETY: no pointers; 0 is the calling thread for both.
+    unsafe { setpriority(0, 0, NICE) };
+    let param = SchedParam { priority: 0 };
+    // SAFETY: a valid sched_param.
+    unsafe { sched_setscheduler(0, SCHED_BATCH, &param) };
 }
 
 /// The CPU pressure trigger: readable (POLLPRI) once tasks have waited for
@@ -237,16 +292,20 @@ pub fn run(ctx: &Context) -> Result<(), String> {
             return Ok(());
         }
     };
+    step_back_this_thread();
     // SAFETY: no arguments; it cannot fail.
     let uid = unsafe { getuid() };
     loop {
         // POLLPRI: the trigger fired; POLLERR: the file went away.
-        let mut fds = [PollFd::new(pressure.as_raw_fd(), 0x002)];
+        let mut fds = [PollFd::new(pressure.as_raw_fd(), POLLPRI)];
         poll(&mut fds, None).map_err(|e| format!("could not wait: {e}"))?;
         if fds[0].broken() {
             return Err("the CPU pressure trigger went away".into());
         }
-        sweep(&ctx.proc, uid);
+        let stepped = sweep(&ctx.proc, uid);
+        if !stepped.is_empty() {
+            debug!(DUTY, "stepped back: {}", stepped.join(", "));
+        }
     }
 }
 
@@ -274,8 +333,13 @@ mod tests {
             parse_stat(4242, stat),
             Some(proc(4242, 4000, "cc1 (x) y", 0, 0))
         );
-        let niced = stat.replace(" 20 0 1 0 ", " 30 10 1 0 ").replace(" 17 3 0 0 0 0 0", " 17 3 0 3 0 0 0");
-        assert_eq!(parse_stat(1, &niced).map(|p| (p.nice, p.policy)), Some((10, 3)));
+        let niced = stat
+            .replace(" 20 0 1 0 ", " 30 10 1 0 ")
+            .replace(" 17 3 0 0 0 0 0", " 17 3 0 3 0 0 0");
+        assert_eq!(
+            parse_stat(1, &niced).map(|p| (p.nice, p.policy)),
+            Some((10, 3))
+        );
         assert_eq!(parse_stat(1, "garbage"), None);
     }
 
@@ -299,29 +363,73 @@ mod tests {
             proc(41, 1, "rustc", 15, SCHED_IDLE),
             proc(42, 1, "ld", -5, 0),
             proc(44, 1, "ffmpeg", 0, 2),
+            // A driver stepped back already, and what it started before.
+            proc(60, 1, "make", 10, SCHED_BATCH),
+            proc(61, 60, "cc1", 0, 0),
+            proc(62, 60, "sh", 10, SCHED_BATCH),
             // At nice 10 but not a batch job yet (nova-heavy's): still chosen.
             proc(43, 1, "ninja", 10, 0),
             proc(50, 1, "chrome", 0, 0),
         ];
-        assert_eq!(to_step_back(&procs), vec![10, 11, 12, 21, 30, 43]);
+        assert_eq!(to_step_back(&procs), vec![10, 11, 12, 21, 30, 43, 61]);
         assert!(is_job("cc1plus") && is_job("makepkg") && !is_job("cargo") && !is_job("bash"));
     }
 
+    /// Not a test by itself: the job of several threads the next test
+    /// starts, this test program run by the name "ffmpeg" with NOVA_BATCH_JOB.
     #[test]
-    fn a_job_of_this_users_steps_back_every_thread_and_then_counts_as_settled() {
-        // A child of the test's own named after a job: sleep, run by that name.
+    fn a_job_of_threads() {
+        if std::env::var_os("NOVA_BATCH_JOB").is_none() {
+            return;
+        }
+        let threads: Vec<_> = (0..3)
+            .map(|_| std::thread::spawn(|| std::thread::sleep(std::time::Duration::from_secs(30))))
+            .collect();
+        for thread in threads {
+            let _ = thread.join();
+        }
+    }
+
+    /// Thread <tid>'s I/O class (3 is idle).
+    fn io_class(tid: u32) -> i64 {
+        // SAFETY: no pointers. 252 is x86-64's ioprio_get.
+        (unsafe { syscall(252, IOPRIO_WHO_PROCESS, tid as i64) }) >> 13
+    }
+
+    fn threads(proc: &Path, pid: u32) -> Vec<Proc> {
+        fs::read_dir(proc.join(pid.to_string()).join("task"))
+            .map(|tasks| {
+                tasks
+                    .flatten()
+                    .filter_map(|t| {
+                        let tid = t.file_name().to_str()?.parse().ok()?;
+                        parse_stat(tid, &fs::read_to_string(t.path().join("stat")).ok()?)
+                    })
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    #[test]
+    fn a_job_steps_back_every_thread_of_it_and_then_counts_as_settled() {
+        // A child of the test's own, of four threads or more, by a job's name.
         let dir = nova_sd::testing::scratch("batch");
         let job = dir.join("ffmpeg");
-        std::os::unix::fs::symlink("/usr/bin/sleep", &job).unwrap();
+        std::os::unix::fs::symlink(std::env::current_exe().unwrap(), &job).unwrap();
         let mut child = Command::new(&job)
-            .arg("30")
+            .args([
+                "--exact",
+                "batch::tests::a_job_of_threads",
+                "--test-threads",
+                "1",
+            ])
+            .env("NOVA_BATCH_JOB", "1")
             .stdin(Stdio::null())
+            .stdout(Stdio::null())
             .spawn()
             .unwrap();
         let pid = child.id();
         let proc = Path::new("/proc");
-        // SAFETY: no arguments.
-        let uid = unsafe { getuid() };
         // Only the test's own child is looked at: the computer's other
         // processes are never touched here.
         let mine = || -> Vec<Proc> {
@@ -330,21 +438,84 @@ mod tests {
                 .filter(|p| p.pid == pid)
                 .collect()
         };
-        crate::testing::wait_until("the job started", || {
-            mine().first().is_some_and(|p| p.name == "ffmpeg")
+        crate::testing::wait_until("the job's threads started", || {
+            mine().first().is_some_and(|p| p.name == "ffmpeg") && threads(proc, pid).len() >= 4
         });
-        assert_eq!(to_step_back(&mine()), vec![pid]);
-        assert!(owned(proc, pid, uid));
-        assert!(!owned(proc, 1, uid) || uid == 0);
+        // It inherits how the test runs: stepped back already when the test
+        // does (a package's check() under a build that stepped back), not
+        // chosen again then.
+        let before = mine().remove(0);
+        let expected = if settled(&before) { vec![] } else { vec![pid] };
+        assert_eq!(to_step_back(&mine()), expected);
         step_back(proc, pid).unwrap();
-        let after = mine().remove(0);
-        assert!(after.nice >= NICE, "nice {}", after.nice);
-        assert_eq!(after.policy, SCHED_BATCH);
+        for thread in threads(proc, pid) {
+            assert!(
+                thread.nice >= NICE,
+                "thread {} at nice {}",
+                thread.pid,
+                thread.nice
+            );
+            assert!(
+                thread.policy == SCHED_BATCH || thread.policy == SCHED_IDLE,
+                "thread {} under policy {}",
+                thread.pid,
+                thread.policy
+            );
+            assert_eq!(io_class(thread.pid), 3, "thread {}", thread.pid);
+        }
         assert!(to_step_back(&mine()).is_empty());
         let _ = child.kill();
         let _ = child.wait();
         // One that is gone is no error.
         step_back(proc, pid).unwrap();
+    }
+
+    #[test]
+    fn only_a_job_in_the_users_app_slice_steps_back() {
+        // A /proc of the test's own: each process's folder (the test's, so
+        // the user's) and its cgroup.
+        let dir = nova_sd::testing::scratch("batch-cgroup");
+        // SAFETY: no arguments.
+        let uid = unsafe { getuid() };
+        let manager = format!("/user.slice/user-{uid}.slice/user@{uid}.service");
+        let other = format!("/user.slice/user-{0}.slice/user@{0}.service", uid + 1);
+        for (pid, cgroup) in [
+            (
+                1,
+                format!("{manager}/app.slice/app-graphical.slice/app-Hyprland-foot-1a.scope"),
+            ),
+            (
+                2,
+                format!("{manager}/app.slice/app-flatpak-org.gimp.GIMP-1234.scope/sub"),
+            ),
+            (
+                3,
+                format!("{manager}/session.slice/wayland-wm@hyprland.desktop.service"),
+            ),
+            (4, "/system.slice/sshd.service".into()),
+            (5, format!("{other}/app.slice/app-x.scope")),
+        ] {
+            let at = dir.join(pid.to_string());
+            fs::create_dir_all(&at).unwrap();
+            fs::write(at.join("cgroup"), format!("0::{cgroup}\n")).unwrap();
+        }
+        assert!(steps_back_here(&dir, 1, uid));
+        assert!(steps_back_here(&dir, 2, uid));
+        // The desktop's own helpers (the shell's screen recording, Quick
+        // Look's decoders), another's, a system service's, one that is gone.
+        assert!(!steps_back_here(&dir, 3, uid));
+        assert!(!steps_back_here(&dir, 4, uid));
+        assert!(!steps_back_here(&dir, 5, uid));
+        assert!(!steps_back_here(&dir, 6, uid));
+    }
+
+    #[test]
+    fn without_cpu_pressure_to_wait_on_the_duty_ends_and_steps_nothing_back() {
+        let dir = nova_sd::testing::scratch("batch-no-pressure");
+        let mut ctx = crate::testing::context(&dir);
+        // A /proc with no pressure/cpu, as a kernel without PSI has it.
+        ctx.proc = dir.join("proc");
+        assert_eq!(run(&ctx), Ok(()));
     }
 
     /// What a look at the processes costs here, by hand:
