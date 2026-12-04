@@ -147,10 +147,14 @@ ShellRoot {
     check("a level meter is no use: nothing shows", [indicator.visible, indicator.implicitWidth], [false, 0])
     check("  and the Microphone widget is not lit for it", micLight(), [false, "Microphone live"])
 
-    Privacy.groups = [link(mic, firefox)]
+    // The default microphone muted (the bar's click, a mic-mute key): the
+    // device the recording comes from, here two objects for one.
     liveMic.audio.muted = true
+    mic.audio = { muted: true }
+    Privacy.groups = [link(mic, firefox)]
     check("the microphone muted: the Microphone widget says so, unlit", micLight(), [false, "Microphone muted"])
-    check("  the indicator still shows the app recording", shown().length, 1)
+    check("  the indicator still shows the app recording, said muted", shown(), [["\u{F036C}", "Microphone: Firefox (muted)", true]])
+    mic.audio = { muted: false }
 
     Privacy.groups = []
     check("the use ended: it goes", indicator.visible, false)

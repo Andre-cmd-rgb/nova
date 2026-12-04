@@ -33,7 +33,6 @@ BarWidget {
   implicitWidth: button.implicitWidth
   implicitHeight: button.implicitHeight
 
-
   BarIcon {
     id: button
     anchors.fill: parent

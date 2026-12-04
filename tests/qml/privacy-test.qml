@@ -107,6 +107,11 @@ ShellRoot {
       ["In use now by Firefox (muted)", false, true, false])
     check("  nothing here changes its mute", typeof Privacy.setMuted, "undefined")
     firefox.audio.muted = false
+    mic.audio.muted = true
+    Privacy.groups = [link(mic, firefox)]
+    check("a recording from a muted microphone is said muted too", [Privacy.status("microphone"), Privacy.microphoneHeard],
+      ["In use now by Firefox (muted)", false])
+    mic.audio.muted = false
     // Not left holding this test's microphone as the test ends.
     Privacy.defaultMic = null
 

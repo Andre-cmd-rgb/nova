@@ -82,9 +82,11 @@ function streamNames(node) {
 
 // Who uses each kind now, before their names are looked up: for each kind a
 // list of { names, label, icon, entry, streams, muted }, one for each node
-// that records from a source of that kind (its stream's ids in <streams>,
-// whether it is muted), and one for each app nova-sessiond says holds a
-// camera's device (<holders>: [{ entry, command, pids }]).
+// that records from a source of that kind (its stream's ids in <streams>;
+// <muted> whether it records silence, its stream muted or the device it
+// records from: the bar's click, a mic-mute key), and one for each app
+// nova-sessiond says holds a camera's device (<holders>: [{ entry, command,
+// pids }]).
 function uses(nodes, links, holders) {
   var byId = {}
   ;(nodes || []).forEach(function (node) { if (node) byId[node.id] = node })
@@ -105,7 +107,7 @@ function uses(nodes, links, holders) {
       icon: String(props["application.icon-name"] || ""),
       entry: "",
       streams: [target.id],
-      muted: target.muted === true
+      muted: target.muted === true || byId[link.source].muted === true
     })
   })
   ;(Array.isArray(holders) ? holders : []).forEach(function (holder) {
