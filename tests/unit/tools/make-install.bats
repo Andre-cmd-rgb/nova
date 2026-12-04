@@ -33,17 +33,20 @@ load ../test_helper
 # The package builds with a plain `cargo build --release` (PKGBUILD's
 # build()), which builds only Cargo.toml's default-members: every program
 # make install takes from cargo's target/release must be one of theirs, or
-# the package's install fails for want of it.
+# the package's install fails for want of it. Read from the files alone, with
+# no git: the package's check() runs the tests in its own copy.
 @test "every program make install takes from cargo's output is built by a plain cargo build" {
   local defaults member built='' wanted name missing=()
-  defaults=$(sed -n 's/^default-members *= *\[\(.*\)\]/\1/p' "$REPO_ROOT/Cargo.toml" | tr -d '" ' | tr ',' '\n')
+  # The list, on one line or several.
+  defaults=$(sed -n '/^default-members *= *\[/,/\]/p' "$REPO_ROOT/Cargo.toml" | sed 's/#.*//' | tr -d '\n' |
+    sed 's/^default-members *= *\[//; s/\].*//' | tr -d '" ' | tr ',' '\n' | sed '/^$/d')
   [ -n "$defaults" ]
   # What each builds: its package's name, and its programs' and library's.
   while IFS= read -r member; do
     built+=$(sed -n 's/^name *= *"\([^"]*\)"/\1/p' "$REPO_ROOT/$member/Cargo.toml" | tr - _)$'\n'
   done <<<"$defaults"
-  wanted=$(cd "$REPO_ROOT" && git ls-files -z '*install.mk' | xargs -0 grep -ho 'target)/release/[A-Za-z0-9_.-]*' |
-    sed 's|.*/release/||' | sort -u)
+  wanted=$(find "$REPO_ROOT" -name install.mk -not -path "$REPO_ROOT/target/*" -not -path "$REPO_ROOT/.git/*" -print0 |
+    xargs -0 grep -ho 'target)/release/[A-Za-z0-9_.-]*' | sed 's|.*/release/||' | sort -u)
   [ -n "$wanted" ]
   for name in $wanted; do
     if [[ $name == lib*.so ]]; then
