@@ -1,30 +1,45 @@
 #!/bin/bash
 
 # nova:summary=Shut down, or restart, after closing application windows
-# nova:args=[--restart|--recovery] [--inhibit|--inhibited]
+# nova:args=[--restart|--recovery] [--anyway|--inhibit|--inhibited]
 
 # Three steps, each this script run again:
 #
 #   nova-system-shutdown              asks logind whether anything holds a
-#                                     shutdown up, and says so if it does, before
-#                                     a window closes; if not, has the user's
-#                                     systemd run the rest, which closing the
-#                                     terminal it ran in cannot stop
+#                                     shutdown up, and nova-sessiond whether an
+#                                     app holds the session's end off, and says
+#                                     so if one does, before a window closes; if
+#                                     not, has the user's systemd run the rest,
+#                                     which closing the terminal it ran in
+#                                     cannot stop. What only apps hold off, the
+#                                     notice offers to do anyway: --anyway
+#                                     passes over them, never over an update
 #   nova-system-shutdown --inhibit    keeps the machine from sleeping meanwhile,
 #                                     and says so when shutting down fails
 #   nova-system-shutdown --inhibited  closes the windows and powers off
 #
 # With --restart first (nova-system-reboot), each restarts instead; with
 # --recovery (nova-recovery), each restarts into the boot loader's menu.
+#
+# An app holds the session's end off through the desktop portal (Files while
+# it copies, an editor with unsaved text): nova-sessiond lists it, and holds
+# logind's shutdown lock for it "block-weak", which does not stop the user's
+# own shutdown: neither this one's --anyway nor one typed in a terminal
+# (`systemctl poweroff`, `sudo reboot`), which goes past it without a word,
+# as on macOS and GNOME. An update's lock blocks, and nothing here goes past
+# it; nor past another user's app's block-weak lock, which logind holds
+# against this user.
 
 set -euo pipefail
 
 self=$(readlink -f "${BASH_SOURCE[0]}")
 action=poweroff osd=shutdown doing="Shutting down" verb="shut down" again="Shut down again."
+anyway="Shut Down Anyway"
 how=() menu=()
 case ${1:-} in
   --restart)
     action=reboot osd=reboot doing="Restarting" verb="restart" again="Restart again."
+    anyway="Restart Anyway"
     how=(--restart)
     shift
     ;;
@@ -32,6 +47,7 @@ case ${1:-} in
     # Limine honours the one-shot menu timeout that systemd writes (see its
     # `timeout` option); 10 s is long enough to reach the keyboard.
     action=reboot osd=reboot doing="Restarting to recovery" verb="restart" again="Restart to recovery again."
+    anyway="Restart Anyway"
     how=(--recovery) menu=(--boot-loader-menu=10)
     shift
     ;;
@@ -44,19 +60,46 @@ menu_possible() {
 }
 
 # The programs that asked logind to block a shutdown (nova update, while it
-# installs), each as "who: why". A restart is a shutdown to logind.
-holders() {
+# installs), and another user's apps with a block-weak lock, each as "who:
+# why": said before a window closes, as logind would refuse the shutdown
+# after. A restart is a shutdown to logind.
+blockers() {
   busctl --json=short call org.freedesktop.login1 /org/freedesktop/login1 \
     org.freedesktop.login1.Manager ListInhibitors 2>/dev/null |
-    jq -r '.data[0][] | select(.[3] == "block" and (.[0] | split(":") | index("shutdown"))) | "\(.[1]): \(.[2])"' \
-      2>/dev/null || true
+    jq -r --argjson me "$UID" '.data[0][]
+      | select((.[0] | split(":") | index("shutdown"))
+        and (.[3] == "block" or (.[3] == "block-weak" and .[4] != $me)))
+      | "\(.[1]): \(.[2])"' 2>/dev/null || true
+}
+
+# The notice's text is markup: a name with < or & in it is shown as it is.
+plain() {
+  local text=$1
+  text=${text//&/\&amp;}
+  printf '%s\n' "${text//</\&lt;}"
+}
+
+# The apps that hold the session's end off, each as "app: reason"
+# (nova-sessiond's listing, src/session/daemon/src/inhibit.rs).
+apps() {
+  local listing=${XDG_RUNTIME_DIR:-/run/user/$UID}/nova/session-inhibitors
+  [[ -r $listing ]] || return 0
+  awk -F '\t' '$1 == "logout" { print $2 ($3 == "" ? "" : ": " $3) }' "$listing"
 }
 
 case ${1:-} in
-  '')
-    held=$(holders)
+  '' | --anyway)
+    held=$(blockers)
     if [[ -n $held ]]; then
-      nova-notification-send -u critical -g 󰐥 -- "The computer will not $verb yet" "$held"
+      nova-notification-send -u critical -g 󰐥 -- "The computer will not $verb yet" "$(plain "$held")"
+      exit 1
+    fi
+    held=$([[ ${1:-} == --anyway ]] || apps)
+    if [[ -n $held ]]; then
+      # The button alone does it: a click on the notice only closes it.
+      nova-notification-send -u critical -g 󰐥 -- "The computer will not $verb yet" "$(plain "$held")" \
+        --buttons "$(printf '%s\0' "$self" "${how[@]}" --anyway |
+          jq -Rsc --arg says "$anyway" '[{says: $says, argv: split("\u0000")[:-1]}]')"
       exit 1
     fi
     # Said before a window closes, as what holds it up is.
@@ -90,7 +133,7 @@ case ${1:-} in
     systemctl "$action" --no-wall "${menu[@]}"
     ;;
   *)
-    echo "Usage: nova-system-shutdown [--restart|--recovery]" >&2
+    echo "Usage: nova-system-shutdown [--restart|--recovery] [--anyway]" >&2
     exit 2
     ;;
 esac

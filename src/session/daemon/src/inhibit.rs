@@ -8,17 +8,22 @@
 //! is held until that request is closed (the app let go, or left the bus,
 //! and the portal closed it then), or until the portal leaves the bus:
 //!
-//!   1 logout       logind's "shutdown" lock, blocking, as an update holds
-//!                  it: Nova's shut down and restart refuse while it is held,
-//!                  saying who (nova-system-shutdown), and so does its log
-//!                  out (nova-system-logout), from the listing below
+//!   1 logout       listed, and logind's "shutdown" lock, block-weak: Nova's
+//!                  shut down, restart and log out say who holds it and do
+//!                  not go on (nova-system-shutdown, nova-system-logout),
+//!                  but offer to "… Anyway". A block-weak lock, unlike an
+//!                  update's, does not stop the user's own shutdown, so
+//!                  that one can, and neither does it stop one typed in a
+//!                  terminal (`systemctl poweroff`, `sudo reboot`), which
+//!                  goes past it without a word, as on macOS and GNOME;
+//!                  another user's shutdown it stops
 //!   2 user switch  listed only: nothing in Nova switches users
-//!   4 suspend      listed: the menu's Suspend and the power button's sleep
-//!                  say who holds it and do not sleep (nova-system-sleep). Not
-//!                  logind's "sleep" lock, which would also stop UPower's
-//!                  hibernate at the battery's last 2 % (and the user's own
-//!                  sleep, unseen): a lid shut, the suspend key and a battery
-//!                  running out sleep anyway
+//!   4 suspend      listed only. A sleep the user asks for (the menu's
+//!                  Suspend, the power button, the lid) goes past it, as on
+//!                  macOS: such a hold would stop only a sleep that idle
+//!                  brings, and Nova has none. Not logind's "sleep" lock,
+//!                  which would also stop UPower's hibernate at the
+//!                  battery's last 2 % and the user's own sleep, unseen
 //!   8 idle         org.freedesktop.ScreenSaver's Inhibit (idle.rs): the
 //!                  shell's idle service counts no one away, as for a film
 //!
@@ -447,7 +452,7 @@ impl Inhibitor {
                     Value::str(lock),
                     Value::str(&app),
                     Value::str(if reason.is_empty() { "Busy" } else { &reason }),
-                    Value::str("block"),
+                    Value::str("block-weak"),
                 ],
                 Some(PATIENCE),
             ) {
@@ -828,7 +833,10 @@ mod tests {
                 && held(&portal.handed).len() == 1
                 && read(&idle) == "Files\tCopying files\n"
         });
-        assert_eq!(held(&portal.handed), ["shutdown Files Copying files block"]);
+        assert_eq!(
+            held(&portal.handed),
+            ["shutdown Files Copying files block-weak"]
+        );
 
         // Another, for a user switch alone: listed, nothing taken.
         let editing = "/org/freedesktop/portal/desktop/request/1_9/t2";
@@ -928,7 +936,7 @@ mod tests {
         wait_until("held", || {
             read(&listing) == "logout\tAn app\t\n" && held(&portal.handed).len() == 1
         });
-        assert_eq!(held(&portal.handed), ["shutdown An app Busy block"]);
+        assert_eq!(held(&portal.handed), ["shutdown An app Busy block-weak"]);
         drop(frontend);
         wait_until("let go", || {
             !listing.exists() && held(&portal.handed).is_empty()
