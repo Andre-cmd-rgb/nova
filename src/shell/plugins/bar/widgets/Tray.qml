@@ -93,6 +93,7 @@ BarWidget {
       width: Style.space(12)
       height: Style.space(12)
       source: tile.modelData.icon
+      name: tile.modelData.tooltipTitle || tile.modelData.title || tile.modelData.id || ""
       tint: tray.ink
     }
 

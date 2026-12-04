@@ -34,10 +34,10 @@ umask 077
 source "$(dirname -- "${BASH_SOURCE[0]}")/../../Commons/picture-copy.sh"
 
 # The pictures <from>, copied to <to>, saying "ok <to>" or "no <to>" for
-# each (Notes.refusedCopies). A sender names the file, which may grow, block
-# or be a pipe: picture-copy.sh takes a regular file alone, read within 1 s
-# and 5 MiB at most, and only one that ends within both takes the copy's
-# place.
+# each (Notes.refusedCopies). A sender names the file, which may grow, block,
+# be a pipe or an SVG that names one: picture-copy.sh takes a regular file
+# alone, read within 1 s and 5 MiB at most, as a picture that names no other
+# file (an SVG drawn as a PNG), and only then does it take the copy's place.
 copies() {
   while (($# >= 2)); do
     if copy "$1" "$2"; then echo "ok $2"; else echo "no $2"; fi
@@ -97,10 +97,17 @@ case $job in
     ;;
   sweep)
     # A restart can end a job between its copies and its file; a copy cut
-    # short is left as .tmp.
+    # short is left in a folder of its job's own (.copy.*), or by a Nova
+    # before as .tmp. The copies are the user's alone, and each a picture
+    # that names no other file: a Nova before left them readable by all, and
+    # kept an SVG as it was sent.
+    chmod 700 -- "$3" 2>/dev/null
+    find "$3" -mindepth 1 -maxdepth 1 -name '.copy.*' -type d -exec rm -rf -- {} + 2>/dev/null
     for image in "$3"/*; do
       [[ -e $image ]] || continue
-      [[ $image == *.tmp ]] && { rm -f -- "$image"; continue; }
+      [[ $image == *.tmp || ! -f $image ]] && { rm -f -- "$image"; continue; }
+      picture_type "$image" >/dev/null || { rm -f -- "$image"; continue; }
+      chmod 600 -- "$image"
       name=${image##*/}
       name=${name%-*}
       [[ -e $1/$name.json || -e $2/$name.json ]] || rm -f "$image"

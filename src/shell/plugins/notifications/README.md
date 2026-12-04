@@ -13,8 +13,13 @@ the toast's own copy in the state folder, once `files.sh` has made it, and
 never read where the sender put it: the file may be a pipe, which would
 stall every picture the shell loads and its quit. `files.sh` copies it with
 `Commons/picture-copy.sh`, the shell's one copy of a picture another program
-names: a regular file alone, by what was opened, within 1 s and 5 MiB at
-most, the user's alone to read. The toast keeps the picture's room while
+names: a regular file alone, looked at without opening it and opened
+without waiting (a lease or a pipe stops nothing), within 1 s and 5 MiB at
+most, as a picture that names no other file (a PNG, JPEG, GIF, WebP, BMP,
+TIFF or XPM as it is; an SVG, which could name a pipe, drawn as a PNG by
+librsvg), the user's alone to read. The service's sweep as the shell starts
+makes the folder and its copies the user's alone, and removes a copy a Nova
+before kept unchecked. The toast keeps the picture's room while
 its copy is made, and shows the app's icon in its place when the copy is
 refused (`Service.refused`).
 A picture held in memory is shown as it is, and an icon by its plain name

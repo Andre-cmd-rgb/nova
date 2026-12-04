@@ -421,6 +421,7 @@ BarPopup {
         sourceSize.width: width * Screen.devicePixelRatio
         sourceSize.height: height * Screen.devicePixelRatio
         fillMode: Image.PreserveAspectFit
+        asynchronous: true
         // The app's: a file it names, from a copy (Commons/Pictures.qml).
         source: Pictures.safe(entry.modelData.icon)
       }

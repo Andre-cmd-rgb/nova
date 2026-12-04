@@ -9,12 +9,16 @@ import qs.Commons
 // made (Commons/Pictures.qml). A symbolic one, named
 // "...-symbolic", is meant to take the colour of what it sits on: drawn as
 // it is, its fill, often near white, would vanish on a light bar, so it is
-// drawn in <tint> instead.
+// drawn in <tint> instead. Loaded off the main thread, so that a picture
+// that will not load holds up no more than itself. An icon with no picture
+// (none can be copied, or it will not draw) shows its app's initial, of
+// <name>, in <tint>: an empty place would still take clicks, unseen.
 Item {
   id: glyph
 
   required property var source
   property color tint
+  property string name: ""
 
   readonly property string url: String(source || "")
   readonly property bool symbolic: url.split("?")[0].endsWith("-symbolic")
@@ -29,9 +33,22 @@ Item {
     sourceSize.width: glyph.pixels
     sourceSize.height: glyph.pixels
     fillMode: Image.PreserveAspectFit
+    asynchronous: true
     // A symbolic one shows through the effect, which reads it as a layer.
     visible: !glyph.symbolic
     layer.enabled: glyph.symbolic
+  }
+
+  Text {
+    id: initial
+    anchors.centerIn: parent
+    visible: picture.status === Image.Error || (picture.status === Image.Null && !Pictures.waiting(glyph.url))
+    text: (glyph.name.trim().charAt(0) || "?").toUpperCase()
+    color: glyph.tint
+    font.family: Style.font.family
+    font.pixelSize: Math.round(glyph.height * 0.9)
+    font.bold: true
+    textFormat: Text.PlainText
   }
 
   MultiEffect {

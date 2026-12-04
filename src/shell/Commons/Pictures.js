@@ -11,7 +11,7 @@
 //   { kind: "as-is", url }   loaded as it is: an icon theme's icon by a
 //                            plain name, pixels Quickshell holds (a tray
 //                            icon's or a menu entry's, image://qsimage/ and
-//                            image://qspixmap/), a data: URL
+//                            image://qspixmap/)
 //   { kind: "file", path }   a file, loaded only from its copy
 //   { kind: "icon", dirs, name }
 //                            an icon an app keeps in folders of its own (a
@@ -20,6 +20,11 @@
 //   { kind: "web", url }     a picture at an https address, where <options>
 //                            is { web: true } (a player's cover): fetched
 //                            into a copy, never loaded by Qt itself
+//
+// A data: URL is none: its picture may be an SVG that names a file, which
+// Qt's SVG reader opens. So is a path over 4096 characters (PATH_MAX), and
+// an app's folders of icons past 16, or past that each: one too long for
+// the copy's command line would fail the whole run.
 //
 // A file is one by its path or a file:// URL, or as Quickshell's icon
 // provider (src/core/iconimageprovider.cpp) takes it: image://icon/<absolute
@@ -30,7 +35,7 @@
 // (image://icon/../../<path>), which is why only a plain name is looked up.
 
 // An icon's name as an icon theme names its icons: no folder, no scheme.
-var PLAIN = /^[A-Za-z0-9_][A-Za-z0-9_.+-]*$/
+var PLAIN = /^[A-Za-z0-9_][A-Za-z0-9_.+-]{0,254}$/
 
 var NONE = { kind: "none" }
 
@@ -54,8 +59,10 @@ function asIs(url) {
   return { kind: "as-is", url: url }
 }
 
+var LONGEST = 4096
+
 function file(path) {
-  return path.charAt(0) === "/" ? { kind: "file", path: path } : NONE
+  return path.charAt(0) === "/" && path.length <= LONGEST ? { kind: "file", path: path } : NONE
 }
 
 // image://icon/<rest>, as Quickshell writes it (IconImageProvider::
@@ -69,7 +76,9 @@ function icon(rest) {
   if (!isIconName(name)) return NONE
   var themed = "image://icon/" + name
   if (query.indexOf("path=") === 0) {
-    var dirs = decoded(query.slice("path=".length)).split(":").filter(function (dir) { return dir.charAt(0) === "/" })
+    var dirs = decoded(query.slice("path=".length)).split(":").filter(function (dir) {
+      return dir.charAt(0) === "/" && dir.length <= LONGEST
+    }).slice(0, 16)
     return dirs.length > 0 ? { kind: "icon", dirs: dirs, name: name } : asIs(themed)
   }
   var fallback = query.indexOf("fallback=") === 0 ? query.slice("fallback=".length) : ""
@@ -82,7 +91,6 @@ function plan(source, options) {
   if (text.indexOf("https://") === 0) return options && options.web === true && WEB.test(text) ? { kind: "web", url: text } : NONE
   if (text.indexOf("image://icon/") === 0) return icon(text.slice("image://icon/".length))
   if (/^image:\/\/(qsimage|qspixmap)\//.test(text)) return asIs(text)
-  if (/^data:image\//i.test(text)) return asIs(text)
   if (/^file:\/\//i.test(text)) {
     var path = text.slice("file://".length).replace(/[?#].*$/, "")
     if (path.indexOf("localhost/") === 0) path = path.slice("localhost".length)

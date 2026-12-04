@@ -182,10 +182,10 @@ ShellRoot {
   property string webCopy: ""
 
   function web() {
-    art = "http://covers.test/cover.png"
+    art = "http://1.1.1.1/cover.png"
     track = 5
     check(String(cover().source) === "", "a cover at an http address is not shown")
-    art = "https://covers.test/cover.png"
+    art = "https://1.1.1.1/cover.png"
     track = 6
     check(String(cover().source) === "", "a cover at an https address is not loaded before its copy is made")
     when(() => cover().status === Image.Ready, "a cover at an https address is shown", () => {
@@ -193,11 +193,11 @@ ShellRoot {
       check(webCopy.startsWith(copies), "a cover at an https address is shown from its copy, never from the address")
       track = 7
       check(String(cover().source) === webCopy, "  and the next track's at the same address is the copy made")
-      art = "https://covers.test/page.png"
+      art = "https://1.1.1.1/page.png"
       track = 8
       when(() => answered(art), "the page is answered for", () => {
         check(String(cover().source) === "" && cover().status === Image.Null, "an address that gives no picture shows nothing")
-        check(JSON.stringify(fetched()) === JSON.stringify(["https://covers.test/cover.png", "https://covers.test/page.png"]),
+        check(JSON.stringify(fetched()) === JSON.stringify(["https://1.1.1.1/cover.png", "https://1.1.1.1/page.png"]),
           "each https address is fetched once, and the http one never (" + fetched().join(" ") + ")")
         end()
       })

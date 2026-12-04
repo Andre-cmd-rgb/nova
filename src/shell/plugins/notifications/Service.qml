@@ -363,8 +363,9 @@ Item {
   // stem, and the roles whose copy files.sh refused ({ image: true }). A
   // toast shows a picture its sender names as a file only from its copy
   // (ToastCard), once made: files.sh reads a regular file alone, within 1 s
-  // and 5 MiB at most, and the sender's file may be a pipe, which would stall
-  // every picture the shell loads, and its quit.
+  // and 5 MiB at most, as a picture that names no other file (an SVG drawn
+  // as a PNG), and the sender's file may be a pipe, or an SVG naming one,
+  // which would stall every picture the shell loads, and its quit.
   property var copies: ({})
   property var refused: ({})
 

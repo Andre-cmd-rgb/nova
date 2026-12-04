@@ -1,4 +1,5 @@
 // stub: bin/curl curl
+// warns: /nonexistent/bash
 import QtQuick
 import Quickshell
 import Quickshell.Io
@@ -8,14 +9,18 @@ import "plugins/bar/widgets/tray" as Tray
 
 // Commons/Pictures.qml, the one way the shell loads a picture another
 // program names, and the tray's icons through it. What is loaded as it is,
-// copied first or not at all (Pictures.js); an icon looked up by a plain
-// name alone; a tray icon that is a file, or kept in a folder of the app's
-// (IconThemePath), shown from a copy, and a pipe there never opened: the
-// icon provider would open it on the main thread, and the run would never
-// end. The copies are emptied at the first run, and the oldest past
-// <keep> go. A picture at an https address, where the caller asks for one
-// from the web, is fetched in a run of its own (by curl, faked here:
-// tests/qml/stubs/curl), so that a slow server holds up no file's copy.
+// copied first or not at all (Pictures.js): nothing of a data: URL, whose
+// SVG may name a file; an icon looked up by a plain name alone; a tray icon
+// that is a file, or kept in a folder of the app's (IconThemePath), shown
+// from a copy, a pipe there never opened, nor one an SVG icon names (drawn
+// as a PNG): the icon provider would open it on the main thread, and the
+// run would never end. A tray icon with no picture shows its app's initial.
+// The copies are emptied at the first run, and the oldest past <keep> go,
+// but never one on screen. A picture at an https address, where the caller
+// asks for one from the web, is fetched in a run of its own (by curl, faked
+// here: tests/qml/stubs/curl), so that a slow server holds up no file's
+// copy, the newest asked for alone, and one that failed is tried again
+// after a while. A run that cannot start is tried again, and then refused.
 ShellRoot {
   id: test
 
@@ -26,6 +31,9 @@ ShellRoot {
   readonly property string folder: Quickshell.env("XDG_RUNTIME_DIR") + "/nova/pictures/"
   // A PNG of one pixel.
   readonly property string png: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+  // An SVG whose picture is the pipe.
+  readonly property string naming: '<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="16" height="16">'
+    + '<rect width="16" height="16" fill="red"/><image width="16" height="16" xlink:href="' + pipe + '"/></svg>'
 
   function check(ok, what) { console.log((ok ? "ok   " : "FAIL ") + what) }
   function same(one, other) { return JSON.stringify(one) === JSON.stringify(other) }
@@ -62,24 +70,30 @@ ShellRoot {
   property string fileIcon: ""
   property string folderIcon: ""
   property string climbing: ""
+  property string drawnIcon: ""
   property Item stage: Item {
     width: 100
     height: 100
-    Tray.TrayGlyph { id: fileGlyph; width: 16; height: 16; source: test.fileIcon }
+    Tray.TrayGlyph { id: fileGlyph; width: 16; height: 16; source: test.fileIcon; name: "pipe" }
     Tray.TrayGlyph { id: folderGlyph; width: 16; height: 16; source: test.folderIcon }
     Tray.TrayGlyph { id: climbingGlyph; width: 16; height: 16; source: test.climbing }
+    Tray.TrayGlyph { id: drawnGlyph; width: 16; height: 16; source: test.drawnIcon }
   }
   function picture(glyph) {
     return glyph.children.find(child => child.status !== undefined)
   }
+  function initial(glyph) {
+    return glyph.children.find(child => child.text !== undefined)
+  }
 
   // A pipe as an app's icon file, an app's folder of icons with a pipe and
-  // a picture, and a copy left from a shell before.
+  // a picture, an SVG icon whose picture is the pipe, a copy left from a
+  // shell before, and a picture on the web as the faked curl serves it.
   Process {
     id: setup
     command: ["sh", "-c", 'mkdir -p "$1/app" "$2" "$5" && mkfifo "$3" "$1/app/novatesttray.png" && cp "$4" "$1/app/novatesttray.svg" && cp "$4" "$1/photo.svg" && echo old >"$2/stale"'
-      + ' && echo "$6" | base64 -d >"$5/slow.png"',
-      "sh", test.sent, test.folder, test.pipe, test.svg, test.home + "/web", test.png]
+      + ' && echo "$6" | base64 -d >"$5/slow.png" && printf "%s" "$7" >"$1/naming.svg"',
+      "sh", test.sent, test.folder, test.pipe, test.svg, test.home + "/web", test.png, test.naming]
     onExited: code => test.made(code)
   }
   Process {
@@ -94,71 +108,86 @@ ShellRoot {
 
   function rules() {
     const plan = source => Plan.plan(source)
+    const dataSvg = "data:image/svg+xml," + encodeURIComponent(naming)
     check(same(["", "https://a/b.png", "http://a/b.png", "ftp://a/b", "relative/b.png", "image://other/x", "image://icon/../../etc/x",
-      "image://icon/a b", "image://icon/a/b"].map(plan), Array(9).fill({ kind: "none" })),
-      "nothing from the network, another provider, a relative path, nor an icon's name with more than a name in it")
-    const web = source => Plan.plan(source, { web: true })
-    check(same(["https://a/b.png", "https://a/b c", "http://a/b.png", "HTTPS://a/b.png", "https://" + "a".repeat(2041)].map(web),
-      [{ kind: "web", url: "https://a/b.png" }].concat(Array(4).fill({ kind: "none" })))
-      && Plan.key(web("https://a/b.png"), 1) === Plan.key(web("https://a/b.png"), 2),
-      "from the web, where asked: an https address alone, one picture whatever the version")
+      "image://icon/a b", "image://icon/a/b", "data:image/png;base64,AA", dataSvg, "/" + "a".repeat(4096), "image://icon/" + "a".repeat(256)].map(plan),
+      Array(13).fill({ kind: "none" })),
+      "nothing from the network, a data: URL, another provider, a relative path, a path or a name too long, nor an icon's name with more than a name in it")
     check(same(["/a/b.png", "file:///a/b%20c.png", "file://localhost/a.png", "file:///a.png?3#x", "image://icon//tmp/a.png", "image://icon//tmp/a.png?path=/b"].map(plan),
       [{ kind: "file", path: "/a/b.png" }, { kind: "file", path: "/a/b c.png" }, { kind: "file", path: "/a.png" }, { kind: "file", path: "/a.png" },
         { kind: "file", path: "/tmp/a.png" }, { kind: "file", path: "/tmp/a.png" }]),
       "a path, a file:// URL and the icon provider's path are files, copied first")
     check(same(["image://icon/firefox", "image://icon/firefox?fallback=web-browser", "image://icon/firefox?fallback=../x", "image://icon/tray?path=rel",
-      "image://qsimage/3/1", "image://qspixmap/9", "data:image/png;base64,AA"].map(plan),
+      "image://qsimage/3/1", "image://qspixmap/9"].map(plan),
       ["image://icon/firefox", "image://icon/firefox?fallback=web-browser", "image://icon/firefox", "image://icon/tray",
-        "image://qsimage/3/1", "image://qspixmap/9", "data:image/png;base64,AA"].map(url => ({ kind: "as-is", url }))),
-      "an icon by a plain name, pixels Quickshell holds and a data: URL are loaded as they are")
+        "image://qsimage/3/1", "image://qspixmap/9"].map(url => ({ kind: "as-is", url }))),
+      "an icon by a plain name and pixels Quickshell holds are loaded as they are")
+    const many = Array.from({ length: 20 }, (_, i) => "/d" + i).join(":")
     check(same([plan("image://icon/tray?path=/a"), plan("image://icon/tray?path=/a:/b:rel")],
-      [{ kind: "icon", dirs: ["/a"], name: "tray" }, { kind: "icon", dirs: ["/a", "/b"], name: "tray" }]),
-      "an icon in an app's folders: the theme's, else the file's copy")
+      [{ kind: "icon", dirs: ["/a"], name: "tray" }, { kind: "icon", dirs: ["/a", "/b"], name: "tray" }])
+      && plan("image://icon/tray?path=" + many).dirs.length === 16,
+      "an icon in an app's folders, 16 of them at most: the theme's, else the file's copy")
+    const web = source => Plan.plan(source, { web: true })
+    check(same(["https://a/b.png", "https://a/b c", "http://a/b.png", "HTTPS://a/b.png", "https://" + "a".repeat(2041)].map(web),
+      [{ kind: "web", url: "https://a/b.png" }].concat(Array(4).fill({ kind: "none" })))
+      && Plan.key(web("https://a/b.png"), 1) === Plan.key(web("https://a/b.png"), 2),
+      "from the web, where asked: an https address alone, one picture whatever the version")
     const file = plan("/a.png")
     check(Plan.key(file, 1) === Plan.key(file, 1) && Plan.key(file, 1) !== Plan.key(file, 2) && Plan.key(file) !== Plan.key(plan("/b.png")),
       "a copy is kept by its file and version")
     check(Pictures.icon("../../etc/x") === "" && Pictures.icon("a/b") === "" && Pictures.icon("") === "" && Pictures.icon(undefined) === ""
       && Pictures.icon("folder") === Quickshell.iconPath("folder", true),
       "an icon is looked up by a plain name alone, checked")
+    check(Pictures.safe(dataSvg) === "", "  and a data: URL loads nothing")
     setup.running = true
   }
 
   function made(code) {
-    check(code === 0, "a pipe as an app's icon, a folder of its icons, and a copy left from before")
+    check(code === 0, "a pipe as an app's icon, a folder of its icons, an SVG naming the pipe, and a copy left from before")
     fileIcon = "image://icon/" + pipe
     folderIcon = "image://icon/novatesttray?path=" + sent + "/app"
     climbing = "image://icon/" + "../".repeat(16) + pipe.slice(1, -".png".length)
+    drawnIcon = "image://icon/" + sent + "/naming.svg"
     check(String(picture(fileGlyph).source) === "" && String(picture(folderGlyph).source) === "" && String(picture(climbingGlyph).source) === "",
       "a tray icon that is a file is not loaded before its copy is made, nor one that climbs out of the theme")
-    when(() => picture(folderGlyph).status === Image.Ready, "an app's icon from its folder is shown", shown)
+    check(!initial(fileGlyph).visible && !initial(folderGlyph).visible, "  and shows no initial while its copy is made")
+    when(() => picture(folderGlyph).status === Image.Ready && picture(drawnGlyph).status === Image.Ready, "an app's icon from its folder is shown", shown)
   }
 
   function shown() {
-    check(String(picture(folderGlyph).source).startsWith("file://" + folder),
-      "an app's icon in its own folder is shown from a copy, past a pipe of its name there")
+    check(String(picture(folderGlyph).source).startsWith("file://" + folder + Pictures.mark + "-"),
+      "an app's icon in its own folder is shown from a copy named for this shell, past a pipe of its name there")
+    check(String(picture(drawnGlyph).source).startsWith("file://" + folder),
+      "an SVG icon that names a pipe is shown from a copy drawn as a PNG, and the pipe never opened")
     check(String(picture(fileGlyph).source) === "" && String(picture(climbingGlyph).source) === "",
       "  and a pipe as the icon's file gets none")
+    check(initial(fileGlyph).visible && initial(fileGlyph).text === "P" && !initial(folderGlyph).visible,
+      "a tray icon with no picture shows its app's initial in its place")
     counter.running = true
     when(() => counter.count >= 0, "the copies are counted", counted)
   }
 
   function counted() {
-    check(counter.count === 1, "the first run empties what a shell before left")
+    check(counter.count === 2, "the first run empties what a shell before left")
     // More than are kept, each a picture of its own, and none asked for
-    // again: the tray's let go.
+    // again; the folder's icon still on screen.
+    const kept = String(picture(folderGlyph).source)
     fileIcon = ""
-    folderIcon = ""
+    drawnIcon = ""
     for (let i = 0; i < Pictures.keep + 8; i++) Pictures.safe(sent + "/photo.svg", i)
-    when(() => Pictures.order.length === Pictures.keep && Pictures.dropped.length === 9, "the oldest past the kept go", () => {
-      check(Pictures.made[Plan.key(Plan.plan(sent + "/photo.svg"), 0)] === undefined
+    when(() => Object.keys(Pictures.asked).length === 0 && !Pictures.copier.running, "the oldest past the kept go", () => {
+      check(Pictures.order.length === Pictures.keep && Pictures.made[Plan.key(Plan.plan(sent + "/photo.svg"), 0)] === undefined
         && Pictures.made[Plan.key(Plan.plan(sent + "/photo.svg"), Pictures.keep + 7)] !== "",
         "the oldest past those kept are let go, the newest kept")
+      check(String(picture(folderGlyph).source) === kept && picture(folderGlyph).status === Image.Ready,
+        "  but not a picture on screen, however old")
+      const dropped = Pictures.dropped.length
       Pictures.safe(sent + "/photo.svg", "one more")
       when(() => Pictures.dropped.length === 1 && !Pictures.copier.running, "a run after", () => {
         counter.count = -1
         counter.running = true
         when(() => counter.count >= 0, "the copies are counted again", () => {
-          check(counter.count === Pictures.keep + 1, "  and their copies removed at the next run")
+          check(dropped > 0 && counter.count === Pictures.keep + 1, "  and their copies removed at the next run")
           lanes()
         })
       })
@@ -168,7 +197,7 @@ ShellRoot {
   // A file asked for while a slow server is being asked: copied before the
   // address's run ends.
   function lanes() {
-    const address = "https://covers.test/slow.png"
+    const address = "https://1.1.1.1/slow.png"
     Pictures.safe(address, 0, { web: true })
     when(() => Pictures.fetcher.running, "the address is being fetched", () => {
       Pictures.safe(sent + "/photo.svg", "during")
@@ -177,9 +206,56 @@ ShellRoot {
           "a file asked for while an address is fetched is copied before the fetch ends")
         when(() => !Pictures.fetcher.running, "the fetch ends", () => {
           check(String(Pictures.safe(address, 1, { web: true })).startsWith("file://" + folder), "  and the address's picture is a copy")
-          end()
+          newest()
         })
       })
+    })
+  }
+
+  // Three addresses asked for while another is fetched: the newest alone
+  // is fetched next. One that is not there is refused, until asked for again
+  // once a failure is old enough to try again.
+  function newest() {
+    const at = name => "https://1.1.1.1/" + name
+    const key = Plan.key(Plan.plan(at("missing.png"), { web: true }))
+    Pictures.safe(at("slow-first.png"), 0, { web: true })
+    when(() => Pictures.fetcher.running, "a slow address is being fetched", () => {
+      Pictures.safe(at("skipped-1.png"), 0, { web: true })
+      Pictures.safe(at("skipped-2.png"), 0, { web: true })
+      Pictures.safe(at("missing.png"), 0, { web: true })
+      when(() => Pictures.made[key] !== undefined && !Pictures.fetcher.running, "the newest address is answered", refetched)
+    })
+  }
+
+  function refetched() {
+    const at = name => "https://1.1.1.1/" + name
+    const key = Plan.key(Plan.plan(at("missing.png"), { web: true }))
+    check(Pictures.made[key] === "" && Pictures.made[Plan.key(Plan.plan(at("skipped-1.png"), { web: true }))] === undefined
+        && Pictures.made[Plan.key(Plan.plan(at("skipped-2.png"), { web: true }))] === undefined,
+      "of the addresses asked for during a fetch, the newest alone is fetched next")
+    check(Pictures.safe(at("missing.png"), 1, { web: true }) === "" && Object.keys(Pictures.asked).length === 0,
+      "an address that failed is not fetched again at once")
+    Pictures.retryAfter = 0
+    Pictures.safe(at("missing.png"), 2, { web: true })
+    check(Pictures.waiting(at("missing.png"), 2, { web: true }), "  but once its failure is old enough")
+    when(() => !Pictures.waiting(at("missing.png"), 2, { web: true }) && !Pictures.fetcher.running, "the address is fetched again", () => {
+      Pictures.retryAfter = 120000
+      unstarted()
+    })
+  }
+
+  // A run that cannot start: its jobs are asked again a second later, and
+  // refused after the third.
+  function unstarted() {
+    const key = Plan.key(Plan.plan(sent + "/photo.svg"), "unstarted")
+    const began = Date.now()
+    Pictures.program = "/nonexistent/bash"
+    Pictures.safe(sent + "/photo.svg", "unstarted")
+    when(() => Pictures.made[key] !== undefined, "a run that cannot start is answered", () => {
+      const took = Date.now() - began
+      Pictures.program = "bash"
+      check(Pictures.made[key] === "" && took >= 1900, "a run that cannot start is tried again, and its jobs refused after the third (" + took + " ms)")
+      end()
     })
   }
 
