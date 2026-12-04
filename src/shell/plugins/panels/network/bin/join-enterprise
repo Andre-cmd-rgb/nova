@@ -493,8 +493,12 @@ names_server() {
 # looked at too: each name, a link followed a step at a time as the kernel
 # follows it, every folder a step passes through, and where it leads (or,
 # where it leads to nothing yet, the folder that would hold it). 1 when
-# another can change one; 2 when it cannot be told, a path leading nowhere
-# the user can see (root's own, or none).
+# another can change one, or when a path it found is gone by the time its
+# owner and mode are read (another account that can change a folder can
+# move it away for that moment); 2 when it cannot be told, a path given
+# leading nowhere the user can see (root's own, or none), or to what is
+# gone once found: realpath finds /proc/self/... in its own folder of
+# /proc, gone as it ends.
 kept() { # how path...
   local how=$1 one real line link owner mode type unseen=0 owners="$roots$EUID "
   local -a stats=()
@@ -538,7 +542,7 @@ kept() { # how path...
     chain "${done:-/}"
   }
   for one; do
-    real=$(realpath -e -- "$one" 2>/dev/null) && [[ $one == /* ]] || { unseen=1; continue; }
+    real=$(realpath -e -- "$one" 2>/dev/null) && [[ $one == /* && -e $real ]] || { unseen=1; continue; }
     chain "$one"
     chain "$real"
     if [[ $how == named && -d $real && $real != / ]]; then
@@ -553,7 +557,7 @@ kept() { # how path...
   done
   ((${#at[@]})) || return 2
   mapfile -t stats < <(stat -L -c '%u %a %F' -- "${!at[@]}" 2>/dev/null)
-  ((${#stats[@]} == ${#at[@]})) || return 2
+  ((${#stats[@]} == ${#at[@]})) || return 1
   for line in "${stats[@]}"; do
     read -r owner mode type <<<"$line"
     [[ $owners == *" $owner "* ]] || return 1
@@ -570,7 +574,8 @@ by_root() { # path
 }
 
 # The profile read's certificate and folder of them where their links lead
-# (<ca_real>, <folder_real>; "" for none, or none there), and whether that
+# (<ca_real>, <folder_real>; "" for none, or none there, as one through
+# /proc/self is not once realpath ends: kept), and whether that
 # certificate is to be taken by its path (<ca_by_path>): root's, in folders
 # no one else can change, a sticky one neither (kept named); else it is
 # copied. Told once: what is checked of them (certs_kept, takeable) is what
@@ -581,8 +586,8 @@ found() {
   local ca=${field[802-1x.ca-cert]-}
   local folder=${field[802-1x.ca-path]-}
   ca_real='' folder_real='' ca_by_path=0
-  [[ -z $ca || $ca == pkcs11:* ]] || ca_real=$(realpath -e -- "$ca" 2>/dev/null) || ca_real=''
-  [[ -z $folder ]] || folder_real=$(realpath -e -- "$folder" 2>/dev/null) || folder_real=''
+  [[ -z $ca || $ca == pkcs11:* ]] || { ca_real=$(realpath -e -- "$ca" 2>/dev/null) && [[ -e $ca_real ]]; } || ca_real=''
+  [[ -z $folder ]] || { folder_real=$(realpath -e -- "$folder" 2>/dev/null) && [[ -e $folder_real ]]; } || folder_real=''
   [[ -z $ca_real ]] || ! by_root "$ca_real" || ! kept named "$ca_real" || ca_by_path=1
 }
 
@@ -590,21 +595,22 @@ found() {
 # them, are kept from everyone but root and the user (kept): as written and
 # where their links lead (found) as they are read now, and a folder, which
 # Nova's profile names, where its links lead as named (no sticky folder;
-# what is in it too). One that cannot be told is not taken (takeable).
+# what is in it too). One that leads nowhere cannot be told, and is not
+# taken (takeable); once found has found where it leads, anything kept
+# cannot tell is not kept, as another account may have made a path go.
 certs_kept() {
-  local ca=${field[802-1x.ca-cert]-}
+  local ca=${field[802-1x.ca-cert]-} status
   local folder=${field[802-1x.ca-path]-}
   if [[ -n $ca && $ca != pkcs11:* ]]; then
     kept now "$ca" ${ca_real:+"$ca_real"}
-    (($? != 1)) || return 1
+    status=$?
+    ((status == 0)) || [[ $status == 2 && -z $ca_real ]] || return 1
   fi
   if [[ -n $folder ]]; then
     kept now "$folder"
-    (($? != 1)) || return 1
-    if [[ -n $folder_real ]]; then
-      kept named "$folder_real"
-      (($? != 1)) || return 1
-    fi
+    status=$?
+    ((status == 0)) || [[ $status == 2 && -z $folder_real ]] || return 1
+    [[ -z $folder_real ]] || kept named "$folder_real" || return 1
   fi
   return 0
 }
@@ -728,9 +734,10 @@ fi
 
 # In the user's runtime dir: theirs, and written by them alone (systemd
 # makes it 0700), so that no one else can put a file of their own in its
-# place.
+# place. One whose mode cannot be read is none.
 run=${XDG_RUNTIME_DIR:-}
-if [[ -z $run || ! -d $run || -L $run || ! -O $run ]] || (((8#$(stat -c %a -- "$run") & 8#022) != 0)); then
+if [[ -z $run || ! -d $run || -L $run || ! -O $run ]] || ! perm=$(stat -c %a -- "$run" 2>/dev/null) ||
+  [[ ! $perm =~ ^[0-7]+$ ]] || (((8#$perm & 8#022) != 0)); then
   echo "join-enterprise: no runtime dir of the user's own (XDG_RUNTIME_DIR)" >&2
   exit 1
 fi

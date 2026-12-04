@@ -848,6 +848,46 @@ notes.crt" ]
   [ "$output" = saved:uni.it ]
 }
 
+@test "a path the certificate check found that is gone when it looks at its owner and mode, as another account can make one go for that moment, is not kept: the profile counts for nothing, and nothing of that account's is copied" {
+  c=$(find /etc/ssl/certs -maxdepth 1 -name '*.0' | head -n 1)
+  [ -n "$c" ]
+  mkdir -m 777 "$HOME/open"
+  chmod 777 "$HOME/open"
+  printf 'a certificate\n' >"$HOME/open/ca.pem"
+  mkdir -m 700 "$HOME/cadir"
+  ln -s "$HOME/open/later.pem" "$HOME/cadir/${c##*/}"
+  : >"$HOME/open/later.pem"
+  # The other account, which can write to that folder, moves it away while
+  # stat looks at what the check found, back after, and puts a certificate
+  # of its own in it.
+  cat >"$SCRATCH/bin/stat" <<STAT
+#!/bin/bash
+if [[ \$* == *'%u %a %F'* ]]; then
+  /usr/bin/mv -- "$HOME/open" "$HOME/open.away"
+  /usr/bin/stat "\$@"
+  status=\$?
+  /usr/bin/mv -- "$HOME/open.away" "$HOME/open"
+  printf 'EVIL\\n' >"$HOME/open/ca.pem"
+  exit \$status
+fi
+exec /usr/bin/stat "\$@"
+STAT
+  chmod 755 "$SCRATCH/bin/stat"
+  for others in '' "802-1x.ca-path=$HOME/cadir;"; do
+    rm -f "$HOME/nmcli-profiles" "$HOME/stub-calls"
+    cert=$HOME/open/ca.pem
+    [[ -z $others ]] || cert=''
+    profile "$p6" 802-11-wireless 'eduroam (uni)' eduroam wpa-eap ttls pap 0 "$cert" no '' yes "${others}802-1x.altsubject-matches=DNS:radius.uni.it;802-1x.identity=old@uni.it"
+    run "$join" look eduroam </dev/null
+    [ "$status" -eq 0 ]
+    [ "$output" = unchecked ]
+    run joining secret eduroam ana@uni.it wlp9s0 check uni.it
+    [ "$status" -eq 0 ]
+    [ "$(calls | grep 'connection add')" = "$(made 802-1x.system-ca-certs yes 802-1x.domain-suffix-match uni.it)" ]
+    [ -z "$(ls -A "$certs" 2>/dev/null)" ]
+  done
+}
+
 @test "a profile of anything else's whose certificate cannot be taken by its path (one only root can read, one NetworkManager keeps as bytes, one with nothing in it, a file of the kernel's, one to copy over 1 MB) counts for nothing; a PKCS#11 one is taken as it is" {
   : >"$SCRATCH/empty.pem"
   head -c 1048577 /dev/zero >"$SCRATCH/big.pem"
@@ -1335,7 +1375,7 @@ nmcli connection delete uuid 5555eeee-0000-4000-8000-000000000005" ]
   [ "$status" -eq 0 ]
 }
 
-@test "with no runtime dir of the user's own (unset, a link, or one others can write to), nothing is done" {
+@test "with no runtime dir of the user's own (unset, a link, one others can write to, or one whose mode cannot be read), nothing is done" {
   run env -u XDG_RUNTIME_DIR bash -c "printf '0x61\n0x61\n' | '$join' join eduroam wlp9s0 check uni.it"
   [ "$status" -eq 1 ]
   ln -s "$XDG_RUNTIME_DIR" "$SCRATCH/link"
@@ -1345,6 +1385,13 @@ nmcli connection delete uuid 5555eeee-0000-4000-8000-000000000005" ]
   run checked secret
   chmod 700 "$XDG_RUNTIME_DIR"
   [ "$status" -eq 1 ]
+  [ ! -e "$HOME/stub-calls" ]
+  # A stat that cannot read the runtime dir's mode.
+  printf '#!/bin/bash\n[[ $* != *"%%a"* ]] || exit 1\nexec /usr/bin/stat "$@"\n' >"$SCRATCH/bin/stat"
+  chmod 755 "$SCRATCH/bin/stat"
+  run checked secret
+  [ "$status" -eq 1 ]
+  [ "$output" = "join-enterprise: no runtime dir of the user's own (XDG_RUNTIME_DIR)" ]
   [ ! -e "$HOME/stub-calls" ]
 }
 
