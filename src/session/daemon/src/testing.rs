@@ -120,6 +120,7 @@ pub fn context(dir: &Path) -> Context {
         login: String::new(),
         bin: Some(dir.join("bin")),
         proc: PathBuf::from("/proc"),
+        on_behalf: Default::default(),
     };
     fs::create_dir_all(&ctx.runtime).unwrap();
     fs::create_dir_all(dir.join("bin")).unwrap();
