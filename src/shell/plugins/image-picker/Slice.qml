@@ -82,6 +82,8 @@ Item {
 
     Image {
       anchors.fill: parent
+      // picture-paths: a picture in the user's own folders, a regular file
+      // (list.sh: find -type f), or nova-theme's thumbnail of one
       source: !slice.picker.thumbnailsReleased && slice.loads && slice.thumbnail ? Util.fileUrl(slice.thumbnail) : ""
       // Decoded at the open slice's size, the largest any slice is drawn,
       // so that moving the choice reloads none: the 1536x864 thumbnails

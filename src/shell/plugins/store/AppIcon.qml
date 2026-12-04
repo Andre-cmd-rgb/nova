@@ -25,6 +25,8 @@ Item {
   Image {
     id: picture
     anchors.fill: parent
+    // picture-paths: Pictures.icon(), a plain name's, or the catalog's
+    // picture, which the App Center downloaded into its own cache
     source: icon.source
     sourceSize: Qt.size(Math.ceil(icon.size * 2), Math.ceil(icon.size * 2))
     fillMode: Image.PreserveAspectFit

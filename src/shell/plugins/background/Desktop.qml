@@ -86,6 +86,8 @@ PanelWindow {
 
   ScreenImage {
     id: shownImage
+    // picture-paths: the background the user chose (nova-theme's
+    // current/background, or one picked here)
     source: desktop.plugin.shownSource
     cache: true
   }
@@ -93,6 +95,7 @@ PanelWindow {
   // The last image, under the band.
   ChangeImage {
     visible: desktop.plugin.outgoing !== "" && desktop.plugin.progress < 1
+    // picture-paths: as the shown one's
     source: Util.fileUrl(desktop.plugin.outgoing)
     onStatusChanged: desktop.revealWhenReady()
   }
@@ -113,6 +116,7 @@ PanelWindow {
 
     ChangeImage {
       id: incomingImage
+      // picture-paths: as the shown one's
       source: Util.fileUrl(desktop.plugin.incoming)
       onStatusChanged: {
         if (status === Image.Error) desktop.plugin.giveUp()

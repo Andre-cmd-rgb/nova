@@ -325,6 +325,8 @@ Column {
       Image {
         id: picture
         anchors.fill: parent
+        // picture-paths: a screenshot the App Center downloaded and made a
+        // PNG of in a sandbox, in its own cache
         source: shot.file ? Util.fileUrl(shot.file) : ""
         sourceSize.height: Math.ceil(shots.height * 2)
         fillMode: Image.PreserveAspectFit

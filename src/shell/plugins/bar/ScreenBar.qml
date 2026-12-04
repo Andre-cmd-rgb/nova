@@ -225,6 +225,7 @@ Scope {
       Image {
         anchors.fill: parent
         anchors.margins: dragLayer.pad
+        // picture-paths: the widget's own picture, grabbed by the shell
         source: dragLayer.drag.picture
         smooth: true
         opacity: 0.84

@@ -292,6 +292,9 @@ Item {
           width: implicitWidth * fit
           height: implicitHeight * fit
           visible: !root.moving && (root.kind === "image" || root.kind === "pdf" || root.kind === "video" || root.kind === "audio")
+          // picture-paths: the file Files asked to see, which GIO calls a
+          // regular file (a pipe is inode/fifo, kind "other") and whose
+          // first bytes are a picture's (nova-previewer), or bin/thumb's PNG
           source: root.moving ? "" : root.pictureSource
           sourceSize: Qt.size(Math.round(root.room.width * root.roomScale), Math.round((root.room.height - root.headerHeight) * root.roomScale))
           autoTransform: true
@@ -308,6 +311,7 @@ Item {
           id: movingPicture
           anchors.fill: parent
           visible: root.moving
+          // picture-paths: as the still one's
           source: root.moving ? root.pictureSource : ""
           fillMode: Image.PreserveAspectFit
           asynchronous: true
@@ -352,6 +356,7 @@ Item {
             anchors.horizontalCenter: parent.horizontalCenter
             width: Style.space(96)
             height: Style.space(96)
+            // picture-paths: Pictures.icon(), a plain name's
             source: root.iconSource
             sourceSize: Qt.size(width * 2, height * 2)
             fillMode: Image.PreserveAspectFit

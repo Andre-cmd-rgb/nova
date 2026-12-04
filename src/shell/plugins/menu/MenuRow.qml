@@ -57,6 +57,9 @@ BorderSurface {
     // blurred when scaled up on a HiDPI screen.
     sourceSize.width: width * Screen.devicePixelRatio
     sourceSize.height: height * Screen.devicePixelRatio
+    // picture-paths: an app's icon by its desktop entry (AppLibrary), which
+    // a package, Flatpak (which checks the name) or the user's own programs
+    // wrote: one that can write it runs as the user already
     source: row.kind === "app" && row.menu.apps ? row.menu.apps.iconSource(row.appIcon) : ""
     asynchronous: true
   }

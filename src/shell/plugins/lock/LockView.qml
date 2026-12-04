@@ -242,6 +242,7 @@ Item {
     Image {
       id: premade
       anchors.fill: parent
+      // picture-paths: nova-theme's backdrop, in the user's state folder
       source: view.backdropThere ? Util.fileUrl(view.backdrop) : ""
       fillMode: Image.PreserveAspectCrop
       asynchronous: false
@@ -265,6 +266,8 @@ Item {
         Image {
           id: picture
           anchors.fill: parent
+          // picture-paths: the background the user chose, found a file
+          // with something in it first (`listing`)
           source: Util.fileUrl(view.picture)
           // Decoded at a quarter of the screen's size: the blur below leaves
           // no detail finer than that (measured: at most 5 levels of 255

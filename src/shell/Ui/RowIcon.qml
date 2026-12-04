@@ -32,6 +32,8 @@ Item {
       // Decoded at the screen's pixels, not blurred on a HiDPI screen.
       sourceSize.width: width * Screen.devicePixelRatio
       sourceSize.height: height * Screen.devicePixelRatio
+      // picture-paths: the row's icon, as its owner hands it: an app's by
+      // its desktop entry (AppLibrary), or one by a plain name
       source: icon.source
       asynchronous: true
     }
