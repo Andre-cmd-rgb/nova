@@ -153,8 +153,10 @@ autoupdate() { "$REPO_ROOT/src/cli/bin/nova-apps-autoupdate" "$@"; }
   [ ! -e "$XDG_STATE_HOME/nova/flathub-auto-updated" ]
 }
 
-@test "the timer runs it, in every session" {
+@test "the timer runs it, in every session, and never on battery" {
   local unit=$REPO_ROOT/data/systemd/user/nova-apps-autoupdate.service
   [ "$(sed -n 's/^ExecStart=//p' "$unit")" = "/usr/lib/nova/bin/nova-apps-autoupdate --run" ]
+  # On battery systemd skips the run; the timer's next one tries again.
+  [ "$(sed -n '/^\[Unit\]/,/^\[/s/^ConditionACPower=//p' "$unit")" = "true" ]
   grep -q 'nova-apps-autoupdate.timer $(DESTDIR)$(SYSTEMD_USER)/graphical-session.target.wants/' "$REPO_ROOT/data/systemd/install.mk"
 }

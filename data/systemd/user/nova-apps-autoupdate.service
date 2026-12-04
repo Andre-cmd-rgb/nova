@@ -3,6 +3,9 @@ Description=Update Flathub's apps, as the App Center's setting says
 # Run by nova-apps-autoupdate.timer; off in the App Center's Updates, or with
 # nova apps autoupdate off, it does nothing.
 After=graphical-session.target
+# Not on battery: systemd skips the run, and the timer's next one tries
+# again (a laptop on its charger, or plugged in once more).
+ConditionACPower=true
 
 [Service]
 Type=oneshot
