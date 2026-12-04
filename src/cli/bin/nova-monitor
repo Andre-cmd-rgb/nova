@@ -13,6 +13,12 @@
 # back to that file. The laptop's own display is switched on and off by
 # nova-hyprland-monitor-internal, as the bar's Display menu does.
 #
+# An arrangement (`position`) is kept for the displays on when it is made,
+# as a Mac keeps one: display-arrangements.json, the latest first, written
+# into the same Lua for data/hypr/displays.lua, which puts the displays where
+# their arrangement has them whenever those same displays are on, at the
+# desk or back from it.
+#
 #   nova monitor set DP-2 mode 2560x1440@143.97
 #   nova monitor set DP-2 scale 1.25
 #   nova monitor set DP-2 rotate 90
@@ -24,6 +30,9 @@ set -euo pipefail
 STATE_DIR=${XDG_STATE_HOME:-$HOME/.local/state}/nova
 SAVED=$STATE_DIR/monitors.json
 RULES=$STATE_DIR/toggles/hypr/display-settings.lua
+ARRANGEMENTS=$STATE_DIR/display-arrangements.json
+# How many arrangements are kept: one for each set of displays, the latest.
+ARRANGEMENTS_KEPT=16
 PENDING=${XDG_RUNTIME_DIR:-/run/user/$UID}/nova/monitors-pending.json
 REVERT_AFTER=${NOVA_MONITOR_REVERT_AFTER:-15}
 SELF=$(realpath -- "${BASH_SOURCE[0]}")
@@ -60,6 +69,13 @@ JQ_LIB='
     and (.position | type == "string" and test("^(-?[0-9]{1,5}x-?[0-9]{1,5}|auto)$"))
     and ((.scale | type == "number" and . > 0 and . <= 4) or .scale == "auto")
     and (.transform | type == "number" and . >= 0 and . <= 3 and floor == .);
+  def position: type == "string" and test("^-?[0-9]{1,5}x-?[0-9]{1,5}$");
+  # An arrangement: where each display on is, by its match; one with
+  # anything else in it is left out.
+  def arrangement:
+    if type == "object" and length > 0 and all(to_entries[]; (.key | type == "string" and length > 0) and (.value | position))
+    then "if nova and nova.displays then nova.displays.arrangement({ \([to_entries[] | "[\(.key | lua)] = \(.value | lua)"] | join(", ")) }) end"
+    else empty end;
   def rule($output):
     if .disabled == true then "hl.monitor({ output = \($output | lua), disabled = true })"
     elif valid then "hl.monitor({ output = \($output | lua), mode = \(.mode | lua), position = \(.position | lua), scale = \(if .scale == "auto" then "\"auto\"" else (.scale | tostring) end), transform = \(.transform) })"
@@ -129,16 +145,37 @@ cmd_list() {
     }], pending: $pending}' <<<"$live"
 }
 
-# The rules file from the kept settings, put in place in one rename.
+arrangements() {
+  if [[ -f $ARRANGEMENTS ]] && jq -e 'type == "array"' "$ARRANGEMENTS" >/dev/null 2>&1; then
+    jq -c . "$ARRANGEMENTS"
+  else
+    echo '[]'
+  fi
+}
+
+# The rules file from the kept settings, put in place in one rename: a rule a
+# display, then the arrangements, the latest first.
 write_rules() {
   local tmp
   mkdir -p "$(dirname "$RULES")"
   tmp=$(mktemp "$RULES.XXXXXX")
   {
-    echo "-- Written by nova monitor (Settings → Displays) from $SAVED; changed there, not here."
-    jq -r "$JQ_LIB"' to_entries[] | .key as $k | .value | rule($k)' "$SAVED"
+    echo "-- Written by nova monitor (Settings → Displays) from $SAVED and $ARRANGEMENTS; changed there, not here."
+    if [[ -f $SAVED ]]; then jq -r "$JQ_LIB"' to_entries[] | .key as $k | .value | rule($k)' "$SAVED"; fi
+    arrangements | jq -r "$JQ_LIB"' .[] | arrangement'
   } >"$tmp"
   mv "$tmp" "$RULES"
+}
+
+# <arrangement> kept for the displays in it, in place of the one kept for
+# those same displays, and first.
+keep_arrangement() { # <arrangement json>
+  local tmp
+  mkdir -p "$STATE_DIR"
+  tmp=$(mktemp "$ARRANGEMENTS.XXXXXX")
+  arrangements | jq -c --argjson new "$1" --argjson kept "$ARRANGEMENTS_KEPT" \
+    '[$new] + map(select((keys | sort) != ($new | keys | sort))) | .[:$kept]' >"$tmp"
+  mv "$tmp" "$ARRANGEMENTS"
 }
 
 save() { # <json object>
@@ -157,17 +194,22 @@ entry_now() { # <live json> <name>
 }
 
 # Applies <candidate> (every display's settings, kept or not) to the displays
-# named, now, and leaves it waiting to be kept, with the clock running.
+# named, now, and leaves it waiting to be kept, with the clock running. An
+# arrangement made since the last keep ($ARRANGED, or the one waiting) waits
+# with it.
 propose() { # <candidate json> <live json> <name>...
-  local candidate=$1 live=$2 stamp rules
+  local candidate=$1 live=$2 stamp rules arranged=${ARRANGED:-}
   shift 2
+  [[ -n $arranged ]] || arranged=$(jq -c '.arrangement // null' "$PENDING" 2>/dev/null || echo null)
+  [[ -n $arranged ]] || arranged=null
   rules=$(jq -r --argjson live "$live" --args "$JQ_LIB"' . as $c | $ARGS.positional[] as $name |
     first($live[] | select(.name == $name)) | key($live) as $k | ($c[$k] // empty) | rule($k)' "$@" <<<"$candidate")
   [[ -n $rules ]] || die "that is not a setting Nova can write"
   stamp=$(date +%s%N)
   mkdir -p "$(dirname "$PENDING")"
   jq -nc --argjson candidate "$candidate" --arg stamp "$stamp" --argjson until "$(($(date +%s) + REVERT_AFTER))" \
-    '{stamp: $stamp, until: $until, candidate: $candidate}' >"$PENDING"
+    --argjson arrangement "$arranged" '{stamp: $stamp, until: $until, candidate: $candidate, arrangement: $arrangement}' >"$PENDING.new"
+  mv "$PENDING.new" "$PENDING"
   # One a display: a rule Hyprland refused may come after one it took.
   if ! hyprctl eval "$rules" >/dev/null; then
     cmd_revert --stamp "$stamp" || true
@@ -233,7 +275,8 @@ cmd_set() {
 }
 
 # Puts <name> left of, right of, above or below <other>, edge to edge, and
-# moves every display so the arrangement starts at 0,0.
+# moves every display so the arrangement starts at 0,0. The arrangement is
+# kept, with the rest, for the displays on now.
 cmd_position() { # <name> <where> <other> <live> <candidate>
   local name=$1 where=$2 other=$3 live=$4 candidate=$5 placed
   case $where in left-of | right-of | above | below) ;; *) die "position takes left-of, right-of, above or below, and a display" ;; esac
@@ -248,7 +291,7 @@ cmd_position() { # <name> <where> <other> <live> <candidate>
      else {x: $o.x, y: ($o.y + $o.h)} end) as $at |
     [$d[] | if .name == $name then .x = $at.x | .y = $at.y else . end] |
     (map(.x) | min) as $mx | (map(.y) | min) as $my | map({name, position: "\(.x - $mx)x\(.y - $my)"})' <<<"$live")
-  local names=() row display entry key
+  local names=() row display entry key arranged='{}'
   while IFS= read -r row; do
     display=$(jq -r .name <<<"$row")
     names+=("$display")
@@ -256,12 +299,16 @@ cmd_position() { # <name> <where> <other> <live> <candidate>
     entry=$(jq -c --arg key "$key" '.[$key] // empty' <<<"$candidate")
     [[ -n $entry ]] || entry=$(entry_now "$live" "$display")
     candidate=$(jq -c --arg key "$key" --argjson entry "$entry" --arg p "$(jq -r .position <<<"$row")" '.[$key] = ($entry | .position = $p)' <<<"$candidate")
+    arranged=$(jq -c --arg key "$key" --arg p "$(jq -r .position <<<"$row")" '.[$key] = $p' <<<"$arranged")
   done < <(jq -c '.[]' <<<"$placed")
-  propose "$candidate" "$live" "${names[@]}"
+  ARRANGED=$arranged propose "$candidate" "$live" "${names[@]}"
 }
 
 cmd_keep() {
+  local arranged
   [[ -f $PENDING ]] || return 0
+  arranged=$(jq -c '.arrangement // empty | select(type == "object" and length > 0)' "$PENDING" 2>/dev/null || true)
+  [[ -z $arranged ]] || keep_arrangement "$arranged"
   save "$(jq -c .candidate "$PENDING")"
   rm -f "$PENDING"
 }
@@ -293,6 +340,11 @@ cmd_reset() {
   [[ -n $key ]] || die "no display '$name'"
   rm -f "$PENDING"
   kept=$([[ -f $SAVED ]] && jq -c . "$SAVED" 2>/dev/null || echo '{}')
+  # Its arrangements go with it: an arrangement is of every display in it.
+  if [[ -f $ARRANGEMENTS ]]; then
+    arrangements | jq -c --arg key "$key" --arg name "$name" 'map(select(has($key) or has($name) | not))' >"$ARRANGEMENTS.new"
+    mv "$ARRANGEMENTS.new" "$ARRANGEMENTS"
+  fi
   save "$(jq -c --arg key "$key" --arg name "$name" 'del(.[$key]) | with_entries(select(.value.name != $name))' <<<"$kept")"
   hyprctl reload >/dev/null
 }

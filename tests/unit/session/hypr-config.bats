@@ -516,5 +516,5 @@ session_start() { # display...
     require("default.hypr.behavior")'
   [ "$status" -eq 0 ]
   grep -qx 'allow_session_lock_restore=true' <<<"$output"
-  ! grep -q 'session_lock_xray' <<<"$output"
+  fails grep -q 'session_lock_xray' <<<"$output"
 }
