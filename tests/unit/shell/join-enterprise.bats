@@ -921,12 +921,17 @@ $sieved uuid U" ]
   [ ! -e "$HOME/stub-calls" ]
   run joining secret eduroam ana@uni.it wlp9s0 check ox.ac.uk
   [ "$status" -eq 0 ]
-  # psl unable to tell: nothing done either.
+  # psl unable to tell, or not there: nothing done either, and said so.
   rm -f "$HOME/stub-calls"
   printf '#!/bin/bash\nexit 1\n' >"$SCRATCH/bin/psl"
   chmod +x "$SCRATCH/bin/psl"
   run checked secret
   [ "$status" -eq 1 ]
+  [ "$output" = "join-enterprise: psl (libpsl) could not tell whether uni.it is a public suffix" ]
+  [ ! -e "$HOME/stub-calls" ]
+  run env PATH=/nonexistent "$join" join eduroam wlp9s0 check uni.it </dev/null
+  [ "$status" -eq 1 ]
+  [ "$output" = "join-enterprise: psl (libpsl) is not installed: no domain can be told from a public suffix" ]
   [ ! -e "$HOME/stub-calls" ]
 }
 

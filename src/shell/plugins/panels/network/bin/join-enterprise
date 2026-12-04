@@ -273,7 +273,11 @@ case ${1:-} in
             0) exit 14 ;;
             1) ;;
             *)
-              echo "join-enterprise: psl (libpsl) cannot tell a public suffix" >&2
+              if command -v psl >/dev/null; then
+                echo "join-enterprise: psl (libpsl) could not tell whether $domain is a public suffix" >&2
+              else
+                echo "join-enterprise: psl (libpsl) is not installed: no domain can be told from a public suffix" >&2
+              fi
               exit 1
               ;;
           esac
