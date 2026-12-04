@@ -25,6 +25,7 @@ New to Nova, or to a tiling desktop? Read [Installing Nova](install.md), then th
 | [The power governor](../src/power/README.md) | `nova power`'s code, tunables, tiers and fans |
 | [The App Center](../src/apps/README.md) | how it is built and tested |
 | [ThinkPad P1 Gen 4i](hardware/thinkpad-p1-gen4i.md) | the numbered facts measured on it, which the code cites |
+| [Performance](performance.md) | the desktop kept responsive under a build: what Nova sets, measured, and what was taken from CachyOS and what was not |
 | [Packaging](packaging.md) | the packages Nova builds, and keeping each up to date |
 | [Releasing](releasing.md) | versions, the signing key, the package bucket, the two-week cycle |
 

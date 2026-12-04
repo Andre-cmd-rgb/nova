@@ -1,0 +1,39 @@
+#!/usr/bin/env bats
+
+# tools/latency-check boots a VM, so here only what it refuses before it looks
+# for one: a wrong experiment, round count or config is said at once, not
+# after a minute of booting (docs/performance.md has the runs themselves).
+
+load ../test_helper
+
+TOOL="$REPO_ROOT/tools/latency-check"
+
+@test "an experiment it does not know is refused with the usage" {
+  run "$TOOL" disk base
+  [ "$status" -eq 2 ]
+  [[ $output == *"cpu|memory|io|net"* ]]
+}
+
+@test "an experiment with no config is refused" {
+  run "$TOOL" cpu
+  [ "$status" -eq 2 ]
+}
+
+@test "a count that is not a number is refused" {
+  run "$TOOL" --rounds 0 cpu base
+  [ "$status" -eq 2 ]
+  [[ $output == *"not a number: 0"* ]]
+}
+
+@test "a config with what the guest's command line cannot carry is refused" {
+  run "$TOOL" cpu 'base,s300'
+  [ "$status" -eq 2 ]
+  [[ $output == *"not a config"* ]]
+  run "$TOOL" cpu 'base s300'
+  [ "$status" -eq 2 ]
+}
+
+@test "the guest it boots is a program the kernel can start" {
+  [ -x "$REPO_ROOT/tools/latency-check.guest" ]
+  head -n 1 "$REPO_ROOT/tools/latency-check.guest" | grep -q '^#!/bin/bash'
+}

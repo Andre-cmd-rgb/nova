@@ -1,0 +1,124 @@
+# Performance
+
+This page covers how Nova keeps the desktop responsive while something heavy runs (a build, a video encode, a big copy), what was measured to choose each setting, and which of CachyOS's tunings Nova takes and which it leaves.
+
+The aim: a compile may take a few seconds longer, but the pointer, the windows and typing must not wait for it.
+
+## What was wrong
+
+On the ThinkPad P1 (Gen 4i, 8 cores, 16 threads), a day of builds left this in the journal and the pressure files:
+
+- Hyprland's cgroup had waited about 50 s in total for a CPU (`cpu.pressure`), and libinput logged stalls of 2.5 to 4 s.
+- Memory and I/O pressure were close to nothing.
+
+So the lag was the desktop waiting for a CPU. systemd gives the compositor's slice (`session.slice`: Hyprland, the shell, Xwayland, PipeWire, the portals) and the apps' slice (`app.slice`) the same weight, 100. The apps' processes share one group, so a build's compilers stood in line with the browser's and the terminal's threads as equals.
+
+## What Nova sets
+
+- **The desktop's slice weighs 1000, the apps' 100** (`data/systemd/user/session.slice.d/10-nova.conf`).
+  - When both want a CPU, the compositor gets it first. It uses a few percent, so the apps still get nearly all of the machine.
+  - The compositor's median lateness under a build fell from 0.58 ms to 0.06 ms, its worst frame from 4.8 ms to 2.9 ms.
+- **Known batch jobs step back** (`nova-sessiond`'s `batch-jobs` duty, `src/session/daemon/src/batch.rs`).
+  - The list is short: the build drivers `make`, `gmake`, `ninja`, `samu` and `makepkg` with everything they start, then `rustc`, `cc1`, `cc1plus`, `clang`, the linkers (`ld`, `ld.lld`, `mold` and the rest) and `ffmpeg`. `cargo` itself is left alone, so what `cargo run` starts is not demoted.
+  - Each gets nice 10, `SCHED_BATCH` and the idle I/O class, every thread. What a driver starts later inherits it.
+  - It costs nothing at rest. The duty sleeps on a trigger on `/proc/pressure/cpu`, which wakes it only in a two-second window in which tasks waited for a CPU 10% of the time. Then it reads each process's `/proc/<pid>/stat` once: 18 ms for 2,400 processes on the P1 under load, at most once every two seconds while the CPU is contended.
+  - The app in front's 99th percentile under a build fell from 8.0 ms to 3.8 ms. The build's CPU time did not change.
+- **BBR paces what the computer sends** (`net.ipv4.tcp_congestion_control = bbr` in `90-nova.conf`, the module loaded at boot by `modules-load.d/nova-tcp-bbr.conf`). See the network results below.
+
+Nothing here changes how fast a build runs alone: weights and nice levels count only while two things want the same CPU.
+
+## How it was measured
+
+`tools/latency-check` measures it, and every number on this page comes from it or from the same probe on the P1 itself.
+
+- **The VM:** it boots this computer's own kernel and root file system (read-only, through virtiofs) in a VM. Every setting can be tried as root there without touching the computer it runs on.
+- **The load:** a clean `cargo build -j4` of this tree, in a loop, in the apps' group, on 4 CPUs.
+- **The probes** (`tools/latency`, `nova-latency probe`): a loop that wakes on a fixed beat, works for a set time and sleeps until the next beat, as a compositor or a game does.
+  - **The compositor** (S): in the session's group, a frame every 8.3 ms (120 Hz), 1.5 ms of work each.
+  - **The app in front** (F): in the apps' group beside the build, a frame every 16.7 ms (60 Hz), 4 ms of work each.
+  - A frame's lateness is the time from its beat to the end of its work, beyond the work itself: 0 means the CPU was there at once. A frame done after the next beat is a missed frame.
+- **Rounds:** each configuration runs once a round, round after round, so the laptop's own load falls on all of them alike. The tables give the median over three rounds.
+- **The noise:** the laptop was busy with other builds during these runs. At rest the VM's compositor probe still had a 99th percentile of 1.3 ms, so differences under about a millisecond in the VM tables are noise.
+
+The P1 runs (first table) used the same probes and build in systemd slices of their own (`systemd-run --user --scope`), pinned to 4 CPUs, without touching the session's slices.
+
+To run the VM experiments again (heavy, alone):
+
+```sh
+tools/latency-check --rounds 3 --secs 20 cpu base s1000 batch s1000+batch
+```
+
+`tools/latency-check --help` lists every experiment and configuration.
+
+## Results
+
+### The desktop under a build (the P1, real slices)
+
+| | Compositor: median / p99 / worst | App in front: p99 / worst | Build's CPU in 20 s |
+|---|---|---|---|
+| Before | 0.58 / 3.1 / 4.8 ms | 8.0 / 11.4 ms | 65 s |
+| Desktop's slice at 1000 | 0.06 / 2.0 / 2.9 ms | 7.9 / 11.9 ms | 67 s |
+| Batch jobs step back | 0.48 / 3.3 / 6.9 ms | 3.8 / 4.6 ms | 67 s |
+| **Both (what Nova ships)** | **0.16 / 2.1 / 3.2 ms** | **3.5 / 5.4 ms** | **67 s** |
+| The focused app at weight 300, alone | 0.51 / 3.3 / 5.9 ms | 4.2 / 5.3 ms | 67 s |
+| Both, and the focused app at 300 | 0.14 / 2.1 / 3.1 ms | 4.2 / 6.3 ms | 69 s |
+
+No configuration missed a frame on the P1. Before, a build stole up to 11 ms from the app in front; with both settings, about 5.
+
+**The focus boost was built and left out.** It gave the focused app's unit a CPU weight of 300 through systemd, which also makes every app a CPU group of its own. Alone it helped the app in front nearly as much as the batch step back. On top of the two settings above it added nothing. It would also raise a build whenever its terminal has the focus.
+
+### Schedulers (VM, nothing else changed)
+
+| Scheduler | Compositor p99 | App in front p99 | Build's CPU in 20 s |
+|---|---|---|---|
+| BORE (Nova's kernel) | 3.0 ms | 8.4 ms | 58 s |
+| EEVDF (BORE off) | 3.6 ms | 8.9 ms | 57 s |
+| sched_ext `scx_lavd` | 4.0 ms | 9.0 ms | 55 s |
+| sched_ext `scx_bpfland` | 1.9 ms | 3.3 ms | 51 s |
+| BORE with Nova's two settings | 2.2 ms | 3.7 ms | 58 s |
+| The compositor at `SCHED_RR` | 0.11 ms | 7.2 ms | 56 s |
+
+### Memory: MGLRU's `min_ttl_ms` (VM, 4 GB, zram)
+
+A program held 3 or 4 GB and asked for 256 MB more every two seconds, beside the build.
+
+- With the kernel's default (0), it never ended. The machine thrashed: 18 to 34% of the time fully stalled on memory, and the compositor's worst frame was 21 to 89 ms.
+- At 1000 (CachyOS's value), the kernel's OOM killer ended the program in 3 of 6 runs, and the desktop stayed smooth (worst frame 6 to 10 ms). In the other 3 it thrashed as before.
+
+### Disk (VM: a 2 GB write beside small saves with `fdatasync` every 20 ms)
+
+| Scheduler | The write | A save, p99 | A 4 KiB read, p99 |
+|---|---|---|---|
+| none (Arch's default for NVMe) | 2,032 MB/s | 133 ms | 0.9 ms |
+| mq-deadline, the write at idle priority | 2,440 MB/s | 129 ms | 0.9 ms |
+| BFQ | 227 MB/s | 33 ms | 0.8 ms |
+| BFQ, the desktop's I/O weight at 1000 | 249 MB/s | 134 ms | 2.1 ms |
+| none with blk-iocost, the desktop's weight at 1000 | 190 MB/s | 18 ms | 1.5 ms |
+
+### Network (VM: an upload through a 50 Mbit/s link, 25 ms each way, a 1000-packet queue)
+
+| | Upload | A ping beside it |
+|---|---|---|
+| CUBIC (the kernel's default) | 48.9 Mbit/s | 318 ms |
+| BBR | 46.3 Mbit/s | 52 ms |
+| CUBIC, 1% of packets lost | 3.8 Mbit/s | 50 ms |
+| BBR, 1% of packets lost | 48.7 Mbit/s | 51 ms |
+
+## CachyOS: what Nova takes and what it leaves
+
+| CachyOS | Nova | Why |
+|---|---|---|
+| The BORE scheduler | **Kept** (in `linux-nova` already) | Slightly ahead of plain EEVDF in every number above. |
+| sched_ext `scx_lavd` | **Left out** | No better than BORE here, and the build lost 6%. |
+| sched_ext `scx_bpfland` | **Left out, for now** | The best scheduler alone, but the build lost 12%, and it needs a root daemon loading a BPF scheduler at boot. Nova's two settings come close with no loss to the build. The kernel has sched_ext, so it can be tried later. |
+| ananicy-cpp with its rules for thousands of programs | **Replaced** by the `batch-jobs` duty | Seventeen names instead of thousands, looked at only while something waits for a CPU, and nothing at rest. |
+| BBRv3 | **Taken, as mainline BBR** | BBRv3 is a patch outside the kernel. Mainline BBR gave the numbers above. A download's pace is the server's, so only uploads change. |
+| MGLRU `min_ttl_ms=1000` | **Left out** | It works through the kernel's OOM killer, which Nova moved away from: systemd-oomd ends a whole app instead (`data/systemd/oomd.conf.d/10-nova.conf`), after Hyprland once took a SIGBUS from a client the kernel killed. And it ended the thrash in only half the runs. |
+| I/O schedulers (BFQ, ADIOS) and I/O weights | **Left out** | On NVMe the CPU, not the disk, is what makes the desktop wait. BFQ and blk-iocost cut a big write to a tenth for a shorter tail on saves. The user manager does not delegate the `io` controller either, so weights would need a system drop-in too. |
+| A clang, ThinLTO and AutoFDO kernel | **Left out** | Not measured: one kernel build takes an hour of the heavy slot. CachyOS reports a few percent of throughput, while the lag here is a matter of scheduling. AutoFDO needs a profile per CPU family, and `nvidia-open-nova` would have to be built with the same clang. |
+| x86-64-v3 packages | **The kernel only** (`-march=x86-64-v3`, already) | Rebuilding Arch's packages for v3 is a distribution's worth of work for a few percent in some programs, and nothing for lateness. |
+
+## What could go further
+
+- **The compositor at real-time priority** cut its 99th percentile from 3.0 ms to 0.11 ms in the VM. KWin does this, as `SCHED_RR` with the capability it is given. Hyprland has no such code: it would be a patch to Nova's Hyprland package plus `setcap cap_sys_nice` on its binary. rtkit cannot do it safely, because it needs an `RLIMIT_RTTIME` that kills a compositor busy for longer.
+- **A shorter EEVDF slice for the compositor's thread** (`sched_setattr`'s runtime for a normal task) is not measured yet: `tools/latency-check cpu s1000 s1000+slice500`.

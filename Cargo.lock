@@ -25,6 +25,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "nova-latency"
+version = "1.0.0"
+
+[[package]]
 name = "nova-launch"
 version = "1.0.0"
 dependencies = [

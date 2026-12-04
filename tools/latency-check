@@ -1,0 +1,137 @@
+#!/bin/bash
+# latency-check: how late the desktop is while something heavy runs, measured
+# in a VM that boots this computer's own kernel on its own root, read-only,
+# so that every setting can be tried as root without touching the computer.
+#
+#   tools/latency-check [--rounds N] [--secs S] [--cpus N] [--memory MiB] [--keep <dir>] \
+#     cpu|memory|io|net <config>...
+#
+# Each config runs once per round, round after round, so that a laptop's
+# other load falls on all of them alike; the table at the end has each
+# config's medians. What a config can say, per experiment (tokens joined by
+# "+"; tools/latency-check.guest has the details):
+#
+#   cpu     two probes beside a clean -j4 cargo build of this tree: S, the
+#           compositor (in the session's group: a frame every 8.3 ms, 1.5 ms
+#           of CPU each), and F, the app in front (in the apps' group, with
+#           the build: a frame every 16.7 ms, 4 ms each).
+#           idle | base | s<N> (session weight) | batch (build at nice 10,
+#           SCHED_BATCH) | idlecls (build SCHED_IDLE) | perapp (each app a
+#           group of its own) | boost<N> (front app's weight) | eevdf (BORE
+#           off) | lavd | bpfland (sched_ext) | rt (S at SCHED_RR)
+#   memory  ttl<ms>:<MiB>: MGLRU's min_ttl_ms, and a program holding that
+#           much memory and asking for 256 MiB more every two seconds, beside
+#           the build; the probes keep 64 MiB of their own and 64 MiB of a
+#           file in use, as a program's code is.
+#   io      a 2 GiB write in the apps' group while S saves 4 KiB with
+#           fdatasync every 20 ms and fio reads 200 4 KiB blocks a second from
+#           the session's: none | mq-deadline | bfq (scheduler) | w (session
+#           IO weight 1000, apps 100) | iocost (blk-iocost on) | ddidle (the
+#           write at idle IO priority)
+#   net     <cc>:<loss%>: an upload through a 50 Mbit/s link with a 1000-packet
+#           queue and 25 ms each way, with a ping beside it
+#
+# Needs qemu-system-x86_64 and virtiofsd (Arch's qemu-system-x86 and
+# virtiofsd, on PATH or unpacked somewhere QEMU_ROOT names), /dev/kvm, and,
+# for io and net, fio and iperf3 on PATH. The probe is tools/latency
+# (nova-latency), built here. Heavy: run it alone. The numbers in
+# docs/performance.md came from it.
+
+set -euo pipefail
+
+usage() { sed -n '2,/^$/s/^# \{0,1\}//p' "$0"; }
+
+here=$(cd "$(dirname "$0")" && pwd)
+repo=$(cd "$here/.." && pwd)
+rounds=3 secs=20 cpus=4 memory=4096 keep=''
+while (($# > 0)); do
+  case $1 in
+    --rounds) rounds=${2:?}; shift 2 ;;
+    --secs) secs=${2:?}; shift 2 ;;
+    --cpus) cpus=${2:?}; shift 2 ;;
+    --memory) memory=${2:?}; shift 2 ;;
+    --keep) keep=${2:?}; shift 2 ;;
+    -h | --help) usage; exit 0 ;;
+    -*) usage >&2; exit 2 ;;
+    *) break ;;
+  esac
+done
+experiment=${1:-}
+shift || true
+[[ $experiment =~ ^(cpu|memory|io|net)$ && $# -gt 0 ]] || { usage >&2; exit 2; }
+for n in "$rounds" "$secs" "$cpus" "$memory"; do
+  [[ $n =~ ^[1-9][0-9]*$ ]] || { echo "latency-check: not a number: $n" >&2; exit 2; }
+done
+for config in "$@"; do
+  [[ $config =~ ^[a-z0-9:+.-]+$ ]] || { echo "latency-check: not a config: $config" >&2; exit 2; }
+done
+
+root=${QEMU_ROOT:-}
+if [[ -n $root ]]; then
+  export PATH=$root/usr/bin:$PATH LD_LIBRARY_PATH=$root/usr/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}
+fi
+qemu=$(command -v qemu-system-x86_64) || { echo "latency-check: no qemu-system-x86_64" >&2; exit 1; }
+virtiofsd=$(command -v virtiofsd || ls "${root:-}"/usr/lib/virtiofsd 2>/dev/null) ||
+  { echo "latency-check: no virtiofsd" >&2; exit 1; }
+kernel=/usr/lib/modules/$(uname -r)/vmlinuz
+[[ -r $kernel && -w /dev/kvm ]] || { echo "latency-check: needs $kernel and /dev/kvm" >&2; exit 1; }
+
+work=${keep:-$(mktemp -d "${TMPDIR:-/tmp}/latency-check.XXXXXX")}
+mkdir -p "$work"
+[[ -n $keep ]] || trap 'rm -rf "$work"' EXIT
+
+# The guest finds what this PATH has (fio, iperf3, the sched_ext
+# schedulers, a toolchain of its own) where it is here.
+printf 'export PATH=%q LD_LIBRARY_PATH=%q\n' "$PATH" "${LD_LIBRARY_PATH:-}" >"$work/env"
+
+# The probe, and the build the guest runs, from this tree.
+(cd "$repo" && cargo build --release --quiet -p nova-latency)
+target=$(cd "$repo" && cargo metadata --format-version 1 --no-deps | sed -n 's/.*"target_directory":"\([^"]*\)".*/\1/p')
+install -m755 "$target/release/nova-latency" "$work/nova-latency"
+
+# The guest reads the host's root through virtiofsd, as this user, read-only,
+# and writes only to a disk image of its own.
+truncate -s 8G "$work/disk.img"
+"$virtiofsd" --socket-path="$work/fs.sock" --shared-dir=/ --sandbox=none --readonly --cache=auto \
+  >"$work/virtiofsd.log" 2>&1 &
+fs=$!
+trap 'kill $fs 2>/dev/null || true; [[ -n $keep ]] || rm -rf "$work"' EXIT
+for _ in $(seq 50); do [[ -S $work/fs.sock ]] && break; sleep 0.1; done
+
+args="$experiment,$rounds,$secs,$work,$repo,$(IFS=,; echo "$*")"
+# A guest that hangs is ended: a minute a run beyond its seconds, and five for the setup.
+limit=$((rounds * $# * (secs + 60) + 300))
+timeout "$limit" "$qemu" -enable-kvm -cpu host -smp "$cpus" -m "${memory}M" \
+  -object memory-backend-memfd,id=mem,size="${memory}M",share=on -numa node,memdev=mem \
+  -chardev socket,id=fs,path="$work/fs.sock" -device vhost-user-fs-pci,chardev=fs,tag=hostroot \
+  -drive file="$work/disk.img",if=virtio,format=raw,cache=none,aio=io_uring \
+  -kernel "$kernel" \
+  -append "console=ttyS0 rootfstype=virtiofs root=hostroot ro init=$here/latency-check.guest quiet loglevel=3 panic=-1 zswap.enabled=0 nova.args=$args" \
+  -display none -serial stdio -monitor none -no-reboot -nodefaults | tee "$work/console.log" | grep --line-buffered '^RESULT' || true
+grep -q '^RESULT' "$work/console.log" || { echo "latency-check: the VM gave no results; its console: $work/console.log" >&2; exit 1; }
+
+# Each config's medians over the rounds, of every number in its RESULT
+# lines ("name=value": S.late_p99_us is the session probe's).
+awk '
+  $1 == "RESULT" {
+    config = $3
+    if (!(config in seen)) { seen[config] = 1; order[++n] = config }
+    for (i = 5; i <= NF; i++) {
+      if (split($i, kv, "=") != 2 || kv[2] !~ /^-?[0-9.]+$/) continue
+      if (!(kv[1] in known)) { known[kv[1]] = 1; keys[++k] = kv[1] }
+      vals[config, kv[1], ++count[config, kv[1]]] = kv[2] + 0
+    }
+  }
+  function median(config, key,    c, i, j, t, a) {
+    c = count[config, key]
+    for (i = 1; i <= c; i++) a[i] = vals[config, key, i]
+    for (i = 1; i <= c; i++) for (j = i + 1; j <= c; j++) if (a[j] < a[i]) { t = a[i]; a[i] = a[j]; a[j] = t }
+    return c % 2 ? a[(c + 1) / 2] : (a[c / 2] + a[c / 2 + 1]) / 2
+  }
+  END {
+    for (c = 1; c <= n; c++) {
+      line = "median " order[c] ":"
+      for (i = 1; i <= k; i++) if (count[order[c], keys[i]]) line = line " " keys[i] "=" median(order[c], keys[i])
+      print line
+    }
+  }' "$work/console.log"

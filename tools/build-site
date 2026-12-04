@@ -99,7 +99,7 @@ for group in "${groups[@]}"; do
   read -ra names <<<"${group#*|}"
   pages+=("${names[@]}")
 done
-github_only=(ARCHITECTURE packaging releasing)
+github_only=(ARCHITECTURE packaging performance releasing)
 github=https://github.com/Andre-cmd-rgb/nova
 
 # What the landing page's Super+Space runs of the menu's code: each must be a

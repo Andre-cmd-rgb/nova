@@ -1,0 +1,284 @@
+#!/bin/bash
+# latency-check.guest: PID 1 of tools/latency-check's VM. The root is the
+# host's own, read-only; this sets the VM up as an installed Nova is (the
+# sysctls, huge pages and zram from this tree's data/systemd), makes the
+# groups a session has (session, app/front, app/build), runs one experiment's
+# configs round after round, prints a RESULT line for each, and powers off.
+#
+# Not run by hand: tools/latency-check boots it with the experiment, the
+# rounds, the seconds, its work folder, this tree and the configs in
+# nova.args (commas between), and the host's PATH in <work>/env.
+
+set -u
+mount -t proc proc /proc
+mount -t sysfs sys /sys
+mount -t devtmpfs dev /dev
+mount -t cgroup2 cgroup2 /sys/fs/cgroup
+mount -t tmpfs -o size=256m tmpfs /run
+mkdir -p /run/tmp /run/netns
+export TMPDIR=/run/tmp HOME=/run/tmp
+echo 1 >/proc/sys/kernel/sysrq
+
+off() {
+  sync
+  echo o >/proc/sysrq-trigger
+  sleep 10
+}
+trap off EXIT
+
+IFS=, read -r experiment rounds secs work repo configs <<<"$(sed -n 's/.*nova\.args=\([^ ]*\).*/\1/p' /proc/cmdline)"
+# shellcheck source=/dev/null
+. "$work/env"
+probe=$work/nova-latency
+CG=/sys/fs/cgroup
+# The build runs in a bash of its own, which needs to know where the tree is.
+export repo CARGO_HOME=/mnt/cargo CARGO_TERM_COLOR=never
+
+# --- Set up as Nova is ------------------------------------------------------
+
+# Nova's sysctls, the memory reserve nova-memory-reserve gives a computer of
+# this size, and its huge-page settings, from this tree.
+setup_memory() {
+  sysctl -q -p "$repo/data/systemd/sysctl.d/90-nova.conf"
+  sysctl -q -w vm.watermark_scale_factor="$(NOVA_PROC=/proc "$repo/data/systemd/nova-memory-reserve" --print)"
+  awk '$1 == "w!" { print $2, $7 }' "$repo/data/systemd/tmpfiles.d/nova-huge-pages.conf" |
+    while read -r path value; do echo "$value" >"$path"; done
+  # As zram-generator.conf.d/10-nova.conf: zstd, the size of memory, before any disk.
+  modprobe zram
+  echo zstd >/sys/block/zram0/comp_algorithm
+  awk '/MemTotal/ { print $2 "K" }' /proc/meminfo >/sys/block/zram0/disksize
+  mkswap -q /dev/zram0 >/dev/null && swapon -p 100 /dev/zram0
+}
+
+setup_disk() { # mount options
+  mkfs.btrfs -q -f /dev/vda >/dev/null
+  mount -o "$1" /dev/vda /mnt
+  mkdir -p /mnt/cargo /mnt/io
+}
+
+setup_groups() {
+  echo "+cpu +memory +io +pids" >$CG/cgroup.subtree_control
+  mkdir -p $CG/session $CG/app/front $CG/app/build $CG/app/hog
+}
+
+# in_group <group> <command...>
+in_group() { local group=$1; shift; bash -c 'echo $$ >"$0/cgroup.procs" && exec "$@"' "$CG/$group" "$@"; }
+
+usage_ms() { awk '/^usage_usec/ { print int($2 / 1000) }' "$CG/$1/cpu.stat"; }
+
+# A probe's JSON as name=value words, each name after the probe's label.
+words() { sed 's/[{}"]//g' "$1" | tr ',' '\n' | awk -F: '$1 == "label" { l = $2; next } { printf "%s.%s=%s ", l, $1, $2 }'; }
+
+# A clean -j4 debug build of this tree, again and again until stopped: each
+# run measures the same first seconds of a build.
+build_loop() {
+  while :; do
+    rm -rf /mnt/target
+    cargo build -j4 --offline --quiet --manifest-path "$repo/Cargo.toml" --target-dir /mnt/target >/dev/null 2>&1
+  done
+}
+
+# start_build <group> [wrapper...]: the build, in a session of its own; its pid.
+start_build() {
+  local group=$1
+  shift
+  in_group "$group" setsid "$@" bash -c "$(declare -f build_loop); build_loop" &
+  build=$!
+}
+
+stop_build() { kill -TERM -- -"$build" 2>/dev/null; wait "$build" 2>/dev/null; }
+
+warm_toolchain() { timeout 30 bash -c "$(declare -f build_loop); build_loop" >/dev/null 2>&1; }
+
+# --- cpu ---------------------------------------------------------------------
+
+cpu_setup() { setup_memory; setup_disk noatime,compress=zstd:1; setup_groups; warm_toolchain; }
+
+cpu_run() { # config round
+  local token wrap=() swrap=() sargs=() scx='' with_build=1
+  echo 100 >$CG/session/cpu.weight
+  echo -cpu >$CG/app/cgroup.subtree_control 2>/dev/null
+  sysctl -q -w kernel.sched_bore=1
+  for token in ${1//+/ }; do
+    case $token in
+      base) ;;
+      idle) with_build='' ;;
+      slice*) sargs=(--slice-us "${token#slice}") ;;
+      s[0-9]*) echo "${token#s}" >$CG/session/cpu.weight ;;
+      batch) wrap=(nice -n 10 chrt -b 0) ;;
+      idlecls) wrap=(chrt -i 0) ;;
+      perapp) echo +cpu >$CG/app/cgroup.subtree_control ;;
+      boost*) echo +cpu >$CG/app/cgroup.subtree_control; echo "${token#boost}" >$CG/app/front/cpu.weight ;;
+      eevdf) sysctl -q -w kernel.sched_bore=0 ;;
+      rt) swrap=(chrt -r 1) ;;
+      lavd | bpfland)
+        "scx_$token" >"$TMPDIR/scx.log" 2>&1 &
+        scx=$!
+        for _ in $(seq 100); do [[ $(cat /sys/kernel/sched_ext/state) == enabled ]] && break; sleep 0.1; done ;;
+      *) echo "latency-check: unknown token $token"; return ;;
+    esac
+  done
+  if [[ -n $with_build ]]; then start_build app/build "${wrap[@]}"; sleep 3; fi
+  local before after
+  before=$(usage_ms app/build)
+  in_group session "${swrap[@]}" "$probe" probe --period-us 8333 --work-us 1500 --secs "$secs" --warmup-secs 1 \
+    --label S "${sargs[@]}" >"$TMPDIR/S.json" &
+  local s=$!
+  in_group app/front "$probe" probe --period-us 16667 --work-us 4000 --secs "$secs" --warmup-secs 1 \
+    --label F >"$TMPDIR/F.json" &
+  wait $s $!
+  after=$(usage_ms app/build)
+  [[ -z $with_build ]] || stop_build
+  [[ -z $scx ]] || { kill -INT "$scx"; wait "$scx" 2>/dev/null; }
+  echo 100 >$CG/app/front/cpu.weight 2>/dev/null
+  echo "RESULT cpu $1 $2 build_cpu_ms=$((after - before)) $(words "$TMPDIR/S.json")$(words "$TMPDIR/F.json")"
+}
+
+# --- memory ------------------------------------------------------------------
+
+memory_setup() {
+  setup_memory; setup_disk noatime,compress=zstd:1; setup_groups
+  head -c $((64 << 20)) /dev/urandom >/mnt/code-s
+  head -c $((64 << 20)) /dev/urandom >/mnt/code-f
+  sync
+  warm_toolchain
+}
+
+vmstat() { awk -v k="$1" '$1 == k { print $2 }' /proc/vmstat; }
+psi_ms() { awk -F'total=' -v k="$1" '$0 ~ "^" k { print int($2 / 1000) }' /proc/pressure/memory; }
+
+memory_run() { # ttl<ms>:<MiB> round
+  local ttl=${1%%:*} hog=${1#*:}
+  ttl=${ttl#ttl}
+  echo 3 >/proc/sys/vm/drop_caches
+  echo "$ttl" >/sys/kernel/mm/lru_gen/min_ttl_ms
+  local kills; kills=$(vmstat oom_kill)
+  start_build app/build
+  in_group app/hog "$probe" hog --mib "$hog" --touch-percent 20 --burst-mib 256 --burst-ms 2000 \
+    --secs $((secs + 8)) >"$TMPDIR/H.json" 2>/dev/null &
+  local h=$!
+  sleep 5
+  local faults swapins some full before
+  faults=$(vmstat pgmajfault) swapins=$(vmstat pswpin) some=$(psi_ms some) full=$(psi_ms full)
+  before=$(usage_ms app/build)
+  in_group session "$probe" probe --period-us 8333 --work-us 1500 --secs "$secs" --warmup-secs 1 --label S \
+    --anon-mib 64 --anon-pages 256 --file /mnt/code-s --file-pages 256 >"$TMPDIR/S.json" &
+  local s=$!
+  in_group app/front "$probe" probe --period-us 16667 --work-us 4000 --secs "$secs" --warmup-secs 1 --label F \
+    --anon-mib 64 --anon-pages 512 --file /mnt/code-f --file-pages 512 >"$TMPDIR/F.json" &
+  wait $s $!
+  local line
+  line="build_cpu_ms=$(($(usage_ms app/build) - before)) majflt=$(($(vmstat pgmajfault) - faults))"
+  line+=" pswpin=$(($(vmstat pswpin) - swapins)) psi_some_ms=$(($(psi_ms some) - some)) psi_full_ms=$(($(psi_ms full) - full))"
+  wait $h
+  stop_build
+  local killed
+  killed=$(dmesg | grep -o 'Killed process [0-9]* ([^)]*)' | tail -n +$((kills + 1)) | sed 's/.*(\(.*\))/\1/' | sort | uniq -c |
+    awk '{ printf "%s%s:%s", (NR > 1 ? "," : ""), $2, $1 }')
+  [[ -s $TMPDIR/H.json ]] || echo '{"label":"H","killed":1}' >"$TMPDIR/H.json"
+  sed -i 's/"label":"hog"/"label":"H"/' "$TMPDIR/H.json"
+  echo "RESULT memory $1 $2 $line oom_kills=$(($(vmstat oom_kill) - kills)) killed=${killed:-none} $(words "$TMPDIR/S.json")$(words "$TMPDIR/F.json")$(words "$TMPDIR/H.json")"
+  rm -f "$TMPDIR/H.json"
+}
+
+# --- io ----------------------------------------------------------------------
+
+io_setup() {
+  setup_memory; setup_disk noatime; setup_groups
+  head -c $((512 << 20)) /dev/urandom >/mnt/io/readfile
+  sync
+  local device scheduler iops
+  device=$(cat /sys/block/vda/dev)
+  echo "$device" >"$TMPDIR/device"
+  # What each scheduler costs: 4 KiB random reads, queue depth 32, as many as it can.
+  for scheduler in none mq-deadline bfq; do
+    echo $scheduler >/sys/block/vda/queue/scheduler
+    iops=$(fio --name=t --filename=/mnt/io/readfile --rw=randread --bs=4k --direct=1 --ioengine=io_uring \
+      --iodepth=32 --numjobs=2 --runtime=8 --time_based --group_reporting --output-format=terse --terse-version=3 2>/dev/null |
+      awk -F';' '{ print $8 }')
+    echo "RESULT io iops:$scheduler 0 read_iops=$iops"
+  done
+}
+
+io_run() { # config round
+  local token wrap=() device
+  device=$(cat "$TMPDIR/device")
+  echo none >/sys/block/vda/queue/scheduler
+  echo "$device enable=0" >$CG/io.cost.qos
+  echo 100 >$CG/session/io.weight
+  echo 100 >$CG/app/io.weight
+  for token in ${1//+/ }; do
+    case $token in
+      none | mq-deadline | bfq) echo "$token" >/sys/block/vda/queue/scheduler ;;
+      w)
+        echo 1000 >$CG/session/io.weight
+        if [[ -e $CG/session/io.bfq.weight ]]; then echo 1000 >$CG/session/io.bfq.weight; echo 100 >$CG/app/io.bfq.weight; fi ;;
+      iocost) echo "$device enable=1" >$CG/io.cost.qos ;;
+      ddidle) wrap=(ionice -c 3) ;;
+      *) echo "latency-check: unknown token $token"; return ;;
+    esac
+  done
+  rm -f /mnt/io/big
+  sync
+  echo 3 >/proc/sys/vm/drop_caches
+  in_group session fio --name=reader --filename=/mnt/io/readfile --rw=randread --bs=4k --direct=1 \
+    --rate_iops=200 --runtime="$secs" --time_based --output-format=terse --terse-version=3 >"$TMPDIR/fio" 2>/dev/null &
+  local f=$!
+  in_group session "$probe" probe --period-us 8333 --work-us 1500 --secs "$secs" --warmup-secs 0 --label S \
+    --fsync /mnt/io --fsync-ms 20 >"$TMPDIR/S.json" &
+  local s=$!
+  sleep 2
+  local began ended
+  began=$(date +%s%N)
+  in_group app/build "${wrap[@]}" dd if=/dev/zero of=/mnt/io/big bs=1M count=2048 conv=fdatasync status=none
+  ended=$(date +%s%N)
+  wait $s $f
+  # fio's terse v3: read IOPS is field 8, completion latency's mean 16 and
+  # max 15 (microseconds), and its percentiles from 18 on as "p%=usec".
+  local read
+  read=$(awk -F';' '{ for (i = 18; i <= 37; i++) { split($i, p, "="); if (p[1] == "50.000000%") m = p[2]; if (p[1] == "99.000000%") n = p[2] }
+    printf "read_p50_us=%d read_p99_us=%d read_max_us=%d", m, n, $15 }' "$TMPDIR/fio")
+  echo "RESULT io $1 $2 write_mb_s=$((2048 * 1000000000 / (ended - began))) $read $(words "$TMPDIR/S.json")"
+}
+
+# --- net ---------------------------------------------------------------------
+
+net_setup() {
+  modprobe tcp_bbr
+  modprobe sch_netem
+  ip link set lo up
+  ip netns add a
+  ip netns add b
+  ip link add va netns a type veth peer name vb netns b
+  ip -n a addr add 10.9.0.1/24 dev va
+  ip -n b addr add 10.9.0.2/24 dev vb
+  for ns in a b; do ip -n $ns link set lo up; done
+  ip -n a link set va up
+  ip -n b link set vb up
+  ip netns exec b iperf3 -s -D
+  sleep 0.5
+}
+
+net_run() { # <cc>:<loss> round
+  local cc=${1%%:*} loss=${1#*:}
+  tc -n a qdisc replace dev va root netem delay 25ms rate 50mbit limit 1000 loss "$loss%"
+  tc -n b qdisc replace dev vb root netem delay 25ms
+  ip netns exec a ping -i 0.1 -c $((secs * 10)) 10.9.0.2 >"$TMPDIR/ping" 2>&1 &
+  local p=$!
+  ip netns exec a iperf3 -c 10.9.0.2 -C "$cc" -t "$secs" >"$TMPDIR/iperf" 2>&1
+  wait $p
+  local sent rtt
+  sent=$(awk '/sender$/ { for (i = 1; i <= NF; i++) if ($i ~ /bits\/sec/) { v = $(i - 1); u = $i }
+    if (u ~ /^G/) v *= 1000; if (u ~ /^K/) v /= 1000; printf "mbit_s=%s retransmits=%s", v, $(NF - 1) }' "$TMPDIR/iperf")
+  rtt=$(grep -o 'time=[0-9.]*' "$TMPDIR/ping" | cut -d= -f2 | sort -n |
+    awk '{ a[NR] = $1 } END { printf "ping_p50_ms=%d ping_p99_ms=%d", a[int(NR * 0.5) + 1], a[int(NR * 0.99) + 1] }')
+  echo "RESULT net $1 $2 $sent $rtt"
+}
+
+# --- run ---------------------------------------------------------------------
+
+"${experiment}_setup"
+for round in $(seq "$rounds"); do
+  for config in ${configs//,/ }; do "${experiment}_run" "$config" "$round"; done
+done
+echo "latency-check: done"
