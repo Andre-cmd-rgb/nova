@@ -583,7 +583,7 @@ argv() { grep -vE '^[[:space:]]*//' "$1" | sed -E 's/,([[:space:]]*\})/\1/' | jq
   run "$REPO_ROOT/src/cli/bin/nova-theme-apply" greeter
   [ "$status" -eq 0 ]
   [ ! -e "$NOVA_GREETER_DIR/backdrop.ppm" ]
-  [ "$(ls -A "$NOVA_GREETER_DIR" | sort | tr '\n' ' ')" = 'background colors.toml ' ]
+  [ "$(ls -A "$NOVA_GREETER_DIR" | sort | tr '\n' ' ')" = 'background chromium.theme colors.toml shell.toml ' ]
 }
 
 # The background is copied for the greeter only through nova-theme's checks
@@ -606,7 +606,7 @@ argv() { grep -vE '^[[:space:]]*//' "$1" | sed -E 's/,([[:space:]]*\})/\1/' | jq
   run "$REPO_ROOT/src/cli/bin/nova-theme-apply" greeter
   [ "$status" -eq 0 ]
   [ ! -e "$NOVA_GREETER_DIR/background" ]
-  [ "$(ls -A "$NOVA_GREETER_DIR")" = colors.toml ]
+  [ "$(ls -A "$NOVA_GREETER_DIR" | sort | tr '\n' ' ')" = 'chromium.theme colors.toml shell.toml ' ]
   [[ $output == *"a link, which is not followed here"* ]]
 
   stub nova-theme 'if [[ $1 == greeter-copy ]]; then cat -- "$2"; exit; fi; echo light'
@@ -658,6 +658,27 @@ argv() { grep -vE '^[[:space:]]*//' "$1" | sed -E 's/,([[:space:]]*\})/\1/' | jq
   [ "$output" = "" ]
 }
 
+# The mirror is readable by all: the palette's files in it are made by
+# nova-theme from the palette (greeter-file), never copied from the theme,
+# whose shell.toml a downloaded theme could make a link to an SSH key.
+@test "the greeter's palette files are made by nova-theme, never copied from the theme" {
+  export NOVA_GREETER_DIR=$SCRATCH/greeter
+  mkdir -p "$NOVA_GREETER_DIR" "$HOME/.ssh"
+  stub getent "echo \"user:x:$UID:$UID::$HOME:/bin/bash\""
+  stub nova-theme 'if [[ $1 == greeter-file ]]; then echo "made $2"; else echo light; fi'
+  echo 'PRIVATE KEY' >"$HOME/.ssh/id_ed25519"
+  for file in shell.toml chromium.theme; do
+    ln -s "$HOME/.ssh/id_ed25519" "$XDG_STATE_HOME/nova/current/theme/$file"
+  done
+  run "$REPO_ROOT/src/cli/bin/nova-theme-apply" greeter
+  [ "$status" -eq 0 ]
+  for file in colors.toml shell.toml chromium.theme; do
+    [ "$(cat "$NOVA_GREETER_DIR/$file")" = "made $file" ]
+    grep -qx "nova-theme greeter-file $file" "$CALLS"
+  done
+  ! grep -rq 'PRIVATE KEY' "$NOVA_GREETER_DIR"
+}
+
 # The greeter runs as a user of its own: what is mirrored for it is readable
 # by all, whatever the mode of the file it comes from or the umask.
 @test "the greeter's mirror is readable by all, from a photo kept private" {
@@ -671,8 +692,8 @@ argv() { grep -vE '^[[:space:]]*//' "$1" | sed -E 's/,([[:space:]]*\})/\1/' | jq
   chmod 600 "$XDG_STATE_HOME/nova/current/backdrop.ppm" "$XDG_STATE_HOME/nova/current/theme/colors.toml"
   run bash -c 'umask 077; exec "$0" greeter' "$REPO_ROOT/src/cli/bin/nova-theme-apply"
   [ "$status" -eq 0 ]
-  for file in background backdrop.ppm colors.toml; do
+  for file in background backdrop.ppm colors.toml shell.toml chromium.theme; do
     [ "$(stat -c %a "$NOVA_GREETER_DIR/$file")" = 644 ]
   done
-  [ "$(ls -A "$NOVA_GREETER_DIR" | sort | tr '\n' ' ')" = 'backdrop.ppm background colors.toml ' ]
+  [ "$(ls -A "$NOVA_GREETER_DIR" | sort | tr '\n' ' ')" = 'backdrop.ppm background chromium.theme colors.toml shell.toml ' ]
 }
