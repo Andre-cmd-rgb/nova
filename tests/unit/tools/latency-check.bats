@@ -8,6 +8,9 @@ load ../test_helper
 
 TOOL="$REPO_ROOT/tools/latency-check"
 
+setup() { setup_scratch; }
+teardown() { teardown_scratch; }
+
 @test "an experiment it does not know is refused with the usage" {
   run "$TOOL" disk base
   [ "$status" -eq 2 ]
@@ -38,6 +41,14 @@ TOOL="$REPO_ROOT/tools/latency-check"
   [ "$status" -eq 2 ]
   [[ $output == *"not a config"* ]]
   run "$TOOL" cpu 'base s300'
+  [ "$status" -eq 2 ]
+}
+
+@test "a folder to keep is taken by its whole path, and one the VM cannot be handed is refused" {
+  run "$TOOL" --keep "$SCRATCH/a,b" cpu base
+  [ "$status" -eq 2 ]
+  [[ $output == *"a folder the VM cannot be handed: "*"/a,b"* ]]
+  run "$TOOL" --keep "$SCRATCH/a b" cpu base
   [ "$status" -eq 2 ]
 }
 

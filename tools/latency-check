@@ -8,8 +8,12 @@
 #
 # Each config runs once per round, round after round, so that a laptop's
 # other load falls on all of them alike; the table at the end has each
-# config's medians. What a config can say, per experiment (tokens joined by
-# "+"; tools/latency-check.guest has the details):
+# config's medians. The VM's work folder (its disk image, its console's log)
+# is one under ~/.cache, removed at the end, or <dir> with --keep, kept; the
+# guest is handed it by its whole path, so it may hold no space or comma.
+#
+# What a config can say, per experiment (tokens joined by "+";
+# tools/latency-check.guest has the details):
 #
 #   cpu     two probes beside a clean -j4 cargo build of this tree: S, the
 #           compositor (in the session's group: a frame every 8.3 ms, 1.5 ms
@@ -67,6 +71,15 @@ done
 for config in "$@"; do
   [[ $config =~ ^[a-z0-9][a-z0-9:+.-]*$ ]] || { echo "latency-check: not a config: $config" >&2; exit 2; }
 done
+# The guest is handed its folders on the kernel's command line, by their
+# whole paths, with commas between: no space or comma in them.
+plain() { [[ $1 =~ ^/[A-Za-z0-9/._+-]*$ ]] || { echo "latency-check: a folder the VM cannot be handed: $1" >&2; exit 2; }; }
+plain "$repo"
+if [[ -n $keep ]]; then
+  mkdir -p "$keep"
+  keep=$(cd "$keep" && pwd -P)
+  plain "$keep"
+fi
 
 root=${QEMU_ROOT:-}
 if [[ -n $root ]]; then
@@ -82,7 +95,7 @@ kernel=/usr/lib/modules/$(uname -r)/vmlinuz
 cache=${XDG_CACHE_HOME:-$HOME/.cache}
 mkdir -p "$cache"
 work=${keep:-$(mktemp -d "$cache/latency-check.XXXXXX")}
-mkdir -p "$work"
+plain "$work"
 [[ -n $keep ]] || trap 'rm -rf "$work"' EXIT
 
 # The guest finds what this PATH has (fio, iperf3, the sched_ext
