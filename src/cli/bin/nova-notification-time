@@ -4,5 +4,9 @@
 
 set -euo pipefail
 
-# Such as "Friday 14:05  ·  02 January 2026  ·  Week 01", ISO's week.
-nova-notification-send -g  -u low "$(date '+%A %H:%M  ·  %d %B %Y  ·  Week %V')"
+# Such as "Friday 14:05  ·  02 January 2026  ·  Week 01", ISO's week, the
+# time on the bar clock's hours (nova-clock-time): "Friday 2:05 PM" on a
+# 12-hour clock. One moment for all of it, read once.
+now=$(date +%s)
+time=$(nova-clock-time "$now" 2>/dev/null) || time=$(date -d "@$now" +%H:%M)
+nova-notification-send -g  -u low "$(date -d "@$now" +%A) $time  ·  $(date -d "@$now" '+%d %B %Y  ·  Week %V')"

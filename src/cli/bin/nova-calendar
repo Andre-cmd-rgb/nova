@@ -14,11 +14,11 @@
 
 set -euo pipefail
 
-# Whether the bar shows the clock: an entry of it in the layout, not off.
+# Whether the bar shows the clock: its entry, as every time of day reads
+# it (nova-shell-config's CLOCK_ENTRY), not off.
 clock_shown() {
   source nova-shell-config
-  in_effect | jq -e '[.bar.layout // {} | (.left // [], .center // [], .right // [])[]
-    | select((type == "string" and . == "nova.clock") or (type == "object" and .id == "nova.clock" and .off != true))] | length > 0' >/dev/null
+  in_effect | jq -e "($CLOCK_ENTRY) | . != null and .off != true" >/dev/null
 }
 
 # The view first, so that the day can be "next week" or "next month".

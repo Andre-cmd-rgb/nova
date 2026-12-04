@@ -1,0 +1,20 @@
+[
+  {"case": "no clock in shell.json: Nova's format, on 24 hours", "layout": null, "twentyFour": true},
+  {"case": "HH", "layout": {"center": [{"id": "nova.clock", "format": "dddd HH:mm"}]}, "twentyFour": true},
+  {"case": "h with AP", "layout": {"center": [{"id": "nova.clock", "format": "h:mm AP"}]}, "twentyFour": false},
+  {"case": "h with a lone a", "layout": {"center": [{"id": "nova.clock", "format": "ddd h:mm a"}]}, "twentyFour": false},
+  {"case": "h without a mark", "layout": {"center": [{"id": "nova.clock", "format": "h:mm", "hours": 12}]}, "twentyFour": true},
+  {"case": "AP in quotes is no mark", "layout": {"center": [{"id": "nova.clock", "format": "h:mm 'AP'"}]}, "twentyFour": true},
+  {"case": "a doubled quote, then AP", "layout": {"center": [{"id": "nova.clock", "format": "h:mm '' AP"}]}, "twentyFour": false},
+  {"case": "aa is no mark", "layout": {"center": [{"id": "nova.clock", "format": "h:mm aa"}]}, "twentyFour": true},
+  {"case": "H in quotes is no hour: the hours kept", "layout": {"center": [{"id": "nova.clock", "format": "'H' d MMMM", "hours": 12}]}, "twentyFour": false},
+  {"case": "a date alone, 12 kept", "layout": {"center": [{"id": "nova.clock", "format": "d MMMM yyyy", "hours": 12}]}, "twentyFour": false},
+  {"case": "a date alone, \"12\" kept", "layout": {"center": [{"id": "nova.clock", "format": "d MMMM yyyy", "hours": "12"}]}, "twentyFour": false},
+  {"case": "a date alone, nothing kept", "layout": {"center": [{"id": "nova.clock", "format": "d MMMM yyyy"}]}, "twentyFour": true},
+  {"case": "an empty format: Nova's", "layout": {"center": [{"id": "nova.clock", "format": "", "hours": 12}]}, "twentyFour": true},
+  {"case": "off the bar, its hours kept", "layout": {"center": [{"id": "nova.clock", "format": "h:mm AP", "off": true}]}, "twentyFour": false},
+  {"case": "one on the bar before one off it", "layout": {"left": [{"id": "nova.clock", "format": "h:mm AP", "off": true}], "right": [{"id": "nova.clock", "format": "HH:mm"}]}, "twentyFour": true},
+  {"case": "a bare id on the bar before one off it", "layout": {"center": ["nova.clock", {"id": "nova.clock", "format": "h:mm AP", "off": true}]}, "twentyFour": true},
+  {"case": "the first of two on the bar", "layout": {"left": [{"id": "nova.clock", "format": "h:mm AP"}], "right": [{"id": "nova.clock", "format": "HH:mm"}]}, "twentyFour": false},
+  {"case": "a section that is not a list", "layout": {"left": "nova.clock", "center": [{"id": "nova.clock", "format": "h:mm AP"}]}, "twentyFour": false}
+]

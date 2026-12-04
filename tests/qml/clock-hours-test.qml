@@ -1,6 +1,7 @@
 // stub: bin/nova-time nova-time
 import QtQuick
 import Quickshell
+import Quickshell.Io
 import "Commons/ClockFormat.js" as ClockFormat
 import "plugins/panels/clock/Model.js" as Clock
 import "plugins/file-picker/FilePickerModel.js" as Files
@@ -18,6 +19,14 @@ ShellRoot {
 
   property Item stage: Item {}
   property var sent: []
+
+  // The cases nova-shell-config's reader (nova-clock-time, clock-time.bats)
+  // answers too.
+  FileView {
+    id: hoursCases
+    path: Qt.resolvedUrl("lib/clock-hours.json").toString().replace(/^file:\/\//, "")
+    blockLoading: true
+  }
 
   function check(name, got, want) {
     const same = JSON.stringify(got) === JSON.stringify(want)
@@ -85,6 +94,10 @@ ShellRoot {
     // Taken off the bar, the clock keeps its hours: every time of day stays
     // on 12 hours.
     const hidden = { bar: { layout: { center: [{ id: "nova.clock", format: "d MMMM yyyy", hours: 12, off: true }] } } }
+    const cases = JSON.parse(hoursCases.text() || "[]")
+    check("the hours of each shared case, as nova-shell-config's reader has them",
+      cases.filter(c => F.twentyFourIn(c.layout === null ? {} : { bar: { layout: c.layout } }) !== c.twentyFour).map(c => c.case)
+        .concat(cases.length >= 15 ? [] : ["only " + cases.length + " cases"]), [])
     check("a clock off the bar keeps its format and hours",
       [F.formatIn(hidden), F.twentyFourIn(hidden), F.twentyFourIn({ bar: { layout: { center: [{ id: "nova.clock", format: "h:mm AP", off: true }] } } })],
       ["d MMMM yyyy", false, false])

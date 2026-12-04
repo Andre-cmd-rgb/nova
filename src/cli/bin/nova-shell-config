@@ -20,6 +20,10 @@
 #                    as 22:00, for the arguments <from> <to>, or for `from
 #                    <time>` or `to <time>` that one and the other as KEY
 #                    has it; a failure for anything else
+#   CLOCK_ENTRY      a jq program: the bar clock's entry in the settings,
+#                    as Commons/ClockFormat.js's entryIn reads it
+#   clock_hours      24 or 12: the hours every time of day takes from the
+#                    bar clock, as ClockFormat.js's twentyFourIn has them
 
 set -euo pipefail
 
@@ -159,6 +163,35 @@ in_effect() {
   jq -c --slurpfile nova "$DEFAULTS_FILE" --argjson split "$SHELL_CONFIG_SPLIT" --argjson retired "$SHELL_CONFIG_RETIRED" \
     --argjson added "$SHELL_CONFIG_ADDED" \
     "$SHELL_CONFIG_UPGRADE"' | if (.bar | type) == "object" then . else .bar = $nova[0].bar end' "$file"
+}
+
+# The bar clock's entry in the settings, as Commons/ClockFormat.js's
+# entryIn reads it: the first nova.clock in the layout that is not switched
+# off (`off`), else the first that is (a clock taken off the bar keeps its
+# hours); a bare "nova.clock" is one with Nova's format, as the bar has it.
+# null for none.
+# shellcheck disable=SC2034 # for the commands that source this
+CLOCK_ENTRY='[.bar.layout | objects | (.left, .center, .right) | arrays | .[]
+  | if . == "nova.clock" then {id: "nova.clock"} else objects | select(.id == "nova.clock") end]
+  | (map(select(.off != true)) + map(select(.off == true))) | first'
+
+# 24 or 12, as ClockFormat.js's twentyFourIn: the hours of the clock's
+# format (Nova's, for one with none): 24 where its first hour field is H,
+# 12 where it is h and the format has an AM/PM mark (a, A, ap, AP), quoted
+# text being no field; for a format without hours, the clock's `hours`,
+# 12 or 24. tests/qml/lib/clock-hours.json has the cases ClockFormat.js
+# and this answer alike (clock-hours-test, clock-time.bats).
+# shellcheck disable=SC2016 # jq's
+CLOCK_HOURS='
+  (.format | strings | select(. != "")) // "dddd HH:mm"
+  | gsub("'"'"'([^'"'"']|'"'"''"'"')*'"'"'?"; "") as $fields
+  | ([$fields | scan("[hH]")] | first) as $hour
+  | if $hour == "H" then 24
+    elif $hour == "h" then (if ($fields | test("(?<![Aa])[Aa][Pp]?(?![Aa])")) then 12 else 24 end)
+    else null end'
+clock_hours() {
+  in_effect | jq -r "($CLOCK_ENTRY) as \$entry | (\$entry // {}) | ($CLOCK_HOURS)
+    // (if (\$entry.hours? | tostring) == \"12\" then 12 else 24 end)"
 }
 
 # A time of day as HH:MM; a failure for anything else.

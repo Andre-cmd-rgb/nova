@@ -205,10 +205,14 @@ anything, your file is authoritative and defaults are **not** merged back in.
    starts its count afresh. A zone picked by hand turns it off.
 8. **The clock's `format`** (`nova.clock`'s entry in `bar.layout`, the first
    not `off`, else the first that is: a clock taken off the bar keeps its
-   hours) gives every time of day the shell shows its hours: the
-   calendar, Night Light's and Do Not Disturb's hours, Battery's and Screen
-   Time's charts and the file picker take 24 or 12 from it
-   (`Commons/ClockFormat.js`), and from its **`hours`** (12 or 24) for a
-   format without any. Settings → Date & Time's switches for 24-hour time
-   and the date rewrite them; the clock's right click changes the format
-   alone, on the same hours.
+   hours; a bare `"nova.clock"` is one with Nova's format) gives every time
+   of day the shell shows its hours: the calendar, Night Light's and Do Not
+   Disturb's hours, Battery's and Screen Time's charts and the file picker
+   take 24 or 12 from it (`Commons/ClockFormat.js`), and from its
+   **`hours`** (12 or 24) for a format without any. The commands read it
+   the same way (`nova-shell-config`'s `clock_hours`, through
+   `nova-clock-time`): Super+Ctrl+Alt+T's notification and the mobile data's
+   messages; `tests/qml/lib/clock-hours.json` holds the cases both answer
+   alike. Settings → Date & Time's switches for 24-hour time and the date
+   rewrite them; the clock's right click changes the format alone, on the
+   same hours.

@@ -94,8 +94,14 @@ state() { nova-settings state | jq -c "$1"; }
   jq '.bar.layout.right += [{id: "nova.clock", format: "HH:mm"}]' "$HOME/.config/nova/shell.json" >"$SCRATCH/shell.json"
   mv "$SCRATCH/shell.json" "$HOME/.config/nova/shell.json"
   [ "$(state '.clock.format')" = '"HH:mm"' ]
+  # A bare id on the bar is a clock there, with Nova's format, before one
+  # off it, as the bar and ClockFormat.js have it; and the bar shows it.
+  jq '.bar.layout |= map_values(map(select(.id? != "nova.clock"))) | .bar.layout.center = ["nova.clock", {id: "nova.clock", format: "h:mm AP", hours: 12, off: true}]' \
+    "$HOME/.config/nova/shell.json" >"$SCRATCH/shell.json"
+  mv "$SCRATCH/shell.json" "$HOME/.config/nova/shell.json"
+  [ "$(state '[.clock, (.bar.shown | index("nova.clock") != null)]')" = '[{"format":"","formatAlt":"","hours":24},true]' ]
   # With no entry at all, none.
-  jq '.bar.layout |= map_values(map(select(.id? != "nova.clock")))' "$HOME/.config/nova/shell.json" >"$SCRATCH/shell.json"
+  jq '.bar.layout |= map_values(map(select(. != "nova.clock" and .id? != "nova.clock")))' "$HOME/.config/nova/shell.json" >"$SCRATCH/shell.json"
   mv "$SCRATCH/shell.json" "$HOME/.config/nova/shell.json"
   [ "$(state '.clock')" = '{}' ]
 }
