@@ -482,8 +482,9 @@ impl<'a> CalendarSync<'a> {
     }
 
     /// The item in a resource's text: its UID and its components.
+    /// None for one nested too deep, as for one with no item.
     fn remote_group(&mut self, text: &str) -> Option<(String, Group)> {
-        let mut root = parse(text);
+        let mut root = parse(text).ok()?;
         let cal = calendar_of(&mut root);
         for (k, v) in timezones(cal) {
             self.pool.entry(k).or_insert(v);
@@ -635,7 +636,7 @@ impl<'a> CalendarSync<'a> {
         fetched: &Fetched,
         deleted: &BTreeSet<String>,
     ) -> Result<String, SyncError> {
-        let mut root = parse(text.unwrap_or(""));
+        let mut root = parse(text.unwrap_or(""))?;
         let damaged = !root.children.iter().any(|c| c.name == "VCALENDAR");
         let cal = calendar_of(&mut root);
         for c in cal.children.iter_mut() {
@@ -850,7 +851,9 @@ impl<'a> CalendarSync<'a> {
 
     /// The changes made here that the server has not had.
     pub fn count_pending(&self) -> std::io::Result<usize> {
-        let mut root = parse(&read_file(&self.path)?.unwrap_or_default());
+        let text = read_file(&self.path)?.unwrap_or_default();
+        let mut root =
+            parse(&text).map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
         let local = groups(calendar_of(&mut root));
         let mut by_uid: OMap<Entry> = OMap::new();
         for e in self.state.items.values() {

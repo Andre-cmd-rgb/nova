@@ -1191,6 +1191,70 @@ fn a_subscription_is_read_only_its_address_in_the_keyring_and_a_304_when_unchang
 }
 
 #[test]
+fn a_feed_nested_too_deep_is_refused_not_a_crash_and_the_sync_goes_on() {
+    let pc = Pc::new("deep-feed");
+    let server = Server::fake();
+    let feed = vcal(
+        &[&hour(
+            "h1",
+            "Holiday",
+            ";VALUE=DATE:20261208",
+            ";VALUE=DATE:20261209",
+        )],
+        "",
+    )
+    .replace(
+        "PRODID:-//Phone//EN",
+        "PRODID:-//Phone//EN\r\nX-WR-CALNAME:Team",
+    );
+    // Half a million BEGIN lines, 8 MiB: under the size a feed may be, and
+    // a stack overflow, which aborts the whole sync, when it was read.
+    let deep = "BEGIN:VCALENDAR\r\n".repeat(1 << 19);
+    let url = format!("http://127.0.0.1:{}/feed.ics", server.port());
+    server.fake_server().state().feed = Some(("\"d0\"".into(), deep.clone()));
+    let done = pc.run(&["subscribe"], Some(&request(&[("url", &url)])));
+    pc.check(
+        done.code == 1 && done.stderr.contains("nested") && !pc.list_path().exists(),
+        format!(
+            "subscribing to a feed nested too deep is refused ({}: {})",
+            done.code,
+            done.stderr.trim()
+        ),
+    );
+    server.fake_server().state().feed = Some(("\"f1\"".into(), feed.clone()));
+    let done = pc.run(&["subscribe"], Some(&request(&[("url", &url)])));
+    pc.check(
+        done.code == 0,
+        format!("a plain one is not ({})", done.stderr.trim()),
+    );
+    let cal = pc.calendar("Team");
+    let text = pc.text("Team");
+    server.fake_server().state().feed = Some(("\"d1\"".into(), deep));
+    let done = pc.sync();
+    let status = pc.status_of(cal.text("id"));
+    pc.check(
+        done.code == 1
+            && status.text("state") == "error"
+            && status.text("message").contains("nested")
+            && pc.text("Team") == text,
+        format!(
+            "the feed nested too deep later: the sync says so, and keeps what it had ({}, {:?})",
+            done.code,
+            status.text("message")
+        ),
+    );
+    server.fake_server().state().feed = Some(("\"f2\"".into(), feed.replace("Holiday", "Feast")));
+    let done = pc.sync();
+    pc.check(
+        done.code == 0
+            && pc.status_of(cal.text("id")).text("state") == "ok"
+            && pc.text("Team").contains("Feast"),
+        format!("and the next sync reads it again ({})", done.stderr.trim()),
+    );
+    server.stop();
+}
+
+#[test]
 fn the_password_is_in_no_file() {
     let pc = Pc::new("secrets");
     let server = Server::any(&pc);

@@ -114,8 +114,31 @@ pub fn prop_name(line: &str) -> String {
     line[..end].to_uppercase()
 }
 
-/// The components of <text>, under a root with no name.
-pub fn parse(text: &str) -> Component {
+/// The deepest a component is read: a calendar's event's alarm is three
+/// deep, and nothing in iCalendar goes much deeper. A text nested deeper is
+/// refused (TooDeep): a component is copied, written, compared and freed one
+/// call a level down, and a feed of a million BEGIN lines overflowed the
+/// stack, which aborted the whole sync, and every later one.
+pub const DEPTH: usize = 64;
+
+/// A text whose components are nested deeper than `DEPTH`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TooDeep;
+
+impl std::fmt::Display for TooDeep {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        write!(
+            f,
+            "The calendar's items are nested more than {DEPTH} deep, too deep to read."
+        )
+    }
+}
+
+impl std::error::Error for TooDeep {}
+
+/// The components of <text>, under a root with no name; none nested deeper
+/// than `DEPTH`.
+pub fn parse(text: &str) -> Result<Component, TooDeep> {
     let mut stack = vec![Component::default()];
     for line in unfold(text).split('\n') {
         if line.is_empty() {
@@ -125,6 +148,10 @@ pub fn parse(text: &str) -> Component {
             continue;
         };
         if p.name == "BEGIN" {
+            // The root is not nested: <stack> holds DEPTH components below it.
+            if stack.len() > DEPTH {
+                return Err(TooDeep);
+            }
             stack.push(Component::new(
                 &p.value.trim().to_uppercase(),
                 Vec::new(),
@@ -148,7 +175,7 @@ pub fn parse(text: &str) -> Component {
         let done = stack.pop().expect("more than the root");
         stack.last_mut().expect("the root").children.push(done);
     }
-    stack.pop().expect("the root")
+    Ok(stack.pop().expect("the root"))
 }
 
 /// A line folded at 75 octets, the lines after the first at 74 and a space.
@@ -327,10 +354,17 @@ pub fn same_group(a: Option<&[Component]>, b: Option<&[Component]>) -> bool {
     group_canon(a) == group_canon(b)
 }
 
-/// The items in a resource's text; none for no text.
+/// The items in a resource's text; none for no text, or one nested too deep.
 pub fn parse_group(text: Option<&str>) -> Option<Group> {
     let text = text.filter(|t| !t.is_empty())?;
-    Some(parse(text).children.into_iter().filter(is_item).collect())
+    Some(
+        parse(text)
+            .ok()?
+            .children
+            .into_iter()
+            .filter(is_item)
+            .collect(),
+    )
 }
 
 /// The TZIDs the lines of <components> name, sorted.
@@ -361,7 +395,7 @@ mod tests {
     #[test]
     fn read_and_written_back() {
         let text = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:a\\,b\r\nSUMMARY;LANGUAGE=\"x;y:z\":Hi: there\r\nDESCRIPTION:long\r\n  folded\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
-        let mut root = parse(text);
+        let mut root = parse(text).unwrap();
         let cal = calendar_of(&mut root);
         let g = groups(cal);
         assert_eq!(g.len(), 1);
@@ -373,6 +407,29 @@ mod tests {
         assert_eq!(value(ev, "DESCRIPTION"), "long folded");
         let back = serialize(&root.children);
         assert!(back.contains("DESCRIPTION:long folded\r\n"));
+    }
+
+    #[test]
+    fn a_text_nested_too_deep_is_refused_not_a_stack_overflow() {
+        let nested = |depth: usize| {
+            let mut text = "BEGIN:VCALENDAR\r\n".repeat(depth);
+            text.push_str("UID:deep\r\n");
+            text.push_str(&"END:VCALENDAR\r\n".repeat(depth));
+            text
+        };
+        // As deep as is read: copied, written and compared as any other.
+        let root = parse(&nested(DEPTH)).unwrap();
+        let back = serialize(&root.clone().children);
+        assert_eq!(back, nested(DEPTH));
+        assert!(zone_ids(&root.children).is_empty());
+        // One deeper, and a million deep (unended, as a feed cut off would
+        // be), is refused.
+        assert_eq!(parse(&nested(DEPTH + 1)), Err(TooDeep));
+        assert_eq!(parse(&"BEGIN:X\n".repeat(1 << 20)), Err(TooDeep));
+        assert_eq!(parse_group(Some(&nested(1 << 20))), None);
+        // As many side by side as you like.
+        let wide = "BEGIN:VEVENT\r\nUID:a\r\nEND:VEVENT\r\n".repeat(100_000);
+        assert_eq!(parse(&wide).unwrap().children.len(), 100_000);
     }
 
     #[test]
