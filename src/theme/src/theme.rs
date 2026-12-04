@@ -20,6 +20,7 @@ use crate::image::Pixels;
 use crate::palette::Palette;
 use crate::paths::Paths;
 use crate::picker;
+use crate::picture;
 use crate::template;
 
 /// "Tokyo Night" and "tokyo-night" name the same theme.
@@ -230,27 +231,42 @@ pub fn adaptive(paths: &Paths, choice: Option<&str>) -> Result<()> {
     }
 }
 
-/// The colors.toml the adaptive theme takes from `image`.
+/// The colors.toml the adaptive theme takes from `image`, which the user
+/// names (`nova-theme palette`): its links followed.
 pub fn palette_from(paths: &Paths, image: &Path, mode: Option<Mode>) -> Result<String> {
-    let pixels = Pixels::load(paths, image, SAMPLE_SIZE)?;
+    Ok(palette_text(
+        &Pixels::load(paths, image, SAMPLE_SIZE)?,
+        image,
+        mode,
+    ))
+}
+
+fn palette_text(pixels: &Pixels, image: &Path, mode: Option<Mode>) -> String {
     let palette = adaptive::Palette::from_reading(&adaptive::read(&pixels.rgb, mode));
     let setting = mode.map_or("auto", Mode::name);
-    Ok(format!(
+    format!(
         "{}adaptive = \"{setting}\"\n",
         palette.to_toml(&format!(
             "The adaptive theme's colors, taken from\n{}",
             image.display()
         ))
-    ))
+    )
 }
 
-/// The same, kept by the image's path, size and time, so that a photo is
-/// read once: Settings shows the theme's colors each time it opens.
+/// The colors the adaptive theme takes from its photo, `image`, kept by the
+/// photo's path, size and time, so that a photo is read once: Settings shows
+/// the theme's colors each time it opens. The theme's colors are mirrored
+/// for the login screen, which all can read, so the photo is opened as the
+/// greeter's copy of the background is (picture::named_by): no link an app
+/// could have made is followed to it, and what is read is what was checked.
 fn adaptive_colors(paths: &Paths, image: &Path, mode: Option<Mode>) -> Result<String> {
-    let (size, mtime, nsec) =
-        fs::metadata(image).map_or((0, 0, 0), |m| (m.size(), m.mtime(), m.mtime_nsec()));
+    let picture = picture::named_by(paths, image)?;
+    let real = picture.real.clone();
+    let (size, mtime, nsec) = picture
+        .metadata()
+        .map_or((0, 0, 0), |m| (m.size(), m.mtime(), m.mtime_nsec()));
     let hash = fsutil::fnv1a(&[
-        image.as_os_str().as_encoded_bytes(),
+        real.as_os_str().as_encoded_bytes(),
         &size.to_le_bytes(),
         &mtime.to_le_bytes(),
         &nsec.to_le_bytes(),
@@ -262,7 +278,8 @@ fn adaptive_colors(paths: &Paths, image: &Path, mode: Option<Mode>) -> Result<St
     if let Ok(text) = fs::read_to_string(&kept) {
         return Ok(text);
     }
-    let text = palette_from(paths, image, mode)?;
+    let pixels = Pixels::load_checked(paths, picture, SAMPLE_SIZE)?;
+    let text = palette_text(&pixels, image, mode);
     if fs::create_dir_all(&dir).is_ok() {
         let _ = write_atomic(&kept, &text);
     }
