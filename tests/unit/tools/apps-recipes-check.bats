@@ -17,11 +17,11 @@ setup() {
   # same name; the catalog program sees nothing else (env -i).
   cat >"$SCRATCH/catalog" <<'EOF'
 #!/bin/bash
-mkdir -p "$NOVA_APPS_CACHE"
+mkdir -p "$NOVA_APPS_DIR"
 jq -R -s '{apps: [split("\n")[] | select(length > 0) | {id: ., featured: "play", sources: [{kind: "arch", package: .}]}]
   + [{id: "not.featured", sources: [{kind: "arch", package: "elsewhere"}]}]}' \
-  <(awk '!/^#/ && NF { print $2 }' "$NOVA_PATH/apps/featured") >"$NOVA_APPS_CACHE/catalog.json"
-echo "$NOVA_APPS_CACHE/catalog.json"
+  <(awk '!/^#/ && NF { print $2 }' "$NOVA_PATH/apps/featured") >"$NOVA_APPS_DIR/catalog.json"
+echo "$NOVA_APPS_DIR/catalog.json"
 EOF
   chmod +x "$SCRATCH/catalog"
   : >"$SCRATCH/featured"

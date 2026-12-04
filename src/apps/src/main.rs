@@ -1,8 +1,8 @@
 //! nova-apps-catalog: the App Center's catalog, made from Flathub's, Arch's
-//! and Nova's own, and kept in the cache until one of them changes. Its
-//! folder is opened through nova_sd's Folder: each file written whole, and
-//! no link followed below the cache, where another program of the
-//! account's (a Flatpak given xdg-cache) could have put one.
+//! and Nova's own, and kept until one of them changes, in the user's state
+//! (~/.local/state/nova/apps), which no Flatpak is given as it is given the
+//! cache. Its folder is opened through nova_sd's Folder: each file written
+//! whole, and no link followed below the state folder.
 
 mod appstream;
 mod catalog;
@@ -20,7 +20,7 @@ Usage: nova-apps-catalog [--force] [--list]
 
 Makes the App Center's catalog, if what it is made from changed since it was
 last made (--force: in any case), and prints the file it is in:
-$XDG_CACHE_HOME/nova/apps/catalog.json.
+$XDG_STATE_HOME/nova/apps/catalog.json (~/.local/state/nova/apps).
 
 --list prints the App Center window's file instead: list.json, each app in
 brief with the name of its page in pages/, which has the rest of it.
