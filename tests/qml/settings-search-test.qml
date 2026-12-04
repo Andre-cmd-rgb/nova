@@ -693,7 +693,28 @@ Column {
       pad.take(0, 0, Qt.ScrollEnd, now + 500)
       userY = flick().contentY
       check(userY > 0, "the touchpad scrolls the page as the reveal starts to")
-      waiter.stays(() => Math.abs(flick().contentY - userY) < 1, "and the page stays where the touchpad put it", touched)
+      waiter.stays(() => Math.abs(flick().contentY - userY) < 1, "and the page stays where the touchpad put it", barred)
+    }, "the reveal before is over")
+  }
+
+  // The page's scroll bar.
+  function scrollBar() {
+    for (const item of view().children) if (item.orientation === Qt.Vertical && item.pressed !== undefined && item.position !== undefined) return item
+    return null
+  }
+
+  // The scroll bar pressed as the reveal starts to scroll the page, before
+  // it moves: the page is the user's, and stays at the top.
+  function barred() {
+    when(() => settings.revealing === null, () => {
+      flick().contentY = 0
+      settings.pick(settings.found.rows.findIndex(row => row.label === "Power button"))
+      const bar = scrollBar()
+      check(bar !== null && bar.visible && settings.revealing.steering, "the page has a scroll bar, and the reveal is scrolling it")
+      wheel.mousePress(bar, bar.width / 2, 2)
+      wheel.mouseRelease(bar, bar.width / 2, 2)
+      userY = flick().contentY
+      waiter.stays(() => Math.abs(flick().contentY - userY) < 1, "the scroll bar pressed while the reveal scrolls keeps the page where it is", touched)
     }, "the reveal before is over")
   }
 
