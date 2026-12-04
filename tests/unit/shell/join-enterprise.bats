@@ -613,6 +613,46 @@ notes.crt" ]
   only_read
 }
 
+@test "the tests' NOVA_TEST_ROOT_UID counts only where no uid is root's, as in their sandbox: where root's is mapped, as in a session, a file of the uid it names is no one's to trust" {
+  source <(sed -n '/^root_unmapped() {/,/^}/p' "$join")
+  # A session's map, the whole range from 0; one that maps root among
+  # others; the tests' sandbox's (bwrap's, unshare -c's), the user alone;
+  # several ranges, none from 0; one with nothing in it; none.
+  printf '         0          0 4294967295\n' >"$SCRATCH/session"
+  printf '      1000       1000          1\n         0     100000      65536\n' >"$SCRATCH/root-too"
+  printf '      1000       1000          1\n' >"$SCRATCH/user"
+  printf '      1000       1000          1\n    100000     100000      65536\n' >"$SCRATCH/users"
+  : >"$SCRATCH/empty"
+  fails root_unmapped "$SCRATCH/session"
+  fails root_unmapped "$SCRATCH/root-too"
+  root_unmapped "$SCRATCH/user"
+  root_unmapped "$SCRATCH/users"
+  fails root_unmapped "$SCRATCH/empty"
+  fails root_unmapped "$SCRATCH/gone"
+  # The script asks its own namespace's. Where the tests run with root's
+  # uid mapped (a session), and not as root, a file of the user's named by
+  # the variable is still the user's own: copied, not taken by its path.
+  if ! root_unmapped /proc/self/uid_map && (($(id -u) != 0)); then
+    installer
+    NOVA_TEST_ROOT_UID=$(id -u)
+    run joining secret eduroam ana@uni.it wlp9s0 check ''
+    [ "$status" -eq 0 ]
+    [ "$(calls | grep 'connection add')" = "$(made_from_installer)" ]
+    NOVA_TEST_ROOT_UID=$(cat /proc/sys/kernel/overflowuid)
+    rm -f "$HOME/nmcli-profiles" "$HOME/stub-calls"
+  fi
+  # In a namespace that maps the user alone, as the tests' sandbox does,
+  # root's own files show as the overflow uid, and are root's by it.
+  unshare -c true 2>/dev/null || skip "needs user namespaces of its own (unshare -c)"
+  bundle=/etc/ssl/certs/ca-certificates.crt
+  [ -s "$bundle" ]
+  profile "$p6" 802-11-wireless 'eduroam (guide)' eduroam wpa-eap ttls pap 0 "$bundle" no '' yes '802-1x.altsubject-matches=DNS:radius.uni.it;802-1x.identity=old@uni.it'
+  [ "$(unshare -c stat -L -c %u "$bundle")" = "$NOVA_TEST_ROOT_UID" ]
+  run unshare -c "$join" look eduroam </dev/null
+  [ "$status" -eq 0 ]
+  [ "$output" = saved:uni.it ]
+}
+
 @test "nmcli refusing to make the profile leaves no copy of the certificate behind" {
   installer
   echo 1 >"$HOME/nmcli-add-exit"
