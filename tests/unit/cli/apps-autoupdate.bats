@@ -17,7 +17,11 @@ setup() {
   stub flatpak 'echo "flatpak $* GL=${FLATPAK_GL_DRIVERS:-}" >>"$CALLS"
     case $1 in
       list) cat "$SCRATCH/flatpak-${2#--}" 2>/dev/null ;;
-      update) [[ ! -e $SCRATCH/flatpak-fails ]] ;;
+      update)
+        # What it says as it fails, and what it leaves: the network gone.
+        [[ ! -e $SCRATCH/flatpak-says ]] || cat "$SCRATCH/flatpak-says" >&2
+        [[ ! -e $SCRATCH/flatpak-leaves ]] || cp "$SCRATCH/flatpak-leaves" "$SCRATCH/state"
+        [[ ! -e $SCRATCH/flatpak-fails ]] ;;
     esac'
   stub nova-flatpak-gl 'echo nvidia-620-73-04'
   # Online, not metered, unless a test writes otherwise.
@@ -147,10 +151,33 @@ autoupdate() { "$REPO_ROOT/src/cli/bin/nova-apps-autoupdate" "$@"; }
 
 @test "a run that fails says so, and the next tries again" {
   touch "$SCRATCH/flatpak-fails"
+  echo "error: Failed to install org.kde.krita: No space left on device" >"$SCRATCH/flatpak-says"
   run autoupdate --run
   [ "$status" -eq 1 ]
   [[ $output == *"nova-apps-autoupdate: Flathub's apps could not all be updated: a later run tries again"* ]]
   [ ! -e "$XDG_STATE_HOME/nova/flathub-auto-updated" ]
+}
+
+# Its unit failed would say so in a notification (nova-doctor-services),
+# for what passes by itself.
+@test "a run the next gets past fails no unit: the network gone meanwhile, or the network's or Flathub's error" {
+  touch "$SCRATCH/flatpak-fails"
+  echo 20 >"$SCRATCH/flatpak-leaves"
+  run autoupdate --run
+  [ "$status" -eq 0 ]
+  [[ $output == *"nova-apps-autoupdate: the computer is offline: Flathub's apps were not all updated, and a later run tries again"* ]]
+  [ ! -e "$XDG_STATE_HOME/nova/flathub-auto-updated" ]
+  rm "$SCRATCH/flatpak-leaves" "$SCRATCH/state"
+  local error
+  for error in "error: While pulling runtime/org.kde.Platform/x86_64/6.8 from remote flathub: Could not resolve host: dl.flathub.org" \
+    "error: While pulling app/org.kde.krita/x86_64/stable from remote flathub: Server returned status 503: Service Unavailable" \
+    "error: While fetching https://dl.flathub.org/repo/summary.idx: Timeout was reached"; do
+    echo "$error" >"$SCRATCH/flatpak-says"
+    run autoupdate --run
+    [ "$status" -eq 0 ]
+    [[ $output == *"nova-apps-autoupdate: Flathub could not be reached: Flathub's apps were not all updated, and a later run tries again"* ]]
+    [ ! -e "$XDG_STATE_HOME/nova/flathub-auto-updated" ]
+  done
 }
 
 @test "the timer runs it, in every session, and never on battery" {

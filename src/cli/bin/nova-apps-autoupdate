@@ -23,6 +23,13 @@
 # Chrome and VS Code are not updated here: a change to their recipes is
 # read first, in the App Center's Updates.
 #
+# A run that could not update them all fails its unit, which nova doctor
+# and its notice name ("Flathub's automatic updates", opening the App
+# Center's Updates), unless the next run gets past what stopped it: the
+# network gone or metered, or Nova's update begun, since it started, or an
+# error of the network's or Flathub's servers in flatpak's words. Those are
+# said in the log, and the unit ends well; the next run tries again.
+#
 # The setting is ~/.config/nova/flathub-auto-update, "off" or "on"; the day
 # is ~/.local/state/nova/flathub-auto-updated. NOVA_FLATPAK, NOVA_UPDATE_LOCK
 # and NOVA_AUTOUPDATE_EVERY (seconds between runs that update) are for tests.
@@ -50,6 +57,11 @@ help() {
 }
 
 say() { printf 'nova-apps-autoupdate: %s\n' "$*"; }
+
+# flatpak's words, libcurl's and libsoup's, for a failure of the network or
+# of Flathub's servers, which passes: a name not resolved, a connection that
+# failed or broke, a time out, a server error (HTTP 5xx).
+PASSING='resolv|timeout was reached|timed out|operation too slow|connection (refused|reset|closed|lost)|(could not|couldn.t|failed to|unable to) connect|network is unreachable|no route to host|temporary failure|transfer closed|not closed cleanly|server returned (http |status )?5[0-9][0-9]|http(/[0-9.]+)? 5[0-9][0-9]'
 
 setting() {
   local word=''
@@ -127,6 +139,10 @@ run() {
   fi
   command -v "$FLATPAK" >/dev/null 2>&1 || return 0
   drivers=$(nova-flatpak-gl drivers 2>/dev/null) || drivers=''
+  # flatpak's words, kept for the end: whether what failed passes. Not
+  # local: the EXIT trap runs after run has returned.
+  out=$(mktemp)
+  trap 'rm -f -- "$out"' EXIT
   for scope in user system; do
     [[ -n $("$FLATPAK" list "--$scope" --app --columns=application 2>/dev/null) ]] || continue
     if [[ $scope == system ]] && ! allowed app-update runtime-update; then
@@ -134,12 +150,19 @@ run() {
       continue
     fi
     say "updating the Flathub apps of the $scope installation"
-    FLATPAK_GL_DRIVERS=$drivers "$FLATPAK" update "--$scope" -y --noninteractive </dev/null || status=1
+    FLATPAK_GL_DRIVERS=$drivers "$FLATPAK" update "--$scope" -y --noninteractive </dev/null 2>&1 | tee -a "$out" || status=1
     if [[ $scope == user ]] || allowed app-uninstall runtime-uninstall; then
       FLATPAK_GL_DRIVERS=$drivers "$FLATPAK" uninstall "--$scope" -y --noninteractive --unused </dev/null >/dev/null 2>&1 || true
     fi
   done
   if ((status)); then
+    # What the next run gets past is no failure of the unit's.
+    why=$(held_by)
+    if [[ -z $why ]] && grep -qiE -- "$PASSING" "$out"; then why="Flathub could not be reached"; fi
+    if [[ -n $why ]]; then
+      say "$why: Flathub's apps were not all updated, and a later run tries again"
+      return 0
+    fi
     say "Flathub's apps could not all be updated: a later run tries again" >&2
     return 1
   fi
