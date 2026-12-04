@@ -507,7 +507,7 @@ check_graphics() {
           "Its driver is set to let it sleep from its next start: restart."
       else
         report warn "the NVIDIA card never sleeps, which costs battery and, plugged in, heat and fan noise: its driver leaves that off for it" \
-          "To let it: echo 'options nvidia NVreg_DynamicPowerManagement=0x02' | sudo tee /etc/modprobe.d/nova-nvidia-sleep.conf, then restart." \
+          "To let it: echo 'options nvidia NVreg_DynamicPowerManagement=0x02' | sudo tee /etc/modprobe.d/zz-nova-nvidia-sleep.conf, then restart." \
           "If the card then misbehaves, delete that file and restart."
       fi
       return 0
@@ -534,11 +534,14 @@ check_graphics() {
 # Whether this computer's modprobe settings ask nvidia to let its card sleep
 # (NVreg_DynamicPowerManagement 1 or 2), for a module loaded before they did.
 # modprobe passes every options line, in order, and the driver takes a
-# setting's last value, so a later line that sets 0 is the one that holds.
+# setting's last value, so a later line that sets 0 is the one that holds:
+# the file the warning suggests is named to be read after the others (their
+# order is their names'). The kernel reads the number in C's way: 2, 02, 0x02
+# and 0X2 are all 2.
 nvidia_sleep_asked() {
   local value
-  value=$(modprobe -c 2>/dev/null | sed -nE 's/^options nvidia .*\bNVreg_DynamicPowerManagement=([0-9A-Fa-fx]+).*/\1/p' | tail -n 1) || true
-  [[ $value =~ ^(0x0?)?[12]$ ]]
+  value=$(modprobe -c 2>/dev/null | sed -nE 's/^options nvidia .*\bNVreg_DynamicPowerManagement=([0-9A-Fa-fxX]+).*/\1/p' | tail -n 1) || true
+  [[ $value =~ ^(0[xX])?0*[12]$ ]]
 }
 
 # Wi-Fi or sound hardware with no Wi-Fi device or sound card at all: its driver

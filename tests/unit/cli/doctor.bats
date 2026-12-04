@@ -1043,7 +1043,7 @@ GPU Hardware Support:
   runtime_d3 0000:01:00.0 'Disabled by default'
   run doctor
   [ "$status" -eq 0 ]
-  [[ $output == *"warn  the NVIDIA card never sleeps, which costs battery and, plugged in, heat and fan noise: its driver leaves that off for it"$'\n'"      To let it: echo 'options nvidia NVreg_DynamicPowerManagement=0x02' | sudo tee /etc/modprobe.d/nova-nvidia-sleep.conf, then restart."$'\n'"      If the card then misbehaves, delete that file and restart."* ]]
+  [[ $output == *"warn  the NVIDIA card never sleeps, which costs battery and, plugged in, heat and fan noise: its driver leaves that off for it"$'\n'"      To let it: echo 'options nvidia NVreg_DynamicPowerManagement=0x02' | sudo tee /etc/modprobe.d/zz-nova-nvidia-sleep.conf, then restart."$'\n'"      If the card then misbehaves, delete that file and restart."* ]]
   [[ $output != *"a program is using it"* ]]
   # A GTX 16 or RTX 20 the same, from what the driver says, not its model.
   echo 0x1f91 >"$card/device"
@@ -1054,6 +1054,19 @@ GPU Hardware Support:
   run doctor
   [[ $output == *"warn  the NVIDIA card never sleeps until the next restart"*"Its driver is set to let it sleep from its next start: restart."* ]]
   [[ $output != *"To let it"* ]]
+  # Written any way the kernel reads a 1 or a 2; 0x12 is 18, 012 is 10, and
+  # 3 is the driver's own default.
+  local value
+  for value in 2 02 0x2 0X02 0x0002 1 0x01; do
+    stub modprobe "[[ \$1 == -c ]] && echo 'options nvidia NVreg_DynamicPowerManagement=$value'"
+    run doctor
+    [[ $output == *"warn  the NVIDIA card never sleeps until the next restart"* ]]
+  done
+  for value in 0 0x0 0x12 012 3; do
+    stub modprobe "[[ \$1 == -c ]] && echo 'options nvidia NVreg_DynamicPowerManagement=$value'"
+    run doctor
+    [[ $output == *"To let it"* ]]
+  done
   # A later line that sets it back to 0 is the one the driver takes.
   stub modprobe '[[ $1 == -c ]] && printf "%s\n" "options nvidia NVreg_DynamicPowerManagement=0x02" "options nvidia NVreg_PreserveVideoMemoryAllocations=1 NVreg_DynamicPowerManagement=0"'
   run doctor
