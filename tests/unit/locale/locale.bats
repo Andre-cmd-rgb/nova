@@ -194,22 +194,28 @@ own() { cat "$HOME/.config/locale.conf"; }
 }
 
 @test "nothing is made while a Nova update runs, and none starts while a locale is made" {
-  exec 7>"$NOVA_UPDATE_LOCK"
+  echo "installing linux" >"$NOVA_UPDATE_LOCK"
+  exec 7<"$NOVA_UPDATE_LOCK"
   flock 7
   run apply generate it_IT.UTF-8
-  exec 7>&-
+  exec 7<&-
   [ "$status" -eq 1 ]
-  [[ $output == *"an update is installing"* ]]
+  [[ $output == *"an update is installing (installing linux)"* ]]
   fails grep -q localedef "$CALLS"
-  # Held while localedef runs: an update started then waits on it.
+  # The update's own line is left as it wrote it.
+  [ "$(cat "$NOVA_UPDATE_LOCK")" = "installing linux" ]
+  # Held while localedef runs, saying what it is for: an update started
+  # then waits on it.
   cat >"$SCRATCH/bin/localedef" <<'STUB'
 #!/bin/bash
 if flock -n "$NOVA_UPDATE_LOCK" true; then echo free >>"$CALLS"; else echo held >>"$CALLS"; fi
+cat "$NOVA_UPDATE_LOCK" >>"$CALLS"
 echo it_IT.utf8 >>"$MADE"
 STUB
   run apply generate it_IT.UTF-8
   [ "$status" -eq 0 ]
   grep -qx held "$CALLS"
+  grep -qx "adding a language" "$CALLS"
 }
 
 @test "without /etc/locale.gen nothing is written: one made anew would name one locale alone" {

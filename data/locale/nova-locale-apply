@@ -108,11 +108,19 @@ generate() { # name
   # one, and the second would drop the first's line.
   exec 9>"$LOCK"
   flock -w 120 9 || die "another language is being added; try again"
-  # No Nova update starts while this runs, and none may be running; nor
-  # pacman, which is looked for once both locks are held, just before
-  # anything is written.
-  exec 8>"$UPDATE_LOCK"
-  flock -n 8 || die "an update is installing; try again once it is done"
+  # No Nova update or App Center install starts while this runs, and none
+  # may be running. Their lock is opened without emptying it: whoever holds
+  # it wrote there what it is doing, which is said, and nova update says
+  # this run's line if it finds it held. Nor may pacman run, which is
+  # looked for once both locks are held, just before anything is written.
+  local doing=''
+  exec 8<>"$UPDATE_LOCK"
+  if ! flock -n 8; then
+    read -r doing <"$UPDATE_LOCK" 2>/dev/null || true
+    doing=${doing//[^[:print:]]/}
+    die "an update is installing${doing:+ (${doing:0:100})}; try again once it is done"
+  fi
+  echo "adding a language" >"$UPDATE_LOCK"
   [[ ! -e $PACMAN_LOCK ]] || die "an update is installing; try again once it is done"
   listed "$name"
   made "$name" && return 0
