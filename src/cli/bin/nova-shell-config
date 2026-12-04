@@ -62,8 +62,8 @@ SHELL_CONFIG_ADDED='["nova.privacy"]'
 # of one's own has not had put in it (bar.added) and names nowhere (nor
 # plugins or disabledPlugins) is put where Nova's bar ($nova) has it, before
 # the first of its later neighbours this bar has, else after the nearest
-# earlier one, else at the end, and recorded in bar.added either way, so
-# that one taken out by hand stays out; a bar entry
+# earlier one, else at the end, and recorded in bar.added either way (only
+# one Nova's bar has), so that one taken out by hand stays out; a bar entry
 # of a split plugin becomes its widget's entry (switched off where it
 # stands, keeping its settings minus the old indicator flag), and if any old
 # entry was on the plugin is named in plugins.
@@ -91,6 +91,7 @@ SHELL_CONFIG_UPGRADE='
     or any((.disabledPlugins | arrays | .[]); . == $id);
   def own_bar: (.bar | type) == "object" and (.bar.layout | type) == "object";
   def had_added($id): any((.bar.added | arrays | .[]); . == $id);
+  def nova_has($id): any(($nova[0].bar | objects | .layout | objects | (.left, .center, .right) | arrays | .[]); entry_id == $id);
   def add_widget($id):
     ([$nova[0].bar.layout | objects | to_entries[] | select(.value | arrays | map(entry_id) | index($id))] | first) as $home
     | if (.bar | type) != "object" or (.bar.layout | type) != "object" or $home == null
@@ -142,7 +143,7 @@ SHELL_CONFIG_UPGRADE='
     end;
   drop_retired
   | reduce $added[] as $id (.;
-      if own_bar and (had_added($id) | not) then
+      if own_bar and (had_added($id) | not) and nova_has($id) then
         add_widget($id) | .bar.added = ((.bar.added | arrays) // []) + [$id]
       else . end)
   | reduce ($split | to_entries[]) as $pair (.; upgrade_split($pair.key; $pair.value))'

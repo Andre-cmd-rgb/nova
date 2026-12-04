@@ -125,6 +125,9 @@ ShellRoot {
       Layout.upgraded(listedOff, novaRight).bar.added,
       Layout.upgraded({ version: 1, bar: { added: ["nova.older"], layout: { right: [] } } }, novaRight).bar.added
     ]), '[["nova.privacy"],["nova.privacy"],["nova.older","nova.privacy"]]')
+    const unread = { version: 1, bar: { layout: { right: [{ id: "nova.tray" }] } } }
+    check("  not recorded while Nova's bar lacks it (its shell.json unreadable: the fallback's)",
+      Layout.upgraded(unread, { version: 1, bar: { layout: { right: [{ id: "nova.audio" }] } } }) === unread, true)
     const recorded = { version: 1, bar: { added: ["nova.privacy"], layout: { right: [{ id: "nova.tray" }] } } }
     check("  once recorded, never put again: taken out by hand, it stays out", Layout.upgraded(recorded, novaRight) === recorded, true)
     const noBar = { version: 1 }

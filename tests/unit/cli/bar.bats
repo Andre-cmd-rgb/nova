@@ -199,6 +199,11 @@ JSON
   [ "$(in_effect_right '{"version":1,"bar":{"added":["nova.older"],"layout":{"right":[]}}}' .bar.added)" = '["nova.older","nova.privacy"]' ]
   # Once recorded, never put again: taken out by hand, it stays out.
   [ "$(in_effect_right '{"version":1,"bar":{"added":["nova.privacy"],"layout":{"right":[{"id":"nova.tray"}]}}}')" = '[{"id":"nova.tray"}]' ]
+  # Not recorded while Nova's bar lacks it, as one that could not be read:
+  # it is put once Nova's bar has it.
+  mkdir -p "$BATS_TEST_TMPDIR/nova/default"
+  jq '.bar.layout.right |= map(select(.id != "nova.privacy")) | del(.bar.added)' "$NOVA_PATH/default/shell.json" >"$BATS_TEST_TMPDIR/nova/default/shell.json"
+  [ "$(NOVA_PATH="$BATS_TEST_TMPDIR/nova" in_effect_right '{"version":1,"bar":{"layout":{"right":[{"id":"nova.tray"}]}}}' '[.bar.layout.right, .bar.added]')" = '[[{"id":"nova.tray"}],null]' ]
   # Nova's own bar has them all recorded.
   [ "$(jq -c .bar.added "$NOVA_PATH/default/shell.json")" = "$(sed -n "s/^SHELL_CONFIG_ADDED='\(.*\)'/\1/p" "$REPO_ROOT/src/cli/bin/nova-shell-config" | jq -c .)" ]
   # Saved so at the next change, and not put back after it is taken out.

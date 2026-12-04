@@ -333,7 +333,9 @@ function upgraded(config, defaults) {
   var older = Object.keys(SPLIT).filter(function(plugin) { return find(config, plugin, "") !== null })
   // Only with Nova's bar to go by, and only in a bar of one's own.
   var ownBar = isObject(defaults) && isObject(config) && isObject(config.bar) && isObject(config.bar.layout)
-  var unrecorded = ownBar ? ADDED.filter(function(id) { return !hadAdded(config, id) }) : []
+  // Only one Nova's bar has: with Nova's shell.json unreadable (the
+  // fallback's bar), nothing is recorded, to be put once it reads again.
+  var unrecorded = ownBar ? ADDED.filter(function(id) { return !hadAdded(config, id) && find(defaults, id, "") !== null }) : []
   var added = unrecorded.filter(function(id) { return lacks(config, defaults, id) })
   if (!gone && older.length === 0 && unrecorded.length === 0) return config
   var copy = JSON.parse(JSON.stringify(config))
