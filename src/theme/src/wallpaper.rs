@@ -44,15 +44,16 @@
 //! /usr/share/nova/wallpapers/<theme>.jpg; `nova-theme sharpen` draws the one
 //! in use again at the screen's size (sharp.rs).
 
-use std::fs::{self, File};
-use std::io::{BufWriter, Write};
+use std::ffi::{OsStr, OsString};
+use std::fs::File;
+use std::io::{self, BufWriter, Read, Write};
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::{self, Command, Stdio};
 use std::sync::Mutex;
 use std::thread;
 
 use crate::color::{hue_turn, Oklch};
-use crate::error::{Context, Error, Result};
+use crate::error::{bail, Context, Error, Result};
 use crate::fsutil::fnv1a;
 use crate::palette::{Palette, Rgb};
 
@@ -1016,90 +1017,132 @@ pub enum Saving {
     Leanest,
 }
 
-/// Writes the picture to `out`, whole or not at all: a .ppm as it is, a .jpg
-/// at `quality` with its colors at full resolution (no chroma subsampling),
-/// so that the rims stay crisp and the dither that keeps the gradients free
-/// of bands survives; any other kind (.png, .webp) as vips saves it by its
-/// extension. A 3840x2400 JPEG is about a tenth of a PNG's size (its dither
-/// does not compress) and reads in less than half the time. vips works in
-/// one thread, which takes less memory and no more time.
+/// A folder a picture is saved in, opened once: what save() does in it is
+/// done through it, never through a link planted there (picture::Folder).
+/// A trait of the drawing's own, so that the modules the pictures are drawn
+/// from (theme/wallpapers/version) name no copy module.
+pub trait Folder {
+    /// Its path, as it is said.
+    fn path(&self) -> &Path;
+    /// A new file <name> in it, to write: never one that is there already,
+    /// a link included.
+    fn create_new(&self, name: &OsStr) -> io::Result<File>;
+    /// <from> in it named <to>, over what had that name: a link there is
+    /// replaced, never followed.
+    fn rename(&self, from: &OsStr, to: &OsStr) -> io::Result<()>;
+    /// <name> removed from it, a link as itself.
+    fn remove(&self, name: &OsStr) -> io::Result<()>;
+}
+
+/// Writes the picture as <name> in <folder>, whole or not at all: a .ppm as
+/// it is, a .jpg at `quality` with its colors at full resolution (no chroma
+/// subsampling), so that the rims stay crisp and the dither that keeps the
+/// gradients free of bands survives; any other kind (.png, .webp) as vips
+/// saves it by its extension. A 3840x2400 JPEG is about a tenth of a PNG's
+/// size (its dither does not compress) and reads in less than half the time.
+///
+/// It is written to a hidden file beside it, `.<name>.<process number>.<kind>`,
+/// made new in the open folder (never through a link an app with the cache
+/// planted there; one left by an earlier process of this number goes first),
+/// and then renamed in that folder over <name>, which replaces a link there
+/// rather than writing through it. vips reads the pixels from a pipe and
+/// writes the picture to that file as its output, so it opens no path; it
+/// works in one thread, which takes less memory and no more time, and what
+/// it says goes unsaid unless it fails (a module it could not load).
 pub fn save(
-    out: &Path,
-    width: u32,
-    height: u32,
+    folder: &impl Folder,
+    name: &OsStr,
+    (width, height): Size,
     pixels: Vec<u8>,
     quality: u8,
     saving: Saving,
 ) -> Result<()> {
-    let extension = out
+    let out = folder.path().join(name);
+    let extension = Path::new(name)
         .extension()
         .and_then(|e| e.to_str())
         .unwrap_or_default()
         .to_ascii_lowercase();
-    // Beside `out`, hidden, and with its extension, which tells vips the kind.
-    let beside = |kind: &str| {
-        let name = out.file_name().unwrap_or_default().to_string_lossy();
-        out.with_file_name(format!(".{name}.{}.{kind}", std::process::id()))
-    };
-    let raw = beside("ppm");
-    let written = write_ppm(&raw, width, height, &pixels);
-    // Let go of before vips reads them back, which takes more.
-    drop(pixels);
-    if extension == "ppm" {
-        return written
-            .and_then(|()| fs::rename(&raw, out).context(out.display()))
-            .inspect_err(|_| {
-                let _ = fs::remove_file(&raw);
-            });
-    }
-    if let Err(e) = written {
-        let _ = fs::remove_file(&raw);
-        return Err(e);
-    }
-    let saved = beside(&extension);
-    let mut vips = Command::new("vips");
-    vips.env("VIPS_CONCURRENCY", "1");
-    if matches!(extension.as_str(), "jpg" | "jpeg") {
-        vips.arg("jpegsave")
-            .arg(&raw)
-            .arg(&saved)
-            .args(["--Q", &quality.to_string()])
-            .args(["--subsample-mode", "off", "--keep=none"]);
-        if saving == Saving::Smallest {
-            vips.arg("--optimize-coding");
-        }
+    let mut hidden = OsString::from(".");
+    hidden.push(name);
+    hidden.push(format!(".{}.{extension}", process::id()));
+    let _ = folder.remove(&hidden);
+    let file = folder
+        .create_new(&hidden)
+        .context(folder.path().join(&hidden).display())?;
+    let header = format!("P6\n{width} {height}\n255\n");
+    let written = if extension == "ppm" {
+        let mut out = BufWriter::new(file);
+        out.write_all(header.as_bytes())
+            .and_then(|()| out.write_all(&pixels))
+            .and_then(|()| out.flush())
+            .context(folder.path().join(&hidden).display())
     } else {
-        vips.arg("copy").arg(&raw).arg(&saved);
-    }
-    let status = vips.stdin(Stdio::null()).status();
-    let _ = fs::remove_file(&raw);
-    let done = match status {
-        Ok(status) if status.success() => fs::rename(&saved, out).context(out.display()),
-        Ok(_) => Err(Error::new(format!(
-            "{}: vips could not save it",
-            out.display()
-        ))),
-        Err(e) => Err(Error::new(format!("vips: {e}"))),
+        let mut target = format!(".{extension}");
+        if matches!(extension.as_str(), "jpg" | "jpeg") {
+            target += &format!("[Q={quality},subsample-mode=off,keep=none");
+            if saving == Saving::Smallest {
+                target += ",optimize-coding";
+            }
+            target += "]";
+        }
+        encode(&out, file, &target, header, pixels)
     };
+    let done = written.and_then(|()| folder.rename(&hidden, name).context(out.display()));
     if done.is_err() {
-        let _ = fs::remove_file(&saved);
+        let _ = folder.remove(&hidden);
     }
     done
 }
 
-/// The picture as a binary PPM (P6), which vips and Qt read, written
-/// straight from `pixels`, with no copy of them.
-fn write_ppm(file: &Path, width: u32, height: u32, pixels: &[u8]) -> Result<()> {
-    let mut out = BufWriter::new(File::create(file).context(file.display())?);
-    out.write_all(format!("P6\n{width} {height}\n255\n").as_bytes())
-        .and_then(|()| out.write_all(pixels))
-        .and_then(|()| out.flush())
-        .context(file.display())
+/// The picture, a PPM's <header> and <pixels>, made a <target> by vips
+/// (`vips copy stdin .jpg[…]`) into <file>; <out> is what it is said of.
+fn encode(out: &Path, file: File, target: &str, header: String, pixels: Vec<u8>) -> Result<()> {
+    let mut vips = Command::new("vips")
+        .env("VIPS_CONCURRENCY", "1")
+        .args(["copy", "stdin", target])
+        .stdin(Stdio::piped())
+        .stdout(file)
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| Error::new(format!("vips: {e}")))?;
+    let (Some(mut input), Some(mut said)) = (vips.stdin.take(), vips.stderr.take()) else {
+        let _ = vips.kill();
+        let _ = vips.wait();
+        bail!("vips: no pipe to it");
+    };
+    let said = thread::scope(|scope| {
+        let reading = scope.spawn(move || {
+            let mut text = String::new();
+            let _ = said.read_to_string(&mut text);
+            text
+        });
+        // vips stops reading when it fails: what it says says why.
+        let _ = input
+            .write_all(header.as_bytes())
+            .and_then(|()| input.write_all(&pixels));
+        drop(input);
+        drop(pixels);
+        reading.join().unwrap_or_default()
+    });
+    match vips.wait() {
+        Ok(status) if status.success() => Ok(()),
+        Ok(_) => {
+            let why = said
+                .lines()
+                .rev()
+                .find(|l| !l.trim().is_empty())
+                .unwrap_or("");
+            bail!("{}: vips could not save it: {why}", out.display())
+        }
+        Err(e) => bail!("vips: {e}"),
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs;
 
     const NIGHT: &str = "mode = \"dark\"\nbackground = \"#1e1e2e\"\nforeground = \"#cdd6f4\"\n\
         cyan = \"#89dceb\"\nblue = \"#89b4fa\"\naccent = \"#cba6f7\"\nmagenta = \"#f5c2e7\"\n";
