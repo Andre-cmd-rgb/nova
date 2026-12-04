@@ -31,6 +31,7 @@ use crate::fsutil::{self, fnv1a, remove_if_present, write_atomic};
 use crate::image::Pixels;
 use crate::palette::Rgb;
 use crate::paths::Paths;
+use crate::picture;
 
 /// The file's name, beside `current/background`; the greeter's mirror has
 /// it by the same name (nova-theme-apply).
@@ -62,18 +63,29 @@ pub fn path(paths: &Paths) -> PathBuf {
 /// as it did before. That holds for a background set through `nova-theme`:
 /// one changed by hand keeps the old backdrop until the next login's
 /// `refresh` (the lock's view says why it takes the backdrop as it is).
-/// Without a background there is nothing to do.
+/// Without a background there is nothing to do. Mirrored for the greeter,
+/// the backdrop is readable by all, so it is made as the greeter's copy is
+/// (picture::named_by): of a picture reached through no link an app could
+/// have put in the Pictures folder, and of the very bytes checked, copied
+/// for the decoder, never of whatever the path names by the time it reads.
 pub fn make(paths: &Paths) -> Result<()> {
     let file = path(paths);
-    let Ok(picture) = fs::canonicalize(paths.background()) else {
+    if fs::metadata(paths.background()).is_err() {
         let _ = remove_if_present(&file);
         return Ok(());
+    }
+    let picture = match picture::named_by(paths, &paths.background()) {
+        Ok(picture) => picture,
+        Err(e) => {
+            let _ = remove_if_present(&file);
+            return Err(e);
+        }
     };
-    let mark = made_of(&picture);
+    let mark = made_of(&picture.real, picture.metadata().ok());
     if made_from(&file).as_deref() == Some(mark.as_str()) {
         return Ok(());
     }
-    let made = Pixels::load_as_shown(paths, &picture, SIZE)
+    let made = Pixels::load_as_shown(paths, picture, SIZE)
         .and_then(|pixels| write_atomic(&file, ppm(&blur(&pixels), &mark)));
     if made.is_err() {
         let _ = remove_if_present(&file);
@@ -109,9 +121,8 @@ pub fn renew(paths: &Paths, again: bool) -> Result<()> {
 
 /// What a backdrop is made of: the picture by its path, size and time, and
 /// how backdrops are made. It is written in the file's header, as a comment.
-fn made_of(picture: &Path) -> String {
-    let (size, mtime, nsec) =
-        fs::metadata(picture).map_or((0, 0, 0), |m| (m.size(), m.mtime(), m.mtime_nsec()));
+fn made_of(picture: &Path, meta: Option<fs::Metadata>) -> String {
+    let (size, mtime, nsec) = meta.map_or((0, 0, 0), |m| (m.size(), m.mtime(), m.mtime_nsec()));
     let hash = fnv1a(&[
         picture.as_os_str().as_encoded_bytes(),
         &size.to_le_bytes(),
