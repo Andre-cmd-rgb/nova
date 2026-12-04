@@ -9,7 +9,9 @@
 # rounds, the seconds, its work folder, this tree and the configs in
 # nova.args (commas between), and the host's PATH in <work>/env.
 
-set -u
+# No errexit: this is PID 1, whose exit panics the kernel; a step that fails
+# leaves its numbers out of the RESULT line, and the VM still powers off.
+set -uo pipefail
 mount -t proc proc /proc
 mount -t sysfs sys /sys
 mount -t devtmpfs dev /dev
