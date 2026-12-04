@@ -18,6 +18,8 @@
 //! stops, at debug priority, not each request: a browser takes and drops a
 //! video's wake lock with every pause, often a new one before the last is
 //! let go, a few hundred times a day, and the listing says what is held now.
+//! An app is known by the name it gives, so one that asks over two
+//! connections (its own, and the desktop portal's for it) is heard once.
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -75,16 +77,6 @@ pub struct Held {
     cookie: u32,
 }
 
-/// What the journal hears of <app>, which held a request <before> and holds
-/// one <after>: a line only when it starts or stops keeping the screen awake.
-fn change(app: &str, before: bool, after: bool, reason: &str) -> Option<String> {
-    match (before, after) {
-        (false, true) => Some(format!("{app} keeps the screen awake: {reason}")),
-        (true, false) => Some(format!("{app} lets the screen sleep")),
-        _ => None,
-    }
-}
-
 impl Held {
     pub fn new(path: PathBuf) -> Held {
         Held {
@@ -106,60 +98,59 @@ impl Held {
         }
     }
 
-    pub fn add(&mut self, sender: &str, app: &str, reason: &str) -> u32 {
+    /// A request of <sender>'s for <app>: its cookie, and the journal's line
+    /// if the app had none held until now.
+    pub fn add(&mut self, sender: &str, app: &str, reason: &str) -> (u32, Option<String>) {
         let cookie = self.next_cookie();
         let app = Some(one_line(app, 120))
             .filter(|a| !a.is_empty())
             .unwrap_or("an app".into());
         let reason = one_line(reason, 120);
-        let before = self.holds(sender);
-        self.requests
-            .push((cookie, sender.into(), app.clone(), reason.clone()));
-        if let Some(line) = change(&app, before, true, &reason) {
-            debug!(DUTY, "{line}");
-        }
+        let line = (!self.holds(&app)).then(|| format!("{app} keeps the screen awake: {reason}"));
+        self.requests.push((cookie, sender.into(), app, reason));
         self.publish();
-        cookie
+        (cookie, line)
     }
 
-    pub fn remove(&mut self, cookie: u32, sender: &str) {
+    /// <sender> lets go of <cookie>: the journal's line if its app now
+    /// holds none.
+    pub fn remove(&mut self, cookie: u32, sender: &str) -> Option<String> {
         // Only the app that asked lets go of its own.
-        let Some(at) = self
+        let at = self
             .requests
             .iter()
-            .position(|r| r.0 == cookie && r.1 == sender)
-        else {
-            return;
-        };
+            .position(|r| r.0 == cookie && r.1 == sender)?;
         let (_, _, app, _) = self.requests.remove(at);
-        if let Some(line) = change(&app, true, self.holds(sender), "") {
-            debug!(DUTY, "{line}");
-        }
         self.unwatch(sender);
         self.publish();
+        (!self.holds(&app)).then(|| format!("{app} lets the screen sleep"))
     }
 
     /// The app that was <sender> has left the bus: what it held goes with it.
-    pub fn gone(&mut self, sender: &str) {
+    /// The journal's lines, for each app that now holds none.
+    pub fn gone(&mut self, sender: &str) -> Vec<String> {
         let before = self.requests.len();
-        let app = self
-            .requests
-            .iter()
-            .find(|r| r.1 == sender)
-            .map(|r| r.2.clone());
-        self.requests.retain(|(_, holder, _, _)| holder != sender);
-        if let Some(line) = app.and_then(|app| change(&app, true, false, "")) {
-            debug!(DUTY, "{line} (it left the bus)");
+        let mut apps: Vec<String> = Vec::new();
+        for (_, holder, app, _) in &self.requests {
+            if holder == sender && !apps.contains(app) {
+                apps.push(app.clone());
+            }
         }
+        self.requests.retain(|(_, holder, _, _)| holder != sender);
         self.unwatch(sender);
         if self.requests.len() != before {
             self.publish();
         }
+        apps.into_iter()
+            .filter(|app| !self.holds(app))
+            .map(|app| format!("{app} lets the screen sleep (it left the bus)"))
+            .collect()
     }
 
-    /// Whether <sender> holds a request.
-    fn holds(&self, sender: &str) -> bool {
-        self.requests.iter().any(|r| r.1 == sender)
+    /// Whether <app>, by the name it gives, holds a request over any
+    /// connection.
+    fn holds(&self, app: &str) -> bool {
+        self.requests.iter().any(|r| r.2 == app)
     }
 
     fn unwatch(&mut self, sender: &str) {
@@ -212,6 +203,13 @@ fn interface() -> Interface {
         .signal("ActiveChanged", "b")
 }
 
+/// Writes what Held says of the apps to the journal, at debug priority.
+fn journal(lines: impl IntoIterator<Item = String>) {
+    for line in lines {
+        debug!(DUTY, "{line}");
+    }
+}
+
 /// Watches <sender> leave the bus, once per app however many it holds.
 fn watch(held: &Rc<RefCell<Held>>, bus: &Bus, sender: &str) {
     if held.borrow().watches.contains_key(sender) {
@@ -222,7 +220,8 @@ fn watch(held: &Rc<RefCell<Held>>, bus: &Bus, sender: &str) {
     match bus.watch_name(sender, move |owner| {
         if owner.is_none() {
             if let Some(held) = weak.upgrade() {
-                held.borrow_mut().gone(&who);
+                let lines = held.borrow_mut().gone(&who);
+                journal(lines);
             }
         }
     }) {
@@ -230,7 +229,8 @@ fn watch(held: &Rc<RefCell<Held>>, bus: &Bus, sender: &str) {
             held.borrow_mut().watches.insert(sender.to_owned(), slot);
             // Gone already, before it could be watched.
             if owner.is_none() {
-                held.borrow_mut().gone(sender);
+                let lines = held.borrow_mut().gone(sender);
+                journal(lines);
             }
         }
         Err(e) => say!(DUTY, "could not watch {sender}: {e}"),
@@ -254,15 +254,17 @@ pub fn serve(bus: &Bus, ctx: &Context) -> Result<(), String> {
             Ok(match (call.member().unwrap_or_default(), args.as_slice()) {
                 ("Inhibit", [app, reason]) => {
                     let app = app.as_str().unwrap_or_default();
-                    let cookie =
+                    let (cookie, line) =
                         held.borrow_mut()
                             .add(&sender, app, reason.as_str().unwrap_or_default());
+                    journal(line);
                     watch(&held, &call.bus(), &sender);
                     vec![Value::Uint32(cookie)]
                 }
                 ("UnInhibit", [cookie]) => {
                     let cookie = cookie.as_u64().unwrap_or_default() as u32;
-                    held.borrow_mut().remove(cookie, &sender);
+                    let line = held.borrow_mut().remove(cookie, &sender);
+                    journal(line);
                     vec![]
                 }
                 ("Lock", _) => {
@@ -374,29 +376,38 @@ mod tests {
     }
 
     #[test]
-    fn the_journal_hears_an_app_start_and_stop_keeping_the_screen_awake_not_each_request() {
-        assert_eq!(
-            change("Chrome", false, true, "Video Wake Lock").as_deref(),
-            Some("Chrome keeps the screen awake: Video Wake Lock")
-        );
-        // A second request while one is held, or one let go of two: nothing.
-        assert_eq!(change("Chrome", true, true, "Video Wake Lock"), None);
-        assert_eq!(
-            change("Chrome", true, false, "").as_deref(),
-            Some("Chrome lets the screen sleep")
-        );
-        assert_eq!(change("Chrome", false, false, ""), None);
-        // And as the requests come and go.
+    fn the_journal_hears_each_app_start_and_stop_keeping_the_screen_awake_not_each_request() {
         let dir = nova_sd::testing::scratch("idle-changes");
         let mut held = Held::new(dir.join("idle-inhibitors"));
-        assert!(!held.holds(":1.7"));
-        let first = held.add(":1.7", "Chrome", "Video Wake Lock");
-        let second = held.add(":1.7", "Chrome", "Video Wake Lock");
-        assert!(held.holds(":1.7") && !held.holds(":1.8"));
-        held.remove(first, ":1.7");
-        assert!(held.holds(":1.7"));
-        held.remove(second, ":1.7");
-        assert!(!held.holds(":1.7"));
+        let mut heard = Vec::new();
+        let (chrome, line) = held.add(":1.7", "Chrome", "Video Wake Lock");
+        heard.extend(line);
+        let (_, line) = held.add(":1.9", "mpv", "Playing");
+        heard.extend(line);
+        // Chrome's next video before it lets go of the last, and over the
+        // desktop portal's connection: Chrome holds one already.
+        let (next, line) = held.add(":1.7", "Chrome", "Video Wake Lock");
+        heard.extend(line);
+        let (portal, line) = held.add(":1.30", "Chrome", "Video Wake Lock");
+        heard.extend(line);
+        heard.extend(held.remove(chrome, ":1.7"));
+        heard.extend(held.remove(next, ":1.7"));
+        // Only its own: the portal's cookie is not Chrome's own connection's.
+        heard.extend(held.remove(portal, ":1.7"));
+        heard.extend(held.gone(":1.9"));
+        heard.extend(held.remove(portal, ":1.30"));
+        // Gone with nothing held: nothing.
+        heard.extend(held.gone(":1.7"));
+        assert_eq!(
+            heard,
+            [
+                "Chrome keeps the screen awake: Video Wake Lock",
+                "mpv keeps the screen awake: Playing",
+                "mpv lets the screen sleep (it left the bus)",
+                "Chrome lets the screen sleep",
+            ]
+        );
+        assert!(held.lines().is_empty());
     }
 
     #[test]
@@ -404,10 +415,10 @@ mod tests {
         let dir = nova_sd::testing::scratch("cookies");
         let mut held = Held::new(dir.join("idle-inhibitors"));
         held.cookie = 0xFFFF_FFFE;
-        assert_eq!(held.add(":1.1", "a", ""), 0xFFFF_FFFF);
-        assert_eq!(held.add(":1.1", "b", ""), 1);
+        assert_eq!(held.add(":1.1", "a", "").0, 0xFFFF_FFFF);
+        assert_eq!(held.add(":1.1", "b", "").0, 1);
         held.cookie = 0xFFFF_FFFE;
-        assert_eq!(held.add(":1.1", "", "r"), 2);
+        assert_eq!(held.add(":1.1", "", "r").0, 2);
         assert_eq!(held.lines(), vec!["a\t", "b\t", "an app\tr"]);
         let _ = std::fs::remove_dir_all(&dir);
     }
