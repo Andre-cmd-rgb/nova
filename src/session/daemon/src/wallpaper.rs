@@ -254,8 +254,9 @@ fn picture(file: &File) -> bool {
 
 /// <text> as the card shows it: what would not show as itself (a line break
 /// or another control character, a mark that turns text around, a zero
-/// width) as �, and, longer than <head> and <tail> characters, cut in the
-/// middle to them, … between.
+/// width) as �, and, longer than <head> and <tail>, cut in the middle to
+/// them, … between. Lengths are in UTF-16 units, as the shell counts the 300
+/// it shows: a character past U+FFFF (an emoji, 𝐀) is two.
 fn shown(text: &str, head: usize, tail: usize) -> String {
     let chars: Vec<char> = text
         .chars()
@@ -267,18 +268,30 @@ fn shown(text: &str, head: usize, tail: usize) -> String {
             }
         })
         .collect();
-    if chars.len() <= head + tail + 1 {
+    if chars.iter().map(|c| c.len_utf16()).sum::<usize>() <= head + tail + 1 {
         return chars.into_iter().collect();
     }
-    let mut cut: String = chars[..head].iter().collect();
+    // How many whole characters of <chars> fit in <n> units.
+    fn fit<'a>(chars: impl Iterator<Item = &'a char>, n: usize) -> usize {
+        let mut used = 0;
+        chars
+            .take_while(|c| {
+                used += c.len_utf16();
+                used <= n
+            })
+            .count()
+    }
+    let start = fit(chars.iter(), head);
+    let end = fit(chars.iter().rev(), tail);
+    let mut cut: String = chars[..start].iter().collect();
     cut.push('…');
-    cut.extend(&chars[chars.len() - tail..]);
+    cut.extend(&chars[chars.len() - end..]);
     cut
 }
 
 /// The card's question: the app, the folder the picture really is in (under
-/// <home> said as ~) and its name. The shell shows 300 characters of it, so
-/// each is cut to fit, and the folder comes before the name.
+/// <home> said as ~) and its name. The shell shows 300 UTF-16 units of it,
+/// so each is cut to fit, and the folder comes before the name.
 pub fn question(app: &str, real: &Path, home: Option<&Path>) -> Ask {
     let name = shown(
         &real.file_name().unwrap_or_default().to_string_lossy(),
@@ -625,6 +638,24 @@ mod tests {
         );
         // All of it within what the shell shows, the folder first.
         assert!(long.encode_utf16().count() <= 300, "{}", long.len());
+        // Cut in UTF-16 units, as the shell counts its 300: a character past
+        // U+FFFF is two, and the name's end is still shown.
+        let wide = text(
+            &format!("/home/ann/{}/{}.jpg", "📁".repeat(120), "🌊".repeat(60)),
+            &"😀".repeat(50),
+        );
+        assert_eq!(
+            wide,
+            format!(
+                "“{}…” asks to use a picture in ~/{}…{} as the background: “{}…{}.jpg”.",
+                "😀".repeat(20),
+                "📁".repeat(49),
+                "📁".repeat(20),
+                "🌊".repeat(20),
+                "🌊".repeat(5)
+            )
+        );
+        assert!(wide.encode_utf16().count() <= 300);
     }
 
     #[test]
