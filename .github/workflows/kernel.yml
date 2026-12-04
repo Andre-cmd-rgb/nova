@@ -61,8 +61,12 @@ jobs:
     env:
       BUILD: ${{ inputs.rebuild && 'always' || 'when-missing' }}
     steps:
+      # git runs here as root, on a checkout the runner's user owns, which it
+      # refuses but for a safe.directory: checkout's own is gone after its step.
       - name: Tools
-        run: pacman -Syu --noconfirm --needed git
+        run: |
+          pacman -Syu --noconfirm --needed git
+          git config --system --add safe.directory "$GITHUB_WORKSPACE"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.ref || github.sha }}
@@ -95,12 +99,10 @@ jobs:
         run: |
           # A build that is kept is of a version no release shipped: a lost
           # cache built again on a newer snapshot would be another build under
-          # it (tools/kernel-version-check). A release's own tag is not one
-          # before it.
+          # it (tools/kernel-version-check). The release being built is not
+          # one before it.
           if [[ $CACHED != true ]]; then
-            since=HEAD
-            [[ -z $RELEASE_REF ]] || since=HEAD^
-            tools/kernel-version-check unbuilt "$since"
+            tools/kernel-version-check unbuilt "$RELEASE_REF"
           fi
           # Yesterday's snapshot when no release pins one, as a candidate cut today would.
           tools/ci-setup --date "${ARCH_DATE:-$(date -u -d yesterday +%Y/%m/%d)}" ccache

@@ -134,7 +134,8 @@ Cutting one at another time, and when a run fails:
 - **Nothing is built twice:** every build but `nova`'s own is kept under its snapshot and the files it is made from, so a run started again, and a promote, take the packages as they were built.
 - **Actions → candidate → Run** cuts one at any other time. The first one needs the [signing key](#the-signing-key-once) and takes a few hours more, for the kernel.
 - **A run that fails on something passing** (a flaky download, say) can have its failed jobs re-run.
-- **One that fails on a bug** is cancelled, its tag deleted (`git push origin :refs/tags/<tag>`), and the next run reuses the number.
+- **One that fails on a bug** is cancelled, its tag deleted (`git push origin :refs/tags/<tag>`), and the next run reuses the number. A tag left behind counts as a release that shipped its kernel: `tools/kernel-version-check` would refuse to build that version again.
+- **After a change to `packaging/linux-nova` lands, its own `kernel.yml` run (about two hours) finishes green before a candidate is cut**, by hand or on the 1st and the 15th. A candidate started meanwhile builds the same version beside it; the cache keeps one of the two builds, the candidate ships the other, and its promote would ship the one the cache kept.
 - **Once a release is published its files are never replaced:** a re-run only sets its flags again, and a draft alone gets the re-run's files.
 
 ### 2. Test

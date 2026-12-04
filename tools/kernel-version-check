@@ -2,22 +2,25 @@
 # kernel-version-check: that each linux-nova build a release ships has a
 # package version of its own.
 #
-#   tools/kernel-version-check new
-#   tools/kernel-version-check unbuilt <commit>
+#   tools/kernel-version-check new [<tag>]
+#   tools/kernel-version-check unbuilt [<tag>]
 #
 # pacman installs a build only under a newer version, and the kernel's folder
 # in /usr/lib/modules is named after the version. A second build under a
 # version a release shipped never reaches the systems that have the first,
 # but nvidia-open-nova, built against it, does, and their kernel refuses its
-# modules (docs/packaging.md, "The kernel's name"). Both read the version of
-# the checkout's packaging/linux-nova/PKGBUILD, epoch:pkgver-pkgrel, and
-# compare it with a release's, the nearest tag.
+# modules (docs/packaging.md, "The kernel's name"). Both compare the version
+# of the checkout's packaging/linux-nova/PKGBUILD, epoch:pkgver-pkgrel, with
+# that of the release before: the nearest tag at or before HEAD, but <tag>,
+# the release being built, whose own tag may be on HEAD too. Every tag
+# counts as a release that shipped its kernel: a failed candidate's tag is
+# deleted (docs/releasing.md).
 #
-# new: packaging/linux-nova changed since the release before HEAD, and the
+# new: packaging/linux-nova changed since the release before, and the
 # version must have too. release.yml checks it before anything is built.
 # unbuilt: the kernel is not in the kernel cache (kernel.yml), and the
-# release at or before <commit> must not have shipped its version: a lost
-# cache, built again on a newer snapshot, is another build under it.
+# release before must not have shipped its version: a lost cache, built
+# again on a newer snapshot, is another build under it.
 #
 # With no release before, both pass. A failure says to raise pkgrel.
 set -euo pipefail
@@ -25,12 +28,11 @@ set -euo pipefail
 usage() { sed -n '2,/^set /p' "$0" | sed '$d; s/^# \{0,1\}//' >&2; exit 2; }
 die() { echo "kernel-version-check: $*" >&2; exit 1; }
 
-case ${1:-} in
-  new) (($# == 1)) || usage; since=HEAD^ ;;
-  unbuilt) (($# == 2)) || usage; since=$2 ;;
-  *) usage ;;
-esac
-cd "$(git rev-parse --show-toplevel)"
+mode=${1:-}
+[[ ($mode == new || $mode == unbuilt) && $# -le 2 ]] || usage
+building=${2:-}
+top=$(git rev-parse --show-toplevel)
+cd "$top"
 recipe=packaging/linux-nova
 
 # A PKGBUILD's version, from the PKGBUILD on stdin, as makepkg reads it.
@@ -38,23 +40,40 @@ version_of() {
   env -i PATH="$PATH" CARCH=x86_64 bash -c 'source /dev/stdin >/dev/null 2>&1; printf "%s\n" "${epoch:+$epoch:}$pkgver-$pkgrel"'
 }
 
-release=$(git describe --tags --abbrev=0 --match 'v[0-9]*' "$since" 2>/dev/null) || exit 0
-git cat-file -e "$release:$recipe/PKGBUILD" 2>/dev/null || exit 0
+tags=$(git tag --list 'v[0-9]*' --merged HEAD)
+before=0
+while IFS= read -r tag; do
+  [[ -z $tag || $tag == "$building" ]] || before=1
+done <<<"$tags"
+if ((!before)); then
+  echo "kernel-version-check: no release before this one"
+  exit 0
+fi
+exclude=()
+[[ -z $building ]] || exclude=(--exclude "$building")
+release=$(git describe --tags --abbrev=0 --match 'v[0-9]*' "${exclude[@]}" HEAD)
+if ! git cat-file -e "$release:$recipe/PKGBUILD" 2>/dev/null; then
+  echo "kernel-version-check: $release had no $recipe"
+  exit 0
+fi
 now=$(version_of <"$recipe/PKGBUILD")
 shipped=$(git show "$release:$recipe/PKGBUILD" | version_of)
+[[ $now =~ ^([0-9]+:)?[^-:]+-[^-:]+$ && $shipped =~ ^([0-9]+:)?[^-:]+-[^-:]+$ ]] ||
+  die "no version read from $recipe/PKGBUILD (now $now, in $release $shipped)"
 
-case $1 in
+raise="raise pkgrel (every tag counts as a release that shipped it: a failed candidate's is deleted, docs/releasing.md)"
+case $mode in
   new)
     if git diff --quiet "$release" HEAD -- "$recipe"; then
       echo "kernel-version-check: $recipe as $release had it, linux-nova $now"
       exit 0
     fi
     [[ $now != "$shipped" ]] ||
-      die "$recipe changed since $release, but linux-nova is still $now: raise pkgrel"
+      die "$recipe changed since $release, but linux-nova is still $now: $raise"
     ;;
   unbuilt)
     [[ $now != "$shipped" ]] ||
-      die "linux-nova $now is not in the kernel cache, and $release shipped it: a build now would be another under the same version; raise pkgrel"
+      die "linux-nova $now is not in the kernel cache, and $release shipped it: a build now would be another under the same version; $raise"
     ;;
 esac
 echo "kernel-version-check: linux-nova $now, after $shipped in $release"

@@ -83,7 +83,7 @@ jobs:
       # reach the systems that have that build, though NVIDIA's modules built
       # against it would. Before hours of building.
       - name: linux-nova has a new version where it changed
-        run: tools/kernel-version-check new
+        run: tools/kernel-version-check new "$TAG"
       - id: pin
         name: Pin the Arch snapshot
         env:
