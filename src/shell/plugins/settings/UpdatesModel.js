@@ -45,7 +45,7 @@ function summary(status, check, alive, appsBusy) {
   // Center's to say.
   if (s === "problems") s = "done"
   if (s === "running") return { detail: (status.text || "Updating") + "…", action: "" }
-  if (appsBusy) return { detail: "The App Center is updating apps. Nova can be updated once it is done.", action: "" }
+  if (appsBusy) return { detail: "The App Center is updating apps. Nova can be updated once that is done, or stopped there.", action: "" }
   if (s === "failed") return { detail: "The update did not finish: " + sentence(status.error || "it failed"), action: "retry" }
   if (s === "stopped") return { detail: "The update stopped before it finished.", action: "retry" }
   if (s === "done" && status.restart === true) return { detail: "Restart to finish the update.", action: "restart" }

@@ -46,7 +46,7 @@ ShellRoot {
     check(Model.summary(restart, "current", true).action === "restart", "installed, a restart to finish")
     check(Model.summary(done, "current", true).detail === "Nova is up to date.", "done: the check speaks again")
     check(JSON.stringify(Model.summary(problemsRestart, "current", true)) === '{"detail":"Restart to finish the update.","action":"restart"}', "a run that had the apps too: Nova's end alone, the apps' are the App Center's")
-    check(JSON.stringify(Model.summary(none, "available 1.2.0", true, true)) === '{"detail":"The App Center is updating apps. Nova can be updated once it is done.","action":""}', "while the apps' run goes, Nova's waits")
+    check(JSON.stringify(Model.summary(none, "available 1.2.0", true, true)) === '{"detail":"The App Center is updating apps. Nova can be updated once that is done, or stopped there.","action":""}', "while the apps' run goes, Nova's waits")
     check(Model.summary(running, "", true, true).detail === "Downloading…", "and Nova's own run, under way, is said first")
 
     check(Model.availableVersion("available 1.1.0") === "1.1.0" && Model.availableVersion("available 1.1.0 apps google-chrome") === "1.1.0" && Model.availableVersion("current") === "", "the release for its notes")
