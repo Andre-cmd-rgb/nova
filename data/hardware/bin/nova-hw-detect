@@ -132,7 +132,12 @@ children() { # rel
       [[ -d $dir ]] || continue
       name=${dir%/}
       name=${name##*/}
-      [[ $name =~ ^[a-z0-9][a-z0-9._-]*$ && $name != etc ]] || continue
+      [[ $name != etc ]] || continue
+      if [[ ! $name =~ ^[a-z0-9][a-z0-9._-]*$ ]]; then
+        # Nova's are checked by its tests; the owner's are said.
+        [[ $root != "$mine" ]] || printf 'nova-hw-detect: %q is passed over: a profile'\''s folder is named in a-z, 0-9, ., _ and -, beginning with a letter or digit\n' "${dir%/}" >&2
+        continue
+      fi
       [[ " ${below[*]} " == *" $name "* ]] || below+=("$name")
     done
   done

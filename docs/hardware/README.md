@@ -18,6 +18,7 @@ profiles/
 - **A folder without one only groups** the profiles below it.
 - **Everything a folder holds applies to every profile below it.** A setting every ThinkPad needs goes in `thinkpad/` once, not in each model's folder.
 - **A profile's name is its folder's name**, so each folder has a name no other folder in the tree has. `nova-hw-detect` prints it, and the model's notes are `docs/hardware/<name>.md`.
+- **A folder's name** is in lowercase letters, digits, `.`, `_` and `-`, and begins with a letter or digit: `thinkpad-p1-gen4i`, not `ThinkPad P1`. A folder named otherwise is passed over, with a warning for one of your own (below). `etc` is the name of a profile's files for `/etc`, not of a profile.
 
 ## Matching
 
@@ -49,7 +50,7 @@ Every folder from the top down to the profile applies, the maker's first and the
 |---|---|---|
 | `match` | which computers the folder is for | each folder's is its own |
 | `packages` | Arch packages, one a line, `#` for comments: the installer installs them and `nova update` keeps them installed | all of them count, top first |
-| `etc/` | files for `/etc` (modprobe, NetworkManager, boot entries, `nova/power.conf.d`), copied there by `nova-hw-apply` at every install and update of Nova, readable by all (0644, whatever the profile's mode), and removed again when they are gone from the profile. A file already in `/etc` that `nova-hw-apply` did not put there is never replaced, so never removed: it says so and leaves it. So it does with a file it cannot install (one whose folder in `/etc` is a file) and a file whose name has a control character, such as a newline | the lower folder's file replaces the upper one's of the same path |
+| `etc/` | files for `/etc` (modprobe, NetworkManager, boot entries, `nova/power.conf.d`), copied there by `nova-hw-apply` at every install and update of Nova, readable by all (0644, whatever the profile's mode), and removed again when they are gone from the profile, with a folder of theirs that is then empty (not one a package owns, such as `/etc/modprobe.d`). A file already in `/etc` that `nova-hw-apply` did not put there is never replaced, so never removed: it says so and leaves it. So it does with a file it cannot install (one whose folder in `/etc` is a file), a link, and a file whose name has a control character, such as a newline. A full disk leaves the old file whole | the lower folder's file replaces the upper one's of the same path |
 | `hyprland.lua` | Hyprland settings, run as Hyprland loads its config: a display's scale, the environment of what it starts | each runs, top first, so the lower one wins |
 | `uwsm-env` | the session's environment before Hyprland starts, installed as `/usr/share/uwsm/env.d/20-nova-<folder>` | each is its own file |
 
@@ -95,6 +96,7 @@ sudo nova hw apply
 - **To add to one of Nova's profiles**, make a folder at the same place in your tree: `/etc/nova/hardware/lenovo/thinkpad/thinkpad-p1-gen4i/`. It needs no match file; Nova's is used. Your files come after all of Nova's, so yours win where both have one.
 - **For a model Nova knows the maker or series of**, put it under theirs, `/etc/nova/hardware/lenovo/thinkpad/thinkpad-x1-carbon-gen11/`, so their folders apply to it too.
 - **Your folders are looked at first** at each level, so a profile of yours wins over one of Nova's that also fits. It then replaces Nova's profile entirely: a profile of yours, with its own match file, that fits a P1 means none of Nova's P1 files apply. To keep Nova's and add to it, use a folder at the same place, as above.
+- **Its files are plain files**: `nova hw apply` passes over a link in `etc/`, and says so, as what it points to is not part of the profile.
 - **Give a profile of yours a name of its own.** Nova knows a model by its profile's name (the P1's GPU switch is for `thinkpad-p1-gen4i`), so a profile of yours somewhere else with the name of one of Nova's is passed over, and `nova hw detect` says so.
 - **After a change**, `sudo nova hw apply` puts its `etc/` files in place (and takes away the ones you removed), `nova update` installs its packages, and its `hyprland.lua` is read at the next login. A file in `etc/modprobe.d` or `etc/limine-entry-tool.d` is read at boot, so then also run `sudo limine-update`, which builds each kernel's image and boot entry again, and restart.
 - **A `uwsm-env` in your tree is not read**, as only Nova's are installed where uwsm looks. Put the session's variables in `~/.config/uwsm/env` instead.

@@ -198,6 +198,23 @@ folders() {
 
 # Nova knows a model by its profile's name: a desktop the owner named
 # thinkpad-p1-gen4i would have been given the P1's GPU switch.
+@test "a folder of the owner's that a profile cannot be named is passed over, and said" {
+  folder --mine My-Desktop 'board_name=B650 AORUS ELITE AX'
+  folder --mine 'my desktop' 'board_name=B650 AORUS ELITE AX'
+  folder --mine my-desktop/etc
+  computer "board_name=B650 AORUS ELITE AX"
+  run --separate-stderr "$detect"
+  [ "$status" -eq 1 ]
+  [ -z "$output" ]
+  [ "$stderr" = "$(lines \
+    "nova-hw-detect: $NOVA_HARDWARE_LOCAL/My-Desktop is passed over: a profile's folder is named in a-z, 0-9, ., _ and -, beginning with a letter or digit" \
+    "nova-hw-detect: $NOVA_HARDWARE_LOCAL/my\\ desktop is passed over: a profile's folder is named in a-z, 0-9, ., _ and -, beginning with a letter or digit")" ]
+  folder --mine my-desktop 'board_name=B650 AORUS ELITE AX'
+  run --separate-stderr "$detect"
+  [ "$status" -eq 0 ]
+  [ "$output" = my-desktop ]
+}
+
 @test "a profile of the owner's somewhere else may not have the name of one of Nova's" {
   folder lenovo
   folder lenovo/thinkpad
@@ -336,6 +353,79 @@ folders() {
   [ -d "$NOVA_ROOT/etc/zz.conf" ]
   [ ! -e "$NOVA_ROOT/etc/modprobe.d/a..b.conf" ]
   [ ! -s "$NOVA_ROOT/var/lib/nova/hardware-files" ]
+}
+
+@test "a link in a profile is passed over, and a folder a removal empties goes, unless a package owns it" {
+  folder --mine my-desktop 'board_name=B650 AORUS ELITE AX'
+  write_file "$NOVA_HARDWARE_LOCAL/my-desktop/etc/modprobe.d/a.conf" a
+  write_file "$NOVA_HARDWARE_LOCAL/my-desktop/etc/my-tool/deep/b.conf" b
+  write_file "$SCRATCH/elsewhere" "not the profile's"
+  ln -s "$SCRATCH/elsewhere" "$NOVA_HARDWARE_LOCAL/my-desktop/etc/modprobe.d/c.conf"
+  # pacman's database: kmod owns /etc/modprobe.d.
+  write_file "$NOVA_ROOT/var/lib/pacman/local/kmod-34-1/files" $'%FILES%\netc/\netc/modprobe.d/\n'
+  computer board_name='B650 AORUS ELITE AX'
+  run "$apply"
+  [ "$status" -eq 0 ]
+  [ "$output" = "nova-hw-apply: $NOVA_HARDWARE_LOCAL/my-desktop/etc/modprobe.d/c.conf is passed over: a profile holds plain files, not links" ]
+  [ ! -e "$NOVA_ROOT/etc/modprobe.d/c.conf" ]
+  [ "$(cat "$NOVA_ROOT/var/lib/nova/hardware-files")" = "$(lines modprobe.d/a.conf my-tool/deep/b.conf)" ]
+  rm -r "$NOVA_HARDWARE_LOCAL/my-desktop/etc"
+  run "$apply"
+  [ "$status" -eq 0 ]
+  [ -d "$NOVA_ROOT/etc/modprobe.d" ]
+  [ ! -e "$NOVA_ROOT/etc/my-tool" ]
+  [ -d "$NOVA_ROOT/etc" ]
+}
+
+# A full disk once left a profile's file cut short and unlisted (install
+# took the old one away first), or every file it had installed unlisted (the
+# list did not fit after them). The root is a 64 KiB tmpfs in a mount
+# namespace of the test's own, mounted as this user (unshare -U
+# --map-current-user, never -r: as root, nova-hw-apply reads no NOVA_ROOT and
+# would act on the real /).
+@test "a full disk leaves every file whole and listed, or /etc as it was" {
+  unshare -U --map-current-user --keep-caps -m true 2>/dev/null || skip "no user namespaces here to mount a small disk in"
+  folder --mine my-desktop 'board_name=B650 AORUS ELITE AX'
+  head -c 20000 /dev/zero | tr '\0' x >"$SCRATCH/big"
+  write_file "$NOVA_HARDWARE_LOCAL/my-desktop/etc/modprobe.d/a.conf" "$(cat "$SCRATCH/big")"
+  computer board_name='B650 AORUS ELITE AX'
+  cat >"$SCRATCH/full-disk" <<'SH'
+set -eu
+[ "$(id -u)" != 0 ]
+mount -t tmpfs -o size=64k tmpfs "$NOVA_ROOT"
+mkdir -p "$NOVA_ROOT/etc/modprobe.d" "$NOVA_ROOT/var/lib/nova"
+echo old >"$NOVA_ROOT/etc/modprobe.d/a.conf"
+chmod 644 "$NOVA_ROOT/etc/modprobe.d/a.conf"
+echo modprobe.d/a.conf >"$NOVA_ROOT/var/lib/nova/hardware-files"
+# Room for the list, not for the new a.conf: 8 KiB left.
+head -c 8192 /dev/zero >"$NOVA_ROOT/spare"
+head -c 1048576 /dev/zero >"$NOVA_ROOT/filler" 2>/dev/null || true
+rm "$NOVA_ROOT/spare"
+status=0; "$1" 2>"$2" || status=$?
+echo "room for the list: exit $status, $(cat "$NOVA_ROOT/etc/modprobe.d/a.conf") $(stat -c %a "$NOVA_ROOT/etc/modprobe.d/a.conf"), listed $(cat "$NOVA_ROOT/var/lib/nova/hardware-files"), $(ls -A "$NOVA_ROOT/etc/modprobe.d" | tr '\n' ' ')"
+grep -c 'could not be installed' "$2"
+# No room at all: nothing is done.
+mkdir -p "$NOVA_HARDWARE_LOCAL/my-desktop/etc/modprobe.d"
+echo b >"$NOVA_HARDWARE_LOCAL/my-desktop/etc/modprobe.d/b.conf"
+head -c 1048576 /dev/zero >>"$NOVA_ROOT/filler" 2>/dev/null || true
+status=0; "$1" 2>"$2" || status=$?
+echo "no room: exit $status, $(ls -A "$NOVA_ROOT/etc/modprobe.d" | tr '\n' ' ')listed $(tr '\n' ' ' <"$NOVA_ROOT/var/lib/nova/hardware-files")"
+cat "$2"
+# Room again: both go in.
+rm "$NOVA_ROOT/filler"
+status=0; "$1" 2>"$2" || status=$?
+echo "room: exit $status, $(wc -c <"$NOVA_ROOT/etc/modprobe.d/a.conf") bytes, listed $(tr '\n' ' ' <"$NOVA_ROOT/var/lib/nova/hardware-files")"
+SH
+  # What apply says goes outside the small disk, which it would take room on.
+  run unshare -U --map-current-user --keep-caps -m bash "$SCRATCH/full-disk" "$apply" "$SCRATCH/said"
+  echo "$output"
+  [ "$status" -eq 0 ]
+  [ "$output" = "$(lines \
+    "room for the list: exit 0, old 644, listed modprobe.d/a.conf, a.conf " \
+    1 \
+    "no room: exit 1, a.conf listed modprobe.d/a.conf " \
+    "nova-hw-apply: cannot write $NOVA_ROOT/var/lib/nova/hardware-files, so /etc is left as it is" \
+    "room: exit 0, 20000 bytes, listed modprobe.d/a.conf modprobe.d/b.conf ")" ]
 }
 
 @test "a profile's packages are every folder's list, from the top down and the owner's last, each once" {
