@@ -70,9 +70,11 @@ Column {
       if (root.listed && root.visible) root.load()
     }
   }
+  // An app with no entry (or none named) by its id's last part
+  // (Privacy.idName): "Discord", not "com.discordapp.Discord".
   function nameOf(id) {
     const entry = entryOf(id)
-    return entry && entry.name ? entry.name : id
+    return entry && entry.name ? entry.name : Privacy.idName(id)
   }
   function iconOf(icon) {
     return apps && icon ? apps.iconSource(icon) : ""

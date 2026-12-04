@@ -9,7 +9,8 @@ import "plugins/settings" as Settings
 // desktop entry that comes (an install) gives its rows its name and its
 // icon, the switches' and the sandboxed apps' list's alike, and the page
 // reads nova privacy again, so that a Flatpak installed meanwhile is
-// listed; one that goes takes the name and the icon away.
+// listed; one that goes takes the name and the icon away, back to the
+// id's last part.
 ShellRoot {
   id: test
 
@@ -89,7 +90,7 @@ ShellRoot {
   }
 
   function listed() {
-    same(labels("Maps"), ["org.example.Maps", "org.example.Maps"], "before: Maps by its id, a switch and a row")
+    same(labels("Maps"), ["Maps", "Maps"], "before: Maps by its id's last part, a switch and a row")
     same(iconed(""), [], "  and no icons")
     listFile.setText(JSON.stringify({ store: true, apps: [
       { id: "org.example.Maps", flatpak: true, direct: [], permissions: { location: "no" } },
@@ -99,15 +100,15 @@ ShellRoot {
 
   function installed() {
     Privacy.entries = [
-      { id: "org.example.Maps", name: "Maps", icon: "maps", startupClass: "", command: ["maps"] },
+      { id: "org.example.Maps", name: "Maps and Places", icon: "maps", startupClass: "", command: ["maps"] },
       { id: "org.example.New", name: "New", icon: "new", startupClass: "", command: ["new"] }
     ]
-    same(labels("Maps"), ["Maps", "Maps"], "an entry that comes names Maps' switch and row")
-    same(iconed("Maps"), ["Maps", "Maps"], "  and gives both its icon")
+    same(labels("Maps"), ["Maps and Places", "Maps and Places"], "an entry that comes names Maps' switch and row")
+    same(iconed("Maps"), ["Maps and Places", "Maps and Places"], "  and gives both its icon")
     when(() => labels("New").length === 2, "a Flatpak installed while the page is open is listed", () => {
       same(labels("New"), ["New", "New"], "a Flatpak installed while the page is open is listed: the page reads nova privacy again")
       Privacy.entries = []
-      same(labels("Maps"), ["org.example.Maps", "org.example.Maps"], "an entry that goes: its id again")
+      same(labels("Maps"), ["Maps", "Maps"], "an entry that goes: its id's last part again")
       same(iconed(""), [], "  and no icons")
       end()
     })

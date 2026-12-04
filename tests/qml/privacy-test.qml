@@ -133,15 +133,19 @@ ShellRoot {
 
     // nova-sessiond's word on who holds a camera's device.
     // A Flatpak with no entry of its own, whose program names itself as
-    // Chrome's: named by its sandbox's id, which nova-sessiond gives.
+    // Chrome's: named by its sandbox's id, which nova-sessiond gives, its
+    // last part.
     cameraFile.setText('[{"command":"chrome","entry":"google-chrome","pids":[4242,4250]},{"command":"ffmpeg","entry":"","pids":[7000]},'
       + '{"command":"google-chrome-stable","entry":"org.example.Poser","pids":[6100]}]\n')
     wait(() => Privacy.cameraInUse, holders)
   }
 
   function holders() {
-    check("an app holding a camera's device uses the camera, by its entry", names("camera"), ["Google Chrome", "ffmpeg", "org.example.Poser"])
-    check("  in the tip", Privacy.tip, "Camera: Google Chrome, ffmpeg and org.example.Poser")
+    check("an app holding a camera's device uses the camera, by its entry", names("camera"), ["Google Chrome", "ffmpeg", "Poser"])
+    check("  in the tip", Privacy.tip, "Camera: Google Chrome, ffmpeg and Poser")
+    check("an app known by its id alone is called by the id's last part, a program by its name",
+      ["com.discordapp.Discord", "org.example.Poser", "python3.12", "ffmpeg", "a.b", ""].map(Privacy.idName),
+      ["Discord", "Poser", "python3.12", "ffmpeg", "a.b", ""])
     cameraFile.setText("[]\n")
     wait(() => !Privacy.cameraInUse, closed)
   }

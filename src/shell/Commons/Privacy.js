@@ -129,9 +129,17 @@ function uses(nodes, links, holders) {
     if (command === "" && entry === "") return
     // Named by its entry's id where it has one (a Flatpak's, by its
     // sandbox), not by the program, which names itself.
-    out.camera.push({ names: [entry, command].filter(String), label: entry || command, icon: "", entry: entry, streams: [], muted: false })
+    out.camera.push({ names: [entry, command].filter(String), label: entry ? idName(entry) : command, icon: "", entry: entry, streams: [], muted: false })
   })
   return out
+}
+
+// What to call an app known by its id alone, as a Flatpak's is
+// (com.discordapp.Discord): its last part, "Discord", for its row's name and
+// letter. Anything else, a program's name too (python3.12), as it is.
+function idName(id) {
+  var text = String(id || "")
+  return /^[A-Za-z][A-Za-z0-9_-]*(\.[A-Za-z0-9_-]+){2,}$/.test(text) ? text.slice(text.lastIndexOf(".") + 1) : text
 }
 
 // The desktop entry among <entries> (DesktopEntries' own, or a test's plain
@@ -174,7 +182,7 @@ function named(found, entries) {
   KINDS.forEach(function (kind) {
     ;((found || {})[kind] || []).forEach(function (use) {
       var entry = findEntry(use.entry ? [use.entry] : use.names, entries)
-      var name = entry ? String(entry.name || entry.id) : (use.label || use.names[0] || "An app")
+      var name = entry ? String(entry.name || idName(entry.id)) : (use.label || use.names[0] || "An app")
       var key = entry ? "entry:" + entry.id : "name:" + name
       var row = out[kind].find(function (r) { return r.key === key })
       if (row) {

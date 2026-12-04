@@ -116,6 +116,7 @@ QtObject {
   // "Camera", "Microphone", "Screen Sharing"; "In use now by Firefox", or
   // "Not in use".
   function title(kind) { return Model.title(kind) }
+  function idName(id) { return Model.idName(id) }
   function status(kind) { return Model.status(using[kind] || []) }
   // The apps that use a kind, by name: "Firefox and Discord".
   function names(kind) { return Model.names(using[kind] || []) }

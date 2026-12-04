@@ -169,16 +169,16 @@ ShellRoot {
       () => {
         same(lines().filter(l => l[0] === "Not in use").length, 3, "the camera, the microphone and screen sharing: not in use")
         same(switches(), [
-          ["org.example.Camera", true, ""],
-          ["org.example.Maps", false, ""],
-          ["org.example.Camera", false, "Asks first"]
+          ["Camera", true, ""],
+          ["Maps", false, ""],
+          ["Camera", false, "Asks first"]
         ], "a switch for each answer: the camera allowed, the location not, notifications asked each time")
-        same(lines().filter(l => l[0].startsWith("org.example.")), [
-          ["org.example.Camera", ""],
-          ["org.example.Maps", "Uses the microphone without asking"],
-          ["org.example.Quiet", "Has asked for nothing"]
-        ], "the sandboxed apps, with what they use without asking")
-        same(button("Reset", line("org.example.Quiet")).enabled, false, "Reset is offered only where there is something to forget")
+        same(lines().filter(l => ["Camera", "Maps", "Quiet"].indexOf(l[0]) >= 0), [
+          ["Camera", ""],
+          ["Maps", "Uses the microphone without asking"],
+          ["Quiet", "Has asked for nothing"]
+        ], "the sandboxed apps, with what they use without asking, by their ids' last parts (no entry names them)")
+        same(button("Reset", line("Quiet")).enabled, false, "Reset is offered only where there is something to forget")
         same(lines().filter(l => ["Location services", "Weather", "Night light"].indexOf(l[0]) >= 0), [
           ["Location services", "Nova has no location service. A website can still ask your browser where you are; the browser asks you first."],
           ["Weather", "Finds your town from your network address, through wttr.in"]
@@ -193,16 +193,17 @@ ShellRoot {
         same(line("Firefox").detail, "In use now", "an app recording shows under the microphone")
       },
       until(() => iconShown(line("Firefox")), "  with its app's icon"),
-      // Two of the sandboxed apps gain menu entries (named as their ids, so
-      // that their rows keep their labels): their rows gain their icons.
+      // Two of the sandboxed apps gain menu entries (named as their ids'
+      // last parts, so that their rows keep their labels): their rows gain
+      // their icons.
       () => {
         Privacy.entries = Privacy.entries.concat(["org.example.Camera", "org.example.Maps"]
-          .map(id => ({ id: id, name: id, icon: id, startupClass: "", command: [id] })))
+          .map(id => ({ id: id, name: id.split(".").pop(), icon: id, startupClass: "", command: [id] })))
       },
-      until(() => iconShown(switchFor("org.example.Camera")) && iconShown(line("org.example.Maps")),
+      until(() => iconShown(switchFor("Camera")) && iconShown(line("Maps")),
         "the sandboxed apps' switches and rows show their icons"),
       () => {
-        for (const row of [switchFor("org.example.Camera"), line("org.example.Maps")]) {
+        for (const row of [switchFor("Camera"), line("Maps")]) {
           const cut = hairlineAbove(row)
           same(!!cut && Math.abs(cut.mapToItem(row, 0, 0).x - nameX(row)) < 0.5 && Math.abs(row.textX - nameX(row)) < 0.5
             && nameX(row) > Style.spacing.rowPaddingX, true, "the hairline above " + row.label + "'s row starts at its name, past the icon")
@@ -220,14 +221,14 @@ ShellRoot {
         firefox.audio.muted = false
         Privacy.groups = []
 
-        switchFor("org.example.Maps").clicked()
-        same(switches()[1], ["org.example.Maps", true, ""], "a switch turned shows at once")
+        switchFor("Maps").clicked()
+        same(switches()[1], ["Maps", true, ""], "a switch turned shows at once")
       },
       until(() => ran().length === 1, "the switch runs nova privacy"),
       () => {
         same(ran(), ["allow org.example.Maps location"], "  allow, with the app and the permission")
-        button("Reset", line("org.example.Camera")).clicked()
-        same(switches().map(s => s[0]), ["org.example.Maps"], "Reset forgets the app's answers at once")
+        button("Reset", line("Camera")).clicked()
+        same(switches().map(s => s[0]), ["Maps"], "Reset forgets the app's answers at once")
       },
       until(() => ran().length === 2, "Reset runs nova privacy"),
       () => {
@@ -235,10 +236,10 @@ ShellRoot {
         failFile.setText("yes\n")
       },
       until(() => test.failing, "the stub is told to fail"),
-      () => switchFor("org.example.Maps").clicked(),
+      () => switchFor("Maps").clicked(),
       until(() => page.failure !== "", "a change that fails is said"),
       () => same(shownTexts("The permission store refused the change.").map(inColumn), [true], "  in one line, with nova privacy's reason, under the group"),
-      until(() => !switchFor("org.example.Maps").checked, "  and undone as the page reads the answers again"),
+      until(() => !switchFor("Maps").checked, "  and undone as the page reads the answers again"),
     ])
   }
 }
