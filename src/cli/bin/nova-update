@@ -47,6 +47,11 @@
 #   --apps-install                  Chrome too where it is missing (VS Code only
 #                                   with --only visual-studio-code-bin)
 #
+# A build of Chrome or VS Code goes on for an hour at most, and is stopped
+# once it has said nothing for ten minutes when nobody is there to answer it;
+# Ctrl+C stops it too. What it did not build is left as it is, said with the
+# rest, and Nova's update goes on.
+#
 # Exit status: 0 done; 4 finished with problems: Nova is updated, and Chrome
 # or VS Code could not be (which one is said, and how to try again); 3 Nova is
 # installed but its boot entries do not check out; 2 declined; 1 failed.
@@ -68,7 +73,9 @@
 #
 # Environment (for tests and forks): NOVA_UPDATE_REPO (owner/name), NOVA_UPDATE_API,
 # GITHUB_TOKEN (raises the API rate limit), NOVA_UPDATE_CHECK_TTL (seconds),
-# NOVA_UPDATE_KEY (the armored public key release.toml is checked against).
+# NOVA_UPDATE_KEY (the armored public key release.toml is checked against),
+# NOVA_UPDATE_BUILD_STALL and NOVA_UPDATE_BUILD_LIMIT (seconds: an app build's
+# silence, and its whole time).
 set -euo pipefail
 
 NOVA_UPDATE_REPO=${NOVA_UPDATE_REPO:-Andre-cmd-rgb/nova}
@@ -83,6 +90,8 @@ CACHE_TTL=${NOVA_UPDATE_CHECK_TTL:-1800}
 CACHE_FILE=${NOVA_UPDATE_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/nova/update-check}
 CANDIDATES=${NOVA_UPDATE_CANDIDATES:-${XDG_CONFIG_HOME:-$HOME/.config}/nova/update-candidates}
 RELEASE_KEY=${NOVA_UPDATE_KEY:-/usr/share/pacman/keyrings/nova.gpg}
+BUILD_STALL=${NOVA_UPDATE_BUILD_STALL:-600}
+BUILD_LIMIT=${NOVA_UPDATE_BUILD_LIMIT:-3600}
 
 die() {
   printf 'nova-update: %s\n' "$*" >&2
@@ -407,6 +416,9 @@ main() {
   if (( apps_only && system_only )); then
     die "--apps-only and --system-only leave nothing to update together"
   fi
+  if [[ -n $want ]] && (( apps_only )); then
+    die "--version moves Nova, which --apps-only leaves as it is: give one of them"
+  fi
   if [[ -n $only_app ]] && (( ! apps_only )); then
     die "--only is for the apps alone: add --apps-only"
   fi
@@ -454,6 +466,10 @@ update_apps() {
   # nova update, the upgrade test), the apps behind are named, and wait for
   # nova apps update run as yourself: that is no problem of the release.
   if (( ${NOVA_UPDATE_EUID:-$EUID} == 0 )); then
+    if [[ -n $flatpak_only ]]; then
+      echo "$flatpak_only is not updated as root, whose Flathub apps are not yours: run nova update --apps-only --only $flatpak_only as yourself."
+      return 0
+    fi
     behind=$("$APPS" --check 2>/dev/null) || return 0
     # shellcheck disable=SC2086 # the apps, a word each
     [[ $behind != "apps "* ]] || echo "$(app_list ${behind#apps }) can be updated with nova apps update, run as yourself."
@@ -566,10 +582,12 @@ flatpak_updates_said() {
 # In a terminal too, Chrome and VS Code are built before the root step that
 # installs the release, or a repair, and go in with it: one password for
 # both, as in the App Center. Not with Nova alone, nor as root (makepkg
-# refuses root; update_apps names them). update_apps then has Flathub's left.
+# refuses root; update_apps names them), nor before an update that did not
+# finish is finished: the system first, and update_apps builds them after
+# it. update_apps then has Flathub's left.
 apps_built=0 apps_unsaid=0
 apps_first() {
-  (( ! system_only )) || return 0
+  (( ! system_only && ! finishing )) || return 0
   (( ${NOVA_UPDATE_EUID:-$EUID} != 0 )) || return 0
   build_apps
   apps_built=1
@@ -1023,29 +1041,25 @@ package_version() { # app file
 
 # Chrome and VS Code, behind (or Chrome missing, with --apps-install), built into
 # $build; their files are in packages afterwards, for the root step, and each
-# app built is in built as "<app> <commit> <file>".
+# app built is in built as "<app> <commit> <file>". What stopped the build
+# (watch_build) leaves the app it was at, and those after it, as they are.
 build_apps() {
   local cache=${XDG_CACHE_HOME:-$HOME/.cache}/nova
   mkdir -p "$cache"
   build=$(mktemp -d "$cache/update-build.XXXXXX")
   local -a flags=(--build "$build")
   (( apps_install )) || flags+=(--update)
-  # Settings' and the App Center's runs, and --yes: no question asked.
-  (( ! assume_yes )) || flags+=(--noconfirm)
-  local line rc=0
-  if [[ -n $STATUS ]]; then
-    # Not in a condition: set -e stays on inside it. What did not build is in
-    # the result.
-    "$APPS" "${flags[@]}" "${apps_flags[@]}" 2>&1 | while IFS= read -r line; do
-      printf '%s\n' "$line"
-      # "==> google-chrome" as each app starts; makepkg's own "==> " lines say more.
-      [[ ! $line =~ ^==\>\ ([a-z0-9@._+-]+)$ ]] || at_work -1 "Building" "${BASH_REMATCH[1]}"
-    done || true
-  else
-    # In a terminal, as it is: a recipe that changed is shown there, and
-    # built if you say so (nova apps install).
-    "$APPS" "${flags[@]}" "${apps_flags[@]}" || rc=$?
-  fi
+  # Settings' and the App Center's runs, and --yes: no question asked. In a
+  # terminal, a recipe that changed is shown there, and built if you say so.
+  local ask=0
+  if (( assume_yes )); then flags+=(--noconfirm); else flags+=(--ask) ask=1; fi
+  local log=$build/output rc=0
+  : >"$log"
+  # In a session of its own, so that the whole of it, git, makepkg and curl,
+  # can be stopped together, and Ctrl+C reaches this alone; stdin as it is,
+  # for the question.
+  GIT_TERMINAL_PROMPT=0 setsid "$APPS" "${flags[@]}" "${apps_flags[@]}" >"$log" 2>&1 <&0 &
+  watch_build "$!" "$log" "$ask" || rc=$?
   local kind app commit file
   # Failed with no word of which: one of them, unnamed.
   (( rc == 0 )) || [[ -s $build/result ]] || apps_unsaid=1
@@ -1058,6 +1072,81 @@ build_apps() {
       *) not_updated "$app" "it could not be built" ;;
     esac
   done <"$build/result"
+}
+
+# The apps the build in <log> began since last asked, from its "==> <app>"
+# lines, each said as it starts (at_work): watch_build's at, and heard, the
+# lines it has had.
+heard_apps() { # log
+  local -a lines
+  mapfile -t lines < <(grep -E '^==> [a-z0-9@._+-]+$' "$1" || true)
+  while (( heard < ${#lines[@]} )); do
+    at=${lines[heard]#==> }
+    heard=$((heard + 1))
+    at_work -1 "Building" "$at"
+  done
+}
+
+# "10 minutes", "1 hour", "5 seconds".
+span() { # seconds
+  local n=$1 unit=second
+  if (( n >= 3600 && n % 3600 == 0 )); then n=$((n / 3600)) unit=hour
+  elif (( n >= 60 && n % 60 == 0 )); then n=$((n / 60)) unit=minute; fi
+  (( n == 1 )) || unit+=s
+  echo "$n $unit"
+}
+
+# The build started as <pid>, its output going to <log>: copied out as it
+# comes, its app said as it starts one ("==> google-chrome"), and stopped,
+# all of it, on Ctrl+C, after BUILD_LIMIT, or, with nobody there to answer
+# a question (<ask> 0), after BUILD_STALL with no word from it. Its exit
+# status; what it was at when stopped is not updated, and says why.
+watch_build() { # pid log ask
+  local pid=$1 log=$2 ask=$3 shown size=0 now quiet=$SECONDS began=$SECONDS stopped='' at='' heard=0 rc=0
+  tail -s 0.2 -n +1 -f --pid="$pid" "$log" &
+  shown=$!
+  trap 'stopped=interrupted' INT
+  while kill -0 "$pid" 2>/dev/null; do
+    now=$(stat -c %s "$log" 2>/dev/null) || now=$size
+    if (( now != size )); then
+      size=$now quiet=$SECONDS
+      heard_apps "$log"
+    fi
+    if [[ -z $stopped ]]; then
+      if (( ! ask && SECONDS - quiet >= BUILD_STALL )); then stopped=stalled
+      elif (( SECONDS - began >= BUILD_LIMIT )); then stopped=slow; fi
+    fi
+    [[ -z $stopped ]] || break
+    sleep 1 || true
+  done
+  if [[ -n $stopped ]]; then
+    kill -TERM -- "-$pid" 2>/dev/null || kill -TERM "$pid" 2>/dev/null || true
+    for _ in 1 2 3 4 5 6 7 8 9 10; do
+      kill -0 "$pid" 2>/dev/null || break
+      sleep 1 || true
+    done
+    kill -KILL -- "-$pid" 2>/dev/null || true
+  fi
+  wait "$pid" 2>/dev/null || rc=$?
+  wait "$shown" 2>/dev/null || true
+  trap - INT
+  heard_apps "$log"
+  [[ -n $stopped ]] || return "$rc"
+  local why said
+  case $stopped in
+    interrupted) why="its build was stopped" said="was stopped with Ctrl+C" ;;
+    stalled) why="its build stopped: nothing happened for $(span "$BUILD_STALL")" said="said nothing for $(span "$BUILD_STALL"), and was stopped" ;;
+    *) why="its build took more than $(span "$BUILD_LIMIT")" said="took more than $(span "$BUILD_LIMIT"), and was stopped" ;;
+  esac
+  # The app it was at, unless it was done with it; with none begun, one of
+  # them, unnamed.
+  if [[ -n $at ]] && ! grep -qE "^[a-z]+ $at( |\$)" "$build/result" 2>/dev/null; then
+    not_updated "$at" "$why"
+  else
+    apps_unsaid=1
+  fi
+  warn "the apps' build $said${at:+ (at $(app_name "$at"))}; what it had not built is left as it is"
+  return 1
 }
 
 settings_update() {
@@ -1074,9 +1163,10 @@ settings_update() {
   (( apps_only )) || update_release
   st_version=${release_tag#v}
 
-  # Nova alone builds nothing, and nor does one of Flathub's apps alone.
+  # Nova alone builds nothing, and nor does one of Flathub's apps alone, nor
+  # the update that finishes one that did not: the system first.
   local -a packages=() built=() root=()
-  if (( ! system_only )) && [[ -z $flatpak_only ]]; then
+  if (( ! system_only && ! finishing )) && [[ -z $flatpak_only ]]; then
     build_apps
   fi
   st_held+=("${waiting[@]}")

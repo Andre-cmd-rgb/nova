@@ -7,6 +7,9 @@ load ../test_helper
 
 setup() {
   setup_scratch
+  # The builds' folders and the answers kept, in the scratch, never this
+  # account's own.
+  export XDG_CACHE_HOME="$SCRATCH/cache" XDG_CONFIG_HOME="$SCRATCH/config"
   export CALLS="$SCRATCH/calls" PKGVER="$SCRATCH/pkgver"
   export NOVA_MIRRORLIST="$SCRATCH/nova-mirrorlist" NOVA_REPOFILE="$SCRATCH/nova-repo"
   export NOVA_UPDATE_SYNC_DIR="$SCRATCH/sync"
@@ -158,7 +161,6 @@ build_chrome() {
 }
 
 @test "in a terminal, Chrome and VS Code are built first and go in with the release: one password for both" {
-  export XDG_CACHE_HOME=$SCRATCH/cache
   build_chrome
   stub pacman 'case $2 in google-chrome) echo "google-chrome 141.0-1" ;; *) echo "nova $(cat "$PKGVER")-1" ;; esac'
   run update
@@ -170,11 +172,11 @@ build_chrome() {
   grep -qx "nova-apps-install --record google-chrome $(printf a%.0s {1..40})" "$CALLS"
   [ -z "$(ls "$XDG_CACHE_HOME/nova")" ]
   # Asked first, a recipe that changed is asked about in the terminal too:
-  # no --noconfirm then.
+  # --ask then, which a build is told, or it asks nothing.
   : >"$CALLS"; echo 1.0.0beta.1 >"$PKGVER"
   run bash -c 'echo y | "$1" --release-file "$2"' _ "$REPO_ROOT/src/cli/bin/nova-update" "$SCRATCH/release.toml"
   [ "$status" -eq 0 ]
-  grep -qx 'nova-apps-install --build .* --update' "$CALLS"
+  grep -qx 'nova-apps-install --build .* --update --ask' "$CALLS"
   [ "$(grep -c '^pkexec' "$CALLS")" -eq 1 ]
 }
 
@@ -232,6 +234,14 @@ build_chrome() {
   fails grep -q '^pkexec' "$CALLS"
 }
 
+@test "a failed update leaves the apps alone" {
+  stub nova-update-apply 'exit 3'
+  run update
+  [ "$status" -eq 3 ]
+  fails grep -q -- '^nova-apps-install --update' "$CALLS"
+  fails grep -q '^flatpak' "$CALLS"
+}
+
 @test "a failed update leaves the apps alone: none goes in on its own after it" {
   build_chrome
   stub nova-update-apply 'exit 1'
@@ -255,6 +265,55 @@ build_chrome() {
   [[ $output == *"Chrome or VS Code could not be updated; nova apps update tries again"* ]]
 }
 
+# A build that hangs (git or curl waiting on a server that went quiet) or
+# goes on and on: stopped, all of it, and Nova's update goes on without it.
+@test "an app build that says nothing for too long is stopped, and Nova goes in without it" {
+  export NOVA_UPDATE_BUILD_STALL=2
+  stub nova-apps-install '[[ $1 == --build ]] || exit 0; echo "==> google-chrome"; sleep 60 & echo $! >"$SCRATCH/sleep"; wait'
+  run update
+  [ "$status" -eq 4 ]
+  grep -q '^nova-update-apply --tag v1.0.0-beta.2' "$CALLS"
+  [[ $output == *"nova-update: the apps' build said nothing for 2 seconds, and was stopped (at Chrome); what it had not built is left as it is"* ]]
+  [[ $output == *"nova-update: Chrome could not be updated; nova apps update tries again"* ]]
+  fails running "$(cat "$SCRATCH/sleep")"
+  # One that goes on talking, past its hour.
+  export NOVA_UPDATE_BUILD_STALL=600 NOVA_UPDATE_BUILD_LIMIT=2
+  stub nova-apps-install '[[ $1 == --build ]] || exit 0; echo "==> visual-studio-code-bin"; while :; do echo downloading; sleep 0.2; done'
+  : >"$CALLS"; echo 1.0.0beta.1 >"$PKGVER"
+  run update
+  [ "$status" -eq 4 ]
+  grep -q '^nova-update-apply --tag v1.0.0-beta.2' "$CALLS"
+  [[ $output == *"the apps' build took more than 2 seconds, and was stopped (at VS Code)"* ]]
+}
+
+@test "Ctrl+C while the apps are built stops them alone: Nova goes in without them" {
+  stub nova-apps-install '[[ $1 == --build ]] || exit 0; echo "==> visual-studio-code-bin"; sleep 60 & echo $! >"$SCRATCH/sleep"; touch "$SCRATCH/building"; wait'
+  # As a terminal's Ctrl+C reaches it: SIGINT, which a job started with &
+  # would otherwise ignore from the start, and bash could then not trap.
+  env --default-signal=INT "$REPO_ROOT/src/cli/bin/nova-update" --release-file "$SCRATCH/release.toml" --yes >"$SCRATCH/out" 2>&1 &
+  local pid=$! status=0
+  for _ in $(seq 100); do [[ ! -e $SCRATCH/building ]] || break; sleep 0.1; done
+  kill -INT "$pid"
+  wait "$pid" || status=$?
+  [ "$status" -eq 4 ]
+  grep -q '^nova-update-apply --tag v1.0.0-beta.2' "$CALLS"
+  grep -qF "nova-update: the apps' build was stopped with Ctrl+C (at VS Code); what it had not built is left as it is" "$SCRATCH/out"
+  grep -qF "VS Code could not be updated; nova apps update tries again" "$SCRATCH/out"
+  fails running "$(cat "$SCRATCH/sleep")"
+}
+
+# After a cut, the system first: the apps are built once it is whole, as
+# they would be on their own.
+@test "the update that finishes one cut short builds no app before it" {
+  build_chrome
+  echo 'old repo' >"$NOVA_REPOFILE.nova-prev"
+  printf '# nova-release: v1.0.0-beta.2\nServer = https://example.org/repo\n' >"$NOVA_REPOFILE"
+  run update
+  [ "$status" -eq 0 ]
+  fails grep -q -- '^nova-apps-install --build' "$CALLS"
+  [ "$(grep -oE '^(pkexec|nova-apps-install --update)' "$CALLS" | paste -sd,)" = "pkexec,nova-apps-install --update" ]
+}
+
 @test "run as root, the apps behind are named and left for nova apps update, which is no problem" {
   export NOVA_UPDATE_EUID=0
   stub nova-apps-install '[[ $1 == --check ]] && echo "apps google-chrome visual-studio-code-bin"'
@@ -271,6 +330,11 @@ build_chrome() {
   stub nova-apps-install 'exit 1'
   run update
   [ "$status" -eq 0 ]
+  # One of Flathub's alone: said why nothing is done.
+  run "$REPO_ROOT/src/cli/bin/nova-update" --apps-only --only org.gimp.GIMP
+  [ "$status" -eq 0 ]
+  [[ $output == *"org.gimp.GIMP is not updated as root, whose Flathub apps are not yours: run nova update --apps-only --only org.gimp.GIMP as yourself."* ]]
+  fails grep -q '^flatpak update' "$CALLS"
 }
 
 @test "Flathub's apps are updated after the release and Chrome and VS Code, where there are any" {
@@ -998,6 +1062,9 @@ field() { jq -c ".$1" "$SCRATCH/run/status.json"; }
   run "$REPO_ROOT/src/cli/bin/nova-update" --apps-only --only firefox
   [ "$status" -eq 1 ]
   [[ $output == *"--only takes google-chrome, visual-studio-code-bin or a Flathub app's ID"* ]]
+  run "$REPO_ROOT/src/cli/bin/nova-update" --apps-only --version v1.0.0
+  [ "$status" -eq 1 ]
+  [[ $output == *"--version moves Nova, which --apps-only leaves as it is"* ]]
   fails grep -q '^pkexec' "$CALLS"
 }
 
@@ -1236,12 +1303,22 @@ OUT
   [ "$st_restart" = 1 ]
 }
 
+@test "the App Center's build that hangs is stopped: the app says why, and the service is free again" {
+  export NOVA_UPDATE_BUILD_STALL=2
+  stub nova-apps-install '[[ $1 == --build ]] || exit 0; echo "==> google-chrome"; sleep 60 & echo $! >"$SCRATCH/sleep"; wait'
+  run settings_update --apps-only
+  [ "$status" -eq 4 ]
+  [ "$(field state)" = '"problems"' ]
+  [ "$(field failed)" = '["google-chrome"]' ]
+  [ "$(jq -r '.reasons["google-chrome"]' "$SCRATCH/run/status.json")" = "its build stopped: nothing happened for 2 seconds" ]
+  fails running "$(cat "$SCRATCH/sleep")"
+}
+
 @test "Settings: building says which app it is at, not what makepkg is at" {
   # shellcheck source=/dev/null
   source "$REPO_ROOT/src/cli/bin/nova-update"
   STATUS=$SCRATCH/status.json
   status_write() { echo "$st_progress $st_text: ${st_at[*]}" >>"$SCRATCH/progress"; }
-  export XDG_CACHE_HOME=$SCRATCH/cache
   stub nova-apps-install 'echo "==> google-chrome"; echo "==> Making package: google-chrome 141.0-1" >&2
     echo "==> Retrieving sources..." >&2; echo "==> visual-studio-code-bin"'
   APPS=$SCRATCH/bin/nova-apps-install
