@@ -286,12 +286,15 @@ build_chrome() {
   [[ $output == *"the apps' build took more than 2 seconds, and was stopped (at VS Code)"* ]]
 }
 
-@test "asking in a terminal, a build has no quiet limit, and says that Ctrl+C skips the apps" {
+@test "asking in a terminal, a build has no quiet limit, and says first what Ctrl+C skips" {
   export NOVA_UPDATE_BUILD_STALL=1
   stub nova-apps-install '[[ $1 == --build ]] || exit 0; echo "==> google-chrome"; sleep 3'
   run bash -c 'echo y | "$1" --release-file "$2"' _ "$REPO_ROOT/src/cli/bin/nova-update" "$SCRATCH/release.toml"
   [ "$status" -eq 0 ]
-  [ "$(grep -cxF "Ctrl+C skips the apps; Nova's update goes on." <<<"$output")" -eq 1 ]
+  local hint="Ctrl+C skips Chrome's and VS Code's builds; Nova's update and Flathub's apps go on."
+  [ "$(grep -cxF "$hint" <<<"$output")" -eq 1 ]
+  # As the build starts: before a word of its own.
+  [ "$(grep -nxF "$hint" <<<"$output" | cut -d: -f1)" -lt "$(grep -nxF "==> google-chrome" <<<"$output" | cut -d: -f1)" ]
   [[ $output != *"said nothing"* ]]
   grep -q '^nova-update-apply --tag v1.0.0-beta.2' "$CALLS"
   # Told --yes, nothing waits for an answer: the quiet limit stands, and
