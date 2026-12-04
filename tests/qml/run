@@ -68,6 +68,12 @@
 #                                    anything started on demand; a machine
 #                                    without dbus-run-session skips it
 #
+#   NEEDS <what>                     a line a test prints, and then ends,
+#                                    when it finds as it runs that this
+#                                    machine lacks what it needs (a Qt SVG
+#                                    that reads no file an SVG names): it
+#                                    is skipped, saying so
+#
 # Under NOVA_STRICT_TESTS (CI) a test that would be skipped fails instead;
 # tests/unit/tools/workflows.bats checks that CI sets it here, and installs
 # sway and Quickshell.
@@ -279,6 +285,11 @@ for test in "${tests[@]}"; do
   # ended after it, and its result was thrown away, as it should be. Whether
   # it is said at all is a matter of timing (a path that changes twice in a
   # moment): a slow machine says it, and a test passed everywhere else fails.
+  needs=$(sed -n 's/^.*qml: NEEDS //p' <<<"$log" | head -n 1)
+  if [[ -n $needs ]]; then
+    skip "$name" "$needs"
+    continue
+  fi
   problems=$(grep -E '^ *(WARN|ERROR|CRIT|FATAL)|FAIL ' <<<"$log" | grep -vE 'Detected locale|window masks|Could not connect to DBus|Failed to (connect|create) pipewire context|Could not find an available backend|got operation finished from dropped operation' || true)
   while IFS= read -r words; do
     [[ -z $words || -z $problems ]] || problems=$(grep -vF -e "$words" <<<"$problems" || true)
