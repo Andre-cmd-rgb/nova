@@ -185,7 +185,8 @@ pub fn data_dirs() -> Vec<PathBuf> {
 
 /// The card: the screens, the windows (each by its title and its app), and
 /// an area to draw, with the screen first chosen; and the switch that lets
-/// the app share the same again without asking, on when xdph says so.
+/// the app share the same again without asking, on when xdph says so. It
+/// grants the app a look at the screen: Cancel is chosen at first.
 pub fn ask(
     outputs: &[Output],
     screens: &BTreeMap<String, Screen>,
@@ -196,6 +197,7 @@ pub fn ask(
     let mut ask = Ask::new(Glyph::Share, "Share Screen");
     ask.text = "Choose what the app will see.".into();
     ask.accept = "Share".into();
+    ask.grants = true;
     for output in outputs {
         let screen = screens.get(&output.name).cloned().unwrap_or_default();
         let label = if screen.label.is_empty() {
@@ -526,6 +528,7 @@ mod tests {
         );
         assert!(!ask.toggles[0].value);
         assert_eq!(ask.accept, "Share");
+        assert!(ask.grants);
     }
 
     #[test]

@@ -9,11 +9,12 @@ import "plugins/prompts" as Prompts
 
 // The prompts card's keys and clicks as a question comes. An app can time
 // Set as Background, or a screen to share, just before a key it can foresee
-// (Return, as the person types in its window). The moment the card is up,
-// Return and Space answer nothing and turn no switch, nor does a click on
-// the duty's answer or a double click in the list, though the arrows still
-// go between the answers; once the question has been on screen 0.8 s, they
-// answer. The presses and clicks are QtTest's, to the card's window.
+// (Return, as the person types in its window). Both start on Cancel. The
+// moment the card is up, Return and Space answer nothing and turn no switch,
+// nor does a click on the duty's answer or a double click in the list,
+// though the arrows still go between the answers; once the question has
+// been on screen 0.8 s, they answer. The presses and clicks are QtTest's, to
+// the card's window.
 ShellRoot {
   id: test
 
@@ -104,9 +105,10 @@ ShellRoot {
 
   function background() {
     say({ type: "ask", glyph: "picture", title: "Set as Background",
-      text: "“Photos” asks to use a picture in ~/Pictures as the background: “sea.jpg”.", accept: "Set Background" })
+      text: "“Photos” asks to use a picture in ~/Pictures as the background: “sea.jpg”.", accept: "Set Background", grants: true })
     waiter.when(up, "the card comes up with the keys", () => {
       check(prompts.held, "a question is held as it comes")
+      check(prompts.choice === 0, "one that grants the app something starts on Cancel")
       const first = prompts.choice
       press(Qt.Key_Right, Qt.Key_Return, Qt.Key_Enter)
       check(prompts.choice === 1 - first && !prompts.checking && prompts.current !== null,
@@ -132,12 +134,12 @@ ShellRoot {
 
   function share() {
     waiter.when(connected, "the card listens again", () => {
-      say({ type: "ask", glyph: "share", title: "Share Screen", text: "Choose what the app will see.", accept: "Share",
+      say({ type: "ask", glyph: "share", title: "Share Screen", text: "Choose what the app will see.", accept: "Share", grants: true,
         choices: [{ id: "screen:eDP-1", label: "Built-in display", glyph: "monitor", section: "Screens" },
                   { id: "window:93", label: "Notes", glyph: "window", section: "Windows" }],
         toggles: [{ id: "remember", label: "Let the app share it again without asking", value: false }] })
       waiter.when(() => up() && shownItem("Notes") !== null, "the share card comes up with the keys", () => {
-        check(prompts.held, "the next question is held as it comes too")
+        check(prompts.held && prompts.choice === 0, "the next question is held as it comes too, on Cancel")
         const first = prompts.choice
         press(Qt.Key_Space, Qt.Key_Right, Qt.Key_Return)
         check(prompts.toggleStates[0] === false && prompts.choice === 1 - first && !prompts.checking,
