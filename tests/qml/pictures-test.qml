@@ -1,3 +1,4 @@
+// stub: bin/curl curl
 import QtQuick
 import Quickshell
 import Quickshell.Io
@@ -12,7 +13,9 @@ import "plugins/bar/widgets/tray" as Tray
 // (IconThemePath), shown from a copy, and a pipe there never opened: the
 // icon provider would open it on the main thread, and the run would never
 // end. The copies are emptied at the first run, and the oldest past
-// <keep> go.
+// <keep> go. A picture at an https address, where the caller asks for one
+// from the web, is fetched in a run of its own (by curl, faked here:
+// tests/qml/stubs/curl), so that a slow server holds up no file's copy.
 ShellRoot {
   id: test
 
@@ -21,6 +24,8 @@ ShellRoot {
   readonly property string pipe: sent + "/icon.png"
   readonly property string svg: Quickshell.env("TEST_PLUGINS") + "/../../../icons/hicolor/scalable/apps/nova-calculator.svg"
   readonly property string folder: Quickshell.env("XDG_RUNTIME_DIR") + "/nova/pictures/"
+  // A PNG of one pixel.
+  readonly property string png: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
 
   function check(ok, what) { console.log((ok ? "ok   " : "FAIL ") + what) }
   function same(one, other) { return JSON.stringify(one) === JSON.stringify(other) }
@@ -72,8 +77,9 @@ ShellRoot {
   // a picture, and a copy left from a shell before.
   Process {
     id: setup
-    command: ["sh", "-c", 'mkdir -p "$1/app" "$2" && mkfifo "$3" "$1/app/novatesttray.png" && cp "$4" "$1/app/novatesttray.svg" && cp "$4" "$1/photo.svg" && echo old >"$2/stale"',
-      "sh", test.sent, test.folder, test.pipe, test.svg]
+    command: ["sh", "-c", 'mkdir -p "$1/app" "$2" "$5" && mkfifo "$3" "$1/app/novatesttray.png" && cp "$4" "$1/app/novatesttray.svg" && cp "$4" "$1/photo.svg" && echo old >"$2/stale"'
+      + ' && echo "$6" | base64 -d >"$5/slow.png"',
+      "sh", test.sent, test.folder, test.pipe, test.svg, test.home + "/web", test.png]
     onExited: code => test.made(code)
   }
   Process {
@@ -91,6 +97,11 @@ ShellRoot {
     check(same(["", "https://a/b.png", "http://a/b.png", "ftp://a/b", "relative/b.png", "image://other/x", "image://icon/../../etc/x",
       "image://icon/a b", "image://icon/a/b"].map(plan), Array(9).fill({ kind: "none" })),
       "nothing from the network, another provider, a relative path, nor an icon's name with more than a name in it")
+    const web = source => Plan.plan(source, { web: true })
+    check(same(["https://a/b.png", "https://a/b c", "http://a/b.png", "HTTPS://a/b.png", "https://" + "a".repeat(2041)].map(web),
+      [{ kind: "web", url: "https://a/b.png" }].concat(Array(4).fill({ kind: "none" })))
+      && Plan.key(web("https://a/b.png"), 1) === Plan.key(web("https://a/b.png"), 2),
+      "from the web, where asked: an https address alone, one picture whatever the version")
     check(same(["/a/b.png", "file:///a/b%20c.png", "file://localhost/a.png", "file:///a.png?3#x", "image://icon//tmp/a.png", "image://icon//tmp/a.png?path=/b"].map(plan),
       [{ kind: "file", path: "/a/b.png" }, { kind: "file", path: "/a/b c.png" }, { kind: "file", path: "/a.png" }, { kind: "file", path: "/a.png" },
         { kind: "file", path: "/tmp/a.png" }, { kind: "file", path: "/tmp/a.png" }]),
@@ -148,6 +159,24 @@ ShellRoot {
         counter.running = true
         when(() => counter.count >= 0, "the copies are counted again", () => {
           check(counter.count === Pictures.keep + 1, "  and their copies removed at the next run")
+          lanes()
+        })
+      })
+    })
+  }
+
+  // A file asked for while a slow server is being asked: copied before the
+  // address's run ends.
+  function lanes() {
+    const address = "https://covers.test/slow.png"
+    Pictures.safe(address, 0, { web: true })
+    when(() => Pictures.fetcher.running, "the address is being fetched", () => {
+      Pictures.safe(sent + "/photo.svg", "during")
+      when(() => Pictures.made[Plan.key(Plan.plan(sent + "/photo.svg"), "during")] !== undefined, "a file asked for meanwhile is copied", () => {
+        check(Pictures.fetcher.running && Pictures.made[Plan.key(Plan.plan(sent + "/photo.svg"), "during")] !== "",
+          "a file asked for while an address is fetched is copied before the fetch ends")
+        when(() => !Pictures.fetcher.running, "the fetch ends", () => {
+          check(String(Pictures.safe(address, 1, { web: true })).startsWith("file://" + folder), "  and the address's picture is a copy")
           end()
         })
       })

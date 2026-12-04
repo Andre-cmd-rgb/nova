@@ -1,0 +1,20 @@
+#!/bin/sh
+# curl as Commons/picture-copy.sh fetches a player's cover with it, with no
+# network: https://covers.test/<name> is the file $HOME/web/<name>, written
+# where --output says; one with no file is a failure, as --fail makes a 404.
+# Each address asked for is noted in $HOME/web/asked, a line each; one
+# whose name starts with slow takes 2 s.
+out=''
+url=''
+while [ $# -gt 0 ]; do
+  case $1 in
+    --output) out=$2; shift ;;
+    --url) url=$2; shift ;;
+  esac
+  shift
+done
+echo "$url" >>"$HOME/web/asked"
+name=${url#https://covers.test/}
+case $name in slow*) sleep 2 ;; esac
+[ "$name" != "$url" ] && [ -f "$HOME/web/$name" ] || exit 22
+cp "$HOME/web/$name" "$out"

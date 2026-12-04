@@ -236,8 +236,10 @@ BarWidget {
 
   // The cover of the track shown, or a note where it has none. The player
   // names the cover's file, which may be a pipe: it is shown from a copy,
-  // once made, and one on the network not at all (Commons/Pictures.qml).
-  // Track by track, as a player may write each cover to one file.
+  // once made (Commons/Pictures.qml). Track by track, as a player may write
+  // each cover to one file. A cover at an https address (Spotify's) is
+  // fetched into such a copy, once an address; one at an http address is
+  // not shown.
   component Cover: BorderSurface {
     width: Style.space(64)
     height: width
@@ -250,7 +252,7 @@ BarWidget {
       anchors.fill: parent
       anchors.margins: Style.space(2)
       visible: status === Image.Ready
-      source: widget.player ? Pictures.safe(widget.player.trackArtUrl, widget.player.uniqueId) : ""
+      source: widget.player ? Pictures.safe(widget.player.trackArtUrl, widget.player.uniqueId, { web: true }) : ""
       // Covers come as large as 1200 px square, for 64 here.
       sourceSize: Qt.size(width, height)
       fillMode: Image.PreserveAspectCrop

@@ -1,3 +1,4 @@
+// stub: bin/curl curl
 import QtQuick
 import Quickshell
 import Quickshell.Io
@@ -7,10 +8,12 @@ import "plugins/services/media" as Media
 // The media card's cover is the file the player names, which may be a pipe:
 // opened, it would stall every picture the shell loads, and its quit (a run
 // that never ends fails). It is shown from a copy, once made
-// (Commons/Pictures.qml), and a pipe gets none; nor is a cover on the
-// network fetched, nor an icon's name that climbs out of the theme looked
-// up. Checked on the widget itself, with a bar, a player and its service
-// faked.
+// (Commons/Pictures.qml), and a pipe gets none; nor is an icon's name that
+// climbs out of the theme looked up. A cover at an https address is fetched
+// into a copy (by curl, faked here: tests/qml/stubs/curl), once an address,
+// and shown when it is a picture; Qt never loads the address, and one at an
+// http address is not fetched at all. Checked on the widget itself, with a
+// bar, a player and its service faked.
 ShellRoot {
   id: test
 
@@ -19,6 +22,8 @@ ShellRoot {
   readonly property string photo: home + "/sent/photo.svg"
   readonly property string svg: Quickshell.env("TEST_PLUGINS") + "/../../../icons/hicolor/scalable/apps/nova-calculator.svg"
   readonly property string copies: "file://" + Quickshell.env("XDG_RUNTIME_DIR") + "/nova/pictures/"
+  // A PNG of one pixel.
+  readonly property string png: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
 
   property string art: ""
   property int track: 1
@@ -120,11 +125,19 @@ ShellRoot {
     }
   }
 
-  // A pipe and a picture where a player would put them.
+  // A pipe and a picture where a player would put them, and a picture and
+  // a page that is none on the web as the faked curl serves them.
   Process {
     id: setup
-    command: ["sh", "-c", 'mkdir -p "$1" && mkfifo "$2" && cp "$3" "$4"', "sh", test.home + "/sent", test.pipe, test.svg, test.photo]
+    command: ["sh", "-c", 'mkdir -p "$1" "$5" && mkfifo "$2" && cp "$3" "$4" && echo "$6" | base64 -d >"$5/cover.png" && echo "<html>" >"$5/page.png"',
+      "sh", test.home + "/sent", test.pipe, test.svg, test.photo, test.home + "/web", test.png]
     onExited: code => test.made(code)
+  }
+  // The addresses curl was asked for.
+  FileView { id: asked; path: test.home + "/web/asked"; blockAllReads: true; printErrors: false }
+  function fetched() {
+    asked.reload()
+    return String(asked.text() || "").split("\n").filter(Boolean)
   }
 
   // A turn later: Quickshell takes Qt.quit() only once the shell is up.
@@ -153,9 +166,6 @@ ShellRoot {
   function shown() {
     firstCopy = String(cover().source)
     check(firstCopy.startsWith(copies), "a cover file is shown from its copy, not from where the player put it")
-    art = "https://covers.invalid/cover.png"
-    track = 3
-    check(String(cover().source) === "", "a cover on the network is not fetched")
     art = "image://icon/" + "../".repeat(16) + pipe.slice(1, -".png".length)
     check(String(cover().source) === "", "an icon's name that climbs out of the theme is not looked up")
     art = "file://" + photo
@@ -165,7 +175,32 @@ ShellRoot {
       check(String(cover().source) !== firstCopy, "  and shown from its own copy")
       track = 2
       check(String(cover().source) === firstCopy, "a track's cover asked for again is the copy made")
-      end()
+      web()
+    })
+  }
+
+  property string webCopy: ""
+
+  function web() {
+    art = "http://covers.test/cover.png"
+    track = 5
+    check(String(cover().source) === "", "a cover at an http address is not shown")
+    art = "https://covers.test/cover.png"
+    track = 6
+    check(String(cover().source) === "", "a cover at an https address is not loaded before its copy is made")
+    when(() => cover().status === Image.Ready, "a cover at an https address is shown", () => {
+      webCopy = String(cover().source)
+      check(webCopy.startsWith(copies), "a cover at an https address is shown from its copy, never from the address")
+      track = 7
+      check(String(cover().source) === webCopy, "  and the next track's at the same address is the copy made")
+      art = "https://covers.test/page.png"
+      track = 8
+      when(() => answered(art), "the page is answered for", () => {
+        check(String(cover().source) === "" && cover().status === Image.Null, "an address that gives no picture shows nothing")
+        check(JSON.stringify(fetched()) === JSON.stringify(["https://covers.test/cover.png", "https://covers.test/page.png"]),
+          "each https address is fetched once, and the http one never (" + fetched().join(" ") + ")")
+        end()
+      })
     })
   }
 

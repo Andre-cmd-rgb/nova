@@ -13,21 +13,30 @@ import "Pictures.js" as Plan
 // shell's quit; an icon's name can climb out of the theme to such a file
 // (Pictures.js). So:
 //
-//   safe(source, version)  what may be loaded of <source> (a path, a file://
+//   safe(source, version, options)
+//                          what may be loaded of <source> (a path, a file://
 //                          URL, an image:// URL as Quickshell hands a tray
 //                          icon over): a file only from a copy
 //                          picture-copy.sh made of it, once made ("" until
 //                          then, and for one that cannot be copied); an
 //                          icon by a plain name and pixels Quickshell holds
-//                          as they are; nothing from the network.
-//                          <version> tells two pictures under one name
-//                          apart (a player's covers, track by track).
+//                          as they are. Nothing from the network, but with
+//                          <options> { web: true } (a player's cover) a
+//                          picture at an https address, which
+//                          picture-copy.sh fetches into a copy too: Qt
+//                          never loads an address itself. <version> tells
+//                          two pictures under one name apart (a player's
+//                          covers, track by track); an address is one
+//                          picture whatever it is.
 //   icon(name)             the icon theme's icon <name>, checked
 //                          (Quickshell.iconPath(name, true)); "" for none,
 //                          and for a name that is more than a name.
 //
 // A copy is kept while it is one of the newest <keep>, in
 // $XDG_RUNTIME_DIR/nova/pictures/, which the shell's first copy empties.
+// Files are copied in one run of picture-copy.sh at a time (copier), and
+// addresses fetched in another (fetcher), so that a slow server holds up no
+// file's copy.
 // tests/unit/shell/picture-paths.bats finds a picture loaded, or an icon
 // looked up, another way.
 QtObject {
@@ -51,14 +60,17 @@ QtObject {
   property var order: []
   property var dropped: []
   property int count: 0
+  // The folder's emptying asked of a run, and that run over: until it is,
+  // no other run starts, as it would empty the other's copies.
   property bool cleared: false
+  property bool emptied: false
 
   function icon(name) {
     return Plan.isIconName(name) ? Quickshell.iconPath(name, true) : ""
   }
 
-  function safe(source, version) {
-    const plan = Plan.plan(source)
+  function safe(source, version, options) {
+    const plan = Plan.plan(source, options)
     if (plan.kind === "as-is") return plan.url
     if (plan.kind === "none") return ""
     // The theme's icon first, as Quickshell looks: the app's folder holds
@@ -77,13 +89,19 @@ QtObject {
     return ""
   }
 
-  // The pictures asked for, copied in one run of picture-copy.sh, once the
-  // run before has ended.
+  // The pictures asked for, copied in one run of picture-copy.sh a lane
+  // (the files', the addresses'), each once its run before has ended.
   function copyAsked() {
-    if (copier.running) return
-    const keys = Object.keys(asked)
+    start(copier, plan => plan.kind !== "web")
+    start(fetcher, plan => plan.kind === "web")
+  }
+
+  function start(lane, takes) {
+    if (lane.running || (cleared && !emptied)) return
+    const keys = Object.keys(asked).filter(key => takes(asked[key]))
     if (keys.length === 0) return
     const args = []
+    lane.clearing = !cleared
     if (!cleared) {
       args.push("clear", folder)
       cleared = true
@@ -95,20 +113,22 @@ QtObject {
       const plan = asked[key]
       const to = folder + (++count)
       if (plan.kind === "icon") args.push("icon", plan.dirs.join(":"), plan.name, to)
+      else if (plan.kind === "web") args.push("web", plan.url, to)
       else args.push("file", plan.path, to)
       jobs.push({ key: key, to: to })
     }
-    copier.jobs = jobs
-    copier.heard = false
-    copier.command = ["bash", script].concat(args)
-    copier.running = true
+    lane.jobs = jobs
+    lane.heard = false
+    lane.command = ["bash", script].concat(args)
+    lane.running = true
   }
 
   // Each job's answer, in order; one not given (a run cut short, or one
   // that could not start) is a no.
-  function copied(lines) {
-    const jobs = copier.jobs
-    copier.jobs = []
+  function copied(lane, lines) {
+    const jobs = lane.jobs
+    lane.jobs = []
+    if (lane.clearing) emptied = true
     const now = Object.assign({}, made)
     const kept = order.slice()
     const gone = dropped.slice()
@@ -132,11 +152,15 @@ QtObject {
     Qt.callLater(pictures.copyAsked)
   }
 
-  // A run that cannot start is never heard to exit, only to stop
-  // (docs/ARCHITECTURE.md): its jobs are noes all the same.
-  property Process copier: Process {
+  // A run of picture-copy.sh. One that cannot start is never heard to
+  // exit, only to stop (docs/ARCHITECTURE.md): its jobs are noes all the
+  // same.
+  component Lane: Process {
+    id: lane
     property var jobs: []
     property bool heard: false
+    property bool clearing: false
+    signal answered(var lines)
     // At the end of each run, or the run before's words stay when one says
     // none.
     stdout: StdioCollector {
@@ -145,8 +169,15 @@ QtObject {
     }
     onExited: {
       heard = true
-      pictures.copied(String(answers.text || "").split("\n"))
+      lane.answered(String(answers.text || "").split("\n"))
     }
-    onRunningChanged: if (!running && !heard && jobs.length > 0) pictures.copied([])
+    onRunningChanged: if (!running && !heard && jobs.length > 0) lane.answered([])
+  }
+
+  property Lane copier: Lane {
+    onAnswered: lines => pictures.copied(pictures.copier, lines)
+  }
+  property Lane fetcher: Lane {
+    onAnswered: lines => pictures.copied(pictures.fetcher, lines)
   }
 }

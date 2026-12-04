@@ -10,10 +10,13 @@
 # for a writer, and holds the jobs after it no longer), into a file beside
 # the copy that takes its place only whole. The copies are the user's alone
 # to read: the file named may be any the user can read (a key, through a
-# link). Each `file` and `icon` job says "ok" or "no" on a line of its own,
-# in order.
+# link). A player's cover may be at an https address instead, which Qt would
+# fetch from anywhere it is sent; it is fetched here, by https alone and
+# within the same bounds (fetch). Each `file`, `icon` and `web` job says
+# "ok" or "no" on a line of its own, in order.
 #
 #   file <from> <to>             the picture file <from>
+#   web <url> <to>               the picture at the https address <url>
 #   icon <dirs> <name> <to>      the icon <name> an app keeps outside an icon
 #                                theme (a tray icon's IconThemePath, folders
 #                                with : between), as Quickshell looks for it:
@@ -49,6 +52,35 @@ copy() {
   fi
 }
 
+# Whether the file <1> is a picture the shell decodes from the web, by its
+# first bytes: a PNG, a JPEG, a GIF or a WebP.
+picture() {
+  local start
+  start=$(head -c 12 -- "$1" | od -An -tx1 | tr -d ' \n')
+  case $start in
+    89504e470d0a1a0a* | ffd8ff* | 474946383[79]61* | 52494646????????57454250) ;;
+    *) return 1 ;;
+  esac
+}
+
+# The picture at <url> fetched to <to>; 1 when it is not there, is not a
+# picture, is bigger than the limit or did not come within 3 s. By https
+# alone, every redirect too (no http, no file://), with nothing of the
+# user's: no curlrc (-q, first), so no cookies and no .netrc; one address,
+# never a pattern of curl's (--globoff).
+fetch() {
+  local url=$1 to=$2
+  [[ $url == https://* ]] || return 1
+  if curl -q --silent --fail --globoff --location --max-redirs 5 --proto =https --proto-redir =https \
+      --max-filesize "$PICTURE_LIMIT" --max-time 3 --output "$to.tmp" --url "$url" 2>/dev/null \
+    && [[ -f $to.tmp ]] && (($(stat -c%s -- "$to.tmp") <= PICTURE_LIMIT)) && picture "$to.tmp"; then
+    mv -f -- "$to.tmp" "$to"
+  else
+    rm -f -- "$to.tmp"
+    return 1
+  fi
+}
+
 # The icon <name> an app keeps in <dirs>, copied to <to>: the first of its
 # files there that copies.
 icon() {
@@ -76,6 +108,11 @@ while (($# > 0)); do
     file)
       (($# >= 3)) || exit 2
       say copy "$2" "$3"
+      shift 3
+      ;;
+    web)
+      (($# >= 3)) || exit 2
+      say fetch "$2" "$3"
       shift 3
       ;;
     icon)
