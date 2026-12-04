@@ -1,7 +1,6 @@
 import QtQuick
 import Quickshell.Io
 import qs.Commons
-import qs.Commons as Commons
 import qs.Ui
 import "KeyboardModel.js" as Model
 
@@ -128,7 +127,7 @@ Column {
       text: "Add Layout…"
       bordered: true
       visible: Model.room(root.layouts, root.nonLatin) > 0
-      onClicked: sheet.open()
+      onClicked: sheet.open("")
     }
   }
 
@@ -218,103 +217,19 @@ Column {
     }
   }
 
-  // The layouts to add, found by name as they are typed: Up and Down move
-  // along them, Return adds the one lit.
-  SettingsSheet {
+  // The layouts to add, found by name or code as they are typed, the ones
+  // chosen already left out: Up and Down move along them, Return adds the
+  // one lit.
+  PickSheet {
     id: sheet
     parent: root.overlayParent
     anchors.fill: parent
     z: 100
-
-    readonly property var found: Model.matching(root.known, search.text, root.layouts)
-
-    function open() {
-      search.text = ""
-      list.currentIndex = 0
-      opened = true
-      search.forceActiveFocus()
-    }
-
-    function add(index) {
-      if (index < 0 || index >= found.length) return
-      opened = false
-      root.setLayouts(root.layouts.concat([found[index].value]))
-    }
-
-    onCanceled: opened = false
-
-    Text {
-      width: parent.width
-      text: "Add a Layout"
-      textFormat: Text.PlainText
-      color: Commons.Color.foreground
-      font.family: Style.font.family
-      font.pixelSize: Style.font.title
-    }
-
-    TextField {
-      id: search
-      width: parent.width
-      placeholderText: "Search"
-      onTextChanged: list.currentIndex = 0
-      onAccepted: sheet.add(list.currentIndex)
-      Keys.onPressed: function (event) {
-        if (event.key === Qt.Key_Down) list.currentIndex = Math.min(sheet.found.length - 1, list.currentIndex + 1)
-        else if (event.key === Qt.Key_Up) list.currentIndex = Math.max(0, list.currentIndex - 1)
-        else return
-        event.accepted = true
-      }
-    }
-
-    ListView {
-      id: list
-      width: parent.width
-      height: Style.space(260)
-      clip: true
-      boundsBehavior: Flickable.StopAtBounds
-      model: sheet.found
-
-      delegate: Rectangle {
-        id: choice
-        required property var modelData
-        required property int index
-        width: list.width
-        height: Style.space(32)
-        radius: Style.cornerRadius
-        color: ListView.isCurrentItem ? Style.selectedFill : "transparent"
-
-        HoverHandler {
-          onHoveredChanged: if (hovered) list.currentIndex = choice.index
-        }
-        TapHandler {
-          onTapped: sheet.add(choice.index)
-        }
-
-        Text {
-          anchors.left: parent.left
-          anchors.right: parent.right
-          anchors.verticalCenter: parent.verticalCenter
-          anchors.leftMargin: Style.space(10)
-          anchors.rightMargin: Style.space(10)
-          text: choice.modelData.name
-          textFormat: Text.PlainText
-          elide: Text.ElideRight
-          color: Commons.Color.foreground
-          font.family: Style.font.family
-          font.pixelSize: Style.font.body
-        }
-      }
-
-      Caption {
-        anchors.centerIn: parent
-        visible: sheet.found.length === 0
-        text: root.known.length === 0 ? "Could not load layouts." : "No layouts found"
-      }
-    }
-
-    Row {
-      anchors.right: parent.right
-      Button { text: "Cancel"; bordered: true; tabStop: true; onClicked: sheet.opened = false }
-    }
+    title: "Add a Layout"
+    choices: root.known
+    match: (choices, typed) => Model.matching(choices, typed, root.layouts)
+    emptyText: "Could not load layouts."
+    nothingText: "No layouts found"
+    onPicked: value => root.setLayouts(root.layouts.concat([value]))
   }
 }

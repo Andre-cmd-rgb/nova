@@ -11,8 +11,8 @@ import "RegionModel.js" as Model
 // made as it is picked. Apps opened from then on have it; the rest, the
 // shell among them, at the next login. Nova itself is in English.
 //
-// Searched for (menu.jsonc's settings.language aliases): language, region,
-// locale, formats, currency, units, metric.
+// Searched for (menu.jsonc's settings.language aliases), beside its name:
+// locale, translation, formats, currency, units, metric.
 Column {
   id: root
   spacing: Style.space(22)
@@ -67,7 +67,7 @@ Column {
 
   Caption {
     width: parent.width
-    text: "Nova's own menus and settings are in English; Chrome and other GTK and Qt apps use the language set here."
+    text: "Nova's own menus and settings are in English. Other apps, Chrome among them, use the language set here."
   }
 
   Section {
@@ -97,7 +97,6 @@ Column {
       }
     }
 
-
     // How apps write each, the region's way.
     Repeater {
       model: root.exampled ? [
@@ -121,8 +120,8 @@ Column {
 
   Caption {
     width: parent.width
-    visible: Model.pending(root.locale)
-    text: "Apps you open from now on use it; log out to apply everywhere."
+    visible: text !== ""
+    text: Model.pendingText(root.locale)
   }
 
   PickSheet {

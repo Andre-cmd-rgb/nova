@@ -18,6 +18,13 @@ function placeText(time) {
   return time.country ? city + ", " + time.country : city
 }
 
+// What the automatic time zone does, under its switch: it follows the
+// weather's place, which it has only while the weather is in the menu bar.
+function automaticZoneText(on, weatherShown) {
+  if (weatherShown) return "Follows the weather's place"
+  return on ? "Does nothing while the weather is not in the menu bar" : "Needs the weather in the menu bar: Settings → Menu Bar"
+}
+
 // The date and time shown: "Thursday 3 December 2026, 22:40", on the bar
 // clock's hours.
 function nowText(now, twentyFour) {

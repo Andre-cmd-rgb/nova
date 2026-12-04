@@ -1,17 +1,17 @@
 #!/bin/sh
 # nova locale, as Settings → Language & Region's tests and the smoke run
 # need it:
-#   --json        $HOME/locale.json, or American English for apps, the UK's
-#                 formats, as the session started with them
-#   list --json   six locales, as glibc describes them
+#   --json        $HOME/locale.json, or English (United States) for apps,
+#                 the UK's formats, as the session started with them
+#   list --json   eight locales, as nova locale describes glibc's
 #   anything else noted in $HOME/stub-calls, a line a call, and done
 case "$*" in
   --json)
     cat "$HOME/locale.json" 2>/dev/null ||
-      echo '{"language":{"locale":"en_US.UTF-8","language":"American English","territory":"United States"},"region":{"locale":"en_GB.UTF-8","language":"British English","territory":"United Kingdom"},"own":true,"session":{"language":"en_US.UTF-8","region":"en_GB.UTF-8"}}'
+      echo '{"language":{"locale":"en_US.UTF-8","language":"English","territory":"United States"},"region":{"locale":"en_GB.UTF-8","language":"English","territory":"United Kingdom"},"own":true,"session":{"language":"en_US.UTF-8","region":"en_GB.UTF-8"}}'
     ;;
   "list --json")
-    echo '[{"locale":"en_US.UTF-8","language":"American English","territory":"United States","made":true},{"locale":"en_GB.UTF-8","language":"British English","territory":"United Kingdom","made":true},{"locale":"de_DE.UTF-8","language":"German","territory":"Germany","made":false},{"locale":"it_IT.UTF-8","language":"Italian","territory":"Italy","made":false},{"locale":"pt_BR.UTF-8","language":"Portuguese","territory":"Brazil","made":false},{"locale":"sr_RS@latin","language":"Serbian","territory":"Serbia, Latin","made":false}]'
+    echo '[{"locale":"en_AG","language":"English","territory":"Antigua & Barbuda","made":false},{"locale":"en_AU.UTF-8","language":"English","territory":"Australia","made":false},{"locale":"en_GB.UTF-8","language":"English","territory":"United Kingdom","made":true},{"locale":"en_US.UTF-8","language":"English","territory":"United States","made":true},{"locale":"de_DE.UTF-8","language":"German","territory":"Germany","made":false},{"locale":"it_IT.UTF-8","language":"Italian","territory":"Italy","made":false},{"locale":"pt_BR.UTF-8","language":"Portuguese","territory":"Brazil","made":false},{"locale":"sr_RS@latin","language":"Serbian","territory":"Serbia, Latin","made":false}]'
     ;;
   *) echo "nova-locale $*" >>"$HOME/stub-calls" ;;
 esac

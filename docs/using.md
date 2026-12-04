@@ -192,7 +192,7 @@ Settings → Printers. A modern USB or network printer needs no setting up; an o
 - **Caps Lock** is Caps Lock, as on any other keyboard. A Compose key, for letters a layout lacks, is one line in `~/.config/hypr/input.lua`.
 - **Layouts**: Settings → Keyboard & Mouse adds up to four and the keys that switch them. A layout without Latin letters comes second to US, so shortcuts keep working.
 - The login screen types in the layout chosen at install; the lock screen in the one in use.
-- Nova is in English. Apps follow the language set in Settings → Language & Region (`nova locale language it_IT.UTF-8`): Chrome, and GTK and Qt apps. The region there sets how they write dates, times, numbers, money and units, with an example of each. Both are yours alone, in `~/.config/locale.conf`; a language this computer has not used yet is added as you pick it. Apps you open from then on use it; log out to have it everywhere.
+- Nova's own menus and settings are in English. Other apps, Chrome among them, use the language set in Settings → Language & Region (`nova locale language it_IT.UTF-8`). The region there sets how they write dates, times, numbers, money and units, with an example of each. Both are yours alone, in `~/.config/locale.conf`; a language this computer has not used yet is added as you pick it. Apps you open from then on use the new choice; log out to have it everywhere.
 - Chinese, Japanese and Korean text needs `sudo pacman -S noto-fonts-cjk`, and has no input method yet.
 
 ## Date and time

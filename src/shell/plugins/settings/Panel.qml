@@ -1446,6 +1446,7 @@ Item {
         width: p.inner
         time: root.info.time || ({})
         clock: root.info.clock || ({})
+        weatherShown: (root.bar.shown || []).indexOf("nova.weather") >= 0
         overlayParent: keys
         onCommand: function (argv, changes) { root.run(argv, changes) }
       }

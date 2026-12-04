@@ -5,29 +5,53 @@ import qs.Ui
 import "Pick.js" as Pick
 
 // A sheet to pick one of a long list from, found as it is typed: a time
-// zone, a language, a region. Up and Down move along the ones found, Return
-// or a click picks the one lit, Escape or Cancel closes it. A choice is
-// { value, name, detail }: its name on the left, its detail dimmed on the
-// right; a search finds all three (Pick.js).
+// zone, a language, a region, a keyboard layout. Up and Down move along the
+// ones found, Return or a click picks the one lit, Escape or Cancel closes
+// it. A choice is { value, name, detail }: its name on the left, its detail
+// dimmed on the right; a search finds all three (Pick.js), or as <match>
+// says.
 SettingsSheet {
   id: sheet
 
   property string title: ""
   property var choices: []
-  // What the list says while it has nothing to show at all: still being
-  // read, or not read.
+  // What the list says while it has nothing to show at all (still being
+  // read, or not read), and when a search finds nothing.
   property string emptyText: ""
+  property string nothingText: "Nothing found"
+  // The search: (choices, typed) gives the ones found, in their order.
+  property var match: Pick.matching
   signal picked(string value)
 
-  readonly property var found: Pick.matching(choices, search.text)
+  readonly property var found: match(choices, search.text)
+
+  // Where the pointer was last over the list, in the window; unknown
+  // (NaN) until it is seen after the sheet opens.
+  property point pointerAt: Qt.point(NaN, NaN)
 
   // Opens with the search empty and <value>, the one in use, lit.
   function open(value) {
     search.text = ""
     opened = true
-    list.currentIndex = Pick.indexOf(choices, value)
+    list.currentIndex = Pick.indexOf(found, value)
     list.positionViewAtIndex(list.currentIndex, ListView.Center)
+    pointerAt = Qt.point(NaN, NaN)
     search.forceActiveFocus()
+  }
+
+  // The pointer over the list, at <scene> in the window: the row under it
+  // is lit once it moves. A pointer at rest that a row moves under (Up and
+  // Down scroll the list) lights nothing, or it would take the light back
+  // from the keys; nor does one where the sheet opens, which would take it
+  // from the choice in use.
+  function follow(scene) {
+    const seen = !isNaN(pointerAt.x)
+    const moved = scene.x !== pointerAt.x || scene.y !== pointerAt.y
+    pointerAt = scene
+    if (!seen || !moved) return
+    const at = list.mapFromItem(null, scene.x, scene.y)
+    const index = list.indexAt(at.x + list.contentX, at.y + list.contentY)
+    if (index >= 0) list.currentIndex = index
   }
 
   function pick(index) {
@@ -69,6 +93,10 @@ SettingsSheet {
     boundsBehavior: Flickable.StopAtBounds
     model: sheet.found
 
+    HoverHandler {
+      onPointChanged: sheet.follow(point.scenePosition)
+    }
+
     delegate: Rectangle {
       id: choice
       required property var modelData
@@ -78,9 +106,6 @@ SettingsSheet {
       radius: Style.cornerRadius
       color: ListView.isCurrentItem ? Style.selectedFill : "transparent"
 
-      HoverHandler {
-        onHoveredChanged: if (hovered) list.currentIndex = choice.index
-      }
       TapHandler {
         onTapped: sheet.pick(choice.index)
       }
@@ -115,7 +140,7 @@ SettingsSheet {
     Caption {
       anchors.centerIn: parent
       visible: sheet.found.length === 0
-      text: sheet.choices.length === 0 ? sheet.emptyText : "Nothing found"
+      text: sheet.choices.length === 0 ? sheet.emptyText : sheet.nothingText
     }
   }
 

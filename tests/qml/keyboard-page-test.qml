@@ -5,8 +5,10 @@ import "plugins/settings"
 // The Keyboard & Mouse page, as Settings has it: its state read back only
 // once every change has run. Two quick changes, the second before the state
 // is back, each build on the one before: German and then French taken out
-// leaves US alone, and the rate and then the delay sends both as set. And no
-// fifth layout is offered, a US put ahead of a non-Latin first one counted.
+// leaves US alone, and the rate and then the delay sends both as set. No
+// fifth layout is offered, a US put ahead of a non-Latin first one counted;
+// and one is added from the sheet every long list is picked from
+// (PickSheet), the ones chosen already left out.
 ShellRoot {
   id: test
 
@@ -73,6 +75,23 @@ ShellRoot {
     check("and no fifth is offered", more.visible, false)
     const own = made({ layouts: ["ru", "de", "fr"], nonLatin: ["ru"] })
     check("three with a non-Latin first and no US, as an input.lua may have them: no fourth, for the US to come", all(own, item => item.text === "Add Layout…")[0].visible, false)
+
+    const adding = page.createObject(stage, { input: { layouts: ["us", "de"] }, overlayParent: stage })
+    adding.command.connect(argv => test.sent.push(argv.join(" ")))
+    adding.known = [{ value: "us", name: "English (US)" }, { value: "de", name: "German" }, { value: "de:nodeadkeys", name: "German (no dead keys)" },
+      { value: "fr", name: "French" }]
+    sent = []
+    all(adding, item => item.text === "Add Layout…")[0].clicked()
+    const sheet = all(stage, item => item.title === "Add a Layout" && typeof item.picked === "function")[0]
+    const search = all(sheet, item => item.placeholderText === "Search")[0]
+    search.text = "german"
+    check("the layouts found as they are typed, the ones chosen left out", sheet.found.map(k => k.value), ["de:nodeadkeys"])
+    search.accepted()
+    check("Return adds the one lit", sent, ["nova-input layouts us de de:nodeadkeys"])
+    check("and closes", sheet.opened, false)
+    all(adding, item => item.text === "Add Layout…")[0].clicked()
+    search.text = "greek"
+    check("none found says so", all(sheet, item => item.text === "No layouts found")[0].visible, true)
 
     console.log("DONE")
     Qt.quit()

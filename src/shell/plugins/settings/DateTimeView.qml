@@ -14,8 +14,8 @@ import "DateTimeModel.js" as Model
 // for a format without any: the hours every time of day in Nova follows
 // (ClockFormat.js).
 //
-// Searched for (menu.jsonc's settings.date-time aliases): time zone,
-// timezone, clock, 24-hour, network time, ntp.
+// Searched for (menu.jsonc's settings.date-time aliases), beside its name:
+// time zone, timezone, clock, 24-hour, 12-hour, network time, ntp.
 Column {
   id: root
   spacing: Style.space(22)
@@ -25,6 +25,9 @@ Column {
   // The bar clock's entry in shell.json, {format, formatAlt, hours}; {}
   // where the bar has no clock.
   property var clock: ({})
+  // Whether the weather is in the menu bar: the automatic time zone follows
+  // its place, and has none without it.
+  property bool weatherShown: false
   // Where the sheets open: the window.
   property Item overlayParent: null
   // A command, which the window runs and then reads the state. <changes>:
@@ -122,8 +125,12 @@ Column {
     Toggle {
       width: parent.width
       label: "Set time zone automatically"
-      detail: root.time.automaticZone === true ? "From the weather's place, while the weather is in the menu bar" : ""
+      detail: Model.automaticZoneText(checked, root.weatherShown)
       checked: root.time.automaticZone === true
+      // Without the weather in the menu bar there is no place to follow:
+      // it can only be turned off.
+      enabled: checked || root.weatherShown
+      opacity: enabled ? 1 : 0.4
       onClicked: root.command(["nova-time", "zone", "automatic", checked ? "off" : "on"], { "time.automaticZone": !checked })
     }
 
@@ -157,10 +164,10 @@ Column {
       onClicked: root.setDate(!checked)
     }
 
-    Caption {
+    footer: Caption {
       width: parent.width
       visible: !root.hasClock
-      text: "The menu bar has no clock; nova bar put nova.clock puts it back."
+      text: "The menu bar has no clock. In a terminal, nova bar put nova.clock puts it back."
     }
   }
 
@@ -209,25 +216,29 @@ Column {
       font.pixelSize: Style.font.title
     }
 
-    Line {
-      label: "Date"
-      detail: "Year, month and day"
-      TextField {
-        id: day
-        width: Style.space(140)
-        placeholderText: "2026-12-03"
-        onAccepted: clockSheet.set()
-      }
-    }
+    Section {
+      width: parent.width
 
-    Line {
-      label: "Time"
-      detail: "Hours and minutes, on a 24-hour clock"
-      TextField {
-        id: hour
-        width: Style.space(140)
-        placeholderText: "22:40"
-        onAccepted: clockSheet.set()
+      Line {
+        label: "Date"
+        detail: "Year, month and day"
+        TextField {
+          id: day
+          width: Style.space(140)
+          placeholderText: "2026-12-03"
+          onAccepted: clockSheet.set()
+        }
+      }
+
+      Line {
+        label: "Time"
+        detail: "Hours and minutes, on a 24-hour clock"
+        TextField {
+          id: hour
+          width: Style.space(140)
+          placeholderText: "22:40"
+          onAccepted: clockSheet.set()
+        }
       }
     }
 

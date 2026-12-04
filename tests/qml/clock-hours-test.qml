@@ -155,6 +155,16 @@ ShellRoot {
     view.clock = {}
     check("with no clock in the bar, no switches for it", [toggle(view, "24-hour time").visible, toggle(view, "Show the date").visible], [false, false])
 
+    // The automatic time zone follows the weather's place.
+    const automatic = toggle(view, "Set time zone automatically")
+    check("with no weather in the menu bar it cannot be turned on, and says why",
+      [automatic.enabled, automatic.detail], [false, "Needs the weather in the menu bar: Settings → Menu Bar"])
+    view.time = { zone: "Europe/Rome", automaticZone: true }
+    check("but turned on already, it can be turned off", [automatic.enabled, automatic.detail], [true, "Does nothing while the weather is not in the menu bar"])
+    view.weatherShown = true
+    view.time = { zone: "Europe/Rome", automaticZone: false }
+    check("with the weather, it can", [automatic.enabled, automatic.detail], [true, "Follows the weather's place"])
+
     console.log("DONE")
     Qt.quit()
   }

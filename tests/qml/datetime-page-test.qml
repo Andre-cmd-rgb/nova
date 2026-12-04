@@ -51,7 +51,7 @@ ShellRoot {
   readonly property var rome: ({ zone: "Europe/Rome", city: "Rome", country: "Italy", ntp: true, canNtp: true, synced: true, automaticZone: false })
 
   function made(time) {
-    const view = page.createObject(stage, { time: time, clock: { format: "dddd HH:mm" }, overlayParent: stage, now: new Date(2026, 11, 3, 22, 40) })
+    const view = page.createObject(stage, { time: time, clock: { format: "dddd HH:mm" }, weatherShown: true, overlayParent: stage, now: new Date(2026, 11, 3, 22, 40) })
     view.command.connect((argv, changes) => test.sent.push({ argv: argv.join(" "), changes: changes }))
     return view
   }
@@ -104,7 +104,7 @@ ShellRoot {
     toggle(view, "Set time zone automatically").clicked()
     check("the automatic zone on", sent, [{ argv: "nova-time zone automatic on", changes: { "time.automaticZone": true } }])
     view.time = Object.assign({}, rome, { automaticZone: true })
-    check("which says where it comes from", toggle(view, "Set time zone automatically").detail, "From the weather's place, while the weather is in the menu bar")
+    check("which says where it comes from", toggle(view, "Set time zone automatically").detail, "Follows the weather's place")
 
     wait(() => view.zonesRead, () => {
       sent = []
