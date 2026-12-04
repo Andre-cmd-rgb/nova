@@ -77,7 +77,8 @@ ShellRoot {
       ["A date is year, month and day, as 2026-12-03", "There is no such day", "There is no such day",
        "A time is hours and minutes on a 24-hour clock, as 22:40", "A time is hours, minutes and AM or PM, as 10:40 PM", "A time is hours, minutes and AM or PM, as 10:40 PM"])
     check("a time typed on 12 hours, in minutes since midnight",
-      ["12:05 AM", "12:05 PM", "10:40 pm", "7:05 a.m.", "0:05 AM", "10:40"].map(t => ClockFormat.typedMinutes(t, false)), [5, 725, 1360, 425, -1, -1])
+      ["12:05 AM", "12:05 PM", "10:40 pm", "7:05 a.m.", "0:05 AM", "10:40", "10:40\u202fPM", "10:40\u00a0p.\u00a0m."].map(t => ClockFormat.typedMinutes(t, false)),
+      [5, 725, 1360, 425, -1, -1, 1360, 1360])
     check("a search without accents or case, the names that begin with it first",
       Pick.matching([{ value: "a", name: "New York", detail: "United States" }, { value: "b", name: "York", detail: "" }, { value: "c", name: "São Paulo", detail: "Brazil" }], "york").map(c => c.value)
         .concat(Pick.matching([{ value: "c", name: "São Paulo", detail: "Brazil" }], "SAO pau").map(c => c.value)), ["b", "a", "c"])
