@@ -5,16 +5,15 @@
 //! and the apps are scripts in a scratch folder.
 
 use std::fs;
-use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output, Stdio};
+use std::process::{Command, Output};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
 use nova_sd::poll::{poll, sooner};
-use nova_sd::testing::{scratch, PrivateBus, Scratch};
+use nova_sd::testing::{runnable, scratch, PrivateBus, Scratch};
 use nova_sd::{Bus, Error, Interface, Message, Value};
 
 const BIN: &str = env!("CARGO_BIN_EXE_nova-launch");
@@ -169,30 +168,6 @@ impl Unwrap for Value {
     fn unwrap(&self) -> &Value {
         self.unvariant()
     }
-}
-
-/// A program <path> made of <text>, written by a child of its own. Written
-/// here, it would be open for writing in this process for a moment, and so
-/// in a child another test forks meanwhile, until that child runs its
-/// program: running this one then failed with "Text file busy".
-fn runnable(path: &Path, text: &str) {
-    let mut writer = Command::new("/bin/sh")
-        .args(["-c", "cat >\"$1\" && chmod 755 \"$1\"", "sh"])
-        .arg(path)
-        .stdin(Stdio::piped())
-        .spawn()
-        .unwrap();
-    writer
-        .stdin
-        .take()
-        .unwrap()
-        .write_all(text.as_bytes())
-        .unwrap();
-    assert!(
-        writer.wait().unwrap().success(),
-        "{} written",
-        path.display()
-    );
 }
 
 /// A scratch world: apps in bin, entries under share/applications, and what

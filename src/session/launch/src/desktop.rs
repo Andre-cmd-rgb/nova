@@ -615,8 +615,7 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         let script = dir.join("run.sh");
-        fs::write(&script, "#!/bin/sh\n").unwrap();
-        fs::set_permissions(&script, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+        nova_sd::testing::runnable(&script, "#!/bin/sh\n");
         assert_eq!(which_in("./run.sh", Some(&dir)), Some(dir.join("./run.sh")));
         assert_eq!(which_in("./run.sh", None), None);
         assert_eq!(which_in("./gone.sh", Some(&dir)), None);
