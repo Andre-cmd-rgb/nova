@@ -161,8 +161,13 @@ le32() { od -An -tu4 --endian=little -j "$2" -N4 "$1" | tr -d ' '; }
   for browser in opt/chrome chromium; do
     grep -qxF "  etc/$browser/policies/managed/nova-adblock.json" "$REPO_ROOT/packaging/nova/PKGBUILD"
   done
-  # The rules are adapted from EasyList, and carry its license (NOTICE).
-  grep -qE '^license=\(.*\<CC-BY-SA-3\.0\>.*\)' "$REPO_ROOT/packaging/nova/PKGBUILD"
+  # The rules are adapted from EasyList, and carry its license; so does the
+  # emoji data Unicode's (NOTICE says both).
+  local licenses
+  licenses=$(cd "$REPO_ROOT/packaging/nova" && env -i PATH="$PATH" bash -c 'source ./PKGBUILD >/dev/null 2>&1; printf "%s\n" "${license[@]}"')
+  grep -qxF CC-BY-SA-3.0 <<<"$licenses"
+  grep -qxF Unicode-3.0 <<<"$licenses"
+  grep -qxF MIT <<<"$licenses"
 }
 
 # So the package's CRX can be built again and compared, on any computer.
