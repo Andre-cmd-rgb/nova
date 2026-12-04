@@ -49,20 +49,29 @@
 # Nova's own, made as any other, whatever was asked: `unchecked` too, as
 # nothing weaker is joined while they are there. An identity of no realm
 # ("bob", or an outer "anonymous") is of none: it takes no one's checks,
-# and no one takes checks for it. Of several, it takes the one NetworkManager used last. The
-# profile it took them from is never changed: its identity and password,
-# how its secrets are kept, and the card it is bound to stay as they were.
-# Its certificate is copied into a file of Nova's own, the user's alone
+# and no one takes checks for it. Of several, it takes the one NetworkManager used
+# last. The profile it took them from is never changed: its identity and
+# password, how its secrets are kept, and the card it is bound to stay as
+# they were. Its certificate, a file of the user's (an installer's
+# download), is copied into a file of Nova's own, the user's alone
 # ($XDG_DATA_HOME/nova/wifi-certificates/<uuid>.crt, 0600), named by the
-# uuid of the profile it is for and gone with it: wpa_supplicant reads it
-# at every sign-in, and the other tool may change or remove its own. One
-# only root can read (one NetworkManager was given as bytes, which it keeps
-# beside its profile) cannot be copied, and such a profile counts for
-# nothing. A folder of certificates is taken by its path. A certificate,
-# or a folder of them, that someone other than root and the user could
-# change (writable by others, or in a folder that is) is a check anyone on
-# the computer can undo: such a profile checks too little. The copies of
-# profiles gone (forgotten in the panel, say) go at the next join.
+# uuid of the profile it is for: wpa_supplicant reads it at every sign-in,
+# and the other tool may change or remove its own. One of root's (the
+# system's bundle, /etc/ssl/certs/ca-certificates.crt, as school guides
+# give it) is taken by its path, which no one else can change: a copy
+# would go on trusting an authority the system has since dropped. A file
+# with nothing in it (a file of the kernel's, /proc/self/environ, says so),
+# one to copy bigger than 1 MB, and one only root can read (one
+# NetworkManager was given as bytes, which it keeps beside its profile) are
+# no certificate to take, and such a profile counts for nothing. A folder
+# of certificates is taken by its path. A certificate, or a folder of
+# them, that someone other than root and the user could change (writable
+# by others, or in a folder that is) is a check anyone on the computer can
+# undo: such a profile checks too little. A copy goes with the profile it
+# is for when Nova deletes it (a join that failed, an earlier profile of
+# Nova's for the network); one whose profile was deleted otherwise
+# (forgotten in the panel or Settings, by nmcli) goes at the next
+# enterprise join.
 #
 # `look` says what the panel needs to know first, a word a line:
 # "saved:<realm>" for each realm whose joins take another's checks so, and
@@ -172,7 +181,8 @@
 #       with a control character, a NUL or a space at either end, too); 1
 #       anything else, which
 #       NetworkManager's reason tells (no runtime dir of the user's, no
-#       psl, no folder of the user's own for a certificate taken, too)
+#       psl, no folder of the user's own for a certificate taken or a
+#       certificate that could not be copied there, too)
 #
 # NetworkManager cannot tell 10 from 11: it takes both for secrets that did
 # not work, asks for new ones, and with none given ends in NoSecrets.
@@ -306,6 +316,12 @@ journalctl() { command journalctl "$@" 8>&- 9>&-; }
 
 joining=' (joining)'
 
+# Root's uid, and the one it shows as in the tests' user namespace, as every
+# owner the namespace does not map: the overflow uid, which they give
+# ($NOVA_TEST_ROOT_UID). A file of root's no one else can change.
+roots=" 0 "
+[[ ! ${NOVA_TEST_ROOT_UID-} =~ ^[0-9]+$ ]] || roots+="$NOVA_TEST_ROOT_UID "
+
 # Nova's own uuids: version 8, the last group beginning 6e6f7661.
 nova_uuid='^[0-9a-f]{8}-[0-9a-f]{4}-8[0-9a-f]{3}-[89ab][0-9a-f]{3}-6e6f7661[0-9a-f]{4}$'
 
@@ -430,11 +446,9 @@ names_server() {
 # folder, owned by one of them and writable by no group or other but a
 # folder with the sticky bit (/tmp), in which no one renames or deletes
 # what is not theirs. 1 when another can; 2 when it cannot be told, a path
-# leading nowhere the user can see (root's own, or none). In a sandbox's
-# user namespace (the tests'), root, as every owner it does not map, shows
-# as the overflow uid.
+# leading nowhere the user can see (root's own, or none).
 kept() { # path...
-  local one real line owner mode type unseen=0 owners=" 0 $EUID "
+  local one real line owner mode type unseen=0 owners="$roots$EUID "
   local -a stats=()
   local -A at=()
   # Into <at>, <path> and the folders above it.
@@ -455,8 +469,6 @@ kept() { # path...
     fi
   done
   ((${#at[@]})) || return 2
-  [[ $(cat /proc/self/uid_map 2>/dev/null) =~ ^[[:space:]]*0[[:space:]]+0[[:space:]]+4294967295[[:space:]]*$ ]] ||
-    owners+="$(cat /proc/sys/kernel/overflowuid 2>/dev/null) "
   mapfile -t stats < <(stat -L -c '%u %a %F' -- "${!at[@]}" 2>/dev/null)
   ((${#stats[@]} == ${#at[@]})) || return 2
   for line in "${stats[@]}"; do
@@ -465,6 +477,13 @@ kept() { # path...
     (((8#$mode & 8#022) == 0)) || { [[ $type == directory ]] && (((8#$mode & 8#1000) != 0)); } || return 1
   done
   ((!unseen)) || return 2
+}
+
+# Whether <path>, followed through its links, is root's: no one else can
+# change it, kept (above) as it is.
+by_root() { # path
+  local owner
+  owner=$(stat -L -c %u -- "$1" 2>/dev/null) && [[ $roots == *" $owner "* ]]
 }
 
 # Whether the certificates the profile read trusts, its own or a folder of
@@ -481,12 +500,18 @@ certs_kept() {
 }
 
 # Whether the profile read's certificates can be taken: none, a PKCS#11
-# one, or a file the user can read, to copy (nmcli reads it as they do);
-# a folder of them the user can read.
+# one, or a file the user can read (nmcli reads it as they do) that has
+# something in it (a file of the kernel's, /proc/self/environ, says it has
+# nothing), root's or, to be copied, no bigger than 1 MB (the system's
+# bundle is a fifth of that); a folder of them the user can read.
 takeable() {
-  local ca=${field[802-1x.ca-cert]-}
+  local ca=${field[802-1x.ca-cert]-} size
   local folder=${field[802-1x.ca-path]-}
-  [[ -z $ca || $ca == pkcs11:* ]] || [[ $ca == /* && -f $ca && -r $ca ]] || return 1
+  if [[ -n $ca && $ca != pkcs11:* ]]; then
+    [[ $ca == /* && -f $ca && -r $ca ]] || return 1
+    size=$(stat -L -c %s -- "$ca" 2>/dev/null) && ((size > 0)) || return 1
+    by_root "$ca" || ((size <= 1048576)) || return 1
+  fi
   [[ -z $folder ]] || [[ $folder == /* && -d $folder && -r $folder && -x $folder ]]
 }
 
@@ -640,7 +665,7 @@ take() {
     802-1x.subject-match; do
     if [[ -z ${field[$key]-} ]]; then
       continue
-    elif [[ $key == 802-1x.ca-cert && ${field[$key]} != pkcs11:* ]]; then
+    elif [[ $key == 802-1x.ca-cert && ${field[$key]} != pkcs11:* ]] && ! by_root "${field[$key]}"; then
       ca_from=$(realpath -e -- "${field[$key]}" 2>/dev/null) || ca_from=${field[$key]}
       checks+=("$key" "$copy")
     else
@@ -768,10 +793,13 @@ trap stop TERM
 # The certificate taken, copied (<copy>): the user's alone, a new file,
 # 0600, in a folder no one else can change (kept).
 if [[ -n $ca_from ]]; then
-  if ! (umask 077 && mkdir -p -- "$certs") 2>/dev/null || ! kept "$certs" || ! rm -f -- "$copy" ||
-    ! (umask 077 && cat -- "$ca_from" >"$copy" 8>&- 9>&-) 2>/dev/null; then
-    rm -f -- "$copy"
+  if ! (umask 077 && mkdir -p -- "$certs") 2>/dev/null || ! kept "$certs"; then
     echo "join-enterprise: no folder of the user's own for the certificate ($certs)" >&2
+    exit 1
+  fi
+  if ! rm -f -- "$copy" || ! (umask 077 && cat -- "$ca_from" >"$copy" 8>&- 9>&-) 2>/dev/null; then
+    rm -f -- "$copy"
+    echo "join-enterprise: the certificate could not be copied ($ca_from)" >&2
     exit 1
   fi
 fi
@@ -784,9 +812,14 @@ told() { printf 'set 802-1x.identity %s\nset 802-1x.password-raw %s\nsave\nquit\
 # prompt sets the real one.
 stand_in=()
 ((${#outer[@]})) || stand_in=(802-1x.identity anonymous)
+# Refused, the profile is not there, and the copy goes too: the watcher,
+# told "done" as the script ends, leaves it.
 nmcli connection add type wifi con-name "$ssid$joining" ssid "$ssid" connection.uuid "$u" connection.autoconnect no \
   wifi-sec.key-mgmt wpa-eap "${method[@]}" "${stand_in[@]}" "${outer[@]}" 802-1x.auth-timeout 8 \
-  "${checks[@]}" >/dev/null || exit 1
+  "${checks[@]}" >/dev/null || {
+  rm -f -- "$copy"
+  exit 1
+}
 # In the C locale, nmcli's words are its own, untranslated; they stay in
 # memory, matched as one text (a loop over its lines would put them in a
 # file beyond 64 KiB). The prompt reads the password from a pipe of its
