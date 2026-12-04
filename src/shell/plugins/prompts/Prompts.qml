@@ -62,7 +62,9 @@ Item {
   property bool checking: false
   property bool wrong: false
   property string wrongText: ""
-  // The answer to a yes or no under the pointer or the arrows: 0 Cancel, 1 the duty's.
+  // The answer to a yes or no under the pointer or the arrows: 0 Cancel, 1
+  // the duty's. The duty's is chosen at first, unless it grants an app
+  // something (Set as Background, a screen to share): then Cancel.
   property int choice: 1
   // What is chosen in the list, by id, and how each switch is.
   property string chosenId: ""
@@ -142,7 +144,7 @@ Item {
     wrong = false
     wrongFor.stop()
     ask = current.ask
-    choice = hasAccept ? 1 : 0
+    choice = hasAccept && (ask.alone || !ask.grants) ? 1 : 0
     chosenId = ask.chosen
     toggleStates = ask.toggles.map(function (t) { return t.value })
     hold()
@@ -723,7 +725,7 @@ Item {
               }
             }
 
-            // A yes or no: Cancel, and the duty's answer, chosen at first.
+            // A yes or no: Cancel, and the duty's answer.
             Row {
               anchors.right: parent.right
               visible: root.fields.length === 0

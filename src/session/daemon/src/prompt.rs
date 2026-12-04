@@ -9,8 +9,8 @@
 //!
 //!   duty   {"type":"ask","glyph":…,"title":…,"text":…,"code":…,
 //!           "fields":[{"id":…,"label":…,"secret":…,"value":…}],"accept":…,
-//!           "cancel":…,"alone":…,"choices":[{"id":…,"label":…,"detail":…,
-//!           "glyph":…,"section":…}],"chosen":…,
+//!           "cancel":…,"alone":…,"grants":…,"choices":[{"id":…,"label":…,
+//!           "detail":…,"glyph":…,"section":…}],"chosen":…,
 //!           "toggles":[{"id":…,"label":…,"value":…}]}
 //!   shell  {"type":"answer","values":{"<id>":"…"}}, or {"type":"cancel"}
 //!   duty   {"type":"done"}               the card goes
@@ -117,7 +117,9 @@ pub struct Toggle {
 /// (a pairing's digits) and <text> under it, the fields, a list to choose
 /// one of (<chosen> at first, else the first) and the switches. With no
 /// field, the card answers with Cancel (in <cancel>'s words, when given) or
-/// <accept>; <alone>, with <accept> only (a message).
+/// <accept>; <alone>, with <accept> only (a message). <accept> is chosen at
+/// first, but Cancel is where it <grants> an app something (a background, a
+/// look at the screen).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Ask {
     pub glyph: Glyph,
@@ -128,6 +130,7 @@ pub struct Ask {
     pub accept: String,
     pub cancel: String,
     pub alone: bool,
+    pub grants: bool,
     pub choices: Vec<Choice>,
     pub chosen: String,
     pub toggles: Vec<Toggle>,
@@ -144,6 +147,7 @@ impl Ask {
             accept: String::new(),
             cancel: String::new(),
             alone: false,
+            grants: false,
             choices: Vec::new(),
             chosen: String::new(),
             toggles: Vec::new(),
@@ -191,7 +195,7 @@ impl Ask {
             })
             .collect();
         format!(
-            r#"{{"type":"ask","glyph":{},"title":{},"text":{},"code":{},"fields":[{}],"accept":{},"cancel":{},"alone":{},"choices":[{}],"chosen":{},"toggles":[{}]}}"#,
+            r#"{{"type":"ask","glyph":{},"title":{},"text":{},"code":{},"fields":[{}],"accept":{},"cancel":{},"alone":{},"grants":{},"choices":[{}],"chosen":{},"toggles":[{}]}}"#,
             quote(self.glyph.name()),
             quote(&self.title),
             quote(&self.text),
@@ -200,6 +204,7 @@ impl Ask {
             quote(&self.accept),
             quote(&self.cancel),
             self.alone,
+            self.grants,
             choices.join(","),
             quote(&self.chosen),
             toggles.join(",")
@@ -487,6 +492,7 @@ mod tests {
         assert_eq!(fields[0].get("secret"), Some(&Json::Bool(true)));
         assert_eq!(fields[1].get("value").and_then(Json::as_str), Some("andre"));
         assert_eq!(doc.get("accept").and_then(Json::as_str), Some("Unlock"));
+        assert_eq!(doc.get("grants"), Some(&Json::Bool(false)));
     }
 
     #[test]
