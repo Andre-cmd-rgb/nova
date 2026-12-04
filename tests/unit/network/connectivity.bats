@@ -17,5 +17,5 @@ teardown() { teardown_scratch; }
   [ ! -e "$SCRATCH/root/etc/NetworkManager" ]
   cmp "$REPO_ROOT/data/network/NetworkManager/30-nova-connectivity.conf" "$conf"
   [ "$(stat -c %a "$conf")" = 644 ]
-  [ "$(sed '/^#/d; /^$/d' "$conf")" = "$(printf '[connectivity]\nenabled=true\nuri=http://ping.archlinux.org/nm-check.txt\nresponse=NetworkManager is online\ninterval=300')" ]
+  [ "$(sed '/^#/d; /^$/d' "$conf")" = "$(printf '[connectivity]\nenabled=true\nuri=http://ping.archlinux.org/nm-check.txt\nresponse=NetworkManager is online\ninterval=3600')" ]
 }
