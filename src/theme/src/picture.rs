@@ -32,6 +32,7 @@
 //! one's number, which an earlier process had. A file there already with the
 //! same bytes is taken for the same picture; one compared is never a link
 //! followed. Its name is the picture's own, without control characters.
+//! What a picture is, kind.rs says.
 
 use std::ffi::{CStr, CString, OsStr, OsString};
 use std::fs::{self, File, OpenOptions};
@@ -43,13 +44,8 @@ use std::path::{Component, Path, PathBuf};
 use std::process;
 
 use crate::error::{bail, Context, Error, Result};
+use crate::kind::{kind, HEAD, MOST};
 use crate::paths::Paths;
-
-/// The most a picture may be: a 16K PNG is well under it.
-pub const MOST: u64 = 256 << 20;
-
-/// What is read to tell what a file is.
-const HEAD: usize = 4096;
 
 /// The longest name a file may have on Linux's file systems, in bytes.
 const NAME_MAX: usize = 255;
@@ -136,62 +132,6 @@ pub struct Picture {
     head: Vec<u8>,
     /// What it is, as a file name's extension.
     kind: &'static str,
-}
-
-/// What a file's first bytes say it is, of the pictures Nova shows.
-pub fn kind(head: &[u8]) -> Option<&'static str> {
-    if head.starts_with(&[0xff, 0xd8, 0xff]) {
-        Some("jpg")
-    } else if head.starts_with(b"\x89PNG\r\n\x1a\n") {
-        Some("png")
-    } else if head.starts_with(b"GIF87a") || head.starts_with(b"GIF89a") {
-        Some("gif")
-    } else if head.len() >= 12 && head.starts_with(b"RIFF") && &head[8..12] == b"WEBP" {
-        Some("webp")
-    } else if svg(head) {
-        Some("svg")
-    } else {
-        None
-    }
-}
-
-/// An SVG: text whose first element is <svg>, after any XML declaration,
-/// comments and doctype. A web page with a drawing in it is not one.
-fn svg(head: &[u8]) -> bool {
-    let Ok(text) = std::str::from_utf8(head).or_else(|e| {
-        // A head cut inside a character is still text.
-        std::str::from_utf8(&head[..e.valid_up_to()]).map_err(|_| ())
-    }) else {
-        return false;
-    };
-    let mut rest = text.trim_start_matches('\u{feff}');
-    loop {
-        rest = rest.trim_start();
-        let end = if rest.starts_with("<?") {
-            rest.find("?>").map(|at| at + 2)
-        } else if rest.starts_with("<!--") {
-            rest.find("-->").map(|at| at + 3)
-        } else if rest.starts_with("<!") {
-            // A doctype, with its internal subset in [ ] if any.
-            let close = rest
-                .find('[')
-                .filter(|&open| rest.find('>').is_some_and(|gt| open < gt));
-            let from = close
-                .and_then(|open| rest[open..].find(']').map(|at| open + at))
-                .unwrap_or(0);
-            rest[from..].find('>').map(|at| from + at + 1)
-        } else {
-            let Some(tag) = rest.strip_prefix("<svg") else {
-                return false;
-            };
-            return tag.starts_with(|c: char| c.is_whitespace() || matches!(c, '>' | '/' | ':'));
-        };
-        match end {
-            Some(end) => rest = &rest[end..],
-            // Cut off before the first element.
-            None => return false,
-        }
-    }
 }
 
 /// Opens <path> as a picture to copy.
@@ -984,38 +924,22 @@ mod tests {
         fs::remove_dir_all(&dir).unwrap();
     }
 
+    // A picture is copied under a name of the kinds the folders' pictures
+    // are listed by (fsutil::is_image), and of no other.
     #[test]
-    fn a_picture_is_known_by_its_first_bytes() {
-        assert_eq!(kind(b"\xff\xd8\xff\xe0\0\x10JFIF"), Some("jpg"));
-        assert_eq!(kind(b"\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR"), Some("png"));
-        assert_eq!(kind(b"GIF89a\x01\0"), Some("gif"));
-        assert_eq!(kind(b"RIFF\x24\0\0\0WEBPVP8 "), Some("webp"));
-        let mut bmp = b"BM\0\0\0\0\0\0\0\0\x36\0\0\0".to_vec();
-        bmp.extend(40u32.to_le_bytes());
-        // No BMP: the libvips its thumbnails and colors are made with
-        // cannot read one.
-        assert_eq!(kind(&bmp), None);
-        assert_eq!(
-            kind(b"\xef\xbb\xbf<?xml version=\"1.0\"?>\n<svg xmlns=\"\">"),
-            Some("svg")
-        );
-        assert_eq!(kind(b"  <svg viewBox=\"0 0 1 1\"/>"), Some("svg"));
-        assert_eq!(
-            kind(b"<?xml version=\"1.0\"?>\n<!-- drawn -->\n<!DOCTYPE svg PUBLIC \"-//W3C//DTD SVG 1.1//EN\" \"x\" [\n<!ENTITY a \"<b>\">\n]>\n<svg>"),
-            Some("svg")
-        );
-        for not in [
-            &b"-----BEGIN OPENSSH PRIVATE KEY-----\n"[..],
-            b"a cave, in words",
-            b"BM, not a bitmap at all",
-            b"<html><body>no svg</body></html>",
-            b"<!DOCTYPE html>\n<html><body><svg viewBox=\"0 0 1 1\"/></body></html>",
-            b"<svgx/>",
-            b"<!-- never closed <svg>",
-            b"PATH=/usr/bin\0HOME=/home/ann\0",
-            b"",
-        ] {
-            assert_eq!(kind(not), None, "{}", String::from_utf8_lossy(not));
+    fn a_picture_copied_is_named_as_the_folders_list_them() {
+        let others = [
+            "bmp", "tif", "tiff", "avif", "heic", "jxl", "ico", "txt", "",
+        ];
+        for kind in crate::kind::NAMES.iter().chain(&others) {
+            for name in [format!("a.{kind}"), format!("a.{}", kind.to_uppercase())] {
+                let path = Path::new(&name);
+                assert_eq!(
+                    crate::kind::named(path),
+                    crate::fsutil::is_image(path),
+                    "{name}"
+                );
+            }
         }
     }
 }
