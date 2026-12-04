@@ -201,3 +201,17 @@ plugins/a/List.js" ]
     grep -vE '^[^:]+:[0-9]+:[[:space:]]*//' | grep -vE 'DataUsage\.(bytes|resetDay)\(' | grep -v '^\./Commons/DataUsage\.qml:'"
   [ "$output" = "" ]
 }
+
+@test "a sound device is named, and the inputs are listed, by Commons/AudioNodes.js alone" {
+  # Settings → Sound, the bar's audio panel and Settings → Dictation each
+  # named a device their own way, and listed the inputs by rules of their
+  # own: a microphone could be "sof-soundwire Digital Microphones" in one and
+  # "Digital Microphone" in another. The words every device says, taken off
+  # its name, mark a place that names one by itself.
+  run code_holders 'sof-soundwire|Microphones\\b' Commons/AudioNodes.js
+  [ "$status" -eq 0 ]
+  [ "$output" = "" ]
+  # And the shell's own capture stream, left out of the inputs.
+  run code_holders '!==? *"quickshell"' Commons/AudioNodes.js
+  [ "$output" = "" ]
+}

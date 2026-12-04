@@ -1,4 +1,5 @@
 .pragma library
+.import "../../../Commons/AudioNodes.js" as AudioNodes
 
 // The audio panel's rules, apart from its items: which of PipeWire's nodes
 // are outputs, inputs and applications' streams, what each is called and
@@ -8,7 +9,7 @@
 // ---------------------------------------------------------------- nodes
 
 function propsOf(node) {
-  return node.ready && node.properties ? node.properties : {}
+  return AudioNodes.propsOf(node)
 }
 
 // A stream an application plays into, told without its properties, which
@@ -22,10 +23,6 @@ function isPlayback(node) {
   return node.isSink === true || /Output|AudioOutStream/.test(String(node.type || ""))
 }
 
-function isSource(node) {
-  return !!node.audio || String(node.type || "").includes("Source")
-}
-
 // PipeWire's nodes, from its QML list, that <test> keeps; none of those
 // gone, which the list holds as null for a moment.
 function nodesWhere(nodes, test) {
@@ -37,9 +34,10 @@ function sinks(nodes) {
   return nodesWhere(nodes, node => node.isSink && !node.isStream)
 }
 
-// The inputs: sources that are not streams, but for the shell's own.
+// The inputs: sources that are not streams, but for the shell's own
+// (Commons/AudioNodes.js, as Settings lists them).
 function sources(nodes) {
-  return nodesWhere(nodes, node => !node.isSink && !node.isStream && isSource(node) && (node.name || "") !== "quickshell")
+  return AudioNodes.inputs(nodes)
 }
 
 // The applications' streams with a volume to set. A speaker tuning's output
@@ -57,22 +55,10 @@ function withDefault(list, node) {
 
 // ---------------------------------------------------------------- devices
 
-// A device's name without what every device on the machine says.
-function tidy(text) {
-  return String(text || "").trim()
-    .replace(/^sof-soundwire\s+/i, "")
-    .replace(/^built-?in audio\s+/i, "")
-    .replace(/\s+Output$/i, "")
-    .replace(/\s+Input$/i, "")
-    .replace(/\bMicrophones\b/g, "Microphone")
-}
-
-// A device's nickname if it has one, else its description or name.
+// A device's nickname if it has one, else its description or name, as
+// Settings names it too (Commons/AudioNodes.js).
 function deviceName(node) {
-  if (!node) return "Unknown"
-  var p = propsOf(node)
-  var nick = tidy(node.nickname || node.nick || p["node.nick"] || p["device.profile.description"] || "")
-  return nick || tidy(node.description || p["node.description"] || node.name || "Unknown")
+  return AudioNodes.name(node)
 }
 
 // What a node says of itself, lower-cased, from its names and the

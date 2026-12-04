@@ -4,6 +4,7 @@ import Quickshell.Services.Pipewire
 import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
+import "../../Commons/AudioNodes.js" as AudioNodes
 
 // Sound's page in Settings: where sound goes and comes from, and how loud.
 // The bar's sound menu stays the quick way in, and the one with each app's
@@ -36,12 +37,6 @@ Column {
   onSelectedChanged: sync()
   onSourceChanged: sync()
 
-  function label(n) {
-    var p = n && n.ready && n.properties ? n.properties : {}
-    var text = String(n.nickname || p["node.nick"] || n.description || p["node.description"] || n.name || "")
-    return text.replace(/^sof-soundwire\s+/i, "").replace(/\s+(Output|Input)$/i, "").replace(/\bMicrophones\b/g, "Microphone")
-  }
-
   function sync() {
     var outs = [], ins = []
     for (var i = 0; i < nodes.length; i++) {
@@ -52,9 +47,9 @@ Column {
         // A filter's own input is processing on the way somewhere, not a
         // place sound goes.
         if (name.indexOf("effect_input.") === 0 || (availability.plugged[name] === false && n !== selected)) continue
-        outs.push({ value: name, label: label(n), id: n.id })
-      } else if (n.audio && name !== "quickshell") {
-        ins.push({ value: name, label: label(n), id: n.id })
+        outs.push({ value: name, label: AudioNodes.name(n), id: n.id })
+      } else if (AudioNodes.isInput(n)) {
+        ins.push({ value: name, label: AudioNodes.name(n), id: n.id })
       }
     }
     var text = JSON.stringify([outs, ins])

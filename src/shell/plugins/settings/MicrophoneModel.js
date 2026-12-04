@@ -1,4 +1,5 @@
 .pragma library
+.import "../../Commons/AudioNodes.js" as AudioNodes
 
 // Settings → Dictation's Microphone, apart from its QML: the choices, from
 // PipeWire's nodes and `nova dictation microphone --shell`, and what the
@@ -6,25 +7,10 @@
 // dictation (src/dictation/src/mic.rs); this only shows it and keeps the
 // user's.
 
-// A node's name as Settings → Sound shows it (SoundView.qml's label).
-function label(node) {
-  var p = node && node.ready && node.properties ? node.properties : {}
-  var text = String(node.nickname || p["node.nick"] || node.description || p["node.description"] || node.name || "")
-  return text.replace(/^sof-soundwire\s+/i, "").replace(/\s+(Output|Input)$/i, "").replace(/\bMicrophones\b/g, "Microphone")
-}
-
-// The microphones PipeWire has, as Sound lists its inputs: { value: the
-// node's name, label }. None of the shell's own, nor a stream; none that
-// is gone (a list of nodes holds null for a moment).
+// The microphones, as Settings → Sound lists its inputs and names them
+// (Commons/AudioNodes.js): { value: the node's name, label }.
 function inputs(nodes) {
-  var list = []
-  var all = Array.from(nodes || [])
-  for (var i = 0; i < all.length; i++) {
-    var n = all[i]
-    if (!n || n.isStream || n.isSink || !n.audio || !n.name || String(n.name) === "quickshell") continue
-    list.push({ value: String(n.name), label: label(n) })
-  }
-  return list
+  return AudioNodes.inputs(nodes).filter(n => !!n.name).map(n => ({ value: String(n.name), label: AudioNodes.name(n) }))
 }
 
 // `nova dictation microphone --shell`: "<chosen node>\t<its name>\t<
