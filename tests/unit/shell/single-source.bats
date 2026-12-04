@@ -237,8 +237,13 @@ plugins/a/List.js" ]
 
 # A time of day written by hand: a format with hours of its own (HH:mm, also
 # H:mm and h:mm), an hour put together (":00", the hours and a colon added
-# to a string), or the locale's time format.
-HOURS_BY_HAND='\b(HH?|hh?):mm|":00"|getHours\(\)\)? *\+ *":"|padStart\(2, *"0"\) *\+ *":"|toLocaleTimeString|timeFormat\('
+# to a string), or the locale's time format: asked for (timeFormat), or
+# what Qt and a Date give with no pattern or with one of the locale's
+# (Qt.formatTime(t), toLocaleString(locale, Locale.ShortFormat)). A
+# number's toLocaleString, with its "f", and a pattern held in a name are
+# no time.
+LOCALE_TIME='(formatTime|formatDateTime|toLocaleString)\(([^,()]|\([^()]*\))*(\)|, *(Locale|Qt)\.[A-Z])'
+HOURS_BY_HAND='\b(HH?|hh?):mm|":00"|getHours\(\)\)? *\+ *":"|padStart\(2, *"0"\) *\+ *":"|toLocaleTimeString|timeFormat\(|'$LOCALE_TIME
 
 @test "a time of day takes its hours from the bar clock's format, through Commons/ClockFormat.js alone" {
   # The calendar showed 10:40 PM under en_US while the bar showed 22:40:
@@ -263,13 +268,23 @@ services/ShellJson.qml" ]
   printf 'var l = two(d.getHours()) + ":" + two(d.getMinutes())\n' >"$SCRATCH/shell/plugins/a/Three.js"
   printf 'var l = String(h).padStart(2, "0") + ":" + m\n' >"$SCRATCH/shell/plugins/a/Four.js"
   printf 'var l = d.toLocaleTimeString(locale)\n' >"$SCRATCH/shell/plugins/a/Five.js"
+  printf 'Text { text: time.toLocaleString(Qt.locale(), Locale.ShortFormat) }\n' >"$SCRATCH/shell/plugins/a/Six.qml"
+  printf 'Text { text: Qt.formatTime(t) }\n' >"$SCRATCH/shell/plugins/a/Seven.qml"
+  printf 'Text { text: Qt.formatDateTime(new Date(), Qt.DefaultLocaleShortDate) }\n' >"$SCRATCH/shell/plugins/a/Eight.qml"
+  printf 'var l = d.toLocaleString()\n' >"$SCRATCH/shell/plugins/a/Nine.js"
   printf 'Text { text: ClockFormat.timeOf(t, true) }\n// as "HH:mm"\n' >"$SCRATCH/shell/plugins/a/Good.qml"
+  # A number in the locale's way, and a date in a pattern of its own.
+  printf 'var n = Number(x).toLocaleString(Qt.locale(), "f", 2)\nvar d = Qt.formatDateTime(when, pattern)\nvar e = Qt.formatDate(when, Locale.LongFormat)\n' >"$SCRATCH/shell/plugins/a/Good.js"
   shell=$SCRATCH/shell
   run code_holders "$HOURS_BY_HAND" Commons/ClockFormat.js
   teardown_scratch
-  [ "$output" = "plugins/a/Five.js
+  [ "$output" = "plugins/a/Eight.qml
+plugins/a/Five.js
 plugins/a/Four.js
+plugins/a/Nine.js
 plugins/a/One.qml
+plugins/a/Seven.qml
+plugins/a/Six.qml
 plugins/a/Three.js
 plugins/a/Two.js" ]
 }
