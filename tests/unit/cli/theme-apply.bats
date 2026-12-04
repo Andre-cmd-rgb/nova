@@ -176,22 +176,6 @@ printf "%s\n" "$out"'
   [ "$(cat "$XDG_CONFIG_HOME/gtk-3.0/gtk.css")" = 'new three' ]
 }
 
-@test "the GTK portal is left running while an app keeps the screen on through it" {
-  # The portal holds a Flatpak or GTK 4 player's request on nova-sessiond,
-  # which lets go of it as the portal leaves the bus.
-  gtk3_css_at '2026-11-02 10:00'
-  portal_started 'Sun 2026-11-01 10:00:00.000000 UTC'
-  write_file "$XDG_RUNTIME_DIR/nova/idle-inhibitors" $'org.example.Player\tPlaying video\n'
-  run "$REPO_ROOT/src/cli/bin/nova-theme-apply" gtk portal
-  [ "$status" -eq 0 ]
-  [ "$(restarts)" -eq 0 ]
-  grep -q 'color-scheme prefer-light' "$CALLS"
-  # Let go: the next change starts it again.
-  rm "$XDG_RUNTIME_DIR/nova/idle-inhibitors"
-  run "$REPO_ROOT/src/cli/bin/nova-theme-apply" gtk portal
-  [ "$(restarts)" -eq 1 ]
-}
-
 @test "a GTK portal that does not run is not started" {
   gtk3_css_at '2026-11-02 10:00'
   stub systemctl "case \$* in *' show '*) printf 'ActiveState=inactive\nExecMainStartTimestamp=\n' ;; esac"
@@ -236,6 +220,24 @@ printf "%s\n" "$out"'
   [ "$status" -eq 0 ]
   grep -q '^hyprctl -j clients' "$CALLS"
   [ "$(restarts)" -eq 0 ]
+}
+
+# An app's dialog asked for and not yet shown: GTK's portal holds a request
+# object for it, which a restart would answer with an error.
+@test "the GTK portal is left running while a dialog of it is asked for" {
+  gtk3_css_at '2026-11-02 10:00'
+  portal_started 'Sun 2026-11-01 10:00:00.000000 UTC'
+  stub hyprctl "echo '[]'"
+  stub busctl "printf '%s\n' / /org/freedesktop/portal/desktop /org/freedesktop/portal/desktop/request/1_42/t1"
+  HYPRLAND_INSTANCE_SIGNATURE=test run "$REPO_ROOT/src/cli/bin/nova-theme-apply" portal
+  [ "$status" -eq 0 ]
+  grep -qx 'busctl --user --list tree org.freedesktop.impl.portal.desktop.gtk' "$CALLS"
+  [ "$(restarts)" -eq 0 ]
+  # Answered, the request is gone, and the portal starts again.
+  stub busctl "printf '%s\n' / /org/freedesktop/portal/desktop"
+  HYPRLAND_INSTANCE_SIGNATURE=test run "$REPO_ROOT/src/cli/bin/nova-theme-apply" portal
+  [ "$status" -eq 0 ]
+  [ "$(restarts)" -eq 1 ]
 }
 
 @test "no window gets title-bar buttons" {
