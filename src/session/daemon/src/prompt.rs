@@ -26,6 +26,7 @@ use std::io::{self, BufRead, BufReader, Read, Write};
 use std::net::Shutdown;
 use std::os::unix::net::UnixStream;
 use std::path::Path;
+use std::time::{Duration, Instant};
 
 use crate::common::Context;
 use nova_sd::json::{self, quote, Json};
@@ -251,7 +252,25 @@ impl Dialog {
     /// What was typed, once the card is answered; none when it was
     /// cancelled, or the dialog ended.
     pub fn answer(&mut self) -> Option<Values> {
+        self.answer_by(None)
+    }
+
+    /// The answer, as answer() gives it, if it comes within <wait>; none
+    /// after that, the card left for the caller to end (dropping it does).
+    pub fn answer_within(&mut self, wait: Duration) -> Option<Values> {
+        self.answer_by(Some(Instant::now() + wait))
+    }
+
+    fn answer_by(&mut self, deadline: Option<Instant>) -> Option<Values> {
         loop {
+            if let Some(deadline) = deadline {
+                // The reader's socket is this one: the wait is for both.
+                let left = deadline.saturating_duration_since(Instant::now());
+                if left.is_zero() {
+                    return None;
+                }
+                self.stream.set_read_timeout(Some(left)).ok()?;
+            }
             let mut line = Vec::new();
             match (&mut self.reader)
                 .take(LONGEST)
@@ -566,6 +585,24 @@ mod tests {
         });
         assert_eq!(dialog.answer(), None);
         ending.join().unwrap();
+        assert!(shell.join().unwrap().starts_with(r#"{"type":"ask""#));
+    }
+
+    #[test]
+    fn a_card_left_unanswered_is_no_answer_once_the_wait_is_over() {
+        let (dir, listener) = listener();
+        let shell = thread::spawn(move || {
+            let (stream, _) = listener.accept().unwrap();
+            let mut all = String::new();
+            // Never answered: the card hears the connection close.
+            BufReader::new(stream).read_to_string(&mut all).unwrap();
+            all
+        });
+        let mut dialog = Dialog::open_at(&dir.path().join(SOCKET), &passphrase_ask()).unwrap();
+        let started = Instant::now();
+        assert_eq!(dialog.answer_within(Duration::from_millis(200)), None);
+        assert!(started.elapsed() >= Duration::from_millis(200));
+        drop(dialog);
         assert!(shell.join().unwrap().starts_with(r#"{"type":"ask""#));
     }
 
