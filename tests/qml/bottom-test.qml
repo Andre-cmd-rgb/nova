@@ -2,6 +2,7 @@
 import QtQuick
 import Quickshell
 import qs.Commons
+import "lib"
 import "plugins/dictation"
 import "plugins/osd"
 
@@ -12,7 +13,9 @@ import "plugins/osd"
 // the same rank holds the place; a message holds it over a pill that comes
 // meanwhile, and the pill is back after it.
 // Each step waits for what it checks, up to three seconds: a fade's time
-// is the card's own, and a machine under load runs it late.
+// is the card's own, and a machine under load runs it late. That nothing
+// changes is watched for a beat (lib/Waiter.qml's stays), so that a change
+// a turn or a timer later is seen; the message lasts long enough for it.
 ShellRoot {
   id: test
 
@@ -32,36 +35,7 @@ ShellRoot {
 
   function card(plugin) { return windowOf(plugin).contentItem.children[0] }
 
-  // Looks every 50 ms until <ready> holds, then goes on to <then>; three
-  // seconds without it is a failure, said as <what>.
-  function when(ready, what, then) {
-    waiter.ready = ready
-    waiter.what = what
-    waiter.then = then
-    waiter.left = 60
-    waiter.restart()
-  }
-
-  Timer {
-    id: waiter
-    property var ready: null
-    property var then: null
-    property string what: ""
-    property int left: 0
-    interval: 50
-    repeat: true
-    onTriggered: {
-      if (ready()) {
-        stop()
-        then()
-      } else if (--left <= 0) {
-        stop()
-        test.check(false, what)
-        console.log("DONE")
-        Qt.quit()
-      }
-    }
-  }
+  Waiter { id: waiter }
 
   // A turn later: Quickshell takes Qt.quit() only once the shell is up.
   Component.onCompleted: Qt.callLater(start)
@@ -70,21 +44,21 @@ ShellRoot {
     check(Bottom.holder === "", "nobody holds the place at first")
     dictation.pressedAt = Date.now()
     dictation.phase = "listening"
-    when(() => Bottom.holder === "dictation" && dictation.seen, "the pill holds the place while it listens", () => {
+    waiter.when(() => Bottom.holder === "dictation" && dictation.seen, "the pill holds the place while it listens", () => {
       check(true, "the pill holds the place while it listens")
-      when(() => windowOf(dictation).visible && card(dictation).opacity === 1, "and is drawn", messageComes)
+      waiter.when(() => windowOf(dictation).visible && card(dictation).opacity === 1, "and is drawn", messageComes)
     })
   }
 
   function messageComes() {
     check(true, "and is drawn")
-    osd.open(JSON.stringify({ icon: "system-run", message: "Launching Files…", duration: "1200" }))
-    when(() => Bottom.holder === "osd" && osd.seen && !dictation.seen, "a message takes the place from the pill", () => {
+    osd.open(JSON.stringify({ icon: "system-run", message: "Launching Files…", duration: "2000" }))
+    waiter.when(() => Bottom.holder === "osd" && osd.seen && !dictation.seen, "a message takes the place from the pill", () => {
       check(true, "a message takes the place from the pill")
       check(dictation.phase === "listening" && dictation.shown, "dictation carries on, only its pill is out of sight")
-      when(() => windowOf(osd).visible && card(osd).opacity === 1, "the message's card is drawn", () => {
+      waiter.when(() => windowOf(osd).visible && card(osd).opacity === 1, "the message's card is drawn", () => {
         check(true, "the message's card is drawn")
-        when(() => card(dictation).opacity === 0, "the pill's card is faded out", messageHolds)
+        waiter.when(() => card(dictation).opacity === 0, "the pill's card is faded out", messageHolds)
       })
     })
   }
@@ -94,12 +68,16 @@ ShellRoot {
     check(Math.abs(windowOf(osd).margins.bottom - Bottom.foot) < 0.5, "the card's foot is the pill's")
     // The pill claims and lets go of the place as its phase changes
     // (Dictation.qml's onShownChanged): had it taken it back, it would hold
-    // it as the phase is set.
+    // it as the phase is set, or soon after.
     dictation.phase = "transcribing"
-    check(Bottom.holder === "osd" && dictation.phase === "transcribing", "the pill's phase changing meanwhile takes nothing back")
-    when(() => !osd.opened && Bottom.holder === "dictation" && dictation.seen, "the pill is back once the message's time is over", () => {
+    waiter.stays(() => Bottom.holder === "osd" && osd.opened && dictation.phase === "transcribing",
+      "the pill's phase changing meanwhile takes nothing back", messageEnds)
+  }
+
+  function messageEnds() {
+    waiter.when(() => !osd.opened && Bottom.holder === "dictation" && dictation.seen, "the pill is back once the message's time is over", () => {
       check(true, "the pill is back once the message's time is over")
-      when(() => dictation.look === "transcribing" && card(dictation).opacity === 1, "still current, and drawn", levelComes)
+      waiter.when(() => dictation.look === "transcribing" && card(dictation).opacity === 1, "still current, and drawn", levelComes)
     })
   }
 
@@ -107,12 +85,13 @@ ShellRoot {
     check(true, "still current, and drawn")
     dictation.phase = "message"
     osd.open(JSON.stringify({ value: "40", max: "100", progressText: "40%", duration: "0" }))
-    when(() => Bottom.holder === "osd", "a level's card takes it too", () => {
+    waiter.when(() => Bottom.holder === "osd", "a level's card takes it too", () => {
       check(true, "a level's card takes it too")
       dictation.phase = "idle"
-      check(Bottom.holder === "osd" && !dictation.seen, "the pill ending out of sight does not give the place away")
-      osd.close()
-      when(() => Bottom.holder === "", "nobody holds it once both are done", claims)
+      waiter.stays(() => Bottom.holder === "osd" && !dictation.seen, "the pill ending out of sight does not give the place away", () => {
+        osd.close()
+        waiter.when(() => Bottom.holder === "", "nobody holds it once both are done", claims)
+      })
     })
   }
 

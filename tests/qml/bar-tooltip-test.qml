@@ -3,6 +3,7 @@ import QtQuick
 import Quickshell
 import qs.Commons
 import qs.Ui
+import "lib"
 import "plugins/bar" as Bar
 
 // The bar's tooltip is a panel's tooltip's card (Ui/ToolTipFace.qml), alone
@@ -18,39 +19,7 @@ ShellRoot {
     console.log((ok ? "ok   " : "FAIL ") + what)
   }
 
-  // Looks every 50 ms until <ready> holds, then goes on to <then>; three
-  // seconds without it is a failure, said as <what>.
-  function when(ready, what, then) {
-    waiter.ready = ready
-    waiter.what = what
-    waiter.then = then
-    waiter.left = 60
-    waiter.restart()
-  }
-
-  Timer {
-    id: waiter
-    property var ready: null
-    property var then: null
-    property string what: ""
-    property string failure: ""
-    property int left: 0
-    interval: 50
-    repeat: true
-    onTriggered: {
-      let done = false
-      try { done = ready() } catch (e) { failure = String(e) }
-      if (done) {
-        stop()
-        then()
-      } else if (--left <= 0) {
-        stop()
-        test.check(false, what + (failure ? " (" + failure + ")" : ""))
-        console.log("DONE")
-        Qt.quit()
-      }
-    }
-  }
+  Waiter { id: waiter }
 
   // What ScreenBar reads of its bar, with no widgets on it.
   Item {
@@ -114,10 +83,10 @@ ShellRoot {
   function start() {
     // As after the boot's lock: the bar is held back until then.
     BootLock.pending = false
-    when(() => strip().visible, "the bar's window is up", () => {
+    waiter.when(() => strip().visible, "the bar's window is up", () => {
       widget.parent = strip().contentItem
       tipItem.ask(widget, "Volume 40%\nHeadphones")
-      when(() => bubbleWindow().visible, "the tooltip shows, in a window of its own", () => {
+      waiter.when(() => bubbleWindow().visible, "the tooltip shows, in a window of its own", () => {
         check(true, "the tooltip shows, in a window of its own")
         const card = bubble()
         check(card.text === "Volume 40%\nHeadphones" && card.fontFamily === stubBar.fontFamily
@@ -129,7 +98,7 @@ ShellRoot {
           && bubbleWindow().implicitHeight === Math.ceil(card.implicitHeight), "the window is as big as the card")
         widget.pointedAt = false
         tipItem.withdraw(widget)
-        when(() => !bubbleWindow().visible, "it goes once the pointer leaves", () => {
+        waiter.when(() => !bubbleWindow().visible, "it goes once the pointer leaves", () => {
           check(true, "it goes once the pointer leaves")
           console.log("DONE")
           Qt.quit()
