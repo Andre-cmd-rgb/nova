@@ -1,4 +1,5 @@
 // platform: wayland
+// on Arch's Quickshell: DesktopEntries is first asked for once the folder of entries is there, and it watches the folders there as it starts
 import QtQuick
 import Quickshell
 import Quickshell.Io

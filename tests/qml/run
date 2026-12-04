@@ -48,7 +48,12 @@
 #                                    of packaging/quickshell, which names
 #                                    its patches in `qs --version`; with a
 #                                    qs that does not, the test is skipped,
-#                                    saying so
+#                                    saying so. A test that reads or writes
+#                                    desktop entries names
+#                                    desktop-entry-watch.patch, or says on a
+#                                    line `// on Arch's Quickshell: <why>`
+#                                    it passes without
+#                                    (tests/unit/shell/qml-test-patches.bats)
 #
 #   // bus: session                  a session bus of the test's own,
 #                                    started for it and gone with it: what

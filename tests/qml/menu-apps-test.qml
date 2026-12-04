@@ -1,4 +1,5 @@
 // platform: wayland
+// quickshell: desktop-entry-watch.patch
 import QtQuick
 import Quickshell
 import Quickshell.Io
@@ -11,7 +12,9 @@ import "services"
 // "app" lists the App Center once, its own entry with the line Apps, where
 // on Andre's P1 on 12-03 it listed it twice (and Limine's restore); two apps
 // of one name that run two programs both stay, and two entries of one
-// program are one row.
+// program are one row. The entries are written into a folder made after
+// Quickshell started, which Arch's 0.3.2 never watches: the test needs
+// Nova's Quickshell (packaging/quickshell/desktop-entry-watch.patch).
 ShellRoot {
   id: test
 
