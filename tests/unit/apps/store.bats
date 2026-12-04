@@ -420,6 +420,31 @@ status_of() { # id field
   fails grep -q remote-ls "$CALLS"
 }
 
+@test "shots: kept beside the catalog in the state, never the cache's, and one not shown for 30 days goes" {
+  export XDG_STATE_HOME="$SCRATCH/state"
+  stub curl 'while (($#)); do [[ $1 == -o ]] && out=$2; shift; done; echo curl >>"$CALLS"; printf picture >"$out"'
+  local url=https://dl.flathub.org/media/a.png hash shots=$SCRATCH/state/nova/apps/shots
+  hash=$(printf '%s' "$url" | sha256sum | cut -c1-32)
+  # What an older Nova kept in the cache, or another program put there: not
+  # read.
+  mkdir -p "$XDG_CACHE_HOME/nova/apps/shots"
+  printf planted >"$XDG_CACHE_HOME/nova/apps/shots/$hash.png"
+  run nova-apps-shots "$url"
+  [ "$status" -eq 0 ]
+  [ "$output" = "$url	$shots/$hash.png" ]
+  [ "$(cat "$shots/$hash.png")" = picture ]
+  # Shown again: the file kept, and kept 30 days more; one not shown for
+  # longer goes.
+  touch -d '20 days ago' "$shots/$hash.png"
+  printf old >"$shots/old.png"
+  touch -d '40 days ago' "$shots/old.png"
+  run nova-apps-shots "$url"
+  [ "$output" = "$url	$shots/$hash.png" ]
+  [ "$(grep -c curl "$CALLS")" -eq 1 ]
+  [ ! -e "$shots/old.png" ]
+  [ "$(($(date +%s) - $(stat -c %Y "$shots/$hash.png")))" -lt 60 ]
+}
+
 @test "behind: Flathub's answer is never written through a link an app put in the cache" {
   stub nova-apps-install 'true'
   stub flatpak 'case "$1 $2" in

@@ -17,7 +17,7 @@ import "AppUpdates.js" as AppUpdates
 //   nova-apps-catalog    the apps, from the AppStream catalogs on this
 //                        computer, as a list in brief it reads, and a page
 //                        file for each, which an app's page reads
-//                        (~/.cache/nova/apps)
+//                        (~/.local/state/nova/apps)
 //   nova-apps-installed  which of them are installed, and from where
 //   nova-apps-refresh    Flathub's catalog fetched again once a day
 //   nova-apps-run        an install or a removal, as a user service of its

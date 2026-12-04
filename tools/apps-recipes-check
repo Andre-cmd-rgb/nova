@@ -73,7 +73,7 @@ trap 'rm -rf -- "$work"' EXIT
 mkdir -p "$work/share/apps" "$work/home" "$work/none"
 cp -- "$featured" "$work/share/apps/featured"
 cp -- "$recipes" "$work/share/apps/recipes"
-env -i PATH=/usr/bin:/bin HOME="$work/home" NOVA_PATH="$work/share" NOVA_APPS_CACHE="$work/cache" \
+env -i PATH=/usr/bin:/bin HOME="$work/home" NOVA_PATH="$work/share" NOVA_APPS_DIR="$work/catalog" \
   NOVA_APPS_SWCATALOG="$swcatalog" NOVA_APPS_SYNC="$dbpath/sync" \
   FLATPAK_USER_DIR="${flathub:-$work/none}" FLATPAK_SYSTEM_DIR="$work/none" \
   "$catalog" --force >/dev/null || die "nova-apps-catalog failed"
@@ -82,7 +82,7 @@ env -i PATH=/usr/bin:/bin HOME="$work/home" NOVA_PATH="$work/share" NOVA_APPS_CA
 # with 2, and a package whose optional dependencies could not be read does not
 # pass as having none.
 mapfile -t front < <(jq -r '.apps[] | select(.featured != null or .popular != null)
-  | .sources[] | select(.kind == "arch") | .package' "$work/cache/catalog.json" | sort -u)
+  | .sources[] | select(.kind == "arch") | .package' "$work/catalog/catalog.json" | sort -u)
 wait "$!"
 ((${#front[@]})) || die "no app on the front page comes from Arch: is the catalog whole?"
 

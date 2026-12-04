@@ -1,6 +1,6 @@
 #!/bin/bash
 
-# nova:summary=Download an app's screenshots into the cache, for the App Center's page
+# nova:summary=Download an app's screenshots, for the App Center's page
 # nova:args=<url>...
 # nova:hidden=true
 
@@ -8,8 +8,11 @@
 # asked, so that the shell draws files and never reaches the network
 # itself. Flathub's pictures are its thumbnails, drawn as they are; any
 # other (Arch's catalog points at the makers' own) is made a PNG 1248
-# pixels wide, which Qt draws whatever it was. Kept in
-# ~/.cache/nova/apps/shots, by the address's hash.
+# pixels wide, which Qt draws whatever it was. Kept by the address's hash
+# beside the catalog, in ~/.local/state/nova/apps/shots: not in the cache,
+# which Flatpak gives an app whole, and where one could put a picture of its
+# own in place of an app's (an older Nova's ~/.cache/nova/apps/shots is never
+# read). A picture not shown for 30 days goes.
 #
 # A picture from a maker's own server is whatever that server sends, so
 # libvips reads it in nova-sandboxed: that file and a folder of its own to
@@ -18,15 +21,18 @@
 set -euo pipefail
 
 (($#)) || { echo "Usage: nova-apps-shots <url>..." >&2; exit 2; }
-cache=${XDG_CACHE_HOME:-$HOME/.cache}/nova/apps/shots
-mkdir -p "$cache"
+state=${XDG_STATE_HOME:-}
+[[ $state == /* ]] || state=$HOME/.local/state
+shots=$state/nova/apps/shots
+mkdir -p "$shots"
+find "$shots" -maxdepth 1 -type f -mtime +30 -delete 2>/dev/null || true
 
 file_for() { # url
   local hash ext
   hash=$(printf '%s' "$1" | sha256sum | cut -c1-32)
   ext=png
   [[ $1 =~ ^https://dl\.flathub\.org/.*\.(png|jpg|jpeg)$ ]] && ext=${BASH_REMATCH[1]}
-  printf '%s/%s.%s\n' "$cache" "$hash" "$ext"
+  printf '%s/%s.%s\n' "$shots" "$hash" "$ext"
 }
 
 fetch() { # url file
@@ -57,5 +63,8 @@ wait
 for url in "$@"; do
   [[ $url == https://* ]] || continue
   file=$(file_for "$url")
-  [[ ! -s $file ]] || printf '%s\t%s\n' "$url" "$file"
+  [[ -s $file ]] || continue
+  # Shown now: kept another 30 days.
+  touch -c -- "$file"
+  printf '%s\t%s\n' "$url" "$file"
 done

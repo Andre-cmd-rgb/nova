@@ -34,16 +34,19 @@ pub fn nova_path() -> PathBuf {
 }
 
 /// Where the catalog is kept, as `nova_sd::Folder::open` takes it: the
-/// user's cache, followed as it is, and nova/apps below it, where no link is
-/// followed (`NOVA_APPS_CACHE`, a test's, as it is).
+/// user's state ($XDG_STATE_HOME, else ~/.local/state), followed as it is,
+/// and nova/apps below it, where no link is followed (`NOVA_APPS_DIR`, a
+/// test's, as it is). Not the cache: Flatpak gives an app the whole of that
+/// (xdg-cache), and an app's entry in the list is what Open runs. What an
+/// older Nova left in ~/.cache/nova/apps is never read.
 pub fn catalog_folder() -> (PathBuf, PathBuf) {
-    if let Some(dir) = env_path("NOVA_APPS_CACHE") {
+    if let Some(dir) = env_path("NOVA_APPS_DIR") {
         return (dir, PathBuf::new());
     }
-    let cache = env_path("XDG_CACHE_HOME")
+    let state = env_path("XDG_STATE_HOME")
         .filter(|p| p.is_absolute())
-        .unwrap_or_else(|| home().join(".cache"));
-    (cache, PathBuf::from("nova/apps"))
+        .unwrap_or_else(|| home().join(".local/state"));
+    (state, PathBuf::from("nova/apps"))
 }
 
 /// A flatpak installation: "user" or "system", and its folder.
@@ -216,7 +219,8 @@ fn output(program: &str, args: &[&str]) -> String {
 }
 
 /// Arch's icons are JPEG XL, which Qt does not draw: each one an app needs
-/// is made a PNG once, in the cache, by vipsthumbnail, a few at a time.
+/// is made a PNG once, in the catalog's folder, by vipsthumbnail, a few at a
+/// time.
 ///
 /// For each repository's icons, a vipsthumbnail for each processor, up to
 /// eight, each with one thread: vips gives every one a thread for each
