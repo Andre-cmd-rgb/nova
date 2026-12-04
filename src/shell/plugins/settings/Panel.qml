@@ -348,8 +348,9 @@ Item {
   property string searchNote: ""
   onPageChanged: searchNote = ""
   onSearchNoteChanged: settle()
-  // The row of a framed group the mark is on, lit (its `lit`), so that its
-  // group hides the hairlines next to it; null for none.
+  // The row of a framed group the mark is on, marked as found (its
+  // `found`), so that its group hides the hairlines next to it; null for
+  // none.
   property Item searchLit: null
 
   // Opens page <id> at <target>, a section or a row as the page writes it
@@ -369,9 +370,9 @@ Item {
   // and puts the mark on it: lit the first time it is found, and moved with
   // it after. A row of a framed group is lit as Printers' chosen one is,
   // inside the row, in from the frame by the small corner, its hairlines
-  // hidden; the mark is the row's then, so that the group's fill is under
-  // it, and it moves with the row. Anything else is lit under the page, a
-  // little past it (a section, only above and below).
+  // hidden (light()); the mark is the row's then, so that the group's fill
+  // is under it, and it moves with the row. Anything else is lit under the
+  // page, a little past it (a section, only above and below).
   function follow() {
     const r = revealing
     if (!r || r.page !== page) return
@@ -417,18 +418,14 @@ Item {
     if (first) searchNote = ""
   }
 
-  // Lights <row> (null for none) as the one chosen, and the one lit before
-  // no longer. A row that says itself whether it is lit (Printers', whose
-  // `lit` is its own) is left to say so.
+  // Marks <row> (null for none) as the one a search opened, through its
+  // `found`, which nothing but the search sets (a page's `lit` is the
+  // page's), and the one before no longer.
   function light(row) {
     if (searchLit === row) return
-    if (searchLit) searchLit.lit = false
-    searchLit = null
-    if (!row || row.lit !== false) return
-    try {
-      row.lit = true
-      searchLit = row
-    } catch (itsOwn) {}
+    if (searchLit) searchLit.found = false
+    searchLit = row && row.found === false ? row : null
+    if (searchLit) searchLit.found = true
   }
 
   // The mark off and back under the page, lighting nothing.

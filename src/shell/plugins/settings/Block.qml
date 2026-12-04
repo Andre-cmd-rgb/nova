@@ -10,9 +10,10 @@ import qs.Commons
 Item {
   id: block
   property bool joined: false
-  // Lit as the one chosen, by Settings' search: its group hides the
-  // hairlines next to it (Section.qml).
-  property bool lit: false
+  // The row a search in Settings opened, lit a moment: its group hides the
+  // hairlines next to it (Section.qml). Settings' search alone sets it; a
+  // page that lights a row of its own says so with a `lit` of its own.
+  property bool found: false
   property alias spacing: pieces.spacing
   default property alias content: pieces.data
 

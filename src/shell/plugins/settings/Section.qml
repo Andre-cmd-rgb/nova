@@ -11,9 +11,10 @@ import qs.Ui
 // theme's corner (square in a square theme), each row parted from the one
 // before by the panels' hairline, inset to the text: from the row's
 // <textX>, where its words start (past an icon: a printer's), unless it is
-// `joined` to it. A row lit as the one chosen (<lit>: Printers', and the
-// row a search opened) hides the hairlines next to it, as macOS does. The rows pad themselves inside the
-// frame (they read `groupRows` on what holds them).
+// `joined` to it. A row lit as the one chosen (<lit>: Printers') or as
+// the one a search opened (<found>: Line, Toggle and Block have it) hides
+// the hairlines next to it, as macOS does. The rows pad themselves inside
+// the frame (they read `groupRows` on what holds them).
 //
 // A section that holds no row, only a button group, a chart or a few words
 // (Power Mode, Screensaver After, the displays' arrangement), is bare: its
@@ -69,7 +70,11 @@ Column {
 
   // Whether a hairline shows: not next to a row lit.
   function _cutShown(cut) {
-    return !(cut.row && cut.row.lit === true) && !(cut.before && cut.before.lit === true)
+    return !_lit(cut.row) && !_lit(cut.before)
+  }
+
+  function _lit(row) {
+    return !!row && (row.lit === true || row.found === true)
   }
 
   function _measureFooter() {

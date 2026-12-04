@@ -635,20 +635,20 @@ Column {
   }
 
   // A row of a framed group is lit inside its frame, as Printers' chosen
-  // one is: in the row, the hairlines next to it hidden (its lit); unlit as
+  // one is: in the row, the hairlines next to it hidden (its found); unlit as
   // the light fades.
   function followed() {
     check(true, "a row shown above it moves it, and the mark and the page follow")
     const row = target()
     const mark = lit()
     const group = groupOf(row)
-    check(mark.parent === row && row.lit === true, "a row of a framed group is lit in the row, the hairlines next to it hidden")
+    check(mark.parent === row && row.found === true, "a row of a framed group is lit in the row, the hairlines next to it hidden")
     const at = mark.mapToItem(group, 0, 0)
     check(group.parent.framed === true && at.x >= group.edge.left && at.y >= group.edge.top
       && at.x + mark.width <= group.width - group.edge.right && at.y + mark.height <= group.height - group.edge.bottom,
       "within its group's frame (" + [at.x, at.y, mark.width, mark.height].map(Math.round) + " in " + [group.width, group.height].map(Math.round) + ")")
     litRow = row
-    when(() => !lit() && settings.revealing === null && litRow.lit === false, wheeled, "and unlit as the light fades")
+    when(() => !lit() && settings.revealing === null && litRow.found === false, wheeled, "and unlit as the light fades")
   }
 
   property Item litRow: null

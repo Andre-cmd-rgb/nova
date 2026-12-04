@@ -322,16 +322,16 @@ it or an option it offers. Typing anywhere in the window but a field or a
 sheet starts a search, and Ctrl+F goes to the field; Up, Down and Return or
 a click pick a result, which opens its page scrolled to that place and lit
 for a second with the selected fill, drawn under the row: a row of a framed
-group is lit inside the frame as Printers' chosen printer is (its `lit`, so
-the hairlines next to it hide); Escape clears the field, and a second one
-closes the window. Much of a page shows only once its commands answer
-(Wi-Fi's addresses, Performance's readings): for a moment after the pick,
-the page is scrolled to the row and the row lit as it shows or moves; once
-the user scrolls, by any means (the wheel, the touchpad, the scroll bar),
-the page stays where they put it, and only the light follows the row. A row
-the page still does not show then is said in a line under the page ("… is
-not shown now"); should it show while the line is up, the line goes and
-the row is revealed.
+group is lit inside the frame as Printers' chosen printer is, and marked
+`found`, so the hairlines next to it hide (a row's `lit` stays the page's);
+Escape clears the field, and a second one closes the window. Much of a page
+shows only once its commands answer (Wi-Fi's addresses, Performance's
+readings): for a moment after the pick, the page is scrolled to the row and
+the row lit as it shows or moves; once the user scrolls, by any means (the
+wheel, the touchpad, the scroll bar), the page stays where they put it, and
+only the light follows the row. A row the page still does not show then is
+said in a line under the page ("… is not shown now"); should it show while
+the line is up, the line goes and the row is revealed.
 
 Nothing keeps a list of what is on a page. `SettingsIndex.qml` reads
 `Panel.qml` and the views it uses as text, once, a moment after the window

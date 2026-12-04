@@ -94,7 +94,7 @@ ShellRoot {
       Section {
         id: listed
         Item { readonly property bool settingsRow: true; width: parent.width; height: 56 }
-        Item { id: printer; readonly property bool settingsRow: true; property real textX: 40; property bool lit: false; width: parent.width; height: 56 }
+        Item { id: printer; readonly property bool settingsRow: true; property real textX: 40; property bool lit: false; property bool found: false; width: parent.width; height: 56 }
         Line {
           id: byDefault
           label: "Default printer"
@@ -203,12 +203,24 @@ ShellRoot {
       check(true, "a row lit hides the hairlines next to it")
       check(cut()[2].visible, "and no other")
       printer.lit = false
-      waiter.when(() => cut().every(h => h.visible), "unlit, they are back", finished)
+      waiter.when(() => cut().every(h => h.visible), "unlit, they are back", found)
+    })
+  }
+
+  // The row a search opened (its found) hides them as a row lit does.
+  function found() {
+    check(true, "unlit, they are back")
+    printer.found = true
+    const cut = () => cutsOf(listed)
+    waiter.when(() => !cut()[0].visible && !cut()[1].visible, "a row a search opened hides the hairlines next to it", () => {
+      check(true, "a row a search opened hides the hairlines next to it")
+      printer.found = false
+      waiter.when(() => cut().every(h => h.visible), "and they are back after", finished)
     })
   }
 
   function finished() {
-    check(true, "unlit, they are back")
+    check(true, "and they are back after")
     console.log("DONE")
     Qt.quit()
   }
