@@ -19,12 +19,16 @@
 #
 # The list is written before /etc is touched, naming what it will remove
 # and what it will install, and again once it is done, so a run cut short (a
-# full disk, a crash) leaves no file of its own unlisted. Each file goes in
-# as a copy beside it, renamed into place, so a full disk leaves the old one
-# whole. A file it cannot install (one whose folder in /etc is a file) or
-# remove is passed over with a warning, and so is a file of a profile whose
-# name the list could not hold (plain_name), or that is a link. A folder a
-# removal leaves empty goes too, unless a package owns it.
+# full disk, a crash) leaves the files it was changing listed, for the next
+# run to put right. Each file goes in as a copy beside it, renamed into
+# place, so a full disk leaves the old one whole; a file already as the
+# profile has it is not copied again. A file it cannot install (one whose
+# folder in /etc is a file) or remove is passed over with a warning, and so
+# is a file of a profile whose name the list could not hold (plain_name), or
+# that is a link. The folders it makes for its files are listed too
+# (/var/lib/nova/hardware-folders), and go once they are empty; a folder that
+# was there before, the owner's or a package's, stays, and so does one an
+# earlier release made, before it listed them: it is never removed.
 #
 # A portable Nova (/etc/nova/portable, from nova-install --portable) takes no
 # model's files: it starts a different computer each time from the same /etc,
@@ -45,11 +49,25 @@ root=${NOVA_ROOT:-}
 # pacman hooks run without the session PATH, so the sibling is found by path.
 detect=${0%/*}/nova-hw-detect
 manifest=$root/var/lib/nova/hardware-files
+made_list=$root/var/lib/nova/hardware-folders
 portable=$root/etc/nova/portable
 
 if (($# > 1)) || [[ $# == 1 && $1 != --remove ]]; then
   echo "Usage: nova-hw-apply [--remove]" >&2
   exit 2
+fi
+
+# One run at a time: two at once each plan from the lists as they were, and
+# each writes its own, so a file the other installed is left unlisted. The
+# next waits its turn (pacman's hook, and a sudo nova hw apply beside it).
+mkdir -p -- "$root/run" 2>/dev/null || true
+if ! { exec {lock}>>"$root/run/nova-hw-apply.lock"; } 2>/dev/null; then
+  echo "nova-hw-apply: cannot open $root/run/nova-hw-apply.lock, so /etc is left as it is" >&2
+  exit 1
+fi
+if ! flock -w 600 "$lock"; then
+  echo "nova-hw-apply: another nova-hw-apply has held $root/run/nova-hw-apply.lock for 10 minutes, so /etc is left as it is" >&2
+  exit 1
 fi
 
 # Whether a path below /etc is one this installs, and one its list may name:
@@ -119,20 +137,41 @@ is_wanted() {
 # every kernel's image and boot entry again, so a change takes effect at the
 # next restart (tests/unit/hardware/hw.bats keeps the two in place).
 
-# The files the list names, in its order: the files this installed.
-owned=()
-declare -A ours=()
-if [[ -f $manifest ]]; then
+# A list of names under /etc, one a line, in its order, each once: the
+# files this installed (hardware-files), or the folders it made for them
+# (hardware-folders).
+read_list() { # list -> $names
+  local rel
+  local -A seen=()
+  names=()
+  [[ -f $1 ]] || return 0
   while IFS= read -r rel || [[ -n $rel ]]; do
-    plain_name "$rel" && [[ ! -v ours[$rel] ]] || continue
-    ours[$rel]=1
-    owned+=("$rel")
-  done <"$manifest"
-fi
+    plain_name "$rel" && [[ ! -v seen[$rel] ]] || continue
+    seen[$rel]=1
+    names+=("$rel")
+  done <"$1"
+}
+read_list "$manifest"
+owned=("${names[@]}")
+declare -A ours=()
+for rel in "${owned[@]}"; do ours[$rel]=1; done
+# Those still there: one gone since is not one to take away, should it come
+# back the owner's.
+read_list "$made_list"
+made=()
+declare -A mine=()
+for rel in "${names[@]}"; do
+  [[ -d $root/etc/$rel && ! -L $root/etc/$rel ]] || continue
+  made+=("$rel")
+  mine[$rel]=1
+done
 
 # What this run does, decided before it touches /etc: remove what it
 # installed that no profile has now, and install what the profile has, over
 # its own files and where there is none, never over one it did not install.
+# A folder a file goes in that is not there yet is one this makes, and so
+# one it takes away again once it is empty; a folder that was there, the
+# owner's or a package's, it never does.
 remove=() install=()
 for rel in "${owned[@]}"; do
   is_wanted "$rel" || remove+=("$rel")
@@ -144,46 +183,62 @@ for rel in "${wanted[@]}"; do
     continue
   fi
   install+=("$rel")
+  dir=$rel
+  while [[ $dir == */* ]]; do
+    dir=${dir%/*}
+    [[ ! -e $root/etc/$dir && ! -L $root/etc/$dir ]] || break
+    [[ -v mine[$dir] ]] || made+=("$dir")
+    mine[$dir]=1
+  done
 done
 
-# The list, whole or not at all; not written again as it is (so a full disk
-# stops no run that changes nothing in it).
-write_list() { # rel...
-  local text=''
+# A list, whole or not at all; not written again as it is (so a full disk
+# stops no run that changes nothing in it), and not at all while empty.
+write_list() { # list rel...
+  local list=$1 text='' now=''
+  shift
   if (($#)); then text=$(printf '%s\n' "$@"); fi
-  [[ -f $manifest && ! -L $manifest && $(cat -- "$manifest" 2>/dev/null) == "$text" ]] && return 0
-  mkdir -p -- "${manifest%/*}" || return 1
-  # Its own words say it, not bash's.
-  if ! { if (($#)); then printf '%s\n' "$@"; fi; } 2>/dev/null >"$manifest.new"; then
-    rm -f -- "$manifest.new"
+  if [[ -e $list || -L $list ]]; then
+    [[ -f $list && ! -L $list ]] && now=$(cat -- "$list" 2>/dev/null) && [[ $now == "$text" ]] && return 0
+  else
+    [[ -n $text ]] || return 0
+  fi
+  mkdir -p -- "${list%/*}" 2>/dev/null || return 1
+  # Not if ! { ...; } >file: a redirection that fails (no inode left) is not
+  # a failure ! turns around. Its own words say it, not bash's.
+  if { if (($#)); then printf '%s\n' "$@"; fi; } 2>/dev/null >"$list.new"; then
+    :
+  else
+    rm -f -- "$list.new" 2>/dev/null
     return 1
   fi
-  mv -f -- "$manifest.new" "$manifest"
+  # -T: a folder in the list's place does not take the list in.
+  mv -fT -- "$list.new" "$list" 2>/dev/null || {
+    rm -f -- "$list.new" 2>/dev/null
+    return 1
+  }
 }
 
-# A folder a removal left empty, and those above it that it left empty, up
-# to /etc; one a package owns (pacman's database names it: /etc/modprobe.d)
-# stays.
-prune() { # dir
-  local dir=$1
-  while [[ $dir == "$root/etc/"* && -d $dir && ! -L $dir ]]; do
-    [[ -z $(find "$dir" -mindepth 1 -maxdepth 1 -print -quit 2>/dev/null) ]] || return 0
-    grep -qxF -- "${dir#"$root/"}/" "$root"/var/lib/pacman/local/*/files 2>/dev/null && return 0
-    rmdir -- "$dir" 2>/dev/null || return 0
-    dir=${dir%/*}
-  done
+# Where a file is copied to before it is renamed into its place.
+copy_of() { # path
+  printf '%s\n' "${1%/*}/.${1##*/}.nova-new"
 }
 
-if ! write_list "${remove[@]}" "${install[@]}"; then
+if ! write_list "$made_list" "${made[@]}"; then
+  echo "nova-hw-apply: cannot write $made_list, so /etc is left as it is" >&2
+  exit 1
+elif ! write_list "$manifest" "${remove[@]}" "${install[@]}"; then
   echo "nova-hw-apply: cannot write $manifest, so /etc is left as it is" >&2
   exit 1
 fi
 
 # What stays listed: what it installed, what it could not remove, and what
-# it could not install over where its own file is still there.
+# it could not install over where its own file is still there. A copy a run
+# cut short left beside a file goes, whatever becomes of the file.
 listed=()
 for rel in "${remove[@]}"; do
   path=$root/etc/$rel
+  rm -f -- "$(copy_of "$path")" 2>/dev/null || true
   if [[ ! -e $path && ! -L $path ]]; then
     continue
   elif [[ -d $path && ! -L $path ]]; then
@@ -191,14 +246,23 @@ for rel in "${remove[@]}"; do
   elif ! err=$(rm -f -- "$path" 2>&1); then
     echo "nova-hw-apply: /etc/$rel, which a profile no longer has, could not be removed: ${err#rm: }" >&2
     listed+=("$rel")
-  else
-    prune "${path%/*}"
   fi
 done
 
 for rel in "${install[@]}"; do
   path=$root/etc/$rel
-  copy=${path%/*}/.${path##*/}.nova-new
+  copy=$(copy_of "$path")
+  # The same file, as it was installed, is not copied again: a full disk
+  # then stops only what changes. As installed is root's (this runs as
+  # root), 0644 and no ACL (no + after the mode), and not a link: one a user
+  # has been given, or may write, would be a user's code in modprobe.d, so
+  # it is put back as it was.
+  if [[ -f $path && ! -L $path && -O $path && -G $path && $(ls -ld -- "$path" 2>/dev/null) == '-rw-r--r-- '* ]] &&
+    cmp -s -- "${from[$rel]}" "$path"; then
+    rm -f -- "$copy" 2>/dev/null || true
+    listed+=("$rel")
+    continue
+  fi
   # -T: a folder in the file's place is not one to install into.
   if ! err=$({ mkdir -p -- "${path%/*}" && install -Tm644 -- "${from[$rel]}" "$copy" && mv -fT -- "$copy" "$path"; } 2>&1); then
     rm -f -- "$copy" 2>/dev/null || true
@@ -209,7 +273,37 @@ for rel in "${install[@]}"; do
   listed+=("$rel")
 done
 
-if ! write_list "${listed[@]}"; then
+# The folders it made, deepest first: one left empty goes (after a removal,
+# an install that failed, or a run cut short before), unless a package owns
+# it now (pacman's database names it) or it is not where it was made, below
+# /etc with no link on the way (realpath). One no longer there is no longer
+# listed.
+etc=$(realpath -e -- "$root/etc" 2>/dev/null) || etc=''
+declare -A gone=()
+while IFS=$'\t' read -r _ dir; do
+  [[ -n $dir ]] || continue
+  path=$root/etc/$dir
+  if [[ ! -d $path || -L $path ]]; then
+    gone[$dir]=1
+  elif [[ -n $etc && $(realpath -e -- "$path" 2>/dev/null) == "$etc/$dir" ]] &&
+    [[ -z $(find "$path" -mindepth 1 -maxdepth 1 -print -quit 2>/dev/null) ]] &&
+    ! grep -qxF -- "etc/$dir/" "$root"/var/lib/pacman/local/*/files 2>/dev/null &&
+    rmdir -- "$path" 2>/dev/null; then
+    gone[$dir]=1
+  fi
+done < <(for dir in "${made[@]}"; do
+  depth=${dir//[!\/]/}
+  printf '%d\t%s\n' "${#depth}" "$dir"
+done | sort -t $'\t' -k1,1nr)
+kept=()
+for dir in "${made[@]}"; do
+  [[ -v gone[$dir] ]] || kept+=("$dir")
+done
+
+if ! write_list "$manifest" "${listed[@]}"; then
   echo "nova-hw-apply: cannot write $manifest; the one written before this run's changes stays, naming them all" >&2
+  exit 1
+elif ! write_list "$made_list" "${kept[@]}"; then
+  echo "nova-hw-apply: cannot write $made_list; the one written before this run's changes stays, naming them all" >&2
   exit 1
 fi

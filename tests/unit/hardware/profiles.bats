@@ -355,26 +355,174 @@ folders() {
   [ ! -s "$NOVA_ROOT/var/lib/nova/hardware-files" ]
 }
 
-@test "a link in a profile is passed over, and a folder a removal empties goes, unless a package owns it" {
+# Every file and folder of both profile trees, to see apply write nothing
+# there (it once wrote a list beside the owner's profile).
+trees() { find "$NOVA_HARDWARE" "$NOVA_HARDWARE_LOCAL" -printf '%p %y %s %m\n' | sort; }
+
+@test "a link in a profile is passed over, and apply writes only under its root" {
   folder --mine my-desktop 'board_name=B650 AORUS ELITE AX'
   write_file "$NOVA_HARDWARE_LOCAL/my-desktop/etc/modprobe.d/a.conf" a
-  write_file "$NOVA_HARDWARE_LOCAL/my-desktop/etc/my-tool/deep/b.conf" b
   write_file "$SCRATCH/elsewhere" "not the profile's"
   ln -s "$SCRATCH/elsewhere" "$NOVA_HARDWARE_LOCAL/my-desktop/etc/modprobe.d/c.conf"
-  # pacman's database: kmod owns /etc/modprobe.d.
-  write_file "$NOVA_ROOT/var/lib/pacman/local/kmod-34-1/files" $'%FILES%\netc/\netc/modprobe.d/\n'
   computer board_name='B650 AORUS ELITE AX'
+  local before
+  before=$(trees)
   run "$apply"
   [ "$status" -eq 0 ]
   [ "$output" = "nova-hw-apply: $NOVA_HARDWARE_LOCAL/my-desktop/etc/modprobe.d/c.conf is passed over: a profile holds plain files, not links" ]
   [ ! -e "$NOVA_ROOT/etc/modprobe.d/c.conf" ]
-  [ "$(cat "$NOVA_ROOT/var/lib/nova/hardware-files")" = "$(lines modprobe.d/a.conf my-tool/deep/b.conf)" ]
-  rm -r "$NOVA_HARDWARE_LOCAL/my-desktop/etc"
+  [ "$(cat "$NOVA_ROOT/var/lib/nova/hardware-files")" = modprobe.d/a.conf ]
+  [ "$(trees)" = "$before" ]
+}
+
+# A folder apply makes for a file is listed, and goes once it is empty: after
+# the file goes, or when the file could not go in. A folder that was there
+# before stays, the owner's or a package's, and so does one reached through a
+# link that leaves /etc.
+@test "the folders apply makes go once empty; one that was there before stays" {
+  folder --mine my-desktop 'board_name=B650 AORUS ELITE AX'
+  local mine=$NOVA_HARDWARE_LOCAL/my-desktop/etc
+  write_file "$mine/modprobe.d/a.conf" a
+  write_file "$mine/my-tool/deep/b.conf" b
+  write_file "$mine/owners/c.conf" c
+  write_file "$mine/linked/sub/d.conf" d
+  # pacman's database: kmod owns /etc/modprobe.d.
+  write_file "$NOVA_ROOT/var/lib/pacman/local/kmod-34-1/files" $'%FILES%\netc/\netc/modprobe.d/\n'
+  mkdir -p "$NOVA_ROOT/etc/owners" "$SCRATCH/outside"
+  ln -s "$SCRATCH/outside" "$NOVA_ROOT/etc/linked"
+  computer board_name='B650 AORUS ELITE AX'
   run "$apply"
   [ "$status" -eq 0 ]
+  [ -z "$output" ]
+  [ "$(cat "$NOVA_ROOT/var/lib/nova/hardware-folders")" = "$(lines linked/sub modprobe.d my-tool/deep my-tool)" ]
+  # A copy a run cut short left beside a file goes with it.
+  write_file "$NOVA_ROOT/etc/my-tool/deep/.b.conf.nova-new" "half a copy"
+  rm -r "$mine"
+  # One that could not go in leaves no folder for it.
+  write_file "$mine/new-tool/e.conf" e
+  chmod 000 "$mine/new-tool/e.conf"
+  run "$apply"
+  [ "$status" -eq 0 ]
+  [[ $output == "nova-hw-apply: /etc/new-tool/e.conf could not be installed: "* ]]
   [ -d "$NOVA_ROOT/etc/modprobe.d" ]
+  [ -d "$NOVA_ROOT/etc/owners" ]
+  [ -d "$SCRATCH/outside/sub" ]
   [ ! -e "$NOVA_ROOT/etc/my-tool" ]
-  [ -d "$NOVA_ROOT/etc" ]
+  [ ! -e "$NOVA_ROOT/etc/new-tool" ]
+  [ "$(cd "$NOVA_ROOT/etc" && find . -mindepth 1 | sort)" = "$(lines ./linked ./modprobe.d ./owners)" ]
+  [ ! -s "$NOVA_ROOT/var/lib/nova/hardware-files" ]
+  [ "$(cat "$NOVA_ROOT/var/lib/nova/hardware-folders")" = "$(lines linked/sub modprobe.d)" ]
+}
+
+# As installed is the runner's (root's, on a computer), 0644, no ACL and not
+# a link: a file changed in any of those ways is put back, as one a user
+# owns or may write in modprobe.d is a user's code run as root.
+@test "a file already as the profile has it is not copied again; one changed since is put back" {
+  folder --mine my-desktop 'board_name=B650 AORUS ELITE AX'
+  write_file "$NOVA_HARDWARE_LOCAL/my-desktop/etc/modprobe.d/a.conf" a
+  computer board_name='B650 AORUS ELITE AX'
+  "$apply"
+  local file=$NOVA_ROOT/etc/modprobe.d/a.conf inode group
+  inode=$(stat -c %i "$file")
+  # Not copied again; a copy a run cut short left beside it goes.
+  write_file "$NOVA_ROOT/etc/modprobe.d/.a.conf.nova-new" "half a copy"
+  "$apply"
+  [ "$(stat -c %i "$file")" = "$inode" ]
+  [ ! -e "$NOVA_ROOT/etc/modprobe.d/.a.conf.nova-new" ]
+  chmod 600 "$file"
+  "$apply"
+  [ "$(stat -c %a "$file")" = 644 ]
+  echo changed >"$file"
+  "$apply"
+  [ "$(cat "$file")" = a ]
+  # A link to the same bytes somewhere else is not the file.
+  write_file "$SCRATCH/elsewhere" a
+  chmod 644 "$SCRATCH/elsewhere"
+  ln -sf "$SCRATCH/elsewhere" "$file"
+  "$apply"
+  [ -f "$file" ]
+  [ ! -L "$file" ]
+  [ "$(cat "$SCRATCH/elsewhere")" = a ]
+  # Another group, where the runner is in one.
+  group=$(id -Gn | tr ' ' '\n' | grep -vx "$(id -gn)" | head -n 1) || true
+  if [[ -n $group ]] && chgrp "$group" "$file" 2>/dev/null; then
+    "$apply"
+    [ "$(stat -c %G "$file")" = "$(id -gn)" ]
+  fi
+  # An ACL that lets another user write it, where the disk has them.
+  if command -v setfacl >/dev/null && setfacl -m u:nobody:rw "$file" 2>/dev/null; then
+    "$apply"
+    [[ $(ls -ld "$file") == '-rw-r--r-- '* ]]
+  fi
+}
+
+# The list is written to a .new beside it and renamed: if the .new cannot be
+# written (a link to nowhere, here; no inode left, in the test on a small
+# disk), /etc stays as it was, and a folder in the list's place does not
+# take it in. Neither needs a namespace.
+@test "a list that cannot be written, or whose place is a folder, leaves /etc as it was" {
+  folder --mine my-desktop 'board_name=B650 AORUS ELITE AX'
+  write_file "$NOVA_HARDWARE_LOCAL/my-desktop/etc/modprobe.d/a.conf" v1
+  computer board_name='B650 AORUS ELITE AX'
+  "$apply"
+  local list=$NOVA_ROOT/var/lib/nova/hardware-files
+  write_file "$NOVA_HARDWARE_LOCAL/my-desktop/etc/modprobe.d/a.conf" v2
+  write_file "$NOVA_HARDWARE_LOCAL/my-desktop/etc/modprobe.d/b.conf" b
+  ln -s "$SCRATCH/no-such-folder/x" "$list.new"
+  run "$apply"
+  [ "$status" -eq 1 ]
+  [ "$output" = "nova-hw-apply: cannot write $list, so /etc is left as it is" ]
+  [ "$(cat "$NOVA_ROOT/etc/modprobe.d/a.conf")" = v1 ]
+  [ ! -e "$NOVA_ROOT/etc/modprobe.d/b.conf" ]
+  [ "$(cat "$list")" = modprobe.d/a.conf ]
+  rm -f "$list.new"
+  rm "$list"
+  mkdir "$list"
+  run "$apply"
+  [ "$status" -eq 1 ]
+  # With no list to say so, a.conf is not known for its own.
+  [ "$output" = "$(lines \
+    "nova-hw-apply: /etc/modprobe.d/a.conf is not one this installed, so it is left as it is, not replaced by $NOVA_HARDWARE_LOCAL/my-desktop/etc/modprobe.d/a.conf" \
+    "nova-hw-apply: cannot write $list, so /etc is left as it is")" ]
+  [ -z "$(find "$list" -mindepth 1)" ]
+  [ "$(cat "$NOVA_ROOT/etc/modprobe.d/a.conf")" = v1 ]
+}
+
+# Two at once once left files unlisted: each planned from the list as it
+# was. One waits for the other's lock; and two started together, the
+# profile changing between rounds, leave every file of Nova's listed.
+@test "two applies at once: one waits its turn, and every file stays listed" {
+  folder --mine my-desktop 'board_name=B650 AORUS ELITE AX'
+  local mine=$NOVA_HARDWARE_LOCAL/my-desktop/etc round f a b
+  write_file "$mine/modprobe.d/a.conf" a
+  computer board_name='B650 AORUS ELITE AX'
+  mkdir -p "$NOVA_ROOT/run"
+  : >"$NOVA_ROOT/run/nova-hw-apply.lock"
+  flock "$NOVA_ROOT/run/nova-hw-apply.lock" sleep 1.5 &
+  a=$!
+  sleep 0.3
+  "$apply" &
+  b=$!
+  sleep 0.5
+  [ ! -e "$NOVA_ROOT/etc/modprobe.d/a.conf" ]
+  wait "$a"
+  wait "$b"
+  [ "$(cat "$NOVA_ROOT/etc/modprobe.d/a.conf")" = a ]
+  for round in {1..15}; do
+    rm -rf "$mine"
+    for f in a b c d e f g h; do
+      (((round + ${#f} + $(printf '%d' "'$f")) % 3)) || continue
+      write_file "$mine/modprobe.d/$f.conf" "$f $round"
+      write_file "$mine/tool-$f/x/$f.conf" "$f $round"
+    done
+    "$apply" &
+    a=$!
+    "$apply" &
+    b=$!
+    wait "$a"
+    wait "$b"
+    [ "$(cd "$NOVA_ROOT/etc" && find . -type f | sed 's|^\./||' | sort)" = "$(sort "$NOVA_ROOT/var/lib/nova/hardware-files")" ]
+  done
 }
 
 # A full disk once left a profile's file cut short and unlisted (install
@@ -415,6 +563,10 @@ cat "$2"
 rm "$NOVA_ROOT/filler"
 status=0; "$1" 2>"$2" || status=$?
 echo "room: exit $status, $(wc -c <"$NOVA_ROOT/etc/modprobe.d/a.conf") bytes, listed $(tr '\n' ' ' <"$NOVA_ROOT/var/lib/nova/hardware-files")"
+# Full again, nothing changed: nothing to say.
+head -c 1048576 /dev/zero >"$NOVA_ROOT/filler" 2>/dev/null || true
+status=0; "$1" 2>"$2" || status=$?
+echo "full, as it was: exit $status, $(wc -c <"$2") bytes said"
 SH
   # What apply says goes outside the small disk, which it would take room on.
   run unshare -U --map-current-user --keep-caps -m bash "$SCRATCH/full-disk" "$apply" "$SCRATCH/said"
@@ -425,7 +577,47 @@ SH
     1 \
     "no room: exit 1, a.conf listed modprobe.d/a.conf " \
     "nova-hw-apply: cannot write $NOVA_ROOT/var/lib/nova/hardware-files, so /etc is left as it is" \
-    "room: exit 0, 20000 bytes, listed modprobe.d/a.conf modprobe.d/b.conf ")" ]
+    "room: exit 0, 20000 bytes, listed modprobe.d/a.conf modprobe.d/b.conf " \
+    "full, as it was: exit 0, 0 bytes said")" ]
+}
+
+# With no inode left for a new file, the list cannot be written: /etc stays
+# as it was, and apply says so in its own words alone (bash's if ! { ...; }
+# >file once let a redirection that failed through). The same small disk,
+# this time short of inodes, not bytes.
+@test "no inode left for the list: /etc as it was, and only apply's own words" {
+  unshare -U --map-current-user --keep-caps -m true 2>/dev/null || skip "no user namespaces here to mount a small disk in"
+  folder --mine my-desktop 'board_name=B650 AORUS ELITE AX'
+  write_file "$NOVA_HARDWARE_LOCAL/my-desktop/etc/modprobe.d/a.conf" new
+  write_file "$NOVA_HARDWARE_LOCAL/my-desktop/etc/modprobe.d/b.conf" b
+  computer board_name='B650 AORUS ELITE AX'
+  cat >"$SCRATCH/no-inodes" <<'SH'
+set -eu
+[ "$(id -u)" != 0 ]
+mount -t tmpfs -o size=1m,nr_inodes=64 tmpfs "$NOVA_ROOT"
+mkdir -p "$NOVA_ROOT/etc/modprobe.d" "$NOVA_ROOT/var/lib/nova"
+echo old >"$NOVA_ROOT/etc/modprobe.d/a.conf"
+chmod 644 "$NOVA_ROOT/etc/modprobe.d/a.conf"
+echo modprobe.d/a.conf >"$NOVA_ROOT/var/lib/nova/hardware-files"
+# Its lock is in /run, a disk of its own on a computer.
+mkdir -p "$NOVA_ROOT/run"
+: >"$NOVA_ROOT/run/nova-hw-apply.lock"
+i=0
+while touch "$NOVA_ROOT/f$i" 2>/dev/null; do i=$((i + 1)); done
+status=0; "$1" 2>"$2" || status=$?
+echo "no inode: exit $status, $(cat "$NOVA_ROOT/etc/modprobe.d/a.conf"), $(ls -A "$NOVA_ROOT/etc/modprobe.d" "$NOVA_ROOT/var/lib/nova" | tr '\n' ' ')"
+cat "$2"
+rm "$NOVA_ROOT"/f*
+status=0; "$1" 2>"$2" || status=$?
+echo "inodes again: exit $status, $(cat "$NOVA_ROOT/etc/modprobe.d/a.conf"), listed $(tr '\n' ' ' <"$NOVA_ROOT/var/lib/nova/hardware-files")$(wc -c <"$2") bytes said"
+SH
+  run unshare -U --map-current-user --keep-caps -m bash "$SCRATCH/no-inodes" "$apply" "$SCRATCH/said"
+  echo "$output"
+  [ "$status" -eq 0 ]
+  [ "$output" = "$(lines \
+    "no inode: exit 1, old, $NOVA_ROOT/etc/modprobe.d: a.conf  $NOVA_ROOT/var/lib/nova: hardware-files " \
+    "nova-hw-apply: cannot write $NOVA_ROOT/var/lib/nova/hardware-files, so /etc is left as it is" \
+    "inodes again: exit 0, new, listed modprobe.d/a.conf modprobe.d/b.conf 0 bytes said")" ]
 }
 
 @test "a profile's packages are every folder's list, from the top down and the owner's last, each once" {
