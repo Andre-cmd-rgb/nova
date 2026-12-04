@@ -112,10 +112,9 @@ fn run(args: &[String]) -> Result<(), String> {
         let found = hiding::exclusions(&lists, &ours)?;
         std::fs::write(file, found.to_json()).map_err(|e| format!("{file}: {e}"))?;
         eprintln!(
-            "the stylesheet stays off on {} sites and {} globs; {} exceptions name no site",
+            "the stylesheet stays off on {} sites and {} globs",
             found.patterns.len(),
-            found.globs.len(),
-            found.left_out
+            found.globs.len()
         );
     }
     Ok(())
