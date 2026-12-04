@@ -37,11 +37,20 @@ The signing key is in the repository on purpose: a CRX3 must be signed, and the 
 - An exception (`@@`) is an `allow` rule of the same priority, which Chrome prefers to a block; `$document` exceptions allow all a page loads (`allowAllRequests`); `$important` blocks win over exceptions.
 - Left out, never guessed at: element hiding (the stylesheet does its own), regular expressions, popups, whole pages blocked (`$document`), redirects, `csp=`, `rewrite=`, and a filter whose site is no plain name (`example.*`). A filter is left out whole rather than made broader. The build says how many of each.
 
+What is left out loads as it would without the blocker. The redirects and rewrites are the ones that matter, because the lists answer those requests with a stand-in (an empty script, a blank video) where blocking them would break the page, and Chrome's rules could only redirect to a stand-in the extension carried. In the lists of 3 December 2026 they are 37 (`grep -E '\$(.*,)?(redirect|redirect-rule|rewrite)=' lists/*.txt` names them):
+
+- EasyList, 7: video ads swapped for a blank video, on laurelberninteriors.com (2mdn.net's and googlevideo.com's), ktla.com (innovid.com's) and four adult sites.
+- EasyPrivacy, 30: trackers' scripts swapped for empty ones. Chartbeat's (`chartbeat.js`, everywhere); Google's tag on redstoneonline.jp; Bitdefender's statistics; a Rakuten pixel; a fingerprinting script on curos.ca; voici.fr's, pcoptimizedsettings.com's, metrics.streaks.jp and ipcheck.blogsys.jp; a CloudFront tracker; and 18 small sites that serve a tracker from their own name (askdriver.com, backtension.com, curbneon.com, …). One more, `@@…$redirect-rule`, takes back a redirect, and has none to take back.
+
+Carrying those stand-ins in the extension, and redirecting to them, is a later step.
+
 ## The stylesheet
 
 `hide.css` hides what an ad network's own markup names (`ins.adsbygoogle`, Google's `div-gpt-ad` slots, AMP's `amp-ad`, Taboola's and Outbrain's widgets), never a class a site may use for its own content, such as `ad` or `banner`.
 
 It is on every page except where the lists say not to hide such boxes, which the build makes into the content script's `exclude_matches` (`src/hiding.rs`): a site with `@@||site^$generichide` (or `$elemhide`, or `$document`, nothing at all), and a site with a `#@#` exception for one of the stylesheet's selectors, or a narrower form of it (`amazon.com,mit.edu,olx.pl#@#[id^="div-gpt-ad"]`, `apkmirror.com,…#@#ins.adsbygoogle[data-ad-slot]`, `indianexpress.com#@##taboola-below-article-1`). An exception for one path is taken for its whole site: the stylesheet is off on more pages, never on more. In the lists of 3 December 2026 that is 211 sites; 6 exceptions no match pattern can name (`://192.168.`, `||music.amazon.`) are left out, and the build counts them. A list that stops hiding one of the stylesheet's selectors everywhere stops the build: the selector comes out instead.
+
+There is no switch for one site yet. To see a site as it is, turn the extension off in `chrome://extensions`, reload the page, and turn it back on; a button that lets one site's ads through (an `allowAllRequests` rule of its own, and the stylesheet off there) is a later step.
 
 ## New lists
 
