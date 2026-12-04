@@ -41,6 +41,22 @@ conflicts() {
   [ -z "$output" ]
 }
 
+# git merges no binary file by line, so it never writes markers into one; a
+# picture's bytes may still hold a marker's after a newline, which is no
+# conflict. A text file beside it still fails.
+@test "a binary file whose bytes hold a marker's after a newline passes; a text file's marker beside it does not" {
+  printf '\x89PNG\r\n\x1a\n\x00\x00%s ours\n%s theirs\n\x00' '<<<<<<<' '>>>>>>>' >"$repo/picture.png"
+  git -C "$repo" add picture.png
+  run conflicts "$repo"
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+  printf 'text\n%s topic\n' '>>>>>>>' >"$repo/notes.txt"
+  run conflicts "$repo"
+  [ "$status" -ne 0 ]
+  [[ $output == *"notes.txt:2:>>>>>>> topic"* ]]
+  [[ $output != *picture.png* ]]
+}
+
 @test "git grep failing, out of a repository, fails the lint" {
   mkdir -p "$SCRATCH/plain"
   GIT_CEILING_DIRECTORIES=$SCRATCH run conflicts "$SCRATCH/plain"

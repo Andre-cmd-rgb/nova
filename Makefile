@@ -77,11 +77,14 @@ check-names:
 
 # A merge's or a rebase's conflict markers, committed: a rebase once left
 # them in docs/ARCHITECTURE.md, and nothing else stopped it. The middle one,
-# a line of =, is left out: Markdown underlines a heading with it. As for
-# check-names, git grep exits 1 for no match, and above that for an error;
-# tests/unit/tools/check-conflicts.bats shows both.
+# a line of =, is left out: Markdown underlines a heading with it. Binary
+# files are not read (-I): git does not merge them by line, so markers are
+# never written into one, and a picture's bytes can hold the same seven
+# characters after a newline. As for check-names, git grep exits 1 for no
+# match, and above that for an error; tests/unit/tools/check-conflicts.bats
+# shows both.
 check-conflicts:
-	@status=0; git grep -n --untracked -E '^(<<<<<<<|>>>>>>>) ' || status=$$?; \
+	@status=0; git grep -n -I --untracked -E '^(<<<<<<<|>>>>>>>) ' || status=$$?; \
 	if [ $$status -eq 0 ]; then \
 	  echo "conflict markers, listed above" >&2; exit 1; \
 	elif [ $$status -ne 1 ]; then exit $$status; fi
