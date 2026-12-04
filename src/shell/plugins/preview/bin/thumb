@@ -35,7 +35,7 @@ fi
 work=$(mktemp -d -p "$dir" .making.XXXXXX)
 trap 'rm -rf "$work"' EXIT
 part=$work/picture.png
-sandboxed() { timeout 10 "${NOVA_SANDBOXED:-/usr/lib/nova/bin/nova-sandboxed}" "$file" "$work" "$@" 2>/dev/null || return 1; }
+sandboxed() { timeout -k 1 10 "${NOVA_SANDBOXED:-/usr/lib/nova/bin/nova-sandboxed}" "$file" "$work" "$@" 2>/dev/null || return 1; }
 
 case $kind in
   pdf)

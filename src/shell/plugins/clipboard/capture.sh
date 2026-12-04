@@ -103,7 +103,7 @@ esac
 
 for mime in image/png image/jpeg image/webp image/gif image/bmp image/tiff; do
   grep -qx "$mime" <<<"$offered" || continue
-  timeout 2s wl-paste --type "$mime" 2>/dev/null | save_image "$mime"
+  timeout -k 1 2s wl-paste --type "$mime" 2>/dev/null | save_image "$mime"
   exit 0
 done
 if grep -q '^text/' <<<"$offered" || grep -qxE 'UTF8_STRING|STRING' <<<"$offered"; then

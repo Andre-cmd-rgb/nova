@@ -475,3 +475,25 @@ STUB
   run sort -u "$SCRATCH/limits"
   [ "$output" = "$(printf '%s\n' 'python3 0 268435456 ' 'rsvg-convert 0 1073741824 ')" ]
 }
+
+@test "a cover is fetched past any proxy, straight from the address looked up" {
+  serve
+  # A proxy that is not there: curl, sent to it, would get no cover, and a
+  # proxy that is would be sent the host's name to look up as it pleases.
+  run env https_proxy=http://127.0.0.1:1 HTTPS_PROXY=http://127.0.0.1:1 ALL_PROXY=http://127.0.0.1:1 all_proxy=http://127.0.0.1:1 \
+    bash "$script" web "https://127.0.0.1:$https/good.png" "$SCRATCH/out/1"
+  [ "$output" = ok ]
+  [ "$(asked /good.png)" -eq 1 ]
+}
+
+@test "a decoder that will not end when told is killed a second later" {
+  local s=$SCRATCH/sent o=$SCRATCH/out
+  mkdir -p "$SCRATCH/bin"
+  # librsvg as one that ignores SIGTERM.
+  printf '#!/bin/sh\ntrap "" TERM\nwhile :; do /usr/bin/sleep 1; done\n' >"$SCRATCH/bin/rsvg-convert"
+  chmod +x "$SCRATCH/bin/rsvg-convert"
+  SECONDS=0
+  run timeout -k 1 20 env PATH="$SCRATCH/bin:$PATH" bash "$script" file "$s/naming.svg" "$o/1" file "$s/real.png" "$o/2"
+  [ "$output" = "$(printf '%s\n' no ok)" ]
+  ((SECONDS < 5))
+}

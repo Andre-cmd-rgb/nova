@@ -76,12 +76,13 @@ THUMB_LIMIT=67108864
 PYTHON_MEMORY=268435456
 DRAW_MEMORY=1073741824
 
-# <memory> <seconds> <command...>: the command within <seconds>, its
-# address space <memory> at most, and no core dump.
+# <memory> <seconds> <command...>: the command within <seconds>, killed a
+# second after if it does not end when told (a decoder that ignores
+# SIGTERM), its address space <memory> at most, and no core dump.
 held() {
   local memory=$1 seconds=$2
   shift 2
-  timeout "$seconds" prlimit --as="$memory" --core=0 -- "$@"
+  timeout -k 1 "$seconds" prlimit --as="$memory" --core=0 -- "$@"
 }
 
 # python3 -I -c "$PICTURE_OPEN" <to> <limit> <from>...: the first <from>
@@ -378,7 +379,7 @@ icon() {
 # NetworkManager's Metered: 1 is yes, 3 a guess of yes (a phone's hotspot).
 metered() {
   local value
-  value=$(timeout 1 busctl --system get-property org.freedesktop.NetworkManager /org/freedesktop/NetworkManager \
+  value=$(timeout -k 1 1 busctl --system get-property org.freedesktop.NetworkManager /org/freedesktop/NetworkManager \
     org.freedesktop.NetworkManager Metered 2>/dev/null) || return 1
   [[ $value == "u 1" || $value == "u 3" ]]
 }
@@ -388,8 +389,10 @@ metered() {
 # 3 s (no redirect is followed), is over 1 MiB or is no picture. The host's
 # address is looked up first and the fetch held to it (--resolve), so that
 # it cannot be another by the time curl asks. curl reads nothing of the
-# user's: no curlrc (-q, first), so no cookies and no .netrc; one address,
-# never a pattern of curl's (--globoff); https alone.
+# user's: no curlrc (-q, first), so no cookies and no .netrc, and no proxy
+# (--noproxy '*'), which would be sent the host's name to connect to as it
+# pleases, past --resolve; one address, never a pattern of curl's
+# (--globoff); https alone, all within 4 s whatever curl does.
 fetch() {
   local url=$1 to=$2 host port address work code status=1
   [[ $url =~ ^https://([A-Za-z0-9.-]+|\[[0-9A-Fa-f:.]+\])(:([0-9]{1,5}))?([/?#][^[:space:]]*)?$ ]] || return 1
@@ -399,8 +402,8 @@ fetch() {
   address=$(held "$PYTHON_MEMORY" 2 python3 -I -c "$PICTURE_PUBLIC" "$host" "$port" "${NOVA_PICTURE_TEST_ADDRESS:-}" 2>/dev/null) || return 1
   [[ $address == *:* ]] && address="[$address]"
   work=$(workplace "$to") || return 1
-  if code=$(curl -q --silent --globoff --proto =https --proto-redir =https --max-redirs 0 \
-    --resolve "$host:$port:$address" --max-filesize "$WEB_LIMIT" --max-time 3 \
+  if code=$(timeout -k 1 4 curl -q --silent --globoff --proto =https --proto-redir =https --max-redirs 0 \
+    --noproxy '*' --resolve "$host:$port:$address" --max-filesize "$WEB_LIMIT" --max-time 3 \
     --output "$work/read" --write-out '%{http_code}' --url "$url" 2>/dev/null) \
     && [[ $code == 200 ]] && (($(stat -c%s -- "$work/read" 2>/dev/null || echo "$WEB_LIMIT"1) <= WEB_LIMIT)) \
     && place "$work/read" "$to"; then
