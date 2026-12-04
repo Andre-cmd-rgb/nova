@@ -1,17 +1,20 @@
-// stub: bin/curl record
+// stub: bin/curl weather-places
 // stub: bin/nova-time record
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import "lib"
 import "plugins/panels/weather" as Weather
 import "plugins/panels/weather/Model.js" as Model
 
-// The time zone set from the weather's place (Settings → Date & Time): the
-// zone Open-Meteo answers in goes to nova time while shell.json's
-// timeZone.automatic is on, once for each new zone, and never while it is
-// off; for a place guessed from the internet address, once two answers in
-// a row agree on it, and for a place set, at once. curl is a stub, so no
-// request leaves the machine; nova time one that notes what it was asked.
+// The time zone set from the weather's place (Settings → Date & Time),
+// through the weather's own refresh: the zone Open-Meteo answers in goes to
+// nova time while shell.json's timeZone.automatic is on, once for each new
+// zone, and never while it is off; for a place guessed from the internet
+// address, once two of wttr.in's guesses in a row agree on it, and for a
+// place set, at once. curl is a stub, so no request leaves the machine
+// (wttr.in guesses the town the test names); nova time one that notes what
+// it was asked.
 ShellRoot {
   id: test
 
@@ -19,6 +22,10 @@ ShellRoot {
     property var shellConfig: ({ timeZone: { automatic: false } })
   }
   property Weather.Forecast forecast: Weather.Forecast { shell: test.fakeShell }
+
+  readonly property var zones: ({ Rome: "Europe/Rome", Lisbon: "Europe/Lisbon", Tokyo: "Asia/Tokyo" })
+
+  Waiter { id: waiter }
 
   function check(name, got, want) {
     const same = JSON.stringify(got) === JSON.stringify(want)
@@ -32,29 +39,53 @@ ShellRoot {
     printErrors: false
   }
 
-  function asked() {
+  FileView {
+    id: townFile
+    path: Quickshell.env("HOME") + "/wttr-town"
+    blockWrites: true
+    printErrors: false
+  }
+
+  // What nova time was asked.
+  function sets() {
     calls.reload()
     return calls.text().split("\n").filter(line => line.indexOf("nova-time") === 0)
   }
 
-  // Each step: { want, then }: once asked() has <want> lines (or 3 s on,
-  // and 300 ms on where it is to stay as it is), <then>.
-  property var steps: []
-  property real since: 0
-  Timer {
-    id: next
-    interval: 50
-    repeat: true
-    onTriggered: {
-      const step = test.steps[0]
-      const waited = Date.now() - test.since
-      if (asked().length < step.want && waited < 3000) return
-      if (waited < 300) return
-      test.steps.shift()
-      test.since = Date.now()
-      step.then()
-      if (test.steps.length === 0) next.stop()
+  // wttr.in's guesses as they come, and whether Open-Meteo has answered
+  // since the last.
+  property int guesses: 0
+  property bool answeredSince: false
+  Connections {
+    target: test.forecast
+    function onWttrChanged() {
+      test.guesses++
+      test.answeredSince = false
     }
+    function onMeteoChanged() {
+      test.answeredSince = true
+    }
+  }
+
+  // A refresh, with wttr.in guessing <town>; <then> once its guess and
+  // Open-Meteo's answer about it are in.
+  function guess(town, then) {
+    townFile.setText(town + "\n")
+    const want = guesses + 1
+    forecast.refresh()
+    waiter.when(() => guesses >= want && answeredSince && forecast.meteoZone === zones[town],
+      "a refresh guessing " + town + " ends", then)
+  }
+
+  // Refreshes guessing <towns> in turn, none of which sets a zone.
+  function guessesSetNothing(towns, what, then) {
+    if (towns.length === 0) {
+      then()
+      return
+    }
+    const count = sets().length
+    guess(towns[0], () => waiter.stays(() => sets().length === count, what + ": " + towns[0],
+      () => guessesSetNothing(towns.slice(1), what, then)))
   }
 
   Component.onCompleted: Qt.callLater(run)
@@ -64,46 +95,48 @@ ShellRoot {
       Model.meteoZone({ timezone: "GMT" }), Model.meteoZone({ timezone: "../etc" }), Model.meteoZone({ timezone: 3 }), Model.meteoZone(null)],
       ["Europe/Rome", "America/Argentina/Buenos_Aires", "", "", "", ""])
 
-    forecast.meteo = { timezone: "Europe/Rome" }
-    steps = [
-      { want: 0, then: () => {
-        check("with the automatic zone off, nothing is set", asked(), [])
-        fakeShell.shellConfig = { timeZone: { automatic: true } }
-      } },
-      { want: 1, then: () => {
-        check("turned on, the answer's zone is set at once", asked(), ["nova-time zone --automatic Europe/Rome"])
-        forecast.meteo = { timezone: "Europe/Rome", current: {} }
-      } },
-      { want: 1, then: () => {
-        check("the same zone again is not", asked().length, 1)
-        forecast.meteo = { timezone: "Europe/Lisbon" }
-      } },
-      { want: 2, then: () => {
-        check("a guessed place's new zone, said once, is not yet", asked().length, 1)
-        forecast.meteo = { timezone: "Europe/Rome" }
-      } },
-      { want: 2, then: () => {
-        check("nor one that answers from one town and then another", asked().length, 1)
-        forecast.meteo = { timezone: "Europe/Lisbon" }
-        forecast.meteo = { timezone: "Europe/Lisbon", current: {} }
-      } },
-      { want: 2, then: () => {
-        check("two answers in a row that agree are", asked(), ["nova-time zone --automatic Europe/Rome", "nova-time zone --automatic Europe/Lisbon"])
-        forecast.place = { name: "Tokyo", latitude: 35.68, longitude: 139.69 }
-        forecast.meteo = { timezone: "Asia/Tokyo" }
-      } },
-      { want: 3, then: () => {
-        check("a place set counts at once", asked().slice(2), ["nova-time zone --automatic Asia/Tokyo"])
-        fakeShell.shellConfig = {}
-        forecast.meteo = { timezone: "Asia/Seoul" }
-      } },
-      { want: 3, then: () => {
-        check("and off again, none", asked().length, 3)
+    guessesSetNothing(["Rome", "Rome"], "with the automatic zone off, nothing is set", turnOn)
+  }
+
+  function turnOn() {
+    fakeShell.shellConfig = { timeZone: { automatic: true } }
+    waiter.when(() => sets().length === 1, "turned on, a zone is set", () => {
+      check("turned on, the zone of the answer there is set at once", sets(), ["nova-time zone --automatic Europe/Rome"])
+      guessesSetNothing(["Rome"], "the same zone again is not set again", flip)
+    })
+  }
+
+  // A VPN, or a network that answers from one town and then another, at
+  // each refresh.
+  function flip() {
+    guessesSetNothing(["Lisbon", "Rome", "Lisbon", "Rome", "Lisbon", "Rome", "Lisbon"],
+      "a guess that flips between two towns moves no zone", agree)
+  }
+
+  function agree() {
+    guess("Lisbon", () => waiter.when(() => sets().length === 2, "two guesses in a row that agree set their zone", () => {
+      check("two guesses in a row that agree set their zone", sets().slice(1), ["nova-time zone --automatic Europe/Lisbon"])
+      pin()
+    }))
+  }
+
+  function pin() {
+    townFile.setText("Rome\n")
+    forecast.place = { name: "Tokyo", latitude: 35.68, longitude: 139.69 }
+    waiter.when(() => sets().length === 3, "a place set sets its zone", () => {
+      check("a place set counts at once", sets().slice(2), ["nova-time zone --automatic Asia/Tokyo"])
+      turnOff()
+    })
+  }
+
+  function turnOff() {
+    fakeShell.shellConfig = {}
+    forecast.place = { name: "Lisbon", latitude: 38.7, longitude: -9.1 }
+    waiter.when(() => forecast.meteoZone === "Europe/Lisbon", "Open-Meteo answers about the new place", () => {
+      waiter.stays(() => sets().length === 3, "and off again, none is set", () => {
         console.log("DONE")
         Qt.quit()
-      } }
-    ]
-    since = Date.now()
-    next.start()
+      })
+    })
   }
 }

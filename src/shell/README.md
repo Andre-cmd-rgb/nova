@@ -192,8 +192,8 @@ anything, your file is authoritative and defaults are **not** merged back in.
    time zone automatic on` turns it on, sets the computer's time zone from
    the weather's place: the zone Open-Meteo answers in goes to `nova time
    zone --automatic` (`plugins/panels/weather/Forecast.qml`), for a place
-   set at once, for one guessed from the internet address once two answers
-   in a row agree. It needs the weather in the bar. A zone picked by hand
+   set at once, for one guessed from the internet address once two of
+   wttr.in's guesses in a row agree on it, a refresh apart. It needs the weather in the bar. A zone picked by hand
    turns it off.
 8. **The clock's `format`** (`nova.clock`'s entry in `bar.layout`, the first
    not `off`) gives every time of day the shell shows its hours: the

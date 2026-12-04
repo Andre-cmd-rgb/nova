@@ -1,0 +1,31 @@
+#!/bin/sh
+# curl as the weather asks it, with no request leaving the machine. wttr.in
+# guesses the address in the town $HOME/wttr-town names (Rome, Lisbon or
+# Tokyo), a moment late, as it is; Open-Meteo answers in the time zone of
+# the town at the point it is asked about. Each answer is a line in
+# $HOME/stub-calls: "wttr <town>", "meteo <zone>".
+for url; do :; done
+case $url in
+  *'format=%l'*) echo "Somewhere, Region" ;;
+  *wttr.in*)
+    town=$(cat "$HOME/wttr-town" 2>/dev/null || echo Rome)
+    case $town in
+      Lisbon) point='"latitude": "38.700", "longitude": "-9.100"' ;;
+      Tokyo) point='"latitude": "35.680", "longitude": "139.690"' ;;
+      *) town=Rome point='"latitude": "41.900", "longitude": "12.500"' ;;
+    esac
+    sleep 0.3
+    echo "wttr $town" >>"$HOME/stub-calls"
+    printf '{"current_condition": [{"temp_C": "12", "weatherCode": "116"}], "nearest_area": [{"areaName": [{"value": "%s"}], "country": [{"value": "X"}], %s}], "weather": []}\n' "$town" "$point"
+    ;;
+  *open-meteo*)
+    case $url in
+      *latitude=38.7*) zone=Europe/Lisbon ;;
+      *latitude=35.68*) zone=Asia/Tokyo ;;
+      *) zone=Europe/Rome ;;
+    esac
+    echo "meteo $zone" >>"$HOME/stub-calls"
+    printf '{"timezone": "%s", "current": {"temperature_2m": 11, "weather_code": 3, "is_day": 1}, "daily": {"time": []}}\n' "$zone"
+    ;;
+  *) exit 6 ;;
+esac

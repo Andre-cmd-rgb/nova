@@ -18,7 +18,7 @@ import "Model.js" as Model
 // battery, and the last answers stay on show until new ones come. The rules
 // are in Model.js. Open-Meteo's answer names the place's time zone, which
 // the computer's follows while Settings → Date & Time says so: a place set
-// at once, a place guessed once two answers agree.
+// at once, a place guessed once two of wttr.in's guesses in a row agree.
 BarWidgetService {
   id: forecast
 
@@ -32,9 +32,11 @@ BarWidgetService {
   // The town wttr.in places the address in, asked while no place is set.
   property string town: ""
 
-  // A new place is asked about at once, from scratch.
+  // A new place is asked about at once, from scratch: its zone too.
   onQueryChanged: {
     if (waiting) asked = true
+    voteDue = false
+    zoneVoted = ""
     restart()
   }
 
@@ -90,12 +92,17 @@ BarWidgetService {
     }
     if (!pinned && !glyph) glyph = Model.nowGlyph(Model.wttrNow(reading), "")
     wttrFetch.took()
-    if (!pinned) meteoFetch.ask()
+    if (pinned) return
+    voteDue = true
+    meteoFetch.ask()
   }
 
+  // An answer about a place no longer asked about (the area of wttr.in's
+  // guess before) is the weather still, but says nothing of the zone.
   function readMeteo(reading) {
     meteo = reading
     glyph = Model.nowGlyph(Model.meteoNow(reading), glyph)
+    if (meteoFetch.asked === meteoFetch.url) countZone(Model.meteoZone(reading))
     meteoFetch.took()
   }
 
@@ -174,20 +181,30 @@ BarWidgetService {
   // A place set (with its coordinates) is the person's word: its zone counts
   // at once. A place guessed from the internet address is not: a VPN or a
   // network that answers from one town and then another would move the
-  // clock back and forth every quarter of an hour. Its zone counts once two
-  // answers in a row agree on it. Turned on, the zone of the answer there is
-  // counts at once.
+  // clock back and forth every quarter of an hour. Each of wttr.in's guesses
+  // has one vote, the zone of Open-Meteo's answer about its area, and a zone
+  // counts once two votes in a row agree on it. The answer each refresh
+  // asks for first, about the guess before, is the weather's alone: counted
+  // too, it made every guess two votes that agree. Turned on, the zone of
+  // the answer there is counts at once.
   readonly property bool zoneFollows: shell?.shellConfig?.timeZone?.automatic === true
   readonly property string meteoZone: Model.meteoZone(meteo)
-  // The zone of the answer before this one, and the zone to follow.
-  property string zoneBefore: ""
+  // A guess whose vote is still to come, the last vote, and the zone to
+  // follow.
+  property bool voteDue: false
+  property string zoneVoted: ""
   property string zoneAgreed: ""
   property string zoneSent: ""
 
-  onMeteoChanged: {
-    const zone = Model.meteoZone(meteo)
-    if (zone !== "" && (pinned || zone === zoneBefore)) zoneAgreed = zone
-    zoneBefore = zone
+  function countZone(zone) {
+    if (pinned) {
+      if (zone !== "") zoneAgreed = zone
+      return
+    }
+    if (!voteDue) return
+    voteDue = false
+    if (zone !== "" && zone === zoneVoted) zoneAgreed = zone
+    zoneVoted = zone
   }
   onZoneAgreedChanged: followZone()
   onZoneFollowsChanged: {
@@ -265,9 +282,10 @@ BarWidgetService {
   }
 
   // One service, asked with curl, one request at a time: about <url> ("" is
-  // nothing to ask), for <seconds> at most. An answer that is not JSON
-  // (when <json>) is a miss, asked again 2.5 s on, three times at most; an
-  // answer taken gives the tries back. A place waiting on the service
+  // nothing to ask), for <seconds> at most; asked about something else while
+  // a request runs, it asks again as that one ends. An answer that is not
+  // JSON (when <json>) is a miss, asked again 2.5 s on, three times at most;
+  // an answer taken gives the tries back. A place waiting on the service
   // (<awaited>) is settled by an answer taken, or by the tries spent.
   component Fetch: Item {
     id: fetch
@@ -283,11 +301,17 @@ BarWidgetService {
     // start meanwhile: as it ends, it is no miss, and the fetch asks again
     // at once, about what is to be asked now.
     property bool stopped: false
+    // Asked about something else while a request ran.
+    property bool behind: false
 
     signal answered(var reading)
 
     function ask() {
-      if (call.running || url === "") return
+      if (url === "") return
+      if (call.running) {
+        if (url !== asked) behind = true
+        return
+      }
       asked = url
       call.command = ["curl", "-fsS", "--max-time", String(seconds), url]
       call.running = true
@@ -309,6 +333,7 @@ BarWidgetService {
 
     function stop() {
       tries = 0
+      behind = false
       stopped = call.running
       call.running = false
       again.stop()
@@ -327,6 +352,9 @@ BarWidgetService {
           const reading = fetch.json ? Model.parsed(text) : text
           if (reading === undefined) fetch.missed()
           else fetch.answered(reading)
+          if (!fetch.behind) return
+          fetch.behind = false
+          Qt.callLater(() => fetch.ask())
         }
       }
     }
