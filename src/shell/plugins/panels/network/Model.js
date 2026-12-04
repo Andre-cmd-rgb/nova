@@ -203,10 +203,11 @@ var BUSY_TEXT = "Another network is being joined"
 var ENTERPRISE_PATIENCE = 105000
 
 // What the row says once the server could not be confirmed, and what it
-// says of the one way on: joined without the check, the network is saved
-// so, and joins unchecked from then on.
+// says of the one way on: without the check, someone posing as the network
+// could get the password, and the network is saved so, unchecked from then
+// on.
 var UNCONFIRMED_TEXT = "Could not confirm this is the real network"
-var UNCHECKED_NOTE = "Joining without checking saves it that way: it joins unchecked from then on, until you forget it."
+var UNCHECKED_NOTE = "Without the check, someone posing as this network could get your password. It stays unchecked until you forget the network."
 
 // Under the fields once more after it was taken: the next try, with what
 // was typed then, is not checked either.
@@ -219,7 +220,7 @@ var UNCHECKED_AGAIN = "Not checking the server, as you chose: joined, it joins u
 // too little, which NetworkManager may fall back to. Gone by the time of
 // the join, the domain is asked for, with why.
 var SAVED_NOTE = "Checks the server the way this network's saved settings do."
-var SAVED_FAILED = "This network's saved settings could not confirm its server. If your school or office changed it, forget the network and join again."
+var SAVED_FAILED = "This network's saved settings could not confirm its server: someone may be posing as the network to get your password. If your school or office changed its server, forget the network and join again."
 var OTHER_UNCHECKED = "Another saved profile for this network does not check its server. Forget the network to remove it."
 var SAVED_GONE = "This network's saved settings are gone. Check the server's domain."
 

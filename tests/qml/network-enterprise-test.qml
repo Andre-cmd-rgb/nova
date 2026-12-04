@@ -572,7 +572,7 @@ ShellRoot {
     check(panel.enterprise.command.join(" ").indexOf("ana@Uni.it") < 0, "nor is the identity among the script's own arguments")
     same(panel.failure, { ssid: "eduroam", why: Model.UNCONFIRMED_TEXT, unconfirmed: true, verb: "connect" }, "a certificate wpa_supplicant refused on this card, for this network: the server could not be confirmed")
     check(said(Model.UNCONFIRMED_TEXT), "the prompt says so")
-    check(said(Model.UNCHECKED_NOTE), "and says that joining without the check saves it unchecked")
+    check(said(Model.UNCHECKED_NOTE), "and says what joining without the check risks, and that it is saved so")
     check(offer() !== null && button("Edit") !== null, "offering to join without the check, or to edit")
     check(field("Passphrase") === null, "in place of the fields")
     same(profilesNow(), [], "and the profile is gone")
