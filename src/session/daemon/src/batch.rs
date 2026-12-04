@@ -8,14 +8,16 @@
 //! recording, Quick Look's decoders) are left as they are.
 //!
 //! What steps back is a short list of names (JOBS), not a database of every
-//! program: the build drivers, whose every child inherits the step back as
-//! it starts (make, ninja, makepkg: the compilers they run live a second or
-//! less, too short to be found one by one), and the workers that run long
-//! enough to be found on their own (rustc under cargo, which is left alone
-//! so that what `cargo run` starts is not; the C and C++ compilers and
-//! linkers started some other way; ffmpeg). What a driver starts later
-//! inherits it, whoever it runs as: `makepkg -si` installs through `sudo
-//! pacman` at nice 10, SCHED_BATCH and idle I/O too.
+//! program: the build drivers with the processes they have started directly
+//! (make, ninja, makepkg: the compilers they run live a second or less, too
+//! short to be found one by one, and inherit the step back as they start),
+//! and the workers that run long enough to be found on their own (rustc
+//! under cargo, which is left alone so that what `cargo run` starts is not;
+//! the C and C++ compilers and linkers started some other way; ffmpeg, an
+//! encode in a terminal too). What a driver starts later inherits it, and
+//! keeps it, whoever it runs as and whatever it is: the app `make run`
+//! starts, and `makepkg -si`'s `sudo pacman`, run at nice 10, SCHED_BATCH
+//! and idle I/O.
 //!
 //! How they are found, cheaply: the kernel's CPU pressure. A trigger on
 //! /proc/pressure/cpu wakes this duty in any two seconds in which tasks
@@ -32,23 +34,36 @@
 //! nothing read at rest. The duty's own thread runs as a batch job too, so
 //! its looks never come before the desktop.
 //!
+//! A load that is not a build (a game, a VM) keeps the pressure up with no
+//! job to step back: after a look that finds none, the next waits 4 s,
+//! then 8, 16 and 30 at most, and the pace starts again from every two
+//! seconds once the pressure has dropped (Pace).
+//!
 //! A process steps back once, every thread of it, and is never put back: it
 //! ends as a batch job. One already at nice 10 or more under SCHED_BATCH or
 //! SCHED_IDLE is passed over, and so is one somebody put ahead on purpose: a
 //! negative nice, or a real-time policy; a thread put ahead that way in a
-//! process that steps back keeps its place too. Each look that steps one
-//! back says which at debug priority.
+//! process that steps back keeps its place too. A process is stepped back
+//! only if it is still the one that was looked at (its start time), not
+//! another that took its number since.
+//!
+//! The journal hears, at debug priority, the first process of each job
+//! (process group) that steps back, and once the pressure has dropped how
+//! many stepped back in how many jobs (Episode): two lines for a build, not
+//! one every two seconds while it runs.
 //!
 //! The idle I/O class counts only where the disk's scheduler has classes
 //! (BFQ, mq-deadline); on an NVMe drive's "none" it changes nothing, and the
 //! CPU's share is what matters (docs/performance.md).
 
+use std::collections::{HashMap, HashSet};
 use std::ffi::c_int;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write};
 use std::os::fd::AsRawFd;
 use std::os::unix::fs::MetadataExt;
 use std::path::Path;
+use std::time::{Duration, Instant};
 
 use nova_sd::poll::{poll, PollFd, POLLPRI};
 
@@ -75,6 +90,11 @@ pub const JOBS: [&str; 17] = [
 pub const NICE: i32 = 10;
 /// Tasks waiting for a CPU for 200 ms of a two-second window.
 const TRIGGER: &[u8] = b"some 200000 2000000\0";
+/// The trigger fires once a window while the pressure lasts: two windows
+/// without it, and the load is over.
+const QUIET: Duration = Duration::from_secs(4);
+/// The longest wait after looks that found no job.
+const LONGEST: Duration = Duration::from_secs(30);
 
 const SCHED_BATCH: c_int = 3;
 const SCHED_IDLE: c_int = 5;
@@ -102,13 +122,19 @@ extern "C" {
 pub struct Proc {
     pub pid: u32,
     pub ppid: u32,
+    /// Its process group: a shell's job.
+    pub group: u32,
     pub name: String,
     pub nice: i32,
     pub policy: i32,
+    /// When it started, in clock ticks since boot: with the pid, which
+    /// process this is.
+    pub start: u64,
 }
 
 /// /proc/<pid>/stat: the name between the first "(" and the last ")", then
-/// the fields from the state on (ppid the 4th, nice the 19th, policy the 41st).
+/// the fields from the state on (ppid the 4th, the process group the 5th,
+/// nice the 19th, the start time the 22nd, policy the 41st).
 pub fn parse_stat(pid: u32, stat: &str) -> Option<Proc> {
     let open = stat.find('(')?;
     let close = stat.rfind(')')?;
@@ -118,9 +144,11 @@ pub fn parse_stat(pid: u32, stat: &str) -> Option<Proc> {
     Some(Proc {
         pid,
         ppid: field(4)? as u32,
+        group: field(5)? as u32,
         name,
         nice: field(19)? as i32,
         policy: field(41)? as i32,
+        start: field(22)? as u64,
     })
 }
 
@@ -204,12 +232,19 @@ fn steps_back_here(proc: &Path, pid: u32, uid: u32) -> bool {
         })
 }
 
-/// Puts every thread of process <pid> at nice 10 (or the nice it has above
-/// that), SCHED_BATCH (or the SCHED_IDLE it has) and the idle I/O class,
-/// but for a thread put ahead on purpose. A process that ended meanwhile is
-/// no error.
-pub fn step_back(proc: &Path, pid: u32) -> io::Result<()> {
-    let tasks = match fs::read_dir(proc.join(pid.to_string()).join("task")) {
+/// Puts every thread of process <pid>, started at <start>, at nice 10 (or
+/// the nice it has above that), SCHED_BATCH (or the SCHED_IDLE it has) and
+/// the idle I/O class, but for a thread put ahead on purpose. A process that
+/// ended meanwhile is no error, nor one that took its number since.
+pub fn step_back(proc: &Path, pid: u32, start: u64) -> io::Result<()> {
+    let dir = proc.join(pid.to_string());
+    let now = fs::read_to_string(dir.join("stat"))
+        .ok()
+        .and_then(|s| parse_stat(pid, &s));
+    if now.is_none_or(|p| p.start != start) {
+        return Ok(());
+    }
+    let tasks = match fs::read_dir(dir.join("task")) {
         Ok(tasks) => tasks,
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
         Err(e) => return Err(e),
@@ -247,21 +282,102 @@ pub fn step_back(proc: &Path, pid: u32) -> io::Result<()> {
     Ok(())
 }
 
-/// One look at the processes: each batch job of the user's apps steps
-/// back. Those that did, as "name pid".
-pub fn sweep(proc: &Path, uid: u32) -> Vec<String> {
+/// What one look found: whether the user's apps run a batch job at all,
+/// and the processes it stepped back.
+#[derive(Debug, Default, PartialEq)]
+pub struct Look {
+    pub jobs: bool,
+    pub stepped: Vec<Proc>,
+}
+
+/// One look at the processes: each batch job of the user's apps steps back.
+pub fn sweep(proc: &Path, uid: u32) -> Look {
     let procs = processes(proc);
-    let mut stepped = Vec::new();
+    let by_pid: HashMap<u32, &Proc> = procs.iter().map(|p| (p.pid, p)).collect();
+    let mut look = Look {
+        jobs: procs
+            .iter()
+            .any(|p| is_job(&p.name) && steps_back_here(proc, p.pid, uid)),
+        stepped: Vec::new(),
+    };
     for pid in to_step_back(&procs) {
-        if steps_back_here(proc, pid, uid) && step_back(proc, pid).is_ok() {
-            let name = procs
-                .iter()
-                .find(|p| p.pid == pid)
-                .map_or("", |p| p.name.as_str());
-            stepped.push(format!("{name} {pid}"));
+        let Some(p) = by_pid.get(&pid) else { continue };
+        if steps_back_here(proc, pid, uid) && step_back(proc, pid, p.start).is_ok() {
+            look.stepped.push((*p).clone());
         }
     }
-    stepped
+    look
+}
+
+/// How often the processes are looked at while the pressure lasts: at each
+/// window the trigger fires in while the user's apps run a batch job; after
+/// a look that found none (the load is a game's, a VM's), not before 4 s,
+/// then 8, 16 and 30 at most; from the start again once the load is over.
+#[derive(Debug, Default)]
+pub struct Pace {
+    wait: Duration,
+    until: Option<Instant>,
+    loaded: bool,
+}
+
+impl Pace {
+    /// A look at <now> found a job (<jobs>) or none.
+    pub fn looked(&mut self, jobs: bool, now: Instant) {
+        self.loaded = true;
+        if jobs {
+            self.wait = Duration::ZERO;
+            self.until = None;
+        } else {
+            self.wait = (self.wait * 2).clamp(Duration::from_secs(4), LONGEST);
+            self.until = Some(now + self.wait);
+        }
+    }
+
+    /// How long to wait before the trigger is heard again, if at all.
+    pub fn resting(&self, now: Instant) -> Option<Duration> {
+        self.until
+            .and_then(|until| until.checked_duration_since(now))
+            .filter(|rest| !rest.is_zero())
+    }
+
+    /// How long the trigger may stay quiet before the load counts as over:
+    /// for ever at rest.
+    pub fn quiet(&self) -> Option<Duration> {
+        self.loaded.then_some(QUIET)
+    }
+}
+
+/// What the journal hears of one load: the first process of each job that
+/// steps back, then how many did once it is over.
+#[derive(Debug, Default)]
+pub struct Episode {
+    groups: HashSet<u32>,
+    stepped: usize,
+}
+
+impl Episode {
+    /// The lines for what a look stepped back: one for a job's first.
+    pub fn stepped(&mut self, stepped: &[Proc]) -> Vec<String> {
+        self.stepped += stepped.len();
+        stepped
+            .iter()
+            .filter(|p| self.groups.insert(p.group))
+            .map(|p| format!("{} {} steps back, and its job with it", p.name, p.pid))
+            .collect()
+    }
+
+    /// The load is over: how many stepped back, if any; and a new episode.
+    pub fn over(&mut self) -> Option<String> {
+        let line = (self.stepped > 0).then(|| {
+            format!(
+                "the load is over: {} processes of {} jobs stepped back",
+                self.stepped,
+                self.groups.len()
+            )
+        });
+        *self = Episode::default();
+        line
+    }
 }
 
 /// Puts the calling thread at nice 10 and SCHED_BATCH.
@@ -295,16 +411,73 @@ pub fn run(ctx: &Context) -> Result<(), String> {
     step_back_this_thread();
     // SAFETY: no arguments; it cannot fail.
     let uid = unsafe { getuid() };
+    let episode = std::cell::RefCell::new(Episode::default());
+    follow(
+        &pressure,
+        true,
+        None,
+        || {
+            let look = sweep(&ctx.proc, uid);
+            for line in episode.borrow_mut().stepped(&look.stepped) {
+                debug!(DUTY, "{line}");
+            }
+            look.jobs
+        },
+        || {
+            if let Some(line) = episode.borrow_mut().over() {
+                debug!(DUTY, "{line}");
+            }
+        },
+    )
+    .map(|_| ())
+}
+
+/// Waits on the trigger <pressure> and calls <look> (which says whether it
+/// found a job) while the pressure lasts, at the Pace if <paced>, and
+/// <over> each time it ends; until <deadline>, if any. How many looks.
+fn follow(
+    pressure: &File,
+    paced: bool,
+    deadline: Option<Instant>,
+    mut look: impl FnMut() -> bool,
+    mut over: impl FnMut(),
+) -> Result<usize, String> {
+    let mut pace = Pace::default();
+    let mut looks = 0;
     loop {
+        let now = Instant::now();
+        let left = deadline.map(|d| d.saturating_duration_since(now));
+        if left.is_some_and(|l| l.is_zero()) {
+            return Ok(looks);
+        }
+        // Resting from a load that is not a build: the trigger keeps what
+        // it heard meanwhile, and says it once this is done.
+        if let Some(rest) = pace.resting(now) {
+            std::thread::sleep(left.map_or(rest, |l| rest.min(l)));
+            continue;
+        }
         // POLLPRI: the trigger fired; POLLERR: the file went away.
         let mut fds = [PollFd::new(pressure.as_raw_fd(), POLLPRI)];
-        poll(&mut fds, None).map_err(|e| format!("could not wait: {e}"))?;
+        let wait = match (pace.quiet(), left) {
+            (Some(q), Some(l)) => Some(q.min(l)),
+            (q, l) => q.or(l),
+        };
+        let ready = poll(&mut fds, wait).map_err(|e| format!("could not wait: {e}"))?;
         if fds[0].broken() {
             return Err("the CPU pressure trigger went away".into());
         }
-        let stepped = sweep(&ctx.proc, uid);
-        if !stepped.is_empty() {
-            debug!(DUTY, "stepped back: {}", stepped.join(", "));
+        if ready == 0 {
+            // Quiet for two windows: the load is over.
+            if pace.quiet().is_some() && left.is_none_or(|l| l > QUIET) {
+                over();
+                pace = Pace::default();
+            }
+            continue;
+        }
+        looks += 1;
+        let jobs = look();
+        if paced {
+            pace.looked(jobs, Instant::now());
         }
     }
 }
@@ -318,9 +491,11 @@ mod tests {
         Proc {
             pid,
             ppid,
+            group: pid,
             name: name.into(),
             nice,
             policy,
+            start: 0,
         }
     }
 
@@ -331,7 +506,10 @@ mod tests {
                     17 3 0 0 0 0 0";
         assert_eq!(
             parse_stat(4242, stat),
-            Some(proc(4242, 4000, "cc1 (x) y", 0, 0))
+            Some(Proc {
+                start: 12345,
+                ..proc(4242, 4000, "cc1 (x) y", 0, 0)
+            })
         );
         let niced = stat
             .replace(" 20 0 1 0 ", " 30 10 1 0 ")
@@ -347,10 +525,13 @@ mod tests {
     fn a_driver_steps_back_with_what_it_started_and_a_worker_alone() {
         let procs = [
             proc(1, 0, "bash", 0, 0),
-            // make, what it started, and what that started.
+            // make, what it started, and what that started: a job by itself,
+            // or not (as, which comes along only once sh has stepped back,
+            // as it starts).
             proc(10, 1, "make", 0, 0),
             proc(11, 10, "sh", 0, 0),
             proc(12, 11, "cc1", 0, 0),
+            proc(13, 11, "as", 0, 0),
             // cargo is left alone, and what it runs other than rustc too.
             proc(20, 1, "cargo", 0, 0),
             proc(21, 20, "rustc", 0, 0),
@@ -447,7 +628,10 @@ mod tests {
         let before = mine().remove(0);
         let expected = if settled(&before) { vec![] } else { vec![pid] };
         assert_eq!(to_step_back(&mine()), expected);
-        step_back(proc, pid).unwrap();
+        // Another process by its number (another start): left alone.
+        step_back(proc, pid, before.start + 1).unwrap();
+        assert_eq!(mine().remove(0).nice, before.nice);
+        step_back(proc, pid, before.start).unwrap();
         for thread in threads(proc, pid) {
             assert!(
                 thread.nice >= NICE,
@@ -467,7 +651,66 @@ mod tests {
         let _ = child.kill();
         let _ = child.wait();
         // One that is gone is no error.
-        step_back(proc, pid).unwrap();
+        step_back(proc, pid, before.start).unwrap();
+    }
+
+    #[test]
+    fn a_load_without_a_job_is_looked_at_less_and_less_until_it_is_over() {
+        let t = Instant::now();
+        let s = Duration::from_secs;
+        let mut pace = Pace::default();
+        // At rest: the trigger is waited for as long as it takes.
+        assert_eq!(pace.quiet(), None);
+        assert_eq!(pace.resting(t), None);
+        // A build: a look at every window.
+        pace.looked(true, t);
+        assert_eq!(pace.resting(t), None);
+        assert_eq!(pace.quiet(), Some(QUIET));
+        // A game's load: 4 s, 8, 16, then 30 s at most.
+        let mut waits = Vec::new();
+        for _ in 0..6 {
+            pace.looked(false, t);
+            waits.push(pace.resting(t).unwrap());
+        }
+        assert_eq!(waits, [s(4), s(8), s(16), s(30), s(30), s(30)]);
+        assert_eq!(pace.resting(t + s(30)), None);
+        // A build again: every window again.
+        pace.looked(true, t);
+        assert_eq!(pace.resting(t), None);
+        pace.looked(false, t);
+        assert_eq!(pace.resting(t), Some(s(4)));
+    }
+
+    #[test]
+    fn the_journal_hears_a_jobs_first_step_back_and_once_the_load_is_over() {
+        let mut episode = Episode::default();
+        let cargo = |pid, name: &str| Proc {
+            group: 500,
+            ..proc(pid, 500, name, 0, 0)
+        };
+        let make = |pid, name: &str| Proc {
+            group: 900,
+            ..proc(pid, 900, name, 0, 0)
+        };
+        assert_eq!(
+            episode.stepped(&[cargo(501, "rustc"), cargo(502, "rustc")]),
+            ["rustc 501 steps back, and its job with it"]
+        );
+        // The same job's next compilers, look after look: nothing more.
+        assert!(episode.stepped(&[cargo(503, "rustc")]).is_empty());
+        assert!(episode.stepped(&[]).is_empty());
+        assert_eq!(
+            episode.stepped(&[make(901, "make"), cargo(504, "rustc")]),
+            ["make 901 steps back, and its job with it"]
+        );
+        assert_eq!(
+            episode.over().as_deref(),
+            Some("the load is over: 5 processes of 2 jobs stepped back")
+        );
+        // A load in which nothing stepped back says nothing; the next
+        // load's first steps back are heard again.
+        assert_eq!(episode.over(), None);
+        assert_eq!(episode.stepped(&[cargo(505, "rustc")]).len(), 1);
     }
 
     #[test]
@@ -516,6 +759,54 @@ mod tests {
         // A /proc with no pressure/cpu, as a kernel without PSI has it.
         ctx.proc = dir.join("proc");
         assert_eq!(run(&ctx), Ok(()));
+    }
+
+    /// What a minute of CPU pressure that is not a build costs, at the pace
+    /// and at every window as before it, by hand:
+    /// `cargo test -p nova-sessiond batch::tests::what_pressure_without_a_job_costs -- --ignored --nocapture`.
+    /// It needs the computer busy enough for the trigger to fire; its looks
+    /// read and choose, and step nothing back.
+    #[test]
+    #[ignore = "measures this computer"]
+    fn what_pressure_without_a_job_costs() {
+        extern "C" {
+            fn getrusage(who: c_int, usage: *mut [i64; 18]) -> c_int;
+        }
+        // This thread's CPU time (RUSAGE_THREAD).
+        let cpu = || {
+            let mut usage = [0i64; 18];
+            // SAFETY: a buffer of struct rusage's size on x86-64.
+            unsafe { getrusage(1, &mut usage) };
+            Duration::from_micros(
+                (usage[0] * 1_000_000 + usage[1] + usage[2] * 1_000_000 + usage[3]) as u64,
+            )
+        };
+        let proc = Path::new("/proc");
+        let secs = std::env::var("NOVA_BATCH_SECS")
+            .ok()
+            .and_then(|s| s.parse().ok())
+            .unwrap_or(60);
+        for paced in [false, true] {
+            let pressure = trigger(&proc.join("pressure/cpu")).unwrap();
+            let before = cpu();
+            let looks = follow(
+                &pressure,
+                paced,
+                Some(Instant::now() + Duration::from_secs(secs)),
+                || {
+                    let _ = to_step_back(&processes(proc));
+                    false
+                },
+                || {},
+            )
+            .unwrap();
+            println!(
+                "{}: {looks} looks in {secs} s, {:?} of CPU",
+                if paced { "paced" } else { "every window" },
+                cpu() - before
+            );
+        }
+        println!("{}", fs::read_to_string(proc.join("pressure/cpu")).unwrap());
     }
 
     /// What a look at the processes costs here, by hand:

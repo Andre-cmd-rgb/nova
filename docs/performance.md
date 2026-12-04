@@ -19,11 +19,15 @@ So the lag was the desktop waiting for a CPU. systemd gives the compositor's sli
   - When both want a CPU, the compositor gets it first. It uses a few percent, so the apps still get nearly all of the machine.
   - The compositor's median lateness under a build fell from 0.58 ms to 0.06 ms, its worst frame from 4.8 ms to 2.9 ms.
 - **Known batch jobs step back** (`nova-sessiond`'s `batch-jobs` duty, `src/session/daemon/src/batch.rs`).
-  - The list is short: the build drivers `make`, `gmake`, `ninja`, `samu` and `makepkg` with everything they start, then `rustc`, `cc1`, `cc1plus`, `clang`, the linkers (`ld`, `ld.lld`, `mold` and the rest) and `ffmpeg`. `cargo` itself is left alone, so what `cargo run` starts is not demoted.
-  - Each gets nice 10, `SCHED_BATCH` and the idle I/O class, every thread. What a driver starts later inherits it, `sudo pacman` under `makepkg -si` too.
+  - The list is short: the build drivers `make`, `gmake`, `ninja`, `samu` and `makepkg` with the processes they have started directly, then `rustc`, `cc1`, `cc1plus`, `clang`, the linkers (`ld`, `ld.lld`, `mold` and the rest) and `ffmpeg`. `cargo` itself is left alone, so what `cargo run` starts is not demoted.
+  - Each gets nice 10, `SCHED_BATCH` and the idle I/O class, every thread.
+  - What a driver starts later inherits that and keeps it, whatever it is. The app `make run` starts runs stepped back, and so does `sudo pacman` under `makepkg -si`.
+  - An `ffmpeg` run in a terminal steps back too, once the CPU is contended: a recording as well as an encode.
   - Only the user's processes in `app.slice` step back (an app's, a terminal's). The desktop's own helpers run in `session.slice`, and are left alone: the shell's screen recording and Quick Look's decoders, which are `ffmpeg` too.
   - A thread put ahead on purpose (a negative nice, a real-time policy) keeps its place.
-  - It costs nothing at rest. The duty sleeps on a trigger on `/proc/pressure/cpu`, which wakes it only in a two-second window in which tasks waited for a CPU 10% of the time. Then it reads each process's `/proc/<pid>/stat` once: 18 ms for 2,400 processes on the P1 under load, at most once every two seconds while the CPU is contended. Its own thread runs as a batch job too.
+  - It costs nothing at rest. The duty sleeps on a trigger on `/proc/pressure/cpu`, which wakes it only in a two-second window in which tasks waited for a CPU 10% of the time. Then it reads each process's `/proc/<pid>/stat` once: 18 ms for 2,400 processes on the P1 under load. Its own thread runs as a batch job too.
+  - While a build runs it looks every two seconds. When the load is not a build (a game, a VM), a look finds no job, and the next waits 4 s, then 8, 16 and at most 30, until the pressure drops. Measured on the P1 for a minute each, under the laptop's other load (CPU pressure at 16%), with every look counted as finding no job: at every window, 10 looks and 127 ms of the duty's CPU; with the pace, 5 looks and 57 ms. A load that keeps the pressure up all the time would cost 30 looks a minute at every window, and 5 in the first minute and 2 in each after it with the pace.
+  - The journal hears, at debug priority, the first process of each job that steps back, and how many stepped back once the load is over: two lines for a build.
   - So a build steps back within about two seconds of filling the CPUs, and a compiler that lives less than that may end before it is found. A driver's are caught through the driver.
   - With the build stepped back from its start, the app in front's 99th percentile under it fell from 8.0 ms to 3.8 ms, and the build's CPU time did not change. That is the duty's best case: the measurement started the build stepped back rather than running the duty.
 - **BBR paces what the computer sends** (`net.ipv4.tcp_congestion_control = bbr` in `90-nova.conf`, the module loaded at boot by `modules-load.d/nova-tcp-bbr.conf`). See the network results below.
@@ -42,7 +46,7 @@ Nothing here changes how fast a build runs alone: weights and nice levels count 
   - A frame's lateness is the time from its beat to the end of its work, beyond the work itself: 0 means the CPU was there at once. A frame done after the next beat is a missed frame.
 - **Rounds:** each configuration runs once a round, round after round, so the laptop's own load falls on all of them alike. The tables give the median over three rounds.
 - **The noise:** the laptop was busy with other builds during these runs, and the VM's CPUs waited for the laptop's. At rest the VM's compositor probe had a 99th percentile between 0.17 and 4.1 ms from round to round, so only large differences in the VM tables count.
-- **"Batch"** in the tables starts the whole build at nice +9 and `SCHED_BATCH` (`nice -n 9 chrt -b 0`), as the duty leaves it once it has found it. It is the duty's best case: the two seconds before the duty acts, and short compilers it misses, are not in it.
+- **"Batch"** in the tables starts the whole build stepped back with `SCHED_BATCH`, as the duty leaves it once it has found it: in the VM 10 nice levels behind the probes (`nice -n 10 chrt -b 0`), as the duty puts it (nice 10 against 0); on the P1 9 levels behind, one less than the duty. It is the duty's best case: the two seconds before the duty acts, and short compilers it misses, are not in it.
 
 The P1 runs (first table) used the same probes and build in systemd slices of their own (`systemd-run --user --scope` in an `nbench.slice`, its session part's weight set with `systemctl --user set-property --runtime`), pinned to CPUs 4 to 7, without touching the session's slices. They ran through the shared heavy-job queue, so the probes and the build all started at nice 10 and "batch" was nice 19. The configurations ran in a fixed order each round while the laptop's other load fell (a load average from 23 to 8). The script is not in the tree; it is these commands around the probe and `cargo build -j4`.
 
@@ -62,10 +66,10 @@ tools/latency-check --rounds 3 --secs 20 cpu base s1000 batch s1000+batch
 |---|---|---|---|---|
 | Before | 0.58 / 3.1 / 4.8 ms | 8.0 / 11.4 ms | 15, 17 | 65 s |
 | Desktop's slice at 1000 | 0.06 / 2.0 / 2.9 ms | 7.9 / 11.9 ms | 0, 2 | 67 s |
-| Batch (best case, above) | 0.48 / 3.3 / 6.9 ms | 3.8 / 4.6 ms | 4, 0 | 67 s |
-| **Both (what Nova ships)** | **0.16 / 2.1 / 3.2 ms** | **3.5 / 5.4 ms** | **0, 0** | **67 s** |
+| Batch (best case) | 0.48 / 3.3 / 6.9 ms | 3.8 / 4.6 ms | 4, 0 | 67 s |
+| **Both (what Nova ships; batch as its best case)** | **0.16 / 2.1 / 3.2 ms** | **3.5 / 5.4 ms** | **0, 0** | **67 s** |
 | The focused app at weight 300, alone | 0.51 / 3.3 / 5.9 ms | 4.2 / 5.3 ms | 2, 0 | 67 s |
-| Both, and the focused app at 300 | 0.14 / 2.1 / 3.1 ms | 4.2 / 6.3 ms | 0, 0 | 69 s |
+| Both (batch as its best case), and the focused app at 300 | 0.14 / 2.1 / 3.1 ms | 4.2 / 6.3 ms | 0, 0 | 69 s |
 
 A run has 2,400 compositor frames and 1,200 of the app's. The 15 and 17 missed before were all in one run. Before, a build stole up to 11 ms from the app in front; with both settings, about 5.
 
@@ -79,7 +83,7 @@ A run has 2,400 compositor frames and 1,200 of the app's. The 15 and 17 missed b
 | EEVDF (BORE off) | 3.6 ms | 8.9 ms | 57 s |
 | sched_ext `scx_lavd` | 4.0 ms | 9.0 ms | 55 s |
 | sched_ext `scx_bpfland` | 1.9 ms | 3.3 ms | 51 s |
-| BORE with Nova's two settings | 2.2 ms | 3.7 ms | 58 s |
+| BORE with Nova's two settings (batch as its best case) | 2.2 ms | 3.7 ms | 58 s |
 | The compositor at `SCHED_RR` | 0.11 ms | 7.2 ms | 56 s |
 
 ### Memory: MGLRU's `min_ttl_ms` (VM, 4 GB, zram)
