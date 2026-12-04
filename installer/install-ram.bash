@@ -7,11 +7,12 @@
 # ram) left the list in the firmware, which wiping the disk does not touch.
 # It is read here as every Nova reads it, by the same rules: an address in the
 # first 1 MiB, where the kernel unpacks itself or past the end of this
-# computer's memory makes it a list Nova did not write, and one in a newer
-# form is a newer Nova's. The new system's own nova-patch-apply then makes
-# the memory patch from it, in the new system, before its boot entries are
-# built, so its first start already keeps that memory out of use. A portable
-# install takes no patches: it starts other computers.
+# computer's memory makes it a damaged list, one Nova did not write, and one
+# in a newer form is a newer Nova's; either is said, in a line. The new
+# system's own nova-patch-apply then makes the memory patch from it, in the
+# new system, before its boot entries are built, so its first start already
+# keeps that memory out of use; it writes nothing into the firmware. A
+# portable install takes no patches: it starts other computers.
 
 # The memory patch's boot command line file, in the new system.
 INSTALL_RAM_CONF=etc/limine-entry-tool.d/85-nova-patch-ram.conf
@@ -24,12 +25,12 @@ keep_bad_memory() {
   local list status=0 count
   ((!PORTABLE)) || return 0
   list=$(ram_firmware) || status=$?
-  if ((status == 2)); then
-    warn "Could not carry this computer's bad memory over: a newer Nova listed it."
-    return 0
-  fi
-  # None, or a list Nova did not write.
-  [[ $status == 0 && -n $list ]] || return 0
+  case $status in
+    0) ;;
+    2) warn "Could not carry this computer's bad memory over: a newer Nova listed it."; return 0 ;;
+    *) warn "Could not carry this computer's bad memory over: its list is damaged."; return 0 ;;
+  esac
+  [[ -n $list ]] || return 0
   if ! in_target /usr/lib/nova/nova-patch-apply ram-restore; then
     warn "Could not carry this computer's bad memory over; the log says why."
     return 0

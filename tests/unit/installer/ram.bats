@@ -65,14 +65,18 @@ firmware_list() { # line...
   [[ $output == *"This computer has 2 bad memory spots; Nova keeps them out of use"* ]]
   [ "$(grep -c "^KERNEL_CMDLINE" "$NOVA_TARGET/etc/limine-entry-tool.d/85-nova-patch-ram.conf")" -eq 2 ]
 
-  # Within 1 MiB of each other, the patch keeps them as one.
+  # Within 1 MiB of each other, the patch keeps them as one; the firmware
+  # keeps its list as it is, written by no installer.
   rm -r "$NOVA_TARGET/etc/nova" "$NOVA_TARGET/etc/limine-entry-tool.d/85-nova-patch-ram.conf"
   firmware_list 'memmap=4K$0x1d4e1a000' 'memmap=4K$0x1d4e1c000'
+  cp "$VAR" "$SCRATCH/listed"
   run keep_bad_memory
   [[ $output == *"This computer has 1 bad memory spot; Nova keeps it out of use"* ]]
+  cmp "$VAR" "$SCRATCH/listed"
+  fails grep -q chattr "$SCRATCH/calls"
 }
 
-@test "no list, a damaged one, or a portable install: nothing is carried, nothing said" {
+@test "no list, a damaged one, or a portable install: nothing is carried; a damaged one is said" {
   run keep_bad_memory
   [ "$status" -eq 0 ]
   [ -z "$output" ]
@@ -80,7 +84,8 @@ firmware_list() { # line...
 
   firmware_list 'memmap=4K$0x65c5f4000' 'something else'
   run keep_bad_memory
-  [ -z "$output" ]
+  [ "$status" -eq 0 ]
+  [[ $output == *"Could not carry this computer's bad memory over: its list is damaged."* ]]
   [ ! -s "$SCRATCH/calls" ]
 
   # Lists no Nova writes, by the rules every Nova reads it by: at 0 (on x86
@@ -91,7 +96,7 @@ firmware_list() { # line...
   for bad in 'memmap=4K$0x0' 'memmap=65536K$0x1000000' 'memmap=4K$0x880000000'; do
     firmware_list "$bad"
     run keep_bad_memory
-    [ -z "$output" ] || { echo "$bad: $output"; false; }
+    [[ $output == *"its list is damaged."* ]] || { echo "$bad: $output"; false; }
     [ ! -s "$SCRATCH/calls" ]
   done
 
