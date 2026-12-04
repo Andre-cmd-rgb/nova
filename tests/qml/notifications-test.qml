@@ -88,9 +88,10 @@ ShellRoot {
       "a toast shows a sent picture from a file or Quickshell's memory, never one from the network")
     check(Notes.iconName("image://icon/dialog-information") === "dialog-information"
       && Notes.iconName("image://icon/no-such-icon?fallback=x") === "no-such-icon"
-      && ["image://icon//tmp/d.png", "image://qsimage/7/1", "/tmp/c.png", "dialog-information", "image://icon/", "image://icon/?fallback=x", ""]
+      && ["image://icon//tmp/d.png", "image://qsimage/7/1", "/tmp/c.png", "dialog-information", "image://icon/", "image://icon/?fallback=x", "",
+        "image://icon/../../../home/me/x", "image://icon/a/b", "image://icon/a b"]
         .every(value => Notes.iconName(value) === ""),
-      "an icon's name sent as the picture is told apart, to be looked up checked")
+      "an icon's name sent as the picture is told apart, to be looked up checked, and only a plain name")
     check(["image://icon/dialog-information", "image://icon/", "image://icon/?fallback=x"].every(value => Notes.sentPicture(value) === ""),
       "an icon's name, or none, through the icon provider is no sent picture, so never shown unchecked")
     check(Notes.line({ id: 3, originalId: 3, app: "a", timestamp: 5, deadline: 9, extra: 1 })

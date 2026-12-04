@@ -1,3 +1,4 @@
+.import "../../Commons/Pictures.js" as Pictures
 // The notifications' rules, apart from their QML: what a toast may show, who
 // gets past do-not-disturb, what a click runs, how long a toast stays, and
 // the rows the service keeps and the files it keeps them in.
@@ -331,11 +332,13 @@ function localFile(value) {
 
 // The icon's name in a picture sent as one (notify-send -i sends it as the
 // image-path hint, which Quickshell hands on as image://icon/<name>); "" for
-// any other picture. Shown as it is, a name the icon theme lacks would draw
-// Quickshell's missing-image checkerboard: the toast looks it up, checked.
+// any other picture, and for a name that is more than a plain name
+// (Pictures.isIconName): one with ../ in it climbs out of the theme to any
+// file. Shown as it is, a name the icon theme lacks would draw Quickshell's
+// missing-image checkerboard: the toast looks it up, checked.
 function iconName(value) {
   var match = /^image:\/\/icon\/([^/?][^?]*)/.exec(String(value || ""))
-  return match ? match[1] : ""
+  return match && Pictures.isIconName(match[1]) ? match[1] : ""
 }
 
 // A notification's picture as the toast may show it: a local file's path, or
