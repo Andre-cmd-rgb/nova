@@ -679,6 +679,8 @@ mkdir -p "$DRM/card1/device" "$DRM/card1-eDP-1" "$T/drivers/i915"
 ln -s "$T/drivers/i915" "$DRM/card1/device/driver"
 echo 800 >"$DRM/card1/gt_max_freq_mhz"; echo 800 >"$DRM/card1/gt_boost_freq_mhz"
 echo 'level 0' >"$FAN_PROC"; echo 1 >"$PSTATE_NO_TURBO"; : >"$DAEMON_OWNS_CPU"
+# Killed between writing its state line and renaming it over the old one.
+echo 'battery/light 3 45 0 6.1' >"$DAEMON_STATE"; echo 'battery/light 4 45 0 6.3' >"$DAEMON_STATE.new"
 echo '109000000 55967744 135000000 100 0 1300 1250' >"$DAEMON_FIRMWARE"
 on_ac() { return 0; }
 out=$(governor_stopped)
@@ -689,6 +691,7 @@ chk "  turbo"                         "$(cat "$PSTATE_NO_TURBO")" "0"
 chk "  the GPU's ceiling and boost"   "$(cat "$DRM/card1/gt_max_freq_mhz" "$DRM/card1/gt_boost_freq_mhz" | paste -sd' ')" "1300 1250"
 chk "  and says so"                   "$out" "governor stopped; firmware limits and fans restored"
 chk "  and lets the CPU go"           "$([[ -e $DAEMON_OWNS_CPU ]] && echo kept || echo gone)" "gone"
+chk "  its state, half-written too"   "$(ls "$DAEMON_STATE"* 2>/dev/null)" ""
 echo '109000000 55967744 0 100 0 0 0' >"$DAEMON_FIRMWARE"; echo 1 >"$PSTATE_NO_TURBO"
 out=$(PSTATE_NO_TURBO=$T/gone/no_turbo governor_stopped)
 chk "a figure it never read stays"    "$(cat "$RAPL_PL2" "$DRM/card1/gt_max_freq_mhz" | paste -sd' ')" "135000000 1300"

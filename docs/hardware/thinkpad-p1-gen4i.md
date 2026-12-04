@@ -25,7 +25,7 @@ a login screen.
   - the compositor and the discrete GPU: 1-3, 6-10, 12, 15, 29, 37, 44-46, 48, 49, 53, 55, 60, 61
   - power profiles and the battery's mode: 4, 5, 52
   - chargers: 59
-  - the CPU's limits, the governor and the fans: 13, 16, 34-36, 50, 51, 56
+  - the CPU's limits, the governor and the fans: 13, 16, 34-36, 50, 51, 56, 62
   - the boot: 19-21, 24, 57
   - sleep and wake: 22, 23, 25-28, 30, 38
   - the display, video and the browser: 31, 33, 39, 40, 43, 58
@@ -1402,6 +1402,33 @@ in the owner's profile, which replaces Nova's
 (`/etc/nova/hardware/lenovo/thinkpad/thinkpad-p1-gen4i/etc/modprobe.d/nova-hw-nvidia-sleep.conf`,
 holding only a comment for the driver's default), then `sudo nova hw apply`,
 `sudo limine-update` and a restart ([how](README.md#a-profile-of-your-own)).
+
+**62. A look every second was most of the governor's own wakeups.** Counted
+on 2026-12-04 with the idle-cost audit's sampler, as voluntary context
+switches a minute of nova-powerd run unprivileged in a sandbox of its own:
+185 on this machine as it was (the audit's run). Each look is a sleep, and
+a read of the package's temperature (`x86_pkg_temp`) two more, as the kernel
+reads that register on one of the package's CPUs and waits for it; reading
+all of `/proc/stat` (11 reads), the platform profile, and the state file
+truncated and written again at every look, none.
+
+Now the looks are five seconds apart once the machine has been still for
+five (src/power/README.md, "How often it looks"), a wait cut short by a
+CPU-pressure trigger, a plug, a boost, a change of mode or a resume;
+`/proc/stat` is one read of its first 4 KB, and the state line is written
+only when it changes. Before and after, side by side:
+
+| inputs | before | after |
+|---|---|---|
+| plugged in, Performance, under a load of 14 (a look every second, both) | 163 | 169 |
+| a still machine: on battery, Power Saver, `/proc/stat` unmoving, no CPU pressure, the package's reading a file at 45 °C | 59.8 | 12.0 |
+| the same with the package's real sensor, under a load of 15 to 25 and taken for cool up to 90 °C (2 min) | 157.5 | 73.5 |
+
+The still machine's figures leave out the sensor's two each: with them, about
+180 a minute and 36. On the machine under load the package's reading jumps,
+and each jump of 3 °C costs a look a second later; with the machine's own CPU
+pressure (some 11% then), every wait was cut short, and the looks stayed a
+second apart (60 and 52.6, the sensor a file).
 
 ## Working here
 
