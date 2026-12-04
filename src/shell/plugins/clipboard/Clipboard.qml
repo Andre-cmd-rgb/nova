@@ -56,7 +56,9 @@ Item {
   // The rows for the history and the search, the cursor kept within them;
   // made again, they move under the pointer. A row is its entry's view
   // (ClipboardHistory.views), its picture a URL, without what a search
-  // looks in.
+  // looks in. A picture is the history's own file, or `named`, a file
+  // another program copied, which may be a pipe: that one is shown from a
+  // copy (Commons/Pictures.qml).
   function refresh() {
     gate.rowsMoved()
     if (viewsStale) {
@@ -66,7 +68,7 @@ Item {
     rows.clear()
     for (const view of ClipboardHistory.rows(views, query, 50)) {
       const picture = view.picture ? Util.fileUrl(view.picture) : ""
-      rows.append({ kind: view.kind, whole: view.whole, label: view.label, picture, path: view.path, mime: view.mime, place: view.place })
+      rows.append({ kind: view.kind, whole: view.whole, label: view.label, picture, named: view.kind === "file", path: view.path, mime: view.mime, place: view.place })
     }
     cursor = rows.count === 0 ? 0 : Math.max(0, Math.min(cursor, rows.count - 1))
     Qt.callLater(function () {
@@ -252,6 +254,7 @@ Item {
           required property string kind
           required property string label
           required property string picture
+          required property bool named
 
           readonly property bool hasCursor: clipboard.cursorShown && index === clipboard.cursor
           readonly property bool hasImage: picture.length > 0
@@ -276,7 +279,7 @@ Item {
               visible: row.hasImage
               width: height
               height: parent.height
-              source: row.picture
+              source: row.named ? Pictures.safe(row.picture) : row.picture
               sourceSize: Qt.size(height, height)
               fillMode: Image.PreserveAspectFit
               asynchronous: true
@@ -340,10 +343,12 @@ Item {
         color: Util.alpha(Commons.Color.menu.border, 0.28)
       }
 
+      // The entry's words, also a file's whose picture is not to be had (a
+      // pipe, one over 5 MiB) or not yet.
       Text {
         anchors.fill: parent
         anchors.leftMargin: Style.spacing.panelPadding
-        visible: pane.entry && !pane.entry.picture
+        visible: pane.entry && (!pane.entry.picture || panePicture.status === Image.Null || panePicture.status === Image.Error)
         verticalAlignment: Text.AlignTop
         textFormat: Text.PlainText
         text: pane.entry ? pane.entry.whole : ""
@@ -356,10 +361,11 @@ Item {
 
       // At the pane's size, as the rows are at theirs.
       Image {
+        id: panePicture
         anchors.fill: parent
         anchors.leftMargin: Style.spacing.panelPadding
         visible: pane.entry && pane.entry.picture
-        source: pane.entry ? pane.entry.picture : ""
+        source: pane.entry ? pane.entry.named ? Pictures.safe(pane.entry.picture) : pane.entry.picture : ""
         sourceSize: Qt.size(width, height)
         fillMode: Image.PreserveAspectFit
         verticalAlignment: Image.AlignTop
