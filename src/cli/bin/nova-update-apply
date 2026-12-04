@@ -48,7 +48,8 @@
 # without the nova:after-pacman line above (an older release's, after a move
 # back) leaves them to this one, which then adds nothing that release never
 # installed. On a move back to one with it, this copy is the newer one and
-# sets greetd's login line again after the older copy's steps (moved_back): a
+# sets greetd's login line and /etc/os-release again after the older copy's
+# steps (moved_back): a
 # release that changes a system file undoes the change from its own run on a
 # move back, as the older copy cannot know it. What --after-pacman takes is
 # kept as it is from one release to the next.
@@ -509,6 +510,21 @@ login_command() {
   fi
   rm -f -- "$tmp"
   warn "could not set greetd's login command in $config; it is as it was"
+}
+
+# /etc/os-release, Nova's name and version, which nova-os-release writes from
+# pacman's hooks: on a move back to a release without it, whose hooks would
+# never give it back, Arch's link goes back in its place, as that release had
+# it, and as nova-os-release --remove does. A file not Nova's is left alone.
+os_release_back() {
+  local file=$ROOT/etc/os-release
+  [[ ! -e $ROOT/usr/lib/nova/bin/nova-os-release ]] || return 0
+  [[ -f $file && ! -L $file ]] && grep -qx 'ID=nova' "$file" || return 0
+  if ln -sfn ../usr/lib/os-release "$file.nova-back" && mv -fT -- "$file.nova-back" "$file"; then
+    return 0
+  fi
+  rm -f -- "$file.nova-back"
+  warn "could not give $file back to Arch Linux; it still says Nova"
 }
 
 # Game controllers' and VR headsets' udev rules (steam-devices), which Steam
@@ -1815,6 +1831,7 @@ main() {
     # This copy is the newer one, and the older release's steps know nothing
     # of what it changed in system files: it undoes that itself.
     login_command
+    os_release_back
   fi
   return "$status"
 }
@@ -1845,6 +1862,7 @@ after_pacman() {
   (( ! snapshot )) || env_skip=(env SNAP_PAC_SKIP=y)
 
   login_command
+  os_release_back
   repair_steps "$noconfirm" "${env_skip[@]}"
   # An app that will not go in is said, and the rest goes on.
   local apps=0

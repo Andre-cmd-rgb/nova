@@ -29,8 +29,10 @@
 #
 # Run by pacman hooks: after every transaction with nova, filesystem or
 # systemd (50-nova-os-release.hook), and with --remove before nova is
-# removed (50-nova-os-release-remove.hook). nova doctor says when it says
-# anything else. NOVA_OS_RELEASE is the file, for tests.
+# removed (50-nova-os-release-remove.hook). A move back to a release without
+# it puts the link back too, from the newer nova-update-apply, as that
+# release's own hooks cannot. nova doctor says when it says anything else.
+# NOVA_OS_RELEASE is the file, for tests.
 set -euo pipefail
 
 # As root, no NOVA_ variable is read, here or by what this runs: they are

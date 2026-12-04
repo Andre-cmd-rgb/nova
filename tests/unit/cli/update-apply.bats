@@ -441,9 +441,12 @@ STUB
 @test "on a move back the newer copy, which started it, sets the boot autologin after the older one's steps" {
   prepare_update
   session_start_installed
-  # An older copy with the hand-over that knows nothing of the line in place.
-  older_line() { sed -i 's/^login_command() {$/&\n  return 0/' "$SCRATCH/next"; }
+  # An older copy with the hand-over that knows nothing of the line in place,
+  # nor of the os-release a newer one writes; and a release without
+  # nova-os-release, which leaves Nova's file where Arch's link was.
+  older_line() { sed -i 's/^login_command() {$/&\n  return 0/; s/^os_release_back() {$/&\n  return 0/' "$SCRATCH/next"; }
   greetd_config "$LOGIN_UWSM"
+  put "$NOVA_ROOT/etc/os-release" "$(printf 'NAME="Nova"\nID=nova\nVERSION="1.2.0"')"
   nova_was 1.2.0-1
   moving_to 1.1.0-1
   older_line
@@ -451,6 +454,7 @@ STUB
   [ "$status" -eq 0 ]
   grep -qx 'after pacman: the new copy, the lock held' "$SCRATCH/calls"
   grep -qxF -- "$LOGIN_NOVA" "$NOVA_ROOT/etc/greetd/config.toml"
+  [ "$(readlink "$NOVA_ROOT/etc/os-release")" = ../usr/lib/os-release ]
   # Moving forward, the newer release's own steps are the last word, even
   # where --allow-downgrade was given.
   cp "$REPO_ROOT/src/cli/bin/nova-update-apply" "$SCRATCH/lib/"
@@ -3007,6 +3011,29 @@ session_start_installed() {
   [ "$status" -eq 0 ]
   [ "$(sed -n 5p "$NOVA_ROOT/etc/greetd/config.toml")" = "$uwsm" ]
   [ "$(stat -c %a "$NOVA_ROOT/etc/greetd/config.toml")" = 640 ]
+}
+
+@test "/etc/os-release goes back to Arch's link where nova-os-release is gone, and is left alone otherwise" {
+  put "$NOVA_ROOT/etc/os-release" "$(printf 'NAME="Nova"\nID=nova\n')"
+  # nova-os-release installed: its hooks keep the file.
+  put "$NOVA_ROOT/usr/lib/nova/bin/nova-os-release" '#!/bin/bash'
+  run os_release_back
+  [ "$status" -eq 0 ]
+  [ -f "$NOVA_ROOT/etc/os-release" ]
+  [ ! -L "$NOVA_ROOT/etc/os-release" ]
+  # Gone with a move back: Arch's link, renamed over the file.
+  rm "$NOVA_ROOT/usr/lib/nova/bin/nova-os-release"
+  run os_release_back
+  [ "$status" -eq 0 ]
+  [ "$(readlink "$NOVA_ROOT/etc/os-release")" = ../usr/lib/os-release ]
+  [ "$(ls -A "$NOVA_ROOT/etc")" = os-release ]
+  # A link already, or a file not Nova's: nothing.
+  run os_release_back
+  [ "$(readlink "$NOVA_ROOT/etc/os-release")" = ../usr/lib/os-release ]
+  rm "$NOVA_ROOT/etc/os-release"
+  put "$NOVA_ROOT/etc/os-release" 'ID=mine'
+  run os_release_back
+  [ "$(cat "$NOVA_ROOT/etc/os-release")" = ID=mine ]
 }
 
 @test "a boot autologin changed by hand is left alone, either way" {
