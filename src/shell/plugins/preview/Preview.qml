@@ -19,8 +19,12 @@ import "PreviewModel.js" as Model
 //   Return        open it in its default app, and close
 //
 // What Qt cannot show as it is (a PDF's page, a video's frame, a song's cover,
-// an image format it does not read) is made a picture by bin/thumb. A text
-// shows its first part, and the rest, an icon with the name, kind and size.
+// an image format it does not read) is made a picture by bin/thumb. A
+// picture Qt reads is shown from a copy (Commons/Pictures.qml), opened once:
+// the file nova-previewer looked at may be another by the time Qt would
+// open it, a pipe or an SVG naming one, which Qt would wait on; one too big
+// to copy goes to bin/thumb too. A text shows its first part, and the rest,
+// an icon with the name, kind and size.
 Item {
   id: root
 
@@ -42,10 +46,26 @@ Item {
   property bool closingFromHost: false
 
   readonly property string kind: info ? info.kind : "other"
-  // The picture shown: the file itself when Qt reads it, else the made one.
+  // One more for each file opened: its copy is made anew, the file having
+  // maybe changed since the last.
+  property int opened: 0
+  // A picture Qt reads, its copy (Pictures.safe), drawn no larger than the
+  // room in the screen's pixels: "" while it is made, and for one refused,
+  // which bin/thumb makes a PNG of.
+  readonly property bool copies: info !== null && info.kind === "image" && !converted && info.path !== ""
+  // The copy's pixels a side, as a picture's decoding size is: the room's,
+  // up to the most a thumbnail is (4096).
+  readonly property int copyPixels: Math.min(4096, Math.max(pictureSize.width, pictureSize.height))
+  readonly property string copy: copies ? Pictures.safe(info.path, opened, { thumb: copyPixels }) : ""
+  readonly property bool refused: copies && copy === "" && !Pictures.waiting(info.path, opened, { thumb: copyPixels })
+  // A turn later, as converting changes what <refused> is worked out from.
+  onRefusedChanged: if (refused) Qt.callLater(() => {
+    if (refused) convert()
+  })
+  // The picture shown: the file's copy when Qt reads it, else the made one.
   readonly property string pictureSource: {
     if (!info) return ""
-    if (info.kind === "image" && !converted && info.path !== "") return "file://" + info.path
+    if (info.kind === "image" && !converted && info.path !== "") return copy
     return thumb !== "" ? "file://" + thumb : ""
   }
   // A GIF or a WebP may move, and is shown as an animation; every other
@@ -63,6 +83,7 @@ Item {
   // is that many of the screen's pixels.
   property size room: Qt.size(Style.space(1100), Style.space(700))
   property real roomScale: 2
+  readonly property size pictureSize: Qt.size(Math.round(room.width * roomScale), Math.round((room.height - headerHeight) * roomScale))
 
   readonly property real headerHeight: Style.space(34)
   readonly property size stage: Model.stage(kind, pictured ? Qt.size(picture.implicitWidth, picture.implicitHeight) : Qt.size(0, 0),
@@ -77,6 +98,7 @@ Item {
     var same = info && info.uri === next.uri
     info = next
     if (!same) {
+      opened++
       thumb = ""
       thumbFailed = false
       converted = next.kind === "image" && !next.drawn
@@ -157,9 +179,14 @@ Item {
     thumbProc.running = true
   }
 
-  // A picture Qt could not read as the file is: libvips makes one it can.
+  // A picture Qt could not read as the file's copy is, or with none:
+  // libvips makes one it can.
   function unreadable(status) {
-    if (status === Image.Error && kind === "image" && !converted && info && info.path !== "") {
+    if (status === Image.Error) convert()
+  }
+
+  function convert() {
+    if (kind === "image" && !converted && info && info.path !== "") {
       converted = true
       makeThumb("image")
     }
@@ -292,11 +319,10 @@ Item {
           width: implicitWidth * fit
           height: implicitHeight * fit
           visible: !root.moving && (root.kind === "image" || root.kind === "pdf" || root.kind === "video" || root.kind === "audio")
-          // picture-paths: the file Files asked to see, which GIO calls a
-          // regular file (a pipe is inode/fifo, kind "other") and whose
-          // first bytes are a picture's (nova-previewer), or bin/thumb's PNG
+          // picture-paths: the file's copy (Pictures.safe), or bin/thumb's
+          // PNG, made in a sandbox and checked
           source: root.moving ? "" : root.pictureSource
-          sourceSize: Qt.size(Math.round(root.room.width * root.roomScale), Math.round((root.room.height - root.headerHeight) * root.roomScale))
+          sourceSize: root.pictureSize
           autoTransform: true
           asynchronous: true
           cache: false

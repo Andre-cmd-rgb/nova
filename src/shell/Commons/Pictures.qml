@@ -6,7 +6,8 @@ import "Pictures.js" as Plan
 
 // The one way the shell loads a picture another program names: an MPRIS
 // player's cover, a tray icon and its menu's icons, a picture file copied to
-// the clipboard; and an icon by a name another program gives. The program
+// the clipboard, a file Quick Look shows, a file a picker shows a thumbnail
+// of; and an icon by a name another program gives. The program
 // may name a file that is a pipe or a device, and Qt, opening it, blocks the
 // shell's picture loading (an Image's own file) or its whole main thread (a
 // file through Quickshell's icon provider) for good, and with it the
@@ -27,7 +28,10 @@ import "Pictures.js" as Plan
 //                          never loads an address itself. <version> tells
 //                          two pictures under one name apart (a player's
 //                          covers, track by track); an address is one
-//                          picture whatever it is.
+//                          picture whatever it is. With { thumb: <px> }, a
+//                          file's thumbnail, <px> a side at most (the file
+//                          picker's, the image picker's): a file of any
+//                          size, up to 64 MiB, drawn smaller.
 //   waiting(source, version, options)
 //                          whether safe()'s copy of <source> is still being
 //                          made: "" now, and maybe a picture soon.
@@ -39,10 +43,12 @@ import "Pictures.js" as Plan
 // copy empties, each named for this shell (<mark>), so that a shell started
 // while another still runs writes over none of its copies. A copy goes once
 // more than <keep> are made, oldest first, but never one a picture on
-// screen still shows (a tray icon's). Files are copied in one run of
-// picture-copy.sh at a time (copier), <batch> at most, and addresses
-// fetched in another (fetcher), the newest asked for alone, so that a slow
-// server holds up no file's copy. A fetch that failed is tried again when
+// screen still shows (a tray icon's); a thumbnail goes as soon as none
+// does. Files are copied in one run of picture-copy.sh at a time (copier),
+// <batch> at most, addresses fetched in another (fetcher), the newest asked
+// for alone, and thumbnails drawn in a third (thumbnailer), <thumbBatch>
+// at a time, so that a slow server or a folder of photos holds up no
+// icon's copy. A fetch that failed is tried again when
 // asked for 2 minutes later (the next track's cover, at the same address);
 // a run that could not start, a second later, three times.
 // tests/unit/shell/picture-paths.bats finds a picture loaded, or an icon
@@ -56,6 +62,7 @@ QtObject {
   readonly property string script: decodeURIComponent(String(Qt.resolvedUrl("picture-copy.sh")).replace(/^file:\/\//, ""))
   readonly property int keep: 32
   readonly property int batch: 16
+  readonly property int thumbBatch: 4
   // Set apart for the tests: how long a failed fetch is kept, and what runs
   // picture-copy.sh (one that is not there cannot start).
   property int retryAfter: 120000
@@ -138,10 +145,12 @@ QtObject {
   }
 
   // The pictures asked for, copied in one run of picture-copy.sh a lane
-  // (the files', the addresses'), each once its run before has ended.
+  // (the files', the thumbnails', the addresses'), each once its run before
+  // has ended.
   function copyAsked() {
     const keys = Object.keys(asked).filter(key => !resting[key])
-    start(copier, keys.filter(key => asked[key].kind !== "web").slice(0, batch))
+    start(copier, keys.filter(key => asked[key].kind !== "web" && asked[key].kind !== "thumb").slice(0, batch))
+    start(thumbnailer, keys.filter(key => asked[key].kind === "thumb").slice(0, thumbBatch))
     // The newest address asked for alone: a player skipped through leaves
     // the covers before it unfetched, until asked for again.
     const web = keys.filter(key => asked[key].kind === "web")
@@ -166,6 +175,7 @@ QtObject {
       const to = folder + mark + "-" + (++count)
       if (plan.kind === "icon") args.push("icon", plan.dirs.join(":"), plan.name, to)
       else if (plan.kind === "web") args.push("web", plan.url, to)
+      else if (plan.kind === "thumb") args.push("thumb", String(plan.px), plan.path, to)
       else args.push("file", plan.path, to)
       jobs.push({ key: key, to: to, web: plan.kind === "web" })
     }
@@ -206,21 +216,19 @@ QtObject {
       kept = kept.filter(key => key !== job.key)
       kept.push(job.key)
     })
-    // Past <keep>, the oldest go that no picture on screen shows; one asked
-    // for again is copied again.
+    // Past <keep>, the oldest go that no picture on screen shows, and every
+    // thumbnail none shows; one asked for again is copied again.
     let over = kept.length - keep
-    if (over > 0) {
-      kept = kept.filter(key => {
-        if (over <= 0 || asks[key] === seen.now) return true
-        over--
-        if (files[key]) gone.push(files[key])
-        delete files[key]
-        delete now[key]
-        delete asks[key]
-        delete failed[key]
-        return false
-      })
-    }
+    kept = kept.filter(key => {
+      if (asks[key] === seen.now || (over <= 0 && key.indexOf("thumb\n") !== 0)) return true
+      over--
+      if (files[key]) gone.push(files[key])
+      delete files[key]
+      delete now[key]
+      delete asks[key]
+      delete failed[key]
+      return false
+    })
     order = kept
     dropped = gone
     seen.now++
@@ -263,5 +271,8 @@ QtObject {
   }
   property Lane fetcher: Lane {
     onAnswered: (lines, started) => pictures.copied(pictures.fetcher, lines, started)
+  }
+  property Lane thumbnailer: Lane {
+    onAnswered: (lines, started) => pictures.copied(pictures.thumbnailer, lines, started)
   }
 }

@@ -136,6 +136,78 @@ time.sleep(60)' "$s/leased.png" "$SCRATCH/held" &
   [ "$(bash -c 'source "$1"; picture_type "$2"' _ "$script" "$o/6")" = xpm ]
 }
 
+# A PNG of noise, <2> by <3>, at <1>: as big as its pixels, 3 bytes each.
+noise() {
+  python3 -I -c '
+import os, struct, sys, zlib
+w, h = int(sys.argv[2]), int(sys.argv[3])
+def chunk(kind, data): return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+rows = b"".join(b"\0" + os.urandom(w * 3) for _ in range(h))
+open(sys.argv[1], "wb").write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(rows, 0)) + chunk(b"IEND", b""))' "$@"
+}
+
+# <1>'s width and height, a PNG's, by its header.
+png_size() {
+  od -An -tu1 -j 16 -N 8 "$1" | awk '{ print $1 * 16777216 + $2 * 65536 + $3 * 256 + $4, $5 * 16777216 + $6 * 65536 + $7 * 256 + $8 }'
+}
+
+@test "a thumbnail is kept as it is when small, drawn smaller when not, and a pipe, an SVG's pipe or a file past 64 MiB gets none" {
+  local s=$SCRATCH/sent o=$SCRATCH/out
+  noise "$s/photo.png" 600 400
+  noise "$s/wide.png" 300 100
+  cp "$s/naming.svg" "$s/drawn.png"
+  truncate -s 67108865 "$s/huge.png"
+  printf '\x89PNG\r\n\x1a\n' | dd of="$s/huge.png" conv=notrunc status=none
+  SECONDS=0
+  run bash "$script" thumb 64 "$s/real.png" "$o/1" thumb 64 "$s/photo.png" "$o/2" thumb 64 "$s/naming.svg" "$o/3" \
+    thumb 64 "$s/drawn.png" "$o/4" thumb 64 "$s/pipe.png" "$o/5" thumb 64 "$s/link.png" "$o/6" thumb 64 "$s/huge.png" "$o/7" \
+    thumb 1000 "$s/photo.png" "$o/8" thumb 0 "$s/real.png" "$o/9" thumb 5000 "$s/real.png" "$o/10" thumb x "$s/real.png" "$o/11"
+  [ "$status" -eq 0 ]
+  [ "$output" = "$(printf '%s\n' ok ok ok ok no no no ok no no no)" ]
+  # The pipe was never opened, nor the one the SVG names.
+  ((SECONDS < 5))
+  # A small picture as it is; a photo of 720 KB drawn 64 px wide, at its
+  # proportions; an SVG, whatever its name, drawn as a PNG; the photo kept
+  # as it is where a thumbnail of 1000 px would be bigger.
+  cmp "$o/1" "$s/real.png"
+  [ "$(png_size "$o/2")" = "64 43" ]
+  is_png "$o/3" 64
+  is_png "$o/4" 64
+  cmp "$o/8" "$s/photo.png"
+  run ls -A "$o"
+  [ "$output" = "$(printf '%s\n' 1 2 3 4 8)" ]
+}
+
+@test "a thumbnail drawn smaller is turned as the camera says" {
+  local s=$SCRATCH/sent o=$SCRATCH/out turn
+  # A JPEG of 400 by 200, black with its left quarter white, said by its
+  # EXIF to be turned (1 as it is, 3 upside down, 6 a quarter clockwise, 8
+  # a quarter back), past 256 KiB so that it is drawn.
+  (cd "$s" && vips black black.v 400 200 --bands 3 && vips draw_rect black.v 255 0 0 100 200 --fill && vips copy black.v plain.jpg) 2>/dev/null
+  python3 -I -c '
+import struct, sys
+plain = open(sys.argv[1] + "/plain.jpg", "rb").read()
+for turn in (1, 3, 6, 8):
+    tiff = b"II*\x00\x08\x00\x00\x00" + struct.pack("<H", 1) + struct.pack("<HHIHH", 0x0112, 3, 1, turn, 0) + b"\x00" * 4
+    app1 = b"Exif\x00\x00" + tiff
+    with open("%s/turned-%d.jpg" % (sys.argv[1], turn), "wb") as out:
+        out.write(plain[:2] + b"\xff\xe1" + struct.pack(">H", len(app1) + 2) + app1 + plain[2:] + b"\x00" * 300000)
+' "$s"
+  run bash -c 'source "$1"; for turn in 1 3 6 8; do python3 -I -c "$PICTURE_SIZE" "$2/turned-$turn.jpg"; done' _ "$script" "$s"
+  [ "$output" = "$(printf '%s\n' '400 200 1' '400 200 3' '400 200 6' '400 200 8')" ]
+  for turn in 1 3 6 8; do
+    run bash "$script" thumb 64 "$s/turned-$turn.jpg" "$o/$turn"
+    [ "$output" = ok ]
+  done
+  [ "$(png_size "$o/1") $(png_size "$o/3") $(png_size "$o/6") $(png_size "$o/8")" = "64 32 64 32 32 64 32 64" ]
+  # Where the white quarter is: left, right, top, bottom.
+  white() { vips getpoint "$1" "$2" "$3" 2>/dev/null | awk '{ print ($1 > 200) ? "white" : "black" }'; }
+  [ "$(white "$o/1" 4 16) $(white "$o/1" 60 16)" = "white black" ]
+  [ "$(white "$o/3" 4 16) $(white "$o/3" 60 16)" = "black white" ]
+  [ "$(white "$o/6" 16 4) $(white "$o/6" 16 60)" = "white black" ]
+  [ "$(white "$o/8" 16 4) $(white "$o/8" 16 60)" = "black white" ]
+}
+
 @test "the copies are the user's alone to read, of a file all may read and of a key through a link" {
   local s=$SCRATCH/sent o=$SCRATCH/out
   chmod 644 "$s/real.png"

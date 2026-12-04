@@ -9,7 +9,8 @@ import "plugins/preview" as Preview
 
 // Quick Look's window: a text read as its first part, a folder with its
 // count, another file shown in place with a size of its own, a large
-// picture decoded at the room's size and a small one at its own, the calls
+// picture decoded at the room's size and a small one at its own, each from
+// a copy (Commons/Pictures.qml; tests/qml/picker-pictures-test.qml), the calls
 // it makes to nova-previewer for a selection and for being closed, and
 // Return, which opens the file and closes the window. gdbus and gio are
 // recorded, not run.
@@ -67,11 +68,21 @@ ShellRoot {
 
   Process {
     id: make
-    // Two bitmaps Qt reads (PBM): 4000 by 3000 and 300 by 200, all white.
+    // Two PNGs, 4000 by 3000 and 300 by 200, all white, and a bitmap the
+    // shell does not decode itself (PBM).
     command: ["sh", "-c", "printf 'first\\tline\\nsecond\\n' >\"$HOME/notes.txt\" && "
-      + "{ printf 'P4\\n4000 3000\\n'; head -c 1500000 /dev/zero; } >\"$HOME/large.pbm\" && "
+      + "python3 -I -c '" + test.png + "' 4000 3000 >\"$HOME/large.png\" && "
+      + "python3 -I -c '" + test.png + "' 300 200 >\"$HOME/small.png\" && "
       + "{ printf 'P4\\n300 200\\n'; head -c 7600 /dev/zero; } >\"$HOME/small.pbm\""]
   }
+
+  // A white PNG of <1> by <2>, one bit a pixel.
+  readonly property string png: "import struct, sys, zlib\n"
+    + "w, h = int(sys.argv[1]), int(sys.argv[2])\n"
+    + "def chunk(kind, data): return struct.pack(\">I\", len(data)) + kind + data + struct.pack(\">I\", zlib.crc32(kind + data))\n"
+    + "rows = (b\"\\0\" + b\"\\xff\" * ((w + 7) // 8)) * h\n"
+    + "sys.stdout.buffer.write(b\"\\x89PNG\\r\\n\\x1a\\n\" + chunk(b\"IHDR\", struct.pack(\">IIBBBBB\", w, h, 1, 0, 0, 0, 0)) + chunk(b\"IDAT\", zlib.compress(rows)) + chunk(b\"IEND\", b\"\"))"
+  readonly property string copies: "file://" + Quickshell.env("XDG_RUNTIME_DIR") + "/nova/pictures/"
 
   property var steps: []
   property int tries: 0
@@ -121,7 +132,7 @@ ShellRoot {
         check(preview.head === "", "the text of the file before is gone")
         check(window().implicitWidth < textSize.width, "and the window is the size of the folder's page, not the text's")
         var home = Quickshell.env("HOME")
-        preview.open(request({ uri: "file://" + home + "/large.pbm", path: home + "/large.pbm", name: "large.pbm", mime: "image/x-portable-bitmap", kind: "image", drawn: true, seq: 3 }))
+        preview.open(request({ uri: "file://" + home + "/large.png", path: home + "/large.png", name: "large.png", mime: "image/png", kind: "image", drawn: true, seq: 3 }))
       },
       function () { return preview.pictured },
       function () {
@@ -132,10 +143,11 @@ ShellRoot {
           "a large picture is decoded as large as the room in the screen's pixels, no larger (" + w + "x" + h + ")")
         check(Math.abs(w / h - 4 / 3) < 0.01, "and keeps its proportions")
         check(Math.abs(preview.picture.width / preview.picture.height - 4 / 3) < 0.01, "and is drawn at them")
+        check(preview.pictureSource.indexOf(test.copies) === 0, "and is shown from its copy, not the file")
         var home = Quickshell.env("HOME")
-        preview.open(request({ uri: "file://" + home + "/small.pbm", path: home + "/small.pbm", name: "small.pbm", mime: "image/x-portable-bitmap", kind: "image", drawn: true, seq: 4 }))
+        preview.open(request({ uri: "file://" + home + "/small.png", path: home + "/small.png", name: "small.png", mime: "image/png", kind: "image", drawn: true, seq: 4 }))
       },
-      function () { return preview.pictured && preview.info.name === "small.pbm" },
+      function () { return preview.pictured && preview.info.name === "small.png" },
       function () {
         check(preview.picture.implicitWidth === 300 && preview.picture.implicitHeight === 200, "a small picture is decoded at its own size, never more")
         // The same file, as nova-previewer says of a format the shell does

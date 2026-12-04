@@ -82,18 +82,23 @@ Item {
 
     Image {
       anchors.fill: parent
-      // picture-paths: a picture in the user's own folders, a regular file
-      // (list.sh: find -type f), or nova-theme's thumbnail of one
-      source: !slice.picker.thumbnailsReleased && slice.loads && slice.thumbnail ? Util.fileUrl(slice.thumbnail) : ""
+      // A copy of the thumbnail, or of the picture with none, drawn no
+      // larger than the open slice on a 2x screen (Commons/Pictures.qml):
+      // the rows and the folders come from whoever asks, and a file there
+      // may be a pipe, or an SVG naming one, which Qt would open and wait
+      // on. A 50-megapixel photo is drawn smaller first.
+      source: Pictures.safe(!slice.picker.thumbnailsReleased && slice.loads ? slice.thumbnail : "", "",
+        { thumb: 2 * Math.max(slice.picker.expandedWidth, slice.picker.expandedHeight) })
       // Decoded at the open slice's size, the largest any slice is drawn,
       // so that moving the choice reloads none: the 1536x864 thumbnails
-      // are made for a 2x screen, and a picture with no thumbnail is the
-      // original, which may be a 50-megapixel photo. It is decoded off the
-      // main thread, so that the picker opens and moves while some thirty
-      // pictures decode, kept in Qt's cache and drawn smooth, as Image does
-      // unless told otherwise.
+      // are made for a 2x screen. It is decoded off the main thread, so
+      // that the picker opens and moves while some thirty pictures decode,
+      // kept in Qt's cache and drawn smooth, as Image does unless told
+      // otherwise.
       sourceSize: Qt.size(slice.picker.expandedWidth, slice.picker.expandedHeight)
       fillMode: Image.PreserveAspectCrop
+      // Turned as the camera says, as a picture drawn smaller is.
+      autoTransform: true
       asynchronous: true
     }
 

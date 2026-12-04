@@ -20,6 +20,13 @@
 //   { kind: "web", url }     a picture at an https address, where <options>
 //                            is { web: true } (a player's cover): fetched
 //                            into a copy, never loaded by Qt itself
+//   { kind: "thumb", path, px }
+//                            a file, where <options> is { thumb: <px> } (a
+//                            picker's picture of a file in a folder the
+//                            user looks through): loaded only from a copy
+//                            no larger than <px> a side, as it is or drawn
+//                            smaller (picture-copy.sh); a thumbnail is of a
+//                            file alone, <px> rounded up, 1 to 4096
 //
 // A data: URL is none: its picture may be an SVG that names a file, which
 // Qt's SVG reader opens. So is a path over 4096 characters (PATH_MAX), and
@@ -86,6 +93,11 @@ function icon(rest) {
 }
 
 function plan(source, options) {
+  if (options && options.thumb !== undefined) {
+    var px = Math.ceil(Number(options.thumb))
+    var made = plan(source)
+    return made.kind === "file" && px >= 1 && px <= 4096 ? { kind: "thumb", path: made.path, px: px } : NONE
+  }
   var text = String(source === undefined || source === null ? "" : source).trim()
   if (text === "") return NONE
   if (text.indexOf("https://") === 0) return options && options.web === true && WEB.test(text) ? { kind: "web", url: text } : NONE
@@ -106,6 +118,7 @@ function plan(source, options) {
 // (an album's) is not fetched again.
 function key(plan, version) {
   if (plan.kind === "web") return "web\n" + plan.url
-  var where = plan.kind === "icon" ? plan.dirs.join(":") + "\n" + plan.name : plan.path
+  var where = plan.kind === "icon" ? plan.dirs.join(":") + "\n" + plan.name
+    : plan.kind === "thumb" ? plan.px + "\n" + plan.path : plan.path
   return plan.kind + "\n" + where + "\n" + String(version === undefined || version === null ? "" : version)
 }

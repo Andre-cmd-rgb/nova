@@ -21,6 +21,8 @@ import "plugins/bar/widgets/tray" as Tray
 // here: tests/qml/stubs/curl), so that a slow server holds up no file's
 // copy, the newest asked for alone, and one that failed is tried again
 // after a while. A run that cannot start is tried again, and then refused.
+// A thumbnail (a picker's) is of a file alone, drawn in a run of its own,
+// and goes once nothing on screen shows it.
 ShellRoot {
   id: test
 
@@ -38,12 +40,13 @@ ShellRoot {
   function check(ok, what) { console.log((ok ? "ok   " : "FAIL ") + what) }
   function same(one, other) { return JSON.stringify(one) === JSON.stringify(other) }
 
-  // <then> once <ready> holds, looked at every 50 ms; <what> fails after 5 s.
-  function when(ready, what, then) {
+  // <then> once <ready> holds, looked at every 50 ms; <what> fails after
+  // <seconds>, 5 by default.
+  function when(ready, what, then, seconds) {
     waiter.ready = ready
     waiter.what = what
     waiter.then = then
-    waiter.left = 100
+    waiter.left = (seconds || 5) * 20
     waiter.restart()
   }
   Timer {
@@ -135,6 +138,13 @@ ShellRoot {
     const file = plan("/a.png")
     check(Plan.key(file, 1) === Plan.key(file, 1) && Plan.key(file, 1) !== Plan.key(file, 2) && Plan.key(file) !== Plan.key(plan("/b.png")),
       "a copy is kept by its file and version")
+    const thumb = (source, px) => Plan.plan(source, { thumb: px })
+    check(same([thumb("/a.png", 88), thumb("file:///a%20b.svg", 87.5), thumb("https://a/b.png", 88), thumb("image://icon/firefox", 88),
+      thumb("image://icon//a.png", 88), thumb("/a.png", 0), thumb("/a.png", 4097), thumb("/a.png", "x")],
+      [{ kind: "thumb", path: "/a.png", px: 88 }, { kind: "thumb", path: "/a b.svg", px: 88 }, { kind: "none" }, { kind: "none" },
+        { kind: "thumb", path: "/a.png", px: 88 }].concat(Array(3).fill({ kind: "none" })))
+      && Plan.key(thumb("/a.png", 88), 1) !== Plan.key(thumb("/a.png", 44), 1) && Plan.key(thumb("/a.png", 88), 1) !== Plan.key(file, 1),
+      "a thumbnail is of a file alone, 1 to 4096 px a side, rounded up, and kept apart from the file's copy and another size's")
     check(Pictures.icon("../../etc/x") === "" && Pictures.icon("a/b") === "" && Pictures.icon("") === "" && Pictures.icon(undefined) === ""
       && Pictures.icon("folder") === Quickshell.iconPath("folder", true),
       "an icon is looked up by a plain name alone, checked")
@@ -175,6 +185,7 @@ ShellRoot {
     fileIcon = ""
     drawnIcon = ""
     for (let i = 0; i < Pictures.keep + 8; i++) Pictures.safe(sent + "/photo.svg", i)
+    // Forty SVGs drawn, in three runs: a while on a busy machine.
     when(() => Object.keys(Pictures.asked).length === 0 && !Pictures.copier.running, "the oldest past the kept go", () => {
       check(Pictures.order.length === Pictures.keep && Pictures.made[Plan.key(Plan.plan(sent + "/photo.svg"), 0)] === undefined
         && Pictures.made[Plan.key(Plan.plan(sent + "/photo.svg"), Pictures.keep + 7)] !== "",
@@ -191,7 +202,7 @@ ShellRoot {
           lanes()
         })
       })
-    })
+    }, 15)
   }
 
   // A file asked for while a slow server is being asked: copied before the
@@ -255,7 +266,35 @@ ShellRoot {
       const took = Date.now() - began
       Pictures.program = "bash"
       check(Pictures.made[key] === "" && took >= 1900, "a run that cannot start is tried again, and its jobs refused after the third (" + took + " ms)")
-      end()
+      thumbs()
+    })
+  }
+
+  // A thumbnail asked for once, and not again: drawn in a run of its own,
+  // then let go at the next run, however few copies there are.
+  property bool thumbnailed: false
+  property bool copied: false
+  Connections {
+    target: Pictures.thumbnailer
+    function onRunningChanged() { if (Pictures.thumbnailer.running) test.thumbnailed = true }
+  }
+  Connections {
+    target: Pictures.copier
+    function onRunningChanged() { if (Pictures.copier.running) test.copied = true }
+  }
+  function thumbs() {
+    thumbnailed = false
+    copied = false
+    const key = Plan.key(Plan.plan(sent + "/photo.svg", { thumb: 24 }), "thumb")
+    Pictures.safe(sent + "/photo.svg", "thumb", { thumb: 24 })
+    when(() => Pictures.made[key] !== undefined && !Pictures.thumbnailer.running, "the thumbnail is drawn", () => {
+      const made = Pictures.files[key]
+      check(thumbnailed && !copied && Pictures.made[key] === "file://" + made, "a thumbnail is drawn into a copy in a run of its own")
+      Pictures.safe(sent + "/photo.svg", "after the thumbnail")
+      when(() => Pictures.made[Plan.key(Plan.plan(sent + "/photo.svg"), "after the thumbnail")] !== undefined, "a run after", () => {
+        check(Pictures.made[key] === undefined && Pictures.dropped.indexOf(made) >= 0, "  and let go once no picture on screen shows it")
+        end()
+      })
     })
   }
 

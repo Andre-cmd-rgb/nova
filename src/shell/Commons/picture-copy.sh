@@ -33,10 +33,22 @@
 # A player's cover may be at an https address (fetch): Qt would fetch it
 # from wherever it is sent, this computer's own services too, so it is
 # fetched here, and only from an address on the internet, 1 MiB at most,
-# and not on a metered connection. Each `file`, `icon` and `web` job says
-# "ok" or "no" on a line of its own, in order.
+# and not on a metered connection.
+#
+# A thumbnail (thumb) is of a file in a folder the user looks through, in
+# the file picker or the image picker: a download, a photo. It is read the
+# same way, 64 MiB at most within 3 s. A picture kept as it is stays so
+# when it is no bigger than a thumbnail drawn of it would be (<px> squared
+# bytes, 256 KiB at least, 5 MiB at most); any other is drawn as a PNG of
+# <px> a side at most by librsvg within 3 s, else it gets no copy: a PNG,
+# a JPEG, a GIF or a WebP in a frame of this script's own beside it, the
+# one file librsvg may load, an SVG from its standard input.
+#
+# Each `file`, `thumb`, `icon` and `web` job says "ok" or "no" on a line of
+# its own, in order.
 #
 #   file <from> <to>             the picture file <from>
+#   thumb <px> <from> <to>       a thumbnail of the file <from>, <px> a side
 #   web <url> <to>               the picture at the https address <url>
 #   icon <dirs> <name> <to>      the icon <name> an app keeps outside an icon
 #                                theme (a tray icon's IconThemePath, folders
@@ -54,13 +66,15 @@ set -uo pipefail
 
 PICTURE_LIMIT=5242880
 WEB_LIMIT=1048576
+THUMB_LIMIT=67108864
 
 # python3 -I -c "$PICTURE_OPEN" <to> <limit> <from>...: the first <from>
 # that is a regular file of <limit> bytes at most, read to <to>, made new
-# (O_EXCL, O_NOFOLLOW); 1 for none. Each is looked at through O_PATH, which
-# opens nothing (a device's open can do things), then opened by that look
-# with O_NONBLOCK (a lease refuses the open at once) and O_NOCTTY, and
-# checked again as opened.
+# (O_EXCL, O_NOFOLLOW), a MiB at a time; 1 for none. Each is looked at
+# through O_PATH, which opens nothing (a device's open can do things), then
+# opened by that look with O_NONBLOCK (a lease refuses the open at once)
+# and O_NOCTTY, and checked again as opened; one that grows past <limit> as
+# it is read gets no copy.
 PICTURE_OPEN='
 import os, stat, sys
 to, limit = sys.argv[1], int(sys.argv[2])
@@ -78,16 +92,104 @@ for name in sys.argv[3:]:
         continue
     finally:
         os.close(look)
-    with os.fdopen(opened, "rb") as source:
-        now = os.fstat(source.fileno())
-        if not stat.S_ISREG(now.st_mode) or (now.st_dev, now.st_ino) != (seen.st_dev, seen.st_ino):
-            continue
-        data = source.read(limit + 1)
-    if len(data) > limit:
+    total = 0
+    try:
+        with os.fdopen(opened, "rb") as source:
+            now = os.fstat(source.fileno())
+            if not stat.S_ISREG(now.st_mode) or (now.st_dev, now.st_ino) != (seen.st_dev, seen.st_ino):
+                continue
+            with os.fdopen(os.open(to, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600), "wb") as copy:
+                while total <= limit:
+                    chunk = source.read(1 << 20)
+                    if not chunk:
+                        break
+                    total += len(chunk)
+                    copy.write(chunk)
+    except OSError:
+        total = limit + 1
+    if total > limit:
+        try:
+            os.unlink(to)
+        except OSError:
+            pass
         continue
-    with os.fdopen(os.open(to, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600), "wb") as copy:
-        copy.write(data)
     sys.exit(0)
+sys.exit(1)
+'
+
+# python3 -I -c "$PICTURE_SIZE" <file>: a PNG's, a JPEG's, a GIF's or a
+# WebP's width and height, by its header, and how a camera says to turn it
+# (a JPEG's EXIF orientation, 1 to 8; 1 for any other), on a line; 1 for
+# none.
+PICTURE_SIZE='
+import struct, sys
+turn = 1
+def say(w, h):
+    if w > 0 and h > 0:
+        print(w, h, turn)
+        sys.exit(0)
+    sys.exit(1)
+def orientation(data):
+    if data[:6] != b"Exif\0\0" or data[6:8] not in (b"II", b"MM"):
+        return 1
+    order = "<" if data[6:8] == b"II" else ">"
+    tiff = data[6:]
+    try:
+        first = struct.unpack(order + "I", tiff[4:8])[0]
+        count = struct.unpack(order + "H", tiff[first:first + 2])[0]
+        for i in range(count):
+            at = first + 2 + 12 * i
+            tag, kind = struct.unpack(order + "HH", tiff[at:at + 4])
+            if tag == 0x0112 and kind == 3:
+                value = struct.unpack(order + "H", tiff[at + 8:at + 10])[0]
+                return value if 1 <= value <= 8 else 1
+    except struct.error:
+        pass
+    return 1
+with open(sys.argv[1], "rb") as f:
+    head = f.read(32)
+    if head[:8] == b"\x89PNG\r\n\x1a\n" and head[12:16] == b"IHDR":
+        say(*struct.unpack(">II", head[16:24]))
+    if head[:6] in (b"GIF87a", b"GIF89a"):
+        say(*struct.unpack("<HH", head[6:10]))
+    if head[:4] == b"RIFF" and head[8:12] == b"WEBP" and len(head) >= 30:
+        if head[12:16] == b"VP8X":
+            say(1 + int.from_bytes(head[24:27], "little"), 1 + int.from_bytes(head[27:30], "little"))
+        if head[12:16] == b"VP8L" and head[20] == 0x2F:
+            bits = int.from_bytes(head[21:25], "little")
+            say((bits & 0x3FFF) + 1, ((bits >> 14) & 0x3FFF) + 1)
+        if head[12:16] == b"VP8 ":
+            w, h = struct.unpack("<HH", head[26:30])
+            say(w & 0x3FFF, h & 0x3FFF)
+    if head[:3] == b"\xff\xd8\xff":
+        f.seek(2)
+        while True:
+            byte = f.read(1)
+            if byte != b"\xff":
+                break
+            while byte == b"\xff":
+                byte = f.read(1)
+            if not byte:
+                break
+            marker = byte[0]
+            if marker == 0x01 or 0xD0 <= marker <= 0xD9:
+                continue
+            size = f.read(2)
+            if len(size) < 2:
+                break
+            length = struct.unpack(">H", size)[0]
+            if 0xC0 <= marker <= 0xCF and marker not in (0xC4, 0xC8, 0xCC):
+                frame = f.read(5)
+                if len(frame) == 5:
+                    h, w = struct.unpack(">HH", frame[1:5])
+                    say(w, h)
+                break
+            if marker == 0xDA or length < 2:
+                break
+            if marker == 0xE1 and turn == 1:
+                turn = orientation(f.read(length - 2))
+            else:
+                f.seek(length - 2, 1)
 sys.exit(1)
 '
 
@@ -139,25 +241,78 @@ picture_type() {
   esac
 }
 
+# The SVG <1> drawn by librsvg from its standard input, where it has no
+# file of its own to find another by and loads none, as the PNG <2>, <3> px
+# a side at most, within <4> s.
+draw() {
+  timeout "$4" rsvg-convert --width "$3" --height "$3" --keep-aspect-ratio --format png <"$1" >"$2" 2>/dev/null \
+    && [[ $(picture_type "$2") == png ]]
+}
+
 # The file read to <1>, in the job's own folder, put at <2> as a picture the
 # shell may load: as it is when picture_type knows it, else drawn as a PNG
-# (an SVG), from the standard input.
+# (an SVG), 512 px a side at most.
 place() {
   local read=$1 to=$2
   if ! picture_type "$read" >/dev/null; then
-    if ! timeout 1 rsvg-convert --width 512 --height 512 --keep-aspect-ratio --format png <"$read" >"$read.png" 2>/dev/null \
-      || [[ $(picture_type "$read.png") != png ]]; then
-      return 1
-    fi
+    draw "$read" "$read.png" 512 1 || return 1
     read=$read.png
   fi
   mv -f -- "$read" "$to"
 }
 
+# The file read to <1>, in the job's own folder, put at <3> as a thumbnail
+# <2> px a side at most: as it is when it is a picture picture_type knows,
+# no bigger than <2> squared bytes (256 KiB at least, PICTURE_LIMIT at
+# most); a bigger PNG, JPEG, GIF or WebP drawn smaller by librsvg, in a
+# frame of this script's own that names it, the one file beside it
+# (librsvg loads a file named beside the one it draws, and nothing else),
+# turned as a camera says; anything else drawn as an SVG is.
+place_thumb() {
+  local read=$1 px=$2 to=$3 type size width height turn as_is=$(($2 * $2))
+  ((as_is >= 262144)) || as_is=262144
+  ((as_is <= PICTURE_LIMIT)) || as_is=$PICTURE_LIMIT
+  type=$(picture_type "$read") || type=''
+  if [[ -n $type ]] && (($(stat -c%s -- "$read") <= as_is)); then
+    mv -f -- "$read" "$to"
+    return
+  fi
+  case $type in
+    '')
+      draw "$read" "$read.png" "$px" 3 || return 1
+      ;;
+    png | jpeg | gif | webp)
+      size=$(timeout 1 python3 -I -c "$PICTURE_SIZE" "$read" 2>/dev/null) || return 1
+      read -r width height turn <<<"$size"
+      # Turned as the camera says, as Qt turns a picture it shows
+      # (autoTransform): librsvg does not.
+      local w=$width h=$height matrix="1 0 0 1 0 0"
+      case $turn in
+        2) matrix="-1 0 0 1 $w 0" ;;
+        3) matrix="-1 0 0 -1 $w $h" ;;
+        4) matrix="1 0 0 -1 0 $h" ;;
+        5) matrix="0 1 1 0 0 0" ;;
+        6) matrix="0 1 -1 0 $h 0" ;;
+        7) matrix="0 -1 -1 0 $h $w" ;;
+        8) matrix="0 -1 1 0 0 $w" ;;
+      esac
+      ((turn < 5)) || { width=$h height=$w; }
+      printf '<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="%d" height="%d"><image width="%d" height="%d" transform="matrix(%s)" xlink:href="%s"/></svg>\n' \
+        "$width" "$height" "$w" "$h" "$matrix" "${read##*/}" >"${read%/*}/frame.svg"
+      local fit=()
+      ((width > px || height > px)) && fit=(--width "$px" --height "$px" --keep-aspect-ratio)
+      timeout 3 rsvg-convert "${fit[@]}" --format png "${read%/*}/frame.svg" >"$read.png" 2>/dev/null \
+        && [[ $(picture_type "$read.png") == png ]] || return 1
+      ;;
+    *) return 1 ;;
+  esac
+  mv -f -- "$read.png" "$to"
+}
+
 # A folder of the job's own beside <1>, on a line, for what it reads before
 # it is a copy; done <folder> empties and removes it.
 workplace() { mktemp -d -- "${1%/*}/.copy.XXXXXX"; }
-done_with() { rm -f -- "$1/read" "$1/read.png"; rmdir -- "$1" 2>/dev/null; }
+done_with() { rm -f -- "$1/read" "$1/read.png" "$1/frame.svg"; rmdir -- "$1" 2>/dev/null; }
 
 # The first of <from>... that is a regular file, copied to <to> as a picture
 # the shell may load; 1 when none is, it is bigger than the limit, did not
@@ -176,6 +331,20 @@ copy_first() { # to from...
 
 # <from> copied to <to> (copy_first).
 copy() { copy_first "$2" "$1"; }
+
+# A thumbnail of <from>, <px> a side at most, at <to>: read as copy_first
+# reads it, THUMB_LIMIT at most within 3 s, and put in place by place_thumb.
+thumbnail() { # px from to
+  local px=$1 from=$2 to=$3 work status=1
+  [[ $px =~ ^[1-9][0-9]{0,3}$ ]] && ((px <= 4096)) || return 1
+  work=$(workplace "$to") || return 1
+  if timeout 3 python3 -I -c "$PICTURE_OPEN" "$work/read" "$THUMB_LIMIT" "$from" 2>/dev/null \
+    && place_thumb "$work/read" "$px" "$to"; then
+    status=0
+  fi
+  done_with "$work"
+  return "$status"
+}
 
 # The icon <name> an app keeps in <dirs>, copied to <to>: the first of its
 # files there that is one.
@@ -237,6 +406,11 @@ while (($# > 0)); do
       (($# >= 3)) || exit 2
       say copy "$2" "$3"
       shift 3
+      ;;
+    thumb)
+      (($# >= 4)) || exit 2
+      say thumbnail "$2" "$3" "$4"
+      shift 4
       ;;
     web)
       (($# >= 3)) || exit 2

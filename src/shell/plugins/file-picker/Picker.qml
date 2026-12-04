@@ -1170,10 +1170,10 @@ FloatingWindow {
 
           readonly property bool picked: win.chosen.hasOwnProperty(filePath)
           readonly property bool dim: win.picksFolders && !fileIsDir
-          // A picture's thumbnail is the file itself. Qt's list leaves out
-          // a pipe, a socket and a device, but not a link to one, which it
-          // says has nothing in it: opened, a pipe would stall every
-          // picture the shell loads.
+          // A picture's thumbnail is a copy of the file, drawn smaller when
+          // it is large (Commons/Pictures.qml): the file may be a link to a
+          // pipe, or an SVG naming one, which Qt would open and wait on,
+          // stalling every picture the shell loads and its quit.
           readonly property bool image: !fileIsDir && fileSize > 0 && Model.isImage(fileSuffix)
 
           width: list.width
@@ -1216,9 +1216,9 @@ FloatingWindow {
               id: thumb
               anchors.fill: parent
               visible: status === Image.Ready
-              // picture-paths: a file in a folder the user opened, with
-              // something in it (`image`)
-              source: row.image ? Model.fileUrl(row.filePath) : ""
+              source: Pictures.safe(row.image ? row.filePath : "", row.fileModified, { thumb: win.iconBox * 2 })
+              // Turned as the camera says, as a thumbnail drawn smaller is.
+              autoTransform: true
               asynchronous: true
               cache: false
               fillMode: Image.PreserveAspectCrop
