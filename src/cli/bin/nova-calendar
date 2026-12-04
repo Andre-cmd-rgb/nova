@@ -9,8 +9,9 @@
 # 2026-10-29, or what date(1) reads as one: tomorrow, next friday.
 #
 # `card` is SUPER + CTRL + ALT + D's: the bar clock's month card, opened or
-# closed, and the Calendar itself where the bar has no clock to open it
-# from (Settings → Menu Bar can take the clock off).
+# closed, and where the bar has no clock to open it from (Settings → Menu
+# Bar can take the clock off) the Calendar itself, as `nova calendar` opens
+# it: brought over where it is open elsewhere, not closed.
 
 set -euo pipefail
 
@@ -28,7 +29,7 @@ case ${1:-} in
   card)
     (($# == 1)) || { echo "Usage: nova calendar card" >&2; exit 2; }
     if clock_shown; then exec nova-shell shell toggle nova.clock; fi
-    exec nova-shell shell toggle nova.calendar
+    shift
     ;;
   day | week | month) page=$1; shift ;;
 esac

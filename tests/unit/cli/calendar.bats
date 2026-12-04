@@ -40,11 +40,17 @@ summoned() { cat "$SCRATCH/summoned"; }
   ln -s "$REPO_ROOT/src/cli/bin/nova-shell-config" "$SCRATCH/bin/nova-shell-config"
   "$REPO_ROOT/src/cli/bin/nova-calendar" card
   [ "$(summoned)" = 'shell toggle nova.clock' ]
-  # Taken off the bar, it has no card to open: the Calendar opens instead.
+  # Taken off the bar, it has no card to open: the Calendar opens instead,
+  # as `nova calendar` opens it, brought over where it is open elsewhere.
   jq '.bar.layout |= map_values(map(if (type == "object" and .id == "nova.clock") then .off = true else . end))' \
     "$NOVA_PATH/default/shell.json" >"$HOME/.config/nova/shell.json"
   "$REPO_ROOT/src/cli/bin/nova-calendar" card
-  [ "$(summoned)" = 'shell toggle nova.calendar' ]
+  [ "$(summoned)" = 'shell summon nova.calendar {"page":"","date":""}' ]
+  # A bare id on the bar is a clock there.
+  jq '.bar.layout.center += ["nova.clock"]' "$HOME/.config/nova/shell.json" >"$SCRATCH/shell.json"
+  mv "$SCRATCH/shell.json" "$HOME/.config/nova/shell.json"
+  "$REPO_ROOT/src/cli/bin/nova-calendar" card
+  [ "$(summoned)" = 'shell toggle nova.clock' ]
   run "$REPO_ROOT/src/cli/bin/nova-calendar" card today
   [ "$status" -eq 2 ]
 }
