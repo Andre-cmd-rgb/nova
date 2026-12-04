@@ -70,7 +70,7 @@ usage: nova power [command] [args]
   gpu-mode [auto|off] print or set the policy for the card: auto puts it on
                       with AC and off on battery, off keeps it off on both;
                       a display on one of its ports keeps it on in either
-  usb-added <dev>     on battery, let a USB device just plugged in autosuspend
+  usb-added <dev>     on battery alone, let a USB device just plugged in autosuspend
                       (udev runs this)
 
   -h, --help          this message
@@ -157,7 +157,7 @@ Two other devices resume badly and are worth knowing about, though neither gates
 **A charger on USB-C can get the battery's policy while it charges** (fact 59): `USB_C_CHARGER=battery`, which the P1 Gen 4i's hardware profile sets in `/etc/nova/power.conf.d/50-nova-hw.conf`. The default, `ac`, is for laptops that charge on nothing but USB-C: under it the ports are not looked at, and the mains supply decides, as before there was a choice.
 
 - The ACPI mains supply (`AC`) is online for any charger here, the slim-tip adapter and USB-C alike. A USB-C charger shows on its port's supply too: `ucsi-source-psy-USBC000:00N`, type `USB`, online while the port takes power in, not while it gives it. UCSI here gives no wattage (`current_max` and `voltage_max` are 0, and the PD objects are not exposed), so the rule goes by the connector, not the watts.
-- Both halves apply it: `nova-power` (`on_ac`: the discrete GPU, the battery extras, USB autosuspend) and `nova-powerd` (`Mains`: the tiers, the fan curve). `/run/nova-power.source` holds the side `nova-power` last applied, and `nova-power-profile` and the shell (`Commons/PowerSource.qml`) follow it for the power mode, while the battery's figures (charging, full) stay UPower's, and its time left or to full is Nova's own (`nova battery time`).
+- Both halves apply it: `nova-power` (`on_ac`: the discrete GPU, the battery extras) and `nova-powerd` (`Mains`: the tiers, the fan curve). USB autosuspend is the exception: it runs on battery alone, and any charger, a USB-C one under the battery's policy too, keeps every USB device awake (`usb_charger_in`), as a USB device is let sleep for the battery's sake and costs a lag. `/run/nova-power.source` holds the side `nova-power` last applied, and `nova-power-profile` and the shell (`Commons/PowerSource.qml`) follow it for the power mode, while the battery's figures (charging, full) stay UPower's, and its time left or to full is Nova's own (`nova battery time`).
 - The two supplies come online by an event each, in no set order, and `99-nova-power.rules` matches both types. Plugged in from the battery's policy with only the mains supply showing, `auto` waits up to 2 s (`USB_C_SETTLE_TENTHS=20`) for a port to show before putting the card on the bus, and logs how long a port took. The slim-tip adapter's full power comes that much later.
 - With the slim-tip adapter and a USB-C charger both in, the port's supply is online, so it is the battery's policy: the port cannot say which one the EC draws from. A USB-C monitor or dock that charges the laptop is a USB-C charger too.
 - A port's supply also changes when a USB-C device or display comes or goes; the policy run that follows finds the side where it was and re-applies it, as after a resume.
@@ -327,6 +327,9 @@ The LTR table is the useful part: an IP block advertising a short latency tolera
 4. Let both autosuspend and the controller sleeps: PC10 goes from 0% to about 70%, and the idle desktop drops from 10.7 W to 8.5 W.
 5. On battery `nova-power` now does that for every USB device the kernel left awake, with a 10 s delay for input devices, and leaves audio devices alone. It puts them back on AC.
 6. A USB keyboard with a light on was still awake: the kernel's `usbhid` will not suspend one while any of its LEDs is lit, and Nova turns Num Lock on. A NuPhy keyboard's 2.4 GHz dongle never slept in hours on battery, with PC10 at 0%. On battery `nova-power` sets `usbhid.ignoreled`, and the dongle slept 9 s later. A wired keyboard may put its lights out while it sleeps; AC puts the kernel's rule back.
+
+7. On 12-04 a mouse's receiver and a keyboard's dongle in a USB-C monitor's hub slept ten seconds after each use at a desk: the monitor charged the laptop over USB-C, which on the P1 is the battery's policy, and USB autosuspend followed the policy. AC had put nothing back because nothing had run on AC. Now any charger keeps USB devices awake, and a device bound as its charger comes (a monitor brings both, in no set order) looks at the side again once it is written down, so one of the two runs puts it back (`usb_pm_added`).
+8. On battery alone, input behind a hub that has its own power and is not part of the computer (self-powered in its descriptor, on a port the firmware calls removable: a monitor's or a dock's) stays awake too (`usb_behind_desk_hub`). That is a desk, where a lag at every first movement is felt all day, and the display there keeps the package from its deepest states anyway. A travel hub the port powers, and the hubs inside the laptop, do not count.
 
 `nova power doctor` lists the USB devices that are awake too, as it was a USB device each time.
 

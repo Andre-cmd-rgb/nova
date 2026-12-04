@@ -65,9 +65,10 @@ ACTION=="remove", SUBSYSTEM=="typec|thunderbolt", ENV{DEVTYPE}=="typec_partner|t
   RUN+="/usr/bin/systemctl --no-block start nova-power-gpu.service"
 
 # A USB device plugged in on battery is let autosuspend like the ones that were
-# there at the unplug (fact 54); nova-power checks the power source itself and
-# does nothing on AC. On bind, not add: the interfaces exist only by then, and
-# the classes on them decide the delay, or whether to touch it at all.
+# there at the unplug (fact 54); nova-power checks the chargers itself and
+# does nothing with any charger in, a USB-C one too (usb_pm_added). On bind,
+# not add: the interfaces exist only by then, and the classes on them decide
+# the delay, or whether to touch it at all.
 # A root hub (usb1, usb2, ...) is no device of that kind: its controller's
 # runtime PM is runtime_pm_battery's.
 ACTION=="bind", SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", KERNEL=="*-*", \
