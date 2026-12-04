@@ -228,14 +228,17 @@ Column {
       // light stands in from the frame by the theme's small corner, and is
       // rounded by it (square in a square theme, where it fills the row),
       // so that it leaves no notch against it in any row, and the
-      // hairlines next to it hide (lit, which the Section reads). A
-      // hairline starts at the name, as the row's text does (textX).
+      // hairlines next to it hide (lit, which the Section reads; found
+      // too, which Settings' search sets on the row it opened, as on a
+      // Line). A hairline starts at the name, as the row's text does
+      // (textX).
       delegate: Item {
         id: row
         required property var modelData
         readonly property bool settingsRow: true
         readonly property real textX: names.x
         readonly property bool lit: current
+        property bool found: false
         readonly property bool current: modelData.name === root.selectedName
         readonly property var report: Model.status(modelData)
         readonly property string kind: Model.kind(modelData)

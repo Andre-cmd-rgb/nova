@@ -117,6 +117,11 @@ ShellRoot {
 
   function until(cond, what) { return { until: cond, what: what } }
 
+  // The row of printer <name>.
+  function printerRow(name) {
+    return find(page, item => item.settingsRow === true && item.modelData !== undefined && item.modelData.name === name)
+  }
+
   property var office: null
 
   Component.onCompleted: go([
@@ -136,6 +141,15 @@ ShellRoot {
       page.select("Office")
     },
     until(() => page.shown.name === "Office", "the page reads the printer chosen"),
+    () => {
+      // Settings' search marks the row it opened through its found, which
+      // the Section reads as it reads lit (settings-section-test.qml).
+      const old = printerRow("Old")
+      check(old.found === false, "a printer's row is not found until a search opens it")
+      old.found = true
+      check(old.found === true && old.lit === false, "and a search can mark it, apart from the one chosen")
+      old.found = false
+    },
     () => {
       same(page.shown.markers.map(m => m.name), ["Black toner", "Cyan toner", "Magenta toner"], "its inks")
       same(page.shown.markers.map(m => Model.levelText(m)), ["80%", "5%", ""], "at their levels, none for one unknown")
