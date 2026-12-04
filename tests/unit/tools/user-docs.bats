@@ -1,20 +1,24 @@
 #!/usr/bin/env bats
 
 # The user pages against what Nova installs: every `nova …` command they quote
-# runs one of the helpers the package installs, every Super key they name is
-# bound, every key of the keys page's tables is bound, and every Settings page
-# and menu entry they lead to is there under that name. The pages were written
-# beside the code they describe; a renamed entry or a dropped command fails
-# here, not in a newcomer's terminal.
+# runs one of the helpers the package installs, every long option they give
+# one is in that helper's source, every Super key they name is bound, every
+# key of the keys page's tables is bound, every Settings page and menu entry
+# they lead to is there under that name, and every file of Nova's in /usr
+# they name is one `make install` puts there. The pages were written
+# beside the code they describe; a renamed entry, a dropped command or option
+# or a moved file fails here, not in a newcomer's terminal.
 #
-# What it does not check, so that a pass is not read as more: a command's
-# flags (--bundle, --dry-run), a bracketed alternative ([toggle|mode auto]),
-# any word after the first verb, and the verbs of a compiled helper (nova
-# theme); what a command does with no verb; numbers, defaults,
-# paths and sizes; what a key or a value means (only that a key is bound);
-# keys without Super outside the keys page's and the README's tables; menu
-# paths not written "the menu's A → B"; and a Settings item only by the
-# start of a label, title or text in that page's own files.
+# What it does not check, so that a pass is not read as more: a short option
+# (-v), and that a long one goes with the verb it is given with (only that
+# its helper's file, or a compiled helper's crate, has it); a bracketed
+# alternative ([toggle|mode auto]), any word after the first verb, and the
+# verbs of a compiled helper (nova theme); what a command does with no verb;
+# numbers, defaults and sizes, and paths outside /usr; what a key or a value
+# means (only that a key is bound); keys without Super outside the keys
+# page's and the README's tables; menu paths not written "the menu's A → B";
+# and a Settings item only by the start of a label, title or text in that
+# page's own files.
 
 load ../test_helper
 
@@ -172,6 +176,73 @@ takes_verb() { # file word
   ((${#missing[@]} == 0)) || { printf '%s\n' "${missing[@]}" >&2; return 1; }
 }
 
+# The long options the pages give a command, a line each as the command, a
+# tab and the option: those in its quoted form (`nova update --apps-only
+# [--only <app>]`), and one quoted alone after it on the same line, which is
+# the command's (`nova sleep report` … `--days 30`).
+quoted_options() {
+  local page
+  while IFS= read -r page; do
+    sed 's#</\?code>#`#g' "$REPO_ROOT/$page" | awk '
+      /^```/ { block = !block; next }
+      block {
+        line = $0; sub(/ *#.*/, "", line); sub(/^sudo /, "", line)
+        if (line ~ /^nova /) options(line, line)
+        next
+      }
+      {
+        last = ""; rest = $0
+        while (match(rest, /`[^`]+`/)) {
+          span = substr(rest, RSTART + 1, RLENGTH - 2); rest = substr(rest, RSTART + RLENGTH)
+          sub(/^sudo /, "", span)
+          if (span ~ /^nova /) { last = span; options(span, span) }
+          else if (span ~ /^--[a-z]/ && last != "") options(last, span)
+        }
+      }
+      function options(command, text) {
+        while (match(text, /--[a-z][a-z0-9-]*/)) {
+          print command "\t" substr(text, RSTART, RLENGTH); text = substr(text, RSTART + RLENGTH)
+        }
+      }'
+  done < <(pages) | sort -u
+}
+
+# Where a helper's options are written: its script, or for a compiled one
+# the source of the crate that builds a program of its name.
+helper_source() { # helper
+  local source=${SOURCES[$1]:--} cargo
+  if [[ $source != - ]]; then
+    echo "$REPO_ROOT/$source"
+    return 0
+  fi
+  cargo=$(grep -lxF "name = \"$1\"" "$REPO_ROOT"/src/*/Cargo.toml "$REPO_ROOT"/src/*/*/Cargo.toml 2>/dev/null | head -n 1)
+  [[ -n $cargo ]] || return 1
+  echo "${cargo%/Cargo.toml}/src"
+}
+
+@test "every long option the user pages give a nova command is one its helper's source has" {
+  local name source quoted option resolved where missing=()
+  declare -A SOURCES=()
+  while IFS=$'\t' read -r name source; do SOURCES[$name]=$source; done < <(installed_helpers)
+  HELPERS=$'\n'$(printf '%s\n' "${!SOURCES[@]}" | sort)
+  # A sample, so that a parse gone wrong fails here: a script's and a
+  # compiled helper's, and an option quoted alone after its command.
+  quoted_options | grep -qxF $'nova update --apps-only [--only <app>]\t--only'
+  quoted_options | grep -qxF $'nova sleep report\t--days'
+  [ "$(quoted_options | wc -l)" -ge 10 ]
+  [[ $(helper_source nova-sleep-report) == "$REPO_ROOT/src/sleep/src" ]]
+  while IFS=$'\t' read -r quoted option; do
+    # The dispatcher's own.
+    [[ $quoted != "nova --version" ]] || continue
+    resolved=$(helper_for "$(alternatives "$quoted" | head -n 1)") || { missing+=("$quoted: no helper"); continue; }
+    name=${resolved%%$'\t'*}
+    where=$(helper_source "$name") || { missing+=("$quoted: no source for $name"); continue; }
+    # The option as a word of its own: --all is not --allow-downgrade.
+    grep -rqE -- "(^|[^A-Za-z0-9-])$option([^A-Za-z0-9-]|\$)" "$where" || missing+=("$quoted: $name has no $option")
+  done < <(quoted_options)
+  ((${#missing[@]} == 0)) || { printf '%s\n' "${missing[@]}" >&2; return 1; }
+}
+
 @test "the Settings pages the user pages open by name are pages nova settings opens" {
   local known page bad=()
   known=$(sed -n 's/^PAGES="\(.*\)"$/\1/p' "$REPO_ROOT/src/cli/bin/nova-settings")
@@ -271,9 +342,30 @@ menu_entries() {
         [[ $child == "$label"* ]] && found=yes
       done < <(awk -F'\t' -v p="$id." 'index($1, p) == 1 && substr($1, length(p) + 1) !~ /\./' <<<"$entries")
       [[ -n $found ]] || bad+=("$text")
-    done < <(grep -oE "menu's [A-Z][A-Za-z ]* → [A-Z][^.,;]*" "$REPO_ROOT/$page" | sed "s/^menu's //")
+    # Markdown's ** dropped: the menu's Style → **Transparent Menu Bar**.
+    done < <(sed 's/\*\*//g' "$REPO_ROOT/$page" | grep -oE "menu's [A-Z][A-Za-z ]* → [A-Z][^.,;]*" | sed "s/^menu's //")
   done < <(pages)
   ((${#bad[@]} == 0)) || { printf 'not in the menu: %s\n' "${bad[@]}" >&2; return 1; }
+}
+
+# The files of Nova's in /usr the pages name, a line each: a path with
+# "nova" in it, in backticks or <code>, without a trailing full stop.
+named_paths() {
+  local page
+  while IFS= read -r page; do
+    sed 's#</\?code>#`#g' "$REPO_ROOT/$page" | grep -oE '`[^`]*/usr/[^`]*`' | grep -oE '/usr/[A-Za-z0-9_.@+/-]*nova[A-Za-z0-9_.@+/-]*' | sed 's/\.$//'
+  done < <(pages) | sort -u
+}
+
+@test "every file of Nova's in /usr the user pages name is one make install puts there" {
+  local root=$BATS_TEST_TMPDIR/root path missing=()
+  [ "$(named_paths | wc -l)" -ge 5 ]
+  named_paths | grep -qxF /usr/share/nova/default/menu.jsonc
+  install_tree "$root"
+  while IFS= read -r path; do
+    [[ -e $root$path ]] || missing+=("$path")
+  done < <(named_paths)
+  ((${#missing[@]} == 0)) || { printf 'not installed: %s\n' "${missing[@]}" >&2; return 1; }
 }
 
 # Every key data/hypr/keys binds, as "MODS+KEY" with its modifiers in a fixed
