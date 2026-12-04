@@ -145,6 +145,9 @@ Item {
     }
     page = allPages.some(function (p) { return p.id === payload.page }) ? payload.page : pages[0].id
     query = ""
+    revealing = null
+    searchNote = ""
+    indexSoon.restart()
     range = payload.range === "week" ? "week" : "today"
     printer = ""
     printer = typeof payload.printer === "string" ? payload.printer : ""
@@ -236,8 +239,9 @@ Item {
   // ---- search ---------------------------------------------------------------
 
   // What the search holds, and what it finds on the pages this computer has
-  // (SettingsSearch.find()), found again as either changes; the pages are
-  // read for it at its first key. The cursor is the row Up, Down and Return
+  // (SettingsSearch.find()), found again as either changes, or as a page's
+  // command adds rows; the pages are read for it a moment after the window
+  // opens, or at its first key. The cursor is the row Up, Down and Return
   // go by, on the best as the search changes.
   property string query: ""
   property var found: ({ rows: [], best: -1 })
@@ -249,7 +253,18 @@ Item {
     cursor = found.best
   }
 
-  SettingsIndex { id: searchIndex }
+  SettingsIndex {
+    id: searchIndex
+    onGrew: if (root.query.trim() !== "") root.search()
+  }
+
+  // Reads the pages once the window has opened and drawn, so that the first
+  // key does not wait for it.
+  Timer {
+    id: indexSoon
+    interval: 300
+    onTriggered: searchIndex.get()
+  }
 
   // The keys Settings takes when what has the focus leaves them: Ctrl+F
   // goes to the search, and a key that types a character starts one, unless
@@ -313,30 +328,78 @@ Item {
     const row = found.rows[index]
     if (!row) return
     cursor = index
-    if (row.target) reveal(row.page, row.target)
+    if (row.target) reveal(row.page, row.target, row.label)
     else page = row.page
   }
 
+  // What a result opened, while its page may still be filling in (a page
+  // shows much of itself only once its commands answer): { page, target,
+  // label, row }, row the item once found; null for none. It is kept a
+  // moment (revealWait), and placed again each time the page's height
+  // changes, until the user scrolls.
+  property var revealing: null
+  // A line under the page saying that a result's row is not shown now, as
+  // the page shows it only when it applies; "" for none.
+  property string searchNote: ""
+  onPageChanged: searchNote = ""
+
   // Opens page <id> at <target>, a section or a row as the page writes it
   // (SettingsSearch.targetIn()), scrolled to where it shows and lit a moment
-  // with the selected fill. A page that does not show it (a row this
-  // computer has no use for) opens as it is.
-  function reveal(id, target) {
+  // with the selected fill. <label> is the result as the list showed it,
+  // which the note names should the page not show it.
+  function reveal(id, target, label) {
     page = id
+    searchNote = ""
+    revealing = { page: id, target: target, label: label || target.label, row: null }
+    revealWait.restart()
+    follow()
+  }
+
+  // Scrolls to the row being revealed, and puts the mark over it: lit the
+  // first time it is found, and moved with it after.
+  function follow() {
+    const r = revealing
+    if (!r || r.page !== page) return
     const shown = pageLoader.item
     SettingsSearch.layOut(shown)
-    const hit = SettingsSearch.targetIn(shown, target)
+    const hit = SettingsSearch.targetIn(shown, r.target)
     if (!hit) return
     const at = hit.mapToItem(pageLoader, 0, 0)
     const flick = scroll.contentItem
-    scrolling.to = Math.max(0, Math.min(flick.contentHeight - flick.height, at.y - Style.space(24)))
-    scrolling.restart()
+    const to = Math.max(0, Math.min(flick.contentHeight - flick.height, at.y - Style.space(24)))
+    if (!r.row || Math.abs(to - (scrolling.running ? scrolling.to : flick.contentY)) >= 1) {
+      scrolling.to = to
+      scrolling.restart()
+    }
     const pad = Style.space(8)
     mark.x = at.x - pad
     mark.y = at.y - pad / 2
     mark.width = hit.width + 2 * pad
     mark.height = hit.height + pad
-    marking.restart()
+    if (!r.row) marking.restart()
+    r.row = hit
+  }
+
+  Timer {
+    id: revealWait
+    interval: 1500
+    onTriggered: {
+      const r = root.revealing
+      if (r && !r.row && r.page === root.page)
+        root.searchNote = "\u201C" + r.label + "\u201D is not shown now: it shows only when it applies."
+      if (!marking.running) root.revealing = null
+    }
+  }
+
+  Connections {
+    target: scroll.contentItem
+    enabled: root.revealing !== null
+    function onContentHeightChanged() { Qt.callLater(root.follow) }
+    // The user scrolls: the page is theirs.
+    function onMovementStarted() {
+      scrolling.stop()
+      root.revealing = null
+    }
   }
 
   NumberAnimation {
@@ -567,7 +630,7 @@ Item {
         anchors.leftMargin: 1
         anchors.right: parent.right
         anchors.top: parent.top
-        anchors.bottom: failureBar.visible ? failureBar.top : parent.bottom
+        anchors.bottom: noteBar.visible ? noteBar.top : failureBar.visible ? failureBar.top : parent.bottom
         clip: true
         ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
 
@@ -586,10 +649,11 @@ Item {
             flickable: scroll.contentItem
           }
 
-          // Where a search's result is on the page, lit a moment (reveal()).
+          // Where a search's result is on the page, lit a moment under it
+          // (reveal()).
           Rectangle {
             id: mark
-            z: 1
+            z: -1
             opacity: 0
             visible: opacity > 0
             radius: Style.cornerRadius
@@ -601,6 +665,7 @@ Item {
               NumberAnimation { to: 1; duration: Style.motion.quick }
               PauseAnimation { duration: Style.motion.beat }
               NumberAnimation { to: 0; duration: Style.motion.fade }
+              onFinished: if (!revealWait.running) root.revealing = null
             }
           }
           onLoaded: {
@@ -632,6 +697,32 @@ Item {
             }
           }
         }
+      }
+
+      // A search's note (root.searchNote): a tap takes it away.
+      Rectangle {
+        id: noteBar
+        anchors.left: sidebar.right
+        anchors.right: parent.right
+        anchors.bottom: failureBar.visible ? failureBar.top : parent.bottom
+        visible: root.searchNote.length > 0
+        height: visible ? noteText.implicitHeight + Style.space(16) : 0
+        color: Qt.alpha(Commons.Color.foreground, 0.06)
+
+        Text {
+          id: noteText
+          anchors.left: parent.left
+          anchors.right: parent.right
+          anchors.verticalCenter: parent.verticalCenter
+          anchors.margins: Style.space(16)
+          text: root.searchNote
+          color: Commons.Color.foreground
+          font.family: Style.font.family
+          font.pixelSize: Style.font.bodySmall
+          wrapMode: Text.WordWrap
+          textFormat: Text.PlainText
+        }
+        TapHandler { onTapped: root.searchNote = "" }
       }
 
       Rectangle {

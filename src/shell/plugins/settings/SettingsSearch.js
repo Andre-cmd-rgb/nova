@@ -6,20 +6,28 @@
 // Nothing here keeps a list of what is on a page. A page is the Component
 // Panel.qml's Loader shows for it, and what it says is read from that
 // Component, from the Settings files it uses, and from the files those use:
-// a title written out is a section, a label written out a row, with the
-// detail under it, the labels of the options it offers (a ButtonGroup's)
-// and its buttons' text as words of its own. A Repeater's model of labels is
-// a row each (About's). Words worked out as the page runs (a device's name,
-// a network's) are not read: they are not a setting to look for. A sheet
-// (SettingsSheet, and a file built on one) is a question asked over a page,
-// not part of it, and so is a row that asks one or says there is nothing
-// ("Keep these display settings?", "No printers"). A page's other words are its entry's aliases in
+// a title given as plain text becomes a section, a label given as plain
+// text a row, with the detail under it and the labels of the options it
+// offers (a ButtonGroup's, written there or in a property it names) as words
+// of its own. A Repeater's model of labels is a row each (About's). Words
+// worked out as the page runs (a device's name, a network's) are not read:
+// they are not a setting to look for; a page whose rows all come as it
+// runs (Keyboard Shortcuts) names a command that lists them
+// (searchCommand). A sheet (SettingsSheet, and a file built on one) is a
+// question asked over a page, not part of it, and so is a row that asks one
+// or says there is nothing ("Keep these display settings?", "No printers").
+// A row that says when it shows (visible:) is marked, as the page may not
+// show it here or now. A page's other words are its entry's aliases in
 // menu.jsonc (settings.<page>), which the menu's search goes by too.
 //
 // index() reads the pages; find() lists what a search finds; targetIn()
 // finds the row a result names on the page as it is drawn.
 
 // ---------------------------------------------------------------- reading
+
+// The keywords a regular expression may follow: return /x/.test(a).
+const REGEX_AFTER = ["return", "typeof", "case", "in", "of", "instanceof", "new", "delete", "void",
+  "throw", "yield", "await", "else", "do"]
 
 // <text> with every comment as spaces and the inside of every string,
 // template and regular expression as spaces too, line breaks kept: the same
@@ -31,10 +39,20 @@ function skeleton(text) {
   const blank = part => part.indexOf("\n") < 0 ? " ".repeat(part.length) : part.replace(/[^\n]/g, " ")
   const space = c => c === " " || c === "\n" || c === "\t" || c === "\r"
   const special = /\/\/|\/\*|["'`/]/g
+  const word = c => c === "_" || c === "$" || (c >= "a" && c <= "z") || (c >= "A" && c <= "Z") || (c >= "0" && c <= "9")
   let i = 0
-  // The last character of code that is not a space: a / after one of
-  // these starts a regular expression, after anything else it divides.
+  // The last character of code that is not a space, and where it is: a /
+  // after one of these, or after a keyword such as return, starts a
+  // regular expression; after anything else it divides.
   let last = ""
+  let lastAt = -1
+  const opens = () => {
+    if (last === "" || "(,=:[!&|?{};".indexOf(last) >= 0) return true
+    if (!word(last)) return false
+    let j = lastAt
+    while (j >= 0 && word(text[j])) j--
+    return REGEX_AFTER.indexOf(text.slice(j + 1, lastAt + 1)) >= 0
+  }
   let m
   while ((m = special.exec(text)) !== null) {
     const at = m.index
@@ -42,7 +60,10 @@ function skeleton(text) {
       out.push(text.slice(i, at))
       let k = at - 1
       while (k >= i && space(text[k])) k--
-      if (k >= i) last = text[k]
+      if (k >= i) {
+        last = text[k]
+        lastAt = k
+      }
     }
     const token = m[0]
     let stop
@@ -50,7 +71,7 @@ function skeleton(text) {
       const end = token === "//" ? text.indexOf("\n", at) : text.indexOf("*/", at + 2)
       stop = end < 0 ? n : token === "//" ? end : end + 2
       out.push(blank(text.slice(at, stop)))
-    } else if (token === "/" && !(last === "" || "(,=:[!&|?{};".indexOf(last) >= 0)) {
+    } else if (token === "/" && !opens()) {
       out.push("/")
       last = "/"
       stop = at + 1
@@ -95,15 +116,21 @@ function literal(source) {
 }
 
 // The objects of a QML file as a tree, under a root of no type. An object
-// is { type, qualified, props, labels, children }: the name before its
-// brace (the last part of Commons.Foo, which is qualified), its own
-// properties set to one string (and its id), by name; the label: strings in
-// the JavaScript objects of its own properties, each with the property it
-// is under ({ prop: "options", label: "Sleep" }); and the objects inside it.
+// is { type, qualified, top, props, refs, conditional, labels, unread,
+// children }: the name before its brace (the last part of Commons.Foo,
+// which is qualified); the file's outermost object it is in; its own
+// properties set to one string or to a list of strings (and its id), by
+// name; those set to a name alone (options: root.providers); whether it
+// says when it shows (visible:, but for true); the label: strings in the
+// JavaScript objects of its own properties, each with the property it is
+// under ({ prop: "options", label: "Sleep" }); the label and title strings
+// it does not take, each with why ({ label, why }: "worked out" for one
+// added to something, "script" for one in a handler or a function); and
+// the objects inside it.
 function outline(text) {
   text = String(text || "")
   const bare = skeleton(text)
-  const root = { type: "", qualified: false, start: -1, end: bare.length, script: false, props: {}, labels: [], children: [], blocks: [] }
+  const root = blank("", false, -1, bare.length, false, null)
   const stack = [root]
   const braces = /[{}]/g
   const isName = c => c === "_" || c === "." || (c >= "a" && c <= "z") || (c >= "A" && c <= "Z") || (c >= "0" && c <= "9")
@@ -129,10 +156,8 @@ function outline(text) {
           qualified = parts.length > 1
         }
       }
-      const block = {
-        type: type, qualified: qualified, start: i, end: bare.length,
-        script: !type, props: {}, labels: [], children: [], blocks: []
-      }
+      const block = blank(type, qualified, i, bare.length, !type, parent.top)
+      if (!block.top && !block.script) block.top = block
       ;(block.script ? parent.blocks : parent.children).push(block)
       stack.push(block)
     } else if (stack.length > 1) {
@@ -141,6 +166,14 @@ function outline(text) {
   }
   read(root, text, bare)
   return root
+}
+
+// An object of outline() with nothing read into it yet.
+function blank(type, qualified, start, end, script, top) {
+  return {
+    type: type, qualified: qualified, start: start, end: end, script: script, top: top,
+    props: {}, refs: {}, conditional: false, labels: [], unread: [], children: [], blocks: []
+  }
 }
 
 // Fills in an object's props and labels, and its children's.
@@ -165,6 +198,7 @@ function read(object, text, bare) {
   const found = /(^|[\n;])[ \t]*(?:(?:readonly|required|default)[ \t]+)*(?:(?:property[ \t]+[\w<>.]+[ \t]+)?([a-z_]\w*)[ \t]*:|function[ \t]+\w+[ \t]*\()/g
   const value = /[ \t]*(["']|[a-z_]\w*)?/g
   const after = /[ \t\r]*([\n;]?)/g
+  const statementEnd = /[\n;]/g
   while ((m = found.exec(body)) !== null) {
     const start = m.index + m[0].length
     starts.push({ name: m[2] || "function", at: from + start })
@@ -172,27 +206,42 @@ function read(object, text, bare) {
     value.lastIndex = start
     const given = value.exec(body)
     const first = given[1] || ""
+    // What it is set to, to the end of its statement.
+    statementEnd.lastIndex = start
+    const stop = statementEnd.exec(body)
+    const said = body.slice(start, stop ? stop.index : body.length).trim()
+    if (m[2] === "visible" && said !== "true") object.conditional = true
     if (first === "\"" || first === "'") {
       const open = start + given[0].length - 1
       const close = body.indexOf(first, open + 1)
       if (close < 0) continue
       after.lastIndex = close + 1
       const tail = after.exec(body)
-      if (tail[1] || tail.index + tail[0].length === body.length) object.props[m[2]] = literal(text.slice(from + open, from + close + 1))
-    } else if (m[2] === "id" && first) {
-      object.props.id = first
+      const value = literal(text.slice(from + open, from + close + 1))
+      if (tail[1] || tail.index + tail[0].length === body.length) object.props[m[2]] = value
+      else if (m[2] === "label" || m[2] === "title") object.unread.push({ label: value, why: "worked out" })
+    } else if (/^[A-Za-z_][\w.]*$/.test(said)) {
+      if (m[2] === "id") object.props.id = said
+      else object.refs[m[2]] = said
+    } else if (said[0] === "[" && said[said.length - 1] === "]") {
+      // A list of strings, as a command is written.
+      try {
+        const open = body.indexOf("[", start)
+        const list = JSON.parse(text.slice(from + open, from + open + said.length))
+        if (Array.isArray(list) && list.every(item => typeof item === "string")) object.props[m[2]] = list
+      } catch (notAList) {}
     }
   }
-  // The label: strings in the script under each property, but a handler's
-  // or a function's, which says nothing on the page; a label worked out
-  // from something else left out.
+  // The label: strings in the script under each property; a handler's or
+  // a function's say nothing on the page, and a label worked out from
+  // something else is left out.
   const labels = /\blabel\s*:\s*(["'])/g
   const ends = /\s*([,}\]]?)/g
   let under = -1
   for (const block of object.blocks) {
     while (under + 1 < starts.length && starts[under + 1].at <= block.start) under++
     const prop = under >= 0 ? starts[under].name : ""
-    if (prop === "function" || /^on[A-Z]/.test(prop)) continue
+    const script = prop === "function" || /^on[A-Z]/.test(prop)
     const span = bare.slice(block.start, block.end + 1)
     if (span.indexOf("label") < 0) continue
     labels.lastIndex = 0
@@ -201,7 +250,10 @@ function read(object, text, bare) {
       const close = span.indexOf(m[1], open + 1)
       if (close < 0) break
       ends.lastIndex = close + 1
-      if (ends.exec(span)[1]) object.labels.push({ prop: prop, label: literal(text.substr(block.start + open, close + 1 - open)) })
+      const label = literal(text.substr(block.start + open, close + 1 - open))
+      if (script) object.unread.push({ label: label, why: "script" })
+      else if (ends.exec(span)[1]) object.labels.push({ prop: prop, label: label })
+      else object.unread.push({ label: label, why: "worked out" })
     }
   }
   for (const child of object.children) read(child, text, bare)
@@ -209,11 +261,26 @@ function read(object, text, bare) {
 
 // ---------------------------------------------------------------- the index
 
-// What each page says, by the page's id: { <id>: [entry, ...] } in the
-// page's order. An entry is { kind, label, section, words }: kind "section"
-// or "row"; label its title or label as written; section the title of the
-// section it is in ("" for none); words what else it says (its detail, its
-// options, its buttons).
+// What each page says: { pages, commands, unread }.
+//
+// pages: by the page's id, its entries in the page's order. An entry is
+// { kind, label, section, words, conditional }: kind "section" or "row";
+// label its title or label as written; section the title of the section
+// it is in ("" for none); words what else it says (its detail, the labels
+// of the options it offers); conditional whether it, or what it is in,
+// says when it shows (visible:), so that the page may not show it here or
+// now.
+//
+// commands: by the page's id, the commands its views name for rows that
+// come only as the page runs (searchCommand: ["nova-shortcuts", "--json"]),
+// which SettingsIndex runs, and rowsOf() reads.
+//
+// unread: the label and title strings the pages' files hold that are not
+// in an entry, each with why: "sheet" (a question asked over a page),
+// "message" (a row that asks one, or says there is nothing), "worked out"
+// (one added to something), "script" (in a handler or a function),
+// "overridden" (a file's own, which the page sets again), "no row" (an
+// option in no row or section, as a range's Today and Week).
 //
 // <panel> is Panel.qml's text; read(type) gives the text of <type>.qml in
 // Settings' folder, or "" for a type that has none there (Text, Toggle).
@@ -227,47 +294,77 @@ function index(panel, readType) {
     }
     return files.get(type)
   }
+  const unread = []
   // An object with what its type's file adds: its types, outermost last;
-  // its props over the file's; the file's labels and children, then its own.
+  // its props and refs over the file's (a title or a label the file writes
+  // and the object sets again is unread, "overridden"); whether either says
+  // when it shows; the file's labels and children, then its own.
   const expand = (object, seen) => {
     const file = object.qualified || seen.has(object.type) ? null : fileOf(object.type)
-    if (!file) return { types: [object.type], props: object.props, labels: object.labels, children: object.children }
+    if (!file) return object.types ? object : Object.assign({ types: [object.type] }, object)
     const inner = expand(file, new Set(seen).add(object.type))
+    for (const key of ["title", "label"]) {
+      if (inner.props[key] && key in object.props) unread.push({ label: inner.props[key], why: "overridden" })
+    }
     return {
       types: [object.type].concat(inner.types),
+      top: object.top,
       props: Object.assign({}, inner.props, object.props),
+      refs: Object.assign({}, inner.refs, object.refs),
+      conditional: object.conditional || inner.conditional,
       labels: inner.labels.concat(object.labels),
+      unread: inner.unread.concat(object.unread),
       children: inner.children.concat(object.children)
     }
   }
-
-  const visit = (object, at, entries) => {
+  // Every string of <object> and what is in it, as unread for <why>.
+  const leave = (object, why) => {
     const whole = expand(object, new Set())
-    if (whole.types.indexOf("SettingsSheet") >= 0) return
+    for (const key of ["title", "label"]) {
+      if (typeof whole.props[key] === "string") unread.push({ label: whole.props[key], why: why })
+    }
+    for (const found of whole.labels) unread.push({ label: found.label, why: why })
+    for (const found of whole.unread) unread.push({ label: found.label, why: why })
+    for (const child of whole.children) leave(child, why)
+  }
+
+  const visit = (object, at, entries, commands) => {
+    const whole = expand(object, new Set())
+    if (whole.types.indexOf("SettingsSheet") >= 0) return leave(object, "sheet")
     const props = whole.props
+    const conditional = at.conditional || whole.conditional
     let here = at
+    if (Array.isArray(props.searchCommand)) commands.push(props.searchCommand)
+    for (const found of whole.unread) unread.push(found)
     if (typeof props.title === "string" && props.title.trim()) {
-      const section = { kind: "section", label: props.title.trim(), section: "", words: [] }
+      const section = { kind: "section", label: props.title.trim(), section: "", words: [], conditional: conditional }
       entries.push(section)
-      here = { section: section, row: null }
+      here = { section: section, row: null, conditional: conditional }
     }
     if (typeof props.label === "string" && props.label.trim()) {
-      if (/\?$|^No\s/.test(props.label.trim())) return
-      const row = { kind: "row", label: props.label.trim(), section: here.section ? here.section.label : "", words: [] }
+      if (/\?$|^No\s/.test(props.label.trim())) return leave(object, "message")
+      const row = { kind: "row", label: props.label.trim(), section: here.section ? here.section.label : "", words: [], conditional: conditional }
       if (typeof props.detail === "string" && props.detail.trim()) row.words.push(props.detail.trim())
       entries.push(row)
-      here = { section: here.section, row: row }
+      here = { section: here.section, row: row, conditional: conditional }
+    } else if (conditional !== here.conditional) {
+      here = { section: here.section, row: here.row, conditional: conditional }
     }
     const holder = here.row || here.section
-    if (holder && whole.types.indexOf("Button") >= 0 && typeof props.text === "string" && props.text.trim()) holder.words.push(props.text.trim())
-    for (const found of whole.labels) {
+    // The options it offers: written in it, or in a property of its file
+    // that it names (options: root.providers).
+    const offered = whole.labels.slice()
+    const named = /^(?:\w+\.)?(\w+)$/.exec(whole.refs.options || "")
+    if (named && whole.top) offered.push(...whole.top.labels.filter(found => found.prop === named[1]))
+    for (const found of offered) {
       if (!found.label.trim()) continue
       // A model's labels are rows a delegate draws; any other's are what a
       // row offers.
-      if (found.prop === "model") entries.push({ kind: "row", label: found.label.trim(), section: here.section ? here.section.label : "", words: [] })
+      if (found.prop === "model") entries.push({ kind: "row", label: found.label.trim(), section: here.section ? here.section.label : "", words: [], conditional: conditional })
       else if (holder) holder.words.push(found.label.trim())
+      else if (found.prop === "options") unread.push({ label: found.label, why: "no row" })
     }
-    for (const child of whole.children) visit(child, here, entries)
+    for (const child of whole.children) visit(child, here, entries, commands)
   }
 
   const top = outline(panel)
@@ -292,16 +389,49 @@ function index(panel, readType) {
   const fallback = (text.match(/default\s*:\s*return\s+(\w+)/) || [])[1] || ""
 
   const pages = {}
+  const commands = {}
+  const start = { section: null, row: null, conditional: false }
   for (const id of pageIds(text)) {
     const component = components.get(cases.has(id) ? cases.get(id) : fallback)
     const entries = []
+    const asked = []
     // The Page in the Component: its title is the page's, not a section.
     for (const page of component ? component.children : []) {
-      for (const child of expand(page, new Set()).children) visit(child, { section: null, row: null }, entries)
+      for (const child of expand(page, new Set()).children) visit(child, start, entries, asked)
     }
     pages[id] = entries
+    if (asked.length) commands[id] = asked
   }
-  return pages
+  return { pages: pages, commands: commands, unread: unread }
+}
+
+// The rows a page's searchCommand answers with: every object in its JSON
+// with a label (or a description) is a row, in its section, if it says
+// one; none for an answer that is not JSON.
+function rowsOf(answer) {
+  let read
+  try {
+    read = JSON.parse(String(answer || ""))
+  } catch (notJson) {
+    return []
+  }
+  const rows = []
+  const seen = new Set()
+  const walk = value => {
+    if (Array.isArray(value)) return value.forEach(walk)
+    if (!value || typeof value !== "object") return
+    const label = typeof value.label === "string" ? value.label : typeof value.description === "string" ? value.description : ""
+    const section = typeof value.section === "string" ? value.section : ""
+    if (label.trim() && !seen.has(section + "\n" + label)) {
+      seen.add(section + "\n" + label)
+      rows.push({ kind: "row", label: label.trim(), section: section, words: [], conditional: false })
+    }
+    for (const key in value) {
+      if (value[key] && typeof value[key] === "object") walk(value[key])
+    }
+  }
+  walk(read)
+  return rows
 }
 
 // The ids of the pages in Panel.qml's allPages, in its order.
@@ -471,6 +601,9 @@ function find(read, pages, query) {
         const missing = terms.filter(term => !has(own, term))
         hint = entry.words.find(word => missing.some(term => has(wordsOf(word), term))) || ""
       }
+      // One the page may not show here or now comes after one it always
+      // shows.
+      if (entry.conditional) rank += 0.5
       hits.push({ entry: entry, rank: rank, hint: hint })
     }
     if (pageRank < 0 && !hits.length) return
@@ -525,7 +658,8 @@ function tidy(hits) {
 
 // The item a result names on <page>, the page as it is drawn: a section by
 // its title, a row by its label, among those shown; of several, the one
-// under the section the result was read in (Sound's two Volumes), else the
+// under the section the result was read in (Sound's two Volumes; a section
+// a command named in another case, Windows for WINDOWS, too), else the
 // first. null when the page shows none (a row this computer has no use for).
 function targetIn(page, target) {
   if (!page || !target) return null
@@ -538,7 +672,7 @@ function targetIn(page, target) {
       const named = target.kind === "section" ? title : typeof child.label === "string" ? child.label : ""
       if (named === target.label) {
         if (!first) first = child
-        if (!under && (section === target.section || target.kind === "section")) under = child
+        if (!under && (folded(section) === folded(target.section) || target.kind === "section")) under = child
       }
       walk(child, title || section)
     }

@@ -321,18 +321,33 @@ other words, and a section or a row by its title, its label, the line under
 it or an option it offers. Typing anywhere in the window but a field or a
 sheet starts a search, and Ctrl+F goes to the field; Up, Down and Return or
 a click pick a result, which opens its page scrolled to that place and lit
-for a second with the selected fill; Escape clears the field, and a second
-one closes the window.
+for a second with the selected fill, drawn under the row; Escape clears the
+field, and a second one closes the window. Much of a page shows only once
+its commands answer (Wi-Fi's addresses, Performance's readings): for a
+moment after the pick, the page is scrolled and the row lit again as it
+shows or moves, until the user scrolls. A row the page still does not show
+then is said in a line under the page ("… is not shown now").
 
 Nothing keeps a list of what is on a page. `SettingsIndex.qml` reads
-`Panel.qml` and the views it uses as text, at the first search (some 40 ms
-for every page on a ThinkPad P1, then a millisecond or two a key), and
-`SettingsSearch.js` takes each page's Component apart: a `title` written out
-is a section, a `label` written out a row, with its `detail` and its
-options' labels as words to find it by. So a page added later, written as
-the others are, is found with nothing more to do. A label worked out as the
-page runs (a device's name) is not read, nor a sheet, nor a row that asks a
-question or says there is nothing. A page's other words are its
+`Panel.qml` and the views it uses as text, once, a moment after the window
+opens (some 40 ms for every page on a ThinkPad P1, then a millisecond or
+two a key), and `SettingsSearch.js` takes each page's Component apart: a
+`title` given as plain text becomes a section, a `label` given as plain
+text a row, with its `detail` and its options' labels (written in it, or
+in a property it names, `options: root.providers`) as words to find it by.
+So a page added later, written as the others are, is found with nothing
+more to do. A row that says when it shows (`visible:`) comes after one that
+always shows. A label worked out as the page runs (a device's name) is not
+read, nor a button, nor a sheet, nor a row that asks a question or says
+there is nothing; the reader says what it left out and why, and
+`tests/qml/settings-search-test.qml` checks that every label and title the
+pages write is either found or left out for one of those reasons. A page
+whose rows all come as it runs names a command that lists them, as JSON
+with a `label` or a `description` (and a `section`) for each:
+`property var searchCommand: ["nova-shortcuts", "--json"]` on its view; it
+is run once, with the reading, and its rows added as it answers. Should the
+pages not read at all, the search finds them by their names and other
+words, and says so once in the shell's log. A page's other words are its
 `settings.<page>` aliases in `menu.jsonc`, the very words the menu's search
 finds the page by: add one there, and both find it.
 

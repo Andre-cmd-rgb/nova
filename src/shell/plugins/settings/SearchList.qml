@@ -72,10 +72,13 @@ ListView {
         anchors.verticalCenter: parent.verticalCenter
         spacing: Style.space(1)
 
+        // A long label takes two lines rather than lose its end.
         Text {
           width: parent.width
           textFormat: Text.PlainText
           text: row.modelData.label
+          wrapMode: Text.Wrap
+          maximumLineCount: 2
           elide: Text.ElideRight
           color: Commons.Color.foreground
           font.family: Style.font.family

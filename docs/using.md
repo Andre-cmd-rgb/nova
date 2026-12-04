@@ -64,7 +64,7 @@ While an app uses the camera or the microphone, or shares the screen, an icon fo
 
 Open it from the menu, or with `nova settings <page>`. A page shows only where the computer has what it needs (a Wi-Fi card, a battery, a modem).
 
-**Search** at the top of the sidebar finds a page, a section or a setting by its name or by a word for it: `resolution`, `dark mode`, `lid`, `tap to click`. Start typing anywhere in the window, or press Ctrl+F; pick with the arrows and Return, or a click, and the page opens at that setting, lit for a moment. Esc clears the search.
+**Search** at the top of the sidebar finds a page, a section or a setting by its name or by a word for it: `resolution`, `dark mode`, `lid`, `tap to click`. Start typing anywhere in the window, or press Ctrl+F; pick with the arrows and Return, or a click, and the page opens at that setting, lit for a moment. A setting the page shows only when it applies (Stop charging at, with no charge limit on) is said so under the page. Esc clears the search.
 
 | Page | What is on it | `nova settings` |
 |---|---|---|

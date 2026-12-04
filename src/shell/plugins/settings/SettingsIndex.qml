@@ -6,36 +6,62 @@ import "../menu/MenuModel.js" as MenuModel
 
 // What Settings' search looks through (SettingsSearch.js): every page's
 // sections and rows, read from Settings' own QML files, and each page's
-// other words, from the menu's files. Read the first time it is asked for,
-// at a search's first key, and kept while Settings is: nothing is read
-// while nobody searches, nor while Settings is closed, when it is not
-// loaded.
+// other words, from the menu's files. Read once, the first time it is asked
+// for (a moment after Settings opens, or at a search's first key), and kept
+// while Settings is: nothing is read while Settings is closed, when it is
+// not loaded. A page that names a command for its rows (searchCommand) has
+// it run then, once, and its rows added as it answers (grew()).
+//
+// Should the pages not read (a file Settings' reader cannot follow), the
+// search finds the pages by their names and other words alone, and says
+// so once.
 QtObject {
   id: settingsIndex
 
   // Settings' QML: this file's folder.
-  readonly property string folder: String(Qt.resolvedUrl(".")).replace(/^file:\/\//, "")
+  readonly property string folder: decodeURIComponent(String(Qt.resolvedUrl(".")).replace(/^file:\/\//, ""))
   // Nova's menu file, and the user's laid over it, as the menu reads them.
   property string menuFile: Quickshell.env("NOVA_PATH") + "/default/menu.jsonc"
   property string userMenuFile: Quickshell.env("HOME") + "/.config/nova/menu.jsonc"
+  // What reads the pages: SettingsSearch.index(), which a test swaps for
+  // one that fails.
+  property var reader: Search.index
 
   // How long the reading took, in milliseconds; 0 until it is read.
   property int took: 0
+  // Why the pages did not read, "" when they did.
+  property string failure: ""
 
   // { pages, keywords, forms }, as SettingsSearch.find() takes it; null
   // until it is asked for.
   property var read: null
 
+  // A page's command answered, and its rows were added.
+  signal grew()
+
   function get() {
     if (read) return read
     const started = Date.now()
-    const pages = Search.index(text(folder + "Panel.qml"), type => /^[A-Z]\w*$/.test(type) ? text(folder + type + ".qml") : "")
-    const catalog = MenuModel.catalogOf(MenuModel.readMenuFile(text(menuFile)), MenuModel.readMenuFile(text(userMenuFile)))
-    const labels = Array.from(catalog.items.values()).map(item => item.label)
-    for (const id in pages) for (const entry of pages[id]) labels.push(entry.label, ...entry.words)
-    read = { pages: pages, keywords: Search.keywordsOf(catalog), forms: Search.capitalised(labels) }
+    let catalog = null
+    try {
+      catalog = MenuModel.catalogOf(MenuModel.readMenuFile(text(menuFile)), MenuModel.readMenuFile(text(userMenuFile)))
+    } catch (notRead) {
+      catalog = null
+    }
+    let found = { pages: {}, commands: {} }
+    try {
+      found = reader(text(folder + "Panel.qml"), type => /^[A-Z]\w*$/.test(type) ? text(folder + type + ".qml") : "")
+    } catch (error) {
+      failure = String(error)
+      console.warn("Settings' search could not read the pages, and finds them by their names alone: " + failure)
+    }
     file.path = ""
+    const labels = catalog ? Array.from(catalog.items.values()).map(item => item.label) : []
+    for (const id in found.pages) for (const entry of found.pages[id]) labels.push(entry.label, ...entry.words)
+    read = { pages: found.pages, keywords: catalog ? Search.keywordsOf(catalog) : {}, forms: Search.capitalised(labels) }
     took = Math.max(1, Date.now() - started)
+    for (const id in found.commands || {}) for (const command of found.commands[id]) asking.push({ page: id, command: command })
+    ask()
     return read
   }
 
@@ -48,5 +74,42 @@ QtObject {
   property FileView file: FileView {
     blockAllReads: true
     printErrors: false
+  }
+
+  // The pages' commands still to run, one at a time.
+  property var asking: []
+
+  function ask() {
+    if (lister.running || asking.length === 0) return
+    const next = asking.shift()
+    lister.page = next.page
+    lister.heard = false
+    lister.command = next.command
+    lister.running = true
+  }
+
+  property Process lister: Process {
+    property string page: ""
+    // Whether it was heard to exit: one that cannot start only stops
+    // running, and the next is asked all the same.
+    property bool heard: true
+    stdout: StdioCollector {
+      id: listed
+      waitForEnd: true
+    }
+    onExited: function (code) {
+      heard = true
+      const rows = code === 0 ? Search.rowsOf(listed.text) : []
+      if (rows.length > 0 && settingsIndex.read) {
+        const pages = settingsIndex.read.pages
+        pages[page] = (pages[page] || []).concat(rows)
+        settingsIndex.grew()
+      }
+      settingsIndex.ask()
+    }
+    onRunningChanged: if (!running && !heard) {
+      heard = true
+      settingsIndex.ask()
+    }
   }
 }

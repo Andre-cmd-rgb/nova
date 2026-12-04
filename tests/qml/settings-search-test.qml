@@ -1,5 +1,7 @@
 // stub: bin/nova-settings nova-settings
 // stub: bin/nova-power-profile nova-power-profile
+// stub: bin/nova-battery nova-battery
+// warns: Settings' search could not read the pages, and finds them by their names alone: Error: a reader that fails
 import QtQuick
 import Quickshell
 import Quickshell.Io
@@ -9,13 +11,17 @@ import "plugins/menu/MenuModel.js" as MenuModel
 
 // Settings' search. The index is read from Settings' own QML: a row by its
 // label, a section by its title, a row by an option it offers, About's rows
-// from their Repeater, nothing of a sheet nor a row that is only a message,
-// and every page something; a page
-// by its name and by its other words, menu.jsonc's aliases. A page written
-// later, as any page is written, is found with no list kept for it. Then
-// the window: a key that types starts a search (not while a sheet is up),
-// Up, Down and Return go along what it found, Escape clears it and then
-// closes; a result opens its page scrolled to the row, lit a moment.
+// from their Repeater, nothing of a sheet nor a row that is only a message;
+// every label and title the pages' files write is found, or left out for a
+// reason the reader says. A page by its name and by its other words,
+// menu.jsonc's aliases. A page written later, as any page is written, is
+// found with no list kept for it, rows that may not show ranked after those
+// that do, and the rows a page's command lists. Pages that cannot be read
+// are still found by their names, read once. Then the window: a key that
+// types starts a search (not while a sheet is up), Up, Down and Return go
+// along what it found, Escape clears it and then closes; a result opens its
+// page scrolled to the row, lit a moment, also when the row shows or moves
+// only as the page fills in; a row the page does not show is said so.
 ShellRoot {
   id: test
 
@@ -69,6 +75,29 @@ ShellRoot {
     menuFile: Quickshell.env("TEST_PLUGINS") + "/../../default/menu.jsonc"
   }
 
+  // One whose reader fails, and counts its calls.
+  Settings.SettingsIndex {
+    id: failing
+    property int calls: 0
+    menuFile: index.menuFile
+    reader: function () {
+      calls++
+      throw new Error("a reader that fails")
+    }
+  }
+
+  // One whose page names a command for its rows.
+  Settings.SettingsIndex {
+    id: listing
+    menuFile: index.menuFile
+    reader: function () {
+      return {
+        pages: { apps: [{ kind: "row", label: "Browser", section: "", words: [], conditional: false }] },
+        commands: { apps: [["sh", "-c", "printf '%s' '{\"shortcuts\":[{\"section\":\"Windows\",\"description\":\"Close window\"}],\"yours\":[{\"description\":\"SSH\"}]}'"]] }
+      }
+    }
+  }
+
   FileView {
     id: stateFile
     path: test.home + "/settings-state.json"
@@ -96,6 +125,7 @@ ShellRoot {
   function indexed() {
     const read = index.get()
     check(index.took > 0, "the pages are read once asked for (" + index.took + " ms, every page)")
+    same(index.failure, "", "and read without a failure")
     const ids = test.pages.map(page => page.id)
     same(Object.keys(read.pages), ids, "every page of the sidebar is read, in its order")
     const empty = ids.filter(id => read.pages[id].length === 0)
@@ -109,10 +139,12 @@ ShellRoot {
     same(best("charge limit"), "battery|section|Charge limit", "a section by its title, as a sentence")
     same(best("wi-fi band"), "wifi|section|Wi-Fi band", "a title's word another text writes with capitals keeps them")
     same(best("dns"), "wifi|section|DNS", "and a word of its own in capitals")
+    same(best("cloudflare"), "wifi|section|DNS|Cloudflare", "an option from a list the file keeps in a property")
     check(labels("about").includes("Processor") && labels("about").includes("Kernel"), "About's rows, from the model its Repeater draws")
     same(found("shut down"), ["battery|page|Battery", ">battery|row|Power button|Shut Down"], "a row by an option it offers, which it says under it")
     check(!labels("printers").includes("Driver") && !labels("keyboard").includes("Add"), "nothing of a sheet (Add Printer's Driver)")
     check(!labels("displays").includes("Keep these display settings?") && !labels("printers").includes("No printers"), "nor a question of a moment, nor a row saying there is nothing")
+    same(found("copy"), [], "nor a button's word")
     same(found("volume"), ["sound|page|Sound", ">sound|row|Volume|Output", "sound|row|Volume|Input"], "two rows of one name each say their section")
     same(found("night light"), ["displays|page|Displays", ">displays|row|Night Light", "privacy|page|Privacy", "privacy|row|Night light"],
       "a section and the switch in it of one name: the switch (and Privacy's row for its location)")
@@ -126,6 +158,58 @@ ShellRoot {
     same(found("xyzzy"), [], "a search that finds nothing lists nothing")
     same(found("   "), [], "nor does a blank one")
     same(found("volume", test.pages.filter(page => page.id !== "sound")), [], "a page this computer has not got is not searched")
+
+    covered()
+  }
+
+  // Every match of <pattern> (global) in <text>.
+  function every(pattern, text) {
+    const all = []
+    let m
+    pattern.lastIndex = 0
+    while ((m = pattern.exec(text)) !== null) all.push(m)
+    return all
+  }
+
+  // Every label and title written as plain text in the files the pages use
+  // (Panel.qml's pages, and each Settings file they name, and those name)
+  // is found, as a section, a row or a word of one, or is left out for one
+  // of the reader's reasons; a part of a file the reader lost would be
+  // neither.
+  function covered() {
+    const whole = index.reader(index.text(index.folder + "Panel.qml"), type => /^[A-Z]\w*$/.test(type) ? index.text(index.folder + type + ".qml") : "")
+    const have = new Set(test.pages.map(page => page.label))
+    for (const id in whole.pages) for (const entry of whole.pages[id]) [entry.label].concat(entry.words).forEach(text => have.add(text.trim()))
+    const reasons = new Map(whole.unread.map(left => [left.label.trim(), left.why]))
+    const panel = index.text(index.folder + "Panel.qml")
+    const texts = new Map([["Panel", panel.slice(panel.indexOf("// ---- pages"))]])
+    const queue = ["Panel"]
+    while (queue.length) {
+      for (const named of every(/\b([A-Z]\w*)\s*\{/g, texts.get(queue.shift()))) {
+        const text = texts.has(named[1]) ? null : index.text(index.folder + named[1] + ".qml")
+        if (text) {
+          texts.set(named[1], text)
+          queue.push(named[1])
+        }
+      }
+    }
+    const lost = []
+    let written = 0
+    for (const [file, text] of texts) {
+      text.split("\n").forEach((line, n) => {
+        for (const said of every(/\b(?:label|title)\s*:\s*"((?:[^"\\]|\\.)*)"/g, line)) {
+          const value = JSON.parse("\"" + said[1] + "\"").trim()
+          if (!value) continue
+          written++
+          if (!have.has(value) && !reasons.has(value)) lost.push(file + ".qml:" + (n + 1) + " " + value)
+        }
+      })
+    }
+    check(texts.size > 20 && written > 100, "the pages' files and what they write are read (" + texts.size + " files, " + written + " strings)")
+    same(lost, [], "every label and title they write is found, or left out for a reason")
+    const why = Array.from(new Set(whole.unread.map(left => left.why))).sort()
+    same(why.filter(reason => ["message", "no row", "overridden", "script", "sheet", "worked out"].indexOf(reason) < 0), [], "for one of the reader's reasons (" + why.join(", ") + ")")
+    check(reasons.get("Keep these display settings?") === "message" && reasons.get("Driver") === "sheet", "a question is a message, a sheet's row the sheet's")
 
     later()
   }
@@ -161,6 +245,11 @@ ShellRoot {
       PrivacyView: `import QtQuick
 // The camera and the microphone.
 Column {
+  id: root
+  readonly property var places: [{ value: "home", label: "At Home" }, { value: "away", label: "Away" }]
+  property var searchCommand: ["nova-privacy", "--json"]
+  function plain(x) { return /[{]/.test(x) }
+  function kind(x) { switch (x) { case /}/.test(x): return typeof /{/ } }
   Section {
     title: "CAMERA AND MICROPHONE"
     Toggle {
@@ -172,8 +261,17 @@ Column {
       label: "Forget location after"
       ButtonGroup { options: [{ value: "1", label: "1 Day" }, { value: "7", label: "A Week" }] }
     }
+    Line {
+      label: "Wake on camera"
+      visible: root.camera
+    }
+    Line {
+      label: "Wake word"
+      ButtonGroup { options: root.places }
+    }
   }
   Section {
+    visible: root.located
     Repeater {
       model: [{ label: "Location services", on: true }]
       delegate: Toggle { label: modelData.label }
@@ -188,24 +286,55 @@ Column {
       AskSheet: `SettingsSheet { Line { label: "Another sheet's row" } }`,
       SettingsSheet: `FocusScope { property bool opened: false }`
     }
-    const pages = Search.index(panel, type => files[type] || "")
+    const whole = Search.index(panel, type => files[type] || "")
+    const pages = whole.pages
     same(Object.keys(pages), ["general", "privacy"], "a page added later is read")
-    same(pages.privacy.map(entry => [entry.kind, entry.label, entry.section, entry.words]), [
-      ["section", "CAMERA AND MICROPHONE", "", []],
-      ["row", "Show when an app uses the camera", "CAMERA AND MICROPHONE", ["A light in the bar"]],
-      ["row", "Forget location after", "CAMERA AND MICROPHONE", ["1 Day", "A Week"]],
-      ["row", "Location services", "", []]],
-      "its view's sections, rows, details and options, and its Repeater's rows; no label worked out, no button outside a row, no sheet, no question, nothing that says there is nothing")
+    same(pages.privacy.map(entry => [entry.kind, entry.label, entry.section, entry.words, entry.conditional]), [
+      ["section", "CAMERA AND MICROPHONE", "", [], false],
+      ["row", "Show when an app uses the camera", "CAMERA AND MICROPHONE", ["A light in the bar"], false],
+      ["row", "Forget location after", "CAMERA AND MICROPHONE", ["1 Day", "A Week"], false],
+      ["row", "Wake on camera", "CAMERA AND MICROPHONE", [], true],
+      ["row", "Wake word", "CAMERA AND MICROPHONE", ["At Home", "Away"], false],
+      ["row", "Location services", "", [], true]],
+      "its view's sections, rows, details and options (from a property too), its Repeater's rows, and which may not show; past regular expressions after return, case and typeof; no label worked out, no button, no sheet, no question, nothing that says there is nothing")
+    same(whole.unread.map(left => left.why + ": " + left.label), ["script: not a row", "worked out: Label: ", "message: Keep these settings?",
+      "message: No cameras", "sheet: Sheet row", "sheet: Another sheet's row"], "what it leaves out, and why")
+    same(whole.commands, { privacy: [["nova-privacy", "--json"]] }, "the command a view names for the rows it lists as it runs")
     same(pages.general.map(entry => entry.label), ["Name"], "the switch's default is a page too")
+    same(Search.rowsOf('{"shortcuts":[{"section":"Windows","description":"Close window"},{"section":"Apps","label":"Terminal"}],"yours":[{"description":"SSH"}],"file":"x"}')
+      .map(row => [row.label, row.section]), [["Close window", "Windows"], ["Terminal", "Apps"], ["SSH", ""]], "a command's rows: each object with a label or a description, in its section")
+    same(Search.rowsOf("not json"), [], "and none from an answer that is not JSON")
+
     const catalog = MenuModel.catalogOf(MenuModel.readMenuFile('{ "settings.privacy": { "label": "Privacy", "aliases": ["camera", "tracking"], "action": "nova-settings privacy" }, "settings": { "action": "nova-settings" } }'), new Map())
     const read = { pages: pages, keywords: Search.keywordsOf(catalog), forms: {} }
     const list = [{ id: "general", label: "General", icon: "G" }, { id: "privacy", label: "Privacy", icon: "P" }]
     const rows = query => { const r = Search.find(read, list, query); return r.rows.map((row, i) => (i === r.best ? ">" : "") + row.label) }
     same(rows("tracking"), [">Privacy"], "by its words in the menu")
-    same(rows("camera"), [">Privacy", "Camera and microphone", "Show when an app uses the camera"], "and by what it says")
+    same(rows("camera"), [">Privacy", "Camera and microphone", "Show when an app uses the camera", "Wake on camera"], "and by what it says")
     same(rows("week"), ["Privacy", ">Forget location after"], "an option finds its row")
+    same(rows("home"), ["Privacy", ">Wake word"], "an option from a property too")
+    same(rows("wake"), ["Privacy", "Wake on camera", ">Wake word"], "a row the page may not show comes after one it shows, though first on the page")
     same(rows("location"), ["Privacy", "Forget location after", ">Location services"], "what a page has, in its order, the best marked")
 
+    unreadable()
+  }
+
+  // A reader that fails: the pages are found by their names and their
+  // menu words alone, it says so once, and it is not tried again.
+  function unreadable() {
+    const read = failing.get()
+    same(Object.keys(read.pages), [], "pages that cannot be read give no rows")
+    check(failing.failure.indexOf("a reader that fails") >= 0, "and the failure is kept")
+    const result = Search.find(failing.get(), test.pages, "internet")
+    same(result.rows.map(row => row.label), ["Wi-Fi"], "the pages are still found by their names and other words")
+    same(failing.calls, 1, "the reader is tried once, not at every key")
+    listing.get()
+    when(() => listing.read.pages.apps.length > 1, listed, "a page's command answers")
+  }
+
+  function listed() {
+    same(listing.read.pages.apps.map(entry => entry.label + "|" + entry.section), ["Browser|", "Close window|Windows", "SSH|"], "its rows are added to its page")
+    same(Search.find(listing.read, test.pages, "close window").rows.map(row => row.label), ["Default Apps", "Close window"], "and found")
     window()
   }
 
@@ -223,8 +352,17 @@ Column {
     for (const c of words) press(c === " " ? Qt.Key_Space : Qt.Key_A + c.toUpperCase().charCodeAt(0) - 65, c)
   }
 
+  // The state Settings reads, with the battery's point it runs out at.
+  function state(empty) {
+    return JSON.stringify({
+      lock: { screensaver: 180, seconds: 300, fingerprint: false },
+      apps: { browser: "chrome", browsers: ["chrome"] },
+      battery: { present: true, health: 90, empty: { percent: empty }, lid: "sleep", button: "menu" }
+    })
+  }
+
   function window() {
-    stateFile.setText(JSON.stringify({ lock: { screensaver: 180, seconds: 300, fingerprint: false }, apps: { browser: "chrome", browsers: ["chrome"] } }))
+    stateFile.setText(state(0))
     // A short window, so that a row low on a page is out of sight.
     settings.room = Qt.size(820, 260)
     settings.open(JSON.stringify({ page: "apps" }))
@@ -247,7 +385,8 @@ Column {
     check(field(Qt.Key_Return), "Return picks the row under the cursor")
     same(settings.page, "lock", "and opens its page")
     same(settings.query, "unused", "the search stays, to pick another")
-    when(() => lit() !== null && scrolled() === 0, shown, "the row is scrolled to and lit")
+    aim = { kind: "section", label: "LOCK WHEN UNUSED FOR", section: "" }
+    when(() => covers() && scrolled() === 0, shown, "the row is scrolled to and lit")
   }
 
   // Settings' window, and the page it shows: what the Loader in its
@@ -271,22 +410,29 @@ Column {
     return null
   }
 
-  // The section Return went to, as the page shows it.
+  // What a pick went to, as the page shows it.
+  property var aim: null
+
   function target() {
-    return Search.targetIn(shownPage(), { kind: "section", label: "LOCK WHEN UNUSED FOR", section: "" })
+    return Search.targetIn(shownPage(), aim)
   }
 
-  // The mark over it, while it shows.
+  // The mark, while it is lit: under the page, in its Loader.
   function lit() {
-    const row = target()
-    if (!row) return null
-    let loader = row
-    while (loader && loader.sourceComponent === undefined) loader = loader.parent
-    if (!loader) return null
-    for (const child of loader.children) {
-      if (child.radius !== undefined && child.z === 1 && child.opacity > 0.5) return child
+    const page = shownPage()
+    for (const child of page && page.parent ? page.parent.children : []) {
+      if (child.radius !== undefined && child.z === -1 && child.opacity > 0.5) return child
     }
     return null
+  }
+
+  // Whether the mark is lit, and over the row as it is now.
+  function covers() {
+    const row = target()
+    const mark = lit()
+    if (!row || !mark) return false
+    const at = row.mapToItem(mark.parent, 0, 0)
+    return mark.x <= at.x && mark.y <= at.y && mark.x + mark.width >= at.x + row.width && mark.y + mark.height >= at.y + row.height
   }
 
   // How far the row is out of the page's sight: 0 within it.
@@ -300,16 +446,69 @@ Column {
   }
 
   function shown() {
-    const row = target()
-    const mark = lit()
-    const at = row.mapToItem(mark.parent, 0, 0)
-    check(mark.x <= at.x && mark.y <= at.y && mark.x + mark.width >= at.x + row.width && mark.y + mark.height >= at.y + row.height,
-      "the mark covers the row")
-    when(() => !lit(), faded, "the mark fades")
+    check(true, "the mark covers the row")
+    when(() => !lit() && settings.revealing === null, faded, "the mark fades")
   }
 
+  // A row the page shows only once what it reads says so: picked while it
+  // is not there, it is scrolled to and lit as it comes.
   function faded() {
     check(true, "and fades")
+    settings.query = "runs out"
+    same(settings.found.rows.map(row => row.label), ["Battery", "Runs out early"], "a row the page may not show is found")
+    field(Qt.Key_Return)
+    aim = { kind: "row", label: "Runs out early", section: "HEALTH" }
+    check(target() === null, "picked while the page does not show it")
+    stateFile.setText(state(8))
+    settings.run(["true"], { "battery.empty": { percent: 8 } })
+    when(() => covers() && scrolled() === 0, late, "the row is scrolled to and lit as it shows")
+  }
+
+  // A row that moves as the page fills in above it: the mark moves with it.
+  function late() {
+    check(true, "the row is scrolled to and lit as it shows")
+    when(() => !lit() && settings.revealing === null, moving, "the mark fades again")
+  }
+
+  function moving() {
+    stateFile.setText(state(0))
+    settings.open(JSON.stringify({ page: "apps" }))
+    when(() => settings.loaded && settings.page === "apps", movingOpened, "Settings opens again")
+  }
+
+  function movingOpened() {
+    settings.query = "power button"
+    const at = settings.found.rows.findIndex(row => row.label === "Power button")
+    settings.pick(at)
+    aim = { kind: "row", label: "Power button", section: "LID AND POWER BUTTON" }
+    when(() => covers() && scrolled() === 0, moved, "the row is scrolled to and lit")
+  }
+
+  function moved() {
+    const before = target().mapToItem(shownPage(), 0, 0).y
+    stateFile.setText(state(8))
+    settings.run(["true"], { "battery.empty": { percent: 8 } })
+    when(() => target() && target().mapToItem(shownPage(), 0, 0).y > before && covers() && scrolled() === 0, followed,
+      "a row shown above it moves it, and the mark and the page follow")
+  }
+
+  // A row this computer does not show now: picked, the page says so.
+  function followed() {
+    check(true, "a row shown above it moves it, and the mark and the page follow")
+    settings.query = "stop charging"
+    field(Qt.Key_Return)
+    same(settings.page, "battery", "a row the page does not show opens its page")
+    when(() => settings.searchNote !== "", noted, "and says the row is not shown")
+  }
+
+  function noted() {
+    same(settings.searchNote, "“Stop charging at” is not shown now: it shows only when it applies.", "and says the row is not shown now")
+    settings.page = "lock"
+    same(settings.searchNote, "", "until another page is opened")
+    sheets()
+  }
+
+  function sheets() {
     // A sheet over the window has the keys.
     settings.query = ""
     settings.open(JSON.stringify({ page: "lock", sheet: "password" }))
