@@ -230,8 +230,213 @@ function displays.settle()
   end
 end
 
+-- ------------------------------------------------------------- workspaces
+
+-- A display's workspaces go back to it when it comes back, the one it
+-- showed in view again, as on a Mac. Hyprland does that itself for a display
+-- that comes back on the connector it left: each workspace remembers that
+-- connector. One that comes back on another (the laptop's other USB-C port,
+-- or a dock, whose MST names its connectors anew at each plug) is a new
+-- display to it, and its workspaces stay where they went. So the workspaces
+-- that had to leave a display are remembered here by the display's key (its
+-- make, model and serial), and moved back as it comes, on any connector. A
+-- workspace moved by hand in between lives where it was moved to.
+--
+-- What is remembered outlives a reload of the config (a new Lua state) in
+-- $XDG_RUNTIME_DIR/nova/display-workspaces.lua, for this Hyprland alone (its
+-- instance signature), written as a display goes and as it comes back,
+-- never at a switch of workspace.
+
+local where = {}  -- workspace -> the key of the display it is on
+local shown = {}  -- display key -> the workspace it shows
+local homes = {}  -- workspace -> the key of the display it had to leave
+local showed = {} -- key of a display that went -> the workspace it showed
+
+local function setting(name)
+  local value = os.getenv(name)
+  if value == nil or value == "" then return nil end
+  return value
+end
+
+local runtime = setting("XDG_RUNTIME_DIR")
+displays.state_file = runtime and runtime .. "/nova/display-workspaces.lua"
+local instance = setting("HYPRLAND_INSTANCE_SIGNATURE") or ""
+
+-- The workspace as hl.dsp takes it: its number, or name:<name>.
+local function workspace_id(workspace)
+  local id = tonumber(workspace.id)
+  if id and id > 0 then return tostring(math.tointeger(id) or id) end
+  return "name:" .. tostring(workspace.name)
+end
+
+local function all_displays()
+  return hl.get_monitors({ all = true }) or {}
+end
+
+-- Whether a display of <key> is on.
+local function present(key, all)
+  for _, display in ipairs(all) do
+    if display.enabled ~= false and displays.key(display, all) == key then return true end
+  end
+  return false
+end
+
+local function save()
+  local path = displays.state_file
+  if not path then return end
+  local lines = { "return {", string.format("  instance = %q,", instance), "  homes = {" }
+  for workspace, key in pairs(homes) do lines[#lines + 1] = string.format("    [%q] = %q,", workspace, key) end
+  lines[#lines + 1] = "  },"
+  lines[#lines + 1] = "  showed = {"
+  for key, workspace in pairs(showed) do lines[#lines + 1] = string.format("    [%q] = %q,", key, workspace) end
+  lines[#lines + 1] = "  },"
+  lines[#lines + 1] = "}"
+  local new = path .. ".new"
+  local file = io.open(new, "w")
+  if not file then
+    os.execute("mkdir -p " .. nova.quote(path:match("^(.*)/[^/]*$")))
+    file = io.open(new, "w")
+  end
+  if not file then return end
+  file:write(table.concat(lines, "\n"), "\n")
+  file:close()
+  os.rename(new, path)
+end
+
+-- What this Hyprland remembered before the config was loaded again. Read
+-- with no globals: only the table's strings are taken.
+local function load_state()
+  local path = displays.state_file
+  if not path then return end
+  local chunk = loadfile(path, "t", {})
+  local ok, found = false, nil
+  if chunk then ok, found = pcall(chunk) end
+  if not ok or type(found) ~= "table" or found.instance ~= instance then return end
+  for workspace, key in pairs(type(found.homes) == "table" and found.homes or {}) do
+    if type(workspace) == "string" and type(key) == "string" then homes[workspace] = key end
+  end
+  for key, workspace in pairs(type(found.showed) == "table" and found.showed or {}) do
+    if type(key) == "string" and type(workspace) == "string" then showed[key] = workspace end
+  end
+end
+
+-- Where each workspace is, and what each display shows, as Hyprland has them.
+local function look()
+  local all = all_displays()
+  for _, display in ipairs(all) do
+    local active = display.enabled ~= false and display.active_workspace
+    if active then shown[displays.key(display, all)] = workspace_id(active) end
+  end
+  for _, workspace in ipairs(hl.get_workspaces() or {}) do
+    if not workspace.special and workspace.monitor then
+      where[workspace_id(workspace)] = displays.key(workspace.monitor, all)
+    end
+  end
+end
+
+-- A workspace moved to <display>: by Hyprland, as the display it was on
+-- went, or by hand.
+function displays.workspace_moved(workspace, display)
+  if workspace.special then return end
+  local all = all_displays()
+  local id, to = workspace_id(workspace), displays.key(display, all)
+  local from = where[id]
+  where[id] = to
+  if from and from ~= to and not present(from, all) then
+    -- Two displays going at once (a dock's) move one's workspaces through
+    -- the other: the first display left is the one to go back to.
+    homes[id] = homes[id] or from
+    showed[from] = showed[from] or shown[from]
+    save()
+  elseif homes[id] then
+    -- Back on its display (Hyprland's doing, on the connector it left), or
+    -- moved by hand: either way it lives here now.
+    homes[id] = nil
+    save()
+  end
+end
+
+function displays.workspace_created(workspace)
+  if workspace.special or not workspace.monitor then return end
+  where[workspace_id(workspace)] = displays.key(workspace.monitor, all_displays())
+end
+
+-- An empty workspace left behind goes: nothing is left to move back, and a
+-- workspace of that number made later is another one. Hyprland tells it as
+-- the workspace is destroyed, when what it hands over has nothing left to
+-- read, so the workspaces still there are what counts.
+function displays.workspace_removed()
+  local alive = {}
+  for _, workspace in ipairs(hl.get_workspaces() or {}) do alive[workspace_id(workspace)] = true end
+  local changed = false
+  for id in pairs(where) do
+    if not alive[id] then where[id] = nil end
+  end
+  for id in pairs(homes) do
+    if not alive[id] then
+      homes[id] = nil
+      changed = true
+    end
+  end
+  for key, id in pairs(showed) do
+    if not alive[id] then
+      showed[key] = nil
+      changed = true
+    end
+  end
+  if changed then save() end
+end
+
+function displays.workspace_shown(workspace)
+  local display = workspace.monitor
+  if workspace.special or not display or display.enabled == false then return end
+  shown[displays.key(display, all_displays())] = workspace_id(workspace)
+end
+
+-- A display plugged in: the workspaces that had to leave it go back, and
+-- the one it showed is shown again (where Hyprland has not shown it: it
+-- does, back on the connector the display left).
+function displays.bring_back(display)
+  local all = all_displays()
+  local key = displays.key(display, all)
+  local changed = false
+  for _, workspace in ipairs(hl.get_workspaces() or {}) do
+    local id = workspace_id(workspace)
+    if homes[id] == key then
+      homes[id] = nil
+      changed = true
+      if not (workspace.monitor and workspace.monitor.name == display.name) then
+        hl.dispatch(hl.dsp.workspace.move({ workspace = id, monitor = display.name }))
+      end
+    end
+  end
+  local was = showed[key]
+  if was then
+    showed[key] = nil
+    changed = true
+    for _, workspace in ipairs(hl.get_workspaces() or {}) do
+      local active = display.active_workspace
+      if workspace_id(workspace) == was and workspace.monitor and workspace.monitor.name == display.name
+          and not (active and workspace_id(active) == was) then
+        display:set_workspace(was)
+      end
+    end
+  end
+  if changed then save() end
+end
+
+-- ------------------------------------------------------------------ watch
+
+local function guarded(fn)
+  return function(...)
+    local ok, problem = pcall(fn, ...)
+    if not ok then io.stderr:write("nova displays: " .. tostring(problem) .. "\n") end
+  end
+end
+
 -- Notes every rule made from here on (the config's, and those `hyprctl eval`
--- gives later), and settles each display as it is plugged in.
+-- gives later), settles each display as it is plugged in, and follows the
+-- workspaces.
 function displays.watch()
   if real_monitor then return end
   real_monitor = hl.monitor
@@ -239,10 +444,16 @@ function displays.watch()
     record(spec)
     return real_monitor(spec, ...)
   end
-  hl.on("monitor.added", function()
-    local ok, problem = pcall(displays.settle)
-    if not ok then io.stderr:write("nova displays: " .. tostring(problem) .. "\n") end
-  end)
+  load_state()
+  guarded(look)()
+  hl.on("monitor.added", guarded(function(display)
+    displays.settle()
+    displays.bring_back(display)
+  end))
+  hl.on("workspace.move_to_monitor", guarded(displays.workspace_moved))
+  hl.on("workspace.created", guarded(displays.workspace_created))
+  hl.on("workspace.removed", guarded(displays.workspace_removed))
+  hl.on("workspace.active", guarded(displays.workspace_shown))
 end
 
 displays.watch()

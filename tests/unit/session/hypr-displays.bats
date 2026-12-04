@@ -1,9 +1,11 @@
 #!/usr/bin/env bats
 
 # Displays plugged in and taken away (data/hypr/displays.lua), against a
-# stand-in for Hyprland's Lua API: hl.get_monitors() answers from `monitors`,
-# plug() and unplug() run the handlers the config gave hl.on() as Hyprland
-# would, and every rule Hyprland is given is printed, in order.
+# stand-in for Hyprland's Lua API: hl.get_monitors() answers from `monitors`
+# and hl.get_workspaces() from `workspaces`; plug() and unplug() do what
+# Hyprland does and run the handlers the config gave hl.on() as it would;
+# every rule Hyprland is given, workspace moved and workspace shown is
+# printed, in order.
 
 load ../test_helper
 
@@ -20,7 +22,8 @@ teardown() { teardown_scratch; }
 
 # Runs a Lua chunk after the stand-in hl and Nova's bootstrap.
 hypr() { # lua
-  HOME=$SCRATCH/home NOVA_PATH=$SCRATCH/nova XDG_RUNTIME_DIR=$SCRATCH/run lua -e '
+  HOME=$SCRATCH/home NOVA_PATH=$SCRATCH/nova XDG_RUNTIME_DIR=$SCRATCH/run \
+    HYPRLAND_INSTANCE_SIGNATURE=${INSTANCE:-one} lua -e '
     local function show(v)
       if type(v) ~= "table" then return tostring(v) end
       local keys = {}
@@ -30,7 +33,39 @@ hypr() { # lua
       for _, k in ipairs(keys) do parts[#parts + 1] = k .. "=" .. show(v[k]) end
       return "{" .. table.concat(parts, ",") .. "}"
     end
-    monitors, handlers = {}, {}
+    monitors, workspaces, handlers = {}, {}, {}
+    function fire(event, ...)
+      for _, fn in ipairs(handlers[event] or {}) do fn(...) end
+    end
+    function find(name)
+      for _, d in ipairs(monitors) do if d.name == name then return d end end
+    end
+    -- Workspace <id> moved to the display named <to>, as Hyprland tells it.
+    function move(id, to)
+      for _, w in ipairs(workspaces) do
+        if tostring(w.id) == tostring(id) and w.monitor ~= find(to) then
+          w.monitor = find(to)
+          fire("workspace.move_to_monitor", w, w.monitor)
+        end
+      end
+    end
+    -- Workspace <id> on the display named <on>; shown there with <shown>.
+    function ws(id, on, shown)
+      local w = { id = id, name = tostring(id), monitor = find(on) }
+      workspaces[#workspaces + 1] = w
+      if shown then w.monitor.active_workspace = w end
+      return w
+    end
+    function forget(id)
+      for i, w in ipairs(workspaces) do
+        if tostring(w.id) == tostring(id) then
+          table.remove(workspaces, i)
+          -- Told from its destructor: nothing left to read.
+          fire("workspace.removed", {})
+          return
+        end
+      end
+    end
     hl = setmetatable({
       monitor = function(spec) print("monitor " .. show(spec)) end,
       on = function(event, fn)
@@ -38,14 +73,20 @@ hypr() { # lua
         table.insert(handlers[event], fn)
       end,
       get_monitors = function() return monitors end,
+      get_workspaces = function() return workspaces end,
+      dsp = { workspace = { move = function(t) return { move = t } end } },
+      dispatch = function(d)
+        print("move " .. d.move.workspace .. " to " .. d.move.monitor)
+        move(d.move.workspace, d.move.monitor)
+      end,
     }, { __index = function() return function() end end })
-    local function fire(event, ...)
-      for _, fn in ipairs(handlers[event] or {}) do fn(...) end
-    end
     -- A display as Hyprland has it: modes "WxH@rate", the preferred one first.
     function display(name, description, mm, modes, extra)
       local d = { name = name, description = description, physical_width = mm[1], physical_height = mm[2],
         available_modes = {}, enabled = true }
+      function d:set_workspace(w)
+        print("show " .. w .. " on " .. self.name)
+      end
       for i, mode in ipairs(modes) do
         local w, h, r = mode:match("^(%d+)x(%d+)@([%d.]+)$")
         d.available_modes[i] = { width = tonumber(w), height = tonumber(h), refresh_rate = tonumber(r), preferred = i == 1 }
@@ -58,14 +99,25 @@ hypr() { # lua
       monitors[#monitors + 1] = d
       fire("monitor.added", d)
     end
+    -- As Hyprland: the display is off, its workspaces go to the first other
+    -- display on, then it is gone.
     function unplug(name)
-      for i, d in ipairs(monitors) do
-        if d.name == name then
-          table.remove(monitors, i)
-          fire("monitor.removed", d)
-          return
+      local d = find(name)
+      d.enabled = false
+      local backup
+      for _, o in ipairs(monitors) do
+        if o ~= d and o.enabled ~= false then backup = o break end
+      end
+      for _, w in ipairs(workspaces) do
+        if w.monitor == d and backup then
+          w.monitor = backup
+          fire("workspace.move_to_monitor", w, backup)
         end
       end
+      for i, o in ipairs(monitors) do
+        if o == d then table.remove(monitors, i) end
+      end
+      fire("monitor.removed", d)
     end
     -- The config as ~/.config/hypr/hyprland.lua loads it, with <mine> for
     -- monitors.lua.
@@ -235,4 +287,126 @@ monitor {mode=2560x1440@99.95,output=desc:Lenovo Group Limited L27h-4A UPHTD4K5,
     load_config('$catch_all')"
   [ "$status" -eq 0 ] || { echo "$output"; false; }
   [ "$output" = "monitor {mode=preferred,output=,position=auto,scale=auto}" ]
+}
+
+# The workspaces of a display that goes, back when it comes back, as on a
+# Mac. Hyprland brings them back itself where the display comes back on its
+# connector; Nova on any connector.
+
+@test "a display back on another connector gets its workspaces back, the one it showed in view" {
+  run hypr "monitors = { panel(), l27h() }
+    ws(1, 'eDP-1', true); ws(2, 'DP-5'); ws(3, 'DP-5', true)
+    load_config('$catch_all')
+    print('-- unplugged')
+    unplug('DP-5')
+    print('-- plugged into the other port')
+    local back = l27h()
+    back.name = 'DP-6'
+    plug(back)"
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [ "$(sed -n '/^-- plugged/,$p' <<<"$output" | grep -v '^monitor')" = "-- plugged into the other port
+move 2 to DP-6
+move 3 to DP-6
+show 3 on DP-6" ]
+}
+
+@test "back on its own connector, where Hyprland has brought them back: nothing more, and nothing left to move" {
+  run hypr "monitors = { panel(), l27h() }
+    ws(1, 'eDP-1', true); ws(2, 'DP-5', true)
+    load_config('$catch_all')
+    unplug('DP-5')
+    local back = l27h()
+    monitors[#monitors + 1] = back
+    move(2, 'DP-5')
+    back.active_workspace = workspaces[2]
+    print('-- plugged')
+    fire('monitor.added', back)
+    print('-- again, on another port')
+    unplug('DP-5')
+    local other = l27h()
+    other.name = 'DP-6'
+    plug(other)"
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [ "$(sed -n '/^-- plugged/,/^-- again/p' <<<"$output" | grep -v '^monitor')" = "-- plugged
+-- again, on another port" ]
+  [ "$(sed -n '/^-- again/,$p' <<<"$output" | grep -v '^monitor')" = "-- again, on another port
+move 2 to DP-6
+show 2 on DP-6" ]
+}
+
+@test "a workspace moved by hand in between stays where it was moved, and one gone is forgotten" {
+  run hypr "monitors = { panel(), l27h(), display('DP-2', 'Dell Inc. DELL U2723QE 1111', { 597, 336 }, { '3840x2160@60' }) }
+    ws(1, 'eDP-1', true); ws(2, 'DP-5'); ws(3, 'DP-5'); ws(4, 'DP-5', true); ws(5, 'DP-2', true)
+    load_config('$catch_all')
+    unplug('DP-5')
+    move(2, 'DP-2')
+    forget(4)
+    print('-- plugged')
+    local back = l27h()
+    back.name = 'DP-6'
+    plug(back)"
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  # 2 was moved to the Dell by hand; 4, the one the L27h-4A showed, went.
+  [ "$(sed -n '/^-- plugged/,$p' <<<"$output" | grep -v '^monitor')" = "-- plugged
+move 3 to DP-6" ]
+}
+
+@test "a dock's two displays going at once: each gets its own workspaces back" {
+  run hypr "monitors = { panel(), l27h(), display('DP-7', 'Dell Inc. DELL U2723QE 1111', { 597, 336 }, { '3840x2160@60' }) }
+    ws(1, 'eDP-1', true); ws(2, 'DP-5', true); ws(3, 'DP-7', true)
+    -- Hyprland moves the first's to the next display on: the other one.
+    monitors = { monitors[2], monitors[3], monitors[1] }
+    load_config('$catch_all')
+    unplug('DP-5')
+    unplug('DP-7')
+    print('-- plugged')
+    local a, b = l27h(), display('DP-9', 'Dell Inc. DELL U2723QE 1111', { 597, 336 }, { '3840x2160@60' })
+    a.name = 'DP-8'
+    plug(a)
+    plug(b)"
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [ "$(sed -n '/^-- plugged/,$p' <<<"$output" | grep -v '^monitor')" = "-- plugged
+move 2 to DP-8
+show 2 on DP-8
+move 3 to DP-9
+show 3 on DP-9" ]
+}
+
+@test "what had to leave a display is remembered across a reload of the config, by this Hyprland alone" {
+  run hypr "monitors = { panel(), l27h() }
+    ws(1, 'eDP-1', true); ws(2, 'DP-5', true)
+    load_config('$catch_all')
+    unplug('DP-5')"
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [ -f "$SCRATCH/run/nova/display-workspaces.lua" ]
+  # The config loaded again, a new Lua state, with 2 on the panel.
+  again="monitors = { panel() }
+    ws(1, 'eDP-1', true); ws(2, 'eDP-1')
+    load_config('$catch_all')
+    print('-- plugged')
+    local back = l27h()
+    back.name = 'DP-6'
+    plug(back)"
+  INSTANCE=another run hypr "$again"
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [ "$(sed -n '/^-- plugged/,$p' <<<"$output" | grep -v '^monitor')" = "-- plugged" ]
+  run hypr "$again"
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [ "$(sed -n '/^-- plugged/,$p' <<<"$output" | grep -v '^monitor')" = "-- plugged
+move 2 to DP-6
+show 2 on DP-6" ]
+  # Taken back, it is forgotten.
+  run hypr "$again"
+  [ "$(sed -n '/^-- plugged/,$p' <<<"$output" | grep -v '^monitor')" = "-- plugged" ]
+}
+
+@test "the remembered file is only ever data" {
+  write_file "$SCRATCH/run/nova/display-workspaces.lua" 'os.execute("touch '"$SCRATCH"'/ran") return { instance = "one", homes = { ["2"] = "desc:Lenovo Group Limited L27h-4A UPHTD4K5" } }'
+  run hypr "monitors = { panel() }
+    ws(1, 'eDP-1', true); ws(2, 'eDP-1')
+    load_config('$catch_all')
+    plug(l27h())"
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [ ! -e "$SCRATCH/ran" ]
+  ! grep -q '^move' <<<"$output"
 }
