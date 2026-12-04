@@ -409,26 +409,36 @@ apply_t3code() {
 # Every file is mirrored readable by all, whatever its own mode or the umask:
 # a photo kept 0600 (a download, say), copied as it is, would
 # leave the greeter's user a flat colour.
-mirror() { # <source> <name>
+mirror_from() { # <name> <command>...: <name>, as <command> prints it
   local tmp
-  tmp=$(mktemp "$greeter/.$2.XXXXXX")
-  if ! { install -m 644 -- "$1" "$tmp" && mv -- "$tmp" "$greeter/$2"; }; then
+  tmp=$(mktemp "$greeter/.$1.XXXXXX")
+  if ! { "${@:2}" >"$tmp" && chmod 644 -- "$tmp" && mv -- "$tmp" "$greeter/$1"; }; then
     rm -f -- "$tmp"
     return 1
   fi
 }
 
+mirror() { # <source> <name>
+  mirror_from "$2" cat -- "$1"
+}
+
 apply_greeter() {
   [[ -d $greeter && -w $greeter ]] || return 0
   [[ $HOME == "$(getent passwd "$UID" | cut -d: -f6)" ]] || return 0
-  local file background
+  local file
   for file in colors.toml shell.toml chromium.theme; do
     [[ -f $theme/$file ]] || continue
     mirror "$theme/$file" "$file"
   done
-  background=$(readlink -f "$state/current/background")
-  if [[ -f $background ]]; then
-    mirror "$background" background
+  # The background through nova-theme's checks (src/theme/src/picture.rs):
+  # reached through no link an app could have made, a picture, not too
+  # large. An app that can write to the Pictures folder could otherwise turn
+  # the picture shown into a link to an SSH key, copied here readable by all.
+  # One refused, or none (its link names nothing now), leaves no copy of an
+  # older one: a picture deleted is not kept here for all to read.
+  if [[ ! -e $state/current/background ]] ||
+    ! mirror_from background nova-theme greeter-copy "$state/current/background"; then
+    rm -f -- "$greeter/background"
   fi
   # The lock's backdrop of it (nova-theme), which the greeter draws in its
   # first frame; without one it blurs the background itself, never another's.
