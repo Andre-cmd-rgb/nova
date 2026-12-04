@@ -21,7 +21,9 @@ import "lib"
 //   - the screens quiet again, an output unplugged (a dock pulled as the
 //     lid shuts): the same;
 //   - a lock before a sleep asked at once, an output made and unplugged
-//     under it: the lock stays secure.
+//     under it: the lock stays secure, and the output made gets a lock
+//     surface of its own (a display plugged in under the lock shows the
+//     lock, never the desktop), which goes with the output.
 //
 // Each output made here is unplugged before the end, so the tests after
 // find sway's one screen as they did.
@@ -55,6 +57,11 @@ ShellRoot {
     for (let i = 0; i < list.length; i++) if (list[i].name !== "HEADLESS-1") return list[i].name
     return ""
   }
+  // Every screen's name, sorted, as coveredScreens() has them.
+  function names() {
+    return (Quickshell.screens || []).map(s => String(s.name || "")).filter(n => n !== "").sort()
+  }
+  function same(one, other) { return JSON.stringify(one) === JSON.stringify(other) }
   function unlocked() {
     return !service.locked && !service.compositorLock.locked && !service.compositorLock.secure
   }
@@ -121,16 +128,30 @@ ShellRoot {
     waiter.when(() => !service.screensQuiet.running, "the screens quiet again", () => {
       test.service.lockBeforeSleep()
       test.check(test.service.compositorLock.locked && !test.service.waiting, "settled, a lock before a sleep asks at once")
-      sway.run("create_output", () => waiter.when(() => test.screens() === 2 && test.service.compositorLock.secure,
-        "an output made under it, the lock secure", () => {
-          sway.run("output " + test.made() + " unplug", () => waiter.when(() => test.screens() === 1,
+      waiter.when(() => test.same(test.service.coveredScreens(), ["HEADLESS-1"]), "the lock covers sway's one screen",
+        () => sway.run("create_output", test.madeUnderLock))
+    })
+  }
+
+  // An output made under the lock: the lock stays secure, and the output
+  // gets a lock surface of its own, which goes when it is unplugged.
+  function madeUnderLock() {
+    waiter.when(() => test.screens() === 2 && test.service.compositorLock.secure, "an output made under it, the lock secure", () => {
+      const made = test.made()
+      waiter.when(() => test.same(test.service.coveredScreens(), test.names()),
+        "the output made under the lock has a lock surface of its own, as every screen does", () => {
+          test.check(made !== "" && test.service.coveredScreens().indexOf(made) >= 0, "the lock covers " + made)
+          sway.run("output " + made + " unplug", () => waiter.when(() => test.screens() === 1,
             "the output goes under the lock", () => {
               test.check(test.service.compositorLock.secure && test.service.locked,
                 "an output made and unplugged under the lock: still secure")
-              test.service.unlock()
-              waiter.when(test.unlocked, "unlocked", test.finish)
+              waiter.when(() => test.same(test.service.coveredScreens(), ["HEADLESS-1"]), "its lock surface goes with it", () => {
+                test.service.unlock()
+                waiter.when(() => test.unlocked() && test.service.coveredScreens().length === 0,
+                  "unlocked, and no lock surface left", test.finish)
+              })
             }))
-        }))
+        })
     })
   }
 
