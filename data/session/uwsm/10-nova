@@ -1,6 +1,10 @@
 # Nova's session environment, sourced by uwsm for every graphical session and exported
 # to the systemd user manager and the D-Bus activation environment.
 # Changes take effect at the next login.
+#
+# uwsm's prepare-env.sh sources it with IFS=':', and a file that fails there
+# stops the login: nothing here splits a variable into words, whatever IFS is
+# (tests/unit/session/env-d.bats sources it both ways).
 
 # What the user's login shell sets (~/.bash_profile, ~/.zprofile, fish's
 # config), as a console login has it: uwsm read /etc/profile and ~/.profile,
@@ -30,15 +34,17 @@ fi
 # warning: such a variable is none, so LANG's counts for it, and LANG
 # C.UTF-8. That is looked at before a variable is set, as sh warns too.
 nova_locale_conf="${XDG_CONFIG_HOME:-$HOME/.config}/locale.conf"
-nova_locale_names='LANG LANGUAGE LC_CTYPE LC_NUMERIC LC_TIME LC_COLLATE LC_MONETARY LC_MESSAGES
-  LC_PAPER LC_NAME LC_ADDRESS LC_TELEPHONE LC_MEASUREMENT LC_IDENTIFICATION'
 nova_locale_size=-1
 if [ -f "$nova_locale_conf" ] && [ -r "$nova_locale_conf" ]; then
   nova_locale_size=$(wc -c <"$nova_locale_conf")
 fi
 if [ "$nova_locale_size" -ge 0 ] && [ "$nova_locale_size" -le 65536 ] &&
   [ "$(tr -d '\000' <"$nova_locale_conf" | wc -c)" -eq "$nova_locale_size" ]; then
-  for nova_locale_key in $nova_locale_names; do
+  # The names written out, here and below, never a list in a variable: uwsm
+  # sources this with IFS=':' (prepare-env.sh), where a variable's words
+  # would be one, and the session would not start.
+  for nova_locale_key in LANG LANGUAGE LC_CTYPE LC_NUMERIC LC_TIME LC_COLLATE LC_MONETARY LC_MESSAGES \
+    LC_PAPER LC_NAME LC_ADDRESS LC_TELEPHONE LC_MEASUREMENT LC_IDENTIFICATION; do
     unset "$nova_locale_key" "nova_locale_set_$nova_locale_key"
   done
   while IFS=' 	' read -r nova_locale_line; do
@@ -68,7 +74,8 @@ EOF
   # As glibc names them in `locale -a`: the codeset in lower case, without
   # its dash (it_IT.utf8). LANGUAGE's are languages, and pass.
   nova_locale_made=$(locale -a 2>/dev/null)
-  for nova_locale_key in $nova_locale_names; do
+  for nova_locale_key in LANG LANGUAGE LC_CTYPE LC_NUMERIC LC_TIME LC_COLLATE LC_MONETARY LC_MESSAGES \
+    LC_PAPER LC_NAME LC_ADDRESS LC_TELEPHONE LC_MEASUREMENT LC_IDENTIFICATION; do
     eval "nova_locale_value=\${nova_locale_set_$nova_locale_key-}"
     unset "nova_locale_set_$nova_locale_key"
     [ -n "$nova_locale_value" ] || continue
@@ -101,7 +108,7 @@ $nova_locale_name
   done
   export LANG="${LANG:-C.UTF-8}"
 fi
-unset nova_locale_conf nova_locale_names nova_locale_size nova_locale_line nova_locale_key nova_locale_value \
+unset nova_locale_conf nova_locale_size nova_locale_line nova_locale_key nova_locale_value \
   nova_locale_made nova_locale_name nova_locale_codeset nova_locale_modifier
 
 # Not GTK_USE_PORTAL, from a profile or anywhere else before this: in the
