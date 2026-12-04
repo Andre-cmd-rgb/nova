@@ -10,8 +10,19 @@
 //! each until it is let go, or until the app that asked leaves the bus,
 //! however it ends. While any is held, the file
 //! $XDG_RUNTIME_DIR/nova/idle-inhibitors lists them, one "app<TAB>reason" a
-//! line, and the shell's idle service, which watches it, counts no one away.
-//! Lock locks the screen, as the interface has it.
+//! line, each app and reason once, and the shell's idle service, which
+//! watches it, counts no one away. The file is written only when what it
+//! says changes: a browser's next wake lock for the same video, asked before
+//! it lets go of the last, writes nothing. Lock locks the screen, as the
+//! interface has it.
+//!
+//! A caller (a connection) holds at most `PER_CALLER` requests at once, and
+//! all of them together at most `ALL`: one more is refused
+//! (org.freedesktop.DBus.Error.LimitsExceeded), so that an app that asked
+//! without end cannot grow the list, nor the work each request makes,
+//! without end. The desktop portal's Inhibit, which asks on apps' behalf
+//! over one connection of this daemon's and holds each app to its own share
+//! (inhibit.rs), counts against `ALL` alone.
 //!
 //! The journal hears when an app starts keeping the screen awake and when it
 //! stops, at debug priority, not each request: a browser takes and drops a
@@ -34,6 +45,10 @@ use crate::{debug, say};
 
 pub const DUTY: &str = "idle-inhibitors";
 pub const NAME: &str = "org.freedesktop.ScreenSaver";
+/// The most requests one caller holds at once, and all callers together.
+pub const PER_CALLER: usize = 16;
+pub const ALL: usize = 256;
+const LIMITS: &str = "org.freedesktop.DBus.Error.LimitsExceeded";
 const PATHS: [&str; 2] = ["/org/freedesktop/ScreenSaver", "/ScreenSaver"];
 
 /// The file the shell's idle service watches.
@@ -61,6 +76,9 @@ pub struct Held {
     requests: Vec<(u32, String, String, String)>,
     watches: HashMap<String, Slot>,
     cookie: u32,
+    /// What the listing says, so that it is written only when that changes
+    /// ("" while there is no file).
+    written: String,
 }
 
 impl Held {
@@ -70,6 +88,7 @@ impl Held {
             requests: Vec::new(),
             watches: HashMap::new(),
             cookie: 0,
+            written: String::new(),
         }
     }
 
@@ -85,8 +104,21 @@ impl Held {
     }
 
     /// A request of <sender>'s for <app>: its cookie, and the journal's line
-    /// if the app had none held until now.
-    pub fn add(&mut self, sender: &str, app: &str, reason: &str) -> (u32, Option<String>) {
+    /// if the app had none held until now; or why it is refused: `ALL` held,
+    /// or `PER_CALLER` of <sender>'s, when <sender> is held to its share.
+    pub fn add(
+        &mut self,
+        sender: &str,
+        app: &str,
+        reason: &str,
+        share: bool,
+    ) -> Result<(u32, Option<String>), String> {
+        if self.requests.len() >= ALL {
+            return Err(format!("{ALL} requests are held already"));
+        }
+        if share && self.requests.iter().filter(|r| r.1 == sender).count() >= PER_CALLER {
+            return Err(format!("this caller holds {PER_CALLER} requests already"));
+        }
         let cookie = self.next_cookie();
         let app = Some(one_line(app, 120))
             .filter(|a| !a.is_empty())
@@ -95,7 +127,7 @@ impl Held {
         let line = (!self.holds(&app)).then(|| format!("{app} keeps the screen awake: {reason}"));
         self.requests.push((cookie, sender.into(), app, reason));
         self.publish();
-        (cookie, line)
+        Ok((cookie, line))
     }
 
     /// <sender> lets go of <cookie>: the journal's line if its app now
@@ -151,28 +183,38 @@ impl Held {
         self.publish();
     }
 
-    /// The listing, or no file while nothing is held.
-    pub fn publish(&self) {
+    /// The listing, or no file while nothing is held; written only when
+    /// what it says changes.
+    pub fn publish(&mut self) {
         let lines: String = self
             .lines()
             .iter()
             .map(|line| format!("{line}\n"))
             .collect();
+        if lines == self.written {
+            return;
+        }
         let written = if lines.is_empty() {
             remove(&self.path)
         } else {
             write_atomically(&self.path, &lines)
         };
-        if let Err(e) = written {
-            say!(DUTY, "could not write {}: {e}", self.path.display());
+        match written {
+            Ok(()) => self.written = lines,
+            Err(e) => say!(DUTY, "could not write {}: {e}", self.path.display()),
         }
     }
 
+    /// Each app and reason held, once, in the order they first came.
     pub fn lines(&self) -> Vec<String> {
-        self.requests
-            .iter()
-            .map(|(_, _, app, reason)| format!("{app}\t{reason}"))
-            .collect()
+        let mut out: Vec<String> = Vec::new();
+        for (_, _, app, reason) in &self.requests {
+            let line = format!("{app}\t{reason}");
+            if !out.contains(&line) {
+                out.push(line);
+            }
+        }
+        out
     }
 }
 
@@ -240,9 +282,11 @@ pub fn serve(bus: &Bus, ctx: &Context) -> Result<(), String> {
             Ok(match (call.member().unwrap_or_default(), args.as_slice()) {
                 ("Inhibit", [app, reason]) => {
                     let app = app.as_str().unwrap_or_default();
-                    let (cookie, line) =
-                        held.borrow_mut()
-                            .add(&sender, app, reason.as_str().unwrap_or_default());
+                    let share = !ctx.on_behalf.lock().unwrap().contains(&sender);
+                    let (cookie, line) = held
+                        .borrow_mut()
+                        .add(&sender, app, reason.as_str().unwrap_or_default(), share)
+                        .map_err(|why| nova_sd::Error::bus(LIMITS, why))?;
                     journal(line);
                     watch(&held, &call.bus(), &sender);
                     vec![Value::Uint32(cookie)]
@@ -366,15 +410,17 @@ mod tests {
         let dir = nova_sd::testing::scratch("idle-changes");
         let mut held = Held::new(dir.join("idle-inhibitors"));
         let mut heard = Vec::new();
-        let (chrome, line) = held.add(":1.7", "Chrome", "Video Wake Lock");
+        let (chrome, line) = held.add(":1.7", "Chrome", "Video Wake Lock", true).unwrap();
         heard.extend(line);
-        let (_, line) = held.add(":1.9", "mpv", "Playing");
+        let (_, line) = held.add(":1.9", "mpv", "Playing", true).unwrap();
         heard.extend(line);
         // Chrome's next video before it lets go of the last, and over the
         // desktop portal's connection: Chrome holds one already.
-        let (next, line) = held.add(":1.7", "Chrome", "Video Wake Lock");
+        let (next, line) = held.add(":1.7", "Chrome", "Video Wake Lock", true).unwrap();
         heard.extend(line);
-        let (portal, line) = held.add(":1.30", "Chrome", "Video Wake Lock");
+        let (portal, line) = held
+            .add(":1.30", "Chrome", "Video Wake Lock", true)
+            .unwrap();
         heard.extend(line);
         heard.extend(held.remove(chrome, ":1.7"));
         heard.extend(held.remove(next, ":1.7"));
@@ -401,12 +447,77 @@ mod tests {
         let dir = nova_sd::testing::scratch("cookies");
         let mut held = Held::new(dir.join("idle-inhibitors"));
         held.cookie = 0xFFFF_FFFE;
-        assert_eq!(held.add(":1.1", "a", "").0, 0xFFFF_FFFF);
-        assert_eq!(held.add(":1.1", "b", "").0, 1);
+        assert_eq!(held.add(":1.1", "a", "", true).unwrap().0, 0xFFFF_FFFF);
+        assert_eq!(held.add(":1.1", "b", "", true).unwrap().0, 1);
         held.cookie = 0xFFFF_FFFE;
-        assert_eq!(held.add(":1.1", "", "r").0, 2);
+        assert_eq!(held.add(":1.1", "", "r", true).unwrap().0, 2);
         assert_eq!(held.lines(), vec!["a\t", "b\t", "an app\tr"]);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_caller_holds_its_share_and_all_together_no_more() {
+        let dir = nova_sd::testing::scratch("idle-caps");
+        let mut held = Held::new(dir.join("idle-inhibitors"));
+        for _ in 0..PER_CALLER {
+            held.add(":1.7", "Greedy", "again", true).unwrap();
+        }
+        let refused = held.add(":1.7", "Greedy", "again", true).unwrap_err();
+        assert!(refused.contains("16"), "{refused}");
+        // Another caller has its own share; the portal, asking for many
+        // apps over one connection, is held to none.
+        held.add(":1.8", "Films", "Playing", true).unwrap();
+        for i in 0..40 {
+            held.add(":1.30", &format!("App {i}"), "", false).unwrap();
+        }
+        let mut caller = 100;
+        while held.requests.len() < ALL {
+            caller += 1;
+            for _ in 0..PER_CALLER.min(ALL - held.requests.len()) {
+                held.add(&format!(":1.{caller}"), "Many", "", true).unwrap();
+            }
+        }
+        assert!(held.add(":1.9", "Late", "", true).is_err());
+        assert!(
+            held.add(":1.30", "Late", "", false).is_err(),
+            "{ALL} in all"
+        );
+        // One let go makes room again.
+        let cookie = held.requests[0].0;
+        held.remove(cookie, ":1.7");
+        held.add(":1.9", "Late", "", true).unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_listing_is_written_only_when_what_it_says_changes() {
+        use std::os::unix::fs::MetadataExt;
+        let dir = nova_sd::testing::scratch("idle-writes");
+        let path = dir.join("idle-inhibitors");
+        let mut held = Held::new(path.clone());
+        let file = || fs::metadata(&path).map(|m| m.ino()).ok();
+        let (first, _) = held.add(":1.7", "Chrome", "Video Wake Lock", true).unwrap();
+        let written = file();
+        // The next video's lock before the last is let go, a dozen times.
+        for _ in 0..12 {
+            let (next, _) = held.add(":1.7", "Chrome", "Video Wake Lock", true).unwrap();
+            held.remove(next, ":1.7");
+        }
+        assert_eq!(file(), written, "the same words were written again");
+        assert_eq!(
+            fs::read_to_string(&path).unwrap(),
+            "Chrome\tVideo Wake Lock\n"
+        );
+        held.add(":1.9", "mpv", "Playing", true).unwrap();
+        assert_ne!(file(), written);
+        assert_eq!(
+            fs::read_to_string(&path).unwrap(),
+            "Chrome\tVideo Wake Lock\nmpv\tPlaying\n"
+        );
+        held.gone(":1.9");
+        held.remove(first, ":1.7");
+        assert_eq!(file(), None);
+        let _ = fs::remove_dir_all(&dir);
     }
 
     use crate::testing::{calls, context, duty, stub, wait_until, zombies};
@@ -487,6 +598,47 @@ mod tests {
             .as_str()
             .unwrap()
             .contains("<method name=\"Inhibit\">"));
+    }
+
+    #[test]
+    fn a_caller_that_asks_without_end_is_refused_past_its_share() {
+        let Some(private) = PrivateBus::start() else {
+            return;
+        };
+        let dir = scratch("idle-share");
+        let ctx = context(&dir);
+        let _service = duty(&private.address, &ctx, serve);
+        let app = Bus::connect(&private.address).unwrap();
+        wait_until("the name", || app.name_owner(NAME).unwrap().is_some());
+        let ask = |bus: &Bus, who: &str| {
+            bus.call(
+                NAME,
+                SAVER,
+                NAME,
+                "Inhibit",
+                &[Value::str(who), Value::str("again")],
+            )
+        };
+        for _ in 0..PER_CALLER {
+            ask(&app, "Greedy").unwrap();
+        }
+        let refused = ask(&app, "Greedy").unwrap_err();
+        assert!(
+            matches!(&refused, nova_sd::Error::Bus { name, .. } if name == LIMITS),
+            "{refused:?}"
+        );
+        assert_eq!(listed(&ctx), "Greedy\tagain\n");
+        // Another caller is not held to the first's share, and the portal,
+        // asking on apps' behalf, to none.
+        let portal = Bus::connect(&private.address).unwrap();
+        ctx.on_behalf
+            .lock()
+            .unwrap()
+            .push(portal.unique_name().unwrap());
+        for i in 0..PER_CALLER + 4 {
+            ask(&portal, &format!("App {i}")).unwrap();
+        }
+        assert_eq!(listed(&ctx).lines().count(), 1 + PER_CALLER + 4);
     }
 
     #[test]

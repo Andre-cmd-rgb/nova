@@ -9,6 +9,7 @@ use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
@@ -54,6 +55,11 @@ pub struct Context {
     pub bin: Option<PathBuf>,
     /// /proc, or a stand-in.
     pub proc: PathBuf,
+    /// The bus names of this daemon's own connections that ask the
+    /// ScreenSaver to keep the screen awake on apps' behalf (the desktop
+    /// portal's Inhibit, inhibit.rs), which count each app's requests
+    /// themselves: idle.rs holds none of them to one caller's share.
+    pub on_behalf: Arc<Mutex<Vec<String>>>,
 }
 
 impl Context {
@@ -73,6 +79,7 @@ impl Context {
             login: std::env::var("XDG_SESSION_ID").unwrap_or_default(),
             bin: None,
             proc: PathBuf::from("/proc"),
+            on_behalf: Arc::default(),
         })
     }
 

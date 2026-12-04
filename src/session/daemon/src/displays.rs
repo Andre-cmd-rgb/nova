@@ -544,6 +544,7 @@ mod tests {
             login: String::new(),
             bin: Some(bin),
             proc: PathBuf::from("/proc"),
+            on_behalf: Default::default(),
         }
     }
 

@@ -1456,6 +1456,12 @@ impl Chooser<'_> {
 
 pub fn serve(bus: &Bus, ctx: &Context, setup: Setup) -> Result<(), String> {
     let waker = Arc::new(Waker::new().map_err(|e| format!("cannot make a waker: {e}"))?);
+    // The portal's Inhibit asks the ScreenSaver to keep the screen awake on
+    // apps' behalf over this connection, and holds each app to its own
+    // share (inhibit.rs): idle.rs holds it to no one caller's.
+    if let Ok(name) = bus.unique_name() {
+        ctx.on_behalf.lock().unwrap().push(name);
+    }
     let (outcomes, ended) = mpsc::channel();
     let state: Rc<RefCell<State>> = Rc::default();
     let inhibitor = Rc::new(RefCell::new(Inhibitor::new(
