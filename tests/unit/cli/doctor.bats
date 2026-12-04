@@ -1346,6 +1346,7 @@ bundle_world() {
   mkdir -p "$HOME/Fetched" "$HOME/.config"
   # shellcheck disable=SC2016 # $HOME is user-dirs.dirs' own
   printf 'XDG_DOWNLOAD_DIR="$HOME/Fetched"\n' >"$HOME/.config/user-dirs.dirs"
+  ln -s "$REPO_ROOT/src/cli/bin/nova-user-dir" "$SCRATCH/bin/"
   write_file "$NOVA_PROC/sys/kernel/hostname" 'andres-p1'
   # The report of a user's own run: not under sudo, as CI runs the tests.
   unset SUDO_USER SUDO_UID SUDO_GID

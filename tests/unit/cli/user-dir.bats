@@ -1,0 +1,130 @@
+#!/usr/bin/env bats
+
+# nova-user-dir: where user-dirs.dirs puts a user folder, read and never run;
+# and --publish, which moves a file into one without going over anything
+# there, a file, a folder or a link.
+
+load ../test_helper
+
+setup() {
+  setup_scratch
+  export HOME=$SCRATCH/home
+  unset XDG_CONFIG_HOME
+  mkdir -p "$HOME/.config" "$SCRATCH/own" "$SCRATCH/into"
+}
+
+teardown() {
+  teardown_scratch
+}
+
+dir() { "$REPO_ROOT/src/cli/bin/nova-user-dir" "$@"; }
+
+dirs_file() { # lines
+  printf '%s\n' "$@" >"${XDG_CONFIG_HOME:-$HOME/.config}/user-dirs.dirs"
+}
+
+@test "a folder as xdg-user-dirs-update writes it: under the home, the home itself, or a whole path" {
+  # shellcheck disable=SC2016 # $HOME is user-dirs.dirs' own
+  dirs_file '# a comment' 'XDG_PICTURES_DIR="$HOME/Bilder"' 'XDG_VIDEOS_DIR="/data/Videos"' 'XDG_DESKTOP_DIR="$HOME/"' 'XDG_DOWNLOAD_DIR=$HOME/Down'
+  [ "$(dir PICTURES)" = "$HOME/Bilder" ]
+  [ "$(dir VIDEOS)" = /data/Videos ]
+  [ "$(dir DESKTOP)" = "$HOME" ]
+  [ "$(dir DOWNLOAD)" = "$HOME/Down" ]
+  # One not named, or no file: the folder of its usual name.
+  [ "$(dir MUSIC)" = "$HOME/Music" ]
+  rm "$HOME/.config/user-dirs.dirs"
+  [ "$(dir PICTURES)" = "$HOME/Pictures" ]
+}
+
+@test "the last line for a folder counts, in the home and the config folder given" {
+  mkdir -p "$SCRATCH/other/.config" "$SCRATCH/config"
+  # shellcheck disable=SC2016
+  printf 'XDG_DOWNLOAD_DIR="$HOME/First"\nXDG_DOWNLOAD_DIR="$HOME/Second"\n' >"$SCRATCH/other/.config/user-dirs.dirs"
+  [ "$(dir DOWNLOAD "$SCRATCH/other")" = "$SCRATCH/other/Second" ]
+  # shellcheck disable=SC2016
+  echo 'XDG_DOWNLOAD_DIR="$HOME/Third"' >"$SCRATCH/config/user-dirs.dirs"
+  [ "$(XDG_CONFIG_HOME=$SCRATCH/config dir DOWNLOAD "$SCRATCH/other")" = "$SCRATCH/other/Third" ]
+}
+
+@test "the file is read, never run: a command in it is a value that counts as none" {
+  # shellcheck disable=SC2016
+  dirs_file "XDG_PICTURES_DIR=\"\$(touch $SCRATCH/ran)\"" 'XDG_VIDEOS_DIR=`touch '"$SCRATCH"'/ran2`' \
+    "touch $SCRATCH/ran3" 'XDG_MUSIC_DIR="relative/Music"' 'XDG_DOCUMENTS_DIR="$HOME/$(id)"'
+  [ "$(dir PICTURES)" = "$HOME/Pictures" ]
+  [ "$(dir VIDEOS)" = "$HOME/Videos" ]
+  [ "$(dir MUSIC)" = "$HOME/Music" ]
+  # shellcheck disable=SC2016
+  [ "$(dir DOCUMENTS)" = "$HOME/\$(id)" ]
+  [ ! -e "$SCRATCH/ran" ] && [ ! -e "$SCRATCH/ran2" ] && [ ! -e "$SCRATCH/ran3" ]
+}
+
+@test "a folder it does not know, or words it does not take, are a usage error" {
+  run dir LOGS
+  [ "$status" -eq 2 ]
+  run dir
+  [ "$status" -eq 2 ]
+  run dir --publish a b
+  [ "$status" -eq 2 ]
+}
+
+# Nova's scripts read user-dirs.dirs through nova-user-dir alone: sourced, the
+# file runs as a script, and a Flatpak given ~/.config may write it.
+@test "no script of Nova's sources user-dirs.dirs" {
+  run grep -rnE '(^|[;&|[:space:]])(source|\.)[[:space:]]+[^#]*user-dirs\.dirs' \
+    "$REPO_ROOT/src" "$REPO_ROOT/data" "$REPO_ROOT/installer" "$REPO_ROOT/tools"
+  [ "$status" -eq 1 ]
+  [ -z "$output" ]
+}
+
+@test "--publish moves a file in under its name, and says where" {
+  echo shot >"$SCRATCH/own/shot.png"
+  run dir --publish "$SCRATCH/own/shot.png" "$SCRATCH/into" shot.png
+  [ "$status" -eq 0 ]
+  [ "$output" = "$SCRATCH/into/shot.png" ]
+  [ "$(cat "$SCRATCH/into/shot.png")" = shot ]
+  [ ! -e "$SCRATCH/own/shot.png" ]
+}
+
+@test "--publish never goes over a file, a link or a folder there: the next free name" {
+  echo 'my notes' >"$SCRATCH/victim"
+  echo mine >"$SCRATCH/into/shot.png"
+  ln -s "$SCRATCH/victim" "$SCRATCH/into/shot-2.png"
+  ln -s "$SCRATCH/nowhere" "$SCRATCH/into/shot-3.png"
+  mkdir "$SCRATCH/into/shot-4.png"
+  echo shot >"$SCRATCH/own/shot.png"
+  run dir --publish "$SCRATCH/own/shot.png" "$SCRATCH/into" shot.png
+  [ "$status" -eq 0 ]
+  [ "$output" = "$SCRATCH/into/shot-5.png" ]
+  [ "$(cat "$SCRATCH/into/shot-5.png")" = shot ]
+  [ "$(cat "$SCRATCH/into/shot.png")" = mine ]
+  [ "$(cat "$SCRATCH/victim")" = 'my notes' ]
+  [ ! -e "$SCRATCH/nowhere" ]
+  [ -z "$(ls -A "$SCRATCH/into/shot-4.png")" ]
+  # A name with no extension gets its number at the end.
+  echo a >"$SCRATCH/own/notes"
+  echo b >"$SCRATCH/into/notes"
+  [ "$(dir --publish "$SCRATCH/own/notes" "$SCRATCH/into" notes)" = "$SCRATCH/into/notes-2" ]
+}
+
+@test "--publish across file systems copies into a file it makes, not through a link" {
+  # /dev/shm is a tmpfs of its own, as $XDG_RUNTIME_DIR is beside a home.
+  [[ -d /dev/shm && -w /dev/shm ]] || skip "no /dev/shm here"
+  local own
+  own=$(mktemp -d /dev/shm/user-dir.XXXXXX)
+  echo shot >"$own/shot.png"
+  echo 'my notes' >"$SCRATCH/victim"
+  ln -s "$SCRATCH/victim" "$SCRATCH/into/shot.png"
+  run dir --publish "$own/shot.png" "$SCRATCH/into" shot.png
+  rm -rf "$own"
+  [ "$status" -eq 0 ]
+  [ "$output" = "$SCRATCH/into/shot-2.png" ]
+  [ "$(cat "$SCRATCH/victim")" = 'my notes' ]
+}
+
+@test "--publish into a folder it cannot write fails, and leaves the file" {
+  echo shot >"$SCRATCH/own/shot.png"
+  run dir --publish "$SCRATCH/own/shot.png" "$SCRATCH/nowhere" shot.png
+  [ "$status" -eq 1 ]
+  [[ $output == *"could not put shot.png into $SCRATCH/nowhere"* ]]
+  [ -f "$SCRATCH/own/shot.png" ]
+}
