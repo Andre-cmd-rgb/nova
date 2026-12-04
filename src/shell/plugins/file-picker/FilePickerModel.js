@@ -11,6 +11,11 @@ var MODES = ["open", "save", "folder", "save-files"]
 // names a save-files pick saves, every one of which the window lists:
 // nova-sessiond refuses a SaveFiles with more (filechooser.rs's SAVED).
 var LIMIT = 64
+// The most characters of an app's words the window shows: a title, a
+// button's words, a filter's or a choice's name, as nova-sessiond caps them
+// (filechooser.rs's STRING) before they come; a 32 MiB title held the
+// shell up for 14 s. An id or a glob longer is passed over.
+var CAP = 256
 
 // ---------------------------------------------------------------- the words
 
@@ -41,7 +46,18 @@ function savesIn(folder) {
 // ---------------------------------------------------------------- the request
 
 function text(value) {
-  return typeof value === "string" ? value : ""
+  return typeof value === "string" ? capped(value) : ""
+}
+
+// At most CAP characters, the last an ellipsis where there were more.
+function capped(text) {
+  return text.length > CAP ? text.slice(0, CAP - 1) + "…" : text
+}
+
+// An id or a glob as the window takes it: a string short enough to give
+// back as it is.
+function short(value) {
+  return typeof value === "string" && value !== "" && value.length <= CAP
 }
 
 function absolute(path) {
@@ -82,16 +98,16 @@ function parse(line) {
   var filters = []
   list(said.filters).forEach(function (f) {
     if (f === null || typeof f !== "object" || typeof f.name !== "string") return
-    var globs = list(f.globs).filter(function (g) { return typeof g === "string" && g !== "" })
-    filters.push({ name: f.name, globs: globs })
+    var globs = list(f.globs).filter(short)
+    filters.push({ name: capped(f.name), globs: globs })
   })
 
   var choices = []
   list(said.choices).forEach(function (c) {
-    if (c === null || typeof c !== "object" || typeof c.id !== "string" || c.id === "") return
+    if (c === null || typeof c !== "object" || !short(c.id)) return
     var options = []
     list(c.options).forEach(function (o) {
-      if (o !== null && typeof o === "object" && typeof o.id === "string") options.push({ id: o.id, label: text(o.label) || o.id })
+      if (o !== null && typeof o === "object" && short(o.id)) options.push({ id: o.id, label: text(o.label) || o.id })
     })
     var value = text(c.value)
     if (options.length === 0) value = value === "true" ? "true" : "false"

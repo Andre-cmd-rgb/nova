@@ -33,6 +33,7 @@ ShellRoot {
   readonly property string scratch: home + "/scratch"
 
   property var heardA: []
+  property real sentAt: 0
   property var heardB: []
 
   Socket {
@@ -549,8 +550,28 @@ ShellRoot {
       function () { return !appA.connected },
       function () {
         check(!picker.window, "so does a folder that is not absolute")
-        unlock.running = true
+        appA.connected = true
       },
+      function () { return appA.connected },
+      // ---- an app's words, capped, as nova-sessiond caps them ----
+      function () {
+        test.sentAt = Date.now()
+        say(appA, pick({ title: "T".repeat(32 << 20), accept: "A".repeat(1000), filters: [{ name: "N".repeat(1000), globs: ["*.txt", "G".repeat(1000)] }],
+          choices: [{ id: "I".repeat(1000), label: "Lost", options: [], value: "true" }, { id: "kept", label: "L".repeat(1000), options: [{ id: "O".repeat(1000), label: "x" }, { id: "b", label: "B".repeat(1000) }], value: "b" }] }))
+      },
+      function () { return ready() },
+      function () {
+        var w = win(), took = Date.now() - test.sentAt
+        var short = function (t) { return t.length === 256 && t.slice(-1) === "…" }
+        check(short(w.title) && short(w.request.accept) && short(w.filters[0].name) && w.filters[0].globs.join() === "*.txt",
+          "an app's words are capped: the title, the button's, a filter's name; a glob too long is passed over")
+        check(w.choices.length === 1 && short(w.choices[0].label) && w.choices[0].options.length === 1 && short(w.choices[0].options[0].label),
+          "and a choice's words; a choice or an option whose id is too long to give back is passed over")
+        check(took < 3000, "a 32 MiB title does not hold the shell up (" + took + " ms)")
+        w.cancel()
+      },
+      function () { return !picker.window && !appA.connected },
+      function () { unlock.running = true },
       function () { return !unlock.running }
     ]
     next.start()
