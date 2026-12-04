@@ -584,6 +584,11 @@ fn unoctal(text: &str) -> String {
 }
 
 pub fn unpercent(text: &str) -> String {
+    String::from_utf8_lossy(&unpercent_bytes(text)).into_owned()
+}
+
+/// <text>'s %XX undone, as the bytes they are, UTF-8 or not.
+pub fn unpercent_bytes(text: &str) -> Vec<u8> {
     let bytes = text.as_bytes();
     let mut out = Vec::with_capacity(bytes.len());
     let mut i = 0;
@@ -599,7 +604,7 @@ pub fn unpercent(text: &str) -> String {
         out.push(bytes[i]);
         i += 1;
     }
-    String::from_utf8_lossy(&out).into_owned()
+    out
 }
 
 /// A path as a file:// URI: every byte but the unreserved ones and "/"

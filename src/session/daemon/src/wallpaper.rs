@@ -47,11 +47,11 @@
 //! - The request's Close ends it: the card goes, and nothing is copied or set
 //!   unless that had begun already. nova-theme is given a minute.
 
-use std::ffi::{c_int, c_long, CString};
+use std::ffi::{c_int, c_long, CString, OsString};
 use std::fs::{self, File, OpenOptions};
 use std::io::ErrorKind;
 use std::os::fd::{AsRawFd, FromRawFd};
-use std::os::unix::ffi::OsStrExt;
+use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::os::unix::fs::{FileExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -111,17 +111,20 @@ pub fn read(args: &[Value]) -> Option<Request> {
     })
 }
 
-/// A file:// URI's path, its %XX undone; none for any other URI, and for a
-/// path with a "." or ".." in it, which says one place and is another.
+/// A file:// URI's path, its %XX undone into the bytes they are (a name
+/// need not be UTF-8); none for any other URI, and for a path with a "." or
+/// ".." in it, which says one place and is another.
 pub fn path_of(uri: &str) -> Option<PathBuf> {
     let rest = uri.strip_prefix("file://")?;
     let rest = rest.strip_prefix("localhost").unwrap_or(rest);
     if !rest.starts_with('/') {
         return None;
     }
-    let path = crate::filechooser::unpercent(rest);
-    let roundabout = path.split('/').any(|step| step == "." || step == "..");
-    (!path.contains('\0') && !roundabout).then(|| PathBuf::from(path))
+    let path = crate::filechooser::unpercent_bytes(rest);
+    let roundabout = path
+        .split(|&b| b == b'/')
+        .any(|step| step == b"." || step == b"..");
+    (!path.contains(&0) && !roundabout).then(|| PathBuf::from(OsString::from_vec(path)))
 }
 
 /// How long nova-theme may take to copy and set a picture: the adaptive
@@ -530,6 +533,13 @@ mod tests {
             assert!(read(&args(uri, vec![])).is_none(), "{uri}");
         }
         assert!(read(&args("file:///home/ann/..sea.jpg", vec![])).is_some());
+        // A name that is not UTF-8 is the file of that name.
+        assert_eq!(
+            read(&args("file:///home/ann/caf%E9.jpg", vec![]))
+                .unwrap()
+                .path,
+            Path::new(std::ffi::OsStr::from_bytes(b"/home/ann/caf\xe9.jpg"))
+        );
     }
 
     // recheck97's attack: an app names a private file of the user's, or
@@ -788,7 +798,7 @@ mod tests {
                 log.display()
             ),
         );
-        let card = Card::listen(&ctx.runtime, &[Some("{}")]);
+        let card = Card::listen(&ctx.runtime, &[Some("{}"), Some("cancel")]);
         let file = |name: &str, bytes: &[u8]| {
             let path = home.join(name);
             fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -844,6 +854,31 @@ mod tests {
                 most.display().to_string(),
                 "ffd8ff".to_owned()
             ]
+        );
+        // A name that is not UTF-8 is the file's own, shown with �.
+        let odd = home.join(std::ffi::OsStr::from_bytes(b"Pictures/caf\xe9.jpg"));
+        fs::write(&odd, jpeg).unwrap();
+        let uri = format!("file://{}/Pictures/caf%E9.jpg", home.display());
+        assert_eq!(
+            answer_within(
+                &ctx,
+                &read(&args(&uri, vec![])).unwrap(),
+                "Photos",
+                &Stop::default(),
+                Some(&home),
+                Duration::from_secs(5),
+                &Nos::new(Duration::ZERO),
+            ),
+            CANCELLED
+        );
+        let lines = card.lines();
+        assert!(
+            lines
+                .last()
+                .unwrap()
+                .1
+                .contains("in ~/Pictures as the background: “caf\u{fffd}.jpg”."),
+            "{lines:?}"
         );
     }
 
