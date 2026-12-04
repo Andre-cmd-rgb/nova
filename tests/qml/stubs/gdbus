@@ -1,8 +1,21 @@
 #!/bin/sh
-# `gdbus monitor` as the mobile data widget reads it while its modem is
-# parked: gdbus's own lines, then one signal, as ModemManager probing the
-# modem afresh when a SIM goes in, then nothing more for a while.
+# `gdbus monitor` as the mobile data widget reads it: gdbus's own lines as it
+# starts, then each line the test adds to $HOME/gdbus-says after that, as
+# ModemManager's signals (or its name's owner) as they come; then, after
+# half a minute, nothing more. A gdbus started again says only what is added
+# after it starts, as the real one does: what is there is counted before its
+# own lines, so that a test that waits for those (the service's named) knows
+# that what it adds next is said. Asked in another language than English,
+# it fails: the widget reads gdbus's own lines by their words.
+[ "$LC_ALL" = C ] || exit 3
+said=$(cat "$HOME/gdbus-says" 2>/dev/null | wc -l)
 echo "Monitoring signals from all objects owned by org.freedesktop.ModemManager1"
 echo "The name org.freedesktop.ModemManager1 is owned by :1.5"
-echo "/org/freedesktop/ModemManager1: org.freedesktop.DBus.ObjectManager.InterfacesAdded (objectpath '/org/freedesktop/ModemManager1/Modem/1', {})"
-sleep 10
+for _ in $(seq 300); do
+  lines=$(cat "$HOME/gdbus-says" 2>/dev/null | wc -l)
+  if [ "$lines" -gt "$said" ]; then
+    tail -n "+$((said + 1))" "$HOME/gdbus-says" | head -n "$((lines - said))"
+    said=$lines
+  fi
+  sleep 0.1
+done

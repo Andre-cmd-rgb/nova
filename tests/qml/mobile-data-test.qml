@@ -16,7 +16,8 @@ import qs.Commons
 // with both gone the service rests. Each step waits for what it checks: a
 // toggle for its run to end (the process itself, not busy, which follows it
 // once started), the parked modem's look for the state it reads, with a
-// deadline from the service's own 3 s after ModemManager's signal.
+// deadline from the service's own 3 s after ModemManager's signal, which
+// the stub of gdbus says once the test writes it to $HOME/gdbus-says.
 ShellRoot {
   id: test
 
@@ -89,6 +90,13 @@ ShellRoot {
     id: ranFile
     path: test.home + "/mobile-ran"
     blockAllReads: true
+    printErrors: false
+  }
+
+  // ModemManager's signals, as the stub of gdbus says them.
+  FileView {
+    id: saysFile
+    path: test.home + "/gdbus-says"
     printErrors: false
   }
 
@@ -310,11 +318,12 @@ ShellRoot {
   function parked() {
     check("parked: the meta line says off, no SIM", widget.metaText, "Off — no SIM")
     check("parked: the widget leaves the bar", [widget.shown, widget.visible], [false, false])
-    // A SIM put in: ModemManager probes the modem afresh (the stub gdbus's
-    // line, as the widget parked), and the widget looks by itself, its
-    // polls stopped.
+    // A SIM put in: ModemManager probes the modem afresh (its signal, said
+    // by the stub of gdbus), and the widget looks by itself, a few seconds
+    // later.
     then = null
     infoFile.setText(info("disconnected"))
+    saysFile.setText("/org/freedesktop/ModemManager1: org.freedesktop.DBus.ObjectManager.InterfacesAdded (objectpath '/org/freedesktop/ModemManager1/Modem/1', {})\n")
     when(() => widget.wwanState === "disconnected", "parked: a SIM going in is heard, and the widget looks by itself", simHeard, 8)
   }
 
