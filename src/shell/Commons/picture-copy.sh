@@ -25,6 +25,9 @@
 #     is drawn as a PNG by librsvg, from its standard input, where it has no
 #     file of its own to find another by and loads none, 512 px at most a
 #     side, within 1 s; what does not draw gets no copy;
+#   - read and drawn with memory capped (prlimit --as, held): a picture
+#     that says it is huge, or an SVG whose pattern is, is refused rather
+#     than take gigabytes;
 #   - written in a folder of the job's own (mktemp), where no file or link
 #     anyone left is followed, and moved into place whole; the user's alone
 #     to read (umask 077), as the file named may be any the user can read (a
@@ -67,6 +70,19 @@ set -uo pipefail
 PICTURE_LIMIT=5242880
 WEB_LIMIT=1048576
 THUMB_LIMIT=67108864
+# The address space python may take (it reads a MiB at a time), and
+# librsvg (a 100-megapixel photo decoded whole is 400 MB; an SVG whose
+# pattern makes it 3 GB is refused).
+PYTHON_MEMORY=268435456
+DRAW_MEMORY=1073741824
+
+# <memory> <seconds> <command...>: the command within <seconds>, its
+# address space <memory> at most, and no core dump.
+held() {
+  local memory=$1 seconds=$2
+  shift 2
+  timeout "$seconds" prlimit --as="$memory" --core=0 -- "$@"
+}
 
 # python3 -I -c "$PICTURE_OPEN" <to> <limit> <from>...: the first <from>
 # that is a regular file of <limit> bytes at most, read to <to>, made new
@@ -245,7 +261,7 @@ picture_type() {
 # file of its own to find another by and loads none, as the PNG <2>, <3> px
 # a side at most, within <4> s.
 draw() {
-  timeout "$4" rsvg-convert --width "$3" --height "$3" --keep-aspect-ratio --format png <"$1" >"$2" 2>/dev/null \
+  held "$DRAW_MEMORY" "$4" rsvg-convert --width "$3" --height "$3" --keep-aspect-ratio --format png <"$1" >"$2" 2>/dev/null \
     && [[ $(picture_type "$2") == png ]]
 }
 
@@ -282,7 +298,7 @@ place_thumb() {
       draw "$read" "$read.png" "$px" 3 || return 1
       ;;
     png | jpeg | gif | webp)
-      size=$(timeout 1 python3 -I -c "$PICTURE_SIZE" "$read" 2>/dev/null) || return 1
+      size=$(held "$PYTHON_MEMORY" 1 python3 -I -c "$PICTURE_SIZE" "$read" 2>/dev/null) || return 1
       read -r width height turn <<<"$size"
       # Turned as the camera says, as Qt turns a picture it shows
       # (autoTransform): librsvg does not.
@@ -301,7 +317,7 @@ place_thumb() {
         "$width" "$height" "$w" "$h" "$matrix" "${read##*/}" >"${read%/*}/frame.svg"
       local fit=()
       ((width > px || height > px)) && fit=(--width "$px" --height "$px" --keep-aspect-ratio)
-      timeout 3 rsvg-convert "${fit[@]}" --format png "${read%/*}/frame.svg" >"$read.png" 2>/dev/null \
+      held "$DRAW_MEMORY" 3 rsvg-convert "${fit[@]}" --format png "${read%/*}/frame.svg" >"$read.png" 2>/dev/null \
         && [[ $(picture_type "$read.png") == png ]] || return 1
       ;;
     *) return 1 ;;
@@ -321,7 +337,7 @@ copy_first() { # to from...
   local to=$1 work status=1
   shift
   work=$(workplace "$to") || return 1
-  if timeout 1 python3 -I -c "$PICTURE_OPEN" "$work/read" "$PICTURE_LIMIT" "$@" 2>/dev/null \
+  if held "$PYTHON_MEMORY" 1 python3 -I -c "$PICTURE_OPEN" "$work/read" "$PICTURE_LIMIT" "$@" 2>/dev/null \
     && place "$work/read" "$to"; then
     status=0
   fi
@@ -338,7 +354,7 @@ thumbnail() { # px from to
   local px=$1 from=$2 to=$3 work status=1
   [[ $px =~ ^[1-9][0-9]{0,3}$ ]] && ((px <= 4096)) || return 1
   work=$(workplace "$to") || return 1
-  if timeout 3 python3 -I -c "$PICTURE_OPEN" "$work/read" "$THUMB_LIMIT" "$from" 2>/dev/null \
+  if held "$PYTHON_MEMORY" 3 python3 -I -c "$PICTURE_OPEN" "$work/read" "$THUMB_LIMIT" "$from" 2>/dev/null \
     && place_thumb "$work/read" "$px" "$to"; then
     status=0
   fi
@@ -380,7 +396,7 @@ fetch() {
   host=${BASH_REMATCH[1]#[} port=${BASH_REMATCH[3]:-443}
   host=${host%]}
   metered && return 1
-  address=$(timeout 2 python3 -I -c "$PICTURE_PUBLIC" "$host" "$port" "${NOVA_PICTURE_TEST_ADDRESS:-}" 2>/dev/null) || return 1
+  address=$(held "$PYTHON_MEMORY" 2 python3 -I -c "$PICTURE_PUBLIC" "$host" "$port" "${NOVA_PICTURE_TEST_ADDRESS:-}" 2>/dev/null) || return 1
   [[ $address == *:* ]] && address="[$address]"
   work=$(workplace "$to") || return 1
   if code=$(curl -q --silent --globoff --proto =https --proto-redir =https --max-redirs 0 \

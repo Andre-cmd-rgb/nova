@@ -452,3 +452,26 @@ asked() {
   run ls -A "$o"
   [ "$output" = "" ]
 }
+
+@test "python and librsvg read and draw with their memory capped, and dump no core" {
+  local s=$SCRATCH/sent o=$SCRATCH/out cmd
+  # Stand-ins that note the limits they run under, then run the real one.
+  mkdir -p "$SCRATCH/bin"
+  for cmd in python3 rsvg-convert; do
+    cat >"$SCRATCH/bin/$cmd" <<STUB
+#!/bin/sh
+{ printf '%s ' $cmd; awk '/^Max (core file size|address space)/ { printf "%s ", \$(NF-2) }' /proc/self/limits; echo; } >>"$SCRATCH/limits"
+exec /usr/bin/$cmd "\$@"
+STUB
+    chmod +x "$SCRATCH/bin/$cmd"
+  done
+  noise "$s/photo.png" 600 400
+  # An SVG whose pattern, drawn, would take some 3 GB.
+  printf '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1" width="512" height="512"><pattern id="p" patternUnits="userSpaceOnUse" width="60" height="60"><rect width="60" height="60" fill="red"/></pattern><rect width="1" height="1" fill="url(#p)"/></svg>\n' >"$s/pattern.svg"
+  run env PATH="$SCRATCH/bin:$PATH" bash "$script" file "$s/real.png" "$o/1" file "$s/naming.svg" "$o/2" thumb 64 "$s/photo.png" "$o/3" \
+    file "$s/pattern.svg" "$o/4"
+  [ "$output" = "$(printf '%s\n' ok ok ok no)" ]
+  # Every run of either was capped: python at 256 MiB, librsvg at 1 GiB.
+  run sort -u "$SCRATCH/limits"
+  [ "$output" = "$(printf '%s\n' 'python3 0 268435456 ' 'rsvg-convert 0 1073741824 ')" ]
+}
