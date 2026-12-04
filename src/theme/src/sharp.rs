@@ -55,10 +55,11 @@ use std::thread;
 use std::time::{Duration, SystemTime};
 
 use crate::background;
-use crate::error::{Context, Error, Result};
-use crate::fsutil::{self, remove_if_present, replace_symlink};
+use crate::error::{Error, Result};
+use crate::fsutil::{self, replace_symlink};
 use crate::palette::Palette;
 use crate::paths::Paths;
+use crate::picture::{Folder, Links};
 use crate::wallpaper::{self, Frame, Look, Size};
 
 /// The largest copy drawn, either way round: 8K. At this size the drawing
@@ -72,6 +73,24 @@ const AFTER_A_CHANGE: Duration = Duration::from_millis(900);
 
 fn copies(paths: &Paths) -> PathBuf {
     paths.cache.join("wallpapers")
+}
+
+/// The copies' folder, open: everything done in it is done through it, a
+/// link planted in it never followed, and a folder that is a link itself
+/// refused (an app given the cache could point it at one of the user's).
+fn copies_folder(paths: &Paths) -> Result<Folder> {
+    Folder::open(&copies(paths), Links::Refuse)
+}
+
+/// Whether the copy `file` is drawn: a regular file in the copies' folder,
+/// neither a link nor in a folder reached through one.
+fn drawn(paths: &Paths, file: &Path) -> bool {
+    // A file there first: a copy not drawn makes no folder.
+    file.parent() == Some(copies(paths).as_path())
+        && fs::symlink_metadata(file).is_ok_and(|m| m.is_file())
+        && file
+            .file_name()
+            .is_some_and(|name| copies_folder(paths).is_ok_and(|folder| folder.has_file(name)))
 }
 
 /// The copies that could not be saved in this login.
@@ -289,7 +308,7 @@ pub fn sharpest(paths: &Paths, image: &Path, screens: Option<&[Size]>) -> PathBu
         .zip(drawn_for(paths, image))
         .and_then(|(frame, theme)| copy_of(paths, &theme, frame).ok())
         .map(|copy| copy.file)
-        .filter(|file| file.is_file())
+        .filter(|file| drawn(paths, file))
         .unwrap_or_else(|| image.to_path_buf())
 }
 
@@ -337,20 +356,22 @@ pub fn behind(paths: &Paths, link: &Path) -> Option<PathBuf> {
         .and_then(|shown| original(paths, &shown))
 }
 
-/// A copy of Nova's wallpaper that is gone (the cache emptied) gives way to
-/// the installed picture at once, until it is drawn again. The shell is
+/// A copy of Nova's wallpaper that is gone (the cache emptied), or is no
+/// longer a file of the copies' folder (a link put in its place, the folder
+/// made a link), gives way to the installed picture at once, until it is
+/// drawn again. The shell is
 /// told: it reads the picture again when the screens change, and a file
 /// that is gone would leave them black.
 pub fn mend(paths: &Paths) {
     let Ok(shown) = fs::read_link(paths.background()) else {
         return;
     };
-    if shown.exists() {
-        return;
-    }
     let Some(image) = original(paths, &shown) else {
         return;
     };
+    if drawn(paths, &shown) {
+        return;
+    }
     let told = {
         let Ok(_lock) = fsutil::lock(&paths.lock_file()) else {
             return;
@@ -422,7 +443,7 @@ pub fn start(paths: &Paths, screens: Option<Vec<Size>>, say: bool) {
                     copy.file.display()
                 ));
             }
-            let drawn = copy.file.is_file();
+            let drawn = drawn(paths, &copy.file);
             (copy.file, drawn)
         }
     };
@@ -508,7 +529,7 @@ pub fn sharpen(paths: &Paths, given: &[Size]) -> Result<()> {
             }
             Wanted::Installed(image, _) => image,
             Wanted::Copy(copy) => {
-                if !copy.file.is_file() {
+                if !drawn(paths, &copy.file) {
                     if failed_before(paths, &copy.file) {
                         println!(
                             "{} could not be saved earlier: not tried again until the next login",
@@ -574,15 +595,15 @@ pub fn sharpen(paths: &Paths, given: &[Size]) -> Result<()> {
     Ok(())
 }
 
-/// Draws a copy and saves it.
+/// Draws a copy and saves it, in the copies' folder opened first.
 fn draw(paths: &Paths, copy: &Redrawn) -> Result<()> {
-    fs::create_dir_all(copies(paths)).context(copies(paths).display())?;
-    let (width, height) = copy.frame.size;
+    let folder = copies_folder(paths)?;
+    let name = copy.file.file_name().unwrap_or_default();
     let pixels = wallpaper::render(&copy.look, copy.frame);
     wallpaper::save(
-        &copy.file,
-        width,
-        height,
+        &folder,
+        name,
+        copy.frame.size,
         pixels,
         copy.look.jpeg_quality(),
         wallpaper::Saving::Leanest,
@@ -657,7 +678,7 @@ fn at_idle<T: Send>(work: impl FnOnce() -> T + Send) -> T {
 /// those of themes Nova no longer has a wallpaper for. Never the one in use,
 /// nor the one shown `before` it.
 fn prune(paths: &Paths, shown: &Path, before: Option<&Path>) {
-    let Ok(entries) = fs::read_dir(copies(paths)) else {
+    let Ok(folder) = copies_folder(paths) else {
         return;
     };
     let current = shown
@@ -666,9 +687,10 @@ fn prune(paths: &Paths, shown: &Path, before: Option<&Path>) {
         .filter(|_| shown.parent() == Some(copies(paths).as_path()))
         .and_then(parse)
         .map(|(theme, _, _)| theme.to_owned());
-    let mut names: Vec<String> = entries
-        .filter_map(|e| e.ok())
-        .filter_map(|e| e.file_name().into_string().ok())
+    let mut names: Vec<String> = folder
+        .names()
+        .into_iter()
+        .filter_map(|n| n.into_string().ok())
         .collect();
     names.sort();
     let theme_of_shown = current.or_else(|| {
@@ -680,7 +702,7 @@ fn prune(paths: &Paths, shown: &Path, before: Option<&Path>) {
     }) {
         let file = copies(paths).join(name);
         if file != shown && Some(file.as_path()) != before {
-            let _ = remove_if_present(&file);
+            let _ = folder.remove(name.as_ref());
         }
     }
 }
@@ -688,9 +710,9 @@ fn prune(paths: &Paths, shown: &Path, before: Option<&Path>) {
 /// Of the files `names`, those not to keep: the copies of `theme` (the
 /// theme of the picture in use, whose copies in use and shown before are kept
 /// by the caller), copies of a theme that `has` no wallpaper now, and what a
-/// drawing cut short left (`wallpaper::save`'s hidden `.<copy>.<number>.ppm`
-/// or `.jpg`; one drawing at a time, so none is still being written). No
-/// other file: the folder may be a link to one of the user's.
+/// drawing cut short left (`wallpaper::save`'s hidden `.<copy>.<number>.jpg`,
+/// or `.ppm` of an older Nova's; one drawing at a time, so none is still
+/// being written). No other file: the folder is the user's cache.
 fn stale<'a>(names: &'a [String], theme: Option<&str>, has: impl Fn(&str) -> bool) -> Vec<&'a str> {
     let cut_short = |name: &str| {
         name.strip_prefix('.')
