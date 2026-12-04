@@ -1,7 +1,9 @@
 #!/bin/sh
 # Stand-in for plugins/dictation/bin/dictation in tests/qml/dictation-socket-test.qml:
-# answers "ready" to check and records every insert call in $HOME/inserted.
+# answers "ready" to check, records every insert call in $HOME/inserted, and
+# answers microphone --now with $HOME/microphone-now, the test's, if it wrote one.
 case "$1" in
   check) echo ready ;;
   insert) printf '%s\n' "$2" >>"$HOME/inserted" ;;
+  microphone) cat "$HOME/microphone-now" 2>/dev/null || true ;;
 esac

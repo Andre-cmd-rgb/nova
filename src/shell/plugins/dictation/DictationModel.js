@@ -49,8 +49,28 @@ function answer(line) {
   if (value.type === "listening")
     return { type: "listening", microphone: typeof value.microphone === "string" ? value.microphone : "" }
   if (value.type === "text" && typeof value.text === "string") return { type: "text", text: value.text }
-  if (value.type === "error" && typeof value.error === "string") return { type: "error", error: value.error }
+  if (value.type === "error" && typeof value.error === "string")
+    return { type: "error", error: value.error, microphone: typeof value.microphone === "string" ? value.microphone : "" }
   return { type: "" }
+}
+
+// `nova dictation microphone --now`: "<node>\t<name>\t<the headphones it
+// keeps playing>", the microphone the next dictation records from, as
+// nova-dictationd chooses it; null for nothing (PipeWire did not answer).
+function microphone(text) {
+  var f = String(text || "").split("\n")[0].split("\t")
+  if (!f[0]) return null
+  return { node: f[0], name: f[1] || f[0], standsInFor: f[2] || "" }
+}
+
+// The start line: the microphone named, when there is one.
+function startLine(node) {
+  return node ? "start " + node : "start"
+}
+
+// What the pill says of a muted microphone, by its name where it has one.
+function muted(name) {
+  return name && name !== "Unknown" ? name + " is muted" : "The microphone is muted"
 }
 
 // The node of PipeWire's <nodes> named <name>, or null: the microphone

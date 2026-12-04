@@ -6,6 +6,7 @@ import Quickshell.Wayland
 import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
+import "../../Commons/AudioNodes.js" as AudioNodes
 import "DictationModel.js" as Model
 
 // Dictation. SUPER + D (default/hypr/keys/dictation.lua) calls press and
@@ -16,9 +17,11 @@ import "DictationModel.js" as Model
 // `nova dictation insert` (bin/dictation) pastes where the cursor is. The
 // pill at the bottom of the screen is a wave, which rises with the voice
 // while it listens and runs on its own while the last words are worked
-// out, and a check once they are in. The microphone is the daemon's
+// out, and a check once they are in. The microphone is nova-dictationd's
 // choice (src/dictation/src/mic.rs: not Bluetooth headphones' while they
-// play music), which it names as it listens: the wave follows that one.
+// play music), asked for ahead, whenever the microphones change, and named
+// in the start, so that the daemon asks PipeWire nothing then; the wave
+// follows the one it says it records from.
 Item {
   id: root
 
@@ -75,16 +78,34 @@ Item {
   readonly property var pipewireSource: Pipewire.defaultAudioSource
   // Not read-only, for tests/qml/dictation-socket-test.qml (no PipeWire).
   property var source: pipewireSource
+  property var pipewireNodes: Pipewire.nodes ? Pipewire.nodes.values : []
+  // The microphone the next dictation records from, as nova-dictationd
+  // chooses it (`dictation microphone --now`): { node, name, standsInFor },
+  // or null where it could not say. Asked again whenever the inputs, the
+  // default one, the screens (a lid shut) or the user's choice change, and
+  // after each dictation.
+  property var nextMicrophone: null
+  readonly property var nextNode: nextMicrophone ? Model.nodeNamed(pipewireNodes, nextMicrophone.node) : null
+  readonly property string inputsSaid: AudioNodes.inputs(pipewireNodes).map(n => String(n.name)).join(" ")
+    + " " + (pipewireSource ? String(pipewireSource.name) : "")
+  onInputsSaidChanged: microphoneLater.restart()
   // The microphone nova-dictationd records from, as its listening answer
   // names it: a node's name, or "" for the default input (where it could
-  // not ask PipeWire); null until it has answered.
+  // not ask PipeWire); null until it has answered, and once it is over.
   property var microphone: null
-  readonly property var pipewireNodes: Pipewire.nodes ? Pipewire.nodes.values : []
   readonly property var recording: microphone === null ? null
     : microphone === "" ? pipewireSource : Model.nodeNamed(pipewireNodes, microphone)
   readonly property var lockService: shell ? shell.serviceFor("nova.lock") : null
 
-  onPhaseChanged: if (phase !== "idle") look = phase
+  onPhaseChanged: {
+    if (phase !== "idle") look = phase
+    // Over: the wave lets the microphone go, and the next one is asked for
+    // (a headset that went into a call meanwhile, say).
+    if (microphone !== null && phase !== "listening" && phase !== "transcribing") {
+      microphone = null
+      lookMicrophone()
+    }
+  }
   onShownChanged: {
     if (shown) Bottom.claim("dictation", 0)
     else Bottom.release("dictation")
@@ -126,20 +147,31 @@ Item {
       check()
       return
     }
-    if (!source) {
+    // The microphone worked out ahead, while PipeWire still has it; else
+    // nova-dictationd works it out.
+    var node = nextNode
+    if (!node && !source) {
       say("󰍭", "No microphone", "")
       return
     }
-    if (source.audio && source.audio.muted) {
-      say("󰍭", "The microphone is muted", "")
+    // Muted: the one it records from, or the default input it stands in
+    // for (the microphone key mutes that one, and means it).
+    var muted = ""
+    if (node) {
+      if (node.audio && node.audio.muted) muted = nextMicrophone.name
+      else if (nextMicrophone.standsInFor && source && source.audio && source.audio.muted) muted = nextMicrophone.standsInFor
+    } else if (source.audio && source.audio.muted) {
+      muted = AudioNodes.name(source)
+    }
+    if (muted !== "") {
+      say("󰍭", Model.muted(muted), "Unmute it in Settings → Sound")
       return
     }
     messageTimer.stop()
     doneTimer.stop()
-    queued = ["start"]
+    queued = [Model.startLine(node ? nextMicrophone.node : "")]
     reached = false
     answered = false
-    microphone = null
     handsFree = hands
     pressedAt = Date.now()
     elapsed = 0
@@ -191,11 +223,11 @@ Item {
       if (phase === "listening" || phase === "transcribing") deliver(answer.text)
     } else if (answer.type === "error") {
       answered = true
-      if (phase === "listening" || phase === "transcribing") failed(answer.error)
+      if (phase === "listening" || phase === "transcribing") failed(answer.error, answer.microphone)
     }
   }
 
-  function failed(error) {
+  function failed(error, microphoneName) {
     daemon.connected = false
     if (error === "no-model") {
       readiness = ""
@@ -206,7 +238,7 @@ Item {
     } else if (error === "microphone") {
       say("󰍭", "The microphone stopped", "")
     } else if (error === "muted") {
-      say("󰍭", "The microphone is muted", "")
+      say("󰍭", Model.muted(microphoneName), "Unmute it in Settings → Sound")
     } else if (error === "busy") {
       say("󰀦", "Dictation is busy", "")
     } else {
@@ -311,7 +343,16 @@ Item {
     messageTimer.restart()
   }
 
-  Component.onCompleted: check()
+  // `dictation microphone --now`, again if asked while it runs.
+  function lookMicrophone() {
+    if (microphoneProc.running) microphoneProc.again = true
+    else microphoneProc.running = true
+  }
+
+  Component.onCompleted: {
+    check()
+    lookMicrophone()
+  }
 
   Connections {
     target: root.lockService
@@ -337,12 +378,45 @@ Item {
     onError: if (!connected) root.closed()
   }
 
-  PwObjectTracker { objects: [root.pipewireSource, root.recording].filter(node => !!node) }
+  // PipeWire's own nodes: a test's stand-ins, plain objects, have no
+  // ready, and are neither tracked nor listened to.
+  PwObjectTracker {
+    objects: [root.pipewireSource, root.recording, root.nextNode].filter(node => !!node && node.ready !== undefined)
+  }
 
   PwNodePeakMonitor {
     id: peakMonitor
-    node: root.recording
-    enabled: root.phase === "listening" && !!root.recording
+    node: root.recording && root.recording.ready !== undefined ? root.recording : null
+    enabled: root.phase === "listening" && !!node
+  }
+
+  Process {
+    id: microphoneProc
+    property bool again: false
+    command: [root.helper, "microphone", "--now"]
+    stdout: StdioCollector {
+      waitForEnd: true
+      onStreamFinished: root.nextMicrophone = Model.microphone(text)
+    }
+    onExited: {
+      if (!again) return
+      again = false
+      running = true
+    }
+  }
+
+  // Inputs come and go in bursts (a headset's profile switching): asked
+  // once they settle.
+  Timer {
+    id: microphoneLater
+    interval: 300
+    onTriggered: root.lookMicrophone()
+  }
+
+  // A lid shut, or opened, with a display beside it.
+  Connections {
+    target: Quickshell
+    function onScreensChanged() { microphoneLater.restart() }
   }
 
   Process {
@@ -428,6 +502,8 @@ Item {
     function toggle(): string { return root.toggle() }
     function cancel(): string { root.cancel(); return "ok" }
     function refresh(): string { root.check(); return "ok" }
+    // The user's choice changed (`nova dictation microphone`).
+    function microphone(): string { root.lookMicrophone(); return "ok" }
     function state(): string { return root.phase }
     function download(): string { return root.download() }
     function stopDownload(): string { root.stopDownload(); return "ok" }

@@ -11,7 +11,9 @@ import "plugins/dictation" as DictationPlugin
 // stand-in Unix socket: start, listening, finish and words pasted; finish
 // queued before the connection opens; cancel flushed before closing; the
 // daemon closing mid-dictation (while listening and while transcribing);
-// "busy"; empty words ("Nothing heard"); and an unreachable socket.
+// "busy"; empty words ("Nothing heard"); the microphone worked out ahead
+// named in the start, and a muted one said by its name, by the shell or by
+// the daemon; and an unreachable socket.
 ShellRoot {
   id: test
 
@@ -37,6 +39,14 @@ ShellRoot {
       server.active = true
       next.start()
     }
+  }
+
+  // nova-dictationd's choice ahead, as the stand-in helper answers it.
+  Process {
+    id: writeMic
+    property bool done: false
+    command: ["sh", "-c", "printf 'desk.mic\\tDesk Mic\\t\\n' >\"$HOME/microphone-now\""]
+    onExited: done = true
   }
 
   Process {
@@ -255,7 +265,69 @@ ShellRoot {
       return true
     },
 
-    // 8. Unreachable socket -> "Dictation could not start".
+    // 8. The microphone worked out ahead is named in the start.
+    () => {
+      writeMic.running = true
+      return true
+    },
+    () => writeMic.done,
+    () => {
+      dictation.pipewireNodes = [{ name: "desk.mic", audio: { muted: false } }]
+      dictation.lookMicrophone()
+      return true
+    },
+    () => !!dictation.nextMicrophone && dictation.nextMicrophone.node === "desk.mic",
+    () => {
+      received = []
+      onLine = (c, line) => {
+        if (line.indexOf("start") === 0) reply(c, { type: "listening", microphone: "desk.mic" })
+      }
+      dictation.press()
+      return true
+    },
+    () => received.length === 1 && dictation.reached,
+    () => {
+      check(received[0] === "start desk.mic", "the start names the microphone worked out ahead (" + received[0] + ")")
+      check(dictation.microphone === "desk.mic", "and the wave follows the one the daemon names")
+      dictation.cancel()
+      return true
+    },
+    () => currentClient === null && dictation.microphone === null,
+
+    // 9. A muted microphone is said by its name, and nothing is asked.
+    () => {
+      received = []
+      dictation.pipewireNodes = [{ name: "desk.mic", audio: { muted: true } }]
+      dictation.press()
+      return true
+    },
+    () => dictation.phase === "message",
+    () => {
+      check(dictation.message === "Desk Mic is muted" && received.length === 0,
+        "a muted microphone is said by its name (" + dictation.message + "), and not opened")
+      return true
+    },
+
+    // 10. The daemon's word that it is muted, by its name.
+    () => {
+      received = []
+      dictation.pipewireNodes = [{ name: "desk.mic", audio: { muted: false } }]
+      onLine = (c, line) => {
+        if (line.indexOf("start") === 0) {
+          reply(c, { type: "error", error: "muted", microphone: "Desk Mic" })
+          closeClient(c)
+        }
+      }
+      dictation.press()
+      return true
+    },
+    () => dictation.phase === "message" && currentClient === null,
+    () => {
+      check(dictation.message === "Desk Mic is muted", "the daemon's muted says the microphone's name (" + dictation.message + ")")
+      return true
+    },
+
+    // 11. Unreachable socket -> "Dictation could not start".
     () => {
       server.active = false
       unlinkSock.done = false

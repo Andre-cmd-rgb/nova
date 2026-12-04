@@ -43,6 +43,19 @@ ShellRoot {
     check(words.type === "text" && words.text === 'Hola, "Ana". ', "its words, as they are pasted")
     check(Model.answer('{"type":"text","text":""}').text === "", "nothing heard is words too, none")
     check(Model.answer('{"type":"error","error":"no-model"}').error === "no-model", "and why it could not")
+    var muted = Model.answer('{"type":"error","error":"muted","microphone":"Digital Microphone"}')
+    check(muted.error === "muted" && muted.microphone === "Digital Microphone"
+      && Model.answer('{"type":"error","error":"busy"}').microphone === "", "a muted microphone by its name")
+    check(Model.muted("Digital Microphone") === "Digital Microphone is muted" && Model.muted("") === "The microphone is muted"
+      && Model.muted("Unknown") === "The microphone is muted", "said by its name, where it has one")
+
+    var next = Model.microphone(mic + "\tDigital Microphone\tHD 450SE\n")
+    check(JSON.stringify(next) === JSON.stringify({ node: mic, name: "Digital Microphone", standsInFor: "HD 450SE" }),
+      "the next microphone, as nova-dictationd chooses it ahead")
+    check(Model.microphone(mic + "\tDigital Microphone\t").standsInFor === "" && Model.microphone("") === null
+      && Model.microphone("\n") === null, "none where PipeWire did not answer")
+    check(Model.startLine(mic) === "start " + mic && Model.startLine("") === "start",
+      "named as the dictation starts, where there is one")
     check(Model.answer("").type === "" && Model.answer("{").type === "" && Model.answer("null").type === ""
       && Model.answer('{"type":"text","text":3}').type === "" && Model.answer('"text"').type === "",
       "a line that is none of those is nothing")
