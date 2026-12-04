@@ -150,8 +150,17 @@ opened() { # "id what DE"
     xdg_open "$SCRATCH/home/$file"
     opened "org.gnome.TextEditor $SCRATCH/home/$file generic"
   done
-  # A file:// link, as a browser's download list gives it.
+  # A file:// link, as a browser's download list gives it, with this
+  # computer's name for its host or none.
   xdg_open "file://$SCRATCH/home/a%20b.txt"
+  opened "org.gnome.TextEditor $SCRATCH/home/a b.txt generic"
+  : >"$SCRATCH/opened"
+  xdg_open "file://localhost$SCRATCH/home/a%2Ejson"
+  opened "org.gnome.TextEditor $SCRATCH/home/a.json generic"
+  # A path from where the app is.
+  : >"$SCRATCH/opened"
+  cd "$SCRATCH/home"
+  xdg_open "a b.txt"
   opened "org.gnome.TextEditor $SCRATCH/home/a b.txt generic"
   fails grep -q '^xdg-utils' "$SCRATCH/opened"
   [ ! -e "$SCRATCH/asked" ]
@@ -160,11 +169,17 @@ opened() { # "id what DE"
 # GIO reads a web page's type through GVfs: text/html, a kind of text/plain.
 # Where no browser was installed yet (a fresh install online before Chrome's
 # build), a link opened the page's source in Text Editor.
-@test "xdg-open: a link, and any address not of a file, goes to xdg-utils' own, as before" {
+@test "xdg-open: a link, and any address not of a file, goes to xdg-utils' own, as before, even where a file has its name" {
   xdg_utils 0
+  printf 'x\n' >"$SCRATCH/home/a.txt"
+  # A file named as a link is still a link to xdg-utils and to GIO: GIO
+  # took foo:bar for one, found no app, and no browser was tried.
+  mkdir "$SCRATCH/home/https:"
+  printf 'x\n' | tee "$SCRATCH/home/foo:bar" "$SCRATCH/home/mailto:x" >"$SCRATCH/home/https:/ex.txt"
+  cd "$SCRATCH/home"
   local link
   for link in https://example.org/ http://example.org/a.txt mailto:ada@example.org steam://run/1 tg://resolve?domain=x \
-    "file://$SCRATCH/home/a.txt?query=1"; do
+    "file://$SCRATCH/home/a.txt?query=1" "file://other$SCRATCH/home/a.txt" foo:bar mailto:x https:/ex.txt; do
     : >"$SCRATCH/opened"
     xdg_open "$link"
     [ "$(cat "$SCRATCH/opened")" = "xdg-utils $link" ]
@@ -192,6 +207,17 @@ opened() { # "id what DE"
     [ "$status" -eq 5 ]
     [ "$(cat "$SCRATCH/opened")" = "xdg-utils $SCRATCH/home/secret.txt" ]
   fi
+  # A file:// link with a % that is no byte, or a null one: said once, as a
+  # missing file is.
+  xdg_utils 0
+  : >"$SCRATCH/opened"
+  local link
+  for link in 'file:///a%zz.txt' 'file:///a%2' 'file:///a%00.txt'; do
+    run xdg_open "$link"
+    [ "$status" -eq 2 ]
+    [ "$output" = "xdg-open: '$link' is not a valid file link: a % must be followed by two hex digits, not 00" ]
+  done
+  [ ! -s "$SCRATCH/opened" ]
   # A type no app opens: GIO's error, once, and xdg-utils' "failed" status.
   xdg_utils 0
   : >"$SCRATCH/opened"

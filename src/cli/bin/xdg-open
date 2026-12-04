@@ -26,24 +26,34 @@ set -euo pipefail
 
 XDG_OPEN=${NOVA_XDG_OPEN:-/usr/bin/xdg-open}
 
-# The file's path: of a path as it is, or of a file:// link without a query
-# or a fragment, its %XX undone; nothing for anything else.
+# The file an argument names, read as xdg-utils and GIO read it: a file://
+# link on this computer, with no query or fragment, by its path, its %XX
+# undone; an argument with no scheme as the path it is; nothing for any
+# other link, even where a file has its name (foo:bar, mailto:x). A file://
+# link whose % is not followed by two hex digits, or stands for a null
+# byte, is refused (2).
+file=''
 file_of() { # argument
   local path
-  if [[ -e $1 ]]; then
-    printf '%s\n' "$1"
-  elif [[ $1 == file://* && $1 != *[?#]* ]]; then
-    path=${1#file://}
-    path=${path#localhost}
+  if [[ $1 == file://* ]]; then
+    [[ $1 != *[?#]* ]] || return 0
+    path=${1#file://localhost}
+    path=${path#file://"${HOSTNAME:-$(uname -n)}"}
+    path=${path#file://}
     [[ $path == /* ]] || return 0
+    if [[ ${path//%[[:xdigit:]][[:xdigit:]]/} == *%* || $path == *%00* ]]; then
+      echo "xdg-open: '$1' is not a valid file link: a % must be followed by two hex digits, not 00" >&2
+      return 2
+    fi
     path=${path//\\/\\\\}
-    printf '%b\n' "${path//%/\\x}"
+    printf -v file '%b' "${path//%/\\x}"
   elif [[ ! $1 =~ ^[A-Za-z][A-Za-z0-9+.-]*: ]]; then
-    printf '%s\n' "$1"
+    file=$1
   fi
 }
 
-file=''
-if (($# == 1)) && [[ $1 != -* ]]; then file=$(file_of "$1"); fi
+if (($# == 1)) && [[ $1 != -* ]]; then file_of "$1" || exit 2; fi
 if [[ -z $file || ! -e $file || ! -r $file ]]; then exec "$XDG_OPEN" "$@"; fi
-gio open -- "$1" || exit 4
+# A path GIO cannot take for a link, whatever its name.
+[[ $file == /* ]] || file=./$file
+gio open -- "$file" || exit 4
