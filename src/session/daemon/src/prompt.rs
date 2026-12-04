@@ -218,7 +218,32 @@ pub type Values = BTreeMap<String, String>;
 /// A dialog on the shell's card, open until done() or dropped.
 pub struct Dialog {
     stream: UnixStream,
-    reader: BufReader<UnixStream>,
+    reader: BufReader<Timed>,
+}
+
+/// The dialog's socket as its answer is read: each read waits only for
+/// what is left until <deadline>, so that an answer that trickles in, a
+/// byte at a time and each within the wait, does not outlast it.
+struct Timed {
+    stream: UnixStream,
+    deadline: Option<Instant>,
+}
+
+impl Read for Timed {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        let left = match self.deadline {
+            Some(deadline) => {
+                let left = deadline.saturating_duration_since(Instant::now());
+                if left.is_zero() {
+                    return Err(io::ErrorKind::TimedOut.into());
+                }
+                Some(left)
+            }
+            None => None,
+        };
+        self.stream.set_read_timeout(left)?;
+        self.stream.read(buf)
+    }
 }
 
 /// Another thread's hold on a dialog, to end it from there (the drive went,
@@ -240,7 +265,10 @@ impl Dialog {
 
     fn open_at(socket: &Path, ask: &Ask) -> io::Result<Dialog> {
         let stream = UnixStream::connect(socket)?;
-        let reader = BufReader::new(stream.try_clone()?);
+        let reader = BufReader::new(Timed {
+            stream: stream.try_clone()?,
+            deadline: None,
+        });
         let mut dialog = Dialog { stream, reader };
         dialog.send(&ask.line())?;
         Ok(dialog)
@@ -267,15 +295,8 @@ impl Dialog {
     }
 
     fn answer_by(&mut self, deadline: Option<Instant>) -> Option<Values> {
+        self.reader.get_mut().deadline = deadline;
         loop {
-            if let Some(deadline) = deadline {
-                // The reader's socket is this one: the wait is for both.
-                let left = deadline.saturating_duration_since(Instant::now());
-                if left.is_zero() {
-                    return None;
-                }
-                self.stream.set_read_timeout(Some(left)).ok()?;
-            }
             let mut line = Vec::new();
             match (&mut self.reader)
                 .take(LONGEST)
@@ -610,6 +631,33 @@ mod tests {
         assert!(started.elapsed() >= Duration::from_millis(200));
         drop(dialog);
         assert!(shell.join().unwrap().starts_with(r#"{"type":"ask""#));
+    }
+
+    #[test]
+    fn an_answer_that_trickles_in_past_the_wait_is_none() {
+        let (dir, listener) = listener();
+        let shell = thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut line = String::new();
+            BufReader::new(&stream).read_line(&mut line).unwrap();
+            // A byte every 30 ms, each well within the wait, the whole past it.
+            for byte in b"{\"type\":\"answer\",\"values\":{}}\n" {
+                if stream.write_all(&[*byte]).is_err() {
+                    return;
+                }
+                thread::sleep(Duration::from_millis(30));
+            }
+        });
+        let mut dialog = Dialog::open_at(&dir.path().join(SOCKET), &passphrase_ask()).unwrap();
+        let started = Instant::now();
+        assert_eq!(dialog.answer_within(Duration::from_millis(300)), None);
+        assert!(
+            started.elapsed() < Duration::from_millis(600),
+            "{:?}",
+            started.elapsed()
+        );
+        drop(dialog);
+        shell.join().unwrap();
     }
 
     #[test]
