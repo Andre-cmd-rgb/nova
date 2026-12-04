@@ -27,17 +27,17 @@
 # copied, a file a restart took first); the service never waits on its status.
 set -uo pipefail
 
+# The shell's one copy of a picture another program names (copy <from> <to>).
+# shellcheck source=../../Commons/picture-copy.sh
+source "$(dirname -- "${BASH_SOURCE[0]}")/../../Commons/picture-copy.sh"
+
 # The pictures <from>, copied to <to>. A sender names the file, which may grow,
-# block or be a pipe: it is read for 5 s and 5 MiB at most, into a file beside,
-# and only one that ends within both takes the copy's place.
-copy() {
+# block or be a pipe: picture-copy.sh takes a regular file alone, read for 5 s
+# and 5 MiB at most, and only one that ends within both takes the copy's
+# place.
+copies() {
   while (($# >= 2)); do
-    if [[ -f $1 ]] && timeout 5 head -c 5242881 -- "$1" >"$2.tmp" 2>/dev/null \
-      && (($(stat -c%s -- "$2.tmp") <= 5242880)); then
-      mv -f -- "$2.tmp" "$2"
-    else
-      rm -f -- "$2.tmp"
-    fi
+    copy "$1" "$2"
     shift 2
   done
 }
@@ -60,7 +60,7 @@ case $job in
     mkdir -p "$1" "$2" || exit 0
     dir=$1 json=$4 name=$3
     shift 4
-    copy "$@"
+    copies "$@"
     printf '%s\n' "$json" >"$dir/$name"
     ;;
   forget)
@@ -78,7 +78,7 @@ case $job in
     mkdir -p "$1" "$2" || exit 0
     history=$1 images=$2 commands=$3 name=$4 json=$5 limit=$6
     shift 6
-    copy "$@"
+    copies "$@"
     printf '%s\n' "$json" >"$history/$name" || exit 0
     trim "$history" "$images" "$commands" "$limit"
     ;;

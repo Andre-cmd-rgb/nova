@@ -1,4 +1,5 @@
 .pragma library
+.import "Pictures.js" as Pictures
 
 // Which apps use the camera, the microphone and the screen now, worked out
 // apart from Qt so that the tests reach it: Privacy.qml hands it PipeWire's
@@ -82,12 +83,13 @@ function streamNames(node) {
   return out
 }
 
-// An icon's name a stream gives, as an icon theme names its icons; "" for
-// anything else. A path or a URL is none: the app names the file, which may
-// be a pipe that would stall every picture the shell loads.
+// An icon's name a stream gives, as an icon theme names its icons
+// (Pictures.isIconName); "" for anything else. A path or a URL is none: the
+// app names the file, which may be a pipe that would stall every picture
+// the shell loads.
 function iconName(value) {
   var name = String(value || "").trim()
-  return /^[A-Za-z0-9_][A-Za-z0-9_.+-]*$/.test(name) ? name : ""
+  return Pictures.isIconName(name) ? name : ""
 }
 
 // Who uses each kind now, before their names are looked up: for each kind a

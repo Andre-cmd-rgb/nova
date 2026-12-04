@@ -9,6 +9,7 @@ singleton Charge Charge.qml
 singleton DataUsage DataUsage.qml
 singleton PowerModes PowerModes.qml
 singleton PowerSource PowerSource.qml
+singleton Pictures Pictures.qml
 singleton Privacy Privacy.qml
 singleton Rfkill Rfkill.qml
 singleton Color Color.qml
