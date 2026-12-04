@@ -35,6 +35,8 @@ setup() {
   # file keeps what was past its end: written whole here, as there.
   stub dd "args=(); for a; do [[ \$a == conv=notrunc ]] || args+=(\"\$a\"); done; exec $(command -v dd) \"\${args[@]}\""
   export PATH="$SCRATCH/bin:$PATH"
+  # Where the memory ends, as the firmware's map says: 0x880000000.
+  memory_map 0x0 0x9efff 'System RAM' 0x100000 0x87fffffff 'System RAM'
 }
 
 teardown() { teardown_scratch; }
@@ -273,6 +275,15 @@ EOF
   run nova_patch remove ram
   [ "$status" -eq 0 ]
   [ ! -e "$NOVA_ROOT/var/lib/nova/patch-ram-left-out" ]
+  # Where that cannot be removed, it stops nothing.
+  nova_patch ram 0x65c5f4e18
+  mkdir "$NOVA_ROOT/var/lib/nova/patch-ram-left-out"
+  : >"$NOVA_ROOT/var/lib/nova/patch-ram-left-out/x"
+  run nova_patch remove ram
+  [ "$status" -eq 0 ]
+  [[ $output == *"Removed ram"* ]]
+  [[ $output != *"rm: "* ]]
+  [ ! -e "$VAR" ]
 }
 
 @test "the end of the memory is the firmware's map's, which memmap= leaves as it was" {
@@ -296,6 +307,30 @@ EOF
   run nova_patch ram 0x87ffff000
   [ "$status" -eq 1 ]
   [[ $output == *"'0x87ffff000' is past the end of this computer's memory, 0x87ffff000"* ]]
+}
+
+@test "an end of the memory that cannot be told is said, once a run, and nothing past it is caught" {
+  # No firmware's map to read, and the kernel's in 0s, as anyone but root reads it.
+  rm -r "$NOVA_SYS/firmware/memmap"
+  printf '%s\n' '00000000-00000000 : System RAM' >"$NOVA_PROC/iomem"
+  local said="Could not tell where this computer's memory ends, so an address past the end is not caught."
+  run nova_patch ram 0x900000000
+  [ "$status" -eq 0 ]
+  # Said before the address is taken out of use, and not again as the
+  # firmware's list is written.
+  [[ $output == *"$said"$'\n'"Took the bad memory out of use now"* ]]
+  [ "$(grep -cF "$said" <<<"$output")" -eq 1 ]
+  [ "$(firmware_value)" = 'memmap=4K$0x900000000' ]
+  # Nothing to write: nothing to say.
+  run apply apply
+  [ "$status" -eq 0 ]
+  [[ $output != *"Could not tell"* ]]
+  # The list written into the firmware again, by apply alone: said there.
+  rm "$VAR"
+  run apply apply
+  [ "$status" -eq 0 ]
+  [ "$(grep -cF "$said" <<<"$output")" -eq 1 ]
+  [ "$(firmware_value)" = 'memmap=4K$0x900000000' ]
 }
 
 @test "pages this start's boot entry keeps out of use already are left alone" {
