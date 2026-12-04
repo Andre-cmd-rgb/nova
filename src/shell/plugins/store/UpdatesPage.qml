@@ -7,9 +7,9 @@ import "AppUpdates.js" as Updates
 
 // The App Center's Updates: each installed app that has a newer version,
 // Chrome and VS Code from their AUR recipes and Flathub's apps, with Update
-// for one and Update All; how far each is while the run goes; why one was
-// not updated; and the recipe of one that was held, to read before it is
-// built. Apps from Arch Linux are not here: they move with Nova's release,
+// for one and Update All, and Check Again; how far each is while the run
+// goes; why one was not updated; the recipe of one that was held, to read
+// before it is built; and whether Flathub's apps update by themselves. Apps from Arch Linux are not here: they move with Nova's release,
 // which Settings → Software Update installs.
 //
 // The store (Panel.qml) reads what is behind and runs the update; this only
@@ -62,14 +62,24 @@ ListView {
         font.bold: true
         textFormat: Text.PlainText
       }
-      Button {
+      Row {
         id: all
         anchors.right: parent.right
         anchors.verticalCenter: parent.verticalCenter
-        visible: list.count > 1 && !list.running && !list.novaBusy
-        text: "Update All"
-        bordered: true
-        onClicked: list.store.updateAll()
+        spacing: Style.space(8)
+        // What is behind is kept for half an hour: asked anew here.
+        Button {
+          visible: !list.running && list.store !== null && !list.store.behindReading
+          text: "Check Again"
+          bordered: true
+          onClicked: list.store.readBehind(true)
+        }
+        Button {
+          visible: list.count > 1 && !list.running && !list.novaBusy
+          text: "Update All"
+          bordered: true
+          onClicked: list.store.updateAll()
+        }
       }
     }
 
@@ -109,16 +119,41 @@ ListView {
         visible: !list.store.behindReading
         text: "Try Again"
         bordered: true
-        onClicked: list.store.readBehind()
+        onClicked: list.store.readBehind(true)
       }
     }
   }
 
-  footer: Caption {
+  footer: Column {
     x: list.inset
     width: list.width - 2 * list.margin
     topPadding: Style.space(16)
-    text: "Apps from Arch Linux are updated with Nova, in Settings → Software Update."
+    spacing: Style.space(12)
+
+    // Flathub's apps by themselves, once a day (nova-apps-autoupdate);
+    // Chrome and VS Code wait here, their recipes to be read first.
+    Row {
+      spacing: Style.space(10)
+      visible: list.store !== null && list.store.autoUpdate !== ""
+      ToggleSwitch {
+        id: autoSwitch
+        anchors.verticalCenter: parent.verticalCenter
+        checked: list.store !== null && list.store.autoUpdate === "on"
+        onToggled: list.store.setAutoUpdate(!checked)
+      }
+      Text {
+        anchors.verticalCenter: parent.verticalCenter
+        text: "Update Flathub apps automatically"
+        color: Commons.Color.foreground
+        font.family: Style.font.family
+        font.pixelSize: Style.font.body
+        textFormat: Text.PlainText
+      }
+    }
+    Caption {
+      width: parent.width
+      text: "Apps from Arch Linux are updated with Nova, in Settings → Software Update."
+    }
   }
 
   delegate: Column {

@@ -1,0 +1,161 @@
+#!/bin/bash
+
+# nova:summary=Update Flathub's apps by themselves once a day, or say whether they are, or turn it on or off
+# nova:args=[on | off | --run]
+
+# As the App Center's own setting, "Update Flathub apps automatically" on
+# its Updates page, on unless turned off: with no word, says "on" or "off";
+# on or off turns it so, for this account. --run is the user timer's
+# (nova-apps-autoupdate.timer): Flathub's apps updated with no question, as
+# an App Store's are, in the account's installation and the system's, at
+# most once a day.
+#
+# A run does nothing while it is off, nor within a day of the last that
+# updated, nor where it would be in the way or would cost: without the
+# network, on a metered connection (a phone's hotspot, as NetworkManager
+# tells it), nor while Nova's update runs (the root step's lock on
+# /run/nova-update.lock, nova update's service, or nova update in a
+# terminal of this session). The timer comes back every few hours, so a day spent on a
+# hotspot is caught up later. The system's installation needs no password
+# for an update (flatpak's own policy, for an active local session); one it
+# would ask for one is left alone, and so is the clean-up of what nothing
+# uses any more, unless that needs none either (Flathub's rule, for wheel).
+# Chrome and VS Code are not updated here: a change to their recipes is
+# read first, in the App Center's Updates.
+#
+# The setting is ~/.config/nova/flathub-auto-update, "off" or "on"; the day
+# is ~/.local/state/nova/flathub-auto-updated. NOVA_FLATPAK, NOVA_UPDATE_LOCK
+# and NOVA_AUTOUPDATE_EVERY (seconds between runs that update) are for tests.
+
+set -euo pipefail
+
+SETTING=${XDG_CONFIG_HOME:-$HOME/.config}/nova/flathub-auto-update
+STAMP=${XDG_STATE_HOME:-$HOME/.local/state}/nova/flathub-auto-updated
+FLATPAK=${NOVA_FLATPAK:-flatpak}
+LOCK=${NOVA_UPDATE_LOCK:-/run/nova-update.lock}
+EVERY=${NOVA_AUTOUPDATE_EVERY:-72000}
+
+usage() {
+  echo "Usage: nova-apps-autoupdate [on | off | --run]" >&2
+  exit 2
+}
+
+# Its help, by the nova-cmd-help beside it (on PATH or not), beside the
+# file itself, whatever link or relative path ran it: how it is run, from
+# its nova:args line, and the comment under its nova: lines.
+help() {
+  local self
+  self=$(readlink -f -- "${BASH_SOURCE[0]}")
+  "${self%/*}/nova-cmd-help" "$self"
+}
+
+say() { printf 'nova-apps-autoupdate: %s\n' "$*"; }
+
+setting() {
+  local word=''
+  read -r word 2>/dev/null <"$SETTING" || true
+  if [[ $word == off ]]; then echo off; else echo on; fi
+}
+
+set_to() { # on | off
+  mkdir -p "${SETTING%/*}"
+  printf '%s\n' "$1" >"$SETTING.part"
+  mv -f "$SETTING.part" "$SETTING"
+}
+
+# NetworkManager's word: its State 70 is online; Metered 1, or 3 (a guess of
+# yes: a phone's hotspot), is metered. No answer says neither.
+network() { # property
+  busctl --system get-property org.freedesktop.NetworkManager /org/freedesktop/NetworkManager \
+    org.freedesktop.NetworkManager "$1" 2>/dev/null
+}
+
+# Whether the root step holds the update's lock: read from /proc/locks,
+# which a look of its own (flock) would get in the way of, as the root step
+# takes it without waiting. By the file's inode alone: a lock's device there
+# is the file system's, which stat does not say on btrfs. One of another file
+# system's, at the same inode, puts a run off, which is no harm. The root
+# step's owner there is the flock(1) that took it, long gone: /proc/locks
+# shows such a lock in the first PID namespace, where the user service
+# runs, and leaves it out in one of its own.
+lock_held() {
+  local ino
+  ino=$(stat -L -c %i -- "$LOCK" 2>/dev/null) || return 1
+  awk -v ino="$ino" '{ for (i = 1; i <= NF; i++) if ($i ~ "^[0-9a-f]+:[0-9a-f]+:" ino "$") found = 1 } END { exit !found }' /proc/locks
+}
+
+# Why a run would be in the way, or would cost, now; nothing when it may go.
+held_by() {
+  local state metered
+  state=$(network State) || state=''
+  metered=$(network Metered) || metered=''
+  if [[ -n $state && $state != "u 70" ]]; then
+    echo "the computer is offline"
+  elif [[ $metered == "u 1" || $metered == "u 3" ]]; then
+    echo "the connection is metered"
+  elif lock_held || systemctl --user is-active --quiet nova-update.service 2>/dev/null ||
+    nova-session-pgrep -f -- '/nova-(update|apps-update)( |$)' >/dev/null 2>&1; then
+    echo "Nova is being updated"
+  fi
+}
+
+# Whether polkit lets this account do <action> of flatpak's without a
+# password: pkcheck asks nothing.
+allowed() { # action...
+  local action
+  for action in "$@"; do
+    pkcheck --action-id "org.freedesktop.Flatpak.$action" --process $$ >/dev/null 2>&1 || return 1
+  done
+}
+
+run() {
+  local why now last=0 scope status=0 drivers
+  if [[ $(setting) == off ]]; then
+    say "off: Flathub's apps are updated in the App Center"
+    return 0
+  fi
+  printf -v now '%(%s)T' -1
+  read -r last 2>/dev/null <"$STAMP" || true
+  [[ $last =~ ^[0-9]+$ ]] || last=0
+  if ((now - last < EVERY)); then
+    return 0
+  fi
+  why=$(held_by)
+  if [[ -n $why ]]; then
+    say "$why: Flathub's apps are updated on a later run"
+    return 0
+  fi
+  command -v "$FLATPAK" >/dev/null 2>&1 || return 0
+  drivers=$(nova-flatpak-gl drivers 2>/dev/null) || drivers=''
+  for scope in user system; do
+    [[ -n $("$FLATPAK" list "--$scope" --app --columns=application 2>/dev/null) ]] || continue
+    if [[ $scope == system ]] && ! allowed app-update runtime-update; then
+      say "the system's Flathub apps need a password to update: they are left for the App Center"
+      continue
+    fi
+    say "updating the Flathub apps of the $scope installation"
+    FLATPAK_GL_DRIVERS=$drivers "$FLATPAK" update "--$scope" -y --noninteractive </dev/null || status=1
+    if [[ $scope == user ]] || allowed app-uninstall runtime-uninstall; then
+      FLATPAK_GL_DRIVERS=$drivers "$FLATPAK" uninstall "--$scope" -y --noninteractive --unused </dev/null >/dev/null 2>&1 || true
+    fi
+  done
+  if ((status)); then
+    say "Flathub's apps could not all be updated: a later run tries again" >&2
+    return 1
+  fi
+  mkdir -p "${STAMP%/*}"
+  echo "$now" >"$STAMP"
+}
+
+case $# in
+  0) setting ;;
+  1)
+    case $1 in
+      on | off) set_to "$1" ;;
+      --run) run ;;
+      -h | --help) help ;;
+      *) usage ;;
+    esac
+    ;;
+  *) usage ;;
+esac

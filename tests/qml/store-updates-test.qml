@@ -2,6 +2,7 @@
 // stub: bin/nova-apps-installed apps
 // stub: bin/nova-apps-refresh apps
 // stub: bin/nova-apps-behind apps
+// stub: bin/nova-apps-autoupdate apps
 // stub: bin/nova-apps-shots apps
 // stub: bin/nova-apps-install nova-apps-install
 // stub: bin/nova-update-run record
@@ -17,9 +18,10 @@ import "plugins/store" as Store
 // how far it is while the others wait, and the list read again once it is
 // done; Update All; an app Flathub could not update, with why; a held
 // recipe read and built at the commit read; nothing to start while Nova's
-// own update runs. Then Chrome after an install that could not build it:
-// no Get while the system is to install it once online, Install Again once
-// that gave up.
+// own update runs; Check Again, and the list asked anew after a run; the
+// setting that updates Flathub's apps by themselves. Then Chrome after an
+// install that could not build it: no Get while the system is to install it
+// once online, Install Again once that gave up.
 ShellRoot {
   id: test
 
@@ -88,6 +90,18 @@ ShellRoot {
     var list = all(function (i) { return i.recipe !== undefined && i.novaBusy !== undefined })
     return list.length > 0 ? list[0] : null
   }
+
+  function autoSwitch() {
+    var list = all(function (i) { return i.toggled !== undefined && i.checked !== undefined && i.ringGap !== undefined && shown(i) })
+    return list.length > 0 ? list[0] : null
+  }
+
+  function count(line) {
+    calls.reload()
+    return String(calls.text()).split("\n").filter(function (l) { return l === line }).length
+  }
+
+  property int refreshes: 0
 
   function sidebarCount() {
     var list = all(function (i) { return i.number !== undefined && shown(i) })
@@ -191,7 +205,24 @@ ShellRoot {
       function () { return !store.appsRun.running && rows().length === 2 },
       function () {
         check(row("google-chrome") === null && sidebarCount() === 2, "done: the list is read again, without it")
+        check(called("nova-apps-behind --refresh"), "asked anew, past the half hour an answer is kept")
         check(test.told[test.told.length - 1] === "", "and the badge is told Chrome is up to date")
+      },
+      function () { return button("Check Again") !== null },
+      function () {
+        test.refreshes = count("nova-apps-behind --refresh")
+        button("Check Again").clicked()
+      },
+      function () { return count("nova-apps-behind --refresh") > test.refreshes },
+      function () {
+        check(true, "Check Again asks anew")
+        check(note("Update Flathub apps automatically") && autoSwitch() !== null && autoSwitch().checked, "Flathub's apps update by themselves, unless turned off")
+        autoSwitch().toggled()
+      },
+      function () { return called("nova-apps-autoupdate off") },
+      function () { return store.autoUpdate === "off" && !autoSwitch().checked },
+      function () {
+        check(true, "turned off from the Updates page")
         button("Update All").clicked()
       },
       function () { return called("nova-update-run --apps-only") },

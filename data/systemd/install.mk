@@ -4,9 +4,10 @@
 # sizes at boot, systemd-oomd), the desktop's larger share of the CPU
 # (session.slice.d, docs/performance.md), BBR for what the computer sends
 # (with its module), and the ntsync module Wine and Proton use, loaded at boot. The monitor
-# recovery, the speaker tuning's login check, the look for failed services
-# and the check of Flatpak's NVIDIA runtime (nova-flatpak-gl) are on for
-# everyone (the lock before sleep and Bluetooth pairing's questions are
+# recovery, the speaker tuning's login check, the look for failed services,
+# the check of Flatpak's NVIDIA runtime (nova-flatpak-gl) and the daily
+# update of Flathub's apps (nova-apps-autoupdate, which the App Center's
+# setting turns off) are on for everyone (the lock before sleep and Bluetooth pairing's questions are
 # nova-sessiond's, src/session); the tuning itself is enabled per machine by
 # nova-audio-tuning, which that check runs. Vendor config goes in /usr/lib
 # so /etc stays the administrator's.
@@ -39,6 +40,7 @@ install-systemd:
 	ln -sf ../nova-speaker-tuning-auto.service $(DESTDIR)$(SYSTEMD_USER)/graphical-session.target.wants/nova-speaker-tuning-auto.service
 	ln -sf ../nova-doctor-services.timer $(DESTDIR)$(SYSTEMD_USER)/graphical-session.target.wants/nova-doctor-services.timer
 	ln -sf ../nova-flatpak-gl.service $(DESTDIR)$(SYSTEMD_USER)/graphical-session.target.wants/nova-flatpak-gl.service
+	ln -sf ../nova-apps-autoupdate.timer $(DESTDIR)$(SYSTEMD_USER)/graphical-session.target.wants/nova-apps-autoupdate.timer
 	ln -sf ../nova-recover-internal-monitor.service $(DESTDIR)$(SYSTEMD_USER)/graphical-session-pre.target.wants/nova-recover-internal-monitor.service
 	for name in $(AUTOSTART_OFF); do \
 	  ln -sf /dev/null "$(DESTDIR)$(SYSTEMD_USER)/app-$$(printf %s "$$name" | sed 's/-/\\x2d/g')@autostart.service"; \

@@ -13,6 +13,7 @@ BIN=$REPO_ROOT/src/apps/bin
 setup() {
   setup_scratch
   export CALLS="$SCRATCH/calls" HAVE="$SCRATCH/installed.json"
+  export XDG_CACHE_HOME="$SCRATCH/cache"
   export NOVA_PATH="$SCRATCH/share" NOVA_APPS_APPLY="$SCRATCH/apply"
   # A computer of the test's own, not a portable Nova unless a test says so.
   export NOVA_PORTABLE_MARKER="$SCRATCH/portable"
@@ -414,6 +415,37 @@ status_of() { # id field
   run nova-apps-behind
   [ "$output" = '{"apps":[],"unreachable":[]}' ]
   fails grep -q remote-ls "$CALLS"
+}
+
+@test "behind: Flathub's answer is kept half an hour, while its apps are the same; --refresh asks anew" {
+  stub nova-apps-install 'echo "nova-apps-install $*" >>"$CALLS"'
+  printf 'org.gimp.GIMP\t3.0.4\tGIMP\taaa\n' >"$SCRATCH/have"
+  stub flatpak 'case "$1 $2" in
+    "list --user") cat "$SCRATCH/have" ;;
+    "list --system") ;;
+    "remote-ls --user") echo remote-ls >>"$CALLS"; printf "org.gimp.GIMP\t3.0.6\n" ;;
+  esac'
+  run nova-apps-behind
+  [ "$(jq -c '[.apps[] | .newer]' <<<"$output")" = '["3.0.6"]' ]
+  run nova-apps-behind
+  [ "$(jq -c '[.apps[] | .newer]' <<<"$output")" = '["3.0.6"]' ]
+  [ "$(grep -c remote-ls "$CALLS")" -eq 1 ]
+  [ "$(grep -c '^nova-apps-install --behind$' "$CALLS")" -eq 2 ]
+  # Updated: its commit moved, and Flathub is asked again.
+  printf 'org.gimp.GIMP\t3.0.6\tGIMP\tbbb\n' >"$SCRATCH/have"
+  run nova-apps-behind
+  [ "$(grep -c remote-ls "$CALLS")" -eq 2 ]
+  # Asked to: both anew, the AUR too.
+  run nova-apps-behind --refresh
+  [ "$status" -eq 0 ]
+  [ "$(grep -c remote-ls "$CALLS")" -eq 3 ]
+  grep -qx 'nova-apps-install --behind --fresh' "$CALLS"
+  # Old: asked again.
+  NOVA_UPDATE_CHECK_TTL=0 run nova-apps-behind
+  [ "$(grep -c remote-ls "$CALLS")" -eq 4 ]
+  run nova-apps-behind --now
+  [ "$status" -eq 2 ]
+  [[ $output == "Usage: nova-apps-behind [--refresh]" ]]
 }
 
 @test "installed: Chrome to come, as the browser service waits for it, or given up on, from its marks" {

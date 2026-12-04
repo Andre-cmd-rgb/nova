@@ -5,7 +5,8 @@ One window to find apps, install them, keep them up to date, open them and remov
 ## Using it
 
 - **Discover** starts with the best-known apps (a browser, VS Code, Steam, Spotify), then a hand-picked few of each kind. The sidebar has the kinds, **Installed** and **Updates**.
-- **Updates** lists each app that has a newer version, with the version you have and the new one, and how many beside it in the sidebar: **Update** for one, **Update All** for every one. Each says how far it is while it installs, and one that could not be updated says why, with Update to try again. `nova apps store --updates` opens it.
+- **Updates** lists each app that has a newer version, with the version you have and the new one, and how many beside it in the sidebar: **Update** for one, **Update All** for every one. Each says how far it is while it installs, and one that could not be updated says why, with Update to try again. What it found is kept for half an hour, as the bar's badge keeps it; **Check Again** asks now, and so does the end of an update. `nova apps store --updates` opens it.
+- **Update Flathub apps automatically**, at the bottom of Updates, is on unless you turn it off: once a day Flathub's apps update by themselves, with no password, as an App Store's do. Not while the computer is offline or on a metered connection (a phone's hotspot), nor while Nova updates: it tries again a few hours later. Chrome and VS Code still wait in Updates, as a change to their recipes is read first. `nova apps autoupdate off` turns it off from a terminal, and `nova apps autoupdate` says whether it is on.
 - **Search** is at the top of the sidebar (Ctrl+F); Return opens the first app found.
 - **An app's page** has its pictures, description, size and licence. **Get** installs it; **Open** starts it; **Remove…** asks once more. Where an app comes from more than one place, **From** picks which.
 - **Also installs**, on an Arch app's page, lists what comes with the app so that it works, counted in its size: VLC's plugins, Lutris's helpers (it downloads its own Wine), virt-manager's QEMU. They go with the app when nothing else needs them.
@@ -21,6 +22,7 @@ One window to find apps, install them, keep them up to date, open them and remov
 | `nova apps remove <app>` | remove it (a Flathub app's data in `~/.var/app/<id>` too) |
 | `nova apps list` | the installed apps |
 | `nova apps update` | bring Chrome, VS Code and Flathub's apps up to date |
+| `nova apps autoupdate [on \| off]` | whether Flathub's apps update by themselves once a day (on unless turned off), or turn it on or off |
 | `nova update --apps-only [--only <app>]` | the same, as Updates runs it: every app, or one (`google-chrome`, `visual-studio-code-bin` or a Flathub ID) |
 
 An `<app>` is its ID (`org.gimp.GIMP`), package (`gimp`) or name (`chrome`).
@@ -51,7 +53,7 @@ The menu lists the apps you installed and Nova's own (Files, Text Editor, the te
 <img src="images/store-updates.jpg" alt="The App Center at Updates: GIMP, Google Chrome, Krita and Visual Studio Code, each with the version installed and the new one and an Update button, Update All at the top, and 4 beside Updates in the sidebar" width="720">
 
 - Nova's own updates are in Settings, and the apps' updates are in the App Center. [Settings → Software Update](updates.md) installs Nova's release, which brings Arch's apps with it: they are part of the system. The App Center's **Updates** has the apps outside it, Chrome and VS Code (built on your computer) and Flathub's. **`nova update`** in a terminal does both, with one password.
-- Updating Chrome and VS Code asks for your password once, for both; Flathub's apps need none. A recipe of Chrome's or VS Code's that changed more than its version waits in Updates, with **Review…**: it shows the change, and **Build** builds that recipe and no later one.
+- Updating Chrome and VS Code asks for your password once, for both; Flathub's apps need none, and update by themselves once a day unless you turn that off. The system's Flathub installation needs no password for an update either (flatpak's own policy, for the person at the computer); where it would ask for one, the daily update leaves it for Updates. A recipe of Chrome's or VS Code's that changed more than its version waits in Updates, with **Review…**: it shows the change, and **Build** builds that recipe and no later one.
 - Arch installs go through `pkexec /usr/lib/nova/nova-apps-apply`, which installs or removes one app from Arch's catalog, what its recipe adds and the graphics drivers it needs, never a library or a part of Nova.
 - **Never a partial upgrade.** It installs with `pacman -S --needed`, never `-Sy`, against the release's pinned snapshot; it refuses while packages are behind their lists (update first), after an update that stopped halfway, and while another update or install runs. Chrome and VS Code, built on your computer, go in under the same rule when they go in on their own, without a release, however they are built: from Settings, the App Center, or `nova apps install` and `nova apps update` in a terminal, each goes in through `nova-update-apply --packages-only` (in a terminal, sudo asks for your password).
 

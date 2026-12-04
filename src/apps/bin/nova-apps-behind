@@ -1,6 +1,7 @@
 #!/bin/bash
 
 # nova:summary=Print the installed apps that have an update, as JSON, for the App Center's Updates
+# nova:args=[--refresh]
 # nova:hidden=true
 
 # The apps outside Nova's release that are behind: Chrome and VS Code against
@@ -14,15 +15,55 @@
 #   unreachable  where no answer could be had: "aur", "flathub"
 #
 # Apps from Arch Linux are not here: they move with Nova's release, which
-# Settings → Software Update installs. Both answers come from the network; nothing is changed.
+# Settings → Software Update installs. Both answers come from the network,
+# and each is kept for half an hour (NOVA_UPDATE_CHECK_TTL, nova update
+# --check's time): the AUR's by nova apps install, shared with nova update
+# --check, and Flathub's here, for as long as the installation's apps are
+# the ones it was had for. --refresh asks both anew: the App Center's Check
+# Again, and its read after an update. Nothing is changed.
 
 set -euo pipefail
+
+usage() {
+  echo "Usage: nova-apps-behind [--refresh]" >&2
+  exit 2
+}
+
+refresh=0
+case $# in
+  0) ;;
+  1) [[ $1 == --refresh ]] || usage; refresh=1 ;;
+  *) usage ;;
+esac
+
+CACHE=${XDG_CACHE_HOME:-$HOME/.cache}/nova
+TTL=${NOVA_UPDATE_CHECK_TTL:-1800}
+
+# Flathub's updates for <scope>, whose apps are <have>: the answer kept for
+# them, while it is young enough, or a new one, kept. The installation's own
+# commit of each app is in <have>, so an update, or an app put in or taken
+# out, asks anew.
+flathub_newer() { # scope have
+  local file=$CACHE/flathub-updates-$1 at had now key answer
+  printf -v now '%(%s)T' -1
+  key=$(md5sum <<<"$2") key=${key%% *}
+  if ((!refresh)) && [[ -r $file ]] && { read -r at && read -r had; } <"$file" &&
+    [[ $at =~ ^[0-9]+$ && $had == "$key" ]] && ((now - at < TTL)); then
+    tail -n +3 "$file"
+    return 0
+  fi
+  answer=$(flatpak remote-ls "--$1" --updates --app --columns=application,version 2>/dev/null) || return 1
+  { mkdir -p "$CACHE" && printf '%s\n%s\n%s\n' "$now" "$key" "$answer" >"$file.part" && mv -f "$file.part" "$file"; } 2>/dev/null || true
+  printf '%s\n' "$answer"
+}
 
 # A line each, tab between: kind, package or app, installation, installed,
 # newer, name.
 rows=() unreachable=()
 
-if behind=$(nova-apps-install --behind 2>/dev/null); then
+fresh=()
+((!refresh)) || fresh=(--fresh)
+if behind=$(nova-apps-install --behind "${fresh[@]}" 2>/dev/null); then
   while read -r package version newer; do
     [[ -n $package ]] || continue
     rows+=("nova"$'\t'"$package"$'\t'"system"$'\t'"$version"$'\t'"$newer")
@@ -33,16 +74,16 @@ fi
 
 if command -v flatpak >/dev/null; then
   for scope in user system; do
-    have=$(flatpak list "--$scope" --app --columns=application,version,name 2>/dev/null) || continue
+    have=$(flatpak list "--$scope" --app --columns=application,version,name,active 2>/dev/null) || continue
     [[ -n $have ]] || continue
-    if ! newer=$(flatpak remote-ls "--$scope" --updates --app --columns=application,version 2>/dev/null); then
+    if ! newer=$(flathub_newer "$scope" "$have"); then
       [[ " ${unreachable[*]} " == *" flathub "* ]] || unreachable+=(flathub)
       continue
     fi
     # Read at a mark that is no blank: a tab is, and read takes two tabs
     # for one, which an app with no version has.
     declare -A installed=() names=()
-    while IFS=$'\x1f' read -r app version name; do
+    while IFS=$'\x1f' read -r app version name _; do
       [[ -z $app ]] || installed[$app]=$version names[$app]=$name
     done < <(tr '\t' '\037' <<<"$have")
     while IFS=$'\x1f' read -r app version; do

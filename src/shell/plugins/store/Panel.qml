@@ -23,6 +23,8 @@ import "AppUpdates.js" as AppUpdates
 //   nova-apps-run        an install or a removal, as a user service of its
 //                        own, which goes on with the window closed; how far
 //                        it is, in $XDG_RUNTIME_DIR/nova/apps/status.json
+//   nova-apps-autoupdate whether Flathub's apps update by themselves, and its
+//                        change (Updates)
 //   nova-apps-behind     the apps that have an update (Updates): Chrome and
 //                        VS Code against their AUR recipes, Flathub's
 //   nova-update-run      their update, nova update --apps-only, also a user
@@ -78,6 +80,12 @@ Item {
   // it is asked.
   property var behind: null
   property bool behindReading: false
+  // A read asked for anew while one was under way (Check Again, a run that
+  // ended): it follows that one.
+  property bool behindAgain: false
+  // Whether Flathub's apps update by themselves (nova-apps-autoupdate): "on",
+  // "off", or "" until it is known.
+  property string autoUpdate: ""
   readonly property var updateRows: AppUpdates.rows(behind, catalog)
 
   // The apps' update run, and Nova's, which has the same service.
@@ -113,17 +121,33 @@ Item {
     appsRun.start(AppUpdates.approveArgs(pkg, commit))
   }
 
-  function readBehind() {
-    if (behindProc.running) return
+  // What has an update: the answer kept for half an hour, or with <fresh>
+  // (Check Again, a run that ended) asked anew of the AUR and Flathub.
+  function readBehind(fresh) {
+    if (behindProc.running) {
+      if (fresh) behindAgain = true
+      return
+    }
     behindReading = true
+    behindProc.command = fresh ? ["nova-apps-behind", "--refresh"] : ["nova-apps-behind"]
     behindProc.running = true
   }
 
   // A run that ended changed what is behind, and what is installed.
   function ranUpdate() {
     if (!window.visible) return
-    readBehind()
+    readBehind(true)
     if (!installedProc.running) readInstalled()
+  }
+
+  function readAutoUpdate() {
+    if (!autoProc.running) autoProc.running = true
+  }
+
+  function setAutoUpdate(on) {
+    autoUpdate = on ? "on" : "off"
+    autoSetProc.command = ["nova-apps-autoupdate", autoUpdate]
+    autoSetProc.running = true
   }
 
   // What was found of Chrome and VS Code, for the bar's update badge.
@@ -238,6 +262,7 @@ Item {
     if (!installedProc.running) readInstalled()
     if (!refreshProc.running) refreshProc.running = true
     readBehind()
+    readAutoUpdate()
   }
 
   function readInstalled() {
@@ -406,7 +431,29 @@ Item {
         }
       }
     }
-    onExited: root.behindReading = false
+    onExited: {
+      root.behindReading = false
+      if (root.behindAgain) {
+        root.behindAgain = false
+        root.readBehind(true)
+      }
+    }
+  }
+
+  // Whether Flathub's apps update by themselves, and its change.
+  property Process autoProc: Process {
+    command: ["nova-apps-autoupdate"]
+    stdout: StdioCollector {
+      waitForEnd: true
+      onStreamFinished: {
+        var word = String(text).trim()
+        if (word === "on" || word === "off") root.autoUpdate = word
+      }
+    }
+  }
+  property Process autoSetProc: Process {
+    // A change that did not take is read back as it is.
+    onExited: root.readAutoUpdate()
   }
 
   // Chrome to come once online: what is installed is read again now and

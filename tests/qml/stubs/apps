@@ -11,7 +11,9 @@
 #                        under way in status.json, and a moment later done,
 #                        with the app installed
 #   nova-apps-behind     $HOME/behind.json, or nothing behind; each call is
-#                        noted in $HOME/stub-calls
+#                        noted in $HOME/stub-calls, with --refresh
+#   nova-apps-autoupdate $HOME/autoupdate, or on; on or off written there,
+#                        and noted
 #   nova-apps-refresh, nova-apps-shots, nova-apps-size: nothing to say
 name=$(basename "$0")
 case $name in
@@ -80,11 +82,19 @@ EOF
     ;;
   nova-apps-size) echo "0 0" ;;
   nova-apps-behind)
-    echo "$name" >>"$HOME/stub-calls"
+    echo "$name${1:+ $*}" >>"$HOME/stub-calls"
     if [ -f "$HOME/behind.json" ]; then
       cat "$HOME/behind.json"
     else
       echo '{"apps":[],"unreachable":[]}'
+    fi
+    ;;
+  nova-apps-autoupdate)
+    if [ $# -eq 0 ]; then
+      cat "$HOME/autoupdate" 2>/dev/null || echo on
+    else
+      echo "$name $*" >>"$HOME/stub-calls"
+      echo "$1" >"$HOME/autoupdate"
     fi
     ;;
   *) ;;

@@ -1,0 +1,17 @@
+[Unit]
+Description=Update Flathub's apps by themselves, once a day
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Timer]
+# A while after login, then every few hours, at a time of its own each
+# time: a run that updated waits a day (nova-apps-autoupdate), and one that
+# could not (offline, a metered connection, Nova's update running) is tried
+# again on the next.
+OnActiveSec=20min
+OnUnitActiveSec=3h
+RandomizedDelaySec=30min
+AccuracySec=10min
+
+[Install]
+WantedBy=graphical-session.target
