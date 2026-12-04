@@ -1,0 +1,16 @@
+# Chrome is no longer missing once it is in, however it came (the App
+# Center, nova apps install, or the system's own service): the mark that an
+# install's Chrome was given up on (/var/lib/nova/browser-failed, which
+# nova-browser-install leaves for the welcome and the App Center to offer it
+# again) goes. Its other mark, browser-pending, is the service's own to
+# remove, with its build folder, at its next run.
+[Trigger]
+Type = Package
+Operation = Install
+Operation = Upgrade
+Target = google-chrome
+
+[Action]
+Description = Chrome is installed: clearing the note that setup could not install it...
+When = PostTransaction
+Exec = /usr/bin/rm -f /var/lib/nova/browser-failed

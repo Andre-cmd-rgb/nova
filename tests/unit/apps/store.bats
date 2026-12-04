@@ -416,17 +416,42 @@ status_of() { # id field
   fails grep -q remote-ls "$CALLS"
 }
 
-@test "installed: Chrome to come once online, or given up on, from the browser service's marks" {
+@test "installed: Chrome to come, as the browser service waits for it, or given up on, from its marks" {
   export NOVA_BROWSER_PENDING=$SCRATCH/browser-pending NOVA_BROWSER_FAILED=$SCRATCH/browser-failed
   stub pacman 'exit 0'
+  # NetworkManager's answers, from files: online and not metered by default.
+  stub busctl 'case $6 in State) echo "u $(cat "$SCRATCH/state" 2>/dev/null || echo 70)" ;; Metered) echo "u $(cat "$SCRATCH/metered" 2>/dev/null || echo 4)" ;; esac'
   run "$BIN/nova-apps-installed"
   [ "$(jq -r .browser <<<"$output")" = "" ]
   touch "$NOVA_BROWSER_FAILED"
   run "$BIN/nova-apps-installed"
   [ "$(jq -r .browser <<<"$output")" = failed ]
+  # To come: online, the service tries on its own; Get tries now.
   touch "$NOVA_BROWSER_PENDING"
   run "$BIN/nova-apps-installed"
-  [ "$(jq -r .browser <<<"$output")" = pending ]
+  [ "$(jq -r .browser <<<"$output")" = later ]
+  echo 3 >"$SCRATCH/metered"
+  run "$BIN/nova-apps-installed"
+  [ "$(jq -r .browser <<<"$output")" = metered ]
+  echo 20 >"$SCRATCH/state"
+  run "$BIN/nova-apps-installed"
+  [ "$(jq -r .browser <<<"$output")" = offline ]
+  # No NetworkManager to ask: as the service, which then tries the AUR.
+  stub busctl 'exit 1'
+  run "$BIN/nova-apps-installed"
+  [ "$(jq -r .browser <<<"$output")" = later ]
+  # Installed, however it came: no mark is said.
+  stub pacman '[[ $1 == -Q && -z ${2:-} ]] && echo "google-chrome 142.0-1"; exit 0'
+  run "$BIN/nova-apps-installed"
+  [ "$(jq -r .browser <<<"$output")" = "" ]
+}
+
+@test "Chrome given up on after setup is no longer, once it is installed: a pacman hook clears the mark" {
+  local hook=$REPO_ROOT/src/apps/hooks/50-nova-browser-installed.hook
+  [ "$(sed -n 's/^Target = //p' "$hook")" = google-chrome ]
+  [ "$(sed -n 's/^Operation = //p' "$hook" | paste -sd,)" = Install,Upgrade ]
+  [ "$(sed -n 's/^Exec = //p' "$hook")" = "/usr/bin/rm -f /var/lib/nova/browser-failed" ]
+  grep -qx 'BROWSER_FAILED=${NOVA_BROWSER_FAILED:-/var/lib/nova/browser-failed}' "$BIN/nova-apps-installed"
 }
 
 # --- the front page's file -----------------------------------------------------------

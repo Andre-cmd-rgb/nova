@@ -63,7 +63,7 @@ Item {
     Caption {
       width: parent.width
       visible: tile.st.action !== "busy"
-      text: tile.st.action === "later" ? tile.st.note : tile.app ? tile.app.summary || "" : ""
+      text: tile.st.note || (tile.app ? tile.app.summary || "" : "")
       wrapMode: Text.NoWrap
       elide: Text.ElideRight
     }
@@ -80,14 +80,14 @@ Item {
     anchors.right: parent.right
     anchors.rightMargin: Style.space(10)
     anchors.verticalCenter: parent.verticalCenter
-    width: Style.space(64)
+    width: Math.max(Style.space(64), button.implicitWidth)
     height: button.implicitHeight
 
     Button {
       id: button
       anchors.fill: parent
       visible: tile.st.action === "get" || (tile.st.action === "open" && tile.store && tile.store.canOpen(tile.app))
-      text: tile.st.action === "open" ? "Open" : "Get"
+      text: tile.st.action === "open" ? "Open" : tile.st.getLabel || "Get"
       bordered: true
       onClicked: {
         if (tile.st.action === "open") tile.store.launch(tile.app)

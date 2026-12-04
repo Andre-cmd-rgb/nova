@@ -22,7 +22,10 @@ function keyOf(entry) {
   return entry && entry.kind === "nova" ? String(entry.package || "") : String((entry && entry.app) || "")
 }
 
-// The catalog's app an entry is, for its name and icon, or null.
+// The catalog's app an entry is, for its name and icon, or null. A Flathub
+// app the catalog has from elsewhere alone (Flathub's catalog not fetched
+// yet, or the app gone from it), by its ID: an AppStream ID is the app's,
+// wherever it comes from.
 function catalogApp(catalog, entry) {
   var apps = (catalog && catalog.apps) || []
   var key = keyOf(entry)
@@ -34,6 +37,7 @@ function catalogApp(catalog, entry) {
       if (entry.kind === "nova" ? s.package === key : s.app === key) return apps[i]
     }
   }
+  if (entry.kind === "flathub" && catalog && catalog.byId && catalog.byId[key]) return catalog.byId[key]
   return null
 }
 
@@ -71,10 +75,11 @@ function packages(behind) {
   return rows(behind, null).filter(function (r) { return r.kind === "nova" }).map(function (r) { return r.key })
 }
 
-// "141.0-1 → 142.0-1"
+// "141.0-1 → 142.0-1"; "Update available" where the versions say nothing:
+// a Flathub app rebuilt at the same version, or one with none.
 function versionText(row) {
-  if (!row.version) return row.newer
-  return row.newer ? row.version + " → " + row.newer : row.version
+  if (!row.newer || row.newer === row.version) return "Update available"
+  return row.version ? row.version + " → " + row.newer : row.newer
 }
 
 // What could not be checked, a sentence each.
@@ -140,7 +145,7 @@ function rowState(row, run, running, novaBusy) {
   }
   if (has(run && run.held, row.key)) {
     out.action = "review"
-    out.text = "Build recipe changed"
+    out.text = "The app's build instructions changed since you last reviewed them"
     return out
   }
   if (run && said(run.failed, row)) out.error = failureText(row, run)

@@ -10,7 +10,7 @@ One window to find apps, install them, keep them up to date, open them and remov
 - **An app's page** has its pictures, description, size and licence. **Get** installs it; **Open** starts it; **Remove…** asks once more. Where an app comes from more than one place, **From** picks which.
 - **Also installs**, on an Arch app's page, lists what comes with the app so that it works, counted in its size: VLC's plugins, Lutris's helpers (it downloads its own Wine), virt-manager's QEMU. They go with the app when nothing else needs them.
 - An install or an update carries on with the window closed; one that fails says why in a sentence.
-- **Chrome after an install with no internet**: the computer installs it by itself once it is online. Until then its page says so, with no Get; if that does not work, the page offers **Install Again**.
+- **Chrome after an install with no internet**: the computer installs it by itself once it is online. Until then its page says so, with no Get. Online, it waits for a connection that is not metered ("Waits for an unmetered connection.") and, after a try that did not work, tries again on its own ("Will try again later."): **Get** installs it now. Once the computer gives up, it says "It could not be installed.", with **Install Again**; Chrome installed any way clears that.
 - A web page's `appstream://` link (Flathub's **Install** button) opens the app's page.
 
 | Command | Does |

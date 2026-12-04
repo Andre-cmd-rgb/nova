@@ -8,10 +8,13 @@
 # "pacman", each package and its version; "explicit", the ones installed by
 # name; "nova", the ones the nova package needs, which are part of Nova and
 # are not removed; and "browser", how Chrome stands after an install that
-# could not build it: "pending" while the system's own service
-# (nova-browser-install) is to install it once online, "failed" once that
-# gave up, "" otherwise. The App Center matches its catalog against it;
-# nothing here reaches the network.
+# could not build it, while it is not installed: "offline", "metered" or
+# "later" while the system's own service (nova-browser-install) is to
+# install it, "failed" once that gave up, "" otherwise. The service waits
+# for the network, and for one that is not metered, and tries again on its
+# own minutes apart once it has one: the App Center offers Get for the last
+# two, to try now. The App Center matches its catalog against it; nothing
+# here reaches the network.
 
 set -euo pipefail
 
@@ -35,9 +38,26 @@ nova=$(LC_ALL=C pacman -Qi nova 2>/dev/null |
   tr -s ' ' '\n' | sed -E 's/[<>=].*//' | grep -vx -e '' -e None |
   jq -Rc . | jq -sc .) || nova='[]'
 
+# NetworkManager's word: its State 70 is online, and its Metered 1 or 3 (a
+# guess of yes: a phone's hotspot) metered, as the service reads it.
+network() { # property
+  busctl --system get-property org.freedesktop.NetworkManager /org/freedesktop/NetworkManager \
+    org.freedesktop.NetworkManager "$1" 2>/dev/null
+}
+
 browser=''
-if [[ -e $BROWSER_PENDING ]]; then
-  browser=pending
+if jq -e 'has("google-chrome")' <<<"$packages" >/dev/null; then
+  browser=''
+elif [[ -e $BROWSER_PENDING ]]; then
+  state=$(network State) || state=''
+  metered=$(network Metered) || metered=''
+  if [[ -n $state && $state != "u 70" ]]; then
+    browser=offline
+  elif [[ $metered == "u 1" || $metered == "u 3" ]]; then
+    browser=metered
+  else
+    browser=later
+  fi
 elif [[ -e $BROWSER_FAILED ]]; then
   browser=failed
 fi

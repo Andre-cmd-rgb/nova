@@ -210,7 +210,7 @@ ShellRoot {
       function () { store.readBehind() },
       function () { return row("google-chrome") !== null && row("google-chrome").st.action === "review" },
       function () {
-        check(note("Build recipe changed") && button("Review…", row("google-chrome")) !== null && button("Update", row("google-chrome")) === null, "a held recipe: Review, and no Update")
+        check(note("The app's build instructions changed since you last reviewed them") && button("Review…", row("google-chrome")) !== null && button("Update", row("google-chrome")) === null, "a held recipe: Review, and no Update")
         check(note("Flathub's apps could not be checked: Flathub did not answer.") && button("Try Again") !== null, "what could not be checked is said, with another try")
         button("Review…", row("google-chrome")).clicked()
       },
@@ -234,11 +234,11 @@ ShellRoot {
       },
       function () { return !store.novaRun.running },
       function () {
-        write(home + "/installed.json", { flatpak: [], runtimes: [], pacman: { foot: "1.24.0-1" }, explicit: [], nova: ["foot"], browser: "pending" })
+        write(home + "/installed.json", { flatpak: [], runtimes: [], pacman: { foot: "1.24.0-1" }, explicit: [], nova: ["foot"], browser: "offline" })
       },
       function () { return !writer.running },
       function () { store.readInstalled() },
-      function () { return store.installed && store.installed.browser === "pending" },
+      function () { return store.installed && store.installed.browser === "offline" },
       function () {
         var st = store.statusOf(store.catalog.byId["com.google.Chrome"])
         check(st.action === "later" && st.note === "Installs by itself once online.", "Chrome to come once online: no Get")
@@ -249,7 +249,7 @@ ShellRoot {
       function () { return store.installed && store.installed.browser === "failed" },
       function () {
         var st = store.statusOf(store.catalog.byId["com.google.Chrome"])
-        check(st.action === "get" && st.getLabel === "Install Again" && st.note === "It could not be installed after setup.", "Chrome given up on: Install Again")
+        check(st.action === "get" && st.getLabel === "Install Again" && st.note === "It could not be installed.", "Chrome given up on: Install Again")
         var steam = store.statusOf(store.catalog.byId["com.valvesoftware.Steam"])
         check(steam.action === "get" && steam.getLabel === "Get" && steam.note === "", "another app is as it was")
       }

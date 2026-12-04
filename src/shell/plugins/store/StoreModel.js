@@ -10,7 +10,7 @@
 //              runtimes it needs: { name: { download, installed } }
 //   installed  nova-apps-installed: { flatpak: [{ app, installation,
 //              version }], runtimes, pacman: { name: version }, explicit,
-//              nova, browser: "pending" | "failed" | "" }
+//              nova, browser: "offline" | "metered" | "later" | "failed" | "" }
 //   jobs       $XDG_RUNTIME_DIR/nova/apps/status.json: { id: { action,
 //              source, state, progress, text, error, time } }
 
@@ -317,23 +317,27 @@ function jobOf(app, jobs) {
 }
 
 // Chrome after an install that could not build it (installed.browser): the
-// system installs it by itself once online ("pending"), or gave up
-// ("failed"). Only while it is not installed.
+// system installs it by itself once online ("offline"), waits for a
+// connection that is not metered ("metered"), or tries again on its own
+// ("later"); or it gave up ("failed"). Only while it is not installed.
 function browserMark(app, installed, from) {
   if (from || !installed || !installed.browser) return ""
   var chrome = ((app && app.sources) || []).some(function (s) { return s.kind === "nova" && s.package === "google-chrome" })
   return chrome ? String(installed.browser) : ""
 }
 
+// The system's service still to install Chrome: what is installed is read
+// again now and then, so that it says Open once that is done.
 function browserPending(installed) {
-  return !!installed && installed.browser === "pending"
+  return !!installed && ["offline", "metered", "later"].indexOf(installed.browser) >= 0
 }
 
 // What the page's button and the line under it say, and how far a job is:
 // { action: "get" | "open" | "busy" | "later", progress (0..1, or -1 while
 // not known), text, error, note, getLabel, removable, kept, removeNote }.
 // "later" is Chrome while the system is to install it once online: no Get,
-// so that no second build races that one. <waiting> is a job asked for that
+// which could not download it either. Waiting for a connection that is not
+// metered, or for its next try, it has Get, to install it now. <waiting> is a job asked for that
 // has not said anything yet (asked()).
 function status(app, installed, jobs, waiting) {
   var job = jobOf(app, jobs)
@@ -345,12 +349,16 @@ function status(app, installed, jobs, waiting) {
     out.removable = out.kept === ""
   }
   var mark = browserMark(app, installed, from)
-  if (mark === "pending") {
+  if (mark === "offline") {
     out.action = "later"
     out.note = "Installs by itself once online."
+  } else if (mark === "metered") {
+    out.note = "Waits for an unmetered connection."
+  } else if (mark === "later") {
+    out.note = "Will try again later."
   } else if (mark === "failed") {
     out.getLabel = "Install Again"
-    out.note = "It could not be installed after setup."
+    out.note = "It could not be installed."
   }
   if (waiting) {
     out.action = "busy"

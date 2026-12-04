@@ -129,7 +129,11 @@ ShellRoot {
     var code = Updates.rows({ apps: [{ kind: "nova", package: "visual-studio-code-bin", version: "1.0-1", newer: "1.1-1" }] }, catalog)
     check(rows.map(function (r) { return r.name }).join(",") === "GIMP,Google Chrome,Krita" && gimpRow.app === catalog.byId["org.gimp.GIMP"] && chromeRow.app === catalog.byId["com.google.Chrome"]
       && code.length === 1 && code[0].name === "VS Code" && code[0].app.id === "visual-studio-code-bin", "the rows by name, the catalog's app where it has one, else its own name")
-    check(Updates.versionText(chromeRow) === "141.0-1 → 142.0-1" && Updates.versionText(kritaRow) === "5.2", "both versions, or the one known")
+    var paint = Updates.rows({ apps: [{ kind: "flathub", app: "paint", name: "Paint (Flathub)", installation: "user", version: "1", newer: "2" }] }, catalog)
+    check(paint[0].app === catalog.byId.paint && paint[0].name === "Paint", "a Flathub app the catalog has from Arch alone: the catalog's, by its ID, for its icon")
+    check(Updates.versionText(chromeRow) === "141.0-1 → 142.0-1" && Updates.versionText(kritaRow) === "Update available"
+      && Updates.versionText({ version: "1.0", newer: "1.0" }) === "Update available" && Updates.versionText({ version: "", newer: "2.0" }) === "2.0",
+      "both versions; where they say nothing (no newer one, or the same: a rebuild), that there is an update")
     check(Updates.packages(behind) === null && JSON.stringify(Updates.packages({ apps: behind.apps, unreachable: [] })) === '["google-chrome"]', "Chrome and VS Code for the badge, unless the AUR did not answer")
     check(Updates.unreachableText(behind) === "Chrome and VS Code could not be checked: the AUR did not answer.", "what could not be checked")
     var all = { state: "running", text: "Building", progress: -1, only: "", at: ["google-chrome"], apps: [], failed: [] }
@@ -150,9 +154,18 @@ ShellRoot {
     check(Updates.reviewCommit(text) === sha && Updates.reviewCommit("no commit\n") === "" && Updates.reviewBody(text).indexOf("diff --git") === 0, "the commit a review read, and the change without it")
 
     var chrome = { id: "com.google.Chrome", name: "Google Chrome", sources: [{ kind: "nova", package: "google-chrome" }] }
-    check(Model.status(chrome, { pacman: {}, browser: "pending" }, {}, false).action === "later", "Chrome to come once online: no Get")
-    check(Model.status(chrome, { pacman: { "google-chrome": "142.0-1" }, browser: "pending" }, {}, false).action === "open", "installed after all: Open, whatever the mark")
-    check(Model.status(gimp, { pacman: {}, browser: "pending" }, {}, false).action === "get", "the mark is Chrome's alone")
+    var offline = Model.status(chrome, { pacman: {}, browser: "offline" }, {}, false)
+    check(offline.action === "later" && offline.note === "Installs by itself once online.", "Chrome to come once online: no Get")
+    var metered = Model.status(chrome, { pacman: {}, browser: "metered" }, {}, false)
+    var later = Model.status(chrome, { pacman: {}, browser: "later" }, {}, false)
+    check(metered.action === "get" && metered.getLabel === "Get" && metered.note === "Waits for an unmetered connection."
+      && later.action === "get" && later.note === "Will try again later.", "waiting for a connection that is not metered, or for the next try: Get, to try now")
+    var failed = Model.status(chrome, { pacman: {}, browser: "failed" }, {}, false)
+    check(failed.action === "get" && failed.getLabel === "Install Again" && failed.note === "It could not be installed.", "given up on: Install Again")
+    check(Model.browserPending({ browser: "metered" }) && Model.browserPending({ browser: "later" }) && Model.browserPending({ browser: "offline" })
+      && !Model.browserPending({ browser: "failed" }) && !Model.browserPending({ browser: "" }), "read again while the system is still to install it")
+    check(Model.status(chrome, { pacman: { "google-chrome": "142.0-1" }, browser: "later" }, {}, false).action === "open", "installed after all: Open, whatever the mark")
+    check(Model.status(gimp, { pacman: {}, browser: "offline" }, {}, false).action === "get", "the mark is Chrome's alone")
 
     console.log("DONE")
     Qt.quit()
