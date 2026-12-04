@@ -53,9 +53,11 @@ pub fn path() -> Option<PathBuf> {
 /// The most of a locale.conf that is read: a bigger file is none.
 pub const MOST: u64 = 64 * 1024;
 
-/// <file>'s text, where it is a regular file of MOST bytes at most; None
-/// for anything else. It is looked at before it is opened, as opening a
-/// FIFO waits for one to write to it.
+/// <file>'s text, where it is a regular file of MOST bytes at most with no
+/// NUL in it; None for anything else, as 10-nova and nova locale have it
+/// (sh's read would drop a NUL, and join what was on each side). It is
+/// looked at before it is opened, as opening a FIFO waits for one to write
+/// to it.
 pub fn read(file: &Path) -> Option<String> {
     let small = |kind: std::fs::Metadata| kind.is_file() && kind.len() <= MOST;
     if !small(std::fs::metadata(file).ok()?) {
@@ -67,8 +69,13 @@ pub fn read(file: &Path) -> Option<String> {
     }
     let mut bytes = Vec::new();
     opened.take(MOST + 1).read_to_end(&mut bytes).ok()?;
-    (bytes.len() as u64 <= MOST).then(|| String::from_utf8_lossy(&bytes).into_owned())
+    (bytes.len() as u64 <= MOST && !bytes.contains(&0))
+        .then(|| String::from_utf8_lossy(&bytes).into_owned())
 }
+
+/// The spaces of a line, as sh and sed read them in C: ASCII's alone, so a
+/// no-break space is part of a word, as it is in 10-nova and nova locale.
+const SPACES: [char; 5] = [' ', '\t', '\u{b}', '\u{c}', '\r'];
 
 /// What <text>, a locale.conf, sets: each locale variable it names, with a
 /// value that is a locale's name (or LANGUAGE's names, with colons), its
@@ -77,7 +84,7 @@ pub fn read(file: &Path) -> Option<String> {
 pub fn parse(text: &str) -> Vec<(&'static str, String)> {
     let mut set: Vec<(&'static str, String)> = Vec::new();
     for line in text.lines() {
-        let Some((key, value)) = line.trim_start().split_once('=') else {
+        let Some((key, value)) = line.trim_start_matches(SPACES).split_once('=') else {
             continue;
         };
         let Some(&name) = VARIABLES.iter().find(|name| **name == key) else {
@@ -85,7 +92,7 @@ pub fn parse(text: &str) -> Vec<(&'static str, String)> {
         };
         // Up to the first space, as sh reads it: what follows is another
         // word, or a comment.
-        let value = value.split(char::is_whitespace).next().unwrap_or("");
+        let value = value.split(SPACES).next().unwrap_or("");
         let value = value.strip_prefix(['"', '\'']).unwrap_or(value);
         let value = value.strip_suffix(['"', '\'']).unwrap_or(value);
         if value.is_empty()
@@ -197,10 +204,11 @@ mod tests {
 
     #[test]
     fn a_file_is_read_as_10_nova_and_nova_locale_read_it() {
-        // The same file each one's tests read.
-        let text = include_str!("../../../../tests/unit/session/fixtures/locale.conf");
+        // The same file each one's tests read, not all of it UTF-8, as read
+        // has it.
+        let text = include_bytes!("../../../../tests/unit/session/fixtures/locale.conf");
         assert_eq!(
-            parse(text),
+            parse(&String::from_utf8_lossy(text)),
             vec![
                 ("LANG", "it_IT.UTF-8".to_owned()),
                 ("LC_TIME", "en_GB.UTF-8".to_owned()),
@@ -229,6 +237,14 @@ mod tests {
         std::os::unix::fs::symlink("/dev/zero", &file).unwrap();
         assert_eq!(read(&file), None);
         assert_eq!(read(&dir.path().join("none")), None);
+        // A NUL in it: none, as for 10-nova and nova locale.
+        let nul = include_bytes!("../../../../tests/unit/session/fixtures/locale-nul.conf");
+        std::fs::remove_file(&file).unwrap();
+        std::fs::write(&file, nul).unwrap();
+        assert_eq!(read(&file), None);
+        let without: Vec<u8> = nul.iter().filter(|byte| **byte != 0).copied().collect();
+        std::fs::write(&file, without).unwrap();
+        assert!(read(&file).is_some());
     }
 
     fn all_made(_: &str) -> bool {

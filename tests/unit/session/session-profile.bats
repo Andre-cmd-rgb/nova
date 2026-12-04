@@ -150,10 +150,26 @@ EOF
   # what it sets.
   cp "$BATS_TEST_DIRNAME/fixtures/locale.conf" "$HOME/.config/locale.conf"
   run env -i HOME="$HOME" PATH="$SCRATCH/bin:/usr/bin" SHELL=/bin/bash LANG=en_US.UTF-8 \
-    sh -c 'cd "$HOME"; . "$1"; echo "lang=$LANG time=$LC_TIME language=$LANGUAGE paper=${LC_PAPER-unset} numeric=${LC_NUMERIC-unset} monetary=${LC_MONETARY-unset} all=${LC_ALL-unset}"' _ "$SCRATCH/10-nova"
+    sh -c 'cd "$HOME"; . "$1"; echo "lang=$LANG time=$LC_TIME language=$LANGUAGE"; env | grep "^LC_" | sort | tr "\n" " "' _ "$SCRATCH/10-nova"
   [ "$status" -eq 0 ]
-  [[ $output == *"lang=it_IT.UTF-8 time=en_GB.UTF-8 language=it:en paper=unset numeric=unset monetary=unset all=unset"* ]]
+  [[ $output == *"lang=it_IT.UTF-8 time=en_GB.UTF-8 language=it:en"* ]]
+  # LC_TIME's, and no other: the lines the file passes over name
+  # locales made here, so that it is the reading that leaves them out.
+  [ "${lines[-1]}" = "LC_TIME=en_GB.UTF-8 " ]
   [ ! -e "$HOME/ran" ]
+  # With a NUL in it, no file: the login's LANG holds, and LC_TIME is none.
+  cp "$BATS_TEST_DIRNAME/fixtures/locale-nul.conf" "$HOME/.config/locale.conf"
+  run env -i HOME="$HOME" PATH="$SCRATCH/bin:/usr/bin" SHELL=/bin/bash LANG=en_US.UTF-8 \
+    sh -c '. "$1"; echo "lang=$LANG time=${LC_TIME-unset}"' _ "$SCRATCH/10-nova"
+  [ "$status" -eq 0 ]
+  [[ $output == *"lang=en_US.UTF-8 time=unset"* ]]
+  # 64 KiB of spaces before a line are taken off in a moment, not in time
+  # that grows as the square of their number (some 3 s here).
+  { head -c 65500 /dev/zero | tr '\0' ' '; echo LANG=it_IT.UTF-8; } >"$HOME/.config/locale.conf"
+  run timeout 1.5 env -i HOME="$HOME" PATH="$SCRATCH/bin:/usr/bin" SHELL=/bin/bash LANG=en_US.UTF-8 \
+    sh -c '. "$1"; echo "lang=$LANG"' _ "$SCRATCH/10-nova"
+  [ "$status" -eq 0 ]
+  [[ $output == *"lang=it_IT.UTF-8"* ]]
   # A locale glibc has not made is never set, not even for a moment: sh
   # would say "setlocale: LC_TIME: cannot change locale" into the login.
   # (The login brings a LANG, as greetd's does, so that Arch's locale.sh

@@ -66,19 +66,25 @@ help() {
 }
 
 # A locale.conf as 10-nova and nova-launch read one: a regular file of 64
-# KiB at most. Anything else is none: a FIFO or a device would hold
-# Settings up.
+# KiB at most, with no NUL in it. Anything else is none: a FIFO or a device
+# would hold Settings up, and sh's read would drop a NUL.
 readable() { # file
-  [[ -f $1 && -r $1 ]] && (($(wc -c <"$1") <= 65536))
+  local size
+  [[ -f $1 && -r $1 ]] || return 1
+  size=$(wc -c <"$1")
+  ((size <= 65536)) && (($(tr -d '\000' <"$1" | wc -c) == size))
 }
 
 # A locale.conf's <variable>, as 10-nova and nova-launch read it: the last
 # line that sets it, with spaces before it or not, the value up to the
 # first space, a quote off each end, a locale's name (LANGUAGE's names,
-# with colons); nothing where it has none.
+# with colons); nothing where it has none. In C, as for each look at the
+# file's lines: a space is ASCII's, not an em space, and a byte that is
+# not UTF-8 (a Latin-1 comment) is a character, not the end of the line's
+# match or a binary file.
 conf_value() { # file variable
   readable "$1" || return 0
-  sed -n -E "s/^[[:space:]]*$2=[\"']?([A-Za-z0-9_.@:-]+)[\"']?([[:space:]].*)?$/\1/p" -- "$1" | tail -n 1
+  LC_ALL=C sed -n -E "s/^[[:space:]]*$2=[\"']?([A-Za-z0-9_.@:-]+)[\"']?([[:space:]].*)?$/\1/p" -- "$1" | tail -n 1
 }
 
 # The file that holds the locale: the account's, else the system's.
@@ -270,10 +276,11 @@ write_conf() { # name variable... [-- other...]
   pattern=$(IFS='|'; echo "${set[*]}${*:+|$*}")
   {
     if readable "$OWN_CONF"; then
-      grep -vE "^[[:space:]]*($pattern)=" "$OWN_CONF" || true
+      LC_ALL=C grep -vE "^[[:space:]]*($pattern)=" "$OWN_CONF" || true
     elif readable "$SYSTEM_CONF"; then
       # The system's locale lines alone, a variable of its own each.
-      grep -E "^[[:space:]]*($(IFS='|'; echo "${VARIABLES[*]}"))=" "$SYSTEM_CONF" | grep -vE "^[[:space:]]*($pattern)=" || true
+      LC_ALL=C grep -E "^[[:space:]]*($(IFS='|'; echo "${VARIABLES[*]}"))=" "$SYSTEM_CONF" |
+        LC_ALL=C grep -vE "^[[:space:]]*($pattern)=" || true
     fi
     for variable in "${set[@]}"; do printf '%s=%s\n' "$variable" "$name"; done
   } >"$tmp"

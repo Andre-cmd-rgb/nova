@@ -132,6 +132,9 @@ own() { cat "$HOME/.config/locale.conf"; }
 }
 
 @test "locale.conf's lines are read as 10-nova and nova-launch read them" {
+  # In UTF-8, as a session runs it: an em space and a byte that is not
+  # UTF-8 are read as in C all the same.
+  export LC_ALL=C.UTF-8
   mkdir -p "$HOME/.config"
   # The file 10-nova's and nova-launch's tests read too, which says what it
   # sets.
@@ -139,6 +142,15 @@ own() { cat "$HOME/.config/locale.conf"; }
   run locale_ --json
   [ "$status" -eq 0 ]
   [ "$(jq -c '[.language.locale, .region.locale, .own]' <<<"$output")" = '["it_IT.UTF-8","en_GB.UTF-8",true]' ]
+  # Every variable, as the session is told them once the region is set:
+  # the locales the lines passed over name are made, so that it is the
+  # reading that leaves them out. The lines kept are kept as they were.
+  printf 'en_GB.utf8\nit_IT.utf8\n' >>"$MADE"
+  locale_ region en_GB.UTF-8
+  grep -qx 'systemctl --user set-environment LANG=it_IT.UTF-8 LANGUAGE=it:en LC_NUMERIC=en_GB.UTF-8 LC_TIME=en_GB.UTF-8 LC_MONETARY=en_GB.UTF-8 LC_PAPER=en_GB.UTF-8 LC_MEASUREMENT=en_GB.UTF-8' "$CALLS"
+  grep -qx 'systemctl --user unset-environment LC_CTYPE LC_COLLATE LC_MESSAGES LC_NAME LC_ADDRESS LC_TELEPHONE LC_IDENTIFICATION' "$CALLS"
+  [ "$(LC_ALL=C grep -vE '^(LC_TIME|LC_NUMERIC|LC_MONETARY|LC_MEASUREMENT|LC_PAPER)=' "$REPO_ROOT/tests/unit/session/fixtures/locale.conf" | LC_ALL=C grep -vE '^[[:space:]]*(LC_TIME|LC_NUMERIC|LC_MONETARY|LC_MEASUREMENT|LC_PAPER)=' | md5sum)" = \
+    "$(head -n -5 "$HOME/.config/locale.conf" | md5sum)" ]
 }
 
 @test "only a regular locale.conf of 64 KiB at most is read: Settings never waits on one" {
@@ -166,6 +178,16 @@ own() { cat "$HOME/.config/locale.conf"; }
   run timeout 10 "$REPO_ROOT/src/cli/bin/nova-locale" --json
   [ "$status" -eq 0 ]
   [ "$(jq -c '[.language.locale, .region.locale, .own]' <<<"$output")" = "$system" ]
+  # With a NUL in it, as 10-nova and nova-launch have it: no file, and not
+  # one to write over.
+  cp "$REPO_ROOT/tests/unit/session/fixtures/locale-nul.conf" "$conf"
+  run locale_ --json
+  [ "$status" -eq 0 ]
+  [ "$(jq -c '[.language.locale, .region.locale, .own]' <<<"$output")" = "$system" ]
+  run locale_ region en_US.UTF-8
+  [ "$status" -eq 1 ]
+  [[ $output == *"is not a text file of 64 KiB at most"* ]]
+  cmp "$conf" "$REPO_ROOT/tests/unit/session/fixtures/locale-nul.conf"
 }
 
 @test "with no session to tell, the change is made all the same" {
