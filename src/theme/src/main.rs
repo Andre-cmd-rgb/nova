@@ -8,6 +8,7 @@ mod color;
 mod error;
 mod fsutil;
 mod image;
+mod kind;
 mod palette;
 mod paths;
 mod picker;

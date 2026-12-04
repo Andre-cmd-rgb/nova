@@ -24,6 +24,7 @@ use std::process::{Command, Stdio};
 use crate::backdrop;
 use crate::error::{bail, Context, Error, Result};
 use crate::fsutil::{self, images_in, is_image, remove_if_present, replace_symlink};
+use crate::kind;
 use crate::paths::Paths;
 use crate::picker;
 use crate::picture::{self, Links, Picture};
@@ -243,7 +244,7 @@ fn position(paths: &Paths, images: &[PathBuf]) -> Option<usize> {
 pub fn add(paths: &Paths, images: &[&Path], links: Links) -> Result<Vec<PathBuf>> {
     let mut opened = Vec::with_capacity(images.len());
     for image in images {
-        if !is_image(image) {
+        if !kind::named(image) {
             bail!("{}: not a picture Nova can show", image.display());
         }
         opened.push(picture::open(image, links)?);
@@ -255,7 +256,7 @@ pub fn add(paths: &Paths, images: &[&Path], links: Links) -> Result<Vec<PathBuf>
 /// portal's, opened once, whose folder its card named), under the name of
 /// the file it is.
 pub fn add_open(paths: &Paths, picture: Picture, links: Links) -> Result<PathBuf> {
-    if !is_image(&picture.real) {
+    if !kind::named(&picture.real) {
         bail!("{}: not a picture Nova can show", picture.real.display());
     }
     let mut kept = keep(paths, vec![picture], links)?;
