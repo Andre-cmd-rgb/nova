@@ -135,6 +135,14 @@ impl SyncError {
     }
 }
 
+/// A calendar nested too deep to read is refused, as any calendar the sync
+/// cannot read is.
+impl From<ical::TooDeep> for SyncError {
+    fn from(e: ical::TooDeep) -> SyncError {
+        SyncError::error(e.to_string())
+    }
+}
+
 pub struct Settings {
     pub config_home: PathBuf,
     pub config_path: PathBuf,
@@ -485,7 +493,7 @@ fn sync_subscription(cal: &Json) -> Result<(), SyncError> {
     if !is_calendar(&text) {
         return Err(SyncError::error("The address does not give a calendar."));
     }
-    let mut root = parse(&text);
+    let mut root = parse(&text)?;
     let cal_c = calendar_of(&mut root);
     let named: Vec<String> = timezones(cal_c).into_iter().map(|(k, _)| k).collect();
     let items: Vec<ical::Component> = cal_c
@@ -702,7 +710,7 @@ fn cmd_subscribe() -> Result<(), SyncError> {
     if !is_calendar(&text) {
         return Err(SyncError::error("The address does not give a calendar."));
     }
-    let mut root = parse(&text);
+    let mut root = parse(&text)?;
     let named = dav::chars(
         unescape(value(calendar_of(&mut root), "X-WR-CALNAME")).trim(),
         80,

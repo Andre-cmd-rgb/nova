@@ -120,6 +120,10 @@ any is at the head of the program (`src/calendar/src/lib.rs`).
 
 A file that is gone, empty, or has lost most of its events at once is taken
 to be broken: nothing is deleted on the server, and the file gets them back.
+A calendar whose items are nested more than 64 deep (an event's alarm is
+three) is not read (`src/calendar/src/ical.rs`): a feed is refused with the
+calendar's error, a server's item is passed over, and the other calendars
+sync as ever.
 A calendar the server stops listing stays while it has changes not yet sent,
 and the list says so. A password goes only to its account's server (for
 iCloud, also to the partition of it the calendars are on).

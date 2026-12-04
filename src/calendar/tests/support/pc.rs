@@ -250,7 +250,7 @@ impl Pc {
 
     /// The items of a calendar's file by UID.
     pub fn items(&self, name: &str) -> Items {
-        let mut root = ical::parse(&self.text(name));
+        let mut root = ical::parse(&self.text(name)).expect("a calendar not nested too deep");
         Items(
             ical::groups(ical::calendar_of(&mut root))
                 .into_iter()
@@ -261,7 +261,8 @@ impl Pc {
     /// The file changed as the shell changes it: read, edited, written whole.
     pub fn edit(&self, name: &str, change: impl FnOnce(&mut Component)) {
         let path = self.path(name);
-        let mut root = ical::parse(&read_file(&path).ok().flatten().unwrap_or_default());
+        let mut root = ical::parse(&read_file(&path).ok().flatten().unwrap_or_default())
+            .expect("a calendar not nested too deep");
         change(ical::calendar_of(&mut root));
         fs::write(&path, ical::serialize(&root.children)).expect("the file is written");
     }
@@ -391,7 +392,11 @@ pub fn vevent(uid: &str, summary: &str, start: &str, end: &str, extra: &[&str]) 
 }
 
 pub fn new_component(cal: &mut Component, text: &str) {
-    cal.children.extend(ical::parse(text).children);
+    cal.children.extend(
+        ical::parse(text)
+            .expect("a calendar not nested too deep")
+            .children,
+    );
 }
 
 /// <name> (with its parameters) in place of every property of that name in
