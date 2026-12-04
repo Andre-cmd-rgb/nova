@@ -9,14 +9,17 @@
 # rebuilding the package"). Arch rebuilds it after a Qt update, but not with
 # it: Qt 6.12.1 came on 2026-11-25 and Arch's Quickshell was still the build
 # for 6.12.0 four days later. Nova's shell is Quickshell, so the release
-# builds its own with the Qt it ships, with two patches of Nova's, each
+# builds its own with the Qt it ships, with three patches of Nova's, each
 # with its how in its header:
 # - updates-on-stale-request.patch, without which a still window of the
 #   shell (its background, its bar's shade) could miss a change after a
 #   fullscreen window;
 # - desktop-entry-watch.patch, without which every file saved in the home
 #   (and in ~/.local/share) had the shell read every app's entry again, and
-#   the first Flatpak app installed was missing from the menu until then.
+#   the first Flatpak app installed was missing from the menu until then;
+# - pixel-data-sizes.patch, without which any app could crash the shell with
+#   a tray icon, or a notification's picture, that holds fewer bytes than
+#   the size it says, or a picture of another D-Bus type.
 # Upstream: https://git.outfoxxed.me/quickshell/quickshell, LGPL-3.0-only.
 #
 # Arch's PKGBUILD at its packaging commit 341378af (0.3.2-1,
@@ -30,25 +33,26 @@
 # package.
 #
 # pkgrel here is Arch's, then Nova's revision: 1.1 was Arch's 0.3.2-1, the
-# code as released, 1.2 added updates-on-stale-request.patch, and 1.3 adds
-# desktop-entry-watch.patch. The release workflow writes Arch's pkgrel from
-# the snapshot and puts the snapshot's Qt before the revision: 1.601200103
-# is revision 3 built against Qt 6.12.1. So a build against another Qt is
-# another version, and pacman installs it together with that Qt, on an
-# update and on a move back alike. pacman takes a package from the first
-# repository that has it, and [nova] comes first in pacman.conf, so this is
-# the one installed; being newer than Arch's build of the same pkgrel, it
-# replaces Arch's on a system that had it, as an ordinary update. The
-# release builds this only while pkgver is the snapshot's: a newer
-# Quickshell in Arch is released as Arch's, without the patches, until this
-# PKGBUILD is moved onto it (docs/packaging.md has how).
+# code as released, 1.2 added updates-on-stale-request.patch, 1.3
+# desktop-entry-watch.patch, and 1.4 adds pixel-data-sizes.patch. The
+# release workflow writes Arch's pkgrel from the snapshot and puts the
+# snapshot's Qt before the revision: 1.601200104 is revision 4 built against
+# Qt 6.12.1. So a build against another Qt is another version, and pacman
+# installs it together with that Qt, on an update and on a move back alike.
+# pacman takes a package from the first repository that has it, and [nova]
+# comes first in pacman.conf, so this is the one installed; being newer than
+# Arch's build of the same pkgrel, it replaces Arch's on a system that had
+# it, as an ordinary update. The release builds this only while pkgver is
+# the snapshot's: a newer Quickshell in Arch is released as Arch's, without
+# the patches, until this PKGBUILD is moved onto it (docs/packaging.md has
+# how).
 # CI's check builds it too, against the Qt it tests with, and runs the
 # shell's tests on it while pkgver is Arch's: the shell is tested on the
 # Quickshell a release ships.
 
 pkgname=quickshell
 pkgver=0.3.2
-pkgrel=1.3
+pkgrel=1.4
 pkgdesc="Flexible toolkit for making desktop shells with QtQuick (Nova's build, against the release's Qt)"
 arch=(x86_64)
 url="https://git.outfoxxed.me/$pkgname/$pkgname"
@@ -82,12 +86,14 @@ makedepends=(cli11
 options=(!debug)
 _archive="$pkgname-$pkgver"
 _patches=(updates-on-stale-request.patch
-          desktop-entry-watch.patch)
+          desktop-entry-watch.patch
+          pixel-data-sizes.patch)
 source=("$_archive.tar.gz::$url/archive/v$pkgver.tar.gz"
         "${_patches[@]}")
 sha256sums=('f14115a73c9fff6aa6399f924b632e88c3ce2cead2657f814a7825341f35baad'
             '0adaf64906efc7e55d7429003ae412977bad9b593dfc6191e51b3eb999ee3bf7'
-            'ae5af43c2b5e8ec9625c67110c475411721dcfc1860ed4d4007bcb836417d2c7')
+            'ae5af43c2b5e8ec9625c67110c475411721dcfc1860ed4d4007bcb836417d2c7'
+            'e36a8389ec156c1729256f26ab0993bfa27ee015a108d10ab5c2a4492ccd4657')
 
 prepare() {
 	cd "$pkgname"

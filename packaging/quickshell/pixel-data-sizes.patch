@@ -1,0 +1,414 @@
+services: drop raw pictures that hold less than the size they say
+
+A tray icon's IconPixmap and a notification's image-data hint are raw
+pixels with their size, and the size is taken as the app says, never
+checked against the bytes sent: DBusSniIconPixmap::createImage() and
+DBusNotificationImage::createImage() wrap the bytes in a QImage of that
+size, so a picture said to be larger than it is is read past its end.
+Any app on the session bus can send one. A tray icon of 65535x65535 in 4
+bytes crashes Quickshell in QImage::scaled(), at every start for as long
+as the app keeps it registered, and so does a notification's picture of
+4000x4000 in 16 bytes; one of 65535x65535 crashes or hangs it. A
+notification's rowstride other than width x channels, a bits-per-sample
+other than 8 and a channel count its alpha does not match are only
+warnings: the picture is read all the same, every row at QImage's own
+row length (the row rounded up to 4 bytes), so a picture of 3 channels
+with no padding, or of 4 with more, is read at the wrong place. The hint
+is read as (iiibiiay) whatever its D-Bus type: one of (i), ai or a{sv}
+aborts Quickshell in QDBusArgument. A tray icon's list is read whole,
+however long, and the little-endian copy of a pixmap takes 4 bytes for
+each of its bytes.
+
+A tray icon's pixmap whose bytes are fewer than width x height x 4, or
+over 1024 pixels a side, or of no size, is now left out of the list: the
+icon is drawn from its name or another of its pixmaps, or as an icon
+with none, as when an app sends no pixmap. The first 64 pixmaps of a
+list are read and the first 16 good ones kept; the rest is left unread.
+A list with pixmaps dropped or unread is one warning, saying how many,
+and at most one in 10 seconds, saying how many lists it did not warn of:
+one warning a pixmap, from an app sending 200,000 empty ones at each
+NewIcon, wrote 98 MB of log in 14 seconds and kept the main thread busy.
+
+A notification's hint of another type than (iiibiiay) is dropped, with a
+warning, and so is a picture with the wrong values above, a side of none
+or over 4096 pixels, a rowstride under width x channels, or fewer bytes
+than (height - 1) x rowstride + width x channels: the notification has
+no picture (or the image-path hint's, if it has one). A good one is
+copied row by row at the sender's rowstride, which may be wider than a
+row: the last row may lack its padding, as libnotify sends a GdkPixbuf's,
+and the picture is the QImage's own, not one that ends with the
+notification. NotificationImage holds the picture under a lock:
+updateProperties() reads a hint into a picture of its own and swaps it
+in, and requestImage(), which Qt calls on its image thread for an Image
+loaded asynchronously, draws from a copy taken under the lock, so a
+notification replaced meanwhile by a taller picture changes nothing it
+reads.
+
+Test: on a private session bus, a tray item with a good 8x8 pixmap and a
+1024x1024 one of 16 bytes, shown in a 16-pixel Image: before, the second
+was picked, the larger, and Quickshell crashed; now the first is drawn,
+in its colour. A tray item whose only pixmap is 65535x65535 in 4 bytes:
+before, a crash; now the missing-icon picture. Items with 64 pixmaps of
+1x1 and a 16x16 after them, and with 16 of 2x2 and the 16x16 after them:
+the small ones are drawn. Six items' dropped pixmaps, 200 of them in one
+list: one warning. A notification whose image-data is 4000x4000 in 16
+bytes: before, a crash; now no picture, and so for 65535x65535 in 4
+bytes, 4097x1 in 16388 bytes, a rowstride of 8 at a width of 4, alpha
+with 3 channels, and hints of the types (i), ai, a{sv} (image_data) and
+(iii) (icon_data). A 4x2 picture of 4 channels at a rowstride of 20, a
+3x2 of 3 at 9, and a 3x2 of 3 at 12 with its last row unpadded (21
+bytes): each row drawn in its colours. A 2048x2048 picture loaded
+asynchronously while the notification is replaced 30 times by a 1x4096
+one and back: Quickshell runs on, and the last picture shows.
+
+For Nova: packaging/quickshell/PKGBUILD applies this to Quickshell 0.3.2's
+release tarball (patch -Np1), after desktop-entry-watch.patch; its test is
+tests/qml/pixel-data-test.qml. Made against the tag v0.3.2.
+
+--- a/src/services/notifications/dbusimage.cpp
++++ b/src/services/notifications/dbusimage.cpp
+@@ -1,8 +1,12 @@
+ #include "dbusimage.hpp"
+ 
++#include <cstring>
++#include <utility>
++
+ #include <qdbusargument.h>
+ #include <qimage.h>
+ #include <qloggingcategory.h>
++#include <qmutex.h>
+ #include <qsize.h>
+ #include <qsysinfo.h>
+ #include <qtypes.h>
+@@ -14,18 +18,47 @@ namespace qs::service::notifications {
+ // NOLINTNEXTLINE(misc-use-internal-linkage)
+ QS_DECLARE_LOGGING_CATEGORY(logNotifications); // server.cpp
+ 
++namespace {
++// The most a notification's picture may measure on a side.
++constexpr qint32 MAX_IMAGE_SIDE = 4096;
++} // namespace
++
++bool DBusNotificationImage::isValid() const {
++	auto rowBytes = qint64(this->width) * (this->hasAlpha ? 4 : 3);
++	return this->width > 0 && this->height > 0 && this->width <= MAX_IMAGE_SIDE
++	    && this->height <= MAX_IMAGE_SIDE && this->rowstride >= rowBytes
++	    && this->data.size() >= qint64(this->rowstride) * (this->height - 1) + rowBytes;
++}
++
+ QImage DBusNotificationImage::createImage() const {
++	if (this->data.isEmpty() || !this->isValid()) return QImage();
++
+ 	auto format = this->hasAlpha ? QImage::Format_RGBA8888 : QImage::Format_RGB888;
++	auto rowBytes = qsizetype(this->width) * (this->hasAlpha ? 4 : 3);
++
++	// Row by row, at the sender's rowstride: the last row may lack its
++	// padding (libnotify sends it so), and the picture is the image's own,
++	// not one that ends with this notification.
++	auto image = QImage(this->width, this->height, format);
++	if (image.isNull()) return image;
+ 
+-	return QImage(
+-	    reinterpret_cast<const uchar*>(this->data.data()),
+-	    this->width,
+-	    this->height,
+-	    format
+-	);
++	for (qint32 y = 0; y < this->height; y++) {
++		memcpy(image.scanLine(y), this->data.constData() + qsizetype(y) * this->rowstride, rowBytes);
++	}
++
++	return image;
+ }
+ 
+ const QDBusArgument& operator>>(const QDBusArgument& argument, DBusNotificationImage& pixmap) {
++	pixmap = DBusNotificationImage();
++
++	// Read as another type, the hint would abort the shell.
++	if (argument.currentSignature() != QStringLiteral("(iiibiiay)")) {
++		qCWarning(logNotifications) << "Dropped a notification picture: its type is"
++		                            << argument.currentSignature() << "where (iiibiiay) is expected";
++		return argument;
++	}
++
+ 	argument.beginStructure();
+ 	argument >> pixmap.width;
+ 	argument >> pixmap.height;
+@@ -36,15 +69,35 @@ const QDBusArgument& operator>>(const QDBusArgument& argument, DBusNotificationI
+ 	argument >> pixmap.data;
+ 	argument.endStructure();
+ 
++	pixmap.rowstride = rowstride;
++	auto rowBytes = qint64(pixmap.width) * channels;
++
++	// A picture that does not hold what it says is dropped, never read past
++	// its end: no picture rather than a crash.
+ 	if (sampleBits != 8) {
+-		qCWarning(logNotifications) << "Unable to parse pixmap as sample count is incorrect. Got"
++		qCWarning(logNotifications) << "Dropped a notification picture: sample count is incorrect. Got"
+ 		                            << sampleBits << "expected" << 8;
++		pixmap.data.clear();
+ 	} else if (channels != (pixmap.hasAlpha ? 4 : 3)) {
+-		qCWarning(logNotifications) << "Unable to parse pixmap as channel count is incorrect."
+-		                            << "Got " << channels << "expected" << (pixmap.hasAlpha ? 4 : 3);
+-	} else if (rowstride != pixmap.width * channels) {
+-		qCWarning(logNotifications) << "Unable to parse pixmap as rowstride is incorrect. Got"
+-		                            << rowstride << "expected" << (pixmap.width * channels);
++		qCWarning(logNotifications) << "Dropped a notification picture: channel count is incorrect."
++		                            << "Got" << channels << "expected" << (pixmap.hasAlpha ? 4 : 3);
++		pixmap.data.clear();
++	} else if (pixmap.width <= 0 || pixmap.height <= 0 || pixmap.width > MAX_IMAGE_SIDE
++	           || pixmap.height > MAX_IMAGE_SIDE)
++	{
++		qCWarning(logNotifications).nospace()
++		    << "Dropped a notification picture of " << pixmap.width << "x" << pixmap.height
++		    << ": a side is none, or over " << MAX_IMAGE_SIDE << " pixels";
++		pixmap.data.clear();
++	} else if (rowstride < rowBytes) {
++		qCWarning(logNotifications) << "Dropped a notification picture: rowstride is too small. Got"
++		                            << rowstride << "expected at least" << rowBytes;
++		pixmap.data.clear();
++	} else if (pixmap.data.size() < qint64(rowstride) * (pixmap.height - 1) + rowBytes) {
++		qCWarning(logNotifications).nospace()
++		    << "Dropped a notification picture of " << pixmap.width << "x" << pixmap.height
++		    << " with " << pixmap.data.size() << " bytes: too few for its size";
++		pixmap.data.clear();
+ 	}
+ 
+ 	return argument;
+@@ -54,7 +107,7 @@ const QDBusArgument& operator<<(QDBusArgument& argument, const DBusNotificationI
+ 	argument.beginStructure();
+ 	argument << pixmap.width;
+ 	argument << pixmap.height;
+-	argument << pixmap.width * (pixmap.hasAlpha ? 4 : 3);
++	argument << pixmap.rowstride;
+ 	argument << pixmap.hasAlpha;
+ 	argument << 8;
+ 	argument << (pixmap.hasAlpha ? 4 : 3);
+@@ -63,9 +116,34 @@ const QDBusArgument& operator<<(QDBusArgument& argument, const DBusNotificationI
+ 	return argument;
+ }
+ 
++bool NotificationImage::hasData() const {
++	auto lock = QMutexLocker(&this->mutex);
++	return !this->image.data.isEmpty();
++}
++
++void NotificationImage::clear() {
++	auto lock = QMutexLocker(&this->mutex);
++	this->image = DBusNotificationImage();
++}
++
++void NotificationImage::setImage(DBusNotificationImage image) {
++	{
++		auto lock = QMutexLocker(&this->mutex);
++		this->image = std::move(image);
++	}
++
++	this->imageChanged();
++}
++
+ QImage
+ NotificationImage::requestImage(const QString& /*unused*/, QSize* size, const QSize& /*unused*/) {
+-	auto image = this->image.createImage();
++	DBusNotificationImage copy;
++	{
++		auto lock = QMutexLocker(&this->mutex);
++		copy = this->image;
++	}
++
++	auto image = copy.createImage();
+ 
+ 	if (size != nullptr) *size = image.size();
+ 	return image;
+--- a/src/services/notifications/dbusimage.hpp
++++ b/src/services/notifications/dbusimage.hpp
+@@ -2,6 +2,7 @@
+ 
+ #include <qdbusargument.h>
+ #include <qimage.h>
++#include <qmutex.h>
+ #include <qobject.h>
+ 
+ #include "../../core/imageprovider.hpp"
+@@ -11,13 +12,19 @@ namespace qs::service::notifications {
+ struct DBusNotificationImage {
+ 	qint32 width = 0;
+ 	qint32 height = 0;
++	qint32 rowstride = 0;
+ 	bool hasAlpha = false;
++	// empty if the picture sent did not hold what it said
+ 	QByteArray data;
+ 
+-	// valid only for the lifetime of the pixmap
++	// Whether the data holds the picture its sizes say, at its rowstride.
++	[[nodiscard]] bool isValid() const;
++
++	// a copy of the picture; null if there is none, or it is not valid
+ 	[[nodiscard]] QImage createImage() const;
+ };
+ 
++// A hint of another type than image-data's (iiibiiay) is no picture.
+ const QDBusArgument& operator>>(const QDBusArgument& argument, DBusNotificationImage& pixmap);
+ const QDBusArgument& operator<<(QDBusArgument& argument, const DBusNotificationImage& pixmap);
+ 
+@@ -25,17 +32,18 @@ class NotificationImage: public QsIndexedImageHandle {
+ public:
+ 	explicit NotificationImage(): QsIndexedImageHandle(QQuickAsyncImageProvider::Image) {}
+ 
+-	[[nodiscard]] bool hasData() const { return !this->image.data.isEmpty(); }
+-	void clear() { this->image.data.clear(); }
++	[[nodiscard]] bool hasData() const;
++	void clear();
+ 
+-	[[nodiscard]] DBusNotificationImage& writeImage() {
+-		this->imageChanged();
+-		return this->image;
+-	}
++	// The picture read from a hint, in place of the one before. Qt draws it
++	// on its image thread, from a copy taken under the lock, so a
++	// notification replaced meanwhile changes nothing it reads.
++	void setImage(DBusNotificationImage image);
+ 
+ 	QImage requestImage(const QString& id, QSize* size, const QSize& requestedSize) override;
+ 
+ private:
++	mutable QMutex mutex;
+ 	DBusNotificationImage image;
+ };
+ 
+--- a/src/services/notifications/notification.cpp
++++ b/src/services/notifications/notification.cpp
+@@ -143,9 +143,11 @@ void Notification::updateProperties(
+ 	if (imageDataName.isEmpty()) {
+ 		this->mImagePixmap.clear();
+ 	} else {
+-		auto value = hints.value(imageDataName).value<QDBusArgument>();
+-		value >> this->mImagePixmap.writeImage();
+-		imagePath = this->mImagePixmap.url();
++		auto image = DBusNotificationImage();
++		hints.value(imageDataName).value<QDBusArgument>() >> image;
++		this->mImagePixmap.setImage(std::move(image));
++		// dropped if it did not hold what it said: no picture
++		if (this->mImagePixmap.hasData()) imagePath = this->mImagePixmap.url();
+ 	}
+ 
+ 	// don't store giant byte arrays longer than necessary
+--- a/src/services/status_notifier/dbus_item_types.cpp
++++ b/src/services/status_notifier/dbus_item_types.cpp
+@@ -2,13 +2,59 @@
+ 
+ #include <qdbusargument.h>
+ #include <qdebug.h>
++#include <qelapsedtimer.h>
+ #include <qendian.h>
+ #include <qimage.h>
+ #include <qlogging.h>
+ #include <qmetatype.h>
++#include <qmutex.h>
+ #include <qsysinfo.h>
+ #include <qtypes.h>
+ 
++#include "../../core/logcat.hpp"
++
++// NOLINTNEXTLINE(misc-use-internal-linkage)
++QS_DECLARE_LOGGING_CATEGORY(logStatusNotifierItem); // item.cpp
++
++namespace {
++// The most a tray icon's picture may measure on a side, and the most
++// pictures of one list kept and read: an icon is drawn at a few sizes.
++constexpr qint32 MAX_PIXMAP_SIDE = 1024;
++constexpr qsizetype MAX_PIXMAPS_KEPT = 16;
++constexpr qsizetype MAX_PIXMAPS_READ = 64;
++// The least time between two warnings of dropped pictures, as an app may
++// send its list again at every change of its icon.
++constexpr qint64 WARNING_INTERVAL_MS = 10000;
++
++void warnDropped(qsizetype dropped, qsizetype read, bool unread) {
++	static QMutex mutex;
++	static QElapsedTimer sinceWarning;
++	static qsizetype listsUnsaid = 0;
++
++	auto lock = QMutexLocker(&mutex);
++	if (sinceWarning.isValid() && sinceWarning.elapsed() < WARNING_INTERVAL_MS) {
++		listsUnsaid++;
++		return;
++	}
++
++	qCWarning(logStatusNotifierItem).nospace()
++	    << "Dropped " << dropped << " of " << read << " tray icon pictures"
++	    << (unread ? ", and left the rest of the list unread" : "") << "; " << listsUnsaid
++	    << " more lists had some dropped since the last such warning. A picture must hold width x"
++	    << " height x 4 bytes and be at most " << MAX_PIXMAP_SIDE << " pixels a side, and the first "
++	    << MAX_PIXMAPS_KEPT << " good ones of the first " << MAX_PIXMAPS_READ << " are kept";
++
++	sinceWarning.start();
++	listsUnsaid = 0;
++}
++} // namespace
++
++bool DBusSniIconPixmap::isValid() const {
++	return this->width > 0 && this->height > 0 && this->width <= MAX_PIXMAP_SIDE
++	    && this->height <= MAX_PIXMAP_SIDE
++	    && this->data.size() >= qsizetype(this->width) * this->height * 4;
++}
++
+ bool DBusSniIconPixmap::operator==(const DBusSniIconPixmap& other) const {
+ 	return this->width == other.width && this->height == other.height && this->data == other.data;
+ }
+@@ -19,12 +65,15 @@ bool DBusSniTooltip::operator==(const DBusSniTooltip& other) const {
+ }
+ 
+ QImage DBusSniIconPixmap::createImage() const {
++	if (!this->isValid()) return QImage();
++
+ 	// fix byte order if on a little endian machine
+ 	if (QSysInfo::ByteOrder == QSysInfo::LittleEndian) {
+-		auto* newbuf = new quint32[this->data.size()];
++		auto pixels = qsizetype(this->width) * this->height;
++		auto* newbuf = new quint32[pixels];
+ 		const auto* oldbuf = reinterpret_cast<const quint32*>(this->data.constData());
+ 
+-		for (uint i = 0; i < this->data.size() / sizeof(quint32); ++i) {
++		for (qsizetype i = 0; i < pixels; ++i) {
+ 			newbuf[i] = qFromBigEndian(oldbuf[i]); // NOLINT
+ 		}
+ 
+@@ -68,10 +117,19 @@ const QDBusArgument& operator>>(const QDBusArgument& argument, DBusSniIconPixmap
+ 	argument.beginArray();
+ 	pixmaps.clear();
+ 
+-	while (!argument.atEnd()) {
+-		pixmaps.append(qdbus_cast<DBusSniIconPixmap>(argument));
++	// The rest of a list past the first pictures is left unread: closing the
++	// array skips it.
++	qsizetype read = 0;
++	while (!argument.atEnd() && read < MAX_PIXMAPS_READ) {
++		auto pixmap = qdbus_cast<DBusSniIconPixmap>(argument);
++		read++;
++
++		if (pixmap.isValid() && pixmaps.size() < MAX_PIXMAPS_KEPT) pixmaps.append(pixmap);
+ 	}
+ 
++	auto unread = !argument.atEnd();
++	if (pixmaps.size() < read || unread) warnDropped(read - pixmaps.size(), read, unread);
++
+ 	argument.endArray();
+ 	return argument;
+ }
+--- a/src/services/status_notifier/dbus_item_types.hpp
++++ b/src/services/status_notifier/dbus_item_types.hpp
+@@ -9,7 +9,12 @@ struct DBusSniIconPixmap {
+ 	qint32 height = 0;
+ 	QByteArray data;
+ 
+-	// valid only for the lifetime of the pixmap
++	// Whether the data holds the picture its size says: an app's word, and
++	// a picture that claims more than it holds, or more than an icon needs,
++	// is not read.
++	[[nodiscard]] bool isValid() const;
++
++	// valid only for the lifetime of the pixmap; null if not isValid()
+ 	[[nodiscard]] QImage createImage() const;
+ 
+ 	bool operator==(const DBusSniIconPixmap& other) const;

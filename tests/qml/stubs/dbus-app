@@ -1,0 +1,339 @@
+#!/usr/bin/python3
+"""An app on the session bus, as a test of the shell needs one.
+
+    dbus-app tray <id> <icon name> [<picture>...] [-- <id> <icon name> ...]
+
+Tray icons, StatusNotifierItems registered with the tray's watcher, for as
+long as the bus is there. Each has an Id, an IconName ("" for none) and an
+IconPixmap of the pictures given, each <width>x<height>:<bytes>[:<ARGB>]: a
+picture said to be <width> by <height> pixels that holds <bytes> bytes,
+every pixel the colour given in hex (00000000 if none), as an app may send
+one that does not hold what it says.
+
+    dbus-app replace <times> <picture> <other picture>
+
+A notification whose image-data hint is the first picture, replaced by one
+with the other and again by one with the first, <times> times, each as soon
+as the server has answered; then it ends. A picture here is
+<width>x<height>:<rowstride>:<channels>:<colour in hex>, each row its
+pixels, then nothing up to its rowstride.
+
+It speaks D-Bus itself, with Python's standard library alone: the machines
+the tests run on have no D-Bus module for Python.
+"""
+
+import os
+import socket
+import struct
+import sys
+import time
+from urllib.parse import unquote
+
+
+class Out:
+    """A message's bytes, little-endian, each value at its alignment."""
+
+    def __init__(self):
+        self.b = bytearray()
+
+    def align(self, n):
+        self.b += bytes(-len(self.b) % n)
+
+    def byte(self, v):
+        self.b.append(v)
+
+    def u32(self, v):
+        self.align(4)
+        self.b += struct.pack("<I", v)
+
+    def i32(self, v):
+        self.align(4)
+        self.b += struct.pack("<i", v)
+
+    def string(self, v):
+        e = v.encode()
+        self.u32(len(e))
+        self.b += e + b"\0"
+
+    def signature(self, v):
+        e = v.encode()
+        self.byte(len(e))
+        self.b += e + b"\0"
+
+    def array(self, align, fill):
+        self.u32(0)
+        at = len(self.b) - 4
+        self.align(align)
+        start = len(self.b)
+        fill()
+        struct.pack_into("<I", self.b, at, len(self.b) - start)
+
+
+class In:
+    def __init__(self, b, order):
+        self.b, self.order, self.at = b, order, 0
+
+    def align(self, n):
+        self.at += -self.at % n
+
+    def byte(self):
+        self.at += 1
+        return self.b[self.at - 1]
+
+    def u32(self):
+        self.align(4)
+        self.at += 4
+        return struct.unpack_from(self.order + "I", self.b, self.at - 4)[0]
+
+    def string(self):
+        n = self.u32()
+        self.at += n + 1
+        return self.b[self.at - n - 1 : self.at - 1].decode()
+
+    def signature(self):
+        n = self.byte()
+        self.at += n + 1
+        return self.b[self.at - n - 1 : self.at - 1].decode()
+
+
+def picture_from(word):
+    """A notification's picture, as (width, height, rowstride, channels, bytes)."""
+    size, stride, channels, colour = word.split(":")
+    width, height = (int(n) for n in size.split("x"))
+    row = bytes.fromhex(colour) * width
+    row += bytes(int(stride) - len(row))
+    return width, height, int(stride), int(channels), row * height
+
+
+def items_from(args):
+    items, item = [], None
+    for arg in args + ["--"]:
+        if arg == "--":
+            if item is None or "name" not in item:
+                sys.exit("usage: dbus-app tray <id> <icon name> [<picture>...] [-- ...]")
+            items.append(item)
+            item = None
+        elif item is None:
+            item = {"id": arg, "pictures": []}
+        elif "name" not in item:
+            item["name"] = arg
+        else:
+            size, count, *colour = arg.split(":")
+            width, height = (int(n) for n in size.split("x"))
+            pixel = bytes.fromhex(colour[0] if colour else "00000000")
+            item["pictures"].append((width, height, (pixel * (int(count) // 4 + 1))[: int(count)]))
+    return items
+
+
+def properties(item):
+    """The item's properties: (name, signature, writer)."""
+    def text(v):
+        return lambda o: o.string(v)
+
+    def pictures(o):
+        def each():
+            for width, height, data in item["pictures"]:
+                o.align(8)
+                o.i32(width)
+                o.i32(height)
+                o.array(1, lambda: o.b.extend(data))
+        o.array(8, each)
+
+    return [
+        ("Category", "s", text("ApplicationStatus")),
+        ("Id", "s", text(item["id"])),
+        ("Title", "s", text(item["id"])),
+        ("Status", "s", text("Active")),
+        ("IconName", "s", text(item["name"])),
+        ("IconPixmap", "a(iiay)", pictures),
+        ("ItemIsMenu", "b", lambda o: o.u32(0)),
+    ]
+
+
+class Bus:
+    def __init__(self, address):
+        path = None
+        for part in address.split(";"):
+            kind, _, rest = part.partition(":")
+            keys = dict(kv.split("=", 1) for kv in rest.split(",") if "=" in kv)
+            if kind == "unix" and "path" in keys:
+                path = unquote(keys["path"])
+            elif kind == "unix" and "abstract" in keys:
+                path = "\0" + unquote(keys["abstract"])
+            if path:
+                break
+        if not path:
+            sys.exit("dbus-app: no bus at a unix socket in " + address)
+        self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        self.sock.connect(path)
+        self.sock.sendall(b"\0AUTH EXTERNAL " + str(os.getuid()).encode().hex().encode() + b"\r\n")
+        line = b""
+        while not line.endswith(b"\r\n"):
+            got = self.sock.recv(1)
+            if not got:
+                sys.exit("dbus-app: the bus hung up")
+            line += got
+        if not line.startswith(b"OK "):
+            sys.exit("dbus-app: the bus refused: " + line.decode(errors="replace").strip())
+        self.sock.sendall(b"BEGIN\r\n")
+        self.buf = b""
+        self.serial = 0
+
+    def send(self, kind, fields, body=b"", signature="", flags=0):
+        self.serial += 1
+        h = Out()
+        for v in (ord("l"), kind, flags, 1):
+            h.byte(v)
+        h.u32(len(body))
+        h.u32(self.serial)
+        if signature:
+            fields = fields + [(8, "g", signature)]
+
+        def each():
+            for code, sig, value in fields:
+                h.align(8)
+                h.byte(code)
+                h.signature(sig)
+                if sig == "u":
+                    h.u32(value)
+                elif sig == "g":
+                    h.signature(value)
+                else:
+                    h.string(value)
+        h.array(8, each)
+        h.align(8)
+        self.sock.sendall(bytes(h.b) + bytes(body))
+        return self.serial
+
+    def call(self, dest, path, iface, member, body=b"", signature=""):
+        return self.send(1, [(1, "o", path), (2, "s", iface), (3, "s", member), (6, "s", dest)], body, signature)
+
+    def receive(self):
+        """The next message: (kind, flags, serial, fields, body reader); None at the bus's end."""
+        while True:
+            if len(self.buf) >= 16:
+                order = "<" if self.buf[0:1] == b"l" else ">"
+                length, serial, fields_length = struct.unpack_from(order + "III", self.buf, 4)
+                head = 16 + fields_length + (-(16 + fields_length) % 8)
+                if len(self.buf) >= head + length:
+                    r = In(self.buf[:head], order)
+                    r.at = 16
+                    fields = {}
+                    while r.at < 16 + fields_length:
+                        r.align(8)
+                        code, sig = r.byte(), r.signature()
+                        fields[code] = r.u32() if sig in ("u", "h") else r.signature() if sig == "g" else r.string()
+                    message = (self.buf[1], self.buf[2], serial, fields, In(self.buf[head : head + length], order))
+                    self.buf = self.buf[head + length :]
+                    return message
+            got = self.sock.recv(65536)
+            if not got:
+                return None
+            self.buf += got
+
+    def wait_reply(self, serial):
+        """The reply to <serial>: (True for a return or False for an error, its body)."""
+        while True:
+            message = self.receive()
+            if message is None:
+                sys.exit("dbus-app: the bus hung up")
+            kind, _, _, fields, body = message
+            if kind in (2, 3) and fields.get(5) == serial:
+                return kind == 2, body
+            if kind == 1:
+                self.answer(message)
+
+    def answer(self, message):
+        kind, flags, serial, fields, body = message
+        if flags & 1:
+            return
+        to = [(5, "u", serial), (6, "s", fields.get(7, ""))]
+        path, iface, member = fields.get(1, ""), fields.get(2, ""), fields.get(3, "")
+        item = self.items.get(path)
+        if item is not None and iface == "org.freedesktop.DBus.Properties" and member in ("GetAll", "Get"):
+            wanted = body.string()
+            name = body.string() if member == "Get" else None
+            props = properties(item)
+            if wanted == "org.kde.StatusNotifierItem" and member == "GetAll":
+                o = Out()
+
+                def each():
+                    for prop, sig, write in props:
+                        o.align(8)
+                        o.string(prop)
+                        o.signature(sig)
+                        write(o)
+                o.array(8, each)
+                return self.send(2, to, o.b, "a{sv}")
+            for prop, sig, write in props:
+                if wanted == "org.kde.StatusNotifierItem" and prop == name:
+                    o = Out()
+                    o.signature(sig)
+                    write(o)
+                    return self.send(2, to, o.b, "v")
+        o = Out()
+        o.string("dbus-app answers only for its tray items' properties")
+        self.send(3, [(4, "s", "org.freedesktop.DBus.Error.UnknownMethod")] + to, o.b, "s")
+
+
+def notify(bus, replaces, summary, picture):
+    """Sends a notification with <picture> as its image-data; its id."""
+    width, height, stride, channels, data = picture
+    o = Out()
+    for word in ("Test", replaces, "", summary, ""):
+        o.u32(word) if isinstance(word, int) else o.string(word)
+    o.array(4, lambda: None)
+
+    def hints():
+        o.align(8)
+        o.string("image-data")
+        o.signature("(iiibiiay)")
+        o.align(8)
+        for value in (width, height, stride):
+            o.i32(value)
+        o.u32(1 if channels == 4 else 0)
+        o.i32(8)
+        o.i32(channels)
+        o.array(1, lambda: o.b.extend(data))
+    o.array(8, hints)
+    o.i32(0)
+    ok, body = bus.wait_reply(bus.call("org.freedesktop.Notifications", "/org/freedesktop/Notifications",
+                                       "org.freedesktop.Notifications", "Notify", o.b, "susssasa{sv}i"))
+    if not ok:
+        sys.exit("dbus-app: the notification was refused")
+    return body.u32()
+
+
+def main():
+    mode, args = (sys.argv[1], sys.argv[2:]) if len(sys.argv) > 1 else ("", [])
+    if mode not in ("tray", "replace"):
+        sys.exit("usage: dbus-app tray <item>... | dbus-app replace <times> <picture> <other picture>")
+    bus = Bus(os.environ.get("DBUS_SESSION_BUS_ADDRESS", ""))
+    bus.items = {}
+    bus.wait_reply(bus.call("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "Hello"))
+
+    if mode == "replace":
+        times, first, other = int(args[0]), picture_from(args[1]), picture_from(args[2])
+        id = notify(bus, 0, "replaced", first)
+        for _ in range(times):
+            notify(bus, id, "replaced", other)
+            notify(bus, id, "replaced", first)
+        return
+
+    bus.items = {f"/item/{i}": item for i, item in enumerate(items_from(args))}
+    # The tray's watcher may not be there yet: it is asked again, for 10 s.
+    for path in bus.items:
+        o = Out()
+        o.string(path)
+        deadline = time.monotonic() + 10
+        while not bus.wait_reply(bus.call("org.kde.StatusNotifierWatcher", "/StatusNotifierWatcher",
+                                          "org.kde.StatusNotifierWatcher", "RegisterStatusNotifierItem", o.b, "s"))[0]:
+            if time.monotonic() > deadline:
+                sys.exit("dbus-app: no tray watcher on the bus")
+            time.sleep(0.1)
+    while (message := bus.receive()) is not None:
+        if message[0] == 1:
+            bus.answer(message)
+
+
+main()

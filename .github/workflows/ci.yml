@@ -68,10 +68,12 @@ jobs:
           # with IFS=':' (tests/unit/session/env-d.bats).
           # polkit: its own PAM stack, which Nova's polkit-1 runs after the
           # fingerprint (tests/unit/session/pam.bats).
+          # python: tests/qml/stubs/dbus-app, an app's tray icon or notification
+          # on a test's own bus; flatpak brings it too.
           printf '\n[multilib]\nInclude = /etc/pacman.d/mirrorlist\n' >>/etc/pacman.conf
           pacman -Syu --noconfirm --needed git sudo shellcheck actionlint bats parallel jq lua rust qt6-declarative \
             quickshell ttf-jetbrains-mono-nerd noto-fonts sway grim mesa gnome-keyring glib2 libsecret socat libpulse tzdata dbus gtk3 cmark-gfm \
-            archlinux-appstream-data flatpak librsvg xorg-xcursorgen hyprcursor xdg-utils libvips rsync shared-mime-info zram-generator pipewire-audio uwsm polkit
+            archlinux-appstream-data flatpak librsvg xorg-xcursorgen hyprcursor xdg-utils libvips rsync shared-mime-info zram-generator pipewire-audio uwsm polkit python
           # en_US.UTF-8, as the image has the C locales alone: one whose
           # [0-9a-f] takes other digits (tests/unit/cli/patch-ram.bats), whose
           # order is not C's (tests/unit/hardware/profiles.bats), and whose a-z

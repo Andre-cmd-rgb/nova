@@ -95,9 +95,9 @@ folder under packaging/ (Nova's own are packaging/nova and packaging/nova-keyrin
   close-snapshot-before-unmap.patch, a part of Hyprland's own commit cdf50901 after the
   release, by packaging/hyprland.
 - Quickshell (https://git.outfoxxed.me/quickshell/quickshell, LGPL-3.0-only), from its
-  release tag, with Nova's patches packaging/quickshell/updates-on-stale-request.patch
-  and desktop-entry-watch.patch, after Arch Linux's packaging of it (0BSD), by
-  packaging/quickshell.
+  release tag, with Nova's patches packaging/quickshell/updates-on-stale-request.patch,
+  desktop-entry-watch.patch and pixel-data-sizes.patch, after Arch Linux's packaging
+  of it (0BSD), by packaging/quickshell.
 - cmatrix (https://github.com/abishekvashok/cmatrix, GPL-3.0-or-later), from upstream's
   commit 5c082c6, unmodified, by packaging/cmatrix.
 - limine-entry-tool and limine-snapper-sync (https://gitlab.com/Zesko/limine-entry-tool,
