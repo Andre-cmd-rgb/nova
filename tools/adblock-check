@@ -76,7 +76,7 @@ trap finish EXIT
 "$here/src/adblock/build" "$work/build" ${rules:+"$rules"} 2>"$work/build.log" || { cat "$work/build.log" >&2; die "the build failed"; }
 id=$(jq -r '.ExtensionSettings | keys[0]' "$work/build/policy.json")
 exempt=$(jq -r '.content_scripts[0].exclude_matches[0] // empty' "$work/build/extension/manifest.json")
-[[ $exempt =~ ^\*://\*\.([a-z0-9.-]+)/\*$ ]] || die "the build's exclude_matches start with no site: \"$exempt\""
+[[ $exempt =~ ^\*://\*\.([a-z0-9._-]+)/\*$ ]] || die "the build's exclude_matches start with no site: \"$exempt\""
 exempt=${BASH_REMATCH[1]}
 
 # The frames: "<id> <shown or hidden> <URL>" a line.
@@ -91,7 +91,7 @@ for page in 'glob-amazon=https://music.amazon.ch/nova-frame?nf=glob-amazon' \
   frame=${page%%=*} url=${page#*=}
   host=${url#https://} host=${host%%[/?]*}
   for match in "${matches[@]}"; do
-    [[ $match =~ ^\*://\*\.([a-z0-9.-]+)/\*$ ]] || die "an exclude_matches pattern of no site: \"$match\""
+    [[ $match =~ ^\*://\*\.([a-z0-9._-]+)/\*$ ]] || die "an exclude_matches pattern of no site: \"$match\""
     if [[ $host == "${BASH_REMATCH[1]}" || $host == *."${BASH_REMATCH[1]}" ]]; then
       die "$match takes $url too, so its frame proves nothing of the globs: choose a page only a glob takes"
     fi
