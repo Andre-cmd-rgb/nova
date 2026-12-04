@@ -76,6 +76,8 @@ finished() {
   note curl 'exit 6' "$SCRATCH/bin/curl"
   run installer
   [ "$status" -eq 0 ]
+  # Nothing in the journal every few minutes, no tries file or not.
+  [ -z "$output" ]
   [ -e "$NOVA_BROWSER_PENDING" ]
   [ ! -e "$TRIES" ]
   fails grep -q 'systemd-run\|nova-update-apply\|systemctl' "$CALLS"
@@ -285,13 +287,24 @@ finished() {
   [ "$status" -eq 1 ]
   fails grep -q 'nova-update-apply' "$CALLS"
   later
-  # Beside the real folder, not in it.
-  mkdir -p "$SCRATCH/cache/private/other/out"
+  # Beside the real folder, not in it: there by a way out of it, from the
+  # real folder or through the link, or in a folder whose name starts as
+  # its does.
+  local beside
+  mkdir -p "$SCRATCH/cache/private/other/out" "$REAL_BUILD/out.evil"
   : >"$SCRATCH/cache/private/other/out/google-chrome-1-1-x86_64.pkg.tar"
-  BUILT="built google-chrome $COMMIT $SCRATCH/cache/private/other/out/google-chrome-1-1-x86_64.pkg.tar" run installer
-  [ "$status" -eq 1 ]
-  fails grep -q 'nova-update-apply' "$CALLS"
-  later
+  : >"$REAL_BUILD/out.evil/google-chrome-1-1-x86_64.pkg.tar"
+  for beside in "$SCRATCH/cache/private/other/out" "$REAL_BUILD/out/../../other/out" \
+    "$NOVA_BROWSER_BUILD/out/../../other/out" "$REAL_BUILD/out.evil" "$NOVA_BROWSER_BUILD/out.evil"; do
+    mkdir -p "$REAL_BUILD/out"
+    [ -f "$beside/google-chrome-1-1-x86_64.pkg.tar" ]
+    BUILT="built google-chrome $COMMIT $beside/google-chrome-1-1-x86_64.pkg.tar" run installer
+    [ "$status" -eq 1 ]
+    fails grep -q 'nova-update-apply' "$CALLS"
+    # Each a first failure: five would give up.
+    rm "$TRIES"
+    : >"$CALLS"
+  done
   BUILT="built google-chrome not-a-commit $PACKAGE" run installer
   [ "$status" -eq 1 ]
   fails grep -q 'nova-update-apply' "$CALLS"

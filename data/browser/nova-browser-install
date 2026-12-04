@@ -83,7 +83,8 @@ metered() {
 # "count seconds": the tries that failed, and when the last one did.
 tries() {
   local count=0 last=0
-  read -r count last <"$TRIES" 2>/dev/null || true
+  # Silent without the file: the redirection of errors comes first.
+  read -r count last 2>/dev/null <"$TRIES" || true
   [[ $count =~ ^[0-9]+$ && $last =~ ^[0-9]+$ ]] || count=0 last=0
   echo "$count $last"
 }
