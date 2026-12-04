@@ -17,23 +17,13 @@ const LEFT_AFTER: Duration = Duration::from_secs(60);
 /// Writes <path> through a temporary file beside it and a rename, so that a
 /// reader (the shell follows `empty` as it changes) sees the old contents
 /// or the new, and a cut in the middle leaves the old. A link is written
-/// through, to where it leads (a config file kept with one's dotfiles), and
-/// one to nothing yet makes what it names. With <keep> a file there keeps
-/// its mode; a new one gets <mode>, less the umask. A temporary file a
-/// writer that has ended left (a power cut between the write and the
-/// rename) goes.
+/// through, to where its chain of links leads (a config file kept with
+/// one's dotfiles), and one to nothing yet makes what it names; the links
+/// stay links. With <keep> a file there keeps its mode; a new one gets
+/// <mode>, less the umask. A temporary file a writer that has ended left (a
+/// power cut between the write and the rename) goes.
 pub fn write_atomic(path: &Path, contents: &[u8], mode: u32, keep: bool) -> io::Result<()> {
-    let target = match fs::symlink_metadata(path) {
-        Ok(m) if m.file_type().is_symlink() => match fs::canonicalize(path) {
-            Ok(to) => to,
-            Err(_) => {
-                let to = fs::read_link(path)?;
-                path.parent()
-                    .map_or_else(|| to.clone(), |dir| dir.join(&to))
-            }
-        },
-        _ => path.to_path_buf(),
-    };
+    let target = through_links(path)?;
     let kept = if keep {
         fs::metadata(&target)
             .ok()
@@ -80,6 +70,27 @@ pub fn write_atomic(path: &Path, contents: &[u8], mode: u32, keep: bool) -> io::
         return written;
     }
     Err(last)
+}
+
+/// Where <path> leads: through each link in turn, a relative one read from
+/// its own folder, to the first name that is no link (a file, or nothing
+/// yet). More than 40 links is a loop, as the kernel counts (ELOOP).
+fn through_links(path: &Path) -> io::Result<PathBuf> {
+    const ELOOP: i32 = 40;
+    let mut at = path.to_path_buf();
+    for _ in 0..=40 {
+        match fs::symlink_metadata(&at) {
+            Ok(m) if m.file_type().is_symlink() => {
+                let to = fs::read_link(&at)?;
+                at = match at.parent() {
+                    Some(dir) => dir.join(to),
+                    None => to,
+                };
+            }
+            _ => return Ok(at),
+        }
+    }
+    Err(io::Error::from_raw_os_error(ELOOP))
 }
 
 /// Removes the temporary files of <target> (".<name>.<pid>.<n>", the
@@ -258,6 +269,42 @@ mod tests {
         assert!(zero.exists(), "a number with a leading zero is no writer's");
         assert!(other.exists(), "a name that is not a temporary file stays");
         assert!(running.exists(), "a running writer's stays");
+    }
+
+    #[test]
+    fn a_chain_of_links_is_followed_to_its_end_and_each_stays_a_link() {
+        let s = Scratch::new();
+        fs::create_dir_all(s.path().join("mid")).unwrap();
+        fs::create_dir_all(s.path().join("dot")).unwrap();
+        // config -> mid/link2 -> ../dot/final.conf (from mid), not made yet.
+        let config = s.path().join("config");
+        let link2 = s.path().join("mid/link2");
+        std::os::unix::fs::symlink("mid/link2", &config).unwrap();
+        std::os::unix::fs::symlink("../dot/final.conf", &link2).unwrap();
+        write_atomic(&config, b"A=1\n", 0o600, true).unwrap();
+        assert_eq!(fs::read(s.path().join("dot/final.conf")).unwrap(), b"A=1\n");
+        for link in [&config, &link2] {
+            assert!(fs::symlink_metadata(link).unwrap().file_type().is_symlink());
+        }
+        // And written again, through both, to the file that is there now.
+        write_atomic(&config, b"A=2\n", 0o600, true).unwrap();
+        assert_eq!(fs::read(s.path().join("dot/final.conf")).unwrap(), b"A=2\n");
+        assert!(fs::symlink_metadata(&link2)
+            .unwrap()
+            .file_type()
+            .is_symlink());
+    }
+
+    #[test]
+    fn links_in_a_loop_are_refused_and_left_as_they_are() {
+        let s = Scratch::new();
+        let (a, b) = (s.path().join("a"), s.path().join("b"));
+        std::os::unix::fs::symlink("b", &a).unwrap();
+        std::os::unix::fs::symlink("a", &b).unwrap();
+        let err = write_atomic(&a, b"x\n", 0o600, true).unwrap_err();
+        assert_eq!(err.raw_os_error(), Some(40));
+        assert!(fs::symlink_metadata(&a).unwrap().file_type().is_symlink());
+        assert!(fs::symlink_metadata(&b).unwrap().file_type().is_symlink());
     }
 
     #[test]
