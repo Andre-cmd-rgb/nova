@@ -124,11 +124,22 @@ ShellRoot {
   property var steps: []
   property int tries: 0
 
+  property bool finished: false
+
+  // The steps' clock. A QML Timer runs on Qt's animation clock, as a pause:
+  // one stopped and started again at every step let that clock run dry
+  // between steps, and the clock's stop, queued then, could come after a
+  // Timer started again had paused it ("QUnifiedTimer::stopAnimationDriver:
+  // driver is not running", in about one run of five after store-test).
+  // Repeating from the first step to Qt.quit(), it never runs dry.
   Timer {
     id: next
     interval: 50
+    repeat: true
     onTriggered: {
+      if (test.finished) return
       if (test.steps.length === 0) {
+        test.finished = true
         console.log("DONE")
         Qt.quit()
         return
@@ -140,7 +151,6 @@ ShellRoot {
         test.tries = 0
         test.steps.shift()
       }
-      next.restart()
     }
   }
 
