@@ -29,13 +29,22 @@ impl Pixels {
         Pixels::thumbnail(paths, image, image, size, true)
     }
 
-    /// <picture>, open and checked already, shrunk so too and turned as the
-    /// shell draws it: Qt Quick's Image leaves a photo's EXIF orientation
-    /// alone, so this does too. Its bytes are copied first into a file of
-    /// Nova's own, which the decoder is given, so that what is read is what
-    /// was checked, whatever its path names by then (the lock's backdrop,
-    /// mirrored for all).
+    /// <picture>, open and checked already (picture::named_by), shrunk so
+    /// too. Its bytes are copied first into a file of Nova's own, which the
+    /// decoder is given, so that what is read is what was checked, whatever
+    /// its path names by then: the adaptive theme's colors and the lock's
+    /// backdrop are mirrored for all to read.
+    pub fn load_checked(paths: &Paths, picture: Picture, size: u32) -> Result<Pixels> {
+        Pixels::from_copy(paths, picture, size, true)
+    }
+
+    /// The same, turned as the shell draws it: Qt Quick's Image leaves a
+    /// photo's EXIF orientation alone, so this does too.
     pub fn load_as_shown(paths: &Paths, picture: Picture, size: u32) -> Result<Pixels> {
+        Pixels::from_copy(paths, picture, size, false)
+    }
+
+    fn from_copy(paths: &Paths, picture: Picture, size: u32, rotate: bool) -> Result<Pixels> {
         samples_folder(&paths.runtime)?;
         let named = picture.real.clone();
         let copy = paths
@@ -49,7 +58,7 @@ impl Pixels {
             .open(&copy)
             .context(copy.display())
             .and_then(|mut out| picture.copy_to(&mut out, &copy));
-        let pixels = copied.and_then(|()| Pixels::thumbnail(paths, &copy, &named, size, false));
+        let pixels = copied.and_then(|()| Pixels::thumbnail(paths, &copy, &named, size, rotate));
         let _ = fs::remove_file(&copy);
         pixels
     }
