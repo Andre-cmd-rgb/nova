@@ -7,6 +7,7 @@ Nova's profile for the ThinkPad X13 Gen 4 with an AMD processor, written before 
 - **The machine:** Ryzen 7 PRO 7840U or Ryzen 5 PRO 7540U/7545U (Zen 4, "Phoenix"), Radeon 780M or 740M, 16 or 32 GB of LPDDR5X soldered, a 13.3" 1920x1200 panel, Qualcomm or MediaTek Wi-Fi, a fingerprint reader in the power button. Machine types 21J3 and 21J4.
 - **The profile** is `data/hardware/profiles/lenovo/thinkpad/thinkpad-x13-gen4-amd/`: it matches the machine type, adds `fprintd`, and sets the panel's scale to 1.25. It puts nothing in `/etc` and no kernel parameter: none of those has been measured on the machine.
 - **Everything else is Nova's general support**, which already covers this machine's parts: amd-pstate and power-profiles-daemon, the Radeon's drivers, s2idle with its depth checked, the charge limit, the keyboard light, the microphone's mute light.
+- **External displays** (up to three, through HDMI 2.1 and two USB4 ports) are Nova's general plug and play: [External displays](#external-displays).
 - **To do on arrival:** [the checklist](#to-try-on-the-machine) below, starting with a firmware update.
 
 ## The machine
@@ -81,6 +82,29 @@ Brightness is `amdgpu`'s own backlight; Fn+F5 and Fn+F6 step it.
 
 **Untested:** 1.25 against 1.5 on the real panel, at arm's length.
 
+## External displays
+
+What Lenovo gives for it (PSREF): **up to four independent displays**, the panel and three external ones, through HDMI and the two USB4 ports. HDMI 2.1 goes up to 4K at 60 Hz. Each USB4 port carries DisplayPort 1.4a and Power Delivery 3.0, so one USB-C cable can carry the picture, a monitor's USB hub and the charge; over USB4, up to 4K at 60 Hz with four displays in all, 5K at 60 Hz with three, or 5K at 120 Hz with two. Rates above 60 Hz are supported at lower resolutions. Docks are any USB-C one.
+
+What Nova does with them is its general support, the same on Intel, AMD and NVIDIA ([Displays](../hardware.md#displays)); the profile adds nothing for them, as a test holds every profile's display rules to the laptop's own panel:
+
+- **Plugged in**, a display comes up at its own resolution and the best refresh rate it has there, at a scale for its size: a Lenovo L27h-4A on USB-C at 2560x1440, 99.95 Hz, scale 1. Its workspaces and its place in the arrangement come back with it on either port or a dock.
+- **A Thunderbolt or USB4 dock** gets its PCIe (its USB, network, drives) as it is plugged in where the IOMMU fences it in, which Phoenix should report (`iommu_dma_protection` 1: step 11 below). Its displays need none of it.
+- **The lid shut** with a display plugged in keeps the computer running on it, the panel off; unplugged with the lid still shut, it sleeps.
+
+The display driver, `amdgpu`, as Nova leaves it (the kernel's defaults; nothing here is set by Nova or tried on this machine):
+
+| | |
+|---|---|
+| Display engine | DCN 3.1.4 (the kernel's table for the Ryzen 7x40 series, Phoenix) |
+| Panel Self Refresh, Panel Replay | The panel keeps showing a still picture by itself while the GPU rests. On by default from DCN 3.1 (PSR) and 3.1.4 (Replay), where the panel supports them. If the panel flickers, or freezes for a moment, `amdgpu.dcdebugmask=0x10` turns PSR off and `0x400` Panel Replay, as a kernel parameter. |
+| Variable refresh (FreeSync) | Off: Hyprland's `misc:vrr` is 0 by default, and Nova does not change it, on any machine. A FreeSync display runs at its fixed rate. |
+| 10 bits per channel | No: Hyprland asks for 8 unless a display's rule sets `bitdepth = 10`, and Nova sets none, on any machine (HDR stays off too). |
+| Runtime power management | `amdgpu.runpm` powers down a discrete GPU; the 780M is integrated, so it does not apply. |
+| Display from system memory | An APU such as this one can show the picture from system memory (scatter/gather); the kernel's documentation gives `amdgpu.sg_display=0` to try for flickering under memory pressure. |
+
+**Untested:** all of it. Whether the panel does PSR or Panel Replay, whether either flickers, the L27h-4A at 99.95 Hz over each USB4 port and over HDMI, two displays at once, a dock, and a display plugged in and out under the lock and with the lid shut.
+
 ## The keyboard and its keys
 
 - **The keyboard light** is `thinkpad_acpi`'s (`tpacpi::kbd_backlight`, two levels). Fn+Space steps it in the firmware; Nova turns it off while the screen is locked and puts it back after, as on any laptop.
@@ -116,6 +140,8 @@ In this order, with the results added here and to the profile:
 9. **Wi-Fi:** which card it has (`lspci -nn | grep -i network`), and a speed test before and after a sleep.
 10. **Memory:** `free -h`, `zramctl`, and the GPU's share (above).
 11. **USB4:** `cat /sys/bus/thunderbolt/devices/domain0/iommu_dma_protection` (1 lets a dock's PCIe through, as Nova's rule expects), and a dock if there is one.
+12. **External displays:** the L27h-4A on each USB4 port, then on HDMI: `hyprctl monitors` names 2560x1440 at 99.95 Hz and scale 1, and the bar is on it. Move a window to it, unplug it, plug it into the other port: the window goes back to it. Shut the lid with it plugged in (it keeps running), then unplug it with the lid shut (it sleeps). Lock, plug it in: the lock shows on it.
+13. **Self refresh:** `sudo cat /sys/kernel/debug/dri/*/eDP-1/psr_capability /sys/kernel/debug/dri/*/eDP-1/psr_state` where the kernel has them, and watch for a flicker or a short freeze with a still screen, as in a long read; if so, the parameters in [External displays](#external-displays).
 
 ## Sources
 
@@ -126,4 +152,6 @@ In this order, with the results added here and to the profile:
 - David Bauer, [ACPI: EC: add quirk for Lenovo X13 G4 (AMD)](https://spinics.net/lists/linux-acpi/msg127303.html), August 2024: waking on a charger's change; deferred.
 - freedesktop drm/amd, [issue 3147](https://gitlab.freedesktop.org/drm/amd/-/issues/3147): drain in suspend with USB-C plugged on a 7840U.
 - libfprint 1.94.10, `60-autosuspend-libfprint-2.hwdb` (as installed on the P1): `usb:v27C6p6594`.
-- Hyprland 0.57.2, `CMonitor::getDefaultScale` in `src/output/Monitor.cpp`: 1.5 above 140 pixels to the inch, 2 above 200.
+- Hyprland 0.57.2, `CMonitor::getDefaultScale` in `src/output/Monitor.cpp`: 1.5 above 140 pixels to the inch, 2 above 200; in the same file, 10 bits per channel only for a rule's `bitdepth = 10` (`setMaxBpc`); `misc:vrr` 0 by default in `src/config/values/ConfigValues.cpp`.
+- Lenovo's PSREF (above), "Monitor Support" and "Ports": four independent displays, HDMI 2.1 up to 4K at 60 Hz, USB4 with DisplayPort 1.4a and Power Delivery 3.0, and its resolutions by number of displays.
+- Linux, [AMD hardware components](https://docs.kernel.org/gpu/amdgpu/amd-hardware-list-info.html): the Ryzen 7x40 series (Phoenix) has DCN 3.1.4; [amdgpu module parameters](https://docs.kernel.org/gpu/amdgpu/module-parameters.html): `runpm` (discrete GPUs), `sg_display` (APUs), `dcdebugmask`; [`drivers/gpu/drm/amd/include/amd_shared.h`](https://github.com/torvalds/linux/blob/master/drivers/gpu/drm/amd/include/amd_shared.h): `DC_DISABLE_PSR` 0x10, `DC_DISABLE_REPLAY` 0x400, and PSR on by default from DCN 3.1, Panel Replay from 3.1.4 (`DC_PSR_MASK`, `DC_REPLAY_MASK`).
