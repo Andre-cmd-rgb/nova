@@ -24,6 +24,10 @@ MouseArea {
   property Flickable flickable: null
   property bool across: false
 
+  // Each touchpad event it takes for the view, the fingers landing too: the
+  // user is moving the view (Settings' search lets go of the page then).
+  signal took()
+
   acceptedButtons: Qt.NoButton
   // The last tenth of a second of the view's movement, which the glide
   // carries on.
@@ -97,6 +101,7 @@ MouseArea {
       if (phase === Qt.ScrollEnd) swipe = ""
       return false
     }
+    root.took()
     var delta = across ? dx : dy
     if (delta !== 0) scrollBy(delta, now)
     if (phase === Qt.ScrollEnd) {

@@ -670,10 +670,28 @@ Column {
         rowY = placeOf(target())
         change(8, limitOff)
         when(() => placeOf(target()) > rowY, () => {
-          waiter.stays(() => Math.abs(flick().contentY - userY) < 1 && on(target(), markItem()), "a wheel's scroll keeps the page where it put it as a row shows above, and the light on the row", touched)
+          waiter.stays(() => Math.abs(flick().contentY - userY) < 1 && on(target(), markItem()), "a wheel's scroll keeps the page where it put it as a row shows above, and the light on the row", swiped)
         }, "a row shows above it")
       }, "the wheel scrolls the page")
     }, "the row is scrolled to and lit")
+  }
+
+  // The touchpad while the reveal itself is scrolling the page, its first
+  // moment: the page is the user's from then on too, where the scroll the
+  // reveal began would have taken it from them.
+  function swiped() {
+    when(() => settings.revealing === null, () => {
+      flick().contentY = 0
+      settings.pick(settings.found.rows.findIndex(row => row.label === "Power button"))
+      const pad = touchpad()
+      const now = Date.now()
+      pad.take(0, 0, Qt.ScrollBegin, now)
+      pad.take(0, -10, Qt.ScrollUpdate, now)
+      pad.take(0, 0, Qt.ScrollEnd, now + 500)
+      userY = flick().contentY
+      check(userY > 0, "the touchpad scrolls the page as the reveal starts to")
+      waiter.stays(() => Math.abs(flick().contentY - userY) < 1, "and the page stays where the touchpad put it", touched)
+    }, "the reveal before is over")
   }
 
   // A row this computer does not show now: picked, the page says so. The

@@ -442,7 +442,9 @@ Item {
   // The page moved. Unless the reveal's scrolling moved it, or the page
   // growing shorter held it at its end, the user scrolled it (a wheel, the
   // touchpad, the scroll bar, a drag): it is theirs from then on, and the
-  // mark alone still follows the row.
+  // mark alone still follows the row. While the reveal scrolls, a move is
+  // not told from its own: the touchpad (its took()), a wheel or a drag
+  // (movementStarted) and the scroll bar (pressed) let go themselves.
   function pageMoved() {
     const r = revealing
     if (!r || !r.steering || scrolling.running) return
@@ -479,6 +481,12 @@ Item {
     function onContentHeightChanged() { Qt.callLater(root.follow) }
     function onContentYChanged() { root.pageMoved() }
     function onMovementStarted() { root.letGo() }
+  }
+
+  Connections {
+    target: scroll.ScrollBar.vertical
+    enabled: root.revealing !== null
+    function onPressedChanged() { if (scroll.ScrollBar.vertical.pressed) root.letGo() }
   }
 
   NumberAnimation {
@@ -726,6 +734,10 @@ Item {
             anchors.fill: parent
             z: -1
             flickable: scroll.contentItem
+            // The fingers on the touchpad: the page is the user's, even
+            // while a search's reveal is scrolling it (pageMoved() cannot
+            // tell their scroll from its own then).
+            onTook: root.letGo()
           }
 
           // Where a search's result is on the page, lit a moment under it:
