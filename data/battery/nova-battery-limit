@@ -2,7 +2,7 @@
 
 # nova:summary=Show or set the battery charge limit, for long stretches plugged in
 # nova:args=[50-100|on|off] [--json]
-#
+
 # A percentage on most laptops, of the values the battery takes (an LG gram's
 # and a Toshiba's stop only at 80%); on Lenovo IdeaPads, Yogas and Legions,
 # Acers and older Samsungs the firmware has a fixed limit that is either on or

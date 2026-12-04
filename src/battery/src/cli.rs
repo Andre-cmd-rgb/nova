@@ -73,6 +73,13 @@ recorded — nothing about what the machine was doing at the time.
 /// What a command ends with: its exit status, or a message and status 1.
 type Done = Result<i32, String>;
 
+/// Words a command does not take: "Usage:" and how it is run, on stderr,
+/// and status 2, as every Nova program says them (scripts-alike.bats).
+fn usage(form: &str) -> Done {
+    eprintln!("Usage: nova battery {form}");
+    Ok(2)
+}
+
 fn out(text: &str) {
     let _ = io::stdout().lock().write_all(text.as_bytes());
 }
@@ -134,9 +141,10 @@ pub fn main(args: Vec<OsString>) -> i32 {
             out(USAGE);
             Ok(0)
         }
-        other => die(format!(
-            "unknown command: {other} — try: nova battery --help"
-        )),
+        other => {
+            eprintln!("batterylife: unknown command: {other} — try: nova battery --help");
+            Ok(2)
+        }
     };
     let _ = io::stdout().flush();
     match done {
@@ -914,14 +922,14 @@ fn config_cmd(ctx: &Ctx, args: &[String]) -> Done {
 fn set(ctx: &Ctx, args: &[String]) -> Done {
     let given = args.first().map_or("", String::as_str);
     if given.is_empty() {
-        return die("usage: batterylife set <key> <value>");
+        return usage("set <key> <value>");
     }
     let key = given.to_ascii_uppercase();
     if config::default(&key).is_none() {
         return die(format!("unknown setting: {given}"));
     }
     if args.len() < 2 {
-        return die(format!("usage: batterylife set {key} <value>"));
+        return usage(&format!("set {key} <value>"));
     }
     let value = &args[1];
     if !awk::digits(value) {
@@ -939,7 +947,7 @@ fn forget(ctx: &Ctx, args: &[String]) -> Done {
     let what = args.first().map_or("", String::as_str);
     let paths = &ctx.paths;
     if what.is_empty() {
-        return die("usage: batterylife forget <YYYY-MM-DD|empty|all>");
+        return usage("forget <YYYY-MM-DD|empty|all>");
     }
     if what == "all" {
         if let Ok(read) = fs::read_dir(&paths.days_dir) {
@@ -1099,7 +1107,7 @@ fn indicator(args: &[String]) -> Done {
             });
             Ok(0)
         }
-        _ => die("usage: batterylife indicator on|off"),
+        _ => usage("indicator on|off"),
     }
 }
 
@@ -1113,7 +1121,7 @@ fn live(args: &[String]) -> Done {
     }
     match state {
         "on" | "off" => bar_set("live", state, "Live draw"),
-        _ => die("usage: batterylife live on|off"),
+        _ => usage("live on|off"),
     }
 }
 
@@ -1245,6 +1253,23 @@ mod surprises {
 
     fn args(words: &[&str]) -> Vec<String> {
         words.iter().map(|w| w.to_string()).collect()
+    }
+
+    #[test]
+    fn words_a_command_does_not_take_are_status_2_a_failure_1() {
+        let s = Scratch::new();
+        let ctx = Ctx::new(paths(s.path()));
+        assert_eq!(set(&ctx, &[]), Ok(2));
+        assert_eq!(set(&ctx, &args(&["gap_seconds"])), Ok(2));
+        assert_eq!(forget(&ctx, &[]), Ok(2));
+        assert_eq!(
+            set(&ctx, &args(&["nope", "1"])),
+            Err("unknown setting: nope".to_string())
+        );
+        assert_eq!(
+            set(&ctx, &args(&["gap_seconds", "soon"])),
+            Err("GAP_SECONDS takes a whole number of seconds or days".to_string())
+        );
     }
 
     #[test]
