@@ -3,7 +3,7 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::process::{Command, Output, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use nova_sd::testing::runnable;
@@ -68,8 +68,14 @@ impl Sandbox {
     }
 
     fn run(&self, args: &[&str]) -> Output {
+        self.run_reading(args, Stdio::null())
+    }
+
+    /// As run(), with <input> as its standard input.
+    fn run_reading(&self, args: &[&str], input: Stdio) -> Output {
         Command::new(env!("CARGO_BIN_EXE_nova-theme"))
             .args(args)
+            .stdin(input)
             .env_clear()
             .env(
                 "PATH",
@@ -868,6 +874,54 @@ fn adding_copies_pictures_into_the_wallpapers_folder_and_overwrites_nothing() {
         })
         .count();
     assert_eq!(hidden, 0);
+}
+
+#[test]
+fn adding_the_picture_open_on_the_standard_input_names_it_as_the_file_it_is() {
+    let s = Sandbox::new();
+    s.ok(&["set", "white"]);
+    let documents = s.root.join("home/Documents");
+    fs::create_dir_all(&documents).unwrap();
+    let scan = documents.join("scan.jpg");
+    fs::write(&scan, jpeg("a scan")).unwrap();
+    let folder = s.root.join("home/Pictures/Wallpapers");
+    let portal = ["bg", "add", "--set", "--no-symlinks", "--stdin"];
+    let from = |path: &Path| Stdio::from(fs::File::open(path).unwrap());
+    let out = s.run_reading(&portal, from(&scan));
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout),
+        format!("{}\n", folder.join("scan.jpg").display())
+    );
+    assert_eq!(fs::read(folder.join("scan.jpg")).unwrap(), jpeg("a scan"));
+    assert_eq!(s.background(), folder.join("scan.jpg"));
+    // Read from its start, wherever it was left: the same picture again.
+    let mut part_read = fs::File::open(&scan).unwrap();
+    std::io::Read::read_exact(&mut part_read, &mut [0; 6]).unwrap();
+    let out = s.run_reading(&portal, Stdio::from(part_read));
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(fs::read_dir(&folder).unwrap().count(), 1);
+    // No file, or one that is not a picture, is no picture.
+    let notes = documents.join("notes.jpg");
+    fs::write(&notes, b"text").unwrap();
+    for input in [Stdio::null(), Stdio::piped(), from(&notes)] {
+        let out = s.run_reading(&portal, input);
+        assert_eq!(out.status.code(), Some(1));
+    }
+    assert_eq!(fs::read_dir(&folder).unwrap().count(), 1);
+    let named = s.run_reading(
+        &["bg", "add", "--stdin", scan.to_str().unwrap()],
+        from(&scan),
+    );
+    assert_eq!(named.status.code(), Some(2));
 }
 
 #[test]

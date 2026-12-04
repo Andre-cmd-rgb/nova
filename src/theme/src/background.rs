@@ -25,7 +25,7 @@ use crate::error::{bail, Context, Error, Result};
 use crate::fsutil::{self, images_in, is_image, remove_if_present, replace_symlink};
 use crate::paths::Paths;
 use crate::picker;
-use crate::picture::{self, Links};
+use crate::picture::{self, Links, Picture};
 use crate::theme;
 
 fn by_theme(paths: &Paths) -> PathBuf {
@@ -229,7 +229,6 @@ fn position(paths: &Paths, images: &[PathBuf]) -> Option<usize> {
 /// Wallpapers folder that is no link either (picture.rs). Nothing is copied
 /// unless every one is such a picture.
 pub fn add(paths: &Paths, images: &[&Path], links: Links) -> Result<Vec<PathBuf>> {
-    let dir = paths.wallpapers();
     let mut opened = Vec::with_capacity(images.len());
     for image in images {
         if !is_image(image) {
@@ -237,6 +236,24 @@ pub fn add(paths: &Paths, images: &[&Path], links: Links) -> Result<Vec<PathBuf>
         }
         opened.push(picture::open(image, links)?);
     }
+    keep(paths, opened, links)
+}
+
+/// `bg add --stdin`: as add(), for a picture open already (the desktop
+/// portal's, opened once, whose folder its card named), under the name of
+/// the file it is.
+pub fn add_open(paths: &Paths, picture: Picture, links: Links) -> Result<PathBuf> {
+    if !is_image(&picture.real) {
+        bail!("{}: not a picture Nova can show", picture.real.display());
+    }
+    let mut kept = keep(paths, vec![picture], links)?;
+    Ok(kept.remove(0))
+}
+
+/// The pictures, open, in the Wallpapers folder: copied there, or left
+/// where they are when they are in it already.
+fn keep(paths: &Paths, opened: Vec<Picture>, links: Links) -> Result<Vec<PathBuf>> {
+    let dir = paths.wallpapers();
     let folder = picture::Folder::open(&dir, links)?;
     let mut kept = Vec::with_capacity(opened.len());
     for picture in opened {

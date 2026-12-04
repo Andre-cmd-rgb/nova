@@ -45,6 +45,9 @@ Usage: nova-theme <command> [args]
                             copy pictures into ~/Pictures/Wallpapers, and print
                             where each one is; --set uses the first,
                             --no-symlinks refuses one reached through a link
+  bg add [--set] [--no-symlinks] --stdin
+                            the same for the picture open on the standard
+                            input (the desktop portal's Set as Background)
   bg next                   switch to the next background
   bg pick                   choose a background in the picker
   backdrop                  make the lock screen's backdrop again: the
@@ -164,20 +167,33 @@ fn run(args: &[&str]) -> Result<()> {
                     };
                     let mut set = false;
                     let mut links = Links::Follow;
+                    let mut stdin = false;
                     for option in options {
                         match *option {
                             "--set" => set = true,
                             "--no-symlinks" => links = Links::Refuse,
+                            "--stdin" => stdin = true,
                             other => {
                                 return Err(Error::usage(format!("bg add: unknown option {other}")))
                             }
                         }
                     }
-                    if named.is_empty() {
-                        return Err(Error::usage("bg add takes the pictures to add"));
-                    }
-                    let images: Vec<&Path> = named.iter().map(Path::new).collect();
-                    let kept = background::add(&paths, &images, links)?;
+                    let kept = if stdin {
+                        if !named.is_empty() {
+                            return Err(Error::usage("bg add --stdin takes no pictures"));
+                        }
+                        vec![background::add_open(
+                            &paths,
+                            picture::standard_input()?,
+                            links,
+                        )?]
+                    } else {
+                        if named.is_empty() {
+                            return Err(Error::usage("bg add takes the pictures to add"));
+                        }
+                        let images: Vec<&Path> = named.iter().map(Path::new).collect();
+                        background::add(&paths, &images, links)?
+                    };
                     print_lines(kept.iter().map(|p| shown(p)))?;
                     match kept.first() {
                         Some(first) if set => background::set(&paths, first),
