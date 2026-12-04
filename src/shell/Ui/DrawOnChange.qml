@@ -38,7 +38,8 @@ import QtQuick
 // it is mapped, its updates on or not: so it is mapped only once <ready>,
 // or after a second all the same, as what it shows may never be read (a
 // background that is a pipe, or on a mount that hangs): a desktop with an
-// old frame or none beats no desktop.
+// old frame or none beats no desktop. That frame, drawn without it, does
+// not count as the change's: read at last, it is drawn then.
 //
 // The window shows while <shown>: its visible binds to <mapped>, which goes
 // true once <shown> and <ready> (or <shown> for a second), and false a turn
@@ -135,7 +136,10 @@ Item {
     target: gate.backing
     function onAfterAnimating() {
       gate.syncs++
-      if (!gate.dirty) return
+      // A frame without the picture (the first, as the window is mapped
+      // before it is read) is not the change's: once it is read, it is
+      // drawn.
+      if (!gate.dirty || !gate.ready) return
       gate.dirty = false
       gate.owed = gate.syncs
     }
