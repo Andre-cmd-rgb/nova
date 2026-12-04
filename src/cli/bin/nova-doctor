@@ -15,8 +15,8 @@
 # --bundle writes one .tar.gz to attach to a bug report, with this check and
 # what a bug needs besides (the journal, crashes, snapshots, versions, the
 # hardware), and nothing that says whose computer it is (bundle, below). It
-# goes into the downloads folder, or the folder or file given, and prints its
-# path, then a line of what is in it.
+# goes into the downloads folder, or the folder or file given, never over
+# anything there, and prints its path, then a line of what is in it.
 #
 # NOVA_* variables point the checks at test fixtures (tests/unit/cli/doctor.bats).
 
@@ -1476,19 +1476,24 @@ bundle() {
 
   for file in "$dir"/*; do mask "$file"; done
 
-  # Under sudo the report goes into a folder of whoever asked, so they write
-  # it, and root makes nothing there and follows no link left there: tar would
-  # write through one at the .part, a name known to the second, to /etc/shadow.
+  # The report is packed here, where only this run reaches, then put at
+  # <out> by a move that never goes over what is there (mv -n -T: a rename
+  # that replaces nothing, or a copy into a file it makes anew), from a
+  # folder of the writer's own (mktemp). It is never written into by a name
+  # in the folder it goes to: Downloads is a folder Flatpaks are given, and a
+  # link left at such a name (one known to the second) would take the
+  # writing on to another file, the account's ~/.bashrc, or as root
+  # /etc/shadow. Under sudo the move is the asker's, so root makes nothing in
+  # their folder either.
+  local put='umask 077; own=$(mktemp -d) || exit 1; cat >"$own/report" && mv -n -T -- "$own/report" "$1" && [[ ! -e $own/report ]]; status=$?; rm -rf -- "$own"; exit "$status"'
+  local -a as=()
   if ((EUID == 0)) && [[ -n ${SUDO_UID:-} ]]; then
-    if ! tar -C "$bundle_work" -czf "$bundle_work/$name.tar.gz" -- "$name" ||
-      ! setpriv --reuid="$SUDO_UID" --regid="${SUDO_GID:-$SUDO_UID}" --init-groups \
-        bash -c 'umask 077 && cat >"$1.part" && mv -f -- "$1.part" "$1"' bash "$out" <"$bundle_work/$name.tar.gz"; then
-      echo "nova-doctor: could not write $out" >&2
-      return 1
-    fi
-  else
-    tar -C "$bundle_work" -czf "$out.part" -- "$name" || { echo "nova-doctor: could not write $out" >&2; return 1; }
-    mv -f -- "$out.part" "$out"
+    as=(setpriv --reuid="$SUDO_UID" --regid="${SUDO_GID:-$SUDO_UID}" --init-groups)
+  fi
+  if ! tar -C "$bundle_work" -czf "$bundle_work/$name.tar.gz" -- "$name" ||
+    ! "${as[@]}" bash -c "$put" bash "$out" <"$bundle_work/$name.tar.gz"; then
+    echo "nova-doctor: could not write $out$([[ ! -e $out && ! -L $out ]] || echo ': something is there already')" >&2
+    return 1
   fi
 
   boot="the boot menu's entries"
