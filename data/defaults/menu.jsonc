@@ -71,7 +71,7 @@
 
   // System
   "system.lock": {"icon":"","label":"Lock","action":"nova-system-lock"},
-  "system.suspend": {"icon":"󰒲","label":"Suspend","action":"systemctl sleep"},
+  "system.suspend": {"icon":"󰒲","label":"Suspend","action":"nova-system-sleep"},
   "system.hibernate": {"icon":"󰤁","label":"Hibernate","when":"nova-hibernation-available","action":"systemctl hibernate"},
   // Each that closes every app asks first: an Enter on a search for it opens
   // the question, and only the row under it does it.

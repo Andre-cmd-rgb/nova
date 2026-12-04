@@ -1,0 +1,29 @@
+#!/bin/bash
+
+# nova:summary=Sleep, unless a program holds sleep in logind
+
+set -euo pipefail
+
+# What holds sleep off, each as "who: why": a program with logind's sleep
+# lock (a shutdown under way), which since systemd 257 stops the user's own
+# sleep, so that `systemctl sleep` from the menu would fail unseen. An app
+# that holds sleep off through the desktop portal (Files while it copies:
+# nova-sessiond lists it) does not stop a sleep the user asks for, the
+# menu's Suspend or the power button, as on macOS; nor does an update, which
+# holds the lid alone.
+holders() {
+  busctl --json=short call org.freedesktop.login1 /org/freedesktop/login1 \
+    org.freedesktop.login1.Manager ListInhibitors 2>/dev/null |
+    jq -r '.data[0][] | select(.[3] == "block" and (.[0] | split(":") | index("sleep"))) | "\(.[1]): \(.[2])"' \
+      2>/dev/null || true
+}
+
+held=$(holders)
+if [[ -n $held ]]; then
+  # The notice's text is markup: a name with < or & in it is shown as it is.
+  held=${held//&/\&amp;}
+  held=${held//</\&lt;}
+  nova-notification-send -u critical -g 󰒲 -- "The computer will not sleep yet" "$held"
+  exit 1
+fi
+exec systemctl sleep
