@@ -7,14 +7,14 @@ import qs.Ui
 //
 // A section that holds a row that shows (a Line, a Toggle, a Block: an item
 // with `settingsRow: true`) is one framed group, as macOS groups its
-// settings: the controls' normal fill and border round all of its rows, the
-// theme's corner (square in a square theme), each row parted from the one
-// before by the panels' hairline, inset to the text: from the row's
-// <textX>, where its words start (past an icon: a printer's), unless it is
-// `joined` to it. A row lit as the one chosen (<lit>: Printers') or as
-// the one a search opened (<found>: Line, Toggle and Block have it) hides
-// the hairlines next to it, as macOS does. The rows pad themselves inside
-// the frame (they read `groupRows` on what holds them).
+// settings: the controls' normal fill and border round all of its rows, in
+// the theme's corner (square in a square theme). The panels' hairline parts
+// each row from the one before, unless the row is `joined` to it; it starts
+// at the row's <textX>, where its words start (past an icon: a printer's, an
+// app's), and ends at the text's right. A row lit as the one chosen (<lit>:
+// Printers') or as the one a search opened (<found>: Line, Toggle and Block
+// have it) hides the hairlines next to it, as macOS does. The rows pad
+// themselves inside the frame (they read `groupRows` on what holds them).
 //
 // A section that holds no row, only a button group, a chart or a few words
 // (Power Mode, Screensaver After, the displays' arrangement), is bare: its
