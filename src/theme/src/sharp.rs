@@ -497,20 +497,31 @@ fn in_background_slice(engine: &Path) -> Command {
 /// `sharpen <width>x<height>...`: the Nova wallpaper in use drawn for the
 /// screens if it has not been yet, and shown in place of the one shown;
 /// with the background no longer that wallpaper by then, nothing. The
-/// screens are Hyprland's as they are when its turn comes, which a
-/// `sharpen` started later for newer ones may have taken first, and Hyprland
-/// is asked again once the copy is drawn: screens changed meanwhile have it
+/// screens are Hyprland's as they are when its turn comes, and Hyprland is
+/// asked again once the copy is drawn: screens changed meanwhile have it
 /// drawn for them instead, or the installed picture shown, never a copy for
 /// screens that are gone. The sizes given stand for them outside Hyprland.
-/// The drawing runs at the lowest priority: the session never waits for it.
+/// While one draws, one more waits; any other started then ends at once,
+/// leaving it to the one waiting. The drawing runs at the lowest priority:
+/// the session never waits for it.
 pub fn sharpen(paths: &Paths, given: &[Size]) -> Result<()> {
     // Screens that keep changing (a dock's displays waking one by one)
     // have it drawn a few times at most: the `sharpen` their last change
     // starts draws it for them.
     const MOST_DRAWS: u32 = 3;
-    // One drawing at a time. Several started by quick switches wait their
-    // turn, and those whose wallpaper is no longer in use draw nothing.
+    // One drawing at a time, and one waiting for its turn: it reads the
+    // screens and the background once its turn comes, so another started
+    // meanwhile (quick switches, screens waking one by one, while a drawing
+    // starves at idle priority) would draw nothing that one does not, and
+    // leaves it to it.
+    let Some(waiting) = fsutil::try_lock(&paths.runtime.join("sharpen.waiting"))? else {
+        println!(
+            "another sharpen is waiting for its turn: it draws for the screens as they are then"
+        );
+        return Ok(());
+    };
     let _turn = fsutil::lock(&paths.runtime.join("sharpen.lock"))?;
+    drop(waiting);
     if in_use(paths).is_none() {
         println!("the background is not one of Nova's wallpapers: nothing to draw");
         return Ok(());
