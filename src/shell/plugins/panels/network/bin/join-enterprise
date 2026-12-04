@@ -922,7 +922,7 @@ attempt=''
 stop() {
   [[ -z $attempt ]] || kill "$attempt" 2>/dev/null
   nmcli connection delete uuid "$u" >/dev/null 2>&1
-  rm -f -- "$copy"
+  rm -f -- "$copy" 2>/dev/null
   ((!tried)) || sweep failed
   exit 1
 }
@@ -958,7 +958,7 @@ stand_in=()
 nmcli connection add type wifi con-name "$ssid$joining" ssid "$ssid" connection.uuid "$u" connection.autoconnect no \
   wifi-sec.key-mgmt wpa-eap "${method[@]}" "${stand_in[@]}" "${outer[@]}" 802-1x.auth-timeout 8 \
   "${checks[@]}" >/dev/null || {
-  rm -f -- "$copy"
+  rm -f -- "$copy" 2>/dev/null
   exit 1
 }
 # In the C locale, nmcli's words are its own, untranslated; they stay in
@@ -1075,7 +1075,7 @@ if ((status != 3 && failed && !shown && !refused && !unconfirmed && ${#outer[@]}
   heard
 fi
 nmcli connection delete uuid "$u" >/dev/null 2>&1
-rm -f -- "$copy"
+rm -f -- "$copy" 2>/dev/null
 sweep failed
 
 if ((refused)); then exit 11; fi
