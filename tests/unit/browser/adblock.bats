@@ -159,6 +159,8 @@ le32() { od -An -tu4 --endian=little -j "$2" -N4 "$1" | tr -d ' '; }
   for browser in opt/chrome chromium; do
     grep -qxF "  etc/$browser/policies/managed/nova-adblock.json" "$REPO_ROOT/packaging/nova/PKGBUILD"
   done
+  # The rules are adapted from EasyList, and carry its license (NOTICE).
+  grep -qE '^license=\(.*\<CC-BY-SA-3\.0\>.*\)' "$REPO_ROOT/packaging/nova/PKGBUILD"
 }
 
 # So the package's CRX can be built again and compared, on any computer.
