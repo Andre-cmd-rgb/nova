@@ -24,8 +24,9 @@
 # read first, in the App Center's Updates.
 #
 # A run that could not update them all fails its unit, which nova doctor
-# and its notice name ("Flathub's automatic updates", opening the App
-# Center's Updates), unless the next run gets past what stopped it: the
+# lists, and nova-doctor-services says in a notice of its own ("Flathub's
+# apps could not be updated automatically", opening the App Center's
+# Updates), unless the next run gets past what stopped it: the
 # network gone or metered, or Nova's update begun, since it started, or
 # every failure flatpak named one of the network's or of Flathub's servers
 # (passes, below). Those are said in the log, and the unit ends well; the
