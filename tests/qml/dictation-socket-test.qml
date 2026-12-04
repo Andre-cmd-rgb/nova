@@ -13,7 +13,10 @@ import "plugins/dictation" as DictationPlugin
 // daemon closing mid-dictation (while listening and while transcribing);
 // "busy"; empty words ("Nothing heard"); the microphone worked out ahead
 // named in the start, and a muted one said by its name, by the shell or by
-// the daemon; and an unreachable socket.
+// the daemon; one gone since not named; the words said till the microphone
+// stopped pasted; a Bluetooth headset's microphone got ready until its
+// first sound; the microphone asked for only once the model is there; and
+// an unreachable socket.
 ShellRoot {
   id: test
 
@@ -289,6 +292,7 @@ ShellRoot {
     () => {
       check(received[0] === "start desk.mic", "the start names the microphone worked out ahead (" + received[0] + ")")
       check(dictation.microphone === "desk.mic", "and the wave follows the one the daemon names")
+      check(dictation.readying === "", "and listens at once, as it is no headset's")
       dictation.cancel()
       return true
     },
@@ -305,6 +309,7 @@ ShellRoot {
     () => {
       check(dictation.message === "Desk Mic is muted" && received.length === 0,
         "a muted microphone is said by its name (" + dictation.message + "), and not opened")
+      check(dictation.hint === "Unmute it in Settings → Dictation", "and where to unmute it (" + dictation.hint + ")")
       return true
     },
 
@@ -327,7 +332,86 @@ ShellRoot {
       return true
     },
 
-    // 11. Unreachable socket -> "Dictation could not start".
+    // 11. One worked out ahead and gone since is not named: the daemon
+    // chooses.
+    () => {
+      received = []
+      dictation.pipewireNodes = []
+      onLine = (c, line) => {
+        if (line.indexOf("start") === 0) reply(c, { type: "listening" })
+      }
+      dictation.press()
+      return true
+    },
+    () => received.length === 1 && dictation.reached,
+    () => {
+      check(!!dictation.nextMicrophone && dictation.nextMicrophone.node === "desk.mic" && received[0] === "start",
+        "a microphone gone since it was worked out is not named (" + received[0] + ")")
+      dictation.cancel()
+      return true
+    },
+    () => currentClient === null,
+
+    // 12. The microphone stopped before the let-go: the words said till
+    // then are pasted, and it says so.
+    () => {
+      received = []
+      dictation.pipewireNodes = [{ name: "desk.mic", audio: { muted: false } }]
+      onLine = (c, line) => {
+        if (line.indexOf("start") === 0) {
+          reply(c, { type: "listening", microphone: "desk.mic" })
+          reply(c, { type: "text", text: "Said so far. ", stopped: true })
+          closeClient(c)
+        }
+      }
+      dictation.press()
+      return true
+    },
+    () => dictation.phase === "message" && currentClient === null && inserted().endsWith("Said so far. \n"),
+    () => {
+      check(dictation.message === "The microphone stopped",
+        "the words said till the microphone stopped are pasted, and it says so (" + dictation.message + ")")
+      return true
+    },
+
+    // 13. A Bluetooth headset's microphone gives silence until its call is
+    // up: the pill gets it ready until its first sound.
+    () => {
+      received = []
+      dictation.pipewireNodes = [{ name: "bluez_input.00:1B:66:00:00:01", description: "HD 450SE", audio: { muted: false } }]
+      onLine = (c, line) => {
+        if (line.indexOf("start") === 0) reply(c, { type: "listening", microphone: "bluez_input.00:1B:66:00:00:01" })
+      }
+      dictation.peak = 0
+      dictation.press()
+      return true
+    },
+    () => dictation.microphone === "bluez_input.00:1B:66:00:00:01",
+    () => {
+      check(dictation.readying === "HD 450SE", "a headset's microphone is got ready until it sounds (" + dictation.readying + ")")
+      dictation.peak = 0.0003
+      return true
+    },
+    () => dictation.readying === "",
+    () => {
+      check(dictation.sounded && dictation.phase === "listening", "and it listens from its first sound")
+      dictation.cancel()
+      return true
+    },
+    () => currentClient === null,
+
+    // 14. Without the model, PipeWire is not asked for the microphone.
+    () => {
+      if (dictation.microphoneProc.running) return false
+      dictation.readiness = "no-model"
+      dictation.lookMicrophone()
+      var asked = dictation.microphoneProc.running
+      dictation.readiness = "ready"
+      check(!asked && dictation.microphoneProc.running, "the microphone is asked for only once the model is there")
+      return true
+    },
+
+    // 15. Unreachable socket -> "Dictation could not start".
     () => {
       server.active = false
       unlinkSock.done = false

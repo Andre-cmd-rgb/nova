@@ -417,6 +417,34 @@ fn a_microphone_that_fails_or_goes_is_said() {
     }
 }
 
+// A microphone that stops before the let-go (unplugged, its headphones
+// turned off: pw-record ends, as it is kept to it) loses nothing said till
+// then: the words come at once, saying it stopped, and are kept.
+#[test]
+fn a_microphone_that_stops_mid_dictation_gives_the_words_said_till_then() {
+    let dir = nova_sd::testing::scratch("dictation-stops");
+    let recording = dir.join("hello.pcm");
+    let bytes: Vec<u8> = hello_world().iter().flat_map(|s| s.to_le_bytes()).collect();
+    std::fs::write(&recording, bytes).unwrap();
+    let daemon = Daemon::start(Setup {
+        recorder: Some(vec!["cat".into(), recording.display().to_string()]),
+        ..Setup::default()
+    });
+    let mut shell = daemon.connect();
+    shell.say("start");
+    assert_eq!(shell.hear().as_deref(), Some(r#"{"type":"listening"}"#));
+    assert_eq!(
+        shell.hear().as_deref(),
+        Some(r#"{"type":"text","text":"Hello world. ","stopped":true}"#)
+    );
+    assert_eq!(shell.hear(), None, "one connection is one dictation");
+    assert_eq!(
+        std::fs::read_to_string(daemon.last()).unwrap(),
+        "Hello world. "
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn one_dictation_at_a_time() {
     let daemon = Daemon::start(Setup::default());

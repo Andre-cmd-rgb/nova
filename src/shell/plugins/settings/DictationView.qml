@@ -4,13 +4,14 @@ import Quickshell.Services.Pipewire
 import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
+import "../../Commons/AudioNodes.js" as AudioNodes
 import "MicrophoneModel.js" as Mic
 
 // Dictation's page in Settings: the speech model, downloaded or not (Super+D
 // offers it too), the microphone it records from (Automatic: not Bluetooth
-// headphones' while they play music), whether nova-dictationd has it in
-// memory now, the last dictation's words, and the user's own spellings
-// (vocab.toml). It asks `nova dictation` and systemd, never
+// headphones' while they play music) and Unmute where it is muted, whether
+// nova-dictationd has it in memory now, the last dictation's words, and the
+// user's own spellings (vocab.toml). It asks `nova dictation` and systemd, never
 // nova-dictationd's socket: a look at this page does not start it. The
 // download is the dictation plugin's (Dictation.qml), asked for through
 // `nova-shell dictation`: it goes on, with the pill's progress bar, once
@@ -41,11 +42,25 @@ Column {
   property var microphone: Mic.read("")
   // Why the last choice of a microphone did not stick, or "".
   property string microphoneFailure: ""
+  // The microphone dictation records from now and, unless it is one chosen
+  // and connected, the default input (Automatic stands in for it; the
+  // microphone key mutes that one, and dictation then does not start):
+  // either muted, dictation says so, and Unmute here unmutes them. Bindings
+  // on the nodes, which let a gone one go.
+  readonly property var inUseNode: Array.from(pipewireNodes).find(n => !!n && String(n.name) === microphone.inUse) || null
+  readonly property var defaultNode: microphone.chosen !== "" && Mic.connected(microphones, microphone) ? null
+    : Pipewire.defaultAudioSource
+  readonly property var mutedNodes: [inUseNode, defaultNode].filter(n => !!n && !!n.audio && n.audio.muted)
   onPipewireNodesChanged: {
     syncMicrophones()
     // A microphone come or gone, or headphones gone from music to a call
     // and back: Automatic's may be another.
     microphoneLater.restart()
+  }
+
+  function unmute() {
+    var nodes = mutedNodes
+    for (var i = 0; i < nodes.length; i++) nodes[i].audio.muted = false
   }
 
   function syncMicrophones() {
@@ -167,6 +182,10 @@ Column {
   Connections {
     target: Pipewire
     function onDefaultAudioSourceChanged() { microphoneLater.restart() }
+  }
+
+  PwObjectTracker {
+    objects: [root.inUseNode, root.defaultNode].filter(n => !!n)
   }
 
   Process {
@@ -323,12 +342,27 @@ Column {
     Line {
       visible: root.engine
       label: "Microphone"
-      detail: root.microphoneFailure || Mic.detail(root.microphones, root.microphone)
+      detail: root.microphoneFailure
+        || Mic.detail(root.microphones, root.microphone, root.mutedNodes.length > 0 ? AudioNodes.name(root.mutedNodes[0]) : "")
 
-      Dropdown {
-        options: Mic.choices(root.microphones, root.microphone)
-        value: root.microphone.chosen
-        onChanged: function (value) { root.chooseMicrophone(value) }
+      Row {
+        spacing: Style.space(8)
+
+        // What the pill's "is muted" sends the user here for.
+        Button {
+          visible: root.mutedNodes.length > 0
+          anchors.verticalCenter: parent.verticalCenter
+          text: "Unmute"
+          bordered: true
+          onClicked: root.unmute()
+        }
+
+        Dropdown {
+          anchors.verticalCenter: parent.verticalCenter
+          options: Mic.choices(root.microphones, root.microphone)
+          value: root.microphone.chosen
+          onChanged: function (value) { root.chooseMicrophone(value) }
+        }
       }
     }
 

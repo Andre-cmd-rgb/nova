@@ -5,7 +5,8 @@ import "plugins/settings/MicrophoneModel.js" as Mic
 // Settings → Dictation's Microphone: the microphones as Sound lists them,
 // `nova dictation microphone --shell`'s line, the Dropdown's choices
 // (Automatic with the one it takes now, and the one chosen while it is not
-// connected) and the line under it. The choice itself is nova-dictationd's
+// connected) and the line under it (a muted one first, and a headset's
+// music paused). The choice itself is nova-dictationd's
 // (src/dictation/src/mic.rs), tested there.
 ShellRoot {
   function check(got, want, what) {
@@ -22,6 +23,8 @@ ShellRoot {
       { name: builtIn, nickname: "Digital Microphone", description: "500 Series Chipset Family HD Audio Digital Microphone", audio: {}, isSink: false, isStream: false },
       { name: jack, nickname: "Stereo Microphone", description: "500 Series Chipset Family HD Audio Stereo Microphone", audio: {}, isSink: false, isStream: false },
       { name: headset, nickname: "", description: "HD 450SE", audio: {}, isSink: false, isStream: false },
+      // Its own microphone, in a call, which the stand-in lists in its place.
+      { name: "bluez_input.00_1B_66_00_00_01.0", nickname: "", description: "HD 450SE", audio: {}, isSink: false, isStream: false },
       { name: "bluez_output.00_1B_66_00_00_01.1", description: "HD 450SE", audio: {}, isSink: true, isStream: false },
       { name: "bluez_capture_internal.00:1B:66:00:00:01", description: "Bluetooth internal capture stream", audio: {}, isSink: false, isStream: true },
       { name: "quickshell", description: "Quickshell", audio: {}, isSink: false, isStream: false },
@@ -29,7 +32,7 @@ ShellRoot {
     ]
     const list = Mic.inputs(nodes)
     check(list, [{ value: builtIn, label: "Digital Microphone" }, { value: jack, label: "Stereo Microphone" }, { value: headset, label: "HD 450SE" }],
-      "the microphones, as Sound names them: no output, stream, camera or the shell's own")
+      "the microphones, as Sound names them: no output, stream, camera or the shell's own, and a headset once")
 
     const automatic = Mic.read("\t\t" + builtIn + "\t" + builtIn + "\tDigital Microphone\tHD 450SE\n")
     check(automatic, { chosen: "", chosenLabel: "", inUse: builtIn, automatic: builtIn, automaticLabel: "Digital Microphone", standsInFor: "HD 450SE" },
@@ -46,7 +49,12 @@ ShellRoot {
 
     const chosen = Mic.read(headset + "\tHD 450SE\t" + headset + "\t" + builtIn + "\tDigital Microphone\tHD 450SE")
     check(Mic.choices(list, chosen).length, 4, "the one chosen is among them")
-    check(Mic.detail(list, chosen), "HD 450SE switches to call audio while you dictate", "a headset chosen gives up its music")
+    check(Mic.detail(list, chosen), "HD 450SE pauses its music while you dictate, and hears you after a second or two",
+      "a headset chosen gives up its music, and is a moment late")
+    check(Mic.detail(list, Mic.read("\t\t" + headset + "\t" + headset + "\tHD 450SE\t")),
+      "HD 450SE pauses its music while you dictate, and hears you after a second or two",
+      "and so does Automatic's, with the lid closed and no other")
+    check(Mic.detail(list, automatic, "Digital Microphone"), "Digital Microphone is muted", "a muted one is said first, by its name")
     check(Mic.detail(list, Mic.read(builtIn + "\tDigital Microphone\t" + builtIn + "\t" + builtIn + "\tDigital Microphone\t")), "",
       "another one chosen, and connected, says nothing")
 

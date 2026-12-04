@@ -44,9 +44,9 @@ use std::time::{Duration, Instant};
 use nova_sd::json::{self, Json};
 use nova_sd::poll::{poll, PollFd, POLLIN};
 
-/// How long pw-dump may take: 30 ms or so on a ThinkPad P1 Gen 4i, twice
-/// that while it is busy. Past it, PipeWire is not answering, and the
-/// default input is left to pw-record.
+/// How long pw-dump may take: a start that reads it takes 20 to 55 ms on a
+/// ThinkPad P1 Gen 4i. Past it, PipeWire is not answering, and the default
+/// input is left to pw-record.
 const GRAPH_WAIT: Duration = Duration::from_secs(1);
 
 /// A microphone, as PipeWire has it.
@@ -75,7 +75,9 @@ pub struct Source {
     /// USB's, not Bluetooth's), on a route no jack serves.
     pub built_in: bool,
     /// One to list (Settings → Sound's inputs): not a node WirePlumber
-    /// keeps to itself (Audio/Source/Internal).
+    /// keeps to itself (Audio/Source/Internal), nor a Bluetooth headset's
+    /// own microphone in a call (api.bluez5.internal), which its stand-in
+    /// already lists under the same name.
     pub listed: bool,
     /// WirePlumber's ranking of a default: priority.session, then the
     /// older (the lower object.serial).
@@ -481,7 +483,7 @@ impl Graph {
                     && props.get("node.link-group").is_none()
                     && plugged,
                 built_in,
-                listed: !class.ends_with("/Internal"),
+                listed: !class.ends_with("/Internal") && !yes(props.get("api.bluez5.internal")),
                 priority: whole(props.get("priority.session"))
                     .or_else(|| whole(props.get("priority.driver")))
                     .unwrap_or(0),
@@ -572,6 +574,14 @@ mod tests {
         let choice = choose(&graph, None).unwrap();
         assert_eq!(choice.source.name, HEADSET);
         assert_eq!(choice.why, Why::Default);
+        // The call's own source is not a second HD 450SE in the lists.
+        let listed: Vec<&str> = graph
+            .sources
+            .iter()
+            .filter(|s| s.listed)
+            .map(|s| s.name.as_str())
+            .collect();
+        assert_eq!(listed, [JACK, BUILT_IN, HEADSET]);
     }
 
     #[test]

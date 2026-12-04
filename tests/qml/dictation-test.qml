@@ -42,6 +42,8 @@ ShellRoot {
     var words = Model.answer('{"type":"text","text":"Hola, \\"Ana\\". "}')
     check(words.type === "text" && words.text === 'Hola, "Ana". ', "its words, as they are pasted")
     check(Model.answer('{"type":"text","text":""}').text === "", "nothing heard is words too, none")
+    check(words.stopped === false && Model.answer('{"type":"text","text":"Hola. ","stopped":true}').stopped === true,
+      "the words said till the microphone stopped, as it says")
     check(Model.answer('{"type":"error","error":"no-model"}').error === "no-model", "and why it could not")
     var muted = Model.answer('{"type":"error","error":"muted","microphone":"Digital Microphone"}')
     check(muted.error === "muted" && muted.microphone === "Digital Microphone"
@@ -65,6 +67,9 @@ ShellRoot {
     check(Model.level(0.001) === 0, "a room's hum, -60 dB, hardly moves it")
     var speech = Model.level(0.1)
     check(speech > 0.5 && speech < 0.9, "speech at -20 dB is most of the bar: " + speech.toFixed(2))
+
+    check(!Model.sound(0) && !Model.sound(undefined) && Model.sound(0.00005) && Model.sound(0.001),
+      "a headset's silence until its call is up is no sound; a room's hum is")
 
     check(Model.voice(0.2, 0.9) === 0.9 && Math.abs(Model.voice(0.9, 0) - 0.792) < 1e-9, "the wave rises with the voice at once, and falls slowly")
 

@@ -74,10 +74,12 @@ fn env_dir(name: &str, under_home: &str) -> PathBuf {
 }
 
 /// pw-record, 16 kHz mono 16-bit on stdout. Kept to the microphone it was
-/// given (node.dont-reconnect): where it goes (a USB microphone unplugged),
-/// WirePlumber would move the recording to the default input, Bluetooth
-/// headphones' playing music among them; it ends instead, and the shell
-/// says the microphone stopped.
+/// given: where it goes (a USB microphone unplugged), WirePlumber would
+/// move the recording to the default input (node.dont-reconnect), and
+/// where it is gone as the recording starts, record from that instead
+/// (node.dont-fallback), Bluetooth headphones' playing music among them.
+/// It ends instead: the words till then are pasted, and the shell says the
+/// microphone stopped.
 fn pw_record() -> Vec<String> {
     [
         "pw-record",
@@ -89,7 +91,7 @@ fn pw_record() -> Vec<String> {
         "--format",
         "s16",
         "-P",
-        "{ application.name = \"Nova Dictation\" node.dont-reconnect = true }",
+        "{ application.name = \"Nova Dictation\" node.dont-reconnect = true node.dont-fallback = true }",
         "-",
     ]
     .map(str::to_owned)
@@ -369,13 +371,15 @@ fn main() {
 mod tests {
     use super::*;
 
-    // A microphone that goes (unplugged, its headphones off) ends the
-    // recording: WirePlumber would otherwise move it to the default input.
+    // A microphone that goes (unplugged, its headphones off), or is gone as
+    // it starts, ends the recording: WirePlumber would otherwise move it to
+    // the default input.
     #[test]
     fn pw_record_keeps_to_its_microphone() {
         let command = pw_record();
         let props = command.iter().skip_while(|a| *a != "-P").nth(1).unwrap();
         assert!(props.contains("node.dont-reconnect = true"), "{props}");
+        assert!(props.contains("node.dont-fallback = true"), "{props}");
         assert!(
             props.contains("application.name = \"Nova Dictation\""),
             "{props}"

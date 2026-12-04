@@ -56,6 +56,13 @@ ShellRoot {
     check(same(ids(Model.withDefault(Model.sinks(nodes()).slice(1), nodes()[0])).concat(ids(Model.withDefault(Model.sinks(nodes()), nodes()[1])), ids(Model.withDefault([], null))), [1,2,3,2,1,2,3]), "the default first")
     check(same([Model.isPlayback({ isSink: true }), Model.isPlayback({ type: "PwNodeType.AudioOutStream" }), Model.isPlayback({ type: "Output" }), Model.isPlayback({ type: "AudioInStream" }), Model.isPlayback({})], [true,true,true,false,false]), "what a playback stream is")
     check(same([AudioNodes.isInput({ audio: {} }), AudioNodes.isInput({ type: "AudioSource" }), AudioNodes.isInput({ type: "Sink" }), AudioNodes.isInput({}), AudioNodes.isInput({ audio: {}, isStream: true }), AudioNodes.isInput({ audio: {}, name: "quickshell" }), AudioNodes.isInput(null)], [true,true,false,false,false,false,false]), "what an input is")
+    var standIn = { audio: {}, name: "bluez_input.00:1B:66:00:00:01" }
+    var call = { audio: {}, name: "bluez_input.00_1B_66_00_00_01.0" }
+    var leAudio = { audio: {}, name: "bluez_input.00_1B_66_00_00_02.0" }
+    check(same(AudioNodes.inputs([standIn, call, leAudio, null]).map(n => n.name), [standIn.name, leAudio.name]),
+      "a headset's own microphone in a call is listed once, by its stand-in; one with no stand-in is listed")
+    check(same([standIn.name, call.name, "bluez_source.00_1B_66_00_00_01.1", "alsa_input.usb-Yeti"].map(AudioNodes.headset), [true,true,true,false]),
+      "what a Bluetooth headset's microphone is")
     check(same(nodes().filter(n => n).map(n => Model.deviceName(n)), ["Analog Stereo","Buds","HDMI Display","Digital Microphone","Quickshell","C920 Webcam","Firefox","spotify","Tuning","Recorder","No audio","USB Headset","BT"]), "a device's name")
     check(same([Model.deviceName(null), Model.deviceName({ name: "" }), Model.deviceName({ name: "x", nick: " Nick Output " })], ["Unknown","Unknown","Nick"]), "and none")
     check(same(nodes().slice(0, 3).map(n => Model.sinkIcon(n)).concat([Model.sinkIcon(null), Model.sinkIcon({ name: "AirPods Pro" })]), ["󰓃","󰋋","󰍹","󰓃","󰋋"]), "the outputs' glyphs")

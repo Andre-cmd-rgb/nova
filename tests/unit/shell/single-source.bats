@@ -214,4 +214,7 @@ plugins/a/List.js" ]
   # And the shell's own capture stream, left out of the inputs.
   run code_holders '!==? *"quickshell"' Commons/AudioNodes.js
   [ "$output" = "" ]
+  # And a Bluetooth headset's microphone, told by WirePlumber's names for it.
+  run code_holders 'bluez_' Commons/AudioNodes.js
+  [ "$output" = "" ]
 }

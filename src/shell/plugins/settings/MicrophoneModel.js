@@ -40,12 +40,6 @@ function connected(list, state) {
   return state.inUse !== "" ? state.inUse === state.chosen : labelIn(list, state.chosen) !== ""
 }
 
-// A Bluetooth headset's microphone: recording from it switches the headset
-// from music to a call.
-function headset(value) {
-  return /^bluez_(input|source)\./.test(String(value || ""))
-}
-
 // The Dropdown's options: Automatic, with the microphone it takes now, as
 // macOS's dictation shows it; each microphone; and the one chosen, when it
 // is not connected.
@@ -61,14 +55,25 @@ function choices(list, state) {
   return options
 }
 
-// The line under it: why Automatic takes the one it does, what a headset
-// chosen does to its music, or what happens while the one chosen is gone.
-function detail(list, state) {
+// What dictating with a headset's microphone does: it is a call to the
+// headset (AudioNodes.headset).
+function headsetLine(name) {
+  return (name || "The headset") + " pauses its music while you dictate, and hears you after a second or two"
+}
+
+// The line under it: that <mutedName>, the microphone dictation records
+// from (or the default input it stands in for), is muted; why Automatic
+// takes the one it does, and what a headset's microphone does to its music
+// (chosen, or Automatic's with the lid closed); or what happens while the
+// one chosen is gone.
+function detail(list, state, mutedName) {
+  if (mutedName) return mutedName + " is muted"
   if (state.chosen) {
     if (!connected(list, state)) return "While it is not connected, dictation uses Automatic"
-    if (headset(state.chosen)) return (labelIn(list, state.chosen) || state.chosenLabel) + " switches to call audio while you dictate"
+    if (AudioNodes.headset(state.chosen)) return headsetLine(labelIn(list, state.chosen) || state.chosenLabel)
     return ""
   }
   if (state.standsInFor) return state.standsInFor + " keeps playing in full quality while you dictate"
+  if (AudioNodes.headset(state.automatic)) return headsetLine(labelIn(list, state.automatic) || state.automaticLabel)
   return ""
 }

@@ -21,7 +21,9 @@ import "DictationModel.js" as Model
 // choice (src/dictation/src/mic.rs: not Bluetooth headphones' while they
 // play music), asked for ahead, whenever the microphones change, and named
 // in the start, so that the daemon asks PipeWire nothing then; the wave
-// follows the one it says it records from.
+// follows the one it says it records from. A Bluetooth headset's microphone
+// hears nothing until the headset's call is up, a second or two on: the
+// pill says it is getting the headset ready until its first sound.
 Item {
   id: root
 
@@ -95,6 +97,15 @@ Item {
   property var microphone: null
   readonly property var recording: microphone === null ? null
     : microphone === "" ? pipewireSource : Model.nodeNamed(pipewireNodes, microphone)
+  // Its loudness, from PipeWire. Not read-only, for
+  // tests/qml/dictation-socket-test.qml (no PipeWire).
+  property real peak: peakMonitor.peak
+  // Whether this dictation's microphone has given a sound yet.
+  property bool sounded: false
+  // A Bluetooth headset's microphone gives silence until the headset's call
+  // is up (AudioNodes.headset): its name, until its first sound; "" else.
+  readonly property string readying: phase === "listening" && !sounded && !!recording
+    && AudioNodes.headset(microphone) ? AudioNodes.name(recording) : ""
   readonly property var lockService: shell ? shell.serviceFor("nova.lock") : null
 
   onPhaseChanged: {
@@ -164,7 +175,7 @@ Item {
       muted = AudioNodes.name(source)
     }
     if (muted !== "") {
-      say("󰍭", Model.muted(muted), "Unmute it in Settings → Sound")
+      say("󰍭", Model.muted(muted), "Unmute it in Settings → Dictation")
       return
     }
     messageTimer.stop()
@@ -176,6 +187,7 @@ Item {
     pressedAt = Date.now()
     elapsed = 0
     loud = 0
+    sounded = false
     phase = "listening"
     // Last: a socket that cannot be reached may say so at once (closed()),
     // and that is heard only while listening.
@@ -220,7 +232,7 @@ Item {
     if (answer.type === "listening") microphone = answer.microphone
     if (answer.type === "text") {
       answered = true
-      if (phase === "listening" || phase === "transcribing") deliver(answer.text)
+      if (phase === "listening" || phase === "transcribing") deliver(answer.text, answer.stopped)
     } else if (answer.type === "error") {
       answered = true
       if (phase === "listening" || phase === "transcribing") failed(answer.error, answer.microphone)
@@ -238,7 +250,7 @@ Item {
     } else if (error === "microphone") {
       say("󰍭", "The microphone stopped", "")
     } else if (error === "muted") {
-      say("󰍭", Model.muted(microphoneName), "Unmute it in Settings → Sound")
+      say("󰍭", Model.muted(microphoneName), "Unmute it in Settings → Dictation")
     } else if (error === "busy") {
       say("󰀦", "Dictation is busy", "")
     } else {
@@ -246,13 +258,19 @@ Item {
     }
   }
 
-  // The words, tidied by nova-dictationd, pasted.
-  function deliver(text) {
+  // The words, tidied by nova-dictationd, pasted. <stopped>: the microphone
+  // stopped before the let-go (unplugged, turned off), and these are the
+  // words said till then.
+  function deliver(text, stopped) {
+    if (text !== "") Quickshell.execDetached([helper, "insert", text])
+    if (stopped) {
+      say("󰍭", "The microphone stopped", "")
+      return
+    }
     if (text === "") {
       say("󰍬", "Nothing heard", "")
       return
     }
-    Quickshell.execDetached([helper, "insert", text])
     phase = "done"
     doneTimer.restart()
   }
@@ -343,16 +361,18 @@ Item {
     messageTimer.restart()
   }
 
-  // `dictation microphone --now`, again if asked while it runs.
+  // `dictation microphone --now`, again if asked while it runs. Only once
+  // the model is there: a computer that does not dictate asks PipeWire
+  // nothing.
   function lookMicrophone() {
+    if (readiness !== "ready") return
     if (microphoneProc.running) microphoneProc.again = true
     else microphoneProc.running = true
   }
 
-  Component.onCompleted: {
-    check()
-    lookMicrophone()
-  }
+  onReadinessChanged: lookMicrophone()
+
+  Component.onCompleted: check()
 
   Connections {
     target: root.lockService
@@ -390,8 +410,8 @@ Item {
     enabled: root.phase === "listening" && !!node
   }
 
-  Process {
-    id: microphoneProc
+  // A property, for tests/qml/dictation-socket-test.qml, which waits for it.
+  property Process microphoneProc: Process {
     property bool again: false
     command: [root.helper, "microphone", "--now"]
     stdout: StdioCollector {
@@ -462,7 +482,10 @@ Item {
     interval: 45
     repeat: true
     running: root.phase === "listening"
-    onTriggered: root.loud = Model.voice(root.loud, Model.level(peakMonitor.peak))
+    onTriggered: {
+      root.loud = Model.voice(root.loud, Model.level(root.peak))
+      if (root.recording && Model.sound(root.peak)) root.sounded = true
+    }
   }
 
   // nova-dictationd answers a let-go in a second or two at most; one that
@@ -554,7 +577,7 @@ Item {
         // A wave running through the bars: as tall as the voice while it
         // listens, and on its own while the last words are worked out.
         Item {
-          visible: root.look === "listening" || root.look === "transcribing"
+          visible: root.look === "listening" && root.readying === "" || root.look === "transcribing"
           width: root.barCount * root.barWidth + (root.barCount - 1) * root.barGap
           height: root.rowHeight
 
@@ -591,21 +614,22 @@ Item {
         }
 
         Text {
-          visible: root.look === "message" || root.look === "offer" || root.look === "downloading"
+          visible: root.look === "message" || root.look === "offer" || root.look === "downloading" || root.readying !== ""
           anchors.verticalCenter: parent.verticalCenter
           textFormat: Text.PlainText
-          text: root.look === "downloading" ? "󰇚" : root.messageIcon
+          text: root.readying !== "" ? "󰋋" : root.look === "downloading" ? "󰇚" : root.messageIcon
           font.family: Style.font.family
           font.pixelSize: card.glyphSize
           color: Commons.Color.accent
         }
 
         Text {
-          visible: root.look === "message" || root.look === "offer" || root.look === "downloading"
+          visible: root.look === "message" || root.look === "offer" || root.look === "downloading" || root.readying !== ""
           width: Math.min(implicitWidth, card.wordsMax)
           anchors.verticalCenter: parent.verticalCenter
           textFormat: Text.PlainText
-          text: root.look !== "downloading" ? root.message
+          text: root.readying !== "" ? "Getting " + root.readying + " ready…"
+            : root.look !== "downloading" ? root.message
             : (root.verifying ? "Checking the speech model" : "Downloading the speech model")
           font.family: Style.font.family
           font.pixelSize: card.wordsSize

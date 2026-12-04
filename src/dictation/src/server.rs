@@ -13,6 +13,10 @@
 //!                         wave; none where PipeWire could not be asked
 //!   shell   finish        let go: the rest is heard, and its words come
 //!   daemon  {"type":"text","text":"…"}            and the connection ends
+//!   daemon  {"type":"text","text":"…","stopped":true}
+//!                         unasked, before the let-go: the microphone
+//!                         stopped (unplugged, turned off), and these are
+//!                         the words said till then
 //!   shell   cancel        (or the connection closed before finish) stop,
 //!                         and forget it
 //!   daemon  {"type":"error","error":"…"}          no-model, no-engine,
@@ -28,10 +32,11 @@
 //!
 //! The recording is pw-record's (16 kHz mono 16-bit, on a pipe: no file),
 //! from the microphone mic.rs chooses (not a Bluetooth headset's while it
-//! plays music: that would stop the music for a call), kept to it should it
-//! go (node.dont-reconnect: the dictation ends, rather than go on from
-//! another), started before the model loads, so that what is said from the
-//! start is kept; heard on the engine thread while it is said (dictation.rs
+//! plays music: that would stop the music for a call), kept to it
+//! (node.dont-reconnect, node.dont-fallback): should it go, the dictation
+//! ends there rather than go on from another, its words till then finished
+//! as at a let-go; started before the model loads, so that what is said
+//! from the start is kept; heard on the engine thread while it is said (dictation.rs
 //! says when), and kept in memory only until its words are out. The words,
 //! tidied (tidy.rs) and with the user's own spellings (vocab.rs), are also
 //! kept in $XDG_RUNTIME_DIR/nova/dictation/last for `nova dictation last`,
@@ -374,6 +379,8 @@ struct Session {
     microphone: Option<String>,
     hearing: Option<Hearing>,
     finishing: bool,
+    /// The microphone stopped before the let-go: its words say so.
+    stopped: bool,
     hold: Option<u32>,
 }
 
@@ -737,6 +744,7 @@ impl Server {
             microphone: Some(said),
             hearing: None,
             finishing: false,
+            stopped: false,
             hold: None,
         });
         if let Some(conn) = self.conn(id) {
@@ -831,13 +839,24 @@ impl Server {
         }
     }
 
-    /// pw-record has ended: let go, or the microphone went.
+    /// pw-record has ended: let go, or the microphone stopped (unplugged,
+    /// turned off). The words said till then are not lost: they are
+    /// finished as at a let-go, and the answer says it stopped. One that
+    /// gave nothing at all (it could not be opened) is only said.
     fn recording_ended(&mut self) {
         let Some(s) = self.session.as_mut() else {
             return;
         };
         if !s.finishing {
-            return self.fail("microphone");
+            if s.dictation.seconds() == 0.0 {
+                return self.fail("microphone");
+            }
+            eprintln!(
+                "nova-dictationd: the microphone stopped after {:.1} s; the words said till then are finished",
+                s.dictation.seconds()
+            );
+            s.finishing = true;
+            s.stopped = true;
         }
         let next = s.dictation.finish();
         self.follow(next);
@@ -959,7 +978,7 @@ impl Server {
     }
 
     fn deliver(&mut self, words: &str) {
-        let Some(conn) = self.session.as_ref().map(|s| s.conn) else {
+        let Some((conn, stopped)) = self.session.as_ref().map(|s| (s.conn, s.stopped)) else {
             return;
         };
         let text = tidy::clean(words, &Vocab::read(&self.config.vocab));
@@ -969,7 +988,11 @@ impl Server {
             }
         }
         if let Some(conn) = self.conn(conn) {
-            conn.say(&format!("{{\"type\":\"text\",\"text\":{}}}", quote(&text)));
+            let stopped = if stopped { ",\"stopped\":true" } else { "" };
+            conn.say(&format!(
+                "{{\"type\":\"text\",\"text\":{}{stopped}}}",
+                quote(&text)
+            ));
             conn.gone = true;
         }
         self.end();

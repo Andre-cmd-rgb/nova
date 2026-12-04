@@ -36,8 +36,10 @@ function onRelease(phase, handsFree, heldMs) {
 
 // A line from nova-dictationd (src/dictation/src/server.rs), as an object:
 // { type: "listening", microphone } (the node it records from, "" when it
-// names none), { type: "text", text }, { type: "error", error }, and
-// { type: "" } for a line that is none of those.
+// names none), { type: "text", text, stopped } (stopped: the microphone
+// stopped before the let-go, and these are the words till then),
+// { type: "error", error, microphone }, and { type: "" } for a line that is
+// none of those.
 function answer(line) {
   var value
   try {
@@ -48,7 +50,8 @@ function answer(line) {
   if (!value || typeof value !== "object") return { type: "" }
   if (value.type === "listening")
     return { type: "listening", microphone: typeof value.microphone === "string" ? value.microphone : "" }
-  if (value.type === "text" && typeof value.text === "string") return { type: "text", text: value.text }
+  if (value.type === "text" && typeof value.text === "string")
+    return { type: "text", text: value.text, stopped: value.stopped === true }
   if (value.type === "error" && typeof value.error === "string")
     return { type: "error", error: value.error, microphone: typeof value.microphone === "string" ? value.microphone : "" }
   return { type: "" }
@@ -99,6 +102,13 @@ function level(peak) {
   if (!(p > 0)) return 0
   var db = 20 * Math.log(p) / Math.LN10
   return Math.max(0, Math.min(1, (db - floorDb) / (ceilingDb - floorDb)))
+}
+
+// Whether a peak is a sound: anything but the silence a Bluetooth headset's
+// microphone gives until its call is up (every sample nought), as a room's
+// hum is a sound.
+function sound(peak) {
+  return Number(peak) > 0
 }
 
 // `dictation setup --progress` prints "progress <percent>", then "checking"
