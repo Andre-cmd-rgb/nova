@@ -1,0 +1,165 @@
+#!/usr/bin/env bats
+
+# data/session/bin/nova-session-guard: it guards a person's own login, and
+# ends only the one session it guards. On 12-04 a user manager a test had
+# started ran the installed guard, which ended every session of the user (the
+# real desktop with it); and the greeter's manager ran it too, which ended the
+# greeter every 19 seconds after a logout.
+#
+# The guard runs with only stand-ins on PATH, and the few real tools it needs
+# linked in by their full paths: a stand-in left out reaches no real loginctl
+# or systemctl. loginctl logs each call and answers from $SCRATCH: display
+# (the user's graphical session), sessions/<id> (whose uid that session is),
+# refuse (terminate-session fails). nova-shell answers with lock-state, or
+# nothing (a lock that never engages).
+
+load ../test_helper
+
+setup() {
+  setup_scratch
+  export CALLS=$SCRATCH/calls GUARD_UID=1000 GUARD_USER=person
+  # A session's own, where the tests are run from one.
+  unset XDG_SESSION_ID NOVA_LOGIN
+  mkdir -p "$SCRATCH/bin" "$SCRATCH/sessions"
+  : >"$CALLS"
+  cat >"$SCRATCH/bin/id" <<'EOF'
+#!/bin/bash
+case $* in
+  -u) echo "$GUARD_UID" ;;
+  -un) echo "$GUARD_USER" ;;
+  *) exec /usr/bin/id "$@" ;;
+esac
+EOF
+  cat >"$SCRATCH/bin/loginctl" <<'EOF'
+#!/bin/bash
+echo "loginctl $*" >>"$CALLS"
+case $1 in
+  show-user) if [[ -e $SCRATCH/display ]]; then echo "$(<"$SCRATCH/display")"; fi ;;
+  show-session)
+    if [[ ! -e $SCRATCH/sessions/$2 ]]; then
+      echo "Failed to get session path: No session '$2' known" >&2
+      exit 1
+    fi
+    echo "$(<"$SCRATCH/sessions/$2")" ;;
+  terminate-session) [[ ! -e $SCRATCH/refuse ]] ;;
+esac
+EOF
+  cat >"$SCRATCH/bin/nova-shell" <<'EOF'
+#!/bin/bash
+echo "nova-shell $*" >>"$CALLS"
+if [[ -e $SCRATCH/lock-state ]]; then echo "$(<"$SCRATCH/lock-state")"; fi
+EOF
+  printf '#!/bin/bash\necho "systemctl $*" >>"$CALLS"\n' >"$SCRATCH/bin/systemctl"
+  printf '#!/bin/bash\necho first-unlock >>"$CALLS"\n' >"$SCRATCH/bin/nova-session-first-unlock"
+  chmod +x "$SCRATCH"/bin/*
+  for tool in sed sleep timeout; do ln -s "$(type -P "$tool")" "$SCRATCH/bin/$tool"; done
+}
+
+teardown() { teardown_scratch; }
+
+# The cgroup of the guard a login's own user manager runs.
+own_cgroup() { echo "/user.slice/user-$GUARD_UID.slice/user@$GUARD_UID.service/app.slice/nova-session-guard.service"; }
+
+# Runs the guard as the unit would, from <cgroup> (its login's own by
+# default; "none" for no cgroup at all), asking for the lock twice.
+guard() { # [cgroup]
+  local cgroup=${1:-$(own_cgroup)}
+  if [[ $cgroup == none ]]; then : >"$SCRATCH/cgroup"; else printf '0::%s\n' "$cgroup" >"$SCRATCH/cgroup"; fi
+  : >"$CALLS"
+  run env PATH="$SCRATCH/bin" NOVA_SESSION_GUARD_CGROUP="$SCRATCH/cgroup" NOVA_SESSION_GUARD_ATTEMPTS=2 \
+    "$REPO_ROOT/data/session/bin/nova-session-guard"
+}
+
+# What it asked of logind to end.
+terminated() { grep '^loginctl \(terminate\|kill\)-' "$CALLS" || true; }
+
+@test "a user manager nested in a test's scope guards nothing, and asks logind nothing" {
+  # 12-04's: a test's systemd --user, in a scope of the real manager's.
+  guard "/user.slice/user-$GUARD_UID.slice/user@$GUARD_UID.service/app.slice/run-p2617285-i2617586.scope/app.slice/nova-session-guard.service"
+  fails grep -q '^loginctl' "$CALLS"
+  [ "$status" -eq 0 ]
+  [[ $output == *"not run by a login's own user manager"* ]]
+  # Nor a session's own processes, nor a guard named otherwise, nor nothing.
+  for cgroup in "/user.slice/user-$GUARD_UID.slice/session-3.scope" \
+    "/user.slice/user-$GUARD_UID.slice/user@$GUARD_UID.service/app.slice/other.service" \
+    "/user.slice/user-1001.slice/user@1001.service/app.slice/nova-session-guard.service" none; do
+    guard "$cgroup"
+    fails grep -q '^loginctl' "$CALLS"
+    [ "$status" -eq 0 ]
+  done
+}
+
+@test "a system account's user manager, the greeter's, guards nothing" {
+  export GUARD_UID=963 GUARD_USER=greeter
+  # Where the greeter's manager ran it on 12-04.
+  guard /user.slice/user-963.slice/user@963.service/app.slice/nova-session-guard.service
+  # Not even asked for a lock it never shows.
+  [ ! -s "$CALLS" ]
+  [ "$status" -eq 0 ]
+  [[ $output == *"system account"* ]]
+  export NOVA_LOGIN=password
+  guard /user.slice/user-963.slice/user@963.service/app.slice/nova-session-guard.service
+  [ ! -s "$CALLS" ]
+  [ "$status" -eq 0 ]
+}
+
+@test "a password login runs the first unlock, in its own login's manager alone" {
+  export NOVA_LOGIN=password
+  guard
+  [ "$(cat "$CALLS")" = first-unlock ]
+  [ "$status" -eq 0 ]
+  guard "/user.slice/user-$GUARD_UID.slice/user@$GUARD_UID.service/app.slice/run-p2617285-i2617586.scope/app.slice/nova-session-guard.service"
+  [ ! -s "$CALLS" ]
+  [ "$status" -eq 0 ]
+}
+
+@test "a lock that never engages ends its own session, the one uwsm recorded, and nothing more" {
+  export XDG_SESSION_ID=3
+  echo "$GUARD_UID" >"$SCRATCH/sessions/3"
+  echo secure >"$SCRATCH/lock-state"
+  guard
+  [ "$status" -eq 0 ]
+  fails grep -q '^loginctl' "$CALLS"
+
+  rm "$SCRATCH/lock-state"
+  guard
+  [ "$(terminated)" = 'loginctl terminate-session 3' ]
+  [ "$status" -eq 1 ]
+  [[ $output == *"the lock did not engage; ending the session"* ]]
+
+  # logind will not end it: nothing else is ended in its place.
+  touch "$SCRATCH/refuse"
+  guard
+  [ "$(terminated)" = 'loginctl terminate-session 3' ]
+  [ "$status" -ne 0 ]
+}
+
+@test "with no session of its own known, it ends nothing, never every session of the user" {
+  guard
+  [ -z "$(terminated)" ]
+  [ "$status" -eq 1 ]
+  [[ $output == *"no session of this login to end"* ]]
+}
+
+@test "with no record from uwsm, it ends the user's graphical session, once logind says it is the user's" {
+  echo 4 >"$SCRATCH/display"
+  echo "$GUARD_UID" >"$SCRATCH/sessions/4"
+  guard
+  [ "$(terminated)" = 'loginctl terminate-session 4' ]
+  [ "$status" -eq 1 ]
+}
+
+@test "another user's session, or one logind does not know, is left alone" {
+  export XDG_SESSION_ID=7
+  echo 1001 >"$SCRATCH/sessions/7"
+  guard
+  [ -z "$(terminated)" ]
+  [ "$status" -eq 1 ]
+  [[ $output == *"session 7 is not this user's (1001), so it is left alone"* ]]
+  # A record left from a session that has ended.
+  export XDG_SESSION_ID=8
+  guard
+  [ -z "$(terminated)" ]
+  [ "$status" -eq 1 ]
+  [[ $output == *"session 8 is not this user's (unknown)"* ]]
+}

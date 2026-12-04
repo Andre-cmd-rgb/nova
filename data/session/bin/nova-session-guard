@@ -7,15 +7,48 @@
 # it starts: NOVA_LOGIN=password once the greeter has checked a password,
 # NOVA_LOGIN=autologin for the boot session. A password login counts as the
 # first unlock of the boot. Any other session must show a secure lock within
-# the deadline, or it is terminated and greetd shows the greeter instead.
+# the deadline, or that one session is terminated and greetd shows the greeter
+# instead.
+#
+# It guards a person's own login and nothing else, and it never ends more than
+# the one session it guards:
+# - In a system account's user manager (the greeter's) it does nothing. The
+#   unit is not started there either (ConditionUser=!@system).
+# - In a user manager that is not the login's own, one a test started in a
+#   scope of its own, it does nothing.
+# - It ends the session uwsm recorded, else the user's graphical one, and only
+#   if logind says that session is this user's. It never ends every session of
+#   the user: on 12-04 that took the real desktop down with a test's manager,
+#   and the greeter down every 19 seconds.
 
 set -euo pipefail
+
+uid=$(id -u)
+
+# systemd's own line between system accounts and people's (SYSTEM_UID_MAX,
+# 999 on Arch), the one ConditionUser=!@system draws. The greeter (uid 963 on
+# the P1) never locks: its Quickshell is a login screen, not a lock.
+if ((uid < 1000)); then
+  echo "nova-session-guard: uid $uid is a system account's, so it guards nothing" >&2
+  exit 0
+fi
+
+# Only the user manager of a login guards it, from a slice of its own. One
+# started anywhere else, a user manager nested in a test's scope say, guards
+# nothing: on 12-04 one such, under a test, ended the real session it had
+# never started. NOVA_SESSION_GUARD_CGROUP is for the tests.
+cgroup=$(sed -n 's/^0:://p' "${NOVA_SESSION_GUARD_CGROUP:-/proc/self/cgroup}" 2>/dev/null || true)
+if [[ ! $cgroup =~ ^/user\.slice/user-$uid\.slice/user@$uid\.service/[a-z-]+\.slice/nova-session-guard\.service$ ]]; then
+  echo "nova-session-guard: not run by a login's own user manager (${cgroup:-no cgroup}), so it guards nothing" >&2
+  exit 0
+fi
 
 # Long enough for the first start after an update, when Quickshell compiles its
 # QML cache; until then Hyprland sits in a submap with no binds. About 18
 # seconds while no shell runs; while one runs and does not answer yet, each
 # ask waits out its two seconds, so up to three minutes (the unit lets it).
-readonly attempts=75 interval=0.2
+# NOVA_SESSION_GUARD_ATTEMPTS is for the tests.
+readonly attempts=${NOVA_SESSION_GUARD_ATTEMPTS:-75} interval=0.2
 
 if [[ ${NOVA_LOGIN:-} == password ]]; then
   exec nova-session-first-unlock
@@ -34,8 +67,19 @@ echo "nova-session-guard: the lock did not engage; ending the session" >&2
 # came is most often a start that waits on another. A user manager that does
 # not answer must not hold up the end.
 timeout 5 systemctl --user list-jobs --no-pager >&2 2>/dev/null || true
-if [[ -n ${XDG_SESSION_ID:-} ]]; then
-  loginctl terminate-session "$XDG_SESSION_ID" && exit 1
+# The one session this guards: uwsm's record of it, else the user's graphical
+# one. Only ever that session, and only if it is this user's. If logind will
+# not end it, nothing else is ended in its place.
+session=${XDG_SESSION_ID:-}
+[[ -n $session ]] || session=$(loginctl show-user "$uid" -p Display --value 2>/dev/null || true)
+if [[ -z $session ]]; then
+  echo "nova-session-guard: no session of this login to end" >&2
+  exit 1
 fi
-loginctl terminate-user "$(id -un)"
+owner=$(loginctl show-session "$session" -p User --value 2>/dev/null || true)
+if [[ $owner != "$uid" ]]; then
+  echo "nova-session-guard: session $session is not this user's (${owner:-unknown}), so it is left alone" >&2
+  exit 1
+fi
+loginctl terminate-session "$session"
 exit 1
