@@ -194,6 +194,7 @@ ShellRoot {
         check(shownText("Pair with “Pixel 8”") && shownText("Does “Pixel 8” show this code?") && shownText("Pair") && shownText("Cancel"),
           "then the next: a code to compare, and the answers Cancel and the duty's")
         check(inputs().length === 0, "a yes or no has no field")
+        check(prompts.choice === 1, "and starts on the duty's answer, which grants no app anything")
         prompts.choose(1)
       },
       function () { return test.heardB.length === 1 },
@@ -227,6 +228,8 @@ ShellRoot {
         check(m(JSON.stringify({ type: "ask", toggles: [{ id: "choice" }, { id: "t", value: true }] })).toggles.map(function (t) { return t.id + t.value }).join() === "ttrue",
           "a switch may not take the choice's name")
         check(m('{"type":"ask","alone":true}').alone === false && m('{"type":"ask"}').cancel === "Cancel", "a message needs its one answer; Cancel is Cancel unless the duty says")
+        check(m('{"type":"ask","grants":true}').grants === true && m('{"type":"ask","grants":"yes"}').grants === false && m('{"type":"ask"}').grants === false,
+          "an answer grants an app something only when the duty says so")
         dutyA.connected = true
       },
       function () { return dutyA.connected },
