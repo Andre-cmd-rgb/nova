@@ -56,9 +56,10 @@ RAM_JOIN=$((1 << 20))
 # Why the firmware did not take the list the last time, for nova doctor; gone
 # once it does.
 RAM_REFUSED=$STATE/$RAM_REFUSED_FILE
-# What apply does once the files are in: rebuild the boot entries, unless the
-# installer builds them next (ram-restore).
-rebuild_entries=true
+# What apply does once the files are in: rebuild the boot entries, and save
+# the memory patch's list into the firmware, unless the installer builds the
+# entries next (ram-restore), from the list it just read there.
+rebuild_entries=true save_firmware=true
 
 die() { printf 'nova-patch-apply: %s\n' "$*" >&2; exit 1; }
 
@@ -265,7 +266,7 @@ apply() {
 
   write_lines "$MANIFEST" "${!want[@]}"
   write_lines "$STATUS" "${status[@]}"
-  if $ram_on; then ram_save; fi
+  if $ram_on && $save_firmware; then ram_save; fi
 
   ((${#changed[@]})) || return 0
   for rel in "${changed[@]}"; do
@@ -448,7 +449,7 @@ ram_found() { # <log> <KiB>
   while read -r start end; do
     found+=("$((16#$start)) $((16#$end))")
     total=$((total + 16#$end - 16#$start))
-  done < <(sed -n 's/.* bad mem addr 0x\([0-9a-f]*\) - 0x\([0-9a-f]*\) reserved$/\1 \2/p' "$1")
+  done < <(LC_ALL=C sed -n 's/.* bad mem addr 0x\([0-9a-f]*\) - 0x\([0-9a-f]*\) reserved$/\1 \2/p' "$1")
   kib=$((total >> 10))
   ((!total || kib)) || kib=1
   ((kib == $2)) || return 1
@@ -524,7 +525,7 @@ ram_finish() {
 }
 
 ram_set() { # <address>...
-  local arg start end merged top why
+  local LC_ALL=C arg start end merged top why
   local -a added=()
   (($#)) || usage
   top=$(ram_top)
@@ -604,24 +605,30 @@ ram_here() {
 # The list in the computer's firmware, so that a reinstall finds it: what was
 # there and what the memory patch keeps, written only when that is more than
 # was there (a firmware's store takes few writes) and within the limits; the
-# kernel keeps room free in the store besides. Not by a portable Nova, whose
-# computer is anyone's, nor where the computer did not start Nova through EFI;
-# nor over a list in a newer form, a newer Nova's.
+# kernel keeps room free in the store besides. A spot of the patch's the list
+# cannot have (ram_refusal: one from before a rule, or past the end of memory
+# since taken out) is said and left out, and the rest saved. Not by a portable
+# Nova, whose computer is anyone's, nor where the computer did not start Nova
+# through EFI; nor over a list in a newer form, a newer Nova's.
 ram_save() {
-  local had want file data error rc=0
+  local had patch want file data error rc=0 line
   [[ -d $(ram_efivars) ]] && ram_here || return 0
   had=$(ram_firmware) || rc=$?
   if ((rc == 2)); then
     echo "This computer's firmware lists bad memory in a newer form than this Nova reads, so it is left as it is: nova update brings the newer Nova."
     return 0
   fi
-  want=$({ echo "$had"; ram_ranges; } | ram_merge 0)
+  patch=$(ram_ranges | ram_merge 0)
+  while IFS= read -r line; do
+    [[ -z $line ]] || echo "Left out of this computer's firmware's list, so a reinstall would lose it: $line."
+  done < <(ram_left_out "$patch")
+  want=$({ echo "$had"; ram_keepable "$patch"; } | ram_merge 0)
   [[ -n $want && $want != "$(ram_merge 0 <<<"$had")" ]] || return 0
   if ! ram_within "$want"; then
     echo "The list is more than this computer's firmware keeps ($RAM_MAX_RANGES places, $(size $((RAM_MAX_BYTES / 1024))) in all), so a reinstall would lose it: nova patch export saves it."
     return 0
   fi
-  # One made by hand, with memory Nova does not keep out of use, stays out.
+  # Whole pages, within the rules: as a reader takes it.
   ram_listable "$want" || return 0
   file=$(ram_efi_file)
   data=$(mktemp)
@@ -630,12 +637,14 @@ ram_save() {
   { printf '\x07\x00\x00\x00'; ram_firmware_value "$want"; } >"$data"
   # efivarfs marks a variable it does not know of immutable, against a stray
   # rm: unmarked to be written, then marked again, with neither Ctrl+C nor a
-  # shutdown between. It takes the value in a single write, which dd gives
-  # it, into the file as it is (efivarfs cannot truncate one).
+  # shutdown between, and nothing between that can stop the script (the
+  # reason kept for nova doctor is let fail). It takes the value in a single
+  # write, which dd gives it, into the file as it is (efivarfs cannot
+  # truncate one).
   trap '' INT TERM HUP
   [[ ! -e $file ]] || chattr -i -- "$file" 2>/dev/null || true
   if error=$(dd if="$data" of="$file" bs="$(stat -c %s -- "$data")" count=1 conv=notrunc status=none 2>&1); then
-    rm -f -- "$RAM_REFUSED"
+    rm -f -- "$RAM_REFUSED" 2>/dev/null || true
     echo "The list is in this computer's firmware too, so a reinstall keeps it."
   else
     case ${error##*: } in
@@ -643,7 +652,7 @@ ram_save() {
       *"Read-only"*) error="its variables are read-only on this system" ;;
       *) error="it said: ${error##*: }" ;;
     esac
-    printf '%s\n' "$error" >"$RAM_REFUSED"
+    { printf '%s\n' "$error" >"$RAM_REFUSED"; } 2>/dev/null || true
     echo "This computer's firmware did not take the list ($error), so a reinstall would lose it: nova patch export saves it."
   fi
   [[ ! -e $file ]] || chattr +i -- "$file" 2>/dev/null || true
@@ -695,7 +704,8 @@ ram_restore() {
   merged=$({ ram_ranges; echo "$firmware"; } | ram_merge "$RAM_JOIN")
   ram_within "$merged" || die "the list of bad memory in this computer's firmware is more than Nova keeps out of use"
   ram_write "$merged" "the install of $(date +%F) carried the list over from this computer's firmware"
-  rebuild_entries=false
+  # The firmware has the list: spots the patch joins are no reason to write it.
+  rebuild_entries=false save_firmware=false
   apply
 }
 

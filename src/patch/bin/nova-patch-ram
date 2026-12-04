@@ -18,7 +18,9 @@
 #
 # Anything can write that variable (any system's root, on any disk), so what
 # is read back is held to the rules nova patch ram holds an address to
-# (ram_refusal, ram_listable), the installer's reading too.
+# (ram_refusal, ram_listable), the installer's reading too. Addresses are
+# matched as ASCII (LC_ALL=C): in a UTF-8 locale [0-9a-f] takes other
+# scripts' digits and letters too.
 
 # The variable in the firmware: its name, then Nova's own vendor GUID. The
 # installer (installer/install-ram.bash) and nova-patch-ram-offline.service
@@ -32,9 +34,11 @@ RAM_EFI_VAR=NovaBadMemory-0757137a-3a33-42ca-a5e5-37c9e5a351b3
 RAM_MAX_RANGES=16
 RAM_MAX_BYTES=$((64 << 20))
 
-# The form of the list in the firmware, its first line. A list in a newer
-# form is a newer Nova's: no older one reads it, or writes over it. One with
-# no such line is this form too: the first Nova to keep the list wrote none.
+# The form of the list in the firmware, its first line: "nova-bad-memory 1".
+# Any other first line that begins nova-bad-memory is a newer form, a newer
+# Nova's, whatever follows (a number, a checksum): no older one reads it, or
+# writes over it. One with no such line is this form too: the first Nova to
+# keep the list wrote none.
 RAM_FORM=1
 
 # Where the kernel unpacks itself at each start: from 16 MiB
@@ -62,7 +66,7 @@ ram_efi_file() { printf '%s/%s' "$(ram_efivars)" "$RAM_EFI_VAR"; }
 # and the other forms of memmap= (@ # !, memory put to other uses) are left
 # out, and quotes around an option do not count.
 ram_memmap() {
-  local line word part size address unit
+  local LC_ALL=C line word part size address unit
   local -a words parts
   while IFS= read -r line || [[ -n $line ]]; do
     [[ $line != '#'* ]] || continue
@@ -139,7 +143,7 @@ ram_addresses() { # <ranges>
 # Where this computer's memory ends, from the kernel's map of it ($PROC/iomem);
 # nothing where the map cannot be read, as by anyone but root, who sees 0s.
 ram_top() {
-  local line end top=0
+  local LC_ALL=C line end top=0
   [[ -r $PROC/iomem ]] || return 0
   while IFS= read -r line; do
     [[ $line =~ ^[[:space:]]*[0-9a-f]+-([0-9a-f]+)\ :\ System\ RAM$ ]] || continue
@@ -170,6 +174,25 @@ ram_within() { # <ranges>
   (($(grep -c . <<<"$1" || true) <= RAM_MAX_RANGES && $(ram_kib <<<"$1") <= RAM_MAX_BYTES / 1024))
 }
 
+# Of "start end" lines, those ram_refusal lets be, and those it refuses, as
+# "0x65c5f4000-0x65c5f4fff, why" lines: a memory patch made before a rule, or
+# on a computer with more memory, can have either.
+ram_keepable() { # <ranges>
+  local start end top
+  top=$(ram_top)
+  while read -r start end; do
+    [[ -z $start ]] || ram_refusal "$start" "$end" "$top" >/dev/null || echo "$start $end"
+  done <<<"$1"
+}
+ram_left_out() { # <ranges>
+  local start end top why
+  top=$(ram_top)
+  while read -r start end; do
+    [[ -n $start ]] || continue
+    if why=$(ram_refusal "$start" "$end" "$top"); then echo "$(ram_addresses "$start $end"), $why"; fi
+  done <<<"$1"
+}
+
 # Whether "start end" lines are a list Nova keeps: whole pages, none that
 # ram_refusal refuses, within the limits.
 ram_listable() { # <ranges>
@@ -185,21 +208,25 @@ ram_listable() { # <ranges>
 
 # The list in the firmware, as "start end" lines; nothing where there is none.
 # Fails, printing nothing: 1 for a list Nova would not have written (anything
-# but memmap=<KiB>K$0x<address> lines under the form's, or what ram_listable
-# refuses), 2 for one in a newer form. Any user can read it (the kernel slows
-# a reader who is not root to one read every 50 ms past 100 a second), and a
-# read that fails is taken for none.
+# but memmap=<KiB>K$0x<address> lines under the form's, more than 4092 bytes,
+# or what ram_listable refuses), 2 for one in a newer form. Any user can read
+# it (the kernel slows a reader who is not root to one read every 50 ms past
+# 100 a second), and a read that fails is taken for none.
 ram_firmware() {
-  local file text line first=true ranges=''
+  local LC_ALL=C file text line first=true ranges=''
   file=$(ram_efi_file)
   [[ -e $file ]] || return 0
-  # Four bytes of attributes, then the value: a few hundred bytes, at most.
-  text=$(head -c 4096 -- "$file" 2>/dev/null | tail -c +5 | tr -d '\0') || return 0
+  # Four bytes of attributes, then the value: a few hundred bytes, never more
+  # than 4092, so a longer one is no list of Nova's, not one to cut short. A
+  # NUL ends a line, as a newline does.
+  text=$({ head -c 4097 -- "$file" | tail -c +5 | tr '\0' '\n'; } 2>/dev/null && echo .) || return 0
+  text=${text%.}
+  ((${#text} <= 4092)) || return 1
   while IFS= read -r line; do
     if $first; then
       first=false
-      if [[ $line =~ ^nova-bad-memory\ ([1-9][0-9]{0,3})$ ]]; then
-        ((BASH_REMATCH[1] == RAM_FORM)) || return 2
+      if [[ $line == nova-bad-memory* ]]; then
+        [[ $line == "nova-bad-memory $RAM_FORM" ]] || return 2
         continue
       fi
     fi

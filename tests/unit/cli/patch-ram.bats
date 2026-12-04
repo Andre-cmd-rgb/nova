@@ -131,7 +131,8 @@ offlined() { cat "$OFFLINE"; }
 }
 
 @test "a firmware that does not take the list is said, with why, for nova doctor too" {
-  # A store that is full, as /dev/full is (and reads as zeros: no list).
+  # A store that is full, as /dev/full is (its zeros read as a damaged list,
+  # which is written over).
   ln -s /dev/full "$VAR"
   run nova_patch ram 0x65c5f4e18
   [ "$status" -eq 0 ]
@@ -142,6 +143,41 @@ offlined() { cat "$OFFLINE"; }
   run nova_patch ram 0x1d4e1a008
   [[ $output == *"The list is in this computer's firmware too"* ]]
   [ ! -e "$NOVA_ROOT/var/lib/nova/patch-ram-firmware" ]
+}
+
+@test "a reason for nova doctor that cannot be kept stops nothing: the variable is marked again" {
+  ln -s /dev/full "$VAR"
+  # Where the reason goes, something it cannot be written over.
+  mkdir -p "$NOVA_ROOT/var/lib/nova/patch-ram-firmware"
+  run nova_patch ram 0x65c5f4e18
+  [ "$status" -eq 0 ]
+  [[ $output == *"This computer's firmware did not take the list (its store is full)"* ]]
+  [ "$(grep chattr "$CALLS")" = "chattr -i -- $VAR"$'\n'"chattr +i -- $VAR" ]
+  # Nor one that cannot be removed, once it does take it.
+  rm "$VAR"
+  run nova_patch ram 0x1d4e1a008
+  [ "$status" -eq 0 ]
+  [[ $output == *"The list is in this computer's firmware too"* ]]
+  grep -qx "chattr +i -- $VAR" "$CALLS"
+}
+
+@test "Ctrl+C, a TERM or a hangup while the variable is unmarked do not stop the write" {
+  # dd signals nova-patch-apply, as a Ctrl+C or a shutdown would, then writes.
+  cat >"$SCRATCH/bin/dd" <<EOF
+#!/bin/bash
+echo "dd \$*" >>"$CALLS"
+p=\$PPID
+while ((p > 1)) && [[ \$(tr '\\0' ' ' </proc/\$p/cmdline) != *nova-patch-apply* ]]; do p=\$(ps -o ppid= -p "\$p" | tr -d ' '); done
+((p > 1)) && kill -INT "\$p" && kill -TERM "\$p" && kill -HUP "\$p"
+args=(); for a; do [[ \$a == conv=notrunc ]] || args+=("\$a"); done
+exec $(command -v -p dd) "\${args[@]}"
+EOF
+  run nova_patch ram 0x65c5f4e18
+  [ "$status" -eq 0 ]
+  [[ $output == *"The list is in this computer's firmware too, so a reinstall keeps it."* ]]
+  [ "$(firmware_value)" = 'memmap=4K$0x65c5f4000' ]
+  [ "$(grep chattr "$CALLS")" = "chattr +i -- $VAR" ]
+  grep -qx limine-update "$CALLS"
 }
 
 @test "more than the firmware's list holds is said, and not written" {
@@ -156,6 +192,23 @@ offlined() { cat "$OFFLINE"; }
   [ "$status" -eq 0 ]
   [[ $output == *"The list is more than this computer's firmware keeps (16 places, 64 MiB in all), so a reinstall would lose it: nova patch export saves it."* ]]
   [ "$(firmware_value)" = $'memmap=4K$0x1d4e1a000\nmemmap=4K$0x65c5f4000' ]
+}
+
+@test "a patch's spots the firmware's list cannot have are said and left out, and the rest saved" {
+  nova_patch ram 0x65c5f4e18
+  rm "$VAR"
+  # As main's memory test kept one where the kernel unpacks itself, and a
+  # spot past the end of the memory since a module came out.
+  printf '%s\n' '00001000-0009ffff : System RAM' '00100000-6fffffff : System RAM' \
+    '100000000-87fffffff : System RAM' >"$NOVA_PROC/iomem"
+  printf 'KERNEL_CMDLINE[default]+=" memmap=4K$0x%x"\n' 0x2345000 0x900000000 \
+    >>"$NOVA_ROOT/etc/nova/patches/ram/etc/limine-entry-tool.d/85-nova-patch-ram.conf"
+  run apply apply
+  [ "$status" -eq 0 ]
+  [[ $output == *"Left out of this computer's firmware's list, so a reinstall would lose it: 0x2345000-0x2345fff, between 16 and 128 MiB, where the kernel unpacks itself at each start, which memmap= cannot keep it from."* ]]
+  [[ $output == *"Left out of this computer's firmware's list, so a reinstall would lose it: 0x900000000-0x900000fff, past the end of this computer's memory, 0x880000000."* ]]
+  [[ $output == *"The list is in this computer's firmware too, so a reinstall keeps it."* ]]
+  [ "$(firmware_value)" = 'memmap=4K$0x65c5f4000' ]
 }
 
 @test "pages this start's boot entry keeps out of use already are left alone" {
@@ -235,17 +288,61 @@ offlined() { cat "$OFFLINE"; }
 }
 
 @test "a list in a newer form is a newer Nova's: read by none older, and left as it is" {
-  { printf '\x07\x00\x00\x00'; printf '%s\n' 'nova-bad-memory 2' 'bad 0x65c5f4000 4K'; } >"$VAR"
-  cp "$VAR" "$SCRATCH/newer"
-  run nova_patch ram 0x1d4e1a008
-  [ "$status" -eq 0 ]
-  [[ $output == *"This computer's firmware lists bad memory in a newer form than this Nova reads, so it is left as it is: nova update brings the newer Nova."* ]]
-  cmp "$VAR" "$SCRATCH/newer"
-  [ "$(ram_conf)" = 'KERNEL_CMDLINE[default]+=" memmap=4K$0x1d4e1a000"' ]
+  local form
+  # Any first line that begins nova-bad-memory but is not this form's.
+  for form in 'nova-bad-memory 2' 'nova-bad-memory 2 checksum=ab12' 'nova-bad-memory 2.1' \
+    'nova-bad-memory 10000' 'nova-bad-memory' 'nova-bad-memory 1 checksum=ab12'; do
+    { printf '\x07\x00\x00\x00'; printf '%s\n' "$form" 'bad 0x65c5f4000 4K'; } >"$VAR"
+    cp "$VAR" "$SCRATCH/newer"
+    run nova_patch ram 0x1d4e1a008
+    [ "$status" -eq 0 ]
+    [[ $output == *"This computer's firmware lists bad memory in a newer form than this Nova reads, so it is left as it is: nova update brings the newer Nova."* ]] ||
+      { echo "$form: $output"; false; }
+    cmp "$VAR" "$SCRATCH/newer"
+    [ "$(ram_conf)" = 'KERNEL_CMDLINE[default]+=" memmap=4K$0x1d4e1a000"' ]
+    run apply ram-restore
+    [ "$status" -eq 1 ]
+    [[ $output == *"in a newer form than this Nova reads, so none is carried over"* ]]
+    cmp "$VAR" "$SCRATCH/newer"
+  done
+}
+
+@test "a list longer than a Nova writes is damaged, not cut short and read" {
+  # The list, then 4092 bytes of blank lines, then a line no Nova writes.
+  { printf '\x07\x00\x00\x00'; printf '%s\n' 'nova-bad-memory 1' 'memmap=4K$0x65c5f4000'; printf '%4092s' '' | tr ' ' '\n'; echo 'memmap=4K$0x0'; } >"$VAR"
   run apply ram-restore
   [ "$status" -eq 1 ]
-  [[ $output == *"in a newer form than this Nova reads, so none is carried over"* ]]
-  cmp "$VAR" "$SCRATCH/newer"
+  [[ $output == *"the list of bad memory in this computer's firmware is damaged"* ]]
+  # At 4092 bytes, it is read.
+  { printf '\x07\x00\x00\x00'; printf '%s\n' 'nova-bad-memory 1' 'memmap=4K$0x65c5f4000'; printf '%4052s' '' | tr ' ' '\n'; } >"$VAR"
+  [ "$(($(stat -c %s "$VAR") - 4))" -eq 4092 ]
+  run apply ram-restore
+  [ "$status" -eq 0 ]
+  [ "$(ram_conf)" = 'KERNEL_CMDLINE[default]+=" memmap=4K$0x65c5f4000"' ]
+}
+
+@test "addresses are read as ASCII, whatever the locale's digits" {
+  local locale six=$'\xef\xbc\x96' # a fullwidth 6, in UTF-8
+  # A locale in which bash's [0-9a-f] takes it too.
+  locale=$(locale -a 2>/dev/null | grep -ixE 'en_US\.utf-?8' | head -n 1) || true
+  [[ -n $locale ]] && LC_ALL=$locale bash -c '[[ $1 =~ ^[0-9a-f]$ ]]' _ "$six" ||
+    skip "no locale here whose [0-9a-f] takes other digits"
+  firmware_list "memmap=4K\$0x65c5f${six}000"
+  LC_ALL=$locale run apply ram-restore
+  [ "$status" -eq 1 ]
+  [[ $output == *"the list of bad memory in this computer's firmware is damaged"* ]]
+  LC_ALL=$locale run nova_patch ram "0x65c5f${six}e18"
+  [ "$status" -eq 1 ]
+  [[ $output == *"is not a memory address"* ]]
+  # A patch's boot command line file with one (by hand): not an option the
+  # kernel takes, so not a spot, and nothing stops.
+  nova_patch ram 0x65c5f4e18
+  echo "KERNEL_CMDLINE[default]+=\" memmap=4K\$0x1d4e1a${six}000\"" \
+    >>"$NOVA_ROOT/etc/nova/patches/ram/etc/limine-entry-tool.d/85-nova-patch-ram.conf"
+  rm "$VAR"
+  LC_ALL=$locale run apply apply
+  [ "$status" -eq 0 ]
+  [ "$(firmware_value)" = 'memmap=4K$0x65c5f4000' ]
 }
 
 @test "the memory test's finish takes out of use what the test did not set aside itself" {
@@ -391,6 +488,18 @@ offlined() { cat "$OFFLINE"; }
   run apply ram-restore
   [ "$status" -eq 1 ]
   [[ $output == *"the list of bad memory in this computer's firmware is damaged"* ]]
+
+  # Spots close together the patch joins: the firmware keeps its list as it is.
+  rm -rf "$NOVA_ROOT/etc/nova" "$NOVA_ROOT/etc/limine-entry-tool.d/85-nova-patch-ram.conf"
+  firmware_list 'memmap=4K$0x1d4e1a000' 'memmap=4K$0x1d4e1c000'
+  cp "$VAR" "$SCRATCH/listed"
+  : >"$CALLS"
+  run apply ram-restore
+  [ "$status" -eq 0 ]
+  [ "$(ram_conf)" = 'KERNEL_CMDLINE[default]+=" memmap=12K$0x1d4e1a000"' ]
+  cmp "$VAR" "$SCRATCH/listed"
+  fails grep -qE '^(dd|chattr) ' "$CALLS"
+  [[ $output != *firmware* ]]
 }
 
 # The variable's name is in places that cannot share it: they have to agree,
