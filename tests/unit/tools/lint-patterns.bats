@@ -1103,3 +1103,59 @@ EOF2
   [ "$status" -eq 0 ]
   [ -z "$output" ]
 }
+
+@test "logout: ending every session of the account is found, in whatever language it is asked" {
+  sh=$(sample bad.sh <<'EOF2'
+#!/bin/bash
+loginctl terminate-user "$(id -un)"
+case $1 in
+  *) loginctl kill-user "$USER" ;;
+esac
+busctl call org.freedesktop.login1 /org/freedesktop/login1 org.freedesktop.login1.Manager TerminateUser u 1000
+EOF2
+  )
+  qml=$(sample Bad.qml <<'EOF2'
+import Quickshell.Io
+Process { command: ["loginctl", "kill-user", "person"] }
+EOF2
+  )
+  rs=$(sample bad.rs <<'EOF2'
+fn end(proxy: &ManagerProxy) { proxy.terminate_user(1000).unwrap(); }
+EOF2
+  )
+  unit=$(sample bad.service <<'EOF2'
+[Service]
+ExecStart=/usr/bin/loginctl terminate-user %u
+EOF2
+  )
+  run "$LINT" "$sh" "$qml" "$rs" "$unit"
+  [ "$status" -eq 1 ]
+  [ "$(grep -c ': logout: ' <<<"$output")" -eq 6 ]
+  [[ $output == *"bad.sh:4: logout"* ]]
+  [[ $output == *"bad.rs:1: logout"* ]]
+  [[ $output == *"bad.service:2: logout"* ]]
+}
+
+@test "logout: one session ended, comments, and logind's KillUserProcesses pass" {
+  sh=$(sample good.sh <<'EOF2'
+#!/bin/bash
+# Never loginctl terminate-user: it ends every session.
+loginctl terminate-session "$session" # not kill-user
+EOF2
+  )
+  rs=$(sample good.rs <<'EOF2'
+// Not proxy.terminate_user(): every session would go.
+/* TerminateUser, nor
+ * KillUser */
+fn end(proxy: &ManagerProxy, id: &str) { proxy.terminate_session(id).unwrap(); }
+EOF2
+  )
+  conf=$(sample logind.conf <<'EOF2'
+[Login]
+; KillUser is not this setting
+KillUserProcesses=no
+EOF2
+  )
+  run "$LINT" "$sh" "$rs" "$conf"
+  [ "$status" -eq 0 ]
+}

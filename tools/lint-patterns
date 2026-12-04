@@ -9,7 +9,8 @@
 # With no files, every tracked file under src/, data/, installer/, theme/ and tools/
 # that is a shell script (by its first line: a sh or bash #!, or shellcheck's
 # `# shellcheck shell=` for one that is sourced), QML or JavaScript; finding
-# none is an error, not a pass; and every Rust file there, for runnable.
+# none is an error, not a pass; every Rust file there, for runnable; and
+# every file there or under packaging/ but Markdown, for logout.
 # --list prints the others and checks none (tests/unit/tools/
 # shell-sources.bats takes the shell scripts from it).
 # Prints each finding as file:line: what, and exits 1 if there was one.
@@ -136,6 +137,15 @@
 #             written in it (`mod tests {`) to its end, and the file a
 #             `#[cfg(test)] mod name;` names. Text cannot see a test helper
 #             that is #[cfg(test)] alone, out of such a module
+#   logout    loginctl's terminate-user or kill-user, or logind's own
+#             TerminateUser or KillUser (busctl's, or zbus's terminate_user()),
+#             in any language, a unit's ExecStart= too, out of comments: it
+#             ends every session of the account, the desktop with it, whoever
+#             asks. On 12-04 the session guard, run by a user manager a test
+#             had started, logged the real desktop out with it. End the one
+#             session meant (loginctl terminate-session <id>), once logind
+#             says it is the user's. There is no reason to give: no Nova
+#             program ends every session
 #
 # A statement is checked whole, at its first line: a shell line continued by
 # a backslash or ended by a pipe, || or && (50 lines at most), and a QML
@@ -883,5 +893,43 @@ if ((${#rust[@]})); then
       exit found
     }
   ' "${rust[@]}" || found=$((found > $? ? found : $?))
+fi
+
+# logout, in every file of Nova's but its docs, whatever its language. Only
+# the files that have the words are read, and their comment lines are left
+# out: # and ; (a shell's, a unit's, a config's), // and /* */ (Rust, QML,
+# JavaScript, C), -- (Lua). The pattern here is written so that it does not
+# match itself.
+if (($# == 0)); then
+  mapfile -t texts < <(git ls-files src data installer theme tools packaging | grep -v '\.md$')
+else
+  texts=("$@")
+fi
+mapfile -t texts < <(grep -lIE '(terminate|kill)[-_]user|(Terminate|Kill)User' -- "${texts[@]}" 2>/dev/null || true)
+if ((${#texts[@]})); then
+  awk '
+    FNR == 1 {
+      c = FILENAME ~ /\.(rs|qml|js|c|cc|cpp|h|hpp|css)$/
+      lua = FILENAME ~ /\.lua$/
+    }
+    {
+      line = $0
+      if (c) {
+        if (line ~ /^[[:space:]]*(\/\/|\/\*|\*)/) next
+        sub(/[[:space:]]\/\/[^"\047]*$/, "", line)
+      } else if (lua) {
+        if (line ~ /^[[:space:]]*--/) next
+        sub(/[[:space:]]--[^"\047]*$/, "", line)
+      } else {
+        if (line ~ /^[[:space:]]*[#;]/) next
+        sub(/[[:space:]]#[^"\047]*$/, "", line)
+      }
+      if (line ~ /(^|[^A-Za-z0-9_-])((terminate|kill)-user|(Terminate|Kill)User|(terminate|kill)_user)([^A-Za-z0-9_-]|$)/) {
+        printf "%s:%d: logout: this ends every session of the account, the desktop with it, whoever asks (12-04): end the one session meant, loginctl terminate-session <id>, once logind says it is the user\047s\n", FILENAME, FNR
+        found = 1
+      }
+    }
+    END { exit found }
+  ' "${texts[@]}" || found=$((found > $? ? found : $?))
 fi
 exit "$found"
