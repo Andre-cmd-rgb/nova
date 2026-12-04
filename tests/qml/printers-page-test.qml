@@ -181,7 +181,9 @@ ShellRoot {
       page.setOption("media", "iso_a4_210x297mm")
       same(page.chosenNow, { media: "iso_a4_210x297mm" }, "a choice shows at once")
     },
-    until(() => ran().length === 5, "the choice is made"),
+    // Shown until CUPS has it: the page reads the printer again once the
+    // command has run, a moment after the stub has noted it.
+    until(() => ran().length === 5 && Object.keys(page.chosenNow).length === 0, "the choice is made, and read back"),
     () => {
       same(ran()[4], "option Office media iso_a4_210x297mm", "paper size is the user's own option")
       const dropdowns = all(page, item => item.options !== undefined && item.changed !== undefined && item.visible)
