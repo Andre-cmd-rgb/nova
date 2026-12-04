@@ -59,7 +59,7 @@ pub fn one_line(text: &str, limit: usize) -> String {
 /// What Python's str.isprintable() lets through, near enough: no control
 /// codes, no invisible formatting (direction marks, zero widths), nothing
 /// private or unassigned that would show as a box, no separators but the space.
-fn printable(c: char) -> bool {
+pub(crate) fn printable(c: char) -> bool {
     !(c.is_control()
         || (c.is_whitespace() && c != ' ')
         || matches!(c as u32,

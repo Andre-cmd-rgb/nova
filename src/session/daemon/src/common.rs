@@ -112,13 +112,17 @@ impl Context {
     }
 
     /// Runs a helper and waits for it, for <limit> at most: then it is asked
-    /// to end (SIGTERM), and made to a few seconds after. Its exit status, or
-    /// none when it could not start, a signal ended it or it ran too long.
-    pub fn run_for(&self, argv: &[&str], limit: Duration) -> Option<i32> {
+    /// to end (SIGTERM), and made to a few seconds after. It reads <input>,
+    /// when given, else nothing. Its exit status, or none when it could not
+    /// start, a signal ended it or it ran too long.
+    pub fn run_for(&self, argv: &[&str], input: Option<fs::File>, limit: Duration) -> Option<i32> {
         let (program, args) = argv.split_first()?;
         let mut command = self.command(program);
         // What it prints (paths, for nova-theme) stays out of the journal.
         command.args(args).stdout(Stdio::null());
+        if let Some(input) = input {
+            command.stdin(input);
+        }
         let mut child = match retry_busy(|| command.spawn()) {
             Ok(child) => child,
             Err(e) => {
