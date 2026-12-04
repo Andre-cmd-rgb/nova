@@ -127,6 +127,30 @@ installed() { grep '^sudo' "$CALLS" 2>/dev/null | paste -sd' '; }
   [ "$(head -n 1 "$XDG_CACHE_HOME/nova/aur-versions")" -ge "$(( $(date +%s) - 5 ))" ]
 }
 
+@test "the AUR's answer is never written through a link an app put in the cache" {
+  export NOVA_UPDATE_CHECK_TTL=1800
+  echo "google-chrome 141.0-1" >>"$INSTALLED"
+  printf 'mine\n' >"$SCRATCH/bashrc"
+  mkdir -p "$XDG_CACHE_HOME/nova" "$SCRATCH/victim"
+  # In place of the file, and of the part it was once written to first.
+  ln -s "$SCRATCH/bashrc" "$XDG_CACHE_HOME/nova/aur-versions"
+  ln -s "$SCRATCH/bashrc" "$XDG_CACHE_HOME/nova/aur-versions.part"
+  run apps --behind
+  [ "$output" = "google-chrome 141.0-1 142.0-1" ]
+  [ "$(cat "$SCRATCH/bashrc")" = mine ]
+  [ ! -L "$XDG_CACHE_HOME/nova/aur-versions" ]
+  # A link in place of the folder: nothing kept, and the answer still given.
+  rm -r "$XDG_CACHE_HOME/nova"
+  ln -s "$SCRATCH/victim" "$XDG_CACHE_HOME/nova"
+  run apps --behind
+  [ "$output" = "google-chrome 141.0-1 142.0-1" ]
+  [ -z "$(ls -A "$SCRATCH/victim")" ]
+  # Nor is what a link leads to read as the answer kept.
+  printf '%s\n%s\n' "$(date +%s)" "google-chrome	999.0-1" >"$SCRATCH/victim/aur-versions"
+  run apps --behind
+  [ "$output" = "google-chrome 141.0-1 142.0-1" ]
+}
+
 @test "--check without the AUR says nothing and fails" {
   echo "google-chrome 141.0-1" >>"$INSTALLED"
   : >"$AUR_JSON"

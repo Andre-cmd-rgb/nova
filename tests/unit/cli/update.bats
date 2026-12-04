@@ -680,6 +680,37 @@ github_lists() { # tag...
   rm -f "$NOVA_UPDATE_CACHE"
 }
 
+@test "the check's answer is never written through a link an app put in the cache, nor read from one" {
+  unset NOVA_UPDATE_CACHE
+  check() { "$REPO_ROOT/src/cli/bin/nova-update" --check; }
+  pkgver-set 1.0.0rc.15
+  printf '%s v1.0.0-rc.99\n' "$(date +%s)" >"$SCRATCH/theirs"
+  printf 'mine\n' >"$SCRATCH/bashrc"
+  mkdir -p "$XDG_CACHE_HOME/nova" "$SCRATCH/victim"
+  # In place of the file: the user's file is neither read nor written over.
+  ln -s "$SCRATCH/theirs" "$XDG_CACHE_HOME/nova/update-check"
+  github_lists 1.0.0-rc.16 1.0.0-rc.15
+  [ "$(check)" = "available 1.0.0-rc.16" ]
+  [ ! -L "$XDG_CACHE_HOME/nova/update-check" ]
+  rm "$XDG_CACHE_HOME/nova/update-check"
+  ln -s "$SCRATCH/bashrc" "$XDG_CACHE_HOME/nova/update-check"
+  [ "$(check)" = "available 1.0.0-rc.16" ]
+  [ "$(cat "$SCRATCH/bashrc")" = mine ]
+  # In place of the folder: nothing is kept, and the check still answers.
+  rm -r "$XDG_CACHE_HOME/nova"
+  ln -s "$SCRATCH/victim" "$XDG_CACHE_HOME/nova"
+  [ "$(check)" = "available 1.0.0-rc.16" ]
+  [ -z "$(ls -A "$SCRATCH/victim")" ]
+  # Candidates switched on forget the answer: the link goes, not its file.
+  rm "$XDG_CACHE_HOME/nova"
+  mkdir "$XDG_CACHE_HOME/nova"
+  ln -s "$SCRATCH/bashrc" "$XDG_CACHE_HOME/nova/update-check"
+  export NOVA_UPDATE_CANDIDATES="$SCRATCH/config/update-candidates"
+  "$REPO_ROOT/src/cli/bin/nova-update" --candidates on
+  [ ! -L "$XDG_CACHE_HOME/nova/update-check" ]
+  [ "$(cat "$SCRATCH/bashrc")" = mine ]
+}
+
 @test "a system installed from a candidate goes to the next final release, and leaves candidates there" {
   export NOVA_UPDATE_CANDIDATES="$SCRATCH/config/update-candidates" NOVA_UPDATE_CACHE="$SCRATCH/cache"
   check() { "$REPO_ROOT/src/cli/bin/nova-update" --check; }

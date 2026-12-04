@@ -1,5 +1,8 @@
 //! nova-apps-catalog: the App Center's catalog, made from Flathub's, Arch's
-//! and Nova's own, and kept in the cache until one of them changes.
+//! and Nova's own, and kept in the cache until one of them changes. Its
+//! folder is opened through nova_sd's Folder: each file written whole, and
+//! no link followed below the cache, where another program of the
+//! account's (a Flatpak given xdg-cache) could have put one.
 
 mod appstream;
 mod catalog;
@@ -7,10 +10,10 @@ mod json;
 mod sources;
 mod xml;
 
-use std::fs;
-use std::io::Write;
 use std::process::ExitCode;
 use std::time::{SystemTime, UNIX_EPOCH};
+
+use nova_sd::Folder;
 
 const USAGE: &str = "\
 Usage: nova-apps-catalog [--force] [--list]
@@ -56,70 +59,38 @@ fn main() -> ExitCode {
     }
 }
 
-/// Writes a file whole or not at all: a reader sees the old one or the new.
-fn replace(path: &std::path::Path, text: &str) -> Result<(), String> {
-    let part = path.with_extension(format!("part.{}", std::process::id()));
-    let mut f = fs::File::create(&part).map_err(|e| format!("{}: {e}", part.display()))?;
-    f.write_all(text.as_bytes())
-        .map_err(|e| format!("{}: {e}", part.display()))?;
-    fs::rename(&part, path).map_err(|e| format!("{}: {e}", path.display()))
-}
-
-/// Puts a folder in place of another, whole: it is written beside it and
-/// renamed, and the old one removed after, so a reader finds the old set of
-/// files or the new.
-fn replace_dir(dir: &std::path::Path, files: &[(String, String)]) -> Result<(), String> {
-    let pid = std::process::id();
-    let new = dir.with_extension(format!("new.{pid}"));
-    let old = dir.with_extension(format!("old.{pid}"));
-    let _ = fs::remove_dir_all(&new);
-    fs::create_dir_all(&new).map_err(|e| format!("{}: {e}", new.display()))?;
-    for (name, text) in files {
-        let file = new.join(name);
-        fs::write(&file, text).map_err(|e| format!("{}: {e}", file.display()))?;
-    }
-    let _ = fs::remove_dir_all(&old);
-    let had = dir.exists();
-    if had {
-        fs::rename(dir, &old).map_err(|e| format!("{}: {e}", dir.display()))?;
-    }
-    if let Err(e) = fs::rename(&new, dir) {
-        if had {
-            let _ = fs::rename(&old, dir);
-        }
-        return Err(format!("{}: {e}", dir.display()));
-    }
-    let _ = fs::remove_dir_all(&old);
-    Ok(())
-}
-
-/// Whether the files in the cache are the ones for these inputs: the
-/// catalog, the list and the folder of pages are all there, and were made
-/// from what the stamp says. An older version made the catalog and the stamp
-/// only.
-fn made(dir: &std::path::Path, stamp: &str) -> bool {
-    dir.join("catalog.json").is_file()
-        && dir.join("list.json").is_file()
-        && dir.join("pages").is_dir()
-        && fs::read_to_string(dir.join("catalog.stamp")).is_ok_and(|s| s == stamp)
+/// Whether the files in the catalog's folder are the ones for these inputs:
+/// the catalog, the list and the folder of pages are all there, and were
+/// made from what the stamp says. An older version made the catalog and the
+/// stamp only.
+fn made(dir: &Folder, stamp: &str) -> bool {
+    dir.is_file("catalog.json")
+        && dir.is_file("list.json")
+        && dir.is_dir("pages")
+        && dir
+            .read("catalog.stamp", 4096)
+            .ok()
+            .flatten()
+            .is_some_and(|s| s == stamp.as_bytes())
 }
 
 fn run(force: bool, list: bool) -> Result<String, String> {
-    let dir = sources::cache_dir();
-    fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
-    let path = dir.join(if list { "list.json" } else { "catalog.json" });
-    let stamp_path = dir.join("catalog.stamp");
+    let (base, below) = sources::catalog_folder();
+    let dir = Folder::open(&base, &below).map_err(|e| e.to_string())?;
+    let path = dir
+        .path()
+        .join(if list { "list.json" } else { "catalog.json" });
     let stamp = sources::stamp();
     if !force && made(&dir, &stamp) {
         return Ok(path.display().to_string());
     }
-    let inputs = sources::gather()?;
+    let inputs = sources::gather(dir.path())?;
     let apps = catalog::build(&inputs);
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_secs())
         .unwrap_or(0);
-    let pages = dir.join("pages");
+    let pages = dir.path().join("pages");
     let files: Vec<(String, String)> = apps
         .iter()
         .map(|a| {
@@ -129,24 +100,30 @@ fn run(force: bool, list: bool) -> Result<String, String> {
             )
         })
         .collect();
-    replace_dir(&pages, &files)?;
-    replace(
-        &dir.join("list.json"),
-        &catalog::write_list(&apps, &inputs, now, &pages.display().to_string()),
-    )?;
-    replace(
-        &dir.join("catalog.json"),
-        &catalog::write(&apps, &inputs, now),
-    )?;
-    replace(&stamp_path, &stamp)?;
+    let written = |e: std::io::Error| e.to_string();
+    dir.replace_folder("pages", &files).map_err(written)?;
+    dir.write(
+        "list.json",
+        catalog::write_list(&apps, &inputs, now, &pages.display().to_string()).as_bytes(),
+    )
+    .map_err(written)?;
+    dir.write(
+        "catalog.json",
+        catalog::write(&apps, &inputs, now).as_bytes(),
+    )
+    .map_err(written)?;
+    dir.write("catalog.stamp", stamp.as_bytes())
+        .map_err(written)?;
     Ok(path.display().to_string())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs;
+    use std::path::{Path, PathBuf};
 
-    fn scratch(name: &str) -> std::path::PathBuf {
+    fn scratch(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("nova-apps-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
@@ -154,36 +131,34 @@ mod tests {
     }
 
     #[test]
-    fn the_pages_are_replaced_whole() {
-        let dir = scratch("pages");
-        let pages = dir.join("pages");
-        let one = |name: &str| vec![(name.to_string(), "{}".to_string())];
-        replace_dir(&pages, &one("a.json")).unwrap();
-        assert!(pages.join("a.json").is_file());
-        replace_dir(&pages, &one("b.json")).unwrap();
-        assert!(!pages.join("a.json").exists());
-        assert!(pages.join("b.json").is_file());
-        // Nothing of the writing is left beside it.
-        let left: Vec<_> = fs::read_dir(&dir).unwrap().flatten().collect();
-        assert_eq!(left.len(), 1);
+    fn the_catalog_is_made_when_any_of_its_files_is_missing_or_the_stamp_differs() {
+        let dir = scratch("stamp");
+        let folder = Folder::open(&dir, Path::new("")).unwrap();
+        assert!(!made(&folder, "s"));
+        // What an older version left: the catalog and the stamp.
+        fs::write(dir.join("catalog.json"), "{}").unwrap();
+        fs::write(dir.join("catalog.stamp"), "s").unwrap();
+        assert!(!made(&folder, "s"));
+        fs::write(dir.join("list.json"), "{}").unwrap();
+        assert!(!made(&folder, "s"));
+        fs::create_dir(dir.join("pages")).unwrap();
+        assert!(made(&folder, "s"));
+        assert!(!made(&folder, "t"));
+        fs::remove_file(dir.join("list.json")).unwrap();
+        assert!(!made(&folder, "s"));
         let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
-    fn the_catalog_is_made_when_any_of_its_files_is_missing_or_the_stamp_differs() {
-        let dir = scratch("stamp");
-        assert!(!made(&dir, "s"));
-        // What an older version left: the catalog and the stamp.
+    fn a_stamp_or_a_list_that_is_a_link_is_no_catalog_made() {
+        let dir = scratch("stamp-link");
+        let folder = Folder::open(&dir, Path::new("")).unwrap();
         fs::write(dir.join("catalog.json"), "{}").unwrap();
-        fs::write(dir.join("catalog.stamp"), "s").unwrap();
-        assert!(!made(&dir, "s"));
-        fs::write(dir.join("list.json"), "{}").unwrap();
-        assert!(!made(&dir, "s"));
         fs::create_dir(dir.join("pages")).unwrap();
-        assert!(made(&dir, "s"));
-        assert!(!made(&dir, "t"));
-        fs::remove_file(dir.join("list.json")).unwrap();
-        assert!(!made(&dir, "s"));
+        fs::write(dir.join("elsewhere"), "s").unwrap();
+        fs::write(dir.join("list.json"), "{}").unwrap();
+        std::os::unix::fs::symlink(dir.join("elsewhere"), dir.join("catalog.stamp")).unwrap();
+        assert!(!made(&folder, "s"));
         let _ = fs::remove_dir_all(&dir);
     }
 }
