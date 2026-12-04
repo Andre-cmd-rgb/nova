@@ -307,6 +307,16 @@ pub fn app_of(place: &Place, folders: &[PathBuf]) -> Option<String> {
     Some(id)
 }
 
+/// The Flatpak app whose sandbox a unit is (app-flatpak-<id>-<n>.scope in
+/// app.slice). Flatpak names the scope, which nothing in the sandbox can
+/// change, unlike the names its processes give themselves.
+pub fn flatpak_app(place: &Place) -> Option<String> {
+    if !place.unit.starts_with("app-flatpak-") || !place.unit.ends_with(".scope") {
+        return None;
+    }
+    unit_app(place, &[])
+}
+
 fn unit_app(place: &Place, folders: &[PathBuf]) -> Option<String> {
     if place.slices.first().map(String::as_str) != Some("app.slice") {
         return None;

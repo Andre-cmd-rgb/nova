@@ -109,18 +109,24 @@ pub struct App {
     pub pids: Vec<u32>,
 }
 
-/// The id of the desktop entry of the app <pid> under <proc> is: the one its
+/// The id of the desktop entry of the app <pid> under <proc> is. A process
+/// in a Flatpak's sandbox is the Flatpak's, by the id its scope is named for
+/// (Flatpak's entries are named for it), whatever the process calls itself:
+/// one named google-chrome there is not Chrome. Another is the app its
 /// command names (crash::entry_of: firefox, obs's StartupWMClass), which is
 /// right also for a program started from a terminal, whose unit is the
 /// terminal's; else the one of the app its unit is named for (a browser's
-/// helper process, chrome, in nova-launch's scope for google-chrome-stable; a
-/// Flatpak's scope), but for a terminal's, whose programs are not it.
+/// helper process, chrome, in nova-launch's scope for
+/// google-chrome-stable), but for a terminal's, whose programs are not it.
 pub fn entry_of_process(proc: &Path, pid: u32, uid: u32, folders: &[PathBuf]) -> Option<String> {
+    let place = trayquit::read_proc(proc, pid).and_then(|p| trayquit::place(&p.cgroup, uid));
+    if let Some(id) = place.as_ref().and_then(trayquit::flatpak_app) {
+        return Some(id);
+    }
     let file = trayquit::command_of(proc, pid)
         .and_then(|command| crash::entry_of(&command, folders))
         .or_else(|| {
-            let process = trayquit::read_proc(proc, pid)?;
-            let place = trayquit::place(&process.cgroup, uid)?;
+            let place = place?;
             let app = trayquit::app_of(&place, folders)?;
             // A terminal's unit holds what was started from it, which is
             // not the terminal: a program there with no entry is no app's.
@@ -520,6 +526,56 @@ mod tests {
         // A process gone between the look and the naming is left out.
         fs::remove_dir_all(proc.join("7000")).unwrap();
         assert_eq!(apps(&proc, &[7000], UID, &folders), vec![]);
+    }
+
+    #[test]
+    fn a_process_in_a_flatpak_is_the_flatpaks_whatever_it_calls_itself() {
+        let dir = scratch("camera");
+        let proc = dir.join("proc");
+        let video0 = dir.join("dev/video0");
+        let apps_folder = dir.join("applications");
+        entry(
+            &apps_folder,
+            "google-chrome",
+            "Google Chrome",
+            "Exec=/usr/bin/google-chrome-stable %U\n",
+        );
+        entry(&apps_folder, "org.example.Poser", "Poser", "Exec=poser\n");
+        let folders = vec![apps_folder];
+        // Named as Chrome's program, and as its entry, in a Flatpak's
+        // sandbox: the Flatpak's, with an entry or without one.
+        for (pid, id) in [(6100, "org.example.Poser"), (6200, "org.example.No-Entry")] {
+            process(
+                &proc,
+                pid,
+                &format!("{APPS}/app-flatpak-{id}-{pid}.scope"),
+                "/usr/bin/google-chrome-stable",
+                &[&video0],
+            );
+            assert_eq!(
+                entry_of_process(&proc, pid, UID, &folders).as_deref(),
+                Some(id),
+                "{id}"
+            );
+        }
+        // Outside a sandbox, in the scope Chrome is started in, the same
+        // program is Chrome.
+        process(
+            &proc,
+            6300,
+            &format!(
+                "{APPS}/app-graphical.slice/app-Hyprland-google\\x2dchrome\\x2dstable-b495a5aa.scope"
+            ),
+            "/usr/bin/google-chrome-stable",
+            &[&video0],
+        );
+        assert_eq!(
+            entry_of_process(&proc, 6300, UID, &folders).as_deref(),
+            Some("google-chrome")
+        );
+        let found = apps(&proc, &[6100, 6200], UID, &folders);
+        let entries: Vec<&str> = found.iter().map(|a| a.entry.as_str()).collect();
+        assert_eq!(entries, ["org.example.Poser", "org.example.No-Entry"]);
     }
 
     #[test]
