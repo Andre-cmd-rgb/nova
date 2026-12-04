@@ -9,7 +9,10 @@ use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
+
+/// How old a temporary file of a writer that has ended is before it goes.
+const LEFT_AFTER: Duration = Duration::from_secs(60);
 
 /// Writes <path> through a temporary file beside it and a rename, so that a
 /// reader (the shell follows `empty` as it changes) sees the old contents
@@ -79,8 +82,12 @@ pub fn write_atomic(path: &Path, contents: &[u8], mode: u32, keep: bool) -> io::
     Err(last)
 }
 
-/// Removes the temporary files of <target> (".<name>.<pid>.<n>") whose
-/// writer has ended: one still running may be about to rename its own.
+/// Removes the temporary files of <target> (".<name>.<pid>.<n>", the
+/// numbers as written, with no leading zero) whose writer has ended: no
+/// process of that number here, and the file a minute old. A writer still
+/// running may be about to rename its own, and one whose process this one
+/// cannot see (another pid namespace, another machine on a shared home, no
+/// /proc) is told by the time alone: a write takes milliseconds.
 fn remove_left(target: &Path) {
     let (Some(dir), Some(name)) = (target.parent(), target.file_name()) else {
         return;
@@ -97,8 +104,18 @@ fn remove_left(target: &Path) {
         let Some((pid, n)) = rest.split_once('.') else {
             continue;
         };
-        let digits = |s: &str| !s.is_empty() && s.bytes().all(|c| c.is_ascii_digit());
-        if digits(pid) && digits(n) && !Path::new("/proc").join(pid).exists() {
+        let number = |s: &str| {
+            !s.is_empty()
+                && s.bytes().all(|c| c.is_ascii_digit())
+                && (s == "0" || !s.starts_with('0'))
+        };
+        let old = entry
+            .metadata()
+            .and_then(|m| m.modified())
+            .ok()
+            .and_then(|at| SystemTime::now().duration_since(at).ok())
+            .is_some_and(|age| age >= LEFT_AFTER);
+        if number(pid) && pid != "0" && number(n) && old && !Path::new("/proc").join(pid).exists() {
             let _ = fs::remove_file(entry.path());
         }
     }
@@ -212,18 +229,33 @@ mod tests {
     fn a_temporary_file_a_cut_left_goes_at_the_next_write() {
         let s = Scratch::new();
         let file = s.path().join("deaths.tsv");
-        // pid_max is 2^22 at most: no writer has this one.
-        let left = s.path().join(".deaths.tsv.4194305.0");
-        let other = s.path().join(".deaths.tsv.4194305.0.not-ours");
-        let running = s
-            .path()
-            .join(format!(".deaths.tsv.{}.9", std::process::id()));
-        for f in [&left, &other, &running] {
+        // pid_max is 2^22 at most: no writer here has 4194305.
+        let at = |name: &str| s.path().join(name);
+        let left = at(".deaths.tsv.4194305.0");
+        let fresh = at(".deaths.tsv.4194305.1");
+        let zero = at(".deaths.tsv.04194305.0");
+        let other = at(".deaths.tsv.4194305.0.not-ours");
+        let running = at(&format!(".deaths.tsv.{}.9", std::process::id()));
+        let two_minutes_ago = SystemTime::now() - Duration::from_secs(120);
+        for f in [&left, &fresh, &zero, &other, &running] {
             fs::write(f, "cut\n").unwrap();
+            if f != &fresh {
+                File::options()
+                    .write(true)
+                    .open(f)
+                    .unwrap()
+                    .set_modified(two_minutes_ago)
+                    .unwrap();
+            }
         }
         write_atomic(&file, b"whole\n", 0o600, true).unwrap();
         assert_eq!(fs::read(&file).unwrap(), b"whole\n");
         assert!(!left.exists(), "a dead writer's goes");
+        assert!(
+            fresh.exists(),
+            "one under a minute old stays: its writer may be one not seen here"
+        );
+        assert!(zero.exists(), "a number with a leading zero is no writer's");
         assert!(other.exists(), "a name that is not a temporary file stays");
         assert!(running.exists(), "a running writer's stays");
     }
