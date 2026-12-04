@@ -11,6 +11,9 @@ setup() {
   export CALLS="$SCRATCH/calls" INSTALLED="$SCRATCH/installed" AUR_JSON="$SCRATCH/aur.json"
   # No recipe commit read for the release, unless a test gives one.
   export NOVA_AUR="$SCRATCH/aur" NOVA_AUR_STATE="$SCRATCH/state" NOVA_AUR_REVIEWED="$SCRATCH/reviewed"
+  # The AUR's answer is kept in the scratch, and for no time unless a test
+  # says: each run asks the stand-in.
+  export XDG_CACHE_HOME="$SCRATCH/cache" NOVA_UPDATE_CHECK_TTL=0
   export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
   export GIT_AUTHOR_NAME=AUR GIT_AUTHOR_EMAIL=aur@example.org GIT_COMMITTER_NAME=AUR GIT_COMMITTER_EMAIL=aur@example.org
   mkdir -p "$SCRATCH/bin"
@@ -97,6 +100,31 @@ installed() { grep '^sudo' "$CALLS" 2>/dev/null | paste -sd' '; }
   run apps --behind
   [ "$status" -eq 0 ]
   [ -z "$output" ]
+}
+
+@test "--check and --behind keep the AUR's answer for half an hour, unless told --fresh" {
+  export NOVA_UPDATE_CHECK_TTL=1800
+  stub curl 'echo curl >>"$SCRATCH/asked"; [[ -s $AUR_JSON ]] || exit 7; cat "$AUR_JSON"'
+  echo "google-chrome 141.0-1" >>"$INSTALLED"
+  run apps --check
+  [ "$output" = "apps google-chrome" ]
+  [ "$(wc -l <"$SCRATCH/asked")" -eq 1 ]
+  # The AUR gone quiet: the answer kept does, for either.
+  : >"$AUR_JSON"
+  run apps --behind
+  [ "$output" = "google-chrome 141.0-1 142.0-1" ]
+  run apps --check --only google-chrome
+  [ "$output" = "apps google-chrome" ]
+  [ "$(wc -l <"$SCRATCH/asked")" -eq 1 ]
+  # Asked anew: the AUR's silence.
+  run apps --check --fresh
+  [ "$status" -ne 0 ]
+  # Older than its time: asked anew, and kept again.
+  aur google-chrome 143.0-1 visual-studio-code-bin 1.142.0-1
+  printf '%s\n' "$(( $(date +%s) - 1801 ))" "google-chrome	142.0-1" >"$XDG_CACHE_HOME/nova/aur-versions"
+  run apps --behind
+  [ "$output" = "google-chrome 141.0-1 143.0-1" ]
+  [ "$(head -n 1 "$XDG_CACHE_HOME/nova/aur-versions")" -ge "$(( $(date +%s) - 5 ))" ]
 }
 
 @test "--check without the AUR says nothing and fails" {
@@ -312,17 +340,18 @@ reviewed() { # app commit
   [ ! -e "$NOVA_AUR_STATE/google-chrome" ]
 }
 
-@test "--build in a terminal shows a changed recipe, and builds it on a yes (nova update)" {
+@test "--build asks about a changed recipe only when told to (--ask, nova update in a terminal)" {
   build_stub
   echo "google-chrome 141.0-1" >>"$INSTALLED"
   recipe google-chrome 142.0 'echo hello'
-  # A terminal of its own, which answers y.
-  run script -qec "$REPO_ROOT/src/cli/bin/nova-apps-install --update --build $SCRATCH/out" /dev/null <<<y
+  # Told to ask, which nova update does in a terminal: a y builds it.
+  run script -qec "$REPO_ROOT/src/cli/bin/nova-apps-install --update --build $SCRATCH/out --ask" /dev/null <<<y
   [[ $output == *"echo hello"* && $output == *"Build google-chrome from this recipe?"* ]]
   [[ $(cat "$SCRATCH/out/result") == "built google-chrome "* ]]
-  # Without one, it waits.
+  # Not told, it asks nothing, a terminal or not: it waits.
   rm -r "$SCRATCH/out"; mkdir "$SCRATCH/out"
-  run apps --update --build "$SCRATCH/out" <<<y
+  run script -qec "$REPO_ROOT/src/cli/bin/nova-apps-install --update --build $SCRATCH/out" /dev/null <<<y
+  [[ $output != *"Build google-chrome from this recipe?"* ]]
   [ "$(cat "$SCRATCH/out/result")" = "held google-chrome" ]
 }
 

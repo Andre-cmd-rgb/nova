@@ -1,7 +1,7 @@
 #!/bin/bash
 
 # nova:summary=Install an app, as the App Center does; alone, Chrome, and the built apps' updates
-# nova:args=<app> [--from nova|arch|flathub] | [--update | --check | --behind] [--noconfirm] [--build <folder>] | --review <app>
+# nova:args=<app> [--from nova|arch|flathub] | [--update | --check | --behind] [--noconfirm | --ask] [--fresh] [--build <folder>] | --review <app>
 
 # With an app (its ID, package or name, as nova apps search shows them), it
 # installs that app, as the App Center would: nova-apps-job.
@@ -24,7 +24,8 @@
 # with --noconfirm, or with nobody to answer, that app waits. Before the first
 # build, what is compared is the recipe commit this Nova release was read
 # against (/usr/share/nova/aur/<app>, Chrome's); for an app without one, the
-# first recipe is taken as it is.
+# first recipe is taken as it is. --build asks nothing, unless told to
+# (--ask).
 #
 #   nova apps install              install Chrome if it is missing, the browser
 #                                  Nova installs, and update what is behind; VS
@@ -39,6 +40,10 @@
 #                                  "<name> <installed> <newest>" (the App
 #                                  Center's Updates); a non-zero exit when the
 #                                  AUR cannot be reached
+#   --fresh                        with --check or --behind, ask the AUR now:
+#                                  else its answer of the last half hour does
+#                                  (~/.cache/nova/aur-versions), which the
+#                                  App Center and the update badge share
 #   --noconfirm                    ask nothing (the installer, nova update --yes)
 #   --result <file>                list how each app went in the file, as
 #                                  --build does (nova update, to say which
@@ -51,7 +56,10 @@
 #   --build <folder>               build into the folder, install nothing, and
 #                                  list each app there in <folder>/result:
 #                                  "built <app> <commit> <file>", "held <app>",
-#                                  "failed <app>" or "unreachable <app>"
+#                                  "failed <app>" or "unreachable <app>"; a
+#                                  recipe that changed is held, unasked
+#   --ask                          with --build, ask about it on stdin, as
+#                                  nova update does in a terminal
 #   --only <app>                   that app alone
 #   --approve <app>=<commit>       build that recipe commit, reviewed in the App
 #                                  Center, even though it changed more than the
@@ -75,7 +83,7 @@ reviewed=${NOVA_AUR_REVIEWED:-/usr/share/nova/aur}
 
 usage() {
   echo "Usage: nova apps install <app> [--from nova|arch|flathub]" >&2
-  echo "       nova apps install [--update | --check | --behind] [--noconfirm] [--build <folder> | --result <file>] [--only <app>] [--approve <app>=<commit>]" >&2
+  echo "       nova apps install [--update | --check | --behind] [--noconfirm | --ask] [--fresh] [--build <folder> | --result <file>] [--only <app>] [--approve <app>=<commit>]" >&2
   echo "       nova apps install --review <app> | --record <app> <commit>" >&2
   exit 2
 }
@@ -88,7 +96,7 @@ if [[ -n ${1:-} && $1 != -* ]]; then
 fi
 
 mode=all
-confirm=() build='' only='' listed=''
+confirm=() build='' only='' listed='' ask=0 fresh=0
 declare -A approve=()
 while (($#)); do
   case $1 in
@@ -96,6 +104,8 @@ while (($#)); do
     --check) mode=check ;;
     --behind) mode=behind ;;
     --noconfirm) confirm=(--noconfirm) ;;
+    --ask) ask=1 ;;
+    --fresh) fresh=1 ;;
     --build) build=${2:-}; [[ -d $build ]] || usage; listed=$build/result; shift ;;
     --result) listed=${2:-}; [[ -n $listed ]] || usage; shift ;;
     --only) only=${2:-}; known_app "$only" || usage; shift ;;
@@ -118,12 +128,38 @@ done
 [[ -z $only ]] || apps=("$only")
 [[ $mode == check || $mode == behind ]] || ((EUID != 0)) || { echo "nova-apps-install: run this as yourself, not root" >&2; exit 1; }
 
-# "name<TAB>version" for each app, as the AUR has it now.
+# "name<TAB>version" for each app, as the AUR has it now: asked for both,
+# whichever is wanted, so that one answer does for every question.
 aur_versions() {
   local query=() app
-  for app in "${apps[@]}"; do query+=("arg%5B%5D=$app"); done
+  for app in google-chrome visual-studio-code-bin; do query+=("arg%5B%5D=$app"); done
   curl -fsS --max-time 20 "$aur/rpc/v5/info?$(IFS='&'; echo "${query[*]}")" |
     jq -er '.results[] | "\(.Name)\t\(.Version)"'
+}
+
+# The AUR's answer for --check and --behind, as it was in the last half hour
+# (nova update --check's own time, NOVA_UPDATE_CHECK_TTL): the update badge
+# asks every six hours, and the App Center each time it opens. Asked anew
+# with --fresh, for a build, and as root, whose answer is not kept in the
+# account's cache.
+AUR_CACHE=${XDG_CACHE_HOME:-$HOME/.cache}/nova/aur-versions
+AUR_TTL=${NOVA_UPDATE_CHECK_TTL:-1800}
+versions_kept() {
+  local at now
+  [[ $mode == check || $mode == behind ]] && ((!fresh && EUID != 0)) || return 1
+  [[ -r $AUR_CACHE ]] && read -r at <"$AUR_CACHE" || return 1
+  printf -v now '%(%s)T' -1
+  [[ $at =~ ^[0-9]+$ ]] && ((now - at < AUR_TTL)) || return 1
+  tail -n +2 "$AUR_CACHE"
+}
+versions_now() {
+  local answer now
+  answer=$(aur_versions) || return 1
+  if ((EUID != 0)); then
+    printf -v now '%(%s)T' -1
+    mkdir -p "${AUR_CACHE%/*}" && printf '%s\n%s\n' "$now" "$answer" >"$AUR_CACHE.part" && mv -f "$AUR_CACHE.part" "$AUR_CACHE" || true
+  fi
+  printf '%s\n' "$answer"
 }
 
 # Neither installed: nothing is behind, and the AUR is not asked.
@@ -135,7 +171,7 @@ fi
 declare -A latest=()
 if [[ $mode == review ]]; then
   :
-elif versions=$(aur_versions 2>/dev/null); then
+elif versions=$(versions_kept) || versions=$(versions_now 2>/dev/null); then
   while IFS=$'\t' read -r name version; do latest[$name]=$version; done <<<"$versions"
 elif [[ $mode == check || $mode == behind ]]; then
   exit 1
@@ -281,9 +317,10 @@ approved() { # app dir
   else
     echo "$app: its AUR recipe changed more than the version since it was last built here."
   fi
-  # Asked in a terminal, building or not; with nobody there to answer (the
-  # App Center's run), or told to ask nothing, it waits.
-  if ((${#confirm[@]})) || [[ -n $build && ! -t 0 ]]; then
+  # Asked in a terminal; a build only when told to ask (nova update in a
+  # terminal), whatever its stdin is. Told to ask nothing (the App Center's
+  # run, the installer's first build), it waits.
+  if ((${#confirm[@]})) || { [[ -n $build ]] && ((!ask)); }; then
     echo "  Not built. The App Center's Updates shows the change, to read before it is built; so does nova apps update, in a terminal." >&2
     return 1
   fi
