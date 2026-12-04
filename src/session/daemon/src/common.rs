@@ -22,8 +22,9 @@ macro_rules! say {
 
 /// A line for the journal at debug priority, for what happens too often to
 /// be worth one at info (an app's every request to keep the screen awake):
-/// journald takes the "<7>" a line starts with for its priority, and
-/// `journalctl --user -u nova-sessiond -p debug` shows it.
+/// journald takes the "<7>" a line starts with for its priority. The unit
+/// keeps none of them (LogLevelMax=info in nova-sessiond.service) unless a
+/// drop-in raises that to debug.
 #[macro_export]
 macro_rules! debug {
     ($duty:expr, $($arg:tt)*) => {

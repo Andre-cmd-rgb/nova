@@ -26,6 +26,11 @@ RestartSec=2
 # what runs in app.slice (a user service's slice otherwise), and the lock
 # before sleep must not go with an app.
 Slice=session.slice
+# Lines at debug priority (each request of an app's to keep the screen awake,
+# a few hundred a day from a browser's videos; each batch job stepped back)
+# are not kept. To see them: a drop-in with LogLevelMax=debug, then
+# `journalctl --user -u nova-sessiond -p debug`.
+LogLevelMax=info
 
 [Install]
 WantedBy=graphical-session.target

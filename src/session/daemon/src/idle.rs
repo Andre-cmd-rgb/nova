@@ -14,9 +14,10 @@
 //! line, and the shell's idle service, which watches it, counts no one away.
 //! Lock locks the screen, as the interface has it.
 //!
-//! Each request held and let go is written to the journal at debug priority
-//! only: a browser takes and drops its video wake lock with every pause, a
-//! few hundred times a day, and the listing says what is held now.
+//! Each request held and let go is written at debug priority only, which
+//! the unit does not keep: a browser takes and drops its video wake lock
+//! with every pause, a few hundred times a day, and the listing says what is
+//! held now.
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
