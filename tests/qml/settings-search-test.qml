@@ -80,16 +80,44 @@ ShellRoot {
     }
   }
 
-  // One whose page names a command for its rows.
+  // One whose page names commands for its rows: one that never answers,
+  // then one that does.
   Settings.SettingsIndex {
     id: listing
     menuFile: index.menuFile
+    patience: 300
     reader: function () {
       return {
         pages: { apps: [{ kind: "row", label: "Browser", section: "", words: [], conditional: false }] },
-        commands: { apps: [["sh", "-c", "printf '%s' '{\"shortcuts\":[{\"section\":\"Windows\",\"description\":\"Close window\"}],\"yours\":[{\"description\":\"SSH\"}]}'"]] }
+        commands: { apps: [["sleep", "30"], ["sh", "-c", "printf '%s' '{\"shortcuts\":[{\"section\":\"Windows\",\"description\":\"Close window\"}],\"yours\":[{\"description\":\"SSH\"}]}'"]] }
       }
     }
+  }
+
+  // One made for a moment, whose page's command is still running as it
+  // goes: it says its pid, and lasts.
+  Component {
+    id: passing
+    Settings.SettingsIndex {
+      menuFile: index.menuFile
+      reader: function () {
+        return { pages: {}, commands: { apps: [["sh", "-c", "echo $$ >\"$HOME/lister.pid\"; exec sleep 30"]] } }
+      }
+    }
+  }
+
+  FileView {
+    id: listerPid
+    path: test.home + "/lister.pid"
+    printErrors: false
+    blockAllReads: true
+  }
+
+  // Waits for a process to end, as a test waits: looking every 50 ms.
+  Process {
+    id: gone
+    property bool over: false
+    onExited: over = true
   }
 
   FileView {
@@ -342,9 +370,25 @@ Column {
   }
 
   function listed() {
-    same(listing.read.pages.apps.map(entry => entry.label + "|" + entry.section), ["Browser|", "Close window|Windows", "SSH|"], "its rows are added to its page")
+    same(listing.read.pages.apps.map(entry => entry.label + "|" + entry.section), ["Browser|", "Close window|Windows", "SSH|"],
+      "its rows are added to its page, once one before it that never answers is stopped")
     same(Search.find(listing.read, test.pages, "close window").rows.map(row => row.label), ["Default Apps", "Close window"], "and found")
-    window()
+    const once = passing.createObject(test)
+    once.get()
+    when(() => {
+      listerPid.reload()
+      return /^[0-9]+$/.test(listerPid.text().trim())
+    }, () => {
+      const pid = listerPid.text().trim()
+      once.destroy()
+      gone.command = ["sh", "-c", "while kill -0 " + pid + " 2>/dev/null; do sleep 0.05; done"]
+      gone.running = true
+      const what = "a page's command still running as Settings unloads is stopped"
+      when(() => gone.over, () => {
+        check(true, what)
+        window()
+      }, what)
+    }, "a page's command runs")
   }
 
   // ------------------------------------------------------------ the window

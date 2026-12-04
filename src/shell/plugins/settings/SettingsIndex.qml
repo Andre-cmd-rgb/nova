@@ -10,7 +10,9 @@ import "../menu/MenuModel.js" as MenuModel
 // for (a moment after Settings opens, or at a search's first key), and kept
 // while Settings is: nothing is read while Settings is closed, when it is
 // not loaded. A page that names a command for its rows (searchCommand) has
-// it run then, once, and its rows added as it answers (grew()).
+// it run then, once, and its rows added as it answers (grew()); one that
+// has not answered in <patience> is stopped, and so is one still running
+// when Settings unloads.
 //
 // Should the pages not read (a file Settings' reader cannot follow), the
 // search finds the pages by their names and other words alone, and says
@@ -36,8 +38,13 @@ QtObject {
   // until it is asked for.
   property var read: null
 
+  // How long a page's command may take to answer, in milliseconds.
+  property int patience: 5000
+
   // A page's command answered, and its rows were added.
   signal grew()
+
+  Component.onDestruction: lister.running = false
 
   function get() {
     if (read) return read
@@ -85,7 +92,13 @@ QtObject {
     lister.page = next.page
     lister.heard = false
     lister.command = next.command
+    waited.restart()
     lister.running = true
+  }
+
+  property Timer waited: Timer {
+    interval: settingsIndex.patience
+    onTriggered: settingsIndex.lister.running = false
   }
 
   property Process lister: Process {
@@ -107,9 +120,13 @@ QtObject {
       }
       settingsIndex.ask()
     }
-    onRunningChanged: if (!running && !heard) {
-      heard = true
-      settingsIndex.ask()
+    onRunningChanged: {
+      if (running) return
+      settingsIndex.waited.stop()
+      if (!heard) {
+        heard = true
+        settingsIndex.ask()
+      }
     }
   }
 }
