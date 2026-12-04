@@ -57,18 +57,30 @@ WAITS=(180 900 3600 3600)
 
 say() { printf 'nova-browser-install: %s\n' "$*" >&2; }
 
+# The Flatpak apps among the desktop entries in <folder> that open web
+# links, a line each. Flatpak's exports are links into its apps' own
+# folders, read through them; what is not a file in the end (a FIFO, a
+# device, a socket) is skipped, never opened: find's -xtype, and grep -D
+# skip, which opens none of them. The account's are read as the account
+# (runuser, as --record writes for it): it can plant anything there, and
+# root once read it all, a link to a device opened as root and a FIFO
+# hanging the job for good (security sweep, 2026-12-04). All of it in 20
+# seconds or not at all.
+web_apps() { # folder [account]
+  local -a as=()
+  [[ -z ${2:-} ]] || as=(runuser -u "$2" --)
+  timeout -k 5 20 "${as[@]}" find "$1" -maxdepth 1 -name '*.desktop' -xtype f \
+    -exec grep -lsD skip -E '^MimeType=(.*;)?x-scheme-handler/https(;|$)' -- {} + 2>/dev/null |
+    sed -nE 's|^.*/([^/]+)\.desktop$|\1|p' || true
+}
+
 # The browsers installed, on a line: those Settings offers, and the Flatpak
 # apps, the system's or the account's, that open web links.
-other_browsers() { # home
-  local entry
+other_browsers() { # account home
   {
     "$BIN/nova-default-browser" --installed 2>/dev/null || true
-    for entry in "$FLATPAK"/exports/share/applications/*.desktop "$1"/.local/share/flatpak/exports/share/applications/*.desktop; do
-      if grep -Eqs '^MimeType=(.*;)?x-scheme-handler/https(;|$)' "$entry"; then
-        entry=${entry##*/}
-        echo "${entry%.desktop}"
-      fi
-    done
+    web_apps "$FLATPAK/exports/share/applications"
+    web_apps "$2/.local/share/flatpak/exports/share/applications" "$1"
   } | paste -sd ' '
 }
 
@@ -173,7 +185,7 @@ main() {
     give_up "$PENDING names no account (${account:-nothing})"
     return 1
   fi
-  others=$(other_browsers "$home")
+  others=$(other_browsers "$account" "$home")
   if [[ -n $others ]]; then
     rm -f -- "$PENDING"
     finish

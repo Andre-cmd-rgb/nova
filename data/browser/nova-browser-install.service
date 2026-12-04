@@ -7,8 +7,10 @@ After=network-online.target nss-lookup.target
 [Service]
 Type=oneshot
 ExecStart=/usr/lib/nova/nova-browser-install
-# The build has an hour of its own (RuntimeMaxSec), and the wait for an
-# update's lock half an hour; a kill in pacman -U would leave Chrome half in.
-TimeoutStartSec=infinity
+# The build has an hour of its own (RuntimeMaxSec), the wait for an update's
+# lock half an hour, and the install the rest: a kill in pacman -U would leave
+# Chrome half in. Never longer: a step that hangs, in the network or in what
+# it reads, ends with the try, and the timer tries again.
+TimeoutStartSec=3h
 Nice=10
 IOSchedulingClass=idle

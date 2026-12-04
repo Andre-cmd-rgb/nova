@@ -28,7 +28,9 @@ setup() {
   note pacman 'exit 1' "$SCRATCH/bin/pacman"
   note curl '' "$SCRATCH/bin/curl"
   note getent '[[ $2 == ada ]] && echo "ada:x:1000:1000:Ada:/home/ada:/bin/bash"' "$SCRATCH/bin/getent"
-  note runuser '' "$SCRATCH/bin/runuser"
+  # As the account: its Flatpak exports are read through it, here as the
+  # test's own account.
+  note runuser '[[ ${4:-} != find ]] || { shift 3; exec "$@"; }' "$SCRATCH/bin/runuser"
   note systemctl '' "$SCRATCH/bin/systemctl"
   # NetworkManager: a connection that is not metered.
   note busctl 'echo "u 4"' "$SCRATCH/bin/busctl"
@@ -148,6 +150,26 @@ finished() {
   done
 }
 
+# The security sweep of 2026-12-04: root read the account's Flatpak exports
+# itself, following links, under no time limit, so a FIFO planted there hung
+# the root job for good, and a link to a device had root open it. They are
+# read as the account, files only, and within 20 seconds.
+@test "the account's Flatpak exports are read as the account, and a FIFO or a link to one there hangs nothing" {
+  local mine=$SCRATCH/home/ada/.local/share/flatpak/exports/share/applications
+  note getent "[[ \$2 == ada ]] && echo 'ada:x:1000:1000:Ada:$SCRATCH/home/ada:/bin/bash'" "$SCRATCH/bin/getent"
+  mkdir -p "$mine" "$SCRATCH/home/ada/app"
+  mkfifo "$mine/org.example.Fifo.desktop" "$SCRATCH/home/ada/app/fifo"
+  ln -s "$SCRATCH/home/ada/app/fifo" "$mine/org.example.Linked.desktop"
+  ln -s /dev/zero "$mine/org.example.Zero.desktop"
+  # A browser exported as Flatpak does it: a link into the app's folder.
+  printf '[Desktop Entry]\nName=Web\nMimeType=x-scheme-handler/https\n' >"$SCRATCH/home/ada/app/web.desktop"
+  ln -s "$SCRATCH/home/ada/app/web.desktop" "$mine/org.example.Web.desktop"
+  run timeout 60 "$REPO_ROOT/data/browser/nova-browser-install"
+  [ "$status" -eq 0 ]
+  [[ $output == *"a browser went in since the install (org.example.Web)"* ]]
+  grep -qxF -- "runuser -u ada -- find $mine -maxdepth 1 -name *.desktop -xtype f -exec grep -lsD skip -E ^MimeType=(.*;)?x-scheme-handler/https(;|\$) -- {} +" "$CALLS"
+}
+
 @test "online: built by a user of its own, installed as an update's packages are, remembered for the account, and the file goes" {
   run installer
   [ "$status" -eq 0 ]
@@ -249,7 +271,7 @@ finished() {
   [[ $output == *"Chrome built, but did not go in; it is tried again in 3 minutes"* ]]
   [ -e "$NOVA_BROWSER_PENDING" ]
   [ -e "$PACKAGE" ]
-  fails grep -q 'runuser' "$CALLS"
+  fails grep -q 'runuser .*--record' "$CALLS"
   later
   note nova-update-apply '' "$NOVA_BIN/nova-update-apply"
   run installer
@@ -334,8 +356,9 @@ finished() {
   grep -qx "ConditionPathExists=$file" "$service"
   grep -qx "ConditionPathExists=$file" "$timer"
   grep -qx 'ExecStart=/usr/lib/nova/nova-browser-install' "$service"
-  # The build has its hour; pacman -U is never cut short.
-  grep -qx 'TimeoutStartSec=infinity' "$service"
+  # The build's hour, the half hour for the lock and the install's time, and
+  # never longer: a step that hangs ends with the try.
+  grep -qx 'TimeoutStartSec=3h' "$service"
   grep -q 'install -Dm755 data/browser/nova-browser-install $(DESTDIR)$(NOVA_LIB)/nova-browser-install' "$REPO_ROOT/data/browser/install.mk"
   grep -q 'timers.target.wants/nova-browser-install.timer' "$REPO_ROOT/data/browser/install.mk"
   # The installer writes the same file, and Settings reads it.
