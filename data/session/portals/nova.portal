@@ -1,7 +1,8 @@
 # Nova's own desktop portal, nova-sessiond: the file picker apps get when they
-# ask for a file to open or a place to save (the shell's window), and "Set as
-# Background" in any app. Chosen by Nova's hyprland-portals.conf; no UseIn,
-# which the portal no longer reads.
+# ask for a file to open or a place to save (the shell's window), "Set as
+# Background" in any app, and what apps hold off (log out, sleep, the
+# screen's idle) while they work. Chosen by Nova's hyprland-portals.conf; no
+# UseIn, which the portal no longer reads.
 [portal]
 DBusName=org.freedesktop.impl.portal.desktop.nova
-Interfaces=org.freedesktop.impl.portal.FileChooser;org.freedesktop.impl.portal.Wallpaper;
+Interfaces=org.freedesktop.impl.portal.FileChooser;org.freedesktop.impl.portal.Wallpaper;org.freedesktop.impl.portal.Inhibit;
