@@ -26,7 +26,10 @@ import "plugins/bar/widgets/tray" as Tray
 // line takes, in bytes: a tray icon whose folders were would take another
 // app's copy down with its run (E2BIG).
 // A thumbnail (a picker's) is of a file alone, drawn in a run of its own,
-// and goes once nothing on screen shows it.
+// and goes once nothing on screen shows it. A picture is asked for as the
+// shell asks, by a binding (asking, below): one no binding asks for any
+// more is not waited on, so that an app changing its icon 300 times holds
+// up no other's.
 ShellRoot {
   id: test
 
@@ -88,6 +91,25 @@ ShellRoot {
   }
   function picture(glyph) {
     return glyph.children.find(child => child.status !== undefined)
+  }
+
+  // What the test asks for, as a picture on screen asks: each an Image
+  // whose source is Pictures.safe(...), there while it is in <asking>.
+  property var asking: []
+  property Item askers: Item {
+    Repeater {
+      model: test.asking
+      Image {
+        required property var modelData
+        source: Pictures.safe(modelData.source, modelData.version, modelData.options)
+      }
+    }
+  }
+  function photo(version) {
+    return { source: sent + "/photo.svg", version: version }
+  }
+  function photoKey(version) {
+    return Plan.key(Plan.plan(sent + "/photo.svg"), version)
   }
   function initial(glyph) {
     return glyph.children.find(child => child.text !== undefined)
@@ -192,22 +214,28 @@ ShellRoot {
     const kept = String(picture(folderGlyph).source)
     fileIcon = ""
     drawnIcon = ""
-    for (let i = 0; i < Pictures.keep + 8; i++) Pictures.safe(sent + "/photo.svg", i)
+    const many = Array.from({ length: Pictures.keep + 8 }, (_, i) => i)
+    asking = many.map(photo)
     // Forty SVGs drawn, in three runs: a while on a busy machine.
-    when(() => Object.keys(Pictures.asked).length === 0 && !Pictures.copier.running, "the oldest past the kept go", () => {
-      check(Pictures.order.length === Pictures.keep && Pictures.made[Plan.key(Plan.plan(sent + "/photo.svg"), 0)] === undefined
-        && Pictures.made[Plan.key(Plan.plan(sent + "/photo.svg"), Pictures.keep + 7)] !== "",
-        "the oldest past those kept are let go, the newest kept")
-      check(String(picture(folderGlyph).source) === kept && picture(folderGlyph).status === Image.Ready,
-        "  but not a picture on screen, however old")
-      const dropped = Pictures.dropped.length
-      Pictures.safe(sent + "/photo.svg", "one more")
-      when(() => Pictures.dropped.length === 1 && !Pictures.copier.running, "a run after", () => {
-        counter.count = -1
-        counter.running = true
-        when(() => counter.count >= 0, "the copies are counted again", () => {
-          check(dropped > 0 && counter.count === Pictures.keep + 1, "  and their copies removed at the next run")
-          lanes()
+    when(() => many.every(i => Pictures.made[photoKey(i)] !== undefined) && !Pictures.copier.running, "forty pictures on screen are copied", () => {
+      check(many.every(i => Pictures.made[photoKey(i)] !== "") && Pictures.order.length === Pictures.keep + 9,
+        "more pictures on screen than are kept are copied, and kept while there")
+      asking = [photo("one more")]
+      when(() => Pictures.made[photoKey("one more")] !== undefined && !Pictures.copier.running, "a run once they are gone", () => {
+        check(Pictures.order.length === Pictures.keep && Pictures.made[photoKey(0)] === undefined && Pictures.made[photoKey(Pictures.keep + 7)] !== "",
+          "once off screen, the oldest past those kept are let go, the newest kept")
+        check(String(picture(folderGlyph).source) === kept && picture(folderGlyph).status === Image.Ready,
+          "  but not a picture on screen, however old")
+        const dropped = Pictures.dropped.length
+        asking = [photo("one more"), photo("two more")]
+        when(() => Pictures.made[photoKey("two more")] !== undefined && !Pictures.copier.running, "a run after", () => {
+          counter.count = -1
+          counter.running = true
+          when(() => counter.count >= 0, "the copies are counted again", () => {
+            check(dropped > 0 && Pictures.dropped.length === 1 && counter.count === Pictures.keep + 1, "  and their copies removed at the next run")
+            asking = []
+            lanes()
+          })
         })
       })
     }, 15)
@@ -217,31 +245,35 @@ ShellRoot {
   // address's run ends.
   function lanes() {
     const address = "https://1.1.1.1/slow.png"
-    Pictures.safe(address, 0, { web: true })
+    asking = [{ source: address, version: 0, options: { web: true } }]
     when(() => Pictures.fetcher.running, "the address is being fetched", () => {
-      Pictures.safe(sent + "/photo.svg", "during")
+      asking = asking.concat([photo("during")])
       when(() => Pictures.made[Plan.key(Plan.plan(sent + "/photo.svg"), "during")] !== undefined, "a file asked for meanwhile is copied", () => {
         check(Pictures.fetcher.running && Pictures.made[Plan.key(Plan.plan(sent + "/photo.svg"), "during")] !== "",
           "a file asked for while an address is fetched is copied before the fetch ends")
         when(() => !Pictures.fetcher.running, "the fetch ends", () => {
           check(String(Pictures.safe(address, 1, { web: true })).startsWith("file://" + folder), "  and the address's picture is a copy")
+          asking = []
           newest()
         })
       })
     })
   }
 
-  // Three addresses asked for while another is fetched: the newest alone
-  // is fetched next. One that is not there is refused, until asked for again
-  // once a failure is old enough to try again.
+  // A player skipped through three tracks while a cover is fetched: the
+  // newest alone is fetched next. One that is not there is refused, until
+  // asked for again once a failure is old enough to try again.
+  function cover(address) {
+    return { source: address, version: 0, options: { web: true } }
+  }
   function newest() {
     const at = name => "https://1.1.1.1/" + name
     const key = Plan.key(Plan.plan(at("missing.png"), { web: true }))
-    Pictures.safe(at("slow-first.png"), 0, { web: true })
+    asking = [cover(at("slow-first.png"))]
     when(() => Pictures.fetcher.running, "a slow address is being fetched", () => {
-      Pictures.safe(at("skipped-1.png"), 0, { web: true })
-      Pictures.safe(at("skipped-2.png"), 0, { web: true })
-      Pictures.safe(at("missing.png"), 0, { web: true })
+      asking = [cover(at("skipped-1.png"))]
+      asking = [cover(at("skipped-2.png"))]
+      asking = [cover(at("missing.png"))]
       when(() => Pictures.made[key] !== undefined && !Pictures.fetcher.running, "the newest address is answered", refetched)
     })
   }
@@ -254,11 +286,14 @@ ShellRoot {
       "of the addresses asked for during a fetch, the newest alone is fetched next")
     check(Pictures.safe(at("missing.png"), 1, { web: true }) === "" && Object.keys(Pictures.asked).length === 0,
       "an address that failed is not fetched again at once")
+    // Its failure old enough while the cover is still asked for: asked
+    // again, and fetched.
     Pictures.retryAfter = 0
     Pictures.safe(at("missing.png"), 2, { web: true })
+    Pictures.retryAfter = 120000
     check(Pictures.waiting(at("missing.png"), 2, { web: true }), "  but once its failure is old enough")
     when(() => !Pictures.waiting(at("missing.png"), 2, { web: true }) && !Pictures.fetcher.running, "the address is fetched again", () => {
-      Pictures.retryAfter = 120000
+      asking = []
       unstarted()
     })
   }
@@ -269,11 +304,12 @@ ShellRoot {
     const key = Plan.key(Plan.plan(sent + "/photo.svg"), "unstarted")
     const began = Date.now()
     Pictures.program = "/nonexistent/bash"
-    Pictures.safe(sent + "/photo.svg", "unstarted")
+    asking = [photo("unstarted")]
     when(() => Pictures.made[key] !== undefined, "a run that cannot start is answered", () => {
       const took = Date.now() - began
       Pictures.program = "bash"
       check(Pictures.made[key] === "" && took >= 1900, "a run that cannot start is tried again, and its jobs refused after the third (" + took + " ms)")
+      asking = []
       thumbs()
     })
   }
@@ -294,13 +330,14 @@ ShellRoot {
     thumbnailed = false
     copied = false
     const key = Plan.key(Plan.plan(sent + "/photo.svg", { thumb: 24 }), "thumb")
-    Pictures.safe(sent + "/photo.svg", "thumb", { thumb: 24 })
+    asking = [{ source: sent + "/photo.svg", version: "thumb", options: { thumb: 24 } }]
     when(() => Pictures.made[key] !== undefined && !Pictures.thumbnailer.running, "the thumbnail is drawn", () => {
       const made = Pictures.files[key]
       check(thumbnailed && !copied && Pictures.made[key] === "file://" + made, "a thumbnail is drawn into a copy in a run of its own")
-      Pictures.safe(sent + "/photo.svg", "after the thumbnail")
-      when(() => Pictures.made[Plan.key(Plan.plan(sent + "/photo.svg"), "after the thumbnail")] !== undefined, "a run after", () => {
+      asking = [photo("after the thumbnail")]
+      when(() => Pictures.made[photoKey("after the thumbnail")] !== undefined, "a run after", () => {
         check(Pictures.made[key] === undefined && Pictures.dropped.indexOf(made) >= 0, "  and let go once no picture on screen shows it")
+        asking = []
         tooLong()
       })
     })
@@ -331,18 +368,48 @@ ShellRoot {
     function onCommandChanged() { test.runs = test.runs.concat([Pictures.copier.jobs.length]) }
   }
   function alone() {
-    const keys = ["a", "b", "c"].map(version => Plan.key(Plan.plan(sent + "/photo.svg"), "alone " + version))
+    const keys = ["a", "b", "c"].map(version => photoKey("alone " + version))
     runs = []
     Pictures.program = "/nonexistent/bash"
-    for (const version of ["a", "b", "c"]) Pictures.safe(sent + "/photo.svg", "alone " + version)
+    asking = ["a", "b", "c"].map(version => photo("alone " + version))
     when(() => runs.length >= 2, "a run that cannot start is tried again", () => {
       Pictures.program = "bash"
       check(runs[0] === 3 && runs[1] === 1, "a run of three that cannot start is tried again a job at a time (" + runs.join(" ") + ")")
       when(() => keys.every(key => Pictures.made[key] !== undefined), "the three are answered", () => {
         check(keys.every(key => Pictures.made[key] !== "") && runs.slice(1).every(n => n === 1), "  and each copied in a run of its own")
-        end()
+        asking = []
+        flood()
       }, 10)
     })
+  }
+
+  // One app's tray icon changes its file 300 times, a new path each time
+  // (none there), then another app's is asked for: copied within a run or
+  // two, not after the hundreds of pictures no longer shown.
+  property int floods: 0
+  property int countAtAsk: 0
+  Timer {
+    id: flooder
+    interval: 1
+    repeat: true
+    onTriggered: {
+      test.asking = [test.photo("on screen"), { source: test.sent + "/gone-" + test.floods + ".png", version: 0 }]
+      if (++test.floods === 300) {
+        stop()
+        test.countAtAsk = Pictures.count
+        test.asking = test.asking.concat([test.photo("the other app's")])
+        test.when(() => Pictures.made[test.photoKey("the other app's")] !== undefined, "another app's icon after a flood is copied", () => {
+          const runs = Pictures.count - test.countAtAsk
+          test.check(Pictures.made[test.photoKey("the other app's")] !== "" && runs <= 2 * Pictures.batch,
+            "another app's icon is copied after a flood of icons no longer shown, within two runs (" + runs + " copies)")
+          test.end()
+        }, 15)
+      }
+    }
+  }
+  function flood() {
+    floods = 0
+    flooder.start()
   }
 
   // A pipe opened would hold the quit, and the run would never end.

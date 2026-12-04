@@ -48,7 +48,11 @@ import "Pictures.js" as Plan
 // <batch> at most, addresses fetched in another (fetcher), the newest asked
 // for alone, and thumbnails drawn in a third (thumbnailer), <thumbBatch>
 // at a time, so that a slow server or a folder of photos holds up no
-// icon's copy. A fetch that failed is tried again when
+// icon's copy. safe() is called from a binding, the picture's source: as
+// each run starts, every binding on it asks again (a roll call), and what
+// none asks for any more is no longer waited on, so that an app whose
+// tray icon changes a hundred times a second holds up no other's copy
+// with the pictures it no longer shows. A fetch that failed is tried again when
 // asked for 2 minutes later (the next track's cover, at the same address).
 // A run's command line is kept to <runBytes>, the rest waiting for the next
 // run, and the jobs of one that could not start (a command line the kernel
@@ -158,6 +162,7 @@ QtObject {
   // (the files', the thumbnails', the addresses'), each once its run before
   // has ended.
   function copyAsked() {
+    rollCall()
     const keys = Object.keys(asked).filter(key => !resting[key])
     start(copier, some(keys.filter(key => asked[key].kind !== "web" && asked[key].kind !== "thumb"), batch))
     start(thumbnailer, some(keys.filter(key => asked[key].kind === "thumb"), thumbBatch))
@@ -167,6 +172,20 @@ QtObject {
     if (fetcher.running || web.length === 0) return
     for (const key of web.slice(0, -1)) delete asked[key]
     start(fetcher, web.slice(-1))
+  }
+
+  // Every binding on safe() reads <made> again, as a new object, and so asks
+  // again for the picture it shows: a key none asked for is let go.
+  function rollCall() {
+    seen.now++
+    made = Object.assign({}, made)
+    for (const key of Object.keys(asked)) {
+      if (asks[key] === seen.now) continue
+      delete asked[key]
+      delete tries[key]
+      delete alone[key]
+      delete resting[key]
+    }
   }
 
   // The first <most> of <keys>, or the first to be tried alone, alone.
