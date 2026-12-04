@@ -2796,12 +2796,17 @@ STUB
   [[ $output == *"could not remove old-library; try again with: sudo pacman -Rns old-library"* ]]
 }
 
+# Only depends=() is what Nova depends on once installed: a tool the build
+# uses (makedepends) or the tests (checkdepends) is never on the system for
+# Nova's sake, and an update may remove it.
 @test "the retired list names packages, one a line, and none Nova still depends on" {
-  local name
+  local name depends
+  depends=$(sed -n '/^depends=(/,/^)/p' "$REPO_ROOT/packaging/nova/PKGBUILD")
+  [[ $depends == *nova-keyring* ]]
   while read -r name _; do
     [[ -n $name && $name != \#* ]] || continue
     [[ $name =~ ^[a-z0-9@._+-]+$ ]]
-    fails grep -qE "^  $name( |\$)" "$REPO_ROOT/packaging/nova/PKGBUILD"
+    fails grep -qE "^  $name( |\$)" <<<"$depends"
   done <"$REPO_ROOT/src/cli/retired"
 }
 

@@ -104,7 +104,8 @@ le32() { od -An -tu4 --endian=little -j "$2" -N4 "$1" | tr -d ' '; }
     esac
   done < <(fields "$SCRATCH/proof")
   read -r field at length < <(fields "$SCRATCH/signed_data")
-  [ "$field" -eq 1 ] && [ "$length" -eq 16 ]
+  [ "$field" -eq 1 ]
+  [ "$length" -eq 16 ]
   # The signed data's ID is the public key's hash, and the policy's ID too.
   [ "$(cut_out "$SCRATCH/signed_data" "$at" 16 | od -An -tx1 | tr -d ' \n')" = "$(sha256sum "$SCRATCH/public.der" | cut -c1-32)" ]
   id=$(sha256sum "$SCRATCH/public.der" | cut -c1-32 | tr '0-9a-f' 'a-p')
