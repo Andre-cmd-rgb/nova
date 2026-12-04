@@ -16,33 +16,76 @@ teardown() { [[ -z ${SCRATCH:-} ]] || teardown_scratch; }
 # The modules a Rust file names, a "<how> <name>" line each: crate::a,
 # self::a, super::a (up1; super::super::a is up2), the names of a group (use
 # crate::{a::b, c}), and a submodule of its own (mod a;). Comments are left
-# out, // and /* */, nested; a use may span lines; crate:: is a word of its
-# own (not my_crate::); a raw name (r#type) is the module type.
+# out, // and /* */, nested, and so are strings ("", r#""#, b"") and
+# characters ('"'), so that neither a /* in a string nor a " in a comment
+# hides what comes after; a /* or a string that never closes fails, naming
+# the file. A use may span lines; crate:: is a word of its own (not
+# my_crate::); a raw name (r#type) is the module type. Read as UTF-8, so
+# that a character such as 'é' is one.
 references() { # file
-  awk '
+  local found
+  found=$(LC_ALL=C.UTF-8 awk -v file="$1" '
+    function fail(why) { printf "%s: %s\n", file, why > "/dev/stderr"; exit 1 }
     { text = text $0 "\n" }
     END {
       # Comments out, each a space: from // to the line end, and /* to its
-      # */, nested as Rust nests them.
+      # */, nested as Rust nests them. Strings and characters are passed
+      # over whole, and left empty: what is in them names no module.
       clean = ""; rest = text
-      while ((at = index(rest, "/")) > 0) {
-        next_char = substr(rest, at + 1, 1)
-        if (next_char == "/") {
-          clean = clean substr(rest, 1, at - 1) " "
-          end = index(substr(rest, at), "\n")
-          rest = end ? substr(rest, at + end) : ""
-        } else if (next_char == "*") {
-          clean = clean substr(rest, 1, at - 1) " "
-          rest = substr(rest, at + 2)
-          for (depth = 1; depth > 0 && rest != "";) {
+      while (match(rest, /[\/"\x27]/)) {
+        clean = clean substr(rest, 1, RSTART - 1)
+        rest = substr(rest, RSTART)
+        c = substr(rest, 1, 1); second = substr(rest, 2, 1)
+        if (c == "/" && second == "/") {
+          clean = clean " "
+          end = index(rest, "\n")
+          rest = end ? substr(rest, end) : ""
+        } else if (c == "/" && second == "*") {
+          clean = clean " "
+          rest = substr(rest, 3)
+          for (depth = 1; depth > 0;) {
             opens = index(rest, "/*"); closes = index(rest, "*/")
-            if (!closes) rest = ""
-            else if (opens && opens < closes) { depth++; rest = substr(rest, opens + 2) }
+            if (!closes) fail("a /* comment that never closes")
+            if (opens && opens < closes) { depth++; rest = substr(rest, opens + 2) }
             else { depth--; rest = substr(rest, closes + 2) }
           }
+        } else if (c == "/") {
+          clean = clean c
+          rest = substr(rest, 2)
+        } else if (c == "\"") {
+          # A raw string (r"", br#""#, cr##""##): r, its #s just before,
+          # and no escapes; it ends at a " with as many #s after.
+          tail = length(clean) > 64 ? substr(clean, length(clean) - 64) : " " clean
+          if (match(tail, /[^A-Za-z0-9_][bc]?r#*$/)) {
+            hashes = substr(tail, RSTART)
+            sub(/^[^#]*/, "", hashes)
+            end = index(substr(rest, 2), "\"" hashes)
+            if (!end) fail("a raw string that never closes")
+            rest = substr(rest, 1 + end + 1 + length(hashes))
+          } else {
+            for (at = 2;; at += 2) {
+              if (!match(substr(rest, at), /[\\"]/)) fail("a string that never closes")
+              at += RSTART - 1
+              if (substr(rest, at, 1) == "\"") break
+            }
+            rest = substr(rest, at + 1)
+          }
+          clean = clean "\"\""
+        } else if (second == "\\") {
+          # A character escaped (a quote, a backslash, \n, \u{e9}): it ends
+          # at the next quote after the character escaped.
+          end = index(substr(rest, 4), "\x27")
+          if (!end) fail("a character that never closes")
+          rest = substr(rest, 4 + end)
+          clean = clean "\x27 \x27"
+        } else if (substr(rest, 3, 1) == "\x27") {
+          # A character, one of any kind: a quote or a slash too.
+          rest = substr(rest, 4)
+          clean = clean "\x27 \x27"
         } else {
-          clean = clean substr(rest, 1, at)
-          rest = substr(rest, at + 1)
+          # A lifetime or a label, its name after the quote.
+          clean = clean c
+          rest = substr(rest, 2)
         }
       }
       text = clean rest
@@ -83,7 +126,8 @@ references() { # file
         rest = substr(rest, RSTART + RLENGTH)
       }
     }
-    function raw(name) { sub(/^r#/, "", name); return name }' "$1" | grep -vE ' (self|crate)$' || true
+    function raw(name) { sub(/^r#/, "", name); return name }' "$1") || return 1
+  [[ -z $found ]] || grep -vE ' (self|crate)$' <<<"$found" || true
 }
 
 # The file of a module (wallpaper, or a submodule: wallpaper/inner).
@@ -95,13 +139,14 @@ module_file() { # src module
 # crate:: name or a mod that is no module file of its own (an item of
 # main.rs) fails: it cannot be followed.
 modules_of() { # src module
-  local src=$1 todo=("$2") seen=" " module file how name target parent up
+  local src=$1 todo=("$2") seen=" " module file names how name target parent up
   while ((${#todo[@]})); do
     module=${todo[0]} todo=("${todo[@]:1}")
     [[ $seen == *" $module "* ]] && continue
     seen+="$module "
     file=$(module_file "$src" "$module") || { echo "$module: no such module" >&2 && return 1; }
     echo "$file"
+    names=$(references "$src/$file") || return 1
     while read -r how name; do
       [[ -n $how ]] || continue
       case $how in
@@ -121,7 +166,7 @@ modules_of() { # src module
       elif [[ $how == crate || $how == mod ]]; then
         echo "$file: $how $name is no module file, which this cannot follow" >&2 && return 1
       fi
-    done < <(references "$src/$file")
+    done <<<"$names"
   done
 }
 
@@ -164,6 +209,31 @@ fixture() {
   run modules_of "$SCRATCH/src" wallpaper
   [ "$status" -eq 0 ]
   [ "$(LC_ALL=C sort <<<"$output" | tr '\n' ' ')" = "a.rs b.rs c.rs loop.rs type.rs wallpaper.rs wallpaper/match.rs " ]
+}
+
+@test "strings and characters are passed over: a /* or // in one hides nothing, and a crate:: in one is none" {
+  fixture \
+    wallpaper.rs $'fn f(d: &str) -> String { format!("{}/*.ppm", d) }\nuse crate::shade;\nconst A: &str = "crate::fake // \\" a quote inside";\nuse crate::after_string;\nconst Q: char = \'"\';\nuse crate::after_quote;\nconst S: char = \'/\'; const E: char = \'\\\'\'; const U: char = \'é\';\nuse crate::after_chars;\nfn g<\'a>(x: &\'a str) -> &\'a str { \'outer: loop { break \'outer x; } }\nuse crate::after_lifetimes;\nconst R: &str = r#"a "/*" crate::raw "#;\nconst B: &[u8] = br"/*";\nuse crate::after_raw;' \
+    shade.rs '' after_string.rs '' after_quote.rs '' after_chars.rs '' after_lifetimes.rs '' after_raw.rs '' fake.rs '' raw.rs ''
+  run modules_of "$SCRATCH/src" wallpaper
+  [ "$status" -eq 0 ]
+  [ "$(LC_ALL=C sort <<<"$output" | tr '\n' ' ')" = "after_chars.rs after_lifetimes.rs after_quote.rs after_raw.rs after_string.rs shade.rs wallpaper.rs " ]
+}
+
+@test "a /* comment, a string or a raw string that never closes fails, naming the file" {
+  local text why
+  for text in $'use crate::a;\n/* open /* nested */\nuse crate::b;' $'use crate::a;\nconst S: &str = "open\\";\nuse crate::b;' $'use crate::a;\nconst R: &str = r##"open"#";'; do
+    fixture wallpaper.rs "$text" a.rs '' b.rs ''
+    run modules_of "$SCRATCH/src" wallpaper
+    [ "$status" -eq 1 ]
+    case $text in
+      *'/* open'*) why="a /* comment that never closes" ;;
+      *'r#'*) why="a raw string that never closes" ;;
+      *) why="a string that never closes" ;;
+    esac
+    [[ $output == *"wallpaper.rs: $why"* ]]
+    teardown_scratch
+  done
 }
 
 @test "a crate:: name that is no module of its own fails, naming it" {
