@@ -437,7 +437,8 @@ Item {
           }
         }
         // How far it is; while that is not known (an app building, the
-        // password asked for), the line stands still and the words say why.
+        // password asked for), a piece sweeps along the line and the words
+        // say why.
         Block {
           joined: true
           visible: appsRun.running
