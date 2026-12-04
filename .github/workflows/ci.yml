@@ -66,13 +66,13 @@ jobs:
         run: chown -R builder:builder "$GITHUB_WORKSPACE"
 
       # The shell is tested on the Quickshell a release ships: Nova's
-      # (packaging/quickshell), with its patch, built against this Qt as each
+      # (packaging/quickshell), with its patches, built against this Qt as each
       # release builds it against its snapshot's, and put in Arch's place.
       # Quickshell uses Qt's private API and must be built against the Qt it
       # runs with; Arch rebuilds it some days after a Qt update, and until
       # then it warns at every start, which fails every QML test below. While
       # Arch has a newer Quickshell than the PKGBUILD's, a release has Arch's,
-      # without the patch, and so do the tests, as long as Arch's passes its
+      # without the patches, and so do the tests, as long as Arch's passes its
       # own check. The build is kept until Qt, the soname of a library it
       # links or packaging/quickshell changes (any other update of what it
       # links leaves its ABI as it was), and kept even when a later step
@@ -84,7 +84,7 @@ jobs:
           ours=$(sed -n 's/^pkgver=//p' packaging/quickshell/PKGBUILD)
           if [[ ${arch%-*} != "$ours" ]]; then
             if quickshell --private-check-compat; then
-              echo "::warning::Arch's Quickshell is $arch and packaging/quickshell is for $ours: the shell is tested on Arch's, as a release would ship it, without Nova's patch, and the QML step fails the tests that need the patch, until the PKGBUILD is moved onto it (docs/packaging.md)"
+              echo "::warning::Arch's Quickshell is $arch and packaging/quickshell is for $ours: the shell is tested on Arch's, as a release would ship it, without Nova's patches, and the QML step fails the tests that need them, until the PKGBUILD is moved onto it (docs/packaging.md)"
               echo build=no >>"$GITHUB_OUTPUT"
               exit 0
             fi
