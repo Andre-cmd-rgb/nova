@@ -1455,6 +1455,60 @@ stop_run() { # file arguments...
   [ "$(cat "$PKGVER")" = 1.0.0beta.2 ]
 }
 
+# Flathub's automatic update under way for the next <n> looks (forever, with
+# none), as systemctl shows its oneshot unit: "activating". Each look said in
+# $SCRATCH/looked, and the state as it was then copied to $SCRATCH/during.json.
+autoupdating() { # [n]
+  echo "${1:-1000000}" >"$SCRATCH/autoupdating"
+  stub systemctl '[[ $* == *"--property=ActiveState --value nova-apps-autoupdate.service" ]] || exit 3
+    n=$(cat "$SCRATCH/autoupdating" 2>/dev/null || echo 0)
+    if (( n > 0 )); then
+      echo $((n - 1)) >"$SCRATCH/autoupdating"; touch "$SCRATCH/looked"
+      [[ ! -e $SCRATCH/run/status.json ]] || cp "$SCRATCH/run/status.json" "$SCRATCH/during.json"
+      echo activating
+    else
+      echo inactive
+    fi'
+}
+
+@test "nova update waits for Flathub's automatic update under way, and says so" {
+  echo app/org.gimp.GIMP/x86_64/stable >"$SCRATCH/flatpak-user"
+  autoupdating 2
+  run "$REPO_ROOT/src/cli/bin/nova-update" --release-file "$SCRATCH/release.toml" --yes --apps-only
+  [ "$status" -eq 0 ]
+  [[ $output == *"Flathub's apps are being updated by themselves: waiting for that to end."* ]]
+  [ "$(cat "$SCRATCH/autoupdating")" = 0 ]
+  [ "$(grep -oE '^(systemctl --user show|flatpak update)' "$CALLS" | uniq | paste -sd,)" = "systemctl --user show,flatpak update" ]
+  # None under way: nothing said, nothing waited for.
+  : >"$CALLS"
+  run "$REPO_ROOT/src/cli/bin/nova-update" --release-file "$SCRATCH/release.toml" --yes --apps-only
+  [[ $output != *"waiting"* ]]
+  grep -q '^flatpak update' "$CALLS"
+}
+
+@test "the App Center's run waits for Flathub's automatic update too, and says so on the app's row" {
+  echo org.gimp.GIMP >"$SCRATCH/flatpak-user"
+  autoupdating 2
+  run settings_update --apps-only --only org.gimp.GIMP
+  [ "$status" -eq 0 ]
+  [ "$(jq -c '[.text, .at]' "$SCRATCH/during.json")" = '["Waiting for Flathub'"'"'s automatic update",["org.gimp.GIMP"]]' ]
+  [ "$(field state)" = '"done"' ]
+  [ "$(field apps)" = '["org.gimp.GIMP"]' ]
+  grep -qx 'flatpak update --user -y --noninteractive org.gimp.GIMP' "$CALLS"
+}
+
+@test "the App Center's Stop ends the wait for Flathub's automatic update" {
+  echo app/org.gimp.GIMP/x86_64/stable >"$SCRATCH/flatpak-user"
+  stub nova-apps-install
+  autoupdating
+  local status=0
+  stop_run "$SCRATCH/looked" --apps-only || status=$?
+  [ "$status" -eq 2 ]
+  [ "$(field state)" = '"cancelled"' ]
+  [ "$(field failed)" = '[]' ]
+  fails grep -q '^flatpak update' "$CALLS"
+}
+
 @test "a reason is ended as a sentence as Settings ends it: trailing space trimmed, its own stop kept" {
   # shellcheck source=/dev/null
   source "$REPO_ROOT/src/cli/bin/nova-update"

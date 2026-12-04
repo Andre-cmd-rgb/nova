@@ -555,6 +555,7 @@ have_flatpaks() { [[ -n $(flatpak_scopes) ]]; }
 # among it.
 update_flatpaks() {
   local scope status=0 drivers
+  wait_autoupdate || return 1
   drivers=$(nova-flatpak-gl drivers 2>/dev/null) || drivers=''
   for scope in $(flatpak_scopes); do
     FLATPAK_GL_DRIVERS=$drivers stoppable "$FLATPAK" update "--$scope" -y --noninteractive </dev/null || status=1
@@ -568,6 +569,7 @@ update_flatpaks() {
 # installation that has it: one that none has fails.
 update_flatpak_app() { # app
   local scope found=0 status=0 drivers
+  wait_autoupdate || return 1
   drivers=$(nova-flatpak-gl drivers 2>/dev/null) || drivers=''
   for scope in $(flatpak_scopes); do
     "$FLATPAK" list "--$scope" --app --columns=application 2>/dev/null | grep -xF -- "$1" >/dev/null || continue
@@ -578,6 +580,28 @@ update_flatpak_app() { # app
   done
   (( found )) || warn "$1 is not installed from Flathub"
   (( found && ! status ))
+}
+
+# Flathub's automatic update (nova-apps-autoupdate) under way: a oneshot
+# unit is "activating" while it runs.
+autoupdating() {
+  [[ $(systemctl --user show --property=ActiveState --value nova-apps-autoupdate.service 2>/dev/null) == activating ]]
+}
+
+# Before Flathub's apps are updated: their automatic update, should it be
+# under way, is said and waited for, as two updates of one installation at
+# once get in each other's way. It never starts while nova update runs.
+# The App Center's Stop ends the wait, and Flathub's step with it.
+wait_autoupdate() {
+  autoupdating || return 0
+  echo "Flathub's apps are being updated by themselves: waiting for that to end."
+  local text=$st_text
+  [[ -z $STATUS ]] || at_work -1 "Waiting for Flathub's automatic update" "${st_at[@]}"
+  while autoupdating; do
+    (( ! stop_asked )) || return 1
+    sleep 2 || true
+  done
+  [[ -z $STATUS ]] || at_work -1 "$text" "${st_at[@]}"
 }
 
 # Runs a step the App Center's Stop may end (Flathub's download): in a run
