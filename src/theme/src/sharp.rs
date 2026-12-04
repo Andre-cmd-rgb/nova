@@ -4,11 +4,11 @@
 //! (`wallpaper::SHIPPED`), and that picture is shown at once. When one of
 //! them is the background and the screens are another size, the same picture
 //! is drawn again at their size, in the background, by a `nova-theme
-//! sharpen` that `set`, `bg set`, `refresh` and the session's display watch
-//! (a screen plugged in or out, Hyprland reloading) start, and then shown in
-//! its place. Only the sharpness changes: the copy frames the fan as the
-//! shell shows the installed picture on that screen, scaled to fill it and
-//! cropped
+//! sharpen` that `set`, `bg set`, `refresh`, the session's display watch (a
+//! screen plugged in or out, Hyprland reloading) and Settings → Displays (a
+//! screen's mode or turn changed) start, and then shown in its place. Only
+//! the sharpness changes: the copy frames the fan as the shell shows the
+//! installed picture on that screen, scaled to fill it and cropped
 //! (`wallpaper::Frame`), so the fan is as large and in the same place. On a
 //! screen wider than 21:9 or narrower than the fan, where the installed
 //! picture shows the fan cut off, the copy draws it smaller, whole.

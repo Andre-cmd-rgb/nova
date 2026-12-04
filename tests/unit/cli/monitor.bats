@@ -17,6 +17,7 @@ setup() {
   stub setsid
   stub nova-hyprland-monitor-internal
   stub nova-hyprland-x11-scale
+  stub nova-theme
   export PATH="$SCRATCH/bin:$PATH"
   # shellcheck source=/dev/null
   source "$REPO_ROOT/src/cli/bin/nova-monitor"
@@ -108,8 +109,10 @@ live_two() {
   # (data/hypr/displays.lua), so a display made larger is never shown over
   # the one beside it: Hyprland applies one eval's rules together.
   [ "$(sed -n '/^hyprctl eval/,$p' "$CALLS" | sed -n 2p)" = 'if nova and nova.displays and nova.displays.changed then nova.displays.changed() end' ]
-  # X11 apps are told the displays as they are after the change.
-  [ "$(grep -e '^hyprctl eval' -e '^nova-hyprland-x11-scale' "$CALLS" | cut -d' ' -f1 | paste -sd,)" = "hyprctl,nova-hyprland-x11-scale" ]
+  # X11 apps are told the displays as they are after the change, and Nova's
+  # wallpaper is drawn for them.
+  [ "$(grep -e '^hyprctl eval' -e '^nova-hyprland-x11-scale' -e '^nova-theme' "$CALLS" | cut -d' ' -f1 | paste -sd,)" = "hyprctl,nova-hyprland-x11-scale,nova-theme" ]
+  grep -qx 'nova-theme sharpen' "$CALLS"
   grep -q "^setsid -f .*nova-monitor revert --stamp $(jq -r .stamp "$pending") --after 15$" "$CALLS"
   [ "$(jq -r '.until - now | . > 0 and . <= 15' "$pending")" = true ]
   [ ! -e "$saved" ]
@@ -131,6 +134,7 @@ live_two() {
   [[ $output == *"did not take the change"* ]]
   grep -qx 'hyprctl reload' "$CALLS"
   fails grep -q '^nova-hyprland-x11-scale' "$CALLS"
+  fails grep -q '^nova-theme' "$CALLS"
   fails grep -q '^setsid' "$CALLS"
   [ ! -e "$pending" ]
 }
