@@ -49,8 +49,12 @@ import "Pictures.js" as Plan
 // for alone, and thumbnails drawn in a third (thumbnailer), <thumbBatch>
 // at a time, so that a slow server or a folder of photos holds up no
 // icon's copy. A fetch that failed is tried again when
-// asked for 2 minutes later (the next track's cover, at the same address);
-// a run that could not start, a second later, three times.
+// asked for 2 minutes later (the next track's cover, at the same address).
+// A run's command line is kept to <runBytes>, the rest waiting for the next
+// run, and the jobs of one that could not start (a command line the kernel
+// refuses, E2BIG) are each tried again in a run of their own, so that one
+// job cannot take another's copy down with it; one that cannot start alone
+// is tried again a second later, three times.
 // tests/unit/shell/picture-paths.bats finds a picture loaded, or an icon
 // looked up, another way.
 QtObject {
@@ -63,6 +67,10 @@ QtObject {
   readonly property int keep: 32
   readonly property int batch: 16
   readonly property int thumbBatch: 4
+  // A run's command line, at most, but for a job alone: well under what
+  // the kernel takes (ARG_MAX, a quarter of the stack's limit, 2 MiB at
+  // 8 MiB).
+  readonly property int runBytes: 262144
   // Set apart for the tests: how long a failed fetch is kept, and what runs
   // picture-copy.sh (one that is not there cannot start).
   property int retryAfter: 120000
@@ -87,9 +95,11 @@ QtObject {
   property var seen: ({ now: 0 })
   property var asks: ({})
   // When a fetch failed, by key, how many runs a key's job could not start
-  // in, and the keys waiting a second to be asked again after one.
+  // in alone, the keys to try alone after a run of several could not, and
+  // the keys waiting a second to be asked again after one.
   property var failed: ({})
   property var tries: ({})
+  property var alone: ({})
   property var resting: ({})
   property int count: 0
   // The folder's emptying asked of a run, and that run over: until it is,
@@ -149,14 +159,20 @@ QtObject {
   // has ended.
   function copyAsked() {
     const keys = Object.keys(asked).filter(key => !resting[key])
-    start(copier, keys.filter(key => asked[key].kind !== "web" && asked[key].kind !== "thumb").slice(0, batch))
-    start(thumbnailer, keys.filter(key => asked[key].kind === "thumb").slice(0, thumbBatch))
+    start(copier, some(keys.filter(key => asked[key].kind !== "web" && asked[key].kind !== "thumb"), batch))
+    start(thumbnailer, some(keys.filter(key => asked[key].kind === "thumb"), thumbBatch))
     // The newest address asked for alone: a player skipped through leaves
     // the covers before it unfetched, until asked for again.
     const web = keys.filter(key => asked[key].kind === "web")
     if (fetcher.running || web.length === 0) return
     for (const key of web.slice(0, -1)) delete asked[key]
     start(fetcher, web.slice(-1))
+  }
+
+  // The first <most> of <keys>, or the first to be tried alone, alone.
+  function some(keys, most) {
+    const lone = keys.find(key => alone[key])
+    return lone !== undefined ? [lone] : keys.slice(0, most)
   }
 
   function start(lane, keys) {
@@ -168,15 +184,22 @@ QtObject {
       cleared = true
     }
     for (const file of dropped) args.push("drop", file)
+    lane.drops = dropped
     dropped = []
     const jobs = []
+    let size = args.reduce((sum, word) => sum + Plan.bytes(word) + 1, 0)
     for (const key of keys) {
       const plan = asked[key]
-      const to = folder + mark + "-" + (++count)
-      if (plan.kind === "icon") args.push("icon", plan.dirs.join(":"), plan.name, to)
-      else if (plan.kind === "web") args.push("web", plan.url, to)
-      else if (plan.kind === "thumb") args.push("thumb", String(plan.px), plan.path, to)
-      else args.push("file", plan.path, to)
+      const to = folder + mark + "-" + (count + 1)
+      const job = plan.kind === "icon" ? ["icon", plan.dirs.join(":"), plan.name, to]
+        : plan.kind === "web" ? ["web", plan.url, to]
+        : plan.kind === "thumb" ? ["thumb", String(plan.px), plan.path, to]
+        : ["file", plan.path, to]
+      const cost = job.reduce((sum, word) => sum + Plan.bytes(word) + 1, 0)
+      if (jobs.length > 0 && size + cost > runBytes) break
+      size += cost
+      count++
+      args.push(...job)
       jobs.push({ key: key, to: to, web: plan.kind === "web" })
     }
     lane.jobs = jobs
@@ -186,8 +209,8 @@ QtObject {
   }
 
   // Each job's answer, in order; one not given (a run cut short) is a no.
-  // The jobs of a run that could not start are asked again a second later,
-  // three times.
+  // The jobs of a run that could not start are asked again, each alone, and
+  // one that could not start alone a second later, three times.
   function copied(lane, lines, started) {
     const jobs = lane.jobs
     lane.jobs = []
@@ -196,9 +219,15 @@ QtObject {
     else if (lane.clearing) cleared = false
     const now = Object.assign({}, made)
     let kept = order.slice()
-    const gone = dropped.slice()
+    // A run that could not start removed nothing: the next one does.
+    const gone = started ? dropped.slice() : lane.drops.concat(dropped)
+    lane.drops = []
     let again = false
     jobs.forEach((job, i) => {
+      if (!started && jobs.length > 1) {
+        alone[job.key] = true
+        return
+      }
       if (!started && (tries[job.key] = (tries[job.key] || 0) + 1) < 3) {
         resting[job.key] = true
         again = true
@@ -206,6 +235,7 @@ QtObject {
       }
       delete asked[job.key]
       delete tries[job.key]
+      delete alone[job.key]
       const ok = lines[i] === "ok"
       if (files[job.key]) gone.push(files[job.key])
       delete files[job.key]
@@ -250,6 +280,8 @@ QtObject {
   component Lane: Process {
     id: lane
     property var jobs: []
+    // The copies it was to remove.
+    property var drops: []
     property bool heard: false
     property bool clearing: false
     signal answered(var lines, bool started)

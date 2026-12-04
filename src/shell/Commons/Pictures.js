@@ -29,9 +29,11 @@
 //                            file alone, <px> rounded up, 1 to 4096
 //
 // A data: URL is none: its picture may be an SVG that names a file, which
-// Qt's SVG reader opens. So is a path over 4096 characters (PATH_MAX), and
-// an app's folders of icons past 16, or past that each: one too long for
-// the copy's command line would fail the whole run.
+// Qt's SVG reader opens. So is a path over 4096 bytes (PATH_MAX, counted
+// in UTF-8, as the command line has it), and an app's folders of icons
+// past 16, or past that each: one too long for the copy's command line
+// would fail the whole run (Pictures.qml also keeps a run's command line
+// short, and has a job of a run that could not start try alone).
 //
 // A file is one by its path or a file:// URL, or as Quickshell's icon
 // provider (src/core/iconimageprovider.cpp) takes it: image://icon/<absolute
@@ -66,10 +68,27 @@ function asIs(url) {
   return { kind: "as-is", url: url }
 }
 
+// PATH_MAX, in bytes as the command line takes them: a character past
+// U+07FF is three.
 var LONGEST = 4096
 
+// <text>'s length in UTF-8, as the copy's command line has it.
+function bytes(text) {
+  var n = 0
+  for (var i = 0; i < text.length; i++) {
+    var c = text.charCodeAt(i)
+    if (c < 0x80) n += 1
+    else if (c < 0x800) n += 2
+    else if (c >= 0xd800 && c <= 0xdbff && i + 1 < text.length) {
+      n += 4
+      i++
+    } else n += 3
+  }
+  return n
+}
+
 function file(path) {
-  return path.charAt(0) === "/" && path.length <= LONGEST ? { kind: "file", path: path } : NONE
+  return path.charAt(0) === "/" && bytes(path) <= LONGEST ? { kind: "file", path: path } : NONE
 }
 
 // image://icon/<rest>, as Quickshell writes it (IconImageProvider::
@@ -84,7 +103,7 @@ function icon(rest) {
   var themed = "image://icon/" + name
   if (query.indexOf("path=") === 0) {
     var dirs = decoded(query.slice("path=".length)).split(":").filter(function (dir) {
-      return dir.charAt(0) === "/" && dir.length <= LONGEST
+      return dir.charAt(0) === "/" && bytes(dir) <= LONGEST
     }).slice(0, 16)
     return dirs.length > 0 ? { kind: "icon", dirs: dirs, name: name } : asIs(themed)
   }

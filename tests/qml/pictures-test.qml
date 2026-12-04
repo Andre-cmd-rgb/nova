@@ -1,5 +1,6 @@
 // stub: bin/curl curl
 // warns: /nonexistent/bash
+// warns: Could not load icon "evilapp"
 import QtQuick
 import Quickshell
 import Quickshell.Io
@@ -20,7 +21,10 @@ import "plugins/bar/widgets/tray" as Tray
 // asks for one from the web, is fetched in a run of its own (by curl, faked
 // here: tests/qml/stubs/curl), so that a slow server holds up no file's
 // copy, the newest asked for alone, and one that failed is tried again
-// after a while. A run that cannot start is tried again, and then refused.
+// after a while. A run that cannot start is tried again, each job alone,
+// and then refused. A path or an app's folder is no longer than the command
+// line takes, in bytes: a tray icon whose folders were would take another
+// app's copy down with its run (E2BIG).
 // A thumbnail (a picker's) is of a file alone, drawn in a run of its own,
 // and goes once nothing on screen shows it.
 ShellRoot {
@@ -126,6 +130,10 @@ ShellRoot {
         "image://qsimage/3/1", "image://qspixmap/9"].map(url => ({ kind: "as-is", url }))),
       "an icon by a plain name and pixels Quickshell holds are loaded as they are")
     const many = Array.from({ length: 20 }, (_, i) => "/d" + i).join(":")
+    const euros = n => "/" + "\u20ac".repeat(n)
+    check(same([plan(euros(1365)), plan(euros(1366)), plan("image://icon/tray?path=" + euros(1365) + ":" + euros(1366))],
+      [{ kind: "file", path: euros(1365) }, { kind: "none" }, { kind: "icon", dirs: [euros(1365)], name: "tray" }]),
+      "a path, or an app's folder, of 4096 bytes at most, a character as many as UTF-8 takes")
     check(same([plan("image://icon/tray?path=/a"), plan("image://icon/tray?path=/a:/b:rel")],
       [{ kind: "icon", dirs: ["/a"], name: "tray" }, { kind: "icon", dirs: ["/a", "/b"], name: "tray" }])
       && plan("image://icon/tray?path=" + many).dirs.length === 16,
@@ -293,8 +301,47 @@ ShellRoot {
       Pictures.safe(sent + "/photo.svg", "after the thumbnail")
       when(() => Pictures.made[Plan.key(Plan.plan(sent + "/photo.svg"), "after the thumbnail")] !== undefined, "a run after", () => {
         check(Pictures.made[key] === undefined && Pictures.dropped.indexOf(made) >= 0, "  and let go once no picture on screen shows it")
-        end()
+        tooLong()
       })
+    })
+  }
+
+  // A tray icon whose folders are 16 of 4095 three-byte characters, 196
+  // KiB in all, past what one word of a command line may be (128 KiB),
+  // asked for with a file: the file is copied.
+  property string tooLongIcon: ""
+  property Item tooLongStage: Item {
+    Image { id: innocent }
+    Tray.TrayGlyph { width: 16; height: 16; source: test.tooLongIcon }
+  }
+  function tooLong() {
+    tooLongIcon = "image://icon/evilapp?path=" + Array(16).fill("/" + "\u20ac".repeat(4095)).join(":")
+    innocent.source = Qt.binding(() => Pictures.safe(sent + "/photo.svg", "beside a long one"))
+    when(() => innocent.status === Image.Ready, "a file asked for with a tray icon of too long folders is copied", () => {
+      check(true, "a file asked for with a tray icon of too long folders is copied")
+      alone()
+    })
+  }
+
+  // A run of three that cannot start: each is tried again in a run of its
+  // own.
+  property var runs: []
+  Connections {
+    target: Pictures.copier
+    function onCommandChanged() { test.runs = test.runs.concat([Pictures.copier.jobs.length]) }
+  }
+  function alone() {
+    const keys = ["a", "b", "c"].map(version => Plan.key(Plan.plan(sent + "/photo.svg"), "alone " + version))
+    runs = []
+    Pictures.program = "/nonexistent/bash"
+    for (const version of ["a", "b", "c"]) Pictures.safe(sent + "/photo.svg", "alone " + version)
+    when(() => runs.length >= 2, "a run that cannot start is tried again", () => {
+      Pictures.program = "bash"
+      check(runs[0] === 3 && runs[1] === 1, "a run of three that cannot start is tried again a job at a time (" + runs.join(" ") + ")")
+      when(() => keys.every(key => Pictures.made[key] !== undefined), "the three are answered", () => {
+        check(keys.every(key => Pictures.made[key] !== "") && runs.slice(1).every(n => n === 1), "  and each copied in a run of its own")
+        end()
+      }, 10)
     })
   }
 
