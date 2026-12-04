@@ -3,10 +3,13 @@
 //!
 //! A display coming or going runs a clamshell pass (nova-hyprland-monitor-
 //! clamshell turns the laptop's panel off with the lid shut on a dock, and
-//! brings it back), and X11 apps are told the scale of the displays the pass
-//! left on (nova-hyprland-x11-scale). A display with no mode has Hyprland
-//! reload until it has one. Docked, the lid moving as logind says is a pass
-//! too.
+//! brings it back), X11 apps are told the scale of the displays the pass
+//! left on (nova-hyprland-x11-scale), and Nova's wallpaper, when it is the
+//! background, is drawn again at their size (`nova-theme sharpen`, which
+//! draws in the background and returns at once). A reload of Hyprland's
+//! (monitors.lua changed, a change in Settings → Displays put back) does
+//! the last two. A display with no mode has Hyprland reload until it has
+//! one. Docked, the lid moving as logind says is a pass too.
 
 use std::cell::RefCell;
 use std::path::Path;
@@ -102,7 +105,7 @@ impl Worker {
                             if let Ok(mut q) = flags.lock() {
                                 q.1 = false;
                             }
-                            ctx.run(&["nova-hyprland-x11-scale"]);
+                            fit_to_displays(&ctx);
                         }
                     }
                 }
@@ -140,7 +143,8 @@ impl Worker {
 /// One clamshell pass, unless another is under way (here or in another
 /// watcher: the lock is the file the old one took). A pass that fails leaves
 /// the watch running, as nothing would start it again; the passes after it
-/// try again. X11 apps then take the scale of the displays the pass left on.
+/// try again. X11 apps then take the scale of the displays the pass left on,
+/// and Nova's wallpaper is drawn for their size.
 fn clamshell_pass(ctx: &Context) {
     let lock = ctx
         .runtime_dir()
@@ -150,7 +154,15 @@ fn clamshell_pass(ctx: &Context) {
         return;
     }
     ctx.run(&["nova-hyprland-monitor-clamshell"]);
+    fit_to_displays(ctx);
+}
+
+/// X11 apps told the scale of the displays as they are, and Nova's
+/// wallpaper, when it is the background, drawn for their size: after a
+/// pass, and after a reload, which may bring other scales, modes or turns.
+fn fit_to_displays(ctx: &Context) {
     ctx.run(&["nova-hyprland-x11-scale"]);
+    ctx.run_for(&["nova-theme", "sharpen"], None, Duration::from_secs(10));
 }
 
 /// The loop that reloads Hyprland while a display has no mode.
@@ -423,7 +435,8 @@ impl Watch<'_> {
             "monitoradded" | "monitoraddedv2" | "monitorremoved" | "monitorremovedv2" => {
                 self.displays_changed()
             }
-            // A reload may bring other scales (monitors.lua, Settings putting one back).
+            // A reload may bring other scales, modes or turns (monitors.lua,
+            // Settings putting one back).
             "configreloaded" => {
                 self.modeless.ask(self.ctx, &self.setup);
                 self.worker.scale();
@@ -508,6 +521,7 @@ mod tests {
             "nova-hyprland-reload-guard",
             "nova-hw-laptop",
             "nova-hyprland-monitor-external-active",
+            "nova-theme",
             "hyprctl",
         ] {
             let body = bodies
@@ -633,10 +647,12 @@ mod tests {
         let watcher = thread::spawn(move || watch(&ctx2, &hypr2, setup));
         let (mut hyprland, _) = listener.accept().unwrap();
         // The start counts as the first event of the burst: one pass, X11
-        // apps told the scale after it, and a look for displays with no mode.
+        // apps told the scale after it, Nova's wallpaper drawn for the
+        // displays, and a look for displays with no mode.
         crate::testing::wait_until("the start's look", || {
             count(&dir, "nova-hyprland-monitor-modeless") == 1
                 && count(&dir, "nova-hyprland-x11-scale") == 1
+                && count(&dir, "nova-theme") == 1
         });
         for event in [
             "monitoradded>>DP-2",
@@ -657,10 +673,17 @@ mod tests {
         assert!(count(&dir, "nova-hyprland-monitor-modeless") >= 2);
         assert_eq!(count(&dir, "nova-hyprland-monitor-clamshell"), 1);
         assert_eq!(count(&dir, "nova-hyprland-x11-scale"), 1);
+        assert_eq!(
+            calls(&dir)
+                .iter()
+                .filter(|c| *c == "nova-theme sharpen")
+                .count(),
+            1
+        );
     }
 
     #[test]
-    fn the_passes_after_a_burst_come_after_their_pauses_and_a_reload_tells_x11_the_scale() {
+    fn the_passes_after_a_burst_come_after_their_pauses_and_a_reload_fits_the_displays() {
         let dir = scratch("displays");
         let ctx = stubs(
             &dir,
@@ -673,11 +696,17 @@ mod tests {
         run_watch(&dir, &ctx, quick(pauses), &["configreloaded>>"], || {
             count(&dir, "nova-hyprland-monitor-clamshell") >= 4
                 && count(&dir, "nova-hyprland-x11-scale") >= 5
+                && count(&dir, "nova-theme") >= 5
         });
-        // The start's pass and the three after it, each with the scale after
-        // it, and the reload's scale.
+        // The start's pass and the three after it, each with the scale and
+        // Nova's wallpaper after it, and the reload's scale and wallpaper (a
+        // mode or turn put back by Settings comes with a reload).
         assert_eq!(count(&dir, "nova-hyprland-monitor-clamshell"), 4);
         assert_eq!(count(&dir, "nova-hyprland-x11-scale"), 5);
+        assert_eq!(count(&dir, "nova-theme"), 5);
+        assert!(calls(&dir)
+            .iter()
+            .all(|c| c.split(' ').next() != Some("nova-theme") || c == "nova-theme sharpen"));
     }
 
     #[test]
