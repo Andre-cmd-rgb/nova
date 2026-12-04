@@ -927,7 +927,7 @@ pub fn forget(ctx: &Ctx) -> std::io::Result<bool> {
                 kept.push(b'\n');
             }
         }
-        fsutil::write_atomic(&paths.deaths, &kept, 0o600, false)?;
+        fsutil::write_atomic(&paths.deaths, &kept, 0o666, true)?;
         if kept.is_empty() {
             let _ = fs::remove_file(&paths.deaths);
         }

@@ -14,12 +14,21 @@ use std::time::{Duration, Instant};
 /// Writes <path> through a temporary file beside it and a rename, so that a
 /// reader (the shell follows `empty` as it changes) sees the old contents
 /// or the new, and a cut in the middle leaves the old. A link is written
-/// through, to where it leads (a config file kept with one's dotfiles). With
-/// <keep> a file there keeps its mode; a new one gets <mode>, less the
-/// umask.
+/// through, to where it leads (a config file kept with one's dotfiles), and
+/// one to nothing yet makes what it names. With <keep> a file there keeps
+/// its mode; a new one gets <mode>, less the umask. A temporary file a
+/// writer that has ended left (a power cut between the write and the
+/// rename) goes.
 pub fn write_atomic(path: &Path, contents: &[u8], mode: u32, keep: bool) -> io::Result<()> {
     let target = match fs::symlink_metadata(path) {
-        Ok(m) if m.file_type().is_symlink() => fs::canonicalize(path)?,
+        Ok(m) if m.file_type().is_symlink() => match fs::canonicalize(path) {
+            Ok(to) => to,
+            Err(_) => {
+                let to = fs::read_link(path)?;
+                path.parent()
+                    .map_or_else(|| to.clone(), |dir| dir.join(&to))
+            }
+        },
         _ => path.to_path_buf(),
     };
     let kept = if keep {
@@ -62,9 +71,37 @@ pub fn write_atomic(path: &Path, contents: &[u8], mode: u32, keep: bool) -> io::
         if written.is_err() {
             let _ = fs::remove_file(&tmp);
         }
+        if written.is_ok() {
+            remove_left(&target);
+        }
         return written;
     }
     Err(last)
+}
+
+/// Removes the temporary files of <target> (".<name>.<pid>.<n>") whose
+/// writer has ended: one still running may be about to rename its own.
+fn remove_left(target: &Path) {
+    let (Some(dir), Some(name)) = (target.parent(), target.file_name()) else {
+        return;
+    };
+    let prefix = format!(".{}.", name.to_string_lossy());
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let file = entry.file_name();
+        let Some(rest) = file.to_str().and_then(|f| f.strip_prefix(&prefix)) else {
+            continue;
+        };
+        let Some((pid, n)) = rest.split_once('.') else {
+            continue;
+        };
+        let digits = |s: &str| !s.is_empty() && s.bytes().all(|c| c.is_ascii_digit());
+        if digits(pid) && digits(n) && !Path::new("/proc").join(pid).exists() {
+            let _ = fs::remove_file(entry.path());
+        }
+    }
 }
 
 /// Opens <path> as a lock file and takes the lock on it, waiting at most
@@ -169,6 +206,42 @@ mod tests {
         assert_eq!(fs::read(&real).unwrap(), b"A=2\n");
         // Nothing left beside them.
         assert_eq!(fs::read_dir(s.path()).unwrap().count(), 3);
+    }
+
+    #[test]
+    fn a_temporary_file_a_cut_left_goes_at_the_next_write() {
+        let s = Scratch::new();
+        let file = s.path().join("deaths.tsv");
+        // pid_max is 2^22 at most: no writer has this one.
+        let left = s.path().join(".deaths.tsv.4194305.0");
+        let other = s.path().join(".deaths.tsv.4194305.0.not-ours");
+        let running = s
+            .path()
+            .join(format!(".deaths.tsv.{}.9", std::process::id()));
+        for f in [&left, &other, &running] {
+            fs::write(f, "cut\n").unwrap();
+        }
+        write_atomic(&file, b"whole\n", 0o600, true).unwrap();
+        assert_eq!(fs::read(&file).unwrap(), b"whole\n");
+        assert!(!left.exists(), "a dead writer's goes");
+        assert!(other.exists(), "a name that is not a temporary file stays");
+        assert!(running.exists(), "a running writer's stays");
+    }
+
+    #[test]
+    fn a_link_to_nothing_yet_makes_what_it_names() {
+        let s = Scratch::new();
+        let link = s.path().join("config");
+        std::os::unix::fs::symlink("dotfiles-config", &link).unwrap();
+        write_atomic(&link, b"A=1\n", 0o600, true).unwrap();
+        assert_eq!(
+            fs::read(s.path().join("dotfiles-config")).unwrap(),
+            b"A=1\n"
+        );
+        assert!(fs::symlink_metadata(&link)
+            .unwrap()
+            .file_type()
+            .is_symlink());
     }
 
     #[test]
