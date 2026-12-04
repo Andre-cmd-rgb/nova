@@ -5,7 +5,8 @@
 # written where --output says, with 200 for its answer; one with no file is
 # a 404.
 # Each address asked for is noted in $HOME/web/asked, a line each; one
-# whose name starts with slow takes 2 s.
+# whose name starts with slow takes 2 s. It calls no command by name: one
+# a test stubs too would be the stub.
 out=''
 url=''
 while [ $# -gt 0 ]; do
@@ -17,9 +18,9 @@ while [ $# -gt 0 ]; do
 done
 echo "$url" >>"$HOME/web/asked"
 name=${url#https://1.1.1.1/}
-case $name in slow*) sleep 2 ;; esac
+case $name in slow*) /usr/bin/sleep 2 ;; esac
 if [ "$name" != "$url" ] && [ -f "$HOME/web/$name" ]; then
-  cp "$HOME/web/$name" "$out"
+  /usr/bin/cp "$HOME/web/$name" "$out"
   printf 200
 else
   printf 404
