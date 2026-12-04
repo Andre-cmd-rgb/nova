@@ -254,3 +254,21 @@ hyprctl dispatch hl.dsp.dpms({ action = "enable" })' ]
   done
   [ ! -s "$CALLS" ]
 }
+
+# The lid's three cases are logind's to decide, and Nova's lid handling
+# follows them: with a display plugged in (logind's "docked"), a shut lid
+# sleeps nothing, on battery too, and the panel goes off (above); with none
+# it sleeps; a display unplugged with the lid still shut is a lid shut now,
+# which logind rechecks at once (HoldoffTimeoutSec aside, after a wake or a
+# start). HandleLidSwitchDocked is systemd's ignore unless something sets
+# it: nothing of Nova's may, and the lid's own setting is sleep.
+@test "logind: a shut lid sleeps, and docked it is left alone, as nothing of Nova's says otherwise" {
+  local conf=$REPO_ROOT/data/systemd/logind.conf.d/10-nova.conf
+  grep -qx 'HandleLidSwitch=sleep' "$conf"
+  fails grep -qE '^[[:space:]]*(HandleLidSwitchDocked|LidSwitchIgnoreInhibited)[[:space:]]*=' "$conf"
+  # Every logind setting Nova writes anywhere (the drop-ins, nova power's).
+  run bash -c "grep -rnE --exclude='*.md' 'HandleLidSwitchDocked[[:space:]]*=|LidSwitchIgnoreInhibited[[:space:]]*=' '$REPO_ROOT/data' '$REPO_ROOT/src' '$REPO_ROOT/packaging'"
+  [ "$status" -eq 1 ] || { echo "$output"; false; }
+  # The wait after a wake for a dock's displays is less than systemd's 30 s.
+  [ "$(sed -n 's/^HoldoffTimeoutSec=\([0-9]*\)s$/\1/p' "$conf")" -lt 30 ]
+}

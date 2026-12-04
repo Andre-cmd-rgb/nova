@@ -59,6 +59,24 @@ connector() { write_file "$NOVA_DRM_PATH/$1/status" "$2"$'\n'; }
   nova-hw-external-monitors
 }
 
+# Every plug logind counts as docked (its manager_count_external_displays:
+# VGA, DVI, DP, HDMI, TV), as a laptop has them: a USB-C or Thunderbolt
+# port's DisplayPort, a dock's chained (MST) DisplayPort, HDMI, on the
+# integrated GPU (card0) or another (card1). The lid's handling asks this
+# where logind asks its own, and the two must agree.
+@test "external monitors: every plug logind counts as docked, on any GPU" {
+  connector card0-eDP-1 connected
+  connector card0-LVDS-1 connected
+  connector card0-DSI-1 connected
+  fails nova-hw-external-monitors
+  for plug in card0-DP-1 card0-DP-3 card1-DP-5 card0-HDMI-A-1 card1-HDMI-A-2 card0-DVI-D-1 card0-VGA-1; do
+    connector "$plug" connected
+    nova-hw-external-monitors || { echo "$plug"; false; }
+    connector "$plug" disconnected
+  done
+  fails nova-hw-external-monitors
+}
+
 @test "clamshell: the lid shut with a display plugged in" {
   lid closed
   connector card1-eDP-1 connected
