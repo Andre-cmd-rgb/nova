@@ -17,7 +17,8 @@ import "UpdatesModel.js" as Model
 // the two never disagree in between.
 //
 // It is a Section of Settings: Nova's row, then the run's line, words and
-// output joined under it, then a row for each app waiting to be read.
+// output joined under it, then a row for each app waiting to be read, then
+// what Settings adds (whether it takes release candidates).
 Section {
   id: root
 

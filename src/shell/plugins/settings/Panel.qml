@@ -992,12 +992,21 @@ Item {
       id: p
       title: "Updates"
 
+      // Nova's row, its run, and whether it takes release candidates: one
+      // group.
       UpdatesView {
         width: p.inner
         shell: root.shell
         version: root.about.version || ""
         onFinished: root.load()
         onChecking: firmwareView.check()
+
+        Toggle {
+          width: parent.width
+          label: "Test release candidates"
+          checked: root.updates.candidates === true
+          onClicked: root.run(["nova-update", "--candidates", checked ? "off" : "on"], { "updates.candidates": !checked })
+        }
       }
 
       FirmwareView {
@@ -1005,16 +1014,6 @@ Item {
         width: p.inner
         monitor: root.updates.firmware === true
         visible: monitor && shown
-      }
-
-      Section {
-        width: p.inner
-        Toggle {
-          width: parent.width
-          label: "Test release candidates"
-          checked: root.updates.candidates === true
-          onClicked: root.run(["nova-update", "--candidates", checked ? "off" : "on"], { "updates.candidates": !checked })
-        }
       }
 
       DoctorView {
