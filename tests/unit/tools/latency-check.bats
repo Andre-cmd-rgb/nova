@@ -19,6 +19,14 @@ TOOL="$REPO_ROOT/tools/latency-check"
   [ "$status" -eq 2 ]
 }
 
+@test "an option with no value is refused with the usage" {
+  run "$TOOL" cpu --rounds
+  [ "$status" -eq 2 ]
+  run "$TOOL" --rounds
+  [ "$status" -eq 2 ]
+  [[ $output == *"cpu|memory|io|net"* ]]
+}
+
 @test "a count that is not a number is refused" {
   run "$TOOL" --rounds 0 cpu base
   [ "$status" -eq 2 ]

@@ -49,8 +49,12 @@ struct SchedAttr {
 
 extern "C" {
     fn clock_gettime(clock: i32, ts: *mut Timespec) -> i32;
-    fn clock_nanosleep(clock: i32, flags: i32, request: *const Timespec, remain: *mut Timespec)
-        -> i32;
+    fn clock_nanosleep(
+        clock: i32,
+        flags: i32,
+        request: *const Timespec,
+        remain: *mut Timespec,
+    ) -> i32;
     fn prctl(option: i32, arg2: u64, arg3: u64, arg4: u64, arg5: u64) -> i32;
     fn syscall(number: i64, ...) -> i64;
     fn getpriority(which: i32, who: u32) -> i32;
@@ -146,7 +150,16 @@ impl Mapping {
             return Err("the file is smaller than a page".into());
         }
         // SAFETY: a read-only shared mapping of an open file.
-        let at = unsafe { mmap(ptr::null_mut(), len, PROT_READ, MAP_SHARED, file.as_raw_fd(), 0) };
+        let at = unsafe {
+            mmap(
+                ptr::null_mut(),
+                len,
+                PROT_READ,
+                MAP_SHARED,
+                file.as_raw_fd(),
+                0,
+            )
+        };
         if at as isize == -1 {
             return Err("could not map the file".into());
         }
@@ -163,7 +176,11 @@ impl Mapping {
     fn fill(&self, page: usize, random: &mut Random) {
         let base = page * PAGE;
         for word in 0..PAGE / 8 {
-            let value = if word < PAGE / 24 { random.next() } else { word as u64 };
+            let value = if word < PAGE / 24 {
+                random.next()
+            } else {
+                word as u64
+            };
             // SAFETY: within the mapping, which is writable and 8-aligned.
             unsafe { ptr::write_volatile(self.at.add(base + word * 8) as *mut u64, value) };
         }
@@ -272,12 +289,18 @@ impl Options {
     fn number(&self, name: &str, default: u64) -> Result<u64, String> {
         match self.text(name) {
             None => Ok(default),
-            Some(v) => v.parse().map_err(|_| format!("--{name}: not a number: {v}")),
+            Some(v) => v
+                .parse()
+                .map_err(|_| format!("--{name}: not a number: {v}")),
         }
     }
 
     fn unknown(&self, known: &[&str]) -> Result<(), String> {
-        match self.values.iter().find(|(n, _)| !known.contains(&n.as_str())) {
+        match self
+            .values
+            .iter()
+            .find(|(n, _)| !known.contains(&n.as_str()))
+        {
             Some((n, _)) => Err(format!("unknown option --{n}")),
             None => Ok(()),
         }
@@ -302,7 +325,10 @@ fn ask_slice(slice_ns: u64) -> Result<(), String> {
     };
     // SAFETY: a sched_attr of the size it says, for this thread.
     if unsafe { syscall(SYS_SCHED_SETATTR, 0i64, &attr as *const SchedAttr, 0i64) } != 0 {
-        return Err(format!("sched_setattr: {}", std::io::Error::last_os_error()));
+        return Err(format!(
+            "sched_setattr: {}",
+            std::io::Error::last_os_error()
+        ));
     }
     Ok(())
 }
@@ -373,7 +399,9 @@ fn probe(options: &Options) -> Result<String, String> {
         Some(dir) => {
             let every = Duration::from_millis(options.number("fsync-ms", 100)?);
             let path = PathBuf::from(dir).join(format!("nova-latency.{}", std::process::id()));
-            Some(thread::spawn(move || saves(&path, every, counted_from, end)))
+            Some(thread::spawn(move || {
+                saves(&path, every, counted_from, end)
+            }))
         }
     };
 
@@ -556,11 +584,23 @@ mod tests {
         let mut beats = Beats::default();
         // Done within its 10-unit beat: the next beat is the following one.
         assert_eq!(beats.frame(0, 10, 4, true), 10);
-        assert_eq!(beats, Beats { total: 1, missed: 0 });
+        assert_eq!(
+            beats,
+            Beats {
+                total: 1,
+                missed: 0
+            }
+        );
         // Done at 33: its own beat and the two it ran through are missed, and
         // the next frame is for the beat at 40.
         assert_eq!(beats.frame(10, 10, 33, true), 40);
-        assert_eq!(beats, Beats { total: 4, missed: 3 });
+        assert_eq!(
+            beats,
+            Beats {
+                total: 4,
+                missed: 3
+            }
+        );
         // Before the counting starts, nothing is counted.
         let mut early = Beats::default();
         assert_eq!(early.frame(0, 10, 25, false), 30);

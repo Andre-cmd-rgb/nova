@@ -44,13 +44,15 @@ usage() { sed -n '2,/^$/s/^# \{0,1\}//p' "$0"; }
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/.." && pwd)
 rounds=3 secs=20 cpus=4 memory=4096 keep=''
+# An option's value, or the usage.
+value() { (($# > 1)) && [[ -n $2 ]] || { usage >&2; exit 2; }; }
 while (($# > 0)); do
   case $1 in
-    --rounds) rounds=${2:?}; shift 2 ;;
-    --secs) secs=${2:?}; shift 2 ;;
-    --cpus) cpus=${2:?}; shift 2 ;;
-    --memory) memory=${2:?}; shift 2 ;;
-    --keep) keep=${2:?}; shift 2 ;;
+    --rounds) value "$@"; rounds=$2; shift 2 ;;
+    --secs) value "$@"; secs=$2; shift 2 ;;
+    --cpus) value "$@"; cpus=$2; shift 2 ;;
+    --memory) value "$@"; memory=$2; shift 2 ;;
+    --keep) value "$@"; keep=$2; shift 2 ;;
     -h | --help) usage; exit 0 ;;
     -*) usage >&2; exit 2 ;;
     *) break ;;
@@ -63,7 +65,7 @@ for n in "$rounds" "$secs" "$cpus" "$memory"; do
   [[ $n =~ ^[1-9][0-9]*$ ]] || { echo "latency-check: not a number: $n" >&2; exit 2; }
 done
 for config in "$@"; do
-  [[ $config =~ ^[a-z0-9:+.-]+$ ]] || { echo "latency-check: not a config: $config" >&2; exit 2; }
+  [[ $config =~ ^[a-z0-9][a-z0-9:+.-]*$ ]] || { echo "latency-check: not a config: $config" >&2; exit 2; }
 done
 
 root=${QEMU_ROOT:-}
@@ -76,7 +78,10 @@ virtiofsd=$(command -v virtiofsd || ls "${root:-}"/usr/lib/virtiofsd 2>/dev/null
 kernel=/usr/lib/modules/$(uname -r)/vmlinuz
 [[ -r $kernel && -w /dev/kvm ]] || { echo "latency-check: needs $kernel and /dev/kvm" >&2; exit 1; }
 
-work=${keep:-$(mktemp -d "${TMPDIR:-/tmp}/latency-check.XXXXXX")}
+# The VM's disk image grows to gigabytes: under ~/.cache, not a /tmp in memory.
+cache=${XDG_CACHE_HOME:-$HOME/.cache}
+mkdir -p "$cache"
+work=${keep:-$(mktemp -d "$cache/latency-check.XXXXXX")}
 mkdir -p "$work"
 [[ -n $keep ]] || trap 'rm -rf "$work"' EXIT
 

@@ -154,8 +154,8 @@ jobs:
       - name: Rust
         run: |
           sudo -u builder -H cargo fmt --check
-          sudo -u builder -H cargo clippy --locked --all-targets -- -D warnings
-          sudo -u builder -H cargo test --locked
+          sudo -u builder -H cargo clippy --locked --workspace --all-targets -- -D warnings
+          sudo -u builder -H cargo test --locked --workspace
 
       # NOVA_STRICT_TESTS: a test whose tool is missing fails here rather than
       # skips: the session's unit order, checked with systemd itself
