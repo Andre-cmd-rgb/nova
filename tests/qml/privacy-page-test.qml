@@ -148,7 +148,7 @@ ShellRoot {
         ], "the sandboxed apps, with what they use without asking")
         same(button("Reset", line("org.example.Quiet")).enabled, false, "Reset is offered only where there is something to forget")
         same(lines().filter(l => ["Location services", "Weather", "Night light"].indexOf(l[0]) >= 0), [
-          ["Location services", "Nova has no location service. Browsers may still ask where you are, in their own settings."],
+          ["Location services", "Nova has no location service. A website can still ask your browser where you are; the browser asks you first."],
           ["Weather", "Finds your town from your network address, through wttr.in"]
         ], "the location: no location service, and the weather's own way")
         page.nightlight = { schedule: "sunset" }

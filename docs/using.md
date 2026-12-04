@@ -51,7 +51,7 @@ Entries of your own go in `~/.config/nova/menu.jsonc`, laid over Nova's (`/usr/s
 
 The bar is along the top. From the left: the menu's star and the workspaces; in the middle the clock, the keyboard layout, the weather and the update badge; on the right the tray, Bluetooth, mobile data, the network, sound and power. A widget shows only where it applies.
 
-While an app uses the camera, the microphone or shares the screen, an icon for it shows left of the tray, in the alert colour; its tooltip names the app ("Camera: Firefox"), and a click opens Settings → Privacy. An app installed from Arch's packages is not sandboxed and needs no permission for any of these; a Flatpak app asks first, and Settings → Privacy shows and changes its answers (`nova privacy`).
+While an app uses the camera or the microphone, or shares the screen, an icon for it shows left of the tray, in the alert colour; its tooltip names the app ("Camera: Firefox"), and a click opens Settings → Privacy. An app installed from Arch's packages is not sandboxed and needs no permission for any of these; a Flatpak app asks first, and Settings → Privacy shows and changes its answers (`nova privacy`).
 
 - **Click** a widget for its panel; right-click the star for a terminal.
 - **Drag** a widget to move it. The [see-through bar](themes.md#a-see-through-bar) is switched in Settings → Menu Bar.

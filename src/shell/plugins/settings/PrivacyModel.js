@@ -82,8 +82,8 @@ function changed(listing, app, permission, answer) {
 // finds where you are from the networks around it, whatever Nova has.
 function serviceText(location) {
   return location && location.service
-    ? "Installed: apps can ask it where you are; sandboxed apps ask you first. Browsers ask in their own settings."
-    : "Nova has no location service. Browsers may still ask where you are, in their own settings."
+    ? "Installed: apps can ask it where you are; sandboxed apps ask you first. A website asks your browser, which asks you first."
+    : "Nova has no location service. A website can still ask your browser where you are; the browser asks you first."
 }
 
 function weatherText(location) {
