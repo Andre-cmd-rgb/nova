@@ -7,6 +7,13 @@
 # is named. slurp, the default, saves it to Pictures, puts it on the
 # clipboard and says so, in a notification that opens it to edit; copy puts
 # it on the clipboard alone; save saves it alone. A path saved to is printed.
+#
+# It is taken into a folder of its own in $XDG_RUNTIME_DIR, which no app's
+# sandbox sees, and moved into Pictures under a name nothing has there
+# (nova-user-dir --publish); the clipboard and the notification's picture
+# are the copy kept there. Nothing reads it again in Pictures by its name:
+# an app that may write Pictures could have put a link to another file
+# there by then (~/.ssh's key, on the clipboard).
 
 set -euo pipefail
 
@@ -47,7 +54,8 @@ thaw() {
   [[ -z $freezer ]] || nova-capture-region --thaw "$freezer"
   freezer=""
 }
-trap 'thaw; cursor_setting "$was"' EXIT
+private=''
+trap 'thaw; cursor_setting "$was"; [[ -z $private ]] || rm -rf -- "$private"' EXIT
 cursor_setting 0
 { read -r freezer && read -r region; } < <(nova-capture-region "$mode" --keep-freeze) || true
 [[ -n $region ]] || exit 0
@@ -59,24 +67,28 @@ if [[ $action == copy ]]; then
 fi
 
 # Pictures, or the folder the user's XDG settings name for it.
-if [[ -f ~/.config/user-dirs.dirs ]]; then
-  # shellcheck source=/dev/null
-  source ~/.config/user-dirs.dirs
-fi
-dir=${NOVA_SCREENSHOT_DIR:-${XDG_PICTURES_DIR:-$HOME/Pictures}}
+dir=${NOVA_SCREENSHOT_DIR:-$(nova-user-dir PICTURES)}
 if [[ ! -d $dir ]]; then
   mkdir -p "$dir"
   nova-notification-send "Created screenshot directory: $dir" -t 2000
 fi
-file=$dir/screenshot-$(date +%Y-%m-%d_%H-%M-%S).png
-grim -g "$region" "$file" || exit 1
+private=$(mktemp -d "${XDG_RUNTIME_DIR:?}/nova-screenshot.XXXXXX")
+name=screenshot-$(date +%Y-%m-%d_%H-%M-%S).png
+grim -g "$region" "$private/$name" || exit 1
 thaw
+# The copy the clipboard and the notification read, before the one saved
+# leaves this folder.
+if [[ $action == slurp ]]; then cp -- "$private/$name" "$private/shown.png"; fi
+file=$(nova-user-dir --publish "$private/$name" "$dir" "$name") || exit 1
 echo "$file"
 [[ $action == slurp ]] || exit 0
 
-wl-copy --type image/png <"$file"
+wl-copy --type image/png <"$private/shown.png"
 # Saved and on the clipboard by now: a notification that fails does not make
-# the screenshot one.
-nova-notification-send --image "$file" \
+# the screenshot one. The shell copies its picture as it comes up; the
+# folder goes a moment after.
+nova-notification-send --image "$private/shown.png" \
   -- "Screenshot saved to clipboard and file" "Edit with Super + Alt + , (or click this)" \
   --exec nova-image-edit "$file" "$editor" || true
+( sleep 2 && rm -rf -- "$private" ) &>/dev/null &
+private=''

@@ -16,6 +16,15 @@
 # none, --stop-recording fails and anything else starts one. A stopped
 # recording is finished (its first frame cut, its sound evened out), its
 # path printed, and a notification shows it in Files.
+#
+# A recording is made, and finished, in a folder of its own under
+# ~/.local/state/nova/recordings, and moved into Videos under a name nothing
+# has there (nova-user-dir --publish); nothing reads or writes it in Videos
+# by its name, where an app that may write Videos could have put a link to
+# another file first (~/.ssh/authorized_keys, written over with the video).
+# Not $XDG_RUNTIME_DIR, whose tmpfs (a tenth of the memory) a long recording
+# fills, and the session's sockets with it. One a logout or a crash cut
+# short is moved into Videos as the next starts.
 
 set -euo pipefail
 
@@ -32,12 +41,10 @@ done
 
 # Videos, or the folder the user's XDG settings name for it; made quietly, as
 # a notification now would be in the recording.
-if [[ -f ~/.config/user-dirs.dirs ]]; then
-  # shellcheck source=/dev/null
-  source ~/.config/user-dirs.dirs
-fi
-dir=${NOVA_SCREENRECORD_DIR:-${XDG_VIDEOS_DIR:-$HOME/Videos}}
+dir=${NOVA_SCREENRECORD_DIR:-$(nova-user-dir VIDEOS)}
 mkdir -p "$dir"
+# Where each recording's own folder is made.
+work=${XDG_STATE_HOME:-$HOME/.local/state}/nova/recordings
 
 # The file a recording goes into, for the stop to finish.
 current=${XDG_RUNTIME_DIR:-/tmp}/nova/screenrecord-filename
@@ -87,11 +94,34 @@ choose() {
   fi
 }
 
+# The recordings a logout or a crash cut short, in folders no stop holds
+# (one finishing holds its own: stop), moved into Videos as they are.
+leftovers() {
+  local folder left held
+  for folder in "$work"/*/; do
+    # A link to a folder is none of them: rm -r would empty the folder it
+    # leads to.
+    [[ -d $folder && ! -L ${folder%/} ]] || continue
+    exec {held}<"$folder"
+    if flock -n "$held"; then
+      for left in "$folder"screenrecording-*.mp4; do
+        [[ -f $left && ! -L $left && $left != *-processed.mp4 ]] || continue
+        nova-user-dir --publish "$left" "$dir" "${left##*/}" >/dev/null || true
+      done
+      rm -rf -- "$folder"
+    fi
+    exec {held}<&-
+  done
+}
+
 start() {
-  local file pid
+  local file pid own
   local -a capture output sound=()
   choose || return 0
-  file=$dir/screenrecording-$(date +%Y-%m-%d_%H-%M-%S).mp4
+  mkdir -p "$work" && chmod 700 "$work"
+  leftovers
+  own=$(mktemp -d "$work/XXXXXX")
+  file=$own/screenrecording-$(date +%Y-%m-%d_%H-%M-%S).mp4
   output=(-o "$file")
   # The desktop and the microphone in one track: most players play only one.
   if $desktop; then sound+=(default_output); fi
@@ -143,43 +173,69 @@ finish() { # file
   mv "$ready" "$file"
 }
 
-# The recording said, with its first frame to show it by, in Files: Nova
-# installs no video player. The shell reads the picture once, as the
-# notification comes up, so it is taken out of Videos a moment later.
-announce() { # file
-  local file=$1 still=${1%.mp4}-preview.png
-  local -a image=()
+# The still a recording is shown by, its first frame, beside it in its own
+# folder: the notification's picture, which the shell reads once, as the
+# notification comes up.
+still() { # file
   # lint-patterns: decoder the recording gpu-screen-recorder has just made
-  if ffmpeg -y -i "$file" -ss 00:00:00.1 -vframes 1 -q:v 2 "$still" -loglevel quiet 2>/dev/null; then
-    image=(--image "$still")
-  fi
+  ffmpeg -y -i "$1" -ss 00:00:00.1 -vframes 1 -q:v 2 "${1%.mp4}-preview.png" -loglevel quiet 2>/dev/null
+}
+
+# The recording said, in Files (<saved>, where it went): Nova installs no
+# video player.
+announce() { # saved still
+  local -a image=()
+  [[ -z $2 ]] || image=(--image "$2")
   nova-notification-send -t 10000 "${image[@]}" \
     -- "Screen recording saved" "Show in Files with Super + Alt + , (or click this)" \
-    --exec nautilus --select "$file"
-  { sleep 2 && rm -f "$still"; } &
+    --exec nautilus --select "$1"
 }
 
 # SIGINT, for the recorder to finish its file, and five seconds for it to
-# end; one still running then is killed. The file's name is taken at once:
-# finishing takes a while, and a recording started meanwhile writes its own
-# name there.
+# end; one still running then is killed, and its file moved into Videos as
+# it is. The file's name is taken at once: finishing takes a while, and a
+# recording started meanwhile writes its own name there. Its folder is held
+# from then on, so that a recording started meanwhile does not take it for
+# one cut short (leftovers), and goes once the file is in Videos.
 stop() {
-  local tenths=50 file=""
+  local tenths=50 file="" own="" held saved still="" stopped=true
+  if [[ -r $current ]]; then IFS= read -r file <"$current" || true; fi
+  rm -f "$current"
+  # Its own folder, one start made in $work. A file named anywhere else (one
+  # an older Nova recorded straight into Videos) has none: it is left where
+  # it is, as it is, nothing is made beside it, and no folder goes.
+  own=${file%/*}
+  if [[ -z $file || ${own%/*} != "$work" || -L $own || ! -d $own ]]; then own=''; fi
+  if [[ -n $own ]]; then
+    exec {held}<"$own"
+    flock "$held"
+  fi
   nova-session-pgrep --signal INT -f "^gpu-screen-recorder" || true
   while recording && ((tenths--)); do sleep 0.1; done
   indicator
-  if [[ -r $current ]]; then IFS= read -r file <"$current" || true; fi
-  rm -f "$current"
   if recording; then
+    stopped=false
     nova-session-pgrep --signal KILL -f "^gpu-screen-recorder" || true
     nova-notification-send -u critical -t 5000 -g  "The recording did not stop in time" \
       "gpu-screen-recorder was killed after five seconds, so the video may be cut short or unplayable."
+  elif [[ -n $own ]]; then
+    finish "$file"
+    if [[ -f $file ]] && still "$file"; then still=${file%.mp4}-preview.png; fi
+  fi
+  if [[ -z $own ]]; then
+    if [[ -f $file ]]; then echo "$file"; fi
+    return 0
+  fi
+  [[ -f $file ]] || return 0
+  saved=$(nova-user-dir --publish "$file" "$dir" "${file##*/}") || return 1
+  echo "$saved"
+  if ! $stopped; then
+    rm -rf -- "$own"
     return
   fi
-  finish "$file"
-  [[ -f $file ]] || return 0
-  echo "$file"
-  announce "$file"
+  announce "$saved" "$still"
+  # The shell has read the still a moment after; the folder goes then.
+  { sleep 2 && rm -rf -- "$own"; } &>/dev/null &
 }
 
 if recording; then

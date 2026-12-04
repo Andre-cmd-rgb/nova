@@ -2,15 +2,19 @@
 
 # nova-capture-screenshot: where a screenshot goes for each action, the
 # notification that opens it to edit, hardware cursors while it is taken, and
-# the freeze ended after. nova-capture-region, grim, wl-copy, hyprctl, pidof,
-# nova-session-pgrep and the notification are stubs that log; the picker's freeze is a sleep.
+# the freeze ended after; and that what it saves into Pictures is never read
+# there again by its name, nor written through a link put there.
+# nova-capture-region, grim, wl-copy, hyprctl, pidof, nova-session-pgrep and
+# the notification are stubs that log; the picker's freeze is a sleep.
 
 load ../test_helper
 
 setup() {
   setup_scratch
-  export HOME=$SCRATCH/home CALLS=$SCRATCH/calls
+  export HOME=$SCRATCH/home CALLS=$SCRATCH/calls XDG_RUNTIME_DIR=$SCRATCH/run
   mkdir -p "$SCRATCH/bin" "$HOME/.config"
+  mkdir -m 700 "$XDG_RUNTIME_DIR"
+  ln -s "$REPO_ROOT/src/cli/bin/nova-user-dir" "$SCRATCH/bin/"
   echo 'XDG_PICTURES_DIR="$HOME/Shots"' >"$HOME/.config/user-dirs.dirs"
   echo '10,10 300x200' >"$SCRATCH/region"
   # The freeze writes nowhere, as the picker's does: holding the picker's
@@ -45,13 +49,68 @@ shot() { "$REPO_ROOT/src/cli/bin/nova-capture-screenshot" "$@"; }
   file=$output
   [ "$(cat "$file")" = PNG ]
   grep -qx 'region smart --keep-freeze' "$CALLS"
-  grep -qx "grim -g 10,10 300x200 $file" "$CALLS"
+  # Taken in a folder of its own, which no app sees, and moved into Pictures.
+  grep -qx "grim -g 10,10 300x200 $XDG_RUNTIME_DIR/nova-screenshot\.[A-Za-z0-9]\{6\}/${file##*/}" "$CALLS"
   grep -qx 'wl-copy --type image/png PNG' "$CALLS"
-  grep -qx "notify --image $file -- Screenshot saved to clipboard and file Edit with Super + Alt + , (or click this) --exec nova-image-edit $file satty" "$CALLS"
+  grep -qx "notify --image $XDG_RUNTIME_DIR/nova-screenshot\.[A-Za-z0-9]\{6\}/shown\.png -- Screenshot saved to clipboard and file Edit with Super + Alt + , (or click this) --exec nova-image-edit $file satty" "$CALLS"
   grep -qx "notify Created screenshot directory: $HOME/Shots -t 2000" "$CALLS"
   # The still goes as soon as grim has it, and once.
   [ "$(grep -A1 '^grim' "$CALLS" | tail -1)" = thaw ]
   [ "$(grep -c '^thaw' "$CALLS")" -eq 1 ]
+  # The folder goes once the shell has copied the notification's picture.
+  for _ in {1..40}; do [[ -n $(ls -A "$XDG_RUNTIME_DIR") ]] || break; sleep 0.1; done
+  [ -z "$(ls -A "$XDG_RUNTIME_DIR")" ]
+}
+
+# An app given Pictures (an image editor, a chat app's "save to Pictures")
+# that swaps the screenshot for a link the moment it is there, or puts links
+# at the names it will have: bash/p6 of the path sweep put ~/.ssh's key on
+# the clipboard that way. Here it swaps at the thaw, right after grim, and
+# again once the file is in Pictures.
+plant_swaps() {
+  echo 'secret key' >"$SCRATCH/secret"
+  # The link setup made, taken away: a stub written there would go through it.
+  rm -f "$SCRATCH/bin/nova-user-dir"
+  stub nova-capture-region 'if [[ $1 == --thaw ]]; then echo "thaw" >>"$CALLS"; kill "$2"; swap; exit; fi
+sleep 30 >/dev/null 2>&1 & echo $! >"$SCRATCH/freezer"; echo $!; cat "$SCRATCH/region"; echo "region $*" >>"$CALLS"'
+  stub nova-user-dir '"$REPO_ROOT/src/cli/bin/nova-user-dir" "$@"; status=$?; [[ $1 != --publish ]] || swap; exit $status'
+  # The swap the stubs run, as such an app would make it.
+  cat >"$SCRATCH/swap" <<'SWAP'
+swap() {
+  local f
+  for f in "$HOME"/Shots/screenshot-*.png; do
+    [[ -f $f && ! -L $f ]] || continue
+    /usr/bin/ln -sf "$SCRATCH/secret" "$f.l" && /usr/bin/mv -f "$f.l" "$f"
+    echo "swapped ${f##*/}" >>"$CALLS"
+  done
+}
+SWAP
+  sed -i "2i source $SCRATCH/swap" "$SCRATCH/bin/nova-capture-region" "$SCRATCH/bin/nova-user-dir"
+}
+
+@test "a screenshot swapped for a link in Pictures: the clipboard and the notification have the screenshot" {
+  plant_swaps
+  run shot
+  [ "$status" -eq 0 ]
+  grep -q '^swapped screenshot-' "$CALLS"
+  grep -qx 'wl-copy --type image/png PNG' "$CALLS"
+  fails grep -q 'secret key' "$CALLS"
+  fails grep -q "^notify --image $HOME/" "$CALLS"
+}
+
+@test "a link at the name a screenshot will have is not written through: it gets another name" {
+  local at name
+  echo 'my notes' >"$SCRATCH/victim"
+  mkdir -p "$HOME/Shots"
+  for at in 0 1 2 3; do
+    name=screenshot-$(date -d "+$at seconds" +%Y-%m-%d_%H-%M-%S).png
+    ln -s "$SCRATCH/victim" "$HOME/Shots/$name"
+  done
+  run shot region save
+  [ "$status" -eq 0 ]
+  [ "$(cat "$SCRATCH/victim")" = 'my notes' ]
+  [[ $output == "$HOME"/Shots/screenshot-*-2.png && -f $output && ! -L $output ]]
+  [ "$(cat "$output")" = PNG ]
 }
 
 @test "hardware cursors while it is taken, the setting put back after, and the freeze ended" {

@@ -1281,15 +1281,11 @@ report_home() {
   fi
 }
 
-# The downloads folder as user-dirs.dirs names it, else Downloads, else the home.
+# The downloads folder as user-dirs.dirs names it (nova-user-dir, which reads
+# the file and never runs it), else Downloads, else the home.
 downloads() { # home
   local dir
-  dir=$(sed -n -E 's/^XDG_DOWNLOAD_DIR="?([^"]*)"?$/\1/p' "${XDG_CONFIG_HOME:-$1/.config}/user-dirs.dirs" 2>/dev/null | tail -n 1) || true
-  case $dir in
-    '$HOME/'?*) dir=$1/${dir#\$HOME/} ;;
-    /*) ;;
-    *) dir=$1/Downloads ;;
-  esac
+  dir=$(nova-user-dir DOWNLOAD "$1") || dir=$1/Downloads
   [[ -d $dir ]] || dir=$1
   echo "$dir"
 }
