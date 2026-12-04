@@ -151,20 +151,24 @@ fn exception_site(pattern: &str) -> Option<String> {
 /// domain (co.uk, com.au, co.jp, com.br, ne.jp, gob.mx), and the first
 /// labels many sites share (www.): a host of one of them and a country code,
 /// or of one alone before any top-level domain (www.*, co.*), is no site's.
-/// A short rule, not the Public Suffix List: what it misses still needs a
-/// list line that names such a suffix alone, which no list has had.
+/// A short rule, not the Public Suffix List: a hosting service's domain
+/// (github.io, blogspot.com) is a site to it, so easylist's
+/// `@@||github.io^$generichide` is taken for all of github.io, as uBlock
+/// Origin takes it too.
 const SHARED: &[&str] = &[
     "ac", "co", "com", "edu", "gob", "go", "gouv", "gov", "info", "ltd", "m", "mil", "ne", "net",
     "nic", "or", "org", "plc", "web", "www",
 ];
 
-/// Whether a host names some site. Its labels from the first with a letter
-/// or digit (a wildcard before, as in `*.example.com`, names nothing more);
-/// a last label empty or a wildcard (`music.amazon.`, `rt.*`) stands for any
-/// top-level domain. A site has a name of its own before its top-level
-/// domain: never a top-level domain alone (`com`, `*.com`), a registry's
-/// (`co.uk`, `*.co.uk`), a label many share (`www.`), or nothing
-/// (`https://`).
+/// Whether a host names some site. A last label empty or a wildcard
+/// (`music.amazon.`, `rt.*`) stands for any top-level domain; a label with a
+/// wildcard in it (`*.example.com`, `cdn*.example.com`, `www*.`) names none
+/// of its own, nor do those before it. A site has a name of its own before
+/// its top-level domain: never a top-level domain alone (`com`, `*.com`), a
+/// registry's (`co.uk`, `x*.co.uk`), a label many share (`www.`), or
+/// nothing (`https://`); on any top-level domain, a name of two characters
+/// or more, a letter among them (`rt.*`, not `a.*`, nor `1.`, an address's
+/// first number).
 fn names_a_site(host: &str) -> bool {
     let labels: Vec<&str> = host.split('.').collect();
     let Some(first) = labels
@@ -180,11 +184,19 @@ fn names_a_site(host: &str) -> bool {
     if any_domain {
         named = &named[..named.len() - 1];
     }
+    if let Some(wild) = named.iter().rposition(|label| label.contains('*')) {
+        named = &named[wild + 1..];
+    }
     let shared = |label: &str| SHARED.contains(&label.to_ascii_lowercase().as_str());
     let country = |label: &str| label.len() == 2 && label.bytes().all(|b| b.is_ascii_alphabetic());
     match named {
         [] => false,
-        [one] => any_domain && !shared(one),
+        [one] => {
+            any_domain
+                && !shared(one)
+                && one.len() >= 2
+                && one.bytes().any(|b| b.is_ascii_alphabetic())
+        }
         [sld, tld] => !(shared(sld) && country(tld)),
         _ => true,
     }
@@ -205,16 +217,16 @@ fn exception_globs(pattern: &str) -> Option<Vec<String>> {
     };
     let rest = rest.trim_end_matches('|');
     // The host: after `||`, or after a scheme's `://`, or else the pattern's
-    // start, which must then be a name (`example.com/ads`), not the end of
-    // one (`.online/`, `*.info^`).
+    // start, which may be the end of a longer name (`a.co` is in
+    // nvidia.com): its first label names nothing of its own, as if it
+    // had a wildcard before it (`ads.example.com/` names example.com, and
+    // `example.com/`, `.online/` or `*.info^` nothing).
     let host = if anchored {
-        rest
+        rest.to_string()
     } else if let Some((_, after)) = rest.split_once("://") {
-        after
-    } else if rest.starts_with(|c: char| c.is_ascii_alphanumeric()) {
-        rest
+        after.to_string()
     } else {
-        return None;
+        format!("*{rest}")
     };
     let host = host
         .split(['/', '^', '?', '|', ':'])
@@ -451,6 +463,30 @@ shop.*#@#ins.adsbygoogle
         ] {
             assert!(exclusions(&[line], &ours()).is_err(), "{line} was taken");
         }
+        // A label with a wildcard names none, nor those before it; a short
+        // name on any top-level domain, or an address's first number, none;
+        // an unanchored start may be the end of any name.
+        for line in [
+            "@@||*e*.*^$generichide",
+            "@@||e*.*^$generichide",
+            "@@||www*.$generichide",
+            "@@|https://ww*.$generichide",
+            "@@|https://*e*.*$generichide",
+            "@@||*e*.com^$generichide",
+            "@@||*a*.co.uk^$generichide",
+            "@@||x*.co.uk^$generichide",
+            "@@||co.*.uk^$generichide",
+            "@@||example.c*^$generichide",
+            "@@||a.*^$generichide",
+            "@@||1.^$generichide",
+            "@@||10.*^$generichide",
+            "@@a.co^$generichide",
+            "@@e.com^$generichide",
+            "@@e*.com^$generichide",
+            "@@example.com/$generichide",
+        ] {
+            assert!(exclusions(&[line], &ours()).is_err(), "{line} was taken");
+        }
         // What stops for that says so, with the line.
         let error = exclusions(&["@@||co.uk^$generichide"], &ours()).unwrap_err();
         assert!(
@@ -483,6 +519,10 @@ shop.*#@#ins.adsbygoogle
             "@@||cdn*.example.com^$generichide",
             "@@||rt.*^$generichide",
             "@@||my_site.example.com^$generichide",
+            "@@ads.example.com/$generichide",
+            // A hosting service's domain is a site to the rule, as easylist
+            // means it.
+            "@@||github.io^$generichide",
         ] {
             let found = exclusions(&[line], &ours()).unwrap_or_else(|e| panic!("{line}: {e}"));
             assert!(
@@ -491,9 +531,9 @@ shop.*#@#ins.adsbygoogle
             );
         }
         // A short name on any top-level domain is one, by its glob; an
-        // address and localhost too.
+        // address and localhost too, and a name after an unanchored start.
         let found = exclusions(
-            &["@@||rt.*^$generichide\n@@://localhost/$generichide\n@@://10.0.0.$generichide"],
+            &["@@||rt.*^$generichide\n@@://localhost/$generichide\n@@://10.0.0.$generichide\n@@ads.example.com/$generichide"],
             &ours(),
         )
         .unwrap();
@@ -503,7 +543,12 @@ shop.*#@#ins.adsbygoogle
         );
         assert_eq!(
             found.globs.iter().map(String::as_str).collect::<Vec<_>>(),
-            ["*://*.rt.*", "*://10.0.0.*", "*://rt.*"]
+            [
+                "*://*.rt.*",
+                "*://10.0.0.*",
+                "*://rt.*",
+                "*ads.example.com/*"
+            ]
         );
     }
 
