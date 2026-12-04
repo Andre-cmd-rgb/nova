@@ -11,10 +11,12 @@
 //! program: the build drivers with the processes they have started directly
 //! (make, ninja, makepkg: the compilers they run live a second or less, too
 //! short to be found one by one, and inherit the step back as they start),
-//! and the workers that run long enough to be found on their own (rustc
-//! under cargo, which is left alone so that what `cargo run` starts is not;
-//! the C and C++ compilers and linkers started some other way; ffmpeg, an
-//! encode in a terminal too). What a driver starts later inherits it, and
+//! and the workers that run long enough to be found on their own (rustc:
+//! cargo itself does not step back, so that what `cargo run` starts does
+//! not, and each rustc it runs steps back as it is found, as do the linkers
+//! and C compilers under it, by their own names; the C and C++ compilers
+//! and linkers started some other way; ffmpeg, an encode in a terminal
+//! too). What a driver starts later inherits it, and
 //! keeps it, whoever it runs as and whatever it is: the app `make run`
 //! starts, and `makepkg -si`'s `sudo pacman`, run at nice 10, SCHED_BATCH
 //! and idle I/O.
@@ -27,17 +29,27 @@
 //! asked only of those chosen. A build with fewer jobs than the CPUs has
 //! threads makes nothing wait and is left as it is; one that keeps every CPU
 //! busy makes its own tasks wait, and steps back within two seconds even
-//! alone, which costs it nothing while nothing else wants a CPU. A compiler
-//! that lives less than the two seconds may end before it is found: what a
-//! driver starts is caught through the driver, and rustc under cargo runs
+//! alone, which costs it nothing while nothing else wants a CPU (when it
+//! starts during another load, see the rests below). A compiler that lives
+//! less than that may end before it is found: what a driver starts is
+//! caught through the driver, and the rustc that takes a build's time runs
 //! long. Asleep on that one descriptor otherwise: no timer, no polling,
 //! nothing read at rest. The duty's own thread runs as a batch job too, so
 //! its looks never come before the desktop.
 //!
 //! A load that is not a build (a game, a VM) keeps the pressure up with no
-//! job to step back: after a look that finds none, the next waits 4 s,
-//! then 8, 16 and 30 at most, and the pace starts again from every two
-//! seconds once the pressure has dropped (Pace).
+//! job to step back: after a look that finds none, the duty rests 4 s, then
+//! 8 at most, before it looks again, and the pace starts again from every
+//! two seconds once the pressure has dropped (Pace). The trigger still wakes
+//! it during a rest, and the rest ends there if tasks have waited for a CPU
+//! since the last wake a quarter of the time more than the load made them
+//! wait over its last ten seconds: a build started during a game steps back
+//! when it fills the CPUs, not at the rest's end. A load at three quarters
+//! or more leaves no room to rise, and its rests are slept out: a build
+//! started during one steps back within 8 s and a window. (A trigger set
+//! above the load for each rest would wake the duty less, but on Linux 7.3
+//! a new unprivileged trigger fires once or twice in its first windows
+//! whatever the pressure.)
 //!
 //! A process steps back once, every thread of it, and is never put back: it
 //! ends as a batch job. One already at nice 10 or more under SCHED_BATCH or
@@ -50,7 +62,10 @@
 //! The journal hears, at debug priority, the first process of each job
 //! (process group) that steps back, and once the pressure has dropped how
 //! many stepped back in how many jobs (Episode): two lines for a build, not
-//! one every two seconds while it runs.
+//! one every two seconds while it runs. The pressure may drop for two
+//! windows in the middle of a build too (a long link, a configure step):
+//! the journal then hears the count so far, and the build's next step back
+//! starts a new one. That is the journal's alone: nothing steps forward.
 //!
 //! The idle I/O class counts only where the disk's scheduler has classes
 //! (BFQ, mq-deadline); on an NVMe drive's "none" it changes nothing, and the
@@ -62,10 +77,10 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write};
 use std::os::fd::AsRawFd;
 use std::os::unix::fs::MetadataExt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use nova_sd::poll::{poll, PollFd, POLLPRI};
+use nova_sd::poll::{poll, sooner, PollFd, POLLPRI};
 
 use crate::common::Context;
 use crate::{debug, say};
@@ -88,13 +103,19 @@ pub const JOBS: [&str; 17] = [
 /// The nice level a batch job runs at: a tenth of the share of a process at
 /// the default 0 (weights 110 against 1024).
 pub const NICE: i32 = 10;
-/// Tasks waiting for a CPU for 200 ms of a two-second window.
+/// Tasks waiting for a CPU for 200 ms of a two-second window (an
+/// unprivileged trigger's is a whole number of two seconds).
 const TRIGGER: &[u8] = b"some 200000 2000000\0";
+/// A rest ends once tasks wait for a CPU a quarter of the time more than
+/// during the load it rests from.
+const RISE: f64 = 0.25;
 /// The trigger fires once a window while the pressure lasts: two windows
 /// without it, and the load is over.
 const QUIET: Duration = Duration::from_secs(4);
-/// The longest wait after looks that found no job.
-const LONGEST: Duration = Duration::from_secs(30);
+/// The first rest after a look that found no job, and the longest: a build
+/// started during a load that leaves no room to rise steps back within it.
+const FIRST: Duration = Duration::from_secs(4);
+const LONGEST: Duration = Duration::from_secs(8);
 
 const SCHED_BATCH: c_int = 3;
 const SCHED_IDLE: c_int = 5;
@@ -234,19 +255,20 @@ fn steps_back_here(proc: &Path, pid: u32, uid: u32) -> bool {
 
 /// Puts every thread of process <pid>, started at <start>, at nice 10 (or
 /// the nice it has above that), SCHED_BATCH (or the SCHED_IDLE it has) and
-/// the idle I/O class, but for a thread put ahead on purpose. A process that
-/// ended meanwhile is no error, nor one that took its number since.
-pub fn step_back(proc: &Path, pid: u32, start: u64) -> io::Result<()> {
+/// the idle I/O class, but for a thread put ahead on purpose. Whether it
+/// did: a process that ended meanwhile is no error, nor one that took its
+/// number since, and neither steps back.
+pub fn step_back(proc: &Path, pid: u32, start: u64) -> io::Result<bool> {
     let dir = proc.join(pid.to_string());
     let now = fs::read_to_string(dir.join("stat"))
         .ok()
         .and_then(|s| parse_stat(pid, &s));
     if now.is_none_or(|p| p.start != start) {
-        return Ok(());
+        return Ok(false);
     }
     let tasks = match fs::read_dir(dir.join("task")) {
         Ok(tasks) => tasks,
-        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(false),
         Err(e) => return Err(e),
     };
     for task in tasks.flatten() {
@@ -279,7 +301,7 @@ pub fn step_back(proc: &Path, pid: u32, start: u64) -> io::Result<()> {
         // SAFETY: no pointers.
         unsafe { syscall(SYS_IOPRIO_SET, IOPRIO_WHO_PROCESS, tid as i64, IOPRIO_IDLE) };
     }
-    Ok(())
+    Ok(true)
 }
 
 /// What one look found: whether the user's apps run a batch job at all,
@@ -302,7 +324,7 @@ pub fn sweep(proc: &Path, uid: u32) -> Look {
     };
     for pid in to_step_back(&procs) {
         let Some(p) = by_pid.get(&pid) else { continue };
-        if steps_back_here(proc, pid, uid) && step_back(proc, pid, p.start).is_ok() {
+        if steps_back_here(proc, pid, uid) && step_back(proc, pid, p.start).is_ok_and(|did| did) {
             look.stepped.push((*p).clone());
         }
     }
@@ -311,33 +333,30 @@ pub fn sweep(proc: &Path, uid: u32) -> Look {
 
 /// How often the processes are looked at while the pressure lasts: at each
 /// window the trigger fires in while the user's apps run a batch job; after
-/// a look that found none (the load is a game's, a VM's), not before 4 s,
-/// then 8, 16 and 30 at most; from the start again once the load is over.
+/// a look that found none (the load is a game's, a VM's), not before a rest
+/// of 4 s, then 8 at most; from the start again once the load is over.
 #[derive(Debug, Default)]
 pub struct Pace {
     wait: Duration,
-    until: Option<Instant>,
+    rest: Option<Duration>,
     loaded: bool,
 }
 
 impl Pace {
-    /// A look at <now> found a job (<jobs>) or none.
-    pub fn looked(&mut self, jobs: bool, now: Instant) {
+    /// A look found a job (<jobs>) or none.
+    pub fn looked(&mut self, jobs: bool) {
         self.loaded = true;
-        if jobs {
-            self.wait = Duration::ZERO;
-            self.until = None;
+        self.wait = if jobs {
+            Duration::ZERO
         } else {
-            self.wait = (self.wait * 2).clamp(Duration::from_secs(4), LONGEST);
-            self.until = Some(now + self.wait);
-        }
+            (self.wait * 2).clamp(FIRST, LONGEST)
+        };
+        self.rest = (!jobs).then_some(self.wait);
     }
 
-    /// How long to wait before the trigger is heard again, if at all.
-    pub fn resting(&self, now: Instant) -> Option<Duration> {
-        self.until
-            .and_then(|until| until.checked_duration_since(now))
-            .filter(|rest| !rest.is_zero())
+    /// The rest due before the trigger is heard again, if any: once.
+    pub fn rest(&mut self) -> Option<Duration> {
+        self.rest.take()
     }
 
     /// How long the trigger may stay quiet before the load counts as over:
@@ -370,14 +389,19 @@ impl Episode {
     pub fn over(&mut self) -> Option<String> {
         let line = (self.stepped > 0).then(|| {
             format!(
-                "the load is over: {} processes of {} jobs stepped back",
-                self.stepped,
-                self.groups.len()
+                "the load is over: {} of {} stepped back",
+                count(self.stepped, "process", "processes"),
+                count(self.groups.len(), "job", "jobs")
             )
         });
         *self = Episode::default();
         line
     }
+}
+
+/// <n> of <one> or of <many>: "1 job", "2 jobs".
+fn count(n: usize, one: &str, many: &str) -> String {
+    format!("{n} {}", if n == 1 { one } else { many })
 }
 
 /// Puts the calling thread at nice 10 and SCHED_BATCH.
@@ -397,10 +421,115 @@ fn trigger(path: &Path) -> io::Result<File> {
     Ok(file)
 }
 
+/// From /proc/pressure/cpu's <text>: the share of the last ten seconds in
+/// which tasks waited for a CPU (avg10, 0 to 1), and how long they have
+/// waited since boot (total).
+pub fn stall(text: &str) -> Option<(f64, Duration)> {
+    let some = text.lines().find_map(|line| line.strip_prefix("some "))?;
+    let field = |name: &str| {
+        some.split_whitespace()
+            .find_map(|field| field.strip_prefix(name))
+    };
+    let avg10: f64 = field("avg10=")?.parse().ok()?;
+    let total: u64 = field("total=")?.parse().ok()?;
+    Some((
+        (avg10 / 100.0).clamp(0.0, 1.0),
+        Duration::from_micros(total),
+    ))
+}
+
+/// Whether tasks that waited for a CPU for <waited> of <elapsed> waited a
+/// quarter of the time more than during a load at <level>.
+pub fn rose(level: f64, waited: Duration, elapsed: Duration) -> bool {
+    waited.as_secs_f64() >= (level + RISE) * elapsed.as_secs_f64()
+}
+
+/// What the duty waits on.
+trait Pressure {
+    /// Waits up to <wait> (for ever, for none) for the trigger: whether it
+    /// fired.
+    fn fired(&mut self, wait: Option<Duration>) -> Result<bool, String>;
+    /// Rests up to <rest> from a load a look found no job in, and less if
+    /// the pressure rises over it meanwhile.
+    fn rest(&mut self, rest: Duration) -> Result<(), String>;
+}
+
+/// The CPU pressure trigger, and the file it is on.
+struct Trigger {
+    file: File,
+    path: PathBuf,
+    /// A rest ended on the trigger: what it said is still to be heard.
+    risen: bool,
+}
+
+impl Trigger {
+    fn new(path: &Path) -> io::Result<Trigger> {
+        Ok(Trigger {
+            file: trigger(path)?,
+            path: path.to_owned(),
+            risen: false,
+        })
+    }
+
+    fn stall(&self) -> Option<(f64, Duration)> {
+        stall(&fs::read_to_string(&self.path).ok()?)
+    }
+}
+
+impl Pressure for Trigger {
+    fn fired(&mut self, wait: Option<Duration>) -> Result<bool, String> {
+        if std::mem::take(&mut self.risen) {
+            return Ok(true);
+        }
+        // POLLPRI: the trigger fired; POLLERR: the file went away.
+        let mut fds = [PollFd::new(self.file.as_raw_fd(), POLLPRI)];
+        let ready = poll(&mut fds, wait).map_err(|e| format!("could not wait: {e}"))?;
+        if fds[0].broken() {
+            return Err("the CPU pressure trigger went away".into());
+        }
+        Ok(ready > 0)
+    }
+
+    fn rest(&mut self, rest: Duration) -> Result<(), String> {
+        let end = Instant::now() + rest;
+        // The load rested from, and how long tasks have waited so far.
+        let Some((level, mut waited)) = self.stall().filter(|(level, _)| level + RISE < 1.0) else {
+            // No room to rise: the rest is slept out, and the trigger keeps
+            // what it hears meanwhile.
+            std::thread::sleep(rest);
+            return Ok(());
+        };
+        let mut since = Instant::now();
+        loop {
+            let left = end.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                return Ok(());
+            }
+            if !self.fired(Some(left))? {
+                continue;
+            }
+            // How long tasks waited since the last wake, a second ago or
+            // more: one the trigger kept from before the rest is no measure.
+            let now = Instant::now();
+            if now - since < Duration::from_secs(1) {
+                continue;
+            }
+            let Some((_, total)) = self.stall() else {
+                continue;
+            };
+            if rose(level, total.saturating_sub(waited), now - since) {
+                self.risen = true;
+                return Ok(());
+            }
+            (waited, since) = (total, now);
+        }
+    }
+}
+
 pub fn run(ctx: &Context) -> Result<(), String> {
     let path = ctx.proc.join("pressure/cpu");
-    let pressure = match trigger(&path) {
-        Ok(file) => file,
+    let mut pressure = match Trigger::new(&path) {
+        Ok(trigger) => trigger,
         Err(e) => {
             // A kernel without pressure information, or one that refuses an
             // unprivileged trigger: nothing steps back, and nothing else is lost.
@@ -413,7 +542,7 @@ pub fn run(ctx: &Context) -> Result<(), String> {
     let uid = unsafe { getuid() };
     let episode = std::cell::RefCell::new(Episode::default());
     follow(
-        &pressure,
+        &mut pressure,
         true,
         None,
         || {
@@ -432,11 +561,11 @@ pub fn run(ctx: &Context) -> Result<(), String> {
     .map(|_| ())
 }
 
-/// Waits on the trigger <pressure> and calls <look> (which says whether it
-/// found a job) while the pressure lasts, at the Pace if <paced>, and
-/// <over> each time it ends; until <deadline>, if any. How many looks.
+/// Waits on <pressure> and calls <look> (which says whether it found a job)
+/// while the pressure lasts, at the Pace if <paced>, and <over> each time it
+/// ends; until <deadline>, if any. How many looks.
 fn follow(
-    pressure: &File,
+    pressure: &mut impl Pressure,
     paced: bool,
     deadline: Option<Instant>,
     mut look: impl FnMut() -> bool,
@@ -445,28 +574,17 @@ fn follow(
     let mut pace = Pace::default();
     let mut looks = 0;
     loop {
-        let now = Instant::now();
-        let left = deadline.map(|d| d.saturating_duration_since(now));
+        let left = deadline.map(|d| d.saturating_duration_since(Instant::now()));
         if left.is_some_and(|l| l.is_zero()) {
             return Ok(looks);
         }
         // Resting from a load that is not a build: the trigger keeps what
-        // it heard meanwhile, and says it once this is done.
-        if let Some(rest) = pace.resting(now) {
-            std::thread::sleep(left.map_or(rest, |l| rest.min(l)));
+        // it heard meanwhile, and says it once the rest is over.
+        if let Some(rest) = pace.rest() {
+            pressure.rest(left.map_or(rest, |l| rest.min(l)))?;
             continue;
         }
-        // POLLPRI: the trigger fired; POLLERR: the file went away.
-        let mut fds = [PollFd::new(pressure.as_raw_fd(), POLLPRI)];
-        let wait = match (pace.quiet(), left) {
-            (Some(q), Some(l)) => Some(q.min(l)),
-            (q, l) => q.or(l),
-        };
-        let ready = poll(&mut fds, wait).map_err(|e| format!("could not wait: {e}"))?;
-        if fds[0].broken() {
-            return Err("the CPU pressure trigger went away".into());
-        }
-        if ready == 0 {
+        if !pressure.fired(sooner(pace.quiet(), left))? {
             // Quiet for two windows: the load is over.
             if pace.quiet().is_some() && left.is_none_or(|l| l > QUIET) {
                 over();
@@ -477,7 +595,7 @@ fn follow(
         looks += 1;
         let jobs = look();
         if paced {
-            pace.looked(jobs, Instant::now());
+            pace.looked(jobs);
         }
     }
 }
@@ -628,10 +746,11 @@ mod tests {
         let before = mine().remove(0);
         let expected = if settled(&before) { vec![] } else { vec![pid] };
         assert_eq!(to_step_back(&mine()), expected);
-        // Another process by its number (another start): left alone.
-        step_back(proc, pid, before.start + 1).unwrap();
+        // Another process by its number (another start): left alone, and
+        // not counted as stepped back.
+        assert!(!step_back(proc, pid, before.start + 1).unwrap());
         assert_eq!(mine().remove(0).nice, before.nice);
-        step_back(proc, pid, before.start).unwrap();
+        assert!(step_back(proc, pid, before.start).unwrap());
         for thread in threads(proc, pid) {
             assert!(
                 thread.nice >= NICE,
@@ -650,35 +769,122 @@ mod tests {
         assert!(to_step_back(&mine()).is_empty());
         let _ = child.kill();
         let _ = child.wait();
-        // One that is gone is no error.
-        step_back(proc, pid, before.start).unwrap();
+        // One that is gone is no error, and does not step back.
+        assert!(!step_back(proc, pid, before.start).unwrap());
     }
 
     #[test]
     fn a_load_without_a_job_is_looked_at_less_and_less_until_it_is_over() {
-        let t = Instant::now();
         let s = Duration::from_secs;
         let mut pace = Pace::default();
         // At rest: the trigger is waited for as long as it takes.
         assert_eq!(pace.quiet(), None);
-        assert_eq!(pace.resting(t), None);
+        assert_eq!(pace.rest(), None);
         // A build: a look at every window.
-        pace.looked(true, t);
-        assert_eq!(pace.resting(t), None);
+        pace.looked(true);
+        assert_eq!(pace.rest(), None);
         assert_eq!(pace.quiet(), Some(QUIET));
-        // A game's load: 4 s, 8, 16, then 30 s at most.
-        let mut waits = Vec::new();
-        for _ in 0..6 {
-            pace.looked(false, t);
-            waits.push(pace.resting(t).unwrap());
+        // A game's load: a rest of 4 s, then 8 at most, each taken once.
+        let mut rests = Vec::new();
+        for _ in 0..4 {
+            pace.looked(false);
+            rests.push(pace.rest().unwrap());
+            assert_eq!(pace.rest(), None);
         }
-        assert_eq!(waits, [s(4), s(8), s(16), s(30), s(30), s(30)]);
-        assert_eq!(pace.resting(t + s(30)), None);
+        assert_eq!(rests, [s(4), s(8), s(8), s(8)]);
         // A build again: every window again.
-        pace.looked(true, t);
-        assert_eq!(pace.resting(t), None);
-        pace.looked(false, t);
-        assert_eq!(pace.resting(t), Some(s(4)));
+        pace.looked(true);
+        assert_eq!(pace.rest(), None);
+        pace.looked(false);
+        assert_eq!(pace.rest(), Some(s(4)));
+    }
+
+    /// A trigger of the test's own: whether it fires, wait after wait, until
+    /// it has no more to say. A rest ends at once, as one the pressure rises
+    /// in does. What is asked of it goes in <heard>.
+    struct Script<'a> {
+        fires: std::collections::VecDeque<bool>,
+        heard: &'a std::cell::RefCell<Vec<String>>,
+    }
+
+    impl Pressure for Script<'_> {
+        fn fired(&mut self, wait: Option<Duration>) -> Result<bool, String> {
+            let fired = self.fires.pop_front().ok_or("nothing more")?;
+            self.heard.borrow_mut().push(format!(
+                "trigger, within {}: {}",
+                wait.map_or("ever".into(), |w| format!("{} s", w.as_secs())),
+                if fired { "fired" } else { "quiet" }
+            ));
+            Ok(fired)
+        }
+
+        fn rest(&mut self, rest: Duration) -> Result<(), String> {
+            self.heard
+                .borrow_mut()
+                .push(format!("rest of {} s, ended by a rise", rest.as_secs()));
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn a_trigger_during_a_rest_is_heard_when_the_rest_ends() {
+        let heard = std::cell::RefCell::new(Vec::new());
+        // A game's load: a look finds no job. A build starts during the
+        // rest that follows, and the pressure rises over the game's: the
+        // trigger fired meanwhile, and the next look is at once, not after
+        // another rest. Then the build ends.
+        let mut pressure = Script {
+            fires: [true, true, true, false].into(),
+            heard: &heard,
+        };
+        let mut jobs = [false, true, true].into_iter();
+        let looks = follow(
+            &mut pressure,
+            true,
+            None,
+            || {
+                let job = jobs.next().unwrap();
+                heard
+                    .borrow_mut()
+                    .push(format!("look: {}", if job { "a job" } else { "none" }));
+                job
+            },
+            || heard.borrow_mut().push("the load is over".into()),
+        );
+        assert_eq!(looks, Err("nothing more".into()));
+        assert_eq!(
+            *heard.borrow(),
+            [
+                "trigger, within ever: fired",
+                "look: none",
+                "rest of 4 s, ended by a rise",
+                "trigger, within 4 s: fired",
+                "look: a job",
+                "trigger, within 4 s: fired",
+                "look: a job",
+                "trigger, within 4 s: quiet",
+                "the load is over",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_rest_ends_once_tasks_wait_a_quarter_of_the_time_more_than_during_its_load() {
+        let ms = Duration::from_millis;
+        assert_eq!(
+            stall(
+                "some avg10=16.00 avg60=10.00 avg300=5.00 total=123456\n\
+                 full avg10=0.00 avg60=0.00 avg300=0.00 total=0\n"
+            ),
+            Some((0.16, Duration::from_micros(123456)))
+        );
+        assert_eq!(stall("garbage"), None);
+        assert_eq!(stall(""), None);
+        // A load at 16%: 820 ms of two seconds is a rise, 800 ms is not.
+        assert!(rose(0.16, ms(830), ms(2000)));
+        assert!(!rose(0.16, ms(800), ms(2000)));
+        // A load at 80% leaves no room to rise.
+        assert!(!rose(0.80, ms(2000), ms(2000)));
     }
 
     #[test]
@@ -711,6 +917,10 @@ mod tests {
         // load's first steps back are heard again.
         assert_eq!(episode.over(), None);
         assert_eq!(episode.stepped(&[cargo(505, "rustc")]).len(), 1);
+        assert_eq!(
+            episode.over().as_deref(),
+            Some("the load is over: 1 process of 1 job stepped back")
+        );
     }
 
     #[test]
@@ -761,13 +971,49 @@ mod tests {
         assert_eq!(run(&ctx), Ok(()));
     }
 
+    /// Runs <f> while two threads a CPU spin on four CPUs, from <after> on,
+    /// at SCHED_IDLE: a load that is not a build, as a game's or a VM's,
+    /// that gives way to everything else.
+    fn under_load<R>(after: Duration, f: impl FnOnce() -> R) -> R {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        extern "C" {
+            fn sched_setaffinity(pid: c_int, size: usize, mask: *const u64) -> c_int;
+        }
+        /// Stops the threads however <f> ends, a panic too.
+        struct Stop<'a>(&'a AtomicBool);
+        impl Drop for Stop<'_> {
+            fn drop(&mut self) {
+                self.0.store(true, Ordering::Relaxed);
+            }
+        }
+        let stop = AtomicBool::new(false);
+        std::thread::scope(|scope| {
+            for n in 0..8 {
+                let stop = &stop;
+                scope.spawn(move || {
+                    let mask = 1u64 << (n / 2);
+                    let param = SchedParam { priority: 0 };
+                    // SAFETY: a mask of 8 bytes; a valid sched_param.
+                    unsafe { sched_setaffinity(0, 8, &mask) };
+                    unsafe { sched_setscheduler(0, SCHED_IDLE, &param) };
+                    std::thread::sleep(after);
+                    while !stop.load(Ordering::Relaxed) {
+                        std::hint::spin_loop();
+                    }
+                });
+            }
+            let _stop = Stop(&stop);
+            f()
+        })
+    }
+
     /// What a minute of CPU pressure that is not a build costs, at the pace
     /// and at every window as before it, by hand:
     /// `cargo test -p nova-sessiond batch::tests::what_pressure_without_a_job_costs -- --ignored --nocapture`.
-    /// It needs the computer busy enough for the trigger to fire; its looks
-    /// read and choose, and step nothing back.
+    /// The load is under_load's, for both minutes alike; the looks read and
+    /// choose, and step nothing back.
     #[test]
-    #[ignore = "measures this computer"]
+    #[ignore = "loads this computer"]
     fn what_pressure_without_a_job_costs() {
         extern "C" {
             fn getrusage(who: c_int, usage: *mut [i64; 18]) -> c_int;
@@ -786,27 +1032,73 @@ mod tests {
             .ok()
             .and_then(|s| s.parse().ok())
             .unwrap_or(60);
-        for paced in [false, true] {
-            let pressure = trigger(&proc.join("pressure/cpu")).unwrap();
-            let before = cpu();
-            let looks = follow(
-                &pressure,
-                paced,
-                Some(Instant::now() + Duration::from_secs(secs)),
-                || {
-                    let _ = to_step_back(&processes(proc));
-                    false
-                },
-                || {},
-            )
-            .unwrap();
-            println!(
-                "{}: {looks} looks in {secs} s, {:?} of CPU",
-                if paced { "paced" } else { "every window" },
-                cpu() - before
-            );
-        }
-        println!("{}", fs::read_to_string(proc.join("pressure/cpu")).unwrap());
+        under_load(Duration::ZERO, || {
+            // The load's pressure settles first.
+            std::thread::sleep(Duration::from_secs(10));
+            for paced in [false, true] {
+                let mut pressure = Trigger::new(&proc.join("pressure/cpu")).unwrap();
+                let before = cpu();
+                let looks = follow(
+                    &mut pressure,
+                    paced,
+                    Some(Instant::now() + Duration::from_secs(secs)),
+                    || {
+                        let _ = to_step_back(&processes(proc));
+                        false
+                    },
+                    || {},
+                )
+                .unwrap();
+                println!(
+                    "{}: {looks} looks in {secs} s, {:?} of CPU; {}",
+                    if paced { "paced" } else { "every window" },
+                    cpu() - before,
+                    fs::read_to_string(proc.join("pressure/cpu"))
+                        .unwrap()
+                        .lines()
+                        .next()
+                        .unwrap_or("")
+                );
+            }
+        });
+    }
+
+    /// That a rest is slept out while the pressure stays as it was, and
+    /// ends once it rises over the load it rests from (under_load's, from a
+    /// second in), by hand: `cargo test -p nova-sessiond
+    /// batch::tests::a_rest_ends_when_the_pressure_rises -- --ignored --nocapture`.
+    /// The computer's own load must hold still meanwhile.
+    #[test]
+    #[ignore = "loads this computer"]
+    fn a_rest_ends_when_the_pressure_rises() {
+        let path = Path::new("/proc/pressure/cpu");
+        let first = |text: String| text.lines().next().unwrap_or("").to_owned();
+        let level = first(fs::read_to_string(path).unwrap());
+        // A new trigger fires in its first windows whatever the pressure:
+        // that is no rise.
+        let mut pressure = Trigger::new(path).unwrap();
+        let started = Instant::now();
+        pressure.rest(Duration::from_secs(6)).unwrap();
+        let quiet = started.elapsed();
+        println!("a rest of 6 s from {level}, the load as it was: {quiet:?}");
+        assert!(
+            quiet >= Duration::from_secs(5),
+            "it ended after {quiet:?}; now {}",
+            first(fs::read_to_string(path).unwrap())
+        );
+        let level = first(fs::read_to_string(path).unwrap());
+        let started = Instant::now();
+        let took = under_load(Duration::from_secs(1), || {
+            pressure.rest(Duration::from_secs(20)).unwrap();
+            started.elapsed()
+        });
+        println!(
+            "a rest of 20 s from {level}, a rise after 1 s: {took:?}; now {}",
+            first(fs::read_to_string(path).unwrap())
+        );
+        assert!(took < Duration::from_secs(10), "the rest was slept out");
+        // What the trigger said is heard at once.
+        assert_eq!(pressure.fired(Some(Duration::ZERO)), Ok(true));
     }
 
     /// What a look at the processes costs here, by hand:
