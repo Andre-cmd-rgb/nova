@@ -30,4 +30,6 @@ mod supply;
 mod upower;
 
 #[cfg(test)]
+mod fuzz;
+#[cfg(test)]
 mod testing;

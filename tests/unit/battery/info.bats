@@ -264,8 +264,9 @@ nova_time() {
 
 @test "UPower's time left is read here alone, and only where Nova's cannot be had: one time everywhere" {
   # A panel, widget or script that took UPower's time (timeToEmpty in QML,
-  # "time to empty" from upower -i) would give a second answer again.
-  run grep -rlE 'timeToEmpty|time to empty' "$REPO_ROOT/src" "$REPO_ROOT/data" "$REPO_ROOT/installer"
+  # "time to empty" from upower -i) would give a second answer again. The
+  # crate's fuzz writes a report of UPower's, and reads none.
+  run grep -rlE --exclude=fuzz.rs 'timeToEmpty|time to empty' "$REPO_ROOT/src" "$REPO_ROOT/data" "$REPO_ROOT/installer"
   [ "$output" = "$REPO_ROOT/src/battery/src/info.rs" ]
 }
 
