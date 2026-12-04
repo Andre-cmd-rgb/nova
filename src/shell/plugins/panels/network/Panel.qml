@@ -850,12 +850,18 @@ Ui.Panel {
         Rule { visible: !!network.wireless && network.networking.wifiEnabled }
 
         // Held to 240 px, so that a crowded street does not run the panel off
-        // the screen; the cursor's row scrolls into view.
+        // the screen; the cursor's row scrolls into view. An open prompt is
+        // shown whole, the list as tall as it needs: its notes can make it
+        // taller than 240 px, and shown from its top alone, its buttons were
+        // past the list's edge, out of reach.
         ListView {
           id: nearby
           visible: !!network.wireless
           width: parent.width
-          height: Math.min(contentHeight, Style.space(240))
+          height: Math.min(contentHeight, Math.max(Style.space(240), askingHeight))
+          // The asking row's height while a prompt is open, else 0
+          // (revealAsking).
+          property real askingHeight: 0
           spacing: Style.space(4)
           clip: true
           boundsBehavior: Flickable.StopAtBounds
@@ -871,7 +877,16 @@ Ui.Panel {
 
           function revealAsking() {
             var at = network.rowAt(ask.ssid)
+            var asking = at >= 0 ? itemAtIndex(at) : null
+            askingHeight = asking ? asking.height : 0
             if (at >= 0) positionViewAtIndex(at, ListView.Contain)
+          }
+
+          // A prompt put away, or opened on another row: the list's height
+          // follows.
+          Connections {
+            target: ask
+            function onSsidChanged() { Qt.callLater(nearby.revealAsking) }
           }
 
           // A Column leaves a hidden heading out; a height bound to its
