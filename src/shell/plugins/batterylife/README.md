@@ -139,7 +139,6 @@ nova battery indicator on|off     show or hide the bar entry
 nova battery live on|off          the draw as the battery reads it, every
                                   two seconds on battery, beside it
 nova battery sample [--force]     record one reading (the shell runs it)
-nova battery version
 ```
 
 ```

@@ -35,6 +35,10 @@ const SAMPLE_FLOOR: i128 = 15;
 /// How far back the runs are looked for.
 const RUNS_SPAN: i64 = 90;
 
+/// The most days `--days` takes: ten years. `json` says each day of its
+/// span, so a larger number would only fill memory with empty days.
+const DAYS_MAX: i64 = 3650;
+
 const USAGE: &str = "nova battery — how long this battery actually lasts.
 
 Usage:
@@ -58,7 +62,6 @@ Usage:
   nova battery live on|off            the draw as the battery reads it, every
                                       two seconds on battery, beside it
   nova battery sample [--force]       record one reading (used by the shell)
-  nova battery version
 
 Runtime is measured, not predicted: every figure comes from charge the
 battery actually lost over time the machine was actually awake. Time spent
@@ -110,7 +113,7 @@ pub fn main(args: Vec<OsString>) -> i32 {
         None => ("status", &[][..]),
     };
     let Some(paths) = Paths::from_env() else {
-        eprintln!("batterylife: HOME: unbound variable");
+        eprintln!("nova-battery: HOME is not set");
         return 1;
     };
     let ctx = Ctx::new(paths);
@@ -133,16 +136,12 @@ pub fn main(args: Vec<OsString>) -> i32 {
         }
         "indicator" => indicator(rest),
         "live" => live(rest),
-        "version" | "--version" | "-V" => {
-            out(&format!("batterylife {}\n", version()));
-            Ok(0)
-        }
         "-h" | "--help" | "help" => {
             out(USAGE);
             Ok(0)
         }
         other => {
-            eprintln!("batterylife: unknown command: {other} — try: nova battery --help");
+            eprintln!("nova-battery: unknown command: {other} — try: nova battery --help");
             Ok(2)
         }
     };
@@ -150,7 +149,7 @@ pub fn main(args: Vec<OsString>) -> i32 {
     match done {
         Ok(status) => status,
         Err(message) => {
-            eprintln!("batterylife: {message}");
+            eprintln!("nova-battery: {message}");
             1
         }
     }
@@ -567,10 +566,17 @@ fn flag_numbers(args: &[String], flags: &[&str]) -> Vec<Option<i64>> {
     found
 }
 
-fn json_cmd(ctx: &Ctx, args: &[String]) -> i32 {
+/// The days and the runs `json` says: 14 and 12 unless asked, the days
+/// DAYS_MAX at most.
+fn json_span(args: &[String]) -> (i64, i64) {
     let found = flag_numbers(args, &["--days", "--sessions"]);
-    let span = found[0].filter(|&d| d > 0).unwrap_or(14);
+    let span = found[0].filter(|&d| d > 0).unwrap_or(14).min(DAYS_MAX);
     let max_runs = found[1].filter(|&n| n > 0).unwrap_or(12);
+    (span, max_runs)
+}
+
+fn json_cmd(ctx: &Ctx, args: &[String]) -> i32 {
+    let (span, max_runs) = json_span(args);
     match json_value(ctx, span, max_runs) {
         Ok(v) => {
             out(&format!("{}\n", json::pretty(&v)));
@@ -827,7 +833,9 @@ fn count_lines(path: &std::path::Path) -> i64 {
 }
 
 fn import(ctx: &Ctx, args: &[String]) -> Done {
-    let days = flag_numbers(args, &["--days"])[0].unwrap_or(0);
+    let days = flag_numbers(args, &["--days"])[0]
+        .unwrap_or(0)
+        .min(DAYS_MAX);
     let span = if days > 0 {
         days.saturating_mul(86400)
     } else {
@@ -1126,23 +1134,6 @@ fn live(args: &[String]) -> Done {
     }
 }
 
-/// The plugin's version, from its manifest as it was built.
-fn version() -> String {
-    const MANIFEST: &str = include_str!("../../shell/plugins/batterylife/manifest.json");
-    MANIFEST
-        .lines()
-        .find_map(|line| {
-            let at = line.find("\"version\"")?;
-            let rest = line[at + 9..].trim_start_matches(|c: char| c.is_ascii_whitespace());
-            let rest = rest
-                .strip_prefix(':')?
-                .trim_start_matches(|c: char| c.is_ascii_whitespace());
-            let rest = rest.strip_prefix('"')?;
-            Some(rest[..rest.find('"')?].to_string())
-        })
-        .unwrap_or_else(|| "unknown".into())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1210,7 +1201,21 @@ mod tests {
             flag_numbers(&args, &["--days", "--sessions"]),
             vec![None, Some(7)]
         );
-        assert!(!version().is_empty());
+    }
+
+    #[test]
+    fn json_says_ten_years_at_most() {
+        let args = |words: &[&str]| words.iter().map(|w| w.to_string()).collect::<Vec<_>>();
+        assert_eq!(json_span(&[]), (14, 12));
+        assert_eq!(
+            json_span(&args(&["--days", "7", "--sessions", "3"])),
+            (7, 3)
+        );
+        assert_eq!(json_span(&args(&["--days", "3000000"])), (DAYS_MAX, 12));
+        assert_eq!(
+            json_span(&args(&["--days", "99999999999999999999999"])),
+            (DAYS_MAX, 12)
+        );
     }
 }
 
