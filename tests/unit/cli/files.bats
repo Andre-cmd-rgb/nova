@@ -22,6 +22,7 @@ sourced() { bash -c 'source "$1"; shift; "$@"' _ "$REPO_ROOT/src/cli/bin/nova-fi
 files_write() { sourced files_write "$@"; }
 files_read() { sourced files_read "$@"; }
 files_remove() { sourced files_remove "$@"; }
+files_fresh() { sourced files_fresh "$@"; }
 
 teardown() { teardown_scratch; }
 
@@ -122,4 +123,25 @@ untouched() {
   echo "1 v1" | files_write cache nova update-check
   kill "$!"
   [ "$(ls -A "$XDG_CACHE_HOME/nova" | sort | paste -sd' ')" = ".nova-$!-2.part .nova-notes update-check" ]
+}
+
+@test "a time kept is fresh under its time to live, and never when it is ahead of now" {
+  local now
+  now=$(date +%s)
+  files_fresh "$now" 1800
+  files_fresh "$((now - 1700))" 1800
+  fails files_fresh "$((now - 1801))" 1800
+  fails files_fresh "$now" 0
+  # Ahead: put there to keep an answer for good.
+  fails files_fresh "$((now + 60))" 1800
+  fails files_fresh 99999999999 1800
+  # Not a time, nor a time to live.
+  fails files_fresh '' 1800
+  fails files_fresh "$now x" 1800
+  fails files_fresh "-$now" 1800
+  fails files_fresh 1234567890123 99999999999
+  fails files_fresh "$now" ''
+  fails files_fresh "$now" -5
+  # A leading 0 is no octal number.
+  files_fresh "0$now" 1800
 }

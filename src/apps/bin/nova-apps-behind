@@ -59,7 +59,7 @@ flathub_newer() { # scope have
   printf -v now '%(%s)T' -1
   key=$(md5sum <<<"$2") key=${key%% *}
   if ((!refresh)) && kept=$(files_read cache nova "flathub-updates-$1") && { read -r at && read -r had; } <<<"$kept" &&
-    [[ $at =~ ^[0-9]+$ && $had == "$key" ]] && ((now - at < TTL)); then
+    [[ $had == "$key" ]] && files_fresh "$at" "$TTL"; then
     tail -n +3 <<<"$kept"
     return 0
   fi

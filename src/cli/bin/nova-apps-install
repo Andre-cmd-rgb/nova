@@ -165,12 +165,10 @@ aur_versions() {
 # file of the user's written over.
 AUR_TTL=${NOVA_UPDATE_CHECK_TTL:-1800}
 versions_kept() {
-  local kept at now
+  local kept
   [[ $mode == check || $mode == behind ]] && ((!fresh && EUID != 0)) || return 1
   kept=$(files_read cache nova aur-versions) || return 1
-  at=${kept%%$'\n'*}
-  printf -v now '%(%s)T' -1
-  [[ $at =~ ^[0-9]+$ ]] && ((now - at < AUR_TTL)) || return 1
+  files_fresh "${kept%%$'\n'*}" "$AUR_TTL" || return 1
   [[ $kept != *$'\n'* ]] || printf '%s\n' "${kept#*$'\n'}"
 }
 versions_now() {
