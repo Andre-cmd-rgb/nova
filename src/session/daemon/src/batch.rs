@@ -917,7 +917,7 @@ mod tests {
             ),
             Some((0.16, us(123456)))
         );
-        // A cgroup's cpu.pressure, its fields in another order, no "full".
+        // Its fields in any order, and no "full" line.
         assert_eq!(
             stall("some total=7 avg300=0 avg60=0 avg10=2.50\n"),
             Some((0.025, us(7)))
