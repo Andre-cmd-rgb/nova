@@ -152,6 +152,10 @@ folders() {
   [ "$status" -eq 2 ]
   run "$detect" --folders
   [ "$status" -eq 2 ]
+  # A word it does not take is a usage error, with an exit of its own.
+  run "$detect" --all
+  [ "$status" -eq 3 ]
+  [ "$output" = "Usage: nova-hw-detect [--folders]" ]
 }
 
 @test "the owner's profiles: theirs are looked at first, one at a place of Nova's adds to it, and its match file is used instead" {

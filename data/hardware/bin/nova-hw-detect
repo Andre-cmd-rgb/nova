@@ -31,7 +31,8 @@
 #
 # Exits 1, printing nothing, on a computer no profile fits: that is not an
 # error, just a computer without extras. Exits 2 when no DMI field can be read
-# (a chroot without /sys), which is not knowing.
+# (a chroot without /sys), which is not knowing, and nova-hw-apply and
+# nova-hw-packages read it so. A usage error exits 3.
 #
 # A match file has one condition a line, field=pattern, and every one has to
 # hold; a line starting with # is a comment. The fields are the ones any user
@@ -64,7 +65,8 @@ case ${1:-} in
   '') ;;
   --folders) folders=1 ;;
   *)
-    echo "usage: nova-hw-detect [--folders]" >&2
+    # Not 2, which says the computer cannot be told (above).
+    echo "Usage: nova-hw-detect [--folders]" >&2
     exit 3
     ;;
 esac

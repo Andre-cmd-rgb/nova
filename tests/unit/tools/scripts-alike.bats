@@ -372,6 +372,7 @@ EOF
 USAGE_UNSAID=(
   src/cli/bin/nova-battery-low                  # a battery program, as UNSAID's are
   src/cli/bin/nova-update                       # its 2 is a declined update, which Settings reads
+  data/hardware/bin/nova-hw-detect              # its 2 is a computer it cannot tell, which nova-hw-apply and nova-hw-packages read
   src/shell/plugins/batterylife/bin/batterylife # a battery program, as UNSAID's are
 )
 
