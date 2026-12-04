@@ -4,10 +4,11 @@ import qs.Commons as Commons
 
 // A row that turns one thing on or off: its <label> in body type, a
 // <detail> under it when there is one, and at its end a ToggleSwitch that
-// only shows <checked>; before the label, an app's <icon> where the row
-// names one (Ui/RowIcon.qml). It has no card of its own: in Settings it is
-// a row of a Section's framed group (it reads `groupRows` on what holds it,
-// and pads itself inside the frame as a Line does). The row takes the click,
+// only shows <checked>; before the label, an app's <icon>, or in an <app>
+// row the app's initial where it has none (Ui/RowIcon.qml). It has no card
+// of its own: in Settings it is a row of a Section's framed group (it reads
+// `groupRows` on what holds it, and pads itself inside the frame as a Line
+// does). The row takes the click,
 // and Return, Enter and Space while it has the focus, and sends clicked();
 // the caller flips what <checked> is bound to, whatever holds it. With the
 // focus it is lit in the focus state, so the keyboard's place shows.
@@ -25,6 +26,9 @@ ControlFace {
   // hairlines next to it (Section.qml). Settings' search alone sets it; a
   // page that lights a row of its own says so with a `lit` of its own.
   property bool found: false
+  // An app's row: where its icon is none or will not draw, the app's
+  // initial on a tile in its place, so that a list's apps line up.
+  property bool app: false
 
   readonly property bool settingsRow: true
   readonly property bool _grouped: parent ? parent.groupRows === true : false
@@ -54,6 +58,7 @@ ControlFace {
   RowIcon {
     id: picture
     source: row.icon
+    name: row.app ? row.label : ""
     anchors.verticalCenter: parent.verticalCenter
     x: row._pad
   }

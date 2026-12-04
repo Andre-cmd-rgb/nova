@@ -193,6 +193,7 @@ Column {
       delegate: Line {
         required property var modelData
         icon: root.iconOf(modelData.icon)
+        app: true
         label: modelData.name
         detail: modelData.muted ? "In use now, muted" : "In use now"
       }
@@ -219,6 +220,7 @@ Column {
         required property var modelData
         width: parent.width
         icon: root.appIcon(modelData.id)
+        app: true
         label: modelData.name
         detail: PrivacyModel.answerText(modelData.answer)
         checked: modelData.answer === "yes"
@@ -282,6 +284,7 @@ Column {
         required property var modelData
         width: parent.width
         icon: root.appIcon(modelData.id)
+        app: true
         label: modelData.name
         detail: PrivacyModel.answerText(modelData.answer)
         checked: modelData.answer === "yes"
@@ -308,6 +311,7 @@ Column {
           required property var modelData
           width: parent.width
           icon: root.appIcon(modelData.id)
+          app: true
           label: modelData.name
           detail: PrivacyModel.answerText(modelData.answer)
           checked: modelData.answer === "yes"
@@ -328,6 +332,7 @@ Column {
         id: app
         required property var modelData
         icon: root.appIcon(modelData.id)
+        app: true
         label: modelData.name
         detail: modelData.detail
 

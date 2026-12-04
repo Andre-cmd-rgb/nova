@@ -7,9 +7,10 @@ import qs.Ui
 // Section's framed group it is one of its rows: it pads itself inside the
 // frame, and is never less tall than a control and a little room above and
 // below it. <joined> leaves out the hairline that would part it from the
-// row before. Before the label, an <icon> where it names an app (an
-// image's source: shell.appLibrary's iconSource()), none where it cannot be
-// drawn.
+// row before. Before the label, an app's <icon> (an image's source:
+// shell.appLibrary's iconSource()); where there is none or it cannot be
+// drawn, an <app> row shows the app's initial instead (Ui/RowIcon.qml), and
+// another row nothing.
 //
 // The words keep the room they need on one line, up to a share of a narrow
 // window's: a control too wide to leave them that much (the displays' seven
@@ -30,6 +31,9 @@ Item {
   // hairlines next to it (Section.qml). Settings' search alone sets it; a
   // page that lights a row of its own says so with a `lit` of its own.
   property bool found: false
+  // An app's row: where its icon is none or will not draw, the app's
+  // initial on a tile in its place, so that a list's apps line up.
+  property bool app: false
   default property alias control: slot.data
 
   readonly property bool settingsRow: true
@@ -55,6 +59,7 @@ Item {
   RowIcon {
     id: picture
     source: line.icon
+    name: line.app ? line.label : ""
     x: line._padX
     anchors.verticalCenter: labels.verticalCenter
   }

@@ -1,17 +1,21 @@
 import QtQuick
 import qs.Commons
 
-// An app's icon before a row's label (Settings' Line, Ui's Toggle): <source>
-// is an image's (shell.appLibrary's iconSource()). It shows only once the
-// image has loaded, so a row whose icon cannot be drawn shows none, and
-// <room> is what it takes before the label: nothing while it is not shown.
-// Not the App Center's AppIcon (store/AppIcon.qml), which draws an initial
-// for an app with no icon.
+// The icon before a row's label (Settings' Line, Ui's Toggle): <source> is
+// an image's (shell.appLibrary's iconSource()). In an app's row (<name>, the
+// app's name) the app's initial on a tile (InitialTile.qml) stands in for an
+// icon it has not got or that will not draw, as the menu and the App Center
+// show it, so that the names of a list of apps start in one column, with
+// an icon or without. Another row shows its icon only once it has loaded,
+// and nothing in its place. <room> is what it takes before the label: the
+// same while an app's icon loads, nothing for another row without one.
 Item {
   id: icon
 
   property string source: ""
-  readonly property bool shown: !!picture.item && picture.item.status === Image.Ready
+  property string name: ""
+  readonly property bool drawn: !!picture.item && picture.item.status === Image.Ready
+  readonly property bool shown: drawn || name !== ""
   readonly property real room: shown ? width + Style.space(10) : 0
 
   width: Style.font.iconLarge
@@ -31,5 +35,13 @@ Item {
       source: icon.source
       asynchronous: true
     }
+  }
+
+  // An app's initial, where its icon is none or will not draw; nothing
+  // while it loads.
+  InitialTile {
+    anchors.fill: parent
+    name: icon.name
+    visible: icon.name !== "" && (!picture.item || picture.item.status === Image.Error || picture.item.status === Image.Null)
   }
 }
