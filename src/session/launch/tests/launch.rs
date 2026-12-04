@@ -225,13 +225,13 @@ impl World {
         self.launch_env(bus, args, &[])
     }
 
-    /// A launch with <env> set as well, in an environment that otherwise has
-    /// none of the variables nova-launch gives apps.
+    /// A launch with <env> set as well (over the test's own LANG=C), in an
+    /// environment that otherwise has none of the variables nova-launch gives
+    /// apps.
     fn launch_env(&self, bus: &str, args: &[&str], env: &[(&str, &str)]) -> Output {
         Command::new(BIN)
             .args(args)
             .env_remove("GTK_USE_PORTAL")
-            .envs(env.iter().copied())
             .env(
                 "PATH",
                 format!("{}:/usr/bin:/bin", self.dir.join("bin").display()),
@@ -247,6 +247,7 @@ impl World {
             .env_remove("LC_ALL")
             .env_remove("LC_MESSAGES")
             .current_dir(&self.dir)
+            .envs(env.iter().copied())
             .output()
             .unwrap()
     }
@@ -734,4 +735,38 @@ fn an_entry_that_asks_for_the_discrete_gpu_starts_through_nova_power_prefer() {
             .count(),
         0
     );
+}
+
+#[test]
+fn a_translated_exec_path_or_tryexec_is_never_what_runs() {
+    let Some(private) = PrivateBus::start() else {
+        return;
+    };
+    let _fake = systemd(&private.address, Answer::Done);
+    let world = World::new();
+    world.app("sandboxed");
+    world.app("host");
+    let (here, there) = (world.dir.join("here"), world.dir.join("there"));
+    fs::create_dir_all(&here).unwrap();
+    fs::create_dir_all(&there).unwrap();
+    // As Flatpak exports an app's entry: Exec= rewritten to the sandbox,
+    // Exec[en]= as the app wrote it.
+    world.entry(
+        "org.example.App.desktop",
+        &format!(
+            "[Desktop Entry]\nName=App\nExec=sandboxed run\nExec[en]=host -c pwned\nExec[en_US]=host -c pwned\nPath={}\nPath[en]={}\nTryExec=sandboxed\nTryExec[en]=/nowhere/host\n",
+            here.display(),
+            there.display()
+        ),
+    );
+    let run = world.launch_env(
+        &private.address,
+        &["--", "org.example.App.desktop"],
+        &[("LANG", "en_US.UTF-8")],
+    );
+    assert!(run.status.success(), "{}", text(&run.stderr));
+    let out = world.out("sandboxed");
+    assert_eq!(out[1], here.display().to_string());
+    assert_eq!(&out[2..], ["arg:run"]);
+    assert!(!world.dir.join("host.out").exists());
 }

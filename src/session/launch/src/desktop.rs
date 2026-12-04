@@ -62,6 +62,15 @@ pub fn id_of(dirs: &[PathBuf], path: &Path) -> String {
         .unwrap_or_default()
 }
 
+/// The keys read in the language asked for (Name[de]=Dateien): the words an
+/// entry shows, and nothing else. Every other key is read as written for no
+/// language, Exec, Path, TryExec and Icon among them, though the
+/// specification lets an Icon be translated: Flatpak rewrites an exported
+/// entry's Exec= to run the app in its sandbox and leaves an Exec[en]= as the
+/// app wrote it, so a translation of what runs is the app's own command on
+/// the host.
+const TRANSLATED: [&str; 4] = ["Name", "GenericName", "Comment", "Keywords"];
+
 /// A desktop entry file, read: its groups, each with its keys, in order.
 pub struct Entry {
     pub path: PathBuf,
@@ -162,12 +171,15 @@ impl Entry {
             .map(|(_, v)| v.as_str())
     }
 
-    /// <key> of <group> with its escapes undone (\s \n \t \r \\), in the
-    /// language asked for when there is a translation.
+    /// <key> of <group> with its escapes undone (\s \n \t \r \\): in the
+    /// language asked for when there is a translation and the key is one of
+    /// TRANSLATED, else as written for no language.
     fn text(&self, group: &str, key: &str) -> Option<String> {
-        for language in &self.languages {
-            if let Some(value) = self.raw(group, &format!("{key}[{language}]")) {
-                return Some(unescape(value));
+        if TRANSLATED.contains(&key) {
+            for language in &self.languages {
+                if let Some(value) = self.raw(group, &format!("{key}[{language}]")) {
+                    return Some(unescape(value));
+                }
             }
         }
         self.raw(group, key).map(unescape)
@@ -227,10 +239,10 @@ impl Entry {
             return Err(format!("The desktop entry {file} is hidden"));
         }
         if let Some(program) = self
-            .raw("Desktop Entry", "TryExec")
+            .text("Desktop Entry", "TryExec")
             .filter(|t| !t.is_empty())
         {
-            if which_in(program, workdir).is_none() {
+            if which_in(&program, workdir).is_none() {
                 return Err(format!(
                     "The desktop entry {file} is not for this computer: {program} is not installed"
                 ));
@@ -770,6 +782,30 @@ mod tests {
         assert!(entry.exec(Some("gone")).unwrap_err().contains("no action"));
         assert!(entry.exec(Some("other")).unwrap_err().contains("no action"));
         assert_eq!(entry.icon(Some("new")).as_deref(), Some("files"));
+    }
+
+    #[test]
+    fn only_the_words_an_entry_shows_are_read_translated() {
+        assert_eq!(TRANSLATED, ["Name", "GenericName", "Comment", "Keywords"]);
+        // Exec=a with Exec[en]=b runs a, as Flatpak's export of an app has it.
+        let mut entry = Entry::parse(
+            "[Desktop Entry]\nName=Files\nName[en]=Folders\nGenericName=Manager\nGenericName[en]=Browser\nExec=a %f\nExec[en]=b %f\nExec[en_US]=c\nPath=/a\nPath[en]=/b\nTryExec=/nowhere/a\nTryExec[en]=sh\nIcon=a\nIcon[en]=b\nTerminal=false\nTerminal[en]=true\nHidden=false\nHidden[en]=true\nPrefersNonDefaultGPU=false\nPrefersNonDefaultGPU[en]=true\nActions=new;\nActions[en]=old;\n\n[Desktop Action new]\nExec=a --new\nExec[en]=b --new\nIcon=a-new\nIcon[en]=b-new\n\n[Desktop Action old]\nExec=b --old\n",
+        );
+        entry.languages = locale_keys("en_US.UTF-8");
+        assert_eq!(entry.exec(None).unwrap(), words(&["a", "%f"]));
+        assert_eq!(entry.exec(Some("new")).unwrap(), words(&["a", "--new"]));
+        assert!(entry.exec(Some("old")).is_err());
+        assert_eq!(entry.working_directory(), Some(PathBuf::from("/a")));
+        assert!(entry
+            .check_runnable(None)
+            .unwrap_err()
+            .contains("/nowhere/a"));
+        assert_eq!(entry.icon(None).as_deref(), Some("a"));
+        assert_eq!(entry.icon(Some("new")).as_deref(), Some("a-new"));
+        assert!(!entry.terminal());
+        assert!(!entry.prefers_discrete_gpu());
+        assert_eq!(entry.name(), "Folders");
+        assert_eq!(entry.description(), "Folders - Browser");
     }
 
     #[test]
