@@ -225,10 +225,14 @@ folders() {
 }
 
 # The owner's etc/fstab once took /etc/fstab's place, and taking it out of
-# the profile left the computer with none.
+# the profile left the computer with none. So did a file named fstab and a
+# newline, or x, a newline and fstab: the list, a name a line, read it back
+# as fstab.
 @test "a profile's file never replaces one in /etc that apply did not install, so never deletes it either" {
   folder --mine my-desktop 'board_name=B650 AORUS ELITE AX'
   write_file "$NOVA_HARDWARE_LOCAL/my-desktop/etc/fstab" "the profile's"
+  write_file "$NOVA_HARDWARE_LOCAL/my-desktop/etc/fstab"$'\n' "a newline after its name"
+  write_file "$NOVA_HARDWARE_LOCAL/my-desktop/etc/x"$'\n'fstab "a newline in its name"
   write_file "$NOVA_HARDWARE_LOCAL/my-desktop/etc/modprobe.d/my-audio.conf" "options snd_hda_intel power_save=0"
   chmod 600 "$NOVA_HARDWARE_LOCAL/my-desktop/etc/modprobe.d/my-audio.conf"
   write_file "$NOVA_ROOT/etc/fstab" "the system's"
@@ -236,17 +240,53 @@ folders() {
   run "$apply"
   [ "$status" -eq 0 ]
   [[ $output == *"/etc/fstab is not one this installed, so it is left as it is"* ]]
+  [ "$(grep -c 'is passed over, as its name has a control character' <<<"$output")" -eq 2 ]
   [ "$(cat "$NOVA_ROOT/etc/fstab")" = "the system's" ]
   [ -f "$NOVA_ROOT/etc/modprobe.d/my-audio.conf" ]
+  [ "$(cd "$NOVA_ROOT/etc" && find . -type f | LC_ALL=C sort)" = "$(lines ./fstab ./modprobe.d/my-audio.conf)" ]
   [ "$(cat "$NOVA_ROOT/var/lib/nova/hardware-files")" = modprobe.d/my-audio.conf ]
-  # Taken out of the profile, it stays, as it was never the profile's.
+  # Taken out of the profile, it stays, as it was never the profile's; and
+  # the names with a newline are passed over again, so nothing names fstab.
   rm "$NOVA_HARDWARE_LOCAL/my-desktop/etc/fstab"
+  run "$apply"
+  [ "$status" -eq 0 ]
+  [[ $output != *"not one this installed"* ]]
+  [ "$(cat "$NOVA_ROOT/etc/fstab")" = "the system's" ]
+  rm "$NOVA_HARDWARE_LOCAL/my-desktop/etc/"*$'\n'*
   run "$apply"
   [ "$status" -eq 0 ]
   [ -z "$output" ]
   [ "$(cat "$NOVA_ROOT/etc/fstab")" = "the system's" ]
   # And every file it does install is 0644, whatever the profile's mode.
   [ "$(stat -c %a "$NOVA_ROOT/etc/modprobe.d/my-audio.conf")" = 644 ]
+}
+
+# A file it could not install (etc/fstab/x, where /etc/fstab is a file)
+# once stopped the run there, before it listed what it had installed. A
+# name with .. in it, not as a part, was installed and never listed.
+@test "a file apply cannot install or remove is passed over, and every one it did install is listed" {
+  folder --mine my-desktop 'board_name=B650 AORUS ELITE AX'
+  write_file "$NOVA_HARDWARE_LOCAL/my-desktop/etc/fstab/x" "below a file"
+  write_file "$NOVA_HARDWARE_LOCAL/my-desktop/etc/modprobe.d/a..b.conf" "two dots"
+  write_file "$NOVA_HARDWARE_LOCAL/my-desktop/etc/zz.conf" "last"
+  write_file "$NOVA_ROOT/etc/fstab" "the system's"
+  computer board_name='B650 AORUS ELITE AX'
+  run "$apply"
+  [ "$status" -eq 0 ]
+  [[ $output == *"nova-hw-apply: /etc/fstab/x could not be installed:"* ]]
+  [ "$(cat "$NOVA_ROOT/etc/fstab")" = "the system's" ]
+  [ "$(cat "$NOVA_ROOT/var/lib/nova/hardware-files")" = "$(lines modprobe.d/a..b.conf zz.conf)" ]
+  # Its own file made a folder by hand is left, and no longer listed; the
+  # one with dots goes as it came.
+  rm "$NOVA_ROOT/etc/zz.conf"
+  mkdir "$NOVA_ROOT/etc/zz.conf"
+  rm "$NOVA_HARDWARE_LOCAL/my-desktop/etc/zz.conf" "$NOVA_HARDWARE_LOCAL/my-desktop/etc/modprobe.d/a..b.conf"
+  run "$apply"
+  [ "$status" -eq 0 ]
+  [[ $output == *"nova-hw-apply: /etc/zz.conf is a folder now, not the file this installed, so it is left as it is"* ]]
+  [ -d "$NOVA_ROOT/etc/zz.conf" ]
+  [ ! -e "$NOVA_ROOT/etc/modprobe.d/a..b.conf" ]
+  [ ! -s "$NOVA_ROOT/var/lib/nova/hardware-files" ]
 }
 
 @test "a profile's packages are every folder's list, from the top down and the owner's last, each once" {

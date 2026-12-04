@@ -17,6 +17,11 @@
 # run installed is never replaced, so never deleted either: a profile's
 # etc/fstab, say, leaves the system's in place, with a warning.
 #
+# A file it cannot install (one whose folder in /etc is a file) or remove is
+# passed over with a warning, and the list still names every file it did
+# install, so nothing is left behind unlisted. So is a file whose name the
+# list could not hold (plain_name).
+#
 # A portable Nova (/etc/nova/portable, from nova-install --portable) takes no
 # model's files: it starts a different computer each time from the same /etc,
 # and what is right for one model can be wrong for the next.
@@ -43,6 +48,22 @@ if (($# > 1)) || [[ $# == 1 && $1 != --remove ]]; then
   exit 2
 fi
 
+# Whether a path below /etc is one this installs, and one its list may name:
+# one name a line, each part of it a plain name. The same rule on the way in
+# and on the way out, so the list reads back as written: a name with a
+# newline (x, newline, fstab) would be read as fstab and deleted, and one
+# with a . or .. part could name a file outside /etc. Control characters are
+# refused with the newline.
+plain_name() { # path
+  local part
+  local -a parts=()
+  [[ -n $1 && $1 != /* && $1 != */ && $1 != *[[:cntrl:]]* ]] || return 1
+  IFS=/ read -r -a parts <<<"$1"
+  for part in "${parts[@]}"; do
+    [[ -n $part && $part != . && $part != .. ]] || return 1
+  done
+}
+
 # Each file's path under /etc, and the file it comes from: the last folder's
 # that has one of that name.
 wanted=()
@@ -61,6 +82,10 @@ if (($# == 0)) && [[ ! -e $portable ]]; then
       [[ -n $folder && -d $folder/etc ]] || continue
       while IFS= read -r -d '' file; do
         rel=${file#"$folder/etc/"}
+        if ! plain_name "$rel"; then
+          printf 'nova-hw-apply: %q is passed over, as its name has a control character or a . or .. part\n' "$file" >&2
+          continue
+        fi
         [[ -v from[$rel] ]] || wanted+=("$rel")
         from[$rel]=$file
       done < <(find "$folder/etc" -type f -print0 | sort -z)
@@ -84,28 +109,45 @@ is_wanted() {
 # initramfs' pacman hook (90-mkinitcpio-install, limine-entry-tool's) builds
 # every kernel's image and boot entry again, so a change takes effect at the
 # next restart (tests/unit/hardware/hw.bats keeps the two in place).
+#
+# What the list names stays listed: what is still wanted, and what could not
+# be removed, to be tried again next time.
 declare -A ours=()
+listed=()
 if [[ -f $manifest ]]; then
-  while IFS= read -r rel; do
-    [[ -n $rel && $rel != /* && $rel != *..* ]] || continue
+  while IFS= read -r rel || [[ -n $rel ]]; do
+    plain_name "$rel" || continue
     ours[$rel]=1
-    is_wanted "$rel" || rm -f -- "$root/etc/$rel"
+    is_wanted "$rel" && continue
+    path=$root/etc/$rel
+    if [[ ! -e $path && ! -L $path ]]; then
+      continue
+    elif [[ -d $path && ! -L $path ]]; then
+      echo "nova-hw-apply: /etc/$rel is a folder now, not the file this installed, so it is left as it is" >&2
+    elif ! err=$(rm -f -- "$path" 2>&1); then
+      echo "nova-hw-apply: /etc/$rel, which a profile no longer has, could not be removed: ${err#rm: }" >&2
+      listed+=("$rel")
+    fi
   done <"$manifest"
 fi
 
-installed=()
 for rel in "${wanted[@]}"; do
-  if [[ ! -v ours[$rel] && ( -e $root/etc/$rel || -L $root/etc/$rel ) ]]; then
+  path=$root/etc/$rel
+  if [[ ! -v ours[$rel] && ( -e $path || -L $path ) ]]; then
     echo "nova-hw-apply: /etc/$rel is not one this installed, so it is left as it is, not replaced by ${from[$rel]}" >&2
     continue
   fi
-  install -Dm644 "${from[$rel]}" "$root/etc/$rel"
-  installed+=("$rel")
+  # -T: a folder in the file's place is not one to install into.
+  if ! err=$(install -DTm644 -- "${from[$rel]}" "$path" 2>&1); then
+    echo "nova-hw-apply: /etc/$rel could not be installed: ${err#install: }" >&2
+    continue
+  fi
+  listed+=("$rel")
 done
 
 mkdir -p "${manifest%/*}"
-if ((${#installed[@]})); then
-  printf '%s\n' "${installed[@]}" >"$manifest.new"
+if ((${#listed[@]})); then
+  printf '%s\n' "${listed[@]}" >"$manifest.new"
 else
   : >"$manifest.new"
 fi

@@ -49,7 +49,7 @@ Every folder from the top down to the profile applies, the maker's first and the
 |---|---|---|
 | `match` | which computers the folder is for | each folder's is its own |
 | `packages` | Arch packages, one a line, `#` for comments: the installer installs them and `nova update` keeps them installed | all of them count, top first |
-| `etc/` | files for `/etc` (modprobe, NetworkManager, boot entries, `nova/power.conf.d`), copied there by `nova-hw-apply` at every install and update of Nova, readable by all (0644, whatever the profile's mode), and removed again when they are gone from the profile. A file already in `/etc` that `nova-hw-apply` did not put there is never replaced, so never removed: it says so and leaves it | the lower folder's file replaces the upper one's of the same path |
+| `etc/` | files for `/etc` (modprobe, NetworkManager, boot entries, `nova/power.conf.d`), copied there by `nova-hw-apply` at every install and update of Nova, readable by all (0644, whatever the profile's mode), and removed again when they are gone from the profile. A file already in `/etc` that `nova-hw-apply` did not put there is never replaced, so never removed: it says so and leaves it. So it does with a file it cannot install (one whose folder in `/etc` is a file) and a file whose name has a control character, such as a newline | the lower folder's file replaces the upper one's of the same path |
 | `hyprland.lua` | Hyprland settings, run as Hyprland loads its config: a display's scale, the environment of what it starts | each runs, top first, so the lower one wins |
 | `uwsm-env` | the session's environment before Hyprland starts, installed as `/usr/share/uwsm/env.d/20-nova-<folder>` | each is its own file |
 
