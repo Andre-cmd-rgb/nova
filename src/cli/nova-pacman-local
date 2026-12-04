@@ -1,0 +1,124 @@
+# shellcheck shell=bash
+# nova-pacman-local: what pacman's local database says of the packages
+# installed, read from its files. Sourced, never run: by nova update (the
+# version of Nova installed) and by the shell's hidden-entries.sh (the
+# helpers the menu hides). Each answer is one pacman -Q, -Qqd, -Qi or -Qo
+# would give; pacman, asked, starts gpgconf three times, gpg three times and
+# gpgsm as it starts, whatever the question: seven programs, for a file read.
+#
+# The database is a folder a package, <name>-<version>, its version
+# <pkgver>-<pkgrel> (with an epoch, <epoch>:<pkgver>-<pkgrel>), neither
+# part with a dash in it. In the folder, desc says the package, a section a
+# key ("%NAME%", "%REASON%", "%DEPENDS%"), its values a line each, up to an
+# empty line; and files, in its "%FILES%", the paths it installed, without
+# the leading /, a folder's with a / at its end. A package being installed
+# or removed is not in it, or is there whole: pacman writes its folder after
+# its files and removes it before them.
+#
+# NOVA_PACMAN_DB names another database, a test's.
+
+pacman_local_db() { printf '%s' "${NOVA_PACMAN_DB:-/var/lib/pacman/local}"; }
+
+# The folder of the package installed by <name>; none, a failure.
+pacman_local_dir() { # name
+  local db dir rest
+  db=$(pacman_local_db)
+  for dir in "$db/$1"-*; do
+    rest=${dir#"$db/$1"-}
+    # <version> alone: one dash, between pkgver and pkgrel. A longer name
+    # that begins with this one's ("nova-greeter" for "nova") has more.
+    [[ $rest == *-* && ${rest%-*} != *-* && -r $dir/desc ]] || continue
+    printf '%s' "$dir"
+    return 0
+  done
+  return 1
+}
+
+# The version installed of <name>, as pacman -Q prints it: "1.0.0-1".
+pacman_local_version() { # name
+  local dir
+  dir=$(pacman_local_dir "$1") || return 1
+  printf '%s\n' "${dir#"$(pacman_local_db)/$1-"}"
+}
+
+# The values of <section> in each of <desc>..., a line each: <section>'s
+# lines, from after its key to the empty line that ends it.
+pacman_local_section() { # section desc...
+  local section=$1
+  shift
+  (($#)) || return 0
+  awk -v key="%$section%" '
+    FNR == 1 { on = 0 }
+    $0 == key { on = 1; next }
+    on && $0 == "" { on = 0 }
+    on { print }
+  ' "$@" 2>/dev/null
+}
+
+# The packages installed as another's dependency (pacman -Qqd), a name a
+# line: their desc says %REASON% 1. One awk reads every desc.
+pacman_local_dependencies() {
+  local db
+  db=$(pacman_local_db)
+  local -a descs=("$db"/*/desc)
+  [[ -e ${descs[0]} ]] || return 0
+  awk '
+    FNR == 1 { name = ""; section = "" }
+    /^%[A-Z0-9]+%$/ { section = $0; next }
+    $0 == "" { section = ""; next }
+    section == "%NAME%" { name = $0 }
+    section == "%REASON%" && $0 == "1" && name != "" { print name }
+  ' "${descs[@]}" 2>/dev/null
+}
+
+# What the package installed by <name> depends on, a name a line, without
+# its versions ("nautilus>=49" is nautilus): pacman -Qi's Depends On.
+pacman_local_depends() { # name
+  local dir
+  dir=$(pacman_local_dir "$1") || return 1
+  pacman_local_section DEPENDS "$dir/desc" | sed -E 's/[<>=:].*//'
+}
+
+# Which of <package>... installed each of <path>... (absolute paths), as
+# "<package> <path>" lines, where pacman -Qo would say so: only those
+# packages' lists are looked at, not every package's. The database's folder
+# is listed once, whatever the number of packages; grep (fixed strings,
+# whole lines) finds which lists have one of the paths, and awk reads those
+# alone for which. On a computer with some 800 packages, 700 of them
+# dependencies, that is 0.04 s, where a lookup a package took 1.2 s and an
+# awk through every list 0.2 s.
+pacman_local_owners() { # package... -- path...
+  local -A named=() owner=()
+  local -a patterns=() lists=()
+  local db dir name path list
+  while (($#)) && [[ $1 != -- ]]; do
+    named[$1]=1
+    shift
+  done
+  (($# > 1 && ${#named[@]})) || return 0
+  shift
+  db=$(pacman_local_db)
+  for dir in "$db"/*/; do
+    dir=${dir%/}
+    # <name>-<pkgver>-<pkgrel>, neither of the last two with a dash in it.
+    name=${dir##*/}
+    name=${name%-*}
+    name=${name%-*}
+    [[ -n ${named[$name]+set} && -r $dir/files ]] && owner[$dir/files]=$name
+  done
+  ((${#owner[@]})) || return 0
+  # The paths as the lists write them: no leading /.
+  for path; do patterns+=(-e "${path#/}"); done
+  # Each list after its package's name, set as awk comes to it.
+  while IFS= read -r -d '' list; do
+    lists+=("package=${owner[$list]}" "$list")
+  done < <(grep -F -x -l -Z "${patterns[@]}" -- "${!owner[@]}" 2>/dev/null)
+  ((${#lists[@]})) || return 0
+  printf '%s\n' "$@" | awk '
+    NR == FNR { want[substr($0, 2)] = $0; next }
+    FNR == 1 { on = 0 }
+    $0 == "%FILES%" { on = 1; next }
+    on && $0 == "" { on = 0 }
+    on && ($0 in want) { print package, want[$0] }
+  ' - "${lists[@]}" 2>/dev/null
+}
