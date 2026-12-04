@@ -615,6 +615,31 @@ fn previews(paths: &Paths) -> Result<Vec<PathBuf>> {
     Ok(previews)
 }
 
+/// The login screen's copy of the theme in use's `file`, printed for
+/// nova-theme-apply's mirror, which all can read: colors.toml, shell.toml or
+/// chromium.theme, each made from the theme's palette as nova-theme reads it
+/// (every value of its key's shape), never copied. colors.toml is its keys,
+/// resolved; the other two Nova's own templates, rendered with it. A theme's
+/// own file could be a link to a secret of the user's, or hold anything the
+/// theme brought: the adaptive theme's colors.toml names its photo.
+pub fn greeter_file(paths: &Paths, file: &str) -> Result<String> {
+    let palette = Palette::load(&paths.theme().join("colors.toml"))?;
+    match file {
+        "colors.toml" => Ok(format!(
+            "# The login screen's colors: the theme's, as nova-theme reads them.\n{}",
+            palette.to_toml()
+        )),
+        "shell.toml" | "chromium.theme" => {
+            let tpl = paths.share.join("templates").join(format!("{file}.tpl"));
+            let text = fs::read_to_string(&tpl).context(tpl.display())?;
+            Ok(template::render(&text, &palette))
+        }
+        _ => Err(Error::usage(format!(
+            "greeter-file makes colors.toml, shell.toml or chromium.theme, not '{file}'"
+        ))),
+    }
+}
+
 /// Opens the theme picker and applies the choice.
 pub fn pick(paths: &Paths) -> Result<()> {
     let previews = previews(paths)?;

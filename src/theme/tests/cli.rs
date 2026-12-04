@@ -370,6 +370,68 @@ fn a_link_to_a_file_that_is_gone_in_the_users_theme_does_not_stop_the_switch() {
     assert!(fs::symlink_metadata(theme.join("backgrounds/gone.png")).is_err());
 }
 
+// A theme's file that is a link could name any file of the user's: a
+// downloaded theme whose shell.toml linked to the SSH key had the key copied
+// into the theme in use, and from there into the login screen's mirror,
+// which all can read (nova-theme-apply), and its gtk4.css into the GTK
+// folder Flatpak apps are shown. A link in a theme is left out now, and the
+// mirror's files are made from the palette (greeter-file).
+#[test]
+fn a_themes_link_to_a_secret_reaches_neither_the_theme_nor_the_login_screen() {
+    let s = Sandbox::new();
+    let key = s.root.join("home/.ssh/id_ed25519");
+    fs::create_dir_all(key.parent().unwrap()).unwrap();
+    fs::write(&key, "-----BEGIN OPENSSH PRIVATE KEY-----\nsecret\n").unwrap(); // nova-ci: fake
+    let evil = s.root.join("home/.config/nova/themes/evil");
+    fs::create_dir_all(&evil).unwrap();
+    fs::copy(
+        Path::new(REPO).join("theme/palettes/nord/colors.toml"),
+        evil.join("colors.toml"),
+    )
+    .unwrap();
+    std::os::unix::fs::symlink("../../../../.ssh/id_ed25519", evil.join("shell.toml")).unwrap();
+    std::os::unix::fs::symlink(&key, evil.join("gtk4.css")).unwrap();
+
+    let out = s.run(&["set", "evil"]);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    // Nova renders the two files the theme's links stood for.
+    let theme = s.state().join("current/theme");
+    for file in ["shell.toml", "gtk4.css"] {
+        let made = fs::read_to_string(theme.join(file)).unwrap();
+        assert!(!made.contains("PRIVATE KEY"), "{file}: {made}");
+        assert!(!fs::symlink_metadata(theme.join(file)).unwrap().is_symlink());
+    }
+    let said = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        said.contains("evil/shell.toml: a link, which is not followed here"),
+        "{said}"
+    );
+    assert!(fs::read_to_string(theme.join("shell.toml"))
+        .unwrap()
+        .contains("[borders]"));
+
+    // The login screen's files, from the palette.
+    let colors = s.ok(&["greeter-file", "colors.toml"]);
+    assert!(colors.contains("\nbackground = \"#2e3440\"\n"), "{colors}");
+    assert!(colors.lines().skip(1).all(|l| l
+        .split_once(" = \"")
+        .is_some_and(|(_, v)| v.ends_with('"') && !v[..v.len() - 1].contains('"'))));
+    assert_eq!(s.ok(&["greeter-file", "chromium.theme"]), "46,52,64\n");
+    let shell = s.ok(&["greeter-file", "shell.toml"]);
+    assert!(
+        shell.contains("[borders]") && !shell.contains("PRIVATE KEY"),
+        "{shell}"
+    );
+    assert_eq!(
+        s.run(&["greeter-file", "id_ed25519"]).status.code(),
+        Some(2)
+    );
+}
+
 #[test]
 fn rejects_bad_and_unknown_names() {
     let s = Sandbox::new();

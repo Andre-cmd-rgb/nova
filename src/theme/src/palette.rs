@@ -123,6 +123,14 @@ impl Palette {
         self.colors.iter().map(|(k, v)| (k.as_str(), v.as_str()))
     }
 
+    /// Every key, resolved, as the lines of a colors.toml. Each value is of
+    /// its key's shape (valid_value), so none holds a quote.
+    pub fn to_toml(&self) -> String {
+        self.iter()
+            .map(|(k, v)| format!("{k} = \"{v}\"\n"))
+            .collect()
+    }
+
     /// A palette from the text of a colors.toml; what it cannot read is left
     /// out without a word.
     pub fn from_text(text: &str) -> Palette {

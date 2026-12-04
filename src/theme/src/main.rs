@@ -61,6 +61,9 @@ Usage: nova-theme <command> [args]
                             through no link an app could have made; for a
                             copy of Nova's wallpaper drawn for the screens,
                             the installed one
+  greeter-file <file>       print the login screen's copy of the theme's
+                            colors.toml, shell.toml or chromium.theme, made
+                            from its palette
   color [--file <colors.toml>] (--all | <key> [fallback])
                             resolve palette colors, by default the current theme's
   mix <#a> <#b> <amount>    blend a toward b by a fraction (0.3) or percent (30%)
@@ -171,6 +174,10 @@ fn run(args: &[&str]) -> Result<()> {
         _ => {
             let paths = Paths::from_env()?;
             match args {
+                ["greeter-file", file] => {
+                    print!("{}", theme::greeter_file(&paths, file)?);
+                    Ok(())
+                }
                 ["set", name] => theme::set(&paths, name),
                 ["refresh"] => theme::refresh(&paths),
                 ["list"] => print_lines(theme::list(&paths)),
