@@ -380,12 +380,22 @@ function status(app, installed, jobs, waiting) {
   return out
 }
 
+// A desktop entry's ID, as nova-launch takes one, and a Flatpak app's.
+var ENTRY_ID = /^[A-Za-z0-9_][A-Za-z0-9_.-]*\.desktop$/
+var FLATPAK_ID = /^[A-Za-z_][A-Za-z0-9_-]*(\.[A-Za-z_][A-Za-z0-9_-]*)+$/
+
 // What opens it: Flathub's app by its ID; one from Arch by the desktop entry
 // its package installs, which can be named otherwise than Flathub's
-// (firefox.desktop); Nova's by its own.
+// (firefox.desktop); Nova's by its own. Only by an ID, which the catalog
+// names: a word with a "/" in it, or one that starts with a "-", is opened by
+// nothing, as a catalog that was changed on the disk could name an entry
+// file of its own, or an option, there.
 function launchWords(app, from) {
   if (!app || !from) return []
-  if (from.kind === "flathub") return ["nova-launch", "--", "flatpak", "run", from.app]
+  if (from.kind === "flathub") {
+    var id = String(from.app || "")
+    return FLATPAK_ID.test(id) ? ["nova-launch", "--", "flatpak", "run", id] : []
+  }
   var desktop = String(app.desktop || "")
   if (from.kind === "arch") {
     var own = (app.sources || []).filter(function (s) { return s.kind === "arch" && s.package === from.package })[0]
@@ -393,7 +403,7 @@ function launchWords(app, from) {
   }
   if (!desktop) return []
   if (!/\.desktop$/.test(desktop)) desktop += ".desktop"
-  return ["nova-launch", "--", desktop]
+  return ENTRY_ID.test(desktop) ? ["nova-launch", "--", desktop] : []
 }
 
 // The page's facts, in order: [{ label, value }], the empty ones left out:

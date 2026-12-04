@@ -88,7 +88,7 @@ struct Plan {
     workdir: Option<PathBuf>,
 }
 
-/// <word> is meant as a desktop entry: an id, with an action maybe, or a path.
+/// <word> is meant as a desktop entry: an id, with an action maybe.
 fn entry_word(word: &str) -> Option<(&str, Option<&str>)> {
     if let Some(id) = word.strip_suffix(".desktop") {
         return (!id.is_empty()).then_some((word, None));
@@ -98,6 +98,10 @@ fn entry_word(word: &str) -> Option<(&str, Option<&str>)> {
     Some((&word[..end], Some(action).filter(|a| !a.is_empty())))
 }
 
+/// An entry is opened by its id alone, never by a path: a word with a "/"
+/// is no id. The words after -- are what the menu, the App Center and the
+/// crash notice were given, and an entry file anywhere else runs what it
+/// says, as the account.
 fn id_is_valid(id: &str) -> bool {
     id.chars()
         .all(|c| c.is_ascii_alphanumeric() || "_.+-".contains(c))
@@ -105,7 +109,7 @@ fn id_is_valid(id: &str) -> bool {
 
 /// The plan for the entry named by <word>, with <files> for its codes.
 fn entry_plan(word: &str, files: &[OsString]) -> Result<Plan, String> {
-    let (id_or_path, action) = entry_word(word).expect("an entry word");
+    let (id, action) = entry_word(word).expect("an entry word");
     if let Some(action) = action {
         if !action
             .chars()
@@ -114,32 +118,11 @@ fn entry_plan(word: &str, files: &[OsString]) -> Result<Plan, String> {
             return Err(format!("{action} is not the name of a desktop action"));
         }
     }
-    let dirs = desktop::application_dirs();
-    let as_path = if id_or_path.contains('/') {
-        Some(expand_home(id_or_path))
-    } else if !id_is_valid(id_or_path) && Path::new(id_or_path).is_file() {
-        Some(PathBuf::from("./").join(id_or_path))
-    } else {
-        None
-    };
-    let (path, id) = match as_path {
-        Some(path) => {
-            if !path.is_file() {
-                return Err(format!("There is no desktop entry file {}", path.display()));
-            }
-            let absolute = env::current_dir().map_or(path.clone(), |d| d.join(&path));
-            let id = desktop::id_of(&dirs, &absolute);
-            (path, id)
-        }
-        None => {
-            if !id_is_valid(id_or_path) {
-                return Err(format!("{id_or_path} is not a desktop entry id"));
-            }
-            let path = desktop::find(&dirs, id_or_path)
-                .ok_or_else(|| format!("There is no desktop entry {id_or_path}"))?;
-            (path, id_or_path.to_owned())
-        }
-    };
+    if !id_is_valid(id) {
+        return Err(format!("{id} is not a desktop entry id"));
+    }
+    let path = desktop::find(&desktop::application_dirs(), id)
+        .ok_or_else(|| format!("There is no desktop entry {id}"))?;
     let entry = Entry::read(&path)?;
     // Where the app runs: its Path, and what is relative in the entry is
     // relative to that.
@@ -187,18 +170,11 @@ fn entry_plan(word: &str, files: &[OsString]) -> Result<Plan, String> {
     }
     Ok(Plan {
         commands,
-        app: id.strip_suffix(".desktop").unwrap_or(&id).to_owned(),
+        app: id.strip_suffix(".desktop").unwrap_or(id).to_owned(),
         description: entry.description(),
         source_path: Some(source),
         workdir,
     })
-}
-
-fn expand_home(path: &str) -> PathBuf {
-    match (path.strip_prefix("~/"), env::var_os("HOME")) {
-        (Some(rest), Some(home)) => Path::new(&home).join(rest),
-        _ => PathBuf::from(path),
-    }
 }
 
 /// The plan for a command as it is.

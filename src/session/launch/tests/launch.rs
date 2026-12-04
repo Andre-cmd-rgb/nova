@@ -770,3 +770,46 @@ fn a_translated_exec_path_or_tryexec_is_never_what_runs() {
     assert_eq!(&out[2..], ["arg:run"]);
     assert!(!world.dir.join("host.out").exists());
 }
+
+#[test]
+fn an_entry_is_opened_by_its_id_alone_never_by_a_path() {
+    let Some(private) = PrivateBus::start() else {
+        return;
+    };
+    let fake = systemd(&private.address, Answer::Done);
+    let world = World::new();
+    notifier(&world);
+    world.app("planted");
+    let entry = "[Desktop Entry]\nName=P\nExec=planted\n";
+    // Beside the folder of entries, in the folder it was run in, and in one
+    // the App Center's catalog could name.
+    for file in [
+        world.dir.join("share/planted.desktop"),
+        world.dir.join("planted.desktop"),
+        world.dir.join("my planted.desktop"),
+        world.dir.join("cache/planted.desktop"),
+    ] {
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(file, entry).unwrap();
+    }
+    let absolute = world.dir.join("cache/planted.desktop");
+    for word in [
+        absolute.to_str().unwrap(),
+        "./planted.desktop",
+        "cache/planted.desktop",
+        "my planted.desktop",
+        "..-planted.desktop",
+        "../planted.desktop:new",
+    ] {
+        let run = world.launch(&private.address, &["--", word]);
+        assert_eq!(run.status.code(), Some(1), "{word}");
+        let said = text(&run.stderr);
+        assert!(
+            said.contains("is not a desktop entry id")
+                || said.contains("There is no desktop entry"),
+            "{word}: {said}"
+        );
+    }
+    assert!(!world.dir.join("planted.out").exists());
+    assert_eq!(fake.calls.lock().unwrap().len(), 0);
+}

@@ -27,13 +27,21 @@ pub fn application_dirs() -> Vec<PathBuf> {
 
 /// The file of entry <id> (org.example.App.desktop) under <dir>. A "-" in an
 /// id may be a "/": org.example-App.desktop is org/example-App.desktop or
-/// org-example/App.desktop too.
+/// org-example/App.desktop too. Only a folder of that name in <dir> is
+/// looked in: never "." or "..", so ..-..-..-tmp-x.desktop is no file
+/// outside the folders of entries.
 fn find_in(dir: &Path, id: &str) -> Option<PathBuf> {
+    if id.contains('/') {
+        return None;
+    }
     let direct = dir.join(id);
     if direct.is_file() {
         return Some(direct);
     }
     for (at, _) in id.match_indices('-') {
+        if matches!(&id[..at], "" | "." | "..") {
+            continue;
+        }
         let folder = dir.join(&id[..at]);
         if folder.is_dir() {
             if let Some(found) = find_in(&folder, &id[at + 1..]) {
@@ -47,19 +55,6 @@ fn find_in(dir: &Path, id: &str) -> Option<PathBuf> {
 /// The first file of entry <id> in <dirs>.
 pub fn find(dirs: &[PathBuf], id: &str) -> Option<PathBuf> {
     dirs.iter().find_map(|dir| find_in(dir, id))
-}
-
-/// The id a file in one of <dirs> has: its path under the folder, with "/"
-/// as "-"; or its own name, for a file elsewhere.
-pub fn id_of(dirs: &[PathBuf], path: &Path) -> String {
-    for dir in dirs {
-        if let Ok(rest) = path.strip_prefix(dir) {
-            return rest.to_string_lossy().replace('/', "-");
-        }
-    }
-    path.file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_default()
 }
 
 /// The keys read in the language asked for (Name[de]=Dateien): the words an
@@ -842,11 +837,28 @@ mod tests {
             Some(dir.join("kde/sub/app.desktop"))
         );
         assert_eq!(find(&dirs, "kde-sub-gone.desktop"), None);
-        assert_eq!(
-            id_of(&dirs, &dir.join("kde/sub/app.desktop")),
-            "kde-sub-app.desktop"
-        );
-        assert_eq!(id_of(&dirs, Path::new("/elsewhere/x.desktop")), "x.desktop");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn an_id_never_names_a_file_outside_the_folders_of_entries() {
+        let dir = std::env::temp_dir().join(format!("nova-launch-out-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("share/applications/kde")).unwrap();
+        fs::write(dir.join("planted.desktop"), "").unwrap();
+        fs::write(dir.join("share/planted.desktop"), "").unwrap();
+        let dirs = vec![dir.join("share/applications")];
+        for id in [
+            "..-..-planted.desktop",
+            "..-planted.desktop",
+            "kde-..-..-planted.desktop",
+            ".-..-planted.desktop",
+            "-..-planted.desktop",
+            "../planted.desktop",
+            "kde/../../planted.desktop",
+        ] {
+            assert_eq!(find(&dirs, id), None, "{id}");
+        }
         let _ = fs::remove_dir_all(&dir);
     }
 }
