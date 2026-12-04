@@ -1,8 +1,39 @@
 #!/bin/bash
 
 # nova:summary=Close every window, then end the session
+# nova:args=[--anyway]
 
 set -euo pipefail
+
+self=$(readlink -f "${BASH_SOURCE[0]}")
+case ${1:-} in
+  '' | --anyway) ;;
+  *)
+    echo "Usage: nova-system-logout [--anyway]" >&2
+    exit 2
+    ;;
+esac
+
+# What apps hold off the end of the session through the desktop portal
+# (Files while it copies, an editor with unsaved text: nova-sessiond's
+# inhibit.rs lists them), each as "app: reason". Said before a window closes,
+# with a button to log out anyway (--anyway), which closes them as it goes.
+holders() {
+  local listing=${XDG_RUNTIME_DIR:-/run/user/$UID}/nova/session-inhibitors
+  [[ -r $listing ]] || return 0
+  awk -F '\t' '$1 == "logout" { print $2 ($3 == "" ? "" : ": " $3) }' "$listing"
+}
+
+held=$([[ ${1:-} == --anyway ]] || holders)
+if [[ -n $held ]]; then
+  # The notice's text is markup: a name with < or & in it is shown as it is.
+  held=${held//&/\&amp;}
+  held=${held//</\&lt;}
+  # The button alone does it: a click on the notice only closes it.
+  nova-notification-send -u critical -g 󰍃 -- "Not logging out yet" "$held" \
+    --buttons "$(jq -nc --arg self "$self" '[{says: "Log Out Anyway", argv: [$self, "--anyway"]}]')"
+  exit 1
+fi
 
 # The session ends two seconds from now in a process of its own, whatever
 # becomes of this one: it may be running in one of the windows closed below.

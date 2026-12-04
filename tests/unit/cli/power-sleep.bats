@@ -15,6 +15,7 @@ setup() {
   mkdir -p "$SCRATCH/bin"
   stub pkexec '"$@"'
   stub systemctl
+  stub nova-system-sleep
   # logind: the lid's actions and whether it can hibernate, from files.
   stub busctl 'case $* in
   *HandleLidSwitchExternalPower) echo "s \"$(<"$SCRATCH/lid-ac")\"" ;;
@@ -157,7 +158,7 @@ cli() { "$REPO_ROOT/src/cli/bin/nova-power-$1" "${@:2}"; }
   grep -qx 'nova-menu toggle system' "$CALLS"
   cli button sleep
   cli button press
-  grep -qx 'systemctl sleep' "$CALLS"
+  grep -qx 'nova-system-sleep ' "$CALLS"
   cli button off
   cli button press
   grep -qx 'nova-system-shutdown ' "$CALLS"

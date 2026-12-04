@@ -4,8 +4,8 @@
 # the lock it opens nothing (the menu, or a shutdown that talks to the user
 # and closes windows), while sleep still sleeps; with the shell silent, a
 # shutdown goes by the compositor's word. The shell's lock status, the
-# compositor's, the menu, the shutdown and systemctl are stubs that note their
-# calls.
+# compositor's, the menu, the shutdown and the sleep are stubs that note
+# their calls.
 
 load ../test_helper
 
@@ -13,7 +13,7 @@ setup() {
   setup_scratch
   export HOME=$SCRATCH/home XDG_CONFIG_HOME=$SCRATCH/home/.config CALLS=$SCRATCH/calls LOCK=$SCRATCH/lock HYPR_LOCK=$SCRATCH/hypr-lock
   mkdir -p "$HOME" "$SCRATCH/bin"
-  for name in nova-menu nova-system-shutdown systemctl; do
+  for name in nova-menu nova-system-shutdown nova-system-sleep; do
     printf '#!/bin/sh\necho "%s $*" >>"$CALLS"\n' "$name" >"$SCRATCH/bin/$name"
   done
   # The shell's answer, as the lock has it: the file's words, or no answer.
@@ -58,13 +58,16 @@ press() { # choice lock-status|none
 @test "unlocked, a press does what was chosen" {
   [ "$(press menu '{"locked":false}')" = 'nova-menu toggle system' ]
   [ "$(press off '{"locked":false}')" = 'nova-system-shutdown ' ]
-  [ "$(press sleep '{"locked":false}')" = 'systemctl sleep' ]
+  [ "$(press sleep '{"locked":false}')" = 'nova-system-sleep ' ]
 }
 
-@test "behind the lock, a press opens nothing, and sleep still sleeps" {
+# Behind the lock, sleep goes to nova-system-sleep as unlocked: no app's
+# hold stops it (its notice could not be seen over the lock), only logind's
+# sleep lock, a shutdown under way.
+@test "behind the lock, a press opens nothing, and sleep goes on to sleep, past what apps hold" {
   [ "$(press menu '{"locked":true,"secure":true}')" = '' ]
   [ "$(press off '{"locked":true,"secure":true}')" = '' ]
-  [ "$(press sleep '{"locked":true,"secure":true}')" = 'systemctl sleep' ]
+  [ "$(press sleep '{"locked":true,"secure":true}')" = 'nova-system-sleep ' ]
 }
 
 @test "a shell that is not locked but cannot say yet that the session is open counts as not answering" {
@@ -73,7 +76,7 @@ press() { # choice lock-status|none
   echo 0 >"$HYPR_LOCK"
   [ "$(press menu '{"locked":false,"open":false}')" = '' ]
   [ "$(press off '{"locked":false,"open":false}')" = '' ]
-  [ "$(press sleep '{"locked":false,"open":false}')" = 'systemctl sleep' ]
+  [ "$(press sleep '{"locked":false,"open":false}')" = 'nova-system-sleep ' ]
   # With no lock in the compositor a shutdown needs no shell; the menu waits.
   echo 1 >"$HYPR_LOCK"
   [ "$(press off '{"locked":false,"open":false}')" = 'nova-system-shutdown ' ]
@@ -88,7 +91,7 @@ press() { # choice lock-status|none
   [ "$(press menu none)" = '' ]
   [ "$(press off none)" = '' ]
   [ "$(press off 'not json')" = '' ]
-  [ "$(press sleep none)" = 'systemctl sleep' ]
+  [ "$(press sleep none)" = 'nova-system-sleep ' ]
   rm -f "$HYPR_LOCK"
   [ "$(press off none)" = '' ]
   # Hyprland holds none: the screen is open, and a shutdown needs no shell.

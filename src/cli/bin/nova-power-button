@@ -55,7 +55,7 @@ case "$#:${1:-}" in
     ;;
   1:press)
     choice=$(current)
-    [[ $choice == sleep ]] && exec systemctl sleep
+    [[ $choice == sleep ]] && exec nova-system-sleep
     open_for "$choice" || exit 0
     case $choice in
       off) exec nova-system-shutdown ;;
