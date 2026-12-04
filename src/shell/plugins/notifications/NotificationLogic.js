@@ -250,6 +250,24 @@ var ROLES = ["id", "originalId", "app", "appIcon", "summary", "body", "image", "
 var SHOWN = ROLES.slice(2, 13)
 var TEXTS = ROLES.slice(2, 8)
 
+// The most characters a row keeps of each text a sender gives, on arrival
+// and read back from a file. A body of 128 KiB did not fit in the one
+// argument files.sh is given a toast's file as (the kernel's most), and the
+// file was never written. A name (an icon's, a picture's path) cut short
+// would name nothing: one longer is none.
+var MOST = { app: 256, appIcon: 4096, summary: 1024, body: 4096, image: 4096, glyph: 256 }
+var NAMES = ["appIcon", "image", "glyph"]
+
+function keptText(role, value) {
+  var text = String(value || "")
+  if (text.length <= MOST[role]) return text
+  if (NAMES.indexOf(role) >= 0) return ""
+  var end = MOST[role] - 1
+  var last = text.charCodeAt(end - 1)
+  if (last >= 0xD800 && last <= 0xDBFF) end--
+  return text.slice(0, end) + "…"
+}
+
 // A timeout or a time as a number: 0 for none, below nothing, or not a
 // number at all.
 function amount(value) {
@@ -263,7 +281,7 @@ function amount(value) {
 function historyRow(value) {
   var kept = value || {}
   var row = { id: kept.id || 0, originalId: kept.originalId || kept.id || 0 }
-  TEXTS.forEach(role => row[role] = kept[role] || "")
+  TEXTS.forEach(role => row[role] = keptText(role, kept[role]))
   row.execArgv = ""
   row.buttons = ""
   row.urgency = typeof kept.urgency === "number" ? kept.urgency : NORMAL

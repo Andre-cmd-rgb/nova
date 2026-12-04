@@ -46,6 +46,13 @@ thread, a file's copy in the background (`Util.loadsAsync`): Quickshell's map
 of the pictures it holds has no lock, and one loaded on Qt's image thread
 while its sender closed the notification could crash the shell.
 
+What a sender says is cut on arrival (`NotificationLogic.js`, `MOST`): a body
+at 4096 characters, a summary at 1024, the app's name at 256; an icon's or a
+picture's name longer than a path is none. A toast's file is one argument to
+`files.sh`, which the kernel takes up to 128 KiB. The file jobs run one at a
+time, and one that cannot start at all is over all the same, so the jobs
+after it run (`tests/qml/notifications-big-test.qml`).
+
 ## What a notification runs
 
 A toast of Nova's own can run a command when it is clicked (Super+Alt+comma
