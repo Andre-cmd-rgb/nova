@@ -171,10 +171,19 @@ le32() { od -An -tu4 --endian=little -j "$2" -N4 "$1" | tr -d ' '; }
 }
 
 # So the package's CRX can be built again and compared, on any computer.
+# A second apart: each build's files are new, with a change time (ctime) of
+# their own, which no touch can set; the zip must hold none of it.
 @test "two builds make the same bytes, and the zip names no builder" {
   build "$SCRATCH/one"
+  sleep 1.1
   build "$SCRATCH/two"
   cmp "$SCRATCH/one/nova-adblock.crx" "$SCRATCH/two/nova-adblock.crx"
+  # Each entry's Info-ZIP time field ("UT") holds its modification time
+  # alone (flags 1): no access or change time.
+  run grep -caP 'UT[\x05\x09\x0d]\x00[\x02-\x07]' "$SCRATCH/one/nova-adblock.crx"
+  [ "$output" -eq 0 ]
+  run grep -caP 'UT\x05\x00\x01' "$SCRATCH/one/nova-adblock.crx"
+  [ "$output" -gt 0 ]
   # Each entry's Info-ZIP Unix field ("ux", version 1, 4-byte ids) holds
   # owner 0 and group 0, not the builder's.
   run grep -caP 'ux\x0b\x00\x01\x04' "$SCRATCH/one/nova-adblock.crx"

@@ -94,11 +94,20 @@ jq --arg key "$(base64 -w0 "$work/public.der")" --slurpfile off "$work/exclusion
   '. + {key: $key} | .content_scripts[0] += {exclude_matches: $off[0].matches, exclude_globs: $off[0].globs}' \
   "$manifest" >"$ext/manifest.json"
 
-# The zip: every file dated, moded and owned alike, in name order.
-find "$ext" -type f -exec chmod 644 {} + -exec touch -h -d '1980-01-02 00:00:00 UTC' {} +
-find "$ext" -type d -exec chmod 755 {} + -exec touch -h -d '1980-01-02 00:00:00 UTC' {} +
-(cd "$ext" && find . -type f -printf '%P\n' | LC_ALL=C sort >"$work/files" &&
-  TZ=UTC bsdtar --format zip --options zip:compression=deflate --uid 0 --gid 0 -cf "$work/archive.zip" -T "$work/files")
+# The zip: every file dated, moded and owned alike, in name order. bsdtar
+# reads them from an mtree spec that gives each its time, mode and owner, so
+# it knows no other: from the files themselves it would also write their
+# access and change times (Info-ZIP's "UT" field), and a file's change time
+# is when this build made it, which no touch can set.
+(cd "$ext" && find . -type f -printf '%P\n' | LC_ALL=C sort) >"$work/files"
+{
+  echo '#mtree'
+  while IFS= read -r file; do
+    [[ $file =~ ^[A-Za-z0-9._/-]+$ ]] || die "$file: a name the mtree spec would have to escape"
+    printf '%s type=file mode=0644 uid=0 gid=0 time=315619200.0 contents=%s\n' "$file" "$ext/$file"
+  done <"$work/files"
+} >"$work/files.mtree"
+TZ=UTC bsdtar --format zip --options zip:compression=deflate -cf "$work/archive.zip" "@$work/files.mtree"
 
 # CRX3 (Chromium's components/crx_file/crx3.proto): "Cr24", the version 3
 # and the header's length (each 4 bytes, little-endian), the header, the zip.
