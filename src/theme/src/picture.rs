@@ -13,9 +13,10 @@
 //! SSH key, so for it no link is followed anywhere in the path
 //! (openat2's RESOLVE_NO_SYMLINKS); the user's own (`nova theme bg add`,
 //! Settings' Add…) may come through one. Either way it is a regular file of
-//! at most `MOST` bytes that begins as a JPEG, PNG, GIF, WebP, BMP or SVG
+//! at most `MOST` bytes that begins as a JPEG, PNG, GIF, WebP or SVG
 //! does, and nothing else is copied: no device, pipe or /proc file, no key or
-//! text named .jpg.
+//! text named .jpg, and no BMP, which the libvips the thumbnails and colors
+//! are made with cannot read.
 //!
 //! The folder it goes into is opened once too, and everything in it is done
 //! through that open folder. For an app's picture the folder may not be a
@@ -147,13 +148,6 @@ pub fn kind(head: &[u8]) -> Option<&'static str> {
         Some("gif")
     } else if head.len() >= 12 && head.starts_with(b"RIFF") && &head[8..12] == b"WEBP" {
         Some("webp")
-    } else if head.starts_with(b"BM")
-        && head.len() >= 18
-        // The size of the header after the file's, one of BMP's own.
-        && [12, 40, 52, 56, 64, 108, 124]
-            .contains(&u32::from_le_bytes([head[14], head[15], head[16], head[17]]))
-    {
-        Some("bmp")
     } else if svg(head) {
         Some("svg")
     } else {
@@ -937,7 +931,9 @@ mod tests {
         assert_eq!(kind(b"RIFF\x24\0\0\0WEBPVP8 "), Some("webp"));
         let mut bmp = b"BM\0\0\0\0\0\0\0\0\x36\0\0\0".to_vec();
         bmp.extend(40u32.to_le_bytes());
-        assert_eq!(kind(&bmp), Some("bmp"));
+        // No BMP: the libvips its thumbnails and colors are made with
+        // cannot read one.
+        assert_eq!(kind(&bmp), None);
         assert_eq!(
             kind(b"\xef\xbb\xbf<?xml version=\"1.0\"?>\n<svg xmlns=\"\">"),
             Some("svg")
