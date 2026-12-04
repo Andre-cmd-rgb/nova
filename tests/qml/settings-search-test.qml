@@ -81,6 +81,12 @@ ShellRoot {
     }
   }
 
+  // A page's command that never answers, as a script that has started
+  // commands of its own: it writes its pid and theirs to $HOME/<name>.
+  function lasting(name) {
+    return ["sh", "-c", "sleep 30 & a=$!; sleep 30 & b=$!; echo \"$$ $a $b\" >\"$HOME/" + name + "\"; wait"]
+  }
+
   // One whose page names commands for its rows: one that never answers,
   // then one that does.
   Settings.SettingsIndex {
@@ -90,35 +96,54 @@ ShellRoot {
     reader: function () {
       return {
         pages: { apps: [{ kind: "row", label: "Browser", section: "", words: [], conditional: false }] },
-        commands: { apps: [["sleep", "30"], ["sh", "-c", "printf '%s' '{\"shortcuts\":[{\"section\":\"Windows\",\"description\":\"Close window\"}],\"yours\":[{\"description\":\"SSH\"}]}'"]] }
+        commands: { apps: [test.lasting("hung.pids"), ["sh", "-c", "printf '%s' '{\"shortcuts\":[{\"section\":\"Windows\",\"description\":\"Close window\"}],\"yours\":[{\"description\":\"SSH\"}]}'"]] }
       }
     }
   }
 
   // One made for a moment, whose page's command is still running as it
-  // goes: it says its pid, and lasts.
+  // goes.
   Component {
     id: passing
     Settings.SettingsIndex {
       menuFile: index.menuFile
       reader: function () {
-        return { pages: {}, commands: { apps: [["sh", "-c", "echo $$ >\"$HOME/lister.pid\"; exec sleep 30"]] } }
+        return { pages: {}, commands: { apps: [test.lasting("passing.pids")] } }
       }
     }
   }
 
   FileView {
-    id: listerPid
-    path: test.home + "/lister.pid"
+    id: pidFile
     printErrors: false
     blockAllReads: true
   }
 
-  // Waits for a process to end, as a test waits: looking every 50 ms.
+  // The pids a command wrote to $HOME/<name>, once it has written all three.
+  function pids(name) {
+    pidFile.path = test.home + "/" + name
+    pidFile.reload()
+    const all = pidFile.text().trim()
+    return /^[0-9]+ [0-9]+ [0-9]+$/.test(all) ? all : ""
+  }
+
+  // Waits for processes to end, as a test waits: looking every 50 ms.
   Process {
     id: gone
     property bool over: false
     onExited: over = true
+  }
+
+  // Goes on to <then> once every process <name> lists has ended; fails
+  // <what> if one is still running after the wait's 5 s.
+  function ended(name, what, then) {
+    gone.over = false
+    gone.command = ["sh", "-c", "for p in " + pids(name) + "; do while kill -0 $p 2>/dev/null; do sleep 0.05; done; done"]
+    gone.running = true
+    when(() => gone.over, () => {
+      check(true, what)
+      then()
+    }, what)
   }
 
   FileView {
@@ -386,21 +411,16 @@ Column {
     same(listing.read.pages.apps.map(entry => entry.label + "|" + entry.section), ["Browser|", "Close window|Windows", "SSH|"],
       "its rows are added to its page, once one before it that never answers is stopped")
     same(Search.find(listing.read, test.pages, "close window").rows.map(row => row.label), ["Default Apps", "Close window"], "and found")
+    check(pids("hung.pids") !== "", "the one stopped had started commands of its own")
+    ended("hung.pids", "the one stopped is stopped with the commands it started", unloading)
+  }
+
+  function unloading() {
     const once = passing.createObject(test)
     once.get()
-    when(() => {
-      listerPid.reload()
-      return /^[0-9]+$/.test(listerPid.text().trim())
-    }, () => {
-      const pid = listerPid.text().trim()
+    when(() => pids("passing.pids") !== "", () => {
       once.destroy()
-      gone.command = ["sh", "-c", "while kill -0 " + pid + " 2>/dev/null; do sleep 0.05; done"]
-      gone.running = true
-      const what = "a page's command still running as Settings unloads is stopped"
-      when(() => gone.over, () => {
-        check(true, what)
-        window()
-      }, what)
+      ended("passing.pids", "a page's command still running as Settings unloads is stopped, with the commands it started", window)
     }, "a page's command runs")
   }
 

@@ -353,8 +353,9 @@ is left out. A page whose rows all come as it runs names a command that
 lists them, as JSON with a `label` or a `description` (and a `section`) for
 each: `property var searchCommand: ["nova-shortcuts", "--json"]` on its
 view; it is run once, with the reading, and its rows added as it answers
-(one that has not answered in five seconds is stopped, as is one still
-running when Settings unloads). Should the pages not read at all, the search
+(it runs under `timeout`: one that has not answered in five seconds is
+stopped with whatever it started, as is one still running when Settings
+unloads). Should the pages not read at all, the search
 finds them by their names and other words, and says so once in the shell's
 log. A page's other words are its `settings.<page>` aliases in `menu.jsonc`,
 the very words the menu's search finds the page by: add one there, and both
