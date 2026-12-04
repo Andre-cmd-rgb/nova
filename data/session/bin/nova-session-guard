@@ -15,7 +15,7 @@
 # - In a system account's user manager (the greeter's) it does nothing. The
 #   unit is not started there either (ConditionUser=!@system).
 # - In a user manager that is not the login's own, one a test started in a
-#   scope of its own, it does nothing.
+#   scope of its own, it does nothing, and fails so that nova doctor says so.
 # - It ends the session uwsm recorded, else the user's graphical one, and only
 #   if logind says that session is this user's. It never ends every session of
 #   the user: on 12-04 that took the real desktop down with a test's manager,
@@ -37,15 +37,18 @@ if ((uid < 1000)); then
   exit 0
 fi
 
-# Only the user manager of a login guards it, from a slice of its own. One
-# started anywhere else, a user manager nested in a test's scope say, guards
-# nothing: on 12-04 one such, under a test, ended the real session it had
-# never started. NOVA_SESSION_GUARD_CGROUP is for the tests; the unit does
-# not pass it on (UnsetEnvironment=), whatever the session's environment has.
+# Only the user manager of a login guards it. Its cgroup is that manager's,
+# user@UID.service, then slices alone down to the unit: app.slice, or one a
+# Slice= drop-in nests in it. A user manager started anywhere else, nested in
+# a test's scope say, has a scope or a service on the way, and guards
+# nothing: on 12-04 one such ended the real session it had never started.
+# Not guarding fails the unit, so that nova doctor says so.
+# NOVA_SESSION_GUARD_CGROUP is for the tests; the unit does not pass it on
+# (UnsetEnvironment=), whatever the session's environment has.
 cgroup=$(sed -n 's/^0:://p' "${NOVA_SESSION_GUARD_CGROUP:-/proc/self/cgroup}" 2>/dev/null || true)
-if [[ ! $cgroup =~ ^/user\.slice/user-$uid\.slice/user@$uid\.service/[a-z-]+\.slice/nova-session-guard\.service$ ]]; then
+if [[ ! $cgroup =~ ^/user\.slice/user-$uid\.slice/user@$uid\.service/([^/]+\.slice/)+nova-session-guard\.service$ ]]; then
   echo "nova-session-guard: not run by a login's own user manager (${cgroup:-no cgroup}), so it guards nothing" >&2
-  exit 0
+  exit 1
 fi
 
 # Long enough for the first start after an update, when Quickshell compiles its

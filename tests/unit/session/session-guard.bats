@@ -78,7 +78,8 @@ terminated() { grep '^loginctl \(terminate\|kill\)-' "$CALLS" || true; }
   # 12-04's: a test's systemd --user, in a scope of the real manager's.
   guard "/user.slice/user-$GUARD_UID.slice/user@$GUARD_UID.service/app.slice/run-p2617285-i2617586.scope/app.slice/nova-session-guard.service"
   fails grep -q '^loginctl' "$CALLS"
-  [ "$status" -eq 0 ]
+  # Failed, for nova doctor to say.
+  [ "$status" -eq 1 ]
   [[ $output == *"not run by a login's own user manager"* ]]
   # Nor a session's own processes, nor a guard named otherwise, nor nothing.
   for cgroup in "/user.slice/user-$GUARD_UID.slice/session-3.scope" \
@@ -86,8 +87,25 @@ terminated() { grep '^loginctl \(terminate\|kill\)-' "$CALLS" || true; }
     "/user.slice/user-1001.slice/user@1001.service/app.slice/nova-session-guard.service" none; do
     guard "$cgroup"
     fails grep -q '^loginctl' "$CALLS"
-    [ "$status" -eq 0 ]
+    [ "$status" -eq 1 ]
   done
+}
+
+@test "a slice a drop-in nests in app.slice is still its login's own manager's" {
+  export XDG_SESSION_ID=3
+  echo "$GUARD_UID" >"$SCRATCH/sessions/3"
+  guard "/user.slice/user-$GUARD_UID.slice/user@$GUARD_UID.service/app.slice/app-graphical.slice/nova-session-guard.service"
+  [ "$(terminated)" = 'loginctl terminate-session 3' ]
+  [ "$status" -eq 1 ]
+}
+
+@test "run from the test's own cgroup, with no stand-in for it, it guards nothing and says so" {
+  export XDG_SESSION_ID=3
+  echo "$GUARD_UID" >"$SCRATCH/sessions/3"
+  run timeout 60 env PATH="$SCRATCH/bin" NOVA_SESSION_GUARD_ATTEMPTS=2 "$REPO_ROOT/data/session/bin/nova-session-guard"
+  fails grep -q '^loginctl' "$CALLS"
+  [ "$status" -eq 1 ]
+  [[ $output == *"not run by a login's own user manager"* ]]
 }
 
 @test "a system account's user manager, the greeter's, guards nothing" {
@@ -111,7 +129,7 @@ terminated() { grep '^loginctl \(terminate\|kill\)-' "$CALLS" || true; }
   [ "$status" -eq 0 ]
   guard "/user.slice/user-$GUARD_UID.slice/user@$GUARD_UID.service/app.slice/run-p2617285-i2617586.scope/app.slice/nova-session-guard.service"
   [ ! -s "$CALLS" ]
-  [ "$status" -eq 0 ]
+  [ "$status" -eq 1 ]
 }
 
 @test "a lock that never engages ends its own session, the one uwsm recorded, and nothing more" {
