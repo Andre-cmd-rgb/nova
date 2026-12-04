@@ -7,7 +7,8 @@
 # cannot set is caught too. Tones played through the P1's come out at the
 # levels measured when it was built from PipeWire's own nodes
 # (data/audio/tunings/thinkpad-p1-gen4i/filter-chain.conf), and its limiter
-# holds them to -1 dBFS without the clamps after it.
+# holds them to -1 dBFS without the clamps after it. A recording that is
+# wrong says how: a tuning that silences or rings, or a computer too busy.
 
 load ../test_helper
 
@@ -200,8 +201,14 @@ LUA
 # a cycle is 21 ms; the loud 100 Hz rings into the last tone, which is
 # measured only for its peak), and its level is the median of its six 50 ms
 # blocks' (each a whole number of the tone's periods) from 0.2 s to 0.5 s
-# in: a cycle or two missed moves one or two blocks, not the median. A
-# recording in which the three are not so found says so.
+# in: a cycle or two missed moves one or two blocks, not the median.
+#
+# A recording in which the three are not so found says why, from where each
+# should be (0.8 s after the one before, give or take 0.3 s of slips): no
+# sound at all, a tone that is not there (the tuning lets none of it
+# through; the first is known by its pitch), a tone that does not fall silent before the next (the tuning
+# rings on through the gap), or else a tone moved or cut short, which only a
+# computer too busy to keep up does.
 levels() {
   lua - "$SCRATCH/out.wav" <<'LUA'
     local f = io.open(arg[1], "rb"); local data = f:read("a"); f:close()
@@ -222,14 +229,43 @@ levels() {
         last = i
       end
     end
-    local function busy(why)
+    local function say(why)
       local at = {}
       for _, i in ipairs(onsets) do at[#at + 1] = string.format("%.3f s", i / R) end
-      io.stderr:write("the recording " .. why .. " (sounds begin at " .. table.concat(at, ", ") ..
-        "): the computer was likely too busy for PipeWire to keep up\n")
+      io.stderr:write("the recording " .. why .. (#at > 0 and " (sounds begin at " .. table.concat(at, ", ") .. ")" or "") .. "\n")
       os.exit(1)
     end
-    if #onsets < 3 then busy("has " .. #onsets .. " of the first three tones") end
+    local function busy(why) say(why .. ", which only a computer too busy for PipeWire to keep up does") end
+    -- the loudest sample in [a, b), and the quietest 10 ms of it
+    local function loudest(a, b)
+      local m = 0
+      for i = math.max(a, 1), math.min(b, #left + 1) - 1 do m = math.max(m, math.abs(left[i])) end
+      return m
+    end
+    local function quietest(a, b)
+      local q, w = math.huge, math.floor(0.01 * R)
+      for i = a, b - w, w do q = math.min(q, loudest(i, i + w)) end
+      return q
+    end
+    if #onsets == 0 then say("is silent: the tuning lets no sound through") end
+    -- The first is the 1 kHz tone, some 2000 crossings of zero a second; the
+    -- next, the 80 Hz, has under 200.
+    local z = 0
+    for i = onsets[1] + math.floor(0.2 * R), math.min(onsets[1] + math.floor(0.5 * R), #left) do
+      if (left[i] >= 0) ~= (left[i - 1] >= 0) then z = z + 1 end
+    end
+    if z < 0.3 * 1000 then say("has no tone 1, the 1 kHz one: the tuning lets none of it through") end
+    for k = 2, 3 do
+      local at = onsets[1] + math.floor((k - 1) * 0.8 * R)
+      if not onsets[k] or math.abs(onsets[k] - at) > 0.3 * R then
+        if loudest(at + math.floor(0.2 * R), at + math.floor(0.5 * R)) <= 0.003 then
+          say("has no tone " .. k .. ": the tuning lets none of it through")
+        elseif quietest(at - math.floor(0.2 * R), at) > 0.003 then
+          say("has tone " .. (k - 1) .. " sounding on into tone " .. k .. ": the tuning rings through the 0.2 s of silence between them")
+        end
+        busy("has tone " .. k .. " where it should not be")
+      end
+    end
     local n = math.floor(0.05 * R)
     for k = 1, 3 do
       local a = onsets[k] + math.floor(0.2 * R)
@@ -282,4 +318,61 @@ LUA
   echo "$output"
   [ "$status" -eq 0 ]
   awk 'NR == 4 { exit !($1 <= 0.891 * (1 + 1e-6) && $1 > 0.89) }' <<<"$output"
+}
+
+# The tones, as a tuning that is wrong would give them back, or a computer
+# too busy: none of it, the first or the second tone gone, a hum that fills every gap (a
+# tuning that rings on), or 0.15 s of silence put into the first tone.
+doctored() { # silent|no-first|no-second|hum|slipped
+  lua - "$SCRATCH/in.wav" "$SCRATCH/out.wav" "$1" <<'LUA'
+    local f = io.open(arg[1], "rb"); local data = f:read("a"); f:close()
+    local R, out, mode = 48000, {}, arg[3]
+    for i = 45, #data - 7, 8 do
+      local n = (i - 45) // 8
+      local l, r = string.unpack("<ff", data, i)
+      if mode == "silent" or (mode == "no-first" and n < 0.8 * R) or (mode == "no-second" and n >= 0.8 * R and n < 1.6 * R) then
+        l, r = 0, 0
+      end
+      if mode == "hum" then
+        local hum = 0.01 * math.sin(2 * math.pi * 50 * n / R)
+        l, r = l + hum, r + hum
+      end
+      if mode == "slipped" and n == math.floor(0.3 * R) then
+        for _ = 1, math.floor(0.15 * R) do out[#out + 1] = string.pack("<ff", 0, 0) end
+      end
+      out[#out + 1] = string.pack("<ff", l, r)
+    end
+    local body = table.concat(out)
+    f = io.open(arg[2], "wb")
+    f:write(data:sub(1, 4), string.pack("<I4", 36 + #body), data:sub(9, 40), string.pack("<I4", #body), body)
+    f:close()
+LUA
+}
+
+@test "levels: the tones as they went in, and what is wrong with a recording, each in its own words" {
+  tones
+  cp "$SCRATCH/in.wav" "$SCRATCH/out.wav"
+  run levels
+  [ "$status" -eq 0 ]
+  [ "$output" = "$(printf '%s\n' -15.01 -33.01 -3.01 1.000000000)" ]
+  doctored silent
+  run levels
+  [ "$status" -eq 1 ]
+  [ "$output" = "the recording is silent: the tuning lets no sound through" ]
+  doctored no-first
+  run levels
+  [ "$status" -eq 1 ]
+  [[ $output == "the recording has no tone 1, the 1 kHz one: the tuning lets none of it through (sounds begin at 0.80"* ]]
+  doctored no-second
+  run levels
+  [ "$status" -eq 1 ]
+  [[ $output == "the recording has no tone 2: the tuning lets none of it through ("* ]]
+  doctored hum
+  run levels
+  [ "$status" -eq 1 ]
+  [[ $output == "the recording has tone 1 sounding on into tone 2: the tuning rings through the 0.2 s of silence between them ("* ]]
+  doctored slipped
+  run levels
+  [ "$status" -eq 1 ]
+  [[ $output == "the recording has tone 2 where it should not be, which only a computer too busy for PipeWire to keep up does ("* ]]
 }
