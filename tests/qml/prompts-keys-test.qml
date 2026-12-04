@@ -1,0 +1,164 @@
+// platform: wayland
+// warns: PeerClosedError
+import QtQuick
+import QtTest
+import Quickshell
+import Quickshell.Io
+import "lib"
+import "plugins/prompts" as Prompts
+
+// The prompts card's keys and clicks as a question comes. An app can time
+// Set as Background, or a screen to share, just before a key it can foresee
+// (Return, as the person types in its window). The moment the card is up,
+// Return and Space answer nothing and turn no switch, nor does a click on
+// the duty's answer or a double click in the list, though the arrows still
+// go between the answers; once the question has been on screen 0.8 s, they
+// answer. The presses and clicks are QtTest's, to the card's window.
+ShellRoot {
+  id: test
+
+  function check(ok, what) {
+    console.log((ok ? "ok   " : "FAIL ") + what)
+  }
+
+  Prompts.Prompts { id: prompts }
+
+  Waiter {
+    id: waiter
+  }
+
+  // Key presses and clicks to the card's window (the window this TestCase
+  // is in); its helpers only, run by no test runner.
+  TestCase {
+    id: input
+    name: "input"
+    when: false
+  }
+
+  readonly property string socket: Quickshell.env("XDG_RUNTIME_DIR") + "/nova/prompts.sock"
+  property var heard: []
+
+  Socket {
+    id: duty
+    path: test.socket
+    parser: SplitParser { onRead: data => test.heard = test.heard.concat([data]) }
+  }
+
+  // When the question on the card was held, and when it was let go.
+  property double heldAt: 0
+  property double freedAt: 0
+
+  Connections {
+    target: prompts
+    function onHeldChanged() {
+      if (prompts.held) test.heldAt = Date.now()
+      else test.freedAt = Date.now()
+    }
+  }
+
+  function say(object) {
+    duty.write(JSON.stringify(object) + "\n")
+    duty.flush()
+  }
+
+  function window() {
+    return prompts.surface ? prompts.surface.contentItem : null
+  }
+
+  // Presses each key (a Qt.Key_ value), and lets it go.
+  function press(...keys) {
+    if (input.parent !== window()) input.parent = window()
+    for (const key of keys) input.keyClick(key)
+  }
+
+  // The card is up, and has the keys.
+  function up() {
+    return prompts.surface !== null && prompts.surface.visible && prompts.surface.keyCatcher.activeFocus
+  }
+
+  // The item that shows <text>, or null.
+  function shownItem(text) {
+    let found = null
+    function walk(item) {
+      if (!item || !item.visible || found) return
+      if (item.text === text) found = item
+      for (let i = 0; i < item.children.length; i++) walk(item.children[i])
+    }
+    walk(window())
+    return found
+  }
+
+  // The duty's answer chosen, with the arrows.
+  function chooseAnswer() {
+    if (prompts.choice !== 1) press(Qt.Key_Right)
+  }
+
+  // Connects to the card, again at each look until it listens (its folder
+  // is made first).
+  function connected() {
+    if (!duty.connected) duty.connected = true
+    return duty.connected
+  }
+
+  Component.onCompleted: waiter.when(connected, "the card listens", background)
+
+  function background() {
+    say({ type: "ask", glyph: "picture", title: "Set as Background",
+      text: "“Photos” asks to use a picture in ~/Pictures as the background: “sea.jpg”.", accept: "Set Background" })
+    waiter.when(up, "the card comes up with the keys", () => {
+      check(prompts.held, "a question is held as it comes")
+      const first = prompts.choice
+      press(Qt.Key_Right, Qt.Key_Return, Qt.Key_Enter)
+      check(prompts.choice === 1 - first && !prompts.checking && prompts.current !== null,
+        "at once, Return answers nothing, though the arrows go between the answers")
+      const yes = shownItem("Set Background")
+      if (input.parent !== window()) input.parent = window()
+      input.mouseClick(yes)
+      check(yes !== null && !prompts.checking && prompts.current !== null, "nor does a click on the duty's answer")
+      waiter.when(() => !prompts.held, "the question is let go", () => {
+        check(test.freedAt - test.heldAt >= 750, "once it has been on screen 0.8 s (held " + (test.freedAt - test.heldAt) + " ms)")
+        check(test.heard.length === 0, "nothing was answered while it was held")
+        chooseAnswer()
+        press(Qt.Key_Return)
+        check(prompts.checking, "then Return answers")
+        waiter.when(() => test.heard.length === 1, "the duty hears the answer", () => {
+          check(test.heard[0] === '{"type":"answer","values":{}}', "with the duty's answer, and nothing before it")
+          say({ type: "done" })
+          waiter.when(() => !duty.connected && prompts.current === null, "the dialog ends", share)
+        })
+      })
+    })
+  }
+
+  function share() {
+    waiter.when(connected, "the card listens again", () => {
+      say({ type: "ask", glyph: "share", title: "Share Screen", text: "Choose what the app will see.", accept: "Share",
+        choices: [{ id: "screen:eDP-1", label: "Built-in display", glyph: "monitor", section: "Screens" },
+                  { id: "window:93", label: "Notes", glyph: "window", section: "Windows" }],
+        toggles: [{ id: "remember", label: "Let the app share it again without asking", value: false }] })
+      waiter.when(() => up() && shownItem("Notes") !== null, "the share card comes up with the keys", () => {
+        check(prompts.held, "the next question is held as it comes too")
+        const first = prompts.choice
+        press(Qt.Key_Space, Qt.Key_Right, Qt.Key_Return)
+        check(prompts.toggleStates[0] === false && prompts.choice === 1 - first && !prompts.checking,
+          "at once, Space turns no switch and Return answers nothing")
+        const notes = shownItem("Notes")
+        if (input.parent !== window()) input.parent = window()
+        input.mouseDoubleClickSequence(notes)
+        check(prompts.chosenId === "window:93" && !prompts.checking, "a double click in the list chooses, and answers nothing")
+        waiter.when(() => !prompts.held, "the share question is let go", () => {
+          check(test.heard.length === 1, "nothing was answered while it was held")
+          press(Qt.Key_Space)
+          chooseAnswer()
+          press(Qt.Key_Return)
+          waiter.when(() => test.heard.length === 2, "the duty hears the share's answer", () => {
+            check(test.heard[1] === '{"type":"answer","values":{"choice":"window:93","remember":"true"}}',
+              "then Space turns the switch, and Return answers")
+            console.log("DONE")
+            Qt.quit()
+          })
+        })
+      })
+    })
+  }
+}
