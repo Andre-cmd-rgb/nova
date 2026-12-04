@@ -54,7 +54,7 @@ Every folder from the top down to the profile applies, the maker's first and the
 | `hyprland.lua` | Hyprland settings, run as Hyprland loads its config: a display's scale, the environment of what it starts | each runs, top first, so the lower one wins |
 | `uwsm-env` | the session's environment before Hyprland starts, installed as `/usr/share/uwsm/env.d/20-nova-<folder>` | each is its own file |
 
-A `uwsm-env` is read by `/bin/sh` at every login, on every computer, so it checks the model itself, runs no program and must never fail: a file that fails there costs the login. Use one only for what has to be set before Hyprland starts; everything else goes in `hyprland.lua`.
+A `uwsm-env` is read by `/bin/sh` at every login, on every computer, so it checks the model itself (as its profile's match file does: the P1's, its maker and its name), runs no program and must never fail: a file that fails there costs the login. Use one only for what has to be set before Hyprland starts; everything else goes in `hyprland.lua`.
 
 A file in `etc/modprobe.d` or `etc/limine-entry-tool.d` takes effect at the restart after the update that brings it. A portable Nova takes no profile.
 

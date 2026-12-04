@@ -28,6 +28,19 @@ rules() { sed -e '/^#/d' -e ':a' -e '/\\$/{N;s/\\\n *//;ba}' "$RULES"; }
   [ "$count" -eq 3 ]
 }
 
+# The rules leave the P1's card to Nova's power governor: they must name it
+# by exactly the DMI fields its units start on, or a computer could have
+# both or neither.
+@test "the NVIDIA rules: the P1 they leave out is the one the power governor's units start on" {
+  local unit rules_fields unit_fields
+  rules_fields=$(rules | grep -o 'ATTR{\[dmi/id\][a-z_]*}!="[^"]*"' | sed -E 's/ATTR\{\[dmi\/id\]([a-z_]*)\}!="(.*)"/\1=\2/' | sort -u)
+  [ -n "$rules_fields" ]
+  for unit in nova-power.service nova-powerd.service nova-power-gpu.service nova-power-gpu.timer; do
+    unit_fields=$(sed -nE 's/^ConditionFirmware=smbios-field\(([a-z_]+) \$?= "(.*)"\)$/\1=\2/p' "$REPO_ROOT/src/power/systemd/$unit" | sort -u)
+    [ "$unit_fields" = "$rules_fields" ]
+  done
+}
+
 @test "the NVIDIA rules: the card may sleep once its driver is bound, and is awake without one" {
   run rules
   [[ $output == *'ACTION=="bind"'*'ATTR{class}=="0x030000|0x030200"'*'ATTR{power/control}="auto"'* ]]

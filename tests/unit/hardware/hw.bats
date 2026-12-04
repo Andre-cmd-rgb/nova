@@ -162,6 +162,22 @@ model() {
   done
 }
 
+# The P1's file acts only where the P1's profile fits: a Lenovo, by its name
+# in product_version. Read from a DMI folder of the test's own.
+@test "session env: the P1's file acts on a Lenovo named ThinkPad P1 Gen 4i, and no other maker's" {
+  local env=$SCRATCH/uwsm-env vendor
+  sed "s|/sys/class/dmi/id|$NOVA_DMI_PATH|g" "$NOVA_HARDWARE/profiles/lenovo/thinkpad/thinkpad-p1-gen4i/uwsm-env" >"$env"
+  fails grep -q /sys/class/dmi "$env"
+  echo "ThinkPad P1 Gen 4i" >"$NOVA_DMI_PATH/product_version"
+  for vendor in LENOVO "Dell Inc."; do
+    echo "$vendor" >"$NOVA_DMI_PATH/sys_vendor"
+    # A clean environment: a session on a P1 has these set already.
+    run env -i PATH=/usr/bin sh -c '. "$1" && echo "${VK_LOADER_DRIVERS_DISABLE:-none}"' sh "$env"
+    [ "$status" -eq 0 ]
+    if [[ $vendor == LENOVO ]]; then [ "$output" = '*nvidia*' ]; else [ "$output" = none ]; fi
+  done
+}
+
 # nova-hw-model: the name, from the field its maker keeps it in.
 hw_model="$REPO_ROOT/data/hardware/bin/nova-hw-model"
 

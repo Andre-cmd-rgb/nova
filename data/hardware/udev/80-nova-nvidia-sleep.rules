@@ -16,7 +16,11 @@
 # Gen 4i, where Nova's power governor sets these itself and takes the card off
 # the bus on battery, and whose hardware profile asks for 0x02 (driver 620
 # leaves it off there). Each line names every condition, so a computer whose
-# firmware gives no chassis type is left as it is.
+# firmware gives no chassis type is left as it is. The P1 is named here as
+# the governor's units name it (nova-power.service's ConditionFirmware, by
+# product_version alone, not the profile's sys_vendor too), so that on any
+# computer exactly one of the two sees to the card (tests/unit/hardware/
+# udev.bats holds them together).
 ACTION=="bind", SUBSYSTEM=="pci", ATTR{vendor}=="0x10de", ATTR{class}=="0x030000|0x030200", \
   ATTR{[dmi/id]chassis_type}=="8|9|10|14|30|31|32", ATTR{[dmi/id]product_version}!="ThinkPad P1 Gen 4i", \
   TEST=="power/control", ATTR{power/control}="auto"

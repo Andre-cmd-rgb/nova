@@ -3,11 +3,14 @@
 #
 # uwsm sources this with /bin/sh for every session on every machine, so it
 # checks the model first, runs no programs, and must always parse: a file that
-# fails here costs the login.
+# fails here costs the login. The model is the profile's match: Lenovo's,
+# with the name in product_version.
 
+_nova_maker=
 _nova_model=
+read -r _nova_maker </sys/class/dmi/id/sys_vendor 2>/dev/null || true
 read -r _nova_model </sys/class/dmi/id/product_version 2>/dev/null || true
-if [ "$_nova_model" = "ThinkPad P1 Gen 4i" ]; then
+if [ "$_nova_maker" = LENOVO ] && [ "$_nova_model" = "ThinkPad P1 Gen 4i" ]; then
   # AQ_DRM_DEVICES splits on ":", so the card is named by the colon-free udev
   # symlink (98-nova-igpu.rules). Pinned only when that card really has a
   # connected display: a pin that resolves to nothing stops the compositor.
@@ -46,4 +49,4 @@ if [ "$_nova_model" = "ThinkPad P1 Gen 4i" ]; then
   # updates and clean-ups name every driver (nova-flatpak-gl).
   export FLATPAK_GL_DRIVERS=default:host
 fi
-unset _nova_model _nova_status _nova_card _nova_state _nova_egl _nova_vendor
+unset _nova_maker _nova_model _nova_status _nova_card _nova_state _nova_egl _nova_vendor
