@@ -65,10 +65,14 @@
 # ($XDG_DATA_HOME/nova/wifi-certificates/<uuid>.crt, 0600, in a folder
 # of 0700), named by the uuid of the profile it is for: wpa_supplicant
 # reads it at every sign-in, and the other tool may change or remove its
-# own. One of root's (the
-# system's bundle, /etc/ssl/certs/ca-certificates.crt, as school guides
-# give it) is taken by its path, which no one else can change: a copy
-# would go on trusting an authority the system has since dropped. A file
+# own. Any file of root's (the system's bundle,
+# /etc/ssl/certs/ca-certificates.crt, as school guides give it) is taken
+# by its path, which no one else can change: a copy would go on trusting
+# an authority the system has since dropped. A certificate or a folder of
+# them is named in Nova's profile where its links lead, as the one checked
+# and copied is: a link on the way, in a folder someone else can change,
+# could be pointed elsewhere after the join, and NetworkManager would read
+# that as root at every sign-in. A file
 # with nothing in it (a file of the kernel's, /proc/self/environ, says so),
 # one to copy bigger than 1 MB, and one only root can read (one
 # NetworkManager was given as bytes, which it keeps beside its profile) are
@@ -510,33 +514,51 @@ by_root() { # path
   owner=$(stat -L -c %u -- "$1" 2>/dev/null) && [[ $roots == *" $owner "* ]]
 }
 
+# The profile read's certificate and folder of them where their links lead
+# (<ca_real>, <folder_real>; "" for none, or none there), and whether that
+# certificate is root's (<ca_root>), told once: what is checked of them
+# (certs_kept, takeable) is what is taken (take), even if a link on the
+# way is pointed elsewhere meanwhile.
+ca_real='' folder_real='' ca_root=0
+found() {
+  local ca=${field[802-1x.ca-cert]-}
+  local folder=${field[802-1x.ca-path]-}
+  ca_real='' folder_real='' ca_root=0
+  [[ -z $ca || $ca == pkcs11:* ]] || ca_real=$(realpath -e -- "$ca" 2>/dev/null) || ca_real=''
+  [[ -z $folder ]] || folder_real=$(realpath -e -- "$folder" 2>/dev/null) || folder_real=''
+  [[ -z $ca_real ]] || ! by_root "$ca_real" || ca_root=1
+}
+
 # Whether the certificates the profile read trusts, its own or a folder of
-# them, are kept from everyone but root and the user (kept); one that
-# cannot be told is not taken (takeable).
+# them, as written and where their links lead (found), are kept from
+# everyone but root and the user (kept); one that cannot be told is not
+# taken (takeable).
 certs_kept() {
   local ca=${field[802-1x.ca-cert]-}
+  local folder=${field[802-1x.ca-path]-}
   local -a paths=()
-  [[ -z $ca || $ca == pkcs11:* ]] || paths+=("$ca")
-  [[ -z ${field[802-1x.ca-path]-} ]] || paths+=("${field[802-1x.ca-path]}")
+  [[ -z $ca || $ca == pkcs11:* ]] || paths+=("$ca" ${ca_real:+"$ca_real"})
+  [[ -z $folder ]] || paths+=("$folder" ${folder_real:+"$folder_real"})
   ((${#paths[@]})) || return 0
   kept "${paths[@]}"
   (($? != 1))
 }
 
-# Whether the profile read's certificates can be taken: none, a PKCS#11
-# one, or a file the user can read (nmcli reads it as they do) that has
-# something in it (a file of the kernel's, /proc/self/environ, says it has
-# nothing), root's or, to be copied, no bigger than 1 MB (the system's
-# bundle is a fifth of that); a folder of them the user can read.
+# Whether the profile read's certificates, where their links lead (found),
+# can be taken: none, a PKCS#11 one, or a file the user can read (nmcli
+# reads it as they do) that has something in it (a file of the kernel's,
+# /proc/self/environ, says it has nothing), root's or, to be copied, no
+# bigger than 1 MB (the system's bundle is a fifth of that); a folder of
+# them the user can read.
 takeable() {
   local ca=${field[802-1x.ca-cert]-} size
   local folder=${field[802-1x.ca-path]-}
   if [[ -n $ca && $ca != pkcs11:* ]]; then
-    [[ $ca == /* && -f $ca && -r $ca ]] || return 1
-    size=$(stat -L -c %s -- "$ca" 2>/dev/null) && ((size > 0)) || return 1
-    by_root "$ca" || ((size <= 1048576)) || return 1
+    [[ $ca == /* && -f $ca_real && -r $ca_real ]] || return 1
+    size=$(stat -c %s -- "$ca_real" 2>/dev/null) && ((size > 0)) || return 1
+    ((ca_root || size <= 1048576)) || return 1
   fi
-  [[ -z $folder ]] || [[ $folder == /* && -d $folder && -r $folder && -x $folder ]]
+  [[ -z $folder ]] || [[ $folder == /* && -d $folder_real && -r $folder_real && -x $folder_real ]]
 }
 
 # Into <kind>, what profile <uuid> is to a join of <ssid>, read exactly:
@@ -561,6 +583,7 @@ classify() { # uuid
     if novas "$ssid"; then
       kind=nova
     elif passworded; then
+      found
       if ! authority || ! names_server || ! certs_kept; then
         kind=unchecked
       elif takeable; then
@@ -695,9 +718,15 @@ take() {
     802-1x.subject-match; do
     if [[ -z ${field[$key]-} ]]; then
       continue
-    elif [[ $key == 802-1x.ca-cert && ${field[$key]} != pkcs11:* ]] && ! by_root "${field[$key]}"; then
-      ca_from=$(realpath -e -- "${field[$key]}" 2>/dev/null) || ca_from=${field[$key]}
-      checks+=("$key" "$copy")
+    elif [[ $key == 802-1x.ca-cert && ${field[$key]} != pkcs11:* ]]; then
+      if ((ca_root)); then
+        checks+=("$key" "$ca_real")
+      else
+        ca_from=$ca_real
+        checks+=("$key" "$copy")
+      fi
+    elif [[ $key == 802-1x.ca-path ]]; then
+      checks+=("$key" "$folder_real")
     else
       checks+=("$key" "${field[$key]}")
     fi
