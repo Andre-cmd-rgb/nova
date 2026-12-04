@@ -513,10 +513,14 @@ kept() { # how path...
       p=${p%/*} p=${p:-/}
     done
   }
-  # Into <at>, the folder of each link on the way to <path>, a step at a
-  # time, and where they lead (chain), or the folder of the first name on
-  # the way that is not there. <links> has the links of the folder looked
-  # at, read at once. A loop, or a link gone meanwhile, ends the way there.
+  # Into <at>, with the folders above each (chain), every folder the way to
+  # <path> passes through, a step at a time as the kernel takes it: the one
+  # each link on the way is in, the one each ".." leaves (whoever can
+  # change a folder on the way can make a name in it a link, and ".."
+  # then leads wherever that link does), and where the way ends, or the
+  # folder of the first name on it that is not there. <links> has the
+  # links of the folder looked at, read at once. A loop, or a link gone
+  # meanwhile, ends the way there.
   follow() { # path
     local rest=$1 done='' part target n=0
     while [[ -n $rest ]]; do
@@ -524,11 +528,11 @@ kept() { # how path...
       if [[ $rest == */* ]]; then rest=${rest#*/}; else rest=''; fi
       case $part in
         '' | .) continue ;;
-        ..) done=${done%/*}; continue ;;
+        ..) chain "${done:-/}"; done=${done%/*}; continue ;;
       esac
       if [[ -L $done/$part ]]; then
         ((++n <= 40)) || break
-        at[${done:-/}]=1
+        chain "${done:-/}"
         target=${links[$done/$part]-}
         [[ -n $target ]] || target=$(readlink -- "$done/$part") || break
         [[ $target != /* ]] || done=''
