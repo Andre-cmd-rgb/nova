@@ -218,10 +218,13 @@ hypr() { # lua
   run hypr 'require("default.hypr.lib") require("default.hypr.rules")'
   [ "$status" -eq 0 ]
   grep -qxF 'window_rule {center=true,float=true,match={class=^$,xwayland=false}}' <<<"$output"
-  # No rule for the browsers' windows tiles them.
-  run grep -E 'chromium-based-browser|firefox|class=.*(chrome|chromium|brave|vivaldi|edge)' <<<"$output"
-  [ "$status" -eq 0 ]
-  run grep -E '(chromium-based-browser|firefox|chrome|chromium|brave|vivaldi|edge).*tile=true|tile=true.*(chromium-based-browser|firefox|chrome|chromium|brave|vivaldi|edge)' <<<"$output"
+  # No rule for the browsers' windows tiles them, however it names them: by
+  # their tag, or by a class written as rules.lua writes them ([gG]oogle-
+  # [cC]hrome reads google-chrome).
+  local rules browsers='chrom|brave|vivaldi|edge|firefox|zen|librewolf|helium'
+  rules=$(sed -E 's/\[([a-zA-Z])([a-zA-Z])\]/\1/g' <<<"$output")
+  grep -qiE "$browsers" <<<"$rules"
+  run grep -iE "$browsers" <<<"$(grep 'tile=true' <<<"$rules")"
   [ "$status" -eq 1 ]
 }
 
