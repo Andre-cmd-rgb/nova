@@ -29,3 +29,28 @@ load ../test_helper
   [ "$status" -eq 0 ]
   [ "$output" = /usr ]
 }
+
+# The package builds with a plain `cargo build --release` (PKGBUILD's
+# build()), which builds only Cargo.toml's default-members: every program
+# make install takes from cargo's target/release must be one of theirs, or
+# the package's install fails for want of it.
+@test "every program make install takes from cargo's output is built by a plain cargo build" {
+  local defaults member built='' wanted name missing=()
+  defaults=$(sed -n 's/^default-members *= *\[\(.*\)\]/\1/p' "$REPO_ROOT/Cargo.toml" | tr -d '" ' | tr ',' '\n')
+  [ -n "$defaults" ]
+  # What each builds: its package's name, and its programs' and library's.
+  while IFS= read -r member; do
+    built+=$(sed -n 's/^name *= *"\([^"]*\)"/\1/p' "$REPO_ROOT/$member/Cargo.toml" | tr - _)$'\n'
+  done <<<"$defaults"
+  wanted=$(cd "$REPO_ROOT" && git ls-files -z '*install.mk' | xargs -0 grep -ho 'target)/release/[A-Za-z0-9_.-]*' |
+    sed 's|.*/release/||' | sort -u)
+  [ -n "$wanted" ]
+  for name in $wanted; do
+    if [[ $name == lib*.so ]]; then
+      name=${name#lib}
+      name=${name%.so}
+    fi
+    grep -qxF -- "${name//-/_}" <<<"$built" || missing+=("$name")
+  done
+  [ "${#missing[@]}" -eq 0 ] || { printf 'not built by a plain cargo build (default-members): %s\n' "${missing[@]}"; false; }
+}
