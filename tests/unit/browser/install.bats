@@ -128,6 +128,9 @@ finished() {
   grep -q -- '--property=DynamicUser=yes' "$CALLS"
   grep -q -- '--property=CacheDirectory=nova-browser-build' "$CALLS"
   grep -q -- '--property=RuntimeMaxSec=1h' "$CALLS"
+  # Nobody's home, and no device, for the build.
+  grep -q -- '--property=ProtectHome=yes' "$CALLS"
+  grep -q -- '--property=PrivateDevices=yes' "$CALLS"
   grep -q -- "--setenv=HOME=$NOVA_BROWSER_BUILD" "$CALLS"
   grep -q -- "--setenv=SRCDEST=$NOVA_BROWSER_BUILD/src" "$CALLS"
   grep -q -- "$NOVA_BIN/nova-apps-install google-chrome" "$CALLS"
