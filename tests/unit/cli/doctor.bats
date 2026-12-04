@@ -1054,6 +1054,10 @@ GPU Hardware Support:
   run doctor
   [[ $output == *"warn  the NVIDIA card never sleeps until the next restart"*"Its driver is set to let it sleep from its next start: restart."* ]]
   [[ $output != *"To let it"* ]]
+  # A later line that sets it back to 0 is the one the driver takes.
+  stub modprobe '[[ $1 == -c ]] && printf "%s\n" "options nvidia NVreg_DynamicPowerManagement=0x02" "options nvidia NVreg_PreserveVideoMemoryAllocations=1 NVreg_DynamicPowerManagement=0"'
+  run doctor
+  [[ $output == *"warn  the NVIDIA card never sleeps, which costs battery"*"To let it"* ]]
   # Told not to, by hand: said, not warned of.
   runtime_d3 0000:01:00.0 Disabled
   run doctor

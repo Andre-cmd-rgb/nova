@@ -533,8 +533,12 @@ check_graphics() {
 
 # Whether this computer's modprobe settings ask nvidia to let its card sleep
 # (NVreg_DynamicPowerManagement 1 or 2), for a module loaded before they did.
+# modprobe passes every options line, in order, and the driver takes a
+# setting's last value, so a later line that sets 0 is the one that holds.
 nvidia_sleep_asked() {
-  grep -qE '^options nvidia .*\bNVreg_DynamicPowerManagement=(0x0?)?[12]\b' <<<"$(modprobe -c 2>/dev/null)"
+  local value
+  value=$(modprobe -c 2>/dev/null | sed -nE 's/^options nvidia .*\bNVreg_DynamicPowerManagement=([0-9A-Fa-fx]+).*/\1/p' | tail -n 1) || true
+  [[ $value =~ ^(0x0?)?[12]$ ]]
 }
 
 # Wi-Fi or sound hardware with no Wi-Fi device or sound card at all: its driver
