@@ -19,16 +19,22 @@ INSTALL_RAM_CONF=etc/limine-entry-tool.d/85-nova-patch-ram.conf
 
 # Called by install_bootloader, before limine-update builds the entries.
 keep_bad_memory() {
-  # The live system's firmware variables, for nova-patch-ram's ram_efivars.
+  # The live system's firmware variables and map of the memory, for
+  # nova-patch-ram's ram_efivars and ram_memory_map.
   # shellcheck disable=SC2034
-  local RAM_EFIVARS=$EFI/efivars
+  local RAM_EFIVARS=$EFI/efivars RAM_MEMORY_MAP=${EFI%/*}/memmap
   local list status=0 count
   ((!PORTABLE)) || return 0
   list=$(ram_firmware) || status=$?
   case $status in
     0) ;;
     2) warn "Could not carry this computer's bad memory over: a newer Nova listed it."; return 0 ;;
-    *) warn "Could not carry this computer's bad memory over: its list is damaged."; return 0 ;;
+    3) warn "Could not carry this computer's bad memory over: its list could not be read."; return 0 ;;
+    *)
+      warn "Could not carry this computer's bad memory over: its list is damaged."
+      info "After the install, nova patch ram test finds it again."
+      return 0
+      ;;
   esac
   [[ -n $list ]] || return 0
   if ! in_target /usr/lib/nova/nova-patch-apply ram-restore; then

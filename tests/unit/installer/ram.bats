@@ -86,7 +86,16 @@ firmware_list() { # line...
   run keep_bad_memory
   [ "$status" -eq 0 ]
   [[ $output == *"Could not carry this computer's bad memory over: its list is damaged."* ]]
+  [[ $output == *"After the install, nova patch ram test finds it again."* ]]
   [ ! -s "$SCRATCH/calls" ]
+  # One that cannot be read.
+  rm "$VAR"
+  mkdir "$VAR"
+  run keep_bad_memory
+  [ "$status" -eq 0 ]
+  [[ $output == *"Could not carry this computer's bad memory over: its list could not be read."* ]]
+  [ ! -s "$SCRATCH/calls" ]
+  rmdir "$VAR"
 
   # Lists no Nova writes, by the rules every Nova reads it by: at 0 (on x86
   # a limit on memory, which turns physical KASLR off), over where the
@@ -105,6 +114,21 @@ firmware_list() { # line...
   run keep_bad_memory
   [ -z "$output" ]
   [ ! -e "$NOVA_TARGET/etc/nova/patches/ram" ]
+}
+
+@test "the end of the memory is the firmware's map's: a spot on the last page is carried" {
+  local entry=$SCRATCH/sys/firmware/memmap/0
+  # The firmware's map; the kernel's, with that page kept out of use by
+  # memmap= on the stick's command line, no longer RAM there.
+  mkdir -p "$entry"
+  echo 0x100000000 >"$entry/start"
+  echo 0x87fffffff >"$entry/end"
+  echo 'System RAM' >"$entry/type"
+  printf '%s\n' '100000000-87fffefff : System RAM' '87ffff000-87fffffff : Reserved' >"$NOVA_PROC/iomem"
+  firmware_list 'memmap=4K$0x87ffff000'
+  run keep_bad_memory
+  [ "$status" -eq 0 ]
+  [[ $output == *"This computer has 1 bad memory spot; Nova keeps it out of use"* ]]
 }
 
 @test "a list in a newer form than this installer reads is said, and left" {
