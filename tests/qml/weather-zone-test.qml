@@ -9,8 +9,9 @@ import "plugins/panels/weather/Model.js" as Model
 // The time zone set from the weather's place (Settings → Date & Time): the
 // zone Open-Meteo answers in goes to nova time while shell.json's
 // timeZone.automatic is on, once for each new zone, and never while it is
-// off. curl is a stub, so no request leaves the machine; nova time one that
-// notes what it was asked.
+// off; for a place guessed from the internet address, once two answers in
+// a row agree on it, and for a place set, at once. curl is a stub, so no
+// request leaves the machine; nova time one that notes what it was asked.
 ShellRoot {
   id: test
 
@@ -78,12 +79,26 @@ ShellRoot {
         forecast.meteo = { timezone: "Europe/Lisbon" }
       } },
       { want: 2, then: () => {
-        check("a new one is", asked(), ["nova-time zone --automatic Europe/Rome", "nova-time zone --automatic Europe/Lisbon"])
-        fakeShell.shellConfig = {}
-        forecast.meteo = { timezone: "Asia/Tokyo" }
+        check("a guessed place's new zone, said once, is not yet", asked().length, 1)
+        forecast.meteo = { timezone: "Europe/Rome" }
       } },
       { want: 2, then: () => {
-        check("and off again, none", asked().length, 2)
+        check("nor one that answers from one town and then another", asked().length, 1)
+        forecast.meteo = { timezone: "Europe/Lisbon" }
+        forecast.meteo = { timezone: "Europe/Lisbon", current: {} }
+      } },
+      { want: 2, then: () => {
+        check("two answers in a row that agree are", asked(), ["nova-time zone --automatic Europe/Rome", "nova-time zone --automatic Europe/Lisbon"])
+        forecast.place = { name: "Tokyo", latitude: 35.68, longitude: 139.69 }
+        forecast.meteo = { timezone: "Asia/Tokyo" }
+      } },
+      { want: 3, then: () => {
+        check("a place set counts at once", asked().slice(2), ["nova-time zone --automatic Asia/Tokyo"])
+        fakeShell.shellConfig = {}
+        forecast.meteo = { timezone: "Asia/Seoul" }
+      } },
+      { want: 3, then: () => {
+        check("and off again, none", asked().length, 3)
         console.log("DONE")
         Qt.quit()
       } }

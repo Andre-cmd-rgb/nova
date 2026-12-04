@@ -173,7 +173,7 @@ linked from their names.
 | Display | `nova.monitor` | widget `panels/monitor/Panel.qml` | the screens and their brightness, and their panel |
 | Network | `nova.network` | widget `panels/network/Panel.qml` | the network link, and its panel |
 | Power | `nova.power` | widget `panels/power/Panel.qml` | the battery's charge, and its panel |
-| Weather | `nova.weather` | service `panels/weather/Forecast.qml`, widget `panels/weather/BarWidget.qml` | the weather, asked once for every screen, and the forecast's card; the time zone its place is in, for the computer's while that is set automatically |
+| Weather | `nova.weather` | service `panels/weather/Forecast.qml`, widget `panels/weather/BarWidget.qml` | the weather, asked once for every screen, and the forecast's card; the time zone its place is in, for the computer's while that is set automatically: a place set at once, a guessed one once two answers agree |
 | Polkit Agent | `nova.polkit` | service `polkit/PolkitAgent.qml` | the password card when an app needs root (below) |
 | Prompts | `nova.prompts` | service `prompts/Prompts.qml` | the card nova-sessiond asks on: an encrypted drive's passphrase, a Bluetooth pairing's code, a network's password (below) |
 | [Screen Time](screentime/README.md) | `nova.screentime`, `nova.screentime-today` | service `screentime/Service.qml`; widget `screentime/BarWidget.qml`, a plugin of its own (`Today.manifest.json`) | time spent per app, and today's total on the bar while it records (off until switched on); its page is `settings/ScreenTimeView.qml` |

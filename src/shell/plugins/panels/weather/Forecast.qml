@@ -17,7 +17,8 @@ import "Model.js" as Model
 // every <minutes> (the widget's refreshMinutes, 15 by default), twice that on
 // battery, and the last answers stay on show until new ones come. The rules
 // are in Model.js. Open-Meteo's answer names the place's time zone, which
-// the computer's follows while Settings → Date & Time says so.
+// the computer's follows while Settings → Date & Time says so: a place set
+// at once, a place guessed once two answers agree.
 BarWidgetService {
   id: forecast
 
@@ -169,21 +170,36 @@ BarWidgetService {
   // a zone other than the one last passed on goes to nova time, which sets
   // it where it is not the computer's already, with no password asked.
   // Nothing more is asked of anyone: the place is the weather's already.
+  //
+  // A place set (with its coordinates) is the person's word: its zone counts
+  // at once. A place guessed from the internet address is not: a VPN or a
+  // network that answers from one town and then another would move the
+  // clock back and forth every quarter of an hour. Its zone counts once two
+  // answers in a row agree on it. Turned on, the zone of the answer there is
+  // counts at once.
   readonly property bool zoneFollows: shell?.shellConfig?.timeZone?.automatic === true
   readonly property string meteoZone: Model.meteoZone(meteo)
+  // The zone of the answer before this one, and the zone to follow.
+  property string zoneBefore: ""
+  property string zoneAgreed: ""
   property string zoneSent: ""
 
-  onMeteoZoneChanged: followZone()
-  // Turned on, the zone of the answer there is counts at once.
+  onMeteoChanged: {
+    const zone = Model.meteoZone(meteo)
+    if (zone !== "" && (pinned || zone === zoneBefore)) zoneAgreed = zone
+    zoneBefore = zone
+  }
+  onZoneAgreedChanged: followZone()
   onZoneFollowsChanged: {
     zoneSent = ""
+    if (zoneFollows && meteoZone !== "") zoneAgreed = meteoZone
     followZone()
   }
 
   function followZone() {
-    if (!zoneFollows || meteoZone === "" || meteoZone === zoneSent || zoneSetter.running) return
-    zoneSent = meteoZone
-    zoneSetter.command = ["nova-time", "zone", "--automatic", meteoZone]
+    if (!zoneFollows || zoneAgreed === "" || zoneAgreed === zoneSent || zoneSetter.running) return
+    zoneSent = zoneAgreed
+    zoneSetter.command = ["nova-time", "zone", "--automatic", zoneAgreed]
     zoneSetter.running = true
   }
 
