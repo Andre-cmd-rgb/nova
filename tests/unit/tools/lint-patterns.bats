@@ -1024,3 +1024,82 @@ EOF
   [[ $output == *"Say.qml:5: console"* && $output == *"Say.qml:11: console: print()"* && $output == *"say.js:1: console"* ]]
   [[ $output == *"Say.qml:17: console"* && $output == *"Say.qml:18: console"* ]]
 }
+
+@test "runnable: a file a Rust test makes runnable itself is found, in a tests/ folder, a test module or the file one names" {
+  mkdir -p "$SCRATCH/tests" "$SCRATCH/src/foo"
+  cat >"$SCRATCH/tests/stubs.rs" <<'EOF2'
+fn stub(path: &Path) {
+    fs::write(path, "#!/bin/sh\n").unwrap();
+    fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
+    std::fs::set_permissions(path, std::os::unix::fs::PermissionsExt::from_mode(0o700)).unwrap();
+    // lint-patterns: runnable
+    perms.set_mode(0o755);
+}
+EOF2
+  cat >"$SCRATCH/src/main.rs" <<'EOF2'
+#[cfg(test)]
+mod testing;
+mod foo;
+EOF2
+  cat >"$SCRATCH/src/testing.rs" <<'EOF2'
+pub fn stub(file: &Path) {
+    fs::set_permissions(file, fs::Permissions::from_mode(0o755)).unwrap();
+}
+EOF2
+  cat >"$SCRATCH/src/foo.rs" <<'EOF2'
+#[cfg(test)] mod helpers;
+
+#[cfg(test)]
+#[allow(dead_code)]
+mod tests {
+    fn script(file: &Path) {
+        fs::set_permissions(file, fs::Permissions::from_mode(0o775)).unwrap();
+    }
+}
+EOF2
+  cat >"$SCRATCH/src/foo/helpers.rs" <<'EOF2'
+pub fn stub(file: &Path) {
+    fs::set_permissions(file, fs::Permissions::from_mode(0o755)).unwrap();
+}
+EOF2
+  run "$LINT" "$SCRATCH/tests/stubs.rs" "$SCRATCH/src/main.rs" "$SCRATCH/src/testing.rs" "$SCRATCH/src/foo.rs" "$SCRATCH/src/foo/helpers.rs"
+  [ "$status" -eq 1 ]
+  [ "$(grep -c ': runnable: ' <<<"$output")" -eq 6 ]
+  [[ $output == *"tests/stubs.rs:3: runnable"* ]]
+  [[ $output == *"tests/stubs.rs:4: runnable"* ]]
+  [[ $output == *"tests/stubs.rs:6: runnable"* ]]
+  [[ $output == *"src/testing.rs:2: runnable"* ]]
+  [[ $output == *"src/foo.rs:7: runnable"* ]]
+  [[ $output == *"src/foo/helpers.rs:2: runnable"* ]]
+}
+
+@test "runnable: the shared helper, a folder said so, a mode that runs nothing, and a program's own code pass" {
+  mkdir -p "$SCRATCH/tests" "$SCRATCH/src"
+  cat >"$SCRATCH/tests/stubs.rs" <<'EOF2'
+fn stub(path: &Path) {
+    runnable(path, "#!/bin/sh\n");
+    fs::set_permissions(path, fs::Permissions::from_mode(0o644)).unwrap();
+    // lint-patterns: runnable a folder, the runtime one, made private
+    fs::set_permissions(&run, fs::Permissions::from_mode(0o700)).unwrap();
+    fs::set_permissions(&run, fs::Permissions::from_mode(0o700)).unwrap(); // lint-patterns: runnable a folder
+}
+EOF2
+  cat >"$SCRATCH/src/main.rs" <<'EOF2'
+mod helpers;
+
+fn private(runtime: &Path) {
+    fs::set_permissions(runtime, fs::Permissions::from_mode(0o700)).unwrap();
+}
+
+#[cfg(test)]
+fn only_in_tests() {}
+EOF2
+  cat >"$SCRATCH/src/helpers.rs" <<'EOF2'
+pub fn install(file: &Path) {
+    fs::set_permissions(file, fs::Permissions::from_mode(0o755)).unwrap();
+}
+EOF2
+  run "$LINT" "$SCRATCH/tests/stubs.rs" "$SCRATCH/src/main.rs" "$SCRATCH/src/helpers.rs"
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+}
