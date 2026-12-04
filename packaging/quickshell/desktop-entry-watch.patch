@@ -13,17 +13,34 @@ and the app it installs is listed only at a rescan for something else, or
 after a restart. The parents' watches hid that: a change in the home
 directory came soon enough. Directories created inside an entry directory
 after startup, or two levels down, were not watched either, though the
-scan reads them all.
+scan reads them all. And a watch follows the directory it was made on,
+wherever it goes: an entry directory moved away and made again, or
+reached through a symlink swapped for one leading elsewhere (a NixOS
+profile switch), was read once for the change in its parent, but an
+entry written there later was not.
 
 Each entry directory that exists is now watched with every directory
-below it, and no parent. One that does not exist is watched through its
-nearest existing parent; a change there is a rescan only if an entry
-directory came with it, and the watch moves down as the directories on
-its way are created. After each change the watches are made again, so a
-directory created later is watched, and looked at once more after the
-watches are added, so one created in between is not missed. A rescan
-follows any change in an entry directory as before, and the creation or
-removal of one.
+below it, the directory holding it and, if it is a symlink, the directory
+holding what it leads to (Qt asks inotify for no IN_MOVE_SELF, so a watch
+does not report its own directory moved away), and no other parent. One that does not exist is watched through its
+nearest existing parent; the watch moves down as the directories on its
+way are created. A symlink on the way to either (/run/current-system, a
+dotfile manager's link) is watched through the directory that holds it,
+and so is each link of a chain, link by link (~/.nix-profile, to
+profiles/profile, to profile-N-link), a relative target taken from where
+the link really is: swapped for one that leads elsewhere, a link changes
+that directory, not the one the old link led to.
+Each directory is kept with what it is (its device and inode, as stat()
+follows symlinks): an entry directory that is now another directory is a
+rescan, as one created or removed is, and a path that reaches another
+directory is watched again. A change elsewhere is only a look. After
+each change the directories are looked at, the watches follow, and the
+directories are looked at again, until nothing changed in between, so
+that one created meanwhile is not missed. A directory the watcher is
+refused (no permission, the inotify limit) is asked for again only once
+it changes or is another directory, not at each change, each time with a
+warning. A rescan follows any change in an entry directory as before, as
+reported under any path that reaches it.
 
 Test: a Quickshell started with a home without ~/.local, then a file
 renamed into the home three times, then ~/.local/share/applications made
@@ -33,30 +50,44 @@ entry, and the second entry is read. With the folder there at startup, a
 file renamed three times each into the home, ~/.local and ~/.local/share:
 before, a rescan each time; now none. An entry in a directory made inside
 the entry directory, then one in a directory made in that: before, the
-second was not read; now both are. Over ten minutes of a session's file
-activity, sealed (a home of its own): 6 rescans before, 2 now (an entry
-rewritten as it was, and a first Flatpak install), and the Flatpak app
-listed 0.2 s after its install instead of not at all.
+second was not read; now both are. The folder moved away and made again
+with an entry, then renames beside it and another entry: before, the
+second was not read; now the first rescan after each finds it. ~/.local/share/applications a symlink to ~/links/current, a
+symlink to a directory: renames in the home and ~/.local/share, then
+~/links/current swapped to another directory, then the first link
+swapped to a third, each followed by an entry written there, then the
+third moved away and made again: before, a rescan for each rename, the
+first swap unseen, the last entry unread; now no rescan for the renames,
+and the first rescan after each swap, move or entry finds it. A directory
+in it with no permission, then let in: one warning, and an entry written
+in it later is read. Over ten minutes of a
+session's file activity, sealed (a home of its own): 6 rescans before, 2
+now (an entry rewritten as it was, and a first Flatpak install), and the
+Flatpak app listed 0.1 s after its install instead of not at all.
 
 For Nova: packaging/quickshell/PKGBUILD applies this to Quickshell 0.3.2's
 release tarball (patch -Np1), after updates-on-stale-request.patch; its
-tests are tests/qml/desktop-entries-watch-test.qml and
-tests/qml/desktop-entries-new-folder-test.qml. Made against the tag
-v0.3.2.
+tests are tests/qml/desktop-entries-watch-test.qml,
+tests/qml/desktop-entries-new-folder-test.qml and
+tests/qml/desktop-entries-symlink-test.qml. Made against the tag v0.3.2.
 
 --- a/src/core/desktopentrymonitor.cpp
 +++ b/src/core/desktopentrymonitor.cpp
-@@ -1,25 +1,35 @@
+@@ -1,25 +1,79 @@
  #include "desktopentrymonitor.hpp"
  
++#include <qdatetime.h>
  #include <qdir.h>
 +#include <qdiriterator.h>
++#include <qfile.h>
  #include <qfileinfo.h>
  #include <qfilesystemwatcher.h>
++#include <qhash.h>
  #include <qobject.h>
 +#include <qset.h>
  #include <qstring.h>
  #include <qtmetamacros.h>
++#include <sys/stat.h>
  
  #include "desktopentry.hpp"
  
@@ -70,6 +101,16 @@ v0.3.2.
 -		const auto parent = QFileInfo(p).dir().absolutePath();
 -		if (parent == p) break;
 -		p = parent;
++// What a directory is, whatever path reaches it: its device and inode, as
++// stat() follows symlinks. Empty if it is not there.
++QString identity(const QString& path) {
++	struct stat info {};
++	if (stat(QFile::encodeName(path).constData(), &info) != 0) return QString();
++	return QString::number(info.st_dev) + ':' + QString::number(info.st_ino);
++}
++
++void addDir(QHash<QString, QString>& dirs, const QString& dir) { dirs.insert(dir, identity(dir)); }
++
 +// The nearest directory at or above path that exists.
 +QString nearestExistingDir(const QString& path) {
 +	auto dir = QFileInfo(path).absoluteFilePath();
@@ -81,17 +122,47 @@ v0.3.2.
 +	return dir;
 +}
 +
-+// For each entry directory that does not exist, its nearest existing parent.
-+QSet<QString> missingDirParents() {
-+	auto parents = QSet<QString>();
-+	for (const auto& path: DesktopEntryManager::desktopPaths()) {
-+		if (!QFileInfo(path).isDir()) parents.insert(nearestExistingDir(path));
++// The directories a change in which could make path come or lead elsewhere:
++// its nearest existing parent if it is not there, and the directory holding
++// each symlink on the way to it (path itself included), then the same for
++// each link's target in turn, so that a chain is followed (~/.nix-profile, to
++// profiles/profile, to profile-N-link), up to `links` links in all. A symlink
++// replaced by one that leads elsewhere changes the directory that holds it,
++// and nothing the old one led to.
++void addWayDirs(QHash<QString, QString>& dirs, const QString& path, int& links) {
++	const auto absolute = QFileInfo(path).absoluteFilePath();
++	if (!QFileInfo(absolute).isDir()) addDir(dirs, nearestExistingDir(absolute));
++
++	auto dir = absolute;
++	while (true) {
++		const auto info = QFileInfo(dir);
++		const auto parent = info.absolutePath();
++		if (parent == dir) break;
++
++		if (info.isSymLink() && links > 0) {
++			links--;
++			addDir(dirs, parent);
++			// A relative target is relative to where the link really is.
++			const auto realParent = QFileInfo(parent).canonicalFilePath();
++			const auto target = QDir(realParent.isEmpty() ? parent : realParent).absoluteFilePath(info.readSymLink());
++			addWayDirs(dirs, QDir::cleanPath(target), links);
++		}
++
++		dir = parent;
 +	}
-+	return parents;
++}
++
++// What a directory the watcher refused is held against: what it is, and
++// when its permissions or contents last changed, so that it is asked for
++// again once either changes (a chmod, in a watched directory, is a change
++// there too).
++QString refusal(const QString& dir, const QString& id) {
++	const auto changed = QFileInfo(dir).metadataChangeTime().toMSecsSinceEpoch();
++	return id + '\n' + QString::number(changed);
  }
  } // namespace
  
-@@ -40,29 +50,78 @@ DesktopEntryMonitor::DesktopEntryMonitor(QObject* parent): QObject(parent) {
+@@ -40,29 +94,125 @@ DesktopEntryMonitor::DesktopEntryMonitor(QObject* parent): QObject(parent) {
  	    &DesktopEntryMonitor::processChanges
  	);
  
@@ -100,81 +171,125 @@ v0.3.2.
  }
  
 -void DesktopEntryMonitor::startMonitoring() {
--	for (const auto& path: DesktopEntryManager::desktopPaths()) {
++// Each entry directory that exists, with every directory below it, as the
++// scan reads them all, and the directory holding it, and holding what it
++// leads to if it is a symlink, as a watch does not see its own directory
++// moved away; no other parent, so that a change elsewhere (in the home
++// directory, which holds ~/.local/share/applications) is not a rescan. An entry directory that does not exist yet (Flatpak's
++// exports, until the first Flatpak install) is watched through its nearest
++// existing parent, until it is created, and a symlink on the way to either
++// through the directory holding it, until it leads elsewhere.
++DesktopEntryMonitor::Dirs DesktopEntryMonitor::lookAtDirs() {
++	auto dirs = Dirs();
++
+ 	for (const auto& path: DesktopEntryManager::desktopPaths()) {
 -		if (!QDir(path).exists()) continue;
 -		addPathAndParents(this->watcher, path);
 -		this->scanAndWatch(path);
--	}
--}
-+// Each entry directory that exists is watched, with every directory below it,
-+// as the scan reads them all; its parents are not, so a change elsewhere (in
-+// the home directory, which holds ~/.local/share/applications) is not a
-+// rescan. An entry directory that does not exist yet (Flatpak's exports,
-+// until the first Flatpak install) is watched through its nearest existing
-+// parent, until it is created. Returns whether an entry directory was
-+// created or removed since the last call.
-+bool DesktopEntryMonitor::updateWatches() {
-+	auto entryDirs = QSet<QString>();
-+	auto parents = QSet<QString>();
-+	auto present = QStringList();
++		auto links = 16;
++		addWayDirs(dirs.parents, path, links);
 +
-+	// A directory created between the look and the watch on its parent would
-+	// go unseen: once watched, the parents are looked at again, until no
-+	// directory came between.
-+	for (auto attempt = 0; attempt < 8; attempt++) {
-+		entryDirs.clear();
-+		present.clear();
++		const auto info = QFileInfo(path);
++		if (!info.isDir()) continue;
++
++		const auto id = identity(path);
++		dirs.present.append(id);
++		dirs.entryDirs.insert(path, id);
++		addDir(dirs.parents, info.absolutePath());
++		const auto target = info.canonicalFilePath();
++		if (!target.isEmpty()) addDir(dirs.parents, QFileInfo(target).absolutePath());
++
++		auto subdirs = QDirIterator(
++		    path,
++		    QDir::Dirs | QDir::NoDotAndDotDot | QDir::NoSymLinks,
++		    QDirIterator::Subdirectories
++		);
++		while (subdirs.hasNext()) addDir(dirs.entryDirs, subdirs.next());
+ 	}
++
++	return dirs;
+ }
  
 -void DesktopEntryMonitor::scanAndWatch(const QString& dirPath) {
 -	auto dir = QDir(dirPath);
 -	if (!dir.exists()) return;
-+		for (const auto& path: DesktopEntryManager::desktopPaths()) {
-+			if (!QFileInfo(path).isDir()) continue;
-+			present.append(path);
-+			entryDirs.insert(path);
++// Watches what dirs has and nothing else. A path that now reaches another
++// directory is watched again, as a watch follows the directory it was made
++// on, not its path.
++void DesktopEntryMonitor::watch(const Dirs& dirs) {
++	auto wanted = dirs.entryDirs;
++	wanted.insert(dirs.parents);
++
++	// A directory removed is no longer watched, though its path may be again.
++	const auto watchingList = this->watcher.directories();
++	const auto watching = QSet<QString>(watchingList.begin(), watchingList.end());
++	this->watched.removeIf([&](QHash<QString, QString>::iterator it) {
++		return !watching.contains(it.key());
++	});
++
++	auto gone = QStringList();
++	for (auto it = this->watched.cbegin(); it != this->watched.cend(); ++it) {
++		if (wanted.value(it.key()) != it.value()) gone.append(it.key());
++	}
++	if (!gone.isEmpty()) {
++		this->watcher.removePaths(gone);
++		for (const auto& dir: gone) this->watched.remove(dir);
++	}
++
++	this->refused.removeIf([&](QHash<QString, QString>::iterator it) {
++		return !wanted.contains(it.key()) || refusal(it.key(), wanted.value(it.key())) != it.value();
++	});
  
 -	this->watcher.addPath(dirPath);
-+			auto subdirs = QDirIterator(
-+			    path,
-+			    QDir::Dirs | QDir::NoDotAndDotDot | QDir::NoSymLinks,
-+			    QDirIterator::Subdirectories
-+			);
-+			while (subdirs.hasNext()) entryDirs.insert(subdirs.next());
++	auto added = QStringList();
++	for (auto it = wanted.cbegin(); it != wanted.cend(); ++it) {
++		if (!this->watched.contains(it.key()) && !this->refused.contains(it.key())) {
++			added.append(it.key());
 +		}
++	}
++	if (added.isEmpty()) return;
  
 -	auto subdirs = dir.entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot | QDir::NoSymLinks);
 -	for (const auto& subdir: subdirs) this->watcher.addPath(subdir.absoluteFilePath());
-+		parents = missingDirParents();
-+		auto wanted = entryDirs + parents;
-+
-+		auto unwanted = QStringList();
-+		for (const auto& dir: this->watcher.directories()) {
-+			if (!wanted.contains(dir)) unwanted.append(dir);
-+		}
-+		if (!unwanted.isEmpty()) this->watcher.removePaths(unwanted);
-+
-+		const auto watchedList = this->watcher.directories();
-+		const auto watched = QSet<QString>(watchedList.begin(), watchedList.end());
-+		auto added = QStringList();
-+		for (const auto& dir: wanted) {
-+			if (!watched.contains(dir)) added.append(dir);
-+		}
-+		if (!added.isEmpty()) this->watcher.addPaths(added);
-+
-+		if (missingDirParents() == parents) break;
++	const auto failedList = this->watcher.addPaths(added);
++	const auto failed = QSet<QString>(failedList.begin(), failedList.end());
++	for (const auto& dir: added) {
++		if (failed.contains(dir)) this->refused.insert(dir, refusal(dir, wanted.value(dir)));
++		else this->watched.insert(dir, wanted.value(dir));
 +	}
-+
-+	this->entryDirs = entryDirs;
-+	const auto changed = present != this->presentDirs;
-+	this->presentDirs = present;
-+	return changed;
  }
  
 -void DesktopEntryMonitor::onDirectoryChanged(const QString& /*path*/) {
++// Returns whether an entry directory was created or removed, or is now
++// another directory, since the last call.
++bool DesktopEntryMonitor::updateWatches() {
++	// A directory created, removed or swapped between the look and the watch
++	// would go unseen: once watched, the directories are looked at again, and
++	// watched as they are then, until nothing changed between.
++	auto dirs = lookAtDirs();
++	this->watch(dirs);
++	for (auto attempt = 0; attempt < 8; attempt++) {
++		auto again = lookAtDirs();
++		if (again == dirs) break;
++		dirs = std::move(again);
++		this->watch(dirs);
++	}
++
++	const auto changed = dirs.present != this->dirs.present;
++	const auto ids = dirs.entryDirs.values();
++	this->entryIds = QSet<QString>(ids.begin(), ids.end());
++	this->dirs = std::move(dirs);
++	return changed;
++}
++
 +void DesktopEntryMonitor::onDirectoryChanged(const QString& path) {
-+	// A change in a missing directory's parent is a rescan only if an entry
-+	// directory came with it: processChanges() looks.
-+	if (this->entryDirs.contains(path)) this->entriesChanged = true;
++	// A change in a parent is a rescan only if an entry directory came, went
++	// or became another with it: processChanges() looks. One folder may be
++	// watched under two paths, and the change reported under either.
++	const auto id = this->watched.value(path);
++	if (this->dirs.entryDirs.contains(path) || (!id.isEmpty() && this->entryIds.contains(id))) {
++		this->entriesChanged = true;
++	}
  	this->debounceTimer.start();
  }
  
@@ -189,27 +304,55 @@ v0.3.2.
 +}
 --- a/src/core/desktopentrymonitor.hpp
 +++ b/src/core/desktopentrymonitor.hpp
-@@ -2,6 +2,7 @@
+@@ -1,7 +1,9 @@
+ #pragma once
  
  #include <qfilesystemwatcher.h>
++#include <qhash.h>
  #include <qobject.h>
 +#include <qset.h>
  #include <qstringlist.h>
  #include <qtimer.h>
  
-@@ -24,9 +25,13 @@ private slots:
+@@ -24,9 +26,39 @@ private slots:
  	void processChanges();
  
  private:
 -	void startMonitoring();
 -	void scanAndWatch(const QString& dirPath);
++	// The directories as they are, each with what it is (its device and
++	// inode), so that another directory under the same path differs: a
++	// symlink now leading elsewhere, a directory moved away and made again.
++	struct Dirs {
++		// What the entry directories that exist are, in the order of
++		// desktopPaths().
++		QStringList present;
++		// The entry directories that exist, and every directory below them.
++		QHash<QString, QString> entryDirs;
++		// The directory holding each entry directory, and holding what it
++		// leads to, the nearest existing parent of each that does not exist,
++		// and the directory holding each symlink on the way to either, link by
++		// link.
++		QHash<QString, QString> parents;
++
++		bool operator==(const Dirs& other) const = default;
++	};
++
++	static Dirs lookAtDirs();
++	void watch(const Dirs& dirs);
 +	bool updateWatches();
  
  	QFileSystemWatcher watcher;
  	QTimer debounceTimer;
-+	// The entry directories that exist, and every directory below them.
-+	QSet<QString> entryDirs;
-+	// The entry directories that exist, in the order of desktopPaths().
-+	QStringList presentDirs;
++	Dirs dirs;
++	// What the entry directories are: a change reported under another path
++	// that reaches one of them is a change in it.
++	QSet<QString> entryIds;
++	// What each watched directory was when it was watched.
++	QHash<QString, QString> watched;
++	// The directories the watcher refused (no permission, the inotify limit),
++	// with what they were and when they last changed: not asked for again,
++	// and so not warned of again, until either changes.
++	QHash<QString, QString> refused;
 +	bool entriesChanged = false;
  };

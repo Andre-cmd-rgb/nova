@@ -29,6 +29,9 @@
 #                                    one the test sets out to cause (a
 #                                    command that cannot start), not a
 #                                    problem
+#   // warns once: <words>           the same for one such warning: a
+#                                    second is a problem (a warning that
+#                                    should not come again at each change)
 #
 #   // platform: wayland             runs under a headless sway rather than
 #                                    offscreen, for a test that opens a bar
@@ -83,7 +86,7 @@ plugins=$root/usr/share/nova/shell/plugins
 work=$(mktemp -d)
 compositor=''
 runs=0
-trap '[[ -z $compositor ]] || kill "$compositor" 2>/dev/null; rm -rf "$work"' EXIT
+trap '[[ -z $compositor ]] || kill "$compositor" 2>/dev/null; chmod -R u+rwx "$work" 2>/dev/null; rm -rf "$work"' EXIT
 mkdir -p "$work/home" "$work/sway" "$work/shell" "$work/bin" "$work/default"
 chmod 700 "$work/sway"
 # No Hyprland here, on a desktop or in CI: what asks it (Style's rounding and
@@ -163,7 +166,9 @@ for test in "${tests[@]}"; do
   # Each test has a home and a runtime folder of its own, empty but for
   # what it writes there. The runtime folder is at a path no test before it
   # had: a process a test left running (a command it started detached)
-  # writes into its own, gone, never into the next test's.
+  # writes into its own, gone, never into the next test's. A folder a test
+  # took its permissions from (a watcher refused) goes too.
+  chmod -R u+rwx "$work/home" 2>/dev/null || true
   rm -rf "${work:?}/home"
   mkdir -p "$work/home"
   run=$work/run.$((++runs))
@@ -200,6 +205,9 @@ for test in "${tests[@]}"; do
   while IFS= read -r words; do
     [[ -z $words || -z $problems ]] || problems=$(grep -vF -e "$words" <<<"$problems" || true)
   done < <(sed -n 's#^// warns: ##p' "$test")
+  while IFS= read -r words; do
+    [[ -z $words || -z $problems ]] || problems=$(awk -v words="$words" 'index($0, words) && !seen { seen = 1; next } { print }' <<<"$problems")
+  done < <(sed -n 's#^// warns once: ##p' "$test")
   if ((status != 0)) || [[ -n $problems ]] || ! grep -q 'DONE$' <<<"$log"; then
     echo "FAIL $name (exit $status)"
     grep -E '(ok|FAIL) ' <<<"$log" | sed -E 's/^.*(scene|qml): /  /' || true

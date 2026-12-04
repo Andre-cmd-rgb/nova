@@ -100,9 +100,9 @@ Item {
   // the entries before the change that asked. Bash without a login shell:
   // a login shell reads the user's profile, and a tool such as mise touches
   // ~/.local/share as it starts, which Arch's Quickshell's desktop entry
-  // watcher sees (Nova's watches the folders of entries alone:
-  // packaging/quickshell/desktop-entry-watch.patch), and each run would set
-  // off the next.
+  // watcher sees (Nova's reads them again only for a change in a folder of
+  // them: packaging/quickshell/desktop-entry-watch.patch), and each run would
+  // set off the next.
   component Search: Process {
     id: search
 
