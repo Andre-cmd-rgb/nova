@@ -1,8 +1,8 @@
 #!/usr/bin/env bats
 
 # nova monitor, behind Settings → Displays: what it lists, a change applied
-# live and kept or taken back, the arrangement, and the Lua it writes, whose
-# strings come from the displays themselves. Hyprland is a stub that answers
+# live and kept or taken back, the arrangement, kept for the displays on, and
+# the Lua it writes, whose strings come from the displays themselves. Hyprland is a stub that answers
 # `monitors all -j` from $LIVE and logs every call.
 
 load ../test_helper
@@ -22,7 +22,21 @@ setup() {
   source "$REPO_ROOT/src/cli/bin/nova-monitor"
   rules=$XDG_STATE_HOME/nova/toggles/hypr/display-settings.lua
   saved=$XDG_STATE_HOME/nova/monitors.json
+  arrangements=$XDG_STATE_HOME/nova/display-arrangements.json
   pending=$XDG_RUNTIME_DIR/nova/monitors-pending.json
+}
+
+# The arrangements the rules file gives data/hypr/displays.lua, one a line.
+arranged() {
+  lua -e 'nova = { displays = { arrangement = function(map)
+      local keys = {}
+      for key in pairs(map) do keys[#keys + 1] = key end
+      table.sort(keys)
+      local out = {}
+      for _, key in ipairs(keys) do out[#out + 1] = key .. "=" .. map[key] end
+      print(table.concat(out, " "))
+    end } }
+    hl = { monitor = function() end }' "$rules"
 }
 
 teardown() { teardown_scratch; }
@@ -142,6 +156,61 @@ live_two() {
   cmd_set DP-2 position below eDP-1
   cmd_keep
   [ "$(jq -c '[."eDP-1".position, ."desc:Dell Inc. DELL U2724D 7XQ1234".position]' "$saved")" = '["0x0","0x1200"]' ]
+}
+
+@test "position: the arrangement is kept for the displays on, one for each set of them, the latest first" {
+  cmd_set DP-2 position left-of eDP-1
+  # A change before keeping keeps the arrangement waiting with it.
+  cmd_set DP-2 scale 1.25
+  cmd_keep
+  [ "$(jq -c . "$arrangements")" = '[{"eDP-1":"2560x0","desc:Dell Inc. DELL U2724D 7XQ1234":"0x0"}]' ]
+  [ "$(arranged)" = "desc:Dell Inc. DELL U2724D 7XQ1234=0x0 eDP-1=2560x0" ]
+  # The same displays arranged again: the one arrangement, as it is now.
+  cmd_set DP-2 position right-of eDP-1
+  cmd_keep
+  [ "$(jq -c . "$arrangements")" = '[{"eDP-1":"0x0","desc:Dell Inc. DELL U2724D 7XQ1234":"1920x0"}]' ]
+  # Another display with the panel: another arrangement, first.
+  live_two "Lenovo Group Limited L27h-4A UPHTD4K5"
+  cmd_set DP-2 position above eDP-1
+  cmd_keep
+  [ "$(jq -c 'map(keys)' "$arrangements")" = '[["desc:Lenovo Group Limited L27h-4A UPHTD4K5","eDP-1"],["desc:Dell Inc. DELL U2724D 7XQ1234","eDP-1"]]' ]
+  [ "$(arranged | wc -l)" -eq 2 ]
+  # A change that is not an arrangement keeps none.
+  cmd_set DP-2 rotate 90
+  cmd_keep
+  [ "$(jq length "$arrangements")" -eq 2 ]
+}
+
+@test "position: an arrangement not kept goes back with the rest" {
+  cmd_set DP-2 position left-of eDP-1
+  cmd_revert
+  [ ! -e "$arrangements" ]
+  cmd_set DP-2 scale 1.25
+  cmd_keep
+  [ ! -e "$arrangements" ]
+  [ -z "$(arranged)" ]
+}
+
+@test "reset: a display's arrangements go with it" {
+  cmd_set DP-2 position left-of eDP-1
+  cmd_keep
+  run cmd_reset DP-2
+  [ "$status" -eq 0 ]
+  [ "$(jq -c . "$arrangements")" = '[]' ]
+  [ -z "$(arranged)" ]
+}
+
+@test "rules: an arrangement's descriptions are written as escapes, and one hand-edited out of shape is left out" {
+  local hostile='Evil "]] }) os.execute("touch pwned") --'
+  live_two "$hostile"
+  cmd_set DP-2 position right-of eDP-1
+  cmd_keep
+  luac -p "$rules"
+  [ "$(cd "$SCRATCH" && arranged)" = "desc:$hostile=1920x0 eDP-1=0x0" ]
+  [ ! -e "$SCRATCH/pwned" ]
+  echo '[{"eDP-1": "0x0\") os.exit(1) --"}, {"eDP-1": "0x0", "DP-2": "1920x0"}, "no"]' >"$arrangements"
+  write_rules
+  [ "$(arranged)" = "DP-2=1920x0 eDP-1=0x0" ]
 }
 
 @test "position: needs another display that is on" {
