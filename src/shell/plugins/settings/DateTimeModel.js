@@ -41,15 +41,15 @@ function zoneChoices(zones) {
   })
 }
 
-// What is wrong with a day and a time typed to set the clock to, as nova
-// time takes them (YYYY-MM-DD, and HH:MM on a 24-hour clock); "" for none.
-function clockProblem(day, hour) {
+// What is wrong with a day and a time typed to set the clock to: the day
+// as nova time takes it (YYYY-MM-DD), the time on the clock's hours
+// (ClockFormat.typedMinutes); "" for none.
+function clockProblem(day, hour, twentyFour) {
   const d = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(day || "").trim())
   if (!d) return "A date is year, month and day, as 2026-12-03"
   const date = new Date(Number(d[1]), Number(d[2]) - 1, Number(d[3]))
   if (date.getFullYear() !== Number(d[1]) || date.getMonth() !== Number(d[2]) - 1 || date.getDate() !== Number(d[3]))
     return "There is no such day"
-  const t = /^(\d{2}):(\d{2})$/.exec(String(hour || "").trim())
-  if (!t || Number(t[1]) > 23 || Number(t[2]) > 59) return "A time is hours and minutes on a 24-hour clock, as 22:40"
-  return ""
+  if (ClockFormat.typedMinutes(hour, twentyFour) >= 0) return ""
+  return twentyFour ? "A time is hours and minutes on a 24-hour clock, as 22:40" : "A time is hours, minutes and AM or PM, as 10:40 PM"
 }

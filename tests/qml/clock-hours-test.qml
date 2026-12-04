@@ -154,6 +154,15 @@ ShellRoot {
 
     view.clock = {}
     check("with no clock in the bar, no switches for it", [toggle(view, "24-hour time").visible, toggle(view, "Show the date").visible], [false, false])
+    sent = []
+    view.barShown = ["nova.menu", "nova.weather"]
+    check("but its own, off", toggle(view, "Show in the menu bar").checked, false)
+    toggle(view, "Show in the menu bar").clicked()
+    check("which puts it back, where it was", sent, [{ argv: ["nova", "bar", "put", "nova.clock"], changes: { "bar.shown": ["nova.menu", "nova.weather", "nova.clock"] } }])
+    sent = []
+    view.barShown = ["nova.menu", "nova.clock"]
+    toggle(view, "Show in the menu bar").clicked()
+    check("and takes it off", sent, [{ argv: ["nova", "bar", "remove", "nova.clock"], changes: { "bar.shown": ["nova.menu"] } }])
 
     // The automatic time zone follows the weather's place.
     const automatic = toggle(view, "Set time zone automatically")

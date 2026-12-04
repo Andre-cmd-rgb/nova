@@ -14,6 +14,9 @@ import "DateTimeModel.js" as Model
 // for a format without any: the hours every time of day in Nova follows
 // (ClockFormat.js).
 //
+// The clock's own switch is here as well as in Settings → Menu Bar: with
+// it off, the page has nothing else for the clock.
+//
 // Searched for (menu.jsonc's settings.date-time aliases), beside its name:
 // time zone, timezone, clock, 24-hour, 12-hour, network time, ntp.
 Column {
@@ -25,9 +28,12 @@ Column {
   // The bar clock's entry in shell.json, {format, formatAlt, hours}; {}
   // where the bar has no clock.
   property var clock: ({})
-  // Whether the weather is in the menu bar: the automatic time zone follows
-  // its place, and has none without it.
-  property bool weatherShown: false
+  // The widgets the menu bar shows (`nova settings state`'s bar.shown):
+  // whether the clock is one, and the weather, whose place the automatic
+  // time zone follows, and has none without.
+  property var barShown: []
+  property bool weatherShown: barShown.indexOf("nova.weather") >= 0
+  readonly property bool clockShown: barShown.indexOf("nova.clock") >= 0
   // Where the sheets open: the window.
   property Item overlayParent: null
   // A command, which the window runs and then reads the state. <changes>:
@@ -42,6 +48,13 @@ Column {
   property bool zonesRead: false
 
   readonly property bool hasClock: clock.format !== undefined
+
+  // The clock on the menu bar or off it, where it keeps its place and its
+  // format for when it is back (`nova bar put|remove`).
+  function showClock(on) {
+    const shown = barShown.filter(id => id !== "nova.clock")
+    command(["nova", "bar", on ? "put" : "remove", "nova.clock"], { "bar.shown": on ? shown.concat(["nova.clock"]) : shown })
+  }
   readonly property string format: clock.format || ClockFormat.DEFAULT
   readonly property bool twentyFour: ClockFormat.twentyFourHour(format, clock.hours)
 
@@ -151,6 +164,13 @@ Column {
 
     Toggle {
       width: parent.width
+      label: "Show in the menu bar"
+      checked: root.clockShown
+      onClicked: root.showClock(!checked)
+    }
+
+    Toggle {
+      width: parent.width
       visible: root.hasClock
       label: "24-hour time"
       checked: root.twentyFour
@@ -163,12 +183,6 @@ Column {
       label: "Show the date"
       checked: ClockFormat.showsDate(root.format)
       onClicked: root.setDate(!checked)
-    }
-
-    footer: Caption {
-      width: parent.width
-      visible: !root.hasClock
-      text: "The menu bar has no clock. In a terminal, nova bar put nova.clock puts it back."
     }
   }
 
@@ -183,19 +197,19 @@ Column {
     onPicked: value => root.setZone(value)
   }
 
-  // The clock set by hand: a day and a time of day, as nova time takes
-  // them, filled in with the minute it opens on.
+  // The clock set by hand: a day, as nova time takes it, and a time of day
+  // on the bar clock's hours, filled in with the minute it opens on.
   SettingsSheet {
     id: clockSheet
     parent: root.overlayParent
     anchors.fill: parent
     z: 100
 
-    readonly property string problem: Model.clockProblem(day.text, hour.text)
+    readonly property string problem: Model.clockProblem(day.text, hour.text, root.twentyFour)
 
     function open() {
       day.text = Qt.formatDateTime(root.now, "yyyy-MM-dd")
-      hour.text = ClockFormat.written(root.now.getHours() * 60 + root.now.getMinutes())
+      hour.text = ClockFormat.timeOf(root.now, root.twentyFour)
       opened = true
       day.forceActiveFocus()
     }
@@ -203,7 +217,7 @@ Column {
     function set() {
       if (problem !== "") return
       opened = false
-      root.command(["nova-time", "set", day.text.trim(), hour.text.trim()], null)
+      root.command(["nova-time", "set", day.text.trim(), ClockFormat.written(ClockFormat.typedMinutes(hour.text, root.twentyFour))], null)
     }
 
     onCanceled: opened = false
@@ -233,11 +247,11 @@ Column {
 
       Line {
         label: "Time"
-        detail: "Hours and minutes, on a 24-hour clock"
+        detail: root.twentyFour ? "Hours and minutes, on a 24-hour clock" : "Hours, minutes and AM or PM"
         TextField {
           id: hour
           width: Style.space(140)
-          placeholderText: "22:40"
+          placeholderText: ClockFormat.timeOf(new Date(2026, 11, 3, 22, 40), root.twentyFour)
           onAccepted: clockSheet.set()
         }
       }

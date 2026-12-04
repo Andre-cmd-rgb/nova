@@ -67,7 +67,7 @@ Column {
 
   Caption {
     width: parent.width
-    text: "Nova's own menus and settings are in English. Other apps, Chrome among them, use the language set here."
+    text: "Nova's own menus and settings are in English. Other apps, such as Chrome, use the language set here."
   }
 
   Section {

@@ -4,12 +4,14 @@ import Quickshell
 import "plugins/settings"
 import "plugins/settings/DateTimeModel.js" as Model
 import "plugins/settings/Pick.js" as Pick
+import "Commons/ClockFormat.js" as ClockFormat
 
 // Settings → Date & Time, over a nova time of the test's (stubs/nova-time):
-// network time on and off, the clock set by hand only with it off and only
-// to a day there is, the time zone found by typing and picked, which turns
-// the automatic one off, and the automatic one's switch, which an account
-// that is not an administrator's cannot turn on.
+// network time on and off, the clock set by hand only with it off, only to
+// a day there is and on the bar clock's hours, the time zone found by
+// typing and picked, which turns the automatic one off, and the automatic
+// one's switch, which an account that is not an administrator's cannot
+// turn on.
 ShellRoot {
   id: test
 
@@ -51,8 +53,8 @@ ShellRoot {
 
   readonly property var rome: ({ zone: "Europe/Rome", city: "Rome", country: "Italy", ntp: true, canNtp: true, synced: true, automaticZone: false })
 
-  function made(time) {
-    const view = page.createObject(stage, { time: time, clock: { format: "dddd HH:mm" }, weatherShown: true, overlayParent: stage, now: new Date(2026, 11, 3, 22, 40) })
+  function made(time, format) {
+    const view = page.createObject(stage, { time: time, clock: { format: format || "dddd HH:mm" }, weatherShown: true, overlayParent: stage, now: new Date(2026, 11, 3, 22, 40) })
     view.command.connect((argv, changes) => test.sent.push({ argv: argv.join(" "), changes: changes }))
     return view
   }
@@ -65,12 +67,17 @@ ShellRoot {
       Model.networkText(Object.assign({}, rome, { ntp: false })), Model.networkText({ canNtp: false })],
       ["Synchronised with a time server", "Not synchronised yet", "", "No network time service is installed"])
     check("a zone by its place", [Model.placeText(rome), Model.placeText({ zone: "UTC", city: "UTC", country: "" }), Model.placeText({})], ["Rome, Italy", "UTC", ""])
-    check("a day and a time to set the clock to", [Model.clockProblem("2026-12-03", "22:40"), Model.clockProblem(" 2028-02-29 ", "00:00")], ["", ""])
+    check("a day and a time to set the clock to, on 24 hours or 12",
+      [Model.clockProblem("2026-12-03", "22:40", true), Model.clockProblem(" 2028-02-29 ", "00:00", true), Model.clockProblem("2026-12-03", "9:05", true),
+       Model.clockProblem("2026-12-03", "10:40 PM", false), Model.clockProblem("2026-12-03", "10:40pm", false), Model.clockProblem("2026-12-03", "10:40 p.m.", true)],
+      ["", "", "", "", "", ""])
     check("and what is wrong with others",
-      [Model.clockProblem("3/12/2026", "22:40"), Model.clockProblem("2026-02-29", "22:40"), Model.clockProblem("2026-13-01", "22:40"),
-       Model.clockProblem("2026-12-03", "24:00"), Model.clockProblem("2026-12-03", "10:40 PM"), Model.clockProblem("2026-12-03", "9:05")],
+      [Model.clockProblem("3/12/2026", "22:40", true), Model.clockProblem("2026-02-29", "22:40", true), Model.clockProblem("2026-13-01", "22:40", true),
+       Model.clockProblem("2026-12-03", "24:00", true), Model.clockProblem("2026-12-03", "22:40", false), Model.clockProblem("2026-12-03", "13:40 PM", false)],
       ["A date is year, month and day, as 2026-12-03", "There is no such day", "There is no such day",
-       "A time is hours and minutes on a 24-hour clock, as 22:40", "A time is hours and minutes on a 24-hour clock, as 22:40", "A time is hours and minutes on a 24-hour clock, as 22:40"])
+       "A time is hours and minutes on a 24-hour clock, as 22:40", "A time is hours, minutes and AM or PM, as 10:40 PM", "A time is hours, minutes and AM or PM, as 10:40 PM"])
+    check("a time typed on 12 hours, in minutes since midnight",
+      ["12:05 AM", "12:05 PM", "10:40 pm", "7:05 a.m.", "0:05 AM", "10:40"].map(t => ClockFormat.typedMinutes(t, false)), [5, 725, 1360, 425, -1, -1])
     check("a search without accents or case, the names that begin with it first",
       Pick.matching([{ value: "a", name: "New York", detail: "United States" }, { value: "b", name: "York", detail: "" }, { value: "c", name: "São Paulo", detail: "Brazil" }], "york").map(c => c.value)
         .concat(Pick.matching([{ value: "c", name: "São Paulo", detail: "Brazil" }], "SAO pau").map(c => c.value)), ["b", "a", "c"])
@@ -100,6 +107,20 @@ ShellRoot {
     fields[1].text = "07:05"
     button(clockSheet, "Set").clicked()
     check("a day and a time set the clock", [sent, clockSheet.opened], [[{ argv: "nova-time set 2026-12-04 07:05", changes: null }], false])
+
+    // On a 12-hour bar clock, the sheet's time is on 12 hours too.
+    sent = []
+    const twelve = made(Object.assign({}, rome, { ntp: false }), "dddd h:mm AP")
+    button(line(twelve, "Date and time"), "Set…").clicked()
+    const twelveSheet = all(stage, item => item.problem !== undefined && item.opened === true)[0]
+    const twelveFields = all(twelveSheet, item => item.placeholderText !== undefined && item.echoMode !== undefined)
+    check("on 12 hours, the sheet opens on the minute as the bar shows it", [twelveFields.map(f => f.text), line(twelveSheet, "Time").detail],
+      [["2026-12-03", "10:40 PM"], "Hours, minutes and AM or PM"])
+    twelveFields[1].text = "7:05"
+    check("and a time without AM or PM is refused", button(twelveSheet, "Set").enabled, false)
+    twelveFields[1].text = "7:05 pm"
+    button(twelveSheet, "Set").clicked()
+    check("one with it is sent on 24 hours, as nova time takes it", sent, [{ argv: "nova-time set 2026-12-03 19:05", changes: null }])
 
     sent = []
     toggle(view, "Set time zone automatically").clicked()

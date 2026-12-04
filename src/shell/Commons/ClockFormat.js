@@ -178,6 +178,22 @@ function minutesOf(text) {
   return match ? Number(match[1]) * 60 + Number(match[2]) : -1
 }
 
+// The minutes since midnight a time typed on the clock's hours is: on 24
+// hours, "22:40" or "7:05"; on 12, "10:40 PM", the mark in either case,
+// with a space or not, with dots or not ("10:40pm", "10:40 p.m."). A time
+// with a mark is read on 12 hours whichever the clock's; one without, on
+// 12, is none, as it could be either. -1 for none.
+function typedMinutes(text, twentyFour) {
+  var line = String(text === undefined || text === null ? "" : text).trim()
+  var match = /^([0-9]{1,2}):([0-5][0-9]) *([AaPp])\.? *[Mm]?\.?$/.exec(line)
+  if (match) {
+    var hour = Number(match[1])
+    if (hour < 1 || hour > 12) return -1
+    return ((hour % 12) + (/[Pp]/.test(match[3]) ? 12 : 0)) * 60 + Number(match[2])
+  }
+  return twentyFour ? minutesOf(line) : -1
+}
+
 // A written time as the clock shows one; as it is where it is none.
 function shownTime(text, twentyFour) {
   var minutes = minutesOf(text)
