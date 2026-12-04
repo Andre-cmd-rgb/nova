@@ -36,6 +36,11 @@ waits=(
   # The rows made anew 1.2 s into a failure's two seconds: when, in them, is
   # the case under test (a timer of the row's would start again then).
   "network-prompt-test.qml 1200"
+  # Yardsticks: never waited for, only asked whether still running when the
+  # timer under test ends, which tells a timer started again from one left
+  # alone without reading the clock (each test's header).
+  # Against the failure's two seconds, started with them.
+  "network-prompt-test.qml 2600"
 )
 
 @test "a QML test waits for what it checks: no fixed wait but the ones listed" {

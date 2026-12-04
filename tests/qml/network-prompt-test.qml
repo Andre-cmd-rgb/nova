@@ -24,10 +24,15 @@ import "plugins/panels/network"
 // is to have the keys has them (the prompt hands them on a turn later), or
 // the rows as they are to be, and a frame drawn after, which lays them out.
 // The failure's two seconds are the behaviour: the rows are made anew 1.2 s
-// into them, and the passphrase is checked asked again 2 s after the
-// failure, not 2 s after the rows: less than 1.9 s after them, which a
-// timer started again then could not be (a coarse timer ends 5% early at
-// most), however loaded the machine.
+// into them, and the panel's timer for them starts once, and ends before a
+// timer of 2.6 s started with it; started again with the rows, it would end
+// at 3.2 s, after that one. The three are started in the order they are due
+// (the rows' 1.2 s, the two seconds, the 2.6 s): Qt ends timers in the order
+// they are due, but those that one late tick finds due together, on a
+// loaded machine whose event loop stalled, in the order they were started.
+// So the only time measured is a lower bound: the passphrase is asked again
+// no sooner than 1.9 s after the failure (a coarse timer ends 5% early at
+// most).
 ShellRoot {
   id: test
 
@@ -185,20 +190,44 @@ ShellRoot {
     id: midway
     interval: 1200
     onTriggered: {
-      test.rescannedAt = Date.now()
+      test.rowsInTime = test.panel.failureShown.running
       test.rescan(far)
     }
   }
-  property double rescannedAt: 0
+  property bool rowsInTime: false
 
-  // When the failure showed, and when it went.
+  // Started with the failure's two seconds, a moment after them: they end
+  // before it, unless started again on the way (header). The rows' timer is
+  // started before both.
+  Timer {
+    id: yardstick
+    interval: 2600
+  }
+
+  // When the failure showed, and when it went, and whether the yardstick
+  // was still running then; how often the panel's two seconds started, and
+  // how often they ran out.
   property double failedAt: 0
   property double askedAt: 0
+  property bool beforeYardstick: false
+  property int starts: 0
+  property int ends: 0
+  Connections {
+    target: test.panel.failureShown
+    function onRunningChanged() {
+      if (test.panel.failureShown.running) test.starts++
+    }
+    function onTriggered() { test.ends++ }
+  }
   Connections {
     target: test.panel
     function onFailureChanged() {
-      if (test.panel.failure) test.failedAt = Date.now()
-      else test.askedAt = Date.now()
+      if (test.panel.failure) {
+        test.failedAt = Date.now()
+      } else {
+        test.askedAt = Date.now()
+        test.beforeYardstick = yardstick.running
+      }
     }
   }
 
@@ -390,16 +419,23 @@ ShellRoot {
   function failedOn() {
     same([house.psks, panel.busy], [1, true], "Enter joins")
     askedAt = 0
+    starts = 0
+    ends = 0
+    rowsInTime = false
+    // Started in the order they are due, which is the order a stalled
+    // event loop ends them in (header).
+    midway.restart()
     house.connectionFailed(ConnectionFailReason.WifiAuthTimeout)
     same(panel.failure && panel.failure.why, "Wrong password", "a wrong passphrase: said")
-    midway.restart()
+    const twoSeconds = panel.failureShown
+    yardstick.restart()
     when(() => askedAt > 0 && !midway.running, () => {
-      // Qt's coarse timers may fire 5% early, and late by as much as the
-      // machine is loaded: two seconds after the failure, and less than two
-      // seconds after the rows, which a timer started again then could not.
-      const after = askedAt - failedAt, sinceRows = askedAt - rescannedAt
-      check(after >= 1900 && after < 5000 && sinceRows < 1900,
-        "the passphrase asked again two seconds after, the rows made anew meanwhile (" + after + " ms, " + sinceRows + " ms after the rows)")
+      same([rowsInTime, starts, ends, beforeYardstick, panel.failureShown === twoSeconds], [true, 1, 1, true, true],
+        "the rows made anew in the middle of the two seconds, which go on: started once, run out before 2.6 s")
+      // A coarse timer may end 5% early, and late by as much as the machine
+      // is loaded: no sooner than two seconds, how much later is not asked.
+      const after = askedAt - failedAt
+      check(after >= 1900, "the passphrase asked again two seconds after the failure (" + after + " ms)")
       shows(() => keys(secret()), () => {
         panel.close()
         scrolledAway()
