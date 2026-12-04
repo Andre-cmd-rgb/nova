@@ -261,6 +261,29 @@ folders() {
   [ "$(stat -c %a "$NOVA_ROOT/etc/modprobe.d/my-audio.conf")" = 644 ]
 }
 
+# sort orders by the locale, and once ordered the list by it: the P1's test
+# passed under C and failed under en_US. CI has C alone, so a locale that
+# orders otherwise is built here when there is none; where neither can be,
+# the script must set C's itself.
+@test "apply lists its files in C's order, under a locale whose order is another" {
+  local -a env=()
+  folder --mine my-desktop 'board_name=B650 AORUS ELITE AX'
+  write_file "$NOVA_HARDWARE_LOCAL/my-desktop/etc/a.conf" a
+  write_file "$NOVA_HARDWARE_LOCAL/my-desktop/etc/B.conf" b
+  computer board_name='B650 AORUS ELITE AX'
+  if [ "$(printf '%s\n' B a | LC_ALL=en_US.UTF-8 sort 2>/dev/null | head -n 1)" = a ]; then
+    env=(LC_ALL=en_US.UTF-8)
+  elif mkdir -p "$SCRATCH/locale" && localedef -c -i en_US -f UTF-8 "$SCRATCH/locale/en_US.UTF-8" >/dev/null 2>&1 &&
+    [ "$(printf '%s\n' B a | LOCPATH=$SCRATCH/locale LC_ALL=en_US.UTF-8 sort | head -n 1)" = a ]; then
+    env=(LOCPATH="$SCRATCH/locale" LC_ALL=en_US.UTF-8)
+  else
+    grep -qx 'export LC_ALL=C' "$apply"
+  fi
+  run env "${env[@]}" "$apply"
+  [ "$status" -eq 0 ]
+  [ "$(cat "$NOVA_ROOT/var/lib/nova/hardware-files")" = "$(lines B.conf a.conf)" ]
+}
+
 # A file it could not install (etc/fstab/x, where /etc/fstab is a file)
 # once stopped the run there, before it listed what it had installed. A
 # name with .. in it, not as a part, was installed and never listed.
