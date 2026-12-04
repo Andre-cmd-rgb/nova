@@ -178,7 +178,7 @@ What no virtual machine can check. A line that fails is a bug to fix before appr
 - **Sound:** speakers (`nova audio tuning status`), the microphone, headphones, a Bluetooth headset; the volume and brightness keys show the OSD.
 - **Network:** Wi-Fi, Bluetooth pairing, mobile data where there is a SIM.
 - **Desktop:** the keyboard layout, at the lock screen and at the greeter after a logout too; the touchpad and keyboard backlight; Chrome, VS Code, Nautilus, foot, Claude Code and Codex start; a theme change reaches every surface; `nova doctor` finds nothing.
-- **Chrome:** on a new user, the first start shows the terms in a small floating window in the middle, then, in the EU, the search engine choice, and nothing more (no welcome, no default-browser question, no ad privacy prompt); `chrome://extensions` lists Nova Ad Block, on, at the version of the lists' day (Chrome takes a new one at its next start, or within five hours); a news site shows no ads; `chrome://policy` shows Nova's policies with no error.
+- **Chrome:** on a new user, the first start shows the terms in a small floating window in the middle, then, in the EU, the search engine choice, and nothing more (no welcome, no default-browser question); `chrome://extensions` lists Nova Ad Block, on, at the version of the lists' day (Chrome takes a new one at its next start, or within five hours); a news site shows no ads; `chrome://policy` shows Nova's policies with no error.
 
 The kernel moves only when `packaging/linux-nova` is updated ([packaging.md](packaging.md#updating-the-kernel)); everything else follows the snapshot.
 
