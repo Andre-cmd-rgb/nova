@@ -43,13 +43,17 @@
 //! two seconds once the pressure has dropped (Pace). The trigger still wakes
 //! it during a rest, and the rest ends there if tasks have waited for a CPU
 //! since the last wake a quarter of the time more than the load made them
-//! wait over its last ten seconds: a build started during a game steps back
-//! when it fills the CPUs, not at the rest's end. A load at three quarters
-//! or more leaves no room to rise, and its rests are slept out: a build
+//! wait over its last ten seconds (Rise): a build started during a game can
+//! end it, and step back before the rest's end. A load at three quarters or
+//! more leaves no room to rise, and its rests are slept out: a build
 //! started during one steps back within 8 s and a window. (A trigger set
-//! above the load for each rest would wake the duty less, but on Linux 7.3
-//! a new unprivileged trigger fires once or twice in its first windows
-//! whatever the pressure.)
+//! above the load for each rest would wake the duty less, but a new
+//! unprivileged trigger fires once or twice in its first windows whatever
+//! the pressure: the kernel starts its window from the totals of the
+//! privileged triggers' polling, psi_trigger_create's window_reset, which
+//! nothing updates when there are none, so those windows count much of the
+//! stall since boot. The duty's own trigger, made once, does that only at
+//! its start.)
 //!
 //! A process steps back once, every thread of it, and is never put back: it
 //! ends as a batch job. One already at nice 10 or more under SCHED_BATCH or
@@ -256,8 +260,9 @@ fn steps_back_here(proc: &Path, pid: u32, uid: u32) -> bool {
 /// Puts every thread of process <pid>, started at <start>, at nice 10 (or
 /// the nice it has above that), SCHED_BATCH (or the SCHED_IDLE it has) and
 /// the idle I/O class, but for a thread put ahead on purpose. Whether it
-/// did: a process that ended meanwhile is no error, nor one that took its
-/// number since, and neither steps back.
+/// tried (a thread that ends meanwhile is passed over): a process that ended
+/// meanwhile is no error, nor one that took its number since, and neither is
+/// tried.
 pub fn step_back(proc: &Path, pid: u32, start: u64) -> io::Result<bool> {
     let dir = proc.join(pid.to_string());
     let now = fs::read_to_string(dir.join("stat"))
@@ -430,7 +435,10 @@ pub fn stall(text: &str) -> Option<(f64, Duration)> {
         some.split_whitespace()
             .find_map(|field| field.strip_prefix(name))
     };
-    let avg10: f64 = field("avg10=")?.parse().ok()?;
+    let avg10 = field("avg10=")?
+        .parse::<f64>()
+        .ok()
+        .filter(|a| a.is_finite())?;
     let total: u64 = field("total=")?.parse().ok()?;
     Some((
         (avg10 / 100.0).clamp(0.0, 1.0),
@@ -439,9 +447,54 @@ pub fn stall(text: &str) -> Option<(f64, Duration)> {
 }
 
 /// Whether tasks that waited for a CPU for <waited> of <elapsed> waited a
-/// quarter of the time more than during a load at <level>.
+/// quarter of the time more than during a load at <level>. No time, no rise.
 pub fn rose(level: f64, waited: Duration, elapsed: Duration) -> bool {
-    waited.as_secs_f64() >= (level + RISE) * elapsed.as_secs_f64()
+    !elapsed.is_zero() && waited.as_secs_f64() >= (level + RISE) * elapsed.as_secs_f64()
+}
+
+/// A rest from a load, watched for a rise at the trigger's wakes: the load's
+/// share, and how long tasks had waited at the last wake that counted, and
+/// when.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Rise {
+    level: f64,
+    waited: Duration,
+    since: Instant,
+}
+
+impl Rise {
+    /// A rest that starts at <now> from what the pressure file says
+    /// (<stall>, none if it could not be read). None when there is nothing
+    /// to watch: nothing read, or a load at three quarters or more, which
+    /// leaves no room to rise.
+    pub fn new(stall: Option<(f64, Duration)>, now: Instant) -> Option<Rise> {
+        let (level, waited) = stall?;
+        (level + RISE < 1.0).then_some(Rise {
+            level,
+            waited,
+            since: now,
+        })
+    }
+
+    /// The trigger woke the rest at <now>, and the pressure file says
+    /// <stall>: whether the rest ends. A wake less than a second after the
+    /// last that counted is no measure (one the trigger kept from before
+    /// the rest, or a new trigger's first), nor one with nothing read; a
+    /// total that went back is no rise, and is measured from.
+    pub fn woke(&mut self, stall: Option<(f64, Duration)>, now: Instant) -> bool {
+        let elapsed = now.saturating_duration_since(self.since);
+        if elapsed < Duration::from_secs(1) {
+            return false;
+        }
+        let Some((_, total)) = stall else {
+            return false;
+        };
+        if rose(self.level, total.saturating_sub(self.waited), elapsed) {
+            return true;
+        }
+        (self.waited, self.since) = (total, now);
+        false
+    }
 }
 
 /// What the duty waits on.
@@ -491,37 +544,23 @@ impl Pressure for Trigger {
     }
 
     fn rest(&mut self, rest: Duration) -> Result<(), String> {
-        let end = Instant::now() + rest;
-        // The load rested from, and how long tasks have waited so far.
-        let Some((level, mut waited)) = self.stall().filter(|(level, _)| level + RISE < 1.0) else {
-            // No room to rise: the rest is slept out, and the trigger keeps
-            // what it hears meanwhile.
+        let start = Instant::now();
+        let Some(mut rise) = Rise::new(self.stall(), start) else {
+            // No room to rise, or the pressure file could not be read: the
+            // rest is slept out, and the trigger keeps what it hears
+            // meanwhile.
             std::thread::sleep(rest);
             return Ok(());
         };
-        let mut since = Instant::now();
         loop {
-            let left = end.saturating_duration_since(Instant::now());
+            let left = (start + rest).saturating_duration_since(Instant::now());
             if left.is_zero() {
                 return Ok(());
             }
-            if !self.fired(Some(left))? {
-                continue;
-            }
-            // How long tasks waited since the last wake, a second ago or
-            // more: one the trigger kept from before the rest is no measure.
-            let now = Instant::now();
-            if now - since < Duration::from_secs(1) {
-                continue;
-            }
-            let Some((_, total)) = self.stall() else {
-                continue;
-            };
-            if rose(level, total.saturating_sub(waited), now - since) {
+            if self.fired(Some(left))? && rise.woke(self.stall(), Instant::now()) {
                 self.risen = true;
                 return Ok(());
             }
-            (waited, since) = (total, now);
         }
     }
 }
@@ -869,22 +908,82 @@ mod tests {
     }
 
     #[test]
-    fn a_rest_ends_once_tasks_wait_a_quarter_of_the_time_more_than_during_its_load() {
-        let ms = Duration::from_millis;
+    fn the_pressure_file_says_the_loads_share_and_how_long_tasks_waited() {
+        let us = Duration::from_micros;
         assert_eq!(
             stall(
                 "some avg10=16.00 avg60=10.00 avg300=5.00 total=123456\n\
                  full avg10=0.00 avg60=0.00 avg300=0.00 total=0\n"
             ),
-            Some((0.16, Duration::from_micros(123456)))
+            Some((0.16, us(123456)))
+        );
+        // A cgroup's cpu.pressure, its fields in another order, no "full".
+        assert_eq!(
+            stall("some total=7 avg300=0 avg60=0 avg10=2.50\n"),
+            Some((0.025, us(7)))
+        );
+        // A share beyond 0 to 100 is held to it; one that is no number, or
+        // a total below zero, is nothing read.
+        assert_eq!(stall("some avg10=150.00 total=5\n"), Some((1.0, us(5))));
+        assert_eq!(stall("some avg10=-3 total=5\n"), Some((0.0, us(5))));
+        assert_eq!(stall("some avg10=nan total=5\n"), None);
+        assert_eq!(stall("some avg10=1.00 total=-1\n"), None);
+        assert_eq!(
+            stall("some avg10=1.00 total=18446744073709551615\n"),
+            Some((0.01, us(u64::MAX)))
         );
         assert_eq!(stall("garbage"), None);
         assert_eq!(stall(""), None);
-        // A load at 16%: 820 ms of two seconds is a rise, 800 ms is not.
+    }
+
+    #[test]
+    fn a_rise_is_a_quarter_of_the_time_more_than_the_load_made_tasks_wait() {
+        let ms = Duration::from_millis;
+        // A load at 16%: 830 ms of two seconds is a rise (41% is 820 ms),
+        // 800 ms is not.
         assert!(rose(0.16, ms(830), ms(2000)));
         assert!(!rose(0.16, ms(800), ms(2000)));
-        // A load at 80% leaves no room to rise.
+        // At 40%, 40% again is no rise, 67% is; so is 66% of a second.
+        assert!(!rose(0.40, ms(800), ms(2000)));
+        assert!(rose(0.40, ms(1340), ms(2000)));
+        assert!(rose(0.40, ms(660), ms(1000)));
+        // Points of the share, not a ratio: at 5%, twice as much is no
+        // rise, seven times as much is.
+        assert!(!rose(0.05, ms(200), ms(2000)));
+        assert!(rose(0.05, ms(700), ms(2000)));
+        // At 80%, even all the time is no rise; and no time is none.
         assert!(!rose(0.80, ms(2000), ms(2000)));
+        assert!(!rose(0.50, Duration::ZERO, Duration::ZERO));
+    }
+
+    #[test]
+    fn a_rest_ends_at_a_wake_a_second_or_more_after_the_last_once_the_pressure_rises() {
+        let t = Instant::now();
+        let ms = Duration::from_millis;
+        let at = |level: f64, total: u64| Some((level, ms(total)));
+        // Nothing to watch: a load at three quarters or more, or nothing
+        // read. The rest is slept out.
+        assert_eq!(Rise::new(at(0.75, 0), t), None);
+        assert_eq!(Rise::new(None, t), None);
+        assert!(Rise::new(at(0.74, 0), t).is_some());
+        // A load at 40%, with 10 s waited since boot.
+        let mut rise = Rise::new(at(0.40, 10_000), t).unwrap();
+        // A wake within a second of the rest's start (one the trigger kept,
+        // or a new trigger's first, which counts the stall since boot): no
+        // measure, however much it says.
+        assert!(!rise.woke(at(0.40, 60_000), t + ms(300)));
+        // The load as it was: 40% of the next two seconds.
+        assert!(!rise.woke(at(0.40, 10_800), t + ms(2000)));
+        // Nothing read: the rest goes on, measured from the last wake that
+        // counted.
+        assert!(!rise.woke(None, t + ms(4000)));
+        // 60% of the four seconds since: no rise yet. The share is the
+        // load's at the rest's start, whatever avg10 says since.
+        assert!(!rise.woke(at(0.10, 13_200), t + ms(6000)));
+        // A total that went back: no rise, and measured from there.
+        assert!(!rise.woke(at(0.40, 12_000), t + ms(8000)));
+        // 70% of the next two seconds: the rest ends.
+        assert!(rise.woke(at(0.40, 13_400), t + ms(10_000)));
     }
 
     #[test]
@@ -1074,8 +1173,8 @@ mod tests {
         let path = Path::new("/proc/pressure/cpu");
         let first = |text: String| text.lines().next().unwrap_or("").to_owned();
         let level = first(fs::read_to_string(path).unwrap());
-        // A new trigger fires in its first windows whatever the pressure:
-        // that is no rise.
+        // A new trigger fires in its first windows whatever the pressure
+        // (its window starts from totals nothing updates): that is no rise.
         let mut pressure = Trigger::new(path).unwrap();
         let started = Instant::now();
         pressure.rest(Duration::from_secs(6)).unwrap();
