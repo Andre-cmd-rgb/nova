@@ -24,6 +24,9 @@ ShellRoot {
   property int waited: 0
   property int bare: 0
   property bool syncedBare: false
+  // A frame drawn with the pipe's picture, read at last, in front.
+  property bool syncedPipe: false
+  property bool drewPipe: false
   property int mappedFrames: 0
   property real shownAt: 0
   readonly property var desktop: loader.item ? loader.item.desktops.instances[0] || null : null
@@ -50,10 +53,13 @@ ShellRoot {
   Connections {
     target: test.desktop ? test.desktop.contentItem.Window.window : null
     function onAfterAnimating() {
-      test.syncedBare = test.mappedFrames > 0 && test.desktop.frontImage.status !== Image.Ready
+      const front = test.desktop.frontImage
+      test.syncedBare = test.mappedFrames > 0 && front.status !== Image.Ready
+      test.syncedPipe = front.status === Image.Ready && String(front.source).indexOf("/d.ppm?") >= 0
     }
     function onFrameSwapped() {
       if (test.syncedBare) test.bare++
+      if (test.syncedPipe) test.drewPipe = true
       test.mappedFrames++
     }
   }
@@ -165,8 +171,9 @@ ShellRoot {
         test.step = 9
         break
       case 9:
-        if (!(d.frontImage.status === Image.Ready || test.rest())) return
-        check(true, "and once it is read, it is drawn")
+        // Drawn, or at rest without having been: the second fails.
+        if (!(test.drewPipe || test.rest())) return
+        check(test.drewPipe, "and once it is read, it is drawn in a frame")
         test.step = 0
         console.log("DONE")
         Qt.quit()
