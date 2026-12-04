@@ -1,7 +1,7 @@
 #!/bin/bash
 
 # nova:summary=Start nova update for Settings or the App Center, out of sight
-# nova:args=[--system-only | --apps-only | --apps-install] [--only <app>] [--approve <app>=<commit>]
+# nova:args=[--system-only | --apps-only | --apps-install] [--only <app>] [--approve <app>=<commit>] | --stop
 # nova:hidden=true
 
 # As a user service of its own, so that it outlives the window that started
@@ -14,9 +14,20 @@
 # "cancelled", and the service's exit status, as nova update's (0, 4, 1 or 3,
 # 2). One at a time, Nova's and the apps' alike: while one runs, this does
 # nothing.
+#
+# --stop, the App Center's Stop: the apps' run ends as soon as it safely can
+# (nova update says how), "cancelled"; Nova's own run takes no notice. With
+# none running, nothing.
 set -euo pipefail
 
 HERE=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+
+if [[ ${1:-} == --stop ]]; then
+  (($# == 1)) || { echo "Usage: nova-update-run --stop" >&2; exit 2; }
+  ! systemctl --user --quiet is-active nova-update.service ||
+    systemctl --user kill --kill-whom=main --signal=SIGUSR1 nova-update.service
+  exit 0
+fi
 name=status
 for arg; do [[ $arg != --apps-only ]] || name=apps; done
 status=${XDG_RUNTIME_DIR:?}/nova/update/$name.json

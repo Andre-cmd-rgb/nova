@@ -118,7 +118,9 @@ teardown() { teardown_scratch; }
 }
 
 @test "nova update and the App Center run flatpak with the list, and the login check is on" {
-  grep -q 'FLATPAK_GL_DRIVERS=$drivers "$FLATPAK" update' "$REPO_ROOT/src/cli/bin/nova-update"
+  # An update the App Center's Stop may end runs through stoppable, which
+  # hands the list on with the rest of its environment.
+  grep -qE 'FLATPAK_GL_DRIVERS=\$drivers (stoppable )?"\$FLATPAK" update' "$REPO_ROOT/src/cli/bin/nova-update"
   grep -q 'FLATPAK_GL_DRIVERS=$drivers "$FLATPAK" uninstall .* --unused' "$REPO_ROOT/src/cli/bin/nova-update"
   [ "$(grep -c '^  gl_drivers$\|^      gl_drivers$' "$REPO_ROOT/src/apps/bin/nova-apps-job")" -eq 2 ]
   grep -q 'graphical-session.target.wants/nova-flatpak-gl.service' "$REPO_ROOT/data/systemd/install.mk"

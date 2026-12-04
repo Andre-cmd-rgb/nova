@@ -52,6 +52,13 @@
 # Ctrl+C stops it too, as it says when it may ask. What it did not build is
 # left as it is, said with the rest, and Nova's update goes on.
 #
+# The App Center's Stop (nova-update-run --stop, a SIGUSR1) ends a run with
+# --apps-only as soon as it safely can: a build, or Flathub's download, at
+# once; a root step that has begun, once it is through, as pacman is never
+# cut short. What was built and not yet put in is left out too, so that no
+# password is asked for after Stop, and the run ends "cancelled". Nova's own
+# runs take no notice of it.
+#
 # Exit status: 0 done; 4 finished with problems: Nova is updated, and Chrome
 # or VS Code could not be (which one is said, and how to try again); 3 Nova is
 # installed but its boot entries do not check out; 2 declined; 1 failed.
@@ -550,7 +557,8 @@ update_flatpaks() {
   local scope status=0 drivers
   drivers=$(nova-flatpak-gl drivers 2>/dev/null) || drivers=''
   for scope in $(flatpak_scopes); do
-    FLATPAK_GL_DRIVERS=$drivers "$FLATPAK" update "--$scope" -y --noninteractive </dev/null || status=1
+    FLATPAK_GL_DRIVERS=$drivers stoppable "$FLATPAK" update "--$scope" -y --noninteractive </dev/null || status=1
+    (( ! stop_asked )) || return 1
     FLATPAK_GL_DRIVERS=$drivers "$FLATPAK" uninstall "--$scope" -y --noninteractive --unused </dev/null >/dev/null 2>&1 || true
   done
   return "$status"
@@ -564,11 +572,33 @@ update_flatpak_app() { # app
   for scope in $(flatpak_scopes); do
     "$FLATPAK" list "--$scope" --app --columns=application 2>/dev/null | grep -xF -- "$1" >/dev/null || continue
     found=1
-    FLATPAK_GL_DRIVERS=$drivers "$FLATPAK" update "--$scope" -y --noninteractive "$1" </dev/null || status=1
+    FLATPAK_GL_DRIVERS=$drivers stoppable "$FLATPAK" update "--$scope" -y --noninteractive "$1" </dev/null || status=1
+    (( ! stop_asked )) || return 1
     FLATPAK_GL_DRIVERS=$drivers "$FLATPAK" uninstall "--$scope" -y --noninteractive --unused </dev/null >/dev/null 2>&1 || true
   done
   (( found )) || warn "$1 is not installed from Flathub"
   (( found && ! status ))
+}
+
+# Runs a step the App Center's Stop may end (Flathub's download): in a run
+# that heeds Stop (stop_watch), aside, as <child>, which Stop's trap ends;
+# elsewhere, as it is, Ctrl+C reaching it. Its exit status.
+stoppable() { # command...
+  (( stop_watch )) || { "$@"; return; }
+  (( ! stop_asked )) || return 1
+  "$@" &
+  child=$!
+  # Asked as it began, before the trap knew whom to end.
+  (( ! stop_asked )) || kill -TERM "$child" 2>/dev/null || true
+  local rc=0
+  wait "$child" || rc=$?
+  # Stop's trap broke into the wait: the step was told to end; how it ended.
+  while kill -0 "$child" 2>/dev/null; do
+    rc=0
+    wait "$child" || rc=$?
+  done
+  child=''
+  return "$rc"
 }
 
 flatpak_updates_said() {
@@ -903,6 +933,9 @@ restart_shell() { # the nova pkgver before the update
 st_state=running st_text='' st_progress=-1 st_version='' st_error='' st_restart=0
 st_held=() st_apps=() st_failed=() st_at=() st_reasons='{}'
 ST_LOG='' build='' last_error='' notified=0
+# The App Center's Stop: heeded (an apps' run), asked, and the step it ends
+# at once (stoppable).
+stop_watch=0 stop_asked=0 child=''
 
 # What the run covers, as the state says it.
 scope() {
@@ -1061,8 +1094,8 @@ build_apps() {
   GIT_TERMINAL_PROMPT=0 setsid "$APPS" "${flags[@]}" "${apps_flags[@]}" >"$log" 2>&1 <&0 &
   watch_build "$!" "$log" "$ask" || rc=$?
   local kind app commit file
-  # Failed with no word of which: one of them, unnamed.
-  (( rc == 0 )) || [[ -s $build/result ]] || apps_unsaid=1
+  # Failed with no word of which: one of them, unnamed. Not when stopped.
+  (( rc == 0 || stop_asked )) || [[ -s $build/result ]] || apps_unsaid=1
   [[ -r $build/result ]] || return 0
   while read -r kind app commit file; do
     case $kind in
@@ -1099,8 +1132,9 @@ span() { # seconds
 # The build started as <pid>, its output going to <log>: copied out as it
 # comes, its app said as it starts one ("==> google-chrome"), and stopped,
 # all of it, on Ctrl+C, after BUILD_LIMIT, or, with nobody there to answer
-# a question (<ask> 0), after BUILD_STALL with no word from it. Its exit
-# status; what it was at when stopped is not updated, and says why.
+# a question (<ask> 0), after BUILD_STALL with no word from it; and on the
+# App Center's Stop. Its exit status; what it was at when stopped is not
+# updated, and says why, unless Stop stopped it.
 watch_build() { # pid log ask
   local pid=$1 log=$2 ask=$3 shown size=0 now quiet=$SECONDS began=$SECONDS stopped='' at='' heard=0 rc=0 told=0
   tail -s 0.2 -n +1 -f --pid="$pid" "$log" &
@@ -1121,7 +1155,8 @@ watch_build() { # pid log ask
       fi
     fi
     if [[ -z $stopped ]]; then
-      if (( ! ask && SECONDS - quiet >= BUILD_STALL )); then stopped=stalled
+      if (( stop_asked )); then stopped=asked
+      elif (( ! ask && SECONDS - quiet >= BUILD_STALL )); then stopped=stalled
       elif (( SECONDS - began >= BUILD_LIMIT )); then stopped=slow; fi
     fi
     [[ -z $stopped ]] || break
@@ -1140,6 +1175,11 @@ watch_build() { # pid log ask
   trap - INT
   heard_apps "$log"
   [[ -n $stopped ]] || return "$rc"
+  # Stopped as asked: nothing failed, and nothing is said to have.
+  if [[ $stopped == asked ]]; then
+    warn "the apps' build was stopped, as asked${at:+ (at $(app_name "$at"))}"
+    return 1
+  fi
   local why said
   case $stopped in
     interrupted) why="its build was stopped" said="was stopped with Ctrl+C" ;;
@@ -1167,6 +1207,15 @@ settings_update() {
   exec >"$ST_LOG" 2>&1
   shopt -s lastpipe
   trap cleanup EXIT
+  # The App Center's Stop (nova-update-run --stop): heeded by an apps' run,
+  # a step at a time (watch_build, stoppable); a Nova run goes on, its root
+  # step never cut short.
+  if (( apps_only )); then
+    stop_watch=1
+    trap 'stop_asked=1; [[ -z $child ]] || kill -TERM "$child" 2>/dev/null || true' USR1
+  else
+    trap : USR1
+  fi
   progress -1 "Checking for updates"
   (( apps_only )) || update_release
   st_version=${release_tag#v}
@@ -1178,6 +1227,9 @@ settings_update() {
     build_apps
   fi
   st_held+=("${waiting[@]}")
+  # Stopped while it built: what was built is left out too, so that no
+  # password is asked for after Stop.
+  if (( stop_asked )); then packages=() built=(); fi
   if (( ${#release_flags[@]} )); then
     root=("${release_flags[@]}" "${packages[@]}")
   elif (( ${#repair_flags[@]} )); then
@@ -1221,17 +1273,23 @@ settings_update() {
   done
   # Flathub's apps last, once the rest is in: with no root step, and no
   # telling how far it is. Not with Nova alone, nor with Chrome or VS Code
-  # alone.
-  if [[ $st_state == 'done' ]] && (( ! system_only )); then
+  # alone, nor once stopped.
+  if [[ $st_state == 'done' ]] && (( ! system_only && ! stop_asked )); then
     if [[ -n $flatpak_only ]]; then
       at_work -1 "Updating" "$flatpak_only"
       if update_flatpak_app "$flatpak_only"; then st_apps+=("$flatpak_only")
-      else not_updated "$flatpak_only" "Flathub could not update it"; fi
+      elif (( ! stop_asked )); then not_updated "$flatpak_only" "Flathub could not update it"; fi
     elif [[ -z $only_app ]] && have_flatpaks; then
       at_work -1 "Updating" flathub
       if update_flatpaks; then st_apps+=(flathub)
-      else not_updated flathub "Flathub's apps could not be updated"; fi
+      elif (( ! stop_asked )); then not_updated flathub "Flathub's apps could not be updated"; fi
     fi
+  fi
+  # Stopped: what it got through is said, with what failed before Stop, and
+  # the rest waits for another run.
+  if (( stop_asked )) && [[ $st_state == 'done' ]]; then
+    warn "stopped, as asked: what was not updated is left as it is"
+    st_state=cancelled
   fi
   st_at=()
   # Nova done, and an app not built or not in: finished with problems.

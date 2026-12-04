@@ -1363,6 +1363,95 @@ OUT
   fails grep -q systemd-run "$CALLS"
 }
 
+@test "nova-update-run --stop asks the run to stop, and does nothing with none running" {
+  stub systemctl
+  run "$REPO_ROOT/src/cli/bin/nova-update-run" --stop
+  [ "$status" -eq 0 ]
+  grep -qx 'systemctl --user kill --kill-whom=main --signal=SIGUSR1 nova-update.service' "$CALLS"
+  : >"$CALLS"
+  stub systemctl 'exit 3'
+  run "$REPO_ROOT/src/cli/bin/nova-update-run" --stop
+  [ "$status" -eq 0 ]
+  fails grep -q -- '--signal' "$CALLS"
+  run "$REPO_ROOT/src/cli/bin/nova-update-run" --stop --apps-only
+  [ "$status" -eq 2 ]
+  [[ $output == "Usage: nova-update-run --stop" ]]
+}
+
+# The App Center's Stop, as nova-update-run --stop sends it: SIGUSR1 to the
+# run, once <file> says it got that far. Its exit status.
+stop_run() { # file arguments...
+  local file=$1 pid status=0
+  shift
+  "$REPO_ROOT/src/cli/bin/nova-update" --release-file "$SCRATCH/release.toml" --status "$SCRATCH/run/status.json" "$@" &
+  pid=$!
+  for _ in $(seq 100); do [[ ! -e $file ]] || break; sleep 0.1; done
+  [ -e "$file" ]
+  kill -USR1 "$pid"
+  wait "$pid" || status=$?
+  return "$status"
+}
+
+@test "the App Center's Stop ends the apps' build at once: nothing built goes in, no password, and nothing failed" {
+  echo app/org.gimp.GIMP/x86_64/stable >"$SCRATCH/flatpak-user"
+  # Chrome built, then VS Code under way.
+  stub nova-apps-install '[[ $1 == --build ]] || exit 0
+    printf "built google-chrome %s %s\n" "$(printf a%.0s {1..40})" "$2/google-chrome-141.0-1-x86_64.pkg.tar.zst" >>"$2/result"
+    echo "==> visual-studio-code-bin"; sleep 60 & echo $! >"$SCRATCH/sleep"; touch "$SCRATCH/building"; wait'
+  local status=0
+  stop_run "$SCRATCH/building" --apps-only || status=$?
+  [ "$status" -eq 2 ]
+  [ "$(field state)" = '"cancelled"' ]
+  [ "$(field apps)" = '[]' ]
+  [ "$(field failed)" = '[]' ]
+  [ "$(field at)" = '[]' ]
+  fails grep -q '^pkexec' "$CALLS"
+  fails grep -q '^flatpak update' "$CALLS"
+  fails grep -q '^nova-notification-send' "$CALLS"
+  fails running "$(cat "$SCRATCH/sleep")"
+  grep -qF "nova-update: the apps' build was stopped, as asked (at VS Code)" "$SCRATCH/run/status.log"
+}
+
+@test "the App Center's Stop ends Flathub's download, and what went in before it is said" {
+  echo app/org.gimp.GIMP/x86_64/stable >"$SCRATCH/flatpak-user"
+  build_chrome
+  stub pacman 'case $2 in google-chrome) echo "google-chrome 141.0-1" ;; *) echo "nova $(cat "$PKGVER")-1" ;; esac'
+  printf '#!/bin/bash\nif [[ $1 == list ]]; then cat "$SCRATCH/flatpak-${2#--}" 2>/dev/null; exit 0; fi\necho "flatpak $*" >>"$CALLS"\n[[ $1 == update ]] || exit 0\necho $$ >"$SCRATCH/sleep"; touch "$SCRATCH/downloading"\nexec sleep 60\n' \
+    >"$SCRATCH/bin/flatpak"
+  local status=0
+  stop_run "$SCRATCH/downloading" --apps-only || status=$?
+  [ "$status" -eq 2 ]
+  [ "$(field state)" = '"cancelled"' ]
+  [ "$(field apps)" = '["google-chrome"]' ]
+  [ "$(field failed)" = '[]' ]
+  [ "$(grep -c '^flatpak' "$CALLS")" -eq 1 ]
+  fails running "$(cat "$SCRATCH/sleep")"
+}
+
+@test "the App Center's Stop never cuts a root step short: it goes through, and Flathub's are left" {
+  echo app/org.gimp.GIMP/x86_64/stable >"$SCRATCH/flatpak-user"
+  build_chrome
+  stub pacman 'case $2 in google-chrome) echo "google-chrome 141.0-1" ;; *) echo "nova $(cat "$PKGVER")-1" ;; esac'
+  stub pkexec 'touch "$SCRATCH/installing"; sleep 2; echo "==> pacman -U"; touch "$SCRATCH/installed"; "$@"'
+  local status=0
+  stop_run "$SCRATCH/installing" --apps-only || status=$?
+  [ "$status" -eq 2 ]
+  [ -e "$SCRATCH/installed" ]
+  [ "$(field state)" = '"cancelled"' ]
+  [ "$(field apps)" = '["google-chrome"]' ]
+  grep -qx "nova-apps-install --record google-chrome $(printf a%.0s {1..40})" "$CALLS"
+  fails grep -q '^flatpak update' "$CALLS"
+}
+
+@test "Nova's own run takes no notice of the App Center's Stop" {
+  stub nova-update-apply 'touch "$SCRATCH/installing"; sleep 2; echo 1.0.0beta.2 >"$PKGVER"'
+  local status=0
+  stop_run "$SCRATCH/installing" --system-only || status=$?
+  [ "$status" -eq 0 ]
+  [ "$(field state)" = '"done"' ]
+  [ "$(cat "$PKGVER")" = 1.0.0beta.2 ]
+}
+
 @test "a reason is ended as a sentence as Settings ends it: trailing space trimmed, its own stop kept" {
   # shellcheck source=/dev/null
   source "$REPO_ROOT/src/cli/bin/nova-update"
