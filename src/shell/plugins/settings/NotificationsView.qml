@@ -1,5 +1,6 @@
 import QtQuick
 import qs.Ui
+import "../../Commons/ClockFormat.js" as ClockFormat
 
 // The Notifications page: do-not-disturb's switch, and the hours it holds by
 // itself every day. The hours are nova notification schedule's, kept in
@@ -43,6 +44,7 @@ Section {
 
   HoursLine {
     visible: root.scheduled
+    twentyFour: ClockFormat.twentyFourIn(root.shell ? root.shell.shellConfig : null)
     from: root.settings.from || "22:00"
     to: root.settings.to || "07:00"
     onPicked: function (end, time) { root.command(["nova-notification-schedule", end, time], null) }

@@ -135,8 +135,7 @@ Item {
 
   function clock(time) {
     // On the bar clock's hours, 24 or 12.
-    var format = ClockFormat.formatIn(shell ? shell.shellConfig : null)
-    return Qt.formatTime(new Date(time), ClockFormat.timePattern(ClockFormat.twentyFourHour(format)))
+    return ClockFormat.timeOf(time, ClockFormat.twentyFourIn(shell ? shell.shellConfig : null))
   }
 
   function notify(alarm, now) {

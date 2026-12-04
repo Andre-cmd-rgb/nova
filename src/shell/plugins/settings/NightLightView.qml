@@ -30,9 +30,11 @@ Section {
   readonly property var place: service ? service.place : null
   readonly property var sun: place ? service.sun(Date.now()) : null
 
+  // The bar clock's hours, 24 or 12, which every time of day follows.
+  readonly property bool twentyFour: ClockFormat.twentyFourIn(shell ? shell.shellConfig : null)
+
   function clock(time) {
-    var format = ClockFormat.formatIn(shell ? shell.shellConfig : null)
-    return Qt.formatTime(new Date(time), ClockFormat.timePattern(ClockFormat.twentyFourHour(format)))
+    return ClockFormat.timeOf(time, twentyFour)
   }
 
   title: "NIGHT LIGHT"
@@ -64,6 +66,7 @@ Section {
 
   HoursLine {
     visible: root.schedule === "hours"
+    twentyFour: root.twentyFour
     from: root.settings.from || "22:00"
     to: root.settings.to || "07:00"
     onPicked: function (end, time) { root.command(["nova-nightlight-schedule", end, time], null) }

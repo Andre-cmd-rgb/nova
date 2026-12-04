@@ -49,7 +49,7 @@ Item {
 
   readonly property var labelLocale: Qt.locale("en_US")
   // The bar clock's hours, 24 or 12, which every time of day follows.
-  readonly property bool twelveHour: !ClockFormat.twentyFourHour(ClockFormat.formatIn(shell ? shell.shellConfig : null))
+  readonly property bool twelveHour: !ClockFormat.twentyFourIn(shell ? shell.shellConfig : null)
   // Where the bar's clock starts its weeks, or else where the locale does.
   readonly property int weekStart: Model.weekStartFrom(clockSetting("weekStartDay"), Qt.locale().firstDayOfWeek)
 
@@ -194,11 +194,11 @@ Item {
   }
 
   function clock(time) {
-    return Qt.formatTime(new Date(time), ClockFormat.timePattern(!twelveHour))
+    return ClockFormat.timeOf(time, !twelveHour)
   }
 
   function hourLabel(hour) {
-    return twelveHour ? (hour % 12 || 12) + (hour < 12 ? " AM" : " PM") : Model.pad2(hour) + ":00"
+    return ClockFormat.hourOf(hour, !twelveHour)
   }
 
   // "MON", or "Monday".

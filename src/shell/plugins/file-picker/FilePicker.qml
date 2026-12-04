@@ -2,6 +2,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import qs.Commons
+import "../../Commons/ClockFormat.js" as ClockFormat
 import "FilePickerModel.js" as Model
 
 // Nova's file picker: the window an app gets when it asks the desktop portal
@@ -104,6 +105,7 @@ Item {
 
     Picker {
       request: root.shownRequest
+      twentyFour: ClockFormat.twentyFourIn(root.shell ? root.shell.shellConfig : null)
       onFinished: line => root.finished(root.shown, line)
     }
   }

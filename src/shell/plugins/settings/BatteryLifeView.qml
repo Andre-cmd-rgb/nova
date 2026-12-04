@@ -18,6 +18,8 @@ Item {
   // Settings' shell, for the plugin's sampler; null in a smoke test.
   property var shell: null
   property var service: null
+  // The bar clock's hours, 24 or 12, which every time of day follows.
+  readonly property bool twentyFour: ClockFormat.twentyFourIn(shell ? shell.shellConfig : null)
   // Today or the last week; the picker asks Settings, which owns it.
   property string range: "today"
   signal rangePicked(string range)
@@ -118,7 +120,7 @@ Item {
     var sameDay = d.getFullYear() === today.getFullYear()
       && d.getMonth() === today.getMonth()
       && d.getDate() === today.getDate()
-    var time = ClockFormat.timePattern(ClockFormat.twentyFourHour(ClockFormat.formatIn(shell ? shell.shellConfig : null)))
+    var time = ClockFormat.timePattern(twentyFour)
     return Qt.formatDateTime(d, sameDay ? time : "ddd " + time)
   }
 
@@ -238,7 +240,7 @@ Item {
           if (!row) return ""
           var when = root.weekly
             ? row.label + " " + String(row.date).slice(5)
-            : (row.hour < 10 ? "0" : "") + row.hour + ":00"
+            : ClockFormat.hourOf(row.hour, root.twentyFour)
           if (Number(row.awake || 0) <= 0) return when + "  ·  not on battery"
           return when + "  ·  " + root.formatDuration(row.awake) + " on battery"
         }

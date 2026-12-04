@@ -98,6 +98,23 @@ ShellRoot {
     check("on 24 hours", clock.label, "Thursday 22:40")
     clock.settings = { id: "nova.clock", format: "dddd h:mm AP" }
     check("on 12 hours, as the switch off writes it", clock.label, "Thursday 10:40 PM")
+    // A right click walks the formats on the hours in use, and keeps them
+    // through the one with no hours: it never turns the clock to 24 hours.
+    let walked = []
+    for (let i = 0; i < 5; i++) {
+      clock.cycleFormat()
+      walked.push(clock.label)
+    }
+    check("on 12 hours, a right click keeps to 12 hours", walked,
+      ["10:40 PM", "Thu 3 Dec 10:40 PM", "3 December W49 2026", "Thursday 10:40 PM", "10:40 PM"])
+    check("and the hours are kept beside the format", [clock.settings.hours, clock.twentyFour], [12, false])
+    clock.settings = { id: "nova.clock", format: "dddd HH:mm" }
+    walked = []
+    for (let i = 0; i < 5; i++) {
+      clock.cycleFormat()
+      walked.push(clock.label)
+    }
+    check("on 24 hours, to 24 hours", walked, ["22:40", "Thu 3 Dec 22:40", "3 December W49 2026", "2026-12-03 22:40", "Thursday 22:40"])
     clock.settings = {}
     clock.moveTo(new Date())
     check("closed at first", clock.opened, false)

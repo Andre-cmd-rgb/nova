@@ -10,8 +10,9 @@ import "DateTimeModel.js" as Model
 // Date & Time's page in Settings: the clock set over the network or by
 // hand, the time zone picked from a list or following the weather's place
 // (`nova time`), and the menu bar clock's hours and date, which are its
-// format in shell.json (`nova bar set nova.clock format`), the one every
-// time of day in Nova follows (ClockFormat.js).
+// format in shell.json (`nova bar set nova.clock format`), and its `hours`
+// for a format without any: the hours every time of day in Nova follows
+// (ClockFormat.js).
 //
 // Searched for (menu.jsonc's settings.date-time aliases): time zone,
 // timezone, clock, 24-hour, network time, ntp.
@@ -21,8 +22,8 @@ Column {
 
   // `nova time --json`, as `nova-settings state` reads it.
   property var time: ({})
-  // The bar clock's entry in shell.json, {format, formatAlt}; {} where the
-  // bar has no clock.
+  // The bar clock's entry in shell.json, {format, formatAlt, hours}; {}
+  // where the bar has no clock.
   property var clock: ({})
   // Where the sheets open: the window.
   property Item overlayParent: null
@@ -39,13 +40,15 @@ Column {
 
   readonly property bool hasClock: clock.format !== undefined
   readonly property string format: clock.format || ClockFormat.DEFAULT
-  readonly property bool twentyFour: ClockFormat.twentyFourHour(format)
+  readonly property bool twentyFour: ClockFormat.twentyFourHour(format, clock.hours)
 
-  // The bar clock's format, and its alternate where that shows a time of
-  // day, on 24 or 12 hours: a command each.
+  // The bar clock's hours, its format and its alternate where they show a
+  // time of day, on 24 or 12 hours: a command each.
   function setHours(twentyFour) {
+    const kept = ClockFormat.keptHours(twentyFour)
+    command(["nova", "bar", "set", "nova.clock", "hours", String(kept), "--json"], { "clock.hours": kept })
     const next = ClockFormat.withTwentyFourHour(format, twentyFour)
-    command(["nova", "bar", "set", "nova.clock", "format", next], { "clock.format": next })
+    if (next !== format) command(["nova", "bar", "set", "nova.clock", "format", next], { "clock.format": next })
     const alternate = clock.formatAlt || ""
     if (ClockFormat.hours(alternate) !== 0) {
       const other = ClockFormat.withTwentyFourHour(alternate, twentyFour)
@@ -54,7 +57,7 @@ Column {
   }
 
   function setDate(shown) {
-    const next = ClockFormat.withDate(format, shown)
+    const next = ClockFormat.withDate(format, shown, clock.hours)
     command(["nova", "bar", "set", "nova.clock", "format", next], { "clock.format": next })
   }
 
@@ -184,7 +187,7 @@ Column {
 
     function open() {
       day.text = Qt.formatDateTime(root.now, "yyyy-MM-dd")
-      hour.text = Qt.formatDateTime(root.now, "HH:mm")
+      hour.text = ClockFormat.written(root.now.getHours() * 60 + root.now.getMinutes())
       opened = true
       day.forceActiveFocus()
     }

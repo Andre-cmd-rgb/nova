@@ -30,6 +30,8 @@ FloatingWindow {
   id: win
 
   property var request: null
+  // The bar clock's hours, 24 or 12, which a file's time follows.
+  property bool twentyFour: true
   signal finished(string line)
 
   // The fields, for a test to type in.
@@ -1255,7 +1257,7 @@ FloatingWindow {
             anchors.rightMargin: Style.space(8)
             anchors.verticalCenter: parent.verticalCenter
             width: win.dateWidth
-            text: Model.dateLabel(row.fileModified, Date.now())
+            text: Model.dateLabel(row.fileModified, Date.now(), win.twentyFour)
             textFormat: Text.PlainText
             color: Commons.Color.mutedText
             opacity: row.dim ? 0.5 : 1

@@ -28,10 +28,12 @@ Ui.Panel {
     stamp = date
   }
 
-  // The settings holding the format and its alternate.
+  // The settings holding the format and its alternate, and the hours they
+  // are on: the format's, or `hours` for one with none (ClockFormat.js).
   readonly property string pattern: setting("format", ClockFormat.DEFAULT)
-  readonly property string alternate: setting("formatAlt", "d MMMM 'W'ww yyyy")
-  readonly property var ring: Model.formatRing(pattern, alternate, Model.FORMATS)
+  readonly property bool twentyFour: ClockFormat.twentyFourHour(pattern, setting("hours", 24))
+  readonly property string alternate: ClockFormat.withTwentyFourHour(setting("formatAlt", "d MMMM 'W'ww yyyy"), twentyFour)
+  readonly property var ring: Model.formatRing(pattern, alternate, Model.presetsOn(twentyFour))
   readonly property string label: Model.label(pattern, stamp)
 
   // The day weeks start on: the setting's, else the locale's.
@@ -63,10 +65,11 @@ Ui.Panel {
     view.item?.refresh()
   }
 
-  // The format after this one, kept, so the label shown is the one kept.
+  // The format after this one, kept, so the label shown is the one kept;
+  // and the hours with it, which a format with none cannot keep.
   function cycleFormat() {
     const next = Model.nextFormat(ring, pattern)
-    if (next !== "" && next !== pattern) save({ format: next })
+    if (next !== "" && next !== pattern) save({ format: next, hours: ClockFormat.keptHours(twentyFour) })
   }
 
   // Monday and Sunday, either way; from any other day, Monday.

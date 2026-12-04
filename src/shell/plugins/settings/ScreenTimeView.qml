@@ -4,6 +4,7 @@ import Quickshell.Io
 import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
+import "../../Commons/ClockFormat.js" as ClockFormat
 
 // Screen Time's page in Settings: a day or a week of use, an hour-by-hour or
 // day-by-day chart, and the applications that account for it.
@@ -15,6 +16,8 @@ Item {
 
   // Settings' shell, for the plugin's sampler; null in a smoke test.
   property var shell: null
+  // The bar clock's hours, 24 or 12, which the chart's hours follow.
+  readonly property bool twentyFour: ClockFormat.twentyFourIn(shell ? shell.shellConfig : null)
   property var service: null
   // Today or the last week; the picker asks Settings, which owns it.
   property string range: "today"
@@ -195,7 +198,7 @@ Item {
               var day = root.days[index]
               return day ? day.label + " " + day.date : ""
             }
-            return (index < 10 ? "0" : "") + index + ":00"
+            return ClockFormat.hourOf(index, root.twentyFour)
           }
 
           // One readout for the whole chart rather than a popup per column:

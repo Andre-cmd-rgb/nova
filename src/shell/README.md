@@ -193,8 +193,11 @@ anything, your file is authoritative and defaults are **not** merged back in.
    the weather's place: the zone Open-Meteo answers in goes to `nova time
    zone --automatic` (`plugins/panels/weather/Forecast.qml`). A zone picked
    by hand turns it off.
-8. **The clock's `format`** (`nova.clock`'s entry in `bar.layout`) gives
-   every time of day the shell shows its hours: the calendar, the night
-   light's and Battery's hours take 24 or 12 from it (`Commons/ClockFormat.js`),
-   and Settings → Date & Time's switches for 24-hour time and the date
-   rewrite it.
+8. **The clock's `format`** (`nova.clock`'s entry in `bar.layout`, the first
+   not `off`) gives every time of day the shell shows its hours: the
+   calendar, Night Light's and Do Not Disturb's hours, Battery's and Screen
+   Time's charts and the file picker take 24 or 12 from it
+   (`Commons/ClockFormat.js`), and from its **`hours`** (12 or 24) for a
+   format without any. Settings → Date & Time's switches for 24-hour time
+   and the date rewrite them; the clock's right click changes the format
+   alone, on the same hours.

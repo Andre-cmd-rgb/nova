@@ -199,6 +199,6 @@ Settings → Printers. A modern USB or network printer needs no setting up; an o
 
 - Settings → Date & Time sets the time over the network, or by hand with that off (`nova time network off`, `nova time set 2026-12-03 22:40`, which asks for your password).
 - The time zone comes from a list (`nova time zone Europe/Rome`, or Update → Timezone in the menu), or, once you turn it on, from the weather's place: where you set the weather, or the town your internet address is in. It changes only while the weather is in the menu bar, says so in a notification, and asks nothing of anyone the weather does not ask already.
-- 24-hour time and the date in the menu bar are the clock's format (`nova bar set nova.clock format "h:mm AP"`); the calendar, the night light's hours and Battery's times follow it.
+- 24-hour time and the date in the menu bar are the clock's format (`nova bar set nova.clock format "h:mm AP"`); for a format without hours the clock keeps the choice itself (`nova bar set nova.clock hours 12 --json`). The calendar, Night Light's and Do Not Disturb's hours, Battery's and Screen Time's charts and the file picker follow it. A right click on the clock changes its format, never its hours.
 
 More: [power and battery](power.md).

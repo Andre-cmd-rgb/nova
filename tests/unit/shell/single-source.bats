@@ -235,20 +235,56 @@ plugins/a/List.js" ]
   [ "$output" = "" ]
 }
 
+# A time of day written by hand: a format with hours of its own (HH:mm, also
+# H:mm and h:mm), an hour put together (":00", the hours and a colon added
+# to a string), or the locale's time format.
+HOURS_BY_HAND='\b(HH?|hh?):mm|":00"|getHours\(\)\)? *\+ *":"|padStart\(2, *"0"\) *\+ *":"|toLocaleTimeString|timeFormat\('
+
 @test "a time of day takes its hours from the bar clock's format, through Commons/ClockFormat.js alone" {
   # The calendar showed 10:40 PM under en_US while the bar showed 22:40:
-  # each picked its hours its own way. A format with hours of its own, or the
-  # locale's time format, is such a place. Listed: the clock's own formats
-  # (its presets, the walk's last resort), Nova's default shell.json in the
-  # shell, Settings' field for setting the clock, which nova time reads on
-  # a 24-hour clock, and Language & Region's example of a region's own time.
-  run bash -c "cd '$shell' && grep -rnE --include='*.qml' --include='*.js' -e '(HH|hh|\\bh):mm|toLocaleTimeString|timeFormat\\(' . |
-    grep -vE '^[^:]+:[0-9]+:[[:space:]]*//' | cut -d: -f1 | sed 's#^\\./##' | grep -vxF Commons/ClockFormat.js | LC_ALL=C sort -u"
+  # each picked its hours its own way, and Night Light's hours, Battery's and
+  # Screen Time's charts and the file picker stayed on 24 hours. Listed: the
+  # clock's own formats (its presets, the walk's last resort), Nova's
+  # default shell.json in the shell, and Language & Region's example of a
+  # region's own time.
+  run code_holders "$HOURS_BY_HAND" Commons/ClockFormat.js
   [ "$status" -eq 0 ]
   [ "$output" = "plugins/panels/clock/Model.js
-plugins/settings/DateTimeView.qml
 plugins/settings/RegionModel.js
 services/ShellJson.qml" ]
+}
+
+@test "the check finds an hour put together by hand, in each way" {
+  setup_scratch
+  mkdir -p "$SCRATCH/shell/Commons" "$SCRATCH/shell/plugins/a"
+  printf 'function timePattern(t) { return t ? "HH:mm" : "h:mm AP" }\n' >"$SCRATCH/shell/Commons/ClockFormat.js"
+  printf 'Text { text: Qt.formatTime(t, "H:mm") }\n' >"$SCRATCH/shell/plugins/a/One.qml"
+  printf 'var l = hour + ":00"\n' >"$SCRATCH/shell/plugins/a/Two.js"
+  printf 'var l = two(d.getHours()) + ":" + two(d.getMinutes())\n' >"$SCRATCH/shell/plugins/a/Three.js"
+  printf 'var l = String(h).padStart(2, "0") + ":" + m\n' >"$SCRATCH/shell/plugins/a/Four.js"
+  printf 'var l = d.toLocaleTimeString(locale)\n' >"$SCRATCH/shell/plugins/a/Five.js"
+  printf 'Text { text: ClockFormat.timeOf(t, true) }\n// as "HH:mm"\n' >"$SCRATCH/shell/plugins/a/Good.qml"
+  shell=$SCRATCH/shell
+  run code_holders "$HOURS_BY_HAND" Commons/ClockFormat.js
+  teardown_scratch
+  [ "$output" = "plugins/a/Five.js
+plugins/a/Four.js
+plugins/a/One.qml
+plugins/a/Three.js
+plugins/a/Two.js" ]
+}
+
+@test "every place that shows a time of day takes its hours from ClockFormat.js" {
+  # Night Light's and Do Not Disturb's hours (HoursLine), Battery's and
+  # Screen Time's charts and the file picker once wrote theirs by hand.
+  local file wrong=()
+  for file in plugins/calendar/Panel.qml plugins/calendar/Service.qml plugins/panels/clock/BarWidget.qml \
+    plugins/settings/NightLightView.qml plugins/settings/NotificationsView.qml plugins/settings/HoursLine.qml \
+    plugins/settings/BatteryLifeView.qml plugins/settings/ScreenTimeView.qml plugins/settings/DateTimeView.qml \
+    plugins/settings/DateTimeModel.js plugins/file-picker/FilePicker.qml plugins/file-picker/FilePickerModel.js; do
+    grep -E 'ClockFormat\.(timeOf|hourOf|shownTime|timePattern|twentyFourIn|twentyFourHour)\(' "$shell/$file" >/dev/null || wrong+=("$file")
+  done
+  [ "${#wrong[@]}" -eq 0 ] || { printf '%s\n' "${wrong[@]}"; false; }
 }
 
 @test "Nova's clock format is the same in ClockFormat.js, the shell's default and data/defaults" {

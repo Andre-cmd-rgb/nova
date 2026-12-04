@@ -351,7 +351,8 @@ state() {
       time: ($time | json_or({})),
       locale: ($locale | json_or({})),
       clock: ([($config.bar.layout // {}) | (.left // [], .center // [], .right // [])[] | objects
-        | select(.id == "nova.clock" and .off != true) | {format: ((.format | strings) // ""), formatAlt: ((.formatAlt | strings) // "")}] | first // {}),
+        | select(.id == "nova.clock" and .off != true) | {format: ((.format | strings) // ""), formatAlt: ((.formatAlt | strings) // ""),
+          hours: (if (.hours | tostring) == "12" then 12 else 24 end)}] | first // {}),
       updates: {candidates: $candidates, firmware: $firmware},
       about: $about}'
 }

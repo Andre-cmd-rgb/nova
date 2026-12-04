@@ -80,11 +80,15 @@ state() { nova-settings state | jq -c "$1"; }
   stub nova-locale '[[ $* == --json ]] && echo "{\"language\":{\"locale\":\"it_IT.UTF-8\"}}"'
   mkdir -p "$HOME/.config/nova"
   jq '.bar.layout.center[1] = {id: "nova.clock", format: "h:mm AP"}' "$NOVA_PATH/default/shell.json" >"$HOME/.config/nova/shell.json"
-  [ "$(state '[.time, .locale, .clock]')" = '[{"zone":"Europe/Rome","ntp":true},{"language":{"locale":"it_IT.UTF-8"}},{"format":"h:mm AP","formatAlt":""}]' ]
+  [ "$(state '[.time, .locale, .clock]')" = '[{"zone":"Europe/Rome","ntp":true},{"language":{"locale":"it_IT.UTF-8"}},{"format":"h:mm AP","formatAlt":"","hours":24}]' ]
   # Switched off, it is no clock in the bar.
   jq '.bar.layout.center[1].off = true' "$HOME/.config/nova/shell.json" >"$SCRATCH/shell.json"
   mv "$SCRATCH/shell.json" "$HOME/.config/nova/shell.json"
   [ "$(state '.clock')" = '{}' ]
+  # The hours kept for a format without any.
+  jq '.bar.layout.center[1] = {id: "nova.clock", format: "d MMMM yyyy", hours: 12}' "$HOME/.config/nova/shell.json" >"$SCRATCH/shell.json"
+  mv "$SCRATCH/shell.json" "$HOME/.config/nova/shell.json"
+  [ "$(state '.clock.hours')" = 12 ]
 }
 
 @test "state: whether this system tests release candidates, as nova update switches it" {

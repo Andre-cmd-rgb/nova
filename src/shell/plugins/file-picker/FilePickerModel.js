@@ -1,4 +1,5 @@
 .pragma library
+.import "../../Commons/ClockFormat.js" as ClockFormat
 
 // The rules of Nova's file picker, apart from its window so that a test can
 // ask them: the request nova-sessiond sends, the answer the window gives,
@@ -318,16 +319,15 @@ function typeAhead(count, nameAt, typed, start) {
 
 var MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
 
-function two(n) { return (n < 10 ? "0" : "") + n }
-
-// "Today 14:02", "Yesterday 09:10", "12 Mar", "12 Mar 2025".
-function dateLabel(when, now) {
+// "Today 14:02", "Yesterday 09:10", "12 Mar", "12 Mar 2025"; the time on the
+// bar clock's hours (<twentyFour>, by default 24): "Today 2:02 PM".
+function dateLabel(when, now, twentyFour) {
   var d = new Date(when)
   if (isNaN(d.getTime())) return ""
   var n = new Date(now)
   var day = function (x) { return new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime() }
   var days = Math.round((day(n) - day(d)) / 86400000)
-  var clock = two(d.getHours()) + ":" + two(d.getMinutes())
+  var clock = ClockFormat.timeOf(d, twentyFour !== false)
   if (days === 0) return "Today " + clock
   if (days === 1) return "Yesterday " + clock
   var words = d.getDate() + " " + MONTHS[d.getMonth()]

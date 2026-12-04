@@ -1,4 +1,5 @@
 .pragma library
+.import "../../../Commons/ClockFormat.js" as ClockFormat
 // The clock's rules, kept apart from its label and its calendar: the formats
 // a right click walks, the ISO week, the share of the year and of a life
 // gone, the day weeks start on, and the month's grid. A date here is a year,
@@ -14,9 +15,10 @@ var WEEKDAYS = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday"
 // ---------------------------------------------------------------- the label
 
 // The label's formats, which a right click walks and writes to shell.json,
-// so that the label shown is the format kept. Each of the time formats is
-// followed by its 12-hour twin, one click away; the ISO one has none, since
-// ISO 8601 has a 24-hour clock only.
+// so that the label shown is the format kept. The walk keeps to the hours
+// in use (presetsOn): each time format is here on 24 hours and on 12, and
+// the ISO one on 24 alone, since ISO 8601 has a 24-hour clock only; one with
+// no hours is on both.
 var FORMATS = [
   "dddd HH:mm",
   "dddd h:mm AP",
@@ -27,6 +29,13 @@ var FORMATS = [
   "d MMMM 'W'ww yyyy",
   "yyyy-MM-dd HH:mm"
 ]
+
+// The presets on a 24-hour clock or a 12-hour one: the format and its
+// alternate are all a right click changes, never the hours every time of
+// day in Nova follows (ClockFormat.js).
+function presetsOn(twentyFour) {
+  return FORMATS.filter(format => ClockFormat.hours(format) === 0 || (ClockFormat.hours(format) === 24) === twentyFour)
+}
 
 // The walk: the presets, then the configured alternate and format when they
 // are others, each once. Its order does not depend on the format in use, or
