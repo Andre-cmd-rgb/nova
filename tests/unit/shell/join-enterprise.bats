@@ -451,9 +451,11 @@ save" ]
   eventually no_trace
 }
 
-@test "the TLS versions a profile of anything else's allows are taken with its checks: its phase1-auth-flags as nmcli writes them, a number with its names, or the names; none, none" {
+@test "the TLS versions a profile of anything else's allows are taken with its checks: its phase1-auth-flags as nmcli writes them, a number with its names, or the names; none, none; never its leave to pass a certificate out of its dates" {
   for given in '0x5 (tls-1-0-disable, tls-1-2-disable)|0x5' 'tls-1-0-disable, tls-1-1-disable|tls-1-0-disable,tls-1-1-disable' \
-    '0x0 (none)|' 'none|'; do
+    '0x0 (none)|' 'none|' '0xd (tls-1-0-disable, tls-1-2-disable, tls-disable-time-checks)|0x5' \
+    '0x8 (tls-disable-time-checks)|' 'tls-disable-time-checks, tls-1-0-disable|tls-1-0-disable' 'tls-disable-time-checks|' \
+    '0x18 (tls-disable-time-checks, tls-1-3-disable)|0x10' '13|5'; do
     IFS='|' read -r flags taken <<<"$given"
     rm -f "$HOME/nmcli-profiles" "$HOME/stub-calls"
     installer

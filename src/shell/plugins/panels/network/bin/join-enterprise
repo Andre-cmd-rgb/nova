@@ -47,9 +47,15 @@
 # turn away), the join takes the profile's checks, its methods (TTLS with
 # PAP, say), its TLS versions and its outer identity into a profile of
 # Nova's own, made as any other, whatever was asked: `unchecked` too, as
-# nothing weaker is joined while they are there. An identity of no realm
-# ("bob", or an outer "anonymous") is of none: it takes no one's checks,
-# and no one takes checks for it. Of several, it takes the one NetworkManager used
+# nothing weaker is joined while they are there. Not its leave to pass a
+# certificate out of its dates (tls-disable-time-checks): with the dates
+# checked, the server is held to more than that profile held it, never
+# less, and one whose certificate is out of date is not confirmed (13).
+# Counting such a profile as checking too little would leave its school's
+# own authority for Nova's check against the system's, which such a server
+# fails, and then for the offer of none. An identity of no realm ("bob", or
+# an outer "anonymous") is of none: it takes no one's checks, and no one
+# takes checks for it. Of several, it takes the one NetworkManager used
 # last. The profile it took them from is never changed: its identity and
 # password, how its secrets are kept, and the card it is bound to stay as
 # they were. Its certificate, a file of the user's (an installer's
@@ -674,9 +680,17 @@ take() {
   done
   # The TLS versions it allows, as nmcli writes flags ("0x5 (tls-1-0-disable,
   # tls-1-2-disable)", or the names alone): the number, or the names; none
-  # for none.
+  # for none. Not its leave to pass a certificate out of its dates
+  # (tls-disable-time-checks, 0x8): the dates are checked (header).
   flags=${field[802-1x.phase1-auth-flags]-}
   flags=${flags%% (*} flags=${flags// /}
+  if [[ $flags =~ ^0[xX][0-9a-fA-F]+$ ]]; then
+    printf -v flags '0x%x' $((flags & ~0x8))
+  elif [[ $flags =~ ^[0-9]+$ ]]; then
+    flags=$((10#$flags & ~8))
+  else
+    flags=,$flags, flags=${flags//,tls-disable-time-checks,/,} flags=${flags#,} flags=${flags%,}
+  fi
   [[ $flags =~ ^(|0|0x0|none)$ ]] || checks+=(802-1x.phase1-auth-flags "$flags")
 }
 while IFS= read -r uuid; do
