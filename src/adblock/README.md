@@ -12,18 +12,20 @@ Nova's own ad blocker for Chrome (and Chromium): a Manifest V3 extension with no
 
 ## How Chrome takes it
 
-Chrome on Linux installs an extension from outside its Web Store only by policy. Its `ExtensionSettings` (or `ExtensionInstallForcelist`) names the extension's ID and an update URL, which may be `http`, `https` or `file`; Chrome reads the update manifest there, fetches the CRX it names, checks the CRX's signature against the ID, and installs it in every profile. Windows and macOS refuse an extension from outside the store unless the computer is managed; Linux does not. Later updates come from the `update_url` in the extension's own manifest, so it names the same file.
+Chrome on Linux installs an extension from outside its Web Store only by policy. Its `ExtensionSettings` (or `ExtensionInstallForcelist`) names the extension's ID and an update URL, which may be `http`, `https` or `file`; Chrome reads the update manifest there, fetches the CRX it names, checks the CRX's signature against the ID, and installs it in every profile. Windows and macOS refuse an extension from outside the store unless the computer is managed; Linux does not. Without more, later updates would come from the `update_url` in the installed copy's own manifest; the policy's `override_update_url: true` makes Chrome take every update from the policy's URL instead, so the manifest names the same file only for tidiness.
 
 Nova installs:
 
 - `/usr/share/nova/browser/adblock/nova-adblock.crx` and `updates.xml`;
-- `/etc/opt/chrome/policies/managed/nova-adblock.json` (and Chromium's): `installation_mode: normal_installed`, on in every profile from the start, and turned off in `chrome://extensions` by whoever wants it off. It cannot be removed there.
+- `/etc/opt/chrome/policies/managed/nova-adblock.json` (and Chromium's): `installation_mode: normal_installed`, on in every profile from the start, and turned off in `chrome://extensions` by whoever wants it off. It cannot be removed there. `override_update_url: true`: updates come only from Nova's file.
+
+`ExtensionSettings` is one policy, taken from one file: Chrome does not merge it across the folder's files, takes the one whose name sorts last, and says so in `chrome://policy`. Settings of your own for other extensions go into `nova-adblock.json`, beside Nova's entry (pacman keeps the edited file across updates). A second file with its own `ExtensionSettings` either loses to Nova's or replaces it, and the ad blocker is then not installed.
 
 Other routes, and why not: `--load-extension` is gone from Google's builds since Chrome 137; a file in `/usr/share/google-chrome/extensions` installs an extension as another program's, which each profile can remove for good, where the policy keeps it in every profile and says why it is there.
 
 The CRX is checked once it is built (`tests/unit/browser/adblock.bats`: the format, the signature, the ID), and in Chrome itself by `tools/adblock-check`, which opens a page of known ads and ordinary requests in this computer's Chrome, in a sandbox: first without Nova's policies, where all of it must load, then with Nova's policies and files in place of the computer's, as an update leaves them.
 
-The signing key is in the repository on purpose. It fixes the ID and guards nothing: Chrome takes the extension only from the file the policy names, under `/usr`, which only root writes.
+The signing key is in the repository on purpose: a CRX3 must be signed, and the key fixes the ID. It is safe because of `override_update_url`: Chrome takes the extension, and every update of it, only from the file the policy names, under `/usr`, which only root writes. A copy signed with the same key elsewhere is never offered to it. GitHub may flag the key as a leaked secret; it is not one.
 
 ## The rules
 

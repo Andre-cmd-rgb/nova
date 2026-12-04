@@ -21,10 +21,12 @@
 # Chrome on Linux installs an extension from outside its Web Store only by
 # policy, from an update manifest at an http, https or file URL, and checks
 # the CRX's signature against the extension's ID. The key is in the
-# repository, readable by anyone, on purpose: it only fixes the ID. Chrome
-# takes the extension only from the file the policy names, under /usr, which
-# only root writes; a CRX signed with the same key anywhere else is never
-# offered to it.
+# repository, readable by anyone, on purpose: a CRX3 must be signed, and the
+# key only fixes the ID. That is safe because the policy also says
+# override_update_url: Chrome then updates the extension only from the URL
+# the policy names, under /usr, which only root writes, whatever update_url
+# the installed copy's own manifest carries. A CRX signed with the same key
+# anywhere else is never offered to it.
 #
 # The policy installs it "normal_installed": in every profile, on at first,
 # and turned off and on again in chrome://extensions; it cannot be removed.
@@ -140,5 +142,5 @@ cat >"$out/updates.xml" <<EOF
 EOF
 
 jq -n --arg id "$id" --arg url "$update_url" \
-  '{ExtensionSettings: {($id): {installation_mode: "normal_installed", update_url: $url}}}' >"$out/policy.json"
+  '{ExtensionSettings: {($id): {installation_mode: "normal_installed", update_url: $url, override_update_url: true}}}' >"$out/policy.json"
 chmod 644 "$out/nova-adblock.crx" "$out/updates.xml" "$out/policy.json"

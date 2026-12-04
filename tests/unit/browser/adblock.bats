@@ -112,9 +112,12 @@ le32() { od -An -tu4 --endian=little -j "$2" -N4 "$1" | tr -d ' '; }
     policy=$root/etc/$browser/policies/managed/nova-adblock.json
     [ "$(jq -r '.ExtensionSettings[].installation_mode' "$policy")" = normal_installed ]
     update_url=$(jq -r '.ExtensionSettings[].update_url' "$policy")
+    # The signing key is public: every update must come from the policy's
+    # URL, under /usr, never from the update_url an installed copy's own
+    # manifest names.
+    [ "$(jq '.ExtensionSettings[].override_update_url' "$policy")" = true ]
   done
-  # The update URL is the manifest's: Chrome takes it from the policy to
-  # install, and from the manifest to update.
+  # The manifest names the same file, for tidiness.
   [ "$update_url" = "$(jq -r .update_url "$MANIFEST")" ]
   [[ $update_url == file:///usr/share/nova/browser/adblock/updates.xml ]]
   [ -f "$root${update_url#file://}" ]
