@@ -1,13 +1,16 @@
 # Palettes, the templates every theme renders, and the wordmark: the background
-# template, and as text for the setup screens and the screensaver. Nova's
-# wallpaper for each theme, drawn in its palette by the theme engine built at
-# the repository's root as it is installed, into /usr/share/nova/wallpapers
-# (theme/wallpapers/render). And Nova's cursor theme, made from
-# theme/cursor's SVGs as it is installed: Hyprcursor's and XCursor's forms of
-# it in /usr/share/icons/Nova (theme/cursor/build).
+# template, and as text for the setup screens and the screensaver. And Nova's
+# cursor theme, made from theme/cursor's SVGs as it is installed: Hyprcursor's
+# and XCursor's forms of it in /usr/share/icons/Nova (theme/cursor/build).
+#
+# Nova's wallpaper for each theme, drawn in its palette by the theme engine
+# built at the repository's root, is no part of `make install`: the package
+# nova-wallpapers has them (packaging/nova-wallpapers), 5 MB that change far
+# less often than the rest. `make install-wallpapers` draws them into
+# /usr/share/nova/wallpapers (theme/wallpapers/render).
 
-INSTALL_TARGETS += install-theme-data install-wallpapers install-cursor
-SHELL_SOURCES += theme/cursor/build theme/wallpapers/render
+INSTALL_TARGETS += install-theme-data install-cursor
+SHELL_SOURCES += theme/cursor/build theme/wallpapers/render theme/wallpapers/version
 # Its programs are asked for before anything is installed: without them make
 # install stopped only after everything else was in place.
 INSTALL_TARGETS := install-cursor-tools $(INSTALL_TARGETS)

@@ -114,7 +114,11 @@ jobs:
   # them, and so does a run started again. Only nova is built every time: its
   # version is the tag's.
 
-  # nova, and before it the three it depends on that no Arch repository has.
+  # nova, and before it the ones it depends on that no Arch repository has:
+  # among them nova-wallpapers, whose version changes only with what the
+  # wallpapers are drawn from (theme/wallpapers/version), so an update
+  # downloads them only then. It is cached on that version alone: one
+  # version, one package.
   # Building it with --syncdeps also proves every other dependency exists in
   # the pinned snapshot.
   nova:
@@ -128,15 +132,26 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ env.TAG }}
-          fetch-depth: 0 # the nova package's version comes from git describe
+          fetch-depth: 0 # the nova package's version comes from git describe, nova-wallpapers' from the log
+      - name: nova-wallpapers' version
+        id: wallpapers
+        run: |
+          git config --system --add safe.directory "$GITHUB_WORKSPACE"
+          echo "version=$(theme/wallpapers/version)" >>"$GITHUB_OUTPUT"
       - id: built
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: out/before
           key: before-nova-${{ needs.pin.outputs.snapshot }}-${{ hashFiles('packaging/nova-keyring/**', 'packaging/limine-entry-tool/**', 'packaging/limine-snapper-sync/**', 'packaging/cmatrix/**', 'tools/build-package', 'tools/ci-setup') }}
+      - id: wallpapers-built
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: out/wallpapers
+          key: nova-wallpapers-${{ steps.wallpapers.outputs.version }}
       - name: Build the packages
         env:
           BUILT: ${{ steps.built.outputs.cache-hit }}
+          WALLPAPERS_BUILT: ${{ steps.wallpapers-built.outputs.cache-hit }}
         run: |
           tools/ci-setup --date "${{ needs.pin.outputs.arch_date }}"
           chown -R builder:builder "$GITHUB_WORKSPACE"
@@ -151,9 +166,12 @@ jobs:
             tools/build-package packaging/limine-snapper-sync out/before
             tools/build-package packaging/cmatrix out/before
           fi
-          retry pacman -U --noconfirm out/before/*.pkg.tar.zst
+          if [[ $WALLPAPERS_BUILT != true ]]; then
+            NOVA_SOURCE="git+file://$GITHUB_WORKSPACE#tag=$TAG" tools/build-package packaging/nova-wallpapers out/wallpapers
+          fi
+          retry pacman -U --noconfirm out/before/*.pkg.tar.zst out/wallpapers/*.pkg.tar.zst
           NOVA_SOURCE="git+file://$GITHUB_WORKSPACE#tag=$TAG" tools/build-package packaging/nova out/pkgs
-          cp out/before/*.pkg.tar.zst out/pkgs/
+          cp out/before/*.pkg.tar.zst out/wallpapers/*.pkg.tar.zst out/pkgs/
           ls -l out/pkgs
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

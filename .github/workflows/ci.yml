@@ -52,7 +52,7 @@ jobs:
           # (tests/unit/session/xdg-utils.bats).
           # libvips: the landing page's layers, taken apart from their pictures
           # as tools/screenshots does it, in its test; and Nova's wallpapers,
-          # saved as JPEGs as they are installed (theme/wallpapers/render).
+          # saved as JPEGs (theme/wallpapers/render).
           # rsync: kernel-modules-hook's commands, run around a kernel update in
           # a scratch root (tests/unit/packaging/linux-nova-release.bats).
           # shared-mime-info: which type is a kind of which, for the app a file
@@ -173,11 +173,19 @@ jobs:
       - name: Unit tests
         run: sudo -u builder -H env NOVA_STRICT_TESTS=1 make test
 
+      # And Nova's wallpapers, the nova-wallpapers package's: one for every
+      # theme, the installer's default (catppuccin) among them, drawn by the
+      # engine just built.
       - name: Install into a scratch root
         run: |
           sudo -u builder -H cargo build --locked --release
           sudo -u builder -H make install DESTDIR=/tmp/nova-root
           test -x /tmp/nova-root/usr/bin/nova
+          sudo -u builder -H make install-wallpapers DESTDIR=/tmp/nova-root
+          for palette in theme/palettes/*/; do
+            test -s "/tmp/nova-root/usr/share/nova/wallpapers/$(basename "$palette").jpg" ||
+              { echo "::error::no wallpaper for $(basename "$palette")"; exit 1; }
+          done
 
       # Every optional dependency of an Arch app on the App Center's front page
       # has a with or a skip in src/apps/data/recipes. The release checks that
