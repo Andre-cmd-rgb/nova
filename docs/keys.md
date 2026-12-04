@@ -104,7 +104,7 @@ Four fingers sideways on a touchpad go through the workspaces with windows, as S
 | Super+Ctrl+Alt+T, Super+Ctrl+Alt+B | the time, the battery left, in a notification |
 | Super+Ctrl+1 to 9 | the panels on the bar's right, by place |
 
-Volume, brightness, keyboard light, touchpad and media keys work on the lock screen too. With Alt, volume and brightness move in finer steps, and with Shift brightness goes to full or to its lowest. Shift+Mute switches to the next output, and Shift+Play to the next media player; Alt+Play and Alt+Shift+Play go to the next track and the one before, for a keyboard without those keys.
+Volume, brightness, keyboard light, touchpad and media keys work on the lock screen too. With Alt, volume and brightness move in finer steps, and with Shift brightness goes to full or to its lowest. The brightness keys act on the display with the pointer on it: the laptop's own screen, or a monitor, whose own brightness they set ([monitors](hardware.md#a-monitors-brightness)). Shift+Mute switches to the next output, and Shift+Play to the next media player; Alt+Play and Alt+Shift+Play go to the next track and the one before, for a keyboard without those keys.
 
 ## Changing a key
 

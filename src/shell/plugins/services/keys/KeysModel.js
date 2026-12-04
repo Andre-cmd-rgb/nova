@@ -68,6 +68,31 @@ function backlightPercent(value, max) {
   return Math.round(value * 100 / max)
 }
 
+// Whether <name> is a laptop's own panel (eDP, LVDS, DSI), whose brightness
+// is its backlight's; any other display's is set over DDC/CI.
+function isInternal(name) {
+  return /^(eDP|LVDS|DSI)-/.test(String(name || ""))
+}
+
+// The display the brightness keys act on, of the <screens> in use (their
+// names): the focused one, as Hyprland names it, while it is in use. That is
+// the one under the pointer, as focus follows it from display to display.
+// Quickshell's record of it can be empty or out of date once displays have
+// come and gone (with the lid shut and one monitor, Hyprland says nothing
+// more while the pointer stays on it), so then: the one display in use, or
+// the laptop's own panel among them, or the first of them. With no display
+// known, the focused one as named, or "".
+function brightnessTarget(focused, screens) {
+  focused = String(focused || "")
+  var names = (screens || []).map(String)
+  if (focused !== "" && names.indexOf(focused) >= 0) return focused
+  if (names.length === 1) return names[0]
+  for (var i = 0; i < names.length; i++) {
+    if (isInternal(names[i])) return names[i]
+  }
+  return names.length > 0 ? names[0] : focused
+}
+
 // What nova-brightness-display-ddc takes for a key, on an external display.
 function ddcStep(key) {
   var steps = { "up": "+5%", "down": "5%-", "up-fine": "+1%", "down-fine": "1%-", "max": "100%", "min": "1%" }
