@@ -98,7 +98,17 @@ change() { # program [jq option...]
   mv "$tmp" "$SAVED"
   write_rules
   exec {held}>&-
-  hyprctl reload >/dev/null 2>&1 || echo "nova-input: kept; Hyprland takes it as it starts" >&2
+  reload_hyprland >/dev/null 2>&1 || echo "nova-input: kept; Hyprland takes it as it starts" >&2
+}
+
+# Hyprland reads its config again: the one this session names, or from a
+# text console, which names none, the first one running.
+reload_hyprland() {
+  if [[ -n ${HYPRLAND_INSTANCE_SIGNATURE:-} ]]; then
+    hyprctl reload
+  else
+    hyprctl -i 0 reload
+  fi
 }
 
 # The layouts keyboard.lua counts as non-Latin, a word each.

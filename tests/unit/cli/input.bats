@@ -11,6 +11,7 @@ setup() {
   setup_scratch
   export HOME="$SCRATCH/home" XDG_STATE_HOME="$SCRATCH/state" CALLS="$SCRATCH/calls" LIVE="$SCRATCH/live"
   export NOVA_XKB_RULES="$SCRATCH/evdev.lst" XDG_RUNTIME_DIR="$SCRATCH/run" NOVA_PATH="$SCRATCH/nova"
+  export HYPRLAND_INSTANCE_SIGNATURE=test
   mkdir -p "$HOME" "$SCRATCH/bin" "$XDG_RUNTIME_DIR" "$NOVA_PATH/default/hypr"
   ln -s "$REPO_ROOT/data/hypr/keyboard.lua" "$NOVA_PATH/default/hypr/keyboard.lua"
   printf '%s\n' '! layout' '  us              English (US)' '  de              German' '  fr              French' '  ru              Russian' '' \
@@ -91,6 +92,12 @@ hl.config({ input = require("default.hypr.keyboard").chosen({ "us", "de" }, { ""
   [ "$(grep -c '^hyprctl reload$' "$CALLS")" -eq 7 ]
   cmd_switch none
   grep -qF '{ "", "nodeadkeys" }, "")' "$rules"
+}
+
+@test "from a text console, which names no Hyprland, the change reaches the first one running" {
+  unset HYPRLAND_INSTANCE_SIGNATURE
+  cmd_speed 0.2
+  [ "$(grep -c '^hyprctl -i 0 reload$' "$CALLS")" -eq 1 ]
 }
 
 @test "layouts with no switch chosen leave the switch to the config: nil" {
