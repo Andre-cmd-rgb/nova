@@ -1,0 +1,177 @@
+import QtQuick
+import Quickshell
+import Quickshell.Io
+import qs.Commons
+import "plugins/services/media" as Media
+
+// The media card's cover is the file the player names, which may be a pipe:
+// opened, it would stall every picture the shell loads, and its quit (a run
+// that never ends fails). It is shown from a copy, once made
+// (Commons/Pictures.qml), and a pipe gets none; nor is a cover on the
+// network fetched, nor an icon's name that climbs out of the theme looked
+// up. Checked on the widget itself, with a bar, a player and its service
+// faked.
+ShellRoot {
+  id: test
+
+  readonly property string home: Quickshell.env("HOME")
+  readonly property string pipe: home + "/sent/cover.png"
+  readonly property string photo: home + "/sent/photo.svg"
+  readonly property string svg: Quickshell.env("TEST_PLUGINS") + "/../../../icons/hicolor/scalable/apps/nova-calculator.svg"
+  readonly property string copies: "file://" + Quickshell.env("XDG_RUNTIME_DIR") + "/nova/pictures/"
+
+  property string art: ""
+  property int track: 1
+
+  QtObject {
+    id: player
+    readonly property bool isPlaying: true
+    readonly property string trackTitle: "A title"
+    readonly property string trackArtist: "An artist"
+    readonly property string trackAlbum: ""
+    readonly property string trackArtUrl: test.art
+    readonly property int uniqueId: test.track
+  }
+
+  QtObject {
+    id: media
+    readonly property var activePlayer: player
+    readonly property var listed: []
+    function press() { }
+  }
+
+  QtObject {
+    id: bar
+    readonly property var shell: QtObject {
+      function serviceFor(id) { return id === "nova.media" ? media : null }
+    }
+    property bool tucked: false
+    readonly property color textColour: "white"
+    readonly property bool textFades: true
+    readonly property string fontFamily: "sans-serif"
+    readonly property int thickness: 30
+    readonly property var tip: QtObject {
+      function ask() { }
+      function withdraw() { }
+    }
+  }
+
+  Media.BarWidget {
+    id: widget
+    bar: bar
+  }
+
+  // A picture of the test's own, loaded after the pipe was named: Qt loads
+  // one picture at a time, so it would wait behind a pipe opened.
+  Image {
+    id: after
+    asynchronous: true
+  }
+
+  // The card's cover: the widget's one cropped picture, in its card.
+  function cover() {
+    const seen = new Set()
+    const look = object => {
+      if (!object || seen.has(object)) return null
+      seen.add(object)
+      if (object.fillMode === Image.PreserveAspectCrop && object.sourceSize !== undefined) return object
+      const inside = [].concat(Array.from(object.data || []), object.contentItem ? [object.contentItem] : [])
+      for (const one of inside) {
+        const found = look(one)
+        if (found) return found
+      }
+      return null
+    }
+    return look(widget)
+  }
+
+  // Whether Pictures has answered for <path>.
+  function answered(path) {
+    return Object.keys(Pictures.made).some(key => key.split("\n")[1] === path)
+  }
+
+  function check(ok, what) { console.log((ok ? "ok   " : "FAIL ") + what) }
+
+  // <then> once <ready> holds, looked at every 50 ms; <what> fails after 5 s.
+  function when(ready, what, then) {
+    waiter.ready = ready
+    waiter.what = what
+    waiter.then = then
+    waiter.left = 100
+    waiter.restart()
+  }
+  Timer {
+    id: waiter
+    property var ready: null
+    property var then: null
+    property string what: ""
+    property int left: 0
+    interval: 50
+    repeat: true
+    onTriggered: {
+      if (ready()) {
+        stop()
+        then()
+      } else if (--left <= 0) {
+        stop()
+        test.check(false, what)
+        test.end()
+      }
+    }
+  }
+
+  // A pipe and a picture where a player would put them.
+  Process {
+    id: setup
+    command: ["sh", "-c", 'mkdir -p "$1" && mkfifo "$2" && cp "$3" "$4"', "sh", test.home + "/sent", test.pipe, test.svg, test.photo]
+    onExited: code => test.made(code)
+  }
+
+  // A turn later: Quickshell takes Qt.quit() only once the shell is up.
+  Component.onCompleted: Qt.callLater(() => { setup.running = true })
+
+  function made(code) {
+    check(code === 0 && cover() !== null, "a pipe and a picture where a player put them, and the card's cover")
+    art = "file://" + pipe
+    check(String(cover().source) === "", "a cover is not shown before its copy is made")
+    when(() => answered(pipe), "the pipe is answered for", piped)
+  }
+
+  function piped() {
+    check(String(cover().source) === "" && cover().status === Image.Null, "a pipe as the cover gets no copy, and is never opened")
+    after.source = "file://" + photo
+    when(() => after.status === Image.Ready, "a picture loaded after it still loads", () => {
+      check(true, "  and a picture loaded after it still loads")
+      art = "file://" + photo
+      track = 2
+      when(() => cover().status === Image.Ready, "a cover file is shown", shown)
+    })
+  }
+
+  property string firstCopy: ""
+
+  function shown() {
+    firstCopy = String(cover().source)
+    check(firstCopy.startsWith(copies), "a cover file is shown from its copy, not from where the player put it")
+    art = "https://covers.invalid/cover.png"
+    track = 3
+    check(String(cover().source) === "", "a cover on the network is not fetched")
+    art = "image://icon/" + "../".repeat(16) + pipe.slice(1, -".png".length)
+    check(String(cover().source) === "", "an icon's name that climbs out of the theme is not looked up")
+    art = "file://" + photo
+    track = 4
+    check(String(cover().source) === "", "the next track's cover, under the same name, is copied anew")
+    when(() => cover().status === Image.Ready, "the next track's cover is shown", () => {
+      check(String(cover().source) !== firstCopy, "  and shown from its own copy")
+      track = 2
+      check(String(cover().source) === firstCopy, "a track's cover asked for again is the copy made")
+      end()
+    })
+  }
+
+  // A pipe opened would hold the quit, and the run would never end.
+  function end() {
+    console.log("DONE")
+    Qt.quit()
+  }
+}

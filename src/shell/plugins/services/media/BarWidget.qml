@@ -234,12 +234,11 @@ BarWidget {
     color: dim === 1 ? widget.ink : Commons.Color.quieter(widget.ink, Commons.Color.popups.background, 1 / dim)
   }
 
-  // The cover of the track shown, or a note where it has none.
+  // The cover of the track shown, or a note where it has none. The player
+  // names the cover's file, which may be a pipe: it is shown from a copy,
+  // once made, and one on the network not at all (Commons/Pictures.qml).
+  // Track by track, as a player may write each cover to one file.
   component Cover: BorderSurface {
-    id: cover
-
-    readonly property string art: widget.player && widget.player.trackArtUrl ? widget.player.trackArtUrl : ""
-
     width: Style.space(64)
     height: width
     radius: Style.smallRadius
@@ -247,10 +246,11 @@ BarWidget {
     frame: Border.controlSpec("normal", widget.ink, Commons.Color.accent)
 
     Image {
+      id: art
       anchors.fill: parent
       anchors.margins: Style.space(2)
-      visible: cover.art !== ""
-      source: cover.art
+      visible: status === Image.Ready
+      source: widget.player ? Pictures.safe(widget.player.trackArtUrl, widget.player.uniqueId) : ""
       // Covers come as large as 1200 px square, for 64 here.
       sourceSize: Qt.size(width, height)
       fillMode: Image.PreserveAspectCrop
@@ -259,7 +259,7 @@ BarWidget {
 
     BarText {
       anchors.centerIn: parent
-      visible: cover.art === ""
+      visible: art.status !== Image.Ready
       text: "\u{F075A}"
       color: widget.ink
       font.pixelSize: Style.font.displayLarge
