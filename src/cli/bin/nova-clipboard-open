@@ -1,16 +1,38 @@
 #!/bin/bash
 
 # nova:summary=Open a clipboard history entry
-# nova:args=--history-index <index> [--history-md5 <md5>]
+# nova:args=--history-index <index> [--history-md5 <md5>] | --forget
 # nova:hidden=true
+
+# A text is opened in the editor from a file of its own, in
+# ~/.local/state/nova/clipboard-open/. --forget takes those files away, as
+# the shell's Clear history does, so that what was cleared from the history
+# is not left on disk.
 
 set -euo pipefail
 
 state=${XDG_STATE_HOME:-$HOME/.local/state}/nova
 history=$state/clipboard-history.json
 
+usage() {
+  echo "Usage: nova-clipboard-open --history-index <index> [--history-md5 <md5>] | --forget" >&2
+  exit 2
+}
+
+# The texts it made for the editor, by the name it gives them: regular files
+# alone, a link there removed and never followed.
+forget() {
+  [[ -d $state/clipboard-open && ! -L $state/clipboard-open ]] || return 0
+  find "$state/clipboard-open" -mindepth 1 -maxdepth 1 -name 'clipboard.??????.txt' \( -type f -o -type l \) -delete
+}
+
 index=""
 md5=""
+if [[ ${1:-} == --forget ]]; then
+  (($# == 1)) || usage
+  forget
+  exit 0
+fi
 while (($#)); do
   case $1 in
     --history-index)
@@ -21,10 +43,7 @@ while (($#)); do
       md5=${2:-}
       shift 2
       ;;
-    *)
-      echo "Usage: nova-clipboard-open --history-index <index> [--history-md5 <md5>]" >&2
-      exit 2
-      ;;
+    *) usage ;;
   esac
 done
 [[ $index =~ ^[0-9]+$ ]] || exit 1
