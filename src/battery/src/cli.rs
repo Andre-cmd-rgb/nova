@@ -235,16 +235,17 @@ fn sample(ctx: &Ctx, args: &[String]) -> Done {
         return Ok(0);
     }
     let ts = ctx.now;
+    let day = clock::date(ts);
     let row = format!("{ts}\t{state}\t{pct}\t{now}\t{full}\t{power}");
-    if history::append(
-        &ctx.paths,
-        &ctx.config,
-        ts,
-        &clock::date(ts),
-        row.as_bytes(),
-    )
-    .is_err()
-    {
+    if let Err(e) = history::append(&ctx.paths, &ctx.config, ts, &day, row.as_bytes()) {
+        // Still 0, as the shell asks again at its next sample, but said, so
+        // that a record that stops (a full disk, a folder it cannot write,
+        // the lock held) shows where the shell's output goes.
+        let _ = writeln!(
+            io::stderr().lock(),
+            "nova-battery: could not record a sample in {}: {e}",
+            ctx.paths.day_file(&day).display()
+        );
         return Ok(0);
     }
     // The first sample of a start looks at how the computer stopped before

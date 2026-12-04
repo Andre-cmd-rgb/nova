@@ -82,7 +82,12 @@ pub fn lock(path: &Path, wait: Duration) -> io::Result<File> {
             Err(TryLockError::WouldBlock) if Instant::now() < until => {
                 thread::sleep(Duration::from_millis(20))
             }
-            Err(TryLockError::WouldBlock) => return Err(io::ErrorKind::TimedOut.into()),
+            Err(TryLockError::WouldBlock) => {
+                return Err(io::Error::new(
+                    io::ErrorKind::TimedOut,
+                    format!("{} held for {} s", path.display(), wait.as_secs()),
+                ))
+            }
             Err(TryLockError::Error(e)) => return Err(e),
         }
     }
