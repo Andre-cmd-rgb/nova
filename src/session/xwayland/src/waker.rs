@@ -209,13 +209,16 @@ fn describe(pid: u32) -> Waiting {
     }
 }
 
-/// The program's file name: from the link to its file, or else from its
-/// command line's first word. Chrome and Electron write their whole command
-/// line into argv[0], one string with spaces, arguments and all (a URL, a
-/// file): there, and only there (a command line of one string), the program
-/// is the longest start of it, ending at a space, that is a file
-/// (/opt/My App/my-app), or else what comes before its first space. Never
-/// anything after: only the file's name goes to the journal.
+/// The longest path the kernel takes, its closing NUL counted.
+const PATH_MAX: usize = 4096;
+
+/// The program's file name: from the link to its file, or else from argv[0].
+/// Chrome and Electron write their whole command line into argv[0], one
+/// string, arguments and all (a URL, a file), and a program's own path can
+/// have a space in it (/opt/My App/my-app): the program is the longest start
+/// of argv[0], ending at whitespace, that is a file, or else what comes before
+/// its first whitespace. Never anything after: only the file's name goes to
+/// the journal.
 fn program(exe: Option<&std::path::Path>, cmdline: &[u8]) -> String {
     program_with(exe, cmdline, |path| std::path::Path::new(path).is_file())
 }
@@ -231,24 +234,25 @@ fn program_with(
             .trim_end_matches(" (deleted)")
             .to_string(),
         None => {
-            let mut words = cmdline.split(|&b| b == 0).filter(|word| !word.is_empty());
-            let first = String::from_utf8_lossy(words.next().unwrap_or_default()).into_owned();
-            if words.next().is_some() {
-                first
-            } else {
-                let line = first.trim_end();
-                let ends = line
-                    .match_indices(' ')
-                    .map(|(at, _)| at)
-                    .chain([line.len()])
-                    .collect::<Vec<_>>();
-                ends.iter()
-                    .rev()
-                    .map(|&end| &line[..end])
-                    .find(|start| start.starts_with('/') && is_file(start))
-                    .unwrap_or_else(|| line.split(' ').next().unwrap_or_default())
-                    .to_string()
-            }
+            let first = cmdline
+                .split(|&b| b == 0)
+                .find(|word| !word.is_empty())
+                .unwrap_or_default();
+            let first = String::from_utf8_lossy(first);
+            let line = first.trim();
+            let ends = line
+                .char_indices()
+                .filter(|(_, c)| c.is_whitespace())
+                .map(|(at, _)| at)
+                .chain([line.len()])
+                .collect::<Vec<_>>();
+            ends.iter()
+                .rev()
+                .map(|&end| &line[..end])
+                .filter(|start| start.len() < PATH_MAX)
+                .find(|start| start.starts_with('/') && is_file(start))
+                .unwrap_or_else(|| line.split(char::is_whitespace).next().unwrap_or_default())
+                .to_string()
         }
     };
     path.rsplit('/').next().unwrap_or_default().to_string()
@@ -296,30 +300,51 @@ mod tests {
             "chrome"
         );
         assert_eq!(program(None, b"/usr/bin/xclock\0-digital\0"), "xclock");
-        // A path with a space, as its own word, or in a rewritten line where
+        // A path with a space, as its own word or in a rewritten line, where
         // that file is there.
-        assert_eq!(program(None, b"/opt/My App/my-app\0--x\0"), "my-app");
         let there = |files: &'static [&'static str]| move |path: &str| files.contains(&path);
         let app = there(&["/opt/My App/my-app", "/opt/My -App/app"]);
-        assert_eq!(
-            program_with(None, b"/opt/My App/my-app --type=gpu-process\0\0", app),
-            "my-app"
-        );
+        for line in [
+            &b"/opt/My App/my-app\0--x\0"[..],
+            b"/opt/My App/my-app --type=gpu-process\0\0",
+            b"/opt/My App/my-app\t--type=gpu-process\0",
+        ] {
+            let named = program_with(None, line, app);
+            assert_eq!(named, "my-app", "{}", String::from_utf8_lossy(line));
+        }
         assert_eq!(program_with(None, b"/opt/My -App/app --x\0", app), "app");
-        // Not there: what comes before the first space.
+        // Not there: what comes before the first whitespace.
         assert_eq!(
             program_with(None, b"/opt/My App/my-app --type=gpu-process\0", there(&[])),
             "My"
         );
-        // Arguments never reach the journal, whatever they are.
+        assert_eq!(
+            program_with(None, b"/opt/My App/my-app\0--x\0", there(&[])),
+            "My"
+        );
+        // Arguments never reach the journal, whatever they are, and however
+        // many words the command line has.
         for line in [
             &b"chrome https://bank.example/acct?session=abc\0"[..],
             b"/opt/google/chrome/chrome https://bank.example/acct?session=abc\0",
             b"/opt/google/chrome/chrome /home/someone/secret file.pdf --x\0",
+            b"/opt/google/chrome/chrome\thttps://bank.example/acct?session=abc\0",
+            b"/opt/google/chrome/chrome\nhttps://bank.example/a/b\0",
+            b"/opt/google/chrome/chrome https://bank.example/a/b\0--x\0",
+            b"chrome https://bank.example/acct?session=abc\0--type=renderer\0",
         ] {
             let named = program_with(None, line, there(&["/opt/google/chrome/chrome"]));
             assert_eq!(named, "chrome", "{}", String::from_utf8_lossy(line));
         }
+        // No start longer than a path can be is looked for.
+        let long = format!("/opt/google/chrome/chrome {}\0", "a/".repeat(PATH_MAX));
+        let asked = std::cell::Cell::new(0);
+        let named = program_with(None, long.as_bytes(), |path: &str| {
+            asked.set(asked.get() + 1);
+            assert!(path.len() < PATH_MAX, "asked for {} bytes", path.len());
+            path == "/opt/google/chrome/chrome"
+        });
+        assert_eq!((named.as_str(), asked.get()), ("chrome", 1));
         assert_eq!(
             program_with(None, b"electron code.mjs --inspect\0", there(&[])),
             "electron"
