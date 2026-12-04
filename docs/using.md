@@ -18,7 +18,7 @@ Super is the key with the Windows logo.
 ## The first minutes
 
 - The computer starts into the lock screen. The first unlock after a start takes your password; after that a fingerprint works too, if you enrolled one.
-- The welcome comes after the first unlock, one page each for what the installer could not set: Wi-Fi when there is no connection, the theme, the night light, and the few keys worth learning. Closing it ends it; `nova welcome` opens it again.
+- The welcome comes after the first unlock, one page each for what the installer could not set: Wi-Fi when there is no connection, the theme, the night light, Chrome when there is no browser and none on its way, and the few keys worth learning. Closing it ends it; `nova welcome` opens it again.
 - `nova help` lists every command, and `nova help <group>` one group's.
 
 ## The menu
@@ -49,7 +49,7 @@ Entries of your own go in `~/.config/nova/menu.jsonc`, laid over Nova's (`/usr/s
 
 ## The bar
 
-The bar is along the top. From the left: the menu's star and the workspaces; in the middle the clock, the keyboard layout, the weather and the update badge; on the right the tray, Bluetooth, mobile data, the network, sound and power. A widget shows only where it applies.
+The bar is along the top. From the left: the menu's star and the workspaces; in the middle a mark for a screen recording, Night Light, Do Not Disturb or Caffeine while it is on, then the clock, the keyboard layout, the weather and the update badge; on the right the tray, Bluetooth, mobile data, the network, sound and power. A widget shows only where it applies.
 
 While an app uses the camera or the microphone, or shares the screen, an icon for it shows left of the tray, in the alert colour; its tooltip names the app ("Camera: Firefox"), and a click opens Settings → Privacy. An app installed from Arch's packages is not sandboxed and needs no permission for any of these; a Flatpak app asks first, and Settings → Privacy shows and changes its answers (`nova privacy`).
 
