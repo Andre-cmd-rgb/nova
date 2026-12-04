@@ -57,6 +57,10 @@ jobs:
         run: |
           [[ -n $NOVA_REPO_KEY && -f packaging/nova-keyring/nova.gpg ]] ||
             { echo "::error::no signing key yet: see docs/releasing.md, The signing key"; exit 1; }
+      # Nova Ad Block's filter lists are brought up to date before each
+      # candidate: a candidate never ships lists more than three weeks old.
+      - name: The ad blocker's filter lists are recent
+        run: tools/adblock-lists --check
       - id: tag
         name: Tag the next candidate
         env:

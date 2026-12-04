@@ -2,8 +2,9 @@
 
 # Nova Ad Block (src/adblock): the extension as its build packs and signs it
 # and make install lays it out, with a stand-in for nova-adblock-rules (the
-# Rust's own tests are cargo's); the lists and the version it is built from.
-# tools/adblock-check runs it in Chrome itself.
+# Rust's own tests are cargo's); the lists, their age and the version it is
+# built from (tools/adblock-lists). tools/adblock-check runs it in Chrome
+# itself.
 
 load ../test_helper
 
@@ -33,6 +34,24 @@ EOF
 teardown() { teardown_scratch; }
 
 build() { "$REPO_ROOT/src/adblock/build" "$1" 2>"$SCRATCH/build.log"; }
+
+# A list in the scratch tree of lists_tree, last modified <days> ago.
+list_modified() { # name days
+  printf '[Adblock Plus 2.0]\n! Title: %s\n! Last modified: %s\n' "$1" \
+    "$(LC_ALL=C date -u -d "-$2 days" '+%d %b %Y %H:%M UTC')" >"$SCRATCH/repo/src/adblock/lists/$1.txt"
+}
+
+# tools/adblock-lists in a tree of its own, with the extension and its
+# sources, and each list last modified <days> ago.
+lists_tree() { # days
+  local tree=$SCRATCH/repo name
+  mkdir -p "$tree/tools" "$tree/src/adblock/lists"
+  cp "$REPO_ROOT/tools/adblock-lists" "$tree/tools/"
+  cp -r "$REPO_ROOT"/src/adblock/{extension,src,build,Cargo.toml} "$tree/src/adblock/"
+  while read -r name; do
+    list_modified "$name" "$1"
+  done < <(jq -r '.declarative_net_request.rule_resources[].id' "$MANIFEST")
+}
 
 # A protobuf message's length-delimited fields: "<field> <offset> <length>"
 # a line, the offset in <file> of each field's bytes.
@@ -188,6 +207,61 @@ le32() { od -An -tu4 --endian=little -j "$2" -N4 "$1" | tr -d ' '; }
     ((modified > newest)) && newest=$modified
   done
   ((version >= newest))
+}
+
+# Chrome takes a new copy of the extension only when its version grows:
+# whatever changes what it is made from moves the version on.
+# tools/adblock-lists does, with new lists; --new-version does after a change
+# by hand. version-sum pairs the two.
+@test "the extension's version moves on with every change to what it is made from" {
+  local sum commit now before
+  sum=$("$REPO_ROOT/tools/adblock-lists" --sum)
+  [ "$(cat "$REPO_ROOT/src/adblock/version-sum")" = "$sum" ] || {
+    echo "src/adblock/version-sum is not \"$sum\": run tools/adblock-lists --new-version"
+    false
+  }
+  # A sum changed with its version kept is a change Chrome never takes: in
+  # each commit (as far as this clone's history goes), and since the last.
+  pairs() { [[ ${1#* } == "${2#* }" || ${1%% *} != "${2%% *}" ]]; }
+  if before=$(git -C "$REPO_ROOT" show HEAD:src/adblock/version-sum 2>/dev/null); then
+    pairs "$sum" "$before" || { echo "changed since HEAD, at the same version: run tools/adblock-lists --new-version"; false; }
+  fi
+  while read -r commit; do
+    now=$(git -C "$REPO_ROOT" show "$commit:src/adblock/version-sum")
+    before=$(git -C "$REPO_ROOT" show "$commit^:src/adblock/version-sum" 2>/dev/null) || continue
+    pairs "$now" "$before" || { echo "$commit changed the extension at the same version"; false; }
+  done < <(git -C "$REPO_ROOT" log --format=%H -- src/adblock/version-sum)
+}
+
+@test "--new-version moves the version on to today's date and writes the sum" {
+  lists_tree 1
+  "$SCRATCH/repo/tools/adblock-lists" --new-version
+  local version
+  version=$(jq -r .version "$SCRATCH/repo/src/adblock/extension/manifest.json")
+  [ "$version" = "$(date -u +%Y.%-m.%-d)" ]
+  [ "$(cat "$SCRATCH/repo/src/adblock/version-sum")" = "$("$SCRATCH/repo/tools/adblock-lists" --sum)" ]
+  # Again the same day: a fourth number.
+  "$SCRATCH/repo/tools/adblock-lists" --new-version
+  [ "$(jq -r .version "$SCRATCH/repo/src/adblock/extension/manifest.json")" = "$version.1" ]
+  [ "$(stat -c %a "$SCRATCH/repo/src/adblock/extension/manifest.json")" = 644 ]
+}
+
+# candidate.yml runs the check before it tags: a candidate never ships lists
+# more than three weeks old.
+@test "a list last modified more than 21 days ago stops a candidate" {
+  grep -qxF '        run: tools/adblock-lists --check' "$REPO_ROOT/.github/workflows/candidate.yml"
+  lists_tree 20
+  run "$SCRATCH/repo/tools/adblock-lists" --check
+  [ "$status" -eq 0 ]
+  list_modified easyprivacy 22
+  run "$SCRATCH/repo/tools/adblock-lists" --check
+  [ "$status" -eq 1 ]
+  grep -x 'adblock-lists: easyprivacy: more than 21 days old; .*' <<<"$output"
+  # A list that says no date is no fresher.
+  sed -i '/^! Last modified:/d' "$SCRATCH/repo/src/adblock/lists/easylist.txt"
+  run "$SCRATCH/repo/tools/adblock-lists" --check
+  [ "$status" -eq 1 ]
+  [[ $output == *'easylist.txt has no "! Last modified:" line'* ]]
 }
 
 # A class or id a site gives its own content ("ad", "ads", "banner",

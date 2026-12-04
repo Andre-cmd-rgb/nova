@@ -3,16 +3,31 @@
 # each release candidate (docs/releasing.md), then commit what it changed.
 #
 #   tools/adblock-lists [--rules <nova-adblock-rules>]
+#   tools/adblock-lists --check | --new-version | --sum
 #
 # Downloads each list the extension's manifest names (src/adblock/extension/
 # manifest.json, declarative_net_request) from its makers, checks it is that
 # list, and puts it in src/adblock/lists/<name>.txt as it came. It then sets
 # the extension's version to today's date (2026.12.3), or, when that is
 # already the version, adds a fourth number after it: Chrome takes a new copy
-# of the extension only when its version grows. Last, it makes the rules from
-# the new lists, as the build does, which fails if they are more than Chrome
-# is sure to enable (30,000 in all); --rules names the nova-adblock-rules to
-# use, target/release's unless given (cargo build --release first).
+# of the extension only when its version grows. Before that, it makes the
+# rules from the new lists, as the build does, which fails if they are more
+# than Chrome is sure to enable (30,000 in all) or stop hiding a box the
+# stylesheet hides; --rules names the nova-adblock-rules to use,
+# target/release's unless given (cargo build --release first).
+#
+# src/adblock/version-sum pairs the version with a sum of what the extension
+# is made from, the version aside: its files, the lists, the build and
+# nova-adblock-rules' source. tests/unit/browser/adblock.bats fails when they
+# no longer pair, so a change Chrome would never take is not shipped:
+# --new-version moves the version on and writes the sum, after a change by
+# hand; --sum prints what version-sum should say.
+#
+# --check downloads and changes nothing: it fails when a list in
+# src/adblock/lists was last modified more than 21 days ago, by its header's
+# "! Last modified:" line, so that no candidate ships lists more than three
+# weeks old (candidate.yml runs it before tagging; the lists are brought up
+# to date before each candidate, every 14 days).
 #
 # The lists are the EasyList authors' (https://easylist.to), under the GPL 3
 # or later and CC BY-SA 3.0 or later, at our choice; NOTICE says so.
@@ -23,14 +38,77 @@ usage() { sed -n '2,/^$/s/^# \{0,1\}//p' "$0"; }
 here=$(cd "$(dirname "$0")/.." && pwd)
 dir=$here/src/adblock
 rules=${CARGO_TARGET_DIR:-$here/target}/release/nova-adblock-rules
+mode=update
 while (($# > 0)); do
   case $1 in
     --rules) rules=${2:?}; shift 2 ;;
+    --check) mode=check; shift ;;
+    --new-version) mode=version; shift ;;
+    --sum) mode=sum; shift ;;
     -h | --help) usage; exit 0 ;;
     *) usage >&2; exit 2 ;;
   esac
 done
 die() { printf 'adblock-lists: %s\n' "$*" >&2; exit 1; }
+
+manifest=$dir/extension/manifest.json
+mapfile -t names < <(jq -r '.declarative_net_request.rule_resources[].id' "$manifest")
+
+# "<version> <sum>": the sum of what the extension is made from, its
+# manifest without the version line.
+sum() {
+  local made
+  made=$(cd "$dir" && {
+    sed '/^  "version": /d' extension/manifest.json
+    find extension lists src build Cargo.toml -type f ! -path extension/manifest.json -print0 |
+      LC_ALL=C sort -z | xargs -0 sha256sum
+  } | sha256sum | cut -d' ' -f1)
+  printf '%s %s\n' "$(jq -r .version "$manifest")" "$made"
+}
+
+# The next version: today's date, or a fourth number after it when that is
+# already the version. Written into the manifest, with the sum.
+new_version() {
+  local old new today edited
+  old=$(jq -r .version "$manifest")
+  today=$(date -u +%Y.%-m.%-d)
+  if [[ $old == "$today" ]]; then
+    new=$today.1
+  elif [[ $old == "$today".* ]]; then
+    new=$today.$((${old##*.} + 1))
+  else
+    new=$today
+  fi
+  edited=$(jq --indent 2 --arg version "$new" '.version = $version' "$manifest")
+  printf '%s\n' "$edited" >"$manifest"
+  sum >"$dir/version-sum"
+  printf 'version: %s (was %s)\n' "$new" "$old"
+}
+
+case $mode in
+  sum) sum; exit 0 ;;
+  version) new_version; exit 0 ;;
+esac
+
+if [[ $mode == check ]]; then
+  max_days=21
+  now=$(date -u +%s)
+  stale=()
+  for name in "${names[@]}"; do
+    list=$dir/lists/$name.txt
+    [[ -f $list ]] || die "the manifest names $name, and there is no lists/$name.txt"
+    modified=$(sed -n '1,20s/^! Last modified: //p' "$list" | sed -n 1p)
+    [[ -n $modified ]] || die "lists/$name.txt has no \"! Last modified:\" line"
+    when=$(date -u -d "$modified" +%s 2>/dev/null) || die "lists/$name.txt: \"$modified\" is no date"
+    days=$(((now - when) / 86400))
+    printf '%s: last modified %s, %d days ago\n' "$name" "$modified" "$days"
+    ((days <= max_days)) || stale+=("$name")
+  done
+  ((${#stale[@]} == 0)) ||
+    die "${stale[*]}: more than $max_days days old; run tools/adblock-lists and commit the lists (docs/releasing.md)"
+  exit 0
+fi
+
 [[ -x $rules ]] || die "no $rules: cargo build --release first, or name it with --rules"
 
 # Each list: where it comes from, and the title its header must give.
@@ -40,9 +118,6 @@ declare -A url=(
   [easylistitaly]=https://easylist-downloads.adblockplus.org/easylistitaly.txt
 )
 declare -A title=([easylist]=EasyList [easyprivacy]=EasyPrivacy [easylistitaly]='EasyList Italy')
-
-manifest=$dir/extension/manifest.json
-mapfile -t names < <(jq -r '.declarative_net_request.rule_resources[].id' "$manifest")
 
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
@@ -60,7 +135,7 @@ done
 # take leaves the old ones in place.
 args=()
 for name in "${names[@]}"; do args+=("$name=$work/$name.txt"); done
-"$rules" "$work/rules" "${args[@]}"
+"$rules" --exclusions "$dir/extension/hide.css" "$work/exclusions.json" "$work/rules" "${args[@]}"
 
 mkdir -p "$dir/lists"
 for name in "${names[@]}"; do
@@ -68,15 +143,4 @@ for name in "${names[@]}"; do
   printf '%s: %s\n' "$name" "$(grep -m1 '^! Version:' "$dir/lists/$name.txt" | cut -d' ' -f3)"
 done
 
-old=$(jq -r .version "$manifest")
-today=$(date -u +%Y.%-m.%-d)
-if [[ $old == "$today" ]]; then
-  new=$today.1
-elif [[ $old == "$today".* ]]; then
-  new=$today.$((${old##*.} + 1))
-else
-  new=$today
-fi
-jq --indent 2 --arg version "$new" '.version = $version' "$manifest" >"$work/manifest.json"
-cat "$work/manifest.json" >"$manifest"
-printf 'version: %s (was %s)\n' "$new" "$old"
+new_version

@@ -9,6 +9,7 @@ Nova's own ad blocker for Chrome (and Chromium): a Manifest V3 extension with no
 | `extension/` | the manifest, the stylesheet (`hide.css`) and the icon |
 | `signing-key.pem` | the key the CRX is signed with, which fixes the extension's ID |
 | `build` | the extension built, packed as a CRX3, signed, with its update manifest and policy |
+| `version-sum` | the extension's version, and a sum of what it is made from (`tools/adblock-lists`) |
 
 ## How Chrome takes it
 
@@ -52,4 +53,6 @@ tools/adblock-lists      # the lists, checked, and the version moved on
 tools/adblock-check      # in Chrome: ads blocked, the page's own things not
 ```
 
-Chrome takes a new copy only when the version grows. It looks at each start (in a sandboxed test, a new copy was in 4 seconds after Chrome started) and every five hours while it runs. `tools/adblock-lists` sets it to the day (`2026.12.3`, then `2026.12.3.1` the same day); a change to the stylesheet or the manifest between lists needs a new version too.
+Chrome takes a new copy only when the version grows. It looks at each start (in a sandboxed test, a new copy was in 4 seconds after Chrome started) and every five hours while it runs. `tools/adblock-lists` sets it to the day (`2026.12.3`, then `2026.12.3.1` the same day). A change between lists to anything the extension is made from (the stylesheet, the manifest, the build, `nova-adblock-rules`) needs a new version too: `version-sum` pairs the version with a sum of all of them, `tests/unit/browser/adblock.bats` fails when they no longer pair, and `tools/adblock-lists --new-version` moves the version on and writes the sum.
+
+The lists are brought up to date before each candidate, every 14 days; `candidate.yml` runs `tools/adblock-lists --check` before it tags one, which fails when a list was last modified more than 21 days ago.
