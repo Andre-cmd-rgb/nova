@@ -218,7 +218,10 @@ hypr() { # lua
   run hypr 'require("default.hypr.lib") require("default.hypr.rules")'
   [ "$status" -eq 0 ]
   grep -qxF 'window_rule {center=true,float=true,match={class=^$,xwayland=false}}' <<<"$output"
-  run grep -E 'tile *= *true' "$REPO_ROOT/data/hypr/rules.lua"
+  # No rule for the browsers' windows tiles them.
+  run grep -E 'chromium-based-browser|firefox|class=.*(chrome|chromium|brave|vivaldi|edge)' <<<"$output"
+  [ "$status" -eq 0 ]
+  run grep -E '(chromium-based-browser|firefox|chrome|chromium|brave|vivaldi|edge).*tile=true|tile=true.*(chromium-based-browser|firefox|chrome|chromium|brave|vivaldi|edge)' <<<"$output"
   [ "$status" -eq 1 ]
 }
 

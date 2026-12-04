@@ -17,8 +17,11 @@ nova.window(
 )
 
 -- A window that names no app floats in the middle of the screen, at the size
--- it asks for: it is a dialog the app shows before it has named itself, such
--- as Chrome's terms of service and welcome the first time it starts.
+-- it asks for: most often a dialog an app shows before it has named itself,
+-- such as Chrome's terms of service the first time it starts. It holds for
+-- every native window with no app ID, a game or a tool drawn with GLFW,
+-- winit or Bevy that names none too: the title cannot narrow it, Chrome's
+-- being in the language of the system.
 nova.window({ class = "^$", xwayland = false }, { float = true, center = true })
 
 -- Browsers are opaque while focused. Their dialogs float, as every app's do
