@@ -35,9 +35,11 @@ ShellRoot {
 
     var many = []
     for (var i = 0; i < 4000; i++) many.push("/w/wallpaper-" + i + (i % 2 ? "-dark" : "") + ".png")
+    // One pass takes a few milliseconds, and one per image (16 million
+    // looks) over 20 s: 5 s tells them apart however loaded the machine.
     var started = Date.now()
     var positions = Model.positions(Model.parse(many.join("\n")), "dark")
-    check(positions[3999] === 1999 && positions[3998] === -1 && Date.now() - started < 1000,
+    check(positions[3999] === 1999 && positions[3998] === -1 && Date.now() - started < 5000,
       "4000 images filtered in one pass (" + (Date.now() - started) + " ms)")
     console.log("DONE")
     Qt.quit()

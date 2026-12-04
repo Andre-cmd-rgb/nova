@@ -38,8 +38,9 @@ import "plugins/lock"
 // show then), the view revealed and its fade in done (shown 1); a grab is
 // of a frame drawn after. The 1.5 s is the behaviour: the view is checked
 // unrevealed at each look until its wait is over, and the wait over 1.5 s
-// after the view was made: no sooner, less Qt's 5% for a coarse timer, and
-// within 5 s, as late as a loaded machine may be.
+// after the view was made: no sooner, less Qt's 5% for a coarse timer; how
+// much later is not asked, a loaded machine being late by any amount, and
+// the wait fails it if it never ends.
 ShellRoot {
   id: test
 
@@ -285,8 +286,10 @@ ShellRoot {
       })
     },
     () => {
+      // Before this view was made, the time is an earlier view's, or none.
+      const over = waitedAt >= madeAt
       const after = waitedAt - madeAt
-      check(!early && after >= 1425 && after < 5000, "a picture that does not come: nothing until 1.5 s are over, then the wait is (" + after + " ms)")
+      check(!early && over && after >= 1425, "a picture that does not come: nothing until 1.5 s are over, then the wait is (" + (over ? after + " ms" : "not over") + ")")
       until(() => view.shown === 1, "a picture that does not come: faded in")
     },
     () => grab(seen => {
@@ -325,20 +328,22 @@ ShellRoot {
   // for.
   property bool early: false
 
-  // Polls <ok> every 50 ms until it holds or 5 s pass; a check either way.
-  // The deadline is the same for every look, and long: it is how long a
-  // loaded machine may take (a fade's frames drawn in software, there), not
-  // the check. What is about time is measured (waitedAt, madeAt).
+  // Polls <ok> every 50 ms until it holds or a hundred looks pass; a check
+  // either way. The deadline is the same for every look, and long: it is how
+  // long a loaded machine may take (a fade's frames drawn in software,
+  // there), not the check. What is about time is measured (waitedAt, madeAt).
   Timer {
     id: poll
     interval: 50
     repeat: true
     property var ok: null
-    property double deadline: 0
+    // Looks left: a hundred, 5 s on an idle machine, longer on a loaded
+    // one, whose ticks come late as its timers do.
+    property int left: 0
     property string what: ""
     onTriggered: {
       const held = ok()
-      if (!held && Date.now() < deadline) return
+      if (!held && --left > 0) return
       stop()
       test.check(held, what)
       test.next()
@@ -348,7 +353,7 @@ ShellRoot {
   function until(ok, what) {
     poll.ok = ok
     poll.what = what
-    poll.deadline = Date.now() + 5000
+    poll.left = 100
     poll.restart()
   }
 

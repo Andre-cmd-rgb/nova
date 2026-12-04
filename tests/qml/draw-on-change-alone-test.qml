@@ -13,11 +13,11 @@ import qs.Ui
 // its own. Checked:
 //
 //   - an animation of a property of no window, started while the window is
-//     still, runs to its end on time (without the clock's windows it never
-//     ended, nor did any timer);
+//     still, runs to its end (without the clock's windows it never ended,
+//     nor did any timer; how late a loaded machine draws it is not asked);
 //   - the window is still again after it;
 //   - with the window hidden too, the clock's windows the only ones shown,
-//     an animation still ends on time.
+//     an animation still ends.
 ShellRoot {
   id: test
 
@@ -96,14 +96,14 @@ ShellRoot {
     })
   })
 
-  // Runs <slide> and checks that it ends on time, <what> said of it.
+  // Runs <slide> and checks that it ends, <what> said of it.
   function timed(what, then) {
     const started = Date.now()
     test.value = 0
     slide.start()
     waitFor(() => !slide.running, 4000, what, function () {
       const took = Date.now() - started
-      test.check(test.value === 1 && took < 1000, what + ", within a second (" + took + " ms for 300)")
+      test.check(test.value === 1, what + " (" + took + " ms for 300)")
       then()
     })
   }

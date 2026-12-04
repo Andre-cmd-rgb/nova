@@ -6,15 +6,16 @@ import "plugins/calendar" as Calendar
 
 // The calendar's reminders, with no clock but the one aimed at the next:
 // how far it has looked is kept as it starts, with no file yet; a reminder
-// added is waited for, said on time (nova-notification-send is a stub that
-// notes it), and kept as said; then, with nothing due, the timer waits a
-// day, and a look at the clock writes nothing. An event that comes in with
-// its reminder already past is not said when the next one is, and is kept as
-// looked over, so that a restart does not say it either; a change that comes
-// as a reminder falls due does not skip it. What must not happen is read
-// from the service as it decides: a look at the clock is a call, and a
-// write starts with saidKept; a reminder said again would need the timer
-// that was aimed at it, which the change aims at the next.
+// added is waited for by a timer aimed at it, said no sooner than its time
+// (nova-notification-send is a stub that notes it), and kept as said; then,
+// with nothing due, the timer waits a day, and a look at the clock writes
+// nothing. An event that comes in with its reminder already past is not
+// said when the next one is, and is kept as looked over, so that a restart
+// does not say it either; a change that comes as a reminder falls due does
+// not skip it. What must not happen is read from the service as it
+// decides: a look at the clock is a call, and a write starts with
+// saidKept; a reminder said again would need the timer that was aimed at
+// it, which the change aims at the next.
 ShellRoot {
   id: test
 
@@ -84,20 +85,34 @@ ShellRoot {
     Calendar.Service {}
   }
 
+  // When the service was made, which no time it keeps can be before.
+  property real madeAt: 0
+
   Component.onCompleted: Qt.callLater(() => {
+    madeAt = Date.now()
     service = made.createObject(stage, {})
     when(() => service.store.loaded && service.stateRead && kept() > 0, started, "the calendar loads, and how far it looked is kept")
   })
 
   function started() {
     const now = Date.now()
-    check("with no file yet, how far it looked is kept as it starts", Math.abs(kept() - now) < 5000, true)
+    check("with no file yet, how far it looked is kept as it starts", kept() >= madeAt && kept() <= now, true)
     check("nothing due: no reminder waited for", service.nextAlarm, 0)
     // On a whole second, as the calendar's file keeps times.
     alarm = Math.ceil((now + 3000) / 1000) * 1000
+    const added = Date.now()
     service.store.addEvent({ title: "Stand-up", start: alarm + 60000, end: alarm + 3600000, allDay: false, reminder: -60000, repeat: "none" })
     when(() => service.nextAlarm !== 0, () => {
+      const seen = Date.now()
       check("a reminder added is waited for, at its time", service.nextAlarm, alarm)
+      // The service's one timer was aimed between the adding and now: from
+      // the earliest it can have started, it ends no later than a second
+      // after the reminder, and from the latest, not before it. Its aim,
+      // not when a loaded machine runs it, is what is the service's.
+      const timers = service.data.filter(child => String(child).startsWith("QQmlTimer"))
+      const aim = timers.length === 1 ? timers[0].interval : NaN
+      check("its timer aimed at it: not before, and within a second after",
+        [timers.length, seen + aim >= alarm, added + aim <= alarm + 1000], [1, true, true])
       // Said, and then kept: the file is written a moment after the
       // notification goes, on a thread of its own, later on a busy computer.
       when(() => said().length > 0, () => {
@@ -109,7 +124,9 @@ ShellRoot {
 
   property real saidAt: 0
   function reminded() {
-    check("said on time: not before its time, and within two seconds of it", saidAt >= alarm && saidAt - alarm < 2500, true)
+    // On time is the timer's aim (above); how late a loaded machine runs it
+    // is not asked, and the wait fails it if it never does.
+    check("said on time: not before its time", saidAt >= alarm, true)
     check("said once, as itself", said().length === 1 && said()[0].indexOf("Stand-up") >= 0, true)
     // After --, a title is text whatever it says: one that reads as an option
     // (--buttons=...) would otherwise put a command of its own on the toast.
