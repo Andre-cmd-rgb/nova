@@ -8,7 +8,9 @@ desktop notifications.
 Everything runs as your normal user through NetworkManager — no root, no polkit
 rule, no systemd unit, no daemon of its own. The asking is the plugin's
 service's, in the shell (`Service.qml`), once for every screen's bar, and
-each screen's widget (`BarWidget.qml`) shows what it found. The month's use
+each screen's widget (`BarWidget.qml`) shows what it found. Nothing is
+polled: one `gdbus monitor` waits for ModemManager's signals on the system
+bus, and the modem is looked at when one says something changed. The month's use
 and the day it starts again read the same on the card and in Settings →
 Mobile Data: both put them in words through `Commons/DataUsage.qml`.
 
@@ -109,17 +111,17 @@ refuses the SIM or its APN.
 Widget settings live on the bar entry in `~/.config/nova/shell.json`:
 
 ```json
-{ "id": "nova.mobile-data", "interval": 10, "backgroundStats": true }
+{ "id": "nova.mobile-data", "interval": 10, "backgroundStats": false }
 ```
 
-- `interval` — seconds between background polls while the panel is closed
-  (default `10`, minimum `2`). An open panel always refreshes every 1.5 s.
-  With mobile data switched off, or no SIM, nothing is polled: the widget
-  waits for the radio to be switched on (or, with no SIM, for one to go in).
-- `backgroundStats` — keep throughput and latency sampling while the panel is
-  closed (default `true`), so it opens on real numbers: only while mobile data
-  is connected, which takes a SIM and mobile data on. See below for what it
-  costs; set it to `false` to sample only while the panel is open.
+- `interval` — seconds between samples of the data counter while mobile
+  data is connected and the panel is closed (default `10`, minimum `2`); see
+  [How the data counter works](#how-the-data-counter-works). An open panel
+  always refreshes every 1.5 s. Nothing else is asked on a clock: the modem
+  is looked at when ModemManager says it changed.
+- `backgroundStats` — keep the throughput worked out while the panel is
+  closed, from the counter's samples (default `false`), so it opens on real
+  numbers. Latency is the open panel's alone, whatever this says.
 - `smsNotifications` — announce incoming text messages (default `true`). See
   [Text messages](#text-messages).
 
@@ -158,6 +160,8 @@ nmcli connection modify <the-other-one> connection.autoconnect no
 
 ```
 nova mobile-data info [--verbose]   key=value status block for the widget
+nova mobile-data meter <iface>      the data counter brought up to date, with
+                                    the interface's byte counters
 nova mobile-data status             one human-readable line
 nova mobile-data on | off | toggle  radio and connection control
 nova mobile-data enable | disable   aliases for on and off
@@ -180,8 +184,9 @@ nova mobile-data sms clear          empty the local archive
 ```
 
 `info` is the widget's data feed; `--verbose` adds byte counters and a
-latency sample, and is used while the panel is open, and for the background
-poll while connected (`backgroundStats`).
+latency sample, and is used while the panel is open. `meter` is the widget's
+sample of the data counter while connected with the panel shut: it reads the
+interface's counters and asks ModemManager and NetworkManager nothing.
 
 ## Text messages
 
@@ -196,9 +201,10 @@ desktop notifications:
 ╰──────────────────────────────╯
 ```
 
-The shell runs `nova mobile-data sms poll` on its own slow cadence — the poll
-interval, never faster than ten seconds — and that command is the whole
-lifecycle of a message: read what the modem is holding, write it to an archive
+The shell runs `nova mobile-data sms poll` when ModemManager says a message
+came (`Messaging.Added`), a second after its last part, and once each time it
+can read them again (the shell started, mobile data back on) — and that
+command is the whole lifecycle of a message: read what the modem is holding, write it to an archive
 under `~/.local/state/nova-mobile-data/inbox`, notify, and only then delete
 it from the modem. A message is filed before it is deleted, always, and a
 delete that fails just leaves it to be picked up next time rather than
@@ -235,10 +241,13 @@ want it.
 
 NetworkManager does not accumulate usage, and the kernel's per-interface
 counters reset whenever the interface goes away. So the plugin keeps a running
-total in `~/.local/state/nova-mobile-data/meter`: each poll adds the delta
-since the last sample, a counter that moved backwards (or a new interface)
-starts a fresh baseline instead of a negative delta, and the total resets to
-zero on your renewal day. Two polls can never race each other — the file is
+total in `~/.local/state/nova-mobile-data/meter`: each look and each sample
+adds the delta since the last one, a counter that moved backwards (or a new
+interface) starts a fresh baseline instead of a negative delta, and the total
+resets to zero on your renewal day. Nothing says when the counters move, so
+while connected the widget samples them every `interval` seconds (`meter`,
+one bash); what moves after the last sample before the interface goes (a
+sleep) is not counted. Two samples can never race each other — the file is
 updated under `flock`.
 
 It counts every byte the modem's interface moves, which is what your operator
@@ -248,17 +257,30 @@ bills. It is not a substitute for your operator's own figure.
 
 Latency is one ICMP echo to `1.1.1.1`, bound to the modem's interface — the
 default route is normally Wi-Fi, and an unbound ping would measure the wrong
-link entirely. It is sent every 1.5 s while the panel is open, and once per
-poll (10 s by default) while it is closed, only ever while the modem is
-connected. The plugin makes no other network requests.
+link entirely. It is sent every 1.5 s while the panel is open, only ever while
+the modem is connected, and never while the panel is closed. The plugin makes
+no other network requests.
+
+At rest the widget asks nothing on a clock. One `gdbus monitor` of
+ModemManager waits for its signals — a modem's state, signal, operator or
+technology changed (`PropertiesChanged`), a modem come or gone
+(`InterfacesAdded`, `InterfacesRemoved`), a message come (`Messaging.Added`) —
+and the modem is looked at a second after one, a burst of them being one
+look; ModemManager itself started or stopped (its name's owner) is heard the
+same way, so "ModemManager is not running" waits for it rather than asking.
+What it says of a connection's own object (its byte counts, every half
+minute while connected) is no look: the bar shows nothing of it. gdbus runs
+in English (`LC_ALL=C`), whatever the session's language, as its own lines
+are read by their words.
+A modem coming up or connecting is also looked at every half minute, should
+ModemManager say nothing of how that ends. The look every ten seconds this
+replaced ran a dozen programs each time (nmcli, mmcli, rfkill, ip).
 
 With mobile data switched off at its radio, which is what the switch does,
-the widget does not poll at all. It listens for the radio instead, as it does
-for a SIM when there is none, and goes back to polling the moment the switch,
-`nova mobile-data on` or airplane mode turns the radio back on. Off costs no
-wakeups, and no SIM costs none either. `info` says `radio=blocked` then. A
-modem off for any other reason (ModemManager's own "disabled", a modem with
-no radio switch of its own) is polled as before.
+gdbus is not run either. The widget listens for the radio instead, as it does
+for a SIM when there is none, and looks the moment the switch, `nova
+mobile-data on` or airplane mode turns the radio back on. Off costs no
+wakeups, and no SIM costs none either. `info` says `radio=blocked` then.
 
 The figure shown is the median of the last five samples, not the mean. A mobile
 link throws the occasional very slow round trip — a retransmit at low signal, a
@@ -266,12 +288,11 @@ radio coming out of a power-saving state — and under a mean a single 900 ms
 sample drags the number for the next five ticks, which reads as latency slowly
 settling when it is really one outlier passing through. The median absorbs it.
 
-Background sampling is what lets the panel open on numbers that are already
-there instead of an empty window filling in front of you. It is not free: an
-echo and its reply are about 170 bytes, so at the default 10 s poll it costs
-roughly 1.5 MB a day — around 45 MB a month — and it wakes the modem's radio on
-that cadence, which a laptop on battery will notice. Set `backgroundStats` to
-`false` to sample only while the panel is open.
+`backgroundStats` lets the panel open on a throughput that is already there
+instead of an empty window filling in front of you, worked out from the
+counter's samples, which are taken anyway. It used to ping as well, once a
+poll: about 1.5 MB a day, and the modem's radio woken every ten seconds, which
+a laptop on battery noticed. Nothing pings with the panel closed now.
 
 ## Troubleshooting
 
@@ -318,7 +339,7 @@ mhi-pci-generic 0000:08:00.0: device recovery started
 and the driver recovers by re-enumerating the module, which takes roughly
 thirty seconds. NetworkManager then autoconnects on its own. The widget shows
 this as a pending switch and "Modem starting…" rather than as "No modem", and
-the service polls every two seconds until it is back. Flipping the switch during that
+looks again as ModemManager finds the modem and connects it. Flipping the switch during that
 window does not speed anything up — and used to make it slower, by starting a
 second activation that cancelled the one NetworkManager had already begun.
 

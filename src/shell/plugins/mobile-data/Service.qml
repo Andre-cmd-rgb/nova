@@ -5,11 +5,14 @@ import qs.Ui
 
 // What the mobile data widget (BarWidget.qml) shows, asked once for every
 // screen's copy of it, while a copy holds it: the modem's state from the
-// sibling CLI, polled while the panel is shut and more often while one is
-// open, its text messages read out, and, while there is nothing to poll (no
-// SIM, mobile data off, no modem), the radio, ModemManager or /dev listened
-// to instead. The switch's toggle runs here too, so that it is made once,
-// whichever copy is clicked.
+// sibling CLI, looked at when ModemManager says something changed and every
+// 1.5 s while a panel is open; its text messages, read out when ModemManager
+// says one came; the data counter, sampled while connected; and, while there
+// is nothing to look at (no SIM, mobile data off, no modem, no ModemManager),
+// the radio, ModemManager or /dev listened to instead. Nothing is polled at
+// rest: one gdbus waits for ModemManager's signals, as Rfkill's one rfkill
+// waits for the radios'. The switch's toggle runs here too, so that it is
+// made once, whichever copy is clicked.
 BarWidgetService {
   id: modem
 
@@ -19,27 +22,29 @@ BarWidgetService {
   // anything unusual in the path.
   readonly property string helper: decodeURIComponent(String(Qt.resolvedUrl("bin/mobile-data")).replace(/^file:\/\//, ""))
 
-  // Seconds between background polls: the bar entry's "interval", else 10,
-  // and never under 2.
+  // Seconds between samples of the data counter while connected with the
+  // panel shut: the bar entry's "interval", else 10, and never under 2.
   readonly property int pollInterval: {
     var seconds = Number(setting("interval", 10))
     return isFinite(seconds) && seconds > 0 ? Math.max(2, Math.round(seconds)) : 10
   }
 
-  // Keep sampling throughput and latency while the panel is closed, so opening
-  // it shows numbers that are already there rather than an empty window filling
-  // up in front of you. One echo per poll, and only while connected: with a
-  // SIM in and mobile data on. Otherwise there is no link to measure, and the
-  // poll stays the plain one.
+  // Keep the throughput worked out while the panel is shut, from the data
+  // counter's samples, so that it opens on numbers already there rather than
+  // an empty window filling up in front of you; off unless the bar entry
+  // says so. The ping is the open panel's alone: an echo bound to the modem
+  // wakes its radio each time, and asked every ten seconds it kept a laptop's
+  // modem out of its low-power state all day.
   readonly property bool backgroundStats: {
-    var value = setting("backgroundStats", true)
-    return value !== false && value !== "false" && value !== 0 && value !== "0"
+    var value = setting("backgroundStats", false)
+    return value === true || value === "true" || value === 1 || value === "1"
   }
 
   // Text messages sit in the modem's own storage until something reads them
   // out. `sms poll` is that something — it files what has arrived, says so,
-  // and clears it off the modem — and this service is what runs it, because
-  // the plugin has no daemon and nothing else would.
+  // and clears it off the modem — and this service is what runs it, as
+  // ModemManager says one came, because the plugin has no daemon and nothing
+  // else would.
   readonly property bool smsNotifications: {
     var value = setting("smsNotifications", true)
     return value !== false && value !== "false" && value !== 0 && value !== "0"
@@ -65,12 +70,15 @@ BarWidgetService {
   // or because the modem could not be turned on. Only an rfkill change
   // brings it back. ModemManager's own disabled or failed with the radio on
   // (the moment after the radio comes on, a SIM it could not read) is not
-  // this, and is polled.
+  // this, and ModemManager says when it changes.
   readonly property bool off: info.radio === "blocked" && (wwanState === "disabled" || wwanState === "failed")
-  // Parked, off or with no modem, nothing changes until a radio does, a SIM
-  // goes in a parked modem or a modem comes, so the modem is not polled then:
-  // the service listens for those instead.
-  readonly property bool quiet: parked || off || noModem
+  // ModemManager not running: nothing says anything of the modem until it
+  // starts, which gdbus says (monitor).
+  readonly property bool noService: wwanState === "noservice"
+  // Parked, off, with no modem or no ModemManager, nothing changes until a
+  // radio does, a SIM goes in a parked modem, a modem comes or ModemManager
+  // starts: the service listens for those.
+  readonly property bool quiet: parked || off || noModem || noService
   readonly property bool busy: actionProc.running
 
   // Why the last toggle failed, straight from the CLI. Cleared when one
@@ -92,25 +100,54 @@ BarWidgetService {
   property var pings: []
   property real ping: -1
 
+  // A look asked for while one is under way is taken after it: what it was
+  // asked for may have come after that one read the modem.
+  property bool lookAgain: false
+
   function refresh() {
-    if (!statusProc.running) statusProc.running = true
+    if (statusProc.running) lookAgain = true
+    else statusProc.running = true
   }
 
   function refreshDetails() {
     if (!detailsProc.running) detailsProc.running = true
   }
 
-  function updateInfo(raw) {
-    var next = {}
+  // The helper's key=value lines.
+  function parse(raw) {
+    var read = {}
     var lines = String(raw || "").split("\n")
     for (var i = 0; i < lines.length; i++) {
       var eq = lines[i].indexOf("=")
-      if (eq > 0) next[lines[i].slice(0, eq)] = lines[i].slice(eq + 1)
+      if (eq > 0) read[lines[i].slice(0, eq)] = lines[i].slice(eq + 1)
     }
+    return read
+  }
+
+  function updateInfo(raw) {
+    var next = parse(raw)
     // A transient empty read must not blink the widget out of the bar.
     if (Object.keys(next).length === 0) return
-    updateRates(next)
+    // A plain look, connected on the same interface, has no counters: the
+    // rates stay as the last samples left them.
+    if (next.rx_bytes !== undefined || next.state !== "connected" || (next.iface || "") !== prevIface) updateRates(next)
     info = next
+  }
+
+  // The data counter's sample: what the bar shows of it, should it have
+  // moved, and with backgroundStats the throughput from its byte counters.
+  function updateMeter(raw) {
+    var read = parse(raw)
+    if (backgroundStats && connected && read.rx_bytes !== undefined)
+      updateRates({ state: info.state, iface: info.iface, rx_bytes: read.rx_bytes, tx_bytes: read.tx_bytes })
+    var shown = {}
+    var moved = false
+    for (var key in read) {
+      if (key === "rx_bytes" || key === "tx_bytes") continue
+      shown[key] = read[key]
+      if (info[key] !== read[key]) moved = true
+    }
+    if (moved) info = Object.assign({}, info, shown)
   }
 
   function updateRates(next) {
@@ -194,11 +231,16 @@ BarWidgetService {
       waitForEnd: true
       onStreamFinished: modem.updateInfo(text)
     }
+    onExited: {
+      if (!modem.lookAgain) return
+      modem.lookAgain = false
+      if (modem.wanted) modem.refresh()
+    }
   }
 
   // The verbose feed adds byte counters and an interface-bound ping; the ping
-  // can burn its full 1 s timeout, so it is asked for only when someone is
-  // watching: an open panel, or backgroundStats keeping the window warm.
+  // can burn its full 1 s timeout, and wakes the modem's radio, so it is
+  // asked for only when someone is watching: an open panel.
   Process {
     id: detailsProc
     command: [modem.helper, "info", "--verbose"]
@@ -227,46 +269,84 @@ BarWidgetService {
     }
   }
 
-  Process {
-    id: smsProc
-    command: [modem.helper, "sms", "poll"]
+  // ------------------------------------------------------ ModemManager, heard
+
+  // Each change ModemManager makes to a modem (its state, signal, operator,
+  // technology, bearers), a modem come or gone (InterfacesAdded and
+  // InterfacesRemoved, on its object manager), a text message received
+  // (Messaging.Added), and ModemManager itself started or stopped, which
+  // gdbus says in lines of its own: "The name … is owned by …" and "… does
+  // not have an owner", one of them as it starts. Its signals are the lines
+  // that begin with the object's path. One gdbus, while a copy holds the
+  // widget and there is a modem whose radio is on, waits for them and wakes
+  // only when ModemManager says something; the look every ten seconds it
+  // replaces ran a dozen programs each time whether anything had changed or
+  // not. Off is not watched: `info` says off whatever ModemManager says,
+  // until the radio is on again (Rfkill). In English whatever the session's
+  // language, as its own lines are read by their words. Kept as a property:
+  // tests/qml/mobile-data-poll-test.qml reads its running.
+  property Process monitor: Process {
+    command: ["gdbus", "monitor", "--system", "--dest", "org.freedesktop.ModemManager1"]
+    environment: ({ LC_ALL: "C" })
+    running: modem.wanted && !modem.off && !modem.noModem
+    onRunningChanged: if (running) modem.named = false
+    stdout: SplitParser {
+      onRead: function (line) { modem.heard(String(line)) }
+    }
   }
 
-  // Its own cadence, and deliberately a slow one. The status poll drops to two
-  // seconds while a modem is coming back and the open panel refreshes every
-  // 1.5 s; neither is a rate at which to read a message store, and a text
-  // message is worth a few seconds' delay and nothing more. Runs whether the
-  // panel is open or shut — the notification is the point, not the panel.
-  Timer {
-    interval: Math.max(modem.pollInterval, 10) * 1000
-    // Not while the radio is blocked or the modem disabled: messages arrive
-    // at the modem, so with mobile data off there is nothing to find and no
-    // reason to keep looking. Nor without ModemManager, which is what would
-    // read them.
-    running: modem.wanted && modem.smsNotifications && modem.shown && !modem.off && modem.wwanState !== "disabled" && modem.wwanState !== "noservice"
-    repeat: true
-    // So a message that arrived while the shell was down is announced when it
-    // comes back up, rather than a poll interval later.
-    triggeredOnStart: true
-    onTriggered: if (!smsProc.running) smsProc.running = true
+  // Whether gdbus has said whose ModemManager's name is, as it does first:
+  // that line is no change.
+  property bool named: false
+
+  readonly property string smsPath: "/org/freedesktop/ModemManager1/SMS/"
+  readonly property string bearerPath: "/org/freedesktop/ModemManager1/Bearer/"
+
+  function heard(line) {
+    const signal = line.charAt(0) === "/"
+    if (!signal) {
+      if (line.indexOf("org.freedesktop.ModemManager1") < 0) return
+      if (line.indexOf(" is owned by ") < 0 && line.indexOf(" does not have an owner") < 0) return
+      if (!named) {
+        named = true
+        return
+      }
+    }
+    if (parked) {
+      if (signal) plugged()
+      return
+    }
+    // A message, come or coming in parts: read out a moment later. What
+    // ModemManager says of its message store changes nothing the bar shows.
+    if (signal && (line.indexOf(".Messaging.") > 0 || line.indexOf(smsPath) === 0)) {
+      if ((line.indexOf(".Messaging.Added ") > 0 || line.indexOf(smsPath) === 0) && smsWatched) smsSoon.restart()
+      return
+    }
+    // A connection's own object: its byte counts (Stats), which ModemManager
+    // updates every half minute while connected, and its addresses. What the
+    // bar shows of a connection comes with the modem's state, said apart, and
+    // the data counter is sampled from the interface.
+    if (signal && line.indexOf(bearerPath) === 0) return
+    if (!lookSoon.running) lookSoon.start()
   }
 
-  // Background poll for the bar glyph; the open panel has its own cadence.
-  // With backgroundStats on this takes the verbose feed as well while
-  // connected, so the window is already full by the time the panel opens.
-  // While something is settling, watch it closely: the half minute a modem
-  // takes to come back after a suspend should not also cost ten seconds of
-  // stale glyph at the end of it.
+  // A change is looked at a second after ModemManager says it: a modem going
+  // from one state to the next says several things at once, and they are one
+  // look. With the panel open, its own looks come every 1.5 s.
   Timer {
-    interval: (modem.pending ? 2 : modem.pollInterval) * 1000
-    running: modem.wanted && !modem.panelOpen && !modem.quiet
+    id: lookSoon
+    interval: 1000
+    onTriggered: if (!modem.panelOpen) modem.refresh()
+  }
+
+  // Coming up (a modem re-enumerates about half a minute after a sleep) or
+  // connecting: looked at every half minute besides, should ModemManager say
+  // nothing of how it ends, as it says nothing of a modem it has not found.
+  Timer {
+    interval: 30000
+    running: modem.wanted && modem.pending && !modem.panelOpen
     repeat: true
-    triggeredOnStart: true
-    // Not connected until the first reply says so, so the poll that decides
-    // whether to draw the widget at all is always the cheap one: no ping to
-    // wait on before the glyph appears, and none at all on a machine with no
-    // modem, without a SIM, or with mobile data off.
-    onTriggered: (modem.backgroundStats && modem.connected) ? modem.refreshDetails() : modem.refresh()
+    onTriggered: modem.refresh()
   }
 
   Timer {
@@ -277,6 +357,74 @@ BarWidgetService {
     onTriggered: modem.refreshDetails()
   }
 
+  // ------------------------------------------------------------- text messages
+
+  // Watched for while the modem could take one: not with the radio blocked
+  // or the modem disabled, as messages arrive at the modem, and with mobile
+  // data off there is nothing to find; nor without ModemManager, which is
+  // what would read them. Read out once each time the watch begins, so that
+  // one that came while the shell was down, or while nothing watched, is
+  // announced then; and after that as ModemManager says one came.
+  readonly property bool smsWatched: wanted && smsNotifications && shown && !off && wwanState !== "disabled" && !noService
+  onSmsWatchedChanged: if (smsWatched) readSms()
+
+  property bool smsAgain: false
+
+  function readSms() {
+    if (smsProc.running) smsAgain = true
+    else smsProc.running = true
+  }
+
+  // A message comes in parts, each said: it is read once they have stopped
+  // coming for a second.
+  Timer {
+    id: smsSoon
+    interval: 1000
+    onTriggered: modem.readSms()
+  }
+
+  Process {
+    id: smsProc
+    command: [modem.helper, "sms", "poll"]
+    onExited: {
+      if (!modem.smsAgain) return
+      modem.smsAgain = false
+      if (modem.smsWatched) running = true
+    }
+  }
+
+  // ---------------------------------------------------------- the data counter
+
+  // Connected with the panel shut, the data counter is sampled every
+  // <pollInterval> seconds: the interface's byte counters, added up by the
+  // helper (`meter`, one bash, which asks ModemManager and NetworkManager
+  // nothing). Nothing says when they move, and the interface's counters start
+  // again from nothing when the modem goes (a sleep): what moved after the
+  // last sample is not counted then, so the samples are what keeps the
+  // count. With backgroundStats the throughput is worked out from them too.
+  Timer {
+    interval: modem.pollInterval * 1000
+    running: modem.wanted && modem.connected && !modem.panelOpen
+    repeat: true
+    onTriggered: modem.sample()
+  }
+
+  function sample() {
+    if (meterProc.running) return
+    meterProc.command = [helper, "meter", info.iface || ""]
+    meterProc.running = true
+  }
+
+  Process {
+    id: meterProc
+    stdout: StdioCollector {
+      waitForEnd: true
+      onStreamFinished: modem.updateMeter(text)
+    }
+  }
+
+  // ------------------------------------------------------------ quiet, waiting
+
   // Quiet, a look is taken when the WWAN radio changes: unblocked, which is
   // the switch or `nova mobile-data on` turning mobile data on, `mobile-data
   // check` from Settings bringing a parked modem back, or airplane mode going
@@ -284,7 +432,9 @@ BarWidgetService {
   // there was no modem. The shell's one rfkill watch (Rfkill) is held
   // meanwhile; it says the radios as they are when it starts, and when it
   // already runs they are taken from it, as a blocked one is what is known.
-  readonly property bool listening: wanted && quiet
+  // Not for ModemManager not running: what ends that is ModemManager
+  // starting, which the monitor hears, and the radio says nothing of it.
+  readonly property bool listening: wanted && quiet && !noService
 
   // A modem that goes, its switch with it (op 1), is looked at too: one
   // taken out, or one coming back after a sleep.
@@ -313,23 +463,13 @@ BarWidgetService {
 
   // Parked, the modem is in low power and ModemManager still reads its slot;
   // a SIM put in while the computer runs has it probe the modem afresh, which
-  // is heard here, and `info` looks at the slot a few seconds later, once the
-  // probe has settled, and half a minute later. A SIM there brings the modem
-  // back. ModemManager says nothing more of a modem in low power, so this
-  // costs nothing while the slot stays empty. Its signals are the lines that
-  // begin with the object's path; gdbus starts with lines of its own. Off is
-  // not watched so: `info` says off whatever the slot holds, until the radio
-  // is on again.
-  Process {
-    command: ["gdbus", "monitor", "--system", "--dest", "org.freedesktop.ModemManager1"]
-    running: modem.wanted && modem.parked
-    stdout: SplitParser {
-      onRead: function (line) {
-        if (String(line).charAt(0) !== "/") return
-        plugSoon.restart()
-        if (!plugLater.running) plugLater.start()
-      }
-    }
+  // the monitor hears, and `info` looks at the slot a few seconds later, once
+  // the probe has settled, and half a minute later. A SIM there brings the
+  // modem back. ModemManager says nothing more of a modem in low power, so
+  // this costs nothing while the slot stays empty.
+  function plugged() {
+    plugSoon.restart()
+    if (!plugLater.running) plugLater.start()
   }
 
   // A modem with no radio switch of its own, plugged in where there was none,
@@ -369,6 +509,10 @@ BarWidgetService {
       refresh()
       return
     }
+    lookAgain = false
+    smsAgain = false
+    lookSoon.stop()
+    smsSoon.stop()
     plugSoon.stop()
     plugLater.stop()
   }
