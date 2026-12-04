@@ -5,9 +5,9 @@
 //! and the apps are scripts in a scratch folder.
 
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
+use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::process::{Command, Output, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
 use std::thread::{self, JoinHandle};
@@ -171,6 +171,30 @@ impl Unwrap for Value {
     }
 }
 
+/// A program <path> made of <text>, written by a child of its own. Written
+/// here, it would be open for writing in this process for a moment, and so
+/// in a child another test forks meanwhile, until that child runs its
+/// program: running this one then failed with "Text file busy".
+fn runnable(path: &Path, text: &str) {
+    let mut writer = Command::new("/bin/sh")
+        .args(["-c", "cat >\"$1\" && chmod 755 \"$1\"", "sh"])
+        .arg(path)
+        .stdin(Stdio::piped())
+        .spawn()
+        .unwrap();
+    writer
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(text.as_bytes())
+        .unwrap();
+    assert!(
+        writer.wait().unwrap().success(),
+        "{} written",
+        path.display()
+    );
+}
+
 /// A scratch world: apps in bin, entries under share/applications, and what
 /// they wrote in out.
 struct World {
@@ -186,9 +210,10 @@ impl World {
     }
 
     fn script(&self, name: &str, body: &str) {
-        let path = self.dir.join("bin").join(name);
-        fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
-        fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+        runnable(
+            &self.dir.join("bin").join(name),
+            &format!("#!/bin/sh\n{body}\n"),
+        );
     }
 
     /// An app that writes its process id, folder and arguments, a line each
@@ -440,7 +465,7 @@ fn an_app_starts_without_a_scope_when_systemd_cannot_be_reached() {
         "unix:path=/nonexistent/nova-launch-test",
         &["--", "hello", "x"],
     );
-    assert!(run.status.success());
+    assert!(run.status.success(), "{}", text(&run.stderr));
     assert_eq!(&world.out("hello")[2..], ["arg:x"]);
     let said = text(&run.stderr);
     assert!(
@@ -627,8 +652,10 @@ fn every_instance_that_cannot_start_is_told_of() {
     let _fake = systemd(&private.address, Answer::Done);
     let world = World::new();
     // It is there and runs, but its interpreter is not: exec fails.
-    world.script("broken", "");
-    fs::write(world.dir.join("bin/broken"), "#!/nonexistent/interpreter\n").unwrap();
+    runnable(
+        &world.dir.join("bin/broken"),
+        "#!/nonexistent/interpreter\n",
+    );
     let told = world.dir.join("told");
     world.script("notify-send", &format!("echo \"$@\" >> {}", told.display()));
     world.entry(
@@ -664,15 +691,13 @@ fn a_relative_program_and_file_work_with_a_path_in_the_entry() {
     fs::create_dir(&work).unwrap();
     let out = world.dir.join("rel.out");
     let script = work.join("run.sh");
-    fs::write(
+    runnable(
         &script,
-        format!(
+        &format!(
             "#!/bin/sh\npwd >> {o}\nfor a in \"$@\"; do echo \"arg:$a\" >> {o}; done\n",
             o = out.display()
         ),
-    )
-    .unwrap();
-    fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
+    );
     world.entry(
         "rel.desktop",
         &format!(
