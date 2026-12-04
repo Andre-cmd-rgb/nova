@@ -14,8 +14,9 @@ import "plugins/settings"
 // Every title, a framed section's or a bare one's, stands in the rows'
 // text's column, and so do a bare section's pieces and a note under a group;
 // a footer's button ends at the group's edge. A row with an icon (a
-// printer's) has its hairline start at its text, and of two controls that
-// stand in for each other the one shown stands at the right. A control too
+// printer's) has its hairline start at its text, there still once its text
+// moves (an app's icon that loads late), and of two controls that stand in
+// for each other the one shown stands at the right. A control too
 // wide for a narrow row goes under its words, and a slider's knob is ringed
 // in the group's fill.
 ShellRoot {
@@ -193,7 +194,9 @@ ShellRoot {
   }
 
   function lighting() {
-    check(true, "a hairline follows its row's words as they move")
+    const moved = hairlines(listed).sort((a, b) => a.y - b.y)[0]
+    check(moved.x + moved.width === rowsOf(listed).x + rowsOf(listed).width - Style.spacing.rowPaddingX,
+      "a hairline follows its row's words as they move, and still ends at the text's right")
     printer.lit = true
     const cut = () => cutsOf(listed)
     waiter.when(() => !cut()[0].visible && !cut()[1].visible, "a row lit hides the hairlines next to it", () => {
