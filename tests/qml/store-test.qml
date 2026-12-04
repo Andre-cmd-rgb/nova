@@ -90,6 +90,12 @@ ShellRoot {
     check(JSON.stringify(Model.launchWords(gimp, Model.installedFrom(gimp, fromArch))) === '["nova-launch","--","gimp.desktop"]', "Arch's by the entry its package installs, not Flathub's")
     check(JSON.stringify(Model.launchWords(catalog.byId["com.google.Chrome"], { kind: "nova", package: "google-chrome" })) === '["nova-launch","--","google-chrome.desktop"]', "Nova's by its own")
     check(JSON.stringify(Model.launchWords(catalog.byId.libfoo, Model.installedFrom(catalog.byId.libfoo, fromArch))) === '["nova-launch","--","foo-viewer.desktop"]' && Model.launchWords(catalog.byId.foot, Model.installedFrom(catalog.byId.foot, fromArch)).length === 0, "one without an entry is not opened")
+    check(["/tmp/x.desktop", "../x.desktop", "x/y.desktop", "-x.desktop", "my app.desktop", "x.desktop\n", ".desktop"].every(function (d) {
+      return Model.launchWords({ desktop: d }, { kind: "nova" }).length === 0
+    }), "an entry is opened by its ID alone: a catalog's path or option opens nothing")
+    check(["--command=sh", "org.x/../y", "", "org", "-org.x.Y"].every(function (a) {
+      return Model.launchWords(gimp, { kind: "flathub", app: a }).length === 0
+    }), "and a Flatpak by its ID alone")
     check(Model.find(catalog, "appstream://org.gimp.GIMP") === gimp && Model.find(catalog, "org.gimp.GIMP.desktop") === gimp && Model.find(catalog, "google-chrome") === catalog.byId["com.google.Chrome"] && Model.find(catalog, "krita") === catalog.byId["org.kde.krita"] && Model.find(catalog, "nothing") === null, "an app by its ID, its entry or its name")
     check(Model.find(catalog, "constructor") === null && Model.find(catalog, "toString") === null && Model.find(catalog, "__proto__") === null, "a word that is an object's own member names no app")
 
