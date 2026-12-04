@@ -12,5 +12,5 @@ set -uo pipefail
 mapfile -t folders <<<"${1:-}"
 for folder in "${folders[@]}"; do
   [[ -d $folder ]] || continue
-  find -L "$folder" -maxdepth 1 -type f -regextype posix-extended -iregex '.*\.(jpe?g|png|gif|bmp|webp|svg)' -print0 2>/dev/null
+  find -L "$folder" -maxdepth 1 -type f -regextype posix-extended -iregex '.*\.(jpe?g|png|gif|webp|svg)' -print0 2>/dev/null
 done | sort -z | tr '\0' '\n'
