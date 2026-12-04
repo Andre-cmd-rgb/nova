@@ -265,6 +265,8 @@ pub fn question(app: &str, real: &Path, home: Option<&Path>) -> Ask {
     };
     ask.text = format!("{who} asks to use a picture in {folder} as the background: “{name}”.");
     ask.accept = "Set Background".into();
+    // A yes lets the app change the desktop: Cancel is chosen at first.
+    ask.grants = true;
     ask
 }
 
@@ -460,6 +462,7 @@ mod tests {
                 for ask in asks {
                     assert!(
                         ask.contains(r#""glyph":"picture""#)
+                            && ask.contains(r#""grants":true"#)
                             && ask.contains(&format!("“Photos” asks to use {said}")),
                         "{ask}"
                     );
