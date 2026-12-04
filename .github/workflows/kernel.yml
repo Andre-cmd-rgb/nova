@@ -10,7 +10,9 @@
 #
 # GitHub drops a cache nothing has read for seven days, and releases are two
 # weeks apart: every third day this reads both again, which is all it takes to
-# keep them, and builds the kernel when it is not there.
+# keep them, and builds the kernel when it is not there, unless a release
+# shipped its version: then it fails, and pkgrel must be raised
+# (tools/kernel-version-check).
 name: kernel
 
 on:
@@ -59,9 +61,12 @@ jobs:
     env:
       BUILD: ${{ inputs.rebuild && 'always' || 'when-missing' }}
     steps:
+      - name: Tools
+        run: pacman -Syu --noconfirm --needed git
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.ref || github.sha }}
+          fetch-depth: 0 # the releases before, by their tags
       - id: kernel
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -85,7 +90,18 @@ jobs:
         if: steps.kernel.outputs.cache-hit != 'true' || env.BUILD == 'always'
         env:
           ARCH_DATE: ${{ inputs.arch_date }}
+          CACHED: ${{ steps.kernel.outputs.cache-hit }}
+          RELEASE_REF: ${{ inputs.ref }}
         run: |
+          # A build that is kept is of a version no release shipped: a lost
+          # cache built again on a newer snapshot would be another build under
+          # it (tools/kernel-version-check). A release's own tag is not one
+          # before it.
+          if [[ $CACHED != true ]]; then
+            since=HEAD
+            [[ -z $RELEASE_REF ]] || since=HEAD^
+            tools/kernel-version-check unbuilt "$since"
+          fi
           # Yesterday's snapshot when no release pins one, as a candidate cut today would.
           tools/ci-setup --date "${ARCH_DATE:-$(date -u -d yesterday +%Y/%m/%d)}" ccache
           mkdir -p /mnt/ccache

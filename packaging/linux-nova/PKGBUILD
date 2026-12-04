@@ -115,6 +115,13 @@ _kernelname() { # pkgver pkgrel
 prepare() {
   cd $_srcname
 
+  # The name has no place for an epoch, which makes a lower version newer: that
+  # version's name may be one an earlier build had.
+  if [[ -n ${epoch:-} ]]; then
+    echo "The kernel's name cannot say epoch $epoch: give the version a higher pkgver or pkgrel" >&2
+    return 1
+  fi
+
   # Arch's PKGBUILD writes the build number before -nova in every build; Nova's only
   # in a rebuild.
   echo "Setting version..."

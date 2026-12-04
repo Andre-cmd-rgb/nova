@@ -170,6 +170,17 @@ localversions() {
   [[ $output == *"The kernel would be named 7.3.6-arch-2-nova, not 7.3.6-arch-nova"* ]]
 }
 
+# An epoch makes a lower version newer, whose name an earlier build may have
+# had, and the name has no place for one.
+@test "prepare() refuses an epoch" {
+  recipe 7.3.6.arch1 2
+  sed -i 's/^pkgrel=.*/&\nepoch=1/' "$BUILD/PKGBUILD"
+  grep -qx 'epoch=1' "$BUILD/PKGBUILD"
+  run prepare_release
+  [ "$status" -ne 0 ]
+  [[ $output == *"The kernel's name cannot say epoch 1"* ]]
+}
+
 # Two builds of one name would share a folder, and an update from one to the
 # other would replace the running kernel's modules in it (below). Every
 # build named so far and to come: Arch's naming up to 7.3.6.arch1-1, then

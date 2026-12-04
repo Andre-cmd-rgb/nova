@@ -1,0 +1,60 @@
+#!/bin/bash
+# kernel-version-check: that each linux-nova build a release ships has a
+# package version of its own.
+#
+#   tools/kernel-version-check new
+#   tools/kernel-version-check unbuilt <commit>
+#
+# pacman installs a build only under a newer version, and the kernel's folder
+# in /usr/lib/modules is named after the version. A second build under a
+# version a release shipped never reaches the systems that have the first,
+# but nvidia-open-nova, built against it, does, and their kernel refuses its
+# modules (docs/packaging.md, "The kernel's name"). Both read the version of
+# the checkout's packaging/linux-nova/PKGBUILD, epoch:pkgver-pkgrel, and
+# compare it with a release's, the nearest tag.
+#
+# new: packaging/linux-nova changed since the release before HEAD, and the
+# version must have too. release.yml checks it before anything is built.
+# unbuilt: the kernel is not in the kernel cache (kernel.yml), and the
+# release at or before <commit> must not have shipped its version: a lost
+# cache, built again on a newer snapshot, is another build under it.
+#
+# With no release before, both pass. A failure says to raise pkgrel.
+set -euo pipefail
+
+usage() { sed -n '2,/^set /p' "$0" | sed '$d; s/^# \{0,1\}//' >&2; exit 2; }
+die() { echo "kernel-version-check: $*" >&2; exit 1; }
+
+case ${1:-} in
+  new) (($# == 1)) || usage; since=HEAD^ ;;
+  unbuilt) (($# == 2)) || usage; since=$2 ;;
+  *) usage ;;
+esac
+cd "$(git rev-parse --show-toplevel)"
+recipe=packaging/linux-nova
+
+# A PKGBUILD's version, from the PKGBUILD on stdin, as makepkg reads it.
+version_of() {
+  env -i PATH="$PATH" CARCH=x86_64 bash -c 'source /dev/stdin >/dev/null 2>&1; printf "%s\n" "${epoch:+$epoch:}$pkgver-$pkgrel"'
+}
+
+release=$(git describe --tags --abbrev=0 --match 'v[0-9]*' "$since" 2>/dev/null) || exit 0
+git cat-file -e "$release:$recipe/PKGBUILD" 2>/dev/null || exit 0
+now=$(version_of <"$recipe/PKGBUILD")
+shipped=$(git show "$release:$recipe/PKGBUILD" | version_of)
+
+case $1 in
+  new)
+    if git diff --quiet "$release" HEAD -- "$recipe"; then
+      echo "kernel-version-check: $recipe as $release had it, linux-nova $now"
+      exit 0
+    fi
+    [[ $now != "$shipped" ]] ||
+      die "$recipe changed since $release, but linux-nova is still $now: raise pkgrel"
+    ;;
+  unbuilt)
+    [[ $now != "$shipped" ]] ||
+      die "linux-nova $now is not in the kernel cache, and $release shipped it: a build now would be another under the same version; raise pkgrel"
+    ;;
+esac
+echo "kernel-version-check: linux-nova $now, after $shipped in $release"
