@@ -466,6 +466,7 @@ Column {
       }
     }
 
+    // settings-rows: shown with no documents, when the section has no row and stands bare
     Caption {
       width: parent.width
       visible: (root.shown.jobs || []).length === 0

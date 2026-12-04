@@ -180,3 +180,54 @@ Q
 View.qml:3
 Q
 }
+
+@test "the check reads a Section whose rows a Repeater makes, and the file's own component of a Section" {
+  setup_scratch
+  mkdir -p "$SCRATCH/settings"
+  # Found: 6 (beside rows a Repeater makes), 10 (beside rows of the file's
+  # own component of a Line, which a Repeater makes and which is declared
+  # after), 24 (beside a row in the file's own component of a Section).
+  # Not: 14 (beside a Repeater of no row: the section is bare), 17 (a row
+  # in a Group, which is a Section, used before it is declared), 27 (a
+  # row in a Group), 28 (under its group).
+  cat >"$SCRATCH/settings/View.qml" <<'Q'
+Column {
+  Section {
+    Repeater {
+      delegate: Line { label: "A job" }
+    }
+    Caption { text: "Beside" }
+  }
+  Section {
+    Repeater { model: 2; Depth { } }
+    Caption { text: "Beside too" }
+  }
+  Section {
+    Repeater { delegate: Rectangle { } }
+    Caption { text: "Bare" }
+  }
+  Group {
+    Line { label: "In a group" }
+  }
+  component Depth: Line {
+    label: "Depth"
+  }
+  component Group: Section {
+    Toggle { label: "In the component" }
+    Caption { text: "Beside, in the component" }
+  }
+  Group {
+    Line { label: "In a group, after" }
+    footer: Caption { text: "Under" }
+  }
+}
+Q
+  run found "$SCRATCH/settings"
+  teardown_scratch
+  [ "$status" -eq 0 ]
+  diff <(printf '%s\n' "$output" | cut -d: -f1-2) - <<'Q'
+View.qml:6
+View.qml:10
+View.qml:24
+Q
+}

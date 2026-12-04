@@ -13,8 +13,11 @@
 #
 # An item beside the rows of a Section: one that holds a row of its own (a
 # Line, a Toggle, a Block, or a type in <rows>, the files whose root is one,
-# and the file's own components of one) is a framed group, and what else
-# it holds is drawn in the frame unpadded, against its edge. Words for the
+# and the file's own components of one), itself or made by a Repeater in
+# it, is a framed group, and what else it holds is drawn in the frame
+# unpadded, against its edge. The file's own component of a Section
+# (component Group: Section {) is read as a Section, where it is declared
+# and where it is used. Words for the
 # whole group go under it (`footer:`), and a row's words in a Block, which
 # pads them as a row. A Repeater, a timer or a process, and a sheet drawn
 # elsewhere (a type in <quiet>: SettingsSheet, the files whose root is one
@@ -48,11 +51,24 @@ BEGIN {
 # The file read before, once it is read whole (its own components of a row
 # may come after their use): each Section's loose items, when it holds a
 # row of its own.
-function finish(   o, k, held) {
+function finish(   o, k, held, n, made, i) {
+  # A row that no Section holds, nor a template (a component, a Component).
+  for (k = 1; k <= rowsSeen; k++) {
+    held = 0
+    n = split(rowHolders[k], made, " ")
+    for (i = 1; i <= n; i++)
+      if (sect(made[i]) || made[i] == "Component" || made[i] == "component") held = 1
+    if (!held) printf "%s:%d: a %s outside a Section stands bare: put it in one\n", file, rowLine[k], rowType[k]
+  }
   for (o = 1; o <= objects; o++) {
     held = 0
-    for (k = 1; k <= kids[o]; k++)
+    for (k = 1; k <= kids[o]; k++) {
       if (isRow[kidType[o, k]] || fileRow[kidType[o, k]]) held = 1
+      # A Repeater's or an Instantiator's rows (delegate: Line {).
+      n = split(repMade[o, k], made, " ")
+      for (i = 1; i <= n; i++)
+        if (isRow[made[i]] || fileRow[made[i]]) held = 1
+    }
     if (!held) continue
     for (k = 1; k <= kids[o]; k++)
       if (!isRow[kidType[o, k]] && !fileRow[kidType[o, k]] && !isQuiet[kidType[o, k]] && !kidMeant[o, k])
@@ -66,8 +82,18 @@ FNR == 1 {
   depth = 0
   meant = 0
   objects = 0
-  # The file's own components of a row.
+  rowsSeen = 0
+  # The file's own components of a row, and of a Section; what each
+  # Repeater in a Section makes.
   split("", fileRow)
+  split("", fileSection)
+  split("", repMade)
+}
+
+# Whether <type> is a Section: one of <sections>, or the file's own
+# component of one (component Group: Section {).
+function sect(type) {
+  return isSection[type] || fileSection[type]
 }
 
 END { finish() }
@@ -83,38 +109,49 @@ END { finish() }
       type = ""
       # Set to a property (footer: Caption {), not one of what it holds.
       named = 0
+      # A component the file declares: a template, not one of what holds
+      # it. One of a Section is read as a Section, what it holds and all.
+      declared = 0
       if (match(before, /component[ \t]+[A-Za-z0-9_]+[ \t]*:[ \t]*[A-Z][A-Za-z0-9_.]*[ \t]*$/)) {
         type = substr(before, RSTART, RLENGTH)
         made = type; sub(/^component[ \t]+/, "", made); sub(/[ \t]*:.*$/, "", made)
         sub(/^.*:[ \t]*/, "", type); sub(/[ \t]+$/, "", type)
         if (isRow[type]) fileRow[made] = 1
-        type = "component"
+        if (sect(type)) fileSection[made] = 1
+        else type = "component"
+        declared = 1
       } else if (match(before, /[A-Z][A-Za-z0-9_.]*[ \t]*$/)) {
         type = substr(before, RSTART, RLENGTH)
         sub(/[ \t]+$/, "", type)
         named = substr(before, 1, RSTART - 1) ~ /[A-Za-z0-9_\]][ \t]*:[ \t]*\[?[ \t]*$/ || substr(before, 1, RSTART - 1) ~ /,[ \t]*$/
       }
       # One of what a Section holds.
-      if (depth > 0 && isSection[stack[depth]] && !named && type != "" && type != "component") {
+      repKid[depth + 1] = ""
+      if (depth > 0 && sect(stack[depth]) && !named && !declared && type != "") {
         o = objectAt[depth]
         k = ++kids[o]
         kidType[o, k] = type; kidLine[o, k] = FNR; kidMeant[o, k] = allowed
+        if (type == "Repeater" || type == "Instantiator") repKid[depth + 1] = o SUBSEP k
       }
+      # What a Repeater in a Section makes, its delegate.
+      if (depth > 0 && repKid[depth] != "" && type != "")
+        repMade[repKid[depth]] = repMade[repKid[depth]] " " type
       # A title drawn by itself, not by a Section, stands at the page's edge.
       if (type == "PanelSectionHeader" && FILENAME !~ /(^|\/)Section\.qml$/ && !allowed)
         printf "%s:%d: a PanelSectionHeader outside Section.qml stands at the page's edge: give its title to a Section, a bare one if it holds no row\n", FILENAME, FNR
-      if ((type == "Toggle" || type == "Line") && depth > 0) {
-        held = 0
-        for (d = 1; d <= depth; d++)
-          if (isSection[stack[d]] || stack[d] == "Component" || stack[d] == "component") held = 1
-        if (!held && !allowed) printf "%s:%d: a %s outside a Section stands bare: put it in one\n", FILENAME, FNR, type
+      # A row, and what holds it, judged once the file is read whole.
+      if ((type == "Toggle" || type == "Line") && depth > 0 && !allowed) {
+        rowsSeen++
+        rowLine[rowsSeen] = FNR; rowType[rowsSeen] = type; rowHolders[rowsSeen] = ""
+        for (d = 1; d <= depth; d++) rowHolders[rowsSeen] = rowHolders[rowsSeen] " " stack[d]
       }
       stack[++depth] = type
-      if (isSection[type]) { objectAt[depth] = ++objects; kids[objects] = 0 }
+      if (sect(type)) { objectAt[depth] = ++objects; kids[objects] = 0 }
     } else if (c == "}" && depth > 0) {
       depth--
     } else if (c == "[") {
       # A list (footer: [ ... ]): what is in it is the list's.
+      repKid[depth + 1] = ""
       stack[++depth] = "["
     } else if (c == "]" && depth > 0) {
       depth--
