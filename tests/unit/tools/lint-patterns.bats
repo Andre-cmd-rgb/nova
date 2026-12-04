@@ -943,7 +943,7 @@ EOF2
   [ "$status" -eq 0 ]
 }
 
-@test "visible: a holder bound to the visible of what is inside it is found; a sibling's, an ancestor's or a condition passes" {
+@test "visible: a holder bound to the visible of what is inside it is found; a sibling's, an ancestor's, a condition or a window's passes" {
   bad=$(sample Run.qml <<'EOF'
 import QtQuick
 Column {
@@ -973,6 +973,10 @@ Column {
     Text { text: "a.visible"; visible: running }
   }
   Item { visible: "line.visible" !== "" }
+  PanelWindow {
+    visible: card.visible
+    Rectangle { id: card; visible: shown }
+  }
 }
 EOF
   )

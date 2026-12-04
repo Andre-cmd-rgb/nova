@@ -106,8 +106,10 @@
 #             inside it (`visible: line.visible || words.visible` on what
 #             holds them): an item reads as hidden while what holds it is,
 #             so once hidden, the holder never shows again. Bind it to what
-#             theirs are bound to. An id is followed into the objects
-#             written inside the block, not into another file
+#             theirs are bound to. A window (PanelWindow, FloatingWindow,
+#             PopupWindow, a lock surface) may show by its content: an item
+#             is not hidden by its window. An id is followed into the
+#             objects written inside the block, not into another file
 #   imports   a QML file's imports out of their four groups, which come in
 #             this order: Qt's (QtQuick, QtQml, Qt.labs), Quickshell's, the
 #             shell's own (qs.) and then files ("Model.js", a folder), so
@@ -499,9 +501,9 @@ awk '
     }
     if (objType[n] == "Process" && objDestroys[n] && !objRunning[n])
       report(FILENAME, objLine[n], "process", "a Process that goes once it has exited stays for good when it cannot start, which only stops it running: end it in onRunningChanged too")
-    # Its visible bound to that of an object inside it; the ids inside it
-    # are handed up to what holds it.
-    if (objShows[n] != "") {
+    # Its visible bound to that of an object inside it (but a window); the
+    # ids inside it are handed up to what holds it.
+    if (objShows[n] != "" && !(objType[n] in windowType)) {
       split(objShows[n], shown, " ")
       for (k in shown)
         if (shown[k] != "" && index(objInside[n], " " shown[k] " "))
