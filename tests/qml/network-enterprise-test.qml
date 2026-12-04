@@ -522,6 +522,13 @@ ShellRoot {
   function begin() {
     looksApart.setText("yes\n")
     profiles.setText("\n")
+    // Closed, the panel makes no rows: NetworkManager's scans, networks
+    // coming and going, their signals moving, cost it nothing.
+    radio.networks.values = [eduroam, staff, house, lab]
+    lab.signalStrength = 0.9
+    same(panel.rows.length, 0, "closed, the panel makes no rows of the networks in range, whatever a scan brings")
+    radio.networks.values = [eduroam, staff, house]
+    lab.signalStrength = 0.3
     panel.open()
     when(() => !!rowItem("eduroam") && !!rowItem("staff") && !!rowItem("home"), ask, "the panel shows the two enterprise networks and a passphrase's")
   }

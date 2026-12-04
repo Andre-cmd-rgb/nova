@@ -87,7 +87,10 @@ Ui.Panel {
   // As plain rows, never the networks themselves (Wifi.networkRow says why),
   // taken anew only when what they show changed: the list makes every row
   // again for new rows, an open prompt among them, and each scan moves a
-  // network's signal by a little, mostly within the same bars.
+  // network's signal by a little, mostly within the same bars. Made only
+  // while the panel is open, and anew as it opens (refresh): closed, it
+  // reads no network's signal but that of the one it is on (the bar's
+  // bars), and NetworkManager's scans cost it no more than an action's end.
   property var rows: []
   property string rowsShown: "[]"
   property bool scanning: false
@@ -97,6 +100,7 @@ Ui.Panel {
   function syncRows() {
     if (busy) settle(doing.ssid)
     joinedMeanwhile()
+    if (!opened) return
     var list = Wifi.rows(inRange)
     var shown = JSON.stringify(list.map(function(row) {
       return [row.ssid, row.connected, row.known, row.security, Wifi.signalGlyph(row.signal)]
