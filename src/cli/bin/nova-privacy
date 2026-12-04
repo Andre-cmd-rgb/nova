@@ -89,6 +89,8 @@ reachable() {
 # Whether <id> is an app's id as Flatpak names apps (org.gnome.Maps): never
 # one that begins with - or ., which a command would read as an option.
 is_app_id() {
+  # In C's collation, where A-Z is the 26 letters and nothing else.
+  local LC_ALL=C
   [[ $1 =~ ^[A-Za-z_][A-Za-z0-9_.-]*$ ]]
 }
 
@@ -221,6 +223,7 @@ case ${1:-} in
   --json) list_json ;;
   allow | deny)
     (($# == 3)) || usage
+    [[ -n $3 ]] || usage
     set_answer "$([[ $1 == allow ]] && echo yes || echo no)" "$2" "$3"
     ;;
   reset)

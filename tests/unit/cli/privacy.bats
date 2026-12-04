@@ -149,6 +149,9 @@ app() { jq -c --arg id "$1" '.apps[] | select(.id == $id) | [.flatpak, .direct, 
   run "$PRIVACY" allow org.gnome.Maps
   [ "$status" -eq 2 ]
   [[ $output == "Usage: nova privacy "* ]]
+  run "$PRIVACY" deny org.gnome.Maps ''
+  [ "$status" -eq 2 ]
+  [[ $output == "Usage: nova privacy "* ]]
   run "$PRIVACY" frobnicate
   [ "$status" -eq 2 ]
   [[ $output == "nova-privacy: no command 'frobnicate'"* ]]
