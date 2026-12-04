@@ -2,10 +2,11 @@
 
 # The user pages against what Nova installs: every `nova …` command they quote
 # runs one of the helpers the package installs, every long option they give
-# one is in that helper's source, every Super key they name is bound, every
-# key of the keys page's tables is bound, every Settings page and menu entry
-# they lead to is there under that name, and every file of Nova's in /usr
-# they name is one `make install` puts there. The pages were written
+# one is in that helper's source, every group of the nova command they quote
+# is in the keys page's table of them, every Super key they name is bound,
+# every key of the keys page's tables is bound, every Settings page and menu
+# entry they lead to is there under that name, and every file of Nova's in
+# /usr they name is one `make install` puts there. The pages were written
 # beside the code they describe; a renamed entry, a dropped command or option
 # or a moved file fails here, not in a newcomer's terminal.
 #
@@ -241,6 +242,26 @@ helper_source() { # helper
     grep -rqE -- "(^|[^A-Za-z0-9-])$option([^A-Za-z0-9-]|\$)" "$where" || missing+=("$quoted: $name has no $option")
   done < <(quoted_options)
   ((${#missing[@]} == 0)) || { printf '%s\n' "${missing[@]}" >&2; return 1; }
+}
+
+# The groups the keys page's table of the nova command names: nova settings,
+# nova menu summon, a line each as the group's word.
+table_groups() {
+  awk '/^## The nova command/ { table = 1 } table && /^\| `nova /' "$REPO_ROOT/docs/keys.md" |
+    grep -oE '`nova [a-z0-9]+' | sed 's/^`nova //' | sort -u
+}
+
+@test "every group of the nova command a user page quotes is in the keys page's table of the nova command" {
+  local groups group missing=()
+  groups=$(table_groups)
+  [ "$(wc -l <<<"$groups")" -ge 25 ]
+  grep -qx power <<<"$groups"
+  while IFS= read -r group; do
+    # The dispatcher's own help.
+    [[ $group != help ]] || continue
+    grep -qxF "$group" <<<"$groups" || missing+=("nova $group")
+  done < <(quoted_commands | sed -n 's/^nova \([a-z0-9]\{1,\}\)\( .*\)\{0,1\}$/\1/p' | sort -u)
+  ((${#missing[@]} == 0)) || { printf 'not in the keys page'"'"'s table: %s\n' "${missing[@]}" >&2; return 1; }
 }
 
 @test "the Settings pages the user pages open by name are pages nova settings opens" {

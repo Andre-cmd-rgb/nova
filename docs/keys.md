@@ -137,15 +137,15 @@ A key of yours with a description shows in Settings under Your Own. Nova's own a
 
 | Group | For |
 |---|---|
-| `nova settings <page>`, `nova menu summon <entry>` | open Settings at a page, the menu at an entry |
+| `nova settings <page>`, `nova menu summon <entry>`, `nova welcome` | open Settings at a page, the menu at an entry, the welcome again |
 | `nova theme`, `nova font`, `nova bar` | themes and backgrounds, the font, the bar ([themes](themes.md)) |
 | `nova apps` | the App Center in a terminal ([apps](apps.md)) |
 | `nova update`, `nova recovery` | updates, and the boot menu's snapshots ([updates](updates.md)) |
 | `nova doctor` | look the system over; `--bundle` writes a file for a bug report |
 | `nova version` | which Nova this is: its release, its kernel and its Arch snapshot (`nova --version` too) |
-| `nova power` | power modes, the discrete GPU, sleep, the undervolt ([power](power.md)) |
+| `nova power`, `nova sleep report` | power modes, the discrete GPU, sleep, the undervolt; how each recent sleep went ([power](power.md)) |
 | `nova dictation`, `nova calendar`, `nova calculator` | the apps of those names |
-| `nova caffeine`, `nova nightlight`, `nova notification schedule` | keeping awake, the night light, Do Not Disturb's hours |
+| `nova caffeine`, `nova idle`, `nova nightlight`, `nova notification schedule` | keeping awake, the waits before the screensaver, the lock and the screen off, the night light, Do Not Disturb's hours |
 | `nova monitor`, `nova input`, `nova display text size` | displays, keyboard and mouse, text size |
 | `nova shortcuts` | the keyboard shortcuts: list them, change one, turn one off, restore them |
 | `nova audio`, `nova bluetooth`, `nova network band`, `nova dns` | sound, Bluetooth, Wi-Fi band, DNS |
