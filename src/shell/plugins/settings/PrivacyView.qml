@@ -47,13 +47,28 @@ Column {
   }
 
   // An app's name and icon by its desktop entry, a Flatpak's by its id,
-  // among the entries Privacy reads while the page holds it: so a row
-  // follows the menu's apps as one comes or goes.
-  function entryOf(id) {
+  // among the entries Privacy reads while the page holds it, by their ids:
+  // so a row follows the menu's apps as one comes or goes.
+  readonly property var entriesById: {
+    // No prototype: an id such as "toString" finds nothing.
+    const out = Object.create(null)
     const entries = Privacy.entries || []
     for (let i = 0; i < entries.length; i++)
-      if (entries[i] && String(entries[i].id) === String(id)) return entries[i]
-    return null
+      if (entries[i]) out[String(entries[i].id)] = entries[i]
+    return out
+  }
+  function entryOf(id) {
+    return entriesById[String(id)] || null
+  }
+
+  // An app installed while the page is open (a Flatpak) brings its entry:
+  // the answers are read again, so that it is listed. Not as the page opens,
+  // which reads them anyway.
+  Connections {
+    target: Privacy
+    function onEntriesChanged() {
+      if (root.listed && root.visible) root.load()
+    }
   }
   function nameOf(id) {
     const entry = entryOf(id)
