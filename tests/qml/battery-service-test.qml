@@ -45,6 +45,28 @@ ShellRoot {
   property real since: 0
   property real armed: 0
 
+  // A wake within the wait (400 ms) begins it again, from then: the
+  // service's countdown, started again, ends 400 ms after the wake, after
+  // this one, started just before it; left as it was, it was due 150 ms
+  // after the wake at most (the wake is 250 ms into it), before this one.
+  // Qt ends timers in the order they are due, but those that one late tick
+  // finds due together, on a loaded machine whose event loop stalled, in
+  // the order they were started; either way the one due first here was
+  // also started first, so no time is measured.
+  Timer {
+    id: yardstick
+    interval: 250
+  }
+  // Whether the countdown ended after the yardstick, once heard.
+  property var afterYardstick: null
+  Connections {
+    id: countdownHeard
+    target: null
+    function onTriggered() {
+      if (test.afterYardstick === null) test.afterYardstick = !yardstick.running
+    }
+  }
+
   // Each step waits up to 5 s for what it asked to land.
   Timer {
     id: poll
@@ -138,6 +160,9 @@ ShellRoot {
       if (!waitFor(count(test.soon) >= 3)) return
       if (!waited(250)) return
       // A wake within the wait: it begins again, from then.
+      countdownHeard.target = battery.data.find(child => String(child).startsWith("QQmlTimer") && child.began !== undefined) || null
+      test.afterYardstick = null
+      yardstick.restart()
       Wake.woke()
       next()
     } else if (step === 9) {
@@ -145,10 +170,9 @@ ShellRoot {
       test.check(count(test.soon) === 4, "woken within the wait: the notice again")
       next()
     } else if (step === 10) {
-      if (waited(300)) {
-        test.check(count(test.now) === 1, "  and the wait from the wake, not from before")
-        next()
-      }
+      if (!waitFor(test.afterYardstick !== null)) return
+      test.check(countdownHeard.target !== null && test.afterYardstick === true, "  and the wait from the wake, not from before")
+      next()
     } else if (step === 11) {
       if (!waitFor(count(test.now) >= 2)) return
       test.check(count(test.now) === 2, "  then the root unit")
