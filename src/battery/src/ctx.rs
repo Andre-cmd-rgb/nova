@@ -55,6 +55,18 @@ impl Ctx {
         *self.limit.get_or_init(|| learned::limit(self))
     }
 
+    /// The charge limit from <out>, what `nova battery limit --json` printed
+    /// for a caller that has asked already (nova-battery-info), so that it
+    /// is not asked twice.
+    pub fn limit_from(&self, out: &[u8]) {
+        let limit = if self.learned().empty.is_empty() {
+            0.0
+        } else {
+            learned::limit_of(out)
+        };
+        let _ = self.limit.set(limit);
+    }
+
     pub fn policy(&self) -> &Policy {
         self.policy
             .get_or_init(|| upower::policy(&self.paths.upower_dir))

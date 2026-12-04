@@ -143,12 +143,14 @@ fn own_nova_battery() -> bool {
 
 /// `nova battery time` and `nova battery empty`, as they print: here where
 /// the program is this one's own, else asked of it. None where it fails.
-fn nova_battery() -> (Option<String>, Option<String>) {
+/// <limit> is what `nova battery limit --json` printed, read once for both.
+fn nova_battery(limit: &[u8]) -> (Option<String>, Option<String>) {
     if own_nova_battery() {
         let Some(paths) = Paths::from_env() else {
             return (None, None);
         };
         let ctx = Ctx::new(paths);
+        ctx.limit_from(limit);
         let text = |s: String| String::from_utf8_lossy(&fsutil::chomp(s.into_bytes())).into_owned();
         return (
             Some(text(cli::time_text(&ctx))),
@@ -159,15 +161,16 @@ fn nova_battery() -> (Option<String>, Option<String>) {
     (run("time"), run("empty"))
 }
 
-/// The charge limit as nova battery limit reads it from the kernel: on,
-/// its stop and its start, as `jq -r '"\(.on) \(.limit // "") \(.start //
-/// "")"'` wrote them, the first line.
-fn charge_limit() -> (String, String, String) {
+/// The charge limit as nova battery limit reads it from the kernel, from
+/// <out>, what it printed (None where it could not run): on, its stop and
+/// its start, as `jq -r '"\(.on) \(.limit // "") \(.start // "")"'` wrote
+/// them, the first line.
+fn charge_limit(out: Option<&[u8]>) -> (String, String, String) {
     let none = (String::new(), String::new(), String::new());
-    let Some((_, out)) = fsutil::output("nova-battery-limit", &["--json"]) else {
+    let Some(out) = out else {
         return none;
     };
-    let (values, _) = json::parse_all(&out);
+    let (values, _) = json::parse_all(out);
     let Some(first) = values.first() else {
         return none;
     };
@@ -265,8 +268,10 @@ fn run(fields: bool) -> i32 {
     report.push('\n');
 
     // Only a percentage counts as a limit, with the start below which the
-    // battery charges again where it has one.
-    let (on, mut limit_end, mut limit_start) = charge_limit();
+    // battery charges again where it has one. Asked once, for this and for
+    // the record's time and empty point below.
+    let limit_said = fsutil::output("nova-battery-limit", &["--json"]).map(|(_, out)| out);
+    let (on, mut limit_end, mut limit_start) = charge_limit(limit_said.as_deref());
     if !(on == "true" && awk::digits(&limit_end)) {
         limit_start.clear();
         limit_end.clear();
@@ -283,7 +288,7 @@ fn run(fields: bool) -> i32 {
     // UPower's divides the charge by this second's draw; it stands in only
     // where Nova's cannot be had (no nova-battery). An answer of nothing is
     // Nova's too: no honest time to give.
-    let (time, empty) = nova_battery();
+    let (time, empty) = nova_battery(limit_said.as_deref().unwrap_or_default());
     let estimated = time.is_some();
     let (mut kind, mut seconds) = (String::new(), String::new());
     if let Some(time) = time {

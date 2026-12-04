@@ -276,7 +276,13 @@ pub fn limit(ctx: &Ctx) -> f64 {
     let Some((_, out)) = fsutil::output("nova-battery-limit", &["--json"]) else {
         return 0.0;
     };
-    let (values, _) = json::parse_all(&out);
+    limit_of(&out)
+}
+
+/// The stop of a charge limit in <out>, what `nova battery limit --json`
+/// printed: 0 for none that holds the battery to a number.
+pub fn limit_of(out: &[u8]) -> f64 {
+    let (values, _) = json::parse_all(out);
     for v in values {
         match v {
             Value::Obj(_) => {}
