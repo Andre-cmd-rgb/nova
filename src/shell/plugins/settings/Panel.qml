@@ -1331,16 +1331,18 @@ Item {
       // How long the screen stays on under the lock after the last key, by
       // the power source (Commons/IdleTimes.js): a group of a row each. Without
       // a battery there is the one time, in a bare section as the ones above.
+      // Neither shows until the state says which this computer is, so a
+      // laptop's page does not open on the other for a moment.
       Section {
         width: p.inner
-        visible: root.battery.present !== true
+        visible: root.loaded && root.battery.present !== true
         title: root.screenOffTitle
         ScreenOffTimes { key: "screenOff"; side: "plugged-in" }
       }
 
       Section {
         width: p.inner
-        visible: root.battery.present === true
+        visible: root.loaded && root.battery.present === true
         title: root.screenOffTitle
         Line {
           label: "Plugged in"
