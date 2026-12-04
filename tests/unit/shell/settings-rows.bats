@@ -30,14 +30,23 @@ rooted() {
   done | tr '\n' ' '
 }
 
-# Quiet too: the shell's shared types whose root is a QtObject (qs.Commons'
-# UpdateRun, which Settings and the App Center both hold), when <dir> is in
-# the shell.
+# The types the shell shares (qs.Commons', qs.Ui's), for the view folder
+# <dir> in the shell, whose root is a QtObject (Commons' UpdateRun, which
+# Settings and the App Center both hold): its first object, the root. A name
+# the folder has a file of is that file's, and left to it.
+shared_quiet() { # dir
+  local file name
+  for file in "$1"/../../Commons/*.qml "$1"/../../Ui/*.qml; do
+    [[ -f $file ]] || continue
+    name=$(basename "$file" .qml)
+    [[ ! -e $1/$name.qml ]] || continue
+    [[ $(grep -m 1 -E '^[A-Z][A-Za-z0-9_.]*[[:space:]]*\{' "$file") =~ ^QtObject[[:space:]]*\{ ]] && echo "$name"
+  done | tr '\n' ' '
+}
+
 found() {
-  local shared=''
-  [[ ! -d $1/../../Commons ]] || shared="$(rooted "$1/../../Commons" QtObject) $(rooted "$1/../../Ui" QtObject)"
   (cd "$1" && awk -v sections="Section $(rooted . Section)" -v rows="$(rooted . Line Toggle Block)" \
-    -v quiet="$(rooted . SettingsSheet QtObject) $shared" -f "$BATS_TEST_DIRNAME/settings-rows.awk" ./*.qml | sed 's#^\./##')
+    -v quiet="$(rooted . SettingsSheet QtObject) $(shared_quiet "$1")" -f "$BATS_TEST_DIRNAME/settings-rows.awk" ./*.qml | sed 's#^\./##')
 }
 
 @test "every row of Settings is in a Section's group" {
@@ -274,14 +283,20 @@ Q
 @test "a type the shell shares whose root is a QtObject (Commons' UpdateRun) passes beside a Section's rows" {
   setup_scratch
   mkdir -p "$SCRATCH/shell/plugins/settings" "$SCRATCH/shell/Commons" "$SCRATCH/shell/Ui"
-  printf 'QtObject {\n}\n' >"$SCRATCH/shell/Commons/UpdateRun.qml"
+  printf 'import QtQuick\n\n// A run.\nQtObject {\n}\n' >"$SCRATCH/shell/Commons/UpdateRun.qml"
   printf 'Item {\n}\n' >"$SCRATCH/shell/Ui/Caption.qml"
-  # Found: 4 (Ui's Caption, which draws). Not: 3 (Commons' QtObject).
+  # Shared, a QtObject; and a file of the view's own by that name, which
+  # draws.
+  printf 'QtObject {\n}\n' >"$SCRATCH/shell/Commons/Banner.qml"
+  printf 'Rectangle {\n}\n' >"$SCRATCH/shell/plugins/settings/Banner.qml"
+  # Found: 4 (Ui's Caption, which draws), 5 (the view's own Banner). Not: 3
+  # (Commons' QtObject).
   cat >"$SCRATCH/shell/plugins/settings/View.qml" <<'Q'
 Section {
   Line { label: "Nova" }
   UpdateRun { id: run }
   Caption { text: "Beside" }
+  Banner { }
 }
 Q
   run found "$SCRATCH/shell/plugins/settings"
@@ -289,5 +304,6 @@ Q
   [ "$status" -eq 0 ]
   diff <(printf '%s\n' "$output" | cut -d: -f1-2) - <<'Q'
 View.qml:4
+View.qml:5
 Q
 }
