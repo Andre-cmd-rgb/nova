@@ -503,7 +503,7 @@ Chrome and VS Code are built on the machine from their AUR recipes, which downlo
 - A recipe runs as the user and anyone can push to the AUR, so the commit each was built from is kept in `~/.local/state/nova/aur/`.
 - A new release is built unasked only when its recipe changed nothing but `pkgver`, `pkgrel` and checksums.
 - Any other change is shown in the terminal and built only on a yes; under `--yes` that app waits. From the App Center it waits in Updates, where Review shows the change and Build builds the commit that was read (`--approve`).
-- The first build on a machine compares the recipe with the commit the release was read against, where it ships one (`/usr/share/nova/aur/google-chrome`, from `data/browser/aur-google-chrome`): the installer's build and `nova-browser-install`'s, which nobody watches, take a new version of that recipe and nothing else. An app without one, VS Code, takes the recipe as it is, as asked for in the App Center.
+- The first build on a machine compares the recipe with the commit the release was read against, where it ships one (`/usr/share/nova/aur/google-chrome`, from `data/browser/aur-google-chrome`): the installer's build and `nova-browser-install`'s, which nobody watches, take a new version of that recipe and nothing else. One held there is in no list of the App Center's, as it is not installed: it says to read the change with `nova apps install --only <app>` in a terminal. An app without one, VS Code, takes the recipe as it is, as asked for in the App Center.
 
 ## Code rules
 

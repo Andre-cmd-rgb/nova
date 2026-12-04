@@ -308,6 +308,10 @@ reviewed() { # app commit
   [ "$status" -eq 1 ]
   [ -z "$(built)" ]
   [[ $output == *"google-chrome: its AUR recipe changed more than the version since the one this Nova release was checked against."* ]]
+  # Not installed, it is in no list of the App Center's Updates: the words
+  # say how to read the change instead.
+  [[ $output == *"Not built. To read the change and build it, run nova apps install --only google-chrome in a terminal."* ]]
+  [[ $output != *"App Center's Updates"* ]]
   [ ! -e "$NOVA_AUR_STATE/google-chrome" ]
   run apps --review google-chrome
   [ "$status" -eq 0 ]
