@@ -247,7 +247,7 @@ impl Entry {
     }
 
     /// The Exec line of the entry, or of <action>, in words.
-    pub fn exec(&self, action: Option<&str>) -> Result<Vec<String>, String> {
+    pub fn exec(&self, action: Option<&str>) -> Result<Exec, String> {
         let file = self.path.display();
         let group = match action {
             Some(action) => {
@@ -314,29 +314,75 @@ fn unescape(value: &str) -> String {
     out
 }
 
+/// An Exec line in words, and where in each a "%" was written inside
+/// quotes: a field code there is part of a longer text (sh -c "view %f"),
+/// and its value goes in quoted for a shell, as GLib gives it.
+#[derive(Debug)]
+pub struct Exec {
+    words: Vec<String>,
+    /// For each word, the byte offsets in it of the "%"s written in quotes.
+    quoted: Vec<Vec<usize>>,
+}
+
+impl std::ops::Deref for Exec {
+    type Target = [String];
+    fn deref(&self) -> &[String] {
+        &self.words
+    }
+}
+
+impl PartialEq<Vec<String>> for Exec {
+    fn eq(&self, other: &Vec<String>) -> bool {
+        &self.words == other
+    }
+}
+
+impl From<Vec<String>> for Exec {
+    /// Words with nothing in them written in quotes.
+    fn from(words: Vec<String>) -> Exec {
+        let quoted = vec![Vec::new(); words.len()];
+        Exec { words, quoted }
+    }
+}
+
 /// An Exec line in words: separated by spaces, with "…" keeping spaces in a
 /// word and a backslash in quotes keeping the next character as it is. The
 /// specification asks for quotes around a few characters in a word; an
 /// entry that does not quote them still runs, with them as they are.
-pub fn tokenize(line: &str) -> Vec<String> {
-    let mut words = Vec::new();
+pub fn tokenize(line: &str) -> Exec {
+    let mut exec = Exec {
+        words: Vec::new(),
+        quoted: Vec::new(),
+    };
     let mut word = String::new();
+    let mut percents = Vec::new();
     let mut in_word = false;
     let mut quoted = false;
     let mut chars = line.trim().chars();
     while let Some(ch) = chars.next() {
         if quoted {
-            match ch {
-                '"' => quoted = false,
-                '\\' => word.extend(chars.next()),
-                _ => word.push(ch),
+            let ch = match ch {
+                '"' => {
+                    quoted = false;
+                    continue;
+                }
+                '\\' => match chars.next() {
+                    Some(next) => next,
+                    None => continue,
+                },
+                _ => ch,
+            };
+            if ch == '%' {
+                percents.push(word.len());
             }
+            word.push(ch);
         } else if ch == '"' {
             quoted = true;
             in_word = true;
         } else if ch.is_whitespace() {
             if in_word {
-                words.push(std::mem::take(&mut word));
+                exec.words.push(std::mem::take(&mut word));
+                exec.quoted.push(std::mem::take(&mut percents));
                 in_word = false;
             }
         } else {
@@ -345,9 +391,10 @@ pub fn tokenize(line: &str) -> Vec<String> {
         }
     }
     if in_word {
-        words.push(word);
+        exec.words.push(word);
+        exec.quoted.push(percents);
     }
-    words
+    exec
 }
 
 /// The program <name> is: itself if it has a "/" and can run, else the first
@@ -420,14 +467,45 @@ fn to_url(argument: &OsStr) -> OsString {
     url.into()
 }
 
-/// <word> with <code> in it (%f) replaced by <value>.
-fn fill(word: &str, code: &str, value: &OsStr) -> OsString {
+/// <word> with its file code (%f) replaced by <value>, and %% by %.
+fn fill(word: &str, value: &OsStr) -> OsString {
     let mut out = Vec::new();
-    for (at, piece) in word.split(code).enumerate() {
-        if at > 0 {
-            out.extend_from_slice(value.as_bytes());
+    let mut chars = word.chars();
+    while let Some(ch) = chars.next() {
+        if ch != '%' {
+            out.extend_from_slice(ch.encode_utf8(&mut [0; 4]).as_bytes());
+            continue;
         }
-        out.extend_from_slice(piece.as_bytes());
+        match chars.next() {
+            Some('f' | 'F' | 'u' | 'U') => out.extend_from_slice(value.as_bytes()),
+            Some('%') => out.push(b'%'),
+            Some(other) => {
+                out.push(b'%');
+                out.extend_from_slice(other.encode_utf8(&mut [0; 4]).as_bytes());
+            }
+            None => out.push(b'%'),
+        }
+    }
+    OsString::from_vec(out)
+}
+
+/// <values> as words a shell reads back as them, a space between, as
+/// GLib's g_shell_quote gives each: in single quotes, a ' in it as '\''.
+fn shell_quoted<'a>(values: impl IntoIterator<Item = &'a OsStr>) -> OsString {
+    let mut out = Vec::new();
+    for value in values {
+        if !out.is_empty() {
+            out.push(b' ');
+        }
+        out.push(b'\'');
+        for &byte in value.as_bytes() {
+            if byte == b'\'' {
+                out.extend_from_slice(b"'\\''");
+            } else {
+                out.push(byte);
+            }
+        }
+        out.push(b'\'');
     }
     OsString::from_vec(out)
 }
@@ -445,29 +523,37 @@ pub struct Fields<'a> {
 /// one), %i (--icon and the icon's name), %c (the name), %k (the entry's
 /// file) and %% ; the deprecated %d %D %n %N %v %m are dropped with their
 /// word. File names are kept as the bytes they are.
+///
+/// A file code written inside quotes (sh -c "view %f") is in a text that a
+/// program reads again, a shell's script most often, and gets its value
+/// quoted for a shell, as GLib gives it: '/tmp/a b' in the word, each file
+/// of %F or %U so, a space between, and nothing for no file. A file named
+/// "x; rm -r ~" is then a name there, not a command. (GLib's own reading of
+/// the line after puts a \\ or a " in the name wrong; this does not.)
 pub fn commands(
-    exec: &[String],
+    exec: &Exec,
     files: &[OsString],
     fields: &Fields,
 ) -> Result<Vec<Vec<OsString>>, String> {
-    // Which word takes the files.
-    let mut taker: Option<(usize, char)> = None;
+    // Which word takes the files, with its code and whether that is quoted.
+    let mut taker: Option<(usize, char, bool)> = None;
     for (at, word) in exec.iter().enumerate().skip(1) {
-        let mut chars = word.chars();
-        while let Some(ch) = chars.next() {
+        let mut chars = word.char_indices();
+        while let Some((offset, ch)) = chars.next() {
             if ch != '%' {
                 continue;
             }
-            if let Some(code @ ('f' | 'F' | 'u' | 'U')) = chars.next() {
+            if let Some((_, code @ ('f' | 'F' | 'u' | 'U'))) = chars.next() {
                 if taker.is_some() {
                     return Err("The desktop entry's Exec asks for files twice".into());
                 }
-                if matches!(code, 'F' | 'U') && word.len() != 2 {
+                let quoted = exec.quoted[at].contains(&offset);
+                if matches!(code, 'F' | 'U') && word.len() != 2 && !quoted {
                     return Err(format!(
                         "The desktop entry's Exec has %{code} inside a word: {word}"
                     ));
                 }
-                taker = Some((at, code));
+                taker = Some((at, code, quoted));
             }
         }
     }
@@ -478,21 +564,23 @@ pub fn commands(
     let one = |file: Option<&OsString>| -> Vec<OsString> {
         let mut out = vec![OsString::from(&exec[0])];
         for (at, word) in exec.iter().enumerate().skip(1) {
-            if let Some((taking, code)) = taker {
+            if let Some((taking, code, quoted)) = taker {
                 if at == taking {
-                    match code {
-                        'F' => out.extend(files.iter().map(|f| absolute(f))),
-                        'U' => out.extend(files.iter().map(|f| to_url(f))),
-                        _ => {
-                            if let Some(file) = file {
-                                let value = if code == 'u' {
-                                    to_url(file)
-                                } else {
-                                    absolute(file)
-                                };
-                                out.push(fill(word, &format!("%{code}"), &value));
-                            }
-                        }
+                    let value = |f: &OsString| match code {
+                        'u' | 'U' => to_url(f),
+                        _ => absolute(f),
+                    };
+                    let values: Vec<OsString> = match code {
+                        'F' | 'U' => files.iter().map(value).collect(),
+                        _ => file.map(value).into_iter().collect(),
+                    };
+                    if quoted {
+                        let text = shell_quoted(values.iter().map(OsString::as_os_str));
+                        out.push(fill(word, &text));
+                    } else if matches!(code, 'F' | 'U') {
+                        out.extend(values);
+                    } else if let Some(value) = values.first() {
+                        out.push(fill(word, value));
                     }
                     continue;
                 }
@@ -512,7 +600,7 @@ pub fn commands(
     };
 
     Ok(match taker {
-        Some((_, 'f' | 'u')) if files.len() > 1 => files.iter().map(|f| one(Some(f))).collect(),
+        Some((_, 'f' | 'u', _)) if files.len() > 1 => files.iter().map(|f| one(Some(f))).collect(),
         _ => vec![one(files.first())],
     })
 }
@@ -556,7 +644,7 @@ mod tests {
         fields: &Fields,
     ) -> Result<Vec<Vec<String>>, String> {
         let files: Vec<OsString> = files.iter().map(OsString::from).collect();
-        super::commands(exec, &files, fields).map(|all| {
+        super::commands(&Exec::from(exec.to_vec()), &files, fields).map(|all| {
             all.into_iter()
                 .map(|c| {
                     c.into_iter()
@@ -670,17 +758,21 @@ mod tests {
     #[test]
     fn a_file_name_that_is_not_text_reaches_the_app_as_it_is() {
         let name = OsString::from_vec(b"/tmp/caf\xe9 \xff.txt".to_vec());
-        let all =
-            super::commands(&words(&["v", "%f"]), std::slice::from_ref(&name), &fields()).unwrap();
+        let all = super::commands(
+            &Exec::from(words(&["v", "%f"])),
+            std::slice::from_ref(&name),
+            &fields(),
+        )
+        .unwrap();
         assert_eq!(all, vec![vec![OsString::from("v"), name.clone()]]);
         let all = super::commands(
-            &words(&["v", "--x=%f"]),
+            &Exec::from(words(&["v", "--x=%f"])),
             std::slice::from_ref(&name),
             &fields(),
         )
         .unwrap();
         assert_eq!(all[0][1].as_bytes(), b"--x=/tmp/caf\xe9 \xff.txt");
-        let all = super::commands(&words(&["v", "%U"]), &[name], &fields()).unwrap();
+        let all = super::commands(&Exec::from(words(&["v", "%U"])), &[name], &fields()).unwrap();
         assert_eq!(all[0][1], OsString::from("file:///tmp/caf%E9%20%FF.txt"));
     }
 
@@ -718,6 +810,53 @@ mod tests {
             commands(&words(&["v", "%F"]), &files, &fields()).unwrap(),
             vec![words(&["v", "/a", "/b"])]
         );
+    }
+
+    #[test]
+    fn a_file_code_in_quotes_is_given_quoted_for_a_shell_as_glib_does() {
+        let name = OsString::from_vec(b"/tmp/report;touch pwned;'x' $(id)\xff.pdf".to_vec());
+        let quoted = b"'/tmp/report;touch pwned;'\\''x'\\'' $(id)\xff.pdf'";
+        let exec = Entry::parse("[Desktop Entry]\nExec=sh -c \"printf %%s %f\" sh\n")
+            .exec(None)
+            .unwrap();
+        let all = super::commands(&exec, std::slice::from_ref(&name), &fields()).unwrap();
+        assert_eq!(all.len(), 1);
+        assert_eq!(
+            all[0][2].as_bytes(),
+            [&b"printf %s "[..], &quoted[..]].concat()
+        );
+        // The shell reads the name back whole: it runs nothing of it.
+        let run = std::process::Command::new("/bin/sh")
+            .args(&all[0][1..])
+            .output()
+            .unwrap();
+        assert_eq!(run.stdout, name.as_bytes());
+
+        // %F and %U: each file so, a space between, in the one word.
+        let exec = tokenize(r#"sh -c "open %U" sh"#);
+        let files = [OsString::from("/a"), OsString::from("/b c")];
+        let all = super::commands(&exec, &files, &fields()).unwrap();
+        assert_eq!(
+            all[0][2],
+            OsString::from("open 'file:///a' 'file:///b%20c'")
+        );
+        let all = super::commands(&tokenize(r#"v "%F""#), &files, &fields()).unwrap();
+        assert_eq!(
+            all,
+            vec![vec![OsString::from("v"), OsString::from("'/a' '/b c'")]]
+        );
+        // One instance a file for %f, and the word without one for none.
+        let exec = tokenize(r#"sh -c "view %f""#);
+        let all = super::commands(&exec, &files, &fields()).unwrap();
+        assert_eq!(all[1][2], OsString::from("view '/b c'"));
+        let all = super::commands(&exec, &[], &fields()).unwrap();
+        assert_eq!(
+            all,
+            vec![vec![OsString::from("sh"), "-c".into(), "view ".into()]]
+        );
+        // A code outside quotes is the file as it is, a word of its own.
+        let all = super::commands(&tokenize("v --f=%f"), &files[1..], &fields()).unwrap();
+        assert_eq!(all[0][1], OsString::from("--f=/b c"));
     }
 
     #[test]
