@@ -65,6 +65,18 @@ esac
 exit 0
 STUB
 chmod +x "$FIXTURE/bin/journalctl"
+# The charge limit, as `nova battery limit --json` says it: none, unless
+# $FIXTURE/limit.json says another. The machine's own limit (its
+# nova-battery-limit on PATH) would move the charge shown on the learned
+# scale.
+cat >"$FIXTURE/bin/nova-battery-limit" <<'STUB'
+#!/bin/bash
+cat -- "${0%/bin/nova-battery-limit}/limit.json" 2>/dev/null || echo '{"kind":"none","on":false}'
+STUB
+chmod +x "$FIXTURE/bin/nova-battery-limit"
+limit_80() {
+  printf '%s\n' '{"kind":"threshold","on":true,"limit":80,"start":75,"lowest":50,"highest":99}' >"$FIXTURE/limit.json"
+}
 export PATH="$FIXTURE/bin:$PATH"
 
 pass=0
@@ -566,7 +578,14 @@ printf 'battery\t%s\nfull\t74480000\nempty\t10.00\nruns\t1\n' "$ID" >"$STATE/emp
 ok "  and with no hibernate (UPower's Ignore), to where it runs out" "true" "$(near 5363 "$(left)")"
 battery Discharging 7000000 20000000
 ok "below it, 0 %, and no time left" "0 0" "$($CLI json | jq -r '"\(.now.percent) \(.now.timeLeft)"')"
-rm -f -- "$STATE/empty"
+# Under a limit of 80 %, the scale runs from there to the limit, which reads
+# as itself: 50 % of the gauge is (50 - 10) / (80 - 10) of 80, 46 %.
+battery Discharging 37240000 20000000
+limit_80
+ok "under a limit of 80 %, the charge shown runs from there to it" "46 50" \
+  "$($CLI json | jq -r '"\(.now.percent) \(.now.gaugePercent)"')"
+ok "  as status says" "46%" "$($CLI status | awk 'NR == 1 { print $1 }')"
+rm -f -- "$STATE/empty" "$FIXTURE/limit.json"
 
 echo "== near the end, the gauge's readings decide =="
 # Half an hour of 1 Wh each 180 s (20 W by the energy steps) while the gauge
@@ -699,7 +718,9 @@ ok "  the charge of the two" "74" "$(cut -f3 <<<"$row")"
 # to the hundredth (73.53 %), as the bar rounds it: not from the 74 rounded.
 printf 'battery\tMaker Pack_1 2895 90090000 + - - - 48000000\nfull\t68000000\nempty\t11.18\nhibernate\t12.96\n' >"$STATE/empty"
 ok "  shown from where the two run out" "70 74" "$($CLI json | jq -r '"\(.now.percent) \(.now.gaugePercent)"')"
-rm -f -- "$STATE/empty"
+limit_80
+ok "  and up to a limit of 80 %" "72 74" "$($CLI json | jq -r '"\(.now.percent) \(.now.gaugePercent)"')"
+rm -f -- "$STATE/empty" "$FIXTURE/limit.json"
 contains "each one's cycles" "551 and 120" "$($CLI health)"
 contains "  and their design size" "of 138.1 Wh design" "$($CLI health)"
 printf 'Charging\n' >"$dir/status"
