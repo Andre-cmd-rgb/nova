@@ -60,6 +60,10 @@ drm: Cursor buffer imported into KMS with id 112
 [libinput] event25 - Keyboard Dongle: not tagged as supported input device
 [libinput] event26 - not using input device '/dev/input/event26'
 [libinput] event18 - Touchpad: SYN_DROPPED event - some input events have been lost.
+[libinput] event30 - Some Device: was rejected
+[libinput] event31  - failed to create input device '/dev/input/event31'
+[libinput] event32: opening input device '/dev/input/event32' failed (Permission denied).
+[libinput] event33: no device node associated
 libinput: New device Keyboard Dongle
 udev: new udev remove event for /devices/pci0000:00/0000:00:14.0/usb3/3-2/3-2:1.0
 drm: Modesetting eDP-1 with 3840x2400@60.00Hz
@@ -72,6 +76,10 @@ drop
 drop
 drop
 drop
+keep
+keep
+keep
+keep
 keep
 keep
 keep
