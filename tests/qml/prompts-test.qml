@@ -42,6 +42,20 @@ ShellRoot {
     return found
   }
 
+  readonly property string longPath: "“Photos” asks to use a picture in ~/.var/app/org.example.Photos/" + "cache/".repeat(16) + "x as the background: “x.jpg”."
+
+  // The item that shows <text>, or null.
+  function shownItem(text) {
+    var found = null
+    function walk(item) {
+      if (!item || !item.visible || found) return
+      if (item.text === text) found = item
+      for (var i = 0; i < item.children.length; i++) walk(item.children[i])
+    }
+    if (surface()) walk(surface().contentItem)
+    return found
+  }
+
   function shownText(text) {
     var found = false
     function walk(item) {
@@ -254,6 +268,23 @@ ShellRoot {
       function () { return test.heardA.length === 6 },
       function () {
         check(test.heardA[5] === '{"type":"answer","values":{}}', "and Escape gives it")
+        say(dutyA, { type: "done" })
+      },
+      function () { return !dutyA.connected },
+      function () { dutyA.connected = true },
+      function () { return dutyA.connected },
+      function () {
+        say(dutyA, { type: "ask", glyph: "picture", title: "Set as Background", text: test.longPath, code: "", fields: [], accept: "Set Background" })
+      },
+      function () { return cardShown() && shownItem(test.longPath) !== null },
+      function () {
+        var words = shownItem(test.longPath)
+        check(words.lineCount > 1 && words.contentWidth <= words.width + 1, "a long folder with no space in it wraps inside the card")
+        prompts.cancel()
+      },
+      function () { return test.heardA.length === 7 },
+      function () {
+        check(test.heardA[6] === '{"type":"cancel"}', "and Cancel says no")
       }
     ]
     next.start()

@@ -450,7 +450,9 @@ Item {
                 anchors.verticalCenter: parent.verticalCenter
                 textFormat: Text.PlainText
                 text: root.ask ? root.ask.text : ""
-                wrapMode: Text.WordWrap
+                // A path with no space in it (Set as Background's folder)
+                // wraps where it must.
+                wrapMode: Text.Wrap
                 color: root.colors.text
                 opacity: 0.72
                 font.family: root.family
