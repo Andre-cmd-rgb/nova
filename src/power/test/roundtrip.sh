@@ -13,6 +13,14 @@ HERE=$(cd -- "$(dirname -- "$0")" && pwd)
 TOOL=$HERE/../bin/nova-power
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 
+# systemctl itself is never run: one first on PATH notes each call that got
+# past the stubs, and fails it, and the last check wants none. A stub that
+# went missing for a while fails the run, as one never there does.
+mkdir -p "$T/bin"
+printf '#!/bin/sh\necho "$*" >>"%s/systemctl-calls"\nexit 1\n' "$T" >"$T/bin/systemctl"
+chmod +x "$T/bin/systemctl"
+PATH=$T/bin:$PATH
+
 # Everything above the dispatch is the library half.
 sed '/^cmd=\${1:-/,$d' "$TOOL" > "$T/lib.sh"
 grep -q '^aspm()' "$T/lib.sh" || { echo "could not extract the library half of $TOOL"; exit 1; }
@@ -795,9 +803,9 @@ as_root() { return 1; }
 NVIDIA_PCI=0000:03:00.0; nvidia_address
 chk "  and never written but by root"     "$(cat "$NVIDIA_PCI_CACHE")" "0000:02:00.0"
 
-# Every stub of systemctl handed back the daemon's: none of the calls above
-# reached the computer's own power-profiles-daemon.
-chk "power-profiles-daemon stayed a stub to the end" "$(declare -f systemctl | grep -c PPD_UP)" "1"
+# Nothing above reached systemctl itself, nor through it the computer's own
+# power-profiles-daemon or units: every call met a stub.
+chk "systemctl itself was never run" "$(paste -sd, "$T/systemctl-calls" 2>/dev/null)" ""
 
 echo
 if ((fail)); then echo "FAILURES"; exit 1; else echo "all pass"; fi
