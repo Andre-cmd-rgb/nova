@@ -8,6 +8,13 @@ shell's restart are kept in `$XDG_STATE_HOME/nova/` (`files.sh`,
 `components/ToastFiles.qml`). The rules apart from the QML, what a toast may
 show and how long it stays, are in `NotificationLogic.js`.
 
+A picture a sender names as a file (its app icon, an image) is shown from
+the toast's own copy in the state folder, once `files.sh` has made it, and
+never read where the sender put it: the file may be a pipe, which would
+stall every picture the shell loads and its quit. `files.sh` copies a
+regular file alone, for 5 s and 5 MiB at most; a picture held in memory or
+named as an icon is shown as it is, and one on the network never.
+
 ## What a notification runs
 
 A toast of Nova's own can run a command when it is clicked (Super+Alt+comma
@@ -72,8 +79,10 @@ are not sent on to other clients, the server's `GetServerInformation` says
 only its name and version, and the history keeps no name.
 
 Tests: `tests/qml/notifications-test.qml` (the rules),
-`tests/qml/notifications-commands-test.qml` (the service against the
-installed `nova-notification-send`), `tests/qml/notifications-keep-test.qml`
-(what the files keep across the history and a restart, and whose a command
-is), `tests/unit/cli/notification-send.bats`
-and `tests/unit/tools/notification-commands.bats`.
+`tests/qml/notifications-picture-test.qml` (a picture from its copy, never
+from a pipe), `tests/qml/notifications-commands-test.qml` (the service
+against the installed `nova-notification-send`),
+`tests/qml/notifications-keep-test.qml` (what the files keep across the
+history and a restart, and whose a command is),
+`tests/unit/cli/notification-send.bats` and
+`tests/unit/tools/notification-commands.bats`.

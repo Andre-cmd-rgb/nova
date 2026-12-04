@@ -291,7 +291,7 @@ Item {
       return
     }
 
-    files.write(row)
+    files.write(row, () => notifications.copied(row))
     // Its sender may change it in place, a replacement under its id: the
     // row is a copy, so it is copied again.
     var redraw = () => notifications.redraw(notification, id, row.timestamp)
@@ -356,7 +356,25 @@ Item {
     var at = indexWhere(row => row.originalId === id && row.timestamp === timestamp)
     if (at < 0 || !Notes.differs(toasts.get(at), now)) return
     for (var role of Notes.SHOWN) toasts.setProperty(at, role, now[role])
-    files.write(now)
+    files.write(now, () => notifications.copied(now))
+  }
+
+  // How many times the pictures of each toast on screen were copied, by its
+  // stem. A toast shows a picture its sender names as a file only from its
+  // copy (ToastCard), once made: files.sh reads a regular file alone, for
+  // 5 s and 5 MiB at most, and the sender's file may be a pipe, which would
+  // stall every picture the shell loads, and its quit.
+  property var copies: ({})
+
+  function copied(row) {
+    var stem = Notes.stem(row)
+    var now = {}
+    for (var i = 0; i < toasts.count; i++) {
+      var on = Notes.stem(toasts.get(i))
+      if (copies[on]) now[on] = copies[on]
+    }
+    now[stem] = (copies[stem] || 0) + 1
+    copies = now
   }
 
   // A notification under the id of a toast on screen takes its place: the

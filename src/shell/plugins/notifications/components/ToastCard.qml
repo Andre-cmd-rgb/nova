@@ -65,7 +65,19 @@ BorderSurface {
     const name = Notes.iconName(value)
     if (name !== "") return Quickshell.iconPath(name, true)
     const picture = Notes.sentPicture(value)
-    return picture.startsWith("/") ? Util.fileUrl(picture) : picture
+    return picture.startsWith("/") ? fileSource(picture, "image") : picture
+  }
+
+  // A picture file, as <role>'s: one of the toasts' own copies as it is (a
+  // toast brought back, the history's), a sender's file only from its copy,
+  // once made ("" till then), never the file itself, which may be a pipe
+  // (Service's copies). The copy's count in the address loads it anew when
+  // the sender changes the picture.
+  readonly property int copies: service.copies[stem] || 0
+  function fileSource(path, role) {
+    const images = service.files.images
+    if (path.startsWith(images) && path.indexOf("/..") < 0) return Util.fileUrl(path)
+    return copies > 0 ? Util.fileUrl(Notes.copyOf(toast, role, images)) + "?" + copies : ""
   }
 
   // An icon by its name, from the theme, also one sent through the icon
@@ -77,7 +89,7 @@ BorderSurface {
     const themed = Notes.iconName(name)
     if (themed !== "") return Quickshell.iconPath(themed, true)
     const file = Notes.localFile(name)
-    if (file !== "") return Util.fileUrl(file)
+    if (file !== "") return fileSource(file, "appIcon")
     if (name.startsWith("image://")) return Notes.sentPicture(name)
     return name === "" ? "" : Quickshell.iconPath(name, true)
   }

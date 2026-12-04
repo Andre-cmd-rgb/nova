@@ -78,9 +78,9 @@ Item {
 
   // A toast's file, written as it shows and as it changes, the copies of its
   // pictures made first, while the sender's are still there.
-  function write(row) {
+  function write(row, done) {
     var disk = Notes.forDisk(row, images)
-    add(withCopies(["show", folder, images, Notes.fileName(row), Notes.line(disk.entry)], disk.copies))
+    add(withCopies(["show", folder, images, Notes.fileName(row), Notes.line(disk.entry)], disk.copies), done)
   }
 
   // A toast's file gone, with its copies.

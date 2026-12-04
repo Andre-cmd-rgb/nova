@@ -352,6 +352,12 @@ function sentPicture(value) {
   return text.startsWith("image://") ? text : ""
 }
 
+// Where the copy of a toast's <role> picture ("appIcon", "image") is kept,
+// in <imagesDir>.
+function copyOf(row, role, imagesDir) {
+  return String(imagesDir || "") + stem(row) + "-" + role
+}
+
 // A row as it is written, and the copies of its pictures to make first. A
 // picture lasts only as long as its notification (Chromium deletes its files
 // as it closes, a picture sent as data goes with the server's object), so
@@ -360,7 +366,7 @@ function sentPicture(value) {
 // copies nothing, so a toast written again after a restart changes nothing.
 function forDisk(row, imagesDir) {
   const pictures = ["appIcon", "image"].map(role => ({
-    role, source: localFile(row[role]), copy: String(imagesDir || "") + stem(row) + "-" + role,
+    role, source: localFile(row[role]), copy: copyOf(row, role, imagesDir),
     inMemory: String(row[role] || "").startsWith("image://")
   }))
   const entry = Object.assign({}, row)
