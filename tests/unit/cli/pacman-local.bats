@@ -1,0 +1,103 @@
+#!/usr/bin/env bats
+
+# nova-pacman-local: pacman's local database, read from its files, and the
+# answers pacman -Q, -Qqd, -Qi's Depends On and -Qo would give. The database
+# is the test's own, made here as pacman lays one out; pacman is never asked.
+
+load ../test_helper
+
+setup() {
+  setup_scratch
+  export NOVA_PACMAN_DB=$SCRATCH/local
+  mkdir -p "$NOVA_PACMAN_DB"
+  # shellcheck source=src/cli/nova-pacman-local
+  source "$REPO_ROOT/src/cli/nova-pacman-local"
+}
+
+teardown() { teardown_scratch; }
+
+# A package's folder, <name>-<version>, with its desc (its name, version
+# and the reason it is installed, 1 for a dependency) and an empty list of
+# files; depends and owns add to them.
+package() { # name version [reason]
+  local name=$1 version=$2 reason=${3:-} dir
+  dir=$NOVA_PACMAN_DB/$name-$version
+  mkdir -p "$dir"
+  {
+    printf '%%NAME%%\n%s\n\n%%VERSION%%\n%s\n\n' "$name" "$version"
+    [[ -z $reason ]] || printf '%%REASON%%\n%s\n\n' "$reason"
+  } >"$dir/desc"
+  printf '%%FILES%%\n\n' >"$dir/files"
+}
+
+depends() { # name version dependency...
+  local dir=$NOVA_PACMAN_DB/$1-$2
+  shift 2
+  { printf '%%DEPENDS%%\n'; printf '%s\n' "$@"; echo; printf '%%OPTDEPENDS%%\nzenity: dialogs\n\n'; } >>"$dir/desc"
+}
+
+owns() { # name version path...
+  local dir=$NOVA_PACMAN_DB/$1-$2
+  shift 2
+  { printf '%%FILES%%\n'; printf '%s\n' "$@"; echo; } >"$dir/files"
+}
+
+@test "the version installed, as pacman -Q says it, epoch and all" {
+  package nova 1.0.0rc.17-1
+  package nova-greeter 2.0-3
+  package mesa 1:26.0.1-2
+  [ "$(pacman_local_version nova)" = 1.0.0rc.17-1 ]
+  [ "$(pacman_local_version nova-greeter)" = 2.0-3 ]
+  [ "$(pacman_local_version mesa)" = 1:26.0.1-2 ]
+}
+
+@test "a name another begins with is not taken for it, and one not installed is no version" {
+  package nova-greeter 2.0-3
+  package nova-1 1.0-1
+  run pacman_local_version nova
+  [ "$status" -ne 0 ]
+  [ "$output" = "" ]
+  rm -rf "$NOVA_PACMAN_DB"
+  run pacman_local_version nova-greeter
+  [ "$status" -ne 0 ]
+}
+
+@test "the packages installed as a dependency, and only those" {
+  package hwloc 2.12-1 1
+  package nautilus 49.0-1 1
+  package gimp 3.0-1
+  package nova 1.0.0-1 0
+  [ "$(pacman_local_dependencies | sort | tr '\n' ' ')" = "hwloc nautilus " ]
+  rm -rf "$NOVA_PACMAN_DB"
+  run pacman_local_dependencies
+  [ "$status" -eq 0 ]
+  [ "$output" = "" ]
+}
+
+@test "what a package depends on, without versions, and none of what it only may use" {
+  package nova 1.0.0-1
+  depends nova 1.0.0-1 'nautilus>=49' gum 'sh=5' 'libfoo.so<2'
+  [ "$(pacman_local_depends nova | tr '\n' ' ')" = "nautilus gum sh libfoo.so " ]
+  run pacman_local_depends gimp
+  [ "$status" -ne 0 ]
+}
+
+@test "the owners of paths, among the packages named, as pacman -Qo would say" {
+  package hwloc 2.12-1 1
+  package gimp 3.0-1
+  owns hwloc 2.12-1 usr/ usr/share/ usr/share/applications/ usr/share/applications/lstopo.desktop 'usr/share/applications/with space.desktop'
+  owns gimp 3.0-1 usr/share/applications/gimp.desktop
+  run pacman_local_owners hwloc gimp absent -- /usr/share/applications/lstopo.desktop /usr/share/applications/gimp.desktop \
+    /usr/share/applications/none.desktop '/usr/share/applications/with space.desktop'
+  [ "$status" -eq 0 ]
+  [ "$(sort <<<"$output")" = "$(printf '%s\n' 'gimp /usr/share/applications/gimp.desktop' 'hwloc /usr/share/applications/lstopo.desktop' \
+    'hwloc /usr/share/applications/with space.desktop')" ]
+  # Only the lists of the packages named are read.
+  run pacman_local_owners gimp -- /usr/share/applications/lstopo.desktop
+  [ "$output" = "" ]
+  # A folder is the package's as its list writes it, with a / at its end.
+  run pacman_local_owners hwloc -- /usr/share/applications/
+  [ "$output" = "hwloc /usr/share/applications/" ]
+  run pacman_local_owners hwloc --
+  [ "$output" = "" ]
+}

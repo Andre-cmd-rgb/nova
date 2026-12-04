@@ -56,35 +56,39 @@ collect "$HOME/.nix-profile/share/applications"
 # nobody means to open. An app installed by
 # name, from the App Center or with pacman -S, is shown; so are Flatpaks and
 # the user's own entries, which no package owns. The entries of the packages
-# Nova depends on are Nova's choice, made in launcher.hides. When pacman does
-# not say what Nova depends on (as while it updates the nova package, whose
-# entry is gone until its files are in), no helper is hidden: else Files and
-# Nova's other apps, all dependencies, would leave the menu.
+# Nova depends on are Nova's choice, made in launcher.hides. When pacman's
+# database has no nova (as while pacman updates the nova package, whose
+# folder is gone until its files are in), no helper is hidden: else Files
+# and Nova's other apps, all dependencies, would leave the menu. The
+# database's files are read (nova-pacman-local), not pacman asked, which
+# starts seven programs of gpg's each time; and only the lists of the
+# packages that could be a helper's, not every package's.
 helpers() {
-  command -v pacman >/dev/null || return 0
-  local line file package owned='^(.+) is owned by ([^ ]+) [^ ]+$'
+  local lib=${NOVA_PACMAN_LOCAL:-/usr/lib/nova/nova-pacman-local}
+  [[ -r $lib ]] || return 0
+  # shellcheck source=src/cli/nova-pacman-local
+  source "$lib"
+  local file package
   # Each with a value: under set -u, ${#a[@]} of an array never given one
-  # ends the script, as it would with pacman saying no dependency.
+  # ends the script, as it would with no package a dependency.
   local -A at_path=() dependency=() nova=()
+  local -a candidates=()
   local -i at
   for ((at = 0; at < ${#files[@]}; at++)); do at_path[${files[at]}]=$at; done
-  while IFS= read -r package; do dependency[$package]=1; done < <(LC_ALL=C pacman -Qqd 2>/dev/null)
+  while IFS= read -r package; do [[ -z $package ]] || dependency[$package]=1; done < <(pacman_local_dependencies)
   ((${#dependency[@]})) || return 0
-  # "Depends On : a  b>=1  c", over as many lines as it takes.
-  while IFS= read -r package; do [[ -z $package ]] || nova[$package]=1; done < <(LC_ALL=C pacman -Qi nova 2>/dev/null |
-    awk '/^Depends On/ { on = 1; sub(/^[^:]*:/, ""); print; next } on && /^ / { print; next } { on = 0 }' |
-    tr -s ' ' '\n' | sed -E 's/[<>=].*//')
+  while IFS= read -r package; do [[ -z $package ]] || nova[$package]=1; done < <(pacman_local_depends nova)
   ((${#nova[@]})) || return 0
-  # "<file> is owned by <package> <version>", a line for each file a package owns.
-  while IFS= read -r line; do
-    [[ $line =~ $owned ]] || continue
-    file=${BASH_REMATCH[1]} package=${BASH_REMATCH[2]}
-    [[ -n ${at_path[$file]+set} && -n ${dependency[$package]+set} && -z ${nova[$package]+set} ]] || continue
+  for package in "${!dependency[@]}"; do [[ -n ${nova[$package]+set} ]] || candidates+=("$package"); done
+  ((${#candidates[@]})) || return 0
+  # "<package> <file>", a line for each file one of them owns.
+  while read -r package file; do
+    [[ -n ${at_path[$file]+set} ]] || continue
     at=${at_path[$file]}
     [[ -z ${hidden_at[$at]+set} ]] || continue
     hidden_at[$at]=1
     printf 'hidden %s\n' "${ids[at]}"
-  done < <(LC_ALL=C pacman -Qo -- "${files[@]}" 2>/dev/null)
+  done < <(pacman_local_owners "${candidates[@]}" -- "${files[@]}")
 }
 
 # awk prints, for each file it picks, which list and the file's place in the

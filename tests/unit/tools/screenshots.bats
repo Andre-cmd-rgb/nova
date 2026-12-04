@@ -57,11 +57,12 @@ code() { grep -v '^[[:space:]]*#' "$REPO_ROOT/tools/$1"; }
   # installed: what it sends, through the stand-in that keeps the list.
   updated=$(sed -n '/^  updated() {/,/^  }/p' "$REPO_ROOT/tools/screenshots")
   [ -n "$updated" ]
-  mkdir -p "$SCRATCH/bin"
-  printf '#!/bin/sh\n[ "$*" = "-Q nova" ] && echo "nova 1.0.0rc.15-1"\n' >"$SCRATCH/bin/pacman"
+  mkdir -p "$SCRATCH/bin" "$SCRATCH/pacman-local/nova-1.0.0rc.15-1"
+  printf '%%NAME%%\nnova\n\n%%VERSION%%\n1.0.0rc.15-1\n\n' >"$SCRATCH/pacman-local/nova-1.0.0rc.15-1/desc"
   printf '#!/bin/sh\nprintf "%%s\\n" "$*" >>"$WORK/said.log"\n' >"$SCRATCH/bin/nova-notification-send"
-  chmod +x "$SCRATCH/bin/pacman" "$SCRATCH/bin/nova-notification-send"
-  export PATH="$SCRATCH/bin:$PATH" WORK=$SCRATCH NOVA_BIN=$REPO_ROOT/src/cli/bin TAG=v1.0.0-rc.15
+  chmod +x "$SCRATCH/bin/nova-notification-send"
+  export PATH="$SCRATCH/bin:$PATH" WORK=$SCRATCH NOVA_BIN=$REPO_ROOT/src/cli/bin TAG=v1.0.0-rc.15 \
+    NOVA_PACMAN_DB=$SCRATCH/pacman-local
   sleep() { :; }
   eval "$updated"
   updated
@@ -69,7 +70,7 @@ code() { grep -v '^[[:space:]]*#' "$REPO_ROOT/tools/$1"; }
   # And a scene whose notice did not come fails, rather than taking a
   # picture without it.
   : >"$SCRATCH/said.log"
-  printf '#!/bin/sh\n' >"$SCRATCH/bin/pacman"
+  rm -r "$SCRATCH/pacman-local/nova-1.0.0rc.15-1"
   run updated
   [ "$status" -ne 0 ]
 }

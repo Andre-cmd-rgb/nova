@@ -15,14 +15,26 @@ setup() {
   export NOVA_UPDATE_SYNC_DIR="$SCRATCH/sync"
   export NOVA_UPDATE_APPLY="$SCRATCH/bin/nova-update-apply" NOVA_UPDATE_APPS="$SCRATCH/bin/nova-apps-install"
   mkdir -p "$SCRATCH/bin"
-  echo 1.0.0beta.1 >"$PKGVER"
+  # The nova package installed, at the pkgver given: in $PKGVER, and as its
+  # folder in a pacman database of the test's own, which nova update reads.
+  export NOVA_PACMAN_DB="$SCRATCH/pacman-local"
+  cat >"$SCRATCH/bin/pkgver-set" <<'SET'
+#!/bin/bash
+: "${NOVA_PACMAN_DB:?}"
+echo "$1" >"$PKGVER"
+rm -rf "$NOVA_PACMAN_DB"/nova-*
+mkdir -p "$NOVA_PACMAN_DB/nova-$1-1"
+printf '%%NAME%%\nnova\n\n%%VERSION%%\n%s-1\n\n' "$1" >"$NOVA_PACMAN_DB/nova-$1-1/desc"
+SET
+  chmod +x "$SCRATCH/bin/pkgver-set"
+  "$SCRATCH/bin/pkgver-set" 1.0.0beta.1
   printf 'version = "1.0.0-beta.2"\narch_date = "2026/10/19"\nnova_repo = "https://example.org/repo"\n' >"$SCRATCH/release.toml"
   stub pacman 'echo "nova $(cat "$PKGVER")-1"'
   stub pacman-conf
   stub pkexec '"$@"'
   # --repairs reads what $SCRATCH/repairs says a repair would do: nothing,
   # unless a test writes it.
-  stub nova-update-apply '[[ $1 != --repairs ]] || { cat "$SCRATCH/repairs" 2>/dev/null; exit 0; }; echo 1.0.0beta.2 >"$PKGVER"'
+  stub nova-update-apply '[[ $1 != --repairs ]] || { cat "$SCRATCH/repairs" 2>/dev/null; exit 0; }; pkgver-set 1.0.0beta.2'
   stub nova-shell
   stub nova-restart-shell
   # Where the battery runs out: nothing learned, unless $SCRATCH/empty says.
@@ -108,12 +120,12 @@ update() { "$REPO_ROOT/src/cli/bin/nova-update" --release-file "$SCRATCH/release
 # pacman stopped partway after nova went in: the rest of the system is the
 # old release's, which the shell and the services running stay whole on.
 @test "an update pacman stopped partway restarts nothing, though nova went in" {
-  stub nova-update-apply 'echo 1.0.0beta.2 >"$PKGVER"; echo "nova update: pacman stopped with only part of v1.0.0-beta.2 in" >&2; exit 1'
+  stub nova-update-apply 'pkgver-set 1.0.0beta.2; echo "nova update: pacman stopped with only part of v1.0.0-beta.2 in" >&2; exit 1'
   run update
   [ "$status" -eq 1 ]
   fails grep -q nova-restart-shell "$CALLS"
   fails grep -q nova-session-settle "$CALLS"
-  : >"$CALLS"; echo 1.0.0beta.1 >"$PKGVER"
+  : >"$CALLS"; pkgver-set 1.0.0beta.1
   run "$REPO_ROOT/src/cli/bin/nova-update" --status "$SCRATCH/st/status.json" --release-file "$SCRATCH/release.toml"
   [ "$(jq -r .state "$SCRATCH/st/status.json")" = failed ]
   fails grep -q nova-restart-shell "$CALLS"
@@ -122,7 +134,7 @@ update() { "$REPO_ROOT/src/cli/bin/nova-update" --release-file "$SCRATCH/release
 
 # The update that finishes it: nova already in, the shell moves all the same.
 @test "the update that finishes one cut short moves the shell, though nova was in before it" {
-  echo 1.0.0beta.2 >"$PKGVER"
+  pkgver-set 1.0.0beta.2
   echo 'old repo' >"$NOVA_REPOFILE.nova-prev"
   printf '# nova-release: v1.0.0-beta.2\nServer = https://example.org/repo\n' >"$NOVA_REPOFILE"
   run update
@@ -179,7 +191,7 @@ build_chrome() {
   [ -z "$(ls -A "$XDG_CACHE_HOME/nova" 2>/dev/null)" ]
   # Asked first, a recipe that changed is asked about in the terminal too:
   # --ask then, which a build is told, or it asks nothing.
-  : >"$CALLS"; echo 1.0.0beta.1 >"$PKGVER"
+  : >"$CALLS"; pkgver-set 1.0.0beta.1
   run bash -c 'echo y | "$1" --release-file "$2"' _ "$REPO_ROOT/src/cli/bin/nova-update" "$SCRATCH/release.toml"
   [ "$status" -eq 0 ]
   grep -qx 'nova-apps-install --build .* --update --ask' "$CALLS"
@@ -189,7 +201,7 @@ build_chrome() {
 @test "in a terminal, an app the root step did not put in: Nova updated, Flathub's after it, and the app named" {
   echo app/org.gimp.GIMP/x86_64/stable >"$SCRATCH/flatpak-user"
   build_chrome
-  stub nova-update-apply 'echo 1.0.0beta.2 >"$PKGVER"; exit 4'
+  stub nova-update-apply 'pkgver-set 1.0.0beta.2; exit 4'
   run update
   [ "$status" -eq 4 ]
   grep -q '^nova-restart-shell' "$CALLS"
@@ -199,7 +211,7 @@ build_chrome() {
 }
 
 @test "with Nova already current, the apps are still updated" {
-  echo 1.0.0beta.2 >"$PKGVER"
+  pkgver-set 1.0.0beta.2
   run update
   [ "$status" -eq 0 ]
   # Asked only what a repair would do, which is nothing: no root step.
@@ -209,7 +221,7 @@ build_chrome() {
 }
 
 @test "with Nova already current, the repairs nova doctor points at are made, with one authentication" {
-  echo 1.0.0beta.2 >"$PKGVER"
+  pkgver-set 1.0.0beta.2
   printf '%s\n' "Installing this computer's graphics drivers: lib32-vulkan-intel" >"$SCRATCH/repairs"
   run update
   [ "$status" -eq 0 ]
@@ -285,7 +297,7 @@ build_chrome() {
   # One that goes on talking, past its hour.
   export NOVA_UPDATE_BUILD_STALL=600 NOVA_UPDATE_BUILD_LIMIT=2
   stub nova-apps-install '[[ $1 == --build ]] || exit 0; echo "==> visual-studio-code-bin"; while :; do echo downloading; sleep 0.2; done'
-  : >"$CALLS"; echo 1.0.0beta.1 >"$PKGVER"
+  : >"$CALLS"; pkgver-set 1.0.0beta.1
   run update
   [ "$status" -eq 4 ]
   grep -q '^nova-update-apply --tag v1.0.0-beta.2' "$CALLS"
@@ -305,7 +317,7 @@ build_chrome() {
   grep -q '^nova-update-apply --tag v1.0.0-beta.2' "$CALLS"
   # Told --yes, nothing waits for an answer: the quiet limit stands, and
   # Ctrl+C is not said.
-  echo 1.0.0beta.1 >"$PKGVER"
+  pkgver-set 1.0.0beta.1
   run update
   [[ $output != *"Ctrl+C"* ]]
   [[ $output == *"said nothing for 1 second, and was stopped (at Chrome)"* ]]
@@ -397,7 +409,7 @@ build_chrome() {
   grep -qx 'flatpak update --system -y --noninteractive' "$CALLS"
   [[ $output == *"nova-update: Flathub's apps could not be updated; nova apps update tries again"* ]]
   stub nova-apps-install '[[ $1 != --build ]] || echo "failed google-chrome" >>"$2/result"; exit 1'
-  echo 1.0.0beta.1 >"$PKGVER"
+  pkgver-set 1.0.0beta.1
   run update
   [[ $output == *"nova-update: Chrome and Flathub's apps could not be updated; nova apps update tries again"* ]]
 }
@@ -421,7 +433,7 @@ build_chrome() {
   [ "$status" -eq 0 ]
   [[ $output != *"could not be updated"* ]]
   # With Nova current, and no repair: nova apps install on its own.
-  echo 1.0.0beta.2 >"$PKGVER"
+  pkgver-set 1.0.0beta.2
   stub nova-apps-install '[[ $2 != --result ]] || echo "held visual-studio-code-bin" >>"$3"; exit 1'
   run update
   [ "$status" -eq 0 ]
@@ -429,15 +441,18 @@ build_chrome() {
 }
 
 @test "the check names the apps that are behind, after Nova's own part" {
-  echo 1.0.0beta.2 >"$PKGVER"
+  pkgver-set 1.0.0beta.2
   stub nova-apps-install 'echo "apps google-chrome"'
   export NOVA_UPDATE_CACHE="$SCRATCH/cache" NOVA_UPDATE_API=http://127.0.0.1:9
   echo "$(date +%s) v1.0.0-beta.2" >"$NOVA_UPDATE_CACHE"
   run "$REPO_ROOT/src/cli/bin/nova-update" --check
   [ "$status" -eq 0 ]
   [ "$output" = "apps google-chrome" ]
+  # The version installed is read from pacman's database: pacman, asked,
+  # starts gpg's programs seven times, at each of the badge's checks.
+  fails grep -q '^pacman' "$CALLS"
   # Beside a release, both: Settings shows the one, the App Center the other.
-  echo 1.0.0beta.1 >"$PKGVER"
+  pkgver-set 1.0.0beta.1
   run "$REPO_ROOT/src/cli/bin/nova-update" --check
   [ "$output" = "available 1.0.0-beta.2 apps google-chrome" ]
   # An AUR that does not answer leaves the apps out.
@@ -447,7 +462,7 @@ build_chrome() {
 }
 
 @test "the check says an update that did not finish first, before a release, and without GitHub" {
-  echo 1.0.0beta.2 >"$PKGVER"
+  pkgver-set 1.0.0beta.2
   export NOVA_UPDATE_CACHE="$SCRATCH/cache" NOVA_UPDATE_API=http://127.0.0.1:9
   echo "$(date +%s) v1.0.0-beta.2" >"$NOVA_UPDATE_CACHE"
   printf '# Managed by nova update; the next update rewrites this file.\n# nova-release: v1.0.0-beta.2\n' >"$NOVA_REPOFILE"
@@ -465,7 +480,7 @@ build_chrome() {
   # Stopped before nova itself went in, or with a newer release out, or with
   # no network (no cached answer, GitHub out of reach): unfinished.
   stub pgrep 'exit 1'
-  echo 1.0.0beta.1 >"$PKGVER"
+  pkgver-set 1.0.0beta.1
   run "$REPO_ROOT/src/cli/bin/nova-update" --check
   [ "$output" = "unfinished 1.0.0-beta.2" ]
   rm "$NOVA_UPDATE_CACHE"
@@ -475,7 +490,7 @@ build_chrome() {
 }
 
 @test "the check says a repair that is due when nothing else waits, and asks no authentication for it" {
-  echo 1.0.0beta.2 >"$PKGVER"
+  pkgver-set 1.0.0beta.2
   export NOVA_UPDATE_CACHE="$SCRATCH/cache" NOVA_UPDATE_API=http://127.0.0.1:9 NOVA_UPDATE_NOTIFIED="$SCRATCH/state/notified"
   echo "$(date +%s) v1.0.0-beta.2" >"$NOVA_UPDATE_CACHE"
   printf '%s\n' "Installing this computer's graphics drivers: lib32-vulkan-intel" >"$SCRATCH/repairs"
@@ -493,11 +508,11 @@ build_chrome() {
   stub nova-apps-install 'echo "apps google-chrome"'
   run "$REPO_ROOT/src/cli/bin/nova-update" --check
   [ "$output" = "repair apps google-chrome" ]
-  echo 1.0.0beta.1 >"$PKGVER"
+  pkgver-set 1.0.0beta.1
   run "$REPO_ROOT/src/cli/bin/nova-update" --check
   [ "$output" = "available 1.0.0-beta.2 apps google-chrome" ]
   # Nothing to repair, or a helper that cannot say: current.
-  echo 1.0.0beta.2 >"$PKGVER"
+  pkgver-set 1.0.0beta.2
   stub nova-apps-install 'echo current'
   rm "$SCRATCH/repairs"
   run "$REPO_ROOT/src/cli/bin/nova-update" --check
@@ -521,7 +536,7 @@ build_chrome() {
   [ "$(grep -c '^nova-notification-send' "$CALLS")" -eq 1 ]
   # Current, then the apps behind: neither is a notification. The badge and
   # Settings say the apps.
-  echo 1.0.0beta.2 >"$PKGVER"
+  pkgver-set 1.0.0beta.2
   run "$REPO_ROOT/src/cli/bin/nova-update-check" --notify
   [ "$output" = current ]
   [ "$(grep -c '^nova-notification-send' "$CALLS")" -eq 1 ]
@@ -530,7 +545,7 @@ build_chrome() {
   [ "$output" = "apps google-chrome visual-studio-code-bin" ]
   [ "$(grep -c '^nova-notification-send' "$CALLS")" -eq 1 ]
   # A release out after that is said again: Nova was current in between.
-  echo 1.0.0beta.1 >"$PKGVER"
+  pkgver-set 1.0.0beta.1
   run "$REPO_ROOT/src/cli/bin/nova-update-check" --notify
   [ "$output" = "available 1.0.0-beta.2 apps google-chrome visual-studio-code-bin" ]
   [ "$(grep -c '^nova-notification-send' "$CALLS")" -eq 2 ]
@@ -575,7 +590,7 @@ build_chrome() {
 
 @test "following candidates: switched on and off, and the check then offers them" {
   export NOVA_UPDATE_CANDIDATES="$SCRATCH/config/update-candidates" NOVA_UPDATE_CACHE="$SCRATCH/cache"
-  echo 1.0.0 >"$PKGVER"
+  pkgver-set 1.0.0
   # GitHub: v1.0.0 is the latest release, v1.1.0-rc.1 the newest of all.
   stub curl 'while (($#)); do [[ $1 == -o ]] && out=$2; url=$1; shift; done
     case $url in
@@ -605,7 +620,7 @@ build_chrome() {
 @test "following candidates, on a computer that runs one: until the next final release, said so" {
   export NOVA_UPDATE_CANDIDATES="$SCRATCH/config/update-candidates" NOVA_UPDATE_CACHE="$SCRATCH/cache"
   candidates() { "$REPO_ROOT/src/cli/bin/nova-update" --candidates "$@"; }
-  echo 1.0.0rc.17 >"$PKGVER"
+  pkgver-set 1.0.0rc.17
   [ "$(candidates)" = "This computer runs a test release: it gets test releases (candidates) until the next final release, then final releases only." ]
   [ "$(candidates on)" = "This computer now gets test releases (candidates) too." ]
   [ "$(candidates off)" = "This computer now gets final releases only, from the next final release on." ]
@@ -613,7 +628,7 @@ build_chrome() {
 
 @test "candidates: the newest release by version, whatever order GitHub lists them in" {
   export NOVA_UPDATE_CANDIDATES="$SCRATCH/config/update-candidates" NOVA_UPDATE_CACHE="$SCRATCH/cache"
-  echo 1.1.0rc.2 >"$PKGVER"
+  pkgver-set 1.1.0rc.2
   # A final shares its candidate's commit, so GitHub can list a later
   # candidate above it.
   stub curl 'while (($#)); do [[ $1 == -o ]] && out=$2; url=$1; shift; done
@@ -628,7 +643,7 @@ build_chrome() {
 
 @test "a draft of the release's own tag, listed above it, is not the release" {
   export NOVA_UPDATE_CANDIDATES="$SCRATCH/config/update-candidates" NOVA_UPDATE_CACHE="$SCRATCH/cache"
-  echo 1.1.0rc.2 >"$PKGVER"
+  pkgver-set 1.1.0rc.2
   # A token that may write the repository is shown drafts too. The draft has
   # no files yet; the published release has them.
   cat >"$SCRATCH/list.json" <<'JSON'
@@ -668,7 +683,7 @@ github_lists() { # tag...
 @test "a system installed from a candidate goes to the next final release, and leaves candidates there" {
   export NOVA_UPDATE_CANDIDATES="$SCRATCH/config/update-candidates" NOVA_UPDATE_CACHE="$SCRATCH/cache"
   check() { "$REPO_ROOT/src/cli/bin/nova-update" --check; }
-  echo 1.0.0rc.15 >"$PKGVER"
+  pkgver-set 1.0.0rc.15
   # A final newer than it is out, and a newer candidate after it: the final.
   github_lists 1.0.1-rc.1 1.0.0 1.0.0-rc.15
   [ "$(check)" = "available 1.0.0" ]
@@ -681,7 +696,7 @@ github_lists() { # tag...
   github_lists 1.0.0-rc.16 1.0.0-rc.15 0.9.0
   [ "$(check)" = "available 1.0.0-rc.16" ]
   # On that final, a candidate after it is not followed.
-  echo 1.0.0 >"$PKGVER"
+  pkgver-set 1.0.0
   github_lists 1.0.1-rc.1 1.0.0
   [ "$(check)" = current ]
   # Unless candidates are switched on, where it is.
@@ -689,7 +704,7 @@ github_lists() { # tag...
   github_lists 1.0.1-rc.1 1.0.0
   [ "$(check)" = "available 1.0.1-rc.1" ]
   # And on, a candidate installed follows the newest of all.
-  echo 1.0.0rc.15 >"$PKGVER"
+  pkgver-set 1.0.0rc.15
   github_lists 1.0.1-rc.1 1.0.0 1.0.0-rc.15
   [ "$(check)" = "available 1.0.1-rc.1" ]
 }
@@ -812,7 +827,7 @@ pinned() { # date
 }
 
 @test "stable machines reject candidate tags and pre-release flags from latest" {
-  echo 1.0.0 >"$PKGVER"
+  pkgver-set 1.0.0
   export NOVA_UPDATE_CACHE="$SCRATCH/cache" NOVA_UPDATE_CANDIDATES="$SCRATCH/candidates"
   stub curl 'while (($#)); do [[ $1 == -o ]] && out=$2; shift; done
     cp "$SCRATCH/latest.json" "$out"
@@ -843,7 +858,7 @@ pinned() { # date
 }
 
 @test "an interrupted update retries even when its nova package is already installed" {
-  echo 1.0.0beta.2 >"$PKGVER"
+  pkgver-set 1.0.0beta.2
   printf '# nova-release: v1.0.0-beta.2\n' >"$NOVA_REPOFILE"
   printf 'old repo' >"$NOVA_REPOFILE.nova-prev"
   run update
@@ -875,7 +890,7 @@ pinned() { # date
 }
 
 @test "the latest-release shortcut also waits for unfinished boot checks" {
-  echo 1.0.0beta.2 >"$PKGVER"
+  pkgver-set 1.0.0beta.2
   mkdir -p "$NOVA_UPDATE_SYNC_DIR.nova-prev"
   serve_release release.toml release.toml.sig
   cp "$SCRATCH/release.toml" "$SCRATCH/served/release.toml"
@@ -936,7 +951,7 @@ field() { jq -c ".$1" "$SCRATCH/run/status.json"; }
   export XDG_CACHE_HOME=$SCRATCH/cache
   build_chrome
   stub pacman 'case $2 in google-chrome) echo "google-chrome 141.0-1" ;; *) echo "nova $(cat "$PKGVER")-1" ;; esac'
-  stub nova-update-apply 'echo 1.0.0beta.2 >"$PKGVER"
+  stub nova-update-apply 'pkgver-set 1.0.0beta.2
     echo "==> pacman -Su --noconfirm"
     echo "The running kernel was replaced: restart to finish the update."
     echo "Nova is now on v1.0.0-beta.2."'
@@ -974,7 +989,7 @@ field() { jq -c ".$1" "$SCRATCH/run/status.json"; }
   fails grep -q '^nova-apps-install' "$CALLS"
   fails grep -q '^flatpak update' "$CALLS"
   # From Settings: the same, and the state says it was Nova alone.
-  : >"$CALLS"; echo 1.0.0beta.1 >"$PKGVER"
+  : >"$CALLS"; pkgver-set 1.0.0beta.1
   run settings_update --system-only
   [ "$status" -eq 0 ]
   [ "$(field state)" = '"done"' ]
@@ -987,7 +1002,7 @@ field() { jq -c ".$1" "$SCRATCH/run/status.json"; }
 }
 
 @test "Nova alone, already current: a repair is its one root step, with no app" {
-  echo 1.0.0beta.2 >"$PKGVER"
+  pkgver-set 1.0.0beta.2
   printf '%s\n' "Removing NVIDIA drivers this computer cannot use: nvidia-utils" >"$SCRATCH/repairs"
   build_chrome
   run settings_update --system-only
@@ -1157,7 +1172,7 @@ field() { jq -c ".$1" "$SCRATCH/run/status.json"; }
 }
 
 @test "Settings: an app whose recipe changed waits, says nothing, and nothing else is asked" {
-  echo 1.0.0beta.2 >"$PKGVER"
+  pkgver-set 1.0.0beta.2
   stub nova-apps-install 'case $1 in --build) echo "held visual-studio-code-bin" >>"$2/result" ;; esac'
   stub nova-notification-send
   run settings_update
@@ -1168,7 +1183,7 @@ field() { jq -c ".$1" "$SCRATCH/run/status.json"; }
 }
 
 @test "Settings: Nova already current, with nothing else to do, says nothing" {
-  echo 1.0.0beta.2 >"$PKGVER"
+  pkgver-set 1.0.0beta.2
   stub nova-notification-send
   run settings_update
   [ "$(field state)" = '"done"' ]
@@ -1177,7 +1192,7 @@ field() { jq -c ".$1" "$SCRATCH/run/status.json"; }
 }
 
 @test "Settings: with Nova current, a repair goes in the one root step with the apps" {
-  echo 1.0.0beta.2 >"$PKGVER"
+  pkgver-set 1.0.0beta.2
   printf '%s\n' "Removing NVIDIA drivers this computer cannot use: nvidia-utils" >"$SCRATCH/repairs"
   export XDG_CACHE_HOME=$SCRATCH/cache
   build_chrome
@@ -1190,7 +1205,7 @@ field() { jq -c ".$1" "$SCRATCH/run/status.json"; }
 }
 
 @test "Settings: with Nova current, an app updated is in the state, and not a notification" {
-  echo 1.0.0beta.2 >"$PKGVER"
+  pkgver-set 1.0.0beta.2
   build_chrome
   stub pacman 'case $2 in google-chrome) echo "google-chrome 141.0-1" ;; *) echo "nova $(cat "$PKGVER")-1" ;; esac'
   stub nova-notification-send
@@ -1223,7 +1238,7 @@ field() { jq -c ".$1" "$SCRATCH/run/status.json"; }
 }
 
 @test "Settings: a release that went in moves the session's services even when the rest failed" {
-  stub nova-update-apply 'echo 1.0.0beta.2 >"$PKGVER"; exit 3'
+  stub nova-update-apply 'pkgver-set 1.0.0beta.2; exit 3'
   stub nova-notification-send
   run settings_update
   [ "$(field state)" = '"failed"' ]
@@ -1258,7 +1273,7 @@ field() { jq -c ".$1" "$SCRATCH/run/status.json"; }
 
 @test "Settings: an app that did not go in is not remembered as built, and the run has problems" {
   build_chrome
-  stub nova-update-apply 'echo 1.0.0beta.2 >"$PKGVER"; exit 4'
+  stub nova-update-apply 'pkgver-set 1.0.0beta.2; exit 4'
   run settings_update
   [ "$status" -eq 4 ]
   [ "$(field state)" = '"problems"' ]
@@ -1272,7 +1287,7 @@ field() { jq -c ".$1" "$SCRATCH/run/status.json"; }
 
 @test "Settings: an app that did not build, beside a release that waits for a restart, says both" {
   stub nova-apps-install 'case $1 in --build) echo "failed visual-studio-code-bin" >>"$2/result" ;; esac'
-  stub nova-update-apply 'echo 1.0.0beta.2 >"$PKGVER"
+  stub nova-update-apply 'pkgver-set 1.0.0beta.2
     echo "The running kernel was replaced: restart to finish the update."'
   run settings_update
   [ "$status" -eq 4 ]
@@ -1288,7 +1303,7 @@ field() { jq -c ".$1" "$SCRATCH/run/status.json"; }
 @test "Settings: a run that ends ends as nova update would in a terminal" {
   run settings_update
   [ "$status" -eq 0 ]
-  echo 1.0.0beta.1 >"$PKGVER"
+  pkgver-set 1.0.0beta.1
   stub nova-update-apply 'exit 3'
   run settings_update
   [ "$status" -eq 3 ]
@@ -1711,7 +1726,7 @@ autoupdating() { # [n]
   [ "$status" -eq 0 ]
   grep -qx 'nova-update-apply --check-power' "$CALLS"
   fails grep -q -- '--battery-empty' "$CALLS"
-  : >"$CALLS"; echo 1.0.0beta.1 >"$PKGVER"
+  : >"$CALLS"; pkgver-set 1.0.0beta.1
   echo 11 >"$SCRATCH/empty"
   run update
   [ "$status" -eq 0 ]
@@ -1719,7 +1734,7 @@ autoupdating() { # [n]
   grep -qx 'nova-update-apply --check-power --battery-empty 11' "$CALLS"
   grep -qE '^nova-update-apply --tag v1\.0\.0-beta\.2 .*--battery-empty 11( |$)' "$CALLS"
   # What nova battery empty says that is no point goes nowhere.
-  : >"$CALLS"; echo 1.0.0beta.1 >"$PKGVER"
+  : >"$CALLS"; pkgver-set 1.0.0beta.1
   echo 'no battery' >"$SCRATCH/empty"
   run update
   [ "$status" -eq 0 ]
