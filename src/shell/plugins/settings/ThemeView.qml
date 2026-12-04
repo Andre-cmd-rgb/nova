@@ -87,13 +87,14 @@ Column {
   }
 
   // A background's tile: its thumbnail, outlined in the accent while it is
-  // the one in use. One with no thumbnail of its own (it could not be made)
-  // shows its name rather than the picture undecoded in the shell.
+  // the one in use. One with no thumbnail (nova-theme could not make one,
+  // and sends none) shows its name: the picture is never decoded in the
+  // shell, whatever a Pictures app put in Wallpapers.
   component BackgroundTile: Rectangle {
     id: tile
     required property var modelData
     readonly property bool current: root.appearance.background === modelData.file
-    readonly property bool shown: modelData.thumbnail !== modelData.path
+    readonly property bool shown: modelData.thumbnail !== "" && modelData.thumbnail !== modelData.path
     // The background this tile is, unless it is already.
     function choose() {
       if (!current) root.command(["nova-theme", "bg", "set", modelData.path], { background: modelData.file })
