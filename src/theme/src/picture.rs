@@ -33,7 +33,7 @@
 //! same bytes is taken for the same picture; one compared is never a link
 //! followed. Its name is the picture's own, without control characters.
 
-use std::ffi::{CStr, CString, OsStr};
+use std::ffi::{CStr, CString, OsStr, OsString};
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, ErrorKind, Read, Seek, SeekFrom, Write};
 use std::os::fd::{AsFd, AsRawFd, FromRawFd, OwnedFd};
@@ -576,6 +576,67 @@ impl Folder {
             Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
             Err(e) => Err(e),
         }
+    }
+
+    /// Its path, as it was opened by.
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    /// Whether <name> in it is a regular file, a link not followed.
+    pub fn has_file(&self, name: &OsStr) -> bool {
+        self.look(name)
+            .is_ok_and(|meta| meta.is_some_and(|m| m.is_file()))
+    }
+
+    /// A new file <name> in it, to write: never one that is there already,
+    /// a link included.
+    pub fn create_new(&self, name: &OsStr) -> io::Result<File> {
+        self.open_at(name, O_WRONLY | O_CREAT | O_EXCL, 0o644)
+    }
+
+    /// <from> in it named <to>, over what had that name: a link there is
+    /// replaced, never followed.
+    pub fn rename(&self, from: &OsStr, to: &OsStr) -> io::Result<()> {
+        let (from, to) = (c_name(from)?, c_name(to)?);
+        // SAFETY: an open folder and valid names.
+        done(unsafe {
+            renameat2(
+                self.fd.as_raw_fd(),
+                from.as_ptr(),
+                self.fd.as_raw_fd(),
+                to.as_ptr(),
+                0,
+            )
+        })
+    }
+
+    /// <name> removed from it, a link as itself; a folder is left.
+    pub fn remove(&self, name: &OsStr) -> io::Result<()> {
+        self.unlink(name)
+    }
+
+    /// The names in it.
+    pub fn names(&self) -> Vec<OsString> {
+        fs::read_dir(format!("/proc/self/fd/{}", self.fd.as_raw_fd()))
+            .map(|entries| entries.flatten().map(|e| e.file_name()).collect())
+            .unwrap_or_default()
+    }
+}
+
+/// The folder Nova's wallpaper is saved in (wallpaper::save).
+impl crate::wallpaper::Folder for Folder {
+    fn path(&self) -> &Path {
+        Folder::path(self)
+    }
+    fn create_new(&self, name: &OsStr) -> io::Result<File> {
+        Folder::create_new(self, name)
+    }
+    fn rename(&self, from: &OsStr, to: &OsStr) -> io::Result<()> {
+        Folder::rename(self, from, to)
+    }
+    fn remove(&self, name: &OsStr) -> io::Result<()> {
+        Folder::remove(self, name)
     }
 }
 

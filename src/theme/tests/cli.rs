@@ -62,24 +62,28 @@ impl Sandbox {
         )
         .unwrap();
         fs::set_permissions(&vips, fs::Permissions::from_mode(0o755)).unwrap();
-        // vips <operation> <in> <out> [options]: the picture copied as it is,
-        // and the screens changed to monitors.next, if `screens_after_a_draw`
-        // wrote one. hyprctl monitors -j: the screens in monitors.json,
-        // written by `screens`; none, as outside Hyprland, until then.
+        // vips copy stdin <kind>: the picture as it is, from the standard
+        // input to the standard output, and the screens changed to
+        // monitors.next, if `screens_after_a_draw` wrote one. hyprctl
+        // monitors -j: the screens in monitors.json, written by `screens`;
+        // none, as outside Hyprland, until then.
         // systemd-run [options] -- <command>: the call noted, and the
         // command run.
         for (stub, script) in [
             (
                 "vips",
                 format!(
-                    "cp \"$2\" \"$3\"\nnext=\"{}/monitors.next\"\n\
+                    "echo \"$*\" >> \"{0}/vips.log\"\n/usr/bin/cat\nnext=\"{0}/monitors.next\"\n\
                      [ ! -f \"$next\" ] || mv \"$next\" \"${{next%.next}}.json\"",
                     root.display()
                 ),
             ),
             (
                 "hyprctl",
-                format!("cat \"{}/monitors.json\" 2>/dev/null", root.display()),
+                format!(
+                    "/usr/bin/cat \"{}/monitors.json\" 2>/dev/null",
+                    root.display()
+                ),
             ),
             (
                 "systemd-run",
@@ -109,10 +113,24 @@ impl Sandbox {
 
     /// As run(), with <input> as its standard input.
     fn run_reading(&self, args: &[&str], input: Stdio) -> Output {
-        Command::new(env!("CARGO_BIN_EXE_nova-theme"))
+        self.run_after_reading("", args, input)
+    }
+
+    /// As run(), the shell running <first> before it, with the process number
+    /// nova-theme then has as $$, and the sandbox's root as $ROOT.
+    fn run_after(&self, first: &str, args: &[&str]) -> Output {
+        self.run_after_reading(first, args, Stdio::null())
+    }
+
+    fn run_after_reading(&self, first: &str, args: &[&str], input: Stdio) -> Output {
+        Command::new("/bin/sh")
+            .arg("-c")
+            .arg(format!("{first}\nexec \"$0\" \"$@\""))
+            .arg(env!("CARGO_BIN_EXE_nova-theme"))
             .args(args)
             .stdin(input)
             .env_clear()
+            .env("ROOT", &self.root)
             .env(
                 "PATH",
                 format!("{}:/usr/bin:/bin", self.root.join("bin").display()),
@@ -1591,6 +1609,131 @@ fn a_copy_that_cannot_be_saved_is_not_tried_again_until_the_next_login() {
     fs::remove_file(cache.join("wallpapers")).unwrap();
     s.ok(&["sharpen", "160x100"]);
     assert_ne!(s.background(), nord);
+}
+
+/// recheck107's attack: an app given the cache plants links where a drawing
+/// writes, by the names it writes (its process number guessed), or makes
+/// the copies' folder a link to one of the user's.
+#[test]
+fn a_copy_is_written_through_no_link_nor_into_a_folder_that_is_one() {
+    let s = Sandbox::new();
+    let (_, nord) = nova_wallpapers(&s);
+    s.ok(&["set", "nord"]);
+    let private = s.root.join("home/private");
+    fs::create_dir_all(&private).unwrap();
+    let keys = private.join("authorized_keys");
+    let bashrc = private.join("bashrc");
+    fs::write(&keys, "ssh-ed25519 AAAA the user\n").unwrap();
+    fs::write(&bashrc, "export PATH\n").unwrap();
+    let untouched = || {
+        assert_eq!(
+            fs::read_to_string(&keys).unwrap(),
+            "ssh-ed25519 AAAA the user\n"
+        );
+        assert_eq!(fs::read_to_string(&bashrc).unwrap(), "export PATH\n");
+    };
+    s.ok(&["sharpen", "160x100"]);
+    let first = s.background();
+    let name = first.file_name().unwrap().to_str().unwrap().to_owned();
+    let tag = name.strip_prefix("nord-160x100-100-").unwrap();
+    // The next copy's own name and its hidden ones, each a link.
+    let next = format!("nord-320x200-200-{tag}");
+    let plant = format!(
+        "c=$ROOT/home/.cache/nova/wallpapers p=$ROOT/home/private\n\
+         ln -s \"$p/authorized_keys\" \"$c/.{next}.$$.jpg\"\n\
+         ln -s \"$p/bashrc\" \"$c/.{next}.$$.ppm\"\n\
+         ln -s \"$p/bashrc\" \"$c/{next}\""
+    );
+    let out = s.run_after(&plant, &["sharpen", "320x200"]);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    untouched();
+    let copies = s.root.join("home/.cache/nova/wallpapers");
+    assert_eq!(s.background(), copies.join(&next));
+    let drawn = fs::symlink_metadata(copies.join(&next)).unwrap();
+    assert!(drawn.is_file());
+    assert!(fs::read(copies.join(&next))
+        .unwrap()
+        .starts_with(b"P6\n320 200\n255\n"));
+    assert!(s
+        .log("vips")
+        .lines()
+        .all(|l| l.starts_with("copy stdin .jpg[Q=")));
+    // No hidden file left, planted or not.
+    let hidden: Vec<String> = fs::read_dir(&copies)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
+        .filter(|n| n.starts_with('.'))
+        .collect();
+    assert!(hidden.is_empty(), "{hidden:?}");
+
+    // The folder a link to one of the user's, with a picture by a copy's
+    // name and files by copies' names in it: nothing is shown from it,
+    // drawn into it or removed from it.
+    let pictures = private.join("pictures");
+    fs::create_dir_all(&pictures).unwrap();
+    let theirs = ["holiday.jpg", "nord-2x2-2-v1-0123456789abcdef.jpg"];
+    for kept in theirs {
+        fs::write(pictures.join(kept), "theirs").unwrap();
+    }
+    fs::write(pictures.join(format!("nord-160x100-100-{tag}")), "theirs").unwrap();
+    fs::rename(&copies, s.root.join("home/.cache/nova/moved")).unwrap();
+    std::os::unix::fs::symlink(&pictures, &copies).unwrap();
+    let refused = s.run(&["sharpen", "480x300"]);
+    assert!(!refused.status.success());
+    assert!(String::from_utf8_lossy(&refused.stderr).contains("a link, which is not followed here"));
+    s.ok(&["refresh"]);
+    assert_eq!(s.background(), nord);
+    let mut left: Vec<String> = fs::read_dir(&pictures)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
+        .collect();
+    left.sort();
+    let mut expected: Vec<String> = theirs.iter().map(|n| n.to_string()).collect();
+    expected.push(format!("nord-160x100-100-{tag}"));
+    expected.sort();
+    assert_eq!(left, expected);
+    untouched();
+}
+
+#[test]
+fn a_picture_drawn_by_hand_is_written_through_no_link() {
+    let s = Sandbox::new();
+    let folder = s.root.join("home/Pictures/Wallpapers");
+    fs::create_dir_all(&folder).unwrap();
+    let keys = s.root.join("home/authorized_keys");
+    fs::write(&keys, "ssh-ed25519 AAAA the user\n").unwrap();
+    let colors = s.root.join("share/themes/catppuccin/colors.toml");
+    let out = folder.join("mine.jpg");
+    let plant = "w=$ROOT/home/Pictures/Wallpapers k=$ROOT/home/authorized_keys\n\
+                 ln -s \"$k\" \"$w/.mine.jpg.$$.jpg\"\nln -s \"$k\" \"$w/mine.jpg\"";
+    let drawn = s.run_after(
+        plant,
+        &[
+            "wallpaper",
+            colors.to_str().unwrap(),
+            out.to_str().unwrap(),
+            "160x100",
+        ],
+    );
+    assert!(
+        drawn.status.success(),
+        "{}",
+        String::from_utf8_lossy(&drawn.stderr)
+    );
+    assert_eq!(
+        fs::read_to_string(&keys).unwrap(),
+        "ssh-ed25519 AAAA the user\n"
+    );
+    assert!(fs::symlink_metadata(&out).unwrap().is_file());
+    assert!(fs::read(&out).unwrap().starts_with(b"P6\n160 100\n255\n"));
+    assert_eq!(fs::read_dir(&folder).unwrap().count(), 1);
+    assert!(s
+        .log("vips")
+        .contains("copy stdin .jpg[Q=95,subsample-mode=off,keep=none,optimize-coding]"));
 }
 
 #[test]
