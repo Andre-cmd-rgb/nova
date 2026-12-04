@@ -57,7 +57,7 @@ pub fn pick(
     let rows: Vec<String> = images
         .iter()
         .zip(thumbnails(paths, images))
-        .map(|(image, thumb)| format!("{}\t{}", image.display(), thumb.display()))
+        .map(|(image, thumb)| format!("{}\t{}", image.display(), shown(&thumb)))
         .collect();
 
     fs::create_dir_all(&paths.runtime).context(paths.runtime.display())?;
@@ -140,15 +140,18 @@ fn session_in(environ: &[u8]) -> Session {
     session_of(&vars)
 }
 
-/// A thumbnail for each image, generated in parallel where missing. An image
-/// whose thumbnail cannot be made is shown as itself, and so is each one when
-/// the folder is refused (a link, as an app given the cache could make it).
-pub fn thumbnails(paths: &Paths, images: &[PathBuf]) -> Vec<PathBuf> {
+/// A thumbnail for each image, generated in parallel where missing; none for
+/// one whose thumbnail cannot be made, nor for any when the folder is refused
+/// (a link, as an app given the cache could make it). The shell then shows
+/// the image by its name: it is never shown as itself, for the shell to
+/// decode (a picture in Wallpapers may be anything an app that can write to
+/// Pictures put there).
+pub fn thumbnails(paths: &Paths, images: &[PathBuf]) -> Vec<Option<PathBuf>> {
     let folder = match CacheDir::open(&paths.cache, "thumbnails") {
         Ok(folder) => folder,
         Err(e) => {
             eprintln!("nova-theme: {e}");
-            return images.to_vec();
+            return vec![None; images.len()];
         }
     };
     let planned: Vec<OsString> = images.iter().map(|i| thumbnail_name(i)).collect();
@@ -177,14 +180,18 @@ pub fn thumbnails(paths: &Paths, images: &[PathBuf]) -> Vec<PathBuf> {
     }
 
     prune(&folder, &planned);
-    images
-        .iter()
-        .zip(planned)
-        .map(|(i, t)| match folder.file(&t) {
-            Some(_) => folder.path().join(t),
-            None => i.clone(),
-        })
+    planned
+        .into_iter()
+        .map(|t| folder.file(&t).map(|_| folder.path().join(&t)))
         .collect()
+}
+
+/// A thumbnail as a row has it: its path, or nothing for none.
+pub fn shown(thumbnail: &Option<PathBuf>) -> String {
+    thumbnail
+        .as_ref()
+        .map(|t| t.display().to_string())
+        .unwrap_or_default()
 }
 
 /// `<hash>.jpg`, by the image's path, size and time.

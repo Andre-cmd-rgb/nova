@@ -116,7 +116,7 @@ pub fn list(paths: &Paths) -> Result<Vec<PathBuf>> {
 }
 
 /// `bg list --thumbnails`: each background, its thumbnail (made where it is
-/// missing; the picture itself where none can be), whose it is ("nova" or
+/// missing; empty where none can be), whose it is ("nova" or
 /// "user") and the file it is, as `bg current` prints the one in use;
 /// tab-separated.
 pub fn list_with_thumbnails(paths: &Paths) -> Result<Vec<String>> {
@@ -131,7 +131,7 @@ pub fn list_with_thumbnails(paths: &Paths) -> Result<Vec<String>> {
             format!(
                 "{}\t{}\t{}\t{}",
                 image.display(),
-                thumb.display(),
+                picker::shown(&thumb),
                 origin.word(),
                 real.display()
             )
