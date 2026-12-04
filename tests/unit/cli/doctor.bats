@@ -487,6 +487,23 @@ ram_firmware() { # line...
   [[ $output == *"      That is more than the firmware's list holds (16 places, 64 MiB in all): nova patch export saves the patch, to add after a reinstall."* ]]
 }
 
+@test "bad memory: a spot the firmware's list cannot have is said with why, and never asked for" {
+  echo 'root=PARTUUID=x rw memmap=4K$0x65c5f4000 memmap=4K$0x1d4e1a000 memmap=4K$0x2345000 memmap=4K$0x900000000' >"$NOVA_PROC/cmdline"
+  printf '%s\n' '00001000-0009ffff : System RAM' '00100000-6fffffff : System RAM' \
+    '100000000-87fffffff : System RAM' >"$NOVA_PROC/iomem"
+  # Where the kernel unpacks itself (main's memory test kept it), and past
+  # the end of the memory: nova patch ram refuses both.
+  ram_patch 'memmap=4K$0x65c5f4000' 'memmap=4K$0x1d4e1a000' 'memmap=4K$0x2345000' 'memmap=4K$0x900000000'
+  ram_firmware 'memmap=4K$0x65c5f4000'
+  run doctor
+  [[ $output == *"warn  this computer's firmware does not list 3 bad spots in memory that the memory patch keeps out of use, so a reinstall would lose them"$'\n'"      The firmware's list leaves out 0x2345000-0x2345fff, between 16 and 128 MiB, where the kernel unpacks itself at each start, which memmap= cannot keep it from. nova patch export saves the patch, to add after a reinstall."$'\n'"      The firmware's list leaves out 0x900000000-0x900000fff, past the end of this computer's memory, 0x880000000. nova patch export saves the patch, to add after a reinstall."$'\n'"      nova patch ram 0x1d4e1a000-0x1d4e1afff saves it there."* ]]
+  # Those alone: nothing to run.
+  ram_firmware 'memmap=4K$0x65c5f4000' 'memmap=4K$0x1d4e1a000'
+  run doctor
+  [[ $output == *"warn  this computer's firmware does not list 2 bad spots"* ]]
+  [[ $output != *"nova patch ram 0x"* ]]
+}
+
 @test "bad memory: a portable Nova checks the firmware's list is out of use, and asks for no patch" {
   write_file "$NOVA_PORTABLE_MARKER"
   ram_firmware 'memmap=4K$0x65c5f4000'
@@ -496,7 +513,11 @@ ram_firmware() { # line...
   [[ $output == *"--    1 bad spot in memory set aside after this start began"* ]]
 }
 
-@test "kernel faults: memory that reports errors, and different programs crashing, point to the memory test" {
+@test "kernel faults: memory that reports errors, and crashes at different places, point to the memory test" {
+  # One corrected error: a sign to watch.
+  kernel_says "100 EDAC MC0: 1 CE memory read error on CPU_SrcID#0_MC#0_Chan#1_DIMM#0 (channel:1 slot:0 page:0x65c5f4 offset:0xe18 grain:32)"
+  run doctor
+  [[ $output == *"warn  the memory corrected an error in what it held this boot: that can mean a module is failing, so watch for more"$'\n'"      nova patch ram test tests the memory at the next start"* ]]
   kernel_says "100 EDAC MC0: 1 CE memory read error on CPU_SrcID#0_MC#0_Chan#1_DIMM#0 (channel:1 slot:0 page:0x65c5f4 offset:0xe18 grain:32)" \
     "200 EDAC MC0: 1 CE memory read error on CPU_SrcID#0_MC#0_Chan#1_DIMM#0 (channel:1 slot:0 page:0x65c5f4 offset:0xe18 grain:32)"
   run doctor
@@ -519,17 +540,17 @@ ram_firmware() { # line...
     "150 Web Content[7171]: segfault at 8 ip 00007f0011223344 sp 00007ffd55667788 error 4 in libxul.so[7f0010000000+6000000]"
   run doctor
   [ "$status" -eq 0 ]
-  [[ $output == *"warn  4 different programs crashed in the last day (cc1plus, shellcheck, rustc, Web Content): that can mean bad memory, or a processor run past its limits"$'\n'"      nova patch ram test tests the memory at the next start"* ]]
+  [[ $output == *"warn  programs crashed at 4 different places in their code in the last day (cc1plus, shellcheck, rustc, Web Content): that can mean bad memory, or a processor run past its limits"$'\n'"      nova patch ram test tests the memory at the next start"* ]]
   # Only those of the last day: the kernel's last line from before then.
   echo '[  135.000000] kernel: usb 3-2: new high-speed USB device number 5 using xhci_hcd' >"$SCRATCH/kernel-day"
   run doctor
   [[ $output != *crashed* ]]
 }
 
-# As this P1's boot of 12-03 logged it: Hyprland at one address three times
-# (its own bug), then rustc, by its name and by its thread's (opt cgu.0), in
-# the library it shares: two programs, not three.
-@test "kernel faults: a program's own bug, and one program's threads, are not different programs crashing" {
+# As this P1's boot of 12-03 logged it, under an undervolt and with a bad
+# page in use: Hyprland at one place three times (its own bug, once), then
+# rustc and its thread opt cgu.0 at three places in libLLVM.
+@test "kernel faults: crashes at one place count once; scattered in one library they count each" {
   kernel_says "21178 Hyprland[1807466]: segfault at 2b0 ip 000055a2af3619b0 sp 00007ffe1cf313c8 error 4 in Hyprland[5b79b0,55a2aefb1000+b19000] likely on CPU 8 (core 0, socket 0)" \
     "21178 Code: 89 fb 48 8b 06 ff 90 c0 00 00 00 48 8b 44 24 08 64 48 2b 04 25 28 00 00 00 75 09 48 83 c4 10 48 89 d8 5b c3 e8 01 fd c4 ff 90 <f3> 0f 6f 86 b0 02 00 00 66 48 0f 7e c0 0f 11 07 48 85 c0 74 03 83" \
     "21238 Hyprland[1831211]: segfault at 2b0 ip 00005612289a19b0 sp 00007ffdc5ace518 error 4 in Hyprland[5b79b0,5612285f1000+b19000] likely on CPU 3 (core 3, socket 0)" \
@@ -540,17 +561,39 @@ ram_firmware() { # line...
     "29191 rustc[673600]: segfault at 0 ip 00007f97e443555a sp 00007f97e14fa290 error 4 in libLLVM.so.23.1[5c055a,7f97e43e1000+5bad000] likely on CPU 11 (core 3, socket 0)"
   run doctor
   [ "$status" -eq 0 ]
-  [[ $output != *crashed* ]]
-  # A third, in code of its own, makes three.
-  printf '[29300.000000] kernel: %s\n' "cc1plus[4242]: segfault at 0 ip 000055d1c0a0b1c2 sp 00007ffd2a3b4c50 error 4 in cc1plus[55d1c0800000+2000000]" >>"$SCRATCH/kernel-log"
+  [[ $output == *"warn  programs crashed at 4 different places in their code in the last day (Hyprland, rustc, opt cgu.0): that can mean bad memory, or a processor run past its limits"* ]]
+  # Hyprland's alone, three times at one place: a bug.
+  sed -i '/Hyprland/!d' "$SCRATCH/kernel-log"
   run doctor
-  [[ $output == *"warn  3 different programs crashed in the last day (Hyprland, rustc, cc1plus): that can mean bad memory"* ]]
+  [[ $output != *crashed* ]]
+
+  # Four programs, each at a place of its own in libc.
+  kernel_says "100 bash[1001]: segfault at 7f00 ip 00007f1111000100 sp 00007ffd00000000 error 4 in libc.so.6[9a100,7f1110f66000+175000] likely on CPU 1 (core 1, socket 0)" \
+    "200 python3[1002]: segfault at 10 ip 00007f2222000200 sp 00007ffd00000000 error 4 in libc.so.6[a2200,7f2221f5e000+175000] likely on CPU 2 (core 2, socket 0)" \
+    "300 make[1003]: segfault at 0 ip 00007f3333000300 sp 00007ffd00000000 error 6 in libc.so.6[b3300,7f3332f4d000+175000] likely on CPU 3 (core 3, socket 0)" \
+    "400 traps: git[1004] general protection fault ip:7f4444000400 sp:7ffd00000000 error:0 in libc.so.6[c4400,7f4443f3c000+175000]"
+  run doctor
+  [[ $output == *"warn  programs crashed at 4 different places in their code in the last day (bash, python3, make, git)"* ]]
 }
 
 @test "as root, the doctor drops the test seams before it reads one, NOVA_PATCH_RAM (a file it sources) among them" {
   local first
   first=$(grep -nE -m 1 '^[^#]*NOVA_' "$REPO_ROOT/src/cli/bin/nova-doctor")
   [[ $first == *"if ((EUID == 0)); then for seam in \$(compgen -e -X '!NOVA_*'); do unset \"\$seam\"; done; fi" ]]
+}
+
+@test "as root, the doctor sources Nova's own nova-patch-ram, not the file NOVA_PATCH_RAM names" {
+  unshare -r true 2>/dev/null || skip "no user namespaces here to run it as root"
+  # The doctor up to where it names the file, then what it has: run as
+  # root, the whole would look the real computer over.
+  local top=$SCRATCH/doctor-top
+  sed -n '1,/^RAM_LIB=/p' "$REPO_ROOT/src/cli/bin/nova-doctor" >"$top"
+  echo 'echo "lib=$RAM_LIB"; compgen -e -X "!NOVA_*" || true' >>"$top"
+  run env NOVA_PATCH_RAM="$SCRATCH/lib" unshare -r bash "$top"
+  [ "$status" -eq 0 ]
+  [ "$output" = "lib=/usr/lib/nova/nova-patch-ram" ]
+  run env NOVA_PATCH_RAM="$SCRATCH/lib" bash "$top"
+  [[ $output == "lib=$SCRATCH/lib"$'\n'* ]]
 }
 
 @test "JSON reports keep levels and repair lines, with the same failure status" {
