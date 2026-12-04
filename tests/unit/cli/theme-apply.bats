@@ -593,6 +593,46 @@ argv() { grep -vE '^[[:space:]]*//' "$1" | sed -E 's/,([[:space:]]*\})/\1/' | jq
   [ ! -e "$NOVA_GREETER_DIR/background" ]
 }
 
+# A copy of Nova's wallpaper drawn for the screens is mirrored as the
+# installed picture it was drawn from (greeter-copy swaps one for the other):
+# so the cache losing the copy leaves the greeter that picture, its link
+# asked about though it names nothing now. A picture deleted still leaves
+# none, and says nothing of it.
+@test "the greeter keeps Nova's wallpaper when the cache loses its copy for the screens" {
+  export NOVA_GREETER_DIR=$SCRATCH/greeter
+  mkdir -p "$NOVA_GREETER_DIR"
+  stub getent "echo \"user:x:$UID:$UID::$HOME:/bin/bash\""
+  local installed=$SCRATCH/share/nova/wallpapers/nord.jpg
+  local copy=$HOME/.cache/nova/wallpapers/nord-3840x2400-2400-0.jpg
+  write_file "$installed" 'nord as installed'
+  write_file "$copy" 'nord drawn for the screens'
+  ln -s "$copy" "$XDG_STATE_HOME/nova/current/background"
+  # greeter-copy, a stand-in for its swap: a link to a copy gives the
+  # installed picture, whether the copy is there or not.
+  stub nova-theme "if [[ \$1 == greeter-copy ]]; then
+    if [[ \$(readlink -- \"\$2\") == \"$HOME/.cache/nova/wallpapers/\"* ]]; then cat -- \"$installed\"; else cat -- \"\$2\"; fi
+    exit
+  fi
+  echo light"
+  run "$REPO_ROOT/src/cli/bin/nova-theme-apply" greeter
+  [ "$status" -eq 0 ]
+  [ "$(cat "$NOVA_GREETER_DIR/background")" = 'nord as installed' ]
+
+  rm "$copy"
+  : >"$CALLS"
+  run "$REPO_ROOT/src/cli/bin/nova-theme-apply" greeter
+  [ "$status" -eq 0 ]
+  grep -qx "nova-theme greeter-copy $XDG_STATE_HOME/nova/current/background" "$CALLS"
+  [ "$(cat "$NOVA_GREETER_DIR/background")" = 'nord as installed' ]
+  [ "$output" = "" ]
+
+  ln -sfn "$SCRATCH/photo.jpg" "$XDG_STATE_HOME/nova/current/background"
+  run "$REPO_ROOT/src/cli/bin/nova-theme-apply" greeter
+  [ "$status" -eq 0 ]
+  [ ! -e "$NOVA_GREETER_DIR/background" ]
+  [ "$output" = "" ]
+}
+
 # The greeter runs as a user of its own: what is mirrored for it is readable
 # by all, whatever the mode of the file it comes from or the umask.
 @test "the greeter's mirror is readable by all, from a photo kept private" {
