@@ -6,7 +6,8 @@ description = "Battery Life's record of how long this battery lasts (nova batter
 license = "MIT"
 rust-version = "1.89"
 
-# No crates, as everywhere in Nova. It runs every minute on battery and at
+# No crates, as everywhere in Nova (nova-sd only for the tests' helpers,
+# which never reaches the programs). It runs every minute on battery and at
 # each look at the battery panel, so it starts with libc alone: the kernel's
 # files are read directly, and the few programs it asks (journalctl,
 # upower, busctl) are asked only where their answer is needed.
@@ -22,3 +23,6 @@ path = "src/main.rs"
 [[bin]]
 name = "nova-battery-info"
 path = "src/bin/nova-battery-info.rs"
+
+[dev-dependencies]
+nova-sd = { path = "../sd" }

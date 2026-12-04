@@ -387,10 +387,7 @@ fn stubs(dir: &Path, answers: &Path) {
         ("systemd-ac-power", format!("#!/bin/bash\nexit $(cat {a}/ac)\n")),
     ];
     for (name, body) in scripts {
-        let p = dir.join(name);
-        fs::write(&p, body).unwrap();
-        use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(&p, fs::Permissions::from_mode(0o755)).unwrap();
+        nova_sd::testing::runnable(&dir.join(name), &body);
     }
 }
 

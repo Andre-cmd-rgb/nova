@@ -23,6 +23,9 @@ dependencies = [
 [[package]]
 name = "nova-battery"
 version = "1.0.0"
+dependencies = [
+ "nova-sd",
+]
 
 [[package]]
 name = "nova-calendar"
