@@ -250,7 +250,7 @@ Item {
     font { letterSpacing: Style.font.capsSpacing; weight: 600 }
     font.letterSpacing: Style.font.capsSpacing; maximumLineCount: 2
     Layout.fillWidth: true; Layout.columnSpan: wide ? 2 : 1
-    width: Style.space(10); x: parent.width - 20
+    width: Style.space(10); z: layers - 20
     sourceSize.width: hi ? 128 : 64
     width: Math.max(Style.space(40), 40)
     radius: Math.max(Style.space(4), Style.cornerRadius)
@@ -304,5 +304,60 @@ plugins/x/V.qml:53: size
 plugins/x/W.qml:8: size
 plugins/x/W.qml:9: corner
 plugins/x/W.qml:10: size
+EOF
+}
+
+@test "the check finds a gap, a pad, an inset or a place of its own, and leaves a count and a wait" {
+  # Found: 3 to 8 (a gap, a pad, a padX, an inset, a ringGap, a
+  # verticalInset), 9 and 10 (a place offset by a number of its own, as
+  # Capture's size label once was), 11 (a place of its own), 12 (a place
+  # picked), 13 (one named for a place). Not: 14 and 15 (scaled), 16 (a pad that
+  # multiplies), 17 (a pixel), 18 (a place of nought), 19 (a touchpad, no
+  # length), 20 (a count named a size), 21 (a wait, no motion), 22 (a z),
+  # 23 (a share of the width).
+  setup_scratch
+  mkdir -p "$SCRATCH/shell/plugins/x"
+  cat >"$SCRATCH/shell/plugins/x/G.qml" <<'EOF'
+Item {
+  Rectangle {
+    readonly property int gap: 8
+    readonly property real _pad: 12
+    property real padX: wide ? 14 : Style.space(10)
+    readonly property real inset: Math.max(16, edge)
+    property int ringGap: 6
+    readonly property real verticalInset: padding * 2 + 4
+    x: Math.max(0, Math.min(parent.width - width, cornerX + 12))
+    y: Math.max(0, Math.min(parent.height - height, cornerY - 12))
+    x: 24
+    y: atTop ? 0 : 40
+    readonly property real cornerX: pointX + 6
+    readonly property real cornerY: pointY + Style.space(12)
+    readonly property int gap: Style.space(8)
+    readonly property real _pad: 2 * Style.spacing.md
+    readonly property real _inset: 1
+    x: 0
+    property var touchpad: 4
+    property int pageSize: 20
+    property int holdDuration: 600
+    z: 10
+    x: parent.width / 3
+  }
+}
+EOF
+  run found "$SCRATCH/shell"
+  teardown_scratch
+  [ "$status" -eq 0 ]
+  diff <(printf '%s\n' "$output" | cut -d: -f1-3) - <<'EOF'
+plugins/x/G.qml:3: size
+plugins/x/G.qml:4: size
+plugins/x/G.qml:5: size
+plugins/x/G.qml:6: size
+plugins/x/G.qml:7: size
+plugins/x/G.qml:8: size
+plugins/x/G.qml:9: size
+plugins/x/G.qml:10: size
+plugins/x/G.qml:11: size
+plugins/x/G.qml:12: size
+plugins/x/G.qml:13: size
 EOF
 }

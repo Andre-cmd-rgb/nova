@@ -452,8 +452,8 @@ Item {
             readonly property real cornerX: capture.px - frame.area.x
             readonly property real cornerY: capture.py - frame.area.y
             visible: !!capture.selection && cornerX >= 0 && cornerX < parent.width && cornerY >= 0 && cornerY < parent.height
-            x: Math.max(0, Math.min(parent.width - width, cornerX + 12))
-            y: Math.max(0, Math.min(parent.height - height, cornerY + 12))
+            x: Math.max(0, Math.min(parent.width - width, cornerX + Style.space(12)))
+            y: Math.max(0, Math.min(parent.height - height, cornerY + Style.space(12)))
             width: sizeText.implicitWidth + Style.space(16)
             height: sizeText.implicitHeight + Style.space(8)
             radius: height / 2

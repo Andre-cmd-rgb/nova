@@ -10,8 +10,11 @@
 #           own, scaled or not, in any of those ways: it would be round in a
 #           square theme (Math.max(Style.space(4), Style.cornerRadius))
 #   size    a length (a property whose name ends in Width, Height, Size,
-#           Margin, Padding, Spacing or Offset) of 2 px or more as a number;
-#           it would not grow with the type and the spacing scale. Also one
+#           Margin, Padding, Spacing, Offset, Gap, Pad or Inset: gap, _pad,
+#           ringGap, verticalInset; not a count, pageSize) or a place (x, y,
+#           or a name that ends in X or Y: cornerX) of 2 px or more as a
+#           number; it would not grow with the type and the spacing scale.
+#           Also one
 #           that adds or takes such a number, before or after
 #           (words.implicitWidth + 20, 20 + x), picks one (current ? 2 : 1,
 #           wide ? Style.space(300) : 200), or is kept at least or at most
@@ -25,9 +28,9 @@
 #           scales itself
 #   motion  an animation's time, or a duration property declared, alone,
 #           added to or picked (slow ? 400 : 200), a control's fade's too; a
-#           time of nought, a pause's, a time worked out from a speed and
-#           kept at least a floor, or a key of a JavaScript object is no
-#           animation's
+#           time of nought, a pause's, a wait declared (holdDuration), a
+#           time worked out from a speed and kept at least a floor, or a key
+#           of a JavaScript object is no animation's
 #   frame   a floating card's frame (Border.surfaceSpec, popupSpec) of a
 #           width of its own
 #   pill    the pill's sizes or its face (pill-padding, pill-row-height,
@@ -191,6 +194,33 @@ function own(value, least, boundLeast) {
   return ""
 }
 
+# Whether the property <leaf> is a length: a width, a height, a size, a
+# margin, a padding, a spacing, an offset, a gap, a pad or an inset (gap,
+# _pad, padX, ringGap, verticalInset), not a touchpad.
+function length_(leaf) {
+  return leaf ~ /([wW]idth|[hH]eight|[sS]ize|[mM]argins?|[pP]adding|[sS]pacing|Offset)$/ \
+    || leaf ~ /^_?(gap|pad|inset)([XY]|Left|Right|Top|Bottom)?$/ \
+    || leaf ~ /[a-z0-9](Gap|Pad|Inset)([XY]|Left|Right|Top|Bottom)?$/
+}
+
+# Whether the property <leaf> is a place: x, y, or one named for one
+# (cornerX, _shiftY).
+function place(leaf) {
+  return leaf ~ /^[xy]$/ || leaf ~ /[a-z0-9][XY]$/
+}
+
+# Whether the property <leaf> is a count named a size: so many to a page, a
+# batch or a cache.
+function counted(leaf) {
+  return leaf ~ /^_?(page|batch|chunk|buffer|cache|pool|queue|history|sample)Size$/
+}
+
+# Whether the duration <name> is a wait, not a motion: how long a press is
+# held, or a thing stays.
+function waiting(name) {
+  return name ~ /([hH]old|[wW]ait|[lL]inger|[iI]dle|[dD]well|[sS]tay|[dD]elay)Duration$/
+}
+
 # The braces' stack: a QML object's (Item {, Behavior on x {) is a q, with
 # its type in <types>; a grouped property's (font {) a g, with its name; any
 # other (a function's, a JavaScript object's) a j.
@@ -239,7 +269,7 @@ function walk(line,   at, c, start) {
 
 # A property set or declared in <text>, judged: in a QML object or a
 # grouped property only, not in JavaScript.
-function judge(text,   top, head, name, value, declared, how) {
+function judge(text,   top, head, name, leaf, value, declared, how) {
   if (allowed) return
   top = substr(stack, length(stack))
   if (top == "j") return
@@ -274,9 +304,12 @@ function judge(text,   top, head, name, value, declared, how) {
       report(FNR, "size", "Style.spacing.panelWidth, a panel's (the default), or why this one differs")
     return
   }
-  # A length; not an image's decoding size, a line's height (a factor), or
-  # a bar button's margin, which it scales itself (Style.spaceReal(margin)).
-  if (name ~ /([wW]idth|[hH]eight|[sS]ize|[mM]argins?|[pP]adding|[sS]pacing|Offset)$/ && name !~ /(^|\.)(lineHeight|wordSpacing)$/ && name !~ /(^|\.)sourceSize(\.|$)/) {
+  # A length or a place; not an image's decoding size, a line's height (a
+  # factor), a count named a size (pageSize), or a bar button's margin,
+  # which it scales itself (Style.spaceReal(margin)).
+  leaf = name
+  sub(/^.*\./, "", leaf)
+  if ((length_(leaf) || place(leaf)) && leaf !~ /^(lineHeight|wordSpacing)$/ && name !~ /(^|\.)sourceSize(\.|$)/ && !counted(leaf)) {
     if (name == "margin" && (objectType() == "BarButton" || FILENAME ~ /(^|\/)Ui\/BarButton\.qml$/)) return
     how = own(unscaled(value), 2, 10)
     if (how == "alone") report(FNR, "size", "Style.space(px), or the Style.spacing value for it")
@@ -289,7 +322,7 @@ function judge(text,   top, head, name, value, declared, how) {
   # speed, kept at least a floor, is left alone (a tray menu's glide, the
   # media title's scroll). A pause's is a wait, not a motion. A control's
   # fade (Ui/ControlFace.qml), from rest to lit.
-  if ((name == "duration" && !declared && objectType() !~ /^PauseAnimation$/) || (declared && name ~ /[dD]uration$/) || name == "fade") {
+  if ((name == "duration" && !declared && objectType() !~ /^PauseAnimation$/) || (declared && name ~ /[dD]uration$/ && !waiting(name)) || name == "fade") {
     if (own(unscaled(value), 0.001, 0) != "") report(FNR, "motion", "a time of Style.motion")
   }
 }
