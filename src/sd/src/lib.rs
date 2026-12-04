@@ -7,7 +7,10 @@
 //! matched by their fields, followed as they come). Both give a descriptor
 //! to poll, so that a watcher sleeps until there is something for it. And
 //! the little JSON the daemons read and write (`json`): Hyprland's answers,
-//! the shell's, PipeWire's graph.
+//! the shell's, PipeWire's graph. And a folder of Nova's that another
+//! program of the account's can write to, the cache (`Folder`): files
+//! written whole and read where they are files, no link followed below the
+//! folder it starts from.
 //!
 //! ```no_run
 //! use nova_sd::{Bus, Value};
@@ -21,6 +24,7 @@
 mod bus;
 mod error;
 mod ffi;
+pub mod folder;
 mod journal;
 pub mod json;
 pub mod poll;
@@ -34,5 +38,6 @@ pub use bus::{
     ERROR_UNKNOWN_PROPERTY, NAME_ALLOW_REPLACEMENT, NAME_QUEUE, NAME_REPLACE_EXISTING,
 };
 pub use error::{Error, Result};
+pub use folder::Folder;
 pub use journal::{Change, Journal};
 pub use value::{split_signature, Value};

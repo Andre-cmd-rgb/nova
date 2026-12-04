@@ -19,8 +19,10 @@
 # and each is kept for half an hour (NOVA_UPDATE_CHECK_TTL, nova update
 # --check's time): the AUR's by nova apps install, shared with nova update
 # --check, and Flathub's here, for as long as the installation's apps are
-# the ones it was had for. --refresh asks both anew: the App Center's Check
-# Again, and its read after an update. Nothing is changed.
+# the ones it was had for (in ~/.cache/nova/, through nova-files, which an
+# app that can write to the cache cannot lead elsewhere). --refresh asks
+# both anew: the App Center's Check Again, and its read after an update.
+# Nothing is changed.
 
 set -euo pipefail
 
@@ -36,24 +38,33 @@ case $# in
   *) usage ;;
 esac
 
-CACHE=${XDG_CACHE_HOME:-$HOME/.cache}/nova
 TTL=${NOVA_UPDATE_CHECK_TTL:-1800}
 
+# Installed beside the file itself, whatever link ran it; in the source
+# tree, nova update's, in src/cli/bin.
+here=$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")
+files=$here/nova-files
+[[ -r $files ]] || files=$here/../../cli/bin/nova-files
+# shellcheck source=src/cli/bin/nova-files
+source "$files"
+
 # Flathub's updates for <scope>, whose apps are <have>: the answer kept for
-# them, while it is young enough, or a new one, kept. The installation's own
+# them (~/.cache/nova/flathub-updates-<scope>, through nova-files: an app
+# that can write to the cache gets no file of the user's written over),
+# while it is young enough, or a new one, kept. The installation's own
 # commit of each app is in <have>, so an update, or an app put in or taken
 # out, asks anew.
 flathub_newer() { # scope have
-  local file=$CACHE/flathub-updates-$1 at had now key answer
+  local kept at had now key answer
   printf -v now '%(%s)T' -1
   key=$(md5sum <<<"$2") key=${key%% *}
-  if ((!refresh)) && [[ -r $file ]] && { read -r at && read -r had; } <"$file" &&
+  if ((!refresh)) && kept=$(files_read cache nova "flathub-updates-$1") && { read -r at && read -r had; } <<<"$kept" &&
     [[ $at =~ ^[0-9]+$ && $had == "$key" ]] && ((now - at < TTL)); then
-    tail -n +3 "$file"
+    tail -n +3 <<<"$kept"
     return 0
   fi
   answer=$(flatpak remote-ls "--$1" --updates --app --columns=application,version 2>/dev/null) || return 1
-  { mkdir -p "$CACHE" && printf '%s\n%s\n%s\n' "$now" "$key" "$answer" >"$file.part" && mv -f "$file.part" "$file"; } 2>/dev/null || true
+  printf '%s\n%s\n%s\n' "$now" "$key" "$answer" | files_write cache nova "flathub-updates-$1" || true
   printf '%s\n' "$answer"
 }
 

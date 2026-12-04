@@ -141,6 +141,12 @@ for f in "$@"; do n=${{f##*/}}; echo "$n" >>"{}"; echo png >"${{out%/*}}/${{n%.*
 
 /// nova-apps-catalog --force, run on the computer.
 fn run(dir: &Path) -> std::process::Output {
+    computer_run(dir, "NOVA_APPS_CACHE", &dir.join("cache"))
+}
+
+/// nova-apps-catalog --force, run on the computer with <variable> (where the
+/// catalog is kept) set to <value>.
+fn computer_run(dir: &Path, variable: &str, value: &Path) -> std::process::Output {
     Command::new(BIN)
         .arg("--force")
         .env_clear()
@@ -150,7 +156,7 @@ fn run(dir: &Path) -> std::process::Output {
         )
         .env("HOME", dir.join("home"))
         .env("NOVA_PATH", dir.join("share"))
-        .env("NOVA_APPS_CACHE", dir.join("cache"))
+        .env(variable, value)
         .env("FLATPAK_USER_DIR", dir.join("flatpak"))
         .env("FLATPAK_SYSTEM_DIR", dir.join("no-system-flatpak"))
         .env("NOVA_APPS_SWCATALOG", dir.join("swcatalog"))
@@ -258,4 +264,66 @@ fn a_catalog_that_cannot_be_read_fails_the_whole_flathubs_first() {
             && gzip.ends_with("core.xml.gz: gzip could not read it\n"),
         "{gzip}"
     );
+}
+
+/// The names in <dir>, sorted.
+fn listed(dir: &Path) -> Vec<String> {
+    let mut names: Vec<String> = fs::read_dir(dir)
+        .unwrap()
+        .flatten()
+        .map(|e| e.file_name().into_string().unwrap())
+        .collect();
+    names.sort();
+    names
+}
+
+#[test]
+fn a_link_put_in_the_catalogs_folder_is_never_written_through() {
+    let dir = scratch("links");
+    computer(&dir, FLATHUB, EXTRA);
+    let cache = dir.join("xdg-cache");
+    // The user's files, which an app that can write to the cache (a
+    // Flatpak given xdg-cache) would have the catalog written over.
+    let home = dir.join("victim");
+    write(&home.join(".bashrc"), "mine");
+    write(&home.join(".ssh/authorized_keys"), "ssh-ed25519 mine");
+    // A link in place of a folder on the way: no catalog, and nothing there.
+    fs::create_dir_all(&cache).unwrap();
+    std::os::unix::fs::symlink(&home, cache.join("nova")).unwrap();
+    let output = computer_run(&dir, "XDG_CACHE_HOME", &cache);
+    assert!(!output.status.success());
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains("a link, which is not followed here"),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(listed(&home), [".bashrc", ".ssh"]);
+    // Links in place of its files and its folder of pages: replaced.
+    fs::remove_file(cache.join("nova")).unwrap();
+    fs::create_dir_all(cache.join("nova/apps")).unwrap();
+    std::os::unix::fs::symlink(home.join(".bashrc"), cache.join("nova/apps/list.json")).unwrap();
+    std::os::unix::fs::symlink(
+        home.join(".ssh/authorized_keys"),
+        cache.join("nova/apps/catalog.json"),
+    )
+    .unwrap();
+    std::os::unix::fs::symlink(home.join(".ssh"), cache.join("nova/apps/pages")).unwrap();
+    let output = computer_run(&dir, "XDG_CACHE_HOME", &cache);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(fs::read_to_string(home.join(".bashrc")).unwrap(), "mine");
+    assert_eq!(listed(&home.join(".ssh")), ["authorized_keys"]);
+    assert_eq!(
+        fs::read_to_string(home.join(".ssh/authorized_keys")).unwrap(),
+        "ssh-ed25519 mine"
+    );
+    let apps = cache.join("nova/apps");
+    assert!(fs::symlink_metadata(apps.join("list.json"))
+        .unwrap()
+        .is_file());
+    assert!(fs::symlink_metadata(apps.join("pages")).unwrap().is_dir());
+    let _ = fs::remove_dir_all(&dir);
 }

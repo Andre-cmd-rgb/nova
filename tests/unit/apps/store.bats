@@ -420,6 +420,29 @@ status_of() { # id field
   fails grep -q remote-ls "$CALLS"
 }
 
+@test "behind: Flathub's answer is never written through a link an app put in the cache" {
+  stub nova-apps-install 'true'
+  stub flatpak 'case "$1 $2" in
+    "list --user") printf "org.gimp.GIMP\t3.0.4\tGIMP\taaa\n" ;;
+    "list --system") ;;
+    "remote-ls --user") printf "org.gimp.GIMP\t3.0.6\n" ;;
+  esac'
+  printf 'mine\n' >"$SCRATCH/bashrc"
+  mkdir -p "$XDG_CACHE_HOME/nova" "$SCRATCH/victim"
+  # In place of the file, and of the part it was once written to first.
+  ln -s "$SCRATCH/bashrc" "$XDG_CACHE_HOME/nova/flathub-updates-user"
+  ln -s "$SCRATCH/bashrc" "$XDG_CACHE_HOME/nova/flathub-updates-user.part"
+  run nova-apps-behind
+  [ "$(jq -c '[.apps[] | .newer]' <<<"$output")" = '["3.0.6"]' ]
+  [ "$(cat "$SCRATCH/bashrc")" = mine ]
+  [ ! -L "$XDG_CACHE_HOME/nova/flathub-updates-user" ]
+  rm -r "$XDG_CACHE_HOME/nova"
+  ln -s "$SCRATCH/victim" "$XDG_CACHE_HOME/nova"
+  run nova-apps-behind
+  [ "$(jq -c '[.apps[] | .newer]' <<<"$output")" = '["3.0.6"]' ]
+  [ -z "$(ls -A "$SCRATCH/victim")" ]
+}
+
 @test "behind: Flathub's answer is kept half an hour, while its apps are the same; --refresh asks anew" {
   stub nova-apps-install 'echo "nova-apps-install $*" >>"$CALLS"'
   printf 'org.gimp.GIMP\t3.0.4\tGIMP\taaa\n' >"$SCRATCH/have"
