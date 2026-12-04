@@ -408,5 +408,74 @@ show 2 on DP-6" ]
     plug(l27h())"
   [ "$status" -eq 0 ] || { echo "$output"; false; }
   [ ! -e "$SCRATCH/ran" ]
-  ! grep -q '^move' <<<"$output"
+  fails grep -q '^move' <<<"$output"
+}
+
+# Where the displays go: as the arrangement kept for those same displays has
+# them (Settings → Displays, written into display-settings.lua by nova
+# monitor), as a Mac keeps one for the desk and one for the road.
+
+# Settings' rules as Andre's were on 12-03: the panel kept at 0x0 with the
+# lid open, the L27h-4A at 0x0 when it was the only display on.
+settings_rules() {
+  write_file "$TOGGLES/display-settings.lua" 'hl.monitor({ output = "eDP-1", mode = "3840x2400@60", position = "0x0", scale = 2, transform = 0 })
+hl.monitor({ output = "desc:Lenovo Group Limited L27h-4A UPHTD4K5", mode = "2560x1440@99.95", position = "0x0", scale = 1, transform = 0 })'"${1:+
+$1}"
+}
+
+@test "displays kept where they cover each other, with no arrangement for them: the panel stays, the other goes beside it" {
+  settings_rules
+  run hypr "monitors = { panel(), l27h() }
+    load_config('$catch_all')"
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [ "${lines[-1]}" = "monitor {mode=2560x1440@99.95,output=desc:Lenovo Group Limited L27h-4A UPHTD4K5,position=auto,scale=1,transform=0}" ]
+  # Each alone covers nothing.
+  run hypr "monitors = { l27h() }
+    load_config('$catch_all')"
+  [ "${#lines[@]}" -eq 3 ]
+}
+
+@test "the arrangement kept for the displays on is where they go, plugged in or at a reload" {
+  settings_rules 'if nova and nova.displays then nova.displays.arrangement({ ["eDP-1"] = "2560x240", ["desc:Lenovo Group Limited L27h-4A UPHTD4K5"] = "0x0" }) end
+if nova and nova.displays then nova.displays.arrangement({ ["eDP-1"] = "0x0", ["desc:Dell Inc. DELL U2723QE 1111"] = "1920x0" }) end'
+  run hypr "monitors = { panel(), l27h() }
+    load_config('$catch_all')"
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  # The L27h-4A is at 0x0 by its own rule already; the panel is moved.
+  [ "${lines[-1]}" = "monitor {mode=3840x2400@60,output=eDP-1,position=2560x240,scale=2,transform=0}" ]
+  run hypr "monitors = { panel() }
+    load_config('$catch_all')
+    print('-- plugged')
+    plug(l27h())
+    print('-- unplugged')
+    unplug('DP-5')
+    print('-- the Dell')
+    plug(display('DP-2', 'Dell Inc. DELL U2723QE 1111', { 597, 336 }, { '3840x2160@60' }))"
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [ "$(sed -n '/^-- plugged/,/^-- unplugged/p' <<<"$output" | grep -c 'output=eDP-1,position=2560x240')" -eq 1 ]
+  # Unplugged, the panel goes back to its own rule: Settings' rules again,
+  # last the panel's.
+  [ "$(sed -n '/^-- unplugged/,/^-- the Dell/p' <<<"$output" | grep '^monitor' | tail -2 | head -1)" = "monitor {mode=3840x2400@60,output=eDP-1,position=0x0,scale=2,transform=0}" ]
+  # The Dell's arrangement, with the panel where its rule has it already.
+  [ "$(sed -n '/^-- the Dell/,$p' <<<"$output" | tail -1)" = "monitor {mode=preferred,output=desc:Dell Inc. DELL U2723QE 1111,position=1920x0,scale=1.5}" ]
+}
+
+@test "an arrangement is of every display in it: the panel switched off, or a third display on, is another" {
+  settings_rules 'hl.monitor({ output = "eDP-1", disabled = true })
+if nova and nova.displays then nova.displays.arrangement({ ["eDP-1"] = "2560x240", ["desc:Lenovo Group Limited L27h-4A UPHTD4K5"] = "0x0" }) end
+if nova and nova.displays then nova.displays.arrangement({ ["desc:Dell Inc. DELL U2723QE 1111"] = "2560x0", ["desc:Lenovo Group Limited L27h-4A UPHTD4K5"] = "0x0" }) end'
+  run hypr "monitors = { panel(), l27h(), display('DP-2', 'Dell Inc. DELL U2723QE 1111', { 597, 336 }, { '3840x2160@60' }) }
+    load_config('$catch_all')"
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  fails grep -q 'position=2560x240' <<<"$output"
+  [ "${lines[-1]}" = "monitor {mode=preferred,output=desc:Dell Inc. DELL U2723QE 1111,position=2560x0,scale=1.5}" ]
+}
+
+@test "an arrangement that is not positions by displays is left out" {
+  settings_rules 'if nova and nova.displays then nova.displays.arrangement({ ["eDP-1"] = "2560x240", ["desc:Lenovo Group Limited L27h-4A UPHTD4K5"] = "here" }) end
+if nova and nova.displays then nova.displays.arrangement({ "0x0", "1x1" }) end'
+  run hypr "monitors = { panel(), l27h() }
+    load_config('$catch_all')"
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  fails grep -q '2560x240' <<<"$output"
 }
