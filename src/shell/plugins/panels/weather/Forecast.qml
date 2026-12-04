@@ -196,15 +196,17 @@ BarWidgetService {
   property string zoneAgreed: ""
   property string zoneSent: ""
 
+  // A zone agreed on again is passed on again where the last try failed.
   function countZone(zone) {
     if (pinned) {
       if (zone !== "") zoneAgreed = zone
-      return
+    } else {
+      if (!voteDue) return
+      voteDue = false
+      if (zone !== "" && zone === zoneVoted) zoneAgreed = zone
+      zoneVoted = zone
     }
-    if (!voteDue) return
-    voteDue = false
-    if (zone !== "" && zone === zoneVoted) zoneAgreed = zone
-    zoneVoted = zone
+    followZone()
   }
   onZoneAgreedChanged: followZone()
   onZoneFollowsChanged: {
@@ -220,10 +222,19 @@ BarWidgetService {
     zoneSetter.running = true
   }
 
-  // One at a time: a zone that came while one was being set goes next.
+  // One at a time: a zone that came while one was being set goes next. One
+  // refused (an administrator's session not the one in front) is not taken
+  // as sent: the next answer that agrees on it tries again, not this one
+  // at once, which would be refused as fast.
   Process {
     id: zoneSetter
-    onExited: forecast.followZone()
+    onExited: code => {
+      if (code !== 0) {
+        forecast.zoneSent = ""
+        return
+      }
+      forecast.followZone()
+    }
   }
 
   // ------------------------------------------------------ a place being set

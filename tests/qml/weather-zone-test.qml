@@ -1,5 +1,5 @@
 // stub: bin/curl weather-places
-// stub: bin/nova-time record
+// stub: bin/nova-time refusing
 import QtQuick
 import Quickshell
 import Quickshell.Io
@@ -36,6 +36,27 @@ ShellRoot {
     id: calls
     path: Quickshell.env("HOME") + "/stub-calls"
     blockAllReads: true
+    printErrors: false
+  }
+
+  FileView {
+    id: refusals
+    path: Quickshell.env("HOME") + "/refusals"
+    blockWrites: true
+    printErrors: false
+  }
+
+  FileView {
+    id: wttrDelay
+    path: Quickshell.env("HOME") + "/wttr-delay"
+    blockWrites: true
+    printErrors: false
+  }
+
+  FileView {
+    id: meteoDelay
+    path: Quickshell.env("HOME") + "/meteo-delay"
+    blockWrites: true
     printErrors: false
   }
 
@@ -110,21 +131,46 @@ ShellRoot {
   // each refresh.
   function flip() {
     guessesSetNothing(["Lisbon", "Rome", "Lisbon", "Rome", "Lisbon", "Rome", "Lisbon"],
-      "a guess that flips between two towns moves no zone", agree)
+      "a guess that flips between two towns moves no zone", slowFlip)
+  }
+
+  // The same with Open-Meteo slower than wttr.in: the answer each refresh
+  // asks for first, about the guess before, comes after the new guess.
+  function slowFlip() {
+    wttrDelay.setText("0.05\n")
+    meteoDelay.setText("0.6\n")
+    guessesSetNothing(["Rome", "Lisbon", "Rome", "Lisbon"], "with Open-Meteo slower than wttr.in too", () => {
+      wttrDelay.setText("0.3\n")
+      meteoDelay.setText("0\n")
+      agree()
+    })
   }
 
   function agree() {
     guess("Lisbon", () => waiter.when(() => sets().length === 2, "two guesses in a row that agree set their zone", () => {
       check("two guesses in a row that agree set their zone", sets().slice(1), ["nova-time zone --automatic Europe/Lisbon"])
-      pin()
+      refused()
     }))
+  }
+
+  // nova time refuses once (an administrator's session not the one in
+  // front): the next answer that agrees tries again.
+  function refused() {
+    refusals.setText("1\n")
+    guess("Rome", () => guess("Rome", () => waiter.when(() => sets().length === 3, "a zone agreed on is tried", () => {
+      guess("Rome", () => waiter.when(() => sets().length === 4, "and tried again at the next agreeing answer, as the try failed", () => {
+        check("a zone refused is tried again at the next answer that agrees", sets().slice(2),
+          ["nova-time zone --automatic Europe/Rome", "nova-time zone --automatic Europe/Rome"])
+        guessesSetNothing(["Rome"], "and once through, not again", pin)
+      }))
+    })))
   }
 
   function pin() {
     townFile.setText("Rome\n")
     forecast.place = { name: "Tokyo", latitude: 35.68, longitude: 139.69 }
-    waiter.when(() => sets().length === 3, "a place set sets its zone", () => {
-      check("a place set counts at once", sets().slice(2), ["nova-time zone --automatic Asia/Tokyo"])
+    waiter.when(() => sets().length === 5, "a place set sets its zone", () => {
+      check("a place set counts at once", sets().slice(4), ["nova-time zone --automatic Asia/Tokyo"])
       turnOff()
     })
   }
@@ -133,7 +179,7 @@ ShellRoot {
     fakeShell.shellConfig = {}
     forecast.place = { name: "Lisbon", latitude: 38.7, longitude: -9.1 }
     waiter.when(() => forecast.meteoZone === "Europe/Lisbon", "Open-Meteo answers about the new place", () => {
-      waiter.stays(() => sets().length === 3, "and off again, none is set", () => {
+      waiter.stays(() => sets().length === 5, "and off again, none is set", () => {
         console.log("DONE")
         Qt.quit()
       })
