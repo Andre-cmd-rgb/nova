@@ -163,7 +163,11 @@ Tue 01 Sep 02:01   99% → 57 %  1h 27m    20.3 W   3h 39m
 
 They live in `~/.config/nova-batterylife/config`, `KEY=value` a line. The
 shell reads the file as it changes, with `nova battery set` or by hand, so a
-new interval holds from then; nothing looks at it on a clock.
+new interval holds from then; nothing looks at it on a clock. `nova battery
+set` writes it whole, a new file renamed over it, so that the shell never
+reads it half written: it keeps its mode, and a link to it (a chain of them
+too) stays a link, written through; but a hard link to it is split, and its
+owner, ACLs and extended attributes are the new file's.
 
 The shell's part samples on its own cadence whatever is shown, as the record
 must be kept. Reading the record back, which walks the whole history, it
@@ -199,7 +203,9 @@ hibernate read them, but where the Bash version was wrong:
 - `forget empty` leaves `deaths.tsv` its mode, and `json --days` stops at
   ten years;
 - `version` is gone: it said "unknown", and `nova version` says the
-  release.
+  release;
+- `set` replaces the config by a rename (above), where the Bash version
+  rewrote it in place.
 
 `RESPONSE_SECONDS` is the half-life of the weighting behind the live
 estimate. Every interval counts for half as much as one `RESPONSE_SECONDS`
