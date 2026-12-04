@@ -44,6 +44,7 @@ Item {
 
   Calendars {
     id: storeItem
+    lock: typeof root.shell?.serviceFor === "function" ? root.shell.serviceFor("nova.lock") : null
     onItemsChanged: root.changed()
   }
 

@@ -95,8 +95,12 @@ calendar that takes tasks. Google's CalDAV has events only.
 ## Sync
 
 `nova-calendar-sync` keeps each calendar's file in step with its server: at
-login, every five minutes, when the network comes back, when the window opens,
-and a moment after an edit has been written to its file. Nothing syncs before
+login, every five minutes (fifteen on battery), when the network comes back,
+when the window opens, and a moment after an edit has been written to its
+file. Nothing syncs while the lock is up or the screens are dark: after the
+unlock, or a wake from sleep, a sync runs at once if the last is five minutes
+old by then (fifteen), or if the network came back meanwhile
+(`Commons/Rounds.qml`, `tests/qml/calendar-rounds-test.qml`). Nothing syncs before
 the boot's first unlock (`Commons/BootLock.qml`): a sync reads the accounts'
 passwords from the login keyring, which that unlock's password opens, and
 asked earlier, behind the lock, the keyring would ask for its password on a
