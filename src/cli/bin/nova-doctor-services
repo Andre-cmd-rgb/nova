@@ -86,26 +86,26 @@ in_words() {
 # One notification for the units newly failed, opening Settings' Software
 # Update, whose Check for problems has more; Flathub's automatic update
 # (nova-apps-autoupdate) one of its own, opening the App Center's Updates,
-# where Update All tries again. Fails when one could not be sent.
+# where Update All tries again. The units of each notice that went out are
+# added to the caller's sent; those of one that could not be sent are not,
+# and are said at the next run.
 say() { # "<scope> <unit>"...
-  local entry unit title status=0
-  local -a names=()
+  local entry unit title
+  local -a names=() others=()
   for entry; do
     unit=${entry#* }
     if [[ $unit == nova-apps-autoupdate.service ]]; then
-      nova-notification-send -u normal -g 󰀦 -- "Flathub's apps could not be updated automatically" \
+      ! nova-notification-send -u normal -g 󰀦 -- "Flathub's apps could not be updated automatically" \
         "Update All, in the App Center's Updates, tries again." \
-        --exec nova-shell shell summon nova.store '{"page":"updates"}' >/dev/null 2>&1 || status=1
+        --exec nova-shell shell summon nova.store '{"page":"updates"}' >/dev/null 2>&1 || sent+=("$entry")
     else
-      names+=("$(name_of "$unit")")
+      names+=("$(name_of "$unit")") others+=("$entry")
     fi
   done
-  if ((${#names[@]})); then
-    title="$(in_words "${names[@]}") stopped"
-    nova-notification-send -u normal -g 󰀦 -- "${title^}" "Settings → Software Update → Check for problems has more." \
-      --exec nova-shell shell summon nova.settings '{"page":"updates"}' >/dev/null 2>&1 || status=1
-  fi
-  return "$status"
+  ((${#names[@]})) || return 0
+  title="$(in_words "${names[@]}") stopped"
+  ! nova-notification-send -u normal -g 󰀦 -- "${title^}" "Settings → Software Update → Check for problems has more." \
+    --exec nova-shell shell summon nova.settings '{"page":"updates"}' >/dev/null 2>&1 || sent+=("${others[@]}")
 }
 
 # limine-snapper-sync's errors. Its unit does no work on Nova: the snapshots
@@ -135,7 +135,7 @@ snapshot_errors() {
 
 main() {
   local boot scope unit entry
-  local -a told=() now=() kept=() new=()
+  local -a told=() now=() kept=() new=() sent=()
   local -A failing=() said=()
   boot=$(<"$BOOT_ID")
   mkdir -p -- "${TOLD%/*}"
@@ -163,8 +163,10 @@ main() {
   for entry in "${now[@]}"; do
     [[ -n ${said[$entry]:-} ]] || new+=("$entry")
   done
-  # Not sent (no shell to show it): said at the next run instead.
-  if ((${#new[@]})) && say "${new[@]}"; then kept+=("${new[@]}"); fi
+  # Not sent (no shell to show it): said at the next run instead, each
+  # notice on its own, so that one sent is not sent again with the other.
+  ((${#new[@]} == 0)) || say "${new[@]}"
+  kept+=("${sent[@]}")
   [[ ${kept[*]} != "${told[*]}" ]] || return 0
   { echo "boot $boot"; ((${#kept[@]} == 0)) || printf '%s\n' "${kept[@]}"; } >"$TOLD.part"
   mv -f -- "$TOLD.part" "$TOLD"

@@ -202,6 +202,24 @@ services() { "$REPO_ROOT/src/cli/bin/nova-doctor-services"; }
   fails grep -q '^nova-notification-send' "$CALLS"
 }
 
+@test "of two notices, the one sent is not sent again with the one that could not be" {
+  failing user nova-apps-autoupdate.service
+  failing system nova-powerd.service
+  # The App Center's notice could not be sent; Settings' could.
+  stub nova-notification-send '[[ $* != *nova.store* ]]'
+  services
+  [ "$(told)" = 2 ]
+  : >"$CALLS"
+  stub nova-notification-send
+  services
+  # The next run: the one not sent, alone.
+  [ "$(told)" = 1 ]
+  grep -q "^nova-notification-send .*Flathub's apps could not be updated automatically" "$CALLS"
+  : >"$CALLS"
+  services
+  [ "$(told)" = 0 ]
+}
+
 @test "a unit Nova has no words for yet is still said" {
   failing user nova-something-new.service
   services
