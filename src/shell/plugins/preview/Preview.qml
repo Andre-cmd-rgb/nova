@@ -56,7 +56,7 @@ Item {
   readonly property bool pictured: (kind === "image" || kind === "pdf" || kind === "video" || kind === "audio")
     && picture.status === Image.Ready
   readonly property bool texted: kind === "text" && head !== ""
-  readonly property string iconSource: info ? Model.iconFor(info.icon, function (name) { return Quickshell.iconPath(name, true) }) : ""
+  readonly property string iconSource: info ? Model.iconFor(info.icon, Pictures.icon) : ""
 
   // The room on the focused screen, as the App Center takes it: what Hyprland
   // gives a window to fill, less a margin; and its scale, by which the room

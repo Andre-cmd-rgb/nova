@@ -17,7 +17,7 @@ Item {
 
   readonly property string source: {
     if (!app) return ""
-    var themed = app.iconName ? Quickshell.iconPath(app.iconName, true) : ""
+    var themed = Pictures.icon(app.iconName)
     if (themed) return themed
     return app.icon ? Util.fileUrl(app.icon) : ""
   }
