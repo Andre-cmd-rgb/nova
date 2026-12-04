@@ -201,6 +201,10 @@ cat >"$work/bin/pacman" <<STUB
 [ "\$*" = "-Q nova" ] && { echo "nova $version-1"; exit 0; }
 exec /usr/bin/pacman "\$@"
 STUB
+# nova update reads it from pacman's database rather than asking pacman: a
+# database of the pictures' own, with that nova in it alone.
+mkdir -p "$work/pacman-local/nova-$version-1"
+printf '%%NAME%%\nnova\n\n%%VERSION%%\n%s-1\n\n' "$version" >"$work/pacman-local/nova-$version-1/desc"
 printf '#!/bin/sh\nexit 0\n' >"$work/bin/nova-update"
 printf '# nova-release: %s\n' "$tag" >"$work/nova-repo"
 printf '# arch-date: 2026/11/01\n' >"$work/nova-mirrorlist"
@@ -1959,7 +1963,7 @@ env -i HOME="$work/home" XDG_RUNTIME_DIR="$work/run" LANG=C.UTF-8 TZ="$TZ" \
   NOVA_SANDBOXED="$sandboxed" TAG="$tag" NEXT="$next" \
   BATTERYLIFE_POWER_SUPPLY_DIR="$work/power_supply" NOVA_POWER_SUPPLY="$work/power_supply" \
   NOVA_RFKILL_PATH="$work/rfkill" NOVA_PROC="$work/proc" NOVA_SYS="$work/sys" NOVA_DMI_PATH="$work/dmi" \
-  NOVA_REPOFILE="$work/nova-repo" NOVA_MIRRORLIST="$work/nova-mirrorlist" \
+  NOVA_REPOFILE="$work/nova-repo" NOVA_MIRRORLIST="$work/nova-mirrorlist" NOVA_PACMAN_DB="$work/pacman-local" \
   XCURSOR_THEME=Nova XCURSOR_SIZE=24 \
   DBUS_SYSTEM_BUS_ADDRESS="unix:path=$work/run/system_bus_socket" \
   "${renderer[@]}" WORK="$work" BACKDROP="$backdrop" SHELL_DIR="$root/usr/share/nova/shell" PIXELS="$pixels" \

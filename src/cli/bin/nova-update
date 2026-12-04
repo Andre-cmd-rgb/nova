@@ -86,6 +86,14 @@ SYNC_DIR=${NOVA_UPDATE_SYNC_DIR:-/var/lib/pacman/sync}
 HERE=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 APPLY=${NOVA_UPDATE_APPLY:-$HERE/nova-update-apply}
 APPS=${NOVA_UPDATE_APPS:-$HERE/nova-apps-install}
+# pacman's database, read: the version of Nova installed (installed_pkgver),
+# by the library in the folder above this file's own (/usr/lib/nova, or
+# src/cli in the tree). Run through a link elsewhere, the folder above the
+# file the link names (scripts-alike.bats).
+PACMAN_LOCAL=${NOVA_PACMAN_LOCAL:-$HERE/../nova-pacman-local}
+[[ -r $PACMAN_LOCAL ]] || PACMAN_LOCAL=$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../nova-pacman-local
+# shellcheck source=src/cli/nova-pacman-local
+source "$PACMAN_LOCAL"
 CACHE_TTL=${NOVA_UPDATE_CHECK_TTL:-1800}
 CACHE_FILE=${NOVA_UPDATE_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/nova/update-check}
 CANDIDATES=${NOVA_UPDATE_CANDIDATES:-${XDG_CONFIG_HOME:-$HOME/.config}/nova/update-candidates}
@@ -125,11 +133,12 @@ is_prerelease() { [[ $1 =~ [0-9](alpha|beta|rc|pre) ]]; }
 # package's versions (1.0.0 is newer than 1.0.0-rc.15).
 tag_newer() { (($(vercmp "$(tag_pkgver "$1")" "$(tag_pkgver "$2")") > 0)); }
 
+# The nova package's pkgver, from pacman's database, not pacman -Q, which
+# starts seven programs of gpg's: the badge's check asks it each time.
 installed_pkgver() {
-  local line
-  if line=$(pacman -Q nova 2>/dev/null); then
-    line=${line#nova }
-    printf '%s' "${line%-*}"
+  local version
+  if version=$(pacman_local_version nova); then
+    printf '%s' "${version%-*}"
   else
     printf '0'
   fi
