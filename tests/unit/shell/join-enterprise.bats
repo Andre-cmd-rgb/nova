@@ -619,7 +619,7 @@ notes.crt" ]
   eventually no_trace
 }
 
-@test "a certificate of root's, the system's bundle as school guides give it, is taken by its path, never copied: no one else can change it, and a copy would go on trusting an authority the system has since dropped" {
+@test "a certificate of root's, the system's bundle as school guides give it, is taken by its path, where its links lead, never copied: no one else can change it, and a copy would go on trusting an authority the system has since dropped" {
   bundle=/etc/ssl/certs/ca-certificates.crt
   [ -s "$bundle" ]
   profile "$p6" 802-11-wireless 'eduroam (guide)' eduroam wpa-eap ttls pap 0 "$bundle" no '' yes '802-1x.altsubject-matches=DNS:radius.uni.it;802-1x.identity=old@uni.it'
@@ -627,9 +627,30 @@ notes.crt" ]
   [ "$output" = saved:uni.it ]
   run joining secret eduroam ana@uni.it wlp9s0 check ''
   [ "$status" -eq 0 ]
-  calls | grep 'connection add' | grep -q " 802-1x.auth-timeout 8 802-1x.ca-cert $bundle 802-1x.altsubject-matches DNS:radius.uni.it$"
+  calls | grep 'connection add' | grep -q " 802-1x.auth-timeout 8 802-1x.ca-cert $(realpath "$bundle") 802-1x.altsubject-matches DNS:radius.uni.it$"
   [ -z "$(ls -A "$certs" 2>/dev/null)" ]
   only_read
+}
+
+@test "a certificate, or a folder of them, reached by a link in a folder others can change is named in Nova's profile where the links lead: that link could be pointed elsewhere after the join, at a certificate of anyone's" {
+  bundle=/etc/ssl/certs/ca-certificates.crt
+  [ -s "$bundle" ]
+  mkdir -m 700 "$HOME/own"
+  mkdir -m 777 "$HOME/open"
+  ln -s "$HOME/open/bundle" "$HOME/own/bundle"
+  ln -s "$bundle" "$HOME/open/bundle"
+  ln -s "$HOME/open/certs" "$HOME/own/certs"
+  ln -s "${bundle%/*}" "$HOME/open/certs"
+  for given in "$HOME/own/bundle||802-1x.ca-cert $(realpath "$bundle")" \
+    "|802-1x.ca-path=$HOME/own/certs;|802-1x.ca-path $(realpath "${bundle%/*}")"; do
+    IFS='|' read -r cert others taken <<<"$given"
+    rm -f "$HOME/nmcli-profiles" "$HOME/stub-calls"
+    profile "$p6" 802-11-wireless 'eduroam (uni)' eduroam wpa-eap ttls pap 0 "$cert" no '' yes "${others}802-1x.altsubject-matches=DNS:radius.uni.it;802-1x.identity=old@uni.it"
+    run joining secret eduroam ana@uni.it wlp9s0 check ''
+    [ "$status" -eq 0 ]
+    calls | grep 'connection add' | grep -q " 802-1x.auth-timeout 8 $taken 802-1x.altsubject-matches DNS:radius.uni.it$"
+  done
+  [ -z "$(ls -A "$certs" 2>/dev/null)" ]
 }
 
 @test "the tests' NOVA_TEST_ROOT_UID counts only where no uid is root's, as in their sandbox: where root's is mapped, as in a session, a file of the uid it names is no one's to trust" {
@@ -720,7 +741,7 @@ notes.crt" ]
   chmod 644 "$dir/ca.pem"
   chmod 1777 "$HOME/sticky"
   printf 'a certificate\n' >"$HOME/sticky/ca.pem"
-  for given in "|802-1x.ca-path=$dir;|802-1x.ca-path $dir" "$HOME/sticky/ca.pem||802-1x.ca-cert $certs/U.crt" \
+  for given in "|802-1x.ca-path=$dir;|802-1x.ca-path $(realpath "$dir")" "$HOME/sticky/ca.pem||802-1x.ca-cert $certs/U.crt" \
     "$HOME/open/ca.pem||802-1x.ca-cert $certs/U.crt"; do
     IFS='|' read -r cert others taken <<<"$given"
     rm -f "$HOME/nmcli-profiles" "$HOME/stub-calls"
