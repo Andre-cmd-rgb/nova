@@ -28,12 +28,18 @@ layout() { # file id...
 setup_file() {
   if command -v cargo >/dev/null; then
     (cd "$REPO_ROOT" && cargo build --quiet --package nova-battery)
+  else
+    # Without cargo, a nova-battery left in target/ would be of other code.
+    export NOVA_BATTERY_UNBUILT=1
   fi
 }
 
 status_of() { # plugin
   local cli=$REPO_ROOT/src/shell/plugins/$1/bin/$1
-  [[ $1 != batterylife ]] || cli=${CARGO_TARGET_DIR:-$REPO_ROOT/target}/debug/nova-battery
+  if [[ $1 == batterylife ]]; then
+    [[ -z ${NOVA_BATTERY_UNBUILT:-} ]] || skip "needs cargo, to build nova-battery"
+    cli=${CARGO_TARGET_DIR:-$REPO_ROOT/target}/debug/nova-battery
+  fi
   run "$cli" indicator
 }
 

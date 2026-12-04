@@ -10,10 +10,14 @@ load ../test_helper
 setup_file() {
   if command -v cargo >/dev/null; then
     (cd "$REPO_ROOT" && cargo build --quiet --package nova-battery)
+  else
+    # Without cargo, a nova-battery left in target/ would be of other code.
+    export NOVA_BATTERY_UNBUILT=1
   fi
 }
 
 setup() {
+  [[ -z ${NOVA_BATTERY_UNBUILT:-} ]] || skip "needs cargo, to build nova-battery-info"
   setup_scratch
   export NOVA_POWER_SUPPLY="$SCRATCH/power_supply"
   BAT=$NOVA_POWER_SUPPLY/BAT0
