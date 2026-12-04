@@ -1,6 +1,6 @@
 //! Small filesystem and encoding helpers.
 
-use std::fs::{self, File};
+use std::fs::{self, File, TryLockError};
 use std::io::{self, ErrorKind};
 use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
@@ -100,6 +100,19 @@ pub fn lock(path: &Path) -> Result<File> {
     let file = File::create(path).context(path.display())?;
     file.lock().context(path.display())?;
     Ok(file)
+}
+
+/// As lock(), without waiting: none while another holds it.
+pub fn try_lock(path: &Path) -> Result<Option<File>> {
+    if let Some(dir) = path.parent() {
+        fs::create_dir_all(dir).context(dir.display())?;
+    }
+    let file = File::create(path).context(path.display())?;
+    match file.try_lock() {
+        Ok(()) => Ok(Some(file)),
+        Err(TryLockError::WouldBlock) => Ok(None),
+        Err(TryLockError::Error(e)) => Err(e).context(path.display()),
+    }
 }
 
 pub fn base64(bytes: &[u8]) -> String {
