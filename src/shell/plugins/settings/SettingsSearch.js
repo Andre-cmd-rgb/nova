@@ -30,6 +30,8 @@
 // The keywords a regular expression may follow: return /x/.test(a).
 const REGEX_AFTER = ["return", "typeof", "case", "in", "of", "instanceof", "new", "delete", "void",
   "throw", "yield", "await", "else", "do"]
+// Those whose condition, in brackets, a statement follows: if (x) /x/.test(a).
+const CONDITION_OF = ["if", "while", "for", "with"]
 
 // <text> with every comment as spaces and the inside of every string,
 // template and regular expression as spaces too, line breaks kept: the same
@@ -44,17 +46,37 @@ function skeleton(text) {
   const word = c => c === "_" || c === "$" || (c >= "a" && c <= "z") || (c >= "A" && c <= "Z") || (c >= "0" && c <= "9")
   let i = 0
   // The last character of code that is not a space, and where it is: a /
-  // after what ends a value (a name, a number, a closing bracket, a
-  // string) divides; after anything else (an operator, an opening bracket,
-  // =>, a keyword such as return) it starts a regular expression.
+  // after what ends a value (a name, a number, a ) or a ], a string)
+  // divides; after anything else (an operator, an opening bracket, =>, a
+  // keyword such as return, a block's }, the ) of an if's condition) it
+  // starts a regular expression.
   let last = ""
   let lastAt = -1
+  const wordBefore = (code, at) => {
+    let j = at
+    while (j >= 0 && word(code[j])) j--
+    return code.slice(j + 1, at + 1)
+  }
+  // Whether the ) at <at> closes an if's, a while's, a for's or a with's
+  // condition: found by its ( in the code read so far, its strings and
+  // regular expressions already blanked.
+  const closesCondition = at => {
+    const code = out.join("")
+    let depth = 0
+    let j = at
+    for (; j >= 0; j--) {
+      if (code[j] === ")") depth++
+      else if (code[j] === "(" && --depth === 0) break
+    }
+    j--
+    while (j >= 0 && space(code[j])) j--
+    return j >= 0 && CONDITION_OF.indexOf(wordBefore(code, j)) >= 0
+  }
   const opens = () => {
-    if (last === "") return true
-    if (!word(last)) return ")]}\"'`".indexOf(last) < 0
-    let j = lastAt
-    while (j >= 0 && word(text[j])) j--
-    return REGEX_AFTER.indexOf(text.slice(j + 1, lastAt + 1)) >= 0
+    if (last === "" || last === "}") return true
+    if (last === ")") return closesCondition(lastAt)
+    if (!word(last)) return "]\"'`".indexOf(last) < 0
+    return REGEX_AFTER.indexOf(wordBefore(text, lastAt)) >= 0
   }
   let m
   while ((m = special.exec(text)) !== null) {

@@ -309,6 +309,8 @@ Column {
   function plain(x) { return /[{]/.test(x) }
   function kind(x) { switch (x) { case /}/.test(x): return typeof /{/ } }
   readonly property var near: x => /[{]/.test(x) + /}/.source.length
+  function guard(x) { if (x) /[}]/.test(x); while (x) { x-- } /[}]/.test(x); return x }
+  function half(x) { return Math.max(x, 1) / 2 }
   Section {
     title: "CAMERA AND MICROPHONE"
     Toggle {
@@ -355,7 +357,7 @@ Column {
       ["row", "Wake on camera", "CAMERA AND MICROPHONE", [], true],
       ["row", "Wake word", "CAMERA AND MICROPHONE", ["At Home", "Away"], false],
       ["row", "Location services", "", [], true]],
-      "its view's sections, rows, details and options (from a property too), its Repeater's rows, and which may not show; past regular expressions after return, case, typeof, => and +; no label worked out, no button, no sheet, no question, nothing that says there is nothing")
+      "its view's sections, rows, details and options (from a property too), its Repeater's rows, and which may not show; past regular expressions after return, case, typeof, =>, +, an if's condition and a block, and divisions after brackets; no label worked out, no button, no sheet, no question, nothing that says there is nothing")
     same(whole.unread.map(left => left.why + ": " + left.label), ["script: not a row", "worked out: Label: ", "message: Keep these settings?",
       "message: No cameras", "sheet: Sheet row", "sheet: Another sheet's row"], "what it leaves out, and why")
     same(whole.commands, { privacy: [["nova-privacy", "--json"]] }, "the command a view names for the rows it lists as it runs")
