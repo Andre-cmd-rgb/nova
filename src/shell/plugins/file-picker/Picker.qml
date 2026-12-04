@@ -1170,7 +1170,11 @@ FloatingWindow {
 
           readonly property bool picked: win.chosen.hasOwnProperty(filePath)
           readonly property bool dim: win.picksFolders && !fileIsDir
-          readonly property bool image: !fileIsDir && Model.isImage(fileSuffix)
+          // A picture's thumbnail is the file itself. Qt's list leaves out
+          // a pipe, a socket and a device, but not a link to one, which it
+          // says has nothing in it: opened, a pipe would stall every
+          // picture the shell loads.
+          readonly property bool image: !fileIsDir && fileSize > 0 && Model.isImage(fileSuffix)
 
           width: list.width
           height: win.rowHeight
@@ -1212,6 +1216,8 @@ FloatingWindow {
               id: thumb
               anchors.fill: parent
               visible: status === Image.Ready
+              // picture-paths: a file in a folder the user opened, with
+              // something in it (`image`)
               source: row.image ? Model.fileUrl(row.filePath) : ""
               asynchronous: true
               cache: false
