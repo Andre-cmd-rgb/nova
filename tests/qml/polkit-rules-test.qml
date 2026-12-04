@@ -76,8 +76,11 @@ ShellRoot {
       test.check(answer(clock, id, {}, { active: false }) === "", "nor one in the background: " + id.split(".").pop())
       test.check(answer(clock, id, {}, { local: false }) === "", "nor one from far away: " + id.split(".").pop())
     }
-    for (const id of ["org.freedesktop.timedate1.set-time", "org.freedesktop.timedate1.set-local-rtc", "org.freedesktop.locale1.set-locale"])
-      test.check(answer(clock, id, {}, {}) === "", "not " + id + ": the clock set by hand asks for the password")
+    test.check(answer(clock, "org.freedesktop.timedate1.set-time", {}, {}) === "auth_admin",
+      "the clock set by hand asks for the password, each time")
+    test.check(answer(clock, "org.freedesktop.timedate1.set-time", {}, { groups: [], active: false }) === "auth_admin", "whoever asks")
+    for (const id of ["org.freedesktop.timedate1.set-local-rtc", "org.freedesktop.locale1.set-locale"])
+      test.check(answer(clock, id, {}, {}) === "", "not " + id)
 
     console.log("DONE")
     Qt.quit()

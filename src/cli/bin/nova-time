@@ -188,7 +188,7 @@ zone() {
   nova-shell -q nova.clock refresh || true
   IFS=$'\t' read -r city country < <(place_of "$zone")
   if $from_weather; then
-    nova-notification-send "Time zone changed to ${city}${country:+, $country}" "From the weather's place. Settings → Date & Time turns this off." || true
+    nova-notification-send "Time zone changed to ${city}${country:+, $country}" "Set from the weather's place. Turn this off in Settings → Date & Time." || true
   else
     echo "The time zone is ${city}${country:+, $country} ($zone)."
   fi

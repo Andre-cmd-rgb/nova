@@ -151,5 +151,5 @@ time_() { "$REPO_ROOT/src/cli/bin/nova-time" "$@"; }
   [ "$status" -eq 0 ]
   [ "$(wc -l <"$SCRATCH/offered")" -eq 5 ]
   grep -qx 'timedatectl set-timezone Europe/Lisbon' "$CALLS"
-  grep -qx 'notify Timezone is now set to Europe/Lisbon' "$CALLS"
+  grep -qx 'notify The time zone is Lisbon, Portugal (Europe/Lisbon).' "$CALLS"
 }

@@ -5,11 +5,17 @@
 // wants an administrator's password for both; so the person at the computer
 // (active, local, an administrator: wheel) may, through timedated alone,
 // which checks the zone is one it has. Setting the clock by hand stays behind
-// the password: a clock set wrong breaks every certificate and log.
+// the password, asked each time: timedated's policy would keep the yes for
+// five minutes (auth_admin_keep), and no Nova action keeps one
+// (tests/unit/tools/installed-tree.bats). A clock set wrong breaks every
+// certificate and log.
 polkit.addRule(function (action, subject) {
   if ((action.id == "org.freedesktop.timedate1.set-timezone" ||
        action.id == "org.freedesktop.timedate1.set-ntp") &&
       subject.active && subject.local && subject.isInGroup("wheel")) {
     return polkit.Result.YES;
+  }
+  if (action.id == "org.freedesktop.timedate1.set-time") {
+    return polkit.Result.AUTH_ADMIN;
   }
 });
