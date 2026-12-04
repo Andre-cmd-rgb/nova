@@ -464,6 +464,12 @@ ram_firmware() { # line...
   run doctor
   [[ $output == *"warn  this computer's firmware lists bad memory in a newer form than this Nova reads, so whether that memory is out of use is not checked"$'\n'"      nova update brings the Nova that reads it."* ]]
   [[ $output != *damaged* && $output != *"does not list"* ]]
+  # One that cannot be read: not called damaged, nor asked for again.
+  rm "$NOVA_SYS/firmware/efi/efivars/NovaBadMemory-0757137a-3a33-42ca-a5e5-37c9e5a351b3"
+  mkdir "$NOVA_SYS/firmware/efi/efivars/NovaBadMemory-0757137a-3a33-42ca-a5e5-37c9e5a351b3"
+  run doctor
+  [[ $output == *"warn  the list of bad memory in this computer's firmware could not be read, so whether that memory is out of use is not checked"* ]]
+  [[ $output != *damaged* && $output != *"does not list"* ]]
 }
 
 @test "bad memory: what the firmware cannot list is said with why, not asked for again" {
@@ -488,9 +494,18 @@ ram_firmware() { # line...
 }
 
 @test "bad memory: a spot the firmware's list cannot have is said with why, and never asked for" {
+  local n=0 start end
   echo 'root=PARTUUID=x rw memmap=4K$0x65c5f4000 memmap=4K$0x1d4e1a000 memmap=4K$0x2345000 memmap=4K$0x900000000' >"$NOVA_PROC/cmdline"
-  printf '%s\n' '00001000-0009ffff : System RAM' '00100000-6fffffff : System RAM' \
-    '100000000-87fffffff : System RAM' >"$NOVA_PROC/iomem"
+  # As anyone but root reads them: the kernel's map in 0s, the firmware's
+  # (/sys/firmware/memmap) as it is.
+  printf '%s\n' '00000000-00000000 : System RAM' '00000000-00000000 : System RAM' >"$NOVA_PROC/iomem"
+  for start in 0x0:0x9efff 0x100000:0x6fffffff 0x100000000:0x87fffffff; do
+    mkdir -p "$NOVA_SYS/firmware/memmap/$n"
+    echo "${start%:*}" >"$NOVA_SYS/firmware/memmap/$n/start"
+    echo "${start#*:}" >"$NOVA_SYS/firmware/memmap/$n/end"
+    echo 'System RAM' >"$NOVA_SYS/firmware/memmap/$n/type"
+    n=$((n + 1))
+  done
   # Where the kernel unpacks itself (main's memory test kept it), and past
   # the end of the memory: nova patch ram refuses both.
   ram_patch 'memmap=4K$0x65c5f4000' 'memmap=4K$0x1d4e1a000' 'memmap=4K$0x2345000' 'memmap=4K$0x900000000'
@@ -532,7 +547,7 @@ ram_firmware() { # line...
     "110 cc1plus[4243]: segfault at 7f00 ip 000055d1c0a0b1c2 sp 00007ffd2a3b4c50 error 6 in cc1plus[55d1c0800000+2000000]" \
     "120 cc1plus[4244]: segfault at 18 ip 000055d1c0a0b1c2 sp 00007ffd2a3b4c50 error 4 in cc1plus[55d1c0800000+2000000]"
   run doctor
-  [[ $output != *crashed* ]]
+  [[ $output != *"different places"* ]]
   # Different ones, at random places: memory, or a processor run past its limits.
   kernel_says "100 cc1plus[4242]: segfault at 0 ip 000055d1c0a0b1c2 sp 00007ffd2a3b4c50 error 4 in cc1plus[55d1c0800000+2000000]" \
     "130 traps: shellcheck[5151] general protection fault ip:7f3a1b2c3d4e sp:7ffd2a3b4c50 error:0 in libc.so.6[7f3a1b200000+170000]" \
@@ -540,11 +555,16 @@ ram_firmware() { # line...
     "150 Web Content[7171]: segfault at 8 ip 00007f0011223344 sp 00007ffd55667788 error 4 in libxul.so[7f0010000000+6000000]"
   run doctor
   [ "$status" -eq 0 ]
-  [[ $output == *"warn  programs crashed at 4 different places in their code in the last day (cc1plus, shellcheck, rustc, Web Content): that can mean bad memory, or a processor run past its limits"$'\n'"      nova patch ram test tests the memory at the next start"* ]]
+  [[ $output == *"warn  crashes at 4 different places in the last day (cc1plus once; libc.so.6 once, from shellcheck; librustc_driver.so once, from rustc; libxul.so once, from Web Content): crashes spread over different places can come from bad memory, or a processor run past its limits"$'\n'"      nova patch ram test tests the memory at the next start"* ]]
+  # Undervolted: that first.
+  stub nova-power-undervolt 'echo "{\"core\":-80,\"cache\":-70,\"state\":\"applied\",\"reason\":null,\"intel\":true}"'
+  run doctor
+  [[ $output == *"crashes spread over different places can come from bad memory, or a processor run past its limits"$'\n'"      The CPU is undervolted by -80 mV on the core and -70 mV on the cache, which does this too: nova power undervolt off takes it off."$'\n'"      nova patch ram test tests the memory at the next start"* ]]
+  rm "$SCRATCH/bin/nova-power-undervolt"
   # Only those of the last day: the kernel's last line from before then.
   echo '[  135.000000] kernel: usb 3-2: new high-speed USB device number 5 using xhci_hcd' >"$SCRATCH/kernel-day"
   run doctor
-  [[ $output != *crashed* ]]
+  [[ $output != *"different places"* ]]
 }
 
 # As this P1's boot of 12-03 logged it, under an undervolt and with a bad
@@ -561,11 +581,18 @@ ram_firmware() { # line...
     "29191 rustc[673600]: segfault at 0 ip 00007f97e443555a sp 00007f97e14fa290 error 4 in libLLVM.so.23.1[5c055a,7f97e43e1000+5bad000] likely on CPU 11 (core 3, socket 0)"
   run doctor
   [ "$status" -eq 0 ]
-  [[ $output == *"warn  programs crashed at 4 different places in their code in the last day (Hyprland, rustc, opt cgu.0): that can mean bad memory, or a processor run past its limits"* ]]
+  [[ $output == *"warn  crashes at 4 different places in the last day (libLLVM.so.23.1 3 times, from rustc; Hyprland once): crashes spread over different places can come from bad memory, or a processor run past its limits"* ]]
+  # Three places warn; two do not.
+  sed -i '/rustc\[673600\]/d' "$SCRATCH/kernel-log"
+  run doctor
+  [[ $output == *"warn  crashes at 3 different places in the last day (libLLVM.so.23.1 twice, from rustc; Hyprland once)"* ]]
+  sed -i '/opt cgu.0/d' "$SCRATCH/kernel-log"
+  run doctor
+  [[ $output != *"different places"* ]]
   # Hyprland's alone, three times at one place: a bug.
   sed -i '/Hyprland/!d' "$SCRATCH/kernel-log"
   run doctor
-  [[ $output != *crashed* ]]
+  [[ $output != *"different places"* ]]
 
   # Four programs, each at a place of its own in libc.
   kernel_says "100 bash[1001]: segfault at 7f00 ip 00007f1111000100 sp 00007ffd00000000 error 4 in libc.so.6[9a100,7f1110f66000+175000] likely on CPU 1 (core 1, socket 0)" \
@@ -573,7 +600,7 @@ ram_firmware() { # line...
     "300 make[1003]: segfault at 0 ip 00007f3333000300 sp 00007ffd00000000 error 6 in libc.so.6[b3300,7f3332f4d000+175000] likely on CPU 3 (core 3, socket 0)" \
     "400 traps: git[1004] general protection fault ip:7f4444000400 sp:7ffd00000000 error:0 in libc.so.6[c4400,7f4443f3c000+175000]"
   run doctor
-  [[ $output == *"warn  programs crashed at 4 different places in their code in the last day (bash, python3, make, git)"* ]]
+  [[ $output == *"warn  crashes at 4 different places in the last day (libc.so.6 4 times, from bash)"* ]]
 }
 
 @test "as root, the doctor drops the test seams before it reads one, NOVA_PATCH_RAM (a file it sources) among them" {

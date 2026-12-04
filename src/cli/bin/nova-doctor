@@ -653,21 +653,24 @@ kernel_faults() { # <since>: the kernel's time a day ago, or nothing
     # before it was: the file the kernel names after " in " (the program, or
     # a library) and the offset in it, "libc.so.6[9a100" of "in
     # libc.so.6[9a100,7f1110f66000+175000]"; the file alone from a kernel
-    # that gives no offset, and the name of the program where it names no
-    # file. The programs by name, the first five said.
-    function crashed(name, rest,   place) {
+    # that gives no offset, and the name of the program (or of its thread)
+    # where it names no file. Each file is said with how many places in it,
+    # and the program that crashed there first, where that is another.
+    function crashed(name, rest,   file, place) {
       if (since != "" && t <= since) return
-      place = name
+      gsub(/[[:cntrl:]]/, "?", name)
+      file = name
+      if (match(rest, / in [^ []+\[/)) file = substr(rest, RSTART + 4, RLENGTH - 5)
+      gsub(/[[:cntrl:]]/, "?", file)
+      place = file
       if (match(rest, / in [^ []+\[[0-9a-f]+,/)) place = substr(rest, RSTART + 4, RLENGTH - 5)
-      else if (match(rest, / in [^ []+\[/)) place = substr(rest, RSTART + 4, RLENGTH - 5)
       if (place in crashed_at) return
       crashed_at[place] = 1
       places++
-      gsub(/[[:cntrl:]]/, "?", name)
-      if (name in program) return
-      program[name] = 1
-      if (++programs <= 5) names = names (names == "" ? "" : ", ") name
+      if (!(file in in_file)) { files[++file_count] = file; first_from[file] = name }
+      in_file[file]++
     }
+    function times(n) { return n == 1 ? "once" : n == 2 ? "twice" : n " times" }
     # "[   12.345678] kernel: amdgpu 0000:03:00.0: ring ...", as
     # journalctl -o short-monotonic writes it: the driver, the device and its
     # message, a line with no time counting at 0.
@@ -798,7 +801,19 @@ kernel_faults() { # <since>: the kernel's time a day ago, or nothing
         if ((key in failed) || count[key] >= least[k[1]])
           print rank[k[1]] "\t" k[1] "\t" (k[1] == "bluetooth" ? hci : k[2]) "\t" count[key] "\t" ((key in failed) ? 1 : 0) "\t" more[key]
       }
-      if (places >= 3) print rank["crash"] "\tcrash\t" names "\t" places "\t0\t" programs
+      # The files, most places first, the first four said.
+      if (places >= 3) {
+        for (n = 1; n <= file_count && n <= 4; n++) {
+          best = 0
+          for (i = 1; i <= file_count; i++)
+            if (!(i in told) && (best == 0 || in_file[files[i]] > in_file[files[best]])) best = i
+          told[best] = 1
+          f = files[best]
+          crashes = crashes (crashes == "" ? "" : "; ") f " " times(in_file[f]) (first_from[f] != f ? ", from " first_from[f] : "")
+        }
+        if (file_count > 4) crashes = crashes "; and " (file_count - 4) " more"
+        print rank["crash"] "\tcrash\t" crashes "\t" places "\t0\t" file_count
+      }
     }
   ' | sort -t $'\t' -k1,1n -k3,3 | cut -f2-
 }
@@ -921,9 +936,8 @@ check_kernel_faults() {
       crash)
         also=()
         [[ $undervolt_state != applied ]] || also=("The CPU is undervolted by $undervolt_offset, which does this too: nova power undervolt off takes it off.")
-        ((more <= 5)) || dev+=", and $((more - 5)) more"
-        report warn "programs crashed at $count different places in their code in the last day ($dev): that can mean bad memory, or a processor run past its limits" \
-          "$memory_test" "${also[@]}" "$bundle_line"
+        report warn "crashes at $count different places in the last day ($dev): crashes spread over different places can come from bad memory, or a processor run past its limits" \
+          "${also[@]}" "$memory_test" "$bundle_line"
         ;;
     esac
   done <<<"$faults"
@@ -1015,6 +1029,7 @@ check_bad_memory() {
     0) ;;
     2) report warn "this computer's firmware lists bad memory in a newer form than this Nova reads, so whether that memory is out of use is not checked" \
       "nova update brings the Nova that reads it." ;;
+    3) report warn "the list of bad memory in this computer's firmware could not be read, so whether that memory is out of use is not checked" ;;
     *) report warn "the list of bad memory in this computer's firmware is damaged, so a reinstall would not keep it" \
       "nova patch ram <address> writes it again; nova patch remove ram takes it out." ;;
   esac
@@ -1025,7 +1040,7 @@ check_bad_memory() {
     [[ -z $missing ]] || report warn "this computer's firmware lists $(ram_spots "$missing") in memory that the memory patch does not keep out of use" \
       "nova patch ram $(ram_addresses "$missing") keeps $(it_them "$missing") out of use, now and at every start."
     unsaved=$(ram_subtract "$patch" "$firmware")
-    if ((status != 2)) && [[ -n $unsaved && -d $(ram_efivars) ]]; then
+    if ((status < 2)) && [[ -n $unsaved && -d $(ram_efivars) ]]; then
       mapfile -t how < <(unsaved_how "$known" "$unsaved")
       report warn "this computer's firmware does not list $(ram_spots "$unsaved") in memory that the memory patch keeps out of use, so a reinstall would lose $(it_them "$unsaved")" \
         "${how[@]}"
