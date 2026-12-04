@@ -284,17 +284,19 @@ stops_on() { # serial|parallel signal number [script]
 # The builds end in another order than they started: linux-lts's image,
 # the first, ends after linux-nova's fallback, once the last build has
 # started in that one's place, and some time after; with a fallback for
-# every kernel, linux-lts's fallback so. Each status is the one of its own
-# image, so nothing is installed before its build has ended, and a failure
-# is its own kernel's.
+# every kernel, linux-lts's fallback so. The second build notes its start
+# only after the first: started together, under load the second's process
+# could note it first, and the first build was the younger. Each status is
+# the one of its own image, so nothing is installed before its build has
+# ended, and a failure is its own kernel's.
 @test "a build that ends before one started earlier: as one built at a time" {
   local fail
-  HELD=(LIMINE_TEST_HOLD=6.18.64-1-lts/0:3)
+  HELD=(LIMINE_TEST_HOLD=6.18.64-1-lts/0:3 LIMINE_TEST_AFTER=7.2.11-arch-nova/1:1)
   for fail in '' 7.2.11-arch-nova/1 6.18.64-1-lts/0; do
     same_as_upstream LIMINE_TEST_TIMES=6.18.64-1-lts/0=0.4 LIMINE_TEST_FAIL="$fail"
     younger_ended_first "$T/parallel.builds"
   done
-  HELD=(LIMINE_TEST_HOLD=6.18.64-1-lts/1:4)
+  HELD=(LIMINE_TEST_HOLD=6.18.64-1-lts/1:4 LIMINE_TEST_AFTER=6.18.64-1-lts/0:1)
   same_as_upstream MKINITCPIO_FALLBACK=yes LIMINE_TEST_TIMES=6.18.64-1-lts/1=0.4
   younger_ended_first "$T/parallel.builds"
   [ "$(grep -c -- --add-uki "$T/parallel.calls")" -eq 4 ]

@@ -9,9 +9,21 @@
 # LIMINE_TEST_FALLBACK_TIME, an image LIMINE_TEST_TIMES names
 # ("version/fallback=seconds ...") its own; one LIMINE_TEST_HOLD names
 # ("version/fallback:builds ...") starts that time only once that many
-# builds have started (10 s at most), so that the builds end in an order
-# the test sets; one LIMINE_TEST_FAIL names fails. It writes the image:
-# what it was built from, which the entry tool's stand-in notes.
+# builds have started, so that the builds end in an order the test sets,
+# and one LIMINE_TEST_AFTER names (alike) notes its start only then, so
+# that they start in one too: two builds started together note theirs in
+# whichever order the machine runs them (30 s at most, each). One
+# LIMINE_TEST_FAIL names fails. It writes the image: what it was built
+# from, which the entry tool's stand-in notes.
+# Waits till <builds> builds have noted their start, or 30 s.
+started() {
+	local tries
+	for ((tries = 1500; tries > 0; tries--)); do
+		(($(grep -c '^start' "$LIMINE_TEST/builds") < $1)) || return 0
+		sleep 0.02
+	done
+}
+
 kver='' cmdline=none out='' fallback=0
 while (($#)); do
 	case $1 in
@@ -26,17 +38,16 @@ while (($#)); do
 	esac
 	shift
 done
+for each in ${LIMINE_TEST_AFTER:-}; do
+	[[ ${each%:*} != "$kver/$fallback" ]] || started "${each##*:}"
+done
 work=$(mktemp -d "$LIMINE_TEST/tmp/mkinitcpio.XXXXXX") || exit 1
 trap 'sleep "${LIMINE_TEST_CLEANUP:-0}"; echo "end $kver $fallback ${out##*/}" >>"$LIMINE_TEST/builds"; rm -rf -- "$work"' EXIT
 echo "start $kver $fallback ${out##*/}" >>"$LIMINE_TEST/builds"
 echo "==> Starting build: '$kver' fallback=$fallback"
 echo "==> WARNING: a warning for $kver fallback=$fallback" >&2
 for each in ${LIMINE_TEST_HOLD:-}; do
-	[[ ${each%:*} == "$kver/$fallback" ]] || continue
-	for ((tries = 500; tries > 0; tries--)); do
-		(($(grep -c '^start' "$LIMINE_TEST/builds") < ${each##*:})) || break
-		sleep 0.02
-	done
+	[[ ${each%:*} != "$kver/$fallback" ]] || started "${each##*:}"
 done
 time=${LIMINE_TEST_TIME:-0.05}
 ((fallback)) && time=${LIMINE_TEST_FALLBACK_TIME:-0.15}
