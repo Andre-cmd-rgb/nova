@@ -16,10 +16,11 @@
 #   unit is not started there either (ConditionUser=!@system).
 # - In a user manager that is not the login's own, one a test started in a
 #   scope of its own, it does nothing, and fails so that nova doctor says so.
-# - It ends the session uwsm recorded, else the user's graphical one, and only
-#   if logind says that session is this user's. It never ends every session of
-#   the user: on 12-04 that took the real desktop down with a test's manager,
-#   and the greeter down every 19 seconds.
+# - It ends the session uwsm recorded, else logind's Display session for the
+#   user if that is a graphical one on a seat, and only if logind says that
+#   session is this user's. It never ends every session of the user: on 12-04
+#   that took the real desktop down with a test's manager, and the greeter
+#   down every 19 seconds.
 
 set -euo pipefail
 
@@ -82,11 +83,24 @@ echo "nova-session-guard: the lock did not engage; ending the session" >&2
 # came is most often a start that waits on another. A user manager that does
 # not answer must not hold up the end.
 timeout 5 systemctl --user list-jobs --no-pager >&2 2>/dev/null || true
-# The one session this guards: uwsm's record of it, else the user's graphical
-# one. Only ever that session, and only if it is this user's. If logind will
-# not end it, nothing else is ended in its place.
+# The one session this guards: uwsm's record of it. Without one, logind's
+# Display session for the user, which logind picks among all the user's
+# sessions, a console or an SSH login too when there is no graphical one: so
+# that one only if it is graphical (wayland or x11) and on a seat. Only ever
+# that session, and only if it is this user's. If logind will not end it,
+# nothing else is ended in its place.
 session=${XDG_SESSION_ID:-}
-[[ -n $session ]] || session=$(loginctl show-user "$uid" -p Display --value 2>/dev/null || true)
+if [[ -z $session ]]; then
+  session=$(loginctl show-user "$uid" -p Display --value 2>/dev/null || true)
+  if [[ -n $session ]]; then
+    type=$(loginctl show-session "$session" -p Type --value 2>/dev/null || true)
+    seat=$(loginctl show-session "$session" -p Seat --value 2>/dev/null || true)
+    if [[ ! $type =~ ^(wayland|x11)$ || -z $seat ]]; then
+      echo "nova-session-guard: session $session is not a graphical one on a seat (type ${type:-unknown}, seat ${seat:-none}), so it is left alone" >&2
+      exit 1
+    fi
+  fi
+fi
 if [[ -z $session ]]; then
   echo "nova-session-guard: no session of this login to end" >&2
   exit 1

@@ -9,8 +9,9 @@
 # The guard runs with only stand-ins on PATH, and the few real tools it needs
 # linked in by their full paths: a stand-in left out reaches no real loginctl
 # or systemctl. loginctl logs each call and answers from $SCRATCH: display
-# (the user's graphical session), sessions/<id> (whose uid that session is),
-# refuse (terminate-session fails). nova-shell answers with lock-state, or
+# (logind's Display session for the user), sessions/<id> (that session's
+# User=, Type= and Seat=, as `session` writes them), refuse (terminate-session
+# fails). nova-shell answers with lock-state, or
 # nothing (a lock that never engages).
 
 load ../test_helper
@@ -40,7 +41,10 @@ case $1 in
       echo "Failed to get session path: No session '$2' known" >&2
       exit 1
     fi
-    echo "$(<"$SCRATCH/sessions/$2")" ;;
+    # show-session <id> -p <property> --value
+    while IFS='=' read -r key value; do
+      if [[ $key == "$4" ]]; then echo "$value"; fi
+    done <"$SCRATCH/sessions/$2" ;;
   terminate-session) [[ ! -e $SCRATCH/refuse ]] ;;
 esac
 EOF
@@ -56,6 +60,12 @@ EOF
 }
 
 teardown() { teardown_scratch; }
+
+# A session logind knows: its uid, its type (wayland) and its seat (seat0;
+# "" for none).
+session() { # id uid [type] [seat]
+  printf 'User=%s\nType=%s\nSeat=%s\n' "$2" "${3:-wayland}" "${4-seat0}" >"$SCRATCH/sessions/$1"
+}
 
 # The cgroup of the guard a login's own user manager runs.
 own_cgroup() { echo "/user.slice/user-$GUARD_UID.slice/user@$GUARD_UID.service/app.slice/nova-session-guard.service"; }
@@ -93,7 +103,7 @@ terminated() { grep '^loginctl \(terminate\|kill\)-' "$CALLS" || true; }
 
 @test "a slice a drop-in nests in app.slice is still its login's own manager's" {
   export XDG_SESSION_ID=3
-  echo "$GUARD_UID" >"$SCRATCH/sessions/3"
+  session 3 "$GUARD_UID"
   guard "/user.slice/user-$GUARD_UID.slice/user@$GUARD_UID.service/app.slice/app-graphical.slice/nova-session-guard.service"
   [ "$(terminated)" = 'loginctl terminate-session 3' ]
   [ "$status" -eq 1 ]
@@ -101,7 +111,7 @@ terminated() { grep '^loginctl \(terminate\|kill\)-' "$CALLS" || true; }
 
 @test "run from the test's own cgroup, with no stand-in for it, it guards nothing and says so" {
   export XDG_SESSION_ID=3
-  echo "$GUARD_UID" >"$SCRATCH/sessions/3"
+  session 3 "$GUARD_UID"
   run timeout 60 env PATH="$SCRATCH/bin" NOVA_SESSION_GUARD_ATTEMPTS=2 "$REPO_ROOT/data/session/bin/nova-session-guard"
   fails grep -q '^loginctl' "$CALLS"
   [ "$status" -eq 1 ]
@@ -134,7 +144,7 @@ terminated() { grep '^loginctl \(terminate\|kill\)-' "$CALLS" || true; }
 
 @test "a lock that never engages ends its own session, the one uwsm recorded, and nothing more" {
   export XDG_SESSION_ID=3
-  echo "$GUARD_UID" >"$SCRATCH/sessions/3"
+  session 3 "$GUARD_UID"
   echo secure >"$SCRATCH/lock-state"
   guard
   [ "$status" -eq 0 ]
@@ -160,17 +170,32 @@ terminated() { grep '^loginctl \(terminate\|kill\)-' "$CALLS" || true; }
   [[ $output == *"no session of this login to end"* ]]
 }
 
-@test "with no record from uwsm, it ends the user's graphical session, once logind says it is the user's" {
+@test "with no record from uwsm, it ends logind's Display session for the user, once logind says it is the user's and graphical on a seat" {
   echo 4 >"$SCRATCH/display"
-  echo "$GUARD_UID" >"$SCRATCH/sessions/4"
+  session 4 "$GUARD_UID"
   guard
   [ "$(terminated)" = 'loginctl terminate-session 4' ]
   [ "$status" -eq 1 ]
 }
 
+@test "logind's Display session for the user is left alone when it is a console's, an SSH login's or on no seat" {
+  echo 5 >"$SCRATCH/display"
+  for kind in "tty seat0" "tty" "wayland"; do
+    read -r type seat <<<"$kind"
+    session 5 "$GUARD_UID" "$type" "${seat:-}"
+    guard
+    [ -z "$(terminated)" ]
+    [ "$status" -eq 1 ]
+    [[ $output == *"session 5 is not a graphical one on a seat"* ]]
+  done
+  session 5 "$GUARD_UID" x11 seat0
+  guard
+  [ "$(terminated)" = 'loginctl terminate-session 5' ]
+}
+
 @test "another user's session, or one logind does not know, is left alone" {
   export XDG_SESSION_ID=7
-  echo 1001 >"$SCRATCH/sessions/7"
+  session 7 1001
   guard
   [ -z "$(terminated)" ]
   [ "$status" -eq 1 ]
@@ -189,7 +214,7 @@ terminated() { grep '^loginctl \(terminate\|kill\)-' "$CALLS" || true; }
   printf '#!/bin/bash\n' >"$SCRATCH/bin/sleep"
   chmod +x "$SCRATCH/bin/sleep"
   export XDG_SESSION_ID=3
-  echo "$GUARD_UID" >"$SCRATCH/sessions/3"
+  session 3 "$GUARD_UID"
   ATTEMPTS=99999999 guard
   [ "$(grep -c '^nova-shell lock state$' "$CALLS")" -eq 75 ]
   [ "$(terminated)" = 'loginctl terminate-session 3' ]
