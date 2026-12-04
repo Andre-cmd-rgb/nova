@@ -16,6 +16,9 @@ version = "1.0.0"
 [[package]]
 name = "nova-apps"
 version = "1.0.0"
+dependencies = [
+ "nova-sd",
+]
 
 [[package]]
 name = "nova-battery"
@@ -24,6 +27,9 @@ version = "1.0.0"
 [[package]]
 name = "nova-calendar"
 version = "1.0.0"
+dependencies = [
+ "nova-sd",
+]
 
 [[package]]
 name = "nova-dictation"
@@ -87,6 +93,9 @@ dependencies = [
 [[package]]
 name = "nova-theme"
 version = "1.0.0"
+dependencies = [
+ "nova-sd",
+]
 
 [[package]]
 name = "nova-undervolt"
@@ -95,3 +104,6 @@ version = "1.0.0"
 [[package]]
 name = "nova-xwayland"
 version = "1.0.0"
+dependencies = [
+ "nova-sd",
+]

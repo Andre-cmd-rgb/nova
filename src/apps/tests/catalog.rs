@@ -6,9 +6,10 @@
 //! cleared, and HOME and the cache are the test's.
 
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+
+use nova_sd::testing::runnable;
 
 const BIN: &str = env!("CARGO_BIN_EXE_nova-apps-catalog");
 
@@ -26,8 +27,8 @@ fn write(path: &Path, text: &str) {
 
 fn script(dir: &Path, name: &str, body: &str) {
     let path = dir.join("bin").join(name);
-    write(&path, &format!("#!/bin/sh\n{body}\n"));
-    fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    runnable(&path, &format!("#!/bin/sh\n{body}\n"));
 }
 
 const FLATHUB: &str = r#"<?xml version="1.0" encoding="UTF-8"?>

@@ -491,7 +491,6 @@ mod tests {
     use nova_sd::testing::scratch;
     use std::fs;
     use std::io::Write;
-    use std::os::unix::fs::PermissionsExt;
     use std::os::unix::net::UnixListener;
     use std::path::PathBuf;
 
@@ -516,15 +515,13 @@ mod tests {
                 .map(|(_, b)| *b)
                 .unwrap_or("exit 0");
             let file = bin.join(name);
-            fs::write(
+            nova_sd::testing::runnable(
                 &file,
-                format!(
+                &format!(
                     "#!/bin/bash\necho \"{name} $*\" >>'{}'\n{body}\n",
                     calls.display()
                 ),
-            )
-            .unwrap();
-            fs::set_permissions(&file, fs::Permissions::from_mode(0o755)).unwrap();
+            );
         }
         Context {
             runtime: dir.join("run"),

@@ -1103,9 +1103,7 @@ mod tests {
         let bin = ctx.runtime.parent().unwrap().join("stub-bin");
         std::fs::create_dir_all(&bin).unwrap();
         let stub = bin.join("systemctl");
-        std::fs::write(&stub, "#!/bin/sh\nexit 3\n").unwrap();
-        std::fs::set_permissions(&stub, std::os::unix::fs::PermissionsExt::from_mode(0o755))
-            .unwrap();
+        nova_sd::testing::runnable(&stub, "#!/bin/sh\nexit 3\n");
         let status = std::process::Command::new(helper)
             .arg(if on { "on" } else { "off" })
             .env("PATH", format!("{}:/usr/bin:/bin", bin.display()))

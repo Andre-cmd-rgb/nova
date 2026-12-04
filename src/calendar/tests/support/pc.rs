@@ -7,12 +7,12 @@ use super::fake::Fake;
 use nova_calendar::ical::{self, Component, Group};
 use nova_calendar::json::{self, Json};
 use nova_calendar::store::read_file;
+use nova_sd::testing::runnable;
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap};
 use std::fs;
 use std::io::{Read, Write};
 use std::net::{Ipv4Addr, TcpListener, TcpStream};
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::Mutex;
@@ -46,8 +46,7 @@ impl Pc {
     pub fn new(scenario: &str) -> Pc {
         let pc = Pc::bare(scenario);
         let stub = pc.dir.join("bin/secret-tool");
-        fs::write(&stub, SECRET_TOOL).expect("the secret-tool stub is written");
-        fs::set_permissions(&stub, fs::Permissions::from_mode(0o755)).expect("it is made runnable");
+        runnable(&stub, SECRET_TOOL);
         pc
     }
 

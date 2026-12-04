@@ -584,17 +584,15 @@ fn noting_recorder(dir: &Path) -> Vec<String> {
     let bytes: Vec<u8> = hello_world().iter().flat_map(|s| s.to_le_bytes()).collect();
     std::fs::write(&recording, bytes).unwrap();
     let script = dir.join("recorder");
-    std::fs::write(
+    nova_sd::testing::runnable(
         &script,
-        format!(
+        &format!(
             "#!/bin/sh\nprintf '%s\\n' \"$@\" >'{}'\nexec '{}' --play '{}' 20\n",
             dir.join("recorder.args").display(),
             env!("CARGO_BIN_EXE_nova-dictationd"),
             recording.display()
         ),
-    )
-    .unwrap();
-    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+    );
     vec![script.display().to_string(), "--raw".into(), "-".into()]
 }
 

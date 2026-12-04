@@ -15,3 +15,8 @@ path = "src/lib.rs"
 [[bin]]
 name = "nova-calendar-sync"
 path = "src/main.rs"
+
+# The tests only, never the program: they write the files they run as
+# the workspace's other tests do (nova_sd::testing::runnable).
+[dev-dependencies]
+nova-sd = { path = "../sd" }

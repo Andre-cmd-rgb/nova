@@ -18,6 +18,7 @@ use nova_calendar::json::{self, Json};
 use nova_calendar::store::swap_in;
 use nova_calendar::zone::vtimezone;
 use nova_calendar::{http, normalize_url};
+use nova_sd::testing::runnable;
 use std::collections::BTreeMap;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
@@ -862,15 +863,13 @@ fn google_oauth_for_an_installed_app_a_token_renewed_one_taken_back() {
     // signs in at once and sends it back to this computer with a code.
     let asked = pc.dir.join("asked.txt");
     let browser = pc.dir.join("bin/browser");
-    fs::write(
+    runnable(
         &browser,
-        format!(
+        &format!(
             "#!/bin/sh\nprintf '%s' \"$1\" > '{}'\ncurl --silent --location --max-time 30 --output /dev/null \"$1\"\n",
             asked.display()
         ),
-    )
-    .expect("the browser");
-    fs::set_permissions(&browser, fs::Permissions::from_mode(0o755)).expect("runnable");
+    );
     let url = server.url();
     pc.set_env("NOVA_CALENDAR_BROWSER", &browser.display().to_string());
     pc.set_env("NOVA_CALENDAR_GOOGLE_AUTH", &format!("{url}auth"));
@@ -1866,6 +1865,7 @@ fn the_login_keyring_itself_on_a_dbus_session_of_its_own() {
     for dir in [&home, &run] {
         fs::create_dir_all(dir).expect("a scratch folder");
     }
+    // lint-patterns: runnable a folder, the runtime one, made private
     fs::set_permissions(&run, fs::Permissions::from_mode(0o700)).expect("a private runtime folder");
     let exe = std::env::current_exe().expect("this test's program");
     let out = Command::new("dbus-run-session")

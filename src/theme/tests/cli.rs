@@ -2,10 +2,11 @@
 //! palettes and templates as Nova's data and stubs for the commands it calls.
 
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::sync::atomic::{AtomicUsize, Ordering};
+
+use nova_sd::testing::runnable;
 
 const REPO: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
 
@@ -35,29 +36,24 @@ impl Sandbox {
         fs::create_dir_all(&bin).unwrap();
         for stub in ["nova-shell", "nova-theme-apply", "nova-hook"] {
             let path = bin.join(stub);
-            fs::write(
+            runnable(
                 &path,
-                format!(
+                &format!(
                     "#!/bin/sh\necho \"$*\" >> \"{}/{stub}.log\"\n",
                     root.display()
                 ),
-            )
-            .unwrap();
-            fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+            );
         }
         // vipsthumbnail <image> --size <WxH> --path <out>: the tests' photos
         // are PPMs already (`ppm`), handed on as they are.
         let vips = bin.join("vipsthumbnail");
-        fs::write(
+        runnable(
             &vips,
             "#!/bin/sh\nimage=$1\nwhile [ $# -gt 1 ]; do shift; done\ncp \"$image\" \"$1\"\n",
-        )
-        .unwrap();
-        fs::set_permissions(&vips, fs::Permissions::from_mode(0o755)).unwrap();
+        );
         // nova-sandboxed <file> <folder> <command>...: the command, as it is.
         let sandboxed = bin.join("nova-sandboxed");
-        fs::write(&sandboxed, "#!/bin/sh\nshift 2\nexec \"$@\"\n").unwrap();
-        fs::set_permissions(&sandboxed, fs::Permissions::from_mode(0o755)).unwrap();
+        runnable(&sandboxed, "#!/bin/sh\nshift 2\nexec \"$@\"\n");
         fs::create_dir_all(root.join("home/.config/nova/backgrounds")).unwrap();
         fs::create_dir_all(root.join("run")).unwrap();
         Sandbox { root }

@@ -13,3 +13,8 @@ rust-version = "1.89"
 name = "nova-theme"
 path = "src/main.rs"
 
+
+# The tests only, never the program: they write the files they run as
+# the workspace's other tests do (nova_sd::testing::runnable).
+[dev-dependencies]
+nova-sd = { path = "../sd" }

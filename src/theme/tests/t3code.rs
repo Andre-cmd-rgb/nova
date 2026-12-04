@@ -7,10 +7,12 @@
 
 use std::collections::BTreeSet;
 use std::fs;
-use std::os::unix::fs::{symlink, PermissionsExt};
+use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
+
+use nova_sd::testing::runnable;
 
 const REPO: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
 
@@ -193,15 +195,15 @@ impl Sandbox {
         let bin = root.join("bin");
         fs::create_dir_all(&bin).unwrap();
         for stub in ["nova-shell", "nova-theme-apply", "nova-hook"] {
-            write_script(&bin.join(stub), "#!/bin/sh\nexit 0\n");
+            runnable(&bin.join(stub), "#!/bin/sh\nexit 0\n");
         }
         // The tests' photos are PPMs already, handed on as they are.
-        write_script(
+        runnable(
             &bin.join("vipsthumbnail"),
             "#!/bin/sh\nimage=$1\nwhile [ $# -gt 1 ]; do shift; done\ncp \"$image\" \"$1\"\n",
         );
         // nova-sandboxed <file> <folder> <command>...: the command, as it is.
-        write_script(
+        runnable(
             &bin.join("nova-sandboxed"),
             "#!/bin/sh\nshift 2\nexec \"$@\"\n",
         );
@@ -281,11 +283,6 @@ impl Drop for Sandbox {
     fn drop(&mut self) {
         let _ = fs::remove_dir_all(&self.root);
     }
-}
-
-fn write_script(path: &Path, body: &str) {
-    fs::write(path, body).unwrap();
-    fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
 }
 
 fn copy_dir(from: &Path, to: &Path) {

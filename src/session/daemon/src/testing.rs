@@ -3,7 +3,6 @@
 
 use std::any::Any;
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Sender};
@@ -129,16 +128,13 @@ pub fn context(dir: &Path) -> Context {
 
 /// A stub helper in <dir>/bin that logs "name args" to <dir>/calls, then runs <body>.
 pub fn stub(dir: &Path, name: &str, body: &str) {
-    let file = dir.join("bin").join(name);
-    fs::write(
-        &file,
-        format!(
+    nova_sd::testing::runnable(
+        &dir.join("bin").join(name),
+        &format!(
             "#!/bin/bash\necho \"{name}${{*:+ $*}}\" >>'{}'\n{body}\n",
             dir.join("calls").display()
         ),
-    )
-    .unwrap();
-    fs::set_permissions(&file, fs::Permissions::from_mode(0o755)).unwrap();
+    );
 }
 
 pub fn calls(dir: &Path) -> Vec<String> {

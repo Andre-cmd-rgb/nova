@@ -8,13 +8,14 @@
 use std::fs;
 use std::io::Read;
 use std::os::fd::{AsRawFd, OwnedFd};
-use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, Instant};
+
+use nova_sd::testing::runnable;
 
 extern "C" {
     fn fcntl(fd: i32, command: i32, argument: i32) -> i32;
@@ -30,11 +31,6 @@ struct Session {
     compositor: Option<UnixStream>,
     child: Child,
     given: Vec<String>,
-}
-
-fn script(path: &Path, text: &str) {
-    fs::write(path, text).unwrap();
-    fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
 }
 
 fn inherited(fd: &impl AsRawFd) -> i32 {
@@ -81,7 +77,7 @@ fn start_with(parent: Parent, mode: Option<&str>, before: impl FnOnce(&Path)) ->
     // The Xwayland after the starter on PATH: says what it was given, closes
     // the settings' socket (no X server is behind it here), says it is ready
     // and stays.
-    script(
+    runnable(
         &dir.join("bin/Xwayland"),
         "#!/bin/bash\nprintf '%s\\n' \"$@\" >\"$OUT/arguments.new\"\nmv \"$OUT/arguments.new\" \"$OUT/arguments\"\n\
          while (($#)); do case $1 in -displayfd) ready=$2 ;; -initfd) init=$2 ;; esac; shift; done\n\
@@ -90,7 +86,7 @@ fn start_with(parent: Parent, mode: Option<&str>, before: impl FnOnce(&Path)) ->
     );
     // The settings pass: what it found, what it was given and holds, and
     // that it took its time.
-    script(
+    runnable(
         &dir.join("bin/nova-hyprland-x11-scale"),
         "#!/bin/bash\nls \"$XDG_RUNTIME_DIR/nova\" >\"$OUT/state\"\necho \"$DISPLAY\" >\"$OUT/display\"\n\
          echo \"$*\" >\"$OUT/pass-arguments\"\nls /proc/$$/fd >\"$OUT/fds\"\nsleep 0.3\n: >\"$OUT/settled\"\n",
@@ -291,7 +287,7 @@ fn it_ends_with_the_compositor_having_started_nothing() {
 fn an_x_server_that_does_not_start_is_told_to_the_compositor_as_a_closed_pipe() {
     let mut session = start(Parent::Hyprland, None);
     // An Xwayland that ends at once, with nothing said.
-    script(&session.dir.join("bin/Xwayland"), "#!/bin/bash\nexit 1\n");
+    runnable(&session.dir.join("bin/Xwayland"), "#!/bin/bash\nexit 1\n");
     wait_for("the waiting mark", || {
         session.state("xwayland-7.wait").exists()
     });
