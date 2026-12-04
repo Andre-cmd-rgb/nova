@@ -62,3 +62,31 @@ rules() { sed -e '/^#/d' -e ':a' -e '/\\$/{N;s/\\\n *//;ba}' "$RULES"; }
   done
   [ -z "$(find "$root/usr/share/nova/hardware" -name '*.rules')" ]
 }
+
+# A Thunderbolt or USB4 dock's PCIe (its USB, network and drives) is let
+# through as it is plugged in only where the IOMMU fences the device in
+# (docs/hardware.md, Docks and Thunderbolt); a dock's displays need none of
+# it. The rule as udev reads it, and only that.
+TB_RULES="$REPO_ROOT/data/hardware/udev/70-nova-thunderbolt.rules"
+
+@test "the Thunderbolt rule: udev reads it" {
+  command -v udevadm >/dev/null || needs udevadm
+  udevadm verify --help >/dev/null 2>&1 || needs "udevadm verify (systemd 253 or later)"
+  run udevadm verify "$TB_RULES"
+  [ "$status" -eq 0 ]
+}
+
+@test "the Thunderbolt rule: a device not yet authorised, only as it comes, and only behind an IOMMU" {
+  local lines
+  lines=$(RULES=$TB_RULES rules | grep .)
+  [ "$(wc -l <<<"$lines")" -eq 1 ]
+  [[ $lines == 'ACTION=="add", '* ]]
+  [[ $lines == *'SUBSYSTEM=="thunderbolt"'* ]]
+  [[ $lines == *'ATTRS{iommu_dma_protection}=="1"'* ]]
+  [[ $lines == *'ATTR{authorized}=="0"'* ]]
+  [[ $lines == *', ATTR{authorized}="1"' ]]
+  # Nothing else is set: no other level (2 is a secure key), no program run.
+  [ "$(grep -oE '[^=!]=[^=]' <<<"$lines" | wc -l)" -eq 1 ]
+  # The page says how to turn it off, by its name.
+  grep -qF "/etc/udev/rules.d/${TB_RULES##*/}" "$REPO_ROOT/docs/hardware.md"
+}
