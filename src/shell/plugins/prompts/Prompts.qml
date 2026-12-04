@@ -26,6 +26,15 @@ import "PromptsModel.js" as Model
 // or that the answer was wrong: then it shakes, in the error colours, its
 // secret fields emptied.
 //
+// A question takes no answer from a key or a click until it has been on
+// screen a moment: from its first frame drawn, 0.8 s (<held>). An app can
+// time a question just before a key it can foresee, Return as the person
+// types in its window, and the card would take that key, meant for the app,
+// as the answer. Meanwhile Return, Space, a click on the duty's answer or
+// on a switch and a double click in the list do nothing; Escape and a click
+// on Cancel cancel, and the arrows, Tab and a click in the list still
+// choose.
+//
 // What is typed is only ever the fields' text. It goes to the duty on Return
 // and the secret fields are emptied then, and whenever a question starts or
 // ends.
@@ -60,6 +69,10 @@ Item {
   property var toggleStates: []
   property bool leaving: false
   property int shake: 0
+  // The question has not been on screen long enough to be answered (above):
+  // until a frame synced after it came (<synced>) is drawn, and 0.8 s after.
+  property bool held: false
+  property bool synced: false
 
   readonly property bool shown: ask !== null && (current !== null || leaving)
   readonly property var fields: ask ? ask.fields : []
@@ -132,7 +145,26 @@ Item {
     choice = hasAccept ? 1 : 0
     chosenId = ask.chosen
     toggleStates = ask.toggles.map(function (t) { return t.value })
+    hold()
     Qt.callLater(takeKeys)
+  }
+
+  // A new question is held until it has been on screen a moment. A card up
+  // already is drawn again for it, though it looks the same.
+  function hold() {
+    held = true
+    synced = false
+    holding.stop()
+    if (surface) surface.redraw()
+  }
+
+  // The window's frames, as Qt syncs them (on this thread) and then shows
+  // them: the first shown after one synced since the question came has it.
+  function frameSynced() {
+    if (held) synced = true
+  }
+  function frameSwapped() {
+    if (held && synced && !holding.running) holding.start()
   }
 
   function texts() {
@@ -244,6 +276,12 @@ Item {
   }
 
   Timer {
+    id: holding
+    interval: 800
+    onTriggered: root.held = false
+  }
+
+  Timer {
     id: lingering
     interval: 300
     onTriggered: {
@@ -328,6 +366,22 @@ Item {
       // Made as a question comes: the keys go to it then.
       Component.onCompleted: Qt.callLater(root.takeKeys)
 
+      function redraw() {
+        if (frames.backing) frames.backing.update()
+      }
+
+      // When a question is first on screen.
+      Item {
+        id: frames
+        readonly property var backing: Window.window
+
+        Connections {
+          target: frames.backing
+          function onAfterAnimating() { root.frameSynced() }
+          function onFrameSwapped() { root.frameSwapped() }
+        }
+      }
+
       Rectangle {
         anchors.fill: parent
         color: root.colors.scrim
@@ -359,6 +413,7 @@ Item {
 
         // The card's own keys, when no field has them: Escape cancels, Return
         // answers, the arrows and Tab choose between a yes or no's answers.
+        // Return and Space do nothing while the question is held.
         Item {
           id: keyCatcher
           anchors.fill: parent
@@ -371,6 +426,7 @@ Item {
               break
             case Qt.Key_Return:
             case Qt.Key_Enter:
+              if (root.held) break
               if (root.fields.length === 0) root.choose(root.choice)
               else root.answer()
               break
@@ -388,7 +444,7 @@ Item {
               break
             case Qt.Key_Space:
               if (root.toggles.length === 0) return
-              root.flip(0)
+              if (!root.held) root.flip(0)
               break
             default:
               return
@@ -493,7 +549,7 @@ Item {
                   font.pixelSize: Style.font.iconLarge
                   onAccepted: {
                     if (line.index < root.fields.length - 1 && text !== "") root.next(line.index)
-                    else root.answer()
+                    else if (!root.held) root.answer()
                   }
                   Keys.onPressed: function (event) {
                     if (event.key === Qt.Key_Escape) {
@@ -616,7 +672,7 @@ Item {
                     cursorShape: Qt.PointingHandCursor
                     onClicked: if (!root.checking) root.chosenId = entry.modelData.id
                     onDoubleClicked: {
-                      if (root.checking) return
+                      if (root.checking || root.held) return
                       root.chosenId = entry.modelData.id
                       root.answer()
                     }
@@ -642,7 +698,7 @@ Item {
                   anchors.verticalCenter: parent.verticalCenter
                   checked: root.toggleStates[switchLine.index] === true
                   foreground: root.colors.text
-                  onToggled: root.flip(switchLine.index)
+                  onToggled: if (!root.held) root.flip(switchLine.index)
                 }
 
                 Text {
@@ -662,7 +718,7 @@ Item {
                   anchors.fill: parent
                   anchors.leftMargin: knob.width
                   cursorShape: Qt.PointingHandCursor
-                  onClicked: root.flip(switchLine.index)
+                  onClicked: if (!root.held) root.flip(switchLine.index)
                 }
               }
             }
@@ -744,7 +800,8 @@ Item {
       hoverEnabled: true
       cursorShape: Qt.PointingHandCursor
       onEntered: if (!root.checking) root.choice = answer.which
-      onClicked: root.choose(answer.which)
+      // Cancel at once; the duty's answer once the question is no longer held.
+      onClicked: if (answer.which === 0 || !root.held) root.choose(answer.which)
     }
   }
 }
