@@ -1159,3 +1159,62 @@ EOF2
   run "$LINT" "$sh" "$rs" "$conf"
   [ "$status" -eq 0 ]
 }
+
+@test "logout: a seat's end, a name built or split, kill -1, and a line starting with * out of a comment are found" {
+  sh=$(sample wide.sh <<'EOF2'
+#!/bin/bash
+loginctl "terminate-$what" "$USER"
+loginctl terminate-seat seat0
+busctl call org.freedesktop.login1 /org/freedesktop/login1 org.freedesktop.login1.Manager 'Terminate''User' u 1000
+kill -9 -1
+kill -s KILL -1 2>/dev/null || true
+kill -- -1
+sh -c "kill -9 -1"
+EOF2
+  )
+  rs=$(sample wide.rs <<'EOF2'
+/*
+ * A comment, closed.
+ */
+fn end(proxy: &ManagerProxy, ok: &mut bool) {
+    *ok = proxy.terminate_user(1000).is_ok();
+    let glob = "/usr/share/applications/*.desktop"; // a string's /* opens nothing
+    proxy.kill_user(1000, "all", 9).unwrap();
+    proxy.terminate_seat("seat0").unwrap();
+    unsafe { libc::kill(-1, libc::SIGKILL) };
+    kill(Pid::from_raw(-1), Signal::SIGKILL).unwrap();
+}
+EOF2
+  )
+  qml=$(sample Wide.qml <<'EOF2'
+import Quickshell.Io
+Process { command: ["kill", "-9", "-1"] }
+Process { command: ["busctl", "call", "org.freedesktop.login1", "/org/freedesktop/login1", "org.freedesktop.login1.Manager", "TerminateSeat", "s", "seat0"] }
+EOF2
+  )
+  run "$LINT" "$sh" "$rs" "$qml"
+  [ "$status" -eq 1 ]
+  [ "$(grep -c ': logout: ' <<<"$output")" -eq 14 ]
+  [[ $output == *"wide.rs:5: logout"* ]]
+  [[ $output == *"wide.rs:7: logout"* ]]
+  [[ $output == *"wide.sh:5: logout: kill with -1"* ]]
+}
+
+@test "logout: kill -1 to one process, a process group, and calls in a comment over lines pass" {
+  sh=$(sample narrow.sh <<'EOF2'
+#!/bin/bash
+kill -1 "$pid"
+kill -0 "$pid" 2>/dev/null
+kill -- -"$pgid"
+EOF2
+  )
+  rs=$(sample narrow.rs <<'EOF2'
+/* Never proxy.terminate_user(), nor
+   libc::kill(-1, SIGKILL): every process
+   of the account. */ fn end() {}
+fn hup(pid: i32) { unsafe { libc::kill(pid, -1) }; }
+EOF2
+  )
+  run "$LINT" "$sh" "$rs"
+  [ "$status" -eq 0 ]
+}

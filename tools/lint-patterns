@@ -137,15 +137,21 @@
 #             written in it (`mod tests {`) to its end, and the file a
 #             `#[cfg(test)] mod name;` names. Text cannot see a test helper
 #             that is #[cfg(test)] alone, out of such a module
-#   logout    loginctl's terminate-user or kill-user, or logind's own
-#             TerminateUser or KillUser (busctl's, or zbus's terminate_user()),
-#             in any language, a unit's ExecStart= too, out of comments: it
-#             ends every session of the account, the desktop with it, whoever
-#             asks. On 12-04 the session guard, run by a user manager a test
-#             had started, logged the real desktop out with it. End the one
-#             session meant (loginctl terminate-session <id>), once logind
-#             says it is the user's. There is no reason to give: no Nova
-#             program ends every session
+#   logout    what ends every session of the account, or of a seat, the
+#             desktop with it, whoever asks: loginctl's terminate-user,
+#             kill-user or terminate-seat, a terminate- or kill- built from a
+#             variable (terminate-$what), logind's own TerminateUser,
+#             KillUser or TerminateSeat (busctl's, a name split over quotes,
+#             zbus's terminate_user()), and kill with -1 for its process,
+#             which signals every process of the account (kill -9 -1, a
+#             command array ending in "-1", kill(-1, ...) in Rust or C). In
+#             any language, a unit's ExecStart= too, out of comments (# and ;,
+#             // and /* */ over lines, Lua's --). On 12-04 the session guard,
+#             run by a user manager a test had started, logged the real
+#             desktop out with terminate-user. End the one session meant
+#             (loginctl terminate-session <id>), once logind says it is the
+#             user's. There is no reason to give: no Nova program ends every
+#             session
 #
 # A statement is checked whole, at its first line: a shell line continued by
 # a backslash or ended by a pipe, || or && (50 lines at most), and a QML
@@ -896,38 +902,70 @@ if ((${#rust[@]})); then
 fi
 
 # logout, in every file of Nova's but its docs, whatever its language. Only
-# the files that have the words are read, and their comment lines are left
-# out: # and ; (a shell's, a unit's, a config's), // and /* */ (Rust, QML,
-# JavaScript, C), -- (Lua). The pattern here is written so that it does not
-# match itself.
+# the files with "terminate" or "kill" in them are read, and their comments
+# are left out: # and ; (a shell's, a unit's, a config's), // and /* */ over
+# lines (Rust, QML, JavaScript, C: in their strings they are text), -- (Lua).
+# The patterns here are written so that they do not match themselves.
 if (($# == 0)); then
   mapfile -t texts < <(git ls-files src data installer theme tools packaging | grep -v '\.md$')
 else
   texts=("$@")
 fi
-mapfile -t texts < <(grep -lIE '(terminate|kill)[-_]user|(Terminate|Kill)User' -- "${texts[@]}" 2>/dev/null || true)
+mapfile -t texts < <(grep -lIE '[Tt]erminate|[Kk]ill' -- "${texts[@]}" 2>/dev/null || true)
 if ((${#texts[@]})); then
   awk '
+    function report(file, line, what) {
+      printf "%s:%d: logout: %s, the desktop with it, whoever asks (12-04): end the one session meant, loginctl terminate-session <id>, once logind says it is the user\047s\n", file, line, what
+      found = 1
+    }
+
+    # A line of Rust, QML, JavaScript or C as code: a // comment to its end
+    # and /* */ (inBlock: one still open at the line\047s end) left out, out
+    # of strings ("...", and in QML and JavaScript \047...\047 and `...`).
+    function code(s, singles,   out, i, n, ch, two, q) {
+      out = ""; q = ""; n = length(s)
+      for (i = 1; i <= n; i++) {
+        ch = substr(s, i, 1); two = substr(s, i, 2)
+        if (inBlock) { if (two == "*/") { inBlock = 0; i++; out = out " " } continue }
+        if (q != "") {
+          out = out ch
+          if (ch == "\\") { out = out substr(s, i + 1, 1); i++ }
+          else if (ch == q) q = ""
+          continue
+        }
+        if (two == "//") break
+        if (two == "/*") { inBlock = 1; i++; continue }
+        if (ch == "\"" || (singles && (ch == "\047" || ch == "`"))) q = ch
+        out = out ch
+      }
+      return out
+    }
+
     FNR == 1 {
       c = FILENAME ~ /\.(rs|qml|js|c|cc|cpp|h|hpp|css)$/
+      singles = FILENAME ~ /\.(qml|js)$/
       lua = FILENAME ~ /\.lua$/
+      inBlock = 0
     }
     {
       line = $0
-      if (c) {
-        if (line ~ /^[[:space:]]*(\/\/|\/\*|\*)/) next
-        sub(/[[:space:]]\/\/[^"\047]*$/, "", line)
-      } else if (lua) {
+      if (c) line = code(line, singles)
+      else if (lua) {
         if (line ~ /^[[:space:]]*--/) next
         sub(/[[:space:]]--[^"\047]*$/, "", line)
       } else {
         if (line ~ /^[[:space:]]*[#;]/) next
         sub(/[[:space:]]#[^"\047]*$/, "", line)
       }
-      if (line ~ /(^|[^A-Za-z0-9_-])((terminate|kill)-user|(Terminate|Kill)User|(terminate|kill)_user)([^A-Za-z0-9_-]|$)/) {
-        printf "%s:%d: logout: this ends every session of the account, the desktop with it, whoever asks (12-04): end the one session meant, loginctl terminate-session <id>, once logind says it is the user\047s\n", FILENAME, FNR
-        found = 1
-      }
+      if (line ~ /(^|[^A-Za-z0-9_-])((terminate|kill)-(user|seat)|(terminate|kill)_(user|seat)|(Terminate|Kill)["\047]*(User|Seat))([^A-Za-z0-9_-]|$)/ || line ~ /(^|[^A-Za-z0-9_-])(terminate|kill)-\$/)
+        report(FILENAME, FNR, "this ends every session of the account, or of a seat")
+      # kill, its options (-9, -s KILL, --), then -1 last (or last in a
+      # string): every process the account may signal. -1 followed by a
+      # process is SIGHUP to that one.
+      else if (line ~ /(^|[^A-Za-z0-9_-])kill([[:space:]]+(-[sn][[:space:]]+[^-[:space:];|&)"\047][^[:space:];|&)"\047]*|-[^[:space:];|&)"\047]+))*[[:space:]]+-1([[:space:]]*($|[;|&)]|[0-9]*[<>])|["\047])/ ||
+        line ~ /(^|[^A-Za-z0-9_])kill[[:space:]]*\([[:space:]]*(Pid::from_raw[[:space:]]*\([[:space:]]*)?-1[[:space:]]*[,)]/ ||
+        line ~ /"kill"([[:space:]]*,[[:space:]]*"[^"]*")*[[:space:]]*,[[:space:]]*"-1"[[:space:]]*\]/)
+        report(FILENAME, FNR, "kill with -1 signals every process of the account")
     }
     END { exit found }
   ' "${texts[@]}" || found=$((found > $? ? found : $?))
