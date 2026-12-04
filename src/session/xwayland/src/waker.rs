@@ -211,10 +211,20 @@ fn describe(pid: u32) -> Waiting {
 
 /// The program's file name: from the link to its file, or else from its
 /// command line's first word. Chrome and Electron write their whole command
-/// line into argv[0], one string with spaces: there, and only there (a
-/// command line of one string), the program ends where its first option
-/// starts, at " -", so that a path with a space in it stays whole.
+/// line into argv[0], one string with spaces, arguments and all (a URL, a
+/// file): there, and only there (a command line of one string), the program
+/// is the longest start of it, ending at a space, that is a file
+/// (/opt/My App/my-app), or else what comes before its first space. Never
+/// anything after: only the file's name goes to the journal.
 fn program(exe: Option<&std::path::Path>, cmdline: &[u8]) -> String {
+    program_with(exe, cmdline, |path| std::path::Path::new(path).is_file())
+}
+
+fn program_with(
+    exe: Option<&std::path::Path>,
+    cmdline: &[u8],
+    is_file: impl Fn(&str) -> bool,
+) -> String {
     let path = match exe {
         Some(exe) => exe
             .to_string_lossy()
@@ -223,9 +233,21 @@ fn program(exe: Option<&std::path::Path>, cmdline: &[u8]) -> String {
         None => {
             let mut words = cmdline.split(|&b| b == 0).filter(|word| !word.is_empty());
             let first = String::from_utf8_lossy(words.next().unwrap_or_default()).into_owned();
-            match words.next() {
-                Some(_) => first,
-                None => first.split(" -").next().unwrap_or_default().to_string(),
+            if words.next().is_some() {
+                first
+            } else {
+                let line = first.trim_end();
+                let ends = line
+                    .match_indices(' ')
+                    .map(|(at, _)| at)
+                    .chain([line.len()])
+                    .collect::<Vec<_>>();
+                ends.iter()
+                    .rev()
+                    .map(|&end| &line[..end])
+                    .find(|start| start.starts_with('/') && is_file(start))
+                    .unwrap_or_else(|| line.split(' ').next().unwrap_or_default())
+                    .to_string()
             }
         }
     };
@@ -274,11 +296,33 @@ mod tests {
             "chrome"
         );
         assert_eq!(program(None, b"/usr/bin/xclock\0-digital\0"), "xclock");
-        // A path with a space, as its own word or in a rewritten line.
+        // A path with a space, as its own word, or in a rewritten line where
+        // that file is there.
         assert_eq!(program(None, b"/opt/My App/my-app\0--x\0"), "my-app");
+        let there = |files: &'static [&'static str]| move |path: &str| files.contains(&path);
+        let app = there(&["/opt/My App/my-app", "/opt/My -App/app"]);
         assert_eq!(
-            program(None, b"/opt/My App/my-app --type=gpu-process\0\0"),
+            program_with(None, b"/opt/My App/my-app --type=gpu-process\0\0", app),
             "my-app"
+        );
+        assert_eq!(program_with(None, b"/opt/My -App/app --x\0", app), "app");
+        // Not there: what comes before the first space.
+        assert_eq!(
+            program_with(None, b"/opt/My App/my-app --type=gpu-process\0", there(&[])),
+            "My"
+        );
+        // Arguments never reach the journal, whatever they are.
+        for line in [
+            &b"chrome https://bank.example/acct?session=abc\0"[..],
+            b"/opt/google/chrome/chrome https://bank.example/acct?session=abc\0",
+            b"/opt/google/chrome/chrome /home/someone/secret file.pdf --x\0",
+        ] {
+            let named = program_with(None, line, there(&["/opt/google/chrome/chrome"]));
+            assert_eq!(named, "chrome", "{}", String::from_utf8_lossy(line));
+        }
+        assert_eq!(
+            program_with(None, b"electron code.mjs --inspect\0", there(&[])),
+            "electron"
         );
         assert_eq!(program(None, b"xeyes\0"), "xeyes");
         assert_eq!(
