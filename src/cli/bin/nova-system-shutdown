@@ -18,8 +18,9 @@
 #                                     and says so when shutting down fails
 #   nova-system-shutdown --inhibited  closes the windows and powers off
 #
-# With --restart first (nova-system-reboot), each restarts instead; with
-# --recovery (nova-recovery), each restarts into the boot loader's menu.
+# With --restart (nova-system-reboot), each restarts instead; with --recovery
+# (nova-recovery), each restarts into the boot loader's menu. The words go
+# in any order, each once.
 #
 # An app holds the session's end off through the desktop portal (Files while
 # it copies, an editor with unsaved text): nova-sessiond lists it, and holds
@@ -32,16 +33,34 @@
 
 set -euo pipefail
 
+usage() {
+  echo "Usage: nova-system-shutdown [--restart|--recovery] [--anyway]" >&2
+  exit 2
+}
+
 self=$(readlink -f "${BASH_SOURCE[0]}")
+kind='' step=''
+for word in "$@"; do
+  case $word in
+    --restart | --recovery)
+      [[ -z $kind ]] || usage
+      kind=$word
+      ;;
+    --anyway | --inhibit | --inhibited)
+      [[ -z $step ]] || usage
+      step=$word
+      ;;
+    *) usage ;;
+  esac
+done
 action=poweroff osd=shutdown doing="Shutting down" verb="shut down" again="Shut down again."
 anyway="Shut Down Anyway"
 how=() menu=()
-case ${1:-} in
+case $kind in
   --restart)
     action=reboot osd=reboot doing="Restarting" verb="restart" again="Restart again."
     anyway="Restart Anyway"
     how=(--restart)
-    shift
     ;;
   --recovery)
     # Limine honours the one-shot menu timeout that systemd writes (see its
@@ -49,7 +68,6 @@ case ${1:-} in
     action=reboot osd=reboot doing="Restarting to recovery" verb="restart" again="Restart to recovery again."
     anyway="Restart Anyway"
     how=(--recovery) menu=(--boot-loader-menu=10)
-    shift
     ;;
 esac
 
@@ -87,14 +105,14 @@ apps() {
   awk -F '\t' '$1 == "logout" { print $2 ($3 == "" ? "" : ": " $3) }' "$listing"
 }
 
-case ${1:-} in
+case $step in
   '' | --anyway)
     held=$(blockers)
     if [[ -n $held ]]; then
       nova-notification-send -u critical -g 󰐥 -- "The computer will not $verb yet" "$(plain "$held")"
       exit 1
     fi
-    held=$([[ ${1:-} == --anyway ]] || apps)
+    held=$([[ $step == --anyway ]] || apps)
     if [[ -n $held ]]; then
       # The button alone does it: a click on the notice only closes it.
       nova-notification-send -u critical -g 󰐥 -- "The computer will not $verb yet" "$(plain "$held")" \
@@ -131,9 +149,5 @@ case ${1:-} in
     } &
     sleep 2
     systemctl "$action" --no-wall "${menu[@]}"
-    ;;
-  *)
-    echo "Usage: nova-system-shutdown [--restart|--recovery] [--anyway]" >&2
-    exit 2
     ;;
 esac
