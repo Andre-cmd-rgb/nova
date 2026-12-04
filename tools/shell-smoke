@@ -15,7 +15,9 @@
 #
 # It runs the shell twice. As a password login: the bar comes up, every plugin
 # is listed, and the summoned windows open, the OSD's cards and the
-# dictation's pill among them (--shots keeps a picture of each). Then as an autologin, with
+# dictation's pill among them (--shots keeps a picture of each); a display
+# plugged in (sway's create_output) gets the bar, and the shell carries on
+# once it is taken away. Then as an autologin, with
 # /etc/pam.d/nova-lock-password in place: the shell has to lock at startup and
 # the compositor has to confirm the lock secure, with the tray's watcher and
 # the notifications up by then, and the rest of the shell made behind the lock
@@ -287,6 +289,42 @@ OSD
   sleep 1.5
   shot dictation
   ipc dictation cancel >/dev/null || true
+
+  # A display plugged in and taken away, as a dock's are. The bar comes up on
+  # it as on the first, its workspace starting below the bar (the
+  # background, the notifications and the OSD follow Quickshell's screens as
+  # the bar does), and once the display is gone the shell carries on: it
+  # answers, the OSD still shows, and no QML error is left in its log.
+  local display='' first='' top=''
+  swayctl create_output >/dev/null || true
+  display=$(plugged)
+  first=$(swayctl -t get_workspaces | jq -r '[.[] | select(.output == "HEADLESS-1") | .rect.y] | first // empty')
+  for ((i = 0; i < 100; i++)); do
+    [[ -n $display ]] || break
+    top=$(swayctl -t get_workspaces | jq -r --arg o "$display" '[.[] | select(.output == $o) | .rect.y] | first // empty')
+    [[ $top != "$first" ]] || break
+    sleep 0.1
+  done
+  if [[ -n $display && -n $first && $first -gt 0 && $top == "$first" ]]; then
+    echo "ok   a display plugged in gets the bar"
+  else
+    echo "FAIL a display plugged in (${display:-none made}): its workspace starts at ${top:-?}, the first's at ${first:-?}"
+  fi
+  sleep 1
+  shot plugged
+  [[ -z $display ]] || swayctl output "$display" unplug >/dev/null || true
+  for ((i = 0; i < 50; i++)); do
+    [[ $(swayctl -t get_outputs | jq length) != 1 ]] || break
+    sleep 0.1
+  done
+  sleep 1
+  answer=$(ipc shell summon nova.osd '{"icon":"volume","value":40,"duration":0}' || true)
+  ipc shell hide nova.osd >/dev/null || true
+  if [[ $(ipc shell ping || true) == ok && $answer == ok ]]; then
+    echo "ok   the display taken away: the shell carries on"
+  else
+    echo "FAIL the display taken away: the shell answers $(ipc shell ping || echo nothing), the OSD $answer"
+  fi
 
   # The lock as it looks, made only while it is shown (Settings' Preview).
   answer=$(ipc lock preview || true)

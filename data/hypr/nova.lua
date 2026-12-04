@@ -2,6 +2,10 @@
 -- own modules. Updates change these; your files stay as you left them.
 
 require("default.hypr.lib")
+-- Before any display rule: the displays' rules made from here on are noted,
+-- so that one plugged in with none of its own comes up at its best
+-- (displays.lua).
+require("default.hypr.displays")
 
 require("default.hypr.session")
 require("default.hypr.autostart")
