@@ -225,6 +225,12 @@ Item {
       background.bring("", path, path, false, false)
     }
 
+    // The same picture drawn anew (Nova's wallpaper at the screens' size,
+    // or as installed again): shown at once, with no band to bring it in.
+    function swap(path: string): void {
+      background.bring("", path, path, true, false)
+    }
+
     function themeTransition(fromPath: string, path: string, finalPath: string, colorsB64: string, shellB64: string): void {
       background.bringWithTheme(fromPath, path, finalPath, colorsB64, shellB64)
     }

@@ -1715,7 +1715,7 @@ fn novas_wallpaper_is_drawn_again_at_the_screens_size() {
         .starts_with(b"P6\n160 100\n255\n"));
     assert!(s
         .log("nova-shell")
-        .contains(&format!("background set {}", white_copy.display())));
+        .contains(&format!("background swap {}", white_copy.display())));
     assert!(s.ok(&["sharpen"]).contains("is shown already"));
     // In use and picked, it is still Nova's wallpaper.
     let real = |image: &Path| fs::canonicalize(image).unwrap().display().to_string();
@@ -1853,7 +1853,7 @@ fn a_copy_gone_with_the_cache_gives_way_to_the_installed_picture() {
         assert_eq!(s.background(), nord, "{again:?}");
         assert_eq!(
             told(),
-            format!("-q background set {}", real(&nord)),
+            format!("-q background swap {}", real(&nord)),
             "{again:?}"
         );
     }
