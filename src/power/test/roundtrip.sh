@@ -697,7 +697,7 @@ unset -f on_ac
 
 # USB autosuspend (fact 54): what is pinned awake may sleep on battery, input
 # with the longer delay and audio not at all; AC puts back only what this
-# changed, and only on the device it changed.
+# changed, and only on the device it changed. No charger is online here.
 SYS_USB=$T/usb USB_PM_STATE=$T/usb-pm USB_INPUT_DELAY_MS=10000 USB_AUTOSUSPEND_ON_BAT=yes
 echo 0 >"$USBHID_IGNORELED"
 usbdev() { # name vendor product control delay interface-class...
@@ -745,6 +745,77 @@ echo 0 >"$USBHID_IGNORELED"
 USB_AUTOSUSPEND_ON_BAT=no usb_pm_battery
 chk "usb autosuspend can be turned off"    "$(cat "$SYS_USB/3-1/power/control")" "on"
 chk "  and keyboards' lights are left alone" "$(cat "$USBHID_IGNORELED")" "0"
+
+# 12-04: a monitor that charges the computer over USB-C, the keyboard's and
+# the mouse's receivers in its hub, left asleep ten seconds after each use by
+# the battery's policy, which a USB-C charger gets under USB_C_CHARGER=battery.
+# Any charger keeps every USB device awake, a USB-C one on the battery's
+# policy too. On battery alone, input behind a monitor's or a dock's hub
+# (powered by itself, on a removable port) stays awake as well; behind a
+# travel hub, which the port powers, or a hub inside the computer, it sleeps
+# as before.
+usbhub() { # name vendor product bmAttributes removable
+  usbdev "$1" "$2" "$3" auto 0 09
+  echo "$4" >"$SYS_USB/$1/bmAttributes"; echo "$5" >"$SYS_USB/$1/removable"
+}
+SUPPLIES=$T/usb-chargers port=$T/usb-chargers/ucsi-source-psy-USBC000:001
+mkdir -p "$SUPPLIES/AC" "$port"
+echo Mains >"$SUPPLIES/AC/type"; echo USB >"$port/type"; echo System >"$port/scope"
+rm -f "$USB_PM_STATE"
+usbhub 3-4 17ef 10d5 e0 removable          # the monitor's hub
+usbdev 3-4.1 046d c539 on 2000 03 03 03     # a mouse's receiver in it
+usbdev 3-4.2 19f5 2620 on 2000 03 03 03 03  # a keyboard's dongle
+usbhub 3-4.3 05e3 0610 a0 removable         # a small hub in the monitor's
+usbdev 3-4.3.1 046d c52b on 2000 03 03      # with a receiver in it
+usbdev 3-4.4 0781 5583 on 2000 08           # a USB stick in the monitor's hub
+usbhub 3-5 05e3 0608 a0 removable           # a travel hub, powered by the port
+usbdev 3-5.1 046d c548 on 2000 03 03        # with a receiver in it
+usbhub 3-6 8087 0b40 e0 fixed               # a hub inside the computer
+usbdev 3-6.1 06cb 00fc on 2000 03           # with a touchpad's controller on it
+USB_C_CHARGER=battery
+plug 1 1
+usb_pm_battery
+chk "a USB-C charger on the battery's policy: input stays awake" \
+  "$(cat "$SYS_USB"/{3-1,3-4.1,3-4.2,3-5.1}/power/control | paste -sd' ')" "on on on on"
+chk "  and nothing is set to sleep"           "$([[ -s $USB_PM_STATE ]] && echo some || echo none)" "none"
+plug 0 0
+usb_pm_battery
+chk "on battery alone, the receiver in the laptop sleeps" "$(cat "$SYS_USB/3-1/power/control")" "auto"
+chk "  input in a monitor's hub stays awake" \
+  "$(cat "$SYS_USB"/{3-4.1,3-4.2,3-4.3.1}/power/control | paste -sd' ')" "on on on"
+chk "  a stick in it sleeps"                  "$(cat "$SYS_USB/3-4.4/power/control")" "auto"
+chk "  input behind a travel hub, or one inside the computer, sleeps" \
+  "$(cat "$SYS_USB"/{3-5.1,3-6.1}/power/control | paste -sd' ')" "auto auto"
+plug 1 1
+usb_pm_battery
+chk "the monitor's USB-C power then puts back what slept" \
+  "$(cat "$SYS_USB"/{3-1,3-4.4,3-5.1,3-6.1}/power/control | paste -sd' ')" "on on on on"
+chk "  with the delays as they were"          "$(cat "$SYS_USB/3-1/power/autosuspend_delay_ms")" "2000"
+chk "  and the keyboards' lights' rule"       "$(cat "$USBHID_IGNORELED")" "0"
+chk "  and nothing left to put back"          "$([[ -e $USB_PM_STATE ]] && echo left || echo none)" "none"
+
+# A device bound with a charger in is left alone; on battery alone it sleeps.
+# Plugged in with its charger (a monitor brings both), the charger's run can
+# come between the look at the side and the line for the device: the look
+# after the line finds the charger, and puts the device back itself.
+usbdev 3-7 046d c539 on 2000 03 03 03
+plug 1 1; usb_pm_added "$SYS_USB/3-7"
+chk "usb-added with a charger in: left awake" "$(cat "$SYS_USB/3-7/power/control")" "on"
+plug 0 0; usb_pm_added "$SYS_USB/3-7"
+chk "usb-added on battery: sleeps"            "$(cat "$SYS_USB/3-7/power/control" "$SYS_USB/3-7/power/autosuspend_delay_ms" | paste -sd' ')" "auto 10000"
+usb_pm_ac
+usb_pm_device_was=$(declare -f usb_pm_device)
+eval "${usb_pm_device_was/usb_pm_device/usb_pm_device_alone}"
+usb_pm_device() { plug 1 1; usb_pm_ac; usb_pm_device_alone "$@"; }
+plug 0 0; usb_pm_added "$SYS_USB/3-7"
+chk "  the charger's run between the look and the line: put back" \
+  "$(cat "$SYS_USB/3-7/power/control" "$SYS_USB/3-7/power/autosuspend_delay_ms" | paste -sd' ')" "on 2000"
+eval "$usb_pm_device_was"
+plug 0 0; usb_pm_ac
+USB_C_CHARGER=ac
+plug 0 1; usb_pm_battery
+chk "a USB-C charger alone, under either policy: awake" \
+  "$(cat "$SYS_USB/3-1/power/control")" "on"
 
 # Only a card that would not go off has the retry timer started; one that
 # went, or was gone, leaves it be, and nothing wakes for it after.
