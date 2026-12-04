@@ -127,6 +127,12 @@ probe() {
   check "no printer applet is installed (system-config-printer)" \
     bash -c '! pacman -Q system-config-printer'
   check "ipp-usb is installed, for a USB printer to be driverless" pacman -Q ipp-usb
+  # Every theme's own wallpaper, from the nova-wallpapers package; the
+  # installer's theme, catppuccin, shows its own at the first login.
+  check "Nova's wallpaper is installed for every theme" bash -c '
+    for theme in /usr/share/nova/themes/*/; do
+      test -s "/usr/share/nova/wallpapers/$(basename "$theme").jpg" || { echo "none for $theme"; exit 1; }
+    done'
   # Games: ntsync for Wine and Proton, loaded at boot, open to the user.
   check "the user can open /dev/ntsync" runuser -u "$user" -- test -r /dev/ntsync -a -w /dev/ntsync
   # nova does not depend on them (multilib may be off), and never did: the

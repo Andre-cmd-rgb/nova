@@ -1,0 +1,38 @@
+#!/bin/bash
+# version [--paths]: nova-wallpapers' version, read from the git history of
+# the checkout this script is in. packaging/nova-wallpapers' pkgver() is
+# this, and nova's package() asks for nova-wallpapers at least this.
+#
+#   <UTC day of the last commit to what the pictures are drawn from>.<how many commits to it>
+#
+# The day for a person to read; the count so that two commits on one day are
+# two versions, each above the one before. With --full-history whether a
+# commit counts is its own matter, so neither part goes down as history grows.
+#
+# --paths prints what they are drawn from: the theme engine's modules that
+# src/theme/src/wallpaper.rs draws with, and theirs
+# (tests/unit/theme/wallpapers-version.bats holds the list to that), the
+# palettes, this folder and the package's. A commit to anything else is no
+# new version, so a change to the rest of the theme engine downloads no
+# picture.
+set -euo pipefail
+
+FROM=(
+  src/theme/src/wallpaper.rs src/theme/src/color.rs src/theme/src/palette.rs
+  src/theme/src/error.rs src/theme/src/fsutil.rs
+  theme/palettes theme/wallpapers packaging/nova-wallpapers
+)
+
+case ${1:-} in
+  --paths) printf '%s\n' "${FROM[@]}" && exit 0 ;;
+  '') ;;
+  *) echo "Usage: version [--paths]" >&2 && exit 2 ;;
+esac
+
+cd "$(dirname "${BASH_SOURCE[0]}")/../.."
+# sort, then tail: a reader that reads all, so that sort is never cut short.
+day=$(TZ=UTC0 git log --full-history --format=%cd --date=format-local:%Y%m%d -- "${FROM[@]}" | sort | tail -n 1)
+count=$(git rev-list --count --full-history HEAD -- "${FROM[@]}")
+[[ -n $day && $count -gt 0 ]] ||
+  { echo "version: no commit to what the wallpapers are drawn from (is the checkout shallow?)" >&2 && exit 1; }
+printf '%s.%s\n' "$day" "$count"

@@ -98,9 +98,8 @@ jobs:
           # (tests/unit/session/xdg-utils.bats).
           # libvips: the landing page's layers, taken apart from their pictures
           # as tools/screenshots does it, in its test; Nova's wallpapers,
-          # saved as JPEGs as they are installed (theme/wallpapers/render);
-          # and the shell's thumbnails, drawn by vipsthumbnail
-          # (tests/unit/shell/picture-copy.bats).
+          # saved as JPEGs (theme/wallpapers/render); and the shell's
+          # thumbnails, drawn by vipsthumbnail (tests/unit/shell/picture-copy.bats).
           # libheif: libvips's reader of an AVIF or a HEIC, for an AVIF's
           # thumbnail in the same test.
           # rsync: kernel-modules-hook's commands, run around a kernel update in
@@ -322,12 +321,20 @@ jobs:
       # In each part that needs it: the App Center's recipes read its catalog
       # from the release build, and the QML tests and the shell's windows run
       # on the scratch root.
+      # And Nova's wallpapers, the nova-wallpapers package's: one for every
+      # theme, the installer's default (catppuccin) among them, drawn by the
+      # engine just built.
       - name: Install into a scratch root
         if: matrix.part == 'checks' || matrix.part == 'qml' || matrix.part == 'shell'
         run: |
           sudo -u builder -H cargo build --locked --release
           sudo -u builder -H make install DESTDIR=/tmp/nova-root
           test -x /tmp/nova-root/usr/bin/nova
+          sudo -u builder -H make install-wallpapers DESTDIR=/tmp/nova-root
+          for palette in theme/palettes/*/; do
+            test -s "/tmp/nova-root/usr/share/nova/wallpapers/$(basename "$palette").jpg" ||
+              { echo "::error::no wallpaper for $(basename "$palette")"; exit 1; }
+          done
 
       # Every optional dependency of an Arch app on the App Center's front page
       # has a with or a skip in src/apps/data/recipes. The release checks that

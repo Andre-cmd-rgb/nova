@@ -10,7 +10,7 @@
 load ../test_helper
 
 # Nova's own packages; every other folder builds somebody else's program.
-OWN=(nova nova-keyring)
+OWN=(nova nova-keyring nova-wallpapers)
 
 # Each PKGBUILD's source entries, one a line, as "folder<TAB>entry".
 sources() {
