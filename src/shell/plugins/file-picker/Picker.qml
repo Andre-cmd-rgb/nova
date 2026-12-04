@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Controls as Controls
 import QtQuick.Layouts
 import Qt.labs.folderlistmodel
 import Quickshell
@@ -39,6 +40,7 @@ FloatingWindow {
   readonly property alias locationInput: locationField
   readonly property alias newInput: newField
   readonly property alias confirm: sheet
+  readonly property alias savesList: savesText
 
   // ---------------------------------------------------------------- state
 
@@ -1036,15 +1038,30 @@ FloatingWindow {
           font.pixelSize: Style.font.body
         }
 
-        Text {
+        // Every name the app's files are saved under, none cut off: each is
+        // granted, and nova-sessiond refuses more than the window lists. A
+        // long list scrolls.
+        Flickable {
+          id: savesView
           width: parent.width
           visible: win.mode === "save-files"
-          text: win.request ? Model.savesLine(win.request.files) : ""
-          textFormat: Text.PlainText
-          elide: Text.ElideRight
-          color: Commons.Color.mutedText
-          font.family: Style.font.family
-          font.pixelSize: Style.font.body
+          height: Math.min(savesText.implicitHeight, Style.space(96))
+          contentWidth: width
+          contentHeight: savesText.implicitHeight
+          clip: true
+          boundsBehavior: Flickable.StopAtBounds
+          Controls.ScrollBar.vertical: Controls.ScrollBar { policy: Controls.ScrollBar.AsNeeded }
+
+          Text {
+            id: savesText
+            width: savesView.width
+            text: win.request ? Model.savesLine(win.request.files) : ""
+            textFormat: Text.PlainText
+            wrapMode: Text.Wrap
+            color: Commons.Color.mutedText
+            font.family: Style.font.family
+            font.pixelSize: Style.font.body
+          }
         }
 
         Row {
