@@ -326,11 +326,22 @@ journalctl() { command journalctl "$@" 8>&- 9>&-; }
 
 joining=' (joining)'
 
-# Root's uid, and the one it shows as in the tests' user namespace, as every
-# owner the namespace does not map: the overflow uid, which they give
-# ($NOVA_TEST_ROOT_UID). A file of root's no one else can change.
+# Root's uid; and in a user namespace that maps none to root, as the tests'
+# sandbox does (nova-verify's bwrap), the one root's files show as there, as
+# every owner it does not map: the overflow uid, which the tests give
+# ($NOVA_TEST_ROOT_UID). Where root's uid is mapped, as in a session, that
+# is not taken: it is a test's word alone. A file of root's no one else can
+# change.
 roots=" 0 "
-[[ ! ${NOVA_TEST_ROOT_UID-} =~ ^[0-9]+$ ]] || roots+="$NOVA_TEST_ROOT_UID "
+# Whether the user namespace whose uid map is <file> maps no uid to root:
+# no line of it maps from 0, and it has one. One that cannot be read maps
+# root, as a session's does.
+root_unmapped() { # file
+  local map inside
+  { map=$(<"$1"); } 2>/dev/null && [[ -n $map ]] || return 1
+  while read -r inside _; do [[ $inside != 0 ]] || return 1; done <<<"$map"
+}
+[[ ! ${NOVA_TEST_ROOT_UID-} =~ ^[0-9]+$ ]] || ! root_unmapped /proc/self/uid_map || roots+="$NOVA_TEST_ROOT_UID "
 
 # Nova's own uuids: version 8, the last group beginning 6e6f7661.
 nova_uuid='^[0-9a-f]{8}-[0-9a-f]{4}-8[0-9a-f]{3}-[89ab][0-9a-f]{3}-6e6f7661[0-9a-f]{4}$'
