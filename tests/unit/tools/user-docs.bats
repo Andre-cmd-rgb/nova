@@ -378,13 +378,40 @@ named_paths() {
   done < <(pages) | sort -u
 }
 
+# Whether an install rule names <path> as where it installs, as the Makefiles
+# spell it ($(DESTDIR)$(NOVA_SHARE)/wallpapers): for what the tree
+# install_tree lays out lacks, a target it leaves out (the cursor, the ad
+# blocker) or one of another package's. A file a rule puts in a folder it
+# names (install -t) is not found so.
+install_rule_names() { # path
+  local spelled
+  case $1 in
+    /usr/lib/nova/bin/*) spelled='$(NOVA_BIN)/'${1#/usr/lib/nova/bin/} ;;
+    /usr/lib/nova/*) spelled='$(NOVA_LIB)/'${1#/usr/lib/nova/} ;;
+    /usr/share/nova/*) spelled='$(NOVA_SHARE)/'${1#/usr/share/nova/} ;;
+    *) spelled='$(PREFIX)/'${1#/usr/} ;;
+  esac
+  cat "$REPO_ROOT"/Makefile "$REPO_ROOT"/*/install.mk "$REPO_ROOT"/*/*/install.mk |
+    awk -v name="\$(DESTDIR)${spelled%/}" '
+      { line = $0
+        while ((i = index(line, name)) > 0) {
+          after = substr(line, i + length(name), 1)
+          if (after == "" || after == "/" || after == " " || after == ";") found = 1
+          line = substr(line, i + length(name))
+        } }
+      END { exit !found }'
+}
+
 @test "every file of Nova's in /usr the user pages name is one make install puts there" {
   local root=$BATS_TEST_TMPDIR/root path missing=()
   [ "$(named_paths | wc -l)" -ge 5 ]
   named_paths | grep -qxF /usr/share/nova/default/menu.jsonc
+  # Where the cursor goes, which install_tree leaves out.
+  install_rule_names /usr/share/icons/Nova
+  fails install_rule_names /usr/share/icons/Nov
   install_tree "$root"
   while IFS= read -r path; do
-    [[ -e $root$path ]] || missing+=("$path")
+    [[ -e $root$path ]] || install_rule_names "$path" || missing+=("$path")
   done < <(named_paths)
   ((${#missing[@]} == 0)) || { printf 'not installed: %s\n' "${missing[@]}" >&2; return 1; }
 }
