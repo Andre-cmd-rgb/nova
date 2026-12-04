@@ -11,21 +11,23 @@
 //! asked (journalctl, UPower, nova battery limit) are asked only where their
 //! answer is needed.
 
-pub mod awk;
+// The two programs' mains are all that is public: the rest is the crate's,
+// so the compiler finds what nothing uses.
+mod awk;
 pub mod cli;
-pub mod clock;
-pub mod config;
-pub mod ctx;
-pub mod fsutil;
-pub mod history;
+mod clock;
+mod config;
+mod ctx;
+mod fsutil;
+mod history;
 pub mod info;
-pub mod json;
-pub mod learned;
-pub mod now;
-pub mod paths;
-pub mod record;
-pub mod supply;
-pub mod upower;
+mod json;
+mod learned;
+mod now;
+mod paths;
+mod record;
+mod supply;
+mod upower;
 
 #[cfg(test)]
 mod testing;

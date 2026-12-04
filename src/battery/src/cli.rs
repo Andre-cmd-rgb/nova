@@ -336,7 +336,7 @@ fn status(ctx: &Ctx, args: &[String]) -> Done {
 /// no honest answer. The bar's battery panel and the battery notification
 /// show this (nova-battery-info), so that they and Settings give one time,
 /// the record's.
-pub fn time_text(ctx: &Ctx) -> String {
+pub(crate) fn time_text(ctx: &Ctx) -> String {
     let (snap, _) = look(ctx, &load(ctx, RUNS_SPAN));
     if snap.get("present") != Some("1") {
         return String::new();
@@ -485,7 +485,7 @@ fn health(ctx: &Ctx) -> Done {
 
 /// `nova battery empty`: the gauge's percent Nova counts as empty, or
 /// nothing where none is learned.
-pub fn empty_text(ctx: &Ctx) -> String {
+pub(crate) fn empty_text(ctx: &Ctx) -> String {
     if ctx.pack().is_none() || ctx.learned().empty.is_empty() {
         return String::new();
     }
@@ -753,7 +753,7 @@ fn letter(state: f64) -> &'static str {
 /// made-up number. UPower gives a percentage, not watt-hours: those come
 /// from the battery's size as it reads today, right to within the wear of
 /// the window imported.
-pub fn import_rows(charge: &[Vec<u8>], rate: &[Vec<u8>], full: &str) -> Vec<Vec<u8>> {
+pub(crate) fn import_rows(charge: &[Vec<u8>], rate: &[Vec<u8>], full: &str) -> Vec<Vec<u8>> {
     let field = |line: &[u8], i: usize| awk::words(line).nth(i).unwrap_or(b"").to_vec();
     let rt: Vec<f64> = rate.iter().map(|l| awk::num(field(l, 0))).collect();
     let rw: Vec<Vec<u8>> = rate.iter().map(|l| field(l, 1)).collect();
@@ -804,7 +804,7 @@ pub fn import_rows(charge: &[Vec<u8>], rate: &[Vec<u8>], full: &str) -> Vec<Vec<
 /// win, as they were measured here at full precision, and an import must
 /// never coarsen history it did not make. Rows of six columns, the first
 /// of a time kept, in time order.
-pub fn merge(existing: &[u8], imported: &[Vec<u8>]) -> Vec<u8> {
+pub(crate) fn merge(existing: &[u8], imported: &[Vec<u8>]) -> Vec<u8> {
     let mut seen = std::collections::HashSet::new();
     let mut lines: Vec<Vec<u8>> = Vec::new();
     for line in awk::records(existing)

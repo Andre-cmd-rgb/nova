@@ -32,14 +32,6 @@ impl Snapshot {
             .map(|(_, v)| v.as_str())
     }
 
-    /// The pairs as written, a line each.
-    pub fn text(&self) -> String {
-        self.pairs
-            .iter()
-            .map(|(k, v)| format!("{k}\t{v}\n"))
-            .collect()
-    }
-
     fn put(&mut self, key: &'static str, value: impl Into<String>) {
         self.pairs.push((key, value.into()));
     }
