@@ -97,7 +97,7 @@ cp -r /usr/share/nova/themes/nord ~/.config/nova/themes/my-theme
 nova theme set my-theme      # again after each edit of its colors.toml
 ```
 
-Nova's wallpaper takes the colors its `wallpaper` line names, palette keys or `#rrggbb` colors from left to right (`wallpaper = "cyan blue accent magenta"` when there is none). On a dark background each glass glows as vivid as the palette is: a palette of light, clear colors as colorful as the screen allows, a muted one (dark shades, greyish colors) no more colorful than its own colors, so it reads muted. On a light background the glass is tinted in full color, as the light through it pales it. A grey stays grey, as clear or smoked glass. To draw it for your theme, at your screen's size:
+Nova's wallpaper takes the colors its `wallpaper` line names, palette keys or `#rrggbb` colors from left to right (`wallpaper = "cyan blue accent magenta"` when there is none). On a dark background each glass glows as vivid as the palette is: a palette of light, clear colors as colorful as the screen allows, a muted one (dark shades, greyish colors) no more colorful than its own colors, where its glass overlaps too, so it reads muted. On a light background the glass is tinted in full color, as the light through it pales it. A grey stays grey, as clear or smoked glass. To draw it for your theme, at your screen's size:
 
 ```sh
 nova theme wallpaper ~/.config/nova/themes/my-theme/colors.toml ~/Pictures/Wallpapers/my-theme.jpg 2560x1600
