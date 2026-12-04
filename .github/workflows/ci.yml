@@ -158,6 +158,9 @@ jobs:
       - name: Pattern lint
         run: sudo -u builder -H make lint-patterns
 
+      - name: Cache lint
+        run: sudo -u builder -H make lint-cache
+
       - name: Lua syntax
         run: sudo -u builder -H make lint-lua
 

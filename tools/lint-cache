@@ -1,0 +1,101 @@
+#!/bin/bash
+# lint-cache: Nova's Bash and Rust reach the user's cache only where they
+# must, each such file listed here with why.
+#
+#   tools/lint-cache [file...]
+#
+# Flatpak gives an app the whole of ~/.cache (xdg-cache): anything in it may
+# be a link, a pipe, or a file the app wrote. So nothing Nova runs, installs
+# or deletes, and nothing it trusts (the App Center's catalog, whose entries
+# Open runs), is kept there; a file that is kept there is written and read
+# through nova-files (Bash) or nova_sd::Folder (Rust), which follow no link
+# below the cache (docs/ARCHITECTURE.md, Bash).
+#
+# A use is XDG_CACHE_HOME, a path ending in /.cache (~/.cache,
+# $HOME/.cache, ${HOME}/.cache) or a quoted ".cache" (Rust's
+# home.join(".cache")), on a line that is not a comment (# in Bash, // in
+# Rust). With no files: every tracked shell script lint-patterns checks
+# (tools/lint-patterns --list) and every tracked .rs file under src, data,
+# installer, theme and tools; and a file listed in ALLOWED that no longer
+# uses the cache, or is gone, is a finding too, so that the list shrinks as
+# the branches that move those uses land. Prints each finding as
+# file:line: the line, and exits 1 if there was one.
+
+set -euo pipefail
+
+root=$(cd -- "$(dirname -- "$0")/.." && pwd)
+
+# The files that may use the cache, by their path in the tree, and why.
+declare -A ALLOWED=(
+  [src/cli/bin/nova-files]="the helper itself: it opens the cache with no link followed below it"
+  [src/cli/bin/nova-update]="update-build, the apps' build folder: the sweep's B2 moves it (another branch)"
+  [src/apps/bin/nova-apps-job]="apps-build, the App Center's build folder: the sweep's B2 moves it (another branch)"
+  [installer/nova-usb]="the stick's download: the sweep's B8 moves it (another branch)"
+  [src/shell/plugins/panels/network/bin/join-enterprise]="points nmcli's history at /dev/null, so that nmcli keeps none"
+  [src/theme/src/paths.rs]="sec-theme: the previews, thumbnails and adaptive palette, which that branch moves"
+  [src/apps/tests/catalog.rs]="a test: an older Nova's catalog in the cache, which must not be read"
+  [tools/lint-cache]="this lint: its pattern names the cache"
+  [tools/latency-check]="a maintainer tool, not shipped: its VM's disk image, removed at the end"
+  [tools/site-palettes]="a maintainer tool, not shipped: its scratch run's cache, in a folder of its own"
+)
+
+# A use, and a line that is only a comment.
+USE='XDG_CACHE_HOME|/\.cache([/"'\''[:space:]}]|$)|["'\'']\.cache(["'\''/]|$)'
+COMMENT='[[:space:]]*(#|//)'
+
+usage() {
+  echo "Usage: tools/lint-cache [file...]" >&2
+  exit 2
+}
+
+# By their paths in the tree, from its top.
+default_files() {
+  {
+    tools/lint-patterns --list | grep -vE '\.(qml|js)$'
+    git ls-files src data installer theme tools | grep -E '\.rs$'
+  } | sort -u
+}
+
+# Each use in <file>, as file:line: text.
+uses() { # file
+  grep -nE -- "$USE" "$1" | grep -vE "^[0-9]+:$COMMENT" | sed "s|^|$1:|" || true
+}
+
+case ${1:-} in
+  -h | --help) sed -n '2,/^set /p' "$0" | sed '$d; s/^# \{0,1\}//'; exit 0 ;;
+  -*) usage ;;
+esac
+
+whole=0
+if (($# == 0)); then
+  whole=1
+  cd "$root"
+  mapfile -t files < <(default_files)
+  ((${#files[@]})) || { echo "lint-cache: no files to check" >&2; exit 1; }
+else
+  files=("$@")
+fi
+
+found=0
+for file in "${files[@]}"; do
+  [[ -f $file ]] || { echo "lint-cache: $file: no such file" >&2; exit 1; }
+  [[ -z ${ALLOWED[$(realpath -m --relative-to="$root" -- "$file")]:-} ]] || continue
+  while IFS= read -r line; do
+    printf '%s (the cache: through nova-files or nova_sd::Folder, out of it, or listed in tools/lint-cache with why)\n' "$line"
+    found=1
+  done < <(uses "$file")
+done
+
+if ((whole)); then
+  for file in $(printf '%s\n' "${!ALLOWED[@]}" | sort); do
+    if [[ ! -f $file ]]; then
+      echo "$file: listed in tools/lint-cache, and gone: take it off the list"
+      found=1
+    elif [[ -z $(uses "$file") ]]; then
+      echo "$file: listed in tools/lint-cache, and no longer uses the cache: take it off the list"
+      found=1
+    fi
+  done
+fi
+
+exit "$found"
