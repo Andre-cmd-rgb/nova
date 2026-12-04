@@ -631,6 +631,7 @@ Item {
         }
 
         Flickable {
+          id: sideFlick
           anchors.left: parent.left
           anchors.right: parent.right
           anchors.top: searchField.bottom
@@ -641,6 +642,24 @@ Item {
           contentHeight: entries.implicitHeight
           boundsBehavior: Flickable.StopAtBounds
           clip: true
+
+          // The page shown has its entry in sight: Settings opened at one
+          // further down (Software Update, from the bar's badge) in a window
+          // too short for them all scrolls to it, and so does the list shown
+          // again once a search picked a page.
+          function showSelected() {
+            var item = null
+            for (var i = 0; i < entries.children.length; i++)
+              if (entries.children[i].selected) item = entries.children[i]
+            if (!item || height <= 0) return
+            var top = item.y + item.gap
+            var bottom = item.y + item.height
+            if (top < contentY) contentY = top
+            else if (bottom > contentY + height) contentY = Math.min(bottom - height, Math.max(0, contentHeight - height))
+          }
+          onHeightChanged: Qt.callLater(showSelected)
+          onContentHeightChanged: Qt.callLater(showSelected)
+          onVisibleChanged: if (visible) Qt.callLater(showSelected)
 
           Column {
             id: entries
@@ -658,6 +677,7 @@ Item {
                 readonly property real gap: modelData.group && index > 0 ? Style.space(14) : 0
                 width: parent.width
                 height: gap + Style.space(32)
+                onSelectedChanged: if (selected) Qt.callLater(sideFlick.showSelected)
 
                 Rectangle {
                   anchors.left: parent.left
