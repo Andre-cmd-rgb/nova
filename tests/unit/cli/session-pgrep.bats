@@ -19,6 +19,16 @@ setup() {
   other_home=$!
   XDG_RUNTIME_DIR=$SCRATCH/other-run "$SCRATCH/bin/novasleeper" 300 3>&- &
   other_runtime=$!
+  # Each is novasleeper before a test looks: until it has, it is a copy of
+  # this shell, and under load a TERM sent it then was lost, the sleeper
+  # left running.
+  local pid tries
+  for pid in "$ours" "$other_home" "$other_runtime"; do
+    for ((tries = 1000; tries > 0; tries--)); do
+      [[ $(cat "/proc/$pid/comm" 2>/dev/null) != novasleeper ]] || break
+      sleep 0.01
+    done
+  done
 }
 
 teardown() {
@@ -43,7 +53,8 @@ teardown() {
 
 @test "with none in this session, finds nothing and says so as pgrep does" {
   kill "$ours"
-  for ((i = 0; i < 50; i++)); do running "$ours" || break; sleep 0.1; done
+  for ((i = 0; i < 100; i++)); do running "$ours" || break; sleep 0.1; done
+  fails running "$ours"
   run "$PGREP" -x novasleeper
   [ "$status" -eq 1 ]
   [ -z "$output" ]
