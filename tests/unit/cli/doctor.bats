@@ -494,7 +494,7 @@ ram_firmware() { # line...
 }
 
 @test "bad memory: a spot the firmware's list cannot have is said with why, and never asked for" {
-  local n=0 start end
+  local n=0 start
   echo 'root=PARTUUID=x rw memmap=4K$0x65c5f4000 memmap=4K$0x1d4e1a000 memmap=4K$0x2345000 memmap=4K$0x900000000' >"$NOVA_PROC/cmdline"
   # As anyone but root reads them: the kernel's map in 0s, the firmware's
   # (/sys/firmware/memmap) as it is.
@@ -605,6 +605,30 @@ ram_firmware() { # line...
   printf '[  500.000000] kernel: %s\n' "cc1plus[1005]: segfault at 0 ip 00007f5555000500 sp 00007ffd00000000 error 4 in libc.so.6[d5500,7f5554f2b000+175000]" >>"$SCRATCH/kernel-log"
   run doctor
   [[ $output == *"warn  crashes at 5 different places in the last day (libc.so.6 5 times, from bash, python3, make, git and 1 more)"* ]]
+
+  # A program that crashed in its own file, as one of its threads did, is
+  # named first; one the kernel cut to its first 15 bytes is the program.
+  kernel_says "100 Hyprland[1001]: segfault at 2b0 ip 000055a2af3619b0 sp 00007ffe1cf313c8 error 4 in Hyprland[5b79b0,55a2aefb1000+b19000]" \
+    "200 aq-render[1002]: segfault at 0 ip 000055a2af3720c0 sp 00007ffe1cf313c8 error 4 in Hyprland[5c10c0,55a2aefb1000+b19000]" \
+    "300 xdg-desktop-por[1003]: segfault at 0 ip 0000563a10001234 sp 00007ffe1cf313c8 error 4 in xdg-desktop-portal-hyprland[1234,563a10000000+40000]" \
+    "400 xdg-desktop-por[1004]: segfault at 8 ip 0000563a10005678 sp 00007ffe1cf313c8 error 4 in xdg-desktop-portal-hyprland[5678,563a10000000+40000]"
+  run doctor
+  [[ $output == *"warn  crashes at 4 different places in the last day (Hyprland twice, from Hyprland and aq-render; xdg-desktop-portal-hyprland twice)"* ]]
+}
+
+@test "kernel faults: a control character in a crashed program's name, or its file's, is said as ?, in any locale" {
+  local locale
+  # Names any program can give itself: an ESC, a C1 control in UTF-8 (a CSI
+  # to some terminals), a DEL; a tab in the name of a file.
+  kernel_says "100 "$'\e'"[2Jwipe[1001]: segfault at 0 ip 00007f1111001100 sp 00007ffd00000000 error 4 in lib"$'\t'"x.so[1100,7f1111000000+40000]" \
+    "200 csi"$'\xc2\x9b'"2J[1002]: segfault at 0 ip 00007f1111002200 sp 00007ffd00000000 error 4 in lib"$'\t'"x.so[2200,7f1111000000+40000]" \
+    "300 del"$'\x7f'"[1003]: segfault at 0 ip 00007f1111003300 sp 00007ffd00000000 error 4 in lib"$'\t'"x.so[3300,7f1111000000+40000]"
+  for locale in C C.UTF-8; do
+    LC_ALL=$locale run doctor
+    [[ $output == *"warn  crashes at 3 different places in the last day (lib?x.so 3 times, from ?[2Jwipe, csi?2J and del?): crashes spread over"* ]] ||
+      { echo "$locale: $output"; false; }
+    [[ $output != *[$'\e\x7f']* && $output != *$'\xc2\x9b'* ]]
+  done
 }
 
 @test "as root, the doctor drops the test seams before it reads one, NOVA_PATCH_RAM (a file it sources) among them" {

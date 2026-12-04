@@ -630,7 +630,9 @@ check_firmware() {
 # sleep, and for ten seconds after it, the drivers stop their devices and
 # start them again, so no Wi-Fi, Bluetooth or USB line counts there.
 kernel_faults() { # <since>: the kernel's time a day ago, or nothing
-  awk -v since="${1:-}" '
+  # Bytes as they are, in any locale (a name in UTF-8 among them), so that
+  # what stands for a control character is the same in each.
+  LC_ALL=C awk -v since="${1:-}" '
     function fault(kind, device, window,   key) {
       key = kind "\t" device
       if (!(key in first) || t - first[key] > window) {
@@ -655,29 +657,42 @@ kernel_faults() { # <since>: the kernel's time a day ago, or nothing
     # file alone from a kernel that gives no offset, and the name of the
     # program (or of its thread) where it names no file. Each file is said
     # with its crashes, at how many places when fewer, and the programs that
-    # crashed in it, where they are others: the first four named.
+    # crashed in it where others did too: the first four named.
     function crashed(name, rest,   file, place) {
       if (since != "" && t <= since) return
-      gsub(/[[:cntrl:]]/, "?", name)
       file = name
       if (match(rest, / in [^ []+\[/)) file = substr(rest, RSTART + 4, RLENGTH - 5)
-      gsub(/[[:cntrl:]]/, "?", file)
+      name = printable(name)
+      file = printable(file)
       place = file
       if (match(rest, / in [^ []+\[[0-9a-f]+,/)) place = substr(rest, RSTART + 4, RLENGTH - 5)
       if (!(file in crashes_in)) files[++file_count] = file
       crashes_in[file]++
       if (!(place in crashed_at)) { crashed_at[place] = 1; places++; places_in[file]++ }
-      if (name != file && !((file, name) in from_seen)) {
+      # The program itself: named as its file is, or as the kernel cuts a
+      # name, to its first 15 bytes.
+      if (name == file || (length(name) == 15 && index(file, name) == 1)) itself[file] = 1
+      else if (!((file, name) in from_seen)) {
         from_seen[file, name] = 1
         if (++from_count[file] <= 4) from_name[file, from_count[file]] = name
       }
     }
+    # A name any program can give itself, with no control character a
+    # terminal acts on (ESC, a C1 one in UTF-8), nor a tab, which ends a
+    # field here: a ? for each.
+    function printable(s) {
+      gsub(/[\001-\037\177]|\302[\200-\237]/, "?", s)
+      return s
+    }
     function times(n) { return n == 1 ? "once" : n == 2 ? "twice" : n " times" }
-    # "bash", "bash and git", "bash, python3, make and git", "... and 2 more"
-    function from_said(f,   n, i, said) {
-      n = from_count[f] > 4 ? 4 : from_count[f]
-      for (i = 1; i <= n; i++) said = said (i == 1 ? "" : i == n && from_count[f] <= 4 ? " and " : ", ") from_name[f, i]
-      if (from_count[f] > 4) said = said " and " (from_count[f] - 4) " more"
+    # "bash", "bash and git", "bash, python3, make and git", "... and 2 more":
+    # the program itself first, where it crashed in its file too.
+    function from_said(f,   list, n, all, i, said) {
+      if (f in itself) list[++n] = f
+      for (i = 1; i <= from_count[f] && n < 4; i++) list[++n] = from_name[f, i]
+      all = from_count[f] + (f in itself)
+      for (i = 1; i <= n; i++) said = said (i == 1 ? "" : i == n && all <= 4 ? " and " : ", ") list[i]
+      if (all > 4) said = said " and " (all - 4) " more"
       return said
     }
     # "[   12.345678] kernel: amdgpu 0000:03:00.0: ring ...", as
