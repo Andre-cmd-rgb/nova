@@ -90,3 +90,26 @@ paste() { "$REPO_ROOT/src/cli/bin/nova-clipboard-paste-text" "$@"; }
   run "$REPO_ROOT/src/cli/bin/nova-clipboard-open" --history-index 0
   [ "$(cat "$CALLS")" = 'browser https://example.org/docs|' ]
 }
+
+@test "open: a text goes to the editor from a file of its own, which --forget takes away, and nothing else" {
+  run "$REPO_ROOT/src/cli/bin/nova-clipboard-open" --history-index 1
+  [ "$status" -eq 0 ]
+  [ "$(cat "$CALLS")" = "editor picked" ]
+  local dir=$HOME/.local/state/nova/clipboard-open
+  [ "$(find "$dir" -name 'clipboard.??????.txt' -type f | wc -l)" -eq 1 ]
+  # Beside it, what is not its own: kept, and a link's target untouched.
+  printf mine >"$dir/notes.txt"
+  printf mine >"$SCRATCH/elsewhere.txt"
+  ln -s "$SCRATCH/elsewhere.txt" "$dir/clipboard.abcdef.txt"
+  run "$REPO_ROOT/src/cli/bin/nova-clipboard-open" --forget
+  [ "$status" -eq 0 ]
+  [ "$(ls -A "$dir")" = notes.txt ]
+  [ "$(cat "$SCRATCH/elsewhere.txt")" = mine ]
+  # None made yet, or the folder gone: nothing to do.
+  rm -r "$dir"
+  run "$REPO_ROOT/src/cli/bin/nova-clipboard-open" --forget
+  [ "$status" -eq 0 ]
+  run "$REPO_ROOT/src/cli/bin/nova-clipboard-open" --forget --history-index 0
+  [ "$status" -eq 2 ]
+  [[ $output == "Usage: nova-clipboard-open "* ]]
+}

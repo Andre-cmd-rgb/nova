@@ -1,5 +1,6 @@
 // stub: bin/wl-paste clipboard-watch
 // stub: bin/nova-session-pgrep nova-session-pgrep
+// stub: bin/nova-clipboard-open record
 // warns: null/shell/plugins/clipboard/capture.sh
 import QtQuick
 import Quickshell
@@ -11,8 +12,9 @@ import "plugins/clipboard/ClipboardHistory.js" as Model
 // its file and capture.sh's lines, entries added and dropped, a copy of files,
 // and what the picker shows and finds. The answers are those of the rules as
 // they were before their rewrite. Then the history and its file
-// (History.qml): a copy is written out once and not read back, and a write
-// from elsewhere is read. The file's change does not always come back to
+// (History.qml): a copy is written out once and not read back, a write
+// from elsewhere is read, and Clear history has the texts Open made from it
+// forgotten. The file's change does not always come back to
 // its FileView after its own writes (Quickshell 0.3.2 drops a reload asked
 // while a read or write is under way), so the test has it read the file
 // again, until a read finds the last write, and checks that read.
@@ -142,6 +144,16 @@ ShellRoot {
         () => holder.item.entries.length === 4 && holder.item.entries.map(e => e.text).join(" ") === "three two one before",
         function () {
           check(test.updates === 6, "an outside write matching an earlier own write is read too")
+          holder.item.clear()
+          return true
+        },
+        // The stub's calls, read again at each look until --forget is there.
+        function () {
+          if (!calls.running) calls.running = true
+          return calls.text.split("\n").indexOf("nova-clipboard-open --forget") >= 0
+        },
+        function () {
+          check(holder.item.entries.length === 0, "Clear history empties the history, and the texts Open made from it are forgotten")
           finish()
           return true
         }
@@ -166,6 +178,15 @@ ShellRoot {
     command: ["cat", test.file]
     stdout: StdioCollector {
       onStreamFinished: { disk.text = text; disk.done = true }
+    }
+  }
+
+  Process {
+    id: calls
+    property string text: ""
+    command: ["cat", Quickshell.env("HOME") + "/stub-calls"]
+    stdout: StdioCollector {
+      onStreamFinished: calls.text = text
     }
   }
 
