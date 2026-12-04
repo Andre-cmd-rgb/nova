@@ -256,7 +256,10 @@ fn palette_text(pixels: &Pixels, image: &Path, mode: Option<Mode>) -> String {
 
 /// The colors the adaptive theme takes from its photo, `image`, kept by the
 /// photo's path, size and time, so that a photo is read once: Settings shows
-/// the theme's colors each time it opens. The theme's colors are mirrored
+/// the theme's colors each time it opens. They are kept in Nova's state
+/// folder, not in ~/.cache, which a Flatpak app given `xdg-cache` may write
+/// to; and what is read back is a palette like any other, each color
+/// `#rrggbb` (palette::valid_value). The theme's colors are mirrored
 /// for the login screen, which all can read, so the photo is opened as the
 /// greeter's copy of the background is (picture::named_by): no link an app
 /// could have made is followed to it, and what is read is what was checked.
@@ -274,7 +277,7 @@ fn adaptive_colors(paths: &Paths, image: &Path, mode: Option<Mode>) -> Result<St
         mode.map_or("auto", Mode::name).as_bytes(),
         &[ADAPTIVE_VERSION],
     ]);
-    let dir = paths.cache.join("adaptive");
+    let dir = paths.state.join("adaptive-colors");
     let kept = dir.join(format!("{hash:016x}.toml"));
     if let Ok(text) = fs::read_to_string(&kept) {
         return Ok(text);

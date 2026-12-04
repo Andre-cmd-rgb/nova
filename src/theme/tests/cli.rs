@@ -649,6 +649,69 @@ fn the_adaptive_theme_takes_no_colors_through_a_link_an_app_made() {
     assert_eq!(s.color("background"), ADAPTIVE_OWN);
 }
 
+// The adaptive theme's colors, kept from its photo, were kept in ~/.cache,
+// where a Flatpak app given `xdg-cache` may write. One that wrote
+// `accent = "x/e #"` there made adwaita-folders.sed `s/#62a0ea/x/e #/gI`, and
+// sed's e flag runs the line as a command (nova-theme-apply's accent_icons
+// runs it over Adwaita's icons). They are kept in Nova's state folder now, and
+// what is read back is held to colors as any palette is.
+#[test]
+fn the_adaptive_theme_takes_no_command_from_the_colors_it_keeps() {
+    let s = Sandbox::new();
+    let dusk = s.photo_of("dusk.png", &ppm(DUSK_PINK, DEEP_BLUE));
+    s.ok(&["set", "adaptive"]);
+    s.ok(&["bg", "set", dusk.to_str().unwrap()]);
+    let accent = s.color("accent");
+    let sed_accent = || {
+        let sed = fs::read_to_string(s.state().join("current/theme/adwaita-folders.sed")).unwrap();
+        let line = sed
+            .lines()
+            .find(|l| l.starts_with("s/#62a0ea/"))
+            .unwrap()
+            .to_owned();
+        let color = line["s/#62a0ea/".len()..]
+            .strip_suffix("/gI")
+            .map(str::to_owned);
+        assert!(
+            color.as_deref().is_some_and(|c| c.len() == 7
+                && c.starts_with('#')
+                && c[1..].bytes().all(|b| b.is_ascii_hexdigit())),
+            "{line}"
+        );
+        color.unwrap()
+    };
+    assert_eq!(sed_accent(), accent);
+
+    // The name they are kept by, wherever they are kept.
+    let cache = s.root.join("home/.cache/nova/adaptive");
+    let state = s.state().join("adaptive-colors");
+    let kept = [&cache, &state]
+        .iter()
+        .filter_map(|dir| fs::read_dir(dir).ok())
+        .flatten()
+        .flatten()
+        .map(|e| e.file_name())
+        .next()
+        .expect("the photo's colors are kept");
+    let tampered = "adaptive = \"auto\"\nmode = \"dark\"\nbackground = \"#151926\"\n\
+                    foreground = \"#e0e0e0\"\naccent = \"x/e #\"\n";
+
+    // Written in ~/.cache, they are not read.
+    fs::create_dir_all(&cache).unwrap();
+    fs::write(cache.join(&kept), tampered).unwrap();
+    s.ok(&["set", "adaptive"]);
+    assert_eq!(sed_accent(), accent);
+    assert_eq!(s.color("accent"), accent);
+
+    // Written where they are kept, the accent that is no color is left out.
+    fs::create_dir_all(&state).unwrap();
+    fs::write(state.join(&kept), tampered).unwrap();
+    s.ok(&["set", "adaptive"]);
+    assert_eq!(s.color("background"), "#151926");
+    let taken = sed_accent();
+    assert_eq!(s.color("accent"), taken);
+}
+
 #[test]
 fn prints_the_palette_a_photo_gives() {
     let s = Sandbox::new();

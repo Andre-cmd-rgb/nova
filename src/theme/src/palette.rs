@@ -197,8 +197,8 @@ impl Palette {
     }
 }
 
-/// `color` blended toward `toward`, or `color` itself when either is not a
-/// plain `#rrggbb` (an `rgb()` value, say).
+/// `color` blended toward `toward`. Every color of a palette is `#rrggbb`
+/// (valid_value); one that is not is left as it is.
 fn mix(color: &str, toward: Option<Rgb>, t: f64) -> String {
     match (Rgb::parse(color), toward) {
         (Some(a), Some(b)) => a.mix(b, t).to_string(),
@@ -206,14 +206,105 @@ fn mix(color: &str, toward: Option<Rgb>, t: f64) -> String {
     }
 }
 
-/// Values are pasted into Hyprland's Lua config, CSS, JSON and TOML, so a
-/// quote, brace, backslash or semicolon could let a downloaded theme inject
-/// code. Everything a palette needs fits: hex, rgb()/rgba(), gradient angles,
-/// decimals and words.
-fn valid_value(value: &str) -> bool {
-    value
-        .chars()
-        .all(|c| c.is_ascii_alphanumeric() || "#(),._+/% -".contains(c))
+/// What a palette key holds. Values are pasted into Hyprland's Lua config,
+/// CSS, JSON, TOML and a sed script (adwaita-folders.sed), so each key takes
+/// one shape of value, and nothing a sink could read as more: a color is
+/// `#rrggbb` and nothing else, whoever wrote the palette (a theme downloaded,
+/// the adaptive theme's colors kept from a photo).
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Kind {
+    /// `#rrggbb`: every key but the ones below.
+    Color,
+    /// `light` or `dark`.
+    Mode,
+    /// One word of letters and digits: `adaptive = "auto"`.
+    Word,
+    /// Palette keys and `#rrggbb` colors, a space between each: the colors
+    /// Nova's wallpaper is drawn in.
+    Names,
+    /// Hyprland's window border: colors (`#rrggbb`, `#rrggbbaa`, `rgb()`,
+    /// `rgba()`), palette keys and an angle (`45deg`), a space between each,
+    /// and a color among them.
+    Gradient,
+}
+
+fn kind(key: &str) -> Kind {
+    match key {
+        "mode" => Kind::Mode,
+        "adaptive" => Kind::Word,
+        "wallpaper" => Kind::Names,
+        "hyprland_active_border" | "hyprland_inactive_border" => Kind::Gradient,
+        _ => Kind::Color,
+    }
+}
+
+fn valid_value(key: &str, value: &str) -> bool {
+    let mut words = value.split(' ').filter(|w| !w.is_empty()).peekable();
+    match kind(key) {
+        Kind::Color => Rgb::parse(value).is_some(),
+        Kind::Mode => matches!(value, "light" | "dark"),
+        Kind::Word => !value.is_empty() && value.bytes().all(|b| b.is_ascii_alphanumeric()),
+        Kind::Names => {
+            words.peek().is_some() && words.all(|w| Rgb::parse(w).is_some() || is_name(w))
+        }
+        Kind::Gradient => {
+            let words: Vec<&str> = words.collect();
+            words
+                .iter()
+                .all(|w| gradient_color(w) || is_name(w) || angle(w).is_some())
+                && words.iter().any(|w| angle(w).is_none())
+        }
+    }
+}
+
+/// A palette key as a value names one: `accent`, `bright_red`.
+fn is_name(word: &str) -> bool {
+    !word.is_empty()
+        && word
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+}
+
+/// A color as a gradient may hold one: `#rrggbb`, `#rrggbbaa`,
+/// `rgb(rrggbb)`, `rgba(rrggbbaa)`, `rgb(r,g,b)` or `rgba(r,g,b,a)`.
+pub fn gradient_color(word: &str) -> bool {
+    let hex = |d: &str, n: usize| d.len() == n && d.bytes().all(|b| b.is_ascii_hexdigit());
+    if let Some(digits) = word.strip_prefix('#') {
+        return hex(digits, 6) || hex(digits, 8);
+    }
+    let lower = word.to_ascii_lowercase();
+    let (inner, channels) = match (lower.strip_prefix("rgba("), lower.strip_prefix("rgb(")) {
+        (Some(inner), _) => (inner, 4),
+        (_, Some(inner)) => (inner, 3),
+        _ => return false,
+    };
+    let Some(inner) = inner.strip_suffix(')') else {
+        return false;
+    };
+    if hex(inner, 2 * channels) {
+        return true;
+    }
+    let parts: Vec<&str> = inner.split(',').collect();
+    let channel = |p: &&str| (1..=3).contains(&p.len()) && p.bytes().all(|b| b.is_ascii_digit());
+    parts.len() == channels
+        && parts[..3].iter().all(channel)
+        && parts.get(3).is_none_or(|a| is_number(a))
+}
+
+/// The number of degrees in a gradient's angle: `45deg`, `-12.5deg`.
+pub fn angle(word: &str) -> Option<&str> {
+    word.strip_suffix("deg").filter(|n| is_number(n))
+}
+
+/// `-?digits(.digits)?`
+fn is_number(s: &str) -> bool {
+    let s = s.strip_prefix('-').unwrap_or(s);
+    let (int, frac) = match s.split_once('.') {
+        Some((int, frac)) => (int, Some(frac)),
+        None => (s, None),
+    };
+    let digits = |d: &str| !d.is_empty() && d.bytes().all(|b| b.is_ascii_digit());
+    digits(int) && frac.is_none_or(digits)
 }
 
 fn valid_key(key: &str) -> bool {
@@ -258,7 +349,8 @@ fn parse(text: &str) -> (BTreeMap<String, String>, Vec<String>) {
                     .collect(),
             },
         };
-        if !valid_key(key) || !valid_value(&value) {
+        // An empty value is no entry yet, and is left out without a word.
+        if !valid_key(key) || !(value.is_empty() || valid_value(key, &value)) {
             skipped.push(key.to_owned());
         } else if !value.is_empty() {
             colors.insert(key.to_owned(), value);
@@ -304,6 +396,55 @@ mod tests {
         let (c, skipped) = parse("red = \"#ff0000\"\nevil = \"x\\\" }\"\nlua = \"a;b\"\n");
         assert_eq!(c.len(), 1);
         assert_eq!(skipped, ["evil", "lua"]);
+    }
+
+    /// Each key takes its own shape of value, and a color only `#rrggbb`:
+    /// `accent = "x/e #"` made adwaita-folders.sed's `s/#62a0ea/x/e #/gI`,
+    /// whose e flag runs a shell.
+    #[test]
+    fn each_key_takes_only_its_own_shape_of_value() {
+        let good = [
+            ("accent", "#62A0ea"),
+            ("mode", "dark"),
+            ("adaptive", "auto"),
+            ("wallpaper", "cyan blue #112233 bright_red"),
+            ("hyprland_active_border", "#cba6ff #12bff4 45deg"),
+            (
+                "hyprland_inactive_border",
+                "rgba(11223344) accent rgb(1,2,3) -12.5deg",
+            ),
+            ("hyprland_active_border", "rgba(1,2,3,0.5)"),
+        ];
+        for (key, value) in good {
+            assert!(valid_value(key, value), "{key} = {value:?}");
+        }
+        let bad = [
+            ("accent", "x/e #"),
+            ("accent", "#62a0ea/e"),
+            ("accent", "#62a0ea #000000"),
+            ("accent", "#62a0ea\\"),
+            ("accent", "#62a0eaff"),
+            ("accent", "rgb(1,2,3)"),
+            ("accent", "blue"),
+            ("some_new_key", "1 2"),
+            ("mode", "auto"),
+            ("adaptive", "a/b"),
+            ("adaptive", "auto dark"),
+            ("wallpaper", "cyan/x"),
+            ("wallpaper", "#1234"),
+            ("hyprland_active_border", "45deg"),
+            ("hyprland_active_border", "x/e #"),
+            ("hyprland_active_border", "#62a0ea\t45deg"),
+            ("hyprland_active_border", "rgb(1, 2, 3)"),
+            ("hyprland_active_border", "rgb(1,2)"),
+            ("hyprland_active_border", "Accent"),
+        ];
+        for (key, value) in bad {
+            assert!(!valid_value(key, value), "{key} = {value:?}");
+        }
+        let (c, skipped) = parse("accent = \"x/e #\"\nmode = \"dark\"\n");
+        assert_eq!(skipped, ["accent"]);
+        assert_eq!(c.get("mode").map(String::as_str), Some("dark"));
     }
 
     #[test]

@@ -11,10 +11,12 @@
 //! {{ shell_gradient key fallback }}             gradient as "c1 c2 45deg"
 //! ```
 //!
-//! A token that does not resolve is left as written.
+//! A token that does not resolve is left as written. Each value is of the
+//! shape its key takes (palette::valid_value), a color `#rrggbb`; a gradient
+//! takes only colors, and passes over a word that is none.
 
 use crate::color::legible;
-use crate::palette::{parse_amount, Palette, Rgb};
+use crate::palette::{self, parse_amount, Palette, Rgb};
 
 pub fn render(text: &str, palette: &Palette) -> String {
     let mut out = String::with_capacity(text.len());
@@ -63,11 +65,11 @@ fn expand(inner: &str, p: &Palette) -> Option<String> {
         [function @ ("hypr_gradient" | "gradient_start" | "shell_gradient"), key, ref fallback @ ..]
             if fallback.len() <= 1 =>
         {
-            Some(gradient(
-                function,
-                &resolve(p, key, fallback.first().copied()),
-                p,
-            ))
+            // The key's gradient, else the fallback's: a key, or written out.
+            let fallback = fallback.first().copied();
+            p.get(key)
+                .and_then(|spec| gradient(function, spec, p))
+                .or_else(|| fallback.and_then(|f| gradient(function, p.get(f).unwrap_or(f), p)))
         }
         _ => None,
     }
@@ -77,39 +79,37 @@ fn lookup(key: &str, p: &Palette) -> Option<String> {
     if let Some(value) = p.get(key) {
         return Some(value.to_owned());
     }
+    // Of a color only: a gradient or a list of keys stripped of its first
+    // # is no color.
     if let Some(base) = key.strip_suffix("_strip") {
-        return p
-            .get(base)
-            .map(|v| v.strip_prefix('#').unwrap_or(v).to_owned());
+        return p.rgb(base).and(p.get(base)).map(|v| v[1..].to_owned());
     }
     key.strip_suffix("_rgb")
         .and_then(|base| p.rgb(base))
         .map(Rgb::decimal)
 }
 
-/// A palette key, else the fallback as a key, else the fallback verbatim.
-fn resolve(p: &Palette, key: &str, fallback: Option<&str>) -> String {
-    p.get(key)
-        .or_else(|| fallback.and_then(|f| p.get(f)))
-        .unwrap_or(fallback.unwrap_or(key))
-        .to_owned()
-}
-
-/// Renders a gradient spec ("c1 c2 45deg", colors as keys or literals).
-fn gradient(function: &str, spec: &str, p: &Palette) -> String {
+/// Renders a gradient spec ("c1 c2 45deg", colors as keys or written out);
+/// None when it names no color. A key that names no color (a gradient, the
+/// wallpaper's list) is passed over, as is a word that is none.
+fn gradient(function: &str, spec: &str, p: &Palette) -> Option<String> {
     let mut colors = Vec::new();
     let mut angle = None;
     for part in spec.split_whitespace() {
-        match part.strip_suffix("deg").filter(|n| is_number(n)) {
-            Some(number) => angle = Some(number),
-            None => colors.push(p.get(part).unwrap_or(part)),
+        if let Some(number) = palette::angle(part) {
+            angle = Some(number);
+            continue;
         }
+        let color = match p.get(part) {
+            Some(value) => p.rgb(part).map(|_| value),
+            None => palette::gradient_color(part).then_some(part),
+        };
+        colors.extend(color);
     }
+    let first = *colors.first()?;
 
-    match function {
-        "hypr_gradient" if colors.len() <= 1 => {
-            format!("\"{}\"", colors.first().copied().unwrap_or(spec))
-        }
+    Some(match function {
+        "hypr_gradient" if colors.len() == 1 => format!("\"{first}\""),
         "hypr_gradient" => {
             let list: Vec<String> = colors.iter().map(|c| format!("\"{c}\"")).collect();
             match angle {
@@ -117,24 +117,12 @@ fn gradient(function: &str, spec: &str, p: &Palette) -> String {
                 None => format!("{{ colors = {{ {} }} }}", list.join(", ")),
             }
         }
-        "gradient_start" => to_hex(colors.first().copied().unwrap_or(spec)),
-        _ if colors.is_empty() => spec.to_owned(),
+        "gradient_start" => to_hex(first),
         _ => match angle {
             Some(a) => format!("{} {a}deg", colors.join(" ")),
             None => colors.join(" "),
         },
-    }
-}
-
-/// `-?digits(.digits)?`
-fn is_number(s: &str) -> bool {
-    let s = s.strip_prefix('-').unwrap_or(s);
-    let (int, frac) = match s.split_once('.') {
-        Some((int, frac)) => (int, Some(frac)),
-        None => (s, None),
-    };
-    let digits = |d: &str| !d.is_empty() && d.bytes().all(|b| b.is_ascii_digit());
-    digits(int) && frac.is_none_or(digits)
+    })
 }
 
 /// `#rrggbbaa`, `rgba(rrggbbaa)` and `rgb(r,g,b)` all reduce to `#rrggbb`;
@@ -234,10 +222,12 @@ pub fn replace_section(toml: &str, section: &str, replacement: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs;
+    use std::path::{Path, PathBuf};
 
     fn palette() -> Palette {
         Palette::from_text(
-            "background = \"#ffffff\"\nforeground = \"#000000\"\nborder = \"accent blue 45deg\"\naccent = \"#6e6e6e\"\n",
+            "background = \"#ffffff\"\nforeground = \"#000000\"\nhyprland_active_border = \"accent blue 45deg\"\naccent = \"#6e6e6e\"\n",
         )
     }
 
@@ -304,7 +294,7 @@ mod tests {
     fn renders_gradients() {
         let p = palette();
         assert_eq!(
-            render("{{ hypr_gradient border accent }}", &p),
+            render("{{ hypr_gradient hyprland_active_border accent }}", &p),
             "{ colors = { \"#6e6e6e\", \"#000000\" }, angle = 45 }"
         );
         assert_eq!(
@@ -312,10 +302,128 @@ mod tests {
             "\"#6e6e6e\""
         );
         assert_eq!(
-            render("{{ shell_gradient border accent }}", &p),
+            render("{{ shell_gradient hyprland_active_border accent }}", &p),
             "#6e6e6e #000000 45deg"
         );
-        assert_eq!(render("{{ gradient_start border accent }}", &p), "#6e6e6e");
+        assert_eq!(
+            render("{{ gradient_start hyprland_active_border accent }}", &p),
+            "#6e6e6e"
+        );
+        // A gradient of no color takes the fallback's; with none, the token
+        // is left as written.
+        let p = Palette::from_text("accent = \"#6e6e6e\"\nhyprland_active_border = \"wallpaper nope 45deg\"\nwallpaper = \"red blue\"\n");
+        assert_eq!(
+            render("{{ shell_gradient hyprland_active_border accent }}", &p),
+            "#6e6e6e"
+        );
+        assert_eq!(
+            render("{{ hypr_gradient nope }}", &p),
+            "{{ hypr_gradient nope }}"
+        );
+        assert_eq!(
+            render("{{ wallpaper_strip }} {{ hyprland_active_border_rgb }}", &p),
+            "{{ wallpaper_strip }} {{ hyprland_active_border_rgb }}"
+        );
+    }
+
+    /// Every token of Nova's templates, with every key of the palette one
+    /// that could break out of where it is pasted, gives a color as its sink
+    /// takes one (#rrggbb, rrggbb or r,g,b), light or dark, or a gradient of
+    /// colors. adwaita-folders.sed made `accent = "x/e #"` a sed command that
+    /// runs a shell.
+    #[test]
+    fn no_template_receives_more_than_a_color() {
+        let theme = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../theme");
+        let mut templates: Vec<PathBuf> = fs::read_dir(theme.join("templates"))
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .collect();
+        templates.push(theme.join("wordmark/nova.svg.tpl"));
+        let tokens: Vec<String> = templates
+            .iter()
+            .flat_map(|t| {
+                let text = fs::read_to_string(t).unwrap();
+                text.split("{{")
+                    .skip(1)
+                    .filter_map(|rest| rest.split_once("}}").map(|(inner, _)| inner.to_owned()))
+                    .collect::<Vec<_>>()
+            })
+            .collect();
+        assert!(tokens.len() > 50, "{} tokens", tokens.len());
+        // Each key a token names, and each the palette makes of others.
+        let mut keys: Vec<String> = Palette::from_text("")
+            .iter()
+            .map(|(k, _)| k.to_owned())
+            .collect();
+        for token in &tokens {
+            for word in token.split_whitespace() {
+                let word = word.trim_end_matches("_strip").trim_end_matches("_rgb");
+                if word
+                    .bytes()
+                    .all(|b| b.is_ascii_lowercase() || b == b'_' || b.is_ascii_digit())
+                {
+                    keys.push(word.to_owned());
+                }
+            }
+        }
+        let hostile = [
+            "x/e #",
+            "#62a0ea/e",
+            "#62a0ea #000000",
+            "#62a0ea\\",
+            "red blue",
+            "#12345",
+            "rgb(1, 2, 3)",
+            "accent/x 45deg",
+            "#62a0ea x/e 45deg",
+            "45deg",
+        ];
+        let hex = |s: &str| s.len() == 6 && s.bytes().all(|b| b.is_ascii_hexdigit());
+        let color = |s: &str| s.strip_prefix('#').is_some_and(hex);
+        let decimal = |s: &str| {
+            let parts: Vec<&str> = s.split(',').collect();
+            parts.len() == 3 && parts.iter().all(|p| p.parse::<u8>().is_ok())
+        };
+        for value in hostile {
+            let text: String = keys
+                .iter()
+                .map(|k| format!("{k} = \"{value}\"\n"))
+                .collect();
+            let p = Palette::from_text(&text);
+            for token in &tokens {
+                let Some(out) = expand(token, &p) else {
+                    continue;
+                };
+                let words: Vec<&str> = token.split_whitespace().collect();
+                let ok = match words[..] {
+                    ["mode"] => out == "light" || out == "dark",
+                    [key] if key.ends_with("_strip") => hex(&out),
+                    [key] if key.ends_with("_rgb") => decimal(&out),
+                    ["mix_strip", ..] => hex(&out),
+                    ["mix_rgb", ..] => decimal(&out),
+                    ["hypr_gradient", ..] => {
+                        let inner = out
+                            .strip_prefix("{ colors = { ")
+                            .and_then(|o| o.split_once(" }"))
+                            .map_or(out.as_str(), |(list, _)| list);
+                        inner.split(", ").all(|c| {
+                            c.strip_prefix('"')
+                                .and_then(|c| c.strip_suffix('"'))
+                                .is_some_and(palette::gradient_color)
+                        })
+                    }
+                    ["shell_gradient", ..] => out
+                        .split(' ')
+                        .all(|w| palette::gradient_color(w) || palette::angle(w).is_some()),
+                    _ => color(&out),
+                };
+                assert!(ok, "{{{{{token}}}}} gave {out:?} with every key {value:?}");
+                assert!(
+                    !out.contains(['/', '\\', '\n', '\'']),
+                    "{{{{{token}}}}} gave {out:?}"
+                );
+            }
+        }
     }
 
     #[test]

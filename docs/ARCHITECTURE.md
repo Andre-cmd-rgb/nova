@@ -100,14 +100,13 @@ How files reach a system:
 | | `~/.config/nova/dictation/microphone` | dictation's microphone, where one was chosen (Settings → Dictation, `nova dictation microphone`): its PipeWire node and its name, a line each; none is Automatic |
 | | `~/.config/nova-<plugin>/` | a plugin's own settings (`nova-batterylife`, `nova-screentime`, `nova-mobile-data`) |
 | | `~/.config/hypr/` | the user's Hyprland config, from Nova's skel and then the user's own (`hyprland.lua`, `bindings.lua`, ...); `shortcuts.lua`: Settings → Keyboard Shortcuts' changes to Nova's keys, which Nova's defaults read before they bind them |
-| User state | `~/.local/state/nova/` | `current/`, `rendered/`, `backgrounds/`, `aur/`; `power-profile-plugged-in`: the power mode chosen plugged in; `monitors.json`: the displays as Settings keeps them; `input.json`: the keyboard's layouts and the pointer as Settings keeps them; `notifications.json`: Do Not Disturb, and its schedule's last turn; `calendar.json`: how far the calendar's reminders have been looked at; `calendar-sync/`: what each calendar's server last had, and how each account's last sync went; `calculator.json`: the Calculator's history, and Basic or Scientific, the angle's unit and the history pane as last left; `adaptive`: the adaptive theme's Auto, Dark or Light; `welcome-pending`: a new account's, from Nova's skel, until it closes the welcome; `flathub-auto-updated`: when Flathub's apps last updated by themselves |
+| User state | `~/.local/state/nova/` | `current/`, `rendered/`, `backgrounds/`, `aur/`; `power-profile-plugged-in`: the power mode chosen plugged in; `monitors.json`: the displays as Settings keeps them; `input.json`: the keyboard's layouts and the pointer as Settings keeps them; `notifications.json`: Do Not Disturb, and its schedule's last turn; `calendar.json`: how far the calendar's reminders have been looked at; `calendar-sync/`: what each calendar's server last had, and how each account's last sync went; `calculator.json`: the Calculator's history, and Basic or Scientific, the angle's unit and the history pane as last left; `adaptive`: the adaptive theme's Auto, Dark or Light; `adaptive-colors/`: the adaptive theme's palettes, by the photo's path, size and time; `welcome-pending`: a new account's, from Nova's skel, until it closes the welcome; `flathub-auto-updated`: when Flathub's apps last updated by themselves |
 | | `~/.local/state/nova-<plugin>/` | a plugin's history |
 | User pictures | `~/Pictures/Wallpapers/` (in the folder `XDG_PICTURES_DIR` names) | the backgrounds the user added: Settings' Add…, an app's Set as Background, `nova theme bg add` |
 | User data | `~/.local/share/nova/calendar/` | the calendars: `calendar.ics`, the one on this computer, and one file for each account's calendar and each subscription |
 | | `~/.local/share/nova-dictation/` | the speech model, downloaded at dictation's first use |
 | | `~/.local/share/flatpak/` | Flathub's apps, as the App Center installs them: flatpak's own |
-| User cache | `~/.cache/nova/adaptive/` | the adaptive theme's palettes, by the photo's path, size and time |
-| | `~/.cache/nova/wallpapers/` | Nova's wallpaper in use drawn again at the screens' size, for each theme the copy in use and the one shown before it (`nova-theme sharpen`) |
+| User cache | `~/.cache/nova/wallpapers/` | Nova's wallpaper in use drawn again at the screens' size, for each theme the copy in use and the one shown before it (`nova-theme sharpen`) |
 | | `~/.cache/nova/apps/` | the App Center's catalog, its list and the apps' pages, the icons of Arch's catalog as PNGs, and the apps' pictures |
 | | `~/.cache/nova/` | `update-check`, the newest release and when it was asked; `aur-versions`, Chrome's and VS Code's on the AUR; `flathub-updates-<installation>`, Flathub's updates for the apps installed then: each kept half an hour |
 | System config | `/etc/nova/power.conf` | on a P1 Gen 4i, optional tunables, over the hardware profile's in `/etc/nova/power.conf.d/` |
@@ -227,7 +226,7 @@ Nova's themes live in `/usr/share/nova/themes/`. A theme of the same name in `~/
 
 ### What a theme can and cannot do
 
-- **A palette cannot inject code.** Palette values may contain only hex, `rgb()`, words, numbers and a few separators, so a `colors.toml` can't inject code into the Lua, CSS or JSON it is rendered into.
+- **A palette cannot inject code.** Each key of a palette takes one shape of value, and a color only `#rrggbb` (`palette::valid_value`): `mode` is `light` or `dark`, `adaptive` one word, `wallpaper` palette keys and colors, and Hyprland's two borders (`hyprland_active_border`, `hyprland_inactive_border`) colors, keys and an angle. A line with anything else is left out, with a warning. So a `colors.toml`, a downloaded theme's or the adaptive theme's kept colors, can't inject code into the Lua, CSS, JSON or sed script it is rendered into: a test renders every template with every key set to values that would (`template.rs`). The sed script (`adwaita-folders.sed`) also runs sandboxed (`sed --sandbox`: no `e`, `r` or `w` command), over the system's Adwaita in `/usr/share/icons`, never the first of `XDG_DATA_DIRS`, which is Flatpak's exports, where an app's icons go under Adwaita's name too.
 - **Files shipped ready-made are used as they are, and some are code.** Hyprland runs `hyprland.lua`, and a `foot.ini` can set the terminal's shell. A downloaded theme with more than a palette is a program, to install only from someone you trust.
 - Theming never needs root and never rebuilds an initramfs.
 - Nothing before the lock screen is themed.
@@ -241,7 +240,7 @@ The adaptive theme takes its colors from the background instead of a fixed palet
 - **When it reads the photo:** on `nova theme set`, and on every `bg set` while such a theme is in use.
 - **How:** the engine has `vipsthumbnail` shrink the photo to a PPM, and reads three things from it in OKLCH (`src/theme/src/adaptive.rs`): the hue of the parts the surfaces will stand in for (the darker ones for a dark theme), the hue that stands out, and how vivid it is.
 - **Lightness comes from the role, not the photo**, so text reads on its surface whatever the photo is, and the terminal's red stays red.
-- **Cache:** a palette is kept in `~/.cache/nova/adaptive/` by the photo's path, size and time.
+- **Kept:** a palette is kept in `~/.local/state/nova/adaptive-colors/` by the photo's path, size and time; not in `~/.cache`, which a Flatpak app given `xdg-cache` can write to. What is read back is held to colors as any palette is.
 - `nova theme palette <image>` prints one.
 
 ### A see-through bar
