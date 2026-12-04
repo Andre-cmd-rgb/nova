@@ -34,8 +34,8 @@
 
 use std::ffi::{CStr, CString, OsStr};
 use std::fs::{self, File, OpenOptions};
-use std::io::{self, ErrorKind, Read, Write};
-use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+use std::io::{self, ErrorKind, Read, Seek, SeekFrom, Write};
+use std::os::fd::{AsFd, AsRawFd, FromRawFd, OwnedFd};
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::os::unix::fs::{FileExt, MetadataExt, OpenOptionsExt};
 use std::path::{Component, Path, PathBuf};
@@ -219,6 +219,24 @@ pub fn open(path: &Path, links: Links) -> Result<Picture> {
         _ => Error::new(format!("{}: {e}", path.display())),
     })?;
     checked(file, path)
+}
+
+/// The picture open on the standard input (the desktop portal's, opened
+/// once and named on its card), as open() gives one, read from its start:
+/// what it is said to be is where the file is.
+pub fn standard_input() -> Result<Picture> {
+    let said = "the standard input";
+    let file = File::from(io::stdin().as_fd().try_clone_to_owned().context(said)?);
+    let Some(path) = fs::read_link("/proc/self/fd/0")
+        .ok()
+        .filter(|p| p.is_absolute())
+    else {
+        bail!("{said}: not a picture Nova can show (not a file)");
+    };
+    if file.metadata().context(said)?.is_file() {
+        (&file).seek(SeekFrom::Start(0)).context(path.display())?;
+    }
+    checked(file, &path)
 }
 
 /// <file>, open, as a picture to copy: a regular file of `MOST` bytes at
