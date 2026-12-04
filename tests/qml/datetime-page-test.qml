@@ -8,7 +8,8 @@ import "plugins/settings/Pick.js" as Pick
 // Settings → Date & Time, over a nova time of the test's (stubs/nova-time):
 // network time on and off, the clock set by hand only with it off and only
 // to a day there is, the time zone found by typing and picked, which turns
-// the automatic one off, and the automatic one's switch.
+// the automatic one off, and the automatic one's switch, which an account
+// that is not an administrator's cannot turn on.
 ShellRoot {
   id: test
 
@@ -125,6 +126,13 @@ ShellRoot {
       check("with no network time service, its switch says so and takes no click",
         [toggle(none, "Set time and date automatically").detail, toggle(none, "Set time and date automatically").enabled],
         ["No network time service is installed", false])
+
+      const guest = made(Object.assign({}, rome, { canAutomaticZone: false }))
+      check("an account that is not an administrator's cannot have the zone set automatically, and is told why",
+        [toggle(guest, "Set time zone automatically").enabled, toggle(guest, "Set time zone automatically").detail],
+        [false, "Only an administrator's account can set it automatically"])
+      guest.time = Object.assign({}, rome, { canAutomaticZone: false, automaticZone: true })
+      check("but on from before, it can be turned off", toggle(guest, "Set time zone automatically").enabled, true)
 
       console.log("DONE")
       Qt.quit()

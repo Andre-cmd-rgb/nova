@@ -23,7 +23,7 @@ echo "timedatectl $*" >>"$CALLS"
 case $1 in
   show) cat "$SHOW" ;;
   list-timezones) printf '%s\n' America/New_York Europe/Lisbon Europe/Rome Etc/GMT+5 UTC ;;
-  set-timezone) sed -i "s|^Timezone=.*|Timezone=$2|" "$SHOW" ;;
+  set-timezone) [[ -z ${TIMEDATE_REFUSES:-} ]] && sed -i "s|^Timezone=.*|Timezone=$2|" "$SHOW" ;;
   set-ntp) sed -i "s|^NTP=.*|NTP=$([[ $2 == true ]] && echo yes || echo no)|" "$SHOW" ;;
   set-time) ;;
   *) exit 1 ;;
@@ -31,6 +31,9 @@ esac
 STUB
   printf '#!/bin/bash\necho "nova-shell $*" >>"$CALLS"\n' >"$SCRATCH/bin/nova-shell"
   printf '#!/bin/bash\necho "notify $*" >>"$CALLS"\n' >"$SCRATCH/bin/nova-notification-send"
+  # polkit's answer for setting the zone with no password: yes (0), or a
+  # password wanted (2) where PKCHECK_STATUS says so.
+  printf '#!/bin/bash\necho "pkcheck $*" >>"$CALLS"\nexit "${PKCHECK_STATUS:-0}"\n' >"$SCRATCH/bin/pkcheck"
   chmod +x "$SCRATCH"/bin/*
   ln -s "$REPO_ROOT/src/cli/bin/nova-shell-config" "$SCRATCH/bin/nova-shell-config"
   export PATH="$SCRATCH/bin:$PATH"
@@ -43,7 +46,7 @@ time_() { "$REPO_ROOT/src/cli/bin/nova-time" "$@"; }
 @test "the zone, its city and country, and network time, as Settings reads them" {
   run time_ --json
   [ "$status" -eq 0 ]
-  [ "$output" = '{"zone":"Europe/Rome","city":"Rome","country":"Italy","ntp":true,"canNtp":true,"synced":true,"automaticZone":false}' ]
+  [ "$output" = '{"zone":"Europe/Rome","city":"Rome","country":"Italy","ntp":true,"canNtp":true,"synced":true,"automaticZone":false,"canAutomaticZone":true}' ]
   run time_
   [ "${lines[0]}" = "Time zone: Rome, Italy (Europe/Rome)" ]
   [ "${lines[1]}" = "Network time: on, synchronised" ]
@@ -79,21 +82,43 @@ time_() { "$REPO_ROOT/src/cli/bin/nova-time" "$@"; }
   run time_ zone Europe/Atlantis
   [ "$status" -eq 1 ]
   [[ $output == *"no time zone 'Europe/Atlantis'"* ]]
-  fails grep -q 'set-timezone' "$CALLS"
+  fails grep -q "timedatectl.* set-timezone" "$CALLS"
 }
 
 @test "the weather's zone counts only while the zone follows it, asks nothing, and says what it did" {
   time_ zone --automatic Europe/Lisbon
-  fails grep -q set-timezone "$CALLS"
+  fails grep -q "timedatectl.* set-timezone" "$CALLS"
   time_ zone automatic on
   time_ zone --automatic Europe/Rome
-  fails grep -q set-timezone "$CALLS"
+  fails grep -q "timedatectl.* set-timezone" "$CALLS"
   time_ zone --automatic Europe/Lisbon
   grep -qx 'timedatectl --no-ask-password set-timezone Europe/Lisbon' "$CALLS"
   grep -q '^notify Time zone changed to Lisbon, Portugal' "$CALLS"
   [ "$(time_ zone automatic)" = on ]
   run time_ zone --automatic 'Mars/Olympus'
   [ "$status" -eq 1 ]
+}
+
+@test "an account that may not set the zone with no password cannot have it follow the weather, and is told why" {
+  export PKCHECK_STATUS=2
+  [ "$(time_ --json | jq .canAutomaticZone)" = false ]
+  grep -qx "pkcheck --action-id org.freedesktop.timedate1.set-timezone --process [0-9]*" "$CALLS"
+  run time_ zone automatic on
+  [ "$status" -eq 1 ]
+  [[ $output == *"only an administrator's account can have the time zone set automatically"* ]]
+  [ "$(time_ zone automatic)" = off ]
+  # On from before (the account since taken out of wheel): refused by
+  # timedated, it turns itself off, and says so once.
+  PKCHECK_STATUS=0 time_ zone automatic on
+  TIMEDATE_REFUSES=1 run time_ zone --automatic Europe/Lisbon
+  [ "$status" -eq 1 ]
+  [ "$(time_ zone automatic)" = off ]
+  [ "$(grep -c '^notify Time zone not changed Only an administrator' "$CALLS")" -eq 1 ]
+  # Refused for another reason, with the rule's yes, it stays on.
+  PKCHECK_STATUS=0 time_ zone automatic on
+  PKCHECK_STATUS=0 TIMEDATE_REFUSES=1 run time_ zone --automatic Europe/Lisbon
+  [ "$status" -eq 1 ]
+  [ "$(time_ zone automatic)" = on ]
 }
 
 @test "words it does not take say how it is run, and exit 2; --help is its header's, with nothing else on PATH" {

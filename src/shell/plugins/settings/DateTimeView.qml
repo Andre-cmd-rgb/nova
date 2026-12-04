@@ -125,11 +125,12 @@ Column {
     Toggle {
       width: parent.width
       label: "Set time zone automatically"
-      detail: Model.automaticZoneText(checked, root.weatherShown)
+      detail: Model.automaticZoneText(checked, root.weatherShown, root.time.canAutomaticZone)
       checked: root.time.automaticZone === true
-      // Without the weather in the menu bar there is no place to follow:
-      // it can only be turned off.
-      enabled: checked || root.weatherShown
+      // Without the weather in the menu bar there is no place to follow,
+      // and an account that is not an administrator's may not set the zone
+      // with no password asked: it can only be turned off.
+      enabled: checked || (root.weatherShown && root.time.canAutomaticZone !== false)
       opacity: enabled ? 1 : 0.4
       onClicked: root.command(["nova-time", "zone", "automatic", checked ? "off" : "on"], { "time.automaticZone": !checked })
     }

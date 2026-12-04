@@ -22,10 +22,14 @@
 #                                the time zone set from the weather's place:
 #                                timeZone.automatic in shell.json, which the
 #                                weather follows (its place, or the town it
-#                                finds from the internet address)
+#                                finds from the internet address); only for
+#                                an account the rule lets set the zone with
+#                                no password, as no one is asked for one
 #   nova time zone --automatic <Area/City>
 #                                the weather's: sets it only while automatic
-#                                is on, without asking for a password
+#                                is on, without asking for a password; where
+#                                the account may not, turns automatic off
+#                                and says why
 #   nova time network [on|off]   the clock set over the network (NTP)
 #   nova time set <date> <time>  the clock, by hand, with network time off
 #
@@ -77,6 +81,16 @@ current_zone() {
   echo "${shown[Timezone]:-}"
 }
 
+# Whether this account, here, may set the time zone with no password asked,
+# as the weather's place does: polkit's answer for this process, which is
+# Nova's rule's yes for an administrator (wheel) at the computer.
+may_follow() {
+  pkcheck --action-id org.freedesktop.timedate1.set-timezone --process $$ >/dev/null 2>&1
+}
+
+# Why an account may not have the time zone follow the weather.
+NOT_ADMIN="only an administrator's account can have the time zone set automatically"
+
 # A name the way the tables write one, and one timedatectl lists.
 valid_zone() {
   [[ $1 =~ ^[A-Za-z0-9_+-]+(/[A-Za-z0-9_+-]+)*$ ]] && timedatectl list-timezones 2>/dev/null | grep -xF -- "$1" >/dev/null
@@ -115,8 +129,9 @@ status_json() {
   jq -nc --arg zone "$zone" --arg city "$city" --arg country "$country" \
     --arg ntp "${shown[NTP]:-}" --arg canNtp "${shown[CanNTP]:-}" --arg synced "${shown[NTPSynchronized]:-}" \
     --argjson automatic "$(automatic && echo true || echo false)" \
+    --argjson canAutomatic "$(may_follow && echo true || echo false)" \
     '{zone: $zone, city: $city, country: $country, ntp: ($ntp == "yes"), canNtp: ($canNtp == "yes"),
-      synced: ($synced == "yes"), automaticZone: $automatic}'
+      synced: ($synced == "yes"), automaticZone: $automatic, canAutomaticZone: $canAutomatic}'
 }
 
 status() {
@@ -160,7 +175,10 @@ zone() {
     (($# <= 2)) || usage "zone automatic [on|off]"
     case ${2:-} in
       '') automatic && echo on || echo off ;;
-      on) set_automatic true && echo "The time zone follows the weather's place." ;;
+      on)
+        may_follow || fail "$NOT_ADMIN"
+        set_automatic true && echo "The time zone follows the weather's place."
+        ;;
       off) set_automatic false && echo "The time zone stays as it is set." ;;
       *) fail "automatic is on or off, not '$2'" ;;
     esac
@@ -178,7 +196,15 @@ zone() {
     # for nothing: without the rule's yes, it is left as it is.
     automatic || return 0
     [[ $zone != "$was" ]] || return 0
-    timedatectl --no-ask-password set-timezone "$zone" || fail "could not set the time zone to $zone"
+    if ! timedatectl --no-ask-password set-timezone "$zone"; then
+      # Refused for want of a password (an account taken out of wheel): it
+      # would be refused at every refresh, so it stops, and says so once.
+      if ! may_follow; then
+        set_automatic false
+        nova-notification-send "Time zone not changed" "Only an administrator's account can have it set automatically, so that is now off in Settings → Date & Time." || true
+      fi
+      fail "could not set the time zone to $zone"
+    fi
   else
     [[ $zone == "$was" ]] || timedatectl set-timezone "$zone" || fail "could not set the time zone to $zone"
     # A zone picked by hand holds: the weather's place no longer moves it.

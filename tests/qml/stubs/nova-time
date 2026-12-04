@@ -6,7 +6,7 @@
 case "$*" in
   --json)
     cat "$HOME/time.json" 2>/dev/null ||
-      echo '{"zone":"Europe/Rome","city":"Rome","country":"Italy","ntp":true,"canNtp":true,"synced":true,"automaticZone":false}'
+      echo '{"zone":"Europe/Rome","city":"Rome","country":"Italy","ntp":true,"canNtp":true,"synced":true,"automaticZone":false,"canAutomaticZone":true}'
     ;;
   "zones --json")
     echo '[{"zone":"Pacific/Auckland","city":"Auckland","country":"New Zealand"},{"zone":"Europe/London","city":"London","country":"Britain (UK)"},{"zone":"America/New_York","city":"New York","country":"United States"},{"zone":"Europe/Rome","city":"Rome","country":"Italy"},{"zone":"America/Sao_Paulo","city":"Sao Paulo","country":"Brazil"},{"zone":"UTC","city":"UTC","country":""}]'

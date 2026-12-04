@@ -19,8 +19,11 @@ function placeText(time) {
 }
 
 // What the automatic time zone does, under its switch: it follows the
-// weather's place, which it has only while the weather is in the menu bar.
-function automaticZoneText(on, weatherShown) {
+// weather's place, which it has only while the weather is in the menu bar,
+// and only for an account that may set the zone with no password asked
+// (`nova time --json`'s canAutomaticZone: an administrator's).
+function automaticZoneText(on, weatherShown, allowed) {
+  if (allowed === false) return "Only an administrator's account can set it automatically"
   if (weatherShown) return "Follows the weather's place"
   return on ? "Does nothing while the weather is not in the menu bar" : "Needs the weather in the menu bar: Settings → Menu Bar"
 }

@@ -193,8 +193,11 @@ anything, your file is authoritative and defaults are **not** merged back in.
    the weather's place: the zone Open-Meteo answers in goes to `nova time
    zone --automatic` (`plugins/panels/weather/Forecast.qml`), for a place
    set at once, for one guessed from the internet address once two of
-   wttr.in's guesses in a row agree on it, a refresh apart. It needs the weather in the bar. A zone picked by hand
-   turns it off.
+   wttr.in's guesses in a row agree on it, a refresh apart. It needs the
+   weather in the bar, and an administrator's account (`nova time --json`'s
+   `canAutomaticZone`), which may set the zone with no password asked;
+   where the account may not, `nova time` turns it off and says so. A zone
+   picked by hand turns it off.
 8. **The clock's `format`** (`nova.clock`'s entry in `bar.layout`, the first
    not `off`) gives every time of day the shell shows its hours: the
    calendar, Night Light's and Do Not Disturb's hours, Battery's and Screen
