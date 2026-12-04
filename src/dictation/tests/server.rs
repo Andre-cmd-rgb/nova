@@ -104,6 +104,8 @@ struct Setup {
     graph: Option<Vec<String>>,
     /// The microphone chosen for dictation, as Settings writes it.
     microphone: Option<&'static str>,
+    /// The lid closed, as logind would say it.
+    lid_closed: bool,
 }
 
 impl Default for Setup {
@@ -118,6 +120,7 @@ impl Default for Setup {
             early: None,
             graph: None,
             microphone: None,
+            lid_closed: false,
         }
     }
 }
@@ -171,7 +174,8 @@ impl Daemon {
             std::fs::create_dir_all(microphone.parent().unwrap()).unwrap();
             std::fs::write(&microphone, text).unwrap();
         }
-        let (engine, idle, graph) = (setup.engine, setup.idle, setup.graph);
+        let (engine, idle, graph, lid_closed) =
+            (setup.engine, setup.idle, setup.graph, setup.lid_closed);
         // The system bus is not Send: the server is made on its own thread.
         let config = move || Config {
             model,
@@ -185,6 +189,7 @@ impl Daemon {
             look_threads: 1,
             last_threads: 1,
             system: None,
+            lid_closed: Some(lid_closed),
             pressure: None,
         };
         let loads = Arc::new(AtomicUsize::new(0));
@@ -535,13 +540,72 @@ fn a_muted_microphone_is_said_and_not_opened() {
     shell.say("start");
     assert_eq!(
         shell.hear().as_deref(),
-        Some(r#"{"type":"error","error":"muted"}"#)
+        Some(r#"{"type":"error","error":"muted","microphone":"Digital Microphone"}"#)
     );
     thread::sleep(Duration::from_millis(200));
     assert!(
         !notes.join("recorder.args").exists(),
         "the microphone was opened"
     );
+}
+
+// The shell names the microphone it worked out ahead: nothing is asked of
+// PipeWire as the dictation starts.
+#[test]
+fn a_microphone_the_shell_names_is_recorded_from_and_pipewire_is_not_asked() {
+    let notes = nova_sd::testing::scratch("dictation-notes");
+    let asked = notes.join("asked");
+    let daemon = Daemon::start(Setup {
+        recorder: Some(noting_recorder(&notes)),
+        graph: Some(vec![
+            "sh".into(),
+            "-c".into(),
+            "touch \"$0\"; cat \"$1\"".into(),
+            asked.display().to_string(),
+            P1.into(),
+        ]),
+        ..Setup::default()
+    });
+    let mut shell = daemon.connect();
+    shell.say(&format!("start {BUILT_IN}"));
+    assert_eq!(
+        shell.hear(),
+        Some(format!(
+            r#"{{"type":"listening","microphone":"{BUILT_IN}"}}"#
+        ))
+    );
+    assert_eq!(noted(&notes), ["--target", BUILT_IN, "--raw", "-"]);
+    assert!(!asked.exists(), "PipeWire was asked");
+    thread::sleep(Duration::from_millis(400));
+    shell.say("finish");
+    assert_eq!(
+        shell.hear().as_deref(),
+        Some(r#"{"type":"text","text":"Hello world. "}"#)
+    );
+}
+
+// With the lid closed, which the shell may not have heard of yet, the daemon
+// makes the choice itself: the built-in microphone is under the lid.
+#[test]
+fn with_the_lid_closed_the_daemon_chooses_whatever_the_shell_named() {
+    let notes = nova_sd::testing::scratch("dictation-notes");
+    let daemon = Daemon::start(Setup {
+        recorder: Some(noting_recorder(&notes)),
+        graph: Some(vec!["cat".into(), P1.into()]),
+        lid_closed: true,
+        ..Setup::default()
+    });
+    let mut shell = daemon.connect();
+    shell.say(&format!("start {BUILT_IN}"));
+    // None but the built-in one besides the headphones' own: theirs, as
+    // macOS records from them with the lid closed.
+    assert_eq!(
+        shell.hear(),
+        Some(format!(
+            r#"{{"type":"listening","microphone":"{HEADSET}"}}"#
+        ))
+    );
+    assert_eq!(noted(&notes)[..2], ["--target", HEADSET]);
 }
 
 // PipeWire not answering (pw-dump missing, or saying nothing it knows) is
@@ -829,6 +893,7 @@ fn an_idle_daemon_with_the_system_bus_waits_without_spinning() {
             look_threads: 1,
             last_threads: 1,
             system: Some(system),
+            lid_closed: None,
             pressure: None,
         };
         let load: Box<dyn FnMut() -> Result<Box<dyn Ear>, String> + Send> =

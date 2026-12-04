@@ -219,43 +219,68 @@ TEMPLATE
 
 # The microphone dictation records from: Automatic, or the one chosen
 # (Settings → Dictation), kept as its PipeWire node and its name for people,
-# a line each. nova-dictationd reads the first at every dictation
-# (src/dictation/src/mic.rs), and uses it while it is there; Automatic is
-# the default input, but not Bluetooth headphones' microphone while they
-# play music: the computer's own then, so that the music keeps playing.
+# a line each. nova-dictationd chooses (src/dictation/src/mic.rs), and uses
+# the one chosen while it is connected; Automatic is the default input, but
+# not Bluetooth headphones' microphone while they play music: the
+# computer's own then, so that the music keeps playing.
 MICROPHONE=${XDG_CONFIG_HOME:-$HOME/.config}/nova/dictation/microphone
 
-# Automatic's microphone now, as nova-dictationd has it: "<node>\t<name>\t
-# <the headphones it stands in for>", or nothing.
-microphone_now() { "$DAEMON" --microphone 2>/dev/null || true; }
+# The microphones, as nova-dictationd has them: the one dictation records
+# from now (in_use, in_use_name and in_use_for, the headphones it keeps
+# playing), Automatic's (auto, auto_name, auto_for), and each one (nodes,
+# names, states: "not connected" or nothing). All empty where PipeWire did
+# not answer.
+read_microphones() {
+  local kind node name more
+  in_use="" in_use_name="" in_use_for="" auto="" auto_name="" auto_for=""
+  nodes=() names=() states=()
+  while IFS=$'\t' read -r kind node name more; do
+    case $kind in
+    in-use) in_use=$node in_use_name=$name in_use_for=$more ;;
+    automatic) auto=$node auto_name=$name auto_for=$more ;;
+    microphone) nodes+=("$node") names+=("$name") states+=("$more") ;;
+    esac
+  done < <("$DAEMON" --microphones 2>/dev/null || true)
+}
 
 microphone_usage() {
   echo "Usage: nova dictation microphone [automatic | <node> [<name>]]" >&2
   exit 2
 }
 
-# microphone: what dictation records from. --shell: one line for Settings,
-# "<chosen node>\t<its name>\t<Automatic's node>\t<its name>\t<the
-# headphones it stands in for>", the chosen ones empty for Automatic.
-# automatic, or <node> [<name>]: the choice.
+# microphone: which one dictation records from, and the microphones.
+# automatic, or <node> [<name>]: the choice, which the shell hears of.
+# --shell: a line for Settings, "<chosen node>\t<its name>\t<the one in
+# use>\t<Automatic's node>\t<its name>\t<the headphones it keeps playing>",
+# the chosen ones empty for Automatic. --now: a line for the shell, "<the
+# one in use>\t<its name>\t<the headphones it keeps playing>", or nothing.
 cmd_microphone() {
-  local chosen="" label="" node="" name="" headset=""
+  local chosen="" label="" i mark
+  local in_use in_use_name in_use_for auto auto_name auto_for nodes names states
   case ${1-} in
   automatic)
     (($# == 1)) || microphone_usage
     rm -f -- "$MICROPHONE"
-    echo "Dictation records from Automatic's microphone."
+    nova-shell -q dictation microphone || true
+    echo "Dictation's microphone: Automatic."
     return 0
     ;;
-  --shell | "") (($# <= 1)) || microphone_usage ;;
+  --shell | --now | "") (($# <= 1)) || microphone_usage ;;
   -*) microphone_usage ;;
   *)
     (($# <= 2)) || microphone_usage
     [[ $1 != *$'\n'* && ${2-} != *$'\n'* ]] || die "a microphone's name is one line"
+    read_microphones
+    for i in "${!nodes[@]}"; do
+      [[ ${nodes[i]} != "$1" ]] || label=${names[i]}
+    done
+    [[ -n $label ]] || die "$1 is not connected; nova dictation microphone lists the microphones"
+    label=${2:-$label}
     mkdir -p -- "${MICROPHONE%/*}"
-    printf '%s\n%s\n' "$1" "${2:-$1}" >"$MICROPHONE.part"
+    printf '%s\n%s\n' "$1" "$label" >"$MICROPHONE.part"
     mv -- "$MICROPHONE.part" "$MICROPHONE"
-    echo "Dictation records from ${2:-$1} while it is connected."
+    nova-shell -q dictation microphone || true
+    echo "Dictation's microphone: $label. While it is not connected, dictation uses Automatic."
     return 0
     ;;
   esac
@@ -263,18 +288,38 @@ cmd_microphone() {
     { IFS= read -r chosen; IFS= read -r label; } <"$MICROPHONE" || true
     [[ $chosen != automatic ]] || chosen=""
   fi
-  IFS=$'\t' read -r node name headset < <(microphone_now) || true
-  if [[ ${1-} == --shell ]]; then
-    printf '%s\t%s\t%s\t%s\t%s\n' "$chosen" "$label" "$node" "$name" "$headset"
-  elif [[ -n $chosen ]]; then
-    echo "${label:-$chosen}, as chosen; Automatic's while it is not connected."
-  elif [[ -n $headset ]]; then
-    echo "Automatic: $name, so that $headset keeps playing music in full quality."
-  elif [[ -n $name ]]; then
-    echo "Automatic: $name."
+  read_microphones
+  case ${1-} in
+  --shell)
+    printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$chosen" "$label" "$in_use" "$auto" "$auto_name" "$auto_for"
+    return 0
+    ;;
+  --now)
+    [[ -z $in_use ]] || printf '%s\t%s\t%s\n' "$in_use" "$in_use_name" "$in_use_for"
+    return 0
+    ;;
+  esac
+  if [[ -n $chosen ]]; then
+    echo "Dictation's microphone: ${label:-$chosen}. While it is not connected, dictation uses Automatic."
   else
-    echo "Automatic: the default input."
+    echo "Dictation's microphone: Automatic."
   fi
+  if [[ -n $in_use_for ]]; then
+    echo "It records from $in_use_name now, so that $in_use_for keeps playing music in full quality."
+  elif [[ -n $in_use ]]; then
+    echo "It records from $in_use_name now."
+  fi
+  if ((${#nodes[@]} == 0)); then
+    echo "PipeWire did not say which microphones there are."
+    return 0
+  fi
+  echo
+  echo "Microphones, * in use now:"
+  for i in "${!nodes[@]}"; do
+    mark=" "
+    [[ ${nodes[i]} != "$in_use" ]] || mark="*"
+    printf '%s %s%s: %s\n' "$mark" "${names[i]}" "${states[i]:+ (${states[i]})}" "${nodes[i]}"
+  done
 }
 
 # The last dictation's words, kept in memory until the session ends.
@@ -318,8 +363,9 @@ Commands:
   last      print the last dictation's words again
   vocab     edit your spellings: words Parakeet writes another way
   microphone [automatic | <node> [<name>]]
-            the microphone it records from, or choose one: Automatic takes
-            the computer's own while Bluetooth headphones play music
+            the microphones, and the one it records from, or choose one:
+            Automatic takes the computer's own while Bluetooth headphones
+            play music
   toggle    start listening hands-free, or stop and paste: for a key of your own
   press     start listening, as Super+D going down does
   release   stop and paste, as letting Super+D go does, unless it was a tap

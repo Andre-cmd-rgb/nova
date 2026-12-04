@@ -1,6 +1,6 @@
 //! What the daemon asks of the computer: its cores, memory running short, a
-//! sleep coming, and the CPU's clock held up for a moment where the power
-//! mode keeps it low.
+//! sleep coming, the lid closed (mic.rs), and the CPU's clock held up for a
+//! moment where the power mode keeps it low.
 
 use std::cell::Cell;
 use std::fs;
@@ -68,6 +68,29 @@ pub struct System {
 }
 
 const PROFILES: &str = "org.freedesktop.UPower.PowerProfiles";
+const LOGIN: &str = "org.freedesktop.login1";
+const LOGIN_PATH: &str = "/org/freedesktop/login1";
+
+/// Whether logind says the lid is closed: a laptop shut, with a display
+/// beside it (or it would be asleep). No for a computer with no lid, or a
+/// logind that does not say within a moment.
+pub fn lid_closed(bus: &Bus) -> bool {
+    bus.call_timeout(
+        LOGIN,
+        LOGIN_PATH,
+        "org.freedesktop.DBus.Properties",
+        "Get",
+        &[
+            Value::str("org.freedesktop.login1.Manager"),
+            Value::str("LidClosed"),
+        ],
+        Some(Duration::from_millis(300)),
+    )
+    .ok()
+    .and_then(|answer| answer.into_iter().next())
+    .and_then(|value| value.as_bool())
+    .unwrap_or(false)
+}
 const PROFILES_PATH: &str = "/org/freedesktop/UPower/PowerProfiles";
 
 impl System {
@@ -107,6 +130,10 @@ impl System {
     /// Whether logind said the computer is about to sleep, since this started.
     pub fn sleep_coming(&self) -> bool {
         self.sleeping.get()
+    }
+
+    pub fn lid_closed(&self) -> bool {
+        lid_closed(&self.bus)
     }
 
     /// Asks power-profiles-daemon to hold the performance profile, as
@@ -252,6 +279,51 @@ mod tests {
         let cookie = client.join().unwrap();
         let asked = asked.borrow().clone();
         Some((cookie, asked))
+    }
+
+    // What lid_closed says of a logind of the test's own, on a private bus,
+    // whose LidClosed is <closed> (none: a logind that does not say).
+    fn lid_said(closed: Option<bool>) -> Option<bool> {
+        struct Logind(Option<bool>);
+        impl nova_sd::Handler for Logind {
+            fn call(&mut self, _: &nova_sd::Message, _: Vec<Value>) -> nova_sd::Result<Vec<Value>> {
+                Ok(vec![])
+            }
+            fn get(&mut self, _interface: &str, property: &str) -> Option<Value> {
+                (property == "LidClosed")
+                    .then_some(self.0)
+                    .flatten()
+                    .map(Value::Bool)
+            }
+        }
+        let private = nova_sd::testing::PrivateBus::start()?;
+        let logind = Bus::connect(&private.address).unwrap();
+        logind.request_name(LOGIN, 0).unwrap();
+        let _object = logind
+            .export(
+                LOGIN_PATH,
+                vec![nova_sd::Interface::new("org.freedesktop.login1.Manager")
+                    .property("LidClosed", "b")],
+                Logind(closed),
+            )
+            .unwrap();
+        let address = private.address.clone();
+        let client = std::thread::spawn(move || lid_closed(&Bus::connect(&address).unwrap()));
+        while !client.is_finished() {
+            let _ = logind.wait(Some(Duration::from_millis(20)));
+            let _ = logind.dispatch();
+        }
+        Some(client.join().unwrap())
+    }
+
+    #[test]
+    fn the_lid_is_closed_as_logind_says() {
+        let Some(closed) = lid_said(Some(true)) else {
+            return;
+        };
+        assert!(closed);
+        assert_eq!(lid_said(Some(false)), Some(false));
+        assert_eq!(lid_said(None), Some(false), "a logind that does not say");
     }
 
     fn members(asked: &[Call]) -> Vec<&str> {

@@ -99,12 +99,19 @@ Column {
   }
 
   function lookMicrophone() {
-    if (!microphoneProc.running) microphoneProc.running = true
+    if (microphoneProc.running) microphoneProc.again = true
+    else microphoneProc.running = true
   }
 
-  // "" is Automatic.
+  // "" is Automatic. Shown chosen at once; one chosen while the last is
+  // still being kept follows it.
   function chooseMicrophone(value) {
     var label = Mic.labelIn(microphones, value)
+    microphone = Object.assign({}, microphone, { chosen: value, chosenLabel: label || value, inUse: "" })
+    if (chooser.running) {
+      chooser.next = value
+      return
+    }
     chooser.command = value === "" ? ["nova-dictation", "microphone", "automatic"]
       : ["nova-dictation", "microphone", value, label || value]
     chooser.running = true
@@ -164,18 +171,36 @@ Column {
 
   Process {
     id: microphoneProc
+    property bool again: false
     command: ["nova-dictation", "microphone", "--shell"]
     stdout: StdioCollector {
-      onStreamFinished: root.microphone = Mic.read(text)
+      waitForEnd: true
+      // One chosen meanwhile is shown until it is kept.
+      onStreamFinished: if (!chooser.running) root.microphone = Mic.read(text)
+    }
+    onExited: {
+      if (!again) return
+      again = false
+      running = true
     }
   }
 
   Process {
     id: chooser
-    stderr: StdioCollector { id: chooserErrors }
+    property var next: null
+    stderr: StdioCollector {
+      id: chooserErrors
+      waitForEnd: true
+    }
     onExited: function (code) {
       root.microphoneFailure = code === 0 ? "" : Util.failureText(chooserErrors.text, "Could not choose that microphone.")
-      root.lookMicrophone()
+      if (next !== null) {
+        var value = next
+        next = null
+        root.chooseMicrophone(value)
+      } else {
+        root.lookMicrophone()
+      }
     }
   }
 

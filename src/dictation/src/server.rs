@@ -3,18 +3,22 @@
 //!
 //! One connection is one dictation, a line each way at a time:
 //!
-//!   shell   start         listen: the microphone opens, the model loads
+//!   shell   start [<node>]
+//!                         listen: the microphone opens, the model loads;
+//!                         from <node> (PipeWire's node.name), the one the
+//!                         shell worked out ahead (mic.rs), else the one
+//!                         this works out (and with the lid closed)
 //!   daemon  {"type":"listening","microphone":"<node>"}
-//!                         the microphone it records from (mic.rs), by
-//!                         PipeWire's node.name, for the pill's wave; none
-//!                         where PipeWire could not be asked
+//!                         the microphone it records from, for the pill's
+//!                         wave; none where PipeWire could not be asked
 //!   shell   finish        let go: the rest is heard, and its words come
 //!   daemon  {"type":"text","text":"…"}            and the connection ends
 //!   shell   cancel        (or the connection closed before finish) stop,
 //!                         and forget it
 //!   daemon  {"type":"error","error":"…"}          no-model, no-engine,
 //!                                                 microphone, muted, engine,
-//!                                                 busy
+//!                                                 busy; muted with
+//!                                                 "microphone": its name
 //!   any     status        {"type":"status","loaded":…,"busy":…,"unload_in":…}
 //!
 //! Anything else closes the connection, as does holding no dictation for
@@ -23,15 +27,15 @@
 //! makes room.
 //!
 //! The recording is pw-record's (16 kHz mono 16-bit, on a pipe: no file),
-//! from the microphone mic.rs chooses as the dictation starts (not a
-//! Bluetooth headset's while it plays music: that would stop the music for
-//! a call), started before the model loads, so that what is said from the
+//! from the microphone mic.rs chooses (not a Bluetooth headset's while it
+//! plays music: that would stop the music for a call), kept to it should it
+//! go (node.dont-reconnect: the dictation ends, rather than go on from
+//! another), started before the model loads, so that what is said from the
 //! start is kept; heard on the engine thread while it is said (dictation.rs
-//! says when),
-//! and kept in memory only until its words are out. The words, tidied
-//! (tidy.rs) and with the user's own spellings (vocab.rs), are also kept in
-//! $XDG_RUNTIME_DIR/nova/dictation/last for `nova dictation last`, so that a
-//! paste that went to the wrong window is never lost.
+//! says when), and kept in memory only until its words are out. The words,
+//! tidied (tidy.rs) and with the user's own spellings (vocab.rs), are also
+//! kept in $XDG_RUNTIME_DIR/nova/dictation/last for `nova dictation last`,
+//! so that a paste that went to the wrong window is never lost.
 //!
 //! The model is about 700 MB of memory, held only while it is of use: the
 //! process ends once the last dictation's words are out (or <idle> after
@@ -99,9 +103,11 @@ pub struct Config {
     /// Threads while it is said, and for the end.
     pub look_threads: usize,
     pub last_threads: usize,
-    /// The system bus: a sleep coming, the CPU held up where the power mode
-    /// keeps it low (none in tests).
+    /// The system bus: a sleep coming, the lid closed, the CPU held up where
+    /// the power mode keeps it low (none in tests).
     pub system: Option<System>,
+    /// Whether the lid is closed, as a test says it; none asks logind.
+    pub lid_closed: Option<bool>,
     /// Memory running short (none in tests).
     pub pressure: Option<Pressure>,
 }
@@ -343,6 +349,13 @@ pub fn quote(text: &str) -> String {
 
 fn error(reason: &str) -> String {
     format!("{{\"type\":\"error\",\"error\":{}}}", quote(reason))
+}
+
+fn muted(microphone: &str) -> String {
+    format!(
+        "{{\"type\":\"error\",\"error\":\"muted\",\"microphone\":{}}}",
+        quote(microphone)
+    )
 }
 
 struct Hearing {
@@ -599,7 +612,10 @@ impl Server {
                 break;
             }
             match line.as_str() {
-                "start" => self.start(id),
+                "start" => self.start(id, None),
+                start if start.starts_with("start ") => {
+                    self.start(id, Some(start["start ".len()..].trim()))
+                }
                 "finish" => self.finish(id),
                 "cancel" => {
                     self.cancel(id);
@@ -655,13 +671,19 @@ impl Server {
     }
 
     fn refuse(&mut self, id: u64, reason: &str) {
+        self.answer_and_close(id, &error(reason));
+    }
+
+    fn answer_and_close(&mut self, id: u64, line: &str) {
         if let Some(conn) = self.conn(id) {
-            conn.say(&error(reason));
+            conn.say(line);
             conn.gone = true;
         }
     }
 
-    fn start(&mut self, id: u64) {
+    /// A dictation, from <named> (the shell's choice) or the one mic.rs
+    /// makes here.
+    fn start(&mut self, id: u64, named: Option<&str>) {
         if self.session.is_some() {
             return self.refuse(id, "busy");
         }
@@ -672,11 +694,29 @@ impl Server {
             return self.refuse(id, "no-model");
         }
         let started = Instant::now();
-        let choice = self.choose_microphone();
-        if choice.as_ref().is_some_and(|c| c.muted) {
-            return self.refuse(id, "muted");
-        }
-        let target = choice.as_ref().map(|c| c.source.name.as_str());
+        // The shell's choice, unless the lid is closed: it may not have
+        // heard of that yet, and the built-in microphone is under it.
+        let lid_closed = self
+            .config
+            .lid_closed
+            .unwrap_or_else(|| self.config.system.as_ref().is_some_and(System::lid_closed));
+        let (target, said) = match named.filter(|n| !n.is_empty() && !lid_closed) {
+            Some(node) => (
+                Some(node.to_owned()),
+                format!("{node}, as the shell named it"),
+            ),
+            None => {
+                let choice = self.choose_microphone(lid_closed);
+                if let Some(name) = choice.as_ref().and_then(|c| c.muted.as_deref()) {
+                    return self.answer_and_close(id, &muted(name));
+                }
+                match choice {
+                    Some(c) => (Some(c.source.name.clone()), c.said()),
+                    None => (None, "the default input".to_owned()),
+                }
+            }
+        };
+        let target = target.as_deref();
         let recorder = match Recorder::spawn(&self.config.recorder, target) {
             Ok(recorder) => recorder,
             Err(e) => {
@@ -694,7 +734,7 @@ impl Server {
             dictation: Dictation::new(),
             recorder: Some(recorder),
             started,
-            microphone: Some(choice.map_or_else(|| "the default input".to_owned(), |c| c.said())),
+            microphone: Some(said),
             hearing: None,
             finishing: false,
             hold: None,
@@ -706,11 +746,12 @@ impl Server {
 
     /// The microphone this dictation records from (mic.rs); none for the
     /// default input, where PipeWire could not be asked.
-    fn choose_microphone(&self) -> Option<mic::Choice> {
+    fn choose_microphone(&self, lid_closed: bool) -> Option<mic::Choice> {
         let command = self.config.graph.as_ref()?;
-        let graph = mic::read_graph(command)
+        let mut graph = mic::read_graph(command)
             .inspect_err(|e| eprintln!("nova-dictationd: {e}; recording from the default input"))
             .ok()?;
+        graph.lid_closed = lid_closed;
         mic::choose(&graph, mic::wanted(&self.config.microphone).as_deref())
     }
 

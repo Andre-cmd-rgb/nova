@@ -111,7 +111,7 @@ Hold Super+D and speak; the words are pasted where the cursor is when you let go
 - Fillers ("uh", "um") are left out, a stumbled word is written once, and "scratch that" takes back the words since the last comma or full stop.
 - The words stay on the clipboard in place of what it held, but out of its history; `nova dictation last` prints them again.
 - Words it writes another way go in your spellings (`nova dictation vocab`), a line each: `"hyper land" = "Hyprland"`.
-- It records from your input in Settings → Sound, but not from Bluetooth headphones' microphone while they play music: that would switch them to a call, with a gap in the music and then a call's sound. It takes the computer's own microphone then, and the headphones keep playing as they were. A call already on is dictated into as it is. **Settings → Dictation → Microphone** picks one for dictation alone (`nova dictation microphone`).
+- It records from your input in Settings → Sound, but not from Bluetooth headphones' microphone while they play music: that would switch them to a call, with a gap in the music and then a call's sound. It takes the computer's own microphone then, and the headphones keep playing as they were. During a call, it uses the headphones' microphone, as the call does. With the lid closed, it uses another microphone than the computer's own, where there is one. **Settings → Dictation → Microphone** picks one for dictation alone; `nova dictation microphone` lists them.
 
 ### Calculator and Quick Look
 

@@ -16,17 +16,23 @@
 //! the default input, but in place of a headset's microphone that is off it
 //! takes the one WirePlumber would make the default without the headset:
 //! the best of the computer's own (or a USB one), its route there (not a
-//! headset jack's with nothing plugged in), as WirePlumber ranks them. A
-//! headset already in a call, or one whose codec carries its microphone
-//! along (A2DP duplex, LE Audio), is recorded from as it is, and so is one
-//! where the computer has no other microphone. A microphone chosen for
-//! dictation (Settings → Dictation, ~/.config/nova/dictation/microphone) is
-//! used whenever it is there.
+//! headset jack's with nothing plugged in), about as WirePlumber ranks
+//! them. A headset already in a call, or one whose codec carries its
+//! microphone along (A2DP duplex, LE Audio), is recorded from as it is, and
+//! so is one where the computer has no other microphone. With the lid
+//! closed, as macOS does with a laptop shut, the computer's built-in
+//! microphone, muffled under it, is passed over for any other. A
+//! microphone chosen for dictation (Settings → Dictation,
+//! ~/.config/nova/dictation/microphone) is used whenever it is connected.
 //!
 //! What there is comes from pw-dump: the default input (the "default"
-//! metadata), the sources, and their devices' routes. The choice is made
-//! afresh at each dictation, before pw-record starts, and pw-record is
-//! told it (--target): nothing is left to a race with WirePlumber.
+//! metadata), the sources, and their devices' routes; whether the lid is
+//! closed, from logind. The shell works the choice out ahead, whenever the
+//! microphones or the default input change (`nova-dictationd
+//! --microphones`), and names it as a dictation starts, so that nothing is
+//! asked of PipeWire then; without a name, or with the lid closed, the
+//! daemon makes it itself. Either way pw-record is told it (--target):
+//! nothing is left to a race with WirePlumber.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{self, Read};
@@ -38,9 +44,9 @@ use std::time::{Duration, Instant};
 use nova_sd::json::{self, Json};
 use nova_sd::poll::{poll, PollFd, POLLIN};
 
-
-/// How long pw-dump may take: about 15 ms on a ThinkPad P1 Gen 4i. Past it,
-/// PipeWire is not answering, and the default input is left to pw-record.
+/// How long pw-dump may take: 30 ms or so on a ThinkPad P1 Gen 4i, twice
+/// that while it is busy. Past it, PipeWire is not answering, and the
+/// default input is left to pw-record.
 const GRAPH_WAIT: Duration = Duration::from_secs(1);
 
 /// A microphone, as PipeWire has it.
@@ -58,22 +64,33 @@ pub struct Source {
     /// would switch the headset from its music to a call.
     pub off: bool,
     pub muted: bool,
+    /// Its route says something is plugged in, or there is no jack to say:
+    /// not a headset jack's with nothing in it.
+    pub plugged: bool,
     /// A device's own source (a sound card's, a USB microphone's), not a
-    /// filter's or a virtual one, with its route there: one that may stand
-    /// in for a headset's.
+    /// filter's or a virtual one, plugged in: one that may stand in for a
+    /// headset's.
     pub hardware: bool,
+    /// The computer's built-in microphone: of a sound card of its own (not
+    /// USB's, not Bluetooth's), on a route no jack serves.
+    pub built_in: bool,
+    /// One to list (Settings → Sound's inputs): not a node WirePlumber
+    /// keeps to itself (Audio/Source/Internal).
+    pub listed: bool,
     /// WirePlumber's ranking of a default: priority.session, then the
     /// older (the lower object.serial).
     pub priority: i64,
     pub serial: u64,
 }
 
-/// PipeWire's microphones, and the default one.
+/// PipeWire's microphones, the default one, and the lid.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Graph {
     /// The default input's node.name.
     pub default: Option<String>,
     pub sources: Vec<Source>,
+    /// logind's LidClosed: a laptop shut, its built-in microphone under it.
+    pub lid_closed: bool,
 }
 
 /// Why a microphone was chosen.
@@ -86,62 +103,85 @@ pub enum Why {
     /// In place of the default input, a Bluetooth headset's microphone that
     /// is off: the headset's name.
     InPlaceOf(String),
+    /// In place of the default input, the built-in microphone, with the lid
+    /// closed over it.
+    LidClosed,
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Choice {
     pub source: Source,
     pub why: Why,
-    /// Muted: the microphone chosen, or the default one it stands in for
-    /// (the microphone key mutes the default input, and means it).
-    pub muted: bool,
+    /// The name of a microphone that is muted, if one is: the one chosen,
+    /// or the default it stands in for (the microphone key mutes the
+    /// default input, and means it).
+    pub muted: Option<String>,
 }
 
 impl Choice {
     /// What the journal says of it.
     pub fn said(&self) -> String {
+        let name = &self.source.description;
         match &self.why {
-            Why::Chosen => format!("{}, chosen for dictation", self.source.description),
-            Why::Default => self.source.description.clone(),
-            Why::InPlaceOf(headset) => format!(
-                "{}, in place of {headset}'s, which would have stopped its music",
-                self.source.description
-            ),
+            Why::Chosen => format!("{name}, chosen for dictation"),
+            Why::Default => name.clone(),
+            Why::InPlaceOf(headset) => {
+                format!("{name}, in place of {headset}'s, which would have stopped its music")
+            }
+            Why::LidClosed => format!("{name}, as the lid is closed"),
+        }
+    }
+
+    /// The headphones it keeps playing music: those whose microphone it
+    /// stands in for.
+    pub fn stands_in_for(&self) -> Option<&str> {
+        match &self.why {
+            Why::InPlaceOf(headset) => Some(headset),
+            _ => None,
         }
     }
 }
 
 /// The microphone to record from: <wanted> (a node.name) while it is
-/// there, else Automatic's. None where there is no default input, which
-/// pw-record then waits for.
+/// connected, else Automatic's. None where there is no default input,
+/// which pw-record then waits for.
 pub fn choose(graph: &Graph, wanted: Option<&str>) -> Option<Choice> {
     let named = |name: &str| graph.sources.iter().find(|s| s.name == name);
-    if let Some(source) = wanted.and_then(named) {
+    let muted = |s: &Source| s.muted.then(|| s.description.clone());
+    if let Some(source) = wanted.and_then(named).filter(|s| s.plugged) {
         return Some(Choice {
             source: source.clone(),
             why: Why::Chosen,
-            muted: source.muted,
+            muted: muted(source),
         });
     }
     let default = named(graph.default.as_deref()?)?;
-    if default.off {
+    let shut_in = |s: &Source| graph.lid_closed && s.built_in;
+    let instead = if default.off {
+        Some(Why::InPlaceOf(default.description.clone()))
+    } else if shut_in(default) {
+        Some(Why::LidClosed)
+    } else {
+        None
+    };
+    if let Some(why) = instead {
         let best = graph
             .sources
             .iter()
-            .filter(|s| s.hardware && !s.bluetooth)
+            .filter(|s| s.hardware && !s.bluetooth && !shut_in(s))
             .max_by(|a, b| a.priority.cmp(&b.priority).then(b.serial.cmp(&a.serial)));
         if let Some(best) = best {
             return Some(Choice {
                 source: best.clone(),
-                why: Why::InPlaceOf(default.description.clone()),
-                muted: best.muted || default.muted,
+                why,
+                muted: muted(best).or_else(|| muted(default)),
             });
         }
     }
     Some(Choice {
         source: default.clone(),
         why: Why::Default,
-        muted: default.muted,
+        muted: muted(default),
     })
 }
 
@@ -223,15 +263,49 @@ fn text<'a>(props: &'a Json, key: &str) -> Option<&'a str> {
     props.get(key).and_then(Json::as_str)
 }
 
+/// A route of a device's: the card.profile.devices it serves, whether
+/// something is plugged in ("no" when a jack has nothing in it, "unknown"
+/// where no jack says), and its name.
+struct Route {
+    devices: Vec<i64>,
+    available: String,
+    name: String,
+}
+
+impl Route {
+    fn read(route: &Json, devices: Vec<i64>) -> Route {
+        Route {
+            devices,
+            available: text(route, "available").unwrap_or("unknown").to_owned(),
+            name: format!(
+                "{} {}",
+                text(route, "name").unwrap_or_default(),
+                text(route, "description").unwrap_or_default()
+            ),
+        }
+    }
+
+    fn plugged(&self) -> bool {
+        self.available != "no"
+    }
+
+    /// The computer's own microphone: on no jack (none says whether it is
+    /// plugged in: a digital or an analog one inside), or named so.
+    fn inside(&self) -> bool {
+        let name = self.name.to_lowercase();
+        self.available == "unknown" || name.contains("internal") || name.contains("built-in")
+    }
+}
+
 /// A device's routes, as far as they say whether a source's is there.
 struct Device {
     bluetooth: bool,
-    /// The routes in use: their card.profile.device, and whether they are
-    /// there ("no" when a jack has nothing in it).
-    routes: Vec<(i64, bool)>,
-    /// All of them: the card.profile.devices each serves, and whether it is
-    /// there.
-    all_routes: Vec<(Vec<i64>, bool)>,
+    /// A sound card of the computer's own: ALSA's, not on USB.
+    own_card: bool,
+    /// The routes in use.
+    routes: Vec<Route>,
+    /// All of them.
+    all_routes: Vec<Route>,
 }
 
 impl Device {
@@ -243,14 +317,15 @@ impl Device {
                 .and_then(Json::as_array)
                 .unwrap_or_default()
         };
-        let there = |route: &Json| text(route, "available") != Some("no");
+        let props = info.get("props");
+        let prop = |key: &str| props.and_then(|p| text(p, key));
         Device {
-            bluetooth: info
-                .get("props")
-                .is_some_and(|p| text(p, "device.api") == Some("bluez5")),
+            bluetooth: prop("device.api") == Some("bluez5"),
+            own_card: prop("device.api") == Some("alsa")
+                && !matches!(prop("device.bus"), Some("usb" | "bluetooth")),
             routes: list("Route")
                 .iter()
-                .filter_map(|r| Some((whole(r.get("device"))?, there(r))))
+                .filter_map(|r| Some(Route::read(r, vec![whole(r.get("device"))?])))
                 .collect(),
             all_routes: list("EnumRoute")
                 .iter()
@@ -262,27 +337,38 @@ impl Device {
                         .iter()
                         .filter_map(|d| whole(Some(d)))
                         .collect();
-                    (devices, there(r))
+                    Route::read(r, devices)
                 })
                 .collect(),
         }
     }
 
-    /// Whether the source of its <card_device> (card.profile.device) is
-    /// there, as WirePlumber decides it for a default
-    /// (linking-utils.lua's haveAvailableRoutes): the route in use for it
-    /// says, else any route that serves it; with none, it is.
-    fn has(&self, card_device: i64) -> bool {
-        if let Some(&(_, there)) = self.routes.iter().find(|(d, _)| *d == card_device) {
-            return there;
+    /// The routes that say for the source of its <card_device>
+    /// (card.profile.device), as WirePlumber reads them for a default
+    /// (linking-utils.lua's haveAvailableRoutes): the one in use for it,
+    /// else every one that serves it.
+    fn routes_of(&self, card_device: i64) -> Vec<&Route> {
+        match self.routes.iter().find(|r| r.devices == [card_device]) {
+            Some(route) => vec![route],
+            None => self
+                .all_routes
+                .iter()
+                .filter(|r| r.devices.contains(&card_device))
+                .collect(),
         }
-        let serving: Vec<bool> = self
-            .all_routes
-            .iter()
-            .filter(|(devices, _)| devices.contains(&card_device))
-            .map(|&(_, there)| there)
-            .collect();
-        serving.is_empty() || serving.contains(&true)
+    }
+
+    /// Whether something is plugged in for <card_device>: with no route to
+    /// say, it is.
+    fn plugged(&self, card_device: i64) -> bool {
+        let routes = self.routes_of(card_device);
+        routes.is_empty() || routes.iter().any(|r| r.plugged())
+    }
+
+    /// Whether <card_device> is the computer's built-in microphone.
+    fn built_in(&self, card_device: i64) -> bool {
+        let routes = self.routes_of(card_device);
+        self.own_card && !routes.is_empty() && routes.iter().all(|r| r.inside())
     }
 }
 
@@ -369,10 +455,9 @@ impl Graph {
             let bluetooth = stand_in
                 || text(props, "device.api") == Some("bluez5")
                 || device.is_some_and(|d| d.bluetooth);
-            let there = match (device, whole(props.get("card.profile.device"))) {
-                (Some(device), Some(card_device)) => device.has(card_device),
-                _ => true,
-            };
+            let card = device.zip(whole(props.get("card.profile.device")));
+            let plugged = card.is_none_or(|(device, n)| device.plugged(n));
+            let built_in = card.is_some_and(|(device, n)| device.built_in(n));
             let muted = info
                 .get("params")
                 .and_then(|p| p.get("Props"))
@@ -389,11 +474,14 @@ impl Graph {
                 bluetooth,
                 off: stand_in && !device_id.is_some_and(|id| on.contains(&id)),
                 muted,
+                plugged,
                 hardware: class == "Audio/Source"
                     && device.is_some()
                     && !stand_in
                     && props.get("node.link-group").is_none()
-                    && there,
+                    && plugged,
+                built_in,
+                listed: !class.ends_with("/Internal"),
                 priority: whole(props.get("priority.session"))
                     .or_else(|| whole(props.get("priority.driver")))
                     .unwrap_or(0),
@@ -452,12 +540,16 @@ mod tests {
         let built_in = source(&graph, BUILT_IN);
         assert_eq!(built_in.description, "Digital Microphone");
         assert!(built_in.hardware && !built_in.bluetooth && !built_in.off && !built_in.muted);
+        assert!(built_in.plugged && built_in.built_in && built_in.listed);
         assert_eq!(built_in.priority, 1648);
         // The jack's route says nothing is plugged in.
-        assert!(!source(&graph, JACK).hardware);
+        let jack = source(&graph, JACK);
+        assert!(!jack.plugged && !jack.hardware && !jack.built_in && jack.listed);
         let headset = source(&graph, HEADSET);
         assert!(headset.bluetooth && headset.off && !headset.hardware);
+        assert!(headset.plugged && !headset.built_in && headset.listed);
         assert_eq!(headset.description, "HD 450SE");
+        assert!(!graph.lid_closed);
     }
 
     #[test]
@@ -465,7 +557,8 @@ mod tests {
         let choice = choose(&p1(), None).unwrap();
         assert_eq!(choice.source.name, BUILT_IN);
         assert_eq!(choice.why, Why::InPlaceOf("HD 450SE".into()));
-        assert!(!choice.muted);
+        assert_eq!(choice.stands_in_for(), Some("HD 450SE"));
+        assert_eq!(choice.muted, None);
         assert_eq!(
             choice.said(),
             "Digital Microphone, in place of HD 450SE's, which would have stopped its music"
@@ -510,19 +603,27 @@ mod tests {
         );
     }
 
-    #[test]
-    fn the_best_other_microphone_stands_in_as_wireplumber_ranks_them() {
-        let mut graph = p1();
-        let usb = Source {
+    /// A USB microphone, ranked <priority>.
+    fn usb(priority: i64) -> Source {
+        Source {
             name: "alsa_input.usb-Blue_Yeti-00.analog-stereo".into(),
             description: "Yeti".into(),
             bluetooth: false,
             off: false,
             muted: false,
+            plugged: true,
             hardware: true,
-            priority: 1800,
+            built_in: false,
+            listed: true,
+            priority,
             serial: 4000,
-        };
+        }
+    }
+
+    #[test]
+    fn the_best_other_microphone_stands_in_as_wireplumber_ranks_them() {
+        let mut graph = p1();
+        let usb = usb(1800);
         graph.sources.push(usb.clone());
         assert_eq!(choice_name(&graph, None), usb.name);
         // On a tie, the older.
@@ -542,30 +643,62 @@ mod tests {
             (choice.source.name.as_str(), choice.why),
             (HEADSET, Why::Chosen)
         );
-        assert_eq!(choice_name(&graph, Some(JACK)), JACK);
-        // Unplugged, Automatic's.
+        // Unplugged, Automatic's: a USB microphone gone, or a headset
+        // jack with nothing in it.
         assert_eq!(choice_name(&graph, Some("alsa_input.usb-gone")), BUILT_IN);
+        assert_eq!(choice_name(&graph, Some(JACK)), BUILT_IN);
+        let mut plugged = graph.clone();
+        plugged.sources.iter_mut().for_each(|s| s.plugged = true);
+        assert_eq!(choice_name(&plugged, Some(JACK)), JACK);
+    }
+
+    #[test]
+    fn with_the_lid_closed_the_built_in_microphone_is_passed_over() {
+        let mut graph = p1();
+        graph.lid_closed = true;
+        graph.default = Some(BUILT_IN.into());
+        // None other: the built-in one all the same.
+        assert_eq!(
+            choose(&graph, None).map(|c| (c.source.name, c.why)),
+            Some((BUILT_IN.to_owned(), Why::Default))
+        );
+        graph.sources.push(usb(1000));
+        let choice = choose(&graph, None).unwrap();
+        assert_eq!(
+            (choice.source.name.as_str(), &choice.why),
+            (usb(0).name.as_str(), &Why::LidClosed)
+        );
+        assert_eq!(choice.said(), "Yeti, as the lid is closed");
+        assert_eq!(choice.stands_in_for(), None);
+        // Headphones playing music: the USB one, or, with none, the
+        // headphones' own, as with no other microphone.
+        graph.default = Some(HEADSET.into());
+        assert_eq!(choice_name(&graph, None), usb(0).name);
+        graph.sources.pop();
+        assert_eq!(choice_name(&graph, None), HEADSET);
+        // Chosen for dictation, it is used.
+        assert_eq!(choice_name(&graph, Some(BUILT_IN)), BUILT_IN);
+        graph.lid_closed = false;
+        assert_eq!(choice_name(&graph, None), BUILT_IN);
     }
 
     #[test]
     fn muted_is_the_microphone_chosen_or_the_default_it_stands_in_for() {
         let mut graph = p1();
+        let muted = |graph: &Graph, wanted| choose(graph, wanted).unwrap().muted;
         graph
             .sources
             .iter_mut()
-            .find(|s| s.name == HEADSET)
-            .unwrap()
-            .muted = true;
-        assert!(
-            choose(&graph, None).unwrap().muted,
-            "the key muted the default"
-        );
-        assert!(!choose(&graph, Some(BUILT_IN)).unwrap().muted);
+            .for_each(|s| s.muted = s.name == HEADSET);
+        // The key muted the default.
+        assert_eq!(muted(&graph, None).as_deref(), Some("HD 450SE"));
+        assert_eq!(muted(&graph, Some(BUILT_IN)), None);
         graph
             .sources
             .iter_mut()
             .for_each(|s| s.muted = s.name == BUILT_IN);
-        assert!(choose(&graph, None).unwrap().muted);
+        assert_eq!(muted(&graph, None).as_deref(), Some("Digital Microphone"));
+        assert_eq!(muted(&graph, Some(HEADSET)), None);
     }
 
     #[test]

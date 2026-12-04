@@ -240,51 +240,88 @@ waits_for() { # file [pattern]: up to three seconds
   grep -qx '"quick shell" = "Quickshell"' "$file"
 }
 
-@test "microphone says Automatic's, and which headphones it keeps playing" {
-  local built_in=alsa_input.pci-0000_00_1f.3-platform-skl_hda_dsp_generic.HiFi__Mic1__source
-  stub nova-dictationd "[[ \$1 == --microphone ]] && printf '%s\\t%s\\t%s\\n' $built_in 'Digital Microphone' 'HD 450SE'"
+# nova-dictationd --microphones on a P1 with Bluetooth headphones playing
+# music, the headset jack empty: dictation's microphone now is <node>
+# <name> <the headphones it keeps playing>.
+microphones() {
+  printf '%s\t%s\t%s\t%s\n' in-use "$1" "$2" "$3" \
+    automatic alsa_input.Mic1 "Digital Microphone" "HD 450SE" \
+    microphone alsa_input.Mic2 "Stereo Microphone" "not connected" \
+    microphone alsa_input.Mic1 "Digital Microphone" "" \
+    microphone bluez_input.00:1B:66:00:00:01 "HD 450SE" "" >"$SCRATCH/microphones"
+  stub nova-dictationd "[[ \$1 == --microphones ]] && cat '$SCRATCH/microphones'"
+}
+
+@test "microphone lists them, and says which one it records from, and why" {
+  microphones alsa_input.Mic1 "Digital Microphone" "HD 450SE"
   run cmd_microphone
   [ "$status" -eq 0 ]
-  [ "$output" = "Automatic: Digital Microphone, so that HD 450SE keeps playing music in full quality." ]
+  [ "$output" = "Dictation's microphone: Automatic.
+It records from Digital Microphone now, so that HD 450SE keeps playing music in full quality.
+
+Microphones, * in use now:
+  Stereo Microphone (not connected): alsa_input.Mic2
+* Digital Microphone: alsa_input.Mic1
+  HD 450SE: bluez_input.00:1B:66:00:00:01" ]
   run cmd_microphone --shell
-  [ "$output" = "$(printf '\t\t%s\tDigital Microphone\tHD 450SE' "$built_in")" ]
-  stub nova-dictationd "printf '%s\\t%s\\t\\n' $built_in 'Digital Microphone'"
-  run cmd_microphone
-  [ "$output" = "Automatic: Digital Microphone." ]
+  [ "$output" = "$(printf '\t\talsa_input.Mic1\talsa_input.Mic1\tDigital Microphone\tHD 450SE')" ]
+  run cmd_microphone --now
+  [ "$output" = "$(printf 'alsa_input.Mic1\tDigital Microphone\tHD 450SE')" ]
   # PipeWire not answering.
   stub nova-dictationd 'exit 1'
   run cmd_microphone
   [ "$status" -eq 0 ]
-  [ "$output" = "Automatic: the default input." ]
+  [ "$output" = "Dictation's microphone: Automatic.
+PipeWire did not say which microphones there are." ]
+  run cmd_microphone --now
+  [ "$status" -eq 0 ]
+  [ "$output" = "" ]
 }
 
-@test "microphone <node> <name> keeps the choice, a line each, and automatic forgets it" {
-  stub nova-dictationd "printf 'mic\\tDigital Microphone\\t\\n'"
-  run cmd_microphone bluez_input.00:1B:66:00:00:01 "HD 450SE"
+@test "microphone <node> keeps the choice by its name, tells the shell, and automatic forgets it" {
+  microphones alsa_input.Mic1 "Digital Microphone" "HD 450SE"
+  run cmd_microphone bluez_input.00:1B:66:00:00:01
   [ "$status" -eq 0 ]
+  [ "$output" = "Dictation's microphone: HD 450SE. While it is not connected, dictation uses Automatic." ]
   file=$HOME/.config/nova/dictation/microphone
   [ "$MICROPHONE" = "$file" ]
   [ "$(cat "$file")" = "$(printf 'bluez_input.00:1B:66:00:00:01\nHD 450SE')" ]
+  grep -qx "nova-shell -q dictation microphone" "$CALLS"
+  microphones bluez_input.00:1B:66:00:00:01 "HD 450SE" ""
   run cmd_microphone --shell
-  [ "$output" = "$(printf 'bluez_input.00:1B:66:00:00:01\tHD 450SE\tmic\tDigital Microphone\t')" ]
+  [ "$output" = "$(printf 'bluez_input.00:1B:66:00:00:01\tHD 450SE\tbluez_input.00:1B:66:00:00:01\talsa_input.Mic1\tDigital Microphone\tHD 450SE')" ]
   run cmd_microphone
-  [[ $output == "HD 450SE, as chosen"* ]]
+  [ "${lines[0]}" = "Dictation's microphone: HD 450SE. While it is not connected, dictation uses Automatic." ]
+  [ "${lines[1]}" = "It records from HD 450SE now." ]
+  # A name of its own, as Settings gives it.
+  run cmd_microphone alsa_input.Mic1 "Laptop"
+  [ "$(sed -n 2p "$file")" = "Laptop" ]
+  : >"$CALLS"
   run cmd_microphone automatic
   [ "$status" -eq 0 ]
+  [ "$output" = "Dictation's microphone: Automatic." ]
   [ ! -e "$file" ]
-  run cmd_microphone --shell
-  [ "$output" = "$(printf '\t\tmic\tDigital Microphone\t')" ]
+  grep -qx "nova-shell -q dictation microphone" "$CALLS"
+}
+
+@test "microphone refuses one that is not connected, a name of two lines, and words it does not take" {
+  microphones alsa_input.Mic1 "Digital Microphone" "HD 450SE"
+  file=$HOME/.config/nova/dictation/microphone
+  run cmd_microphone alsa_input.usb-Yeti
+  [ "$status" -eq 1 ]
+  [ "$output" = "dictation: alsa_input.usb-Yeti is not connected; nova dictation microphone lists the microphones" ]
   # A name of two lines would be two settings.
-  run cmd_microphone "$(printf 'a\nb')"
+  run cmd_microphone alsa_input.Mic1 "$(printf 'a\nb')"
   [ "$status" -eq 1 ]
   [ ! -e "$file" ]
-  # Words it does not take.
   run cmd_microphone --other
   [ "$status" -eq 2 ]
   [[ $output == "Usage: nova dictation microphone "* ]]
   run cmd_microphone automatic now
   [ "$status" -eq 2 ]
-  run cmd_microphone mic "Digital Microphone" more
+  run cmd_microphone alsa_input.Mic1 "Digital Microphone" more
+  [ "$status" -eq 2 ]
+  run cmd_microphone --now more
   [ "$status" -eq 2 ]
   [ ! -e "$file" ]
 }

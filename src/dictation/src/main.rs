@@ -18,16 +18,21 @@
 //   nova-dictationd --engine            whether the speech engine is one this
 //                                       can use (`nova dictation check`):
 //                                       nothing and 0 if it is, why not and 1
-//   nova-dictationd --microphone        the microphone Automatic would
-//                                       record from now (`nova dictation
-//                                       microphone`, Settings): its node,
-//                                       its name, and the Bluetooth headset
-//                                       it stands in for, tab-separated; 1
-//                                       where there is none
+//   nova-dictationd --microphones       the microphones, and which one
+//                                       dictation records from now (`nova
+//                                       dictation microphone`, the shell,
+//                                       Settings): a line each, its fields
+//                                       tab-separated, "in-use" and
+//                                       "automatic" (<node> <name> <the
+//                                       headphones it keeps playing>), then
+//                                       "microphone" (<node> <name> <"not
+//                                       connected" or nothing>); 1 where
+//                                       PipeWire did not answer
 //
 // For tests: NOVA_DICTATION_RECORDER (what records, in pw-record's place),
 // NOVA_DICTATION_GRAPH (what says which microphones there are, in pw-dump's
 // place; with a recorder of a test's and none, the default input),
+// NOVA_DICTATION_LID (closed or open, in logind's place),
 // NOVA_DICTATION_LIBRARY (the speech engine), NOVA_DICTATION_IDLE (seconds
 // the model stays loaded).
 
@@ -66,6 +71,37 @@ fn env_dir(name: &str, under_home: &str) -> PathBuf {
         .map(PathBuf::from)
         .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(under_home)))
         .unwrap_or_else(|| fail(format!("no ${name} and no $HOME")))
+}
+
+/// pw-record, 16 kHz mono 16-bit on stdout. Kept to the microphone it was
+/// given (node.dont-reconnect): where it goes (a USB microphone unplugged),
+/// WirePlumber would move the recording to the default input, Bluetooth
+/// headphones' playing music among them; it ends instead, and the shell
+/// says the microphone stopped.
+fn pw_record() -> Vec<String> {
+    [
+        "pw-record",
+        "--raw",
+        "--rate",
+        "16000",
+        "--channels",
+        "1",
+        "--format",
+        "s16",
+        "-P",
+        "{ application.name = \"Nova Dictation\" node.dont-reconnect = true }",
+        "-",
+    ]
+    .map(str::to_owned)
+    .to_vec()
+}
+
+/// Whether the lid is closed, as a test says it (NOVA_DICTATION_LID);
+/// none asks logind.
+fn lid_said() -> Option<bool> {
+    std::env::var("NOVA_DICTATION_LID")
+        .ok()
+        .map(|lid| lid == "closed")
 }
 
 /// What says which microphones there are: pw-dump, unless a test says
@@ -144,21 +180,7 @@ fn serve(socket: Option<&str>) {
     let library = std::env::var("NOVA_DICTATION_LIBRARY").unwrap_or_else(|_| LIBRARY.to_owned());
     let recorder: Vec<String> = match std::env::var("NOVA_DICTATION_RECORDER") {
         Ok(command) => command.split_whitespace().map(str::to_owned).collect(),
-        Err(_) => [
-            "pw-record",
-            "--raw",
-            "--rate",
-            "16000",
-            "--channels",
-            "1",
-            "--format",
-            "s16",
-            "-P",
-            "{ application.name = \"Nova Dictation\" }",
-            "-",
-        ]
-        .map(str::to_owned)
-        .to_vec(),
+        Err(_) => pw_record(),
     };
     let idle = std::env::var("NOVA_DICTATION_IDLE")
         .ok()
@@ -186,6 +208,7 @@ fn serve(socket: Option<&str>) {
         look_threads: cores.div_ceil(2).max(1),
         last_threads: cores,
         system: System::connect().ok(),
+        lid_closed: lid_said(),
         pressure: Pressure::watch(),
     };
     let load = Box::new(move || -> Result<Box<dyn Ear>, String> {
@@ -255,28 +278,41 @@ fn engine_check() {
     }
 }
 
-/// The microphone Automatic would record from now, whatever the user chose,
-/// for `nova dictation microphone` and Settings:
-/// "<node>\t<name>\t<the headset it stands in for>".
-fn microphone() {
-    let graph = graph_command()
+/// The microphones, and which one dictation records from now, for `nova
+/// dictation microphone`, the shell and Settings: "in-use" (the user's
+/// choice applied) and "automatic", "<node>\t<name>\t<the headphones it
+/// keeps playing>"; then each "microphone", "<node>\t<name>\t<not connected,
+/// or nothing>".
+fn microphones() {
+    let mut graph = graph_command()
         .ok_or_else(|| "no way to ask PipeWire".to_owned())
         .and_then(|command| mic::read_graph(&command))
         .unwrap_or_else(|e| fail(e));
-    let Some(choice) = mic::choose(&graph, None) else {
-        std::process::exit(1);
-    };
-    let instead_of = match choice.why {
-        mic::Why::InPlaceOf(headset) => headset,
-        _ => String::new(),
-    };
+    graph.lid_closed = lid_said()
+        .unwrap_or_else(|| nova_sd::Bus::system().is_ok_and(|bus| system::lid_closed(&bus)));
     let field = |text: &str| text.replace(['\t', '\n'], " ");
-    println!(
-        "{}\t{}\t{}",
-        field(&choice.source.name),
-        field(&choice.source.description),
-        field(&instead_of)
-    );
+    let wanted = mic::wanted(&microphone_file());
+    for (kind, choice) in [
+        ("in-use", mic::choose(&graph, wanted.as_deref())),
+        ("automatic", mic::choose(&graph, None)),
+    ] {
+        if let Some(c) = choice {
+            println!(
+                "{kind}\t{}\t{}\t{}",
+                field(&c.source.name),
+                field(&c.source.description),
+                field(c.stands_in_for().unwrap_or_default())
+            );
+        }
+    }
+    for s in graph.sources.iter().filter(|s| s.listed) {
+        println!(
+            "microphone\t{}\t{}\t{}",
+            field(&s.name),
+            field(&s.description),
+            if s.plugged { "" } else { "not connected" }
+        );
+    }
 }
 
 /// Plays <path> on stdout at its own pace (<speed> times it), 20 ms at a
@@ -316,15 +352,34 @@ fn main() {
         ["--socket", path] => serve(Some(path)),
         ["--hear", path] => hear(path),
         ["--engine"] => engine_check(),
-        ["--microphone"] => microphone(),
+        ["--microphones"] => microphones(),
         ["--play", path] => play(path, 1.0),
         ["--play", path, speed] => match speed.parse::<f64>() {
             Ok(speed) if speed > 0.0 => play(path, speed),
             _ => fail(format!("{speed}: not a speed")),
         },
         _ => {
-            eprintln!("Usage: nova-dictationd [--socket <path> | --hear <recording.pcm> | --play <recording.pcm> [<speed>] | --engine | --microphone]");
+            eprintln!("Usage: nova-dictationd [--socket <path> | --hear <recording.pcm> | --play <recording.pcm> [<speed>] | --engine | --microphones]");
             std::process::exit(2);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // A microphone that goes (unplugged, its headphones off) ends the
+    // recording: WirePlumber would otherwise move it to the default input.
+    #[test]
+    fn pw_record_keeps_to_its_microphone() {
+        let command = pw_record();
+        let props = command.iter().skip_while(|a| *a != "-P").nth(1).unwrap();
+        assert!(props.contains("node.dont-reconnect = true"), "{props}");
+        assert!(
+            props.contains("application.name = \"Nova Dictation\""),
+            "{props}"
+        );
+        assert_eq!(command.last().map(String::as_str), Some("-"));
     }
 }
