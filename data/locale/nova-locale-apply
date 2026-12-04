@@ -11,8 +11,10 @@
 # it. It adds the locale to /etc/locale.gen, so that glibc's own updates,
 # which run locale-gen, make it again, and then makes that one alone, as
 # locale-gen would (localedef, which adds it to the archive in place). An
-# update that is installing holds pacman's lock, and runs locale-gen itself
-# when it brings glibc: nothing is done until it is over.
+# update that is installing (Nova's, which holds /run/nova-update.lock, or
+# pacman by hand, which holds its own lock) runs locale-gen itself when it
+# brings glibc: nothing is done while one runs, and Nova's cannot start
+# until this is done.
 #
 # Run through pkexec (org.nova.locale lets the person at the computer do it
 # without a password), so it trusts nothing it is given: one name, which
@@ -30,6 +32,7 @@ I18N=${NOVA_I18N:-/usr/share/i18n}
 LOCALE_GEN=${NOVA_LOCALE_GEN:-/etc/locale.gen}
 ALIASES=${NOVA_LOCALE_ALIAS:-/usr/share/locale/locale.alias}
 PACMAN_LOCK=${NOVA_PACMAN_LOCK:-/var/lib/pacman/db.lck}
+UPDATE_LOCK=${NOVA_UPDATE_LOCK:-/run/nova-update.lock}
 LOCK=${NOVA_LOCALE_LOCK:-/run/lock/nova-locale-apply}
 
 die() {
@@ -71,29 +74,33 @@ source_of() { # name
 }
 
 # /etc/locale.gen naming <name> in UTF-8: its line taken out of the
-# comments, or one added at the end; written whole, then renamed into place.
+# comments, or one added at the end; written whole, on the disk, then
+# renamed into place. Without the file, which glibc's package puts there,
+# nothing is written: one made anew would name this locale alone, and
+# glibc's next update would make that one and no other.
 listed() { # name
   local tmp
-  [[ -f $LOCALE_GEN ]] || : >"$LOCALE_GEN"
+  [[ -f $LOCALE_GEN ]] || die "there is no $LOCALE_GEN; reinstalling glibc puts it back"
   if awk -v name="$1" '!/^[ \t]*#/ && $1 == name && $2 == "UTF-8" { found = 1 } END { exit !found }' "$LOCALE_GEN"; then
     return 0
   fi
   tmp=$(mktemp "$LOCALE_GEN.XXXXXX")
+  # shellcheck disable=SC2064 # the file made now
+  trap "rm -f -- '$tmp'" EXIT
   if ! awk -v name="$1" '
       !done && /^#/ { line = $0; sub(/^#[ \t]*/, "", line); split(line, f, /[ \t]+/)
         if (f[1] == name && f[2] == "UTF-8") { print line; done = 1; next } }
       { print }
       END { if (!done) print name " UTF-8" }' "$LOCALE_GEN" >"$tmp" ||
-    ! chmod 644 "$tmp" || ! mv -f "$tmp" "$LOCALE_GEN"; then
-    rm -f "$tmp"
+    ! chmod 644 "$tmp" || ! sync -- "$tmp" || ! mv -f "$tmp" "$LOCALE_GEN"; then
     die "could not write $LOCALE_GEN"
   fi
+  trap - EXIT
 }
 
 generate() { # name
   local name=$1 source status=0
   supported "$name" || die "'$name' is no UTF-8 locale glibc supports"
-  [[ ! -e $PACMAN_LOCK ]] || die "an update is installing; try again once it is done"
   source=$(source_of "$name")
   [[ -f $I18N/locales/$source ]] || die "glibc has no description of $name"
   umask 022
@@ -101,6 +108,12 @@ generate() { # name
   # one, and the second would drop the first's line.
   exec 9>"$LOCK"
   flock -w 120 9 || die "another language is being added; try again"
+  # No Nova update starts while this runs, and none may be running; nor
+  # pacman, which is looked for once both locks are held, just before
+  # anything is written.
+  exec 8>"$UPDATE_LOCK"
+  flock -n 8 || die "an update is installing; try again once it is done"
+  [[ ! -e $PACMAN_LOCK ]] || die "an update is installing; try again once it is done"
   listed "$name"
   made "$name" && return 0
   # As locale-gen makes it. localedef says 1 for a locale it made with

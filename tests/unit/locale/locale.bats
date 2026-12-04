@@ -3,8 +3,10 @@
 # nova locale and its root half, nova-locale-apply: the language apps use and
 # the region's formats, in the account's own locale.conf, and a locale glibc
 # supports made ready when none is. glibc's tree, /etc/locale.gen, the
-# archive (`locale -a`, localedef) and pkexec are the test's own, in a
-# scratch folder: nothing here touches this computer's locales.
+# archive (`locale -a`, localedef), pkexec, the update's lock and the
+# session's environment (systemctl, dbus-update-activation-environment) are
+# the test's own, in a scratch folder: nothing here touches this computer's
+# locales or the session it runs in.
 
 load ../test_helper
 
@@ -13,6 +15,7 @@ setup() {
   export HOME="$SCRATCH/home" CALLS="$SCRATCH/calls" MADE="$SCRATCH/made"
   export NOVA_I18N="$SCRATCH/i18n" NOVA_LOCALE_GEN="$SCRATCH/etc/locale.gen" NOVA_LOCALE_CONF="$SCRATCH/etc/locale.conf"
   export NOVA_LOCALE_ALIAS="$SCRATCH/locale.alias" NOVA_PACMAN_LOCK="$SCRATCH/db.lck" NOVA_LOCALE_LOCK="$SCRATCH/locale.lock"
+  export NOVA_UPDATE_LOCK="$SCRATCH/nova-update.lock"
   export NOVA_LOCALE_APPLY="$REPO_ROOT/data/locale/nova-locale-apply"
   mkdir -p "$HOME" "$NOVA_I18N/locales" "$SCRATCH/etc" "$SCRATCH/bin"
   printf 'SUPPORTED-LOCALES=\\\n' >"$NOVA_I18N/SUPPORTED"
@@ -39,6 +42,8 @@ name=${!#}
 exit "${LOCALEDEF_STATUS:-0}"
 STUB
   printf '#!/bin/bash\necho "pkexec $*" >>"$CALLS"\nexec "$@"\n' >"$SCRATCH/bin/pkexec"
+  printf '#!/bin/bash\necho "systemctl $*" >>"$CALLS"\n' >"$SCRATCH/bin/systemctl"
+  printf '#!/bin/bash\necho "dbus $*" >>"$CALLS"\n' >"$SCRATCH/bin/dbus-update-activation-environment"
   chmod +x "$SCRATCH"/bin/*
   export PATH="$SCRATCH/bin:$PATH"
 }
@@ -58,16 +63,18 @@ own() { cat "$HOME/.config/locale.conf"; }
 @test "the language and region are the system's until the account has its own" {
   run locale_ --json
   [ "$status" -eq 0 ]
-  [ "$(jq -c '[.language, .region, .own]' <<<"$output")" = '[{"locale":"en_US.UTF-8","language":"American English","territory":"United States"},{"locale":"en_US.UTF-8","language":"American English","territory":"United States"},false]' ]
+  [ "$(jq -c '[.language, .region, .own]' <<<"$output")" = '[{"locale":"en_US.UTF-8","language":"English","territory":"United States"},{"locale":"en_US.UTF-8","language":"English","territory":"United States"},false]' ]
   run locale_
-  [ "${lines[0]}" = "Language: American English (United States)" ]
-  [ "${lines[1]}" = "Region: United States (American English)" ]
+  [ "${lines[0]}" = "Language: English (United States)" ]
+  [ "${lines[1]}" = "Region: United States (English)" ]
 }
 
 @test "the locales offered are glibc's UTF-8 ones, named, and which are made" {
   run locale_ list --json
   [ "$status" -eq 0 ]
-  [ "$(jq -c 'map(.locale)' <<<"$output")" = '["en_US.UTF-8","en_GB.UTF-8","eo","de_DE.UTF-8","it_IT.UTF-8","sr_RS@latin"]' ]
+  [ "$(jq -c 'map(.locale)' <<<"$output")" = '["en_GB.UTF-8","en_US.UTF-8","eo","de_DE.UTF-8","it_IT.UTF-8","sr_RS@latin"]' ]
+  # glibc's "British English" is English, in the United Kingdom.
+  [ "$(jq -c '.[0] | [.language, .territory]' <<<"$output")" = '["English","United Kingdom"]' ]
   [ "$(jq -c 'map(select(.made) | .locale)' <<<"$output")" = '["en_US.UTF-8"]' ]
   [ "$(jq -c '.[] | select(.locale == "sr_RS@latin") | [.language, .territory]' <<<"$output")" = '["Serbian","Serbia, Latin"]' ]
 }
@@ -77,7 +84,7 @@ own() { cat "$HOME/.config/locale.conf"; }
   printf 'LANG=en_US.UTF-8\nLANGUAGE=de_DE:en\nLC_PAPER=de_DE.UTF-8\nLC_MESSAGES=de_DE.UTF-8\n' >"$NOVA_LOCALE_CONF"
   run locale_ language en_US.UTF-8
   [ "$status" -eq 0 ]
-  [[ $output == "Apps you open from now on are in American English (United States); log out to have it everywhere." ]]
+  [[ $output == "Apps you open from now on are in English (United States); log out to have it everywhere." ]]
   [ "$(own)" = "$(printf 'LC_PAPER=de_DE.UTF-8\nLANG=en_US.UTF-8')" ]
   fails grep -q pkexec "$CALLS"
 }
@@ -105,6 +112,31 @@ own() { cat "$HOME/.config/locale.conf"; }
   [ "$(tail -n 1 "$NOVA_LOCALE_GEN")" = "sr_RS@latin UTF-8" ]
   grep -qx "localedef -i sr_RS@latin -c -f UTF-8 -A $NOVA_LOCALE_ALIAS sr_RS@latin" "$CALLS"
   [ "$(locale_ --json | jq -c '[.language.locale, .region.locale, .region.territory]')" = '["en_US.UTF-8","sr_RS@latin","Serbia, Latin"]' ]
+}
+
+@test "a change goes to the session's environment, for what it starts from now on, as the next login would have it" {
+  mkdir -p "$HOME/.config"
+  # LC_TIME's locale is not made: apps would fall back to C, with a warning.
+  printf 'LANG=en_US.UTF-8\nLC_TIME=xx_XX.UTF-8\nLC_PAPER=$(id)\n' >"$HOME/.config/locale.conf"
+  run locale_ region it_IT.UTF-8
+  [ "$status" -eq 0 ]
+  grep -qx 'systemctl --user set-environment LANG=en_US.UTF-8 LC_NUMERIC=it_IT.UTF-8 LC_TIME=it_IT.UTF-8 LC_MONETARY=it_IT.UTF-8 LC_PAPER=it_IT.UTF-8 LC_MEASUREMENT=it_IT.UTF-8' "$CALLS"
+  grep -qx 'systemctl --user unset-environment LANGUAGE LC_CTYPE LC_COLLATE LC_MESSAGES LC_NAME LC_ADDRESS LC_TELEPHONE LC_IDENTIFICATION' "$CALLS"
+  grep -qx 'dbus LANG=en_US.UTF-8 LC_NUMERIC=it_IT.UTF-8 LC_TIME=it_IT.UTF-8 LC_MONETARY=it_IT.UTF-8 LC_PAPER=it_IT.UTF-8 LC_MEASUREMENT=it_IT.UTF-8 LANGUAGE= LC_CTYPE= LC_COLLATE= LC_MESSAGES= LC_NAME= LC_ADDRESS= LC_TELEPHONE= LC_IDENTIFICATION=' "$CALLS"
+  # A value that is no locale's name, or not made, is none; LANG, C.UTF-8.
+  : >"$CALLS"
+  printf 'LANG=xx_XX.UTF-8\nLC_COLLATE=$(id)\n' >"$HOME/.config/locale.conf"
+  locale_ region en_US.UTF-8
+  grep -x 'systemctl --user set-environment LANG=C.UTF-8 LC_NUMERIC=en_US.UTF-8 .*' "$CALLS"
+  grep 'systemctl --user unset-environment .*LC_COLLATE' "$CALLS"
+}
+
+@test "with no session to tell, the change is made all the same" {
+  printf '#!/bin/bash\nexit 1\n' >"$SCRATCH/bin/systemctl"
+  printf '#!/bin/bash\nexit 1\n' >"$SCRATCH/bin/dbus-update-activation-environment"
+  run locale_ language en_US.UTF-8
+  [ "$status" -eq 0 ]
+  [ "$(own)" = LANG=en_US.UTF-8 ]
 }
 
 @test "the session's own locale is said beside the one set, for Settings to say a login is due" {
@@ -159,6 +191,34 @@ own() { cat "$HOME/.config/locale.conf"; }
   LOCALEDEF_STATUS=1 run locale_ language de_DE.UTF-8
   [ "$status" -eq 0 ]
   [ "$(own)" = LANG=de_DE.UTF-8 ]
+}
+
+@test "nothing is made while a Nova update runs, and none starts while a locale is made" {
+  exec 7>"$NOVA_UPDATE_LOCK"
+  flock 7
+  run apply generate it_IT.UTF-8
+  exec 7>&-
+  [ "$status" -eq 1 ]
+  [[ $output == *"an update is installing"* ]]
+  fails grep -q localedef "$CALLS"
+  # Held while localedef runs: an update started then waits on it.
+  cat >"$SCRATCH/bin/localedef" <<'STUB'
+#!/bin/bash
+if flock -n "$NOVA_UPDATE_LOCK" true; then echo free >>"$CALLS"; else echo held >>"$CALLS"; fi
+echo it_IT.utf8 >>"$MADE"
+STUB
+  run apply generate it_IT.UTF-8
+  [ "$status" -eq 0 ]
+  grep -qx held "$CALLS"
+}
+
+@test "without /etc/locale.gen nothing is written: one made anew would name one locale alone" {
+  rm "$NOVA_LOCALE_GEN"
+  run apply generate it_IT.UTF-8
+  [ "$status" -eq 1 ]
+  [[ $output == *"there is no $NOVA_LOCALE_GEN"* ]]
+  [ ! -e "$NOVA_LOCALE_GEN" ]
+  fails grep -q localedef "$CALLS"
 }
 
 @test "a locale made and listed already is left alone" {

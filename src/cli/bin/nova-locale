@@ -9,10 +9,12 @@
 # $XDG_CONFIG_HOME/locale.conf, the file systemd's locale.conf(5) and Arch's
 # /etc/profile.d/locale.sh read for one user. Nova's session reads it at
 # login (/usr/share/uwsm/env.d/10-nova), and nova-launch gives it to every app
-# it starts from then on: an app opened after a change has it, the rest
-# (the shell, and what started with the session) at the next login. The file
-# begins as a copy of the system's, /etc/locale.conf, and keeps any line of
-# its own it has. Nova itself is in English.
+# it starts from then on. A change goes to the session's environment too,
+# systemd's and D-Bus's, which an app a service or a link opens starts
+# with: an app opened after a change has it, the rest (the shell, and what
+# started with the session) at the next login. The file begins as a copy of
+# the system's, /etc/locale.conf, and keeps any line of its own it has. Nova
+# itself is in English.
 #
 # A locale is one glibc supports in UTF-8 (/usr/share/i18n/SUPPORTED). One not
 # made yet is made once, for the whole computer, by nova-locale-apply through
@@ -130,7 +132,10 @@ source_of() { # name
 
 # Name, language and territory, tab-separated, of each name on stdin, from
 # its LC_IDENTIFICATION: "sr_RS@latin	Serbian	Serbia, Latin". A name glibc
-# has no file for keeps its language code.
+# has no file for keeps its language code. glibc names one country's
+# English, German, French, Spanish and Portuguese with an adjective
+# ("American English", "Swiss High German"): the language is the last word,
+# and the country is said anyway, "English (United States)".
 described() {
   local name source names=() sources=()
   while IFS= read -r name; do
@@ -145,12 +150,15 @@ described() {
   done
   ((${#names[@]} > 0)) || return 0
   awk -v names="$(printf '%s\n' "${names[@]}")" '
-    function put(   name, modifier) {
+    function put(   name, modifier, code) {
       if (at == 0 || done[at]++) return
       name = list[at]
       modifier = ""
       if (name ~ /@/) { modifier = name; sub(/^[^@]*@/, "", modifier); modifier = toupper(substr(modifier, 1, 1)) substr(modifier, 2) }
-      if (language == "") { language = name; sub(/[_.@].*$/, "", language) }
+      code = name
+      sub(/[_.@].*$/, "", code)
+      if (language == "") language = code
+      if (code ~ /^(en|de|fr|es|pt)$/) sub(/^.* /, "", language)
       print name "\t" language "\t" territory (modifier == "" ? "" : (territory == "" ? "" : ", ") modifier)
     }
     BEGIN { split(names, list, "\n") }
@@ -209,6 +217,27 @@ list() {
   fi
 }
 
+# The session's environment for what it starts from now on, systemd's and
+# D-Bus's (an app a service or a link opens), as 10-nova sets it from the
+# file at the next login: the file's locale variables, each with a locale
+# that is made (LANGUAGE's are languages), LANG C.UTF-8 where it has none,
+# and the others none. D-Bus takes no variable away: an empty one is none
+# to glibc. Without a session to tell, nothing is said.
+tell_session() {
+  local variable value made set=() unset=()
+  made=$(made)
+  for variable in "${VARIABLES[@]}"; do
+    value=$(conf_value "$OWN_CONF" "$variable")
+    [[ $value =~ ^[A-Za-z0-9_.@:-]+$ ]] || value=''
+    if [[ -n $value && $variable != LANGUAGE ]] && ! grep -xF -- "$(normal "$value")" <<<"$made" >/dev/null; then value=''; fi
+    [[ $variable != LANG || -n $value ]] || value=C.UTF-8
+    if [[ -n $value ]]; then set+=("$variable=$value"); else unset+=("$variable"); fi
+  done
+  systemctl --user set-environment "${set[@]}" 2>/dev/null || true
+  ((${#unset[@]} == 0)) || systemctl --user unset-environment "${unset[@]}" 2>/dev/null || true
+  dbus-update-activation-environment "${set[@]}" "${unset[@]/%/=}" 2>/dev/null || true
+}
+
 # The locale made, through polkit, unless it is.
 make_ready() { # name
   is_made "$1" && return 0
@@ -253,6 +282,7 @@ set_locale() { # language|region name
   else
     write_conf "$name" "${REGION[@]}"
   fi
+  tell_session
   IFS=$'\t' read -r _ language territory < <(described <<<"$name") || true
   if [[ $which == language ]]; then
     echo "Apps you open from now on are in ${language:-$name}${territory:+ ($territory)}; log out to have it everywhere."
