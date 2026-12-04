@@ -34,9 +34,20 @@ STUB
   # polkit's answer for setting the zone with no password: yes (0), or a
   # password wanted (2) where PKCHECK_STATUS says so.
   printf '#!/bin/bash\necho "pkcheck $*" >>"$CALLS"\nexit "${PKCHECK_STATUS:-0}"\n' >"$SCRATCH/bin/pkcheck"
-  # The account's groups: an administrator's, unless ID_GROUPS says not;
-  # anything else asked, the real id's answer (by its path, never its name).
-  printf '#!/bin/bash\nif [[ $* == -nG ]]; then echo "${ID_GROUPS-someone wheel}"; else exec /usr/bin/id "$@"; fi\n' >"$SCRATCH/bin/id"
+  # The account's name and its groups, as the user database has them: an
+  # administrator's, unless ID_GROUPS says not. The process's own groups
+  # (`id -nG` alone) are none, as those of a login from before the account
+  # was put in wheel or taken out. Anything else asked, the real id's
+  # answer (by its path, never its name).
+  cat >"$SCRATCH/bin/id" <<'STUB'
+#!/bin/bash
+case $* in
+  -un) echo someone ;;
+  "-nG -- someone") echo "${ID_GROUPS-someone wheel}" ;;
+  -nG) echo someone ;;
+  *) exec /usr/bin/id "$@" ;;
+esac
+STUB
   chmod +x "$SCRATCH"/bin/*
   ln -s "$REPO_ROOT/src/cli/bin/nova-shell-config" "$SCRATCH/bin/nova-shell-config"
   export PATH="$SCRATCH/bin:$PATH"

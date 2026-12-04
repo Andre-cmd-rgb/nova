@@ -91,9 +91,10 @@ may_follow() {
 # Whether this account is an administrator's (wheel), wherever it is: the
 # rule's yes also wants it at the computer, in the session in front, which
 # a switch to another console or another person's login can take away for
-# a while.
+# a while. The account's groups, as polkit reads them, not this process's:
+# one added to wheel since the login is in it already.
 admin() {
-  [[ " $(id -nG 2>/dev/null) " == *" wheel "* ]]
+  [[ " $(id -nG -- "$(id -un)" 2>/dev/null) " == *" wheel "* ]]
 }
 
 # Why this account, here, may not have the time zone follow the weather:
