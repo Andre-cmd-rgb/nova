@@ -38,8 +38,10 @@
 //! none). Glass lit from inside is as vivid as they are: a palette of
 //! light, clear colors (Catppuccin, Tokyo Night) glows as colorful as the
 //! screen allows, a muted one (Everforest's sand, Miasma's browns) no more
-//! colorful, for its lightness, than its own colors. On a light ground the
-//! glass is a gel the ground's light pales, and keeps its full color. Nova's themes are drawn this way
+//! colorful, for its lightness, than its own colors, as drawn too: where
+//! glass turns deeper or two colors overlap, its chroma is given up to the
+//! most colorful of them. On a light ground the glass is a gel the ground's
+//! light pales, and keeps its full color. Nova's themes are drawn this way
 //! when the nova-wallpapers package is built (theme/wallpapers/render), into
 //! /usr/share/nova/wallpapers/<theme>.jpg; `nova-theme sharpen` draws the one
 //! in use again at the screen's size (sharp.rs).
@@ -63,7 +65,7 @@ pub const DEFAULT_ROW: &str = "cyan blue accent magenta";
 /// Counted up whenever the picture changes, so that the copies drawn at a
 /// screen's size (sharp.rs) are drawn again. The golden pictures in
 /// tests/golden carry it in their names.
-pub const VERSION: u32 = 1;
+pub const VERSION: u32 = 2;
 
 /// The size the package draws: the ThinkPad P1's panel.
 pub const SHIPPED: Size = (3840, 2400);
@@ -140,6 +142,10 @@ pub struct Look {
     /// How much more colorful than the row its glass may be (`boost`),
     /// which the row decides; no limit on a light ground.
     boost: f64,
+    /// How colorful, for its lightness, its glass may be once drawn: chroma
+    /// over lightness, in OKLCH, as shown (`held`). No limit on a light
+    /// ground, nor for a vivid palette.
+    cap: f32,
 }
 
 impl Look {
@@ -194,11 +200,26 @@ impl Look {
         } else {
             boost(vividness(&row))
         };
+        // Drawn, glass turns deeper toward its far end and through its
+        // bevel, and two colors seen one through the other multiply: each
+        // makes it more colorful, for its lightness, than its tint. A
+        // palette held to its own colors is held to them once drawn too, to
+        // the most colorful of them.
+        let cap = if boost < MOST_BOOST {
+            row.iter()
+                .filter(|c| c.c >= GREY)
+                .map(|c| boost * c.c / c.l.max(0.05))
+                .reduce(f64::max)
+                .map_or(f32::INFINITY, |cap| cap as f32)
+        } else {
+            f32::INFINITY
+        };
         Ok(Look {
             light,
             ground,
             row,
             boost,
+            cap,
         })
     }
 
@@ -335,11 +356,44 @@ fn most_colorful(h: f64) -> f64 {
 /// glows bright, and a muted palette's brown made bright and as colorful as
 /// the screen allows would glow neon orange.
 fn boost(vividness: f64) -> f64 {
-    const MOST: f64 = 2.3;
     const MUTED: f64 = 0.7;
     const VIVID: f64 = 0.9;
     let x = ((vividness - MUTED) / (VIVID - MUTED)).clamp(0.0, 1.0);
-    1.0 + (MOST - 1.0) * x * x * (3.0 - 2.0 * x)
+    1.0 + (MOST_BOOST - 1.0) * x * x * (3.0 - 2.0 * x)
+}
+
+/// A vivid palette's boost: its glass as colorful as `tint` makes it.
+const MOST_BOOST: f64 = 2.3;
+
+/// `color`, linear and as shown (0 to 1), no more colorful for its
+/// lightness than `cap` (chroma over lightness, in OKLCH): its chroma given
+/// up as far as that takes, its lightness and hue kept.
+fn held(color: Linear, cap: f32) -> Linear {
+    if !cap.is_finite() {
+        return color;
+    }
+    let [r, g, b] = color;
+    let l = (0.412_221_47 * r + 0.536_332_54 * g + 0.051_445_99 * b).cbrt();
+    let m = (0.211_903_5 * r + 0.680_699_5 * g + 0.107_396_96 * b).cbrt();
+    let s = (0.088_302_46 * r + 0.281_718_84 * g + 0.629_978_7 * b).cbrt();
+    let lightness = 0.210_454_26 * l + 0.793_617_8 * m - 0.004_072_047 * s;
+    let a = 1.977_998_5 * l - 2.428_592_2 * m + 0.450_593_7 * s;
+    let b = 0.025_904_037 * l + 0.782_771_77 * m - 0.808_675_77 * s;
+    let chroma = a.hypot(b);
+    let most = cap * lightness.max(0.0);
+    if chroma <= most {
+        return color;
+    }
+    let (a, b) = (a * most / chroma, b * most / chroma);
+    let l = (lightness + 0.396_337_78 * a + 0.215_803_76 * b).powi(3);
+    let m = (lightness - 0.105_561_346 * a - 0.063_854_17 * b).powi(3);
+    let s = (lightness - 0.089_484_18 * a - 1.291_485_5 * b).powi(3);
+    [
+        4.076_741_7 * l - 3.307_711_6 * m + 0.230_969_93 * s,
+        -1.268_438 * l + 2.609_757_4 * m - 0.341_319_4 * s,
+        -0.004_196_086_3 * l - 0.703_418_6 * m + 1.707_614_7 * s,
+    ]
+    .map(|v| v.clamp(0.0, 1.0))
 }
 
 fn mix(a: Linear, b: Linear, t: f32) -> Linear {
@@ -810,11 +864,15 @@ pub fn render(look: &Look, frame: Frame) -> Vec<u8> {
                             let out = (p.0 * p.0 + p.1 * p.1).sqrt() / corner;
                             let under =
                                 grounds[((out * (GROUNDS - 1) as f32) as usize).min(GROUNDS - 1)];
-                            let color = shade(look, glasses, order, under, p, pixel);
-                            for (c, value) in color.iter().enumerate() {
+                            let (color, glassy) = shade(look, glasses, order, under, p, pixel);
+                            let mut shown = color.map(shoulder);
+                            if glassy {
+                                shown = held(shown, look.cap);
+                            }
+                            for (c, value) in shown.iter().enumerate() {
                                 let dither =
                                     noise(x, y, c as u32) + noise(x, y, c as u32 + 3) - 1.0;
-                                let v = srgb(shoulder(*value)) * 255.0 + dither;
+                                let v = srgb(*value) * 255.0 + dither;
                                 line[x as usize * 3 + c] = v.round().clamp(0.0, 255.0) as u8;
                             }
                         }
@@ -826,6 +884,7 @@ pub fn render(look: &Look, frame: Frame) -> Vec<u8> {
     out
 }
 
+/// The color at `p`, over the ground `under`, and whether glass covers it.
 fn shade(
     look: &Look,
     glasses: &[Glass],
@@ -833,7 +892,7 @@ fn shade(
     under: Linear,
     p: Point,
     pixel: f32,
-) -> Linear {
+) -> (Linear, bool) {
     let near = |g: &Glass| {
         p.0 >= g.reach[0] && p.1 >= g.reach[1] && p.0 <= g.reach[2] && p.1 <= g.reach[3]
     };
@@ -883,7 +942,7 @@ fn shade(
         let (i, found, _) = here[k];
         color = glass(look, &glasses[i], color, p, pixel, found, fronts[k]);
     }
-    color
+    (color, here[..count].iter().any(|h| h.2 > 0.0))
 }
 
 fn distance(a: Point, b: Point) -> f32 {
@@ -1337,6 +1396,39 @@ mod tests {
             assert!(vivid.boost > 2.0, "{vivid:?}");
             let glass = seen(tint(&vivid, 0.5));
             assert!(glass.c > 0.15, "{vivid:?}: {glass:?}");
+        }
+    }
+
+    #[test]
+    fn a_muted_palettes_glass_is_no_more_colorful_once_drawn() {
+        let all = palettes();
+        let look = |name: &str| {
+            let (_, palette) = all.iter().find(|(n, _)| n == name).unwrap();
+            Look::from_palette(palette).unwrap()
+        };
+        // Where glass of two colors overlaps, its far ends and its bevel:
+        // each turned more colorful than its tint before the cap (Miasma's
+        // sand over its moss was chartreuse).
+        for name in ["everforest", "gruvbox", "kanagawa", "miasma", "nord"] {
+            let muted = look(name);
+            assert!(muted.cap.is_finite(), "{name}");
+            let cap = f64::from(muted.cap);
+            let worst = render(&muted, Frame::screen((320, 200)))
+                .chunks(3)
+                .map(|p| Oklch::from_rgb(Rgb(p[0], p[1], p[2])))
+                // The ground and the light round the glass: the palette's
+                // own dark, a little colored.
+                .filter(|c| c.c > 0.03)
+                .map(|c| c.c - cap * c.l)
+                .fold(f64::MIN, f64::max);
+            // (Within what 8-bit rounding and the dither do.)
+            assert!(
+                worst < 0.012,
+                "{name}: {worst:.3} more colorful than its colors"
+            );
+        }
+        for name in ["catppuccin", "tokyo-night", "rose-pine"] {
+            assert!(look(name).cap.is_infinite(), "{name}");
         }
     }
 
