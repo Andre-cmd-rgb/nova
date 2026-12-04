@@ -1,0 +1,110 @@
+#!/bin/bash
+
+# nova:summary=Shared helpers for Nova's files in the cache, written and read safely (source this, don't run it)
+# nova:hidden=true
+
+# Another program of the account's can write to the user's cache: Flatpak
+# gives an app the whole of it (xdg-cache). A link it put where Nova writes a
+# file would have Nova write over what the link leads to (an SSH key's
+# authorized_keys, .bashrc), and a pipe where Nova reads one would have it
+# wait for good. So, through these alone:
+#
+#   files_write <root> <below> <name>   stdin, written whole into <name>
+#   files_read <root> <below> <name>    what <name> holds, on stdout
+#   files_remove <root> <below> <name>  <name> gone
+#
+# <root> is `cache`, the user's cache ($XDG_CACHE_HOME, else ~/.cache), or a
+# folder by its path; <below> the folders under it, "nova" or "a/b" ("" for
+# none). The root is the user's own choice, and is followed as it is: no app
+# can put a link in its place without writing the home folder. Each folder
+# below it is made (0700) where it is missing and entered from the one above,
+# never through a link, and the folder entered is checked, by the kernel's
+# own word (/proc/self/cwd), to be the one meant: a folder swapped for a link
+# meanwhile shows there. Everything then happens inside it, in a subshell,
+# whatever its path comes to name:
+#
+# - a file is written to a new file of its own, under a name no one else has,
+#   opened only where nothing is (noclobber's O_EXCL, a link there too), then
+#   renamed over <name>, which replaces a link there rather than following it
+#   (one a write killed midway left, .nova-<pid>-….part of a process that is
+#   gone, goes at the next write there);
+# - a file is read with no link followed and no pipe waited on (dd's
+#   nofollow and nonblock), 1 MB at most;
+# - a file is removed by its name alone: a link there, never what it leads to.
+#
+# nova_sd::Folder (src/sd/src/folder.rs) is the same for Nova's Rust.
+
+set -euo pipefail
+
+# The folder <root> names.
+files_root() { # root
+  if [[ $1 != cache ]]; then
+    printf '%s\n' "$1"
+  elif [[ ${XDG_CACHE_HOME:-} == /* ]]; then
+    printf '%s\n' "$XDG_CACHE_HOME"
+  else
+    printf '%s\n' "${HOME:?}/.cache"
+  fi
+}
+
+# Whether <name> is the name of a file in a folder: no folder in it.
+files_name() { # name
+  [[ -n $1 && $1 != */* && $1 != . && $1 != .. ]]
+}
+
+# Into <below> in <root>, in the subshell that calls it: <root> followed,
+# then each folder of <below> entered from the one above, never through a
+# link; with "make", <root> and those folders made where missing.
+files_enter() { # root below [make]
+  local root here part
+  local -a parts=()
+  root=$(files_root "$1")
+  [[ $root == /* ]] || return 1
+  [[ -z ${3:-} ]] || mkdir -p -- "$root" 2>/dev/null || true
+  cd -P -- "$root" 2>/dev/null || return 1
+  here=$(readlink /proc/self/cwd) || return 1
+  IFS=/ read -r -a parts <<<"$2"
+  for part in "${parts[@]}"; do
+    [[ -n $part ]] || continue
+    files_name "$part" || return 1
+    [[ -z ${3:-} ]] || mkdir -m 700 -- "$part" 2>/dev/null || true
+    [[ ! -L $part ]] && cd -P -- "$part" 2>/dev/null || return 1
+    here=${here%/}/$part
+    [[ $(readlink /proc/self/cwd) == "$here" ]] || return 1
+  done
+}
+
+files_write() { # root below name
+  files_name "$3" || return 1
+  (
+    files_enter "$1" "$2" make || exit 1
+    # What a write killed midway left: of a process that is gone.
+    for part in .nova-*.part; do
+      pid=${part#.nova-} pid=${pid%%-*}
+      if [[ $pid =~ ^[0-9]+$ && ! -e /proc/$pid ]]; then rm -f -- "$part"; fi
+    done
+    umask 077
+    set -C
+    part=.nova-$BASHPID-$SRANDOM$SRANDOM.part
+    if ! cat >"$part" 2>/dev/null || ! mv -fT -- "$part" "$3" 2>/dev/null; then
+      rm -f -- "$part"
+      exit 1
+    fi
+  )
+}
+
+files_read() { # root below name
+  files_name "$3" || return 1
+  (
+    files_enter "$1" "$2" || exit 1
+    dd if="$3" iflag=nofollow,nonblock,fullblock bs=1M count=1 status=none 2>/dev/null
+  )
+}
+
+files_remove() { # root below name
+  files_name "$3" || return 1
+  (
+    files_enter "$1" "$2" || exit 0
+    rm -f -- "$3"
+  )
+}

@@ -116,9 +116,20 @@ PACMAN_LOCAL=${NOVA_PACMAN_LOCAL:-$HERE/../nova-pacman-local}
 # shellcheck source=src/cli/nova-pacman-local
 source "$PACMAN_LOCAL"
 CACHE_TTL=${NOVA_UPDATE_CHECK_TTL:-1800}
-CACHE_FILE=${NOVA_UPDATE_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/nova/update-check}
+# The check's answer, kept through nova-files (an app that can write to the
+# cache gets no file of the user's written over): where it is, as files_write
+# takes it, ~/.cache/nova/update-check (NOVA_UPDATE_CACHE, a test's file, as
+# it is).
+if [[ -n ${NOVA_UPDATE_CACHE:-} ]]; then
+  CACHE_AT=("${NOVA_UPDATE_CACHE%/*}" '' "${NOVA_UPDATE_CACHE##*/}")
+else
+  CACHE_AT=(cache nova update-check)
+fi
 CANDIDATES=${NOVA_UPDATE_CANDIDATES:-${XDG_CONFIG_HOME:-$HOME/.config}/nova/update-candidates}
 RELEASE_KEY=${NOVA_UPDATE_KEY:-/usr/share/pacman/keyrings/nova.gpg}
+# Beside the file itself, whatever link ran it.
+# shellcheck source=src/cli/bin/nova-files
+source "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/nova-files"
 BUILD_STALL=${NOVA_UPDATE_BUILD_STALL:-600}
 BUILD_LIMIT=${NOVA_UPDATE_BUILD_LIMIT:-3600}
 
@@ -299,7 +310,7 @@ fetch_release() {
 # so a polling widget does not burn the unauthenticated API rate limit (60
 # requests an hour).
 check_only() {
-  local want=$1 now cached_at cached_tag tag='' rc=0 apps plan nova=''
+  local want=$1 now kept cached_at cached_tag tag='' rc=0 apps plan nova=''
   # An update that did not finish (stopped, or its boot entries did not check
   # out) has the release it was for in the pins, and its packages may be
   # half in: Nova looks current, or one release behind, and must not be
@@ -316,7 +327,7 @@ check_only() {
     return 0
   fi
   now=$(date +%s)
-  if [[ -z $want && -r $CACHE_FILE ]] && read -r cached_at cached_tag < "$CACHE_FILE" &&
+  if [[ -z $want ]] && kept=$(files_read "${CACHE_AT[@]}") && read -r cached_at cached_tag <<<"$kept" &&
      [[ $cached_at =~ ^[0-9]+$ ]] && (( now - cached_at < CACHE_TTL )); then
     tag=$cached_tag
   else
@@ -328,8 +339,7 @@ check_only() {
       tag=$(jq -r '.tag_name // empty' "$tmp")
       [[ -n $tag ]] || { rm -f "$tmp"; die "the release has no tag"; }
       if [[ -z $want ]]; then
-        mkdir -p "$(dirname "$CACHE_FILE")"
-        printf '%s %s\n' "$now" "$tag" > "$CACHE_FILE"
+        printf '%s %s\n' "$now" "$tag" | files_write "${CACHE_AT[@]}" || true
       fi
     fi
     rm -f "$tmp"
@@ -399,7 +409,7 @@ candidates() { # [on|off]
   if [[ -n $1 ]]; then
     now='now '
     # The cached check answered for the other kind of release.
-    rm -f "$CACHE_FILE"
+    files_remove "${CACHE_AT[@]}"
   fi
   case $(release_kind) in
     all) echo "This computer ${now}gets test releases (candidates) too." ;;

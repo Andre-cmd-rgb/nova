@@ -33,13 +33,17 @@ pub fn nova_path() -> PathBuf {
     env_path("NOVA_PATH").unwrap_or_else(|| PathBuf::from("/usr/share/nova"))
 }
 
-pub fn cache_dir() -> PathBuf {
+/// Where the catalog is kept, as `nova_sd::Folder::open` takes it: the
+/// user's cache, followed as it is, and nova/apps below it, where no link is
+/// followed (`NOVA_APPS_CACHE`, a test's, as it is).
+pub fn catalog_folder() -> (PathBuf, PathBuf) {
     if let Some(dir) = env_path("NOVA_APPS_CACHE") {
-        return dir;
+        return (dir, PathBuf::new());
     }
-    env_path("XDG_CACHE_HOME")
-        .unwrap_or_else(|| home().join(".cache"))
-        .join("nova/apps")
+    let cache = env_path("XDG_CACHE_HOME")
+        .filter(|p| p.is_absolute())
+        .unwrap_or_else(|| home().join(".cache"));
+    (cache, PathBuf::from("nova/apps"))
 }
 
 /// A flatpak installation: "user" or "system", and its folder.
@@ -311,7 +315,9 @@ fn joined<T>(handle: thread::ScopedJoinHandle<'_, T>) -> T {
         .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
 }
 
-pub fn gather() -> Result<Inputs, String> {
+/// What the catalog is made from; Arch's icons made PNGs in <dir>, the
+/// catalog's folder.
+pub fn gather(dir: &Path) -> Result<Inputs, String> {
     let mut inputs = Inputs {
         flathub: Vec::new(),
         flathub_icons: String::new(),
@@ -386,7 +392,7 @@ pub fn gather() -> Result<Inputs, String> {
         .filter(|(c, _)| !catalog::keys(c).iter().any(|k| on_flathub.contains(k)))
         .map(|(c, repo)| (repo.clone(), c.icon_file.clone()))
         .collect();
-    inputs.arch_icons = arch_icons(&wanted, &cache_dir());
+    inputs.arch_icons = arch_icons(&wanted, dir);
     inputs.featured =
         catalog::parse_featured(&fs::read_to_string(featured_file()).unwrap_or_default());
     inputs.recipes =

@@ -48,8 +48,9 @@
 #                                  AUR cannot be reached
 #   --fresh                        with --check or --behind, ask the AUR now:
 #                                  else its answer of the last half hour does
-#                                  (~/.cache/nova/aur-versions), which the
-#                                  App Center and the update badge share
+#                                  (~/.cache/nova/aur-versions, through
+#                                  nova-files), which the App Center and the
+#                                  update badge share
 #   --noconfirm                    ask nothing (the installer, nova update --yes)
 #   --result <file>                list how each app went in the file, as
 #                                  --build does (nova update, to say which
@@ -87,6 +88,9 @@ apps=(google-chrome visual-studio-code-bin)
 defaults=(google-chrome)
 aur=${NOVA_AUR:-https://aur.archlinux.org}
 UPDATE_APPLY=${NOVA_UPDATE_APPLY:-$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/nova-update-apply}
+# Beside the file itself, whatever link ran it.
+# shellcheck source=src/cli/bin/nova-files
+source "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/nova-files"
 state=${NOVA_AUR_STATE:-${XDG_STATE_HOME:-$HOME/.local/state}/nova/aur}
 reviewed=${NOVA_AUR_REVIEWED:-/usr/share/nova/aur}
 
@@ -156,23 +160,25 @@ aur_versions() {
 # (nova update --check's own time, NOVA_UPDATE_CHECK_TTL): the update badge
 # asks every six hours, and the App Center each time it opens. Asked anew
 # with --fresh, for a build, and as root, whose answer is not kept in the
-# account's cache.
-AUR_CACHE=${XDG_CACHE_HOME:-$HOME/.cache}/nova/aur-versions
+# account's cache. Kept in ~/.cache/nova/aur-versions, the time asked on its
+# first line, through nova-files: an app that can write to the cache gets no
+# file of the user's written over.
 AUR_TTL=${NOVA_UPDATE_CHECK_TTL:-1800}
 versions_kept() {
-  local at now
+  local kept at now
   [[ $mode == check || $mode == behind ]] && ((!fresh && EUID != 0)) || return 1
-  [[ -r $AUR_CACHE ]] && read -r at <"$AUR_CACHE" || return 1
+  kept=$(files_read cache nova aur-versions) || return 1
+  at=${kept%%$'\n'*}
   printf -v now '%(%s)T' -1
   [[ $at =~ ^[0-9]+$ ]] && ((now - at < AUR_TTL)) || return 1
-  tail -n +2 "$AUR_CACHE"
+  [[ $kept != *$'\n'* ]] || printf '%s\n' "${kept#*$'\n'}"
 }
 versions_now() {
   local answer now
   answer=$(aur_versions) || return 1
   if ((EUID != 0)); then
     printf -v now '%(%s)T' -1
-    mkdir -p "${AUR_CACHE%/*}" && printf '%s\n%s\n' "$now" "$answer" >"$AUR_CACHE.part" && mv -f "$AUR_CACHE.part" "$AUR_CACHE" || true
+    printf '%s\n%s\n' "$now" "$answer" | files_write cache nova aur-versions || true
   fi
   printf '%s\n' "$answer"
 }
