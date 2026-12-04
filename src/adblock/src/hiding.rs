@@ -17,8 +17,9 @@
 //! An exception for a path is taken for its whole site, the safe side: the
 //! stylesheet is off on more pages, never on more. What a match pattern
 //! cannot say (`example.*`, `://10.0.0.`, a host with a wildcard) becomes
-//! globs, for exclude_globs; what neither can (a pattern of a few letters)
-//! is left out and counted.
+//! globs, for exclude_globs. An exception for no one site (`||com^`,
+//! `||co.uk^`, `|https://`, `*.info^`) stops the build: taken, it would turn
+//! the stylesheet off on a whole domain's pages, or on all of them.
 
 use std::collections::BTreeSet;
 
@@ -146,16 +147,47 @@ fn exception_site(pattern: &str) -> Option<String> {
     (plain_domain(&site) && !rest[end..].starts_with('*') && !address).then_some(site)
 }
 
-/// Whether a host names some site: two labels or more, one of them before
-/// the last with a letter or digit (`music.amazon.`, `www.google.*`,
-/// `shop.*`, `10.0.0.`), never a top-level domain alone (`com`, `*.com`) or
-/// nothing (`https://`), which would take in every page under it, or all.
+/// The second-level labels registries sell names under, in a country's
+/// domain (co.uk, com.au, co.jp, com.br, ne.jp, gob.mx), and the first
+/// labels many sites share (www.): a host of one of them and a country code,
+/// or of one alone before any top-level domain (www.*, co.*), is no site's.
+/// A short rule, not the Public Suffix List: what it misses still needs a
+/// list line that names such a suffix alone, which no list has had.
+const SHARED: &[&str] = &[
+    "ac", "co", "com", "edu", "gob", "go", "gouv", "gov", "info", "ltd", "m", "mil", "ne", "net",
+    "nic", "or", "org", "plc", "web", "www",
+];
+
+/// Whether a host names some site. Its labels from the first with a letter
+/// or digit (a wildcard before, as in `*.example.com`, names nothing more);
+/// a last label empty or a wildcard (`music.amazon.`, `rt.*`) stands for any
+/// top-level domain. A site has a name of its own before its top-level
+/// domain: never a top-level domain alone (`com`, `*.com`), a registry's
+/// (`co.uk`, `*.co.uk`), a label many share (`www.`), or nothing
+/// (`https://`).
 fn names_a_site(host: &str) -> bool {
     let labels: Vec<&str> = host.split('.').collect();
-    labels.len() >= 2
-        && labels[..labels.len() - 1]
-            .iter()
-            .any(|label| label.bytes().any(|b| b.is_ascii_alphanumeric()))
+    let Some(first) = labels
+        .iter()
+        .position(|label| label.bytes().any(|b| b.is_ascii_alphanumeric()))
+    else {
+        return false;
+    };
+    let mut named = &labels[first..];
+    let any_domain = named
+        .last()
+        .is_some_and(|last| last.bytes().all(|b| b == b'*'));
+    if any_domain {
+        named = &named[..named.len() - 1];
+    }
+    let shared = |label: &str| SHARED.contains(&label.to_ascii_lowercase().as_str());
+    let country = |label: &str| label.len() == 2 && label.bytes().all(|b| b.is_ascii_alphabetic());
+    match named {
+        [] => false,
+        [one] => any_domain && !shared(one),
+        [sld, tld] => !(shared(sld) && country(tld)),
+        _ => true,
+    }
 }
 
 /// The globs of an `@@` filter's pattern no match pattern can name
@@ -172,40 +204,47 @@ fn exception_globs(pattern: &str) -> Option<Vec<String>> {
         (false, "*", pattern)
     };
     let rest = rest.trim_end_matches('|');
-    // The host: after `||`, or after a scheme's `://`.
+    // The host: after `||`, or after a scheme's `://`, or else the pattern's
+    // start, which must then be a name (`example.com/ads`), not the end of
+    // one (`.online/`, `*.info^`).
     let host = if anchored {
-        Some(rest)
-    } else {
-        rest.split_once("://").map(|(_, after)| after)
-    }
-    .map(|after| {
+        rest
+    } else if let Some((_, after)) = rest.split_once("://") {
         after
-            .split(['/', '^', '?', '|', ':'])
-            .next()
-            .unwrap_or_default()
-    });
-    let literal = rest.chars().filter(|c| c.is_ascii_alphanumeric()).count();
-    let names = match host {
-        Some(host) => names_a_site(host),
-        None => rest.contains('.'),
+    } else if rest.starts_with(|c: char| c.is_ascii_alphanumeric()) {
+        rest
+    } else {
+        return None;
     };
-    if literal < 4 || !names {
+    let host = host
+        .split(['/', '^', '?', '|', ':'])
+        .next()
+        .unwrap_or_default();
+    if !names_a_site(host) {
         return None;
     }
-    let mut glob: String = rest
+    let glob: String = rest
         .chars()
         .map(|c| if matches!(c, '^' | '?') { '*' } else { c })
-        .collect();
-    glob.push('*');
-    while glob.contains("**") {
-        glob = glob.replace("**", "*");
-    }
-    let glob = glob.to_ascii_lowercase();
-    Some(if anchored {
-        vec![format!("{start}{glob}"), format!("{start}*.{glob}")]
+        .collect::<String>()
+        .to_ascii_lowercase();
+    let globs = if anchored {
+        vec![format!("{start}{glob}*"), format!("{start}*.{glob}*")]
     } else {
-        vec![format!("{start}{glob}")]
-    })
+        vec![format!("{start}{glob}*")]
+    };
+    // One * for many: they match the same.
+    Some(
+        globs
+            .into_iter()
+            .map(|mut glob| {
+                while glob.contains("**") {
+                    glob = glob.replace("**", "*");
+                }
+                glob
+            })
+            .collect(),
+    )
 }
 
 /// The exclusions the lists ask for, for a stylesheet of <ours>. An error
@@ -218,7 +257,7 @@ pub fn exclusions(lists: &[&str], ours: &[String]) -> Result<Exclusions, String>
     // A site by its match pattern, or else by the globs of its pattern.
     let add = |pattern: &str, line: &str, found: &mut Exclusions| {
         match exception_site(pattern) {
-            Some(site) if names_a_site(&site) || site == "localhost" => {
+            Some(site) if site == "localhost" || names_a_site(&site) => {
                 found.patterns.insert(format!("*://*.{site}/*"));
                 return Ok(());
             }
@@ -376,28 +415,96 @@ shop.*#@#ins.adsbygoogle
 
     #[test]
     fn an_exception_for_no_one_site_stops_the_build() {
+        // A top-level domain, a registry's, a label many share, or nothing.
         for line in [
             "@@||com^$generichide",
-            "@@||*.com^$generichide",
             "@@|https://$generichide",
-            "@@|http://*.it/$generichide",
-            "@@*$generichide",
-            "@@$generichide",
-            "@@|ab$generichide",
+            "@@||*.com^$generichide",
+            "@@*.com^$generichide",
+            "@@*.com$generichide",
+            "*.com#@#ins.adsbygoogle",
             "@@$generichide,domain=it",
             "com#@#ins.adsbygoogle",
+            "@@*$generichide",
+            "@@||*^$generichide",
+            "@@^$generichide",
+            "@@||co.uk^$generichide",
+            "@@||*.co.uk^$generichide",
+            "@@$generichide,domain=co.uk",
+            "co.uk#@#ins.adsbygoogle",
+            "@@*.info^$generichide",
+            "@@.online/$generichide",
+            "@@.co.uk/$generichide",
+            "@@|https://www.$generichide",
+            "@@|http://*.it/$generichide",
+            "@@://*.com/$generichide",
+            "@@|https://*$generichide",
+            "@@||*.*^$generichide",
+            "@@||xn--p1ai^$generichide",
+            "@@/ads/*$generichide",
+            "@@$generichide,domain=~example.com",
+            "~example.com#@#ins.adsbygoogle",
+            "@@$document",
+            "@@|http:$generichide",
+            "@@||com/$elemhide",
+            "@@||COM^$GENERICHIDE",
         ] {
-            let error = exclusions(&[line], &ours()).unwrap_err();
-            assert!(error.starts_with(line), "{line}: {error}");
+            assert!(exclusions(&[line], &ours()).is_err(), "{line} was taken");
         }
-        // localhost is one site, and an address's start some.
+        // What stops for that says so, with the line.
+        let error = exclusions(&["@@||co.uk^$generichide"], &ours()).unwrap_err();
+        assert!(
+            error.starts_with("@@||co.uk^$generichide: an exception for no one site"),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn an_exception_for_one_site_is_taken() {
+        for line in [
+            "@@||example.co.uk^$generichide",
+            "@@||sub.example.com^$generichide",
+            "@@||example.com/path^$generichide",
+            "@@|https://example.com/$generichide",
+            "example.com,~sub.example.com#@#ins.adsbygoogle",
+            "@@||localhost^$generichide",
+            "@@||192.168.0.1^$generichide",
+            "@@||example.*^$generichide",
+            "@@||t.co^$generichide",
+            "@@||x.com^$document",
+            "@@$generichide,domain=example.com|~foo.example.com",
+            "google.*#@#ins.adsbygoogle",
+            "@@://10.0.0.$generichide",
+            "@@|http://localhost:8080/$generichide",
+            "@@|http://127.0.0.1^$generichide",
+            "@@||amazon.*/gp/$generichide",
+            "@@||music.amazon.$generichide",
+            "@@||www.google.*/search?$generichide",
+            "@@||cdn*.example.com^$generichide",
+            "@@||rt.*^$generichide",
+            "@@||my_site.example.com^$generichide",
+        ] {
+            let found = exclusions(&[line], &ours()).unwrap_or_else(|e| panic!("{line}: {e}"));
+            assert!(
+                !found.patterns.is_empty() || !found.globs.is_empty(),
+                "{line}: nothing"
+            );
+        }
+        // A short name on any top-level domain is one, by its glob; an
+        // address and localhost too.
         let found = exclusions(
-            &["@@://localhost/$generichide\n@@://10.0.0.$generichide"],
+            &["@@||rt.*^$generichide\n@@://localhost/$generichide\n@@://10.0.0.$generichide"],
             &ours(),
         )
         .unwrap();
-        assert_eq!(found.patterns.len(), 1);
-        assert_eq!(found.globs.len(), 1);
+        assert_eq!(
+            found.patterns.iter().collect::<Vec<_>>(),
+            ["*://*.localhost/*"]
+        );
+        assert_eq!(
+            found.globs.iter().map(String::as_str).collect::<Vec<_>>(),
+            ["*://*.rt.*", "*://10.0.0.*", "*://rt.*"]
+        );
     }
 
     #[test]
