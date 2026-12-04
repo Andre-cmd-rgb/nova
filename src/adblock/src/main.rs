@@ -25,8 +25,9 @@ Usage: nova-adblock-rules [--exclusions <stylesheet> <out file>] <out dir> <name
 
 Writes <out dir>/<name>.json, Chrome's rules made from each filter list, and
 says how many rules each gave and how many filters it left out, and why.
-With --exclusions, writes <out file> too: the match patterns of the sites the
-lists say not to hide what <stylesheet> hides on, a JSON array.
+With --exclusions, writes <out file> too: where the lists say not to hide what
+<stylesheet> hides, a JSON object: matches, the sites' match patterns, and
+globs, for what a match pattern cannot name.
 ";
 
 /// Chrome's guaranteed rule count for an extension's enabled static
@@ -111,8 +112,9 @@ fn run(args: &[String]) -> Result<(), String> {
         let found = hiding::exclusions(&lists, &ours)?;
         std::fs::write(file, found.to_json()).map_err(|e| format!("{file}: {e}"))?;
         eprintln!(
-            "the stylesheet stays off on {} sites; {} exceptions no match pattern can name",
+            "the stylesheet stays off on {} sites and {} globs; {} exceptions name no site",
             found.patterns.len(),
+            found.globs.len(),
             found.left_out
         );
     }

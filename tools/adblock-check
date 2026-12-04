@@ -22,10 +22,11 @@
 # and EasyList Italy name), which must be blocked, and others (the page's
 # own, a CDN's, YouTube's player), which must load; and it has the boxes ad
 # networks fill, which the stylesheet must hide, beside a site's own box
-# named "ad", which it must not. Two frames of other sites hold such a box
-# too: one the stylesheet must hide, and one on a site the lists say not to
-# hide it on (the first of the manifest's exclude_matches), which it must
-# not.
+# named "ad", which it must not. Frames of other sites hold such a box too:
+# one the stylesheet must hide; one on a site the lists say not to hide it
+# on (the first of the manifest's exclude_matches), which it must not; and
+# one on music.amazon.it, which it must not hide when one of the manifest's
+# exclude_globs takes that page, and must hide otherwise.
 #
 # The page is opened first in a Chrome without Nova's policies, where all of
 # it must load and show, so that what is blocked after is the extension's
@@ -75,6 +76,11 @@ id=$(jq -r '.ExtensionSettings | keys[0]' "$work/build/policy.json")
 exempt=$(jq -r '.content_scripts[0].exclude_matches[0] // empty' "$work/build/extension/manifest.json")
 [[ $exempt =~ ^\*://\*\.([a-z0-9.-]+)/\*$ ]] || die "the build's exclude_matches start with no site: \"$exempt\""
 exempt=${BASH_REMATCH[1]}
+glob_host=music.amazon.it glob_want=hidden
+while read -r glob; do
+  # shellcheck disable=SC2053 # the glob is a pattern on purpose
+  if [[ "https://$glob_host/nova-frame?id=glob" == $glob ]]; then glob_want=shown; fi
+done < <(jq -r '.content_scripts[0].exclude_globs[]?' "$work/build/extension/manifest.json")
 mkdir -p "$work/managed" "$work/adblock" "$work/none"
 cp "$work/build/policy.json" "$work/managed/nova-adblock.json"
 cp "$here/data/browser/nova-first-run.json" "$work/managed/"
@@ -158,9 +164,9 @@ load script https://cdn.jsdelivr.net/npm/lit@3/index.js a CDN's library
 load script https://www.youtube.com/iframe_api YouTube's player
 EOF
 
-python3 -I - "$work" "$exempt" <<'EOF'
+python3 -I - "$work" "$exempt" "$glob_host" <<'EOF'
 import json, sys
-work, exempt = sys.argv[1], sys.argv[2]
+work, exempt, glob_host = sys.argv[1], sys.argv[2], sys.argv[3]
 tests = []
 for line in open(f"{work}/urls"):
     want, kind, url, what = line.rstrip("\n").split(" ", 3)
@@ -180,11 +186,11 @@ const frames = {};
 const framed = new Promise(done => {
   addEventListener("message", m => {
     frames[m.data.frame] = m.data.shown;
-    if ("framed" in frames && "exempt" in frames) done();
+    if ("framed" in frames && "exempt" in frames && "glob" in frames) done();
   });
   setTimeout(done, 15000);
 });
-for (const [id, host] of [["framed", "frame.nova-check.test"], ["exempt", EXEMPT]]) {
+for (const [id, host] of [["framed", "frame.nova-check.test"], ["exempt", EXEMPT], ["glob", GLOB_HOST]]) {
   const frame = document.createElement("iframe");
   frame.src = "https://" + host + "/nova-frame?id=" + id;
   document.body.append(frame);
@@ -209,11 +215,12 @@ Promise.all([...tests.map(load), framed]).then(got => {
     results: tests.map((t, i) => ({ ...t, got: got[i] })),
     elements: { content: shown("content"), "own-ad": shown("own-ad"), adsense: shown("adsense"),
                 "div-gpt-ad": shown("div-gpt-ad-1234567890-0"),
-                "in a frame": frames.framed === true, ["on " + EXEMPT]: frames.exempt === true },
+                "in a frame": frames.framed === true, ["on " + EXEMPT]: frames.exempt === true,
+                ["on " + GLOB_HOST]: frames.glob === true },
   }) });
 });
 </script>
-""".replace("TESTS", json.dumps(tests)).replace("EXEMPT", json.dumps(exempt))
+""".replace("TESTS", json.dumps(tests)).replace("EXEMPT", json.dumps(exempt)).replace("GLOB_HOST", json.dumps(glob_host))
 open(f"{work}/page.html", "w").write(page)
 EOF
 
@@ -271,6 +278,7 @@ done < <(jq -r '.results[] | [.want, .got, .url, .what] | @tsv' "$work/report-wi
 while IFS=$'\t' read -r element shown; do
   want=shown
   [[ $element == adsense || $element == div-gpt-ad || $element == "in a frame" ]] && want=hidden
+  [[ $element == "on $glob_host" ]] && want=$glob_want
   got=$([[ $shown == true ]] && echo shown || echo hidden)
   if [[ $got == "$want" ]]; then
     printf 'ok    %-8s the box %s\n' "$got" "$element"

@@ -18,7 +18,7 @@ setup() {
 #!/bin/bash
 if [[ $1 == --exclusions ]]; then
   [[ -f $2 ]] || exit 1
-  echo '["*://*.keeps-its-boxes.example/*"]' >"$3"
+  echo '{"matches":["*://*.keeps-its-boxes.example/*"],"globs":["*://keeps.*/*"]}' >"$3"
   shift 3
 fi
 out=$1; shift
@@ -127,6 +127,7 @@ le32() { od -An -tu4 --endian=little -j "$2" -N4 "$1" | tr -d ' '; }
   bsdtar -xf "$SCRATCH/archive.zip" -C "$SCRATCH" manifest.json
   [ "$(jq -r .key "$SCRATCH/manifest.json")" = "$(base64 -w0 "$SCRATCH/public.der")" ]
   [ "$(jq -c '.content_scripts[0].exclude_matches' "$SCRATCH/manifest.json")" = '["*://*.keeps-its-boxes.example/*"]' ]
+  [ "$(jq -c '.content_scripts[0].exclude_globs' "$SCRATCH/manifest.json")" = '["*://keeps.*/*"]' ]
   [ "$(jq -c '.content_scripts[0].css' "$SCRATCH/manifest.json")" = '["hide.css"]' ]
   run bsdtar -tf "$SCRATCH/archive.zip"
   for name in hide.css icons/16.png icons/128.png rules/easylist.json rules/easyprivacy.json rules/easylistitaly.json; do

@@ -16,8 +16,9 @@
 //!
 //! An exception for a path is taken for its whole site, the safe side: the
 //! stylesheet is off on more pages, never on more. What a match pattern
-//! cannot say (`example.*`, `://10.0.0.`, a host with a wildcard) is left
-//! out and counted.
+//! cannot say (`example.*`, `://10.0.0.`, a host with a wildcard) becomes
+//! globs, for exclude_globs; what neither can (a pattern of a few letters)
+//! is left out and counted.
 
 use std::collections::BTreeSet;
 
@@ -25,16 +26,26 @@ use crate::filter::plain_domain;
 
 #[derive(Debug, Default, PartialEq)]
 pub struct Exclusions {
-    /// The match patterns, sorted.
+    /// The match patterns, sorted: exclude_matches.
     pub patterns: BTreeSet<String>,
-    /// Exceptions a match pattern cannot say.
+    /// What a match pattern cannot say, as globs: exclude_globs.
+    pub globs: BTreeSet<String>,
+    /// Exceptions neither can say.
     pub left_out: usize,
 }
 
 impl Exclusions {
+    /// `{"matches": [...], "globs": [...]}`.
     pub fn to_json(&self) -> String {
-        let quoted: Vec<String> = self.patterns.iter().map(|p| format!("{p:?}")).collect();
-        format!("[{}]\n", quoted.join(","))
+        let list = |set: &BTreeSet<String>| {
+            let quoted: Vec<String> = set.iter().map(|p| format!("{p:?}")).collect();
+            format!("[{}]", quoted.join(","))
+        };
+        format!(
+            "{{\"matches\":{},\"globs\":{}}}\n",
+            list(&self.patterns),
+            list(&self.globs)
+        )
     }
 }
 
@@ -64,41 +75,56 @@ pub fn selectors(css: &str) -> Vec<String> {
     found
 }
 
-/// Whether hiding <ours> hides what the exception's <selector> names: the
-/// same selector, ours narrowed by attributes, or ours with a tag before it;
-/// `#name` for ours `[id^="prefix"]` when name starts with the prefix. A
+/// A selector's tag, and the rest: `ins.adsbygoogle` is `ins` and
+/// `.adsbygoogle`, `[id^="x"]` no tag and itself.
+fn tagged(selector: &str) -> (&str, &str) {
+    let rest = selector.trim_start_matches(|c: char| c.is_ascii_alphanumeric() || c == '-');
+    (&selector[..selector.len() - rest.len()], rest)
+}
+
+/// The prefix of an `[id^="prefix"]`.
+fn id_prefix(selector: &str) -> Option<&str> {
+    selector
+        .strip_prefix("[id^=\"")?
+        .split_once("\"]")
+        .map(|(prefix, _)| prefix)
+}
+
+/// Whether the exception's <selector> and <ours> name elements in common, so
+/// that hiding ours goes against it: the same selector, either narrowed by
+/// attributes (`ins.adsbygoogle[data-ad-slot]`) or by a tag
+/// (`div[id^="div-gpt-ad"]`), or the other way round (`.adsbygoogle`); an
+/// id prefix inside ours or around it (`#taboola-below-article-1`,
+/// `[id^="ezoic-pub-ad-"]`). Different tags name different elements; a
 /// selector with more to it (descendants, :not) is another's.
 fn concerns(selector: &str, ours: &str) -> bool {
     if selector.contains(|c: char| c.is_whitespace() || matches!(c, '>' | '+' | '~' | ':' | ',')) {
         return false;
     }
-    let narrows = |selector: &str| {
-        selector == ours
-            || selector
-                .strip_prefix(ours)
-                .is_some_and(|rest| rest.starts_with('['))
-    };
-    if narrows(selector) {
+    let ((their_tag, theirs), (our_tag, mine)) = (tagged(selector), tagged(ours));
+    if !their_tag.is_empty() && !our_tag.is_empty() && !their_tag.eq_ignore_ascii_case(our_tag) {
+        return false;
+    }
+    // A tag alone (amp-ad) is that element's, not an attribute's.
+    if (theirs.is_empty() || mine.is_empty()) && (their_tag.is_empty() || our_tag.is_empty()) {
+        return false;
+    }
+    let narrows =
+        |a: &str, b: &str| a == b || a.strip_prefix(b).is_some_and(|rest| rest.starts_with('['));
+    if narrows(theirs, mine) || narrows(mine, theirs) {
         return true;
     }
-    // A tag before it: div[id^="div-gpt-ad"] is ours [id^="div-gpt-ad"].
-    let untagged = selector.trim_start_matches(|c: char| c.is_ascii_alphanumeric() || c == '-');
-    if untagged != selector
-        && !ours.starts_with(|c: char| c.is_ascii_alphanumeric())
-        && narrows(untagged)
-    {
-        return true;
+    let Some(prefix) = id_prefix(mine) else {
+        return false;
+    };
+    if let Some(their_prefix) = id_prefix(theirs) {
+        return their_prefix.starts_with(prefix) || prefix.starts_with(their_prefix);
     }
     // #div-gpt-ad-123 is one of [id^="div-gpt-ad"].
-    if let (Some(prefix), Some(id)) = (
-        ours.strip_prefix("[id^=\"")
-            .and_then(|o| o.strip_suffix("\"]")),
-        untagged.strip_prefix('#'),
-    ) {
+    theirs.strip_prefix('#').is_some_and(|id| {
         let id = id.split('[').next().unwrap_or(id);
-        return id.starts_with(prefix) && !id.contains(['.', '#']);
-    }
-    false
+        id.starts_with(prefix) && !id.contains(['.', '#'])
+    })
 }
 
 /// The site an `@@` filter's pattern is for: `||site^`, `||site/path`,
@@ -122,16 +148,54 @@ fn exception_site(pattern: &str) -> Option<String> {
     (plain_domain(&site) && !rest[end..].starts_with('*') && !address).then_some(site)
 }
 
+/// The globs of an `@@` filter's pattern no match pattern can name
+/// (`||music.amazon.`, `||www.google.*/search?`, `://192.168.`), as
+/// exclude_globs take them, against the whole URL: `*` for the pattern's
+/// wildcards, `^` and `?`, which only ever makes them match more. None for a
+/// pattern too short to be one site's (`*`, `||a`).
+fn exception_globs(pattern: &str) -> Option<Vec<String>> {
+    let (anchored, start, rest) = if let Some(rest) = pattern.strip_prefix("||") {
+        (true, "*://", rest)
+    } else if let Some(rest) = pattern.strip_prefix('|') {
+        (false, "", rest)
+    } else {
+        (false, "*", pattern)
+    };
+    let rest = rest.trim_end_matches('|');
+    let literal = rest.chars().filter(|c| c.is_ascii_alphanumeric()).count();
+    if literal < 4 || !rest.contains(['.', '/']) {
+        return None;
+    }
+    let mut glob: String = rest
+        .chars()
+        .map(|c| if matches!(c, '^' | '?') { '*' } else { c })
+        .collect();
+    glob.push('*');
+    while glob.contains("**") {
+        glob = glob.replace("**", "*");
+    }
+    let glob = glob.to_ascii_lowercase();
+    Some(if anchored {
+        vec![format!("{start}{glob}"), format!("{start}*.{glob}")]
+    } else {
+        vec![format!("{start}{glob}")]
+    })
+}
+
 /// The exclusions the lists ask for, for a stylesheet of <ours>: an error
 /// when a list stops hiding one of ours everywhere, so that it comes out of
 /// the stylesheet rather than stay on against the list.
 pub fn exclusions(lists: &[&str], ours: &[String]) -> Result<Exclusions, String> {
     let mut found = Exclusions::default();
-    let add = |site: Option<String>, found: &mut Exclusions| match site {
-        Some(site) => {
+    // A site by its match pattern, or else by the globs of its pattern.
+    let add = |pattern: &str, found: &mut Exclusions| {
+        if let Some(site) = exception_site(pattern) {
             found.patterns.insert(format!("*://*.{site}/*"));
+        } else if let Some(globs) = exception_globs(pattern) {
+            found.globs.extend(globs);
+        } else {
+            found.left_out += 1;
         }
-        None => found.left_out += 1,
     };
     for line in lists.iter().flat_map(|list| list.lines()).map(str::trim) {
         if let Some((sites, selector)) = line.split_once("#@#") {
@@ -149,7 +213,7 @@ pub fn exclusions(lists: &[&str], ours: &[String]) -> Result<Exclusions, String>
                 ));
             }
             for site in sites {
-                add(exception_site(&format!("||{site}")), &mut found);
+                add(&format!("||{site}^"), &mut found);
             }
             continue;
         }
@@ -184,10 +248,10 @@ pub fn exclusions(lists: &[&str], ours: &[String]) -> Result<Exclusions, String>
             .collect();
         if !named.is_empty() {
             for site in named {
-                add(exception_site(&format!("||{site}")), &mut found);
+                add(&format!("||{site}^"), &mut found);
             }
         } else {
-            add(exception_site(pattern), &mut found);
+            add(pattern, &mut found);
         }
     }
     Ok(found)
@@ -248,21 +312,37 @@ mod tests {
     }
 
     #[test]
-    fn what_a_match_pattern_cannot_name_is_left_out_and_counted() {
+    fn what_a_match_pattern_cannot_name_becomes_globs() {
         let list = "\
 @@://10.0.0.$generichide
 @@://127.0.0.1$generichide
 @@||music.amazon.$generichide
-@@||cdn*.example/x?$generichide
+@@||www.google.*/search?$generichide
 shop.*#@#ins.adsbygoogle
+@@*$generichide
+@@|ab$generichide
 ";
         let found = exclusions(&[list], &ours()).unwrap();
         assert!(found.patterns.is_empty(), "{:?}", found.patterns);
-        assert_eq!(found.left_out, 5);
+        assert_eq!(
+            found.globs.iter().map(String::as_str).collect::<Vec<_>>(),
+            [
+                "*://*.music.amazon.*",
+                "*://*.shop.*",
+                "*://*.www.google.*/search*",
+                "*://10.0.0.*",
+                "*://127.0.0.1*",
+                "*://music.amazon.*",
+                "*://shop.*",
+                "*://www.google.*/search*"
+            ]
+        );
+        // A pattern of a few letters is no site's: left out, not everywhere.
+        assert_eq!(found.left_out, 2);
     }
 
     #[test]
-    fn a_hiding_exception_counts_only_for_what_the_stylesheet_hides() {
+    fn a_hiding_exception_counts_for_what_it_shares_with_the_stylesheet() {
         let list = "\
 apkmirror.com,cdromance.com#@#ins.adsbygoogle[data-ad-slot]
 amazon.com,mit.edu,olx.pl#@#[id^=\"div-gpt-ad\"]
@@ -271,6 +351,10 @@ news.example#@#div[id^=\"div-gpt-ad\"]
 dailysportscar.com#@#.ad-wrap:not(#google_ads_iframe_checktag)
 other.example#@#.ad-banner
 deep.example#@#.content ins.adsbygoogle
+xdpedia.com#@#div[id^=\"div-gpt\"]
+wide.example#@#.adsbygoogle
+divs.example#@#div.adsbygoogle
+data.example#@#[data-ad]
 ";
         let found = exclusions(&[list], &ours()).unwrap();
         assert_eq!(
@@ -286,7 +370,9 @@ deep.example#@#.content ins.adsbygoogle
                 "*://*.indianexpress.com/*",
                 "*://*.mit.edu/*",
                 "*://*.news.example/*",
-                "*://*.olx.pl/*"
+                "*://*.olx.pl/*",
+                "*://*.wide.example/*",
+                "*://*.xdpedia.com/*"
             ]
         );
     }
@@ -299,8 +385,18 @@ deep.example#@#.content ins.adsbygoogle
 
     #[test]
     fn the_patterns_are_a_json_array() {
-        let found = exclusions(&["@@||a.example^$generichide"], &ours()).unwrap();
-        assert_eq!(found.to_json(), "[\"*://*.a.example/*\"]\n");
-        assert_eq!(Exclusions::default().to_json(), "[]\n");
+        let found = exclusions(
+            &["@@||a.example^$generichide\n@@||shopping.*^$generichide"],
+            &ours(),
+        )
+        .unwrap();
+        assert_eq!(
+            found.to_json(),
+            "{\"matches\":[\"*://*.a.example/*\"],\"globs\":[\"*://*.shopping.*\",\"*://shopping.*\"]}\n"
+        );
+        assert_eq!(
+            Exclusions::default().to_json(),
+            "{\"matches\":[],\"globs\":[]}\n"
+        );
     }
 }
