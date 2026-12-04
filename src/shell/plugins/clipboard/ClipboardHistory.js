@@ -1,10 +1,13 @@
 // The clipboard's history, newest first, as clipboard-history.json keeps it,
 // and the rows the picker shows for it. An entry is text,
 //   { "type": "text", "text": ... }
-// or an image capture.sh saved,
-//   { "type": "image", "path": ..., "mime": ..., "capturedAt": "Monday 14:05" }
+// or an image capture.sh saved, when in seconds since 1970 (an older Nova
+// kept words, "Monday 14:05", shown as they are),
+//   { "type": "image", "path": ..., "mime": ..., "capturedAt": 1767359100 }
 // nova-clipboard-paste-text and nova-clipboard-open read the same file, and
 // check they have the entry picked by the md5 of its entryKey.
+
+.import "../../Commons/ClockFormat.js" as ClockFormat
 
 // <value> as an entry, or null: text that is only whitespace, an image with
 // no path, and anything else are none. A bare string is text, and "kind"
@@ -15,7 +18,9 @@ function entry(value) {
   if (type === "text") return String(given.text || "").trim() ? { type, text: String(given.text) } : null
   if (type !== "image" || !given.path) return null
   const image = { type, path: String(given.path), mime: String(given.mime || "image/png") }
-  return given.capturedAt == null ? image : Object.assign(image, { capturedAt: String(given.capturedAt) })
+  const at = given.capturedAt
+  if (at == null) return image
+  return Object.assign(image, { capturedAt: typeof at === "number" && isFinite(at) && at > 0 ? at : String(at) })
 }
 
 // What makes two entries the same one: the text, or the image's path.
@@ -101,12 +106,17 @@ function shownText(text) {
 //   picture  the image's path, or a lone file's that is a picture
 //   path     the image's or the lone file's path
 //   place    its place in the history
-function views(history) {
-  return history.map((item, place) => item.type === "image" ? imageView(item, place) : textView(item, place))
+// An image's time of day is on the hours of <twentyFour>, the bar clock's
+// (ClockFormat.twentyFourIn): "Monday 14:05", "Monday 2:05 PM".
+function views(history, twentyFour) {
+  return history.map((item, place) => item.type === "image" ? imageView(item, place, twentyFour !== false) : textView(item, place))
 }
 
-function imageView(item, place) {
-  const when = String(item.capturedAt || "")
+function imageView(item, place, twentyFour) {
+  const at = item.capturedAt
+  const when = typeof at === "number"
+    ? Qt.formatDate(new Date(at * 1000), "dddd") + " " + ClockFormat.timeOf(at * 1000, twentyFour)
+    : String(at || "")
   const label = when ? (item.mime === "image/png" ? "Screenshot" : "Image") + " from " + when : "Image"
   return {
     kind: "image", whole: "", label, picture: item.path, path: item.path, mime: item.mime, place,

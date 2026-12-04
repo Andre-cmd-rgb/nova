@@ -32,6 +32,15 @@ teardown() { teardown_scratch; }
   [ "$(ls "$images" | paste -sd ' ')" = 'kept.png new.png' ]
 }
 
+@test "an image's entry keeps when it was copied, in seconds, for the picker to say on the clock's hours" {
+  local before after at
+  before=$(date +%s)
+  printf 'png bytes' | "$plugin/capture.sh" image/png >"$SCRATCH/entry"
+  after=$(date +%s)
+  at=$(jq '.capturedAt | numbers' "$SCRATCH/entry")
+  [ -n "$at" ] && [ "$at" -ge "$before" ] && [ "$at" -le "$after" ]
+}
+
 @test "an image copied again is fresh again" {
   printf 'png bytes' >"$SCRATCH/copied"
   local hash

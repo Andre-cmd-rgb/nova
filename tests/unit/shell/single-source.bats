@@ -301,12 +301,14 @@ plugins/a/Two.js" ]
 
 @test "every place that shows a time of day takes its hours from ClockFormat.js" {
   # Night Light's and Do Not Disturb's hours (HoursLine), Battery's and
-  # Screen Time's charts and the file picker once wrote theirs by hand.
+  # Screen Time's charts and the file picker once wrote theirs by hand, and
+  # the clipboard kept a picture's as date(1) wrote it.
   local file wrong=()
   for file in plugins/calendar/Panel.qml plugins/calendar/Service.qml plugins/panels/clock/BarWidget.qml \
     plugins/settings/NightLightView.qml plugins/settings/NotificationsView.qml plugins/settings/HoursLine.qml \
     plugins/settings/BatteryLifeView.qml plugins/settings/ScreenTimeView.qml plugins/settings/DateTimeView.qml \
-    plugins/settings/DateTimeModel.js plugins/file-picker/FilePicker.qml plugins/file-picker/FilePickerModel.js; do
+    plugins/settings/DateTimeModel.js plugins/file-picker/FilePicker.qml plugins/file-picker/FilePickerModel.js \
+    plugins/clipboard/Clipboard.qml plugins/clipboard/ClipboardHistory.js; do
     grep -E 'ClockFormat\.(timeOf|hourOf|shownTime|timePattern|twentyFourIn|twentyFourHour)\(' "$shell/$file" >/dev/null || wrong+=("$file")
   done
   [ "${#wrong[@]}" -eq 0 ] || { printf '%s\n' "${wrong[@]}"; false; }

@@ -37,7 +37,9 @@ save_image() {
   else
     mv "$part" "$kept"
   fi
-  jq -cn --arg mime "$mime" --arg path "$kept" --arg at "$(date +'%A %H:%M')" \
+  # When, in seconds since 1970: the picker says it on the hours the bar
+  # clock has as it shows it (ClipboardHistory.js).
+  jq -cn --arg mime "$mime" --arg path "$kept" --argjson at "$(date +%s)" \
     '{type: "image", mime: $mime, path: $path, capturedAt: $at}'
 }
 

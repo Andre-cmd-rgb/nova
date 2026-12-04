@@ -4,6 +4,7 @@ import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
 import "ClipboardHistory.js" as ClipboardHistory
+import "../../Commons/ClockFormat.js" as ClockFormat
 
 // The clipboard (SUPER + CTRL + V): the history's 50 newest entries a
 // search finds, a line each, and the one under the cursor whole beside
@@ -24,6 +25,14 @@ Item {
   // history has changed since.
   property var views: []
   property bool viewsStale: true
+
+  // The shell, for the bar clock's hours, which a picture's time is on.
+  property var shell: null
+  readonly property bool twentyFour: ClockFormat.twentyFourIn(shell ? shell.shellConfig : null)
+  onTwentyFourChanged: {
+    viewsStale = true
+    if (opened) refresh()
+  }
 
   readonly property int rowHeight: Math.max(Style.space(50), Style.font.body + Style.font.caption + Style.spacing.rowPaddingX * 2)
 
@@ -51,7 +60,7 @@ Item {
   function refresh() {
     gate.rowsMoved()
     if (viewsStale) {
-      views = ClipboardHistory.views(history.entries)
+      views = ClipboardHistory.views(history.entries, twentyFour)
       viewsStale = false
     }
     rows.clear()
