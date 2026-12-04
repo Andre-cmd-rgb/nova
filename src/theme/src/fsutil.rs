@@ -1,12 +1,15 @@
 //! Small filesystem and encoding helpers.
 
-use std::fs::{self, File, TryLockError};
+use std::fs::{self, File, OpenOptions, TryLockError};
 use std::io::{self, ErrorKind};
-use std::os::unix::fs::symlink;
+use std::os::unix::fs::{symlink, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::process;
 
 use crate::error::{Context, Result};
+
+/// open(2)'s flag: fail on a link rather than follow it.
+const O_NOFOLLOW: i32 = 0o400000;
 
 /// The image types the background and the picker can show (no BMP, which
 /// libvips here cannot read).
@@ -53,22 +56,35 @@ pub fn remove_if_present(path: &Path) -> io::Result<()> {
 }
 
 /// Copies the files of `src` into `dst`, recursively, replacing files that
-/// exist. Symlinks are followed, and one that leads nowhere is left out.
+/// exist. Only folders and regular files are copied, each opened without
+/// following a link: a link is left out, with a word (none for one that
+/// leads nowhere), and so is anything else. A theme's file that is a link
+/// could name any file of the user's, an SSH key, which the theme would then
+/// carry where others read it: GTK's folders, which Flatpak apps are shown.
 pub fn copy_tree(src: &Path, dst: &Path) -> Result<()> {
     fs::create_dir_all(dst).context(dst.display())?;
     for entry in fs::read_dir(src).context(src.display())? {
-        let from = entry.context(src.display())?.path();
-        let to = dst.join(from.file_name().unwrap_or_default());
-        let meta = match fs::metadata(&from) {
-            Ok(meta) => meta,
-            // A link to a file that is gone has nothing to copy.
-            Err(e) if e.kind() == ErrorKind::NotFound => continue,
-            Err(e) => return Err(e).context(from.display()),
-        };
-        if meta.is_dir() {
+        let entry = entry.context(src.display())?;
+        let from = entry.path();
+        let to = dst.join(entry.file_name());
+        let kind = entry.file_type().context(from.display())?;
+        if kind.is_symlink() {
+            if fs::metadata(&from).is_ok() {
+                eprintln!(
+                    "nova-theme: {}: a link, which is not followed here",
+                    from.display()
+                );
+            }
+        } else if kind.is_dir() {
             copy_tree(&from, &to)?;
-        } else if meta.is_file() {
-            fs::copy(&from, &to).context(from.display())?;
+        } else if kind.is_file() {
+            let mut file = OpenOptions::new()
+                .read(true)
+                .custom_flags(O_NOFOLLOW)
+                .open(&from)
+                .context(from.display())?;
+            let mut out = File::create(&to).context(to.display())?;
+            io::copy(&mut file, &mut out).context(from.display())?;
         }
     }
     Ok(())

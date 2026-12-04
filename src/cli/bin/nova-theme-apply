@@ -438,10 +438,12 @@ mirror() { # <source> <name>
 apply_greeter() {
   [[ -d $greeter && -w $greeter ]] || return 0
   [[ $HOME == "$(getent passwd "$UID" | cut -d: -f6)" ]] || return 0
+  # The palette's three files, made by nova-theme from the palette it reads,
+  # never copied: a theme's shell.toml could be a link to an SSH key, and the
+  # adaptive theme's colors.toml names its photo.
   local file
   for file in colors.toml shell.toml chromium.theme; do
-    [[ -f $theme/$file ]] || continue
-    mirror "$theme/$file" "$file"
+    mirror_from "$file" nova-theme greeter-file "$file"
   done
   # The background through nova-theme's checks (src/theme/src/picture.rs):
   # reached through no link an app could have made, a picture, not too
