@@ -12,12 +12,6 @@ scripts() {
   (cd "$REPO_ROOT" && tools/lint-patterns --list) | grep -vE '\.(qml|js)$' | grep -vE '(^|/)tests?/'
 }
 
-# The battery programs this check leaves out: the battery-rust branch, in
-# progress, rewrites them, and takes them off this list and the two below.
-UNSAID=(
-  src/shell/plugins/batterylife/bin/batterylife
-)
-
 @test "every script is bash: #!/bin/bash, or shellcheck's shell=bash for one that is sourced" {
   local file first wrong=() checked=0
   while IFS= read -r file; do
@@ -59,7 +53,6 @@ set_problems() { # file
   local file line wrong=()
   while IFS= read -r file; do
     [[ $(head -n 1 "$REPO_ROOT/$file") == '#!/bin/bash' ]] || continue
-    [[ " ${UNSAID[*]} " != *" $file "* ]] || continue
     while IFS= read -r line; do wrong+=("$file:$line"); done < <(set_problems "$REPO_ROOT/$file")
   done < <(scripts)
   [ "${#wrong[@]}" -eq 0 ] || { printf '%s\n' "${wrong[@]}"; false; }
@@ -89,13 +82,6 @@ set_problems() { # file
 # in that order, and a blank line under them. A helper that prints its header
 # as its help (nova input --help) reads it so.
 HEAD_KEYS=(summary args hidden after-pacman)
-
-# The battery programs left out, as UNSAID's are.
-HEAD_UNSAID=(
-  data/battery/nova-battery-limit
-  src/cli/bin/nova-battery-info
-  src/shell/plugins/batterylife/bin/batterylife
-)
 
 # The tracked file the install copied to <path>, by its bytes.
 source_of() {
@@ -148,7 +134,6 @@ head_problems() { # file
     [[ -f $file && $(head -n 1 "$file") == '#!/bin/bash' ]] || continue
     source=$(source_of "$file")
     [[ -n $source ]] || { wrong+=("${path##*/}: not found in the tree"); continue; }
-    for key in "${HEAD_UNSAID[@]}"; do [[ $source != "$key" ]] || continue 2; done
     checked=$((checked + 1))
     while IFS= read -r line; do wrong+=("$source:$line"); done < <(head_problems "$file")
   done
@@ -370,10 +355,8 @@ EOF
 # build it, and say theirs through their die. usage-errors.awk says what it
 # sees, and how.
 USAGE_UNSAID=(
-  src/cli/bin/nova-battery-low                  # a battery program, as UNSAID's are
   src/cli/bin/nova-update                       # its 2 is a declined update, which Settings reads
   data/hardware/bin/nova-hw-detect              # its 2 is a computer it cannot tell, which nova-hw-apply and nova-hw-packages read
-  src/shell/plugins/batterylife/bin/batterylife # a battery program, as UNSAID's are
 )
 
 usage_errors() { # file
