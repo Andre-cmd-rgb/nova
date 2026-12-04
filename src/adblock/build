@@ -67,7 +67,6 @@ update_url=$(jq -er .update_url "$manifest")
 [[ $update_url == file:///*/updates.xml ]] || die "the manifest's update_url is no file:// URL of updates.xml"
 crx_url=${update_url%/updates.xml}/nova-adblock.crx
 
-jq --arg key "$(base64 -w0 "$work/public.der")" '. + {key: $key}' "$manifest" >"$ext/manifest.json"
 install -m644 "$here/extension/hide.css" "$ext/hide.css"
 for size in 16 32 48 128; do
   rsvg-convert -w "$size" -h "$size" "$here/extension/icon.svg" -o "$ext/icons/$size.png"
@@ -79,11 +78,19 @@ while read -r name; do
   [[ -f $here/lists/$name.txt ]] || die "the manifest's ruleset $name has no lists/$name.txt"
   lists+=("$name=$here/lists/$name.txt")
 done < <(jq -r '.declarative_net_request.rule_resources[] | .id' "$manifest")
-"$rules" "$ext/rules" "${lists[@]}"
+"$rules" --exclusions "$here/extension/hide.css" "$work/exclusions.json" "$ext/rules" "${lists[@]}"
 for list in "${lists[@]}"; do
   jq -e 'type == "array" and length > 0' "$ext/rules/${list%%=*}.json" >/dev/null 2>&1 ||
     die "$rules made no rules for ${list%%=*}"
 done
+jq -e 'type == "array" and all(type == "string")' "$work/exclusions.json" >/dev/null 2>&1 ||
+  die "$rules wrote no exclusions for the stylesheet"
+
+# The manifest as Chrome reads it: the public key, which fixes the ID, and
+# the sites the lists say not to hide such boxes on, where the stylesheet
+# stays off (exclude_matches).
+jq --arg key "$(base64 -w0 "$work/public.der")" --slurpfile off "$work/exclusions.json" \
+  '. + {key: $key} | .content_scripts[0].exclude_matches = $off[0]' "$manifest" >"$ext/manifest.json"
 
 # The zip: every file dated, moded and owned alike, in name order.
 find "$ext" -type f -exec chmod 644 {} + -exec touch -h -d '1980-01-02 00:00:00 UTC' {} +

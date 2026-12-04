@@ -22,7 +22,10 @@
 # and EasyList Italy name), which must be blocked, and others (the page's
 # own, a CDN's, YouTube's player), which must load; and it has the boxes ad
 # networks fill, which the stylesheet must hide, beside a site's own box
-# named "ad", which it must not.
+# named "ad", which it must not. Two frames of other sites hold such a box
+# too: one the stylesheet must hide, and one on a site the lists say not to
+# hide it on (the first of the manifest's exclude_matches), which it must
+# not.
 #
 # The page is opened first in a Chrome without Nova's policies, where all of
 # it must load and show, so that what is blocked after is the extension's
@@ -69,6 +72,9 @@ trap finish EXIT
 
 "$here/src/adblock/build" "$work/build" ${rules:+"$rules"} 2>"$work/build.log" || { cat "$work/build.log" >&2; die "the build failed"; }
 id=$(jq -r '.ExtensionSettings | keys[0]' "$work/build/policy.json")
+exempt=$(jq -r '.content_scripts[0].exclude_matches[0] // empty' "$work/build/extension/manifest.json")
+[[ $exempt =~ ^\*://\*\.([a-z0-9.-]+)/\*$ ]] || die "the build's exclude_matches start with no site: \"$exempt\""
+exempt=${BASH_REMATCH[1]}
 mkdir -p "$work/managed" "$work/adblock" "$work/none"
 cp "$work/build/policy.json" "$work/managed/nova-adblock.json"
 cp "$here/data/browser/nova-first-run.json" "$work/managed/"
@@ -81,6 +87,15 @@ import http.server, os, ssl, sys
 
 work = sys.argv[1]
 PAGE = open(os.path.join(work, "page.html"), "rb").read()
+# A frame of another site, with a box an ad network fills: it tells the page
+# whether the box shows.
+FRAME = b"""<!doctype html>
+<ins class="adsbygoogle" id="box" style="display:block;width:300px;height:250px"></ins>
+<script>
+parent.postMessage({ frame: new URLSearchParams(location.search).get("id"),
+  shown: getComputedStyle(document.getElementById("box")).display !== "none" }, "*");
+</script>
+"""
 GIF = bytes.fromhex("47494638396101000100800000ffffff00000021f90401000000002c00000000010001000002024401003b")
 
 class Handler(http.server.BaseHTTPRequestHandler):
@@ -102,6 +117,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         path = self.path.split("?")[0]
         if host == "nova-check.test" and path == "/":
             self.reply(PAGE, "text/html")
+        elif path == "/nova-frame":
+            self.reply(FRAME, "text/html")
         elif "image/" in self.headers.get("Accept", ""):
             self.reply(GIF, "image/gif")
         else:
@@ -141,9 +158,9 @@ load script https://cdn.jsdelivr.net/npm/lit@3/index.js a CDN's library
 load script https://www.youtube.com/iframe_api YouTube's player
 EOF
 
-python3 -I - "$work" <<'EOF'
+python3 -I - "$work" "$exempt" <<'EOF'
 import json, sys
-work = sys.argv[1]
+work, exempt = sys.argv[1], sys.argv[2]
 tests = []
 for line in open(f"{work}/urls"):
     want, kind, url, what = line.rstrip("\n").split(" ", 3)
@@ -159,6 +176,19 @@ const tests = TESTS;
 const params = new URLSearchParams(location.search);
 const run = params.get("run");
 const attempt = Number(params.get("n") || 0);
+const frames = {};
+const framed = new Promise(done => {
+  addEventListener("message", m => {
+    frames[m.data.frame] = m.data.shown;
+    if ("framed" in frames && "exempt" in frames) done();
+  });
+  setTimeout(done, 15000);
+});
+for (const [id, host] of [["framed", "frame.nova-check.test"], ["exempt", EXEMPT]]) {
+  const frame = document.createElement("iframe");
+  frame.src = "https://" + host + "/nova-frame?id=" + id;
+  document.body.append(frame);
+}
 function load(t) {
   return new Promise(done => {
     const el = t.kind === "image" ? new Image() : document.createElement("script");
@@ -168,7 +198,7 @@ function load(t) {
     if (t.kind !== "image") document.head.appendChild(el);
   });
 }
-Promise.all(tests.map(load)).then(got => {
+Promise.all([...tests.map(load), framed]).then(got => {
   if (run === "with" && got[0] === "loaded" && attempt < 60) {
     setTimeout(() => { location.search = "?run=with&n=" + (attempt + 1); }, 1000);
     return;
@@ -178,11 +208,12 @@ Promise.all(tests.map(load)).then(got => {
     attempt,
     results: tests.map((t, i) => ({ ...t, got: got[i] })),
     elements: { content: shown("content"), "own-ad": shown("own-ad"), adsense: shown("adsense"),
-                "div-gpt-ad": shown("div-gpt-ad-1234567890-0") },
+                "div-gpt-ad": shown("div-gpt-ad-1234567890-0"),
+                "in a frame": frames.framed === true, ["on " + EXEMPT]: frames.exempt === true },
   }) });
 });
 </script>
-""".replace("TESTS", json.dumps(tests))
+""".replace("TESTS", json.dumps(tests)).replace("EXEMPT", json.dumps(exempt))
 open(f"{work}/page.html", "w").write(page)
 EOF
 
@@ -239,7 +270,7 @@ while IFS=$'\t' read -r want got url what; do
 done < <(jq -r '.results[] | [.want, .got, .url, .what] | @tsv' "$work/report-with.json")
 while IFS=$'\t' read -r element shown; do
   want=shown
-  [[ $element == adsense || $element == div-gpt-ad ]] && want=hidden
+  [[ $element == adsense || $element == div-gpt-ad || $element == "in a frame" ]] && want=hidden
   got=$([[ $shown == true ]] && echo shown || echo hidden)
   if [[ $got == "$want" ]]; then
     printf 'ok    %-8s the box %s\n' "$got" "$element"

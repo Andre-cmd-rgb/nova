@@ -11,9 +11,15 @@ setup() {
   setup_scratch
   export CARGO_TARGET_DIR=$SCRATCH/target
   mkdir -p "$CARGO_TARGET_DIR/release"
-  # One rule a list, as the real one writes them.
+  # One rule a list, as the real one writes them, and one site where the
+  # stylesheet stays off.
   cat >"$CARGO_TARGET_DIR/release/nova-adblock-rules" <<'EOF'
 #!/bin/bash
+if [[ $1 == --exclusions ]]; then
+  [[ -f $2 ]] || exit 1
+  echo '["*://*.keeps-its-boxes.example/*"]' >"$3"
+  shift 3
+fi
 out=$1; shift
 mkdir -p "$out"
 for list in "$@"; do
@@ -96,9 +102,12 @@ le32() { od -An -tu4 --endian=little -j "$2" -N4 "$1" | tr -d ' '; }
   run openssl dgst -sha256 -verify "$SCRATCH/public.pem" -signature "$SCRATCH/signature" "$SCRATCH/signed"
   [ "$status" -eq 0 ]
   [ "$output" = "Verified OK" ]
-  # The zip is the extension: its manifest with the key, and a ruleset a list.
+  # The zip is the extension: its manifest with the key and the sites where
+  # the stylesheet stays off, and a ruleset a list.
   bsdtar -xf "$SCRATCH/archive.zip" -C "$SCRATCH" manifest.json
   [ "$(jq -r .key "$SCRATCH/manifest.json")" = "$(base64 -w0 "$SCRATCH/public.der")" ]
+  [ "$(jq -c '.content_scripts[0].exclude_matches' "$SCRATCH/manifest.json")" = '["*://*.keeps-its-boxes.example/*"]' ]
+  [ "$(jq -c '.content_scripts[0].css' "$SCRATCH/manifest.json")" = '["hide.css"]' ]
   run bsdtar -tf "$SCRATCH/archive.zip"
   for name in hide.css icons/16.png icons/128.png rules/easylist.json rules/easyprivacy.json rules/easylistitaly.json; do
     [[ $'\n'$output$'\n' == *$'\n'"$name"$'\n'* ]]

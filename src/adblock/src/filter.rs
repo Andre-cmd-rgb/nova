@@ -118,7 +118,7 @@ fn is_cosmetic(line: &str) -> bool {
 
 /// A site's name as Chrome's rules take it: lower case ASCII letters,
 /// digits, dots, hyphens and underscores, no empty label.
-fn plain_domain(name: &str) -> bool {
+pub fn plain_domain(name: &str) -> bool {
     !name.is_empty()
         && name.len() <= 253
         && name.bytes().all(|b| {

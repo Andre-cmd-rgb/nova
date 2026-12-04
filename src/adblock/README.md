@@ -5,7 +5,7 @@ Nova's own ad blocker for Chrome (and Chromium): a Manifest V3 extension with no
 | File | What it is |
 |---|---|
 | `lists/` | EasyList, EasyPrivacy and EasyList Italy, as their authors publish them (`tools/adblock-lists`) |
-| `src/` | `nova-adblock-rules`: each list made into one of Chrome's rulesets |
+| `src/` | `nova-adblock-rules`: each list made into one of Chrome's rulesets, and the sites the stylesheet stays off |
 | `extension/` | the manifest, the stylesheet (`hide.css`) and the icon |
 | `signing-key.pem` | the key the CRX is signed with, which fixes the extension's ID |
 | `build` | the extension built, packed as a CRX3, signed, with its update manifest and policy |
@@ -39,6 +39,8 @@ The signing key is in the repository on purpose: a CRX3 must be signed, and the 
 ## The stylesheet
 
 `hide.css` hides what an ad network's own markup names (`ins.adsbygoogle`, Google's `div-gpt-ad` slots, AMP's `amp-ad`, Taboola's and Outbrain's widgets), never a class a site may use for its own content, such as `ad` or `banner`.
+
+It is on every page except where the lists say not to hide such boxes, which the build makes into the content script's `exclude_matches` (`src/hiding.rs`): a site with `@@||site^$generichide` (or `$elemhide`, or `$document`, nothing at all), and a site with a `#@#` exception for one of the stylesheet's selectors, or a narrower form of it (`amazon.com,mit.edu,olx.pl#@#[id^="div-gpt-ad"]`, `apkmirror.com,…#@#ins.adsbygoogle[data-ad-slot]`, `indianexpress.com#@##taboola-below-article-1`). An exception for one path is taken for its whole site: the stylesheet is off on more pages, never on more. In the lists of 3 December 2026 that is 211 sites; 6 exceptions no match pattern can name (`://192.168.`, `||music.amazon.`) are left out, and the build counts them. A list that stops hiding one of the stylesheet's selectors everywhere stops the build: the selector comes out instead.
 
 ## New lists
 

@@ -7,8 +7,12 @@
 //! extension's rulesets only while they hold 30,000 rules or fewer in all
 //! (GUARANTEED_MINIMUM_STATIC_RULES; above it, only while other extensions
 //! leave room), so the build fails above that.
+//!
+//! With --exclusions, it also writes where the extension's stylesheet stays
+//! off: the sites the lists say not to hide such boxes on (hiding.rs).
 
 mod filter;
+mod hiding;
 mod ruleset;
 
 use std::path::Path;
@@ -17,10 +21,12 @@ use std::process::ExitCode;
 use ruleset::Ruleset;
 
 const USAGE: &str = "\
-nova-adblock-rules <out dir> <name>=<list file>...
+Usage: nova-adblock-rules [--exclusions <stylesheet> <out file>] <out dir> <name>=<list file>...
 
 Writes <out dir>/<name>.json, Chrome's rules made from each filter list, and
 says how many rules each gave and how many filters it left out, and why.
+With --exclusions, writes <out file> too: the match patterns of the sites the
+lists say not to hide what <stylesheet> hides on, a JSON array.
 ";
 
 /// Chrome's guaranteed rule count for an extension's enabled static
@@ -29,6 +35,10 @@ const MAX_RULES: usize = 30_000;
 const MAX_RULESETS: usize = 50;
 
 fn run(args: &[String]) -> Result<(), String> {
+    let (exclusions, args) = match args {
+        [flag, css, file, rest @ ..] if flag == "--exclusions" => (Some((css, file)), rest),
+        _ => (None, args),
+    };
     let [out, lists @ ..] = args else {
         return Err(USAGE.to_string());
     };
@@ -43,6 +53,7 @@ fn run(args: &[String]) -> Result<(), String> {
     }
     let mut total = 0;
     let mut made = Vec::new();
+    let mut texts = Vec::new();
     for list in lists {
         let Some((name, path)) = list.split_once('=') else {
             return Err(USAGE.to_string());
@@ -77,6 +88,7 @@ fn run(args: &[String]) -> Result<(), String> {
         );
         total += set.rules.len();
         made.push((name, set));
+        texts.push(text);
     }
     if total > MAX_RULES {
         return Err(format!(
@@ -89,6 +101,21 @@ fn run(args: &[String]) -> Result<(), String> {
         std::fs::write(&path, set.to_json()).map_err(|e| format!("{}: {e}", path.display()))?;
     }
     eprintln!("{total} rules in all, of the {MAX_RULES} Chrome is sure to enable");
+    if let Some((css, file)) = exclusions {
+        let ours =
+            hiding::selectors(&std::fs::read_to_string(css).map_err(|e| format!("{css}: {e}"))?);
+        if ours.is_empty() {
+            return Err(format!("{css}: no selectors"));
+        }
+        let lists: Vec<&str> = texts.iter().map(String::as_str).collect();
+        let found = hiding::exclusions(&lists, &ours)?;
+        std::fs::write(file, found.to_json()).map_err(|e| format!("{file}: {e}"))?;
+        eprintln!(
+            "the stylesheet stays off on {} sites; {} exceptions no match pattern can name",
+            found.patterns.len(),
+            found.left_out
+        );
+    }
     Ok(())
 }
 
@@ -100,6 +127,10 @@ fn main() -> ExitCode {
     }
     match run(&args) {
         Ok(()) => ExitCode::SUCCESS,
+        Err(message) if message == USAGE => {
+            eprint!("{USAGE}");
+            ExitCode::from(2)
+        }
         Err(message) => {
             eprintln!("nova-adblock-rules: {}", message.trim_end());
             ExitCode::FAILURE
