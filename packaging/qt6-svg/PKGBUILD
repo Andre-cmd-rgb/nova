@@ -1,0 +1,77 @@
+# Maintainer: Andre-cmd-rgb <https://github.com/Andre-cmd-rgb/nova>
+# Arch's packaging: Antonio Rojas, Felix Yan
+#
+# qt6-svg: Arch's Qt SVG with a patch of Nova's, untrusted-files.patch: an
+# SVG drawn as a picture (an icon, a thumbnail, through Qt's image format
+# plugin or its icon engine) reads no file it names, so a picture an app
+# hands the shell (a Flatpak's exported icon, a tray icon's theme folder, a
+# file in a folder) cannot block the shell's main thread, the lock screen's
+# too, by naming a FIFO or a pipe of the shell's own (/proc/self/fd/N), nor
+# draw a file of the user's into itself. Its header has the how;
+# UPSTREAM.md has it as a change for Qt, not yet offered.
+# Upstream: https://code.qt.io/cgit/qt/qtsvg.git, under the licences
+# Arch's license field names (LGPL-3.0-only, GPL-3.0-only).
+#
+# Arch's PKGBUILD at 6.12.1-1
+# (https://gitlab.archlinux.org/archlinux/packaging/packages/qt6-svg), with
+# three changes: Qt's release tarball for the tag (its checksum the one
+# download.qt.io publishes), not a git clone of it; the patch, applied in
+# prepare(); and no debug package.
+#
+# pkgrel here is Arch's, then Nova's revision: 1.1 is Arch's 6.12.1-1 with
+# the patch. The release workflow writes Arch's pkgrel from the snapshot.
+# Newer than Arch's build of the same pkgrel, and from [nova], the first
+# repository in pacman.conf, it replaces Arch's as an ordinary update. A Qt
+# module goes with the Qt it was built for, so the release builds this only
+# while the snapshot's qt6-svg is this pkgver: with a newer Qt in Arch, the
+# release has Arch's qt6-svg, without the patch, with a warning on its run,
+# until this PKGBUILD is moved onto it (docs/packaging.md has how).
+# CI's check builds it too and runs the shell's tests on it.
+
+pkgname=qt6-svg
+_pkgver=6.12.1
+pkgver=${_pkgver/-/}
+pkgrel=1.1
+arch=(x86_64)
+url='https://www.qt.io'
+license=(GPL-3.0-only
+         LGPL-3.0-only
+         LicenseRef-Qt-Commercial
+         Qt-GPL-exception-1.0)
+pkgdesc="Classes for displaying the contents of SVG files (Nova's build: an SVG drawn as a picture reads no file it names)"
+depends=(glibc
+         libstdc++
+         qt6-base
+         zlib)
+makedepends=(cmake
+             ninja)
+groups=(qt6)
+# No -debug package: the [nova] repository carries what an install uses.
+options=(!debug)
+_pkgfn=${pkgname/6-/}-everywhere-src-$_pkgver
+_patches=(untrusted-files.patch)
+source=("https://download.qt.io/official_releases/qt/${_pkgver%.*}/$_pkgver/submodules/$_pkgfn.tar.xz"
+        "${_patches[@]}")
+sha256sums=('6a7157a9a0556a129ae6582c7fbe57a0d6c0b83083cfcbd38d5d4a93b30c46e1'
+            'ffa30cf043fc4fc6a4b5509443b00993b11b7b504be2ab524d5838352bcc8445')
+
+prepare() {
+  cd $_pkgfn
+  local patch
+  for patch in "${_patches[@]}"; do
+    patch -Np1 -i "$srcdir/$patch"
+  done
+}
+
+build() {
+  cmake -B build -S $_pkgfn -G Ninja \
+    -DCMAKE_MESSAGE_LOG_LEVEL=STATUS
+  cmake --build build
+}
+
+package() {
+  DESTDIR="$pkgdir" cmake --install build
+
+  install -d "$pkgdir"/usr/share/licenses
+  ln -s /usr/share/licenses/qt6-base "$pkgdir"/usr/share/licenses/$pkgname
+}

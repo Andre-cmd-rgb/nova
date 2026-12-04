@@ -1,0 +1,79 @@
+svg: read no file an untrusted document names
+
+An SVG's <image> may name a file, and an <?xml-stylesheet?> a style
+sheet in one. QSvgHandler reads either while it parses the document,
+whatever the document's source: createImageNode() loads the image with
+QImage(filename) after QImageReader::imageFormat(filename) has read its
+first bytes, refusing only an SVG unless the source is trusted
+(QtSvg::AssumeTrustedSource), and processingInstruction() reads a style
+sheet with QFile::readAll() in any case. So a document of any source
+blocks the thread that draws it for as long as it likes, by naming a
+FIFO, or a pipe of the reader's own as /proc/self/fd/N, which needs no
+file of its own; and it is drawn with the reader's own files in it. A
+picture from an untrusted source, an icon or a thumbnail, should be what
+its bytes are, as a browser draws an SVG in an <img>.
+
+With a source that is not trusted (QtSvg::AssumeTrustedSource unset, the
+default, and so for QSvgRenderer, the svg image format plugin and the svg
+icon engine), an <image> is drawn only from a data: URL; one that names
+a file is left out, with a warning. A style sheet in a file is not read,
+with a warning; one in the document is used as before. A trusted source
+is read as before.
+
+Test: an SVG whose <image> names /proc/self/fd/N, N a pipe of the
+reading process with a writer that never writes, loaded through
+QImageReader and through QIcon: before, the reading thread waits for the
+writer to end; now the SVG is drawn at once, without the image. The same
+with <?xml-stylesheet type="text/css" href="/proc/self/fd/N"?>. An
+<image> that names a PPM file beside the SVG: before, drawn; now not. An
+<image> of a data: URL: drawn, before and now.
+
+For Nova: packaging/qt6-svg/PKGBUILD applies this to Qt SVG's release
+tarball (patch -Np1); its test is tests/qml/svg-files-test.qml. Made
+against the tag v6.12.1.
+
+--- a/src/svg/qsvghandler.cpp
++++ b/src/svg/qsvghandler.cpp
+@@ -1968,6 +1968,15 @@ static QSvgNode *createImageNode(QSvgNode *parent,
+     }
+ 
+     if (image.isNull()) {
++        // A file the document names is read only for a trusted source: reading
++        // it would let the document block its reader (a FIFO, or a pipe of the
++        // reader's own as /proc/self/fd/N) or show it a file of the reader's.
++        if (!handler->trustedSourceMode()) {
++            qCWarning(lcSvgHandler) << "QSvgHandler: Image" << filename
++                                    << "not loaded: an untrusted document's images must be data: URLs";
++            return nullptr;
++        }
++
+         const auto *file = qobject_cast<QFile *>(handler->device());
+         if (file) {
+             QUrl url(filename);
+@@ -1977,10 +1986,8 @@ static QSvgNode *createImageNode(QSvgNode *parent,
+             }
+         }
+ 
+-        if (handler->trustedSourceMode() || !QImageReader::imageFormat(filename).startsWith("svg")) {
+-            image = QImage(filename);
+-            filenameType = LoadedFromFile;
+-        }
++        image = QImage(filename);
++        filenameType = LoadedFromFile;
+     }
+ 
+     if (image.isNull()) {
+@@ -4221,7 +4228,12 @@ bool QSvgHandler::processingInstruction(const QStringView target, const QStringV
+             }
+         }
+ 
+-        if (isCss) {
++        // A style sheet in a file, as an image in one: only for a trusted
++        // source.
++        if (isCss && !trustedSourceMode()) {
++            qCWarning(lcSvgHandler) << "QSvgHandler: Style sheet file not loaded:"
++                                    << "an untrusted document's style sheets must be in it";
++        } else if (isCss) {
+             static const QRegularExpression rx(QStringLiteral("href=\\\"(.+)\\\""),
+                                   QRegularExpression::InvertedGreedinessOption);
+             QRegularExpressionMatch match = rx.matchView(data);

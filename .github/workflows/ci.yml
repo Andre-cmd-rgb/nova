@@ -39,7 +39,8 @@ jobs:
       options: --init --cap-add=SYS_NICE
     # Some 15 minutes; up to 10 more on a run that builds Quickshell (a new
     # Qt, a library it links with a new soname, or a change to
-    # packaging/quickshell).
+    # packaging/quickshell), and 5 on one that builds Qt SVG (a new Qt, or a
+    # change to packaging/qt6-svg).
     timeout-minutes: 40
     steps:
       - name: Tools
@@ -86,6 +87,49 @@ jobs:
 
       - name: Hand the checkout to the build user
         run: chown -R builder:builder "$GITHUB_WORKSPACE"
+
+      # The shell is tested on the Qt SVG a release ships: Nova's
+      # (packaging/qt6-svg), whose patch keeps an SVG drawn as a picture from
+      # reading the files it names, put in Arch's place while Arch's is the
+      # version the PKGBUILD is for, as a release does. With a newer one in
+      # Arch, a release has Arch's, and so do the tests, which fails the one
+      # that needs the patch (tests/qml/svg-files-test.qml) until the
+      # PKGBUILD is moved onto it. The build is kept until Qt or
+      # packaging/qt6-svg changes, and kept even when a later step fails.
+      - name: Qt SVG for this Qt
+        id: qtsvg
+        run: |
+          arch=$(pacman -Q qt6-svg | cut -d' ' -f2)
+          ours=$(sed -n 's/^_pkgver=//p' packaging/qt6-svg/PKGBUILD)
+          if [[ ${arch%-*} != "$ours" ]]; then
+            echo "::warning::Arch's Qt SVG is $arch and packaging/qt6-svg is for $ours: the shell is tested on Arch's, as a release would ship it, without Nova's patch, and the QML step fails the test that needs it, until the PKGBUILD is moved onto it (docs/packaging.md)"
+            echo build=no >>"$GITHUB_OUTPUT"
+            exit 0
+          fi
+          printf 'build=yes\nqt=%s\n' "$(pacman -Q qt6-base | cut -d' ' -f2)" >>"$GITHUB_OUTPUT"
+      - id: qtsvg-built
+        if: steps.qtsvg.outputs.build == 'yes'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: out/qt6-svg
+          key: qt6-svg-${{ steps.qtsvg.outputs.qt }}-${{ hashFiles('packaging/qt6-svg/**', 'tools/build-package') }}
+      - name: Build Qt SVG for this Qt
+        if: steps.qtsvg.outputs.build == 'yes' && steps.qtsvg-built.outputs.cache-hit != 'true'
+        run: |
+          # makepkg installs the build dependencies through sudo; the right
+          # is the build's alone, and gone before the tests run as builder.
+          trap 'rm -f /etc/sudoers.d/90-builder' EXIT
+          echo 'builder ALL=(ALL) NOPASSWD: ALL' >/etc/sudoers.d/90-builder
+          chmod 440 /etc/sudoers.d/90-builder
+          tools/build-package packaging/qt6-svg out/qt6-svg
+      - if: steps.qtsvg.outputs.build == 'yes' && steps.qtsvg-built.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: out/qt6-svg
+          key: ${{ steps.qtsvg-built.outputs.cache-primary-key }}
+      - name: Put Qt SVG for this Qt in Arch's place
+        if: steps.qtsvg.outputs.build == 'yes'
+        run: pacman -U --noconfirm out/qt6-svg/qt6-svg-*.pkg.tar.zst
 
       # The shell is tested on the Quickshell a release ships: Nova's
       # (packaging/quickshell), with its patches, built against this Qt as each
