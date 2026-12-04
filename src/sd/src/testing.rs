@@ -1,8 +1,10 @@
-//! A bus of a test's own: a dbus-daemon on a socket in a fresh folder, which
-//! nothing else is on, gone with the test. Tests never use the user's session
-//! bus or the system bus.
+//! What Nova's Rust tests share. A bus of a test's own: a dbus-daemon on a
+//! socket in a fresh folder, which nothing else is on, gone with the test.
+//! Tests never use the user's session bus or the system bus. A scratch
+//! folder, gone with its value. And a file a test runs (a stand-in for a
+//! program, a script), written so that no other test holds it open.
 
-use std::io::{BufRead, BufReader};
+use std::io::{BufRead, BufReader, Write};
 use std::ops::Deref;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -59,6 +61,36 @@ impl Drop for Scratch {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.0);
     }
+}
+
+/// Writes <text> to the file at <path> (its folder there already) and makes
+/// it runnable, from a child of its own. A file the test's process opens for
+/// writing is open in every child another of its threads (another test)
+/// forks while it is, until that child starts its program; running the file
+/// then fails with "Text file busy" (ETXTBSY), and a test fails now and then
+/// with nothing wrong. Written by a child, it was never open in the test's
+/// process. tools/lint-patterns finds a test that makes a file runnable
+/// itself.
+pub fn runnable(path: &Path, text: &str) {
+    let mut writer = Command::new("/bin/sh")
+        .args(["-c", "cat >\"$1\" && chmod 755 \"$1\"", "sh"])
+        .arg(path)
+        .stdin(Stdio::piped())
+        .spawn()
+        .expect("sh, to write a runnable file");
+    // Closed as the statement ends: the end of the text.
+    writer
+        .stdin
+        .take()
+        .expect("its input")
+        .write_all(text.as_bytes())
+        .expect("the text handed over");
+    let status = writer.wait().expect("sh ran");
+    assert!(
+        status.success(),
+        "{} written and made runnable",
+        path.display()
+    );
 }
 
 impl PrivateBus {
@@ -122,7 +154,11 @@ impl Drop for PrivateBus {
 
 #[cfg(test)]
 mod tests {
-    use super::scratch;
+    use super::{runnable, scratch};
+    use std::os::unix::fs::PermissionsExt;
+    use std::process::Command;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::Arc;
 
     #[test]
     fn a_scratch_folder_goes_with_its_value_whatever_it_holds() {
@@ -133,5 +169,39 @@ mod tests {
         assert!(path.is_dir());
         drop(dir);
         assert!(!path.exists());
+    }
+
+    // Other threads start programs all the while, as other tests do: one of
+    // them forked as a file was open for writing in this process held it
+    // open until its exec, and the file then failed to run.
+    #[test]
+    fn a_runnable_file_runs_at_once_while_other_threads_start_programs() {
+        let dir = scratch("runnable");
+        let done = Arc::new(AtomicBool::new(false));
+        let starters: Vec<_> = (0..4)
+            .map(|_| {
+                let done = done.clone();
+                std::thread::spawn(move || {
+                    while !done.load(Ordering::Relaxed) {
+                        let _ = Command::new("/bin/true").status();
+                    }
+                })
+            })
+            .collect();
+        for n in 0..200 {
+            let path = dir.join(format!("run-{n}"));
+            runnable(&path, &format!("#!/bin/sh\necho {n}\n"));
+            let out = Command::new(&path).output().expect("it runs");
+            assert_eq!(String::from_utf8_lossy(&out.stdout), format!("{n}\n"));
+        }
+        done.store(true, Ordering::Relaxed);
+        for starter in starters {
+            starter.join().unwrap();
+        }
+        let mode = std::fs::metadata(dir.join("run-0"))
+            .unwrap()
+            .permissions()
+            .mode();
+        assert_eq!(mode & 0o777, 0o755);
     }
 }
