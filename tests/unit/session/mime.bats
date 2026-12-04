@@ -66,9 +66,11 @@ default_for() { # type
   [ "$(default_for x-scheme-handler/https)" = google-chrome.desktop ]
 }
 
-# Settings → Default Apps, and an account from before Text Editor, say
-# text/plain alone; Markdown, JSON or Python going elsewhere would be a
-# choice not kept.
+# An account's own list says text/plain alone where one from before Text
+# Editor has the skel's old line (VS Code), or where Files' "Open With" or
+# xdg-mime made an app the default for a .txt (Settings → Default Apps
+# writes only the browser's types); Markdown, JSON or Python going elsewhere
+# would be a choice not kept.
 @test "an account's own text/plain choice carries to the kinds of text" {
   printf '[Default Applications]\ntext/plain=com.microsoft.VSCode.desktop;\n' >"$SCRATCH/config/mimeapps.list"
   local type
