@@ -279,6 +279,9 @@ Item {
               visible: row.hasImage
               width: height
               height: parent.height
+              // picture-paths: a lone file's through Pictures.safe(), an
+              // image copied from the clipboard's own store, which keeps
+              // one only when its first bytes are of its type (capture.sh)
               source: row.named ? Pictures.safe(row.picture) : row.picture
               sourceSize: Qt.size(height, height)
               fillMode: Image.PreserveAspectFit
@@ -365,6 +368,8 @@ Item {
         anchors.fill: parent
         anchors.leftMargin: Style.spacing.panelPadding
         visible: pane.entry && pane.entry.picture
+        // picture-paths: as a row's: a lone file's through Pictures.safe(),
+        // an image copied from the clipboard's own store (capture.sh)
         source: pane.entry ? pane.entry.named ? Pictures.safe(pane.entry.picture) : pane.entry.picture : ""
         sourceSize: Qt.size(width, height)
         fillMode: Image.PreserveAspectFit

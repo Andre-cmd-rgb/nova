@@ -59,7 +59,7 @@ BarWidget {
 Q
   run found "$SCRATCH"
   [ "$status" -eq 0 ]
-  [ "$output" = "media/BarWidget.qml:15: the source of this Image says not where its picture comes from: one another program names goes through Pictures.safe() (Commons/Pictures.qml), else say why it may be loaded as it is in a \`// picture-paths: <why>\` comment above" ]
+  [ "$output" = "media/BarWidget.qml:15: the source of this Image says not where its picture comes from: one another program names goes through Pictures.safe() (Commons/Pictures.qml), and that alone, else say why it may be loaded as it is in a \`// picture-paths: <why>\` comment above" ]
 }
 
 @test "the check finds a picture of any kind, said or not, and passes one through Pictures.safe" {
@@ -72,13 +72,16 @@ AnimatedImage {
 }
 Q
   # Found: 4 (an IconImage on one line), 6 (a file's component of one), 9
-  # (Cover.qml, used), 15 (an AnimatedImage, carried over lines), 18 (a
-  # BorderImage), 24 (said above, but with no reason), 27 and Lib.js's 6
-  # (Quickshell.iconPath), Lib.js's 9 and 14 (an icon's URL built from a
-  # name). Not: 7 (sourceSize), 11 (through Pictures.safe, over lines too),
-  # 22 (said in the comment above, which starts with the word), 26 (a source
-  # of a type that is not a picture), Lib.js's 3 (said) and 12 (a URL read,
-  # one with no name in it), the strings and the comment.
+  # (Cover.qml, used), 11 (Pictures.safe, but not alone, over lines), 15
+  # (an AnimatedImage, carried over lines), 18 (a BorderImage), 24 (said
+  # above, but with no reason), 27 and Lib.js's 6 (Quickshell.iconPath), 30
+  # and 31 (Pictures.safe, but not alone), 34 (a PropertyChanges), 36 (a
+  # grouped one), 37 (an AnimatedSprite), 38 (set by its name), Lib.js's 9,
+  # 14, 15 and 16 (an icon's URL built from a name). Not: 7 (sourceSize), 22
+  # (said in the comment above, which starts with the word), 26 (a source of
+  # a type that is not a picture), 28 (Pictures.safe alone, over lines), 32
+  # (and a property after it), Lib.js's 3 (said) and 12 (a URL read, one
+  # with no name in it), the strings and the comment.
   cat >"$SCRATCH/View.qml" <<'Q'
 Item {
   component Art: Image {}
@@ -107,6 +110,17 @@ Item {
   }
   MultiEffect { source: picture }
   readonly property string icon: Quickshell.iconPath(name, true) // Image { source: x }
+  Image { source: Pictures.safe(b,
+    c, { web: true }) }
+  Image { source: Pictures.safe(b) || c }
+  Image { source: Pictures.safe(b) + c }
+  Image { source: Pictures.safe(b); width: 2 }
+  states: State {
+    PropertyChanges { target: cover; source: raw }
+  }
+  Button { icon.source: raw }
+  AnimatedSprite { source: raw }
+  Binding { target: cover; property: "source"; value: raw }
 }
 Q
   cat >"$SCRATCH/Lib.js" <<'Q'
@@ -124,10 +138,12 @@ function read(url) {
   return url.startsWith('image://icon/') ? `image://icon/x` : ""
 }
 const also = `image://icon/${name}?fallback=x`
+const joined = `image://icon/` + name
+const concat = "image://icon/".concat(name)
 Q
   run found "$SCRATCH"
   [ "$status" -eq 0 ]
   local lines
   lines=$(cut -d: -f1,2 <<<"$output" | tr '\n' ' ')
-  [ "$lines" = "Lib.js:6 Lib.js:9 Lib.js:14 View.qml:4 View.qml:6 View.qml:9 View.qml:15 View.qml:18 View.qml:24 View.qml:27 " ]
+  [ "$lines" = "Lib.js:6 Lib.js:9 Lib.js:14 Lib.js:15 Lib.js:16 View.qml:4 View.qml:6 View.qml:9 View.qml:11 View.qml:15 View.qml:18 View.qml:24 View.qml:27 View.qml:30 View.qml:31 View.qml:34 View.qml:36 View.qml:37 View.qml:38 " ]
 }

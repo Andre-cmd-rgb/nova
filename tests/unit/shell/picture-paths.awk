@@ -8,15 +8,21 @@
 # of the theme to one. So every picture another program names is loaded
 # through Commons/Pictures.qml, and each place that loads one says so:
 #
-#   - the source of an Image (any type whose name ends in Image, the file's
-#     own components of one, and <images>, the files whose root is one) is
-#     Pictures.safe(...), or says where its picture comes from in a comment
-#     just above it that starts `// picture-paths: <why>`: the shell's own
-#     file, the user's, a copy Pictures or files.sh made;
+#   - the source of an Image (any type whose name ends in Image, a Sprite,
+#     an AnimatedSprite, the file's own components of one, and <images>, the
+#     files whose root is one), one a PropertyChanges sets, and a grouped
+#     one (icon.source:) is Pictures.safe(...) and nothing else (not
+#     `c ? Pictures.safe(x) : x`, nor `Pictures.safe(x) || x`), or says
+#     where its picture comes from in a comment just above it that starts
+#     `// picture-paths: <why>`: the shell's own file, the user's, a copy
+#     Pictures or files.sh made; and so does a source a Binding or a
+#     PropertyAction sets (property: "source"), which the check cannot
+#     read;
 #   - Quickshell.iconPath(...) is called in Commons/Pictures.qml alone
 #     (Pictures.icon(), which takes a plain name), and an icon's URL is
-#     built from a name ("image://icon/" + name, `image://icon/${name}`) in
-#     Commons/Pictures.js alone, or each says why not in such a comment.
+#     built from a name ("image://icon/" + name, `image://icon/${name}`,
+#     "image://icon/".concat(name)) in Commons/Pictures.js alone, or each
+#     says why not in such a comment.
 #
 # The source is read to its end where brackets carry it over lines. Text
 # cannot see what a binding's value is: a property that holds
@@ -32,6 +38,8 @@ function strip(line) {
   gsub(/"image:\/\/icon\/[^"]*"[ \t]*\+/, " ICONURL ", line)
   gsub(/'image:\/\/icon\/[^']*'[ \t]*\+/, " ICONURL ", line)
   gsub(/`image:\/\/icon\/[^`]*\$\{[^`]*`/, " ICONURL ", line)
+  gsub(/`image:\/\/icon\/[^`]*`[ \t]*\+/, " ICONURL ", line)
+  gsub(/["'`]image:\/\/icon\/[^"'`]*["'`][ \t]*\.[ \t]*concat[ \t]*\(/, " ICONURL ", line)
   gsub(/"[^"]*"/, "\"\"", line)
   gsub(/'[^']*'/, "''", line)
   sub(/\/\/.*/, "", line)
@@ -45,12 +53,27 @@ function balance(text,   n) {
 }
 
 function image(type) {
-  return type ~ /Image$/ || isImage[type] || fileImage[type]
+  return type ~ /Image$/ || type ~ /^(AnimatedSprite|Sprite|PropertyChanges)$/ || isImage[type] || fileImage[type]
+}
+
+# Whether the source set in <text> ("source: ...") is Pictures.safe(...)
+# and nothing else: the call, then the end, a ; or a } with no bracket
+# open.
+function safe(text,   at, c, depth) {
+  sub(/^[A-Za-z0-9_.]*source[ \t]*:[ \t]*/, "", text)
+  if (text !~ /^Pictures\.safe[ \t]*\(/) return 0
+  depth = 0
+  for (at = index(text, "("); at <= length(text); at++) {
+    c = substr(text, at, 1)
+    if (c ~ /[[({]/) depth++
+    else if (c ~ /[])}]/ && --depth == 0) return substr(text, at + 1) ~ /^[ \t]*([;}].*)?$/
+  }
+  return 0
 }
 
 function judge() {
-  if (ptext !~ /Pictures\.safe[ \t]*\(/ && !pallowed)
-    printf "%s:%d: the source of this %s says not where its picture comes from: one another program names goes through Pictures.safe() (Commons/Pictures.qml), else say why it may be loaded as it is in a `// picture-paths: <why>` comment above\n", FILENAME, pline, ptype
+  if (!safe(ptext) && !pallowed)
+    printf "%s:%d: the source of this %s says not where its picture comes from: one another program names goes through Pictures.safe() (Commons/Pictures.qml), and that alone, else say why it may be loaded as it is in a `// picture-paths: <why>` comment above\n", FILENAME, pline, ptype
   pending = 0
 }
 
@@ -82,6 +105,20 @@ END { if (pending) judge() }
     printf "%s:%d: an icon looked up by a name that may be more than a name (../../ climbs out of the theme): Pictures.icon() takes a plain name alone, else say why in a `// picture-paths: <why>` comment above\n", FILENAME, FNR
   if (line ~ / ICONURL / && FILENAME !~ /(^|\/)Commons\/Pictures\.js$/ && !allowed)
     printf "%s:%d: an icon's URL built from a name that may be more than a name (../../ climbs out of the theme): Pictures.icon() takes a plain name alone, else say why in a `// picture-paths: <why>` comment above\n", FILENAME, FNR
+  if ($0 ~ /property[ \t]*:[ \t]*["']source["']/ && !allowed)
+    printf "%s:%d: a source set by its property's name, which this check cannot read: set the picture's own source to Pictures.safe(...), else say why in a `// picture-paths: <why>` comment above\n", FILENAME, FNR
+  # A grouped source (icon.source:), at the start of a line or after a { or
+  # a ;.
+  if (match(line, /(^|[{;])[ \t]*[A-Za-z_][A-Za-z0-9_]*\.source[ \t]*:/)) {
+    if (pending) judge()
+    pending = 1
+    ptext = substr(line, RSTART)
+    sub(/^[{;]?[ \t]*/, "", ptext)
+    pbalance = balance(ptext)
+    pline = FNR
+    ptype = "grouped source"
+    pallowed = allowed
+  }
   for (at = 1; at <= length(line); at++) {
     c = substr(line, at, 1)
     if (c == "{") {
