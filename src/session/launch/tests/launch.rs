@@ -238,6 +238,8 @@ impl World {
             )
             .env("DBUS_SESSION_BUS_ADDRESS", bus)
             .env("XDG_DATA_HOME", self.dir.join("share"))
+            // No locale.conf of the account's: the test's own locale holds.
+            .env("XDG_CONFIG_HOME", self.dir.join("config"))
             .env("XDG_DATA_DIRS", self.dir.join("nothing"))
             .env("XDG_CURRENT_DESKTOP", "Hyprland:Nova")
             .env("LANG", "C")

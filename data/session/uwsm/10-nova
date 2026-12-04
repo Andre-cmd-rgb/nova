@@ -16,7 +16,9 @@ fi
 # /etc/profile.d/locale.sh reads that file only where the login brought no
 # LANG; this reads it whatever came before, the profile's included, as
 # nova-launch gives it to every app it starts. Only the locale's variables,
-# a line each, are taken from it: it is read, never run.
+# a line each, are taken from it: it is read, never run. A locale glibc has
+# not made (`locale -a`) would leave every app in C, each with a warning:
+# such a variable is none, so LANG's counts for it, and LANG C.UTF-8.
 nova_locale_conf="${XDG_CONFIG_HOME:-$HOME/.config}/locale.conf"
 if [ -r "$nova_locale_conf" ]; then
   unset LANG LANGUAGE LC_CTYPE LC_NUMERIC LC_TIME LC_COLLATE LC_MONETARY LC_MESSAGES \
@@ -36,9 +38,42 @@ if [ -r "$nova_locale_conf" ]; then
         ;;
     esac
   done <"$nova_locale_conf"
+  # As glibc names them in `locale -a`: the codeset in lower case, without
+  # its dash (it_IT.utf8).
+  nova_locale_made=$(locale -a 2>/dev/null)
+  if [ -n "$nova_locale_made" ]; then
+    for nova_locale_key in LANG LC_CTYPE LC_NUMERIC LC_TIME LC_COLLATE LC_MONETARY LC_MESSAGES \
+      LC_PAPER LC_NAME LC_ADDRESS LC_TELEPHONE LC_MEASUREMENT LC_IDENTIFICATION; do
+      eval "nova_locale_value=\${$nova_locale_key-}"
+      [ -n "$nova_locale_value" ] || continue
+      nova_locale_name=$nova_locale_value
+      case $nova_locale_value in
+        *.*)
+          nova_locale_codeset=${nova_locale_value#*.}
+          nova_locale_modifier=
+          case $nova_locale_codeset in
+            *@*)
+              nova_locale_modifier=@${nova_locale_codeset#*@}
+              nova_locale_codeset=${nova_locale_codeset%%@*}
+              ;;
+          esac
+          nova_locale_codeset=$(printf '%s' "$nova_locale_codeset" | tr -d - | tr '[:upper:]' '[:lower:]')
+          nova_locale_name=${nova_locale_value%%.*}.$nova_locale_codeset$nova_locale_modifier
+          ;;
+      esac
+      case "
+$nova_locale_made
+" in
+        *"
+$nova_locale_name
+"*) ;;
+        *) unset "$nova_locale_key" ;;
+      esac
+    done
+  fi
   export LANG="${LANG:-C.UTF-8}"
 fi
-unset nova_locale_conf nova_locale_key nova_locale_value
+unset nova_locale_conf nova_locale_key nova_locale_value nova_locale_made nova_locale_name nova_locale_codeset nova_locale_modifier
 
 # Not GTK_USE_PORTAL, from a profile or anywhere else before this: in the
 # session's environment it reaches the shell, whose GTK 3 then waits on the

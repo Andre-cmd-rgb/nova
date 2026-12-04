@@ -4,9 +4,12 @@
 //! takes the file at login (`/usr/share/uwsm/env.d/10-nova`), and so do the
 //! apps it starts then; an app opened after a change has the change, without
 //! a new login. The file is the account's whole locale: a variable it names
-//! is the app's, one it does not name is not, as 10-nova reads it. Without a
+//! is the app's, one it does not name is not, as 10-nova reads it. A locale
+//! glibc has not made would leave the app in C, with a warning: such a
+//! variable is none, so LANG's counts for it, and LANG is C.UTF-8. Without a
 //! file, the app keeps the session's locale.
 
+use std::ffi::{c_char, c_int, c_void, CString};
 use std::path::PathBuf;
 use std::process::Command;
 
@@ -71,10 +74,40 @@ pub fn parse(text: &str) -> Vec<(&'static str, String)> {
     set
 }
 
-/// Gives <start> the locale <text> sets: those variables, and none of the
-/// others. LANG is C.UTF-8 where the file names none, as locale.sh has it.
-pub fn apply(start: &mut Command, text: &str) {
-    let set = parse(text);
+extern "C" {
+    fn newlocale(mask: c_int, locale: *const c_char, base: *mut c_void) -> *mut c_void;
+    fn freelocale(locale: *mut c_void);
+}
+
+/// glibc's LC_CTYPE_MASK: a locale it has made has all of its parts.
+const LC_CTYPE_MASK: c_int = 1;
+
+/// Whether glibc has made <name>, as `locale -a` lists it (C and POSIX
+/// always): newlocale finds it as setlocale does in the app.
+pub fn made(name: &str) -> bool {
+    let Ok(name) = CString::new(name) else {
+        return false;
+    };
+    // SAFETY: a name that ends in NUL, no locale to change; the one made is
+    // freed at once.
+    unsafe {
+        let locale = newlocale(LC_CTYPE_MASK, name.as_ptr(), std::ptr::null_mut());
+        if locale.is_null() {
+            return false;
+        }
+        freelocale(locale);
+    }
+    true
+}
+
+/// Gives <start> the locale <text> sets: those variables whose locale is
+/// <made> (LANGUAGE's are languages, and pass), and none of the others.
+/// LANG is C.UTF-8 where the file names none, as locale.sh has it.
+pub fn apply(start: &mut Command, text: &str, made: impl Fn(&str) -> bool) {
+    let set: Vec<(&'static str, String)> = parse(text)
+        .into_iter()
+        .filter(|(name, value)| *name == "LANGUAGE" || made(value))
+        .collect();
     for name in VARIABLES {
         match set.iter().find(|(named, _)| *named == name) {
             Some((_, value)) => {
@@ -93,7 +126,7 @@ pub fn apply(start: &mut Command, text: &str) {
 /// The account's locale for <start>, where it has a file.
 pub fn give(start: &mut Command) {
     if let Some(text) = path().and_then(|file| std::fs::read_to_string(file).ok()) {
-        apply(start, &text);
+        apply(start, &text, made);
     }
 }
 
@@ -134,10 +167,18 @@ mod tests {
         );
     }
 
+    fn all_made(_: &str) -> bool {
+        true
+    }
+
     #[test]
     fn an_app_gets_the_file_whole() {
         let mut start = Command::new("true");
-        apply(&mut start, "LANG=it_IT.UTF-8\nLC_TIME=en_GB.UTF-8\n");
+        apply(
+            &mut start,
+            "LANG=it_IT.UTF-8\nLC_TIME=en_GB.UTF-8\n",
+            all_made,
+        );
         let got = envs(&start);
         assert!(got.contains(&("LANG".into(), Some("it_IT.UTF-8".into()))));
         assert!(got.contains(&("LC_TIME".into(), Some("en_GB.UTF-8".into()))));
@@ -152,7 +193,32 @@ mod tests {
     #[test]
     fn a_file_without_a_language_gives_c_utf8() {
         let mut start = Command::new("true");
-        apply(&mut start, "LC_TIME=en_GB.UTF-8\n");
+        apply(&mut start, "LC_TIME=en_GB.UTF-8\n", all_made);
         assert!(envs(&start).contains(&("LANG".into(), Some("C.UTF-8".into()))));
+    }
+
+    #[test]
+    fn a_locale_not_made_is_none() {
+        let mut start = Command::new("true");
+        let made = |name: &str| name == "en_GB.UTF-8";
+        apply(
+            &mut start,
+            "LANG=it_IT.UTF-8\nLC_TIME=en_GB.UTF-8\nLC_PAPER=de_DE.UTF-8\nLANGUAGE=it:en\n",
+            made,
+        );
+        let got = envs(&start);
+        assert!(got.contains(&("LANG".into(), Some("C.UTF-8".into()))));
+        assert!(got.contains(&("LC_TIME".into(), Some("en_GB.UTF-8".into()))));
+        assert!(got.contains(&("LC_PAPER".into(), None)));
+        assert!(got.contains(&("LANGUAGE".into(), Some("it:en".into()))));
+    }
+
+    #[test]
+    fn glibc_says_which_are_made() {
+        // C.UTF-8 is glibc's own, made everywhere; no locale has this name.
+        assert!(made("C.UTF-8"));
+        assert!(made("C"));
+        assert!(!made("xx_XX.UTF-8"));
+        assert!(!made("bad\0name"));
     }
 }

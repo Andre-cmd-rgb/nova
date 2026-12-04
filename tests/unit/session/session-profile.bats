@@ -119,11 +119,21 @@ EOF
   printf '# mine\nLANG="it_IT.UTF-8"\nLC_TIME=en_GB.UTF-8  \nLC_ALL=C\nPATH=/nowhere\nLC_PAPER=$(touch $HOME/ran)\n' >"$HOME/.config/locale.conf"
   echo 'export LC_MEASUREMENT=en_US.UTF-8 LANGUAGE=en_US:en' >"$HOME/.bash_profile"
   sed "s|/usr/lib/nova/bin/nova-session-profile|$SCRIPT|g" "$REPO_ROOT/data/session/uwsm/10-nova" >"$SCRATCH/10-nova"
-  run env -i HOME="$HOME" PATH=/usr/local/bin:/usr/bin SHELL=/bin/bash XDG_RUNTIME_DIR="$XDG_RUNTIME_DIR" LANG=en_US.UTF-8 LC_NUMERIC=de_DE.UTF-8 \
+  # The locales made, as `locale -a` names them.
+  mkdir -p "$SCRATCH/bin"
+  printf '#!/bin/sh\nprintf "C\\nC.utf8\\nPOSIX\\nen_GB.utf8\\nit_IT.utf8\\nsr_RS@latin\\n"\n' >"$SCRATCH/bin/locale"
+  chmod +x "$SCRATCH/bin/locale"
+  run env -i HOME="$HOME" PATH="$SCRATCH/bin:/usr/bin" SHELL=/bin/bash XDG_RUNTIME_DIR="$XDG_RUNTIME_DIR" LANG=en_US.UTF-8 LC_NUMERIC=de_DE.UTF-8 \
     sh -c '. "$1"; echo "lang=$LANG time=$LC_TIME numeric=${LC_NUMERIC-unset} measurement=${LC_MEASUREMENT-unset} language=${LANGUAGE-unset} all=${LC_ALL-unset} paper=${LC_PAPER-unset} path=$PATH"' _ "$SCRATCH/10-nova"
   [ "$status" -eq 0 ]
-  [[ $output == *"lang=it_IT.UTF-8 time=en_GB.UTF-8 numeric=unset measurement=unset language=unset all=unset paper=unset path=/usr/lib/nova/bin:/usr/local/bin:/usr/bin"* ]]
+  [[ $output == *"lang=it_IT.UTF-8 time=en_GB.UTF-8 numeric=unset measurement=unset language=unset all=unset paper=unset path=/usr/lib/nova/bin:$SCRATCH/bin:/usr/bin"* ]]
   [ ! -e "$HOME/ran" ]
+  # A locale not made is none: LC_ ones fall to LANG, and LANG to C.UTF-8.
+  printf 'LANG=de_DE.UTF-8\nLC_TIME=sr_RS@latin\nLC_PAPER=de_DE.utf8\nLC_NUMERIC=it_IT.utf-8\nLANGUAGE=de:en\n' >"$HOME/.config/locale.conf"
+  run env -i HOME="$HOME" PATH="$SCRATCH/bin:/usr/bin" SHELL=/bin/bash LANG=en_US.UTF-8 \
+    sh -c '. "$1"; echo "lang=$LANG time=$LC_TIME paper=${LC_PAPER-unset} numeric=$LC_NUMERIC language=$LANGUAGE"' _ "$SCRATCH/10-nova"
+  [ "$status" -eq 0 ]
+  [[ $output == *"lang=C.UTF-8 time=sr_RS@latin paper=unset numeric=it_IT.utf-8 language=de:en"* ]]
   # Without the file, the locale is the login's, as it was.
   rm "$HOME/.config/locale.conf"
   run env -i HOME="$HOME" PATH=/usr/bin SHELL=/bin/bash LANG=en_US.UTF-8 LC_NUMERIC=de_DE.UTF-8 \
