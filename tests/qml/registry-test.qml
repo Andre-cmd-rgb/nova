@@ -123,6 +123,12 @@ ShellRoot {
       && ids("center") === "nova.indicators nova.clock", "move: " + ids("right"))
     check(registry.setOption("nova.clock", "format", "HH:mm", {}) === ""
       && config.bar.layout.center[1].format === "HH:mm", "setBarWidget writes the entry's setting")
+    // A bare id, which the clock's hours are read from as Nova's, takes a
+    // setting too, made an object in its place.
+    config.bar.layout.center[1] = "nova.clock"
+    check(registry.setOption("nova.clock", "hours", 12, {}) === ""
+      && JSON.stringify(config.bar.layout.center[1]) === '{"id":"nova.clock","hours":12}', "setBarWidget writes a bare id's setting")
+    config.bar.layout.center[1] = { id: "nova.clock", format: "HH:mm" }
 
     // Turned back on with no place given, a widget goes where the default
     // layout has it, not after the weather.

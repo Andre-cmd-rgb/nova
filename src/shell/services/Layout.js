@@ -179,7 +179,9 @@ function move(config, id, placement) {
 
 // Sets <key> to <value> in widget <id>'s entry: the one at the selector's
 // (from)section[(from)index] when it gives an index, else the widget
-// wherever it is, in that section if it names one. "" when done, else what
+// wherever it is, in that section if it names one. A bare id becomes an
+// object, as in writeSettings: the clock's hours, read from a bare
+// "nova.clock" as Nova's, can be set there too. "" when done, else what
 // was wrong.
 function setOption(config, id, key, value, selector) {
   var which = selector || {}
@@ -198,7 +200,7 @@ function setOption(config, id, key, value, selector) {
   }
   var entry = config.bar.layout[spot.section][spot.index]
   if (entryId(entry) !== String(id)) return "widget at " + spot.section + "[" + spot.index + "] is not " + id
-  if (!isObject(entry)) return "widget entry must be an object"
+  if (!isObject(entry)) entry = config.bar.layout[spot.section][spot.index] = { id: String(id) }
   entry[String(key)] = value
   return ""
 }
