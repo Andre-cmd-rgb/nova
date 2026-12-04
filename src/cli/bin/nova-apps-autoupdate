@@ -26,21 +26,30 @@
 # A run that could not update them all fails its unit, which nova doctor
 # and its notice name ("Flathub's automatic updates", opening the App
 # Center's Updates), unless the next run gets past what stopped it: the
-# network gone or metered, or Nova's update begun, since it started, or an
-# error of the network's or Flathub's servers in flatpak's words. Those are
-# said in the log, and the unit ends well; the next run tries again.
+# network gone or metered, or Nova's update begun, since it started, or
+# every failure flatpak named one of the network's or of Flathub's servers
+# (passes, below). Those are said in the log, and the unit ends well; the
+# next run tries again. Not for ever: once the apps have gone a week without
+# a run that updated them all, counted from the first that could not, any
+# failure fails the unit, so that a server gone for good is said too.
 #
 # The setting is ~/.config/nova/flathub-auto-update, "off" or "on"; the day
-# is ~/.local/state/nova/flathub-auto-updated. NOVA_FLATPAK, NOVA_UPDATE_LOCK
-# and NOVA_AUTOUPDATE_EVERY (seconds between runs that update) are for tests.
+# is ~/.local/state/nova/flathub-auto-updated, and the first run since then
+# that could not update them all ~/.local/state/nova/flathub-auto-failing.
+# NOVA_FLATPAK, NOVA_UPDATE_LOCK and NOVA_AUTOUPDATE_EVERY (seconds between
+# runs that update) are for tests.
 
 set -euo pipefail
 
 SETTING=${XDG_CONFIG_HOME:-$HOME/.config}/nova/flathub-auto-update
 STAMP=${XDG_STATE_HOME:-$HOME/.local/state}/nova/flathub-auto-updated
+FAILING=${XDG_STATE_HOME:-$HOME/.local/state}/nova/flathub-auto-failing
 FLATPAK=${NOVA_FLATPAK:-flatpak}
 LOCK=${NOVA_UPDATE_LOCK:-/run/nova-update.lock}
 EVERY=${NOVA_AUTOUPDATE_EVERY:-72000}
+# How long the apps may go without a run that updated them all, failures
+# that pass or not: a week.
+PATIENCE=$((7 * 86400))
 
 usage() {
   echo "Usage: nova-apps-autoupdate [on | off | --run]" >&2
@@ -58,10 +67,30 @@ help() {
 
 say() { printf 'nova-apps-autoupdate: %s\n' "$*"; }
 
-# flatpak's words, libcurl's and libsoup's, for a failure of the network or
-# of Flathub's servers, which passes: a name not resolved, a connection that
-# failed or broke, a time out, a server error (HTTP 5xx).
-PASSING='resolv|timeout was reached|timed out|operation too slow|connection (refused|reset|closed|lost)|(could not|couldn.t|failed to|unable to) connect|network is unreachable|no route to host|temporary failure|transfer closed|not closed cleanly|server returned (http |status )?5[0-9][0-9]|http(/[0-9.]+)? 5[0-9][0-9]'
+# flatpak's lines for a failure, in English (it runs with LC_ALL=C.UTF-8):
+# "Error: Failed to update <app>: <why>" for one it stopped at, "Warning:
+# Failed to install <ref>: <why>" for one it went past, and "error: <why>"
+# for the whole update.
+FAILURE='^(Error: |error: |Warning: Failed to )'
+
+# Why one of them passes, as flatpak and OSTree put it: a download curl gave
+# up on ("While fetching <url>: [<code>] <curl's words>"), by curl's code: 6
+# a name not resolved, 7 no connection, 16 and 92 HTTP/2 broken off, 18 a
+# file cut short, 28 a time out, 35 the TLS greeting failed, 52 no answer,
+# 55 and 56 the connection broken; a server's error ("Server returned
+# status 503", "Server returned HTTP 502"); or GLib's words for the same.
+# Not a write that failed (23: a full disk), a certificate refused (60), a
+# signature, a missing ref or the system bus.
+PASSING='While fetching [^ ]+: \[(6|7|16|18|28|35|52|55|56|92)\] |Server returned (status|HTTP) 5[0-9][0-9]|could not resolve host|temporary failure in name resolution|timeout was reached|connection (refused|reset by peer|timed out)|network is unreachable|no route to host'
+
+# Whether every failure flatpak said in <file> passes: at least one, and
+# each of them PASSING. Its other lines (the apps it updated, a warning it
+# went past) are not looked at, as an app's name could be anything.
+passes() { # file
+  local said
+  said=$(grep -E -- "$FAILURE" "$1") || return 1
+  ! grep -viE -- "$PASSING" <<<"$said" >/dev/null
+}
 
 setting() {
   local word=''
@@ -121,7 +150,7 @@ allowed() { # action...
 }
 
 run() {
-  local why now last=0 scope status=0 drivers
+  local why now last=0 scope status=0 drivers since=''
   if [[ $(setting) == off ]]; then
     say "off: Flathub's apps are updated in the App Center"
     return 0
@@ -150,24 +179,37 @@ run() {
       continue
     fi
     say "updating the Flathub apps of the $scope installation"
-    FLATPAK_GL_DRIVERS=$drivers "$FLATPAK" update "--$scope" -y --noninteractive </dev/null 2>&1 | tee -a "$out" || status=1
+    # In English, whatever the account's language: passes reads its words.
+    FLATPAK_GL_DRIVERS=$drivers LC_ALL=C.UTF-8 "$FLATPAK" update "--$scope" -y --noninteractive </dev/null 2>&1 | tee -a "$out" || status=1
     if [[ $scope == user ]] || allowed app-uninstall runtime-uninstall; then
-      FLATPAK_GL_DRIVERS=$drivers "$FLATPAK" uninstall "--$scope" -y --noninteractive --unused </dev/null >/dev/null 2>&1 || true
+      FLATPAK_GL_DRIVERS=$drivers LC_ALL=C.UTF-8 "$FLATPAK" uninstall "--$scope" -y --noninteractive --unused </dev/null >/dev/null 2>&1 || true
     fi
   done
   if ((status)); then
-    # What the next run gets past is no failure of the unit's.
+    # Since when: the first run since the last that updated them all.
+    read -r since 2>/dev/null <"$FAILING" || true
+    if ! [[ $since =~ ^[0-9]+$ ]]; then
+      since=$now
+      mkdir -p "${FAILING%/*}"
+      echo "$now" >"$FAILING"
+    fi
+    # What the next run gets past is no failure of the unit's, for a week.
     why=$(held_by)
-    if [[ -z $why ]] && grep -qiE -- "$PASSING" "$out"; then why="Flathub could not be reached"; fi
-    if [[ -n $why ]]; then
+    if [[ -z $why ]] && passes "$out"; then why="Flathub could not be reached"; fi
+    if [[ -n $why ]] && ((now - since < PATIENCE)); then
       say "$why: Flathub's apps were not all updated, and a later run tries again"
       return 0
     fi
-    say "Flathub's apps could not all be updated: a later run tries again" >&2
+    if [[ -n $why ]]; then
+      say "$why, and Flathub's apps have not all been updated for a week: a later run tries again" >&2
+    else
+      say "Flathub's apps could not all be updated: a later run tries again" >&2
+    fi
     return 1
   fi
   mkdir -p "${STAMP%/*}"
   echo "$now" >"$STAMP"
+  rm -f -- "$FAILING"
 }
 
 case $# in

@@ -18,14 +18,16 @@ setup() {
     case $1 in
       list) cat "$SCRATCH/flatpak-${2#--}" 2>/dev/null ;;
       update)
+        # The language it would speak in.
+        echo "${LC_ALL:-}" >>"$SCRATCH/flatpak-lc"
         # What it says as it fails, and what it leaves: the network gone.
         [[ ! -e $SCRATCH/flatpak-says ]] || cat "$SCRATCH/flatpak-says" >&2
-        [[ ! -e $SCRATCH/flatpak-leaves ]] || cp "$SCRATCH/flatpak-leaves" "$SCRATCH/state"
+        [[ ! -e $SCRATCH/flatpak-leaves ]] || cp "$SCRATCH/flatpak-leaves" "$SCRATCH/network"
         [[ ! -e $SCRATCH/flatpak-fails ]] ;;
     esac'
   stub nova-flatpak-gl 'echo nvidia-620-73-04'
   # Online, not metered, unless a test writes otherwise.
-  stub busctl 'case $6 in State) echo "u $(cat "$SCRATCH/state" 2>/dev/null || echo 70)" ;; Metered) echo "u $(cat "$SCRATCH/metered" 2>/dev/null || echo 4)" ;; esac'
+  stub busctl 'case $6 in State) echo "u $(cat "$SCRATCH/network" 2>/dev/null || echo 70)" ;; Metered) echo "u $(cat "$SCRATCH/metered" 2>/dev/null || echo 4)" ;; esac'
   stub systemctl '[[ -e $SCRATCH/service-active ]]'
   stub nova-session-pgrep '[[ -e $SCRATCH/terminal-update ]]'
   # polkit: every action of flatpak's allowed with no password, but those
@@ -93,11 +95,11 @@ autoupdate() { "$REPO_ROOT/src/cli/bin/nova-apps-autoupdate" "$@"; }
 }
 
 @test "not offline, not on a metered connection, not while Nova's update runs: a later run does it" {
-  echo 20 >"$SCRATCH/state"
+  echo 20 >"$SCRATCH/network"
   run autoupdate --run
   [ "$status" -eq 0 ]
   [[ $output == *"the computer is offline"* ]]
-  rm "$SCRATCH/state"; echo 3 >"$SCRATCH/metered"
+  rm "$SCRATCH/network"; echo 3 >"$SCRATCH/metered"
   run autoupdate --run
   [[ $output == *"the connection is metered"* ]]
   rm "$SCRATCH/metered"; touch "$SCRATCH/service-active"
@@ -149,13 +151,25 @@ autoupdate() { "$REPO_ROOT/src/cli/bin/nova-apps-autoupdate" "$@"; }
   [[ $output == *"the system's Flathub apps need a password to update"* ]]
 }
 
-@test "a run that fails says so, and the next tries again" {
+# flatpak's update fails, saying <line>... on stderr, as flatpak 1.16 words
+# them (app/flatpak-quiet-transaction.c, common/flatpak-utils-http.c) with
+# curl's own words after its code.
+flatpak_says() { # line...
   touch "$SCRATCH/flatpak-fails"
-  echo "error: Failed to install org.kde.krita: No space left on device" >"$SCRATCH/flatpak-says"
+  printf '%s\n' "$@" >"$SCRATCH/flatpak-says"
+}
+
+# Where a download of Flathub's broke off.
+OBJECT=https://dl.flathub.org/repo/objects/1f/2e3d4c.filez
+
+@test "a run that fails says so, and the next tries again" {
+  flatpak_says "Error: Failed to update org.kde.krita: Writing content object: fallocate: No space left on device"
   run autoupdate --run
   [ "$status" -eq 1 ]
   [[ $output == *"nova-apps-autoupdate: Flathub's apps could not all be updated: a later run tries again"* ]]
   [ ! -e "$XDG_STATE_HOME/nova/flathub-auto-updated" ]
+  # The first run since the last that updated them all, kept.
+  [[ $(cat "$XDG_STATE_HOME/nova/flathub-auto-failing") =~ ^[0-9]+$ ]]
 }
 
 # Its unit failed would say so in a notification (nova-doctor-services),
@@ -167,17 +181,105 @@ autoupdate() { "$REPO_ROOT/src/cli/bin/nova-apps-autoupdate" "$@"; }
   [ "$status" -eq 0 ]
   [[ $output == *"nova-apps-autoupdate: the computer is offline: Flathub's apps were not all updated, and a later run tries again"* ]]
   [ ! -e "$XDG_STATE_HOME/nova/flathub-auto-updated" ]
-  rm "$SCRATCH/flatpak-leaves" "$SCRATCH/state"
-  local error
-  for error in "error: While pulling runtime/org.kde.Platform/x86_64/6.8 from remote flathub: Could not resolve host: dl.flathub.org" \
-    "error: While pulling app/org.kde.krita/x86_64/stable from remote flathub: Server returned status 503: Service Unavailable" \
-    "error: While fetching https://dl.flathub.org/repo/summary.idx: Timeout was reached"; do
-    echo "$error" >"$SCRATCH/flatpak-says"
+  rm "$SCRATCH/flatpak-leaves" "$SCRATCH/network"
+  local -a said=(
+    "Error: Failed to update org.kde.krita: While fetching $OBJECT: [6] Could not resolve hostname"
+    "Error: Failed to update org.kde.krita: While fetching $OBJECT: [7] Could not connect to server"
+    "Error: Failed to update org.kde.krita: While fetching $OBJECT: [16] Error in the HTTP2 framing layer"
+    "Error: Failed to update org.kde.krita: While fetching $OBJECT: [18] Transferred a partial file"
+    "Error: Failed to update org.kde.krita: While fetching $OBJECT: [28] Timeout was reached"
+    "Error: Failed to update org.kde.krita: While fetching $OBJECT: [35] SSL connect error"
+    "Error: Failed to update org.kde.krita: While fetching $OBJECT: [52] Server returned nothing (no headers, no data)"
+    "Error: Failed to update org.kde.krita: While fetching $OBJECT: [55] Failed sending data to the peer"
+    "Error: Failed to update org.kde.krita: While fetching $OBJECT: [56] Failure when receiving data from the peer"
+    "Error: Failed to update org.kde.krita: While fetching $OBJECT: [92] Stream error in the HTTP/2 framing layer"
+    "error: Unable to load summary from remote flathub: Server returned status 503"
+    "Error: Failed to update org.kde.krita: While fetching $OBJECT: Server returned HTTP 502"
+    "error: Error resolving 'dl.flathub.org': Temporary failure in name resolution"
+    "Warning: Failed to install org.freedesktop.Platform.GL.nvidia-620-73-04: While fetching $OBJECT: [56] Failure when receiving data from the peer"
+  )
+  local line
+  for line in "${said[@]}"; do
+    flatpak_says "Updating app/org.gimp.GIMP/x86_64/stable" "$line"
     run autoupdate --run
-    [ "$status" -eq 0 ]
+    [ "$status" -eq 0 ] || { echo "failed the unit: $line"; false; }
     [[ $output == *"nova-apps-autoupdate: Flathub could not be reached: Flathub's apps were not all updated, and a later run tries again"* ]]
     [ ! -e "$XDG_STATE_HOME/nova/flathub-auto-updated" ]
   done
+}
+
+# What passes is read from flatpak's lines for a failure, each of them: a
+# word of the network's anywhere else (a warning it went past, an app's
+# name) is none.
+@test "any failure that does not pass fails the unit, whatever else flatpak said" {
+  local case
+  for case in full-disk lost-ref no-bus signature both certificate nothing; do
+    case $case in
+      # A remote's summary it could not fetch, and went past, beside a full disk.
+      full-disk) flatpak_says \
+        "Warning: Treating remote fetch error as non-fatal since app/com.example.Old/x86_64/stable is already installed: Unable to load summary from remote old: While fetching https://old.example.org/repo/summary.idx: [6] Could not resolve hostname" \
+        "Error: Failed to update org.kde.krita: Writing content object: fallocate: No space left on device" ;;
+      # The local repository's ref gone (flatpak-dir.c, flatpak_dir_deploy).
+      lost-ref) flatpak_says "Error: Failed to update org.kde.krita: While trying to resolve ref app/org.kde.krita/x86_64/stable: Refspec 'flathub:app/org.kde.krita/x86_64/stable' not found" ;;
+      no-bus) flatpak_says "Error: Failed to update org.kde.krita: Unable to connect to system bus" ;;
+      # A signature, beside an app whose name has a word of the network's.
+      signature) flatpak_says "Updating app/io.github.example.Resolver/x86_64/stable" \
+        "Error: Failed to update org.kde.krita: GPG verification enabled, but no signatures found (use gpg-verify=false in remote config to disable)" ;;
+      # One that passes, one that does not: a write that failed (a full disk).
+      both) flatpak_says \
+        "Error: Failed to update org.gimp.GIMP: While fetching $OBJECT: [56] Failure when receiving data from the peer" \
+        "Error: Failed to update org.kde.krita: While fetching $OBJECT: [23] Failed writing received data to disk/application" ;;
+      certificate) flatpak_says "Error: Failed to update org.kde.krita: While fetching $OBJECT: [60] SSL peer certificate or SSH remote key was not OK" ;;
+      # Failed, with no line for why.
+      nothing) flatpak_says "Updating app/org.kde.krita/x86_64/stable" ;;
+    esac
+    run autoupdate --run
+    [ "$status" -eq 1 ] || { echo "passed: $case"; false; }
+    [[ $output == *"nova-apps-autoupdate: Flathub's apps could not all be updated: a later run tries again"* ]]
+  done
+}
+
+# A server gone for good, or a remote of the account's that is, looks like
+# a failure that passes every time: it is said once the apps have gone a
+# week without a run that updated them all.
+@test "a week without a run that updated them all, a failure that passes fails the unit; one that updates starts again" {
+  local failing=$XDG_STATE_HOME/nova/flathub-auto-failing now
+  now=$(date +%s)
+  flatpak_says "Error: Failed to update com.example.App: While fetching https://gone.example.org/repo/summary.idx: [6] Could not resolve hostname"
+  run autoupdate --run
+  [ "$status" -eq 0 ]
+  (( $(cat "$failing") >= now ))
+  # Six days on, the same.
+  echo $((now - 6 * 86400)) >"$failing"
+  run autoupdate --run
+  [ "$status" -eq 0 ]
+  [ "$(cat "$failing")" = $((now - 6 * 86400)) ]
+  # A week on: said, for Flathub's error and for the network gone alike.
+  echo $((now - 7 * 86400)) >"$failing"
+  run autoupdate --run
+  [ "$status" -eq 1 ]
+  [[ $output == *"nova-apps-autoupdate: Flathub could not be reached, and Flathub's apps have not all been updated for a week: a later run tries again"* ]]
+  echo 20 >"$SCRATCH/flatpak-leaves"
+  run autoupdate --run
+  [ "$status" -eq 1 ]
+  [[ $output == *"nova-apps-autoupdate: the computer is offline, and Flathub's apps have not all been updated for a week"* ]]
+  rm "$SCRATCH/flatpak-leaves" "$SCRATCH/network"
+  # A run that updates them all starts the week again.
+  rm "$SCRATCH/flatpak-fails"
+  run autoupdate --run
+  [ "$status" -eq 0 ]
+  [ ! -e "$failing" ]
+  rm "$XDG_STATE_HOME/nova/flathub-auto-updated"
+  touch "$SCRATCH/flatpak-fails"
+  run autoupdate --run
+  [ "$status" -eq 0 ]
+  (( $(cat "$failing") >= now ))
+}
+
+@test "flatpak speaks English to it, whatever the account's language, as its words are read" {
+  LANG=de_DE.UTF-8 LANGUAGE=de LC_ALL=de_DE.UTF-8 run autoupdate --run
+  [ "$status" -eq 0 ]
+  [ "$(sort -u "$SCRATCH/flatpak-lc")" = C.UTF-8 ]
 }
 
 @test "the timer runs it, in every session, and never on battery" {
