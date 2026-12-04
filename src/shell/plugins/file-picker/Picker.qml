@@ -41,6 +41,7 @@ FloatingWindow {
   readonly property alias newInput: newField
   readonly property alias confirm: sheet
   readonly property alias savesList: savesText
+  readonly property alias savesWhere: whereText
 
   // ---------------------------------------------------------------- state
 
@@ -80,6 +81,8 @@ FloatingWindow {
   readonly property var chosenPaths: Object.keys(chosen)
   readonly property var chosenDirs: chosenPaths.filter(function (p) { return chosen[p] })
   readonly property var chosenFiles: chosenPaths.filter(function (p) { return !chosen[p] })
+  // The folder a save goes into: save-files' chosen folder, else the one shown.
+  readonly property string saveFolder: mode === "save-files" && chosenDirs.length > 0 ? chosenDirs[0] : folder
   readonly property bool canBack: Model.canBack(trail)
   readonly property bool canForward: Model.canForward(trail)
   readonly property var crumbs: Model.collapse(Model.breadcrumbs(folder, home), 5, 3)
@@ -1034,6 +1037,18 @@ FloatingWindow {
           textFormat: Text.PlainText
           wrapMode: Text.WordWrap
           color: Commons.Color.urgent
+          font.family: Style.font.family
+          font.pixelSize: Style.font.body
+        }
+
+        Text {
+          id: whereText
+          width: parent.width
+          visible: win.saves || win.mode === "save-files"
+          text: Model.savesIn(win.saveFolder)
+          textFormat: Text.PlainText
+          wrapMode: Text.WrapAnywhere
+          color: Commons.Color.mutedText
           font.family: Style.font.family
           font.pixelSize: Style.font.body
         }

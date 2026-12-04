@@ -31,6 +31,13 @@ function savesLine(files) {
   return "Saves " + n + (n === 1 ? " file" : " files") + (n > 0 ? ": " + files.join(", ") : "")
 }
 
+// Where a save goes, its whole path: an app chooses the folder the window
+// starts in, so it is said in full, a hidden folder among its parts plain
+// to see, as the trail above the list leaves out the middle of a long one.
+function savesIn(folder) {
+  return "Saves in " + folder
+}
+
 // ---------------------------------------------------------------- the request
 
 function text(value) {

@@ -335,6 +335,7 @@ ShellRoot {
       function () {
         var w = win()
         check(w.title === "Export" && w.saves && w.canAccept, "a save window, titled by the app")
+        check(w.savesWhere.visible && w.savesWhere.text === "Saves in " + test.scratch, "it says the whole path of where it saves: " + w.savesWhere.text)
         check(w.nameInput.selectionStart === 0 && w.nameInput.selectionEnd === 6 && w.field === "name", "the name has the keys, its stem chosen, not its extension")
         check(names() === "docs,empty,locked,Pictures,report.pdf", "the filter's files: " + names())
         w.chooseFilter(1)
@@ -473,6 +474,7 @@ ShellRoot {
         check(test.sixtyFour.every(function (n) { return list.text.indexOf(n) >= 0 }) && !list.truncated && list.lineCount > 1,
           "it lists every name it saves, none cut off")
         w.choose(rowOf("docs"), Qt.NoModifier)
+        check(w.savesWhere.text === "Saves in " + test.scratch + "/docs", "and where: the folder chosen, in full")
         w.accept()
       },
       function () { return heardA.length === 6 },
