@@ -168,12 +168,13 @@ apply_gtk() {
 # it starts and keeps it (the GTK theme's name, the icons and light or dark it
 # follows as they change). So it is started again, by D-Bus the next time one
 # is wanted, when that file changed after it started, and only then: the
-# portal also passes on a Flatpak or GTK 4 app's "keep the screen on" to
-# nova-sessiond, which lets go of what it held as it leaves the bus, and the
-# notification portal's routes for the buttons of what is shown. So not while
-# an app keeps the screen on (nova-sessiond's list, whoever holds it), nor
-# while one of the portal's windows is open, which that would close: its
-# dialogs keep the old colours until a later theme change finds it free.
+# portal also keeps the notification portal's routes for the buttons of what
+# is shown. So not while one of the portal's dialogs is open, which that
+# would close, nor while one is asked for and not yet shown (portal_busy):
+# its dialogs keep the old colours until a later theme change finds it free.
+# (What apps hold off, "keep the screen on" among it, is Nova's
+# own portal's since nova-sessiond's inhibit.rs, not GTK's, which a restart
+# would have let go.)
 #
 # The portal hands color-scheme on to apps (the settings portal, which Chrome,
 # T3 Code and libadwaita read), and a change made while it starts again
@@ -182,13 +183,21 @@ apply_gtk() {
 # after them: the settings change reaches a portal that is up, which hands it on.
 apply_portal() {
   [[ -n ${DBUS_SESSION_BUS_ADDRESS:-} ]] || return 0
-  [[ ! -s ${XDG_RUNTIME_DIR:-/nonexistent}/nova/idle-inhibitors ]] || return 0
   portal_behind || return 0
-  if [[ -n ${HYPRLAND_INSTANCE_SIGNATURE:-} ]] &&
-    hyprctl -j clients 2>/dev/null | jq -e 'any(.[]; .class == "xdg-desktop-portal-gtk")' >/dev/null 2>&1; then
-    return 0
-  fi
+  portal_busy && return 0
   timeout 10 systemctl --user try-restart xdg-desktop-portal-gtk.service 2>/dev/null || true
+}
+
+# A dialog of the GTK portal's open, or asked for: the portal holds a request
+# object for it from the moment an app asks, before its window is mapped,
+# until it is answered. Its window is looked for too.
+portal_busy() {
+  local objects
+  # A portal that hangs answers nothing for 25 s: not waited for that long.
+  objects=$(timeout 2 busctl --user --list tree org.freedesktop.impl.portal.desktop.gtk 2>/dev/null || true)
+  grep -q '^/org/freedesktop/portal/desktop/request/' <<<"$objects" && return 0
+  [[ -n ${HYPRLAND_INSTANCE_SIGNATURE:-} ]] &&
+    hyprctl -j clients 2>/dev/null | jq -e 'any(.[]; .class == "xdg-desktop-portal-gtk")' >/dev/null 2>&1
 }
 
 # True when the GTK portal runs and GTK 3's gtk.css (or the nova.css it links
