@@ -91,8 +91,9 @@ ShellRoot {
     return list.length > 0 ? list[0] : null
   }
 
+  // The switch row of Updates' setting (Ui/Toggle).
   function autoSwitch() {
-    var list = all(function (i) { return i.toggled !== undefined && i.checked !== undefined && i.ringGap !== undefined && shown(i) })
+    var list = all(function (i) { return i.label === "Update Flathub apps automatically" && i.clicked !== undefined && i.checked !== undefined && shown(i) })
     return list.length > 0 ? list[0] : null
   }
 
@@ -217,7 +218,7 @@ ShellRoot {
       function () {
         check(true, "Check Again asks anew")
         check(note("Update Flathub apps automatically") && autoSwitch() !== null && autoSwitch().checked, "Flathub's apps update by themselves, unless turned off")
-        autoSwitch().toggled()
+        autoSwitch().clicked()
       },
       function () { return called("nova-apps-autoupdate off") },
       function () { return store.autoUpdate === "off" && !autoSwitch().checked },

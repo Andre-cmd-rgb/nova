@@ -131,24 +131,15 @@ ListView {
     spacing: Style.space(12)
 
     // Flathub's apps by themselves, once a day (nova-apps-autoupdate);
-    // Chrome and VS Code wait here, their recipes to be read first.
-    Row {
-      spacing: Style.space(10)
+    // Chrome and VS Code wait here, their recipes to be read first. The
+    // switch row Settings has (Ui/Toggle).
+    Toggle {
+      width: parent.width
       visible: list.store !== null && list.store.autoUpdate !== ""
-      ToggleSwitch {
-        id: autoSwitch
-        anchors.verticalCenter: parent.verticalCenter
-        checked: list.store !== null && list.store.autoUpdate === "on"
-        onToggled: list.store.setAutoUpdate(!checked)
-      }
-      Text {
-        anchors.verticalCenter: parent.verticalCenter
-        text: "Update Flathub apps automatically"
-        color: Commons.Color.foreground
-        font.family: Style.font.family
-        font.pixelSize: Style.font.body
-        textFormat: Text.PlainText
-      }
+      label: "Update Flathub apps automatically"
+      detail: "Once a day, while plugged in and on an unmetered connection."
+      checked: list.store !== null && list.store.autoUpdate === "on"
+      onClicked: list.store.setAutoUpdate(!checked)
     }
     Caption {
       width: parent.width

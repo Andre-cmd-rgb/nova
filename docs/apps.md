@@ -50,7 +50,7 @@ The menu lists the apps you installed and Nova's own (Files, Text Editor, the te
 
 ## Updates and privileges
 
-<img src="images/store-updates.jpg" alt="The App Center at Updates: GIMP, Google Chrome, Krita and Visual Studio Code, each with the version installed and the new one and an Update button, Check Again and Update All at the top, Update Flathub apps automatically turned on under them, and 4 beside Updates in the sidebar" width="720">
+<img src="images/store-updates.jpg" alt="The App Center at Updates: GIMP, Google Chrome, Krita and Visual Studio Code, each with the version installed and the new one and an Update button, Check Again and Update All at the top, Update Flathub apps automatically turned on under them, once a day while plugged in and on an unmetered connection, and 4 beside Updates in the sidebar" width="720">
 
 - Nova's own updates are in Settings, and the apps' updates are in the App Center. [Settings → Software Update](updates.md) installs Nova's release, which brings Arch's apps with it: they are part of the system. The App Center's **Updates** has the apps outside it, Chrome and VS Code (built on your computer) and Flathub's. **`nova update`** in a terminal does both, with one password.
 - Updating Chrome and VS Code asks for your password once, for both; Flathub's apps need none, and update by themselves once a day unless you turn that off. The system's Flathub installation needs no password for an update either (flatpak's own policy, for the person at the computer); where it would ask for one, the daily update leaves it for Updates. A recipe of Chrome's or VS Code's that changed more than its version waits in Updates, with **Review…**: it shows the change, and **Build** builds that recipe and no later one.
