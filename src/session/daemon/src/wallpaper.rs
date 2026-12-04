@@ -15,17 +15,19 @@
 //! for a preview, and nothing is set without a yes: a no, a card closed, a
 //! card left unanswered for two minutes and no shell to ask on all refuse.
 //! The file is opened first, once, with no link followed anywhere in its path
-//! and no "." or ".." in it, and the card says the folder the file opened is
-//! really in (read from the open file, not from the app's words) and its
-//! name, each with what would not show as itself (a line break, a mark that
-//! turns text around) shown as �. Then that open file, and no other, is
-//! copied into ~/Pictures/Wallpapers and set from there (`nova-theme bg add
-//! --set --no-symlinks --stdin`, given it as its standard input): the file an
-//! app hands over may be a download or a sandbox's own, gone later, and in
-//! Wallpapers it is offered in Settings and the background picker with the
-//! rest. nova-theme copies only a regular file that begins as a picture does,
-//! of at most 256 MB, into a Wallpapers folder that is no link (its
-//! picture.rs).
+//! and no "." or ".." in it, and it must be a picture nova-theme would copy:
+//! a regular file named as a picture, of at most 256 MB, that begins as one
+//! does (nova-theme's kind.rs, built in here), or no card asks about it, so
+//! that an app learns nothing of what else is there. The card says the folder
+//! the file opened is really in (read from the open file, not from the app's
+//! words) and its name, each with what would not show as itself (a line
+//! break, a mark that turns text around) shown as �. Then that open file,
+//! and no other, is copied into ~/Pictures/Wallpapers and set from there
+//! (`nova-theme bg add --set --no-symlinks --stdin`, given it as its
+//! standard input): the file an app hands over may be a download or a
+//! sandbox's own, gone later, and in Wallpapers it is offered in Settings
+//! and the background picker with the rest. nova-theme checks it again, and
+//! copies it into a Wallpapers folder that is no link (its picture.rs).
 //!
 //! - `set-on`: Nova's lock screen shows the desktop's background, blurred,
 //!   and has no picture of its own. "background" and "both" set the
@@ -40,9 +42,10 @@
 
 use std::ffi::{c_int, c_long, CString};
 use std::fs::{self, File, OpenOptions};
+use std::io::ErrorKind;
 use std::os::fd::{AsRawFd, FromRawFd};
 use std::os::unix::ffi::OsStrExt;
-use std::os::unix::fs::OpenOptionsExt;
+use std::os::unix::fs::{FileExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::Duration;
@@ -51,6 +54,11 @@ use nova_sd::Value;
 
 use crate::common::Context;
 use crate::prompt::{Ask, Dialog, Ender, Glyph};
+
+// What a picture is, as nova-theme holds one to before it copies it: the
+// same file, so that no card asks about one it would refuse.
+#[path = "../../../theme/src/kind.rs"]
+mod kind;
 
 pub const INTERFACE: &str = "org.freedesktop.impl.portal.Wallpaper";
 
@@ -179,9 +187,10 @@ extern "C" {
     fn syscall(number: c_long, ...) -> c_long;
 }
 
-/// <path>, opened with no link followed anywhere in it, when it is a regular
-/// file: first only as a place (O_PATH), so that opening a device or a pipe
-/// does nothing, then, a file, for reading, by that place.
+/// <path>, opened with no link followed anywhere in it, when it is a picture
+/// nova-theme would copy: first only as a place (O_PATH), so that opening a
+/// device or a pipe does nothing, then, a regular file named as a picture,
+/// for reading, by that place, and its first bytes read.
 fn open(path: &Path) -> Option<Opened> {
     let name = CString::new(path.as_os_str().as_bytes()).ok()?;
     let how = OpenHow {
@@ -209,12 +218,38 @@ fn open(path: &Path) -> Option<Opened> {
     }
     let at = format!("/proc/self/fd/{}", place.as_raw_fd());
     let real = fs::read_link(&at).ok().filter(|p| p.is_absolute())?;
+    if !kind::named(&real) {
+        return None;
+    }
     let file = OpenOptions::new()
         .read(true)
         .custom_flags(O_NONBLOCK | O_NOCTTY)
         .open(&at)
         .ok()?;
-    Some(Opened { file, real })
+    picture(&file).then_some(Opened { file, real })
+}
+
+/// Whether <file>, open, is a regular file of `MOST` bytes at most that
+/// begins as a picture does. Its first bytes are read where they are, so
+/// that nova-theme is given it at its start.
+fn picture(file: &File) -> bool {
+    let Ok(meta) = file.metadata() else {
+        return false;
+    };
+    if !meta.is_file() || meta.len() > kind::MOST {
+        return false;
+    }
+    let mut head = vec![0; kind::HEAD];
+    let mut got = 0;
+    while got < head.len() {
+        match file.read_at(&mut head[got..], got as u64) {
+            Ok(0) => break,
+            Ok(n) => got += n,
+            Err(e) if e.kind() == ErrorKind::Interrupted => {}
+            Err(_) => return false,
+        }
+    }
+    kind::kind(&head[..got]).is_some()
 }
 
 /// <text> as the card shows it: what would not show as itself (a line break
@@ -614,6 +649,81 @@ mod tests {
         assert_eq!(asking.join().unwrap(), CANCELLED);
         wait_until("the card ended", || card.ended() == [0]);
         assert!(calls(&dir).is_empty());
+    }
+
+    // recheck116's W2: a file nova-theme would refuse is refused with no
+    // card, so that an app learns nothing from one of what else is there;
+    // one it would copy is asked about, and given to it from its start.
+    #[test]
+    fn a_file_that_is_no_picture_nova_theme_copies_is_refused_with_no_card() {
+        let dir = scratch("wallpaper-no-picture");
+        let ctx = context(&dir);
+        let home = dir.join("home");
+        let log = dir.join("calls");
+        stub(
+            &dir,
+            "nova-theme",
+            &format!(
+                "readlink /proc/$$/fd/0 >>'{0}'\n/usr/bin/head -c 3 | /usr/bin/od -An -tx1 | /usr/bin/tr -d ' ' >>'{0}'",
+                log.display()
+            ),
+        );
+        let card = Card::listen(&ctx.runtime, &[Some("{}")]);
+        let file = |name: &str, bytes: &[u8]| {
+            let path = home.join(name);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(&path, bytes).unwrap();
+            path
+        };
+        let key = b"-----BEGIN OPENSSH PRIVATE KEY-----\n";
+        let jpeg = b"\xff\xd8\xff\xe0\0\x10JFIF\0";
+        let large = picture(&home, "Pictures/large.jpg");
+        File::options()
+            .write(true)
+            .open(&large)
+            .unwrap()
+            .set_len(kind::MOST + 1)
+            .unwrap();
+        let asked = |path: &Path| {
+            answer_within(
+                &ctx,
+                &request(path, false),
+                "Photos",
+                &Stop::default(),
+                Some(&home),
+                Duration::from_secs(5),
+            )
+        };
+        for path in [
+            file(".ssh/id_ed25519", key),
+            file("Documents/key.jpg", key),
+            file("Pictures/sea", jpeg),
+            file("Pictures/sea.bmp", jpeg),
+            file("Pictures/empty.png", b""),
+            file("Pictures/page.svg", b"<!DOCTYPE html><html><svg/></html>"),
+            large,
+        ] {
+            assert_eq!(asked(&path), ENDED, "{}", path.display());
+        }
+        assert!(card.lines().is_empty());
+        assert!(calls(&dir).is_empty());
+        // 256 MB at most, named in capitals: asked about, and copied.
+        let most = file("Pictures/SEA.JPG", jpeg);
+        File::options()
+            .write(true)
+            .open(&most)
+            .unwrap()
+            .set_len(kind::MOST)
+            .unwrap();
+        assert_eq!(asked(&most), SET);
+        assert_eq!(
+            calls(&dir),
+            [
+                "nova-theme bg add --set --no-symlinks --stdin".to_owned(),
+                most.display().to_string(),
+                "ffd8ff".to_owned()
+            ]
+        );
     }
 
     #[test]
