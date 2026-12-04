@@ -3,7 +3,7 @@
 # each release candidate (docs/releasing.md), then commit what it changed.
 #
 #   tools/adblock-lists [--rules <nova-adblock-rules>]
-#   tools/adblock-lists --check | --new-version | --sum
+#   tools/adblock-lists --check | --check-version | --new-version | --sum
 #
 # Downloads each list the extension's manifest names (src/adblock/extension/
 # manifest.json, declarative_net_request) from its makers, checks it is that
@@ -18,10 +18,14 @@
 #
 # src/adblock/version-sum pairs the version with a sum of what the extension
 # is made from, the version aside: its files, the lists, the build and
-# nova-adblock-rules' source. tests/unit/browser/adblock.bats fails when they
-# no longer pair, so a change Chrome would never take is not shipped:
-# --new-version moves the version on and writes the sum, after a change by
-# hand; --sum prints what version-sum should say.
+# nova-adblock-rules' source. --check-version fails when they no longer pair,
+# or when the sum differs from the one of the last tag (v*) while the version
+# is not newer than that tag's, so a change Chrome would never take is not
+# shipped. It needs the tags in the clone to compare (fetch-depth: 0); with
+# none, or none with a version-sum, it says so and checks the pair only.
+# tests/unit/browser/adblock.bats runs it. --new-version moves the version on
+# and writes the sum, after a change by hand; --sum prints what version-sum
+# should say.
 #
 # --check downloads and changes nothing: it fails when a list in
 # src/adblock/lists was last modified more than 21 days ago, by its header's
@@ -43,6 +47,7 @@ while (($# > 0)); do
   case $1 in
     --rules) rules=${2:?}; shift 2 ;;
     --check) mode=check; shift ;;
+    --check-version) mode=check-version; shift ;;
     --new-version) mode=version; shift ;;
     --sum) mode=sum; shift ;;
     -h | --help) usage; exit 0 ;;
@@ -52,7 +57,14 @@ done
 die() { printf 'adblock-lists: %s\n' "$*" >&2; exit 1; }
 
 manifest=$dir/extension/manifest.json
-mapfile -t names < <(jq -r '.declarative_net_request.rule_resources[].id' "$manifest")
+# The lists the manifest names: none, or a manifest jq cannot read, is an
+# error, never a check with nothing to check.
+ids=$(jq -er '.declarative_net_request.rule_resources[].id' "$manifest" 2>/dev/null) ||
+  die "$manifest names no rulesets, or is no JSON"
+mapfile -t names <<<"$ids"
+for name in "${names[@]}"; do
+  [[ $name =~ ^[a-z0-9_-]+$ ]] || die "$manifest names a ruleset \"$name\", which is no list's name"
+done
 
 # "<version> <sum>": the sum of what the extension is made from, its
 # manifest without the version line.
@@ -85,9 +97,33 @@ new_version() {
   printf 'version: %s (was %s)\n' "$new" "$old"
 }
 
+# Whether version <1> is newer than version <2> (2026.12.3.1 than 2026.12.3).
+newer() { [[ $1 != "$2" && $(printf '%s\n%s\n' "$1" "$2" | sort -V | tail -1) == "$1" ]]; }
+
+# The pair, and the version grown since the last tag where the sum changed.
+check_version() {
+  local now tag before
+  now=$(sum)
+  [[ $(cat "$dir/version-sum" 2>/dev/null) == "$now" ]] ||
+    die "src/adblock/version-sum is not \"$now\": run tools/adblock-lists --new-version"
+  if ! tag=$(git -C "$here" describe --tags --abbrev=0 --match 'v*' 2>/dev/null); then
+    echo "version ${now%% *}: no tag in this clone to compare with (a shallow one?)"
+    return
+  fi
+  if ! before=$(git -C "$here" show "$tag:src/adblock/version-sum" 2>/dev/null); then
+    echo "version ${now%% *}: $tag has no version-sum to compare with"
+    return
+  fi
+  if [[ ${now#* } != "${before#* }" ]] && ! newer "${now%% *}" "${before%% *}"; then
+    die "the extension changed since $tag, whose version was ${before%% *}, and is ${now%% *}: run tools/adblock-lists --new-version"
+  fi
+  echo "version ${now%% *}: $tag had ${before%% *}"
+}
+
 case $mode in
   sum) sum; exit 0 ;;
   version) new_version; exit 0 ;;
+  check-version) check_version; exit 0 ;;
 esac
 
 if [[ $mode == check ]]; then
@@ -100,6 +136,8 @@ if [[ $mode == check ]]; then
     modified=$(sed -n '1,20s/^! Last modified: //p' "$list" | sed -n 1p)
     [[ -n $modified ]] || die "lists/$name.txt has no \"! Last modified:\" line"
     when=$(date -u -d "$modified" +%s 2>/dev/null) || die "lists/$name.txt: \"$modified\" is no date"
+    # An hour ahead is a clock that differs; more is a date no list has.
+    ((when - now <= 3600)) || die "lists/$name.txt: last modified $modified, after now"
     days=$(((now - when) / 86400))
     printf '%s: last modified %s, %d days ago\n' "$name" "$modified" "$days"
     ((days <= max_days)) || stale+=("$name")

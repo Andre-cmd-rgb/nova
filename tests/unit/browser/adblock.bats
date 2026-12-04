@@ -38,7 +38,7 @@ build() { "$REPO_ROOT/src/adblock/build" "$1" 2>"$SCRATCH/build.log"; }
 # A list in the scratch tree of lists_tree, last modified <days> ago.
 list_modified() { # name days
   printf '[Adblock Plus 2.0]\n! Title: %s\n! Last modified: %s\n' "$1" \
-    "$(LC_ALL=C date -u -d "-$2 days" '+%d %b %Y %H:%M UTC')" >"$SCRATCH/repo/src/adblock/lists/$1.txt"
+    "$(LC_ALL=C date -u -d "@$(($(date +%s) - $2 * 86400))" '+%d %b %Y %H:%M UTC')" >"$SCRATCH/repo/src/adblock/lists/$1.txt"
 }
 
 # tools/adblock-lists in a tree of its own, with the extension and its
@@ -215,25 +215,47 @@ le32() { od -An -tu4 --endian=little -j "$2" -N4 "$1" | tr -d ' '; }
 # Chrome takes a new copy of the extension only when its version grows:
 # whatever changes what it is made from moves the version on.
 # tools/adblock-lists does, with new lists; --new-version does after a change
-# by hand. version-sum pairs the two.
+# by hand. version-sum pairs the two, and --check-version compares them with
+# the last tag's (in CI's shallow clone there is none: candidate.yml runs it
+# with the tags).
 @test "the extension's version moves on with every change to what it is made from" {
-  local sum commit now before
-  sum=$("$REPO_ROOT/tools/adblock-lists" --sum)
-  [ "$(cat "$REPO_ROOT/src/adblock/version-sum")" = "$sum" ] || {
-    echo "src/adblock/version-sum is not \"$sum\": run tools/adblock-lists --new-version"
-    false
-  }
-  # A sum changed with its version kept is a change Chrome never takes: in
-  # each commit (as far as this clone's history goes), and since the last.
-  pairs() { [[ ${1#* } == "${2#* }" || ${1%% *} != "${2%% *}" ]]; }
-  if before=$(git -C "$REPO_ROOT" show HEAD:src/adblock/version-sum 2>/dev/null); then
-    pairs "$sum" "$before" || { echo "changed since HEAD, at the same version: run tools/adblock-lists --new-version"; false; }
-  fi
-  while read -r commit; do
-    now=$(git -C "$REPO_ROOT" show "$commit:src/adblock/version-sum")
-    before=$(git -C "$REPO_ROOT" show "$commit^:src/adblock/version-sum" 2>/dev/null) || continue
-    pairs "$now" "$before" || { echo "$commit changed the extension at the same version"; false; }
-  done < <(git -C "$REPO_ROOT" log --format=%H -- src/adblock/version-sum)
+  run "$REPO_ROOT/tools/adblock-lists" --check-version
+  [ "$status" -eq 0 ]
+}
+
+@test "a change to the extension since the last tag needs a newer version" {
+  lists_tree 1
+  local repo=$SCRATCH/repo
+  "$repo/tools/adblock-lists" --sum >"$repo/src/adblock/version-sum"
+  run "$repo/tools/adblock-lists" --check-version
+  [ "$status" -eq 0 ]
+  [[ $output == *"no tag in this clone to compare with"* ]]
+  git -C "$repo" init -q
+  git -C "$repo" add -A
+  git -C "$repo" -c user.name=t -c user.email=t@example.org commit -qm one
+  git -C "$repo" tag v1.0.0
+  run "$repo/tools/adblock-lists" --check-version
+  [ "$status" -eq 0 ]
+  # The stylesheet changed, the sum written again at the same version.
+  echo 'amp-ad { display: none !important; }' >>"$repo/src/adblock/extension/hide.css"
+  "$repo/tools/adblock-lists" --sum >"$repo/src/adblock/version-sum"
+  run "$repo/tools/adblock-lists" --check-version
+  [ "$status" -eq 1 ]
+  [[ $output == *"the extension changed since v1.0.0, whose version was"* ]]
+  # A version older than the tag's is no better.
+  jq --indent 2 '.version = "2020.1.1"' "$MANIFEST" >"$repo/src/adblock/extension/manifest.json"
+  "$repo/tools/adblock-lists" --sum >"$repo/src/adblock/version-sum"
+  run "$repo/tools/adblock-lists" --check-version
+  [ "$status" -eq 1 ]
+  # A newer one is what Chrome takes.
+  "$repo/tools/adblock-lists" --new-version
+  run "$repo/tools/adblock-lists" --check-version
+  [ "$status" -eq 0 ]
+  # The pair broken: a sum that is not what the files make.
+  echo '.OUTBRAIN { display: none !important; }' >>"$repo/src/adblock/extension/hide.css"
+  run "$repo/tools/adblock-lists" --check-version
+  [ "$status" -eq 1 ]
+  [[ $output == *"src/adblock/version-sum is not"* ]]
 }
 
 @test "--new-version moves the version on to today's date and writes the sum" {
@@ -250,9 +272,16 @@ le32() { od -An -tu4 --endian=little -j "$2" -N4 "$1" | tr -d ' '; }
 }
 
 # candidate.yml runs the check before it tags: a candidate never ships lists
-# more than three weeks old.
+# more than three weeks old. In a job that waits for nothing, so it fails in
+# seconds; the tag waits for it.
 @test "a list last modified more than 21 days ago stops a candidate" {
-  grep -qxF '        run: tools/adblock-lists --check' "$REPO_ROOT/.github/workflows/candidate.yml"
+  local workflow=$REPO_ROOT/.github/workflows/candidate.yml
+  job() { awk -v job="$1" '$0 == "  " job ":" { on = 1; next } /^  [a-z-]+:$/ { on = 0 } on' "$workflow"; }
+  grep -qxF '        run: tools/adblock-lists --check' <<<"$(job adblock)"
+  grep -qxF '        run: tools/adblock-lists --check-version' <<<"$(job adblock)"
+  run grep -E '^    needs:' <<<"$(job adblock)"
+  [ "$status" -eq 1 ]
+  grep -qE '^    needs: \[.*\<adblock\>.*\]$' <<<"$(job tag)"
   lists_tree 20
   run "$SCRATCH/repo/tools/adblock-lists" --check
   [ "$status" -eq 0 ]
@@ -265,6 +294,26 @@ le32() { od -An -tu4 --endian=little -j "$2" -N4 "$1" | tr -d ' '; }
   run "$SCRATCH/repo/tools/adblock-lists" --check
   [ "$status" -eq 1 ]
   [[ $output == *'easylist.txt has no "! Last modified:" line'* ]]
+  # Nor is a date to come.
+  list_modified easylist -3
+  run "$SCRATCH/repo/tools/adblock-lists" --check
+  [ "$status" -eq 1 ]
+  [[ $output == *"lists/easylist.txt: last modified "*", after now"* ]]
+}
+
+# A check with no lists to look at would pass: a manifest that names none, or
+# that jq cannot read, stops it.
+@test "the list check stops at a manifest that names no lists" {
+  lists_tree 1
+  local manifest=$SCRATCH/repo/src/adblock/extension/manifest.json
+  jq 'del(.declarative_net_request)' "$MANIFEST" >"$manifest"
+  run "$SCRATCH/repo/tools/adblock-lists" --check
+  [ "$status" -eq 1 ]
+  [[ $output == *"names no rulesets, or is no JSON"* ]]
+  echo '{' >"$manifest"
+  run "$SCRATCH/repo/tools/adblock-lists" --check
+  [ "$status" -eq 1 ]
+  [[ $output == *"names no rulesets, or is no JSON"* ]]
 }
 
 # A class or id a site gives its own content ("ad", "ads", "banner",

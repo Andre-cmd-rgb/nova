@@ -37,8 +37,25 @@ jobs:
     with:
       ref: ${{ github.sha }}
 
+  # Nova Ad Block's filter lists are brought up to date before each
+  # candidate: none ships lists more than three weeks old, or an extension
+  # changed since the last tag at a version Chrome would not take. A job of
+  # its own, so it fails in seconds, not after CI.
+  adblock:
+    runs-on: ubuntu-latest
+    steps:
+      # The tags too: --check-version compares with the last one's.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+      - name: The ad blocker's filter lists are recent
+        run: tools/adblock-lists --check
+      - name: The ad blocker's version moved on with it
+        run: tools/adblock-lists --check-version
+
   tag:
-    needs: [ci, recipes]
+    needs: [ci, recipes, adblock]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -57,10 +74,6 @@ jobs:
         run: |
           [[ -n $NOVA_REPO_KEY && -f packaging/nova-keyring/nova.gpg ]] ||
             { echo "::error::no signing key yet: see docs/releasing.md, The signing key"; exit 1; }
-      # Nova Ad Block's filter lists are brought up to date before each
-      # candidate: a candidate never ships lists more than three weeks old.
-      - name: The ad blocker's filter lists are recent
-        run: tools/adblock-lists --check
       - id: tag
         name: Tag the next candidate
         env:
