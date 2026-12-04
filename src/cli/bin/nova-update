@@ -1125,8 +1125,8 @@ build_apps() {
   GIT_TERMINAL_PROMPT=0 setsid "$APPS" "${flags[@]}" "${apps_flags[@]}" >"$log" 2>&1 <&0 &
   watch_build "$!" "$log" "$ask" || rc=$?
   local kind app commit file
-  # Failed with no word of which: one of them, unnamed. Not when stopped.
-  (( rc == 0 || stop_asked )) || [[ -s $build/result ]] || apps_unsaid=1
+  # Failed with no word of which: one of them, unnamed.
+  (( rc == 0 )) || [[ -s $build/result ]] || apps_unsaid=1
   [[ -r $build/result ]] || return 0
   while read -r kind app commit file; do
     case $kind in
