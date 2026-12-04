@@ -56,8 +56,9 @@
 # --apps-only as soon as it safely can: a build, or Flathub's download, at
 # once; a root step that has begun, once it is through, as pacman is never
 # cut short. What was built and not yet put in is left out too, so that no
-# password is asked for after Stop, and the run ends "cancelled". Nova's own
-# runs take no notice of it.
+# password is asked for after Stop, and one being asked for is taken back
+# (pkexec, ended while it still runs as you, before the password is given);
+# the run ends "cancelled". Nova's own runs take no notice of it.
 #
 # Exit status: 0 done; 4 finished with problems: Nova is updated, and Chrome
 # or VS Code could not be (which one is said, and how to try again); 3 Nova is
@@ -957,9 +958,10 @@ restart_shell() { # the nova pkgver before the update
 st_state=running st_text='' st_progress=-1 st_version='' st_error='' st_restart=0
 st_held=() st_apps=() st_failed=() st_at=() st_reasons='{}'
 ST_LOG='' build='' last_error='' notified=0
-# The App Center's Stop: heeded (an apps' run), asked, and the step it ends
-# at once (stoppable).
-stop_watch=0 stop_asked=0 child=''
+# The App Center's Stop: heeded (an apps' run), asked, the step it ends at
+# once (stoppable), and the root step's pkexec while it asks for the
+# password (stop_asking): where the two meet, and whether Stop ended it.
+stop_watch=0 stop_asked=0 child='' asking='' asked_away=0
 
 # What the run covers, as the state says it.
 scope() {
@@ -1010,7 +1012,7 @@ status_stopped() {
 }
 
 cleanup() {
-  rm -rf -- "${tmp:-}" "$build"
+  rm -rf -- "${tmp:-}" "$build" "$asking"
   status_stopped
   # One that ended early, before the root step, has not said so yet.
   [[ -z $STATUS || $notified == 1 ]] || notify_result
@@ -1223,6 +1225,22 @@ watch_build() { # pid log ask
   return 1
 }
 
+# Stop, while the root step's pkexec may be asking for the password. pkexec
+# runs as you until the password is given (it has no handler for TERM), so
+# that TERM ends it then with nothing run, and polkit takes its question
+# away; once it is given, pkexec is root's before it runs the root step, and
+# the signal is refused (EPERM): the step goes through. The step's PID and
+# Stop meet in <asking>, a line each, so that either finds the other: the
+# step writes its PID, then looks for "stop"; Stop writes "stop", then looks
+# for a PID.
+stop_asking() {
+  [[ -n $asking ]] || return 0
+  echo stop >>"$asking"
+  local pid
+  pid=$(grep -m1 -x '[0-9][0-9]*' "$asking" 2>/dev/null) || return 0
+  ! kill -TERM "$pid" 2>/dev/null || asked_away=1
+}
+
 settings_update() {
   ST_LOG=${STATUS%.json}.log
   mkdir -p "${STATUS%/*}"
@@ -1234,11 +1252,11 @@ settings_update() {
   shopt -s lastpipe
   trap cleanup EXIT
   # The App Center's Stop (nova-update-run --stop): heeded by an apps' run,
-  # a step at a time (watch_build, stoppable); a Nova run goes on, its root
-  # step never cut short.
+  # a step at a time (watch_build, stoppable, stop_asking); a Nova run goes
+  # on, its root step never cut short.
   if (( apps_only )); then
     stop_watch=1
-    trap 'stop_asked=1; [[ -z $child ]] || kill -TERM "$child" 2>/dev/null || true' USR1
+    trap 'stop_asked=1; [[ -z $child ]] || kill -TERM "$child" 2>/dev/null || true; stop_asking' USR1
   else
     trap : USR1
   fi
@@ -1270,9 +1288,29 @@ settings_update() {
   cur_pkgver=$(installed_pkgver)
   if (( ${#root[@]} )); then
     at_work -1 "Waiting for authentication" "${installing[@]}"
-    # track reads pacman's lines, which pacman translates: in English, then.
-    # pkexec hands LC_ALL on, and C.UTF-8 outweighs LANGUAGE.
-    LC_ALL=C.UTF-8 pkexec "$APPLY" "${root[@]}" 2>&1 | track || status=$?
+    # Where Stop and pkexec meet (stop_asking), made before Stop is looked
+    # at: a Stop before it is seen here, one after it by either of them.
+    (( ! stop_watch )) || asking=$(mktemp "${STATUS%/*}/asking.XXXXXX")
+    if (( stop_asked )); then
+      # Stopped since the build: no password is asked for, and what was
+      # built is left out.
+      status=126 built=()
+    else
+      # track reads pacman's lines, which pacman translates: in English,
+      # then. pkexec hands LC_ALL on, and C.UTF-8 outweighs LANGUAGE.
+      (
+        if [[ -n $asking ]]; then
+          echo "$BASHPID" >>"$asking"
+          ! grep -qx stop "$asking" || exit 126
+        fi
+        export LC_ALL=C.UTF-8
+        exec pkexec "$APPLY" "${root[@]}"
+      ) 2>&1 | track || status=$?
+      # Ended by Stop while it asked (TERM, 143): nothing was installed.
+      (( ! asked_away || status != 143 )) || status=126
+    fi
+    rm -f -- "$asking"
+    asking=''
   fi
   # 4: the release went in, and an app did not (it is among st_failed below).
   case $status in

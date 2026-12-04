@@ -1402,7 +1402,7 @@ stop_run() { # file arguments...
   setsid "$REPO_ROOT/src/cli/bin/nova-update" --release-file "$SCRATCH/release.toml" --status "$SCRATCH/run/status.json" "$@" &
   pid=$!
   for _ in $(seq 100); do [[ ! -e $file ]] || break; sleep 0.1; done
-  [ -e "$file" ]
+  [ -e "$file" ] || return 97
   kill -USR1 "$pid" || return 98
   for _ in $(seq 100); do running "$pid" || break; sleep 0.1; done
   if running "$pid"; then
@@ -1456,7 +1456,9 @@ stop_run() { # file arguments...
   echo app/org.gimp.GIMP/x86_64/stable >"$SCRATCH/flatpak-user"
   build_chrome
   stub pacman 'case $2 in google-chrome) echo "google-chrome 141.0-1" ;; *) echo "nova $(cat "$PKGVER")-1" ;; esac'
-  stub pkexec 'touch "$SCRATCH/installing"; sleep 2; echo "==> pacman -U"; touch "$SCRATCH/installed"; "$@"'
+  # The password given: pkexec is root's, and refuses your TERM (EPERM),
+  # which ignoring it stands in for.
+  stub pkexec 'trap "" TERM; touch "$SCRATCH/installing"; sleep 2; echo "==> pacman -U"; touch "$SCRATCH/installed"; "$@"'
   local status=0
   stop_run "$SCRATCH/installing" --apps-only || status=$?
   [ "$status" -eq 2 ]
@@ -1465,6 +1467,52 @@ stop_run() { # file arguments...
   [ "$(field apps)" = '["google-chrome"]' ]
   grep -qx "nova-apps-install --record google-chrome $(printf a%.0s {1..40})" "$CALLS"
   fails grep -q '^flatpak update' "$CALLS"
+}
+
+@test "the App Center's Stop takes back the password asked for: pkexec is ended, and nothing goes in" {
+  echo app/org.gimp.GIMP/x86_64/stable >"$SCRATCH/flatpak-user"
+  build_chrome
+  # Asking: pkexec runs as you until the password is given.
+  stub pkexec 'echo $$ >"$SCRATCH/sleep"; touch "$SCRATCH/asking"; exec sleep 60'
+  local status=0
+  stop_run "$SCRATCH/asking" --apps-only || status=$?
+  [ "$status" -eq 2 ]
+  [ "$(field state)" = '"cancelled"' ]
+  [ "$(field apps)" = '[]' ]
+  [ "$(field failed)" = '[]' ]
+  fails running "$(cat "$SCRATCH/sleep")"
+  fails grep -q '^nova-update-apply' "$CALLS"
+  fails grep -q -- '--record' "$CALLS"
+  fails grep -q '^flatpak update' "$CALLS"
+  fails grep -q '^nova-notification-send' "$CALLS"
+  # Where Stop and pkexec met, gone.
+  [ -z "$(find "$SCRATCH/run" -name 'asking.*')" ]
+}
+
+@test "the App Center's Stop between the build and the password: none is asked for" {
+  build_chrome
+  # Stop comes as the root step is made ready (pacman -Q nova, just before).
+  stub pacman 'if [[ $1 == -Q && $2 == nova ]]; then touch "$SCRATCH/readying"; /usr/bin/sleep 1; fi
+    case $2 in google-chrome) echo "google-chrome 140.0-1" ;; *) echo "nova $(cat "$PKGVER")-1" ;; esac'
+  local status=0
+  stop_run "$SCRATCH/readying" --apps-only || status=$?
+  [ "$status" -eq 2 ]
+  [ "$(field state)" = '"cancelled"' ]
+  [ "$(field apps)" = '[]' ]
+  [ "$(field failed)" = '[]' ]
+  fails grep -q '^pkexec' "$CALLS"
+}
+
+@test "the App Center's Stop as the password's step is set up: none is asked for" {
+  build_chrome
+  # Stop comes as the run makes the file where Stop and pkexec meet.
+  stub mktemp '[[ $* != *asking.* ]] || { touch "$SCRATCH/meeting"; /usr/bin/sleep 1; }; exec /usr/bin/mktemp "$@"'
+  local status=0
+  stop_run "$SCRATCH/meeting" --apps-only || status=$?
+  [ "$status" -eq 2 ]
+  [ "$(field state)" = '"cancelled"' ]
+  fails grep -q '^pkexec' "$CALLS"
+  [ -z "$(find "$SCRATCH/run" -name 'asking.*')" ]
 }
 
 @test "Nova's own run takes no notice of the App Center's Stop" {
