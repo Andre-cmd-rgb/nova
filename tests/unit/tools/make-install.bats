@@ -37,9 +37,11 @@ load ../test_helper
 # no git: the package's check() runs the tests in its own copy.
 @test "every program make install takes from cargo's output is built by a plain cargo build" {
   local defaults member built='' wanted name missing=()
-  # The list, on one line or several.
-  defaults=$(sed -n '/^default-members *= *\[/,/\]/p' "$REPO_ROOT/Cargo.toml" | sed 's/#.*//' | tr -d '\n' |
-    sed 's/^default-members *= *\[//; s/\].*//' | tr -d '" ' | tr ',' '\n' | sed '/^$/d')
+  # The list, on one line or several, each line's comment taken out before
+  # its end (a "]" in a comment ends nothing).
+  defaults=$(awk '/^default-members *= *\[/ { on = 1; sub(/^default-members *= *\[/, "") }
+    on { sub(/#.*/, ""); if (sub(/\].*/, "")) { print; exit } print }' "$REPO_ROOT/Cargo.toml" |
+    tr -d '" ' | tr ',' '\n' | sed '/^$/d')
   [ -n "$defaults" ]
   # What each builds: its package's name, and its programs' and library's.
   while IFS= read -r member; do
