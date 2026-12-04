@@ -26,6 +26,8 @@
 # No errexit: a job does what it can of its files (a picture that cannot be
 # copied, a file a restart took first); the service never waits on its status.
 set -uo pipefail
+# The toasts' words and pictures are the user's alone to read.
+umask 077
 
 # The shell's one copy of a picture another program names (copy <from> <to>).
 # shellcheck source=../../Commons/picture-copy.sh

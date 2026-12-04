@@ -2,9 +2,9 @@
 
 # Commons/picture-copy.sh, the one copy of a picture another program names
 # (Commons/Pictures.qml, notifications' files.sh): a regular file alone, by
-# what was opened, read for 5 s and 5 MiB at most, a copy taking its place
-# only whole; a pipe, a link to one, a device and a file too big get none,
-# at once, and the jobs after them run.
+# what was opened, 5 MiB at most within 1 s, a copy taking its place only
+# whole, the user's alone to read; a pipe, a link to one, a device and a
+# file too big get none, at once, and the jobs after them run.
 
 load ../test_helper
 
@@ -56,6 +56,22 @@ setup() {
   run bash -c 'source "$1"; bash -c "$PICTURE_READ" _ "$2" "$3" 10' _ "$script" "$SCRATCH/sent/real.png" "$SCRATCH/out/z"
   [ "$status" -eq 0 ]
   [ "$(cat "$SCRATCH/out/z")" = PNG ]
+}
+
+@test "the copies are the user's alone to read, of a file all may read and of a key through a link" {
+  local s=$SCRATCH/sent o=$SCRATCH/out
+  chmod 644 "$s/real.png"
+  printf 'KEY' >"$s/key"
+  chmod 600 "$s/key"
+  ln -s "$s/key" "$s/key.png"
+  rmdir "$o"
+  run bash -c 'umask 022; bash "$@"' _ "$script" clear "$o" file "$s/real.png" "$o/1" file "$s/key.png" "$o/2"
+  [ "$output" = "$(printf '%s\n' ok ok)" ]
+  [ "$(stat -c %a "$o" "$o/1" "$o/2" | paste -sd ' ')" = "700 600 600" ]
+  # Sourced, as files.sh does, under the caller's umask.
+  run bash -c 'umask 022; source "$1"; copy "$2" "$3"' _ "$script" "$s/real.png" "$o/3"
+  [ "$status" -eq 0 ]
+  [ "$(stat -c %a "$o/3")" = 600 ]
 }
 
 @test "an app's icon is found in its folders as Quickshell looks, by a plain name alone" {

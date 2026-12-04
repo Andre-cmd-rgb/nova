@@ -5,10 +5,13 @@
 # player's cover, a tray icon's, a notification's picture, a file copied. It
 # may be a pipe or a device, and Qt, opening one, blocks the shell's picture
 # loading, or its whole main thread, for good. So the shell loads a copy
-# made here: of what was opened (within 5 s, as a pipe waits for a writer)
-# when that is a regular file, read for 5 s and 5 MiB at most, into a file
-# beside the copy that takes its place only whole. Each `file` and `icon` job
-# says "ok" or "no" on a line of its own, in order.
+# made here: of what was opened, when that is a regular file, 5 MiB at most,
+# all in 1 s (a pipe swapped in for the file after the look waits that long
+# for a writer, and holds the jobs after it no longer), into a file beside
+# the copy that takes its place only whole. The copies are the user's alone
+# to read: the file named may be any the user can read (a key, through a
+# link). Each `file` and `icon` job says "ok" or "no" on a line of its own,
+# in order.
 #
 #   file <from> <to>             the picture file <from>
 #   icon <dirs> <name> <to>      the icon <name> an app keeps outside an icon
@@ -25,19 +28,19 @@
 set -uo pipefail
 
 PICTURE_LIMIT=5242880
-# The file <1> opened, and <3> bytes of it at most written to <2> when what
-# was opened is a regular file.
+# The file <1> opened, and <3> bytes of it at most written to <2>, the
+# user's alone, when what was opened is a regular file.
 # shellcheck disable=SC2016 # the script's own arguments
-PICTURE_READ='exec 3<"$1" && [[ -f /dev/fd/3 ]] && head -c "$3" <&3 >"$2"'
+PICTURE_READ='umask 077 && exec 3<"$1" && [[ -f /dev/fd/3 ]] && head -c "$3" <&3 >"$2"'
 
 # <from> copied to <to>; 1 when it is not a regular file, did not end within
-# 5 s or is bigger than the limit. The look before the open is a quick no for
+# 1 s or is bigger than the limit. The look before the open is a quick no for
 # a pipe that is there to see; what is checked is the file opened, as one
 # can take another's place in between.
 copy() {
   local from=$1 to=$2
   [[ -f $from ]] || return 1
-  if timeout 5 bash -c "$PICTURE_READ" _ "$from" "$to.tmp" "$((PICTURE_LIMIT + 1))" 2>/dev/null \
+  if timeout 1 bash -c "$PICTURE_READ" _ "$from" "$to.tmp" "$((PICTURE_LIMIT + 1))" 2>/dev/null \
     && (($(stat -c%s -- "$to.tmp") <= PICTURE_LIMIT)); then
     mv -f -- "$to.tmp" "$to"
   else
@@ -63,6 +66,8 @@ icon() {
 }
 
 [[ ${BASH_SOURCE[0]} == "$0" ]] || return 0
+
+umask 077
 
 say() { if "$@"; then echo ok; else echo no; fi; }
 
