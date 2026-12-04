@@ -125,14 +125,18 @@
 #             (`journalctl -p info`). Say the level: console.info,
 #             console.debug or console.warn
 #   runnable  in Rust's tests, a file made runnable by the test's own process
-#             (`from_mode(0o755)`, or 0o700, after an fs::write): while it was
-#             open for writing, a child another test's thread forked held it
-#             open too, until that child started its program, and running
-#             the file then failed with "Text file busy" (nova-launch's and
-#             nova-sessiond's tests, now and then). Write it with
-#             nova_sd::testing::runnable, from a child of its own; or say on
-#             the line, or a comment line right above it, why it is no file
-#             to run: `// lint-patterns: runnable <why>`. Tests are the files
+#             (`from_mode(0o755)`, or 0o700, after an fs::write; a mode its
+#             owner may run in any octal form, 0o0755 or 0o100755, given to
+#             from_mode, set_mode or OpenOptions' .mode()), or written by an
+#             fs::copy, which gives the copy its source's mode, a program's
+#             too: while it was open for writing, a child another test's
+#             thread forked held it open too, until that child started its
+#             program, and running the file then failed with "Text file
+#             busy" (nova-launch's and nova-sessiond's tests, now and then).
+#             Write it with nova_sd::testing::runnable, from a child of its
+#             own; or say on the line, or a comment line right above it, why
+#             it is no file to run (a folder's mode, a copy of data alone):
+#             `// lint-patterns: runnable <why>`. Tests are the files
 #             under a tests/ folder, a file from a `#[cfg(test)]` module
 #             written in it (`mod tests {`) to its end, and the file a
 #             `#[cfg(test)] mod name;` names. Text cannot see a test helper
@@ -848,8 +852,8 @@ awk '
 # module.
 if ((${#rust[@]})); then
   awk '
-    function report(file, line) {
-      printf "%s:%d: runnable: a file made runnable by the test itself: another test\047s child holds it open for writing until its exec, and running it fails with Text file busy; write it with nova_sd::testing::runnable\n", file, line
+    function report(file, line, how) {
+      printf "%s:%d: runnable: a file %s by the test itself: another test\047s child holds it open for writing until its exec, and running it fails with Text file busy; write it with nova_sd::testing::runnable, or say why it runs nothing: // lint-patterns: runnable <why>\n", file, line, how
       found = 1
     }
 
@@ -885,16 +889,21 @@ if ((${#rust[@]})); then
         }
         pending = 0
       }
-      if (line !~ /(from_mode|set_mode)\((0o)?[1357][0-7][0-7]\)/) next
+      # A mode its owner may run, in any octal form (0o755, 0o0755,
+      # 0o100755), as a Permissions or an OpenOptions takes it; or a copy,
+      # which keeps the mode of its source, a program too.
+      if (line ~ /(from_mode|set_mode|\.mode)[[:space:]]*\((0o)?[0-7_]*[1357][0-7][0-7]\)/) how = "made runnable"
+      else if (line ~ /(^|[^[:alnum:]_])fs::copy[[:space:]]*\(/) how = "copied, with its source\047s mode,"
+      else next
       if (line ~ /\/\/[[:space:]]*lint-patterns:[[:space:]]*runnable[[:space:]]+[^[:space:]]/ || reason == FNR - 1) next
-      if (tests) report(FILENAME, FNR)
-      else held[FILENAME, FNR] = 1
+      if (tests) report(FILENAME, FNR, how)
+      else held[FILENAME, FNR] = how
     }
 
     END {
       for (k in held) {
         split(k, at, SUBSEP)
-        if (at[1] in testFile) report(at[1], at[2])
+        if (at[1] in testFile) report(at[1], at[2], held[k])
       }
       exit found
     }

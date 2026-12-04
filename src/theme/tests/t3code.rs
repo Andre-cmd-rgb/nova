@@ -293,6 +293,7 @@ fn copy_dir(from: &Path, to: &Path) {
         if entry.file_type().unwrap().is_dir() {
             copy_dir(&entry.path(), &target);
         } else {
+            // lint-patterns: runnable palettes, templates and a wordmark, none of them run
             fs::copy(entry.path(), &target).unwrap();
         }
     }

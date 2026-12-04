@@ -1073,6 +1073,29 @@ EOF2
   [[ $output == *"src/foo/helpers.rs:2: runnable"* ]]
 }
 
+# The same file, made runnable as it is opened (OpenOptions' mode), with a
+# mode written another way, or copied: fs::copy gives the copy its source's
+# mode, so a copy of a program is one the test's own process wrote.
+@test "runnable: an OpenOptions mode, any octal form of a runnable mode, and an fs::copy in a test are found" {
+  mkdir -p "$SCRATCH/tests"
+  cat >"$SCRATCH/tests/forms.rs" <<'EOF2'
+fn stubs(dir: &Path) {
+    let mut file = fs::OpenOptions::new().write(true).create(true).mode(0o755).open(dir.join("a")).unwrap();
+    fs::set_permissions(dir.join("b"), fs::Permissions::from_mode(0o0755)).unwrap();
+    perms.set_mode(0o100755);
+    fs::OpenOptions::new().write(true).create_new(true).mode(0o0700).open(dir.join("c")).unwrap();
+    fs::copy("/usr/bin/true", dir.join("d")).unwrap();
+    std::fs::copy(env!("CARGO_BIN_EXE_nova-x"), dir.join("e")).map(drop).unwrap();
+}
+EOF2
+  run "$LINT" "$SCRATCH/tests/forms.rs"
+  [ "$status" -eq 1 ]
+  [ "$(grep -c ': runnable: ' <<<"$output")" -eq 6 ]
+  local line
+  for line in 2 3 4 5; do [[ $output == *"forms.rs:$line: runnable: a file made runnable by the test itself"* ]]; done
+  for line in 6 7; do [[ $output == *"forms.rs:$line: runnable: a file copied, with its source's mode, by the test itself"* ]]; done
+}
+
 @test "runnable: the shared helper, a folder said so, a mode that runs nothing, and a program's own code pass" {
   mkdir -p "$SCRATCH/tests" "$SCRATCH/src"
   cat >"$SCRATCH/tests/stubs.rs" <<'EOF2'
@@ -1082,6 +1105,12 @@ fn stub(path: &Path) {
     // lint-patterns: runnable a folder, the runtime one, made private
     fs::set_permissions(&run, fs::Permissions::from_mode(0o700)).unwrap();
     fs::set_permissions(&run, fs::Permissions::from_mode(0o700)).unwrap(); // lint-patterns: runnable a folder
+    fs::OpenOptions::new().write(true).create(true).mode(0o0600).open(&path).unwrap();
+    assert_eq!(fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o755);
+    // lint-patterns: runnable the palettes, none of them run
+    fs::copy(&palette, &target).unwrap();
+    fs::copy(&notes, &kept).unwrap(); // lint-patterns: runnable a text file
+    io::copy(&mut reader, &mut writer).unwrap();
 }
 EOF2
   cat >"$SCRATCH/src/main.rs" <<'EOF2'
@@ -1089,6 +1118,7 @@ mod helpers;
 
 fn private(runtime: &Path) {
     fs::set_permissions(runtime, fs::Permissions::from_mode(0o700)).unwrap();
+    fs::copy("/usr/lib/nova/bin/nova-x", runtime.join("nova-x")).unwrap();
 }
 
 #[cfg(test)]
