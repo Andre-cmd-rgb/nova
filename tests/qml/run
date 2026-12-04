@@ -50,16 +50,26 @@
 #                                    qs that does not, the test is skipped,
 #                                    saying so
 #
+#   // bus: session                  a session bus of the test's own,
+#                                    started for it and gone with it: what
+#                                    the test serves there (a notification
+#                                    server, a tray) and what it starts
+#                                    (gdbus, a stub app) find each other on
+#                                    it, and nothing else is there, nor is
+#                                    anything started on demand; a machine
+#                                    without dbus-run-session skips it
+#
 # Under NOVA_STRICT_TESTS (CI) a test that would be skipped fails instead;
 # tests/unit/tools/workflows.bats checks that CI sets it here, and installs
 # sway and Quickshell.
 #
-# No test reaches a bus: the system and session bus addresses point at
-# nothing, so that Quickshell's Bluetooth, Networking, PipeWire and UPower
-# report no devices on any machine, and nothing of the one it runs on is
-# touched. Nor is its power policy's word, /run/nova-power.source:
-# NOVA_POWER_SOURCE names a file of the scratch's instead, gone as each
-# test starts, which a test may write.
+# No test reaches a bus of the machine's: the system and session bus
+# addresses point at nothing (but a test's own session bus, above), so that
+# Quickshell's Bluetooth, Networking, PipeWire and UPower report no devices
+# on any machine, and nothing of the one it runs on is touched. Nor is its
+# power policy's word, /run/nova-power.source: NOVA_POWER_SOURCE names a
+# file of the scratch's instead, gone as each test starts, which a test may
+# write.
 
 set -euo pipefail
 
@@ -102,6 +112,23 @@ chmod +x "$work/default/hyprctl"
 for d in Commons Ui services plugins; do ln -s "$root/usr/share/nova/shell/$d" "$work/shell/$d"; done
 # What tests share (lib/Waiter.qml, a wait for a condition), beside each.
 ln -s "$here/lib" "$work/shell/lib"
+# A test's own session bus (// bus: session): a socket in the scratch, and no
+# folder of services to start on demand, as the session's has.
+mkdir -p "$work/bus"
+cat >"$work/bus.conf" <<EOF
+<!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-Bus Bus Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd">
+<busconfig>
+  <type>session</type>
+  <listen>unix:dir=$work/bus</listen>
+  <auth>EXTERNAL</auth>
+  <policy context="default">
+    <allow send_destination="*" eavesdrop="true"/>
+    <allow eavesdrop="true"/>
+    <allow own="*"/>
+  </policy>
+</busconfig>
+EOF
 
 # Starts sway on its headless backend, the way tools/shell-smoke does, in a
 # runtime folder of its own (the tests' are made anew for each), and sets
@@ -148,6 +175,23 @@ for test in "${tests[@]}"; do
     skip "$name" "Nova's Quickshell, with $patch: packaging/quickshell"
     continue
   fi
+  bus=$(sed -n 's#^// bus: ##p' "$test" | head -n 1)
+  session=()
+  case $bus in
+    '') ;;
+    session)
+      if ! command -v dbus-run-session >/dev/null; then
+        skip "$name" dbus-run-session
+        continue
+      fi
+      session=(dbus-run-session --config-file="$work/bus.conf" --)
+      ;;
+    *)
+      echo "FAIL $name (bad bus: $bus)"
+      failed=1
+      continue
+      ;;
+  esac
   platform=$(sed -n 's#^// platform: ##p' "$test" | head -n 1)
   display=()
   if [[ ${platform:-offscreen} == wayland ]]; then
@@ -192,7 +236,7 @@ for test in "${tests[@]}"; do
   env -i HOME="$work/home" XDG_RUNTIME_DIR="$run" LANG=C.UTF-8 TZ="${zone:-Europe/Rome}" PATH="$work/bin:$work/default:/usr/bin" "${display[@]}" \
     DBUS_SYSTEM_BUS_ADDRESS="unix:path=$work/no-bus" DBUS_SESSION_BUS_ADDRESS="unix:path=$work/no-bus" \
     NOVA_POWER_SOURCE="$work/power-source" TEST_PLUGINS="$plugins" TEST_PLUGIN_COUNT="$(jq length "$plugins/index.json")" \
-    timeout 60 "$qs" --no-color -p "$work/shell/$name.qml" >"$work/said" 2>&1 || status=$?
+    timeout 60 "${session[@]}" "$qs" --no-color -p "$work/shell/$name.qml" >"$work/said" 2>&1 || status=$?
   ((${#stubs[@]} == 0)) || rm -f "${stubs[@]}"
   rm -rf "${run:?}"
   log=$(<"$work/said")
