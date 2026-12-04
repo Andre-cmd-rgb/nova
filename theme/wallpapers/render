@@ -1,8 +1,8 @@
 #!/bin/bash
 # render <nova-theme> <out-dir> [<theme-dir>...]: Nova's wallpaper for each of
 # its themes (theme/palettes/* by default), drawn by `nova-theme wallpaper`
-# in the theme's colors (src/theme/src/wallpaper.rs) and saved by vips as
-# <out-dir>/<theme>.jpg. Run as the nova-wallpapers package is built
+# in the theme's colors (src/theme/src/wallpaper.rs), which has vips save it
+# as <out-dir>/<theme>.jpg. Run as the nova-wallpapers package is built
 # (packaging/nova-wallpapers), or by `make install-wallpapers`: the pictures
 # are made from the code and the palettes, never kept in git.
 #
@@ -11,10 +11,12 @@
 # nothing fails it: a theme without its wallpaper would show the wordmark
 # without a word, the installer's default (catppuccin) among them.
 #
-# 3840x2400, the ThinkPad P1's panel, crops to 16:9 and 21:9 with the row
-# whole. JPEG at quality 92 with its colors at full resolution (no chroma
-# subsampling): the dither that keeps the long gradients free of bands
-# survives it, at about a tenth of a PNG's size.
+# 3840x2400 (wallpaper::SHIPPED), the ThinkPad P1's panel, crops to 16:9 and
+# 21:9 with the fan whole; `nova-theme sharpen` draws the one in use again at
+# the screens' size. JPEG at quality 95, 97 on a light ground, with its
+# colors at full resolution (wallpaper::save): the rims stay crisp and the
+# dither that keeps the long gradients free of bands survives, at about a
+# tenth of a PNG's size.
 set -euo pipefail
 
 (($# >= 2)) || { echo "Usage: render <nova-theme> <out-dir> [<theme-dir>...]" >&2; exit 2; }
@@ -31,12 +33,8 @@ drawn=0
 for dir in "$@"; do
   theme=$(basename "$dir")
   [[ -f $dir/colors.toml ]] || { echo "render: $dir has no colors.toml" >&2; exit 1; }
-  "$engine" wallpaper "$dir/colors.toml" "$work/$theme.ppm" 3840x2400
-  # lint-patterns: decoder the picture the theme engine has just drawn
-  vips jpegsave "$work/$theme.ppm" "$work/$theme.jpg" \
-    --Q 92 --subsample-mode off --optimize-coding --keep none
+  "$engine" wallpaper "$dir/colors.toml" "$work/$theme.jpg" 3840x2400
   install -m644 "$work/$theme.jpg" "$out/$theme.jpg"
-  rm -f "$work/$theme.ppm"
   drawn=$((drawn + 1))
 done
 ((drawn > 0)) || { echo "render: no theme to draw a wallpaper for" >&2; exit 1; }

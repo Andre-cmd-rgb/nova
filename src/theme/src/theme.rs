@@ -21,6 +21,7 @@ use crate::palette::Palette;
 use crate::paths::Paths;
 use crate::picker;
 use crate::picture;
+use crate::sharp;
 use crate::template;
 
 /// "Tokyo Night" and "tokyo-night" name the same theme.
@@ -368,6 +369,11 @@ pub fn set(paths: &Paths, requested: &str) -> Result<()> {
     for dir in [paths.current(), rendered.clone()] {
         fs::create_dir_all(&dir).context(dir.display())?;
     }
+    // The screens' size, asked of Hyprland before the lock is taken and only
+    // for one of Nova's wallpapers, for which a copy drawn at that size is
+    // shown (crate::sharp).
+    let screens =
+        background::for_theme(paths, &name).and_then(|image| sharp::screens_for(paths, &image));
     let lock = fsutil::lock(&paths.lock_file())?;
 
     let mut stage = Stage::create(&rendered, &name)?;
@@ -411,9 +417,12 @@ pub fn set(paths: &Paths, requested: &str) -> Result<()> {
         }
     }
 
-    // Paths go through current/theme, so they survive the next render.
+    // Paths go through current/theme, so they survive the next render. Nova's
+    // wallpaper is shown drawn at the screens' size, if it has been already;
+    // if not, it is drawn in the background once the switch is done.
     let background =
         background::for_theme(paths, &name).unwrap_or_else(|| link.join("backgrounds/nova.svg"));
+    let background = sharp::sharpest(paths, &background, screens.as_deref());
     replace_symlink(&background, &paths.background())?;
 
     let colors = base64(&fs::read(link.join("colors.toml")).context("colors.toml")?);
@@ -440,6 +449,7 @@ pub fn set(paths: &Paths, requested: &str) -> Result<()> {
     if let Ok(mut child) = transition {
         let _ = child.wait();
     }
+    sharp::start(paths, screens, false);
     let _ = Command::new("nova-hook")
         .args(["theme-set", &name])
         .stdin(Stdio::null())
@@ -511,14 +521,21 @@ pub fn refresh(paths: &Paths) -> Result<()> {
         return Ok(());
     };
     let background = paths.background();
+    // A copy of Nova's wallpaper gone with the cache is not a background
+    // gone: the installed picture takes its place, and it is drawn again.
+    sharp::mend(paths);
     let gone = fs::symlink_metadata(&background).is_ok() && fs::metadata(&background).is_err();
     let kept = fs::read_to_string(paths.theme().join(MADE_FROM)).unwrap_or_default();
     if sources(paths, &name).is_empty() || (!gone && kept == made_from(paths, &name)) {
         // The render is as it should be; the lock's backdrop is made if it
         // is missing or of another picture (one set by a Nova from before
         // backdrops, or by hand), a moment's work once, and the greeter's
-        // mirror then has it too.
+        // mirror then has it too. Nova's wallpaper is drawn for the screens
+        // if they are new.
         let _ = backdrop::renew(paths, false);
+        if let Ok(shown) = fs::read_link(&background) {
+            sharp::start(paths, sharp::screens_for(paths, &shown), false);
+        }
         return Ok(());
     }
     set(paths, &name)

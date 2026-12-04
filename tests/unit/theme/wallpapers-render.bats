@@ -16,15 +16,18 @@ setup() {
     skip "needs vips (CI has it)"
   fi
   setup_scratch
-  # nova-theme wallpaper <colors.toml> <out> <WxH>: a 4x4 grey, or the
-  # engine's refusal where the palette's file says "refuse".
+  # nova-theme wallpaper <colors.toml> <out.jpg> <WxH>: a 4x4 grey, saved
+  # by vips as the engine does, or the engine's refusal where the palette's
+  # file says "refuse".
   ENGINE=$SCRATCH/nova-theme
   cat >"$ENGINE" <<'STUB'
 #!/bin/bash
 [[ $1 == wallpaper ]] || exit 2
 if grep -q refuse "$2"; then echo "nova-theme: $2: wallpaper: \"bleu\" is not a color" >&2; exit 1; fi
-printf 'P6\n4 4\n255\n' >"$3"
-head -c 48 /dev/zero | tr '\0' '\200' >>"$3"
+printf 'P6\n4 4\n255\n' >"$3.ppm"
+head -c 48 /dev/zero | tr '\0' '\200' >>"$3.ppm"
+vips copy "$3.ppm" "$3"
+rm "$3.ppm"
 STUB
   chmod +x "$ENGINE"
 }
