@@ -422,6 +422,29 @@ impl Folder {
         };
         fs::create_dir_all(above).context(above.display())?;
         let above = File::open(above).context(above.display())?;
+        Folder::open_in(above.as_fd(), name, links, dir.to_path_buf())
+    }
+
+    /// The folder <name> in it, made if it is missing, and never through a
+    /// link: opened from a Folder refusing links, no part of its path below
+    /// the user's own folders is one.
+    pub fn folder(&self, name: &str) -> Result<Folder> {
+        Folder::open_in(
+            self.fd.as_fd(),
+            OsStr::new(name),
+            Links::Refuse,
+            self.path.join(name),
+        )
+    }
+
+    /// <name> in the open folder <above>, made if it is missing; <dir> is
+    /// its path, for what is said of it.
+    fn open_in(
+        above: std::os::fd::BorrowedFd,
+        name: &OsStr,
+        links: Links,
+        dir: PathBuf,
+    ) -> Result<Folder> {
         let name = c_name(name).context(dir.display())?;
         // SAFETY: an open folder and a valid name.
         if unsafe { mkdirat(above.as_raw_fd(), name.as_ptr(), 0o755) } != 0 {
@@ -446,7 +469,7 @@ impl Folder {
         .map_err(|e| match e.raw_os_error() {
             // A link where none may be: O_DIRECTORY has it said as ENOTDIR.
             Some(ELOOP | ENOTDIR)
-                if fs::symlink_metadata(dir).is_ok_and(|m| m.file_type().is_symlink()) =>
+                if fs::symlink_metadata(&dir).is_ok_and(|m| m.file_type().is_symlink()) =>
             {
                 Error::new(format!(
                     "{}: a link, which is not followed here",
@@ -456,10 +479,7 @@ impl Folder {
             Some(ENOTDIR) => Error::new(format!("{}: not a folder", dir.display())),
             _ => Error::new(format!("{}: {e}", dir.display())),
         })?;
-        let folder = Folder {
-            fd,
-            path: dir.to_path_buf(),
-        };
+        let folder = Folder { fd, path: dir };
         folder.clear_stale();
         Ok(folder)
     }
@@ -510,7 +530,7 @@ impl Folder {
     }
 
     /// What <name> in it is, a link not followed; None where nothing is.
-    fn look(&self, name: &OsStr) -> io::Result<Option<fs::Metadata>> {
+    pub fn look(&self, name: &OsStr) -> io::Result<Option<fs::Metadata>> {
         match self.open_at(name, O_PATH, 0) {
             Ok(file) => file.metadata().map(Some),
             Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
@@ -554,6 +574,28 @@ impl Folder {
     /// <name> removed from it, a link as itself; a folder is left.
     pub fn remove(&self, name: &OsStr) -> io::Result<()> {
         self.unlink(name)
+    }
+
+    /// What the regular file <name> in it holds; a link is not followed.
+    pub fn read(&self, name: &OsStr) -> io::Result<Vec<u8>> {
+        let mut file = self.open_at(name, O_RDONLY | O_NONBLOCK | O_NOCTTY, 0)?;
+        if !file.metadata()?.is_file() {
+            return Err(io::Error::other("not a file"));
+        }
+        let mut bytes = Vec::new();
+        file.read_to_end(&mut bytes)?;
+        Ok(bytes)
+    }
+
+    /// <name> in it, written whole with <bytes>, over what had that name (a
+    /// link there replaced, never followed): first into a hidden file of its
+    /// own, so that no reader sees it half written.
+    pub fn write(&self, name: &OsStr, bytes: &[u8]) -> io::Result<()> {
+        let mut part = Part::new(self)?;
+        part.file.write_all(bytes)?;
+        self.rename(OsStr::from_bytes(part.name.as_bytes()), name)?;
+        part.kept = true;
+        Ok(())
     }
 
     /// The names in it.
@@ -865,6 +907,50 @@ impl Drop for Part<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A folder opened from a Folder refusing links is reached through no
+    /// link below the user's own folders; a file is written whole over what
+    /// had its name, a link replaced and not followed.
+    #[test]
+    fn a_folder_in_a_folder_is_reached_through_no_link() {
+        let dir = std::env::temp_dir().join(format!("nova-folder-{}", process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("theirs")).unwrap();
+        fs::create_dir_all(dir.join("home")).unwrap();
+        std::os::unix::fs::symlink(dir.join("theirs"), dir.join("home/nova")).unwrap();
+        let said = Folder::open(&dir.join("home/nova"), Links::Refuse)
+            .err()
+            .unwrap()
+            .message;
+        assert!(
+            said.ends_with("home/nova: a link, which is not followed here"),
+            "{said}"
+        );
+
+        fs::remove_file(dir.join("home/nova")).unwrap();
+        let nova = Folder::open(&dir.join("home/nova"), Links::Refuse).unwrap();
+        std::os::unix::fs::symlink(dir.join("theirs"), dir.join("home/nova/thumbnails")).unwrap();
+        let said = nova.folder("thumbnails").err().unwrap().message;
+        assert!(
+            said.ends_with("nova/thumbnails: a link, which is not followed here"),
+            "{said}"
+        );
+
+        let previews = nova.folder("previews").unwrap();
+        assert_eq!(previews.path(), dir.join("home/nova/previews"));
+        fs::write(dir.join("theirs/secret"), "key").unwrap();
+        std::os::unix::fs::symlink(
+            dir.join("theirs/secret"),
+            dir.join("home/nova/previews/a.svg"),
+        )
+        .unwrap();
+        assert!(previews.read(OsStr::new("a.svg")).is_err());
+        previews.write(OsStr::new("a.svg"), b"<svg/>").unwrap();
+        assert_eq!(previews.read(OsStr::new("a.svg")).unwrap(), b"<svg/>");
+        assert_eq!(fs::read(dir.join("theirs/secret")).unwrap(), b"key");
+        assert_eq!(previews.names(), [OsString::from("a.svg")]);
+        fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn without_renames_that_keep_or_hard_links_the_copy_is_made_only_where_none_is() {

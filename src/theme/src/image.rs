@@ -177,11 +177,12 @@ impl Edge {
 }
 
 /// The runtime folder, ready for this process's samples (`sample.<pid>.<kind>`,
-/// a copy of up to 256 MB, and `sample.<pid>.making`, vips's folder), each
+/// a copy of up to 256 MB, and `sample.<pid>.making`, vips's folder) and its
+/// thumbnails' folders (`sample.<pid>.<thumbnail>`, picker::generate), each
 /// removed once read: those a nova-theme killed midway left, of a process
 /// that is gone, are removed first. This one's own are replaced as they are
 /// made.
-fn samples_folder(runtime: &Path) -> Result<()> {
+pub fn samples_folder(runtime: &Path) -> Result<()> {
     fs::create_dir_all(runtime).context(runtime.display())?;
     for entry in fs::read_dir(runtime).context(runtime.display())?.flatten() {
         let Some(pid) = entry

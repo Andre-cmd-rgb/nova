@@ -5,6 +5,7 @@
 //! the old theme or the new one. Nothing here needs root: the greeter and Chrome
 //! follow through the user-owned mirror that nova-theme-apply keeps.
 
+use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
@@ -575,13 +576,14 @@ fn hold_previous_background(paths: &Paths) -> Option<PathBuf> {
 }
 
 /// One preview per theme: the wordmark in its palette, named `<theme>.svg` so
-/// the picker labels it with the theme's name. Files are rewritten only when
-/// they change, which keeps their thumbnails cached.
+/// the picker labels it with the theme's name, in Nova's state folder
+/// (picker::state_folder: never through a link). Files are rewritten only
+/// when they change, which keeps their thumbnails, and only previews are
+/// removed: those of themes no longer shown.
 fn previews(paths: &Paths) -> Result<Vec<PathBuf>> {
     let tpl = paths.share.join("wordmark/nova.svg.tpl");
     let wordmark = fs::read_to_string(&tpl).context(tpl.display())?;
-    let dir = paths.cache.join("theme-previews");
-    fs::create_dir_all(&dir).context(dir.display())?;
+    let folder = picker::state_folder(paths, "theme-previews")?;
 
     let names = list(paths);
     let mut previews = Vec::with_capacity(names.len());
@@ -590,19 +592,24 @@ fn previews(paths: &Paths) -> Result<Vec<PathBuf>> {
             continue;
         };
         let svg = template::render(&wordmark, &palette);
-        let path = dir.join(format!("{name}.svg"));
-        if fs::read_to_string(&path).ok().as_deref() != Some(svg.as_str()) {
-            write_atomic(&path, svg)?;
+        let file = OsString::from(format!("{name}.svg"));
+        if folder.read(&file).ok().as_deref() != Some(svg.as_bytes()) {
+            folder
+                .write(&file, svg.as_bytes())
+                .context(folder.path().join(&file).display())?;
         }
-        previews.push(path);
+        previews.push(folder.path().join(file));
     }
 
-    for e in fs::read_dir(&dir)
-        .context(dir.display())?
-        .filter_map(|e| e.ok())
-    {
-        if !previews.contains(&e.path()) {
-            let _ = fs::remove_file(e.path());
+    for file in folder.names() {
+        let theme = file.to_str().and_then(|f| f.strip_suffix(".svg"));
+        let shown = |t: &str| {
+            previews
+                .iter()
+                .any(|p| p.file_stem() == Some(OsStr::new(t)))
+        };
+        if theme.is_some_and(|t| slug(t).is_ok_and(|s| s == t) && !shown(t)) {
+            let _ = folder.remove(&file);
         }
     }
     Ok(previews)

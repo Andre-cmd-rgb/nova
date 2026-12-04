@@ -1,9 +1,10 @@
 //! The shell's image picker, driven over IPC.
 //!
 //! The picker shows small JPEG thumbnails, made once per image by vipsthumbnail
-//! and cached by path, size and mtime. It reports a choice by writing the
+//! and kept by path, size and mtime in ~/.local/state/nova/thumbnails. It reports a choice by writing the
 //! chosen path to a selection file and then creating a done file.
 
+use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
@@ -14,7 +15,9 @@ use std::time::{Duration, Instant, SystemTime};
 
 use crate::error::{bail, Context, Result};
 use crate::fsutil::{base64, fnv1a, remove_if_present};
+use crate::image;
 use crate::paths::Paths;
+use crate::picture::{Folder, Links};
 use crate::sandbox;
 
 pub struct Options {
@@ -137,23 +140,36 @@ fn session_in(environ: &[u8]) -> Session {
     session_of(&vars)
 }
 
+/// A folder <name> in Nova's state folder, opened refusing links from Nova's
+/// folder down (picture::Folder): the thumbnails and the theme picker's
+/// previews. Not ~/.cache, where they were: a Flatpak app given `xdg-cache`
+/// may write there, and could turn the folder into a link to one of the
+/// user's, whose files the pruning then deleted, or swap a thumbnail for a
+/// picture of its own for the shell to decode.
+pub fn state_folder(paths: &Paths, name: &str) -> Result<Folder> {
+    Folder::open(&paths.state, Links::Refuse)?.folder(name)
+}
+
 /// A thumbnail for each image, generated in parallel where missing; none for
 /// one whose thumbnail cannot be made, which the shell then shows by its
 /// name: it is never shown as itself, for the shell to decode (a picture in
 /// Wallpapers may be anything an app that can write to Pictures put there).
 pub fn thumbnails(paths: &Paths, images: &[PathBuf]) -> Vec<Option<PathBuf>> {
-    let dir = paths.cache.join("thumbnails");
-    if fs::create_dir_all(&dir).is_err() {
-        return vec![None; images.len()];
-    }
-    let planned: Vec<PathBuf> = images.iter().map(|i| thumbnail_path(&dir, i)).collect();
-    let missing: Vec<(&PathBuf, &PathBuf)> = images
+    let folder = match state_folder(paths, "thumbnails") {
+        Ok(folder) => folder,
+        Err(e) => {
+            eprintln!("nova-theme: {e}");
+            return vec![None; images.len()];
+        }
+    };
+    let planned: Vec<OsString> = images.iter().map(|i| thumbnail_name(i)).collect();
+    let missing: Vec<(&PathBuf, &OsString)> = images
         .iter()
         .zip(&planned)
-        .filter(|(_, t)| !t.exists())
+        .filter(|(_, t)| !folder.has_file(t))
         .collect();
 
-    if !missing.is_empty() {
+    if !missing.is_empty() && image::samples_folder(&paths.runtime).is_ok() {
         let next = AtomicUsize::new(0);
         let workers = thread::available_parallelism()
             .map_or(4, |n| n.get())
@@ -164,17 +180,17 @@ pub fn thumbnails(paths: &Paths, images: &[PathBuf]) -> Vec<Option<PathBuf>> {
                     while let Some((image, thumb)) =
                         missing.get(next.fetch_add(1, Ordering::Relaxed))
                     {
-                        generate(image, thumb);
+                        generate(paths, &folder, image, thumb);
                     }
                 });
             }
         });
     }
 
-    prune(&dir, &planned);
+    prune(&folder, &planned);
     planned
         .into_iter()
-        .map(|t| t.exists().then_some(t))
+        .map(|t| folder.has_file(&t).then(|| folder.path().join(t)))
         .collect()
 }
 
@@ -186,7 +202,8 @@ pub fn shown(thumbnail: &Option<PathBuf>) -> String {
         .unwrap_or_default()
 }
 
-fn thumbnail_path(dir: &Path, image: &Path) -> PathBuf {
+/// `<hash>.jpg`, by the image's path, size and time.
+fn thumbnail_name(image: &Path) -> OsString {
     let (size, mtime, nsec) =
         fs::metadata(image).map_or((0, 0, 0), |m| (m.size(), m.mtime(), m.mtime_nsec()));
     let hash = fnv1a(&[
@@ -195,15 +212,30 @@ fn thumbnail_path(dir: &Path, image: &Path) -> PathBuf {
         &mtime.to_le_bytes(),
         &nsec.to_le_bytes(),
     ]);
-    dir.join(format!("{hash:016x}.jpg"))
+    format!("{hash:016x}.jpg").into()
+}
+
+/// A name thumbnail_name gives, the only files pruned.
+fn is_thumbnail(name: &OsStr) -> bool {
+    name.to_str()
+        .and_then(|n| n.strip_suffix(".jpg"))
+        .is_some_and(|hash| {
+            hash.len() == 16 && hash.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+        })
 }
 
 /// Each vipsthumbnail runs single-threaded; the callers fan out one per image.
-/// It runs in a sandbox (crate::sandbox) and writes in a folder of its own,
-/// from which the thumbnail is moved once whole.
-fn generate(image: &Path, thumb: &Path) {
+/// It runs in a sandbox (crate::sandbox), writing in a folder of its own in
+/// the runtime folder (`sample.<pid>.<thumbnail>`, which image::samples_folder
+/// clears when a nova-theme killed midway left it), and the thumbnail is
+/// then written into <folder>, whole, as <name>.
+fn generate(paths: &Paths, folder: &Folder, image: &Path, name: &OsStr) {
     let image = std::path::absolute(image).unwrap_or_else(|_| image.to_path_buf());
-    let work = thumb.with_extension(format!("{}.making", process::id()));
+    let work = paths.runtime.join(format!(
+        "sample.{}.{}",
+        process::id(),
+        name.to_string_lossy()
+    ));
     let _ = fs::remove_dir_all(&work);
     if fs::create_dir(&work).is_err() {
         return;
@@ -218,23 +250,31 @@ fn generate(image: &Path, thumb: &Path) {
         .stderr(Stdio::null())
         .status()
         .is_ok_and(|s| s.success());
-    if made && tmp.is_file() && !tmp.is_symlink() {
-        let _ = fs::rename(&tmp, thumb);
+    if made && fs::symlink_metadata(&tmp).is_ok_and(|m| m.is_file()) {
+        if let Ok(bytes) = fs::read(&tmp) {
+            let _ = folder.write(name, &bytes);
+        }
     }
     let _ = fs::remove_dir_all(&work);
 }
 
-fn prune(dir: &Path, in_use: &[PathBuf]) {
-    let Ok(entries) = fs::read_dir(dir) else {
-        return;
-    };
+/// Thumbnails not in use and untouched for THUMBNAIL_MAX_AGE go; nothing in
+/// the folder but a thumbnail is ever removed.
+fn prune(folder: &Folder, in_use: &[OsString]) {
     let now = SystemTime::now();
-    for path in entries.filter_map(|e| e.ok().map(|e| e.path())) {
-        let old = fs::metadata(&path)
-            .and_then(|m| m.modified())
-            .is_ok_and(|t| now.duration_since(t).unwrap_or_default() > THUMBNAIL_MAX_AGE);
-        if old && !in_use.contains(&path) {
-            let _ = fs::remove_file(&path);
+    for name in folder.names() {
+        if !is_thumbnail(&name) || in_use.contains(&name) {
+            continue;
+        }
+        let old = folder
+            .look(&name)
+            .ok()
+            .flatten()
+            .filter(|m| m.is_file())
+            .and_then(|m| m.modified().ok())
+            .is_some_and(|t| now.duration_since(t).unwrap_or_default() > THUMBNAIL_MAX_AGE);
+        if old {
+            let _ = folder.remove(&name);
         }
     }
 }
