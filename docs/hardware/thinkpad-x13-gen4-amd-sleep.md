@@ -41,7 +41,7 @@ cat /sys/bus/platform/drivers/amd_pmc/*/smu_fw_version    # the SMU's firmware (
 journalctl -k -b | grep -E 'ath11k_pci.*fw_build_id|mt7921e.*(WM|HW/SW) Firmware'
 ```
 
-- **The SMU's firmware from 76.18.0 to 76.60.0** on a Phoenix may hang as it resumes, by AMD's tool: newer firmware fixes it, and `pcie_port_pm=off` on the boot line is the stopgap where none is offered yet. Lenovo ships the SMU's firmware inside the BIOS, so the BIOS update is the fix (Settings → Updates, or `fwupdmgr update`).
+- **The SMU's firmware from 76.18.0 to 76.60.0** on a Phoenix may hang as it resumes, by AMD's tool: newer firmware fixes it, and `pcie_port_pm=off` on the boot line is the stopgap where none is offered yet. Lenovo ships the SMU's firmware inside the BIOS, so the BIOS update is the fix (Settings → Software Update, or `fwupdmgr update`).
 - A BIOS update is also where Lenovo's fixes to the embedded controller come, which decides what wakes the computer (the charger, the lid, the battery's news).
 
 ## Wi-Fi

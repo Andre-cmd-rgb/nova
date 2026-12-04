@@ -105,9 +105,9 @@ The Qualcomm NFA725A runs `ath11k_pci` with its firmware from `linux-firmware`; 
 
 In this order, with the results added here and to the profile:
 
-1. **Update the firmware** (Settings → Updates, or `fwupdmgr update`): Lenovo's fixes for s2idle and the EC come that way.
+1. **Update the firmware** (Settings → Software Update, or `fwupdmgr update`): Lenovo's fixes for s2idle and the EC come that way.
 2. `nova doctor` and `cat /sys/class/dmi/id/{product_name,product_version,product_family}`: the profile is named (`thinkpad-x13-gen4-amd`), and the fields are as written here.
-3. **Sleep:** close the lid for ten minutes on battery, then `nova doctor` (hardware sleep reached?) and `sudo nova power doctor`; then plug and unplug the charger while asleep, and see whether it wakes.
+3. **Sleep:** close the lid for ten minutes on battery, then `nova sleep report` (how deep, and what it cost), `nova doctor` (hardware sleep reached?) and `sudo nova power doctor`; then plug and unplug the charger while asleep, and see whether it wakes.
 4. **Power:** `nova power status -v` in each mode; on battery at idle, the draw (`upower -d`, energy-rate) in Power Saver; plugged in, fan and heat in Performance under a build.
 5. **Graphics:** dictate once (Super+D), then its log (`journalctl --user -u nova-dictationd`) for the Radeon; a 4K video in Chrome, with `chrome://media-internals` naming a hardware decoder (`VaapiVideoDecoder`).
 6. **The panel:** 1.25 against 1.5 (Super+/ and Super+Alt+/, or Settings → Displays).
