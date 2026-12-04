@@ -192,6 +192,29 @@ le32() { od -An -tu4 --endian=little -j "$2" -N4 "$1" | tr -d ' '; }
   [ "$output" -eq 0 ]
 }
 
+# The mtree spec bsdtar reads names each file relative to the extension's
+# folder alone: the build's own folder, under TMPDIR, may hold anything.
+@test "a TMPDIR with a space, a backslash and an é makes the same bytes" {
+  build "$SCRATCH/plain"
+  mkdir -p "$SCRATCH/tmp dir\\é"
+  TMPDIR="$SCRATCH/tmp dir\\é" build "$SCRATCH/odd"
+  cmp "$SCRATCH/plain/nova-adblock.crx" "$SCRATCH/odd/nova-adblock.crx"
+}
+
+# A name the spec would have to escape is refused, in any locale: under
+# en_US.UTF-8 a range such as a-z can take in é.
+@test "a file name beyond plain ASCII stops the build, whatever the locale" {
+  local stub=$CARGO_TARGET_DIR/release/nova-adblock-rules
+  sed -i 's|^out=\$1; shift$|out=$1; shift; mkdir -p "$out"; echo "[]" >"$out/é.json"|' "$stub"
+  grep -qF 'é.json' "$stub"
+  local locale
+  for locale in C.UTF-8 en_US.UTF-8; do
+    LC_ALL=$locale run build "$SCRATCH/out-$locale"
+    [ "$status" -ne 0 ]
+    grep -qF 'é.json: a name the mtree spec would have to escape' "$SCRATCH/build.log"
+  done
+}
+
 @test "a ruleset the build made nothing for stops the build" {
   printf '#!/bin/sh\nexit 0\n' >"$CARGO_TARGET_DIR/release/nova-adblock-rules"
   run build "$SCRATCH/out"

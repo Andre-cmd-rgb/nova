@@ -59,7 +59,7 @@ key=$here/signing-key.pem
 openssl pkey -in "$key" -pubout -outform DER -out "$work/public.der"
 # The ID: the first 16 bytes of the public key's SHA-256, each hex digit
 # written as a letter from a to p.
-id=$(sha256sum "$work/public.der" | cut -c1-32 | tr '0-9a-f' 'a-p')
+id=$(sha256sum <"$work/public.der" | cut -c1-32 | tr '0-9a-f' 'a-p')
 
 manifest=$here/extension/manifest.json
 version=$(jq -er .version "$manifest")
@@ -100,14 +100,19 @@ jq --arg key "$(base64 -w0 "$work/public.der")" --slurpfile off "$work/exclusion
 # access and change times (Info-ZIP's "UT" field), and a file's change time
 # is when this build made it, which no touch can set.
 (cd "$ext" && find . -type f -printf '%P\n' | LC_ALL=C sort) >"$work/files"
-{
+# Each name as it is, relative to the extension's folder, where bsdtar
+# runs: no other path (TMPDIR's, which may hold a space or an é) goes into
+# the spec, and a name needs no escaping only in plain ASCII, whatever the
+# locale.
+(
+  LC_ALL=C
   echo '#mtree'
   while IFS= read -r file; do
     [[ $file =~ ^[A-Za-z0-9._/-]+$ ]] || die "$file: a name the mtree spec would have to escape"
-    printf '%s type=file mode=0644 uid=0 gid=0 time=315619200.0 contents=%s\n' "$file" "$ext/$file"
+    printf '%s type=file mode=0644 uid=0 gid=0 time=315619200.0\n' "$file"
   done <"$work/files"
-} >"$work/files.mtree"
-TZ=UTC bsdtar --format zip --options zip:compression=deflate -cf "$work/archive.zip" "@$work/files.mtree"
+) >"$work/files.mtree"
+(cd "$ext" && TZ=UTC bsdtar --format zip --options zip:compression=deflate -cf "$work/archive.zip" "@$work/files.mtree")
 
 # CRX3 (Chromium's components/crx_file/crx3.proto): "Cr24", the version 3
 # and the header's length (each 4 bytes, little-endian), the header, the zip.
@@ -130,7 +135,7 @@ field() { # <tag bytes...> -- <file>: a length-delimited field
   cat "$file"
 }
 # shellcheck disable=SC2046 # the ID's 16 bytes, a word each
-bytes $(sha256sum "$work/public.der" | cut -c1-32 | sed 's/../0x& /g') >"$work/crx_id"
+bytes $(sha256sum <"$work/public.der" | cut -c1-32 | sed 's/../0x& /g') >"$work/crx_id"
 field 0x0a -- "$work/crx_id" >"$work/signed_data"
 {
   printf 'CRX3 SignedData\0'
