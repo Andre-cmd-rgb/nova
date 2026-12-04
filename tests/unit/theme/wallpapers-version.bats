@@ -16,21 +16,48 @@ teardown() { [[ -z ${SCRATCH:-} ]] || teardown_scratch; }
 # The modules a Rust file names, a "<how> <name>" line each: crate::a,
 # self::a, super::a (up1; super::super::a is up2), the names of a group (use
 # crate::{a::b, c}), and a submodule of its own (mod a;). Comments are left
-# out; a use may span lines.
+# out, // and /* */, nested; a use may span lines; crate:: is a word of its
+# own (not my_crate::); a raw name (r#type) is the module type.
 references() { # file
   awk '
-    { sub(/\/\/.*/, ""); text = text " " $0 }
+    { text = text $0 "\n" }
     END {
+      # Comments out, each a space: from // to the line end, and /* to its
+      # */, nested as Rust nests them.
+      clean = ""; rest = text
+      while ((at = index(rest, "/")) > 0) {
+        next_char = substr(rest, at + 1, 1)
+        if (next_char == "/") {
+          clean = clean substr(rest, 1, at - 1) " "
+          end = index(substr(rest, at), "\n")
+          rest = end ? substr(rest, at + end) : ""
+        } else if (next_char == "*") {
+          clean = clean substr(rest, 1, at - 1) " "
+          rest = substr(rest, at + 2)
+          for (depth = 1; depth > 0 && rest != "";) {
+            opens = index(rest, "/*"); closes = index(rest, "*/")
+            if (!closes) rest = ""
+            else if (opens && opens < closes) { depth++; rest = substr(rest, opens + 2) }
+            else { depth--; rest = substr(rest, closes + 2) }
+          }
+        } else {
+          clean = clean substr(rest, 1, at)
+          rest = substr(rest, at + 1)
+        }
+      }
+      text = clean rest
+      gsub(/\n/, " ", text)
       rest = text
-      while (match(rest, /(crate|self|super)::/)) {
+      while (match(rest, /(^|[^A-Za-z0-9_#])(crate|self|super)::/)) {
         how = substr(rest, RSTART, RLENGTH - 2)
+        sub(/^[^a-z]/, "", how)
         rest = substr(rest, RSTART + RLENGTH)
         if (how == "super") {
           for (up = 1; substr(rest, 1, 7) == "super::"; up++) rest = substr(rest, 8)
           how = "up" up
         }
         if (substr(rest, 1, 1) != "{") {
-          if (match(rest, /^[A-Za-z_][A-Za-z0-9_]*/)) print how, substr(rest, 1, RLENGTH)
+          if (match(rest, /^(r#)?[A-Za-z_][A-Za-z0-9_]*/)) print how, raw(substr(rest, 1, RLENGTH))
           continue
         }
         # A group: the first name of each part at its own depth.
@@ -40,22 +67,23 @@ references() { # file
           if (c == "{") { if (++depth == 1) continue }
           if (c == "}" && --depth == 0) break
           if (depth != 1) continue
-          if (c == ",") { if (want && name != "") print how, name; want = 1; name = ""; continue }
+          if (c == ",") { if (want && name != "") print how, raw(name); want = 1; name = ""; continue }
           if (!want) continue
-          if (c ~ /[A-Za-z0-9_]/) name = name c
-          else if (name != "") { print how, name; want = 0; name = "" }
+          if (c ~ /[A-Za-z0-9_#]/) name = name c
+          else if (name != "") { print how, raw(name); want = 0; name = "" }
         }
-        if (name != "") print how, name
+        if (name != "") print how, raw(name)
         rest = substr(rest, i + 1)
       }
       rest = text
-      while (match(rest, /(^|[^A-Za-z0-9_])mod[ \t]+[A-Za-z_][A-Za-z0-9_]*[ \t]*;/)) {
+      while (match(rest, /(^|[^A-Za-z0-9_#])mod[ \t]+(r#)?[A-Za-z_][A-Za-z0-9_]*[ \t]*;/)) {
         found = substr(rest, RSTART, RLENGTH)
         sub(/^[^m]*mod[ \t]+/, "", found); sub(/[ \t]*;$/, "", found)
-        print "mod", found
+        print "mod", raw(found)
         rest = substr(rest, RSTART + RLENGTH)
       }
-    }' "$1" | grep -vE ' (self|crate)$' || true
+    }
+    function raw(name) { sub(/^r#/, "", name); return name }' "$1" | grep -vE ' (self|crate)$' || true
 }
 
 # The file of a module (wallpaper, or a submodule: wallpaper/inner).
@@ -127,6 +155,15 @@ fixture() {
   run modules_of "$SCRATCH/src" wallpaper
   [ "$status" -eq 0 ]
   [ "$(LC_ALL=C sort <<<"$output" | tr '\n' ' ')" = "color.rs fsutil.rs image.rs shade.rs wallpaper.rs " ]
+}
+
+@test "block comments, nested, are left out; crate:: inside a word is none; a raw name is its module" {
+  fixture \
+    wallpaper.rs $'/* crate::blocked /* nested crate::deeper */ still crate::inside */\nuse crate::{a};\nfn f() { my_crate::x(); notself::y(); }\nuse crate::r#type;\nuse crate::{r#loop, b};\nmod r#match;\n// see https://example.com/ /* crate::fine\nuse crate::c; // a /* in a line comment opens nothing' \
+    a.rs '' b.rs '' c.rs '' type.rs '' loop.rs '' wallpaper/match.rs '' blocked.rs '' deeper.rs '' inside.rs '' fine.rs '' x.rs ''
+  run modules_of "$SCRATCH/src" wallpaper
+  [ "$status" -eq 0 ]
+  [ "$(LC_ALL=C sort <<<"$output" | tr '\n' ' ')" = "a.rs b.rs c.rs loop.rs type.rs wallpaper.rs wallpaper/match.rs " ]
 }
 
 @test "a crate:: name that is no module of its own fails, naming it" {
