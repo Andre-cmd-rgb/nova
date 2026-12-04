@@ -1,0 +1,292 @@
+#!/usr/bin/env bats
+
+# WirePlumber's hook that moves sound to a new output as it is plugged in
+# (data/audio/wireplumber/new-output.lua). First in a PipeWire and a
+# WirePlumber of the test's own, with Nova's fragment as installed: no bus,
+# no device monitors, outputs made by hand. That shows WirePlumber loads it
+# and its history does the rest. Then the script alone, by lua, against
+# stand-ins for WirePlumber's API, for the outputs a test cannot make: the
+# display outputs of NVIDIA's, Intel's and AMD's cards, with or without a
+# monitor on them. Each run there is one look for the default output, as
+# WirePlumber makes at each change, with the outputs and routes a test gives
+# as a Lua table (SCENARIO).
+
+load ../test_helper
+
+script="$REPO_ROOT/data/audio/wireplumber/new-output.lua"
+fragment="$REPO_ROOT/data/audio/wireplumber/60-nova-new-output.conf"
+
+setup() {
+  setup_scratch
+  pids=()
+  export STATE="$SCRATCH/state" SCRIPT="$script"
+  : >"$STATE"
+  cat >"$SCRATCH/harness.lua" <<'EOF'
+local scenario = load ("return " .. os.getenv ("SCENARIO")) ()
+local function noop () end
+Log = { open_topic = function () return { info = noop, debug = noop, warning = noop, notice = noop } end }
+Constraint = function (t) return t end
+EventInterest = function (t) return t end
+Json = { Object = function (t) return { to_string = function () return '{"name":"' .. t.name .. '"}' end } end }
+
+-- The state file, a key=value a line.
+State = function ()
+  return {
+    load = function ()
+      local t = {}
+      for line in io.lines (os.getenv ("STATE")) do
+        local k, v = line:match ("^([^=]+)=(.*)$")
+        if k then t [k] = v end
+      end
+      return t
+    end,
+    save_after_timeout = function (_, t)
+      local keys = {}
+      for k in pairs (t) do keys [#keys + 1] = k end
+      table.sort (keys)
+      local f = io.open (os.getenv ("STATE"), "w")
+      for _, k in ipairs (keys) do f:write (k .. "=" .. t [k] .. "\n") end
+      f:close ()
+    end,
+  }
+end
+
+local hook
+SimpleEventHook = function (t) return { register = function () hook = t end } end
+dofile (os.getenv ("SCRIPT"))
+
+-- Devices by id, each with its routes; the metadata's writes.
+local written = {}
+local devices = {}
+for id, routes in pairs (scenario.devices or {}) do
+  devices [id] = {
+    iterate_params = function (_, which)
+      local i = 0
+      return function ()
+        i = i + 1
+        local r = routes [i]
+        if which ~= "Route" or not r then return nil end
+        return { parse = function () return { pod_type = "Object", object_id = "Route", properties = r } end }
+      end
+    end,
+  }
+end
+local oms = {
+  device = { lookup = function (_, c) return devices [tonumber (c [1] [3])] end },
+  metadata = { lookup = function () return { set = function (_, _, key, _, value) written [#written + 1] = key .. " " .. value end } end },
+}
+local data = { ["available-nodes"] = { parse = function () return scenario.nodes end } }
+local event = {
+  get_properties = function () return { ["default-node.type"] = scenario.kind or "audio.sink" } end,
+  get_data = function (_, k) return data [k] end,
+  set_data = function (_, k, v) data [k] = v end,
+  get_source = function () return { call = function (_, _, which) return oms [which] end } end,
+}
+
+-- The hook is one among WirePlumber's that pick the default output: it waits
+-- for theirs, comes before the one that applies it, and only for outputs.
+assert (hook.name == "nova/new-output")
+assert (hook.before == "default-nodes/apply-default-node")
+local wants_sinks = false
+for _, c in ipairs (hook.interests [1]) do
+  if c [1] == "default-node.type" and c [3] == "audio.sink" then wants_sinks = true end
+end
+assert (wants_sinks)
+hook.execute (event)
+for _, line in ipairs (written) do print ("wrote " .. line) end
+print ("selected " .. tostring (data ["selected-node"]))
+EOF
+}
+
+teardown() {
+  local pid
+  for pid in "${pids[@]}"; do kill "$pid" 2>/dev/null || true; done
+  for pid in "${pids[@]}"; do wait "$pid" 2>/dev/null || true; done
+  teardown_scratch
+}
+
+# A PipeWire and a WirePlumber of the test's own; Nova's files where the
+# package puts them, under a share directory of the test's.
+wireplumber_up() {
+  command -v pipewire wireplumber pw-cli pw-metadata wpctl >/dev/null || { echo "needs pipewire and wireplumber" >&2; return 1; }
+  local share=$SCRATCH/share/wireplumber
+  install -Dm644 "$script" "$share/scripts/nova/new-output.lua"
+  install -Dm644 "$fragment" "$share/wireplumber.conf.d/60-nova-new-output.conf"
+  mkdir -p "$SCRATCH/home/.config/wireplumber/wireplumber.conf.d" "$SCRATCH/home/.local/state"
+  cat >"$SCRATCH/home/.config/wireplumber/wireplumber.conf.d/10-test.conf" <<'CONF'
+wireplumber.profiles = {
+  main = {
+    monitor.alsa = disabled
+    monitor.alsa-midi = disabled
+    monitor.bluez = disabled
+    monitor.bluez-midi = disabled
+    monitor.bluez.seat-monitoring = disabled
+    monitor.v4l2 = disabled
+    monitor.libcamera = disabled
+    support.dbus = disabled
+    support.reserve-device = disabled
+    support.portal-permissionstore = disabled
+    support.logind = disabled
+  }
+}
+CONF
+  run_env=(env -i HOME="$SCRATCH/home" XDG_RUNTIME_DIR="$XDG_RUNTIME_DIR" PIPEWIRE_RUNTIME_DIR="$XDG_RUNTIME_DIR"
+    XDG_CONFIG_HOME="$SCRATCH/home/.config" XDG_STATE_HOME="$SCRATCH/home/.local/state"
+    XDG_DATA_HOME="$SCRATCH/home/.local/share" XDG_DATA_DIRS="$SCRATCH/share:/usr/share"
+    DBUS_SESSION_BUS_ADDRESS=unix:path=/nonexistent/nova-test-bus PATH=/usr/bin PIPEWIRE_LOG_SYSTEMD=false)
+  "${run_env[@]}" pipewire >"$SCRATCH/pipewire.log" 2>&1 &
+  pids+=($!)
+  local _
+  for _ in {1..100}; do [ -S "$XDG_RUNTIME_DIR/pipewire-0" ] && break; sleep 0.1; done
+  "${run_env[@]}" WIREPLUMBER_DEBUG=2,s-nova-new-output:4 wireplumber >"$SCRATCH/wireplumber.log" 2>&1 &
+  pids+=($!)
+  for _ in {1..100}; do grep -q 'loading components, closing' "$SCRATCH/wireplumber.log" 2>/dev/null && return 0; sleep 0.1; done
+  # WIREPLUMBER_DEBUG=2 is quiet about the end of loading: the metadata is
+  # the sign WirePlumber is up.
+  for _ in {1..100}; do pw pw-metadata -n default 0 >/dev/null 2>&1 && return 0; sleep 0.1; done
+  echo "WirePlumber did not start" >&2
+  cat "$SCRATCH/wireplumber.log" >&2
+  return 1
+}
+
+pw() { timeout 10 "${run_env[@]}" "$@"; }
+
+# An output as a USB device's sound shows to WirePlumber, or the laptop's.
+sink() { # name [bus] [priority]
+  pw pw-cli create-node adapter "{ factory.name = support.null-audio-sink node.name = $1 media.class = Audio/Sink object.linger = true audio.position = [ FL FR ] priority.session = ${3:-1000} ${2:+device.bus = $2} }" >/dev/null
+}
+unplug() { # name
+  local id
+  id=$(pw pw-cli ls Node | awk -v n="$1" '/^\tid /{ id = $2; sub(",", "", id) } $0 ~ "node.name = \"" n "\"" { print id }')
+  pw pw-cli destroy "$id" >/dev/null
+}
+choose() { # name: as the volume menu does
+  local id
+  id=$(pw pw-cli ls Node | awk -v n="$1" '/^\tid /{ id = $2; sub(",", "", id) } $0 ~ "node.name = \"" n "\"" { print id }')
+  pw wpctl set-default "$id"
+}
+# The output sound plays on, waited for a while to become the one wanted.
+default_is() { # name
+  local now='' _
+  for _ in {1..50}; do
+    now=$(pw pw-metadata -n default 0 default.audio.sink 2>/dev/null | sed -n "s/.*value:'{\"name\":\"\([^\"]*\)\"}'.*/\1/p")
+    [ "$now" = "$1" ] && return 0
+    sleep 0.1
+  done
+  echo "the default output is '$now', not '$1'" >&2
+  return 1
+}
+
+@test "WirePlumber loads it; a dock's sound plugged in is the default, unplugged the one before, and the user's choice stays" {
+  wireplumber_up
+  sink speakers "" 1009
+  default_is speakers
+  choose speakers
+  sink dock usb 900
+  default_is dock
+  unplug dock
+  default_is speakers
+  sink dock usb 900
+  default_is dock
+  choose speakers
+  default_is speakers
+  unplug dock
+  sink dock usb 900
+  sleep 0.5
+  default_is speakers
+  sink headset usb 800
+  default_is headset
+  # What was offered is kept across restarts, a moment later.
+  local _
+  for _ in {1..50}; do grep -qx 'dock=usb' "$SCRATCH/home/.local/state/wireplumber/nova-new-output" 2>/dev/null && break; sleep 0.1; done
+  grep -qx 'dock=usb' "$SCRATCH/home/.local/state/wireplumber/nova-new-output"
+  ! grep -i 'new-output' "$SCRATCH/wireplumber.log" | grep -i 'error\|fail\|warn'
+}
+
+@test "turned off in the user's profile, it does nothing" {
+  printf '%s\n' 'wireplumber.profiles = { main = { hooks.nova.new-output = disabled } }' >"$SCRATCH/off.conf"
+  mkdir -p "$SCRATCH/home/.config/wireplumber/wireplumber.conf.d"
+  cp "$SCRATCH/off.conf" "$SCRATCH/home/.config/wireplumber/wireplumber.conf.d/90-off.conf"
+  wireplumber_up
+  sink speakers "" 1009
+  choose speakers
+  default_is speakers
+  sink dock usb 900
+  sleep 1
+  default_is speakers
+}
+
+look() { SCENARIO="$1" run lua "$SCRATCH/harness.lua"; }
+
+# The speakers (behind Nova's tuning), and the NVIDIA card's HDMI output with
+# a Lenovo monitor on it: SPA's route info, a count and key-value pairs.
+SPEAKERS='{ ["node.name"] = "nova_speaker_tuning", ["priority.session"] = "0" }'
+nvidia() { # monitor available
+  printf '%s' "nodes = { $SPEAKERS, { [\"node.name\"] = \"alsa_output.pci-0000_01_00.1.hdmi-stereo\", [\"device.id\"] = \"66\", [\"card.profile.device\"] = \"4\", [\"device.bus\"] = \"pci\", [\"priority.session\"] = \"696\" } },
+    devices = { [66] = { { device = 4, name = \"hdmi-output-0\", direction = \"Output\", available = \"$2\",
+      info = { 4, \"port.type\", \"hdmi\", \"device.product.name\", \"$1\" } } } }"
+}
+
+@test "a monitor's sound, plugged in: the default, as if chosen" {
+  look "{ $(nvidia L27h-4A yes) }"
+  [ "$status" -eq 0 ]
+  [ "${lines[0]}" = 'wrote default.configured.audio.sink {"name":"alsa_output.pci-0000_01_00.1.hdmi-stereo"}' ]
+  [ "${lines[1]}" = 'selected alsa_output.pci-0000_01_00.1.hdmi-stereo' ]
+  grep -q '^alsa_output.pci-0000_01_00.1.hdmi-stereo_L27h-4A=display$' "$STATE"
+}
+
+@test "once: an output the user then left stays left, plugged in again or not" {
+  look "{ $(nvidia L27h-4A yes) }"
+  look "{ $(nvidia L27h-4A yes) }"
+  [ "$status" -eq 0 ]
+  [ "$output" = 'selected nil' ]
+}
+
+@test "another monitor on the same port is a new output" {
+  look "{ $(nvidia L27h-4A yes) }"
+  look "{ $(nvidia 'DELL U2723QE' yes) }"
+  [ "${lines[1]}" = 'selected alsa_output.pci-0000_01_00.1.hdmi-stereo' ]
+  grep -q '^alsa_output.pci-0000_01_00.1.hdmi-stereo_DELL_U2723QE=display$' "$STATE"
+}
+
+@test "a display port whose jack cannot tell, or says no monitor, is no new output" {
+  look "{ $(nvidia L27h-4A unknown) }"
+  [ "$output" = 'selected nil' ]
+  look "{ $(nvidia L27h-4A no) }"
+  [ "$output" = 'selected nil' ]
+  [ ! -s "$STATE" ]
+}
+
+# Intel's SOF card through UCM, its display outputs always there, a port per
+# output; AMD's Radeon one through ALSA's own profiles, its info a table by key.
+@test "Intel's and AMD's display outputs, by the port's type or its name" {
+  look '{ nodes = { { ["node.name"] = "alsa_output.pci-0000_00_1f.3-platform-skl_hda_dsp_generic.HiFi__HDMI1__sink", ["device.id"] = "84", ["card.profile.device"] = "2" } },
+    devices = { [84] = { { device = 2, name = "[Out] HDMI1", description = "HDMI / DisplayPort 1 Output", available = "yes", info = { 3, "device.icon_name", "video-display" } } } } }'
+  [ "${lines[1]}" = 'selected alsa_output.pci-0000_00_1f.3-platform-skl_hda_dsp_generic.HiFi__HDMI1__sink' ]
+  look '{ nodes = { { ["node.name"] = "alsa_output.pci-0000_c4_00.1.hdmi-stereo-extra2", ["device.id"] = "51", ["card.profile.device"] = "7" } },
+    devices = { [51] = { { device = 3, name = "hdmi-output-0", available = "no", info = { ["port.type"] = "hdmi" } },
+                         { device = 7, name = "hdmi-output-2", available = "yes", info = { ["port.type"] = "hdmi", ["device.product.name"] = "LG HDR 4K" } } } } }'
+  [ "${lines[1]}" = 'selected alsa_output.pci-0000_c4_00.1.hdmi-stereo-extra2' ]
+}
+
+@test "a dock's own sound, or a USB headset: new; a dock's display before its sound" {
+  look "{ nodes = { $SPEAKERS, { [\"node.name\"] = \"alsa_output.usb-Lenovo_ThinkPad_Dock_USB_Audio-00.analog-stereo\", [\"device.bus\"] = \"usb\", [\"priority.session\"] = \"1009\" } } }"
+  [ "${lines[1]}" = 'selected alsa_output.usb-Lenovo_ThinkPad_Dock_USB_Audio-00.analog-stereo' ]
+  : >"$STATE"
+  look "{ $(nvidia L27h-4A yes | sed 's/^nodes = { /nodes = { { ["node.name"] = "alsa_output.usb-Dock-00.analog-stereo", ["device.bus"] = "usb", ["priority.session"] = "1009" }, /') }"
+  [ "${lines[1]}" = 'selected alsa_output.pci-0000_01_00.1.hdmi-stereo' ]
+  grep -q '^alsa_output.usb-Dock-00.analog-stereo=usb$' "$STATE"
+  look "{ $(nvidia L27h-4A yes | sed 's/^nodes = { /nodes = { { ["node.name"] = "alsa_output.usb-Dock-00.analog-stereo", ["device.bus"] = "usb", ["priority.session"] = "1009" }, /') }"
+  [ "$output" = 'selected nil' ]
+}
+
+@test "the laptop's speakers, Bluetooth and a filter's sink are no new output; nor is a microphone" {
+  look "{ nodes = { $SPEAKERS,
+    { [\"node.name\"] = \"alsa_output.pci-0000_00_1f.3-platform-skl_hda_dsp_generic.HiFi__Speaker__sink\", [\"device.id\"] = \"84\", [\"card.profile.device\"] = \"6\", [\"device.bus\"] = \"pci\" },
+    { [\"node.name\"] = \"bluez_output.00_1B_66_05_72_C4.1\", [\"device.bus\"] = \"bluetooth\" } },
+    devices = { [84] = { { device = 6, name = \"[Out] Speaker\", available = \"unknown\", info = { 2, \"port.type\", \"speaker\" } } } } }"
+  [ "$output" = 'selected nil' ]
+  [ ! -s "$STATE" ]
+  look "{ kind = \"audio.source\", $(nvidia L27h-4A yes) }"
+  [ "$output" = 'selected nil' ]
+}

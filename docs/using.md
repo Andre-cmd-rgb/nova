@@ -170,6 +170,10 @@ On the lock screen the screen turns off five minutes after the lock or the last 
 
 Settings → Printers. A modern USB or network printer needs no setting up; an older one is added with Add Printer. A printer out of paper or ink says so in a notification while it prints.
 
+### Sound on a display or a dock
+
+Plug in a monitor with speakers, a dock with its own sound or a USB headset, and the sound moves to it; unplug it, and the sound goes back to the output before it. Pick another output in Settings → Sound while it is plugged in, and that choice stays: plugged in again, it gets the sound only if you pick it again. Another monitor on the same port counts as new. To turn this off, put `wireplumber.profiles = { main = { hooks.nova.new-output = disabled } }` in a file in `~/.config/wireplumber/wireplumber.conf.d/`.
+
 ## Apps that come with Nova
 
 | App | For |

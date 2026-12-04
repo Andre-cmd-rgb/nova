@@ -81,10 +81,12 @@ jobs:
           # fingerprint (tests/unit/session/pam.bats).
           # python: tests/qml/stubs/dbus-app, an app's tray icon or notification
           # on a test's own bus; flatpak brings it too.
+          # wireplumber: Nova's hook that moves the sound to an output as it is
+          # plugged in, in a WirePlumber of the test's own (tests/unit/cli/audio-new-output.bats).
           printf '\n[multilib]\nInclude = /etc/pacman.d/mirrorlist\n' >>/etc/pacman.conf
           pacman -Syu --noconfirm --needed git sudo shellcheck actionlint bats parallel jq lua rust qt6-declarative \
             quickshell ttf-jetbrains-mono-nerd noto-fonts sway grim mesa gnome-keyring glib2 libsecret socat libpulse tzdata dbus gtk3 cmark-gfm \
-            archlinux-appstream-data flatpak librsvg xorg-xcursorgen hyprcursor xdg-utils libvips libheif rsync shared-mime-info zram-generator pipewire-audio uwsm polkit python
+            archlinux-appstream-data flatpak librsvg xorg-xcursorgen hyprcursor xdg-utils libvips libheif rsync shared-mime-info zram-generator pipewire-audio uwsm polkit python wireplumber
           # en_US.UTF-8, as the image has the C locales alone: one whose
           # [0-9a-f] takes other digits (tests/unit/cli/patch-ram.bats), whose
           # order is not C's (tests/unit/hardware/profiles.bats), and whose a-z
