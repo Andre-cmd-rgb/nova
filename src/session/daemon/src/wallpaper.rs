@@ -37,6 +37,9 @@
 //!   each app, once, which says nothing of the picture.
 //! - One request at a time: another while one is under way is answered 2 at
 //!   once, so an app cannot pile cards, copies and theme changes up.
+//! - After a no, or a card left unanswered, the same app's requests are
+//!   answered 1 for half a minute, with no card: it cannot put the card up
+//!   again at once.
 //! - The request's Close ends it: the card goes, and nothing is copied or set
 //!   unless that had begun already. nova-theme is given a minute.
 
@@ -48,7 +51,7 @@ use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{FileExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use nova_sd::Value;
 
@@ -122,6 +125,40 @@ const PATIENCE: Duration = Duration::from_secs(60);
 /// How long the card waits for a yes: one left open sets nothing, and lets
 /// the requests after it be asked.
 pub const WAIT: Duration = Duration::from_secs(120);
+
+/// How long an app's requests are refused, with no card, after a no.
+const COOL: Duration = Duration::from_secs(30);
+
+/// The apps said no to (or whose card was left unanswered), by app id, and
+/// when: each is refused at once until <cool> has passed.
+struct Nos {
+    cool: Duration,
+    said: Mutex<Vec<(String, Instant)>>,
+}
+
+impl Nos {
+    const fn new(cool: Duration) -> Nos {
+        Nos {
+            cool,
+            said: Mutex::new(Vec::new()),
+        }
+    }
+
+    fn cooling(&self, app_id: &str) -> bool {
+        let mut said = self.said.lock().unwrap_or_else(|e| e.into_inner());
+        said.retain(|(_, at)| at.elapsed() < self.cool);
+        said.iter().any(|(app, _)| app == app_id)
+    }
+
+    fn said_no(&self, app_id: &str) {
+        let mut said = self.said.lock().unwrap_or_else(|e| e.into_inner());
+        said.retain(|(app, _)| app != app_id);
+        said.push((app_id.to_owned(), Instant::now()));
+    }
+}
+
+/// The session's: one for every request.
+static NOS: Nos = Nos::new(COOL);
 
 /// A request's Close, heard on the bus's thread while its answer runs on a
 /// thread of its own: the card it may be on, and whether it was closed.
@@ -322,10 +359,10 @@ pub fn question(app: &str, real: &Path, home: Option<&Path>) -> Ask {
 /// copied and set; <stop> is its Close.
 pub fn answer(ctx: &Context, request: &Request, app: &str, stop: &Stop) -> u32 {
     let home = std::env::var_os("HOME").map(PathBuf::from);
-    answer_within(ctx, request, app, stop, home.as_deref(), WAIT)
+    answer_within(ctx, request, app, stop, home.as_deref(), WAIT, &NOS)
 }
 
-/// answer(), the card waiting <wait> for a yes.
+/// answer(), the card waiting <wait> for a yes, an app said no to in <nos>.
 fn answer_within(
     ctx: &Context,
     request: &Request,
@@ -333,9 +370,13 @@ fn answer_within(
     stop: &Stop,
     home: Option<&Path>,
     wait: Duration,
+    nos: &Nos,
 ) -> u32 {
     if request.set_on == SetOn::Lockscreen {
         return ENDED;
+    }
+    if nos.cooling(&request.app_id) {
+        return CANCELLED;
     }
     let Some(picture) = open(&request.path) else {
         return ENDED;
@@ -355,7 +396,11 @@ fn answer_within(
     // None when it was cancelled, closed, or left: dropped, the card goes.
     let answer = dialog.answer_within(wait);
     stop.answered();
-    if answer.is_none() || stop.stopped() {
+    if stop.stopped() {
+        return CANCELLED;
+    }
+    if answer.is_none() {
+        nos.said_no(&request.app_id);
         return CANCELLED;
     }
     dialog.done();
@@ -482,6 +527,7 @@ mod tests {
                         &Stop::default(),
                         Some(&home),
                         wait,
+                        &Nos::new(Duration::ZERO),
                     );
                     assert_eq!(got, code, "{} preview {preview}", file.display());
                 };
@@ -541,6 +587,7 @@ mod tests {
                 &Stop::default(),
                 Some(&home),
                 Duration::from_secs(5),
+                &Nos::new(Duration::ZERO),
             );
             assert_eq!(got, ENDED, "{}", path.display());
         };
@@ -561,7 +608,8 @@ mod tests {
                 "Photos",
                 &Stop::default(),
                 Some(&home),
-                Duration::from_secs(5)
+                Duration::from_secs(5),
+                &Nos::new(Duration::ZERO),
             ),
             ENDED
         );
@@ -584,6 +632,7 @@ mod tests {
                 &Stop::default(),
                 Some(&home),
                 Duration::from_secs(5),
+                &Nos::new(Duration::ZERO),
             )
         };
         assert_eq!(ask(&ctx), CANCELLED);
@@ -723,6 +772,7 @@ mod tests {
                 &Stop::default(),
                 Some(&home),
                 Duration::from_secs(5),
+                &Nos::new(Duration::ZERO),
             )
         };
         for path in [
@@ -755,6 +805,65 @@ mod tests {
                 "ffd8ff".to_owned()
             ]
         );
+    }
+
+    #[test]
+    fn after_a_no_the_app_is_refused_a_while_with_no_card() {
+        let dir = scratch("wallpaper-cool");
+        let ctx = context(&dir);
+        let home = dir.join("home");
+        nova_theme(&dir, 0);
+        let sea = picture(&home, "Pictures/sea.jpg");
+        let card = Card::listen(
+            &ctx.runtime,
+            &[Some("cancel"), Some("{}"), None, Some("{}")],
+        );
+        let nos = Nos::new(Duration::from_millis(500));
+        let asked = |app_id: &str, wait: Duration| {
+            let request = Request {
+                app_id: app_id.to_owned(),
+                ..request(&sea, false)
+            };
+            answer_within(
+                &ctx,
+                &request,
+                "Photos",
+                &Stop::default(),
+                Some(&home),
+                wait,
+                &nos,
+            )
+        };
+        let asks = || {
+            card.lines()
+                .iter()
+                .filter(|(_, l)| l.starts_with(r#"{"type":"ask""#))
+                .count()
+        };
+        let long = Duration::from_secs(5);
+        assert_eq!(asked("org.example.Photos", long), CANCELLED);
+        let said_no = Instant::now();
+        assert_eq!(asks(), 1);
+        // Asked again at once: no, with no card.
+        assert_eq!(asked("org.example.Photos", long), CANCELLED);
+        assert_eq!(asks(), 1);
+        // Another app is asked.
+        assert_eq!(asked("org.example.Viewer", long), SET);
+        assert_eq!(asks(), 2);
+        // A card left unanswered is a no too.
+        assert_eq!(
+            asked("org.example.Left", Duration::from_millis(200)),
+            CANCELLED
+        );
+        assert_eq!(asked("org.example.Left", long), CANCELLED);
+        assert_eq!(asks(), 3);
+        // Once the while is over, the app is asked again.
+        wait_until("the first app's while over", || {
+            !nos.cooling("org.example.Photos")
+        });
+        assert!(said_no.elapsed() >= Duration::from_millis(500));
+        assert_eq!(asked("org.example.Photos", long), SET);
+        assert_eq!(asks(), 4);
     }
 
     #[test]
