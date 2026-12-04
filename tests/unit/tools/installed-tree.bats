@@ -251,3 +251,56 @@ ENVIRONMENT=(
   done < <(root_programs)
   [ "${#wrong[@]}" -eq 0 ] || { printf 'a seam the guard does not drop: %s\n' "${wrong[@]}"; false; }
 }
+
+# The programs that run themselves as root through sudo or pkexec, for a half
+# of theirs (nova usb's writer: sudo "$BASH" "$self" write <plan>).
+self_elevated() {
+  local file
+  while IFS= read -r file; do
+    head -n 1 "$file" | grep -q bash || continue
+    if grep -v '^[[:space:]]*#' "$file" | grep -qE '(sudo|pkexec)[^#]*"\$self"'; then echo "${file#"$ROOT"}"; fi
+  done < <(find "$ROOT/usr/bin" "$ROOT/usr/lib/nova" -type f -perm -u+x)
+}
+
+# A command that installs, mounts or runs a file as root: pacman's -U, a loop
+# mount or losetup, a chroot or systemd-nspawn into one (nova usb runs the
+# ISO's installer in a chroot). Text cannot see one run through a variable
+# or a function of another name, nor a script read with source.
+FILE_SINKS='(^|[[:space:];&|(])(pacman[[:space:]][^#]*-U\b|pacman[[:space:]][^#]*--upgrade|losetup|mount[[:space:]][^#]*\bloop\b|(arch-)?chroot[[:space:]]|systemd-nspawn)'
+# The root programs with one, each with the test that shows it copies what an
+# account hands it into a folder of root's own and checks that copy, never
+# the account's file, which its owner could change until root reads it
+# (nova-patch-apply's "a copy is checked, not its source"; the security
+# sweep of 2026-12-04, B2 and B8): path|test file|test name. Each copies
+# with cp -RP, which copies a link as a link and a FIFO or a device as one,
+# neither followed nor read: a plain cp of a FIFO swapped in hangs root.
+ROOT_COPIES=(
+  "/usr/lib/nova/bin/nova-update-apply|tests/unit/cli/update-apply.bats|nothing of a package is read before root copies it: one swapped for a FIFO or a link meanwhile is refused at once"
+  "/usr/lib/nova/bin/nova-usb|tests/unit/installer/usb.bats|the writer's ISO is a copy of root's own, checked there against the hash the wizard saw and Nova's signature"
+)
+
+@test "every root program that installs, mounts or runs a file checks a copy of root's own, as its test shows" {
+  local path file entry tests name found=0 wrong=()
+  while IFS= read -r path; do
+    file=$ROOT$path
+    [[ -f $file ]] && head -n 1 "$file" | grep -q bash || continue
+    grep -v '^[[:space:]]*#' "$file" | grep -qE "$FILE_SINKS" || continue
+    found=$((found + 1))
+    if ! entry=$(printf '%s\n' "${ROOT_COPIES[@]}" | grep -m 1 -F "$path|"); then
+      wrong+=("$path: installs, mounts or runs a file as root, and ROOT_COPIES names no test that it checks a copy of root's own")
+      continue
+    fi
+    IFS='|' read -r _ tests name <<<"$entry"
+    grep -qxF "@test \"$name\" {" "$REPO_ROOT/$tests" || wrong+=("$path: $tests has no test \"$name\"")
+    grep -v '^[[:space:]]*#' "$file" | grep -qE '(^|[[:space:];&|(])cp[[:space:]]+-RP[[:space:]]' ||
+      wrong+=("$path: copies nothing with cp -RP, which neither follows a link nor reads a FIFO")
+  done < <({ root_programs; self_elevated; } | sort -u)
+  [ "${#wrong[@]}" -eq 0 ] || { printf '%s\n' "${wrong[@]}"; false; }
+  # Both, and each entry still one of them.
+  [ "$found" -ge 2 ]
+  for entry in "${ROOT_COPIES[@]}"; do
+    path=${entry%%|*}
+    grep -v '^[[:space:]]*#' "$ROOT$path" | grep -qE "$FILE_SINKS" || wrong+=("$path is named in ROOT_COPIES, and has no such command")
+  done
+  [ "${#wrong[@]}" -eq 0 ] || { printf '%s\n' "${wrong[@]}"; false; }
+}
