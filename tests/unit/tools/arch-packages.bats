@@ -99,9 +99,27 @@ packages() { "$REPO_ROOT/tools/arch-packages" --release "$SCRATCH/release.toml" 
 
 # The release caches what this fetches under a key of the files it reads, so
 # a change to one the key leaves out would ship a stale ISO's packages.
+# Which of <files> the key's globs leave out, matched as GitHub's hashFiles
+# matches them: each glob expanded from the checkout, ** any number of
+# folders deep (none too), * and ? within one name. [[ $file == $glob ]]
+# would let * cross a /, so a glob too shallow would pass.
+left_out() { # glob... -- file...
+  local glob file
+  local -A taken=()
+  shopt -s globstar nullglob
+  while (($#)) && [[ $1 != -- ]]; do
+    glob=$1
+    shift
+    # shellcheck disable=SC2206 # a glob, expanded on purpose
+    for file in $glob; do taken[$file]=1; done
+  done
+  shift
+  for file in "$@"; do [[ -v taken[$file] ]] || echo "$file"; done
+}
+
 @test "the release's cache key covers every file of the repository it reads" {
-  local key glob file covered
-  local -a globs=() files=()
+  local key file
+  local -a globs=() files=() shallow=()
   key=$(grep -o "KEY: arch-packages-.*" "$REPO_ROOT/.github/workflows/release.yml")
   mapfile -t globs < <(grep -o "'[^']*'" <<<"$key" | tr -d "'")
   ((${#globs[@]}))
@@ -118,13 +136,14 @@ packages() { "$REPO_ROOT/tools/arch-packages" --release "$SCRATCH/release.toml" 
     files+=("$(realpath -m --relative-to=. -- "$file")")
   done
   ((${#files[@]} > 8))
-  for file in "${files[@]}"; do
-    [[ -f $file ]] || { echo "no $file"; false; }
-    covered=0
-    for glob in "${globs[@]}"; do
-      # shellcheck disable=SC2053 # the key's glob, matched as one
-      [[ $file == $glob ]] && covered=1
-    done
-    ((covered)) || { echo "not in the cache key: $file"; false; }
-  done
+  for file in "${files[@]}"; do [[ -f $file ]] || { echo "no $file"; false; }; done
+  run left_out "${globs[@]}" -- "${files[@]}"
+  [ "$status" -eq 0 ]
+  [ -z "$output" ] || { echo "not in the cache key: $output"; false; }
+  # A key one folder deep in the profiles would leave out the models' lists,
+  # below their maker's and series' folders, and is found.
+  shallow=("${globs[@]/#'data/hardware/profiles/**/packages'/data/hardware/profiles/*/packages}")
+  [[ " ${shallow[*]} " == *" data/hardware/profiles/*/packages "* ]]
+  run left_out "${shallow[@]}" -- "${files[@]}"
+  [[ $output == *data/hardware/profiles/lenovo/thinkpad/thinkpad-p1-gen4i/packages* ]]
 }
