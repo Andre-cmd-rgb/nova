@@ -267,9 +267,10 @@ ShellRoot {
     check(texts.size > 20 && strings > 100, "the pages' files and what they write are read (" + texts.size + " files, " + strings + " strings)")
     same(lost, [], "every label and title they write is found, or left out for a reason, as often as it is written")
     same(whole.unread.map(left => left.why + ": " + left.label.trim()), [
-      "worked out: PASSWORD FOR", "overridden: CUSTOM DNS", "message: Keep these display settings?", "message: No printers",
-      "sheet: Name", "sheet: Driver", "no row: Today", "no row: Week", "no row: Today", "no row: Week",
-      "message: Not in use", "message: Not in use", "message: Not in use"],
+      "worked out: PASSWORD FOR", "overridden: CUSTOM DNS", "message: Keep these display settings?", "sheet: Add a Layout",
+      "message: No printers", "sheet: Name", "sheet: Driver", "no row: Today", "no row: Week", "no row: Today", "no row: Week",
+      "message: Not in use", "message: Not in use", "message: Not in use",
+      "sheet: Language for Apps", "sheet: Region", "sheet: Time Zone", "sheet: Date", "sheet: Time"],
       "and what is left out is what the pages leave out: a title worked out, one a page sets again, a question, the words for nothing, a sheet's rows, a range's options")
 
     later()
