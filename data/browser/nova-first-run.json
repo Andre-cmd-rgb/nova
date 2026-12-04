@@ -1,5 +1,6 @@
 {
   "MetricsReportingEnabled": false,
   "DefaultBrowserSettingEnabled": false,
-  "PromotionsEnabled": false
+  "PromotionsEnabled": false,
+  "PrivacySandboxPromptEnabled": false
 }

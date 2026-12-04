@@ -3,7 +3,8 @@
 # first-run questions are answered by policy (nova-first-run.json): no usage
 # statistics or crash reports sent to Google, which also skips the dialog that
 # asks; no check or prompt to be the default browser, which Settings → Default
-# Apps sets; no promotional pages. Tests live in tests/unit/browser.
+# Apps sets; no promotional pages; no prompt about its ad privacy features.
+# Tests live in tests/unit/browser.
 
 INSTALL_TARGETS += install-browser
 SHELL_SOURCES   += data/browser/nova-browser-theme

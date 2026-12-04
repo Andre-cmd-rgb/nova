@@ -12,15 +12,17 @@ teardown() { teardown_scratch; }
 # Chrome skips its first-run dialog (make it the default browser, send usage
 # statistics) when usage statistics are set by policy
 # (chrome/browser/first_run/first_run_internal_posix.cc). Settings → Default
-# Apps sets the default browser; Chrome never asks or checks.
-@test "Chrome sends no usage statistics, never asks to be the default browser and shows no promotions" {
+# Apps sets the default browser; Chrome never asks or checks. Nor does it ask
+# about its ad privacy features (Privacy Sandbox). The EU's search engine
+# choice is left to the user.
+@test "Chrome sends no usage statistics, never asks to be the default browser or about ad privacy, and shows no promotions" {
   make -s -C "$REPO_ROOT" DESTDIR="$SCRATCH/root" install-browser
   local browser policy
   for browser in opt/chrome chromium; do
     policy=$SCRATCH/root/etc/$browser/policies/managed/nova-first-run.json
     [ "$(jq -c 'to_entries | map(select(.value == false) | .key) | sort' "$policy")" = \
-      '["DefaultBrowserSettingEnabled","MetricsReportingEnabled","PromotionsEnabled"]' ]
-    [ "$(jq length "$policy")" -eq 3 ]
+      '["DefaultBrowserSettingEnabled","MetricsReportingEnabled","PrivacySandboxPromptEnabled","PromotionsEnabled"]' ]
+    [ "$(jq length "$policy")" -eq 4 ]
     [ "$(stat -c %a "$policy")" = 644 ]
   done
 }
