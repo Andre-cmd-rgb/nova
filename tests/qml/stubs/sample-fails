@@ -1,0 +1,9 @@
+#!/bin/sh
+# Battery Life's CLI with a sample that cannot be recorded: it notes the
+# call, as `record` does, and says why on stderr in two lines, as a sample
+# with more to say would.
+line=$(basename "$0")
+for word in "$@"; do line="$line $word"; done
+printf '%s\n' "$line" >>"$HOME/stub-calls"
+printf '%s\n' 'nova-battery: could not record a sample in days/2026-12-04.tsv: No space left on device (os error 28)' \
+  'and a second line, which the shell leaves unsaid' >&2

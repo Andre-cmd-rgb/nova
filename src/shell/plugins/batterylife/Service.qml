@@ -110,6 +110,7 @@ Item {
     // A sample still in flight is a sample: asking twice writes two rows a
     // few milliseconds apart, which is noise in every average downstream.
     if (sampler.running) return
+    sampler.said = false
     sampler.running = true
   }
 
@@ -117,6 +118,18 @@ Item {
 
   property Process sampler: Process {
     command: [root.helper, "sample"]
+    // A sample that could not be recorded (a full disk, a folder it cannot
+    // write) says why on its error output, which goes to the shell's log,
+    // the journal: its first line, one a sample, so that a record that
+    // stops shows there.
+    property bool said: false
+    stderr: SplitParser {
+      onRead: line => {
+        if (root.sampler.said) return
+        root.sampler.said = true
+        console.warn("Battery Life: " + line)
+      }
+    }
     onExited: {
       root.sampled()
       if (root.holds > 0) root.refresh()

@@ -1,5 +1,7 @@
 // stub: bin/batterylife record
+// stub: bin/batterylife-full sample-fails
 // stub: bin/nova-power-profile nova-power-profile
+// warns: Battery Life: nova-battery: could not record a sample
 import QtQuick
 import Quickshell
 import Quickshell.Io
@@ -12,7 +14,9 @@ import "plugins/batterylife" as BatteryLife
 // intervals from the CLI's config file, read as it is made, written and
 // removed, with no process. A read after a sample is asked as the sample
 // ends, and settles first: "no read" is checked as the sample has ended,
-// with no read settling or running.
+// with no read settling or running. And a sample that cannot be recorded:
+// the first line it says goes to the shell's log, the journal (the warning
+// this test expects); a second does not, and would fail the run.
 ShellRoot {
   id: test
 
@@ -143,13 +147,22 @@ ShellRoot {
     })
   }
 
+  function failing() {
+    check("a sample recorded says nothing", service.sampler.said, false)
+    const failed = made.createObject(stage, { helper: "batterylife-full" })
+    when(() => calls("batterylife-full").length > 0 && !failed.sampler.running && failed.sampler.said, () => {
+      check("a sample not recorded says why, its first line", failed.sampler.said, true)
+      finish()
+    }, "a sample not recorded says why")
+  }
+
   Process {
     id: removeConfig
     command: ["rm", "-f", test.config]
     onExited: test.when(() => test.service.acInterval === 300, () => {
       test.check("removed: the defaults", [test.service.batteryInterval, test.service.acInterval], [60, 300])
       test.check("and not one process for the settings", test.calls().filter(line => line.indexOf("config") >= 0), [])
-      test.finish()
+      test.failing()
     }, "the file removed is read")
   }
 }

@@ -239,7 +239,9 @@ fn sample(ctx: &Ctx, args: &[String]) -> Done {
     if let Err(e) = history::append(&ctx.paths, &ctx.config, ts, &day, row.as_bytes()) {
         // Still 0, as the shell asks again at its next sample, but said, so
         // that a record that stops (a full disk, a folder it cannot write,
-        // the lock held) shows where the shell's output goes.
+        // the lock held) shows: the shell's battery service passes the line
+        // on to its log, the user's journal (plugins/batterylife's
+        // Service.qml).
         let _ = writeln!(
             io::stderr().lock(),
             "nova-battery: could not record a sample in {}: {e}",
