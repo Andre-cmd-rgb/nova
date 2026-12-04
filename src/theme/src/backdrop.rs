@@ -32,6 +32,7 @@ use crate::image::Pixels;
 use crate::palette::Rgb;
 use crate::paths::Paths;
 use crate::picture;
+use crate::sharp;
 
 /// The file's name, beside `current/background`; the greeter's mirror has
 /// it by the same name (nova-theme-apply).
@@ -68,13 +69,19 @@ pub fn path(paths: &Paths) -> PathBuf {
 /// (picture::named_by): of a picture reached through no link an app could
 /// have put in the Pictures folder, and of the very bytes checked, copied
 /// for the decoder, never of whatever the path names by the time it reads.
+/// A copy of Nova's wallpaper drawn at the screens' size (sharp.rs) is the
+/// same picture, blurred: the backdrop is the installed one's, a file of the
+/// system's, so that showing the copy changes nothing here, and a copy gone
+/// with the cache leaves it as it is.
 pub fn make(paths: &Paths) -> Result<()> {
     let file = path(paths);
-    if fs::metadata(paths.background()).is_err() {
+    let installed = sharp::behind(paths, &paths.background());
+    if installed.is_none() && fs::metadata(paths.background()).is_err() {
         let _ = remove_if_present(&file);
         return Ok(());
     }
-    let picture = match picture::named_by(paths, &paths.background()) {
+    let named = installed.unwrap_or_else(|| paths.background());
+    let picture = match picture::named_by(paths, &named) {
         Ok(picture) => picture,
         Err(e) => {
             let _ = remove_if_present(&file);
