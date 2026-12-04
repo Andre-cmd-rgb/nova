@@ -25,8 +25,10 @@
 # named "ad", which it must not. Frames of other sites hold such a box too:
 # one the stylesheet must hide; one on a site the lists say not to hide it
 # on (the first of the manifest's exclude_matches), which it must not; and
-# one on music.amazon.it, which it must not hide when one of the manifest's
-# exclude_globs takes that page, and must hide otherwise.
+# one on each of two pages only the manifest's exclude_globs take
+# (music.amazon.ch, a search on www.google.it), which it must not either.
+# A glob frame that an exclude_matches pattern takes too, or that no glob
+# takes any more, would prove nothing of the globs: the check stops there.
 #
 # The page is opened first in a Chrome without Nova's policies, where all of
 # it must load and show, so that what is blocked after is the extension's
@@ -76,11 +78,32 @@ id=$(jq -r '.ExtensionSettings | keys[0]' "$work/build/policy.json")
 exempt=$(jq -r '.content_scripts[0].exclude_matches[0] // empty' "$work/build/extension/manifest.json")
 [[ $exempt =~ ^\*://\*\.([a-z0-9.-]+)/\*$ ]] || die "the build's exclude_matches start with no site: \"$exempt\""
 exempt=${BASH_REMATCH[1]}
-glob_host=music.amazon.it glob_want=hidden
-while read -r glob; do
-  # shellcheck disable=SC2053 # the glob is a pattern on purpose
-  if [[ "https://$glob_host/nova-frame?id=glob" == $glob ]]; then glob_want=shown; fi
-done < <(jq -r '.content_scripts[0].exclude_globs[]?' "$work/build/extension/manifest.json")
+
+# The frames: "<id> <shown or hidden> <URL>" a line.
+mapfile -t matches < <(jq -r '.content_scripts[0].exclude_matches[]' "$work/build/extension/manifest.json")
+mapfile -t globs < <(jq -r '.content_scripts[0].exclude_globs[]?' "$work/build/extension/manifest.json")
+{
+  echo "framed hidden https://frame.nova-check.test/nova-frame?nf=framed"
+  echo "exempt shown https://$exempt/nova-frame?nf=exempt"
+} >"$work/frames"
+for page in 'glob-amazon=https://music.amazon.ch/nova-frame?nf=glob-amazon' \
+  'glob-google=https://www.google.it/search?q=nova&nf=glob-google'; do
+  frame=${page%%=*} url=${page#*=}
+  host=${url#https://} host=${host%%[/?]*}
+  for match in "${matches[@]}"; do
+    [[ $match =~ ^\*://\*\.([a-z0-9.-]+)/\*$ ]] || die "an exclude_matches pattern of no site: \"$match\""
+    if [[ $host == "${BASH_REMATCH[1]}" || $host == *."${BASH_REMATCH[1]}" ]]; then
+      die "$match takes $url too, so its frame proves nothing of the globs: choose a page only a glob takes"
+    fi
+  done
+  taken=''
+  for glob in "${globs[@]}"; do
+    # shellcheck disable=SC2053 # the glob is a pattern on purpose
+    if [[ $url == $glob ]]; then taken=$glob; fi
+  done
+  [[ -n $taken ]] || die "no exclude_glob takes $url any more: choose a page one does"
+  echo "$frame shown $url" >>"$work/frames"
+done
 mkdir -p "$work/managed" "$work/adblock" "$work/none"
 cp "$work/build/policy.json" "$work/managed/nova-adblock.json"
 cp "$here/data/browser/nova-first-run.json" "$work/managed/"
@@ -98,7 +121,7 @@ PAGE = open(os.path.join(work, "page.html"), "rb").read()
 FRAME = b"""<!doctype html>
 <ins class="adsbygoogle" id="box" style="display:block;width:300px;height:250px"></ins>
 <script>
-parent.postMessage({ frame: new URLSearchParams(location.search).get("id"),
+parent.postMessage({ frame: new URLSearchParams(location.search).get("nf"),
   shown: getComputedStyle(document.getElementById("box")).display !== "none" }, "*");
 </script>
 """
@@ -123,7 +146,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         path = self.path.split("?")[0]
         if host == "nova-check.test" and path == "/":
             self.reply(PAGE, "text/html")
-        elif path == "/nova-frame":
+        elif "nf=" in self.path:
             self.reply(FRAME, "text/html")
         elif "image/" in self.headers.get("Accept", ""):
             self.reply(GIF, "image/gif")
@@ -143,8 +166,20 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
 tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
 tls.load_cert_chain(os.path.join(work, "cert.pem"), os.path.join(work, "key.pem"))
-server = http.server.ThreadingHTTPServer(("127.0.0.1", 8137), Handler)
-server.socket = tls.wrap_socket(server.socket, server_side=True)
+# The TLS handshake in each connection's own thread, never in the accept
+# loop, where one connection that stalls (Chrome opens some it never uses)
+# would stop the server for every other.
+class Server(http.server.ThreadingHTTPServer):
+    def finish_request(self, request, client_address):
+        request.settimeout(15)
+        try:
+            request = tls.wrap_socket(request, server_side=True)
+        except OSError:
+            return
+        request.settimeout(None)
+        self.RequestHandlerClass(request, client_address, self)
+
+server = Server(("127.0.0.1", 8137), Handler)
 server.serve_forever()
 EOF
 
@@ -164,9 +199,10 @@ load script https://cdn.jsdelivr.net/npm/lit@3/index.js a CDN's library
 load script https://www.youtube.com/iframe_api YouTube's player
 EOF
 
-python3 -I - "$work" "$exempt" "$glob_host" <<'EOF'
+python3 -I - "$work" <<'EOF'
 import json, sys
-work, exempt, glob_host = sys.argv[1], sys.argv[2], sys.argv[3]
+work = sys.argv[1]
+frames = [dict(zip(("id", "want", "url"), line.split())) for line in open(f"{work}/frames")]
 tests = []
 for line in open(f"{work}/urls"):
     want, kind, url, what = line.rstrip("\n").split(" ", 3)
@@ -186,13 +222,13 @@ const frames = {};
 const framed = new Promise(done => {
   addEventListener("message", m => {
     frames[m.data.frame] = m.data.shown;
-    if ("framed" in frames && "exempt" in frames && "glob" in frames) done();
+    if (FRAMES.every(f => f.id in frames)) done();
   });
   setTimeout(done, 15000);
 });
-for (const [id, host] of [["framed", "frame.nova-check.test"], ["exempt", EXEMPT], ["glob", GLOB_HOST]]) {
+for (const f of FRAMES) {
   const frame = document.createElement("iframe");
-  frame.src = "https://" + host + "/nova-frame?id=" + id;
+  frame.src = f.url;
   document.body.append(frame);
 }
 function load(t) {
@@ -214,13 +250,12 @@ Promise.all([...tests.map(load), framed]).then(got => {
     attempt,
     results: tests.map((t, i) => ({ ...t, got: got[i] })),
     elements: { content: shown("content"), "own-ad": shown("own-ad"), adsense: shown("adsense"),
-                "div-gpt-ad": shown("div-gpt-ad-1234567890-0"),
-                "in a frame": frames.framed === true, ["on " + EXEMPT]: frames.exempt === true,
-                ["on " + GLOB_HOST]: frames.glob === true },
+                "div-gpt-ad": shown("div-gpt-ad-1234567890-0") },
+    frames: Object.fromEntries(FRAMES.map(f => [f.id, f.id in frames ? frames[f.id] : null])),
   }) });
 });
 </script>
-""".replace("TESTS", json.dumps(tests)).replace("EXEMPT", json.dumps(exempt)).replace("GLOB_HOST", json.dumps(glob_host))
+""".replace("TESTS", json.dumps(tests)).replace("FRAMES", json.dumps([{"id": f["id"], "url": f["url"]} for f in frames]))
 open(f"{work}/page.html", "w").write(page)
 EOF
 
@@ -253,8 +288,8 @@ open_page() {
 
 # Without the extension all of it loads and shows, or the check proves nothing.
 open_page without "$work/none" "$work/none"
-if ! jq -e '[(.results[] | .got == "loaded"), (.elements[])] | all' "$work/report-without.json" >/dev/null; then
-  jq -r '(.results[] | select(.got != "loaded") | "  \(.url)"), (.elements | to_entries[] | select(.value != true) | "  the box \(.key)")' \
+if ! jq -e '[(.results[] | .got == "loaded"), (.elements[]), (.frames[] == true)] | all' "$work/report-without.json" >/dev/null; then
+  jq -r '(.results[] | select(.got != "loaded") | "  \(.url)"), (.elements + .frames | to_entries[] | select(.value != true) | "  the box \(.key)")' \
     "$work/report-without.json" >&2
   die "these fail without the extension too: the check is wrong, not the ad blocker"
 fi
@@ -277,8 +312,7 @@ while IFS=$'\t' read -r want got url what; do
 done < <(jq -r '.results[] | [.want, .got, .url, .what] | @tsv' "$work/report-with.json")
 while IFS=$'\t' read -r element shown; do
   want=shown
-  [[ $element == adsense || $element == div-gpt-ad || $element == "in a frame" ]] && want=hidden
-  [[ $element == "on $glob_host" ]] && want=$glob_want
+  [[ $element == adsense || $element == div-gpt-ad ]] && want=hidden
   got=$([[ $shown == true ]] && echo shown || echo hidden)
   if [[ $got == "$want" ]]; then
     printf 'ok    %-8s the box %s\n' "$got" "$element"
@@ -287,4 +321,13 @@ while IFS=$'\t' read -r element shown; do
     failed=1
   fi
 done < <(jq -r '.elements | to_entries[] | [.key, .value] | @tsv' "$work/report-with.json")
+while read -r frame want url; do
+  got=$(jq -r --arg frame "$frame" '.frames[$frame] | if . == null then "missing" elif . then "shown" else "hidden" end' "$work/report-with.json")
+  if [[ $got == "$want" ]]; then
+    printf 'ok    %-8s the box in a frame of %s\n' "$got" "$url"
+  else
+    printf 'FAIL  %-8s the box in a frame of %s\n' "$got" "$url"
+    failed=1
+  fi
+done <"$work/frames"
 exit "$failed"
