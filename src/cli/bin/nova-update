@@ -49,8 +49,8 @@
 #
 # A build of Chrome or VS Code goes on for an hour at most, and is stopped
 # once it has said nothing for ten minutes when nobody is there to answer it;
-# Ctrl+C stops it too. What it did not build is left as it is, said with the
-# rest, and Nova's update goes on.
+# Ctrl+C stops it too, as it says when it may ask. What it did not build is
+# left as it is, said with the rest, and Nova's update goes on.
 #
 # Exit status: 0 done; 4 finished with problems: Nova is updated, and Chrome
 # or VS Code could not be (which one is said, and how to try again); 3 Nova is
@@ -1102,7 +1102,7 @@ span() { # seconds
 # a question (<ask> 0), after BUILD_STALL with no word from it. Its exit
 # status; what it was at when stopped is not updated, and says why.
 watch_build() { # pid log ask
-  local pid=$1 log=$2 ask=$3 shown size=0 now quiet=$SECONDS began=$SECONDS stopped='' at='' heard=0 rc=0
+  local pid=$1 log=$2 ask=$3 shown size=0 now quiet=$SECONDS began=$SECONDS stopped='' at='' heard=0 rc=0 told=0
   tail -s 0.2 -n +1 -f --pid="$pid" "$log" &
   shown=$!
   trap 'stopped=interrupted' INT
@@ -1111,6 +1111,14 @@ watch_build() { # pid log ask
     if (( now != size )); then
       size=$now quiet=$SECONDS
       heard_apps "$log"
+      # Asking in a terminal (before the release's root step: the apps
+      # alone are built in the foreground), a build that goes quiet may be
+      # waiting for an answer, so nothing stops it: Ctrl+C is the way out,
+      # said once, as the first app begins.
+      if (( ask && heard && ! told )); then
+        told=1
+        echo "Ctrl+C skips the apps; Nova's update goes on."
+      fi
     fi
     if [[ -z $stopped ]]; then
       if (( ! ask && SECONDS - quiet >= BUILD_STALL )); then stopped=stalled

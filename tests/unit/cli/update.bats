@@ -286,6 +286,22 @@ build_chrome() {
   [[ $output == *"the apps' build took more than 2 seconds, and was stopped (at VS Code)"* ]]
 }
 
+@test "asking in a terminal, a build has no quiet limit, and says that Ctrl+C skips the apps" {
+  export NOVA_UPDATE_BUILD_STALL=1
+  stub nova-apps-install '[[ $1 == --build ]] || exit 0; echo "==> google-chrome"; sleep 3'
+  run bash -c 'echo y | "$1" --release-file "$2"' _ "$REPO_ROOT/src/cli/bin/nova-update" "$SCRATCH/release.toml"
+  [ "$status" -eq 0 ]
+  [ "$(grep -cxF "Ctrl+C skips the apps; Nova's update goes on." <<<"$output")" -eq 1 ]
+  [[ $output != *"said nothing"* ]]
+  grep -q '^nova-update-apply --tag v1.0.0-beta.2' "$CALLS"
+  # Told --yes, nothing waits for an answer: the quiet limit stands, and
+  # Ctrl+C is not said.
+  echo 1.0.0beta.1 >"$PKGVER"
+  run update
+  [[ $output != *"Ctrl+C"* ]]
+  [[ $output == *"said nothing for 1 second, and was stopped (at Chrome)"* ]]
+}
+
 @test "Ctrl+C while the apps are built stops them alone: Nova goes in without them" {
   stub nova-apps-install '[[ $1 == --build ]] || exit 0; echo "==> visual-studio-code-bin"; sleep 60 & echo $! >"$SCRATCH/sleep"; touch "$SCRATCH/building"; wait'
   # As a terminal's Ctrl+C reaches it: SIGINT, which a job started with &
