@@ -95,9 +95,14 @@ if [[ -z $version ]]; then
 fi
 tag=v${version#v}
 # The release after it, as Software Update's picture has one out: the next
-# minor version.
-IFS=. read -r major minor _ <<<"${tag#v}"
-next=$major.$((minor + 1)).0
+# candidate after a candidate (1.0.0-rc.17, 1.0.0-rc.18), else the next minor
+# version.
+if [[ $tag =~ ^v([0-9]+\.[0-9]+\.[0-9]+)-rc\.([0-9]+)$ ]]; then
+  next=${BASH_REMATCH[1]}-rc.$((BASH_REMATCH[2] + 1))
+else
+  IFS=. read -r major minor _ <<<"${tag#v}"
+  next=$major.$((minor + 1)).0
+fi
 version=${tag#v}
 version=${version/-/}
 version=${version//-/.}
