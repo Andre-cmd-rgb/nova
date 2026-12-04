@@ -74,10 +74,11 @@ Q
   # Found: 4 (an IconImage on one line), 6 (a file's component of one), 9
   # (Cover.qml, used), 15 (an AnimatedImage, carried over lines), 18 (a
   # BorderImage), 24 (said above, but with no reason), 27 and Lib.js's 6
-  # (Quickshell.iconPath). Not: 7 (sourceSize), 11 (through Pictures.safe,
-  # over lines too), 22 (said in the comment above, which starts with the
-  # word), 26 (a source of a type that is not a picture), Lib.js's 3 (said),
-  # the strings and the comment.
+  # (Quickshell.iconPath), Lib.js's 9 and 14 (an icon's URL built from a
+  # name). Not: 7 (sourceSize), 11 (through Pictures.safe, over lines too),
+  # 22 (said in the comment above, which starts with the word), 26 (a source
+  # of a type that is not a picture), Lib.js's 3 (said) and 12 (a URL read,
+  # one with no name in it), the strings and the comment.
   cat >"$SCRATCH/View.qml" <<'Q'
 Item {
   component Art: Image {}
@@ -116,10 +117,17 @@ function themed(name) {
 function any(name) {
   return Quickshell.iconPath(name)
 }
+function built(name) {
+  return "image://icon/" + name
+}
+function read(url) {
+  return url.startsWith('image://icon/') ? `image://icon/x` : ""
+}
+const also = `image://icon/${name}?fallback=x`
 Q
   run found "$SCRATCH"
   [ "$status" -eq 0 ]
   local lines
   lines=$(cut -d: -f1,2 <<<"$output" | tr '\n' ' ')
-  [ "$lines" = "Lib.js:6 View.qml:4 View.qml:6 View.qml:9 View.qml:15 View.qml:18 View.qml:24 View.qml:27 " ]
+  [ "$lines" = "Lib.js:6 Lib.js:9 Lib.js:14 View.qml:4 View.qml:6 View.qml:9 View.qml:15 View.qml:18 View.qml:24 View.qml:27 " ]
 }

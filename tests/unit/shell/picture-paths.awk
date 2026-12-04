@@ -14,8 +14,9 @@
 #     just above it that starts `// picture-paths: <why>`: the shell's own
 #     file, the user's, a copy Pictures or files.sh made;
 #   - Quickshell.iconPath(...) is called in Commons/Pictures.qml alone
-#     (Pictures.icon(), which takes a plain name), or says why not in such
-#     a comment.
+#     (Pictures.icon(), which takes a plain name), and an icon's URL is
+#     built from a name ("image://icon/" + name, `image://icon/${name}`) in
+#     Commons/Pictures.js alone, or each says why not in such a comment.
 #
 # The source is read to its end where brackets carry it over lines. Text
 # cannot see what a binding's value is: a property that holds
@@ -27,6 +28,10 @@
 
 function strip(line) {
   gsub(/\\./, "", line)
+  # An icon's URL built from a name, kept as a word of its own.
+  gsub(/"image:\/\/icon\/[^"]*"[ \t]*\+/, " ICONURL ", line)
+  gsub(/'image:\/\/icon\/[^']*'[ \t]*\+/, " ICONURL ", line)
+  gsub(/`image:\/\/icon\/[^`]*\$\{[^`]*`/, " ICONURL ", line)
   gsub(/"[^"]*"/, "\"\"", line)
   gsub(/'[^']*'/, "''", line)
   sub(/\/\/.*/, "", line)
@@ -75,6 +80,8 @@ END { if (pending) judge() }
   }
   if (line ~ /Quickshell\.iconPath[ \t]*\(/ && FILENAME !~ /(^|\/)Commons\/Pictures\.qml$/ && !allowed)
     printf "%s:%d: an icon looked up by a name that may be more than a name (../../ climbs out of the theme): Pictures.icon() takes a plain name alone, else say why in a `// picture-paths: <why>` comment above\n", FILENAME, FNR
+  if (line ~ / ICONURL / && FILENAME !~ /(^|\/)Commons\/Pictures\.js$/ && !allowed)
+    printf "%s:%d: an icon's URL built from a name that may be more than a name (../../ climbs out of the theme): Pictures.icon() takes a plain name alone, else say why in a `// picture-paths: <why>` comment above\n", FILENAME, FNR
   for (at = 1; at <= length(line); at++) {
     c = substr(line, at, 1)
     if (c == "{") {
