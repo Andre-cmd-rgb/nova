@@ -14,19 +14,26 @@ set -uo pipefail
 store=${XDG_STATE_HOME:-$HOME/.local/state}/nova/clipboard-images
 mkdir -p "$store"
 
+# picture_type: what an image's first bytes say it is.
+# shellcheck source=../../Commons/picture-copy.sh
+source "$(dirname -- "${BASH_SOURCE[0]}")/../../Commons/picture-copy.sh"
+
 offered=$(wl-paste --list-types 2>/dev/null || true)
 [[ ${CLIPBOARD_STATE:-} == sensitive ]] && exit 0
 grep -qx 'x-kde-passwordManagerHint' <<<"$offered" && exit 0
 
-# The image on stdin, of type $1, kept in the store under its hash. The same
-# image copied again keeps its file, touched, as prune-images.sh spares a
-# file written in the last minute: its entry may still be on its way.
+# The image on stdin, of type $1, kept in the store under its hash, when its
+# first bytes are of that type: the shell shows the file as what its name
+# says, and Qt takes one that is no such picture as what its bytes say, an
+# SVG too, which can name a pipe that holds up the shell's pictures. The
+# same image copied again keeps its file, touched, as prune-images.sh spares
+# a file written in the last minute: its entry may still be on its way.
 save_image() {
   local mime=$1 suffix=${1#image/} part kept
   [[ $suffix == jpeg ]] && suffix=jpg
   part=$(mktemp --tmpdir="$store" clipboard.XXXXXX) || return 0
   cat >"$part"
-  if [[ ! -s $part ]]; then
+  if [[ ! -s $part || $(picture_type "$part") != "${mime#image/}" ]]; then
     rm -f "$part"
     return 0
   fi

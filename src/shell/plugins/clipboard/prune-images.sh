@@ -4,9 +4,15 @@
 # the end of the history, removed from it, or cleared with it. The shell runs
 # this with the paths its history holds. An image written in the last minute
 # stays, since capture.sh writes the file before the shell adds its entry;
-# capture.sh touches one it reuses for the same reason.
+# capture.sh touches one it reuses for the same reason. An image whose first
+# bytes are not of the type its name says goes too, kept before capture.sh
+# checked them: shown, Qt would take it as what its bytes say (an SVG, which
+# can name a pipe).
 
 set -euo pipefail
+
+# shellcheck source=../../Commons/picture-copy.sh
+source "$(dirname -- "${BASH_SOURCE[0]}")/../../Commons/picture-copy.sh"
 
 IMAGE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/nova/clipboard-images"
 [[ -d $IMAGE_DIR ]] || exit 0
@@ -21,3 +27,9 @@ done
 while IFS= read -r -d '' file; do
   [[ -n ${keep[${file##*/}]:-} ]] || rm -f -- "$file"
 done < <(find "$IMAGE_DIR" -maxdepth 1 -type f -mmin +1 -print0)
+
+while IFS= read -r -d '' file; do
+  suffix=${file##*.}
+  [[ $suffix == jpg ]] && suffix=jpeg
+  [[ $(picture_type "$file" || true) == "$suffix" ]] || rm -f -- "$file"
+done < <(find "$IMAGE_DIR" -maxdepth 1 -type f -print0)
