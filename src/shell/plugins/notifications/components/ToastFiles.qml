@@ -39,6 +39,7 @@ Item {
     busy = true
     var worker = job.reads ? reader : writer
     worker.job = job
+    worker.heard = false
     worker.command = ["bash", script].concat(job.args)
     worker.running = true
   }
@@ -48,14 +49,33 @@ Item {
     pump()
   }
 
+  // A job that could not start (an argument longer than the kernel takes)
+  // is never heard to exit: it only stops running. It is over all the same,
+  // having said and read nothing, so that the jobs after it run.
+  function unstarted(worker) {
+    if (worker.running || worker.heard) return
+    worker.heard = true
+    var job = worker.job
+    console.warn("notifications: a file job could not start:", job.args[0])
+    try {
+      if (job.done) job.done("")
+    } catch (e) {
+      console.warn("notifications: what follows a file job failed:", e)
+    }
+    finished()
+  }
+
   Process {
     id: writer
     property var job: null
+    property bool heard: true
     stdout: StdioCollector {
       id: said
       waitForEnd: true
     }
+    onRunningChanged: files.unstarted(writer)
     onExited: {
+      heard = true
       try {
         if (job.done) job.done(said.text)
       } catch (e) {
@@ -69,11 +89,16 @@ Item {
   Process {
     id: reader
     property var job: null
+    property bool heard: true
     stdout: StdioCollector {
       waitForEnd: true
       onStreamFinished: reader.job.done(text)
     }
-    onExited: files.finished()
+    onRunningChanged: files.unstarted(reader)
+    onExited: {
+      heard = true
+      files.finished()
+    }
   }
 
   // A row's pictures as files.sh copies them: from, to, and so on.
