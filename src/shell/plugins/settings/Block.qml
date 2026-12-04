@@ -10,6 +10,9 @@ import qs.Commons
 Item {
   id: block
   property bool joined: false
+  // Lit as the one chosen, by Settings' search: its group hides the
+  // hairlines next to it (Section.qml).
+  property bool lit: false
   property alias spacing: pieces.spacing
   default property alias content: pieces.data
 

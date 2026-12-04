@@ -11,8 +11,8 @@ import qs.Ui
 // theme's corner (square in a square theme), each row parted from the one
 // before by the panels' hairline, inset to the text: from the row's
 // <textX>, where its words start (past an icon: a printer's), unless it is
-// `joined` to it. A row lit as the one chosen (<lit>: Printers') hides the
-// hairlines next to it, as macOS does. The rows pad themselves inside the
+// `joined` to it. A row lit as the one chosen (<lit>: Printers', and the
+// row a search opened) hides the hairlines next to it, as macOS does. The rows pad themselves inside the
 // frame (they read `groupRows` on what holds them).
 //
 // A section that holds no row, only a button group, a chart or a few words

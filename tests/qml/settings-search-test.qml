@@ -3,11 +3,13 @@
 // stub: bin/nova-battery nova-battery
 // warns: Settings' search could not read the pages, and finds them by their names alone: Error: a reader that fails
 import QtQuick
+import QtTest
 import Quickshell
 import Quickshell.Io
 import "plugins/settings" as Settings
 import "plugins/settings/SettingsSearch.js" as Search
 import "plugins/menu/MenuModel.js" as MenuModel
+import "lib"
 
 // Settings' search. The index is read from Settings' own QML: a row by its
 // label, a section by its title, a row by an option it offers, About's rows
@@ -20,8 +22,12 @@ import "plugins/menu/MenuModel.js" as MenuModel
 // are still found by their names, read once. Then the window: a key that
 // types starts a search (not while a sheet is up), Up, Down and Return go
 // along what it found, Escape clears it and then closes; a result opens its
-// page scrolled to the row, lit a moment, also when the row shows or moves
-// only as the page fills in; a row the page does not show is said so.
+// page scrolled to the row, lit a moment (a row of a framed group inside
+// its frame, its hairlines hidden), also when the row shows or moves only
+// as the page fills in, unless the user scrolls (the wheel, the touchpad):
+// then the page stays where they put it. A row the page does not show is
+// said so, and revealed should it show while that is said. The window is
+// short, so that the page scrolls.
 ShellRoot {
   id: test
 
@@ -43,31 +49,19 @@ ShellRoot {
 
   // Waits for <done> to hold, then calls <then>; fails <what> after 5 s.
   function when(done, then, what) {
-    waiter.done = done
-    waiter.then = then
-    waiter.what = what
-    waiter.left = 100
-    waiter.start()
+    waiter.when(done, what, then)
   }
 
-  Timer {
+  Waiter {
     id: waiter
-    property var done: null
-    property var then: null
-    property string what: ""
-    property int left: 0
-    interval: 50
-    repeat: true
-    onTriggered: {
-      if (done()) {
-        stop()
-        then()
-      } else if (--left <= 0) {
-        stop()
-        test.check(false, what)
-        test.finish()
-      }
-    }
+    seconds: 5
+  }
+
+  // For the wheel: its helpers only, run by no test runner.
+  TestCase {
+    id: wheel
+    name: "wheel"
+    when: false
   }
 
   Settings.SettingsIndex {
@@ -352,21 +346,39 @@ Column {
     for (const c of words) press(c === " " ? Qt.Key_Space : Qt.Key_A + c.toUpperCase().charCodeAt(0) - 65, c)
   }
 
-  // The state Settings reads, with the battery's point it runs out at.
-  function state(empty) {
+  // The state Settings reads, with the battery's point it runs out at, and
+  // its charge limit (none: no CHARGE LIMIT section).
+  function state(empty, limit) {
     return JSON.stringify({
       lock: { screensaver: 180, seconds: 300, fingerprint: false },
       apps: { browser: "chrome", browsers: ["chrome"] },
-      battery: { present: true, health: 90, empty: { percent: empty }, lid: "sleep", button: "menu" }
+      battery: { present: true, health: 90, empty: { percent: empty }, lid: "sleep", button: "menu", limit: limit || null }
     })
   }
 
+  // The state changed as Settings would change it: written, and run.
+  function change(empty, limit) {
+    stateFile.setText(state(empty, limit))
+    settings.run(["true"], { "battery.empty": { percent: empty }, "battery.limit": limit || null })
+  }
+
+  // A limit that charges to a point (Stop charging at shows while it is
+  // on), and one that is off.
+  readonly property var limitOn: ({ kind: "threshold", on: true })
+  readonly property var limitOff: ({ kind: "threshold", on: false })
+
   function window() {
     stateFile.setText(state(0))
-    // A short window, so that a row low on a page is out of sight.
-    settings.room = Qt.size(820, 260)
     settings.open(JSON.stringify({ page: "apps" }))
+    shorten()
     when(() => settings.loaded, typing, "Settings opens and reads its state")
+  }
+
+  // A short window, so that a row low on a page is out of sight: the
+  // offscreen window keeps its size whatever its room, and its content is
+  // made short instead.
+  function shorten() {
+    floating().contentItem.height = 300
   }
 
   function typing() {
@@ -389,24 +401,39 @@ Column {
     when(() => covers() && scrolled() === 0, shown, "the row is scrolled to and lit")
   }
 
-  // Settings' window, and the page it shows: what the Loader in its
-  // ScrollView holds.
+  // Settings' window; its page's ScrollView, the Flickable in it, and the
+  // Loader there, which holds the page shown.
   function floating() {
     for (const part of settings.data) if (part && part.contentItem !== undefined) return part
     return null
   }
 
-  function shownPage() {
+  function view() {
     const queue = [floating().contentItem]
-    let scroll = null
-    while (queue.length && !scroll) {
+    while (queue.length) {
       const item = queue.shift()
-      if (item.availableHeight !== undefined) scroll = item
+      if (item.availableHeight !== undefined) return item
       for (const child of item.children) queue.push(child)
     }
-    for (const item of scroll ? scroll.contentItem.contentItem.children : []) {
-      if (item.sourceComponent !== undefined) return item.item
-    }
+    return null
+  }
+
+  function flick() {
+    return view().contentItem
+  }
+
+  function loader() {
+    for (const item of flick().contentItem.children) if (item.sourceComponent !== undefined) return item
+    return null
+  }
+
+  function shownPage() {
+    return loader() ? loader().item : null
+  }
+
+  // The touchpad's scrolling of the page (TouchpadScroll), in the Loader.
+  function touchpad() {
+    for (const item of loader().children) if (typeof item.take === "function") return item
     return null
   }
 
@@ -417,32 +444,55 @@ Column {
     return Search.targetIn(shownPage(), aim)
   }
 
-  // The mark, while it is lit: under the page, in its Loader.
-  function lit() {
-    const page = shownPage()
-    for (const child of page && page.parent ? page.parent.children : []) {
-      if (child.radius !== undefined && child.z === -1 && child.opacity > 0.5) return child
+  // The mark: under the page, in its Loader, or in the row it lights; and
+  // that while it is lit.
+  function markItem() {
+    const queue = [loader()]
+    while (queue.length) {
+      const item = queue.shift()
+      if (item.objectName === "searchMark") return item
+      for (const child of item.children) queue.push(child)
     }
     return null
   }
 
-  // Whether the mark is lit, and over the row as it is now.
-  function covers() {
-    const row = target()
-    const mark = lit()
-    if (!row || !mark) return false
+  function lit() {
+    const mark = markItem()
+    return mark && mark.opacity > 0.5 ? mark : null
+  }
+
+  // Whether <mark> is on <row> as it is now: inside it, lighting it as a
+  // row of a framed group, or under the page round it.
+  function on(row, mark) {
+    if (!row || !mark || !mark.parent) return false
+    if (mark.parent === row)
+      return mark.x >= 0 && mark.y >= 0 && mark.x + mark.width <= row.width && mark.y + mark.height <= row.height && mark.width > row.width / 2 && mark.height > row.height / 2
     const at = row.mapToItem(mark.parent, 0, 0)
     return mark.x <= at.x && mark.y <= at.y && mark.x + mark.width >= at.x + row.width && mark.y + mark.height >= at.y + row.height
+  }
+
+  // Whether the mark is lit, and on the row as it is now.
+  function covers() {
+    return on(target(), lit())
   }
 
   // How far the row is out of the page's sight: 0 within it.
   function scrolled() {
     const row = target()
-    let view = row
-    while (view && view.availableHeight === undefined) view = view.parent
-    if (!view) return -1
-    const y = row.mapToItem(view, 0, 0).y
-    return y < 0 ? -y : Math.max(0, y + row.height - view.height)
+    if (!row) return -1
+    const y = row.mapToItem(view(), 0, 0).y
+    return y < 0 ? -y : Math.max(0, y + row.height - view().height)
+  }
+
+  // The framed group a row is in: the BorderSurface round its Section's rows.
+  function groupOf(row) {
+    for (let item = row.parent; item; item = item.parent) if (item.inset !== undefined && item.frame !== undefined) return item
+    return null
+  }
+
+  // Where a row is on its page.
+  function placeOf(row) {
+    return row ? row.mapToItem(shownPage(), 0, 0).y : -1
   }
 
   function shown() {
@@ -459,8 +509,7 @@ Column {
     field(Qt.Key_Return)
     aim = { kind: "row", label: "Runs out early", section: "HEALTH" }
     check(target() === null, "picked while the page does not show it")
-    stateFile.setText(state(8))
-    settings.run(["true"], { "battery.empty": { percent: 8 } })
+    change(8)
     when(() => covers() && scrolled() === 0, late, "the row is scrolled to and lit as it shows")
   }
 
@@ -473,6 +522,7 @@ Column {
   function moving() {
     stateFile.setText(state(0))
     settings.open(JSON.stringify({ page: "apps" }))
+    shorten()
     when(() => settings.loaded && settings.page === "apps", movingOpened, "Settings opens again")
   }
 
@@ -485,27 +535,104 @@ Column {
   }
 
   function moved() {
+    check(flick().contentY > 0 && view().height <= 300, "the page is scrolled to it, the window being short (" + Math.round(view().height) + " px)")
     const before = target().mapToItem(shownPage(), 0, 0).y
-    stateFile.setText(state(8))
-    settings.run(["true"], { "battery.empty": { percent: 8 } })
+    change(8)
     when(() => target() && target().mapToItem(shownPage(), 0, 0).y > before && covers() && scrolled() === 0, followed,
       "a row shown above it moves it, and the mark and the page follow")
   }
 
-  // A row this computer does not show now: picked, the page says so.
+  // A row of a framed group is lit inside its frame, as Printers' chosen
+  // one is: in the row, the hairlines next to it hidden (its lit); unlit as
+  // the light fades.
   function followed() {
     check(true, "a row shown above it moves it, and the mark and the page follow")
+    const row = target()
+    const mark = lit()
+    const group = groupOf(row)
+    check(mark.parent === row && row.lit === true, "a row of a framed group is lit in the row, the hairlines next to it hidden")
+    const at = mark.mapToItem(group, 0, 0)
+    check(group.parent.framed === true && at.x >= group.edge.left && at.y >= group.edge.top
+      && at.x + mark.width <= group.width - group.edge.right && at.y + mark.height <= group.height - group.edge.bottom,
+      "within its group's frame (" + [at.x, at.y, mark.width, mark.height].map(Math.round) + " in " + [group.width, group.height].map(Math.round) + ")")
+    litRow = row
+    when(() => !lit() && settings.revealing === null && litRow.lit === false, wheeled, "and unlit as the light fades")
+  }
+
+  property Item litRow: null
+  property real userY: 0
+  property real rowY: 0
+
+  // The wheel, while the page is revealed: the page is the user's, and
+  // stays where the wheel put it as the page fills in above the row; the
+  // light stays on the row.
+  function wheeled() {
+    check(true, "and unlit as the light fades")
+    settings.pick(settings.found.rows.findIndex(row => row.label === "Power button"))
+    when(() => covers() && scrolled() === 0 && flick().contentY > 0, () => {
+      userY = flick().contentY
+      // At the page's left edge, clear of a control that takes the wheel.
+      wheel.mouseWheel(view(), 4, view().height / 2, 0, 120)
+      when(() => !flick().moving && flick().contentY < userY - 1, () => {
+        userY = flick().contentY
+        rowY = placeOf(target())
+        change(8, limitOff)
+        when(() => placeOf(target()) > rowY, () => {
+          waiter.stays(() => Math.abs(flick().contentY - userY) < 1 && on(target(), markItem()), "a wheel's scroll keeps the page where it put it as a row shows above, and the light on the row", touched)
+        }, "a row shows above it")
+      }, "the wheel scrolls the page")
+    }, "the row is scrolled to and lit")
+  }
+
+  // A row this computer does not show now: picked, the page says so. The
+  // touchpad scrolls the page while it says so, then the row shows: the
+  // saying goes, and the row is lit where it is, the page where the user
+  // put it.
+  function touched() {
+    change(8, null)
     settings.query = "stop charging"
     field(Qt.Key_Return)
     same(settings.page, "battery", "a row the page does not show opens its page")
-    when(() => settings.searchNote !== "", noted, "and says the row is not shown")
+    aim = { kind: "row", label: "Stop charging at", section: "CHARGE LIMIT" }
+    when(() => settings.searchNote !== "", () => {
+      same(settings.searchNote, "“Stop charging at” is not shown now: it shows only when it applies.", "and says the row is not shown now")
+      const pad = touchpad()
+      const from = flick().contentY
+      const now = Date.now()
+      pad.take(0, 0, Qt.ScrollBegin, now)
+      pad.take(0, from > 40 ? 40 : -40, Qt.ScrollUpdate, now)
+      pad.take(0, 0, Qt.ScrollEnd, now + 500)
+      userY = flick().contentY
+      check(Math.abs(userY - from) >= 1, "the touchpad scrolls the page")
+      change(8, limitOn)
+      when(() => covers() && settings.searchNote === "", () => {
+        waiter.stays(() => Math.abs(flick().contentY - userY) < 1 && settings.searchNote === "", "the row shows: the saying goes, the row is lit, and the page stays where the touchpad put it", shows)
+      }, "the row shows, and is lit")
+    }, "and says the row is not shown")
+  }
+
+  // Again, nobody scrolling: the row that shows once the page has said it
+  // does not is scrolled to and lit.
+  function shows() {
+    change(8, null)
+    // From the top, so that the row, low on the page, is out of sight.
+    flick().contentY = 0
+    settings.pick(settings.found.rows.findIndex(row => row.label === "Stop charging at"))
+    when(() => settings.searchNote !== "", () => {
+      change(8, limitOn)
+      when(() => covers() && scrolled() === 0 && settings.searchNote === "", noted, "a row that shows after the page said it does not is scrolled to and lit, and the saying goes")
+    }, "the page says the row is not shown")
   }
 
   function noted() {
-    same(settings.searchNote, "“Stop charging at” is not shown now: it shows only when it applies.", "and says the row is not shown now")
-    settings.page = "lock"
-    same(settings.searchNote, "", "until another page is opened")
-    sheets()
+    check(true, "a row that shows after the page said it does not is scrolled to and lit, and the saying goes")
+    change(8, null)
+    settings.pick(settings.found.rows.findIndex(row => row.label === "Stop charging at"))
+    when(() => settings.searchNote !== "", () => {
+      settings.page = "lock"
+      same(settings.searchNote, "", "the saying goes once another page is opened")
+      sheets()
+    }, "the page says the row is not shown")
   }
 
   function sheets() {

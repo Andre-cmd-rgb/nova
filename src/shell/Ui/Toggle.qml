@@ -21,6 +21,9 @@ ControlFace {
   // An image's source before the label, where the row names an app; none
   // where it cannot be drawn.
   property string icon: ""
+  // Lit as the one chosen, by Settings' search: its group hides the
+  // hairlines next to it (Section.qml).
+  property bool lit: false
 
   readonly property bool settingsRow: true
   readonly property bool _grouped: parent ? parent.groupRows === true : false

@@ -26,6 +26,9 @@ Item {
   property string detail: ""
   property bool joined: false
   property string icon: ""
+  // Lit as the one chosen, by Settings' search: its group hides the
+  // hairlines next to it (Section.qml).
+  property bool lit: false
   default property alias control: slot.data
 
   readonly property bool settingsRow: true

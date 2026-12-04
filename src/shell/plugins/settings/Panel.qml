@@ -147,6 +147,7 @@ Item {
     query = ""
     revealing = null
     searchNote = ""
+    unmark()
     indexSoon.restart()
     range = payload.range === "week" ? "week" : "today"
     printer = ""
@@ -334,14 +335,22 @@ Item {
 
   // What a result opened, while its page may still be filling in (a page
   // shows much of itself only once its commands answer): { page, target,
-  // label, row }, row the item once found; null for none. It is kept a
-  // moment (revealWait), and placed again each time the page's height
-  // changes, until the user scrolls.
+  // label, row, steering, at }, row the item once found, steering whether
+  // the page is still scrolled to it, at where it was scrolled to last;
+  // null for none. It is kept a moment (revealWait), and on while the note
+  // says its row is not shown, and placed again each time the page's height
+  // changes: the mark follows the row until it fades, the page follows it
+  // until the user scrolls, by any means.
   property var revealing: null
   // A line under the page saying that a result's row is not shown now, as
-  // the page shows it only when it applies; "" for none.
+  // the page shows it only when it applies; "" for none. Should the row
+  // show while it is up, it goes, and the row is revealed.
   property string searchNote: ""
   onPageChanged: searchNote = ""
+  onSearchNoteChanged: settle()
+  // The row of a framed group the mark is on, lit (its `lit`), so that its
+  // group hides the hairlines next to it; null for none.
+  property Item searchLit: null
 
   // Opens page <id> at <target>, a section or a row as the page writes it
   // (SettingsSearch.targetIn()), scrolled to where it shows and lit a moment
@@ -350,13 +359,19 @@ Item {
   function reveal(id, target, label) {
     page = id
     searchNote = ""
-    revealing = { page: id, target: target, label: label || target.label, row: null }
+    unmark()
+    revealing = { page: id, target: target, label: label || target.label, row: null, steering: true, at: scroll.contentItem.contentY }
     revealWait.restart()
     follow()
   }
 
-  // Scrolls to the row being revealed, and puts the mark over it: lit the
-  // first time it is found, and moved with it after.
+  // Scrolls to the row being revealed, unless the user has scrolled since,
+  // and puts the mark on it: lit the first time it is found, and moved with
+  // it after. A row of a framed group is lit as Printers' chosen one is,
+  // inside the row, in from the frame by the small corner, its hairlines
+  // hidden; the mark is the row's then, so that the group's fill is under
+  // it, and it moves with the row. Anything else is lit under the page, a
+  // little past it (a section, only above and below).
   function follow() {
     const r = revealing
     if (!r || r.page !== page) return
@@ -364,20 +379,87 @@ Item {
     SettingsSearch.layOut(shown)
     const hit = SettingsSearch.targetIn(shown, r.target)
     if (!hit) return
-    const at = hit.mapToItem(pageLoader, 0, 0)
-    const flick = scroll.contentItem
-    const to = Math.max(0, Math.min(flick.contentHeight - flick.height, at.y - Style.space(24)))
-    if (!r.row || Math.abs(to - (scrolling.running ? scrolling.to : flick.contentY)) >= 1) {
-      scrolling.to = to
-      scrolling.restart()
+    if (r.steering) {
+      const flick = scroll.contentItem
+      const y = hit.mapToItem(pageLoader, 0, 0).y
+      const to = Math.max(0, Math.min(flick.contentHeight - flick.height, y - Style.space(24)))
+      if (!r.row || Math.abs(to - r.at) >= 1) {
+        r.at = to
+        scrolling.to = to
+        scrolling.restart()
+      }
     }
-    const pad = Style.space(8)
-    mark.x = at.x - pad
-    mark.y = at.y - pad / 2
-    mark.width = hit.width + 2 * pad
-    mark.height = hit.height + pad
-    if (!r.row) marking.restart()
+    if (hit.parent && hit.parent.groupRows === true) {
+      const inset = Style.smallRadius
+      mark.parent = hit
+      mark.radius = Style.smallRadius
+      mark.x = inset
+      mark.y = inset
+      mark.width = Math.max(0, hit.width - 2 * inset)
+      mark.height = Math.max(0, hit.height - 2 * inset)
+    } else {
+      // A section is as wide as the framed groups above and below it.
+      const at = hit.mapToItem(pageLoader, 0, 0)
+      const pad = Style.space(8)
+      const side = r.target.kind === "section" ? 0 : pad
+      mark.parent = pageLoader
+      mark.radius = Style.cornerRadius
+      mark.x = at.x - side
+      mark.y = at.y - pad / 2
+      mark.width = hit.width + 2 * side
+      mark.height = hit.height + pad
+    }
+    if (r.row === hit) return
+    const first = !r.row
     r.row = hit
+    if (first) marking.restart()
+    if (marking.running) light(mark.parent === hit ? hit : null)
+    if (first) searchNote = ""
+  }
+
+  // Lights <row> (null for none) as the one chosen, and the one lit before
+  // no longer. A row that says itself whether it is lit (Printers', whose
+  // `lit` is its own) is left to say so.
+  function light(row) {
+    if (searchLit === row) return
+    if (searchLit) searchLit.lit = false
+    searchLit = null
+    if (!row || row.lit !== false) return
+    try {
+      row.lit = true
+      searchLit = row
+    } catch (itsOwn) {}
+  }
+
+  // The mark off and back under the page, lighting nothing.
+  function unmark() {
+    marking.stop()
+    mark.opacity = 0
+    light(null)
+    mark.parent = pageLoader
+  }
+
+  // The page moved. Unless the reveal's scrolling moved it, or the page
+  // growing shorter held it at its end, the user scrolled it (a wheel, the
+  // touchpad, the scroll bar, a drag): it is theirs from then on, and the
+  // mark alone still follows the row.
+  function pageMoved() {
+    const r = revealing
+    if (!r || !r.steering || scrolling.running) return
+    const flick = scroll.contentItem
+    const held = Math.max(0, Math.min(flick.contentHeight - flick.height, r.at))
+    if (Math.abs(flick.contentY - held) >= 1) letGo()
+  }
+
+  function letGo() {
+    scrolling.stop()
+    if (revealing) revealing.steering = false
+  }
+
+  // The reveal is over once its moment is, the mark has faded, and no note
+  // waits for its row.
+  function settle() {
+    if (revealing && !revealWait.running && !marking.running && searchNote === "") revealing = null
   }
 
   Timer {
@@ -387,7 +469,7 @@ Item {
       const r = root.revealing
       if (r && !r.row && r.page === root.page)
         root.searchNote = "\u201C" + r.label + "\u201D is not shown now: it shows only when it applies."
-      if (!marking.running) root.revealing = null
+      root.settle()
     }
   }
 
@@ -395,11 +477,8 @@ Item {
     target: scroll.contentItem
     enabled: root.revealing !== null
     function onContentHeightChanged() { Qt.callLater(root.follow) }
-    // The user scrolls: the page is theirs.
-    function onMovementStarted() {
-      scrolling.stop()
-      root.revealing = null
-    }
+    function onContentYChanged() { root.pageMoved() }
+    function onMovementStarted() { root.letGo() }
   }
 
   NumberAnimation {
@@ -649,10 +728,11 @@ Item {
             flickable: scroll.contentItem
           }
 
-          // Where a search's result is on the page, lit a moment under it
-          // (reveal()).
+          // Where a search's result is on the page, lit a moment under it:
+          // here, or in the row of a framed group it lights (follow()).
           Rectangle {
             id: mark
+            objectName: "searchMark"
             z: -1
             opacity: 0
             visible: opacity > 0
@@ -665,13 +745,13 @@ Item {
               NumberAnimation { to: 1; duration: Style.motion.quick }
               PauseAnimation { duration: Style.motion.beat }
               NumberAnimation { to: 0; duration: Style.motion.fade }
-              onFinished: if (!revealWait.running) root.revealing = null
+              onFinished: {
+                root.light(null)
+                root.settle()
+              }
             }
           }
-          onLoaded: {
-            marking.stop()
-            mark.opacity = 0
-          }
+          onLoaded: root.unmark()
           sourceComponent: {
             switch (root.page) {
             case "wifi": return wifiPage
