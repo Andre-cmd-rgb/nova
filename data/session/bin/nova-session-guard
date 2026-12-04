@@ -25,9 +25,13 @@ set -euo pipefail
 
 uid=$(id -u)
 
-# systemd's own line between system accounts and people's (SYSTEM_UID_MAX,
-# 999 on Arch), the one ConditionUser=!@system draws. The greeter (uid 963 on
-# the P1) never locks: its Quickshell is a login screen, not a lock.
+# 1000 is where people's accounts start and system accounts end. systemd
+# draws the line there (SYSTEM_UID_MAX, 999 as Arch builds it, from
+# login.defs), and so does the unit's ConditionUser=!@system; useradd gives
+# every person's account, the installer's too, 1000 or more (UID_MIN), and a
+# system account, such as greetd's greeter (963 on the P1), less. A script
+# cannot ask systemd where its line is, so it is written here. The greeter
+# never locks: its Quickshell is a login screen, not a lock.
 if ((uid < 1000)); then
   echo "nova-session-guard: uid $uid is a system account's, so it guards nothing" >&2
   exit 0
@@ -36,7 +40,8 @@ fi
 # Only the user manager of a login guards it, from a slice of its own. One
 # started anywhere else, a user manager nested in a test's scope say, guards
 # nothing: on 12-04 one such, under a test, ended the real session it had
-# never started. NOVA_SESSION_GUARD_CGROUP is for the tests.
+# never started. NOVA_SESSION_GUARD_CGROUP is for the tests; the unit does
+# not pass it on (UnsetEnvironment=), whatever the session's environment has.
 cgroup=$(sed -n 's/^0:://p' "${NOVA_SESSION_GUARD_CGROUP:-/proc/self/cgroup}" 2>/dev/null || true)
 if [[ ! $cgroup =~ ^/user\.slice/user-$uid\.slice/user@$uid\.service/[a-z-]+\.slice/nova-session-guard\.service$ ]]; then
   echo "nova-session-guard: not run by a login's own user manager (${cgroup:-no cgroup}), so it guards nothing" >&2
@@ -47,8 +52,15 @@ fi
 # QML cache; until then Hyprland sits in a submap with no binds. About 18
 # seconds while no shell runs; while one runs and does not answer yet, each
 # ask waits out its two seconds, so up to three minutes (the unit lets it).
-# NOVA_SESSION_GUARD_ATTEMPTS is for the tests.
-readonly attempts=${NOVA_SESSION_GUARD_ATTEMPTS:-75} interval=0.2
+# NOVA_SESSION_GUARD_ATTEMPTS is for the tests, which ask fewer times, and the
+# unit does not pass it on either. Two digits at most and never more than 75:
+# a deadline put off for good would leave the session unguarded, and bash's
+# arithmetic would run a command written into the value (a[$(...)]).
+attempts=75
+if [[ ${NOVA_SESSION_GUARD_ATTEMPTS:-} =~ ^[0-9]{1,2}$ ]] && ((10#$NOVA_SESSION_GUARD_ATTEMPTS < attempts)); then
+  attempts=$((10#$NOVA_SESSION_GUARD_ATTEMPTS))
+fi
+readonly attempts interval=0.2
 
 if [[ ${NOVA_LOGIN:-} == password ]]; then
   exec nova-session-first-unlock

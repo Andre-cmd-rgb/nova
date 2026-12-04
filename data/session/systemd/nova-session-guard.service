@@ -24,8 +24,15 @@ Before=shutdown.target
 Type=oneshot
 Environment=PATH=/usr/lib/nova/bin:/usr/local/bin:/usr/bin
 RemainAfterExit=yes
-# uwsm keeps XDG_SESSION_ID out of the user manager and writes it here instead.
+# The session's XDG_SESSION_ID, which uwsm writes here before the session's
+# units start. The user manager gets it too, but only once Hyprland imports
+# its whole environment (data/hypr/autostart.lua), which can be after the
+# guard has started.
 EnvironmentFile=-%t/uwsm/env_session.conf
+# The script's test seams, never from the session: set in environment.d, with
+# systemctl --user set-environment or by Hyprland's import, they would turn
+# the guard off or put its deadline off for good.
+UnsetEnvironment=NOVA_SESSION_GUARD_CGROUP NOVA_SESSION_GUARD_ATTEMPTS
 ExecStart=/usr/lib/nova/bin/nova-session-guard
 # The guard keeps its own time: 75 asks, each cut off after two seconds. A
 # start timeout killing it first (90 s, the default, while a shell that is up

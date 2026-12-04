@@ -61,13 +61,14 @@ teardown() { teardown_scratch; }
 own_cgroup() { echo "/user.slice/user-$GUARD_UID.slice/user@$GUARD_UID.service/app.slice/nova-session-guard.service"; }
 
 # Runs the guard as the unit would, from <cgroup> (its login's own by
-# default; "none" for no cgroup at all), asking for the lock twice.
+# default; "none" for no cgroup at all), asking for the lock $ATTEMPTS times
+# (twice by default). A guard still asking after a minute is stopped.
 guard() { # [cgroup]
   local cgroup=${1:-$(own_cgroup)}
   if [[ $cgroup == none ]]; then : >"$SCRATCH/cgroup"; else printf '0::%s\n' "$cgroup" >"$SCRATCH/cgroup"; fi
   : >"$CALLS"
-  run env PATH="$SCRATCH/bin" NOVA_SESSION_GUARD_CGROUP="$SCRATCH/cgroup" NOVA_SESSION_GUARD_ATTEMPTS=2 \
-    "$REPO_ROOT/data/session/bin/nova-session-guard"
+  run timeout 60 env PATH="$SCRATCH/bin" NOVA_SESSION_GUARD_CGROUP="$SCRATCH/cgroup" \
+    NOVA_SESSION_GUARD_ATTEMPTS="${ATTEMPTS:-2}" "$REPO_ROOT/data/session/bin/nova-session-guard"
 }
 
 # What it asked of logind to end.
@@ -162,4 +163,58 @@ terminated() { grep '^loginctl \(terminate\|kill\)-' "$CALLS" || true; }
   [ -z "$(terminated)" ]
   [ "$status" -eq 1 ]
   [[ $output == *"session 8 is not this user's (unknown)"* ]]
+}
+
+@test "a deadline from outside is never later than the guard's own 75 asks" {
+  # No answer, and no waiting between asks: what counts is how many.
+  rm "$SCRATCH/bin/sleep"
+  printf '#!/bin/bash\n' >"$SCRATCH/bin/sleep"
+  chmod +x "$SCRATCH/bin/sleep"
+  export XDG_SESSION_ID=3
+  echo "$GUARD_UID" >"$SCRATCH/sessions/3"
+  ATTEMPTS=99999999 guard
+  [ "$(grep -c '^nova-shell lock state$' "$CALLS")" -eq 75 ]
+  [ "$(terminated)" = 'loginctl terminate-session 3' ]
+}
+
+@test "a deadline from outside is digits alone: a command written into it does not run" {
+  # Bash's arithmetic runs one in the index of an array that is set.
+  echo secure >"$SCRATCH/lock-state"
+  ATTEMPTS="BASH_VERSINFO[\$(echo ran >$SCRATCH/ran)0]" guard
+  [ ! -e "$SCRATCH/ran" ]
+  [ "$status" -eq 0 ]
+}
+
+@test "the unit hands the guard none of its test seams, whatever the session's environment has" {
+  if [[ ! -x /usr/lib/systemd/systemd ]]; then
+    [[ -z ${NOVA_STRICT_TESTS:-} ]] || return 1
+    skip "needs systemd"
+  fi
+  # Every seam the script reads.
+  seams=$(grep -oE 'NOVA_SESSION_GUARD_[A-Z_]+' "$REPO_ROOT/data/session/bin/nova-session-guard" | sort -u)
+  [ -n "$seams" ]
+  units=$SCRATCH/units
+  mkdir -p "$units"
+  cp "$REPO_ROOT/data/session/systemd/nova-session-guard.service" "$units/"
+  for target in graphical-session.target graphical-session-pre.target basic.target default.target shutdown.target; do
+    printf '[Unit]\nDescription=%s\n' "$target" >"$units/$target"
+  done
+  # systemd's own reading of the unit; it starts nothing.
+  if ! env -i HOME="$SCRATCH" XDG_RUNTIME_DIR="$XDG_RUNTIME_DIR" SYSTEMD_UNIT_PATH="$units" \
+    timeout 30 /usr/lib/systemd/systemd --test --user --unit=nova-session-guard.service --no-pager >"$SCRATCH/transaction" 2>"$SCRATCH/systemd.log" ||
+    ! grep -q $'^\t→ Unit nova-session-guard.service:' "$SCRATCH/transaction"; then
+    if [[ -n ${NOVA_STRICT_TESTS:-} ]]; then
+      cat "$SCRATCH/systemd.log"
+      return 1
+    fi
+    skip "systemd cannot make a test run here, or prints it differently"
+  fi
+  unset=$(awk '
+    $2 == "Unit" && NF == 3 { here = ($3 == "nova-session-guard.service:") }
+    here && /^\t\tUnsetEnvironment: / { print $2 }' "$SCRATCH/transaction")
+  missing=$(grep -vxF -f <(printf '%s\n' "$unset") <<<"$seams" || true)
+  if [[ -n $missing ]]; then
+    printf 'the session can set: %s\n' $missing
+    return 1
+  fi
 }
