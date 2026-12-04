@@ -97,8 +97,10 @@ QtObject {
     const next = asking.shift()
     lister.page = next.page
     lister.heard = false
-    // TERM to the whole group at <patience>, KILL a second later; a TERM
-    // to timeout itself (Settings unloading) goes to the group too.
+    // timeout leads a process group of its own, the command and whatever it
+    // starts in it: TERM to the whole group at <patience>, KILL a second
+    // later. Settings unloading sends TERM to that group itself
+    // (onDestruction), as Quickshell stops timeout alone.
     lister.command = ["timeout", "-k", "1", String(patience / 1000)].concat(next.command)
     lister.running = true
   }

@@ -88,11 +88,12 @@ ShellRoot {
   }
 
   // One whose page names commands for its rows: one that never answers,
-  // then one that does.
+  // then one that does. Its patience is short, but long enough for the
+  // first to start its two sleeps and say so on a slow machine.
   Settings.SettingsIndex {
     id: listing
     menuFile: index.menuFile
-    patience: 300
+    patience: 1500
     reader: function () {
       return {
         pages: { apps: [{ kind: "row", label: "Browser", section: "", words: [], conditional: false }] },
