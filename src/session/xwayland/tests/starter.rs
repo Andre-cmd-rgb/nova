@@ -141,7 +141,8 @@ fn start_with(parent: Parent, mode: Option<&str>, before: impl FnOnce(&Path)) ->
         .env("XDG_RUNTIME_DIR", dir.join("run"))
         .env("OUT", dir.join("out"))
         .env("DISPLAY", ":7")
-        .env("WAYLAND_SOCKET", inherited(&wayland).to_string());
+        .env("WAYLAND_SOCKET", inherited(&wayland).to_string())
+        .stderr(fs::File::create(dir.join("out/said")).unwrap());
     if let Some(mode) = mode {
         command.env("NOVA_XWAYLAND", mode);
     }
@@ -203,6 +204,13 @@ fn nothing_starts_until_an_app_connects_and_the_settings_come_first() {
     let mut word = [0u8; 2];
     session.ready.read_exact(&mut word).unwrap();
     assert_eq!(&word, b"7\n");
+    // Said in the journal: which app woke it, this test.
+    let said = fs::read_to_string(session.out("said")).unwrap();
+    assert!(
+        said.contains("nova-xwayland: woken by ")
+            && said.contains(&format!(" (pid {}, started by ", std::process::id())),
+        "{said}"
+    );
     // The compositor hears "ready" only after the settings pass has ended.
     assert!(
         session.out("settled").exists(),

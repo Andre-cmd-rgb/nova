@@ -1,0 +1,273 @@
+//! Who woke the X server: the processes whose connections wait in the queue
+//! of the sockets Hyprland handed over, named before Xwayland takes them.
+//! The kernel says, for a listening socket, the inode of each queued
+//! connection's other end (sock_diag, UNIX_DIAG_ICONS); /proc says which
+//! process holds that end. Asked once, when the first app comes.
+
+use std::fs;
+use std::io;
+use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
+use std::os::unix::fs::MetadataExt;
+
+const AF_NETLINK: i32 = 16;
+const AF_UNIX: u8 = 1;
+const SOCK_DGRAM: i32 = 2;
+const SOCK_CLOEXEC: i32 = 0o2000000;
+const NETLINK_SOCK_DIAG: i32 = 4;
+const SOCK_DIAG_BY_FAMILY: u16 = 20;
+const NLM_F_REQUEST: u16 = 1;
+const NLMSG_ERROR: u16 = 2;
+const UDIAG_SHOW_ICONS: u32 = 0x08;
+const UNIX_DIAG_ICONS: u16 = 3;
+const TCP_LISTEN: u32 = 10;
+
+extern "C" {
+    fn socket(domain: i32, kind: i32, protocol: i32) -> i32;
+    fn send(fd: i32, buffer: *const u8, length: usize, flags: i32) -> isize;
+    fn recv(fd: i32, buffer: *mut u8, length: usize, flags: i32) -> isize;
+}
+
+/// A process that waits on the X server: its pid, its name, its parent's
+/// name and its command line.
+#[derive(Debug, PartialEq)]
+pub struct Waiting {
+    pub pid: u32,
+    pub name: String,
+    pub parent: String,
+    pub command: String,
+}
+
+impl std::fmt::Display for Waiting {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        write!(
+            f,
+            "{} (pid {}, started by {}): {}",
+            self.name, self.pid, self.parent, self.command
+        )
+    }
+}
+
+/// The processes whose connections wait in these listening sockets' queues,
+/// in the order they came; none where the kernel or /proc cannot say.
+pub fn waiting(listen: &[RawFd]) -> Vec<Waiting> {
+    let ends: Vec<u64> = listen
+        .iter()
+        .filter_map(|fd| fs::metadata(format!("/proc/self/fd/{fd}")).ok())
+        .flat_map(|socket| queued(socket.ino()).unwrap_or_default())
+        .collect();
+    if ends.is_empty() {
+        return Vec::new();
+    }
+    let mut found = holders(&ends);
+    found.sort_by_key(|(end, _)| ends.iter().position(|e| e == end));
+    found.dedup_by_key(|(_, pid)| *pid);
+    found.into_iter().map(|(_, pid)| describe(pid)).collect()
+}
+
+/// The inodes of the other ends of the connections queued on the listening
+/// socket with this inode.
+fn queued(inode: u64) -> io::Result<Vec<u64>> {
+    let fd = unsafe { socket(AF_NETLINK, SOCK_DGRAM | SOCK_CLOEXEC, NETLINK_SOCK_DIAG) };
+    if fd < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    let fd = unsafe { OwnedFd::from_raw_fd(fd) };
+    let request = request(inode as u32);
+    if unsafe { send(fd.as_raw_fd(), request.as_ptr(), request.len(), 0) } < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    let mut reply = vec![0u8; 65536];
+    let length = unsafe { recv(fd.as_raw_fd(), reply.as_mut_ptr(), reply.len(), 0) };
+    if length < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    reply.truncate(length as usize);
+    Ok(icons(&reply))
+}
+
+/// A netlink request for one AF_UNIX socket by its inode, listening, with
+/// the connections queued on it: nlmsghdr, then unix_diag_req.
+fn request(inode: u32) -> Vec<u8> {
+    let mut message = Vec::with_capacity(40);
+    message.extend_from_slice(&40u32.to_ne_bytes());
+    message.extend_from_slice(&SOCK_DIAG_BY_FAMILY.to_ne_bytes());
+    message.extend_from_slice(&NLM_F_REQUEST.to_ne_bytes());
+    message.extend_from_slice(&1u32.to_ne_bytes()); // sequence
+    message.extend_from_slice(&0u32.to_ne_bytes()); // port: the kernel's
+    message.extend_from_slice(&[AF_UNIX, 0, 0, 0]); // family, protocol, padding
+    message.extend_from_slice(&(1u32 << TCP_LISTEN).to_ne_bytes());
+    message.extend_from_slice(&inode.to_ne_bytes());
+    message.extend_from_slice(&UDIAG_SHOW_ICONS.to_ne_bytes());
+    // No cookie: the inode alone names it.
+    message.extend_from_slice(&[0xff; 8]);
+    message
+}
+
+/// The UNIX_DIAG_ICONS of the kernel's reply: nlmsghdr, unix_diag_msg (16
+/// bytes), then attributes, each its length, its type and its data, padded
+/// to four bytes. An error reply, or anything short, has none.
+fn icons(reply: &[u8]) -> Vec<u64> {
+    let u16_at = |at: usize| {
+        reply
+            .get(at..at + 2)
+            .map(|b| u16::from_ne_bytes([b[0], b[1]]))
+    };
+    let u32_at = |at: usize| {
+        reply
+            .get(at..at + 4)
+            .map(|b| u32::from_ne_bytes([b[0], b[1], b[2], b[3]]))
+    };
+    let (Some(length), Some(kind)) = (u32_at(0), u16_at(4)) else {
+        return Vec::new();
+    };
+    if kind == NLMSG_ERROR || kind != SOCK_DIAG_BY_FAMILY {
+        return Vec::new();
+    }
+    let end = (length as usize).min(reply.len());
+    let mut at = 16 + 16;
+    let mut found = Vec::new();
+    while at + 4 <= end {
+        let (Some(size), Some(kind)) = (u16_at(at), u16_at(at + 2)) else {
+            break;
+        };
+        let size = size as usize;
+        if size < 4 || at + size > end {
+            break;
+        }
+        if kind == UNIX_DIAG_ICONS {
+            found.extend(
+                (at + 4..at + size)
+                    .step_by(4)
+                    .filter_map(u32_at)
+                    .filter(|inode| *inode != 0)
+                    .map(u64::from),
+            );
+        }
+        at += size.div_ceil(4) * 4;
+    }
+    found
+}
+
+/// Which process holds each of these sockets: (inode, pid), for the
+/// processes /proc lets this one look into (the session's own).
+fn holders(ends: &[u64]) -> Vec<(u64, u32)> {
+    let names: Vec<String> = ends.iter().map(|end| format!("socket:[{end}]")).collect();
+    let mut found = Vec::new();
+    let Ok(processes) = fs::read_dir("/proc") else {
+        return found;
+    };
+    for process in processes.flatten() {
+        let Some(pid) = process
+            .file_name()
+            .to_str()
+            .and_then(|n| n.parse::<u32>().ok())
+        else {
+            continue;
+        };
+        let Ok(fds) = fs::read_dir(process.path().join("fd")) else {
+            continue;
+        };
+        for fd in fds.flatten() {
+            let Ok(target) = fs::read_link(fd.path()) else {
+                continue;
+            };
+            if let Some(index) = names
+                .iter()
+                .position(|name| target.as_os_str() == name.as_str())
+            {
+                found.push((ends[index], pid));
+            }
+        }
+    }
+    found
+}
+
+fn describe(pid: u32) -> Waiting {
+    let read = |pid: u32, what: &str| fs::read(format!("/proc/{pid}/{what}")).unwrap_or_default();
+    let name = |pid: u32| {
+        String::from_utf8_lossy(&read(pid, "comm"))
+            .trim()
+            .to_string()
+    };
+    // The parent is the fourth field of stat, after the name in parentheses.
+    let stat = String::from_utf8_lossy(&read(pid, "stat")).into_owned();
+    let parent = stat
+        .rsplit_once(") ")
+        .and_then(|(_, rest)| rest.split(' ').nth(1))
+        .and_then(|ppid| ppid.parse::<u32>().ok())
+        .map(name)
+        .unwrap_or_default();
+    let mut command: String = String::from_utf8_lossy(&read(pid, "cmdline"))
+        .trim_end_matches('\0')
+        .replace('\0', " ");
+    if command.chars().count() > 300 {
+        command = command.chars().take(300).collect::<String>() + "…";
+    }
+    Waiting {
+        pid,
+        name: name(pid),
+        parent,
+        command,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::os::unix::net::{UnixListener, UnixStream};
+
+    #[test]
+    fn a_connection_in_the_queue_is_named_by_the_process_that_made_it() {
+        let dir = std::env::temp_dir().join(format!("nova-xwayland-waker-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let listener = UnixListener::bind(dir.join("X7")).unwrap();
+        let other = UnixListener::bind(dir.join("X7_")).unwrap();
+        assert_eq!(waiting(&[listener.as_raw_fd(), other.as_raw_fd()]), []);
+        // Not taken: it waits in the queue, as an app's does while the
+        // starter sleeps.
+        let _app = UnixStream::connect(dir.join("X7")).unwrap();
+        let found = waiting(&[listener.as_raw_fd(), other.as_raw_fd()]);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert_eq!(found[0].pid, std::process::id());
+        assert!(!found[0].name.is_empty());
+        assert!(!found[0].command.is_empty());
+        // Taken, it is the server's, and nobody waits.
+        let _taken = listener.accept().unwrap();
+        assert_eq!(waiting(&[listener.as_raw_fd()]), []);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_reply_with_no_queue_or_an_error_names_nobody() {
+        assert_eq!(icons(&[]), Vec::<u64>::new());
+        let mut error = vec![0u8; 36];
+        error[0..4].copy_from_slice(&36u32.to_ne_bytes());
+        error[4..6].copy_from_slice(&NLMSG_ERROR.to_ne_bytes());
+        assert_eq!(icons(&error), Vec::<u64>::new());
+        // A listening socket's reply: two connections queued, then an
+        // attribute of another kind.
+        let mut reply = vec![0u8; 32];
+        reply[4..6].copy_from_slice(&SOCK_DIAG_BY_FAMILY.to_ne_bytes());
+        reply.extend_from_slice(&12u16.to_ne_bytes());
+        reply.extend_from_slice(&UNIX_DIAG_ICONS.to_ne_bytes());
+        reply.extend_from_slice(&41u32.to_ne_bytes());
+        reply.extend_from_slice(&42u32.to_ne_bytes());
+        reply.extend_from_slice(&5u16.to_ne_bytes());
+        reply.extend_from_slice(&0u16.to_ne_bytes());
+        reply.extend_from_slice(&[9, 0, 0, 0]);
+        let length = reply.len() as u32;
+        reply[0..4].copy_from_slice(&length.to_ne_bytes());
+        assert_eq!(icons(&reply), [41, 42]);
+    }
+
+    #[test]
+    fn the_request_is_forty_bytes_with_the_inode_where_the_kernel_reads_it() {
+        let request = request(0x01020304);
+        assert_eq!(request.len(), 40);
+        assert_eq!(&request[0..4], &40u32.to_ne_bytes());
+        assert_eq!(request[16], AF_UNIX);
+        assert_eq!(&request[24..28], &0x01020304u32.to_ne_bytes());
+        assert_eq!(&request[32..40], &[0xff; 8]);
+    }
+}

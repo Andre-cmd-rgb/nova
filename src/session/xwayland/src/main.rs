@@ -27,6 +27,10 @@
 //!    Chrome and Electron the XSETTINGS): set a moment later, the first app
 //!    of every session would be drawn at half its size.
 //!
+//! It says in the session's journal which app woke it (its name, pid,
+//! parent and command line), asked of the kernel before Xwayland takes the
+//! connection (waker.rs).
+//!
 //! While it waits, $XDG_RUNTIME_DIR/nova/xwayland-N.wait says so:
 //! nova-hyprland-x11-scale then writes the settings down and wakes nothing.
 //! Before this has begun (Hyprland runs it seconds after it names the
@@ -47,6 +51,7 @@
 //! the waiting off and keeps the rest: the X server starts with the session,
 //! its settings in place before any app.
 
+mod waker;
 mod x11;
 
 use std::env;
@@ -437,6 +442,15 @@ fn main() {
         if !wait_for_an_app(&plan.listen, compositor) {
             let _ = fs::remove_file(waiting);
             process::exit(0);
+        }
+        // Said in the session's journal, so an app that wakes the server
+        // with no X11 window to show for it is found at once.
+        let apps = waker::waiting(&plan.listen);
+        if apps.is_empty() {
+            say("woken by an app this session cannot see");
+        }
+        for app in apps {
+            say(&format!("woken by {app}"));
         }
     }
 
