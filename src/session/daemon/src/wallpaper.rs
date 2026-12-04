@@ -6,31 +6,43 @@
 //! in Nova's hyprland-portals.conf).
 //!
 //! SetWallpaperURI(handle, app_id, parent_window, uri, options) answers 0 when
-//! the picture is the background, 1 when the user said no, 2 otherwise. The
-//! picture is copied into ~/Pictures/Wallpapers and set from there
-//! (`nova-theme bg add --set --no-symlinks`): the file an app hands over may
-//! be a download or a sandbox's own, gone later, and in Wallpapers it is
-//! offered in Settings and the background picker with the rest. The app's
-//! file is trusted for nothing: it is opened once with no link followed
-//! anywhere in its path (a sandboxed app may link to a file it cannot read
-//! itself), and copied only as a regular file that begins as a picture does,
-//! of at most 256 MB (nova-theme's picture.rs).
+//! the picture is the background, 1 when the user said no, 2 otherwise.
+//!
+//! The app's file is trusted for nothing. xdg-desktop-portal hands its URI on
+//! unchecked, so an app, sandboxed or not, may name any file the user can
+//! read: a scan in ~/Documents, another app's data. So every request is asked
+//! about on the shell's card, whatever the app and whether or not it asked
+//! for a preview, and nothing is set without a yes: a no, a card closed, a
+//! card left unanswered for two minutes and no shell to ask on all refuse.
+//! The file is opened first, once, with no link followed anywhere in its path
+//! and no "." or ".." in it, and the card says the folder the file opened is
+//! really in (read from the open file, not from the app's words) and its
+//! name, each with what would not show as itself (a line break, a mark that
+//! turns text around) shown as �. Then that open file, and no other, is
+//! copied into ~/Pictures/Wallpapers and set from there (`nova-theme bg add
+//! --set --no-symlinks --stdin`, given it as its standard input): the file an
+//! app hands over may be a download or a sandbox's own, gone later, and in
+//! Wallpapers it is offered in Settings and the background picker with the
+//! rest. nova-theme copies only a regular file that begins as a picture does,
+//! of at most 256 MB, into a Wallpapers folder that is no link (its
+//! picture.rs).
 //!
 //! - `set-on`: Nova's lock screen shows the desktop's background, blurred,
 //!   and has no picture of its own. "background" and "both" set the
 //!   background, which the lock then shows; "lockscreen" alone is refused.
-//! - `show-preview`: xdg-desktop-portal asks the user itself before an app
-//!   sets a background without a preview, and leaves it to the backend when
-//!   the app asks for one. So an app that asks for one, whatever it is, is
-//!   asked about on the shell's card first, with the file's name and its
-//!   folder (an app may name any picture the user can read, so where it is
-//!   from is said): whether it runs in a sandbox cannot be told for sure
-//!   from here.
+//! - `show-preview`: not heeded. xdg-desktop-portal leaves the asking to the
+//!   backend when an app asks for a preview, and without one keeps a yes for
+//!   each app, once, which says nothing of the picture.
 //! - One request at a time: another while one is under way is answered 2 at
-//!   once, so an app cannot pile copies and theme changes up.
+//!   once, so an app cannot pile cards, copies and theme changes up.
 //! - The request's Close ends it: the card goes, and nothing is copied or set
 //!   unless that had begun already. nova-theme is given a minute.
 
+use std::ffi::{c_int, c_long, CString};
+use std::fs::{self, File, OpenOptions};
+use std::os::fd::{AsRawFd, FromRawFd};
+use std::os::unix::ffi::OsStrExt;
+use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::Duration;
@@ -59,16 +71,18 @@ pub struct Request {
     pub path: PathBuf,
     pub app_id: String,
     pub set_on: SetOn,
-    pub preview: bool,
 }
 
 /// The call's arguments, read: none for a picture that is not a local file.
 pub fn read(args: &[Value]) -> Option<Request> {
     let app_id = args.get(1).and_then(Value::as_str).unwrap_or("").to_owned();
     let uri = args.get(3).and_then(Value::as_str)?;
-    let options = args.get(4);
-    let option = |key: &str| options.and_then(|o| o.get(key));
-    let set_on = match option("set-on").and_then(Value::as_str).unwrap_or("both") {
+    let set_on = match args
+        .get(4)
+        .and_then(|o| o.get("set-on"))
+        .and_then(Value::as_str)
+        .unwrap_or("both")
+    {
         "background" => SetOn::Background,
         "lockscreen" => SetOn::Lockscreen,
         _ => SetOn::Both,
@@ -77,13 +91,11 @@ pub fn read(args: &[Value]) -> Option<Request> {
         path: path_of(uri)?,
         app_id,
         set_on,
-        preview: option("show-preview")
-            .and_then(Value::as_bool)
-            .unwrap_or(false),
     })
 }
 
-/// A file:// URI's path, its %XX undone; none for any other URI.
+/// A file:// URI's path, its %XX undone; none for any other URI, and for a
+/// path with a "." or ".." in it, which says one place and is another.
 pub fn path_of(uri: &str) -> Option<PathBuf> {
     let rest = uri.strip_prefix("file://")?;
     let rest = rest.strip_prefix("localhost").unwrap_or(rest);
@@ -91,12 +103,17 @@ pub fn path_of(uri: &str) -> Option<PathBuf> {
         return None;
     }
     let path = crate::filechooser::unpercent(rest);
-    (!path.contains('\0')).then(|| PathBuf::from(path))
+    let roundabout = path.split('/').any(|step| step == "." || step == "..");
+    (!path.contains('\0') && !roundabout).then(|| PathBuf::from(path))
 }
 
 /// How long nova-theme may take to copy and set a picture: the adaptive
 /// theme is set again with its colours, a few seconds.
 const PATIENCE: Duration = Duration::from_secs(60);
+
+/// How long the card waits for a yes: one left open sets nothing, and lets
+/// the requests after it be asked.
+pub const WAIT: Duration = Duration::from_secs(120);
 
 /// A request's Close, heard on the bus's thread while its answer runs on a
 /// thread of its own: the card it may be on, and whether it was closed.
@@ -136,69 +153,171 @@ impl Stop {
     }
 }
 
-/// The card's question, for an app that asked for a preview: the picture's
-/// name and the folder it is in, under <home> said as ~.
-pub fn question(app: &str, path: &Path, home: Option<&Path>) -> Ask {
-    // Shown as it is read: no line break or other control character.
-    let shown = |text: &str| text.chars().filter(|c| !c.is_control()).collect::<String>();
-    let name = shown(&path.file_name().unwrap_or_default().to_string_lossy());
-    let dir = path.parent().unwrap_or(Path::new("/"));
+/// The app's picture, open, and where the file opened really is.
+struct Opened {
+    file: File,
+    real: PathBuf,
+}
+
+const O_NOCTTY: c_int = 0o400;
+const O_NONBLOCK: c_int = 0o4000;
+const O_CLOEXEC: c_int = 0o2000000;
+const O_PATH: c_int = 0o10000000;
+const AT_FDCWD: c_int = -100;
+const RESOLVE_NO_SYMLINKS: u64 = 0x04;
+/// openat2's number, the same on every architecture since Linux 5.6.
+const SYS_OPENAT2: c_long = 437;
+
+#[repr(C)]
+struct OpenHow {
+    flags: u64,
+    mode: u64,
+    resolve: u64,
+}
+
+extern "C" {
+    fn syscall(number: c_long, ...) -> c_long;
+}
+
+/// <path>, opened with no link followed anywhere in it, when it is a regular
+/// file: first only as a place (O_PATH), so that opening a device or a pipe
+/// does nothing, then, a file, for reading, by that place.
+fn open(path: &Path) -> Option<Opened> {
+    let name = CString::new(path.as_os_str().as_bytes()).ok()?;
+    let how = OpenHow {
+        flags: (O_PATH | O_CLOEXEC) as u64,
+        mode: 0,
+        resolve: RESOLVE_NO_SYMLINKS,
+    };
+    // SAFETY: a valid name and open_how, of the size given.
+    let fd = unsafe {
+        syscall(
+            SYS_OPENAT2,
+            AT_FDCWD as c_long,
+            name.as_ptr(),
+            &how as *const OpenHow,
+            std::mem::size_of::<OpenHow>(),
+        )
+    };
+    if fd < 0 {
+        return None;
+    }
+    // SAFETY: a file descriptor just opened, owned by no one else.
+    let place = unsafe { File::from_raw_fd(fd as c_int) };
+    if !place.metadata().ok()?.is_file() {
+        return None;
+    }
+    let at = format!("/proc/self/fd/{}", place.as_raw_fd());
+    let real = fs::read_link(&at).ok().filter(|p| p.is_absolute())?;
+    let file = OpenOptions::new()
+        .read(true)
+        .custom_flags(O_NONBLOCK | O_NOCTTY)
+        .open(&at)
+        .ok()?;
+    Some(Opened { file, real })
+}
+
+/// <text> as the card shows it: what would not show as itself (a line break
+/// or another control character, a mark that turns text around, a zero
+/// width) as �, and, longer than <head> and <tail> characters, cut in the
+/// middle to them, … between.
+fn shown(text: &str, head: usize, tail: usize) -> String {
+    let chars: Vec<char> = text
+        .chars()
+        .map(|c| {
+            if crate::idle::printable(c) {
+                c
+            } else {
+                '\u{FFFD}'
+            }
+        })
+        .collect();
+    if chars.len() <= head + tail + 1 {
+        return chars.into_iter().collect();
+    }
+    let mut cut: String = chars[..head].iter().collect();
+    cut.push('…');
+    cut.extend(&chars[chars.len() - tail..]);
+    cut
+}
+
+/// The card's question: the app, the folder the picture really is in (under
+/// <home> said as ~) and its name. The shell shows 300 characters of it, so
+/// each is cut to fit, and the folder comes before the name.
+pub fn question(app: &str, real: &Path, home: Option<&Path>) -> Ask {
+    let name = shown(
+        &real.file_name().unwrap_or_default().to_string_lossy(),
+        40,
+        15,
+    );
+    let dir = real.parent().unwrap_or(Path::new("/"));
     let folder = match home.and_then(|home| dir.strip_prefix(home).ok()) {
         Some(rest) if rest.as_os_str().is_empty() => "~".to_owned(),
         Some(rest) => format!("~/{}", rest.display()),
         None => dir.display().to_string(),
     };
-    let folder = shown(&folder);
+    let folder = shown(&folder, 100, 40);
     let mut ask = Ask::new(Glyph::Picture, "Set as Background");
     let who = if app.is_empty() {
         "An app".to_owned()
     } else {
-        format!("“{}”", shown(app))
+        format!("“{}”", shown(app, 40, 0))
     };
-    ask.text = format!("{who} asks to use “{name}” as the background. It is in {folder}.");
+    ask.text = format!("{who} asks to use a picture in {folder} as the background: “{name}”.");
     ask.accept = "Set Background".into();
     ask
 }
 
-/// Answers a request, on a thread of its own: the card first, when it asks
-/// (<ask_first>), then the picture copied and set; <stop> is its Close.
-pub fn answer(ctx: &Context, request: &Request, app: &str, ask_first: bool, stop: &Stop) -> u32 {
+/// Answers a request, on a thread of its own: the card, then the picture
+/// copied and set; <stop> is its Close.
+pub fn answer(ctx: &Context, request: &Request, app: &str, stop: &Stop) -> u32 {
+    let home = std::env::var_os("HOME").map(PathBuf::from);
+    answer_within(ctx, request, app, stop, home.as_deref(), WAIT)
+}
+
+/// answer(), the card waiting <wait> for a yes.
+fn answer_within(
+    ctx: &Context,
+    request: &Request,
+    app: &str,
+    stop: &Stop,
+    home: Option<&Path>,
+    wait: Duration,
+) -> u32 {
     if request.set_on == SetOn::Lockscreen {
         return ENDED;
     }
-    if ask_first {
-        let home = std::env::var_os("HOME").map(PathBuf::from);
-        let Ok(mut dialog) = Dialog::open(ctx, &question(app, &request.path, home.as_deref()))
-        else {
-            // No shell to ask on: no answer is no.
-            return CANCELLED;
-        };
-        if let Ok(card) = dialog.ender() {
-            if !stop.opened(card) {
-                return CANCELLED;
-            }
-        }
-        let answer = dialog.answer();
-        stop.answered();
-        if answer.is_none() || stop.stopped() {
-            return CANCELLED;
-        }
-        dialog.done();
-    }
+    let Some(picture) = open(&request.path) else {
+        return ENDED;
+    };
     if stop.stopped() {
         return CANCELLED;
     }
-    let path = request.path.to_string_lossy();
+    let Ok(mut dialog) = Dialog::open(ctx, &question(app, &picture.real, home)) else {
+        // No shell to ask on: no answer is no.
+        return CANCELLED;
+    };
+    if let Ok(card) = dialog.ender() {
+        if !stop.opened(card) {
+            return CANCELLED;
+        }
+    }
+    // None when it was cancelled, closed, or left: dropped, the card goes.
+    let answer = dialog.answer_within(wait);
+    stop.answered();
+    if answer.is_none() || stop.stopped() {
+        return CANCELLED;
+    }
+    dialog.done();
     let argv = [
         "nova-theme",
         "bg",
         "add",
         "--set",
         "--no-symlinks",
-        "--",
-        &path,
+        "--stdin",
     ];
-    match ctx.run_for(&argv, PATIENCE) {
+    match ctx.run_for(&argv, Some(picture.file), PATIENCE) {
         Some(0) => SET,
         _ => ENDED,
     }
@@ -208,8 +327,9 @@ pub fn answer(ctx: &Context, request: &Request, app: &str, ask_first: bool, stop
 mod tests {
     use super::*;
     use crate::prompt::fake::Card;
-    use crate::testing::{calls, context, stub};
+    use crate::testing::{calls, context, stub, wait_until};
     use nova_sd::testing::scratch;
+    use std::os::unix::fs::PermissionsExt;
 
     fn args(uri: &str, options: Vec<(&str, Value)>) -> Vec<Value> {
         vec![
@@ -219,6 +339,31 @@ mod tests {
             Value::str(uri),
             Value::options(options),
         ]
+    }
+
+    /// A picture at <home>/<name>, the user's own and private to them.
+    fn picture(home: &Path, name: &str) -> PathBuf {
+        let path = home.join(name);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(&path, b"\xff\xd8\xff\xe0\0\x10JFIF\0").unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
+        path
+    }
+
+    fn request(path: &Path, preview: bool) -> Request {
+        let uri = format!("file://{}", path.display());
+        read(&args(&uri, vec![("show-preview", Value::Bool(preview))])).unwrap()
+    }
+
+    /// nova-theme as the portal runs it: what it was run with, then the file
+    /// it was given to read, logged.
+    fn nova_theme(dir: &Path, exit: i32) {
+        let log = dir.join("calls");
+        stub(
+            dir,
+            "nova-theme",
+            &format!("readlink /proc/$$/fd/0 >>'{}'\nexit {exit}", log.display()),
+        );
     }
 
     #[test]
@@ -234,120 +379,237 @@ mod tests {
         assert_eq!(r.path, Path::new("/home/ann/Pictures/Sea at dusk.jpg"));
         assert_eq!(r.app_id, "org.example.Photos");
         assert_eq!(r.set_on, SetOn::Background);
-        assert!(r.preview);
         let plain = read(&args("file://localhost/tmp/a.png", vec![])).unwrap();
         assert_eq!(plain.path, Path::new("/tmp/a.png"));
         assert_eq!(plain.set_on, SetOn::Both);
-        assert!(!plain.preview);
         assert!(read(&args("https://example.com/a.jpg", vec![])).is_none());
         assert!(read(&args("file://server/share/a.jpg", vec![])).is_none());
         assert!(read(&args("file:///tmp/a%00b.jpg", vec![])).is_none());
+        // A path that goes round about says one folder and is in another.
+        for uri in [
+            "file:///home/ann/Pictures/../Documents/passport.jpg",
+            "file:///home/ann/Pictures/%2e%2e/Documents/passport.jpg",
+            "file:///home/ann/./passport.jpg",
+            "file:///home/ann/..",
+        ] {
+            assert!(read(&args(uri, vec![])).is_none(), "{uri}");
+        }
+        assert!(read(&args("file:///home/ann/..sea.jpg", vec![])).is_some());
+    }
+
+    // recheck97's attack: an app names a private file of the user's, or
+    // another app's, with a preview asked for or not. Nothing is copied or
+    // set without a yes, and the card says where the file is.
+    #[test]
+    fn every_picture_waits_for_a_yes_on_a_card_that_says_where_it_is() {
+        let dir = scratch("wallpaper-every");
+        let ctx = context(&dir);
+        let home = dir.join("home");
+        nova_theme(&dir, 0);
+        let wait = Duration::from_millis(300);
+        let files = [
+            (
+                picture(&home, "Documents/passport.jpg"),
+                "a picture in ~/Documents as the background: “passport.jpg”.",
+            ),
+            (
+                picture(&home, ".var/app/org.other.App/data/chat.jpg"),
+                "a picture in ~/.var/app/org.other.App/data as the background: “chat.jpg”.",
+            ),
+        ];
+        for (file, said) in &files {
+            for preview in [false, true] {
+                let _ = fs::remove_file(ctx.runtime.join(crate::prompt::SOCKET));
+                let _ = fs::remove_file(dir.join("calls"));
+                // A no, a card left unanswered, then a yes.
+                let card = Card::listen(&ctx.runtime, &[Some("cancel"), None, Some("{}")]);
+                let request = request(file, preview);
+                let asked = |code| {
+                    let got = answer_within(
+                        &ctx,
+                        &request,
+                        "Photos",
+                        &Stop::default(),
+                        Some(&home),
+                        wait,
+                    );
+                    assert_eq!(got, code, "{} preview {preview}", file.display());
+                };
+                asked(CANCELLED);
+                assert!(calls(&dir).is_empty());
+                asked(CANCELLED);
+                wait_until("the card left unanswered ended", || {
+                    card.ended().contains(&1)
+                });
+                assert!(calls(&dir).is_empty());
+                asked(SET);
+                assert_eq!(
+                    calls(&dir),
+                    [
+                        "nova-theme bg add --set --no-symlinks --stdin".to_owned(),
+                        file.display().to_string()
+                    ]
+                );
+                let lines = card.lines();
+                let asks: Vec<&String> = lines
+                    .iter()
+                    .filter(|(_, l)| l.starts_with(r#"{"type":"ask""#))
+                    .map(|(_, l)| l)
+                    .collect();
+                assert_eq!(asks.len(), 3, "{lines:?}");
+                for ask in asks {
+                    assert!(
+                        ask.contains(r#""glyph":"picture""#)
+                            && ask.contains(&format!("“Photos” asks to use {said}")),
+                        "{ask}"
+                    );
+                }
+            }
+        }
     }
 
     #[test]
-    fn the_picture_is_added_and_set_or_the_lock_screen_alone_refused() {
-        let dir = scratch("wallpaper-answer");
+    fn what_cannot_be_opened_as_a_file_is_refused_and_no_card_shown() {
+        let dir = scratch("wallpaper-refused");
         let ctx = context(&dir);
-        stub(&dir, "nova-theme", "exit 0");
-        let request = read(&args("file:///home/ann/sea.jpg", vec![])).unwrap();
-        assert_eq!(
-            answer(&ctx, &request, "Photos", false, &Stop::default()),
-            SET
-        );
-        assert_eq!(
-            calls(&dir),
-            ["nova-theme bg add --set --no-symlinks -- /home/ann/sea.jpg"]
-        );
-
+        let home = dir.join("home");
+        nova_theme(&dir, 0);
+        let card = Card::listen(&ctx.runtime, &[]);
+        let sea = picture(&home, "Pictures/sea.jpg");
+        let secret = picture(&home, "Documents/passport.jpg");
+        std::os::unix::fs::symlink(&secret, home.join("Pictures/link.jpg")).unwrap();
+        std::os::unix::fs::symlink(home.join("Documents"), home.join("Pictures/folder")).unwrap();
+        let fifo = home.join("Pictures/pipe.jpg");
+        let made = std::process::Command::new("mkfifo").arg(&fifo).status();
+        assert!(made.unwrap().success());
+        let refused = |path: PathBuf| {
+            let got = answer_within(
+                &ctx,
+                &request(&path, true),
+                "Photos",
+                &Stop::default(),
+                Some(&home),
+                Duration::from_secs(5),
+            );
+            assert_eq!(got, ENDED, "{}", path.display());
+        };
+        refused(home.join("Pictures/link.jpg"));
+        refused(home.join("Pictures/folder/passport.jpg"));
+        refused(home.join("Pictures/missing.jpg"));
+        refused(home.join("Pictures"));
+        refused(fifo);
+        // Nova's lock screen has no picture of its own.
         let lock = Request {
             set_on: SetOn::Lockscreen,
-            ..request.clone()
+            ..request(&sea, true)
         };
         assert_eq!(
-            answer(&ctx, &lock, "Photos", false, &Stop::default()),
+            answer_within(
+                &ctx,
+                &lock,
+                "Photos",
+                &Stop::default(),
+                Some(&home),
+                Duration::from_secs(5)
+            ),
             ENDED
         );
-        assert_eq!(calls(&dir).len(), 1);
-
-        stub(&dir, "nova-theme", "exit 1");
-        assert_eq!(
-            answer(&ctx, &request, "Photos", false, &Stop::default()),
-            ENDED
-        );
+        assert!(card.lines().is_empty());
+        assert!(calls(&dir).is_empty());
     }
 
     #[test]
-    fn a_picture_asked_with_a_preview_waits_for_the_users_yes() {
-        let dir = scratch("wallpaper-card");
+    fn no_shell_to_ask_on_is_a_no_and_nova_theme_failing_is_not_set() {
+        let dir = scratch("wallpaper-answer");
         let ctx = context(&dir);
-        stub(&dir, "nova-theme", "exit 0");
-        let request = read(&args("file:///home/ann/sea.jpg", vec![])).unwrap();
-
-        let card = Card::listen(&ctx.runtime, &[Some("cancel"), Some("{}")]);
-        assert_eq!(
-            answer(&ctx, &request, "Photos", true, &Stop::default()),
-            CANCELLED
-        );
+        let home = dir.join("home");
+        let sea = picture(&home, "sea.jpg");
+        nova_theme(&dir, 1);
+        let ask = |ctx: &Context| {
+            answer_within(
+                ctx,
+                &request(&sea, false),
+                "",
+                &Stop::default(),
+                Some(&home),
+                Duration::from_secs(5),
+            )
+        };
+        assert_eq!(ask(&ctx), CANCELLED);
         assert!(calls(&dir).is_empty());
-        assert_eq!(
-            answer(&ctx, &request, "Photos", true, &Stop::default()),
-            SET
-        );
-        assert_eq!(
-            calls(&dir),
-            ["nova-theme bg add --set --no-symlinks -- /home/ann/sea.jpg"]
-        );
-        let heard = card.heard.lock().unwrap().clone();
+        let card = Card::listen(&ctx.runtime, &[Some("{}")]);
+        assert_eq!(ask(&ctx), ENDED);
+        assert_eq!(calls(&dir).len(), 2);
+        let heard = card.lines_when_done();
         assert!(
-            heard[0].1.contains(r#""glyph":"picture""#)
-                && heard[0].1.contains(
-                    "“Photos” asks to use “sea.jpg” as the background. It is in /home/ann."
-                ),
+            heard[0]
+                .1
+                .contains("An app asks to use a picture in ~ as the background: “sea.jpg”."),
             "{heard:?}"
         );
     }
 
     #[test]
-    fn the_card_says_the_pictures_folder_under_home_as_tilde_and_no_control_characters() {
+    fn the_card_says_where_the_picture_is_as_it_is_read_and_cut_to_fit() {
         let home = Path::new("/home/ann");
         let text = |path: &str, app: &str| question(app, Path::new(path), Some(home)).text;
         assert_eq!(
             text("/home/ann/.var/app/org.example.Photos/cache/x.jpg", "Photos"),
-            "“Photos” asks to use “x.jpg” as the background. It is in ~/.var/app/org.example.Photos/cache."
-        );
-        assert_eq!(
-            text("/home/ann/sea.jpg", ""),
-            "An app asks to use “sea.jpg” as the background. It is in ~."
+            "“Photos” asks to use a picture in ~/.var/app/org.example.Photos/cache as the background: “x.jpg”."
         );
         assert_eq!(
             text("/home/annex/sea.jpg", "Photos"),
-            "“Photos” asks to use “sea.jpg” as the background. It is in /home/annex."
+            "“Photos” asks to use a picture in /home/annex as the background: “sea.jpg”."
         );
+        // A line break, a terminal's escape, a mark that turns the text
+        // around and a zero width are shown, as �.
         assert_eq!(
-            text("/tmp/a\nb/\u{1b}]0;x\u{7}.jpg", "Ph\notos"),
-            "“Photos” asks to use “]0;x.jpg” as the background. It is in /tmp/ab."
+            text(
+                "/tmp/a\nb/\u{1b}]0;x\u{7}\u{202e}gpj.exe\u{200b}.jpg",
+                "Ph\notos"
+            ),
+            "“Ph�otos” asks to use a picture in /tmp/a�b as the background: “�]0;x��gpj.exe�.jpg”."
         );
+        // The folder's start, where it is from, and its end; the name's
+        // start and its end, the kind of file.
+        let deep = format!("/home/ann/Documents/{}/{}", "d".repeat(150), "e".repeat(50));
+        let long = text(&format!("{deep}/{}.jpg", "n".repeat(300)), &"A".repeat(90));
+        assert_eq!(
+            long,
+            format!(
+                "“{}…” asks to use a picture in ~/Documents/{}…{} as the background: “{}…{}.jpg”.",
+                "A".repeat(40),
+                "d".repeat(88),
+                "e".repeat(40),
+                "n".repeat(40),
+                "n".repeat(11)
+            )
+        );
+        // All of it within what the shell shows, the folder first.
+        assert!(long.encode_utf16().count() <= 300, "{}", long.len());
     }
 
     #[test]
     fn a_request_closed_sets_nothing_and_takes_its_card_away() {
         let dir = scratch("wallpaper-close");
         let ctx = context(&dir);
-        stub(&dir, "nova-theme", "exit 0");
-        let request = read(&args("file:///home/ann/sea.jpg", vec![])).unwrap();
-        // Closed before its answer began.
+        let home = dir.join("home");
+        nova_theme(&dir, 0);
+        let request = request(&picture(&home, "sea.jpg"), false);
+        // Closed before its answer began: no card.
         let closed = Stop::default();
-        closed.stop();
-        assert_eq!(answer(&ctx, &request, "Photos", false, &closed), CANCELLED);
-        // Closed while the card asks: the card goes.
         let card = Card::listen(&ctx.runtime, &[None]);
+        closed.stop();
+        assert_eq!(answer(&ctx, &request, "Photos", &closed), CANCELLED);
+        assert!(card.lines().is_empty());
+        // Closed while the card asks: the card goes.
         let stop = std::sync::Arc::new(Stop::default());
         let (ctx2, request2, stop2) = (ctx.clone(), request.clone(), stop.clone());
-        let asking = std::thread::spawn(move || answer(&ctx2, &request2, "Photos", true, &stop2));
-        crate::testing::wait_until("the card asks", || !card.lines().is_empty());
+        let asking = std::thread::spawn(move || answer(&ctx2, &request2, "Photos", &stop2));
+        wait_until("the card asks", || !card.lines().is_empty());
         stop.stop();
         assert_eq!(asking.join().unwrap(), CANCELLED);
-        crate::testing::wait_until("the card ended", || card.ended() == [0]);
+        wait_until("the card ended", || card.ended() == [0]);
         assert!(calls(&dir).is_empty());
     }
 
@@ -358,7 +620,7 @@ mod tests {
         stub(&dir, "nova-theme", "exec sleep 30");
         let started = std::time::Instant::now();
         assert_eq!(
-            ctx.run_for(&["nova-theme"], Duration::from_millis(200)),
+            ctx.run_for(&["nova-theme"], None, Duration::from_millis(200)),
             None
         );
         assert!(started.elapsed() < Duration::from_secs(5));
