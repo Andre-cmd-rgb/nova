@@ -10,10 +10,10 @@ New to Nova, or to a tiling desktop? Read [Installing Nova](install.md), then th
 | [Using Nova](using.md) | the first minutes, the menu, the bar, Settings, and the everyday parts of the desktop |
 | [Keys and commands](keys.md) | every key, and the `nova` command's groups |
 | [Updates and going back](updates.md) | updates, release candidates, snapshots, when something goes wrong |
-| [The App Center](apps.md) | installing and removing apps, where they come from, games |
+| [The App Center](apps.md) | installing, updating and removing apps, where they come from, games |
 | [Themes and backgrounds](themes.md) | themes, the adaptive theme, backgrounds, fonts, a theme of your own |
 | [Hardware support](hardware.md) | what Nova runs on, what a laptop gets, tuned devices |
-| [Power and battery](power.md) | power modes, sleep, the discrete GPU, the undervolt |
+| [Power and battery](power.md) | power modes, sleep and how each one went, the discrete GPU, the undervolt |
 | [Patches](patches.md) | fixes for one computer's faults, kept across reinstalls |
 
 ## Working on Nova
