@@ -1,8 +1,8 @@
 #!/usr/bin/env bats
 
 # nova-system-sleep and nova-system-logout: a sleep the user asks for goes
-# past what apps hold, as on macOS, and stops only for logind's sleep lock,
-# said; an app holding the session's end off is said, and nothing else
+# past what apps hold, as on macOS, and an update's, and stops only for
+# logind's sleep lock and another user's block-weak one, said; an app holding the session's end off is said, and nothing else
 # happens, but for log out's button that goes on anyway; with nothing held,
 # they go on. logind, systemd, the notifications and the windows are stubs.
 
@@ -57,6 +57,21 @@ bin() { "$REPO_ROOT/src/cli/bin/$1" "${@:2}"; }
   run bin nova-system-sleep
   [ "$status" -eq 0 ]
   grep -qx "systemctl sleep" "$CALLS"
+}
+
+@test "another user's block-weak sleep lock is said; the user's own, and an update's lock, hold nothing off" {
+  echo '{"type":"a(ssssuu)","data":[[["sleep","Files","Copying files","block-weak",'"$UID"',77],["shutdown:handle-lid-switch","nova update","Installing Nova v1.0.1","block",0,4242]]]}' >"$SCRATCH/inhibitors"
+  run bin nova-system-sleep
+  [ "$status" -eq 0 ]
+  grep -qx "systemctl sleep" "$CALLS"
+  fails grep -q nova-notification-send "$CALLS"
+
+  : >"$CALLS"
+  echo '{"type":"a(ssssuu)","data":[[["sleep","Files","Copying files","block-weak",'"$UID"',77],["sleep","Text <Editor>","Unsaved & open","block-weak",'"$((UID + 1))"',78]]]}' >"$SCRATCH/inhibitors"
+  run bin nova-system-sleep
+  [ "$status" -eq 1 ]
+  grep -qx "nova-notification-send -u critical -g 󰒲 -- The computer will not sleep yet Text &lt;Editor>: Unsaved &amp; open" "$CALLS"
+  fails grep -q systemctl "$CALLS"
 }
 
 @test "nothing holding the session's end off, log out closes the windows" {
