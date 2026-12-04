@@ -28,8 +28,8 @@ extern "C" {
 }
 
 /// A process that waits on the X server: its pid, its name, its parent's
-/// name and the program it runs (its command's first word: the rest of a
-/// command line can hold what is nobody's business, a URL, a token).
+/// name and the program it runs, its file's name (never the rest of its
+/// command line, which can hold what is nobody's business, a URL, a token).
 #[derive(Debug, PartialEq)]
 pub struct Waiting {
     pub pid: u32,
@@ -198,14 +198,33 @@ fn describe(pid: u32) -> Waiting {
         .and_then(|ppid| ppid.parse::<u32>().ok())
         .map(name)
         .unwrap_or_default();
-    let cmdline = read(pid, "cmdline");
-    let program = cmdline.split(|&b| b == 0).next().unwrap_or_default();
     Waiting {
         pid,
         name: name(pid),
         parent,
-        program: String::from_utf8_lossy(program).into_owned(),
+        program: program(
+            fs::read_link(format!("/proc/{pid}/exe")).ok().as_deref(),
+            &read(pid, "cmdline"),
+        ),
     }
+}
+
+/// The program's file name: from the link to its file, or else from its
+/// command line's first word. Chrome and Electron write their whole command
+/// line into argv[0], one string with spaces, so a word ends at a space too.
+fn program(exe: Option<&std::path::Path>, cmdline: &[u8]) -> String {
+    let path = match exe {
+        Some(exe) => exe
+            .to_string_lossy()
+            .trim_end_matches(" (deleted)")
+            .to_string(),
+        None => {
+            let first = cmdline.split(|&b| b == 0).next().unwrap_or_default();
+            let first = String::from_utf8_lossy(first);
+            first.split(' ').next().unwrap_or_default().to_string()
+        }
+    };
+    path.rsplit('/').next().unwrap_or_default().to_string()
 }
 
 #[cfg(test)]
@@ -228,12 +247,37 @@ mod tests {
         assert_eq!(found.len(), 1, "{found:?}");
         assert_eq!(found[0].pid, std::process::id());
         assert!(!found[0].name.is_empty());
-        let own = std::env::args().next().unwrap();
-        assert_eq!(found[0].program, own);
+        let own = std::env::current_exe().unwrap();
+        assert_eq!(found[0].program, own.file_name().unwrap().to_string_lossy());
         // Taken, it is the server's, and nobody waits.
         let _taken = listener.accept().unwrap();
         assert_eq!(waiting(&[listener.as_raw_fd()]), []);
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_program_is_named_by_its_file_never_its_command_line() {
+        // Chrome's GPU process: its whole command line in argv[0].
+        let chrome = b"/opt/google/chrome/chrome --type=gpu-process --ozone-platform=wayland \
+--field-trial-handle=3,i,1234567890,987654321,262144 --variations-seed-version\0\0\0";
+        assert_eq!(program(None, chrome), "chrome");
+        assert_eq!(
+            program(
+                Some(std::path::Path::new("/opt/google/chrome/chrome")),
+                chrome
+            ),
+            "chrome"
+        );
+        assert_eq!(program(None, b"/usr/bin/xclock\0-digital\0"), "xclock");
+        assert_eq!(program(None, b"xeyes\0"), "xeyes");
+        assert_eq!(
+            program(
+                Some(std::path::Path::new("/usr/lib/app/app (deleted)")),
+                b""
+            ),
+            "app"
+        );
+        assert_eq!(program(None, b""), "");
     }
 
     #[test]
