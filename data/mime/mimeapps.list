@@ -2,23 +2,16 @@
 # ~/.config/mimeapps.list (which Settings → Default Apps and xdg-mime write),
 # so anything set there wins, and an app that is not installed is passed over.
 # Listed type by type, not as image/*: Chrome claims PNG, JPEG, GIF and WebP
-# too, and would otherwise open every photo. Text, and the code and settings
-# files people open to read, in Text Editor (gnome-text-editor, which Nova
-# depends on), and in VS Code without it.
+# too, and would otherwise open every photo. Text in Text Editor
+# (gnome-text-editor, which Nova depends on), and in VS Code without it: the
+# code and settings files people open to read are kinds of text/plain
+# (Markdown, JSON, Python...), and open as it does. They are not listed one by
+# one: a type listed here would come before the text/plain an account chose
+# in its own list. Shell scripts are listed, as the MIME database makes them a
+# kind of program, not of text.
 [Default Applications]
 text/plain=org.gnome.TextEditor.desktop;com.microsoft.VSCode.desktop;code.desktop;
-text/markdown=org.gnome.TextEditor.desktop;com.microsoft.VSCode.desktop;code.desktop;
-text/x-log=org.gnome.TextEditor.desktop;com.microsoft.VSCode.desktop;code.desktop;
-text/csv=org.gnome.TextEditor.desktop;com.microsoft.VSCode.desktop;code.desktop;
 application/x-shellscript=org.gnome.TextEditor.desktop;com.microsoft.VSCode.desktop;code.desktop;
-application/json=org.gnome.TextEditor.desktop;com.microsoft.VSCode.desktop;code.desktop;
-application/yaml=org.gnome.TextEditor.desktop;com.microsoft.VSCode.desktop;code.desktop;
-application/toml=org.gnome.TextEditor.desktop;com.microsoft.VSCode.desktop;code.desktop;
-text/x-python=org.gnome.TextEditor.desktop;com.microsoft.VSCode.desktop;code.desktop;
-text/x-csrc=org.gnome.TextEditor.desktop;com.microsoft.VSCode.desktop;code.desktop;
-text/x-chdr=org.gnome.TextEditor.desktop;com.microsoft.VSCode.desktop;code.desktop;
-text/x-c++src=org.gnome.TextEditor.desktop;com.microsoft.VSCode.desktop;code.desktop;
-text/rust=org.gnome.TextEditor.desktop;com.microsoft.VSCode.desktop;code.desktop;
 inode/directory=org.gnome.Nautilus.desktop;
 image/png=org.gnome.Loupe.desktop;
 image/jpeg=org.gnome.Loupe.desktop;

@@ -3,19 +3,22 @@
 # Which app opens a file nobody picked one for: Nova's defaults
 # (data/mime/mimeapps.list, and a new account's ~/.config/mimeapps.list from
 # the skel), looked up by GLib itself (gio mime), as Files and every GTK app
-# look them up, over those files and stand-ins for the apps alone.
+# look them up, over those files, stand-ins for the apps, and the system's
+# MIME database: which type is a kind of which (Markdown of text/plain) is
+# what carries a text/plain choice to the rest.
 
 load ../test_helper
 
 setup() {
-  if ! command -v gio >/dev/null; then
+  if ! command -v gio >/dev/null || [[ ! -e /usr/share/mime/mime.cache ]]; then
     # CI asks for every test (NOVA_STRICT_TESTS): there a skip would pass
     # what was never run.
-    [[ -z ${NOVA_STRICT_TESTS:-} ]] || { echo "gio is missing" >&2; return 1; }
-    skip "no gio"
+    [[ -z ${NOVA_STRICT_TESTS:-} ]] || { echo "gio or shared-mime-info is missing" >&2; return 1; }
+    skip "no gio, or no MIME database"
   fi
   setup_scratch
   mkdir -p "$SCRATCH/share/applications" "$SCRATCH/config" "$SCRATCH/home" "$SCRATCH/data"
+  ln -s /usr/share/mime "$SCRATCH/share/mime"
   cp "$REPO_ROOT/data/mime/mimeapps.list" "$SCRATCH/share/applications/"
   # The apps, with the types their own desktop entries claim.
   app org.gnome.TextEditor 'text/plain;application/x-zerosize;'
@@ -38,7 +41,8 @@ default_for() { # type
 
 @test "text files, and the code and settings files people open to read, open in Text Editor, ahead of VS Code" {
   local type
-  for type in text/plain text/markdown text/x-log application/x-shellscript application/json text/x-python; do
+  for type in text/plain text/markdown text/x-log text/csv application/json application/yaml application/toml \
+    text/x-python text/x-csrc text/rust text/x-shellscript application/x-shellscript; do
     [ "$(default_for "$type")" = org.gnome.TextEditor.desktop ]
   done
   # Every type VS Code is named for, Text Editor first.
@@ -50,6 +54,22 @@ default_for() { # type
   cp "$REPO_ROOT/data/skel/.config/mimeapps.list" "$SCRATCH/config/"
   [ "$(default_for text/plain)" = org.gnome.TextEditor.desktop ]
   [ "$(default_for x-scheme-handler/https)" = google-chrome.desktop ]
+}
+
+# Settings → Default Apps, and an account from before Text Editor, say
+# text/plain alone; Markdown, JSON or Python going elsewhere would be a
+# choice not kept.
+@test "an account's own text/plain choice carries to the kinds of text" {
+  printf '[Default Applications]\ntext/plain=com.microsoft.VSCode.desktop;\n' >"$SCRATCH/config/mimeapps.list"
+  local type
+  for type in text/plain text/markdown text/x-log text/csv application/json application/yaml application/toml text/x-python text/x-csrc text/rust; do
+    [ "$(default_for "$type")" = com.microsoft.VSCode.desktop ]
+  done
+  # Nova's own list names text/plain, and the shell scripts the MIME
+  # database counts as programs, not text, and no other kind of text.
+  [ "$(grep -c '=org\.gnome\.TextEditor\.desktop;' "$REPO_ROOT/data/mime/mimeapps.list")" -eq 2 ]
+  grep -q '^text/plain=' "$REPO_ROOT/data/mime/mimeapps.list"
+  grep -q '^application/x-shellscript=' "$REPO_ROOT/data/mime/mimeapps.list"
 }
 
 @test "without Text Editor, VS Code" {

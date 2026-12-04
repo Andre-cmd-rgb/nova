@@ -54,10 +54,12 @@ jobs:
           # as tools/screenshots does it, in its test.
           # rsync: kernel-modules-hook's commands, run around a kernel update in
           # a scratch root (tests/unit/packaging/linux-nova-release.bats).
+          # shared-mime-info: which type is a kind of which, for the app a file
+          # opens in (tests/unit/session/mime.bats); gtk3 brings it too.
           printf '\n[multilib]\nInclude = /etc/pacman.d/mirrorlist\n' >>/etc/pacman.conf
           pacman -Syu --noconfirm --needed git sudo shellcheck actionlint bats parallel jq lua rust qt6-declarative \
             quickshell ttf-jetbrains-mono-nerd noto-fonts sway grim mesa gnome-keyring glib2 libsecret socat libpulse tzdata dbus gtk3 cmark-gfm \
-            archlinux-appstream-data flatpak librsvg xorg-xcursorgen hyprcursor xdg-utils libvips rsync
+            archlinux-appstream-data flatpak librsvg xorg-xcursorgen hyprcursor xdg-utils libvips rsync shared-mime-info
           useradd -m builder
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
