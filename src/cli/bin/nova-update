@@ -85,6 +85,11 @@
 # NOVA_UPDATE_BUILD_STALL and NOVA_UPDATE_BUILD_LIMIT (seconds: an app build's
 # silence, and its whole time).
 set -euo pipefail
+# The App Center's Stop (nova-update-run --stop, a SIGUSR1 to the run's
+# service) is heeded by an apps' run alone, once it is ready for it
+# (settings_update). Any other run takes no notice of it, from its first
+# line: a signal with no trap would end it there and then.
+trap : USR1
 
 NOVA_UPDATE_REPO=${NOVA_UPDATE_REPO:-Andre-cmd-rgb/nova}
 API=${NOVA_UPDATE_API:-https://api.github.com/repos/$NOVA_UPDATE_REPO}
@@ -1257,8 +1262,6 @@ settings_update() {
   if (( apps_only )); then
     stop_watch=1
     trap 'stop_asked=1; [[ -z $child ]] || kill -TERM "$child" 2>/dev/null || true; stop_asking' USR1
-  else
-    trap : USR1
   fi
   progress -1 "Checking for updates"
   (( apps_only )) || update_release

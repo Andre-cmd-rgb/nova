@@ -1515,6 +1515,23 @@ stop_run() { # file arguments...
   [ -z "$(find "$SCRATCH/run" -name 'asking.*')" ]
 }
 
+@test "a Stop that comes as Nova's own run starts is no notice to it either" {
+  stub nova-update-apply 'echo 1.0.0beta.2 >"$PKGVER"'
+  # Stop comes as the run starts: at its first command (dirname, as it
+  # finds where it is), before it has read its arguments.
+  stub dirname 'touch "$SCRATCH/starting"; until [[ -e $SCRATCH/go ]]; do /usr/bin/sleep 0.05; done; exec /usr/bin/dirname "$@"'
+  "$REPO_ROOT/src/cli/bin/nova-update" --release-file "$SCRATCH/release.toml" --status "$SCRATCH/run/status.json" --system-only &
+  local pid=$! status=0
+  for _ in $(seq 100); do [[ ! -e $SCRATCH/starting ]] || break; sleep 0.1; done
+  [ -e "$SCRATCH/starting" ]
+  kill -USR1 "$pid"
+  touch "$SCRATCH/go"
+  wait "$pid" || status=$?
+  [ "$status" -eq 0 ]
+  [ "$(field state)" = '"done"' ]
+  [ "$(cat "$PKGVER")" = 1.0.0beta.2 ]
+}
+
 @test "Nova's own run takes no notice of the App Center's Stop" {
   stub nova-update-apply 'touch "$SCRATCH/installing"; sleep 2; echo 1.0.0beta.2 >"$PKGVER"'
   local status=0
