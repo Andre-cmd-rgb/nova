@@ -84,7 +84,10 @@ disks_json() {
   PATH=/usr/bin:/bin run "$NOVA_INSTALLER_SHARE/hardware/nova-hw-packages" --help
   [ "$status" -eq 0 ]
   [[ ${lines[0]} == "Usage: nova-hw-packages "* ]]
-  [ "$(find "$NOVA_INSTALLER_SHARE/hardware" -maxdepth 1 -type f | wc -l)" -ge 5 ]
+  # The setup copied what tools/build-iso puts there: the three hardware
+  # helpers and nova-cmd-help, beside the profiles' folder.
+  [ "$(find "$NOVA_INSTALLER_SHARE/hardware" -maxdepth 1 -type f | wc -l)" -ge 4 ]
+  [ -d "$NOVA_INSTALLER_SHARE/hardware/profiles" ]
 }
 
 @test "partition_path: NVMe and MMC disks get a p before the number" {
