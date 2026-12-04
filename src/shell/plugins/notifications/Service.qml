@@ -291,7 +291,7 @@ Item {
       return
     }
 
-    files.write(row, () => notifications.copied(row))
+    files.write(row, said => notifications.copied(row, said))
     // Its sender may change it in place, a replacement under its id: the
     // row is a copy, so it is copied again.
     var redraw = () => notifications.redraw(notification, id, row.timestamp)
@@ -356,24 +356,30 @@ Item {
     var at = indexWhere(row => row.originalId === id && row.timestamp === timestamp)
     if (at < 0 || !Notes.differs(toasts.get(at), now)) return
     for (var role of Notes.SHOWN) toasts.setProperty(at, role, now[role])
-    files.write(now, () => notifications.copied(now))
+    files.write(now, said => notifications.copied(now, said))
   }
 
   // How many times the pictures of each toast on screen were copied, by its
-  // stem. A toast shows a picture its sender names as a file only from its
-  // copy (ToastCard), once made: files.sh reads a regular file alone, for
-  // 5 s and 5 MiB at most, and the sender's file may be a pipe, which would
-  // stall every picture the shell loads, and its quit.
+  // stem, and the roles whose copy files.sh refused ({ image: true }). A
+  // toast shows a picture its sender names as a file only from its copy
+  // (ToastCard), once made: files.sh reads a regular file alone, within 1 s
+  // and 5 MiB at most, and the sender's file may be a pipe, which would stall
+  // every picture the shell loads, and its quit.
   property var copies: ({})
+  property var refused: ({})
 
-  function copied(row) {
+  function copied(row, said) {
     var stem = Notes.stem(row)
     var now = {}
+    var no = {}
     for (var i = 0; i < toasts.count; i++) {
       var on = Notes.stem(toasts.get(i))
       if (copies[on]) now[on] = copies[on]
+      if (refused[on]) no[on] = refused[on]
     }
     now[stem] = (copies[stem] || 0) + 1
+    no[stem] = Notes.refusedCopies(said, row, files.images, refused[stem])
+    refused = no
     copies = now
   }
 

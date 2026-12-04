@@ -44,7 +44,7 @@ BorderSurface {
   readonly property string picture: imageSource !== "" ? imageSource : iconSource(appIcon)
   readonly property bool oneLine: Notes.shownBody(body, app, appIcon) === ""
   // One line with a glyph and no picture: the glyph small, in line.
-  readonly property bool smallGlyph: glyph !== "" && picture === "" && oneLine
+  readonly property bool smallGlyph: glyph !== "" && picture === "" && !waiting && oneLine
   // One line whose summary starts with its own glyph: no icon.
   readonly property bool bare: oneLine && glyph === "" && Notes.startsWithGlyph(summary)
   readonly property real margin: oneLine ? Style.space(7) : Style.space(10)
@@ -71,15 +71,26 @@ BorderSurface {
 
   // A picture file, as <role>'s: one of the toasts' own copies as it is (a
   // toast brought back, the history's), a sender's file only from its copy,
-  // once made ("" till then), never the file itself, which may be a pipe
-  // (Service's copies). The copy's count in the address loads it anew when
-  // the sender changes the picture.
+  // once made ("" till then, and for one files.sh refused), never the file
+  // itself, which may be a pipe (Service's copies). The copy's count in the
+  // address loads it anew when the sender changes the picture; the one
+  // shown stays till then (retainWhileLoading).
   readonly property int copies: service.copies[stem] || 0
-  function fileSource(path, role) {
-    const images = service.files.images
-    if (path.startsWith(images) && path.indexOf("/..") < 0) return Util.fileUrl(path)
-    return copies > 0 ? Util.fileUrl(Notes.copyOf(toast, role, images)) + "?" + copies : ""
+  readonly property var refused: (service.refused || {})[stem] || {}
+  function ownCopy(path) {
+    return path.startsWith(service.files.images) && path.indexOf("/..") < 0
   }
+  function fileSource(path, role) {
+    if (ownCopy(path)) return Util.fileUrl(path)
+    if (copies === 0 || refused[role]) return ""
+    return Util.fileUrl(Notes.copyOf(toast, role, service.files.images)) + "?" + copies
+  }
+  // A sender's picture file whose copy is being made: the picture's room is
+  // kept, so that the words do not move as it comes.
+  readonly property bool waiting: copies === 0 && [image, appIcon].some(value => {
+    const path = Notes.localFile(value)
+    return path !== "" && !ownCopy(path)
+  })
 
   // An icon by its plain name, from the theme, also one sent through the
   // icon provider (image://icon/<name>), checked, so that a name it lacks
@@ -179,7 +190,7 @@ BorderSurface {
       Layout.preferredWidth: Style.space(40)
       Layout.preferredHeight: Layout.preferredWidth
       Layout.alignment: Qt.AlignVCenter
-      visible: !toast.bare && !toast.smallGlyph && (toast.picture !== "" || toast.glyph !== "")
+      visible: !toast.bare && !toast.smallGlyph && (toast.picture !== "" || toast.glyph !== "" || toast.waiting)
         && (toast.glyph !== "" || photo.status !== Image.Error)
 
       Image {
@@ -193,6 +204,8 @@ BorderSurface {
         sourceSize.height: badge.height * Screen.devicePixelRatio
         fillMode: Image.PreserveAspectFit
         asynchronous: true
+        // A picture loaded anew (the toast written again) does not blink.
+        retainWhileLoading: true
         smooth: true
         visible: toast.glyph === "" || status === Image.Ready
       }

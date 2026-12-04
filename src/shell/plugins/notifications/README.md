@@ -13,7 +13,10 @@ the toast's own copy in the state folder, once `files.sh` has made it, and
 never read where the sender put it: the file may be a pipe, which would
 stall every picture the shell loads and its quit. `files.sh` copies it with
 `Commons/picture-copy.sh`, the shell's one copy of a picture another program
-names: a regular file alone, by what was opened, for 5 s and 5 MiB at most.
+names: a regular file alone, by what was opened, within 1 s and 5 MiB at
+most, the user's alone to read. The toast keeps the picture's room while
+its copy is made, and shows the app's icon in its place when the copy is
+refused (`Service.refused`).
 A picture held in memory is shown as it is, and an icon by its plain name
 (`Pictures.icon()`: a name with a folder in it could climb out of the theme
 to such a file); one on the network never.

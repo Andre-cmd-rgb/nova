@@ -33,13 +33,14 @@ umask 077
 # shellcheck source=../../Commons/picture-copy.sh
 source "$(dirname -- "${BASH_SOURCE[0]}")/../../Commons/picture-copy.sh"
 
-# The pictures <from>, copied to <to>. A sender names the file, which may grow,
-# block or be a pipe: picture-copy.sh takes a regular file alone, read for 5 s
+# The pictures <from>, copied to <to>, saying "ok <to>" or "no <to>" for
+# each (Notes.refusedCopies). A sender names the file, which may grow, block
+# or be a pipe: picture-copy.sh takes a regular file alone, read within 1 s
 # and 5 MiB at most, and only one that ends within both takes the copy's
 # place.
 copies() {
   while (($# >= 2)); do
-    copy "$1" "$2"
+    if copy "$1" "$2"; then echo "ok $2"; else echo "no $2"; fi
     shift 2
   done
 }

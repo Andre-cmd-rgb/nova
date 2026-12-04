@@ -1,4 +1,3 @@
-// warns: images/5-3-appIcon
 import QtQuick
 import Quickshell
 import Quickshell.Io
@@ -9,10 +8,12 @@ import "plugins/notifications/NotificationLogic.js" as Notes
 // toast's own copy of it, once made, and never read from where the sender
 // put it: the file may be a pipe, which would stall every picture the shell
 // loads, and its quit (a run that never ends fails). files.sh copies a
-// regular file and nothing else, so a pipe gets no copy. One of the toasts'
-// own copies (a toast brought back) shows as it is, and a picture changed
-// in place loads anew. An icon's name that climbs out of the theme to the
-// pipe (../../) is not looked up.
+// regular file and nothing else, so a pipe gets no copy, and says so: the
+// toast keeps the picture's room while the copy is made, and shows the
+// app's icon in place of a picture refused. One of the toasts' own copies
+// (a toast brought back) shows as it is, and a picture changed in place
+// loads anew, the one shown kept till then. An icon's name that climbs out
+// of the theme to the pipe (../../) is not looked up.
 ShellRoot {
   id: test
 
@@ -23,11 +24,13 @@ ShellRoot {
   readonly property string svg: Quickshell.env("TEST_PLUGINS") + "/../../../icons/hicolor/scalable/apps/nova-calculator.svg"
 
   function check(ok, what) { console.log((ok ? "ok   " : "FAIL ") + what) }
+  function same(one, other) { return JSON.stringify(one) === JSON.stringify(other) }
 
   // The service as a toast sees it: the copies made of each toast's
-  // pictures, by its stem, and the folder they are in.
+  // pictures, by its stem, those refused, and the folder they are in.
   property QtObject service: QtObject {
     property var copies: ({})
+    property var refused: ({})
     property var held: ({})
     property var shell: null
     property QtObject files: QtObject { property string images: test.images }
@@ -79,11 +82,18 @@ ShellRoot {
       test.home + "/sent", test.images, test.pipe, test.svg, test.sent]
     onExited: code => test.made(code)
   }
+  // For toast 5-3, the pipe as its app's icon and the picture as its own;
+  // for 6-3, the other way round.
   Process {
     id: copier
     command: ["bash", Quickshell.env("TEST_PLUGINS") + "/notifications/files.sh", "show",
       test.home + "/state/notifications/", test.images, "5-3.json", "{}",
-      test.pipe, test.images + "5-3-appIcon", test.sent, test.images + "5-3-image"]
+      test.pipe, test.images + "5-3-appIcon", test.sent, test.images + "5-3-image",
+      test.pipe, test.images + "6-3-image", test.sent, test.images + "6-3-appIcon"]
+    stdout: StdioCollector {
+      id: said
+      waitForEnd: true
+    }
     onExited: code => test.copied(code)
   }
   FileView { id: probe; blockAllReads: true; printErrors: false }
@@ -132,6 +142,8 @@ ShellRoot {
     piped = toast({ appIcon: pipe })
     photographed = toast({ image: "file://" + sent })
     check(piped.picture === "" && photographed.picture === "", "a sender's files are not shown before their copies are made")
+    check(piped.waiting && photographed.waiting && photo(piped).parent.visible && photo(photographed).parent.visible,
+      "  and each keeps its picture's room meanwhile")
     const climbing = "../".repeat(16) + pipe.slice(1, -".png".length)
     check(toast({ appIcon: climbing }).picture === "" && toast({ image: "image://icon/" + climbing }).picture === "",
       "an icon's name that climbs out of the theme to a pipe is not looked up")
@@ -141,10 +153,19 @@ ShellRoot {
   function copied(code) {
     check(code === 0 && !exists(images + "5-3-appIcon") && exists(images + "5-3-image"),
       "files.sh copies the picture and not the pipe, and does not wait on it")
-    service.copies = { [Notes.stem(piped)]: 1 }
+    const later = { originalId: 3, timestamp: 6 }
+    check(String(said.text) === ["no", "ok", "no", "ok"].map((word, i) => word + " " + images + ["5-3-appIcon", "5-3-image", "6-3-image", "6-3-appIcon"][i] + "\n").join(""),
+      "  and says which it copied")
+    service.refused = { "5-3": Notes.refusedCopies(said.text, piped, images), "6-3": Notes.refusedCopies(said.text, later, images) }
+    service.copies = { "5-3": 1, "6-3": 1 }
+    check(same(service.refused, { "5-3": { appIcon: true, image: false }, "6-3": { image: true, appIcon: false } })
+      && same(Notes.refusedCopies("", later, images, { image: true }), { image: true }),
+      "  which the service keeps, by toast, a picture not copied again keeping its word")
     const copy = "file://" + images + "5-3-image?1"
-    check(photographed.picture === copy && piped.picture === "file://" + images + "5-3-appIcon?1",
-      "once copied, each is shown from its copy, never from the sender's file")
+    check(photographed.picture === copy && !photographed.waiting, "once copied, a picture is shown from its copy, never from the sender's file")
+    check(piped.picture === "" && !piped.waiting && !photo(piped).parent.visible, "a pipe, its copy refused, shows nothing and keeps no room")
+    const fallback = toast(Object.assign({ image: "file://" + pipe, appIcon: "file://" + sent }, later))
+    check(fallback.picture === "file://" + images + "6-3-appIcon?1", "a picture whose copy was refused gives way to the app's icon")
     when(() => photo(photographed).status === Image.Ready, "the copy loads", loaded)
   }
 
@@ -154,8 +175,9 @@ ShellRoot {
     const outside = toast({ image: "file://" + images + "../../sent/photo.svg" })
     check(back.picture === "file://" + images + "5-3-image" && outside.picture !== "file://" + images + "../../sent/photo.svg",
       "a toast brought back shows its own copy as it is, but not a file reached from it")
-    service.copies = { [Notes.stem(piped)]: 2 }
-    check(photographed.picture === "file://" + images + "5-3-image?2", "a picture changed in place is loaded anew")
+    service.copies = { "5-3": 2, "6-3": 1 }
+    check(photographed.picture === "file://" + images + "5-3-image?2" && photo(photographed).retainWhileLoading,
+      "a picture changed in place is loaded anew, the one shown kept till then")
     end()
   }
 

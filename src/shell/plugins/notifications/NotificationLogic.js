@@ -361,6 +361,22 @@ function copyOf(row, role, imagesDir) {
   return String(imagesDir || "") + stem(row) + "-" + role
 }
 
+// What files.sh said of <row>'s copies, a line each, "ok <to>" or "no <to>":
+// for each role whose copy it was asked for, whether it refused it, as
+// { appIcon: true }, over <before>, its word on the row before (a picture
+// copied already is not copied again, and keeps that word).
+function refusedCopies(said, row, imagesDir, before) {
+  var out = Object.assign({}, before || {})
+  String(said || "").split("\n").forEach(function (line) {
+    var space = line.indexOf(" ")
+    var to = line.slice(space + 1)
+    ;["appIcon", "image"].forEach(function (role) {
+      if (space > 0 && to === copyOf(row, role, imagesDir)) out[role] = line.slice(0, space) === "no"
+    })
+  })
+  return out
+}
+
 // A row as it is written, and the copies of its pictures to make first. A
 // picture lasts only as long as its notification (Chromium deletes its files
 // as it closes, a picture sent as data goes with the server's object), so

@@ -21,7 +21,8 @@ Item {
   // The history's length.
   readonly property int keep: 10
 
-  // The jobs waiting, each { args, reads, done }: done() after a write,
+  // The jobs waiting, each { args, reads, done }: done(said) after a write,
+  // with what files.sh said of the copies it made (Notes.refusedCopies),
   // done(text) with what a read read.
   property var waiting: []
   property bool busy: false
@@ -50,9 +51,13 @@ Item {
   Process {
     id: writer
     property var job: null
+    stdout: StdioCollector {
+      id: said
+      waitForEnd: true
+    }
     onExited: {
       try {
-        if (job.done) job.done()
+        if (job.done) job.done(said.text)
       } catch (e) {
         console.warn("notifications: what follows a file job failed:", e)
       }
