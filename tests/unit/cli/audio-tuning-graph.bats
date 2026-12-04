@@ -191,7 +191,17 @@ LUA
 }
 
 # What came out in $SCRATCH/out.wav: the first three tones' levels, in dBFS
-# RMS over their middle, a line each, then the loudest sample of all.
+# RMS, a line each, then the loudest sample of all.
+#
+# The graph runs in real time, on a dummy driver: on a busy computer a
+# program can miss a cycle, and a quantum of silence goes in, or one is lost
+# or played twice. So each tone is found by itself, where sound begins after
+# 0.1 s or more of silence (the gaps are 0.2 s, less a 100 Hz tone's ringing;
+# a cycle is 21 ms; the loud 100 Hz rings into the last tone, which is
+# measured only for its peak), and its level is the median of its six 50 ms
+# blocks' (each a whole number of the tone's periods) from 0.2 s to 0.5 s
+# in: a cycle or two missed moves one or two blocks, not the median. A
+# recording in which the three are not so found says so.
 levels() {
   lua - "$SCRATCH/out.wav" <<'LUA'
     local f = io.open(arg[1], "rb"); local data = f:read("a"); f:close()
@@ -204,12 +214,35 @@ levels() {
       left[#left + 1] = l
       peak = math.max(peak, math.abs(l), math.abs(r))
     end
-    local start
-    for i, v in ipairs(left) do if math.abs(v) > 0.003 then start = i; break end end
-    for k = 0, 2 do
-      local a, b, s = start + math.floor((k * 0.8 + 0.2) * R), start + math.floor((k * 0.8 + 0.5) * R), 0
-      for i = a, b - 1 do s = s + left[i] ^ 2 end
-      print(string.format("%.2f", 10 * math.log(s / (b - a), 10)))
+    -- where each sound begins: the first sample, and each after 0.1 s of silence
+    local onsets, last = {}, nil
+    for i, v in ipairs(left) do
+      if math.abs(v) > 0.003 then
+        if not last or i - last > 0.1 * R then onsets[#onsets + 1] = i end
+        last = i
+      end
+    end
+    local function busy(why)
+      local at = {}
+      for _, i in ipairs(onsets) do at[#at + 1] = string.format("%.3f s", i / R) end
+      io.stderr:write("the recording " .. why .. " (sounds begin at " .. table.concat(at, ", ") ..
+        "): the computer was likely too busy for PipeWire to keep up\n")
+      os.exit(1)
+    end
+    if #onsets < 3 then busy("has " .. #onsets .. " of the first three tones") end
+    local n = math.floor(0.05 * R)
+    for k = 1, 3 do
+      local a = onsets[k] + math.floor(0.2 * R)
+      if (onsets[k + 1] or #left + 1) < a + 6 * n then busy("has tone " .. k .. " cut short") end
+      local blocks = {}
+      for _ = 1, 6 do
+        local s = 0
+        for i = a, a + n - 1 do s = s + left[i] ^ 2 end
+        blocks[#blocks + 1] = s / n
+        a = a + n
+      end
+      table.sort(blocks)
+      print(string.format("%.2f", 10 * math.log((blocks[3] + blocks[4]) / 2, 10)))
     end
     print(string.format("%.9f", peak))
 LUA
@@ -220,8 +253,8 @@ LUA
   start_tuning "$REPO_ROOT/data/audio/tunings/thinkpad-p1-gen4i"
   play_through
   run levels
-  [ "$status" -eq 0 ]
   echo "$output"
+  [ "$status" -eq 0 ]
   # As measured, to 0.15 dB: -22.46, -20.51 and -3.88 (Calf's and LSP's
   # plugins gave -22.46, -20.52 and -3.79).
   awk 'NR == 1 { exit !($1 > -22.61 && $1 < -22.31) }' <<<"$output"
@@ -233,7 +266,8 @@ LUA
 # says nothing of its limiter: with those two taken out, the limiter alone
 # holds every sample to -1 dBFS, and reaches it. The sound has to be delayed
 # to meet its gain at the loudest sample: two samples off either way, the
-# sudden 8 kHz gets through.
+# sudden 8 kHz gets through. One sample off is not caught: what gets through
+# then is within the test's margin.
 @test "the P1's tuning: its limiter alone, without the clamps after it, holds every sample to -1 dBFS" {
   local dir=$SCRATCH/unclamped
   mkdir -p "$dir"
@@ -245,7 +279,7 @@ LUA
   start_tuning "$dir"
   play_through
   run levels
-  [ "$status" -eq 0 ]
   echo "$output"
+  [ "$status" -eq 0 ]
   awk 'NR == 4 { exit !($1 <= 0.891 * (1 + 1e-6) && $1 > 0.89) }' <<<"$output"
 }
