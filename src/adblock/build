@@ -38,9 +38,10 @@ set -euo pipefail
 
 here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 repo=$(cd -- "$here/../.." && pwd)
-die() { printf 'adblock build: %s\n' "$*" >&2; exit 1; }
+die() { printf 'build: %s\n' "$*" >&2; exit 1; }
 
-out=${1:?usage: src/adblock/build <out dir> [<nova-adblock-rules>]}
+(($# >= 1 && $# <= 2)) || { echo "Usage: src/adblock/build <out dir> [<nova-adblock-rules>]" >&2; exit 2; }
+out=$1
 rules=${2:-${CARGO_TARGET_DIR:-$repo/target}/release/nova-adblock-rules}
 [[ -x $rules ]] || die "no $rules: build it first (cargo build --release)"
 for tool in jq openssl bsdtar rsvg-convert; do
