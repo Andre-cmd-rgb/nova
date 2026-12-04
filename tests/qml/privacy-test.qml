@@ -9,7 +9,9 @@ import qs.Commons
 // the screen, by their apps' names; what is not a use (a link that carries
 // nothing, a level meter, a filter's input); a recording muted, said so;
 // the Microphone widget's light, only with the default microphone on; and
-// nothing while nothing holds it.
+// nothing while nothing holds it. A stream's icon is only an icon's name,
+// never a file it names, and a Flatpak holding a camera is named by its
+// sandbox, not by its program.
 ShellRoot {
   id: test
 
@@ -47,6 +49,9 @@ ShellRoot {
   readonly property var obs: node(110, "OBS Studio", 0, { "application.name": "OBS Studio", "application.process.binary": "obs" })
   readonly property var discord: node(120, "Discord", 0, { "pipewire.access.portal.app_id": "com.discordapp.Discord", "application.name": "WEBRTC VoiceEngine" })
   readonly property var unknown: node(130, "arecord", audioInStream, { "application.name": "ALSA plug-in [arecord]" })
+  readonly property var audacity: node(131, "audacity", audioInStream, { "application.name": "Audacity", "application.icon-name": "audacity" })
+  readonly property var fileIcon: node(132, "x", audioInStream, { "application.name": "X", "application.icon-name": "file:///run/user/1000/pipe" })
+  readonly property var pathIcon: node(133, "y", audioInStream, { "application.name": "Y", "application.icon-name": "/tmp/pipe.png" })
 
   readonly property var apps: [
     { id: "firefox", name: "Firefox", icon: "firefox", startupClass: "firefox", command: ["firefox"] },
@@ -92,6 +97,9 @@ ShellRoot {
     check("nor a recording of what plays", Privacy.microphoneInUse, false)
     Privacy.groups = [link(mic, unknown)]
     check("an app with no entry is named as its stream names itself", names("microphone"), ["ALSA plug-in [arecord]"])
+    Privacy.groups = [link(mic, audacity), link(mic, fileIcon), link(mic, pathIcon)]
+    check("its icon is the icon's name it gives, but never a file it names", Privacy.using.microphone.map(row => [row.name, row.icon]),
+      [["Audacity", "audacity"], ["X", ""], ["Y", ""]])
 
     Privacy.groups = [link(mic, firefox)]
     Privacy.defaultMic = null
@@ -124,13 +132,16 @@ ShellRoot {
     Privacy.groups = []
 
     // nova-sessiond's word on who holds a camera's device.
-    cameraFile.setText('[{"command":"chrome","entry":"google-chrome","pids":[4242,4250]},{"command":"ffmpeg","entry":"","pids":[7000]}]\n')
+    // A Flatpak with no entry of its own, whose program names itself as
+    // Chrome's: named by its sandbox's id, which nova-sessiond gives.
+    cameraFile.setText('[{"command":"chrome","entry":"google-chrome","pids":[4242,4250]},{"command":"ffmpeg","entry":"","pids":[7000]},'
+      + '{"command":"google-chrome-stable","entry":"org.example.Poser","pids":[6100]}]\n')
     wait(() => Privacy.cameraInUse, holders)
   }
 
   function holders() {
-    check("an app holding a camera's device uses the camera, by its entry", names("camera"), ["Google Chrome", "ffmpeg"])
-    check("  in the tip", Privacy.tip, "Camera: Google Chrome and ffmpeg")
+    check("an app holding a camera's device uses the camera, by its entry", names("camera"), ["Google Chrome", "ffmpeg", "org.example.Poser"])
+    check("  in the tip", Privacy.tip, "Camera: Google Chrome, ffmpeg and org.example.Poser")
     cameraFile.setText("[]\n")
     wait(() => !Privacy.cameraInUse, closed)
   }

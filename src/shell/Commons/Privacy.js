@@ -5,13 +5,13 @@
 // nodes and links as plain objects, and nova-sessiond's list of the apps that
 // hold a camera's device ($XDG_RUNTIME_DIR/nova/camera, camera.rs).
 //
-// A node: { id, name, description, type, ready, props, muted }, <type> Quickshell's
-// PwNodeType flags, <ready> whether it is bound, <props> its properties once
-// it is ({} before),
-// <muted> whether its audio is muted. A link: { source, target, active }, the
-// ids of the nodes it joins and whether data flows through it now
-// (PwLinkState.Active): a link to a stream that is paused, or to a filter
-// with nothing recording from it, is no use.
+// A node: { id, name, description, type, ready, props, muted }, <type>
+// Quickshell's PwNodeType flags, <ready> whether it is bound, <props> its
+// properties once it is ({} before), <muted> whether its audio is muted. A
+// link: { source, target, active }, the ids of the nodes it joins and
+// whether data flows through it now (PwLinkState.Active): a link to a
+// stream that is paused, or to a filter with nothing recording from it, is
+// no use.
 
 // Quickshell's PwNodeType flags.
 var AUDIO = 1
@@ -47,10 +47,11 @@ function sourceKind(node) {
 }
 
 // Whether a node fed by a source is an app's stream that records, not a part
-// of the sound system (and bound, so that its properties say which): a hardware node (a microphone played back on the
-// speakers) is not, nor a level meter (stream.monitor, as Quickshell's own
-// and pavucontrol's are), nor a filter's input, which runs only while
-// something records from the filter (node.passive).
+// of the sound system (and bound, so that its properties say which): a
+// hardware node (a microphone played back on the speakers) is not, nor a
+// level meter (stream.monitor, as Quickshell's own and pavucontrol's are),
+// nor a filter's input, which runs only while something records from the
+// filter (node.passive).
 function isRecorder(node) {
   if (!node || node.ready === false) return false
   var type = Number(node.type) || 0
@@ -64,9 +65,10 @@ function isRecorder(node) {
   return category !== "Monitor" && category !== "Manager"
 }
 
-// The names an app's stream may go by, most telling first, for finding its
-// desktop entry: a Flatpak's id, the program, its icon's name, the name it
-// gives, the node's name.
+// The names an app's stream may go by, for finding its desktop entry, the
+// surest first: the Flatpak's id the portal gives it (which an app in the
+// sandbox cannot change), then what the app says of itself: its id, its
+// program, its icon's name, its name, the node's name.
 function streamNames(node) {
   var props = node.props || {}
   var names = [props["pipewire.access.portal.app_id"], props["application.id"],
@@ -78,6 +80,14 @@ function streamNames(node) {
     if (name !== "" && out.indexOf(name) < 0) out.push(name)
   })
   return out
+}
+
+// An icon's name a stream gives, as an icon theme names its icons; "" for
+// anything else. A path or a URL is none: the app names the file, which may
+// be a pipe that would stall every picture the shell loads.
+function iconName(value) {
+  var name = String(value || "").trim()
+  return /^[A-Za-z0-9_][A-Za-z0-9_.+-]*$/.test(name) ? name : ""
 }
 
 // Who uses each kind now, before their names are looked up: for each kind a
@@ -104,7 +114,7 @@ function uses(nodes, links, holders) {
     out[kind].push({
       names: streamNames(target),
       label: String(props["application.name"] || target.description || target.name || ""),
-      icon: String(props["application.icon-name"] || ""),
+      icon: iconName(props["application.icon-name"]),
       entry: "",
       streams: [target.id],
       muted: target.muted === true || byId[link.source].muted === true
@@ -115,7 +125,9 @@ function uses(nodes, links, holders) {
     var command = String(holder.command || "")
     var entry = String(holder.entry || "")
     if (command === "" && entry === "") return
-    out.camera.push({ names: [entry, command].filter(String), label: command, icon: "", entry: entry, streams: [], muted: false })
+    // Named by its entry's id where it has one (a Flatpak's, by its
+    // sandbox), not by the program, which names itself.
+    out.camera.push({ names: [entry, command].filter(String), label: entry || command, icon: "", entry: entry, streams: [], muted: false })
   })
   return out
 }
