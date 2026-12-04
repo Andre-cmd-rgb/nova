@@ -22,7 +22,10 @@
 # looking at the owner's folders first, then Nova's, each in order of name.
 # The deepest folder whose match file fits is the computer's profile. A
 # folder of the owner's at the same place as one of Nova's adds to it, and
-# its match file, if it has one, is used instead of Nova's.
+# its match file, if it has one, is used instead of Nova's. A profile of the
+# owner's somewhere else may not have the name of one of Nova's: Nova knows
+# a model by its profile's name (the P1's GPU switch is for
+# thinkpad-p1-gen4i), so such a folder is passed over, with a warning.
 #
 #   nova-hw-detect            the profile's name, its folder's: thinkpad-p1-gen4i
 #   nova-hw-detect --folders  every folder that applies, from the top down to
@@ -135,6 +138,23 @@ children() { # rel
   done
 }
 
+# Whether <name> is the name of one of Nova's profiles, a folder of its tree
+# with a match file: read once, and only for a profile of the owner's at a
+# place of its own.
+declare -A nova_names=()
+nova_names_read=0
+nova_name() { # name
+  local match dir
+  if ((!nova_names_read)); then
+    while IFS= read -r -d '' match; do
+      dir=${match%/match}
+      nova_names[${dir##*/}]=1
+    done < <(find "$nova" -name etc -prune -o -type f -name match -print0 2>/dev/null)
+    nova_names_read=1
+  fi
+  [[ -v nova_names[$1] ]]
+}
+
 # The deepest profile below <rel> along the first branch that has one, in
 # `found`; 1 where none fits.
 found=''
@@ -147,6 +167,10 @@ search() { # rel
     rel=${1:+$1/}$name
     match=''
     if [[ -n $mine && -f $mine/$rel/match ]]; then
+      if [[ ! -d $nova/$rel ]] && nova_name "$name"; then
+        echo "nova-hw-detect: $mine/$rel is passed over: $name is the name of one of Nova's profiles, so a profile of your own needs another" >&2
+        continue
+      fi
       match=$mine/$rel/match
     elif [[ -f $nova/$rel/match ]]; then
       match=$nova/$rel/match

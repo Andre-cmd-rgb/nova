@@ -196,6 +196,32 @@ folders() {
   NOVA_HARDWARE_LOCAL='' picks -
 }
 
+# Nova knows a model by its profile's name: a desktop the owner named
+# thinkpad-p1-gen4i would have been given the P1's GPU switch.
+@test "a profile of the owner's somewhere else may not have the name of one of Nova's" {
+  folder lenovo
+  folder lenovo/thinkpad
+  folder lenovo/thinkpad/thinkpad-p1-gen4i 'product_version=ThinkPad P1 Gen 4i'
+  folder --mine thinkpad-p1-gen4i 'board_name=B650 AORUS ELITE AX'
+  folder --mine dell/thinkpad-p1-gen4i 'board_name=B650 AORUS ELITE AX'
+  computer "board_name=B650 AORUS ELITE AX"
+  run --separate-stderr "$detect"
+  [ "$status" -eq 1 ]
+  [ -z "$output" ]
+  [ "$stderr" = "$(lines \
+    "nova-hw-detect: $NOVA_HARDWARE_LOCAL/dell/thinkpad-p1-gen4i is passed over: thinkpad-p1-gen4i is the name of one of Nova's profiles, so a profile of your own needs another" \
+    "nova-hw-detect: $NOVA_HARDWARE_LOCAL/thinkpad-p1-gen4i is passed over: thinkpad-p1-gen4i is the name of one of Nova's profiles, so a profile of your own needs another")" ]
+  # A name of its own is taken.
+  folder --mine my-desktop 'board_name=B650*'
+  run --separate-stderr "$detect"
+  [ "$status" -eq 0 ]
+  [ "$output" = my-desktop ]
+  # At the place of Nova's own, it is that profile, its match file the owner's.
+  folder --mine lenovo/thinkpad/thinkpad-p1-gen4i 'board_name=B650 AORUS ELITE AX'
+  rm -r "$NOVA_HARDWARE_LOCAL/thinkpad-p1-gen4i" "$NOVA_HARDWARE_LOCAL/dell"
+  picks thinkpad-p1-gen4i
+}
+
 @test "a profile's etc/ is every folder's, a later folder's file in place of an earlier one's, and the owner's last" {
   folder lenovo
   folder lenovo/thinkpad
