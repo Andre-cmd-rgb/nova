@@ -120,7 +120,11 @@ jobs:
   nova:
     needs: pin
     runs-on: ubuntu-latest
-    container: archlinux:base-devel@sha256:949ecb1661609ab7e8f6854ba03efd62792e7a796313738e94b040c095c20d91
+    # --init, as CI's check job: the package's check() runs the unit tests,
+    # and a container's own PID 1 never reaps an orphan that ended.
+    container:
+      image: archlinux:base-devel@sha256:949ecb1661609ab7e8f6854ba03efd62792e7a796313738e94b040c095c20d91
+      options: --init
     timeout-minutes: 60
     steps:
       - name: Tools

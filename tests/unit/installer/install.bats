@@ -1596,8 +1596,8 @@ EOF
   cat >"$SCRATCH/outer" <<EOF
 bash "$SCRATCH/install"
 view=\$(cat "$SCRATCH/view-pid")
-# Running: a zombie has ended (CI's PID 1, which the orphaned view goes to,
-# reaps nothing).
+# Running: a zombie has ended (where the PID 1 the orphaned view goes to
+# reaps nothing, as a container's without --init).
 running() { local state; read -r _ _ state _ <"/proc/\$1/stat" 2>/dev/null && [[ \$state != Z ]]; }
 for ((t = 0; t < 200; t++)); do running "\$view" || break; sleep 0.05; done
 if running "\$view"; then echo "the view goes on"; kill "\$view"; fi
