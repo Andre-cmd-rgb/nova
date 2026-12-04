@@ -195,8 +195,10 @@ anything, your file is authoritative and defaults are **not** merged back in.
    set at once, for one guessed from the internet address once two of
    wttr.in's guesses in a row agree on it, a refresh apart. It needs the
    weather in the bar, and an administrator's account (`nova time --json`'s
-   `canAutomaticZone`), which may set the zone with no password asked;
-   where the account may not, `nova time` turns it off and says so. A zone
+   `canAutomaticZone`), which may set the zone with no password asked; for
+   an account that is not an administrator's, `nova time` turns it off and
+   says so. An administrator's change refused while another session is in
+   front fails alone, and the next answer that agrees tries again. A zone
    picked by hand turns it off.
 8. **The clock's `format`** (`nova.clock`'s entry in `bar.layout`, the first
    not `off`, else the first that is: a clock taken off the bar keeps its

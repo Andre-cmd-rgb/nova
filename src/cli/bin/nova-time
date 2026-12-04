@@ -27,9 +27,9 @@
 #                                no password, as no one is asked for one
 #   nova time zone --automatic <Area/City>
 #                                the weather's: sets it only while automatic
-#                                is on, without asking for a password; where
-#                                the account may not, turns automatic off
-#                                and says why
+#                                is on, without asking for a password; for
+#                                an account that is not an administrator's,
+#                                turns automatic off and says why
 #   nova time network [on|off]   the clock set over the network (NTP)
 #   nova time set <date> <time>  the clock, by hand, with network time off
 #
@@ -88,8 +88,23 @@ may_follow() {
   pkcheck --action-id org.freedesktop.timedate1.set-timezone --process $$ >/dev/null 2>&1
 }
 
-# Why an account may not have the time zone follow the weather.
-NOT_ADMIN="only an administrator's account can have the time zone set automatically"
+# Whether this account is an administrator's (wheel), wherever it is: the
+# rule's yes also wants it at the computer, in the session in front, which
+# a switch to another console or another person's login can take away for
+# a while.
+admin() {
+  [[ " $(id -nG 2>/dev/null) " == *" wheel "* ]]
+}
+
+# Why this account, here, may not have the time zone follow the weather:
+# not an administrator's, or one not at the computer (over SSH).
+not_allowed() {
+  if admin; then
+    echo "only an administrator at the computer can have the time zone set automatically"
+  else
+    echo "only an administrator's account can have the time zone set automatically"
+  fi
+}
 
 # A name the way the tables write one, and one timedatectl lists.
 valid_zone() {
@@ -176,7 +191,7 @@ zone() {
     case ${2:-} in
       '') automatic && echo on || echo off ;;
       on)
-        may_follow || fail "$NOT_ADMIN"
+        may_follow || fail "$(not_allowed)"
         set_automatic true && echo "The time zone follows the weather's place."
         ;;
       off) set_automatic false && echo "The time zone stays as it is set." ;;
@@ -197,9 +212,11 @@ zone() {
     automatic || return 0
     [[ $zone != "$was" ]] || return 0
     if ! timedatectl --no-ask-password set-timezone "$zone"; then
-      # Refused for want of a password (an account taken out of wheel): it
-      # would be refused at every refresh, so it stops, and says so once.
-      if ! may_follow; then
+      # Refused to an account taken out of wheel, it would be refused at
+      # every refresh, so it stops, and says so once. An administrator's is
+      # refused only while the session is not the one in front: that one
+      # change fails, and the next goes through.
+      if ! admin; then
         set_automatic false
         nova-notification-send "Time zone not changed" "Only an administrator's account can have it set automatically, so that is now off in Settings → Date & Time." || true
       fi

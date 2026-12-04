@@ -34,6 +34,9 @@ STUB
   # polkit's answer for setting the zone with no password: yes (0), or a
   # password wanted (2) where PKCHECK_STATUS says so.
   printf '#!/bin/bash\necho "pkcheck $*" >>"$CALLS"\nexit "${PKCHECK_STATUS:-0}"\n' >"$SCRATCH/bin/pkcheck"
+  # The account's groups: an administrator's, unless ID_GROUPS says not;
+  # anything else asked, the real id's answer (by its path, never its name).
+  printf '#!/bin/bash\nif [[ $* == -nG ]]; then echo "${ID_GROUPS-someone wheel}"; else exec /usr/bin/id "$@"; fi\n' >"$SCRATCH/bin/id"
   chmod +x "$SCRATCH"/bin/*
   ln -s "$REPO_ROOT/src/cli/bin/nova-shell-config" "$SCRATCH/bin/nova-shell-config"
   export PATH="$SCRATCH/bin:$PATH"
@@ -100,13 +103,17 @@ time_() { "$REPO_ROOT/src/cli/bin/nova-time" "$@"; }
 }
 
 @test "an account that may not set the zone with no password cannot have it follow the weather, and is told why" {
-  export PKCHECK_STATUS=2
+  export PKCHECK_STATUS=2 ID_GROUPS=someone
   [ "$(time_ --json | jq .canAutomaticZone)" = false ]
   grep -qx "pkcheck --action-id org.freedesktop.timedate1.set-timezone --process [0-9]*" "$CALLS"
   run time_ zone automatic on
   [ "$status" -eq 1 ]
   [[ $output == *"only an administrator's account can have the time zone set automatically"* ]]
   [ "$(time_ zone automatic)" = off ]
+  # An administrator away from the computer (over SSH) is told that.
+  ID_GROUPS="someone wheel" run time_ zone automatic on
+  [ "$status" -eq 1 ]
+  [[ $output == *"only an administrator at the computer can have the time zone set automatically"* ]]
   # On from before (the account since taken out of wheel): refused by
   # timedated, it turns itself off, and says so once.
   PKCHECK_STATUS=0 time_ zone automatic on
@@ -114,11 +121,19 @@ time_() { "$REPO_ROOT/src/cli/bin/nova-time" "$@"; }
   [ "$status" -eq 1 ]
   [ "$(time_ zone automatic)" = off ]
   [ "$(grep -c '^notify Time zone not changed Only an administrator' "$CALLS")" -eq 1 ]
-  # Refused for another reason, with the rule's yes, it stays on.
-  PKCHECK_STATUS=0 time_ zone automatic on
-  PKCHECK_STATUS=0 TIMEDATE_REFUSES=1 run time_ zone --automatic Europe/Lisbon
+}
+
+@test "an administrator's automatic zone refused while another session is in front stays on, for the next change" {
+  # A switch to another console, or another person's login in front:
+  # timedated refuses, and polkit says a password would be wanted.
+  time_ zone automatic on
+  PKCHECK_STATUS=2 TIMEDATE_REFUSES=1 run time_ zone --automatic Europe/Lisbon
   [ "$status" -eq 1 ]
   [ "$(time_ zone automatic)" = on ]
+  fails grep -q '^notify' "$CALLS"
+  # Back in front, the next one goes through.
+  time_ zone --automatic Europe/Lisbon
+  [ "$(time_ zone)" = Europe/Lisbon ]
 }
 
 @test "words it does not take say how it is run, and exit 2; --help is its header's, with nothing else on PATH" {
