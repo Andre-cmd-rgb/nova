@@ -28,13 +28,13 @@ TEST_SCRIPTS    :=
 
 include $(sort $(wildcard */install.mk */*/install.mk))
 
-.PHONY: all install lint lint-shell lint-patterns lint-lua lint-qml lint-workflows check-names test
+.PHONY: all install lint lint-shell lint-patterns lint-lua lint-qml lint-workflows check-names check-conflicts test
 all:
 	@echo "Nothing to build here; see packaging/ for packages. Targets: install lint test"
 
 install: $(INSTALL_TARGETS)
 
-lint: lint-shell lint-patterns lint-lua lint-qml lint-workflows check-names
+lint: lint-shell lint-patterns lint-lua lint-qml lint-workflows check-names check-conflicts
 
 # A few files a shellcheck, as many at once as there are CPUs: one after
 # another, the ~250 files took 21 s here and 18 to 33 s on CI. xargs fails
@@ -73,6 +73,17 @@ check-names:
 	@status=0; git grep -n -i --untracked -e 'o[m]archy' || status=$$?; \
 	if [ $$status -eq 0 ]; then \
 	  echo "a name from before Nova, listed above" >&2; exit 1; \
+	elif [ $$status -ne 1 ]; then exit $$status; fi
+
+# A merge's or a rebase's conflict markers, committed: a rebase once left
+# them in docs/ARCHITECTURE.md, and nothing else stopped it. The middle one,
+# a line of =, is left out: Markdown underlines a heading with it. As for
+# check-names, git grep exits 1 for no match, and above that for an error;
+# tests/unit/tools/check-conflicts.bats shows both.
+check-conflicts:
+	@status=0; git grep -n --untracked -E '^(<<<<<<<|>>>>>>>) ' || status=$$?; \
+	if [ $$status -eq 0 ]; then \
+	  echo "conflict markers, listed above" >&2; exit 1; \
 	elif [ $$status -ne 1 ]; then exit $$status; fi
 
 # The test files side by side, as many at a time as there are CPUs, where GNU

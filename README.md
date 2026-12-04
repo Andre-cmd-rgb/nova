@@ -62,7 +62,7 @@ General support for current x86-64 laptops and desktops, and in-depth tuning for
 ## Working on Nova
 
 ```sh
-make lint                              # shellcheck, luac, qmllint, actionlint, the name check
+make lint                              # shellcheck, luac, qmllint, actionlint, the name and conflict-marker checks
 make test                              # the unit tests
 cargo test                             # the Rust parts
 make DESTDIR=/tmp/nova-root install    # the nova package's files, into a scratch root
