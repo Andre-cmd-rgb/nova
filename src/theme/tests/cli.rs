@@ -59,6 +59,37 @@ impl Sandbox {
                 "else\n  cp \"$image\" \"$1\"\nfi\n",
             ),
         );
+        // vips <operation> <in> <out> [options]: the picture copied as it is,
+        // and the screens changed to monitors.next, if `screens_after_a_draw`
+        // wrote one. hyprctl monitors -j: the screens in monitors.json,
+        // written by `screens`; none, as outside Hyprland, until then.
+        // systemd-run [options] -- <command>: the call noted, and the
+        // command run.
+        for (stub, script) in [
+            (
+                "vips",
+                format!(
+                    "cp \"$2\" \"$3\"\nnext=\"{}/monitors.next\"\n\
+                     [ ! -f \"$next\" ] || mv \"$next\" \"${{next%.next}}.json\"",
+                    root.display()
+                ),
+            ),
+            (
+                "hyprctl",
+                format!("cat \"{}/monitors.json\" 2>/dev/null", root.display()),
+            ),
+            (
+                "systemd-run",
+                format!(
+                    "echo \"$*\" >> \"{}/systemd-run.log\"\n\
+                     while [ \"$1\" != -- ]; do shift; done\nshift\nexec \"$@\"",
+                    root.display()
+                ),
+            ),
+        ] {
+            let path = bin.join(stub);
+            runnable(&path, &format!("#!/bin/sh\n{script}\n"));
+        }
         // nova-sandboxed <file> <folder> <command>...: the command, as it is.
         let sandboxed = bin.join("nova-sandboxed");
         runnable(&sandboxed, "#!/bin/sh\nshift 2\nexec \"$@\"\n");
@@ -85,6 +116,7 @@ impl Sandbox {
             .env("NOVA_PATH", self.root.join("share"))
             .env("NOVA_SANDBOXED", self.root.join("bin/nova-sandboxed"))
             .env("XDG_RUNTIME_DIR", self.root.join("run"))
+            .env("HYPRLAND_INSTANCE_SIGNATURE", "nova-theme-test")
             .output()
             .unwrap()
     }
@@ -125,6 +157,48 @@ impl Sandbox {
     fn color(&self, key: &str) -> String {
         self.ok(&["color", key]).trim().to_owned()
     }
+
+    /// The screens, as `hyprctl monitors -j` lists them: width, height and
+    /// transform (1 and 3 are turned on their side).
+    fn screens(&self, screens: &[(u32, u32, u32)]) {
+        fs::write(self.root.join("monitors.json"), listed(screens)).unwrap();
+    }
+
+    /// The screens as they are once the next picture is saved: changed while
+    /// a copy is drawn.
+    fn screens_after_a_draw(&self, screens: &[(u32, u32, u32)]) {
+        fs::write(self.root.join("monitors.next"), listed(screens)).unwrap();
+    }
+
+    /// current/background once it is no longer `shown`: a copy of Nova's
+    /// wallpaper drawn and shown in the background, or the installed
+    /// picture back in its place.
+    fn background_after(&self, shown: &Path) -> PathBuf {
+        for _ in 0..300 {
+            let now = self.background();
+            if now != shown {
+                return now;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        panic!("the background stayed {}", shown.display());
+    }
+}
+
+/// Screens as `hyprctl monitors -j` lists them: width, height and transform.
+fn listed(screens: &[(u32, u32, u32)]) -> String {
+    let listed: Vec<String> = screens
+        .iter()
+        .enumerate()
+        .map(|(id, (width, height, transform))| {
+            format!(
+                "{{\"id\": {id}, \"name\": \"DP-{id}\", \"width\": {width}, \
+                 \"height\": {height}, \"activeWorkspace\": {{\"id\": 1}}, \
+                 \"transform\": {transform}}}"
+            )
+        })
+        .collect();
+    format!("[{}]", listed.join(","))
 }
 
 /// A photo as the engine reads one: 64 by 36 pixels, the top five rows of
@@ -149,6 +223,11 @@ const ADAPTIVE_OWN: &str = "#151926";
 
 impl Drop for Sandbox {
     fn drop(&mut self) {
+        // A `nova-theme sharpen` started on its own finishes first: it
+        // takes its turn moments after it starts.
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        let turn = fs::File::open(self.root.join("run/nova/sharpen.lock"));
+        let _held = turn.as_ref().map(|file| file.lock());
         let _ = fs::remove_dir_all(&self.root);
     }
 }
@@ -1562,5 +1641,324 @@ fn draws_novas_wallpaper_for_a_palette() {
             .status
             .code(),
         Some(2)
+    );
+}
+
+#[test]
+fn novas_wallpaper_is_drawn_again_at_the_screens_size() {
+    let s = Sandbox::new();
+    let (white, nord) = nova_wallpapers(&s);
+    let copies = s.root.join("home/.cache/nova/wallpapers");
+    let named = |copy: &Path, start: &str| {
+        let name = copy.file_name().unwrap().to_str().unwrap();
+        assert!(
+            copy.starts_with(&copies) && name.starts_with(start) && name.ends_with(".jpg"),
+            "{} is no copy {start}…",
+            copy.display()
+        );
+    };
+
+    // With no screens to draw it for (outside Hyprland), or screens of the
+    // size the package draws it at, it is shown as it is installed, and
+    // `sharpen` says why.
+    s.ok(&["set", "nord"]);
+    assert!(s.ok(&["sharpen"]).contains("not in a Hyprland session"));
+    assert_eq!(s.background(), nord);
+    s.screens(&[(3840, 2400, 0)]);
+    assert!(s
+        .ok(&["sharpen"])
+        .contains("show the installed picture as it is"));
+    // A P1 and an ultrawide: each crops the installed picture at its own
+    // pixels.
+    s.screens(&[(3840, 2400, 0), (3440, 1440, 0)]);
+    assert!(s
+        .ok(&["sharpen"])
+        .contains("show the installed picture as it is"));
+    assert_eq!(s.background(), nord);
+    assert!(!copies.exists());
+
+    // On a screen of another size it is shown at once, then drawn again at
+    // that size in the background and shown in its place.
+    s.screens(&[(160, 100, 0)]);
+    s.ok(&["set", "white"]);
+    assert_eq!(s.background(), white);
+    let white_copy = s.background_after(&white);
+    named(&white_copy, "white-160x100-100-v");
+    // Drawn in a scope of its own in background.slice.
+    let scoped = s.log("systemd-run");
+    assert!(
+        scoped.lines().any(|l| l.contains("--scope")
+            && l.contains("--slice=background.slice")
+            && l.ends_with("sharpen 160x100")),
+        "{scoped}"
+    );
+    assert!(fs::read(&white_copy)
+        .unwrap()
+        .starts_with(b"P6\n160 100\n255\n"));
+    assert!(s
+        .log("nova-shell")
+        .contains(&format!("background set {}", white_copy.display())));
+    assert!(s.ok(&["sharpen"]).contains("is shown already"));
+    // In use and picked, it is still Nova's wallpaper.
+    let real = |image: &Path| fs::canonicalize(image).unwrap().display().to_string();
+    assert_eq!(s.ok(&["bg", "current"]), format!("{}\n", real(&white)));
+    assert_eq!(s.ok(&["bg", "next"]), "");
+    assert_eq!(
+        s.background(),
+        s.state().join("current/theme/backgrounds/nova.svg")
+    );
+
+    // Once drawn, it is shown at once.
+    s.ok(&["set", "nord"]);
+    let nord_copy = s.background_after(&nord);
+    named(&nord_copy, "nord-160x100-100-v");
+    s.ok(&["set", "white"]);
+    assert_eq!(
+        s.background(),
+        s.state().join("current/theme/backgrounds/nova.svg")
+    );
+    s.ok(&["bg", "set", white.to_str().unwrap()]);
+    assert_eq!(s.background(), white_copy);
+    s.ok(&["bg", "set", nord.to_str().unwrap()]);
+    assert_eq!(s.background(), nord_copy);
+
+    // Other colors for the theme: drawn again, and the old copy removed;
+    // another theme's copy is kept.
+    let colors = s.root.join("share/themes/nord/colors.toml");
+    let text = fs::read_to_string(&colors).unwrap();
+    let changed = text.replace(
+        "wallpaper = \"cyan blue magenta\"",
+        "wallpaper = \"red yellow\"",
+    );
+    assert_ne!(changed, text);
+    fs::write(&colors, changed).unwrap();
+    s.ok(&["set", "nord"]);
+    let redrawn = s.background_after(&nord);
+    named(&redrawn, "nord-160x100-100-v");
+    assert_ne!(redrawn, nord_copy);
+    assert!(!nord_copy.exists());
+    assert!(white_copy.exists());
+
+    // A screen turned on its side, seen as the session starts: a copy of
+    // its shape, the fan smaller to fit its width. The copy shown until
+    // then stays, as the shell may read it again until it has moved on.
+    s.screens(&[(160, 100, 1)]);
+    s.ok(&["refresh"]);
+    let turned = s.background_after(&redrawn);
+    named(&turned, "nord-100x160-124-v");
+    assert!(redrawn.exists());
+    // Two screens, a wide one and a tall one: drawn at the scale the tall
+    // one needs, and as large as each one's view of it, so that each shows
+    // the fan as it would alone. Only now does the copy before last go.
+    s.screens(&[(160, 100, 0), (160, 100, 1)]);
+    assert!(s.ok(&["sharpen"]).contains("in the background"));
+    let both = s.background_after(&turned);
+    named(&both, "nord-198x160-124-v");
+    assert!(!redrawn.exists() && turned.exists());
+    // Back to one screen of the package's size: the wallpaper as installed,
+    // and its copies gone but the last shown.
+    s.screens(&[(3840, 2400, 0)]);
+    s.ok(&["sharpen"]);
+    assert_eq!(real(&s.background_after(&both)), real(&nord));
+    assert!(!turned.exists() && both.exists());
+
+    // Any other picture is shown as it is.
+    let photo = s.photo("mountain.jpg");
+    s.screens(&[(160, 100, 0)]);
+    s.ok(&["bg", "set", photo.to_str().unwrap()]);
+    assert!(s
+        .ok(&["sharpen", "320x200"])
+        .contains("not one of Nova's wallpapers"));
+    assert!(s.ok(&["sharpen"]).contains("not one of Nova's wallpapers"));
+    assert_eq!(s.background(), photo);
+}
+
+#[test]
+fn a_copy_gone_with_the_cache_gives_way_to_the_installed_picture() {
+    let s = Sandbox::new();
+    let (_, nord) = nova_wallpapers(&s);
+    let real = |image: &Path| fs::canonicalize(image).unwrap().display().to_string();
+    let told = || {
+        s.log("nova-shell")
+            .lines()
+            .last()
+            .unwrap_or_default()
+            .to_owned()
+    };
+    s.screens(&[(160, 100, 0)]);
+    s.ok(&["set", "nord"]);
+    let copy = s.background_after(&nord);
+    let backdrop = fs::read(s.state().join("current/backdrop.ppm")).unwrap();
+    // The greeter keeps the installed picture: only the theme is applied.
+    assert_eq!(s.log("nova-theme-apply"), "\n");
+
+    // The cache emptied, folder and all: the background is still Nova's
+    // wallpaper, and the next login shows it at once, without setting the
+    // theme again, then draws it again.
+    fs::remove_dir_all(s.root.join("home/.cache/nova")).unwrap();
+    assert_eq!(s.ok(&["bg", "current"]), format!("{}\n", real(&nord)));
+    s.ok(&["refresh"]);
+    assert_eq!(s.background(), nord);
+    assert_eq!(s.background_after(&nord), copy);
+    assert!(copy.is_file());
+    // The lock's backdrop is the installed picture's, copy or not.
+    assert_eq!(
+        fs::read(s.state().join("current/backdrop.ppm")).unwrap(),
+        backdrop
+    );
+
+    // So do `sharpen` and `set`.
+    for again in [&["sharpen"][..], &["set", "nord"]] {
+        fs::remove_dir_all(s.root.join("home/.cache/nova")).unwrap();
+        s.ok(again);
+        assert_eq!(s.background(), nord, "{again:?}");
+        assert_eq!(s.background_after(&nord), copy);
+    }
+
+    // Only the copy removed, the folder kept: the same.
+    fs::remove_file(&copy).unwrap();
+    s.ok(&["refresh"]);
+    assert_eq!(s.background(), nord);
+    assert_eq!(s.background_after(&nord), copy);
+
+    // Gone while the screens changed to ones the installed picture fits,
+    // so that no copy follows: the shell is told of it, which reads the
+    // picture again at the next change of screens and would find nothing.
+    for again in [&["refresh"][..], &["sharpen"]] {
+        s.screens(&[(160, 100, 0)]);
+        s.ok(&["sharpen", "160x100"]);
+        assert_eq!(s.background(), copy, "{again:?}");
+        fs::remove_dir_all(s.root.join("home/.cache/nova")).unwrap();
+        s.screens(&[(3840, 2400, 0)]);
+        s.ok(again);
+        assert_eq!(s.background(), nord, "{again:?}");
+        assert_eq!(
+            told(),
+            format!("-q background set {}", real(&nord)),
+            "{again:?}"
+        );
+    }
+}
+
+#[test]
+fn a_copy_that_cannot_be_saved_is_not_tried_again_until_the_next_login() {
+    let s = Sandbox::new();
+    let (_, nord) = nova_wallpapers(&s);
+    s.ok(&["set", "nord"]);
+    // A cache that cannot take it: its folder is a file.
+    let cache = s.root.join("home/.cache/nova");
+    fs::create_dir_all(&cache).unwrap();
+    fs::write(cache.join("wallpapers"), "").unwrap();
+    let failed = s.run(&["sharpen", "160x100"]);
+    assert!(!failed.status.success());
+    assert!(s
+        .ok(&["sharpen", "160x100"])
+        .contains("not tried again until the next login"));
+    s.screens(&[(160, 100, 0)]);
+    assert!(s
+        .ok(&["sharpen"])
+        .contains("not tried again until the next login"));
+    assert_eq!(s.background(), nord);
+    // At the next login (a new runtime folder) it is tried again.
+    fs::remove_file(s.root.join("run/nova/sharpen.failed")).unwrap();
+    fs::remove_file(cache.join("wallpapers")).unwrap();
+    s.ok(&["sharpen", "160x100"]);
+    assert_ne!(s.background(), nord);
+}
+
+#[test]
+fn a_sharpen_whose_turn_comes_late_draws_for_the_screens_there_are_then() {
+    let s = Sandbox::new();
+    let (_, nord) = nova_wallpapers(&s);
+    s.ok(&["set", "nord"]);
+    // Started for a screen that has gone since (quick changes queue their
+    // drawings, and a later one may take its turn first): Hyprland is asked
+    // again once its turn comes.
+    s.screens(&[(160, 100, 0)]);
+    assert!(s.ok(&["sharpen", "320x200"]).contains("showing"));
+    let copy = s.background();
+    assert_ne!(copy, nord);
+    assert!(copy
+        .file_name()
+        .unwrap()
+        .to_str()
+        .unwrap()
+        .starts_with("nord-160x100-100-v"));
+    assert!(s.ok(&["sharpen", "320x200"]).contains("is shown already"));
+}
+
+#[test]
+fn a_copy_for_screens_gone_while_it_was_drawn_is_not_shown() {
+    let s = Sandbox::new();
+    let (_, nord) = nova_wallpapers(&s);
+    let real = |image: &Path| fs::canonicalize(image).unwrap().display().to_string();
+    let name = |file: &Path| file.file_name().unwrap().to_str().unwrap().to_owned();
+    s.ok(&["set", "nord"]);
+    // Drawn for a screen of 160x100 that, meanwhile, gave way to one the
+    // installed picture fits: that stays, and the shell is not told of
+    // the copy, which it would show scaled up.
+    s.screens(&[(160, 100, 0)]);
+    s.screens_after_a_draw(&[(3840, 2400, 0)]);
+    assert!(s.ok(&["sharpen", "160x100"]).contains("is shown already"));
+    assert_eq!(real(&s.background()), real(&nord));
+    assert!(!s.log("nova-shell").contains("nord-160x100"));
+    // Drawn for one of 320x200 that gave way to one turned on its side:
+    // drawn again for that one, and only that one shown and kept.
+    s.screens(&[(320, 200, 0)]);
+    s.screens_after_a_draw(&[(160, 100, 1)]);
+    assert!(s.ok(&["sharpen", "320x200"]).contains("showing"));
+    let copy = s.background();
+    assert!(name(&copy).starts_with("nord-100x160-124-v"), "{copy:?}");
+    let kept: Vec<String> = fs::read_dir(copy.parent().unwrap())
+        .unwrap()
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
+        .collect();
+    assert_eq!(kept, [name(&copy)]);
+}
+
+// The greeter shows the installed picture for a copy of Nova's wallpaper, as
+// the lock's backdrop is made of it: a file of the system's. So the copy's
+// own path, in the cache, is never walked for either: ~/.cache may be a link
+// (one in the home folder itself is followed), and so may ~/.cache/nova (one
+// in a folder of the user's, which is not).
+#[test]
+fn the_greeter_is_given_the_installed_picture_for_a_copy() {
+    let s = Sandbox::new();
+    let (_, nord) = nova_wallpapers(&s);
+    s.screens(&[(160, 100, 0)]);
+    s.ok(&["set", "nord"]);
+    let copy = s.background_after(&nord);
+    let link = s.state().join("current/background");
+    let greeter = |s: &Sandbox| {
+        let out = s.run(&["greeter-copy", link.to_str().unwrap()]);
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        out.stdout
+    };
+    let cache = s.root.join("home/.cache");
+    let elsewhere = s.root.join("cache");
+    fs::rename(&cache, &elsewhere).unwrap();
+    std::os::unix::fs::symlink(&elsewhere, &cache).unwrap();
+    assert!(copy.is_file());
+    assert_eq!(greeter(&s), ppm(DEEP_BLUE, DEEP_BLUE));
+    s.ok(&["backdrop"]);
+    // ~/.cache/nova a link too, in a folder of the user's, where none is
+    // followed: the copy's own path would be refused, and is never needed.
+    let nova = elsewhere.join("nova");
+    let moved = s.root.join("nova-cache");
+    fs::rename(&nova, &moved).unwrap();
+    std::os::unix::fs::symlink(&moved, &nova).unwrap();
+    assert!(copy.is_file());
+    assert_eq!(greeter(&s), ppm(DEEP_BLUE, DEEP_BLUE));
+    s.ok(&["backdrop"]);
+    let out = s.run(&["greeter-copy", copy.to_str().unwrap()]);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(
+        String::from_utf8_lossy(&out.stderr).contains("a link, which is not followed here"),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
     );
 }
