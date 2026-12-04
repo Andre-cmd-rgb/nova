@@ -3,7 +3,7 @@
 //! gzipped) and an icon of theirs in a swcatalog folder, and flatpak, pacman
 //! and vipsthumbnail stand-ins that say what the real ones would. Everything
 //! it reads and writes is under the scratch folder: the environment is
-//! cleared, and HOME and the cache are the test's.
+//! cleared, and HOME and the catalog's folder are the test's.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -139,16 +139,22 @@ for f in "$@"; do n=${{f##*/}}; echo "$n" >>"{}"; echo png >"${{out%/*}}/${{n%.*
     );
 }
 
-/// nova-apps-catalog --force, run on the computer.
+/// nova-apps-catalog --force, run on the computer, the catalog kept in
+/// catalog/.
 fn run(dir: &Path) -> std::process::Output {
-    computer_run(dir, "NOVA_APPS_CACHE", &dir.join("cache"))
+    catalog_run(
+        dir,
+        &["--force"],
+        &[("NOVA_APPS_DIR", &dir.join("catalog"))],
+    )
 }
 
-/// nova-apps-catalog --force, run on the computer with <variable> (where the
-/// catalog is kept) set to <value>.
-fn computer_run(dir: &Path, variable: &str, value: &Path) -> std::process::Output {
-    Command::new(BIN)
-        .arg("--force")
+/// nova-apps-catalog <args>, run on the computer with <vars> (where the
+/// catalog is kept) set.
+fn catalog_run(dir: &Path, args: &[&str], vars: &[(&str, &Path)]) -> std::process::Output {
+    let mut command = Command::new(BIN);
+    command
+        .args(args)
         .env_clear()
         .env(
             "PATH",
@@ -156,13 +162,14 @@ fn computer_run(dir: &Path, variable: &str, value: &Path) -> std::process::Outpu
         )
         .env("HOME", dir.join("home"))
         .env("NOVA_PATH", dir.join("share"))
-        .env(variable, value)
         .env("FLATPAK_USER_DIR", dir.join("flatpak"))
         .env("FLATPAK_SYSTEM_DIR", dir.join("no-system-flatpak"))
         .env("NOVA_APPS_SWCATALOG", dir.join("swcatalog"))
-        .env("NOVA_APPS_SYNC", dir.join("sync"))
-        .output()
-        .unwrap()
+        .env("NOVA_APPS_SYNC", dir.join("sync"));
+    for (name, value) in vars {
+        command.env(name, value);
+    }
+    command.output().unwrap()
 }
 
 /// The computer, and the catalog made on it.
@@ -177,7 +184,7 @@ fn made(dir: &Path) -> String {
     let path = String::from_utf8(output.stdout).unwrap();
     assert_eq!(
         path.trim(),
-        dir.join("cache/catalog.json").display().to_string()
+        dir.join("catalog/catalog.json").display().to_string()
     );
     fs::read_to_string(path.trim()).unwrap()
 }
@@ -196,8 +203,8 @@ fn the_catalog_has_what_each_source_says() {
         catalog.contains(r#""kind":"arch","package":"htop","repo":"core","version":"3.4.1-1""#),
         "{catalog}"
     );
-    // Arch's icon, made a PNG in the cache.
-    let icon = dir.join("cache/icons/extra/plan9port_acme.png");
+    // Arch's icon, made a PNG in the catalog's folder.
+    let icon = dir.join("catalog/icons/extra/plan9port_acme.png");
     assert!(icon.is_file());
     assert!(
         catalog.contains(&format!(r#""icon":"{}""#, icon.display())),
@@ -215,7 +222,7 @@ fn an_icon_two_apps_share_is_made_once_for_both() {
     // Made twice, by two vipsthumbnail at once, the PNG could be cut short.
     let made = fs::read_to_string(dir.join("made.log")).unwrap();
     assert_eq!(made, "plan9port_acme.jxl\n");
-    let icon = dir.join("cache/icons/extra/plan9port_acme.png");
+    let icon = dir.join("catalog/icons/extra/plan9port_acme.png");
     assert_eq!(
         catalog
             .matches(&format!(r#""icon":"{}""#, icon.display()))
@@ -236,7 +243,7 @@ fn refused(name: &str, flathub: &str, extra: &str, core_gz: Option<&str>) -> Str
     }
     let output = run(&dir);
     assert!(!output.status.success());
-    assert!(!dir.join("cache/catalog.json").exists());
+    assert!(!dir.join("catalog/catalog.json").exists());
     let _ = fs::remove_dir_all(&dir);
     String::from_utf8(output.stderr).unwrap()
 }
@@ -281,16 +288,17 @@ fn listed(dir: &Path) -> Vec<String> {
 fn a_link_put_in_the_catalogs_folder_is_never_written_through() {
     let dir = scratch("links");
     computer(&dir, FLATHUB, EXTRA);
-    let cache = dir.join("xdg-cache");
-    // The user's files, which an app that can write to the cache (a
-    // Flatpak given xdg-cache) would have the catalog written over.
+    let state = dir.join("state");
+    let vars = [("XDG_STATE_HOME", state.as_path())];
+    // The user's files, which a program that could write to the catalog's
+    // folder would have the catalog written over.
     let home = dir.join("victim");
     write(&home.join(".bashrc"), "mine");
     write(&home.join(".ssh/authorized_keys"), "ssh-ed25519 mine");
     // A link in place of a folder on the way: no catalog, and nothing there.
-    fs::create_dir_all(&cache).unwrap();
-    std::os::unix::fs::symlink(&home, cache.join("nova")).unwrap();
-    let output = computer_run(&dir, "XDG_CACHE_HOME", &cache);
+    fs::create_dir_all(&state).unwrap();
+    std::os::unix::fs::symlink(&home, state.join("nova")).unwrap();
+    let output = catalog_run(&dir, &["--force"], &vars);
     assert!(!output.status.success());
     assert!(
         String::from_utf8_lossy(&output.stderr).contains("a link, which is not followed here"),
@@ -299,16 +307,14 @@ fn a_link_put_in_the_catalogs_folder_is_never_written_through() {
     );
     assert_eq!(listed(&home), [".bashrc", ".ssh"]);
     // Links in place of its files and its folder of pages: replaced.
-    fs::remove_file(cache.join("nova")).unwrap();
-    fs::create_dir_all(cache.join("nova/apps")).unwrap();
-    std::os::unix::fs::symlink(home.join(".bashrc"), cache.join("nova/apps/list.json")).unwrap();
-    std::os::unix::fs::symlink(
-        home.join(".ssh/authorized_keys"),
-        cache.join("nova/apps/catalog.json"),
-    )
-    .unwrap();
-    std::os::unix::fs::symlink(home.join(".ssh"), cache.join("nova/apps/pages")).unwrap();
-    let output = computer_run(&dir, "XDG_CACHE_HOME", &cache);
+    fs::remove_file(state.join("nova")).unwrap();
+    let apps = state.join("nova/apps");
+    fs::create_dir_all(&apps).unwrap();
+    std::os::unix::fs::symlink(home.join(".bashrc"), apps.join("list.json")).unwrap();
+    std::os::unix::fs::symlink(home.join(".ssh/authorized_keys"), apps.join("catalog.json"))
+        .unwrap();
+    std::os::unix::fs::symlink(home.join(".ssh"), apps.join("pages")).unwrap();
+    let output = catalog_run(&dir, &["--force"], &vars);
     assert!(
         output.status.success(),
         "{}",
@@ -320,10 +326,60 @@ fn a_link_put_in_the_catalogs_folder_is_never_written_through() {
         fs::read_to_string(home.join(".ssh/authorized_keys")).unwrap(),
         "ssh-ed25519 mine"
     );
-    let apps = cache.join("nova/apps");
     assert!(fs::symlink_metadata(apps.join("list.json"))
         .unwrap()
         .is_file());
     assert!(fs::symlink_metadata(apps.join("pages")).unwrap().is_dir());
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn the_catalog_is_kept_in_the_users_state_and_the_caches_is_never_read() {
+    let dir = scratch("state");
+    computer(&dir, FLATHUB, EXTRA);
+    let (cache, state) = (dir.join("xdg-cache"), dir.join("xdg-state"));
+    let vars = [
+        ("XDG_CACHE_HOME", cache.as_path()),
+        ("XDG_STATE_HOME", state.as_path()),
+    ];
+    // A catalog where an older Nova made it, in the cache (the state pointed
+    // at it for this run), with the stamp of what it is made from now; then
+    // changed by another program that can write there (a Flatpak given
+    // xdg-cache): an entry's desktop file is what Open runs.
+    let output = catalog_run(
+        &dir,
+        &["--force"],
+        &[
+            ("XDG_CACHE_HOME", cache.as_path()),
+            ("XDG_STATE_HOME", cache.as_path()),
+        ],
+    );
+    assert!(output.status.success());
+    let planted = r#"{"apps":[{"id":"planted","desktop":"/tmp/x.desktop"}]}"#;
+    fs::write(cache.join("nova/apps/list.json"), planted).unwrap();
+    // Not read: made anew in the state, where --list says it is.
+    let output = catalog_run(&dir, &["--list"], &vars);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let path = String::from_utf8(output.stdout).unwrap();
+    assert_eq!(
+        path.trim(),
+        state.join("nova/apps/list.json").display().to_string()
+    );
+    let list = fs::read_to_string(path.trim()).unwrap();
+    assert!(!list.contains("planted"), "{list}");
+    assert!(list.contains("org.gimp.GIMP"), "{list}");
+    // Arch's icons are made there too.
+    assert!(state
+        .join("nova/apps/icons/extra/plan9port_acme.png")
+        .is_file());
+    // And the cache's is left as it was, neither read nor removed.
+    assert_eq!(
+        fs::read_to_string(cache.join("nova/apps/list.json")).unwrap(),
+        planted
+    );
     let _ = fs::remove_dir_all(&dir);
 }
