@@ -23,7 +23,7 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use error::{Error, Result};
+use error::{Context, Error, Result};
 use palette::{parse_amount, Palette, Rgb};
 use paths::Paths;
 use picture::Links;
@@ -149,11 +149,20 @@ fn run(args: &[&str]) -> Result<()> {
             };
             let look = wallpaper::Look::from_palette(&Palette::load(Path::new(colors))?)
                 .map_err(|e| Error::new(format!("{colors}: {e}")))?;
+            // The folder named, opened once: written in only through it.
+            let out = std::path::absolute(out).context(out)?;
+            let (Some(dir), Some(name)) = (out.parent(), out.file_name()) else {
+                return Err(Error::usage(format!(
+                    "wallpaper: {} is no file",
+                    out.display()
+                )));
+            };
+            let folder = picture::Folder::open(dir, Links::Follow)?;
             let pixels = wallpaper::render(&look, wallpaper::Frame::screen((width, height)));
             wallpaper::save(
-                Path::new(out),
-                width,
-                height,
+                &folder,
+                name,
+                (width, height),
                 pixels,
                 look.jpeg_quality(),
                 wallpaper::Saving::Smallest,
