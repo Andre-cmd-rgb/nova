@@ -4,7 +4,7 @@ use std::fs;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use crate::paths::BOOST;
+use crate::paths::{BOOST, MAINS_MARKER, PLATFORM_PROFILE};
 use crate::sysfs::{read_trim, read_u64, Writer};
 
 // The three power modes, as power-profiles-daemon sets them from the menu and
@@ -13,7 +13,6 @@ use crate::sysfs::{read_trim, read_u64, Writer};
 // performance unless another is chosen, on battery power-saver at every
 // unplug; a USB-C charger under the battery's policy (USB_C_CHARGER=battery)
 // has the battery's.
-const PLATFORM_PROFILE: &str = "/sys/firmware/acpi/platform_profile";
 const EPP: &str = "/sys/devices/system/cpu/cpu0/cpufreq/energy_performance_preference";
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -137,7 +136,6 @@ impl IGpu {
 // the EC nothing. With USB_C_CHARGER=battery such a charger is under the
 // battery's limits and fans while it charges (fact 59); the udev rule
 // touches the marker for those supplies too.
-const MAINS_MARKER: &str = "/run/nova-powerd.mains";
 const SUPPLIES: &str = "/sys/class/power_supply";
 const MAINS_FALLBACK: Duration = Duration::from_secs(30);
 
