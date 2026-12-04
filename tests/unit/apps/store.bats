@@ -494,6 +494,10 @@ status_of() { # id field
   # Old: asked again.
   NOVA_UPDATE_CHECK_TTL=0 run nova-apps-behind
   [ "$(grep -c remote-ls "$CALLS")" -eq 4 ]
+  # Kept with a time ahead of now, which would keep it for good: asked again.
+  sed -i "1s/.*/$(($(date +%s) + 86400))/" "$XDG_CACHE_HOME/nova/flathub-updates-user"
+  run nova-apps-behind
+  [ "$(grep -c remote-ls "$CALLS")" -eq 5 ]
   run nova-apps-behind --now
   [ "$status" -eq 2 ]
   [[ $output == "Usage: nova-apps-behind [--refresh]" ]]

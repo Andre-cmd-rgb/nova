@@ -110,7 +110,7 @@ How files reach a system:
 | | `~/.local/share/nova-dictation/` | the speech model, downloaded at dictation's first use |
 | | `~/.local/share/flatpak/` | Flathub's apps, as the App Center installs them: flatpak's own |
 | User cache | `~/.cache/nova/adaptive/` | the adaptive theme's palettes, by the photo's path, size and time |
-| | `~/.cache/nova/` | `update-check`, the newest release and when it was asked; `aur-versions`, Chrome's and VS Code's on the AUR; `flathub-updates-<installation>`, Flathub's updates for the apps installed then: each kept half an hour, written and read through `nova-files` |
+| | `~/.cache/nova/` | `update-check`, the newest release and when it was asked; `aur-versions`, Chrome's and VS Code's on the AUR; `flathub-updates-<installation>`, Flathub's updates for the apps installed then: each kept half an hour (one whose time is ahead of now is asked anew: `files_fresh`), written and read through `nova-files` |
 | System config | `/etc/nova/power.conf` | on a P1 Gen 4i, optional tunables, over the hardware profile's in `/etc/nova/power.conf.d/` |
 | | `/etc/nova/hardware/` | the owner's own hardware profiles, laid out as Nova's; Nova reads them and never writes there ([hardware/README.md](hardware/README.md)) |
 | | `/etc` drop-ins from the hardware profile | listed in `/var/lib/nova/hardware-files`, and the folders made for them in `hardware-folders` |

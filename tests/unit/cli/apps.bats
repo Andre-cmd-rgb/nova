@@ -151,6 +151,16 @@ installed() { grep '^sudo' "$CALLS" 2>/dev/null | paste -sd' '; }
   [ "$output" = "google-chrome 141.0-1 142.0-1" ]
 }
 
+@test "--check and --behind ask the AUR anew when its answer was kept with a time ahead of now" {
+  export NOVA_UPDATE_CHECK_TTL=1800
+  echo "google-chrome 141.0-1" >>"$INSTALLED"
+  mkdir -p "$XDG_CACHE_HOME/nova"
+  printf '%s\n%s\n' "$(($(date +%s) + 86400))" "google-chrome	141.0-1" >"$XDG_CACHE_HOME/nova/aur-versions"
+  run apps --behind
+  [ "$output" = "google-chrome 141.0-1 142.0-1" ]
+  [ "$(head -n 1 "$XDG_CACHE_HOME/nova/aur-versions")" -le "$(date +%s)" ]
+}
+
 @test "--check without the AUR says nothing and fails" {
   echo "google-chrome 141.0-1" >>"$INSTALLED"
   : >"$AUR_JSON"

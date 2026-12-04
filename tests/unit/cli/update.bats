@@ -696,6 +696,15 @@ github_lists() { # tag...
   [ "$(cat "$SCRATCH/bashrc")" = mine ]
 }
 
+@test "a check's answer kept with a time ahead of now is asked anew" {
+  export NOVA_UPDATE_CACHE="$SCRATCH/cache"
+  echo 1.0.0rc.15 >"$PKGVER"
+  github_lists 1.0.0-rc.16 1.0.0-rc.15
+  echo "$(($(date +%s) + 86400)) v1.0.0-rc.99" >"$NOVA_UPDATE_CACHE"
+  [ "$("$REPO_ROOT/src/cli/bin/nova-update" --check)" = "available 1.0.0-rc.16" ]
+  [ "$(cut -d' ' -f1 "$NOVA_UPDATE_CACHE")" -le "$(date +%s)" ]
+}
+
 @test "a system installed from a candidate goes to the next final release, and leaves candidates there" {
   export NOVA_UPDATE_CANDIDATES="$SCRATCH/config/update-candidates" NOVA_UPDATE_CACHE="$SCRATCH/cache"
   check() { "$REPO_ROOT/src/cli/bin/nova-update" --check; }

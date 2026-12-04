@@ -291,7 +291,8 @@ fetch_release() {
 # --check: one line for the shell's update badge, Settings and the App Center:
 # Nova's part, then the apps', as "available 1.2.0 apps google-chrome". Cached
 # so a polling widget does not burn the unauthenticated API rate limit (60
-# requests an hour).
+# requests an hour); an answer kept with a time ahead of now is not used
+# (files_fresh), as it would hide every release after it for good.
 check_only() {
   local want=$1 now kept cached_at cached_tag tag='' rc=0 apps plan nova=''
   # An update that did not finish (stopped, or its boot entries did not check
@@ -311,7 +312,7 @@ check_only() {
   fi
   now=$(date +%s)
   if [[ -z $want ]] && kept=$(files_read "${CACHE_AT[@]}") && read -r cached_at cached_tag <<<"$kept" &&
-     [[ $cached_at =~ ^[0-9]+$ ]] && (( now - cached_at < CACHE_TTL )); then
+     files_fresh "$cached_at" "$CACHE_TTL"; then
     tag=$cached_tag
   else
     # Not local: the EXIT trap runs after this function, when fetch_release dies.
