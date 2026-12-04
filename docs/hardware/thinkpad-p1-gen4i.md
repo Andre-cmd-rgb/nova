@@ -1144,6 +1144,15 @@ nothing written into it ever counts as a change. Now a drop-in for
 folder's stamp, and the reload after it builds the context with the block.
 `src/power/test/roundtrip.sh` holds the drop-in's folder to the block's.
 
+So the journal has a new error line at a plug-in, and it is the block at work:
+each load udev tries while the block is in force runs `/bin/false`, and udevd
+passes on libkmod's own error for it, `Error running install command
+'/bin/false' for module nvidia: retcode 1` (kmod 34's `command_do`, at `err`;
+systemd's "Failed to insert module" after it stays at debug, as the kmod
+builtin is not verbose). One for each load during the rescan, where "NVRM: No
+NVIDIA devices probed" stood before: twice on 2026-12-03. It is harmless; the
+driver is loaded by name once the card is back and the block is lifted.
+
 The same review found that a card turned off by hand on AC came back within
 two minutes (the retry timer) or at the next resume, and one turned on by
 hand in Always Off went off at the first resume on AC, though power.md promised
