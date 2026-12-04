@@ -80,6 +80,13 @@
 # power policy's word, /run/nova-power.source: NOVA_POWER_SOURCE names a
 # file of the scratch's instead, gone as each test starts, which a test may
 # write.
+#
+# In a user namespace that leaves root unmapped (nova-verify's bwrap), root's
+# files, / among them, show as the overflow uid. NOVA_TEST_ROOT_UID names
+# it, as tests/unit/shell/join-enterprise.bats does, so that
+# bin/join-enterprise counts them as root's there too: otherwise no
+# certificate a test gives it, all of them below /, is one that only root
+# and the user can change.
 
 set -euo pipefail
 
@@ -245,6 +252,7 @@ for test in "${tests[@]}"; do
   zone=$(sed -n 's#^// zone: ##p' "$test" | head -n 1)
   env -i HOME="$work/home" XDG_RUNTIME_DIR="$run" LANG=C.UTF-8 TZ="${zone:-Europe/Rome}" PATH="$work/bin:$work/default:/usr/bin" "${display[@]}" \
     QS_DISABLE_CRASH_HANDLER=1 DBUS_SYSTEM_BUS_ADDRESS="unix:path=$work/no-bus" DBUS_SESSION_BUS_ADDRESS="unix:path=$work/no-bus" \
+    NOVA_TEST_ROOT_UID="$(</proc/sys/kernel/overflowuid)" \
     NOVA_POWER_SOURCE="$work/power-source" TEST_PLUGINS="$plugins" TEST_PLUGIN_COUNT="$(jq length "$plugins/index.json")" \
     timeout 60 "${session[@]}" "$qs" --no-color -p "$work/shell/$name.qml" >"$work/said" 2>&1 || status=$?
   ((${#stubs[@]} == 0)) || rm -f "${stubs[@]}"

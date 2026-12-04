@@ -40,6 +40,10 @@ setup() {
   export PATH="$SCRATCH/bin:$PATH"
   # Where the join copies a certificate it takes, a file a profile.
   certs=$HOME/.local/share/nova/wifi-certificates
+  # Root as the test sees it: in a sandbox's user namespace, as every owner
+  # the namespace does not map, the overflow uid.
+  NOVA_TEST_ROOT_UID=$(cat /proc/sys/kernel/overflowuid)
+  export NOVA_TEST_ROOT_UID
 }
 
 teardown() { teardown_scratch; }
@@ -594,6 +598,28 @@ notes.crt" ]
   eventually no_trace
 }
 
+@test "a certificate of root's, the system's bundle as school guides give it, is taken by its path, never copied: no one else can change it, and a copy would go on trusting an authority the system has since dropped" {
+  bundle=/etc/ssl/certs/ca-certificates.crt
+  [ -s "$bundle" ]
+  profile "$p6" 802-11-wireless 'eduroam (guide)' eduroam wpa-eap ttls pap 0 "$bundle" no '' yes '802-1x.altsubject-matches=DNS:radius.uni.it;802-1x.identity=old@uni.it'
+  run "$join" look eduroam </dev/null
+  [ "$output" = saved:uni.it ]
+  run joining secret eduroam ana@uni.it wlp9s0 check ''
+  [ "$status" -eq 0 ]
+  calls | grep 'connection add' | grep -q " 802-1x.auth-timeout 8 802-1x.ca-cert $bundle 802-1x.altsubject-matches DNS:radius.uni.it$"
+  [ -z "$(ls -A "$certs" 2>/dev/null)" ]
+  only_read
+}
+
+@test "nmcli refusing to make the profile leaves no copy of the certificate behind" {
+  installer
+  echo 1 >"$HOME/nmcli-add-exit"
+  run joining secret eduroam ana@uni.it wlp9s0 check ''
+  [ "$status" -eq 1 ]
+  [ -z "$(ls -A "$certs")" ]
+  eventually no_trace
+}
+
 @test "a certificate, or a folder of them, that someone other than root and the user could change checks too little: writable by others, or in a folder that is, as written or where its links lead; one in /tmp, the user's own, is theirs" {
   dir=$HOME/cat
   mkdir -p "$dir" "$HOME/open" "$HOME/sticky"
@@ -647,8 +673,10 @@ notes.crt" ]
   cmp "$HOME/open/ca.pem" "$certs/$uuid.crt"
 }
 
-@test "a profile of anything else's whose certificate cannot be taken by its path (one only root can read, one NetworkManager keeps as bytes) counts for nothing; a PKCS#11 one is taken as it is" {
-  for cert in '<hidden>' "$SCRATCH/gone.pem" "$SCRATCH"; do
+@test "a profile of anything else's whose certificate cannot be taken by its path (one only root can read, one NetworkManager keeps as bytes, one with nothing in it, a file of the kernel's, one to copy over 1 MB) counts for nothing; a PKCS#11 one is taken as it is" {
+  : >"$SCRATCH/empty.pem"
+  head -c 1048577 /dev/zero >"$SCRATCH/big.pem"
+  for cert in '<hidden>' "$SCRATCH/gone.pem" "$SCRATCH" "$SCRATCH/empty.pem" /proc/self/environ "$SCRATCH/big.pem"; do
     rm -f "$HOME/nmcli-profiles" "$HOME/stub-calls"
     profile "$p6" 802-11-wireless 'eduroam (uni)' eduroam wpa-eap ttls pap 0 "$cert" no '' yes '802-1x.altsubject-matches=DNS:radius.uni.it;802-1x.identity=old@uni.it'
     run "$join" look eduroam </dev/null
@@ -658,6 +686,13 @@ notes.crt" ]
     [ "$status" -eq 0 ]
     [ "$(calls | grep 'connection add')" = "$(made 802-1x.system-ca-certs yes 802-1x.domain-suffix-match uni.it)" ]
   done
+  # 1 MB itself is copied.
+  head -c 1048576 /dev/zero >"$SCRATCH/big.pem"
+  rm -f "$HOME/nmcli-profiles" "$HOME/stub-calls"
+  profile "$p6" 802-11-wireless 'eduroam (uni)' eduroam wpa-eap ttls pap 0 "$SCRATCH/big.pem" no '' yes '802-1x.altsubject-matches=DNS:radius.uni.it;802-1x.identity=old@uni.it'
+  run joining secret eduroam ana@uni.it wlp9s0 check ''
+  [ "$status" -eq 0 ]
+  cmp "$SCRATCH/big.pem" "$certs/$uuid.crt"
   rm -f "$HOME/nmcli-profiles" "$HOME/stub-calls"
   profile "$p6" 802-11-wireless 'eduroam (uni)' eduroam wpa-eap ttls pap 0 'pkcs11:token=uni' no '' yes '802-1x.altsubject-matches=DNS:radius.uni.it;802-1x.identity=old@uni.it'
   run joining secret eduroam ana@uni.it wlp9s0 check ''
