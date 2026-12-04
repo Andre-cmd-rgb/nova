@@ -51,7 +51,7 @@ firmware_list() { # line...
   firmware_list 'memmap=4K$0x65c5f4000'
   run keep_bad_memory
   [ "$status" -eq 0 ]
-  [[ $output == *"This computer has 1 bad memory spot; Nova keeps it out of use"* ]]
+  [[ $(said "$output") == *"This computer has 1 bad memory spot; Nova keeps it out of use"* ]]
   grep -qx 'KERNEL_CMDLINE\[default\]+=" memmap=4K$0x65c5f4000"' "$NOVA_TARGET/etc/limine-entry-tool.d/85-nova-patch-ram.conf"
   grep -q '^description=Keeps 1 bad spot in memory (4 KiB) out of use; the install of' "$NOVA_TARGET/etc/nova/patches/ram/patch"
   grep -qx "arch-chroot $NOVA_TARGET /usr/lib/nova/nova-patch-apply ram-restore" "$SCRATCH/calls"
@@ -62,7 +62,7 @@ firmware_list() { # line...
 @test "two spots are said as two, and two the patch joins as one" {
   firmware_list 'memmap=4K$0x1d4e1a000' 'memmap=4K$0x65c5f4000'
   run keep_bad_memory
-  [[ $output == *"This computer has 2 bad memory spots; Nova keeps them out of use"* ]]
+  [[ $(said "$output") == *"This computer has 2 bad memory spots; Nova keeps them out of use"* ]]
   [ "$(grep -c "^KERNEL_CMDLINE" "$NOVA_TARGET/etc/limine-entry-tool.d/85-nova-patch-ram.conf")" -eq 2 ]
 
   # Within 1 MiB of each other, the patch keeps them as one; the firmware
@@ -71,7 +71,7 @@ firmware_list() { # line...
   firmware_list 'memmap=4K$0x1d4e1a000' 'memmap=4K$0x1d4e1c000'
   cp "$VAR" "$SCRATCH/listed"
   run keep_bad_memory
-  [[ $output == *"This computer has 1 bad memory spot; Nova keeps it out of use"* ]]
+  [[ $(said "$output") == *"This computer has 1 bad memory spot; Nova keeps it out of use"* ]]
   cmp "$VAR" "$SCRATCH/listed"
   fails grep -q chattr "$SCRATCH/calls"
 }
@@ -85,15 +85,15 @@ firmware_list() { # line...
   firmware_list 'memmap=4K$0x65c5f4000' 'something else'
   run keep_bad_memory
   [ "$status" -eq 0 ]
-  [[ $output == *"Could not carry this computer's bad memory over: its list is damaged."* ]]
-  [[ $output == *"After the install, nova patch ram test finds it again."* ]]
+  [[ $(said "$output") == *"Could not carry this computer's bad memory over: its list is damaged."* ]]
+  [[ $(said "$output") == *"After the install, nova patch ram test finds it again."* ]]
   [ ! -s "$SCRATCH/calls" ]
   # One that cannot be read.
   rm "$VAR"
   mkdir "$VAR"
   run keep_bad_memory
   [ "$status" -eq 0 ]
-  [[ $output == *"Could not carry this computer's bad memory over: its list could not be read."* ]]
+  [[ $(said "$output") == *"Could not carry this computer's bad memory over: its list could not be read."* ]]
   [ ! -s "$SCRATCH/calls" ]
   rmdir "$VAR"
 
@@ -105,7 +105,7 @@ firmware_list() { # line...
   for bad in 'memmap=4K$0x0' 'memmap=65536K$0x1000000' 'memmap=4K$0x880000000'; do
     firmware_list "$bad"
     run keep_bad_memory
-    [[ $output == *"its list is damaged."* ]] || { echo "$bad: $output"; false; }
+    [[ $(said "$output") == *"its list is damaged."* ]] || { echo "$bad: $output"; false; }
     [ ! -s "$SCRATCH/calls" ]
   done
 
@@ -128,14 +128,14 @@ firmware_list() { # line...
   firmware_list 'memmap=4K$0x87ffff000'
   run keep_bad_memory
   [ "$status" -eq 0 ]
-  [[ $output == *"This computer has 1 bad memory spot; Nova keeps it out of use"* ]]
+  [[ $(said "$output") == *"This computer has 1 bad memory spot; Nova keeps it out of use"* ]]
 }
 
 @test "a list in a newer form than this installer reads is said, and left" {
   { printf '\x07\x00\x00\x00'; printf '%s\n' 'nova-bad-memory 2' 'bad 0x65c5f4000 4K'; } >"$VAR"
   run keep_bad_memory
   [ "$status" -eq 0 ]
-  [[ $output == *"Could not carry this computer's bad memory over: a newer Nova listed it."* ]]
+  [[ $(said "$output") == *"Could not carry this computer's bad memory over: a newer Nova listed it."* ]]
   [ ! -s "$SCRATCH/calls" ]
 }
 
@@ -145,7 +145,7 @@ firmware_list() { # line...
   rm -r "$SCRATCH/sys/class/dmi"
   run keep_bad_memory
   [ "$status" -eq 0 ]
-  [[ $output == *"Could not carry this computer's bad memory over; the log says why."* ]]
+  [[ $(said "$output") == *"Could not carry this computer's bad memory over; the log says why."* ]]
   [ ! -e "$NOVA_TARGET/etc/limine-entry-tool.d/85-nova-patch-ram.conf" ]
 }
 
