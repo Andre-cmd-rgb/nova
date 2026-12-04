@@ -32,7 +32,11 @@ jobs:
     runs-on: ubuntu-latest
     container:
       image: archlinux:base-devel@sha256:949ecb1661609ab7e8f6854ba03efd62792e7a796313738e94b040c095c20d91
-      options: --cap-add=SYS_NICE # Arch's sway carries cap_sys_nice, and exec fails without it
+      # --init: a PID 1 that reaps, as every real system has. Without one a
+      # process a test stops stays a zombie, which `kill -0` still finds, so
+      # a test waiting for it to end waits out its time (settings-search on
+      # 12-04). Arch's sway carries cap_sys_nice, and exec fails without it.
+      options: --init --cap-add=SYS_NICE
     # Some 15 minutes; up to 10 more on a run that builds Quickshell (a new
     # Qt, a library it links with a new soname, or a change to
     # packaging/quickshell).

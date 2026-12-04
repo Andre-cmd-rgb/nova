@@ -128,7 +128,9 @@ ShellRoot {
     return /^[0-9]+ [0-9]+ [0-9]+$/.test(all) ? all : ""
   }
 
-  // Waits for processes to end, as a test waits: looking every 50 ms.
+  // Waits for processes to end, as a test waits: looking every 50 ms. One
+  // that is a zombie has ended: where nothing reaps (a container with no
+  // init) it stays one, and `kill -0` still finds it.
   Process {
     id: gone
     property bool over: false
@@ -139,7 +141,7 @@ ShellRoot {
   // <what> if one is still running after the wait's 5 s.
   function ended(name, what, then) {
     gone.over = false
-    gone.command = ["sh", "-c", "for p in " + pids(name) + "; do while kill -0 $p 2>/dev/null; do sleep 0.05; done; done"]
+    gone.command = ["sh", "-c", "for p in " + pids(name) + "; do while s=$(cat /proc/$p/stat 2>/dev/null) && s=${s##*) } && [ \"${s%% *}\" != Z ]; do sleep 0.05; done; done"]
     gone.running = true
     when(() => gone.over, () => {
       check(true, what)
