@@ -114,8 +114,12 @@ pub fn noon(t: i64) -> i64 {
     unsafe { mktime(&mut tm) }
 }
 
-/// The date <n> days before the local date of <t>, as `date -d "-n day"
-/// +%F` gives it.
+/// The date <n> days before the local date of <t>, by the calendar. The
+/// Bash version's `date -d "-n day" +%F` differs in one hour: it kept <t>'s
+/// daylight saving, so within an hour of midnight, with daylight saving
+/// changed in between, it gave the day next to this one. This one is right,
+/// a deliberate difference (the first day of a span and the 90-day edge
+/// of the runs).
 pub fn days_before(t: i64, n: i64) -> String {
     let Some(tm) = local(t) else {
         return String::new();

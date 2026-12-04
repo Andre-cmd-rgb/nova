@@ -181,7 +181,25 @@ over 90 days (92 ms and 326 ms before, and 82 processes). Every file is
 written whole or not at all, a temporary file renamed over it, but the
 day's record, to which a sample adds its row in one write under the lock;
 a row a crash cut short is dropped at the next sample, so that it is
-never read as one with a figure missing.
+never read as one with a figure missing. A sample that cannot be recorded
+(a full disk, a folder it cannot write, the lock held past 5 s) says so on
+its error output and goes on.
+
+Its files and its output are the Bash version's, byte for byte, as the
+shell, Settings, `nova update`'s battery check and the root half's
+hibernate read them, but where the Bash version was wrong:
+
+- a span's first day, and the 90-day edge of the runs, are counted on the
+  calendar; within an hour of midnight with daylight saving changed in
+  between, `date -d "-N day"` gave the day next to it;
+- `import` takes a UPower history with no draw recorded (it said "nothing
+  to import");
+- words a command does not take say `Usage: nova battery …` and exit 2, an
+  unknown command exits 2, and an error begins `nova-battery:`;
+- `forget empty` leaves `deaths.tsv` its mode, and `json --days` stops at
+  ten years;
+- `version` is gone: it said "unknown", and `nova version` says the
+  release.
 
 `RESPONSE_SECONDS` is the half-life of the weighting behind the live
 estimate. Every interval counts for half as much as one `RESPONSE_SECONDS`

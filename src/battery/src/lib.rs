@@ -6,9 +6,10 @@
 //! machine draws and where this battery really runs out. Its files and its
 //! output have other readers (the shell, Settings, the root half's hibernate
 //! decision, nova update's battery check), so they are written byte for byte
-//! as the Bash version wrote them; the arithmetic is awk's (awk.rs) and the
-//! JSON jq's (json.rs). The kernel's files are read directly; the programs
-//! asked (journalctl, UPower, nova battery limit) are asked only where their
+//! as the Bash version wrote them, but where that was wrong (Battery Life's
+//! README lists where); the arithmetic is awk's (awk.rs) and the JSON jq's
+//! (json.rs). The kernel's files are read directly; the programs asked
+//! (journalctl, UPower, nova battery limit) are asked only where their
 //! answer is needed.
 
 // The two programs' mains are all that is public: the rest is the crate's,
