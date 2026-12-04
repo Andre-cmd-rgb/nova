@@ -1137,7 +1137,7 @@ impl Chooser<'_> {
             .name("wallpaper".into())
             .stack_size(256 * 1024)
             .spawn(move || {
-                let code = wallpaper::answer(&ctx, &request, &app, request.preview, &stop);
+                let code = wallpaper::answer(&ctx, &request, &app, &stop);
                 stops.lock().unwrap().remove(&id);
                 let _ = outcomes.send((id, Outcome::Wallpaper(code)));
                 waker.wake();
@@ -2155,6 +2155,10 @@ mod tests {
             return;
         };
         crate::testing::stub(&dir, "nova-theme", "exit 0");
+        let sea = dir.join("home/Sea at dusk.jpg");
+        std::fs::create_dir_all(sea.parent().unwrap()).unwrap();
+        std::fs::write(&sea, b"\xff\xd8\xff\xe0\0\x10JFIF\0").unwrap();
+        let sea_uri = format!("file://{}", sea.display()).replace(' ', "%20");
         let app = Bus::connect(&bus.address).unwrap();
         let words = |handle: &str, uri: &str, set_on: &str, preview: bool| {
             vec![
@@ -2183,30 +2187,24 @@ mod tests {
             )
             .unwrap()
         };
-        // No preview asked for: the portal asked the user, and the picture is
-        // set.
-        assert_eq!(
-            set("file:///home/ann/Sea%20at%20dusk.jpg", "background"),
-            vec![Value::Uint32(0)]
-        );
+        // No preview asked for, and still the card asks: a yes sets the
+        // picture, given to nova-theme open.
+        let card = crate::prompt::fake::Card::listen(&ctx.runtime, &[Some("{}"), None]);
+        assert_eq!(set(&sea_uri, "background"), vec![Value::Uint32(0)]);
         assert_eq!(
             crate::testing::calls(&dir),
-            ["nova-theme bg add --set --no-symlinks -- /home/ann/Sea at dusk.jpg"]
+            ["nova-theme bg add --set --no-symlinks --stdin"]
         );
         // Nova's lock screen shows the background: none of its own to set.
-        assert_eq!(
-            set("file:///home/ann/sea.jpg", "lockscreen"),
-            vec![Value::Uint32(2)]
-        );
+        assert_eq!(set(&sea_uri, "lockscreen"), vec![Value::Uint32(2)]);
         assert_eq!(
             set("https://example.com/sea.jpg", "both"),
             vec![Value::Uint32(2)]
         );
         assert_eq!(crate::testing::calls(&dir).len(), 1);
 
-        // A preview asked for, by any app: the card asks first. One request
-        // at a time, and its Close takes the card away, setting nothing.
-        let card = crate::prompt::fake::Card::listen(&ctx.runtime, &[None]);
+        // A preview asked for: the card asks too. One request at a time, and
+        // its Close takes the card away, setting nothing.
         let handle = "/org/freedesktop/portal/desktop/request/1_1/p";
         let answer = Rc::new(RefCell::new(None));
         let put = answer.clone();
@@ -2215,13 +2213,13 @@ mod tests {
             PATH,
             wallpaper::INTERFACE,
             "SetWallpaperURI",
-            &words(handle, "file:///home/ann/sea.jpg", "background", true),
+            &words(handle, &sea_uri, "background", true),
             Some(Duration::from_secs(10)),
             move |a| *put.borrow_mut() = Some(a.unwrap()),
         )
         .unwrap();
         app.flush().unwrap();
-        crate::testing::wait_until("the card asks", || !card.lines().is_empty());
+        crate::testing::wait_until("the card asks", || card.lines().len() == 3);
         let second = app.call(
             NAME,
             PATH,
@@ -2229,7 +2227,7 @@ mod tests {
             "SetWallpaperURI",
             &words(
                 "/org/freedesktop/portal/desktop/request/1_1/q",
-                "file:///home/ann/b.jpg",
+                &sea_uri,
                 "both",
                 false,
             ),
@@ -2238,7 +2236,7 @@ mod tests {
         let closed = app.call(NAME, handle, REQUEST, "Close", &[]);
         assert!(closed.is_ok(), "{closed:?}");
         assert_eq!(wait_for(&app, &answer), vec![Value::Uint32(2)]);
-        crate::testing::wait_until("the card ended", || card.ended() == [0]);
+        crate::testing::wait_until("the card ended", || card.ended() == [0, 1]);
         assert_eq!(crate::testing::calls(&dir).len(), 1);
         drop(ctx);
     }
