@@ -16,15 +16,17 @@ function captionOf(path) {
 }
 
 // The images in <text>, a line each: the image's path and, after a tab, its
-// thumbnail's, or the image's own path for one without. Of images with the
-// same file name, in two folders, the first is kept. Each carries its caption,
-// and its name and caption lower-cased for the filter.
+// thumbnail's. A row with no tab (a folder's listing, Nova's own pictures)
+// is shown as itself; one whose thumbnail is empty (nova-theme could not
+// make one) is not decoded here at all, and shows its name. Of images with
+// the same file name, in two folders, the first is kept. Each carries its
+// caption, and its name and caption lower-cased for the filter.
 function parse(text) {
   const files = new Set()
   const firstOfItsName = ([path]) => !!path && !files.has(fileOf(path)) && !!files.add(fileOf(path))
   return String(text || "").split("\n").map(line => line.split("\t")).filter(firstOfItsName).map(([path, thumbnail]) => {
     const caption = captionOf(path)
-    return { path, thumbnail: thumbnail || path, caption, name: nameOf(path).toLowerCase(), words: caption.toLowerCase() }
+    return { path, thumbnail: thumbnail === undefined ? path : thumbnail, caption, name: nameOf(path).toLowerCase(), words: caption.toLowerCase() }
   })
 }
 

@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Effects
 import QtQuick.Shapes
 import qs.Commons
+import "ImagePickerModel.js" as Model
 
 // One image of the picker's carousel: a slanted slice of it, or, chosen,
 // the whole image open in the middle. A click opens a slice; on the open
@@ -78,6 +79,29 @@ Item {
       maskSource: outline
       maskThresholdMin: 0.3
       maskSpreadAtMin: 0.3
+    }
+
+    // A picture nova-theme could make no thumbnail of is not decoded in
+    // the shell (it may be anything a Pictures app wrote): its name, on a
+    // plain ground.
+    Rectangle {
+      anchors.fill: parent
+      visible: slice.thumbnail === ""
+      color: Util.alpha(slice.picker.ink, 0.08)
+
+      Text {
+        anchors.fill: parent
+        anchors.margins: Style.space(12)
+        visible: slice.chosen
+        horizontalAlignment: Text.AlignHCenter
+        verticalAlignment: Text.AlignVCenter
+        textFormat: Text.PlainText
+        text: slice.image ? Model.fileOf(slice.image.path) : ""
+        color: slice.picker.ink
+        font.pixelSize: Style.font.title
+        wrapMode: Text.WrapAnywhere
+        elide: Text.ElideRight
+      }
     }
 
     Image {
