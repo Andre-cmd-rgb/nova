@@ -1,5 +1,4 @@
 import QtQuick
-import Quickshell
 import Quickshell.Io
 import qs.Commons
 import qs.Ui
@@ -47,9 +46,14 @@ Column {
     holder: root
   }
 
-  // An app's name and icon by its desktop entry, a Flatpak's by its id.
+  // An app's name and icon by its desktop entry, a Flatpak's by its id,
+  // among the entries Privacy reads while the page holds it: so a row
+  // follows the menu's apps as one comes or goes.
   function entryOf(id) {
-    return id ? DesktopEntries.byId(String(id)) : null
+    const entries = Privacy.entries || []
+    for (let i = 0; i < entries.length; i++)
+      if (entries[i] && String(entries[i].id) === String(id)) return entries[i]
+    return null
   }
   function nameOf(id) {
     const entry = entryOf(id)
@@ -186,10 +190,12 @@ Column {
 
     readonly property var answers: permission !== "" ? PrivacyModel.answered(root.listing, permission, root.nameOf) : []
 
-    Caption {
-      width: parent.width
+    Block {
       visible: kind.answers.length > 0
-      text: "Sandboxed apps that asked:"
+      Caption {
+        width: parent.width
+        text: "Sandboxed apps that asked:"
+      }
     }
 
     Repeater {
@@ -246,10 +252,12 @@ Column {
       detail: PrivacyModel.nightlightText(root.location)
     }
 
-    Caption {
-      width: parent.width
+    Block {
       visible: locationAnswers.count > 0
-      text: "Sandboxed apps that asked:"
+      Caption {
+        width: parent.width
+        text: "Sandboxed apps that asked:"
+      }
     }
 
     Repeater {
@@ -317,15 +325,16 @@ Column {
       }
     }
 
-    Caption {
-      width: parent.width
-      text: "Apps installed from Arch's packages are not sandboxed: they can use the camera, the microphone and the screen without asking."
-    }
-
-    Caption {
-      width: parent.width
-      visible: text !== ""
-      text: root.failure
-    }
+    footer: [
+      Caption {
+        width: parent.width
+        text: "Apps installed from Arch's packages are not sandboxed: they can use the camera, the microphone and the screen without asking."
+      },
+      Caption {
+        width: parent.width
+        visible: text !== ""
+        text: root.failure
+      }
+    ]
   }
 }
