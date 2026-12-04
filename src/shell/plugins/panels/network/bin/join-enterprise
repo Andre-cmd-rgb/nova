@@ -65,26 +65,36 @@
 # ($XDG_DATA_HOME/nova/wifi-certificates/<uuid>.crt, 0600, in a folder
 # of 0700), named by the uuid of the profile it is for: wpa_supplicant
 # reads it at every sign-in, and the other tool may change or remove its
-# own. Any file of root's (the system's bundle,
+# own. A file of root's (the system's bundle,
 # /etc/ssl/certs/ca-certificates.crt, as school guides give it) is taken
 # by its path, which no one else can change: a copy would go on trusting
-# an authority the system has since dropped. A certificate or a folder of
-# them is named in Nova's profile where its links lead, as the one checked
-# and copied is: a link on the way, in a folder someone else can change,
-# could be pointed elsewhere after the join, and NetworkManager would read
-# that as root at every sign-in. A file
-# with nothing in it (a file of the kernel's, /proc/self/environ, says so),
-# one to copy bigger than 1 MB, and one only root can read (one
-# NetworkManager was given as bytes, which it keeps beside its profile) are
-# no certificate to take, and such a profile counts for nothing. A folder
-# of certificates is taken by its path. A certificate, or a folder of
-# them, that someone other than root and the user could change (writable
-# by others, or in a folder that is) is a check anyone on the computer can
-# undo: such a profile checks too little. A copy goes with the profile it
-# is for when Nova deletes it (a join that failed, an earlier profile of
-# Nova's for the network); one whose profile was deleted otherwise
-# (forgotten in the panel or Settings, by nmcli) goes at the next
-# enterprise join.
+# an authority the system has since dropped. One of root's in a folder
+# with the sticky bit, or below one (/tmp), is copied as the user's are:
+# once it is gone, as /tmp's files go after 10 days, anyone could make a
+# file of its name. A certificate or a folder of them is named in Nova's
+# profile where its links lead, as the one checked and copied is: a link
+# on the way, in a folder someone else can change, could be pointed
+# elsewhere after the join, and NetworkManager would read that as root at
+# every sign-in. A file with nothing in it (a file of the kernel's,
+# /proc/self/environ, says so), one to copy bigger than 1 MB, and one only
+# root can read (one NetworkManager was given as bytes, which it keeps
+# beside its profile) are no certificate to take, and such a profile
+# counts for nothing. A folder of certificates is taken by its path.
+# What makes a profile check too little, a check anyone on the computer
+# can undo:
+# - its certificate, a file, owned by anyone but root and the user, or
+#   writable by a group or others, or in a folder that is so, as written
+#   or where its links lead (a folder with the sticky bit, /tmp, is not:
+#   the user's own file there is copied as the join starts);
+# - its folder of certificates owned or writable so, a sticky one too, or
+#   in a folder that is, where its links lead; or a name in it that is so,
+#   or a link in it that passes through such a folder, followed a step at
+#   a time, or leads into one (where it leads to nothing yet, the folder
+#   that would hold it).
+# A copy goes with the profile it is for when Nova deletes it (a join that
+# failed, an earlier profile of Nova's for the network); one whose profile
+# was deleted otherwise (forgotten in the panel or Settings, by nmcli)
+# goes at the next enterprise join.
 #
 # `look` says what the panel needs to know first, a word a line:
 # "saved:<realm>" for each realm whose joins take another's checks so, and
@@ -336,19 +346,21 @@ joining=' (joining)'
 # Root's uid; and in a user namespace that maps none to root, as the tests'
 # sandbox does (nova-verify's bwrap), the one root's files show as there, as
 # every owner it does not map: the overflow uid, which the tests give
-# ($NOVA_TEST_ROOT_UID). Where root's uid is mapped, as in a session, that
-# is not taken: it is a test's word alone. A file of root's no one else can
+# ($NOVA_TEST_ROOT_UID, with another of theirs to stand in for root's, a
+# space between two). Where root's uid is mapped, as in a session, that is
+# not taken: it is a test's word alone. A file of root's no one else can
 # change.
 roots=" 0 "
-# Whether the user namespace whose uid map is <file> maps no uid to root:
-# no line of it maps from 0, and it has one. One that cannot be read maps
-# root, as a session's does.
+# Whether the user namespace whose uid map is <file> leaves root's uid, 0
+# within it, unmapped: no line of the map begins its range of the
+# namespace's own uids at 0 (the first column), and the map has a line. One
+# that cannot be read maps root, as a session's does.
 root_unmapped() { # file
   local map inside
   { map=$(<"$1"); } 2>/dev/null && [[ -n $map ]] || return 1
   while read -r inside _; do [[ $inside != 0 ]] || return 1; done <<<"$map"
 }
-[[ ! ${NOVA_TEST_ROOT_UID-} =~ ^[0-9]+$ ]] || ! root_unmapped /proc/self/uid_map || roots+="$NOVA_TEST_ROOT_UID "
+[[ ! ${NOVA_TEST_ROOT_UID-} =~ ^[0-9]+( [0-9]+)*$ ]] || ! root_unmapped /proc/self/uid_map || roots+="$NOVA_TEST_ROOT_UID "
 
 # Nova's own uuids: version 8, the last group beginning 6e6f7661.
 nova_uuid='^[0-9a-f]{8}-[0-9a-f]{4}-8[0-9a-f]{3}-[89ab][0-9a-f]{3}-6e6f7661[0-9a-f]{4}$'
@@ -469,16 +481,25 @@ names_server() {
 }
 
 # Whether no one but root and the user can change what <path>s hold,
-# certificates or folders of them: each, followed through its links, every
-# folder above it (as written, and where its links lead), and what is in a
-# folder, owned by one of them and writable by no group or other but a
-# folder with the sticky bit (/tmp), in which no one renames or deletes
-# what is not theirs. 1 when another can; 2 when it cannot be told, a path
-# leading nowhere the user can see (root's own, or none).
-kept() { # path...
-  local one real line owner mode type unseen=0 owners="$roots$EUID "
+# certificates or folders of them: each, followed through its links, and
+# every folder above it (as written, and where its links lead), owned by
+# one of them and writable by no group or other. As <how> is "now" (read
+# once, as the join starts: a certificate copied), a folder with the
+# sticky bit (/tmp) counts too, in which no one renames or deletes what is
+# not theirs. As it is "named" (by its path in Nova's profile, which
+# wpa_supplicant reads at every sign-in), it does not: anyone can make a
+# name there once it is gone, as /tmp's files go after 10 days, or add a
+# certificate to a folder of them. A folder named so has what is in it
+# looked at too: each name, a link followed a step at a time as the kernel
+# follows it, every folder a step passes through, and where it leads (or,
+# where it leads to nothing yet, the folder that would hold it). 1 when
+# another can change one; 2 when it cannot be told, a path leading nowhere
+# the user can see (root's own, or none).
+kept() { # how path...
+  local how=$1 one real line link owner mode type unseen=0 owners="$roots$EUID "
   local -a stats=()
-  local -A at=()
+  local -A at=() links=()
+  shift
   # Into <at>, <path> and the folders above it.
   chain() { # path
     local p=$1
@@ -488,12 +509,46 @@ kept() { # path...
       p=${p%/*} p=${p:-/}
     done
   }
+  # Into <at>, the folder of each link on the way to <path>, a step at a
+  # time, and where they lead (chain), or the folder of the first name on
+  # the way that is not there. <links> has the links of the folder looked
+  # at, read at once. A loop, or a link gone meanwhile, ends the way there.
+  follow() { # path
+    local rest=$1 done='' part target n=0
+    while [[ -n $rest ]]; do
+      part=${rest%%/*}
+      if [[ $rest == */* ]]; then rest=${rest#*/}; else rest=''; fi
+      case $part in
+        '' | .) continue ;;
+        ..) done=${done%/*}; continue ;;
+      esac
+      if [[ -L $done/$part ]]; then
+        ((++n <= 40)) || break
+        at[${done:-/}]=1
+        target=${links[$done/$part]-}
+        [[ -n $target ]] || target=$(readlink -- "$done/$part") || break
+        [[ $target != /* ]] || done=''
+        rest=$target${rest:+/$rest}
+      elif [[ -e $done/$part ]]; then
+        done+=/$part
+      else
+        break
+      fi
+    done
+    chain "${done:-/}"
+  }
   for one; do
     real=$(realpath -e -- "$one" 2>/dev/null) && [[ $one == /* ]] || { unseen=1; continue; }
     chain "$one"
     chain "$real"
-    if [[ -d $real ]]; then
-      while IFS= read -r -d '' line; do chain "$line"; done < <(realpath -e -z -- "$real"/* 2>/dev/null)
+    if [[ $how == named && -d $real && $real != / ]]; then
+      links=()
+      while IFS= read -r -d '' line && IFS= read -r -d '' link; do
+        links[$real/$line]=$link
+      done < <(find -P "$real" -mindepth 1 -maxdepth 1 -type l -printf '%f\0%l\0' 2>/dev/null)
+      for line in "$real"/*; do
+        [[ ! -e $line && ! -L $line ]] || follow "$line"
+      done
     fi
   done
   ((${#at[@]})) || return 2
@@ -502,7 +557,7 @@ kept() { # path...
   for line in "${stats[@]}"; do
     read -r owner mode type <<<"$line"
     [[ $owners == *" $owner "* ]] || return 1
-    (((8#$mode & 8#022) == 0)) || { [[ $type == directory ]] && (((8#$mode & 8#1000) != 0)); } || return 1
+    (((8#$mode & 8#022) == 0)) || { [[ $how == now && $type == directory ]] && (((8#$mode & 8#1000) != 0)); } || return 1
   done
   ((!unseen)) || return 2
 }
@@ -516,32 +571,42 @@ by_root() { # path
 
 # The profile read's certificate and folder of them where their links lead
 # (<ca_real>, <folder_real>; "" for none, or none there), and whether that
-# certificate is root's (<ca_root>), told once: what is checked of them
-# (certs_kept, takeable) is what is taken (take), even if a link on the
-# way is pointed elsewhere meanwhile.
-ca_real='' folder_real='' ca_root=0
+# certificate is to be taken by its path (<ca_by_path>): root's, in folders
+# no one else can change, a sticky one neither (kept named); else it is
+# copied. Told once: what is checked of them (certs_kept, takeable) is what
+# is taken (take), even if a link on the way is pointed elsewhere
+# meanwhile.
+ca_real='' folder_real='' ca_by_path=0
 found() {
   local ca=${field[802-1x.ca-cert]-}
   local folder=${field[802-1x.ca-path]-}
-  ca_real='' folder_real='' ca_root=0
+  ca_real='' folder_real='' ca_by_path=0
   [[ -z $ca || $ca == pkcs11:* ]] || ca_real=$(realpath -e -- "$ca" 2>/dev/null) || ca_real=''
   [[ -z $folder ]] || folder_real=$(realpath -e -- "$folder" 2>/dev/null) || folder_real=''
-  [[ -z $ca_real ]] || ! by_root "$ca_real" || ca_root=1
+  [[ -z $ca_real ]] || ! by_root "$ca_real" || ! kept named "$ca_real" || ca_by_path=1
 }
 
 # Whether the certificates the profile read trusts, its own or a folder of
-# them, as written and where their links lead (found), are kept from
-# everyone but root and the user (kept); one that cannot be told is not
-# taken (takeable).
+# them, are kept from everyone but root and the user (kept): as written and
+# where their links lead (found) as they are read now, and a folder, which
+# Nova's profile names, where its links lead as named (no sticky folder;
+# what is in it too). One that cannot be told is not taken (takeable).
 certs_kept() {
   local ca=${field[802-1x.ca-cert]-}
   local folder=${field[802-1x.ca-path]-}
-  local -a paths=()
-  [[ -z $ca || $ca == pkcs11:* ]] || paths+=("$ca" ${ca_real:+"$ca_real"})
-  [[ -z $folder ]] || paths+=("$folder" ${folder_real:+"$folder_real"})
-  ((${#paths[@]})) || return 0
-  kept "${paths[@]}"
-  (($? != 1))
+  if [[ -n $ca && $ca != pkcs11:* ]]; then
+    kept now "$ca" ${ca_real:+"$ca_real"}
+    (($? != 1)) || return 1
+  fi
+  if [[ -n $folder ]]; then
+    kept now "$folder"
+    (($? != 1)) || return 1
+    if [[ -n $folder_real ]]; then
+      kept named "$folder_real"
+      (($? != 1)) || return 1
+    fi
+  fi
+  return 0
 }
 
 # Whether the profile read's certificates, where their links lead (found),
@@ -556,7 +621,7 @@ takeable() {
   if [[ -n $ca && $ca != pkcs11:* ]]; then
     [[ $ca == /* && -f $ca_real && -r $ca_real ]] || return 1
     size=$(stat -c %s -- "$ca_real" 2>/dev/null) && ((size > 0)) || return 1
-    ((ca_root || size <= 1048576)) || return 1
+    ((ca_by_path || size <= 1048576)) || return 1
   fi
   [[ -z $folder ]] || [[ $folder == /* && -d $folder_real && -r $folder_real && -x $folder_real ]]
 }
@@ -719,7 +784,7 @@ take() {
     if [[ -z ${field[$key]-} ]]; then
       continue
     elif [[ $key == 802-1x.ca-cert && ${field[$key]} != pkcs11:* ]]; then
-      if ((ca_root)); then
+      if ((ca_by_path)); then
         checks+=("$key" "$ca_real")
       else
         ca_from=$ca_real
@@ -865,9 +930,11 @@ trap stop TERM
 
 # The certificate taken, copied (<copy>): the user's alone, a new file,
 # 0600, in a folder no one else can change (kept), 0700 (one that was
-# there already too).
+# there already too). A folder with the sticky bit above it counts, as for
+# a file read now: the folder is the user's own, in their own data folder,
+# which is below /tmp only for a test's home (CI's).
 if [[ -n $ca_from ]]; then
-  if ! (umask 077 && mkdir -p -- "$certs") 2>/dev/null || ! kept "$certs" || ! chmod 700 -- "$certs" 2>/dev/null; then
+  if ! (umask 077 && mkdir -p -- "$certs") 2>/dev/null || ! kept now "$certs" || ! chmod 700 -- "$certs" 2>/dev/null; then
     echo "join-enterprise: no folder of the user's own for the certificate ($certs)" >&2
     exit 1
   fi
