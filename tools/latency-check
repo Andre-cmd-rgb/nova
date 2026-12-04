@@ -76,9 +76,10 @@ done
 plain() { [[ $1 =~ ^/[A-Za-z0-9/._+-]*$ ]] || { echo "latency-check: a folder the VM cannot be handed: $1" >&2; exit 2; }; }
 plain "$repo"
 if [[ -n $keep ]]; then
-  mkdir -p "$keep"
-  keep=$(cd "$keep" && pwd -P)
+  # Its whole path, checked before anything is made there.
+  keep=$(realpath -m -- "$keep")
   plain "$keep"
+  mkdir -p "$keep"
 fi
 
 root=${QEMU_ROOT:-}
@@ -95,8 +96,8 @@ kernel=/usr/lib/modules/$(uname -r)/vmlinuz
 cache=${XDG_CACHE_HOME:-$HOME/.cache}
 mkdir -p "$cache"
 work=${keep:-$(mktemp -d "$cache/latency-check.XXXXXX")}
-plain "$work"
 [[ -n $keep ]] || trap 'rm -rf "$work"' EXIT
+plain "$work"
 
 # The guest finds what this PATH has (fio, iperf3, the sched_ext
 # schedulers, a toolchain of its own) where it is here.

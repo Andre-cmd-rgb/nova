@@ -44,12 +44,20 @@ teardown() { teardown_scratch; }
   [ "$status" -eq 2 ]
 }
 
-@test "a folder to keep is taken by its whole path, and one the VM cannot be handed is refused" {
+@test "a folder to keep is taken by its whole path, and one the VM cannot be handed is refused before it is made" {
   run "$TOOL" --keep "$SCRATCH/a,b" cpu base
   [ "$status" -eq 2 ]
   [[ $output == *"a folder the VM cannot be handed: "*"/a,b"* ]]
   run "$TOOL" --keep "$SCRATCH/a b" cpu base
   [ "$status" -eq 2 ]
+  [ ! -e "$SCRATCH/a,b" ]
+  [ ! -e "$SCRATCH/a b" ]
+  # A relative one, by its whole path.
+  cd "$SCRATCH"
+  run "$TOOL" --keep 'c,d/e' cpu base
+  [ "$status" -eq 2 ]
+  [[ $output == *"cannot be handed: /"*"/c,d/e"* ]]
+  [ ! -e "$SCRATCH/c,d" ]
 }
 
 @test "the guest it boots is a program the kernel can start" {
