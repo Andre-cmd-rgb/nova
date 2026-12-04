@@ -2,6 +2,7 @@
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import qs.Commons
 import "plugins/settings" as Settings
 import "plugins/settings/PrintersModel.js" as Model
 
@@ -125,6 +126,11 @@ ShellRoot {
       same(page.selectedName, "Hall", "the default one is chosen")
       same(page.printers.map(p => Model.status(p).text), ["Printing “report.pdf”  ·  Low on ink or toner", "Ready", "Paused"], "each says what it is doing")
       check(find(page, item => item.text === "Default" && item.visible) !== null, "the default one is marked")
+      const chosen = find(page, item => item.settingsRow === true && item.current === true)
+      const light = chosen ? chosen.children[0] : null
+      check(light && Qt.colorEqual(light.color, Style.selectedFill) && light.radius === Style.smallRadius
+        && light.x === Style.smallRadius && light.y === Style.smallRadius && light.width === chosen.width - 2 * Style.smallRadius,
+        "and lit, in from the frame and the hairlines by the small corner, so that it leaves no notch")
       check(page.may && page.adminLine === "", "an administrator has every control and no line")
       check(find(page, item => item.text === "INK AND TONER") === null || !find(page, item => item.text === "INK AND TONER").visible, "no ink section for a printer that reports none")
       page.select("Office")

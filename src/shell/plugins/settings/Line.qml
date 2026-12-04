@@ -11,7 +11,12 @@ import qs.Commons as Commons
 // The words keep the room they need on one line, up to a share of a narrow
 // window's: a control too wide to leave them that much (the displays' seven
 // scales, in Settings at its narrowest) goes under them, at the right, so
-// that "Looks like 2400 × 1500" is never broken in two. Longer words wrap.
+// that "Looks like 2400 × 1500" is never broken in two. Past that share, a
+// label too long is cut short with an ellipsis, and a caption wraps.
+//
+// The control is what shows of it: one hidden takes no room, so that of two
+// that stand in for each other ("Make Default", or "Yes" once it is), the
+// one shown stands at the right.
 Item {
   id: line
   property string label: ""
@@ -60,11 +65,22 @@ Item {
     }
   }
 
+  // How far what shows of the control reaches, across or down: childrenRect
+  // counts a hidden child too.
+  function _reach(across) {
+    var most = 0
+    for (var i = 0; i < slot.children.length; i++) {
+      var c = slot.children[i]
+      if (c.visible) most = Math.max(most, across ? c.x + c.width : c.y + c.height)
+    }
+    return most
+  }
+
   Item {
     id: slot
     x: line.width - line._padX - width
     y: line._under ? labels.y + labels.height + Style.spacing.md : (line.height - height) / 2
-    width: childrenRect.width
-    height: childrenRect.height
+    width: line._reach(true)
+    height: line._reach(false)
   }
 }

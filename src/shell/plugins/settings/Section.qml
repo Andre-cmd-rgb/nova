@@ -9,9 +9,10 @@ import qs.Ui
 // with `settingsRow: true`) is one framed group, as macOS groups its
 // settings: the controls' normal fill and border round all of its rows, the
 // theme's corner (square in a square theme), each row parted from the one
-// before by the panels' hairline, inset to the text, unless it is `joined`
-// to it. The rows pad themselves inside the frame (they read `groupRows` on
-// what holds them).
+// before by the panels' hairline, inset to the text (to a row's <textX>,
+// past its icon, where it says one), unless it is `joined` to it. The rows
+// pad themselves inside the frame (they read `groupRows` on what holds
+// them).
 //
 // A section that holds no row, only a button group, a chart or a few words
 // (Power Mode, Screensaver After, the displays' arrangement), is bare: its
@@ -40,7 +41,8 @@ Column {
   readonly property var _frame: Border.controlSpec("normal", Commons.Color.foreground, Commons.Color.accent)
   readonly property real textInset: _frame.widths.left + Style.spacing.rowPaddingX
   readonly property real _textInsetRight: _frame.widths.right + Style.spacing.rowPaddingX
-  // Where the hairlines go, from the top of the rows.
+  // Where the hairlines go: down from the top of the rows, and in from
+  // their left.
   property var _cuts: []
   property bool _footed: false
 
@@ -50,7 +52,9 @@ Column {
     for (var i = 0; i < rows.children.length; i++) {
       var row = rows.children[i]
       if (!row.visible || row.settingsRow !== true) continue
-      if (held > 0 && row.joined !== true) cuts.push(row.y)
+      // A row with an icon says where its text starts (textX).
+      if (held > 0 && row.joined !== true)
+        cuts.push({ y: row.y, x: row.textX !== undefined ? row.textX : Style.spacing.rowPaddingX })
       held++
     }
     rows.held = held
@@ -106,10 +110,10 @@ Column {
     Repeater {
       model: section.framed ? section._cuts : []
       PanelSeparator {
-        required property real modelData
-        x: rows.x + Style.spacing.rowPaddingX
-        y: rows.y + modelData
-        width: rows.width - 2 * Style.spacing.rowPaddingX
+        required property var modelData
+        x: rows.x + modelData.x
+        y: rows.y + modelData.y
+        width: rows.width - modelData.x - Style.spacing.rowPaddingX
       }
     }
   }

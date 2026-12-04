@@ -224,18 +224,29 @@ Column {
 
     Repeater {
       model: root.printers
-      // A row of the group, lit while it is the printer shown below.
-      delegate: Rectangle {
+      // A row of the group, lit while it is the printer shown below: the
+      // light stands in from the frame and the hairlines by the theme's
+      // small corner, and is rounded by it (square in a square theme, where
+      // it fills the row), so that it leaves no notch against them in any
+      // row. The hairline above it starts at the name, as the
+      // row's text does (textX, which the Section reads).
+      delegate: Item {
         id: row
         required property var modelData
         readonly property bool settingsRow: true
+        readonly property real textX: names.x
         readonly property bool current: modelData.name === root.selectedName
         readonly property var report: Model.status(modelData)
         readonly property string kind: Model.kind(modelData)
         width: parent.width
         height: Style.space(56)
-        radius: Style.cornerRadius
-        color: current ? Style.selectedFill : (hover.hovered ? Qt.alpha(Commons.Color.foreground, 0.05) : "transparent")
+
+        Rectangle {
+          anchors.fill: parent
+          anchors.margins: Style.smallRadius
+          radius: Style.smallRadius
+          color: row.current ? Style.selectedFill : (hover.hovered ? Qt.alpha(Commons.Color.foreground, 0.05) : "transparent")
+        }
 
         HoverHandler { id: hover }
         TapHandler { onTapped: root.select(row.modelData.name) }
@@ -253,6 +264,7 @@ Column {
         }
 
         Column {
+          id: names
           anchors.left: glyph.right
           anchors.leftMargin: Style.space(12)
           anchors.right: tag.visible ? tag.left : parent.right

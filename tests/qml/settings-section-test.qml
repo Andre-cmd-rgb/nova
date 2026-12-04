@@ -13,9 +13,11 @@ import "plugins/settings"
 // few words) is bare, and a list that empties out leaves its words bare.
 // Every title, a framed section's or a bare one's, stands in the rows'
 // text's column, and so do a bare section's pieces and a note under a group;
-// a footer's button ends at the group's edge. A control too wide for a
-// narrow row goes under its words, and a slider's knob is ringed in the
-// group's fill.
+// a footer's button ends at the group's edge. A row with an icon (a
+// printer's) has its hairline start at its text, and of two controls that
+// stand in for each other the one shown stands at the right. A control too
+// wide for a narrow row goes under its words, and a slider's knob is ringed
+// in the group's fill.
 ShellRoot {
   id: test
 
@@ -44,7 +46,7 @@ ShellRoot {
   // In a window: a Column lays its items out again only in one.
   FloatingWindow {
     implicitWidth: 600
-    implicitHeight: 1200
+    implicitHeight: 1500
     color: "black"
 
     Column {
@@ -81,11 +83,25 @@ ShellRoot {
         id: sliding
         Line { label: "Delay until repeat"; LevelSlider { id: slider; width: 200; value: 0.5 } }
       }
+
+      // A list with an icon in each row, as Printers' is, and a row whose
+      // control is one of two that stand in for each other.
+      Section {
+        id: listed
+        Item { readonly property bool settingsRow: true; width: parent.width; height: 56 }
+        Item { id: printer; readonly property bool settingsRow: true; readonly property real textX: 40; width: parent.width; height: 56 }
+        Line {
+          id: byDefault
+          label: "Default printer"
+          Rectangle { visible: false; width: 120; height: 28 }
+          Text { id: yes; text: "Yes" }
+        }
+      }
     }
 
     Section {
       id: narrow
-      y: 900
+      y: 1200
       width: 320
       Line { id: scale; label: "Scale"; detail: "Looks like 2400 × 1500"; Rectangle { id: scales; width: 250; height: 28 } }
       Line { id: rotation; label: "Rotation"; Rectangle { id: turns; width: 120; height: 28 } }
@@ -141,6 +157,12 @@ ShellRoot {
       && Math.abs(rightIn(bare, bareWords) - (bare.width - (grouped.width - rightIn(grouped, rowsOf(grouped)) + Style.spacing.rowPaddingX))) < 0.5,
       "and its pieces, inset as a framed row's text at both ends")
     check(Math.abs(leftIn(grouped, note) - column) < 0.5, "a note under a group starts in that column")
+    const listCuts = hairlines(listed).sort((a, b) => a.y - b.y)
+    check(listCuts.length === 2 && listCuts[0].x === rowsOf(listed).x + 40 && listCuts[1].x === rowsOf(listed).x + Style.spacing.rowPaddingX
+      && listCuts[0].x + listCuts[0].width === rowsOf(listed).x + rowsOf(listed).width - Style.spacing.rowPaddingX,
+      "a row with an icon has its hairline start at its text")
+    check(Math.abs(rightIn(byDefault, yes) - (byDefault.width - Style.spacing.rowPaddingX)) < 0.5,
+      "of two controls that stand in for each other, the one shown stands at the right")
     device.visible = false
     waiter.when(() => !emptied.framed, "emptied, a section stands bare", emptiedOut)
   }
