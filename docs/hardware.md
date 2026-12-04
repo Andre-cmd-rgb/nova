@@ -64,6 +64,14 @@ ModemManager comes with every install and unlocks the modems it knows. A modem t
 
 Where there is none, Settings shows no charge limit.
 
+## Displays
+
+Plug a display in and it works, on any graphics: Intel, AMD or NVIDIA, on a USB-C or Thunderbolt port, HDMI, DisplayPort or a dock.
+
+- **At its best:** its own resolution at the best refresh rate it has there (a 100 Hz monitor at 100 Hz, not at the 60 Hz it names first), and at a scale for its size, one of those Settings → Displays offers: about 110 pixels to the inch on a desk's display (a 27" 1440p one at 1, a 27" 4K one at 1.5, a 32" 4K one at 1.25), 136 on one under 18". A display that says no size of its own, a projector or a TV, is scaled to show 1080 lines or more (a 4K TV at 2). The laptop's own panel keeps its hardware profile's scale, or Hyprland's.
+- **The desktop comes with it:** the bar, notifications, the volume and brightness pop-up and the background.
+- **What you set wins:** Settings → Displays, or a rule of yours for the display in `~/.config/hypr/monitors.lua`, is used instead. A catch-all of yours in that file other than Nova's (`mode = "highrr"`, say) is left as you wrote it.
+
 ## A sharp display
 
 - Wayland apps draw at each display's scale (Settings → Displays).
