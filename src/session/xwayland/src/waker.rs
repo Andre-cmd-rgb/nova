@@ -28,13 +28,14 @@ extern "C" {
 }
 
 /// A process that waits on the X server: its pid, its name, its parent's
-/// name and its command line.
+/// name and the program it runs (its command's first word: the rest of a
+/// command line can hold what is nobody's business, a URL, a token).
 #[derive(Debug, PartialEq)]
 pub struct Waiting {
     pub pid: u32,
     pub name: String,
     pub parent: String,
-    pub command: String,
+    pub program: String,
 }
 
 impl std::fmt::Display for Waiting {
@@ -42,7 +43,7 @@ impl std::fmt::Display for Waiting {
         write!(
             f,
             "{} (pid {}, started by {}): {}",
-            self.name, self.pid, self.parent, self.command
+            self.name, self.pid, self.parent, self.program
         )
     }
 }
@@ -197,17 +198,13 @@ fn describe(pid: u32) -> Waiting {
         .and_then(|ppid| ppid.parse::<u32>().ok())
         .map(name)
         .unwrap_or_default();
-    let mut command: String = String::from_utf8_lossy(&read(pid, "cmdline"))
-        .trim_end_matches('\0')
-        .replace('\0', " ");
-    if command.chars().count() > 300 {
-        command = command.chars().take(300).collect::<String>() + "…";
-    }
+    let cmdline = read(pid, "cmdline");
+    let program = cmdline.split(|&b| b == 0).next().unwrap_or_default();
     Waiting {
         pid,
         name: name(pid),
         parent,
-        command,
+        program: String::from_utf8_lossy(program).into_owned(),
     }
 }
 
@@ -231,7 +228,8 @@ mod tests {
         assert_eq!(found.len(), 1, "{found:?}");
         assert_eq!(found[0].pid, std::process::id());
         assert!(!found[0].name.is_empty());
-        assert!(!found[0].command.is_empty());
+        let own = std::env::args().next().unwrap();
+        assert_eq!(found[0].program, own);
         // Taken, it is the server's, and nobody waits.
         let _taken = listener.accept().unwrap();
         assert_eq!(waiting(&[listener.as_raw_fd()]), []);

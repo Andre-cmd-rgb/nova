@@ -28,7 +28,7 @@
 //!    of every session would be drawn at half its size.
 //!
 //! It says in the session's journal which app woke it (its name, pid,
-//! parent and command line), asked of the kernel before Xwayland takes the
+//! parent and program), asked of the kernel before Xwayland takes the
 //! connection (waker.rs).
 //!
 //! While it waits, $XDG_RUNTIME_DIR/nova/xwayland-N.wait says so:
