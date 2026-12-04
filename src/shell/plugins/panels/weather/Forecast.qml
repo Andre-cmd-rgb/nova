@@ -32,11 +32,13 @@ BarWidgetService {
   // The town wttr.in places the address in, asked while no place is set.
   property string town: ""
 
-  // A new place is asked about at once, from scratch: its zone too.
+  // A new place is asked about at once, from scratch: its zone too, so the
+  // old place's is not tried again for it.
   onQueryChanged: {
     if (waiting) asked = true
     voteDue = false
     zoneVoted = ""
+    zoneAgreed = ""
     restart()
   }
 
@@ -196,17 +198,20 @@ BarWidgetService {
   property string zoneAgreed: ""
   property string zoneSent: ""
 
-  // A zone agreed on again is passed on again where the last try failed.
+  // A vote for the zone agreed on passes it on again where the last try was
+  // refused for now; a vote for another zone does not. A set place's every
+  // answer is such a vote.
   function countZone(zone) {
-    if (pinned) {
-      if (zone !== "") zoneAgreed = zone
-    } else {
+    if (zone === "" && pinned) return
+    if (!pinned) {
       if (!voteDue) return
       voteDue = false
       if (zone !== "" && zone === zoneVoted) zoneAgreed = zone
       zoneVoted = zone
+    } else {
+      zoneAgreed = zone
     }
-    followZone()
+    if (zone !== "" && zone === zoneAgreed) followZone()
   }
   onZoneAgreedChanged: followZone()
   onZoneFollowsChanged: {
@@ -223,13 +228,15 @@ BarWidgetService {
   }
 
   // One at a time: a zone that came while one was being set goes next. One
-  // refused (an administrator's session not the one in front) is not taken
-  // as sent: the next answer that agrees on it tries again, not this one
-  // at once, which would be refused as fast.
+  // refused for now (75: an administrator's session not the one in front)
+  // is not taken as sent: the next vote for it tries again, not this moment,
+  // which would be refused as fast. One that failed otherwise (a zone this
+  // computer's tzdata lacks) stays sent: it is not tried at every refresh,
+  // only once another zone has been agreed on and then it again.
   Process {
     id: zoneSetter
     onExited: code => {
-      if (code !== 0) {
+      if (code === 75) {
         forecast.zoneSent = ""
         return
       }

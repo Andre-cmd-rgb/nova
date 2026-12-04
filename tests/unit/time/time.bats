@@ -139,9 +139,12 @@ time_() { "$REPO_ROOT/src/cli/bin/nova-time" "$@"; }
   # timedated refuses, and polkit says a password would be wanted.
   time_ zone automatic on
   PKCHECK_STATUS=2 TIMEDATE_REFUSES=1 run time_ zone --automatic Europe/Lisbon
-  [ "$status" -eq 1 ]
+  # 75, for the weather to try again; not the 1 of a zone that is none.
+  [ "$status" -eq 75 ]
   [ "$(time_ zone automatic)" = on ]
   fails grep -q '^notify' "$CALLS"
+  run time_ zone --automatic Mars/Olympus
+  [ "$status" -eq 1 ]
   # Back in front, the next one goes through.
   time_ zone --automatic Europe/Lisbon
   [ "$(time_ zone)" = Europe/Lisbon ]

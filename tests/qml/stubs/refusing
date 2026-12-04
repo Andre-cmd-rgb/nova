@@ -1,11 +1,17 @@
 #!/bin/sh
 # A command that fails as many calls as a test asks: each call noted in
-# $HOME/stub-calls, as `record` notes it, and while $HOME/refusals holds a
-# number above 0 the call takes one off it and fails.
+# $HOME/stub-calls, as `record` notes it, and while the first line of
+# $HOME/refusals holds a number above 0 the call takes one off it and fails:
+# with the status on the first line of $HOME/refusal-status, 1 unless it
+# says. (A first line alone: a test that writes the same count again, which
+# a FileView would not write, adds a line of its own under it.)
 line=$(basename "$0")
 for word in "$@"; do line="$line $word"; done
 printf '%s\n' "$line" >>"$HOME/stub-calls"
-left=$(cat "$HOME/refusals" 2>/dev/null || echo 0)
+left=0
+[ ! -f "$HOME/refusals" ] || read -r left <"$HOME/refusals" || true
 [ "$left" -gt 0 ] 2>/dev/null || exit 0
 echo $((left - 1)) >"$HOME/refusals"
-exit 1
+status=1
+[ ! -f "$HOME/refusal-status" ] || read -r status <"$HOME/refusal-status" || true
+exit "$status"

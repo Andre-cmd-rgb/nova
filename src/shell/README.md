@@ -198,8 +198,11 @@ anything, your file is authoritative and defaults are **not** merged back in.
    `canAutomaticZone`), which may set the zone with no password asked; for
    an account that is not an administrator's, `nova time` turns it off and
    says so. An administrator's change refused while another session is in
-   front fails alone, and the next answer that agrees tries again. A zone
-   picked by hand turns it off.
+   front (`nova time` exits 75) is tried again at the next vote for that
+   zone, a guess's or any answer about a place set, and not at a vote for
+   another; one that fails otherwise (a zone this computer's tzdata lacks)
+   is not tried again until another zone has been agreed on. A new place
+   starts its count afresh. A zone picked by hand turns it off.
 8. **The clock's `format`** (`nova.clock`'s entry in `bar.layout`, the first
    not `off`, else the first that is: a clock taken off the bar keeps its
    hours) gives every time of day the shell shows its hours: the

@@ -29,7 +29,10 @@
 #                                the weather's: sets it only while automatic
 #                                is on, without asking for a password; for
 #                                an account that is not an administrator's,
-#                                turns automatic off and says why
+#                                turns automatic off and says why; refused
+#                                to an administrator for now (the session
+#                                not the one in front), exits 75, for the
+#                                weather to try again
 #   nova time network [on|off]   the clock set over the network (NTP)
 #   nova time set <date> <time>  the clock, by hand, with network time off
 #
@@ -220,8 +223,11 @@ zone() {
       if ! admin; then
         set_automatic false
         nova-notification-send "Time zone not changed" "Only an administrator's account can have it set automatically, so that is now off in Settings → Date & Time." || true
+        fail "could not set the time zone to $zone"
       fi
-      fail "could not set the time zone to $zone"
+      # EX_TEMPFAIL: the weather tries again at its next answer for it.
+      echo "nova-time: could not set the time zone to $zone for now" >&2
+      exit 75
     fi
   else
     [[ $zone == "$was" ]] || timedatectl set-timezone "$zone" || fail "could not set the time zone to $zone"

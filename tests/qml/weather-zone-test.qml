@@ -47,6 +47,13 @@ ShellRoot {
   }
 
   FileView {
+    id: refusalStatus
+    path: Quickshell.env("HOME") + "/refusal-status"
+    blockWrites: true
+    printErrors: false
+  }
+
+  FileView {
     id: wttrDelay
     path: Quickshell.env("HOME") + "/wttr-delay"
     blockWrites: true
@@ -65,6 +72,15 @@ ShellRoot {
     path: Quickshell.env("HOME") + "/wttr-town"
     blockWrites: true
     printErrors: false
+  }
+
+  // nova time fails its next call, with <status>: a line of the test's own
+  // under each, as a FileView does not write the same text again.
+  property int refusalsWritten: 0
+  function refuseNext(status) {
+    refusalsWritten++
+    refusalStatus.setText(status + "\n# " + refusalsWritten + "\n")
+    refusals.setText("1\n# " + refusalsWritten + "\n")
   }
 
   // What nova time was asked.
@@ -153,33 +169,72 @@ ShellRoot {
     }))
   }
 
-  // nova time refuses once (an administrator's session not the one in
-  // front): the next answer that agrees tries again.
+  // nova time refuses once for now (75: an administrator's session not the
+  // one in front): a vote for another zone does not try it again, the next
+  // vote for it does.
   function refused() {
-    refusals.setText("1\n")
+    refuseNext(75)
     guess("Rome", () => guess("Rome", () => waiter.when(() => sets().length === 3, "a zone agreed on is tried", () => {
-      guess("Rome", () => waiter.when(() => sets().length === 4, "and tried again at the next agreeing answer, as the try failed", () => {
-        check("a zone refused is tried again at the next answer that agrees", sets().slice(2),
-          ["nova-time zone --automatic Europe/Rome", "nova-time zone --automatic Europe/Rome"])
-        guessesSetNothing(["Rome"], "and once through, not again", pin)
-      }))
+      guessesSetNothing(["Lisbon"], "a vote for another zone does not try the refused one again", () => {
+        guess("Rome", () => waiter.when(() => sets().length === 4, "the next vote for it tries it again", () => {
+          check("a zone refused for now is tried again at the next vote for it", sets().slice(2),
+            ["nova-time zone --automatic Europe/Rome", "nova-time zone --automatic Europe/Rome"])
+          guessesSetNothing(["Rome"], "and once through, not again", failed)
+        }))
+      })
     })))
   }
 
+  // nova time fails otherwise (1: a zone this computer's tzdata lacks): it
+  // is not tried again at every refresh that agrees.
+  function failed() {
+    refuseNext(1)
+    guess("Lisbon", () => guess("Lisbon", () => waiter.when(() => sets().length === 5, "a zone agreed on is tried", () => {
+      guessesSetNothing(["Lisbon", "Lisbon"], "a zone that failed for good is not tried at every refresh", pin)
+    })))
+  }
+
+  // A place set: every answer about it is a vote for its zone, refused or
+  // not; a place given up leaves its zone behind.
   function pin() {
+    refuseNext(75)
     townFile.setText("Rome\n")
     forecast.place = { name: "Tokyo", latitude: 35.68, longitude: 139.69 }
-    waiter.when(() => sets().length === 5, "a place set sets its zone", () => {
-      check("a place set counts at once", sets().slice(4), ["nova-time zone --automatic Asia/Tokyo"])
-      turnOff()
+    // Its try over (refused, so none sent), the next answer.
+    waiter.when(() => sets().length === 6 && forecast.zoneSent === "", "a place set sets its zone", () => {
+      forecast.refresh()
+      waiter.when(() => sets().length === 7, "and its next answer, the try refused, again", () => {
+        check("a place set counts at once, and at each answer while refused", sets().slice(5),
+          ["nova-time zone --automatic Asia/Tokyo", "nova-time zone --automatic Asia/Tokyo"])
+        giveUp()
+      })
     })
   }
 
-  function turnOff() {
+  function giveUp() {
+    refuseNext(75)
+    forecast.place = { name: "Lisbon", latitude: 38.7, longitude: -9.1 }
+    waiter.when(() => sets().length === 8, "another place set sets its zone, refused", () => {
+      const want = guesses + 1
+      forecast.place = Model.readPlace("")
+      // Its zone forgotten: a single vote for it later is one vote, not
+      // the second of two.
+      check("a place given up forgets the zone agreed for it", forecast.zoneAgreed, "")
+      waiter.when(() => !forecast.pinned && guesses >= want && answeredSince && forecast.meteoZone === "Europe/Rome",
+        "the place given up, a guess", () => {
+          // Guesses that agree set their own zone; Lisbon's, refused, is
+          // not tried again.
+          waiter.stays(() => sets().slice(8).indexOf("nova-time zone --automatic Europe/Lisbon") < 0,
+            "a place given up is not tried again at the guesses' votes", () => turnOff(sets().length))
+        })
+    })
+  }
+
+  function turnOff(count) {
     fakeShell.shellConfig = {}
     forecast.place = { name: "Lisbon", latitude: 38.7, longitude: -9.1 }
     waiter.when(() => forecast.meteoZone === "Europe/Lisbon", "Open-Meteo answers about the new place", () => {
-      waiter.stays(() => sets().length === 5, "and off again, none is set", () => {
+      waiter.stays(() => sets().length === count, "and off again, none is set", () => {
         console.log("DONE")
         Qt.quit()
       })
