@@ -15,12 +15,14 @@
 //   automount        removable drives mounted, while somebody has unlocked
 //   bluetooth-pairing  the questions of a pairing the user picked, on the shell's card
 //   printing         a printer out of paper or jammed, and a held job's password on the card, while jobs are queued
+//   batch-jobs       builds, compilers and encodes step back while something waits for a CPU
 //
 // A duty that fails says why and starts again after a pause, longer each time
 // in a row; the others go on meanwhile. One with nothing to do here (no
 // Hyprland) ends, and the rest go on. nova-sessiond.service runs it.
 
 mod automount;
+mod batch;
 mod bluetooth;
 mod clock;
 mod common;
@@ -50,7 +52,7 @@ use common::{Backoff, Context};
 
 type Duty = fn(&Context) -> Result<(), String>;
 
-const DUTIES: [(&str, Duty); 10] = [
+const DUTIES: [(&str, Duty); 11] = [
     (idle::DUTY, idle::run),
     (sleep::DUTY, sleep::run),
     (clock::DUTY, clock::run),
@@ -61,6 +63,7 @@ const DUTIES: [(&str, Duty); 10] = [
     (printing::DUTY, printing::run),
     (keyring::DUTY, keyring::run),
     (filechooser::DUTY, filechooser::run),
+    (batch::DUTY, batch::run),
 ];
 
 /// Runs a duty again after each failure: 2 s after the first in a row, up to

@@ -1,0 +1,41 @@
+#!/usr/bin/env bats
+
+# The desktop stays responsive while something heavy runs
+# (docs/performance.md): what Nova ships for it, read as systemd reads it
+# from an installed tree.
+
+load ../test_helper
+
+setup() {
+  setup_scratch
+  make -s -C "$REPO_ROOT" DESTDIR="$SCRATCH/root" install-systemd >/dev/null
+}
+
+teardown() { teardown_scratch; }
+
+# Prints <property> of the user unit <unit> as the user manager loads it: the
+# installed drop-ins over a stand-in of systemd's own unit, read by
+# `systemd --test`, which starts nothing.
+user_setting() { # unit property
+  local units=$SCRATCH/units dump
+  mkdir -p "$units" "$SCRATCH/run"
+  chmod 700 "$SCRATCH/run"
+  cp -r "$SCRATCH/root/usr/lib/systemd/user/." "$units/"
+  printf '[Unit]\nDescription=stand-in\n' >"$units/default.target"
+  [[ -e $units/$1 ]] || printf '[Unit]\nDescription=stand-in\n' >"$units/$1"
+  if [[ ! -x /usr/lib/systemd/systemd ]] || ! dump=$(env -i HOME="$SCRATCH" XDG_RUNTIME_DIR="$SCRATCH/run" \
+    SYSTEMD_UNIT_PATH="$units" timeout 30 /usr/lib/systemd/systemd --test --user --unit="$1" --no-pager 2>/dev/null); then
+    [[ -z ${NOVA_STRICT_TESTS:-} ]] || return 1
+    skip "systemd cannot make a test run here"
+  fi
+  awk -v unit="$1" -v key="$2:" '
+    $2 == "Unit" && NF == 3 { here = ($3 == unit ":") }
+    here && $1 == key { print $2; exit }' <<<"$dump"
+}
+
+@test "the desktop's slice weighs ten times an app's, so the compositor is let in first" {
+  [ "$(user_setting session.slice CPUWeight)" = 1000 ]
+  # An app's slice keeps systemd's default (unset: 100).
+  [ "$(user_setting app.slice CPUWeight)" = 18446744073709551615 ]
+}
+

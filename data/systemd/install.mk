@@ -1,7 +1,8 @@
 # systemd: the session's user units, Nova's logind and sleep policy, PID 1's
 # restart without a hardware watchdog (system.conf.d), the
 # memory setup (zram, the reclaim sysctls and the reserve nova-memory-reserve
-# sizes at boot, systemd-oomd), and the ntsync
+# sizes at boot, systemd-oomd), the desktop's larger share of the CPU
+# (session.slice.d, docs/performance.md), and the ntsync
 # module Wine and Proton use, loaded at boot. The monitor
 # recovery, the speaker tuning's login check, the look for failed services
 # and the check of Flatpak's NVIDIA runtime (nova-flatpak-gl) are on for
@@ -32,6 +33,7 @@ SHELL_SOURCES   += data/systemd/nova-memory-reserve
 install-systemd:
 	install -Dm644 -t $(DESTDIR)$(SYSTEMD_USER) data/systemd/user/*.service data/systemd/user/*.timer
 	install -Dm644 -t $(DESTDIR)$(SYSTEMD_USER)/app.slice.d data/systemd/user/app.slice.d/*.conf
+	install -Dm644 -t $(DESTDIR)$(SYSTEMD_USER)/session.slice.d data/systemd/user/session.slice.d/*.conf
 	install -Dm644 -t $(DESTDIR)$(SYSTEMD_USER)/app-.service.d data/systemd/user/app-.service.d/*.conf
 	install -d $(DESTDIR)$(SYSTEMD_USER)/graphical-session.target.wants $(DESTDIR)$(SYSTEMD_USER)/graphical-session-pre.target.wants
 	ln -sf ../nova-speaker-tuning-auto.service $(DESTDIR)$(SYSTEMD_USER)/graphical-session.target.wants/nova-speaker-tuning-auto.service
