@@ -1,6 +1,7 @@
 // stub: bin/nova-settings nova-settings
 // stub: bin/nova-power-profile nova-power-profile
 // stub: bin/nova-battery nova-battery
+// stub: bin/nova-shortcuts nova-shortcuts
 // warns: Settings' search could not read the pages, and finds them by their names alone: Error: a reader that fails
 import QtQuick
 import QtTest

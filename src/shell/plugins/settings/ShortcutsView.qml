@@ -24,6 +24,9 @@ Column {
   id: root
   spacing: Style.space(22)
 
+  // Settings' search reads the shortcuts from the same answer, so that
+  // "close window" finds its row (SettingsSearch.js, rowsOf).
+  property var searchCommand: ["nova-shortcuts", "--json"]
   // `nova shortcuts --json`: { shortcuts, yours, file, changes, problem }.
   property var listing: ({ shortcuts: [], yours: [], changes: false, problem: "" })
   property bool loaded: false
