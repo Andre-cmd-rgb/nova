@@ -12,8 +12,8 @@
 #   size    a length (a property whose name ends in Width, Height, Size,
 #           Margin, Padding, Spacing, Offset, Gap, Pad or Inset: gap, _pad,
 #           ringGap, verticalInset; not a count, pageSize) or a place (x, y,
-#           or a name that ends in X or Y: cornerX; not a speed or a count
-#           along an axis, velocityY, columnX) of 2 px or more as a
+#           or a name that ends in X or Y: cornerX, arrowX; not a speed or
+#           a count along an axis, velocityY, tileCountX) of 2 px or more as a
 #           number; it would not grow with the type and the spacing scale.
 #           Also one
 #           that adds or takes such a number, before or after
@@ -205,10 +205,12 @@ function length_(leaf) {
 }
 
 # Whether the property <leaf> is a place: x, y, or one named for one
-# (cornerX, _shiftY); not a speed, a scale or a count along an axis
-# (velocityY, scaleX, columnX).
+# (cornerX, _shiftY, arrowX); not a speed, a scale or a count along an
+# axis (velocityY, scaleX, tileCountX), its word whole: at the start of the
+# name or after a lower-case letter, as camelCase has it.
 function place(leaf) {
-  if (leaf ~ /([vV]elocity|[sS]peed|[sS]cale|[rR]atio|[fF]actor|[cC]olumn|[rR]ow|[cC]ount|[iI]ndex|[sS]teps?)[XY]$/) return 0
+  if (leaf ~ /^_?(velocity|speed|scale|ratio|factor|count|index|steps?)[XY]$/ \
+    || leaf ~ /[a-z0-9](Velocity|Speed|Scale|Ratio|Factor|Count|Index|Steps?)[XY]$/) return 0
   return leaf ~ /^[xy]$/ || leaf ~ /[a-z0-9][XY]$/
 }
 

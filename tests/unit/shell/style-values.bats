@@ -315,7 +315,8 @@ EOF
   # multiplies), 17 (a pixel), 18 (a place of nought), 19 (a touchpad, no
   # length), 20 (a count named a size), 21 (a wait, no motion), 22 (a z),
   # 23 (a share of the width), 24 and 25 (a speed and a count along an
-  # axis).
+  # axis). Found too: 26 (a place whose name ends in "row" that is no
+  # row: arrowX).
   setup_scratch
   mkdir -p "$SCRATCH/shell/plugins/x"
   cat >"$SCRATCH/shell/plugins/x/G.qml" <<'EOF'
@@ -343,7 +344,8 @@ Item {
     z: 10
     x: parent.width / 3
     property real velocityY: 40
-    property int columnX: 3
+    property int tileCountX: 3
+    readonly property real arrowX: 12
   }
 }
 EOF
@@ -362,5 +364,6 @@ plugins/x/G.qml:10: size
 plugins/x/G.qml:11: size
 plugins/x/G.qml:12: size
 plugins/x/G.qml:13: size
+plugins/x/G.qml:26: size
 EOF
 }
