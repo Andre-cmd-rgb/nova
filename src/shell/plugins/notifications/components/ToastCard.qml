@@ -59,11 +59,12 @@ BorderSurface {
 
   // The sent picture, a file or one Quickshell holds; never one fetched from
   // the network (Notes.sentPicture). An icon's name sent as the picture is
-  // looked up in the theme, checked (Notes.iconName). "" for none: the app's
-  // icon shows.
+  // looked up in the theme, checked, and only a plain name
+  // (Commons/Pictures.qml's icon(): one with a folder in it climbs out of
+  // the theme to any file). "" for none: the app's icon shows.
   function pictureSource(value) {
     const name = Notes.iconName(value)
-    if (name !== "") return Quickshell.iconPath(name, true)
+    if (name !== "") return Pictures.icon(name)
     const picture = Notes.sentPicture(value)
     return picture.startsWith("/") ? fileSource(picture, "image") : picture
   }
@@ -80,18 +81,19 @@ BorderSurface {
     return copies > 0 ? Util.fileUrl(Notes.copyOf(toast, role, images)) + "?" + copies : ""
   }
 
-  // An icon by its name, from the theme, also one sent through the icon
-  // provider (image://icon/<name>); `check`, so that a name it lacks gives
-  // nothing rather than the missing-image picture. A file is read as one,
-  // and another picture Quickshell holds is shown as it is.
+  // An icon by its plain name, from the theme, also one sent through the
+  // icon provider (image://icon/<name>), checked, so that a name it lacks
+  // gives nothing rather than the missing-image picture (Pictures.icon). A
+  // file is read as one, from its copy, and another picture Quickshell holds
+  // is shown as it is.
   function iconSource(icon) {
     const name = String(icon || "")
     const themed = Notes.iconName(name)
-    if (themed !== "") return Quickshell.iconPath(themed, true)
+    if (themed !== "") return Pictures.icon(themed)
     const file = Notes.localFile(name)
     if (file !== "") return fileSource(file, "appIcon")
     if (name.startsWith("image://")) return Notes.sentPicture(name)
-    return name === "" ? "" : Quickshell.iconPath(name, true)
+    return Pictures.icon(name)
   }
 
   onTickingChanged: ticking ? countdown.go() : countdown.hold()
@@ -183,6 +185,9 @@ BorderSurface {
       Image {
         id: photo
         anchors.fill: parent
+        // picture-paths: pictureSource() and iconSource(): a sender's file
+        // from the copy files.sh made, an icon by a plain name, pixels
+        // Quickshell holds
         source: toast.picture
         sourceSize.width: badge.width * Screen.devicePixelRatio
         sourceSize.height: badge.height * Screen.devicePixelRatio

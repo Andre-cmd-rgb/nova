@@ -11,7 +11,8 @@ import "plugins/notifications/NotificationLogic.js" as Notes
 // loads, and its quit (a run that never ends fails). files.sh copies a
 // regular file and nothing else, so a pipe gets no copy. One of the toasts'
 // own copies (a toast brought back) shows as it is, and a picture changed
-// in place loads anew.
+// in place loads anew. An icon's name that climbs out of the theme to the
+// pipe (../../) is not looked up.
 ShellRoot {
   id: test
 
@@ -131,6 +132,9 @@ ShellRoot {
     piped = toast({ appIcon: pipe })
     photographed = toast({ image: "file://" + sent })
     check(piped.picture === "" && photographed.picture === "", "a sender's files are not shown before their copies are made")
+    const climbing = "../".repeat(16) + pipe.slice(1, -".png".length)
+    check(toast({ appIcon: climbing }).picture === "" && toast({ image: "image://icon/" + climbing }).picture === "",
+      "an icon's name that climbs out of the theme to a pipe is not looked up")
     copier.running = true
   }
 

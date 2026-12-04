@@ -11,9 +11,12 @@ show and how long it stays, are in `NotificationLogic.js`.
 A picture a sender names as a file (its app icon, an image) is shown from
 the toast's own copy in the state folder, once `files.sh` has made it, and
 never read where the sender put it: the file may be a pipe, which would
-stall every picture the shell loads and its quit. `files.sh` copies a
-regular file alone, for 5 s and 5 MiB at most; a picture held in memory or
-named as an icon is shown as it is, and one on the network never.
+stall every picture the shell loads and its quit. `files.sh` copies it with
+`Commons/picture-copy.sh`, the shell's one copy of a picture another program
+names: a regular file alone, by what was opened, for 5 s and 5 MiB at most.
+A picture held in memory is shown as it is, and an icon by its plain name
+(`Pictures.icon()`: a name with a folder in it could climb out of the theme
+to such a file); one on the network never.
 
 ## What a notification runs
 
