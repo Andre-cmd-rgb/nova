@@ -158,7 +158,10 @@ for test in "${tests[@]}"; do
     stubs+=("$work/$dest")
   done < <(sed -n 's#^// stub: ##p' "$test")
   cp "$test" "$work/shell/$name.qml"
-  rm -rf "$work/run/quickshell" "$work/power-source"
+  # Nor does one find what another left in the runtime folder: an update's
+  # state (nova/update) from a test before it would be a run of its own.
+  # The folder itself stays, as sway's socket is in it.
+  rm -rf "$work/run/quickshell" "$work/run/nova" "$work/power-source"
   status=0
   # A zone with summer time, here and in CI alike, for the calendar's times
   # across a change to or from it; a test names another on a line of its
