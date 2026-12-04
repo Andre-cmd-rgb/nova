@@ -131,6 +131,43 @@ own() { cat "$HOME/.config/locale.conf"; }
   grep 'systemctl --user unset-environment .*LC_COLLATE' "$CALLS"
 }
 
+@test "locale.conf's lines are read as 10-nova and nova-launch read them" {
+  mkdir -p "$HOME/.config"
+  # The file 10-nova's and nova-launch's tests read too, which says what it
+  # sets.
+  cp "$REPO_ROOT/tests/unit/session/fixtures/locale.conf" "$HOME/.config/locale.conf"
+  run locale_ --json
+  [ "$status" -eq 0 ]
+  [ "$(jq -c '[.language.locale, .region.locale, .own]' <<<"$output")" = '["it_IT.UTF-8","en_GB.UTF-8",true]' ]
+}
+
+@test "only a regular locale.conf of 64 KiB at most is read: Settings never waits on one" {
+  mkdir -p "$HOME/.config"
+  conf=$HOME/.config/locale.conf
+  system='["en_US.UTF-8","en_US.UTF-8",false]'
+  # A FIFO no one writes to, a device that never ends and a link to it, and
+  # a file bigger than 64 KiB: each is none, and the system's holds.
+  mkfifo "$conf"
+  run timeout 10 "$REPO_ROOT/src/cli/bin/nova-locale" --json
+  [ "$status" -eq 0 ]
+  [ "$(jq -c '[.language.locale, .region.locale, .own]' <<<"$output")" = "$system" ]
+  # Nor is one written over: it is not Nova's to replace.
+  run timeout 10 "$REPO_ROOT/src/cli/bin/nova-locale" language en_US.UTF-8
+  [ "$status" -eq 1 ]
+  [[ $output == *"$conf is not a text file of 64 KiB at most; move it away and try again"* ]]
+  [ -p "$conf" ]
+  rm "$conf"
+  ln -s /dev/zero "$conf"
+  run timeout 10 "$REPO_ROOT/src/cli/bin/nova-locale" --json
+  [ "$status" -eq 0 ]
+  [ "$(jq -c '[.language.locale, .region.locale, .own]' <<<"$output")" = "$system" ]
+  rm "$conf"
+  { echo LANG=it_IT.UTF-8; head -c 65536 /dev/zero | tr '\0' '#'; } >"$conf"
+  run timeout 10 "$REPO_ROOT/src/cli/bin/nova-locale" --json
+  [ "$status" -eq 0 ]
+  [ "$(jq -c '[.language.locale, .region.locale, .own]' <<<"$output")" = "$system" ]
+}
+
 @test "with no session to tell, the change is made all the same" {
   printf '#!/bin/bash\nexit 1\n' >"$SCRATCH/bin/systemctl"
   printf '#!/bin/bash\nexit 1\n' >"$SCRATCH/bin/dbus-update-activation-environment"

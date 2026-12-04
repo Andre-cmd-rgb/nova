@@ -65,15 +65,25 @@ help() {
   "${self%/*}/nova-cmd-help" "$self"
 }
 
-# A locale.conf's <variable>, its quotes off; nothing where it has none.
+# A locale.conf as 10-nova and nova-launch read one: a regular file of 64
+# KiB at most. Anything else is none: a FIFO or a device would hold
+# Settings up.
+readable() { # file
+  [[ -f $1 && -r $1 ]] && (($(wc -c <"$1") <= 65536))
+}
+
+# A locale.conf's <variable>, as 10-nova and nova-launch read it: the last
+# line that sets it, with spaces before it or not, the value up to the
+# first space, a quote off each end, a locale's name (LANGUAGE's names,
+# with colons); nothing where it has none.
 conf_value() { # file variable
-  [[ -r $1 ]] || return 0
-  sed -n -E "s/^[[:space:]]*$2=[\"']?([^\"'[:space:]]*)[\"']?[[:space:]]*$/\1/p" "$1" | tail -n 1
+  readable "$1" || return 0
+  sed -n -E "s/^[[:space:]]*$2=[\"']?([A-Za-z0-9_.@:-]+)[\"']?([[:space:]].*)?$/\1/p" -- "$1" | tail -n 1
 }
 
 # The file that holds the locale: the account's, else the system's.
 conf() {
-  if [[ -r $OWN_CONF ]]; then echo "$OWN_CONF"; else echo "$SYSTEM_CONF"; fi
+  if readable "$OWN_CONF"; then echo "$OWN_CONF"; else echo "$SYSTEM_CONF"; fi
 }
 
 language() {
@@ -185,7 +195,7 @@ status_json() {
   region=$(region)
   jq -nc --argjson language "$(locale_json "$language")" --argjson region "$(locale_json "$region")" \
     --arg sessionLanguage "${LANG:-}" --arg sessionRegion "${LC_TIME:-${LANG:-}}" \
-    --argjson own "$([[ -r $OWN_CONF ]] && echo true || echo false)" \
+    --argjson own "$(readable "$OWN_CONF" && echo true || echo false)" \
     '{language: $language, region: $region, own: $own,
       session: {language: $sessionLanguage, region: $sessionRegion}}'
 }
@@ -259,9 +269,9 @@ write_conf() { # name variable... [-- other...]
   trap "rm -f -- '$tmp'" EXIT
   pattern=$(IFS='|'; echo "${set[*]}${*:+|$*}")
   {
-    if [[ -r $OWN_CONF ]]; then
+    if readable "$OWN_CONF"; then
       grep -vE "^[[:space:]]*($pattern)=" "$OWN_CONF" || true
-    elif [[ -r $SYSTEM_CONF ]]; then
+    elif readable "$SYSTEM_CONF"; then
       # The system's locale lines alone, a variable of its own each.
       grep -E "^[[:space:]]*($(IFS='|'; echo "${VARIABLES[*]}"))=" "$SYSTEM_CONF" | grep -vE "^[[:space:]]*($pattern)=" || true
     fi
@@ -275,6 +285,9 @@ set_locale() { # language|region name
   local which=$1 name=${2:-} language territory
   [[ -n $name ]] || usage "$which <locale>"
   is_supported "$name" || fail "no locale '$name' in UTF-8; nova locale list has them"
+  # One that is there but not a file to read would be lost.
+  [[ ! -e $OWN_CONF && ! -L $OWN_CONF ]] || readable "$OWN_CONF" ||
+    fail "$OWN_CONF is not a text file of 64 KiB at most; move it away and try again"
   make_ready "$name"
   if [[ $which == language ]]; then
     # LANGUAGE and LC_MESSAGES would keep apps in the language they name.

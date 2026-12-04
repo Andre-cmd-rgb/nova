@@ -141,6 +141,54 @@ EOF
   [[ $output == *"lang=en_US.UTF-8 numeric=de_DE.UTF-8"* ]]
 }
 
+@test "Nova's env file reads locale.conf's lines as nova-launch and nova locale do, and sets no locale sh warns about" {
+  mkdir -p "$HOME/.config" "$SCRATCH/bin"
+  sed "s|/usr/lib/nova/bin/nova-session-profile|$SCRIPT|g" "$REPO_ROOT/data/session/uwsm/10-nova" >"$SCRATCH/10-nova"
+  printf '#!/bin/sh\nprintf "C\\nC.utf8\\nPOSIX\\nen_GB.utf8\\nit_IT.utf8\\n"\n' >"$SCRATCH/bin/locale"
+  chmod +x "$SCRATCH/bin/locale"
+  # The file nova-launch's and nova locale's tests read too, which says
+  # what it sets.
+  cp "$BATS_TEST_DIRNAME/fixtures/locale.conf" "$HOME/.config/locale.conf"
+  run env -i HOME="$HOME" PATH="$SCRATCH/bin:/usr/bin" SHELL=/bin/bash LANG=en_US.UTF-8 \
+    sh -c 'cd "$HOME"; . "$1"; echo "lang=$LANG time=$LC_TIME language=$LANGUAGE paper=${LC_PAPER-unset} numeric=${LC_NUMERIC-unset} monetary=${LC_MONETARY-unset} all=${LC_ALL-unset}"' _ "$SCRATCH/10-nova"
+  [ "$status" -eq 0 ]
+  [[ $output == *"lang=it_IT.UTF-8 time=en_GB.UTF-8 language=it:en paper=unset numeric=unset monetary=unset all=unset"* ]]
+  [ ! -e "$HOME/ran" ]
+  # A locale glibc has not made is never set, not even for a moment: sh
+  # would say "setlocale: LC_TIME: cannot change locale" into the login.
+  # (The login brings a LANG, as greetd's does, so that Arch's locale.sh
+  # does not set the file's first.)
+  printf 'LANG=C.UTF-8\nLC_TIME=zz_ZZ.UTF-8\n' >"$HOME/.config/locale.conf"
+  run env -i HOME="$HOME" PATH="$SCRATCH/bin:/usr/bin" SHELL=/bin/bash LANG=C.UTF-8 \
+    sh -c '. "$1"; echo "lang=$LANG time=${LC_TIME-unset}"' _ "$SCRATCH/10-nova"
+  [ "$status" -eq 0 ]
+  [[ $output == *"lang=C.UTF-8 time=unset"* ]]
+  [[ $output != *setlocale* ]]
+}
+
+@test "Nova's env file reads only a regular locale.conf of 64 KiB at most, and the login goes on" {
+  mkdir -p "$HOME/.config"
+  sed "s|/usr/lib/nova/bin/nova-session-profile|$SCRIPT|g" "$REPO_ROOT/data/session/uwsm/10-nova" >"$SCRATCH/10-nova"
+  conf=$HOME/.config/locale.conf
+  login() {
+    run timeout 10 env -i HOME="$HOME" PATH=/usr/bin SHELL=/bin/bash LANG=en_US.UTF-8 \
+      sh -c '. "$1"; echo "lang=$LANG"' _ "$SCRATCH/10-nova"
+    [ "$status" -eq 0 ]
+    [[ $output == *"lang=en_US.UTF-8"* ]]
+  }
+  # A FIFO no one writes to, a device that never ends and a link to it:
+  # read, each would hold the login up.
+  mkfifo "$conf"
+  login
+  rm "$conf"
+  ln -s /dev/zero "$conf"
+  login
+  rm "$conf"
+  # Bigger than 64 KiB: none, its first line too.
+  { echo LANG=C.UTF-8; head -c 65536 /dev/zero | tr '\0' '#'; } >"$conf"
+  login
+}
+
 @test "a profile that starts a compositor on the first VT does not start one here" {
   printf '#!/bin/sh\ntouch "$HOME/compositor-ran"\nsleep 30\n' >"$HOME/compositor"
   chmod +x "$HOME/compositor"

@@ -8,9 +8,17 @@
 //! glibc has not made would leave the app in C, with a warning: such a
 //! variable is none, so LANG's counts for it, and LANG is C.UTF-8. Without a
 //! file, the app keeps the session's locale.
+//!
+//! The file is read as 10-nova and `nova locale` read it: only a regular
+//! file of 64 KiB at most (a FIFO would hold every app's start up, and
+//! /dev/zero be read until memory ran out), and of its lines only those
+//! that set a locale variable, with spaces before them or not, the value up
+//! to the first space, a quote off each end.
 
 use std::ffi::{c_char, c_int, c_void, CString};
-use std::path::PathBuf;
+use std::fs::File;
+use std::io::Read;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 /// The variables a locale.conf sets, as Arch's `/etc/profile.d/locale.sh`
@@ -42,6 +50,26 @@ pub fn path() -> Option<PathBuf> {
     Some(config.join("locale.conf"))
 }
 
+/// The most of a locale.conf that is read: a bigger file is none.
+pub const MOST: u64 = 64 * 1024;
+
+/// <file>'s text, where it is a regular file of MOST bytes at most; None
+/// for anything else. It is looked at before it is opened, as opening a
+/// FIFO waits for one to write to it.
+pub fn read(file: &Path) -> Option<String> {
+    let small = |kind: std::fs::Metadata| kind.is_file() && kind.len() <= MOST;
+    if !small(std::fs::metadata(file).ok()?) {
+        return None;
+    }
+    let opened = File::open(file).ok()?;
+    if !small(opened.metadata().ok()?) {
+        return None;
+    }
+    let mut bytes = Vec::new();
+    opened.take(MOST + 1).read_to_end(&mut bytes).ok()?;
+    (bytes.len() as u64 <= MOST).then(|| String::from_utf8_lossy(&bytes).into_owned())
+}
+
 /// What <text>, a locale.conf, sets: each locale variable it names, with a
 /// value that is a locale's name (or LANGUAGE's names, with colons), its
 /// quotes off. A line of anything else is passed over: the file is read,
@@ -49,17 +77,17 @@ pub fn path() -> Option<PathBuf> {
 pub fn parse(text: &str) -> Vec<(&'static str, String)> {
     let mut set: Vec<(&'static str, String)> = Vec::new();
     for line in text.lines() {
-        let Some((key, value)) = line.split_once('=') else {
+        let Some((key, value)) = line.trim_start().split_once('=') else {
             continue;
         };
         let Some(&name) = VARIABLES.iter().find(|name| **name == key) else {
             continue;
         };
-        let value = value
-            .split_whitespace()
-            .next()
-            .unwrap_or("")
-            .trim_matches(['"', '\'']);
+        // Up to the first space, as sh reads it: what follows is another
+        // word, or a comment.
+        let value = value.split(char::is_whitespace).next().unwrap_or("");
+        let value = value.strip_prefix(['"', '\'']).unwrap_or(value);
+        let value = value.strip_suffix(['"', '\'']).unwrap_or(value);
         if value.is_empty()
             || !value
                 .chars()
@@ -125,7 +153,7 @@ pub fn apply(start: &mut Command, text: &str, made: impl Fn(&str) -> bool) {
 
 /// The account's locale for <start>, where it has a file.
 pub fn give(start: &mut Command) {
-    if let Some(text) = path().and_then(|file| std::fs::read_to_string(file).ok()) {
+    if let Some(text) = path().and_then(|file| read(&file)) {
         apply(start, &text, made);
     }
 }
@@ -165,6 +193,42 @@ mod tests {
             parse("LANG=sr_RS@latin\n"),
             vec![("LANG", "sr_RS@latin".to_owned())]
         );
+    }
+
+    #[test]
+    fn a_file_is_read_as_10_nova_and_nova_locale_read_it() {
+        // The same file each one's tests read.
+        let text = include_str!("../../../../tests/unit/session/fixtures/locale.conf");
+        assert_eq!(
+            parse(text),
+            vec![
+                ("LANG", "it_IT.UTF-8".to_owned()),
+                ("LC_TIME", "en_GB.UTF-8".to_owned()),
+                ("LANGUAGE", "it:en".to_owned()),
+            ]
+        );
+    }
+
+    #[test]
+    fn only_a_small_regular_file_is_read() {
+        let dir = nova_sd::testing::scratch("locale");
+        let file = dir.path().join("locale.conf");
+        std::fs::write(&file, "LANG=it_IT.UTF-8\n").unwrap();
+        assert_eq!(read(&file).as_deref(), Some("LANG=it_IT.UTF-8\n"));
+        // Bigger than MOST: none, not its start.
+        std::fs::write(&file, "#".repeat(MOST as usize + 1)).unwrap();
+        assert_eq!(read(&file), None);
+        // A FIFO no one writes to: opened, it would wait for ever.
+        std::fs::remove_file(&file).unwrap();
+        let made = Command::new("mkfifo").arg(&file).status().unwrap();
+        assert!(made.success());
+        assert_eq!(read(&file), None);
+        // A device that never ends, and a link to it.
+        assert_eq!(read(Path::new("/dev/zero")), None);
+        std::fs::remove_file(&file).unwrap();
+        std::os::unix::fs::symlink("/dev/zero", &file).unwrap();
+        assert_eq!(read(&file), None);
+        assert_eq!(read(&dir.path().join("none")), None);
     }
 
     fn all_made(_: &str) -> bool {
