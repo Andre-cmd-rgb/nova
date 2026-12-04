@@ -187,6 +187,21 @@ services() { "$REPO_ROOT/src/cli/bin/nova-doctor-services"; }
   [ "$(told)" = 2 ]
 }
 
+@test "Flathub's automatic updates are said by name, and open the App Center's Updates" {
+  failing user nova-apps-autoupdate.service
+  failing system nova-powerd.service
+  services
+  grep -qx "nova-notification-send -u normal -g 󰀦 -- Flathub's automatic updates stopped The App Center's Updates can update the apps now, and says what goes wrong. --exec nova-shell shell summon nova.store {\"page\":\"updates\"}" "$CALLS"
+  # The other unit, in the notice that opens Settings, alone.
+  grep -qx "nova-notification-send -u normal -g 󰀦 -- Nova's power manager stopped Settings → Software Update → Check for problems has more. --exec nova-shell shell summon nova.settings {\"page\":\"updates\"}" "$CALLS"
+  [ "$(grep -c '^nova-notification-send' "$CALLS")" -eq 2 ]
+  fails grep -q "^nova-notification-send.*nova-apps-autoupdate" "$CALLS"
+  # Said once, as any unit is.
+  : >"$CALLS"
+  services
+  fails grep -q '^nova-notification-send' "$CALLS"
+}
+
 @test "a unit Nova has no words for yet is still said" {
   failing user nova-something-new.service
   services

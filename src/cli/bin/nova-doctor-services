@@ -44,6 +44,7 @@ name_of() { # unit
     nova-session-guard.service) echo "the session's guard" ;;
     nova-recover-internal-monitor.service) echo "turning the laptop's display back on" ;;
     limine-snapper-sync.service) echo "the boot menu's snapshots" ;;
+    nova-apps-autoupdate.service) echo "Flathub's automatic updates" ;;
     *) echo "Nova's service ${1%.*}" ;;
   esac
 }
@@ -83,14 +84,29 @@ in_words() {
   printf '%s' "$out"
 }
 
-# One notification for the units newly failed; fails when it could not be sent.
+# One notification for the units newly failed, opening Settings' Software
+# Update, whose Check for problems has more; Flathub's automatic updates
+# one of their own, opening the App Center's Updates, which updates the
+# apps and says why one could not be. Fails when one could not be sent.
 say() { # "<scope> <unit>"...
-  local entry title
+  local entry unit title status=0
   local -a names=()
-  for entry; do names+=("$(name_of "${entry#* }")"); done
-  title="$(in_words "${names[@]}") stopped"
-  nova-notification-send -u normal -g 󰀦 -- "${title^}" "Settings → Software Update → Check for problems has more." \
-    --exec nova-shell shell summon nova.settings '{"page":"updates"}' >/dev/null 2>&1
+  for entry; do
+    unit=${entry#* }
+    if [[ $unit == nova-apps-autoupdate.service ]]; then
+      nova-notification-send -u normal -g 󰀦 -- "$(name_of "$unit") stopped" \
+        "The App Center's Updates can update the apps now, and says what goes wrong." \
+        --exec nova-shell shell summon nova.store '{"page":"updates"}' >/dev/null 2>&1 || status=1
+    else
+      names+=("$(name_of "$unit")")
+    fi
+  done
+  if ((${#names[@]})); then
+    title="$(in_words "${names[@]}") stopped"
+    nova-notification-send -u normal -g 󰀦 -- "${title^}" "Settings → Software Update → Check for problems has more." \
+      --exec nova-shell shell summon nova.settings '{"page":"updates"}' >/dev/null 2>&1 || status=1
+  fi
+  return "$status"
 }
 
 # limine-snapper-sync's errors. Its unit does no work on Nova: the snapshots
