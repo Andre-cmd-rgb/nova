@@ -69,7 +69,12 @@ sourced() { # ifs file out
 
 @test "uwsm's own prepare-env.sh reads Nova's env files to its mark, and the session gets the account's locale" {
   local prepare=/usr/lib/uwsm/prepare-env.sh plugin=/usr/share/uwsm/plugins/hyprland.sh vars plugins=()
-  [[ -f $prepare ]] || skip "needs uwsm's prepare-env.sh"
+  if [[ ! -f $prepare ]]; then
+    # CI asks for every test (NOVA_STRICT_TESTS): there a skip would pass
+    # what was never run, as it did before CI installed uwsm.
+    [[ -z ${NOVA_STRICT_TESTS:-} ]] || { echo "uwsm is missing: $prepare" >&2; return 1; }
+    skip "needs uwsm's prepare-env.sh"
+  fi
   [[ ! -f $plugin ]] || plugins=("$plugin")
   cp "$BATS_TEST_DIRNAME/fixtures/locale.conf" "$HOME/.config/locale.conf"
   # The vars file as uwsm writes it (main.py's aux_vars, its __OIFS__ a

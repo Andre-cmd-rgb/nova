@@ -64,10 +64,12 @@ jobs:
           # (tests/unit/session/zram.bats).
           # pipewire-audio: every speaker tuning's graph, loaded and played
           # through in a PipeWire of the test's own (tests/unit/cli/audio-tuning-graph.bats).
+          # uwsm: its prepare-env.sh, which sources Nova's env.d files at login
+          # with IFS=':' (tests/unit/session/env-d.bats).
           printf '\n[multilib]\nInclude = /etc/pacman.d/mirrorlist\n' >>/etc/pacman.conf
           pacman -Syu --noconfirm --needed git sudo shellcheck actionlint bats parallel jq lua rust qt6-declarative \
             quickshell ttf-jetbrains-mono-nerd noto-fonts sway grim mesa gnome-keyring glib2 libsecret socat libpulse tzdata dbus gtk3 cmark-gfm \
-            archlinux-appstream-data flatpak librsvg xorg-xcursorgen hyprcursor xdg-utils libvips rsync shared-mime-info zram-generator pipewire-audio
+            archlinux-appstream-data flatpak librsvg xorg-xcursorgen hyprcursor xdg-utils libvips rsync shared-mime-info zram-generator pipewire-audio uwsm
           useradd -m builder
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -172,7 +174,9 @@ jobs:
       # NOVA_STRICT_TESTS: a test whose tool is missing fails here rather than
       # skips: the session's unit order, checked with systemd itself
       # (tests/unit/session/unit-order.bats), and the site's build, with
-      # cmark-gfm (tests/unit/tools/build-site.bats).
+      # cmark-gfm (tests/unit/tools/build-site.bats). Each such test, and the
+      # packages the Tools step installs for it, is listed in
+      # tests/unit/tools/workflows.bats.
       - name: Unit tests
         run: sudo -u builder -H env NOVA_STRICT_TESTS=1 make test
 

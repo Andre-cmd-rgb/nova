@@ -4,7 +4,8 @@
 # Nova's signing key, and each action and container image they use is pinned
 # to what it was when it was read (an action to a commit, an image to its
 # digest, tools/pin-images). And git, as root in a container, runs on a
-# checkout it was told is safe.
+# checkout it was told is safe, and CI installs the tools of every test that
+# fails there rather than skips.
 
 load ../test_helper
 
@@ -109,4 +110,51 @@ YML
   teardown_scratch
   [ "$status" -eq 0 ]
   [ "$output" = "$SCRATCH/w.yml:12: late:      - run: tools/kernel-version-check unbuilt \"\$REF\"" ]
+}
+
+# The tests that fail under CI's NOVA_STRICT_TESTS where a tool is missing,
+# rather than skip, and the packages that bring their tools. CI's check job
+# installs each one, or its image has it already. env-d.bats ran uwsm's own
+# prepare-env.sh only where uwsm was, and CI had none: the test skipped
+# there and passed what was never run. A test that reads NOVA_STRICT_TESTS
+# needs a line here, and its packages in CI's Tools step.
+STRICT_TESTS=(
+  "tests/unit/packaging/linux-nova-release.bats|rsync"
+  "tests/unit/session/env-d.bats|uwsm"
+  "tests/unit/session/mime.bats|glib2 gtk3 shared-mime-info" # gtk3 brings desktop-file-utils
+  "tests/unit/session/responsive.bats|systemd"
+  "tests/unit/session/unit-order.bats|systemd"
+  "tests/unit/session/xdg-utils.bats|xdg-utils"
+  "tests/unit/theme/cursor.bats|librsvg xorg-xcursorgen hyprcursor libarchive"
+  "tests/unit/tools/build-site.bats|cmark-gfm"
+  "tests/unit/tools/features-gone.bats|git"
+)
+# What archlinux:base-devel has before the Tools step: base's systemd, and
+# pacman's libarchive (bsdtar).
+IMAGE_PACKAGES='systemd libarchive'
+
+# The packages ci.yml's Tools step installs, a line each.
+ci_packages() {
+  awk '/pacman -Syu/ { on = 1 } on { print; if (!/\\$/) exit }' "$REPO_ROOT/.github/workflows/ci.yml" |
+    tr -s ' \\' '\n\n' | grep -vxE '(pacman|-Syu|--[a-z]+)?'
+}
+
+@test "CI installs the tools of every test that fails there rather than skips" {
+  local line file package installed listed=' ' bad=()
+  installed=" $(ci_packages | tr '\n' ' ') $IMAGE_PACKAGES "
+  # The list read is the right one, and CI runs the tests strictly.
+  [[ $installed == *" bats "* && $installed == *" shellcheck "* ]]
+  grep -q 'env NOVA_STRICT_TESTS=1 make test' "$REPO_ROOT/.github/workflows/ci.yml"
+  for line in "${STRICT_TESTS[@]}"; do
+    file=${line%%|*}
+    listed+="$file "
+    grep -q NOVA_STRICT_TESTS "$REPO_ROOT/$file" || bad+=("$file skips in CI too: it does not read NOVA_STRICT_TESTS")
+    for package in ${line#*|}; do
+      [[ $installed == *" $package "* ]] || bad+=("$file needs $package, which CI does not install")
+    done
+  done
+  for file in $(cd "$REPO_ROOT" && grep -rl --include='*.bats' NOVA_STRICT_TESTS tests | grep -vx tests/unit/tools/workflows.bats); do
+    [[ $listed == *" $file "* ]] || bad+=("$file reads NOVA_STRICT_TESTS, and is not listed here with the packages CI installs for it")
+  done
+  ((${#bad[@]} == 0)) || { printf '%s\n' "${bad[@]}" >&2; return 1; }
 }
