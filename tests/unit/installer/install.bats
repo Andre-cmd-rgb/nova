@@ -274,6 +274,7 @@ END
   pci 0000:00:02.0 0x030000 0x8086 0x9a60
   pci 0000:01:00.0 0x030000 0x10de 0x25b8
   echo "ThinkPad P1 Gen 4i" >"$NOVA_DMI_PATH/product_version"
+  echo LENOVO >"$NOVA_DMI_PATH/sys_vendor"
   run package_set linux-nova
   [ "$status" -eq 0 ]
   for p in base nova linux-nova linux-lts intel-ucode intel-media-driver nvidia-open-nova nvidia-utils fprintd; do
@@ -363,6 +364,7 @@ EOF
   printf 'vendor_id\t: GenuineIntel\n%s\n' "$V3_FLAGS" >"$NOVA_CPUINFO"
   pci 0000:01:00.0 0x030000 0x10de 0x2520
   echo "ThinkPad P1 Gen 4i" >"$NOVA_DMI_PATH/product_version"
+  echo LENOVO >"$NOVA_DMI_PATH/sys_vendor"
   portable_mode
   [ "$(main_kernel)" = linux ]
   run hardware_packages linux

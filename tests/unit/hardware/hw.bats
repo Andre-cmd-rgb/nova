@@ -15,13 +15,21 @@ teardown() { teardown_scratch; }
 detect="$REPO_ROOT/data/hardware/bin/nova-hw-detect"
 apply="$REPO_ROOT/data/hardware/bin/nova-hw-apply"
 
-model() { printf '%s\n' "$1" >"$NOVA_DMI_PATH/product_version"; }
+# A Lenovo's model: its name is in product_version.
+model() {
+  printf '%s\n' "$1" >"$NOVA_DMI_PATH/product_version"
+  echo LENOVO >"$NOVA_DMI_PATH/sys_vendor"
+}
 
-@test "detect: the P1 Gen 4i matches exactly" {
+@test "detect: the P1 Gen 4i matches exactly, a Lenovo's name and no other maker's" {
   model "ThinkPad P1 Gen 4i"
   run "$detect"
   [ "$status" -eq 0 ]
   [ "$output" = thinkpad-p1-gen4i ]
+  echo "Dell Inc." >"$NOVA_DMI_PATH/sys_vendor"
+  run "$detect"
+  [ "$status" -eq 1 ]
+  [ -z "$output" ]
 }
 
 @test "detect: a Legion 5, whose placeholder profile is gone, is a computer without one" {
@@ -94,7 +102,8 @@ model() { printf '%s\n' "$1" >"$NOVA_DMI_PATH/product_version"; }
   "$apply"
   local before
   before=$(cat "$NOVA_ROOT/var/lib/nova/hardware-files")
-  rm "$NOVA_DMI_PATH/product_version"
+  # No DMI field at all, as in a chroot without /sys.
+  rm "$NOVA_DMI_PATH/product_version" "$NOVA_DMI_PATH/sys_vendor"
   run "$apply"
   [ "$status" -eq 0 ]
   [ -f "$NOVA_ROOT/etc/modprobe.d/nova-hw-nvidia-fbdev.conf" ]

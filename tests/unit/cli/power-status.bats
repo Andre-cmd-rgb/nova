@@ -108,6 +108,7 @@ shown() { # label
 @test "the P1: its policy's power and the card on the bus or not; a portable Nova's power is any laptop's" {
   laptop
   echo 'ThinkPad P1 Gen 4i' >"$NOVA_DMI_PATH/product_version"
+  echo LENOVO >"$NOVA_DMI_PATH/sys_vendor"
   card 0000:00:02.0 0x8086 0x030000 active 1
   card 0000:01:00.0 0x10de 0x030000 suspended
   mkdir -p "$NOVA_POWER_SUPPLY/AC"
@@ -136,6 +137,7 @@ shown() { # label
   run "$POWER" status --json
   [ "$(jq -r .source <<<"$output")" = battery ]
   echo 'ThinkPad P1 Gen 4i' >"$NOVA_DMI_PATH/product_version"
+  echo LENOVO >"$NOVA_DMI_PATH/sys_vendor"
   run "$POWER" status --json
   [ "$(jq -r .governed <<<"$output")" = true ]
 }

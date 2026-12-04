@@ -1,2 +1,4 @@
-# The ThinkPad P1 Gen 4i. Lenovo puts the model's name in product_version.
+# The ThinkPad P1 Gen 4i. Lenovo puts the model's name in product_version;
+# sys_vendor keeps another maker's computer with that text there out.
+sys_vendor=LENOVO
 product_version=ThinkPad P1 Gen 4i
