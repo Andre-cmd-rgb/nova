@@ -25,7 +25,9 @@
 //! than `SAVED` names, the most it lists, or with a name that is no plain
 //! file's (a dot-file's such as .vimrc, one with a "/"), is refused (2)
 //! before any window, where one Enter would have given the app the user's
-//! settings, and the code they run.
+//! settings, and the code they run. Nor does the window start where an app
+//! would have it among home's hidden folders (~/.config/autostart): the
+//! default does (hidden_in_home), and the window says a save's whole path.
 //!
 //! Without a shell to ask on, the request goes on to GTK's portal, whose
 //! window asks instead.
@@ -740,12 +742,22 @@ pub fn pick(
     } else {
         String::new()
     };
+    // A folder the app chose among home's hidden ones is not where the
+    // window starts (hidden_in_home): the default is, the app's last folder
+    // or home.
+    let home_path = Path::new(home);
     let mut folder = bytes_text(o.get("current_folder"));
+    if hidden_in_home(Path::new(&folder), home_path) {
+        folder.clear();
+    }
     let mut select = String::new();
     if current_file.starts_with('/') {
         let file = Path::new(&current_file);
+        let hidden = file
+            .parent()
+            .is_some_and(|parent| hidden_in_home(parent, home_path));
         if let Some(parent) = file.parent().map(|p| p.to_string_lossy().into_owned()) {
-            if !is_dir(&folder) {
+            if !is_dir(&folder) && !hidden {
                 folder = parent;
             }
         }
@@ -755,7 +767,9 @@ pub fn pick(
                 .map(|n| n.to_string_lossy().into_owned())
                 .unwrap_or_default();
         }
-        select = current_file.clone();
+        if !hidden {
+            select = current_file.clone();
+        }
     }
     if !is_dir(&folder) {
         folder = memory
@@ -791,6 +805,25 @@ pub fn pick(
         places,
         hidden: memory.hidden,
     }
+}
+
+/// Whether <path> is in one of home's hidden folders, at any depth
+/// (~/.config/autostart, ~/.local/share/applications, a project's
+/// .git/hooks), as it is written or with its links followed: where a file
+/// saved is read as settings, or run. An app that starts the window there,
+/// with a name ready (Invoice.desktop), would be granted it with one Enter.
+pub fn hidden_in_home(path: &Path, home: &Path) -> bool {
+    let hidden = |path: &Path, home: &Path| {
+        path.strip_prefix(home).is_ok_and(|rest| {
+            rest.components()
+                .any(|part| part.as_os_str().as_encoded_bytes().starts_with(b"."))
+        })
+    };
+    hidden(path, home)
+        || match (fs::canonicalize(path), fs::canonicalize(home)) {
+            (Ok(path), Ok(home)) => hidden(&path, &home),
+            _ => false,
+        }
 }
 
 /// SaveFiles' names in <folder>: each of <files>, or "name(1).ext" and on
@@ -1964,6 +1997,80 @@ mod tests {
             &home,
         );
         assert_eq!(p.files, ["one.txt", "two.txt"]);
+    }
+
+    #[test]
+    fn a_folder_among_homes_hidden_ones_is_not_where_the_window_starts() {
+        let dir = scratch("fc-hidden");
+        let setup = setup(&dir);
+        let mime = Rc::new(Mime::load(&setup.data_dirs));
+        let load = || mime.clone();
+        let home = setup.home.to_string_lossy().into_owned();
+        let at = |rest: &str| format!("{home}/{rest}");
+        for folder in [".config/autostart", "Documents", "code/nova/.git/hooks"] {
+            fs::create_dir_all(at(folder)).unwrap();
+        }
+        std::os::unix::fs::symlink(at(".config/autostart"), at("Startup")).unwrap();
+        let start = |mode: Mode, options: Vec<(&str, Value)>, memory: &Memory| {
+            let options = Value::options(options);
+            let request = Request {
+                mode,
+                app_id: "org.example.Invoices",
+                title: "",
+                options: &options,
+            };
+            pick(&request, &load, memory, Vec::new(), String::new(), &home)
+        };
+        let none = Memory::default();
+        for hidden in [
+            ".config/autostart",
+            "code/nova/.git/hooks",
+            "Startup",
+            "Documents/../.config/autostart",
+        ] {
+            let p = start(
+                Mode::SaveFiles,
+                vec![("current_folder", path_bytes(&at(hidden)))],
+                &none,
+            );
+            assert_eq!(p.folder, home, "{hidden}");
+        }
+        // The default: the app's last folder, which the user chose.
+        let mut memory = Memory::default();
+        memory.keep("org.example.Invoices", &at("Documents"));
+        let p = start(
+            Mode::Save,
+            vec![
+                ("current_folder", path_bytes(&at(".config/autostart"))),
+                ("current_name", Value::str("Invoice.desktop")),
+            ],
+            &memory,
+        );
+        assert_eq!(
+            (p.folder.as_str(), p.name.as_str()),
+            (at("Documents").as_str(), "Invoice.desktop")
+        );
+        // Saving over a file there: its name, not its folder, nor it chosen.
+        let p = start(
+            Mode::Save,
+            vec![(
+                "current_file",
+                path_bytes(&at(".config/autostart/Invoice.desktop")),
+            )],
+            &none,
+        );
+        assert_eq!(
+            (p.folder.as_str(), p.name.as_str(), p.select.as_str()),
+            (home.as_str(), "Invoice.desktop", "")
+        );
+        // A folder that is not hidden is where it starts.
+        let p = start(
+            Mode::Open,
+            vec![("current_folder", path_bytes(&at("Documents")))],
+            &none,
+        );
+        assert_eq!(p.folder, at("Documents"));
+        assert!(!hidden_in_home(Path::new(&home), Path::new(&home)));
     }
 
     #[test]
