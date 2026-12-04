@@ -8,11 +8,11 @@ use std::process;
 
 use crate::error::{Context, Result};
 
-/// The image types the background and the picker can show.
+/// The image types the background and the picker can show (no BMP, which
+/// libvips here cannot read).
 pub fn is_image(path: &Path) -> bool {
     path.extension().and_then(|e| e.to_str()).is_some_and(|e| {
-        ["jpg", "jpeg", "png", "webp", "gif", "bmp", "svg"]
-            .contains(&e.to_ascii_lowercase().as_str())
+        ["jpg", "jpeg", "png", "webp", "gif", "svg"].contains(&e.to_ascii_lowercase().as_str())
     })
 }
 
