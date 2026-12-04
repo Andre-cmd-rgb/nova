@@ -259,8 +259,8 @@ function bare(text) {
 // some of the search's words only in a menu above it. A menu goes a little
 // ahead within its tier and an app further, as the apps come after every
 // entry of menu.jsonc, which a tie goes by. Then the shallower, then the
-// earlier. "volume" is Sound's word, and only inside a word of Limine's
-// restore ("subvolume"), which no app's lead may bring ahead of it.
+// earlier. "volume" is Sound's word, and only inside a word of an app's
+// own ("subvolume"), which no app's lead may bring ahead of it.
 function rank(item, wanted, terms, depth, throughMenus) {
   const label = bare(item.label).toLowerCase()
   // The search as typed and with . _ - as spaces, against the label as it is

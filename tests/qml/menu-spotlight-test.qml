@@ -126,6 +126,8 @@ ShellRoot {
       "battery": "battery", "volume": "sound", "trackpad": "keyboard", "dark mode": "appearance", "keyboard": "keyboard" }
     const wrong = Object.keys(pages).filter(query => first(query) !== "settings." + pages[query] + "|Settings")
     check(wrong.length === 0, "a search for a page's name or another word for it offers that Settings page first (" + wrong.map(query => query + " → " + first(query)).join("; ") + ")")
+    const back = ["snapshot", "snapshots", "rollback"].filter(query => !first(query).startsWith("system.recovery|"))
+    check(back.length === 0, "a search for a snapshot to go back to offers Restart to Recovery first, as the boot menu restores one (" + back.map(query => query + " → " + first(query)).join("; ") + ")")
     check(first("bluetooth", { "settings.bluetooth": false }) === "update.restart.bluetooth|Update › Restart a Service",
       "a page this computer has not got is not offered")
     // Limine's snapshot restore has "subvolume" among its keywords.

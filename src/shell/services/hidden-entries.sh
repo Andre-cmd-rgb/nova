@@ -52,8 +52,8 @@ collect "$HOME/.nix-profile/share/applications"
 
 # A helper is an entry of a package that came in only because another app
 # needs it: pacman installed it as a dependency, and not one of Nova's own.
-# Hardware Locality (lstopo, from hwloc, which Kdenlive's libraries need) is
-# one: a tool nobody installed and nobody means to open. An app installed by
+# A library's own viewer or test program is one: a tool nobody installed and
+# nobody means to open. An app installed by
 # name, from the App Center or with pacman -S, is shown; so are Flatpaks and
 # the user's own entries, which no package owns. The entries of the packages
 # Nova depends on are Nova's choice, made in launcher.hides. When pacman does

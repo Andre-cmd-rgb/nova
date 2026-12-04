@@ -78,7 +78,7 @@
   "system.logout.now": {"icon":"󰍃","label":"Log Out Now","search":false,"action":"nova-system-logout"},
   "system.reboot": {"icon":"󰜉","label":"Restart…","title":"Restart the computer?"},
   "system.reboot.now": {"icon":"󰜉","label":"Restart Now","search":false,"action":"nova-system-reboot"},
-  "system.recovery": {"icon":"󰁯","label":"Restart to Recovery…","title":"Restart into the boot menu?"},
+  "system.recovery": {"icon":"󰁯","label":"Restart to Recovery…","aliases":["snapshot","snapshots","rollback"],"title":"Restart into the boot menu?"},
   "system.recovery.now": {"icon":"󰁯","label":"Restart Now","search":false,"action":"nova-recovery"},
   "system.shutdown": {"icon":"󰐥","label":"Shut Down…","title":"Shut down the computer?"},
   "system.shutdown.now": {"icon":"󰐥","label":"Shut Down Now","search":false,"action":"nova-system-shutdown"},
