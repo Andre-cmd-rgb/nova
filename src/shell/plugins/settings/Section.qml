@@ -20,7 +20,10 @@ import qs.Ui
 // bare, and one that fills is framed.
 //
 // <footer> goes under the group: a note on the whole of it, or a button
-// that adds to its list ("Add Layout…"), anchored to the right.
+// that adds to its list ("Add Layout…"), anchored to the right. Words that
+// belong to a row go in a Block with it, which pads them as a row: one
+// beside the rows would be drawn against the frame
+// (tests/unit/shell/settings-rows.bats finds one).
 Column {
   id: section
 

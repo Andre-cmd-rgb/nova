@@ -5,20 +5,32 @@
 # checked in tests/qml/settings-section-test.qml), and a switch (Ui/Toggle.qml)
 # draws no card of its own. So a Toggle or a Line that no Section holds would
 # stand bare, a row with no frame among framed ones, as each switch once stood
-# in a card of its own: settings-rows.awk finds one.
+# in a card of its own: settings-rows.awk finds one. It finds words or a
+# button beside a Section's rows too, which the frame would hold unpadded,
+# against its edge: they go in a Block, a row of their own, or under the
+# group.
 
 load ../test_helper
 
 settings=$REPO_ROOT/src/shell/plugins/settings
 
-# The types that are a Section: Section itself and the views whose root is one.
-sections() {
-  printf 'Section'
-  grep -l '^Section {' "$1"/*.qml | xargs -n1 basename | sed 's/\.qml$//' | tr '\n' ' ' | sed 's/^/ /'
+# The types of the files in <dir> whose root is one of <types>, on a line.
+rooted() {
+  local dir=$1 type file
+  shift
+  for file in "$dir"/*.qml; do
+    for type in "$@"; do
+      if grep -q "^$type {" "$file"; then
+        basename "$file" .qml
+        break
+      fi
+    done
+  done | tr '\n' ' '
 }
 
 found() {
-  (cd "$1" && awk -v sections="$(sections .)" -f "$BATS_TEST_DIRNAME/settings-rows.awk" ./*.qml | sed 's#^\./##')
+  (cd "$1" && awk -v sections="Section $(rooted . Section)" -v rows="$(rooted . Line Toggle Block)" \
+    -v quiet="$(rooted . SettingsSheet QtObject)" -f "$BATS_TEST_DIRNAME/settings-rows.awk" ./*.qml | sed 's#^\./##')
 }
 
 @test "every row of Settings is in a Section's group" {
@@ -79,5 +91,68 @@ Q
 View.qml:3
 View.qml:9
 View.qml:29
+Q
+}
+
+@test "the check finds words beside a Section's rows, drawn against its frame, and passes footers, blocks and what draws nothing there" {
+  setup_scratch
+  mkdir -p "$SCRATCH/settings"
+  printf 'Line {\n  label: "Hours"\n}\n' >"$SCRATCH/settings/HoursLine.qml"
+  printf 'SettingsSheet {\n}\n' >"$SCRATCH/settings/PasswordSheet.qml"
+  # Found: 4 (a Caption beside a Line), 12 (a Button beside a row of the
+  # file's own component of a Line), 19 (a Text beside a row of a file
+  # whose root is a Line). Not: 5 and 6 (under the group, alone and in a
+  # list), 25 to 28 (a Block, a Repeater, a timer, a sheet drawn
+  # elsewhere), 34 (in a Section of no row: bare), 38 (meant, said above).
+  cat >"$SCRATCH/settings/View.qml" <<'Q'
+Column {
+  Section {
+    Line { label: "A" }
+    Caption { text: "Beside" }
+    footer: Caption { text: "Under" }
+  }
+  Section {
+    footer: [
+      Button { text: "Add…" }
+    ]
+    Depth { }
+    Button { text: "Loose" }
+  }
+  component Depth: Line {
+    label: "Depth"
+  }
+  Section {
+    HoursLine { }
+    Text { text: "Loose too" }
+  }
+  Section {
+    function words() {
+      return { a: 1 }
+    }
+    Toggle { label: "B" }
+    Block { Caption { text: "In a row" } }
+    Repeater { model: 2; delegate: Line { } }
+    Timer { interval: 50 }
+    PasswordSheet { parent: overlay }
+  }
+  Section {
+    title: "BARE"
+    ButtonGroup { }
+    Caption { text: "Bare words" }
+  }
+  Section {
+    Line { label: "C" }
+    // settings-rows: shown only once the rows hide
+    Caption { text: "Empty" }
+  }
+}
+Q
+  run found "$SCRATCH/settings"
+  teardown_scratch
+  [ "$status" -eq 0 ]
+  diff <(printf '%s\n' "$output" | cut -d: -f1-2) - <<'Q'
+View.qml:4
+View.qml:12
+View.qml:19
 Q
 }

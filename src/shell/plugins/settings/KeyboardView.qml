@@ -103,6 +103,7 @@ Column {
       }
     }
 
+    // settings-rows: shown with no layouts, when Next layout hides too and the section stands bare
     Caption {
       width: parent.width
       visible: root.layouts.length === 0
