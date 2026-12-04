@@ -1392,15 +1392,26 @@ OUT
 }
 
 # The App Center's Stop, as nova-update-run --stop sends it: SIGUSR1 to the
-# run, once <file> says it got that far. Its exit status.
+# run, once <file> says it got that far. Its exit status; 99 when it had not
+# ended 10 seconds after Stop, where what it stops goes on for a minute
+# (the stubs' sleep 60) or for ever (a wait), and is then ended, all of it
+# (in a session of its own), so that the test fails at once.
 stop_run() { # file arguments...
   local file=$1 pid status=0
   shift
-  "$REPO_ROOT/src/cli/bin/nova-update" --release-file "$SCRATCH/release.toml" --status "$SCRATCH/run/status.json" "$@" &
+  setsid "$REPO_ROOT/src/cli/bin/nova-update" --release-file "$SCRATCH/release.toml" --status "$SCRATCH/run/status.json" "$@" &
   pid=$!
   for _ in $(seq 100); do [[ ! -e $file ]] || break; sleep 0.1; done
   [ -e "$file" ]
-  kill -USR1 "$pid"
+  kill -USR1 "$pid" || return 98
+  for _ in $(seq 100); do running "$pid" || break; sleep 0.1; done
+  if running "$pid"; then
+    echo "still running 10 seconds after Stop" >&2
+    kill -KILL -- "-$pid"
+    [[ ! -e $SCRATCH/sleep ]] || kill -KILL "$(cat "$SCRATCH/sleep")" 2>/dev/null || true
+    wait "$pid" || true
+    return 99
+  fi
   wait "$pid" || status=$?
   return "$status"
 }
