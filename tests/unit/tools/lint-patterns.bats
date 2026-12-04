@@ -942,3 +942,44 @@ EOF2
   run "$LINT" "$good"
   [ "$status" -eq 0 ]
 }
+
+@test "visible: a holder bound to the visible of what is inside it is found; a sibling's, an ancestor's or a condition passes" {
+  bad=$(sample Run.qml <<'EOF'
+import QtQuick
+Column {
+  Item {
+    visible: line.visible || words.visible
+    Rectangle { id: line; visible: running }
+    Column {
+      Text { id: words; visible: text !== "" }
+    }
+  }
+  Item {
+    visible: inner.visible
+    Item { id: inner }
+  }
+}
+EOF
+  )
+  good=$(sample Page.qml <<'EOF'
+import QtQuick
+Column {
+  id: page
+  Rectangle { id: line; visible: running }
+  Text { visible: line.visible && ready }
+  Item {
+    visible: running || left !== ""
+    Rectangle { visible: page.visible }
+    Text { text: "a.visible"; visible: running }
+  }
+  Item { visible: "line.visible" !== "" }
+}
+EOF
+  )
+  run "$LINT" "$bad"
+  [ "$status" -eq 1 ]
+  [ "$(grep -c ': visible: ' <<<"$output")" -eq 3 ]
+  [[ $output == *"Run.qml:4: visible: visible bound to line.visible"* && $output == *"Run.qml:4: visible: visible bound to words.visible"* && $output == *"Run.qml:11: visible: visible bound to inner.visible"* ]]
+  run "$LINT" "$good"
+  [ "$status" -eq 0 ]
+}

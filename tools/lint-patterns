@@ -102,6 +102,12 @@
 #             set another. Nova's own Caption and PanelSectionHeader are
 #             plain already; text cannot see a Text of another file used by
 #             another name, or words set from elsewhere
+#   visible   a QML object whose visible is bound to the visible of an object
+#             inside it (`visible: line.visible || words.visible` on what
+#             holds them): an item reads as hidden while what holds it is,
+#             so once hidden, the holder never shows again. Bind it to what
+#             theirs are bound to. An id is followed into the objects
+#             written inside the block, not into another file
 #   imports   a QML file's imports out of their four groups, which come in
 #             this order: Qt's (QtQuick, QtQml, Qt.labs), Quickshell's, the
 #             shell's own (qs.) and then files ("Model.js", a folder), so
@@ -474,7 +480,7 @@ awk '
   # whole screen must be black or transparent. Any other that sets an edge,
   # a size or a color may be a window by another name (a file whose root is
   # one): it is kept, to be looked at once every file has been read.
-  function closeObject(n,   k, e) {
+  function closeObject(n,   k, e, shown) {
     if (objType[n] in windowType) {
       if (covers(objType[n], objEdge[n, "top"], objEdge[n, "bottom"], objEdge[n, "left"], objEdge[n, "right"], objWide[n], objTall[n]))
         checkColor(FILENAME, objLine[n], objColor[n])
@@ -493,6 +499,15 @@ awk '
     }
     if (objType[n] == "Process" && objDestroys[n] && !objRunning[n])
       report(FILENAME, objLine[n], "process", "a Process that goes once it has exited stays for good when it cannot start, which only stops it running: end it in onRunningChanged too")
+    # Its visible bound to that of an object inside it; the ids inside it
+    # are handed up to what holds it.
+    if (objShows[n] != "") {
+      split(objShows[n], shown, " ")
+      for (k in shown)
+        if (shown[k] != "" && index(objInside[n], " " shown[k] " "))
+          report(FILENAME, objShowsLine[n], "visible", "visible bound to " shown[k] ".visible, which is inside it: a child reads as hidden while its holder is, so once hidden this never shows again; bind it to what " shown[k] "\047s visible is bound to")
+    }
+    if (n > 1) objInside[n - 1] = objInside[n - 1] objInside[n] (objId[n] != "" ? objId[n] " " : "")
     if (n == 1) {
       # The root of the file: what a use of it by its name starts from.
       rootType[FILENAME] = objType[n]; rootColor[FILENAME] = objColor[n]
@@ -543,13 +558,26 @@ awk '
     ownPiece(n, piece)
   }
 
-  function ownPiece(n, piece,   value) {
+  function ownPiece(n, piece,   value, ref) {
     ownProperty(n, piece)
     if (match(piece, /^[[:space:]]*text[[:space:]]*:[[:space:]]*/)) {
       value = substr(piece, RSTART + RLENGTH); sub(/[[:space:]]*$/, "", value)
       objText[n] = value ~ /^("([^"\\]|\\.)*"|\047([^\047\\]|\\.)*\047)$/ ? "one string" : "worked out"
     }
     if (piece ~ /^[[:space:]]*textFormat[[:space:]]*:/) objFormat[n] = 1
+    if (match(piece, /^[[:space:]]*id[[:space:]]*:[[:space:]]*[A-Za-z_][A-Za-z0-9_]*/)) {
+      value = substr(piece, RSTART, RLENGTH); sub(/^.*:[[:space:]]*/, "", value); objId[n] = value
+    }
+    if (match(piece, /^[[:space:]]*visible[[:space:]]*:/)) {
+      value = substr(piece, RSTART + RLENGTH)
+      gsub(/"([^"\\]|\\.)*"|\047([^\047\\]|\\.)*\047/, "", value)
+      while (match(value, /(^|[^A-Za-z0-9_.])[A-Za-z_][A-Za-z0-9_]*\.visible([^A-Za-z0-9_]|$)/)) {
+        ref = substr(value, RSTART, RLENGTH); value = substr(value, RSTART + RLENGTH)
+        sub(/^[^A-Za-z_]/, "", ref); sub(/\.visible.*$/, "", ref)
+        objShows[n] = objShows[n] " " ref
+      }
+      if (objShows[n] != "") objShowsLine[n] = FNR
+    }
     if (piece ~ /^[[:space:]]*onRunningChanged[[:space:]]*:/) objRunning[n] = 1
   }
 
@@ -678,6 +706,7 @@ awk '
         objType[n] = type; objMade[n] = isMade; objLine[n] = FNR; objDepth[n] = at + 1 + deeper++; objColor[n] = ""
         objWide[n] = 0; objTall[n] = 0; objSet[n] = 0; objAnchors[n] = 0
         objDestroys[n] = 0; objRunning[n] = 0; objText[n] = ""; objFormat[n] = 0
+        objId[n] = ""; objInside[n] = " "; objShows[n] = ""; objShowsLine[n] = 0
         for (e in edges) objEdge[n, e] = 0
       }
       ownLine(n, rest)
