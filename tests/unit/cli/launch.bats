@@ -23,6 +23,11 @@ setup() {
 
 teardown() { teardown_scratch; }
 
+# nova-launch-editor with only the stubs and Nova's commands on the PATH:
+# this computer's own editors (VS Code, Text Editor) are not what a test
+# installs.
+editor_apart() { PATH="$SCRATCH/bin:$REPO_ROOT/src/cli/bin" "$REPO_ROOT/src/cli/bin/nova-launch-editor" "$@"; }
+
 stub() { # name [body]: logs "name 'arg'..." to $CALLS, then runs body
   printf '#!/bin/bash\n{ printf %%s %s; printf " %%q" "$@"; echo; } >>"$CALLS"\n%s\n' "$1" "${2:-exit 0}" >"$SCRATCH/bin/$1"
   chmod +x "$SCRATCH/bin/$1"
@@ -75,9 +80,24 @@ nvim -- notes.txt
 setsid nova-launch -- code -- notes.txt' ]
 }
 
-@test "editor: one that is not installed is nano" {
+# A fresh install has no code editor, and Text Editor: a word list, a copied
+# text, opened in nano in a terminal there, as no editor was chosen.
+@test "editor: none chosen, the first installed with a window, Text Editor, which comes with Nova, last" {
+  stub gnome-text-editor
+  editor_apart notes.txt
+  stub zeditor
+  editor_apart notes.txt
+  [ "$(cat "$CALLS")" = 'setsid nova-launch -- gnome-text-editor -- notes.txt
+setsid nova-launch -- zeditor -- notes.txt' ]
+}
+
+@test "editor: one chosen that is gone gives way the same, and nano where there is none" {
   write_file "$HOME/.local/state/nova/defaults/editor" $'not-an-editor\n'
+  stub gnome-text-editor
+  editor_apart notes.txt
+  rm "$SCRATCH/bin/gnome-text-editor"
   stub nano
-  nova-launch-editor --inline notes.txt
-  [ "$(cat "$CALLS")" = 'nano -- notes.txt' ]
+  editor_apart --inline notes.txt
+  [ "$(cat "$CALLS")" = 'setsid nova-launch -- gnome-text-editor -- notes.txt
+nano -- notes.txt' ]
 }

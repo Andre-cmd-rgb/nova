@@ -85,7 +85,7 @@ Open it from the menu, or with `nova settings <page>`. A page shows only where t
 | Menu Bar | see-through, optional widgets, which tray icons show | `bar` |
 | Lock Screen | password, waits before the screensaver and the lock, how long the locked screen stays on, fingerprints | `lock` |
 | Privacy | which apps use the camera, the microphone and the screen now; what uses your location; what sandboxed (Flatpak) apps may use, and Reset | `privacy` |
-| Default Apps | browser, code editor, terminal | `apps` |
+| Default Apps | browser, editor, terminal | `apps` |
 | Updates | updates, firmware, release candidates, Check for problems, a bug report | `updates` |
 | About | the version and the computer | `about` |
 
@@ -177,7 +177,7 @@ Settings → Printers. A modern USB or network printer needs no setting up; an o
 | Loupe, mpv | photos; video and music |
 | btop | Activity: what is running (Super+Ctrl+T) |
 
-- Settings → Default Apps changes the browser, the editor and the terminal.
+- Settings → Default Apps changes the browser, the editor and the terminal. The editor, which opens a copied text and the dictation's word list, is Text Editor until a code editor is installed, and then the first one (VS Code, Cursor, Zed, Sublime Text) until you pick one.
 - **Chrome blocks ads and trackers on websites** with Nova Ad Block: Chrome's own blocking engine, with the rules of EasyList, EasyPrivacy and EasyList Italy, and a stylesheet that hides the empty room pages keep for ads. It runs no script on pages and sends nothing anywhere; new lists come with Nova's updates. It is on in every profile, and `chrome://extensions` turns it off and on again. YouTube's ads are not its aim. It has no switch for one site yet: to see a site as it is, turn Nova Ad Block off in `chrome://extensions`, reload the page, and turn it back on. In Incognito it is off until you allow it there: `chrome://extensions` → Nova Ad Block → Details → Allow in Incognito.
 - **Chrome's first start** asks for Google's terms of service, in a small window in the middle of the screen, and in the European Union (Italy too) for a search engine, a choice the law has Chrome ask and Nova leaves to you. Nova has answered the rest: no usage statistics or crash reports go to Google, Chrome never asks to be the default browser (Settings → Default Apps picks it), and it shows no promotional pages. Chrome's menu says it is managed by your organization: that is these answers, the ad blocker and the toolbar's color, set in `/etc/opt/chrome/policies/managed`, where an edit is kept across updates.
 - The [App Center](apps.md) installs the rest, VS Code too.

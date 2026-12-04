@@ -345,6 +345,27 @@ state() { nova-settings state | jq -c "$1"; }
   fails grep -qE 'google-chrome-stable|zen-browser|zeditor|alacritty|sublime_text' "$REPO_ROOT/src/cli/bin/nova-settings"
 }
 
+# Settings shows the editor nova-launch-editor opens: on a fresh install, with
+# no code editor, Text Editor, which comes with Nova; a code editor once one
+# is installed; the one chosen, where it is, and never one that is gone.
+@test "state: the editor shown is the one that opens, Text Editor without another" {
+  [ "$(state .apps.editor)" = '"nano"' ]
+  mkdir -p "$HOME/.local/state/nova/defaults"
+  echo helix >"$HOME/.local/state/nova/defaults/editor"
+  [ "$(state .apps.editor)" = '"nano"' ]
+  stub gnome-text-editor
+  [ "$(state '[.apps.editor, .apps.editors]')" = '["gnome-text-editor",["gnome-text-editor"]]' ]
+  stub code
+  [ "$(state '[.apps.editor, .apps.editors]')" = '["code",["code","gnome-text-editor"]]' ]
+  echo gnome-text-editor >"$HOME/.local/state/nova/defaults/editor"
+  [ "$(state .apps.editor)" = '"gnome-text-editor"' ]
+  # Settings has a name for each editor it can be shown.
+  local name
+  for name in $(sed -n 's/^# nova:args=\[--installed | \(.*\)\]$/\1/p' "$REPO_ROOT/src/cli/bin/nova-default-editor" | tr '|' ' '); do
+    grep -qF "\"$name\": \"" "$REPO_ROOT/src/shell/plugins/settings/Panel.qml"
+  done
+}
+
 @test "state: no fingerprint setup without a reader, or without fprintd" {
   stub fprintd-enroll
   stub busctl 'echo "ao 0"'

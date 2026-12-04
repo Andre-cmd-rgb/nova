@@ -3,9 +3,10 @@
 # nova:summary=Open the default editor
 # nova:args=[--inline] <path>
 
-# The editor nova-default-editor chose, VS Code where none was; nano, which
-# is always installed, where the chosen one is not. One that runs in a
-# terminal gets a terminal of its own, or with --inline the one this was
+# The editor nova-default-editor says: the one chosen, else the first
+# installed of VS Code, Cursor, Zed, Sublime Text and Text Editor, which comes
+# with Nova; nano, which is always installed, where none is. One that runs in
+# a terminal gets a terminal of its own, or with --inline the one this was
 # started from.
 
 set -euo pipefail
@@ -16,9 +17,7 @@ if [[ ${1:-} == --inline ]]; then
   shift
 fi
 
-editor=code
-choice=${XDG_STATE_HOME:-$HOME/.local/state}/nova/defaults/editor
-if [[ -f $choice ]]; then read -r editor <"$choice" || editor=code; fi
+editor=$(nova-default-editor 2>/dev/null) || editor=nano
 command -v -- "$editor" >/dev/null 2>&1 || editor=nano
 
 # The terminal editors among nova-default-editor's, and nano.

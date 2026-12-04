@@ -122,7 +122,7 @@ Item {
     "chrome": "Chrome", "chromium": "Chromium", "firefox": "Firefox", "brave": "Brave",
     "edge": "Edge", "zen": "Zen",
     "code": "VS Code", "cursor": "Cursor", "zed": "Zed", "zeditor": "Zed",
-    "sublime_text": "Sublime Text", "helix": "Helix", "nvim": "Neovim", "vim": "Vim", "emacs": "Emacs",
+    "sublime_text": "Sublime Text", "gnome-text-editor": "Text Editor", "helix": "Helix", "nvim": "Neovim", "vim": "Vim", "emacs": "Emacs",
     "foot": "Foot", "alacritty": "Alacritty", "ghostty": "Ghostty", "kitty": "Kitty",
     "top": "Top", "bottom": "Bottom", "left": "Left", "right": "Right"
   })
@@ -1379,7 +1379,7 @@ Item {
           }
         }
         Line {
-          label: "Code editor"
+          label: "Editor"
           Dropdown {
             options: root.options(root.apps.editors, root.apps.editor === "zeditor" ? "zed" : root.apps.editor)
             value: root.apps.editor === "zeditor" ? "zed" : (root.apps.editor || "")
