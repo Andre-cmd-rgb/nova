@@ -24,7 +24,9 @@ import "plugins/notifications/NotificationLogic.js" as Notes
 // a time: each step waits for the toasts it looks for and for the jobs to be
 // done; a restart, for the old service's jobs, the old service gone, and the
 // new one's read. A command runs apart from the shell, with nothing to wait
-// on: what ran is read once a mark run the same way after it is noted.
+// on, and commands run together are noted in no set order: what must run is
+// waited for, and what must not is read once a mark run the same way after
+// that is noted too.
 ShellRoot {
   id: test
 
@@ -143,13 +145,20 @@ ShellRoot {
     when(() => ready() && filed(), what, then)
   }
 
-  // A mark run as the service runs a command (Util.execArgv), a turn after
-  // what it ran: <then> once it is noted, and the jobs are done.
+  // A mark run as the service runs a command (Util.execArgv): <then> once
+  // it is noted, and the jobs are done. Commands run together are noted in
+  // no set order: each is noted once a login shell of its own has started,
+  // which on a loaded machine takes one longer than the next, so a mark run
+  // a turn after a command was noted before it. The mark is run once what
+  // <noted> asks for (what must run) has been; what must not run has had
+  // that long, and the mark's time, to show.
   property int marks: 0
-  function ranBefore(what, then) {
-    const mark = "mark-" + (++marks)
-    Qt.callLater(() => Util.execArgv(["nova-x", mark]))
-    when(() => ran(mark) === 1 && filed(), what, then)
+  function ranBefore(what, then, noted) {
+    when(noted || (() => true), what, () => {
+      const mark = "mark-" + (++marks)
+      Util.execArgv(["nova-x", mark])
+      when(() => ran(mark) === 1 && filed(), what, then)
+    })
   }
 
   // The shell restarted: the service gone, its files written, and a new one
@@ -250,7 +259,7 @@ ShellRoot {
       "a Nova toast updated with a file of its own takes that one")
     service.invoke(at("Lure A"))
     service.invoke(at("Updated D"))
-    ranBefore("what the clicks ran is noted", eighth)
+    ranBefore("what the clicks ran is noted", eighth, () => ran("opened-e") >= 1)
   }
 
   function eighth() {

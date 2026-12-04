@@ -18,8 +18,10 @@ import "plugins/notifications/NotificationLogic.js" as Notes
 // the service as its server would, a stand-in with the same properties. No
 // bus. A toast shows a turn after it comes, and its files are moved by jobs
 // run one at a time: each step waits for the toasts it adds and for the jobs
-// to be done. A command runs apart from the shell, with nothing to wait on;
-// what ran is read once a mark run the same way after it is noted.
+// to be done. A command runs apart from the shell, with nothing to wait on,
+// and commands run together are noted in no set order: what must run is
+// waited for, and what must not is read once a mark run the same way after
+// that is noted too.
 ShellRoot {
   id: test
 
@@ -124,13 +126,20 @@ ShellRoot {
     when(() => service.toasts.count === count && filed(), what, then)
   }
 
-  // A mark run as the service runs a command (Util.execArgv), a turn after
-  // what it ran: <then> once it is noted, and the jobs are done.
+  // A mark run as the service runs a command (Util.execArgv): <then> once
+  // it is noted, and the jobs are done. Commands run together are noted in
+  // no set order: each is noted once a login shell of its own has started,
+  // which on a loaded machine takes one longer than the next, so a mark run
+  // a turn after a command was noted before it. The mark is run once what
+  // <noted> asks for (what must run) has been; what must not run has had
+  // that long, and the mark's time, to show.
   property int marks: 0
-  function ranBefore(what, then) {
-    const mark = "mark-" + (++marks)
-    Qt.callLater(() => Util.execArgv(["nova-x", mark]))
-    when(() => ran(mark) === 1 && filed(), what, then)
+  function ranBefore(what, then, noted) {
+    when(noted || (() => true), what, () => {
+      const mark = "mark-" + (++marks)
+      Util.execArgv(["nova-x", mark])
+      when(() => ran(mark) === 1 && filed(), what, then)
+    })
   }
 
   // The senders: an offer with a button and a click's command, a toast with
@@ -200,7 +209,7 @@ ShellRoot {
     service.dismiss(0)
     service.dismiss(0)
     service.press(0, 0)
-    ranBefore("what the button ran is noted", sixth)
+    ranBefore("what the button ran is noted", sixth, () => ran("pressed") >= 1)
   }
 
   function sixth() {
@@ -214,7 +223,7 @@ ShellRoot {
   function seventh() {
     savedStem = Notes.stem(service.toasts.get(0))
     service.invoke(0)
-    ranBefore("what the click ran is noted", eighth)
+    ranBefore("what the click ran is noted", eighth, () => ran("opened") >= 1)
   }
 
   function eighth() {
@@ -227,7 +236,7 @@ ShellRoot {
     ])
     service.invoke(0)
     service.invoke(0)
-    ranBefore("what the replayed clicks ran is noted", ninth)
+    ranBefore("what the replayed clicks ran is noted", ninth, () => ran("opened") >= 2)
   }
 
   function ninth() {
@@ -269,7 +278,7 @@ ShellRoot {
     check(at >= 0 && Notes.buttonsOf(service.toasts.get(at).buttons).length === 1,
       "seventy notifications naming files that are not there do not take a live offer's button away")
     service.press(at, 0)
-    ranBefore("what the button ran is noted", fourteenth)
+    ranBefore("what the button ran is noted", fourteenth, () => ran("paired") >= 1)
   }
 
   function fourteenth() {
