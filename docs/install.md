@@ -64,7 +64,7 @@ It asks which stick (each listed with what it holds now), then what goes on it:
 
 - It waits while the connection is metered (a phone's hotspot): Chrome is some 115 MB to download.
 - A try that fails is tried again after 3 minutes, then 15, then an hour, without downloading again. After the fifth, it stops, and the welcome and the App Center offer Chrome again.
-- Another browser installed before then is taken as the choice: Chrome is not added.
+- Another browser installed before then, from Flathub too, is taken as the choice: Chrome is not added.
 - To stop it yourself: `sudo rm /var/lib/nova/browser-pending`.
 
 VS Code is in the [App Center](apps.md). Claude Code and Codex are not installed: `mise install` in a terminal sets them up.

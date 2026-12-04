@@ -8,8 +8,8 @@
 # account. While that file is there, nova-browser-install.timer runs this as
 # root every few minutes. It ends at once without the internet, and on a
 # metered connection (a phone's hotspot), which a download of some 115 MB
-# would spend. Where another browser went in since, the file goes: Chrome is
-# no longer what is missing. Otherwise it builds Chrome, installs it, and
+# would spend. Where another browser went in since, a Flatpak one too, the
+# file goes: Chrome is no longer what is missing. Otherwise it builds Chrome, installs it, and
 # removes the file. Nothing is asked: Chrome is what the install was to have.
 #
 # makepkg refuses root, and a package the account built could be swapped by
@@ -45,6 +45,7 @@ LOCK=${NOVA_UPDATE_LOCK:-/run/nova-update.lock}
 LOCK_WAIT=${NOVA_LOCK_WAIT:-1800}
 AUR=${NOVA_AUR:-https://aur.archlinux.org}
 BIN=${NOVA_BIN:-/usr/lib/nova/bin}
+FLATPAK=${NOVA_FLATPAK:-/var/lib/flatpak}
 APP=google-chrome
 # Beside the file: how many tries failed, and when the last did; and the file
 # itself, once given up.
@@ -55,6 +56,21 @@ FAILED=${PENDING%/*}/browser-failed
 WAITS=(180 900 3600 3600)
 
 say() { printf 'nova-browser-install: %s\n' "$*" >&2; }
+
+# The browsers installed, on a line: those Settings offers, and the Flatpak
+# apps, the system's or the account's, that open web links.
+other_browsers() { # home
+  local entry
+  {
+    "$BIN/nova-default-browser" --installed 2>/dev/null || true
+    for entry in "$FLATPAK"/exports/share/applications/*.desktop "$1"/.local/share/flatpak/exports/share/applications/*.desktop; do
+      if grep -Eqs '^MimeType=(.*;)?x-scheme-handler/https(;|$)' "$entry"; then
+        entry=${entry##*/}
+        echo "${entry%.desktop}"
+      fi
+    done
+  } | paste -sd ' '
+}
 
 # NetworkManager's Metered: 1 is yes, 3 a guess of yes (a phone's hotspot).
 metered() {
@@ -151,17 +167,17 @@ main() {
     say "Chrome is installed"
     return 0
   fi
-  others=$("$BIN/nova-default-browser" --installed 2>/dev/null | paste -sd ' ') || others=''
+  read -r account <"$PENDING" || account=''
+  if ! [[ $account =~ ^[a-z_][a-z0-9_-]*$ ]] || ! home=$(getent passwd "$account" | cut -d: -f6) || [[ -z $home ]]; then
+    give_up "$PENDING names no account (${account:-nothing})"
+    return 1
+  fi
+  others=$(other_browsers "$home")
   if [[ -n $others ]]; then
     rm -f -- "$PENDING"
     finish
     say "a browser went in since the install ($others): Chrome is left to the App Center"
     return 0
-  fi
-  read -r account <"$PENDING" || account=''
-  if ! [[ $account =~ ^[a-z_][a-z0-9_-]*$ ]] || ! home=$(getent passwd "$account" | cut -d: -f6) || [[ -z $home ]]; then
-    give_up "$PENDING names no account (${account:-nothing})"
-    return 1
   fi
   ! waiting || return 0
   if metered; then

@@ -12,7 +12,7 @@ setup() {
   export NOVA_BROWSER_PENDING="$SCRATCH/var/lib/nova/browser-pending"
   export NOVA_BROWSER_BUILD="$SCRATCH/cache/nova-browser-build"
   export NOVA_UPDATE_LOCK="$SCRATCH/run/nova-update.lock" NOVA_LOCK_WAIT=1
-  export NOVA_BIN="$SCRATCH/lib" CALLS="$SCRATCH/calls"
+  export NOVA_BIN="$SCRATCH/lib" CALLS="$SCRATCH/calls" NOVA_FLATPAK="$SCRATCH/flatpak"
   TRIES=$SCRATCH/var/lib/nova/browser-tries FAILED=$SCRATCH/var/lib/nova/browser-failed
   mkdir -p "${NOVA_BROWSER_PENDING%/*}" "$NOVA_BIN" "$SCRATCH/bin" "$SCRATCH/run"
   # The build's folder as systemd makes a DynamicUser's CacheDirectory: a
@@ -118,6 +118,32 @@ finished() {
   [ ! -e "$FAILED" ]
   fails grep -q 'systemd-run\|curl' "$CALLS"
   finished
+}
+
+# A browser from Flathub, the system's or the account's, is one too: Chrome
+# beside a Flatpak Firefox would be a second browser nobody asked for.
+@test "a Flatpak browser went in since: the file goes too, and no other Flatpak app counts" {
+  local apps=$NOVA_FLATPAK/exports/share/applications mine=$SCRATCH/home/ada/.local/share/flatpak/exports/share/applications
+  note getent "[[ \$2 == ada ]] && echo 'ada:x:1000:1000:Ada:$SCRATCH/home/ada:/bin/bash'" "$SCRATCH/bin/getent"
+  mkdir -p "$apps" "$mine"
+  printf '[Desktop Entry]\nName=Text\nMimeType=text/plain;x-scheme-handler/mailto;\n' >"$apps/org.example.Text.desktop"
+  # An app that opens no web link is none.
+  run installer
+  [ "$status" -eq 0 ]
+  grep -q 'systemd-run' "$CALLS"
+  [[ $output == *"Chrome is installed"* ]]
+  local entry
+  for entry in "$apps/org.mozilla.firefox.desktop" "$mine/io.gitlab.librewolf-community.desktop"; do
+    rm -rf "$apps"/*firefox* "$mine"/*
+    echo ada >"$NOVA_BROWSER_PENDING"
+    : >"$CALLS"
+    printf '[Desktop Entry]\nName=Web\nMimeType=text/html;x-scheme-handler/http;x-scheme-handler/https\n' >"$entry"
+    run installer
+    [ "$status" -eq 0 ]
+    [[ $output == *"a browser went in since the install ($(basename "$entry" .desktop))"* ]]
+    [ ! -e "$NOVA_BROWSER_PENDING" ]
+    fails grep -q 'systemd-run\|curl' "$CALLS"
+  done
 }
 
 @test "online: built by a user of its own, installed as an update's packages are, remembered for the account, and the file goes" {
