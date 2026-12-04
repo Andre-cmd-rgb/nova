@@ -1470,7 +1470,8 @@ fn novas_wallpaper_is_drawn_again_at_the_screens_size() {
     assert!(redrawn.exists());
     // Two screens, a wide one and a tall one: drawn at the scale the tall
     // one needs, and as large as each one's view of it, so that each shows
-    // the fan as it would alone. Only now does the copy before last go.
+    // the fan as it would alone. The session's display watch runs `sharpen`
+    // when one comes or goes. Only now does the copy before last go.
     s.screens(&[(160, 100, 0), (160, 100, 1)]);
     assert!(s.ok(&["sharpen"]).contains("in the background"));
     let both = s.background_after(&turned);
@@ -1528,7 +1529,7 @@ fn a_copy_gone_with_the_cache_gives_way_to_the_installed_picture() {
         backdrop
     );
 
-    // So do `sharpen` and `set`.
+    // So do `sharpen` (the display watch's) and `set`.
     for again in [&["sharpen"][..], &["set", "nord"]] {
         fs::remove_dir_all(s.root.join("home/.cache/nova")).unwrap();
         s.ok(again);
