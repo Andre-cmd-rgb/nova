@@ -63,6 +63,11 @@
 # tests/unit/tools/workflows.bats checks that CI sets it here, and installs
 # sway and Quickshell.
 #
+# A test that crashes Quickshell fails, and leaves nothing running: its crash
+# handler, which would start a crash reporter that stays open, and start the
+# shell again after a crash past its first 10 seconds, is off
+# (QS_DISABLE_CRASH_HANDLER).
+#
 # No test reaches a bus of the machine's: the system and session bus
 # addresses point at nothing (but a test's own session bus, above), so that
 # Quickshell's Bluetooth, Networking, PipeWire and UPower report no devices
@@ -234,7 +239,7 @@ for test in "${tests[@]}"; do
   # own, as "// zone: America/Santiago".
   zone=$(sed -n 's#^// zone: ##p' "$test" | head -n 1)
   env -i HOME="$work/home" XDG_RUNTIME_DIR="$run" LANG=C.UTF-8 TZ="${zone:-Europe/Rome}" PATH="$work/bin:$work/default:/usr/bin" "${display[@]}" \
-    DBUS_SYSTEM_BUS_ADDRESS="unix:path=$work/no-bus" DBUS_SESSION_BUS_ADDRESS="unix:path=$work/no-bus" \
+    QS_DISABLE_CRASH_HANDLER=1 DBUS_SYSTEM_BUS_ADDRESS="unix:path=$work/no-bus" DBUS_SESSION_BUS_ADDRESS="unix:path=$work/no-bus" \
     NOVA_POWER_SOURCE="$work/power-source" TEST_PLUGINS="$plugins" TEST_PLUGIN_COUNT="$(jq length "$plugins/index.json")" \
     timeout 60 "${session[@]}" "$qs" --no-color -p "$work/shell/$name.qml" >"$work/said" 2>&1 || status=$?
   ((${#stubs[@]} == 0)) || rm -f "${stubs[@]}"
