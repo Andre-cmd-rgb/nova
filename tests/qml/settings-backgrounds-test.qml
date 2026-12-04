@@ -91,10 +91,10 @@ ShellRoot {
   }
 
   Component.onCompleted: listFile.setText(
-    // No thumbnails: each tile says its name.
-    "/n/nord.jpg\t/n/nord.jpg\tnova\t/n/nord.jpg\n"
-    + "/n/white.jpg\t/n/white.jpg\tnova\t/n/white.jpg\n"
-    + test.home + "/Pictures/Wallpapers/sea.jpg\t" + test.home + "/Pictures/Wallpapers/sea.jpg\tuser\t/p/sea.jpg\n")
+    // No thumbnails (nova-theme could make none): each tile says its name.
+    "/n/nord.jpg\t\tnova\t/n/nord.jpg\n"
+    + "/n/white.jpg\t\tnova\t/n/white.jpg\n"
+    + test.home + "/Pictures/Wallpapers/sea.jpg\t\tuser\t/p/sea.jpg\n")
 
   function listed() {
     loader.active = true
