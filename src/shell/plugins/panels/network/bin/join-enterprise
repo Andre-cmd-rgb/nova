@@ -47,8 +47,10 @@
 # turn away), the join takes the profile's checks, its methods (TTLS with
 # PAP, say), its TLS versions and its outer identity into a profile of
 # Nova's own, made as any other, whatever was asked: `unchecked` too, as
-# nothing weaker is joined while they are there. Not its leave to pass a
-# certificate out of its dates (tls-disable-time-checks): with the dates
+# nothing weaker is joined while they are there. Of its phase1-auth-flags,
+# the TLS versions' alone are taken, by name or by bit: one this script
+# does not know could loosen a check. Not its leave to pass a certificate
+# out of its dates (tls-disable-time-checks): with the dates
 # checked, the server is held to more than that profile held it, never
 # less, and one whose certificate is out of date is not confirmed (13).
 # Counting such a profile as checking too little would leave its school's
@@ -666,6 +668,11 @@ copy=$certs/$u.crt ca_from=''
 # methods and outer identity (<method>, <outer>, <checks>), its certificate
 # copied; else by the domain, or not at all, as asked.
 from='' stamp=-1 method=() checks=()
+# NetworkManager's phase1-auth-flags that name TLS versions, by name
+# (libnm's nm-setting-8021x.h): all of them that a join takes.
+declare -A tls_versions=([tls-1-0-disable]=0x1 [tls-1-1-disable]=0x2 [tls-1-2-disable]=0x4 [tls-1-3-disable]=0x10
+  [tls-1-0-enable]=0x20 [tls-1-1-enable]=0x40 [tls-1-2-enable]=0x80 [tls-1-3-enable]=0x100)
+tls_bits=0x1f7
 of_realm() {
   local one
   [[ -n $realm ]] || return 1
@@ -673,7 +680,8 @@ of_realm() {
   return 1
 }
 take() {
-  local key flags
+  local key flags name bits=0
+  local -a names=()
   method=(802-1x.eap "${field[802-1x.eap]}")
   for key in 802-1x.phase2-auth 802-1x.phase2-autheap; do
     [[ -z ${field[$key]-} ]] || method+=("$key" "${field[$key]}")
@@ -694,19 +702,25 @@ take() {
     fi
   done
   # The TLS versions it allows, as nmcli writes flags ("0x5 (tls-1-0-disable,
-  # tls-1-2-disable)", or the names alone): the number, or the names; none
-  # for none. Not its leave to pass a certificate out of its dates
-  # (tls-disable-time-checks, 0x8): the dates are checked (header).
+  # tls-1-2-disable)", the number alone, or the names alone): their bits
+  # alone (tls_versions), as a number; none for none. Not its leave to pass
+  # a certificate out of its dates (tls-disable-time-checks, 0x8): the dates
+  # are checked (header). A bit or a name of anything else is dropped.
   flags=${field[802-1x.phase1-auth-flags]-}
   flags=${flags%% (*} flags=${flags// /}
   if [[ $flags =~ ^0[xX][0-9a-fA-F]+$ ]]; then
-    printf -v flags '0x%x' $((flags & ~0x8))
+    bits=$((flags))
   elif [[ $flags =~ ^[0-9]+$ ]]; then
-    flags=$((10#$flags & ~8))
+    bits=$((10#$flags))
   else
-    flags=,$flags, flags=${flags//,tls-disable-time-checks,/,} flags=${flags#,} flags=${flags%,}
+    IFS=, read -r -a names <<<"$flags"
+    for name in "${names[@]}"; do
+      [[ -z $name || -z ${tls_versions[$name]-} ]] || bits=$((bits | ${tls_versions[$name]}))
+    done
   fi
-  [[ $flags =~ ^(|0|0x0|none)$ ]] || checks+=(802-1x.phase1-auth-flags "$flags")
+  bits=$((bits & tls_bits))
+  printf -v flags '0x%x' "$bits"
+  ((bits == 0)) || checks+=(802-1x.phase1-auth-flags "$flags")
 }
 while IFS= read -r uuid; do
   classify "$uuid"
