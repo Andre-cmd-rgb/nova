@@ -56,6 +56,8 @@ RAM_JOIN=$((1 << 20))
 # Why the firmware did not take the list the last time, for nova doctor; gone
 # once it does.
 RAM_REFUSED=$STATE/$RAM_REFUSED_FILE
+# What of the patch the firmware's list leaves out, as last said: said once.
+RAM_LEFT_OUT=$STATE/patch-ram-left-out
 # What apply does once the files are in: rebuild the boot entries, and save
 # the memory patch's list into the firmware, unless the installer builds the
 # entries next (ram-restore), from the list it just read there.
@@ -326,16 +328,22 @@ add() { # <folder>...
 }
 
 remove() { # <name>...
-  local name id forget=false
+  local name id forget=false rc
   # The memory patch takes the list in the firmware with it, which would
   # bring it back at a reinstall: this computer's, a damaged one, or none
   # left but the list. Another computer's leaves this one's list, and a
-  # portable Nova never touches the firmware of the computer it starts.
+  # portable Nova never touches the firmware of the computer it starts. A
+  # list in a newer form, a newer Nova's, stays (ram_forget).
   if [[ " $* " == *" ram "* && ! -e $PORTABLE ]] && { [[ ! -d $RAM ]] || ! read_patch "$RAM" || ram_here; }; then
     forget=true
   fi
   for name; do
-    [[ $name == ram && ! -d $RAM ]] && $forget && [[ -e $(ram_efi_file) ]] && continue
+    if [[ $name == ram && ! -d $RAM ]] && $forget && [[ -e $(ram_efi_file) ]]; then
+      rc=0
+      ram_firmware >/dev/null || rc=$?
+      ((rc != 2)) || die "$(ram_newer_left)"
+      continue
+    fi
     valid_name "$name" && [[ -d $PATCHES/$name ]] || die "there is no patch named $name"
   done
   for name; do
@@ -611,17 +619,29 @@ ram_here() {
 # Nova, whose computer is anyone's, nor where the computer did not start Nova
 # through EFI; nor over a list in a newer form, a newer Nova's.
 ram_save() {
-  local had patch want file data error rc=0 line
+  local had patch want file data error rc=0 line left said
   [[ -d $(ram_efivars) ]] && ram_here || return 0
   had=$(ram_firmware) || rc=$?
-  if ((rc == 2)); then
-    echo "This computer's firmware lists bad memory in a newer form than this Nova reads, so it is left as it is: nova update brings the newer Nova."
-    return 0
-  fi
+  case $rc in
+    0 | 1) ;; # none, or one Nova did not write: written over
+    2)
+      echo "This computer's firmware lists bad memory in a newer form than this Nova reads, so it is left as it is: nova update brings the newer Nova."
+      return 0
+      ;;
+    *)
+      echo "Could not read the list of bad memory in this computer's firmware, so it is left as it is."
+      return 0
+      ;;
+  esac
   patch=$(ram_ranges | ram_merge 0)
-  while IFS= read -r line; do
-    [[ -z $line ]] || echo "Left out of this computer's firmware's list, so a reinstall would lose it: $line."
-  done < <(ram_left_out "$patch")
+  # Said when it changes, not at every apply; nova doctor says it each time.
+  left=$(ram_left_out "$patch")
+  if [[ $left != "$(cat -- "$RAM_LEFT_OUT" 2>/dev/null)" ]]; then
+    while IFS= read -r line; do
+      [[ -z $line ]] || echo "Left out of this computer's firmware's list, so a reinstall would lose it: $line."
+    done <<<"$left"
+    if [[ -n $left ]]; then printf '%s\n' "$left" >"$RAM_LEFT_OUT"; else rm -f -- "$RAM_LEFT_OUT"; fi
+  fi
   want=$({ echo "$had"; ram_keepable "$patch"; } | ram_merge 0)
   [[ -n $want && $want != "$(ram_merge 0 <<<"$had")" ]] || return 0
   if ! ram_within "$want"; then
@@ -636,16 +656,16 @@ ram_save() {
   # 0x7), then the list.
   { printf '\x07\x00\x00\x00'; ram_firmware_value "$want"; } >"$data"
   # efivarfs marks a variable it does not know of immutable, against a stray
-  # rm: unmarked to be written, then marked again, with neither Ctrl+C nor a
-  # shutdown between, and nothing between that can stop the script (the
-  # reason kept for nova doctor is let fail). It takes the value in a single
-  # write, which dd gives it, into the file as it is (efivarfs cannot
-  # truncate one).
-  trap '' INT TERM HUP
+  # rm: unmarked to be written, then marked again, with neither Ctrl+C, a
+  # shutdown nor a terminal gone (SIGPIPE) between, and nothing between that
+  # can stop the script: the reason kept for nova doctor is let fail, and
+  # what happened is said only after. It takes the value in a single write,
+  # which dd gives it, into the file as it is (efivarfs cannot truncate one).
+  trap '' INT TERM HUP PIPE
   [[ ! -e $file ]] || chattr -i -- "$file" 2>/dev/null || true
   if error=$(dd if="$data" of="$file" bs="$(stat -c %s -- "$data")" count=1 conv=notrunc status=none 2>&1); then
     rm -f -- "$RAM_REFUSED" 2>/dev/null || true
-    echo "The list is in this computer's firmware too, so a reinstall keeps it."
+    said="The list is in this computer's firmware too, so a reinstall keeps it."
   else
     case ${error##*: } in
       *"No space left"*) error="its store is full" ;;
@@ -653,28 +673,37 @@ ram_save() {
       *) error="it said: ${error##*: }" ;;
     esac
     { printf '%s\n' "$error" >"$RAM_REFUSED"; } 2>/dev/null || true
-    echo "This computer's firmware did not take the list ($error), so a reinstall would lose it: nova patch export saves it."
+    said="This computer's firmware did not take the list ($error), so a reinstall would lose it: nova patch export saves it."
   fi
   [[ ! -e $file ]] || chattr +i -- "$file" 2>/dev/null || true
-  trap - INT TERM HUP
+  trap - INT TERM HUP PIPE
   rm -f -- "$data"
+  echo "$said"
 }
 
-# The list in the firmware, gone with the memory patch.
+# The list in the firmware, gone with the memory patch; one in a newer form,
+# a newer Nova's, stays, with how to clear it by hand.
 ram_forget() {
-  local file
+  local file rc=0 said
   file=$(ram_efi_file)
-  rm -f -- "$RAM_REFUSED"
+  rm -f -- "$RAM_REFUSED" "$RAM_LEFT_OUT"
   [[ -e $file ]] || return 0
-  trap '' INT TERM HUP
+  ram_firmware >/dev/null || rc=$?
+  if ((rc == 2)); then
+    said=$(ram_newer_left)
+    echo "${said^}"
+    return 0
+  fi
+  trap '' INT TERM HUP PIPE
   chattr -i -- "$file" 2>/dev/null || true
   if rm -f -- "$file" 2>/dev/null && [[ ! -e $file ]]; then
-    echo "Removed the list of bad memory from this computer's firmware"
+    said="Removed the list of bad memory from this computer's firmware"
   else
     chattr +i -- "$file" 2>/dev/null || true
-    echo "Could not remove the list of bad memory from this computer's firmware: a reinstall brings the memory patch back"
+    said="Could not remove the list of bad memory from this computer's firmware: a reinstall brings the memory patch back"
   fi
-  trap - INT TERM HUP
+  trap - INT TERM HUP PIPE
+  echo "$said"
 }
 
 # At every start: the bad memory this start's boot entry does not keep out of
@@ -698,6 +727,7 @@ ram_restore() {
   local firmware merged rc=0
   firmware=$(ram_firmware) || rc=$?
   ((rc != 2)) || die "the list of bad memory in this computer's firmware is in a newer form than this Nova reads, so none is carried over"
+  ((rc != 3)) || die "the list of bad memory in this computer's firmware could not be read, so none is carried over"
   ((rc == 0)) || die "the list of bad memory in this computer's firmware is damaged, so none is carried over"
   [[ -n $firmware ]] || return 0
   ram_ready

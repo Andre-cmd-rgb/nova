@@ -66,6 +66,21 @@ firmware_value() {
 }
 firmware_attributes() { od -An -tx1 -N4 "$VAR" | tr -d ' \n'; }
 
+# The firmware's map of the memory, as /sys/firmware/memmap has it: a folder
+# an entry, its end the last byte's address.
+memory_map() { # start end type...
+  local n=0 entry
+  while (($#)); do
+    entry=$NOVA_SYS/firmware/memmap/$n
+    mkdir -p "$entry"
+    printf '%s\n' "$1" >"$entry/start"
+    printf '%s\n' "$2" >"$entry/end"
+    printf '%s\n' "$3" >"$entry/type"
+    shift 3
+    n=$((n + 1))
+  done
+}
+
 # What was written to soft_offline_page, a line a page.
 offlined() { cat "$OFFLINE"; }
 
@@ -162,22 +177,55 @@ offlined() { cat "$OFFLINE"; }
 }
 
 @test "Ctrl+C, a TERM or a hangup while the variable is unmarked do not stop the write" {
-  # dd signals nova-patch-apply, as a Ctrl+C or a shutdown would, then writes.
+  # dd signals nova-patch-apply, then writes: a Ctrl+C's INT to the whole
+  # of the terminal's group of processes (nova patch's own, here: setsid
+  # gives it one, apart from the tests'), which bash heeds only once what it
+  # waits on ends of it; a shutdown's TERM and a hangup's HUP to the script
+  # itself, the outermost of its processes ($(...) runs dd from a copy of
+  # it, with the same command line).
   cat >"$SCRATCH/bin/dd" <<EOF
 #!/bin/bash
 echo "dd \$*" >>"$CALLS"
-p=\$PPID
-while ((p > 1)) && [[ \$(tr '\\0' ' ' </proc/\$p/cmdline) != *nova-patch-apply* ]]; do p=\$(ps -o ppid= -p "\$p" | tr -d ' '); done
-((p > 1)) && kill -INT "\$p" && kill -TERM "\$p" && kill -HUP "\$p"
+p=\$PPID script=''
+while ((p > 1)); do
+  [[ \$(tr '\\0' ' ' </proc/\$p/cmdline) != *nova-patch-apply* ]] || script=\$p
+  p=\$(ps -o ppid= -p "\$p" | tr -d ' ')
+done
+group=\$(ps -o pgid= -p "\$script" | tr -d ' ')
+[[ -n \$script && \$group != "$(ps -o pgid= -p $$ | tr -d ' ')" ]] || exit 1
+echo "signalled \$script and group \$group" >>"$CALLS"
+kill -INT -- "-\$group"; kill -TERM "\$script"; kill -HUP "\$script"
 args=(); for a; do [[ \$a == conv=notrunc ]] || args+=("\$a"); done
 exec $(command -v -p dd) "\${args[@]}"
 EOF
-  run nova_patch ram 0x65c5f4e18
+  # INT heeded, as from a terminal: a run started in the background has it
+  # ignored, which a script cannot undo.
+  run env --default-signal=INT setsid -w "$REPO_ROOT/src/patch/bin/nova-patch" ram 0x65c5f4e18
   [ "$status" -eq 0 ]
+  grep -qE '^signalled [0-9]+ and group [0-9]+$' "$CALLS"
   [[ $output == *"The list is in this computer's firmware too, so a reinstall keeps it."* ]]
   [ "$(firmware_value)" = 'memmap=4K$0x65c5f4000' ]
   [ "$(grep chattr "$CALLS")" = "chattr +i -- $VAR" ]
   grep -qx limine-update "$CALLS"
+}
+
+@test "a terminal gone in the middle of the write stops nothing before the variable is marked again" {
+  # What reads nova-patch-apply's output goes away while dd writes, so
+  # whatever it says next finds no reader (SIGPIPE, or a failed write).
+  cat >"$SCRATCH/bin/dd" <<EOF
+#!/bin/bash
+echo "dd \$*" >>"$CALLS"
+reader=\$(<"$SCRATCH/reader")
+kill "\$reader"
+for _ in {1..100}; do kill -0 "\$reader" 2>/dev/null || break; sleep 0.05; done
+args=(); for a; do [[ \$a == conv=notrunc ]] || args+=("\$a"); done
+exec $(command -v -p dd) "\${args[@]}"
+EOF
+  # SIGPIPE as a terminal has it, whatever this run inherited.
+  run env --default-signal=PIPE bash -c '"$1" ram-set 0x65c5f4e18 | { echo "$BASHPID" >"$2/reader"; exec cat >"$2/out"; }' _ "$NOVA_PATCH_APPLY" "$SCRATCH"
+  grep -q '^dd ' "$CALLS"
+  [ "$(firmware_value)" = 'memmap=4K$0x65c5f4000' ]
+  [ "$(grep chattr "$CALLS")" = "chattr +i -- $VAR" ]
 }
 
 @test "more than the firmware's list holds is said, and not written" {
@@ -209,6 +257,29 @@ EOF
   [[ $output == *"Left out of this computer's firmware's list, so a reinstall would lose it: 0x900000000-0x900000fff, past the end of this computer's memory, 0x880000000."* ]]
   [[ $output == *"The list is in this computer's firmware too, so a reinstall keeps it."* ]]
   [ "$(firmware_value)" = 'memmap=4K$0x65c5f4000' ]
+  # Said once, not at every change.
+  run apply apply
+  [ "$status" -eq 0 ]
+  [[ $output != *"Left out"* ]]
+  run nova_patch ram 0x1d4e1a008
+  [[ $output != *"Left out"* ]]
+  [ "$(firmware_value)" = $'memmap=4K$0x1d4e1a000\nmemmap=4K$0x65c5f4000' ]
+}
+
+@test "the end of the memory is the firmware's map's, which memmap= leaves as it was" {
+  # The firmware's map; the kernel's, with its last page kept out of use by
+  # memmap=, no longer RAM there.
+  memory_map 0x0 0x9efff 'System RAM' 0x9f000 0xfffff Reserved 0x100000 0x6fffffff 'System RAM' \
+    0x70000000 0x7fffffff Reserved 0x100000000 0x87fffffff 'System RAM'
+  printf '%s\n' '00001000-0009ffff : System RAM' '00100000-6fffffff : System RAM' \
+    '100000000-87fffefff : System RAM' '87ffff000-87fffffff : Reserved' >"$NOVA_PROC/iomem"
+  firmware_list 'memmap=4K$0x87ffff000'
+  run apply ram-restore
+  [ "$status" -eq 0 ]
+  [ "$(ram_conf)" = 'KERNEL_CMDLINE[default]+=" memmap=4K$0x87ffff000"' ]
+  run nova_patch ram 0x880000000
+  [ "$status" -eq 1 ]
+  [[ $output == *"'0x880000000' is past the end of this computer's memory, 0x880000000"* ]]
 }
 
 @test "pages this start's boot entry keeps out of use already are left alone" {
@@ -330,7 +401,8 @@ EOF
   firmware_list "memmap=4K\$0x65c5f${six}000"
   LC_ALL=$locale run apply ram-restore
   [ "$status" -eq 1 ]
-  [[ $output == *"the list of bad memory in this computer's firmware is damaged"* ]]
+  # Not read as hex at all: no error of bash's arithmetic first.
+  [ "$output" = "nova-patch-apply: the list of bad memory in this computer's firmware is damaged, so none is carried over" ]
   LC_ALL=$locale run nova_patch ram "0x65c5f${six}e18"
   [ "$status" -eq 1 ]
   [[ $output == *"is not a memory address"* ]]
@@ -410,6 +482,59 @@ EOF
   [ "$status" -eq 0 ]
   [[ $output == *"Removed ram"* ]]
   [ ! -e "$VAR" ]
+}
+
+@test "nova patch remove ram leaves a list in a newer form, and says how to clear it" {
+  local form
+  for form in 'nova-bad-memory 2' 'nova-bad-memory 2 checksum=ab12' 'nova-bad-memory'; do
+    { printf '\x07\x00\x00\x00'; printf '%s\n' "$form" 'bad 0x65c5f4000 4K'; } >"$VAR"
+    cp "$VAR" "$SCRATCH/newer"
+    # The list alone: nothing Nova removes.
+    run nova_patch remove ram
+    [ "$status" -eq 1 ]
+    [[ $output == *"the list of bad memory in this computer's firmware is in a newer form than this Nova reads, so it is left as it is; to clear it anyway:"$'\n'"  sudo chattr -i /sys/firmware/efi/efivars/NovaBadMemory-$GUID"$'\n'"  sudo rm /sys/firmware/efi/efivars/NovaBadMemory-$GUID"* ]] ||
+      { echo "$form: $output"; false; }
+    cmp "$VAR" "$SCRATCH/newer"
+    # With the patch: the patch goes, the list stays.
+    nova_patch ram 0x1d4e1a008
+    run nova_patch remove ram
+    [ "$status" -eq 0 ]
+    [[ $output == *"Removed ram"* ]]
+    [[ $output == *"The list of bad memory in this computer's firmware is in a newer form than this Nova reads, so it is left as it is; to clear it anyway:"* ]]
+    cmp "$VAR" "$SCRATCH/newer"
+  done
+  fails grep -q 'chattr -i' "$CALLS"
+  # A damaged list in this form goes.
+  firmware_list 'memmap=4K$0x65c5f4000' 'quiet'
+  run nova_patch remove ram
+  [ "$status" -eq 0 ]
+  [ ! -e "$VAR" ]
+}
+
+@test "a list that is there but cannot be read is left as it is" {
+  # A read that fails, as an I/O error from the firmware would.
+  mkdir "$VAR"
+  run nova_patch ram 0x65c5f4e18
+  [ "$status" -eq 0 ]
+  [[ $output == *"Could not read the list of bad memory in this computer's firmware, so it is left as it is."* ]]
+  [ -d "$VAR" ]
+  fails grep -qE '^(dd|chattr) ' "$CALLS"
+  run apply ram-restore
+  [ "$status" -eq 1 ]
+  [[ $output == *"could not be read, so none is carried over"* ]]
+}
+
+@test "a NUL in the list ends a line, as a newline does" {
+  # One after the list, as a C string ends: read.
+  { printf '\x07\x00\x00\x00'; printf 'nova-bad-memory 1\nmemmap=4K$0x65c5f4000\n\0'; } >"$VAR"
+  run apply ram-restore
+  [ "$status" -eq 0 ]
+  [ "$(ram_conf)" = 'KERNEL_CMDLINE[default]+=" memmap=4K$0x65c5f4000"' ]
+  # One inside a line: no line Nova writes.
+  { printf '\x07\x00\x00\x00'; printf 'nova-bad-memory 1\nmemmap=4K\0$0x1d4e1a000\n'; } >"$VAR"
+  run apply ram-restore
+  [ "$status" -eq 1 ]
+  [[ $output == *"the list of bad memory in this computer's firmware is damaged"* ]]
 }
 
 @test "a list the firmware will not let go of keeps its mark against a stray rm" {

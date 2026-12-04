@@ -54,11 +54,21 @@ RAM_KERNEL_TO=$((128 << 20))
 # shellcheck disable=SC2034
 RAM_REFUSED_FILE=patch-ram-firmware
 
-# The firmware's variables (efivarfs): $SYS's, unless what sources this names
-# others after it does (the installer: the live system's).
-RAM_EFIVARS=''
+# The firmware's variables (efivarfs), and its map of the memory: $SYS's,
+# unless what sources this names others after it does (the installer: the
+# live system's).
+RAM_EFIVARS='' RAM_MEMORY_MAP=''
 ram_efivars() { printf '%s' "${RAM_EFIVARS:-$SYS/firmware/efi/efivars}"; }
 ram_efi_file() { printf '%s/%s' "$(ram_efivars)" "$RAM_EFI_VAR"; }
+ram_memory_map() { printf '%s' "${RAM_MEMORY_MAP:-$SYS/firmware/memmap}"; }
+
+# What clears a list in a newer form, which this Nova leaves as it is: the
+# commands docs/patches.md gives, from any Linux started through EFI.
+ram_newer_left() {
+  local var=/sys/firmware/efi/efivars/$RAM_EFI_VAR
+  printf '%s\n' "the list of bad memory in this computer's firmware is in a newer form than this Nova reads, so it is left as it is; to clear it anyway:" \
+    "  sudo chattr -i $var" "  sudo rm $var"
+}
 
 # The ranges of the memmap=<size>$<address> options in what is read, as the
 # kernel reads them: a size in bytes, or in K, M or G, at an address in hex
@@ -140,16 +150,27 @@ ram_addresses() { # <ranges>
   echo "${words[*]}"
 }
 
-# Where this computer's memory ends, from the kernel's map of it ($PROC/iomem);
-# nothing where the map cannot be read, as by anyone but root, who sees 0s.
+# Where this computer's memory ends: from the firmware's map of it
+# (ram_memory_map, an entry a folder, which anyone can read, and which
+# memmap= leaves as the firmware gave it), or else from the kernel's
+# ($PROC/iomem, where a memmap= range at the very end is no longer RAM, and
+# which shows 0s to anyone but root); nothing where neither can be read.
 ram_top() {
-  local LC_ALL=C line end top=0
-  [[ -r $PROC/iomem ]] || return 0
-  while IFS= read -r line; do
-    [[ $line =~ ^[[:space:]]*[0-9a-f]+-([0-9a-f]+)\ :\ System\ RAM$ ]] || continue
-    end=$((16#${BASH_REMATCH[1]} + 1))
+  local LC_ALL=C entry line end top=0
+  for entry in "$(ram_memory_map)"/*; do
+    [[ -r $entry/type && -r $entry/end && $(<"$entry/type") == "System RAM" ]] || continue
+    end=$(<"$entry/end")
+    [[ $end =~ ^0x[0-9a-f]{1,13}$ ]] || continue
+    end=$((end + 1))
     ((end <= top)) || top=$end
-  done <"$PROC/iomem"
+  done
+  if ((top == 0)) && [[ -r $PROC/iomem ]]; then
+    while IFS= read -r line; do
+      [[ $line =~ ^[[:space:]]*[0-9a-f]+-([0-9a-f]+)\ :\ System\ RAM$ ]] || continue
+      end=$((16#${BASH_REMATCH[1]} + 1))
+      ((end <= top)) || top=$end
+    done <"$PROC/iomem"
+  fi
   ((top <= 1 << 20)) || echo "$top"
 }
 
@@ -209,9 +230,9 @@ ram_listable() { # <ranges>
 # The list in the firmware, as "start end" lines; nothing where there is none.
 # Fails, printing nothing: 1 for a list Nova would not have written (anything
 # but memmap=<KiB>K$0x<address> lines under the form's, more than 4092 bytes,
-# or what ram_listable refuses), 2 for one in a newer form. Any user can read
-# it (the kernel slows a reader who is not root to one read every 50 ms past
-# 100 a second), and a read that fails is taken for none.
+# or what ram_listable refuses), 2 for one in a newer form, 3 for one that is
+# there but could not be read. Any user can read it (the kernel slows a reader
+# who is not root to one read every 50 ms past 100 a second).
 ram_firmware() {
   local LC_ALL=C file text line first=true ranges=''
   file=$(ram_efi_file)
@@ -219,7 +240,7 @@ ram_firmware() {
   # Four bytes of attributes, then the value: a few hundred bytes, never more
   # than 4092, so a longer one is no list of Nova's, not one to cut short. A
   # NUL ends a line, as a newline does.
-  text=$({ head -c 4097 -- "$file" | tail -c +5 | tr '\0' '\n'; } 2>/dev/null && echo .) || return 0
+  text=$(set -o pipefail; { head -c 4097 -- "$file" | tail -c +5 | tr '\0' '\n'; } 2>/dev/null && echo .) || return 3
   text=${text%.}
   ((${#text} <= 4092)) || return 1
   while IFS= read -r line; do
