@@ -39,3 +39,10 @@ user_setting() { # unit property
   [ "$(user_setting app.slice CPUWeight)" = 18446744073709551615 ]
 }
 
+@test "what the computer sends is paced by BBR, whose module is loaded before the setting" {
+  local root=$SCRATCH/root
+  grep -qx 'net.ipv4.tcp_congestion_control = bbr' "$root/usr/lib/sysctl.d/90-nova.conf"
+  grep -qx 'tcp_bbr' "$root/usr/lib/modules-load.d/nova-tcp-bbr.conf"
+  # Nova's kernel builds it (Arch's linux and linux-lts do too).
+  grep -qx 'CONFIG_TCP_CONG_BBR=[ym]' "$REPO_ROOT/packaging/linux-nova/config.x86_64"
+}

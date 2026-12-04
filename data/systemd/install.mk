@@ -2,8 +2,8 @@
 # restart without a hardware watchdog (system.conf.d), the
 # memory setup (zram, the reclaim sysctls and the reserve nova-memory-reserve
 # sizes at boot, systemd-oomd), the desktop's larger share of the CPU
-# (session.slice.d, docs/performance.md), and the ntsync
-# module Wine and Proton use, loaded at boot. The monitor
+# (session.slice.d, docs/performance.md), BBR for what the computer sends
+# (with its module), and the ntsync module Wine and Proton use, loaded at boot. The monitor
 # recovery, the speaker tuning's login check, the look for failed services
 # and the check of Flatpak's NVIDIA runtime (nova-flatpak-gl) are on for
 # everyone (the lock before sleep and Bluetooth pairing's questions are
@@ -54,5 +54,6 @@ install-systemd:
 	install -Dm755 data/systemd/nova-memory-reserve $(DESTDIR)$(NOVA_LIB)/nova-memory-reserve
 	install -Dm644 data/systemd/system/sysctl-memory-reserve.conf $(DESTDIR)$(SYSTEMD_SYSTEM)/systemd-sysctl.service.d/10-nova-memory-reserve.conf
 	install -Dm644 data/systemd/modules-load.d/nova-ntsync.conf $(DESTDIR)$(PREFIX)/lib/modules-load.d/nova-ntsync.conf
+	install -Dm644 data/systemd/modules-load.d/nova-tcp-bbr.conf $(DESTDIR)$(PREFIX)/lib/modules-load.d/nova-tcp-bbr.conf
 	install -Dm644 data/systemd/tmpfiles.d/nova.conf $(DESTDIR)$(PREFIX)/lib/tmpfiles.d/nova.conf
 	install -Dm644 data/systemd/tmpfiles.d/nova-huge-pages.conf $(DESTDIR)$(PREFIX)/lib/tmpfiles.d/nova-huge-pages.conf
