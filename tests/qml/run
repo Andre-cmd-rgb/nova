@@ -85,6 +85,8 @@ chmod 700 "$work/run"
 printf '#!/bin/sh\nexit 1\n' >"$work/default/hyprctl"
 chmod +x "$work/default/hyprctl"
 for d in Commons Ui services plugins; do ln -s "$root/usr/share/nova/shell/$d" "$work/shell/$d"; done
+# What tests share (lib/Waiter.qml, a wait for a condition), beside each.
+ln -s "$here/lib" "$work/shell/lib"
 
 # Starts sway on its headless backend, the way tools/shell-smoke does, and
 # sets <socket> to the display it opened; false when it gives none, and then

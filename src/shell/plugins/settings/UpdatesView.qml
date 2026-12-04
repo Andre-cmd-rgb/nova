@@ -47,6 +47,9 @@ Section {
   readonly property var summary: Model.summary(status, check, alive)
   readonly property real fraction: run.fraction
   readonly property string available: running ? "" : Model.availableVersion(check)
+  // What a failed run left undone, and whether its output shows.
+  readonly property string leftOver: Model.leftOver(status, alive)
+  readonly property bool logShown: details && (running || ended)
 
   spacing: Style.space(8)
 
@@ -161,11 +164,14 @@ Section {
     }
   }
 
-  // How far it is; while that is not known (an app building, the password
-  // asked for), the line stands still and the words under it say why.
+  // The run, joined under Nova's row: how far it is, a piece sweeping along
+  // the line while that is not known (an app building, the password asked
+  // for); what a failed run left undone; and its output under Details. The
+  // block's visible is bound to what its parts' are, not to theirs: a part
+  // reads as hidden while the block is (tools/lint-patterns, visible).
   Block {
     joined: true
-    visible: line.visible || leftOver.visible || log.visible
+    visible: root.running || root.leftOver !== "" || root.logShown
 
     ProgressLine {
       id: line
@@ -175,15 +181,15 @@ Section {
     }
 
     Caption {
-      id: leftOver
+      id: leftOverWords
       width: parent.width
-      text: Model.leftOver(root.status, root.alive)
-      visible: text.length > 0
+      text: root.leftOver
+      visible: root.leftOver !== ""
     }
 
     Output {
       id: log
-      visible: root.details && (root.running || root.ended)
+      visible: root.logShown
       text: root.logText
       follow: true
     }
