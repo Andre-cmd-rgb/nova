@@ -156,3 +156,27 @@ View.qml:12
 View.qml:19
 Q
 }
+
+@test "the check finds a section's title drawn outside a Section, which stands at the page's edge" {
+  setup_scratch
+  mkdir -p "$SCRATCH/settings"
+  # Found: 3 (a title of its own). Not: 1 in Section.qml, where titles are
+  # drawn; 6 (meant, said above).
+  printf 'Column {\n  PanelSectionHeader { text: "" }\n}\n' >"$SCRATCH/settings/Section.qml"
+  cat >"$SCRATCH/settings/View.qml" <<'Q'
+Column {
+  Section { title: "TOP" }
+  PanelSectionHeader { text: "MOST USED" }
+  Column {
+    // settings-rows: a caption over a chart, not a section
+    PanelSectionHeader { text: "CHART" }
+  }
+}
+Q
+  run found "$SCRATCH/settings"
+  teardown_scratch
+  [ "$status" -eq 0 ]
+  diff <(printf '%s\n' "$output" | cut -d: -f1-2) - <<'Q'
+View.qml:3
+Q
+}

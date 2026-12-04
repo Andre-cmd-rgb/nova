@@ -20,6 +20,11 @@
 # elsewhere (a type in <quiet>: SettingsSheet, the files whose root is one
 # or a QtObject) draw nothing there, and pass.
 #
+# A PanelSectionHeader anywhere but in Section.qml: a section's title is
+# drawn by its Section, in the column of the page's text, which a title of
+# its own would not stand in (Screen Time's "MOST USED" stood at the
+# page's edge, 13 px left of every other title).
+#
 # One meant says why in a `// settings-rows: <why>` comment on the line
 # above (Displays' banner that asks to keep new settings). Strings and
 # comments are left out. POSIX awk.
@@ -95,6 +100,9 @@ END { finish() }
         k = ++kids[o]
         kidType[o, k] = type; kidLine[o, k] = FNR; kidMeant[o, k] = allowed
       }
+      # A title drawn by itself, not by a Section, stands at the page's edge.
+      if (type == "PanelSectionHeader" && FILENAME !~ /(^|\/)Section\.qml$/ && !allowed)
+        printf "%s:%d: a PanelSectionHeader outside Section.qml stands at the page's edge: give its title to a Section, a bare one if it holds no row\n", FILENAME, FNR
       if ((type == "Toggle" || type == "Line") && depth > 0) {
         held = 0
         for (d = 1; d <= depth; d++)

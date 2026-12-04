@@ -140,312 +140,318 @@ Item {
     return parts.join("  ·  ")
   }
 
-  Column {
+  // A bare Section: its pieces stand in the column of the page's text,
+  // as the titles of the sections under it do (Section.qml).
+  Section {
     id: content
     width: parent.width
-    spacing: Style.space(16)
 
-    // ---- header ---------------------------------------------------
-    Item {
+    Column {
       width: parent.width
-      implicitHeight: Math.max(titleBlock.implicitHeight, rangePicker.implicitHeight)
+      spacing: Style.space(16)
 
-      Column {
-        id: titleBlock
-        anchors.left: parent.left
-        anchors.top: parent.top
-        spacing: Style.space(2)
+      // ---- header ---------------------------------------------------
+      Item {
+        width: parent.width
+        implicitHeight: Math.max(titleBlock.implicitHeight, rangePicker.implicitHeight)
+
+        Column {
+          id: titleBlock
+          anchors.left: parent.left
+          anchors.top: parent.top
+          spacing: Style.space(2)
+          Text {
+            textFormat: Text.PlainText
+            text: root.headline
+            color: Commons.Color.foreground
+            font.family: Style.font.family
+            font.pixelSize: Style.font.displayLarge
+          }
+
+          Text {
+            textFormat: Text.PlainText
+            width: Math.max(1, titleBlock.parent.width - rangePicker.width - Style.space(16))
+            wrapMode: Text.WordWrap
+            text: root.subtitle
+            color: Commons.Color.quieter(Commons.Color.foreground, Commons.Color.background, 0.5)
+            font.family: Style.font.family
+            font.pixelSize: Style.font.bodySmall
+          }
+        }
+
+        ButtonGroup {
+          id: rangePicker
+          anchors.right: parent.right
+          anchors.top: parent.top
+          value: root.range
+          options: [
+            { label: "Today", value: "today" },
+            { label: "Week", value: "week" }
+          ]
+          foreground: Commons.Color.foreground
+          accent: Commons.Color.accent
+          fontFamily: Style.font.family
+          fontSize: Style.font.bodySmall
+          tabStop: false
+          onChanged: function (value) { root.rangePicked(value) }
+        }
+      }
+
+      // ---- chart ----------------------------------------------------
+      //
+      // One component for both ranges: 24 hours of today, or one bar per
+      // day of the week. Every column shares a scale taken from the
+      // tallest, so the shape is readable on a quiet day too.
+      Item {
+        id: chartArea
+        width: parent.width
+        implicitHeight: Style.space(170)
+
+        // The columns and the scale they are drawn against come out of one
+        // binding, deliberately. Held apart, they are two bindings over the
+        // same data with no guaranteed order between them: the moment the
+        // first reading arrives, a column can be re-evaluated against the
+        // scale of the empty chart it replaces — a bar hundreds of times the
+        // height of the chart, over the header and off the page, until
+        // the scale catches up a frame later.
+        readonly property var chart: {
+          var rows = root.weekly ? root.days : root.hours
+          var values = []
+          for (var i = 0; i < rows.length; i++)
+            values.push(Number(rows[i].watts || 0))
+          var peak = 1
+          for (var j = 0; j < values.length; j++) peak = Math.max(peak, values[j])
+          return { values: values, peak: peak, rows: rows }
+        }
+        readonly property int columns: chart.values.length
+        readonly property real gap: root.weekly ? Style.space(10) : Style.space(3)
+        readonly property real columnWidth: columns > 0
+          ? Math.max(1, (width - gap * (columns - 1)) / columns)
+          : 0
+        property int hoveredIndex: -1
+
+        function columnLabel(index) {
+          var row = chart.rows[index]
+          if (!row) return ""
+          var when = root.weekly
+            ? row.label + " " + String(row.date).slice(5)
+            : (row.hour < 10 ? "0" : "") + row.hour + ":00"
+          if (Number(row.awake || 0) <= 0) return when + "  ·  not on battery"
+          return when + "  ·  " + root.formatDuration(row.awake) + " on battery"
+        }
+
+        // One readout for the whole chart rather than a popup per column:
+        // no popups, and it cannot fall off the edge.
         Text {
           textFormat: Text.PlainText
-          text: root.headline
-          color: Commons.Color.foreground
+          anchors.right: parent.right
+          anchors.top: parent.top
+          visible: chartArea.hoveredIndex >= 0 && chartArea.hoveredIndex < chartArea.columns
+          text: {
+            if (!visible) return ""
+            var label = chartArea.columnLabel(chartArea.hoveredIndex)
+            var value = chartArea.chart.values[chartArea.hoveredIndex]
+            return value > 0 ? label + "  ·  " + root.formatWatts(value) : label
+          }
+          color: Commons.Color.quieter(Commons.Color.foreground, Commons.Color.background, 0.7)
           font.family: Style.font.family
-          font.pixelSize: Style.font.displayLarge
+          font.pixelSize: Style.font.caption
         }
 
         Text {
           textFormat: Text.PlainText
-          width: Math.max(1, titleBlock.parent.width - rangePicker.width - Style.space(16))
+          anchors.left: parent.left
+          anchors.top: parent.top
+          visible: chartArea.columns > 0
+          text: root.formatWatts(chartArea.chart.peak)
+          color: Commons.Color.quieter(Commons.Color.foreground, Commons.Color.background, 0.35)
+          font.family: Style.font.family
+          font.pixelSize: Style.font.caption
+        }
+
+        Row {
+          id: chartRow
+          anchors.left: parent.left
+          anchors.right: parent.right
+          anchors.top: parent.top
+          anchors.topMargin: Style.space(18)
+          anchors.bottom: axisRow.top
+          spacing: chartArea.gap
+
+          Repeater {
+            model: chartArea.columns
+
+            delegate: Item {
+              id: column
+              required property int index
+              readonly property real value: chartArea.chart.values[index] || 0
+              // A share of the track, never more than all of it.
+              readonly property real fill: value > 0
+                ? Math.min(1, value / chartArea.chart.peak)
+                : 0
+              readonly property bool isNow: root.weekly
+                ? index === chartArea.columns - 1
+                : index === new Date().getHours()
+
+              width: chartArea.columnWidth
+              height: chartRow.height
+
+              // The track keeps every column present at full height, so an
+              // hour spent plugged in reads as an empty hour and not as a
+              // gap in the chart.
+              Rectangle {
+                anchors.fill: parent
+                radius: Style.smallRadius
+                color: Commons.Color.foreground
+                opacity: chartArea.hoveredIndex === column.index ? 0.14 : 0.07
+              }
+
+              Rectangle {
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.bottom: parent.bottom
+                height: column.fill > 0
+                  ? Math.min(parent.height, Math.max(Style.space(2), parent.height * column.fill))
+                  : 0
+                radius: Style.smallRadius
+                color: column.isNow ? Commons.Color.accent : Commons.Color.foreground
+                opacity: column.isNow ? 0.95 : 0.55
+
+                Behavior on height {
+                  NumberAnimation { duration: Style.motion.quick; easing.type: Easing.OutCubic }
+                }
+              }
+
+              HoverHandler {
+                onHoveredChanged: {
+                  if (hovered) chartArea.hoveredIndex = column.index
+                  else if (chartArea.hoveredIndex === column.index) chartArea.hoveredIndex = -1
+                }
+              }
+            }
+          }
+        }
+
+        Row {
+          id: axisRow
+          anchors.left: parent.left
+          anchors.right: parent.right
+          anchors.bottom: parent.bottom
+          height: Style.space(16)
+          spacing: chartArea.gap
+
+          Repeater {
+            model: chartArea.columns
+
+            delegate: Text {
+              textFormat: Text.PlainText
+              required property int index
+              width: chartArea.columnWidth
+              horizontalAlignment: Text.AlignHCenter
+              // Weekday initials, or the quarter-day marks — 24 numbers in
+              // a row is a ruler, not an axis.
+              text: {
+                var row = chartArea.chart.rows[index]
+                if (!row) return ""
+                if (root.weekly) return String(row.label).slice(0, 1)
+                return index % 6 === 0 ? String(row.hour) : ""
+              }
+              elide: Text.ElideRight
+              color: Commons.Color.quieter(Commons.Color.foreground, Commons.Color.background, 0.45)
+              font.family: Style.font.family
+              font.pixelSize: Style.font.caption
+            }
+          }
+        }
+
+        Text {
+          textFormat: Text.PlainText
+          anchors.centerIn: parent
+          visible: chartArea.columns === 0
+          width: parent.width - Style.space(40)
+          horizontalAlignment: Text.AlignHCenter
           wrapMode: Text.WordWrap
-          text: root.subtitle
+          text: root.weekly ? "Not on battery in the last 7 days" : "Not on battery today"
           color: Commons.Color.quieter(Commons.Color.foreground, Commons.Color.background, 0.5)
           font.family: Style.font.family
           font.pixelSize: Style.font.bodySmall
         }
       }
 
-      ButtonGroup {
-        id: rangePicker
-        anchors.right: parent.right
-        anchors.top: parent.top
-        value: root.range
-        options: [
-          { label: "Today", value: "today" },
-          { label: "Week", value: "week" }
-        ]
-        foreground: Commons.Color.foreground
-        accent: Commons.Color.accent
-        fontFamily: Style.font.family
-        fontSize: Style.font.bodySmall
-        tabStop: false
-        onChanged: function (value) { root.rangePicked(value) }
-      }
-    }
-
-    // ---- chart ----------------------------------------------------
-    //
-    // One component for both ranges: 24 hours of today, or one bar per
-    // day of the week. Every column shares a scale taken from the
-    // tallest, so the shape is readable on a quiet day too.
-    Item {
-      id: chartArea
-      width: parent.width
-      implicitHeight: Style.space(170)
-
-      // The columns and the scale they are drawn against come out of one
-      // binding, deliberately. Held apart, they are two bindings over the
-      // same data with no guaranteed order between them: the moment the
-      // first reading arrives, a column can be re-evaluated against the
-      // scale of the empty chart it replaces — a bar hundreds of times the
-      // height of the chart, over the header and off the page, until
-      // the scale catches up a frame later.
-      readonly property var chart: {
-        var rows = root.weekly ? root.days : root.hours
-        var values = []
-        for (var i = 0; i < rows.length; i++)
-          values.push(Number(rows[i].watts || 0))
-        var peak = 1
-        for (var j = 0; j < values.length; j++) peak = Math.max(peak, values[j])
-        return { values: values, peak: peak, rows: rows }
-      }
-      readonly property int columns: chart.values.length
-      readonly property real gap: root.weekly ? Style.space(10) : Style.space(3)
-      readonly property real columnWidth: columns > 0
-        ? Math.max(1, (width - gap * (columns - 1)) / columns)
-        : 0
-      property int hoveredIndex: -1
-
-      function columnLabel(index) {
-        var row = chart.rows[index]
-        if (!row) return ""
-        var when = root.weekly
-          ? row.label + " " + String(row.date).slice(5)
-          : (row.hour < 10 ? "0" : "") + row.hour + ":00"
-        if (Number(row.awake || 0) <= 0) return when + "  ·  not on battery"
-        return when + "  ·  " + root.formatDuration(row.awake) + " on battery"
-      }
-
-      // One readout for the whole chart rather than a popup per column:
-      // no popups, and it cannot fall off the edge.
-      Text {
-        textFormat: Text.PlainText
-        anchors.right: parent.right
-        anchors.top: parent.top
-        visible: chartArea.hoveredIndex >= 0 && chartArea.hoveredIndex < chartArea.columns
-        text: {
-          if (!visible) return ""
-          var label = chartArea.columnLabel(chartArea.hoveredIndex)
-          var value = chartArea.chart.values[chartArea.hoveredIndex]
-          return value > 0 ? label + "  ·  " + root.formatWatts(value) : label
-        }
-        color: Commons.Color.quieter(Commons.Color.foreground, Commons.Color.background, 0.7)
-        font.family: Style.font.family
-        font.pixelSize: Style.font.caption
-      }
-
-      Text {
-        textFormat: Text.PlainText
-        anchors.left: parent.left
-        anchors.top: parent.top
-        visible: chartArea.columns > 0
-        text: root.formatWatts(chartArea.chart.peak)
-        color: Commons.Color.quieter(Commons.Color.foreground, Commons.Color.background, 0.35)
-        font.family: Style.font.family
-        font.pixelSize: Style.font.caption
-      }
-
-      Row {
-        id: chartRow
-        anchors.left: parent.left
-        anchors.right: parent.right
-        anchors.top: parent.top
-        anchors.topMargin: Style.space(18)
-        anchors.bottom: axisRow.top
-        spacing: chartArea.gap
-
-        Repeater {
-          model: chartArea.columns
-
-          delegate: Item {
-            id: column
-            required property int index
-            readonly property real value: chartArea.chart.values[index] || 0
-            // A share of the track, never more than all of it.
-            readonly property real fill: value > 0
-              ? Math.min(1, value / chartArea.chart.peak)
-              : 0
-            readonly property bool isNow: root.weekly
-              ? index === chartArea.columns - 1
-              : index === new Date().getHours()
-
-            width: chartArea.columnWidth
-            height: chartRow.height
-
-            // The track keeps every column present at full height, so an
-            // hour spent plugged in reads as an empty hour and not as a
-            // gap in the chart.
-            Rectangle {
-              anchors.fill: parent
-              radius: Style.smallRadius
-              color: Commons.Color.foreground
-              opacity: chartArea.hoveredIndex === column.index ? 0.14 : 0.07
-            }
-
-            Rectangle {
-              anchors.left: parent.left
-              anchors.right: parent.right
-              anchors.bottom: parent.bottom
-              height: column.fill > 0
-                ? Math.min(parent.height, Math.max(Style.space(2), parent.height * column.fill))
-                : 0
-              radius: Style.smallRadius
-              color: column.isNow ? Commons.Color.accent : Commons.Color.foreground
-              opacity: column.isNow ? 0.95 : 0.55
-
-              Behavior on height {
-                NumberAnimation { duration: Style.motion.quick; easing.type: Easing.OutCubic }
-              }
-            }
-
-            HoverHandler {
-              onHoveredChanged: {
-                if (hovered) chartArea.hoveredIndex = column.index
-                else if (chartArea.hoveredIndex === column.index) chartArea.hoveredIndex = -1
-              }
-            }
-          }
-        }
-      }
-
-      Row {
-        id: axisRow
-        anchors.left: parent.left
-        anchors.right: parent.right
-        anchors.bottom: parent.bottom
-        height: Style.space(16)
-        spacing: chartArea.gap
-
-        Repeater {
-          model: chartArea.columns
-
-          delegate: Text {
-            textFormat: Text.PlainText
-            required property int index
-            width: chartArea.columnWidth
-            horizontalAlignment: Text.AlignHCenter
-            // Weekday initials, or the quarter-day marks — 24 numbers in
-            // a row is a ruler, not an axis.
-            text: {
-              var row = chartArea.chart.rows[index]
-              if (!row) return ""
-              if (root.weekly) return String(row.label).slice(0, 1)
-              return index % 6 === 0 ? String(row.hour) : ""
-            }
-            elide: Text.ElideRight
-            color: Commons.Color.quieter(Commons.Color.foreground, Commons.Color.background, 0.45)
-            font.family: Style.font.family
-            font.pixelSize: Style.font.caption
-          }
-        }
-      }
-
-      Text {
-        textFormat: Text.PlainText
-        anchors.centerIn: parent
-        visible: chartArea.columns === 0
-        width: parent.width - Style.space(40)
-        horizontalAlignment: Text.AlignHCenter
-        wrapMode: Text.WordWrap
-        text: root.weekly ? "Not on battery in the last 7 days" : "Not on battery today"
-        color: Commons.Color.quieter(Commons.Color.foreground, Commons.Color.background, 0.5)
-        font.family: Style.font.family
-        font.pixelSize: Style.font.bodySmall
-      }
-    }
-
-    // ---- runs -----------------------------------------------------
-    //
-    // One line each: when it started, the charge it spanned, how long it
-    // ran, what it drew. No section header and no bars — four columns of
-    // numbers do not need a chart underneath them to be read.
-    Column {
-      width: parent.width
-      spacing: Style.space(9)
-
-      Repeater {
-        model: root.shownRuns
-
-        delegate: Row {
-          id: runRow
-          required property int index
-          readonly property var session: root.sessions[index]
-          readonly property bool live: !!(session && session.active)
-
-          width: parent.width
-
-          Text {
-            textFormat: Text.PlainText
-            width: parent.width * 0.26
-            elide: Text.ElideRight
-            text: runRow.session ? root.startedAt(runRow.session.start) : ""
-            color: Commons.Color.foreground
-            opacity: runRow.live ? 1 : 0.75
-            font.family: Style.font.family
-            font.pixelSize: Style.font.bodySmall
-          }
-
-          Text {
-            textFormat: Text.PlainText
-            width: parent.width * 0.26
-            elide: Text.ElideRight
-            text: runRow.session
-              ? Math.round(runRow.session.startPct) + "% → " + Math.round(runRow.session.endPct) + "%"
-              : ""
-            color: Commons.Color.quieter(Commons.Color.foreground, Commons.Color.background, 0.5)
-            font.family: Style.font.family
-            font.pixelSize: Style.font.bodySmall
-          }
-
-          Text {
-            textFormat: Text.PlainText
-            width: parent.width * 0.24
-            horizontalAlignment: Text.AlignRight
-            text: runRow.session ? root.formatDuration(runRow.session.awake) : ""
-            color: runRow.live ? Commons.Color.accent : Commons.Color.foreground
-            font.family: Style.font.family
-            font.pixelSize: Style.font.bodySmall
-          }
-
-          Text {
-            textFormat: Text.PlainText
-            width: parent.width * 0.24
-            horizontalAlignment: Text.AlignRight
-            text: runRow.session ? root.formatWatts(runRow.session.watts) : ""
-            color: Commons.Color.quieter(Commons.Color.foreground, Commons.Color.background, 0.5)
-            font.family: Style.font.family
-            font.pixelSize: Style.font.bodySmall
-          }
-        }
-      }
-
-      Text {
-        visible: root.sessions.length === 0
+      // ---- runs -----------------------------------------------------
+      //
+      // One line each: when it started, the charge it spanned, how long it
+      // ran, what it drew. No section header and no bars — four columns of
+      // numbers do not need a chart underneath them to be read.
+      Column {
         width: parent.width
-        wrapMode: Text.WordWrap
-        text: "No runs on battery yet"
-        color: Commons.Color.quieter(Commons.Color.foreground, Commons.Color.background, 0.5)
-        font.family: Style.font.family
-        font.pixelSize: Style.font.bodySmall
+        spacing: Style.space(9)
+
+        Repeater {
+          model: root.shownRuns
+
+          delegate: Row {
+            id: runRow
+            required property int index
+            readonly property var session: root.sessions[index]
+            readonly property bool live: !!(session && session.active)
+
+            width: parent.width
+
+            Text {
+              textFormat: Text.PlainText
+              width: parent.width * 0.26
+              elide: Text.ElideRight
+              text: runRow.session ? root.startedAt(runRow.session.start) : ""
+              color: Commons.Color.foreground
+              opacity: runRow.live ? 1 : 0.75
+              font.family: Style.font.family
+              font.pixelSize: Style.font.bodySmall
+            }
+
+            Text {
+              textFormat: Text.PlainText
+              width: parent.width * 0.26
+              elide: Text.ElideRight
+              text: runRow.session
+                ? Math.round(runRow.session.startPct) + "% → " + Math.round(runRow.session.endPct) + "%"
+                : ""
+              color: Commons.Color.quieter(Commons.Color.foreground, Commons.Color.background, 0.5)
+              font.family: Style.font.family
+              font.pixelSize: Style.font.bodySmall
+            }
+
+            Text {
+              textFormat: Text.PlainText
+              width: parent.width * 0.24
+              horizontalAlignment: Text.AlignRight
+              text: runRow.session ? root.formatDuration(runRow.session.awake) : ""
+              color: runRow.live ? Commons.Color.accent : Commons.Color.foreground
+              font.family: Style.font.family
+              font.pixelSize: Style.font.bodySmall
+            }
+
+            Text {
+              textFormat: Text.PlainText
+              width: parent.width * 0.24
+              horizontalAlignment: Text.AlignRight
+              text: runRow.session ? root.formatWatts(runRow.session.watts) : ""
+              color: Commons.Color.quieter(Commons.Color.foreground, Commons.Color.background, 0.5)
+              font.family: Style.font.family
+              font.pixelSize: Style.font.bodySmall
+            }
+          }
+        }
+
+        Text {
+          visible: root.sessions.length === 0
+          width: parent.width
+          wrapMode: Text.WordWrap
+          text: "No runs on battery yet"
+          color: Commons.Color.quieter(Commons.Color.foreground, Commons.Color.background, 0.5)
+          font.family: Style.font.family
+          font.pixelSize: Style.font.bodySmall
+        }
       }
     }
   }
