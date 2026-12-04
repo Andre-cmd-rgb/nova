@@ -3,6 +3,8 @@
 # nova time: the time zone, network time and the clock, through a timedatectl
 # of the test's own that keeps its answers in a file and logs what it is
 # asked. Nothing here reaches timedated, or this computer's clock or zone.
+# The zones are a tzdata of the test's own; its timedatectl cannot list
+# them, as one with no system bus cannot.
 
 load ../test_helper
 
@@ -15,6 +17,23 @@ setup() {
   printf 'IT\tItaly\nPT\tPortugal\nUS\tUnited States\n' >"$NOVA_ZONEINFO/iso3166.tab"
   printf '# a comment\nIT\t+4154+01229\tEurope/Rome\nPT\t+3843-00908\tEurope/Lisbon\nUS\t+404251-0740023\tAmerica/New_York\n' \
     >"$NOVA_ZONEINFO/zone.tab"
+  # tzdata's zones (Z) and links (L), among its rules (R) and a zone's
+  # further lines; Europe/Atlantis has no file, as timedated would refuse it.
+  cat >"$NOVA_ZONEINFO/tzdata.zi" <<'ZI'
+# version test
+R d 1916 o - Jun 14 23s 1 S
+Z America/New_York -4:56:2 - LMT 1883 N 18 17u
+-5 u E%sT
+Z Etc/GMT+5 -5 - -05
+Z Europe/Lisbon -0:36:45 - LMT 1884
+0 E WE%sT
+Z Europe/Rome 0:49:56 - LMT 1866 D 12
+1 c CE%sT
+L Europe/Rome Europe/Vatican
+Z Europe/Atlantis 1 - CET
+ZI
+  mkdir -p "$NOVA_ZONEINFO/America" "$NOVA_ZONEINFO/Etc" "$NOVA_ZONEINFO/Europe"
+  touch "$NOVA_ZONEINFO"/{America/New_York,Etc/GMT+5,Europe/Lisbon,Europe/Rome,Europe/Vatican,UTC}
   printf 'Timezone=Europe/Rome\nLocalRTC=no\nCanNTP=yes\nNTP=yes\nNTPSynchronized=yes\n' >"$SHOW"
   cat >"$SCRATCH/bin/timedatectl" <<'STUB'
 #!/bin/bash
@@ -22,7 +41,7 @@ echo "timedatectl $*" >>"$CALLS"
 [[ $1 != --no-ask-password ]] || shift
 case $1 in
   show) cat "$SHOW" ;;
-  list-timezones) printf '%s\n' America/New_York Europe/Lisbon Europe/Rome Etc/GMT+5 UTC ;;
+  list-timezones) echo "Failed to connect to system scope bus via local transport: No such file or directory" >&2; exit 1 ;;
   set-timezone) [[ -z ${TIMEDATE_REFUSES:-} ]] && sed -i "s|^Timezone=.*|Timezone=$2|" "$SHOW" ;;
   set-ntp) sed -i "s|^NTP=.*|NTP=$([[ $2 == true ]] && echo yes || echo no)|" "$SHOW" ;;
   set-time) ;;
@@ -71,7 +90,26 @@ time_() { "$REPO_ROOT/src/cli/bin/nova-time" "$@"; }
   [ "$status" -eq 0 ]
   [ "$output" = '[{"zone":"Europe/Lisbon","city":"Lisbon","country":"Portugal"},{"zone":"America/New_York","city":"New York","country":"United States"},{"zone":"Europe/Rome","city":"Rome","country":"Italy"},{"zone":"UTC","city":"UTC","country":""}]' ]
   run time_ zones
-  [ "$(wc -l <<<"$output")" -eq 5 ]
+  [ "$output" = "$(printf '%s\n' America/New_York Etc/GMT+5 Europe/Lisbon Europe/Rome Europe/Vatican UTC)" ]
+}
+
+@test "a zone is checked against tzdata here, not through the system bus timedatectl list-timezones needs" {
+  # The weather's zone counted as one that will never be set when the bus
+  # did not answer: a zone tzdata has, a link's name too, is one.
+  time_ zone automatic on
+  run time_ zone --automatic Europe/Vatican
+  [ "$status" -eq 0 ]
+  grep -qx 'timedatectl --no-ask-password set-timezone Europe/Vatican' "$CALLS"
+  # timedated not setting it either, for now (75), for the weather to try
+  # again; not the 1 of a zone that is none.
+  TIMEDATE_REFUSES=1 run time_ zone --automatic Europe/Lisbon
+  [ "$status" -eq 75 ]
+  # A name tzdata gives without its file, and one it does not give, are none.
+  run time_ zone --automatic Europe/Atlantis
+  [ "$status" -eq 1 ]
+  run time_ zone --automatic Europe/Paris
+  [ "$status" -eq 1 ]
+  fails grep -q 'set-timezone Europe/\(Atlantis\|Paris\)' "$CALLS"
 }
 
 @test "a zone is set through timedated, the clock told, and a zone by hand turns the automatic one off" {
@@ -203,7 +241,7 @@ time_() { "$REPO_ROOT/src/cli/bin/nova-time" "$@"; }
   chmod +x "$SCRATCH/bin/nova-menu-select"
   run "$REPO_ROOT/src/cli/bin/nova-menu-timezone"
   [ "$status" -eq 0 ]
-  [ "$(wc -l <"$SCRATCH/offered")" -eq 5 ]
+  [ "$(wc -l <"$SCRATCH/offered")" -eq 6 ]
   grep -qx 'timedatectl set-timezone Europe/Lisbon' "$CALLS"
   grep -qx 'notify The time zone is Lisbon, Portugal (Europe/Lisbon).' "$CALLS"
 }

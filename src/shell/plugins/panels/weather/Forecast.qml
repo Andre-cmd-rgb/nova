@@ -228,11 +228,12 @@ BarWidgetService {
   }
 
   // One at a time: a zone that came while one was being set goes next. One
-  // refused for now (75: an administrator's session not the one in front)
-  // is not taken as sent: the next vote for it tries again, not this moment,
-  // which would be refused as fast. One that failed otherwise (a zone this
-  // computer's tzdata lacks) stays sent: it is not tried at every refresh,
-  // only once another zone has been agreed on and then it again.
+  // refused for now (75: an administrator's session not the one in front,
+  // or timedated not answering) is not taken as sent: the next vote for it
+  // tries again, not this moment, which would be refused as fast. One that
+  // failed otherwise (a zone this computer's tzdata lacks) stays sent: it
+  // is not tried at every refresh, only once another zone has been agreed
+  // on and then it again.
   Process {
     id: zoneSetter
     onExited: code => {
