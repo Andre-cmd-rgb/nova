@@ -73,6 +73,25 @@ Item {
     console.info(`nova lock ${last.at} ${event}`)
   }
 
+  // The lock's surfaces, one on each screen while the session is locked.
+  // Quickshell makes them, one for a screen plugged in under the lock too,
+  // and Hyprland draws no window under the lock on any screen (Nova never
+  // sets its session_lock_xray), so a display plugged in while the screen is
+  // locked shows black until its surface is up, then the lock, never the
+  // desktop. Listed here, in the order they came, so that `nova-shell lock
+  // status` and the tests can say which screens the lock covers.
+  property var surfaces: []
+
+  // The names of the screens a lock surface is on, sorted.
+  function coveredScreens() {
+    const names = []
+    for (const surface of surfaces) {
+      const name = surface && surface.screen ? String(surface.screen.name || "") : ""
+      if (name && names.indexOf(name) < 0) names.push(name)
+    }
+    return names.sort()
+  }
+
   // How many screens the lock can show on: one still coming up has no name
   // or size yet.
   function screensUp() {
@@ -334,7 +353,11 @@ Item {
     // Black under the view, as the boot before it was: the view draws
     // nothing until its picture is ready (LockView.qml).
     WlSessionLockSurface {
+      id: lockSurface
       color: "black"
+
+      Component.onCompleted: service.surfaces = service.surfaces.concat([lockSurface])
+      Component.onDestruction: service.surfaces = service.surfaces.filter(surface => surface !== lockSurface)
 
       LockView {
         anchors.fill: parent
@@ -883,6 +906,7 @@ Item {
         sessionLocked: session.locked,
         secure: session.secure,
         realScreens: service.screensUp(),
+        coveredScreens: service.coveredScreens(),
         passwordPam: password.pamReady,
         fingerprint: fingerprint.enrolled,
         unlockedOnce: boot.unlockedOnce,
