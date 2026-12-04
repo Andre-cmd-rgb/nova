@@ -9,7 +9,8 @@ import "KeysModel.js" as Model
 // microphone's mute light. Hyprland
 // hands them over as global shortcuts (data/hypr/keys/media.lua), and the
 // shell does the rest: the volume over its own PipeWire connection, a
-// backlight with one brightnessctl, the OSD in place. Run as commands, a press
+// backlight with one brightnessctl, an external display's brightness over
+// DDC/CI (DdcDisplay.qml), the OSD in place. Run as commands, a press
 // started ten or a dozen processes for some 130 ms of CPU, and a held key
 // asked for forty a second. `nova-audio-output-volume`,
 // `nova-brightness-display` and `nova-brightness-keyboard` do the same from a
@@ -197,10 +198,23 @@ Item {
 
   // -------------------------------------------------------- brightness
 
-  // The focused display's: an internal panel's backlight, an external one's
-  // over DDC/CI, as nova-brightness-display decides.
+  // The display under the pointer (KeysModel.brightnessTarget): a laptop
+  // panel's backlight, any other display's over DDC/CI (DdcDisplay.qml).
   readonly property string focusedMonitor: Hyprland.focusedMonitor ? String(Hyprland.focusedMonitor.name) : ""
-  readonly property bool focusedExternal: focusedMonitor !== "" && !/^(eDP|LVDS|DSI)-/.test(focusedMonitor)
+
+  function screenNames() {
+    var names = []
+    for (var i = 0; i < Quickshell.screens.length; i++) names.push(String(Quickshell.screens[i].name))
+    return names
+  }
+
+  function brightnessTarget() {
+    var names = screenNames()
+    var target = Model.brightnessTarget(root.focusedMonitor, names)
+    // A focused display Quickshell has lost track of is asked for again.
+    if (target !== root.focusedMonitor && names.length > 0) Hyprland.refreshMonitors()
+    return target
+  }
 
   // The backlight, as nova-hw-display picks it.
   property string backlight: ""
@@ -243,31 +257,38 @@ Item {
     unit: "%"
   }
 
-  // DDC/CI takes its time: a step asked for while one runs is the one it is
-  // already taking, and the OSD shows what the display says it is at. Held,
-  // it stops where the display says it can go no further.
-  property int ddcPercent: -1
+  // Each external display's DdcDisplay, by its name, made at its first key.
+  property var ddcDisplays: ({})
 
-  Process {
-    id: ddcProc
-    stdout: StdioCollector {
-      waitForEnd: true
-      onStreamFinished: {
-        var percent = parseInt(String(text).trim(), 10)
-        if (isNaN(percent)) return
-        root.ddcPercent = percent
-        root.showOsd("brightness", percent)
-      }
-    }
+  Component {
+    id: ddcDisplay
+    DdcDisplay {}
   }
 
-  function stepDdc(key, first) {
-    if (!first && root.ddcPercent >= 0 && !Model.brightnessMore(root.ddcPercent, key)) return false
-    if (!ddcProc.running) {
-      ddcProc.command = ["nova-brightness-display-ddc", root.focusedMonitor, Model.ddcStep(key)]
-      ddcProc.running = true
+  function ddcFor(name) {
+    var display = ddcDisplays[name]
+    if (display) return display
+    display = ddcDisplay.createObject(root, { monitor: name })
+    display.shown.connect(function (percent) { root.showOsd("brightness", percent) })
+    display.unavailable.connect(function () {
+      if (root.shell) root.shell.summon("nova.osd", JSON.stringify({ icon: "brightness", message: "Set on the display itself" }))
+    })
+    ddcDisplays[name] = display
+    return display
+  }
+
+  // A display that comes or goes may be another one on the same connector,
+  // and its bus another: what was known of it is forgotten, here and in
+  // nova-brightness-display-ddc's keep, so the next key finds it afresh.
+  Connections {
+    target: Hyprland
+    function onRawEvent(event) {
+      var name = String(event.name)
+      if (name !== "monitoradded" && name !== "monitorremoved") return
+      var monitor = String(event.data)
+      if (root.ddcDisplays[monitor]) root.ddcDisplays[monitor].forget()
+      if (!Model.isInternal(monitor)) Quickshell.execDetached(["nova-brightness-display-ddc", "--forget", monitor])
     }
-    return key !== "max" && key !== "min"
   }
 
   // The panel's brightness keys can come twice, once from each GPU's ACPI
@@ -281,13 +302,10 @@ Item {
     var now = Date.now()
     if (now - lastBrightness < 40) return
     lastBrightness = now
-    if (root.focusedExternal) {
-      var first = true
-      hold(function () {
-        var more = root.stepDdc(key, first)
-        first = false
-        return more
-      })
+    var target = brightnessTarget()
+    if (target !== "" && !Model.isInternal(target)) {
+      var display = ddcFor(target)
+      hold(function () { return display.press(key) })
       return
     }
     var percent = -1

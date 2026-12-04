@@ -17,13 +17,15 @@ setup() {
   export XDG_RUNTIME_DIR="$SCRATCH/run" NOVA_HARDWARE="$REPO_ROOT/data/hardware"
   export NOVA_DRM_PATH="$SCRATCH/drm" VCP="$SCRATCH/vcp"
   mkdir -p "$XDG_RUNTIME_DIR" "$SCRATCH/bin"
-  # ddcutil for one screen on bus 14, its brightness in $VCP, out of 100.
+  # ddcutil for one screen on bus 14 (or the one in $SCRATCH/bus), which
+  # answers on that bus alone, its brightness in $VCP, out of 100.
   cat >"$SCRATCH/bin/ddcutil" <<'EOF'
 #!/bin/bash
+bus=$(cat "$SCRATCH/bus" 2>/dev/null || echo 14)
 case " $* " in
-  *" detect "*) printf 'Display 1\n   I2C bus:          /dev/i2c-14\n   DRM connector:    card1-HDMI-A-2\n' ;;
-  *" getvcp 10 "*) printf 'VCP 10 C %s 100\n' "$(<"$VCP")" ;;
-  *" setvcp 10 "*) [[ ! -e $SCRATCH/set-fails ]] || exit 1; echo "${@: -1}" >"$VCP" ;;
+  *" detect "*) printf 'Display 1\n   I2C bus:          /dev/i2c-%s\n   DRM connector:    card1-HDMI-A-2\n' "$bus" ;;
+  *" --bus $bus "*"getvcp 10 "*) printf 'VCP 10 C %s 100\n' "$(<"$VCP")" ;;
+  *" --bus $bus "*"setvcp 10 "*) [[ ! -e $SCRATCH/set-fails ]] || exit 1; echo "${@: -1}" >"$VCP" ;;
   *) exit 1 ;;
 esac
 EOF
@@ -153,4 +155,87 @@ log_calls() {
     run "$ddc" HDMI-A-2 "$step"
     [ "$status" -eq 1 ] || { echo "took $step"; return 1; }
   done
+}
+
+# The connector's own link to its DDC bus, as i915 and amdgpu make it, a
+# dock's or an MST hub's display too: the screen moved to bus 7, and no
+# ddcutil detect is needed to find it.
+@test "a connector that names its bus in sysfs is driven on it, with no detect" {
+  screen "$(ordinary_edid)"
+  mkdir -p "$SCRATCH/devices/i2c-7"
+  ln -s "$SCRATCH/devices/i2c-7" "$NOVA_DRM_PATH/card1-HDMI-A-2/ddc"
+  echo 7 >"$SCRATCH/bus"
+  log_calls
+  echo 40 >"$VCP"
+  run "$ddc" HDMI-A-2 +5%
+  [ "$output" = 45 ]
+  [ "$(<"$VCP")" = 45 ]
+  [ "$(asked detect)" = 0 ]
+  [ "$(asked "--bus 7")" = 2 ]
+}
+
+@test "a DisplayPort connector without the link: the AUX channel's adapter under it" {
+  screen "$(ordinary_edid)"
+  mkdir -p "$NOVA_DRM_PATH/card1-HDMI-A-2/i2c-9"
+  echo 9 >"$SCRATCH/bus"
+  log_calls
+  echo 30 >"$VCP"
+  run "$ddc" HDMI-A-2
+  [ "$output" = 30 ]
+  [ "$(asked detect)" = 0 ]
+}
+
+@test "a connector's link wins over a bus kept for it from another display" {
+  screen "$(ordinary_edid)"
+  echo 40 >"$VCP"
+  "$ddc" HDMI-A-2 >/dev/null
+  mkdir -p "$SCRATCH/devices/i2c-8"
+  ln -s "$SCRATCH/devices/i2c-8" "$NOVA_DRM_PATH/card1-HDMI-A-2/ddc"
+  echo 8 >"$SCRATCH/bus"
+  run "$ddc" HDMI-A-2 60%
+  [ "$output" = 60 ]
+  [ "$(<"$VCP")" = 60 ]
+}
+
+# NVIDIA's buses come from ddcutil detect alone, and are kept: one that has
+# gone to another display since is looked for again in the same run, so that
+# no key press is lost to it.
+@test "a kept bus that no longer answers is looked for again at once" {
+  screen "$(ordinary_edid)"
+  echo 40 >"$VCP"
+  "$ddc" HDMI-A-2 >/dev/null
+  echo 15 >"$SCRATCH/bus"
+  log_calls
+  run "$ddc" HDMI-A-2 +5%
+  [ "$status" -eq 0 ]
+  [ "$output" = 45 ]
+  [ "$(asked detect)" = 1 ]
+}
+
+# The shell forgets a display as it comes or goes: one plugged in with
+# DDC/CI just after another without it is looked for at once, not after a
+# minute.
+@test "--forget: a display is looked for again at once" {
+  sed -i 's#card1-HDMI-A-2#card1-DP-9#' "$SCRATCH/bin/ddcutil"
+  run "$ddc" HDMI-A-2
+  [ "$status" -eq 1 ]
+  sed -i 's#card1-DP-9#card1-HDMI-A-2#' "$SCRATCH/bin/ddcutil"
+  echo 20 >"$VCP"
+  run "$ddc" HDMI-A-2
+  [ "$status" -eq 1 ]
+  "$ddc" --forget HDMI-A-2
+  run "$ddc" HDMI-A-2
+  [ "$output" = 20 ]
+}
+
+@test "--forget without a name forgets every display, and with nothing kept is no failure" {
+  run "$ddc" --forget
+  [ "$status" -eq 0 ]
+  screen "$(ordinary_edid)"
+  echo 20 >"$VCP"
+  "$ddc" HDMI-A-2 >/dev/null
+  [ -n "$(ls "$XDG_RUNTIME_DIR/nova/brightness-ddc")" ]
+  run "$ddc" --forget
+  [ "$status" -eq 0 ]
+  [ -z "$(ls "$XDG_RUNTIME_DIR/nova/brightness-ddc")" ]
 }

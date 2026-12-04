@@ -1,0 +1,24 @@
+#!/bin/bash
+# nova-brightness-display-ddc for tests/qml/ddc-display-test.qml: each
+# display's brightness is the number in $HOME/ddc/<monitor>, and one with no
+# such file has no DDC/CI. A command takes 0.3 s, as DDC/CI does, and is
+# written to $HOME/ddc-calls as it starts ("start <monitor> <step>") and as
+# it ends ("end <monitor>"). The keys take the same steps as the helper, by
+# whole percents here, from 1 to 100.
+set -uo pipefail
+monitor=$1 step=${2:-}
+echo "start $monitor $step" >>"$HOME/ddc-calls"
+sleep 0.3
+echo "end $monitor" >>"$HOME/ddc-calls"
+file=$HOME/ddc/$monitor
+[[ -r $file ]] || exit 1
+level=$(<"$file")
+case $step in
+  +*%) level=$((level + ${step//[^0-9]/})) ;;
+  *%-) level=$((level - ${step//[^0-9]/})) ;;
+  *%) level=${step%\%} ;;
+esac
+((level >= 1)) || level=1
+((level <= 100)) || level=100
+echo "$level" >"$file"
+echo "$level"
