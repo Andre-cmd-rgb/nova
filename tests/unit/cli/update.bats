@@ -293,7 +293,7 @@ build_chrome() {
   [ "$status" -eq 0 ]
   local hint="Ctrl+C skips Chrome's and VS Code's builds; Nova's update and Flathub's apps go on."
   [ "$(grep -cxF "$hint" <<<"$output")" -eq 1 ]
-  # As the build starts: before a word of its own.
+  # As the first app's build begins: before a word of the build's.
   [ "$(grep -nxF "$hint" <<<"$output" | cut -d: -f1)" -lt "$(grep -nxF "==> google-chrome" <<<"$output" | cut -d: -f1)" ]
   [[ $output != *"said nothing"* ]]
   grep -q '^nova-update-apply --tag v1.0.0-beta.2' "$CALLS"
@@ -303,6 +303,16 @@ build_chrome() {
   run update
   [[ $output != *"Ctrl+C"* ]]
   [[ $output == *"said nothing for 1 second, and was stopped (at Chrome)"* ]]
+}
+
+@test "asking in a terminal, with no app behind, Ctrl+C is not said, and what the build said is" {
+  # Nothing to build: no "==> <app>" line, a word of its own.
+  stub nova-apps-install '[[ $1 == --build ]] || exit 0; echo "nova-apps-install: Chrome and VS Code are up to date"'
+  run bash -c 'echo y | "$1" --release-file "$2"' _ "$REPO_ROOT/src/cli/bin/nova-update" "$SCRATCH/release.toml"
+  [ "$status" -eq 0 ]
+  [[ $output != *"Ctrl+C"* ]]
+  [ "$(grep -cxF "nova-apps-install: Chrome and VS Code are up to date" <<<"$output")" -eq 1 ]
+  grep -q '^nova-update-apply --tag v1.0.0-beta.2' "$CALLS"
 }
 
 @test "Ctrl+C while the apps are built stops them alone: Nova goes in without them" {

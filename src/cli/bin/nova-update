@@ -49,8 +49,8 @@
 #
 # A build of Chrome or VS Code goes on for an hour at most, and is stopped
 # once it has said nothing for ten minutes when nobody is there to answer it;
-# Ctrl+C stops it too, as it says as it starts one that may ask. What it did not build is
-# left as it is, said with the rest, and Nova's update goes on.
+# Ctrl+C stops it too, as it says once one that may ask has begun. What it did not build
+# is left as it is, said with the rest, and Nova's update goes on.
 #
 # The App Center's Stop (nova-update-run --stop, a SIGUSR1) ends a run with
 # --apps-only as soon as it safely can: a build, or Flathub's download, at
@@ -1160,20 +1160,24 @@ span() { # seconds
 # App Center's Stop. Its exit status; what it was at when stopped is not
 # updated, and says why, unless Stop stopped it.
 watch_build() { # pid log ask
-  local pid=$1 log=$2 ask=$3 shown size=0 now quiet=$SECONDS began=$SECONDS stopped='' at='' heard=0 rc=0
-  # Asking in a terminal (before the release's root step: the apps alone
-  # are built in the foreground), a build that goes quiet may be waiting
-  # for an answer, so nothing stops it: Ctrl+C is the way out, said as the
-  # build starts, before a word of its own.
-  (( ! ask )) || echo "Ctrl+C skips Chrome's and VS Code's builds; Nova's update and Flathub's apps go on."
-  tail -s 0.2 -n +1 -f --pid="$pid" "$log" &
-  shown=$!
+  local pid=$1 log=$2 ask=$3 shown='' size=0 now quiet=$SECONDS began=$SECONDS stopped='' at='' heard=0 rc=0
   trap 'stopped=interrupted' INT
   while kill -0 "$pid" 2>/dev/null; do
     now=$(stat -c %s "$log" 2>/dev/null) || now=$size
     if (( now != size )); then
       size=$now quiet=$SECONDS
       heard_apps "$log"
+    fi
+    # Copied out (shown) from its first line. Asking in a terminal (before
+    # the release's root step: the apps alone are built in the foreground),
+    # a build that goes quiet may be waiting for an answer, so nothing stops
+    # it: Ctrl+C is the way out, said once an app's build has begun, before
+    # a word of the build's. With none behind, nothing is built, and the
+    # line is not said.
+    if [[ -z $shown ]] && (( ! ask || heard )); then
+      (( ! ask )) || echo "Ctrl+C skips Chrome's and VS Code's builds; Nova's update and Flathub's apps go on."
+      tail -s 0.2 -n +1 -f --pid="$pid" "$log" &
+      shown=$!
     fi
     if [[ -z $stopped ]]; then
       if (( stop_asked )); then stopped=asked
@@ -1192,7 +1196,8 @@ watch_build() { # pid log ask
     kill -KILL -- "-$pid" 2>/dev/null || true
   fi
   wait "$pid" 2>/dev/null || rc=$?
-  wait "$shown" 2>/dev/null || true
+  # Over before it was shown (no app begun, asking): what it said, now.
+  if [[ -n $shown ]]; then wait "$shown" 2>/dev/null || true; else cat -- "$log"; fi
   trap - INT
   heard_apps "$log"
   [[ -n $stopped ]] || return "$rc"
