@@ -449,12 +449,20 @@ apply_greeter() {
   # reached through no link an app could have made, a picture, not too
   # large. An app that can write to the Pictures folder could otherwise turn
   # the picture shown into a link to an SSH key, copied here readable by all.
-  # One refused, or none (its link names nothing now), leaves no copy of an
-  # older one: a picture deleted is not kept here for all to read.
-  if [[ ! -e $state/current/background ]] ||
-    ! mirror_from background nova-theme greeter-copy "$state/current/background"; then
-    rm -f -- "$greeter/background"
-  fi
+  # One refused, or none, leaves no copy of an older one: a picture deleted
+  # is not kept here for all to read. A link that names nothing now is asked
+  # about too, quietly: a copy of Nova's wallpaper drawn for the screens that
+  # the cache lost still has the installed picture it was drawn from, which
+  # greeter-copy gives; a picture deleted has nothing to give, and that is
+  # no fault to tell of.
+  local background=$state/current/background
+  if [[ -e $background ]]; then
+    mirror_from background nova-theme greeter-copy "$background"
+  elif [[ -L $background ]]; then
+    mirror_from background nova-theme greeter-copy "$background" 2>/dev/null
+  else
+    false
+  fi || rm -f -- "$greeter/background"
   # The lock's backdrop of it (nova-theme), which the greeter draws in its
   # first frame; without one it blurs the background itself, never another's.
   if [[ -f $state/current/backdrop.ppm ]]; then
