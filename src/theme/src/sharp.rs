@@ -388,12 +388,13 @@ pub fn mend(paths: &Paths) {
     }
 }
 
-/// Tells the shell to show `picture`, without waiting for it. Called with
-/// the theme's lock held, so that a switch made after this reaches the
-/// shell after it, as `theme::set` does.
+/// Tells the shell to show `picture` in place of the picture it is drawn
+/// from, or the other way round, without waiting for it: at once, with no
+/// band, as the same picture. Called with the theme's lock held, so that a
+/// switch made after this reaches the shell after it, as `theme::set` does.
 fn tell_shell(picture: &Path) -> Option<Child> {
     Command::new("nova-shell")
-        .args(["-q", "background", "set"])
+        .args(["-q", "background", "swap"])
         .arg(picture)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
