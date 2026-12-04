@@ -1,35 +1,43 @@
 // stub: home/mobile/bin/mobile-data mobile-data
 // stub: bin/rfkill rfkill-then
+// stub: bin/gdbus gdbus
 import QtQuick
 import Quickshell
 import Quickshell.Io
 
 // What the mobile data service asks while no panel is open, by the lines its
-// helper's stub writes for each `info` ($HOME/mobile-asked). Connected, the
-// background poll takes the stats (`info --verbose`, the byte counters and a
-// ping). Off at the radio (`radio=blocked`), nothing is asked: the radio is
-// listened for, and turned on again it is heard and looked at. Otherwise
-// (here a SIM that wants its PIN, then ModemManager's own disabled with the
-// radio on, as just after it comes on) the poll goes on, the plain one, with
-// no ping to wake a radio for. The service is a copy of the real one beside
+// helper's stub writes for each call ($HOME/mobile-asked): nothing at rest.
+// It looks at the modem (`info`) when ModemManager says something changed,
+// the stub of gdbus saying what the test writes to $HOME/gdbus-says, and it
+// reads the text messages (`sms poll`) when ModemManager says one came.
+// Connected, it samples the data counter (`meter wwan0`), every 2 s here
+// (the entry's interval, the least there is), and pings nothing: that is the
+// open panel's. Off at the radio, nothing is asked and gdbus is not run: the
+// radio is listened for, and turned on again it is heard and looked at.
+// ModemManager not running is quiet too: its name taken is heard, and
+// looked at, and the radio is not listened to for it. The samples, and the
+// reads of messages, are what the test waits for while it checks that
+// nothing else was asked: the poll this replaces looked every 2 s. The service is a copy of the real one beside
 // the stub, which it finds by its own path.
 ShellRoot {
   id: test
 
   readonly property string home: Quickshell.env("HOME")
   readonly property string serviceCopy: home + "/mobile/Service.qml"
+  readonly property string modemPath: "/org/freedesktop/ModemManager1/Modem/0"
   property var service: null
   property Item stage: Item {}
 
-  // A copy of the widget, as the service sees one: its entry polls every
-  // 2 s (the least there is), and its panel is shut.
+  // A copy of the widget, as the service sees one: its entry samples every
+  // 2 s, and its panel is shut.
   property QtObject holder: QtObject {
     property bool opened: false
     function setting(name, fallback) { return name === "interval" ? 2 : fallback }
   }
 
-  function check(ok, what) {
-    console.log((ok ? "ok   " : "FAIL ") + what)
+  function check(name, got, want) {
+    const same = JSON.stringify(got) === JSON.stringify(want)
+    console.log((same ? "ok   " : "FAIL ") + name + (same ? "" : ": got " + JSON.stringify(got) + ", want " + JSON.stringify(want)))
   }
 
   function finish() {
@@ -51,15 +59,22 @@ ShellRoot {
     id: copyFile
     path: test.serviceCopy
     printErrors: false
+    onSaved: meterFile.setText("used_bytes=2048\nnext_reset=2026-12-01\nrx_bytes=100\ntx_bytes=50\n")
+  }
+
+  FileView {
+    id: meterFile
+    path: test.home + "/mobile-meter"
+    printErrors: false
+    // The WWAN radio as the watch says it when it starts: soft-blocked.
     onSaved: radioFile.setText("idx 3 type 5 op 0 soft 1 hard 0\n")
   }
 
-  // The WWAN radio as the watch says it when it starts: soft-blocked.
   FileView {
     id: radioFile
     path: test.home + "/rfkill-event"
     printErrors: false
-    onSaved: infoFile.setText(test.info("connected", "iface=wwan0\noperator=Smoke\ntech=5G\nsignal=70\n"))
+    onSaved: infoFile.setText(test.info("connected", "iface=wwan0\noperator=Smoke\ntech=5G\nsignal=70\nused_bytes=1024\n"))
   }
 
   // What to do once the helper's next answer is written, so that nothing
@@ -78,10 +93,38 @@ ShellRoot {
     }
   }
 
+  // <text> as the helper's next answer, then <then>.
+  function answer(text, then) {
+    afterInfo = then
+    infoFile.setText(text)
+  }
+
   FileView {
     id: nextFile
     path: test.home + "/rfkill-next"
     printErrors: false
+  }
+
+  // What ModemManager has said, all of it, as the stub of gdbus reads it.
+  property var said: []
+
+  FileView {
+    id: saysFile
+    path: test.home + "/gdbus-says"
+    printErrors: false
+  }
+
+  function say(line) {
+    said = said.concat([line])
+    saysFile.setText(said.join("\n") + "\n")
+  }
+
+  function changed(what) {
+    say(modemPath + ": org.freedesktop.DBus.Properties.PropertiesChanged ('org.freedesktop.ModemManager1.Modem', {" + what + "}, @as [])")
+  }
+
+  function messaged(n) {
+    say(modemPath + ": org.freedesktop.ModemManager1.Modem.Messaging.Added (objectpath '/org/freedesktop/ModemManager1/SMS/" + n + "', true)")
   }
 
   FileView {
@@ -93,33 +136,41 @@ ShellRoot {
 
   function asked() {
     askedFile.reload()
-    askedFile.waitForJob()
     return String(askedFile.text()).split("\n").filter(line => line !== "")
+  }
+
+  // How many of what was asked since <from> are <line>.
+  function count(line, from) {
+    return asked().slice(from || 0).filter(one => one === line).length
   }
 
   Component.onCompleted: copyFile.setText(installed.text())
 
-  // <ready>() polled every 100 ms, for at most <ms>; then <next>(whether it
-  // came true).
-  function when(ready, ms, next) {
+  // <then> once <ready> holds, looked at every 50 ms; <what> fails after 8 s.
+  function when(ready, what, then) {
     waiter.ready = ready
-    waiter.next = next
-    waiter.left = Math.ceil(ms / 100)
+    waiter.what = what
+    waiter.then = then
+    waiter.left = 160
     waiter.restart()
   }
 
   Timer {
     id: waiter
-    interval: 100
-    repeat: true
     property var ready: null
-    property var next: null
+    property var then: null
+    property string what: ""
     property int left: 0
+    interval: 50
+    repeat: true
     onTriggered: {
-      const done = ready()
-      if (done || --left <= 0) {
+      if (ready()) {
         stop()
-        next(done)
+        then()
+      } else if (--left <= 0) {
+        stop()
+        test.check(what, false, true)
+        test.finish()
       }
     }
   }
@@ -127,73 +178,104 @@ ShellRoot {
   function begin() {
     const made = Qt.createComponent("file://" + serviceCopy)
     if (made.status !== Component.Ready) {
-      check(false, "the service loads: " + made.errorString())
+      check("the service loads: " + made.errorString(), false, true)
       return finish()
     }
     service = made.createObject(stage)
     service.hold(holder)
-    when(() => asked().indexOf("info --verbose") >= 0, 8000, connected)
+    // gdbus started, and has said whose ModemManager's name is (named): what
+    // the test says from then on, it says.
+    when(() => count("meter wwan0") >= 2 && service.named, "connected, the data counter is sampled, and gdbus listens", connected)
   }
 
-  function connected(sampled) {
-    check(service.connected, "the service reads the modem connected")
-    check(sampled, "connected, the background poll takes the stats: " + JSON.stringify(asked()))
-    infoFile.setText(info("disabled", "radio=blocked\n"))
-    when(() => service.wwanState === "disabled", 8000, off)
+  property int mark: 0
+
+  function connected() {
+    check("the service reads the modem connected, and gdbus waits for ModemManager", [service.connected, service.monitor.running], [true, true])
+    check("connected, two samples of the counter: one look, as the copy took hold, no ping, and the messages read once",
+      [count("info"), count("info --verbose"), count("sms poll")], [1, 0, 1])
+    check("the counter's sample is what the bar shows", service.info.used_bytes, "2048")
+    check("no throughput is worked out with the panel shut, unless backgroundStats says so", [service.backgroundStats, service.downRate, service.pings.length], [false, 0, 0])
+    mark = asked().length
+    answer(info("connected", "iface=wwan0\noperator=Smoke\ntech=LTE\nsignal=40\n"), () => changed("'SignalQuality': <(uint32 40, true)>"))
+    when(() => service.info.signal === "40", "a change ModemManager says is looked at", signalled)
   }
 
-  property int askedOff: 0
-
-  function off(read) {
-    check(read, "mobile data turned off is read")
-    check(service.quiet && service.listening, "off, the service listens to the radio")
-    askedOff = asked().length
-    // Two polls' time and more.
-    when(() => false, 5000, stillOff)
+  function signalled() {
+    check("one look for it, plain", [count("info", mark), count("info --verbose", mark)], [1, 0])
+    mark = asked().length
+    messaged(3)
+    when(() => count("sms poll", mark) === 1, "a message ModemManager says came is read", messageRead)
   }
 
-  function stillOff() {
-    check(asked().length === askedOff, "off, nothing is polled (" + (asked().length - askedOff) + " looks)")
+  function messageRead() {
+    check("a message is no look at the modem", count("info", mark), 0)
+    mark = asked().length
+    say("/org/freedesktop/ModemManager1/Bearer/1: org.freedesktop.DBus.Properties.PropertiesChanged ('org.freedesktop.ModemManager1.Bearer', {'Stats': <{'rx-bytes': <uint64 4096>, 'tx-bytes': <uint64 512>, 'duration': <uint32 60>}>}, @as [])")
+    when(() => count("meter wwan0", mark) >= 2, "two samples of the counter after the connection's byte counts are said", bearerSaid)
+  }
+
+  // ModemManager says a connection's byte counts every half minute; the
+  // bar shows nothing of them, and the counter is sampled from the
+  // interface.
+  function bearerSaid() {
+    check("the connection's byte counts are no look at the modem", count("info", mark), 0)
+    answer(info("disabled", "radio=blocked\n"), () => changed("'State': <8>"))
+    when(() => service.wwanState === "disabled" && !service.monitor.running, "mobile data turned off is read, and gdbus ends", off)
+  }
+
+  property int markOn: 0
+
+  function off() {
+    check("off, the service listens to the radio", [service.quiet, service.listening], [true, true])
+    mark = asked().length
     // Turned on again: the SIM wants its PIN, which is no connection either.
     // The radio's change comes once that answer is there.
-    afterInfo = () => {
+    answer(info("locked", "unlock=sim-pin\npin_tries=3\n"), () => {
+      markOn = asked().length
       nextFile.setText("idx 3 type 5 op 2 soft 0 hard 0\n")
-      when(() => service.wwanState === "locked", 8000, turnedOn)
-    }
-    infoFile.setText(info("locked", "unlock=sim-pin\npin_tries=3\n"))
+    })
+    when(() => service.wwanState === "locked", "the radio turned on is heard, and the modem looked at", turnedOn)
   }
 
-  property int askedOn: 0
-
-  function turnedOn(read) {
-    check(read, "the radio turned on is heard, and the modem looked at")
-    check(!service.quiet && !service.listening, "on, the service polls again and stops listening")
-    askedOn = asked().length
-    when(() => asked().length >= askedOn + 2, 8000, polled)
+  function turnedOn() {
+    check("off, nothing was asked until the radio came on", asked().slice(mark, markOn), [])
+    check("on, the service stops listening, and gdbus waits again", [service.quiet, service.listening, service.monitor.running], [false, false, true])
+    // The new gdbus says nothing of what came before it has said whose the
+    // name is.
+    when(() => service.named, "gdbus, started again, says whose ModemManager's name is", () => {
+      answer(info("noservice"), () => say("The name org.freedesktop.ModemManager1 does not have an owner"))
+      when(() => service.wwanState === "noservice", "ModemManager gone is heard, and looked at", noService)
+    })
   }
 
-  function polled(twice) {
-    const since = asked().slice(askedOn)
-    check(twice, "on, the background poll runs (" + since.length + " looks)")
-    check(since.every(line => line === "info"), "not connected, the poll is the plain one, with no ping: " + JSON.stringify(since))
-    // ModemManager's own disabled, the radio on: no rfkill change will come.
-    infoFile.setText(info("disabled"))
-    when(() => service.wwanState === "disabled", 8000, modemDisabled)
+  property int readBefore: 0
+
+  function noService() {
+    check("ModemManager not running: quiet, and gdbus waits for its name, not the radio", [service.quiet, service.listening, service.monitor.running], [true, false, true])
+    readBefore = count("sms poll")
+    answer(info("searching"), () => say("The name org.freedesktop.ModemManager1 is owned by :1.9"))
+    when(() => service.wwanState === "searching" && count("sms poll") === readBefore + 1,
+      "ModemManager started is heard, the modem looked at, and the messages read as they can come again", searching)
   }
 
-  property int askedDisabled: 0
-
-  function modemDisabled(read) {
-    check(read, "the modem disabled with its radio on is read")
-    check(!service.off && !service.quiet, "the radio on, a disabled modem is not off: the service goes on looking")
-    askedDisabled = asked().length
-    when(() => asked().length >= askedDisabled + 2, 8000, stillLooking)
+  // Searching, a message comes, and another: each is read, and nothing more
+  // is asked meanwhile, the second a good second after the first.
+  function searching() {
+    check("searching: neither quiet nor connected", [service.quiet, service.connected], [false, false])
+    mark = asked().length
+    messaged(4)
+    when(() => count("sms poll", mark) === 1, "a message is read", () => {
+      messaged(5)
+      when(() => count("sms poll", mark) === 2, "and the next", atRest)
+    })
   }
 
-  function stillLooking(twice) {
-    check(twice, "and it looks again (" + (asked().length - askedDisabled) + " looks)")
+  function atRest() {
+    check("searching, at rest: the messages read, the modem not looked at, the counter not sampled",
+      asked().slice(mark), ["sms poll", "sms poll"])
     service.release(holder)
-    check(!service.wanted, "let go, the service rests")
-    finish()
+    check("let go, the service rests", service.wanted, false)
+    when(() => !service.monitor.running, "and gdbus with it", finish)
   }
 }

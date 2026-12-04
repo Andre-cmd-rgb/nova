@@ -338,6 +338,44 @@ esac'
   [ "$(info managed)" = yes ]
 }
 
+@test "meter: the counter brought up to date from the interface alone, its baseline kept while the interface is gone" {
+  stub mmcli 'echo "mmcli $*" >>"$CALLS"; exit 1'
+  stub ip 'echo "ip $*" >>"$CALLS"'
+  counters() { # rx tx
+    mkdir -p "$NOVA_MOBILE_NET_DIR/wwan0/statistics"
+    echo "$1" >"$NOVA_MOBILE_NET_DIR/wwan0/statistics/rx_bytes"
+    echo "$2" >"$NOVA_MOBILE_NET_DIR/wwan0/statistics/tx_bytes"
+  }
+  counters 5000 700
+  # The first sample is the baseline: what the interface moved before it
+  # is not this period's.
+  run "$helper" meter wwan0
+  [ "$status" -eq 0 ]
+  [ "$(sed -n 's/^used_bytes=//p' <<<"$output")" = 0 ]
+  [ "$(sed -n 's/^rx_bytes=//p; s/^tx_bytes=//p' <<<"$output" | tr '\n' ' ')" = "5000 700 " ]
+  [ -n "$(sed -n 's/^next_reset=//p' <<<"$output")" ]
+  counters 5600 1100
+  run "$helper" meter wwan0
+  [ "$(sed -n 's/^used_bytes=//p' <<<"$output")" = 1000 ]
+  # Gone, as a modem is in a sleep: the total stays, and so does the baseline.
+  rm -r "$NOVA_MOBILE_NET_DIR/wwan0"
+  run "$helper" meter wwan0
+  [ "$(sed -n 's/^used_bytes=//p' <<<"$output")" = 1000 ]
+  [[ $output != *rx_bytes* ]]
+  # Back, its counters from nothing: what they say is new.
+  counters 200 100
+  run "$helper" meter wwan0
+  [ "$(sed -n 's/^used_bytes=//p' <<<"$output")" = 1300 ]
+  # A name that is not an interface's reads nothing, and counts nothing.
+  run "$helper" meter ../wwan0
+  [ "$(sed -n 's/^used_bytes=//p' <<<"$output")" = 1300 ]
+  [[ $output != *rx_bytes* ]]
+  run "$helper" meter
+  [ "$(sed -n 's/^used_bytes=//p' <<<"$output")" = 1300 ]
+  # ModemManager, NetworkManager and ip were never asked.
+  [ ! -e "$CALLS" ]
+}
+
 @test "the billing period starts on its day, or the last of a shorter month" {
   sed '/^usage() {/,$d' "$helper" >"$SCRATCH/mobile-data.sh"
   # shellcheck source=/dev/null
