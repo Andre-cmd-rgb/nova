@@ -640,7 +640,11 @@ ram_save() {
     while IFS= read -r line; do
       [[ -z $line ]] || echo "Left out of this computer's firmware's list, so a reinstall would lose it: $line."
     done <<<"$left"
-    if [[ -n $left ]]; then printf '%s\n' "$left" >"$RAM_LEFT_OUT"; else rm -f -- "$RAM_LEFT_OUT"; fi
+    if [[ -n $left ]]; then
+      { printf '%s\n' "$left" >"$RAM_LEFT_OUT"; } 2>/dev/null || true
+    else
+      rm -f -- "$RAM_LEFT_OUT" 2>/dev/null || true
+    fi
   fi
   want=$({ echo "$had"; ram_keepable "$patch"; } | ram_merge 0)
   [[ -n $want && $want != "$(ram_merge 0 <<<"$had")" ]] || return 0

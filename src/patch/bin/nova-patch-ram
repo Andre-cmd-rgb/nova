@@ -152,9 +152,10 @@ ram_addresses() { # <ranges>
 
 # Where this computer's memory ends: from the firmware's map of it
 # (ram_memory_map, an entry a folder, which anyone can read, and which
-# memmap= leaves as the firmware gave it), or else from the kernel's
-# ($PROC/iomem, where a memmap= range at the very end is no longer RAM, and
-# which shows 0s to anyone but root); nothing where neither can be read.
+# memmap= leaves as the firmware gave it), or else, where it has no RAM past
+# the first 1 MiB, from the kernel's ($PROC/iomem, where a memmap= range at
+# the very end is no longer RAM, and which shows 0s to anyone but root);
+# nothing where neither can be read.
 ram_top() {
   local LC_ALL=C entry line end top=0
   for entry in "$(ram_memory_map)"/*; do
@@ -164,7 +165,7 @@ ram_top() {
     end=$((end + 1))
     ((end <= top)) || top=$end
   done
-  if ((top == 0)) && [[ -r $PROC/iomem ]]; then
+  if ((top <= 1 << 20)) && [[ -r $PROC/iomem ]]; then
     while IFS= read -r line; do
       [[ $line =~ ^[[:space:]]*[0-9a-f]+-([0-9a-f]+)\ :\ System\ RAM$ ]] || continue
       end=$((16#${BASH_REMATCH[1]} + 1))

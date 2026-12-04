@@ -179,20 +179,24 @@ offlined() { cat "$OFFLINE"; }
 @test "Ctrl+C, a TERM or a hangup while the variable is unmarked do not stop the write" {
   # dd signals nova-patch-apply, then writes: a Ctrl+C's INT to the whole
   # of the terminal's group of processes (nova patch's own, here: setsid
-  # gives it one, apart from the tests'), which bash heeds only once what it
-  # waits on ends of it; a shutdown's TERM and a hangup's HUP to the script
-  # itself, the outermost of its processes ($(...) runs dd from a copy of
-  # it, with the same command line).
+  # gives it a session and group, apart from the tests'), which bash heeds
+  # only once what it waits on ends of it; a shutdown's TERM and a hangup's
+  # HUP to the script itself, the outermost of its processes in that
+  # session ($(...) runs dd from a copy of it, with the same command line).
+  # Nothing outside the session is signalled: none found, no write.
   cat >"$SCRATCH/bin/dd" <<EOF
 #!/bin/bash
 echo "dd \$*" >>"$CALLS"
+session=\$(ps -o sid= -p \$\$ | tr -d ' ')
+[[ \$session != "$(ps -o sid= -p $$ | tr -d ' ')" ]] || { echo "not in a session of its own" >>"$CALLS"; exit 1; }
 p=\$PPID script=''
-while ((p > 1)); do
+while ((p > 1)) && [[ \$(ps -o sid= -p "\$p" | tr -d ' ') == "\$session" ]]; do
   [[ \$(tr '\\0' ' ' </proc/\$p/cmdline) != *nova-patch-apply* ]] || script=\$p
   p=\$(ps -o ppid= -p "\$p" | tr -d ' ')
 done
+[[ -n \$script ]] || { echo "signalled nothing" >>"$CALLS"; exit 1; }
 group=\$(ps -o pgid= -p "\$script" | tr -d ' ')
-[[ -n \$script && \$group != "$(ps -o pgid= -p $$ | tr -d ' ')" ]] || exit 1
+[[ \$group == "\$session" ]] || { echo "not in the session's group" >>"$CALLS"; exit 1; }
 echo "signalled \$script and group \$group" >>"$CALLS"
 kill -INT -- "-\$group"; kill -TERM "\$script"; kill -HUP "\$script"
 args=(); for a; do [[ \$a == conv=notrunc ]] || args+=("\$a"); done
@@ -264,22 +268,34 @@ EOF
   run nova_patch ram 0x1d4e1a008
   [[ $output != *"Left out"* ]]
   [ "$(firmware_value)" = $'memmap=4K$0x1d4e1a000\nmemmap=4K$0x65c5f4000' ]
+  # What was said goes with the patch, so a new one's is said again.
+  [ -s "$NOVA_ROOT/var/lib/nova/patch-ram-left-out" ]
+  run nova_patch remove ram
+  [ "$status" -eq 0 ]
+  [ ! -e "$NOVA_ROOT/var/lib/nova/patch-ram-left-out" ]
 }
 
 @test "the end of the memory is the firmware's map's, which memmap= leaves as it was" {
   # The firmware's map; the kernel's, with its last page kept out of use by
   # memmap=, no longer RAM there.
   memory_map 0x0 0x9efff 'System RAM' 0x9f000 0xfffff Reserved 0x100000 0x6fffffff 'System RAM' \
-    0x70000000 0x7fffffff Reserved 0x100000000 0x87fffffff 'System RAM'
+    0x70000000 0x7fffffff Reserved 0x100000000 0x87fffffff 'System RAM' 0x880000000 0x8ffffffff Reserved
   printf '%s\n' '00001000-0009ffff : System RAM' '00100000-6fffffff : System RAM' \
     '100000000-87fffefff : System RAM' '87ffff000-87fffffff : Reserved' >"$NOVA_PROC/iomem"
   firmware_list 'memmap=4K$0x87ffff000'
   run apply ram-restore
   [ "$status" -eq 0 ]
   [ "$(ram_conf)" = 'KERNEL_CMDLINE[default]+=" memmap=4K$0x87ffff000"' ]
+  # Past its last RAM, whatever else it maps there.
   run nova_patch ram 0x880000000
   [ "$status" -eq 1 ]
   [[ $output == *"'0x880000000' is past the end of this computer's memory, 0x880000000"* ]]
+  # A map with no RAM past the first 1 MiB: the kernel's map is read.
+  rm -r "$NOVA_SYS/firmware/memmap"
+  memory_map 0x0 0x9efff 'System RAM'
+  run nova_patch ram 0x87ffff000
+  [ "$status" -eq 1 ]
+  [[ $output == *"'0x87ffff000' is past the end of this computer's memory, 0x87ffff000"* ]]
 }
 
 @test "pages this start's boot entry keeps out of use already are left alone" {
