@@ -5,7 +5,9 @@
 //! connection to the session or system bus, calls, properties, signals, a
 //! name and an object of one's own) and sd-journal for the journal (entries
 //! matched by their fields, followed as they come). Both give a descriptor
-//! to poll, so that a watcher sleeps until there is something for it.
+//! to poll, so that a watcher sleeps until there is something for it. And
+//! the little JSON the daemons read and write (`json`): Hyprland's answers,
+//! the shell's, PipeWire's graph.
 //!
 //! ```no_run
 //! use nova_sd::{Bus, Value};
@@ -20,6 +22,7 @@ mod bus;
 mod error;
 mod ffi;
 mod journal;
+pub mod json;
 pub mod poll;
 #[doc(hidden)]
 pub mod testing;

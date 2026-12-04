@@ -35,14 +35,9 @@ use std::path::Path;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
+use nova_sd::json::{self, Json};
 use nova_sd::poll::{poll, PollFd, POLLIN};
 
-// pw-dump's JSON, read with nova-sessiond's reader: one copy for both.
-#[allow(dead_code)]
-#[path = "../../session/daemon/src/json.rs"]
-mod json;
-
-use json::Json;
 
 /// How long pw-dump may take: about 15 ms on a ThinkPad P1 Gen 4i. Past it,
 /// PipeWire is not answering, and the default input is left to pw-record.

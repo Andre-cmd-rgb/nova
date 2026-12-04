@@ -41,7 +41,7 @@ use nova_sd::{
 };
 
 use crate::common::{write_atomically, Context, Waker};
-use crate::json::{self, quote, Json};
+use nova_sd::json::{self, quote, Json};
 
 pub const DUTY: &str = "file-chooser";
 

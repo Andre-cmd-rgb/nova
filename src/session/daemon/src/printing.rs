@@ -53,9 +53,9 @@ use nova_sd::{Bus, Message};
 
 use crate::common::{retry_busy, Context, FolderWatch, IN_CLOSE_WRITE, IN_CREATE, IN_MOVED_TO};
 use crate::idle::one_line;
-use crate::json::quote;
 use crate::prompt::{Ask, Dialog, Ender, Field, Glyph};
 use crate::say;
+use nova_sd::json::quote;
 
 pub const DUTY: &str = "printing";
 const NOTIFIER_PATH: &str = "/org/cups/cupsd/Notifier";

@@ -27,13 +27,13 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
+use nova_sd::json::quote;
 use nova_sd::poll::{poll, PollFd, POLLIN};
 
 use crate::common::{
     remove, write_atomically, Context, FolderWatch, IN_ATTRIB, IN_CLOSE_NOWRITE, IN_CLOSE_WRITE,
     IN_CREATE, IN_DELETE, IN_MOVED_TO, IN_OPEN,
 };
-use crate::json::quote;
 use crate::{crash, say, trayquit};
 
 pub const DUTY: &str = "camera-watch";

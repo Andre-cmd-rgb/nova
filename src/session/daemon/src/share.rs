@@ -18,8 +18,8 @@ use std::process::Command;
 
 use crate::common::{retry_busy, write_atomically, Context};
 use crate::hypr;
-use crate::json::{self, Json};
 use crate::prompt::{Ask, Choice, Dialog, Glyph, Toggle};
+use nova_sd::json::{self, Json};
 
 /// A window xdph can share: <handle> is what the answer names it by.
 #[derive(Debug, Clone, PartialEq, Eq)]

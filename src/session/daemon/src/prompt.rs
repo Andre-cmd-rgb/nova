@@ -28,7 +28,7 @@ use std::os::unix::net::UnixStream;
 use std::path::Path;
 
 use crate::common::Context;
-use crate::json::{self, quote, Json};
+use nova_sd::json::{self, quote, Json};
 
 /// The shell's socket, in the runtime folder.
 pub const SOCKET: &str = "prompts.sock";

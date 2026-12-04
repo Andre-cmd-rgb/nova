@@ -23,8 +23,8 @@ use nova_sd::Journal;
 
 use crate::common::Context;
 use crate::hypr::{self, Events};
-use crate::json::{self, Json};
 use crate::say;
+use nova_sd::json::{self, Json};
 
 pub const DUTY: &str = "crash-watch";
 /// systemd-coredump's message: a process has crashed.

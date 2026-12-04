@@ -1,5 +1,7 @@
-//! Just enough JSON to read what Hyprland answers (`j/clients`) and what the
-//! shell's dialogs say (prompt.rs), and to write a string for them.
+//! Just enough JSON for Nova's daemons: to read what Hyprland answers
+//! (`j/clients`), what the shell's dialogs say (nova-sessiond's prompt.rs)
+//! and PipeWire's graph (pw-dump, for nova-dictationd's mic.rs), and to
+//! write a string for them.
 
 use std::collections::BTreeMap;
 
@@ -113,7 +115,8 @@ impl Reader<'_> {
     }
 
     fn value(&mut self, depth: usize) -> Option<Json> {
-        // Deep enough for any answer of Hyprland's, and no deeper.
+        // Deep enough for any answer of Hyprland's or pw-dump's, and no
+        // deeper.
         if depth > 64 {
             return None;
         }

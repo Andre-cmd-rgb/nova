@@ -34,7 +34,6 @@ mod exchange;
 mod filechooser;
 mod hypr;
 mod idle;
-mod json;
 mod keyring;
 mod pinentry;
 mod printing;
