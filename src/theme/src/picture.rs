@@ -1,6 +1,12 @@
 //! A picture handed to `bg add`, opened once and copied from that one open
 //! file: what is checked is what is copied, whatever is renamed or swapped
-//! at its path meanwhile.
+//! at its path meanwhile. The greeter's copy of the background
+//! (`nova-theme greeter-copy`, which nova-theme-apply's mirror runs) and the
+//! lock's backdrop, both readable by all, are made so too, of the file
+//! `named_by` reaches: a link on the way is followed only where no app can
+//! have made it (`Followed`). An app that can write to the Pictures folder
+//! could otherwise turn the background shown into a link to an SSH key, and
+//! the mirror would copy the key.
 //!
 //! An app's picture (the desktop portal's Set as Background) may be a link a
 //! sandboxed app made in its own folder to a file it cannot read itself, an
@@ -30,12 +36,13 @@ use std::ffi::{CStr, CString, OsStr};
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, ErrorKind, Read, Write};
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
-use std::os::unix::ffi::OsStrExt;
-use std::os::unix::fs::{FileExt, OpenOptionsExt};
-use std::path::{Path, PathBuf};
+use std::os::unix::ffi::{OsStrExt, OsStringExt};
+use std::os::unix::fs::{FileExt, MetadataExt, OpenOptionsExt};
+use std::path::{Component, Path, PathBuf};
 use std::process;
 
 use crate::error::{bail, Context, Error, Result};
+use crate::paths::Paths;
 
 /// The most a picture may be: a 16K PNG is well under it.
 pub const MOST: u64 = 256 << 20;
@@ -66,6 +73,9 @@ const EEXIST: i32 = 17;
 const ENOTDIR: i32 = 20;
 const EINVAL: i32 = 22;
 const ELOOP: i32 = 40;
+const ENAMETOOLONG: i32 = 36;
+/// The most links one path is followed through, as the kernel's.
+const LINKS_MAX: usize = 40;
 
 #[repr(C)]
 struct OpenHow {
@@ -81,6 +91,7 @@ extern "C" {
     fn renameat2(olddirfd: i32, old: *const i8, newdirfd: i32, new: *const i8, flags: u32) -> i32;
     fn linkat(olddirfd: i32, old: *const i8, newdirfd: i32, new: *const i8, flags: i32) -> i32;
     fn unlinkat(dirfd: i32, name: *const i8, flags: i32) -> i32;
+    fn readlinkat(dirfd: i32, name: *const i8, buf: *mut u8, size: usize) -> isize;
 }
 
 /// A name within a folder, for the *at calls.
@@ -207,6 +218,12 @@ pub fn open(path: &Path, links: Links) -> Result<Picture> {
         )),
         _ => Error::new(format!("{}: {e}", path.display())),
     })?;
+    checked(file, path)
+}
+
+/// <file>, open, as a picture to copy: a regular file of `MOST` bytes at
+/// most that begins as a picture does. <path> is what it is said to be.
+fn checked(file: File, path: &Path) -> Result<Picture> {
     let meta = file.metadata().context(path.display())?;
     if !meta.is_file() {
         bail!(
@@ -236,6 +253,182 @@ pub fn open(path: &Path, links: Links) -> Result<Picture> {
         head,
         kind,
     })
+}
+
+/// The folders a link is followed in, for the greeter's copy and the
+/// backdrop: those no app can make a link in. A folder of root's that only
+/// root may write to (/ itself, where /home may be a link, and /usr); the
+/// home folder itself, where ~/Pictures may be a link to a data drive; and
+/// ~/.config and Nova's state folder, with what is in them (a dotfile
+/// manager's links, and Nova's own current/background and current/theme).
+/// Never one in the Pictures folder or another of the home's, which an app
+/// given that folder writes to, nor one in /proc, whose links name a
+/// process's files.
+pub struct Followed {
+    home: Option<PathBuf>,
+    within: Vec<PathBuf>,
+    proc: Option<u64>,
+}
+
+impl Followed {
+    pub fn of(paths: &Paths) -> Followed {
+        let real = |p: &Path| fs::canonicalize(p).ok();
+        Followed {
+            home: real(&paths.home),
+            within: [paths.config.parent(), Some(paths.state.as_path())]
+                .into_iter()
+                .flatten()
+                .filter_map(real)
+                .collect(),
+            proc: fs::metadata("/proc").ok().map(|m| m.dev()),
+        }
+    }
+
+    /// Whether a link in <dir>, open, is followed.
+    fn in_folder(&self, dir: &File) -> bool {
+        let Ok(meta) = dir.metadata() else {
+            return false;
+        };
+        if Some(meta.dev()) == self.proc {
+            return false;
+        }
+        if meta.uid() == 0 && meta.mode() & 0o022 == 0 {
+            return true;
+        }
+        let Some(path) = where_is(dir) else {
+            return false;
+        };
+        self.home.as_ref() == Some(&path) || self.within.iter().any(|w| path.starts_with(w))
+    }
+}
+
+/// Where the file or folder open as <file> is now.
+fn where_is(file: &File) -> Option<PathBuf> {
+    fs::read_link(format!("/proc/self/fd/{}", file.as_raw_fd()))
+        .ok()
+        .filter(|p| p.is_absolute())
+}
+
+/// One step of a path: from the root, up, or into a name.
+enum Step {
+    Root,
+    Up,
+    Into(std::ffi::OsString),
+}
+
+fn steps(path: &Path) -> Vec<Step> {
+    let mut steps: Vec<Step> = path
+        .components()
+        .filter_map(|c| match c {
+            Component::RootDir => Some(Step::Root),
+            Component::ParentDir => Some(Step::Up),
+            Component::Normal(name) => Some(Step::Into(name.to_owned())),
+            Component::CurDir | Component::Prefix(_) => None,
+        })
+        .collect();
+    // Taken from the end.
+    steps.reverse();
+    steps
+}
+
+/// The picture <link> names (current/background, or any path), reached one
+/// folder at a time, each opened as it is reached and the next looked for in
+/// that one open folder: a link is followed only in a folder `Followed`
+/// allows, and read from the link opened, so that swapping a part of the
+/// path for a link meanwhile reaches nothing more. The file opened is the
+/// one checked, a picture as `open` checks one, and the one copied.
+pub fn named_by(paths: &Paths, link: &Path) -> Result<Picture> {
+    let (file, path) = reach(link, &Followed::of(paths))?;
+    checked(file, &path)
+}
+
+/// <path> opened for reading as `named_by` reaches it, and where it is.
+fn reach(path: &Path, followed: &Followed) -> Result<(File, PathBuf)> {
+    let fail = |at: &Path, e: io::Error| Error::new(format!("{}: {e}", at.display()));
+    let start = if path.is_absolute() { "/" } else { "." };
+    let mut dir = open_path(AT_FDCWD, OsStr::new(start), O_DIRECTORY)
+        .map_err(|e| fail(Path::new(start), e))?;
+    let mut todo = steps(path);
+    let mut links = 0;
+    while let Some(step) = todo.pop() {
+        let name = match step {
+            Step::Root => OsStr::new("/").to_owned(),
+            Step::Up => OsStr::new("..").to_owned(),
+            Step::Into(name) => name,
+        };
+        // What is said of it: where it is.
+        let at = match where_is(&dir) {
+            Some(here) if name != "/" => here.join(&name),
+            _ => PathBuf::from(&name),
+        };
+        let from = if name == "/" {
+            AT_FDCWD
+        } else {
+            dir.as_raw_fd()
+        };
+        let file = open_path(from, &name, O_NOFOLLOW).map_err(|e| fail(&at, e))?;
+        let meta = file.metadata().map_err(|e| fail(&at, e))?;
+        if meta.file_type().is_symlink() {
+            if !followed.in_folder(&dir) {
+                bail!("{}: a link, which is not followed here", at.display());
+            }
+            links += 1;
+            if links > LINKS_MAX {
+                return Err(fail(&at, io::Error::from_raw_os_error(ELOOP)));
+            }
+            let target = read_link_open(&file).map_err(|e| fail(&at, e))?;
+            // Its steps next, then what was left of the path.
+            todo.extend(steps(&target));
+            continue;
+        }
+        if todo.is_empty() {
+            if !meta.is_file() {
+                bail!("{}: not a picture Nova can show (not a file)", at.display());
+            }
+            // The very file looked at, opened for reading through its
+            // descriptor.
+            let read = OpenOptions::new()
+                .read(true)
+                .custom_flags(O_NONBLOCK | O_NOCTTY)
+                .open(format!("/proc/self/fd/{}", file.as_raw_fd()))
+                .map_err(|e| fail(&at, e))?;
+            return Ok((read, at));
+        }
+        if !meta.is_dir() {
+            return Err(fail(&at, io::Error::from_raw_os_error(ENOTDIR)));
+        }
+        dir = file;
+    }
+    bail!(
+        "{}: not a picture Nova can show (not a file)",
+        path.display()
+    )
+}
+
+/// <name> in the folder <dir> (or AT_FDCWD) opened as a place only (O_PATH),
+/// with <flags> besides.
+fn open_path(dir: i32, name: &OsStr, flags: i32) -> io::Result<File> {
+    let name = c_name(name)?;
+    // SAFETY: an open folder (or AT_FDCWD) and a valid name.
+    let fd = unsafe { openat(dir, name.as_ptr(), O_PATH | O_CLOEXEC | flags) };
+    Ok(File::from(opened(fd)?))
+}
+
+/// What the link open as <link> (O_PATH, not followed) says.
+fn read_link_open(link: &File) -> io::Result<PathBuf> {
+    let mut buf = vec![0u8; 4096];
+    // SAFETY: an open link, an empty name (the link itself), and a buffer of
+    // the size given.
+    let got = unsafe { readlinkat(link.as_raw_fd(), c"".as_ptr(), buf.as_mut_ptr(), buf.len()) };
+    if got < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    let got = got as usize;
+    if got >= buf.len() {
+        return Err(io::Error::from_raw_os_error(ENAMETOOLONG));
+    }
+    buf.truncate(got);
+    Ok(PathBuf::from(std::ffi::OsString::from_vec(buf)))
 }
 
 /// <path> opened for reading with no link followed in any part of it.
@@ -375,6 +568,44 @@ impl Folder {
 }
 
 impl Picture {
+    /// What it is, as a file name's extension.
+    pub fn kind(&self) -> &'static str {
+        self.kind
+    }
+
+    pub fn metadata(&self) -> io::Result<fs::Metadata> {
+        self.file.metadata()
+    }
+
+    /// Writes it all to <out>, the first bytes read already and the rest, of
+    /// `MOST` bytes at most; a failure to write names <to>. How many there
+    /// were.
+    fn write_to(&mut self, out: &mut impl Write, to: &Path) -> Result<u64> {
+        out.write_all(&self.head).context(to.display())?;
+        let mut copied = self.head.len() as u64;
+        let mut buf = vec![0; 1 << 16];
+        loop {
+            let got = match self.file.read(&mut buf) {
+                Ok(0) => return Ok(copied),
+                Ok(got) => got,
+                Err(e) if e.kind() == ErrorKind::Interrupted => continue,
+                Err(e) => return Err(e).context(self.asked.display()),
+            };
+            copied += got as u64;
+            if copied > MOST {
+                bail!("{}: larger than {} MB", self.asked.display(), MOST >> 20);
+            }
+            out.write_all(&buf[..got]).context(to.display())?;
+        }
+    }
+
+    /// Writes it to <out> whole (`nova-theme greeter-copy`); a failure to
+    /// write names <to>.
+    pub fn copy_to(mut self, out: &mut impl Write, to: &Path) -> Result<()> {
+        self.write_to(out, to)?;
+        out.flush().context(to.display())
+    }
+
     /// The name its copy takes: its own without control characters (a tab,
     /// a line break or a terminal's escape would break a listing), unless
     /// that is not UTF-8 or hidden; cut so that "name (9999).ext" still fits.
@@ -408,22 +639,7 @@ impl Picture {
         // What a failure to write says: where the copy was going.
         let to = folder.path.join(format!("{stem}{extension}"));
         let mut part = Part::new(folder).context(to.display())?;
-        part.file.write_all(&self.head).context(to.display())?;
-        let mut copied = self.head.len() as u64;
-        let mut buf = vec![0; 1 << 16];
-        loop {
-            let got = match self.file.read(&mut buf) {
-                Ok(0) => break,
-                Ok(got) => got,
-                Err(e) if e.kind() == ErrorKind::Interrupted => continue,
-                Err(e) => return Err(e).context(self.asked.display()),
-            };
-            copied += got as u64;
-            if copied > MOST {
-                bail!("{}: larger than {} MB", self.asked.display(), MOST >> 20);
-            }
-            part.file.write_all(&buf[..got]).context(to.display())?;
-        }
+        let copied = self.write_to(&mut part.file, &to)?;
         let mut n = 1;
         loop {
             let name = if n == 1 {

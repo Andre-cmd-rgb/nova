@@ -46,11 +46,19 @@ impl Sandbox {
             fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
         }
         // vipsthumbnail <image> --size <WxH> --path <out>: the tests' photos
-        // are PPMs already (`ppm`), handed on as they are.
+        // are PPMs behind a PNG's signature (`ppm`), handed on without it; an
+        // SVG (the wordmark) is a flat grey; anything else as it is.
         let vips = bin.join("vipsthumbnail");
         fs::write(
             &vips,
-            "#!/bin/sh\nimage=$1\nwhile [ $# -gt 1 ]; do shift; done\ncp \"$image\" \"$1\"\n",
+            concat!(
+                "#!/bin/sh\nimage=$1\nwhile [ $# -gt 1 ]; do shift; done\n",
+                "if [ \"$(head -c 8 \"$image\" | od -An -tx1 | tr -d ' \\n')\" = 89504e470d0a1a0a ]; then\n",
+                "  tail -c +9 \"$image\" >\"$1\"\n",
+                "elif grep -q '<svg' \"$image\"; then\n",
+                "  { printf 'P6\\n64 36\\n255\\n'; head -c 6912 /dev/zero | tr '\\0' '\\120'; } >\"$1\"\n",
+                "else\n  cp \"$image\" \"$1\"\nfi\n",
+            ),
         )
         .unwrap();
         fs::set_permissions(&vips, fs::Permissions::from_mode(0o755)).unwrap();
@@ -118,9 +126,11 @@ impl Sandbox {
 }
 
 /// A photo as the engine reads one: 64 by 36 pixels, the top five rows of
-/// one color and the rest of another.
+/// one color and the rest of another. A PPM, which the stand-in decoder
+/// reads, behind a PNG's signature, which makes it a picture to nova-theme's
+/// checks (the greeter's copy, the backdrop).
 fn ppm(top: [u8; 3], rest: [u8; 3]) -> Vec<u8> {
-    let mut bytes = b"P6\n64 36\n255\n".to_vec();
+    let mut bytes = b"\x89PNG\r\n\x1a\nP6\n64 36\n255\n".to_vec();
     for row in 0..36 {
         for _ in 0..64 {
             bytes.extend(if row < 5 { top } else { rest });
@@ -581,11 +591,17 @@ fn the_lock_backdrop_follows_the_background() {
     )
     .unwrap();
 
-    // The wordmark is a picture the stand-in cannot read: no backdrop, and
-    // the lock draws the background itself.
+    // The theme's own wordmark, which Nova reaches through its own
+    // current/theme link, has its backdrop made, and is the greeter's copy.
     s.ok(&["set", "nord"]);
-    assert!(!backdrop.exists());
-    assert_eq!(s.log("nova-theme-apply"), " none\n");
+    assert!(s
+        .background()
+        .ends_with("current/theme/backgrounds/nova.svg"));
+    assert!(backdrop.exists());
+    assert_eq!(s.log("nova-theme-apply"), " backdrop\n");
+    let link = s.state().join("current/background");
+    let copy = s.ok(&["greeter-copy", link.to_str().unwrap()]);
+    assert!(copy.contains("<svg"), "{copy}");
 
     // A photo set as the background has its backdrop made before the
     // greeter's mirror is: the photo, blurred, its contrast taken down.
@@ -661,6 +677,52 @@ fn the_lock_backdrop_follows_the_background() {
     // rather than leave the lock showing another picture.
     let broken = s.photo("broken.jpg");
     s.ok(&["bg", "set", broken.to_str().unwrap()]);
+    assert!(!backdrop.exists());
+}
+
+// The backdrop is mirrored for all to read: it is made of the very picture
+// checked, never of what its path names by the time the decoder reads it. An
+// app swaps the picture for a link to one it cannot read, as the decoder
+// starts (the sandbox's stand-in does it then).
+#[test]
+fn the_backdrop_is_of_the_picture_checked_not_of_what_its_path_names_later() {
+    let s = Sandbox::new();
+    s.ok(&["set", "nord"]);
+    let backdrop = s.state().join("current/backdrop.ppm");
+    let shown = s.root.join("home/Pictures/Wallpapers/sea.png");
+    fs::create_dir_all(shown.parent().unwrap()).unwrap();
+    fs::write(&shown, ppm(DEEP_BLUE, DEEP_BLUE)).unwrap();
+    let secret = s.root.join("home/private/secret.png");
+    fs::create_dir_all(secret.parent().unwrap()).unwrap();
+    fs::write(&secret, ppm(DUSK_PINK, DUSK_PINK)).unwrap();
+    fs::write(
+        s.root.join("bin/nova-sandboxed"),
+        format!(
+            "#!/bin/sh\nln -sfn '{}' '{}'\nshift 2\nexec \"$@\"\n",
+            secret.display(),
+            shown.display()
+        ),
+    )
+    .unwrap();
+    s.ok(&["bg", "set", shown.to_str().unwrap()]);
+    assert!(shown.is_symlink(), "the stand-in swapped it");
+    let bytes = fs::read(&backdrop).unwrap();
+    let lifted = |v: u8| ((f32::from(v) - 127.5) * 0.92 + 127.5).round() as u8;
+    assert_eq!(
+        &bytes[bytes.len() - 3..],
+        [lifted(0x20), lifted(0x30), lifted(0x60)]
+    );
+    // Nova's copy for the decoder is gone with it.
+    let left: Vec<_> = fs::read_dir(s.root.join("run/nova"))
+        .unwrap()
+        .flatten()
+        .map(|e| e.file_name())
+        .filter(|n| n.to_string_lossy().starts_with("sample."))
+        .collect();
+    assert!(left.is_empty(), "{left:?}");
+    // Made again, now of the link an app made: none.
+    s.ok(&["refresh"]);
+    assert!(s.run(&["backdrop"]).status.code() == Some(1));
     assert!(!backdrop.exists());
 }
 
@@ -959,6 +1021,120 @@ fn an_apps_picture_goes_into_no_linked_folder_and_its_name_holds_no_control_char
     assert!(
         !listed.chars().any(|c| c.is_control() && c != '\n'),
         "{listed:?}"
+    );
+}
+
+// The login screen's copy of the background is readable by all
+// (nova-theme-apply's greeter mirror prints it through greeter-copy), and
+// so is the lock's backdrop the greeter is given: an app that may write to
+// Pictures turns the background into a link to an SSH key, and neither is
+// made of it, nor of a file that is no picture.
+#[test]
+fn the_greeters_copy_is_of_a_picture_never_of_a_file_an_app_linked_it_to() {
+    let s = Sandbox::new();
+    let folder = s.root.join("home/Pictures/Wallpapers");
+    fs::create_dir_all(&folder).unwrap();
+    let shown = folder.join("sea.jpg");
+    fs::write(&shown, jpeg("the sea")).unwrap();
+    let current = s.state().join("current");
+    fs::create_dir_all(&current).unwrap();
+    let link = current.join("background");
+    std::os::unix::fs::symlink(&shown, &link).unwrap();
+    let copy = |s: &Sandbox| s.run(&["greeter-copy", link.to_str().unwrap()]);
+
+    let out = copy(&s);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(out.stdout, jpeg("the sea"));
+    // A link of Nova's own that is relative is followed as well.
+    fs::remove_file(&link).unwrap();
+    std::os::unix::fs::symlink("../../../../Pictures/Wallpapers/sea.jpg", &link).unwrap();
+    assert_eq!(copy(&s).stdout, jpeg("the sea"));
+
+    // The picture shown swapped for a link to a key...
+    let key = s.root.join("home/.ssh/id_ed25519");
+    fs::create_dir_all(key.parent().unwrap()).unwrap();
+    fs::write(&key, b"-----BEGIN OPENSSH PRIVATE KEY-----\n").unwrap();
+    fs::remove_file(&shown).unwrap();
+    std::os::unix::fs::symlink(&key, &shown).unwrap();
+    let out = copy(&s);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(out.stdout.is_empty());
+    let said = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        said.contains("sea.jpg: a link, which is not followed here"),
+        "{said}"
+    );
+    // ...and no backdrop is made of it.
+    let backdrop = current.join("backdrop.ppm");
+    fs::write(&backdrop, b"P6 an old one").unwrap();
+    let out = s.run(&["backdrop"]);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(!backdrop.exists());
+    // Nothing of the key's in the folder but the link to it.
+    assert!(!fs::read_dir(&current).unwrap().flatten().any(|e| {
+        e.file_type().is_ok_and(|t| t.is_file())
+            && fs::read(e.path()).is_ok_and(|b| b.starts_with(b"-----BEGIN"))
+    }));
+
+    // The folder on the way a link: refused as well.
+    fs::remove_file(&shown).unwrap();
+    let elsewhere = s.root.join("home/.ssh");
+    fs::write(elsewhere.join("sea.jpg"), jpeg("not the sea")).unwrap();
+    fs::remove_dir_all(&folder).unwrap();
+    std::os::unix::fs::symlink(&elsewhere, &folder).unwrap();
+    let out = copy(&s);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(out.stdout.is_empty());
+
+    // A file that is no picture, by its name only.
+    fs::remove_file(&folder).unwrap();
+    fs::create_dir_all(&folder).unwrap();
+    fs::write(&shown, b"-----BEGIN OPENSSH PRIVATE KEY-----\n").unwrap();
+    let out = copy(&s);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(out.stdout.is_empty());
+    let said = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        said.contains("sea.jpg: not a picture Nova can show"),
+        "{said}"
+    );
+
+    // Links the user made, where no app can make one, are followed: the
+    // Pictures folder a link in the home folder to one on a data drive...
+    fs::write(&shown, jpeg("the sea")).unwrap();
+    let pictures = s.root.join("home/Pictures");
+    let drive = s.root.join("drive/Pictures");
+    fs::create_dir_all(drive.parent().unwrap()).unwrap();
+    fs::rename(&pictures, &drive).unwrap();
+    std::os::unix::fs::symlink(&drive, &pictures).unwrap();
+    assert_eq!(copy(&s).stdout, jpeg("the sea"));
+    // ...but not one in it, nor in a folder on the way.
+    fs::remove_file(drive.join("Wallpapers/sea.jpg")).unwrap();
+    std::os::unix::fs::symlink(&key, drive.join("Wallpapers/sea.jpg")).unwrap();
+    assert!(copy(&s).stdout.is_empty());
+    // A picture in ~/.config/nova/backgrounds a dotfile manager's link to
+    // its own folder.
+    let dotfiles = s.root.join("home/dotfiles/lake.jpg");
+    fs::create_dir_all(dotfiles.parent().unwrap()).unwrap();
+    fs::write(&dotfiles, jpeg("the lake")).unwrap();
+    let config = s.root.join("home/.config/nova/backgrounds/lake.jpg");
+    std::os::unix::fs::symlink(&dotfiles, &config).unwrap();
+    fs::remove_file(&link).unwrap();
+    std::os::unix::fs::symlink(&config, &link).unwrap();
+    assert_eq!(copy(&s).stdout, jpeg("the lake"));
+    // A link of /proc's, which names a process's files, is not.
+    fs::remove_file(&link).unwrap();
+    std::os::unix::fs::symlink("/proc/self/environ", &link).unwrap();
+    let out = copy(&s);
+    assert!(out.stdout.is_empty());
+    let said = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        said.contains("a link, which is not followed here"),
+        "{said}"
     );
 }
 
