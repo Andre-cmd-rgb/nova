@@ -307,14 +307,15 @@ plugins/x/W.qml:10: size
 EOF
 }
 
-@test "the check finds a gap, a pad, an inset or a place of its own, and leaves a count and a wait" {
+@test "the check finds a gap, a pad, an inset or a place of its own, and leaves a count, a wait and a speed" {
   # Found: 3 to 8 (a gap, a pad, a padX, an inset, a ringGap, a
   # verticalInset), 9 and 10 (a place offset by a number of its own, as
   # Capture's size label once was), 11 (a place of its own), 12 (a place
   # picked), 13 (one named for a place). Not: 14 and 15 (scaled), 16 (a pad that
   # multiplies), 17 (a pixel), 18 (a place of nought), 19 (a touchpad, no
   # length), 20 (a count named a size), 21 (a wait, no motion), 22 (a z),
-  # 23 (a share of the width).
+  # 23 (a share of the width), 24 and 25 (a speed and a count along an
+  # axis).
   setup_scratch
   mkdir -p "$SCRATCH/shell/plugins/x"
   cat >"$SCRATCH/shell/plugins/x/G.qml" <<'EOF'
@@ -341,6 +342,8 @@ Item {
     property int holdDuration: 600
     z: 10
     x: parent.width / 3
+    property real velocityY: 40
+    property int columnX: 3
   }
 }
 EOF
