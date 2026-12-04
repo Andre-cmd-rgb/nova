@@ -131,6 +131,27 @@ bin() {
   grep -q "^systemd-run " "$CALLS"
 }
 
+@test "the words go in any order, each once; another word, or one twice, is a usage error" {
+  mkdir -p "$XDG_RUNTIME_DIR/nova"
+  printf 'logout\tFiles\tCopying files\n' >"$XDG_RUNTIME_DIR/nova/session-inhibitors"
+  run bin nova-system-shutdown --anyway --restart
+  [ "$status" -eq 0 ]
+  grep -q "^systemd-run .*/nova-system-shutdown --restart --inhibit$" "$CALLS"
+  : >"$CALLS"
+  run bin nova-system-shutdown --anyway --recovery
+  [ "$status" -eq 0 ]
+  grep -q "^systemd-run .*/nova-system-shutdown --recovery --inhibit$" "$CALLS"
+  local words
+  for words in "--now" "--restart --now" "--restart --restart" "--restart --recovery" "--anyway --anyway" "--anyway --inhibit" "restart"; do
+    : >"$CALLS"
+    # shellcheck disable=SC2086 # the words, a word each
+    run bin nova-system-shutdown $words
+    [ "$status" -eq 2 ]
+    [ "$output" = "Usage: nova-system-shutdown [--restart|--recovery] [--anyway]" ]
+    fails grep -q "systemd-run\|systemctl\|nova-notification-send" "$CALLS"
+  done
+}
+
 @test "the last step powers off, or restarts" {
   stub nova-osd
   stub systemctl
