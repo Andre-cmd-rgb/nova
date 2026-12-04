@@ -15,10 +15,13 @@ import "Model.js" as Model
 // area and the days ahead; Open-Meteo answers sooner, about coordinates
 // (the place's, else its area's), and knows night from day. Both are asked
 // every <minutes> (the widget's refreshMinutes, 15 by default), twice that on
-// battery, and the last answers stay on show until new ones come. The rules
-// are in Model.js. Open-Meteo's answer names the place's time zone, which
-// the computer's follows while Settings → Date & Time says so: a place set
-// at once, a place guessed once two of wttr.in's guesses in a row agree.
+// battery, and not while the lock is up or the screens are dark: after the
+// unlock or a wake from sleep, at once if the last answers are that old by
+// then (Commons/Rounds.qml). The last answers stay on show until new ones
+// come. The rules are in Model.js. Open-Meteo's answer names the place's
+// time zone, which the computer's follows while Settings → Date & Time says
+// so: a place set at once, a place guessed once two of wttr.in's guesses in
+// a row agree.
 BarWidgetService {
   id: forecast
 
@@ -115,6 +118,7 @@ BarWidgetService {
   // own. With the place's coordinates Open-Meteo is asked at once, not after
   // wttr.in.
   function refresh() {
+    rounds.ran()
     wttrFetch.tries = 0
     meteoFetch.tries = 0
     wttrFetch.ask()
@@ -161,14 +165,18 @@ BarWidgetService {
     }
   }
 
+  // Whether the computer runs on its battery, as UPower says; a property of
+  // its own so that a test can set it, as UPower cannot be faked.
+  property bool onBattery: UPower.onBattery
+
   // On battery each round is two or three requests, each waking the Wi-Fi,
-  // and the weather seldom turns in a quarter of an hour.
-  Timer {
-    interval: forecast.minutes * (UPower.onBattery ? 2 : 1) * 60000
-    running: forecast.wanted
-    repeat: true
-    triggeredOnStart: true
-    onTriggered: forecast.refresh()
+  // and the weather seldom turns in a quarter of an hour. Under the lock
+  // nobody sees the bar. A property, for tests/qml/rounds-test.qml.
+  property Commons.Rounds rounds: Commons.Rounds {
+    period: forecast.minutes * (forecast.onBattery ? 2 : 1) * 60000
+    wanted: forecast.wanted
+    lock: typeof forecast.shell?.serviceFor === "function" ? forecast.shell.serviceFor("nova.lock") : null
+    onDue: forecast.refresh()
   }
 
   // ------------------------------------------------------- its time zone
