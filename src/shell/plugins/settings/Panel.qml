@@ -123,6 +123,7 @@ Item {
     "edge": "Edge", "zen": "Zen",
     "code": "VS Code", "cursor": "Cursor", "zed": "Zed", "zeditor": "Zed",
     "sublime_text": "Sublime Text", "gnome-text-editor": "Text Editor", "helix": "Helix", "nvim": "Neovim", "vim": "Vim", "emacs": "Emacs",
+    "nano": "Nano",
     "foot": "Foot", "alacritty": "Alacritty", "ghostty": "Ghostty", "kitty": "Kitty",
     "top": "Top", "bottom": "Bottom", "left": "Left", "right": "Right"
   })

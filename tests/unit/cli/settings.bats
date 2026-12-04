@@ -359,9 +359,9 @@ state() { nova-settings state | jq -c "$1"; }
   [ "$(state '[.apps.editor, .apps.editors]')" = '["code",["code","gnome-text-editor"]]' ]
   echo gnome-text-editor >"$HOME/.local/state/nova/defaults/editor"
   [ "$(state .apps.editor)" = '"gnome-text-editor"' ]
-  # Settings has a name for each editor it can be shown.
+  # Settings has a name for each editor it can be shown, nano too.
   local name
-  for name in $(sed -n 's/^# nova:args=\[--installed | \(.*\)\]$/\1/p' "$REPO_ROOT/src/cli/bin/nova-default-editor" | tr '|' ' '); do
+  for name in nano $(sed -n 's/^# nova:args=\[--installed | \(.*\)\]$/\1/p' "$REPO_ROOT/src/cli/bin/nova-default-editor" | tr '|' ' '); do
     grep -qF "\"$name\": \"" "$REPO_ROOT/src/shell/plugins/settings/Panel.qml"
   done
 }
