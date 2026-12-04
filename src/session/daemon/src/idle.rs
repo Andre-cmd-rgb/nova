@@ -14,10 +14,10 @@
 //! line, and the shell's idle service, which watches it, counts no one away.
 //! Lock locks the screen, as the interface has it.
 //!
-//! Each request held and let go is written at debug priority only, which
-//! the unit does not keep: a browser takes and drops its video wake lock
-//! with every pause, a few hundred times a day, and the listing says what is
-//! held now.
+//! The journal hears when an app starts keeping the screen awake and when it
+//! stops, at debug priority, not each request: a browser takes and drops a
+//! video's wake lock with every pause, often a new one before the last is
+//! let go, a few hundred times a day, and the listing says what is held now.
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -75,6 +75,16 @@ pub struct Held {
     cookie: u32,
 }
 
+/// What the journal hears of <app>, which held a request <before> and holds
+/// one <after>: a line only when it starts or stops keeping the screen awake.
+fn change(app: &str, before: bool, after: bool, reason: &str) -> Option<String> {
+    match (before, after) {
+        (false, true) => Some(format!("{app} keeps the screen awake: {reason}")),
+        (true, false) => Some(format!("{app} lets the screen sleep")),
+        _ => None,
+    }
+}
+
 impl Held {
     pub fn new(path: PathBuf) -> Held {
         Held {
@@ -102,8 +112,12 @@ impl Held {
             .filter(|a| !a.is_empty())
             .unwrap_or("an app".into());
         let reason = one_line(reason, 120);
-        debug!(DUTY, "held {cookie} for {app}: {reason}");
-        self.requests.push((cookie, sender.into(), app, reason));
+        let before = self.holds(sender);
+        self.requests
+            .push((cookie, sender.into(), app.clone(), reason.clone()));
+        if let Some(line) = change(&app, before, true, &reason) {
+            debug!(DUTY, "{line}");
+        }
         self.publish();
         cookie
     }
@@ -118,7 +132,9 @@ impl Held {
             return;
         };
         let (_, _, app, _) = self.requests.remove(at);
-        debug!(DUTY, "let go {cookie} by {app}");
+        if let Some(line) = change(&app, true, self.holds(sender), "") {
+            debug!(DUTY, "{line}");
+        }
         self.unwatch(sender);
         self.publish();
     }
@@ -126,16 +142,24 @@ impl Held {
     /// The app that was <sender> has left the bus: what it held goes with it.
     pub fn gone(&mut self, sender: &str) {
         let before = self.requests.len();
-        self.requests.retain(|(cookie, holder, app, _)| {
-            if holder == sender {
-                debug!(DUTY, "let go {cookie}: {app} left the bus");
-            }
-            holder != sender
-        });
+        let app = self
+            .requests
+            .iter()
+            .find(|r| r.1 == sender)
+            .map(|r| r.2.clone());
+        self.requests.retain(|(_, holder, _, _)| holder != sender);
+        if let Some(line) = app.and_then(|app| change(&app, true, false, "")) {
+            debug!(DUTY, "{line} (it left the bus)");
+        }
         self.unwatch(sender);
         if self.requests.len() != before {
             self.publish();
         }
+    }
+
+    /// Whether <sender> holds a request.
+    fn holds(&self, sender: &str) -> bool {
+        self.requests.iter().any(|r| r.1 == sender)
     }
 
     fn unwatch(&mut self, sender: &str) {
@@ -347,6 +371,32 @@ mod tests {
         assert_eq!(one_line("\u{2028}x\u{85}y", 120), "x y");
         assert_eq!(one_line(&"é".repeat(200), 120).chars().count(), 120);
         assert_eq!(one_line("", 120), "");
+    }
+
+    #[test]
+    fn the_journal_hears_an_app_start_and_stop_keeping_the_screen_awake_not_each_request() {
+        assert_eq!(
+            change("Chrome", false, true, "Video Wake Lock").as_deref(),
+            Some("Chrome keeps the screen awake: Video Wake Lock")
+        );
+        // A second request while one is held, or one let go of two: nothing.
+        assert_eq!(change("Chrome", true, true, "Video Wake Lock"), None);
+        assert_eq!(
+            change("Chrome", true, false, "").as_deref(),
+            Some("Chrome lets the screen sleep")
+        );
+        assert_eq!(change("Chrome", false, false, ""), None);
+        // And as the requests come and go.
+        let dir = nova_sd::testing::scratch("idle-changes");
+        let mut held = Held::new(dir.join("idle-inhibitors"));
+        assert!(!held.holds(":1.7"));
+        let first = held.add(":1.7", "Chrome", "Video Wake Lock");
+        let second = held.add(":1.7", "Chrome", "Video Wake Lock");
+        assert!(held.holds(":1.7") && !held.holds(":1.8"));
+        held.remove(first, ":1.7");
+        assert!(held.holds(":1.7"));
+        held.remove(second, ":1.7");
+        assert!(!held.holds(":1.7"));
     }
 
     #[test]
