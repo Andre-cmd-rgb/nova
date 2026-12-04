@@ -1,8 +1,15 @@
 #!/bin/bash
 # The shell's logic tests: each tests/qml/*-test.qml runs under Quickshell's
-# offscreen platform against an installed shell tree, in a scratch home, and
-# reports a line per check ("ok   ..." or "FAIL ..."), then "DONE". A FAIL, a
-# QML warning or error, or a test that never reaches DONE fails the run.
+# offscreen platform against an installed shell tree, in a scratch home and
+# runtime folder of its own, and reports a line per check ("ok   ..." or
+# "FAIL ..."), then "DONE". A FAIL, a QML warning or error, or a test that
+# never reaches DONE fails the run. What a test says is read from qs's own
+# output, all of it there once qs has ended (`qs log` reads the log file
+# qs writes on a thread of its own, which had not always caught up yet: a
+# test that passed failed with its last lines missing). Each test's home is
+# made empty as it starts, and its runtime folder is new, at a path of its
+# own, and goes as it ends: a file one test leaves there (a service's
+# state), or writes there late, is never read by the next.
 #
 #   tests/qml/run --root <dir> [<name>...]
 #
@@ -27,8 +34,9 @@
 #                                    offscreen, for a test that opens a bar
 #                                    panel (a layer-shell window, which
 #                                    offscreen has no backend for); sway is
-#                                    started once, in the scratch's own
-#                                    runtime dir; a machine without sway
+#                                    started once, in a runtime folder of
+#                                    its own, which the tests reach by its
+#                                    socket's whole path; a machine without sway
 #                                    skips such a test, saying so, and one
 #                                    whose sway gives no display fails it
 #
@@ -73,9 +81,10 @@ plugins=$root/usr/share/nova/shell/plugins
 
 work=$(mktemp -d)
 compositor=''
+runs=0
 trap '[[ -z $compositor ]] || kill "$compositor" 2>/dev/null; rm -rf "$work"' EXIT
-mkdir -p "$work/home" "$work/run" "$work/shell" "$work/bin" "$work/default"
-chmod 700 "$work/run"
+mkdir -p "$work/home" "$work/sway" "$work/shell" "$work/bin" "$work/default"
+chmod 700 "$work/sway"
 # No Hyprland here, on a desktop or in CI: what asks it (Style's rounding and
 # gaps) gets the answer it gets without a session, whether or not hyprctl is
 # installed. Such stand-ins for every test live in a folder of their own, on
@@ -88,20 +97,21 @@ for d in Commons Ui services plugins; do ln -s "$root/usr/share/nova/shell/$d" "
 # What tests share (lib/Waiter.qml, a wait for a condition), beside each.
 ln -s "$here/lib" "$work/shell/lib"
 
-# Starts sway on its headless backend, the way tools/shell-smoke does, and
-# sets <socket> to the display it opened; false when it gives none, and then
-# it is not asked again.
+# Starts sway on its headless backend, the way tools/shell-smoke does, in a
+# runtime folder of its own (the tests' are made anew for each), and sets
+# <socket> to the display it opened; false when it gives none, and then it
+# is not asked again.
 socket='' no_display=0
 start_compositor() {
   [[ -z $socket ]] || return 0
   ((!no_display)) || return 1
   printf 'output HEADLESS-1 resolution 1280x720\ndefault_border none\n' >"$work/sway.conf"
-  env -u WAYLAND_DISPLAY -u DISPLAY XDG_RUNTIME_DIR="$work/run" WLR_BACKENDS=headless WLR_RENDERER=pixman WLR_LIBINPUT_NO_DEVICES=1 \
+  env -u WAYLAND_DISPLAY -u DISPLAY XDG_RUNTIME_DIR="$work/sway" WLR_BACKENDS=headless WLR_RENDERER=pixman WLR_LIBINPUT_NO_DEVICES=1 \
     sway -c "$work/sway.conf" >"$work/sway.log" 2>&1 &
   compositor=$!
   local i
   for ((i = 0; i < 100; i++)); do
-    socket=$(find "$work/run" -maxdepth 1 -type s -name 'wayland-*' -printf '%f\n' | head -n 1)
+    socket=$(find "$work/sway" -maxdepth 1 -type s -name 'wayland-*' -printf '%f\n' | head -n 1)
     [[ -z $socket ]] || return 0
     sleep 0.1
   done
@@ -143,13 +153,18 @@ for test in "${tests[@]}"; do
       failed=1
       continue
     fi
-    display=(QT_QPA_PLATFORM=wayland WAYLAND_DISPLAY="$socket" LIBGL_ALWAYS_SOFTWARE=1)
+    display=(QT_QPA_PLATFORM=wayland WAYLAND_DISPLAY="$work/sway/$socket" LIBGL_ALWAYS_SOFTWARE=1)
   else
     display=(QT_QPA_PLATFORM=offscreen)
   fi
-  # Each test has a home of its own, empty but for what it writes there.
+  # Each test has a home and a runtime folder of its own, empty but for
+  # what it writes there. The runtime folder is at a path no test before it
+  # had: a process a test left running (a command it started detached)
+  # writes into its own, gone, never into the next test's.
   rm -rf "${work:?}/home"
   mkdir -p "$work/home"
+  run=$work/run.$((++runs))
+  mkdir -m 700 "$run"
   stubs=()
   while read -r dest source; do
     [[ $dest != /* && $dest != *..* && $dest != default/* && -f $here/stubs/$source ]] || { echo "FAIL $name (bad stub: $dest $source)"; failed=1; continue 2; }
@@ -158,21 +173,19 @@ for test in "${tests[@]}"; do
     stubs+=("$work/$dest")
   done < <(sed -n 's#^// stub: ##p' "$test")
   cp "$test" "$work/shell/$name.qml"
-  # Nor does one find what another left in the runtime folder: an update's
-  # state (nova/update) from a test before it would be a run of its own.
-  # The folder itself stays, as sway's socket is in it.
-  rm -rf "$work/run/quickshell" "$work/run/nova" "$work/power-source"
+  rm -f "$work/power-source"
   status=0
   # A zone with summer time, here and in CI alike, for the calendar's times
   # across a change to or from it; a test names another on a line of its
   # own, as "// zone: America/Santiago".
   zone=$(sed -n 's#^// zone: ##p' "$test" | head -n 1)
-  env -i HOME="$work/home" XDG_RUNTIME_DIR="$work/run" LANG=C.UTF-8 TZ="${zone:-Europe/Rome}" PATH="$work/bin:$work/default:/usr/bin" "${display[@]}" \
+  env -i HOME="$work/home" XDG_RUNTIME_DIR="$run" LANG=C.UTF-8 TZ="${zone:-Europe/Rome}" PATH="$work/bin:$work/default:/usr/bin" "${display[@]}" \
     DBUS_SYSTEM_BUS_ADDRESS="unix:path=$work/no-bus" DBUS_SESSION_BUS_ADDRESS="unix:path=$work/no-bus" \
     NOVA_POWER_SOURCE="$work/power-source" TEST_PLUGINS="$plugins" TEST_PLUGIN_COUNT="$(jq length "$plugins/index.json")" \
-    timeout 60 "$qs" --no-color -p "$work/shell/$name.qml" >/dev/null 2>&1 || status=$?
+    timeout 60 "$qs" --no-color -p "$work/shell/$name.qml" >"$work/said" 2>&1 || status=$?
   ((${#stubs[@]} == 0)) || rm -f "${stubs[@]}"
-  log=$(env -i HOME="$work/home" XDG_RUNTIME_DIR="$work/run" PATH=/usr/bin "$qs" log --no-color -p "$work/shell/$name.qml" 2>&1)
+  rm -rf "${run:?}"
+  log=$(<"$work/said")
   # The locale and window-mask lines are the offscreen platform's, not ours,
   # and the lines about a bus, a PipeWire daemon or a NetworkManager are
   # Quickshell's, saying there is none. So is "got operation finished from
