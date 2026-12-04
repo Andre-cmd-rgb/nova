@@ -23,7 +23,8 @@
 //! window asks instead.
 //!
 //! The same object answers the portal's Wallpaper, apps' "Set as
-//! Background" (wallpaper.rs): one bus name, one connection.
+//! Background" (wallpaper.rs), and its Inhibit, what apps hold off
+//! (inhibit.rs): one bus name, one connection.
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -38,12 +39,13 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use nova_sd::poll::{poll, PollFd, POLLIN};
+use nova_sd::poll::{poll, sooner, PollFd, POLLIN};
 use nova_sd::{
     Bus, Deferred, Error, Interface, Message, Slot, Value, ERROR_INVALID_ARGS, NAME_QUEUE,
 };
 
 use crate::common::{write_atomically, Context, Waker};
+use crate::inhibit::{self, Inhibitor};
 use crate::wallpaper;
 use nova_sd::json::{self, quote, Json};
 
@@ -888,6 +890,8 @@ pub struct Setup {
     pub data_dirs: Vec<PathBuf>,
     pub user: String,
     pub patience: Duration,
+    /// The system bus's address, for logind; none for the computer's own.
+    pub system_bus: Option<String>,
 }
 
 impl Setup {
@@ -905,6 +909,7 @@ impl Setup {
             user: std::env::var("USER").unwrap_or_default(),
             home,
             patience: PATIENCE,
+            system_bus: None,
         }
     }
 
@@ -1289,7 +1294,13 @@ pub fn serve(bus: &Bus, ctx: &Context, setup: Setup) -> Result<(), String> {
     let waker = Arc::new(Waker::new().map_err(|e| format!("cannot make a waker: {e}"))?);
     let (outcomes, ended) = mpsc::channel();
     let state: Rc<RefCell<State>> = Rc::default();
+    let inhibitor = Rc::new(RefCell::new(Inhibitor::new(
+        ctx,
+        setup.data_dirs.clone(),
+        setup.system_bus.clone(),
+    )));
     let (handler_state, handler_bus, handler_setup) = (state.clone(), bus.clone(), setup.clone());
+    let handler_inhibitor = inhibitor.clone();
     let _object = bus
         .export(
             PATH,
@@ -1299,8 +1310,14 @@ pub fn serve(bus: &Bus, ctx: &Context, setup: Setup) -> Result<(), String> {
                     .method("SaveFile", "osssa{sv}", "ua{sv}")
                     .method("SaveFiles", "osssa{sv}", "ua{sv}"),
                 Interface::new(wallpaper::INTERFACE).method("SetWallpaperURI", "osssa{sv}", "u"),
+                inhibit::interface(),
             ],
             move |call: &Message, args: Vec<Value>| {
+                if call.interface() == Some(inhibit::INTERFACE) {
+                    return handler_inhibitor
+                        .borrow_mut()
+                        .call(&handler_bus, call, args);
+                }
                 handle(&handler_bus, &handler_state, &handler_setup, call, args)
             },
         )
@@ -1318,13 +1335,19 @@ pub fn serve(bus: &Bus, ctx: &Context, setup: Setup) -> Result<(), String> {
         stops: Arc::default(),
     };
     loop {
-        let mut fds = [bus.poll_fd(), PollFd::new(waker.fd(), POLLIN)];
-        if let Err(e) = poll(&mut fds, bus.timeout()) {
+        // The system bus too while it is open, for logind (inhibit.rs).
+        let system = inhibitor.borrow().poll_fd();
+        let mut fds = vec![bus.poll_fd(), PollFd::new(waker.fd(), POLLIN)];
+        fds.extend(system);
+        let timeout = sooner(bus.timeout(), inhibitor.borrow().timeout());
+        if let Err(e) = poll(&mut fds, timeout) {
             return Err(format!("could not wait: {e}"));
         }
         if let Err(e) = bus.dispatch() {
             return Err(format!("the session bus went: {e}"));
         }
+        inhibitor.borrow_mut().dispatch();
+        inhibitor.borrow_mut().settle(bus);
         let calls = std::mem::take(&mut state.borrow_mut().calls);
         for call in calls {
             chooser.take(call);
@@ -1686,6 +1709,7 @@ mod tests {
             user: "ann".into(),
             home,
             patience: Duration::from_millis(200),
+            system_bus: None,
         }
     }
 
