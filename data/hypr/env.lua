@@ -32,7 +32,10 @@ hl.env("XDG_SESSION_DESKTOP", "Hyprland")
 -- twice in each script: Chrome's default-browser check, an Electron app's
 -- link handler and every link opened woke the X server (nova-xwayland) with
 -- no X11 app open, 32 MB from then on. What it settles on here is its
--- generic way, which DE names before it asks (xdg-utils 1.2.1).
+-- generic way, which DE names before it asks (xdg-utils 1.2.1). xdg-open
+-- itself is Nova's (src/cli/bin/xdg-open), first on the PATH below: a file
+-- opens through GIO, as in Files, which knows a file type's parents, and a
+-- link through xdg-utils' generic way; DE stays this one in both.
 hl.env("DE", "generic")
 
 hl.env("NOVA_PATH", nova.path)

@@ -1,0 +1,49 @@
+#!/bin/bash
+
+# nova:summary=Open a file in the app its type has, as Files does, or a link as xdg-open does
+# nova:args=<file | URL>
+# nova:hidden=true
+
+# xdg-utils' xdg-open, in Nova's session, takes its generic way (env.lua's
+# DE), which reads the default app of a file's exact type alone: a JSON, CSV,
+# C or Rust file, a shell script or a Makefile, which the MIME database makes
+# a kind of text/plain or of a program and no more, opened in nothing, and
+# Chrome's "open" of a download went back to a browser. So a file, by its
+# path or a file:// link, opens through GIO (gio open), as in Files and
+# every GTK app: GIO takes the type's parents too. A file that is not there,
+# or cannot be read, is left to xdg-utils, which says so (2, 5). Where GIO
+# opens nothing, this ends with 4, xdg-utils' "the action failed", and no
+# browser is tried.
+#
+# Every other link (https:, mailto:, steam:...) goes to xdg-utils' generic
+# way, as before: GIO reads a web page's type through GVfs, text/html, a kind
+# of text/plain, and opened the page's source in Text Editor where no browser
+# was installed yet. Nothing here sets DE, so the apps opened keep the
+# session's. Nova's commands come first on the session's PATH (env.lua), so
+# this is the xdg-open its apps run. Tests live in tests/unit/session/mime.bats.
+
+set -euo pipefail
+
+XDG_OPEN=${NOVA_XDG_OPEN:-/usr/bin/xdg-open}
+
+# The file's path: of a path as it is, or of a file:// link without a query
+# or a fragment, its %XX undone; nothing for anything else.
+file_of() { # argument
+  local path
+  if [[ -e $1 ]]; then
+    printf '%s\n' "$1"
+  elif [[ $1 == file://* && $1 != *[?#]* ]]; then
+    path=${1#file://}
+    path=${path#localhost}
+    [[ $path == /* ]] || return 0
+    path=${path//\\/\\\\}
+    printf '%b\n' "${path//%/\\x}"
+  elif [[ ! $1 =~ ^[A-Za-z][A-Za-z0-9+.-]*: ]]; then
+    printf '%s\n' "$1"
+  fi
+}
+
+file=''
+if (($# == 1)) && [[ $1 != -* ]]; then file=$(file_of "$1"); fi
+if [[ -z $file || ! -e $file || ! -r $file ]]; then exec "$XDG_OPEN" "$@"; fi
+gio open -- "$1" || exit 4
