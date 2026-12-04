@@ -127,11 +127,15 @@ build() {
 }
 
 # A result line of a package the build made: a commit, and a file in its
-# folder.
+# folder. The folder is a link systemd makes into /var/cache/private, for
+# DynamicUser, and makepkg names the file under the real one (pwd -P): it is
+# compared with that.
 built_line() { # line
-  local commit file
+  local commit file real
   read -r _ _ commit file <<<"$1"
-  [[ $1 == "built $APP "* && $commit =~ ^[0-9a-f]{40,64}$ && $file == "$BUILD/out/"* && $file != *..* && -f $file ]]
+  [[ $1 == "built $APP "* && $commit =~ ^[0-9a-f]{40,64}$ && $file != *..* && -f $file ]] || return 1
+  real=$(cd -P -- "$BUILD/out" 2>/dev/null && pwd) || return 1
+  [[ $file == "$real/"* || $file == "$BUILD/out/"* ]]
 }
 
 main() {
