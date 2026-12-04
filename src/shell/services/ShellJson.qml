@@ -159,13 +159,13 @@ QtObject {
     }
   }
 
-  property FileView userFile: FileView {
+  // A WatchedFile, as a plain FileView misses a change that lands while it
+  // reads (Commons/WatchedFile.qml): a `nova bar` write landing then would
+  // be lost to the shell's next save.
+  property FileView userFile: WatchedFile {
     path: shellJson.userPath
-    watchChanges: true
     atomicWrites: true
-    printErrors: false
     onLoaded: shellJson.readUser()
     onLoadFailed: shellJson.readUser()
-    onFileChanged: reload()
   }
 }

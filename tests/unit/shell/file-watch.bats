@@ -12,7 +12,9 @@
 # The FileViews listed here are the shell's own writers: each change of
 # theirs is one the shell made, and read twice it would cost a second parse
 # of the whole file at each write. Another one fails this test until it is
-# a WatchedFile, or listed here with its reason.
+# a WatchedFile, or listed here with its reason. shell.json is not listed:
+# the CLI writes it too (nova bar), and a write of its that landed during a
+# read would be lost to the shell's next save.
 
 load ../test_helper
 
@@ -21,7 +23,6 @@ shell=$REPO_ROOT/src/shell
 writers=(
   plugins/calendar/Store.qml     # the calendar's own file, written as events are made and moved
   plugins/clipboard/History.qml  # the clipboard's history, written at each copy
-  services/ShellJson.qml         # ~/.config/nova/shell.json, written by the shell's verbs
 )
 
 @test "a file followed as it changes is a WatchedFile, but for the shell's own writers listed" {
