@@ -65,7 +65,7 @@ ShellRoot {
     property var after: null
     function run(args, then) {
       after = then
-      command = ["sh", "-c", "exec swaymsg -s \"$(ls \"$XDG_RUNTIME_DIR\"/sway-ipc.*.sock | head -n 1)\" " + args + " >/dev/null"]
+      command = ["sh", "-c", "exec swaymsg " + args + " >/dev/null"]
       running = true
     }
     onExited: function(code) {

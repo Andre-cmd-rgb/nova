@@ -36,7 +36,8 @@
 #                                    offscreen has no backend for); sway is
 #                                    started once, in a runtime folder of
 #                                    its own, which the tests reach by its
-#                                    socket's whole path; a machine without sway
+#                                    socket's whole path, and swaymsg by
+#                                    SWAYSOCK's; a machine without sway
 #                                    skips such a test, saying so, and one
 #                                    whose sway gives no display fails it
 #
@@ -99,9 +100,10 @@ ln -s "$here/lib" "$work/shell/lib"
 
 # Starts sway on its headless backend, the way tools/shell-smoke does, in a
 # runtime folder of its own (the tests' are made anew for each), and sets
-# <socket> to the display it opened; false when it gives none, and then it
-# is not asked again.
-socket='' no_display=0
+# <socket> to the display it opened and <ipc> to the path swaymsg reaches
+# it by (SWAYSOCK, as a test's runtime folder has no sway-ipc.*.sock);
+# false when it gives none, and then it is not asked again.
+socket='' ipc='' no_display=0
 start_compositor() {
   [[ -z $socket ]] || return 0
   ((!no_display)) || return 1
@@ -112,11 +114,12 @@ start_compositor() {
   local i
   for ((i = 0; i < 100; i++)); do
     socket=$(find "$work/sway" -maxdepth 1 -type s -name 'wayland-*' -printf '%f\n' | head -n 1)
-    [[ -z $socket ]] || return 0
+    ipc=$(find "$work/sway" -maxdepth 1 -type s -name 'sway-ipc.*.sock' | head -n 1)
+    [[ -z $socket || -z $ipc ]] || return 0
     sleep 0.1
   done
   kill "$compositor" 2>/dev/null || true
-  compositor='' no_display=1
+  socket='' ipc='' compositor='' no_display=1
   return 1
 }
 
@@ -153,7 +156,7 @@ for test in "${tests[@]}"; do
       failed=1
       continue
     fi
-    display=(QT_QPA_PLATFORM=wayland WAYLAND_DISPLAY="$work/sway/$socket" LIBGL_ALWAYS_SOFTWARE=1)
+    display=(QT_QPA_PLATFORM=wayland WAYLAND_DISPLAY="$work/sway/$socket" SWAYSOCK="$ipc" LIBGL_ALWAYS_SOFTWARE=1)
   else
     display=(QT_QPA_PLATFORM=offscreen)
   fi
