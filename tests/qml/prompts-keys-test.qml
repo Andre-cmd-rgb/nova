@@ -13,8 +13,9 @@ import "plugins/prompts" as Prompts
 // Next of its own, under the card). Both start on Cancel, and on them the
 // pointer chooses no answer. The moment the card is up, Return and Space
 // answer nothing and turn no switch, nor does a click on the duty's answer
-// or a double click in the list, though the arrows still go between the
-// answers; they answer once the question has been on screen 0.8 s from its
+// or a double click in the list; and on these two, which grant an app
+// something, neither the arrows, Tab nor a click in the list choose (a
+// Right foreseen would have the Return after the hold grant); they answer once the question has been on screen 0.8 s from its
 // first frame drawn, and 0.8 s from the last key or click before then. A
 // click is taken as it is pressed: a mouse button or a finger pressed on the
 // duty's answer or a switch while the question is held does nothing when
@@ -152,10 +153,11 @@ ShellRoot {
       check(prompts.choice === 0, "one that grants the app something starts on Cancel")
       point(shownItem("Set Background"))
       check(prompts.choice === 0, "and the pointer on its duty's answer does not choose it")
-      const before = prompts.choice
-      press(Qt.Key_Right, Qt.Key_Return, Qt.Key_Enter)
-      check(prompts.choice === 1 - before && !prompts.checking && prompts.current !== null,
-        "at once, Return answers nothing, though the arrows go between the answers")
+      press(Qt.Key_Right, Qt.Key_Tab, Qt.Key_Return, Qt.Key_Enter)
+      check(prompts.choice === 0 && !prompts.checking && prompts.current !== null,
+        "at once, neither Right nor Tab chooses, and Return answers nothing")
+      press(Qt.Key_Right)
+      check(prompts.choice === 0, "nor does Right pressed once more")
       const yes = shownItem("Set Background")
       click(yes)
       check(yes !== null && !prompts.checking && prompts.current !== null, "nor does a click on the duty's answer")
@@ -164,6 +166,7 @@ ShellRoot {
         check(test.drawn === 1 && test.early === 0 && !prompts.counting,
           "the 0.8 s were counted from its first frame drawn, not from when it came")
         check(test.heard.length === 0, "nothing was answered while it was held")
+        check(prompts.choice === 0, "so Right pressed while it was held leaves it on Cancel for the Return after (recheck134's P3)")
         chooseAnswer()
         press(Qt.Key_Return)
         check(prompts.checking, "then Return answers")
@@ -347,7 +350,9 @@ ShellRoot {
       if (input.parent !== window()) input.parent = window()
       input.mouseDoubleClickSequence(shownItem("Notes"))
       test.keyAt = Date.now()
-      check(prompts.chosenId === "window:93" && !prompts.checking, "a double click in the list chooses, and answers nothing")
+      check(prompts.chosenId === "screen:eDP-1" && !prompts.checking, "a double click in the list chooses nothing, and answers nothing")
+      press(Qt.Key_Down)
+      check(prompts.chosenId === "screen:eDP-1", "nor does the arrow down")
       // recheck134's W2: Right late in the hold, and Return 0.6 s after
       // it, once a hold from the last click would have ended.
       waiter.when(() => Date.now() - test.keyAt >= 400, "0.4 s after the double click", () => {
@@ -357,14 +362,14 @@ ShellRoot {
         waiter.when(() => Date.now() - test.keyAt >= 600, "0.6 s after Right", () => {
           press(Qt.Key_Return)
           test.keyAt = Date.now()
-          check(prompts.choice === 1 && prompts.held && !prompts.checking && test.heard.length === n,
-            "Right held it longer: Return 0.6 s after it answers nothing")
+          check(prompts.choice === 0 && prompts.held && !prompts.checking && test.heard.length === n,
+            "Right chose nothing and held it longer: Return 0.6 s after it answers nothing")
           waiter.when(() => !prompts.held, "the share question is let go", () => {
             check(test.freedAt - test.keyAt >= 750, "0.8 s after the last key (" + (test.freedAt - test.keyAt) + " ms)")
             check(test.heard.length === n, "nothing was answered while it was held")
             prompts.key(Qt.Key_Space, true, -1)
             check(prompts.toggleStates[0] === false, "Space held down, repeating, turns no switch")
-            press(Qt.Key_Space)
+            press(Qt.Key_Space, Qt.Key_Down)
             chooseAnswer()
             prompts.key(Qt.Key_Return, true, -1)
             prompts.key(Qt.Key_Enter, true, -1)
@@ -372,7 +377,7 @@ ShellRoot {
             press(Qt.Key_Return)
             waiter.when(() => test.heard.length === n + 1, "the duty hears the share's answer", () => {
               check(test.heard[n] === '{"type":"answer","values":{"choice":"window:93","remember":"true"}}',
-                "then Space turns the switch, and Return answers")
+                "then Space turns the switch, the arrows choose, and Return answers")
               end(plain, true)
             })
           })
@@ -395,8 +400,10 @@ ShellRoot {
       check(prompts.choice === 0, "and the pointer on Cancel chooses it")
       point(shownItem("Mount"))
       const n = test.heard.length
-      press(Qt.Key_Return)
-      check(!prompts.checking && test.heard.length === n, "at once, Return answers nothing")
+      press(Qt.Key_Left)
+      check(prompts.choice === 0, "the arrows choose on it while it is held")
+      press(Qt.Key_Right, Qt.Key_Return)
+      check(prompts.choice === 1 && !prompts.checking && test.heard.length === n, "but Return answers nothing")
       waiter.when(() => !prompts.held, "the question that grants nothing is let go", () => {
         // recheck158: kept down from then, Return would answer at its first
         // repeat, where keys repeat after a long while.
