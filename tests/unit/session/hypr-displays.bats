@@ -647,6 +647,27 @@ switch_call() { # name on|off
   fails grep -q 'output=desc:Dell Inc. DELL P2422H,' <<<"$output"
 }
 
+@test "two of a model with no serial: one switched off alone keeps the other dark when it comes, until it is switched on" {
+  # Nova cannot tell them apart (docs/hardware.md, the exception for two
+  # of a model with no serial): the rule that keeps the first off names the
+  # second too. Switched on in the bar, the second is matched by its
+  # connector, which wins over the description.
+  run hypr "monitors = { panel(), display('DP-5', 'Dell Inc. DELL P2422H', { 527, 296 }, { '1920x1080@60' }) }
+    load_config('$catch_all')
+    print('-- off')
+    $(switch_call DP-5 off)
+    local d = find('DP-5')
+    d.enabled = false
+    fire('monitor.removed', d)
+    print('-- the other plugged in')
+    plug(display('DP-6', 'Dell Inc. DELL P2422H', { 527, 296 }, { '1920x1080@60' }))
+    print('-- on')
+    $(switch_call DP-6 on)"
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [ "$(sed -n '/^-- off/{n;p}' <<<"$output")" = "monitor {disabled=true,output=desc:Dell Inc. DELL P2422H}" ]
+  [ "$(sed -n '/^-- on/{n;p}' <<<"$output")" = "monitor {mode=preferred,output=DP-6,position=auto,scale=1}" ]
+}
+
 # The positions of the displays as Hyprland would have them after the rules
 # printed: the last rule for each output, by its position.
 last_positions() {
