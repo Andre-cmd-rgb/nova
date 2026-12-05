@@ -290,8 +290,9 @@ ShellRoot {
     check(Pictures.safe(at("missing.png"), 1, { web: true }) === "" && Object.keys(Pictures.asked).length === 0,
       "an address that failed is not fetched again at once")
     // Its failure old enough while the cover is still asked for: asked
-    // again, and fetched.
-    Pictures.retryAfter = 0
+    // again, and fetched. -1, not 0: a failure from this same millisecond
+    // is 0 ms old, which is not more than 0 (CI run 47561799195).
+    Pictures.retryAfter = -1
     Pictures.safe(at("missing.png"), 2, { web: true })
     Pictures.retryAfter = 120000
     check(Pictures.waiting(at("missing.png"), 2, { web: true }), "  but once its failure is old enough")
