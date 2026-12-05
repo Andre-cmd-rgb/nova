@@ -1436,16 +1436,19 @@ literal() { printf '%s' "$1" | sed -E 's/[][\\/.*^$#|+?(){}]/\\&/g'; }
 
 bundle_work=''
 bundle() {
-  local stamp name out dir boot file home user owner host
+  local stamp name out dir boot file home user owner host saved free=''
   # mask reads these four.
   home=$(report_home) user=${SUDO_USER:-${USER:-$(id -un)}} host=$(cat -- "$PROC/sys/kernel/hostname" 2>/dev/null || true)
   owner=$(getent passwd "$user" 2>/dev/null | cut -d: -f5 | cut -d, -f1) || true
   stamp=$(date +%Y-%m-%d-%H%M%S)
   name=nova-report-$stamp
+  # A name of its own takes the next free one when it is taken (an app that
+  # may write Downloads keeps no report out with a file there); a name the
+  # user gives is theirs, and refused when taken.
   if [[ -z $bundle_to ]]; then
-    out=$(downloads "$home")/$name.tar.gz
+    out=$(downloads "$home")/$name.tar.gz free=next
   elif [[ -d $bundle_to ]]; then
-    out=${bundle_to%/}/$name.tar.gz
+    out=${bundle_to%/}/$name.tar.gz free=next
   else
     out=$bundle_to
   fi
@@ -1478,27 +1481,36 @@ bundle() {
 
   # The report is packed here, where only this run reaches, then put at
   # <out> by a move that never goes over what is there (mv -n -T: a rename
-  # that replaces nothing, or a copy into a file it makes anew), from a
-  # folder of the writer's own (mktemp). It is never written into by a name
-  # in the folder it goes to: Downloads is a folder Flatpaks are given, and a
-  # link left at such a name (one known to the second) would take the
-  # writing on to another file, the account's ~/.bashrc, or as root
-  # /etc/shadow. Under sudo the move is the asker's, so root makes nothing in
-  # their folder either.
-  local put='umask 077; own=$(mktemp -d) || exit 1; cat >"$own/report" && mv -n -T -- "$own/report" "$1" && [[ ! -e $own/report ]]; status=$?; rm -rf -- "$own"; exit "$status"'
+  # that replaces nothing, or a copy into a file it makes anew; nova-user-dir
+  # --publish, the same with the next free name), from a folder of the
+  # writer's own (mktemp). It is never written into by a name in the folder
+  # it goes to: Downloads is a folder Flatpaks are given, and a link left at
+  # such a name (one known to the second) would take the writing on to
+  # another file, the account's ~/.bashrc, or as root /etc/shadow. Under
+  # sudo the move is the asker's, so root makes nothing in their folder
+  # either. It prints where the report went.
+  local put='umask 077; own=$(mktemp -d) || exit 1; status=1
+    if cat >"$own/report"; then
+      if [[ $2 == next ]]; then
+        nova-user-dir --publish "$own/report" "${1%/*}" "${1##*/}" 2>/dev/null; status=$?
+      else
+        mv -n -T -- "$own/report" "$1" && [[ ! -e $own/report ]] && echo "$1"; status=$?
+      fi
+    fi
+    rm -rf -- "$own"; exit "$status"'
   local -a as=()
   if ((EUID == 0)) && [[ -n ${SUDO_UID:-} ]]; then
     as=(setpriv --reuid="$SUDO_UID" --regid="${SUDO_GID:-$SUDO_UID}" --init-groups)
   fi
   if ! tar -C "$bundle_work" -czf "$bundle_work/$name.tar.gz" -- "$name" ||
-    ! "${as[@]}" bash -c "$put" bash "$out" <"$bundle_work/$name.tar.gz"; then
-    echo "nova-doctor: could not write $out$([[ ! -e $out && ! -L $out ]] || echo ': something is there already')" >&2
+    ! saved=$("${as[@]}" bash -c "$put" bash "$out" "$free" <"$bundle_work/$name.tar.gz"); then
+    echo "nova-doctor: could not write $out$([[ -n $free || (! -e $out && ! -L $out) ]] || echo ': something is there already')" >&2
     return 1
   fi
 
   boot="the boot menu's entries"
   [[ -r $ESP/limine.conf ]] || boot="no boot menu (sudo adds it)"
-  echo "$out"
+  echo "$saved"
   echo "Inside: this check, the journal of this start and the last (warnings, and all of Nova's, the shell's and the kernel's), crashes, snapshots, package versions, $boot, the model, its PCI and USB devices, what the memory in use is made of, and the graphics memory each program holds. Masked: MAC and IP addresses, serial numbers, UUIDs, phone numbers, Wi-Fi names, your name, your account's and the computer's, and your home's path."
 }
 
