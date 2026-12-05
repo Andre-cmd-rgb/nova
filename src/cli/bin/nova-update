@@ -125,9 +125,10 @@ if [[ -n ${NOVA_UPDATE_CACHE:-} ]]; then
 else
   CACHE_AT=(runtime nova update-check)
 fi
-# A release's tag, as Nova's are made: v1.2.0, v1.2.0-rc.3. Any other is
-# neither kept nor said (the badge and its notice show it).
-TAG_FORM='^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$'
+# A release's tag, as Nova's are made: v1.2.0, v1.2.0-rc.3, and no longer
+# than a badge shows. Any other is neither kept nor said (the badge and its
+# notice show it).
+TAG_FORM='^v[0-9]{1,9}\.[0-9]{1,9}\.[0-9]{1,9}(-[0-9A-Za-z.]{1,64})?$'
 CANDIDATES=${NOVA_UPDATE_CANDIDATES:-${XDG_CONFIG_HOME:-$HOME/.config}/nova/update-candidates}
 RELEASE_KEY=${NOVA_UPDATE_KEY:-/usr/share/pacman/keyrings/nova.gpg}
 # Beside the file itself, whatever link ran it.
