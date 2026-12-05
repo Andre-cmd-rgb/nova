@@ -286,3 +286,55 @@ yesterday() { date -u -d yesterday +%Y/%m/%d; }
   sed -n '/^  repo:$/,/^  [a-z0-9-]*:$/p' "$REPO_ROOT/.github/workflows/release.yml" | grep -E '^      - name: ' | head -n 2 |
     diff - <(printf '      - name: %s\n' "Nova's qt6-svg is there, unless the run asked for Arch's" 'Sign into the [nova] repository')
 }
+
+# A candidate's [nova] repository, as promote reads it: nova.db, a tarball
+# of a folder per package, served by a stand-in curl, beside a stand-in gh
+# that hands out the candidate's release.toml.
+candidate_repo() { # package...
+  local dir=$SCRATCH/db name
+  mkdir -p "$dir"
+  for name in "$@"; do
+    mkdir -p "$dir/$name"
+    echo "%NAME%" >"$dir/$name/desc"
+  done
+  tar -czf "$SCRATCH/nova.db" -C "$dir" "$@"
+  cat >"$SCRATCH/bin/gh" <<'STUB'
+#!/bin/bash
+[[ $* == "release download v1.1.0-rc.2 --pattern release.toml --output -" ]] || { echo "gh's stand-in takes no $*" >&2; exit 1; }
+printf 'version = "1.1.0-rc.2"\narch_date = "2026/12/01"\nnova_repo = "https://packages.example/v1.1.0-rc.2"\n'
+STUB
+  cat >"$SCRATCH/bin/curl" <<STUB
+#!/bin/bash
+[[ \${*: -1} == https://packages.example/v1.1.0-rc.2/nova.db && -f "$SCRATCH/nova.db" ]] || exit 22
+cat "$SCRATCH/nova.db"
+STUB
+  chmod +x "$SCRATCH/bin/gh" "$SCRATCH/bin/curl"
+}
+
+@test "promote asks no one for Arch's qt6-svg: it has it only where the candidate's repository does" {
+  local wf=$REPO_ROOT/.github/workflows
+  fails grep -q arch_qt6_svg <(sed -n '/^on:/,/^jobs:/p' "$wf/promote.yml")
+  sed -n '/^  release:$/,$p' "$wf/promote.yml" | grep -qF "arch_qt6_svg: \${{ needs.tag.outputs.arch_qt6_svg == 'true' }}"
+  sed -n '/^  tag:$/,/^    steps:$/p' "$wf/promote.yml" | grep -qF 'arch_qt6_svg: ${{ steps.qt6-svg.outputs.arch_qt6_svg }}'
+  # Read before the final tag is made.
+  step promote.yml tag "Whether the candidate has Nova's qt6-svg" | grep -qx '      - id: qt6-svg'
+  sed -n '/^  tag:$/,/^  [a-z0-9-]*:$/p' "$wf/promote.yml" | grep -nE '^      - id: (qt6-svg|tag)$' | cut -d: -f2- |
+    diff - <(printf '      - id: %s\n' qt6-svg tag)
+  take_step promote.yml tag "Whether the candidate has Nova's qt6-svg"
+  candidate_repo nova-1.1.0rc.2-1 qt6-svg-6.12.1-1.1 quickshell-0.3.2-1.601200104
+  CANDIDATE=v1.1.0-rc.2 run run_step ''
+  [ "$status" -eq 0 ]
+  [ "$output" = "" ]
+  [ "$(cat "$SCRATCH/output")" = arch_qt6_svg=false ]
+  rm "$SCRATCH/output"
+  candidate_repo nova-1.1.0rc.2-1 qt6-svg-debug-6.12.1-1.1 quickshell-0.3.2-1.601200104
+  CANDIDATE=v1.1.0-rc.2 run run_step ''
+  [ "$status" -eq 0 ]
+  [[ $output == "::warning::v1.1.0-rc.2 has Arch's qt6-svg, without Nova's patch (it was cut with arch_qt6_svg), "* ]]
+  [ "$(cat "$SCRATCH/output")" = arch_qt6_svg=true ]
+  # A repository it cannot read is no answer.
+  rm "$SCRATCH/output" "$SCRATCH/nova.db"
+  CANDIDATE=v1.1.0-rc.2 run run_step ''
+  [ "$status" -ne 0 ]
+  [ ! -e "$SCRATCH/output" ]
+}

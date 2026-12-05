@@ -15,10 +15,6 @@ on:
       candidate:
         description: The tested candidate, e.g. v1.1.0-rc.2
         required: true
-      arch_qt6_svg:
-        description: Release Arch's qt6-svg, without Nova's patch, as the candidate did (its run was by hand with this)
-        type: boolean
-        default: false
 
 permissions:
   contents: read
@@ -36,6 +32,7 @@ jobs:
     outputs:
       tag: ${{ steps.tag.outputs.tag }}
       arch_date: ${{ steps.tag.outputs.arch_date }}
+      arch_qt6_svg: ${{ steps.qt6-svg.outputs.arch_qt6_svg }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -53,6 +50,29 @@ jobs:
             { echo "::error::no signing key: see docs/releasing.md, The signing key"; exit 1; }
           [[ -n $R2_ACCESS_KEY_ID && -n $R2_SECRET_ACCESS_KEY && -n $R2_ACCOUNT_ID ]] ||
             { echo "::error::no bucket credentials: see docs/releasing.md, The package bucket"; exit 1; }
+      # Arch's qt6-svg only where the candidate had it, read from the [nova]
+      # repository its testers install from, not asked of a person: one cut
+      # with arch_qt6_svg has none of Nova's there, and its final release,
+      # on the same snapshot, is let through the same way; one that has
+      # Nova's must have it again (release.yml's repo job). Before the tag.
+      - id: qt6-svg
+        name: Whether the candidate has Nova's qt6-svg
+        env:
+          CANDIDATE: ${{ inputs.candidate }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          repo=$(gh release download "$CANDIDATE" --pattern release.toml --output - |
+            sed -n 's/^nova_repo = "\(.*\)"$/\1/p')
+          [[ -n $repo ]] || { echo "::error::$CANDIDATE's release.toml has no nova_repo"; exit 1; }
+          # The database holds a folder per package: qt6-svg-<version>/desc.
+          packages=$(curl -fsSL --retry 3 "$repo/nova.db" | tar -tzf - | sed 's#/.*##' | sort -u)
+          [[ -n $packages ]] || { echo "::error::$repo/nova.db lists no package"; exit 1; }
+          if grep -q '^qt6-svg-[0-9]' <<<"$packages"; then
+            echo arch_qt6_svg=false >>"$GITHUB_OUTPUT"
+          else
+            echo "::warning::$CANDIDATE has Arch's qt6-svg, without Nova's patch (it was cut with arch_qt6_svg), and so will its final release"
+            echo arch_qt6_svg=true >>"$GITHUB_OUTPUT"
+          fi
       - id: tag
         name: Tag the candidate's commit with its final version
         env:
@@ -103,6 +123,6 @@ jobs:
       tag: ${{ needs.tag.outputs.tag }}
       arch_date: ${{ needs.tag.outputs.arch_date }}
       candidate: ${{ inputs.candidate }}
-      arch_qt6_svg: ${{ inputs.arch_qt6_svg }}
+      arch_qt6_svg: ${{ needs.tag.outputs.arch_qt6_svg == 'true' }}
       publish: true
     secrets: inherit
