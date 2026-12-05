@@ -265,7 +265,7 @@ closed() {
   # it: before, bash might.
   (
     parent=$BASHPID
-    (for _ in $(seq 500); do [[ $(<"/proc/$parent/comm") != sleep ]] || exit 0; sleep 0.01; done) &
+    (for _ in $(seq 500); do [[ $(<"/proc/$parent/comm") != sleep ]] || break; sleep 0.01; done) &
     echo $! >"$SCRATCH/zombie"
     exec /usr/bin/sleep 30
   ) </dev/null >/dev/null 2>&1 3>&- &

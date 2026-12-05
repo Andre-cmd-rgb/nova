@@ -327,12 +327,11 @@ given_live() { # [from]
   live_two "$hostile"
   cmd_set DP-2 rotate 180
   cmd_keep
+  command -v lua >/dev/null || needs lua
   luac -p "$rules"
-  if command -v lua >/dev/null; then
-    out=$(cd "$SCRATCH" && lua -e 'hl = { monitor = function(t) io.write(t.output, "\0") end }' "$rules")
-    [ "$out" = "desc:$hostile"$'\0'"" ] || [ "$(printf '%s' "$out" | tr -d '\0')" = "desc:$hostile" ]
-    [ ! -e "$SCRATCH/pwned" ]
-  fi
+  out=$(cd "$SCRATCH" && lua -e 'hl = { monitor = function(t) io.write(t.output, "\0") end }' "$rules")
+  [ "$out" = "desc:$hostile"$'\0'"" ] || [ "$(printf '%s' "$out" | tr -d '\0')" = "desc:$hostile" ]
+  [ ! -e "$SCRATCH/pwned" ]
 }
 
 @test "rules: a hand-edited entry that is not what Nova writes is left out" {

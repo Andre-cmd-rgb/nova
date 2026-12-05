@@ -3436,10 +3436,17 @@ session_start_installed() {
   while IFS= read -r name; do
     [[ $name != lib32-* && $name != steam* ]] || { echo "multilib's: $name"; false; }
   done <<<"$deps"
-  # And where this computer has multilib's list, none of them is in it.
-  if [[ -r /var/lib/pacman/sync/multilib.db ]] && command -v pacman >/dev/null; then
-    fails grep -qxF -f <(pacman -Slq multilib 2>/dev/null) <<<"$deps"
-  fi
+}
+
+# multilib's own list, where pacman has it: CI turns multilib on (ci.yml).
+@test "nova depends on nothing in multilib's list" {
+  local deps listed
+  listed=$(pacman -Slq multilib 2>/dev/null) || true
+  [[ -n $listed ]] || needs "pacman with multilib's list"
+  deps=$(sed -n '/^depends=(/,/^)/p' "$REPO_ROOT/packaging/nova/PKGBUILD" | sed 's/#.*//; s/depends=(//; s/)//' | tr -s ' \t' '\n' | grep .)
+  [[ $deps == *hyprland* ]]
+  grep -q "^lib32-" <<<"$listed"
+  fails grep -qxF -f <(printf '%s\n' "$listed") <<<"$deps"
 }
 
 # As root nothing of the environment named NOVA_ is read, by it or by what it

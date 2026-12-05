@@ -202,9 +202,11 @@ le32() { od -An -tu4 --endian=little -j "$2" -N4 "$1" | tr -d ' '; }
 }
 
 # A name the spec would have to escape is refused, in any locale: under
-# en_US.UTF-8 a range such as a-z can take in é.
+# en_US.UTF-8 a range such as a-z can take in é. Without that locale,
+# LC_ALL=en_US.UTF-8 is C again, so the test needs it (CI makes it).
 @test "a file name beyond plain ASCII stops the build, whatever the locale" {
   local stub=$CARGO_TARGET_DIR/release/nova-adblock-rules
+  locale -a 2>/dev/null | grep -qixE 'en_US\.utf-?8' || needs "an en_US.UTF-8 locale"
   sed -i 's|^out=\$1; shift$|out=$1; shift; mkdir -p "$out"; echo "[]" >"$out/é.json"|' "$stub"
   grep -qF 'é.json' "$stub"
   local locale

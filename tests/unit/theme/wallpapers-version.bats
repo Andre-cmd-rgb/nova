@@ -312,11 +312,10 @@ commit() { # repository file
   [ "$first" = 20261204.1 ]
   [ "$second" = 20261204.2 ]
   [ "$third" = "$second" ]
-  if command -v vercmp >/dev/null; then
-    [ "$(vercmp "$second" "$first")" = 1 ]
-    # The day goes first: the next day's first commit is above them all.
-    [ "$(vercmp 20261205.3 "$second")" = 1 ]
-  fi
+  command -v vercmp >/dev/null || needs vercmp
+  [ "$(vercmp "$second" "$first")" = 1 ]
+  # The day goes first: the next day's first commit is above them all.
+  [ "$(vercmp 20261205.3 "$second")" = 1 ]
 }
 
 @test "version takes no word but --paths" {

@@ -154,21 +154,28 @@ $SCRATCH/w.yml:16: late:      - run: echo \${{ hashFiles('x') }} && tools/kernel
 # CI had none: the test skipped there and passed what was never run. A file
 # that calls needs, or reads NOVA_STRICT_TESTS (as tests/qml/run does, for
 # the shell's QML tests), needs a line here, and its packages in CI's Tools
-# step; a word with a dot is a locale the Tools step makes.
+# step; a word with a dot is a locale the Tools step makes, and one in
+# brackets a repository it turns on in pacman.conf.
 # join-enterprise.bats needs no package: what it needs is the TMPDIR CI
 # gives the tests, a folder not below /tmp, which has the sticky bit.
 STRICT_TESTS=(
   "tests/qml/run|sway quickshell dbus python" # sway for the bar's panels; quickshell, built with Nova's patches (packaging/quickshell); dbus and python for a test's own bus and its stub app (tests/qml/stubs/dbus-app)
   "tests/unit/apps/build.bats|systemd" # systemd-tmpfiles
   "tests/unit/battery/info.bats|rust"
+  "tests/unit/browser/adblock.bats|glibc en_US.UTF-8"
   "tests/unit/cli/doctor-units.bats|systemd"
+  "tests/unit/cli/font-set.bats|libxml2" # xmllint
   "tests/unit/cli/launch-browser.bats|rust" # cargo builds nova-launch, whose --words it runs
   "tests/unit/cli/launch-shell.bats|quickshell"
+  "tests/unit/cli/monitor.bats|lua"
   "tests/unit/cli/patch-ram.bats|glibc en_US.UTF-8"
+  "tests/unit/cli/update-apply.bats|pacman [multilib]"
   "tests/unit/cli/x11-scale.bats|socat"
   "tests/unit/hardware/dgpu-display.bats|systemd" # udevadm
   "tests/unit/hardware/hid-config.bats|systemd" # udevadm
+  "tests/unit/hardware/hw.bats|shellcheck"
   "tests/unit/hardware/packages.bats|pacman"
+  "tests/unit/hardware/profiles.bats|glibc en_US.UTF-8 acl" # setfacl
   "tests/unit/hardware/udev.bats|systemd"
   "tests/unit/installer/install.bats|pacman libarchive"
   "tests/unit/installer/usb.bats|systemd" # systemd-tmpfiles
@@ -178,6 +185,7 @@ STRICT_TESTS=(
   "tests/unit/session/env-d.bats|uwsm"
   "tests/unit/session/font-cache.bats|fontconfig noto-fonts" # fc-cache and fc-list, and two fonts of two families
   "tests/unit/session/keyring-migrate.bats|rust"
+  "tests/unit/session/memory-reserve.bats|systemd" # systemd-analyze
   "tests/unit/session/mime.bats|glib2 gtk3 shared-mime-info" # gtk3 brings desktop-file-utils
   "tests/unit/session/pam.bats|polkit sudo"
   "tests/unit/session/password-change.bats|rust"
@@ -196,6 +204,7 @@ STRICT_TESTS=(
   "tests/unit/sleep/report.bats|rust"
   "tests/unit/theme/cursor.bats|librsvg xorg-xcursorgen hyprcursor libarchive"
   "tests/unit/theme/wallpapers-render.bats|libvips"
+  "tests/unit/theme/wallpapers-version.bats|pacman" # vercmp
   "tests/unit/tools/apps-recipes-check.bats|pacman libarchive"
   "tests/unit/tools/build-site.bats|cmark-gfm"
   "tests/unit/tools/features-gone.bats|git"
@@ -217,6 +226,13 @@ ci_locales() {
     sed -n "s|^ *echo '\([^ ]*\) UTF-8' >/etc/locale.gen\$|\1|p" "$REPO_ROOT/.github/workflows/ci.yml"
 }
 
+# The repositories the Tools step adds to pacman.conf, before its pacman
+# -Syu, a line each, in brackets.
+ci_repos() {
+  awk '/pacman -Syu/ { exit } { print }' "$REPO_ROOT/.github/workflows/ci.yml" |
+    sed -n 's|^ *printf .\\n\(\[[a-z0-9-]*\]\)\\nInclude = [^ ]*\\n. >>/etc/pacman\.conf$|\1|p'
+}
+
 # Each skip and needs in the tests, read as bash reads them
 # (silent-checks.awk): "<file>:<line>: skip" or "<file>:<line>: needs".
 skips_and_needs() {
@@ -236,15 +252,15 @@ strict_files() {
 }
 
 @test "CI installs the tools of every test that fails there rather than skips" {
-  local line file package installed strict listed=' ' bad=()
-  installed=" $(ci_packages | tr '\n' ' ') $(ci_locales | tr '\n' ' ') $IMAGE_PACKAGES "
+  local line file package installed strict listed=' ' bad=() packages
+  installed=" $(ci_packages | tr '\n' ' ') $(ci_locales | tr '\n' ' ') $(ci_repos | tr '\n' ' ') $IMAGE_PACKAGES "
   strict=" $(strict_files | tr '\n' ' ') "
   # The list read is the right one, and CI runs the tests strictly, in a
   # TMPDIR of their own, as short as /tmp (ci.yml says why), which the
   # Tools step makes: the Unit tests step is one line, as tools read it.
   # And every QML test runs strictly but svg-files where a candidate asked
   # for Arch's qt6-svg (tests/unit/tools/qt6-svg-check.bats).
-  [[ $installed == *" bats "* && $installed == *" shellcheck "* ]]
+  [[ $installed == *" bats "* && $installed == *" shellcheck "* && $installed == *" en_US.UTF-8 "* && $installed == *" [multilib] "* ]]
   grep -q '^ *run: sudo -u builder -H env NOVA_STRICT_TESTS=1 TMPDIR=/t make test' "$REPO_ROOT/.github/workflows/ci.yml"
   grep -qx ' *install -d -m 700 -o builder /t' "$REPO_ROOT/.github/workflows/ci.yml"
   grep -qE '^ *sudo -u builder -H env NOVA_STRICT_TESTS=1 ([A-Z_]+="?[^ ]*"? )*tests/qml/run --root /tmp/nova-root "\$\{names\[@\]\}"$' "$REPO_ROOT/.github/workflows/ci.yml"
@@ -252,7 +268,8 @@ strict_files() {
     file=${line%%|*}
     listed+="$file "
     [[ $strict == *" $file "* ]] || bad+=("$file skips in CI too: it calls no needs, and does not read NOVA_STRICT_TESTS")
-    for package in ${line#*|}; do
+    read -ra packages <<<"${line#*|}"
+    for package in "${packages[@]}"; do
       [[ $installed == *" $package "* ]] || bad+=("$file needs $package, which CI does not install")
     done
   done
@@ -345,7 +362,8 @@ ci_parts() {
   awk '/^  check:$/ { on = 1; next } on && /^  [^ ]/ { exit } on' "$ci" | grep -qxF '      fail-fast: false'
 }
 
-# The skips CI is allowed, each with why: what no runner of CI's has. Every
+# The skips CI is allowed, each with why: what no runner of CI's has, or
+# what CI has and a user namespace (nova-verify's seal) cannot. Every
 # other skip in the tests is a needs (test_helper.bash), which fails under
 # CI's NOVA_STRICT_TESTS, so that a package CI stops installing fails the
 # test rather than passes it unseen: until 2026-12-05 a dozen bare skips
@@ -361,6 +379,7 @@ ALLOWED_SKIPS=(
   "tests/unit/cli/sandboxed.bats|no user namespaces here to make a sandbox in|CI's container makes no user namespace"
   "tests/unit/cli/update-apply.bats|no user namespaces here to run it as root|CI's container makes no user namespace"
   "tests/unit/hardware/profiles.bats|no user namespaces here to mount a small disk in|CI's container makes no user namespace"
+  "tests/unit/hardware/profiles.bats|no group here besides its own to give a file|a user namespace (nova-verify's seal) maps one group alone; CI's builder is in users, which the test below checks"
   "tests/unit/installer/boot-check.bats|no user namespaces here to run it as root|CI's container makes no user namespace"
   "tests/unit/network/status.bats|no wireless interface on this computer|CI's runner has no Wi-Fi card"
   "tests/unit/session/system-account.bats|no user namespaces here to be a system account in|CI's container makes no user namespace"
@@ -577,4 +596,11 @@ $SCRATCH/w.yml:25:           \${{ Inputs.tag }}\"
 $SCRATCH/w.yml:27:         run: echo \${{ GITHUB.ref }}
 $SCRATCH/w.yml:29:         run: *script
 $SCRATCH/w.yml:31:         run: !!str echo" ]
+}
+
+# profiles.bats gives a file another group of the runner's, and skips where
+# there is none (a user namespace maps one alone): CI's builder has a second
+# one, so the test runs there.
+@test "CI's build user is in a group besides its own" {
+  grep -qx ' *useradd -m -G users builder' "$REPO_ROOT/.github/workflows/ci.yml"
 }
