@@ -156,3 +156,79 @@ EOF
   grep -qF 'tools/apps-recipes-check --flathub' "$wf/recipes.yml"
   sed -n '/^  tag:$/,/needs:/p' "$wf/candidate.yml" | grep -qE '^    needs: \[.*\<recipes\>.*\]$'
 }
+
+# A step's own script, as the workflow has it: the lines of its `run: |`.
+step_script() { # workflow file, step name
+  awk -v name="$2" '
+    !found && /^ *(- )?name: / { text = $0; sub(/^ *(- )?name: /, "", text); found = (text == name); next }
+    found && !inrun && /^ *run: \|$/ { inrun = 1; match($0, /^ */); indent = RLENGTH; next }
+    inrun && /^ *$/ { print ""; next }
+    inrun { match($0, /^ */); if (RLENGTH <= indent) exit; print substr($0, indent + 3) }
+  ' "$1"
+}
+
+# Runs a recipes step of a workflow as GitHub runs it (bash -eo pipefail), in
+# a checkout of stand-ins: sudo runs its command as is, flatpak fails each
+# fetch of Flathub's catalog while $SCRATCH/flathub-down is there, sleep and
+# the setup's commands do nothing, and tools/apps-recipes-check says each call
+# (its arguments, a line) and exits with what $SCRATCH/recipes-status holds.
+run_step() { # workflow, step name
+  local bin=$SCRATCH/bin work=$SCRATCH/work
+  mkdir -p "$bin" "$work/tools"
+  step_script "$REPO_ROOT/.github/workflows/$1" "$2" >"$SCRATCH/step"
+  [ -s "$SCRATCH/step" ]
+  printf '#!/bin/bash\n[[ $1 != -u ]] || shift 2\n[[ $1 != -H ]] || shift\nexec "$@"\n' >"$bin/sudo"
+  cat >"$bin/flatpak" <<'EOF'
+#!/bin/bash
+echo "flatpak $*" >>"$SCRATCH/calls"
+if [[ " $* " == *" update "* && -e $SCRATCH/flathub-down ]]; then
+  echo "error: Error updating appstream2: No such ref 'appstream2/x86_64' in remote flathub" >&2
+  exit 1
+fi
+EOF
+  printf '#!/bin/sh\necho "sleep $*" >>"$SCRATCH/calls"\n' >"$bin/sleep"
+  printf '#!/bin/sh\n' >"$bin/chown"
+  printf '#!/bin/sh\n' >"$bin/cargo"
+  printf '#!/bin/sh\n' >"$work/tools/ci-setup"
+  printf '#!/bin/sh\necho "check $*" >>"$SCRATCH/calls"\nexit "$(cat "$SCRATCH/recipes-status" 2>/dev/null || echo 0)"\n' \
+    >"$work/tools/apps-recipes-check"
+  chmod +x "$bin"/* "$work"/tools/*
+  : >"$SCRATCH/calls"
+  run env -C "$work" PATH="$bin:$PATH" SCRATCH="$SCRATCH" GITHUB_OUTPUT="$SCRATCH/output" \
+    ARCH_DATE=2026/12/04 STOP=true bash --noprofile --norc -eo pipefail "$SCRATCH/step"
+}
+
+# Flathub out of reach is no fault of a push: CI checks the recipes without
+# its catalog, and says so. A recipe's own failure still counts, and the
+# release's check (recipes.yml) still stops without Flathub.
+@test "CI checks the recipes without Flathub when it cannot be reached, with a warning; the release's check stops" {
+  run_step ci.yml "The App Center's recipes"
+  [ "$status" -eq 0 ]
+  grep -qxF 'check --flathub /tmp/flathub' "$SCRATCH/calls"
+  [[ $output != *"::warning"* ]]
+
+  touch "$SCRATCH/flathub-down"
+  run_step ci.yml "The App Center's recipes"
+  [ "$status" -eq 0 ]
+  [[ $output == *"::warning title=The App Center's recipes::Flathub's catalog could not be fetched in three tries"* ]]
+  [ "$(grep -c '^flatpak .* update ' "$SCRATCH/calls")" -eq 3 ]
+  [ "$(grep -c '^sleep 30$' "$SCRATCH/calls")" -eq 2 ]
+  [ "$(grep '^check' "$SCRATCH/calls")" = "check " ]
+
+  echo 1 >"$SCRATCH/recipes-status"
+  run_step ci.yml "The App Center's recipes"
+  [ "$status" -eq 0 ]
+  [[ $output == *"::warning title=The App Center's recipes::today's Arch has what the recipes do not decide"* ]]
+  echo 2 >"$SCRATCH/recipes-status"
+  run_step ci.yml "The App Center's recipes"
+  [ "$status" -eq 2 ]
+
+  rm "$SCRATCH/recipes-status"
+  run_step recipes.yml "Check them"
+  [ "$status" -eq 1 ]
+  [[ $(cat "$SCRATCH/calls") != *check* ]]
+  rm "$SCRATCH/flathub-down"
+  run_step recipes.yml "Check them"
+  [ "$status" -eq 0 ]
+  grep -qxF 'check --flathub /tmp/flathub' "$SCRATCH/calls"
+}

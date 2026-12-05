@@ -54,6 +54,8 @@ jobs:
           chown -R builder:builder "$GITHUB_WORKSPACE"
           sudo -u builder -H cargo build --locked --release -p nova-apps
           # Flathub's catalog, for the front page's IDs; Flathub stalls now and then.
+          # Three tries that fail stop the check: the release's sees the whole
+          # front page (CI's goes on without Flathub, with a warning).
           flathub() { sudo -u builder -H env FLATPAK_USER_DIR=/tmp/flathub flatpak --user "$@"; }
           flathub remote-add --if-not-exists flathub src/apps/data/flathub.flatpakrepo
           for attempt in 1 2 3; do
