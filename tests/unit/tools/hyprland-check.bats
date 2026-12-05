@@ -39,7 +39,9 @@ echo "build-package $* $(/usr/bin/grep '^pkgrel=' "$1/PKGBUILD")" >>"$GITHUB_WOR
 EOF
   printf '#!/bin/bash\necho "ci-setup $*" >>"$GITHUB_WORKSPACE/calls"\n' >"$SCRATCH/tools/ci-setup"
   printf '#!/bin/bash\necho "chown $*" >>"$GITHUB_WORKSPACE/calls"\n' >"$SCRATCH/bin/chown"
-  chmod +x "$SCRATCH/bin/pacman" "$SCRATCH/bin/chown" "$SCRATCH/tools/build-package" "$SCRATCH/tools/ci-setup"
+  # The tool's pause before it asks Arch's git again: said, not waited.
+  printf '#!/bin/bash\necho "sleep $*" >>"$SCRATCH/sleeps"\n' >"$SCRATCH/bin/sleep"
+  chmod +x "$SCRATCH/bin/pacman" "$SCRATCH/bin/chown" "$SCRATCH/bin/sleep" "$SCRATCH/tools/build-package" "$SCRATCH/tools/ci-setup"
 }
 
 teardown() { teardown_scratch; }
@@ -171,6 +173,39 @@ pkgrel() { sed -n 's/^pkgrel=//p' "$SCRATCH/packaging/hyprland/PKGBUILD"; }
   rm -rf -- "$SCRATCH/arch.git"
   run check 0.57.2-2 --write
   [ "$status" -eq 2 ]
+  [ "$(pkgrel)" = 1.10 ]
+}
+
+# A git whose fetches fail, as gitlab.archlinux.org's do now and then: the
+# first <n> of them, and then the real git's.
+failing_git() { # n
+  cat >"$SCRATCH/bin/git" <<EOF
+#!/bin/bash
+if [[ \$* == *' fetch '* ]]; then
+  echo fetch >>'$SCRATCH/fetches'
+  if (( \$(/usr/bin/wc -l <'$SCRATCH/fetches') <= $1 )); then
+    echo 'fatal: unable to access: The requested URL returned error: 502' >&2
+    exit 128
+  fi
+fi
+exec /usr/bin/git "\$@"
+EOF
+  chmod +x "$SCRATCH/bin/git"
+}
+
+@test "Arch's git failing a fetch is asked once more, after a short pause, and twice is no answer" {
+  failing_git 1
+  run check 0.57.2-2
+  [ "$status" -eq 0 ]
+  [[ $output == "hyprland-check: Arch's Hyprland is 0.57.2-2, a rebuild of 0.57.2-1, "* ]]
+  [ "$(cat "$SCRATCH/sleeps")" = "sleep 10" ]
+  rm -f "$SCRATCH/fetches" "$SCRATCH/sleeps"
+  failing_git 2
+  run check 0.57.2-2 --write
+  [ "$status" -eq 2 ]
+  [[ $output == "hyprland-check: Arch's git of Hyprland's packaging gave no builds 0.57.2-1 and 0.57.2-2 "*"error: 502"* ]]
+  [ "$(cat "$SCRATCH/sleeps")" = "sleep 10" ]
+  [ "$(wc -l <"$SCRATCH/fetches")" -eq 2 ]
   [ "$(pkgrel)" = 1.10 ]
 }
 

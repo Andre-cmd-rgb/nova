@@ -18,7 +18,8 @@
 # but .SRCINFO, which makepkg writes from the PKGBUILD, and those the build
 # does not read (.nvchecker.toml, REUSE.toml, licenses). A pkgrel of
 # Arch's with a dot (2.1) cannot be followed by Nova's revision, as makepkg
-# takes one dot alone.
+# takes one dot alone. A git that does not answer is asked once more, after
+# a short pause.
 #
 # Arch's build is the one pacman's sync database has (pacman -Si
 # extra/hyprland: a release's snapshot). --write writes the pkgrel Nova's
@@ -70,8 +71,13 @@ if ((10#$arch_rel != 10#$base)); then
   trap 'rm -rf -- "$work"' EXIT
   git init -q --bare "$work/git"
   from=$pkgver-$base to=$pkgver-$arch_rel
-  GIT_TERMINAL_PROMPT=0 git -C "$work/git" fetch -q --depth=1 --no-tags -- "$git_url" \
-    "refs/tags/$from:refs/tags/$from" "refs/tags/$to:refs/tags/$to" 2>"$work/err" ||
+  fetch() {
+    GIT_TERMINAL_PROMPT=0 git -C "$work/git" fetch -q --depth=1 --no-tags -- "$git_url" \
+      "refs/tags/$from:refs/tags/$from" "refs/tags/$to:refs/tags/$to" 2>"$work/err"
+  }
+  # gitlab.archlinux.org fails a fetch now and then: once more, after a
+  # short pause, before the release fails on it.
+  fetch || { sleep 10; fetch; } ||
     broken "Arch's git of Hyprland's packaging gave no builds $from and $to ($git_url): $(tr '\n' ' ' <"$work/err")"
   # Read whole first: a git that fails here stops the check, where a loop
   # reading from it would have found no file changed.
