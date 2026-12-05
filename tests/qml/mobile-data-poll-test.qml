@@ -291,6 +291,14 @@ ShellRoot {
     onTriggered: test.flap()
   }
 
+  // The helper's `info` running: a look begun, not yet answered. The next
+  // step writes the next answer, which a look still running would read as
+  // its own (CI: the clock set back seemed looked at 50 ms on, and its own
+  // look came in the step after, "got 1, want 0").
+  function looking() {
+    return service.data.some(child => child.command !== undefined && child.command.length === 2 && child.command[1] === "info" && child.running)
+  }
+
   function flapping() {
     mark = asked().length
     lookTimes = []
@@ -298,7 +306,7 @@ ShellRoot {
     flapFirst = Date.now()
     flap()
     flapper.start()
-    when(() => flaps >= 16 && service.lastLook > flapLast, "a state said again and again is looked at, after the last change too", () => {
+    when(() => flaps >= 16 && service.lastLook > flapLast && !looking(), "a state said again and again is looked at, after the last change too", () => {
       const gaps = lookTimes.map((at, i) => at - (i === 0 ? flapFirst : lookTimes[i - 1]))
       check("said sixteen times in " + (flapLast - flapFirst) + " ms: looked at " + count("info", mark) + " times, " + JSON.stringify(gaps) + " ms apart",
         [count("info", mark) <= 3, gaps[0] >= 900 && gaps[0] < 2000, gaps.slice(1).every(gap => gap >= service.stateEvery - 150)], [true, true, true])
