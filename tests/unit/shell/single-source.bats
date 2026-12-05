@@ -24,14 +24,39 @@ holders() {
 
 # The same, for code alone: a line that is a comment does not count. Given
 # <also>, a second pattern, only a line holding both counts. Given <mark>, a
-# line that says why it is none, in a `// <mark>: <why>` comment on it, does
-# not count either.
+# line that says why it is none, in a `// <mark>: <why>` comment after its
+# code, does not count either; the words in a string are no comment.
 code_holders() {
   local pattern=$1 home=$2 also=${3:-.} mark=${4:-}
   (cd "$shell" && grep -rnE --include='*.qml' --include='*.js' -e "$pattern" . |
     grep -vE '^[^:]+:[0-9]+:[[:space:]]*//' | grep -E -- "^[^:]+:[0-9]+:.*($also)" |
-    if [[ -n $mark ]]; then grep -vE -- "//[[:space:]]*$mark:[[:space:]]*[^[:space:]]"; else cat; fi |
+    if [[ -n $mark ]]; then said_none "$mark"; else cat; fi |
     cut -d: -f1 | sed 's#^\./##' | grep -vxF -- "$home" | LC_ALL=C sort -u)
+}
+
+# The lines of grep -n's output but those whose code ends in a `// <mark>:
+# <why>` comment: the first // outside the line's strings ("…", '…' and
+# `…`, a backslash taking the character after it) starts its comment.
+said_none() { # mark
+  awk -v mark="$1" -v q="'" '{
+    code = $0
+    sub(/^[^:]*:[0-9]+:/, "", code)
+    said = 0
+    quote = ""
+    for (i = 1; i <= length(code); i++) {
+      c = substr(code, i, 1)
+      if (quote != "") {
+        if (c == "\\") i++
+        else if (c == quote) quote = ""
+      } else if (c == "\"" || c == q || c == "`") {
+        quote = c
+      } else if (substr(code, i, 2) == "//") {
+        said = substr(code, i) ~ ("^//[[:space:]]*" mark ":[[:space:]]*[^[:space:]]")
+        break
+      }
+    }
+    if (!said) print
+  }'
 }
 
 @test "a power mode is named, and given its icon, by Commons/PowerMode.js alone" {
@@ -266,7 +291,8 @@ HOURS_BY_HAND="\\b(HH?|hh?)([:.]| *'[^']*' *)mm|"$HOUR_JOINED'|toLocaleTimeStrin
 # ${...}:${...} or ${...}.${...}. A dot that ends a sentence (hours + ".")
 # and a time read rather than written (split(":")) are none. A line that only
 # looks like one (a size's w + ":" + h) says why in a `// single-source:
-# <why>` comment on it; the first pass, a time's own pattern, takes none.
+# <why>` comment after its code, and the shell has few of those (none
+# today); the first pass, a time's own pattern, takes none.
 JOINED_BY_HAND=$Q':'$Q' *\+|\+ *'$Q':'$Q'|\+ *'$Q'\.'$Q' *\+|join\( *'$Q'[:.]'$Q' *\)|'$Q'%[0-9][:.]%[0-9]|\}[:.]\$\{'
 HOUR_NAMED='[Hh]our|\b[Hh]{1,2}\b|% *12\b'
 
@@ -390,21 +416,42 @@ plugins/b/Utc.js" ]
   mkdir -p "$SCRATCH/shell/Commons" "$SCRATCH/shell/plugins/c"
   printf 'function hourOf(t) { return Qt.formatTime(t, "HH") + ":00" }\n' >"$SCRATCH/shell/Commons/ClockFormat.js"
   local c=$SCRATCH/shell/plugins/c
-  # Left out: a size joined with a colon, its h no hour, saying so.
+  # Left out: a size joined with a colon, its h no hour, saying so (in
+  # words with a quote of their own too).
   printf '%s\n' 'var s = rect.w + ":" + rect.h // single-source: a size, width:height' >"$c/Size.js"
+  printf '%s\n' "var s = rect.w + ':' + rect.h // single-source: a size's \"width:height\"" >"$c/Quoted.js"
   # Found: the same saying no why, or saying it on the line above; a file
   # whose other line joins an hour; and the first pass's own find.
   printf '%s\n' 'var s = rect.w + ":" + rect.h // single-source:' >"$c/NoWhy.js"
   printf '%s\n' '// single-source: a size' 'var s = rect.w + ":" + rect.h' >"$c/Above.js"
   printf '%s\n' 'var s = rect.w + ":" + rect.h // single-source: a size' 'var l = h + ":" + m' >"$c/Both.js"
   printf '%s\n' 'Text { text: Qt.formatTime(t, "H:mm") } // single-source: its own' >"$c/First.qml"
+  # Left out: a comment after a string with a // of its own.
+  printf '%s\n' 'var s = "http://x/" + rect.w + ":" + rect.h // single-source: a size' >"$c/Url.js"
+  # Found: the words in a string, where they are no comment, in each kind
+  # of quote, one past a quote its backslash takes.
+  printf '%s\n' 'var s = rect.w + ":" + rect.h + " // single-source: a size"' >"$c/InDouble.js"
+  printf '%s\n' "var s = rect.w + ':' + rect.h + 'it\\'s // single-source: a size'" >"$c/InSingle.js"
+  printf '%s\n' 'var s = `${rect.w}:${rect.h} // single-source: a size`' >"$c/InTemplate.js"
   shell=$SCRATCH/shell
   run hours_by_hand
   teardown_scratch
   [ "$output" = "plugins/c/Above.js
 plugins/c/Both.js
 plugins/c/First.qml
+plugins/c/InDouble.js
+plugins/c/InSingle.js
+plugins/c/InTemplate.js
 plugins/c/NoWhy.js" ]
+}
+
+@test "the lines the hours check leaves out, each saying why, are few: none today" {
+  # A // single-source: comment hides its line from the second pass, which
+  # finds an hour joined by hand, so each one shows here, in the diff that
+  # adds it, and raises this count.
+  run bash -c "cd '$shell' && grep -rn --include='*.qml' --include='*.js' 'single-source:' . | wc -l"
+  [ "$status" -eq 0 ]
+  [ "$output" -le 0 ]
 }
 
 @test "every place that shows a time of day takes its hours from ClockFormat.js" {
