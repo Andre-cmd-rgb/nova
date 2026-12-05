@@ -315,8 +315,15 @@ fn is_number(s: &str) -> bool {
     digits(int) && frac.is_none_or(digits)
 }
 
+/// A key a colors.toml may set. None ends in `_strip` or `_rgb`: a template
+/// reads `{{ background_strip }}` as background's color without its `#`, and
+/// `{{ background_rgb }}` as its `r,g,b` (template::lookup), and a key of
+/// that name would be pasted there instead, a `#rrggbb` where Chrome's
+/// color policy, foot and Hyprland take another shape.
 fn valid_key(key: &str) -> bool {
     !key.is_empty()
+        && !key.ends_with("_strip")
+        && !key.ends_with("_rgb")
         && key
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
@@ -453,6 +460,17 @@ mod tests {
         let (c, skipped) = parse("accent = \"x/e #\"\nmode = \"dark\"\n");
         assert_eq!(skipped, ["accent"]);
         assert_eq!(c.get("mode").map(String::as_str), Some("dark"));
+    }
+
+    /// `background_strip` and `background_rgb` are what templates make of
+    /// background; a palette that set them had its own pasted there.
+    #[test]
+    fn no_key_is_named_as_a_template_names_a_shade_of_another() {
+        let (c, skipped) = parse(
+            "background = \"#101010\"\nbackground_strip = \"#123456\"\naccent_rgb = \"#654321\"\n",
+        );
+        assert_eq!(skipped, ["background_strip", "accent_rgb"]);
+        assert_eq!(c.len(), 1);
     }
 
     #[test]
