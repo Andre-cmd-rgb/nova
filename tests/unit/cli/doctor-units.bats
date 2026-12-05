@@ -141,6 +141,59 @@ units_that_fail() { # manager
   done
 }
 
+# A unit refused for starting too often (five in ten seconds, systemd's
+# default) fails the path unit that started it for good: on 12-03 an
+# update's snapshots touched the doctor's file six times in two seconds, and
+# its .path, failed, would have said no failure for the rest of the session.
+# Whatever starts the doctor at a failure meets the same limit.
+@test "what a path unit, a failure or limine-snapper-sync's end starts is started however often it is asked" {
+  local manager units path unit checked=0 wrong=()
+  local -a started
+  for manager in system user; do
+    units=$ROOT/usr/lib/systemd/$manager
+    started=()
+    for path in "$units"/*.path; do
+      [[ -f $path ]] || continue
+      unit=$(sed -n 's/^Unit=//p' "$path" | tail -n 1)
+      started+=("${unit:-$(basename "${path%.path}").service}")
+    done
+    mapfile -t -O "${#started[@]}" started < <(cat "$units"/*.* "$units"/*.d/*.conf 2>/dev/null |
+      sed -nE 's/^On(Failure|Success)=//p' | tr ' ' '\n' | grep . | sort -u)
+    for unit in $(printf '%s\n' "${started[@]}" | sort -u); do
+      checked=$((checked + 1))
+      cat "$units/$unit" "$units/$unit.d"/*.conf 2>/dev/null | grep -qx 'StartLimitIntervalSec=0' ||
+        wrong+=("$manager: $unit has a start limit")
+    done
+  done
+  [ "${#wrong[@]}" -eq 0 ] || { printf '%s\n' "${wrong[@]}"; false; }
+  # The doctor in both managers, and Chrome's theme.
+  ((checked >= 3))
+}
+
+@test "snapper's plugin has the session look after each change to one of the root's snapshots, and only then" {
+  local plugin=$REPO_ROOT/data/boot/snapper/plugins/90-nova-doctor action args
+  export NOVA_DOCTOR_LOOK=$SCRATCH/look
+  for action in create-snapshot-post delete-snapshot-post modify-snapshot-post set-default-snapshot-post; do
+    run "$plugin" "$action" / btrfs 11
+    [ "$status" -eq 0 ]
+    [ -e "$NOVA_DOCTOR_LOOK" ] || { echo "no look after $action"; false; }
+    rm "$NOVA_DOCTOR_LOOK"
+  done
+  # Before a change, a look would come before its errors, and the change's
+  # -post follows; /home's snapshots are not in the boot menu.
+  for args in "create-snapshot-pre / btrfs 11" "delete-snapshot-pre / btrfs 9" "set-default-snapshot-pre / btrfs 11" \
+    "create-snapshot-post /home btrfs 3" "delete-snapshot-post /home btrfs 2"; do
+    # shellcheck disable=SC2086 # the plugin's arguments, a word each
+    run "$plugin" $args
+    [ "$status" -eq 0 ]
+    [ ! -e "$NOVA_DOCTOR_LOOK" ] || { echo "a look at $args"; false; }
+  done
+  # A file it cannot touch fails nothing: a plugin that fails fails snapper's
+  # command.
+  NOVA_DOCTOR_LOOK=$SCRATCH/none/look run "$plugin" create-snapshot-post / btrfs 11
+  [ "$status" -eq 0 ]
+}
+
 # A user manager is started only where nothing of a real session answers:
 # no system bus, logind or user manager, as inside bin/seal or CI's
 # container. On 12-04 one started beside a real session loaded the installed
@@ -211,6 +264,29 @@ idle() {
 }
 
 runs() { wc -l <"$SCRATCH/runs"; }
+
+@test "a burst of touches, an update's snapshots, is looked at, and the session goes on watching" {
+  manager
+  local before
+  # Each touch once the one before has been looked at, as an update's
+  # snapshots and the ends of their syncs come: eight starts in eleven
+  # seconds, the login's with them, is more than a unit with systemd's
+  # default limit may have.
+  for _ in 1 2 3 4 5 6 7; do
+    touch "$SCRATCH/look"
+    sleep 1.5
+  done
+  idle
+  [ "$(sc show -p ActiveState --value nova-doctor-services.path)" = active ]
+  [ "$(sc show -p Result --value nova-doctor-services.service)" = success ]
+  # Fewer looks than touches: what came while one waited joined it.
+  (($(runs) <= 6))
+  before=$(runs)
+  touch "$SCRATCH/look"
+  sleep 1
+  idle
+  (($(runs) > before))
+}
 
 @test "a unit of Nova's that fails as the session's target stops at logout does not keep the session up" {
   manager

@@ -5,6 +5,9 @@ Description=Tell the session to look for failed Nova services
 # doctor/on-failure.conf and limine-snapper-.service.d). The file it touches
 # is watched by the user's nova-doctor-services.path, whose service says
 # what failed: a user's session is no service of the system's to start.
+# Started as often as it is asked: a start refused for coming too often
+# (five in ten seconds, systemd's default) would leave that failure unsaid.
+StartLimitIntervalSec=0
 
 [Service]
 Type=oneshot

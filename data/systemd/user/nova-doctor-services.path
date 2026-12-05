@@ -8,9 +8,10 @@ After=graphical-session.target
 
 [Path]
 # Touched by the system's nova-doctor-services.service, and by snapper's
-# plugin at each snapshot (90-nova-doctor). Made at boot (tmpfiles.d), so
-# that what is watched is the file, not /run, where every file made would
-# wake the user's manager.
+# plugin after each change to a snapshot (90-nova-doctor). Made at boot
+# (tmpfiles.d), so that what is watched is the file, not /run, where every
+# file made would wake the user's manager. Only root can take it away; until
+# the next touch makes it again, the watch is on /run.
 PathChanged=/run/nova-doctor-services.look
 
 [Install]
