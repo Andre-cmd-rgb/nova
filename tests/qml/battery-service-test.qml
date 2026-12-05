@@ -80,7 +80,13 @@ ShellRoot {
   property int wakeTries: 0
 
   // The service's countdown, and whether its command of <word> (soon, now)
-  // is running.
+  // is running. Both are read from the service's own children, as nothing
+  // it shows says them: the stubs record when a command starts, not when it
+  // ends, and a wake has to come while the countdown runs, which only the
+  // countdown can say without a time measured (review144 asked whether
+  // public behaviour would do; it would not, cheaply). A service whose
+  // countdown is not found this way fails the test, no countdown heard in
+  // step 9.
   function countdown() { return battery.data.find(child => String(child).startsWith("QQmlTimer") && child.began !== undefined) || null }
   function running(word) {
     return battery.data.some(child => child.command !== undefined && child.command[0] === "nova-battery-critical" && child.command[1] === word && child.running)
