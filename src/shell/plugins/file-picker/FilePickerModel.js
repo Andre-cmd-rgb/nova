@@ -704,7 +704,8 @@ function freeName(base, taken) {
 // ---------------------------------------------------------------- reading a folder
 
 // The most entries of one folder the window reads: one with more is read
-// as far as this, in the order the system gives them, and says so.
+// as far as this, in the order the system gives them (FolderList.qml's
+// cut).
 var MOST = 50000
 
 // The folder's stamp, for sh: its device, inode and times of change, which

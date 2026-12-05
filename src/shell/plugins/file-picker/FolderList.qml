@@ -23,7 +23,7 @@ import "FilePickerModel.js" as Model
 // renamed in it; the folder is then read again, and the rows that are the
 // same are kept, so that the place in the list stays. A file whose size or
 // time changes in place shows it at the next read. A folder with more than
-// Model.MOST entries is read as far as that, and says so (cut).
+// Model.MOST entries is read as far as that (cut).
 Item {
   id: lister
 
