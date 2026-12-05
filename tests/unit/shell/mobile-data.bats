@@ -453,7 +453,7 @@ esac'
   [ "$(cat "$SCRATCH/wwan")" = unblocked ]
   out=$(NOVA_MOBILE_NOW=1060 "$helper" info)
   grep -qx state=failed <<<"$out"
-  ! grep -q '^again=' <<<"$out"
+  fails grep -q '^again=' <<<"$out"
   # Off at the radio, said in the same look.
   grep -qx radio=blocked <<<"$out"
   [ "$(cat "$SCRATCH/wwan")" = blocked ]

@@ -211,8 +211,8 @@ ShellRoot {
       return finish()
     }
     service = made.createObject(stage)
-    check("what is no change of state waits ten seconds from the last look", service.spacing, 10000)
-    service.spacing = 4000
+    check("what is no change of state waits ten seconds from the last look", service.lookEvery, 10000)
+    service.lookEvery = 4000
     service.hold(holder)
     // gdbus started, and has said whose ModemManager's name is (named): what
     // the test says from then on, it says.
@@ -250,7 +250,7 @@ ShellRoot {
   }
 
   // Right after a look, the signal's quality and the technology change: one
-  // look for both, <spacing> after the last, not a second on. A change of
+  // look for both, <lookEvery> after the last, not a second on. A change of
   // state just after it is looked at a second on all the same.
   function spaced() {
     const before = service.lastLook
@@ -261,8 +261,8 @@ ShellRoot {
       changed("'AccessTechnologies': <uint32 32768>")
     })
     when(() => service.info.signal === "55", "a change of signal and technology is looked at", () => {
-      check("once, " + service.spacing + " ms after the last look, not a second after the change: " + (service.lastLook - saidAt) + " ms after",
-        [count("info", mark), service.lastLook - before >= service.spacing - 100, service.lastLook - saidAt >= 2000], [1, true, true])
+      check("once, " + service.lookEvery + " ms after the last look, not a second after the change: " + (service.lastLook - saidAt) + " ms after",
+        [count("info", mark), service.lastLook - before >= service.lookEvery - 100, service.lastLook - saidAt >= 2000], [1, true, true])
       const stateAt = Date.now()
       mark = asked().length
       answer(info("connected", "iface=wwan0\noperator=Smoke\ntech=5G\nsignal=60\n"), () => changed("'State': <11>"))
