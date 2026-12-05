@@ -256,7 +256,9 @@ ShellRoot {
       Image { id: paddedIcon; x: 160; width: 16; height: 16; sourceSize: Qt.size(16, 16) }
     }
 
-    // Loaded on Qt's image thread, as a toast's picture is.
+    // Loaded on Qt's image thread, as any Image that loads in the
+    // background asks for it, so that the patch's lock is what is tested:
+    // Nova's own load such a picture on the main thread (Util.loadsAsync).
     Image {
       id: replacedPicture
       y: 20
