@@ -61,6 +61,11 @@ library: whenever it ends, once it ran ten seconds, and five times a minute
 at most when it ends sooner, as Quickshell's handler kept a shell that
 crashed within ten seconds of starting from a crash loop.
 
+The shell draws its text as the apps do, by FreeType, fitted to each
+display's pixels (`//@ pragma NativeTextRendering` at the top of `shell.qml`
+and `greeter.qml`): Qt Quick's own distance-field text is soft on a monitor
+at scale 1 (`tests/unit/shell/text-rendering.bats`).
+
 The plugins and what each one is are listed in [plugins/README.md](plugins/README.md).
 
 ## Plugins

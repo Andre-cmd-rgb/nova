@@ -11,6 +11,14 @@
 //@ pragma DefaultEnv QSG_RHI_DISABLE_DISK_CACHE = 1
 //@ pragma DefaultEnv MESA_SHADER_CACHE_DISABLE = true
 //@ pragma DefaultEnv __GL_SHADER_DISK_CACHE = 0
+//
+// Text is drawn as the apps draw theirs: by FreeType, each glyph fitted to
+// the display's own pixels with fontconfig's slight hinting, so it is crisp
+// on a monitor of ordinary density at scale 1, and as sharp as ever on a
+// HiDPI panel. Qt Quick's own way, distance fields, is never fitted to the
+// pixels and is soft at scale 1. Quickshell reads this line only above the
+// first import (tests/unit/shell/text-rendering.bats).
+//@ pragma NativeTextRendering
 
 import QtQuick
 import Quickshell

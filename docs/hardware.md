@@ -81,6 +81,7 @@ Plug a display in and it works, on any graphics: Intel, AMD or NVIDIA, on a USB-
 ## A sharp display
 
 - Wayland apps draw at each display's scale (Settings → Displays).
+- Text is fitted to each display's own pixels (slight hinting, grey smoothing), so it is crisp on a monitor at scale 1 as well as on a HiDPI panel. Nova's bar, panels, lock and login screens draw their text the same way as the apps. Subpixel smoothing, which tints the edges of letters, stays off: it is wrong for OLED monitors, some others and any monitor turned on its side, and the font settings are one for every display.
 - X11 apps (some JetBrains IDEs, older Flatpaks) scale by one whole number for all displays, the largest display's rounded up; Nova passes it to GTK, Qt, Electron and Java apps. On a display of a lower scale Nova's Hyprland shrinks them, so they are the same size everywhere, a little softer, never blurry and large.
 - `hl.env("NOVA_X11_SCALE", "1")` in `~/.config/hypr/monitors.lua` sets the scale yourself. A `GDK_SCALE` you set turns all this off.
 
