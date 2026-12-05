@@ -32,22 +32,24 @@ import "PromptsModel.js" as Model
 // time a question just before a key it can foresee, Return as the person
 // types in its window, and the card would take that key, meant for the app,
 // as the answer; a run of keys or clicks only holds it longer, and only a
-// pause lets it go. Meanwhile Return, Space, a click on the duty's answer or
-// on a switch and a double click in the list do nothing; Escape and a click
-// on Cancel cancel, and the arrows, Tab and a click in the list still
-// choose, but not on a question that grants an app something (<still>): a
-// Right the app foresaw would have Return grant it once the hold is over.
-// The duty's answer is faint while it is held, so that a click on it that
-// does nothing says why.
-// A click is taken as it is pressed: one pressed while the question
-// is held does nothing, however late it is let go (an app could ask the
-// person to hold a button of its own down, where the card's answer comes,
-// and let go after the hold). Nor does a key held down, as it repeats,
-// answer or turn a switch: only a press does. On a question that grants an app something the pointer never
-// chooses an answer (one resting where the app's own button was would
-// choose for the next Return): only the keys and a click do. Keys typed in
-// a field do not hold it longer, so that the Return after a passphrase
-// typed as the card comes is taken.
+// pause lets it go. Keys typed in a field do not hold it longer, so that the
+// Return after a passphrase typed as the card comes is taken.
+//
+// Meanwhile Return, Space, a click on the duty's answer or on a switch and
+// a double click in the list do nothing, and the duty's answer is faint, so
+// that a click on it that does nothing says why; Escape and a click on
+// Cancel cancel. The arrows, Tab and a click in the list still choose, but
+// not on a question that grants an app something (<still>): a Right the app
+// foresaw would have Return grant it once the hold is over. There the
+// pointer never chooses an answer either (one resting where the app's own
+// button was would choose for the next Return).
+//
+// A click is taken as it is pressed: one pressed while the question is held
+// does nothing, however late it is let go (an app could ask the person to
+// hold a button of its own down, where the card's answer comes, and let go
+// after the hold). Nor does a key held down answer or turn a switch as it
+// repeats: only a press does. A card that does not have the keys (another
+// overlay has them, and may cover it) is held anew when they come.
 //
 // What is typed is only ever the fields' text. It goes to the duty on Return
 // and the secret fields are emptied then, and whenever a question starts or
@@ -92,6 +94,9 @@ Item {
   property bool synced: false
   // Whether the 0.8 s are being counted: from that frame on, never before.
   readonly property bool counting: holding.running
+  // The card's window does not have the keys, or has not had them yet:
+  // another overlay has them (the polkit card, the lock), and may cover it.
+  property bool away: true
   // A question that grants an app something, held: nothing chooses on it.
   readonly property bool still: held && ask !== null && ask.grants
 
@@ -240,6 +245,18 @@ Item {
     if (fields.length > 0) return false
     if (hasAccept && !ask.alone && !still) choice = 1 - choice
     return true
+  }
+
+  // The card's window has the keys (<have>), or has lost them. Once they
+  // come after it had them not, the question is held anew, as though it had
+  // just come: the person may not have seen it until then.
+  function keysMoved(have) {
+    if (!have) {
+      away = true
+    } else if (away) {
+      away = false
+      if (shown) hold()
+    }
   }
 
   // The window's frames, as Qt syncs them (on this thread) and then shows
@@ -447,8 +464,11 @@ Item {
       property alias keyCatcher: keyCatcher
       property alias choiceList: choiceList
 
-      // Made as a question comes: the keys go to it then.
-      Component.onCompleted: Qt.callLater(root.takeKeys)
+      // Made as a question comes: the keys go to it then, once it has them.
+      Component.onCompleted: {
+        root.away = true
+        Qt.callLater(root.takeKeys)
+      }
 
       function redraw() {
         if (frames.backing) frames.backing.update()
@@ -463,6 +483,7 @@ Item {
           target: frames.backing
           function onAfterAnimating() { root.frameSynced() }
           function onFrameSwapped() { root.frameSwapped() }
+          function onActiveChanged() { root.keysMoved(frames.backing.active) }
         }
       }
 
