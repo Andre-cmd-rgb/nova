@@ -19,7 +19,8 @@
 #   the first Flatpak app installed was missing from the menu until then;
 # - pixel-data-sizes.patch, without which any app could crash the shell with
 #   a tray icon, or a notification's picture, that holds fewer bytes than
-#   the size it says, or a picture of another D-Bus type.
+#   the size it says, or a picture of another D-Bus type, and have it hold
+#   64 MiB and more for each notification's picture.
 # Upstream: https://git.outfoxxed.me/quickshell/quickshell, LGPL-3.0-only.
 #
 # Arch's PKGBUILD at its packaging commit 341378af (0.3.2-1,
@@ -34,9 +35,10 @@
 #
 # pkgrel here is Arch's, then Nova's revision: 1.1 was Arch's 0.3.2-1, the
 # code as released, 1.2 added updates-on-stale-request.patch, 1.3
-# desktop-entry-watch.patch, and 1.4 adds pixel-data-sizes.patch. The
+# desktop-entry-watch.patch, 1.4 pixel-data-sizes.patch, and 1.5 has that
+# patch keep a notification's picture at 256 pixels a side at most. The
 # release workflow writes Arch's pkgrel from the snapshot and puts the
-# snapshot's Qt before the revision: 1.601200104 is revision 4 built against
+# snapshot's Qt before the revision: 1.601200105 is revision 5 built against
 # Qt 6.12.1. So a build against another Qt is another version, and pacman
 # installs it together with that Qt, on an update and on a move back alike.
 # pacman takes a package from the first repository that has it, and [nova]
@@ -52,7 +54,7 @@
 
 pkgname=quickshell
 pkgver=0.3.2
-pkgrel=1.4
+pkgrel=1.5
 pkgdesc="Flexible toolkit for making desktop shells with QtQuick (Nova's build, against the release's Qt)"
 arch=(x86_64)
 url="https://git.outfoxxed.me/$pkgname/$pkgname"
@@ -93,7 +95,7 @@ source=("$_archive.tar.gz::$url/archive/v$pkgver.tar.gz"
 sha256sums=('f14115a73c9fff6aa6399f924b632e88c3ce2cead2657f814a7825341f35baad'
             '0adaf64906efc7e55d7429003ae412977bad9b593dfc6191e51b3eb999ee3bf7'
             'ae5af43c2b5e8ec9625c67110c475411721dcfc1860ed4d4007bcb836417d2c7'
-            '77b9fd209138672d9d26275c896732f967040fe90308aae689b207feb2ec8c1d')
+            '4bd3aeac9fe318ad0b251f8423a0f4d63cc4fbe5622460581e80065ac02be051')
 
 prepare() {
 	cd "$pkgname"
