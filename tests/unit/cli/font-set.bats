@@ -43,5 +43,6 @@ stub() { # name body
   run "$REPO_ROOT/src/cli/bin/nova-font-set" 'Fira & <Mono>'
   [ "$status" -eq 0 ]
   grep -Fq '<string>Fira &amp; &lt;Mono&gt;</string></edit>' "$config"
-  if command -v xmllint >/dev/null; then xmllint --noout "$config"; fi
+  command -v xmllint >/dev/null || needs xmllint
+  xmllint --noout "$config"
 }

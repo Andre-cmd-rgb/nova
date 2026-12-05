@@ -1,0 +1,114 @@
+#!/bin/bash
+# skips-check: fail on a test that bats skipped where
+# tests/unit/allowed-skips.txt does not allow it, read from bats' report.
+#
+#   tools/skips-check [--allowed <file>] <report.tap>
+#
+# CI runs it after its strict run of the unit tests (make test
+# BATS_REPORT=<dir>, which writes <dir>/report.tap with tools/bats-report:
+# bats' TAP, with a "suite <file>" line before each file's tests).
+# workflows.bats checks each skip as it is written; this reads what
+# skipped, and so finds what text cannot follow: a skip whose words come
+# from a variable, a $( ) or an eval, a second skip on a line, a skip in a
+# file the static check does not read. A skip is allowed when its file and
+# words are those of a line of allowed-skips.txt (the words in quotes after
+# skip there), and as many of the file's tests took them as its lines with
+# those words allow, together (each line's <tests>): the words of one
+# file's skip said in another (`s=skip; $s "…"`, `eval 'skip "…"'`) are not
+# allowed there. Words that name a variable allow nothing here, so needs'
+# own "needs $1", which fails first under NOVA_STRICT_TESTS, is not one.
+# Prints each skip that is not allowed, and the words of each that more
+# tests took than allowed, and exits 1 if there was one; 2 if the report is
+# none (no 1..N line, fewer or more results than it says, as from a run cut
+# short, or no file named before its first result), or the list has a line
+# that is not one or no allowed words. Under GitHub Actions each is an
+# error annotation as well.
+#
+# --allowed reads another list than tests/unit/allowed-skips.txt.
+set -euo pipefail
+
+usage() { sed -n '2,/^set /p' "$0" | sed '$d; s/^# \{0,1\}//' >&2; exit 2; }
+
+allowed=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../tests/unit" && pwd)/allowed-skips.txt
+report=''
+while (($#)); do
+  case $1 in
+    --allowed) allowed=${2:?--allowed needs a file}; shift 2 ;;
+    -*) usage ;;
+    *) [[ -z $report ]] || usage; report=$1; shift ;;
+  esac
+done
+[[ -n $report ]] || usage
+
+if [[ ! -r $report ]] || ! grep -qE '^1\.\.[0-9]+$' "$report"; then
+  echo "skips-check: $report is no bats report: it has no 1..N line" >&2
+  exit 2
+fi
+# Its results, ok or not ok, as many as its plan says: a report cut short
+# would pass the tests it never got to.
+read -r plan results < <(awk '/^1\.\.[0-9]+$/ && plan == "" { plan = substr($0, 4) }
+  /^(ok|not ok) / { n++ } END { print plan + 0, n + 0 }' "$report")
+if ((results != plan)); then
+  echo "skips-check: $report has $results results, where its 1..$plan line says $plan: the run did not get to its end" >&2
+  exit 2
+fi
+
+# The file and words of each allowed skip, "<file>|<words>", and how many
+# of the file's tests may take them: <file>|<tests>|<line>|<why>, the
+# line's skip's words, its <tests> added to those of the file's other lines
+# with the same words. needs' own has - for <tests>, and words that name a
+# variable.
+declare -A allows=()
+while IFS= read -r entry; do
+  if [[ ! $entry =~ ^([^|]+)\|([1-9][0-9]*|-)\|(.+)\|[^|]+$ ]]; then
+    echo "skips-check: $allowed has a line that is not <file>|<tests>|<the skip's line>|<why>: $entry" >&2
+    exit 2
+  fi
+  file=${BASH_REMATCH[1]} tests=${BASH_REMATCH[2]} line=${BASH_REMATCH[3]}
+  if [[ $line =~ (^|[^[:alnum:]_])skip[[:space:]]+(\"([^\"]+)\"|\'([^\']+)\') ]]; then
+    said=${BASH_REMATCH[3]}${BASH_REMATCH[4]}
+    [[ $said == *'$'* || $tests == - ]] || allows[$file|$said]=$((${allows[$file|$said]:-0} + tests))
+  fi
+done < <(grep -vE '^(#|$)' "$allowed")
+if ((${#allows[@]} == 0)); then
+  echo "skips-check: read no allowed skip's words from $allowed" >&2
+  exit 2
+fi
+
+error() { # message, title of its annotation, the annotation's text
+  echo "skips-check: $1"
+  [[ -z ${GITHUB_ACTIONS:-} ]] || echo "::error title=$2::$3"
+}
+
+# The report: "suite <file>" before each file's tests (tools/bats-report),
+# and "ok <n> <name> # skip[ <words>]" for a test bats skipped.
+found=0 file=''
+declare -A took=()
+while IFS= read -r tap; do
+  if [[ $tap == 'suite '* ]]; then
+    file=${tap#suite }
+    continue
+  fi
+  if [[ -z $file && $tap =~ ^(not\ )?ok\  ]]; then
+    echo "skips-check: $report names no file before its first result: bats writes one with tools/bats-report as its report formatter" >&2
+    exit 2
+  fi
+  [[ $tap =~ ^ok\ [0-9]+\ .*\ \#\ skip( |$) ]] || continue
+  said=''
+  [[ $tap != *' # skip '* ]] || said=${tap##*' # skip '}
+  if [[ -n $said && -n ${allows[$file|$said]+set} ]]; then
+    took[$file|$said]=$((${took[$file|$said]:-0} + 1))
+    continue
+  fi
+  error "skipped where tests/unit/allowed-skips.txt does not allow it (needs fails under NOVA_STRICT_TESTS instead): $file: $tap" "A test skipped in CI" "$file: $tap"
+  found=1
+done <"$report"
+# A test given a copy of an allowed line, or a setup's skip a new test
+# took, never runs in CI either.
+while IFS= read -r key; do
+  ((${took[$key]} > ${allows[$key]})) || continue
+  text="${took[$key]} tests of ${key%%|*} skipped with \"${key#*|}\", where tests/unit/allowed-skips.txt allows ${allows[$key]}"
+  error "$text" "More tests skipped in CI than allowed" "$text"
+  found=1
+done < <(((${#took[@]})) && printf '%s\n' "${!took[@]}" | LC_ALL=C sort)
+exit "$found"

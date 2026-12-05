@@ -305,9 +305,9 @@ folders() {
 }
 
 # sort orders by the locale, and once ordered the list by it: the P1's test
-# passed under C and failed under en_US. CI has C alone, so a locale that
-# orders otherwise is built here when there is none; where neither can be,
-# the script must set C's itself.
+# passed under C and failed under en_US. CI makes en_US.UTF-8 (ci.yml);
+# where there is none, one is built here, and where neither can be the test
+# needs one (it only read the script for C's setting until 2026-12-05).
 @test "apply lists its files in C's order, under a locale whose order is another" {
   local -a env=()
   folder --mine my-desktop 'board_name=B650 AORUS ELITE AX'
@@ -320,7 +320,7 @@ folders() {
     [ "$(printf '%s\n' B a | LOCPATH=$SCRATCH/locale LC_ALL=en_US.UTF-8 sort | head -n 1)" = a ]; then
     env=(LOCPATH="$SCRATCH/locale" LC_ALL=en_US.UTF-8)
   else
-    grep -qx 'export LC_ALL=C' "$apply"
+    needs "an en_US.UTF-8 locale, whose order is not C's"
   fi
   run env "${env[@]}" "$apply"
   [ "$status" -eq 0 ]
@@ -422,7 +422,7 @@ trees() { find "$NOVA_HARDWARE" "$NOVA_HARDWARE_LOCAL" -printf '%p %y %s %m\n' |
   write_file "$NOVA_HARDWARE_LOCAL/my-desktop/etc/modprobe.d/a.conf" a
   computer board_name='B650 AORUS ELITE AX'
   "$apply"
-  local file=$NOVA_ROOT/etc/modprobe.d/a.conf inode group
+  local file=$NOVA_ROOT/etc/modprobe.d/a.conf inode
   inode=$(stat -c %i "$file")
   # Not copied again; a copy a run cut short left beside it goes.
   write_file "$NOVA_ROOT/etc/modprobe.d/.a.conf.nova-new" "half a copy"
@@ -443,17 +443,39 @@ trees() { find "$NOVA_HARDWARE" "$NOVA_HARDWARE_LOCAL" -printf '%p %y %s %m\n' |
   [ -f "$file" ]
   [ ! -L "$file" ]
   [ "$(cat "$SCRATCH/elsewhere")" = a ]
-  # Another group, where the runner is in one.
-  group=$(id -Gn | tr ' ' '\n' | grep -vx "$(id -gn)" | head -n 1) || true
-  if [[ -n $group ]] && chgrp "$group" "$file" 2>/dev/null; then
-    "$apply"
-    [ "$(stat -c %G "$file")" = "$(id -gn)" ]
-  fi
-  # An ACL that lets another user write it, where the disk has them.
-  if command -v setfacl >/dev/null && setfacl -m u:nobody:rw "$file" 2>/dev/null; then
-    "$apply"
-    [[ $(ls -ld "$file") == '-rw-r--r-- '* ]]
-  fi
+}
+
+# Another group the runner is in. CI's builder is in users as well as its
+# own (ci.yml's useradd, which workflows.bats checks), so this runs there;
+# a user namespace (nova-verify's seal) maps the runner's own group alone,
+# and shows the others as the overflow group, which no file can be given.
+@test "a file given another group is put back in the runner's" {
+  local file=$NOVA_ROOT/etc/modprobe.d/a.conf group
+  group=$(id -G | tr ' ' '\n' | grep -vxF -e "$(id -g)" -e "$(cat /proc/sys/kernel/overflowgid)" | head -n 1)
+  [[ -n $group ]] || skip "no group here besides its own to give a file"
+  folder --mine my-desktop 'board_name=B650 AORUS ELITE AX'
+  write_file "$NOVA_HARDWARE_LOCAL/my-desktop/etc/modprobe.d/a.conf" a
+  computer board_name='B650 AORUS ELITE AX'
+  "$apply"
+  chgrp "$group" "$file"
+  [ "$(stat -c %g "$file")" = "$group" ]
+  "$apply"
+  [ "$(stat -c %g "$file")" = "$(id -g)" ]
+}
+
+# Any ACL is put back. This one names the runner itself, whom a user
+# namespace maps too; another user's would do the same.
+@test "a file with an ACL is put back without one" {
+  local file=$NOVA_ROOT/etc/modprobe.d/a.conf
+  command -v setfacl >/dev/null || needs setfacl
+  folder --mine my-desktop 'board_name=B650 AORUS ELITE AX'
+  write_file "$NOVA_HARDWARE_LOCAL/my-desktop/etc/modprobe.d/a.conf" a
+  computer board_name='B650 AORUS ELITE AX'
+  "$apply"
+  setfacl -m "u:$(id -u):rw" "$file"
+  [[ $(ls -ld "$file") == '-rw-rw-r--+ '* ]]
+  "$apply"
+  [[ $(ls -ld "$file") == '-rw-r--r-- '* ]]
 }
 
 # The list is written to a .new beside it and renamed: if the .new cannot be

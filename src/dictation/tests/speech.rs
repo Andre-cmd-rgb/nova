@@ -83,6 +83,7 @@ fn a_pause_to_think_in_mid_sentence_gets_no_full_stop_with_the_real_model() {
         std::env::var_os("NOVA_DICTATION_SPEECH"),
     ) else {
         eprintln!("passed over: NOVA_DICTATION_MODEL and NOVA_DICTATION_SPEECH say where the model and a recording are");
+        // lint-patterns: returned run when its variables name a model, which CI has none of
         return;
     };
     let library = std::env::var("NOVA_DICTATION_LIBRARY").unwrap_or_else(|_| LIBRARY.to_owned());

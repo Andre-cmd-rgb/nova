@@ -544,7 +544,7 @@ fn nothing_to_run_is_a_usage_error() {
 
 /// How long a launch takes: `cargo test --release -p nova-launch -- --ignored --nocapture`.
 #[test]
-#[ignore]
+#[ignore = "measures this computer; run with --release -- --ignored --nocapture"]
 fn timing_of_a_hundred_launches() {
     let Some(private) = PrivateBus::start() else {
         return;

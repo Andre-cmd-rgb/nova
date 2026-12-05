@@ -11,6 +11,9 @@
 #
 # The page reads this every 5 seconds while it is open, so it parses in bash
 # rather than starting an awk or a jq for each value.
+#
+# NOVA_SYS points it at a test's /sys, where a device with a wireless folder
+# is a Wi-Fi card.
 
 set -euo pipefail
 
@@ -25,6 +28,7 @@ esac
 
 # The internet, as far as the route goes.
 internet=1.1.1.1
+net=${NOVA_SYS:-/sys}/class/net
 
 # The route out: its device, gateway and address, from the first line ip
 # gives, in $iface, $gateway and $source; 1 when it gives no whole line.
@@ -82,7 +86,7 @@ status() {
     printf 'disconnected\t\t\t\n'
     return
   fi
-  if [[ ! -d /sys/class/net/$iface/wireless ]]; then
+  if [[ ! -d $net/$iface/wireless ]]; then
     printf 'ethernet\t%s\t\t\n' "$iface"
     return
   fi
@@ -111,7 +115,7 @@ status() {
 }
 
 details() {
-  local iface gateway source line prefix="" value sys
+  local iface gateway source line prefix="" value device
   local ssid signal frequency rate unit linked
   # Offline, with no route out, there is nothing to tell, and it fails.
   route || exit 1
@@ -128,9 +132,9 @@ details() {
   printf 'prefix\t%s\n' "$prefix"
   printf 'gateway\t%s\n' "$gateway"
 
-  sys=/sys/class/net/$iface
+  device=$net/$iface
 
-  if [[ -d $sys/wireless ]]; then
+  if [[ -d $device/wireless ]]; then
     printf 'type\twifi\n'
     if command -v iw >/dev/null && read_link "$iface"; then
       printf 'ssid\t%s\n' "$ssid"
@@ -141,9 +145,9 @@ details() {
   else
     printf 'type\tethernet\n'
     # A link that is down answers EINVAL rather than a speed.
-    read -r value <"$sys/speed" 2>/dev/null || value=""
+    read -r value <"$device/speed" 2>/dev/null || value=""
     printf 'speed\t%s\n' "$value"
-    read -r value <"$sys/duplex" 2>/dev/null || value=""
+    read -r value <"$device/duplex" 2>/dev/null || value=""
     printf 'duplex\t%s\n' "$value"
   fi
 }

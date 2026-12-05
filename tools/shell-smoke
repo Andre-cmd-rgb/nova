@@ -24,6 +24,13 @@
 # PATH and NOVA_PATH), and a desktop portal that holds its name and never
 # answers, as one can while a session starts: what the shell needs to start
 # must not wait on it.
+#
+# Without /etc/pam.d/nova-lock-password the boot lock and `lock now` are
+# skipped, saying so; under NOVA_STRICT_TESTS, which CI sets, the run fails
+# instead, before it starts anything, as CI installs it: a ci.yml that no
+# longer did would otherwise pass with the lock never started. NOVA_PAM_DIR
+# names another folder to look for it in, for tests/unit/tools/
+# shell-smoke.bats (the lock itself still asks PAM, which reads /etc/pam.d).
 
 set -euo pipefail
 
@@ -43,6 +50,11 @@ for tool in sway qs dbus-run-session dbus-test-tool dbus-send lua jq; do
   command -v "$tool" >/dev/null || { echo "shell-smoke: needs $tool" >&2; exit 1; }
 done
 [[ -z ${WAYLAND_DISPLAY:-} ]] || { echo "shell-smoke: refusing to run inside a Wayland session" >&2; exit 1; }
+lock_pam=${NOVA_PAM_DIR:-/etc/pam.d}/nova-lock-password
+if [[ ! -f $lock_pam && -n ${NOVA_STRICT_TESTS:-} ]]; then
+  echo "shell-smoke: no $lock_pam, which CI installs: under NOVA_STRICT_TESTS the boot lock fails rather than skips" >&2
+  exit 1
+fi
 root=$(cd "$root" && pwd)
 
 work=$(mktemp -d)
@@ -267,7 +279,7 @@ OSD
   # second to settle first. How long it took to be secure is said, not
   # checked, as the load of the machine it runs on decides that. Last, as
   # nothing here can type the password to open it.
-  if [[ -f /etc/pam.d/nova-lock-password ]]; then
+  if [[ -f $LOCK_PAM ]]; then
     answer=$(ipc lock now || true)
     local status
     status=$(ipc lock status || true)
@@ -289,6 +301,8 @@ OSD
         function ms(t,  d, s) { split(t, d, "T"); split(d[2], s, ":"); return (s[1] * 3600 + s[2] * 60 + s[3]) * 1000 }
         $2 == "lock-requested" { asked = ms($1) }
         $2 == "secure=true" && asked != "" { printf "     lock now: secure %d ms after it was asked\n", ms($1) - asked }'
+  else
+    echo "skip lock now: no $LOCK_PAM"
   fi
 
   kill "$shell" "$portal" 2>/dev/null || true
@@ -306,7 +320,7 @@ run_session() { # desktop | lock
     PATH="$work/bin:$root/usr/lib/nova/bin:$root/usr/bin:/usr/bin" \
     NOVA_PATH="$root/usr/share/nova" NOVA_BIN="$root/usr/lib/nova/bin" NOVA_LOGIN="$login" \
     DBUS_SYSTEM_BUS_ADDRESS=unix:path=/nonexistent/system-bus \
-    WORK="$work" SHELL_DIR="$shell_dir" NEEDS_GTK="$needs_gtk" \
+    WORK="$work" SHELL_DIR="$shell_dir" NEEDS_GTK="$needs_gtk" LOCK_PAM="$lock_pam" \
     timeout 180 dbus-run-session -- bash -c "$(declare -f session); session $1" 2>&1) || status=$?
   results+=$out$'\n'
   # A session that ran out of time or stopped partway said ok to what it got
@@ -331,10 +345,10 @@ run_session() { # desktop | lock
 }
 
 run_session desktop
-if [[ -f /etc/pam.d/nova-lock-password ]]; then
+if [[ -f $lock_pam ]]; then
   run_session lock
 else
-  results+="skip the boot lock: no /etc/pam.d/nova-lock-password"$'\n'
+  results+="skip the boot lock: no $lock_pam"$'\n'
 fi
 echo -n "$results"
 problems=$(sed '/^$/d' <<<"$problems") others=$(sed '/^$/d' <<<"$others")

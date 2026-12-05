@@ -18,7 +18,7 @@ use nova_calendar::json::{self, Json};
 use nova_calendar::store::swap_in;
 use nova_calendar::zone::vtimezone;
 use nova_calendar::{http, normalize_url};
-use nova_sd::testing::runnable;
+use nova_sd::testing::{needs, runnable};
 use std::collections::BTreeMap;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
@@ -1854,8 +1854,7 @@ fn on_path(program: &str) -> bool {
 #[test]
 fn the_login_keyring_itself_on_a_dbus_session_of_its_own() {
     if !(on_path("gnome-keyring-daemon") && on_path("secret-tool") && on_path("dbus-run-session")) {
-        println!("skipped: this needs gnome-keyring, secret-tool and dbus-run-session");
-        return;
+        return needs("gnome-keyring, secret-tool and dbus-run-session");
     }
     let scratch =
         std::env::temp_dir().join(format!("nova-calsync.{}.keyring-outer", std::process::id()));

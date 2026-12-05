@@ -153,9 +153,10 @@ model() {
 # fact 3).
 @test "session env: every profile's uwsm env.d file is POSIX sh that sources cleanly" {
   local f
+  command -v shellcheck >/dev/null || needs shellcheck
   for f in $(find "$NOVA_HARDWARE/profiles" -name uwsm-env); do
     sh -n "$f"
-    if command -v shellcheck >/dev/null; then shellcheck -s sh -S warning "$f"; fi
+    shellcheck -s sh -S warning "$f"
     run sh -c '. "$1" && echo sourced' sh "$f"
     [ "$status" -eq 0 ]
     [ "$output" = sourced ]
