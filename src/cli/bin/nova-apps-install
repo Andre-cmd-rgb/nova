@@ -466,7 +466,7 @@ export HOME=$work/home XDG_CONFIG_HOME=$work/home/.config GIT_CONFIG_GLOBAL=/dev
 # against, and MAKEFLAGS, CARGO_HOME, XDG_CACHE_HOME and TMPDIR what a build
 # reads and where it writes. PATH is the one that found this; a proxy cannot
 # change what TLS and the recipe's checksums check.
-own_env=(env -i "PATH=$PATH" "HOME=$HOME" "XDG_CONFIG_HOME=$XDG_CONFIG_HOME" GIT_CONFIG_GLOBAL=/dev/null
+own_env=("PATH=$PATH" "HOME=$HOME" "XDG_CONFIG_HOME=$XDG_CONFIG_HOME" GIT_CONFIG_GLOBAL=/dev/null
   "TMPDIR=$work/tmp" PKGEXT=.pkg.tar)
 for name in TERM GIT_TERMINAL_PROMPT http_proxy https_proxy no_proxy all_proxy HTTP_PROXY HTTPS_PROXY NO_PROXY ALL_PROXY; do
   [[ -z ${!name:-} ]] || own_env+=("$name=${!name}")
@@ -479,7 +479,16 @@ done
 for name in LANG LC_ALL LC_CTYPE LC_NUMERIC LC_TIME LC_COLLATE LC_MONETARY LC_MESSAGES LC_PAPER LC_NAME LC_ADDRESS LC_TELEPHONE LC_MEASUREMENT LC_IDENTIFICATION; do
   [[ ! ${!name:-} =~ ^[A-Za-z0-9_.@-]+$ ]] || own_env+=("$name=${!name}")
 done
-git() { "${own_env[@]}" git "$@"; }
+# The command with those alone, and the NAME=value words before it: run with
+# an empty environment (exec -c), which a bash of its own fills from a pipe,
+# and never on a command line, which /proc shows every account; env -i's
+# showed a proxy's password there (review192).
+own() { # [NAME=value]... command [argument]...
+  local -a vars=("${own_env[@]}")
+  while [[ ${1:-} =~ ^[A-Z_]+= ]]; do vars+=("$1") && shift; done
+  (exec -c /bin/bash -c 'while IFS= read -r -d "" kv; do export "$kv"; done <&3; exec 3<&-; exec "$@"' nova-apps-install "$@" 3< <(printf '%s\0' "${vars[@]}"))
+}
+git() { own git "$@"; }
 # Nor the recipe's own attributes (its .gitattributes): git reads them from
 # the empty tree instead, where there are none. They could have the change
 # shown as "Binary files differ" (-diff), name a converter or a diff program
@@ -513,25 +522,29 @@ result() { [[ -z $listed ]] || echo "$*" >>"$listed"; }
 # the package as it is made.
 build_package() { # app dir out
   local file
-  (cd "$2" && "${own_env[@]}" PKGDEST="$3" BUILDDIR="$2" SRCDEST="${sources:-$2}" makepkg --nodeps --clean --noconfirm >&2) &&
-    file=$(cd "$2" && "${own_env[@]}" PKGDEST="$3" makepkg --packagelist | grep -E "/$1-[^/]+\.pkg\.tar(\.[a-z0-9]+)?\$" | grep -v -- "/$1-debug-" | sed -n 1p) &&
+  (cd "$2" && own PKGDEST="$3" BUILDDIR="$2" SRCDEST="${sources:-$2}" makepkg --nodeps --clean --noconfirm >&2) &&
+    file=$(cd "$2" && own PKGDEST="$3" makepkg --packagelist | grep -E "/$1-[^/]+\.pkg\.tar(\.[a-z0-9]+)?\$" | grep -v -- "/$1-debug-" | sed -n 1p) &&
     [[ -f $file ]] && printf '%s\n' "$file"
 }
+
+# Whether a proxy's value can go to the build user: printable ASCII, on one
+# line, as nova-apps-build takes it.
+printable() { local LC_ALL=C; [[ $1 =~ ^[[:print:]]{1,2048}$ ]]; }
 
 # The app's package, built by a user that exists for the build alone
 # (nova-apps-build, as root through pkexec, which asks the person at the
 # computer nothing), from the recipe commit approved here, and the line it
 # lists it with: "built <app> <commit> <file>", its file in root's folder for
 # this account, or "held" (the recipe changed again since), "failed" or
-# "unreachable". pkexec hands on no environment: the proxy variables go as
-# words. The build's output goes to stderr.
+# "unreachable". pkexec hands on no environment, so the proxy variables go
+# on its stdin, never on its command line, which every account reads in
+# /proc and pkexec writes to the journal. The build's output goes to stderr.
 built_apart() { # app commit
-  local name line
-  local -a proxies=()
+  local name line proxies=''
   for name in http_proxy https_proxy all_proxy no_proxy HTTP_PROXY HTTPS_PROXY ALL_PROXY NO_PROXY; do
-    [[ -z ${!name:-} ]] || proxies+=(--proxy "$name=${!name}")
+    ! printable "${!name:-}" || proxies+="$name=${!name}"$'\n'
   done
-  line=$(pkexec "$BUILDER" "$1" --commit "$2" "${proxies[@]}" </dev/null) || true
+  line=$(pkexec "$BUILDER" "$1" --commit "$2" --proxies <<<"$proxies") || true
   if [[ $line =~ ^built\ $1\ $2\ /[^[:space:]]+$ || $line =~ ^(held|failed|unreachable)\ $1$ ]]; then
     printf '%s\n' "$line"
   else

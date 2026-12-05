@@ -23,16 +23,18 @@ setup() {
   export NOVA_APPS_BUILT_DIR=$SCRATCH/cache/nova-apps-built NOVA_APPS_BUILD_RUN=$SCRATCH/run/nova-apps-build NOVA_BIN=$SCRATCH/lib
   export CALLS=$SCRATCH/calls UNIT_WORDS=$SCRATCH/unit
   : >"$CALLS"
-  # systemd-run: each word it is given on a line of $UNIT_WORDS, and what the
-  # build's folder holds as it starts; then what the build would leave,
-  # unless $BUILT says otherwise ("built", the default, a package holding
-  # $MARK, "held", "none", or a result line of a test's own), and its
-  # downloads.
+  # systemd-run: each word it is given on a line of $UNIT_WORDS, what the
+  # build's folder holds as it starts, and the proxy file it is given, as it
+  # was then; then what the build would leave, unless $BUILT says otherwise
+  # ("built", the default, a package holding $MARK, "held", "none", or a
+  # result line of a test's own), and its downloads.
   cat >"$SCRATCH/bin/systemd-run" <<'STUB'
 #!/bin/bash
 echo "systemd-run" >>"$CALLS"
 printf '%s\n' "$@" >"$UNIT_WORDS"
 /usr/bin/ls -A "$NOVA_APPS_BUILD_DIR/" >"$SCRATCH/found"
+file=$(/usr/bin/sed -n 's/^--property=EnvironmentFile=//p' "$UNIT_WORDS")
+[[ -z $file ]] || { /usr/bin/stat -c %a -- "$file" >"$SCRATCH/proxy-mode"; /usr/bin/cp -- "$file" "$SCRATCH/proxy-file"; }
 echo "the build's output"
 dir=$NOVA_APPS_BUILD_DIR/google-chrome
 /usr/bin/mkdir -p "$dir" "$NOVA_APPS_BUILD_DIR/sources" "$NOVA_APPS_BUILD_DIR/.local/state"
@@ -81,8 +83,14 @@ builder() { "$REPO_ROOT/src/apps/bin/nova-apps-build" "$@"; }
 unit_has() { grep -qxF -- "$1" "$UNIT_WORDS"; }
 
 @test "an account's build: a user of its own, the recipe commit it approved, its proxy alone, and the package's line" {
-  PKEXEC_UID=1000 run --separate-stderr builder google-chrome --commit "$COMMIT" \
-    --proxy https_proxy=http://user:p%40ss@proxy.lan:3128 --proxy 'no_proxy=localhost, .lan' --proxy ALL_PROXY=socks5h://127.0.0.1:1080
+  local value='http://a"b$c\d`e@proxy.lan:3128'
+  PKEXEC_UID=1000 run --separate-stderr builder google-chrome --commit "$COMMIT" --proxies <<EOF
+https_proxy=http://user:p%40ss@proxy.lan:3128
+no_proxy=localhost, .lan
+
+ALL_PROXY=socks5h://127.0.0.1:1080
+HTTP_PROXY=$value
+EOF
   [ "$status" -eq 0 ]
   # What it prints is the result alone; the build's output goes to stderr.
   [ "$output" = "built google-chrome $COMMIT $ACCOUNT_PACKAGE" ]
@@ -102,14 +110,23 @@ unit_has() { grep -qxF -- "$1" "$UNIT_WORDS"; }
   unit_has --approve
   unit_has "google-chrome=$COMMIT"
   unit_has "$NOVA_BIN/nova-apps-install"
-  # Its environment: its home, no question from git, and the proxy, each as
-  # it was given; nothing else.
-  [ "$(grep -c '^--setenv=' "$UNIT_WORDS")" -eq 5 ]
+  # Its environment: its home, no question from git, and the proxy, in a
+  # file of root's own that systemd reads; nothing else, and no proxy in a
+  # word of the unit's, which every account can read (systemctl show).
+  [ "$(grep -c '^--setenv=' "$UNIT_WORDS")" -eq 2 ]
   unit_has "--setenv=HOME=$NOVA_APPS_BUILD_DIR"
   unit_has --setenv=GIT_TERMINAL_PROMPT=0
-  unit_has --setenv=https_proxy=http://user:p%40ss@proxy.lan:3128
-  unit_has '--setenv=no_proxy=localhost, .lan'
-  unit_has --setenv=ALL_PROXY=socks5h://127.0.0.1:1080
+  unit_has "--property=EnvironmentFile=$NOVA_APPS_BUILD_RUN/proxy.env"
+  fails grep -q 'proxy\.lan\|127\.0\.0\.1' "$UNIT_WORDS"
+  [ "$(cat "$SCRATCH/proxy-mode")" = 600 ]
+  # Each as systemd reads such a file back: double-quoted, \ " ` $ escaped.
+  [ "$(cat "$SCRATCH/proxy-file")" = 'https_proxy="http://user:p%40ss@proxy.lan:3128"
+no_proxy="localhost, .lan"
+ALL_PROXY="socks5h://127.0.0.1:1080"
+HTTP_PROXY="http://a\"b\$c\\d\`e@proxy.lan:3128"' ]
+  [ "$(sed -nE 's/^HTTP_PROXY="(.*)"$/\1/p' "$SCRATCH/proxy-file" | sed -E 's/\\([\\"`$])/\1/g')" = "$value" ]
+  # Gone with the build.
+  [ ! -e "$NOVA_APPS_BUILD_RUN/proxy.env" ]
   # The package is root's, for that account, in a folder only root opens;
   # nothing of the build user's is left.
   [ -f "$ACCOUNT_PACKAGE" ]
@@ -120,7 +137,7 @@ unit_has() { grep -qxF -- "$1" "$UNIT_WORDS"; }
 }
 
 @test "an account names the commit it approved, and asks for a build alone: anything else is refused before anything runs" {
-  local words
+  local words bad
   while IFS= read -r words; do
     eval "set -- $words"
     PKEXEC_UID=1000 run builder "$@"
@@ -135,13 +152,28 @@ google-chrome --commit ${COMMIT:0:12}
 google-chrome --commit "$COMMIT; rm -rf /"
 pacman --commit $COMMIT
 'google-chrome visual-studio-code-bin' --commit $COMMIT
-google-chrome --commit $COMMIT --proxy LD_PRELOAD=/tmp/x.so
-google-chrome --commit $COMMIT --proxy BASH_ENV=/tmp/x
-google-chrome --commit $COMMIT --proxy 'http_proxy https_proxy=x'
-google-chrome --commit $COMMIT --proxy \$'http_proxy=a\nExecStartPre=/bin/sh'
-google-chrome --commit $COMMIT --proxy http_proxy=
+google-chrome --commit $COMMIT --proxy http_proxy=http://proxy.lan:3128
 google-chrome --commit $COMMIT --build /tmp
 EOF
+  PKEXEC_UID=root run builder google-chrome --commit "$COMMIT"
+  [ "$status" -eq 2 ]
+  # The proxy, on stdin: one of its names, and a printable value.
+  while IFS= read -r bad; do
+    PKEXEC_UID=1000 run builder google-chrome --commit "$COMMIT" --proxies <<<"$bad"
+    [ "$status" -eq 2 ]
+    [[ $output == *"Usage: nova-apps-build"* ]]
+  done <<'EOF'
+LD_PRELOAD=/tmp/x.so
+BASH_ENV=/tmp/x
+http_proxy https_proxy=x
+http_proxy=
+http_proxy
+http_proxy=a	b
+EOF
+  PKEXEC_UID=1000 run builder google-chrome --commit "$COMMIT" --proxies < <(printf 'http_proxy=a\nExecStartPre=/bin/sh\n')
+  [ "$status" -eq 2 ]
+  PKEXEC_UID=1000 run builder google-chrome --commit "$COMMIT" --proxies < <(printf 'http_proxy=%s\n' "$(printf 'x%.0s' {1..2049})")
+  [ "$status" -eq 2 ]
   [ ! -e "$UNIT_WORDS" ]
   [ ! -s "$CALLS" ]
   [ ! -e "$NOVA_APPS_BUILD_RUN" ]
@@ -338,12 +370,13 @@ STUB
 # review192: the lock was a file in /run anyone could open, and so hold
 # for ever with flock: no build again, and Chrome's after an offline install
 # given up after its five tries.
-@test "the lock is root's alone" {
+@test "the lock, and the proxy's file, are root's alone" {
   umask 022
-  PKEXEC_UID=1000 run --separate-stderr builder google-chrome --commit "$COMMIT"
+  PKEXEC_UID=1000 run --separate-stderr builder google-chrome --commit "$COMMIT" --proxies <<<"https_proxy=http://proxy.lan:3128"
   [ "$status" -eq 0 ]
   [ "$(stat -c %a "$NOVA_APPS_BUILD_RUN")" = 700 ]
   [ "$(stat -c %a "$NOVA_APPS_BUILD_RUN/lock")" = 600 ]
+  [ "$(cat "$SCRATCH/proxy-mode")" = 600 ]
   # A folder there before, as another's, is made root's alone.
   chmod 755 "$NOVA_APPS_BUILD_RUN"
   run --separate-stderr builder google-chrome

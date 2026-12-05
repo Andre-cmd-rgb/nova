@@ -46,8 +46,9 @@ setup() {
 # this account, with an environment of pkexec's own (the caller's ID, a
 # PATH of its own) and the helper's seams, its folder linked into private/
 # as systemd links a DynamicUser's; systemd-run runs the build in place,
-# with what it is told to set and nothing else, the AUR this test's. The
-# package ends in root's folder for this account (BUILT_IN).
+# with what it is told to set and the environment file it is given, read as
+# systemd reads one, and nothing else, the AUR this test's. The package ends
+# in root's folder for this account (BUILT_IN).
 build_user() {
   export NOVA_APPS_BUILD=$REPO_ROOT/src/apps/bin/nova-apps-build
   BUILT_IN=$SCRATCH/var/cache/nova-apps-built/$(id -u)
@@ -62,7 +63,14 @@ build_user() {
   stub systemd-run 'printf "%s\n" "$@" >"$SCRATCH/unit"
     env=()
     while (($#)) && [[ $1 != -- ]]; do
-      case $1 in --setenv=*) env+=("${1#--setenv=}") ;; esac
+      case $1 in
+        --setenv=*) env+=("${1#--setenv=}") ;;
+        --property=EnvironmentFile=*)
+          while IFS= read -r line; do
+            value=${line#*=\"} value=${value%\"}
+            env+=("${line%%=*}=$(/usr/bin/sed -E "s/\\\\([\\\\\"\`\$])/\\1/g" <<<"$value")")
+          done <"${1#--property=EnvironmentFile=}" ;;
+      esac
       shift
     done
     shift
@@ -934,6 +942,13 @@ build_stub() {
   # Said wherever bash reads it: the account's own run of this reads it,
   # the build's must not.
   printf 'echo "BASH_ENV ran in ${0##*/} with HOME=$HOME" >>%q\n' "$CALLS" >"$SCRATCH/bash-env"
+  stub makepkg 'printf "makepkg: %s\n" "https_proxy=$https_proxy" "no_proxy=$no_proxy" >>"$SCRATCH/build-env"
+    name=${PWD##*/}; version=$(sed -n "s/^pkgver=//p" PKGBUILD)
+    if [[ $* == *--packagelist* ]]; then
+      echo "$PKGDEST/$name-$version-1-x86_64$PKGEXT"; echo "$PKGDEST/$name-debug-$version-1-x86_64$PKGEXT"
+    else
+      : >"$PKGDEST/$name-$version-1-x86_64$PKGEXT"; echo "built $name" >>"$CALLS"
+    fi'
   commit=$(git -C "$NOVA_AUR/google-chrome.git" rev-parse HEAD)
   PATH="$planted:$PATH" BASH_ENV=$SCRATCH/bash-env https_proxy=http://proxy.lan:3128 no_proxy='localhost, .lan' \
     run apps --update --noconfirm --build "$SCRATCH/out"
@@ -943,11 +958,33 @@ build_stub() {
   fails grep -q "the account's makepkg ran" "$CALLS"
   fails grep -q "BASH_ENV ran in .* with HOME=$SCRATCH/var/cache" "$CALLS"
   # Asked of the build user's helper: that app at the commit read here, and
-  # the proxy as words, which pkexec hands on no environment.
-  grep -qxF "pkexec $NOVA_APPS_BUILD google-chrome --commit $commit --proxy https_proxy=http://proxy.lan:3128 --proxy no_proxy=localhost, .lan" "$CALLS"
-  grep -qx -- --setenv=https_proxy=http://proxy.lan:3128 "$SCRATCH/unit"
-  grep -qx -- '--setenv=no_proxy=localhost, .lan' "$SCRATCH/unit"
+  # the proxy on its stdin, which pkexec hands on no environment: on no
+  # command line, nor in the unit's settings.
+  grep -qE "^pkexec $NOVA_APPS_BUILD google-chrome --commit $commit --proxies\$" "$CALLS"
+  fails grep -q 'proxy\.lan' "$CALLS" "$SCRATCH/unit"
   fails grep -q -- '--setenv=BASH_ENV' "$SCRATCH/unit"
+  # The build had it, as the account set it.
+  grep -qx 'makepkg: https_proxy=http://proxy.lan:3128' "$SCRATCH/build-env"
+  grep -qx 'makepkg: no_proxy=localhost, .lan' "$SCRATCH/build-env"
+}
+
+# review192: env -i, which gave git and makepkg their environment, had the
+# proxy in its command line, which /proc shows every account.
+@test "a proxy reaches git and makepkg on no command line" {
+  build_stub
+  echo "google-chrome 141.0-1" >>"$INSTALLED"
+  stub env 'echo "env $*" >>"$SCRATCH/env-words"; exec /usr/bin/env "$@"'
+  stub makepkg 'echo "makepkg: https_proxy=$https_proxy" >>"$SCRATCH/build-env"
+    name=${PWD##*/}; version=$(sed -n "s/^pkgver=//p" PKGBUILD)
+    if [[ $* == *--packagelist* ]]; then
+      echo "$PKGDEST/$name-$version-1-x86_64$PKGEXT"
+    else
+      : >"$PKGDEST/$name-$version-1-x86_64$PKGEXT"
+    fi'
+  https_proxy=http://ada:secret@proxy.lan:3128 run apps --update --noconfirm
+  [ "$status" -eq 0 ]
+  grep -qx 'makepkg: https_proxy=http://ada:secret@proxy.lan:3128' "$SCRATCH/build-env"
+  fails grep -q 'secret' "$SCRATCH/env-words"
 }
 
 @test "--build: the build user builds the commit read here alone; a recipe that changed again before it cloned it waits" {

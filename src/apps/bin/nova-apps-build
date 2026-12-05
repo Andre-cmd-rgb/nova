@@ -3,7 +3,7 @@
 # exists for the build alone, for nova update, the App Center and
 # nova-browser-install.
 #
-#   nova-apps-build <app> --commit <commit> [--proxy <name>=<value>]...
+#   nova-apps-build <app> --commit <commit> [--proxies]
 #                         an account's build, through pkexec: that recipe
 #                         commit, which the account read and approved
 #   nova-apps-build <app> [--commit <commit>] [--keep | --wipe]
@@ -41,8 +41,11 @@
 # The account names the recipe commit it read and approved, the change
 # reviewed in the terminal or the App Center as before; the build clones the
 # recipe anew and builds it only at that commit (nova apps install's
-# --approve): a recipe that changed again since is held. And it hands its
-# proxy variables (--proxy), which pkexec drops: a proxy cannot change what
+# --approve): a recipe that changed again since is held. Its proxy
+# variables come on stdin, a line each (--proxies), which pkexec does not
+# hand on: they go to the build in a file only root reads (EnvironmentFile),
+# never on a command line, in the journal or in the unit's settings, where
+# every account could read a proxy's password. A proxy cannot change what
 # TLS and the recipe's checksums check.
 #
 # It prints one line, as nova apps install --build lists an app: "built <app>
@@ -72,7 +75,7 @@ set -euo pipefail
 if ((EUID == 0)); then for seam in $(compgen -e -X '!NOVA_*'); do unset "$seam"; done; fi
 
 # What this makes is root's alone: the lock, which another account could
-# otherwise hold for ever, the packages' folders.
+# otherwise hold for ever, the proxy file, the packages' folders.
 umask 077
 
 BUILD=${NOVA_APPS_BUILD_DIR:-/var/cache/nova-apps-build}
@@ -84,34 +87,23 @@ UNIT=nova-apps-build.service
 say() { printf 'nova-apps-build: %s\n' "$*" >&2; }
 
 usage() {
-  echo "Usage: nova-apps-build <app> --commit <commit> [--proxy <name>=<value>]..." >&2
+  echo "Usage: nova-apps-build <app> --commit <commit> [--proxies]" >&2
   echo "       nova-apps-build <app> [--commit <commit>] [--keep | --wipe]" >&2
   exit 2
 }
 
 ((EUID == 0)) || [[ -n ${NOVA_APPS_BUILD_DIR:-} ]] || { say "this runs as root: nova update and the App Center ask for it"; exit 1; }
 
-app=${1:-} commit='' keep=0 wipe=0
+app=${1:-} commit='' keep=0 wipe=0 read_proxies=0
 case $app in
   google-chrome | visual-studio-code-bin) shift ;;
   *) usage ;;
 esac
 
-# The build's environment: systemd's, and the account's proxy alone.
-setenv=()
-# One of the proxy variables git and curl read, which the build reaches the
-# AUR and the vendor through: one of their names, and a value of printable
-# ASCII: no newline or other control character.
-proxy() { # name=value
-  local LC_ALL=C name=${1%%=*} value=${1#*=}
-  [[ $1 == *=* && $name =~ ^((https?|all|no)_proxy|(HTTPS?|ALL|NO)_PROXY)$ && $value =~ ^[[:print:]]{1,2048}$ ]] || return 1
-  setenv+=("--setenv=$name=$value")
-}
-
 while (($#)); do
   case $1 in
     --commit) [[ ${2:-} =~ ^[0-9a-f]{40,64}$ ]] || usage; commit=$2; shift ;;
-    --proxy) proxy "${2:-}" || usage; shift ;;
+    --proxies) read_proxies=1 ;;
     --keep) keep=1 ;;
     --wipe) wipe=1 ;;
     *) usage ;;
@@ -125,6 +117,25 @@ who=root
 if [[ -n ${PKEXEC_UID:-} ]]; then
   [[ $PKEXEC_UID =~ ^[0-9]{1,10}$ && -n $commit ]] && ((keep + wipe == 0)) || usage
   who=$PKEXEC_UID
+fi
+
+# The proxy variables git and curl read, which the build reaches the AUR and
+# the vendor through, a line each on stdin: one of their names, and a value
+# of printable ASCII, no newline or other control character. Each goes into
+# the build's environment file as systemd reads one: double-quoted, with \,
+# ", ` and $ escaped.
+proxies=()
+proxy() { # name=value
+  local LC_ALL=C name=${1%%=*} value=${1#*=}
+  [[ $1 == *=* && $name =~ ^((https?|all|no)_proxy|(HTTPS?|ALL|NO)_PROXY)$ && $value =~ ^[[:print:]]{1,2048}$ ]] || return 1
+  value=${value//\\/\\\\} value=${value//\"/\\\"} value=${value//\`/\\\`} value=${value//\$/\\\$}
+  proxies+=("$name=\"$value\"")
+}
+if ((read_proxies)); then
+  while IFS= read -r -n 2200 line || [[ -n $line ]]; do
+    [[ -z $line ]] || proxy "$line" || usage
+    ((${#proxies[@]} <= 8)) || usage
+  done
 fi
 
 mkdir -p "$RUN"
@@ -247,6 +258,15 @@ if systemctl --quiet is-active "$UNIT" 2>/dev/null; then systemctl stop "$UNIT" 
 
 clear_build
 rm -rf -- "${OUT:?}/$who/$app"
+# The proxy, in a file in root's own folder, which systemd reads as it
+# starts the build; its name alone is in the unit's settings.
+envfile=$RUN/proxy.env
+rm -f -- "$envfile"
+unit_env=()
+if ((${#proxies[@]})); then
+  printf '%s\n' "${proxies[@]}" >"$envfile"
+  unit_env=(--property=EnvironmentFile="$envfile")
+fi
 approve=()
 [[ -z $commit ]] || approve=(--approve "$app=$commit")
 say "building $app from its AUR recipe, as a user of its own"
@@ -259,7 +279,7 @@ systemd-run --wait --pipe --quiet --collect --service-type=exec --expand-environ
   --property=DynamicUser=yes --property=CacheDirectory="${BUILD##*/}" \
   --property=ProtectHome=yes --property=PrivateDevices=yes \
   --property=RuntimeMaxSec=1h --property=Nice=10 --property=IOSchedulingClass=idle \
-  --setenv=HOME="$BUILD" --setenv=GIT_TERMINAL_PROMPT=0 "${setenv[@]}" \
+  --setenv=HOME="$BUILD" --setenv=GIT_TERMINAL_PROMPT=0 "${unit_env[@]}" \
   -- /bin/bash -c 'mkdir -p "$HOME/$2" "$HOME/sources" && exec "$1" --here --build "$HOME/$2" --sources "$HOME/sources" --only "$2" "${@:3}"' _ \
   "$BIN/nova-apps-install" "$app" "${approve[@]}" </dev/null >&2 &
 build_pid=$!
@@ -270,6 +290,7 @@ while kill -0 "$build_pid" 2>/dev/null; do
   sleep 1 || true
 done
 wait "$build_pid" 2>/dev/null || true
+rm -f -- "$envfile"
 
 line="failed $app"
 if line=$(result_line); then
