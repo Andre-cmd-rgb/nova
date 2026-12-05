@@ -96,6 +96,39 @@ untouched() {
   untouched
 }
 
+# The race the check of the folder entered closes: the folder is swapped for
+# a link to ~/.ssh between nova-files' look at it (no link there) and its cd
+# into it. The swap is made by a cd that runs first, the moment nova-files
+# enters "nova".
+swapped() { # function args...
+  bash -c '
+    source "$1"
+    shift
+    cd() {
+      if [[ ${!#} == nova && ! -L $XDG_RUNTIME_DIR/nova ]]; then
+        /usr/bin/mv -- "$XDG_RUNTIME_DIR/nova" "$XDG_RUNTIME_DIR/nova.real"
+        /usr/bin/ln -s -- "$HOME/.ssh" "$XDG_RUNTIME_DIR/nova"
+      fi
+      builtin cd "$@"
+    }
+    "$@"' _ "$REPO_ROOT/src/cli/bin/nova-files" "$@"
+}
+
+@test "a folder swapped for a link after it was looked at, before it is entered: nothing written there" {
+  mkdir -p "$XDG_RUNTIME_DIR/nova"
+  fails swapped files_write runtime nova authorized_keys <<<"ssh-ed25519 theirs"
+  [ -L "$XDG_RUNTIME_DIR/nova" ]
+  untouched
+}
+
+@test "a folder swapped for a link after it was looked at, before it is entered: nothing read there" {
+  mkdir -p "$XDG_RUNTIME_DIR/nova"
+  run swapped files_read runtime nova authorized_keys
+  [ "$status" -ne 0 ]
+  [ -z "$output" ]
+  [ -L "$XDG_RUNTIME_DIR/nova" ]
+}
+
 @test "the runtime folder itself, the user's own, is followed where it is a link" {
   mkdir -p "$SCRATCH/elsewhere"
   rmdir "$XDG_RUNTIME_DIR"
