@@ -637,7 +637,8 @@ fn previews(paths: &Paths) -> Result<Vec<PathBuf>> {
         };
         let svg = template::render(&wordmark, &palette);
         let file = OsString::from(format!("{name}.svg"));
-        if folder.read(&file).ok().as_deref() != Some(svg.as_bytes()) {
+        let kept = folder.read(&file, svg.len() as u64).ok();
+        if kept.as_deref() != Some(svg.as_bytes()) {
             folder
                 .write(&file, svg.as_bytes())
                 .context(folder.path().join(&file).display())?;
