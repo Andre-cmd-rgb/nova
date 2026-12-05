@@ -195,7 +195,9 @@ BarWidgetService {
     prevTx = haveCounters ? tx : 0
     prevAt = haveCounters ? now : 0
 
-    if (next.ping_ms === undefined) return
+    // A ping answered after the panel shut is no sample: it would be on
+    // show as the panel opens next.
+    if (next.ping_ms === undefined || !panelOpen) return
     var v = parseFloat(next.ping_ms)
     var samples = pings.slice()
     samples.push(isFinite(v) && v >= 0 ? v : null)
@@ -222,6 +224,10 @@ BarWidgetService {
     prevIface = ""
     downRate = 0
     upRate = 0
+    clearPings()
+  }
+
+  function clearPings() {
     pings = []
     ping = -1
   }
@@ -235,7 +241,15 @@ BarWidgetService {
 
   onConnectedChanged: if (connected) lastError = ""
 
-  onPanelOpenChanged: if (!panelOpen && !backgroundStats) resetStats()
+  // Shut, the panel's numbers go. With backgroundStats the throughput is
+  // kept, from the counter's samples, but not the latency: nothing pings
+  // with the panel shut, and the panel opened later would show the last
+  // one, from minutes before, until five new samples had come.
+  onPanelOpenChanged: {
+    if (panelOpen) return
+    if (backgroundStats) clearPings()
+    else resetStats()
+  }
 
   Process {
     id: statusProc

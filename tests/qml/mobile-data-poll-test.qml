@@ -40,7 +40,8 @@ ShellRoot {
   // 2 s, and its panel is shut.
   property QtObject holder: QtObject {
     property bool opened: false
-    function setting(name, fallback) { return name === "interval" ? 2 : fallback }
+    property bool stats: false
+    function setting(name, fallback) { return name === "interval" ? 2 : name === "backgroundStats" ? stats : fallback }
   }
 
   function check(name, got, want) {
@@ -301,6 +302,23 @@ ShellRoot {
   // interface.
   function bearerSaid() {
     check("the connection's byte counts, the location, the signal's readings, the time, a call and the firmware are no look at the modem", count("info", mark), 0)
+    // With backgroundStats on, the panel opened pings, and shut keeps the
+    // throughput but not the latency, which would be on show, minutes old,
+    // as it opens next.
+    holder.stats = true
+    answer(info("connected", "iface=wwan0\noperator=Smoke\ntech=5G\nsignal=60\nrx_bytes=1000\ntx_bytes=500\nping_ms=40\n"), () => holder.opened = true)
+    when(() => service.ping === 40, "the panel open, the latency is measured", () => {
+      holder.opened = false
+      mark = asked().length
+      when(() => count("meter wwan0", mark) >= 2, "shut, two samples of the counter", () => {
+        check("shut, with backgroundStats: no latency kept", [service.pings, service.ping], [[], -1])
+        holder.stats = false
+        turnOff()
+      })
+    })
+  }
+
+  function turnOff() {
     answer(info("disabled", "radio=blocked\n"), () => changed("'State': <8>"))
     when(() => service.wwanState === "disabled" && !service.monitor.running, "mobile data turned off is read, and gdbus ends", off)
   }
