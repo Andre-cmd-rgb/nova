@@ -591,3 +591,51 @@ switch_call() { # name on|off
   [ "$(sed -n '/^-- on/{n;p}' <<<"$output" | head -1)" = "monitor {mode=2560x1440@74.78,output=desc:Lenovo Group Limited L27h-4A UPHTD4K5,position=0x0,scale=1.25,transform=0}" ]
   [ "$(sed -n '/^-- on/{n;p}' <<<"$output" | tail -1)" = "monitor {mode=preferred,output=eDP-1,position=auto,scale=2}" ]
 }
+
+# The positions of the displays as Hyprland would have them after the rules
+# printed: the last rule for each output, by its position.
+last_positions() {
+  grep '^monitor ' <<<"$output" | grep -v 'output=,' | sed -E 's/.*output=([^,]*),.*position=([^,}]*).*/\1|\2/' |
+    awk -F'|' '{ last[$1] = $2 } END { for (o in last) print o " " last[o] }' | sort
+}
+
+@test "an arrangement kept at one scale and shown at another: the displays stay edge to edge, neither covering the other nor apart" {
+  local lenovo="desc:Lenovo Group Limited L27h-4A UPHTD4K5"
+  # The L27h-4A right of the panel, kept with the panel at 2; the panel at
+  # 1.6 since, from the bar: 2400 wide, where it was 1920.
+  write_file "$TOGGLES/display-settings.lua" 'hl.monitor({ output = "eDP-1", mode = "3840x2400@60", position = "0x0", scale = 1.6, transform = 0 })
+hl.monitor({ output = "'"$lenovo"'", mode = "2560x1440@99.95", position = "1920x0", scale = 1, transform = 0 })
+if nova and nova.displays then nova.displays.arrangement({ ["eDP-1"] = "0x0", ["'"$lenovo"'"] = "1920x0" }) end'
+  run hypr "monitors = { panel(), l27h() }
+    load_config('$catch_all')"
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [ "$(last_positions)" = "$lenovo 2400x0
+eDP-1 0x0" ]
+  # Left of the panel, the L27h-4A at 1.25 since: 2048 wide, where it was
+  # 2560; the panel comes against it.
+  write_file "$TOGGLES/display-settings.lua" 'hl.monitor({ output = "eDP-1", mode = "3840x2400@60", position = "2560x0", scale = 2, transform = 0 })
+hl.monitor({ output = "'"$lenovo"'", mode = "2560x1440@99.95", position = "0x0", scale = 1.25, transform = 0 })
+if nova and nova.displays then nova.displays.arrangement({ ["eDP-1"] = "2560x0", ["'"$lenovo"'"] = "0x0" }) end'
+  run hypr "monitors = { panel(), l27h() }
+    load_config('$catch_all')"
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [ "$(last_positions)" = "$lenovo 0x0
+eDP-1 2048x0" ]
+  # Above the panel, turned on its side since: 2560 tall, where it was 1440.
+  write_file "$TOGGLES/display-settings.lua" 'hl.monitor({ output = "eDP-1", mode = "3840x2400@60", position = "0x1440", scale = 2, transform = 0 })
+hl.monitor({ output = "'"$lenovo"'", mode = "2560x1440@99.95", position = "0x0", scale = 1, transform = 1 })
+if nova and nova.displays then nova.displays.arrangement({ ["eDP-1"] = "0x1440", ["'"$lenovo"'"] = "0x0" }) end'
+  run hypr "monitors = { panel(), l27h() }
+    load_config('$catch_all')"
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [ "$(last_positions)" = "$lenovo 0x0
+eDP-1 0x2560" ]
+  # Shown at the sizes it was kept at, nothing moves.
+  write_file "$TOGGLES/display-settings.lua" 'hl.monitor({ output = "eDP-1", mode = "3840x2400@60", position = "0x0", scale = 2, transform = 0 })
+hl.monitor({ output = "'"$lenovo"'", mode = "2560x1440@99.95", position = "1920x0", scale = 1, transform = 0 })
+if nova and nova.displays then nova.displays.arrangement({ ["eDP-1"] = "0x0", ["'"$lenovo"'"] = "1920x0" }) end'
+  run hypr "monitors = { panel(), l27h() }
+    load_config('$catch_all')"
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [ "${#lines[@]}" -eq 3 ]
+}
