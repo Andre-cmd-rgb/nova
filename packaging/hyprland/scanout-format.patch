@@ -40,6 +40,12 @@ format is set back only when it differs: aquamarine counts any format set,
 the same one too, as a modeset. (m_prevDrmFormat is no longer read; it is
 left in the header for the sake of plugins built against it.)
 
+Hyprland's render-lifecycle tests (tests/protocols/DMABUF.cpp) make a
+monitor by hand and set the format on its output's state alone, which left
+m_drmFormat invalid and the render resources, now made in m_drmFormat, with
+no format: three of them failed. They set m_drmFormat with the output's
+format now, as applyMonitorRule() and trySetFormat() do.
+
 diff --git a/src/output/Monitor.cpp b/src/output/Monitor.cpp
 index 7775fca..e60f093 100644
 --- a/src/output/Monitor.cpp
@@ -179,3 +185,24 @@ index 1338270..935914e 100644
          }
          m_monitor->m_output->state->setBuffer(nullptr);
          m_monitor->m_lastScanout.reset();
+diff --git a/tests/protocols/DMABUF.cpp b/tests/protocols/DMABUF.cpp
+index e2b5189..a2feeb9 100644
+--- a/tests/protocols/DMABUF.cpp
++++ b/tests/protocols/DMABUF.cpp
+@@ -725,6 +725,8 @@
+         m_monitor         = makeShared<Monitor::CMonitor>(output);
+         m_monitor->m_self = m_monitor;
+         m_monitor->m_size = m_monitor->m_pixelSize = m_monitor->m_transformedSize = {64, 48};
++        // the format the monitor draws in, which applyMonitorRule() sets with the output's
++        m_monitor->m_drmFormat = DRM_FORMAT_XRGB8888;
+     }
+     void TearDown() override {
+         if (m_installedAnimations) {
+@@ -1105,6 +1107,7 @@
+ 
+     for (const auto& monitorDescription : {DEFAULT_HDR_IMAGE_DESCRIPTION, CImageDescription::from(icc)}) {
+         m_monitor->m_imageDescription = monitorDescription;
++        m_monitor->m_drmFormat        = DRM_FORMAT_XRGB2101010;
+         m_monitor->m_output->state->setFormat(DRM_FORMAT_XRGB2101010);
+         const auto monitorResources   = m_monitor->resources();
+         const auto monitorWorkDesc    = m_monitor->workBufferImageDescription();
