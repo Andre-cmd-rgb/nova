@@ -314,7 +314,7 @@ The level is written when it changes; again where the EC may have taken the fans
 
 #### How often it looks
 
-**A second apart while anything can move, five seconds once nothing does.** Each look is a wakeup, and its read of the package's temperature is two more (the kernel asks a register of one of the package's CPUs, and waits for it): a look every second was 185 wakeups a minute, all day, on battery too (fact 62 in the P1 Gen 4i notes). Five still looks in a row set the next five seconds apart. Still is all of:
+**A second apart while anything can move, five seconds once nothing does.** Each look is a wakeup, and its read of the package's temperature is two more (the kernel asks a register of one of the package's CPUs, and waits for it): a look every second was 185 wakeups a minute, all day, on battery too (fact 64 in the P1 Gen 4i notes). Five still looks in a row set the next five seconds apart. Still is all of:
 
 - the package held to the mode's lowest tier (`light`, or `mid` in Performance), with no boost: plugged in in Performance, where the package may draw everything, the looks stay a second apart for good;
 - no more busy than counts as done (`GOVERNOR_BUSY_FALL`);
