@@ -14,10 +14,13 @@
 # The Timers listed here are the fixed waits kept, one line a Timer
 # (fixed-waits.awk), each about time: its length, or when it comes in
 # another wait, is the behaviour under test, and why is said beside it. A
-# new one fails this test. A time that is the behaviour is otherwise
-# measured, not slept through: the moment a thing came, from Date.now() as
-# it came, checked against its bounds (lock-view's 1.5 s, polkit-card's
-# 300 ms).
+# new one fails this test. So does a look that waits a fixed time: one that
+# returns until a clock or a count of looks runs out with no condition of
+# the test's beside it (charge-test waited ten looks and 500 ms so), and a
+# wait for a condition that never holds. A time that is the behaviour is
+# otherwise measured, not slept through: the moment a thing came, from
+# Date.now() as it came, checked against its bounds (lock-view's 1.5 s,
+# polkit-card's 300 ms).
 #
 # What a test reads when it looks is the file as it is then: a FileView it
 # reads again at each look (reload(), then text()) says blockAllReads.
@@ -54,6 +57,9 @@ waits=(
   # Against the battery service's countdown, started just before the wake,
   # 5/8 of its wait, whatever the test makes that.
   "battery-service-test.qml -"
+  # A look kept as it is about time: mobile data turned off at the radio,
+  # two of the service's 2 s polls pass with nothing asked.
+  "mobile-data-poll-test.qml 5000"
 )
 
 @test "a QML test waits for what it checks: no fixed wait but the ones listed" {
@@ -67,8 +73,11 @@ waits=(
   setup_scratch
   # Counted: 2 (a wait of its own lines), 9 (on one line), 10 (held by a
   # property), 11 (aimed as it starts), 12 (bound), 13 (worked out), 14
-  # (no interval: Qt's second). Not: 15 (a look), 16 (a turn of the event
-  # loop), 17 (a look of 500 ms), 18 and 19 (a comment, a string).
+  # (no interval: Qt's second); looks that wait a fixed time: 21 and 22 (a
+  # clock, alone or with ||), 23 (a count of looks), 26 and 27 (a condition
+  # that never holds). Not: 15 (a look), 16 (a turn of the event loop), 17
+  # (a look of 500 ms), 18 and 19 (a comment, a string), 24 and 25
+  # (deadlines on a condition), 28 (a wait for one that comes).
   cat >"$SCRATCH/A.qml" <<'EOF'
 Item {
   Timer {
@@ -89,12 +98,22 @@ Item {
   Timer { interval: 500; repeat: true }
   // Timer { interval: 900 }
   property string note: "Timer { interval: 900 }"
+  function go() {
+    if (Date.now() - since < 500) return
+    if (busy || Date.now() - since < 800) return
+    if (++tries < 10) return
+    if (!ready() && Date.now() - started < 5000) return
+    if (!ready() && ++tries < 100) return
+    when(() => false, 5000, next)
+    when(() => false, "nothing comes", next)
+    when(() => ready, 5000, next)
+  }
 }
 EOF
   printf 'Item {\n  Timer { interval: 100 }\n  Timer { interval: 99 }\n}\n' >"$SCRATCH/B.qml"
   run awk -f "$BATS_TEST_DIRNAME/fixed-waits.awk" "$SCRATCH/A.qml" "$SCRATCH/B.qml"
   local want
-  want=$(printf '%s\n' 1500 300 200 - - - - | sed "s#^#$SCRATCH/A.qml #"; echo "$SCRATCH/B.qml 100")
+  want=$(printf '%s\n' 1500 300 200 - - - - 500 800 "10 looks" 5000 - | sed "s#^#$SCRATCH/A.qml #"; echo "$SCRATCH/B.qml 100")
   teardown_scratch
   [ "$output" = "$want" ]
 }
