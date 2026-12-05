@@ -577,9 +577,9 @@ fn hold_previous_background(paths: &Paths) -> Option<PathBuf> {
 
 /// One preview per theme: the wordmark in its palette, named `<theme>.svg` so
 /// the picker labels it with the theme's name, in Nova's state folder
-/// (picker::state_folder: never through a link). Files are rewritten only
-/// when they change, which keeps their thumbnails, and only previews are
-/// removed: those of themes no longer shown.
+/// (picker::state_folder: no link followed from it down). Files are
+/// rewritten only when they change, which keeps their thumbnails, and only
+/// previews are removed: those of themes no longer shown.
 fn previews(paths: &Paths) -> Result<Vec<PathBuf>> {
     let tpl = paths.share.join("wordmark/nova.svg.tpl");
     let wordmark = fs::read_to_string(&tpl).context(tpl.display())?;

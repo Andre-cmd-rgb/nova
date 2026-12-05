@@ -1290,6 +1290,78 @@ fn the_pickers_delete_nothing_through_a_link_nor_what_nova_did_not_make() {
     assert!(!cache.join("thumbnails").exists() && !cache.join("theme-previews").exists());
 }
 
+// A home whose Nova state folder is a link to a folder elsewhere (on
+// another disk, say) had no thumbnails and no theme picker: the state
+// folder itself was refused as a link. It is followed now, as the folders
+// above it are; from it down, thumbnails/ and theme-previews/, no link is.
+#[test]
+fn novas_state_folder_may_be_a_link_but_no_folder_in_it() {
+    let s = Sandbox::new();
+    let elsewhere = s.root.join("elsewhere/nova");
+    fs::create_dir_all(&elsewhere).unwrap();
+    fs::create_dir_all(s.root.join("home/.local/state")).unwrap();
+    std::os::unix::fs::symlink(&elsewhere, s.state()).unwrap();
+    s.ok(&["set", "nord"]);
+    let sea = s.root.join("home/Pictures/Wallpapers/sea.jpg");
+    fs::create_dir_all(sea.parent().unwrap()).unwrap();
+    fs::write(&sea, jpeg("the sea")).unwrap();
+
+    let listed = s.run(&["bg", "list", "--thumbnails"]);
+    let said = String::from_utf8_lossy(&listed.stderr);
+    assert!(
+        listed.status.success() && !said.contains("a link"),
+        "{said}"
+    );
+    let rows = String::from_utf8_lossy(&listed.stdout);
+    let thumbnail = rows
+        .lines()
+        .find(|row| row.starts_with(&format!("{}\t", sea.display())))
+        .and_then(|row| row.split('\t').nth(1))
+        .map(PathBuf::from)
+        .unwrap_or_else(|| panic!("no row for the sea in {rows}"));
+    assert_eq!(
+        thumbnail.parent(),
+        Some(s.state().join("thumbnails").as_path())
+    );
+    let kept = elsewhere
+        .join("thumbnails")
+        .join(thumbnail.file_name().unwrap());
+    assert_eq!(fs::read(kept).unwrap(), jpeg("the sea"));
+    // The theme picker makes its previews there, and asks the shell.
+    let picked = s.run(&["pick"]);
+    let said = String::from_utf8_lossy(&picked.stderr);
+    assert!(said.contains("the shell did not open the picker"), "{said}");
+    assert!(elsewhere.join("theme-previews/nord.svg").is_file());
+    assert!(s.log("nova-shell").contains("image-picker open"));
+
+    // A folder in it that is a link is refused still, and nothing in the
+    // folder it names is removed.
+    let victim = s.root.join("home/Documents");
+    fs::create_dir_all(&victim).unwrap();
+    fs::write(victim.join("0123456789abcdef.jpg"), "precious").unwrap();
+    aged(&victim.join("0123456789abcdef.jpg"));
+    for folder in ["thumbnails", "theme-previews"] {
+        fs::remove_dir_all(elsewhere.join(folder)).unwrap();
+        std::os::unix::fs::symlink(&victim, elsewhere.join(folder)).unwrap();
+    }
+    let listed = s.ok(&["bg", "list", "--thumbnails"]);
+    assert!(
+        listed.lines().all(|row| row.split('\t').nth(1) == Some("")),
+        "{listed}"
+    );
+    let picked = s.run(&["pick"]);
+    let said = String::from_utf8_lossy(&picked.stderr);
+    assert!(
+        said.contains("theme-previews: a link, which is not followed here"),
+        "{said}"
+    );
+    let names: Vec<_> = fs::read_dir(&victim)
+        .unwrap()
+        .map(|e| e.unwrap().file_name())
+        .collect();
+    assert_eq!(names, ["0123456789abcdef.jpg"]);
+}
+
 /// <words> after a JPEG's first bytes: a file that begins as a picture does.
 fn jpeg(words: &str) -> Vec<u8> {
     let mut bytes = b"\xff\xd8\xff\xe0\0\x10JFIF\0".to_vec();
