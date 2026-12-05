@@ -111,6 +111,17 @@ naming() { # [--besides program] word
   { git -C "$REPO_ROOT" ls-files -- "$OURS"; git -C "$REPO_ROOT" ls-files --others --exclude-standard -- "$OURS"; } | grep -i -e "$1"
 }
 
+# The files, tracked or new, that a .gitattributes in any folder marks
+# linguist-vendored, but the filter lists (src/adblock/lists/*.txt), as git
+# check-attr reads them: records of path, attribute and value, each ended
+# by a NUL (a path may hold a newline).
+vendored_but_lists() (
+  set -o pipefail
+  { git -C "$REPO_ROOT" ls-files -z && git -C "$REPO_ROOT" ls-files -z --others --exclude-standard; } |
+    git -C "$REPO_ROOT" check-attr -z --stdin linguist-vendored |
+    awk 'BEGIN { RS = "\0" } NR % 3 == 1 { path = $0 } NR % 3 == 0 && $0 == "set" && path !~ /^src\/adblock\/lists\/[^\/]*\.txt$/ { print path }'
+)
+
 # Nothing names <word> but the files listed after it; <what> is what it is.
 named_only_in() { # [--besides program] word what file...
   local besides=() path wrong=()
@@ -150,9 +161,31 @@ still_named_in() { # [--besides program] word what file...
   vendored=$(git -C "$REPO_ROOT" ls-files -- ':(attr:linguist-vendored)')
   [ -n "$vendored" ]
   [ "$(git -C "$REPO_ROOT" ls-files | wc -l)" -eq "$(($(git -C "$REPO_ROOT" ls-files -- "$OURS" | wc -l) + $(wc -l <<<"$vendored")))" ]
-  # And only text kept as it was published is marked.
-  run grep -v -e '^#' -e '^$' -e '^src/adblock/lists/\*\.txt ' "$REPO_ROOT/.gitattributes"
-  [ "$status" -eq 1 ]
+  # And only text kept as it was published is marked, by a .gitattributes
+  # in any folder.
+  run vendored_but_lists
+  [ "$status" -eq 0 ]
+  [ -z "$output" ] || { printf 'marked linguist-vendored, but not a filter list: %s\n' "${lines[@]}"; false; }
+}
+
+# A .gitattributes in a folder marks a file as others' words as the top one
+# does: review180 hid AirDrop so, past a check of the top one alone.
+@test "a file not a filter list that a folder's .gitattributes marks as others' words is found, as one the top one marks is" {
+  local repo=$BATS_TEST_TMPDIR/repo
+  mkdir -p "$repo/src/cli/bin" "$repo/src/adblock/lists" "$repo/docs"
+  git -C "$repo" init -q
+  printf 'a list\n' >"$repo/src/adblock/lists/easy.txt"
+  printf 'AirDrop\n' >"$repo/src/cli/bin/nova-input"
+  printf 'notes\n' >"$repo/docs/notes.md"
+  printf 'src/adblock/lists/*.txt linguist-vendored\ndocs/notes.md linguist-vendored\n' >"$repo/.gitattributes"
+  printf 'nova-* linguist-vendored\n' >"$repo/src/cli/bin/.gitattributes"
+  git -C "$repo" add -A
+  printf 'AirDrop\n' >"$repo/src/cli/bin/nova-new"
+  REPO_ROOT=$repo run vendored_but_lists
+  [ "$status" -eq 0 ]
+  [ "$output" = "docs/notes.md
+src/cli/bin/nova-input
+src/cli/bin/nova-new" ]
 }
 
 # What git takes for binary is read for a name too.
