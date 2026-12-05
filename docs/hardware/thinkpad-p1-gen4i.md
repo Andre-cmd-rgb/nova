@@ -1200,7 +1200,9 @@ for as long as the card sleeps. nova-powerd read the charger every second
 
 Now the charger is read when the udev rule touches `/run/nova-powerd.mains`
 at a plug or unplug, after a resume, and every 30 s besides, so a plug still
-takes effect at the next poll. The EC's temperatures are read every 15 s
+takes effect at the next poll. (Since 2026-12-05 the daemon follows the side
+`nova-power` applied, a file in `/run`, and reads the charger this way only
+before `nova-power`'s first run at boot; fact 59.) The EC's temperatures are read every 15 s
 while nothing is warm (the fans still, and the package and the last EC
 reading more than 5 °C under where the curve starts) and every 3 s
 otherwise, and one with no name that answers `ENXIO` at the start (`temp8`)
@@ -1369,18 +1371,33 @@ a desk from a brick or a power bank, which has no USB device behind its port.
 
 Now a monitor or a dock that charges the laptop over USB-C is the desk, and
 the plugged-in policy whatever else is in (decided on 2026-12-05):
-`usb_c_desk` in `nova-power`, and the same in `nova-powerd`, looks for
-a port that takes power in whose partner has a USB device linked under it,
-as the kernel links one. These are the kernel's own records, with no EC read.
+`usb_c_desk` in `nova-power` looks for a port that takes power in whose
+partner has a USB device linked under it, as the kernel links one. These are the kernel's own records, with no EC read.
 A brick or a power bank keeps the battery's policy, and so does a monitor
 without a USB hub, which this cannot see. Its hub may bind after its port's
 supply comes online, so the policy run coming from the battery's waits up to
 the same 2 s for it ("a USB device showed behind its port after" in the
 journal says when it did), and the hub's bind runs the policy again
 (`usb-added`, for a device on a USB-C connector's own port, while the
-battery's policy holds with a charger on USB-C), touching `nova-powerd`'s
-marker. Still not measured: which comes first at a plug-in, the hub or the
-port's supply.
+battery's policy holds with a charger on USB-C). Still not measured: which
+comes first at a plug-in, the hub or the port's supply.
+
+The same evening the two halves disagreed. At 17:46 Andre added
+`/etc/nova/power.conf.d/90-usb-c-ac.conf` (`USB_C_CHARGER=ac`) and ran
+`nova-power auto`: `/run/nova-power.source` said ac and `nova power status`
+"AC (performance)", but `nova power status -v` had the governor at
+`battery/turbo`, PL1 30 W and PL2 60 W, and Settings said "Plugged in: 30 W
+sustained, 60 W in bursts", where plugged in in Performance is 109 W and
+135 W. `nova-powerd`, running since 12:46, worked out the side again for
+itself, from the `USB_C_CHARGER` it had read at its start. Now `nova-power`
+alone decides the side, and `nova-powerd` follows the one it applied, in
+`/run/nova-power.source`, as the shell's power modes already did; it falls
+back on the mains supply only before `nova-power`'s first run at boot.
+`nova-powerd` also reads its settings again within a second of a change to
+`/etc/nova/power.conf` or a drop-in (a stamp of the files, polled), and
+`nova power status` says the side applied rather than the one it would
+apply now. Settings' readout takes the side from the governor's own state
+while it runs, so its words and the limits beside them are for one side.
 
 **60. On this panel the desktop in motion is bound by memory, not by the
 GPU's shaders.** Measured on 2026-11-30 in a nested Hyprland at the panel's

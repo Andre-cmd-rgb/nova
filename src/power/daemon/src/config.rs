@@ -2,6 +2,7 @@
 
 use std::collections::HashMap;
 use std::fs;
+use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -30,9 +31,6 @@ pub(crate) struct Config {
     // copies. Its heat, not these, is what limits it there.
     pub(crate) ac_pl1_w: u64,
     pub(crate) ac_pl2_w: u64,
-    // USB_C_CHARGER=battery: a charger on USB-C gets the battery's limits and
-    // fans while it charges (the P1's hardware profile sets it, fact 59).
-    pub(crate) usb_c_battery: bool,
     pub(crate) enabled: bool,
 }
 
@@ -118,7 +116,6 @@ impl Default for Config {
             // burst, and the cooling is what is worth having more of.
             ac_pl1_w: 109,
             ac_pl2_w: 135,
-            usb_c_battery: false,
             enabled: true,
         }
     }
@@ -159,23 +156,64 @@ fn parse_config(path: impl AsRef<Path>) -> HashMap<String, String> {
     out
 }
 
-// The hardware profile's drop-ins in name order, then the file that is yours,
-// a key in a later one winning, as the bash half sources them.
-fn read_config(dir: impl AsRef<Path>, file: impl AsRef<Path>) -> HashMap<String, String> {
-    let mut drop_ins: Vec<PathBuf> = fs::read_dir(dir)
+// The settings files in the order they are read: the hardware profile's
+// drop-ins in name order, then the file that is yours, a key in a later one
+// winning, as the bash half sources them.
+fn settings_files(dir: impl AsRef<Path>, file: impl AsRef<Path>) -> Vec<PathBuf> {
+    let mut files: Vec<PathBuf> = fs::read_dir(dir)
         .map(|d| d.flatten().map(|e| e.path()).collect())
         .unwrap_or_default();
-    drop_ins.retain(|p| {
+    files.retain(|p| {
         let name = p.file_name().and_then(|n| n.to_str()).unwrap_or("");
         name.ends_with(".conf") && !name.starts_with('.')
     });
-    drop_ins.sort();
+    files.sort();
+    files.push(file.as_ref().to_path_buf());
+    files
+}
+
+fn read_config(dir: impl AsRef<Path>, file: impl AsRef<Path>) -> HashMap<String, String> {
     let mut kv = HashMap::new();
-    for p in &drop_ins {
+    for p in settings_files(dir, file) {
         kv.extend(parse_config(p));
     }
-    kv.extend(parse_config(file));
     kv
+}
+
+/// The settings files as they are, to tell when they change: each one read,
+/// by name, inode, size and change times. A file added, removed, written or
+/// put in place by a rename changes it; another file in the folder does not.
+/// Polled by the main loop, so a change takes effect within a second with no
+/// restart and no reload asked for (on 2026-12-05 a drop-in added under a
+/// running daemon was never read). A stat is all it costs, and no EC read.
+#[derive(Debug, PartialEq)]
+pub(crate) struct Stamp(Vec<(PathBuf, Option<[i64; 6]>)>);
+
+impl Stamp {
+    pub(crate) fn now() -> Self {
+        Self::of(CONFIG_D, CONFIG)
+    }
+
+    fn of(dir: impl AsRef<Path>, file: impl AsRef<Path>) -> Self {
+        Stamp(
+            settings_files(dir, file)
+                .into_iter()
+                .map(|p| {
+                    let m = fs::metadata(&p).ok().map(|m| {
+                        [
+                            m.ino() as i64,
+                            m.len() as i64,
+                            m.mtime(),
+                            m.mtime_nsec(),
+                            m.ctime(),
+                            m.ctime_nsec(),
+                        ]
+                    });
+                    (p, m)
+                })
+                .collect(),
+        )
+    }
 }
 
 impl Config {
@@ -227,9 +265,8 @@ impl Config {
             c.ac_pl2_w = v.clamp(5, 250);
         }
         c.ac_pl2_w = c.ac_pl2_w.max(c.ac_pl1_w);
-        if let Some(v) = kv.get("USB_C_CHARGER") {
-            c.usb_c_battery = v == "battery";
-        }
+        // USB_C_CHARGER is nova-power's: the side is the one it applied
+        // (modes::Mains), never decided here a second time.
 
         // The tiers, each overridable on its own. A partial override is a
         // legitimate thing to want — the light ceiling is the one people
@@ -283,27 +320,59 @@ mod tests {
         let dir = scratch("config");
         let d = dir.join("power.conf.d");
         fs::create_dir_all(&d).unwrap();
-        fs::write(
-            d.join("50-nova-hw.conf"),
-            "USB_C_CHARGER=battery\nAC_PL1=90\n",
-        )
-        .unwrap();
+        fs::write(d.join("50-nova-hw.conf"), "AC_PL2=120\nAC_PL1=90\n").unwrap();
         fs::write(d.join("60-more.conf"), "AC_PL1=80\n").unwrap();
         // Not a drop-in: another suffix, or hidden, as the bash half's glob skips it.
         fs::write(d.join("70-old.conf.bak"), "AC_PL1=10\n").unwrap();
         fs::write(d.join(".80-hidden.conf"), "AC_PL1=11\n").unwrap();
         let own = dir.join("power.conf");
         let c = Config::from_files(&d, &own);
-        assert!(c.usb_c_battery);
-        assert_eq!(c.ac_pl1_w, 80);
-        fs::write(&own, "USB_C_CHARGER=ac\n").unwrap();
+        assert_eq!((c.ac_pl1_w, c.ac_pl2_w), (80, 120));
+        fs::write(&own, "AC_PL2=100\n").unwrap();
         let c = Config::from_files(&d, &own);
-        assert!(!c.usb_c_battery);
-        assert_eq!(c.ac_pl1_w, 80);
-        // Neither there: the defaults, under which USB-C is plugged in.
+        assert_eq!((c.ac_pl1_w, c.ac_pl2_w), (80, 100));
+        // Neither there: the defaults.
         let c = Config::from_files(dir.join("none"), dir.join("none.conf"));
-        assert!(!c.usb_c_battery);
         assert_eq!(c.ac_pl1_w, Config::default().ac_pl1_w);
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    // What the main loop polls to read the settings again: a drop-in added
+    // (Andre's 90-usb-c-ac.conf of 12-05), one written or replaced, the own
+    // file made or removed; a file that is not read changes nothing.
+    #[test]
+    fn a_change_to_the_settings_files_is_seen_and_nothing_else() {
+        let dir = scratch("stamp");
+        let d = dir.join("power.conf.d");
+        let own = dir.join("power.conf");
+        fs::create_dir_all(&d).unwrap();
+        fs::write(d.join("50-nova-hw.conf"), "USB_C_CHARGER=battery\n").unwrap();
+        let mut seen = Stamp::of(&d, &own);
+        let mut changed = || {
+            let now = Stamp::of(&d, &own);
+            let moved = now != seen;
+            seen = now;
+            moved
+        };
+        assert!(!changed());
+        fs::write(d.join("90-usb-c-ac.conf"), "USB_C_CHARGER=ac\n").unwrap();
+        assert!(changed());
+        assert!(!changed());
+        fs::write(d.join("90-usb-c-ac.conf.bak"), "x\n").unwrap();
+        fs::write(d.join(".hidden.conf"), "x\n").unwrap();
+        assert!(!changed());
+        fs::write(d.join("90-usb-c-ac.conf"), "USB_C_CHARGER=battery\n").unwrap();
+        assert!(changed());
+        // Replaced by a rename, as an editor saves, with the same size.
+        fs::write(dir.join("new"), "USB_C_CHARGER=ac\n\n\n\n\n\n").unwrap();
+        fs::rename(dir.join("new"), d.join("90-usb-c-ac.conf")).unwrap();
+        assert!(changed());
+        fs::write(&own, "AC_PL1=90\n").unwrap();
+        assert!(changed());
+        fs::remove_file(&own).unwrap();
+        assert!(changed());
+        fs::remove_file(d.join("90-usb-c-ac.conf")).unwrap();
+        assert!(changed());
         let _ = fs::remove_dir_all(dir);
     }
 }
