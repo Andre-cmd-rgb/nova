@@ -2,9 +2,12 @@
 # there is time to fix it: the App Center's recipes against yesterday's
 # snapshot, which a candidate cut that day would pin (recipes.yml). A miss
 # opens an issue, or brings the open one up to date, and the issue closes on
-# the first day every one is decided. The check failing to run fails the run,
-# which GitHub mails as it does any failed run. And of the kernel's compiler
-# caches (kernel.yml), only the newest is kept.
+# the first day every one is decided. So does Arch's qt6-svg on that
+# snapshot, while it is not the build packaging/qt6-svg is made from
+# (qt6-svg.yml), on which a candidate would stop and CI's shell tests fail.
+# A check failing to run fails the run, which GitHub mails as it does any
+# failed run. And of the kernel's compiler caches (kernel.yml), only the
+# newest is kept.
 name: daily
 
 on:
@@ -82,4 +85,46 @@ jobs:
             # A new list: the edit alone would notify no one.
             gh issue edit "$open" --body "$body"
             gh issue comment "$open" --body "What is left to decide changed ([the check]($RUN))."
+          fi
+
+  qt6-svg:
+    uses: ./.github/workflows/qt6-svg.yml
+    with:
+      ref: ${{ github.sha }}
+      stop: false
+
+  qt6-svg-issue:
+    needs: qt6-svg
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    timeout-minutes: 5
+    steps:
+      - name: Open, update or close the qt6-svg issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PROBLEM: ${{ needs.qt6-svg.outputs.problem }}
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          title="Arch's qt6-svg is not the build packaging/qt6-svg is made from"
+          open=$(gh issue list --state open --author app/github-actions --limit 100 --json number,title |
+            jq -r --arg title "$title" '.[] | select(.title == $title) | .number' | head -n1)
+          if [[ -z $PROBLEM ]]; then
+            [[ -z $open ]] || gh issue close "$open" --comment "Arch's is that build again ([the check]($RUN))."
+            exit 0
+          fi
+          body=$(
+            echo "Yesterday's Arch snapshot has another qt6-svg ([the check]($RUN)):"
+            echo
+            echo "> $PROBLEM"
+            echo
+            echo "A candidate cut now stops before its tag, and CI's shell tests run on Arch's, which fail \`svg-files-test.qml\`. Move \`packaging/qt6-svg\` onto Arch's build (docs/packaging.md, qt6-svg), or wait for the snapshot when the folder is the newer; docs/releasing.md has the ways on. This closes on the first day they are the same."
+          )
+          if [[ -z $open ]]; then
+            gh issue create --title "$title" --body "$body"
+          elif [[ $(gh issue view "$open" --json body --jq .body | sed 1d) != "$(sed 1d <<<"$body")" ]]; then
+            # Another build: the edit alone would notify no one.
+            gh issue edit "$open" --body "$body"
+            gh issue comment "$open" --body "Arch's qt6-svg moved again ([the check]($RUN))."
           fi

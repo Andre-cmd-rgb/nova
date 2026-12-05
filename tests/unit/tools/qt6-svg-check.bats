@@ -338,3 +338,54 @@ STUB
   [ "$status" -ne 0 ]
   [ ! -e "$SCRATCH/output" ]
 }
+
+# daily.yml's issue on qt6-svg.yml's answer, against a stand-in gh that
+# keeps the calls, lists the issues in <scratch>/issues and shows the open
+# one's body from <scratch>/body.
+issue_step() { # problem run
+  (cd "$SCRATCH" && PROBLEM=$1 RUN=$2 GITHUB_WORKSPACE="$SCRATCH" PATH="$SCRATCH/bin:$PATH" bash --noprofile --norc -eo pipefail step.sh)
+}
+
+@test "every day an issue says while Arch's qt6-svg is another build, and closes once it is that one again" {
+  local title="Arch's qt6-svg is not the build packaging/qt6-svg is made from" problem body
+  problem="qt6-svg-check: Arch's qt6-svg is 6.12.1-2, and packaging/qt6-svg is made from 6.12.1-1: not Nova's"
+  sed -n '/^  qt6-svg:$/,/^  [a-z0-9-]*:$/p' "$REPO_ROOT/.github/workflows/daily.yml" | grep -qx '      stop: false'
+  step daily.yml qt6-svg-issue 'Open, update or close the qt6-svg issue' | grep -qF 'PROBLEM: ${{ needs.qt6-svg.outputs.problem }}'
+  take_step daily.yml qt6-svg-issue 'Open, update or close the qt6-svg issue'
+  cat >"$SCRATCH/bin/gh" <<'STUB'
+#!/bin/bash
+printf 'gh %s\n' "$*" | head -n 1 >>"$GITHUB_WORKSPACE/calls"
+case "$1 $2" in
+  'issue list') cat "$GITHUB_WORKSPACE/issues" ;;
+  'issue view') cat "$GITHUB_WORKSPACE/body" ;;
+  'issue create') printf '%s\n' "$@" | sed -n '/^--body$/,$p' | sed 1d >"$GITHUB_WORKSPACE/body" ;;
+esac
+STUB
+  chmod +x "$SCRATCH/bin/gh"
+  echo '[]' >"$SCRATCH/issues"
+  run issue_step '' https://runs/1
+  [ "$status" -eq 0 ]
+  [ "$(cat "$SCRATCH/calls")" = "gh issue list --state open --author app/github-actions --limit 100 --json number,title" ]
+  rm "$SCRATCH/calls"
+  run issue_step "$problem" https://runs/1
+  [ "$status" -eq 0 ]
+  grep -qxF "gh issue create --title $title --body Yesterday's Arch snapshot has another qt6-svg ([the check](https://runs/1)):" "$SCRATCH/calls"
+  grep -qxF "> $problem" "$SCRATCH/body"
+  # The same build the next day: nothing new to say.
+  printf '[{"number":7,"title":"%s"}]\n' "$title" >"$SCRATCH/issues"
+  rm "$SCRATCH/calls"
+  run issue_step "$problem" https://runs/2
+  [ "$status" -eq 0 ]
+  [ "$(sed 1d "$SCRATCH/calls")" = "gh issue view 7 --json body --jq .body" ]
+  # Another: the body, and a comment that notifies.
+  rm "$SCRATCH/calls"
+  run issue_step "${problem/6.12.1-2/6.12.1-3}" https://runs/3
+  [ "$status" -eq 0 ]
+  grep -q '^gh issue edit 7 --body ' "$SCRATCH/calls"
+  grep -qxF "gh issue comment 7 --body Arch's qt6-svg moved again ([the check](https://runs/3))." "$SCRATCH/calls"
+  # The same build as the PKGBUILD's again: closed.
+  rm "$SCRATCH/calls"
+  run issue_step '' https://runs/4
+  [ "$status" -eq 0 ]
+  grep -qxF "gh issue close 7 --comment Arch's is that build again ([the check](https://runs/4))." "$SCRATCH/calls"
+}
