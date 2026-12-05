@@ -1,17 +1,14 @@
-//! Mockups of a new look (work/wallpaper-look): a row of upright capsules of
-//! thick glass, lit from inside at the top, pale there, in the row's color
-//! through the middle and near black at the foot, with bright rims, glints
-//! along the inner foot and a halo round the row on a dark ground (a shadow
-//! on a light one). `NOVA_WALLPAPER_LOOK` picks a variant (a, b or c); the
-//! one Andre picks replaces the fan, with its tests.
+//! The row of glass capsules each of Nova's wallpapers is (see wallpaper.rs):
+//! each design's layout and light (`layout`), where its capsules are
+//! (`caps`), and the picture.
 //!
 //! In units of the design's height, from the picture's middle, x to the
-//! right and y down, as the fan is.
+//! right and y down.
 
 use super::*;
 
-/// One variant's layout and light.
-pub(super) struct Design {
+/// A design's layout and light.
+pub(super) struct Layout {
     count: usize,
     /// The capsules' width and height, before `grow`.
     width: f32,
@@ -25,25 +22,24 @@ pub(super) struct Design {
     grow: f32,
     /// The back face's offset from the front one, in radii: the side of the
     /// slab that shows.
-    wall: Point,
+    pub(super) wall: Point,
     /// Toward the light outside, in the picture's plane (y down).
     light: Point,
     /// Which capsule is in front where two overlap.
     right_in_front: bool,
     /// How far along the row the color moves from a capsule's top to its foot.
-    hue_span: f32,
+    pub(super) hue_span: f32,
     /// How much the light inside leans across a capsule.
     lean: f32,
 }
 
-pub(super) fn design() -> Option<Design> {
+pub(super) fn layout(design: Design) -> Layout {
     let unit = |x: f32, y: f32| {
         let n = (x * x + y * y).sqrt();
         (x / n, y / n)
     };
-    match std::env::var("NOVA_WALLPAPER_LOOK").ok()?.as_str() {
-        // Five, wide, stepping up to the right, lit from the upper right.
-        "a" => Some(Design {
+    match design {
+        Design::Stepped => Layout {
             count: 5,
             width: 0.25,
             height: 0.54,
@@ -55,9 +51,8 @@ pub(super) fn design() -> Option<Design> {
             right_in_front: false,
             hue_span: 0.22,
             lean: -0.05,
-        }),
-        // Seven, narrower, in a gentle wave, lit from the upper left.
-        "b" => Some(Design {
+        },
+        Design::Wave => Layout {
             count: 7,
             width: 0.172,
             height: 0.53,
@@ -69,10 +64,8 @@ pub(super) fn design() -> Option<Design> {
             right_in_front: true,
             hue_span: 0.16,
             lean: 0.05,
-        }),
-        // Five, apart, seen from the left end: the nearest the largest,
-        // lit from above.
-        "c" => Some(Design {
+        },
+        Design::Depth => Layout {
             count: 5,
             width: 0.255,
             height: 0.6,
@@ -84,35 +77,53 @@ pub(super) fn design() -> Option<Design> {
             right_in_front: false,
             hue_span: 0.2,
             lean: 0.0,
-        }),
-        _ => None,
+        },
     }
 }
 
-struct Cap {
+/// The row's box, its back faces in it, is centred this far under the
+/// picture's middle: the middle of what a 21:9 screen shows under the bar,
+/// which leaves it as much room above as below there.
+const CENTRE: f32 = 0.006;
+
+pub(super) struct Cap {
     /// The middles of the front face's round ends, and its radius.
     top: Point,
     foot: Point,
-    radius: f32,
+    pub(super) radius: f32,
     /// The back face's, the same moved.
     back_top: Point,
     back_foot: Point,
     /// Its middle across, its top and its height.
-    x: f32,
-    y0: f32,
-    tall: f32,
+    pub(super) x: f32,
+    pub(super) y0: f32,
+    pub(super) tall: f32,
     /// Its place along the row, 0 to 1.
-    t: f32,
+    pub(super) t: f32,
     reach: [f32; 4],
 }
+
+/// A rim's width, in heights: a line widened to the pixel it falls in, so
+/// that a copy drawn at another size has the same rims.
+const RIM: f32 = 0.0007;
 
 const HALO_REACH: f32 = 0.25;
 const SHADOW_REACH: f32 = 0.25;
 
-fn caps(design: &Design) -> Vec<Cap> {
+pub(super) fn caps(design: &Layout) -> Vec<Cap> {
     let n = design.count;
     let last = (n - 1).max(1) as f32;
     let size = |i: usize| design.grow.powf(i as f32 / last);
+    // Up or down so that the row's box is centred at `CENTRE`.
+    let (mut top, mut bottom) = (f32::MAX, f32::MIN);
+    for i in 0..n {
+        let k = size(i);
+        let middle = (design.stagger)(i as f32 / last);
+        let wall = design.wall.1 * design.width * k / 2.0;
+        top = top.min(middle - design.height * k / 2.0 + wall.min(0.0));
+        bottom = bottom.max(middle + design.height * k / 2.0 + wall.max(0.0));
+    }
+    let raise = CENTRE - (top + bottom) / 2.0;
     // Each capsule's middle across, edge to edge with `gap` between.
     let mut xs = vec![0.0f32; n];
     for i in 1..n {
@@ -128,7 +139,7 @@ fn caps(design: &Design) -> Vec<Cap> {
             let radius = design.width * k / 2.0;
             let tall = design.height * k;
             let x = xs[i] - shift;
-            let middle = 0.015 + (design.stagger)(t);
+            let middle = raise + (design.stagger)(t);
             let half = tall / 2.0 - radius;
             let top = (x, middle - half);
             let foot = (x, middle + half);
@@ -158,15 +169,28 @@ fn caps(design: &Design) -> Vec<Cap> {
         .collect()
 }
 
-/// The row's width, in heights.
-pub(super) fn row_width(design: &Design) -> f32 {
-    let caps = caps(design);
-    let left = caps.iter().map(|c| c.x - c.radius).fold(f32::MAX, f32::min);
-    let right = caps.iter().map(|c| c.x + c.radius).fold(f32::MIN, f32::max);
+/// The row's box, its back faces in it: its left, top, right and bottom.
+pub(super) fn bounds(design: &Layout) -> [f32; 4] {
+    let mut found = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
+    for c in caps(design) {
+        for (top, foot) in [(c.top, c.foot), (c.back_top, c.back_foot)] {
+            found[0] = found[0].min(top.0 - c.radius);
+            found[1] = found[1].min(top.1 - c.radius);
+            found[2] = found[2].max(top.0 + c.radius);
+            found[3] = found[3].max(foot.1 + c.radius);
+        }
+    }
+    found
+}
+
+/// The row's width, in heights, from the middle out on its wider side and
+/// as much on the other.
+pub(super) fn width(design: Design) -> f32 {
+    let [left, _, right, _] = bounds(&layout(design));
     2.0 * left.abs().max(right.abs())
 }
 
-/// The glass's color all along the row, a little past each end, as `tint`
+/// The glass's color all along the row, a little past each end, as `vivid`
 /// gives it.
 struct Tints(Vec<Linear>);
 
@@ -196,15 +220,24 @@ impl Tints {
     }
 }
 
+/// How much more colorful, for its lightness, a muted palette's glass may
+/// be drawn than `Look::cap` (its own colors): lifted, never neon.
+pub(super) const HELD: f32 = 1.8;
+
 /// The glass's color at `t` along the row: the row's color at a middle
 /// lightness and more colorful than it, its hue kept, so that a muted
 /// palette's glass is as rich as its own accents allow and a clear one's
 /// vivid; as the share of each channel the glass lets through, the
-/// strongest 1. A grey stays clear glass.
-fn vivid(look: &Look, t: f64) -> Linear {
+/// strongest 1. A grey is clear glass, with a trace of its own lightness on
+/// a light ground.
+pub(super) fn vivid(look: &Look, t: f64) -> Linear {
     let color = look.along(t);
     if color.c < GREY {
-        return tint(look, t);
+        if !look.light {
+            return [1.0; 3];
+        }
+        let own = linear(Oklch::new(color.l.max(0.25), 0.0, color.h))[1];
+        return [1.0 - 0.15 * (1.0 - own); 3];
     }
     let (lift, most) = if look.boost < MOST_BOOST {
         (1.8, 0.22)
@@ -241,7 +274,8 @@ fn passing(tint: Linear, v: f32) -> Linear {
 }
 
 /// The picture `frame` shows, as `render` draws it, in `design`.
-pub(super) fn render(look: &Look, frame: Frame, design: &Design) -> Vec<u8> {
+pub(super) fn render(look: &Look, frame: Frame, design: Design) -> Vec<u8> {
+    let design = &layout(design);
     let (width, height) = frame.size;
     let (w, h, unit) = (width as f32, height as f32, frame.full as f32);
     let caps = caps(design);
@@ -286,7 +320,7 @@ pub(super) fn render(look: &Look, frame: Frame, design: &Design) -> Vec<u8> {
                                 shade(look, design, caps, order, tints, under, p, pixel);
                             let mut shown = color.map(shoulder);
                             if glassy {
-                                shown = held(shown, look.cap * 1.8);
+                                shown = held(shown, look.cap * HELD);
                             }
                             for (c, value) in shown.iter().enumerate() {
                                 let dither =
@@ -306,7 +340,7 @@ pub(super) fn render(look: &Look, frame: Frame, design: &Design) -> Vec<u8> {
 #[allow(clippy::too_many_arguments)]
 fn shade(
     look: &Look,
-    design: &Design,
+    design: &Layout,
     caps: &[Cap],
     order: &[usize],
     tints: &Tints,
@@ -360,7 +394,7 @@ fn shade(
         // The rims: the front face's outline and the back face's where it
         // shows, crisp lines of light in the slab's own hue, white-hot where
         // they face the light; and a soft glow round each.
-        let rim_w = 0.0006 + 0.25 * pixel;
+        let rim_w = RIM;
         let lit = |nx: f32, ny: f32| (nx * design.light.0 + ny * design.light.1).max(0.0);
         let facing = lit(fx, fy).powf(1.5);
         let facing_back = lit(bx, by).powf(1.5);
@@ -376,7 +410,8 @@ fn shade(
         if covered <= 0.0 && rim + back_rim < 1e-4 {
             continue;
         }
-        glassy = glassy || covered > 0.0;
+        // A muted palette's rims are held to its colors as its glass is.
+        glassy = glassy || covered > 0.0 || rim + back_rim > 1e-3;
         let hue_of = |k: f32| {
             let c = deeper(tints.at(t + 0.05), 0.55);
             let most = c[0].max(c[1]).max(c[2]).max(1e-4);
