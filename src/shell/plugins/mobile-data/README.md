@@ -268,6 +268,10 @@ technology changed (`PropertiesChanged`), a modem come or gone
 and the modem is looked at a second after one, a burst of them being one
 look; ModemManager itself started or stopped (its name's owner) is heard the
 same way, so "ModemManager is not running" waits for it rather than asking.
+`gdbus monitor` asks the bus to start ModemManager as it starts, should
+nothing own its name, which would start one stopped by hand; so `gdbus wait`,
+which starts nothing, waits for the name first, and the monitor starts only
+once ModemManager is there. From then on the monitor follows the name itself.
 What it says of a connection's own object (its byte counts, every half
 minute while connected) is no look: the bar shows nothing of it. gdbus runs
 in English (`LC_ALL=C`), whatever the session's language, as its own lines

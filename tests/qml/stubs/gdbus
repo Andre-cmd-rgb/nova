@@ -1,13 +1,24 @@
 #!/bin/sh
-# `gdbus monitor` as the mobile data widget reads it: gdbus's own lines as it
-# starts, then each line the test adds to $HOME/gdbus-says after that, as
-# ModemManager's signals (or its name's owner) as they come; then, after
-# half a minute, nothing more. A gdbus started again says only what is added
-# after it starts, as the real one does: what is there is counted before its
-# own lines, so that a test that waits for those (the service's named) knows
-# that what it adds next is said. Asked in another language than English,
-# it fails: the widget reads gdbus's own lines by their words.
+# gdbus as the mobile data widget runs it, each call a line in
+# $HOME/gdbus-calls ("wait", "monitor"). `gdbus wait` ends at once, as when
+# ModemManager's name has an owner; while $HOME/mm-owner says "none" it
+# waits, and ends once the file says otherwise. `gdbus monitor` says gdbus's
+# own lines as it starts, then each line the test adds to $HOME/gdbus-says
+# after that, as ModemManager's signals (or its name's owner) as they come;
+# then, after half a minute, nothing more. A gdbus started again says only
+# what is added after it starts, as the real one does: what is there is
+# counted before its own lines, so that a test that waits for those (the
+# service's named) knows that what it adds next is said. Asked in another
+# language than English, it fails: the widget reads gdbus's own lines by
+# their words.
 [ "$LC_ALL" = C ] || exit 3
+echo "$1" >>"$HOME/gdbus-calls"
+if [ "$1" = wait ]; then
+  while [ "$(cat "$HOME/mm-owner" 2>/dev/null)" = none ]; do
+    sleep 0.1
+  done
+  exit 0
+fi
 said=$(cat "$HOME/gdbus-says" 2>/dev/null | wc -l)
 echo "Monitoring signals from all objects owned by org.freedesktop.ModemManager1"
 echo "The name org.freedesktop.ModemManager1 is owned by :1.5"
