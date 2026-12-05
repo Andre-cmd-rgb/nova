@@ -5,11 +5,12 @@
 
 use std::collections::BTreeMap;
 use std::fmt;
-use std::fs;
+use std::io::ErrorKind;
 use std::path::Path;
 
 use crate::color::legible_lightness;
 use crate::error::{Context, Result};
+use crate::fsutil;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Rgb(pub u8, pub u8, pub u8);
@@ -97,9 +98,21 @@ pub struct Palette {
     colors: BTreeMap<String, String>,
 }
 
+/// The most a colors.toml may hold: Nova's are some 2 KB.
+const MOST: u64 = 64 << 10;
+
 impl Palette {
+    /// The palette in the colors.toml <path>, its links followed: a regular
+    /// file of 64 KiB at most (fsutil::read_regular), so that a link a
+    /// theme's colors.toml is, made to name a pipe as it is read, never
+    /// holds `set` (and the theme's lock) or `list --colors` up.
     pub fn load(path: &Path) -> Result<Palette> {
-        let text = fs::read_to_string(path).context(path.display())?;
+        let text = fsutil::read_regular(path, MOST)
+            .and_then(|bytes| {
+                String::from_utf8(bytes)
+                    .map_err(|_| std::io::Error::new(ErrorKind::InvalidData, "not UTF-8 text"))
+            })
+            .context(path.display())?;
         let (colors, skipped) = parse(&text);
         for key in skipped {
             eprintln!(
@@ -380,6 +393,7 @@ fn parse(text: &str) -> (BTreeMap<String, String>, Vec<String>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs;
 
     #[test]
     fn parses_quoted_bare_and_commented_values() {
