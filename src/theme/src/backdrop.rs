@@ -72,7 +72,7 @@ pub fn path(paths: &Paths) -> PathBuf {
 /// A copy of Nova's wallpaper drawn at the screens' size (sharp.rs) is the
 /// same picture, blurred: the backdrop is the installed one's, a file of the
 /// system's, so that showing the copy changes nothing here, and a copy gone
-/// with the cache leaves it as it is.
+/// leaves it as it is.
 pub fn make(paths: &Paths) -> Result<()> {
     let file = path(paths);
     let installed = sharp::behind(paths, &paths.background());

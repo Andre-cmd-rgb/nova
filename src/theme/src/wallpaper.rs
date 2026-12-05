@@ -1101,9 +1101,9 @@ pub trait Folder {
 /// size (its dither does not compress) and reads in less than half the time.
 ///
 /// It is written to a hidden file beside it, `.<name>.<process number>.<kind>`,
-/// made new in the open folder (never through a link an app with the cache
-/// planted there; one left by an earlier process of this number goes first),
-/// and then renamed in that folder over <name>, which replaces a link there
+/// made new in the open folder (never through a link planted there; one
+/// left by an earlier process of this number goes first), and then renamed
+/// in that folder over <name>, which replaces a link there
 /// rather than writing through it. vips reads the pixels from a pipe and
 /// writes the picture to that file as its output, so it opens no path; it
 /// works in one thread, which takes less memory and no more time, and what

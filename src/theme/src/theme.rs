@@ -302,7 +302,7 @@ fn palette_text(pixels: &Pixels, image: &Path, mode: Option<Mode>) -> String {
 /// photo's path, size and time, so that a photo is read once: Settings shows
 /// the theme's colors each time it opens. They are kept in Nova's state
 /// folder, not in ~/.cache, which a Flatpak app given `xdg-cache` may write
-/// to, in a folder reached through no link (picker::state_folder); and what is
+/// to, in a folder reached through no link (picture::state_folder); and what is
 /// read back is used only when it holds colors alone (adaptive::is_kept),
 /// and is made again from the photo otherwise. The theme's colors are
 /// mirrored for the login screen, which all can read, so the photo is
@@ -324,7 +324,7 @@ fn adaptive_colors(paths: &Paths, image: &Path, mode: Option<Mode>) -> Result<St
         &[ADAPTIVE_VERSION],
     ]);
     let kept = OsString::from(format!("{hash:016x}.toml"));
-    let folder = picker::state_folder(paths, "adaptive-colors")
+    let folder = picture::state_folder(paths, "adaptive-colors")
         .inspect_err(|e| eprintln!("nova-theme: {e}"))
         .ok();
     if let Some(folder) = &folder {
@@ -584,8 +584,9 @@ pub fn refresh(paths: &Paths) -> Result<()> {
         return Ok(());
     };
     let background = paths.background();
-    // A copy of Nova's wallpaper gone with the cache is not a background
-    // gone: the installed picture takes its place, and it is drawn again.
+    // A copy of Nova's wallpaper gone (or an older Nova's, in the cache) is
+    // not a background gone: the installed picture takes its place, and it
+    // is drawn again.
     sharp::mend(paths);
     let gone = fs::symlink_metadata(&background).is_ok() && fs::metadata(&background).is_err();
     let kept = fs::read_to_string(paths.theme().join(MADE_FROM)).unwrap_or_default();
@@ -636,7 +637,7 @@ fn hold_previous_background(paths: &Paths) -> Option<PathBuf> {
 
 /// One preview per theme: the wordmark in its palette, named `<theme>.svg` so
 /// the picker labels it with the theme's name, in Nova's state folder
-/// (picker::state_folder: no link followed from it down). Files are
+/// (picture::state_folder: no link followed from it down). Files are
 /// rewritten only when they change, which keeps their thumbnails, and only
 /// previews are removed: those of themes no longer listed. Where that folder
 /// is refused (a link, or no folder), the previews are made the same way in
@@ -645,7 +646,7 @@ fn hold_previous_background(paths: &Paths) -> Option<PathBuf> {
 fn previews(paths: &Paths) -> Result<Vec<PathBuf>> {
     let tpl = paths.share.join("wordmark/nova.svg.tpl");
     let wordmark = fs::read_to_string(&tpl).context(tpl.display())?;
-    let folder = picker::state_folder(paths, "theme-previews").or_else(|e| {
+    let folder = picture::state_folder(paths, "theme-previews").or_else(|e| {
         eprintln!("nova-theme: {e}; the previews are made in the runtime folder");
         Folder::open(&paths.runtime.join("theme-previews"), Links::Refuse)
     })?;
