@@ -5,13 +5,20 @@
 # written to $HOME/ddc-calls as it starts ("start <monitor> <step>") and as
 # it ends ("end <monitor>"). The keys take the same steps as the helper, by
 # whole percents here, from 1 to 100. A display whose file says "hang" never
-# answers, and never ends; <file>.slow holds a command's seconds instead,
-# and <file>.fails the commands to fail from now on, each failing one.
+# answers, and never ends: it waits on a child in its process group, as the
+# helper waits on ddcutil, and writes the child's process to $HOME/ddc-child.
+# <file>.slow holds a command's seconds instead, and <file>.fails the
+# commands to fail from now on, each failing one.
 set -uo pipefail
 monitor=$1 step=${2:-}
 echo "start $monitor $step" >>"$HOME/ddc-calls"
 file=$HOME/ddc/$monitor
-if [[ -r $file && $(<"$file") == hang ]]; then exec /usr/bin/sleep 30; fi
+if [[ -r $file && $(<"$file") == hang ]]; then
+  /usr/bin/sleep 30 &
+  echo $! >"$HOME/ddc-child"
+  wait
+  exit 1
+fi
 slow=0.3 fails=0
 [[ ! -r $file.slow ]] || slow=$(<"$file.slow")
 [[ ! -r $file.fails ]] || fails=$(<"$file.fails")

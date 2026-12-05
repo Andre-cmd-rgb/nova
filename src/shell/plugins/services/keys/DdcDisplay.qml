@@ -20,9 +20,10 @@ import "KeysModel.js" as Model
 // DDC/CI, or turned off in its menu) says so through unavailable(), and
 // presses in the two seconds after start nothing. One that has answered has
 // DDC/CI: a failure of its (a command lost on a busy bus, a monitor waking)
-// is let pass once, and the next press reads it afresh; two in a row say so. The helper gives a hung display five seconds; a command that runs
-// past <limit> all the same is killed, and fails, so that a display is never
-// left busy for good.
+// is let pass once, and the next press reads it afresh; two in a row say so.
+// The helper gives a hung display five seconds; a command that runs past
+// <limit> all the same is stopped with everything it started, and fails, so
+// that a display is never left busy for good, nor its bus held.
 QtObject {
   id: ddc
 
@@ -149,13 +150,17 @@ QtObject {
     // From begin() until ended() has the answer.
     property bool working: false
 
+    // Under timeout, which leads a process group of its own: at <limit> the
+    // helper and all it started (its own timeout and ddcutil, kept in that
+    // group) get TERM, and the helper KILL a second later. The helper's
+    // timeout kills a ddcutil that does not end at the TERM. A KILL to the
+    // helper alone would leave ddcutil holding the display's bus.
     function begin(kind, step) {
       proc.working = true
-      watchdog.restart()
       proc.kind = kind
       proc.printed = ""
       proc.code = -1
-      proc.command = ["nova-brightness-display-ddc", ddc.monitor, step]
+      proc.command = ["timeout", "-k", "1", String(ddc.limit / 1000), "nova-brightness-display-ddc", ddc.monitor, step]
       proc.running = true
     }
 
@@ -167,20 +172,9 @@ QtObject {
     }
     onRunningChanged: if (!proc.running && proc.working) {
       Qt.callLater(function () {
-        watchdog.stop()
         proc.working = false
         ddc.ended(proc.kind, proc.code, proc.printed)
       })
     }
-  }
-
-  // SIGKILL: the helper cannot keep it from ending. Its end comes as a
-  // crash, a failure, through onRunningChanged as any other.
-  property Timer watchdog: Timer {
-    id: watchdog
-    interval: ddc.limit
-    // Only a process that has started: a signal for process 0 would go to
-    // the shell's own group.
-    onTriggered: if (proc.working && proc.processId > 0) proc.signal(9)
   }
 }

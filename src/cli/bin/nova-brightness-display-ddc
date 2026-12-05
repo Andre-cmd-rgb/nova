@@ -55,14 +55,20 @@ keep() { # bus [max]
 # can take NVIDIA's driver more than five with monitors that answer. One that
 # runs out of time sets $hung, and nothing more is asked of ddcutil in this
 # run: the display is not reached, whatever was to follow. 1 when it failed.
+# A ddcutil that does not end at the TERM is killed a second later: left
+# running, it would hold its bus's lock, and the next press would lose the
+# bus to it. --foreground keeps it in this helper's process group, which the
+# shell's keys stop whole at their own limit (DdcDisplay.qml): its timeout
+# gets that TERM too, and passes it on.
 hung=false
 ddc() {
   local status=0 seconds=5
   said=""
   if $hung; then return 1; fi
   [[ $1 != detect ]] || seconds=10
-  said=$(timeout "$seconds" ddcutil --skip-ddc-checks "$@" 2>/dev/null) || status=$?
-  if ((status == 124)); then hung=true; fi
+  said=$(timeout --foreground -k 1 "$seconds" ddcutil --skip-ddc-checks "$@" 2>/dev/null) || status=$?
+  # 124 at the TERM, 137 at the KILL after it.
+  if ((status == 124 || status == 137)); then hung=true; fi
   return "$status"
 }
 

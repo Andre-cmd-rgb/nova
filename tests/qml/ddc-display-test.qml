@@ -16,8 +16,8 @@ import "plugins/services/keys" as Keys
 // came or went is read afresh. A display that has answered lets one failure
 // pass, saying nothing and keeping no key off; two in a row say so. A key
 // held through a slow first reading adds four steps at most. A command that
-// hangs is killed past the display's limit, and the display is read afresh
-// after it.
+// hangs is stopped past the display's limit, with what it started, and the
+// display is read afresh after it.
 ShellRoot {
   id: test
 
@@ -236,9 +236,20 @@ ShellRoot {
     })
   }
 
-  // A display that answered, then hangs: its command is killed at the
+  // A display that answered, then hangs: its command is stopped at the
   // limit, a second here, and the next press reads it afresh.
   property var stuck
+
+  // Whether the hung command's child, its stand-in for ddcutil, is still
+  // there a second after the command ended: "gone" or "alive".
+  property string childSays: ""
+  Process {
+    id: childLook
+    command: ["sh", "-c", "for i in 1 2 3 4 5 6 7 8 9 10; do kill -0 \"$(cat \"$HOME/ddc-child\")\" 2>/dev/null || { echo gone; exit 0; }; sleep 0.1; done; echo alive"]
+    stdout: StdioCollector {
+      onStreamFinished: test.childSays = String(text).trim()
+    }
+  }
 
   function hung() {
     stuck = display("DP-7", 50)
@@ -252,19 +263,25 @@ ShellRoot {
           check("a press while it hangs starts a command", stuck.busy, true)
           waiter.when(() => !stuck.busy, "the hung command is ended at the limit", function () {
             check("a display that answered before says nothing of it", unavailable["DP-7"] || 0, 0)
-            write.run("DP-7", 40)
-            waiter.when(() => level("DP-7") === 40 && (stuck.failed === 0 || Date.now() - stuck.failed >= stuck.quiet),
-              "it answers again", function () {
-                const before = calls("DP-7").length
-                stuck.press("up")
-                waiter.when(() => !stuck.busy && (shown["DP-7"] || []).slice(-1)[0] === 45, "it is read afresh", function () {
-                  check("the next press reads it afresh", calls("DP-7").slice(before).filter(l => l.startsWith("start")), ["start DP-7 +5%"])
-                  finish()
-                })
-              })
+            childLook.running = true
+            waiter.when(() => test.childSays !== "", "the look at what it started ends", afterHung)
           })
         })
       })
     })
+  }
+
+  function afterHung() {
+    check("what it started goes with it, as the helper's ddcutil does", test.childSays, "gone")
+    write.run("DP-7", 40)
+    waiter.when(() => level("DP-7") === 40 && (stuck.failed === 0 || Date.now() - stuck.failed >= stuck.quiet),
+      "it answers again", function () {
+        const before = calls("DP-7").length
+        stuck.press("up")
+        waiter.when(() => !stuck.busy && (shown["DP-7"] || []).slice(-1)[0] === 45, "it is read afresh", function () {
+          check("the next press reads it afresh", calls("DP-7").slice(before).filter(l => l.startsWith("start")), ["start DP-7 +5%"])
+          finish()
+        })
+      })
   }
 }

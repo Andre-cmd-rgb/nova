@@ -20,10 +20,17 @@ setup() {
   # ddcutil for one screen on bus 14 (or the one in $SCRATCH/bus), which
   # answers on that bus alone, its brightness in $VCP, out of 100.
   # With $SCRATCH/hang, it never answers, as a monitor or a bus that hangs;
-  # $SCRATCH/detect-takes holds the seconds a detect takes.
+  # with $SCRATCH/deaf, it does not end at a TERM either, and says its
+  # process in $SCRATCH/deaf.pid. $SCRATCH/detect-takes holds the seconds a
+  # detect takes.
   cat >"$SCRATCH/bin/ddcutil" <<'EOF'
 #!/bin/bash
 [[ ! -e $SCRATCH/hang ]] || exec /usr/bin/sleep 20
+if [[ -e $SCRATCH/deaf ]]; then
+  echo $$ >"$SCRATCH/deaf.pid"
+  trap '' TERM
+  exec /usr/bin/sleep 20
+fi
 bus=$(cat "$SCRATCH/bus" 2>/dev/null || echo 14)
 case " $* " in
   *" detect "*)
@@ -39,7 +46,11 @@ EOF
   export PATH="$SCRATCH/bin:$PATH"
 }
 
-teardown() { teardown_scratch; }
+teardown() {
+  # A deaf ddcutil the code under test left behind.
+  [[ ! -r $SCRATCH/deaf.pid ]] || kill -KILL "$(<"$SCRATCH/deaf.pid")" 2>/dev/null || true
+  teardown_scratch
+}
 
 # The screen on HDMI-A-2, with the EDID given as hex.
 screen() { # hex
@@ -249,6 +260,46 @@ took() { # since
   run "$ddc" HDMI-A-2
   [ "$status" -eq 0 ]
   [ "$output" = 30 ]
+}
+
+# Whether the deaf ddcutil is gone, within <tenths> of a second.
+deaf_gone() { # tenths
+  local pid i
+  pid=$(<"$SCRATCH/deaf.pid")
+  for ((i = 0; i < $1; i++)); do
+    kill -0 "$pid" 2>/dev/null || return 0
+    sleep 0.1
+  done
+  ! kill -0 "$pid" 2>/dev/null
+}
+
+# A ddcutil left running holds its bus's lock, and the next press loses the
+# bus to it (recheck 168, finding 4).
+@test "a ddcutil that does not end at the TERM is killed a second later" {
+  screen "$(ordinary_edid)"
+  echo 40 >"$VCP"
+  "$ddc" HDMI-A-2 >/dev/null
+  touch "$SCRATCH/deaf"
+  local since=$EPOCHREALTIME ms
+  run "$ddc" HDMI-A-2 +5%
+  ms=$(took "$since")
+  [ "$status" -eq 1 ]
+  echo "took $ms ms" >&2
+  ((ms >= 5500 && ms < 9000))
+  deaf_gone 10
+}
+
+# As the shell's keys run it, under timeout -k 1 <limit>, which stops the
+# helper's whole process group at the limit: its own timeout, in that group,
+# passes the TERM on to ddcutil, and kills it a second later.
+@test "the helper stopped at the shell's limit leaves no ddcutil behind" {
+  screen "$(ordinary_edid)"
+  echo 40 >"$VCP"
+  "$ddc" HDMI-A-2 >/dev/null
+  touch "$SCRATCH/deaf"
+  run timeout -k 1 2 "$ddc" HDMI-A-2 +5%
+  [ "$status" -eq 124 ]
+  deaf_gone 20
 }
 
 # A detect cut off says nothing of the display: it is not kept as one
