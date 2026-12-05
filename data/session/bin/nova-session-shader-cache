@@ -34,7 +34,8 @@
 # the user's for every app takes these settings out of the apps'
 # environment, so that Mesa and NVIDIA's driver there use the app's own
 # ~/.var/app/<app>/cache, as before: set where flatpak is installed and the
-# override lacks one of them, so once.
+# override lacks one of them, so once. A value the user gave one of them
+# there for every app is theirs, and is kept.
 #
 # NOVA_FLATPAK is for tests.
 
@@ -58,16 +59,24 @@ tidied() { # path
   printf '%s' "$path"
 }
 
-# The Flatpak override, where flatpak is installed and it lacks a name.
-# Nothing it does or fails at changes the folder's answer.
+# The Flatpak override, where flatpak is installed and it has no word yet
+# on a name. Nothing it does or fails at changes the folder's answer.
 flatpak_apps_keep_their_own() {
-  local flatpak=${NOVA_FLATPAK:-flatpak} global line name missing=()
+  local flatpak=${NOVA_FLATPAK:-flatpak} global said name missing=()
   command -v "$flatpak" >/dev/null || return 0
   global=${FLATPAK_USER_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/flatpak}/overrides/global
-  line=$(grep -m 1 -s '^unset-environment=' "$global") || line=''
-  line=";${line#unset-environment=};"
+  # A name the override unsets ([Context]'s unset-environment: Nova's own,
+  # from an earlier login, or the user's), and one it sets ([Environment]),
+  # each followed by a ;. A value set there is the user's own (`flatpak
+  # override --user --env=NAME=value`), which an app gets before the
+  # session's, and which --unset-env would replace: it is kept. flatpak
+  # writes a name it unsets in both, with no value.
+  said=$(sed -n -e '/^\[Context\]/,/^\[/s/^unset-environment=\(.*\)$/\1;/p' \
+    -e '/^\[Environment\]/,/^\[/s/^[[:space:]]*\([^=[:space:]]*\)[[:space:]]*=.*/\1;/p' "$global" 2>/dev/null |
+    tr -d '\n') || said=''
+  said=";$said"
   for name in MESA_SHADER_CACHE_DIR MESA_SHADER_CACHE_DISABLE __GL_SHADER_DISK_CACHE_PATH __GL_SHADER_DISK_CACHE; do
-    [[ $line == *";$name;"* ]] || missing+=("--unset-env=$name")
+    [[ $said == *";$name;"* ]] || missing+=("--unset-env=$name")
   done
   ((${#missing[@]})) || return 0
   timeout 10 "$flatpak" override --user "${missing[@]}" </dev/null >/dev/null 2>&1 ||

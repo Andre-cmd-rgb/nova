@@ -121,6 +121,13 @@ mode() { stat -c %a -- "$1"; }
   : >"$SCRATCH/calls"
   run "$HELPER"
   [ "$(cat "$SCRATCH/calls")" = "override --user --unset-env=MESA_SHADER_CACHE_DISABLE --unset-env=__GL_SHADER_DISK_CACHE_PATH" ]
+  # A value of the user's own for every app, even an empty one, is kept:
+  # --unset-env would replace it. Names in another group are not values.
+  printf '[Environment]\nMESA_SHADER_CACHE_DISABLE=true\n__GL_SHADER_DISK_CACHE_PATH =\n\n[Other]\nMESA_SHADER_CACHE_DIR=x\n' \
+    >"$FLATPAK_USER_DIR/overrides/global"
+  : >"$SCRATCH/calls"
+  run "$HELPER"
+  [ "$(cat "$SCRATCH/calls")" = "override --user --unset-env=MESA_SHADER_CACHE_DIR --unset-env=__GL_SHADER_DISK_CACHE" ]
   # A flatpak that fails, or none, changes nothing of the folder's answer.
   printf '#!/bin/sh\nexit 1\n' >"$SCRATCH/bin/flatpak"
   rm "$FLATPAK_USER_DIR/overrides/global"
@@ -151,6 +158,28 @@ mode() { stat -c %a -- "$1"; }
   # And flatpak's own word for what every app gets.
   run "$real" override --user --show
   [[ $output == *"unset-environment="*"__GL_SHADER_DISK_CACHE_PATH;"* ]]
+}
+
+@test "a value the user gave one of the settings for every Flatpak app, with flatpak itself, is kept" {
+  local real
+  real=$(PATH=/usr/bin:/bin command -v flatpak) || needs flatpak
+  # The user's own, before the first login with the helper, and one set
+  # after it: flatpak takes that name out of its unset-environment then.
+  "$real" override --user --env=MESA_SHADER_CACHE_DISABLE=true
+  run env NOVA_FLATPAK="$real" "$HELPER"
+  [ "$status" -eq 0 ]
+  "$real" override --user --env=__GL_SHADER_DISK_CACHE_PATH=/opt/shaders
+  run env NOVA_FLATPAK="$real" "$HELPER"
+  [ "$output" = "$FOLDER" ]
+  run "$real" override --user --show
+  echo "$output"
+  [[ $'\n'$output$'\n' == *$'\nMESA_SHADER_CACHE_DISABLE=true\n'* ]]
+  [[ $'\n'$output$'\n' == *$'\n__GL_SHADER_DISK_CACHE_PATH=/opt/shaders\n'* ]]
+  line=";$(sed -n 's/^unset-environment=//p' <<<"$output");"
+  for name in MESA_SHADER_CACHE_DIR __GL_SHADER_DISK_CACHE; do
+    [[ $line == *";$name;"* ]] || { echo "$name is not in $line"; false; }
+  done
+  [[ $line != *";MESA_SHADER_CACHE_DISABLE;"* && $line != *";__GL_SHADER_DISK_CACHE_PATH;"* ]]
 }
 
 @test "nothing in the tree points Mesa's or NVIDIA's shaders at ~/.cache" {
