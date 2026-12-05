@@ -565,44 +565,77 @@ mod tests {
     const CLONE_NEWUSER: i32 = 0x1000_0000;
     const EINVAL: i32 = 22;
 
-    // The trigger's file is opened without CAP_SYS_RESOURCE, or the kernel
-    // would poll for it (TRIGGER). A process with every capability in a user
-    // namespace of its own counts as having it, as root does: the kernel
-    // looks at the opener's effective set. So a child in one stands in for
-    // root. A trigger of one second, which only a holder of the capability
-    // may set, is taken on a file it opens itself, and refused on one
-    // open_pressure opens for it.
-    #[test]
-    fn the_trigger_is_set_as_any_user_s_even_by_root() {
-        const ONE_SECOND: &[u8] = b"some 10000 1000000\0";
-        let set = |file: std::io::Result<File>| {
-            file.and_then(|mut f| f.write_all(ONE_SECOND))
-                .map_err(|e| e.raw_os_error())
+    // Whether this process holds CAP_SYS_RESOURCE, as root does.
+    fn holds_resource_cap() -> bool {
+        let mut header = CapHeader {
+            version: CAP_VERSION_3,
+            pid: 0,
         };
-        // SAFETY: the child, alone in its process, opens, writes and exits;
-        // glibc's fork leaves its allocator usable there.
-        let pid = unsafe { fork() };
-        assert!(pid >= 0);
-        if pid == 0 {
-            let code = if unsafe { unshare(CLONE_NEWUSER) } != 0 {
-                2 // no user namespace to be had here
-            } else if set(OpenOptions::new().read(true).write(true).open(PRESSURE)).is_err() {
-                3 // no pressure files, or the capability counted only as root's
-            } else if set(open_pressure(Path::new(PRESSURE))) == Err(Some(EINVAL)) {
-                0
-            } else {
-                1
-            };
-            // SAFETY: the child ends here, running nothing of the parent's.
-            unsafe { _exit(code) }
+        let mut caps = [CapData::default(); 2];
+        // SAFETY: a valid header and the two sets version 3 fills.
+        let read = unsafe { capget(&mut header, caps.as_mut_ptr()) } == 0;
+        read && caps[0].effective & (1 << CAP_SYS_RESOURCE) != 0
+    }
+
+    // How a one-second trigger went on <file>: only a holder of
+    // CAP_SYS_RESOURCE may set one.
+    fn one_second(file: std::io::Result<File>) -> Result<(), Option<i32>> {
+        const ONE_SECOND: &[u8] = b"some 10000 1000000\0";
+        file.and_then(|mut f| f.write_all(ONE_SECOND))
+            .map_err(|e| e.raw_os_error())
+    }
+
+    // Whether open_pressure sets the capability aside: a one-second trigger
+    // is taken on a file opened as it is, and refused on open_pressure's.
+    // Exit codes for the child below: 0 yes, 1 no, 3 not even the plain
+    // open took it (no capability counted, or no pressure files).
+    fn sets_the_capability_aside() -> i32 {
+        if one_second(OpenOptions::new().read(true).write(true).open(PRESSURE)).is_err() {
+            3
+        } else if one_second(open_pressure(Path::new(PRESSURE))) == Err(Some(EINVAL)) {
+            0
+        } else {
+            1
         }
-        let mut status = 0;
-        // SAFETY: the child just forked, and a valid place for its status.
-        assert_eq!(unsafe { waitpid(pid, &mut status, 0) }, pid);
-        match (status >> 8) & 0xff {
+    }
+
+    // The trigger's file is opened without CAP_SYS_RESOURCE, or the kernel
+    // would poll for it (TRIGGER). Checked as root with the capability, as
+    // nova-powerd runs (CI's step "nova-powerd's trigger, as root", in a
+    // container given it), or else in a child with a user namespace of its
+    // own, whose every capability the kernel counts as root's, as it looks
+    // at the opener's effective set. Where it can be neither, it fails: it
+    // never passes having checked nothing, and so it is left out of a plain
+    // `cargo test` (ignored), and run with --ignored where it can check.
+    #[test]
+    #[ignore = "needs CAP_SYS_RESOURCE or a user namespace: CI runs it as root, with the capability"]
+    fn the_trigger_is_set_as_any_user_s_even_by_root() {
+        let code = if holds_resource_cap() {
+            sets_the_capability_aside()
+        } else {
+            // SAFETY: the child, alone in its process, opens, writes and
+            // exits; glibc's fork leaves its allocator usable there.
+            let pid = unsafe { fork() };
+            assert!(pid >= 0);
+            if pid == 0 {
+                let code = if unsafe { unshare(CLONE_NEWUSER) } != 0 {
+                    2
+                } else {
+                    sets_the_capability_aside()
+                };
+                // SAFETY: the child ends here, running nothing of the parent's.
+                unsafe { _exit(code) }
+            }
+            let mut status = 0;
+            // SAFETY: the child just forked, and a valid place for its status.
+            assert_eq!(unsafe { waitpid(pid, &mut status, 0) }, pid);
+            (status >> 8) & 0xff
+        };
+        match code {
             0 => {}
-            2 | 3 => eprintln!("not checked: no user namespace here, or the kernel counts only root's capability"),
-            code => panic!("a one-second trigger was set on open_pressure's file ({code}): the kernel polls for it"),
+            1 => panic!("a one-second trigger was set on open_pressure's file: the kernel polls for it"),
+            2 => panic!("not checked: no CAP_SYS_RESOURCE here, and no user namespace to have it in"),
+            _ => panic!("not checked: a one-second trigger was refused even with the capability (no pressure files?)"),
         }
     }
 }
