@@ -7,6 +7,10 @@ ConditionUser=!@system
 # desktop did not start with stays dark until the desktop starts again, and
 # a card the desktop started with for a display stays on until it ends.
 After=graphical-session.target
+# Started as often as it is asked: a start refused for coming too often
+# (five in ten seconds, systemd's default) would fail the .path for the rest
+# of the session, and a display plugged in after it would go unsaid.
+StartLimitIntervalSec=0
 
 [Service]
 Type=oneshot

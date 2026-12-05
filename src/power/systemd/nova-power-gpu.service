@@ -5,6 +5,12 @@ ConditionFirmware=smbios-field(product_version $= "ThinkPad P1 Gen 4i")
 # A portable Nova started on a P1 is a guest there: no model's tuning, and no
 # NVIDIA driver for this to manage (the card is on nouveau).
 ConditionPathExists=!/etc/nova/portable
+# Started as often as it is asked. nova-power-gpu.path starts it for each
+# event, again at a run's end with a new one there, and a start refused for
+# coming too often (five in ten seconds, systemd's default) would fail the
+# .path for the rest of the boot: every display plugged in after it would go
+# unseen. A run takes the event first, so none runs it again for nothing.
+StartLimitIntervalSec=0
 
 [Service]
 Type=oneshot
