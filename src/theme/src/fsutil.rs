@@ -7,12 +7,7 @@ use std::path::{Path, PathBuf};
 use std::process;
 
 use crate::error::{Context, Result};
-
-/// open(2)'s flags: fail on a link rather than follow it; open a pipe
-/// without waiting for a writer; never take a terminal as the controlling one.
-const O_NOFOLLOW: i32 = 0o400000;
-const O_NONBLOCK: i32 = 0o4000;
-const O_NOCTTY: i32 = 0o400;
+use crate::sys::{O_NOCTTY, O_NOFOLLOW, O_NONBLOCK};
 
 /// The most a decoder may write for Nova: a thumbnail (1536x864, a JPEG of
 /// a megabyte or two) or a sample a few hundred pixels a side.
