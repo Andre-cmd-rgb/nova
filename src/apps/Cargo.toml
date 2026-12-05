@@ -6,14 +6,14 @@ description = "Nova's App Center catalog: Flathub's, Arch's and Nova's own apps,
 license = "MIT"
 rust-version = "1.89"
 
-# No dependencies, like the rest of Nova's Rust: AppStream needs only enough
-# XML to read a catalog, and gzip and the image conversion are the system's.
+# No crates, like the rest of Nova's Rust: AppStream needs only enough XML to
+# read a catalog, and gzip and the image conversion are the system's. The
+# folder the catalog is kept in is opened through nova-sd's Folder, which
+# follows no link an app could have put there.
 
 [[bin]]
 name = "nova-apps-catalog"
 path = "src/main.rs"
 
-# The tests only, never the program: they write the files they run as
-# the workspace's other tests do (nova_sd::testing::runnable).
-[dev-dependencies]
+[dependencies]
 nova-sd = { path = "../sd" }

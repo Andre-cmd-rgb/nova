@@ -28,13 +28,13 @@ TEST_SCRIPTS    :=
 
 include $(sort $(wildcard */install.mk */*/install.mk))
 
-.PHONY: all install lint lint-shell lint-patterns lint-lua lint-qml lint-workflows check-names check-conflicts test
+.PHONY: all install lint lint-shell lint-patterns lint-cache lint-lua lint-qml lint-workflows check-names check-conflicts test
 all:
 	@echo "Nothing to build here; see packaging/ for packages. Targets: install lint test"
 
 install: $(INSTALL_TARGETS)
 
-lint: lint-shell lint-patterns lint-lua lint-qml lint-workflows check-names check-conflicts
+lint: lint-shell lint-patterns lint-cache lint-lua lint-qml lint-workflows check-names check-conflicts
 
 # A few files a shellcheck, as many at once as there are CPUs: one after
 # another, the ~250 files took 21 s here and 18 to 33 s on CI. xargs fails
@@ -47,6 +47,11 @@ lint-shell:
 # root shadowing Item.state): tools/lint-patterns says which.
 lint-patterns:
 	tools/lint-patterns
+
+# The user's cache, which any Flatpak given xdg-cache can write to, used only
+# on the lines tools/lint-cache lists, each with why.
+lint-cache:
+	tools/lint-cache
 
 # The Hyprland configs: a syntax error there leaves the session, or the greeter,
 # without its config.

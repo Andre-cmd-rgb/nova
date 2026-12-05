@@ -86,6 +86,17 @@ autoupdate() { "$REPO_ROOT/src/cli/bin/nova-apps-autoupdate" "$@"; }
   fails grep -q '^flatpak update --system' "$CALLS"
 }
 
+@test "a day kept with a time ahead of now holds no update off" {
+  # Written while the clock was a day ahead, and put right since: it would
+  # hold every update off until the clock came to it.
+  mkdir -p "$XDG_STATE_HOME/nova"
+  echo $(($(date +%s) + 86400)) >"$XDG_STATE_HOME/nova/flathub-auto-updated"
+  run autoupdate --run
+  [ "$status" -eq 0 ]
+  grep -q '^flatpak update --user' "$CALLS"
+  [ "$(cat "$XDG_STATE_HOME/nova/flathub-auto-updated")" -le "$(date +%s)" ]
+}
+
 @test "turned off, a run does nothing" {
   autoupdate off
   run autoupdate --run
@@ -295,6 +306,26 @@ OBJECT=https://dl.flathub.org/repo/objects/1f/2e3d4c.filez
   echo $((now - 7 * 86400)) >"$failing"
   run autoupdate --run
   [ "$status" -eq 1 ]
+}
+
+@test "a first failure kept as no time a clock gives counts from now" {
+  local failing=$XDG_STATE_HOME/nova/flathub-auto-failing now kept
+  now=$(date +%s)
+  mkdir -p "${failing%/*}"
+  flatpak_says "Error: Failed to update org.kde.krita: While fetching $OBJECT: [28] Timeout was reached"
+  # 2^64, which bash's arithmetic takes for 0, a week gone at once; and no
+  # number at all.
+  for kept in 18446744073709551616 0000000000000000001700000000 -5 '' x1; do
+    echo "$kept" >"$failing"
+    run autoupdate --run
+    [ "$status" -eq 0 ]
+    (( $(cat "$failing") >= now && $(cat "$failing") < now + 86400 ))
+  done
+  # A time with a leading nought is a time, not octal.
+  echo "0$((now - 3600))" >"$failing"
+  run autoupdate --run
+  [ "$status" -eq 0 ]
+  [ "$(cat "$failing")" = "0$((now - 3600))" ]
 }
 
 @test "flatpak speaks English to it, whatever the account's language, as its words are read" {

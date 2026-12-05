@@ -2,7 +2,7 @@
 name = "nova-sd"
 version = "1.0.0"
 edition = "2021"
-description = "Nova's way to D-Bus and the journal (libsystemd's sd-bus and sd-journal) and to JSON, for Nova's Rust"
+description = "Nova's way to D-Bus and the journal (libsystemd's sd-bus and sd-journal), to JSON, and to a folder others can write to, for Nova's Rust"
 license = "MIT"
 rust-version = "1.89"
 

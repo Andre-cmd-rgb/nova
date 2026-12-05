@@ -15,9 +15,10 @@ setup() {
   mkdir -p "$HOME" "$NOVA_PATH/default" "$NOVA_PATH/shell/plugins" "$NOVA_POWER_SUPPLY" "$NOVA_DMI_PATH" "$SCRATCH/bin" "$SCRATCH/sys"
   cp "$REPO_ROOT/data/defaults/shell.json" "$NOVA_PATH/default/"
   # Only the tools the commands need, so whatever this machine has installed
-  # (browsers, editors, a real nova) cannot leak into the results.
+  # (browsers, editors, a real nova) cannot leak into the results: readlink
+  # and dirname too, by which nova update finds the nova-files beside it.
   local tool
-  for tool in bash cat jq sed awk grep df find xargs uname sort head tail tr mkdir mv mktemp dirname rm env; do
+  for tool in bash cat jq sed awk grep df find xargs uname sort head tail tr mkdir mv mktemp dirname readlink rm env; do
     ln -s "$(command -v "$tool")" "$SCRATCH/sys/$tool"
   done
   ln -s "$REPO_ROOT/src/cli/bin/nova-settings" "$SCRATCH/bin/nova-settings"

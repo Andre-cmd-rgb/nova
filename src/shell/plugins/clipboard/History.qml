@@ -48,9 +48,23 @@ Item {
     save()
   }
 
+  // Clear history: the texts Open made from it for the editor go too
+  // (nova-clipboard-open --forget), and its images with the next prune.
+  // --forget waits for the emptied history to be on disk: FileView writes
+  // on a thread of its own, and an Open between --forget and the write
+  // would still find its text in the file, and keep the file it made for
+  // it. A save first waits for the one before it, which says it is saved
+  // then: so the wait begins once this save has.
+  property bool forgetWhenSaved: false
   function clear() {
     entries = []
     save()
+    forgetWhenSaved = true
+  }
+  function written() {
+    if (!forgetWhenSaved) return
+    forgetWhenSaved = false
+    forget.running = true
   }
 
   function read(text) {
@@ -91,6 +105,9 @@ Item {
       history.read("[]")
     }
     onFileChanged: reload()
+    // A failed write forgets the texts all the same.
+    onSaved: history.written()
+    onSaveFailed: history.written()
   }
 
   // ---------------------------------------------------------------- watchers
@@ -167,4 +184,9 @@ Item {
   }
 
   Process { id: prune }
+
+  Process {
+    id: forget
+    command: ["nova-clipboard-open", "--forget"]
+  }
 }

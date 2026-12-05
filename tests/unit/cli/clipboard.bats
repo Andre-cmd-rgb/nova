@@ -90,3 +90,49 @@ paste() { "$REPO_ROOT/src/cli/bin/nova-clipboard-paste-text" "$@"; }
   run "$REPO_ROOT/src/cli/bin/nova-clipboard-open" --history-index 0
   [ "$(cat "$CALLS")" = 'browser https://example.org/docs|' ]
 }
+
+@test "open: a text goes to the editor from a file of its own, which --forget takes away, and nothing else" {
+  run "$REPO_ROOT/src/cli/bin/nova-clipboard-open" --history-index 1
+  [ "$status" -eq 0 ]
+  [ "$(cat "$CALLS")" = "editor picked" ]
+  local dir=$HOME/.local/state/nova/clipboard-open
+  [ "$(find "$dir" -name 'clipboard.??????.txt' -type f | wc -l)" -eq 1 ]
+  # Beside it, what is not its own: kept, and a link's target untouched.
+  printf mine >"$dir/notes.txt"
+  printf mine >"$SCRATCH/elsewhere.txt"
+  ln -s "$SCRATCH/elsewhere.txt" "$dir/clipboard.abcdef.txt"
+  run "$REPO_ROOT/src/cli/bin/nova-clipboard-open" --forget
+  [ "$status" -eq 0 ]
+  [ "$(ls -A "$dir")" = notes.txt ]
+  [ "$(cat "$SCRATCH/elsewhere.txt")" = mine ]
+  # None made yet, or the folder gone: nothing to do.
+  rm -r "$dir"
+  run "$REPO_ROOT/src/cli/bin/nova-clipboard-open" --forget
+  [ "$status" -eq 0 ]
+  run "$REPO_ROOT/src/cli/bin/nova-clipboard-open" --forget --history-index 0
+  [ "$status" -eq 2 ]
+  [[ $output == "Usage: nova-clipboard-open "* ]]
+}
+
+@test "open: a Clear history while the text's file is written leaves no file, and nothing is opened" {
+  local dir=$HOME/.local/state/nova/clipboard-open
+  # The shell's Clear comes as the file is made: the history emptied, and
+  # --forget run, before the text is written.
+  stub mktemp '/usr/bin/printf "[]\n" >"$XDG_STATE_HOME/nova/clipboard-history.json"
+"$REPO_ROOT/src/cli/bin/nova-clipboard-open" --forget
+exec /usr/bin/mktemp "$@"'
+  run "$REPO_ROOT/src/cli/bin/nova-clipboard-open" --history-index 1 --history-md5 "$picked"
+  [ "$status" -ne 0 ]
+  [ ! -e "$CALLS" ]
+  [ -z "$(ls -A "$dir")" ]
+  # A copy meanwhile only moves the entry down: it is opened.
+  jq -n '[{type: "text", text: "picked\n\n"}]' >"$XDG_STATE_HOME/nova/clipboard-history.json"
+  stub mktemp '/usr/bin/jq -c "[{type: \"text\", text: \"newest\"}] + ." "$XDG_STATE_HOME/nova/clipboard-history.json" >"$XDG_STATE_HOME/nova/h.json"
+/usr/bin/mv -f "$XDG_STATE_HOME/nova/h.json" "$XDG_STATE_HOME/nova/clipboard-history.json"
+exec /usr/bin/mktemp "$@"'
+  run "$REPO_ROOT/src/cli/bin/nova-clipboard-open" --history-index 0
+  [ "$status" -eq 0 ]
+  [ "$(cat "$CALLS")" = "editor picked" ]
+  [ "$(jq -r '.[0].text' "$XDG_STATE_HOME/nova/clipboard-history.json")" = newest ]
+  [ "$(find "$dir" -name 'clipboard.??????.txt' -type f | wc -l)" -eq 1 ]
+}

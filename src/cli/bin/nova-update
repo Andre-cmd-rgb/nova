@@ -100,9 +100,24 @@ HERE=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 APPLY=${NOVA_UPDATE_APPLY:-$HERE/nova-update-apply}
 APPS=${NOVA_UPDATE_APPS:-$HERE/nova-apps-install}
 CACHE_TTL=${NOVA_UPDATE_CHECK_TTL:-1800}
-CACHE_FILE=${NOVA_UPDATE_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/nova/update-check}
+# The check's answer, kept through nova-files in the runtime folder,
+# $XDG_RUNTIME_DIR/nova/update-check, which no Flatpak app is given (in
+# ~/.cache, one could keep an answer there that hides a release): where it
+# is, as files_write takes it (NOVA_UPDATE_CACHE, a test's file, as it is).
+if [[ -n ${NOVA_UPDATE_CACHE:-} ]]; then
+  CACHE_AT=("${NOVA_UPDATE_CACHE%/*}" '' "${NOVA_UPDATE_CACHE##*/}")
+else
+  CACHE_AT=(runtime nova update-check)
+fi
+# A release's tag, as Nova's are made: v1.2.0, v1.2.0-rc.3, and no longer
+# than a badge shows. Any other is neither kept nor said (the badge and its
+# notice show it).
+TAG_FORM='^v[0-9]{1,9}\.[0-9]{1,9}\.[0-9]{1,9}(-[0-9A-Za-z.]{1,64})?$'
 CANDIDATES=${NOVA_UPDATE_CANDIDATES:-${XDG_CONFIG_HOME:-$HOME/.config}/nova/update-candidates}
 RELEASE_KEY=${NOVA_UPDATE_KEY:-/usr/share/pacman/keyrings/nova.gpg}
+# Beside the file itself, whatever link ran it.
+# shellcheck source=src/cli/bin/nova-files
+source "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/nova-files"
 BUILD_STALL=${NOVA_UPDATE_BUILD_STALL:-600}
 BUILD_LIMIT=${NOVA_UPDATE_BUILD_LIMIT:-3600}
 
@@ -256,7 +271,7 @@ fetch_release() {
   # flagged a pre-release): GitHub orders the list by commit date, and a
   # final release shares its candidate's commit.
   while IFS=$'\t' read -r tag pre; do
-    [[ $tag =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]] || continue
+    [[ $tag =~ $TAG_FORM ]] || continue
     if [[ -z $best ]] || tag_newer "$tag" "$best"; then best=$tag; fi
     if [[ $tag != *-* && $pre != true ]] && { [[ -z $final ]] || tag_newer "$tag" "$final"; }; then
       final=$tag
@@ -280,9 +295,11 @@ fetch_release() {
 # --check: one line for the shell's update badge, Settings and the App Center:
 # Nova's part, then the apps', as "available 1.2.0 apps google-chrome". Cached
 # so a polling widget does not burn the unauthenticated API rate limit (60
-# requests an hour).
+# requests an hour); an answer kept with a time ahead of now is not used
+# (files_fresh), as it would hide every release after it for good, nor one
+# whose tag is not a version (TAG_FORM).
 check_only() {
-  local want=$1 now cached_at cached_tag tag='' rc=0 apps plan nova=''
+  local want=$1 now kept cached_at cached_tag tag='' rc=0 apps plan nova=''
   # An update that did not finish (stopped, or its boot entries did not check
   # out) has the release it was for in the pins, and its packages may be
   # half in: Nova looks current, or one release behind, and must not be
@@ -299,8 +316,8 @@ check_only() {
     return 0
   fi
   now=$(date +%s)
-  if [[ -z $want && -r $CACHE_FILE ]] && read -r cached_at cached_tag < "$CACHE_FILE" &&
-     [[ $cached_at =~ ^[0-9]+$ ]] && (( now - cached_at < CACHE_TTL )); then
+  if [[ -z $want ]] && kept=$(files_read "${CACHE_AT[@]}") && read -r cached_at cached_tag <<<"$kept" &&
+     files_fresh "$cached_at" "$CACHE_TTL" && [[ $cached_tag =~ $TAG_FORM ]]; then
     tag=$cached_tag
   else
     # Not local: the EXIT trap runs after this function, when fetch_release dies.
@@ -310,9 +327,9 @@ check_only() {
     if (( rc != 4 )); then
       tag=$(jq -r '.tag_name // empty' "$tmp")
       [[ -n $tag ]] || { rm -f "$tmp"; die "the release has no tag"; }
+      [[ $tag =~ $TAG_FORM ]] || { rm -f "$tmp"; die "the release's tag is not a version: ${tag:0:64}"; }
       if [[ -z $want ]]; then
-        mkdir -p "$(dirname "$CACHE_FILE")"
-        printf '%s %s\n' "$now" "$tag" > "$CACHE_FILE"
+        printf '%s %s\n' "$now" "$tag" | files_write "${CACHE_AT[@]}" || true
       fi
     fi
     rm -f "$tmp"
@@ -382,7 +399,7 @@ candidates() { # [on|off]
   if [[ -n $1 ]]; then
     now='now '
     # The cached check answered for the other kind of release.
-    rm -f "$CACHE_FILE"
+    files_remove "${CACHE_AT[@]}"
   fi
   case $(release_kind) in
     all) echo "This computer ${now}gets test releases (candidates) too." ;;
