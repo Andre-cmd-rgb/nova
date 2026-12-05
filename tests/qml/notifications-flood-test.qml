@@ -39,8 +39,8 @@ import "plugins/notifications/NotificationLogic.js" as Notes
 //     history;
 //   - a thousand critical ones, as fast as the server answers: the shell
 //     keeps fifty-five toasts at most all the while, and never stalls for
-//     long (tests/qml/run ends a test at 60 s, so ten thousand, some 25 s
-//     here, are a probe's).
+//     long (tests/qml/run ends a test at 60 s: ten thousand have
+//     tests/qml/notifications-ten-thousand-test.qml to themselves).
 //
 // A crash, or a hang, ends the run before DONE, which fails it.
 ShellRoot {
