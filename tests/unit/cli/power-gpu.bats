@@ -15,13 +15,14 @@ setup() {
   # On battery a draw row follows the card's, after a slow read of the battery.
   stub lib/nova-power 'case $1 in
     status) printf "\n  power source   %s\n  discrete GPU   %s\n" "${SOURCE:-AC}" "$(cat "$CARD")"
+      [[ -z ${DISPLAY_ON:-} ]] || printf "  display on it  %s — keeps it on\n" "$DISPLAY_ON"
       [[ -z ${HELD:-} ]] || printf "  held by        %s\n" "$HELD"
       [[ ${SOURCE:-AC} == AC ]] || { sleep 0.3; printf "  draw           9.00 W\n"; }
       echo ;;
   esac'
-  # The root half: off only when nothing holds the card.
+  # The root half: off only when nothing holds the card and no display is on it.
   stub bin/nova-power-gpu-mode-apply 'if [[ $(cat "$CARD") == off ]]; then echo on >"$CARD"
-    elif [[ -z ${HELD:-} ]]; then echo off >"$CARD"; else exit 1; fi'
+    elif [[ -z ${HELD:-}${DISPLAY_ON:-} ]]; then echo off >"$CARD"; else exit 1; fi'
   stub bin/pkexec '"$@"'
   stub bin/nova-notification-send
   export NOVA_POWER_GPU_APPLY="$SCRATCH/bin/nova-power-gpu-mode-apply" PATH="$SCRATCH/bin:$PATH"
@@ -58,6 +59,16 @@ toggle() { "$SCRATCH/lib/nova-power-gpu" toggle; }
   [ "$status" -eq 0 ]
   [ "$(cat "$CARD")" = on ]
   grep -qx 'nova-notification-send -u normal -g 󰢮 The discrete GPU stays on In use by steam (4242): close it first.' "$CALLS"
+}
+
+# A display on the card keeps it, and the desktop that drives it holds it
+# too: the display is what to say, not the desktop.
+@test "toggle: a card with a display on it stays on, and says so before what holds it" {
+  echo on >"$CARD"
+  DISPLAY_ON="DP-5 DP-6" HELD="1393 (Hyprland)" run toggle
+  [ "$status" -eq 0 ]
+  [ "$(cat "$CARD")" = on ]
+  grep -qx 'nova-notification-send -u normal -g 󰢮 The discrete GPU stays on A display is plugged into it (DP-5 DP-6): it stays on until that display is unplugged.' "$CALLS"
 }
 
 @test "toggle: a dismissed authentication says nothing" {

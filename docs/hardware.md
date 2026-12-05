@@ -34,6 +34,8 @@ Every computer also gets `linux-firmware`, recent laptops' sound firmware, and `
 
 The desktop runs on the card that drives the screen, usually the integrated one, and the NVIDIA card is used for what asks for it. `nova power run <program>` starts one program on it, and a game whose desktop entry asks for it starts there when opened from the menu or the App Center. On a laptop whose second card is AMD's or an Intel Arc (a Framework 16's), the same two go to it through Mesa (`DRI_PRIME=1`); a desktop's screens are on its card already. ([Power](power.md#the-discrete-gpu) has the rest.)
 
+Some laptops wire their external ports (HDMI, USB-C, Thunderbolt) to the second card. A monitor there works as on any port: the desktop drives both cards' screens. Where a model's profile keeps the desktop on the integrated card alone, to let the second one sleep or leave the bus (the ThinkPad P1 Gen 4i's), the desktop still takes the second card when a monitor is on it as you log in, for itself and not for apps; one plugged in later asks you to log out and back in. A fullscreen window on the second card's monitor is drawn by the desktop rather than sent to that card as it is, which showed wrong colours.
+
 ### A cellular modem
 
 ModemManager comes with every install and unlocks the modems it knows. A modem that needs its maker's own unlock script (some Lenovo ones) is named by `nova doctor`; put the script in `/etc/ModemManager/fcc-unlock.d`. After that it is Mobile Data in the bar and in Settings.

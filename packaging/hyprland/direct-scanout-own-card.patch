@@ -1,0 +1,75 @@
+monitor: no direct scanout to a second graphics card's display
+
+On a laptop whose external ports are wired to its discrete GPU (an NVIDIA
+card beside an Intel one, as on a ThinkPad P1 Gen 4i), Hyprland draws on
+the integrated card and aquamarine copies each frame for a display on the
+discrete one (shouldBlit(), the multi-GPU path). With render:direct_scanout
+on, a fullscreen window's own buffer went to that copy in place of a frame
+Hyprland drew, a buffer the app made for the integrated card. A fullscreen
+YouTube video in Chrome flashed pink on the NVIDIA card's monitor, and was
+right with direct_scanout = 0; the laptop's own panel was right either way.
+
+isDSBlocked() now refuses a scanout on a DRM display whose backend has a
+primary (getPrimary() not expired: a second card's), with a reason of its
+own, DS_BLOCK_MGPU, which hyprctl monitors shows as "another card's
+display" (MGPU in JSON). The card Hyprland draws with keeps its scanout, a
+computer with one card is unchanged, and the copy on the second card is
+then of Hyprland's own linear buffer, as for every frame without a
+scanout. The same test tells the two apart in updateSwapchain() (Nova's
+scanout-format.patch).
+
+diff --git a/src/ipc/s1/Commands.cpp b/src/ipc/s1/Commands.cpp
+index fb12ee2..8da93e3 100644
+--- a/src/ipc/s1/Commands.cpp
++++ b/src/ipc/s1/Commands.cpp
+@@ -156,12 +156,12 @@ std::string CCommandFormatter::getSolitaryBlockedReason(PHLMONITOR m, eHyprCtlOu
+ 
+ const std::array<const char*, Monitor::CMonitor::DS_CHECKS_COUNT> DS_REASONS_JSON = {
+     "\"UNKNOWN\"",   "\"USER\"",    "\"WINDOWED\"",  "\"CONTENT\"", "\"MIRROR\"", "\"RECORD\"", "\"SW\"",
+-    "\"CANDIDATE\"", "\"SURFACE\"", "\"TRANSFORM\"", "\"DMA\"",     "\"FAILED\"", "\"CM\"",
++    "\"CANDIDATE\"", "\"SURFACE\"", "\"TRANSFORM\"", "\"DMA\"",     "\"FAILED\"", "\"CM\"",     "\"MGPU\"",
+ };
+ 
+ const std::array<const char*, Monitor::CMonitor::DS_CHECKS_COUNT> DS_REASONS_TEXT = {
+     "unknown reason",    "user settings",   "windowed mode",           "content type",   "monitor mirrors",   "screen record/screenshot", "software renders/cursors",
+-    "missing candidate", "invalid surface", "surface transformations", "invalid buffer", "activation failed", "color management",
++    "missing candidate", "invalid surface", "surface transformations", "invalid buffer", "activation failed", "color management", "another card's display",
+ };
+ 
+ std::string CCommandFormatter::getDSBlockedReason(PHLMONITOR m, eHyprCtlOutputFormat format) {
+diff --git a/src/output/Monitor.cpp b/src/output/Monitor.cpp
+index e60f093..8a5569b 100644
+--- a/src/output/Monitor.cpp
++++ b/src/output/Monitor.cpp
+@@ -1918,6 +1918,19 @@ uint16_t CMonitor::isDSBlocked(bool full) {
+             return reasons;
+     }
+ 
++    // A second card's display shows a copy that aquamarine makes on that card
++    // of the buffer committed. A window's own buffer, made for the card
++    // Hyprland draws with, came out there in the wrong colours (pink flashes
++    // over a fullscreen video, on an NVIDIA card's display beside an Intel
++    // card's). Composited, the copy is of Hyprland's own buffer, as for every
++    // frame without a scanout; the card Hyprland draws with keeps its scanout.
++    const auto BACKEND = m_output->getBackend();
++    if (BACKEND && BACKEND->type() == Aquamarine::AQ_BACKEND_DRM && !BACKEND->getPrimary().expired()) {
++        reasons |= DS_BLOCK_MGPU;
++        if (!full)
++            return reasons;
++    }
++
+     if (*PDIRECTSCANOUT == 2) {
+         const auto FSWINDOW = Fullscreen::controller()->getFullscreenWindow(m_self.lock());
+ 
+diff --git a/src/output/Monitor.hpp b/src/output/Monitor.hpp
+index c37e48c..61e4e6c 100644
+--- a/src/output/Monitor.hpp
++++ b/src/output/Monitor.hpp
+@@ -213,6 +213,7 @@ namespace Monitor {
+             DS_BLOCK_DMA       = (1 << 10),
+             DS_BLOCK_FAILED    = (1 << 11),
+             DS_BLOCK_CM        = (1 << 12),
++            DS_BLOCK_MGPU      = (1 << 13),
+ 
+             DS_CHECKS_COUNT = 14,
+         };

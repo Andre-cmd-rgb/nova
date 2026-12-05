@@ -1,0 +1,17 @@
+[Unit]
+Description=Say when a display, or the discrete GPU's power, needs a new login
+# A person's session only: never in a system account's user manager, the
+# greeter's (tests/unit/session/system-account.bats).
+ConditionUser=!@system
+# nova-desktop-gpus.path starts it: a display plugged into a card this
+# desktop did not start with stays dark until the desktop starts again, and
+# a card the desktop started with for a display stays on until it ends.
+After=graphical-session.target
+
+[Service]
+Type=oneshot
+# Nova's helpers call each other by name.
+Environment=PATH=/usr/lib/nova/bin:/usr/local/bin:/usr/bin
+ExecStart=/usr/lib/nova/bin/nova-hw-desktop-gpus notice
+# A notification is sent in a second; one that hangs is not kept.
+TimeoutStartSec=30s

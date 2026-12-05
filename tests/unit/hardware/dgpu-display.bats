@@ -1,0 +1,84 @@
+#!/usr/bin/env bats
+
+# A display on a discrete card nova-power takes off the bus (the ThinkPad P1
+# Gen 4i's, fact 62): the udev rules that run nova-power when one is plugged
+# in or out, and that give the card's node to the seat once nova-power has
+# found one, read the same files nova-power writes. The two that run it
+# follow the policy by its own record, not by a model's name.
+
+load ../test_helper
+
+POWER=$REPO_ROOT/src/power/bin/nova-power
+NO_SEAT=$REPO_ROOT/src/power/udev/72-nova-dgpu-no-seat.rules
+PLUG=$REPO_ROOT/src/power/udev/99-nova-power.rules
+
+# A file's rules as udev reads them: comments out, continued lines joined.
+rules() { sed -e '/^#/d' -e ':a' -e '/\\$/{N;s/\\\n *//;ba}' "$1" | sed '/^$/d'; }
+
+# nova-power's default for one of its /run paths.
+power_path() { sed -nE "s|^$1=\\\$\\{$1:-(/run/[^}]*)\\}$|\\1|p" "$POWER"; }
+
+@test "the rules: udev reads them" {
+  command -v udevadm >/dev/null || skip "no udevadm here"
+  udevadm verify --help >/dev/null 2>&1 || skip "this udevadm has no verify"
+  run udevadm verify --no-style "$NO_SEAT" "$PLUG"
+  [ "$status" -eq 0 ]
+}
+
+@test "the card's node is the seat's only while nova-power's record of a display on it is there" {
+  local record
+  record=$(power_path DGPU_DISPLAY)
+  [ "$record" = /run/nova-power.dgpu-display ]
+  run rules "$NO_SEAT"
+  [ "${#lines[@]}" -eq 1 ]
+  [[ ${lines[0]} == *'ATTRS{vendor}=="0x10de"'* ]]
+  [[ ${lines[0]} == *"TEST!=\"$record\""*'TAG-="seat", TAG-="master-of-seat"' ]]
+}
+
+@test "a display plugged into or out of the card runs the GPU policy, and nova-power's own change does not" {
+  local line
+  line=$(rules "$PLUG" | grep 'SUBSYSTEM=="drm"')
+  [[ $line == 'ACTION=="change", '* ]]
+  [[ $line == *'ENV{HOTPLUG}=="1"'* ]]
+  [[ $line == *'ATTRS{vendor}=="0x10de"'* ]]
+  [[ $line == *"TEST==\"$(power_path POWER_SOURCE_STATE)\""* ]]
+  [[ $line == *'RUN+="/usr/bin/systemctl --no-block start nova-power-gpu.service"' ]]
+  grep -qx 'ExecStart=/usr/lib/nova/bin/nova-power gpu-auto' "$REPO_ROOT/src/power/systemd/nova-power-gpu.service"
+  # The seat's change is a trigger, which sets no HOTPLUG.
+  grep -q 'udevadm trigger --settle --action=change "$card"' "$POWER"
+}
+
+@test "anything plugged into USB-C has the card come back to look, through the file nova-power reads" {
+  local line look
+  look=$(power_path DGPU_LOOK)
+  [ "$look" = /run/nova-power.look ]
+  line=$(rules "$PLUG" | grep 'SUBSYSTEM=="typec"')
+  [[ $line == 'ACTION=="add", '* ]]
+  [[ $line == *'ENV{DEVTYPE}=="typec_partner"'* ]]
+  [[ $line == *"TEST==\"$(power_path POWER_SOURCE_STATE)\""* ]]
+  [[ $line == *"RUN+=\"/usr/bin/touch $look\", RUN+=\"/usr/bin/systemctl --no-block start nova-power-gpu.service\"" ]]
+}
+
+# The policy's record of the side it applied, which only a run of the policy
+# writes, and the policy runs only where its units start (the model is theirs
+# to name, and the seat rule's, which udev applies before any run).
+@test "the display's rules run where the policy has run, and name no model" {
+  local record lines_for_displays
+  record=$(power_path POWER_SOURCE_STATE)
+  [ "$record" = /run/nova-power.source ]
+  lines_for_displays=$(rules "$PLUG" | grep -E 'SUBSYSTEM=="(drm|typec)"')
+  [ "$(wc -l <<<"$lines_for_displays")" -eq 2 ]
+  [[ $lines_for_displays != *'[dmi/id]'* ]]
+  # Written only by a run of the policy, which refuses on any other machine.
+  grep -qF 'printf '"'"'%s\n'"'"' "$1" >"$POWER_SOURCE_STATE.tmp"' "$POWER"
+  grep -qx '  policy_machine ||' "$POWER"
+}
+
+@test "the seat rule is for the P1 the GPU policy's units start on" {
+  local unit_fields rule_fields
+  rule_fields=$(cat "$NO_SEAT" | grep -o 'ATTR{\[dmi/id\][a-z_]*}=="[^"]*"' |
+    sed -E 's/ATTR\{\[dmi\/id\]([a-z_]*)\}=="(.*)"/\1=\2/' | sort -u)
+  unit_fields=$(sed -nE 's/^ConditionFirmware=smbios-field\(([a-z_]+) \$?= "(.*)"\)$/\1=\2/p' \
+    "$REPO_ROOT/src/power/systemd/nova-power-gpu.service")
+  [ "$rule_fields" = "$unit_fields" ]
+}

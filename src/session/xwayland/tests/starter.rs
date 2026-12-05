@@ -58,11 +58,17 @@ enum Parent {
 /// Starts the starter with Hyprland's command line, from `parent`, with
 /// NOVA_XWAYLAND set to `mode` in its environment.
 fn start(parent: Parent, mode: Option<&str>) -> Session {
-    start_with(parent, mode, |_| {})
+    start_with(parent, mode, &[], |_| {})
 }
 
-/// The same, with <before> run on the scratch directory first.
-fn start_with(parent: Parent, mode: Option<&str>, before: impl FnOnce(&Path)) -> Session {
+/// The same, with <env> in its environment as well and <before> run on the
+/// scratch directory first.
+fn start_with(
+    parent: Parent,
+    mode: Option<&str>,
+    env: &[(&str, &str)],
+    before: impl FnOnce(&Path),
+) -> Session {
     let dir = std::env::temp_dir().join(format!(
         "nova-xwayland-{}-{}",
         std::process::id(),
@@ -79,7 +85,8 @@ fn start_with(parent: Parent, mode: Option<&str>, before: impl FnOnce(&Path)) ->
     // and stays.
     runnable(
         &dir.join("bin/Xwayland"),
-        "#!/bin/bash\nprintf '%s\\n' \"$@\" >\"$OUT/arguments.new\"\nmv \"$OUT/arguments.new\" \"$OUT/arguments\"\n\
+        "#!/bin/bash\nprintf '%s\\n' \"${__EGL_VENDOR_LIBRARY_FILENAMES-unset}\" >\"$OUT/egl\"\n\
+         printf '%s\\n' \"$@\" >\"$OUT/arguments.new\"\nmv \"$OUT/arguments.new\" \"$OUT/arguments\"\n\
          while (($#)); do case $1 in -displayfd) ready=$2 ;; -initfd) init=$2 ;; esac; shift; done\n\
          [[ -z ${init:-} ]] || eval \"exec $init>&-\"\n\
          [[ -z ${ready:-} ]] || eval \"printf '7\\n' >&$ready; exec $ready>&-\"\nexec sleep 60\n",
@@ -142,6 +149,7 @@ fn start_with(parent: Parent, mode: Option<&str>, before: impl FnOnce(&Path)) ->
     if let Some(mode) = mode {
         command.env("NOVA_XWAYLAND", mode);
     }
+    command.envs(env.iter().copied());
     before(&dir);
     let child = command.spawn().unwrap();
     // The compositor's ends stay here; the X server's are the child's alone.
@@ -315,7 +323,7 @@ fn what_an_earlier_starter_of_the_display_left_goes_with_hyprlands_next_start_al
             fs::write(dir.join("run/nova/xwayland-7.wait"), b"").unwrap();
             fs::write(dir.join("run/nova/xwayland-7.init"), b"").unwrap();
         };
-        let mut session = start_with(parent, Some("eager"), stale);
+        let mut session = start_with(parent, Some("eager"), &[], stale);
         let mut word = [0u8; 2];
         session.ready.read_exact(&mut word).unwrap();
         if parent == Parent::Another {
@@ -339,7 +347,7 @@ fn what_an_earlier_starter_of_the_display_left_goes_with_hyprlands_next_start_al
 fn without_a_socket_for_the_settings_they_come_once_the_apps_are_let_in() {
     // Something that is no socket where the settings' socket goes: it
     // cannot be made, and the X server starts without it.
-    let mut session = start_with(Parent::Hyprland, None, |dir| {
+    let mut session = start_with(Parent::Hyprland, None, &[], |dir| {
         fs::create_dir(dir.join("run/nova/xwayland-7.init")).unwrap()
     });
     wait_for("the waiting mark", || {
@@ -394,4 +402,46 @@ fn eager_in_the_environment_turns_the_waiting_off_and_keeps_the_settings_first()
         fs::read_to_string(session.out("state")).unwrap(),
         "xwayland-7.init\n"
     );
+}
+
+/// Hyprland started on the discrete card too, for a display plugged into it,
+/// has NVIDIA's EGL driver in its environment alone (nova-hw-desktop-gpus),
+/// and starts its X server before its session hands the apps' list back: the
+/// X server, an app's, gets the apps' list, whoever started it.
+#[test]
+fn the_x_server_gets_the_apps_egl_drivers_not_the_compositors() {
+    let nvidia = "/usr/share/glvnd/egl_vendor.d/10_nvidia.json";
+    let mesa = "/usr/share/glvnd/egl_vendor.d/50_mesa.json";
+    let both = format!("{nvidia}:{mesa}");
+    for parent in [Parent::Hyprland, Parent::Another] {
+        let mut session = start_with(
+            parent,
+            Some("eager"),
+            &[
+                ("__EGL_VENDOR_LIBRARY_FILENAMES", &both),
+                ("NOVA_APPS_EGL_VENDOR_LIBRARY_FILENAMES", mesa),
+            ],
+            |_| {},
+        );
+        let mut word = [0u8; 2];
+        session.ready.read_exact(&mut word).unwrap();
+        assert_eq!(
+            fs::read_to_string(session.out("egl")).unwrap(),
+            format!("{mesa}\n")
+        );
+    }
+    // A session with no such card: its own list, or none, as it was.
+    for (given, expected) in [(Some(mesa), mesa), (None, "unset")] {
+        let env: Vec<(&str, &str)> = given
+            .map(|list| ("__EGL_VENDOR_LIBRARY_FILENAMES", list))
+            .into_iter()
+            .collect();
+        let mut session = start_with(Parent::Hyprland, Some("eager"), &env, |_| {});
+        let mut word = [0u8; 2];
+        session.ready.read_exact(&mut word).unwrap();
+        assert_eq!(
+            fs::read_to_string(session.out("egl")).unwrap(),
+            format!("{expected}\n")
+        );
+    }
 }

@@ -31,7 +31,7 @@ status_row() { # label
 }
 
 toggle() {
-  local before after held
+  local before after held display
   before=$(status_row 'discrete GPU')
   if ((EUID == 0)); then "$bin/nova-power" gpu-toggle || true
   # Cancelled, it says nothing: nothing changed, as asked.
@@ -43,8 +43,15 @@ toggle() {
   elif [[ $after == off && $before != off ]]; then
     nova-notification-send -g 󰢮 "The discrete GPU is off"
   elif [[ $after == on ]]; then
+    # A display on it keeps it, whatever holds it: that is what to say.
+    display=$(status_row 'display on it')
     held=$(status_row 'held by')
-    nova-notification-send -u normal -g 󰢮 "The discrete GPU stays on" "${held:+In use by $held: close it first.}"
+    if [[ -n $display ]]; then
+      nova-notification-send -u normal -g 󰢮 "The discrete GPU stays on" \
+        "A display is plugged into it (${display% — *}): it stays on until that display is unplugged."
+    else
+      nova-notification-send -u normal -g 󰢮 "The discrete GPU stays on" "${held:+In use by $held: close it first.}"
+    fi
   else
     nova-notification-send -u normal -g 󰢮 "The discrete GPU did not switch on"
   fi

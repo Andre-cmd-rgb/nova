@@ -91,9 +91,9 @@ folder under packaging/ (Nova's own are packaging/nova and packaging/nova-keyrin
   opaque-region-surface-size.patch, scanout-format.patch, draw-straight.patch,
   fadeout-blur-like-window.patch, fadeout-fullscreen-place.patch,
   blur-stencil-when-needed.patch, precomputed-blur-opaque.patch,
-  draw-straight-precomputed-blur.patch and aquamarine-event-lines.patch, and
-  close-snapshot-before-unmap.patch, a part of Hyprland's own commit cdf50901 after the
-  release, by packaging/hyprland.
+  draw-straight-precomputed-blur.patch, aquamarine-event-lines.patch and
+  direct-scanout-own-card.patch, and close-snapshot-before-unmap.patch, a part of
+  Hyprland's own commit cdf50901 after the release, by packaging/hyprland.
 - Quickshell (https://git.outfoxxed.me/quickshell/quickshell, LGPL-3.0-only), from its
   release tag, with Nova's patches packaging/quickshell/updates-on-stale-request.patch
   and desktop-entry-watch.patch, after Arch Linux's packaging of it (0BSD), by

@@ -1,0 +1,17 @@
+[Unit]
+Description=Watch nova-power's records of the discrete GPU for the desktop's notices
+# A person's session only: never in a system account's user manager, the
+# greeter's (tests/unit/session/system-account.bats).
+ConditionUser=!@system
+# nova-power's records of a display on the discrete card it takes off the
+# bus, written when one is plugged in or out, and of what held the card at
+# its last decline, written when that changes. Nothing else writes them, so
+# where nova-power's policy does not run this never fires.
+PartOf=graphical-session.target
+
+[Path]
+PathChanged=/run/nova-power.dgpu-display
+PathChanged=/run/nova-power.dgpu-held
+
+[Install]
+WantedBy=graphical-session.target
