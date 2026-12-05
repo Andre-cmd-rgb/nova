@@ -631,10 +631,22 @@ package_name() { # path
 }
 
 # A package file as makepkg names one, name-version-release-arch.pkg.tar[.*],
-# of one of those apps.
+# of one of those apps: its version letters, digits and ._+~ after an
+# epoch's digits, its release digits, as pacman's are, and in ASCII alone
+# (LC_ALL=C: a range in another locale takes é, ① or ٣). A newline or a
+# terminal's escape code got through in the version, to what root says and
+# its log (the review of 2026-12-04, N5).
 valid_package() { # path
-  [[ $1 == /* && -f $1 && ! -L $1 && ${1##*/} =~ ^[a-z0-9@._+-]+-[^/-]+-[^/-]+-(x86_64|any)\.pkg\.tar(\.[a-z0-9]+)?$ ]] || return 1
+  local LC_ALL=C
+  [[ $1 == /* && -f $1 && ! -L $1 && ${1##*/} =~ ^[a-z0-9@._+-]+-([0-9]+:)?[A-Za-z0-9._+~]+-[0-9]+(\.[0-9]+)?-(x86_64|any)\.pkg\.tar(\.[a-z0-9]+)?$ ]] || return 1
   [[ " ${BUILT_APPS[*]} " == *" $(package_name "$1") "* ]]
+}
+
+# A path as said back: as it is, or quoted ($'...') where it holds a newline
+# or another control character, which would reach the terminal or the log.
+shown() { # path
+  local LC_ALL=C
+  if [[ $1 == *[[:cntrl:]]* ]]; then printf '%q' "$1"; else printf '%s' "$1"; fi
 }
 
 # The account that handed the packages: pkexec's caller, or sudo's. Nothing
@@ -662,9 +674,9 @@ from_build_folder() { # path
 check_package_args() {
   local file
   for file in "${packages[@]}"; do
-    valid_package "$file" || die "bad --package: $file"
+    valid_package "$file" || die "bad --package: $(shown "$file")"
     from_build_folder "$file" ||
-      die "bad --package: $file is not in a build folder in /tmp that only the account that asked can open; Nova builds Chrome and VS Code in one"
+      die "bad --package: $(shown "$file") is not in a build folder in /tmp that only the account that asked can open; Nova builds Chrome and VS Code in one"
   done
 }
 

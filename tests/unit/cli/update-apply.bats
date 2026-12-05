@@ -2872,6 +2872,29 @@ STUB
   [ -z "$(ls "$NOVA_ROOT/var/tmp" 2>/dev/null)" ]
 }
 
+# N5 of the review of 2026-12-04: the name check let a newline or a
+# terminal's escape code through in a package's version, out to what root
+# said and its log. A version is ASCII letters, digits and ._+~, as
+# pacman's are, in any locale, and a name refused is said back quoted where
+# it holds a control character.
+@test "a package whose version holds a newline, an escape code or a letter outside ASCII is refused, and said back quoted" {
+  prepare_update
+  lists_read
+  local chrome bad said
+  chrome=$(built_package google-chrome-141.0-1-x86_64.pkg.tar.zst)
+  for bad in $'google-chrome-141\n0-1-x86_64.pkg.tar.zst' $'google-chrome-141\e[2J0-1-x86_64.pkg.tar.zst' 'google-chrome-141é0-1-x86_64.pkg.tar.zst'; do
+    cp "$chrome" "$BUILT/$bad"
+    rm -f "$SCRATCH/calls"
+    run env LC_ALL=C.UTF-8 PATH="$SCRATCH/bin:$PATH" PKEXEC_UID="$(id -u)" "$SCRATCH/lib/nova-update-apply" --packages-only --package "$BUILT/$bad"
+    [ "$status" -eq 1 ]
+    said=$BUILT/$bad
+    [[ $bad != *[$'\n\e']* ]] || said=$(printf %q "$said")
+    [[ $output == *"bad --package: $said"* ]]
+    [[ $output != *$'\e'* ]]
+    fails grep -q '^pacman -U' "$SCRATCH/calls"
+  done
+}
+
 # A model's packages after an update, with nova-hw-packages beside the script
 # and nova-hw-detect naming the model and its folder, whose list is $LIST or
 # the P1's, and
