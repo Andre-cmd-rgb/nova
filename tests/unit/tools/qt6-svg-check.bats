@@ -5,7 +5,8 @@
 # scratch tree with a PKGBUILD's version lines, beside a stand-in pacman that
 # answers -Si and -Q with the version a test gives it. The workflows' steps
 # that decide whether to build Nova's, or to go on without it, run there
-# too, as GitHub runs them, with stand-ins for what they set up and build.
+# too, as GitHub runs them, with stand-ins for what they set up and build,
+# and for gh and curl.
 
 load ../test_helper
 
@@ -38,7 +39,12 @@ echo "build-package $* $(/usr/bin/grep '^pkgrel=' "$1/PKGBUILD")" >>"$GITHUB_WOR
 EOF
   printf '#!/bin/bash\necho "ci-setup $*" >>"$GITHUB_WORKSPACE/calls"\n' >"$SCRATCH/tools/ci-setup"
   printf '#!/bin/bash\necho "chown $*" >>"$GITHUB_WORKSPACE/calls"\n' >"$SCRATCH/bin/chown"
-  chmod +x "$SCRATCH/bin/pacman" "$SCRATCH/bin/chown" "$SCRATCH/tools/build-package" "$SCRATCH/tools/ci-setup"
+  # gh and curl answer nothing until a test says what they answer: a step
+  # that reached the real ones would ask GitHub, or the bucket.
+  printf '#!/bin/bash\necho "gh: a stand-in with no answer here" >&2\nexit 2\n' >"$SCRATCH/bin/gh"
+  printf '#!/bin/bash\necho "curl: a stand-in with no answer here" >&2\nexit 2\n' >"$SCRATCH/bin/curl"
+  chmod +x "$SCRATCH/bin/pacman" "$SCRATCH/bin/chown" "$SCRATCH/tools/build-package" "$SCRATCH/tools/ci-setup" \
+    "$SCRATCH/bin/gh" "$SCRATCH/bin/curl"
 }
 
 teardown() { teardown_scratch; }
@@ -289,7 +295,9 @@ yesterday() { date -u -d yesterday +%Y/%m/%d; }
 
 # A candidate's [nova] repository, as promote reads it: nova.db, a tarball
 # of a folder per package, served by a stand-in curl, beside a stand-in gh
-# that hands out the candidate's release.toml.
+# that hands out the candidate's release.toml and answers for the releases
+# in <scratch>/releases.json (v1.1.0-rc.2 alone, published, unless a test
+# writes others) through jq, as gh's --jq does. Both keep their calls.
 candidate_repo() { # package...
   local dir=$SCRATCH/db name
   mkdir -p "$dir"
@@ -299,15 +307,34 @@ candidate_repo() { # package...
   done
   tar -czf "$SCRATCH/nova.db" -C "$dir" "$@"
   printf 'version = "1.1.0-rc.2"\narch_date = "2026/12/01"\nnova_repo = "https://packages.example/v1.1.0-rc.2"\n' >"$SCRATCH/release.toml"
-  cat >"$SCRATCH/bin/gh" <<STUB
+  echo '[{"tagName": "v1.1.0-rc.2", "isDraft": false}]' >"$SCRATCH/releases.json"
+  cat >"$SCRATCH/bin/gh" <<'STUB'
 #!/bin/bash
-[[ \$* == "release download v1.1.0-rc.2 --pattern release.toml --output -" ]] || { echo "gh's stand-in takes no \$*" >&2; exit 1; }
-cat "$SCRATCH/release.toml"
+echo "gh $*" >>"$GITHUB_WORKSPACE/calls"
+releases=$GITHUB_WORKSPACE/releases.json
+case "$1 $2" in
+  'release view')
+    [[ $# -eq 7 && $4 == --json && $6 == --jq ]] || exit 2
+    release=$(jq -c --arg tag "$3" '.[] | select(.tagName == $tag)' "$releases")
+    [[ -n $release ]] || { echo 'release not found' >&2; exit 1; }
+    jq -r "$7" <<<"$release"
+    ;;
+  'release list')
+    [[ $# -eq 8 && $3 == --limit && $5 == --json && $7 == --jq ]] || exit 2
+    jq -r "$8" "$releases"
+    ;;
+  'release download')
+    [[ $* == 'release download v1.1.0-rc.2 --pattern release.toml --output -' ]] || exit 1
+    cat "$GITHUB_WORKSPACE/release.toml"
+    ;;
+  *) echo "gh's stand-in takes no $*" >&2; exit 2 ;;
+esac
 STUB
-  cat >"$SCRATCH/bin/curl" <<STUB
+  cat >"$SCRATCH/bin/curl" <<'STUB'
 #!/bin/bash
-[[ \${*: -1} == https://packages.example/v1.1.0-rc.2/nova.db && -f "$SCRATCH/nova.db" ]] || exit 22
-cat "$SCRATCH/nova.db"
+echo "curl $*" >>"$GITHUB_WORKSPACE/calls"
+[[ ${*: -1} == https://packages.example/v1.1.0-rc.2/nova.db && -f $GITHUB_WORKSPACE/nova.db ]] || exit 22
+cat "$GITHUB_WORKSPACE/nova.db"
 STUB
   chmod +x "$SCRATCH/bin/gh" "$SCRATCH/bin/curl"
 }
@@ -341,7 +368,7 @@ STUB
   # A nova_repo that is not a release's folder of an https:// host goes to
   # no curl.
   candidate_repo qt6-svg-6.12.1-1.1
-  printf '#!/bin/bash\necho "curl $*" >>"%s/calls"\nexit 22\n' "$SCRATCH" >"$SCRATCH/bin/curl"
+  rm "$SCRATCH/calls"
   local repo
   for repo in 'file:///etc/passwd' 'http://packages.example/v1.1.0-rc.2' 'https://packages.example/v1.1.0-rc.2 -o /tmp/x' \
     'https://packages.example/other/v1.1.0-rc.2' 'https://packages.example/v1.1.0-rc.2/../x'; do
@@ -351,19 +378,106 @@ STUB
     [[ $output == "::error::v1.1.0-rc.2's release.toml has no nova_repo of a release's folder: '$repo'" ]]
   done
   fails grep -q '^curl' "$SCRATCH/calls"
+}
+
+# The steps of job <job> in .github/workflows/<file> before the one whose id
+# is <id>, as GitHub runs them: each one's run: script, in order, as
+# <scratch>/steps/<n>.sh (a step that uses an action has none). Fails when
+# the job has no step <id>, or has a run: on one line, which this does not
+# read.
+steps_before() { # file job id
+  mkdir "$SCRATCH/steps"
+  awk -v job="$2" -v stop="$3" -v dir="$SCRATCH/steps" '
+    function flush() {
+      if (id == stop) found = 1
+      else if (script != "") { file = sprintf("%s/%02d.sh", dir, ++n); printf "%s", script >file; close(file) }
+      script = id = ""; inrun = 0
+    }
+    found { next }
+    /^jobs:/ { injobs = 1; next }
+    injobs && /^  [A-Za-z0-9_-]+:[[:space:]]*$/ { if (injob) flush(); injob = ($1 == job ":"); next }
+    !injob { next }
+    /^      - / { flush(); if (found) next }
+    inrun && (/^          / || /^[[:space:]]*$/) { sub(/^          /, ""); script = script $0 "\n"; next }
+    { inrun = 0 }
+    /^      (- |  )id: / { id = $0; sub(/^ *(- )?id: */, "", id) }
+    /^      (- |  )run: \|$/ { inrun = 1; next }
+    /^      (- |  )run:/ { bad = 1 }
+    END { if (injob && !found) flush(); exit !found || bad }' "$REPO_ROOT/.github/workflows/$1"
+}
+
+# Runs <scratch>/steps/*.sh in the scratch tree, one after another as GitHub
+# runs a job's steps whose shell is bash, until one fails.
+run_steps() {
+  local script
+  for script in "$SCRATCH"/steps/*.sh; do
+    (cd "$SCRATCH" && GITHUB_WORKSPACE="$SCRATCH" GITHUB_OUTPUT="$SCRATCH/output" PATH="$SCRATCH/bin:$PATH" \
+      bash --noprofile --norc -eo pipefail "$script") || return
+  done
+}
+
+# Promoting v1.1.0-rc.2 with <releases.json> on GitHub stops on <message>,
+# and asks the bucket nothing.
+refused() { # releases.json message
+  printf '%s\n' "$1" >"$SCRATCH/releases.json"
+  rm -f "$SCRATCH/calls"
+  CANDIDATE=v1.1.0-rc.2 run run_steps
+  [ "$status" -eq 1 ]
+  [ "$output" = "::error::$2" ]
+  fails grep -q '^curl' "$SCRATCH/calls"
+}
+
+@test "promote refuses what it cannot take before it reads the candidate's repository, and names a later candidate to take instead" {
+  # promote's tag job up to its tag, in a scratch repository whose HEAD is
+  # the candidate's tag, as promote runs from it, with stand-ins for the
+  # signing key and the bucket's credentials.
+  steps_before promote.yml tag tag
+  export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
+  export GIT_AUTHOR_NAME=Nova GIT_AUTHOR_EMAIL=nova@example.org GIT_COMMITTER_NAME=Nova GIT_COMMITTER_EMAIL=nova@example.org
+  git -C "$SCRATCH" init -q -b main
+  git -C "$SCRATCH" commit -q --allow-empty -m 'the candidate'
+  git -C "$SCRATCH" tag v1.1.0-rc.2
+  mkdir -p "$SCRATCH/packaging/nova-keyring"
+  touch "$SCRATCH/packaging/nova-keyring/nova.gpg"
+  export NOVA_REPO_KEY=stand-in R2_ACCESS_KEY_ID=stand-in R2_SECRET_ACCESS_KEY=stand-in R2_ACCOUNT_ID=stand-in
+  candidate_repo qt6-svg-6.12.1-1.1
+  # The newest published candidate goes on to its repository.
+  CANDIDATE=v1.1.0-rc.2 run run_steps
+  [ "$status" -eq 0 ]
+  [ "$(cat "$SCRATCH/output")" = arch_qt6_svg=false ]
+  grep -qx 'curl -fsSL --retry 3 https://packages.example/v1.1.0-rc.2/nova.db' "$SCRATCH/calls"
+  # Once a later candidate is published, the prune after it has removed
+  # this one's folder: which to promote is said before any read of it. A
+  # later version's candidate is none of this one's.
+  rm "$SCRATCH/nova.db"
+  refused '[{"tagName": "v1.1.0-rc.3", "isDraft": false}, {"tagName": "v1.1.0-rc.2", "isDraft": false}, {"tagName": "v1.0.9", "isDraft": false}]' \
+    'v1.1.0-rc.3 is a later candidate; promote that one'
+  refused '[{"tagName": "v1.1.1-rc.1", "isDraft": false}, {"tagName": "v1.1.0-rc.10", "isDraft": false}, {"tagName": "v1.1.0-rc.2", "isDraft": false}]' \
+    'v1.1.0-rc.10 is a later candidate; promote that one'
+  # So is every other refusal: the final release published already, the
+  # candidate never published (tested by no one), the workflows here not
+  # the candidate's, the final tag on another commit.
+  refused '[{"tagName": "v1.1.0", "isDraft": false}, {"tagName": "v1.1.0-rc.2", "isDraft": false}]' 'v1.1.0 is published already'
+  refused '[{"tagName": "v1.1.0-rc.2", "isDraft": true}]' 'v1.1.0-rc.2 has no published release to have been tested'
+  mkdir "$SCRATCH/.github"
+  echo changed >"$SCRATCH/.github/promote.yml"
+  git -C "$SCRATCH" add .github
+  git -C "$SCRATCH" commit -q -m 'the workflows since'
+  refused '[{"tagName": "v1.1.0-rc.2", "isDraft": false}]' \
+    "the workflows here are not v1.1.0-rc.2's: run promote from its tag (Use workflow from: Tags, v1.1.0-rc.2)"
+  git -C "$SCRATCH" tag v1.1.0 main
+  git -C "$SCRATCH" checkout -q v1.1.0-rc.2
+  refused '[{"tagName": "v1.1.0-rc.2", "isDraft": false}]' 'v1.1.0 exists already, on another commit than v1.1.0-rc.2'
   # The input is a candidate's tag before gh or git hears it: -R would
   # take gh to another repository.
-  sed -n '/^  tag:$/,/^  [a-z0-9-]*:$/p' "$wf/promote.yml" | grep -E '^      - (name|id): ' | grep -m 2 -E "candidate's tag|qt6-svg" |
-    diff - <(printf '%s\n' "      - name: The input is a candidate's tag" '      - id: qt6-svg')
-  take_step promote.yml tag "The input is a candidate's tag"
   local candidate
   for candidate in '-R x/y' '--repo=x/y' 'v1.1.0' 'v1.1.0-rc.2 -R x/y' 'v1.1.0-rc.2/../x'; do
-    CANDIDATE=$candidate run run_step ''
+    rm -f "$SCRATCH/calls"
+    CANDIDATE=$candidate run run_steps
     [ "$status" -eq 1 ]
     [ "$output" = "::error::$candidate is not a candidate tag" ]
+    [ ! -e "$SCRATCH/calls" ]
   done
-  CANDIDATE=v1.1.0-rc.2 run run_step ''
-  [ "$status" -eq 0 ]
 }
 
 # daily.yml's issue on qt6-svg.yml's answer, against a stand-in gh that

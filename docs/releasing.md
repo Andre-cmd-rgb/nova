@@ -174,7 +174,7 @@ gh workflow run promote.yml --ref <tag> -f candidate=<tag>
 - It has Arch's `qt6-svg`, without Nova's patch, only where the candidate had it (cut with `arch_qt6_svg`): it reads that from the candidate's `[nova]` repository, so no one has to say so.
 - Only `nova` is really built again, for its version: the other packages are the candidate's own builds, which GitHub keeps for a week after they were last read (after that, they are built again too, from the same sources). The kernel's are kept longer: `kernel.yml` reads them every three days.
 - A promote that failed after tagging runs again with the same input: it takes the final tag as it is, on the candidate's commit.
-- Only the newest published candidate of a version can be promoted: testers on a later one have a later Arch snapshot, which `nova update` never moves back from.
+- Only the newest published candidate of a version can be promoted: testers on a later one have a later Arch snapshot, which `nova update` never moves back from. Promote names that one before it reads anything from the bucket, which has no folder of an older candidate's once a later one is published.
 - It runs from its tag because promote reads `release.yml` from where it runs, and every tool from the candidate's commit; from `main` it refuses once the workflows there have changed.
 - A candidate due on the 1st or the 15th waits while promote runs, and after it is the next version's first (`v1.0.1-rc.1`).
 - The release's notes start with `docs/release-notes/<version>.md` where `main` has one ([above](#1-candidate)): write it, or look it over, first.
