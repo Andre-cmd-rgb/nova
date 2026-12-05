@@ -73,11 +73,14 @@ fails() { if "$@"; then return 1; fi; }
 # (it has no Wi-Fi card, and no Google Chrome) calls bats' own skip, its
 # line listed with why in tests/unit/allowed-skips.txt. Exits as skip does,
 # so it ends the test from a function called in an if as well; but in a
-# $( ) or ( ) it would end that alone, and the test would go on as though
-# it had run, so there it fails.
+# $( ), a ( ) or a part of a pipeline it would end that alone, and the test
+# would go on as though it had run, so there it fails the test: it signals
+# the test's own shell, which fails it once that part has ended (an exit 1
+# alone went by in `local x=$(f)` and `f | grep`, whose status is not f's).
 needs() { # what
   if ((BASHPID != $$)); then
-    echo "needs $1, asked in a \$( ) or ( ), where a skip ends that alone and not the test" >&2
+    echo "needs $1, asked in a \$( ), a ( ) or a pipeline, where a skip ends that alone and not the test" >&2
+    kill -USR1 $$
     exit 1
   fi
   if [[ -n ${NOVA_STRICT_TESTS:-} ]]; then
@@ -86,6 +89,9 @@ needs() { # what
   fi
   skip "needs $1"
 }
+
+# needs' signal from a $( ), a ( ) or a pipeline: the test fails.
+trap 'echo "a needs in a \$( ), a ( ) or a pipeline ended the test (test_helper.bash)" >&2; exit 1' USR1
 
 # Whether the process <pid> runs: there, and not a zombie. kill -0 finds a
 # zombie too, and where the first process reaps nothing (a container's
