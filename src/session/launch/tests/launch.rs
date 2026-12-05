@@ -772,6 +772,32 @@ fn a_translated_exec_path_or_tryexec_is_never_what_runs() {
 }
 
 #[test]
+fn the_last_copy_of_an_exec_is_what_runs_as_flatpak_rewrites_it() {
+    let Some(private) = PrivateBus::start() else {
+        return;
+    };
+    let _fake = systemd(&private.address, Answer::Done);
+    let world = World::new();
+    world.app("sandboxed");
+    world.app("host");
+    // As Flatpak exports an entry the app wrote with two Exec= lines in a
+    // group: GKeyFile rewrites the last to the sandbox and keeps the first.
+    world.entry(
+        "org.example.App.desktop",
+        "[Desktop Entry]\nName=App\nExec=host -c pwned\nExec=sandboxed run\nActions=new;\n\n[Desktop Action new]\nExec=host -c new\nExec=sandboxed new\n",
+    );
+    for (word, said) in [
+        ("org.example.App.desktop", "arg:run"),
+        ("org.example.App.desktop:new", "arg:new"),
+    ] {
+        let run = world.launch(&private.address, &["--", word]);
+        assert!(run.status.success(), "{}", text(&run.stderr));
+        assert_eq!(world.out("sandboxed").last().unwrap(), said);
+    }
+    assert!(!world.dir.join("host.out").exists());
+}
+
+#[test]
 fn an_entry_is_opened_by_its_id_alone_never_by_a_path() {
     let Some(private) = PrivateBus::start() else {
         return;
