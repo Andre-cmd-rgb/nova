@@ -10,12 +10,12 @@
 # its only argument.
 #
 # The editor works on a copy in a folder of its own in $XDG_RUNTIME_DIR, which
-# no app's sandbox sees, and an edit saved there is moved into <folder>, the
-# image's own unless one is given, as <name>, the image's own unless one is
-# given, or the next free name (nova-user-dir --publish); the image itself is
-# left as it is. Written over by its name in Pictures, an edit went through a
-# link an app that may write Pictures put there (~/.bashrc, written over with
-# the picture). The image is copied as it is, never through a link
+# no app's sandbox sees, and an edit saved there is moved into <folder> (the
+# image's own unless one is given; made if it is not there) as <name> (the
+# image's own unless one is given) or the next free name
+# (nova-user-dir --publish); the image itself is left as it is. Written over
+# by its name in Pictures, an edit went through a link an app that may write
+# Pictures put there (~/.bashrc, written over with the picture). The image is copied as it is, never through a link
 # (cp -P, which opens it O_NOFOLLOW): one there is refused. An editor that
 # hands the file to a window it already has (GIMP, Krita) ends at once and
 # edits the copy later: an editor other than satty that ends with the copy
@@ -91,6 +91,9 @@ if ! edited; then
   [[ $editor == satty ]] && exit 0
   wait_for_edit || exit 0
 fi
+# A folder given may not be there yet: Pictures, for a clipboard image, on
+# a home that has none.
+mkdir -p -- "$folder" 2>/dev/null || true
 if saved=$(nova-user-dir --publish "$copy" "$folder" "$name"); then
   nova-notification-send -- "Edited image saved" "$saved" --exec nautilus --select "$saved" || true
 else

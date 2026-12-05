@@ -132,6 +132,16 @@ edit() { "$REPO_ROOT/src/cli/bin/nova-image-edit" "$@"; }
   [ "$(cat "$SHOTS/shot-2.png")" = PINTA ]
 }
 
+# A clipboard image goes into Pictures (nova-clipboard-open), which a new
+# home does not have yet.
+@test "a folder given that is not there yet is made, as Pictures for a clipboard image" {
+  stub pinta 'echo PINTA >"$1"'
+  run edit "$SHOTS/shot.png" pinta "$HOME/Pictures" clipboard.png
+  [ "$status" -eq 0 ]
+  [ "$(cat "$HOME/Pictures/clipboard.png")" = PINTA ]
+  [ -z "$(ls -A "$XDG_RUNTIME_DIR")" ]
+}
+
 @test "no image, or a name with a folder in it, is a usage error" {
   for args in "" "$SCRATCH/none.png" "--in-scope" "--in-scope $SHOTS/shot.png satty $SHOTS a/b.png"; do
     # shellcheck disable=SC2086 # the words of each case
