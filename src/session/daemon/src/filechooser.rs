@@ -103,15 +103,19 @@ pub const STRING: usize = 256;
 /// (FilePickerModel.js); a cut is logged.
 pub const GLOBS: usize = 4096;
 pub const GLOBS_PER_FILTER: usize = 512;
-/// The most wildcards (* and ?) a glob may have, and the most characters:
-/// the window's list matches every glob against every file's name in a
-/// thread of its own, which the window waits for as it closes, and each
-/// wildcard more can multiply what a match costs. 64 globs of "*?" twenty
-/// times held the whole shell for 33 s on 40 files. The shared MIME
-/// database's globs have at most 2 wildcards and 19 characters. The shell
-/// holds an app's globs to the same (FilePickerModel.js's plainGlob).
+/// The most wildcards (* and ?) a glob may have, and the most characters;
+/// and of its "*", at most one may come before its last character. The
+/// window's list matches every glob against every file's name in a thread
+/// of its own, and the window waits for that thread as it closes; each "*"
+/// with more after it can multiply what a match costs on a long name. 64
+/// globs of "*?" twenty times held the whole shell for 33 s on 40 files
+/// (R153); 512 globs like "*a*a*abbb", within 3 wildcards, held it 22 s on
+/// 4 files named to suit them (recheck165). The shared MIME database's
+/// globs have at most 19 characters, no "?", and one "*" but for
+/// "*.so.[0-9]*", whose second is its last. The shell holds an app's globs
+/// to the same (FilePickerModel.js's plainGlob).
 pub const GLOB_WILDCARDS: usize = 3;
-pub const GLOB_LENGTH: usize = 64;
+pub const GLOB_LENGTH: usize = 32;
 /// The most rules (a glob or a MIME type each) read of one filter, and of
 /// every filter together: 50 000 rules of text/plain held the portal, and
 /// every app's call to it, for 27 s.
@@ -532,12 +536,20 @@ fn fits(text: &str) -> bool {
 }
 
 /// Whether <glob> is one the window is given: not empty, no "/" in it, at
-/// most `GLOB_LENGTH` characters and `GLOB_WILDCARDS` wildcards.
+/// most `GLOB_LENGTH` characters and `GLOB_WILDCARDS` wildcards, and at most
+/// one "*" before its last character.
 pub fn plain_glob(glob: &str) -> bool {
-    !glob.is_empty()
+    let chars: Vec<char> = glob.chars().collect();
+    let inner_stars = chars
+        .iter()
+        .take(chars.len().saturating_sub(1))
+        .filter(|&&c| c == '*')
+        .count();
+    !chars.is_empty()
         && !glob.contains('/')
-        && glob.chars().count() <= GLOB_LENGTH
-        && glob.chars().filter(|c| matches!(c, '*' | '?')).count() <= GLOB_WILDCARDS
+        && chars.len() <= GLOB_LENGTH
+        && chars.iter().filter(|c| matches!(c, '*' | '?')).count() <= GLOB_WILDCARDS
+        && inner_stars <= 1
 }
 
 /// A label without GTK's mnemonic underscores.
@@ -2424,8 +2436,10 @@ mod tests {
     }
 
     /// A glob costly to match is dropped: more than `GLOB_WILDCARDS`
-    /// wildcards, or longer than `GLOB_LENGTH` (R153: 64 globs of "*?"
-    /// twenty times held the shell 33 s as its window closed).
+    /// wildcards, more than one "*" before its last character, or longer
+    /// than `GLOB_LENGTH` (R153: 64 globs of "*?" twenty times held the
+    /// shell 33 s as its window closed; recheck165: 512 of "*a*a*abbb" 22 s
+    /// on 4 names made for them).
     #[test]
     fn a_costly_glob_is_dropped() {
         let dir = scratch("fc-costly");
@@ -2444,13 +2458,31 @@ mod tests {
                     rule(0, "a?b*c?"),
                     rule(0, &long),
                     rule(0, longest),
+                    rule(0, "*a*a*abbb"),
+                    rule(0, "*a*abbb"),
+                    rule(0, "a*b*"),
+                    rule(0, "*.so.[0-9]*"),
+                    rule(0, "README*"),
+                    rule(0, "*"),
                     rule(1, "application/pdf"),
                 ],
             ),
             &load,
         )
         .unwrap();
-        assert_eq!(f.globs, ["*.tar.gz", "a?b*c?", longest, "*.pdf"]);
+        assert_eq!(
+            f.globs,
+            [
+                "*.tar.gz",
+                "a?b*c?",
+                longest,
+                "a*b*",
+                "*.so.[0-9]*",
+                "README*",
+                "*",
+                "*.pdf"
+            ]
+        );
         // A filter of none but such globs shows everything.
         let f = read_filter(&filter_value("Evil", vec![rule(0, &evil)]), &load).unwrap();
         assert_eq!(f.globs, ["*"]);
