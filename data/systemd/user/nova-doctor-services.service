@@ -4,7 +4,7 @@ Description=Say when one of Nova's services has failed
 # greeter's (tests/unit/session/system-account.bats).
 ConditionUser=!@system
 # Run at login, for what failed as the computer started; when one of this
-# user's nova-*.service fails (their OnFailure=, nova-.service.d); and when
+# user's units fails (their OnFailure=, doctor/on-failure.conf); and when
 # the system's say so (nova-doctor-services.path): one of the system's has
 # failed, or a snapshot has changed. Each failure is said once. In a
 # graphical session only, which shows the notification, and stopped with it.
