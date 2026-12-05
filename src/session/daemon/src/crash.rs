@@ -917,7 +917,7 @@ mod tests {
     fn a_crash_from_the_journal_and_a_window_from_hyprlands_socket_are_said() {
         const REMOTE: &str = "/usr/lib/systemd/systemd-journal-remote";
         if !Path::new(REMOTE).exists() {
-            return eprintln!("skipped: no systemd-journal-remote to write a journal with");
+            return nova_sd::testing::needs("systemd-journal-remote, to write a journal with");
         }
         crate::testing::no_real_buses();
         let dir = scratch("crash");
@@ -997,7 +997,7 @@ mod tests {
     fn crashes_are_followed_into_the_file_journald_starts_as_it_rotates_the_last() {
         const REMOTE: &str = "/usr/lib/systemd/systemd-journal-remote";
         if !Path::new(REMOTE).exists() {
-            return eprintln!("skipped: no systemd-journal-remote to write a journal with");
+            return nova_sd::testing::needs("systemd-journal-remote, to write a journal with");
         }
         let dir = scratch("rotation");
         let active = dir.join("user-1000.journal");

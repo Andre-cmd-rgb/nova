@@ -264,6 +264,9 @@ strict_files() {
   grep -q '^ *run: sudo -u builder -H env NOVA_STRICT_TESTS=1 TMPDIR=/t make test' "$REPO_ROOT/.github/workflows/ci.yml"
   grep -qx ' *install -d -m 700 -o builder /t' "$REPO_ROOT/.github/workflows/ci.yml"
   grep -qE '^ *sudo -u builder -H env NOVA_STRICT_TESTS=1 ([A-Z_]+="?[^ ]*"? )*tests/qml/run --root /tmp/nova-root "\$\{names\[@\]\}"$' "$REPO_ROOT/.github/workflows/ci.yml"
+  # And the Rust tests, whose needs (nova_sd::testing) panics under it.
+  grep -qx ' *sudo -u builder -H env NOVA_STRICT_TESTS=1 cargo test --locked --workspace' "$REPO_ROOT/.github/workflows/ci.yml"
+  fails grep -qE 'cargo test( |$)' <(grep -v 'NOVA_STRICT_TESTS=1 cargo test' "$REPO_ROOT/.github/workflows/ci.yml" | grep -v '^ *#')
   for line in "${STRICT_TESTS[@]}"; do
     file=${line%%|*}
     listed+="$file "
