@@ -15,6 +15,10 @@ on:
       candidate:
         description: The tested candidate, e.g. v1.1.0-rc.2
         required: true
+      arch_qt6_svg:
+        description: Release Arch's qt6-svg, without Nova's patch, as the candidate did (its run was by hand with this)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -99,5 +103,6 @@ jobs:
       tag: ${{ needs.tag.outputs.tag }}
       arch_date: ${{ needs.tag.outputs.arch_date }}
       candidate: ${{ inputs.candidate }}
+      arch_qt6_svg: ${{ inputs.arch_qt6_svg }}
       publish: true
     secrets: inherit

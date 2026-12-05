@@ -31,6 +31,10 @@ on:
         description: Publish the release instead of leaving a draft
         type: boolean
         default: false
+      arch_qt6_svg:
+        description: Release Arch's qt6-svg, without Nova's patch, when the snapshot's is not the one packaging/qt6-svg is made from
+        type: boolean
+        default: false
   workflow_call:
     inputs:
       tag:
@@ -45,6 +49,9 @@ on:
         type: string
         default: ''
       publish:
+        type: boolean
+        default: false
+      arch_qt6_svg:
         type: boolean
         default: false
     secrets:
@@ -231,9 +238,10 @@ jobs:
   # reads no file it names. Built only while the snapshot's qt6-svg is the
   # very build the PKGBUILD is made from, pkgrel and all
   # (tools/qt6-svg-check): Arch's later pkgrel of a Qt is most often a fix,
-  # which a build from the release's tarball lacks. With another, the
-  # release has Arch's, without the patch, until the PKGBUILD is moved onto
-  # it. Some 5 minutes, once per snapshot.
+  # which a build from the release's tarball lacks. With another, the job
+  # fails, and the release with it, until the PKGBUILD is moved onto it;
+  # a run by hand with arch_qt6_svg releases Arch's, without the patch. Some
+  # 5 minutes, once per snapshot.
   qt6-svg:
     needs: pin
     runs-on: ubuntu-latest
@@ -250,20 +258,28 @@ jobs:
           key: qt6-svg-${{ needs.pin.outputs.snapshot }}-${{ hashFiles('packaging/qt6-svg/**', 'tools/qt6-svg-check', 'tools/build-package', 'tools/ci-setup') }}
       - name: Build qt6-svg
         if: steps.built.outputs.cache-hit != 'true'
+        env:
+          ARCH_QT6_SVG: ${{ inputs.arch_qt6_svg }}
         run: |
           tools/ci-setup --date "${{ needs.pin.outputs.arch_date }}"
           chown -R builder:builder "$GITHUB_WORKSPACE"
           if why=$(tools/qt6-svg-check snapshot); then
             tools/build-package packaging/qt6-svg out/pkgs
           else
-            (($? == 1)) || exit 1 # no answer: tools/qt6-svg-check said why
-            echo "::warning::$why; this release has Arch's, whose SVG pictures read the files they name, until the PKGBUILD is moved onto it (docs/packaging.md)"
+            case $?:${ARCH_QT6_SVG:-} in
+              1:true) echo "::warning::$why; this release has Arch's, whose SVG pictures read the files they name, as the run asked (arch_qt6_svg)" ;;
+              1:*)
+                echo "::error::$why; to release Arch's instead, without Nova's patch, run the release by hand with arch_qt6_svg (docs/releasing.md)"
+                exit 1
+                ;;
+              *) exit 1 ;; # no answer: tools/qt6-svg-check said why
+            esac
           fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: packages-qt6-svg
           path: out/pkgs/*.pkg.tar.zst
-          if-no-files-found: ignore # another qt6-svg in Arch: none built
+          if-no-files-found: ignore # Arch's released, as the run asked: none built
 
   # Quickshell built against the snapshot's Qt, at Arch's pkgrel and Nova's
   # revision of it (packaging/quickshell): it uses Qt's private API, and

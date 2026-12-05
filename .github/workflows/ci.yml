@@ -92,8 +92,8 @@ jobs:
       # (packaging/qt6-svg), whose patch keeps an SVG drawn as a picture from
       # reading the files it names, put in Arch's place while Arch's is the
       # very build the PKGBUILD is made from (tools/qt6-svg-check), as a
-      # release does. With another in Arch, a release has Arch's, and so do
-      # the tests, which fails the one that needs the patch
+      # release does. With another in Arch, a release fails, and the tests
+      # run on Arch's, which fails the one that needs the patch
       # (tests/qml/svg-files-test.qml), until the PKGBUILD is moved onto
       # it. The build is kept until Qt or packaging/qt6-svg changes, and
       # kept even when a later step fails.

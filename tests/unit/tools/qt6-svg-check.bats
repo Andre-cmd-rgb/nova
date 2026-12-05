@@ -153,9 +153,27 @@ run_step() { # version
     grep -q '^ci-setup --date 2026/12/01$' "$SCRATCH/calls"
     fails grep -q '^build-package' "$SCRATCH/calls"
     cmp "$SCRATCH/PKGBUILD.before" "$SCRATCH/packaging/qt6-svg/PKGBUILD"
-    [ "$status" -eq 0 ]
-    [[ $output == "::warning::qt6-svg-check: Arch's qt6-svg is $version, "* ]]
   done
+}
+
+@test "without that build the release fails, unless a run by hand asks for Arch's" {
+  take_step release.yml qt6-svg 'Build qt6-svg'
+  run run_step 6.12.1-2
+  [ "$status" -eq 1 ]
+  [[ $output == "::error::qt6-svg-check: Arch's qt6-svg is 6.12.1-2, and packaging/qt6-svg is made from 6.12.1-1: "*"arch_qt6_svg"* ]]
+  ARCH_QT6_SVG=false run run_step 6.12.1-2
+  [ "$status" -eq 1 ]
+  ARCH_QT6_SVG=true run run_step 6.12.1-2
+  [ "$status" -eq 0 ]
+  [[ $output == "::warning::qt6-svg-check: Arch's qt6-svg is 6.12.1-2, "*"as the run asked (arch_qt6_svg)" ]]
+  fails grep -q '^build-package' "$SCRATCH/calls"
+  # No answer is no mismatch a run can ask past: here pacman knows no
+  # qt6-svg, and the tool says so.
+  ARCH_QT6_SVG=true run run_step ''
+  [ "$status" -eq 1 ]
+  [[ $output == *"qt6-svg-check: pacman knows no qt6-svg (snapshot)"* ]]
+  # The step takes the run's input.
+  step release.yml qt6-svg 'Build qt6-svg' | grep -qF 'ARCH_QT6_SVG: ${{ inputs.arch_qt6_svg }}'
 }
 
 @test "CI builds Nova's qt6-svg only on Arch's build it is made from" {
