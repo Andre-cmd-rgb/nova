@@ -66,6 +66,9 @@
 #                                  recipe that changed is held, unasked
 #   --ask                          with --build, ask about it on stdin, as
 #                                  nova update does in a terminal
+#   --sources <folder>             keep the downloads in the folder, for the
+#                                  next build (nova-browser-install's, between
+#                                  its tries)
 #   --only <app>                   that app alone
 #   --approve <app>=<commit>       build that recipe commit, reviewed in the App
 #                                  Center, even though it changed more than the
@@ -89,7 +92,7 @@ reviewed=${NOVA_AUR_REVIEWED:-/usr/share/nova/aur}
 
 usage() {
   echo "Usage: nova apps install <app> [--from nova|arch|flathub]" >&2
-  echo "       nova apps install [--update | --check | --behind] [--noconfirm | --ask] [--fresh] [--build <folder> | --result <file>] [--only <app>] [--approve <app>=<commit>]" >&2
+  echo "       nova apps install [--update | --check | --behind] [--noconfirm | --ask] [--fresh] [--build <folder> [--sources <folder>] | --result <file>] [--only <app>] [--approve <app>=<commit>]" >&2
   echo "       nova apps install --review <app> | --record <app> <commit>" >&2
   exit 2
 }
@@ -102,7 +105,7 @@ if [[ -n ${1:-} && $1 != -* ]]; then
 fi
 
 mode=all
-confirm=() build='' only='' listed='' ask=0 fresh=0
+confirm=() build='' sources='' only='' listed='' ask=0 fresh=0
 declare -A approve=()
 while (($#)); do
   case $1 in
@@ -113,6 +116,7 @@ while (($#)); do
     --ask) ask=1 ;;
     --fresh) fresh=1 ;;
     --build) build=${2:-}; [[ -d $build ]] || usage; listed=$build/result; shift ;;
+    --sources) sources=${2:-}; [[ -d $sources ]] || usage; shift ;;
     --result) listed=${2:-}; [[ -n $listed ]] || usage; shift ;;
     --only) only=${2:-}; known_app "$only" || usage; shift ;;
     --approve)
@@ -411,7 +415,11 @@ approved() { # app dir
   [[ $answer == [yY]* ]]
 }
 
-work=$(mktemp -d "${TMPDIR:-/tmp}/nova-apps.XXXXXX")
+# The recipes and the builds: in /tmp, which no Flatpak app sees, or in
+# --build's folder, its caller's (nova-browser-install's is on disk, where
+# /tmp is in memory). Never where TMPDIR says: a TMPDIR in ~/.cache would let
+# a Flatpak app given that folder change the package as it is made.
+work=$(mktemp -d "${build:-/tmp}/.nova-apps.XXXXXX")
 # git and makepkg read none of the account's own settings: their home is an
 # empty folder in the work folder, and git has no settings file but the
 # system's. A makepkg.conf in ~/.config is bash, which makepkg runs as it
@@ -419,8 +427,23 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/nova-apps.XXXXXX")
 # it clones: whatever can write the home folder could write either, a
 # Flatpak app given it, or given ~/.config, among them. The state and the
 # AUR's answer above are still the account's.
-mkdir "$work/home"
+mkdir "$work/home" "$work/tmp"
 export HOME=$work/home XDG_CONFIG_HOME=$work/home/.config GIT_CONFIG_GLOBAL=/dev/null
+# Nor anything else of the account's environment, which a file in ~/.config
+# sets for the whole session (environment.d, Hyprland's env lines): git and
+# makepkg run with these alone (the recheck of 2026-12-05). MAKEPKG_CONF
+# names the bash makepkg runs, BASH_ENV bash each bash script runs first,
+# GIT_CONFIG_PARAMETERS and GIT_SSH_COMMAND git's settings and what it runs,
+# LD_PRELOAD a library each loads, GNUPGHOME the keys a signature is checked
+# against, and MAKEFLAGS, CARGO_HOME, XDG_CACHE_HOME and TMPDIR what a build
+# reads and where it writes. PATH is the one that found this; a proxy cannot
+# change what TLS and the recipe's checksums check.
+own_env=(env -i "PATH=$PATH" "HOME=$HOME" "XDG_CONFIG_HOME=$XDG_CONFIG_HOME" GIT_CONFIG_GLOBAL=/dev/null
+  "TMPDIR=$work/tmp" PKGEXT=.pkg.tar)
+for name in LANG LC_ALL TERM GIT_TERMINAL_PROMPT http_proxy https_proxy no_proxy HTTP_PROXY HTTPS_PROXY NO_PROXY; do
+  [[ -z ${!name:-} ]] || own_env+=("$name=${!name}")
+done
+git() { "${own_env[@]}" git "$@"; }
 # Nor the recipe's own attributes (its .gitattributes): git reads them from
 # the empty tree instead, where there are none. They could have the change
 # shown as "Binary files differ" (-diff), name a converter or a diff program
@@ -429,10 +452,8 @@ export HOME=$work/home XDG_CONFIG_HOME=$work/home/.config GIT_CONFIG_GLOBAL=/dev
 # an encoding). The diffs say as much themselves (--text, --no-textconv,
 # --no-ext-diff), should a git ignore this. A git that cannot say the empty
 # tree's name will not clone either: the recipe is then unreachable.
-if GIT_ATTR_SOURCE=$(git hash-object -t tree /dev/null 2>/dev/null); then
-  export GIT_ATTR_SOURCE
-else
-  unset GIT_ATTR_SOURCE
+if attr_source=$(git hash-object -t tree /dev/null 2>/dev/null); then
+  own_env+=("GIT_ATTR_SOURCE=$attr_source")
 fi
 # What goes to sudo nova-update-apply waits in a folder of this account's own
 # in /tmp, which only it can open: the one place root takes a package from
@@ -441,10 +462,9 @@ out=''
 trap 'rm -rf -- "$work" ${out:+"$out"}' EXIT
 if [[ -z $build && $mode != review ]]; then out=$(mktemp -d /tmp/nova-apps-out.XXXXXX); fi
 # Each package is installed from here and thrown away: compressing it, which
-# pacman undoes at once, is time for nothing. Measured on Chrome's 460 MB on a
-# 16-thread laptop, makepkg.conf's zstd costs 0.4 s to pack and 0.3 s to
-# unpack; more on fewer cores.
-export PKGEXT=.pkg.tar
+# pacman undoes at once, is time for nothing (PKGEXT=.pkg.tar, in own_env).
+# Measured on Chrome's 460 MB on a 16-thread laptop, makepkg.conf's zstd
+# costs 0.4 s to pack and 0.3 s to unpack; more on fewer cores.
 
 # A line of <folder>/result, for nova update, or of --result's file.
 result() { [[ -z $listed ]] || echo "$*" >>"$listed"; }
@@ -452,13 +472,13 @@ result() { [[ -z $listed ]] || echo "$*" >>"$listed"; }
 # The app's package built into <out>, its dependencies left to the install,
 # which resolves them: the package alone, not a debug package beside it. Its
 # path. The build stays in the recipe's folder, the downloads too unless the
-# caller says where (nova-browser-install keeps them): a BUILDDIR or SRCDEST
-# in ~/.cache would let a Flatpak app given that folder change the package
-# as it is made.
+# caller says where (--sources; nova-browser-install keeps them): a BUILDDIR
+# or SRCDEST in ~/.cache would let a Flatpak app given that folder change
+# the package as it is made.
 build_package() { # app dir out
   local file
-  (cd "$2" && PKGDEST=$3 BUILDDIR=$2 SRCDEST=${SRCDEST:-$2} makepkg --nodeps --clean --noconfirm >&2) &&
-    file=$(cd "$2" && PKGDEST=$3 makepkg --packagelist | grep -E "/$1-[^/]+\.pkg\.tar(\.[a-z0-9]+)?\$" | grep -v -- "/$1-debug-" | sed -n 1p) &&
+  (cd "$2" && "${own_env[@]}" PKGDEST="$3" BUILDDIR="$2" SRCDEST="${sources:-$2}" makepkg --nodeps --clean --noconfirm >&2) &&
+    file=$(cd "$2" && "${own_env[@]}" PKGDEST="$3" makepkg --packagelist | grep -E "/$1-[^/]+\.pkg\.tar(\.[a-z0-9]+)?\$" | grep -v -- "/$1-debug-" | sed -n 1p) &&
     [[ -f $file ]] && printf '%s\n' "$file"
 }
 
