@@ -13,7 +13,9 @@
 //!
 //! A token that does not resolve is left as written. Each value is of the
 //! shape its key takes (palette::valid_value), a color `#rrggbb`; a gradient
-//! takes only colors, and passes over a word that is none.
+//! takes only colors, and passes over a word that is none. No palette key
+//! ends in `_strip` or `_rgb` (palette::valid_key), so `{{ key_strip }}`
+//! and `{{ key_rgb }}` are always made from `key`.
 
 use crate::color::legible;
 use crate::palette::{self, parse_amount, Palette, Rgb};
@@ -350,23 +352,30 @@ mod tests {
             })
             .collect();
         assert!(tokens.len() > 50, "{} tokens", tokens.len());
-        // Each key a token names, and each the palette makes of others.
+        // Each key a token names, and each the palette makes of others;
+        // and each word of a token as a key itself, `background_strip` too,
+        // which a key of that name would shadow.
         let mut keys: Vec<String> = Palette::from_text("")
             .iter()
             .map(|(k, _)| k.to_owned())
             .collect();
         for token in &tokens {
             for word in token.split_whitespace() {
-                let word = word.trim_end_matches("_strip").trim_end_matches("_rgb");
-                if word
-                    .bytes()
-                    .all(|b| b.is_ascii_lowercase() || b == b'_' || b.is_ascii_digit())
-                {
-                    keys.push(word.to_owned());
+                let base = word.trim_end_matches("_strip").trim_end_matches("_rgb");
+                for key in [word, base] {
+                    if key
+                        .bytes()
+                        .all(|b| b.is_ascii_lowercase() || b == b'_' || b.is_ascii_digit())
+                    {
+                        keys.push(key.to_owned());
+                    }
                 }
             }
         }
+        // A color as such, too: one given to `background_strip` is no
+        // color without its #.
         let hostile = [
+            "#62a0ea",
             "x/e #",
             "#62a0ea/e",
             "#62a0ea #000000",
