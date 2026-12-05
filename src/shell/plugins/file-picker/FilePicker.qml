@@ -1,5 +1,4 @@
 import QtQuick
-import Qt.labs.folderlistmodel
 import Quickshell
 import Quickshell.Io
 import qs.Commons
@@ -19,7 +18,8 @@ import "FilePickerModel.js" as Model
 // One pick at a time: a second connection waits for the first to end, and
 // is dropped from the wait if it closes. The window (Picker.qml) is made
 // only while a pick is being answered and goes after it, so that nothing of
-// it, nor the folder it shows, stays in memory while no app asks.
+// it, nor the folder it shows, stays in memory while no app asks, and the
+// commands that read and watch its folder end with it (FolderList.qml).
 Item {
   id: root
 
@@ -74,44 +74,6 @@ Item {
     pick.connected = false
   }
 
-  // ---- the windows' folder lists
-
-  // A window's list of a folder (Picker.qml's relist()), made here so that
-  // it outlives the window: one the window is done with is kept until its
-  // thread has read the folder, as Qt's FolderListModel holds the shell
-  // while it ends during a read. None is told a change after it is made.
-  Component {
-    id: listMaker
-
-    FolderListModel {
-      showDirs: true
-      showFiles: true
-      showDirsFirst: true
-      showDotAndDotDot: false
-      caseSensitive: false
-      sortCaseSensitive: false
-    }
-  }
-
-  // The lists a window is done with that still read, for a test to count.
-  property int retiring: 0
-
-  function makeList(settings) {
-    return listMaker.createObject(root, settings)
-  }
-
-  function retire(list) {
-    function end() {
-      if (list.status === FolderListModel.Loading) return
-      list.statusChanged.disconnect(end)
-      root.retiring--
-      list.destroy()
-    }
-    root.retiring++
-    list.statusChanged.connect(end)
-    end()
-  }
-
   // The runtime folder may not be there yet as the shell starts.
   Process {
     command: ["mkdir", "-p", "-m", "700", root.folder]
@@ -143,7 +105,6 @@ Item {
     active: root.shown !== null
 
     Picker {
-      lists: root
       request: root.shownRequest
       twentyFour: ClockFormat.twentyFourIn(root.shell ? root.shell.shellConfig : null)
       onFinished: line => root.finished(root.shown, line)

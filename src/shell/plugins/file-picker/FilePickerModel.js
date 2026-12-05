@@ -63,10 +63,10 @@ function short(value) {
 // The most wildcards (* and ?) a glob may have, and the most characters, as
 // nova-sessiond holds an app's globs to them (filechooser.rs's
 // GLOB_WILDCARDS and GLOB_LENGTH), with at most one "*" before its last
-// character: the list matches every glob against every file's name in its
-// thread, and each "*" with more after it can multiply what a match costs
-// on a long name (512 globs like "*a*a*abbb" held the shell 22 s on 4
-// names made for them).
+// character: the list matches every glob against every file's name
+// (globTest), and each "*" with more after it can multiply what a match
+// costs on a long name (512 globs like "*a*a*abbb" held the shell 22 s on
+// 4 names made for them).
 var GLOB_WILDCARDS = 3
 var GLOB_LENGTH = 32
 
@@ -653,6 +653,157 @@ function freeName(base, taken) {
   for (var n = 2; n < 10000; n++)
     if (!taken(base + " " + n)) return base + " " + n
   return base
+}
+
+// ---------------------------------------------------------------- reading a folder
+
+// The most entries of one folder the window reads: one with more is read
+// as far as this, in the order the system gives them, and says so.
+var MOST = 50000
+
+// The folder's stamp, for sh: its device, inode and times of change, which
+// a file made, removed or renamed in it changes; "none" for a folder that
+// is not there.
+var STAMP = "stat -L --printf '%d %i %.9Y %.9Z' -- \"$2\" 2>/dev/null || echo none"
+
+// A command for sh -c that lists a folder for FolderList.qml, run as
+//   sh -c LIST nova-folder-list <read> <folder> <hidden> <keys> <most>
+// with <read> the read's number, <hidden> 1 to list the names that begin
+// with a dot, <keys> sortKeys()' and <most> the most entries to read. It
+// says, each ended by NUL, "<read> <stamp>" as it begins (STAMP), then
+// each folder and plain file in the folder, a link followed (one to
+// nothing, a pipe or a device is left out), as
+//   <0 for a folder, else 1>/<1 for a link, else 0>/<size>/<time>/<name>
+// in order, the name last as the only part that may hold anything but a
+// "/". Each command of the pipe ends with the shell that runs it, killed
+// or not (setpriv's parent-death signal), so that a read the window is done
+// with stops at once.
+var LIST = "set -f; printf '%s %s\\0' \"$1\" \"$(" + STAMP + ")\"; seen=; [ \"$3\" = 1 ] || seen='! -name .*'; "
+  + "setpriv --pdeathsig KILL -- find -L \"$2\" -mindepth 1 -maxdepth 1 $seen \\( -type d -o -type f \\) "
+  + "\\( -type d -printf 0 -o -printf 1 \\) \\( -xtype l -printf /1 -o -printf /0 \\) -printf '/%s/%T@/%f\\0' 2>/dev/null "
+  + "| setpriv --pdeathsig KILL -- head -z -n \"$5\" | LC_ALL=C setpriv --pdeathsig KILL -- sort -z -t/ $4"
+
+// A command for sh -c that watches a folder for FolderList.qml, run as
+//   sh -c WATCH nova-folder-watch <watch> <folder>
+// It says "<watch> <stamp>" on a line at once, and again whenever the
+// stamp has changed, looking once a second.
+var WATCH = "last=; while :; do now=$(" + STAMP + "); "
+  + "[ \"$now\" = \"$last\" ] || printf '%s %s\\n' \"$1\" \"$now\" || exit; last=$now; "
+  + "setpriv --pdeathsig KILL -- sleep 1; done"
+
+// The list's orders, as Qt's FolderListModel numbered them.
+var BY_NAME = 1
+var BY_TIME = 2
+var BY_SIZE = 3
+
+// sort(1)'s keys for LIST's lines, the folders first either way: by name,
+// case aside; by time, newest first, or by size, largest first, then by
+// name; and reversed but for the folders coming first.
+function sortKeys(order, reversed) {
+  var name = reversed ? "-k5,5fr" : "-k5,5f"
+  if (order === BY_TIME) return "-k1,1 " + (reversed ? "-k4,4n " : "-k4,4nr ") + name
+  if (order === BY_SIZE) return "-k1,1 " + (reversed ? "-k3,3n " : "-k3,3nr ") + name
+  return "-k1,1 " + name
+}
+
+// A line of LIST's as a row of the window's list of <folder>: fileName,
+// filePath, fileIsDir, fileIsLink, fileSize, fileModified (milliseconds
+// since 1970) and fileSuffix; null for a line that is not one.
+function entry(line, folder) {
+  if (line.charAt(1) !== "/" || line.charAt(3) !== "/") return null
+  var size = line.indexOf("/", 4)
+  var time = size < 0 ? -1 : line.indexOf("/", size + 1)
+  if (time < 0 || time === line.length - 1) return null
+  var name = line.slice(time + 1)
+  var dot = name.lastIndexOf(".")
+  return {
+    fileName: name,
+    filePath: join(folder, name),
+    fileIsDir: line.charAt(0) === "0",
+    fileIsLink: line.charAt(2) === "1",
+    fileSize: Number(line.slice(4, size)) || 0,
+    fileModified: Math.round(Number(line.slice(size + 1, time)) * 1000) || 0,
+    fileSuffix: dot >= 0 ? name.slice(dot + 1) : ""
+  }
+}
+
+// A test of a file's name against <globs>, as the list filters a folder:
+// true for every name where there are none, or "*" is one. The globs are
+// taken apart once. A name, or a "*" and an end, or a start and a "*"
+// ("Makefile", "*.png", "IMG*"), with no "?", is looked up, a lookup a
+// length, so that 512 of them cost a name a few lookups; any other is
+// matched in as many steps as it has characters, but for one with a "*"
+// inside and one at its end ("a*b*"), which looks for its middle along the
+// name. What globMatches() says, every way.
+function globTest(globs) {
+  var names = new Set(), ends = new Map(), starts = new Map(), others = []
+  var every = !Array.isArray(globs) || globs.length === 0
+  var add = function (table, part) {
+    if (!table.has(part.length)) table.set(part.length, new Set())
+    table.get(part.length).add(part)
+  }
+  ;(Array.isArray(globs) ? globs : []).forEach(function (glob) {
+    var g = String(glob).toLowerCase()
+    var star = g.indexOf("*")
+    var plain = g.indexOf("?") < 0
+    if (g === "*") every = true
+    else if (plain && star < 0) names.add(g)
+    else if (plain && star === 0 && g.indexOf("*", 1) < 0) add(ends, g.slice(1))
+    else if (plain && star === g.length - 1) add(starts, g.slice(0, -1))
+    else others.push(globParts(g))
+  })
+  var endLengths = Array.from(ends.keys())
+  var startLengths = Array.from(starts.keys())
+  return function (name) {
+    if (every) return true
+    var n = String(name).toLowerCase()
+    if (names.has(n)) return true
+    var i, length
+    for (i = 0; i < endLengths.length; i++) {
+      length = endLengths[i]
+      if (n.length >= length && ends.get(length).has(n.slice(n.length - length))) return true
+    }
+    for (i = 0; i < startLengths.length; i++) {
+      length = startLengths[i]
+      if (n.length >= length && starts.get(length).has(n.slice(0, length))) return true
+    }
+    if (others.length === 0) return false
+    var codes = codePoints(n)
+    for (i = 0; i < others.length; i++) if (partsMatch(others[i], codes, n)) return true
+    return false
+  }
+}
+
+// A lowercase glob taken apart for globTest: what comes before its "*"
+// that is not its last character (head) and after (tail, null for none),
+// as code points, 0x3f any one, and whether it ends in a "*". A glob with
+// two such stars, which no app's glob has (plainGlob), is kept whole.
+function globParts(glob) {
+  var c = codePoints(glob)
+  var trailing = c.length > 0 && c[c.length - 1] === 0x2a
+  var body = trailing ? c.slice(0, -1) : c
+  var star = body.indexOf(0x2a)
+  if (star >= 0 && body.indexOf(0x2a, star + 1) >= 0) return { glob: glob }
+  return { head: star < 0 ? body : body.slice(0, star), tail: star < 0 ? null : body.slice(star + 1), trailing: trailing }
+}
+
+function partsMatch(parts, codes, name) {
+  if (parts.glob !== undefined) return globMatches(parts.glob, name)
+  var head = parts.head.length
+  if (!partAt(parts.head, codes, 0)) return false
+  if (parts.tail === null) return parts.trailing || codes.length === head
+  var tail = parts.tail.length
+  if (codes.length < head + tail) return false
+  if (!parts.trailing) return partAt(parts.tail, codes, codes.length - tail)
+  for (var at = head; at + tail <= codes.length; at++) if (partAt(parts.tail, codes, at)) return true
+  return false
+}
+
+// Whether <part> is in <codes> from <at> on, 0x3f standing for any one.
+function partAt(part, codes, at) {
+  if (at + part.length > codes.length) return false
+  for (var i = 0; i < part.length; i++) if (part[i] !== 0x3f && part[i] !== codes[at + i]) return false
+  return true
 }
 
 // ---------------------------------------------------------------- the list

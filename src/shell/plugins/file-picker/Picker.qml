@@ -1,7 +1,6 @@
 import QtQuick
 import QtQuick.Controls as Controls
 import QtQuick.Layouts
-import Qt.labs.folderlistmodel
 import Quickshell
 import Quickshell.Hyprland
 import Quickshell.Io
@@ -15,12 +14,13 @@ import "FilePickerModel.js" as Model
 // for (a name, its choices, a filter) and the answers. FilePicker.qml makes
 // it for one pick and ends it with the one line it says: finished(line).
 //
-// The list is Qt's FolderListModel, which reads and watches the folder in a
-// thread of its own and says each file's size, date and kind itself, so no
-// row asks anything of the disk but its picture, and only an image's. The
-// few questions the model cannot answer (is this path a folder or a file,
-// can this folder be read, make this folder) are asked of a command, once, when
-// the person has done something that needs the answer.
+// The list is FolderList.qml's, which reads and watches the folder with
+// commands, nothing of the shell's waiting for them, and says each file's
+// size, date and kind, and whether it is a link, so no row asks anything of
+// the disk but its picture, and only an image's. The few questions the
+// list cannot answer (is this path a folder or a file, can this folder be
+// read, make this folder) are asked of a command, once, when the person has
+// done something that needs the answer.
 //
 // What a pick may choose, by its mode:
 //   open        files; a folder is entered, never chosen
@@ -75,7 +75,7 @@ FloatingWindow {
   property bool naming: false
   // "empty", "full" or "no": what is known of a folder that shows nothing.
   property string bareKind: ""
-  property int sortField: FolderListModel.Name
+  property int sortField: FolderList.Name
   property bool sortReversed: false
   property string typed: ""
   property real typedAt: 0
@@ -134,7 +134,6 @@ FloatingWindow {
   onVisibleChanged: if (!visible) cancel()
 
   Component.onCompleted: {
-    Qt.callLater(relist)
     if (!request) return
     measureRoom()
     var all = {}
@@ -290,24 +289,24 @@ FloatingWindow {
   // ---------------------------------------------------------------- the list
 
   function count() {
-    return folderModel ? folderModel.count : 0
+    return lister.count
   }
 
   function pathAt(i) {
-    return folderModel ? folderModel.get(i, "filePath") : ""
+    return i >= 0 && i < lister.count ? lister.rows.get(i).filePath : ""
   }
 
   function nameAt(i) {
-    return folderModel ? folderModel.get(i, "fileName") : ""
+    return i >= 0 && i < lister.count ? lister.rows.get(i).fileName : ""
   }
 
   function isDirAt(i) {
-    return !!folderModel && folderModel.get(i, "fileIsDir") === true
+    return i >= 0 && i < lister.count && lister.rows.get(i).fileIsDir === true
   }
 
-  // The list is being read: a list not made yet counts as one.
+  // The folder is being read anew.
   function loading() {
-    return !folderModel || folderModel.status === FolderListModel.Loading
+    return lister.loading
   }
 
   // Folder mode has no use for a file, which is shown but not chosen.
@@ -512,7 +511,7 @@ FloatingWindow {
         pending = path
         pendingTries = 0
         focusList()
-        applyPending()
+        lister.refresh()
       }
       return
     }
@@ -684,52 +683,24 @@ FloatingWindow {
 
   // ---------------------------------------------------------------- the model
 
-  // The list of the folder, made anew for each folder, filter, switch of
-  // the hidden files and order, and never told a change nor ended while it
-  // reads. Qt's FolderListModel (6.12) reads the folder in a thread of its
-  // own, holding a lock that each of its setters and its end take too: a
-  // change or an end while it reads holds the whole shell until the read
-  // is over, which names made slow to match an app's globs drew out to
-  // 22 s (recheck165). So the list there was goes to FilePicker.qml's
-  // lists (retire()), which ends it once it has read its folder; and the
-  // window's own end hands its list on the same way. A list is made by
-  // FilePicker.qml (makeList()), so that it outlives the window. Qt also
-  // loses a change to its name filters that comes while its thread reads
-  // (two filters chosen quickly showed the first one's files); a list never
-  // told a change cannot lose one.
-  property var lists: null
-  property QtObject folderModel: null
-  property string listedAs: ""
+  readonly property alias folderList: lister
 
-  readonly property var listing: ({
-    folder: Model.fileUrl(folder),
-    nameFilters: filters.length > 0 ? filters[filterIndex].globs : [],
-    showHidden: hidden,
-    sortField: sortField,
-    sortReversed: sortReversed
-  })
-  onListingChanged: Qt.callLater(relist)
-
-  function relist() {
-    var key = JSON.stringify(listing)
-    if (!lists || done || key === listedAs) return
-    listedAs = key
-    var old = folderModel
-    folderModel = lists.makeList(listing)
-    if (old) lists.retire(old)
-  }
-
-  Component.onDestruction: {
-    if (lists && folderModel) lists.retire(folderModel)
+  FolderList {
+    id: lister
+    folder: win.folder
+    globs: win.filters.length > 0 ? win.filters[win.filterIndex].globs : []
+    hidden: win.hidden
+    order: win.sortField
+    reversed: win.sortReversed
   }
 
   Connections {
-    target: win.folderModel
+    target: lister
     function onCountChanged() {
       win.applyPending()
       bare.restart()
     }
-    function onStatusChanged() {
+    function onRead() {
       win.applyPending()
       bare.restart()
     }
@@ -1037,9 +1008,9 @@ FloatingWindow {
 
         Repeater {
           model: [
-            { key: FolderListModel.Name, label: "Name" },
-            { key: FolderListModel.Size, label: "Size" },
-            { key: FolderListModel.Time, label: "Modified" }
+            { key: FolderList.Name, label: "Name" },
+            { key: FolderList.Size, label: "Size" },
+            { key: FolderList.Time, label: "Modified" }
           ]
 
           delegate: Item {
@@ -1264,7 +1235,7 @@ FloatingWindow {
         boundsBehavior: Flickable.StopAtBounds
         keyNavigationEnabled: false
         currentIndex: -1
-        model: win.folderModel
+        model: lister.rows
         cacheBuffer: win.rowHeight * 6
         reuseItems: true
 
@@ -1275,6 +1246,7 @@ FloatingWindow {
           required property string fileName
           required property string filePath
           required property bool fileIsDir
+          required property bool fileIsLink
           required property var fileSize
           required property var fileModified
           required property string fileSuffix

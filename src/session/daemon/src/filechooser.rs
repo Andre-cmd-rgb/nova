@@ -105,12 +105,12 @@ pub const GLOBS: usize = 4096;
 pub const GLOBS_PER_FILTER: usize = 512;
 /// The most wildcards (* and ?) a glob may have, and the most characters;
 /// and of its "*", at most one may come before its last character. The
-/// window's list matches every glob against every file's name in a thread
-/// of its own, and the window waits for that thread as it closes; each "*"
+/// window's list matches every glob against every file's name, on the
+/// shell's thread a few milliseconds at a time (FolderList.qml); each "*"
 /// with more after it can multiply what a match costs on a long name. 64
 /// globs of "*?" twenty times held the whole shell for 33 s on 40 files
 /// (R153); 512 globs like "*a*a*abbb", within 3 wildcards, held it 22 s on
-/// 4 files named to suit them (recheck165). The shared MIME database's
+/// 4 files named to suit them (recheck165), in Qt's list of then. The shared MIME database's
 /// globs have at most 19 characters, no "?", and one "*" but for
 /// "*.so.[0-9]*", whose second is its last. The shell holds an app's globs
 /// to the same (FilePickerModel.js's plainGlob).
