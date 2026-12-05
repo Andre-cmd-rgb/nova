@@ -211,8 +211,13 @@
 #             language, out of comments, as for logout; shell.qml's
 #             DefaultEnv pragmas are comments. A line may say why it is no
 #             such setting: `lint-patterns: shellenv <why>`
-#   async     a QML Image (AnimatedImage, BorderImage) whose asynchronous is
-#             anything but false or Util.loadsAsync(source): on Qt's image
+#   async     a QML Image (AnimatedImage, BorderImage, Quickshell's IconImage)
+#             whose asynchronous is anything but false or
+#             Util.loadsAsync(source), and the same set from elsewhere: in a
+#             PropertyChanges, by id (`picture.asynchronous: true`, as a
+#             Binding or PropertyChanges has it), from a script
+#             (`picture.asynchronous = true`), or by its name in a string (a
+#             Binding's `property: "asynchronous"`): on Qt's image
 #             thread, a picture Quickshell holds (image://qsimage, a
 #             notification's sent as data or a tray menu's) is looked up in a
 #             map of Quickshell's that has no lock, which the main thread
@@ -220,9 +225,11 @@
 #             closing them fast could crash the shell (packaging/quickshell/
 #             UPSTREAM.md). Util.loadsAsync(source) lets a file, a web
 #             address or a data: URL load in the background, and keeps what
-#             an image provider gives on the main thread. Text cannot see an
-#             Image used by another name (a file or component made of one)
-#             or asynchronous set from elsewhere
+#             an image provider gives on the main thread. A Loader's is
+#             another thing: one set from elsewhere says so on the line, or a
+#             comment line right above it: `// lint-patterns: async <why>`.
+#             Text cannot see an Image used by another name (a file or
+#             component made of one)
 #
 # A statement is checked whole, at its first line: a shell line continued by
 # a backslash or ended by a pipe, || or && (50 lines at most), and a QML
@@ -752,7 +759,8 @@ awk '
       if (objShows[n] != "") objShowsLine[n] = FNR
     }
     if (piece ~ /^[[:space:]]*onRunningChanged[[:space:]]*:/) objRunning[n] = 1
-    if (objType[n] ~ /^(Image|AnimatedImage|BorderImage)$/ && match(piece, /^[[:space:]]*asynchronous[[:space:]]*:[[:space:]]*/)) {
+    if (objType[n] ~ /^(Image|AnimatedImage|BorderImage|IconImage|PropertyChanges)$/ && match(piece, /^[[:space:]]*asynchronous[[:space:]]*:[[:space:]]*/) &&
+        (objType[n] != "PropertyChanges" || (asyncSaid != FNR - 1 && $0 !~ /lint-patterns: async /))) {
       value = substr(piece, RSTART + RLENGTH); sub(/[[:space:]]*$/, "", value)
       if (value != "false" && value != "Util.loadsAsync(source)")
         report(FILENAME, FNR, "async", "an Image loading in the background looks a picture Quickshell holds (image://qsimage) up in a map of Quickshell\047s with no lock, which the main thread changes: asynchronous: Util.loadsAsync(source)")
@@ -847,8 +855,9 @@ awk '
     next
   }
 
-  # A comment line, in either language.
-  qml && /^[[:space:]]*\/\// { next }
+  # A comment line, in either language. One that says why an asynchronous
+  # set from elsewhere is not for an Image covers the line below it.
+  qml && /^[[:space:]]*\/\// { if ($0 ~ /lint-patterns: async /) asyncSaid = FNR; next }
   !qml && /^[[:space:]]*#/ { if ($0 ~ mark) marked = 1; if ($0 ~ dmark) dmarked = 1; if ($0 ~ qmark) qmarked = 1; next }
 
   # The line as code, in either language: its comments left out (uncomment),
@@ -867,6 +876,17 @@ awk '
       report(FILENAME, FNR, "console", "console.log is logged at debug: say the level, console.info, console.debug or console.warn")
     if (calls ~ /(^|[^A-Za-z0-9_.$])print[[:space:]]*\(/)
       report(FILENAME, FNR, "console", "print() is logged at debug, as console.log: say the level, console.info, console.debug or console.warn")
+    # An asynchronous set from elsewhere than its own object: by a script, by
+    # id, or by its name in a string, unless the line or the one above says
+    # why it is not for an Image.
+    if (asyncSaid != FNR - 1 && $0 !~ /lint-patterns: async /) {
+      if (match(calls, /\.[[:space:]]*asynchronous[[:space:]]*[=:]/) && substr(calls, RSTART + RLENGTH, 1) != "=") {
+        value = substr(calls, RSTART + RLENGTH); sub(/^[[:space:]]*/, "", value); sub(/[[:space:]]*[;}].*$/, "", value); sub(/[[:space:]]*$/, "", value)
+        if (value != "false" && value !~ /^Util\.loadsAsync\(/)
+          report(FILENAME, FNR, "async", "an asynchronous set from elsewhere, if an Image\047s, looks a picture Quickshell holds (image://qsimage) up in a map of Quickshell\047s with no lock: false or Util.loadsAsync(<its source>), or say why it is no Image\047s: // lint-patterns: async <why>")
+      } else if (code ~ /["\047`]asynchronous["\047`]/ && code !~ /Util\.loadsAsync\(/)
+        report(FILENAME, FNR, "async", "asynchronous named in a string (a Binding\047s property), if an Image\047s, loads a picture Quickshell holds (image://qsimage) on Qt\047s image thread: value: Util.loadsAsync(<its source>), or say why it is no Image\047s: // lint-patterns: async <why>")
+    }
   }
 
   # Objects, by the braces that open and close them: the name of a type opens
