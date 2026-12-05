@@ -275,7 +275,7 @@ Item {
           // comes sooner and holds a sixteenth of the memory.
           sourceSize: Qt.size(Math.ceil(width / 4), Math.ceil(height / 4))
           fillMode: Image.PreserveAspectCrop
-          asynchronous: true
+          asynchronous: Util.loadsAsync(source)
           cache: false
         }
 

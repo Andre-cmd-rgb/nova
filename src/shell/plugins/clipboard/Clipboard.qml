@@ -283,7 +283,7 @@ Item {
               source: Pictures.safe(row.picture, "", { thumb: Math.min(4096, height * Screen.devicePixelRatio) })
               sourceSize: Qt.size(height, height)
               fillMode: Image.PreserveAspectFit
-              asynchronous: true
+              asynchronous: Util.loadsAsync(source)
               smooth: true
             }
 
@@ -370,7 +370,7 @@ Item {
         sourceSize: Qt.size(width, height)
         fillMode: Image.PreserveAspectFit
         verticalAlignment: Image.AlignTop
-        asynchronous: true
+        asynchronous: Util.loadsAsync(source)
         smooth: true
       }
     }

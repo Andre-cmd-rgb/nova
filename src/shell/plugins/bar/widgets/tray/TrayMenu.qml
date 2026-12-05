@@ -421,7 +421,10 @@ BarPopup {
         sourceSize.width: width * Screen.devicePixelRatio
         sourceSize.height: height * Screen.devicePixelRatio
         fillMode: Image.PreserveAspectFit
-        asynchronous: true
+        // A menu's icon sent as data is one Quickshell holds (image://qsimage),
+        // loaded on the main thread: the menu may close as it loads
+        // (Util.loadsAsync).
+        asynchronous: Util.loadsAsync(source)
         // The app's: a file it names, from a copy (Commons/Pictures.qml),
         // drawn no larger than its pixels when past twice that a side.
         source: Pictures.safe(entry.modelData.icon, "", { room: Math.max(width, height) * Screen.devicePixelRatio })

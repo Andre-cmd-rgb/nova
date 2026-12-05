@@ -258,7 +258,10 @@ BarWidget {
         { web: true, room: Math.max(width, height) * Screen.devicePixelRatio })
       sourceSize: Qt.size(width, height)
       fillMode: Image.PreserveAspectCrop
-      asynchronous: true
+      // The player names its cover, which may be any address, a picture
+      // Quickshell holds too (image://qsimage): only a file or a web
+      // address loads in the background (Util.loadsAsync).
+      asynchronous: Util.loadsAsync(source)
     }
 
     BarText {

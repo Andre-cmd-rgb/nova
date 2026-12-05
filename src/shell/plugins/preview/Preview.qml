@@ -325,7 +325,7 @@ Item {
           source: root.moving ? "" : root.pictureSource
           sourceSize: root.pictureSize
           autoTransform: true
-          asynchronous: true
+          asynchronous: Util.loadsAsync(source)
           cache: false
           smooth: true
           // Qt cannot read this image: libvips makes one it can.
@@ -341,7 +341,7 @@ Item {
           // picture-paths: as the still one's
           source: root.moving ? root.pictureSource : ""
           fillMode: Image.PreserveAspectFit
-          asynchronous: true
+          asynchronous: Util.loadsAsync(source)
           cache: false
           smooth: true
           // An animation moves on only while it is seen.
@@ -388,7 +388,7 @@ Item {
             sourceSize: Qt.size(width * 2, height * 2)
             fillMode: Image.PreserveAspectFit
             smooth: true
-            asynchronous: true
+            asynchronous: Util.loadsAsync(source)
           }
 
           Text {

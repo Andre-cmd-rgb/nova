@@ -4,7 +4,8 @@ import qs.Commons
 
 // Util's pure helpers. decodeBase64 carries the theme and the image picker's
 // rows over IPC: UTF-8 text in, and nothing at all for what is not. stepIndex
-// moves the menu's and the clipboard's cursor.
+// moves the menu's and the clipboard's cursor. loadsAsync keeps Quickshell's
+// own pictures off Qt's image thread.
 ShellRoot {
   function check(ok, what) {
     console.log((ok ? "ok   " : "FAIL ") + what)
@@ -74,6 +75,18 @@ ShellRoot {
     const laid = Util.normalizeLayout({ left: ["a", { id: "b", off: true }, { id: "c", format: "x" }], right: [{ id: "d", off: false }, { off: true }, 3] })
     check(JSON.stringify(laid) === JSON.stringify({ left: [{ id: "a" }, { id: "c", format: "x" }], center: [], right: [{ id: "d", off: false }] }),
       "a layout as the bar reads it: a widget switched off is left out, the rest kept")
+    // What an Image may load on Qt's image thread: never a picture an image
+    // provider gives (Quickshell's own map of them has no lock), however its
+    // address is written.
+    check(Util.loadsAsync("file:///home/me/a%20b.png") && Util.loadsAsync("https://example.org/cover.jpg")
+      && Util.loadsAsync("data:image/png;base64,iVBORw0KGgo=") && Util.loadsAsync(""),
+      "a file, a web address and a data: URL load in the background")
+    check(!Util.loadsAsync("image://qsimage/3/1") && !Util.loadsAsync("image://qspixmap/4")
+      && !Util.loadsAsync("image://icon/firefox") && !Util.loadsAsync("IMAGE://QSIMAGE/3/1") && !Util.loadsAsync(" image://qsimage/3"),
+      "a picture from an image provider, whatever its case, loads on the main thread")
+    // As an Image has its source: resolved, as Qt.resolvedUrl does.
+    check(!Util.loadsAsync(Qt.resolvedUrl("image://QsImage/9/0")) && Util.loadsAsync(Qt.resolvedUrl("/nowhere/a.png")),
+      "and so does an address as Qt resolves it, a url and not a string")
     console.log("DONE")
     Qt.quit()
   }
