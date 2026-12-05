@@ -1,20 +1,78 @@
 #!/bin/bash
 
-# nova:summary=Open an image to mark up and crop, saving over the same file
-# nova:args=<image> [editor]
+# nova:summary=Open an image to mark up and crop, saving the edit beside it under a name of its own
+# nova:args=<image> [editor] [folder [name]]
 # nova:hidden=true
 
 # What a screenshot's notification and a clipboard image open. satty, unless
 # an editor is named (nova-capture-screenshot --editor=, or
-# NOVA_SCREENSHOT_EDITOR), which then gets the path as its only argument.
+# NOVA_SCREENSHOT_EDITOR; "" for the default), which then gets the path as
+# its only argument.
+#
+# The editor works on a copy in a folder of its own in $XDG_RUNTIME_DIR, which
+# no app's sandbox sees, and an edit saved there is moved into <folder>, the
+# image's own unless one is given, as <name>, the image's own unless one is
+# given, or the next free name (nova-user-dir --publish); the image itself is
+# left as it is. Written over by its name in Pictures, an edit went through a
+# link an app that may write Pictures put there (~/.bashrc, written over with
+# the picture). The image is copied as it is, never through a link
+# (cp -P, which opens it O_NOFOLLOW): one there is refused. An editor that
+# hands the file to a window it already has and ends at once leaves its
+# edits in the copy, which goes at logout.
+#
+# The editor and the move after it run in a scope of their own (nova-launch),
+# so that the shell, which runs this from a notification, can restart
+# meanwhile.
 
 set -euo pipefail
 
-image=${1:-}
+usage() {
+  echo "Usage: nova-image-edit <image> [editor] [folder [name]]" >&2
+  exit 2
+}
+
+if [[ ${1:-} != --in-scope ]]; then
+  [[ -r ${1:-} ]] || usage
+  exec setsid nova-launch -- "$0" --in-scope "$@"
+fi
+shift
+(($# >= 1 && $# <= 4)) || usage
+image=$1
 editor=${2:-${NOVA_SCREENSHOT_EDITOR:-satty}}
-[[ -r $image ]] || { echo "Usage: nova-image-edit <image> [editor]" >&2; exit 2; }
+folder=${3:-$(dirname -- "$image")}
+name=${4:-${image##*/}}
+[[ -n $name && $name != */* && $name != . && $name != .. ]] || usage
+
+say() { # headline description
+  nova-notification-send -u critical -- "$1" "$2" || true
+}
+
+private=$(mktemp -d "${XDG_RUNTIME_DIR:?}/nova-image-edit.XXXXXX")
+keep=false
+trap '$keep || rm -rf -- "$private"' EXIT
+mkdir "$private/edit"
+copy=$private/edit/$name
+if ! cp -P -- "$image" "$copy" 2>/dev/null || [[ ! -f $copy || -L $copy ]]; then
+  say "The image was not opened" "$image is not a file of its own: a link, or gone."
+  exit 1
+fi
+cp -- "$copy" "$private/before"
 
 if [[ $editor == satty ]]; then
-  exec setsid nova-launch -- satty --filename "$image" --output-filename "$image" --copy-command wl-copy
+  # satty's own notification would say the copy's path.
+  satty --filename "$copy" --output-filename "$copy" --copy-command wl-copy --disable-notifications || true
+else
+  "$editor" "$copy" || true
 fi
-exec setsid nova-launch -- "$editor" "$image"
+
+# Nothing saved, nothing moved.
+if [[ ! -f $copy || -L $copy ]] || cmp -s -- "$copy" "$private/before"; then
+  exit 0
+fi
+if saved=$(nova-user-dir --publish "$copy" "$folder" "$name"); then
+  nova-notification-send -- "Edited image saved" "$saved" --exec nautilus --select "$saved" || true
+else
+  keep=true
+  say "The edited image was not saved" "It could not be put into $folder; it is kept in $copy until you log out."
+  exit 1
+fi
