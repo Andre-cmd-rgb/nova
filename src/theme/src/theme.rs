@@ -15,14 +15,13 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use crate::adaptive::{self, Mode};
 use crate::backdrop;
 use crate::background;
-use crate::cachedir::CacheDir;
 use crate::error::{bail, Context, Error, Result};
 use crate::fsutil::{self, base64, copy_tree, replace_symlink, write_atomic};
 use crate::image::Pixels;
 use crate::palette::Palette;
 use crate::paths::Paths;
 use crate::picker;
-use crate::picture;
+use crate::picture::{self, Folder, Links};
 use crate::sharp;
 use crate::template;
 
@@ -260,7 +259,7 @@ fn palette_text(pixels: &Pixels, image: &Path, mode: Option<Mode>) -> String {
 /// photo's path, size and time, so that a photo is read once: Settings shows
 /// the theme's colors each time it opens. They are kept in Nova's state
 /// folder, not in ~/.cache, which a Flatpak app given `xdg-cache` may write
-/// to, in a folder reached through no link (crate::cachedir); and what is
+/// to, in a folder reached through no link (picker::state_folder); and what is
 /// read back is used only when it holds colors alone (adaptive::is_kept),
 /// and is made again from the photo otherwise. The theme's colors are
 /// mirrored for the login screen, which all can read, so the photo is
@@ -282,13 +281,15 @@ fn adaptive_colors(paths: &Paths, image: &Path, mode: Option<Mode>) -> Result<St
         &[ADAPTIVE_VERSION],
     ]);
     let kept = OsString::from(format!("{hash:016x}.toml"));
-    let folder = CacheDir::open(&paths.state, "adaptive-colors")
+    let folder = picker::state_folder(paths, "adaptive-colors")
         .inspect_err(|e| eprintln!("nova-theme: {e}"))
         .ok();
     if let Some(folder) = &folder {
-        if let Ok(bytes) = folder.read(&kept, KEPT_MAX) {
+        if let Ok(bytes) = folder.read(&kept) {
             match String::from_utf8(bytes) {
-                Ok(text) if adaptive::is_kept(&text) => return Ok(text),
+                Ok(text) if text.len() as u64 <= KEPT_MAX && adaptive::is_kept(&text) => {
+                    return Ok(text)
+                }
                 _ => eprintln!(
                     "nova-theme: {}: not colors alone, so it is made again",
                     folder.path().join(&kept).display()
@@ -592,20 +593,19 @@ fn hold_previous_background(paths: &Paths) -> Option<PathBuf> {
 }
 
 /// One preview per theme: the wordmark in its palette, named `<theme>.svg` so
-/// the picker labels it with the theme's name, in ~/.cache/nova/theme-previews,
-/// a folder reached through no link (crate::cachedir). Files are rewritten only
-/// when they change, which keeps their thumbnails cached, and only previews
-/// are removed: those of themes no longer listed. Where that folder is refused
-/// (~/.cache/nova a link, as a user may make it to keep the cache on another
-/// disk, and an app could too), the previews are made the same way in the
-/// runtime folder's theme-previews, and the picker opens all the same: nothing
-/// is written or removed through the link.
+/// the picker labels it with the theme's name, in Nova's state folder
+/// (picker::state_folder: never through a link). Files are rewritten only
+/// when they change, which keeps their thumbnails, and only previews are
+/// removed: those of themes no longer listed. Where that folder is refused
+/// (a link, or no folder), the previews are made the same way in the runtime
+/// folder's theme-previews, and the picker opens all the same: nothing is
+/// written or removed through the link.
 fn previews(paths: &Paths) -> Result<Vec<PathBuf>> {
     let tpl = paths.share.join("wordmark/nova.svg.tpl");
     let wordmark = fs::read_to_string(&tpl).context(tpl.display())?;
-    let folder = CacheDir::open(&paths.cache, "theme-previews").or_else(|e| {
+    let folder = picker::state_folder(paths, "theme-previews").or_else(|e| {
         eprintln!("nova-theme: {e}; the previews are made in the runtime folder");
-        CacheDir::open(&paths.runtime, "theme-previews")
+        Folder::open(&paths.runtime.join("theme-previews"), Links::Refuse)
     })?;
 
     let names = list(paths);
@@ -617,8 +617,7 @@ fn previews(paths: &Paths) -> Result<Vec<PathBuf>> {
         };
         let svg = template::render(&wordmark, &palette);
         let file = OsString::from(format!("{name}.svg"));
-        let max = svg.len() as u64 + 1;
-        if folder.read(&file, max).ok().as_deref() != Some(svg.as_bytes()) {
+        if folder.read(&file).ok().as_deref() != Some(svg.as_bytes()) {
             folder
                 .write(&file, svg.as_bytes())
                 .context(folder.path().join(&file).display())?;
