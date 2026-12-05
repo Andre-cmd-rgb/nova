@@ -1421,15 +1421,22 @@ declining, as the desktop Andre had set up by hand held the card.
 (`gpu_displays`: as root, `detect` into each `status` first, as `nvidia-drm`
 learns a connector's state only when something probes it; a writeback
 connector has no monitor). At boot `nova-power.service` can start while udev
-is still loading the driver (`nvidia-drm` registered the card 0.2 s before it
-on 2026-12-05), so a card on the bus with no DRM card yet is given udev's
-queue first (`udevadm settle`, 10 s at most). A display there keeps the card
-on the bus on either power source and in either GPU mode, and by hand too
-(`nova power gpu-off` refuses and says why). That is no failure: nothing of
-taking the card off is begun, NVIDIA's daemons stay up, and the retry timer
-is not started. What it found goes in `/run/nova-power.dgpu-display`, the
-connectors on one line, emptied at the unplug, and `nova power status` shows
-it. Plugging in or out is an event: `nvidia-drm` sends a `change` of the card
+is still loading the driver (on 2026-12-05 `nvidia-drm` registered the card
+1.1 s after the service started), so a card on the bus with no DRM card yet
+is given udev's queue first (`udevadm settle`, 10 s at most). A queue that
+does not settle in that time leaves the connectors unknown, and the card
+stays on, for the retry timer to look again; one that settles with no DRM
+card is a card without its driver, and goes. A display there keeps the card
+on the bus on either power source and in either GPU mode, and by hand too:
+`nova power gpu-off` fails and says why, before it sets anything a hand's off
+leaves behind (the off kept until the next plug-in would otherwise take the
+card off on AC after the unplug). That is no failure of the policy: nothing
+of taking the card off is begun, and NVIDIA's daemons stay up. A display
+found new is looked at once more, by the retry timer two minutes on: an
+unplug while a run looks starts `nova-power-gpu.service` while it runs, and
+systemd merges that start into the run, so the unplug would be lost. What it
+found goes in `/run/nova-power.dgpu-display`, the connectors on one line,
+emptied at the unplug, and `nova power status` shows it. Plugging in or out is an event: `nvidia-drm` sends a `change` of the card
 node with `HOTPLUG=1`, and `99-nova-power.rules` runs `gpu-auto` for it, so
 the unplug lets the card go as any battery run would (unless something holds
 it, as ever). That rule, and the USB-C one below, name no model: they follow
@@ -1449,10 +1456,21 @@ plug-in to the charger, the next boot, or `nova power gpu`.
 The first display found since the card came onto the bus also makes the
 card's node the seat's: the record is written, then `udevadm trigger
 --settle --action=change` on the node, and `72-nova-dgpu-no-seat.rules`
-leaves the tags on while the record exists (`TEST!=`). logind then lets the desktop that
-starts next take the card. The record, and with it the seat's tags, go only
-when the card leaves the bus: logind would revoke the node from a desktop
-holding it.
+leaves the tags on while the record exists (`TEST!=`). logind then lets the
+desktop that starts next take the card. The record, and with it the seat's
+tags, go only when the card leaves the bus: logind would revoke the node from
+a desktop holding it.
+
+A desktop that took the card holds it until logout (fact 63), so after the
+unplug each retry declines. On 2026-12-05 this P1 still had the card's
+runtime sleep off (`DynamicPowerManagement` 3, without fact 61's
+`nova-hw-nvidia-sleep.conf`), so a card held so was fully on, about 6 W. The
+decline is said once for each set of holders, and put down with the policy's
+side in `/run/nova-power.dgpu-held` ("battery 1393"), for the session's
+notice (fact 63). While the holders stay those, the retries do not ask the
+connectors again, which wakes a monitor each time: a plug there is a
+`HOTPLUG` event, sent with the status fresh, and anything plugged into USB-C
+has them asked.
 
 **63. The desktop takes the NVIDIA card for a display, and keeps it to
 itself.** A monitor on the card's ports (fact 62) needs Hyprland to open the
