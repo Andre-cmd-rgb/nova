@@ -4,7 +4,10 @@
 //! notification, "Bambu Studio quit unexpectedly", with Reopen. A crash that
 //! leaves the app's windows open (a browser's tab, a helper process) is the
 //! app's own to show, and is not said; nor is one that comes after its window
-//! was closed, as an app that crashes on its way out does.
+//! was closed, as an app that crashes on its way out does; nor the shell's,
+//! whose windows (Settings, the calendar) are Quickshell's: nova-launch-shell
+//! starts the shell again and says so in the journal, and there is no app to
+//! reopen.
 //!
 //! Two things are watched: Hyprland's windows, from its event socket, each
 //! with its process; and this user's crashes, which systemd-coredump writes
@@ -96,6 +99,9 @@ impl Watch {
         let Some((pid, class)) = self.windows.remove(address) else {
             return;
         };
+        if is_shells(&class) {
+            return;
+        }
         // One still running closed its window itself.
         if self.told.contains_key(&pid) || !world.ended(pid) {
             return;
@@ -150,6 +156,11 @@ impl Watch {
         self.crashed.retain(|_, at| fresh(at));
         self.told.retain(|_, at| fresh(at));
     }
+}
+
+/// Whether <class> is the shell's own windows': Quickshell's.
+fn is_shells(class: &str) -> bool {
+    class == "org.quickshell" || class.starts_with("org.quickshell.")
 }
 
 /// The notification's words for an app of <class> that quit.
@@ -694,6 +705,31 @@ mod tests {
         fake.running(4242, "S (sleeping)");
         watch(&mut fake, vec![closed("abc"), core("4242")]);
         assert!(fake.said.is_empty());
+    }
+
+    #[test]
+    fn the_shells_own_windows_going_with_a_crash_of_the_shell_are_not_said() {
+        let dir = scratch("crash");
+        let mut fake = Fake::new(&dir);
+        fake.windows(&[
+            ("abc", 4242, "org.quickshell"),
+            ("abd", 4242, "org.quickshell.settings"),
+            ("abe", 5151, "org.quickshellx"),
+        ]);
+        watch(
+            &mut fake,
+            vec![
+                closed("abc"),
+                closed("abd"),
+                core("4242"),
+                closed("abe"),
+                core("5151"),
+            ],
+        );
+        assert_eq!(
+            fake.said,
+            vec!["-u normal -g \u{f0026} -- org.quickshellx quit unexpectedly "]
+        );
     }
 
     #[test]
