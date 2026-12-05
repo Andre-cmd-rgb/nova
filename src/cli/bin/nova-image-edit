@@ -66,7 +66,7 @@ say() { # headline description
 private=$(mktemp -d "${XDG_RUNTIME_DIR:?}/nova-image-edit.XXXXXX")
 keep=false
 trap '$keep || rm -rf -- "$private"' EXIT
-mkdir "$private/edit"
+mkdir "$private/edit" "$private/out"
 copy=$private/edit/$name
 if ! cp -P -- "$image" "$copy" 2>/dev/null || [[ ! -f $copy || -L $copy ]]; then
   say "The image was not opened" "$image is not a file of its own: a link, or gone."
@@ -120,15 +120,20 @@ wait_for_edit() {
   return 1
 }
 
-# The edit saved in the copy, moved into the folder.
+# The edit saved in the copy, moved into the folder. It is renamed aside
+# first, here: moved to another disk, a file is copied and then removed by
+# its name, and at the copy's name that was a save the editor's window made
+# meanwhile.
 publish() {
+  local out=$private/out/$name
+  mv -T -- "$copy" "$out"
   # What a later save is told from (edited).
-  cp -- "$copy" "$private/before"
-  if saved=$(nova-user-dir --publish "$copy" "$folder" "$name"); then
+  cp -- "$out" "$private/before"
+  if saved=$(nova-user-dir --publish "$out" "$folder" "$name"); then
     nova-notification-send -- "Edited image saved" "$saved" --exec nautilus --select "$saved" || true
   else
     keep=true
-    say "The edited image was not saved" "It could not be put into $folder; it is kept in $copy until you log out."
+    say "The edited image was not saved" "It could not be put into $folder; it is kept in $out until you log out."
     exit 1
   fi
 }
