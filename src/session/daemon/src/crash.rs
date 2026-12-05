@@ -25,6 +25,7 @@ use crate::common::Context;
 use crate::hypr::{self, Events};
 use crate::say;
 use nova_sd::json::{self, Json};
+use nova_sd::keyfile::KeyFile;
 
 pub const DUTY: &str = "crash-watch";
 /// systemd-coredump's message: a process has crashed.
@@ -240,20 +241,18 @@ pub fn entry_files(folders: &[PathBuf]) -> Vec<PathBuf> {
 pub fn entry_of(class: &str, folders: &[PathBuf]) -> Option<PathBuf> {
     let lower = class.to_lowercase();
     let listed = entry_files(folders);
-    let wmclass = format!("StartupWMClass={class}");
     for pass in 0..3 {
         for file in &listed {
             let id = file
                 .file_stem()
                 .map(|s| s.to_string_lossy().to_lowercase())
                 .unwrap_or_default();
-            let text = || fs::read_to_string(file).unwrap_or_default();
             let fits = match pass {
                 0 => id == lower,
-                1 => text().lines().any(|l| l == wmclass),
+                1 => entry_value(file, "StartupWMClass").as_deref() == Some(class),
                 _ => id.ends_with(&format!(".{lower}")),
             };
-            if fits && !text().lines().any(|l| l == "Hidden=true") {
+            if fits && entry_value(file, "Hidden").as_deref() != Some("true") {
                 return Some(file.clone());
             }
         }
@@ -261,21 +260,13 @@ pub fn entry_of(class: &str, folders: &[PathBuf]) -> Option<PathBuf> {
     None
 }
 
-/// A key's value in an entry's [Desktop Entry] group.
+/// A key's value in an entry's [Desktop Entry] group, read as GLib reads it
+/// (nova_sd's keyfile, as nova-launch reads what it runs): the last copy of
+/// the key, its escapes undone, and none from a file GKeyFile refuses.
+/// Flatpak's export keeps an app's first copies as the app wrote them, and
+/// rewrites the last.
 pub fn entry_value(file: &Path, key: &str) -> Option<String> {
-    let text = fs::read_to_string(file).ok()?;
-    let mut group = "";
-    let prefix = format!("{key}=");
-    for line in text.lines() {
-        if line.starts_with('[') {
-            group = line;
-        } else if group == "[Desktop Entry]" {
-            if let Some(value) = line.strip_prefix(&prefix) {
-                return Some(value.to_owned());
-            }
-        }
-    }
-    None
+    KeyFile::read(file)?.string("Desktop Entry", key)
 }
 
 /// What opens an entry again, as the menu opens it (AppSearch.launchWords).

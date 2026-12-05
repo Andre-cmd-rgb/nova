@@ -7,7 +7,8 @@
 //! matched by their fields, followed as they come). Both give a descriptor
 //! to poll, so that a watcher sleeps until there is something for it. And
 //! the little JSON the daemons read and write (`json`): Hyprland's answers,
-//! the shell's, PipeWire's graph.
+//! the shell's, PipeWire's graph. And desktop entries, read as GLib reads
+//! them (`keyfile`), for nova-launch and the daemon alike.
 //!
 //! ```no_run
 //! use nova_sd::{Bus, Value};
@@ -23,6 +24,7 @@ mod error;
 mod ffi;
 mod journal;
 pub mod json;
+pub mod keyfile;
 pub mod poll;
 #[doc(hidden)]
 pub mod testing;

@@ -1925,6 +1925,42 @@ mod tests {
     }
 
     #[test]
+    fn an_entry_s_keys_are_their_last_copies_as_flatpak_exports_them() {
+        // Flatpak's export keeps an app's first Exec, Name and Hidden as the
+        // app wrote them, and rewrites the last: what an entry starts, and
+        // whether it is hidden, is what its last copies say, as nova-launch
+        // reads them.
+        let (dir, folders) = entries(&[]);
+        fs::write(
+            dir.join("org.example.Tool.desktop"),
+            "[Desktop Entry]\nType=Application\nExec=host-tool %U\nName=Host\nHidden=true\n\
+             Exec=/usr/bin/flatpak run --command=tool org.example.Tool @@u %U @@\nName=Tool\nHidden=false\n",
+        )
+        .unwrap();
+        let file = dir.join("org.example.Tool.desktop");
+        assert_eq!(
+            entry_command(&file).unwrap(),
+            [
+                "flatpak",
+                "run",
+                "--command=tool",
+                "org.example.Tool",
+                "@@u",
+                "@@"
+            ]
+        );
+        assert_eq!(crash::entry_value(&file, "Name").as_deref(), Some("Tool"));
+        assert_eq!(app_entry("host-tool", &folders), None);
+        // A file GKeyFile refuses is no entry.
+        fs::write(
+            dir.join("junk.desktop"),
+            "[Desktop Entry]\nExec=junk\nnot a line\n",
+        )
+        .unwrap();
+        assert_eq!(entry_command(&dir.join("junk.desktop")), None);
+    }
+
+    #[test]
     fn an_entry_the_user_hid_stands_for_the_copy_under_it() {
         // ~/.local/share/applications before /usr/share/applications: what
         // the user hid there is not found again one folder further.
