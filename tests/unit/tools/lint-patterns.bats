@@ -1197,7 +1197,7 @@ EOF2
   [ "$(grep -c ': logout: ' <<<"$output")" -eq 14 ]
   [[ $output == *"wide.rs:5: logout"* ]]
   [[ $output == *"wide.rs:7: logout"* ]]
-  [[ $output == *"wide.sh:5: logout: kill with -1"* ]]
+  [[ $output == *"wide.sh:5: logout: -1 as the process to kill"* ]]
 }
 
 @test "logout: kill -1 to one process, a process group, and calls in a comment over lines pass" {
@@ -1351,6 +1351,17 @@ loginctl terminate-session "$session"
 sessions=$(loginctl show-user "$uid" -p Sessions --value)
 systemctl --user kill --kill-whom=all --signal=KILL nova-x.service
 timeout --kill-after=1s 2s true
+pkill -u "${USER}" -x nova-x
+killall -u "${USER}" foot
+pkill -TERM -U "${UID}" -f "nova-x --flag"
+pkill -TERM -u $(id -u) -x Hyprland
+EOF2
+  )
+  js=$(sample fine.js <<'EOF2'
+function stop(user, name) {
+  run(`pkill -u ${user} -x ${name}`);
+  return kill(pid);
+}
 EOF2
   )
   rs=$(sample fine.rs <<'EOF2'
@@ -1370,7 +1381,7 @@ Item {
 }
 EOF2
   )
-  run "$LINT" "$sh" "$rs" "$qml"
+  run "$LINT" "$sh" "$js" "$rs" "$qml"
   [ "$status" -eq 0 ]
   [ -z "$output" ]
 }
@@ -1473,4 +1484,89 @@ EOF2
     [ "$(wc -l <<<"$output")" -eq 1 ]
     [[ $output == *"bytes.rs:4: logout: this ends every session"* ]]
   done
+}
+
+@test "logout: kill -1 in an array after another \"kill\" on its line or the lines above is found" {
+  # review142: the array was read from the first "kill" alone, a word
+  # before it, so the one that runs went unread.
+  qml=$(sample After.qml <<'EOF2'
+import Quickshell
+Item {
+  property string signalName: "kill"
+  function stop() { Quickshell.execDetached(["kill", "-9", "-1"]) }
+  function run(a) { if (a === "kill") Quickshell.execDetached(["kill", "-9", "-1"]) }
+}
+EOF2
+  )
+  js=$(sample after.js <<'EOF2'
+function run(action) {
+  switch (action) {
+  case "kill":
+    execDetached(["kill", "-9", "-1"]);
+    break;
+  }
+}
+EOF2
+  )
+  rs=$(sample after.rs <<'EOF2'
+fn run(action: &str) {
+    match action {
+        "kill" => {
+            Command::new("kill").args(["-9", "-1"]).status().unwrap();
+        }
+        _ => {}
+    }
+    if action == "stop" { if signal == "kill" { Command::new("kill").args(["-9", "-1"]).status().unwrap(); } }
+}
+EOF2
+  )
+  run "$LINT" "$qml" "$js" "$rs"
+  [ "$status" -eq 1 ]
+  [ "$(grep -c ': logout: ' <<<"$output")" -eq 5 ]
+  [[ $output == *"after.rs:8: logout: -1 as the process to kill"* ]]
+  [[ $output == *"After.qml:4: logout: -1 as the process to kill"* ]]
+  [[ $output == *"After.qml:5: logout: -1 as the process to kill"* ]]
+  [[ $output == *"after.js:4: logout: -1 as the process to kill"* ]]
+  [[ $output == *"after.rs:4: logout: -1 as the process to kill"* ]]
+}
+
+@test "logout: pkill and killall by user through Rust's Command are found" {
+  rs=$(sample every.rs <<'EOF2'
+fn every(user: &str) {
+    Command::new("pkill").args(["-KILL", "-u", user]).status().unwrap();
+    Command::new("killall").arg("-u").arg(user).status().unwrap();
+    Command::new("pkill").args(["-u", user, "-x", "nova-x"]).status().unwrap();
+}
+EOF2
+  )
+  run "$LINT" "$rs"
+  [ "$status" -eq 1 ]
+  [ "$(grep -c ': logout: ' <<<"$output")" -eq 2 ]
+  [[ $output == *"every.rs:2: logout: pkill or killall with a user and no name"* ]]
+  [[ $output == *"every.rs:3: logout: pkill or killall with a user and no name"* ]]
+}
+
+@test "logout: -1 among kill's processes, not only last, a name that is every name, and kill(-1 as i32) are found" {
+  sh=$(sample among.sh <<'EOF2'
+#!/bin/bash
+kill -9 -1 "$pid"
+kill -KILL -1 $$
+pkill -u "$USER" .
+'kill' -9 -1
+kill -1 -1
+EOF2
+  )
+  rs=$(sample among.rs <<'EOF2'
+fn f() {
+    unsafe { libc::kill(-1 as i32, libc::SIGKILL) };
+    let _ = nix::sys::signal::kill(nix::unistd::Pid::from_raw(-1), Signal::SIGKILL);
+    let all = Pid::from_raw(-1);
+}
+EOF2
+  )
+  run "$LINT" "$sh" "$rs"
+  [ "$status" -eq 1 ]
+  [ "$(grep -c ': logout: ' <<<"$output")" -eq 8 ]
+  for line in 2 3 4 5 6; do [[ $output == *"among.sh:$line: logout"* ]]; done
+  for line in 2 3 4; do [[ $output == *"among.rs:$line: logout"* ]]; done
 }
