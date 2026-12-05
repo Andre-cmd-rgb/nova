@@ -28,6 +28,10 @@ grep -qx 'x-kde-passwordManagerHint' <<<"$offered" && exit 0
 # SVG too, which can name a pipe that holds up the shell's pictures. The
 # same image copied again keeps its file, touched, as prune-images.sh spares
 # a file written in the last minute: its entry may still be on its way.
+# That is done holding the folder's lock, which prune-images.sh holds while
+# it deletes, so that a file it found old is not touched new just before
+# it goes, nor touched back as an empty one just after (10 s at most, and
+# then without it).
 save_image() {
   local mime=$1 suffix=${1#image/} part kept
   [[ $suffix == jpeg ]] && suffix=jpg
@@ -38,12 +42,15 @@ save_image() {
     return 0
   fi
   kept=$store/$(sha256sum "$part" | cut -d' ' -f1).$suffix
-  if [[ -e $kept ]]; then
-    rm -f "$part"
-    touch -- "$kept"
-  else
-    mv "$part" "$kept"
-  fi
+  {
+    flock -w 10 9
+    if [[ -e $kept ]]; then
+      rm -f "$part"
+      touch -- "$kept"
+    else
+      mv "$part" "$kept"
+    fi
+  } 9<"$store"
   # When, in seconds since 1970: the picker says it on the hours the bar
   # clock has as it shows it (ClipboardHistory.js).
   jq -cn --arg mime "$mime" --arg path "$kept" --argjson at "$(date +%s)" \
