@@ -209,6 +209,32 @@ function lifetime(urgency, expireTimeout) {
   return Math.min(30000, Math.max(urgency === LOW ? 5000 : 8000, Math.round(amount(expireTimeout))))
 }
 
+// When a toast runs out, in ms since the epoch: at the deadline it was given
+// (as its sender changed what it says, or as a restart brought it back), else
+// a lifetime after it came, whether it showed all that time or waited below
+// the toasts shown; 0 for one that never does (a critical one). The service's
+// clocks and a restart (expired) both go by it.
+function endsAt(row) {
+  var span = lifetime((row || {}).urgency, (row || {}).expireTimeout)
+  if (!span) return 0
+  return amount(row.deadline) || Number(row.timestamp || 0) + span
+}
+
+// Whether a toast's time starts over as its sender changes it: what it says,
+// its picture, or how long it stays. A bar moving does not, or a transfer's
+// toast would never go.
+function startsOver(row, updated) {
+  return ["summary", "body", "image", "urgency", "expireTimeout"].some(role => (row || {})[role] !== (updated || {})[role])
+}
+
+// Which toasts show at once, by stem, of the rows newest first ({ stem,
+// urgency }): the newest `max`. The rest wait below them as a count.
+function shownStems(rows, max) {
+  var shown = {}
+  for (var row of (rows || []).slice(0, max)) shown[row.stem] = true
+  return shown
+}
+
 // ------------------------------------------------------------------- rows
 
 // A row's roles, in the order its file has them. The card draws those from

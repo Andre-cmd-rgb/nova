@@ -9,9 +9,10 @@ import "NotificationLogic.js" as Notes
 
 // Nova's notifications: the server on the session bus, and its toasts at the
 // top right of every screen, five at most, the rest waiting below them as a
-// count. A toast goes after its lifetime (a critical one
-// never does) and waits while the pointer is on it; a click runs its action
-// or brings its app forward, a right click dismisses it. Nova's own may have
+// count, fifty at most. A toast goes a lifetime after it came, shown or
+// waiting (a critical one never does), and waits while the pointer is on
+// it; a click runs its action or brings its app forward, a right click
+// dismisses it. Nova's own may have
 // buttons (a crashed app's Reopen) and a bar (the value hint: a transfer
 // under way). What a click or a button runs comes only from a file
 // the sender left in Nova's runtime folder, never from a hint, which any
@@ -33,10 +34,49 @@ Item {
   // The toasts on screen, newest first, as rows (Notes.rowOf).
   readonly property ListModel toasts: ListModel {}
 
-  // How many of them show at once, the newest; the rest wait below them as
-  // a count, each made, its picture loaded and its time counted only once
-  // it shows (ToastWindow). An app may send any number, critical ones too.
+  // How many of them show at once (shown, below); the rest wait below them
+  // as a count, each made and its picture loaded only once it shows
+  // (ToastWindow), its time counted all the same (the clocks, below).
   readonly property int shownAtOnce: 5
+  // How many wait at most. An app may send any number, critical ones too,
+  // which never run out, each held by the server with its picture: the
+  // oldest waiting beyond these go to the history, as though run out.
+  readonly property int waitingAtMost: 50
+
+  // The toasts that show, by stem (Notes.shownStems), and how many: worked
+  // out again whenever the toasts change.
+  property var shown: ({})
+  property int shownCount: 0
+
+  function arrange() {
+    var rows = []
+    for (var i = 0; i < toasts.count; i++) {
+      var row = toasts.get(i)
+      rows.push({ stem: Notes.stem(row), urgency: row.urgency })
+    }
+    var stems = Notes.shownStems(rows, shownAtOnce)
+    shown = stems
+    shownCount = Object.keys(stems).length
+  }
+
+  Connections {
+    target: notifications.toasts
+    function onRowsInserted() { notifications.arrange() }
+    function onRowsRemoved() { notifications.arrange() }
+    function onRowsMoved() { notifications.arrange() }
+    function onDataChanged() { notifications.arrange() }
+    function onModelReset() { notifications.arrange() }
+  }
+
+  // The oldest waiting toasts beyond waitingAtMost off the screen, into the
+  // history, their senders told they ran out. Never from a handler of the
+  // model's changes: a model changed while its Repeater makes a card
+  // crashes.
+  function trim() {
+    for (var i = toasts.count - 1; i >= 0 && toasts.count - shownCount > waitingAtMost; i--) {
+      if (!shown[Notes.stem(toasts.get(i))]) expire(i)
+    }
+  }
 
   // The notifications of the toasts and of those silenced, by id, while the
   // server holds them; the rows are copies, as the server frees a
@@ -49,7 +89,7 @@ Item {
   property var fromBefore: ({})
 
   // The toasts the pointer is on, by stem. Every screen shows every toast,
-  // and none of a toast's copies counts down while the pointer is on one.
+  // and a toast's time stops while the pointer is on any of its copies.
   property var held: ({})
 
   function hold(stem, on) {
@@ -57,6 +97,61 @@ Item {
     if (on) next[stem] = true
     else delete next[stem]
     held = next
+    var clock = clocks[stem]
+    if (!clock) return
+    if (on && clock.ends) clocks[stem] = { left: Math.max(0, clock.ends - Date.now()) }
+    else if (!on && clock.left !== undefined) clocks[stem] = { ends: Date.now() + clock.left }
+    aimClock()
+  }
+
+  // ------------------------------------------------------------- the clocks
+
+  // Each toast's time, by stem: { ends }, when it runs out (ms since the
+  // epoch), or { left }, the time it has left while the pointer holds it;
+  // none for one that never runs out (Notes.endsAt). It counts from the
+  // toast's arrival, whether the toast shows or waits below those shown,
+  // as a restart counts it, and starts over when its sender changes what it
+  // says. A toast's time counted only while it showed would start over each
+  // time a newer one pushed it below the five: with one coming every second,
+  // none would ever run out.
+  property var clocks: ({})
+
+  // Toast `row`'s time, to end at `ends` (0 for never).
+  function setClock(row, ends) {
+    var stem = Notes.stem(row)
+    if (!ends) delete clocks[stem]
+    else clocks[stem] = held[stem] ? { left: Math.max(0, ends - Date.now()) } : { ends: ends }
+    aimClock()
+  }
+
+  // One timer, at the first toast's end.
+  function aimClock() {
+    var first = 0
+    for (var i = 0; i < toasts.count; i++) {
+      var clock = clocks[Notes.stem(toasts.get(i))]
+      if (clock && clock.ends && (!first || clock.ends < first)) first = clock.ends
+    }
+    if (!first) {
+      ticker.stop()
+      return
+    }
+    ticker.interval = Math.max(1, first - Date.now())
+    ticker.restart()
+  }
+
+  // Every toast whose time is up off the screen, into the history.
+  function tick() {
+    var now = Date.now()
+    for (var i = toasts.count - 1; i >= 0; i--) {
+      var clock = clocks[Notes.stem(toasts.get(i))]
+      if (clock && clock.ends && clock.ends <= now) expire(i)
+    }
+    aimClock()
+  }
+
+  Timer {
+    id: ticker
+    onTriggered: notifications.tick()
   }
 
   function isFromBefore(row) {
@@ -81,6 +176,7 @@ Item {
       var row = toasts.get(i)
       if (!test(row)) continue
       each(row)
+      delete clocks[Notes.stem(row)]
       toasts.remove(i)
     }
   }
@@ -314,6 +410,8 @@ Item {
         return
       }
       notifications.toasts.insert(0, row)
+      notifications.setClock(row, Notes.endsAt(row))
+      notifications.trim()
       // A change that came before the row was there found nothing to change,
       // and will not come again.
       redraw()
@@ -361,7 +459,18 @@ Item {
     }
     var at = indexWhere(row => row.originalId === id && row.timestamp === timestamp)
     if (at < 0 || !Notes.differs(toasts.get(at), now)) return
+    // What it says changed, or how long it stays: its time starts over, and
+    // its file says when it ends, for a restart to judge it by.
+    var anew = Notes.startsOver(toasts.get(at), now)
     for (var role of Notes.SHOWN) toasts.setProperty(at, role, now[role])
+    if (anew) {
+      var ends = Notes.lifetime(now.urgency, now.expireTimeout)
+      if (ends) {
+        ends += Date.now()
+        now.deadline = ends
+      }
+      setClock(now, ends)
+    }
     files.write(now, said => notifications.copied(now, said))
   }
 
@@ -426,9 +535,7 @@ Item {
     leave(index, true)
   }
 
-  // A toast's time is up. Every screen counts it down, and the first to end
-  // ends it, found by its stem: by the time another screen's count ends, the
-  // index it had is the next toast's.
+  // A toast's time is up, found by its stem.
   function runOut(stem) {
     for (var i = 0; i < toasts.count; i++) {
       if (Notes.stem(toasts.get(i)) === stem) {
@@ -446,6 +553,7 @@ Item {
     var notification = row.originalId >= 0 ? senderOf(row) : null
     retire(row)
     delete fromBefore[Notes.fileName(row)]
+    delete clocks[Notes.stem(row)]
     toasts.remove(index)
     try {
       if (!notification || !notification.tracked) return
@@ -553,25 +661,31 @@ Item {
       for (var row of rows) {
         fromBefore[Notes.fileName(row)] = true
         toasts.append(row)
+        setClock(row, Notes.endsAt(Object.assign({}, row, { timestamp: Date.now() })))
       }
       return
     }
     // An empty history says so, or the key would seem dead; once: asked
     // again, it says it anew.
     pull(row => row.originalId < 0, () => {})
-    toasts.insert(0, Notes.historyRow({
+    var none = Notes.historyRow({
       id: -1, app: "nova-action", summary: "No recent notifications", glyph: "\u{F009A}", urgency: Notes.LOW, timestamp: Date.now()
-    }))
+    })
+    toasts.insert(0, none)
+    setClock(none, Notes.endsAt(none))
   }
 
   // ------------------------------------------------------------ restarting
 
   // The toasts the shell before left on screen. One that would have run out
-  // by now goes to the history, as it would have; the others show for a
-  // whole lifetime again, a restart being rare and a toast back for a second
-  // no use, written down as a deadline a second restart judges them by.
+  // by now goes to the history, as it would have, by the clock the shell
+  // before kept (Notes.endsAt: a lifetime from its arrival, or from its
+  // sender's last change); the others show for a whole lifetime again, a
+  // restart being rare and a toast back for a second no use, written down as
+  // a deadline a second restart judges them by.
   function bringBack(text) {
     var now = Date.now()
+    var ends = {}
     var back = Notes.parseFiles(text).filter(row => {
       // An offer or a transfer under way was the shell before's to follow:
       // its sender asks again if it still stands.
@@ -585,6 +699,7 @@ Item {
         return false
       }
       if (lifetime > 0) files.write(Object.assign({}, row, { deadline: now + lifetime }))
+      ends[Notes.stem(row)] = lifetime > 0 ? now + lifetime : 0
       // Not a role: the model's rows all have the same.
       delete row.deadline
       return true
@@ -600,7 +715,9 @@ Item {
         // Below what has just come, newest first.
         notifications.fromBefore[Notes.fileName(row)] = true
         notifications.toasts.append(row)
+        notifications.setClock(row, ends[Notes.stem(row)])
       }
+      notifications.trim()
     })
   }
 

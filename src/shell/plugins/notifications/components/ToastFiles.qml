@@ -23,19 +23,20 @@ Item {
 
   // The jobs waiting, each { args, reads, done }: done(said) after a write,
   // with what files.sh said of the copies it made (Notes.refusedCopies),
-  // done(text) with what a read read.
+  // done(text) with what a read read. One array, added to and taken from in
+  // place: a flood of notifications queues thousands, and a new array for
+  // each would make each job cost as many as wait.
   property var waiting: []
   property bool busy: false
 
   function add(args, done, reads) {
-    waiting = waiting.concat([{ args: args, done: done || null, reads: !!reads }])
+    waiting.push({ args: args, done: done || null, reads: !!reads })
     pump()
   }
 
   function pump() {
     if (busy || waiting.length === 0) return
-    var job = waiting[0]
-    waiting = waiting.slice(1)
+    var job = waiting.shift()
     busy = true
     var worker = job.reads ? reader : writer
     worker.job = job

@@ -9,9 +9,9 @@ import "../NotificationLogic.js" as Notes
 // A toast, a row of the service's toasts: its picture or glyph, its summary
 // in bold and its body below, three lines at most, then the bar of a
 // transfer under way and its buttons, where it has them. A click invokes it,
-// a right click dismisses it, a button does what it says. It counts down its lifetime in one timer for
-// what is left, stopped while the pointer is on it on any screen, and starts
-// over when its sender changes what it says.
+// a right click dismisses it, a button does what it says. Its time is the
+// service's to count (Service.qml's clocks), from its arrival, as it may
+// wait unmade below the toasts shown; the pointer on it holds it.
 BorderSurface {
   id: toast
 
@@ -52,8 +52,6 @@ BorderSurface {
   readonly property color ink: Commons.Color.notifications.text
 
   readonly property string stem: Notes.stem(toast)
-  readonly property real lifetime: Notes.lifetime(urgency, expireTimeout)
-  readonly property bool ticking: lifetime > 0 && !service.held[stem]
   // A toast that goes with the pointer on it lets go of it.
   property bool pointed: false
 
@@ -107,48 +105,7 @@ BorderSurface {
     return Pictures.icon(name)
   }
 
-  onTickingChanged: ticking ? countdown.go() : countdown.hold()
-  onLifetimeChanged: {
-    countdown.hold()
-    countdown.go()
-  }
-  onSummaryChanged: countdown.anew()
-  onBodyChanged: countdown.anew()
-  onImageChanged: countdown.anew()
-  Component.onCompleted: countdown.go()
   Component.onDestruction: if (pointed) service.hold(stem, false)
-
-  Timer {
-    id: countdown
-
-    // The share of the lifetime left, and when it last began counting.
-    property real left: 1.0
-    property real from: 0
-
-    function go() {
-      stop()
-      if (!toast.ticking) return
-      from = Date.now()
-      interval = Math.max(1, Math.round(left * toast.lifetime))
-      start()
-    }
-
-    function hold() {
-      if (!running) return
-      stop()
-      if (toast.lifetime > 0) left = Math.max(0, left - (Date.now() - from) / toast.lifetime)
-    }
-
-    function anew() {
-      left = 1.0
-      go()
-    }
-
-    onTriggered: {
-      left = 0
-      toast.service.runOut(toast.stem)
-    }
-  }
 
   implicitWidth: Style.spacing.panelWidth
   implicitHeight: content.implicitHeight + margin * 2 + edge.top + edge.bottom
