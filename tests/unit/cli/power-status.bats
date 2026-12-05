@@ -127,6 +127,24 @@ shown() { # label
   [ "$(shown 'discrete GPU')" = on ]
 }
 
+# A display on the P1's card keeps it on the bus, as nova-power's record has
+# it; a test names its own record by NOVA_DGPU_DISPLAY, and the name root
+# would have read before, DGPU_DISPLAY, is no way in any more.
+@test "the P1: a display on the card, from nova-power's record, a test's by its NOVA_ name" {
+  laptop
+  echo 'ThinkPad P1 Gen 4i' >"$NOVA_DMI_PATH/product_version"
+  card 0000:00:02.0 0x8086 0x030000 active 1
+  card 0000:01:00.0 0x10de 0x030000 active
+  echo DP-5 >"$SCRATCH/dgpu-display"
+  echo HDMI-A-2 >"$SCRATCH/elsewhere"
+  export NOVA_DGPU_DISPLAY=$SCRATCH/dgpu-display DGPU_DISPLAY=$SCRATCH/elsewhere
+  [ "$(shown 'display on it')" = 'DP-5 — keeps it on' ]
+  # Off the bus, the record is no row: the card it was of is gone.
+  echo 0000:01:00.0 >"$NVIDIA_PCI_CACHE"
+  rm -r "$SYS_PCI/0000:01:00.0"
+  [ -z "$(shown 'display on it')" ]
+}
+
 # Settings reads it every two seconds where the governor may run, the P1,
 # and once elsewhere (governed).
 @test "Settings' readout: the power by the same word, and whether the governor runs here at all" {

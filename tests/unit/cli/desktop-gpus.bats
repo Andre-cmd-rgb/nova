@@ -230,7 +230,7 @@ $REPO_ROOT/src/cli/bin/nova-hw-desktop-gpus" ]
 @test "notice: a display on a card this desktop did not start with asks for a new login, with Log Out" {
   local power=$REPO_ROOT/src/power/bin/nova-power
   # It runs when nova-power's record changes, the file nova-power writes.
-  grep -qx "PathChanged=$(sed -nE 's|^DGPU_DISPLAY=\$\{DGPU_DISPLAY:-(.*)\}$|\1|p' "$power")" \
+  grep -qx "PathChanged=$(sed -nE 's|^DGPU_DISPLAY=(/run/.*)$|\1|p' "$power")" \
     "$REPO_ROOT/data/systemd/user/nova-desktop-gpus.path"
   grep -q 'NOVA_DGPU_DISPLAY:-/run/nova-power.dgpu-display}' "$REPO_ROOT/src/cli/bin/nova-hw-desktop-gpus"
   plug card0-DP-5 connected
@@ -263,7 +263,7 @@ $REPO_ROOT/src/cli/bin/nova-hw-desktop-gpus" ]
 @test "notice: a card this desktop holds on battery asks for a logout, once" {
   local power=$REPO_ROOT/src/power/bin/nova-power
   # It runs when that record changes, the file nova-power writes.
-  grep -qx "PathChanged=$(sed -nE 's|^DGPU_HELD=\$\{DGPU_HELD:-(.*)\}$|\1|p' "$power")" \
+  grep -qx "PathChanged=$(sed -nE 's|^DGPU_HELD=(/run/.*)$|\1|p' "$power")" \
     "$REPO_ROOT/data/systemd/user/nova-desktop-gpus.path"
   grep -q 'NOVA_DGPU_HELD:-/run/nova-power.dgpu-held}' "$REPO_ROOT/src/cli/bin/nova-hw-desktop-gpus"
   mkdir -p "$NOVA_PROC/1393" "$NOVA_PROC/4242"

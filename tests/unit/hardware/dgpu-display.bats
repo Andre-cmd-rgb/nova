@@ -15,8 +15,10 @@ PLUG=$REPO_ROOT/src/power/udev/99-nova-power.rules
 # A file's rules as udev reads them: comments out, continued lines joined.
 rules() { sed -e '/^#/d' -e ':a' -e '/\\$/{N;s/\\\n *//;ba}' "$1" | sed '/^$/d'; }
 
-# nova-power's default for one of its /run paths.
-power_path() { sed -nE "s|^$1=\\\$\\{$1:-(/run/[^}]*)\\}$|\\1|p" "$POWER"; }
+# nova-power's default for one of its /run paths: the file root uses.
+power_path() {
+  sed -nE -e "s|^$1=\\\$\\{$1:-(/run/[^}]*)\\}$|\\1|p" -e "s|^$1=(/run/[^ ]*)$|\\1|p" "$POWER"
+}
 
 @test "the rules: udev reads them" {
   command -v udevadm >/dev/null || skip "no udevadm here"
@@ -81,4 +83,18 @@ power_path() { sed -nE "s|^$1=\\\$\\{$1:-(/run/[^}]*)\\}$|\\1|p" "$POWER"; }
   unit_fields=$(sed -nE 's/^ConditionFirmware=smbios-field\(([a-z_]+) \$?= "(.*)"\)$/\1=\2/p' \
     "$REPO_ROOT/src/power/systemd/nova-power-gpu.service")
   [ "$rule_fields" = "$unit_fields" ]
+}
+
+# nova-power runs as root, from udev and systemd: a record named by the
+# environment would be a file root reads and writes, and the seat's tag and
+# the desktop's start go by these. As root, its own in /run alone; a test,
+# which is never root, names its own by their NOVA_ names, as for the
+# configuration (power-status.bats has status read one).
+@test "the display's files: root's own as root, a test's only by their NOVA_ names" {
+  local name
+  for name in DGPU_DISPLAY DGPU_LOOK DGPU_HELD; do
+    [[ $(power_path "$name") == /run/nova-power.* ]]
+    grep -qxF "((EUID == 0)) || $name=\${NOVA_$name:-\$$name}" "$POWER"
+  done
+  fails grep -nE '\$\{DGPU_[A-Z_]*:-' "$POWER"
 }

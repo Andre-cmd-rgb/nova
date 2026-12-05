@@ -621,10 +621,14 @@ gpu_off() {
 # is (72-nova-dgpu-no-seat.rules), so a desktop that starts then can take the
 # card; it goes when the card leaves the bus. The desktop's start
 # (nova-hw-desktop-gpus) and its notice read it.
-DGPU_DISPLAY=${DGPU_DISPLAY:-/run/nova-power.dgpu-display}
+# Each of these files is root's own as root; a test, never root, points them
+# at its own by their NOVA_ names, as it does the configuration.
+DGPU_DISPLAY=/run/nova-power.dgpu-display
+((EUID == 0)) || DGPU_DISPLAY=${NOVA_DGPU_DISPLAY:-$DGPU_DISPLAY}
 # Something was plugged into a USB-C port (99-nova-power.rules touches it):
 # the next run that finds the card off the bus brings it back to look.
-DGPU_LOOK=${DGPU_LOOK:-/run/nova-power.look}
+DGPU_LOOK=/run/nova-power.look
+((EUID == 0)) || DGPU_LOOK=${NOVA_DGPU_LOOK:-$DGPU_LOOK}
 # Set by gpu_take_off when a display kept the card: its connectors.
 GPU_KEPT_FOR=''
 # Set by gpu_display_record when it put down something new.
@@ -638,7 +642,8 @@ GPU_PROBE=1
 # the session's notice (nova-desktop-gpus.path) asks, once, for a logout when
 # its compositor is among them on battery. Gone when the card leaves the bus,
 # comes on for the policy, or is kept for a display.
-DGPU_HELD=${DGPU_HELD:-/run/nova-power.dgpu-held}
+DGPU_HELD=/run/nova-power.dgpu-held
+((EUID == 0)) || DGPU_HELD=${NOVA_DGPU_HELD:-$DGPU_HELD}
 
 # The card's connectors with a display on them now, a name a line (DP-5).
 # As root each is asked first ("detect" into its status): nvidia-drm learns
