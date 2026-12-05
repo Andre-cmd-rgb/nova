@@ -162,6 +162,18 @@
 #             (loginctl terminate-session <id>), once logind says it is the
 #             user's. There is no reason to give: no Nova program ends every
 #             session
+#   async     a QML Image (AnimatedImage, BorderImage) whose asynchronous is
+#             anything but false or Util.loadsAsync(source): on Qt's image
+#             thread, a picture Quickshell holds (image://qsimage, a
+#             notification's sent as data or a tray menu's) is looked up in a
+#             map of Quickshell's that has no lock, which the main thread
+#             changes as notifications come and go, so an app sending and
+#             closing them fast could crash the shell (packaging/quickshell/
+#             UPSTREAM.md). Util.loadsAsync(source) lets a file, a web
+#             address or a data: URL load in the background, and keeps what
+#             an image provider gives on the main thread. Text cannot see an
+#             Image used by another name (a file or component made of one)
+#             or asynchronous set from elsewhere
 #
 # A statement is checked whole, at its first line: a shell line continued by
 # a backslash or ended by a pipe, || or && (50 lines at most), and a QML
@@ -645,6 +657,11 @@ awk '
       if (objShows[n] != "") objShowsLine[n] = FNR
     }
     if (piece ~ /^[[:space:]]*onRunningChanged[[:space:]]*:/) objRunning[n] = 1
+    if (objType[n] ~ /^(Image|AnimatedImage|BorderImage)$/ && match(piece, /^[[:space:]]*asynchronous[[:space:]]*:[[:space:]]*/)) {
+      value = substr(piece, RSTART + RLENGTH); sub(/[[:space:]]*$/, "", value)
+      if (value != "false" && value != "Util.loadsAsync(source)")
+        report(FILENAME, FNR, "async", "an Image loading in the background looks a picture Quickshell holds (image://qsimage) up in a map of Quickshell\047s with no lock, which the main thread changes: asynchronous: Util.loadsAsync(source)")
+    }
   }
 
   # A destroy() in the block of the object <n> or of one in it: the nearest

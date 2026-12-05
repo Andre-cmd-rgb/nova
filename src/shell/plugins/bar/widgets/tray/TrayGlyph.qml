@@ -33,7 +33,9 @@ Item {
     sourceSize.width: glyph.pixels
     sourceSize.height: glyph.pixels
     fillMode: Image.PreserveAspectFit
-    asynchronous: true
+    // A file's copy in the background; the pixels Quickshell holds, on the
+    // main thread (Util.loadsAsync).
+    asynchronous: Util.loadsAsync(source)
     // A symbolic one shows through the effect, which reads it as a layer.
     visible: !glyph.symbolic
     layer.enabled: glyph.symbolic

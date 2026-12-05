@@ -74,7 +74,7 @@ PanelWindow {
     anchors.fill: parent
     sourceSize: Qt.size(Math.round(width * desktop.devicePixelRatio), Math.round(height * desktop.devicePixelRatio))
     fillMode: Image.PreserveAspectCrop
-    asynchronous: true
+    asynchronous: Util.loadsAsync(source)
   }
 
   // The two images of a change: kept out of the cache, as they are let go

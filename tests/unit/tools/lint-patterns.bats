@@ -1284,3 +1284,48 @@ EOF2
   run "$LINT" "$sh" "$rs"
   [ "$status" -eq 0 ]
 }
+
+@test "async: an Image loading in the background whatever its source is found, a component and one line too" {
+  file=$(sample Pictures.qml <<'EOF2'
+import QtQuick
+import qs.Commons
+
+Item {
+  Image {
+    source: note.image
+    asynchronous: true
+  }
+  AnimatedImage { source: player.art; asynchronous: true }
+  component Cover: BorderImage {
+    asynchronous: source !== ""
+  }
+}
+EOF2
+  )
+  run "$LINT" "$file"
+  [ "$status" -eq 1 ]
+  [ "$(grep -c ': async: ' <<<"$output")" -eq 3 ]
+  [[ $output == *"Pictures.qml:7: async"* && $output == *"Pictures.qml:9: async"* && $output == *"Pictures.qml:11: async"* ]]
+}
+
+@test "async: Util.loadsAsync(source), false, and a Loader in the background pass" {
+  file=$(sample Loaded.qml <<'EOF2'
+import QtQuick
+import qs.Commons
+
+Item {
+  Image {
+    source: note.image
+    asynchronous: Util.loadsAsync(source)
+  }
+  Image { source: "a.png"; asynchronous: false }
+  Loader {
+    asynchronous: true
+    sourceComponent: Image { asynchronous: Util.loadsAsync(source) }
+  }
+}
+EOF2
+  )
+  run "$LINT" "$file"
+  [ "$status" -eq 0 ]
+}

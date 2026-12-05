@@ -18,6 +18,18 @@ as the server has answered; then it ends. A picture here is
 <width>x<height>:<rowstride>:<channels>:<colour in hex>, each row its
 pixels, then nothing up to its rowstride.
 
+    dbus-app flood <rounds> <batch> <picture>
+
+<batch> notifications with the picture, each sent as soon as the server has
+answered the one before, then each closed (CloseNotification) the same way,
+<rounds> times over; then it ends.
+
+    dbus-app notify <times> <urgency> <picture>
+
+<times> notifications with the picture, at the urgency given (low, normal
+or critical), each sent once the server has answered the one before; then
+it ends, and they stay.
+
 It speaks D-Bus itself, with Python's standard library alone: the machines
 the tests run on have no D-Bus module for Python.
 """
@@ -276,8 +288,12 @@ class Bus:
         self.send(3, [(4, "s", "org.freedesktop.DBus.Error.UnknownMethod")] + to, o.b, "s")
 
 
-def notify(bus, replaces, summary, picture):
-    """Sends a notification with <picture> as its image-data; its id."""
+URGENCIES = {"low": 0, "normal": 1, "critical": 2}
+
+
+def notify(bus, replaces, summary, picture, urgency=None):
+    """Sends a notification with <picture> as its image-data, and an urgency
+    hint if one is given; its id."""
     width, height, stride, channels, data = picture
     o = Out()
     for word in ("Test", replaces, "", summary, ""):
@@ -295,6 +311,11 @@ def notify(bus, replaces, summary, picture):
         o.i32(8)
         o.i32(channels)
         o.array(1, lambda: o.b.extend(data))
+        if urgency is not None:
+            o.align(8)
+            o.string("urgency")
+            o.signature("y")
+            o.byte(urgency)
     o.array(8, hints)
     o.i32(0)
     ok, body = bus.wait_reply(bus.call("org.freedesktop.Notifications", "/org/freedesktop/Notifications",
@@ -304,10 +325,20 @@ def notify(bus, replaces, summary, picture):
     return body.u32()
 
 
+def close(bus, id):
+    """Closes notification <id>, as its sender, once the server has answered."""
+    o = Out()
+    o.u32(id)
+    if not bus.wait_reply(bus.call("org.freedesktop.Notifications", "/org/freedesktop/Notifications",
+                                   "org.freedesktop.Notifications", "CloseNotification", o.b, "u"))[0]:
+        sys.exit("dbus-app: the server refused to close notification " + str(id))
+
+
 def main():
     mode, args = (sys.argv[1], sys.argv[2:]) if len(sys.argv) > 1 else ("", [])
-    if mode not in ("tray", "replace"):
-        sys.exit("usage: dbus-app tray <item>... | dbus-app replace <times> <picture> <other picture>")
+    if mode not in ("tray", "replace", "flood", "notify") or (mode == "notify" and (len(args) < 3 or args[1] not in URGENCIES)):
+        sys.exit("usage: dbus-app tray <item>... | dbus-app replace <times> <picture> <other picture>"
+                 " | dbus-app flood <rounds> <batch> <picture> | dbus-app notify <times> low|normal|critical <picture>")
     bus = Bus(os.environ.get("DBUS_SESSION_BUS_ADDRESS", ""))
     bus.items = {}
     bus.wait_reply(bus.call("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "Hello"))
@@ -318,6 +349,17 @@ def main():
         for _ in range(times):
             notify(bus, id, "replaced", other)
             notify(bus, id, "replaced", first)
+        return
+    if mode == "flood":
+        rounds, batch, picture = int(args[0]), int(args[1]), picture_from(args[2])
+        for i in range(rounds):
+            for id in [notify(bus, 0, "flood " + str(i), picture) for _ in range(batch)]:
+                close(bus, id)
+        return
+    if mode == "notify":
+        times, urgency, picture = int(args[0]), URGENCIES[args[1]], picture_from(args[2])
+        for i in range(times):
+            notify(bus, 0, args[1] + " " + str(i), picture, urgency)
         return
 
     bus.items = {f"/item/{i}": item for i, item in enumerate(items_from(args))}
