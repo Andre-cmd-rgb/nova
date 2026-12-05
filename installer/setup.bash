@@ -164,9 +164,12 @@ step_computer() {
 }
 
 # The zones nova time offers (src/cli/bin/nova-zones, which nova-install
-# sources), not timedatectl's list, which needs the system bus.
+# sources), not timedatectl's list, which needs the system bus. The default
+# may be the whole list (UTC alone, where the zoneinfo folder has no tzdata
+# lists), when the rest is none: no failure under pipefail, which would take
+# the question for Esc.
 choose_timezone() { # default
-  { echo "${1:-UTC}"; zone_names | grep -vxF -- "${1:-UTC}"; } |
+  { echo "${1:-UTC}"; zone_names | grep -vxF -- "${1:-UTC}" || true; } |
     ui_filter "Time zone" "Type a city"
 }
 
