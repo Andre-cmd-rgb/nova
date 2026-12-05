@@ -145,7 +145,7 @@ A key of yours with a description shows in Settings under Your Own. Nova's own a
 | `nova version` | which Nova this is: its release, its kernel and its Arch snapshot (`nova --version` too) |
 | `nova power`, `nova sleep report` | power modes, the discrete GPU, sleep, the undervolt; how each recent sleep went ([power](power.md)) |
 | `nova dictation`, `nova calendar`, `nova calculator` | the apps of those names |
-| `nova caffeine`, `nova idle`, `nova nightlight`, `nova notification schedule` | keeping awake, the waits before the screensaver, the lock and the screen off, the night light, Do Not Disturb's hours |
+| `nova caffeine`, `nova idle`, `nova nightlight`, `nova notification schedule` | keeping awake, the waits before the lock and the screen off, the night light, Do Not Disturb's hours |
 | `nova monitor`, `nova input`, `nova display text size` | displays, keyboard and mouse, text size |
 | `nova shortcuts` | the keyboard shortcuts: list them, change one, turn one off, restore them |
 | `nova time`, `nova locale` | the time zone, network time and the clock; the language apps use and the region's formats |

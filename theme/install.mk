@@ -1,5 +1,5 @@
 # Palettes, the templates every theme renders, and the wordmark: the background
-# template, and as text for the setup screens and the screensaver. And Nova's
+# template, and as text for the setup screens and Welcome. And Nova's
 # cursor theme, made from theme/cursor's SVGs as it is installed: Hyprcursor's
 # and XCursor's forms of it in /usr/share/icons/Nova (theme/cursor/build).
 

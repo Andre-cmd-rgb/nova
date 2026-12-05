@@ -15,5 +15,6 @@ singleton Color Color.qml
 singleton Style Style.qml
 singleton Util Util.qml
 singleton Wake Wake.qml
+Rounds Rounds.qml
 UpdateRun UpdateRun.qml
 WatchedFile WatchedFile.qml

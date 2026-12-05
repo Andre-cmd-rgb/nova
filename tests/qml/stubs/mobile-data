@@ -1,14 +1,16 @@
 #!/bin/sh
-# Nova's mobile-data helper as the widget's test needs it: `info` answers with
-# what the test wrote to $HOME/mobile-info, and `toggle` notes that it ran in
-# $HOME/mobile-ran, failing with the words in $HOME/mobile-fail when there
-# is such a file. Each `info` is a line in $HOME/mobile-asked, with its
-# options ("info --verbose").
+# Nova's mobile-data helper as the widget's tests need it: `info` answers with
+# what the test wrote to $HOME/mobile-info, `meter` with $HOME/mobile-meter,
+# and `toggle` notes that it ran in $HOME/mobile-ran, failing with the words
+# in $HOME/mobile-fail when there is such a file. Each `info`, `meter` and
+# `sms` is a line in $HOME/mobile-asked, with its arguments ("info
+# --verbose", "meter wwan0", "sms poll").
 case $1 in
-  info)
-    echo "$*" >>"$HOME/mobile-asked"
-    cat "$HOME/mobile-info" 2>/dev/null
-    ;;
+  info | meter | sms) echo "$*" >>"$HOME/mobile-asked" ;;
+esac
+case $1 in
+  info) cat "$HOME/mobile-info" 2>/dev/null ;;
+  meter) cat "$HOME/mobile-meter" 2>/dev/null ;;
   toggle)
     echo toggle >>"$HOME/mobile-ran"
     if [ -f "$HOME/mobile-fail" ]; then

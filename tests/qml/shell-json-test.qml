@@ -106,6 +106,13 @@ ShellRoot {
     check("  the file read left as it was", naming.plugins.length, 3)
     check("  disabledPlugins goes with its last name",
       Layout.upgraded({ version: 1, disabledPlugins: ["nova.airdrop"] }).hasOwnProperty("disabledPlugins"), false)
+    // The screensaver's wait left Nova after 1.0.0-rc.17; the same cases as
+    // tests/unit/cli/bar.bats.
+    const idle = { version: 1, idle: { screensaver: 180, lock: 600 } }
+    check("an idle time Nova no longer has is dropped, the others kept", JSON.stringify(Layout.upgraded(idle).idle), '{"lock":600}')
+    check("  the file read left as it was", idle.idle.screensaver, 180)
+    const notObject = { version: 1, idle: "soon" }
+    check("  an idle that is no object is left as it is", Layout.upgraded(notObject) === notObject, true)
     // A widget Nova's bar gained (ADDED) comes to a bar of one's own where
     // Nova's bar has it; the same cases as tests/unit/cli/bar.bats.
     const novaRight = { version: 1, bar: { layout: { left: [{ id: "nova.menu" }], center: [], right: [{ id: "nova.privacy" }, { id: "nova.tray" }, { id: "nova.bluetooth" }, { id: "nova.power" }] } } }
@@ -132,8 +139,9 @@ ShellRoot {
     check("  once recorded, never put again: taken out by hand, it stays out", Layout.upgraded(recorded, novaRight) === recorded, true)
     const noBar = { version: 1 }
     check("  nor to a config with no bar, which has Nova's", Layout.upgraded(noBar, novaRight) === noBar, true)
-    // On disk, the older file names AirDrop too.
-    user.setText(JSON.stringify(Object.assign({}, older, { plugins: [{ id: "nova.airdrop" }], disabledPlugins: ["nova.airdrop"] })) + "\n")
+    // On disk, the older file names AirDrop and the screensaver's wait too.
+    user.setText(JSON.stringify(Object.assign({}, older, { plugins: [{ id: "nova.airdrop" }], disabledPlugins: ["nova.airdrop"],
+      idle: { screensaver: 180, lock: 600 } })) + "\n")
     waiter.start()
   }
 
@@ -178,6 +186,7 @@ ShellRoot {
       try { saved = JSON.parse(onDisk.text()) } catch (notYet) { }
       test.check("  and saves it so at the next change", JSON.stringify([saved.bar?.layout?.right?.[1]?.id, saved.plugins]), '["nova.screentime-today",[{"id":"nova.screentime"}]]')
       test.check("  with nothing of a plugin Nova no longer has", !onDisk.text().includes("nova.airdrop") && !("disabledPlugins" in saved), true)
+      test.check("  nor an idle time it no longer has, and the others as they were", JSON.stringify(saved.idle), '{"lock":600}')
       console.log("DONE")
       Qt.quit()
     }

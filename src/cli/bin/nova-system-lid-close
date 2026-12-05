@@ -37,9 +37,8 @@ lid_held() {
 # Without one, the lock asks the compositor at once (`lock now`) where the
 # screens have not moved for the half second it otherwise gives them to
 # settle (a dock unplugged as the lid shuts still gets it);
-# nova-system-lock then does the rest of a lock (the screensaver, the
-# keyboard layout, 1Password), its own ask finding the lock already on its
-# way.
+# nova-system-lock then does the rest of a lock (the keyboard layout,
+# 1Password), its own ask finding the lock already on its way.
 if nova-hw-laptop-closed && ! nova-hw-external-monitors; then
   timeout --kill-after=0.1s 1s nova-shell lock now >/dev/null 2>&1 || true
   nova-system-lock >/dev/null 2>&1 || true

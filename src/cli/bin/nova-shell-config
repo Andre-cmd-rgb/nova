@@ -56,21 +56,27 @@ SHELL_CONFIG_SPLIT='{"nova.screentime":"nova.screentime-today"}'
 # services/Layout.js's RETIRED, kept in step by tests/unit/cli/bar.bats.
 SHELL_CONFIG_RETIRED='["nova.airdrop"]'
 
+# Idle times an earlier Nova had and this one does not (idle.screensaver):
+# the same list as services/Layout.js's IDLE_RETIRED, kept in step by
+# tests/unit/cli/bar.bats.
+SHELL_CONFIG_IDLE_RETIRED='["screensaver"]'
+
 # Widgets Nova's bar gained after people had bars of their own: the same
 # list as services/Layout.js's ADDED, kept in step by tests/unit/cli/bar.bats.
 SHELL_CONFIG_ADDED='["nova.privacy"]'
 
 # The same migration as services/Layout.js's upgraded(): a retired plugin's
 # bar entries and its names in plugins and disabledPlugins go (and
-# disabledPlugins with them once it is empty); a widget of ADDED that a bar
-# of one's own has not had put in it (bar.added) and names nowhere (nor
-# plugins or disabledPlugins) is put where Nova's bar ($nova) has it, before
-# the first of its later neighbours this bar has, else after the nearest
-# earlier one, else at the end, and recorded in bar.added either way (only
-# one Nova's bar has), so that one taken out by hand stays out; a bar entry
-# of a split plugin becomes its widget's entry (switched off where it
-# stands, keeping its settings minus the old indicator flag), and if any old
-# entry was on the plugin is named in plugins.
+# disabledPlugins with them once it is empty), and so does a retired idle
+# time under idle; a widget of ADDED that a bar of one's own has not had put
+# in it (bar.added) and names nowhere (nor plugins or disabledPlugins) is
+# put where Nova's bar ($nova) has it, before the first of its later
+# neighbours this bar has, else after the nearest earlier one, else at the
+# end, and recorded in bar.added either way (only one Nova's bar has), so
+# that one taken out by hand stays out; a bar entry of a split plugin
+# becomes its widget's entry (switched off where it stands, keeping its
+# settings minus the old indicator flag), and if any old entry was on the
+# plugin is named in plugins.
 # shellcheck disable=SC2016 # jq's own variables
 SHELL_CONFIG_UPGRADE='
   def entry_id:
@@ -146,6 +152,7 @@ SHELL_CONFIG_UPGRADE='
     else .
     end;
   drop_retired
+  | reduce $idle_retired[] as $key (.; if (.idle | type) == "object" then del(.idle[$key]) else . end)
   | reduce $added[] as $id (.;
       if own_bar and (had_added($id) | not) and nova_has($id) then
         add_widget($id) | .bar.added = ((.bar.added | arrays) // []) + [$id]
@@ -154,14 +161,14 @@ SHELL_CONFIG_UPGRADE='
 
 # As the shell works them out (services/ShellJson.qml, Layout.upgraded):
 # the user's where they are an object at version 1, else Nova's; retired
-# plugins dropped, widgets Nova's bar gained put in a bar of one's own, and
-# older split bar entries migrated to plugins; and where
-# they have no bar, Nova's bar, the one the shell draws for them.
+# plugins and idle times dropped, widgets Nova's bar gained put in a bar of
+# one's own, and older split bar entries migrated to plugins; and where they
+# have no bar, Nova's bar, the one the shell draws for them.
 in_effect() {
   local file=$shell_config
   if ! jq -e 'type == "object" and .version == 1' "$file" >/dev/null 2>&1; then file=$DEFAULTS_FILE; fi
   jq -c --slurpfile nova "$DEFAULTS_FILE" --argjson split "$SHELL_CONFIG_SPLIT" --argjson retired "$SHELL_CONFIG_RETIRED" \
-    --argjson added "$SHELL_CONFIG_ADDED" \
+    --argjson added "$SHELL_CONFIG_ADDED" --argjson idle_retired "$SHELL_CONFIG_IDLE_RETIRED" \
     "$SHELL_CONFIG_UPGRADE"' | if (.bar | type) == "object" then . else .bar = $nova[0].bar end' "$file"
 }
 

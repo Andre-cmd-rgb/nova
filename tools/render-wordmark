@@ -6,7 +6,7 @@ glyphs below. The output is committed; run this only after changing a glyph:
     tools/render-wordmark --text >theme/wordmark/nova.txt
 
 The text is the same pixels in half blocks, two pixel rows to a line, for the
-setup screens and the screensaver.
+setup screens and Welcome.
 
 The template is 3840x2400 (16:10, like both supported laptops) with the
 wordmark centred. The shell crops it to fill, so a 16:9 screen loses a strip at

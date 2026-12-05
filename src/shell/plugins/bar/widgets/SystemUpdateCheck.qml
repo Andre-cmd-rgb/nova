@@ -1,17 +1,19 @@
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import Quickshell.Networking
 import qs.Commons
 import qs.Ui
 import "../../../Commons/Updates.js" as Updates
 
 // What the update badge (SystemUpdate.qml) shows, and where a click on it
 // goes, asked once for every screen's copy of it, while a copy holds it:
-// nova-update-check every six hours, and again once an update run says it is
-// done, Nova's or the apps'. Its answers are said as a notification by the
-// check itself (--notify), once. Settings → Software Update asks the same
-// check, and hands its answer to heard() here too; the App Center hands what
-// it finds of Chrome and VS Code to heardApps().
+// nova-update-check every six hours, again once an update run says it is
+// done, Nova's or the apps', and after a check that had no answer, once
+// NetworkManager says the computer is online. Its answers are said as a
+// notification by the check itself (--notify), once. Settings → Software
+// Update asks the same check, and hands its answer to heard() here too; the
+// App Center hands what it finds of Chrome and VS Code to heardApps().
 BarWidgetService {
   id: check
 
@@ -26,8 +28,25 @@ BarWidgetService {
 
   // Only while a copy holds it.
   function refresh() {
-    if (wanted && !checker.running) checker.running = true
+    if (!wanted || checker.running) return
+    onlineAtStart = online
+    checker.running = true
   }
+
+  // NetworkManager's word on the connection, through Quickshell; a property,
+  // so that tests/qml/system-update-test.qml can say it instead.
+  property var networking: Networking
+  readonly property bool online: networking.connectivity === NetworkConnectivity.Full
+  // The last check had no answer: offline, as a session often still is when
+  // its bar starts. It is asked again once NetworkManager says the computer
+  // is online, not at the next of the six-hourly checks, and not on a timer:
+  // asked every five minutes, an offline laptop ran the check (eighteen
+  // programs) for nothing all day. One that began offline and ended online
+  // (the network came up while it waited for its answer, as at login) is
+  // asked again as it ends, once. A check that fails online waits for the
+  // six-hourly one, or for the next time the computer comes online.
+  property bool missed: false
+  property bool onlineAtStart: false
 
   function clear() {
     waiting = ""
@@ -69,18 +88,13 @@ BarWidgetService {
       waitForEnd: true
       onStreamFinished: check.heard(String(text).trim())
     }
-    // No answer: offline, as a session often still is when its bar starts.
-    // Asked again in a few minutes, not at the next of the six-hourly checks.
     onExited: function(exitCode) {
-      if (exitCode !== 0 && check.wanted) again.restart()
+      check.missed = exitCode !== 0
+      if (check.missed && check.online && !check.onlineAtStart) check.refresh()
     }
   }
 
-  Timer {
-    id: again
-    interval: 5 * 60 * 1000
-    onTriggered: check.refresh()
-  }
+  onOnlineChanged: if (missed && online) refresh()
 
   Timer {
     interval: 6 * 60 * 60 * 1000
@@ -97,7 +111,7 @@ BarWidgetService {
   property bool runDirMade: false
 
   onWantedChanged: {
-    if (!wanted) again.stop()
+    if (!wanted) missed = false
     else if (!runDirMade && !mkdir.running) mkdir.running = true
   }
 

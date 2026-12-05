@@ -2,6 +2,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import Quickshell.Networking
+import Quickshell.Services.UPower
 import qs.Commons as Commons
 import "Model.js" as Model
 
@@ -9,8 +10,11 @@ import "Model.js" as Model
 // Google, any CalDAV server) and the subscriptions, each a file of its own
 // (Store.qml), listed in ~/.config/nova/calendars.json with its name, its
 // colour and whether it is shown. nova-calendar-sync writes that list, and
-// syncs the files with the servers: at login, every five minutes, when the
-// network comes back, when the window opens, and a moment after an edit.
+// syncs the files with the servers: at login, every five minutes (fifteen on
+// battery), when the network comes back, when the window opens, and a moment
+// after an edit. Not while the lock is up or the screens are dark: after the
+// unlock or a wake from sleep, at once if the last sync is that old by then
+// (Commons/Rounds.qml), and at once if the network came back meanwhile.
 // What the window and the clock see is the shown calendars' items.
 //
 // No sync runs before the boot's first unlock (Commons/BootLock.qml): a sync
@@ -205,6 +209,7 @@ Item {
 
   function sync() {
     if (!synced) return
+    rounds.ran()
     if (!Commons.BootLock.unlocked) {
       syncUnlocked = true
       return
@@ -340,24 +345,40 @@ Item {
     }
   }
 
-  // Every five minutes; the network back; a moment after an edit is in its
-  // file (Store's edited), so that a drag and the change after it go
-  // together.
-  Timer {
-    interval: 5 * 60000
-    repeat: true
-    running: calendars.synced
-    onTriggered: calendars.sync()
+  // The lock's service (Service.qml sets it), and whether the computer runs
+  // on its battery, as UPower says; properties of their own so that a test
+  // can set them, as UPower cannot be faked.
+  property var lock: null
+  property bool onBattery: UPower.onBattery
+
+  // Every five minutes, fifteen on battery, where each sync wakes the Wi-Fi
+  // for every account; none under the lock, where nobody sees them. The
+  // first is the login's (atLogin), so the rounds count from the start. A
+  // property, for tests/qml/calendar-rounds-test.qml.
+  property Commons.Rounds rounds: Commons.Rounds {
+    period: (calendars.onBattery ? 15 : 5) * 60000
+    wanted: calendars.synced
+    lock: calendars.lock
+    last: Date.now()
+    onDue: calendars.sync()
   }
+  // A moment after an edit is in its file (Store's edited), so that a drag
+  // and the change after it go together.
   Timer {
     id: soon
     interval: 1500
     onTriggered: calendars.sync()
   }
+  // The network back. Quickshell's NetworkManager state, a property so
+  // that a test can say it instead. Back under the lock, the sync waits for
+  // the unlock.
+  property var networking: Networking
   Connections {
-    target: Networking
+    target: calendars.networking
     function onConnectivityChanged() {
-      if (Networking.connectivity === NetworkConnectivity.Full) calendars.sync()
+      if (calendars.networking.connectivity !== NetworkConnectivity.Full) return
+      if (calendars.rounds.away) calendars.rounds.missed()
+      else calendars.sync()
     }
   }
   // At login, once the list is read. Kept as a property:
