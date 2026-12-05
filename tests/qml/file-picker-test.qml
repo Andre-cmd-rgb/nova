@@ -95,12 +95,14 @@ ShellRoot {
   }
 
   // How many of the commands that read or watch a folder for a window
-  // (FolderList.qml) are alive: the processes of this test's home, found
-  // by their environment, whatever their parent now is.
+  // (FolderList.qml) are alive: this test's processes, whatever their
+  // parent now is, found by the runtime folder in their environment, which
+  // no other test has (the home's path is the tests' before it too, and a
+  // command one of them left running has it).
   property int listers: -1
   Process {
     id: listerCount
-    command: ["sh", "-c", "n=0; for e in $(grep -lxzF \"HOME=$HOME\" /proc/[0-9]*/environ 2>/dev/null); do "
+    command: ["sh", "-c", "n=0; for e in $(grep -lxzF \"XDG_RUNTIME_DIR=$XDG_RUNTIME_DIR\" /proc/[0-9]*/environ 2>/dev/null); do "
       + "p=${e%/environ}; p=${p#/proc/}; [ \"$p\" = $$ ] && continue; "
       + "case $(cat /proc/$p/comm 2>/dev/null) in find|head|sort|setpriv|sleep|stat) n=$((n + 1)) ;; "
       + "sh) case $(tr '\\0' '\\n' < /proc/$p/cmdline 2>/dev/null | sed -n 4p) in nova-folder*) n=$((n + 1)) ;; esac ;; esac; done; echo $n"]
