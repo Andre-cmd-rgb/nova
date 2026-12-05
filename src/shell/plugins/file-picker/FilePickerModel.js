@@ -106,19 +106,55 @@ function plainPath(path) {
   return absolute(path) && path.split("/").indexOf("..") < 0
 }
 
-// The characters that turn or hide the text around them, unseen: the marks
-// that set the direction of what follows, the spaces of no width, the line
-// and paragraph separators, the byte order mark, the soft hyphen and the
-// invisible tags (filechooser.rs's unseen()). Persian's and emoji's joiners
-// (U+200C, U+200D) turn nothing and stay.
-var UNSEEN = /[\u0000-\u001f\u007f-\u009f\u00ad\u061c\u180e\u200b\u200e\u200f\u2028-\u202e\u2060-\u2064\u2066-\u2069\ufeff]|\udb40[\udc01\udc20-\udc7f]/
+// The characters shown as nothing, from and to: Unicode's default
+// ignorables but for Persian's and emoji's joiners (U+200C, U+200D) and the
+// selector of an emoji's picture (U+FE0F); among them the marks that set
+// the direction of what follows, the spaces of no width, the soft hyphen
+// and the invisible tags. nova-sessiond's table, kind.rs's INVISIBLE (the
+// one nova-theme and the portal's card use too), is the same, which a test
+// of filechooser.rs's checks.
+var INVISIBLE = [
+  [0x00AD, 0x00AD],
+  [0x034F, 0x034F],
+  [0x061C, 0x061C],
+  [0x115F, 0x1160],
+  [0x17B4, 0x17B5],
+  [0x180B, 0x180F],
+  [0x200B, 0x200B],
+  [0x200E, 0x200F],
+  [0x202A, 0x202E],
+  [0x2060, 0x206F],
+  [0x3164, 0x3164],
+  [0xFE00, 0xFE0E],
+  [0xFEFF, 0xFEFF],
+  [0xFFA0, 0xFFA0],
+  [0xFFF0, 0xFFF8],
+  [0x1BCA0, 0x1BCA3],
+  [0x1D173, 0x1D17A],
+  [0xE0000, 0xE0FFF]
+]
+
+// Whether <name> has a character that is a control code, a line break or a
+// space other than the space, or shown as nothing (INVISIBLE): what the
+// window could not show as it is.
+function unseen(name) {
+  return codePoints(name).some(function (code) {
+    return code < 0x20 || (code >= 0x7f && code <= 0x9f) || SPACES.indexOf(code) >= 0
+      || INVISIBLE.some(function (r) { return code >= r[0] && code <= r[1] })
+  })
+}
+
+// Unicode's spaces and line breaks but the space and the control codes, as
+// Rust's char::is_whitespace has them.
+var SPACES = [0xa0, 0x1680, 0x2000, 0x2001, 0x2002, 0x2003, 0x2004, 0x2005, 0x2006, 0x2007, 0x2008, 0x2009, 0x200a,
+  0x2028, 0x2029, 0x202f, 0x205f, 0x3000]
 
 // A plain file's name, as nova-sessiond holds an app's names to it: not
 // empty, no dot-file's (.gitconfig), no "/", no longer than a file's, and no
-// control code or mark that turns or hides text.
+// character the window could not show as it is (unseen).
 function plainName(name) {
   return typeof name === "string" && name !== "" && name.charAt(0) !== "." && name.indexOf("/") < 0
-    && name.length <= 255 && !UNSEEN.test(name)
+    && name.length <= 255 && !unseen(name)
 }
 
 function list(value) {

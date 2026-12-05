@@ -515,6 +515,13 @@ mod tests {
         assert_eq!(one_line("Playing\tvideo\n", 120), "Playing video");
         assert_eq!(one_line("  a\u{7}b\u{200B}c  ", 120), "a b c");
         assert_eq!(one_line("\u{2028}x\u{85}y", 120), "x y");
+        // Whatever the shared table has shown as nothing (R153): a Hangul
+        // filler, a text selector, a musical format mark; the joiner of an
+        // emoji stays.
+        assert_eq!(
+            one_line("a\u{3164}b\u{FE0E}c\u{1D173}d 👩\u{200D}💻", 120),
+            "a b c d 👩\u{200D}💻"
+        );
         assert_eq!(one_line(&"é".repeat(200), 120).chars().count(), 120);
         assert_eq!(one_line("", 120), "");
     }

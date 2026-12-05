@@ -418,26 +418,14 @@ fn bytes_text(value: Option<&Value>) -> String {
     String::from_utf8(bytes).unwrap_or_default()
 }
 
-/// Whether <c> changes how the text around it is shown, or hides: the marks
-/// that set the direction of what follows (U+202E shows
-/// "invoice\u{202E}fdp.desktop" as "invoicepotksed.pdf"), the spaces and
-/// joiners of no width (two names the same to the eye), the line and
-/// paragraph separators, the byte order mark, the soft hyphen and the
-/// invisible tags. The joiners of Persian words and of emoji (U+200C,
-/// U+200D) change no order and stay.
-pub fn unseen(c: char) -> bool {
-    matches!(c,
-        '\u{AD}' | '\u{61C}' | '\u{180E}' | '\u{200B}' | '\u{200E}' | '\u{200F}'
-        | '\u{2028}'..='\u{202E}' | '\u{2060}'..='\u{2064}' | '\u{2066}'..='\u{2069}'
-        | '\u{FEFF}' | '\u{E0001}' | '\u{E0020}'..='\u{E007F}')
-}
-
 /// Why <name> is no name a save goes under, or none for a plain file's
 /// name: a dot-file's is refused (the settings Nova and other programs keep
 /// in home, such as ~/.bashrc, run at the next login), as is one with a "/"
 /// (a path, not a name), an empty one, one too long for a file, or one with
-/// a control code or a mark that turns or hides text (unseen()), which the
-/// window could not show as it is. SaveFiles' names are held to it, and so
+/// a control code, a line break or a space other than the space, or a
+/// character shown as nothing (common.rs's invisible(): a mark that turns
+/// the text, a space of no width), which the window could not show as it
+/// is. SaveFiles' names are held to it, and so
 /// is the name SaveFile suggests (current_name, current_file's), or none is.
 fn name_problem(name: &str) -> Option<&'static str> {
     if name.is_empty() {
@@ -450,7 +438,9 @@ fn name_problem(name: &str) -> Option<&'static str> {
         Some("a name longer than a file's")
     } else if name.chars().any(char::is_control) {
         Some("a name with a control code")
-    } else if name.chars().any(unseen) {
+    } else if name.chars().any(|c| c.is_whitespace() && c != ' ') {
+        Some("a name with a line break or a space other than the space")
+    } else if name.chars().any(crate::kind::invisible) {
         Some("a name with a mark that turns or hides text")
     } else {
         None
@@ -2229,6 +2219,48 @@ mod tests {
         assert_eq!(p.filters.len(), GLOBS / (2 * 333 + 1));
     }
 
+    /// The shell's model, FilePickerModel.js, as the repository has it.
+    fn shell_model() -> String {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../shell/plugins/file-picker/FilePickerModel.js");
+        fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
+    }
+
+    /// The number a line "var <name> = <number>" of <model> gives.
+    fn shell_number(model: &str, name: &str) -> usize {
+        let line = format!("var {name} = ");
+        let rest = model
+            .lines()
+            .find_map(|l| l.strip_prefix(&line))
+            .unwrap_or_else(|| panic!("no {name} in FilePickerModel.js"));
+        rest.trim().parse().unwrap()
+    }
+
+    /// The shell holds an app's names and globs to the rules nova-sessiond
+    /// does: the one table of characters shown as nothing, and the same
+    /// numbers (R153).
+    #[test]
+    fn the_shell_holds_names_and_globs_to_the_same_rules() {
+        let model = shell_model();
+        let start = model
+            .find("var INVISIBLE = [")
+            .expect("INVISIBLE in FilePickerModel.js");
+        let table = &model[start..start + model[start..].find("\n]").unwrap()];
+        let hex = |s: &str| u32::from_str_radix(s.trim().trim_start_matches("0x"), 16).unwrap();
+        let shell: Vec<(u32, u32)> = table
+            .lines()
+            .skip(1)
+            .map(|l| {
+                let pair = l.trim().trim_end_matches(',').trim_matches(['[', ']']);
+                let (from, to) = pair.split_once(',').unwrap();
+                (hex(from), hex(to))
+            })
+            .collect();
+        assert_eq!(shell, crate::kind::INVISIBLE);
+        assert_eq!(shell_number(&model, "GLOB_WILDCARDS"), GLOB_WILDCARDS);
+        assert_eq!(shell_number(&model, "GLOB_LENGTH"), GLOB_LENGTH);
+    }
+
     /// A glob costly to match is dropped: more than `GLOB_WILDCARDS`
     /// wildcards, or longer than `GLOB_LENGTH` (R153: 64 globs of "*?"
     /// twenty times held the shell 33 s as its window closed).
@@ -2399,6 +2431,15 @@ mod tests {
             "\u{2066}x",
             "\u{FEFF}y",
             "line\u{2028}break",
+            // The rest of Unicode's ignorables, and spaces of other kinds
+            // (R153).
+            "a\u{3164}b",
+            "a\u{FE0E}b",
+            "a\u{034F}b",
+            "a\u{115F}b",
+            "a\u{E0041}b",
+            "a\u{1D173}b",
+            "a\u{A0}b",
         ];
         for name in [".gitconfig", ".config"].iter().chain(&turned) {
             assert_eq!(
@@ -2424,11 +2465,13 @@ mod tests {
             path_bytes(&format!("{home}/{}", turned[0])),
         )]);
         assert_eq!((p.name.as_str(), p.select.as_str()), ("", ""));
-        // Persian's and emoji's joiners turn nothing.
+        // Persian's and emoji's joiners turn nothing, nor an emoji's
+        // picture selector.
         for plain in [
             "Invoice.pdf",
             "نامه\u{200C}ها.txt",
             "👩\u{200D}💻 notes.txt",
+            "\u{2764}\u{FE0F}.txt",
         ] {
             assert_eq!(save(vec![("current_name", Value::str(plain))]).name, plain);
             assert!(save_files(&files_value(&[plain])).is_ok(), "{plain:?}");

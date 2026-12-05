@@ -27,18 +27,58 @@ pub fn named(path: &Path) -> bool {
         .is_some_and(|e| NAMES.contains(&e.to_ascii_lowercase().as_str()))
 }
 
+/// The characters shown as nothing, from and to, each pair a range:
+/// Unicode's Default_Ignorable_Code_Point (17.0) but for the joiners of
+/// Persian words and of emoji (U+200C, U+200D) and the selector of an
+/// emoji's picture (U+FE0F), which hide nothing a reader misses. Among them
+/// are the marks that set the direction of what follows (U+202E shows
+/// "invoice\u{202E}fdp.desktop" as "invoicepotksed.pdf"), the spaces of no
+/// width (two names the same to the eye), the Hangul fillers, the soft
+/// hyphen and the invisible tags. It is the one table of them: for what
+/// shows as itself here (the portal's card, a copy's name, nova-sessiond's
+/// list of what keeps the screen on), for the names nova-sessiond's file
+/// chooser takes, and for the file picker's window, which holds names to the
+/// same table (FilePickerModel.js's INVISIBLE); a test of filechooser.rs's
+/// checks the two are one.
+pub const INVISIBLE: &[(u32, u32)] = &[
+    (0x00AD, 0x00AD),
+    (0x034F, 0x034F),
+    (0x061C, 0x061C),
+    (0x115F, 0x1160),
+    (0x17B4, 0x17B5),
+    (0x180B, 0x180F),
+    (0x200B, 0x200B),
+    (0x200E, 0x200F),
+    (0x202A, 0x202E),
+    (0x2060, 0x206F),
+    (0x3164, 0x3164),
+    (0xFE00, 0xFE0E),
+    (0xFEFF, 0xFEFF),
+    (0xFFA0, 0xFFA0),
+    (0xFFF0, 0xFFF8),
+    (0x1BCA0, 0x1BCA3),
+    (0x1D173, 0x1D17A),
+    (0xE0000, 0xE0FFF),
+];
+
+/// Whether <c> is shown as nothing (`INVISIBLE`).
+pub fn invisible(c: char) -> bool {
+    let c = c as u32;
+    INVISIBLE.iter().any(|&(from, to)| (from..=to).contains(&c))
+}
+
 /// Whether <c> shows as itself, as Python's str.isprintable() has it, near
 /// enough: no control character (a line break, a terminal's escape), no
-/// space but the space, no mark that turns text around (U+202E shows what
-/// follows it backwards) or has no width, nothing private or unassigned,
-/// which shows as a box. as_shown() is how it is used.
+/// space but the space, nothing shown as nothing (`INVISIBLE`: a mark that
+/// turns text around, U+202E showing what follows it backwards, or has no
+/// width), no other format mark, nothing private, which shows as a box.
+/// as_shown() is how it is used.
 pub fn shows_as_itself(c: char) -> bool {
     !(c.is_control()
         || (c.is_whitespace() && c != ' ')
+        || invisible(c)
         || matches!(c as u32,
-            0xAD | 0x600..=0x605 | 0x61C | 0x6DD | 0x70F | 0x180E | 0x200B..=0x200F | 0x202A..=0x202E
-            | 0x2060..=0x206F | 0xFEFF | 0xFFF9..=0xFFFB | 0xE000..=0xF8FF | 0xF0000..=0x10FFFF
-            | 0xE0001 | 0xE0020..=0xE007F))
+            0x600..=0x605 | 0x6DD | 0x70F | 0xFFF9..=0xFFFB | 0xE000..=0xF8FF | 0xF0000..=0x10FFFF))
 }
 
 /// What a file's first bytes say it is, of the pictures Nova shows.
@@ -154,6 +194,37 @@ mod tests {
             .map(|c| as_shown(c).unwrap_or('_'))
             .collect();
         assert_eq!(shown, "1.00.00 PM a b c d_e_f_g");
+    }
+
+    #[test]
+    fn invisible_characters_are_unicodes_ignorables_but_three() {
+        for c in [
+            '\u{AD}',
+            '\u{200B}',
+            '\u{202E}',
+            '\u{2066}',
+            '\u{3164}',
+            '\u{FE0E}',
+            '\u{FEFF}',
+            '\u{E0041}',
+            '\u{1D173}',
+        ] {
+            assert!(invisible(c), "U+{:04X}", c as u32);
+        }
+        for c in [
+            'a',
+            ' ',
+            '\u{200C}',
+            '\u{200D}',
+            '\u{FE0F}',
+            '\u{1F600}',
+            'ی',
+        ] {
+            assert!(!invisible(c), "U+{:04X}", c as u32);
+        }
+        // In order, apart, each from no further than to.
+        assert!(INVISIBLE.windows(2).all(|w| w[0].1 + 1 < w[1].0));
+        assert!(INVISIBLE.iter().all(|(from, to)| from <= to));
     }
 
     #[test]
