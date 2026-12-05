@@ -67,12 +67,35 @@ dirs_file() { # lines
   [ "$status" -eq 2 ]
 }
 
+# What in <folder>... reads user-dirs.dirs other than through nova-user-dir:
+# a line that sources it; xdg-user-dir, which sources it; and a shell script
+# that names it outside a comment (f=~/.config/user-dirs.dirs; . "$f"),
+# nova-user-dir itself aside.
+reads_user_dirs() { # folder...
+  local file
+  grep -rnE '(^|[;&|[:space:]])(source|\.)[[:space:]]+[^#]*user-dirs\.dirs' "$@" || true
+  grep -rnE '(^|[^-[:alnum:]_.])xdg-user-dir([^-[:alnum:]_]|$)' "$@" || true
+  while IFS= read -r file; do
+    [[ $file != */src/cli/bin/nova-user-dir ]] || continue
+    if [[ $file == *.sh || $file == *.bash ]] || head -n 1 -- "$file" | grep -qE '^#!.*(bash|sh)([[:space:]]|$)'; then
+      echo "$file: names user-dirs.dirs"
+    fi
+  done < <(grep -rlE '^[^#]*user-dirs\.dirs' "$@")
+}
+
 # Nova's scripts read user-dirs.dirs through nova-user-dir alone: sourced, the
 # file runs as a script, and a Flatpak given ~/.config may write it.
-@test "no script of Nova's sources user-dirs.dirs" {
-  run grep -rnE '(^|[;&|[:space:]])(source|\.)[[:space:]]+[^#]*user-dirs\.dirs' \
-    "$REPO_ROOT/src" "$REPO_ROOT/data" "$REPO_ROOT/installer" "$REPO_ROOT/tools"
-  [ "$status" -eq 1 ]
+@test "no script of Nova's sources user-dirs.dirs, or runs xdg-user-dir, which does" {
+  # Each way is caught, and nothing else.
+  mkdir "$SCRATCH/plant"
+  printf '#!/bin/bash\n. "$HOME/.config/user-dirs.dirs"\n' >"$SCRATCH/plant/sourced"
+  printf '#!/bin/bash\npictures=$(xdg-user-dir PICTURES)\n' >"$SCRATCH/plant/asked"
+  printf '#!/bin/sh\nf=${XDG_CONFIG_HOME:-~/.config}/user-dirs.dirs\n. "$f"\n' >"$SCRATCH/plant/named"
+  printf '#!/bin/bash\n# user-dirs.dirs, read by nova-user-dir\nxdg-user-dirs-update\n' >"$SCRATCH/plant/fine"
+  printf 'fs::read_to_string(config.join("user-dirs.dirs"))\n' >"$SCRATCH/plant/fine.rs"
+  run reads_user_dirs "$SCRATCH/plant"
+  [ "$(cut -d: -f1 <<<"$output" | sort -u | sed 's|.*/||')" = "$(printf '%s\n' asked named sourced)" ]
+  run reads_user_dirs "$REPO_ROOT/src" "$REPO_ROOT/data" "$REPO_ROOT/installer" "$REPO_ROOT/tools"
   [ -z "$output" ]
 }
 
