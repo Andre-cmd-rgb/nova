@@ -103,17 +103,16 @@ SWAP
 }
 
 @test "a link at the name a screenshot will have is not written through: it gets another name" {
-  local at name
   echo 'my notes' >"$SCRATCH/victim"
   mkdir -p "$HOME/Shots"
-  for at in 0 1 2 3; do
-    name=screenshot-$(date -d "+$at seconds" +%Y-%m-%d_%H-%M-%S).png
-    ln -s "$SCRATCH/victim" "$HOME/Shots/$name"
-  done
+  # The clock stood still: the name it will have is known, not raced on a
+  # busy machine.
+  stub date 'if [[ $* == "+%Y-%m-%d_%H-%M-%S" ]]; then echo 2026-12-05_10-00-00; else exec /usr/bin/date "$@"; fi'
+  ln -s "$SCRATCH/victim" "$HOME/Shots/screenshot-2026-12-05_10-00-00.png"
   run shot region save
   [ "$status" -eq 0 ]
   [ "$(cat "$SCRATCH/victim")" = 'my notes' ]
-  [[ $output == "$HOME"/Shots/screenshot-*-2.png && -f $output && ! -L $output ]]
+  [[ $output == "$HOME"/Shots/screenshot-2026-12-05_10-00-00-2.png && -f $output && ! -L $output ]]
   [ "$(cat "$output")" = PNG ]
 }
 
