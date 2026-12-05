@@ -47,8 +47,6 @@ root=$(cd -- "$(dirname -- "$0")/.." && pwd)
 # finding. This file itself is not checked: its list and its pattern name the
 # cache.
 ALLOWED=$(cat <<'LIST'
-src/cli/bin/nova-update	local cache=${XDG_CACHE_HOME:-$HOME/.cache}/nova	update-build, the folder an update's apps are built in, until it moves out of the cache
-src/apps/bin/nova-apps-job	cache=${XDG_CACHE_HOME:-$HOME/.cache}/nova	apps-build, the folder the App Center builds an app in, until it moves out of the cache
 installer/nova-usb	CACHE_ROOT=${XDG_CACHE_HOME:-$USB_HOME/.cache} CACHE_BELOW=nova/usb	the stick's download, gigabytes, which the runtime folder has no room for: each folder entered with no link followed, each file written to a new one of its own, and the ISO checked against Nova's signature
 src/shell/plugins/panels/network/bin/join-enterprise	edited=$(LC_ALL=C XDG_CACHE_HOME=/dev/null INPUTRC=/dev/null nmcli connection edit uuid "$u" < <(told 8>&- 9>&-) 2>&1) || stop	points nmcli's history at /dev/null, so that nmcli keeps none
 src/theme/src/paths.rs	cache: xdg("XDG_CACHE_HOME", ".cache"),	the theme's previews, thumbnails and adaptive palette, until they move out of the cache

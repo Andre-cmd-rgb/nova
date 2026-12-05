@@ -108,14 +108,14 @@ lint_tree() {
 
 @test "a listed file may use the cache on its listed line alone, wherever the lint is run from" {
   lint_tree
-  printf '#!/bin/bash\nset -euo pipefail\n  local cache=${XDG_CACHE_HOME:-$HOME/.cache}/nova\nmore=$HOME/.cache/more\n' >"$tree/src/cli/bin/nova-update"
-  run bash -c 'cd / && "$1" "$2"' _ "$tree/tools/lint-cache" "$tree/src/cli/bin/nova-update"
+  printf '#!/bin/bash\nset -euo pipefail\n  cache=${XDG_CACHE_HOME:-$HOME/.cache}\nmore=$HOME/.cache/more\n' >"$tree/tools/latency-check"
+  run bash -c 'cd / && "$1" "$2"' _ "$tree/tools/lint-cache" "$tree/tools/latency-check"
   [ "$status" -eq 1 ]
   [ "${#lines[@]}" -eq 1 ]
-  [[ ${lines[0]} == "$tree/src/cli/bin/nova-update:4:more=\$HOME/.cache/more (the cache, "* ]]
+  [[ ${lines[0]} == "$tree/tools/latency-check:4:more=\$HOME/.cache/more (the cache, "* ]]
   # The same line in a file not listed is a finding.
-  cp "$tree/src/cli/bin/nova-update" "$tree/src/cli/bin/nova-other"
-  run "$tree/tools/lint-cache" "$tree/src/cli/bin/nova-other"
+  cp "$tree/tools/latency-check" "$tree/tools/latency-other"
+  run "$tree/tools/lint-cache" "$tree/tools/latency-other"
   [ "${#lines[@]}" -eq 2 ]
   # And the real tree's own listed file passes.
   run "$LINT" "$REPO_ROOT/installer/nova-usb"
@@ -127,7 +127,7 @@ lint_tree() {
   # One listed whose line is still there, one whose line is gone, and a
   # new use, not listed.
   printf '#!/bin/bash\nset -euo pipefail\n  CACHE_ROOT=${XDG_CACHE_HOME:-$USB_HOME/.cache} CACHE_BELOW=nova/usb\n' >"$tree/installer/nova-usb"
-  printf '#!/bin/bash\nset -euo pipefail\nlocal cache=$XDG_STATE_HOME/nova\n' >"$tree/src/cli/bin/nova-update"
+  printf '#!/bin/bash\nset -euo pipefail\ncache=$XDG_STATE_HOME/nova\n' >"$tree/tools/latency-check"
   printf '#!/bin/bash\nset -euo pipefail\ndir=$HOME/.cache/new\n' >"$tree/src/apps/bin/nova-apps-new"
   # The shell's, the units' and packaging's are checked too; a tracked
   # link, which may lead nowhere here, is not.
@@ -145,7 +145,7 @@ lint_tree() {
   [[ $output == *'data/systemd/user/nova-new.service:2:ExecStart=/usr/bin/nova-new %C/new (the cache, '* ]]
   [[ $output == *'packaging/nova/nova.install:2:  rm -f /home/*/.cache/nova/new (the cache, '* ]]
   [[ $output != *gone.service* ]]
-  [[ $output == *'src/cli/bin/nova-update: listed in tools/lint-cache with a line it no longer has, or no longer uses the cache on: local cache=${XDG_CACHE_HOME:-$HOME/.cache}/nova: take it off the list'* ]]
+  [[ $output == *'tools/latency-check: listed in tools/lint-cache with a line it no longer has, or no longer uses the cache on: cache=${XDG_CACHE_HOME:-$HOME/.cache}: take it off the list'* ]]
   [[ $output == *"src/theme/src/paths.rs: listed in tools/lint-cache, and gone: take it off the list"* ]]
   [[ $output != *"installer/nova-usb"* ]]
 }
