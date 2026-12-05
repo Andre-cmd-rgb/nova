@@ -1,6 +1,6 @@
 # A release candidate twice a month, on the 1st and the 15th: CI on main, and
-# the App Center's recipes and Nova's qt6-svg on the snapshot the release
-# will pin, then the next candidate tag (tools/release-next), built against
+# the App Center's recipes, Nova's qt6-svg and Nova's Hyprland on the
+# snapshot the release will pin, then the next candidate tag (tools/release-next), built against
 # yesterday's Arch snapshot and published as a pre-release, which only
 # systems already on a pre-release follow. Once it has been tested on the
 # machines, promote.yml makes it the release. See docs/releasing.md.
@@ -76,6 +76,41 @@ jobs:
       arch_date: ${{ needs.date.outputs.arch_date }}
       stop: ${{ inputs.arch_qt6_svg != true }}
 
+  # Arch's Hyprland on that snapshot is one Nova's may take the place of
+  # (tools/hyprland-check): a later build of Arch's whose recipe changed
+  # fails the release's hyprland job, hours after the tag, so it stops the
+  # run here; another version, which the release ships as Arch's, is a
+  # warning.
+  hyprland:
+    needs: date
+    runs-on: ubuntu-latest
+    container: archlinux:base-devel@sha256:949ecb1661609ab7e8f6854ba03efd62792e7a796313738e94b040c095c20d91
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+      - name: Arch's Hyprland is one Nova's may take the place of
+        env:
+          ARCH_DATE: ${{ needs.date.outputs.arch_date }}
+        run: |
+          tools/ci-setup --date "$ARCH_DATE"
+          git config --system --add safe.directory "$GITHUB_WORKSPACE"
+          # 3 is a recipe changed, the PKGBUILD's to move onto; 1 another
+          # version; any other failure is no answer (tools/hyprland-check
+          # said why), which fails the run too.
+          status=0
+          why=$(tools/hyprland-check) || status=$?
+          case $status in
+            0) echo "$why" ;;
+            1) echo "::warning title=Nova's Hyprland::$why; the release will have Arch's, without Nova's patches" ;;
+            3)
+              echo "::error title=Nova's Hyprland::$why; the release would fail on it: move packaging/hyprland onto Arch's build (docs/releasing.md)"
+              exit 1
+              ;;
+            *) exit "$status" ;;
+          esac
+
   # Nova Ad Block's filter lists are brought up to date before each
   # candidate: none ships lists more than three weeks old, or an extension
   # changed since the last tag at a version Chrome would not take. A job of
@@ -94,7 +129,7 @@ jobs:
         run: tools/adblock-lists --check-version
 
   tag:
-    needs: [ci, recipes, qt6-svg, adblock]
+    needs: [ci, recipes, qt6-svg, hyprland, adblock]
     runs-on: ubuntu-latest
     permissions:
       contents: write

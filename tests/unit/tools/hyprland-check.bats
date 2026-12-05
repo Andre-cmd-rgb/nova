@@ -119,15 +119,15 @@ pkgrel() { sed -n 's/^pkgrel=//p' "$SCRATCH/packaging/hyprland/PKGBUILD"; }
   [ "$(pkgrel)" = 2.10 ]
 }
 
-@test "a later pkgrel of Arch's that changed its recipe is not Nova's: a build of the older one, numbered after it, would take its place" {
+@test "a later pkgrel of Arch's that changed its recipe is not Nova's, and says the PKGBUILD is to move onto it (3)" {
   # Arch's 0.54.2-2 replaced gcc-libs among the dependencies; a build of
   # 0.54.2-1's recipe as 2.x would have replaced Arch's with the old ones.
   run check 0.57.2-3 --write
-  [ "$status" -eq 1 ]
+  [ "$status" -eq 3 ]
   [ "$output" = "hyprland-check: Arch's Hyprland is 0.57.2-3, whose packaging is not the one of 0.57.2-1, the build packaging/hyprland is made from (PKGBUILD): not Nova's, until packaging/hyprland is moved onto it (docs/packaging.md, hyprland)" ]
   [ "$(pkgrel)" = 1.10 ]
   run check 0.57.2-4
-  [ "$status" -eq 1 ]
+  [ "$status" -eq 3 ]
   [[ $output == *"0.57.2-1, the build packaging/hyprland is made from (PKGBUILD, fix-crash.patch): not Nova's"* ]]
 }
 
@@ -145,7 +145,7 @@ pkgrel() { sed -n 's/^pkgrel=//p' "$SCRATCH/packaging/hyprland/PKGBUILD"; }
   arch_build 0.57.2-6 'upgpkg: 0.57.2-6'
   git -C "$SCRATCH/arch.git" fetch -q "$SCRATCH/arch-work" 'refs/tags/*:refs/tags/*'
   run check 0.57.2-6
-  [ "$status" -eq 1 ]
+  [ "$status" -eq 3 ]
   [[ $output == *"not the one of 0.57.2-4, the build packaging/hyprland is made from (PKGBUILD)"* ]]
 }
 
@@ -155,6 +155,8 @@ pkgrel() { sed -n 's/^pkgrel=//p' "$SCRATCH/packaging/hyprland/PKGBUILD"; }
   [ "$status" -eq 0 ]
   [ "$output" = "hyprland-check: Arch's Hyprland is 0.57.2-1, a rebuild of 0.57.2-2, the build packaging/hyprland is made from: Nova's is 0.57.2-1.11" ]
   [ "$(pkgrel)" = 1.11 ]
+  # An earlier build of another recipe (a snapshot older than the PKGBUILD's
+  # build) is not one to move onto: a release ships it as Arch's (1).
   recipe 0.57.2 4.11
   run check 0.57.2-3
   [ "$status" -eq 1 ]
@@ -280,17 +282,47 @@ EOF
   grep -qx 'build-package packaging/hyprland out/pkgs pkgrel=2.10' "$SCRATCH/calls"
 }
 
-@test "the release builds nothing on a later pkgrel whose recipe changed, or another version, and says so" {
-  local version
+@test "the release ships Arch's on another version, and says so" {
   take_step release.yml hyprland 'Build hyprland'
-  for version in 0.57.2-3 0.58.0-1; do
-    rm -f "$SCRATCH/calls"
-    run run_step "$version"
-    [ "$status" -eq 0 ]
-    [[ $output == "::warning::hyprland-check: Arch's Hyprland is $version, "*"; this release has Arch's, without Nova's patches (xwayland:scale among them)" ]]
-    fails grep -q '^build-package' "$SCRATCH/calls"
-    [ "$(pkgrel)" = 1.10 ]
-  done
+  run run_step 0.58.0-1
+  [ "$status" -eq 0 ]
+  [[ $output == "::warning::hyprland-check: Arch's Hyprland is 0.58.0-1, "*"; this release has Arch's, without Nova's patches (xwayland:scale among them)" ]]
+  fails grep -q '^build-package' "$SCRATCH/calls"
+  [ "$(pkgrel)" = 1.10 ]
+}
+
+# Moving the PKGBUILD onto Arch's later build is a change to it alone, and
+# Arch's in its place would drop every patch of Nova's.
+@test "the release fails on a later build of Arch's whose recipe changed, rather than ship it without Nova's patches" {
+  take_step release.yml hyprland 'Build hyprland'
+  run run_step 0.57.2-3
+  [ "$status" -eq 1 ]
+  [[ $output == "::error::hyprland-check: Arch's Hyprland is 0.57.2-3, whose packaging is not the one of 0.57.2-1, "*"; a release does not ship Arch's for a recipe changed, without Nova's patches: move packaging/hyprland onto it (docs/releasing.md)" ]]
+  fails grep -q '^build-package' "$SCRATCH/calls"
+  [ "$(pkgrel)" = 1.10 ]
+}
+
+@test "a candidate stops before its tag on a later build of Arch's whose recipe changed, and only warns of another version" {
+  take_step candidate.yml hyprland "Arch's Hyprland is one Nova's may take the place of"
+  workflow_step candidate.yml hyprland "Arch's Hyprland is one Nova's may take the place of" | grep -qF 'ARCH_DATE: ${{ needs.date.outputs.arch_date }}'
+  # The tag waits for it.
+  grep -qE '^    needs: \[.*\bhyprland\b.*\]$' <(sed -n '/^  tag:$/,/^  [a-z0-9-]*:$/p' "$REPO_ROOT/.github/workflows/candidate.yml")
+  ARCH_DATE=2026/12/01 run run_step 0.57.2-3
+  [ "$status" -eq 1 ]
+  [[ $output == "::error title=Nova's Hyprland::hyprland-check: Arch's Hyprland is 0.57.2-3, "*"; the release would fail on it: move packaging/hyprland onto Arch's build (docs/releasing.md)" ]]
+  grep -qx 'ci-setup --date 2026/12/01' "$SCRATCH/calls"
+  grep -qx "git config --system --add safe.directory $SCRATCH" "$SCRATCH/calls"
+  [ "$(pkgrel)" = 1.10 ]
+  ARCH_DATE=2026/12/01 run run_step 0.58.0-1
+  [ "$status" -eq 0 ]
+  [[ $output == "::warning title=Nova's Hyprland::hyprland-check: Arch's Hyprland is 0.58.0-1, "*"; the release will have Arch's, without Nova's patches" ]]
+  ARCH_DATE=2026/12/01 run run_step 0.57.2-2
+  [ "$status" -eq 0 ]
+  [[ $output == "hyprland-check: Arch's Hyprland is 0.57.2-2, a rebuild of 0.57.2-1, "* ]]
+  [ "$(pkgrel)" = 1.10 ]
+  rm -rf -- "$SCRATCH/arch.git"
+  ARCH_DATE=2026/12/01 run run_step 0.57.2-2
+  [ "$status" -eq 2 ]
 }
 
 @test "without an answer the release fails, rather than release Arch's" {
