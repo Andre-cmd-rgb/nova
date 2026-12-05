@@ -761,6 +761,12 @@ STUB
   [ ! -L "$dir/release.toml.sig" ]
   [ "$(cat "$dir/nova-1.0.0-x86_64.iso")" = 'an ISO' ]
   [ ! -e "$SCRATCH/resumed" ]
+  # An older nova usb's parts, links or files, are gone.
+  [ -z "$(find "$dir" -name '*.part')" ]
+  printf 'half an ISO' >"$dir/nova-1.0.0-x86_64.iso.part"
+  run fetch_release
+  [ "$status" -eq 0 ]
+  [ ! -e "$dir/nova-1.0.0-x86_64.iso.part" ]
   # Nothing of the writing left beside them; a part of a download killed
   # midway, of a process that is gone, goes at the next.
   [ -z "$(find "$dir" -name '.nova-*')" ]
