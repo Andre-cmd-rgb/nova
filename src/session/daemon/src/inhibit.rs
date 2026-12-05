@@ -770,6 +770,7 @@ mod tests {
             home,
             patience: Duration::from_millis(200),
             system_bus: Some(system.address.clone()),
+            runtime: None,
         };
         duty(&session.address, &ctx, crate::idle::serve);
         let (address, portal_ctx) = (session.address.clone(), ctx.clone());
