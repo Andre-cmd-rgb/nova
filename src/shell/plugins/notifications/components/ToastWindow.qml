@@ -5,17 +5,18 @@ import Quickshell.Wayland
 import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
+import "../NotificationLogic.js" as Notes
 
 // One screen's toasts, newest at the top, in its top right corner below the
 // bar. The window covers the screen and keeps its size, so the
 // compositor never stretches an old frame as toasts come and go; it takes no
 // keys, and the pointer only over the toasts.
 //
-// At most the service's shownAtOnce toasts show, the newest; the others
-// wait under them as a count ("3 more notifications"), and each is made,
-// its picture loaded and its time counted, only once it shows, as a toast
-// above it goes. An app may send any number, critical ones too, which never
-// run out: off the screen, each would still hold its picture.
+// The toasts the service shows show (its shown, shownAtOnce at most); the
+// others wait under them as a count ("3 more notifications"), and each is
+// made and its picture loaded only once it shows, as a toast above it goes.
+// An app may send any number, critical ones too, which never run out; the
+// service counts every toast's time, and keeps waitingAtMost waiting.
 PanelWindow {
   id: window
 
@@ -27,7 +28,7 @@ PanelWindow {
   readonly property int barRoom: (shell && shell.bar && !shell.bar.tucked ? Math.max(0, shell.bar.thickness)
     : Style.bar.sizeHorizontal) + Style.gapsOut
   // The toasts waiting below those shown.
-  readonly property int waiting: Math.max(0, service.toasts.count - service.shownAtOnce)
+  readonly property int waiting: Math.max(0, service.toasts.count - service.shownCount)
 
   visible: service.toasts.count > 0
   WlrLayershell.namespace: "nova-notifications"
@@ -70,7 +71,7 @@ PanelWindow {
         required property int progress
 
         Layout.alignment: Qt.AlignRight
-        active: index < window.service.shownAtOnce
+        active: window.service.shown[Notes.stem(slot)] === true
         visible: active
 
         sourceComponent: ToastCard {
