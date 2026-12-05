@@ -160,7 +160,7 @@ Notifications go to the history (Super+Shift+Alt+comma) instead of the screen. S
 
 ### Lock and screen off
 
-After five minutes unused the screen locks, with nothing before it. Settings → Lock Screen changes the time, or sets Never; so does `nova idle lock 10` (or `never`). An app that asks to keep the screen awake (a video call, a film) holds the lock off.
+After five minutes unused the screen locks, with nothing before it. Settings → Lock Screen changes the time, or sets Never; so does `nova idle lock 10` (or `never`). With Never the screen also stays on until you lock it, as it turns off only on the lock screen. An app that asks to keep the screen awake (a video call, a film) holds the lock off.
 
 On the lock screen the screen turns off five minutes after the lock or the last key when the computer is plugged in, and one minute after on battery; a key or the mouse lights it again. That is the same for every lock: at start, with Super+Ctrl+L, the lid and after the time unused. Settings → Lock Screen sets the two times, or Never; so does `nova idle screen-off plugged-in 10` (or `battery 2`, or `plugged-in never`).
 
