@@ -863,6 +863,43 @@ plug 0 1; usb_pm_battery
 chk "a USB-C charger alone, under either policy: awake" \
   "$(cat "$SYS_USB/3-1/power/control")" "on"
 
+# The desk looked at again as a display comes or goes (display_changed, from
+# 99-nova-power.rules' DRM change event): on battery alone, with input behind
+# a monitor's or a dock's hub, the policy is run again, whose battery run lets
+# that input sleep once no display is connected, and wakes it, its line gone
+# from the state file, as one is (recheck 168).
+systemctl() { echo "$*" >>"$T/started"; }
+desk() { cat "$SYS_USB"/{3-4.1,3-4.2,3-4.3.1}/power/control | paste -sd' '; }
+plug 0 0; rm -f "$USB_PM_STATE"
+echo connected >"$DRM/card2-DP-5/status"
+usb_pm_battery
+chk "at a desk on battery alone, its input awake" "$(desk)" "on on on"
+echo disconnected >"$DRM/card2-DP-5/status"
+display_changed
+chk "the display unplugged: the policy runs again" "$(cat "$T/started" 2>/dev/null)" "--no-block start nova-power.service"
+usb_pm_battery
+chk "  and the input behind the monitor's hub sleeps" "$(desk)" "auto auto auto"
+chk "    after the input delay"                     "$(cat "$SYS_USB/3-4.1/power/autosuspend_delay_ms")" "10000"
+echo connected >"$DRM/card2-DP-5/status"
+rm -f "$T/started"; display_changed
+chk "plugged in again: the policy runs again"      "$(cat "$T/started" 2>/dev/null)" "--no-block start nova-power.service"
+usb_pm_battery
+chk "  and that input is awake again"              "$(desk)" "on on on"
+chk "    with its delay as it was"                 "$(cat "$SYS_USB/3-4.1/power/autosuspend_delay_ms")" "2000"
+chk "  its lines gone"                             "$(grep -c '^3-4\.[123]' "$USB_PM_STATE")" "0"
+chk "  the others kept: a stick in the hub, the receiver in the laptop" \
+  "$(grep -c '^3-4\.4 \|^3-1 ' "$USB_PM_STATE")" "2"
+rm -f "$T/started"
+plug 1 0; display_changed
+chk "a display with a charger in: nothing runs"    "$(cat "$T/started" 2>/dev/null)" ""
+plug 0 0; USB_AUTOSUSPEND_ON_BAT=no display_changed
+chk "  nor with USB autosuspend off"               "$(cat "$T/started" 2>/dev/null)" ""
+echo a0 >"$SYS_USB/3-4/bmAttributes"; display_changed
+chk "  nor with no input behind such a hub"        "$(cat "$T/started" 2>/dev/null)" ""
+echo e0 >"$SYS_USB/3-4/bmAttributes"
+usb_pm_ac
+ppd_systemctl
+
 # ------------------------------------------------------- a display on the card
 #
 # A laptop's external ports can be the discrete card's (the P1's USB-C,

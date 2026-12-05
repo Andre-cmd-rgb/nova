@@ -74,3 +74,12 @@ ACTION=="remove", SUBSYSTEM=="typec|thunderbolt", ENV{DEVTYPE}=="typec_partner|t
 ACTION=="bind", SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", KERNEL=="*-*", \
   ATTR{[dmi/id]product_version}=="ThinkPad P1 Gen 4i", \
   RUN+="/usr/lib/nova/bin/nova-power usb-added $kernel"
+
+# A display connected or disconnected decides whether input behind a
+# monitor's or a dock's hub is a desk's, which stays awake on battery alone:
+# nova-power runs the policy again then, if that could change anything
+# (display_changed). The kernel says so by a change event of the card's, with
+# HOTPLUG set.
+ACTION=="change", SUBSYSTEM=="drm", ENV{HOTPLUG}=="1", \
+  ATTR{[dmi/id]product_version}=="ThinkPad P1 Gen 4i", \
+  RUN+="/usr/lib/nova/bin/nova-power display-changed"

@@ -120,6 +120,8 @@ Usage: nova power [command] [args]
                       a display on one of its ports keeps it on in either
   usb-added <dev>     on battery alone, let a USB device just plugged in autosuspend
                       (udev runs this)
+  display-changed     on battery alone, look again at the input at a desk as a
+                      display comes or goes (udev runs this)
   look <devpath>      something plugged into USB-C: the GPU's next run looks
                       for a display on the card (udev runs this)
   gpu-wait <pid>      the GPU's run once the desktop holding the card ends
@@ -1365,16 +1367,17 @@ usb_classes() {
 # connected. Any hub on the way up counts, as a hub can hang off a
 # monitor's. The display is what tells a desk from a bag: a travel hub that
 # can pass a charger through says it is self-powered too, whether a charger
-# is in it or not, and with no display on it is no desk. The limit: a
-# monitor whose USB cable goes in before its display cable, on battery
-# alone, has its keyboard and mouse sleep until the next charger plugged or
-# unplugged, as before there was a desk rule; one that charges the computer
-# keeps them awake as any charger does.
-usb_behind_desk_hub() {
+# is in it or not, and with no display on it is no desk. A display that
+# comes or goes has the policy look again (display_changed), so a monitor's
+# USB cable may go in before its display cable or after it.
+usb_behind_desk_hub() { external_display_connected && usb_behind_powered_hub "$1"; }
+
+# The hub half of it: a hub with a power supply of its own, not part of the
+# computer, anywhere on the way up.
+usb_behind_powered_hub() {
   local name=${1%/}
   name=${name##*/}
   local hub attributes
-  external_display_connected || return 1
   while [[ $name == *.* ]]; do
     name=${name%.*}
     hub=$SYS_USB/$name
@@ -1397,6 +1400,14 @@ external_display_connected() {
     [[ $(cat "$connector/status" 2>/dev/null) == connected ]] && return 0
   done
   return 1
+}
+
+# Whether a device is input as the battery's USB rules have it: HID or
+# Bluetooth, with no audio, which is never let sleep.
+usb_input() {
+  local classes
+  classes=$(usb_classes "$1")
+  ! grep -qx 01 <<<"$classes" && grep -qxE '03|e0' <<<"$classes"
 }
 
 # An input device behind a monitor's or a dock's hub stays awake on battery
@@ -1443,9 +1454,54 @@ usb_pm_battery() {
     [[ -e $USBHID_STATE ]] || cat "$USBHID_IGNORELED" >"$USBHID_STATE"
     echo 1 >"$USBHID_IGNORELED" 2>/dev/null
   fi
+  usb_pm_desk_awake
   touch "$USB_PM_STATE"
   for dev in "$SYS_USB"/*/; do
     usb_pm_device "$dev"
+  done
+  return 0
+}
+
+# Input at a desk that was let sleep before its display was connected (a
+# monitor's USB cable in first, or its display cable out and in again) is
+# awake again, and its line in the state file goes; the other lines stay.
+# The file is moved aside under a name of the run's own before it is read,
+# as usb_pm_put_all_back does: a line usb-added appends meanwhile lands in a
+# new file, beside the ones put back there.
+usb_pm_desk_awake() {
+  local name id delay taken=$USB_PM_STATE.desk.$BASHPID
+  [[ -s $USB_PM_STATE ]] && external_display_connected || return 0
+  mv -f "$USB_PM_STATE" "$taken" 2>/dev/null || return 0
+  while read -r name id delay; do
+    [[ -n $name ]] || continue
+    if usb_behind_powered_hub "$SYS_USB/$name" && usb_input "$SYS_USB/$name"; then
+      usb_pm_put_back "$name" "$id" "$delay"
+    else
+      printf '%s %s %s\n' "$name" "$id" "$delay" >>"$USB_PM_STATE"
+    fi
+  done <"$taken"
+  rm -f "$taken"
+  return 0
+}
+
+# udev's, as a display is connected or disconnected (99-nova-power.rules).
+# Input behind a monitor's or a dock's hub is a desk's while a display is
+# connected, and stays awake on battery; with no display it sleeps as any
+# other. So on battery alone, with input behind such a hub, the policy runs
+# again, without waiting, as udev must not, and its battery run looks at the
+# desk afresh (usb_pm_device, usb_pm_desk_awake). With a charger in every
+# USB device is awake anyway, and with USB_AUTOSUSPEND_ON_BAT=no none sleeps:
+# nothing is run.
+display_changed() {
+  local dev
+  [[ $USB_AUTOSUSPEND_ON_BAT == yes ]] || return 0
+  usb_charger_in && return 0
+  for dev in "$SYS_USB"/*-*; do
+    [[ ${dev##*/} != *:* && -e $dev/idVendor ]] || continue
+    if usb_behind_powered_hub "$dev" && usb_input "$dev"; then
+      systemctl --no-block start nova-power.service 2>/dev/null
+      return 0
+    fi
   done
   return 0
 }
@@ -2175,9 +2231,10 @@ exclusive() {
 # shell and nova-power-profile then trust over UPower until a restart.
 # As root, the real files only (policy_machine).
 case $cmd in
-usb-added | look | gpu-wait)
-  # udev's, on every USB device bound on a P1, a portable Nova's too: there
-  # it is nothing to do, and no failure for udev to log each time.
+usb-added | display-changed | look | gpu-wait)
+  # udev's, on every USB device bound or display connected on a P1, a
+  # portable Nova's too: there it is nothing to do, and no failure for udev
+  # to log each time.
   policy_machine || exit 0
   ;;
 auto | post-hibernate | ac | battery | gpu-auto | boost)
@@ -2193,10 +2250,10 @@ doctor)
   [[ $EUID -eq 0 ]] || die 'doctor needs root — try: sudo nova power doctor'
   ;;
 gpu-mode) [[ -z ${2:-} ]] || exclusive "$@" ;;
-usb-added | look)
+usb-added | display-changed | look)
   # Outside the lock: udev runs this, and a udev worker must not sit behind a
-  # GPU switch-off that takes seconds. One line appended to the state file
-  # needs no lock.
+  # GPU switch-off that takes seconds. One line appended to a state file
+  # needs no lock, and display-changed only starts the policy's unit.
   [[ $EUID -eq 0 ]] || die "$cmd requires root (udev runs it)"
   ;;
 gpu-wait)
@@ -2229,6 +2286,11 @@ usb-added)
   # because the interfaces, and with them the classes, exist only by then.
   [[ ${2:-} =~ ^[0-9]+-[0-9.]+$ ]] || die "usb-added wants a USB device name like 3-1, not '${2:-}'"
   usb_pm_added "$SYS_USB/$2"
+  ;;
+display-changed)
+  # A display connected or disconnected: input behind a monitor's or a
+  # dock's hub is a desk's only with one (99-nova-power.rules).
+  display_changed
   ;;
 boost)
   # The escape hatch for the CPU caps, and the reason a ceiling is tolerable at
