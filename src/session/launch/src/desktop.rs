@@ -778,7 +778,7 @@ pub fn commands(
                 }
                 continue;
             }
-            if let Some(word) = other_codes(word, fields) {
+            if let Some(word) = other_codes(word, &exec.quoted[at], fields) {
                 out.push(word.into());
             }
         }
@@ -791,19 +791,28 @@ pub fn commands(
     })
 }
 
-/// A word with %c %k and %% done; none when it holds a deprecated code.
-fn other_codes(word: &str, fields: &Fields) -> Option<String> {
+/// A word with %c %k and %% done; none when it holds a deprecated code. A
+/// %c or %k written inside quotes (<quoted>, the offsets of such "%"s) gets
+/// its value quoted for a shell, as a file's code does, and as GLib quotes
+/// every value: an app's name is then a name in a script, not a command.
+fn other_codes(word: &str, quoted: &[usize], fields: &Fields) -> Option<String> {
     let mut out = String::new();
-    let mut chars = word.chars();
-    while let Some(ch) = chars.next() {
+    let mut chars = word.char_indices();
+    while let Some((at, ch)) = chars.next() {
         if ch != '%' {
             out.push(ch);
             continue;
         }
-        match chars.next() {
+        let value = |value: &str| match quoted.contains(&at) {
+            true => shell_quoted([OsStr::new(value)])
+                .into_string()
+                .unwrap_or_default(),
+            false => value.to_owned(),
+        };
+        match chars.next().map(|(_, code)| code) {
             Some('%') => out.push('%'),
-            Some('c') => out.push_str(fields.name),
-            Some('k') => out.push_str(fields.path),
+            Some('c') => out.push_str(&value(fields.name)),
+            Some('k') => out.push_str(&value(fields.path)),
             Some('d' | 'D' | 'n' | 'N' | 'v' | 'm') => return None,
             Some(other) => {
                 out.push('%');
@@ -1142,6 +1151,20 @@ mod tests {
         assert_eq!(
             commands(&words(&["app", "%i"]), &[], &bare).unwrap(),
             vec![words(&["app"])]
+        );
+        // Inside quotes the name and the file are quoted for a shell.
+        let mut named = fields();
+        named.name = "My App's; id";
+        named.path = "/a b.desktop";
+        let all = super::commands(&split(r#"sh -c "echo %c %k" 'n=%c' %c"#), &[], &named).unwrap();
+        assert_eq!(
+            all[0][1..],
+            [
+                OsString::from("-c"),
+                r"echo 'My App'\''s; id' '/a b.desktop'".into(),
+                r"n='My App'\''s; id'".into(),
+                "My App's; id".into(),
+            ]
         );
     }
 
