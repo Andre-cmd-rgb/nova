@@ -6,7 +6,8 @@
 # (fixtures/qml-runner/qs) first on PATH, whose log file lacks its last
 # line as it ends: qs writes that file on a thread of its own, and under
 # load a test that had passed failed as "(exit 0)", its last lines and DONE
-# missing.
+# missing. And it runs qs with its crash handler off, so that a test that
+# crashes Quickshell leaves no crash reporter, or shell started again, behind.
 
 load ../test_helper
 
@@ -49,6 +50,13 @@ runner() {
   [ "$status" -eq 0 ]
   [ "$output" = "ok   a-test (1 checks)
 ok   b-test (1 checks)" ]
+}
+
+@test "a test's qs runs with its crash handler off" {
+  printf '// env: QS_DISABLE_CRASH_HANDLER=1\n// says: ok   one\n// says: DONE\n' >"$SCRATCH/qml/handler-test.qml"
+  run runner handler
+  [ "$status" -eq 0 ]
+  [ "$output" = "ok   handler-test (1 checks)" ]
 }
 
 # What fails a test besides a FAIL: each would pass if the runner did not

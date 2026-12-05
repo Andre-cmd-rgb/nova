@@ -6,8 +6,9 @@
 # writes them to its log file but the last, as qs's log, written on a
 # thread of its own, may not have caught up yet as qs ends; `qs log` gives
 # that file back. "// leaves: <file>" leaves that file in the runtime
-# folder; "// finds: <file>" says a FAIL when one is there. "// exits: <n>"
-# ends with that status, once all is said; 0 without one.
+# folder; "// finds: <file>" says a FAIL when one is there. "// env:
+# <name>=<value>" says a FAIL unless qs runs with <name> set to <value>.
+# "// exits: <n>" ends with that status, once all is said; 0 without one.
 case ${1:-} in
   --version)
     echo "quickshell 0.0 (stand-in)"
@@ -23,6 +24,9 @@ said=()
 while IFS= read -r file; do
   [[ ! -e $XDG_RUNTIME_DIR/$file ]] || said+=(" DEBUG qml: FAIL $file, left by another test, is there")
 done < <(sed -n 's#^// finds: ##p' "$test")
+while IFS='=' read -r name want; do
+  [[ ${!name-} == "$want" ]] || said+=(" DEBUG qml: FAIL $name is '${!name-}', not '$want'")
+done < <(sed -n 's#^// env: ##p' "$test")
 while IFS= read -r line; do
   case $line in
     "// says: "*) said+=(" DEBUG qml: ${line#// says: }") ;;
