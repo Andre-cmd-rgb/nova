@@ -522,7 +522,14 @@ names_server() {
 # nowhere the user can see (root's own, or none), or to what is gone once
 # found (realpath finds /proc/self/... in its own folder of /proc, gone as
 # it ends), and the folders above it as written that are there are kept.
-kept() { # how path...
+# With -f, each <path> is one found already (found, below), where its links
+# led then, and what is read or named is that path: it must still lead to
+# itself, and is read as it is, never through a link. Found again, a link
+# put on its way meanwhile would have the check read the good certificate
+# it leads to, and the join copy or name the other account's.
+kept() { # [-f] how path...
+  local resolved=0
+  [[ $1 != -f ]] || { resolved=1; shift; }
   local how=$1 one real line link owner mode type unseen=0 owners="$roots$EUID "
   local -a stats=()
   local -A at=() written=() links=()
@@ -590,7 +597,11 @@ kept() { # how path...
       [[ $one != /* ]] || above "$one"
       continue
     fi
-    chain "$one" written
+    if ((resolved)); then
+      [[ $real == "$one" ]] || return 1
+    else
+      chain "$one" written
+    fi
     chain "$real"
     if [[ $how == named && -d $real && $real != / ]]; then
       links=()
@@ -645,14 +656,14 @@ found() {
   ca_real='' folder_real='' ca_by_path=0
   [[ -z $ca || $ca == pkcs11:* ]] || { ca_real=$(realpath -e -- "$ca" 2>/dev/null) && [[ -e $ca_real ]]; } || ca_real=''
   [[ -z $folder ]] || { folder_real=$(realpath -e -- "$folder" 2>/dev/null) && [[ -e $folder_real ]]; } || folder_real=''
-  [[ -z $ca_real ]] || ! by_root "$ca_real" || ! kept named "$ca_real" || ca_by_path=1
+  [[ -z $ca_real ]] || ! by_root "$ca_real" || ! kept -f named "$ca_real" || ca_by_path=1
 }
 
 # Whether the certificates the profile read trusts, its own or a folder of
-# them, are kept from everyone but root and the user (kept): as written and
-# where their links lead (found) as they are read now, and a folder, which
-# Nova's profile names, where its links lead as named (no sticky folder;
-# what is in it too). One that leads nowhere cannot be told, where the
+# them, are kept from everyone but root and the user (kept): as written, as
+# they are read now, and where their links led (found) as found, a
+# folder, which Nova's profile names, as named (no sticky folder; what is
+# in it too). One that leads nowhere cannot be told, where the
 # folders above it as written are kept, and is not taken (takeable); once
 # found has found where it leads, anything kept cannot tell is not kept,
 # as another account may have made a path go.
@@ -660,15 +671,16 @@ certs_kept() {
   local ca=${field[802-1x.ca-cert]-} status
   local folder=${field[802-1x.ca-path]-}
   if [[ -n $ca && $ca != pkcs11:* ]]; then
-    kept now "$ca" ${ca_real:+"$ca_real"}
+    kept now "$ca"
     status=$?
     ((status == 0)) || [[ $status == 2 && -z $ca_real ]] || return 1
+    [[ -z $ca_real ]] || kept -f now "$ca_real" || return 1
   fi
   if [[ -n $folder ]]; then
     kept now "$folder"
     status=$?
     ((status == 0)) || [[ $status == 2 && -z $folder_real ]] || return 1
-    [[ -z $folder_real ]] || kept named "$folder_real" || return 1
+    [[ -z $folder_real ]] || kept -f named "$folder_real" || return 1
   fi
   return 0
 }
