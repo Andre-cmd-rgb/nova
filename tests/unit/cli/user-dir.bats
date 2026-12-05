@@ -46,7 +46,7 @@ dirs_file() { # lines
   [ "$(XDG_CONFIG_HOME=$SCRATCH/config dir DOWNLOAD "$SCRATCH/other")" = "$SCRATCH/other/Third" ]
 }
 
-@test "the file is read, never run: a command in it is a value that counts as none" {
+@test "the file is read, never run: a command in it is a value that counts as none, or text in a path" {
   # shellcheck disable=SC2016
   dirs_file "XDG_PICTURES_DIR=\"\$(touch $SCRATCH/ran)\"" 'XDG_VIDEOS_DIR=`touch '"$SCRATCH"'/ran2`' \
     "touch $SCRATCH/ran3" 'XDG_MUSIC_DIR="relative/Music"' 'XDG_DOCUMENTS_DIR="$HOME/$(id)"'
