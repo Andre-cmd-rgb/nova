@@ -626,6 +626,38 @@ $1}"
   [ "${lines[-1]}" = "monitor {mode=3840x2400@60,output=eDP-1,position=auto,scale=2,transform=0}" ]
 }
 
+@test "two displays kept where they cover each other, with no arrangement for them: the same one stays each time, whichever came first" {
+  local lenovo="desc:Lenovo Group Limited L27h-4A UPHTD4K5" dell="desc:Dell Inc. DELL U2723QE 1111"
+  # Each kept at 0x0 in Settings, used alone, never arranged together.
+  write_file "$TOGGLES/display-settings.lua" 'hl.monitor({ output = "'"$lenovo"'", mode = "2560x1440@99.95", position = "0x0", scale = 1, transform = 0 })
+hl.monitor({ output = "'"$dell"'", mode = "3840x2160@60", position = "0x0", scale = 2, transform = 0 })'
+  # Hyprland lists them in the order they came: each plugged in again comes
+  # last. The Dell stays at 0x0, and the L27h-4A goes beside it, each time.
+  run hypr "dell = function() return display('DP-2', 'Dell Inc. DELL U2723QE 1111', { 597, 336 }, { '3840x2160@60' }) end
+    monitors = { l27h(), dell() }
+    load_config('$catch_all')
+    print('loaded', rule_for(find('DP-2')).position, rule_for(find('DP-5')).position)
+    unplug('DP-5')
+    plug(l27h())
+    print('the L27h-4A again', rule_for(find('DP-2')).position, rule_for(find('DP-5')).position)
+    unplug('DP-2')
+    plug(dell())
+    print('the Dell again', rule_for(find('DP-2')).position, rule_for(find('DP-5')).position)
+    print('covered: ' .. table.concat(covered, '; '))"
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  grep -qx $'loaded\t0x0\tauto' <<<"$output"
+  grep -qx $'the L27h-4A again\t0x0\tauto' <<<"$output"
+  grep -qx $'the Dell again\t0x0\tauto' <<<"$output"
+  [ "$(covered_line)" = "covered: " ]
+  # Listed the other way round as the config loads: the same.
+  run hypr "dell = function() return display('DP-2', 'Dell Inc. DELL U2723QE 1111', { 597, 336 }, { '3840x2160@60' }) end
+    monitors = { dell(), l27h() }
+    load_config('$catch_all')
+    print('loaded', rule_for(find('DP-2')).position, rule_for(find('DP-5')).position)"
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  grep -qx $'loaded\t0x0\tauto' <<<"$output"
+}
+
 @test "the arrangement kept for the displays on is where they go, plugged in or at a reload" {
   settings_rules 'if nova and nova.displays then nova.displays.arrangement({ ["eDP-1"] = "2560x240", ["desc:Lenovo Group Limited L27h-4A UPHTD4K5"] = "0x0" }) end
 if nova and nova.displays then nova.displays.arrangement({ ["eDP-1"] = "0x0", ["desc:Dell Inc. DELL U2723QE 1111"] = "1920x0" }) end'
