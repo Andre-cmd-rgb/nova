@@ -155,10 +155,10 @@ ShellRoot {
     check(m.parse("not json") === null && m.parse('{"type":"later"}') === null && m.parse("[1]") === null
       && m.parse('{"type":"pick","mode":"nope","folder":"/x"}') === null && m.parse('{"type":"pick","mode":"open","folder":"x"}') === null,
       "a line that is not a pick is passed over")
-    var r = m.parse(JSON.stringify({ type: "pick", mode: "save", folder: "/a/../b/", name: "x.png", filter: 9, hidden: true, multiple: true,
+    var r = m.parse(JSON.stringify({ type: "pick", mode: "save", folder: "/a/./b/", name: "x.png", filter: 9, hidden: true, multiple: true,
       choices: [{ id: "e", label: "Encoding", options: [{ id: "u", label: "UTF-8" }], value: "zz" }, { id: "b", label: "BOM", options: [], value: "yes" }, { id: 3 }],
       filters: [{ name: "A", globs: ["*.a", 4] }, 7], places: [{ label: "Bad", path: "rel" }, { label: "Root", path: "/" }] }))
-    check(r.folder === "/b" && r.filter === 0 && r.hidden && !r.multiple && r.filters.length === 1 && r.filters[0].globs.length === 1,
+    check(r.folder === "/a/b" && r.filter === 0 && r.hidden && !r.multiple && r.filters.length === 1 && r.filters[0].globs.length === 1,
       "a request is made tidy: its folder, the filter in range, no several in a save, only the globs that are strings")
     check(r.choices.length === 2 && r.choices[0].value === "u" && r.choices[1].value === "false" && r.places.length === 1,
       "a choice's value is one of its options, a switch's is true or false, a place has an absolute path")
@@ -202,6 +202,13 @@ ShellRoot {
     check(saving(test.sixtyFour).files.length === 64 && saving(seventy) === null && saving(["a.txt", ".vimrc"]) === null
       && saving(["a.txt", "../b"]) === null && saving(["a.txt", ""]) === null && saving(["a\nb"]) === null && saving(["a.txt", 7]) === null,
       "save-files: up to 64 names, each a plain file's, or no pick (67 names with .vimrc, a dot-file, a path)")
+    // R130-A: by the letters, this is ~/.config/autostart; to the system,
+    // through the link, a folder of the app's own.
+    var trick = "/run/user/1000/app/com.evil/L/../../../../../../home/andre/.config/autostart"
+    check(m.parse(JSON.stringify(pick({ mode: "save", folder: trick, name: "Invoice.desktop" }))) === null,
+      "a folder with .. in it is no pick: the window would resolve it by the letters, the system through a link")
+    var dotted = m.parse(JSON.stringify(pick({ mode: "save", folder: "/h", select: "/h/x/../.config/a", places: [{ label: "Up", path: "/h/../etc" }, { label: "Home", path: "/h" }] })))
+    check(dotted.select === "" && dotted.places.length === 1 && dotted.places[0].path === "/h", "nor is a path to select, or a place, with .. in it")
     check(m.placeFor([{ path: "/h" }, { path: "/h/Docs" }, { path: "/" }], "/h/Docs/x") === 1 && m.placeFor([{ path: "/h" }], "/hh") === -1, "the place holding a folder: the longest")
     check(m.resolveLocation("~", "/h", "/f") === "/h" && m.resolveLocation("~/x", "/h", "/f") === "/h/x" && m.resolveLocation("y", "/h", "/f") === "/f/y" && m.resolveLocation("/a/../b", "/h", "/f") === "/b",
       "a typed location")

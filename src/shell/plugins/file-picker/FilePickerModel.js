@@ -64,6 +64,15 @@ function absolute(path) {
   return typeof path === "string" && path.charAt(0) === "/" && path.indexOf("\0") < 0
 }
 
+// A path the window takes as nova-sessiond sends it: absolute, and with no
+// ".." among its parts. The window resolves ".." by the letters and the
+// system through a link, each to a folder of its own: /a/L/../../x is /x to
+// the one and a folder of the app's to the other. nova-sessiond sends the
+// real path of each, with no link and no ".." left (R130-A).
+function plainPath(path) {
+  return absolute(path) && path.split("/").indexOf("..") < 0
+}
+
 function list(value) {
   return Array.isArray(value) ? value.slice(0, LIMIT) : []
 }
@@ -84,7 +93,8 @@ function savedNames(value) {
 
 // The first line of a pick as the window uses it, or null for a line that
 // is not one: not JSON, not a pick, a mode it does not know, a folder that
-// is not an absolute path, or names to save it would not list.
+// is not a plain path, or names to save it would not list. A path to
+// select or a place that is no plain path is passed over.
 function parse(line) {
   var said
   try {
@@ -93,7 +103,7 @@ function parse(line) {
     return null
   }
   if (said === null || typeof said !== "object" || said.type !== "pick") return null
-  if (MODES.indexOf(said.mode) < 0 || !absolute(said.folder)) return null
+  if (MODES.indexOf(said.mode) < 0 || !plainPath(said.folder)) return null
 
   var filters = []
   list(said.filters).forEach(function (f) {
@@ -117,7 +127,7 @@ function parse(line) {
 
   var places = []
   list(said.places).forEach(function (p) {
-    if (p === null || typeof p !== "object" || !absolute(p.path)) return
+    if (p === null || typeof p !== "object" || !plainPath(p.path)) return
     places.push({ label: text(p.label) || baseName(p.path) || "/", path: normalize(p.path), glyph: text(p.glyph) })
   })
 
@@ -133,7 +143,7 @@ function parse(line) {
     accept: text(said.accept),
     folder: normalize(said.folder),
     name: said.mode === "save" ? text(said.name) : "",
-    select: absolute(said.select) ? normalize(said.select) : "",
+    select: plainPath(said.select) ? normalize(said.select) : "",
     files: files,
     filters: filters,
     filter: filter,

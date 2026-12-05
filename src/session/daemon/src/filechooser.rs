@@ -25,9 +25,15 @@
 //! than `SAVED` names, the most it lists, or with a name that is no plain
 //! file's (a dot-file's such as .vimrc, one with a "/"), is refused (2)
 //! before any window, where one Enter would have given the app the user's
-//! settings, and the code they run. Nor does the window start where an app
-//! would have it among home's hidden folders (~/.config/autostart): the
-//! default does (hidden_in_home), and the window says a save's whole path.
+//! settings, and the code they run.
+//!
+//! The window starts only where the user's own files are (start_folder()):
+//! the real folder of the one an app names, its links followed, when that is
+//! home or a folder in it outside home's hidden ones (~/.config/autostart), or
+//! a folder on a removable drive. Anywhere else ($XDG_RUNTIME_DIR, where the
+//! notifications keep the commands a click runs; /etc; /proc) the default
+//! does: the app's last folder, held to the same rule, or home. The window
+//! says a save's whole path.
 //!
 //! An app's words reach the window at most `STRING` characters long (the
 //! title, the button's, a filter's or a choice's name, capped()), and an id
@@ -775,7 +781,6 @@ pub fn pick(
     if chosen.is_some_and(|c| c >= shown) {
         chosen = (shown > 0).then_some(0);
     }
-    let is_dir = |p: &str| !p.is_empty() && p.starts_with('/') && Path::new(p).is_dir();
     // A path or a name too long for one is none.
     let current_file = Some(bytes_text(o.get("current_file")))
         .filter(|f| mode == Mode::Save && f.len() <= PATH_MAX)
@@ -789,43 +794,43 @@ pub fn pick(
     } else {
         String::new()
     };
-    // A folder the app chose among home's hidden ones is not where the
-    // window starts (hidden_in_home): the default is, the app's last folder
-    // or home.
-    let home_path = Path::new(home);
-    let mut folder = bytes_text(o.get("current_folder"));
-    if hidden_in_home(Path::new(&folder), home_path) {
-        folder.clear();
-    }
+    // Where the window starts: a folder the app names, or the folder of the
+    // file it names, only where start_folder() takes it; else the app's last
+    // folder, by the same rule, or home.
+    let drives: Vec<&str> = places
+        .iter()
+        .filter(|p| p.glyph == "drive")
+        .map(|p| p.path.as_str())
+        .collect();
+    let mut folder = start_folder(&bytes_text(o.get("current_folder")), home, &drives);
     let mut select = String::new();
     if current_file.starts_with('/') {
         let file = Path::new(&current_file);
-        let hidden = file
+        let parent = file
             .parent()
-            .is_some_and(|parent| hidden_in_home(parent, home_path));
-        if let Some(parent) = file.parent().map(|p| p.to_string_lossy().into_owned()) {
-            if !is_dir(&folder) && !hidden {
-                folder = parent;
-            }
-        }
+            .and_then(Path::to_str)
+            .and_then(|p| start_folder(p, home, &drives));
+        let file_name = file
+            .file_name()
+            .and_then(|n| n.to_str())
+            .filter(|n| n.len() <= 255);
         if name.is_empty() {
-            name = file
-                .file_name()
-                .map(|n| n.to_string_lossy().into_owned())
-                .filter(|n| n.len() <= 255)
-                .unwrap_or_default();
+            name = file_name.unwrap_or_default().to_owned();
         }
-        if !hidden {
-            select = current_file.clone();
+        if let (Some(parent), Some(file_name)) = (&parent, file_name) {
+            select = format!("{}/{file_name}", parent.trim_end_matches('/'));
+        }
+        if folder.is_none() {
+            folder = parent;
         }
     }
-    if !is_dir(&folder) {
-        folder = memory
-            .folder(request.app_id)
-            .filter(|f| is_dir(f))
-            .unwrap_or(home)
-            .to_owned();
-    }
+    let folder = folder
+        .or_else(|| {
+            memory
+                .folder(request.app_id)
+                .and_then(|f| start_folder(f, home, &drives))
+        })
+        .unwrap_or_else(|| home.to_owned());
     // A request with a name refused never gets here (handle()).
     let files: Vec<String> = if mode == Mode::SaveFiles {
         save_files(o).unwrap_or_default()
@@ -855,23 +860,52 @@ pub fn pick(
     }
 }
 
-/// Whether <path> is in one of home's hidden folders, at any depth
+/// Whether one of <rest>'s parts is hidden (begins with a dot).
+fn has_hidden_part(rest: &Path) -> bool {
+    rest.components()
+        .any(|part| part.as_os_str().as_encoded_bytes().starts_with(b"."))
+}
+
+/// <real>, a path with its links followed, as the window is given it: from
+/// <home> as home is written where it is in home, else as it is.
+fn as_shown(real: &Path, home: &str) -> Option<String> {
+    let rest = fs::canonicalize(home)
+        .ok()
+        .and_then(|real_home| real.strip_prefix(real_home).ok().map(Path::to_path_buf));
+    let shown = match rest {
+        Some(rest) if rest.as_os_str().is_empty() => PathBuf::from(home),
+        Some(rest) => Path::new(home).join(rest),
+        None => real.to_path_buf(),
+    };
+    shown.to_str().map(str::to_owned)
+}
+
+/// Where the window may start for an app that names <path>: its real
+/// folder, with every link followed and no "." or ".." left, when that is
+/// home, or a folder in home none of whose parts is hidden, or a folder on
+/// one of <drives> (the removable drives mounted, `places`) none of whose
+/// parts is hidden; none for anywhere else. Home's hidden folders
 /// (~/.config/autostart, ~/.local/share/applications, a project's
-/// .git/hooks), as it is written or with its links followed: where a file
-/// saved is read as settings, or run. An app that starts the window there,
-/// with a name ready (Invoice.desktop), would be granted it with one Enter.
-pub fn hidden_in_home(path: &Path, home: &Path) -> bool {
-    let hidden = |path: &Path, home: &Path| {
-        path.strip_prefix(home).is_ok_and(|rest| {
-            rest.components()
-                .any(|part| part.as_os_str().as_encoded_bytes().starts_with(b"."))
+/// .git/hooks) are where a file saved is read as settings, or run, and so
+/// is $XDG_RUNTIME_DIR/nova/notifications, whose files name the commands a
+/// toast's click runs: an app that started the window there, a name ready
+/// (Invoice.desktop), would be granted it with one Enter.
+pub fn start_folder(path: &str, home: &str, drives: &[&str]) -> Option<String> {
+    if !path.starts_with('/') || path.len() > PATH_MAX {
+        return None;
+    }
+    let real = fs::canonicalize(path).ok().filter(|p| p.is_dir())?;
+    let inside = |root: &str| {
+        fs::canonicalize(root).is_ok_and(|root| {
+            real.strip_prefix(root)
+                .is_ok_and(|rest| !has_hidden_part(rest))
         })
     };
-    hidden(path, home)
-        || match (fs::canonicalize(path), fs::canonicalize(home)) {
-            (Ok(path), Ok(home)) => hidden(&path, &home),
-            _ => false,
-        }
+    if inside(home) || drives.iter().any(|drive| inside(drive)) {
+        as_shown(&real, home)
+    } else {
+        None
+    }
 }
 
 /// SaveFiles' names in <folder>: each of <files>, or "name(1).ext" and on
@@ -2124,7 +2158,228 @@ mod tests {
             &none,
         );
         assert_eq!(p.folder, at("Documents"));
-        assert!(!hidden_in_home(Path::new(&home), Path::new(&home)));
+        assert_eq!(start_folder(&home, &home, &[]), Some(home.clone()));
+    }
+
+    /// The folder an app names is where the window starts only among the
+    /// user's own files: in home but in none of its hidden folders, or on a
+    /// removable drive, its links followed. An app that started it in
+    /// Nova's runtime folder, with the name of a toast's commands ready
+    /// (R130-B), would have one Enter write the command a click runs.
+    #[test]
+    fn the_window_starts_only_among_the_users_own_files() {
+        let dir = scratch("fc-start");
+        let setup = setup(&dir);
+        let mime = Rc::new(Mime::load(&setup.data_dirs));
+        let load = || mime.clone();
+        let home = setup.home.to_string_lossy().into_owned();
+        let commands = dir.join("run/user/1000/nova/notifications");
+        let stick = dir.join("run/media/ann/STICK");
+        for folder in [
+            commands.clone(),
+            stick.join("Photos"),
+            stick.join(".Trash-1000"),
+            setup.home.join("Documents"),
+            setup.home.join(".config/autostart"),
+        ] {
+            fs::create_dir_all(folder).unwrap();
+        }
+        std::os::unix::fs::symlink(&commands, setup.home.join("Startup")).unwrap();
+        // As /proc/self/cwd is, to a portal started in home.
+        std::os::unix::fs::symlink(&setup.home, dir.join("cwd")).unwrap();
+        let drives = vec![Place {
+            label: "STICK".into(),
+            path: stick.to_string_lossy().into_owned(),
+            glyph: "drive",
+        }];
+        let start = |options: Vec<(&str, Value)>, memory: &Memory| {
+            let options = Value::options(options);
+            let request = Request {
+                mode: Mode::Save,
+                app_id: "org.example.Notes",
+                title: "",
+                options: &options,
+            };
+            pick(
+                &request,
+                &load,
+                memory,
+                drives.clone(),
+                String::new(),
+                &home,
+            )
+        };
+        let commands_text = commands.to_string_lossy().into_owned();
+        let none = Memory::default();
+        for refused in [
+            commands_text.as_str(),
+            &format!("{home}/Startup"),
+            &format!("{home}/.config/autostart"),
+            &format!("{}/cwd/.config/autostart", dir.display()),
+            "/proc/self/cwd",
+            "/etc",
+            "/",
+            &dir.to_string_lossy(),
+            &stick.join(".Trash-1000").to_string_lossy(),
+        ] {
+            let p = start(
+                vec![
+                    ("current_folder", path_bytes(refused)),
+                    (
+                        "current_name",
+                        Value::str("0123456789abcdef0123456789abcdef"),
+                    ),
+                ],
+                &none,
+            );
+            assert_eq!(p.folder, home, "{refused}");
+        }
+        // A file named there: its folder is not where it starts, nor is
+        // the file chosen.
+        let p = start(
+            vec![(
+                "current_file",
+                path_bytes(&format!("{commands_text}/0123456789abcdef0123456789abcdef")),
+            )],
+            &none,
+        );
+        assert_eq!((p.folder.as_str(), p.select.as_str()), (home.as_str(), ""));
+        // Nor is the app's last folder, where that is no longer allowed.
+        for last in ["/etc", commands_text.as_str()] {
+            let mut memory = Memory::default();
+            memory.keep("org.example.Notes", last);
+            assert_eq!(start(vec![], &memory).folder, home, "{last}");
+        }
+        // Home's own folders and a drive's are.
+        for allowed in [
+            format!("{home}/Documents"),
+            stick.join("Photos").to_string_lossy().into_owned(),
+        ] {
+            let p = start(vec![("current_folder", path_bytes(&allowed))], &none);
+            assert_eq!(p.folder, allowed);
+            let mut memory = Memory::default();
+            memory.keep("org.example.Notes", &allowed);
+            assert_eq!(start(vec![], &memory).folder, allowed);
+        }
+    }
+
+    /// The shell's FilePickerModel.js normalize(): "." and ".." by the
+    /// letters, as the window would resolve a path.
+    fn by_the_letters(path: &str) -> String {
+        let mut out: Vec<&str> = Vec::new();
+        for part in path.split('/') {
+            match part {
+                "" | "." => {}
+                ".." => {
+                    out.pop();
+                }
+                part => out.push(part),
+            }
+        }
+        format!("/{}", out.join("/"))
+    }
+
+    /// A path with a link and ".." in it is where the system takes it, not
+    /// where its letters do: the window is sent its real path, with neither
+    /// left, so that it shows, and grants on Enter, the folder the check was
+    /// made of (R130-A). The app's last folder and the file it names too.
+    #[test]
+    fn the_window_is_sent_the_real_path_with_no_link_nor_dots() {
+        let dir = scratch("fc-real");
+        let setup = setup(&dir);
+        let mime = Rc::new(Mime::load(&setup.data_dirs));
+        let load = || mime.clone();
+        let home = setup.home.to_string_lossy().into_owned();
+        let commands = dir.join("run/user/1000/nova/notifications");
+        fs::create_dir_all(&commands).unwrap();
+        // In a folder the app may write (~/Downloads): a link <k> folders
+        // down, and ".." <k> times after it. The system goes back up to
+        // Downloads, the letters to "/": what follows is the runtime folder
+        // by the letters, and a folder the app made in Downloads by the
+        // system's lights.
+        let downloads = setup.home.join("Downloads");
+        let k = downloads.components().count();
+        let mut deep = downloads.clone();
+        for i in 0..k {
+            deep = deep.join(format!("d{i}"));
+        }
+        fs::create_dir_all(&deep).unwrap();
+        std::os::unix::fs::symlink(&deep, downloads.join("L")).unwrap();
+        let rest = commands
+            .to_string_lossy()
+            .trim_start_matches('/')
+            .to_owned();
+        let decoy = downloads.join(&rest);
+        fs::create_dir_all(&decoy).unwrap();
+        let trick = format!("{}/L/{}{rest}", downloads.display(), "../".repeat(k));
+        assert_eq!(by_the_letters(&trick), commands.to_string_lossy());
+        let decoy = decoy.to_string_lossy().into_owned();
+        let start = |options: Vec<(&str, Value)>, memory: &Memory| {
+            let options = Value::options(options);
+            let request = Request {
+                mode: Mode::Save,
+                app_id: "org.example.Notes",
+                title: "",
+                options: &options,
+            };
+            pick(&request, &load, memory, Vec::new(), String::new(), &home)
+        };
+        let none = Memory::default();
+        // R130-A itself: the link in the app's own folder, outside home. By
+        // the letters the path is ~/.config/autostart, by the system's
+        // lights a folder of the app's: the window starts in neither.
+        let own = dir.join("run/user/1000/app/org.example.Notes");
+        let n = own.components().count();
+        let mut deep = own.clone();
+        for i in 0..n {
+            deep = deep.join(format!("d{i}"));
+        }
+        fs::create_dir_all(&deep).unwrap();
+        std::os::unix::fs::symlink(&deep, own.join("L")).unwrap();
+        let autostart = setup.home.join(".config/autostart");
+        let rest = autostart
+            .to_string_lossy()
+            .trim_start_matches('/')
+            .to_owned();
+        fs::create_dir_all(own.join(&rest)).unwrap();
+        let r130a = format!("{}/L/{}{rest}", own.display(), "../".repeat(n));
+        assert_eq!(by_the_letters(&r130a), autostart.to_string_lossy());
+        let p = start(vec![("current_folder", path_bytes(&r130a))], &none);
+        assert_eq!(p.folder, home);
+        let p = start(
+            vec![(
+                "current_file",
+                path_bytes(&format!("{r130a}/Invoice.desktop")),
+            )],
+            &none,
+        );
+        assert_eq!((p.folder.as_str(), p.select.as_str()), (home.as_str(), ""));
+        // The same in Downloads, which the app may write: sent as the
+        // folder it really is.
+        let p = start(vec![("current_folder", path_bytes(&trick))], &none);
+        assert_eq!(p.folder, decoy);
+        assert_eq!(by_the_letters(&p.folder), p.folder);
+        let p = start(
+            vec![("current_file", path_bytes(&format!("{trick}/x.txt")))],
+            &none,
+        );
+        assert_eq!(
+            (p.folder.as_str(), p.select.clone()),
+            (decoy.as_str(), format!("{decoy}/x.txt"))
+        );
+        let mut memory = Memory::default();
+        memory.keep("org.example.Notes", &trick);
+        assert_eq!(start(vec![], &memory).folder, decoy);
+        // Downloads itself, through the link and back: written from home
+        // as home is written.
+        let p = start(
+            vec![(
+                "current_folder",
+                path_bytes(&format!("{}/L/{}", downloads.display(), "../".repeat(k))),
+            )],
+            &none,
+        );
+        assert_eq!(p.folder, downloads.to_string_lossy());
     }
 
     #[test]
