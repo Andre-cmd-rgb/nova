@@ -62,11 +62,14 @@ src/apps/tests/catalog.rs	("XDG_CACHE_HOME", cache.as_path()),	a test: an older 
 src/apps/tests/catalog.rs	("XDG_CACHE_HOME", cache.as_path()),	the same test's second run
 src/theme/src/picker.rs	let folder = match CacheDir::open(&paths.cache, "thumbnails") {	the theme pickers' thumbnails, reached through no link, the prune removing only the names it makes (CacheDir)
 src/theme/src/theme.rs	let folder = CacheDir::open(&paths.cache, "adaptive")	the adaptive theme's palettes, reached through no link (CacheDir), one kept taken only where it is colours alone
-src/theme/src/theme.rs	let folder = CacheDir::open(&paths.cache, "theme-previews")?;	the theme picker's previews, reached through no link, removing only the names it makes (CacheDir)
+src/theme/src/theme.rs	let folder = CacheDir::open(&paths.cache, "theme-previews").or_else(|e| {	the theme picker's previews, reached through no link, removing only the names it makes (CacheDir), and made in the runtime folder where that folder is refused
 src/theme/tests/cli.rs	[s.root.join("home/.cache/nova"), s.state()]	a test: the theme's folder in the cache, or in the state, whichever it made
 src/theme/tests/cli.rs	let cache = s.root.join("home/.cache/nova");	a test: a link an app put in the cache, at the previews' folder
 src/theme/tests/cli.rs	let cache = s.root.join("home/.cache/nova");	a test: a link an app put in the cache, at the thumbnails' folder
 src/theme/tests/cli.rs	let cache = s.root.join("home/.cache/nova/adaptive");	a test: a palette an app put in the cache, which must be colours alone
+src/theme/tests/cli.rs	fs::create_dir_all(s.root.join("home/.cache")).unwrap();	a test: a link the user made at ~/.cache/nova, which the picker writes nothing through
+src/theme/tests/cli.rs	std::os::unix::fs::symlink(&disk, s.root.join("home/.cache/nova")).unwrap();	a test: a link the user made at ~/.cache/nova, which the picker writes nothing through
+src/theme/tests/cli.rs	assert!(!shown.starts_with(s.root.join("home/.cache")), "{asked}");	a test: the preview shown is not in the cache, whose folder was refused
 src/cli/bin/nova-doctor	(if .core == null then "" elif .core == .cache then "\(.core) mV" else "\(.core) mV on the core and \(.cache) mV on the cache" end),	jq's .cache, the undervolt of the processor's cache, no folder
 src/shell/alloc/src/lib.rs	c"QML_DISK_CACHE_PATH=/home/u/.cache/quickshell/qmlcache",	a test: a path into the cache in the environment, which the shell's library must not take (lint-patterns: shellenv the test's line, quoted in this list)
 tools/lint-patterns	printf "%s:%d: shellenv: a setting the shell\047s library (src/shell/alloc) answers for the shell alone: set here, it reaches every app the shell starts, and a cache it moves to ~/.cache has the shell load what any app put there; change it in the library, or say why this is no such setting: lint-patterns: shellenv <why>\n", FILENAME, FNR	a message of the lint's, which names the cache to say why a setting may not move a cache back there
