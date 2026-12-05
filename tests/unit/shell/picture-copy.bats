@@ -295,6 +295,21 @@ open(sys.argv[1] + "/moved.gif", "wb").write(gif(16, 16, 1))' "$s"
   [ "$(wc -l <"$SCRATCH/sandboxed.log")" -eq 2 ]
 }
 
+@test "an XPM's size is read from its first quoted string, as Qt reads it, not from the array's" {
+  local s=$SCRATCH/sent o=$SCRATCH/out
+  # Qt takes 4000 by 4000 from the string before the array; the array's
+  # first string says 1 by 1. Its pixels are not there, and vips reads no
+  # XPM: past twice the room, it gets none.
+  printf '/* XPM */\nstatic char *s = "4000 4000 1 1";\nstatic char *x[] = {\n"1 1 1 1",\n"1 c #ff0000",\n"1"};\n' >"$s/first.xpm"
+  printf '/* XPM */\nstatic char *x[] = { "1 1 1 1", "a c #ff0000", "a" };\n' >"$s/old.xpm"
+  run bash -c 'source "$1"; for f in "${@:2}"; do python3 -I -c "$PICTURE_SIZE" "$f" || echo unknown; done' _ "$script" \
+    "$s/first.xpm" "$s/old.xpm"
+  [ "$output" = "$(printf '%s\n' '4000 4000' '1 1')" ]
+  run bash "$script" thumb 64 "$s/first.xpm" "$o/1" thumb 64 "$s/old.xpm" "$o/2"
+  [ "$output" = "$(printf '%s\n' no ok)" ]
+  cmp "$o/2" "$s/old.xpm"
+}
+
 @test "a BMP past twice its room goes to vips, which draws it where it has a reader for one; a small one is kept as it is" {
   local s=$SCRATCH/sent o=$SCRATCH/out
   # 800 by 600, 1.4 MB, and 100 by 100, 30 KB. vips reads a BMP through

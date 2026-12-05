@@ -202,7 +202,10 @@ with open(sys.argv[1], "rb") as f:
         w, h = struct.unpack("<ii", head[18:26])
         say(abs(w), abs(h))
     if head.startswith(b"/* XPM */"):
-        found = re.search(rb"\{\s*\"\s*(\d{1,10})\s+(\d{1,10})\s", head + f.read(4096))
+        # Qt reads the size from the first quoted string in the file,
+        # wherever it is (a comment, a string before the array): one that
+        # does not start with two numbers here is of a size unknown.
+        found = re.match(rb"[^\"]*\"\s*(\d{1,10})\s+(\d{1,10})(?!\d)", head + f.read(65536))
         if found:
             say(int(found.group(1)), int(found.group(2)))
     if head[:3] == b"\xff\xd8\xff":
