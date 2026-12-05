@@ -16,9 +16,12 @@ its bytes are, as a browser draws an SVG in an <img>.
 With a source that is not trusted (QtSvg::AssumeTrustedSource unset, the
 default, and so for QSvgRenderer, the svg image format plugin and the svg
 icon engine), an <image> is drawn only from a data: URL; one that names
-a file is left out, with a warning. A style sheet in a file is not read,
-with a warning; one in the document is used as before. A trusted source
-is read as before.
+a file is left out, with a warning, and a data: URL that holds no image
+has the warning it had ("Could not create image from"). A style sheet in
+a file is not read, with a warning; one in the document is used as
+before. A trusted source is read as before; QT_SVG_DEFAULT_OPTIONS=2 in
+a program's environment makes trusted each document it draws without
+options of its own, for a program that wants the files read.
 
 Test: an SVG whose <image> names /proc/self/fd/N, N a pipe of the
 reading process with a writer that never writes, loaded through
@@ -26,7 +29,9 @@ QImageReader and through QIcon: before, the reading thread waits for the
 writer to end; now the SVG is drawn at once, without the image. The same
 with <?xml-stylesheet type="text/css" href="/proc/self/fd/N"?>. An
 <image> that names a PPM file beside the SVG: before, drawn; now not. An
-<image> of a data: URL: drawn, before and now.
+<image> of a data: URL: drawn, before and now; of one that holds no
+image, or cannot be decoded: not drawn, before and now, with the warning
+it had.
 
 For Nova: packaging/qt6-svg/PKGBUILD applies this to Qt SVG's release
 tarball (patch -Np1); its test is tests/qml/svg-files-test.qml. Made
@@ -34,23 +39,27 @@ against the tag v6.12.1.
 
 --- a/src/svg/qsvghandler.cpp
 +++ b/src/svg/qsvghandler.cpp
-@@ -1968,6 +1968,15 @@ static QSvgNode *createImageNode(QSvgNode *parent,
+@@ -1968,6 +1968,19 @@ static QSvgNode *createImageNode(QSvgNode *parent,
      }
  
      if (image.isNull()) {
 +        // A file the document names is read only for a trusted source: reading
 +        // it would let the document block its reader (a FIFO, or a pipe of the
 +        // reader's own as /proc/self/fd/N) or show it a file of the reader's.
++        // A data: URL that holds no image has the warning below, as before.
 +        if (!handler->trustedSourceMode()) {
-+            qCWarning(lcSvgHandler) << "QSvgHandler: Image" << filename
-+                                    << "not loaded: an untrusted document's images must be data: URLs";
++            if (filename.startsWith(QLatin1String("data:")))
++                qCWarning(lcSvgHandler) << "Could not create image from" << filename;
++            else
++                qCWarning(lcSvgHandler) << "QSvgHandler: Image" << filename
++                                        << "not loaded: an untrusted document's images must be data: URLs";
 +            return nullptr;
 +        }
 +
          const auto *file = qobject_cast<QFile *>(handler->device());
          if (file) {
              QUrl url(filename);
-@@ -1977,10 +1986,8 @@ static QSvgNode *createImageNode(QSvgNode *parent,
+@@ -1977,10 +1990,8 @@ static QSvgNode *createImageNode(QSvgNode *parent,
              }
          }
  
@@ -63,7 +72,7 @@ against the tag v6.12.1.
      }
  
      if (image.isNull()) {
-@@ -4221,7 +4228,12 @@ bool QSvgHandler::processingInstruction(const QStringView target, const QStringV
+@@ -4221,7 +4232,12 @@ bool QSvgHandler::processingInstruction(const QStringView target, const QStringV
              }
          }
  

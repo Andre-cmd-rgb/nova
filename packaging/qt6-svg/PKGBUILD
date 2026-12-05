@@ -62,7 +62,7 @@ _patches=(untrusted-files.patch)
 source=("https://download.qt.io/official_releases/qt/${_pkgver%.*}/$_pkgver/submodules/$_pkgfn.tar.xz"
         "${_patches[@]}")
 sha256sums=('6a7157a9a0556a129ae6582c7fbe57a0d6c0b83083cfcbd38d5d4a93b30c46e1'
-            'ffa30cf043fc4fc6a4b5509443b00993b11b7b504be2ab524d5838352bcc8445')
+            'd59bff5ab2117403f0a3516680c346e674554993598ca371fdf4a2183ba0f737')
 
 prepare() {
   cd $_pkgfn

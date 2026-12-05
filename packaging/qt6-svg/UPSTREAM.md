@@ -15,7 +15,7 @@ So any SVG drawn as a picture, through `QSvgRenderer`, the `svg` image format pl
 
 ## The change
 
-With a source that is not trusted, an `<image>` is drawn only from a `data:` URL: one that names a file is left out, with a warning, before anything opens it. A style sheet in a file is not read, with a warning; one in the document (`<style>`) is used as before. A trusted source (`QtSvg::AssumeTrustedSource`) is read as before, and `QT_SVG_DEFAULT_OPTIONS=2` in a program's environment makes trusted each document it draws without options of its own: a program that wants the files read (an editor's preview of an SVG that links its pictures) sets either. A browser draws an SVG in an `<img>` the same way: it loads nothing the SVG names.
+With a source that is not trusted, an `<image>` is drawn only from a `data:` URL: one that names a file is left out, with a warning, before anything opens it; a `data:` URL that holds no picture has the warning it had (`Could not create image from`). A style sheet in a file is not read, with a warning; one in the document (`<style>`) is used as before. A trusted source (`QtSvg::AssumeTrustedSource`) is read as before, and `QT_SVG_DEFAULT_OPTIONS=2` in a program's environment makes trusted each document it draws without options of its own: a program that wants the files read (an editor's preview of an SVG that links its pictures) sets either. A browser draws an SVG in an `<img>` the same way: it loads nothing the SVG names.
 
 What the change does not reach: the picture's own file. One that is itself a FIFO, or a link to one or to `/proc/self/fd/N`, blocks whatever opens it, SVG or not (`QPixmap(path)`, `QIcon(path)`); a program that draws a picture another program names guards that itself.
 
@@ -24,5 +24,5 @@ What the change does not reach: the picture's own file. One that is itself a FIF
 Nova's `tests/qml/svg-files-test.qml`, run by Quickshell offscreen, with the SVGs in a scratch home and a child process of the shell's that never writes to its output, a pipe the shell reads (`/proc/self/fd/N` in the shell names it):
 
 - an `<image>` naming a PPM file beside the SVG: on 6.12.1, drawn; patched, not (the test is skipped, saying what it needs, on a Qt SVG that draws it, as Arch's does, and fails under `NOVA_STRICT_TESTS`, as in CI);
-- an `<image>` of a `data:` URL (a red PNG): drawn, as a file and as an icon;
+- an `<image>` of a `data:` URL (a red PNG): drawn, as a file and as an icon; of one that holds no picture, or cannot be decoded: left out, with `Could not create image from`, on 6.12.1 and patched;
 - an `<image>` naming `/proc/self/fd/N`, and a style sheet naming it: on 6.12.1, the image thread (a file) and the main thread (an icon) wait for the child to end; patched, each is drawn at once, without them.
