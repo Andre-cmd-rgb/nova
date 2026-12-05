@@ -297,6 +297,29 @@ OBJECT=https://dl.flathub.org/repo/objects/1f/2e3d4c.filez
   [ "$status" -eq 1 ]
 }
 
+# A time is 1 to 12 digits, read as decimal: bash's arithmetic would wrap a
+# longer one (2^64 + 1 is 1, long past: the first hiccup would fail the
+# unit), and read one with a zero before it as octal, or fail on its 8s
+# and 9s.
+@test "a first failure kept with too many digits counts from now, and one with a zero before it is read as decimal" {
+  local failing=$XDG_STATE_HOME/nova/flathub-auto-failing now
+  now=$(date +%s)
+  mkdir -p "${failing%/*}"
+  echo 18446744073709551617 >"$failing"
+  flatpak_says "Error: Failed to update org.kde.krita: While fetching $OBJECT: [28] Timeout was reached"
+  run autoupdate --run
+  [ "$status" -eq 0 ]
+  (( $(cat "$failing") >= now && $(cat "$failing") < now + 86400 ))
+  # A day ago, with a zero before it: within the week.
+  echo "0$((now - 86400))" >"$failing"
+  run autoupdate --run
+  [ "$status" -eq 0 ]
+  # A week ago, so: said.
+  echo "0$((now - 7 * 86400))" >"$failing"
+  run autoupdate --run
+  [ "$status" -eq 1 ]
+}
+
 @test "flatpak speaks English to it, whatever the account's language, as its words are read" {
   LANG=de_DE.UTF-8 LANGUAGE=de LC_ALL=de_DE.UTF-8 run autoupdate --run
   [ "$status" -eq 0 ]

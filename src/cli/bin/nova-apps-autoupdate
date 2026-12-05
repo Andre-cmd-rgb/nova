@@ -187,11 +187,14 @@ run() {
     fi
   done
   if ((status)); then
-    # Since when: the first run since the last that updated them all. One
-    # still to come (the clock was ahead, and has been set right since)
-    # would put the week off until then: it counts from now.
+    # Since when: the first run since the last that updated them all, a
+    # time of 1 to 12 digits, read as decimal (a longer one would overflow
+    # bash's arithmetic, and a zero before it read it as octal). One still
+    # to come (the clock was ahead, and has been set right since) would put
+    # the week off until then: it counts from now, as does one that is not
+    # a time.
     read -r since 2>/dev/null <"$FAILING" || true
-    if ! [[ $since =~ ^[0-9]+$ ]] || ((since > now)); then
+    if ! [[ $since =~ ^[0-9]{1,12}$ ]] || ((10#$since > now)); then
       since=$now
       mkdir -p "${FAILING%/*}"
       echo "$now" >"$FAILING"
@@ -199,7 +202,7 @@ run() {
     # What the next run gets past is no failure of the unit's, for a week.
     why=$(held_by)
     if [[ -z $why ]] && passes "$out"; then why="Flathub could not be reached"; fi
-    if [[ -n $why ]] && ((now - since < PATIENCE)); then
+    if [[ -n $why ]] && ((now - 10#$since < PATIENCE)); then
       say "$why: Flathub's apps were not all updated, and a later run tries again"
       return 0
     fi
