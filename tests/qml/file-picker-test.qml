@@ -35,6 +35,7 @@ ShellRoot {
   property var heardA: []
   property real sentAt: 0
   property var heardB: []
+  property int heardBefore: 0
 
   Socket {
     id: appA
@@ -60,7 +61,7 @@ ShellRoot {
     running: true
     workingDirectory: test.home
     command: ["sh", "-c", [
-      "mkdir -p many",
+      "mkdir -p many .local/share/notes && echo t > .local/share/notes/todo.md && ln -sfn .local/share/notes Notes",
       "(cd many && i=0 && while [ $i -lt 1000 ]; do i=$((i + 1)); : > \"Quarterly report for the board 2026 part $i.pdf\"; done)",
       "mkdir -p scratch/docs scratch/empty scratch/locked scratch/Pictures",
       "cd scratch",
@@ -656,6 +657,50 @@ ShellRoot {
         check(test.gapWorst < 200, "the window closed as its list reads 1,000 files leaves the shell no gap over 200 ms (" + test.gapWorst + " ms, R153)")
       },
       function () { return !appA.connected },
+      // ---- the user's own link into a hidden folder ----
+      function () { appA.connected = true },
+      function () { return appA.connected },
+      function () { say(appA, pick({ folder: test.home + "/Notes" })) },
+      function () { return ready() },
+      function () {
+        test.heardBefore = heardA.length
+        win().choose(rowOf("todo.md"), Qt.NoModifier)
+        key(Qt.Key_Return)
+      },
+      function () { return !win() || win().confirm.asking },
+      function () {
+        var w = win()
+        var asked = !!w && w.confirm.asking ? w.confirm.question : "no question: " + heardA.slice(test.heardBefore).join()
+        check(asked === "“Notes” is a link to ~/.local/share/notes. Open it?" && w.confirm.yes === "Open",
+          "opening through the user's own link into a hidden folder asks first: " + asked)
+        if (!w) return
+        key(Qt.Key_Escape)
+        check(!w.confirm.asking && !w.done, "Escape keeps the window, answering nothing")
+        w.cancel()
+      },
+      function () { return !picker.window && !appA.connected },
+      function () {
+        test.heardBefore = heardA.length
+        appA.connected = true
+      },
+      function () { return appA.connected },
+      function () { say(appA, pick({ mode: "save", name: "new.md", folder: test.home + "/Notes" })) },
+      function () { return !!win() && win().folder === test.home + "/Notes" },
+      function () { win().accept() },
+      function () { return !win() || win().confirm.asking },
+      function () {
+        var w = win()
+        var asked = !!w && w.confirm.asking ? w.confirm.question : "no question"
+        check(asked === "“Notes” is a link to ~/.local/share/notes. Save there?" && w.confirm.yes === "Save There",
+          "so does saving there: " + asked)
+        if (w && w.confirm.asking) key(Qt.Key_Return)
+      },
+      function () { return heardA.length > test.heardBefore },
+      function () {
+        check(heardA[test.heardBefore] === JSON.stringify({ type: "answer", paths: [test.home + "/.local/share/notes/new.md"], filter: -1, choices: {}, hidden: false }),
+          "and yes answers with where the link leads, which nova-sessiond grants: " + heardA[test.heardBefore])
+      },
+      function () { return !picker.window && !appA.connected },
       function () { unlock.running = true },
       function () { return !unlock.running }
     ]
