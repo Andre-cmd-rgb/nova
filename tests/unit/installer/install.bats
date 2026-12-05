@@ -525,7 +525,9 @@ secure_boot() { # 0|1
   run install_packages linux-nova 2026/10/19 https://example.org/repo
   [ "$status" -eq 1 ]
   [ "$(wc -l <"$SCRATCH/tries")" -eq 3 ]
-  [[ $output == *"The disk is erased already"* ]]
+  # Read as one line: where the message wraps goes with how long the log's
+  # path is, and so with TMPDIR.
+  [[ $(plain <<<"$output" | tr -s ' \n' '  ') == *"The disk is erased already"* ]]
 }
 
 @test "packages_available: both repositories are asked for the whole set before the erase" {

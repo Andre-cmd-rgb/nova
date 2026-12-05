@@ -240,8 +240,15 @@ jobs:
       # cmark-gfm (tests/unit/tools/build-site.bats). Each such test, and the
       # packages the Tools step installs for it, is listed in
       # tests/unit/tools/workflows.bats.
+      # TMPDIR: a folder of the build user's own, 0700, not below /tmp,
+      # which has the sticky bit. Below such a folder no folder of
+      # certificates counts as kept, and the test of how the names in one
+      # are followed (tests/unit/shell/join-enterprise.bats) would check
+      # nothing: there it fails instead.
       - name: Unit tests
-        run: sudo -u builder -H env NOVA_STRICT_TESTS=1 make test
+        run: |
+          sudo -u builder -H mkdir -m 700 /home/builder/tmp
+          sudo -u builder -H env NOVA_STRICT_TESTS=1 TMPDIR=/home/builder/tmp make test
 
       - name: Install into a scratch root
         run: |

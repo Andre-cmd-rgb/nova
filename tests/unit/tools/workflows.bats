@@ -121,6 +121,8 @@ YML
 # that calls needs, or reads NOVA_STRICT_TESTS (as tests/qml/run does, for
 # the shell's QML tests), needs a line here, and its packages in CI's Tools
 # step; a word with a dot is a locale the Tools step makes.
+# join-enterprise.bats needs no package: what it needs is the TMPDIR CI
+# gives the tests, a folder not below /tmp, which has the sticky bit.
 STRICT_TESTS=(
   "tests/qml/run|sway quickshell dbus python" # sway for the bar's panels; quickshell, built with Nova's patches (packaging/quickshell); dbus and python for a test's own bus and its stub app (tests/qml/stubs/dbus-app)
   "tests/unit/battery/info.bats|rust"
@@ -147,6 +149,7 @@ STRICT_TESTS=(
   "tests/unit/session/xdg-utils.bats|xdg-utils"
   "tests/unit/shell/alloc.bats|rust quickshell" # quickshell links jemalloc
   "tests/unit/shell/indicator-status.bats|rust"
+  "tests/unit/shell/join-enterprise.bats|" # no package: a TMPDIR not below /tmp
   "tests/unit/sleep/report.bats|rust"
   "tests/unit/theme/cursor.bats|librsvg xorg-xcursorgen hyprcursor libarchive"
   "tests/unit/tools/apps-recipes-check.bats|pacman libarchive"
@@ -191,9 +194,10 @@ strict_files() {
   local line file package installed strict listed=' ' bad=()
   installed=" $(ci_packages | tr '\n' ' ') $(ci_locales | tr '\n' ' ') $IMAGE_PACKAGES "
   strict=" $(strict_files | tr '\n' ' ') "
-  # The list read is the right one, and CI runs the tests strictly.
+  # The list read is the right one, and CI runs the tests strictly, in a
+  # TMPDIR of their own.
   [[ $installed == *" bats "* && $installed == *" shellcheck "* ]]
-  grep -q 'env NOVA_STRICT_TESTS=1 make test' "$REPO_ROOT/.github/workflows/ci.yml"
+  grep -q 'env NOVA_STRICT_TESTS=1 TMPDIR=/home/builder/tmp make test' "$REPO_ROOT/.github/workflows/ci.yml"
   grep -q 'env NOVA_STRICT_TESTS=1 tests/qml/run' "$REPO_ROOT/.github/workflows/ci.yml"
   for line in "${STRICT_TESTS[@]}"; do
     file=${line%%|*}
@@ -226,6 +230,7 @@ ALLOWED_SKIPS=(
   "tests/unit/installer/boot-check.bats|no user namespaces here to run it as root|CI's container makes no user namespace"
   "tests/unit/network/status.bats|no wireless interface on this computer|CI's runner has no Wi-Fi card"
   "tests/unit/session/system-account.bats|no user namespaces here to be a system account in|CI's container makes no user namespace"
+  "tests/unit/shell/join-enterprise.bats|no user namespaces here (unshare -c)|CI's container makes no user namespace"
   "tests/unit/tools/test-helper.bats|no user namespaces here|CI's container makes no user namespace"
 )
 

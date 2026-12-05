@@ -421,11 +421,12 @@ made_from_installer() {
   printf '%s\n' "nmcli connection add type wifi con-name eduroam (joining) ssid eduroam connection.uuid U connection.autoconnect no wifi-sec.key-mgmt wpa-eap 802-1x.eap ttls 802-1x.phase2-auth pap 802-1x.anonymous-identity anon@uni.it 802-1x.auth-timeout 8 802-1x.ca-cert $certs/U.crt 802-1x.altsubject-matches DNS:radius.uni.it"
 }
 
-# Whether a folder above <path> has the sticky bit, as /tmp has (CI's tests
-# are there): a folder of certificates below one checks too little. A case
-# that a folder of them checks too little for another reason shows nothing
-# there, as it would check too little all the same: such a case is left
-# out there, or its test skipped.
+# Whether a folder above <path> has the sticky bit, as /tmp has (the tests
+# are there unless TMPDIR says otherwise; CI's is a folder of its own): a
+# folder of certificates below one checks too little. A case that a folder
+# of them checks too little for another reason shows nothing there, as it
+# would check too little all the same: such a case is left out there, or
+# its test skipped.
 sticky_above() { # path
   local p=$1
   while [[ $p == */* && $p != / ]]; do
@@ -697,7 +698,7 @@ notes.crt" ]
   fi
   # In a namespace that maps the user alone, as the tests' sandbox does,
   # root's own files show as the overflow uid, and are root's by it.
-  unshare -c true 2>/dev/null || skip "needs user namespaces of its own (unshare -c)"
+  unshare -c true 2>/dev/null || skip "no user namespaces here (unshare -c)"
   bundle=/etc/ssl/certs/ca-certificates.crt
   [ -s "$bundle" ]
   profile "$p6" 802-11-wireless 'eduroam (guide)' eduroam wpa-eap ttls pap 0 "$bundle" no '' yes '802-1x.altsubject-matches=DNS:radius.uni.it;802-1x.identity=old@uni.it'
@@ -795,7 +796,7 @@ notes.crt" ]
 }
 
 @test "a certificate of root's in a folder with the sticky bit (/tmp), or below one, is copied as the user's are, never taken by its path: once it is gone, as /tmp's files go after 10 days, anyone could make a file of its name; one in a folder anyone can write to, the sticky bit aside, checks too little" {
-  unshare -c true 2>/dev/null || skip "needs user namespaces of its own (unshare -c)"
+  unshare -c true 2>/dev/null || skip "no user namespaces here (unshare -c)"
   # The user's own files stand in for root's: the tests name the user's uid
   # as root's too, which counts where no uid is root's (unshare -c).
   NOVA_TEST_ROOT_UID="$NOVA_TEST_ROOT_UID $(id -u)"
@@ -833,7 +834,11 @@ notes.crt" ]
 }
 
 @test "a folder of certificates with a name in it that leads through a folder others can change, followed a step at a time (a link's target read whole), or to nothing there yet, or into /proc, /sys or /dev, checks too little: that step could be pointed, or that name made, at a certificate of anyone's" {
-  ! sticky_above "$HOME" || skip "needs a home with no folder with the sticky bit above it (CI's is below /tmp)"
+  if sticky_above "$HOME"; then
+    # CI gives the tests a TMPDIR not below /tmp (ci.yml), and there a test
+    # fails rather than skips (needs): a skip would pass what never ran.
+    needs "a home with no folder with the sticky bit above it (a TMPDIR not below /tmp)"
+  fi
   c=$(find /etc/ssl/certs -maxdepth 1 -name '*.0' | head -n 1)
   [ -n "$c" ]
   mkdir -m 777 "$HOME/open"
