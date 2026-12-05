@@ -73,7 +73,7 @@ BarWidgetService {
   // this, and ModemManager says when it changes.
   readonly property bool off: info.radio === "blocked" && (wwanState === "disabled" || wwanState === "failed")
   // ModemManager not running: nothing says anything of the modem until it
-  // starts, which gdbus says (monitor).
+  // starts, which gdbus says (ownerWait, monitor).
   readonly property bool noService: wwanState === "noservice"
   // Parked, off, with no modem or no ModemManager, nothing changes until a
   // radio does, a SIM goes in a parked modem, a modem comes or ModemManager
@@ -278,25 +278,63 @@ BarWidgetService {
   // gdbus says in lines of its own: "The name … is owned by …" and "… does
   // not have an owner", one of them as it starts. Its signals are the lines
   // that begin with the object's path. One gdbus, while a copy holds the
-  // widget and there is a modem whose radio is on, waits for them and wakes
-  // only when ModemManager says something; the look every ten seconds it
-  // replaces ran a dozen programs each time whether anything had changed or
-  // not. Off is not watched: `info` says off whatever ModemManager says,
-  // until the radio is on again (Rfkill). In English whatever the session's
-  // language, as its own lines are read by their words. Kept as a property:
-  // tests/qml/mobile-data-poll-test.qml reads its running.
+  // widget and there is a modem whose radio is on (listen), waits for them
+  // and wakes only when ModemManager says something; the look every ten
+  // seconds it replaces ran a dozen programs each time whether anything had
+  // changed or not. Off is not watched: `info` says off whatever ModemManager
+  // says, until the radio is on again (Rfkill). In English whatever the
+  // session's language, as its own lines are read by their words.
+  //
+  // gdbus monitor asks the bus to start ModemManager as it starts, should
+  // its name have no owner (D-Bus activation): one stopped by hand, or kept
+  // from starting, would be started by the bar. So `gdbus wait`, which starts
+  // nothing, waits for the name first (and ends at once when it has an
+  // owner), and gdbus monitor starts only then; from then on it follows the
+  // name itself, saying when ModemManager goes and when it comes back, and
+  // starts nothing. Kept as properties: tests/qml/mobile-data-poll-test.qml
+  // reads their running.
+  readonly property bool listen: wanted && !off && !noModem
+  onListenChanged: keepListening()
+
+  // Whether the listener was asked to run. One asked to stop ends a moment
+  // later, and its end is no news: a listener wanted again meanwhile starts
+  // as it ends.
+  property bool listenAsked: false
+
+  function keepListening() {
+    if (!listen) {
+      listenAsked = false
+      ownerWait.running = false
+      monitor.running = false
+      return
+    }
+    if (listenAsked || ownerWait.running || monitor.running) return
+    listenAsked = true
+    ownerWait.running = true
+  }
+
+  property Process ownerWait: Process {
+    command: ["gdbus", "wait", "--system", "org.freedesktop.ModemManager1"]
+    environment: ({ LC_ALL: "C" })
+    onExited: function (code) {
+      if (!modem.listenAsked) modem.keepListening()
+      else if (code === 0) modem.monitor.running = true
+    }
+  }
+
   property Process monitor: Process {
     command: ["gdbus", "monitor", "--system", "--dest", "org.freedesktop.ModemManager1"]
     environment: ({ LC_ALL: "C" })
-    running: modem.wanted && !modem.off && !modem.noModem
     onRunningChanged: if (running) modem.named = false
+    onExited: if (!modem.listenAsked) modem.keepListening()
     stdout: SplitParser {
       onRead: function (line) { modem.heard(String(line)) }
     }
   }
 
-  // Whether gdbus has said whose ModemManager's name is, as it does first:
-  // that line is no change.
+  // Whether gdbus has said whose ModemManager's name is, as it does first.
+  // That line is news only when it differs from the last look: ModemManager
+  // come while gdbus wait waited, after a look that found it not running.
   property bool named: false
 
   readonly property string smsPath: "/org/freedesktop/ModemManager1/SMS/"
@@ -306,10 +344,11 @@ BarWidgetService {
     const signal = line.charAt(0) === "/"
     if (!signal) {
       if (line.indexOf("org.freedesktop.ModemManager1") < 0) return
-      if (line.indexOf(" is owned by ") < 0 && line.indexOf(" does not have an owner") < 0) return
+      const there = line.indexOf(" is owned by ") > 0
+      if (!there && line.indexOf(" does not have an owner") < 0) return
       if (!named) {
         named = true
-        return
+        if (there !== noService) return
       }
     }
     if (parked) {

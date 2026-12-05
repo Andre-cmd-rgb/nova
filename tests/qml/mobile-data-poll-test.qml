@@ -15,7 +15,10 @@ import Quickshell.Io
 // open panel's. Off at the radio, nothing is asked and gdbus is not run: the
 // radio is listened for, and turned on again it is heard and looked at.
 // ModemManager not running is quiet too: its name taken is heard, and
-// looked at, and the radio is not listened to for it. The samples, and the
+// looked at, and the radio is not listened to for it. gdbus monitor would
+// start ModemManager were its name not taken: with none there it is not
+// run, and `gdbus wait` waits for the name (the stub of gdbus waits while
+// $HOME/mm-owner says "none"). The samples, and the
 // reads of messages, are what the test waits for while it checks that
 // nothing else was asked: the poll this replaces looked every 2 s. The service is a copy of the real one beside
 // the stub, which it finds by its own path.
@@ -123,6 +126,26 @@ ShellRoot {
     say(modemPath + ": org.freedesktop.DBus.Properties.PropertiesChanged ('org.freedesktop.ModemManager1.Modem', {" + what + "}, @as [])")
   }
 
+  FileView {
+    id: ownerFile
+    path: test.home + "/mm-owner"
+    blockWrites: true
+    printErrors: false
+  }
+
+  FileView {
+    id: gdbusCalls
+    path: test.home + "/gdbus-calls"
+    blockAllReads: true
+    printErrors: false
+  }
+
+  // How many times gdbus was run as <what> ("wait", "monitor").
+  function ran(what) {
+    gdbusCalls.reload()
+    return String(gdbusCalls.text()).split("\n").filter(line => line === what).length
+  }
+
   function messaged(n) {
     say(modemPath + ": org.freedesktop.ModemManager1.Modem.Messaging.Added (objectpath '/org/freedesktop/ModemManager1/SMS/" + n + "', true)")
   }
@@ -225,25 +248,31 @@ ShellRoot {
   }
 
   property int markOn: 0
+  property int monitors: 0
 
   function off() {
     check("off, the service listens to the radio", [service.quiet, service.listening], [true, true])
     mark = asked().length
-    // Turned on again: the SIM wants its PIN, which is no connection either.
-    // The radio's change comes once that answer is there.
-    answer(info("locked", "unlock=sim-pin\npin_tries=3\n"), () => {
+    monitors = ran("monitor")
+    // Turned on again, with ModemManager not running. The radio's change
+    // comes once that answer is there.
+    ownerFile.setText("none")
+    answer(info("noservice"), () => {
       markOn = asked().length
       nextFile.setText("idx 3 type 5 op 2 soft 0 hard 0\n")
     })
-    when(() => service.wwanState === "locked", "the radio turned on is heard, and the modem looked at", turnedOn)
+    when(() => service.wwanState === "noservice" && service.ownerWait.running, "the radio turned on is heard, and the modem looked at", turnedOn)
   }
 
   function turnedOn() {
     check("off, nothing was asked until the radio came on", asked().slice(mark, markOn), [])
-    check("on, the service stops listening, and gdbus waits again", [service.quiet, service.listening, service.monitor.running], [false, false, true])
-    // The new gdbus says nothing of what came before it has said whose the
-    // name is.
-    when(() => service.named, "gdbus, started again, says whose ModemManager's name is", () => {
+    check("on, ModemManager not running: gdbus waits for its name, and gdbus monitor, which would start it, is not run",
+      [service.listening, service.ownerWait.running, service.monitor.running, ran("monitor") - monitors], [false, true, false, 0])
+    // ModemManager starts, and the SIM wants its PIN, which is no
+    // connection either.
+    answer(info("locked", "unlock=sim-pin\npin_tries=3\n"), () => ownerFile.setText("here"))
+    when(() => service.wwanState === "locked" && service.named, "ModemManager started: gdbus monitors it, and the modem is looked at", () => {
+      check("gdbus wait ended, gdbus monitor runs", [service.ownerWait.running, service.monitor.running], [false, true])
       answer(info("noservice"), () => say("The name org.freedesktop.ModemManager1 does not have an owner"))
       when(() => service.wwanState === "noservice", "ModemManager gone is heard, and looked at", noService)
     })
@@ -252,7 +281,8 @@ ShellRoot {
   property int readBefore: 0
 
   function noService() {
-    check("ModemManager not running: quiet, and gdbus waits for its name, not the radio", [service.quiet, service.listening, service.monitor.running], [true, false, true])
+    check("ModemManager gone: quiet, and gdbus monitor follows its name, which starts nothing, not the radio",
+      [service.quiet, service.listening, service.monitor.running], [true, false, true])
     readBefore = count("sms poll")
     answer(info("searching"), () => say("The name org.freedesktop.ModemManager1 is owned by :1.9"))
     when(() => service.wwanState === "searching" && count("sms poll") === readBefore + 1,
