@@ -26,6 +26,8 @@ sleep 30 >/dev/null 2>&1 & echo $! >"$SCRATCH/freezer"; echo $!; cat "$SCRATCH/r
   stub hyprctl 'case $1 in getoption) echo "{\"int\": 1}" ;; *) echo "hyprctl $*" >>"$CALLS" ;; esac'
   stub pidof '[[ $* == "-q slurp" && -e $SCRATCH/slurp-up ]]'
   stub nova-session-pgrep '[[ -e $SCRATCH/slurp-up ]] && echo "signal $*" >>"$CALLS"'
+  # The minute the notification's picture is kept is said, and made short.
+  stub sleep 'if [[ $1 == 60 ]]; then echo "linger $1" >>"$CALLS"; set -- 0.1; fi; exec /usr/bin/sleep "$@"'
   stub nova-notification-send 'echo "notify $*" >>"$CALLS"'
   export PATH="$SCRATCH/bin:$PATH"
 }
@@ -57,9 +59,11 @@ shot() { "$REPO_ROOT/src/cli/bin/nova-capture-screenshot" "$@"; }
   # The still goes as soon as grim has it, and once.
   [ "$(grep -A1 '^grim' "$CALLS" | tail -1)" = thaw ]
   [ "$(grep -c '^thaw' "$CALLS")" -eq 1 ]
-  # The folder goes once the shell has copied the notification's picture.
+  # The folder goes a minute after, once the shell has surely copied the
+  # notification's picture.
   for _ in {1..40}; do [[ -n $(ls -A "$XDG_RUNTIME_DIR") ]] || break; sleep 0.1; done
   [ -z "$(ls -A "$XDG_RUNTIME_DIR")" ]
+  grep -qx 'linger 60' "$CALLS"
 }
 
 # An app given Pictures (an image editor, a chat app's "save to Pictures")

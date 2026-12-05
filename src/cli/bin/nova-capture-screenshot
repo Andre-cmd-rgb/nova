@@ -98,10 +98,10 @@ echo "$file"
 
 wl-copy --type image/png <"$private/shown.png"
 # Saved and on the clipboard by now: a notification that fails does not make
-# the screenshot one. The shell copies its picture as it comes up; the
-# folder goes a moment after.
+# the screenshot one. The shell copies its picture as it comes up, which a
+# busy shell may do seconds late; the folder goes a minute after.
 nova-notification-send --image "$private/shown.png" \
   -- "Screenshot saved to clipboard and file" "Edit with Super + Alt + , (or click this)" \
   --exec nova-image-edit "$file" "$editor" || true
-( sleep 2 && rm -rf -- "$private" ) &>/dev/null &
+( sleep 60 && rm -rf -- "$private" ) &>/dev/null &
 private=''

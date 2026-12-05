@@ -212,7 +212,7 @@ finish() { # file
 }
 
 # The still a recording is shown by, its first frame, beside it in its own
-# folder: the notification's picture, which the shell reads once, as the
+# folder: the notification's picture, which the shell copies once, as the
 # notification comes up.
 still() { # file
   # lint-patterns: decoder the recording gpu-screen-recorder has just made
@@ -279,8 +279,10 @@ stop() {
     return
   fi
   announce "$saved" "$still"
-  # The shell has read the still a moment after; the folder goes then.
-  { sleep 2 && clear_out "$own"; } &>/dev/null &
+  # The shell reads the still as the notification comes up, which a busy
+  # shell may do seconds late; the folder goes a minute after, held till
+  # then, so that no start takes it for one cut short.
+  { sleep 60 && clear_out "$own"; } &>/dev/null &
 }
 
 if recording; then
