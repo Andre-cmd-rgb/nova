@@ -9,14 +9,19 @@
 # nothing goes below 1% or above 100%. 1 for a display not reached.
 # --forget drops what was kept about a display (all of them, without a name),
 # so that the next use looks for its bus afresh: the shell's brightness keys
-# run it as a display comes or goes.
+# run it as a display comes or goes. A run still going for the display that
+# went keeps nothing after it.
 
 set -euo pipefail
 
 runtime=${XDG_RUNTIME_DIR:-/tmp}/nova/brightness-ddc
 if [[ ${1:-} == --forget ]]; then
   if [[ -n ${2:-} ]]; then
-    rm -f "$runtime/${2//[^[:alnum:]_.-]/_}"
+    forgotten=$runtime/${2//[^[:alnum:]_.-]/_}
+    rm -f "$forgotten"
+    # The display's era, which a run reads as it starts (keep).
+    mkdir -p "$runtime" 2>/dev/null || true
+    echo "$EPOCHREALTIME $$" >"$forgotten.era" 2>/dev/null || true
   else
     rm -f "$runtime"/*
   fi
@@ -36,14 +41,26 @@ amount=$((10#0${step//[!0-9]/}))
 #                        looked for again for a minute
 #   <bus> <time> <max>   and the brightness range, read at <time>: trusted for
 #                        ten seconds, for a brightness set as a percentage
-# Keeping it is never worth failing over.
+# Keeping it is never worth failing over. Nor is it kept once the display
+# has been forgotten since the run began (--forget, as the monitor came or
+# went): the run was for the monitor before, and a detect of its might have
+# missed the one after it.
 kept=$runtime/${monitor//[^[:alnum:]_.-]/_}
 # NOVA_HARDWARE and NOVA_DRM_PATH are for the tests.
 hardware=${NOVA_HARDWARE:-/usr/share/nova/hardware}
 drm=${NOVA_DRM_PATH:-/sys/class/drm}
 printf -v now '%(%s)T' -1
 
+read_era() {
+  era_now=""
+  if [[ -r $kept.era ]]; then read -r era_now <"$kept.era" || true; fi
+}
+read_era
+era=$era_now
+
 keep() { # bus [max]
+  read_era
+  [[ $era_now == "$era" ]] || return 0
   mkdir -p "${kept%/*}" 2>/dev/null || true
   echo "$1 $now${2:+ $2}" >"$kept" 2>/dev/null || true
 }

@@ -17,7 +17,8 @@ import "plugins/services/keys" as Keys
 // pass, saying nothing and keeping no key off; two in a row say so. A key
 // held through a slow first reading adds four steps at most. A command that
 // hangs is stopped past the display's limit, with what it started, and the
-// display is read afresh after it.
+// display is read afresh after it. A command that fails as its monitor is
+// replugged says nothing of the new monitor, and a press since reads it.
 ShellRoot {
   id: test
 
@@ -280,8 +281,34 @@ ShellRoot {
         stuck.press("up")
         waiter.when(() => !stuck.busy && (shown["DP-7"] || []).slice(-1)[0] === 45, "it is read afresh", function () {
           check("the next press reads it afresh", calls("DP-7").slice(before).filter(l => l.startsWith("start")), ["start DP-7 +5%"])
-          finish()
+          replug()
         })
       })
+  }
+
+  // A monitor replugged while its command runs, which fails as the monitor
+  // goes: forget(), as Service.qml calls it at monitorremoved and
+  // monitoradded, comes between the command's start and its end.
+  property var replugged
+
+  function replug() {
+    write.run("DP-4.slow", 1)
+    replugged = display("DP-4", 50)
+    waiter.when(() => level("DP-4") === 50 && level("DP-4.slow") === 1, "the replugged display's level is written", function () {
+      write.run("DP-4.fails", 1)
+      waiter.when(() => level("DP-4.fails") === 1, "its next command will fail", function () {
+        replugged.press("up")
+        replugged.forget()
+        replugged.press("up")
+        check("a press after the replug waits for the command before it", [replugged.busy, replugged.pending.length], [true, 1])
+        waiter.when(() => level("DP-4.fails") === 0 && !replugged.busy && (shown["DP-4"] || []).length === 1,
+          "the press after the replug is read afresh", function () {
+            check("the failure of the monitor that went says nothing", unavailable["DP-4"] || 0, 0)
+            check("and keeps no key off", replugged.failed, 0)
+            check("the new monitor's level, a step up", shown["DP-4"], [55])
+            finish()
+          })
+      })
+    })
   }
 }

@@ -22,7 +22,9 @@ setup() {
   # With $SCRATCH/hang, it never answers, as a monitor or a bus that hangs;
   # with $SCRATCH/deaf, it does not end at a TERM either, and says its
   # process in $SCRATCH/deaf.pid. $SCRATCH/detect-takes holds the seconds a
-  # detect takes.
+  # detect takes. With $SCRATCH/replug, the next detect is overtaken by the
+  # shell's --forget of the monitor ($HELPER), as when it is replugged, and
+  # finds no monitor on HDMI-A-2, as it went.
   cat >"$SCRATCH/bin/ddcutil" <<'EOF'
 #!/bin/bash
 [[ ! -e $SCRATCH/hang ]] || exec /usr/bin/sleep 20
@@ -35,6 +37,12 @@ bus=$(cat "$SCRATCH/bus" 2>/dev/null || echo 14)
 case " $* " in
   *" detect "*)
     [[ ! -e $SCRATCH/detect-takes ]] || /usr/bin/sleep "$(<"$SCRATCH/detect-takes")"
+    if [[ -e $SCRATCH/replug ]]; then
+      /usr/bin/rm "$SCRATCH/replug"
+      "$HELPER" --forget HDMI-A-2
+      printf 'Display 1\n   I2C bus:          /dev/i2c-3\n   DRM connector:    card1-DP-9\n'
+      exit 0
+    fi
     printf 'Display 1\n   I2C bus:          /dev/i2c-%s\n   DRM connector:    card1-HDMI-A-2\n' "$bus"
     ;;
   *" --bus $bus "*"getvcp 10 "*) printf 'VCP 10 C %s 100\n' "$(<"$VCP")" ;;
@@ -320,6 +328,21 @@ deaf_gone() { # tenths
   [ "$status" -eq 0 ]
   [ "$output" = 35 ]
   [ "$(asked detect)" = 2 ]
+}
+
+# A run still going as the monitor is replugged was for the monitor that
+# went: what it found, no monitor on the connector, is not kept for the one
+# that came (recheck 168, finding 7).
+@test "a run the shell's --forget overtook keeps nothing for the monitor after it" {
+  screen "$(ordinary_edid)"
+  export HELPER=$ddc
+  touch "$SCRATCH/replug"
+  run "$ddc" HDMI-A-2
+  [ "$status" -eq 1 ]
+  echo 30 >"$VCP"
+  run "$ddc" HDMI-A-2
+  [ "$status" -eq 0 ]
+  [ "$output" = 30 ]
 }
 
 @test "--forget: a display is looked for again at once" {

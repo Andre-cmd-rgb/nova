@@ -21,6 +21,8 @@ import "KeysModel.js" as Model
 // presses in the two seconds after start nothing. One that has answered has
 // DDC/CI: a failure of its (a command lost on a busy bus, a monitor waking)
 // is let pass once, and the next press reads it afresh; two in a row say so.
+// What a command begun before a replug (forget()) says is the old monitor's,
+// and is let go: its failure keeps no key off the new one.
 // The helper gives a hung display five seconds; a command that runs past
 // <limit> all the same is stopped with everything it started, and fails, so
 // that a display is never left busy for good, nor its bus held.
@@ -44,6 +46,10 @@ QtObject {
   // failures since its last answer.
   property bool reached: false
   property int failures: 0
+  // Which monitor the commands are for: forget() starts another, as a monitor
+  // is replugged, and what a command begun before it says is the old
+  // monitor's, no answer of this one's.
+  property int era: 0
   // The most presses kept while the level is read.
   readonly property int most: 4
   readonly property int trusted: 10000
@@ -88,6 +94,7 @@ QtObject {
   // What was known of the display goes, as it comes or goes: the next press
   // reads it afresh.
   function forget() {
+    era++
     level = -1
     wanted = -1
     pending = []
@@ -109,7 +116,18 @@ QtObject {
     proc.begin("set", percent + "%")
   }
 
-  function ended(kind, code, printed) {
+  function ended(kind, code, printed, of) {
+    if (of !== era) {
+      // The old monitor's answer, a failure as it went most of all: it says
+      // nothing and keeps no key off. Presses since are read afresh.
+      var waiting = pending
+      pending = []
+      if (waiting.length > 0) {
+        pending = waiting.slice(1)
+        proc.begin("step", Model.ddcStep(waiting[0]))
+      }
+      return
+    }
     var percent = parseInt(String(printed).trim(), 10)
     if (code !== 0 || isNaN(percent)) {
       level = -1
@@ -145,6 +163,7 @@ QtObject {
     id: proc
 
     property string kind: ""
+    property int era: 0
     property string printed: ""
     property int code: -1
     // From begin() until ended() has the answer.
@@ -158,6 +177,7 @@ QtObject {
     function begin(kind, step) {
       proc.working = true
       proc.kind = kind
+      proc.era = ddc.era
       proc.printed = ""
       proc.code = -1
       proc.command = ["timeout", "-k", "1", String(ddc.limit / 1000), "nova-brightness-display-ddc", ddc.monitor, step]
@@ -173,7 +193,7 @@ QtObject {
     onRunningChanged: if (!proc.running && proc.working) {
       Qt.callLater(function () {
         proc.working = false
-        ddc.ended(proc.kind, proc.code, proc.printed)
+        ddc.ended(proc.kind, proc.code, proc.printed, proc.era)
       })
     }
   }
