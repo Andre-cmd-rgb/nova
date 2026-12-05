@@ -65,7 +65,7 @@ answers_from_file() {
   COMPUTER=$(answer_or hostname nova)
   valid_hostname "$COMPUTER" || die "the answers file: no computer can be called '$COMPUTER'."
   TIMEZONE=$(answer_or timezone UTC)
-  valid_timezone "$TIMEZONE" || die "the answers file: no time zone called '$TIMEZONE'."
+  valid_zone "$TIMEZONE" || die "the answers file: no time zone called '$TIMEZONE'."
   ENCRYPT=$(answer_or encrypt no)
   [[ $ENCRYPT == yes || $ENCRYPT == no ]] || die "the answers file: encrypt=yes or encrypt=no."
   DISK_PASSPHRASE=''

@@ -69,6 +69,7 @@ esac
 STUB
   chmod +x "$SCRATCH"/bin/*
   ln -s "$REPO_ROOT/src/cli/bin/nova-shell-config" "$SCRATCH/bin/nova-shell-config"
+  ln -s "$REPO_ROOT/src/cli/bin/nova-zones" "$SCRATCH/bin/nova-zones"
   export PATH="$SCRATCH/bin:$PATH"
 }
 

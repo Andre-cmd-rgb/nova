@@ -5,7 +5,9 @@
 #
 # The script sourcing this defines screen (the header of each screen),
 # default_hostname (the computer's name offered, printed), say, info, warn
-# and die, and sets TARGET (the root of the system being set up) and LOG.
+# and die, and sets TARGET (the root of the system being set up) and LOG; it
+# sources src/cli/bin/nova-zones too, for the time zones (zone_names,
+# valid_zone), with ZONEINFO set.
 
 KBD_MODEL_MAP=${NOVA_KBD_MODEL_MAP:-/usr/share/systemd/kbd-model-map}
 # Files to remove however the script ends, for its EXIT trap: it has one of
@@ -42,10 +44,6 @@ valid_fullname() {
 
 valid_hostname() {
   [[ $1 =~ ^[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$ ]]
-}
-
-valid_timezone() {
-  [[ $1 =~ ^[A-Za-z0-9_+-]+(/[A-Za-z0-9_+-]+)*$ && -f ${NOVA_ZONEINFO:-/usr/share/zoneinfo}/$1 ]]
 }
 
 valid_keymap() {
@@ -159,16 +157,16 @@ step_computer() {
   ui_answered Name "$COMPUTER"
   while :; do
     ui_ask choose_timezone "$TIMEZONE" || return 1
-    valid_timezone "$REPLY" && break
+    valid_zone "$REPLY" && break
     ui_warn "Pick one from the list."
   done
   TIMEZONE=$REPLY
 }
 
-timezones() { timedatectl list-timezones 2>/dev/null; }
-
+# The zones nova time offers (src/cli/bin/nova-zones, which nova-install
+# sources), not timedatectl's list, which needs the system bus.
 choose_timezone() { # default
-  { echo "${1:-UTC}"; timezones | grep -vxF -- "${1:-UTC}"; } |
+  { echo "${1:-UTC}"; zone_names | grep -vxF -- "${1:-UTC}"; } |
     ui_filter "Time zone" "Type a city"
 }
 

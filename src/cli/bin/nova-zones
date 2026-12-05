@@ -1,0 +1,44 @@
+#!/bin/bash
+
+# nova:summary=The time zones there are, as timedated sets them (source this, don't run it)
+# nova:hidden=true
+
+# One list of the time zones, for every place that offers or takes one: nova
+# time (Settings → Date & Time, the menu's Update → Timezone, the weather's
+# automatic zone) and the installer's question (installer/setup.bash), which
+# reads the copy tools/build-iso puts on the stick. Each sets ZONEINFO, the
+# zoneinfo folder (/usr/share/zoneinfo, or a test's), before it asks.
+#
+#   zone_names        the zones there are, sorted, a line each
+#   valid_zone NAME   whether NAME, written as the tables write one, is one
+#
+# The list is the one timedated reads, from the same files, but read here:
+# timedatectl list-timezones asks timedated for it over the system bus, and
+# a bus not answering made every zone none, which the weather took for a
+# zone that will never be set.
+
+set -euo pipefail
+
+# The names tzdata.zi gives its zones and links (zone1970.tab's, where a
+# tzdata has no tzdata.zi), each whose file is in the zoneinfo folder, as
+# timedated sets only those; and UTC, which it sets with no file too.
+# timedatectl list-timezones lists the names with no file as well.
+zone_names() {
+  local name
+  {
+    if [[ -e $ZONEINFO/tzdata.zi ]]; then
+      awk '$1 ~ /^[Zz]/ && NF >= 2 { print $2 } $1 ~ /^[Ll]/ && NF >= 3 { print $3 }' "$ZONEINFO/tzdata.zi" 2>/dev/null || true
+    else
+      awk '$1 !~ /^#/ && NF >= 3 { print $3 }' "$ZONEINFO/zone1970.tab" 2>/dev/null || true
+    fi | while IFS= read -r name; do
+      [[ ! -f $ZONEINFO/$name ]] || printf '%s\n' "$name"
+    done
+    echo UTC
+  } | LC_ALL=C sort -u
+}
+
+# A name the way the tables write one (letters, digits, _, + and -, parted
+# by slashes), and one there is.
+valid_zone() { # name
+  [[ $1 =~ ^[A-Za-z0-9_+-]+(/[A-Za-z0-9_+-]+)*$ ]] && zone_names | grep -xF -- "$1" >/dev/null
+}
