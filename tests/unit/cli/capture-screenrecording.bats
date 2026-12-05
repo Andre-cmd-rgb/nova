@@ -250,18 +250,24 @@ stop_it() {
   [ "$(cat "$HOME/Videos/Travel/screenrecording-2026-07-01_10-00-00.mp4")" = 'my film' ]
   [ "$(stat -c %a "$HOME/Videos")" = 755 ]
   fails grep -q '^gsr' "$CALLS"
-  grep -qx "notify -u critical -- The screen was not recorded $WORK, or a folder it is in, is a link: a recording is made in a folder of Nova's own, which leads nowhere else." "$CALLS"
+  grep -qx "notify -u critical -- The screen was not recorded $WORK is a link, or no folder of yours: a recording is made in a folder of Nova's own, which leads nowhere else." "$CALLS"
 }
 
-@test "a folder the recordings' folder is in a link: nothing is recorded" {
-  mkdir -p "$SCRATCH/elsewhere/recordings/Travel" "$SCRATCH/state"
-  echo VIDEO >"$SCRATCH/elsewhere/recordings/Travel/screenrecording-2026-07-01_10-00-00.mp4"
-  ln -s "$SCRATCH/elsewhere" "$SCRATCH/state/nova"
+# ~/.local kept with stow, or a home split across disks: the recordings'
+# folder is a real one, and a link it is in is no harm.
+@test "a folder the recordings' folder is in a link (~/.local, by stow): it records, by the real path" {
+  unset XDG_STATE_HOME
+  mkdir -p "$SCRATCH/stow/local"
+  ln -s "$SCRATCH/stow/local" "$HOME/.local"
   status=0
   record >"$SCRATCH/out" 2>&1 || status=$?
-  [ "$status" -eq 1 ]
-  [ -f "$SCRATCH/elsewhere/recordings/Travel/screenrecording-2026-07-01_10-00-00.mp4" ]
-  fails grep -q '^gsr' "$CALLS"
+  [ "$status" -eq 0 ]
+  file=$(asked | sed 's/.* -o \([^ ]*\).*/\1/')
+  [[ $file == "$SCRATCH/stow/local/state/nova/recordings/"[A-Za-z0-9][A-Za-z0-9][A-Za-z0-9][A-Za-z0-9][A-Za-z0-9][A-Za-z0-9]/screenrecording-*.mp4 ]]
+  run record --stop-recording
+  [ "$status" -eq 0 ]
+  [ "$output" = "$SCRATCH/videos/${file##*/}" ]
+  [ "$(cat "$output")" = DONE ]
 }
 
 # Only a folder of mktemp's name is one start made, and only the recorder's

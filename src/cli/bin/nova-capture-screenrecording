@@ -26,9 +26,11 @@
 # $XDG_RUNTIME_DIR, whose tmpfs (a tenth of the memory) a long recording
 # fills, and the session's sockets with it. One a logout or a crash cut
 # short is moved into Videos as the next starts, and its folder goes once
-# only the recorder's own files were in it. The recordings' folder, or one
-# it is in, being a link, nothing is recorded: the folders it led to would
-# be taken for recordings'.
+# only the recorder's own files were in it. The folders the recordings'
+# folder is in may be links (a home split across disks, ~/.local kept with
+# stow): its real path is taken once, and used from then on. The recordings'
+# folder itself being a link, or no folder of the user's own, nothing is
+# recorded: the folders it led to would be taken for recordings'.
 
 set -euo pipefail
 
@@ -47,8 +49,11 @@ done
 # a notification now would be in the recording.
 dir=${NOVA_SCREENRECORD_DIR:-$(nova-user-dir VIDEOS)}
 mkdir -p "$dir"
-# Where each recording's own folder is made.
+# Where each recording's own folder is made, by its real path: the folders
+# it is in followed once, here (realpath -m, for one not made yet), and the
+# folder itself not, so that work_is_own sees a link there.
 work=${XDG_STATE_HOME:-$HOME/.local/state}/nova/recordings
+if [[ ! -L $work ]] && real=$(realpath -m -- "$work"); then work=$real; fi
 
 # The file a recording goes into, for the stop to finish.
 current=${XDG_RUNTIME_DIR:-/tmp}/nova/screenrecord-filename
@@ -98,16 +103,13 @@ choose() {
   fi
 }
 
-# Whether $work and each folder it is in, up to the home (or /, for one
-# outside it), is no link. One an app that may write ~/.local/state put
-# there, or one made to keep recordings with Videos, would have its target's
-# folders taken for recordings cut short, and emptied.
+# Whether $work is a folder of the user's own, and no link. One an app that
+# may write ~/.local/state put there, or one made to keep recordings with
+# Videos, would have its target's folders taken for recordings cut short,
+# and emptied. The folders it is in were followed once ($work's real path),
+# a link among them leading to a folder Nova makes there.
 work_is_own() {
-  local at=$work home=${HOME%/}
-  while [[ $at == /?* && $at != "$home" ]]; do
-    [[ ! -L $at ]] || return 1
-    at=${at%/*}
-  done
+  [[ -d $work && ! -L $work && -O $work ]]
 }
 
 # A recording's folder (one of mktemp's names, its own) emptied of what is
@@ -115,7 +117,7 @@ work_is_own() {
 # when nothing else is left: a recording not yet in Videos, and anything not
 # the recorder's, stays, and so does the folder.
 own_folder() { # folder
-  [[ ${1##*/} =~ ^[A-Za-z0-9]{6}$ && ${1%/*} == "$work" && -d $1 && ! -L $1 ]] && work_is_own
+  [[ ${1##*/} =~ ^[A-Za-z0-9]{6}$ && ${1%/*} == "$work" && -d $1 && ! -L $1 && -O $1 ]] && work_is_own
 }
 clear_out() { # folder
   rm -f -- "$1"/screenrecording-*-processed.mp4 "$1"/screenrecording-*-preview.png 2>/dev/null || true
@@ -145,14 +147,14 @@ leftovers() {
 # No recording, when $work is reached through a link, and why.
 refuse() {
   nova-notification-send -u critical -- "The screen was not recorded" \
-    "$work, or a folder it is in, is a link: a recording is made in a folder of Nova's own, which leads nowhere else." || true
+    "$work is a link, or no folder of yours: a recording is made in a folder of Nova's own, which leads nowhere else." || true
   exit 1
 }
 
 start() {
   local file pid own
   local -a capture output sound=()
-  work_is_own || refuse
+  [[ ! -L $work ]] || refuse
   choose || return 0
   mkdir -p "$work"
   work_is_own || refuse
