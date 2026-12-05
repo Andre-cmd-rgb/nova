@@ -202,6 +202,9 @@ OBJECT=https://dl.flathub.org/repo/objects/1f/2e3d4c.filez
     "Error: Failed to update org.kde.krita: While fetching $OBJECT: [92] Stream error in the HTTP/2 framing layer"
     "error: Unable to load summary from remote flathub: Server returned status 503"
     "Error: Failed to update org.kde.krita: While fetching $OBJECT: Server returned HTTP 502"
+    "Error: Failed to update org.kde.krita: While pulling app/org.kde.krita/x86_64/stable from remote flathub: While fetching $OBJECT: Server returned HTTP 404"
+    "Error: Failed to update org.kde.krita: While fetching $OBJECT: Server returned HTTP 408"
+    "error: Unable to load summary from remote flathub: Server returned status 429: Too Many Requests"
     "error: Error resolving “dl.flathub.org”: Temporary failure in name resolution"
     "Warning: Failed to install org.freedesktop.Platform.GL.nvidia-620-73-04: While fetching $OBJECT: [56] Failure when receiving data from the peer"
   )
@@ -220,7 +223,7 @@ OBJECT=https://dl.flathub.org/repo/objects/1f/2e3d4c.filez
 # name) is none.
 @test "any failure that does not pass fails the unit, whatever else flatpak said" {
   local case
-  for case in full-disk no-space lost-ref no-bus signature both certificate nothing; do
+  for case in full-disk no-space lost-ref no-bus signature both certificate refused four-digits nothing; do
     case $case in
       # A remote's summary it could not fetch, and went past, beside a full disk.
       full-disk) flatpak_says \
@@ -239,6 +242,10 @@ OBJECT=https://dl.flathub.org/repo/objects/1f/2e3d4c.filez
         "Error: Failed to update org.gimp.GIMP: While fetching $OBJECT: [56] Failure when receiving data from the peer" \
         "Error: Failed to update org.kde.krita: While fetching $OBJECT: [23] Failed writing received data to disk/application" ;;
       certificate) flatpak_says "Error: Failed to update org.kde.krita: While fetching $OBJECT: [60] SSL peer certificate or SSH remote key was not OK" ;;
+      # The server's answer, not one of those that pass.
+      refused) flatpak_says "Error: Failed to update org.kde.krita: While fetching $OBJECT: Server returned HTTP 403" ;;
+      # Nor is a code of four digits that begins as one does.
+      four-digits) flatpak_says "Error: Failed to update org.kde.krita: While fetching $OBJECT: Server returned status 4040" ;;
       # Failed, with no line for why.
       nothing) flatpak_says "Updating app/org.kde.krita/x86_64/stable" ;;
     esac

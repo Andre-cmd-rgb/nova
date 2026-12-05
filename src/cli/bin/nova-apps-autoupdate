@@ -84,10 +84,13 @@ FAILURE='^(Error: |error: |Warning: Failed to )'
 # a name not resolved, 7 no connection, 16 and 92 HTTP/2 broken off, 18 a
 # file cut short, 28 a time out, 35 the TLS greeting failed, 52 no answer,
 # 55 and 56 the connection broken; a server's error ("Server returned
-# status 503", "Server returned HTTP 502"); or GLib's words for the same.
-# Not a write that failed (23: a full disk), a certificate refused (60), a
-# signature, a missing ref or the system bus.
-PASSING='While fetching [^ ]+: \[(6|7|16|18|28|35|52|55|56|92)\] |Server returned (status|HTTP) 5[0-9][0-9]|could not resolve host|temporary failure in name resolution|timeout was reached|connection (refused|reset by peer|timed out)|network is unreachable|no route to host'
+# status 503", "Server returned HTTP 502"), or its 404, a file not there
+# yet (Flathub's mirrors catching up with a new summary), 408, too slow a
+# request, and 429, too many; or GLib's words for the same. Not a write
+# that failed (23: a full disk), a certificate refused (60), a signature,
+# a missing ref, another of the server's answers (403: refused) or the
+# system bus.
+PASSING='While fetching [^ ]+: \[(6|7|16|18|28|35|52|55|56|92)\] |Server returned (status|HTTP) (5[0-9][0-9]|40[48]|429)([^0-9]|$)|could not resolve host|temporary failure in name resolution|timeout was reached|connection (refused|reset by peer|timed out)|network is unreachable|no route to host'
 
 # Whether every failure flatpak said in <file> passes: at least one, and
 # each of them PASSING. Its other lines (the apps it updated, a warning it
