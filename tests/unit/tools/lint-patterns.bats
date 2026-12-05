@@ -1329,3 +1329,52 @@ EOF2
   run "$LINT" "$file"
   [ "$status" -eq 0 ]
 }
+
+@test "async: Quickshell's IconImage, a PropertyChanges, an id's binding, a script and a Binding's string are found" {
+  file=$(sample Elsewhere.qml <<'EOF2'
+import QtQuick
+import Quickshell.Widgets
+import qs.Commons
+
+Item {
+  IconImage { source: entry.icon; asynchronous: true }
+  states: State {
+    PropertyChanges { target: picture; asynchronous: true }
+  }
+  Binding { picture.asynchronous: true }
+  Binding { target: picture; property: "asynchronous"; value: true }
+  function load() {
+    picture.asynchronous = true
+    picture . asynchronous=source !== ""
+  }
+}
+EOF2
+  )
+  run "$LINT" "$file"
+  [ "$status" -eq 1 ]
+  [ "$(grep -c ': async: ' <<<"$output")" -eq 6 ]
+  for line in 6 8 10 11 13 14; do [[ $output == *"Elsewhere.qml:$line: async"* ]]; done
+}
+
+@test "async: from elsewhere, false, Util.loadsAsync, a comparison and a Loader's said to be one pass" {
+  file=$(sample Settled.qml <<'EOF2'
+import QtQuick
+import qs.Commons
+
+Item {
+  Binding { picture.asynchronous: Util.loadsAsync(picture.source) }
+  Binding { target: picture; property: "asynchronous"; value: Util.loadsAsync(picture.source) }
+  // lint-patterns: async a Loader's, which loads a component, not a picture
+  PropertyChanges { target: loader; asynchronous: true }
+  function load() {
+    picture.asynchronous = false
+    picture.asynchronous = Util.loadsAsync(picture.source)
+    if (picture.asynchronous === true || picture.asynchronous == false) return
+    loader.asynchronous = true // lint-patterns: async a Loader's
+  }
+}
+EOF2
+  )
+  run "$LINT" "$file"
+  [ "$status" -eq 0 ]
+}
