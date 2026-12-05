@@ -754,8 +754,9 @@ Item {
   // Kept as properties, the question, its timer and the drives' mounting:
   // tests/qml/lock-stranded-test.qml sees each ask and end.
   property Process strandedCheck: Process {
-    // bash's parent is this shell, the pid the helper leaves out: a shell
-    // that crashed starts again in the same process.
+    // bash's parent is this shell, the pid the helper leaves out: it is a
+    // Quickshell itself, and holds no lock while it asks. A shell that
+    // crashed is gone; nova-launch-shell started this one as a new process.
     command: ["bash", "-c", "nova-hyprland-session-lock-stranded \"$PPID\""]
     onExited: function(exitCode) {
       // 2: it cannot tell yet.

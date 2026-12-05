@@ -15,8 +15,9 @@ set -euo pipefail
 # shell asks nothing behind it (its lock service's sessionOpen).
 #
 # Exits 0 stranded, 1 unlocked, 2 when it cannot be told. The caller passes its
-# own pid: a shell that crashed starts again in the same process. NOVA_PROC
-# stands in for /proc in the tests.
+# own pid: the shell that asks is a Quickshell itself, and holds no lock while
+# it asks. A shell that crashed is gone, and nova-launch-shell started the one
+# asking as a new process. NOVA_PROC stands in for /proc in the tests.
 if [[ -z ${1:-} ]]; then
   echo "Usage: nova-hyprland-session-lock-stranded <own-pid>" >&2
   exit 2
