@@ -112,8 +112,18 @@ find_patches() { # <folder> <depth> <what>
 temporary=()
 cleanup() { if ((${#temporary[@]})); then rm -rf -- "${temporary[@]}"; fi; }
 
+# A folder of yours in /tmp that only you can open (mktemp -d): what the
+# root half reads, never the folder or zip you named. A program of yours
+# could change a patch where it is until root has copied it, a Flatpak app
+# given ~/Downloads among them, and none sees the host's /tmp. Its path is
+# left in dir.
+private() {
+  dir=$(mktemp -d /tmp/nova-patch.XXXXXX)
+  temporary+=("$dir")
+}
+
 add() { # <folder|zip>...
-  local source dir
+  local source dir copies i part
   trap cleanup EXIT
   for source; do
     if [[ -d $source ]]; then
@@ -121,13 +131,25 @@ add() { # <folder|zip>...
     elif [[ -f $source ]]; then
       # Unpacked as you, and checked again by the root half: a zip from
       # anywhere is only as good as what is in it.
-      dir=$(mktemp -d)
-      temporary+=("$dir")
+      private
       bsdtar -xf "$source" -C "$dir" 2>/dev/null || die "$source: not a zip that can be read"
       find_patches "$dir" 3 "$source"
     else
       die "$source: no such folder or zip"
     fi
+  done
+  # Each patch copied as you, what the root half reads of it alone, as it
+  # is: a link stays a link, a FIFO a FIFO, which the root half refuses.
+  private
+  copies=$dir
+  for i in "${!found[@]}"; do
+    dir=$copies/$i/${found[i]##*/}
+    mkdir -p -- "$dir"
+    for part in patch README.md etc; do
+      [[ -e ${found[i]}/$part || -L ${found[i]}/$part ]] || continue
+      cp -RP -- "${found[i]}/$part" "$dir/" || die "${found[i]}: could not be copied"
+    done
+    found[i]=$dir
   done
   status=0
   if ((EUID == 0)); then "$APPLY" add "${found[@]}" || status=$?; else pkexec "$APPLY" add "${found[@]}" || status=$?; fi

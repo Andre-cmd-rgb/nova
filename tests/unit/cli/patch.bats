@@ -81,6 +81,59 @@ etc() { cat "$NOVA_ROOT/etc/$1"; }
   [ ! -s "$CALLS" ]
 }
 
+# The review of 2026-12-05: add looked for README.md with -e and copied it
+# with cp -P, which opened a FIFO there and waited for a writer for good, as
+# root, holding the patch lock; cp -RP opened one under etc swapped in after
+# it looked. nova patch hands the root half a copy of its own, in a folder of
+# the account's in /tmp, and the root half copies a file at a time, without
+# waiting for anything (copy_file).
+@test "a patch's notes or files that are no files, or are swapped for a FIFO as root copies them, are refused at once" {
+  local kind
+  make_patch "$SCRATCH/mine/demo" this modprobe.d/nova-patch-demo.conf
+  mkfifo "$SCRATCH/mine/demo/README.md"
+  stub pkexec 'exec "$@"'
+  run timeout 10 "$REPO_ROOT/src/patch/bin/nova-patch" add "$SCRATCH/mine/demo"
+  [ "$status" -eq 1 ]
+  [[ $output == *"its patch file and notes must be files, not links"* ]]
+  # What the root half was given: a copy in a folder of the account's in
+  # /tmp, gone once it ends.
+  [[ $(sed -n 's/^pkexec //p' "$CALLS") == "$NOVA_PATCH_APPLY add /tmp/nova-patch."*/0/demo ]]
+  [ ! -e "$(sed -n 's/^pkexec [^ ]* add //p' "$CALLS")" ]
+  # The root half given the folder itself: the same, and for a FIFO under etc.
+  run timeout 10 "$NOVA_PATCH_APPLY" add "$SCRATCH/mine/demo"
+  [ "$status" -eq 1 ]
+  [[ $output == *"its patch file and notes must be files, not links"* ]]
+  rm "$SCRATCH/mine/demo/README.md"
+  mkfifo "$SCRATCH/mine/demo/etc/modprobe.d/nova-patch-demo-2.conf"
+  run timeout 10 "$NOVA_PATCH_APPLY" add "$SCRATCH/mine/demo"
+  [ "$status" -eq 1 ]
+  [[ $output == *"a link or a device"* ]]
+  [ -z "$(ls -A "$NOVA_ROOT/etc/nova/patches")" ]
+  # Swapped for a FIFO after the root half looked, as dd opens it: nothing
+  # waits, and a patch file with nothing in it is no patch.
+  for kind in patch README.md etc/modprobe.d/nova-patch-demo.conf; do
+    rm -rf "$SCRATCH/mine/demo"
+    make_patch "$SCRATCH/mine/demo" this modprobe.d/nova-patch-demo.conf
+    write_file "$SCRATCH/mine/demo/README.md" "Why."
+    stub dd "if [[ \$* == *if=$SCRATCH/mine/demo/$kind\\ * ]]; then /usr/bin/rm -f -- '$SCRATCH/mine/demo/$kind'; /usr/bin/mkfifo -- '$SCRATCH/mine/demo/$kind'; fi
+exec /usr/bin/dd \"\$@\""
+    run timeout 10 "$NOVA_PATCH_APPLY" add "$SCRATCH/mine/demo"
+    [ "$status" -ne 124 ]
+    if [[ $kind == patch ]]; then
+      [ "$status" -eq 1 ]
+      [[ $output == *"its patch file needs a description= line"* ]]
+    else
+      [ "$status" -eq 0 ]
+    fi
+    [ -z "$(find "$NOVA_ROOT/etc/nova/patches" -name '.add.*')" ]
+  done
+  rm "$SCRATCH/bin/dd"
+  [ ! -s "$NOVA_ROOT/etc/nova/patches/demo/etc/modprobe.d/nova-patch-demo.conf" ]
+  # Nothing holds the patch lock.
+  run timeout 10 "$NOVA_PATCH_APPLY" apply
+  [ "$status" -eq 0 ]
+}
+
 @test "a patch for another computer is kept, but off" {
   make_patch "$SCRATCH/mine/bluetooth" 0123456789abcdef modprobe.d/90-nova-patch-bluetooth.conf
   run nova_patch add "$SCRATCH/mine/bluetooth"

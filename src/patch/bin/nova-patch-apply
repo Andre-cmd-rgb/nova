@@ -289,8 +289,58 @@ apply() {
 staged=()
 cleanup() { if ((${#staged[@]})); then rm -rf -- "${staged[@]}"; fi; }
 
+# The most a patch's file may hold, its patch file and notes too: 64 KiB.
+FILE_MAX=65536
+
+# Copies <file> to <copy>, a file root makes, reading no more than <max>
+# bytes and one more. dd opens the file with O_NOFOLLOW and O_NONBLOCK, so a
+# link or a folder is refused, never followed, and nothing makes root wait: a
+# FIFO gives what is in it already, and a file its owner holds a lease on
+# an error. cp -P opened a FIFO named README.md and waited for a writer for
+# good, holding the patch lock (the review of 2026-12-05). Fails where dd
+# does; the caller checks the size.
+copy_file() { # file copy max
+  dd if="$1" of="$2" iflag=nofollow,nonblock,count_bytes count=$(($3 + 1)) bs=1M conv=excl status=none 2>/dev/null
+}
+
+# Copies the patch in <folder> into <stage>, a folder of root's own, a file
+# at a time (copy_file): its patch file, its notes (README.md) and what is
+# under its etc. What is neither a file nor a folder there (a link, a FIFO, a
+# device) is refused before anything is opened, and one swapped in after it
+# was looked at gives nothing, at once. Says in problem what is wrong.
+copy_patch() { # <folder> <stage>
+  local src=$1 stage=$2 type rel count=0
+  if [[ ! -f $src/patch || -L $src/patch ]]; then problem="not a patch, as it has no patch file"; return 1; fi
+  copy_file "$src/patch" "$stage/patch" "$FILE_MAX" || { problem="its patch file could not be read"; return 1; }
+  if [[ -e $src/README.md || -L $src/README.md ]]; then
+    if [[ ! -f $src/README.md || -L $src/README.md ]]; then problem="its patch file and notes must be files, not links"; return 1; fi
+    copy_file "$src/README.md" "$stage/README.md" "$FILE_MAX" || { problem="its notes could not be read"; return 1; }
+  fi
+  if (($(stat -c %s -- "$stage/patch") > FILE_MAX)) || { [[ -f $stage/README.md ]] && (($(stat -c %s -- "$stage/README.md") > FILE_MAX)); }; then
+    problem="its patch file or notes are over 64 KiB"
+    return 1
+  fi
+  [[ -e $src/etc || -L $src/etc ]] || return 0
+  if [[ ! -d $src/etc || -L $src/etc ]]; then problem="its etc is not a folder"; return 1; fi
+  mkdir -- "$stage/etc"
+  while IFS= read -r -d '' rel; do
+    type=${rel%% *} rel=${rel#* }
+    case $type in
+      d) mkdir -p -- "$stage/etc/$rel" ;;
+      f)
+        count=$((count + 1))
+        if ((count > 64)); then problem="it holds over 64 files"; return 1; fi
+        copy_file "$src/etc/$rel" "$stage/etc/$rel" "$FILE_MAX" || { problem="etc/$rel could not be read"; return 1; }
+        ;;
+      *) problem="it holds a link or a device: a patch holds only files"; return 1 ;;
+    esac
+  done < <(find "$src/etc" -mindepth 1 -printf '%y %P\0')
+}
+
 # Copies each patch to /etc/nova/patches, in place of one of the same name.
 # A copy is checked, not its source, which its owner could change meanwhile.
+# nova patch hands a copy of its own, in a folder of the account's in /tmp,
+# where no Flatpak app reaches.
 add() { # <folder>...
   local src name stage id i
   local -a names=() descriptions=()
@@ -302,15 +352,9 @@ add() { # <folder>...
     name=${src%/}
     name=${name##*/}
     valid_name "$name" || die "$src: a patch's folder is named after it, in lowercase letters, digits and dashes, such as bluetooth"
-    [[ -f $src/patch ]] || die "$src: not a patch, as it has no patch file"
     stage=$(mktemp -d "$PATCHES/.add.XXXXXX")
     staged+=("$stage")
-    cp -P -- "$src/patch" "$stage/patch"
-    if [[ -e $src/README.md || -L $src/README.md ]]; then cp -P -- "$src/README.md" "$stage/README.md"; fi
-    if [[ -e $src/etc || -L $src/etc ]]; then cp -RP -- "$src/etc" "$stage/etc"; fi
-    if [[ -L $stage/patch || -L $stage/README.md ]] || [[ -e $stage/README.md && ! -f $stage/README.md ]]; then
-      die "$src: its patch file and notes must be files, not links"
-    fi
+    copy_patch "$src" "$stage" || die "$src: $problem"
     # machine=this: the computer it is added on.
     sed -i "s/^machine=this\$/machine=$id/" "$stage/patch"
     read_patch "$stage" || die "$src: $problem"
