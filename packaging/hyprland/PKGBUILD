@@ -128,9 +128,10 @@
 # builds this only while the snapshot's Hyprland is that build, or a rebuild
 # of it whose packaging is the same but for its pkgrel (Arch raises it when
 # a library Hyprland links changes its soname), and then at Arch's pkgrel
-# (tools/hyprland-check): another version, or a later build of Arch's whose
-# recipe changed, is released as Arch's, unpatched, until this is moved
-# onto it (docs/packaging.md has how).
+# (tools/hyprland-check): another version is released as Arch's, unpatched,
+# until this is moved onto it (docs/packaging.md has how); a later build of
+# Arch's whose recipe changed fails the release, and stops a candidate
+# before its tag, until this is moved onto it, a change to this file alone.
 
 pkgname=hyprland
 pkgver=0.57.2

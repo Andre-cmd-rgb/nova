@@ -27,10 +27,14 @@
 # is built at into packaging/hyprland/PKGBUILD. --arch-git is Arch's git of
 # Hyprland's packaging, gitlab.archlinux.org's by default.
 #
-# Says on stdout whether Nova's is built, and exits 0 when it is, 1 when it
-# is not (another version, or another recipe); 2 when the PKGBUILD's
-# pkgrel is not Arch's and a revision, pacman knows no hyprland, or Arch's
-# git does not answer or lacks a build's tag.
+# Says on stdout whether Nova's is built, and exits 0 when it is; 1 when it
+# is not, Arch's being another version, a pkgrel with a dot, or a build
+# before n with another recipe, which a release ships as Arch's; 3 when
+# Arch's is a later build of this version whose recipe changed, which fails
+# a release and stops a candidate (moving the PKGBUILD onto it is a change
+# to the PKGBUILD alone, where another version needs every patch moved); 2
+# when the PKGBUILD's pkgrel is not Arch's and a revision, pacman knows no
+# hyprland, or Arch's git does not answer or lacks a build's tag.
 set -euo pipefail
 
 usage() { sed -n '2,/^set /p' "$0" | sed '$d; s/^# \{0,1\}//' >&2; exit 2; }
@@ -59,9 +63,9 @@ arch=$(LC_ALL=C pacman -Si extra/hyprland 2>/dev/null | sed -n 's/^Version *: //
 [[ -n $arch ]] || broken "pacman knows no hyprland"
 arch_rel=${arch##*-}
 
-not_novas() { # why
+not_novas() { # why [status]
   echo "hyprland-check: Arch's Hyprland is $arch, $1: not Nova's, until packaging/hyprland is moved onto it (docs/packaging.md, hyprland)"
-  exit 1
+  exit "${2:-1}"
 }
 [[ ${arch%-*} == "$pkgver" ]] || not_novas "and packaging/hyprland is for $pkgver"
 [[ $arch_rel =~ ^[0-9]+$ ]] || not_novas "whose pkgrel has a dot, which Nova's revision cannot follow (makepkg takes one)"
@@ -104,7 +108,11 @@ if ((10#$arch_rel != 10#$base)); then
   done <<<"$files"
   if ((${#changed[@]})); then
     printf -v list '%s, ' "${changed[@]}"
-    not_novas "whose packaging is not the one of $from, the build packaging/hyprland is made from (${list%, })"
+    # Arch's recipe changed after the PKGBUILD's build (3), or the snapshot
+    # is older than that build (1).
+    status=1
+    ((10#$arch_rel < 10#$base)) || status=3
+    not_novas "whose packaging is not the one of $from, the build packaging/hyprland is made from (${list%, })" "$status"
   fi
   how="a rebuild of $from, the build packaging/hyprland is made from"
 else

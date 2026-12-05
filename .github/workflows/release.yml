@@ -202,10 +202,14 @@ jobs:
   # Hyprland with Nova's patches, at Arch's pkgrel and Nova's revision of it
   # (packaging/hyprland). Built only while the snapshot's Hyprland is the
   # build the PKGBUILD is made from, or a rebuild of it whose packaging is
-  # the same but for its pkgrel (tools/hyprland-check): another version, or
-  # Arch's recipe changed, is released as Arch's, without the patches, until
-  # they are moved onto it, rather than holding the release up. 45
-  # CPU-minutes, some 15 to 20 on a hosted runner, once per snapshot.
+  # the same but for its pkgrel (tools/hyprland-check). Another version is
+  # released as Arch's, without the patches, until they are moved onto it,
+  # rather than holding the release up while every patch is moved. A later
+  # build of Arch's whose recipe changed fails the job, and the release:
+  # moving the PKGBUILD onto it is a change to the PKGBUILD alone, where
+  # Arch's would ship without every patch (a candidate stops on it before
+  # its tag). 45 CPU-minutes, some 15 to 20 on a hosted runner, once per
+  # snapshot.
   hyprland:
     needs: pin
     runs-on: ubuntu-latest
@@ -234,6 +238,10 @@ jobs:
           else
             case $? in
               1) echo "::warning::$why; this release has Arch's, without Nova's patches (xwayland:scale among them)" ;;
+              3)
+                echo "::error::$why; a release does not ship Arch's for a recipe changed, without Nova's patches: move packaging/hyprland onto it (docs/releasing.md)"
+                exit 1
+                ;;
               *) exit 1 ;; # no answer: tools/hyprland-check said why
             esac
           fi
