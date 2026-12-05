@@ -46,6 +46,11 @@ the environment does not), which no window of the shell uses: no clipped
 item is ever rotated. It takes itself out of `LD_PRELOAD` as it loads, so
 the apps the shell starts inherit none of it.
 
+The shell draws its text as the apps do, by FreeType, fitted to each
+display's pixels (`//@ pragma NativeTextRendering` at the top of `shell.qml`
+and `greeter.qml`): Qt Quick's own distance-field text is soft on a monitor
+at scale 1 (`tests/unit/shell/text-rendering.bats`).
+
 The plugins and what each one is are listed in [plugins/README.md](plugins/README.md).
 
 ## Plugins

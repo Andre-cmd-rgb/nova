@@ -4,6 +4,9 @@
 // account to log in to in NOVA_GREETER_USER. It touches NOVA_GREETER_READY
 // once its windows exist, and exits with 0 only once greetd has taken the
 // session it launched.
+//
+// Its text is drawn as shell.qml's is (tests/unit/shell/text-rendering.bats).
+//@ pragma NativeTextRendering
 
 import QtQuick
 import Quickshell
