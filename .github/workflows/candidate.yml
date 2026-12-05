@@ -31,8 +31,12 @@ concurrency:
   group: candidate
 
 jobs:
+  # A candidate cut with Arch's qt6-svg tells CI, whose test of Nova's
+  # patch may then skip on Arch's.
   ci:
     uses: ./.github/workflows/ci.yml
+    with:
+      arch_qt6_svg: ${{ inputs.arch_qt6_svg == true }}
 
   # The App Center's recipes on the snapshot the release will pin, yesterday's:
   # a miss stops the run here, before a tag and hours of building.

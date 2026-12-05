@@ -14,6 +14,12 @@ on:
     branches: [main]
   pull_request:
   workflow_call:
+    inputs:
+      # A candidate cut with Arch's qt6-svg (candidate.yml): the test that
+      # needs Nova's may skip, below, while Arch's is another build.
+      arch_qt6_svg:
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -96,14 +102,15 @@ jobs:
       # release does. With another in Arch, a release fails, and the tests
       # run on Arch's, which fails the one that needs the patch
       # (tests/qml/svg-files-test.qml), until the PKGBUILD is moved onto
-      # it. The build is kept until Qt or packaging/qt6-svg changes, and
-      # kept even when a later step fails.
+      # it, unless a candidate asked for Arch's (arch_qt6_svg). The build
+      # is kept until Qt or packaging/qt6-svg changes, and kept even when a
+      # later step fails.
       - name: Qt SVG for this Qt
         id: qtsvg
         run: |
           why=$(tools/qt6-svg-check installed) || {
             (($? == 1)) || exit 1 # no answer: tools/qt6-svg-check said why
-            echo "::warning::$why; the shell is tested on Arch's, without Nova's patch, and the QML step fails the test that needs it"
+            echo "::warning::$why; the shell is tested on Arch's, without Nova's patch, and the QML step fails the test that needs it, unless the run asked for Arch's (arch_qt6_svg)"
             echo build=no >>"$GITHUB_OUTPUT"
             exit 0
           }
@@ -290,8 +297,28 @@ jobs:
       # under a headless sway), then its windows. NOVA_STRICT_TESTS: a test
       # that needs what this machine lacks (sway, a patch of Nova's
       # Quickshell) fails here rather than skips (tests/unit/tools/workflows.bats).
+      # But for one: a candidate cut with Arch's qt6-svg (arch_qt6_svg), while
+      # Arch's is not the build Nova's is made from, ships without the patch,
+      # and svg-files, which needs it, may skip there, saying so; it still
+      # fails on anything that went wrong before it found that out.
       - name: Shell logic and the bar's panels
-        run: sudo -u builder -H env NOVA_STRICT_TESTS=1 tests/qml/run --root /tmp/nova-root
+        env:
+          ARCH_QT6_SVG: ${{ inputs.arch_qt6_svg }}
+          NOVAS_QT_SVG: ${{ steps.qtsvg.outputs.build }}
+        run: |
+          if [[ ${ARCH_QT6_SVG:-} == true && $NOVAS_QT_SVG == no ]]; then
+            others=()
+            for name in tests/qml/*-test.qml; do
+              name=${name##*/}
+              name=${name%-test.qml}
+              [[ $name == svg-files ]] || others+=("$name")
+            done
+            sudo -u builder -H env NOVA_STRICT_TESTS=1 tests/qml/run --root /tmp/nova-root "${others[@]}"
+            echo "::warning::svg-files may skip: this candidate has Arch's qt6-svg, without Nova's patch, as the run asked (arch_qt6_svg)"
+            sudo -u builder -H tests/qml/run --root /tmp/nova-root svg-files
+          else
+            sudo -u builder -H env NOVA_STRICT_TESTS=1 tests/qml/run --root /tmp/nova-root
+          fi
 
       - name: Shell windows, offscreen
         run: sudo -u builder -H tools/qml-smoke --root /tmp/nova-root --shots /tmp/nova-shots

@@ -389,3 +389,39 @@ STUB
   [ "$status" -eq 0 ]
   grep -qxF "gh issue close 7 --comment Arch's is that build again ([the check](https://runs/4))." "$SCRATCH/calls"
 }
+
+@test "a candidate cut with Arch's qt6-svg tells CI, where svg-files alone may then skip, while Arch's is another build" {
+  local wf=$REPO_ROOT/.github/workflows arch built
+  sed -n '/^  ci:$/,/^  [a-z0-9-]*:$/p' "$wf/candidate.yml" | grep -qF 'arch_qt6_svg: ${{ inputs.arch_qt6_svg == true }}'
+  # ci.yml takes it from a caller alone; a push and a pull request run as
+  # they did, and it names no secret.
+  sed -n '/^on:/,/^permissions:/p' "$wf/ci.yml" | grep -E '^  [a-z_]+:' |
+    diff - <(printf '  %s\n' 'push:' 'pull_request:' 'workflow_call:')
+  sed -n '/^  push:/,/^  pull_request:/p' "$wf/ci.yml" | grep -qx '    branches: \[main\]'
+  fails grep -q 'secrets\.' "$wf/ci.yml"
+  step ci.yml check "Shell logic and the bar's panels" | grep -qF 'ARCH_QT6_SVG: ${{ inputs.arch_qt6_svg }}'
+  step ci.yml check "Shell logic and the bar's panels" | grep -qF 'NOVAS_QT_SVG: ${{ steps.qtsvg.outputs.build }}'
+  take_step ci.yml check "Shell logic and the bar's panels"
+  # sudo as CI's: the user's environment left behind. The runner says how
+  # strictly, and which tests, it was asked to run.
+  printf '#!/bin/bash\n[[ "$1 $2 $3" == "-u builder -H" ]] || exit 9\nshift 3\nexec env -i PATH="$PATH" GITHUB_WORKSPACE="$GITHUB_WORKSPACE" "$@"\n' >"$SCRATCH/bin/sudo"
+  mkdir -p "$SCRATCH/tests/qml"
+  printf '#!/bin/bash\necho "strict=$(printenv NOVA_STRICT_TESTS) $*" >>"$GITHUB_WORKSPACE/calls"\n' >"$SCRATCH/tests/qml/run"
+  chmod +x "$SCRATCH/bin/sudo" "$SCRATCH/tests/qml/run"
+  touch "$SCRATCH/tests/qml/bar-test.qml" "$SCRATCH/tests/qml/svg-files-test.qml" "$SCRATCH/tests/qml/tray-test.qml"
+  for arch in '' false true; do
+    for built in yes no; do
+      [[ $arch$built != trueno ]] || continue
+      rm -f "$SCRATCH/calls"
+      ARCH_QT6_SVG=$arch NOVAS_QT_SVG=$built run run_step ''
+      [ "$status" -eq 0 ]
+      [ "$(cat "$SCRATCH/calls")" = "strict=1 --root /tmp/nova-root" ]
+    done
+  done
+  rm -f "$SCRATCH/calls"
+  ARCH_QT6_SVG=true NOVAS_QT_SVG=no run run_step ''
+  [ "$status" -eq 0 ]
+  [[ $output == "::warning::svg-files may skip: "*"(arch_qt6_svg)" ]]
+  [ "$(cat "$SCRATCH/calls")" = "strict=1 --root /tmp/nova-root bar tray
+strict= --root /tmp/nova-root svg-files" ]
+}
