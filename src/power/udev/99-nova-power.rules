@@ -25,8 +25,15 @@ SUBSYSTEM=="power_supply", ATTR{type}=="Mains|USB", ATTR{[dmi/id]product_version
 # HOTPLUG=1 (nova-power's own "change", for the seat, has none). nova-power
 # keeps the card on the bus for a display, on battery too, and lets it go
 # after the unplug (fact 62).
+#
+# Each touches nova-power's DGPU_EVENT first: the run takes it as it starts,
+# and nova-power-gpu.path runs it again while it is there, so a plug that
+# lands while a run goes, its start merged by systemd into that run, is the
+# next run's and not lost. The start itself is for the boot that installed
+# these rules, before the path unit runs.
 ACTION=="change", SUBSYSTEM=="drm", KERNEL=="card[0-9]*", ENV{HOTPLUG}=="1", \
   SUBSYSTEMS=="pci", ATTRS{vendor}=="0x10de", TEST=="/run/nova-power.source", \
+  RUN+="/usr/bin/touch /run/nova-power.dgpu-event", \
   RUN+="/usr/bin/systemctl --no-block start nova-power-gpu.service"
 
 # Off the bus the card hears of no display, and a monitor on USB-C is one
@@ -35,7 +42,7 @@ ACTION=="change", SUBSYSTEM=="drm", KERNEL=="card[0-9]*", ENV{HOTPLUG}=="1", \
 # (nova-power's DGPU_LOOK). An HDMI monitor gives no event at all.
 ACTION=="add", SUBSYSTEM=="typec", ENV{DEVTYPE}=="typec_partner", \
   TEST=="/run/nova-power.source", \
-  RUN+="/usr/bin/touch /run/nova-power.look", \
+  RUN+="/usr/bin/touch /run/nova-power.look /run/nova-power.dgpu-event", \
   RUN+="/usr/bin/systemctl --no-block start nova-power-gpu.service"
 
 # A USB device plugged in on battery is let autosuspend like the ones that were

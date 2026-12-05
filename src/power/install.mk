@@ -27,6 +27,7 @@ POWER_WANTS := multi-user.target:nova-power.service \
                suspend.target:nova-power.service \
                hibernate.target:nova-power.service \
                suspend-then-hibernate.target:nova-power.service \
+               multi-user.target:nova-power-gpu.path \
                multi-user.target:nova-powerd.service \
                multi-user.target:nova-undervolt.service
 
@@ -41,7 +42,7 @@ install-power:
 	install -Dm644 $(POWER_SRC)/polkit/org.nova.power-undervolt.policy $(DESTDIR)$(PREFIX)/share/polkit-1/actions/org.nova.power-undervolt.policy
 	install -Dm755 $(or $(CARGO_TARGET_DIR),target)/release/nova-powerd $(DESTDIR)$(NOVA_LIB)/nova-powerd
 	install -Dm755 $(or $(CARGO_TARGET_DIR),target)/release/nova-undervolt $(DESTDIR)$(NOVA_BIN)/nova-undervolt
-	install -Dm644 -t $(DESTDIR)$(SYSTEMD_SYSTEM) $(POWER_SRC)/systemd/*.service $(POWER_SRC)/systemd/*.timer
+	install -Dm644 -t $(DESTDIR)$(SYSTEMD_SYSTEM) $(POWER_SRC)/systemd/*.service $(POWER_SRC)/systemd/*.path $(POWER_SRC)/systemd/*.timer
 	install -Dm755 $(POWER_SRC)/systemd/nova-power-resume $(DESTDIR)$(PREFIX)/lib/systemd/system-sleep/nova-power
 	install -Dm755 $(POWER_SRC)/systemd/nova-undervolt-resume $(DESTDIR)$(PREFIX)/lib/systemd/system-sleep/nova-undervolt
 	install -Dm644 -t $(DESTDIR)$(PREFIX)/lib/udev/rules.d $(POWER_SRC)/udev/*.rules

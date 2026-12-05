@@ -49,7 +49,7 @@ USBHID_IGNORELED=$T/ignoreled
 USBHID_STATE=$T/ignoreled-state
 ASPM_STATE=$T/aspm.state NMI_STATE=$T/nmi.state RAPL_STATE=$T/rapl.state PSTATE_STATE=$T/cpupct
 LOCK=$T/lock MODPROBE_BLOCK=$T/modprobe-block NVIDIA_PCI_CACHE=$T/nvidia-pci
-DGPU_DISPLAY=$T/dgpu-display DGPU_LOOK=$T/look DGPU_HELD=$T/dgpu-held
+DGPU_DISPLAY=$T/dgpu-display DGPU_LOOK=$T/look DGPU_HELD=$T/dgpu-held DGPU_EVENT=$T/dgpu-event
 PPD_STATE=$T/ppd-state.ini
 # The kernel's: nothing, until a check makes its fixture there.
 SYS_PCI=$T/pci/devices ASPM_PCI=$T/pci-aspm SYS_USB=$T/usb DEV_DRI=$T/dri
@@ -833,13 +833,13 @@ as_root() { return 1; }
 # On battery with a monitor on it: the card stays, and no step of taking it
 # off is begun (NVIDIA's daemons stopped would be stopped for nothing, every
 # two minutes); and the card's node is made the seat's, once, for the next
-# desktop. It is no failure, but a display found new is looked at once more:
-# an unplug while this run looked would have had its start merged into it.
+# desktop. It is no failure, and nothing is tried again for it: its unplug
+# is an event of its own.
 connectors connected
 out=$(gpu_off; echo "kept for $GPU_KEPT_FOR")
 chk "a display keeps the card on the bus"  "$(gpu_present && echo yes)" "yes"
 chk "  taking off nothing"                 "$(acted)" "udevadm trigger --settle --action=change $SYS_PCI/$NVIDIA_PCI/drm/card0"
-chk "  looked at once more, two minutes on" "$(cat "$T/retry" 2>/dev/null)" "retry"
+chk "  nothing tried again for it"         "$(cat "$T/retry" 2>/dev/null)" ""
 chk "  said, and kept for it"              "$out" "a display is on the dGPU: DP-5"$'\n'"a display is on the dGPU (DP-5); leaving it on the bus"$'\n'"kept for DP-5"
 chk "  and put down"                       "$(cat "$DGPU_DISPLAY")" "DP-5"
 rm -f "$T/retry"
@@ -851,7 +851,7 @@ connectors connected connected
 out=$(QUIET=1 gpu_off)
 chk "a second one is said"                 "$out" "a display is on the dGPU: DP-5 DP-6"
 chk "  the node already the seat's"        "$(acted)" ""
-chk "  and looked at once more"            "$(cat "$T/retry" 2>/dev/null)" "retry"
+chk "  nor anything tried again"           "$(cat "$T/retry" 2>/dev/null)" ""
 # Unplugged: put down as none, the card taken off as ever, and with it the
 # mark that made its node the seat's.
 connectors disconnected
@@ -864,6 +864,28 @@ connectors disconnected disconnected connected
 gpu_hand_off >/dev/null
 chk "an off by hand keeps a lit display"   "$GPU_KEPT_FOR $(gpu_present && echo on)" "HDMI-A-2 on"
 rm -rf "${SYS_PCI:?}/$NVIDIA_PCI" "$DGPU_DISPLAY" "$GPU_MANUAL_OFF" "$T/retry"; acted >/dev/null
+
+# A display unplugged while a run goes: its start was merged by systemd into
+# that run, which had asked the connectors already and kept the card for a
+# display no longer there, with nothing to come again. The event's file is
+# taken as a run starts, so this one is the next run's (nova-power-gpu.path
+# starts it as this one ends), which asks again and lets the card go.
+on_ac_was=$(declare -f on_ac); probe_was=$(declare -f gpu_connector_probe)
+on_ac() { return 1; }
+as_root() { return 0; }
+gpu_connector_probe() { # the unplug lands as the last connector is asked
+  [[ ${1##*/} != card0-HDMI-A-2 ]] || { : >"$DGPU_EVENT"; echo disconnected >"${1%/*}/card0-DP-5/status"; }
+}
+connectors connected; echo DP-5 >"$DGPU_DISPLAY"; : >"$DGPU_EVENT"
+out=$(QUIET=1 gpu_auto; echo "kept for $GPU_KEPT_FOR")
+chk "an unplug during a run that keeps the card" "$out" "kept for DP-5"
+chk "  is the next run's"                  "$([[ -e $DGPU_EVENT ]] && echo left)" "left"
+gpu_connector_probe() { :; }
+out=$(QUIET=1 gpu_auto)
+chk "  which lets the card go"             "$(acted)" "stop-services,unload,remove"
+chk "  and takes it"                       "$([[ -e $DGPU_EVENT ]] && echo left)" ""
+eval "$on_ac_was"; eval "$probe_was"; as_root() { return 1; }
+rm -rf "${SYS_PCI:?}/$NVIDIA_PCI" "$DGPU_DISPLAY" "$T/retry"; acted >/dev/null
 
 # Off the bus on battery nothing sees a monitor plugged into USB-C: the plug
 # (99-nova-power.rules) has the card come back to look, once, and kept if a
@@ -885,7 +907,7 @@ gpu_off >/dev/null
 chk "a plug: back to look, kept for a display" "$(acted)" "back,udevadm trigger --settle --action=change $SYS_PCI/$NVIDIA_PCI/drm/card0"
 chk "  once"                               "$([[ -e $DGPU_LOOK ]] && echo left)" ""
 chk "  and for it"                         "$(cat "$DGPU_DISPLAY")" "DP-5"
-chk "  an unplug during the look not lost" "$(cat "$T/retry" 2>/dev/null)" "retry"
+chk "  nothing tried again for it"         "$(cat "$T/retry" 2>/dev/null)" ""
 connectors disconnected; gpu_off >/dev/null; acted >/dev/null; rm -f "$T/retry"
 : >"$DGPU_LOOK"; BACK_WITH=disconnected
 out=$(gpu_off)
@@ -952,10 +974,17 @@ chk "  the connectors asked first"         "$(acted)" "probe card0-DP-5,probe ca
 chk "  put down for the session's notice"  "$(cat "$DGPU_HELD")" "battery 1393"
 chk "  and tried again later"              "$(cat "$T/retry" 2>/dev/null)" "retry"
 touch -d @0 "$DGPU_HELD"
-out=$(QUIET=1 gpu_off)
-chk "held the same: nothing said"          "$out" ""
+out=$(QUIET=1 gpu_auto)
+chk "held the same, the timer's run: nothing said" "$out" ""
 chk "  the connectors not asked"           "$(acted)" "stop-services"
 chk "  nor the notice's file written again" "$(stat -c %Y "$DGPU_HELD")" "0"
+# Any other run asks them: one for an event (a plug into or out of the card,
+# or into USB-C), and one of the policy's (a plug-in, a resume, a hand).
+: >"$DGPU_EVENT"; (QUIET=1 gpu_auto)
+chk "  an event's run asks them"           "$(acted)" "probe card0-DP-5,probe card0-DP-6,probe card0-HDMI-A-2,stop-services"
+chk "  and takes the event"                "$([[ -e $DGPU_EVENT ]] && echo left)" ""
+QUIET=1 gpu_off
+chk "  as does the policy's run"           "$(acted)" "probe card0-DP-5,probe card0-DP-6,probe card0-HDMI-A-2,stop-services"
 : >"$DGPU_LOOK"; gpu_off >/dev/null
 chk "a plug into USB-C: asked again"       "$(acted)" "probe card0-DP-5,probe card0-DP-6,probe card0-HDMI-A-2,stop-services"
 gpu_consumers() { echo "1393 4242 "; }

@@ -629,13 +629,22 @@ DGPU_DISPLAY=/run/nova-power.dgpu-display
 # the next run that finds the card off the bus brings it back to look.
 DGPU_LOOK=/run/nova-power.look
 ((EUID == 0)) || DGPU_LOOK=${NOVA_DGPU_LOOK:-$DGPU_LOOK}
+# A display may have come or gone: one plugged into or out of the card's
+# ports (nvidia-drm's HOTPLUG), or anything plugged into USB-C.
+# 99-nova-power.rules touches it, and nova-power-gpu.path starts the GPU's
+# run (gpu_auto) while it is there, after a run too. The run takes it at its
+# start, so one that lands while a run goes is the next run's: a start of
+# the unit, all udev had before, was merged by systemd into the run under
+# way, and an unplug lost there kept the card on with nothing plugged in.
+DGPU_EVENT=/run/nova-power.dgpu-event
+((EUID == 0)) || DGPU_EVENT=${NOVA_DGPU_EVENT:-$DGPU_EVENT}
 # Set by gpu_take_off when a display kept the card: its connectors.
 GPU_KEPT_FOR=''
-# Set by gpu_display_record when it put down something new.
-GPU_DISPLAY_NEW=0
 # Whether gpu_displays asks each connector first; gpu_take_off spares that
-# while the card is held as it was at the last decline.
+# on the retry timer's runs while the card is held as at the last decline.
 GPU_PROBE=1
+# Set by gpu_auto for a run of the retry timer's, with no event to look at.
+GPU_RETRY=0
 # What held the card at the last decline: the policy's side and the holders'
 # PIDs, on one line ("battery 1393"), written when that changes. A desktop
 # started with the card for a display holds it until logout (fact 63), and
@@ -705,7 +714,6 @@ gpu_displays() {
 # desktop that holds it.
 gpu_display_record() {
   local now was='' had=0 card
-  GPU_DISPLAY_NEW=0
   now=$(gpu_displays | paste -sd' ' -)
   if [[ -e $DGPU_DISPLAY ]]; then
     had=1
@@ -720,7 +728,6 @@ gpu_display_record() {
   fi
   if [[ $now != "$was" || $had == 0 ]]; then
     printf '%s\n' "$now" >"$DGPU_DISPLAY.tmp" && mv -f "$DGPU_DISPLAY.tmp" "$DGPU_DISPLAY"
-    GPU_DISPLAY_NEW=1
     log "a display is on the dGPU: $now"
   fi
   if ((!had)); then
@@ -786,13 +793,14 @@ gpu_take_off() {
     return 1
   fi
 
-  # While the card is held as at the last decline (by the desktop that
-  # started with it, say), its connectors are not asked again every two
-  # minutes, waking a monitor each time: a plug there is a HOTPLUG event,
-  # which nvidia-drm sends with their status fresh. Anything plugged into
-  # USB-C (a look) has them asked.
+  # The retry timer's runs, while the card is held as at the last decline
+  # (by the desktop that started with it, say), do not ask its connectors
+  # again every two minutes, waking a monitor each time. Whatever is plugged
+  # into or out of the card, or into USB-C, is an event, and every other run
+  # (a plug-in, a resume, a hand) asks them: what the kernel has unasked can
+  # be old (gpu_displays).
   [[ -r $DGPU_HELD ]] && read -r held_before <"$DGPU_HELD"
-  if ((!looked)) && [[ -n $held_before && $held_before == "$(gpu_held_now)" ]]; then
+  if ((GPU_RETRY && !looked)) && [[ -n $held_before && $held_before == "$(gpu_held_now)" ]]; then
     GPU_PROBE=0
   fi
 
@@ -834,13 +842,11 @@ gpu_take_off() {
   log "dGPU removed from the PCI bus"
 }
 
-# The card kept for a display. A display found new is looked at once more,
-# two minutes on: an unplug while this run looked had its HOTPLUG event's
-# start merged into this run by systemd, and would be lost.
+# The card kept for a display. Nothing is tried again for it: its unplug is
+# an event of its own (DGPU_EVENT), whenever it lands.
 gpu_kept() {
   GPU_KEPT_FOR=$(<"$DGPU_DISPLAY")
   rm -f "$DGPU_HELD"
-  ((!GPU_DISPLAY_NEW)) || gpu_retry_later
 }
 
 # The policy's side and the card's holders now, as DGPU_HELD has them.
@@ -985,6 +991,23 @@ gpu_apply() {
   fi
   [[ ! -e $GPU_MANUAL_OFF ]] || note 'discrete GPU was turned off by hand; it comes back at the next plug-in'
   gpu_off
+}
+
+# The GPU half alone (nova-power-gpu.service): the retry timer's run, or one
+# for an event (DGPU_EVENT, nova-power-gpu.path), which it takes first. A
+# card that will not come on is a failure; one that will not go off yet,
+# because something holds it, is not.
+gpu_auto() {
+  GPU_RETRY=1
+  if [[ -e $DGPU_EVENT ]]; then
+    rm -f "$DGPU_EVENT"
+    GPU_RETRY=0
+  fi
+  if gpu_wanted && [[ ! -e $GPU_MANUAL && ! -e $GPU_MANUAL_OFF ]]; then
+    gpu_on
+  else
+    gpu_apply || true
+  fi
 }
 
 # `gpu-off` and `gpu-toggle`, by hand. A display on the card keeps it, by
@@ -2033,9 +2056,10 @@ boost)
   ;;
 daemon-stopped) governor_stopped ;;
 gpu-auto)
-  # The GPU half alone. This is what the retry timer runs, so a manually
-  # chosen power profile is never overwritten behind your back. A card still in
-  # use is no failure: the log says who holds it, and the timer tries again.
+  # The GPU half alone. This is what the retry timer runs, and the path unit
+  # for a display that may have come or gone, so a manually chosen power
+  # profile is never overwritten behind your back. A card still in use is no
+  # failure: the log says who holds it, and the timer tries again.
   #
   # It also catches a plug event that was lost: one that lands as an `auto`
   # run finishes is merged into it by systemd and never applied, and then the
@@ -2047,9 +2071,7 @@ gpu-auto)
     log "the $source_now policy was never applied; applying it now"
     exec "$0" "$source_now"
   fi
-  # A card that will not come on is a failure; one that will not go off yet,
-  # because something holds it, is not.
-  if gpu_wanted && [[ ! -e $GPU_MANUAL && ! -e $GPU_MANUAL_OFF ]]; then gpu_on; else gpu_apply || true; fi
+  gpu_auto
   ;;
 gpu-mode)
   # Settings sets it through nova-power-gpu-mode-apply. The new mode takes

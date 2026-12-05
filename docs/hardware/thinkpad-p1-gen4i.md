@@ -43,6 +43,7 @@ Everything ships in the `nova` package and is inert on any other computer.
 | `/usr/lib/nova/bin/nova-power`, `/usr/lib/nova/nova-powerd` | the policy and the governor |
 | `nova-power.service`, `nova-powerd.service` | enabled by the package, each with `ConditionFirmware=smbios-field(product_version $= "ThinkPad P1 Gen 4i")` |
 | `nova-power-gpu.timer` | the GPU retry, started by `nova-power` when there is something to retry (fact 7), and DMI-guarded the same way |
+| `nova-power-gpu.path` | the GPU half for a display that may have come or gone, while `/run/nova-power.dgpu-event` is there (fact 62); enabled by the package, DMI-guarded the same way |
 | `99-nova-power.rules` | plug and unplug re-apply the policy, on the mains supply and on the USB-C ports' (fact 59); a USB device plugged in on battery may autosuspend (fact 54) (DMI-matched); a display plugged into or out of the discrete card, and anything plugged into USB-C, run its GPU half where the policy has run (`/run/nova-power.source`, fact 62) |
 | `98-nova-igpu.rules` | `/dev/dri/igpu`, the colon-free name for the integrated card (fact 1) |
 | `72-nova-dgpu-no-seat.rules` | the discrete card's node is not the seat's, so the compositor cannot take it on hotplug (fact 53), but for a display `nova-power` found on it, until the card leaves the bus (fact 62) |
@@ -1431,22 +1432,32 @@ on the bus on either power source and in either GPU mode, and by hand too:
 `nova power gpu-off` fails and says why, before it sets anything a hand's off
 leaves behind (the off kept until the next plug-in would otherwise take the
 card off on AC after the unplug). That is no failure of the policy: nothing
-of taking the card off is begun, and NVIDIA's daemons stay up. A display
-found new is looked at once more, by the retry timer two minutes on: an
-unplug while a run looks starts `nova-power-gpu.service` while it runs, and
-systemd merges that start into the run, so the unplug would be lost. What it
-found goes in `/run/nova-power.dgpu-display`, the connectors on one line,
-emptied at the unplug, and `nova power status` shows it. Plugging in or out is an event: `nvidia-drm` sends a `change` of the card
-node with `HOTPLUG=1`, and `99-nova-power.rules` runs `gpu-auto` for it, so
-the unplug lets the card go as any battery run would (unless something holds
-it, as ever). That rule, and the USB-C one below, name no model: they follow
-the policy by its own record, `/run/nova-power.source`, which only a run of
-the policy writes, and the policy runs only where its units start.
+of taking the card off is begun, and NVIDIA's daemons stay up, and nothing
+is tried again for it. What it found goes in `/run/nova-power.dgpu-display`,
+the connectors on one line, emptied at the unplug, and `nova power status`
+shows it. Plugging in or out is an event: `nvidia-drm` sends a `change` of
+the card node with `HOTPLUG=1`, and `99-nova-power.rules` touches
+`/run/nova-power.dgpu-event` for it, so the unplug lets the card go as any
+battery run would (unless something holds it, as ever). That rule, and the
+USB-C one below, name no model: they follow the policy by its own record,
+`/run/nova-power.source`, which only a run of the policy writes, and the
+policy runs only where its units start.
+
+An event is a file, not a start of a unit. The rules started
+`nova-power-gpu.service` alone at first, and an unplug that landed while a
+run of it went had its start merged into that run by systemd: the run had
+asked the connectors already, kept the card, and nothing came again, so the
+next login took the card with nothing plugged in (recheck163). Now
+`gpu-auto` takes the file as it starts, and `nova-power-gpu.path`
+(`PathExists=`) starts the run while the file is there, and again when a run
+ends with it there, so an event that lands during a run is the next run's.
+The rules still start the unit too, for the boot that installed them, before
+the path unit runs.
 
 The card off the bus hears of no monitor. Anything plugged into a USB-C port
 is a `typec_partner` (UCSI reports no alternate modes here, so a monitor
 cannot be told from a charger or a dock), and the rule touches
-`/run/nova-power.look` and runs `gpu-auto`: the next run that finds the card
+`/run/nova-power.look` and the event's file: the next run that finds the card
 off the bus brings it back, asks its connectors up to five times, a second
 apart, while DisplayPort settles, keeps it for a display, and takes it off
 again otherwise. Once per plug: the file goes either way. An HDMI monitor
@@ -1467,10 +1478,11 @@ runtime sleep off (`DynamicPowerManagement` 3, without fact 61's
 `nova-hw-nvidia-sleep.conf`), so a card held so was fully on, about 6 W. The
 decline is said once for each set of holders, and put down with the policy's
 side in `/run/nova-power.dgpu-held` ("battery 1393"), for the session's
-notice (fact 63). While the holders stay those, the retries do not ask the
-connectors again, which wakes a monitor each time: a plug there is a
-`HOTPLUG` event, sent with the status fresh, and anything plugged into USB-C
-has them asked.
+notice (fact 63). While the holders stay those, the retry timer's runs do
+not ask the connectors again, which wakes a monitor each time. Every other
+run does, as what the kernel has of a connector nobody asked can be old: one
+for an event (anything plugged into or out of the card, or into USB-C), and
+the policy's at a plug-in or a resume.
 
 **63. The desktop takes the NVIDIA card for a display, and keeps it to
 itself.** A monitor on the card's ports (fact 62) needs Hyprland to open the

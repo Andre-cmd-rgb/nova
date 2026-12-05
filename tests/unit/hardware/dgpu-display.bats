@@ -38,13 +38,15 @@ power_path() {
 }
 
 @test "a display plugged into or out of the card runs the GPU policy, and nova-power's own change does not" {
-  local line
+  local line event
+  event=$(power_path DGPU_EVENT)
+  [ "$event" = /run/nova-power.dgpu-event ]
   line=$(rules "$PLUG" | grep 'SUBSYSTEM=="drm"')
   [[ $line == 'ACTION=="change", '* ]]
   [[ $line == *'ENV{HOTPLUG}=="1"'* ]]
   [[ $line == *'ATTRS{vendor}=="0x10de"'* ]]
   [[ $line == *"TEST==\"$(power_path POWER_SOURCE_STATE)\""* ]]
-  [[ $line == *'RUN+="/usr/bin/systemctl --no-block start nova-power-gpu.service"' ]]
+  [[ $line == *"RUN+=\"/usr/bin/touch $event\", RUN+=\"/usr/bin/systemctl --no-block start nova-power-gpu.service\"" ]]
   grep -qx 'ExecStart=/usr/lib/nova/bin/nova-power gpu-auto' "$REPO_ROOT/src/power/systemd/nova-power-gpu.service"
   # The seat's change is a trigger, which sets no HOTPLUG.
   grep -q 'udevadm trigger --settle --action=change "$card"' "$POWER"
@@ -58,7 +60,26 @@ power_path() {
   [[ $line == 'ACTION=="add", '* ]]
   [[ $line == *'ENV{DEVTYPE}=="typec_partner"'* ]]
   [[ $line == *"TEST==\"$(power_path POWER_SOURCE_STATE)\""* ]]
-  [[ $line == *"RUN+=\"/usr/bin/touch $look\", RUN+=\"/usr/bin/systemctl --no-block start nova-power-gpu.service\"" ]]
+  [[ $line == *"RUN+=\"/usr/bin/touch $look $(power_path DGPU_EVENT)\", RUN+=\"/usr/bin/systemctl --no-block start nova-power-gpu.service\"" ]]
+}
+
+# A plug that lands while the GPU's run goes had its start merged into that
+# run by systemd, and was lost (recheck163): the run takes the event's file
+# as it starts, and the path unit runs it again while the file is there,
+# after a run too. Enabled wherever the power units are, on the same model.
+@test "an event that lands during a run is the next run's: the path unit runs it while the file is there" {
+  local path=$REPO_ROOT/src/power/systemd/nova-power-gpu.path
+  grep -qx "PathExists=$(power_path DGPU_EVENT)" "$path"
+  grep -qx 'Unit=nova-power-gpu.service' "$path"
+  [ "$(grep -c '^Path' "$path")" -eq 1 ]
+  grep -q 'multi-user.target:nova-power-gpu.path' "$REPO_ROOT/src/power/install.mk"
+  grep -qF '$(POWER_SRC)/systemd/*.path' "$REPO_ROOT/src/power/install.mk"
+  [ "$(grep '^ConditionFirmware=' "$path")" = "$(grep '^ConditionFirmware=' "$REPO_ROOT/src/power/systemd/nova-power-gpu.service")" ]
+  grep -qx 'ConditionPathExists=!/etc/nova/portable' "$path"
+  # The run takes it first, every time: a file left would start it again
+  # and again.
+  grep -qx '  gpu_auto' "$POWER"
+  sed -n '/^gpu_auto() {$/,/^}$/p' "$POWER" | grep -qx '    rm -f "$DGPU_EVENT"'
 }
 
 # The policy's record of the side it applied, which only a run of the policy
