@@ -307,7 +307,24 @@ gtk_theme() { grep -oP '^gsettings set org.gnome.desktop.interface gtk-theme \K.
   done
   [ "$(cat "$XDG_CONFIG_HOME/gtk-3.0/gtk.css")" = three ]
   [ "$(cat "$XDG_CONFIG_HOME/gtk-4.0/gtk.css")" = four ]
-  [ -z "$(find "$XDG_CONFIG_HOME" -name '.nova.css.tmp')" ]
+  [ -z "$(find "$XDG_CONFIG_HOME" -name '.nova.css.*')" ]
+}
+
+# nova.css was written through a fixed .nova.css.tmp beside it: a link
+# planted under that name had cp write the palette into whatever file it
+# named, and the link itself renamed to nova.css. It goes through a name
+# of each run's own now (mktemp), as the other files apps watch do.
+@test "nova.css is written through no link planted beside it" {
+  write_file "$XDG_STATE_HOME/nova/current/theme/gtk4.css" 'four'
+  write_file "$SCRATCH/victim" 'precious'
+  mkdir -p "$XDG_CONFIG_HOME/gtk-4.0"
+  ln -s "$SCRATCH/victim" "$XDG_CONFIG_HOME/gtk-4.0/.nova.css.tmp"
+  run "$REPO_ROOT/src/cli/bin/nova-theme-apply" gtk
+  [ "$status" -eq 0 ]
+  [ "$(cat "$SCRATCH/victim")" = precious ]
+  [ ! -L "$XDG_CONFIG_HOME/gtk-4.0/nova.css" ]
+  [ "$(cat "$XDG_CONFIG_HOME/gtk-4.0/nova.css")" = four ]
+  [ -z "$(find "$XDG_CONFIG_HOME" -name '.nova.css.??????')" ]
 }
 
 @test "a gtk.css of the user's own stays, and nova.css is there for it to import" {
