@@ -445,11 +445,15 @@ esac'
   echo x >"$state/sim-seen"
   locked_by_maker
   network_manager
-  NOVA_MOBILE_NOW=1000 info state >/dev/null
+  # The widget is told when the minute is up, as ModemManager may say
+  # nothing then.
+  [ "$(NOVA_MOBILE_NOW=1000 info again)" = 60 ]
   [ "$(NOVA_MOBILE_NOW=1030 info state)" = starting ]
+  [ "$(NOVA_MOBILE_NOW=1045 info again)" = 15 ]
   [ "$(cat "$SCRATCH/wwan")" = unblocked ]
   out=$(NOVA_MOBILE_NOW=1060 "$helper" info)
   grep -qx state=failed <<<"$out"
+  ! grep -q '^again=' <<<"$out"
   # Off at the radio, said in the same look.
   grep -qx radio=blocked <<<"$out"
   [ "$(cat "$SCRATCH/wwan")" = blocked ]
@@ -598,13 +602,19 @@ esac'
   modem "modem.generic.state                              : registered" \
     "modem.generic.sim                                : /org/freedesktop/ModemManager1/SIM/0"
   sim_card 1
-  NOVA_MOBILE_NOW=1000 "$helper" info >/dev/null
+  # Each look says when the next try is due, as ModemManager may say
+  # nothing then.
+  [ "$(NOVA_MOBILE_NOW=1000 info again)" = 60 ]
   [ "$(grep -c "connection add" "$CALLS")" -eq 1 ]
   [ ! -e "$state/sim" ]
-  NOVA_MOBILE_NOW=1030 "$helper" info >/dev/null
+  [ "$(NOVA_MOBILE_NOW=1030 info again)" = 30 ]
   [ "$(grep -c "connection add" "$CALLS")" -eq 1 ]
   NOVA_MOBILE_NOW=1061 "$helper" info >/dev/null
   [ "$(grep -c "connection add" "$CALLS")" -eq 2 ]
+  # Set up at last: nothing is due.
+  stub nmcli 'echo "nmcli $*" >>"$CALLS"'
+  [ "$(NOVA_MOBILE_NOW=1130 info again)" = "" ]
+  [ -e "$state/sim" ]
 }
 
 @test "one look at a time sets a SIM up: another meanwhile leaves it to the first" {

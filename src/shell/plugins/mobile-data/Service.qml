@@ -132,6 +132,17 @@ BarWidgetService {
     // rates stay as the last samples left them.
     if (next.rx_bytes !== undefined || next.state !== "connected" || (next.iface || "") !== prevIface) updateRates(next)
     info = next
+    // A step of the helper's that waits (a SIM set up again a minute after
+    // it failed, a modem given its minute to come up) says when it is due,
+    // again=<seconds>: looked at then, as ModemManager need say nothing
+    // meanwhile, and a twentieth later, as a Timer may come that much early.
+    const again = Number(next.again)
+    if (again > 0) {
+      stepDue.interval = Math.ceil(again * 1050) + 250
+      stepDue.restart()
+    } else {
+      stepDue.stop()
+    }
   }
 
   // The data counter's sample: what the bar shows of it, should it have
@@ -408,6 +419,11 @@ BarWidgetService {
     onTriggered: if (!modem.panelOpen) modem.refresh()
   }
 
+  Timer {
+    id: stepDue
+    onTriggered: if (!modem.panelOpen) modem.refresh()
+  }
+
   // Coming up (a modem re-enumerates about half a minute after a sleep) or
   // connecting: looked at every half minute besides, should ModemManager say
   // nothing of how it ends, as it says nothing of a modem it has not found.
@@ -581,6 +597,7 @@ BarWidgetService {
     lookAgain = false
     smsAgain = false
     lookSoon.stop()
+    stepDue.stop()
     smsSoon.stop()
     plugSoon.stop()
     plugLater.stop()
