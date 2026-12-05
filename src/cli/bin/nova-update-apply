@@ -79,9 +79,13 @@
 # whose password was typed; or sudo's SUDO_UID, for nova apps install in a
 # terminal and the installer) must be in a build folder of that account's
 # own, directly in /tmp, that only it can open (0700, from_build_folder). A
-# Flatpak app given the home or cache folder could swap a package built in
-# ~/.cache before root installed it, but it never sees the host's /tmp
-# (security sweep, 2026-12-04, B2). Nothing in the file is read until it is
+# Flatpak app given the cache folder could swap a package built in ~/.cache
+# before root installed it, but it never sees the host's /tmp (security
+# sweep, 2026-12-04, B2). This does not stop a program of the account's
+# outside a sandbox, nor a Flatpak app given the home folder, ~/.config or
+# the whole host, which counts as outside one: nova-apps-install's git and
+# makepkg read none of the account's settings, but such an app could as
+# well change ~/.bashrc. Nothing in the file is read until it is
 # copied, as it is, into a folder only root can open: a link stays a link
 # and a FIFO a FIFO, neither followed nor read. The copy is what is checked
 # and installed (stage_packages). Root's own runs set neither variable:

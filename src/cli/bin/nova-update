@@ -1109,8 +1109,9 @@ package_version() { # app file
 # (watch_build) leaves the app it was at, and those after it, as they are.
 # $build is a folder of this account's own in /tmp, which only it can open,
 # and the only place nova-update-apply takes a package from: in ~/.cache, a
-# Flatpak app given the home or cache folder could swap the package before
-# root installed it.
+# Flatpak app given the cache folder could swap the package before root
+# installed it (one given the home folder counts as outside its sandbox:
+# docs/ARCHITECTURE.md).
 build_apps() {
   build=$(mktemp -d /tmp/nova-update-build.XXXXXX)
   local -a flags=(--build "$build")

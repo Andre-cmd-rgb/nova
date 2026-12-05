@@ -287,7 +287,8 @@ install_nova() { # source json
   package=$(jq -r .package <<<"$1")
   # Gone as this ends (on_exit). In /tmp, which only this account can open,
   # as nova-update-apply asks: never ~/.cache, where a Flatpak app given the
-  # home or cache folder could swap the package before root installs it.
+  # cache folder could swap the package before root installs it (one given
+  # the home folder counts as outside its sandbox: docs/ARCHITECTURE.md).
   build=$(mktemp -d /tmp/nova-apps-build.XXXXXX)
   status running -1 "Building"
   run build_progress nova-apps-install --build "$build" --only "$package" || true

@@ -495,6 +495,36 @@ build_stub() {
   grep -q "^build in .*, downloads in $SCRATCH/src, from " "$CALLS"
 }
 
+# W1 of the review of 2026-12-04: git and makepkg read none of the account's
+# settings. A makepkg.conf in ~/.config is bash that makepkg runs as it
+# builds, and ~/.gitconfig tells git where to fetch from and what to run:
+# whatever can write the home folder can write them, a Flatpak app given it
+# among them. Here git would fetch the recipe from elsewhere, and makepkg
+# run the account's file, which it reads where makepkg does.
+@test "git and makepkg read none of the account's settings, which whatever can write the home folder could change" {
+  echo "google-chrome 141.0-1" >>"$INSTALLED"
+  export HOME=$SCRATCH/home
+  unset GIT_CONFIG_GLOBAL XDG_CONFIG_HOME XDG_STATE_HOME NOVA_AUR_STATE
+  mkdir -p "$HOME/.config/git" "$HOME/.config/pacman"
+  printf '[url "%s/"]\n\tinsteadOf = %s/\n' "$SCRATCH/elsewhere" "$NOVA_AUR" >"$HOME/.gitconfig"
+  cp "$HOME/.gitconfig" "$HOME/.config/git/config"
+  echo 'echo "the account'"'"'s makepkg.conf ran" >>"$CALLS"' >"$HOME/.config/pacman/makepkg.conf"
+  stub makepkg 'conf=${XDG_CONFIG_HOME:-$HOME/.config}/pacman/makepkg.conf
+    [[ ! -r $conf ]] || source "$conf"
+    name=${PWD##*/}; version=$(sed -n "s/^pkgver=//p" PKGBUILD)
+    if [[ $* == *--packagelist* ]]; then
+      echo "$PKGDEST/$name-$version-1-x86_64$PKGEXT"
+    else
+      : >"$PKGDEST/$name-$version-1-x86_64$PKGEXT"; echo "built $name" >>"$CALLS"
+    fi'
+  run apps --update --noconfirm
+  [ "$status" -eq 0 ]
+  [ "$(built)" = "built google-chrome" ]
+  fails grep -q "makepkg.conf ran" "$CALLS"
+  # What it remembers is still in the account's own home.
+  [ "$(cat "$HOME/.local/state/nova/aur/google-chrome")" = "$(git -C "$NOVA_AUR/google-chrome.git" rev-parse HEAD)" ]
+}
+
 @test "--build builds into the folder, installs nothing and remembers nothing yet" {
   build_stub
   echo "google-chrome 141.0-1" >>"$INSTALLED"

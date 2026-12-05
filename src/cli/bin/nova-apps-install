@@ -12,8 +12,9 @@
 # nova update runs it, and the App Center's Updates through it. Run it as
 # yourself: makepkg refuses root. Each one built goes in as the App Center's
 # do, through nova-update-apply --packages-only, as root (sudo asks for your
-# password): built in a folder of yours in /tmp that only you can open, the
-# one place root takes it from, then from a copy only root can change, never
+# password): built in a folder of yours in /tmp that only you can open, by a
+# git and a makepkg that read none of your settings, the one place root
+# takes it from, then from a copy only root can change, never
 # as a partial upgrade nor while an
 # update is unfinished, under the update's lock, out of the terminal's
 # session, the package lists read first where there are none.
@@ -340,6 +341,15 @@ approved() { # app dir
 }
 
 work=$(mktemp -d "${TMPDIR:-/tmp}/nova-apps.XXXXXX")
+# git and makepkg read none of the account's own settings: their home is an
+# empty folder in the work folder, and git has no settings file but the
+# system's. A makepkg.conf in ~/.config is bash, which makepkg runs as it
+# builds, and ~/.gitconfig tells git where to fetch from and what to run as
+# it clones: whatever can write the home folder could write either, a
+# Flatpak app given it, or given ~/.config, among them. The state and the
+# AUR's answer above are still the account's.
+mkdir "$work/home"
+export HOME=$work/home XDG_CONFIG_HOME=$work/home/.config GIT_CONFIG_GLOBAL=/dev/null
 # What goes to sudo nova-update-apply waits in a folder of this account's own
 # in /tmp, which only it can open: the one place root takes a package from
 # (nova-update-apply's from_build_folder). --build's folder is its caller's.
@@ -359,8 +369,8 @@ result() { [[ -z $listed ]] || echo "$*" >>"$listed"; }
 # which resolves them: the package alone, not a debug package beside it. Its
 # path. The build stays in the recipe's folder, the downloads too unless the
 # caller says where (nova-browser-install keeps them): a BUILDDIR or SRCDEST
-# of the account's makepkg.conf in ~/.cache would let a Flatpak app given
-# that folder change the package as it is made.
+# in ~/.cache would let a Flatpak app given that folder change the package
+# as it is made.
 build_package() { # app dir out
   local file
   (cd "$2" && PKGDEST=$3 BUILDDIR=$2 SRCDEST=${SRCDEST:-$2} makepkg --nodeps --clean --noconfirm >&2) &&
