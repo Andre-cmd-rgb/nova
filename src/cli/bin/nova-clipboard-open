@@ -1,15 +1,19 @@
 #!/bin/bash
 
 # nova:summary=Open a clipboard history entry
-# nova:args=--history-index <index> [--history-md5 <md5>] | --forget
+# nova:args=--history-index <index> [--history-md5 <md5>] | --forget | --prune [<md5>...]
 # nova:hidden=true
 
 # A text is opened in the editor from a file of its own, in
-# ~/.local/state/nova/clipboard-open/. --forget takes those files away, as
-# the shell's Clear history does, so that what was cleared from the history
-# is not left on disk. A Clear while the file is being written would miss
-# it: so once it is written, the text is looked for in the history again,
-# and where it is gone, the file goes and nothing is opened.
+# ~/.local/state/nova/clipboard-open/, named for the text (clipboard.<the
+# text's md5>.XXXXXX.txt). --forget takes those files away, as the shell's
+# Clear history does, so that what was cleared from the history is not left
+# on disk; --prune takes away those of texts the history no longer holds,
+# deleted from it or dropped off its end (the shell runs it with the md5s of
+# the texts it holds, as it prunes the images). A Clear while the file is
+# being written would miss it: so once it is written, the text is looked
+# for in the history again, and where it is gone, the file goes and nothing
+# is opened.
 
 set -euo pipefail
 
@@ -17,24 +21,50 @@ state=${XDG_STATE_HOME:-$HOME/.local/state}/nova
 history=$state/clipboard-history.json
 
 usage() {
-  echo "Usage: nova-clipboard-open --history-index <index> [--history-md5 <md5>] | --forget" >&2
+  echo "Usage: nova-clipboard-open --history-index <index> [--history-md5 <md5>] | --forget | --prune [<md5>...]" >&2
   exit 2
 }
 
-# The texts it made for the editor, by the name it gives them: regular files
-# alone, a link there removed and never followed.
+# The texts it made for the editor, by the name it gives them (an older
+# Nova's had no md5 in it): regular files alone, a link there removed and
+# never followed.
+OPENED='clipboard.????????????????????????????????.??????.txt'
 forget() {
   [[ -d $state/clipboard-open && ! -L $state/clipboard-open ]] || return 0
-  find "$state/clipboard-open" -mindepth 1 -maxdepth 1 -name 'clipboard.??????.txt' \( -type f -o -type l \) -delete
+  find "$state/clipboard-open" -mindepth 1 -maxdepth 1 \( -name 'clipboard.??????.txt' -o -name "$OPENED" \) \
+    \( -type f -o -type l \) -delete
+}
+
+# Those of texts whose md5s are not among those given. One made in the last
+# minute stays: an Open may be writing it for an entry the shell added since
+# it named the texts it holds.
+prune() { # md5...
+  [[ -d $state/clipboard-open && ! -L $state/clipboard-open ]] || return 0
+  local -A keep=()
+  local sum file
+  for sum in "$@"; do
+    if [[ $sum =~ ^[0-9a-f]{32}$ ]]; then keep[$sum]=1; fi
+  done
+  while IFS= read -r -d '' file; do
+    sum=${file##*/clipboard.} sum=${sum%%.*}
+    if [[ -z ${keep[$sum]:-} ]]; then rm -f -- "$file"; fi
+  done < <(find "$state/clipboard-open" -mindepth 1 -maxdepth 1 -name "$OPENED" \( -type f -o -type l \) -mmin +1 -print0)
 }
 
 index=""
 md5=""
-if [[ ${1:-} == --forget ]]; then
-  (($# == 1)) || usage
-  forget
-  exit 0
-fi
+case ${1:-} in
+  --forget)
+    (($# == 1)) || usage
+    forget
+    exit 0
+    ;;
+  --prune)
+    shift
+    prune "$@"
+    exit 0
+    ;;
+esac
 while (($#)); do
   case $1 in
     --history-index)
@@ -93,7 +123,8 @@ case $kind in
       exec nova-launch-browser "https://${BASH_REMATCH[1]}${BASH_REMATCH[2]}"
     fi
     mkdir -p "$state/clipboard-open"
-    file=$(mktemp --tmpdir="$state/clipboard-open" clipboard.XXXXXX.txt) || exit 1
+    sum=$(printf '%s' "$held" | md5sum) sum=${sum%% *}
+    file=$(mktemp --tmpdir="$state/clipboard-open" "clipboard.$sum.XXXXXX.txt") || exit 1
     printf '%s' "$held" >"$file"
     # Still in the history, wherever a copy since moved it: a text entry
     # that is the file's, but for the newlines at its end.

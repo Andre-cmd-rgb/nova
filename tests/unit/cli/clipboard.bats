@@ -108,11 +108,14 @@ paste() { "$REPO_ROOT/src/cli/bin/nova-clipboard-paste-text" "$@"; }
   [ "$status" -eq 0 ]
   [ "$(cat "$CALLS")" = "editor picked" ]
   local dir=$HOME/.local/state/nova/clipboard-open
-  [ "$(find "$dir" -name 'clipboard.??????.txt' -type f | wc -l)" -eq 1 ]
+  # Named for its text's md5.
+  [ "$(find "$dir" -name "clipboard.$(printf picked | md5sum | cut -d' ' -f1).??????.txt" -type f | wc -l)" -eq 1 ]
   # Beside it, what is not its own: kept, and a link's target untouched.
   printf mine >"$dir/notes.txt"
   printf mine >"$SCRATCH/elsewhere.txt"
   ln -s "$SCRATCH/elsewhere.txt" "$dir/clipboard.abcdef.txt"
+  # An older Nova's, with no md5 in its name, goes too.
+  printf old >"$dir/clipboard.ghijkl.txt"
   run "$REPO_ROOT/src/cli/bin/nova-clipboard-open" --forget
   [ "$status" -eq 0 ]
   [ "$(ls -A "$dir")" = notes.txt ]
@@ -146,5 +149,46 @@ exec /usr/bin/mktemp "$@"'
   [ "$status" -eq 0 ]
   [ "$(cat "$CALLS")" = "editor picked" ]
   [ "$(jq -r '.[0].text' "$XDG_STATE_HOME/nova/clipboard-history.json")" = newest ]
-  [ "$(find "$dir" -name 'clipboard.??????.txt' -type f | wc -l)" -eq 1 ]
+  [ "$(find "$dir" -name 'clipboard.*.??????.txt' -type f | wc -l)" -eq 1 ]
+}
+
+@test "open: --prune takes away the texts of entries the history no longer holds, but one made in the last minute" {
+  local dir=$HOME/.local/state/nova/clipboard-open
+  run "$REPO_ROOT/src/cli/bin/nova-clipboard-open" --history-index 0
+  [ "$status" -eq 0 ]
+  run "$REPO_ROOT/src/cli/bin/nova-clipboard-open" --history-index 1
+  [ "$status" -eq 0 ]
+  local newer picked_sum
+  newer=$(printf newer | md5sum | cut -d' ' -f1) picked_sum=$(printf picked | md5sum | cut -d' ' -f1)
+  touch -d '2 minutes ago' "$dir"/clipboard.*.txt
+  # Beside them: a link to a file not Nova's, what is not its own, and a
+  # text made this minute, which an Open may be writing still.
+  printf mine >"$SCRATCH/elsewhere.txt"
+  ln -s "$SCRATCH/elsewhere.txt" "$dir/clipboard.0123456789abcdef0123456789abcdef.abcdef.txt"
+  touch -h -d '2 minutes ago' "$dir/clipboard.0123456789abcdef0123456789abcdef.abcdef.txt"
+  printf mine >"$dir/notes.txt"
+  touch -d '2 minutes ago' "$dir/notes.txt"
+  printf fresh >"$dir/clipboard.fedcba9876543210fedcba9876543210.abcdef.txt"
+  # "newer" deleted from the history: the shell names "picked" alone.
+  run "$REPO_ROOT/src/cli/bin/nova-clipboard-open" --prune "$picked_sum" 'not-an-md5'
+  [ "$status" -eq 0 ]
+  [ -z "$(find "$dir" -name "clipboard.$newer.*")" ]
+  [ "$(find "$dir" -name "clipboard.$picked_sum.??????.txt" -type f | wc -l)" -eq 1 ]
+  [ ! -L "$dir/clipboard.0123456789abcdef0123456789abcdef.abcdef.txt" ]
+  [ "$(cat "$SCRATCH/elsewhere.txt")" = mine ]
+  [ -e "$dir/notes.txt" ]
+  [ -e "$dir/clipboard.fedcba9876543210fedcba9876543210.abcdef.txt" ]
+  # None held: every text but this minute's goes.
+  run "$REPO_ROOT/src/cli/bin/nova-clipboard-open" --prune
+  [ "$status" -eq 0 ]
+  [ "$(ls -A "$dir" | sort | tr '\n' ' ')" = "clipboard.fedcba9876543210fedcba9876543210.abcdef.txt notes.txt " ]
+  # No folder, or a link in its place: nothing to do, nothing followed.
+  rm -r "$dir"
+  mkdir "$SCRATCH/other"
+  printf mine >"$SCRATCH/other/clipboard.0123456789abcdef0123456789abcdef.abcdef.txt"
+  touch -d '2 minutes ago' "$SCRATCH/other/clipboard.0123456789abcdef0123456789abcdef.abcdef.txt"
+  ln -s "$SCRATCH/other" "$dir"
+  run "$REPO_ROOT/src/cli/bin/nova-clipboard-open" --prune
+  [ "$status" -eq 0 ]
+  [ -e "$SCRATCH/other/clipboard.0123456789abcdef0123456789abcdef.abcdef.txt" ]
 }

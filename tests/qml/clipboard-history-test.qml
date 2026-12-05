@@ -2,6 +2,7 @@
 // stub: bin/nova-session-pgrep nova-session-pgrep
 // stub: bin/nova-clipboard-open clipboard-open
 // warns: null/shell/plugins/clipboard/capture.sh
+// warns: null/shell/plugins/clipboard/prune-images.sh
 import QtQuick
 import Quickshell
 import Quickshell.Io
@@ -191,6 +192,20 @@ ShellRoot {
         function () {
           check(disk.text === "[]\n", "the history's file is empty after Clear history")
           release.running = false
+          // The prune names the texts the history holds, by the md5 of
+          // each as Open's file holds it, its newlines at the end dropped
+          // (md5sum's, of "picked"); not an image.
+          holder.item.add(JSON.stringify({ type: "text", text: "picked\n\n" }))
+          holder.item.add(JSON.stringify({ type: "image", path: "/nowhere/x.png" }))
+          holder.item.pruneNow()
+          return true
+        },
+        function () {
+          if (!calls.running) calls.running = true
+          return calls.text.split("\n").indexOf("nova-clipboard-open --prune da0845243149a123a57f55631d22eec8") >= 0
+        },
+        function () {
+          check(true, "the files Open made of texts the history no longer holds are pruned with its images")
           finish()
           return true
         }

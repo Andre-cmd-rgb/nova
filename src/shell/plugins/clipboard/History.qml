@@ -8,7 +8,10 @@ import "ClipboardHistory.js" as ClipboardHistory
 // $XDG_STATE_HOME/nova/clipboard-history.json keeps it, 300 entries at
 // most. Two wl-paste watchers run capture.sh at every copy, and the entry
 // it prints goes on top. Images no entry names any more are deleted, by
-// prune-images.sh, five seconds after the history last changed or was read.
+// prune-images.sh, five seconds after the history last changed or was read;
+// and so are the files Open made for the editor of texts no entry holds any
+// more (nova-clipboard-open --prune, with the md5 of each text the history
+// holds, its newlines at the end dropped, as the file holds it).
 Item {
   id: history
 
@@ -171,19 +174,29 @@ Item {
     id: pruneSoon
     interval: 5000
     onTriggered: {
-      if (prune.running) {
+      if (prune.running || pruneOpened.running) {
         restart()
         return
       }
-      var kept = []
-      for (var i = 0; i < history.entries.length; i++)
-        if (history.entries[i].type === "image") kept.push(history.entries[i].path)
-      prune.command = [history.helpers + "prune-images.sh"].concat(kept)
-      prune.running = true
+      history.pruneNow()
     }
   }
 
+  function pruneNow() {
+    var kept = [], texts = []
+    for (var i = 0; i < entries.length; i++) {
+      var entry = entries[i]
+      if (entry.type === "image") kept.push(entry.path)
+      else if (entry.type === "text" && typeof entry.text === "string") texts.push(Qt.md5(entry.text.replace(/\n+$/, "")))
+    }
+    prune.command = [helpers + "prune-images.sh"].concat(kept)
+    prune.running = true
+    pruneOpened.command = ["nova-clipboard-open", "--prune"].concat(texts)
+    pruneOpened.running = true
+  }
+
   Process { id: prune }
+  Process { id: pruneOpened }
 
   Process {
     id: forget
