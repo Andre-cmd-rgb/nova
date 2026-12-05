@@ -328,11 +328,9 @@ fn adaptive_colors(paths: &Paths, image: &Path, mode: Option<Mode>) -> Result<St
         .inspect_err(|e| eprintln!("nova-theme: {e}"))
         .ok();
     if let Some(folder) = &folder {
-        if let Ok(bytes) = folder.read(&kept) {
+        if let Ok(bytes) = folder.read(&kept, KEPT_MAX) {
             match String::from_utf8(bytes) {
-                Ok(text) if text.len() as u64 <= KEPT_MAX && adaptive::is_kept(&text) => {
-                    return Ok(text)
-                }
+                Ok(text) if adaptive::is_kept(&text) => return Ok(text),
                 _ => eprintln!(
                     "nova-theme: {}: not colors alone, so it is made again",
                     folder.path().join(&kept).display()
@@ -661,7 +659,8 @@ fn previews(paths: &Paths) -> Result<Vec<PathBuf>> {
         };
         let svg = template::render(&wordmark, &palette);
         let file = OsString::from(format!("{name}.svg"));
-        if folder.read(&file).ok().as_deref() != Some(svg.as_bytes()) {
+        let on_disk = folder.read(&file, svg.len() as u64).ok();
+        if on_disk.as_deref() != Some(svg.as_bytes()) {
             folder
                 .write(&file, svg.as_bytes())
                 .context(folder.path().join(&file).display())?;
