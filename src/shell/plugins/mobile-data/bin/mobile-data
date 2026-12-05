@@ -333,6 +333,18 @@ look_while_parked() {
   unpark
 }
 
+# A step of this look's that waits (a SIM set up again a minute after it
+# failed, a modem given its minute to come up) says in how many seconds it
+# is due, and info says the soonest as again=<seconds>: the widget looks
+# then, as ModemManager need say nothing meanwhile.
+AGAIN=""
+again_in() { # seconds
+  local seconds=$1
+  ((seconds > 0)) || seconds=1
+  [[ -n $AGAIN ]] && ((AGAIN <= seconds)) && return 0
+  AGAIN=$seconds
+}
+
 # The APN looked up for a SIM, once it is on a network: for one new in the
 # slot, as a phone does, and for one with no profile yet. A SIM already set up
 # before this was kept is taken as the one the profile is for, so an APN set
@@ -349,7 +361,10 @@ set_up_for_sim() {
   [[ $id != "$kept" ]] || return 0
   if [[ $STATE == noprofile || -n $kept ]]; then
     [[ -r $SIM_SET_UP.tried ]] && read -r tried at <"$SIM_SET_UP.tried"
-    [[ $tried == "$id" && $at =~ ^[0-9]+$ ]] && ((now - at < SETUP_RETRY)) && return 0
+    if [[ $tried == "$id" && $at =~ ^[0-9]+$ ]] && ((now - at < SETUP_RETRY)); then
+      again_in $((SETUP_RETRY - (now - at)))
+      return 0
+    fi
     mkdir -p -- "$STATE_DIR" 2>/dev/null
     { exec {lock}>"$STATE_DIR/.setup.lock"; } 2>/dev/null || return 0
     flock -n "$lock" 2>/dev/null || {
@@ -365,6 +380,7 @@ set_up_for_sim() {
     # In a subshell: what fails in it dies there, not the info it is part of.
     if ! (cmd_setup) >/dev/null 2>&1; then
       printf '%s %s\n' "$id" "$now" >"$SIM_SET_UP.tried" 2>/dev/null
+      again_in "$SETUP_RETRY"
       exec {lock}>&-
       return 0
     fi
@@ -404,6 +420,7 @@ watch_enabling() {
     return 0
   fi
   mkdir -p -- "$STATE_DIR" 2>/dev/null && printf '%s %s\n' "$since" "$now" >"$TRYING" 2>/dev/null
+  again_in $((ENABLE_GRACE - (now - since)))
   return 0
 }
 
@@ -933,6 +950,7 @@ cmd_info() {
   printf 'icon=%s\n' "$(signal_icon)"
   printf 'used_bytes=%s\n' "$USED_BYTES"
   printf 'next_reset=%s\n' "$PERIOD_NEXT"
+  [[ -z $AGAIN ]] || printf 'again=%s\n' "$AGAIN"
 
   # Byte counters and an interface-bound ping cost real time — the ping alone
   # can burn its full 1 s timeout — so the widget asks for them only while it

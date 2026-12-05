@@ -228,6 +228,25 @@ ShellRoot {
   function signalled() {
     check("one look for it, plain", [count("info", mark), count("info --verbose", mark)], [1, 0])
     mark = asked().length
+    // The helper says a step of its is due in a second (again=1): looked at
+    // then, once, as ModemManager need say nothing meanwhile.
+    answer(info("connected", "iface=wwan0\noperator=Smoke\ntech=LTE\nsignal=40\nagain=1\n"), () => changed("'State': <11>"))
+    when(() => count("info", mark) === 1, "a change ModemManager says is looked at", () => {
+      answer(info("connected", "iface=wwan0\noperator=Smoke\ntech=LTE\nsignal=40\n"), () => {})
+      when(() => count("info", mark) === 2, "looked at again when the helper said a step was due", stepDone)
+    })
+  }
+
+  function stepDone() {
+    mark = asked().length
+    when(() => count("meter wwan0", mark) >= 2, "two samples of the counter after the step", () => {
+      check("the step done, nothing more is due: no look", count("info", mark), 0)
+      receive()
+    })
+  }
+
+  function receive() {
+    mark = asked().length
     messaged(3)
     when(() => count("sms poll", mark) === 1, "a message ModemManager says came is read", messageRead)
   }

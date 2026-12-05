@@ -277,7 +277,10 @@ minute while connected) is no look: the bar shows nothing of it. gdbus runs
 in English (`LC_ALL=C`), whatever the session's language, as its own lines
 are read by their words.
 A modem coming up or connecting is also looked at every half minute, should
-ModemManager say nothing of how that ends. The look every ten seconds this
+ModemManager say nothing of how that ends. A step of `info`'s that waits (a
+SIM whose APN could not be set up is tried again a minute later; a modem that
+cannot be powered up is given a minute) says when it is due, `again=<seconds>`,
+and the widget looks then. The look every ten seconds this
 replaced ran a dozen programs each time (nmcli, mmcli, rfkill, ip).
 
 With mobile data switched off at its radio, which is what the switch does,
