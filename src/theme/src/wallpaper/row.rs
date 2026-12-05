@@ -1,0 +1,457 @@
+//! Mockups of a new look (work/wallpaper-look): a row of upright capsules of
+//! thick glass, lit from inside at the top, pale there, in the row's color
+//! through the middle and near black at the foot, with bright rims, glints
+//! along the inner foot and a halo round the row on a dark ground (a shadow
+//! on a light one). `NOVA_WALLPAPER_LOOK` picks a variant (a, b or c); the
+//! one Andre picks replaces the fan, with its tests.
+//!
+//! In units of the design's height, from the picture's middle, x to the
+//! right and y down, as the fan is.
+
+use super::*;
+
+/// One variant's layout and light.
+pub(super) struct Design {
+    count: usize,
+    /// The capsules' width and height, before `grow`.
+    width: f32,
+    height: f32,
+    /// From one capsule's edge to the next one's: less than none overlaps.
+    gap: f32,
+    /// Each capsule's place up or down, by its place along the row (0 to 1).
+    stagger: fn(f32) -> f32,
+    /// The last capsule's size over the first's, the rest in between: a
+    /// row seen a little from one end.
+    grow: f32,
+    /// The back face's offset from the front one, in radii: the side of the
+    /// slab that shows.
+    wall: Point,
+    /// Toward the light outside, in the picture's plane (y down).
+    light: Point,
+    /// Which capsule is in front where two overlap.
+    right_in_front: bool,
+    /// How far along the row the color moves from a capsule's top to its foot.
+    hue_span: f32,
+    /// How much the light inside leans across a capsule.
+    lean: f32,
+}
+
+pub(super) fn design() -> Option<Design> {
+    let unit = |x: f32, y: f32| {
+        let n = (x * x + y * y).sqrt();
+        (x / n, y / n)
+    };
+    match std::env::var("NOVA_WALLPAPER_LOOK").ok()?.as_str() {
+        // Five, wide, stepping up to the right, lit from the upper right.
+        "a" => Some(Design {
+            count: 5,
+            width: 0.25,
+            height: 0.54,
+            gap: -0.022,
+            stagger: |t| 0.035 - 0.07 * t,
+            grow: 1.0,
+            wall: (0.17, 0.02),
+            light: unit(0.55, -0.83),
+            right_in_front: false,
+            hue_span: 0.22,
+            lean: -0.05,
+        }),
+        // Seven, narrower, in a gentle wave, lit from the upper left.
+        "b" => Some(Design {
+            count: 7,
+            width: 0.172,
+            height: 0.53,
+            gap: -0.014,
+            stagger: |t| 0.024 * (std::f32::consts::TAU * t).sin(),
+            grow: 1.0,
+            wall: (-0.17, 0.02),
+            light: unit(-0.6, -0.8),
+            right_in_front: true,
+            hue_span: 0.16,
+            lean: 0.05,
+        }),
+        // Five, apart, seen from the left end: the nearest the largest,
+        // lit from above.
+        "c" => Some(Design {
+            count: 5,
+            width: 0.255,
+            height: 0.6,
+            gap: 0.028,
+            stagger: |_| 0.0,
+            grow: 0.74,
+            wall: (0.15, 0.04),
+            light: unit(0.15, -1.0),
+            right_in_front: false,
+            hue_span: 0.2,
+            lean: 0.0,
+        }),
+        _ => None,
+    }
+}
+
+struct Cap {
+    /// The middles of the front face's round ends, and its radius.
+    top: Point,
+    foot: Point,
+    radius: f32,
+    /// The back face's, the same moved.
+    back_top: Point,
+    back_foot: Point,
+    /// Its middle across, its top and its height.
+    x: f32,
+    y0: f32,
+    tall: f32,
+    /// Its place along the row, 0 to 1.
+    t: f32,
+    reach: [f32; 4],
+}
+
+const HALO_REACH: f32 = 0.25;
+const SHADOW_REACH: f32 = 0.25;
+
+fn caps(design: &Design) -> Vec<Cap> {
+    let n = design.count;
+    let last = (n - 1).max(1) as f32;
+    let size = |i: usize| design.grow.powf(i as f32 / last);
+    // Each capsule's middle across, edge to edge with `gap` between.
+    let mut xs = vec![0.0f32; n];
+    for i in 1..n {
+        let (a, b) = (size(i - 1), size(i));
+        xs[i] = xs[i - 1] + design.width * (a + b) / 2.0 + design.gap * (a + b) / 2.0;
+    }
+    let shift =
+        (xs[0] - design.width * size(0) / 2.0 + xs[n - 1] + design.width * size(n - 1) / 2.0) / 2.0;
+    (0..n)
+        .map(|i| {
+            let k = size(i);
+            let t = i as f32 / last;
+            let radius = design.width * k / 2.0;
+            let tall = design.height * k;
+            let x = xs[i] - shift;
+            let middle = 0.015 + (design.stagger)(t);
+            let half = tall / 2.0 - radius;
+            let top = (x, middle - half);
+            let foot = (x, middle + half);
+            let wall = (design.wall.0 * radius, design.wall.1 * radius);
+            let back_top = (top.0 + wall.0, top.1 + wall.1);
+            let back_foot = (foot.0 + wall.0, foot.1 + wall.1);
+            let grow = HALO_REACH.max(SHADOW_REACH) + radius;
+            let reach = [
+                x - grow - wall.0.abs(),
+                top.1 - grow - wall.1.abs(),
+                x + grow + wall.0.abs(),
+                foot.1 + grow + wall.1.abs(),
+            ];
+            Cap {
+                top,
+                foot,
+                radius,
+                back_top,
+                back_foot,
+                x,
+                y0: middle - tall / 2.0,
+                tall,
+                t,
+                reach,
+            }
+        })
+        .collect()
+}
+
+/// The row's width, in heights.
+pub(super) fn row_width(design: &Design) -> f32 {
+    let caps = caps(design);
+    let left = caps.iter().map(|c| c.x - c.radius).fold(f32::MAX, f32::min);
+    let right = caps.iter().map(|c| c.x + c.radius).fold(f32::MIN, f32::max);
+    2.0 * left.abs().max(right.abs())
+}
+
+/// The glass's color all along the row, a little past each end, as `tint`
+/// gives it.
+struct Tints(Vec<Linear>);
+
+const TINTS: usize = 512;
+const TINT_FROM: f32 = -0.3;
+const TINT_TO: f32 = 1.3;
+
+impl Tints {
+    fn new(look: &Look) -> Tints {
+        Tints(
+            (0..TINTS)
+                .map(|i| {
+                    let t = TINT_FROM + (TINT_TO - TINT_FROM) * i as f32 / (TINTS - 1) as f32;
+                    // No channel quite none: raised to a small power
+                    // (`deeper`), one that leaves none would jump.
+                    tint(look, f64::from(t)).map(|c| 0.035 + 0.965 * c)
+                })
+                .collect(),
+        )
+    }
+
+    fn at(&self, t: f32) -> Linear {
+        let at = ((t - TINT_FROM) / (TINT_TO - TINT_FROM) * (TINTS - 1) as f32)
+            .clamp(0.0, (TINTS - 1) as f32);
+        let i = (at as usize).min(TINTS - 2);
+        mix(self.0[i], self.0[i + 1], at - i as f32)
+    }
+}
+
+/// On a dark ground, the light inside the glass `v` of the way down from its
+/// top: pale near the top, where the light is, in its color through the
+/// middle, deep and near black at the foot.
+fn inside(tint: Linear, v: f32) -> Linear {
+    let v = v.clamp(-0.2, 1.2);
+    let depth = 0.2 + 3.4 * v.max(0.0).powf(2.2);
+    let strength = 0.95 * (-(v.max(0.0) / 0.56).powi(4)).exp() + 0.004;
+    scale(deeper(tint, depth), strength)
+}
+
+/// On a light ground, the share of the ground's light the glass lets through
+/// `v` of the way down: a pale tint at the top, its color, deeper at the
+/// foot.
+fn passing(tint: Linear, v: f32) -> Linear {
+    let v = v.clamp(0.0, 1.0);
+    let depth = 0.04 + 2.3 * v.powf(1.5);
+    scale(deeper(tint, depth), 1.0 - 0.4 * v * v)
+}
+
+/// The picture `frame` shows, as `render` draws it, in `design`.
+pub(super) fn render(look: &Look, frame: Frame, design: &Design) -> Vec<u8> {
+    let (width, height) = frame.size;
+    let (w, h, unit) = (width as f32, height as f32, frame.full as f32);
+    let caps = caps(design);
+    let tints = Tints::new(look);
+    let mut order: Vec<usize> = (0..caps.len()).collect();
+    if !design.right_in_front {
+        order.reverse();
+    }
+    let grounds: Vec<Linear> = (0..GROUNDS)
+        .map(|i| ground(look, i as f32 / (GROUNDS - 1) as f32))
+        .collect();
+    let pixel = 1.0 / unit;
+    let corner = {
+        let aspect = SHIPPED.0 as f32 / SHIPPED.1 as f32;
+        (aspect * aspect + 1.0).sqrt() / 2.0
+    };
+    let mut out = vec![0u8; width as usize * height as usize * 3];
+    let threads = threads();
+    let rows_per = (height as usize).div_ceil(threads * 8).max(1);
+    let bands: Vec<(usize, &mut [u8])> = out
+        .chunks_mut(rows_per * width as usize * 3)
+        .enumerate()
+        .collect();
+    let next = Mutex::new(bands.into_iter());
+    thread::scope(|scope| {
+        for _ in 0..threads {
+            let (caps, order, grounds, next, tints) = (&caps, &order, &grounds, &next, &tints);
+            let take = move || next.lock().map(|mut bands| bands.next()).ok().flatten();
+            scope.spawn(move || {
+                while let Some((band, chunk)) = take() {
+                    for (r, line) in chunk.chunks_mut(width as usize * 3).enumerate() {
+                        let y = (band * rows_per + r) as u32;
+                        for x in 0..width {
+                            let p = (
+                                (x as f32 + 0.5 - w / 2.0) / unit,
+                                (y as f32 + 0.5 - h / 2.0) / unit,
+                            );
+                            let out = (p.0 * p.0 + p.1 * p.1).sqrt() / corner;
+                            let under =
+                                grounds[((out * (GROUNDS - 1) as f32) as usize).min(GROUNDS - 1)];
+                            let (color, glassy) =
+                                shade(look, design, caps, order, tints, under, p, pixel);
+                            let mut shown = color.map(shoulder);
+                            if glassy {
+                                shown = held(shown, look.cap);
+                            }
+                            for (c, value) in shown.iter().enumerate() {
+                                let dither =
+                                    noise(x, y, c as u32) + noise(x, y, c as u32 + 3) - 1.0;
+                                let v = srgb(*value) * 255.0 + dither;
+                                line[x as usize * 3 + c] = v.round().clamp(0.0, 255.0) as u8;
+                            }
+                        }
+                    }
+                }
+            });
+        }
+    });
+    out
+}
+
+#[allow(clippy::too_many_arguments)]
+fn shade(
+    look: &Look,
+    design: &Design,
+    caps: &[Cap],
+    order: &[usize],
+    tints: &Tints,
+    under: Linear,
+    p: Point,
+    pixel: f32,
+) -> (Linear, bool) {
+    let mut color = under;
+    let mut glassy = false;
+    let near =
+        |c: &Cap| p.0 >= c.reach[0] && p.1 >= c.reach[1] && p.0 <= c.reach[2] && p.1 <= c.reach[3];
+    // On a light ground, every capsule's shadow first, away from the light.
+    if look.light {
+        for c in caps.iter().filter(|c| near(c)) {
+            let off = 0.035 * c.radius / 0.125;
+            let at = (p.0 + design.light.0 * off, p.1 + design.light.1 * off * 1.4);
+            let (d, _, _) = capsule(at, c.top, c.foot, c.radius);
+            let soft = 0.022;
+            let shade =
+                0.55 * smoothstep(soft, -soft, d) + 0.45 * (-d.max(0.0) / (2.2 * soft)).exp();
+            if shade > 1e-4 {
+                let v = ((p.1 - c.y0) / c.tall).clamp(0.0, 1.0);
+                let tint = tints.at(c.t + design.hue_span * (v - 0.5));
+                let through = scale(deeper(tint, 0.7), 0.82);
+                color = mix(color, times(color, through), 0.42 * shade.min(1.0));
+            }
+        }
+    }
+    for &i in order {
+        let c = &caps[i];
+        if !near(c) {
+            continue;
+        }
+        let (front, fx, fy) = capsule(p, c.top, c.foot, c.radius);
+        let (back, bx, by) = capsule(p, c.back_top, c.back_foot, c.radius);
+        let body = front.min(back);
+        let v = (p.1 - c.y0) / c.tall;
+        let u = ((p.0 - c.x) / c.radius).clamp(-1.0, 1.0);
+        let t = c.t + design.hue_span * (v.clamp(0.0, 1.0) - 0.5);
+        let tint = tints.at(t);
+        let pale = mix([1.0; 3], tint, 0.3);
+        if body > 0.0 && !look.light {
+            // The halo: a soft light round the glass, paler and stronger
+            // where the light inside is.
+            let k = 0.11 * (-body / 0.0045).exp() + 0.045 * (-body / 0.03).exp();
+            let strength = 0.25 + 0.75 * (1.0 - v.clamp(0.0, 1.0)).powi(2);
+            let light = mix(pale, tint, 0.55);
+            color = add(color, scale(light, k * strength));
+        }
+        let covered = cover(body, pixel);
+        // The rims, wherever they fall: the front face's outline, a fainter
+        // line just inside it (the glass's thickness), and the back face's
+        // where it shows.
+        let rim_w = 0.0009 + 0.25 * pixel;
+        let facing = ((fx * design.light.0 + fy * design.light.1).max(0.0)).powi(2);
+        let facing_back = ((bx * design.light.0 + by * design.light.1).max(0.0)).powi(2);
+        let top_ness = (1.0 - v.clamp(0.0, 1.0)).powi(3);
+        let rim = line(front + 1.1 * rim_w, rim_w, pixel)
+            * (if look.light { 0.45 } else { 0.2 }
+                + 1.2 * facing * facing.sqrt()
+                + 0.15 * top_ness);
+        let inner = line(
+            front + 0.012 * c.radius / 0.125,
+            0.0007 + 0.25 * pixel,
+            pixel,
+        ) * (0.03 + 0.3 * facing);
+        let back_rim = if front > -rim_w {
+            line(back + 1.1 * rim_w, rim_w, pixel)
+                * (0.15 + 0.9 * facing_back)
+                * smoothstep(-rim_w, rim_w * 2.0, front)
+        } else {
+            0.0
+        };
+        if covered <= 0.0 && rim + back_rim < 1e-4 {
+            continue;
+        }
+        glassy = glassy || covered > 0.0;
+        let rim_color = mix(
+            [1.0; 3],
+            mix(tint, tints.at(t + 0.12), 0.5),
+            0.5 + 0.35 * v.clamp(0.0, 1.0),
+        );
+
+        // Toward the outline, the glass shows its light from higher up, as
+        // its rounded edge bends it, and more of it on the side the light
+        // outside is.
+        let edge = (1.0 + front / (0.5 * c.radius)).clamp(0.0, 1.0).powi(2);
+        let lit_side = (fx * design.light.0 + fy * design.light.1).max(0.0);
+        let seen_v = v - 0.13 * edge * (0.4 + 0.6 * lit_side) - 0.07 * u * u + design.lean * u;
+        // The foot's glints: thin arcs that follow its curve inside, rising a
+        // little way up the sides, brightest away from the light.
+        let foot_c = c.foot;
+        let dy = p.1 - foot_c.1;
+        let (rho, away, fade) = if dy > 0.0 {
+            let d = distance(p, foot_c);
+            let dir = ((p.0 - foot_c.0) / d.max(1e-6), dy / d.max(1e-6));
+            (
+                d / c.radius,
+                (-(dir.0 * design.light.0 + dir.1 * design.light.1)).max(0.0),
+                1.0,
+            )
+        } else {
+            let side = if u < 0.0 { -1.0 } else { 1.0 };
+            (
+                u.abs(),
+                (-(side * design.light.0)).max(0.0),
+                (dy / (0.3 * c.radius)).exp(),
+            )
+        };
+        let mut glint = 0.0;
+        for (at, strength) in [(0.6, 0.35), (0.79, 1.0)] {
+            glint += strength * line((rho - at) * c.radius, 0.0008 + 0.25 * pixel, pixel);
+        }
+        let glint = glint * fade * away.powf(1.5) * smoothstep(0.6, 0.9, v);
+        let glint_color = mix(pale, tints.at(t + 0.18), 0.7);
+
+        let glass = if look.light {
+            let through = passing(tint, seen_v);
+            let mut g = times(color, through);
+            // A little light near the top, from inside.
+            g = add(
+                g,
+                scale(pale, 0.12 * (1.0 - seen_v.clamp(0.0, 1.0)).powi(3)),
+            );
+            g = add(g, scale(glint_color, 0.5 * glint));
+            g = add(g, scale(pale, 0.12 * edge * lit_side));
+            if front >= 0.0 {
+                // The side: more glass, at a slant.
+                let wall = times(color, deeper(passing(tint, v - 0.15), 1.4));
+                let f = cover(front, pixel);
+                g = mix(add(wall, scale(pale, 0.08)), g, f);
+            }
+            g
+        } else {
+            let lit = scale(
+                inside(tint, seen_v),
+                1.0 + 0.18 * u * design.light.0.signum() * design.light.0.abs().sqrt(),
+            );
+            let through = scale(times(color, deeper(tint, 0.9)), 0.3);
+            let mut g = add(lit, through);
+            g = add(g, scale(pale, 0.06 * edge * lit_side));
+            // Light gathered along the inner foot.
+            let gathered = 0.05 * (-((rho - 0.78) / 0.25).powi(2)).exp() * smoothstep(0.6, 0.9, v);
+            g = add(g, scale(tints.at(t + 0.15), gathered));
+            g = add(g, scale(glint_color, 1.5 * glint));
+            if front >= 0.0 {
+                // The side: what is inside, seen at a slant, paler, and its
+                // light from the top.
+                let wall = add(
+                    scale(inside(tint, v - 0.18), 0.75),
+                    scale(times(color, deeper(tint, 1.2)), 0.35),
+                );
+                let wall = add(wall, scale(mix(pale, tint, 0.4), 0.05 + 0.22 * facing_back));
+                let f = cover(front, pixel);
+                g = mix(wall, g, f);
+            }
+            g
+        };
+        color = mix(color, glass, covered);
+        color = add(color, scale(rim_color, 1.15 * rim + 0.6 * back_rim));
+        color = add(color, scale(rim_color, inner * covered));
+        if look.light {
+            // A dark line on the side away from the light keeps the edge
+            // from melting into a pale ground.
+            let shadow_side = 1.0 - facing.sqrt();
+            color = scale(
+                color,
+                1.0 - 0.18 * line(front - 0.3 * rim_w, rim_w, pixel) * shadow_side,
+            );
+        }
+    }
+    (color, glassy)
+}
