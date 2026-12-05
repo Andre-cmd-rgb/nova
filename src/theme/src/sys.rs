@@ -1,36 +1,19 @@
 //! The numbers of the system calls nova-theme makes itself: open(2)'s flags
-//! and openat2's number, for each architecture it is built for.
+//! and openat2's number, as x86_64 has them, the one architecture Nova is
+//! built for.
 //!
 //! open(2)'s flags differ between architectures: arm64 has O_DIRECTORY and
 //! O_NOFOLLOW where x86_64 has O_DIRECT and O_LARGEFILE, so x86_64's
-//! O_NOFOLLOW there would follow the very link it is meant to refuse. On an
-//! architecture not listed here nova-theme does not build, rather than pass
-//! a flag other than the one it means.
+//! O_NOFOLLOW there would follow the very link it is meant to refuse. On any
+//! other architecture nova-theme does not build, rather than pass a flag
+//! other than the one it means: a port adds its table here on purpose.
 
-#[cfg(target_arch = "x86_64")]
-mod arch {
-    pub const O_DIRECTORY: i32 = 0o200000;
-    pub const O_NOFOLLOW: i32 = 0o400000;
-    /// The same on every architecture since Linux 5.6.
-    pub const SYS_OPENAT2: i64 = 437;
-}
-
-#[cfg(target_arch = "aarch64")]
-mod arch {
-    pub const O_DIRECTORY: i32 = 0o40000;
-    pub const O_NOFOLLOW: i32 = 0o100000;
-    pub const SYS_OPENAT2: i64 = 437;
-}
-
-#[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
+#[cfg(not(target_arch = "x86_64"))]
 compile_error!(
-    "nova-theme knows open(2)'s flags for x86_64 and aarch64 only: add this \
+    "nova-theme knows open(2)'s flags for x86_64 only: a port adds its \
      architecture's to src/theme/src/sys.rs (from the kernel's asm/fcntl.h)"
 );
 
-pub use arch::*;
-
-/// The flags every architecture Nova is built for has alike.
 pub const O_RDONLY: i32 = 0;
 pub const O_WRONLY: i32 = 0o1;
 pub const O_RDWR: i32 = 0o2;
@@ -38,8 +21,12 @@ pub const O_CREAT: i32 = 0o100;
 pub const O_EXCL: i32 = 0o200;
 pub const O_NOCTTY: i32 = 0o400;
 pub const O_NONBLOCK: i32 = 0o4000;
+pub const O_DIRECTORY: i32 = 0o200000;
+pub const O_NOFOLLOW: i32 = 0o400000;
 pub const O_CLOEXEC: i32 = 0o2000000;
 pub const O_PATH: i32 = 0o10000000;
+/// openat2's number, the same on every architecture since Linux 5.6.
+pub const SYS_OPENAT2: i64 = 437;
 
 #[cfg(test)]
 mod tests {
