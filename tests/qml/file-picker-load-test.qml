@@ -9,9 +9,12 @@ import Quickshell.Io
 // file-picker-test.qml so that each stays well within its minute:
 //   - a filter of 512 globs that each look along a name, on 100 names of
 //     255 characters made for them (recheck193 H1: 56 ms a name, the shell
-//     held 1.8 s at a time).
+//     held 1.8 s at a time);
+//   - a folder of 25,000 files, one made or removed each second while the
+//     window is open (recheck193 H2: Qt's JS Map looks its keys up one by
+//     one, and the shell was held 7 s at a time on 60,000).
 // The shell's longest gap is counted from the moment the window, already
-// drawn, is sent to the folder, and the read is timed.
+// drawn, is sent to the folder, and each read is timed.
 ShellRoot {
   id: test
 
@@ -67,6 +70,7 @@ ShellRoot {
       if (globs.length < 512) globs.push("a*" + "b".repeat(26) + letters[x] + letters[y] + letters[z] + "*")
     return globs
   }
+  readonly property int huge: 25000
 
   // The longest the shell's thread went without a turn, from gapStart() on:
   // this timer's ticks come late by as much.
@@ -86,6 +90,20 @@ ShellRoot {
     test.gapLast = Date.now()
     test.gapWorst = 0
     gapTimer.running = true
+  }
+
+  // Each read of the window's list, timed from its command's start to its
+  // last row in.
+  property real readFrom: 0
+  property var reads: []
+  Connections {
+    target: test.picker && test.picker.window ? test.picker.window.folderList : null
+    function onReadingChanged() {
+      if (test.lister().reading) test.readFrom = Date.now()
+    }
+    function onRead() {
+      test.reads = test.reads.concat([Date.now() - test.readFrom])
+    }
   }
 
   property real t0: 0
@@ -139,6 +157,38 @@ ShellRoot {
           + took + " ms, under 2 s (16.8 s for 300, recheck193)")
         check(test.gapWorst < 100, "and the shell's longest gap is " + test.gapWorst + " ms, under 100 (1851 ms, recheck193)")
         win().cancel()
+      },
+      function () { return !picker.window && !app.connected },
+      // ---- recheck193 H2: 25,000 files, one made or removed each second ----
+      function () {
+        make("mkdir -p huge && cd huge && i=100000 && while [ $i -lt " + (100000 + test.huge) + " ]; do : > \"IMG_$i.jpg\"; i=$((i + 1)); done")
+      },
+      function () { return !maker.running },
+      function () { app.connected = true },
+      function () { return app.connected },
+      function () { say(pick({ folder: test.home + "/huge", filters: [{ name: "Images", globs: ["*.jpg", "*.png"] }] })) },
+      function () { return idle() && win().count() === test.huge },
+      function () { test.t0 = Date.now() },
+      function () { return Date.now() - test.t0 > 500 },
+      function () {
+        test.reads = []
+        test.gapStart()
+        test.t0 = Date.now()
+        make(": > huge/new1.jpg; sleep 1; : > huge/new2.jpg; rm huge/new1.jpg; sleep 1; : > huge/new3.jpg")
+      },
+      // Each change heard (the folder is looked at once a second) and read.
+      function () { return !maker.running && Date.now() - test.t0 > 3500 && idle() },
+      function () {
+        gapTimer.running = false
+        var slowest = Math.max.apply(null, test.reads.concat([0]))
+        check(test.reads.length >= 2 && slowest < 2000, "a folder of 25,000 files, a file made or removed in it each second, is read again "
+          + test.reads.length + " times, each in under 2 s: " + test.reads.join(", ") + " ms (15 and 35 s on 60,000, recheck193)")
+        check(test.gapWorst < 200, "and the shell's longest gap is " + test.gapWorst + " ms, under 200 (7407 ms on 60,000, recheck193)")
+        var w = win(), names = []
+        for (var i = 0; i < w.count(); i++) if (w.nameAt(i).indexOf("new") === 0) names.push(w.nameAt(i))
+        check(w.count() === test.huge + 2 && names.join() === "new2.jpg,new3.jpg", "the list ends with the folder's files: "
+          + w.count() + " rows, " + names.join())
+        w.cancel()
       },
       function () { return !picker.window && !app.connected }
     ]

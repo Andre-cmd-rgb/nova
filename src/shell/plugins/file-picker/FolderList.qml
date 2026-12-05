@@ -70,6 +70,10 @@ Item {
   // how they go into <rows>.
   property var work: null
   property var test: null
+  // The rows as the last read left them, each <rows>' own in order, kept
+  // in step with it: what the next read's merge() compares with, rather
+  // than asking <rows> for each.
+  property var shown: []
 
   readonly property string wanted: JSON.stringify([folder, globs, hidden, order, reversed])
   onWantedChanged: Qt.callLater(start)
@@ -79,7 +83,9 @@ Item {
     if (wanted === settings) return
     settings = wanted
     test = Model.globTest(globs)
+    work = null
     rows.clear()
+    shown = []
     cut = false
     loading = true
     if (watched !== folder) watch()
@@ -94,6 +100,9 @@ Item {
 
   function readNow() {
     number++
+    // A read cut short leaves <rows> part new and part old.
+    var w = work
+    if (w !== null) shown = w.append ? w.out.slice(0, w.appended) : w.out.slice(0, w.i).concat(w.old.slice(w.o))
     work = null
     stepper.stop()
     heardBefore = heard
@@ -131,7 +140,8 @@ Item {
       lines: lines, at: 1, end: Math.min(lines.length, Model.MOST + 1), out: [],
       // Into an empty list the rows go at the end as they come; else the
       // list is brought to the new rows one change at a time (merge()).
-      append: rows.count === 0, shown: 0, index: null, i: 0, j: 0
+      append: rows.count === 0, appended: 0,
+      old: shown, index: Object.create(null), indexed: 0, i: 0, o: 0
     }
     step()
   }
@@ -153,15 +163,16 @@ Item {
       if (row !== null && (row.fileIsDir || test(row.fileName))) w.out.push(row)
       if (Date.now() > until) break
     }
-    if (w.append && w.out.length > w.shown) {
-      rows.append(w.out.slice(w.shown))
-      w.shown = w.out.length
+    if (w.append && w.out.length > w.appended) {
+      rows.append(w.out.slice(w.appended))
+      w.appended = w.out.length
     }
     if (w.at < w.end || (!w.append && !merge(w, until))) {
       stepper.start()
       return
     }
     work = null
+    shown = w.out
     loading = false
     read()
     if (heard !== heardBefore && heard !== stamp) readNow()
@@ -169,36 +180,52 @@ Item {
 
   // Brings <rows> some way to the read's rows, in order: a row gone, or met
   // again after its new place, is removed; a new one is put in; the same
-  // one is kept, its size and time made the new ones. True once done.
+  // one is kept, its size and time made the new ones. True once done. The
+  // rows from w.i on are still the old ones, w.old's from w.o on, so that
+  // nothing is asked of <rows>. The read's paths are found in a plain
+  // object, made a slice at a time: Qt's JavaScript looks a Map's keys up
+  // one by one, and one of 60,000 paths held the shell 7 s (recheck193). A
+  // path begins with "/", so none is "__proto__". The clock is read after
+  // each step, a row passed over as gone too.
   function merge(w, until) {
-    if (w.index === null) {
-      w.index = new Map()
-      for (let k = 0; k < w.out.length; k++) w.index.set(w.out[k].filePath, k)
-      return false
+    while (w.indexed < w.out.length) {
+      w.index[w.out[w.indexed].filePath] = w.indexed
+      w.indexed++
+      if (Date.now() > until) return false
     }
-    var steps = 0
+    const old = w.old
     while (w.i < w.out.length) {
       let gone = 0
-      while (w.j + gone < rows.count) {
-        const at = w.index.get(rows.get(w.j + gone).filePath)
+      let late = false
+      while (w.o + gone < old.length) {
+        const at = w.index[old[w.o + gone].filePath]
         if (at !== undefined && at >= w.i) break
         gone++
+        if (Date.now() > until) {
+          late = true
+          break
+        }
       }
-      if (gone > 0) rows.remove(w.j, gone)
+      if (gone > 0) {
+        rows.remove(w.i, gone)
+        w.o += gone
+      }
+      if (late) return false
       const row = w.out[w.i]
-      const old = w.j < rows.count ? rows.get(w.j) : null
-      if (old !== null && old.filePath === row.filePath) {
-        if (old.fileSize !== row.fileSize || old.fileModified !== row.fileModified
-          || old.fileIsDir !== row.fileIsDir || old.fileIsLink !== row.fileIsLink)
-          rows.set(w.j, row)
+      const was = w.o < old.length ? old[w.o] : null
+      if (was !== null && was.filePath === row.filePath) {
+        if (was.fileSize !== row.fileSize || was.fileModified !== row.fileModified
+          || was.fileIsDir !== row.fileIsDir || was.fileIsLink !== row.fileIsLink)
+          rows.set(w.i, row)
+        w.o++
       } else {
-        rows.insert(w.j, row)
+        rows.insert(w.i, row)
       }
       w.i++
-      w.j++
-      if ((++steps & 31) === 0 && Date.now() > until) return false
+      if (Date.now() > until) return false
     }
-    if (w.j < rows.count) rows.remove(w.j, rows.count - w.j)
+    if (w.o < old.length) rows.remove(w.i, old.length - w.o)
+    w.o = old.length
     return true
   }
 

@@ -152,6 +152,15 @@
 #             what was meant to be kept went out with the debug lines
 #             (`journalctl -p info`). Say the level: console.info,
 #             console.debug or console.warn
+#   keyed     a JavaScript Map or Set (new Map, new Set, or their Weak
+#             kinds) in the file picker (plugins/file-picker/), whose
+#             tables are keyed by a folder's files: Qt's JavaScript looks a
+#             key up in them one by one, so a folder's worth costs the
+#             square of their number (a Map of 40,000 paths took 3.7 s to
+#             fill, a plain object 16 ms; the shell was held 7 s at a time,
+#             recheck193). Key a plain object made with Object.create(null),
+#             no key of which can be "__proto__" (a path, or a ":" before
+#             each). Text cannot see one made elsewhere and handed in
 #   runnable  in Rust's tests, a file made runnable by the test's own process
 #             (`from_mode(0o755)`, or 0o700, after an fs::write; a mode its
 #             owner may run given to from_mode, set_mode or OpenOptions'
@@ -903,6 +912,8 @@ awk '
       } else if (code ~ /["\047`]asynchronous["\047`]/ && code !~ /Util\.loadsAsync\(/)
         report(FILENAME, FNR, "async", "asynchronous named in a string (a Binding\047s property), if an Image\047s, loads a picture Quickshell holds (image://qsimage) on Qt\047s image thread: value: Util.loadsAsync(<its source>), or say why it is no Image\047s: // lint-patterns: async <why>")
     }
+    if (FILENAME ~ /(^|\/)plugins\/file-picker\/[^\/]*$/ && calls ~ /(^|[^A-Za-z0-9_.$])new[[:space:]]+(Weak)?(Map|Set)[[:space:]]*\(/)
+      report(FILENAME, FNR, "keyed", "a Map or Set in the file picker, whose tables are keyed by a folder\047s files: Qt\047s JavaScript looks a key up in it one by one (recheck193); key an Object.create(null)")
   }
 
   # Objects, by the braces that open and close them: the name of a type opens

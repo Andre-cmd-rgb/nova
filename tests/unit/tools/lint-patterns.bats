@@ -1151,6 +1151,38 @@ EOF
   [[ $output == *"Say.qml:17: console"* && $output == *"Say.qml:18: console"* ]]
 }
 
+@test "keyed: a Map or Set in the file picker, whose tables a folder's files key, is found; a plain object, a comment, words or another plugin pass" {
+  mkdir -p "$SCRATCH/plugins/file-picker" "$SCRATCH/plugins/menu"
+  list=$(sample plugins/file-picker/List.qml <<'EOF'
+import QtQuick
+
+Item {
+  // new Map() in a comment is no table
+  property var seen: new Set()
+  function index(rows) {
+    const at = new Map()
+    const plain = Object.create(null)
+    const words = "a new Map(x) in words"
+    const weak = new  WeakMap ()
+    return mySet.add(new Setter())
+  }
+}
+EOF
+  )
+  model=$(sample plugins/file-picker/Model.js <<'EOF'
+function globTest(globs) { var names = new Set(globs); return names }
+EOF
+  )
+  menu=$(sample plugins/menu/Menu.js <<'EOF'
+const entries = new Map()
+EOF
+  )
+  run "$LINT" "$list" "$model" "$menu"
+  [ "$status" -eq 1 ]
+  [ "$(grep -c ': keyed: ' <<<"$output")" -eq 4 ]
+  [[ $output == *"List.qml:5: keyed"* && $output == *"List.qml:7: keyed"* && $output == *"List.qml:10: keyed"* && $output == *"Model.js:1: keyed"* ]]
+}
+
 @test "runnable: a file a Rust test makes runnable itself is found, in a tests/ folder, a test module or the file one names" {
   mkdir -p "$SCRATCH/tests" "$SCRATCH/src/foo"
   cat >"$SCRATCH/tests/stubs.rs" <<'EOF2'

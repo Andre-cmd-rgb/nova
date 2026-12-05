@@ -803,7 +803,7 @@ function entry(line, folder) {
 // name (a filter keeps few such, SLOW_GLOBS_PER_FILTER). What globMatches()
 // says, every way. The tables are plain objects, each key after a ":" so
 // that none is "__proto__": Qt's JavaScript looks a Map's or a Set's keys
-// up one by one.
+// up one by one (tools/lint-patterns' keyed).
 function globTest(globs) {
   var names = Object.create(null), ends = Object.create(null), starts = Object.create(null)
   var endLengths = [], startLengths = [], others = []
