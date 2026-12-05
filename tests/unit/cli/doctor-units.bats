@@ -77,21 +77,24 @@ units_that_fail() { # manager
 # Sockets, timers and paths too: nova-dictationd.socket, the apps' daily
 # update, the GPU's retry, Chrome's theme. The doctor's own units have a
 # drop-in of the same name in place of the prefix's, or a failure of its own
-# would start it again.
+# would start it again. A template is loaded as an instance of it, as
+# systemd starts one (nova-power-gpu-logout@<pid>.service): a template alone
+# is no unit to start, and the prefix's drop-in is each instance's.
 @test "every unit of Nova's that can fail starts the doctor, in both managers, and the doctor's own do not" {
   needs_systemd
-  local manager unit wrong=()
+  local manager unit loaded wrong=()
   local -a nova
   for manager in system user; do
     mapfile -t nova < <(units_that_fail "$manager")
     ((${#nova[@]} >= 5))
-    starts_on_failure "$SCRATCH/found" "$manager" "${nova[@]}"
+    starts_on_failure "$SCRATCH/found" "$manager" "${nova[@]/@./@1.}"
     for unit in "${nova[@]}"; do
+      loaded=${unit/@./@1.}
       case $unit in
         nova-doctor-services.*)
-          if grep -q "^$unit OnFailure " "$SCRATCH/found"; then wrong+=("$manager: $unit starts something when it fails"); fi ;;
+          if grep -q "^$loaded OnFailure " "$SCRATCH/found"; then wrong+=("$manager: $unit starts something when it fails"); fi ;;
         *)
-          grep -qx "$unit OnFailure nova-doctor-services.service" "$SCRATCH/found" || wrong+=("$manager: $unit starts no doctor when it fails") ;;
+          grep -qx "$loaded OnFailure nova-doctor-services.service" "$SCRATCH/found" || wrong+=("$manager: $unit starts no doctor when it fails") ;;
       esac
     done
   done
