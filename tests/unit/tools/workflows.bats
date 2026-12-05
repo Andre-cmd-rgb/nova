@@ -4,9 +4,10 @@
 # Nova's signing key, and each action and container image they use is pinned
 # to what it was when it was read (an action to a commit, an image to its
 # digest, tools/pin-images), and no step's script has a value pasted into
-# it that could run as code. And git, as root in a container, runs on a
-# checkout it was told is safe, and CI installs the tools of every test that
-# fails there rather than skips; a test skips there only where it says why.
+# it that could run as code. Every script runs under bash -eo pipefail. And
+# git, as root in a container, runs on a checkout it was told is safe, and
+# CI installs the tools of every test that fails there rather than skips; a
+# test skips there only where it says why.
 
 load ../test_helper
 
@@ -20,6 +21,26 @@ workflows() { printf '%s\n' "$REPO_ROOT"/.github/workflows/*.yml; }
   # And there are images to check: a workflow that names one another way
   # would pass unseen.
   grep -qE '(container|image):[[:space:]]*archlinux:base-devel@sha256:' $(workflows)
+}
+
+# GitHub runs a step's script with bash -e alone unless its workflow, job
+# or step says shell: bash, which adds pipefail: without it a pipeline whose
+# first command fails goes on with what that printed, and promote's curl |
+# tar read a nova.db cut short as a shorter list of packages (review177).
+# The tests run each script under -eo pipefail, as these say GitHub does.
+@test "every workflow's scripts run under bash -eo pipefail: its defaults say shell: bash, and nothing says another" {
+  local file bad=() seen=0
+  for file in $(workflows); do
+    grep -qE '^[[:space:]]*(- )?run:' "$file" || continue
+    seen=$((seen + 1))
+    awk 'before == "defaults:" && last == "  run:" && $0 == "    shell: bash" { found = 1 }
+      { before = last; last = $0 } END { exit !found }' "$file" ||
+      bad+=("${file##*/}: no defaults: run: shell: bash")
+    while IFS= read -r line; do bad+=("${file##*/}:$line"); done < <(grep -nE '^[[:space:]]*shell:' "$file" |
+      grep -vE '^[0-9]+:[[:space:]]*shell:[[:space:]]*bash[[:space:]]*(#.*)?$')
+  done
+  [ "$seen" -ge 10 ]
+  ((${#bad[@]} == 0)) || { printf '%s\n' "${bad[@]}"; false; }
 }
 
 @test "every action is pinned to a commit, but the workflows of this repository" {

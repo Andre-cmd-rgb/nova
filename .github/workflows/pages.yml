@@ -23,6 +23,10 @@ on:
 permissions:
   contents: read
 
+defaults:
+  run:
+    shell: bash
+
 # One publication at a time, and one under way is let finish.
 concurrency:
   group: pages

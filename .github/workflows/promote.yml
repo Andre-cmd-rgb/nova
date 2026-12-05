@@ -19,6 +19,10 @@ on:
 permissions:
   contents: read
 
+defaults:
+  run:
+    shell: bash
+
 # Never beside a candidate's build: one published while this builds would be a
 # later candidate of the same version.
 concurrency:

@@ -26,6 +26,10 @@ on:
 permissions:
   contents: read
 
+defaults:
+  run:
+    shell: bash
+
 # Never beside a release being built or published: a folder being filled is
 # no release yet, and would be listed to go.
 concurrency:
