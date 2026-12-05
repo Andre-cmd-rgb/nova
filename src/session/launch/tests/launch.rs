@@ -823,6 +823,55 @@ fn an_exec_is_split_as_glib_splits_it_single_quotes_and_all() {
     );
 }
 
+/// --words: the command an entry runs, read as a launch reads it, for a
+/// caller that adds arguments of its own (nova-launch-browser). It starts
+/// nothing, and needs no bus.
+#[test]
+fn words_are_the_command_a_launch_runs_and_start_nothing() {
+    let world = World::new();
+    world.app("sandboxed");
+    world.app("host");
+    // As Flatpak exports a browser with two Exec lines, the second its own,
+    // and a program in single quotes.
+    world.entry(
+        "org.example.Browser.desktop",
+        "[Desktop Entry]\nName=Browser\nExec=host %u\nExec=sandboxed run --command='x --talk-name=org.freedesktop.Flatpak' org.example.Browser @@u %u @@ 100%%\nActions=new;\n[Desktop Action new]\nExec=sandboxed --new\n",
+    );
+    let run = world.launch(
+        "unix:path=/nonexistent",
+        &["--words", "org.example.Browser.desktop"],
+    );
+    assert!(run.status.success(), "{}", text(&run.stderr));
+    assert_eq!(
+        text(&run.stdout),
+        "sandboxed\0run\0--command=x --talk-name=org.freedesktop.Flatpak\0org.example.Browser\0@@u\0@@\x00100%\0"
+    );
+    let run = world.launch(
+        "unix:path=/nonexistent",
+        &["--words", "org.example.Browser.desktop:new"],
+    );
+    assert_eq!(text(&run.stdout), "sandboxed\0--new\0");
+    thread::sleep(Duration::from_millis(100));
+    assert!(!world.dir.join("sandboxed.out").exists());
+    assert!(!world.dir.join("host.out").exists());
+    // No entry, no such entry, a path, or more words: none.
+    for args in [
+        &["--words"][..],
+        &["--words", "org.example.None.desktop"],
+        &["--words", "/tmp/x.desktop"],
+        &["--words", "sandboxed"],
+        &[
+            "--words",
+            "org.example.Browser.desktop",
+            "https://example.org",
+        ],
+    ] {
+        let run = world.launch("unix:path=/nonexistent", args);
+        assert!(!run.status.success(), "{args:?}");
+        assert!(run.stdout.is_empty(), "{args:?}");
+    }
+}
+
 #[test]
 fn an_entry_is_opened_by_its_id_alone_never_by_a_path() {
     let Some(private) = PrivateBus::start() else {

@@ -3,6 +3,13 @@
 //!
 //!     nova-launch [--] <command> [arguments]
 //!     nova-launch [--] <id>.desktop[:action] [files or addresses]
+//!     nova-launch --words <id>.desktop[:action]
+//!
+//! --words prints the command the entry runs given no file, each word
+//! ended by a NUL, and starts nothing: for a caller that adds arguments of
+//! its own (nova-launch-browser, a private window's flag) and then launches
+//! the words. It reads the entry as a launch does, so that no script of
+//! Nova's reads an Exec line another way than GLib and Flatpak write it.
 //!
 //! A scope per app is what lets systemd-oomd end the one app that ran
 //! memory short, and `systemctl --user status` say what runs and where it
@@ -39,9 +46,11 @@ use desktop::Entry;
 
 const USAGE: &str = "Usage: nova-launch [--] <command> [arguments...]
        nova-launch [--] <id>.desktop[:action] [files or addresses...]
+       nova-launch --words <id>.desktop[:action]
 
 Starts the command, or the desktop entry with that id, in a systemd scope of
-its own in app-graphical.slice.";
+its own in app-graphical.slice. --words prints the command the entry runs
+given no file, a NUL after each word, and starts nothing.";
 
 extern "C" {
     fn fork() -> i32;
@@ -265,10 +274,43 @@ fn detached(plan: &Plan, command: &[OsString]) {
     }
 }
 
+/// --words <id>.desktop[:action]: the entry's command given no file, a NUL
+/// after each word, on stdout. What is wrong is said on stderr alone: the
+/// caller says it its own way.
+fn words(args: &[OsString]) {
+    let [word] = args else {
+        eprintln!("{USAGE}");
+        process::exit(2);
+    };
+    let Some(word) = word.to_str().filter(|w| entry_word(w).is_some()) else {
+        eprintln!(
+            "nova-launch: {} is not a desktop entry",
+            word.to_string_lossy()
+        );
+        process::exit(2);
+    };
+    let plan = entry_plan(word, &[]).unwrap_or_else(|why| {
+        eprintln!("nova-launch: {why}");
+        process::exit(1);
+    });
+    let mut out = Vec::new();
+    for word in &plan.commands[0] {
+        out.extend_from_slice(word.as_bytes());
+        out.push(0);
+    }
+    if std::io::Write::write_all(&mut std::io::stdout(), &out).is_err() {
+        process::exit(1);
+    }
+}
+
 fn main() {
     let mut args: Vec<OsString> = env::args_os().skip(1).collect();
     if matches!(args.first().and_then(|a| a.to_str()), Some("-h" | "--help")) {
         println!("{USAGE}");
+        return;
+    }
+    if args.first().is_some_and(|a| a == "--words") {
+        words(&args[1..]);
         return;
     }
     // After -- the first word is the program, whatever it starts with.

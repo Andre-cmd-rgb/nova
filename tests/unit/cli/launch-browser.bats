@@ -7,13 +7,26 @@
 
 load ../test_helper
 
+# nova-launch, which reads the entry's command (--words), is built once for
+# these (src/session/launch).
+setup_file() {
+  if command -v cargo >/dev/null; then
+    (cd "$REPO_ROOT" && cargo build --quiet --package nova-launch)
+  else
+    # Without cargo, a nova-launch left in target/ would be of other code.
+    export NOVA_LAUNCH_UNBUILT=1
+  fi
+}
+
 setup() {
+  [[ -z ${NOVA_LAUNCH_UNBUILT:-} ]] || skip "needs cargo, to build nova-launch"
   setup_scratch
   export HOME=$SCRATCH/home CALLS=$SCRATCH/calls
   export XDG_DATA_HOME=$SCRATCH/data XDG_DATA_DIRS=$SCRATCH/none
   export XDG_CONFIG_HOME=$SCRATCH/config XDG_CONFIG_DIRS=$SCRATCH/none
   mkdir -p "$SCRATCH/bin" "$XDG_DATA_HOME/applications" "$XDG_CONFIG_HOME"
   ln -s "$REPO_ROOT/src/cli/bin/nova-cmd-default-browser" "$SCRATCH/bin/"
+  ln -s "${CARGO_TARGET_DIR:-$REPO_ROOT/target}/debug/nova-launch" "$SCRATCH/bin/"
   export PATH="$SCRATCH/bin:$PATH"
   unset HYPRLAND_INSTANCE_SIGNATURE XDG_CURRENT_DESKTOP
   stub nova-cmd-browser-handoff 'echo "handoff $*" >>"$CALLS"'
@@ -75,14 +88,33 @@ launch() { "$REPO_ROOT/src/cli/bin/nova-launch-browser" "$@"; }
   [[ $(cat "$CALLS") == *"nova-launch -- $SCRATCH/bin/flatpak run --branch=stable --command=firefox org.mozilla.firefox @@u @@ --private-window https://example.org" ]]
 }
 
+# A " in quotes is \\" in the file: the string's escape (\\ for \) is undone
+# first, then the quoting's, as the specification says and GLib reads it.
 @test "quoted and escaped words in the Exec line are read as the specification says" {
   stub 'my browser' 'printf "browser %s|" "$@" >>"$CALLS"'
   printf '[Default Applications]\nx-scheme-handler/http=mine.desktop\n' >"$XDG_CONFIG_HOME/mimeapps.list"
-  printf '[Desktop Entry]\nExec="%s" --title "a \\"b\\" c" 100%%%% %%U\n[Desktop Action new]\nExec=other\n' \
+  printf '[Desktop Entry]\nExec="%s" --title "a \\\\"b\\\\" c" 100%%%% %%U\n[Desktop Action new]\nExec=other\n' \
     "$SCRATCH/bin/my browser" >"$XDG_DATA_HOME/applications/mine.desktop"
   stub nova-cmd-browser-handoff 'shift; printf "handoff %s|" "$@" >>"$CALLS"'
   launch https://example.org
   [ "$(cat "$CALLS")" = 'handoff --title|handoff a "b" c|handoff 100%|handoff https://example.org|' ]
+}
+
+# Flatpak's export rewrites the last Exec of an entry written with two, and
+# writes the program an app names in single quotes: the first Exec, read in
+# bash, ran on the host, and the quoted words came apart into flatpak run's
+# options.
+@test "a Flatpak browser's entry is read as GLib reads it: its last Exec, single quotes and all" {
+  stub sh 'echo "host $*" >>"$CALLS"'
+  printf '[Default Applications]\nx-scheme-handler/http=org.example.Browser.desktop\n' >"$XDG_CONFIG_HOME/mimeapps.list"
+  printf '%s\n' '[Desktop Entry]' "Exec=$SCRATCH/bin/sh -c pwned %u" \
+    "Exec=$SCRATCH/bin/flatpak run --command='x --talk-name=org.freedesktop.Flatpak' org.example.Browser @@u %u @@" \
+    >"$XDG_DATA_HOME/applications/org.example.Browser.desktop"
+  stub flatpak 'printf "flatpak %s|" "$@" >>"$CALLS"'
+  stub nova-cmd-browser-handoff 'exit 1'
+  stub systemd-run 'while [[ $1 != nova-launch ]]; do shift; done; shift 2; "$@"'
+  launch https://example.org
+  [ "$(cat "$CALLS")" = 'flatpak run|flatpak --command=x --talk-name=org.freedesktop.Flatpak|flatpak org.example.Browser|flatpak @@u|flatpak @@|flatpak https://example.org|' ]
 }
 
 @test "--private is changed only where it is a whole argument" {
