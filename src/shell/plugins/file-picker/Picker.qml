@@ -134,6 +134,7 @@ FloatingWindow {
   onVisibleChanged: if (!visible) cancel()
 
   Component.onCompleted: {
+    Qt.callLater(relist)
     if (!request) return
     measureRoom()
     var all = {}
@@ -677,46 +678,54 @@ FloatingWindow {
 
   // ---------------------------------------------------------------- the model
 
-  // A list of its own for each filter. Qt's FolderListModel (6.12) loses a
-  // change to its name filters that comes while its thread is still reading
-  // the folder: setNameFilters wakes the thread without marking the folder
-  // as to be read again, and the list stays as it was (two filters chosen
-  // quickly showed the first one's files). A list made for one filter is
-  // never told another. A new folder, the hidden files and the order are
-  // changes Qt never loses, and go to the list there is.
+  // The list of the folder, made anew for each folder, filter, switch of
+  // the hidden files and order, and never told a change nor ended while it
+  // reads. Qt's FolderListModel (6.12) reads the folder in a thread of its
+  // own, holding a lock that each of its setters and its end take too: a
+  // change or an end while it reads holds the whole shell until the read
+  // is over, which names made slow to match an app's globs drew out to
+  // 22 s (recheck165). So the list there was goes to FilePicker.qml's
+  // lists (retire()), which ends it once it has read its folder; and the
+  // window's own end hands its list on the same way. A list is made by
+  // FilePicker.qml (makeList()), so that it outlives the window. Qt also
+  // loses a change to its name filters that comes while its thread reads
+  // (two filters chosen quickly showed the first one's files); a list never
+  // told a change cannot lose one.
+  property var lists: null
   property QtObject folderModel: null
+  property string listedAs: ""
 
-  Instantiator {
-    model: [win.filters.length > 0 ? win.filters[win.filterIndex].globs : []]
+  readonly property var listing: ({
+    folder: Model.fileUrl(folder),
+    nameFilters: filters.length > 0 ? filters[filterIndex].globs : [],
+    showHidden: hidden,
+    sortField: sortField,
+    sortReversed: sortReversed
+  })
+  onListingChanged: Qt.callLater(relist)
 
-    delegate: FolderListModel {
-      required property var modelData
+  function relist() {
+    var key = JSON.stringify(listing)
+    if (!lists || done || key === listedAs) return
+    listedAs = key
+    var old = folderModel
+    folderModel = lists.makeList(listing)
+    if (old) lists.retire(old)
+  }
 
-      folder: Model.fileUrl(win.folder)
-      showDirs: true
-      showFiles: true
-      showDirsFirst: true
-      showDotAndDotDot: false
-      showHidden: win.hidden
-      caseSensitive: false
-      sortCaseSensitive: false
-      sortField: win.sortField
-      sortReversed: win.sortReversed
-      nameFilters: modelData
+  Component.onDestruction: {
+    if (lists && folderModel) lists.retire(folderModel)
+  }
 
-      onCountChanged: {
-        win.applyPending()
-        bare.restart()
-      }
-      onStatusChanged: {
-        win.applyPending()
-        bare.restart()
-      }
+  Connections {
+    target: win.folderModel
+    function onCountChanged() {
+      win.applyPending()
+      bare.restart()
     }
-
-    onObjectAdded: (index, object) => win.folderModel = object
-    onObjectRemoved: (index, object) => {
-      if (win.folderModel === object) win.folderModel = null
+    function onStatusChanged() {
+      win.applyPending()
+      bare.restart()
     }
   }
 
