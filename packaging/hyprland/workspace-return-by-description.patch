@@ -14,22 +14,26 @@ it), and knows a display by it where both have one: a workspace goes back
 to its display on any connector, and another display does not take it. A
 display without a description (no EDID) is known by its connector, as
 before. So are twins, displays with the same description (no serial, or
-the same one), while one is connected as the other comes, or when they
-went from different connectors; their descriptions must still be the same.
-Of the workspaces displays showed as they went, a display gets the latest
-one of its description, else the latest one of its connector; one going
-no longer replaces what another display showed on that connector.
+the same one), while one is connected as the other comes, or while they
+are gone from different connectors; their descriptions must still be the
+same. The connectors each description went from are kept apart from the
+workspaces, so that a twin whose workspaces were all destroyed while it
+was away does not take its twin's. Of the workspaces displays showed as
+they went, a display gets the latest one of its description, else the
+latest one of its connector; one going no longer replaces what another
+display showed on that connector.
 
-Test: four new cases in tests/state/WorkspaceLifecyclePolicy.cpp, with its
+Test: five new cases in tests/state/WorkspaceLifecyclePolicy.cpp, with its
 fake context. The desk monitor gone from DP-1, a projector there gets a
 workspace of its own, and the desk monitor back on DP-1 gets its two and
 the one it showed, not the projector's. A display back on another
 connector gets its workspaces and the one it showed last. Twins gone from
-DP-1 and DP-2 get theirs by connector. A display without a description
-gets those of its connector alone. The first two fail on 0.57.2's policy
-(the connector alone), the third on the description alone, and the eleven
-cases before pass. Built alone with gtest against the policy, and the five
-files that include its header built in Hyprland's own build.
+DP-1 and DP-2 get theirs by connector, and so does a twin back first with
+none of its own left. A display without a description gets those of its
+connector alone. The first two fail on 0.57.2's policy (the connector
+alone), the twins' two on the description alone, and the eleven cases
+before pass. Built alone with gtest against the policy, and the five files
+that include its header built in Hyprland's own build.
 
 For Nova: packaging/hyprland/PKGBUILD applies this to Hyprland 0.57.2's
 release tarball (patch -Np1), after aquamarine-event-lines.patch. Made
@@ -55,7 +59,7 @@ against the tag v0.57.2.
      };
  
      struct SWorkspaceSnapshot {
-@@ -65,7 +76,12 @@
+@@ -65,7 +76,15 @@
                                                                          std::span<const SDefaultWorkspaceCandidate> candidates, std::span<const SWorkspaceSnapshot> workspaces);
  
        private:
@@ -68,11 +72,14 @@ against the tag v0.57.2.
 +        // The latest last.
 +        std::vector<std::pair<SMonitorIdentity, SWorkspaceIdentity>> m_rememberedActiveWorkspaces;
 +        std::vector<std::pair<SWorkspaceIdentity, SMonitorIdentity>> m_returnMonitors;
++        // Each display with a description gone and not back, by the connector it went from: kept apart from the
++        // workspaces, which go when they are destroyed, so that twins are still told apart once one has none left.
++        std::vector<SMonitorIdentity>                                m_departures;
      };
  }
 --- a/src/state/workspace/LifecyclePolicy.cpp
 +++ b/src/state/workspace/LifecyclePolicy.cpp
-@@ -14,6 +14,50 @@
+@@ -14,6 +14,41 @@
      return WORKSPACE == workspaces.end() ? std::nullopt : std::optional{*WORKSPACE};
  }
  
@@ -97,9 +104,8 @@ against the tag v0.57.2.
 +}
 +
 +// Whether monitor's description tells it from every other display: it has one, no other display connected has it,
-+// and the workspaces of displays gone with it left one connector. Twins (no serial, or the same one) fall back to
-+// the connector. Asked before anything returns, so that one twin's workspaces going back do not leave the other's
-+// looking like one display's.
++// and the displays of that description gone and not back went from one connector (m_departures, which outlive their
++// workspaces). Twins (no serial, or the same one) fall back to the connector.
 +bool CMonitorLifecyclePolicy::byDescription(const SMonitorSnapshot& monitor, std::span<const SMonitorSnapshot> monitors) const {
 +    if (monitor.description.empty())
 +        return false;
@@ -107,23 +113,15 @@ against the tag v0.57.2.
 +    if (std::ranges::any_of(monitors, [&](const auto& other) { return other.address != monitor.address && other.description == monitor.description; }))
 +        return false;
 +
-+    std::optional<std::string> connector;
-+    return std::ranges::all_of(m_returnMonitors, [&](const auto& entry) {
-+        const auto& GONE = entry.second;
-+        if (GONE.description != monitor.description)
-+            return true;
-+
-+        if (!connector)
-+            connector = GONE.address;
-+
-+        return *connector == GONE.address;
-+    });
++    const auto SAME  = [&monitor](const SMonitorIdentity& gone) { return gone.description == monitor.description; };
++    const auto FIRST = std::ranges::find_if(m_departures, SAME);
++    return FIRST == m_departures.end() || std::ranges::all_of(m_departures, [&](const auto& gone) { return !SAME(gone) || gone.address == FIRST->address; });
 +}
 +
  std::optional<SWorkspaceIdentity> CMonitorLifecyclePolicy::selectDefaultWorkspace(std::string_view monitorAddress, const std::optional<SWorkspaceIdentity>& configuredDefault,
                                                                                    std::span<const SDefaultWorkspaceCandidate> candidates,
                                                                                    std::span<const SWorkspaceSnapshot>         workspaces) {
-@@ -40,13 +84,15 @@
+@@ -40,13 +75,21 @@
      if (monitor.address.empty())
          return;
  
@@ -134,6 +132,12 @@ against the tag v0.57.2.
 +    const auto REAL_COUNT     = std::ranges::count_if(MONITORS, [](const auto& candidate) { return !candidate.fallback; });
 +    const auto BY_DESCRIPTION = byDescription(monitor, MONITORS);
 +    auto       workspaces     = context.workspaces();
++
++    // Back: the one display of its description gone, from whatever connector, or a twin, from this one.
++    if (BY_DESCRIPTION)
++        std::erase_if(m_departures, [&monitor](const auto& gone) { return gone.description == monitor.description; });
++    else
++        std::erase(m_departures, SMonitorIdentity{.address = monitor.address, .description = monitor.description});
  
      for (const auto& workspace : workspaces) {
          const auto RETURN    = std::ranges::find_if(m_returnMonitors, [&workspace](const auto& entry) { return entry.first == workspace.identity; });
@@ -143,7 +147,7 @@ against the tag v0.57.2.
          const bool ORPHANED  = !workspace.monitorAddress || !monitorExists(MONITORS, *workspace.monitorAddress);
          const bool RECOVERY  = ORPHANED && (monitor.fallback || REAL_COUNT == 1);
  
-@@ -57,10 +103,10 @@
+@@ -57,10 +100,10 @@
              context.moveWorkspace(workspace.identity, monitor.address);
  
          if (RETURNING)
@@ -156,13 +160,15 @@ against the tag v0.57.2.
          workspaces                  = context.workspaces();
          const auto ACTIVE_WORKSPACE = findWorkspace(workspaces, *REMEMBERED);
          if (ACTIVE_WORKSPACE) {
-@@ -96,8 +142,12 @@
+@@ -96,8 +139,14 @@
      if (monitor.address.empty())
          return;
  
 -    if (monitor.activeWorkspace && !monitor.activeWorkspace->address.empty())
 -        m_rememberedActiveWorkspaces.insert_or_assign(monitor.address, *monitor.activeWorkspace);
 +    const SMonitorIdentity GONE{.address = monitor.address, .description = monitor.description};
++    if (!monitor.fallback && !GONE.description.empty() && std::ranges::find(m_departures, GONE) == m_departures.end())
++        m_departures.emplace_back(GONE);
 +
 +    if (monitor.activeWorkspace && !monitor.activeWorkspace->address.empty()) {
 +        std::erase_if(m_rememberedActiveWorkspaces, [&GONE](const auto& entry) { return entry.first == GONE; });
@@ -171,7 +177,7 @@ against the tag v0.57.2.
  
      const auto MONITORS   = context.monitors();
      const auto BACKUP     = std::ranges::find_if(MONITORS, [&monitor](const auto& candidate) { return candidate.address != monitor.address; });
-@@ -112,7 +162,7 @@
+@@ -112,7 +161,7 @@
  
          const auto RETURN = std::ranges::find_if(m_returnMonitors, [&workspace](const auto& entry) { return entry.first == workspace.identity; });
          if (ON_DISCONNECTING_MONITOR && !monitor.fallback && RETURN == m_returnMonitors.end())
@@ -180,8 +186,11 @@ against the tag v0.57.2.
  
          if (BACKUP != MONITORS.end())
              context.moveWorkspace(workspace.identity, BACKUP->address, false);
-@@ -144,12 +194,24 @@
+@@ -142,14 +191,27 @@
+ void CMonitorLifecyclePolicy::clear() {
+     m_rememberedActiveWorkspaces.clear();
      m_returnMonitors.clear();
++    m_departures.clear();
  }
  
 -std::optional<SWorkspaceIdentity> CMonitorLifecyclePolicy::rememberedActiveWorkspace(std::string_view monitorAddress) const {
@@ -243,7 +252,7 @@ against the tag v0.57.2.
  static SWorkspaceSnapshot workspace(std::string address, std::optional<std::string> monitorAddress) {
      return {
          .identity       = identity(std::move(address)),
-@@ -394,3 +401,174 @@
+@@ -394,3 +401,224 @@
      EXPECT_FALSE(policy.returnMonitorAddress(NAMED).has_value());
      EXPECT_EQ(policy.returnMonitorAddress(SPECIAL), "monitor:left");
  }
@@ -377,6 +386,56 @@ against the tag v0.57.2.
 +              }));
 +
 +    // Its twin, connected, still leaves the connector to decide.
++    context.m_monitors.emplace_back(display("DP-1", TWIN));
++    context.m_actions.clear();
++    policy.monitorConnected(context.m_monitors.back(), context);
++
++    ASSERT_EQ(context.m_actions,
++              (std::vector<SRecordedAction>{
++                  {SRecordedAction::eType::MOVE, "1", "DP-1 true"},
++                  {SRecordedAction::eType::MOVE, "2", "DP-1 true"},
++                  {SRecordedAction::eType::ACTIVATE, "1", "DP-1"},
++              }));
++}
++
++TEST(WorkspaceLifecyclePolicy, twinBackFirstWithNoneOfItsOwnLeavesItsTwinsWorkspaces) {
++    CMonitorLifecyclePolicy policy;
++    CFakePolicyContext      context;
++    const std::string       TWIN = "AOC 24G2W1G4";
++    context.m_monitors           = {
++        display("eDP-1", "BOE 0x0BCA", "5"),
++        display("DP-1", TWIN, "1"),
++        display("DP-2", TWIN, "3"),
++    };
++    context.m_workspaces = {
++        workspace("1", "DP-1"),
++        workspace("2", "DP-1"),
++        workspace("3", "DP-2"),
++        workspace("5", "eDP-1"),
++    };
++
++    policy.monitorDisconnected(context.m_monitors[1], context);
++    context.removeMonitor("DP-1");
++    policy.monitorDisconnected(context.m_monitors[1], context);
++    context.removeMonitor("DP-2");
++
++    // DP-2's only workspace, empty, is destroyed: nothing of it is left to return.
++    policy.workspaceDestroyed(identity("3"));
++    context.removeWorkspace(identity("3"));
++
++    context.m_monitors.emplace_back(display("DP-2", TWIN));
++    context.m_defaultCandidates["DP-2"] = {candidate("6")};
++    context.m_actions.clear();
++    policy.monitorConnected(context.m_monitors.back(), context);
++
++    ASSERT_EQ(context.m_actions,
++              (std::vector<SRecordedAction>{
++                  {SRecordedAction::eType::CREATE, "6", "DP-2"},
++                  {SRecordedAction::eType::ACTIVATE, "6", "DP-2"},
++              }));
++    EXPECT_EQ(context.workspace(identity("1")).monitorAddress, "eDP-1");
++    EXPECT_EQ(policy.returnMonitorAddress(identity("1")), "DP-1");
++
 +    context.m_monitors.emplace_back(display("DP-1", TWIN));
 +    context.m_actions.clear();
 +    policy.monitorConnected(context.m_monitors.back(), context);
