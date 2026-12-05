@@ -284,6 +284,22 @@ EOF
   [[ $output == *"APP$unset_all"* ]]
 }
 
+@test "a cache's setting in the environment, the session's or one into ~/.cache, changes nothing for the shell, and its apps get the environment's" {
+  write_shell '' false
+  session=$HOME_DIR/.local/state/nova/shader-cache
+  planted=$HOME_DIR/.cache/quickshell/qmlcache
+  run preloaded MESA_SHADER_CACHE_DIR="$session" __GL_SHADER_DISK_CACHE_PATH="$session" \
+    QML_DISK_CACHE_PATH="$planted" QT_DISABLE_SHADER_DISK_CACHE=0 "$QS" -n -p "$SCRATCH/shell/shell.qml"
+  echo "$output"
+  [ "$status" -eq 0 ]
+  folder=$HOME_DIR/$FOLDER_REL
+  [[ $output == *"SHELL QML_DISK_CACHE=aot,qmlc QML_DISK_CACHE_PATH=$folder/qmlcache QT_DISABLE_SHADER_DISK_CACHE=1 QSG_RHI_DISABLE_DISK_CACHE=1 MESA_SHADER_CACHE_DISABLE=false MESA_SHADER_CACHE_DIR=$folder __GL_SHADER_DISK_CACHE=1 __GL_SHADER_DISK_CACHE_PATH=$folder"$'\n'* ]]
+  [[ $output == *"APP QML_DISK_CACHE=unset QML_DISK_CACHE_PATH=$planted QT_DISABLE_SHADER_DISK_CACHE=0 QSG_RHI_DISABLE_DISK_CACHE=unset MESA_SHADER_CACHE_DISABLE=unset MESA_SHADER_CACHE_DIR=$session __GL_SHADER_DISK_CACHE=unset __GL_SHADER_DISK_CACHE_PATH=$session"* ]]
+  # The QML went where the shell's answer said, not where the environment did.
+  [ "$(qml_caches | grep -c "^$folder/qmlcache/")" -eq 1 ]
+  [ -z "$(in_cache)" ]
+}
+
 @test "drawing, the shell keeps Mesa's shaders in its own folder, and Qt keeps no programs of its own" {
   # On the old code Mesa kept them in ~/.cache/mesa_shader_cache, and Qt its
   # own in ~/.cache/quickshell/qtshadercache-* and qtpipelinecache-*.
