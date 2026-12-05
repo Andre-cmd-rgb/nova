@@ -719,6 +719,11 @@ if nova and nova.displays then nova.displays.arrangement({ ["eDP-1"] = "0x0", ["
     load_config('$catch_all')"
   [ "$status" -eq 0 ] || { echo "$output"; false; }
   [ ! -e "$modes" ]
+  # A catch-all of yours with more than plain values in it: nothing written.
+  run hypr "monitors = { l27h() }
+    load_config('hl.monitor({ output = \"\", mode = \"preferred\", position = \"auto\", scale = \"auto\", extra = { 1 } })')"
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [ ! -e "$modes" ]
   write_file "$modes" 'os.execute("touch '"$SCRATCH"'/ran")
 return {
   { output = "desc:Evil", from = "mode=preferred,position=auto,scale=auto", rule = { output = "desc:Evil", mode = "1x1@1", scale = {} } },
