@@ -94,7 +94,7 @@ clamshell() { run nova-hyprland-monitor-clamshell; }
   [ "$status" -eq 0 ]
   [ ! -e "$toggles/internal-monitor-clamshell.lua" ]
   [ "$(grep -v '^hyprctl monitors' "$CALLS")" = 'hyprctl reload
-hyprctl eval hl.monitor({ output = "eDP-1", mode = "preferred", position = "0x0", scale = 1.5 })
+hyprctl eval hl.monitor({ output = "eDP-1", mode = "preferred", position = "0x0", scale = 1.5 }); if nova and nova.displays and nova.displays.settle then nova.displays.settle() end
 hyprctl dispatch hl.dsp.dpms({ action = "enable", monitor = "eDP-1" })' ]
 }
 
@@ -119,7 +119,7 @@ hyprctl dispatch hl.dsp.dpms({ action = "enable", monitor = "eDP-1" })' ]
   displays "$(display eDP-1 2 on)"
   lid open
   clamshell
-  grep -qxF 'hyprctl eval hl.monitor({ output = "eDP-1", mode = "preferred", position = "1920x0", scale = 1.25 })' "$CALLS"
+  grep -qxF 'hyprctl eval hl.monitor({ output = "eDP-1", mode = "preferred", position = "1920x0", scale = 1.25 }); if nova and nova.displays and nova.displays.settle then nova.displays.settle() end' "$CALLS"
 }
 
 @test "clamshell: a scale through a local, and commented-out rules that do not count" {
@@ -130,7 +130,7 @@ hyprctl dispatch hl.dsp.dpms({ action = "enable", monitor = "eDP-1" })' ]
   displays "$(display eDP-1 2 on)"
   lid open
   clamshell
-  grep -qxF 'hyprctl eval hl.monitor({ output = "eDP-1", mode = "preferred", position = "auto", scale = 1.6 })' "$CALLS"
+  grep -qxF 'hyprctl eval hl.monitor({ output = "eDP-1", mode = "preferred", position = "auto", scale = 1.6 }); if nova and nova.displays and nova.displays.settle then nova.displays.settle() end' "$CALLS"
 }
 
 @test "clamshell: a scale left to Hyprland is not touched, and a panel still off gets the one it had" {
@@ -143,7 +143,7 @@ hyprctl dispatch hl.dsp.dpms({ action = "enable", monitor = "eDP-1" })' ]
   write_file "$toggles/internal-monitor-scale" $'1.6\n'
   displays "$(display eDP-1 1.75 off)" "$(display DP-2 1 on)"
   clamshell
-  grep -qxF 'hyprctl eval hl.monitor({ output = "eDP-1", mode = "preferred", position = "auto", scale = 1.6 })' "$CALLS"
+  grep -qxF 'hyprctl eval hl.monitor({ output = "eDP-1", mode = "preferred", position = "auto", scale = 1.6 }); if nova and nova.displays and nova.displays.settle then nova.displays.settle() end' "$CALLS"
 }
 
 @test "clamshell: a panel turned off by hand stays off while another display is on" {

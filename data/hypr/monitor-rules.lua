@@ -11,15 +11,18 @@
 --                    last, as in Hyprland, so the bar switching a display off
 --                    and on leaves one rule, not one for each time
 --   rules.catch_all  the last catch-all (output ""), or nil
+--   rules.held       every rule Hyprland holds, by its output: the config's
+--                    and Nova's own (rules.send), each as Hyprland keeps it
+--   rules.send       makes a rule of Nova's own (displays.lua's worked-out
+--                    and placed ones) without noting it as made
 --
 -- A rule made again for the same output is the old one with the keys the
 -- new one names changed, as Hyprland makes it: a key it leaves out keeps the
 -- old value. So a rule that turns a display back on says disabled = false.
---   rules.real       Hyprland's own hl.monitor, which makes a rule without
---                    noting it (displays.lua's worked-out rules); nil where
---                    there is no hl.monitor to wrap
+--   rules.real       Hyprland's own hl.monitor; nil where there is no
+--                    hl.monitor to wrap
 
-local rules = { made = {}, catch_all = nil }
+local rules = { made = {}, catch_all = nil, held = {} }
 
 local function copy(table_)
   local out = {}
@@ -29,8 +32,22 @@ end
 
 -- A rule Hyprland takes: a table with an output, a string (or a number,
 -- which Lua turns into one). Anything else it refuses, and makes no rule.
+local function taken(spec)
+  return type(spec) == "table" and (type(spec.output) == "string" or type(spec.output) == "number")
+end
+
+-- <spec> as Hyprland holds it now: over the rule it held for that output.
+local function hold(spec)
+  if not taken(spec) then return end
+  local output = tostring(spec.output)
+  local rule = copy(rules.held[output] or {})
+  for key, value in pairs(spec) do rule[key] = value end
+  rule.output = output
+  rules.held[output] = rule
+end
+
 function rules.note(spec)
-  if type(spec) ~= "table" or (type(spec.output) ~= "string" and type(spec.output) ~= "number") then return end
+  if not taken(spec) then return end
   local output = tostring(spec.output)
   local rule
   if output == "" then
@@ -52,6 +69,12 @@ if type(hl) == "table" and type(hl.monitor) == "function" then
   hl.monitor = function(spec, ...)
     local results = table.pack(rules.real(spec, ...))
     rules.note(spec)
+    hold(spec)
+    return table.unpack(results, 1, results.n)
+  end
+  rules.send = function(spec)
+    local results = table.pack(rules.real(spec))
+    hold(spec)
     return table.unpack(results, 1, results.n)
   end
 end

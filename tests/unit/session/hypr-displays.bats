@@ -5,7 +5,9 @@
 # and hl.get_workspaces() from `workspaces`; plug() and unplug() do what
 # Hyprland does and run the handlers the config gave hl.on() as it would;
 # every rule Hyprland is given, workspace moved and workspace shown is
-# printed, in order. With `refuse` set, a rule fails.
+# printed, in order. With `refuse` set, a rule fails. It keeps the rules as
+# Hyprland does, and lays the displays out by them (lay_out), noting any
+# two that cover each other in `covered`.
 
 load ../test_helper
 
@@ -33,9 +35,62 @@ hypr() { # lua
       for _, k in ipairs(keys) do parts[#parts + 1] = k .. "=" .. show(v[k]) end
       return "{" .. table.concat(parts, ",") .. "}"
     end
-    monitors, workspaces, handlers, rules = {}, {}, {}, {}
+    monitors, workspaces, handlers, rules, order = {}, {}, {}, {}, {}
     -- The rule Hyprland has for <output>, as one line.
     function rule(output) return show(rules[output]) end
+    -- The rule Hyprland goes by for display <d>: the last made that names
+    -- it, by its connector or the start of its description, else the
+    -- catch-all.
+    function rule_for(d)
+      for i = #order, 1, -1 do
+        local o = tostring(order[i])
+        local want = o:sub(1, 5) == "desc:" and o:sub(6)
+        if (want and (d.description or ""):sub(1, #want) == want) or (not want and o ~= "" and o == d.name) then
+          return rules[order[i]]
+        end
+      end
+      return rules[""] or {}
+    end
+    -- Hyprland lays the displays on out by the rules it holds: each with a
+    -- place of its own there, then the rest ("auto") right of all before,
+    -- at the top. Two that cover each other are noted in <covered>, with
+    -- <when>. plug() and unplug() lay out as Hyprland does: as a display
+    -- comes, by the rules held then, and once the config has settled it.
+    covered = {}
+    function lay_out(when)
+      local boxes, auto, right = {}, {}, 0
+      for _, d in ipairs(monitors) do
+        local r = rule_for(d)
+        if d.enabled ~= false and r.disabled ~= true and (r.mirror or "") == "" then
+          local w, h = tostring(r.mode or ""):match("^(%d+)x(%d+)")
+          if not w and r.mode == "preferred" then w, h = d.available_modes[1].width, d.available_modes[1].height end
+          w, h = tonumber(w) or d.width, tonumber(h) or d.height
+          if (tonumber(r.transform) or 0) % 2 == 1 then w, h = h, w end
+          local scale = tonumber(r.scale) or 1
+          local box = { name = d.name, w = w / scale, h = h / scale }
+          local x, y = tostring(r.position or ""):match("^(%-?%d+)x(%-?%d+)$")
+          if x then
+            box.x, box.y = tonumber(x), tonumber(y)
+            right = math.max(right, box.x + box.w)
+            boxes[#boxes + 1] = box
+          else
+            auto[#auto + 1] = box
+          end
+        end
+      end
+      for _, box in ipairs(auto) do
+        box.x, box.y, right = right, 0, right + box.w
+        boxes[#boxes + 1] = box
+      end
+      for i = 1, #boxes do
+        for j = i + 1, #boxes do
+          local a, b = boxes[i], boxes[j]
+          if a.x < b.x + b.w and b.x < a.x + a.w and a.y < b.y + b.h and b.y < a.y + a.h then
+            covered[#covered + 1] = when .. ": " .. a.name .. " and " .. b.name .. " at " .. a.x .. "x" .. a.y .. ", " .. b.x .. "x" .. b.y
+          end
+        end
+      end
+    end
     function fire(event, ...)
       for _, fn in ipairs(handlers[event] or {}) do fn(...) end
     end
@@ -80,6 +135,10 @@ hypr() { # lua
         local rule = rules[spec.output] or {}
         for k, v in pairs(spec) do rule[k] = v end
         rules[spec.output] = rule
+        for i = #order, 1, -1 do
+          if order[i] == spec.output then table.remove(order, i) end
+        end
+        order[#order + 1] = spec.output
       end,
       on = function(event, fn)
         handlers[event] = handlers[event] or {}
@@ -110,7 +169,9 @@ hypr() { # lua
     end
     function plug(d)
       monitors[#monitors + 1] = d
+      lay_out("plugged " .. d.name)
       fire("monitor.added", d)
+      lay_out("settled " .. d.name)
     end
     -- As Hyprland: the display is off, its workspaces go to the first other
     -- display on, then it is gone.
@@ -131,6 +192,7 @@ hypr() { # lua
         if o == d then table.remove(monitors, i) end
       end
       fire("monitor.removed", d)
+      lay_out("unplugged " .. name)
     end
     -- The config as ~/.config/hypr/hyprland.lua loads it, with <mine> for
     -- monitors.lua.
@@ -509,10 +571,16 @@ $1}"
     load_config('$catch_all')"
   [ "$status" -eq 0 ] || { echo "$output"; false; }
   [ "${lines[-1]}" = "monitor {mode=2560x1440@99.95,output=desc:Lenovo Group Limited L27h-4A UPHTD4K5,position=auto,scale=1,transform=0}" ]
+  # Said in the journal (Hyprland's stderr).
+  grep -qxF 'nova displays: desc:Lenovo Group Limited L27h-4A UPHTD4K5 at 0x0 would cover eDP-1; put beside the others' <<<"$output"
   # Each alone covers nothing.
   run hypr "monitors = { l27h() }
     load_config('$catch_all')"
-  [ "${#lines[@]}" -eq 3 ]
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  fails grep -q 'output=desc:Lenovo Group Limited L27h-4A UPHTD4K5,position=auto' <<<"$output"
+  # The panel's rule, held for when it comes on, has it come beside the
+  # L27h-4A, not over it (settle then puts them where they go).
+  [ "${lines[-1]}" = "monitor {mode=3840x2400@60,output=eDP-1,position=auto,scale=2,transform=0}" ]
 }
 
 @test "the arrangement kept for the displays on is where they go, plugged in or at a reload" {
@@ -533,11 +601,13 @@ if nova and nova.displays then nova.displays.arrangement({ ["eDP-1"] = "0x0", ["
     plug(display('DP-2', 'Dell Inc. DELL U2723QE 1111', { 597, 336 }, { '3840x2160@60' }))"
   [ "$status" -eq 0 ] || { echo "$output"; false; }
   [ "$(sed -n '/^-- plugged/,/^-- unplugged/p' <<<"$output" | grep -c 'output=eDP-1,position=2560x240')" -eq 1 ]
-  # Unplugged, the panel goes back to its own rule: Settings' rules again,
-  # last the panel's.
-  [ "$(sed -n '/^-- unplugged/,/^-- the Dell/p' <<<"$output" | grep '^monitor' | tail -2 | head -1)" = "monitor {mode=3840x2400@60,output=eDP-1,position=0x0,scale=2,transform=0}" ]
+  # Unplugged, the panel goes back to its own rule, Settings' again; and the
+  # L27h-4A's, which would have it come over the panel, is held "auto" for
+  # when it comes.
+  [ "$(sed -n '/^-- unplugged/,/^-- the Dell/p' <<<"$output" | grep 'output=eDP-1' | tail -1)" = "monitor {mode=3840x2400@60,output=eDP-1,position=0x0,scale=2,transform=0}" ]
+  [ "$(sed -n '/^-- unplugged/,/^-- the Dell/p' <<<"$output" | grep '^monitor' | tail -1)" = "monitor {mode=2560x1440@99.95,output=desc:Lenovo Group Limited L27h-4A UPHTD4K5,position=auto,scale=1,transform=0}" ]
   # The Dell's arrangement, with the panel where its rule has it already.
-  [ "$(sed -n '/^-- the Dell/,$p' <<<"$output" | tail -1)" = "monitor {mode=preferred,output=desc:Dell Inc. DELL U2723QE 1111,position=1920x0,scale=1.5}" ]
+  [ "$(sed -n '/^-- the Dell/,$p' <<<"$output" | grep 'output=desc:Dell' | tail -1)" = "monitor {mode=preferred,output=desc:Dell Inc. DELL U2723QE 1111,position=1920x0,scale=1.5}" ]
 }
 
 @test "an arrangement is of every display in it: the panel switched off, or a third display on, is another" {
@@ -954,4 +1024,78 @@ eDP-1 0x0" ]
   grep -qx $'made\t{disabled=true,mode=1920x1080@60,output=DP-9,position=0x0,scale=1.25}' <<<"$output"
   grep -qx $'hyprland\t{disabled=true,mode=1920x1080@60,output=DP-9,position=0x0,scale=1.25}' <<<"$output"
   grep -qx $'catch-all\t{mode=preferred,output=,position=auto,scale=2}' <<<"$output"
+}
+
+# Never one display over another, at any step: as a display comes, before
+# the config has settled it (Hyprland puts it where the rule it holds says),
+# and after. Settings would draw such a layout as it is, one box on the
+# other, and Hyprland calls it invalid.
+
+covered_line() { grep '^covered:' <<<"$output"; }
+
+@test "plugged in, taken away and plugged in again, no display is ever over another" {
+  settings_rules 'if nova and nova.displays then nova.displays.arrangement({ ["eDP-1"] = "2560x240", ["desc:Lenovo Group Limited L27h-4A UPHTD4K5"] = "0x0" }) end'
+  run hypr "monitors = { panel() }
+    load_config('$catch_all')
+    lay_out('loaded')
+    plug(l27h())
+    unplug('DP-5')
+    plug(l27h())
+    print('covered: ' .. table.concat(covered, '; '))
+    print('panel ' .. find('eDP-1').name, rule_for(find('eDP-1')).position, rule_for(find('DP-5')).position)"
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [ "$(covered_line)" = "covered: " ]
+  # And where the arrangement has them, once settled.
+  grep -qx $'panel eDP-1\t2560x240\t0x0' <<<"$output"
+}
+
+@test "a change from Settings or the lid's clamshell, after the arrangement has moved a display, leaves none over another" {
+  local lenovo="desc:Lenovo Group Limited L27h-4A UPHTD4K5"
+  settings_rules 'if nova and nova.displays then nova.displays.arrangement({ ["eDP-1"] = "2560x240", ["'"$lenovo"'"] = "0x0" }) end'
+  # The lid opened: the clamshell gives the panel its scale back at the
+  # place Settings keeps for it (0x0), as nova-hyprland-monitor-clamshell
+  # does; and Settings, a change to the panel's scale, its rule at its kept
+  # place, with no arrangement waiting (nova monitor's propose).
+  run hypr "monitors = { panel(), l27h() }
+    load_config('$catch_all')
+    lay_out('loaded')
+    hl.monitor({ output = 'eDP-1', mode = 'preferred', position = '0x0', scale = 2 }); if nova and nova.displays and nova.displays.settle then nova.displays.settle() end
+    lay_out('lid opened')
+    hl.monitor({ output = 'eDP-1', disabled = false, mode = '3840x2400@60', position = '0x0', scale = 1.6, transform = 0 })
+    if nova and nova.displays and nova.displays.settle then nova.displays.settle() end
+    lay_out('scale from Settings')
+    print('covered: ' .. table.concat(covered, '; '))
+    print('at', rule_for(find('eDP-1')).position, rule_for(find('DP-5')).position)"
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [ "$(covered_line)" = "covered: " ]
+  grep -qx $'at\t2560x240\t0x0' <<<"$output"
+}
+
+@test "switched on in the bar after another display grew, a display comes where it fits, never over the other" {
+  local lenovo="desc:Lenovo Group Limited L27h-4A UPHTD4K5"
+  # The L27h-4A right of the panel, kept with the panel at 2 (1920 wide).
+  write_file "$TOGGLES/display-settings.lua" 'hl.monitor({ output = "eDP-1", mode = "3840x2400@60", position = "0x0", scale = 2, transform = 0 })
+hl.monitor({ output = "'"$lenovo"'", mode = "2560x1440@99.95", position = "1920x0", scale = 1, transform = 0 })
+if nova and nova.displays then nova.displays.arrangement({ ["eDP-1"] = "0x0", ["'"$lenovo"'"] = "1920x0" }) end'
+  # Off in the bar; the panel at 1.6 from the scale key (2400 wide); on.
+  run hypr "monitors = { panel(), l27h() }
+    load_config('$catch_all')
+    lay_out('loaded')
+    $(switch_call DP-5 off)
+    local d = find('DP-5')
+    d.enabled = false
+    fire('monitor.removed', d)
+    lay_out('off')
+    $(scale_call eDP-1 3840x2400@60 1.6)
+    lay_out('panel at 1.6')
+    $(switch_call DP-5 on)
+    d.enabled = true
+    lay_out('switched on')
+    fire('monitor.added', d)
+    lay_out('settled')
+    print('covered: ' .. table.concat(covered, '; '))
+    print('at', rule_for(find('eDP-1')).position, rule_for(d).position)"
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [ "$(covered_line)" = "covered: " ]
+  grep -qx $'at\t0x0\t2400x0' <<<"$output"
 }
