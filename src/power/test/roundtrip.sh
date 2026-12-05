@@ -24,6 +24,7 @@ PATH=$T/bin:$PATH
 # Everything above the dispatch is the library half.
 sed '/^cmd=\${1:-/,$d' "$TOOL" > "$T/lib.sh"
 grep -q '^aspm()' "$T/lib.sh" || { echo "could not extract the library half of $TOOL"; exit 1; }
+own_variables=$(compgen -v)
 NOVA_POWER_CONFIG=/dev/null NOVA_POWER_CONFIG_D=$T/no-conf.d . "$T/lib.sh"
 
 # Every /run path the library consults has to be redirected before the first
@@ -31,15 +32,33 @@ NOVA_POWER_CONFIG=/dev/null NOVA_POWER_CONFIG_D=$T/no-conf.d . "$T/lib.sh"
 # actually installed: the real /run/nova-powerd.owns-cpu appeared, the
 # library correctly stood down from the CPU registers, and eight checks that
 # had passed all day started failing on a machine that was working perfectly.
-# A test that reads host state is not a test.
+# A test that reads host state is not a test. The same for the rest of the
+# computer's paths: each check below points the ones it reads at a fixture,
+# and one it forgets reads nothing of the machine's.
 BOOST_STATE=$T/boost
 DAEMON_OWNS_CPU=$T/owns-cpu
 DAEMON_STATE=$T/dstate
+DAEMON_FIRMWARE=$T/dfirmware
 GPU_MANUAL=$T/gpu-manual
+GPU_MANUAL_OFF=$T/gpu-manual-off
 GPU_MODE_FILE=$T/gpu-mode
+POWER_SOURCE_STATE=$T/source
 RUNTIME_PM_STATE=$T/runtime-pm
+USB_PM_STATE=$T/usb-pm
 USBHID_IGNORELED=$T/ignoreled
 USBHID_STATE=$T/ignoreled-state
+ASPM_STATE=$T/aspm.state NMI_STATE=$T/nmi.state RAPL_STATE=$T/rapl.state PSTATE_STATE=$T/cpupct
+LOCK=$T/lock MODPROBE_BLOCK=$T/modprobe-block NVIDIA_PCI_CACHE=$T/nvidia-pci
+DGPU_DISPLAY=$T/dgpu-display DGPU_LOOK=$T/look DGPU_HELD=$T/dgpu-held
+PPD_STATE=$T/ppd-state.ini
+# The kernel's: nothing, until a check makes its fixture there.
+SYS_PCI=$T/pci/devices ASPM_PCI=$T/pci-aspm SYS_USB=$T/usb DEV_DRI=$T/dri
+DRM=$T/drm SUPPLIES=$T/supplies WIFI_NET_DIR=$T/net EFIVARS=$T/efivars
+PROC_MODULES=$T/modules FAN_PROC=$T/fan NMI_WATCHDOG=$T/nmi
+ASPM_POLICY=$T/aspm AMD_PMC=$T/amd-pmc
+CPUFREQ=$T/cpufreq PLATFORM_PROFILE=$T/platform-profile
+PSTATE=$T/pstate PSTATE_MAX=$T/max PSTATE_MIN=$T/min PSTATE_NO_TURBO=$T/no-turbo
+RAPL=$T/rapl RAPL_PL1=$T/pl1 RAPL_PL2=$T/pl2 RAPL_WINDOW=$T/win RAPL_MMIO_PL1=$T/mmio-pl1
 # The machine the policy is for, whatever this one is: the readout says the
 # policy's side there (shown_side), and systemd's elsewhere.
 DMI_ID=$T/dmi PORTABLE_MARKER=$T/portable
@@ -69,6 +88,19 @@ chk() {
   if [[ $2 == "$3" ]]; then printf '  ok   %s\n' "$1"
   else printf '  FAIL %s: got %q want %q\n' "$1" "$2" "$3"; fail=1; fi
 }
+
+# Before the first check: no global of the library's names a path of the
+# computer's any more. A path added to nova-power and not here fails this,
+# and not, some day, a check that read the machine's own file instead.
+computers=''
+for name in $(compgen -v); do
+  grep -qxF "$name" <<<"$own_variables" && continue
+  case ${!name-} in
+  /dev/null) ;;
+  /run/* | /var/* | /etc/* | /sys/* | /proc/* | /dev/*) computers+=" $name" ;;
+  esac
+done
+chk "every path of the computer's is the test's own" "${computers# }" ""
 
 ASPM_ON_BAT=powersave ASPM_POLICY=$T/aspm ASPM_STATE=$T/aspm.state ASPM_PCI=$T/pci-aspm
 mkdir -p "$ASPM_PCI/0000:00:1d.0/link"
@@ -753,7 +785,6 @@ chk "  and keyboards' lights are left alone" "$(cat "$USBHID_IGNORELED")" "0"
 # fixture as sysfs has them; what would act on the machine (NVIDIA's units,
 # the unload, the removal, udev) is noted, never run.
 NVIDIA_PCI=0000:01:00.0 SYS_PCI=$T/dpci MODPROBE_BLOCK=$T/modprobe-block
-DGPU_DISPLAY=$T/dgpu-display DGPU_LOOK=$T/look GPU_MANUAL_OFF=$T/gpu-manual-off DGPU_HELD=$T/dgpu-held
 rm -f "$GPU_MANUAL" "$T/retry"
 connectors() { # state of DP-5, DP-6, HDMI-A-2, Writeback-1
   local card=$SYS_PCI/$NVIDIA_PCI/drm/card0 name i=1 states=("$@")
