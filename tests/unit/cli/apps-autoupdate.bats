@@ -29,13 +29,15 @@ setup() {
   # Online, not metered, unless a test writes otherwise.
   stub busctl 'case $6 in State) echo "u $(cat "$SCRATCH/network" 2>/dev/null || echo 70)" ;; Metered) echo "u $(cat "$SCRATCH/metered" 2>/dev/null || echo 4)" ;; esac'
   stub systemctl '[[ -e $SCRATCH/service-active ]]'
-  # This session's processes: those in_terminal started whose command line
-  # has the pattern, as pgrep -f finds them.
+  # This session's processes: those in_terminal or open_in started whose
+  # command line has the pattern, as pgrep -f finds them, and those in
+  # $SCRATCH/found, as it found them just before they went.
   stub nova-session-pgrep 'found=1
     for pid in $(/usr/bin/cat "$SCRATCH/terminal" 2>/dev/null); do
       line=$(/usr/bin/tr "\0" " " <"/proc/$pid/cmdline" 2>/dev/null) || continue
       if /usr/bin/grep -qE -- "${!#}" <<<"${line% }"; then echo "$pid"; found=0; fi
     done
+    for pid in $(/usr/bin/cat "$SCRATCH/found" 2>/dev/null); do echo "$pid"; found=0; done
     exit "$found"'
   # polkit: every action of flatpak's allowed with no password, but those
   # named in $SCRATCH/denied.
@@ -68,6 +70,23 @@ in_terminal() { # name argument...
   # Once it runs the script, not the shell that started it.
   for _ in $(seq 100); do
     [[ $(tr '\0' ' ' <"/proc/$pid/cmdline" 2>/dev/null) != *"/terminal-bin/$1"* ]] || return 0
+    sleep 0.05
+  done
+  return 1
+}
+
+# A program of its own, no script, run as <name> with <path> on its command
+# line, as an editor open on it: cat, named so, waiting on a FIFO at that
+# path until closed ends it.
+open_in() { # name path
+  local pid
+  mkdir -p "${2%/*}"
+  mkfifo "$2"
+  (exec -a "$1" /usr/bin/cat "$2") </dev/null >/dev/null 2>&1 3>&- &
+  pid=$!
+  echo "$pid" >>"$SCRATCH/terminal"
+  for _ in $(seq 100); do
+    [[ $(tr '\0' ' ' <"/proc/$pid/cmdline" 2>/dev/null) != "$1 $2 " ]] || return 0
     sleep 0.05
   done
   return 1
@@ -203,6 +222,55 @@ closed() {
   run autoupdate --run
   [ "$status" -eq 0 ]
   [[ $output == *"Nova is being updated: Flathub's apps were not all updated, and a later run tries again"* ]]
+}
+
+# What has nova-update's path on its command line but is no run of it: an
+# editor open on Nova's source, a script that takes it as an argument, or
+# a pager on the installed one. Each would put every run off for as long
+# as it is open, and pass every failure as Nova's update begun.
+@test "an editor open on Nova's source, or any program given nova-update's path, is no update of Nova's" {
+  flatpak_says "Error: Failed to update org.kde.krita: Not enough disk space to complete this operation"
+  open_in vim "$SCRATCH/src/nova/src/cli/bin/nova-update"
+  in_terminal vim /home/someone/src/cli/bin/nova-update
+  open_in less "$SCRATCH/usr/bin/nova-apps-update"
+  run autoupdate --run
+  [ "$status" -eq 1 ]
+  [[ $output != *"Nova is being updated"* ]]
+  grep -q '^flatpak update --user' "$CALLS"
+  closed
+  # One that runs as nova-update itself, under that name: it is.
+  rm "$SCRATCH/usr/bin/nova-apps-update"
+  open_in "$SCRATCH/usr/bin/nova-update" "$SCRATCH/usr/bin/nova-apps-update"
+  run autoupdate --run
+  [ "$status" -eq 0 ]
+  [[ $output == *"Nova is being updated"* ]]
+}
+
+# pgrep found a nova update that has ended since, its parent yet to reap it:
+# a zombie, whose command line is empty. No update.
+@test "a nova update gone since it was found is no update of Nova's" {
+  local zombie=''
+  # A child that ends once its parent has become sleep, which never reaps
+  # it: before, bash might.
+  (
+    parent=$BASHPID
+    (for _ in $(seq 500); do [[ $(<"/proc/$parent/comm") != sleep ]] || exit 0; sleep 0.01; done) &
+    echo $! >"$SCRATCH/zombie"
+    exec /usr/bin/sleep 30
+  ) </dev/null >/dev/null 2>&1 3>&- &
+  echo $! >>"$SCRATCH/terminal"
+  for _ in $(seq 100); do
+    zombie=$(cat "$SCRATCH/zombie" 2>/dev/null) || zombie=''
+    [[ -z $zombie || $(cat "/proc/$zombie/stat" 2>/dev/null) != *") Z "* ]] || break
+    sleep 0.05
+  done
+  [[ $(cat "/proc/$zombie/stat") == *") Z "* ]]
+  [ -z "$(tr '\0' x <"/proc/$zombie/cmdline")" ]
+  echo "$zombie" >"$SCRATCH/found"
+  run autoupdate --run
+  [ "$status" -eq 0 ]
+  [[ $output != *"Nova is being updated"* ]]
+  grep -q '^flatpak update --user' "$CALLS"
 }
 
 @test "the system's apps wait where polkit would ask for a password, and so does their clean-up" {
