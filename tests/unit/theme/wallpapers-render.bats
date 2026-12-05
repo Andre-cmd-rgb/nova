@@ -1,41 +1,52 @@
 #!/usr/bin/env bats
 
 # theme/wallpapers/render, with a stand-in for the theme engine that draws a
-# small flat picture: a JPEG for every palette, the installer's default
-# (catppuccin) among them, and a failure where one would be missing (a
-# palette without its colors.toml, one the engine refuses) rather than a
-# theme left with the wordmark unseen.
+# small flat picture: three JPEGs for every palette, one for each design
+# (<theme>.jpg the stepped row, <theme>+wave.jpg, <theme>+depth.jpg), the
+# installer's default (catppuccin) among them, and a failure where one would
+# be missing (a palette without its colors.toml, one the engine refuses)
+# rather than a theme left with the wordmark unseen.
 
 load ../test_helper
 
 setup() {
   command -v vips >/dev/null || needs vips
   setup_scratch
-  # nova-theme wallpaper <colors.toml> <out.jpg> <WxH>: a 4x4 grey, saved
-  # by vips as the engine does, or the engine's refusal where the palette's
-  # file says "refuse".
+  # nova-theme wallpaper --design <design> <colors.toml> <out.jpg> <WxH>: a
+  # 4x4 grey, saved by vips as the engine does, each file's design written
+  # down in designs.log; or the engine's refusal where the palette's file
+  # says "refuse".
   ENGINE=$SCRATCH/nova-theme
   cat >"$ENGINE" <<'STUB'
 #!/bin/bash
-[[ $1 == wallpaper ]] || exit 2
-if grep -q refuse "$2"; then echo "nova-theme: $2: wallpaper: \"bleu\" is not a color" >&2; exit 1; fi
-printf 'P6\n4 4\n255\n' >"$3.ppm"
-head -c 48 /dev/zero | tr '\0' '\200' >>"$3.ppm"
-vips copy "$3.ppm" "$3"
-rm "$3.ppm"
+[[ $1 == wallpaper && $2 == --design ]] || exit 2
+design=$3
+shift 3
+if grep -q refuse "$1"; then echo "nova-theme: $1: wallpaper: \"bleu\" is not a color" >&2; exit 1; fi
+printf 'P6\n4 4\n255\n' >"$2.ppm"
+head -c 48 /dev/zero | tr '\0' '\200' >>"$2.ppm"
+vips copy "$2.ppm" "$2"
+rm "$2.ppm"
+echo "$(basename "$2") $design" >>"${0%/*}/designs.log"
 STUB
   chmod +x "$ENGINE"
 }
 
 teardown() { teardown_scratch; }
 
-@test "every palette gets its wallpaper, catppuccin's among them" {
+@test "every palette gets its three wallpapers, each of its design, catppuccin's among them" {
   run "$REPO_ROOT/theme/wallpapers/render" "$ENGINE" "$SCRATCH/out"
   [ "$status" -eq 0 ]
-  local palette count=0
+  local palette theme count=0
   for palette in "$REPO_ROOT"/theme/palettes/*/; do
-    [ -s "$SCRATCH/out/$(basename "$palette").jpg" ]
-    count=$((count + 1))
+    theme=$(basename "$palette")
+    [ -s "$SCRATCH/out/$theme.jpg" ]
+    [ -s "$SCRATCH/out/$theme+wave.jpg" ]
+    [ -s "$SCRATCH/out/$theme+depth.jpg" ]
+    grep -qx "$theme.jpg stepped" "$SCRATCH/designs.log"
+    grep -qx "$theme+wave.jpg wave" "$SCRATCH/designs.log"
+    grep -qx "$theme+depth.jpg depth" "$SCRATCH/designs.log"
+    count=$((count + 3))
   done
   [ "$(find "$SCRATCH/out" -name '*.jpg' | wc -l)" -eq "$count" ]
   [ -s "$SCRATCH/out/catppuccin.jpg" ]
@@ -58,4 +69,5 @@ teardown() { teardown_scratch; }
   [ "$status" -eq 1 ]
   [[ $output == *'"bleu" is not a color'* ]]
   [ ! -e "$SCRATCH/out/typo.jpg" ]
+  [ ! -e "$SCRATCH/out/typo+wave.jpg" ]
 }

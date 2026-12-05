@@ -1,10 +1,11 @@
 # Maintainer: Andre-cmd-rgb <https://github.com/Andre-cmd-rgb/nova>
 #
-# Nova's wallpapers: the picture drawn for each of its themes, in the theme's
-# colors, by the theme engine (src/theme/src/wallpaper.rs), saved by vips as
-# /usr/share/nova/wallpapers/<theme>.jpg (theme/wallpapers/render). Twelve
-# pictures at 3840x2400 are 9 MB that do not compress: in the nova package,
-# every update of Nova downloaded them again. In a package of their own, whose
+# Nova's wallpapers: three pictures drawn for each of its themes, in the
+# theme's colors, by the theme engine (src/theme/src/wallpaper.rs), saved by
+# vips as /usr/share/nova/wallpapers/<theme>.jpg, <theme>+wave.jpg and
+# <theme>+depth.jpg (theme/wallpapers/render). The thirty-six pictures at
+# 3840x2400 are 34 MB that do not compress: in the nova package, every update
+# of Nova would download them again. In a package of their own, whose
 # version comes from the commits to what they are drawn from (pkgver below),
 # an update downloads them only when that changed. nova depends on it.
 #
@@ -13,7 +14,7 @@
 pkgname=nova-wallpapers
 pkgver=0
 pkgrel=1
-pkgdesc="Nova's wallpapers, one drawn for each of its themes"
+pkgdesc="Nova's wallpapers, three drawn for each of its themes"
 arch=(any)
 url='https://github.com/Andre-cmd-rgb/nova'
 license=(MIT)
