@@ -16,8 +16,9 @@
 # which fails first under NOVA_STRICT_TESTS, is not one. Prints each skip
 # that is not allowed, and the words of each that more tests took than
 # allowed, and exits 1 if there was one; 2 if the report is none (no 1..N
-# line), or the list has a line that is not one or no allowed words. Under
-# GitHub Actions each is an error annotation as well.
+# line, or fewer or more results than it says, as from a run cut short),
+# or the list has a line that is not one or no allowed words. Under GitHub
+# Actions each is an error annotation as well.
 #
 # --allowed reads another list than tests/unit/allowed-skips.txt.
 set -euo pipefail
@@ -37,6 +38,14 @@ done
 
 if [[ ! -r $report ]] || ! grep -qE '^1\.\.[0-9]+$' "$report"; then
   echo "skips-check: $report is no bats report: it has no 1..N line" >&2
+  exit 2
+fi
+# Its results, ok or not ok, as many as its plan says: a report cut short
+# would pass the tests it never got to.
+read -r plan results < <(awk '/^1\.\.[0-9]+$/ && plan == "" { plan = substr($0, 4) }
+  /^(ok|not ok) / { n++ } END { print plan + 0, n + 0 }' "$report")
+if ((results != plan)); then
+  echo "skips-check: $report has $results results, where its 1..$plan line says $plan: the run did not get to its end" >&2
   exit 2
 fi
 
