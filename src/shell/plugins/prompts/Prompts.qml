@@ -33,7 +33,9 @@ import "PromptsModel.js" as Model
 // as the answer. Meanwhile Return, Space, a click on the duty's answer or
 // on a switch and a double click in the list do nothing; Escape and a click
 // on Cancel cancel, and the arrows, Tab and a click in the list still
-// choose.
+// choose. On a question that grants an app something the pointer never
+// chooses an answer (one resting where the app's own button was would
+// choose for the next Return): only the keys and a click do.
 //
 // What is typed is only ever the fields' text. It goes to the duty on Return
 // and the secret fields are emptied then, and whenever a question starts or
@@ -64,7 +66,8 @@ Item {
   property string wrongText: ""
   // The answer to a yes or no under the pointer or the arrows: 0 Cancel, 1
   // the duty's. The duty's is chosen at first, unless it grants an app
-  // something (Set as Background, a screen to share): then Cancel.
+  // something (Set as Background, a screen to share): then Cancel, and the
+  // pointer does not choose.
   property int choice: 1
   // What is chosen in the list, by id, and how each switch is.
   property string chosenId: ""
@@ -773,7 +776,7 @@ Item {
   }
 
   // An answer to a yes or no, outlined faintly; filled while chosen, the
-  // duty's in the accent colour.
+  // duty's in the accent colour, and faintly under the pointer.
   component Answer: BorderSurface {
     id: answer
 
@@ -784,7 +787,7 @@ Item {
 
     width: Math.max(Style.space(88), words.implicitWidth + Style.space(24))
     height: Style.space(34)
-    color: chosen ? Util.alpha(strength, 0.2) : "transparent"
+    color: chosen ? Util.alpha(strength, 0.2) : pointer.containsMouse ? Util.alpha(root.colors.text, 0.06) : "transparent"
     frame: Border.flat(chosen ? strength : Util.alpha(strength, 0.45), Style.normalBorderWidth)
 
     Text {
@@ -798,10 +801,14 @@ Item {
     }
 
     MouseArea {
+      id: pointer
       anchors.fill: parent
       hoverEnabled: true
       cursorShape: Qt.PointingHandCursor
-      onEntered: if (!root.checking) root.choice = answer.which
+      // The pointer chooses too, but not on a question that grants an app
+      // something: a pointer resting where the app's own button was, as the
+      // card comes, would choose its yes for the next Return.
+      onEntered: if (!root.checking && !(root.ask && root.ask.grants)) root.choice = answer.which
       // Cancel at once; the duty's answer once the question is no longer held.
       onClicked: if (answer.which === 0 || !root.held) root.choose(answer.which)
     }
