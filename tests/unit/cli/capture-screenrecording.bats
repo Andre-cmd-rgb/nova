@@ -42,8 +42,10 @@ while true; do sleep 0.05; done
 STUB
   chmod +x "$SCRATCH/bin/gpu-screen-recorder"
   # Finds the recorder, as nova-session-pgrep does, and with --signal sends it
-  # the signal, saying so.
-  stub nova-session-pgrep 'if [[ $1 == --signal ]]; then echo "signal $*" >>"$CALLS"; [[ -s $SCRATCH/gsr.pid ]] || exit 1; kill -s "$2" "$(cat "$SCRATCH/gsr.pid")"; else [[ $* == "-f ^gpu-screen-recorder" && -s $SCRATCH/gsr.pid ]] && kill -0 "$(cat "$SCRATCH/gsr.pid")" 2>/dev/null; fi'
+  # the signal, saying so. Its process ID is read once, quietly: the stop
+  # asks while the recorder ends and takes its file away, and a cat that
+  # found none said so into the output a test compares.
+  stub nova-session-pgrep 'pid=$(cat "$SCRATCH/gsr.pid" 2>/dev/null) || pid=""; if [[ $1 == --signal ]]; then echo "signal $*" >>"$CALLS"; [[ -n $pid ]] || exit 1; kill -s "$2" "$pid" 2>/dev/null; true; else [[ $* == "-f ^gpu-screen-recorder" && -n $pid ]] && kill -0 "$pid" 2>/dev/null; fi'
   stub nova-capture-region 'echo "region $*" >>"$CALLS"; [[ -s $SCRATCH/picked ]] || exit 1; cat "$SCRATCH/picked"'
   stub nova-hyprland-monitor-focused 'echo DP-1'
   stub hyprctl 'cat "$SCRATCH/monitors"'
@@ -252,7 +254,7 @@ stop_it() {
 
 @test "a recorder that will not stop is killed, and that is said" {
   record
-  stub nova-session-pgrep 'if [[ $1 == --signal ]]; then echo "signal $*" >>"$CALLS"; [[ $2 == KILL ]] && kill -9 "$(cat "$SCRATCH/gsr.pid")"; true; else [[ -s $SCRATCH/gsr.pid ]] && kill -0 "$(cat "$SCRATCH/gsr.pid")" 2>/dev/null; fi'
+  stub nova-session-pgrep 'pid=$(cat "$SCRATCH/gsr.pid" 2>/dev/null) || pid=""; if [[ $1 == --signal ]]; then echo "signal $*" >>"$CALLS"; [[ $2 == KILL && -n $pid ]] && kill -9 "$pid"; true; else [[ -n $pid ]] && kill -0 "$pid" 2>/dev/null; fi'
   stub sleep 'true'
   file=$(asked | sed 's/.* -o \([^ ]*\).*/\1/')
   run record --stop-recording
