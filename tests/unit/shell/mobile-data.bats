@@ -338,6 +338,44 @@ esac'
   [ "$(info managed)" = yes ]
 }
 
+@test "meter: the counter brought up to date from the interface alone, its baseline kept while the interface is gone" {
+  stub mmcli 'echo "mmcli $*" >>"$CALLS"; exit 1'
+  stub ip 'echo "ip $*" >>"$CALLS"'
+  counters() { # rx tx
+    mkdir -p "$NOVA_MOBILE_NET_DIR/wwan0/statistics"
+    echo "$1" >"$NOVA_MOBILE_NET_DIR/wwan0/statistics/rx_bytes"
+    echo "$2" >"$NOVA_MOBILE_NET_DIR/wwan0/statistics/tx_bytes"
+  }
+  counters 5000 700
+  # The first sample is the baseline: what the interface moved before it
+  # is not this period's.
+  run "$helper" meter wwan0
+  [ "$status" -eq 0 ]
+  [ "$(sed -n 's/^used_bytes=//p' <<<"$output")" = 0 ]
+  [ "$(sed -n 's/^rx_bytes=//p; s/^tx_bytes=//p' <<<"$output" | tr '\n' ' ')" = "5000 700 " ]
+  [ -n "$(sed -n 's/^next_reset=//p' <<<"$output")" ]
+  counters 5600 1100
+  run "$helper" meter wwan0
+  [ "$(sed -n 's/^used_bytes=//p' <<<"$output")" = 1000 ]
+  # Gone, as a modem is in a sleep: the total stays, and so does the baseline.
+  rm -r "$NOVA_MOBILE_NET_DIR/wwan0"
+  run "$helper" meter wwan0
+  [ "$(sed -n 's/^used_bytes=//p' <<<"$output")" = 1000 ]
+  [[ $output != *rx_bytes* ]]
+  # Back, its counters from nothing: what they say is new.
+  counters 200 100
+  run "$helper" meter wwan0
+  [ "$(sed -n 's/^used_bytes=//p' <<<"$output")" = 1300 ]
+  # A name that is not an interface's reads nothing, and counts nothing.
+  run "$helper" meter ../wwan0
+  [ "$(sed -n 's/^used_bytes=//p' <<<"$output")" = 1300 ]
+  [[ $output != *rx_bytes* ]]
+  run "$helper" meter
+  [ "$(sed -n 's/^used_bytes=//p' <<<"$output")" = 1300 ]
+  # ModemManager, NetworkManager and ip were never asked.
+  [ ! -e "$CALLS" ]
+}
+
 @test "the billing period starts on its day, or the last of a shorter month" {
   sed '/^usage() {/,$d' "$helper" >"$SCRATCH/mobile-data.sh"
   # shellcheck source=/dev/null
@@ -407,11 +445,15 @@ esac'
   echo x >"$state/sim-seen"
   locked_by_maker
   network_manager
-  NOVA_MOBILE_NOW=1000 info state >/dev/null
+  # The widget is told when the minute is up, as ModemManager may say
+  # nothing then.
+  [ "$(NOVA_MOBILE_NOW=1000 info again)" = 60 ]
   [ "$(NOVA_MOBILE_NOW=1030 info state)" = starting ]
+  [ "$(NOVA_MOBILE_NOW=1045 info again)" = 15 ]
   [ "$(cat "$SCRATCH/wwan")" = unblocked ]
   out=$(NOVA_MOBILE_NOW=1060 "$helper" info)
   grep -qx state=failed <<<"$out"
+  fails grep -q '^again=' <<<"$out"
   # Off at the radio, said in the same look.
   grep -qx radio=blocked <<<"$out"
   [ "$(cat "$SCRATCH/wwan")" = blocked ]
@@ -560,13 +602,19 @@ esac'
   modem "modem.generic.state                              : registered" \
     "modem.generic.sim                                : /org/freedesktop/ModemManager1/SIM/0"
   sim_card 1
-  NOVA_MOBILE_NOW=1000 "$helper" info >/dev/null
+  # Each look says when the next try is due, as ModemManager may say
+  # nothing then.
+  [ "$(NOVA_MOBILE_NOW=1000 info again)" = 60 ]
   [ "$(grep -c "connection add" "$CALLS")" -eq 1 ]
   [ ! -e "$state/sim" ]
-  NOVA_MOBILE_NOW=1030 "$helper" info >/dev/null
+  [ "$(NOVA_MOBILE_NOW=1030 info again)" = 30 ]
   [ "$(grep -c "connection add" "$CALLS")" -eq 1 ]
   NOVA_MOBILE_NOW=1061 "$helper" info >/dev/null
   [ "$(grep -c "connection add" "$CALLS")" -eq 2 ]
+  # Set up at last: nothing is due.
+  stub nmcli 'echo "nmcli $*" >>"$CALLS"'
+  [ "$(NOVA_MOBILE_NOW=1130 info again)" = "" ]
+  [ -e "$state/sim" ]
 }
 
 @test "one look at a time sets a SIM up: another meanwhile leaves it to the first" {

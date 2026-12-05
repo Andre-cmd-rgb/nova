@@ -4,7 +4,9 @@
 # Tokyo), a moment late, as it is ($HOME/wttr-delay seconds, 0.3 unless it
 # says); Open-Meteo answers in the time zone of the town at the point it is
 # asked about, at once or $HOME/meteo-delay seconds late. Each answer is a
-# line in $HOME/stub-calls: "wttr <town>", "meteo <zone>".
+# line in $HOME/stub-calls: "wttr <town>", "meteo <zone>". While
+# $HOME/curl-down says "down" it fails as curl does with no network.
+[ "$(cat "$HOME/curl-down" 2>/dev/null)" != down ] || exit 6
 for url; do :; done
 case $url in
   *'format=%l'*) echo "Somewhere, Region" ;;

@@ -540,9 +540,20 @@ Ui.Panel {
     ask.drop()
   }
 
+  // NetworkManager is asked to check the connection again as the panel
+  // opens, whatever it last said: between changes it asks only once an hour
+  // (data/network/NetworkManager/30-nova-connectivity.conf), so a sign-in
+  // made meanwhile would still read "Sign in required", and a hotel's portal
+  // come back as its hour of access ends would still read online. Behind a
+  // portal it is asked every minute besides (services/network/Service.qml).
+  function recheck() {
+    if (networking.canCheckConnectivity && typeof networking.checkConnectivity === "function") networking.checkConnectivity()
+  }
+
   onOpenedChanged: {
     if (opened) {
       refresh(true)
+      recheck()
       cursor.home()
       return
     }

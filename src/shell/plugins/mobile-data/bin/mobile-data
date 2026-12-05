@@ -333,6 +333,18 @@ look_while_parked() {
   unpark
 }
 
+# A step of this look's that waits (a SIM set up again a minute after it
+# failed, a modem given its minute to come up) says in how many seconds it
+# is due, and info says the soonest as again=<seconds>: the widget looks
+# then, as ModemManager need say nothing meanwhile.
+AGAIN=""
+again_in() { # seconds
+  local seconds=$1
+  ((seconds > 0)) || seconds=1
+  [[ -n $AGAIN ]] && ((AGAIN <= seconds)) && return 0
+  AGAIN=$seconds
+}
+
 # The APN looked up for a SIM, once it is on a network: for one new in the
 # slot, as a phone does, and for one with no profile yet. A SIM already set up
 # before this was kept is taken as the one the profile is for, so an APN set
@@ -349,7 +361,10 @@ set_up_for_sim() {
   [[ $id != "$kept" ]] || return 0
   if [[ $STATE == noprofile || -n $kept ]]; then
     [[ -r $SIM_SET_UP.tried ]] && read -r tried at <"$SIM_SET_UP.tried"
-    [[ $tried == "$id" && $at =~ ^[0-9]+$ ]] && ((now - at < SETUP_RETRY)) && return 0
+    if [[ $tried == "$id" && $at =~ ^[0-9]+$ ]] && ((now - at < SETUP_RETRY)); then
+      again_in $((SETUP_RETRY - (now - at)))
+      return 0
+    fi
     mkdir -p -- "$STATE_DIR" 2>/dev/null
     { exec {lock}>"$STATE_DIR/.setup.lock"; } 2>/dev/null || return 0
     flock -n "$lock" 2>/dev/null || {
@@ -365,6 +380,7 @@ set_up_for_sim() {
     # In a subshell: what fails in it dies there, not the info it is part of.
     if ! (cmd_setup) >/dev/null 2>&1; then
       printf '%s %s\n' "$id" "$now" >"$SIM_SET_UP.tried" 2>/dev/null
+      again_in "$SETUP_RETRY"
       exec {lock}>&-
       return 0
     fi
@@ -404,6 +420,7 @@ watch_enabling() {
     return 0
   fi
   mkdir -p -- "$STATE_DIR" 2>/dev/null && printf '%s %s\n' "$since" "$now" >"$TRYING" 2>/dev/null
+  again_in $((ENABLE_GRACE - (now - since)))
   return 0
 }
 
@@ -435,8 +452,9 @@ modem_powers_up() {
 
 # An `mmcli -K` dump, read once into KV by key, and its keys in order. Split
 # on the first colon only, so values that contain colons (IPv6) survive
-# intact. The widget reads a status every few seconds, and an awk for each
-# key was most of what one cost.
+# intact. The widget reads a status at each change ModemManager says, and
+# every 1.5 s with its panel open, and an awk for each key was most of what
+# one cost.
 declare -A KV=()
 KV_KEYS=() KV_DUMP=""
 
@@ -639,7 +657,8 @@ clamp_day() { # var year month day
 }
 
 # Sets PERIOD_START and PERIOD_NEXT from the configured renewal day. In
-# bash, without a `date`: the widget asks for this every few seconds.
+# bash, without a `date`: the widget asks for this every few seconds while
+# connected.
 period_bounds() {
   local reset_day year month day start today=${NOVA_MOBILE_TODAY:-}
   reset_day=$(get_cfg RESET_DAY 1)
@@ -677,8 +696,9 @@ meter_update() {
     current=$((rx + tx))
   fi
 
-  # Serialise against the other poll cadence; a lost sample is better than a
-  # torn read-modify-write. Losing the lock just means skipping this update.
+  # Serialise against the other looks (the widget's, Settings', the panel's
+  # samples); a lost sample is better than a torn read-modify-write. Losing
+  # the lock just means skipping this update.
   #
   # Braces around the exec: a redirection on a bare exec is applied to the
   # shell itself, so `exec {lock}>… 2>/dev/null` would silence stderr for the
@@ -930,10 +950,11 @@ cmd_info() {
   printf 'icon=%s\n' "$(signal_icon)"
   printf 'used_bytes=%s\n' "$USED_BYTES"
   printf 'next_reset=%s\n' "$PERIOD_NEXT"
+  [[ -z $AGAIN ]] || printf 'again=%s\n' "$AGAIN"
 
   # Byte counters and an interface-bound ping cost real time — the ping alone
   # can burn its full 1 s timeout — so the widget asks for them only while it
-  # is showing the panel or keeping its stats window warm.
+  # is showing the panel.
   if [[ ${1:-} == --verbose && -n $IFACE ]]; then
     if [[ -r $NET_DIR/$IFACE/statistics/rx_bytes ]]; then
       printf 'rx_bytes=%s\n' "$(<"$NET_DIR/$IFACE/statistics/rx_bytes")"
@@ -952,6 +973,23 @@ cmd_info() {
       printf 'ping_ms=%s\n' "$ms"
     fi
   fi
+}
+
+# The data counter brought up to date from <iface>'s byte counters, and
+# what the widget shows of it, with the counters: the widget's sample while
+# connected with its panel shut, which asks neither ModemManager nor
+# NetworkManager anything, as nothing else says when the counters move. An
+# interface that is not there, or a name that is not one, carries the
+# counter's baseline over, as a modem gone does in info.
+cmd_meter() { # iface
+  IFACE=${1:-}
+  [[ -n $IFACE && $IFACE != */* && $IFACE != .* && -r $NET_DIR/$IFACE/statistics/rx_bytes ]] || IFACE=""
+  meter_update
+  printf 'used_bytes=%s\n' "$USED_BYTES"
+  printf 'next_reset=%s\n' "$PERIOD_NEXT"
+  [[ -n $IFACE ]] || return 0
+  printf 'rx_bytes=%s\n' "$(<"$NET_DIR/$IFACE/statistics/rx_bytes")"
+  printf 'tx_bytes=%s\n' "$(<"$NET_DIR/$IFACE/statistics/tx_bytes")"
 }
 
 cmd_status() {
@@ -1793,6 +1831,8 @@ mobile-data — mobile broadband status and control for the Nova bar widget.
 
 Usage:
   mobile-data info [--verbose]   key=value status block for the widget
+  mobile-data meter <iface>      the data counter brought up to date, with
+                                 the interface's byte counters
   mobile-data status             one human-readable line
   mobile-data on | off | toggle  radio and connection control
   mobile-data enable | disable   aliases for on and off
@@ -1838,6 +1878,7 @@ command=${1:-info}
 
 case $command in
 info) cmd_info "${1:-}" ;;
+meter) cmd_meter "${1:-}" ;;
 status) cmd_status ;;
 on | enable) cmd_on ;;
 off | disable) cmd_off ;;

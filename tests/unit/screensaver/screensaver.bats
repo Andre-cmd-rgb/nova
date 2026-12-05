@@ -23,7 +23,9 @@ setup() {
     hyprland_active_border) echo "#cba6ff #12bff4 45deg" ;;
   esac'
   stub nova-screensaver-effect
-  export PATH="$SCRATCH/bin:$PATH"
+  # On battery, unless a test plugs it in.
+  stub ac-power 'exit 1'
+  export PATH="$SCRATCH/bin:$PATH" NOVA_AC_POWER="$SCRATCH/bin/ac-power"
   # shellcheck source=/dev/null
   source "$REPO_ROOT/data/screensaver/nova-screensaver"
 }
@@ -99,10 +101,28 @@ exec sleep 5'
   stub nova-screensaver-effect 'exec sleep 5'
   run "$REPO_ROOT/data/screensaver/nova-screensaver-run" < <(input q)
   [ "$status" -eq 0 ]
-  grep -qx "nova-screensaver-effect --colors #cba6ff,#12bff4 $NOVA_WORDMARK" "$CALLS"
+  grep -qx "nova-screensaver-effect --fps 30 --colors #cba6ff,#12bff4 $NOVA_WORDMARK" "$CALLS"
   grep -q 'invisible = true' "$CALLS"
   grep -q 'invisible = false' "$CALLS"
   grep -qx 'nova-session-pgrep --signal TERM -f \[o\]rg.nova.screensaver' "$CALLS"
+}
+
+@test "the terminal: thirty frames a second on battery, the effect's sixty on a charger" {
+  stub nova-screensaver-effect 'exec sleep 5'
+  stub ac-power 'exit 0'
+  run "$REPO_ROOT/data/screensaver/nova-screensaver-run" < <(input q)
+  [ "$status" -eq 0 ]
+  grep -qx "nova-screensaver-effect --fps 60 --colors #cba6ff,#12bff4 $NOVA_WORDMARK" "$CALLS"
+  # No answer from systemd, as with no systemd-ac-power: the battery's.
+  : >"$CALLS"
+  NOVA_AC_POWER=$SCRATCH/none run "$REPO_ROOT/data/screensaver/nova-screensaver-run" < <(input q)
+  grep -qx "nova-screensaver-effect --fps 30 --colors #cba6ff,#12bff4 $NOVA_WORDMARK" "$CALLS"
+}
+
+@test "the terminal draws on foot's own thread, not on a render worker a CPU" {
+  # At 3840x2400 the workers took 6.2 s of CPU and 145,000 wakeups a minute
+  # for a picture one thread draws in 3.8 s and 13,000 (measured sealed).
+  [ "$(awk '/^\[/ { main = $0 == "[main]"; next } main && /^workers=/' "$REPO_ROOT/data/screensaver/foot.ini")" = workers=0 ]
 }
 
 @test "the terminal: your own text, and losing focus ends it too" {
@@ -111,7 +131,7 @@ exec sleep 5'
   echo hello >"$XDG_CONFIG_HOME/nova/screensaver.txt"
   ACTIVE=org.nova.terminal run "$REPO_ROOT/data/screensaver/nova-screensaver-run" < <(input)
   [ "$status" -eq 0 ]
-  grep -qx "nova-screensaver-effect --colors #cba6ff,#12bff4 $XDG_CONFIG_HOME/nova/screensaver.txt" "$CALLS"
+  grep -qx "nova-screensaver-effect --fps 30 --colors #cba6ff,#12bff4 $XDG_CONFIG_HOME/nova/screensaver.txt" "$CALLS"
   grep -qx 'nova-session-pgrep --signal TERM -f \[o\]rg.nova.screensaver' "$CALLS"
 }
 
@@ -143,15 +163,15 @@ exec sleep 5'
   stub nova-screensaver-effect 'exec sleep 5'
   stub nova-theme '[[ $2 == accent ]] && echo "#7aa2f7"'
   run "$REPO_ROOT/data/screensaver/nova-screensaver-run" < <(input q)
-  grep -qx "nova-screensaver-effect --colors #7aa2f7 $NOVA_WORDMARK" "$CALLS"
+  grep -qx "nova-screensaver-effect --fps 30 --colors #7aa2f7 $NOVA_WORDMARK" "$CALLS"
   : >"$CALLS"
   stub nova-theme 'exit 1'
   run "$REPO_ROOT/data/screensaver/nova-screensaver-run" < <(input q)
-  grep -qx "nova-screensaver-effect $NOVA_WORDMARK" "$CALLS"
+  grep -qx "nova-screensaver-effect --fps 30 $NOVA_WORDMARK" "$CALLS"
   : >"$CALLS"
   stub nova-theme 'echo "rgb(1,2,3)"'
   run "$REPO_ROOT/data/screensaver/nova-screensaver-run" < <(input q)
-  grep -qx "nova-screensaver-effect $NOVA_WORDMARK" "$CALLS"
+  grep -qx "nova-screensaver-effect --fps 30 $NOVA_WORDMARK" "$CALLS"
 }
 
 @test "the terminal: an effect that cannot play ends the screensaver, not leaves a black window" {

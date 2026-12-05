@@ -7,7 +7,9 @@ import Quickshell.Io
 // 0"). One watch for the whole shell, running while something holds it: the
 // bar's Bluetooth on each screen, Mobile Data while it waits on a radio,
 // Settings' Bluetooth page. `rfkill event` sleeps on /dev/rfkill between
-// changes, so a watch costs a process and no wakeups.
+// changes, so a watch costs a process and no wakeups. One that ends by
+// itself while held is started again after a wait (Backoff), and says the
+// switches anew as it starts.
 QtObject {
   id: rfkill
 
@@ -70,17 +72,29 @@ QtObject {
   // Whether the watch was last asked to run. Its running lags behind: one
   // asked to stop runs until it has ended, and a hold that comes meanwhile
   // must still ask it to run (Quickshell starts it again once the old one
-  // has ended), or the watch ends with someone holding it.
+  // has ended), or the watch ends with someone holding it. <stopping> while
+  // one asked to stop has not ended: its end is no failure.
   property bool asked: false
+  property bool stopping: false
+  // When the watch last started, by the wall clock.
+  property double since: 0
 
-  // Started and stopped by the holds alone: a watch that ends by itself (no
-  // /dev/rfkill) is not started again until the holds change. One running
-  // as asked is not asked again, which would start it once more as it ends.
+  // Started and stopped by the holds, and started again after a wait when
+  // it ends by itself while held: rfkill killed, or no /dev/rfkill, which
+  // the wait keeps from being tried every second. One running as asked is
+  // not asked again, which would start it once more as it ends.
   function keep() {
     const want = holds > 0
+    if (!want) backoff.reset()
+    else if (backoff.running) return
     if (want === asked && (!want || watch.running)) return
+    if (!want && watch.running) stopping = true
     asked = want
     watch.running = want
+  }
+
+  property Backoff backoff: Backoff {
+    onTriggered: rfkill.keep()
   }
 
   property Process watch: Process {
@@ -89,6 +103,19 @@ QtObject {
       onRead: line => rfkill.take(line)
     }
     // Stopped, it knows nothing until it starts again and says them all.
-    onRunningChanged: if (!running) rfkill.switches = ({})
+    onRunningChanged: {
+      if (running) {
+        rfkill.since = Date.now()
+        return
+      }
+      rfkill.switches = ({})
+      if (rfkill.stopping) {
+        rfkill.stopping = false
+        return
+      }
+      if (!rfkill.asked) return
+      rfkill.asked = false
+      rfkill.backoff.failed(rfkill.since)
+    }
   }
 }

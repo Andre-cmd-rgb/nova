@@ -9,7 +9,9 @@ import qs.Commons
 // $HOME/rfkill-event as they are written), each type's blocked switches, a
 // change and a switch gone, the lines for one that begins to listen late,
 // the watch stopped once the last hold is let go, not while another holds
-// it, and started again by a hold that comes before the stopped one ended.
+// it, and started again by a hold that comes before the stopped one ended;
+// and one that ends by itself while held (killed here), started again a
+// second on, then two seconds on when it ends again.
 ShellRoot {
   id: test
 
@@ -106,11 +108,30 @@ ShellRoot {
     Rfkill.hold()
     when(() => Rfkill.watch.running && Object.keys(Rfkill.switches).length === 3, "held again as it ends, the watch starts again", () => {
       check("started again, it says the switches", Rfkill.blocked(Rfkill.bluetooth), { "0": true })
-      Rfkill.release()
-      when(() => !Rfkill.watch.running, "let go by the last, the watch stops", () => {
-        check("stopped, it knows no switch", Rfkill.switches, {})
-        finish()
+      endsByItself(1000, () => endsByItself(2000, letGo))
+    })
+  }
+
+  // Killed while held: it ends, and starts again <wait> ms on, saying the
+  // switches.
+  function endsByItself(wait, then) {
+    const at = Date.now()
+    Rfkill.watch.signal(15)
+    when(() => !Rfkill.watch.running, "killed, the watch ends", () => {
+      check("ended, it knows no switch", Rfkill.switches, {})
+      when(() => Rfkill.watch.running && Object.keys(Rfkill.switches).length === 3, "ended by itself while held, the watch starts again", () => {
+        const took = Date.now() - at
+        check("started again " + wait + " ms on, give or take: " + took + " ms", took >= wait - 100 && took < wait + 1500, true)
+        then()
       })
+    })
+  }
+
+  function letGo() {
+    Rfkill.release()
+    when(() => !Rfkill.watch.running, "let go by the last, the watch stops", () => {
+      check("stopped, it knows no switch, and waits for nothing", [Rfkill.switches, Rfkill.backoff.running], [{}, false])
+      finish()
     })
   }
 }

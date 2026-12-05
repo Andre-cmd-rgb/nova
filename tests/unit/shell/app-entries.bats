@@ -11,33 +11,41 @@ setup() {
   mkdir -p "$HOME/.local/share/applications" "$SCRATCH/system/applications" \
     "$SCRATCH/flatpak/applications" "$SCRATCH/app"
   SCAN=$REPO_ROOT/src/shell/services/hidden-entries.sh
-  # A pacman of the test's own, which knows no packages until a test names
-  # some in $SCRATCH/owners ("<file> <package>"), $SCRATCH/deps (the ones
-  # installed as dependencies) and $SCRATCH/nova-deps (what Nova needs).
-  mkdir -p "$SCRATCH/bin"
+  # A pacman database of the test's own, which knows no packages until a
+  # test names some in $SCRATCH/owners ("<file> <package>"), $SCRATCH/deps
+  # (the ones installed as dependencies) and $SCRATCH/nova-deps (what Nova
+  # needs); scan() makes it from them, with nova in it unless
+  # $SCRATCH/no-nova is there. Read through the tree's nova-pacman-local.
   : >"$SCRATCH/owners"
   : >"$SCRATCH/deps"
   : >"$SCRATCH/nova-deps"
-  cat >"$SCRATCH/bin/pacman" <<'PACMAN'
-#!/bin/bash
-case $1 in
-  -Qqd) cat "$SCRATCH/deps" ;;
-  -Qi) [[ $2 == nova ]] || exit 1
-    printf 'Name            : nova\nDepends On      : %s\nOptional Deps   : None\n' "$(tr '\n' ' ' <"$SCRATCH/nova-deps")" ;;
-  -Qo) shift 2
-    for file in "$@"; do
-      package=$(awk -v f="$file" '$1 == f { print $2 }' "$SCRATCH/owners")
-      if [[ -n $package ]]; then echo "$file is owned by $package 1.0-1"
-      else echo "error: No package owns $file" >&2; fi
-    done ;;
-  *) exit 1 ;;
-esac
-PACMAN
-  chmod +x "$SCRATCH/bin/pacman"
-  export SCRATCH PATH=$SCRATCH/bin:$PATH
+  export NOVA_PACMAN_DB=$SCRATCH/pacman-local NOVA_PACMAN_LOCAL=$REPO_ROOT/src/cli/nova-pacman-local
 }
 
 teardown() { teardown_scratch; }
+
+# The database, as pacman would have it with the packages the files name,
+# then the scan.
+scan() { # desktops
+  local db=$NOVA_PACMAN_DB file package
+  local -A owned=()
+  rm -rf "$db"
+  mkdir -p "$db"
+  while read -r file package; do owned[$package]+="${file#/}"$'\n'; done <"$SCRATCH/owners"
+  while read -r package; do owned[$package]+=""; done <"$SCRATCH/deps"
+  for package in "${!owned[@]}"; do
+    mkdir -p "$db/$package-1.0-1"
+    { printf '%%NAME%%\n%s\n\n%%VERSION%%\n1.0-1\n\n' "$package"
+      if grep -qx -- "$package" "$SCRATCH/deps"; then printf '%%REASON%%\n1\n\n'; fi
+    } >"$db/$package-1.0-1/desc"
+    printf '%%FILES%%\n%s\n' "${owned[$package]}" >"$db/$package-1.0-1/files"
+  done
+  if [[ ! -e $SCRATCH/no-nova ]]; then
+    mkdir -p "$db/nova-1.0.0-1"
+    { printf '%%NAME%%\nnova\n\n%%VERSION%%\n1.0.0-1\n\n%%DEPENDS%%\n'; cat "$SCRATCH/nova-deps"; echo; } >"$db/nova-1.0.0-1/desc"
+  fi
+  run bash "$SCAN" "$@"
+}
 
 # The IDs of one list (hidden or discrete), sorted, on a line.
 list() { # name output
@@ -58,7 +66,7 @@ entry() { # dir id lines...
   entry "$SCRATCH/system" elsewhere 'OnlyShowIn=GNOME;KDE;'
   entry "$SCRATCH/system" here 'OnlyShowIn=GNOME;Hyprland;'
   entry "$SCRATCH/system" not-here 'NotShowIn=Hyprland;'
-  run bash "$SCAN" Hyprland
+  scan Hyprland
   [ "$status" -eq 0 ]
   [ "$(list hidden "$output")" = "elsewhere gone nodisplay not-here " ]
   [ "$(list discrete "$output")" = "" ]
@@ -70,7 +78,7 @@ entry() { # dir id lines...
   printf '[Desktop Entry]\nName=Game\nNoDisplay=true\nPrefersNonDefaultGPU=true\n' >"$SCRATCH/app/org.game.Game.desktop"
   ln -s "$SCRATCH/app/org.game.Game.desktop" "$SCRATCH/flatpak/applications/org.game.Game.desktop"
   ln -s "$SCRATCH/app/missing.desktop" "$SCRATCH/flatpak/applications/broken.desktop"
-  run bash "$SCAN" Hyprland
+  scan Hyprland
   [ "$output" = "hidden org.game.Game"$'\n'"discrete org.game.Game" ]
 }
 
@@ -80,7 +88,7 @@ entry() { # dir id lines...
   entry "$SCRATCH/system" plain
   entry "$SCRATCH/system" says-no PrefersNonDefaultGPU=false
   entry "$SCRATCH/system" in-action '[Desktop Action big]' PrefersNonDefaultGPU=true
-  run bash "$SCAN" Hyprland
+  scan Hyprland
   [ "$status" -eq 0 ]
   [ "$(list discrete "$output")" = "kde-game steam " ]
   [ "$(list hidden "$output")" = "" ]
@@ -98,10 +106,25 @@ entry() { # dir id lines...
     "$SCRATCH/system/applications/helper-hidden-too.desktop hwloc" >"$SCRATCH/owners"
   printf '%s\n' hwloc nautilus >"$SCRATCH/deps"
   printf '%s\n' 'nautilus>=49' gum >"$SCRATCH/nova-deps"
-  run bash "$SCAN" Hyprland
+  scan Hyprland
   [ "$status" -eq 0 ]
   [ "$(list hidden "$output")" = "helper-hidden-too lstopo " ]
   [ "$(grep -c helper-hidden-too <<<"$output")" -eq 1 ]
+}
+
+@test "hidden: the helpers are read from pacman's database, and pacman is never run" {
+  # pacman, asked anything, starts gpgconf, gpg and gpgsm seven times in all;
+  # the scan runs at each change of the installed apps.
+  mkdir -p "$SCRATCH/bin"
+  printf '#!/bin/sh\necho "pacman $*" >>"%s/pacman-ran"\nexit 1\n' "$SCRATCH" >"$SCRATCH/bin/pacman"
+  chmod +x "$SCRATCH/bin/pacman"
+  entry "$SCRATCH/system" lstopo
+  printf '%s\n' "$SCRATCH/system/applications/lstopo.desktop hwloc" >"$SCRATCH/owners"
+  echo hwloc >"$SCRATCH/deps"
+  echo nautilus >"$SCRATCH/nova-deps"
+  PATH=$SCRATCH/bin:$PATH scan Hyprland
+  [ "$(list hidden "$output")" = "lstopo " ]
+  [ ! -e "$SCRATCH/pacman-ran" ]
 }
 
 @test "hidden: an app installed by name is shown, beside helpers that are hidden" {
@@ -111,21 +134,20 @@ entry() { # dir id lines...
     "$SCRATCH/system/applications/gimp.desktop gimp" >"$SCRATCH/owners"
   printf '%s\n' hwloc babl >"$SCRATCH/deps"
   echo nautilus >"$SCRATCH/nova-deps"
-  run bash "$SCAN" Hyprland
+  scan Hyprland
   [ "$status" -eq 0 ]
   [ "$(list hidden "$output")" = "lstopo " ]
 }
 
-@test "hidden: no helper at all while pacman does not say what Nova needs" {
+@test "hidden: no helper at all while pacman's database does not say what Nova needs" {
   entry "$SCRATCH/system" files
   entry "$SCRATCH/system" lstopo
   printf '%s\n' "$SCRATCH/system/applications/files.desktop nautilus" \
     "$SCRATCH/system/applications/lstopo.desktop hwloc" >"$SCRATCH/owners"
   printf '%s\n' nautilus hwloc >"$SCRATCH/deps"
-  # As while pacman updates the nova package: no entry for it.
-  sed -i 's/^  -Qi) \[\[ $2 == nova \]\] || exit 1$/  -Qi) exit 1/' "$SCRATCH/bin/pacman"
-  grep -q '^  -Qi) exit 1' "$SCRATCH/bin/pacman"
-  run bash "$SCAN" Hyprland
+  # As while pacman updates the nova package: no folder for it.
+  touch "$SCRATCH/no-nova"
+  scan Hyprland
   [ "$status" -eq 0 ]
   [ "$output" = "" ]
 }

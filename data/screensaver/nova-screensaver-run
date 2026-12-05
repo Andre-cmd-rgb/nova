@@ -72,6 +72,17 @@ colors() {
   printf '%s\n' --colors "$accent${second:+,$second}"
 }
 
+# Frames a second: the effect's own sixty on a charger, thirty on battery,
+# where the terminal and the compositor then draw half as many full screens
+# while nobody is at the computer (foot, at 3840x2400 and drawing on its own
+# thread, 2.4 s of CPU a minute rather than 3.8). On a charger by systemd's
+# answer, as nova update's: any supply that is no battery online, and a
+# computer with no battery at all. Asked as it starts. NOVA_AC_POWER, a test
+# seam, is the systemd-ac-power to ask.
+fps() {
+  if "${NOVA_AC_POWER:-systemd-ac-power}" 2>/dev/null; then echo 60; else echo 30; fi
+}
+
 finish() {
   trap - INT TERM HUP QUIT
   cursor false
@@ -86,7 +97,7 @@ main() {
   trap finish INT TERM HUP QUIT
   cursor true
   mapfile -t colors < <(colors)
-  nova-screensaver-effect "${colors[@]}" "$TEXT" &
+  nova-screensaver-effect --fps "$(fps)" "${colors[@]}" "$TEXT" &
   effect=$!
   exec {events}< <(exec socat -U - "UNIX-CONNECT:$SOCKET" 2>/dev/null)
   listener=$!
