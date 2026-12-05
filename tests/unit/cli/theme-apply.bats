@@ -584,28 +584,39 @@ argv() { grep -vE '^[[:space:]]*//' "$1" | sed -E 's/,([[:space:]]*\})/\1/' | jq
 }
 
 # What a run killed midway left of the files written beside one under a
-# name of its own (mktemp's .<name>.XXXXXX) stayed for good. Each step
-# removes those a minute old as it starts; one as new as this run's is a
-# run's going on at the same time, and stays, as does a file of another name.
-@test "a killed run's temporary files are removed by the next run" {
+# name of its own (.<name>.XXXXXX.nova-tmp) stayed for good. Each step
+# removes those a minute old as it starts, in a folder a link names too (a
+# dotfile manager's gtk-4.0); one as new as this run's is a run's going on
+# at the same time, and stays, as does a file of the user's by a name like
+# it (.nova.css.backup), which the cleanup once deleted.
+@test "a killed run's temporary files are removed by the next run, and no file of the user's" {
   export NOVA_GREETER_DIR=$SCRATCH/greeter
-  mkdir -p "$NOVA_GREETER_DIR"
+  mkdir -p "$NOVA_GREETER_DIR" "$SCRATCH/dotfiles/gtk-4.0" "$XDG_CONFIG_HOME" "$HOME/.claude/themes" "$HOME/.t3/userdata/themes"
+  ln -s "$SCRATCH/dotfiles/gtk-4.0" "$XDG_CONFIG_HOME/gtk-4.0"
   stub getent "echo \"user:x:$UID:$UID::$HOME:/bin/bash\""
   write_file "$XDG_STATE_HOME/nova/current/theme/gtk4.css" 'four'
-  local old
-  for old in "$XDG_CONFIG_HOME/gtk-4.0/.nova.css.AbC123" "$NOVA_GREETER_DIR/.colors.toml.AbC123" \
-    "$NOVA_GREETER_DIR/.background.Zz9Zz9" "$NOVA_GREETER_DIR/.notes.AbC123"; do
+  printf '{"name": "nova"}\n' >"$XDG_STATE_HOME/nova/current/theme/claude.json"
+  t3_theme light
+  local gtk=$SCRATCH/dotfiles/gtk-4.0 t3=$HOME/.t3/userdata old
+  local stale=("$gtk/.nova.css.AbC123.nova-tmp" "$NOVA_GREETER_DIR/.colors.toml.AbC123.nova-tmp"
+    "$NOVA_GREETER_DIR/.background.Zz9Zz9.nova-tmp" "$HOME/.claude/themes/.nova.json.AbC123.nova-tmp"
+    "$t3/themes/.nova.json.AbC123.nova-tmp" "$t3/.settings.json.AbC123.nova-tmp")
+  local theirs=("$gtk/.nova.css.backup" "$NOVA_GREETER_DIR/.notes.AbC123.nova-tmp"
+    "$HOME/.claude/themes/.nova.json.backup" "$t3/.settings.json.backup" "$t3/themes/.nova.json.AbC123")
+  for old in "${stale[@]}" "${theirs[@]}"; do
     write_file "$old" 'half written'
-    touch -d '5 minutes ago' "$old"
+    touch -h -d '5 minutes ago' "$old"
   done
-  write_file "$XDG_CONFIG_HOME/gtk-4.0/.nova.css.NeW456" 'a run going on'
-  run "$REPO_ROOT/src/cli/bin/nova-theme-apply" gtk greeter
+  write_file "$gtk/.nova.css.NeW456.nova-tmp" 'a run going on'
+  run "$REPO_ROOT/src/cli/bin/nova-theme-apply" gtk claude t3code greeter
   [ "$status" -eq 0 ]
-  [ ! -e "$XDG_CONFIG_HOME/gtk-4.0/.nova.css.AbC123" ]
-  [ ! -e "$NOVA_GREETER_DIR/.colors.toml.AbC123" ]
-  [ ! -e "$NOVA_GREETER_DIR/.background.Zz9Zz9" ]
-  [ -e "$XDG_CONFIG_HOME/gtk-4.0/.nova.css.NeW456" ]
-  [ -e "$NOVA_GREETER_DIR/.notes.AbC123" ]
+  for old in "${stale[@]}"; do
+    [ ! -e "$old" ] || { echo "kept: $old" >&2; false; }
+  done
+  for old in "${theirs[@]}" "$gtk/.nova.css.NeW456.nova-tmp"; do
+    [ -e "$old" ] || { echo "removed: $old" >&2; false; }
+  done
+  [ "$(cat "$gtk/nova.css")" = four ]
 }
 
 # A palette file nova-theme could not make ended the greeter's step (set -e)
