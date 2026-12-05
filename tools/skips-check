@@ -10,12 +10,14 @@
 # text cannot follow: a skip whose words come from a variable, a $( ) or an
 # eval, a second skip on a line, a skip in a file the static check does
 # not read. A skip is allowed when its words are those of a line of
-# allowed-skips.txt (in quotes after skip there); words that name a
-# variable allow nothing here, so needs' own "needs $1", which fails first
-# under NOVA_STRICT_TESTS, is not one. Prints each skip that is not
+# allowed-skips.txt (in quotes after skip there), and as many tests took
+# them as the lines with those words allow, together (each line's <tests>);
+# words that name a variable allow nothing here, so needs' own "needs $1",
+# which fails first under NOVA_STRICT_TESTS, is not one. Prints each skip
+# that is not allowed, and the words of each that more tests took than
 # allowed, and exits 1 if there was one; 2 if the report is none (no 1..N
-# line) or no allowed words were read. Under GitHub Actions each is an
-# error annotation as well.
+# line), or the list has a line that is not one or no allowed words. Under
+# GitHub Actions each is an error annotation as well.
 #
 # --allowed reads another list than tests/unit/allowed-skips.txt.
 set -euo pipefail
@@ -38,30 +40,52 @@ if [[ ! -r $report ]] || ! grep -qE '^1\.\.[0-9]+$' "$report"; then
   exit 2
 fi
 
-# The words of each allowed skip: <file>|<line>|<why>, the line's skip's.
-words=()
+# The words of each allowed skip, and how many tests may take them:
+# <file>|<tests>|<line>|<why>, the line's skip's words, its <tests> added
+# to those of the other lines with the same words. needs' own has - for
+# <tests>, and words that name a variable.
+declare -A allows=()
 while IFS= read -r entry; do
-  line=${entry#*|}
-  line=${line%|*}
+  if [[ ! $entry =~ ^[^|]+\|([1-9][0-9]*|-)\|(.+)\|[^|]+$ ]]; then
+    echo "skips-check: $allowed has a line that is not <file>|<tests>|<the skip's line>|<why>: $entry" >&2
+    exit 2
+  fi
+  tests=${BASH_REMATCH[1]} line=${BASH_REMATCH[2]}
   if [[ $line =~ (^|[^[:alnum:]_])skip[[:space:]]+(\"([^\"]+)\"|\'([^\']+)\') ]]; then
     said=${BASH_REMATCH[3]}${BASH_REMATCH[4]}
-    [[ $said == *'$'* ]] || words+=("$said")
+    [[ $said == *'$'* || $tests == - ]] || allows[$said]=$((${allows[$said]:-0} + tests))
   fi
 done < <(grep -vE '^(#|$)' "$allowed")
-if ((${#words[@]} == 0)); then
+if ((${#allows[@]} == 0)); then
   echo "skips-check: read no allowed skip's words from $allowed" >&2
   exit 2
 fi
 
+error() { # message, title of its annotation, the annotation's text
+  echo "skips-check: $1"
+  [[ -z ${GITHUB_ACTIONS:-} ]] || echo "::error title=$2::$3"
+}
+
 # bats' TAP: "ok <n> <name> # skip[ <words>]" for a test it skipped.
 found=0
+declare -A took=()
 while IFS= read -r tap; do
   [[ $tap =~ ^ok\ [0-9]+\ .*\ \#\ skip( |$) ]] || continue
-  for said in "${words[@]}"; do
-    [[ $tap != *" # skip $said" ]] || continue 2
-  done
-  echo "skips-check: skipped where tests/unit/allowed-skips.txt does not allow it (needs fails under NOVA_STRICT_TESTS instead): $tap"
-  [[ -z ${GITHUB_ACTIONS:-} ]] || echo "::error title=A test skipped in CI::$tap"
+  said=''
+  [[ $tap != *' # skip '* ]] || said=${tap##*' # skip '}
+  if [[ -n $said && -n ${allows[$said]+set} ]]; then
+    took[$said]=$((${took[$said]:-0} + 1))
+    continue
+  fi
+  error "skipped where tests/unit/allowed-skips.txt does not allow it (needs fails under NOVA_STRICT_TESTS instead): $tap" "A test skipped in CI" "$tap"
   found=1
 done <"$report"
+# A test given a copy of an allowed line, or a setup's skip a new test
+# took, never runs in CI either.
+while IFS= read -r said; do
+  ((${took[$said]} > ${allows[$said]})) || continue
+  text="${took[$said]} tests skipped with \"$said\", where tests/unit/allowed-skips.txt allows ${allows[$said]}"
+  error "$text" "More tests skipped in CI than allowed" "$text"
+  found=1
+done < <(((${#took[@]})) && printf '%s\n' "${!took[@]}" | LC_ALL=C sort)
 exit "$found"

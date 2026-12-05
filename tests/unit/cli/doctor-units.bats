@@ -281,12 +281,16 @@ manager() {
     sleep 0.1
   done
   # Where a user manager cannot run (CI's container: "the system has not
-  # been booted with systemd"), the checks of the units above still stand.
-  if ! sc is-active --quiet graphical-session.target; then
+  # been booted with systemd"), the checks of the units above still stand:
+  # MANAGER_UP stays empty, and the test that called this skips (there, as
+  # tests/unit/allowed-skips.txt counts the tests an allowed skip is in).
+  MANAGER_UP=''
+  if sc is-active --quiet graphical-session.target; then
+    MANAGER_UP=1
+    idle
+  else
     tail -n 2 "$SCRATCH/manager.log" >&2
-    skip "no user manager comes up here"
   fi
-  idle
 }
 
 # Waits for the doctor's run under way, if there is one, to end.
@@ -303,6 +307,7 @@ runs() { wc -l <"$SCRATCH/runs"; }
 
 @test "a burst of touches, an update's snapshots, is looked at, and the session goes on watching" {
   manager
+  [[ -n $MANAGER_UP ]] || skip "no user manager comes up here"
   local before
   # Each touch once the one before has been looked at, as an update's
   # snapshots and the ends of their syncs come: eight starts in eleven
@@ -326,6 +331,7 @@ runs() { wc -l <"$SCRATCH/runs"; }
 
 @test "a unit of Nova's that fails as the session's target stops at logout does not keep the session up" {
   manager
+  [[ -n $MANAGER_UP ]] || skip "no user manager comes up here"
   # Exits 1 when it is told to stop, once it has said it would.
   cat >"$SCRATCH/units/nova-test-stops-badly.service" <<UNIT
 [Unit]
@@ -363,6 +369,7 @@ said_of() { touch "$SCRATCH/said"; grep -c -- "$1" "$SCRATCH/said" || true; }
 # the doctor looks, three seconds after each failure, it is running again.
 @test "a daemon that crashes after a few seconds of running is said within about twenty seconds" {
   manager
+  [[ -n $MANAGER_UP ]] || skip "no user manager comes up here"
   local start=$SECONDS
   crashing nova-test-slow 2 'sleep 3; exit 1'
   sc daemon-reload
@@ -381,6 +388,7 @@ said_of() { touch "$SCRATCH/said"; grep -c -- "$1" "$SCRATCH/said" || true; }
 # is no recovery, and each is said once.
 @test "two daemons crashing at once are said once each" {
   manager
+  [[ -n $MANAGER_UP ]] || skip "no user manager comes up here"
   crashing nova-test-fast 2 'exit 1'
   crashing nova-test-mid 5 'sleep 2; exit 1'
   sc daemon-reload

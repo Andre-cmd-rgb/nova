@@ -31,9 +31,11 @@
 # fails), and an exit in a subshell, which ends that alone.
 # With -v list=skips it prints instead each skip and needs that is a
 # command of a file's code, in a test or not (setup, a helper, a .bash
-# file): "<file>:<line>: skip" or "<file>:<line>: needs", for
-# tests/unit/tools/workflows.bats, which lets a skip run in CI only where it
-# says why.
+# file), and where it is: "<file>:<line>: <skip|needs> <where>", where is
+# @test in a test's own code, <name>() in a function's (a function a test
+# defines too), and - outside both. For tests/unit/tools/workflows.bats,
+# which lets a skip run in CI only where it says why, and counts the tests
+# it skips: one in a test, every test of the file in setup or setup_file.
 # POSIX awk, as the test may run under mawk.
 
 BEGIN { MARK = sprintf("%c", 1) }
@@ -243,6 +245,9 @@ function opens(kind,   parent, fdef) {
   fdef = funcDef
   depth++
   stack[depth] = kind
+  # Whose code it is: a function's, by the name before its ( ), or its
+  # parent's.
+  where[depth] = fdef ? lastWord "()" : where[parent]
   reset(depth)
   pc[depth] = !fdef && checked(parent)
   if (fdef) mode[depth] = "off"
@@ -281,6 +286,7 @@ function token(t, line,   first) {
     depth++
     stack[depth] = "T"
     mode[depth] = "T"
+    where[depth] = "@test"
     reset(depth)
     inTest = 1
     stmts = 0
@@ -334,7 +340,7 @@ function token(t, line,   first) {
   if (t == "in" && stack[depth] == "case" && mode[depth] == "off") return
 
   # A word of a command, or a command that opens something.
-  if (list == "skips" && cmdpos && (t == "skip" || t == "needs")) pending = file ":" line ": " t
+  if (list == "skips" && cmdpos && (t == "skip" || t == "needs")) pending = file ":" line ": " t " " where[depth]
   if (sw[depth] == 0) {
     sStart[depth] = line
     if (t == "!") sNot[depth] = 1
@@ -383,6 +389,7 @@ function read(sk,   i, c, len, line, w, op) {
   depth = 0
   stack[0] = "c"
   mode[0] = "off"
+  where[0] = "-"
   reset(0)
   inTest = 0
   stmts = 0
