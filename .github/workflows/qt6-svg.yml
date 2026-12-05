@@ -1,11 +1,10 @@
-# Whether Nova's qt6-svg can take Arch's place on yesterday's Arch Linux
-# Archive snapshot: only while Arch's qt6-svg there is the very build
-# packaging/qt6-svg is made from (tools/qt6-svg-check). Called by
-# candidate.yml before it tags, on the snapshot its release will pin, so that
-# a candidate whose release's qt6-svg job would fail stops in minutes, before
-# a tag; the release checks again on the date it pins, for a run that
-# crosses midnight. And by daily.yml, which opens an issue while Arch's has
-# moved on.
+# Whether Nova's qt6-svg can take Arch's place on an Arch Linux Archive
+# snapshot, yesterday's unless given: only while Arch's qt6-svg there is the
+# very build packaging/qt6-svg is made from (tools/qt6-svg-check). Called by
+# candidate.yml before it tags, on the snapshot its release will pin (the
+# date it hands both), so that a candidate whose release's qt6-svg job
+# would fail stops in minutes, before a tag. And by daily.yml, which opens
+# an issue while Arch's has moved on.
 name: qt6-svg
 
 on:
@@ -14,6 +13,10 @@ on:
       ref:
         type: string
         required: true
+      arch_date:
+        description: YYYY/MM/DD; empty for yesterday's
+        type: string
+        default: ''
       stop:
         description: Fail when it is another build; false only warns (a candidate cut with arch_qt6_svg, and daily.yml)
         type: boolean
@@ -44,9 +47,10 @@ jobs:
       - id: check
         name: Arch's qt6-svg is the build packaging/qt6-svg is made from
         env:
+          ARCH_DATE: ${{ inputs.arch_date }}
           STOP: ${{ inputs.stop }}
         run: |
-          tools/ci-setup --date "$(date -u -d yesterday +%Y/%m/%d)"
+          tools/ci-setup --date "${ARCH_DATE:-$(date -u -d yesterday +%Y/%m/%d)}"
           # Status 1 is another build, the PKGBUILD's to move onto; any other
           # failure is no answer (tools/qt6-svg-check said why), which fails
           # the run whatever it was asked.

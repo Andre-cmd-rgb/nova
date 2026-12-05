@@ -425,3 +425,22 @@ STUB
   [ "$(cat "$SCRATCH/calls")" = "strict=1 --root /tmp/nova-root bar tray
 strict= --root /tmp/nova-root svg-files" ]
 }
+
+@test "a candidate checks and builds on one date: its recipes, qt6-svg and release take the same" {
+  local wf=$REPO_ROOT/.github/workflows job block
+  for job in recipes qt6-svg release; do
+    block=$(sed -n "/^  $job:\$/,/^  [a-z0-9-]*:\$/p" "$wf/candidate.yml")
+    [[ $block == *'arch_date: ${{ needs.date.outputs.arch_date }}'* ]]
+    grep -qE '^    needs: (date|\[date, [a-z0-9, -]+\])$' <<<"$block"
+  done
+  take_step candidate.yml date "Yesterday's date"
+  run run_step ''
+  [ "$status" -eq 0 ]
+  grep -qx -e "arch_date=$(yesterday)" "$SCRATCH/output"
+  # qt6-svg.yml sets up the snapshot of the date it is given.
+  step qt6-svg.yml check "Arch's qt6-svg is the build packaging/qt6-svg is made from" | grep -qF 'ARCH_DATE: ${{ inputs.arch_date }}'
+  take_step qt6-svg.yml check "Arch's qt6-svg is the build packaging/qt6-svg is made from"
+  ARCH_DATE=2026/11/30 STOP=true run run_step 6.12.1-1
+  [ "$status" -eq 0 ]
+  grep -qx 'ci-setup --date 2026/11/30' "$SCRATCH/calls"
+}

@@ -38,20 +38,38 @@ jobs:
     with:
       arch_qt6_svg: ${{ inputs.arch_qt6_svg == true }}
 
-  # The App Center's recipes on the snapshot the release will pin, yesterday's:
-  # a miss stops the run here, before a tag and hours of building.
+  # The snapshot the release will pin, yesterday's, as the run starts: the
+  # recipes, qt6-svg and the release are checked and built on this one date,
+  # though the release pins it an hour or more later, after midnight too.
+  date:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      arch_date: ${{ steps.date.outputs.arch_date }}
+    steps:
+      - id: date
+        name: Yesterday's date
+        run: |
+          echo "arch_date=$(date -u -d yesterday +%Y/%m/%d)" >>"$GITHUB_OUTPUT"
+
+  # The App Center's recipes on the snapshot the release will pin: a miss
+  # stops the run here, before a tag and hours of building.
   recipes:
+    needs: date
     uses: ./.github/workflows/recipes.yml
     with:
       ref: ${{ github.sha }}
+      arch_date: ${{ needs.date.outputs.arch_date }}
 
   # Arch's qt6-svg on that snapshot is the build packaging/qt6-svg is made
   # from (qt6-svg.yml), or the release's qt6-svg job fails, hours after the
   # tag; a run asked for Arch's (arch_qt6_svg) is only warned.
   qt6-svg:
+    needs: date
     uses: ./.github/workflows/qt6-svg.yml
     with:
       ref: ${{ github.sha }}
+      arch_date: ${{ needs.date.outputs.arch_date }}
       stop: ${{ inputs.arch_qt6_svg != true }}
 
   # Nova Ad Block's filter lists are brought up to date before each
@@ -106,12 +124,13 @@ jobs:
           echo "tag=$tag" >>"$GITHUB_OUTPUT"
 
   release:
-    needs: tag
+    needs: [date, tag]
     permissions:
       contents: write
     uses: ./.github/workflows/release.yml
     with:
       tag: ${{ needs.tag.outputs.tag }}
+      arch_date: ${{ needs.date.outputs.arch_date }}
       arch_qt6_svg: ${{ inputs.arch_qt6_svg == true }}
       publish: true
     secrets: inherit
