@@ -20,10 +20,13 @@
 //! together at most `ALL`: one more is refused
 //! (org.freedesktop.DBus.Error.LimitsExceeded), so that an app that asked
 //! without end cannot grow the list, nor the work each request makes,
-//! without end. An app is the unit its process runs in (owner()): its
-//! scope or service, a Flatpak's sandbox its own, so that one that asks
-//! over many connections, or from many processes, has one share, not one
-//! each (16 connections took all 256). The desktop portal's Inhibit, which
+//! without end. An app is the app its process's unit is for (owner()):
+//! the id in its scope's or service's name, as systemd's desktop
+//! integration names an app's (trayquit.rs's unit_app(): every window of a
+//! Flatpak, each its own sandbox, is one app); else the unit itself, or the
+//! process where it has none. One that asks over many connections, from
+//! many processes, or as many instances, has one share, not one each (16
+//! connections took all 256). The desktop portal's Inhibit, which
 //! asks on apps' behalf over one connection of this daemon's and holds each
 //! app to its own share (inhibit.rs), counts against `ALL` alone.
 //!
@@ -46,6 +49,7 @@ use nova_sd::{Bus, Interface, Message, Slot, Value, NAME_QUEUE};
 
 use crate::common::{remove, write_atomically, Context};
 use crate::kind::as_shown;
+use crate::trayquit;
 use crate::{debug, say};
 
 pub const DUTY: &str = "idle-inhibitors";
@@ -87,10 +91,11 @@ struct Request {
     reason: String,
 }
 
-/// Who a caller is, for its share: the unit its process runs in, as
-/// /proc/<pid>/cgroup has it (an app's scope, a Flatpak's own, a service),
-/// so that the connections and processes of one app are one; the process
-/// itself where it has no unit; none where it is gone.
+/// Who a caller is, for its share: the app its process's unit is for, as
+/// /proc/<pid>/cgroup has it, where the unit's name says (an app's scope,
+/// each of a Flatpak's sandboxes, an app's service: "app <id>"); else the
+/// unit itself; the process itself where it has no unit; none where it is
+/// gone. So the connections, processes and instances of one app are one.
 pub fn owner(proc: &Path, pid: u32) -> Option<String> {
     let cgroup = fs::read_to_string(proc.join(pid.to_string()).join("cgroup")).ok();
     // The unified hierarchy's line, "0::<path>"; its last unit.
@@ -99,6 +104,20 @@ pub fn owner(proc: &Path, pid: u32) -> Option<String> {
         .and_then(|c| c.lines().find_map(|l| l.strip_prefix("0::")))
         .unwrap_or("");
     let parts: Vec<&str> = path.split('/').collect();
+    // In a user's manager (/user.slice/user-<uid>.slice/user@<uid>.service),
+    // the app its unit is for.
+    let uid = parts.get(2).and_then(|p| {
+        p.strip_prefix("user-")?
+            .strip_suffix(".slice")?
+            .parse()
+            .ok()
+    });
+    if let Some(id) = uid
+        .and_then(|uid| trayquit::place(path, uid))
+        .and_then(|place| trayquit::unit_app(&place, &[]))
+    {
+        return Some(format!("app {id}"));
+    }
     match parts
         .iter()
         .rposition(|p| p.ends_with(".scope") || p.ends_with(".service"))
@@ -597,10 +616,11 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// An app is the unit its process runs in: its scope, its sandbox's, a
-    /// service; the process where there is none.
+    /// An app is the app its process's unit is for: every scope of its,
+    /// each of its Flatpak sandboxes; else the unit, or the process where
+    /// there is none.
     #[test]
-    fn an_app_is_the_unit_its_process_runs_in() {
+    fn an_app_is_the_app_its_process_runs_for() {
         let dir = nova_sd::testing::scratch("idle-owner");
         let cgroup = |pid: u32, text: &str| {
             fs::create_dir_all(dir.join(pid.to_string())).unwrap();
@@ -620,17 +640,38 @@ mod tests {
             &format!("0::{user}/app.slice/app-nova\\x2dlaunch-mpv-7.service\n"),
         );
         cgroup(13, "0::/\n");
-        let films = format!("{user}/app.slice/app-flatpak-org.example.Films-4242.scope");
-        assert_eq!(owner(&dir, 10), Some(films.clone()));
-        assert_eq!(owner(&dir, 11), Some(films));
+        // A second instance of the Flatpak, its own sandbox (R153), and a
+        // window nova-launch started in a scope of its own.
+        cgroup(
+            15,
+            &format!("0::{user}/app.slice/app-flatpak-org.example.Films-4343.scope\n"),
+        );
+        cgroup(
+            16,
+            &format!("0::{user}/app.slice/app-Hyprland-org.example.Films-0a1b2c3d.scope\n"),
+        );
+        // A unit no app's: a service of the session's.
+        cgroup(17, &format!("0::{user}/session.slice/pipewire.service\n"));
+        let films = Some("app org.example.Films".to_string());
+        assert_eq!(owner(&dir, 10), films);
+        assert_eq!(owner(&dir, 11), films);
+        assert_eq!(owner(&dir, 15), films);
+        assert_eq!(owner(&dir, 16), films);
+        assert_eq!(owner(&dir, 12), Some("app mpv-7".into()));
         assert_eq!(
-            owner(&dir, 12),
-            Some(format!(
-                "{user}/app.slice/app-nova\\x2dlaunch-mpv-7.service"
-            ))
+            owner(&dir, 17),
+            Some(format!("{user}/session.slice/pipewire.service"))
         );
         assert_eq!(owner(&dir, 13), Some("process 13".into()));
         assert_eq!(owner(&dir, 14), None);
+        // So two instances of a Flatpak share one 16.
+        let mut held = Held::new(dir.join("idle-inhibitors"));
+        let (first, second) = (owner(&dir, 10).unwrap(), owner(&dir, 15).unwrap());
+        for _ in 0..PER_APP {
+            held.add(":1.7", Some(&first), "Films", "").unwrap();
+        }
+        let refused = held.add(":1.8", Some(&second), "Films", "").unwrap_err();
+        assert!(refused.contains("16"), "{refused}");
         let _ = fs::remove_dir_all(&dir);
     }
 
