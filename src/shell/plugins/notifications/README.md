@@ -16,7 +16,9 @@ a stream of toasts never ran out. A restart judges the toasts it brings back
 by the same clock (`Notes.endsAt`). Do Not Disturb and its hours, the history (the last ten
 toasts, replayed on Super+Shift+Alt+comma) and the toasts on screen across a
 shell's restart are kept in `$XDG_STATE_HOME/nova/` (`files.sh`,
-`components/ToastFiles.qml`). The rules apart from the QML, what a toast may
+`components/ToastFiles.qml`), one job at a time: a toast that leaves the
+screen before its file is written goes straight into the history, one run
+of `files.sh` where a write and a move were two. The rules apart from the QML, what a toast may
 show and how long it stays, are in `NotificationLogic.js`.
 
 A picture a sender names as a file (its app icon, an image) is shown from
@@ -114,6 +116,9 @@ the toasts with pictures it closes at once, and with critical ones, of
 which five show and fifty wait, a critical one shown among newer normal
 ones, with low-urgency ones that run out waiting
 too, and with a thousand, on a bus of the test's own),
+`tests/qml/notifications-ten-thousand-test.qml` (ten thousand critical
+ones, answered in bounded time, with one file job a notification at most,
+and what the files of three hundred come to),
 `tests/qml/notifications-commands-test.qml` (the service
 against the installed `nova-notification-send`),
 `tests/qml/notifications-keep-test.qml` (what the files keep across the

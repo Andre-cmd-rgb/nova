@@ -7,7 +7,11 @@ import "../NotificationLogic.js" as Notes
 // under `commands`, what they run (Commands.qml). The jobs run one at a time
 // in the order asked, so that a run of updates does not race and a removal
 // asked after a write comes after it; a read takes its turn too, and sees
-// the files as they were when it was asked for.
+// the files as they were when it was asked for. A toast that leaves the
+// screen while its one write still waits goes straight into the history in
+// that write's place, one run of files.sh where a write and then a move
+// were two: a flood of notifications trims thousands of toasts before
+// their files are written (retire).
 Item {
   id: files
 
@@ -29,14 +33,23 @@ Item {
   property var waiting: []
   property bool busy: false
 
-  function add(args, done, reads) {
-    waiting.push({ args: args, done: done || null, reads: !!reads })
+  // The toasts' writes waiting, by file name: { job, count }, the last of
+  // them and how many there are.
+  property var unwritten: ({})
+
+  // The job, which a toast's write names (`name`) until it starts.
+  function add(args, done, reads, name) {
+    var job = { args: args, done: done || null, reads: !!reads, name: name || "" }
+    waiting.push(job)
     pump()
+    return job
   }
 
   function pump() {
     if (busy || waiting.length === 0) return
     var job = waiting.shift()
+    var pending = job.name !== "" ? unwritten[job.name] : null
+    if (pending && --pending.count === 0) delete unwritten[job.name]
     busy = true
     var worker = job.reads ? reader : writer
     worker.job = job
@@ -86,7 +99,10 @@ Item {
   // pictures made first, while the sender's are still there.
   function write(row, done) {
     var disk = Notes.forDisk(row, images)
-    add(withCopies(["show", folder, images, Notes.fileName(row), Notes.line(disk.entry)], disk.copies), done)
+    var name = Notes.fileName(row)
+    var pending = unwritten[name] || (unwritten[name] = { job: null, count: 0 })
+    pending.count++
+    pending.job = add(withCopies(["show", folder, images, name, Notes.line(disk.entry)], disk.copies), done, false, name)
   }
 
   // A toast's file gone, with its copies.
@@ -94,9 +110,23 @@ Item {
     add(["forget", folder, images, commands, Notes.stem(row)])
   }
 
-  // A toast's file into the history, as it leaves the screen.
+  // A toast's file into the history, as it leaves the screen; written there
+  // at once in place of its write, if that is its one write and has not
+  // started: the same file, copies and history, in one run of files.sh.
   function retire(row) {
-    add(["archive", folder, history, images, commands, Notes.fileName(row), String(keep)])
+    var name = Notes.fileName(row)
+    var pending = unwritten[name]
+    if (pending && pending.count === 1) {
+      delete unwritten[name]
+      var job = pending.job
+      // show <dir> <images> <name> <json> [<from> <to>]...
+      job.args = ["record", history, images, commands, name, job.args[4], String(keep)].concat(job.args.slice(5))
+      job.name = ""
+      // What its copies came to was for a toast on screen.
+      job.done = null
+      return
+    }
+    add(["archive", folder, history, images, commands, name, String(keep)])
   }
 
   // Straight into the history, as a toast gone would be.
