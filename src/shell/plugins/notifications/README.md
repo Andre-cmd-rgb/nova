@@ -2,7 +2,9 @@
 
 Nova's notification server (`org.freedesktop.Notifications`, Quickshell's
 `NotificationServer`) and its toasts at the top right of every screen:
-`Service.qml`. Five show at once, the newest; the others wait below them as
+`Service.qml`. Five show at once, the newest, critical ones first, so that
+newer toasts never push one that never runs out into the count; the others
+wait below them as
 a count ("3 more notifications"), each made and its picture loaded only once
 it shows (`components/ToastWindow.qml`), fifty at most: an app may send any
 number, critical ones too, which never run out, and the oldest waiting
@@ -106,7 +108,8 @@ Tests: `tests/qml/notifications-test.qml` (the rules),
 `tests/qml/notifications-picture-test.qml` (a picture from its copy, never
 from a pipe), `tests/qml/notifications-flood-test.qml` (an app that floods
 the toasts with pictures it closes at once, and with critical ones, of
-which five show and fifty wait, with low-urgency ones that run out waiting
+which five show and fifty wait, a critical one shown among newer normal
+ones, with low-urgency ones that run out waiting
 too, and with a thousand, on a bus of the test's own),
 `tests/qml/notifications-commands-test.qml` (the service
 against the installed `nova-notification-send`),

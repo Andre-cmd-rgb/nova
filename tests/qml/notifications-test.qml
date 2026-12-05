@@ -136,6 +136,11 @@ ShellRoot {
     check(Notes.startsOver({ summary: "a", progress: 10 }, { summary: "b", progress: 10 })
       && Notes.startsOver({ urgency: 1 }, { urgency: 0 }) && !Notes.startsOver({ summary: "a", progress: 10 }, { summary: "a", progress: 20 }),
       "its time starts over as what it says changes, or how long it stays, not as its bar moves")
+    const places = ["n4", "n3", "n2", "n1", "n0", "c0"].map(stem => ({ stem, urgency: stem[0] === "c" ? Notes.CRITICAL : Notes.NORMAL }))
+    const criticals = [6, 5, 4, 3, 2, 1, 0].map(i => ({ stem: "c" + i, urgency: Notes.CRITICAL }))
+    check(Object.keys(Notes.shownStems(places, 5)).sort().join() === "c0,n1,n2,n3,n4"
+      && Object.keys(Notes.shownStems(criticals.concat(places), 5)).sort().join() === "c2,c3,c4,c5,c6",
+      "five show, a critical one before newer others, the newest critical ones of more than five")
     check(Notes.readSettings("{\"dnd\":false,\"pending\":[]}").legacy && Notes.readSettings("{\"version\":3,\"dnd\":true}").dnd === true
       && Notes.readSettings("").dnd === null && Notes.readSettings("").problem === "" && Notes.readSettings("{").problem !== ""
       && Notes.readSettings("null").dnd === null, "notifications.json, and the old one with the history in it")

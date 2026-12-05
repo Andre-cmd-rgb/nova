@@ -43,8 +43,9 @@ Item {
   // oldest waiting beyond these go to the history, as though run out.
   readonly property int waitingAtMost: 50
 
-  // The toasts that show, by stem (Notes.shownStems), and how many: worked
-  // out again whenever the toasts change.
+  // The toasts that show, by stem, and how many: the newest five, a
+  // critical one before any other (Notes.shownStems), worked out again
+  // whenever the toasts change.
   property var shown: ({})
   property int shownCount: 0
 
