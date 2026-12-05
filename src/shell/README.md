@@ -57,7 +57,9 @@ crash handler off (`QS_DISABLE_CRASH_HANDLER`), which wrote its reports to
 `~/.cache/quickshell/crashes` and started the shell again without the
 library: a crash ends the shell, systemd-coredump records it in the journal
 (`coredumpctl`), and `nova-launch-shell` starts it again, with the
-library.
+library: whenever it ends, once it ran ten seconds, and five times a minute
+at most when it ends sooner, as Quickshell's handler kept a shell that
+crashed within ten seconds of starting from a crash loop.
 
 The plugins and what each one is are listed in [plugins/README.md](plugins/README.md).
 

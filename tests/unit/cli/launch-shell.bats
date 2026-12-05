@@ -89,6 +89,39 @@ STUB
   [ "$(cat "$SCRATCH/logged")" = "-t nova-shell Nova shell exited with status 139; relaunching." ]
 }
 
+# A shell that crashes at every start, with the compositor still there, and
+# the pause between starts a sleep that returns at once.
+crashing_shell() { # starts it crashes at, from the first; then it exits cleanly
+  cat >"$SCRATCH/bin/quickshell" <<STUB
+#!/bin/bash
+echo started >>"\$CALLS"
+[[ \$(wc -l <"\$CALLS") -gt $1 ]] || exit 139
+STUB
+  printf '#!/bin/sh\nexit 0\n' >"$SCRATCH/bin/hyprctl"
+  printf '#!/bin/sh\nexit 0\n' >"$SCRATCH/bin/sleep"
+  chmod +x "$SCRATCH/bin/sleep"
+}
+
+@test "a shell that ends within ten seconds of starting is started again five times a minute at most, then given up on" {
+  crashing_shell 99
+  run launch
+  [ "$status" -eq 1 ]
+  [ "$(wc -l <"$CALLS")" -eq 6 ]
+  [ "$(grep -c 'status 139; relaunching' "$SCRATCH/logged")" -eq 5 ]
+  [ "$(tail -n 1 "$SCRATCH/logged")" = "-t nova-shell Giving up on the Nova shell after 6 relaunches in under a minute." ]
+}
+
+@test "a shell that ran ten seconds or more is started again whenever it ends, not counted, as Quickshell's own crash handler did" {
+  # Each run counts as one that long here; seven crashes, more than five,
+  # then a clean exit.
+  crashing_shell 7
+  NOVA_SHELL_STEADY=0 run launch
+  [ "$status" -eq 0 ]
+  [ "$(wc -l <"$CALLS")" -eq 8 ]
+  [ "$(grep -c 'status 139; relaunching' "$SCRATCH/logged")" -eq 7 ]
+  ! grep -q 'Giving up' "$SCRATCH/logged"
+}
+
 @test "a library the caller preloads stays preloaded, after Nova's" {
   LD_PRELOAD=/opt/other.so run launch
   [ "$status" -eq 0 ]
