@@ -19,7 +19,11 @@ import Quickshell.Io
 // start ModemManager were its name not taken: with none there it is not
 // run, and `gdbus wait` waits for the name (the stub of gdbus waits while
 // $HOME/mm-owner says "none"). gdbus killed is started again a second on,
-// and the modem looked at for what went unheard meanwhile. The samples, and the
+// and the modem looked at for what went unheard meanwhile. What ModemManager
+// says of nothing the bar shows (location, the signal's readings, the time,
+// calls, firmware) is no look; a change that is no change of state is looked
+// at ten seconds after the last look (four here), a change of state a
+// second on. The samples, and the
 // reads of messages, are what the test waits for while it checks that
 // nothing else was asked: the poll this replaces looked every 2 s. The service is a copy of the real one beside
 // the stub, which it finds by its own path.
@@ -206,6 +210,8 @@ ShellRoot {
       return finish()
     }
     service = made.createObject(stage)
+    check("what is no change of state waits ten seconds from the last look", service.spacing, 10000)
+    service.spacing = 4000
     service.hold(holder)
     // gdbus started, and has said whose ModemManager's name is (named): what
     // the test says from then on, it says.
@@ -233,7 +239,32 @@ ShellRoot {
     answer(info("connected", "iface=wwan0\noperator=Smoke\ntech=LTE\nsignal=40\nagain=1\n"), () => changed("'State': <11>"))
     when(() => count("info", mark) === 1, "a change ModemManager says is looked at", () => {
       answer(info("connected", "iface=wwan0\noperator=Smoke\ntech=LTE\nsignal=40\n"), () => {})
-      when(() => count("info", mark) === 2, "looked at again when the helper said a step was due", stepDone)
+      when(() => count("info", mark) === 2, "looked at again when the helper said a step was due", spaced)
+    })
+  }
+
+  // Right after a look, the signal's quality and the technology change: one
+  // look for both, <spacing> after the last, not a second on. A change of
+  // state just after it is looked at a second on all the same.
+  function spaced() {
+    const before = service.lastLook
+    const saidAt = Date.now()
+    mark = asked().length
+    answer(info("connected", "iface=wwan0\noperator=Smoke\ntech=5G\nsignal=55\n"), () => {
+      changed("'SignalQuality': <(uint32 55, true)>")
+      changed("'AccessTechnologies': <uint32 32768>")
+    })
+    when(() => service.info.signal === "55", "a change of signal and technology is looked at", () => {
+      check("once, " + service.spacing + " ms after the last look, not a second after the change: " + (service.lastLook - saidAt) + " ms after",
+        [count("info", mark), service.lastLook - before >= service.spacing - 100, service.lastLook - saidAt >= 2000], [1, true, true])
+      const stateAt = Date.now()
+      mark = asked().length
+      answer(info("connected", "iface=wwan0\noperator=Smoke\ntech=5G\nsignal=60\n"), () => changed("'State': <11>"))
+      when(() => service.info.signal === "60", "a change of state just after is looked at", () => {
+        const took = Date.now() - stateAt
+        check("a second on, not spaced: " + took + " ms", [count("info", mark), took < 3000], [1, true])
+        stepDone()
+      })
     })
   }
 
@@ -255,6 +286,13 @@ ShellRoot {
     check("a message is no look at the modem", count("info", mark), 0)
     mark = asked().length
     say("/org/freedesktop/ModemManager1/Bearer/1: org.freedesktop.DBus.Properties.PropertiesChanged ('org.freedesktop.ModemManager1.Bearer', {'Stats': <{'rx-bytes': <uint64 4096>, 'tx-bytes': <uint64 512>, 'duration': <uint32 60>}>}, @as [])")
+    // As gdbus says them (checked against the real one on a private bus).
+    say(modemPath + ": org.freedesktop.DBus.Properties.PropertiesChanged ('org.freedesktop.ModemManager1.Modem.Location', {'Location': <{uint32 1: <'x'>}>}, @as [])")
+    say(modemPath + ": org.freedesktop.DBus.Properties.PropertiesChanged ('org.freedesktop.ModemManager1.Modem.Signal', {'Lte': <{'rssi': <-70.0>}>}, @as [])")
+    say(modemPath + ": org.freedesktop.ModemManager1.Modem.Time.NetworkTimeChanged ('2026-12-05T10:00:00+01',)")
+    say(modemPath + ": org.freedesktop.ModemManager1.Modem.Voice.CallAdded (objectpath '/org/freedesktop/ModemManager1/Call/1',)")
+    say("/org/freedesktop/ModemManager1/Call/1: org.freedesktop.DBus.Properties.PropertiesChanged ('org.freedesktop.ModemManager1.Call', {'State': <3>}, @as [])")
+    say(modemPath + ": org.freedesktop.DBus.Properties.PropertiesChanged ('org.freedesktop.ModemManager1.Modem.Firmware', {'UpdateSettings': <(uint32 0, @a{sv} {})>}, @as [])")
     when(() => count("meter wwan0", mark) >= 2, "two samples of the counter after the connection's byte counts are said", bearerSaid)
   }
 
@@ -262,7 +300,7 @@ ShellRoot {
   // bar shows nothing of them, and the counter is sampled from the
   // interface.
   function bearerSaid() {
-    check("the connection's byte counts are no look at the modem", count("info", mark), 0)
+    check("the connection's byte counts, the location, the signal's readings, the time, a call and the firmware are no look at the modem", count("info", mark), 0)
     answer(info("disabled", "radio=blocked\n"), () => changed("'State': <8>"))
     when(() => service.wwanState === "disabled" && !service.monitor.running, "mobile data turned off is read, and gdbus ends", off)
   }
