@@ -123,6 +123,7 @@ YML
 STRICT_TESTS=(
   "tests/qml/run|sway quickshell dbus python" # sway for the bar's panels; quickshell, built with Nova's patches (packaging/quickshell); dbus and python for a test's own bus and its stub app (tests/qml/stubs/dbus-app)
   "tests/unit/battery/info.bats|rust"
+  "tests/unit/cli/launch-browser.bats|rust" # cargo builds nova-launch, whose --words it runs
   "tests/unit/cli/launch-shell.bats|quickshell"
   "tests/unit/cli/patch-ram.bats|glibc en_US.UTF-8"
   "tests/unit/cli/x11-scale.bats|socat"

@@ -1,0 +1,89 @@
+#!/bin/bash
+
+# nova:summary=Where one of the user's folders is (Pictures, Videos, Downloads), and a file put into one
+# nova:args=<NAME> [home] | --publish <file> <folder> <name>
+# nova:hidden=true
+
+# nova-user-dir <NAME> [<home>]: the folder XDG_<NAME>_DIR names in
+# user-dirs.dirs (in ${XDG_CONFIG_HOME:-<home>/.config}, <home> being $HOME
+# unless one is given), else the folder of its usual name in the home:
+# PICTURES is ~/Pictures. The file is read as text, never run, as a shell
+# that sourced it would run it: a value is "$HOME/<path>", "$HOME" or a
+# whole path, as xdg-user-dirs-update writes it, the rest of it the very
+# characters written (a $(…) in a path is part of a folder's name, not a
+# command), and anything else (a value that starts with $(…) or `, a word
+# with no /) counts as none. An app that may write ~/.config (a Flatpak
+# given xdg-config) could otherwise run a command in every script that
+# sourced it.
+#
+# nova-user-dir --publish <file> <folder> <name>: <file>, made in a folder
+# of the caller's own, moved into <folder> as <name>, or as <name> with -2,
+# -3 … -100 before its extension when that is taken, then with a random
+# number there; prints where it went, or fails and leaves <file>. It
+# never goes over what is there, a file, a folder or a link an app that may
+# write the folder put there (mv -n -T: a rename that replaces nothing, or a
+# copy into a file it makes anew), and what it went to is not to be opened
+# by its name again: such an app may change it from then on.
+
+set -euo pipefail
+
+usage() {
+  echo "Usage: nova-user-dir <NAME> [home] | --publish <file> <folder> <name>" >&2
+  exit 2
+}
+
+publish() { # file folder name
+  local file=$1 folder=$2 name=$3 to n stem=$3 extension=''
+  if [[ $name == ?*.* ]]; then stem=${name%.*} extension=.${name##*.}; fi
+  # A tarball's extension is both: report-2.tar.gz.
+  if [[ $stem == ?*.tar ]]; then stem=${stem%.tar} extension=.tar$extension; fi
+  for ((n = 1; n <= 103; n++)); do
+    # The name, then -2 to -100, then three no app can foresee: one that put
+    # a hundred files at the names before does not keep it out.
+    if ((n == 1)); then
+      to=$folder/$name
+    elif ((n <= 100)); then
+      to=$folder/$stem-$n$extension
+    else
+      to=$folder/$stem-$(printf '%08x' "$SRANDOM")$extension
+    fi
+    # mv -n says nothing when the name is taken, and exits 0: the file still
+    # being where it was says so.
+    mv -n -T -- "$file" "$to" 2>/dev/null || true
+    if [[ ! -e $file && ! -L $file ]]; then
+      echo "$to"
+      return 0
+    fi
+  done
+  echo "nova-user-dir: could not put ${file##*/} into $folder" >&2
+  return 1
+}
+
+if [[ ${1:-} == --publish ]]; then
+  (($# == 4)) || usage
+  publish "$2" "$3" "$4"
+  exit
+fi
+
+(($# == 1 || $# == 2)) || usage
+key=$1 home=${2:-$HOME}
+case $key in
+  DESKTOP) usual=Desktop ;;
+  DOCUMENTS) usual=Documents ;;
+  DOWNLOAD) usual=Downloads ;;
+  MUSIC) usual=Music ;;
+  PICTURES) usual=Pictures ;;
+  PUBLICSHARE) usual=Public ;;
+  TEMPLATES) usual=Templates ;;
+  VIDEOS) usual=Videos ;;
+  *) usage ;;
+esac
+
+# The last line for the folder counts, as it would sourced.
+value=$(sed -n -E "s/^XDG_${key}_DIR=\"?([^\"]*)\"?\$/\\1/p" "${XDG_CONFIG_HOME:-$home/.config}/user-dirs.dirs" 2>/dev/null | tail -n 1) || true
+case $value in
+  '$HOME' | '$HOME/') echo "$home" ;;
+  '$HOME/'?*) echo "$home/${value#\$HOME/}" ;;
+  /*) echo "$value" ;;
+  *) echo "$home/$usual" ;;
+esac

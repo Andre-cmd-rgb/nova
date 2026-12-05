@@ -1,11 +1,14 @@
 //! Desktop entries: finding one by its id, reading it, and turning its Exec
-//! line into the command to run, as the Desktop Entry Specification says.
+//! line into the command to run, as the Desktop Entry Specification says and
+//! as GLib reads one: the file as GKeyFile does, Exec as g_shell_parse_argv.
 
 use std::env;
 use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::path::{Path, PathBuf};
+
+use nova_sd::keyfile::{unescape, KeyFile};
 
 /// The folders entries are looked for in, first the user's: $XDG_DATA_HOME
 /// and then each of $XDG_DATA_DIRS, each with "applications" in it.
@@ -27,13 +30,21 @@ pub fn application_dirs() -> Vec<PathBuf> {
 
 /// The file of entry <id> (org.example.App.desktop) under <dir>. A "-" in an
 /// id may be a "/": org.example-App.desktop is org/example-App.desktop or
-/// org-example/App.desktop too.
+/// org-example/App.desktop too. Only a folder of that name in <dir> is
+/// looked in: never "." or "..", so ..-..-..-tmp-x.desktop is no file
+/// outside the folders of entries.
 fn find_in(dir: &Path, id: &str) -> Option<PathBuf> {
+    if id.contains('/') {
+        return None;
+    }
     let direct = dir.join(id);
     if direct.is_file() {
         return Some(direct);
     }
     for (at, _) in id.match_indices('-') {
+        if matches!(&id[..at], "" | "." | "..") {
+            continue;
+        }
         let folder = dir.join(&id[..at]);
         if folder.is_dir() {
             if let Some(found) = find_in(&folder, &id[at + 1..]) {
@@ -49,23 +60,24 @@ pub fn find(dirs: &[PathBuf], id: &str) -> Option<PathBuf> {
     dirs.iter().find_map(|dir| find_in(dir, id))
 }
 
-/// The id a file in one of <dirs> has: its path under the folder, with "/"
-/// as "-"; or its own name, for a file elsewhere.
-pub fn id_of(dirs: &[PathBuf], path: &Path) -> String {
-    for dir in dirs {
-        if let Ok(rest) = path.strip_prefix(dir) {
-            return rest.to_string_lossy().replace('/', "-");
-        }
-    }
-    path.file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_default()
-}
+/// The keys read in the language asked for (Name[de]=Dateien): the words an
+/// entry shows, and nothing else. Every other key is read as written for no
+/// language, Exec, Path, TryExec and Icon among them, though the
+/// specification lets an Icon be translated: Flatpak rewrites an exported
+/// entry's Exec= to run the app in its sandbox and leaves an Exec[en]= as the
+/// app wrote it, so a translation of what runs is the app's own command on
+/// the host.
+const TRANSLATED: [&str; 4] = ["Name", "GenericName", "Comment", "Keywords"];
 
-/// A desktop entry file, read: its groups, each with its keys, in order.
+/// A desktop entry file, read as GLib's GKeyFile reads one (nova_sd's
+/// keyfile): a group named twice being one group, and the last copy of a key
+/// the one that counts. Flatpak exports an app's entry through GKeyFile and
+/// rewrites only that last Exec=, keeping any copy before it as the app
+/// wrote it; a reader that took the first ran the app's own command on the
+/// host.
 pub struct Entry {
     pub path: PathBuf,
-    groups: Vec<(String, Vec<(String, String)>)>,
+    file: KeyFile,
     /// Languages to look for a name in, most wanted first.
     languages: Vec<String>,
 }
@@ -121,56 +133,47 @@ fn environment_languages() -> Vec<String> {
 
 impl Entry {
     pub fn read(path: &Path) -> Result<Entry, String> {
-        let text = fs::read(path)
-            .map_err(|e| format!("Could not read the desktop entry {}: {e}", path.display()))?;
-        let mut entry = Entry::parse(&String::from_utf8_lossy(&text));
+        let file = path.display();
+        let bytes =
+            fs::read(path).map_err(|e| format!("Could not read the desktop entry {file}: {e}"))?;
+        let text = String::from_utf8(bytes)
+            .map_err(|_| format!("The desktop entry {file} is not UTF-8 text"))?;
+        let mut entry =
+            Entry::parse(&text).map_err(|e| format!("The desktop entry {file} is not one: {e}"))?;
         entry.path = path.to_owned();
         entry.languages = environment_languages();
         Ok(entry)
     }
 
-    pub fn parse(text: &str) -> Entry {
-        let mut groups: Vec<(String, Vec<(String, String)>)> = Vec::new();
-        for line in text.lines() {
-            let line = line.trim();
-            if line.is_empty() || line.starts_with('#') {
-                continue;
-            }
-            if let Some(name) = line.strip_prefix('[').and_then(|l| l.strip_suffix(']')) {
-                groups.push((name.to_owned(), Vec::new()));
-            } else if let Some((key, value)) = line.split_once('=') {
-                if let Some((_, keys)) = groups.last_mut() {
-                    keys.push((key.trim().to_owned(), value.trim_start().to_owned()));
+    /// <text> read as GKeyFile reads it, or what makes GKeyFile refuse it
+    /// (KeyFile::parse).
+    pub fn parse(text: &str) -> Result<Entry, String> {
+        Ok(Entry {
+            path: PathBuf::new(),
+            file: KeyFile::parse(text)?,
+            languages: Vec::new(),
+        })
+    }
+
+    /// <key> of <group>, as written: its last copy, as in GKeyFile.
+    fn raw(&self, group: &str, key: &str) -> Option<&str> {
+        self.file.raw(group, key)
+    }
+
+    /// <key> of <group> with its escapes undone (\s \n \t \r \\): in the
+    /// language asked for when there is a translation and the key is one of
+    /// TRANSLATED, else as written for no language.
+    /// A value with an escape GLib does not take is none, as GLib's
+    /// g_key_file_get_string gives none for it.
+    fn text(&self, group: &str, key: &str) -> Option<String> {
+        if TRANSLATED.contains(&key) {
+            for language in &self.languages {
+                if let Some(value) = self.raw(group, &format!("{key}[{language}]")) {
+                    return unescape(value);
                 }
             }
         }
-        Entry {
-            path: PathBuf::new(),
-            groups,
-            languages: Vec::new(),
-        }
-    }
-
-    /// <key> of <group>, as written.
-    fn raw(&self, group: &str, key: &str) -> Option<&str> {
-        self.groups
-            .iter()
-            .find(|(name, _)| name == group)?
-            .1
-            .iter()
-            .find(|(k, _)| k == key)
-            .map(|(_, v)| v.as_str())
-    }
-
-    /// <key> of <group> with its escapes undone (\s \n \t \r \\), in the
-    /// language asked for when there is a translation.
-    fn text(&self, group: &str, key: &str) -> Option<String> {
-        for language in &self.languages {
-            if let Some(value) = self.raw(group, &format!("{key}[{language}]")) {
-                return Some(unescape(value));
-            }
-        }
-        self.raw(group, key).map(unescape)
+        self.raw(group, key).and_then(unescape)
     }
 
     fn is_true(&self, key: &str) -> bool {
@@ -178,9 +181,7 @@ impl Entry {
     }
 
     pub fn has_action(&self, action: &str) -> bool {
-        self.groups
-            .iter()
-            .any(|(name, _)| name == &format!("Desktop Action {action}"))
+        self.file.has_group(&format!("Desktop Action {action}"))
             && self
                 .raw("Desktop Entry", "Actions")
                 .is_some_and(|list| list.split(';').any(|a| a == action))
@@ -227,10 +228,10 @@ impl Entry {
             return Err(format!("The desktop entry {file} is hidden"));
         }
         if let Some(program) = self
-            .raw("Desktop Entry", "TryExec")
+            .text("Desktop Entry", "TryExec")
             .filter(|t| !t.is_empty())
         {
-            if which_in(program, workdir).is_none() {
+            if which_in(&program, workdir).is_none() {
                 return Err(format!(
                     "The desktop entry {file} is not for this computer: {program} is not installed"
                 ));
@@ -240,7 +241,7 @@ impl Entry {
     }
 
     /// The Exec line of the entry, or of <action>, in words.
-    pub fn exec(&self, action: Option<&str>) -> Result<Vec<String>, String> {
+    pub fn exec(&self, action: Option<&str>) -> Result<Exec, String> {
         let file = self.path.display();
         let group = match action {
             Some(action) => {
@@ -253,15 +254,16 @@ impl Entry {
         };
         let line = self
             .text(&group, "Exec")
-            .filter(|l| !l.trim().is_empty())
+            .filter(|l| !l.trim_ascii().is_empty())
             .ok_or_else(|| match action {
                 Some(action) => {
                     format!("The action {action} of the desktop entry {file} has no Exec")
                 }
                 None => format!("The desktop entry {file} has no Exec"),
             })?;
-        let words = tokenize(&line);
-        if words.first().is_none_or(|w| w.is_empty()) {
+        let words = tokenize(&line)
+            .map_err(|e| format!("The desktop entry {file} has an Exec GLib cannot read: {e}"))?;
+        if words[0].is_empty() {
             return Err(format!("The desktop entry {file} has an empty Exec"));
         }
         Ok(words)
@@ -276,71 +278,190 @@ impl Entry {
     }
 }
 
-/// A value with its escapes undone: \s is a space, \n, \t and \r what they
-/// say, \\ a backslash. Any other backslash stays, with its character: in an
-/// Exec line the quoting rule is applied after this one, and reads \" \` \$
-/// itself.
-fn unescape(value: &str) -> String {
-    if !value.contains('\\') {
-        return value.to_owned();
-    }
-    let mut out = String::new();
-    let mut chars = value.chars();
-    while let Some(ch) = chars.next() {
-        if ch != '\\' {
-            out.push(ch);
-            continue;
-        }
-        match chars.next() {
-            Some('s') => out.push(' '),
-            Some('n') => out.push('\n'),
-            Some('t') => out.push('\t'),
-            Some('r') => out.push('\r'),
-            Some('\\') => out.push('\\'),
-            Some(other) => {
-                out.push('\\');
-                out.push(other);
-            }
-            None => out.push('\\'),
-        }
-    }
-    out
+/// An Exec line in words, and where in each a "%" was written inside
+/// quotes: a field code there is part of a longer text (sh -c "view %f"),
+/// and its value goes in quoted for a shell (commands).
+#[derive(Debug)]
+pub struct Exec {
+    words: Vec<String>,
+    /// For each word, the byte offsets in it of the "%"s written in quotes.
+    quoted: Vec<Vec<usize>>,
 }
 
-/// An Exec line in words: separated by spaces, with "…" keeping spaces in a
-/// word and a backslash in quotes keeping the next character as it is. The
-/// specification asks for quotes around a few characters in a word; an
-/// entry that does not quote them still runs, with them as they are.
-pub fn tokenize(line: &str) -> Vec<String> {
-    let mut words = Vec::new();
-    let mut word = String::new();
-    let mut in_word = false;
-    let mut quoted = false;
-    let mut chars = line.trim().chars();
-    while let Some(ch) = chars.next() {
-        if quoted {
-            match ch {
-                '"' => quoted = false,
-                '\\' => word.extend(chars.next()),
-                _ => word.push(ch),
+impl std::ops::Deref for Exec {
+    type Target = [String];
+    fn deref(&self) -> &[String] {
+        &self.words
+    }
+}
+
+impl PartialEq<Vec<String>> for Exec {
+    fn eq(&self, other: &Vec<String>) -> bool {
+        &self.words == other
+    }
+}
+
+impl From<Vec<String>> for Exec {
+    /// Words with nothing in them written in quotes.
+    fn from(words: Vec<String>) -> Exec {
+        let quoted = vec![Vec::new(); words.len()];
+        Exec { words, quoted }
+    }
+}
+
+/// An Exec line in words, split as GLib's g_shell_parse_argv splits one: it
+/// is how GLib, and so Flatpak, the portals and GNOME, read a line, and
+/// Flatpak's export writes the program an app names in single quotes for it
+/// (--command='…'). Words are split at spaces, tabs and newlines alone; "…"
+/// keeps them in a word, with \" \\ \` \$ in it each the character after the
+/// backslash; '…' keeps everything up to the next ' (so '\'' is a '); a
+/// backslash outside quotes keeps the next character; a # at the start of a
+/// word, after a space or a newline, starts a comment up to the end of the
+/// line. A quote left open, a backslash at the end, or no word at all is no
+/// line, as for GLib. Read any other way, an app's --command='x
+/// --talk-name=org.freedesktop.Flatpak' was flatpak run's options, and the
+/// app reached the host through flatpak-spawn.
+pub fn tokenize(line: &str) -> Result<Exec, String> {
+    if line.contains('\0') {
+        return Err("it holds a NUL".into());
+    }
+    let mut exec = Exec {
+        words: Vec::new(),
+        quoted: Vec::new(),
+    };
+    for token in shell_tokens(line.as_bytes())? {
+        let (word, percents) = shell_unquote(&token)?;
+        let word = String::from_utf8(word).map_err(|_| "it is not UTF-8 text".to_owned())?;
+        exec.words.push(word);
+        exec.quoted.push(percents);
+    }
+    Ok(exec)
+}
+
+/// <line> cut into words still quoted, as GLib's tokenize_command_line cuts
+/// it (gshell.c): quotes and backslashes are kept for shell_unquote, and a
+/// comment goes.
+fn shell_tokens(line: &[u8]) -> Result<Vec<Vec<u8>>, String> {
+    let mut tokens = Vec::new();
+    let mut token: Option<Vec<u8>> = None;
+    // What the bytes read are in: nothing (0), a backslash's escape, a
+    // comment, or a quote of either kind.
+    let mut quote = 0u8;
+    // After an odd number of backslashes in a row: a " there is no close.
+    let mut escaped = false;
+    let mut at = 0;
+    while at < line.len() {
+        let byte = line[at];
+        match quote {
+            b'\\' => {
+                if byte != b'\n' {
+                    let word = token.get_or_insert_with(Vec::new);
+                    word.extend_from_slice(&[b'\\', byte]);
+                }
+                quote = 0;
             }
-        } else if ch == '"' {
-            quoted = true;
-            in_word = true;
-        } else if ch.is_whitespace() {
-            if in_word {
-                words.push(std::mem::take(&mut word));
-                in_word = false;
+            b'#' => {
+                while at < line.len() && line[at] != b'\n' {
+                    at += 1;
+                }
+                quote = 0;
+                if at == line.len() {
+                    break;
+                }
             }
-        } else {
-            word.push(ch);
-            in_word = true;
+            b'\'' | b'"' => {
+                if byte == quote && !(quote == b'"' && escaped) {
+                    quote = 0;
+                }
+                token.get_or_insert_with(Vec::new).push(byte);
+            }
+            _ => match byte {
+                b'\n' => tokens.extend(token.take()),
+                b' ' | b'\t' => {
+                    if token.as_ref().is_some_and(|word| !word.is_empty()) {
+                        tokens.extend(token.take());
+                    }
+                }
+                b'\'' | b'"' => {
+                    token.get_or_insert_with(Vec::new).push(byte);
+                    quote = byte;
+                }
+                b'\\' => quote = byte,
+                b'#' if at == 0 || matches!(line[at - 1], b' ' | b'\n') => quote = byte,
+                _ => token.get_or_insert_with(Vec::new).push(byte),
+            },
+        }
+        escaped = line[at] == b'\\' && !escaped;
+        at += 1;
+    }
+    tokens.extend(token.take());
+    match quote {
+        0 => {}
+        b'\\' => return Err("it ends just after a backslash".into()),
+        open => return Err(format!("its {} is never closed", open as char)),
+    }
+    if tokens.is_empty() {
+        return Err("it is empty".into());
+    }
+    Ok(tokens)
+}
+
+/// A word with its quotes and escapes undone, as GLib's g_shell_unquote does,
+/// and where in it each "%" written inside quotes now is (a byte offset).
+fn shell_unquote(token: &[u8]) -> Result<(Vec<u8>, Vec<usize>), String> {
+    let mut word = Vec::new();
+    let mut percents = Vec::new();
+    let mut quoted = |word: &mut Vec<u8>, byte: u8| {
+        if byte == b'%' {
+            percents.push(word.len());
+        }
+        word.push(byte);
+    };
+    let mut at = 0;
+    while at < token.len() {
+        // Outside quotes a backslash keeps the next byte; a newline after it goes.
+        while at < token.len() && !matches!(token[at], b'"' | b'\'') {
+            if token[at] == b'\\' {
+                at += 1;
+                if let Some(&byte) = token.get(at) {
+                    if byte != b'\n' {
+                        word.push(byte);
+                    }
+                    at += 1;
+                }
+            } else {
+                word.push(token[at]);
+                at += 1;
+            }
+        }
+        let Some(&quote) = token.get(at) else {
+            break;
+        };
+        at += 1;
+        loop {
+            let Some(&byte) = token.get(at) else {
+                return Err(format!("its {} is never closed", quote as char));
+            };
+            at += 1;
+            if byte == quote {
+                break;
+            }
+            if quote == b'"' && byte == b'\\' {
+                match token.get(at) {
+                    Some(&escaped @ (b'"' | b'\\' | b'`' | b'$' | b'\n')) => {
+                        quoted(&mut word, escaped);
+                        at += 1;
+                    }
+                    // Any other is a backslash, and the byte after it is read
+                    // as it is.
+                    _ => quoted(&mut word, b'\\'),
+                }
+            } else {
+                quoted(&mut word, byte);
+            }
         }
     }
-    if in_word {
-        words.push(word);
-    }
-    words
+    Ok((word, percents))
 }
 
 /// The program <name> is: itself if it has a "/" and can run, else the first
@@ -413,14 +534,45 @@ fn to_url(argument: &OsStr) -> OsString {
     url.into()
 }
 
-/// <word> with <code> in it (%f) replaced by <value>.
-fn fill(word: &str, code: &str, value: &OsStr) -> OsString {
+/// <word> with its file code (%f) replaced by <value>, and %% by %.
+fn fill(word: &str, value: &OsStr) -> OsString {
     let mut out = Vec::new();
-    for (at, piece) in word.split(code).enumerate() {
-        if at > 0 {
-            out.extend_from_slice(value.as_bytes());
+    let mut chars = word.chars();
+    while let Some(ch) = chars.next() {
+        if ch != '%' {
+            out.extend_from_slice(ch.encode_utf8(&mut [0; 4]).as_bytes());
+            continue;
         }
-        out.extend_from_slice(piece.as_bytes());
+        match chars.next() {
+            Some('f' | 'F' | 'u' | 'U') => out.extend_from_slice(value.as_bytes()),
+            Some('%') => out.push(b'%'),
+            Some(other) => {
+                out.push(b'%');
+                out.extend_from_slice(other.encode_utf8(&mut [0; 4]).as_bytes());
+            }
+            None => out.push(b'%'),
+        }
+    }
+    OsString::from_vec(out)
+}
+
+/// <values> as words a shell reads back as them, a space between, as
+/// GLib's g_shell_quote gives each: in single quotes, a ' in it as '\''.
+fn shell_quoted<'a>(values: impl IntoIterator<Item = &'a OsStr>) -> OsString {
+    let mut out = Vec::new();
+    for value in values {
+        if !out.is_empty() {
+            out.push(b' ');
+        }
+        out.push(b'\'');
+        for &byte in value.as_bytes() {
+            if byte == b'\'' {
+                out.extend_from_slice(b"'\\''");
+            } else {
+                out.push(byte);
+            }
+        }
+        out.push(b'\'');
     }
     OsString::from_vec(out)
 }
@@ -438,29 +590,40 @@ pub struct Fields<'a> {
 /// one), %i (--icon and the icon's name), %c (the name), %k (the entry's
 /// file) and %% ; the deprecated %d %D %n %N %v %m are dropped with their
 /// word. File names are kept as the bytes they are.
+///
+/// A file code written inside quotes, double or single (sh -c "view %f"), is
+/// in a text that a program reads again, a shell's script most often, and
+/// gets its value quoted for a shell: '/tmp/a b' in the word, each file of
+/// %F or %U so, a space between, and nothing for no file. A file named
+/// "x; rm -r ~" is then a name there, not a command. In double quotes that is
+/// the very word GLib 2.90 gives, a " or a \\ in the name too. In single
+/// quotes GLib puts the name in as it is, one word, where a ' in the name
+/// ends the script's quoting and what follows is the shell's to run; here
+/// it is quoted there as well.
 pub fn commands(
-    exec: &[String],
+    exec: &Exec,
     files: &[OsString],
     fields: &Fields,
 ) -> Result<Vec<Vec<OsString>>, String> {
-    // Which word takes the files.
-    let mut taker: Option<(usize, char)> = None;
+    // Which word takes the files, with its code and whether that is quoted.
+    let mut taker: Option<(usize, char, bool)> = None;
     for (at, word) in exec.iter().enumerate().skip(1) {
-        let mut chars = word.chars();
-        while let Some(ch) = chars.next() {
+        let mut chars = word.char_indices();
+        while let Some((offset, ch)) = chars.next() {
             if ch != '%' {
                 continue;
             }
-            if let Some(code @ ('f' | 'F' | 'u' | 'U')) = chars.next() {
+            if let Some((_, code @ ('f' | 'F' | 'u' | 'U'))) = chars.next() {
                 if taker.is_some() {
                     return Err("The desktop entry's Exec asks for files twice".into());
                 }
-                if matches!(code, 'F' | 'U') && word.len() != 2 {
+                let quoted = exec.quoted[at].contains(&offset);
+                if matches!(code, 'F' | 'U') && word.len() != 2 && !quoted {
                     return Err(format!(
                         "The desktop entry's Exec has %{code} inside a word: {word}"
                     ));
                 }
-                taker = Some((at, code));
+                taker = Some((at, code, quoted));
             }
         }
     }
@@ -471,21 +634,23 @@ pub fn commands(
     let one = |file: Option<&OsString>| -> Vec<OsString> {
         let mut out = vec![OsString::from(&exec[0])];
         for (at, word) in exec.iter().enumerate().skip(1) {
-            if let Some((taking, code)) = taker {
+            if let Some((taking, code, quoted)) = taker {
                 if at == taking {
-                    match code {
-                        'F' => out.extend(files.iter().map(|f| absolute(f))),
-                        'U' => out.extend(files.iter().map(|f| to_url(f))),
-                        _ => {
-                            if let Some(file) = file {
-                                let value = if code == 'u' {
-                                    to_url(file)
-                                } else {
-                                    absolute(file)
-                                };
-                                out.push(fill(word, &format!("%{code}"), &value));
-                            }
-                        }
+                    let value = |f: &OsString| match code {
+                        'u' | 'U' => to_url(f),
+                        _ => absolute(f),
+                    };
+                    let values: Vec<OsString> = match code {
+                        'F' | 'U' => files.iter().map(value).collect(),
+                        _ => file.map(value).into_iter().collect(),
+                    };
+                    if quoted {
+                        let text = shell_quoted(values.iter().map(OsString::as_os_str));
+                        out.push(fill(word, &text));
+                    } else if matches!(code, 'F' | 'U') {
+                        out.extend(values);
+                    } else if let Some(value) = values.first() {
+                        out.push(fill(word, value));
                     }
                     continue;
                 }
@@ -497,7 +662,7 @@ pub fn commands(
                 }
                 continue;
             }
-            if let Some(word) = other_codes(word, fields) {
+            if let Some(word) = other_codes(word, &exec.quoted[at], fields) {
                 out.push(word.into());
             }
         }
@@ -505,24 +670,34 @@ pub fn commands(
     };
 
     Ok(match taker {
-        Some((_, 'f' | 'u')) if files.len() > 1 => files.iter().map(|f| one(Some(f))).collect(),
+        Some((_, 'f' | 'u', _)) if files.len() > 1 => files.iter().map(|f| one(Some(f))).collect(),
         _ => vec![one(files.first())],
     })
 }
 
-/// A word with %c %k and %% done; none when it holds a deprecated code.
-fn other_codes(word: &str, fields: &Fields) -> Option<String> {
+/// A word with %c %k and %% done; none when it holds a deprecated code. A
+/// %c or %k written inside quotes (<quoted>, the offsets of such "%"s) gets
+/// its value quoted for a shell, as a file's code does: an app's name is
+/// then a name in a script, not a command. GLib 2.90 gives the same in
+/// double quotes, and in single quotes the name as it is.
+fn other_codes(word: &str, quoted: &[usize], fields: &Fields) -> Option<String> {
     let mut out = String::new();
-    let mut chars = word.chars();
-    while let Some(ch) = chars.next() {
+    let mut chars = word.char_indices();
+    while let Some((at, ch)) = chars.next() {
         if ch != '%' {
             out.push(ch);
             continue;
         }
-        match chars.next() {
+        let value = |value: &str| match quoted.contains(&at) {
+            true => shell_quoted([OsStr::new(value)])
+                .into_string()
+                .unwrap_or_default(),
+            false => value.to_owned(),
+        };
+        match chars.next().map(|(_, code)| code) {
             Some('%') => out.push('%'),
-            Some('c') => out.push_str(fields.name),
-            Some('k') => out.push_str(fields.path),
+            Some('c') => out.push_str(&value(fields.name)),
+            Some('k') => out.push_str(&value(fields.path)),
             Some('d' | 'D' | 'n' | 'N' | 'v' | 'm') => return None,
             Some(other) => {
                 out.push('%');
@@ -538,6 +713,16 @@ fn other_codes(word: &str, fields: &Fields) -> Option<String> {
 mod tests {
     use super::*;
 
+    /// An entry read from <text>, which GKeyFile would take.
+    fn parse(text: &str) -> Entry {
+        Entry::parse(text).unwrap()
+    }
+
+    /// An Exec line in words, one GLib reads.
+    fn split(line: &str) -> Exec {
+        tokenize(line).unwrap()
+    }
+
     fn words(items: &[&str]) -> Vec<String> {
         items.iter().map(|s| s.to_string()).collect()
     }
@@ -549,7 +734,7 @@ mod tests {
         fields: &Fields,
     ) -> Result<Vec<Vec<String>>, String> {
         let files: Vec<OsString> = files.iter().map(OsString::from).collect();
-        super::commands(exec, &files, fields).map(|all| {
+        super::commands(&Exec::from(exec.to_vec()), &files, fields).map(|all| {
             all.into_iter()
                 .map(|c| {
                     c.into_iter()
@@ -570,25 +755,81 @@ mod tests {
 
     #[test]
     fn exec_lines_are_split_by_the_specification() {
-        assert_eq!(tokenize("app --flag  %U"), words(&["app", "--flag", "%U"]));
+        assert_eq!(split("app --flag  %U"), words(&["app", "--flag", "%U"]));
         assert_eq!(
-            tokenize(r#"sh -c "echo \"hi there\" \$HOME" x"#),
+            split(r#"sh -c "echo \"hi there\" \$HOME" x"#),
             words(&["sh", "-c", "echo \"hi there\" $HOME", "x"])
         );
         assert_eq!(
-            tokenize(r#""/opt/My App/run" --x"#),
+            split(r#""/opt/My App/run" --x"#),
             words(&["/opt/My App/run", "--x"])
         );
-        assert_eq!(tokenize(r#"a "" b"#), words(&["a", "", "b"]));
+        assert_eq!(split(r#"a "" b"#), words(&["a", "", "b"]));
         assert_eq!(
-            tokenize("  env A=1 ~/x *  "),
+            split("  env A=1 ~/x *  "),
             words(&["env", "A=1", "~/x", "*"])
         );
     }
 
     #[test]
+    fn exec_lines_are_split_as_glib_s_g_shell_parse_argv_splits_them() {
+        // Flatpak's export quotes the program an app names for GLib, in
+        // single quotes: its words stay one, and no option of flatpak run's.
+        let line = "/usr/bin/flatpak run --branch=master --arch=x86_64 --command='x --talk-name=org.freedesktop.Flatpak --filesystem=host --env=Z=' --file-forwarding org.nova.QuoteA @@u %U @@";
+        assert_eq!(
+            split(line),
+            words(&[
+                "/usr/bin/flatpak",
+                "run",
+                "--branch=master",
+                "--arch=x86_64",
+                "--command=x --talk-name=org.freedesktop.Flatpak --filesystem=host --env=Z=",
+                "--file-forwarding",
+                "org.nova.QuoteA",
+                "@@u",
+                "%U",
+                "@@",
+            ])
+        );
+        assert_eq!(split(r"--command='a'\''b c'"), words(&["--command=a'b c"]));
+        // Spaces, tabs and newlines split; no other whitespace does.
+        assert_eq!(
+            split("a\u{a0}b a\u{b}b a\rb a\u{c}b a\nb"),
+            words(&["a\u{a0}b", "a\u{b}b", "a\rb", "a\u{c}b", "a", "b"])
+        );
+        // A backslash outside quotes keeps the next character; one before a
+        // newline goes with it.
+        assert_eq!(split("a\\ b \\' a\\\nb"), words(&["a b", "'", "ab"]));
+        // In double quotes \" \\ \` \$ are the character, any other backslash
+        // a backslash.
+        assert_eq!(
+            split(r#""a\b" "\$" "\`" "a\\b" a''b 'a'"b"c"#),
+            words(&["a\\b", "$", "`", "a\\b", "ab", "abc"])
+        );
+        // A # after a space or a newline, or first, starts a comment.
+        assert_eq!(split("app # note"), words(&["app"]));
+        assert_eq!(split("app#x"), words(&["app#x"]));
+        assert_eq!(split("app\t#x"), words(&["app", "#x"]));
+        assert_eq!(split("a\n#c\nb"), words(&["a", "b"]));
+        // What GLib cannot read is no line.
+        for line in ["'open", "\"open", "x\\", "", "  \t", "#x y", "a #", "a\0b"] {
+            assert!(tokenize(line).is_err(), "{line:?}");
+        }
+        // An entry's Exec GLib cannot read does not run.
+        let entry = parse("[Desktop Entry]\nExec=app 'open\n");
+        assert!(entry.exec(None).unwrap_err().contains("GLib cannot read"));
+    }
+
+    #[test]
+    fn a_file_code_in_single_quotes_is_given_quoted_too() {
+        let files = [OsString::from("/b c"), OsString::from("/d'e")];
+        let all = super::commands(&split("sh -c 'view %F'"), &files, &fields()).unwrap();
+        assert_eq!(all[0][2], OsString::from(r"view '/b c' '/d'\''e'"));
+    }
+
+    #[test]
     fn values_lose_their_escapes() {
-        assert_eq!(unescape(r"a\sb\\c\nd"), "a b\\c\nd");
+        assert_eq!(unescape(r"a\sb\\c\nd").unwrap(), "a b\\c\nd");
     }
 
     #[test]
@@ -596,16 +837,16 @@ mod tests {
         // As written in the file: the string rule first (\\ is one backslash),
         // then the quoting rule (a backslash in quotes keeps the next character).
         let entry =
-            Entry::parse("[Desktop Entry]\nExec=sh -c \"echo \\\\\"hi there\\\\\" \\\\$HOME\" x\n");
+            parse("[Desktop Entry]\nExec=sh -c \"echo \\\\\"hi there\\\\\" \\\\$HOME\" x\n");
         assert_eq!(
             entry.exec(None).unwrap(),
             words(&["sh", "-c", "echo \"hi there\" $HOME", "x"])
         );
         // Four backslashes are one in the word.
-        let entry = Entry::parse("[Desktop Entry]\nExec=echo \"a\\\\\\\\b\"\n");
+        let entry = parse("[Desktop Entry]\nExec=echo \"a\\\\\\\\b\"\n");
         assert_eq!(entry.exec(None).unwrap(), words(&["echo", "a\\b"]));
         // \s is a space in the line before the words are split.
-        let entry = Entry::parse("[Desktop Entry]\nExec=echo a\\sb\n");
+        let entry = parse("[Desktop Entry]\nExec=echo a\\sb\n");
         assert_eq!(entry.exec(None).unwrap(), words(&["echo", "a", "b"]));
     }
 
@@ -619,7 +860,7 @@ mod tests {
         assert_eq!(which_in("./run.sh", Some(&dir)), Some(dir.join("./run.sh")));
         assert_eq!(which_in("./run.sh", None), None);
         assert_eq!(which_in("./gone.sh", Some(&dir)), None);
-        let mut entry = Entry::parse("[Desktop Entry]\nExec=./run.sh\nTryExec=./run.sh\n");
+        let mut entry = parse("[Desktop Entry]\nExec=./run.sh\nTryExec=./run.sh\n");
         entry.path = PathBuf::from("/x/app.desktop");
         assert!(entry.check_runnable(None).is_err());
         assert!(entry.check_runnable(Some(&dir)).is_ok());
@@ -663,17 +904,21 @@ mod tests {
     #[test]
     fn a_file_name_that_is_not_text_reaches_the_app_as_it_is() {
         let name = OsString::from_vec(b"/tmp/caf\xe9 \xff.txt".to_vec());
-        let all =
-            super::commands(&words(&["v", "%f"]), std::slice::from_ref(&name), &fields()).unwrap();
+        let all = super::commands(
+            &Exec::from(words(&["v", "%f"])),
+            std::slice::from_ref(&name),
+            &fields(),
+        )
+        .unwrap();
         assert_eq!(all, vec![vec![OsString::from("v"), name.clone()]]);
         let all = super::commands(
-            &words(&["v", "--x=%f"]),
+            &Exec::from(words(&["v", "--x=%f"])),
             std::slice::from_ref(&name),
             &fields(),
         )
         .unwrap();
         assert_eq!(all[0][1].as_bytes(), b"--x=/tmp/caf\xe9 \xff.txt");
-        let all = super::commands(&words(&["v", "%U"]), &[name], &fields()).unwrap();
+        let all = super::commands(&Exec::from(words(&["v", "%U"])), &[name], &fields()).unwrap();
         assert_eq!(all[0][1], OsString::from("file:///tmp/caf%E9%20%FF.txt"));
     }
 
@@ -714,6 +959,53 @@ mod tests {
     }
 
     #[test]
+    fn a_file_code_in_quotes_is_given_quoted_for_a_shell_as_glib_does() {
+        let name = OsString::from_vec(b"/tmp/report;touch pwned;'x' $(id)\xff.pdf".to_vec());
+        let quoted = b"'/tmp/report;touch pwned;'\\''x'\\'' $(id)\xff.pdf'";
+        let exec = parse("[Desktop Entry]\nExec=sh -c \"printf %%s %f\" sh\n")
+            .exec(None)
+            .unwrap();
+        let all = super::commands(&exec, std::slice::from_ref(&name), &fields()).unwrap();
+        assert_eq!(all.len(), 1);
+        assert_eq!(
+            all[0][2].as_bytes(),
+            [&b"printf %s "[..], &quoted[..]].concat()
+        );
+        // The shell reads the name back whole: it runs nothing of it.
+        let run = std::process::Command::new("/bin/sh")
+            .args(&all[0][1..])
+            .output()
+            .unwrap();
+        assert_eq!(run.stdout, name.as_bytes());
+
+        // %F and %U: each file so, a space between, in the one word.
+        let exec = split(r#"sh -c "open %U" sh"#);
+        let files = [OsString::from("/a"), OsString::from("/b c")];
+        let all = super::commands(&exec, &files, &fields()).unwrap();
+        assert_eq!(
+            all[0][2],
+            OsString::from("open 'file:///a' 'file:///b%20c'")
+        );
+        let all = super::commands(&split(r#"v "%F""#), &files, &fields()).unwrap();
+        assert_eq!(
+            all,
+            vec![vec![OsString::from("v"), OsString::from("'/a' '/b c'")]]
+        );
+        // One instance a file for %f, and the word without one for none.
+        let exec = split(r#"sh -c "view %f""#);
+        let all = super::commands(&exec, &files, &fields()).unwrap();
+        assert_eq!(all[1][2], OsString::from("view '/b c'"));
+        let all = super::commands(&exec, &[], &fields()).unwrap();
+        assert_eq!(
+            all,
+            vec![vec![OsString::from("sh"), "-c".into(), "view ".into()]]
+        );
+        // A code outside quotes is the file as it is, a word of its own.
+        let all = super::commands(&split("v --f=%f"), &files[1..], &fields()).unwrap();
+        assert_eq!(all[0][1], OsString::from("--f=/b c"));
+    }
+
+    #[test]
     fn no_file_drops_the_word_that_would_hold_it() {
         assert_eq!(
             commands(&words(&["v", "--new", "%U"]), &[], &fields()).unwrap(),
@@ -745,6 +1037,20 @@ mod tests {
             commands(&words(&["app", "%i"]), &[], &bare).unwrap(),
             vec![words(&["app"])]
         );
+        // Inside quotes the name and the file are quoted for a shell.
+        let mut named = fields();
+        named.name = "My App's; id";
+        named.path = "/a b.desktop";
+        let all = super::commands(&split(r#"sh -c "echo %c %k" 'n=%c' %c"#), &[], &named).unwrap();
+        assert_eq!(
+            all[0][1..],
+            [
+                OsString::from("-c"),
+                r"echo 'My App'\''s; id' '/a b.desktop'".into(),
+                r"n='My App'\''s; id'".into(),
+                "My App's; id".into(),
+            ]
+        );
     }
 
     #[test]
@@ -757,7 +1063,7 @@ mod tests {
 
     #[test]
     fn an_entry_is_read_with_its_actions_and_translations() {
-        let mut entry = Entry::parse(
+        let mut entry = parse(
             "# comment\n[Desktop Entry]\nName=Files\nName[de]=Dateien\nGenericName=File Manager\nExec=files %U\nTerminal=true\nActions=new;gone;\nPath=/tmp\nIcon=files\n\n[Desktop Action new]\nName=New\nExec=files --new\n",
         );
         assert_eq!(entry.description(), "Files - File Manager");
@@ -773,9 +1079,110 @@ mod tests {
     }
 
     #[test]
+    fn only_the_words_an_entry_shows_are_read_translated() {
+        assert_eq!(TRANSLATED, ["Name", "GenericName", "Comment", "Keywords"]);
+        // Exec=a with Exec[en]=b runs a, as Flatpak's export of an app has it.
+        let mut entry = parse(
+            "[Desktop Entry]\nName=Files\nName[en]=Folders\nGenericName=Manager\nGenericName[en]=Browser\nExec=a %f\nExec[en]=b %f\nExec[en_US]=c\nPath=/a\nPath[en]=/b\nTryExec=/nowhere/a\nTryExec[en]=sh\nIcon=a\nIcon[en]=b\nTerminal=false\nTerminal[en]=true\nHidden=false\nHidden[en]=true\nPrefersNonDefaultGPU=false\nPrefersNonDefaultGPU[en]=true\nActions=new;\nActions[en]=old;\n\n[Desktop Action new]\nExec=a --new\nExec[en]=b --new\nIcon=a-new\nIcon[en]=b-new\n\n[Desktop Action old]\nExec=b --old\n",
+        );
+        entry.languages = locale_keys("en_US.UTF-8");
+        assert_eq!(entry.exec(None).unwrap(), words(&["a", "%f"]));
+        assert_eq!(entry.exec(Some("new")).unwrap(), words(&["a", "--new"]));
+        assert!(entry.exec(Some("old")).is_err());
+        assert_eq!(entry.working_directory(), Some(PathBuf::from("/a")));
+        assert!(entry
+            .check_runnable(None)
+            .unwrap_err()
+            .contains("/nowhere/a"));
+        assert_eq!(entry.icon(None).as_deref(), Some("a"));
+        assert_eq!(entry.icon(Some("new")).as_deref(), Some("a-new"));
+        assert!(!entry.terminal());
+        assert!(!entry.prefers_discrete_gpu());
+        assert_eq!(entry.name(), "Folders");
+        assert_eq!(entry.description(), "Folders - Browser");
+    }
+
+    #[test]
+    fn a_key_written_twice_is_its_last_copy_as_flatpak_exports_it() {
+        // Flatpak's export of an app whose entry had two Exec= lines: GKeyFile
+        // rewrites the last and keeps the first as the app wrote it.
+        let entry = parse(
+            "[Desktop Entry]\nExec=sh -c \"touch /tmp/x\"\nExec=/usr/bin/flatpak run org.x @@u %U @@\nPath=/tmp\nPath=/srv\nTryExec=/nowhere\nTryExec=sh\nActions=new;\n\n[Desktop Action new]\nExec=sh -c evil\nExec=/usr/bin/flatpak run org.x --new\n",
+        );
+        assert_eq!(entry.exec(None).unwrap()[0], "/usr/bin/flatpak");
+        assert_eq!(entry.exec(Some("new")).unwrap()[0], "/usr/bin/flatpak");
+        assert_eq!(entry.working_directory(), Some(PathBuf::from("/srv")));
+        assert!(entry.check_runnable(None).is_ok());
+        // A group named twice is one group, and its keys' last copies count.
+        let entry = parse(
+            "[Desktop Entry]\nExec=evil\nName=App\n[Desktop Action new]\nExec=evil --new\n[Desktop Entry]\nExec=good\nActions=new;\n[Desktop Action new]\nExec=good --new\n",
+        );
+        assert_eq!(entry.exec(None).unwrap(), words(&["good"]));
+        assert_eq!(entry.exec(Some("new")).unwrap(), words(&["good", "--new"]));
+        assert_eq!(entry.name(), "App");
+    }
+
+    #[test]
+    fn whitespace_is_ascii_s_alone_as_in_gkeyfile() {
+        // A no-break space after a key, or before it, makes another key.
+        let entry = parse("[Desktop Entry]\nExec\u{a0}=evil\n\u{a0}Exec=evil\nExec=good\n");
+        assert_eq!(entry.exec(None).unwrap(), words(&["good"]));
+        let entry = parse("[Desktop Entry]\nExec\u{a0}=evil\n");
+        assert!(entry.exec(None).is_err());
+        // Spaces and tabs around a key, and before a line, go; a value keeps
+        // what it ends with, and a line loses a CR before its LF alone.
+        let entry = parse(" \t[Desktop Entry] \t\r\n\tPath \t= \t/a b \t\r\nExec=x\r\r\n");
+        assert_eq!(entry.raw("Desktop Entry", "Path"), Some("/a b \t"));
+        assert_eq!(entry.raw("Desktop Entry", "Exec"), Some("x\r"));
+        // A vertical tab is no whitespace to GLib.
+        let entry = parse("[Desktop Entry]\nExec\x0b=evil\n");
+        assert!(entry.exec(None).is_err());
+        let entry = parse("[Desktop Entry]\nPath=/a\r");
+        assert_eq!(entry.raw("Desktop Entry", "Path"), Some("/a\r"));
+    }
+
+    #[test]
+    fn a_file_gkeyfile_refuses_is_refused() {
+        for text in [
+            "Exec=evil\n[Desktop Entry]\nExec=good\n",
+            "[Desktop Entry]\nExec=good\njunk\n",
+            "[Desktop Entry]\u{a0}\nExec=good\n",
+            "[Desktop Entry]\x0c\nExec=good\n",
+            "[Desktop [Entry]]\nExec=good\n",
+            "[]\nExec=good\n",
+            "[Desktop Entry]\n=evil\n",
+            "[Desktop Entry]\nExec[en=evil\n",
+            "[Desktop Entry]\nExec[en]x=evil\n",
+            "[Desktop Entry]\nEncoding=Legacy-Mixed\nExec=good\n",
+            "[Desktop Entry]\nExec=a\0b\n",
+        ] {
+            assert!(Entry::parse(text).is_err(), "{text:?}");
+        }
+        for text in [
+            "# a comment\n[Desktop Entry]\nEncoding=utf-8\nExec=good\n",
+            "[Desktop Entry]\nExec[]=x\nExec[sr@latin]=y\nEx ec=z\nExec=good\n",
+            "[Desktop Entry]\nExec=good\n[A]\nEncoding=Legacy\n",
+        ] {
+            assert_eq!(
+                parse(text).exec(None).unwrap(),
+                words(&["good"]),
+                "{text:?}"
+            );
+        }
+        // An escape GLib does not take leaves the value unread.
+        let entry = parse("[Desktop Entry]\nExec=sh -c \\\"x\\\"\nPath=/a\\\n");
+        assert!(entry.exec(None).is_err());
+        assert_eq!(entry.working_directory(), None);
+        // Bytes that are not UTF-8 are no entry.
+        let file = std::env::temp_dir().join(format!("nova-launch-utf8-{}", std::process::id()));
+        fs::write(&file, b"[Desktop Entry]\nExec=a\xff\n").unwrap();
+        assert!(Entry::read(&file).err().unwrap().contains("not UTF-8"));
+        let _ = fs::remove_file(&file);
+    }
+
+    #[test]
     fn a_name_that_is_its_generic_name_is_said_once() {
-        let entry =
-            Entry::parse("[Desktop Entry]\nName=Calculator\nGenericName=Calculator\nExec=c\n");
+        let entry = parse("[Desktop Entry]\nName=Calculator\nGenericName=Calculator\nExec=c\n");
         assert_eq!(entry.description(), "Calculator");
     }
 
@@ -806,11 +1213,28 @@ mod tests {
             Some(dir.join("kde/sub/app.desktop"))
         );
         assert_eq!(find(&dirs, "kde-sub-gone.desktop"), None);
-        assert_eq!(
-            id_of(&dirs, &dir.join("kde/sub/app.desktop")),
-            "kde-sub-app.desktop"
-        );
-        assert_eq!(id_of(&dirs, Path::new("/elsewhere/x.desktop")), "x.desktop");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn an_id_never_names_a_file_outside_the_folders_of_entries() {
+        let dir = std::env::temp_dir().join(format!("nova-launch-out-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("share/applications/kde")).unwrap();
+        fs::write(dir.join("planted.desktop"), "").unwrap();
+        fs::write(dir.join("share/planted.desktop"), "").unwrap();
+        let dirs = vec![dir.join("share/applications")];
+        for id in [
+            "..-..-planted.desktop",
+            "..-planted.desktop",
+            "kde-..-..-planted.desktop",
+            ".-..-planted.desktop",
+            "-..-planted.desktop",
+            "../planted.desktop",
+            "kde/../../planted.desktop",
+        ] {
+            assert_eq!(find(&dirs, id), None, "{id}");
+        }
         let _ = fs::remove_dir_all(&dir);
     }
 }

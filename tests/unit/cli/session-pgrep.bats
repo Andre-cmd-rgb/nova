@@ -1,9 +1,10 @@
 #!/usr/bin/env bats
 
 # nova-session-pgrep: the user's processes of this session alone, those
-# started with this HOME and this XDG_RUNTIME_DIR. Three copies of one
-# program run: one of this session, one with a home of its own (a test's),
-# one with a runtime folder of its own (a nested session's).
+# started with this HOME and this XDG_RUNTIME_DIR, and in no Flatpak's
+# sandbox. Three copies of one program run: one of this session, one with a
+# home of its own (a test's), one with a runtime folder of its own (a nested
+# session's); the sandboxes are a fixture /proc's.
 
 load ../test_helper
 
@@ -64,6 +65,42 @@ teardown() {
   run "$PGREP" -f "novasleeper 300"
   [ "$status" -eq 0 ]
   [ "$output" = "$ours" ]
+}
+
+# A fixture /proc for the cgroup check: pgrep stands in, naming its
+# processes, each with an environment and a cgroup of the fixture's.
+fixture_process() { # pid cgroup [home]
+  mkdir -p "$SCRATCH/proc/$1"
+  printf 'PATH=/usr/bin\0HOME=%s\0XDG_RUNTIME_DIR=%s\0' "${3:-$HOME}" "${XDG_RUNTIME_DIR:-}" >"$SCRATCH/proc/$1/environ"
+  [[ -z $2 ]] || printf '0::%s\n' "$2" >"$SCRATCH/proc/$1/cgroup"
+  echo "$1" >>"$SCRATCH/pids"
+}
+
+# A Flatpak's process has the session's HOME and XDG_RUNTIME_DIR, and names
+# itself as it likes: one called slurp stopped screenshots, one called
+# nova-update held off the apps' updates.
+@test "a process in a Flatpak's sandbox is none of the session's, whatever it is called" {
+  local manager=/user.slice/user-$UID.slice/user@$UID.service
+  fixture_process 101 "$manager/app.slice/app-Hyprland-foot-0a1b2c3d.scope"
+  fixture_process 102 "$manager/app.slice/app-flatpak-org.example.Evil-4242.scope"
+  fixture_process 103 "$manager/session.slice/wayland-wm@hyprland.service"
+  fixture_process 104 "$manager/app.slice/app-flatpak-com.example.Game-77.scope"
+  fixture_process 105 "$manager/app.slice/app-Hyprland-foot-0a1b2c3d.scope" "$SCRATCH/other-home"
+  fixture_process 106 ''
+  fixture_process 107 "$manager/app.slice/app-Hyprland-flatpak\x2dbuilder-1e2f3a4b.scope"
+  mkdir -p "$SCRATCH/fixture-bin"
+  printf '#!/bin/bash\ncat "%s"\n' "$SCRATCH/pids" >"$SCRATCH/fixture-bin/pgrep"
+  chmod +x "$SCRATCH/fixture-bin/pgrep"
+  run env NOVA_PROC="$SCRATCH/proc" PATH="$SCRATCH/fixture-bin:$PATH" "$PGREP" -x slurp
+  [ "$status" -eq 0 ]
+  [ "$output" = "101
+103
+107" ]
+  # None but a Flatpak's: none, as pgrep says it.
+  printf '%s\n' 102 104 >"$SCRATCH/pids"
+  run env NOVA_PROC="$SCRATCH/proc" PATH="$SCRATCH/fixture-bin:$PATH" "$PGREP" -x slurp
+  [ "$status" -eq 1 ]
+  [ -z "$output" ]
 }
 
 # What a test or a nested session did through a bare pgrep or pkill reached

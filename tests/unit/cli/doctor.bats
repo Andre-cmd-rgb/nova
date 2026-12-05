@@ -1346,6 +1346,7 @@ bundle_world() {
   mkdir -p "$HOME/Fetched" "$HOME/.config"
   # shellcheck disable=SC2016 # $HOME is user-dirs.dirs' own
   printf 'XDG_DOWNLOAD_DIR="$HOME/Fetched"\n' >"$HOME/.config/user-dirs.dirs"
+  ln -s "$REPO_ROOT/src/cli/bin/nova-user-dir" "$SCRATCH/bin/"
   write_file "$NOVA_PROC/sys/kernel/hostname" 'andres-p1'
   # The report of a user's own run: not under sudo, as CI runs the tests.
   unset SUDO_USER SUDO_UID SUDO_GID
@@ -1433,7 +1434,7 @@ unpacked() { # the report, unpacked into $SCRATCH/report; prints its folder
   [[ ${lines[1]} == "Inside: this check, the journal of this start and the last"*", crashes, snapshots, package versions, no boot menu (sudo adds it), the model, its PCI and USB devices, what the memory in use is made of, and the graphics memory each program holds. Masked: "* ]]
   [ "${#lines[@]}" -eq 2 ]
   [ "$(stat -c %a "${lines[0]}")" = 600 ]
-  # Run by you, not under sudo: written as a .part beside it, then renamed.
+  # Packed elsewhere and moved in: nothing else is left there.
   [ "$(ls -A "$HOME/Fetched")" = "${lines[0]##*/}" ]
   local dir
   dir=$(unpacked "${lines[0]}")
@@ -1523,6 +1524,45 @@ kernel: Linux version 7.2.11-arch-nova, 0000:00:14.0 [8086:a0f0], +12.5 ms, firm
 systemd[1]: user@1000.service, getty@tty1.service, wayland-wm@hyprland.desktop.service, dbus-:1.2-org.a11y.atspi.Registry@0.service
 uwsm[950]: icon@2x.png, mesa@25.1.git, wayland-wm@hyprland.desktop, user@host.local, Logo@3x.SVG; ssh to user@host.local.
 gpg[900]: <email>, <email>, <email>, <email>, <email>" ]
+}
+
+# Downloads is a folder Flatpaks are given: a link at a name the report is
+# written by (one known to the second) took the writing on to the account's
+# own files.
+# The report's own name taken takes the next free one: an app that may write
+# Downloads kept the report out with a file at each name it might have.
+@test "--bundle: a link left at the report's name, or at its .part, is not written through: the next free name" {
+  bundle_world
+  local at stamp
+  echo 'my shell' >"$SCRATCH/bashrc"
+  echo 'my notes' >"$SCRATCH/notes"
+  for at in 0 1 2 3 4 5; do
+    stamp=$(date -d "+$at seconds" +%Y-%m-%d-%H%M%S)
+    ln -s "$SCRATCH/bashrc" "$HOME/Fetched/nova-report-$stamp.tar.gz.part"
+    ln -s "$SCRATCH/notes" "$HOME/Fetched/nova-report-$stamp.tar.gz"
+  done
+  run doctor --bundle
+  [ "$status" -eq 0 ]
+  [[ ${lines[0]} =~ ^"$HOME/Fetched/nova-report-"[0-9-]+-2\.tar\.gz$ ]]
+  [[ -f ${lines[0]} && ! -L ${lines[0]} ]]
+  tar -tzf "${lines[0]}" | grep -q '/doctor.txt$'
+  [ "$(cat "$SCRATCH/bashrc")" = 'my shell' ]
+  [ "$(cat "$SCRATCH/notes")" = 'my notes' ]
+  # So into a folder given.
+  mkdir "$SCRATCH/out"
+  for at in 0 1 2 3 4 5; do
+    ln -s "$SCRATCH/notes" "$SCRATCH/out/nova-report-$(date -d "+$at seconds" +%Y-%m-%d-%H%M%S).tar.gz"
+  done
+  run doctor --bundle "$SCRATCH/out"
+  [ "$status" -eq 0 ]
+  [[ ${lines[0]} =~ ^"$SCRATCH/out/nova-report-"[0-9-]+-2\.tar\.gz$ ]]
+  [ "$(cat "$SCRATCH/notes")" = 'my notes' ]
+  # Named by the user, and there already: refused, not gone over.
+  echo mine >"$SCRATCH/mine.tar.gz"
+  run doctor --bundle "$SCRATCH/mine.tar.gz"
+  [ "$status" -eq 1 ]
+  [[ $output == *"could not write $SCRATCH/mine.tar.gz: something is there already"* ]]
+  [ "$(cat "$SCRATCH/mine.tar.gz")" = mine ]
 }
 
 @test "--bundle into a folder, or into a file named" {

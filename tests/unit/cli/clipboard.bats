@@ -90,3 +90,15 @@ paste() { "$REPO_ROOT/src/cli/bin/nova-clipboard-paste-text" "$@"; }
   run "$REPO_ROOT/src/cli/bin/nova-clipboard-open" --history-index 0
   [ "$(cat "$CALLS")" = 'browser https://example.org/docs|' ]
 }
+
+# The image's own folder is the history's, whose files go with their entries:
+# an edit saved goes into Pictures, under the time it was opened.
+@test "open: an image is edited, an edit saved going into Pictures" {
+  stub nova-image-edit 'printf "edit %s|" "$@" >>"$CALLS"'
+  ln -s "$REPO_ROOT/src/cli/bin/nova-user-dir" "$SCRATCH/bin/"
+  echo PNG >"$SCRATCH/abc.png"
+  jq -n --arg path "$SCRATCH/abc.png" '[{type: "image", path: $path}]' >"$HOME/.local/state/nova/clipboard-history.json"
+  run "$REPO_ROOT/src/cli/bin/nova-clipboard-open" --history-index 0
+  [ "$status" -eq 0 ]
+  [[ $(cat "$CALLS") =~ ^edit\ $SCRATCH/abc\.png\|edit\ \|edit\ $HOME/Pictures\|edit\ clipboard-[0-9]{4}-[0-9]{2}-[0-9]{2}_[0-9]{2}-[0-9]{2}-[0-9]{2}\.png\|$ ]]
+}

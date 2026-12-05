@@ -14,6 +14,16 @@
 # this HOME and this XDG_RUNTIME_DIR. (pgrep's own --env matches only one
 # variable.)
 #
+# Nor is a name an app: a process in a Flatpak's sandbox has this HOME and
+# this XDG_RUNTIME_DIR too, and names itself as it likes. One called slurp
+# stopped a screenshot, one called gpu-screen-recorder was a recording to
+# stop, one called nova-update held off the apps' updates. So a process in a
+# Flatpak's scope (app-flatpak-<id>-<n>.scope, which Flatpak names and
+# nothing in the sandbox can change) is none of the session's. The rest of
+# the session is not one slice: nova-launch's apps are in app.slice,
+# Hyprland, Xwayland and the shell in session.slice. NOVA_PROC points it at
+# a fixture /proc (tests/unit/cli/session-pgrep.bats).
+#
 # Prints their process IDs, as pgrep does; with --signal, sends them the
 # signal instead, as pkill does. Exits 1 when there are none, as both do.
 # No errexit: a process that ends while its environment is read is one
@@ -28,6 +38,25 @@ if [[ ${1:-} == --signal ]]; then
 fi
 (($# > 0)) || { echo "Usage: nova-session-pgrep [--signal SIG] pgrep-options... pattern" >&2; exit 2; }
 
+# As root, no test seam: the /proc it reads is the computer's.
+((EUID != 0)) || unset NOVA_PROC
+proc=${NOVA_PROC:-/proc}
+
+# <pid> is in a Flatpak's sandbox, or gone: its cgroup has a Flatpak's scope
+# on its path, or cannot be read.
+sandboxed() { # pid
+  local cgroups line part
+  local -a parts
+  { cgroups=$(<"$proc/$1/cgroup"); } 2>/dev/null || return 0
+  while IFS= read -r line; do
+    IFS=/ read -ra parts <<<"${line#*:*:}"
+    for part in "${parts[@]}"; do
+      [[ $part != app-flatpak-*.scope ]] || return 0
+    done
+  done <<<"$cgroups"
+  return 1
+}
+
 home=$HOME runtime=${XDG_RUNTIME_DIR:-}
 found=()
 while read -r pid; do
@@ -39,9 +68,10 @@ while read -r pid; do
       HOME=*) theirs_home=${variable#HOME=} ;;
       XDG_RUNTIME_DIR=*) theirs_runtime=${variable#XDG_RUNTIME_DIR=} ;;
     esac
-  done 2>/dev/null <"/proc/$pid/environ"
+  done 2>/dev/null <"$proc/$pid/environ"
   ((seen)) || continue
-  [[ $theirs_home == "$home" && $theirs_runtime == "$runtime" ]] && found+=("$pid")
+  [[ $theirs_home == "$home" && $theirs_runtime == "$runtime" ]] || continue
+  sandboxed "$pid" || found+=("$pid")
 done < <(pgrep -u "$UID" "$@")
 
 ((${#found[@]} > 0)) || exit 1
