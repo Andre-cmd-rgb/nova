@@ -1,4 +1,5 @@
 // platform: wayland
+// zone: Asia/Tokyo
 import QtQuick
 import Quickshell
 import Quickshell.Io
@@ -11,12 +12,17 @@ import "plugins/notifications" as Notifications
 // on, leaves one turned on by hand, and forgets its last turn; and the turn
 // made is kept in notifications.json with Do Not Disturb, so that a shell
 // started again, as after a reboot, keeps a switch by hand. No bus: the
-// service's server has no one to serve.
+// service's server has no one to serve. The hours are set from one reading
+// of the clock, a turn 55 minutes from it at the nearest, in a zone with no
+// summer time: a test that ends within the hour finds the same turns
+// whenever it runs, across a minute, an hour or midnight, and none moved by
+// a change of the clocks.
 ShellRoot {
   id: test
 
   readonly property string state: Quickshell.env("HOME") + "/.local/state/nova/notifications.json"
-  readonly property int minute: new Date().getHours() * 60 + new Date().getMinutes()
+  readonly property real start: Date.now()
+  readonly property int minute: new Date(start).getHours() * 60 + new Date(start).getMinutes()
 
   // From <fromNow> minutes from now to <toNow>, as shell.json has them.
   function hours(fromNow, toNow) {
@@ -28,7 +34,7 @@ ShellRoot {
   }
 
   // An hour ago, moved five minutes the way that keeps it on the same day.
-  readonly property int moved: new Date(Date.now() - 55 * 60000).getDate() === new Date(Date.now() - 60 * 60000).getDate() ? -55 : -65
+  readonly property int moved: new Date(start - 55 * 60000).getDate() === new Date(start - 60 * 60000).getDate() ? -55 : -65
 
   property QtObject fakeShell: QtObject {
     property var shellConfig: test.hours(-60, 60)
