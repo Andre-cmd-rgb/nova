@@ -380,13 +380,26 @@ impl Palette {
     }
 }
 
+/// The keys of a palette as theme::palette_from writes it: the mode, every
+/// color Palette::from_reading puts (the same names whatever the photo), the
+/// border, and `adaptive`.
+fn kept_keys() -> Vec<String> {
+    let colors = Palette::from_reading(&read(&[], Some(Mode::Dark))).colors;
+    std::iter::once("mode".to_owned())
+        .chain(colors.into_iter().map(|(name, _)| name))
+        .chain(["hyprland_active_border".to_owned(), "adaptive".to_owned()])
+        .collect()
+}
+
 /// Whether <text>, a palette kept in the cache (theme::adaptive_colors), is
 /// one as theme::palette_from writes it: `#` comments, and `key = "value"`
 /// lines whose value is a `#rrggbb` color, but for `mode` (dark or light),
 /// `adaptive` (auto, dark or light) and `hyprland_active_border` (two colors
-/// and an angle). An app given the cache could write anything there, and a
-/// value with more in it (`x/e #`) would reach the templates: sed's script
-/// for Adwaita's folders among them, where it adds a command.
+/// and an angle), each of its keys once and no other. An app given the cache
+/// could write anything there, and a value with more in it (`x/e #`) would
+/// reach the templates: sed's script for Adwaita's folders among them, where
+/// it adds a command. One with a color missing, or none at all, would leave
+/// the theme the engine's stand-ins for them: it is made again.
 pub fn is_kept(text: &str) -> bool {
     let border = |value: &str| {
         let words: Vec<&str> = value.split(' ').collect();
@@ -397,7 +410,9 @@ pub fn is_kept(text: &str) -> bool {
                 (1..=3).contains(&d.len()) && d.bytes().all(|b| b.is_ascii_digit())
             }))
     };
-    text.lines()
+    let mut keys = Vec::new();
+    let lines_ok = text
+        .lines()
         .filter(|line| !line.is_empty() && !line.starts_with('#'))
         .all(|line| {
             let Some((key, value)) = line
@@ -410,6 +425,7 @@ pub fn is_kept(text: &str) -> bool {
                 && key
                     .bytes()
                     .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_');
+            keys.push(key.to_owned());
             key_ok
                 && match key {
                     "mode" => Mode::parse(value).is_some(),
@@ -417,7 +433,11 @@ pub fn is_kept(text: &str) -> bool {
                     "hyprland_active_border" => border(value),
                     _ => Rgb::parse(value).is_some(),
                 }
-        })
+        });
+    let mut want = kept_keys();
+    keys.sort();
+    want.sort();
+    lines_ok && keys == want
 }
 
 #[cfg(test)]
@@ -446,7 +466,24 @@ mod tests {
             Palette::from_reading(&read(&dusk(), None)).to_toml("Taken from\n/home/a/sea.jpg")
         );
         assert!(is_kept(&written), "{written}");
-        assert!(is_kept("mode = \"light\"\nadaptive = \"dark\"\n\n# note\n"));
+        assert!(is_kept(&format!("\n# note\n{written}\n")));
+        // Light, the same keys.
+        let light = format!(
+            "{}adaptive = \"light\"\n",
+            Palette::from_reading(&read(&dusk(), Some(Mode::Light))).to_toml("")
+        );
+        assert!(is_kept(&light), "{light}");
+        // Nothing, a color missing, one twice.
+        assert!(!is_kept(""));
+        assert!(!is_kept("# only a note\n"));
+        assert!(!is_kept("mode = \"light\"\nadaptive = \"dark\"\n"));
+        let missing: String = written
+            .lines()
+            .filter(|l| !l.starts_with("accent ="))
+            .map(|l| format!("{l}\n"))
+            .collect();
+        assert!(!is_kept(&missing), "{missing}");
+        assert!(!is_kept(&format!("{written}accent = \"#62a0ea\"\n")));
         for line in [
             "accent = \"x/e #\"",
             "accent = \"#62a0ea/w /home/a/.bashrc\"",
