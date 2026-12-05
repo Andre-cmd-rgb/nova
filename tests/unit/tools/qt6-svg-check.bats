@@ -159,13 +159,13 @@ step() { # file job name
 }
 
 # That step's run: script, as GitHub hands it to bash, written to
-# <scratch>/step.sh: an expression in it (${{ ... }}) is the snapshot's
-# date, the only one these steps have. Fails when the step has none.
+# <scratch>/step.sh; what it reads from expressions comes through env:
+# (workflows.bats), which a test sets. Fails when the step has none.
 take_step() { # file job name
   step "$@" | awk '
     /^        run: \|/ { inside = 1; next }
     inside && (/^          / || /^[[:space:]]*$/) { sub(/^          /, ""); print; next }
-    inside { exit }' | sed -E 's#\$\{\{[^}]*\}\}#2026/12/01#g' >"$SCRATCH/step.sh"
+    inside { exit }' >"$SCRATCH/step.sh"
   [ -s "$SCRATCH/step.sh" ]
 }
 
@@ -189,9 +189,10 @@ run_step() { # version
   local version
   take_step release.yml qt6-svg 'Build qt6-svg'
   cp "$SCRATCH/packaging/qt6-svg/PKGBUILD" "$SCRATCH/PKGBUILD.before"
+  step release.yml qt6-svg 'Build qt6-svg' | grep -qF 'ARCH_DATE: ${{ needs.pin.outputs.arch_date }}'
   for version in 6.12.1-2 6.13.0-1; do
     rm -f "$SCRATCH/calls"
-    run run_step "$version"
+    ARCH_DATE=2026/12/01 run run_step "$version"
     grep -q '^ci-setup --date 2026/12/01$' "$SCRATCH/calls"
     fails grep -q '^build-package' "$SCRATCH/calls"
     cmp "$SCRATCH/PKGBUILD.before" "$SCRATCH/packaging/qt6-svg/PKGBUILD"

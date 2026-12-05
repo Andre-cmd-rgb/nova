@@ -3,7 +3,8 @@
 # The workflows run nothing a moved tag could change: the release's jobs hold
 # Nova's signing key, and each action and container image they use is pinned
 # to what it was when it was read (an action to a commit, an image to its
-# digest, tools/pin-images). And git, as root in a container, runs on a
+# digest, tools/pin-images), and no step's script has a value pasted into
+# it that could run as code. And git, as root in a container, runs on a
 # checkout it was told is safe, and CI installs the tools of every test that
 # fails there rather than skips; a test skips there only where it says why.
 
@@ -277,4 +278,77 @@ ALLOWED_SKIPS=(
     printf '%s\n' "${bad[@]}"
     false
   }
+}
+
+# Each line of a step's run: script with an expression (${{ ... }}) that
+# reads more than the job's matrix: "file:line: text". GitHub writes an
+# expression's value into the script before bash reads it, so a value with
+# a quote or a $( ) in it would run as code; through env: it is a
+# variable's value and nothing more. A matrix's values are the workflow's
+# own words. Quoted strings in an expression are not read.
+expressions_in_run() { # workflow...
+  awk -v q="'" '
+    function check(text,   start, end, body, word) {
+      while ((start = index(text, "${{")) > 0) {
+        text = substr(text, start + 3)
+        end = index(text, "}}")
+        body = end ? substr(text, 1, end - 1) : text
+        text = end ? substr(text, end + 2) : ""
+        gsub(q "[^" q "]*" q, "", body)
+        while (match(body, /[A-Za-z_][A-Za-z0-9_-]*[.]/)) {
+          word = substr(body, RSTART, RLENGTH - 1)
+          body = substr(body, RSTART + RLENGTH)
+          if (word != "matrix") { print FILENAME ":" FNR ": " $0; return }
+        }
+      }
+    }
+    FNR == 1 { inrun = 0 }
+    inrun && /^[[:space:]]*$/ { next }
+    inrun { match($0, /^ */); if (RLENGTH > indent) { check($0); next } inrun = 0 }
+    /^[[:space:]]*(- )?run:/ {
+      match($0, /^ *(- )?/); indent = RLENGTH
+      rest = $0; sub(/^[[:space:]]*(- )?run:[[:space:]]*/, "", rest)
+      if (rest ~ /^[|>][-+]?[[:space:]]*(#.*)?$/) inrun = 1
+      else check(rest)
+    }' "$@"
+}
+
+@test "no step's script has an expression in it but the matrix's: what it reads comes through env:" {
+  local found
+  found=$(expressions_in_run $(workflows))
+  [ -z "$found" ] || { echo "$found"; false; }
+}
+
+@test "the expression check finds one in a script, on one line or many, and not in env:, if: or a matrix's" {
+  setup_scratch
+  cat >"$SCRATCH/w.yml" <<'YML'
+jobs:
+  one:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        disk: [plain, encrypted]
+    steps:
+      - run: echo "${{ inputs.tag }}"
+      - name: Fine
+        if: inputs.publish
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          echo "$TAG" --cpu ${{ matrix.cpu }} ${{ matrix.disk == 'encrypted' && '--encrypt' || '' }}
+
+          tools/ci-setup --date "${{ needs.pin.outputs.arch_date }}"
+      - name: Not 'fine.' at all
+        run: >-
+          echo ${{ format('{0}.', matrix.disk) }} ${{ matrix.disk == 'x' && github.event.issue.title || '' }}
+      - run: echo done
+        env:
+          X: ${{ secrets.X }}
+YML
+  run expressions_in_run "$SCRATCH/w.yml"
+  teardown_scratch
+  [ "$status" -eq 0 ]
+  [ "$output" = "$SCRATCH/w.yml:8:       - run: echo \"\${{ inputs.tag }}\"
+$SCRATCH/w.yml:16:           tools/ci-setup --date \"\${{ needs.pin.outputs.arch_date }}\"
+$SCRATCH/w.yml:19:           echo \${{ format('{0}.', matrix.disk) }} \${{ matrix.disk == 'x' && github.event.issue.title || '' }}" ]
 }

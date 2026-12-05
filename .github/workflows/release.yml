@@ -148,8 +148,9 @@ jobs:
       - name: Build the packages
         env:
           BUILT: ${{ steps.built.outputs.cache-hit }}
+          ARCH_DATE: ${{ needs.pin.outputs.arch_date }}
         run: |
-          tools/ci-setup --date "${{ needs.pin.outputs.arch_date }}"
+          tools/ci-setup --date "$ARCH_DATE"
           chown -R builder:builder "$GITHUB_WORKSPACE"
           git config --system --add safe.directory "$GITHUB_WORKSPACE"
           # pacman -U fetches dependencies from the archive, which stalls now and then.
@@ -187,8 +188,10 @@ jobs:
           key: whisper-cpp-${{ needs.pin.outputs.snapshot }}-${{ hashFiles('packaging/whisper-cpp/**', 'tools/build-package', 'tools/ci-setup') }}
       - name: Build whisper-cpp
         if: steps.built.outputs.cache-hit != 'true'
+        env:
+          ARCH_DATE: ${{ needs.pin.outputs.arch_date }}
         run: |
-          tools/ci-setup --date "${{ needs.pin.outputs.arch_date }}"
+          tools/ci-setup --date "$ARCH_DATE"
           chown -R builder:builder "$GITHUB_WORKSPACE"
           tools/build-package packaging/whisper-cpp out/pkgs
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -217,8 +220,10 @@ jobs:
           key: hyprland-${{ needs.pin.outputs.snapshot }}-${{ hashFiles('packaging/hyprland/**', 'tools/build-package', 'tools/ci-setup') }}
       - name: Build hyprland
         if: steps.built.outputs.cache-hit != 'true'
+        env:
+          ARCH_DATE: ${{ needs.pin.outputs.arch_date }}
         run: |
-          tools/ci-setup --date "${{ needs.pin.outputs.arch_date }}"
+          tools/ci-setup --date "$ARCH_DATE"
           chown -R builder:builder "$GITHUB_WORKSPACE"
           arch=$(pacman -Si hyprland | sed -n 's/^Version *: //p')
           ours=$(sed -n 's/^pkgver=//p' packaging/hyprland/PKGBUILD)
@@ -261,8 +266,9 @@ jobs:
         if: steps.built.outputs.cache-hit != 'true'
         env:
           ARCH_QT6_SVG: ${{ inputs.arch_qt6_svg }}
+          ARCH_DATE: ${{ needs.pin.outputs.arch_date }}
         run: |
-          tools/ci-setup --date "${{ needs.pin.outputs.arch_date }}"
+          tools/ci-setup --date "$ARCH_DATE"
           chown -R builder:builder "$GITHUB_WORKSPACE"
           if why=$(tools/qt6-svg-check snapshot); then
             tools/build-package packaging/qt6-svg out/pkgs
@@ -303,8 +309,10 @@ jobs:
           key: quickshell-${{ needs.pin.outputs.snapshot }}-${{ hashFiles('packaging/quickshell/**', 'tools/build-package', 'tools/ci-setup') }}
       - name: Build quickshell
         if: steps.built.outputs.cache-hit != 'true'
+        env:
+          ARCH_DATE: ${{ needs.pin.outputs.arch_date }}
         run: |
-          tools/ci-setup --date "${{ needs.pin.outputs.arch_date }}"
+          tools/ci-setup --date "$ARCH_DATE"
           chown -R builder:builder "$GITHUB_WORKSPACE"
           arch=$(pacman -Si quickshell | sed -n 's/^Version *: //p')
           ours=$(sed -n 's/^pkgver=//p' packaging/quickshell/PKGBUILD)
@@ -354,8 +362,10 @@ jobs:
           path: out/kernel
       - name: Build nvidia-open-nova
         if: steps.built.outputs.cache-hit != 'true'
+        env:
+          ARCH_DATE: ${{ needs.pin.outputs.arch_date }}
         run: |
-          tools/ci-setup --date "${{ needs.pin.outputs.arch_date }}"
+          tools/ci-setup --date "$ARCH_DATE"
           chown -R builder:builder "$GITHUB_WORKSPACE"
           # pacman -U fetches dependencies from the archive, which stalls now and then.
           retry() { "$@" || { sleep 30; "$@"; } || { sleep 30; "$@"; }; }
@@ -398,8 +408,10 @@ jobs:
           lookup-only: true # the ISO and the upgrade test read it, not this job
       - name: Fetch them from the snapshot
         if: steps.fetched.outputs.cache-hit != 'true'
+        env:
+          ARCH_DATE: ${{ needs.pin.outputs.arch_date }}
         run: |
-          tools/ci-setup --date "${{ needs.pin.outputs.arch_date }}"
+          tools/ci-setup --date "$ARCH_DATE"
           tools/arch-packages --release release.toml out/arch
 
   # The App Center's recipes against the snapshot this release pins, which
@@ -487,11 +499,13 @@ jobs:
           path: out/arch
           key: ${{ needs.arch-packages.outputs.key }}
       - name: Build the installer ISO
+        env:
+          ARCH_DATE: ${{ needs.pin.outputs.arch_date }}
         run: |
           # Arch's packages, into pacman's cache: the ISO's are taken from there
           # first (tools/offline-repo), and from the archive for the rest.
           if [[ -d out/arch ]]; then mkdir -p /var/cache/pacman/pkg && cp -a out/arch/. /var/cache/pacman/pkg/ && rm -rf out/arch; fi
-          tools/ci-setup --date "${{ needs.pin.outputs.arch_date }}" archiso
+          tools/ci-setup --date "$ARCH_DATE" archiso
           # The build host trusts the Nova key the same way an installed system does.
           # Installed from a copy without its .sig: pacman would check that against
           # the very key this package is what adds, and refuse.
@@ -599,8 +613,10 @@ jobs:
           name: iso
           path: out/iso
       - name: Install it in QEMU, then boot it
+        env:
+          ARCH_DATE: ${{ needs.pin.outputs.arch_date }}
         run: |
-          tools/ci-setup --date "${{ needs.pin.outputs.arch_date }}" qemu-base qemu-ui-gtk qemu-ui-opengl \
+          tools/ci-setup --date "$ARCH_DATE" qemu-base qemu-ui-gtk qemu-ui-opengl \
             qemu-hw-display-virtio-gpu qemu-hw-display-virtio-gpu-gl qemu-hw-display-virtio-vga \
             qemu-hw-display-virtio-vga-gl virglrenderer mesa xorg-server-xvfb edk2-ovmf mtools dosfstools libarchive
           TMPDIR=/mnt tests/install/run --iso out/iso/nova-*.iso --logs /tmp/install-logs --cpu ${{ matrix.cpu }} \
@@ -643,13 +659,14 @@ jobs:
       - name: Install the previous release, update, downgrade, and restore
         env:
           GITHUB_TOKEN: ${{ github.token }}
+          ARCH_DATE: ${{ needs.pin.outputs.arch_date }}
         run: |
           # This release's Arch packages, into pacman's cache: the release
           # before is on an older snapshot, and takes from there what has not
           # changed since (all of it, when this is its candidate under its
           # final name).
           if [[ -d out/arch ]]; then mkdir -p /var/cache/pacman/pkg && cp -a out/arch/. /var/cache/pacman/pkg/ && rm -rf out/arch; fi
-          tools/ci-setup --date "${{ needs.pin.outputs.arch_date }}" qemu-base qemu-ui-gtk qemu-ui-opengl \
+          tools/ci-setup --date "$ARCH_DATE" qemu-base qemu-ui-gtk qemu-ui-opengl \
             qemu-hw-display-virtio-gpu qemu-hw-display-virtio-gpu-gl qemu-hw-display-virtio-vga \
             qemu-hw-display-virtio-vga-gl virglrenderer mesa xorg-server-xvfb edk2-ovmf mtools dosfstools libarchive \
             socat openssl jq
