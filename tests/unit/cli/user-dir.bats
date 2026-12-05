@@ -150,8 +150,10 @@ reads_user_dirs() { # folder...
 }
 
 @test "--publish across file systems copies into a file it makes, not through a link" {
-  # /dev/shm is a tmpfs of its own, as $XDG_RUNTIME_DIR is beside a home.
-  [[ -d /dev/shm && -w /dev/shm ]] || skip "no /dev/shm here"
+  # /dev/shm is a tmpfs of its own, as $XDG_RUNTIME_DIR is beside a home;
+  # every Linux has one, CI's container too, so none is a failure, not a skip.
+  [[ -d /dev/shm && -w /dev/shm ]]
+  [ "$(stat -f -c %i /dev/shm)" != "$(stat -f -c %i "$SCRATCH")" ] || [ "$(stat -c %d /dev/shm)" != "$(stat -c %d "$SCRATCH")" ]
   local own
   own=$(mktemp -d /dev/shm/user-dir.XXXXXX)
   echo shot >"$own/shot.png"

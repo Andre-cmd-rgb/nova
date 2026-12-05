@@ -19,7 +19,7 @@ setup_file() {
 }
 
 setup() {
-  [[ -z ${NOVA_LAUNCH_UNBUILT:-} ]] || skip "needs cargo, to build nova-launch"
+  [[ -z ${NOVA_LAUNCH_UNBUILT:-} ]] || needs "cargo, to build nova-launch"
   setup_scratch
   export HOME=$SCRATCH/home CALLS=$SCRATCH/calls
   export XDG_DATA_HOME=$SCRATCH/data XDG_DATA_DIRS=$SCRATCH/none
