@@ -227,6 +227,57 @@ stop_it() {
   stop_it
 }
 
+# The recordings' folder itself a link (one an app that may write
+# ~/.local/state put there, or one made to keep recordings with Videos): the
+# folders of its target were taken for recordings cut short, their
+# recordings moved and the rest removed, and the target made 700 (review146).
+@test "the recordings' folder itself a link: nothing is recorded, and no folder of its target goes" {
+  mkdir -p "$HOME/Videos/Travel" "$HOME/Videos/Holiday" "$SCRATCH/state/nova"
+  chmod 755 "$HOME/Videos"
+  echo 'a photo' >"$HOME/Videos/Holiday/beach.jpg"
+  echo 'a photo' >"$HOME/Videos/Travel/beach.jpg"
+  echo 'my film' >"$HOME/Videos/Travel/screenrecording-2026-07-01_10-00-00.mp4"
+  ln -s "$HOME/Videos" "$WORK"
+  # Into a file, not run's pipe: a recorder started by mistake would hold it.
+  status=0
+  record >"$SCRATCH/out" 2>&1 || status=$?
+  [ "$status" -eq 1 ]
+  [ -f "$HOME/Videos/Holiday/beach.jpg" ]
+  [ -f "$HOME/Videos/Travel/beach.jpg" ]
+  [ "$(cat "$HOME/Videos/Travel/screenrecording-2026-07-01_10-00-00.mp4")" = 'my film' ]
+  [ "$(stat -c %a "$HOME/Videos")" = 755 ]
+  fails grep -q '^gsr' "$CALLS"
+  grep -qx "notify -u critical -- The screen was not recorded $WORK, or a folder it is in, is a link: a recording is made in a folder of Nova's own, which leads nowhere else." "$CALLS"
+}
+
+@test "a folder the recordings' folder is in a link: nothing is recorded" {
+  mkdir -p "$SCRATCH/elsewhere/recordings/Travel" "$SCRATCH/state"
+  echo VIDEO >"$SCRATCH/elsewhere/recordings/Travel/screenrecording-2026-07-01_10-00-00.mp4"
+  ln -s "$SCRATCH/elsewhere" "$SCRATCH/state/nova"
+  status=0
+  record >"$SCRATCH/out" 2>&1 || status=$?
+  [ "$status" -eq 1 ]
+  [ -f "$SCRATCH/elsewhere/recordings/Travel/screenrecording-2026-07-01_10-00-00.mp4" ]
+  fails grep -q '^gsr' "$CALLS"
+}
+
+# Only a folder of mktemp's name is one start made, and only the recorder's
+# files are taken out of it before it goes.
+@test "of a recording cut short only the recorder's files go, and only from a folder start made" {
+  mkdir -p "$WORK/abc123" "$WORK/notmktemp"
+  echo VIDEO >"$WORK/abc123/screenrecording-2026-07-01_10-00-00.mp4"
+  echo HALF >"$WORK/abc123/screenrecording-2026-07-01_10-00-00-processed.mp4"
+  echo PNG >"$WORK/abc123/screenrecording-2026-07-01_10-00-00-preview.png"
+  echo 'my notes' >"$WORK/abc123/notes.txt"
+  echo OTHER >"$WORK/notmktemp/screenrecording-2026-07-01_11-00-00.mp4"
+  record
+  [ "$(cat "$SCRATCH/videos/screenrecording-2026-07-01_10-00-00.mp4")" = VIDEO ]
+  [ "$(ls "$WORK/abc123")" = notes.txt ]
+  [ "$(cat "$WORK/notmktemp/screenrecording-2026-07-01_11-00-00.mp4")" = OTHER ]
+  [ ! -e "$SCRATCH/videos/screenrecording-2026-07-01_11-00-00.mp4" ]
+  stop_it
+}
+
 # A recording an older Nova started, straight into Videos, and stopped after
 # an update: it is no folder of the recordings', and Videos is not taken for
 # one (finished there by its name, or removed once it was in Videos).

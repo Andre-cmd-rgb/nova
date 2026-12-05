@@ -17,14 +17,18 @@
 # recording is finished (its first frame cut, its sound evened out), its
 # path printed, and a notification shows it in Files.
 #
-# A recording is made, and finished, in a folder of its own under
-# ~/.local/state/nova/recordings, and moved into Videos under a name nothing
-# has there (nova-user-dir --publish); nothing reads or writes it in Videos
-# by its name, where an app that may write Videos could have put a link to
-# another file first (~/.ssh/authorized_keys, written over with the video).
-# Not $XDG_RUNTIME_DIR, whose tmpfs (a tenth of the memory) a long recording
+# A recording is made, and finished, in a folder of its own (mktemp's)
+# under ${XDG_STATE_HOME:-~/.local/state}/nova/recordings, and moved into
+# Videos under a name nothing has there (nova-user-dir --publish); nothing
+# reads or writes it in Videos by its name, where an app that may write
+# Videos could have put a link to another file first
+# (~/.ssh/authorized_keys, written over with the video). Not
+# $XDG_RUNTIME_DIR, whose tmpfs (a tenth of the memory) a long recording
 # fills, and the session's sockets with it. One a logout or a crash cut
-# short is moved into Videos as the next starts.
+# short is moved into Videos as the next starts, and its folder goes once
+# only the recorder's own files were in it. The recordings' folder, or one
+# it is in, being a link, nothing is recorded: the folders it led to would
+# be taken for recordings'.
 
 set -euo pipefail
 
@@ -94,31 +98,65 @@ choose() {
   fi
 }
 
+# Whether $work and each folder it is in, up to the home (or /, for one
+# outside it), is no link. One an app that may write ~/.local/state put
+# there, or one made to keep recordings with Videos, would have its target's
+# folders taken for recordings cut short, and emptied.
+work_is_own() {
+  local at=$work home=${HOME%/}
+  while [[ $at == /?* && $at != "$home" ]]; do
+    [[ ! -L $at ]] || return 1
+    at=${at%/*}
+  done
+}
+
+# A recording's folder (one of mktemp's names, its own) emptied of what is
+# made beside the recording, -processed.mp4 and -preview.png, and removed
+# when nothing else is left: a recording not yet in Videos, and anything not
+# the recorder's, stays, and so does the folder.
+own_folder() { # folder
+  [[ ${1##*/} =~ ^[A-Za-z0-9]{6}$ && ${1%/*} == "$work" && -d $1 && ! -L $1 ]] && work_is_own
+}
+clear_out() { # folder
+  rm -f -- "$1"/screenrecording-*-processed.mp4 "$1"/screenrecording-*-preview.png 2>/dev/null || true
+  rmdir -- "$1" 2>/dev/null || true
+}
+
 # The recordings a logout or a crash cut short, in folders no stop holds
 # (one finishing holds its own: stop), moved into Videos as they are.
 leftovers() {
   local folder left held
   for folder in "$work"/*/; do
-    # A link to a folder is none of them: rm -r would empty the folder it
-    # leads to.
-    [[ -d $folder && ! -L ${folder%/} ]] || continue
+    folder=${folder%/}
+    # A link to a folder is none of them: its target would be emptied.
+    own_folder "$folder" || continue
     exec {held}<"$folder"
     if flock -n "$held"; then
-      for left in "$folder"screenrecording-*.mp4; do
+      for left in "$folder"/screenrecording-*.mp4; do
         [[ -f $left && ! -L $left && $left != *-processed.mp4 ]] || continue
         nova-user-dir --publish "$left" "$dir" "${left##*/}" >/dev/null || true
       done
-      rm -rf -- "$folder"
+      clear_out "$folder"
     fi
     exec {held}<&-
   done
 }
 
+# No recording, when $work is reached through a link, and why.
+refuse() {
+  nova-notification-send -u critical -- "The screen was not recorded" \
+    "$work, or a folder it is in, is a link: a recording is made in a folder of Nova's own, which leads nowhere else." || true
+  exit 1
+}
+
 start() {
   local file pid own
   local -a capture output sound=()
+  work_is_own || refuse
   choose || return 0
-  mkdir -p "$work" && chmod 700 "$work"
+  mkdir -p "$work"
+  work_is_own || refuse
+  chmod 700 "$work"
   leftovers
   own=$(mktemp -d "$work/XXXXXX")
   file=$own/screenrecording-$(date +%Y-%m-%d_%H-%M-%S).mp4
@@ -205,7 +243,7 @@ stop() {
   # an older Nova recorded straight into Videos) has none: it is left where
   # it is, as it is, nothing is made beside it, and no folder goes.
   own=${file%/*}
-  if [[ -z $file || ${own%/*} != "$work" || -L $own || ! -d $own ]]; then own=''; fi
+  if [[ -z $file ]] || ! own_folder "$own"; then own=''; fi
   if [[ -n $own ]]; then
     exec {held}<"$own"
     flock "$held"
@@ -237,12 +275,12 @@ stop() {
   fi
   echo "$saved"
   if ! $stopped; then
-    rm -rf -- "$own"
+    clear_out "$own"
     return
   fi
   announce "$saved" "$still"
   # The shell has read the still a moment after; the folder goes then.
-  { sleep 2 && rm -rf -- "$own"; } &>/dev/null &
+  { sleep 2 && clear_out "$own"; } &>/dev/null &
 }
 
 if recording; then
