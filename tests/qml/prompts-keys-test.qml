@@ -8,15 +8,17 @@ import "lib"
 import "plugins/prompts" as Prompts
 
 // The prompts card's keys, clicks and pointer as a question comes. An app can
-// time Set as Background, or a screen to share, just before a key it can
-// foresee (Return, as the person types in its window). Both start on Cancel,
-// and on them the pointer chooses no answer. The moment the card is up,
-// Return and Space answer nothing and turn no switch, nor does a click on
-// the duty's answer or a double click in the list, though the arrows still
-// go between the answers; once the question has been on screen 0.8 s, they
-// answer. A question that grants nothing starts on the duty's answer, and
-// the pointer chooses there. The presses, clicks and moves are QtTest's, to
-// the card's window.
+// time Set as Background, or a screen to share, just before a key or a click
+// it can foresee (Return, as the person types in its window; a click on a
+// Next of its own, under the card). Both start on Cancel, and on them the
+// pointer chooses no answer. The moment the card is up, Return and Space
+// answer nothing and turn no switch, nor does a click on the duty's answer
+// or a double click in the list, though the arrows still go between the
+// answers; they answer once the question has been on screen 0.8 s from its
+// first frame drawn, and 0.8 s from the last key or click before then. A
+// question that grants nothing starts on the duty's answer, and the pointer
+// chooses there. The presses, clicks and moves are QtTest's, to the card's
+// window.
 ShellRoot {
   id: test
 
@@ -172,36 +174,96 @@ ShellRoot {
         press(Qt.Key_Return)
         waiter.when(() => test.heard.length === n + 1, "the duty hears the Return", () => {
           check(test.heard[n] === '{"type":"cancel"}', "so Return after the hold cancels")
-          end(share, false)
+          end(clicks, false)
         })
       })
     })
   }
+
+  // recheck134's W2: clicks every 150 ms on the duty's answer, as on a
+  // "Next, Next" the app laid out under the card.
+  property int clicked: 0
+  property double clickedAt: 0
+
+  Timer {
+    id: clicker
+    interval: 150
+    repeat: true
+    onTriggered: {
+      const yes = test.shownItem("Set Background")
+      if (!yes || test.clicked >= 14) {
+        stop()
+        return
+      }
+      test.click(yes)
+      test.clicked++
+      test.clickedAt = Date.now()
+    }
+  }
+
+  function clicks() {
+    background()
+    waiter.when(() => up() && shownItem("Set Background") !== null, "the third card comes up", () => {
+      const n = test.heard.length
+      clicker.start()
+      waiter.seconds = 5
+      waiter.when(() => !clicker.running, "the clicks end", () => {
+        waiter.seconds = 3
+        check(test.clicked === 14 && test.heard.length === n && prompts.held,
+          "14 clicks on the duty's answer, 150 ms apart, answer nothing, and it is held still")
+        waiter.when(() => !prompts.held, "the clicked card is let go", () => {
+          check(test.freedAt - test.clickedAt >= 750, "0.8 s after the last click (" + (test.freedAt - test.clickedAt) + " ms)")
+          check(test.heard.length === n, "nothing was answered while it was held")
+          const yes = shownItem("Set Background")
+          if (yes) click(yes)
+          waiter.when(() => test.heard.length === n + 1, "the duty hears the click", () => {
+            check(test.heard[n] === '{"type":"answer","values":{}}', "then a click on the duty's answer answers")
+            end(share, true)
+          })
+        })
+      })
+    })
+  }
+
+  property double keyAt: 0
 
   function share() {
     say({ type: "ask", glyph: "share", title: "Share Screen", text: "Choose what the app will see.", accept: "Share", grants: true,
       choices: [{ id: "screen:eDP-1", label: "Built-in display", glyph: "monitor", section: "Screens" },
                 { id: "window:93", label: "Notes", glyph: "window", section: "Windows" }],
       toggles: [{ id: "remember", label: "Let the app share it again without asking", value: false }] })
-    waiter.when(() => up() && shownItem("Notes") !== null, "the share card comes up with the keys", () => {
+    waiter.when(() => up() && shownItem("Notes") !== null && prompts.synced, "the share card comes up with the keys", () => {
       const n = test.heard.length
       check(prompts.held && prompts.choice === 0, "the next question is held as it comes too, on Cancel")
-      const before = prompts.choice
-      press(Qt.Key_Space, Qt.Key_Right, Qt.Key_Return)
-      check(prompts.toggleStates[0] === false && prompts.choice === 1 - before && !prompts.checking,
-        "at once, Space turns no switch and Return answers nothing")
+      press(Qt.Key_Space, Qt.Key_Return)
+      check(prompts.toggleStates[0] === false && !prompts.checking, "at once, Space turns no switch and Return answers nothing")
       if (input.parent !== window()) input.parent = window()
       input.mouseDoubleClickSequence(shownItem("Notes"))
+      test.keyAt = Date.now()
       check(prompts.chosenId === "window:93" && !prompts.checking, "a double click in the list chooses, and answers nothing")
-      waiter.when(() => !prompts.held, "the share question is let go", () => {
-        check(test.heard.length === n, "nothing was answered while it was held")
-        press(Qt.Key_Space)
-        chooseAnswer()
-        press(Qt.Key_Return)
-        waiter.when(() => test.heard.length === n + 1, "the duty hears the share's answer", () => {
-          check(test.heard[n] === '{"type":"answer","values":{"choice":"window:93","remember":"true"}}',
-            "then Space turns the switch, and Return answers")
-          end(plain, true)
+      // recheck134's W2: Right late in the hold, and Return 0.6 s after
+      // it, once a hold from the last click would have ended.
+      waiter.when(() => Date.now() - test.keyAt >= 400, "0.4 s after the double click", () => {
+        check(prompts.held, "the share card is held still")
+        press(Qt.Key_Right)
+        test.keyAt = Date.now()
+        waiter.when(() => Date.now() - test.keyAt >= 600, "0.6 s after Right", () => {
+          press(Qt.Key_Return)
+          test.keyAt = Date.now()
+          check(prompts.choice === 1 && prompts.held && !prompts.checking && test.heard.length === n,
+            "Right held it longer: Return 0.6 s after it answers nothing")
+          waiter.when(() => !prompts.held, "the share question is let go", () => {
+            check(test.freedAt - test.keyAt >= 750, "0.8 s after the last key (" + (test.freedAt - test.keyAt) + " ms)")
+            check(test.heard.length === n, "nothing was answered while it was held")
+            press(Qt.Key_Space)
+            chooseAnswer()
+            press(Qt.Key_Return)
+            waiter.when(() => test.heard.length === n + 1, "the duty hears the share's answer", () => {
+              check(test.heard[n] === '{"type":"answer","values":{"choice":"window:93","remember":"true"}}',
+                "then Space turns the switch, and Return answers")
+              end(plain, true)
+            })
+          })
         })
       })
     })
