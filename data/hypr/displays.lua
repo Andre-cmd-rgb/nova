@@ -489,16 +489,19 @@ end
 
 -- The last word on where the displays on go: none covers another. Hyprland
 -- calls such a layout invalid, and Settings would draw one display over
--- the other. Of two that would, the first stays (the laptop's panel first,
--- then in Hyprland's order), and the other goes where Hyprland puts a
--- display with no place of its own ("auto"): right of all the others, which
--- covers none. Each such move is said in the journal (Hyprland's stderr),
--- once: not again at each settle after, while the rules that ask for it
--- stay.
+-- the other. Of two that would, the first stays: the laptop's panel first,
+-- then by their match (displays.key), not in Hyprland's order, which is the
+-- order they came in, so that it is the same one each time those displays
+-- are on; by Hyprland's, one plugged in again swapped sides with the other.
+-- The other goes where Hyprland puts a display with no place of its own
+-- ("auto"): right of all the others, which covers none. Each such move is
+-- said in the journal (Hyprland's stderr), once: not again at each settle
+-- after, while the rules that ask for it stay.
 local said = {}
 local function unclash(on)
   table.sort(on, function(a, b)
     if internal(a.display.name) ~= internal(b.display.name) then return internal(a.display.name) end
+    if a.key ~= b.key then return a.key < b.key end
     return a.order < b.order
   end)
   local taken, saying = {}, {}
