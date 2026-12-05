@@ -145,30 +145,6 @@ check() { # version mode
   [ "$status" -eq 1 ]
 }
 
-# The lines of the step named <name> in job <job> of .github/workflows/<file>.
-step() { # file job name
-  awk -v job="$2" -v name="$3" '
-    function flush() { if (found) printf "%s", lines; lines = ""; found = 0 }
-    /^jobs:/ { injobs = 1; next }
-    injobs && /^  [A-Za-z0-9_-]+:[[:space:]]*$/ { flush(); injob = ($1 == job ":"); next }
-    !injob { next }
-    /^      - / { flush() }
-    { lines = lines $0 "\n" }
-    /^      (- |  )name: / { n = $0; sub(/^ *(- )?name: */, "", n); if (n == name) found = 1 }
-    END { flush() }' "$REPO_ROOT/.github/workflows/$1"
-}
-
-# That step's run: script, as GitHub hands it to bash, written to
-# <scratch>/step.sh; what it reads from expressions comes through env:
-# (workflows.bats), which a test sets. Fails when the step has none.
-take_step() { # file job name
-  step "$@" | awk '
-    /^        run: \|/ { inside = 1; next }
-    inside && (/^          / || /^[[:space:]]*$/) { sub(/^          /, ""); print; next }
-    inside { exit }' >"$SCRATCH/step.sh"
-  [ -s "$SCRATCH/step.sh" ]
-}
-
 # Runs <scratch>/step.sh in the scratch tree as GitHub runs a step whose
 # shell is bash, with Arch's qt6-svg at <version>.
 run_step() { # version
@@ -189,7 +165,7 @@ run_step() { # version
   local version
   take_step release.yml qt6-svg 'Build qt6-svg'
   cp "$SCRATCH/packaging/qt6-svg/PKGBUILD" "$SCRATCH/PKGBUILD.before"
-  step release.yml qt6-svg 'Build qt6-svg' | grep -qF 'ARCH_DATE: ${{ needs.pin.outputs.arch_date }}'
+  workflow_step release.yml qt6-svg 'Build qt6-svg' | grep -qF 'ARCH_DATE: ${{ needs.pin.outputs.arch_date }}'
   for version in 6.12.1-2 6.13.0-1; do
     rm -f "$SCRATCH/calls"
     ARCH_DATE=2026/12/01 run run_step "$version"
@@ -216,7 +192,7 @@ run_step() { # version
   [ "$status" -eq 1 ]
   [[ $output == *"qt6-svg-check: pacman knows no qt6-svg (snapshot)"* ]]
   # The step takes the run's input.
-  step release.yml qt6-svg 'Build qt6-svg' | grep -qF 'ARCH_QT6_SVG: ${{ inputs.arch_qt6_svg }}'
+  workflow_step release.yml qt6-svg 'Build qt6-svg' | grep -qF 'ARCH_QT6_SVG: ${{ inputs.arch_qt6_svg }}'
 }
 
 @test "CI builds Nova's qt6-svg only on Arch's build it is made from" {
@@ -288,7 +264,7 @@ yesterday() { date -u -d yesterday +%Y/%m/%d; }
   run run_step ''
   [ "$status" -eq 0 ]
   [ "$output" = "Nova's qt6-svg: qt6-svg-6.12.1-1.1-x86_64.pkg.tar.zst" ]
-  step release.yml repo "Nova's qt6-svg is there, unless the run asked for Arch's" | grep -qF 'ARCH_QT6_SVG: ${{ inputs.arch_qt6_svg }}'
+  workflow_step release.yml repo "Nova's qt6-svg is there, unless the run asked for Arch's" | grep -qF 'ARCH_QT6_SVG: ${{ inputs.arch_qt6_svg }}'
   # Before the repository is signed and made.
   sed -n '/^  repo:$/,/^  [a-z0-9-]*:$/p' "$REPO_ROOT/.github/workflows/release.yml" | grep -E '^      - name: ' | head -n 2 |
     diff - <(printf '      - name: %s\n' "Nova's qt6-svg is there, unless the run asked for Arch's" 'Sign into the [nova] repository')
@@ -346,7 +322,7 @@ STUB
   sed -n '/^  release:$/,$p' "$wf/promote.yml" | grep -qF "arch_qt6_svg: \${{ needs.tag.outputs.arch_qt6_svg == 'true' }}"
   sed -n '/^  tag:$/,/^    steps:$/p' "$wf/promote.yml" | grep -qF 'arch_qt6_svg: ${{ steps.qt6-svg.outputs.arch_qt6_svg }}'
   # Read before the final tag is made.
-  step promote.yml tag "Whether the candidate has Nova's qt6-svg" | grep -qx '      - id: qt6-svg'
+  workflow_step promote.yml tag "Whether the candidate has Nova's qt6-svg" | grep -qx '      - id: qt6-svg'
   sed -n '/^  tag:$/,/^  [a-z0-9-]*:$/p' "$wf/promote.yml" | grep -nE '^      - id: (qt6-svg|tag)$' | cut -d: -f2- |
     diff - <(printf '      - id: %s\n' qt6-svg tag)
   take_step promote.yml tag "Whether the candidate has Nova's qt6-svg"
@@ -527,7 +503,7 @@ issue_step() { # problem run
   local title="Arch's qt6-svg is not the build packaging/qt6-svg is made from" problem body
   problem="qt6-svg-check: Arch's qt6-svg is 6.12.1-2, and packaging/qt6-svg is made from 6.12.1-1: not Nova's"
   sed -n '/^  qt6-svg:$/,/^  [a-z0-9-]*:$/p' "$REPO_ROOT/.github/workflows/daily.yml" | grep -qx '      stop: false'
-  step daily.yml qt6-svg-issue 'Open, update or close the qt6-svg issue' | grep -qF 'PROBLEM: ${{ needs.qt6-svg.outputs.problem }}'
+  workflow_step daily.yml qt6-svg-issue 'Open, update or close the qt6-svg issue' | grep -qF 'PROBLEM: ${{ needs.qt6-svg.outputs.problem }}'
   take_step daily.yml qt6-svg-issue 'Open, update or close the qt6-svg issue'
   cat >"$SCRATCH/bin/gh" <<'STUB'
 #!/bin/bash
@@ -576,8 +552,8 @@ STUB
     diff - <(printf '  %s\n' 'push:' 'pull_request:' 'workflow_call:')
   sed -n '/^  push:/,/^  pull_request:/p' "$wf/ci.yml" | grep -qx '    branches: \[main\]'
   fails grep -q 'secrets\.' "$wf/ci.yml"
-  step ci.yml check "Shell logic and the bar's panels" | grep -qF 'ARCH_QT6_SVG: ${{ inputs.arch_qt6_svg }}'
-  step ci.yml check "Shell logic and the bar's panels" | grep -qF 'NOVAS_QT_SVG: ${{ steps.qtsvg.outputs.build }}'
+  workflow_step ci.yml check "Shell logic and the bar's panels" | grep -qF 'ARCH_QT6_SVG: ${{ inputs.arch_qt6_svg }}'
+  workflow_step ci.yml check "Shell logic and the bar's panels" | grep -qF 'NOVAS_QT_SVG: ${{ steps.qtsvg.outputs.build }}'
   take_step ci.yml check "Shell logic and the bar's panels"
   # sudo as CI's: the user's environment left behind. The runner says how
   # strictly, and which tests, it was asked to run.
@@ -615,7 +591,7 @@ strict= --root /tmp/nova-root svg-files" ]
   [ "$status" -eq 0 ]
   grep -qx -e "arch_date=$(yesterday)" "$SCRATCH/output"
   # qt6-svg.yml sets up the snapshot of the date it is given.
-  step qt6-svg.yml check "Arch's qt6-svg is the build packaging/qt6-svg is made from" | grep -qF 'ARCH_DATE: ${{ inputs.arch_date }}'
+  workflow_step qt6-svg.yml check "Arch's qt6-svg is the build packaging/qt6-svg is made from" | grep -qF 'ARCH_DATE: ${{ inputs.arch_date }}'
   take_step qt6-svg.yml check "Arch's qt6-svg is the build packaging/qt6-svg is made from"
   ARCH_DATE=2026/11/30 STOP=true run run_step 6.12.1-1
   [ "$status" -eq 0 ]

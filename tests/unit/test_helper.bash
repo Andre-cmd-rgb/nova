@@ -227,3 +227,27 @@ hold_lease() { # file
   done
   return 1
 }
+
+# The lines of the step named <name> in job <job> of .github/workflows/<file>.
+workflow_step() { # file job name
+  awk -v job="$2" -v name="$3" '
+    function flush() { if (found) printf "%s", lines; lines = ""; found = 0 }
+    /^jobs:/ { injobs = 1; next }
+    injobs && /^  [A-Za-z0-9_-]+:[[:space:]]*$/ { flush(); injob = ($1 == job ":"); next }
+    !injob { next }
+    /^      - / { flush() }
+    { lines = lines $0 "\n" }
+    /^      (- |  )name: / { n = $0; sub(/^ *(- )?name: */, "", n); if (n == name) found = 1 }
+    END { flush() }' "$REPO_ROOT/.github/workflows/$1"
+}
+
+# That step's run: script, as GitHub hands it to bash, written to
+# $SCRATCH/step.sh; what it reads from expressions comes through env:
+# (workflows.bats), which a test sets. Fails when the step has none.
+take_step() { # file job name
+  workflow_step "$@" | awk '
+    /^        run: \|/ { inside = 1; next }
+    inside && (/^          / || /^[[:space:]]*$/) { sub(/^          /, ""); print; next }
+    inside { exit }' >"$SCRATCH/step.sh"
+  [ -s "$SCRATCH/step.sh" ]
+}
