@@ -1342,3 +1342,70 @@ EOF2
   run "$LINT" "$sh" "$rs"
   [ "$status" -eq 0 ]
 }
+
+@test "shellenv: a setting the shell's library answers for the shell alone is found where it would reach the shell's apps" {
+  env=$(sample shell.conf <<'EOF2'
+export QML_DISK_CACHE_PATH="$XDG_STATE_HOME/qml"
+EOF2
+  )
+  hypr=$(sample env.conf <<'EOF2'
+# The compositor's environment.
+env = MESA_SHADER_CACHE_DIR,/home/person/shaders
+EOF2
+  )
+  unit=$(sample shell.service <<'EOF2'
+[Service]
+Environment=QSG_NO_DEPTH_BUFFER=1
+Environment=__GL_SHADER_DISK_CACHE_PATH=%C/nv
+EOF2
+  )
+  qml=$(sample Bad.qml <<'EOF2'
+import Quickshell.Io
+Process { environment: ({ "QT_DISABLE_SHADER_DISK_CACHE": "0" }) }
+EOF2
+  )
+  rs=$(sample bad.rs <<'EOF2'
+fn start(command: &mut Command) { command.env("QSG_RHI_PIPELINE_CACHE_LOAD", "/tmp/p"); }
+EOF2
+  )
+  sh=$(sample launch.sh <<'EOF2'
+#!/bin/bash
+QML_DISABLE_DISK_CACHE=1 exec quickshell
+EOF2
+  )
+  run "$LINT" "$env" "$hypr" "$unit" "$qml" "$rs" "$sh"
+  [ "$status" -eq 1 ]
+  [ "$(grep -c ': shellenv: ' <<<"$output")" -eq 7 ]
+  [[ $output == *"shell.conf:1: shellenv"* ]]
+  [[ $output == *"env.conf:2: shellenv"* ]]
+  [[ $output == *"shell.service:2: shellenv"* ]]
+  [[ $output == *"shell.service:3: shellenv"* ]]
+  [[ $output == *"Bad.qml:2: shellenv"* ]]
+  [[ $output == *"bad.rs:1: shellenv"* ]]
+  [[ $output == *"launch.sh:2: shellenv"* ]]
+}
+
+@test "shellenv: the library itself, shell.qml's pragmas, comments, a line that says why and other names pass" {
+  mkdir -p "$SCRATCH/src/shell/alloc/src"
+  lib=$SCRATCH/src/shell/alloc/src/lib.rs
+  cat >"$lib" <<'EOF2'
+const SHELL_ONLY: [(&CStr, &CStr); 2] = [(c"QSG_NO_DEPTH_BUFFER", c"1"), (c"QT_DISABLE_SHADER_DISK_CACHE", c"1")];
+EOF2
+  qml=$(sample shell.qml <<'EOF2'
+//@ pragma DefaultEnv QML_DISK_CACHE = aot
+//@ pragma DefaultEnv MESA_SHADER_CACHE_DISABLE = true
+import QtQuick
+// Not QSG_NO_STENCIL_BUFFER: the library answers it.
+Item { property string loop: Quickshell.env("QSG_RENDER_LOOP") }
+EOF2
+  )
+  sh=$(sample launch.sh <<'EOF2'
+#!/bin/bash
+# A MESA_SHADER_CACHE_DIR here would reach every app.
+export QML_IMPORT_PATH=/usr/share/nova/qml MESA_LOADER_DRIVER_OVERRIDE=iris # not QML_DISK_CACHE
+unset QML_DISK_CACHE_PATH # lint-patterns: shellenv takes away what came from outside
+EOF2
+  )
+  run "$LINT" "$lib" "$qml" "$sh"
+  [ "$status" -eq 0 ]
+}

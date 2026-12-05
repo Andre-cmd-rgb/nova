@@ -10,7 +10,8 @@
 # that is a shell script (by its first line: a sh or bash #!, or shellcheck's
 # `# shellcheck shell=` for one that is sourced), QML or JavaScript; finding
 # none is an error, not a pass; every Rust file there, for runnable; and
-# every file there or under packaging/ but Markdown, for logout.
+# every file there or under packaging/ but Markdown, for logout and
+# shellenv.
 # --list prints the others and checks none (tests/unit/tools/
 # shell-sources.bats takes the shell scripts from it).
 # Prints each finding as file:line: what, and exits 1 if there was one.
@@ -168,6 +169,21 @@
 #             (loginctl terminate-session <id>), once logind says it is the
 #             user's. There is no reason to give: no Nova program ends every
 #             session
+#   shellenv  a setting that src/shell/alloc, the library preloaded into the
+#             shell, answers for the shell alone, named anywhere else: Qt's
+#             QML cache (QML_DISK_CACHE, QML_DISK_CACHE_PATH and its other
+#             switches), Qt's and Mesa's and NVIDIA's caches of shaders
+#             (QT_DISABLE_SHADER_DISK_CACHE, QSG_RHI_DISABLE_DISK_CACHE,
+#             QSG_RHI_PIPELINE_CACHE_LOAD and _SAVE, MESA_SHADER_CACHE_*,
+#             __GL_SHADER_DISK_CACHE*), and the buffers QSG_NO_DEPTH_BUFFER
+#             and QSG_NO_STENCIL_BUFFER. Set in a session's environment, a
+#             unit or a launcher, they reach every app the shell starts, and
+#             one there takes the place of the library's answer: a cache
+#             moved to ~/.cache, where any app can write, would have the
+#             shell load what an app put there (docs/ARCHITECTURE.md,
+#             Commands). In any language, out of comments, as for logout;
+#             shell.qml's DefaultEnv pragmas are comments. A line may say
+#             why it is no such setting: `lint-patterns: shellenv <why>`
 #
 # A statement is checked whole, at its first line: a shell line continued by
 # a backslash or ended by a pipe, || or && (50 lines at most), and a QML
@@ -1048,17 +1064,19 @@ if ((${#rust[@]})); then
   ' "${rust[@]}" || found=$((found > $? ? found : $?))
 fi
 
-# logout, in every file of Nova's but its docs, whatever its language. Only
-# the files with "terminate" or "kill" in them are read, and their comments
-# are left out: # and ; (a shell's, a unit's, a config's), // and /* */ over
-# lines (Rust, QML, JavaScript, C: in their strings they are text), -- (Lua).
+# logout and shellenv, in every file of Nova's but its docs, whatever its
+# language; shellenv but in the library itself (src/shell/alloc). Only the
+# files with "terminate" or "kill", or a setting of the shell's, in them are
+# read, and their comments are left out: # and ; (a shell's, a unit's, a
+# config's), // and /* */ over lines (Rust, QML, JavaScript, C: in their
+# strings they are text), -- (Lua).
 # The patterns here are written so that they do not match themselves.
 if (($# == 0)); then
   mapfile -t texts < <(git ls-files src data installer theme tools packaging | grep -v '\.md$')
 else
   texts=("$@")
 fi
-mapfile -t texts < <(grep -lIE '[Tt]erminate|[Kk]ill' -- "${texts[@]}" 2>/dev/null || true)
+mapfile -t texts < <(grep -lIE '[Tt]erminate|[Kk]ill|QML_|QT_DISABLE_SHADER|QSG_|MESA_SHADER|__GL_SHADER' -- "${texts[@]}" 2>/dev/null || true)
 if ((${#texts[@]})); then
   awk '
     function report(file, line, what) {
@@ -1089,6 +1107,7 @@ if ((${#texts[@]})); then
     }
 
     FNR == 1 {
+      library = FILENAME ~ /(^|\/)src\/shell\/alloc\//
       c = FILENAME ~ /\.(rs|qml|js|c|cc|cpp|h|hpp|css)$/
       singles = FILENAME ~ /\.(qml|js)$/
       lua = FILENAME ~ /\.lua$/
@@ -1096,6 +1115,7 @@ if ((${#texts[@]})); then
     }
     {
       line = $0
+      said = line ~ /lint-patterns:[[:space:]]*shellenv[[:space:]]+[^[:space:]]/
       if (c) line = code(line, singles)
       else if (lua) {
         if (line ~ /^[[:space:]]*--/) next
@@ -1113,6 +1133,10 @@ if ((${#texts[@]})); then
         line ~ /(^|[^A-Za-z0-9_])kill[[:space:]]*\([[:space:]]*(Pid::from_raw[[:space:]]*\([[:space:]]*)?-1[[:space:]]*[,)]/ ||
         line ~ /"kill"([[:space:]]*,[[:space:]]*"[^"]*")*[[:space:]]*,[[:space:]]*"-1"[[:space:]]*\]/)
         report(FILENAME, FNR, "kill with -1 signals every process of the account")
+      if (!library && !said && line ~ /(^|[^A-Za-z0-9_])(QML_(DISABLE_|FORCE_)?DIS[K]_CACHE|QT_DISABLE_SHADER_DIS[K]_CACHE|QSG_RHI_(DISABLE_DIS[K]_CACHE|PIPELINE_CACHE_(LOAD|SAVE))|MESA_SHADER_CAC[H]E|__GL_SHADER_DIS[K]_CACHE|QSG_NO_(DEPTH|STENCIL)_BUFFER)/) {
+        printf "%s:%d: shellenv: a setting the shell\047s library (src/shell/alloc) answers for the shell alone: set here, it reaches every app the shell starts, and a cache it moves to ~/.cache has the shell load what any app put there; change it in the library, or say why this is no such setting: lint-patterns: shellenv <why>\n", FILENAME, FNR
+        found = 1
+      }
     }
     END { exit found }
   ' "${texts[@]}" || found=$((found > $? ? found : $?))
