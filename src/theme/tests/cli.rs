@@ -1296,6 +1296,108 @@ fn lists_novas_wallpapers_first_and_the_users_after() {
     );
 }
 
+/// <path> last changed 90 days ago, past the age old thumbnails go at.
+fn aged(path: &Path) {
+    let then = std::time::SystemTime::now() - std::time::Duration::from_secs(90 * 24 * 60 * 60);
+    fs::File::options()
+        .write(true)
+        .open(path)
+        .unwrap()
+        .set_modified(then)
+        .unwrap();
+}
+
+// The thumbnails and the theme picker's previews were kept in ~/.cache, where
+// a Flatpak app given `xdg-cache` may write. One that made either folder a
+// link to a folder of the user's had the pickers (`pick`, `bg pick`) and
+// Settings' list of backgrounds (`bg list --thumbnails`, each time it is
+// shown) delete what was in it. They are kept in Nova's state folder now,
+// opened refusing links, and only what Nova made there is ever removed.
+#[test]
+fn the_pickers_delete_nothing_through_a_link_nor_what_nova_did_not_make() {
+    let s = Sandbox::new();
+    s.ok(&["set", "nord"]);
+    let files = [
+        ".bashrc",
+        "thesis.odt",
+        "0123456789abcdef.jpg",
+        "nord.svg",
+        "sub/inner.txt",
+    ];
+    let victim = |name: &str| {
+        let dir = s.root.join("home/Documents").join(name);
+        fs::create_dir_all(dir.join("sub")).unwrap();
+        for file in files {
+            fs::write(dir.join(file), "precious").unwrap();
+            aged(&dir.join(file));
+        }
+        dir
+    };
+    let cache = s.root.join("home/.cache/nova");
+    for (folder, kept) in [("theme-previews", victim("a")), ("thumbnails", victim("b"))] {
+        for above in [&cache, &s.state()] {
+            fs::create_dir_all(above).unwrap();
+            std::os::unix::fs::symlink(&kept, above.join(folder)).unwrap();
+        }
+    }
+    // The list still lists, without thumbnails; the pickers open no picker.
+    let listed = s.ok(&["bg", "list", "--thumbnails"]);
+    assert!(listed.lines().all(|row| row.split('\t').nth(1) == Some("")));
+    for file in files {
+        let path = s.root.join("home/Documents/b").join(file);
+        assert!(path.is_file(), "the list deleted {}", path.display());
+    }
+    let picked = s.run(&["pick"]);
+    s.run(&["bg", "pick"]);
+    for name in ["a", "b"] {
+        for file in files {
+            let path = s.root.join("home/Documents").join(name).join(file);
+            assert!(path.is_file(), "{} was deleted", path.display());
+        }
+    }
+    let said = String::from_utf8_lossy(&picked.stderr);
+    assert!(
+        said.contains("theme-previews: a link, which is not followed here"),
+        "{said}"
+    );
+
+    // As folders of their own, only an old thumbnail and a gone theme's
+    // preview are removed.
+    for above in [&cache, &s.state()] {
+        fs::remove_file(above.join("theme-previews")).unwrap();
+        fs::remove_file(above.join("thumbnails")).unwrap();
+    }
+    let thumbnails = s.state().join("thumbnails");
+    let previews = s.state().join("theme-previews");
+    for (folder, file) in [
+        (&thumbnails, "0123456789abcdef.jpg"),
+        (&thumbnails, "notes.txt"),
+        (&thumbnails, "0123456789ABCDEF.jpg"),
+        (&previews, "gone.svg"),
+        (&previews, "notes.md"),
+        (&previews, "Nord.svg"),
+    ] {
+        fs::create_dir_all(folder).unwrap();
+        fs::write(folder.join(file), "x").unwrap();
+        aged(&folder.join(file));
+    }
+    s.ok(&["bg", "list", "--thumbnails"]);
+    s.run(&["pick"]);
+    assert!(!thumbnails.join("0123456789abcdef.jpg").exists());
+    assert!(!previews.join("gone.svg").exists());
+    for kept in [
+        thumbnails.join("notes.txt"),
+        thumbnails.join("0123456789ABCDEF.jpg"),
+        previews.join("notes.md"),
+        previews.join("Nord.svg"),
+        previews.join("nord.svg"),
+        previews.join("adaptive.svg"),
+    ] {
+        assert!(kept.is_file(), "{} is gone", kept.display());
+    }
+    assert!(!cache.join("thumbnails").exists() && !cache.join("theme-previews").exists());
+}
+
 /// <words> after a JPEG's first bytes: a file that begins as a picture does.
 fn jpeg(words: &str) -> Vec<u8> {
     let mut bytes = b"\xff\xd8\xff\xe0\0\x10JFIF\0".to_vec();

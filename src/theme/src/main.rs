@@ -4,7 +4,6 @@ mod adaptive;
 mod backdrop;
 mod background;
 mod bar;
-mod cachedir;
 mod color;
 mod error;
 mod fsutil;
