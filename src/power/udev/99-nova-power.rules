@@ -14,9 +14,10 @@ SUBSYSTEM=="power_supply", ATTR{type}=="Mains|USB", ATTR{[dmi/id]product_version
   RUN+="/usr/bin/touch /run/nova-powerd.mains", \
   RUN+="/usr/bin/systemctl --no-block start nova-power.service"
 
-# The two below follow the policy wherever it runs, by its own record, the
-# side it last applied (nova-power's POWER_SOURCE_STATE), and name no model:
-# a display on a card the policy takes off the bus is the policy's matter.
+# The four below follow the policy wherever it runs, by its own records, the
+# side it last applied (nova-power's POWER_SOURCE_STATE) or what a display
+# came on, and name no model: a display on a card the policy takes off the
+# bus is the policy's matter.
 # Before its first run at boot the card is on the bus, and that run looks
 # for a display itself.
 #
@@ -26,11 +27,12 @@ SUBSYSTEM=="power_supply", ATTR{type}=="Mains|USB", ATTR{[dmi/id]product_version
 # keeps the card on the bus for a display, on battery too, and lets it go
 # after the unplug (fact 62).
 #
-# Each touches nova-power's DGPU_EVENT first: the run takes it as it starts,
-# and nova-power-gpu.path runs it again while it is there, so a plug that
-# lands while a run goes, its start merged by systemd into that run, is the
-# next run's and not lost. The start itself is for the boot that installed
-# these rules, before the path unit runs.
+# Each puts down nova-power's DGPU_EVENT first (by a touch, or `nova-power
+# look`): the run takes it as it starts, and nova-power-gpu.path runs it
+# again while it is there, so a plug that lands while a run goes, its start
+# merged by systemd into that run, is the next run's and not lost. The start
+# itself is for the boot that installed these rules, before the path unit
+# runs.
 ACTION=="change", SUBSYSTEM=="drm", KERNEL=="card[0-9]*", ENV{HOTPLUG}=="1", \
   SUBSYSTEMS=="pci", ATTRS{vendor}=="0x10de", TEST=="/run/nova-power.source", \
   RUN+="/usr/bin/touch /run/nova-power.dgpu-event", \
@@ -39,10 +41,27 @@ ACTION=="change", SUBSYSTEM=="drm", KERNEL=="card[0-9]*", ENV{HOTPLUG}=="1", \
 # Off the bus the card hears of no display, and a monitor on USB-C is one
 # USB-C device among others (a dock, a charger, a stick) until the card asks:
 # each one plugged in has the card come back to look, once, if it is off
-# (nova-power's DGPU_LOOK). An HDMI monitor gives no event at all.
+# (nova-power's DGPU_LOOK, which `nova-power look` puts the device's path in,
+# and the event's file). An HDMI monitor gives no event at all.
 ACTION=="add", SUBSYSTEM=="typec", ENV{DEVTYPE}=="typec_partner", \
   TEST=="/run/nova-power.source", \
-  RUN+="/usr/bin/touch /run/nova-power.look /run/nova-power.dgpu-event", \
+  RUN+="/usr/lib/nova/bin/nova-power look $devpath", \
+  RUN+="/usr/bin/systemctl --no-block start nova-power-gpu.service"
+
+# A Thunderbolt dock's video comes up once bolt has authorised it, which can
+# be after the look its USB-C plug had, and that look found nothing: its
+# authorisation (a "change" with AUTHORIZED=1, which no trigger sends) has
+# the card look again.
+ACTION=="change", SUBSYSTEM=="thunderbolt", ENV{DEVTYPE}=="thunderbolt_device", \
+  ENV{AUTHORIZED}=="1", TEST=="/run/nova-power.source", \
+  RUN+="/usr/lib/nova/bin/nova-power look $devpath", \
+  RUN+="/usr/bin/systemctl --no-block start nova-power-gpu.service"
+
+# What a display came on, unplugged (nova-power's DGPU_DEVICES): the card
+# stays on the bus while it is plugged in, the display quiet or not.
+ACTION=="remove", SUBSYSTEM=="typec|thunderbolt", ENV{DEVTYPE}=="typec_partner|thunderbolt_device", \
+  TEST=="/run/nova-power.dgpu-devices", \
+  RUN+="/usr/bin/touch /run/nova-power.dgpu-event", \
   RUN+="/usr/bin/systemctl --no-block start nova-power-gpu.service"
 
 # A USB device plugged in on battery is let autosuspend like the ones that were

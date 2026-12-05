@@ -50,7 +50,7 @@ USBHID_STATE=$T/ignoreled-state
 ASPM_STATE=$T/aspm.state NMI_STATE=$T/nmi.state RAPL_STATE=$T/rapl.state PSTATE_STATE=$T/cpupct
 LOCK=$T/lock MODPROBE_BLOCK=$T/modprobe-block NVIDIA_PCI_CACHE=$T/nvidia-pci
 DGPU_DISPLAY=$T/dgpu-display DGPU_LOOK=$T/look DGPU_HELD=$T/dgpu-held DGPU_EVENT=$T/dgpu-event
-DGPU_UNSETTLED=$T/dgpu-unsettled
+DGPU_UNSETTLED=$T/dgpu-unsettled DGPU_DEVICES=$T/dgpu-devices SYSFS=$T/sysfs
 PPD_STATE=$T/ppd-state.ini
 # The kernel's: nothing, until a check makes its fixture there.
 SYS_PCI=$T/pci/devices ASPM_PCI=$T/pci-aspm SYS_USB=$T/usb DEV_DRI=$T/dri
@@ -915,6 +915,47 @@ out=$(gpu_off)
 chk "a plug with no display: back, and off again" "$(acted)" "back,stop-services,unload,remove"
 chk "  after a few looks, as DisplayPort settles" "$(grep -c 'no display on the dGPU$' <<<"$out")" "1"
 chk "  nor anything tried again"           "$(cat "$T/retry" 2>/dev/null)" ""
+
+# What a display came on, at the look that found it, keeps the card while it
+# stays plugged in: a monitor nobody drives can drop its hotplug signal in
+# its standby, and a card off the bus would hear nothing when it wakes. Its
+# unplug lets the card go. udev puts down the device of each plug (nova-power
+# look), its path in sysfs and nothing else.
+monitor=/devices/platform/USBC000:00/typec/port0/port0-partner
+dock=/devices/pci0000:00/0000:00:0d.2/domain0/0-0/0-1
+mkdir -p "$SYSFS$monitor" "$SYSFS$dock"
+gpu_look_note "$monitor"
+chk "a plug into USB-C: its device put down" "$(cat "$DGPU_LOOK")" "$monitor"
+chk "  with an event"                      "$([[ -e $DGPU_EVENT ]] && echo yes)" "yes"
+gpu_look_note "/devices/../../etc/passwd"; status=$?
+chk "  a path that is not a device's refused" "$status $(cat "$DGPU_LOOK")" "1 $monitor"
+rm -f "$DGPU_EVENT"; BACK_WITH=connected
+gpu_off >/dev/null; acted >/dev/null
+chk "  found with a display: what it came on put down" "$(cat "$DGPU_DEVICES")" "$monitor"
+connectors disconnected
+out=$(gpu_off)
+chk "the display gone quiet, its device plugged in: the card stays" "$(acted)" ""
+chk "  said"                               "$out" "no display on the dGPU any more (DP-5 unplugged)"$'\n'"no display answers on the dGPU, but port0-partner, which one came on, is still plugged in; leaving it on the bus"
+chk "  nothing tried again"                "$(cat "$T/retry" 2>/dev/null)" ""
+rmdir "$SYSFS$monitor"
+gpu_off >/dev/null
+chk "  unplugged: the card goes"           "$(acted)" "stop-services,unload,remove"
+chk "  and the record with it"             "$([[ -e $DGPU_DEVICES ]] && echo left)" ""
+# Something else plugged into the port a display's was in, at a look that
+# finds no display, is no display's: the card goes.
+mkdir -p "$SYSFS$monitor"; gpu_look_note "$monitor"; gpu_off >/dev/null; acted >/dev/null
+connectors disconnected; gpu_look_note "$monitor"
+gpu_off >/dev/null
+chk "the same port, nothing on it at its look: the card goes" "$(acted)" "stop-services,unload,remove"
+# A Thunderbolt dock's video comes up after bolt authorises it, after the
+# look its USB-C plug had found nothing: the authorisation is a look of its
+# own, and the dock what the display came on.
+rm -f "$T/retry"; BACK_WITH=disconnected; gpu_look_note "$monitor"; gpu_off >/dev/null
+BACK_WITH=connected; gpu_look_note "$dock"; gpu_off >/dev/null
+chk "a dock authorised after its plug's look: looked at again, kept" "$(acted)" "back,stop-services,unload,remove,back,udevadm trigger --settle --action=change $SYS_PCI/$NVIDIA_PCI/drm/card0"
+chk "  for the dock"                       "$(cat "$DGPU_DEVICES")" "$dock"
+connectors disconnected; rmdir "$SYSFS$dock"; gpu_off >/dev/null; acted >/dev/null
+rm -f "$DGPU_EVENT" "$T/retry"; rm -r "${SYSFS:?}/devices"
 eval "$bring_back"; unset -f sleep
 
 # The card turned on, by the charger or a hand, puts down a display on it too,

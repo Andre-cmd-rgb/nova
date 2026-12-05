@@ -44,7 +44,7 @@ Everything ships in the `nova` package and is inert on any other computer.
 | `nova-power.service`, `nova-powerd.service` | enabled by the package, each with `ConditionFirmware=smbios-field(product_version $= "ThinkPad P1 Gen 4i")` |
 | `nova-power-gpu.timer` | the GPU retry, started by `nova-power` when there is something to retry (fact 7), and DMI-guarded the same way |
 | `nova-power-gpu.path` | the GPU half for a display that may have come or gone, while `/run/nova-power.dgpu-event` is there (fact 62); enabled by the package, DMI-guarded the same way |
-| `99-nova-power.rules` | plug and unplug re-apply the policy, on the mains supply and on the USB-C ports' (fact 59); a USB device plugged in on battery may autosuspend (fact 54) (DMI-matched); a display plugged into or out of the discrete card, and anything plugged into USB-C, run its GPU half where the policy has run (`/run/nova-power.source`, fact 62) |
+| `99-nova-power.rules` | plug and unplug re-apply the policy, on the mains supply and on the USB-C ports' (fact 59); a USB device plugged in on battery may autosuspend (fact 54) (DMI-matched); a display plugged into or out of the discrete card, anything plugged into USB-C, a Thunderbolt device authorised, and what a display came on unplugged, run its GPU half where the policy has run (`/run/nova-power.source`, fact 62) |
 | `98-nova-igpu.rules` | `/dev/dri/igpu`, the colon-free name for the integrated card (fact 1) |
 | `72-nova-dgpu-no-seat.rules` | the discrete card's node is not the seat's, so the compositor cannot take it on hotplug (fact 53), but for a display `nova-power` found on it, until the card leaves the bus (fact 62) |
 | `/usr/lib/systemd/system-sleep/nova-power` | the hibernate rescan (fact 29) |
@@ -1459,13 +1459,29 @@ the path unit runs.
 
 The card off the bus hears of no monitor. Anything plugged into a USB-C port
 is a `typec_partner` (UCSI reports no alternate modes here, so a monitor
-cannot be told from a charger or a dock), and the rule touches
-`/run/nova-power.look` and the event's file: the next run that finds the card
-off the bus brings it back, asks its connectors up to five times, a second
-apart, while DisplayPort settles, keeps it for a display, and takes it off
-again otherwise. Once per plug: the file goes either way. An HDMI monitor
-plugged in on battery gives no event at all, and stays dark until the next
-plug-in to the charger, the next boot, or `nova power gpu`.
+cannot be told from a charger or a dock), and the rule runs `nova-power look`
+with the partner's path in sysfs, which it puts in `/run/nova-power.look`,
+with the event's file: the next run that finds the card off the bus brings
+it back, asks its connectors up to five times, a second apart, while
+DisplayPort settles, keeps it for a display, and takes it off again
+otherwise. Once per plug: the file goes either way. A Thunderbolt dock's
+video can come up only once bolt has authorised the dock, after that look
+found nothing, so its authorisation (a `change` with `AUTHORIZED=1`, which
+no `udevadm trigger` sends) is a look of its own. An HDMI monitor plugged in
+on battery gives no event at all, and stays dark until the next plug-in to
+the charger, the next boot, or `nova power gpu`.
+
+What a display was found on at a look, the partner or the dock, goes in
+`/run/nova-power.dgpu-devices`, and while one of those is still plugged in
+the card stays on the bus with no display answering: a monitor nobody drives
+(the desktop started before it was plugged in, the notice not acted on) can
+drop its hotplug signal in its standby, and a card taken off then would hear
+nothing when it wakes, nor come back for it (recheck163). The unplug of such
+a device is an event (`99-nova-power.rules`, while the record is there), and
+lets the card go. A device plugged in at a look that finds no display, a
+charger in the port the monitor was in, is taken out of the record. A
+monitor on HDMI, or one plugged in before the boot, has no such record, and
+goes as before.
 
 The first display found since the card came onto the bus also makes the
 card's node the seat's: the record is written, then `udevadm trigger

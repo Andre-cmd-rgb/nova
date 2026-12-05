@@ -60,7 +60,40 @@ power_path() {
   [[ $line == 'ACTION=="add", '* ]]
   [[ $line == *'ENV{DEVTYPE}=="typec_partner"'* ]]
   [[ $line == *"TEST==\"$(power_path POWER_SOURCE_STATE)\""* ]]
-  [[ $line == *"RUN+=\"/usr/bin/touch $look $(power_path DGPU_EVENT)\", RUN+=\"/usr/bin/systemctl --no-block start nova-power-gpu.service\"" ]]
+  [[ $line == *'RUN+="/usr/lib/nova/bin/nova-power look $devpath", RUN+="/usr/bin/systemctl --no-block start nova-power-gpu.service"' ]]
+  # Which puts the device down for the look, with the event.
+  sed -n '/^gpu_look_note() {/,/^}$/p' "$POWER" | grep -qxF '  printf '"'"'%s\n'"'"' "$1" >>"$DGPU_LOOK"'
+  sed -n '/^gpu_look_note() {/,/^}$/p' "$POWER" | grep -qxF '  : >"$DGPU_EVENT"'
+  sed -n '/^look)$/,/^  ;;$/p' "$POWER" | grep -q 'gpu_look_note "${2:-}" || die'
+}
+
+# A Thunderbolt dock's video can come up only once bolt has authorised the
+# dock, after its USB-C plug's look found nothing: the authorisation is a
+# look of its own. A trigger's "change" carries no AUTHORIZED, so it is none.
+@test "a Thunderbolt device authorised has the card look again" {
+  local line
+  line=$(rules "$PLUG" | grep 'SUBSYSTEM=="thunderbolt"')
+  [[ $line == 'ACTION=="change", '* ]]
+  [[ $line == *'ENV{DEVTYPE}=="thunderbolt_device"'* ]]
+  [[ $line == *'ENV{AUTHORIZED}=="1"'* ]]
+  [[ $line == *"TEST==\"$(power_path POWER_SOURCE_STATE)\""* ]]
+  [[ $line == *'RUN+="/usr/lib/nova/bin/nova-power look $devpath", RUN+="/usr/bin/systemctl --no-block start nova-power-gpu.service"' ]]
+}
+
+# A monitor nobody drives can drop its hotplug signal in its standby: the
+# card stays while what the display came on is plugged in, and its unplug,
+# a USB-C partner's or a Thunderbolt device's going, is an event, while
+# nova-power has such a record.
+@test "what a display came on, unplugged, has the GPU's run look again" {
+  local line devices
+  devices=$(power_path DGPU_DEVICES)
+  [ "$devices" = /run/nova-power.dgpu-devices ]
+  line=$(rules "$PLUG" | grep '^ACTION=="remove"')
+  [[ $line == *'SUBSYSTEM=="typec|thunderbolt"'* ]]
+  [[ $line == *'ENV{DEVTYPE}=="typec_partner|thunderbolt_device"'* ]]
+  [[ $line == *"TEST==\"$devices\""* ]]
+  [[ $line == *"RUN+=\"/usr/bin/touch $(power_path DGPU_EVENT)\", RUN+=\"/usr/bin/systemctl --no-block start nova-power-gpu.service\"" ]]
+  [[ $line != *'[dmi/id]'* ]]
 }
 
 # A plug that lands while the GPU's run goes had its start merged into that
@@ -89,8 +122,8 @@ power_path() {
   local record lines_for_displays
   record=$(power_path POWER_SOURCE_STATE)
   [ "$record" = /run/nova-power.source ]
-  lines_for_displays=$(rules "$PLUG" | grep -E 'SUBSYSTEM=="(drm|typec)"')
-  [ "$(wc -l <<<"$lines_for_displays")" -eq 2 ]
+  lines_for_displays=$(rules "$PLUG" | grep -E 'SUBSYSTEM=="(drm|typec|thunderbolt|typec\|thunderbolt)"')
+  [ "$(wc -l <<<"$lines_for_displays")" -eq 4 ]
   [[ $lines_for_displays != *'[dmi/id]'* ]]
   # Written only by a run of the policy, which refuses on any other machine.
   grep -qF 'printf '"'"'%s\n'"'"' "$1" >"$POWER_SOURCE_STATE.tmp"' "$POWER"
@@ -113,7 +146,7 @@ power_path() {
 # configuration (power-status.bats has status read one).
 @test "the display's files: root's own as root, a test's only by their NOVA_ names" {
   local name
-  for name in DGPU_DISPLAY DGPU_LOOK DGPU_HELD; do
+  for name in DGPU_DISPLAY DGPU_LOOK DGPU_HELD DGPU_EVENT DGPU_UNSETTLED DGPU_DEVICES; do
     [[ $(power_path "$name") == /run/nova-power.* ]]
     grep -qxF "((EUID == 0)) || $name=\${NOVA_$name:-\$$name}" "$POWER"
   done

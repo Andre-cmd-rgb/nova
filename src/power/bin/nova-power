@@ -120,6 +120,8 @@ Usage: nova power [command] [args]
                       a display on one of its ports keeps it on in either
   usb-added <dev>     on battery, let a USB device just plugged in autosuspend
                       (udev runs this)
+  look <devpath>      something plugged into USB-C: the GPU's next run looks
+                      for a display on the card (udev runs this)
 
   -h, --help          this message
 
@@ -625,10 +627,23 @@ gpu_off() {
 # at its own by their NOVA_ names, as it does the configuration.
 DGPU_DISPLAY=/run/nova-power.dgpu-display
 ((EUID == 0)) || DGPU_DISPLAY=${NOVA_DGPU_DISPLAY:-$DGPU_DISPLAY}
-# Something was plugged into a USB-C port (99-nova-power.rules touches it):
-# the next run that finds the card off the bus brings it back to look.
+# Something was plugged into a USB-C port, or a Thunderbolt device was
+# authorised: its path in sysfs, a line each (`nova-power look`, from
+# 99-nova-power.rules). The next run that finds the card off the bus brings
+# it back to look.
 DGPU_LOOK=/run/nova-power.look
 ((EUID == 0)) || DGPU_LOOK=${NOVA_DGPU_LOOK:-$DGPU_LOOK}
+# What a display came on: the devices of the look that found it, a monitor's
+# own USB-C connection or a dock, a path in sysfs a line each. A monitor
+# nobody drives can drop its hotplug signal in its standby, and a card taken
+# off the bus then hears nothing when it wakes: while one of these is still
+# plugged in, the card stays (gpu_take_off), and its unplug is an event.
+# Gone with the card, or once none of them is plugged in.
+DGPU_DEVICES=/run/nova-power.dgpu-devices
+((EUID == 0)) || DGPU_DEVICES=${NOVA_DGPU_DEVICES:-$DGPU_DEVICES}
+SYSFS=/sys
+# The devices of the look this run took (gpu_look_take).
+GPU_CAME=()
 # A display may have come or gone: one plugged into or out of the card's
 # ports (nvidia-drm's HOTPLUG), or anything plugged into USB-C.
 # 99-nova-power.rules touches it, and nova-power-gpu.path starts the GPU's
@@ -748,6 +763,60 @@ gpu_display_record() {
   return 0
 }
 
+# A device plugged into USB-C, or a Thunderbolt one authorised, put down for
+# the next run to look for a display on the card (udev runs `nova-power look
+# $devpath`): a path in sysfs, nothing else.
+gpu_look_note() { # devpath
+  [[ $1 =~ ^/devices/[A-Za-z0-9:._/+-]+$ && $1 != *..* ]] || return 1
+  printf '%s\n' "$1" >>"$DGPU_LOOK"
+  : >"$DGPU_EVENT"
+}
+
+# The look pending, taken: whether there was one, its devices in GPU_CAME.
+# By a rename, so a device udev puts down meanwhile is the next run's.
+gpu_look_take() {
+  GPU_CAME=()
+  mv -f "$DGPU_LOOK" "$DGPU_LOOK.taken" 2>/dev/null || return 1
+  mapfile -t GPU_CAME <"$DGPU_LOOK.taken"
+  rm -f "$DGPU_LOOK.taken"
+}
+
+# The look's devices put down as what the display came on (with), or taken
+# out of that record (without): one plugged in at a look that found no
+# display, in the port a display's was in, say, is no display's.
+gpu_came_record() { # with|without
+  local device old=() new=()
+  ((${#GPU_CAME[@]})) || return 0
+  [[ -r $DGPU_DEVICES ]] && mapfile -t old <"$DGPU_DEVICES"
+  for device in "${old[@]}"; do
+    [[ " ${GPU_CAME[*]} " == *" $device "* ]] || new+=("$device")
+  done
+  if [[ $1 == with ]]; then
+    for device in "${GPU_CAME[@]}"; do
+      [[ -n $device && -e $SYSFS$device ]] && new+=("$device")
+    done
+  fi
+  if ((${#new[@]})); then
+    printf '%s\n' "${new[@]}" >"$DGPU_DEVICES.tmp" && mv -f "$DGPU_DEVICES.tmp" "$DGPU_DEVICES"
+  else
+    rm -f "$DGPU_DEVICES"
+  fi
+}
+
+# The name of a device a display came on that is still plugged in, if one is;
+# with none, the record goes.
+gpu_came_plugged() {
+  local device
+  [[ -r $DGPU_DEVICES ]] || return 1
+  while read -r device; do
+    [[ -n $device && -e $SYSFS$device ]] || continue
+    printf '%s' "${device##*/}"
+    return 0
+  done <"$DGPU_DEVICES"
+  rm -f "$DGPU_DEVICES"
+  return 1
+}
+
 # Something was plugged into USB-C with the card off the bus: it comes back,
 # and its connectors are asked a few times while DisplayPort over USB-C
 # settles. Kept for a display; otherwise the caller takes it off again.
@@ -766,6 +835,9 @@ gpu_look_for_display() {
 gpu_take_off() {
   GPU_KEPT_FOR=''
   [[ -n $NVIDIA_PCI ]] || { note "no discrete GPU found"; return 0; }
+  local looked=0 held_before='' users unsettled=0 came
+  # Once for each thing plugged in, whatever the look finds.
+  gpu_look_take && looked=1
 
   if ! gpu_present; then
     # Not just an early return: a version of this script removed function 0
@@ -777,22 +849,18 @@ gpu_take_off() {
     fi
     block_nvidia_autoload
     drop_nvidia_nodes
-    rm -f "$DGPU_DISPLAY" "$DGPU_HELD" "$DGPU_UNSETTLED"
-    if [[ ! -e $DGPU_LOOK ]]; then
+    rm -f "$DGPU_DISPLAY" "$DGPU_HELD" "$DGPU_UNSETTLED" "$DGPU_DEVICES"
+    if ((!looked)); then
       note "dGPU already off the bus"
       return 0
     fi
-    # Once for each thing plugged in, whatever the look finds.
-    rm -f "$DGPU_LOOK"
     if gpu_look_for_display; then
+      gpu_came_record with
       gpu_kept
       return 0
     fi
     gpu_present || return 0
   fi
-  local looked=0 held_before='' users unsettled=0
-  [[ -e $DGPU_LOOK ]] && looked=1
-  rm -f "$DGPU_LOOK"
 
   # udev's queue did not settle before the driver registered the card, so
   # its connectors are unknown: taken off now, a lit monitor could go dark.
@@ -830,11 +898,21 @@ gpu_take_off() {
   # is no failure to retry. Its unplug runs this again (99-nova-power.rules).
   if gpu_display_record; then
     GPU_PROBE=1
+    ((!looked)) || gpu_came_record with
     gpu_kept
     note "a display is on the dGPU ($GPU_KEPT_FOR); leaving it on the bus"
     return 0
   fi
   GPU_PROBE=1
+  ((!looked)) || gpu_came_record without
+
+  # No display answers, but what one came on is still plugged in: a monitor
+  # gone quiet in its standby, which a card off the bus would not hear of
+  # when it wakes. Its unplug is an event.
+  if came=$(gpu_came_plugged); then
+    log "no display answers on the dGPU, but $came, which one came on, is still plugged in; leaving it on the bus"
+    return 0
+  fi
 
   # Before counting holders, not after: otherwise the daemons we control are
   # themselves the reason we decide the card is busy.
@@ -860,7 +938,7 @@ gpu_take_off() {
   drop_nvidia_nodes
   # Off the bus nothing holds its node: the next time it comes back, it is
   # the seat's only once a display is found on it again.
-  rm -f "$DGPU_DISPLAY" "$DGPU_HELD" "$DGPU_UNSETTLED"
+  rm -f "$DGPU_DISPLAY" "$DGPU_HELD" "$DGPU_UNSETTLED" "$DGPU_DEVICES"
   log "dGPU removed from the PCI bus"
 }
 
@@ -1064,9 +1142,10 @@ gpu_on() {
   gpu_bring_back || return 1
   # On the bus, there is nothing to come back to look for, and its holders
   # are no decline.
-  rm -f "$DGPU_LOOK" "$DGPU_HELD"
+  gpu_look_take || true
+  rm -f "$DGPU_HELD"
   # A display on it now makes its node the seat's, for the next desktop.
-  gpu_display_record || true
+  if gpu_display_record; then gpu_came_record with; else gpu_came_record without; fi
   # On is on: whatever a hand turned off before, this one asks for it.
   rm -f "$GPU_MANUAL_OFF"
   if ! gpu_wanted; then
@@ -1960,7 +2039,7 @@ exclusive() {
 # shell and nova-power-profile then trust over UPower until a restart.
 # As root, the real files only (policy_machine).
 case $cmd in
-usb-added)
+usb-added | look)
   # udev's, on every USB device bound on a P1, a portable Nova's too: there
   # it is nothing to do, and no failure for udev to log each time.
   policy_machine || exit 0
@@ -1978,11 +2057,11 @@ doctor)
   [[ $EUID -eq 0 ]] || die 'doctor needs root — try: sudo nova power doctor'
   ;;
 gpu-mode) [[ -z ${2:-} ]] || exclusive "$@" ;;
-usb-added)
+usb-added | look)
   # Outside the lock: udev runs this, and a udev worker must not sit behind a
   # GPU switch-off that takes seconds. One line appended to the state file
   # needs no lock.
-  [[ $EUID -eq 0 ]] || die 'usb-added requires root (udev runs it)'
+  [[ $EUID -eq 0 ]] || die "$cmd requires root (udev runs it)"
   ;;
 *) exclusive "$@" ;;
 esac
@@ -2094,6 +2173,11 @@ gpu-auto)
     exec "$0" "$source_now"
   fi
   gpu_auto
+  ;;
+look)
+  # Something plugged into USB-C, or a Thunderbolt device authorised, for the
+  # GPU's next run to look for a display on the card (fact 62).
+  gpu_look_note "${2:-}" || die "look wants a device's path in sysfs, like /devices/.../port0-partner, not '${2:-}'"
   ;;
 gpu-mode)
   # Settings sets it through nova-power-gpu-mode-apply. The new mode takes
