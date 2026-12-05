@@ -1,50 +1,67 @@
 #!/bin/bash
 # lint-cache: Nova's code reaches the user's cache only where it must, each
-# such file listed here with why.
+# such line listed here with why.
 #
 #   tools/lint-cache [file...]
 #
 # Flatpak gives an app the whole of ~/.cache (xdg-cache): anything in it may
 # be a link, a pipe, or a file the app wrote. So nothing Nova runs, installs
 # or deletes, and nothing it trusts (the App Center's catalog, whose entries
-# Open runs), is kept there; a file that is kept there is written and read
-# through nova-files (Bash) or nova_sd::Folder (Rust), which follow no link
-# below the cache (docs/ARCHITECTURE.md, Bash).
+# Open runs; an answer that says Nova is current), is kept there: short-lived
+# answers go to the runtime folder, through nova-files (Bash) or
+# nova_sd::Folder (Rust), the rest to the user's state (docs/ARCHITECTURE.md,
+# Bash).
 #
 # Root's scripts and daemons, and every reader that trusts what it reads (the
-# shell, Hyprland's config, a user unit), are checked alike: Bash, Rust, QML,
-# JavaScript, Lua and systemd's units. A use is XDG_CACHE_HOME, a path
-# ending in /.cache (~/.cache, $HOME/.cache, ${HOME}/.cache) or a quoted
-# ".cache" (Rust's home.join(".cache")), and in a unit systemd's %C (a user
-# unit's cache), on a line that is not a comment (# in Bash; //, /* or "* "
-# in Rust, QML and JavaScript; -- in Lua; # or ; in a unit). With no files:
-# every tracked file lint-patterns checks (tools/lint-patterns --list: shell
-# scripts, QML, JavaScript) and every tracked .rs, .lua, .service, .socket,
-# .timer and .path file under src, data, installer, theme and tools (links
-# aside); and a file listed in ALLOWED that no longer uses the cache, or is
-# gone, is a finding too, so that the list shrinks as the branches that move
-# those uses land. Prints each finding as file:line: the line, and exits 1
-# if there was one.
+# shell, Hyprland's config, a user unit, a pacman hook, a launcher), are
+# checked alike: Bash, Rust, QML, JavaScript, Lua, awk, systemd's units and
+# drop-ins, and packaging's install scripts, hooks and .desktop files. A use
+# is any of
+#
+#   XDG_CACHE_HOME                     the variable
+#   /.cache "'.cache `.cache           a path's .cache, then no more of a
+#                                      name (~/.cache, $HOME/.cache;, ".cache")
+#   CacheLocation cacheDir cachePath   Qt's and Quickshell's
+#   CacheDirectory= CACHE_DIRECTORY    systemd's, and %C in a unit or drop-in
+#   user-cache                         systemd-path's
+#   cache_dir(                         Rust's dirs and glib
+#
+# on a line that is not a comment (# in Bash, awk, hooks and .desktop files;
+# //, /* or "* " in Rust, QML and JavaScript; -- in Lua; # or ; in a unit or
+# a .conf). With no files: every tracked file lint-patterns checks
+# (tools/lint-patterns --list: shell scripts, QML, JavaScript) and every
+# tracked .rs, .lua, .awk, .service, .socket, .timer, .path, .conf, .hook,
+# .install and .desktop file under src, data, installer, theme, tools and
+# packaging (links aside); and a line listed in ALLOWED that is no longer
+# in its file, or a file gone, is a finding too, so that the list shrinks as
+# those uses move out of the cache. Prints each finding as file:line: the
+# line, and exits 1 if there was one.
 
 set -euo pipefail
 
 root=$(cd -- "$(dirname -- "$0")/.." && pwd)
 
-# The files that may use the cache, by their path in the tree, and why.
-declare -A ALLOWED=(
-  [src/cli/bin/nova-update]="update-build, the apps' build folder: the sweep's B2 moves it (another branch)"
-  [src/apps/bin/nova-apps-job]="apps-build, the App Center's build folder: the sweep's B2 moves it (another branch)"
-  [installer/nova-usb]="the stick's download: the sweep's B8 moves it (another branch)"
-  [src/shell/plugins/panels/network/bin/join-enterprise]="points nmcli's history at /dev/null, so that nmcli keeps none"
-  [src/theme/src/paths.rs]="sec-theme: the previews, thumbnails and adaptive palette, which that branch moves"
-  [src/apps/tests/catalog.rs]="a test: an older Nova's catalog in the cache, which must not be read"
-  [tools/lint-cache]="this lint: its pattern names the cache"
-  [tools/latency-check]="a maintainer tool, not shipped: its VM's disk image, removed at the end"
-  [tools/site-palettes]="a maintainer tool, not shipped: its scratch run's cache, in a folder of its own"
+# The uses allowed, a line each: the file, by its path in the tree; the line,
+# as it is in the file but for the blanks at its ends; and why; a tab between
+# each. Any other line that uses the cache, in a file listed or not, is a
+# finding. This file itself is not checked: its list and its pattern name the
+# cache.
+ALLOWED=$(cat <<'LIST'
+src/cli/bin/nova-update	local cache=${XDG_CACHE_HOME:-$HOME/.cache}/nova	update-build, the folder an update's apps are built in, until it moves out of the cache
+src/apps/bin/nova-apps-job	cache=${XDG_CACHE_HOME:-$HOME/.cache}/nova	apps-build, the folder the App Center builds an app in, until it moves out of the cache
+installer/nova-usb	CACHE=${NOVA_USB_CACHE:-${XDG_CACHE_HOME:-$USB_HOME/.cache}/nova/usb}	the stick's download, gigabytes, which the runtime folder has no room for: the ISO is checked against Nova's signature
+src/shell/plugins/panels/network/bin/join-enterprise	edited=$(LC_ALL=C XDG_CACHE_HOME=/dev/null INPUTRC=/dev/null nmcli connection edit uuid "$u" < <(told 8>&- 9>&-) 2>&1) || stop	points nmcli's history at /dev/null, so that nmcli keeps none
+src/theme/src/paths.rs	cache: xdg("XDG_CACHE_HOME", ".cache"),	the theme's previews, thumbnails and adaptive palette, until they move out of the cache
+data/browser/nova-browser-install	--property=DynamicUser=yes --property=CacheDirectory="${BUILD##*/}" \	root's build of the browser, in systemd's /var/cache/private, which no user's app reaches
+src/apps/tests/catalog.rs	("XDG_CACHE_HOME", cache.as_path()),	a test: an older Nova's catalog in the cache, which must not be read
+tools/latency-check	cache=${XDG_CACHE_HOME:-$HOME/.cache}	a maintainer tool, not shipped: its VM's disk image, removed at the end
+tools/site-palettes	XDG_CACHE_HOME="$work/home/.cache" LANG=C.UTF-8 PATH="$PATH")	a maintainer tool, not shipped: its scratch run's cache, in a folder of its own
+LIST
 )
+SELF=tools/lint-cache
 
-# A use; in a unit, %C too.
-USE='XDG_CACHE_HOME|/\.cache([/"'\''[:space:]}]|$)|["'\'']\.cache(["'\''/]|$)'
+# A use; in a unit or a drop-in, %C too.
+USE='XDG_CACHE_HOME|[/"'\''`]\.cache([^[:alnum:]_-]|$)|CacheLocation|cacheDir|cachePath|CacheDirectory=|CACHE_DIRECTORY|user-cache|cache_dir\('
 UNIT_USE="$USE|%C"
 
 usage() {
@@ -57,22 +74,29 @@ default_files() {
   {
     tools/lint-patterns --list
     # Links aside (a unit enabled in the installer's image is one).
-    git ls-files -s src data installer theme tools | awk -F '\t' '$1 !~ /^120000 / { print $2 }' |
-      grep -E '\.(rs|lua|service|socket|timer|path)$'
+    git ls-files -s src data installer theme tools packaging | awk -F '\t' '$1 !~ /^120000 / { print $2 }' |
+      grep -E '\.(rs|lua|awk|service|socket|timer|path|conf|hook|install|desktop)$'
   } | sort -u
 }
 
-# Each use in <file>, as file:line: text; a line that is only a comment, in
-# the file's language, is none.
+# Each use in <file>, as line:text; a line that is only a comment, in the
+# file's language, is none.
 uses() { # file
   local use=$USE comment='#'
   case $1 in
     # A block comment's * then a space (a deref, *dir = ..., is code).
     *.rs | *.qml | *.js) comment='//|/\*|\*([[:space:]/]|$)' ;;
     *.lua) comment='--' ;;
-    *.service | *.socket | *.timer | *.path) use=$UNIT_USE comment='[#;]' ;;
+    *.service | *.socket | *.timer | *.path | *.conf) use=$UNIT_USE comment='[#;]' ;;
   esac
-  grep -nE -- "$use" "$1" | grep -vE "^[0-9]+:[[:space:]]*($comment)" | sed "s|^|$1:|" || true
+  grep -nE -- "$use" "$1" | grep -vE "^[0-9]+:[[:space:]]*($comment)" || true
+}
+
+# <text> without the blanks at its ends.
+trimmed() { # text
+  local text=$1
+  text=${text#"${text%%[![:space:]]*}"}
+  printf '%s\n' "${text%"${text##*[![:space:]]}"}"
 }
 
 case ${1:-} in
@@ -90,26 +114,39 @@ else
   files=("$@")
 fi
 
+declare -A allowed=() seen=()
+while IFS=$'\t' read -r file text why; do
+  [[ -n $file && -n $text && -n $why ]] || { echo "lint-cache: ALLOWED has a line that is not file, line and why" >&2; exit 1; }
+  allowed[$file$'\t'$text]=$why
+done <<<"$ALLOWED"
+
 found=0
 for file in "${files[@]}"; do
   [[ -f $file ]] || { echo "lint-cache: $file: no such file" >&2; exit 1; }
-  [[ -z ${ALLOWED[$(realpath -m --relative-to="$root" -- "$file")]:-} ]] || continue
+  rel=$(realpath -m --relative-to="$root" -- "$file")
+  [[ $rel != "$SELF" ]] || continue
   while IFS= read -r line; do
-    printf '%s (the cache: through nova-files or nova_sd::Folder, out of it, or listed in tools/lint-cache with why)\n' "$line"
+    key=$rel$'\t'$(trimmed "${line#*:}")
+    if [[ -n ${allowed[$key]:-} ]]; then
+      seen[$key]=1
+      continue
+    fi
+    printf '%s:%s (the cache, which any Flatpak app can write to: keep it out of there, or list the line in tools/lint-cache with why)\n' "$file" "$line"
     found=1
   done < <(uses "$file")
 done
 
 if ((whole)); then
-  for file in $(printf '%s\n' "${!ALLOWED[@]}" | sort); do
+  while IFS= read -r key; do
+    [[ -n $key && -z ${seen[$key]:-} ]] || continue
+    file=${key%%$'\t'*}
     if [[ ! -f $file ]]; then
       echo "$file: listed in tools/lint-cache, and gone: take it off the list"
-      found=1
-    elif [[ -z $(uses "$file") ]]; then
-      echo "$file: listed in tools/lint-cache, and no longer uses the cache: take it off the list"
-      found=1
+    else
+      echo "$file: listed in tools/lint-cache with a line it no longer has, or no longer uses the cache on: ${key#*$'\t'}: take it off the list"
     fi
-  done
+    found=1
+  done < <(printf '%s\n' "${!allowed[@]}" | sort)
 fi
 
 exit "$found"
