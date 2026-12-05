@@ -14,7 +14,8 @@
 // answers too); <grants>, an answer that gives an app something (a
 // background, a look at the screen), has the card start on Cancel, and such
 // a question has no fields (any are left out: Return there must not answer
-// yes, and keys typed in a field do not hold the card longer). A
+// yes, and keys typed in a field do not hold the card longer) and is never
+// alone (Escape there must not answer yes, held or not). A
 // choice's id is the answer's "choice"; a toggle's is "true" or "false"
 // under its id.
 
@@ -96,7 +97,7 @@ function parse(line) {
     fields: raw.grants === true ? [] : fields,
     accept: text(raw.accept, 40),
     cancel: text(raw.cancel, 40) || "Cancel",
-    alone: raw.alone === true && text(raw.accept, 40) !== "",
+    alone: raw.alone === true && raw.grants !== true && text(raw.accept, 40) !== "",
     grants: raw.grants === true,
     choices: choices,
     chosen: chosen,
