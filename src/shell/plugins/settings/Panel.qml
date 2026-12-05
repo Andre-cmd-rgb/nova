@@ -1347,17 +1347,6 @@ Item {
 
       Section {
         width: p.inner
-        title: "SCREENSAVER AFTER"
-        ButtonGroup {
-          readonly property int seconds: IdleTimes.seconds(root.lock.screensaver, "screensaver")
-          options: IdleTimes.choices([1, 2, 3, 5, 10], seconds)
-          value: IdleTimes.chosen(seconds)
-          onChanged: function (value) { root.run(["nova-idle-screensaver", value], { "lock.screensaver": value === "never" ? 0 : Number(value) * 60 }) }
-        }
-      }
-
-      Section {
-        width: p.inner
         title: "LOCK WHEN UNUSED FOR"
         ButtonGroup {
           readonly property int seconds: IdleTimes.seconds(root.lock.seconds, "lock")

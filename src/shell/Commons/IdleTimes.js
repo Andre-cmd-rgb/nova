@@ -6,10 +6,9 @@
 // idle.screenOffOnBattery, in seconds, as the idle service and the lock go by
 // them and Settings → Lock Screen shows them. A number is that many whole
 // seconds, and 0 or less is never; anything else (no value, null, "600",
-// true) is the default. That is how `nova idle lock`, `nova idle
-// screensaver`, `nova idle screen-off` and `nova settings state` read them
-// too: the idle service once took null for 0, and so never locked, while
-// those said "5 min".
+// true) is the default. That is how `nova idle lock`, `nova idle screen-off`
+// and `nova settings state` read them too: the idle service once took null
+// for 0, and so never locked, while those said "5 min".
 //
 // The defaults are Nova's shell.json's (data/defaults/shell.json), which a
 // user's shell.json without them goes by; tests/unit/shell/single-source.bats
