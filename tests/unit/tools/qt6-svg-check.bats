@@ -380,6 +380,38 @@ STUB
   fails grep -q '^curl' "$SCRATCH/calls"
 }
 
+@test "promote takes back every nova_repo release-pin writes, and release-pin writes none promote refuses" {
+  take_step promote.yml tag "Whether the candidate has Nova's qt6-svg"
+  candidate_repo qt6-svg-6.12.1-1.1
+  local packages pin repo taken=()
+  # The bucket's address as release.yml leaves it (the default), and others
+  # --packages may be given. What release-pin writes, promote reads, and
+  # what release-pin refuses, promote refuses too: a host alone is taken,
+  # never a folder before the releases' (packages-prune would remove it) or
+  # an address curl would read as more.
+  for packages in '' https://packages.example https://packages.example/ https://nova-packages.example-2.org \
+    https://packages.example/sub https://packages.example/sub/ https://packages.example/.. \
+    https://packages.example:8443 http://packages.example 'https://packages.example -o x'; do
+    rm -f "$SCRATCH/calls" "$SCRATCH/output"
+    pin=(--version v1.1.0-rc.2 --date 2026/12/01 --out "$SCRATCH/release.toml")
+    [[ -z $packages ]] || pin+=(--packages "$packages")
+    if "$REPO_ROOT/tools/release-pin" "${pin[@]}" 2>/dev/null; then
+      taken+=("${packages:-default}")
+      repo=$(sed -n 's/^nova_repo = "\(.*\)"$/\1/p' "$SCRATCH/release.toml")
+      CANDIDATE=v1.1.0-rc.2 run run_step ''
+      grep -qxF "curl -fsSL --retry 3 $repo/nova.db" "$SCRATCH/calls"
+    else
+      repo=${packages%/}/v1.1.0-rc.2
+      printf 'version = "1.1.0-rc.2"\narch_date = "2026/12/01"\nnova_repo = "%s"\n' "$repo" >"$SCRATCH/release.toml"
+      CANDIDATE=v1.1.0-rc.2 run run_step ''
+      [ "$status" -eq 1 ]
+      [ "$output" = "::error::v1.1.0-rc.2's release.toml has no nova_repo of a release's folder: '$repo'" ]
+      fails grep -q '^curl' "$SCRATCH/calls"
+    fi
+  done
+  [ "${taken[*]}" = "default https://packages.example https://packages.example/ https://nova-packages.example-2.org" ]
+}
+
 # The steps of job <job> in .github/workflows/<file> before the one whose id
 # is <id>, as GitHub runs them: each one's run: script, in order, as
 # <scratch>/steps/<n>.sh (a step that uses an action has none). Fails when

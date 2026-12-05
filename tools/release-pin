@@ -9,7 +9,8 @@
 #   --date D      Arch Linux Archive date, YYYY/MM/DD. Defaults to today (UTC). CI
 #                 passes the date it built against, so the pin is the build's truth.
 #   --packages U  where Nova's package repositories are, one folder per release
-#                 under it (the nova-packages bucket on Cloudflare R2). Defaults to
+#                 under it (the nova-packages bucket on Cloudflare R2): an https://
+#                 host, with no folder of its own. Defaults to
 #                 https://nova-packages.piserver.stream
 #   --out FILE    where to write. Defaults to ./release.toml
 #   --verify      check that the Archive has a snapshot for the date (needs network)
@@ -52,7 +53,12 @@ version=${version#v}
   die "not a calendar date: $date"
 
 packages=${packages%/}
-[[ $packages =~ ^https://[A-Za-z0-9.-]+(/[A-Za-z0-9._~%-]+)*$ ]] || die "--packages must be an https:// address, got: $packages"
+# The host alone: the bucket's top folders are the releases'. packages-upload
+# puts a release's files in the folder after the host, and packages-prune
+# removes every top folder that is no release's, so a release in a folder of
+# another would go at the next prune. promote.yml reads nova_repo back with
+# the same pattern, and a test holds the two together.
+[[ $packages =~ ^https://[A-Za-z0-9.-]+$ ]] || die "--packages must be an https:// host with no folder, got: $packages"
 
 if (( verify )); then
   url="https://archive.archlinux.org/repos/$date/core/os/x86_64/core.db"

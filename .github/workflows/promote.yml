@@ -97,8 +97,9 @@ jobs:
         run: |
           repo=$(gh release download "$CANDIDATE" --pattern release.toml --output - |
             sed -n 's/^nova_repo = "\(.*\)"$/\1/p')
-          # A folder of the bucket's, as tools/packages-upload takes it, and
-          # nothing curl would read as more than an address.
+          # A release's folder of the bucket, as tools/release-pin writes it
+          # (an https:// host, then v and the version), and nothing curl
+          # would read as more than an address.
           [[ $repo =~ ^https://[A-Za-z0-9.-]+/v[0-9A-Za-z.-]+$ ]] ||
             { echo "::error::$CANDIDATE's release.toml has no nova_repo of a release's folder: '$repo'"; exit 1; }
           # The database holds a folder per package: qt6-svg-<version>/desc.
