@@ -58,4 +58,19 @@ Item {
   onConnectionChanged: Qt.callLater(checkPortal)
   onConnectivityChanged: Qt.callLater(checkPortal)
   Component.onCompleted: Qt.callLater(checkPortal)
+
+  // Behind a portal NetworkManager is asked to check the connection every
+  // minute: on its own it asks again after a second, then twice as long
+  // each time, up to the hour of 30-nova-connectivity.conf, and a sign-in
+  // made in the browser half an hour on would read "Sign in required" for
+  // as long again. Online, or offline, it is not asked: a connection that
+  // changes is checked by NetworkManager itself, and the network panel asks
+  // as it opens.
+  property int recheckEvery: 60000
+  property Timer recheck: Timer {
+    interval: root.recheckEvery
+    repeat: true
+    running: root.connectivity === NetworkConnectivity.Portal && root.networking.canCheckConnectivity === true
+    onTriggered: if (typeof root.networking.checkConnectivity === "function") root.networking.checkConnectivity()
+  }
 }
