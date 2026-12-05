@@ -422,8 +422,9 @@ BarPopup {
         sourceSize.height: height * Screen.devicePixelRatio
         fillMode: Image.PreserveAspectFit
         asynchronous: true
-        // The app's: a file it names, from a copy (Commons/Pictures.qml).
-        source: Pictures.safe(entry.modelData.icon)
+        // The app's: a file it names, from a copy (Commons/Pictures.qml),
+        // drawn no larger than its pixels when past twice that a side.
+        source: Pictures.safe(entry.modelData.icon, "", { room: Math.max(width, height) * Screen.devicePixelRatio })
       }
 
       Words {

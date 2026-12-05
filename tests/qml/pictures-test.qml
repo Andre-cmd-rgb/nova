@@ -359,8 +359,10 @@ ShellRoot {
   // A picture of 256 px a side for a room of 16: past twice the room, its
   // copy is drawn no larger than the room. The probe has no sourceSize, so
   // that its size is the copy's own.
+  property string bigIcon: ""
   property Item probeStage: Item {
     Image { id: probe }
+    Tray.TrayGlyph { id: bigGlyph; width: 16; height: 16; source: test.bigIcon }
   }
   function rooms() {
     const options = { room: 16 }
@@ -373,6 +375,22 @@ ShellRoot {
           "a picture past twice its room is copied drawn no larger than the room (" + probe.implicitWidth + " by " + probe.implicitHeight + ")")
         probe.source = ""
         asking = []
+        trayRoom()
+      })
+    })
+  }
+
+  // A tray icon that is that file, on 16 px: shown from a copy drawn no
+  // larger than its pixels.
+  function trayRoom() {
+    bigIcon = "image://icon/" + sent + "/big.png"
+    when(() => picture(bigGlyph).status === Image.Ready, "the big tray icon is shown", () => {
+      probe.source = picture(bigGlyph).source
+      when(() => probe.status === Image.Ready, "the big tray icon's copy is loaded", () => {
+        check(String(picture(bigGlyph).source).startsWith("file://" + folder) && probe.implicitWidth === 16 && probe.implicitHeight === 16,
+          "a tray icon whose file is past twice its pixels is shown from a copy drawn no larger (" + probe.implicitWidth + " by " + probe.implicitHeight + ")")
+        probe.source = ""
+        bigIcon = ""
         tooLong()
       })
     })

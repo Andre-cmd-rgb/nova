@@ -29,7 +29,9 @@ Item {
   Image {
     id: picture
     anchors.fill: parent
-    source: Pictures.safe(glyph.url)
+    // Drawn no larger than its pixels when its file is past twice that a
+    // side (Pictures.safe's room).
+    source: Pictures.safe(glyph.url, "", { room: glyph.pixels })
     sourceSize.width: glyph.pixels
     sourceSize.height: glyph.pixels
     fillMode: Image.PreserveAspectFit
@@ -42,7 +44,7 @@ Item {
   Text {
     id: initial
     anchors.centerIn: parent
-    visible: picture.status === Image.Error || (picture.status === Image.Null && !Pictures.waiting(glyph.url))
+    visible: picture.status === Image.Error || (picture.status === Image.Null && !Pictures.waiting(glyph.url, "", { room: glyph.pixels }))
     text: (glyph.name.trim().charAt(0) || "?").toUpperCase()
     color: glyph.tint
     font.family: Style.font.family

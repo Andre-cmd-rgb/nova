@@ -518,6 +518,43 @@ ShellRoot {
     hider.running = true
   }
 
+  // An entry whose icon is a file of 256 px a side, on a row's icon of 16:
+  // shown from a copy drawn no larger than its pixels. The probe has no
+  // sourceSize, so that its size is the copy's own.
+  Process {
+    id: painter
+    property var then: null
+    onExited: then()
+  }
+  property Item probeStage: Item {
+    Image { id: probe }
+  }
+  function iconCopy() {
+    const found = all(menu, item => item.sourceSize !== undefined && item.status === Image.Ready
+      && String(item.source).indexOf("/nova/pictures/") >= 0)
+    return found.length > 0 ? found[0] : null
+  }
+  function bigIcon() {
+    painter.then = () => {
+      menu.wanted = false
+      settled(() => {
+        menu.load({ id: "app", title: "App", menu: null })
+        menu.entries = [entry("Open", { icon: test.home + "/big.png" })]
+        menu.wanted = true
+        when(() => iconCopy() !== null, () => {
+          probe.source = iconCopy().source
+          when(() => probe.status === Image.Ready, () => {
+            check(probe.implicitWidth === menu.iconSize && probe.implicitHeight === menu.iconSize,
+              "an entry's icon whose file is past twice its pixels is shown from a copy drawn no larger (" + probe.implicitWidth + " by " + probe.implicitHeight + ")")
+            finish()
+          }, "the entry's icon's copy loads")
+        }, "the entry's icon is shown from a copy")
+      })
+    }
+    painter.command = ["vips", "black", test.home + "/big.png", "256", "256"]
+    painter.running = true
+  }
+
   function cannotAsk() {
     menu.wanted = false
     moveStub("nova-tray-quit", "nova-tray-quit.away", () => {
@@ -525,7 +562,7 @@ ShellRoot {
       check(menu.asking === 3, "three questions asked")
       when(() => menu.asking === 0, () => {
         check(!menu.canQuit, "a question that cannot start is a no")
-        moveStub("nova-tray-quit.away", "nova-tray-quit", finish)
+        moveStub("nova-tray-quit.away", "nova-tray-quit", bigIcon)
       }, "each question that cannot start goes: none is left behind")
     })
   }
