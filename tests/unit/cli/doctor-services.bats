@@ -41,8 +41,22 @@ setup() {
   stub nova-notification-send
   # The journal's err lines of limine-snapper-sync after the cursor file it is
   # given: $SCRATCH/snapshot-errors, a line each, and the cursor written as
-  # journalctl writes it, at the end of what it showed.
-  stub journalctl 'for arg; do [[ $arg == --cursor-file=* ]] && cursor=${arg#*=}; done
+  # journalctl writes it, at the end of what it showed. Asked for a unit's
+  # run that went well, the lines of $SCRATCH/succeeded ("<seconds since
+  # 1970> <MESSAGE_ID> <UNIT= or USER_UNIT=>") from --since on that match.
+  stub journalctl 'since=0 cursor=""
+    for arg; do
+      case $arg in
+        --cursor-file=*) cursor=${arg#*=} ;;
+        --since=@*) since=${arg#--since=@} ;;
+        MESSAGE_ID=*) id=${arg#*=} ;;
+        UNIT=* | USER_UNIT=*) unit=$arg ;;
+      esac
+    done
+    if [[ -z $cursor ]]; then
+      awk -v since="$since" -v id="$id" -v unit="$unit" '"'"'$1 >= since && $2 == id && $3 == unit { print unit ": done" }'"'"' "$SCRATCH/succeeded" 2>/dev/null
+      exit 0
+    fi
     [[ -s $SCRATCH/snapshot-errors ]] || exit 0
     seen=$(cat "$cursor" 2>/dev/null || echo 0)
     tail -n +$((seen + 1)) "$SCRATCH/snapshot-errors"
@@ -387,6 +401,43 @@ services() { "$REPO_ROOT/src/cli/bin/nova-doctor-services"; }
   looping system nova-powerd.service 4
   services
   looping system nova-powerd.service 5 active 1
+  services
+  [ "$(told)" = 0 ]
+}
+
+# A unit said, then started again and run well with no look meanwhile (a
+# success starts nothing), then failed again: the journal has the run.
+@test "a unit said before that ran well since, as the journal has it, and failed again, is said again" {
+  failing system nova-undervolt.service nova-power.service
+  failing user nova-browser-theme.service nova-sessiond.service
+  printf '%s oneshot\n' nova-browser-theme.service >"$SCRATCH/types"
+  export NOVA_DOCTOR_NOW=1000
+  services
+  [ "$(told)" = 1 ]
+  # No run that went well since: nothing.
+  export NOVA_DOCTOR_NOW=1020
+  services
+  [ "$(told)" = 1 ]
+  # The system's "Deactivated successfully" after the notice, and one
+  # before it; the user's oneshot "Finished"; a user daemon has neither
+  # logged (the user's manager keeps that message at debug level).
+  {
+    echo "1010 7ad2d189f7e94e70a38c781354912448 UNIT=nova-undervolt.service"
+    echo "990 7ad2d189f7e94e70a38c781354912448 UNIT=nova-power.service"
+    echo "1015 39f53479d3a045ac8e11786248231fbf USER_UNIT=nova-browser-theme.service"
+    echo "1015 7ad2d189f7e94e70a38c781354912448 USER_UNIT=nova-sessiond.service"
+  } >"$SCRATCH/succeeded"
+  : >"$CALLS"
+  export NOVA_DOCTOR_NOW=1030
+  services
+  [ "$(told)" = 1 ]
+  grep -q "The CPU's undervolt and Chrome's theme color stopped" "$CALLS"
+  # Asked of the managers themselves: the system's (pid 1), and this user's.
+  grep -q "^journalctl .*--since=@1000 _PID=1 UNIT=nova-undervolt.service MESSAGE_ID=7ad2d189f7e94e70a38c781354912448" "$CALLS"
+  grep -q "^journalctl .*--since=@1000 _UID=$UID USER_UNIT=nova-browser-theme.service MESSAGE_ID=39f53479d3a045ac8e11786248231fbf JOB_RESULT=done" "$CALLS"
+  # Said again from 1030 on: those runs are behind it.
+  : >"$CALLS"
+  export NOVA_DOCTOR_NOW=1040
   services
   [ "$(told)" = 0 ]
 }
