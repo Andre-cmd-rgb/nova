@@ -45,7 +45,8 @@ upload() { "$REPO_ROOT/tools/packages-upload" --release "$SCRATCH/release.toml" 
   grep -qx 'version = "1.0.0-beta.6"' "$SCRATCH/release.toml"
   "$REPO_ROOT/tools/release-pin" --version 1.0.0 --date 2026/10/23 --out "$SCRATCH/default.toml" 2>/dev/null
   grep -qx 'nova_repo = "https://nova-packages.piserver.stream/v1.0.0"' "$SCRATCH/default.toml"
-  for bad in http://packages.example.org 'https://a b' https:// https://packages.example.org/nova; do
+  for bad in http://packages.example.org 'https://a b' https:// https://packages.example.org/nova https://.. https://- \
+    https://packages..example.org https://-packages.example.org https://packages.example.org.; do
     run "$REPO_ROOT/tools/release-pin" --version 1.0.0 --date 2026/10/23 --packages "$bad" --out "$SCRATCH/bad.toml"
     [ "$status" -ne 0 ]
   done

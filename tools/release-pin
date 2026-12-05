@@ -56,9 +56,11 @@ packages=${packages%/}
 # The host alone: the bucket's top folders are the releases'. packages-upload
 # puts a release's files in the folder after the host, and packages-prune
 # removes every top folder that is no release's, so a release in a folder of
-# another would go at the next prune. promote.yml reads nova_repo back with
-# the same pattern, and a test holds the two together.
-[[ $packages =~ ^https://[A-Za-z0-9.-]+$ ]] || die "--packages must be an https:// host with no folder, got: $packages"
+# another would go at the next prune. A host's name is labels between dots,
+# each of letters, digits and hyphens but at either end. promote.yml reads
+# nova_repo back with the same pattern, and a test holds the two together.
+[[ $packages =~ ^https://[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)*$ ]] ||
+  die "--packages must be an https:// host with no folder, got: $packages"
 
 if (( verify )); then
   url="https://archive.archlinux.org/repos/$date/core/os/x86_64/core.db"

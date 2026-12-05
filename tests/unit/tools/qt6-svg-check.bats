@@ -388,11 +388,14 @@ STUB
   # The bucket's address as release.yml leaves it (the default), and others
   # --packages may be given. What release-pin writes, promote reads, and
   # what release-pin refuses, promote refuses too: a host alone is taken,
-  # never a folder before the releases' (packages-prune would remove it) or
-  # an address curl would read as more.
+  # never a folder before the releases' (packages-prune would remove it), an
+  # address curl would read as more, or a name of dots and hyphens that is
+  # no host's (a label empty, or with a hyphen at either end).
   for packages in '' https://packages.example https://packages.example/ https://nova-packages.example-2.org \
     https://packages.example/sub https://packages.example/sub/ https://packages.example/.. \
-    https://packages.example:8443 http://packages.example 'https://packages.example -o x'; do
+    https://packages.example:8443 http://packages.example 'https://packages.example -o x' \
+    https://.. https://- https://. https://packages..example https://.packages.example https://packages.example. \
+    https://-packages.example https://packages-.example https://packages.-example; do
     rm -f "$SCRATCH/calls" "$SCRATCH/output"
     pin=(--version v1.1.0-rc.2 --date 2026/12/01 --out "$SCRATCH/release.toml")
     [[ -z $packages ]] || pin+=(--packages "$packages")
