@@ -79,6 +79,19 @@ live_two() {
   [ "$(jq -c '[.displays[].key]' <<<"$output")" = '["DP-1","DP-2"]' ]
 }
 
+@test "list: a display whose description starts another's, one with no serial, is matched by its connector" {
+  # Hyprland's desc: matches the start of a description: the one without a
+  # serial would name both.
+  jq '.[0] += {name: "DP-1", description: "Dell Inc. DELL U2724D"}' "$LIVE" >"$LIVE.new"
+  mv "$LIVE.new" "$LIVE"
+  run cmd_list --json
+  [ "$(jq -c '[.displays[].key]' <<<"$output")" = '["DP-1","desc:Dell Inc. DELL U2724D 7XQ1234"]' ]
+  # Turned off from Settings, it is the one turned off.
+  cmd_set DP-1 off
+  grep -qF 'output = "DP-1", disabled = true' "$CALLS"
+  fails grep -qF 'output = "desc:Dell Inc. DELL U2724D"' "$CALLS"
+}
+
 @test "set: applies a mode live, keeps nothing yet, and starts the clock back" {
   run cmd_set DP-2 mode 2560x1440@120.00
   [ "$status" -eq 0 ]
