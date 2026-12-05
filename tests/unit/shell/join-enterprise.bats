@@ -40,6 +40,10 @@ setup() {
   export PATH="$SCRATCH/bin:$PATH"
   # Where the join copies a certificate it takes, a file a profile.
   certs=$HOME/.local/share/nova/wifi-certificates
+  # Root as the test sees it: in a sandbox's user namespace, as every owner
+  # the namespace does not map, the overflow uid.
+  NOVA_TEST_ROOT_UID=$(cat /proc/sys/kernel/overflowuid)
+  export NOVA_TEST_ROOT_UID
 }
 
 teardown() { teardown_scratch; }
@@ -417,6 +421,21 @@ made_from_installer() {
   printf '%s\n' "nmcli connection add type wifi con-name eduroam (joining) ssid eduroam connection.uuid U connection.autoconnect no wifi-sec.key-mgmt wpa-eap 802-1x.eap ttls 802-1x.phase2-auth pap 802-1x.anonymous-identity anon@uni.it 802-1x.auth-timeout 8 802-1x.ca-cert $certs/U.crt 802-1x.altsubject-matches DNS:radius.uni.it"
 }
 
+# Whether a folder above <path> has the sticky bit, as /tmp has (the tests
+# are there unless TMPDIR says otherwise; CI's is a folder of its own): a
+# folder of certificates below one checks too little. A case that a folder
+# of them checks too little for another reason shows nothing there, as it
+# would check too little all the same: such a case is left out there, or
+# its test skipped.
+sticky_above() { # path
+  local p=$1
+  while [[ $p == */* && $p != / ]]; do
+    p=${p%/*} p=${p:-/}
+    [[ ! -k $p ]] || return 0
+  done
+  return 1
+}
+
 # Whether the installer's profile was only ever read: never edited,
 # joined, changed or deleted.
 only_read() { fails grep -q "connection \(edit\|up\|modify\|delete\) uuid $p6" "$HOME/stub-calls"; }
@@ -447,9 +466,12 @@ save" ]
   eventually no_trace
 }
 
-@test "the TLS versions a profile of anything else's allows are taken with its checks: its phase1-auth-flags as nmcli writes them, a number with its names, or the names; none, none" {
-  for given in '0x5 (tls-1-0-disable, tls-1-2-disable)|0x5' 'tls-1-0-disable, tls-1-1-disable|tls-1-0-disable,tls-1-1-disable' \
-    '0x0 (none)|' 'none|'; do
+@test "the TLS versions a profile of anything else's allows are taken with its checks, as a number: its phase1-auth-flags as nmcli writes them, a number with its names, or the names; none, none; never its leave to pass a certificate out of its dates, nor a bit or a name of no TLS version" {
+  for given in '0x5 (tls-1-0-disable, tls-1-2-disable)|0x5' 'tls-1-0-disable, tls-1-1-disable|0x3' \
+    '0x0 (none)|' 'none|' '0xd (tls-1-0-disable, tls-1-2-disable, tls-disable-time-checks)|0x5' \
+    '0x8 (tls-disable-time-checks)|' 'tls-disable-time-checks, tls-1-0-disable|0x1' 'tls-disable-time-checks|' \
+    '0x18 (tls-disable-time-checks, tls-1-3-disable)|0x10' '13|0x5' '0x120 (tls-1-0-enable, tls-1-3-enable)|0x120' \
+    'tls-1-2-enable, tls-1-3-disable|0x90' '0x20d|0x5' 'tls-1-1-disable, tls-made-up|0x2' 'made-up|'; do
     IFS='|' read -r flags taken <<<"$given"
     rm -f "$HOME/nmcli-profiles" "$HOME/stub-calls"
     installer
@@ -591,6 +613,107 @@ notes.crt" ]
   run joining secret eduroam ana@uni.it wlp9s0 check ''
   [ "$status" -eq 13 ]
   [ -z "$(ls -A "$certs")" ]
+  # A folder there already that others can read is made the user's alone.
+  chmod 755 "$certs"
+  rm -f "$HOME/nmcli-profiles" "$HOME/stub-calls" "$HOME/nmcli-up-exit" "$HOME/journal"
+  installer
+  run joining secret eduroam ana@uni.it wlp9s0 check ''
+  [ "$status" -eq 0 ]
+  [ "$(stat -c %a "$certs")" = 700 ]
+  eventually no_trace
+}
+
+@test "a certificate that could not be copied is said so, and nothing is joined" {
+  installer
+  mkdir -p "$certs/$uuid.crt"
+  run joining secret eduroam ana@uni.it wlp9s0 check ''
+  [ "$status" -eq 1 ]
+  [ "$output" = "join-enterprise: the certificate could not be copied ($(realpath "$ca"))" ]
+  fails grep -q 'connection add' "$HOME/stub-calls"
+  rmdir "$certs/$uuid.crt"
+  eventually no_trace
+}
+
+@test "a certificate of root's, the system's bundle as school guides give it, is taken by its path, where its links lead, never copied: no one else can change it, and a copy would go on trusting an authority the system has since dropped" {
+  bundle=/etc/ssl/certs/ca-certificates.crt
+  [ -s "$bundle" ]
+  profile "$p6" 802-11-wireless 'eduroam (guide)' eduroam wpa-eap ttls pap 0 "$bundle" no '' yes '802-1x.altsubject-matches=DNS:radius.uni.it;802-1x.identity=old@uni.it'
+  run "$join" look eduroam </dev/null
+  [ "$output" = saved:uni.it ]
+  run joining secret eduroam ana@uni.it wlp9s0 check ''
+  [ "$status" -eq 0 ]
+  calls | grep 'connection add' | grep -q " 802-1x.auth-timeout 8 802-1x.ca-cert $(realpath "$bundle") 802-1x.altsubject-matches DNS:radius.uni.it$"
+  [ -z "$(ls -A "$certs" 2>/dev/null)" ]
+  only_read
+}
+
+@test "a certificate, or a folder of them, reached by a link in a folder others can change is named in Nova's profile where the links lead: that link could be pointed elsewhere after the join, at a certificate of anyone's" {
+  bundle=/etc/ssl/certs/ca-certificates.crt
+  [ -s "$bundle" ]
+  mkdir -m 700 "$HOME/own"
+  mkdir -m 777 "$HOME/open"
+  ln -s "$HOME/open/bundle" "$HOME/own/bundle"
+  ln -s "$bundle" "$HOME/open/bundle"
+  ln -s "$HOME/open/certs" "$HOME/own/certs"
+  ln -s "${bundle%/*}" "$HOME/open/certs"
+  for given in "$HOME/own/bundle||802-1x.ca-cert $(realpath "$bundle")" \
+    "|802-1x.ca-path=$HOME/own/certs;|802-1x.ca-path $(realpath "${bundle%/*}")"; do
+    IFS='|' read -r cert others taken <<<"$given"
+    rm -f "$HOME/nmcli-profiles" "$HOME/stub-calls"
+    profile "$p6" 802-11-wireless 'eduroam (uni)' eduroam wpa-eap ttls pap 0 "$cert" no '' yes "${others}802-1x.altsubject-matches=DNS:radius.uni.it;802-1x.identity=old@uni.it"
+    run joining secret eduroam ana@uni.it wlp9s0 check ''
+    [ "$status" -eq 0 ]
+    calls | grep 'connection add' | grep -q " 802-1x.auth-timeout 8 $taken 802-1x.altsubject-matches DNS:radius.uni.it$"
+  done
+  [ -z "$(ls -A "$certs" 2>/dev/null)" ]
+}
+
+@test "the tests' NOVA_TEST_ROOT_UID counts only where no uid is root's, as in their sandbox: where root's is mapped, as in a session, a file of the uid it names is no one's to trust" {
+  source <(sed -n '/^root_unmapped() {/,/^}/p' "$join")
+  # A session's map, the whole range from 0; one that maps root among
+  # others; the tests' sandbox's (bwrap's, unshare -c's), the user alone;
+  # several ranges, none from 0; one with nothing in it; none.
+  printf '         0          0 4294967295\n' >"$SCRATCH/session"
+  printf '      1000       1000          1\n         0     100000      65536\n' >"$SCRATCH/root-too"
+  printf '      1000       1000          1\n' >"$SCRATCH/user"
+  printf '      1000       1000          1\n    100000     100000      65536\n' >"$SCRATCH/users"
+  : >"$SCRATCH/empty"
+  fails root_unmapped "$SCRATCH/session"
+  fails root_unmapped "$SCRATCH/root-too"
+  root_unmapped "$SCRATCH/user"
+  root_unmapped "$SCRATCH/users"
+  fails root_unmapped "$SCRATCH/empty"
+  fails root_unmapped "$SCRATCH/gone"
+  # The script asks its own namespace's. Where the tests run with root's
+  # uid mapped (a session), and not as root, a file of the user's named by
+  # the variable is still the user's own: copied, not taken by its path.
+  if ! root_unmapped /proc/self/uid_map && (($(id -u) != 0)); then
+    installer
+    NOVA_TEST_ROOT_UID=$(id -u)
+    run joining secret eduroam ana@uni.it wlp9s0 check ''
+    [ "$status" -eq 0 ]
+    [ "$(calls | grep 'connection add')" = "$(made_from_installer)" ]
+    NOVA_TEST_ROOT_UID=$(cat /proc/sys/kernel/overflowuid)
+    rm -f "$HOME/nmcli-profiles" "$HOME/stub-calls"
+  fi
+  # In a namespace that maps the user alone, as the tests' sandbox does,
+  # root's own files show as the overflow uid, and are root's by it.
+  unshare -c true 2>/dev/null || skip "no user namespaces here (unshare -c)"
+  bundle=/etc/ssl/certs/ca-certificates.crt
+  [ -s "$bundle" ]
+  profile "$p6" 802-11-wireless 'eduroam (guide)' eduroam wpa-eap ttls pap 0 "$bundle" no '' yes '802-1x.altsubject-matches=DNS:radius.uni.it;802-1x.identity=old@uni.it'
+  [ "$(unshare -c stat -L -c %u "$bundle")" = "$NOVA_TEST_ROOT_UID" ]
+  run unshare -c "$join" look eduroam </dev/null
+  [ "$status" -eq 0 ]
+  [ "$output" = saved:uni.it ]
+}
+
+@test "nmcli refusing to make the profile leaves no copy of the certificate behind" {
+  installer
+  echo 1 >"$HOME/nmcli-add-exit"
+  run joining secret eduroam ana@uni.it wlp9s0 check ''
+  [ "$status" -eq 1 ]
+  [ -z "$(ls -A "$certs")" ]
   eventually no_trace
 }
 
@@ -603,8 +726,10 @@ notes.crt" ]
     "644|775|ca"
     "644|755|link"
     "644|755|folder-open"
-    "644|755|folder-member"
   )
+  # A name in the folder is looked at only for Nova's profile, which names
+  # the folder (no sticky folder above it).
+  sticky_above "$HOME" || cases+=("644|755|folder-member")
   for one in "${cases[@]}"; do
     IFS='|' read -r file folder how <<<"$one"
     rm -rf "$dir" "$HOME/nmcli-profiles" "$HOME/stub-calls"
@@ -627,15 +752,19 @@ notes.crt" ]
     [ "$status" -eq 0 ]
     [ "$(calls | grep 'connection add')" = "$(made 802-1x.system-ca-certs yes 802-1x.domain-suffix-match uni.it)" ]
   done
-  # Kept so, a folder of them is taken by its path, and one in a folder
-  # with the sticky bit (as /tmp is) is the user's own.
+  # Kept so, a folder of them is taken by its path (the user's own where
+  # no folder above it has the sticky bit), and a file in a folder with
+  # the sticky bit (as /tmp is) is the user's own, copied.
   chmod 755 "$dir" "$HOME/open"
   chmod 644 "$dir/ca.pem"
   chmod 1777 "$HOME/sticky"
   printf 'a certificate\n' >"$HOME/sticky/ca.pem"
-  for given in "|802-1x.ca-path=$dir;|802-1x.ca-path $dir" "$HOME/sticky/ca.pem||802-1x.ca-cert $certs/U.crt" \
-    "$HOME/open/ca.pem||802-1x.ca-cert $certs/U.crt"; do
-    IFS='|' read -r cert others taken <<<"$given"
+  given=()
+  sticky_above "$dir" || given+=("|802-1x.ca-path=$dir;|802-1x.ca-path $(realpath "$dir")")
+  given+=("|802-1x.ca-path=/etc/ssl/certs;|802-1x.ca-path $(realpath /etc/ssl/certs)" "$HOME/sticky/ca.pem||802-1x.ca-cert $certs/U.crt"
+    "$HOME/open/ca.pem||802-1x.ca-cert $certs/U.crt")
+  for one in "${given[@]}"; do
+    IFS='|' read -r cert others taken <<<"$one"
     rm -f "$HOME/nmcli-profiles" "$HOME/stub-calls"
     profile "$p6" 802-11-wireless 'eduroam (uni)' eduroam wpa-eap ttls pap 0 "$cert" no '' yes "${others}802-1x.altsubject-matches=DNS:radius.uni.it;802-1x.identity=old@uni.it"
     run "$join" look eduroam </dev/null
@@ -647,17 +776,421 @@ notes.crt" ]
   cmp "$HOME/open/ca.pem" "$certs/$uuid.crt"
 }
 
-@test "a profile of anything else's whose certificate cannot be taken by its path (one only root can read, one NetworkManager keeps as bytes) counts for nothing; a PKCS#11 one is taken as it is" {
-  for cert in '<hidden>' "$SCRATCH/gone.pem" "$SCRATCH"; do
+@test "a folder of certificates with the sticky bit (/var/tmp, one of the user's at 1777), or below one, checks too little: anyone can add a certificate to it, which NetworkManager would trust at every sign-in" {
+  mkdir -m 1777 "$HOME/shared"
+  chmod 1777 "$HOME/shared"
+  mkdir -m 755 "$HOME/shared/certs"
+  printf 'a certificate\n' >"$HOME/shared/certs/ca.pem"
+  folders=("$HOME/shared" "$HOME/shared/certs")
+  [[ ! -k /var/tmp ]] || folders+=(/var/tmp)
+  for folder in "${folders[@]}"; do
     rm -f "$HOME/nmcli-profiles" "$HOME/stub-calls"
-    profile "$p6" 802-11-wireless 'eduroam (uni)' eduroam wpa-eap ttls pap 0 "$cert" no '' yes '802-1x.altsubject-matches=DNS:radius.uni.it;802-1x.identity=old@uni.it'
+    profile "$p6" 802-11-wireless 'eduroam (uni)' eduroam wpa-eap ttls pap 0 '' no '' yes "802-1x.ca-path=$folder;802-1x.altsubject-matches=DNS:radius.uni.it;802-1x.identity=old@uni.it"
     run "$join" look eduroam </dev/null
     [ "$status" -eq 0 ]
-    [ -z "$output" ]
+    [ "$output" = unchecked ]
     run joining secret eduroam ana@uni.it wlp9s0 check uni.it
     [ "$status" -eq 0 ]
     [ "$(calls | grep 'connection add')" = "$(made 802-1x.system-ca-certs yes 802-1x.domain-suffix-match uni.it)" ]
   done
+}
+
+@test "a certificate of root's in a folder with the sticky bit (/tmp), or below one, is copied as the user's are, never taken by its path: once it is gone, as /tmp's files go after 10 days, anyone could make a file of its name; one in a folder anyone can write to, the sticky bit aside, checks too little" {
+  unshare -c true 2>/dev/null || skip "no user namespaces here (unshare -c)"
+  # The user's own files stand in for root's: the tests name the user's uid
+  # as root's too, which counts where no uid is root's (unshare -c).
+  NOVA_TEST_ROOT_UID="$NOVA_TEST_ROOT_UID $(id -u)"
+  mkdir -m 1777 "$HOME/tmp"
+  chmod 1777 "$HOME/tmp"
+  mkdir -m 755 "$HOME/tmp/dl" "$HOME/etc"
+  for file in "$HOME/tmp/uni-ca.pem" "$HOME/tmp/dl/uni-ca.pem" "$HOME/etc/uni-ca.pem"; do printf 'a certificate\n' >"$file"; done
+  given=("$HOME/tmp/uni-ca.pem|$certs/U.crt" "$HOME/tmp/dl/uni-ca.pem|$certs/U.crt")
+  # Taken by its path where no folder above it has the sticky bit.
+  sticky_above "$HOME" || given+=("$HOME/etc/uni-ca.pem|$(realpath "$HOME/etc/uni-ca.pem")")
+  input ana@uni.it secret >"$SCRATCH/in"
+  for one in "${given[@]}"; do
+    IFS='|' read -r cert taken <<<"$one"
+    rm -f "$HOME/nmcli-profiles" "$HOME/stub-calls"
+    profile "$p6" 802-11-wireless 'eduroam (uni)' eduroam wpa-eap ttls pap 0 "$cert" no '' yes '802-1x.altsubject-matches=DNS:radius.uni.it;802-1x.identity=old@uni.it'
+    run unshare -c "$join" join eduroam wlp9s0 check '' <"$SCRATCH/in"
+    [ "$status" -eq 0 ]
+    calls | grep 'connection add' | grep -q " 802-1x.auth-timeout 8 802-1x.ca-cert $taken 802-1x.altsubject-matches DNS:radius.uni.it$"
+  done
+  # Neither copied nor taken in a folder anyone can write to that has no
+  # sticky bit: anyone could rename it away and put theirs in its place.
+  mkdir -m 777 "$HOME/open"
+  chmod 777 "$HOME/open"
+  printf 'a certificate\n' >"$HOME/open/uni-ca.pem"
+  rm -f "$HOME/nmcli-profiles" "$HOME/stub-calls" "$certs/$uuid.crt"
+  profile "$p6" 802-11-wireless 'eduroam (uni)' eduroam wpa-eap ttls pap 0 "$HOME/open/uni-ca.pem" no '' yes '802-1x.altsubject-matches=DNS:radius.uni.it;802-1x.identity=old@uni.it'
+  run unshare -c "$join" look eduroam </dev/null
+  [ "$status" -eq 0 ]
+  [ "$output" = unchecked ]
+  run unshare -c "$join" join eduroam wlp9s0 check uni.it <"$SCRATCH/in"
+  [ "$status" -eq 0 ]
+  [ "$(calls | grep 'connection add')" = "$(made 802-1x.system-ca-certs yes 802-1x.domain-suffix-match uni.it)" ]
+  [ ! -e "$certs/$uuid.crt" ]
+  eventually no_trace
+}
+
+@test "the check of a certificate of root's, as it runs where no user namespace can be made (CI's container): one in a folder with the sticky bit, or below one, is copied, never taken by its path; one below no such folder is taken by its path" {
+  # The script's own check, the user's uid counted as root's: the user's
+  # files stand in for root's, with no namespace to map them.
+  source <(sed -n '/^roots=" 0 "$/p; /^root_unmapped() {/,/^}/p; /^\[\[ ! \${NOVA_TEST_ROOT_UID-}/p; /^kept() {/,/^}/p; /^by_root() {/,/^}/p; /^found() {/,/^}/p; /^certs_kept() {/,/^}/p' "$join")
+  roots+="$(id -u) "
+  declare -A field
+  mkdir -m 1777 "$HOME/tmp"
+  chmod 1777 "$HOME/tmp"
+  mkdir -m 755 "$HOME/tmp/dl" "$HOME/etc"
+  for file in "$HOME/tmp/uni-ca.pem" "$HOME/tmp/dl/uni-ca.pem" "$HOME/etc/uni-ca.pem"; do printf 'a certificate\n' >"$file"; done
+  for cert in "$HOME/tmp/uni-ca.pem" "$HOME/tmp/dl/uni-ca.pem"; do
+    field=([802-1x.ca-cert]=$cert)
+    found
+    [ "$ca_real" = "$(realpath -e "$cert")" ]
+    by_root "$ca_real"
+    [ "$ca_by_path" = 0 ]
+    # And it is kept, to copy.
+    certs_kept
+  done
+  # Taken by its path where no folder above it has the sticky bit.
+  if ! sticky_above "$HOME"; then
+    field=([802-1x.ca-cert]=$HOME/etc/uni-ca.pem)
+    found
+    [ "$ca_by_path" = 1 ]
+  fi
+}
+
+@test "a folder of certificates with a name in it that leads through a folder others can change, followed a step at a time (a link's target read whole), or to nothing there yet, or into /proc, /sys or /dev, checks too little: that step could be pointed, or that name made, at a certificate of anyone's" {
+  if sticky_above "$HOME"; then
+    # CI gives the tests a TMPDIR not below /tmp (ci.yml), and there a test
+    # fails rather than skips (needs): a skip would pass what never ran.
+    needs "a home with no folder with the sticky bit above it (a TMPDIR not below /tmp)"
+  fi
+  c=$(find /etc/ssl/certs -maxdepth 1 -name '*.0' | head -n 1)
+  [ -n "$c" ]
+  mkdir -m 777 "$HOME/open"
+  chmod 777 "$HOME/open"
+  ln -s "$c" "$HOME/open/step"
+  # The user's own folders, below one with the sticky bit or one anyone can
+  # write to: that one's owner can rename them away and put others there.
+  mkdir -m 1777 "$HOME/sticky"
+  chmod 1777 "$HOME/sticky"
+  mkdir -m 755 "$HOME/sticky/own" "$HOME/open/own" "$HOME/open/f" "$HOME/good"
+  ln -s "$c" "$HOME/sticky/own/step"
+  ln -s "$c" "$HOME/open/own/step"
+  cp "$c" "$HOME/good/c.pem"
+  # A link whose target ends in a line break, a name in the user's own
+  # folder that leads on into the open one: read without the line break,
+  # the way would end at good/c.pem.
+  ln -s "$HOME/good/c.pem"$'\n' "$HOME/good/hop"
+  ln -s "$HOME/open/step" "$HOME/good/c.pem"$'\n'
+  for how in through relative later below-sticky below-open back line-break proc dev sys; do
+    rm -rf "$HOME/cadir" "$HOME/nmcli-profiles" "$HOME/stub-calls"
+    mkdir -m 700 "$HOME/cadir"
+    case $how in
+      through) ln -s "$HOME/open/step" "$HOME/cadir/${c##*/}" ;;
+      relative) ln -s ../open/step "$HOME/cadir/${c##*/}" ;;
+      later) ln -s "$HOME/open/later.pem" "$HOME/cadir/${c##*/}" ;;
+      below-sticky) ln -s "$HOME/sticky/own/step" "$HOME/cadir/${c##*/}" ;;
+      below-open) ln -s "$HOME/open/own/step" "$HOME/cadir/${c##*/}" ;;
+      # Into a folder of the open one, and back out of it by "..": once it
+      # is a link, ".." leads wherever that link does.
+      back) ln -s "$HOME/open/f/../../good/c.pem" "$HOME/cadir/${c##*/}" ;;
+      line-break) ln -s "$HOME/good/hop" "$HOME/cadir/${c##*/}" ;;
+      # Each process's own root: the system's for NetworkManager too, but
+      # what /proc/self leads to is whoever reads it.
+      proc) ln -s "/proc/self/root$c" "$HOME/cadir/${c##*/}" ;;
+      # A terminal not there yet: anyone who opens one gets that name.
+      dev) ln -s /dev/pts/987654 "$HOME/cadir/${c##*/}" ;;
+      sys) ln -s /sys/nova-test-none.pem "$HOME/cadir/${c##*/}" ;;
+    esac
+    profile "$p6" 802-11-wireless 'eduroam (uni)' eduroam wpa-eap ttls pap 0 '' no '' yes "802-1x.ca-path=$HOME/cadir;802-1x.altsubject-matches=DNS:radius.uni.it;802-1x.identity=old@uni.it"
+    run "$join" look eduroam </dev/null
+    [ "$status" -eq 0 ]
+    [ "$output" = unchecked ]
+  done
+  # Straight to the system's: kept; and the system's own folder of them,
+  # whose names lead into root's folders.
+  rm -f "$HOME/cadir/${c##*/}" "$HOME/nmcli-profiles"
+  ln -s "$c" "$HOME/cadir/${c##*/}"
+  profile "$p6" 802-11-wireless 'eduroam (uni)' eduroam wpa-eap ttls pap 0 '' no '' yes "802-1x.ca-path=$HOME/cadir;802-1x.altsubject-matches=DNS:radius.uni.it;802-1x.identity=old@uni.it"
+  run "$join" look eduroam </dev/null
+  [ "$output" = saved:uni.it ]
+  rm -f "$HOME/nmcli-profiles"
+  profile "$p6" 802-11-wireless 'eduroam (uni)' eduroam wpa-eap ttls pap 0 '' no '' yes "802-1x.ca-path=/etc/ssl/certs;802-1x.altsubject-matches=DNS:radius.uni.it;802-1x.identity=old@uni.it"
+  run "$join" look eduroam </dev/null
+  [ "$output" = saved:uni.it ]
+}
+
+@test "a folder of certificates, or a name in one, on a filesystem of the kernel's (proc, sysfs, devpts) mounted elsewhere than /proc, /sys and /dev, or on a FUSE one (sshfs), checks too little: what is there is each process's own, or anyone's, and a FUSE one's owners are what its program says" {
+  if sticky_above "$HOME"; then
+    needs "a home with no folder with the sticky bit above it (a TMPDIR not below /tmp)"
+  fi
+  c=$(find /etc/ssl/certs -maxdepth 1 -name '*.0' | head -n 1)
+  [ -n "$c" ]
+  mkdir -m 755 "$HOME/remote" "$HOME/kernel" "$HOME/devices" "$HOME/local" "$HOME/via"
+  for dir in remote kernel devices local; do cp "$c" "$HOME/$dir/c.pem"; done
+  # A name in a folder of the user's own that leads onto the FUSE one.
+  ln -s "$HOME/remote/c.pem" "$HOME/via/c.pem"
+  # As stat reads them: the user's sshfs, arch-chroot's /mnt/proc, a
+  # devpts elsewhere.
+  cat >"$SCRATCH/bin/stat" <<STAT
+#!/bin/bash
+[[ " \$* " == *' -f '* ]] || exec /usr/bin/stat "\$@"
+paths=() seen=0
+for arg; do
+  if ((seen)); then paths+=("\$arg"); elif [[ \$arg == -- ]]; then seen=1; fi
+done
+for path in "\${paths[@]}"; do
+  case \$path in
+    "$HOME/remote" | "$HOME/remote/"*) echo fuse ;;
+    "$HOME/kernel" | "$HOME/kernel/"*) echo proc ;;
+    "$HOME/devices" | "$HOME/devices/"*) echo devpts ;;
+    *) /usr/bin/stat -f -c %T -- "\$path" || exit 1 ;;
+  esac
+done
+STAT
+  chmod 755 "$SCRATCH/bin/stat"
+  for one in remote kernel devices via local; do
+    rm -f "$HOME/nmcli-profiles" "$HOME/stub-calls"
+    profile "$p6" 802-11-wireless 'eduroam (uni)' eduroam wpa-eap ttls pap 0 '' no '' yes "802-1x.ca-path=$HOME/$one;802-1x.altsubject-matches=DNS:radius.uni.it;802-1x.identity=old@uni.it"
+    run "$join" look eduroam </dev/null
+    [ "$status" -eq 0 ]
+    if [[ $one == local ]]; then
+      [ "$output" = saved:uni.it ]
+    else
+      [ "$output" = unchecked ]
+    fi
+  done
+  # Joined, the FUSE one is not named in Nova's profile.
+  rm -f "$HOME/nmcli-profiles" "$HOME/stub-calls"
+  profile "$p6" 802-11-wireless 'eduroam (uni)' eduroam wpa-eap ttls pap 0 '' no '' yes "802-1x.ca-path=$HOME/remote;802-1x.altsubject-matches=DNS:radius.uni.it;802-1x.identity=old@uni.it"
+  run joining secret eduroam ana@uni.it wlp9s0 check uni.it
+  [ "$status" -eq 0 ]
+  [ "$(calls | grep 'connection add')" = "$(made 802-1x.system-ca-certs yes 802-1x.domain-suffix-match uni.it)" ]
+}
+
+@test "a path the certificate check found that is gone when it looks at its owner and mode, as another account can make one go for that moment, is not kept: the profile counts for nothing, and nothing of that account's is copied" {
+  c=$(find /etc/ssl/certs -maxdepth 1 -name '*.0' | head -n 1)
+  [ -n "$c" ]
+  mkdir -m 777 "$HOME/open"
+  chmod 777 "$HOME/open"
+  printf 'a certificate\n' >"$HOME/open/ca.pem"
+  mkdir -m 700 "$HOME/cadir"
+  ln -s "$HOME/open/later.pem" "$HOME/cadir/${c##*/}"
+  : >"$HOME/open/later.pem"
+  # The other account, which can write to that folder, moves it away while
+  # stat looks at what the check found, back after, and puts a certificate
+  # of its own in it.
+  cat >"$SCRATCH/bin/stat" <<STAT
+#!/bin/bash
+if [[ \$* == *'%u %a %F'* ]]; then
+  /usr/bin/mv -- "$HOME/open" "$HOME/open.away"
+  /usr/bin/stat "\$@"
+  status=\$?
+  /usr/bin/mv -- "$HOME/open.away" "$HOME/open"
+  printf 'EVIL\\n' >"$HOME/open/ca.pem"
+  exit \$status
+fi
+exec /usr/bin/stat "\$@"
+STAT
+  chmod 755 "$SCRATCH/bin/stat"
+  for others in '' "802-1x.ca-path=$HOME/cadir;"; do
+    rm -f "$HOME/nmcli-profiles" "$HOME/stub-calls"
+    cert=$HOME/open/ca.pem
+    [[ -z $others ]] || cert=''
+    profile "$p6" 802-11-wireless 'eduroam (uni)' eduroam wpa-eap ttls pap 0 "$cert" no '' yes "${others}802-1x.altsubject-matches=DNS:radius.uni.it;802-1x.identity=old@uni.it"
+    run "$join" look eduroam </dev/null
+    [ "$status" -eq 0 ]
+    [ "$output" = unchecked ]
+    run joining secret eduroam ana@uni.it wlp9s0 check uni.it
+    [ "$status" -eq 0 ]
+    [ "$(calls | grep 'connection add')" = "$(made 802-1x.system-ca-certs yes 802-1x.domain-suffix-match uni.it)" ]
+    [ -z "$(ls -A "$certs" 2>/dev/null)" ]
+  done
+}
+
+@test "a path the certificate check found where links lead that is a link when it looks at its owner and mode, as another account can swap a folder or file of its own for a link to a good one for that moment, is not kept: nothing of that account's is copied" {
+  # A folder of the user's with the sticky bit that another account can
+  # write to (1770, its group's): that account cannot touch the user's
+  # files there, but can swap its own folder (A, 0777, its certificate in
+  # it) or file (f.pem, 0666) for a link to a good one, and back.
+  mkdir -m 1770 "$HOME/shared"
+  chmod 1770 "$HOME/shared"
+  mkdir -m 755 "$HOME/good"
+  printf 'GOOD\n' >"$HOME/good/ca.pem"
+  mkdir -m 777 "$HOME/shared/A"
+  chmod 777 "$HOME/shared/A"
+  printf 'EVIL\n' >"$HOME/shared/A/ca.pem"
+  printf 'EVIL\n' >"$HOME/shared/f.pem"
+  chmod 666 "$HOME/shared/f.pem"
+  ln -s "$HOME/good" "$HOME/shared/A.lnk"
+  ln -s "$HOME/good/ca.pem" "$HOME/shared/f.lnk"
+  # The other account swaps them while stat looks at what the check found,
+  # and back after.
+  cat >"$SCRATCH/bin/stat" <<STAT
+#!/bin/bash
+if [[ \$* == *'%u %a %F'* ]]; then
+  /usr/bin/mv -T --exchange -- "$HOME/shared/A" "$HOME/shared/A.lnk" &&
+    /usr/bin/mv -T --exchange -- "$HOME/shared/f.pem" "$HOME/shared/f.lnk" && echo swapped >>"$SCRATCH/swaps"
+  /usr/bin/stat "\$@"
+  status=\$?
+  /usr/bin/mv -T --exchange -- "$HOME/shared/A" "$HOME/shared/A.lnk"
+  /usr/bin/mv -T --exchange -- "$HOME/shared/f.pem" "$HOME/shared/f.lnk"
+  exit \$status
+fi
+exec /usr/bin/stat "\$@"
+STAT
+  chmod 755 "$SCRATCH/bin/stat"
+  for cert in "$HOME/shared/A/ca.pem" "$HOME/shared/f.pem"; do
+    rm -f "$HOME/nmcli-profiles" "$HOME/stub-calls" "$SCRATCH/swaps"
+    profile "$p6" 802-11-wireless 'eduroam (uni)' eduroam wpa-eap ttls pap 0 "$cert" no '' yes '802-1x.altsubject-matches=DNS:radius.uni.it;802-1x.identity=old@uni.it'
+    run "$join" look eduroam </dev/null
+    [ "$status" -eq 0 ]
+    [ "$output" = unchecked ]
+    run joining secret eduroam ana@uni.it wlp9s0 check uni.it
+    [ "$status" -eq 0 ]
+    [ "$(calls | grep 'connection add')" = "$(made 802-1x.system-ca-certs yes 802-1x.domain-suffix-match uni.it)" ]
+    [ -z "$(ls -A "$certs" 2>/dev/null)" ]
+    # The swap was made.
+    [ -s "$SCRATCH/swaps" ]
+  done
+  [ ! -L "$HOME/shared/A" ]
+  [ -d "$HOME/shared/A" ]
+}
+
+@test "a certificate is checked where it was found to lead: one whose way the other account swaps for a link to a good one after it was found, and back once it is read, is not kept, and nothing of that account's is copied" {
+  mkdir -m 1770 "$HOME/shared"
+  chmod 1770 "$HOME/shared"
+  mkdir -m 755 "$HOME/good"
+  printf 'GOOD\n' >"$HOME/good/ca.pem"
+  mkdir -m 777 "$HOME/shared/A"
+  chmod 777 "$HOME/shared/A"
+  printf 'EVIL\n' >"$HOME/shared/A/ca.pem"
+  ln -s "$HOME/good" "$HOME/shared/A.lnk"
+  # A back in its place, where a stand-in left it swapped.
+  unswap() {
+    if [[ -e $SCRATCH/swapped ]]; then
+      /usr/bin/mv -T --exchange -- "$HOME/shared/A" "$HOME/shared/A.lnk"
+      rm -f "$SCRATCH/swapped"
+    fi
+  }
+  # Found first as it is; then, from the next look on, swapped for the
+  # link, and back once the check has read it through its links.
+  cat >"$SCRATCH/bin/realpath" <<REALPATH
+#!/bin/bash
+n=\$((\$(/usr/bin/cat "$SCRATCH/realpaths" 2>/dev/null || echo 0) + 1))
+echo "\$n" >"$SCRATCH/realpaths"
+if ((n >= 2)) && [[ ! -e $SCRATCH/swapped ]]; then
+  /usr/bin/mv -T --exchange -- "$HOME/shared/A" "$HOME/shared/A.lnk" && : >"$SCRATCH/swapped" && echo swapped >>"$SCRATCH/swaps"
+fi
+exec /usr/bin/realpath "\$@"
+REALPATH
+  cat >"$SCRATCH/bin/stat" <<STAT
+#!/bin/bash
+if [[ \$* == *'%u %a %F'* && " \$* " == *' -L '* && -e $SCRATCH/swapped ]]; then
+  /usr/bin/stat "\$@"
+  status=\$?
+  /usr/bin/mv -T --exchange -- "$HOME/shared/A" "$HOME/shared/A.lnk" && /usr/bin/rm -f -- "$SCRATCH/swapped"
+  exit \$status
+fi
+exec /usr/bin/stat "\$@"
+STAT
+  chmod 755 "$SCRATCH/bin/realpath" "$SCRATCH/bin/stat"
+  profile "$p6" 802-11-wireless 'eduroam (uni)' eduroam wpa-eap ttls pap 0 "$HOME/shared/A/ca.pem" no '' yes '802-1x.altsubject-matches=DNS:radius.uni.it;802-1x.identity=old@uni.it'
+  rm -f "$SCRATCH/realpaths"
+  run "$join" look eduroam </dev/null
+  unswap
+  [ "$status" -eq 0 ]
+  [ "$output" = unchecked ]
+  rm -f "$SCRATCH/realpaths" "$HOME/stub-calls"
+  run joining secret eduroam ana@uni.it wlp9s0 check uni.it
+  unswap
+  [ "$status" -eq 0 ]
+  [ "$(calls | grep 'connection add')" = "$(made 802-1x.system-ca-certs yes 802-1x.domain-suffix-match uni.it)" ]
+  [ -z "$(ls -A "$certs" 2>/dev/null)" ]
+  # The swap was made.
+  [ -s "$SCRATCH/swaps" ]
+  [ ! -L "$HOME/shared/A" ]
+}
+
+@test "a certificate, or a folder of them, that leads nowhere the user can see, below a folder another account owns or anyone can write to, one with the sticky bit too, as written or where the user's links lead, checks too little: that account can put one there, which NetworkManager would read (/tmp's, once a restart empties it); below the user's own, it counts for nothing" {
+  if sticky_above "$HOME"; then
+    needs "a home with no folder with the sticky bit above it (a TMPDIR not below /tmp)"
+  fi
+  mkdir -m 777 "$HOME/open"
+  chmod 777 "$HOME/open"
+  mkdir -m 1777 "$HOME/sticky"
+  chmod 1777 "$HOME/sticky"
+  mkdir -m 700 "$HOME/other"
+  mkdir -m 755 "$HOME/mine"
+  # The user's links: into the other account's home, to nothing the user
+  # can see there; and to nothing yet in a folder of the user's own.
+  ln -s "$HOME/other/certs" "$HOME/mine/link"
+  ln -s "$HOME/other/ca.pem" "$HOME/mine/to-other.pem"
+  ln -s "$HOME/mine/later.pem" "$HOME/mine/to-mine.pem"
+  # As the check reads it, $HOME/other is another account's (its home,
+  # 0700: the user sees nothing in it).
+  cat >"$SCRATCH/bin/stat" <<STAT
+#!/bin/bash
+[[ \$* == *'%u %a %F'* ]] || exec /usr/bin/stat "\$@"
+opts=() paths=() seen=0
+for arg; do
+  if ((seen)); then paths+=("\$arg"); elif [[ \$arg == -- ]]; then seen=1; else opts+=("\$arg"); fi
+done
+status=0
+for path in "\${paths[@]}"; do
+  if [[ \$path == "$HOME/other" ]]; then
+    /usr/bin/stat "\${opts[@]}" -- "\$path" | /usr/bin/sed 's/^[0-9]*/4242/'
+  else
+    /usr/bin/stat "\${opts[@]}" -- "\$path" || status=1
+  fi
+done
+exit \$status
+STAT
+  chmod 755 "$SCRATCH/bin/stat"
+  for one in "$HOME/open/later.pem||unchecked" "|802-1x.ca-path=$HOME/open/later;|unchecked" \
+    "$HOME/sticky/later.pem||unchecked" "|802-1x.ca-path=$HOME/sticky/later;|unchecked" \
+    "$HOME/other/ca.pem||unchecked" "|802-1x.ca-path=$HOME/other/certs;|unchecked" \
+    "$HOME/mine/link/ca.pem||unchecked" "$HOME/mine/to-other.pem||unchecked" "|802-1x.ca-path=$HOME/mine/link;|unchecked" \
+    "$HOME/mine/gone.pem||" "$HOME/mine/to-mine.pem||" "|802-1x.ca-path=$HOME/mine/gone;|"; do
+    IFS='|' read -r cert others said <<<"$one"
+    rm -f "$HOME/nmcli-profiles" "$HOME/stub-calls"
+    profile "$p6" 802-11-wireless 'eduroam (uni)' eduroam wpa-eap ttls pap 0 "$cert" no '' yes "${others}802-1x.altsubject-matches=DNS:radius.uni.it;802-1x.identity=old@uni.it"
+    run "$join" look eduroam </dev/null
+    [ "$status" -eq 0 ]
+    [ "$output" = "$said" ]
+    run joining secret eduroam ana@uni.it wlp9s0 check uni.it
+    [ "$status" -eq 0 ]
+    [ "$(calls | grep 'connection add')" = "$(made 802-1x.system-ca-certs yes 802-1x.domain-suffix-match uni.it)" ]
+  done
+}
+
+@test "a profile of anything else's whose certificate cannot be taken by its path (one only root can read, one NetworkManager keeps as bytes, one with nothing in it, a file of the kernel's, one to copy over 1 MB) counts for nothing; a PKCS#11 one is taken as it is" {
+  : >"$SCRATCH/empty.pem"
+  head -c 1048577 /dev/zero >"$SCRATCH/big.pem"
+  for cert in '<hidden>' "$SCRATCH/gone.pem" "$SCRATCH" "$SCRATCH/empty.pem" /proc/self/environ "$SCRATCH/big.pem"; do
+    said=''
+    # One not there below a folder with the sticky bit (the tests' /tmp,
+    # outside CI) checks too little: anyone could put one there once the
+    # folders between are gone.
+    if [[ $cert == "$SCRATCH/gone.pem" ]] && sticky_above "$SCRATCH"; then said=unchecked; fi
+    rm -f "$HOME/nmcli-profiles" "$HOME/stub-calls"
+    profile "$p6" 802-11-wireless 'eduroam (uni)' eduroam wpa-eap ttls pap 0 "$cert" no '' yes '802-1x.altsubject-matches=DNS:radius.uni.it;802-1x.identity=old@uni.it'
+    run "$join" look eduroam </dev/null
+    [ "$status" -eq 0 ]
+    [ "$output" = "$said" ]
+    run joining secret eduroam ana@uni.it wlp9s0 check uni.it
+    [ "$status" -eq 0 ]
+    [ "$(calls | grep 'connection add')" = "$(made 802-1x.system-ca-certs yes 802-1x.domain-suffix-match uni.it)" ]
+  done
+  # 1 MB itself is copied.
+  head -c 1048576 /dev/zero >"$SCRATCH/big.pem"
+  rm -f "$HOME/nmcli-profiles" "$HOME/stub-calls"
+  profile "$p6" 802-11-wireless 'eduroam (uni)' eduroam wpa-eap ttls pap 0 "$SCRATCH/big.pem" no '' yes '802-1x.altsubject-matches=DNS:radius.uni.it;802-1x.identity=old@uni.it'
+  run joining secret eduroam ana@uni.it wlp9s0 check ''
+  [ "$status" -eq 0 ]
+  cmp "$SCRATCH/big.pem" "$certs/$uuid.crt"
   rm -f "$HOME/nmcli-profiles" "$HOME/stub-calls"
   profile "$p6" 802-11-wireless 'eduroam (uni)' eduroam wpa-eap ttls pap 0 'pkcs11:token=uni' no '' yes '802-1x.altsubject-matches=DNS:radius.uni.it;802-1x.identity=old@uni.it'
   run joining secret eduroam ana@uni.it wlp9s0 check ''
@@ -884,12 +1417,17 @@ $sieved uuid U" ]
   [ ! -e "$HOME/stub-calls" ]
   run joining secret eduroam ana@uni.it wlp9s0 check ox.ac.uk
   [ "$status" -eq 0 ]
-  # psl unable to tell: nothing done either.
+  # psl unable to tell, or not there: nothing done either, and said so.
   rm -f "$HOME/stub-calls"
   printf '#!/bin/bash\nexit 1\n' >"$SCRATCH/bin/psl"
   chmod +x "$SCRATCH/bin/psl"
   run checked secret
   [ "$status" -eq 1 ]
+  [ "$output" = "join-enterprise: psl (libpsl) could not tell whether uni.it is a public suffix" ]
+  [ ! -e "$HOME/stub-calls" ]
+  run env PATH=/nonexistent "$join" join eduroam wlp9s0 check uni.it </dev/null
+  [ "$status" -eq 1 ]
+  [ "$output" = "join-enterprise: psl (libpsl) is not installed: no domain can be told from a public suffix" ]
   [ ! -e "$HOME/stub-calls" ]
 }
 
@@ -1120,7 +1658,7 @@ nmcli connection delete uuid 5555eeee-0000-4000-8000-000000000005" ]
   [ "$status" -eq 0 ]
 }
 
-@test "with no runtime dir of the user's own (unset, a link, or one others can write to), nothing is done" {
+@test "with no runtime dir of the user's own (unset, a link, one others can write to, or one whose mode cannot be read), nothing is done" {
   run env -u XDG_RUNTIME_DIR bash -c "printf '0x61\n0x61\n' | '$join' join eduroam wlp9s0 check uni.it"
   [ "$status" -eq 1 ]
   ln -s "$XDG_RUNTIME_DIR" "$SCRATCH/link"
@@ -1130,6 +1668,13 @@ nmcli connection delete uuid 5555eeee-0000-4000-8000-000000000005" ]
   run checked secret
   chmod 700 "$XDG_RUNTIME_DIR"
   [ "$status" -eq 1 ]
+  [ ! -e "$HOME/stub-calls" ]
+  # A stat that cannot read the runtime dir's mode.
+  printf '#!/bin/bash\n[[ $* != *"%%a"* ]] || exit 1\nexec /usr/bin/stat "$@"\n' >"$SCRATCH/bin/stat"
+  chmod 755 "$SCRATCH/bin/stat"
+  run checked secret
+  [ "$status" -eq 1 ]
+  [ "$output" = "join-enterprise: no runtime dir of the user's own (XDG_RUNTIME_DIR)" ]
   [ ! -e "$HOME/stub-calls" ]
 }
 

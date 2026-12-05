@@ -7,6 +7,7 @@ import QtTest
 import Quickshell
 import Quickshell.Io
 import Quickshell.Networking
+import qs.Commons
 import "plugins/panels/network"
 import "plugins/panels/network/Model.js" as Model
 import "Commons/Wifi.js" as Wifi
@@ -586,6 +587,25 @@ ShellRoot {
     shows(() => keys(news(Model.UNCONFIRMED_TEXT)), unfocused, "the box that says why has the keys")
   }
 
+  // The prompt of <ssid> (the fields, the server's domain asked for, what
+  // joining unchecked risks, the offer) taller than the 240 px the list is
+  // held to: the list grows for it and shows it whole, the offer within its
+  // edges, in reach; then <then>. Held to 240 px, the list showed the
+  // prompt's top, the offer past its edge, and a click on it missed.
+  function whole(ssid, then) {
+    const prompt = rowItem(ssid)
+    check(prompt !== null && prompt.height > Style.space(240), "the prompt taller than the 240 px the list is held to")
+    when(() => [prompt, offer()].every(inList), then, "the prompt shown whole: it and the offer within the list's edges")
+  }
+
+  // Whether <item> is shown whole within the network list's edges.
+  function inList(item) {
+    const list = item ? find(surface(), one => one.askingHeight !== undefined && one.positionViewAtIndex !== undefined) : null
+    if (!list) return false
+    const at = item.mapToItem(list, 0, 0)
+    return at.y >= 0 && at.y + item.height <= list.height
+  }
+
   function unfocused() {
     mark = all().length
     check(!offer().activeFocus, "never the offer")
@@ -895,13 +915,13 @@ ShellRoot {
       retype(field("Identity (user@domain)"), "bob")
       click(tick())
       same([panel.busy, noted().length], [false, 0], "bob@uni.it made bob: the tick joins nothing")
-      shows(() => keys(field(Model.DOMAIN_PLACEHOLDER)), () => {
+      shows(() => keys(field(Model.DOMAIN_PLACEHOLDER)), () => whole("staff", () => {
         click(offer())
         when(() => !panel.busy && noted().length > 0, () => {
           same(addLine(), made("staff", "bob", ""), "Join Without Checking: joined so, by the user's choice")
           realmAfter()
         }, "the join without the check ends")
-      }, "the domain is asked for, with the keys")
+      }), "the domain is asked for, with the keys")
     })
   }
 
