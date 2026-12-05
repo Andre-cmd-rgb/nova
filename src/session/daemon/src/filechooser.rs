@@ -441,7 +441,10 @@ fn bytes_text(value: Option<&Value>) -> String {
 /// a control code, a line break or a space other than the space, or a
 /// character shown as nothing (common.rs's invisible(): a mark that turns
 /// the text, a space of no width), which the window could not show as it
-/// is. SaveFiles' names are held to it, and so
+/// is; so is one with a run of three spaces or more, which can push its
+/// end out of sight ("Invoice.pdf", 200 spaces, ".desktop"), one that
+/// begins or ends with a space or ends with a dot, and one Windows keeps
+/// for a device (CON, nul.txt), which a FAT drive refuses. SaveFiles' names are held to it, and so
 /// is the name SaveFile suggests (current_name, current_file's), or none is.
 fn name_problem(name: &str) -> Option<&'static str> {
     if name.is_empty() {
@@ -458,9 +461,29 @@ fn name_problem(name: &str) -> Option<&'static str> {
         Some("a name with a line break or a space other than the space")
     } else if name.chars().any(crate::kind::invisible) {
         Some("a name with a mark that turns or hides text")
+    } else if name.contains("   ") {
+        Some("a name with a run of spaces")
+    } else if name.starts_with(' ') || name.ends_with(' ') || name.ends_with('.') {
+        Some("a name that begins or ends with a space, or ends with a dot")
+    } else if windows_device(name) {
+        Some("a name Windows keeps for a device")
     } else {
         None
     }
+}
+
+/// Whether <name>, up to its first dot, is one Windows keeps for a device,
+/// in any case: CON, PRN, AUX, NUL, COM1 to COM9, LPT1 to LPT9.
+fn windows_device(name: &str) -> bool {
+    let stem = name
+        .split('.')
+        .next()
+        .unwrap_or_default()
+        .to_ascii_uppercase();
+    matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+        || (stem.len() == 4
+            && (stem.starts_with("COM") || stem.starts_with("LPT"))
+            && matches!(stem.as_bytes()[3], b'1'..=b'9'))
 }
 
 /// SaveFiles' names (its `files`), each a plain file's name, or why the
@@ -2564,6 +2587,7 @@ mod tests {
                 &home_bounds(&home),
             )
         };
+        let pushed = format!("Invoice.pdf{}.desktop", " ".repeat(200));
         let turned = [
             "invoice\u{202E}fdp.desktop",
             "a\u{200B}b.txt",
@@ -2579,6 +2603,15 @@ mod tests {
             "a\u{E0041}b",
             "a\u{1D173}b",
             "a\u{A0}b",
+            // A name whose end a run of spaces pushes out of sight, and
+            // those Windows and FAT refuse (R153).
+            pushed.as_str(),
+            " lead.txt",
+            "trail.txt ",
+            "dots.",
+            "CON",
+            "con.txt",
+            "Lpt9.tar.gz",
         ];
         for name in [".gitconfig", ".config"].iter().chain(&turned) {
             assert_eq!(
@@ -2611,6 +2644,9 @@ mod tests {
             "نامه\u{200C}ها.txt",
             "👩\u{200D}💻 notes.txt",
             "\u{2764}\u{FE0F}.txt",
+            "Invoice  2.pdf",
+            "CONTRACT.pdf",
+            "com10.txt",
         ] {
             assert_eq!(save(vec![("current_name", Value::str(plain))]).name, plain);
             assert!(save_files(&files_value(&[plain])).is_ok(), "{plain:?}");

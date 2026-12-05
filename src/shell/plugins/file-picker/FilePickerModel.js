@@ -156,12 +156,29 @@ function unseen(name) {
 var SPACES = [0xa0, 0x1680, 0x2000, 0x2001, 0x2002, 0x2003, 0x2004, 0x2005, 0x2006, 0x2007, 0x2008, 0x2009, 0x200a,
   0x2028, 0x2029, 0x202f, 0x205f, 0x3000]
 
-// A plain file's name, as nova-sessiond holds an app's names to it: not
-// empty, no dot-file's (.gitconfig), no "/", no longer than a file's, and no
-// character the window could not show as it is (unseen).
+// A plain file's name, as nova-sessiond holds an app's names to it
+// (filechooser.rs's name_problem()): not empty, no dot-file's (.gitconfig),
+// no "/", no longer than a file's 255 bytes, no character the window could
+// not show as it is (unseen), no run of three spaces that could push its
+// end out of sight, no space first or last nor dot last, and none Windows
+// keeps for a device (CON, nul.txt), which a FAT drive refuses.
 function plainName(name) {
   return typeof name === "string" && name !== "" && name.charAt(0) !== "." && name.indexOf("/") < 0
-    && name.length <= 255 && !unseen(name)
+    && utf8Length(name) <= 255 && !unseen(name) && name.indexOf("   ") < 0
+    && !/^ | $|\.$/.test(name) && !windowsDevice(name)
+}
+
+// The bytes <text> takes in UTF-8, as the system counts a name.
+function utf8Length(text) {
+  return codePoints(text).reduce(function (n, code) {
+    return n + (code < 0x80 ? 1 : code < 0x800 ? 2 : code < 0x10000 ? 3 : 4)
+  }, 0)
+}
+
+// Whether <name>, up to its first dot, is one Windows keeps for a device,
+// in any case: CON, PRN, AUX, NUL, COM1 to COM9, LPT1 to LPT9.
+function windowsDevice(name) {
+  return /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i.test(name.split(".")[0])
 }
 
 function list(value) {
