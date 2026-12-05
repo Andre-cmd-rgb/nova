@@ -734,6 +734,38 @@ fn a_colors_toml_linked_to_no_regular_file_is_said_to_be_left_out() {
     );
 }
 
+// A theme folder named with 252 bytes or more had a preview whose name
+// (`<theme>.svg`) no file can have: previews() failed, and the picker with
+// it, for every theme. A theme's name is 128 characters at most; a folder
+// with a longer one is left out, with a word.
+#[test]
+fn a_theme_named_past_the_longest_name_is_left_out_and_the_picker_opens() {
+    let s = Sandbox::new();
+    let long = "a".repeat(252);
+    let mine = s.root.join("home/.config/nova/themes").join(&long);
+    fs::create_dir_all(&mine).unwrap();
+    fs::copy(
+        s.root.join("share/themes/nord/colors.toml"),
+        mine.join("colors.toml"),
+    )
+    .unwrap();
+    let picked = s.run(&["pick"]);
+    let said = String::from_utf8_lossy(&picked.stderr);
+    assert!(said.contains("the shell did not open the picker"), "{said}");
+    assert!(
+        said.contains(&format!(
+            "themes/{long}: left out: a theme's name is 128 characters at most, not 252"
+        )),
+        "{said}"
+    );
+    assert!(s.state().join("theme-previews/nord.svg").is_file());
+    assert!(s.log("nova-shell").contains("image-picker open"));
+    assert!(!s.ok(&["list"]).lines().any(|l| l == long));
+    let out = s.run(&["set", &long]);
+    assert_eq!(out.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&out.stderr).contains("128 characters at most"));
+}
+
 #[test]
 fn rejects_bad_and_unknown_names() {
     let s = Sandbox::new();
