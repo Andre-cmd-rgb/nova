@@ -13,9 +13,11 @@
 # write; nothing else: no home, no network, no other process, no session bus
 # or display, no terminal to type into (--new-session), and it ends with its
 # caller. Both paths are absolute; <folder> is best a new, empty one, made
-# for this run. Quick Look's pictures (plugins/preview/bin/thumb), the App
-# Center's screenshots (nova-apps-shots) and the background picker's
-# thumbnails (nova-theme) are made so, as GNOME's thumbnailers are.
+# for this run. Quick Look's pictures (plugins/preview/bin/thumb), the
+# shell's copies of large pictures, the pickers' thumbnails among them
+# (Commons/picture-copy.sh), the App Center's screenshots (nova-apps-shots)
+# and the background picker's thumbnails (nova-theme) are made so, as
+# GNOME's thumbnailers are.
 #
 # bubblewrap makes the sandbox in namespaces of the account's own. Where it
 # cannot (no bwrap, or user namespaces turned off), the command does not run:

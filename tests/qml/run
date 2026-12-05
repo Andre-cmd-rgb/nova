@@ -152,6 +152,12 @@ chmod 700 "$work/sway"
 # machine with Hyprland would not notice; CI, without it, would).
 printf '#!/bin/sh\nexit 1\n' >"$work/default/hyprctl"
 chmod +x "$work/default/hyprctl"
+# The shell's decoders run in nova-sandboxed (NOVA_SANDBOXED), which CI's
+# container cannot make: a stand-in runs the command as it is, on the
+# pictures a test made. The sandbox itself is tested in
+# tests/unit/shell/picture-copy.bats.
+printf '#!/bin/sh\nshift 2\nexec "$@"\n' >"$work/default/nova-sandboxed"
+chmod +x "$work/default/nova-sandboxed"
 for d in Commons Ui services plugins; do ln -s "$root/usr/share/nova/shell/$d" "$work/shell/$d"; done
 # What tests share (lib/Waiter.qml, a wait for a condition), beside each.
 ln -s "$here/lib" "$work/shell/lib"
@@ -294,7 +300,7 @@ for test in "${tests[@]}"; do
   env -i HOME="$home" XDG_RUNTIME_DIR="$run" LANG=C.UTF-8 TZ="${zone:-Europe/Rome}" PATH="$work/bin:$work/default:/usr/bin" "${display[@]}" \
     QS_DISABLE_CRASH_HANDLER=1 DBUS_SYSTEM_BUS_ADDRESS="unix:path=$work/no-bus" DBUS_SESSION_BUS_ADDRESS="unix:path=$work/no-bus" \
     NOVA_TEST_ROOT_UID="$(</proc/sys/kernel/overflowuid)" \
-    NOVA_POWER_SOURCE="$power" TEST_PLUGINS="$plugins" TEST_PLUGIN_COUNT="$(jq length "$plugins/index.json")" \
+    NOVA_POWER_SOURCE="$power" NOVA_SANDBOXED="$work/default/nova-sandboxed" TEST_PLUGINS="$plugins" TEST_PLUGIN_COUNT="$(jq length "$plugins/index.json")" \
     timeout 60 "${session[@]}" "$qs" --no-color -p "$work/shell/$name.qml" >"$said" 2>&1 || status=$?
   ((${#stubs[@]} == 0)) || rm -f "${stubs[@]}"
   # A folder a test took its permissions from (a watcher refused) goes too.

@@ -23,6 +23,8 @@ script=$REPO_ROOT/src/shell/Commons/picture-copy.sh
 
 # A PNG of one pixel.
 png='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='
+# An AVIF of 300 by 200, black with its left quarter white.
+avif='AAAAHGZ0eXBhdmlmAAAAAG1pZjFhdmlmbWlhZgAAARdtZXRhAAAAAAAAACFoZGxyAAAAAAAAAABwaWN0AAAAAAAAAAAAAAAAAAAAADRpbG9jAAAAAERAAAIAAQAAAAABOwABAAAAAAAAAHUAAgAAAAABsAABAAAAAAAAAL4AAAA4aWluZgAAAAAAAgAAABVpbmZlAgAAAAABAABhdjAxAAAAABVpbmZlAgAAAQACAABFeGlmAAAAAA5waXRtAAAAAAABAAAAVmlwcnAAAAA4aXBjbwAAAAxhdjFDgQAMAAAAABRpc3BlAAAAAAAAASwAAADIAAAAEHBpeGkAAAAAAwgICAAAABZpcG1hAAAAAAAAAAEAAQOBAgMAAAAaaXJlZgAAAAAAAAAOY2RzYwACAAEAAQAAATttZGF0EgAKChgh5XjtEBDQaEAyZRoMR4eF3cAALBQIACOXvyyQq+2RoabMUWMtH59DjEZDSQq2eW1Vx3XxcXEhfmUSZ2AIl78skh46L/AcH5e/LJCr7ZGhpsxRYy0fn0OMRkNJCrZ5bVXHdfFxfgPIl78skh46L/FEAAAABkV4aWYAAElJKgAIAAAABgASAQMAAQAAAAEAAAAaAQUAAQAAAFYAAAAbAQUAAQAAAF4AAAAoAQMAAQAAAAIAAAATAgMAAQAAAAEAAABphwQAAQAAAGYAAAAAAAAAOGMAAOgDAAA4YwAA6AMAAAYAAJAHAAQAAAAwMjEwAZEHAAQAAAABAgMAAKAHAAQAAAAwMTAwAaADAAEAAAD//wAAAqAEAAEAAAAsAQAAA6AEAAEAAADIAAAAAAAAAA=='
 
 teardown() {
   [[ -z ${server:-} ]] || kill "$server" 2>/dev/null || true
@@ -42,6 +44,18 @@ setup() {
   # An SVG whose picture is the pipe, which Qt's SVG reader would open.
   printf '<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="16" height="16"><rect width="16" height="16" fill="red"/><image width="16" height="16" xlink:href="%s"/></svg>\n' \
     "$s/pipe.png" >"$s/naming.svg"
+  # nova-sandboxed's stand-in, as CI's container makes no user namespace
+  # for bubblewrap: it notes the command it is given and the limits it runs
+  # under (file size, core, address space), then runs it as it is. The
+  # sandbox itself is the last test's.
+  cat >"$SCRATCH/sandboxed" <<STUB
+#!/bin/bash
+{ printf '%s ' "\$@"; awk '/^Max (file size|core file size|address space)/ { printf "%s ", \$(NF-2) }' /proc/self/limits; echo; } >>"$SCRATCH/sandboxed.log"
+shift 2
+exec "\$@"
+STUB
+  chmod +x "$SCRATCH/sandboxed"
+  export NOVA_SANDBOXED=$SCRATCH/sandboxed
 }
 
 # Whether <1> is a PNG, <2> px wide at most.
@@ -179,25 +193,99 @@ png_size() {
   [ "$output" = "$(printf '%s\n' 1 2 3 4 8)" ]
 }
 
-@test "Quick Look's copy of a photo up to its room squared in bytes is the photo itself" {
+@test "Quick Look's copy of a picture up to twice its room a side is the picture itself, and one past that is drawn" {
   local s=$SCRATCH/sent o=$SCRATCH/out
-  # 6.3 MB, past the 5 MiB a file job keeps, under a room of 3000 px
-  # squared: Qt decodes it at the room's size sooner than librsvg would
-  # draw it, so it is kept as it is. A room of 2000 px is smaller: drawn.
+  # 6.3 MB, past the 5 MiB a file job keeps, and 2.1 megapixels: under 4
+  # times a room of 750 px squared, where Qt decodes it at the room's size
+  # sooner than vips would draw it, so it is kept as it is. A room of 700
+  # px is smaller: drawn, by vips in the sandbox.
   noise "$s/photo.png" 1500 1400
-  run bash "$script" thumb 3000 "$s/photo.png" "$o/1" thumb 2000 "$s/photo.png" "$o/2"
+  run bash "$script" thumb 750 "$s/photo.png" "$o/1" thumb 700 "$s/photo.png" "$o/2"
   [ "$output" = "$(printf '%s\n' ok ok)" ]
   cmp "$o/1" "$s/photo.png"
-  [ "$(png_size "$o/2")" = "1500 1400" ]
-  run cmp -s "$o/2" "$s/photo.png"
+  [ "$(png_size "$o/2")" = "700 653" ]
+  [ "$(cut -d' ' -f3 "$SCRATCH/sandboxed.log")" = vipsthumbnail ]
+}
+
+@test "a picture is kept as it is by its pixels, not its bytes: an 8000 by 8000 PNG of 186 KB is drawn" {
+  local s=$SCRATCH/sent o=$SCRATCH/out
+  # Black, 192 MB decoded and 186 KB as it is: Qt decoded it whole, 300 ms
+  # a thumbnail, where it was kept for its few bytes.
+  python3 -I -c '
+import struct, sys, zlib
+w = h = 8000
+def chunk(kind, data): return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+pack = zlib.compressobj(9)
+row = b"\0" * (1 + 3 * w)
+data = b"".join(pack.compress(row) for _ in range(h)) + pack.flush()
+open(sys.argv[1], "wb").write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0)) + chunk(b"IDAT", data) + chunk(b"IEND", b""))' "$s/black.png"
+  (($(stat -c%s "$s/black.png") < 200000))
+  run bash "$script" thumb 1000 "$s/black.png" "$o/1"
+  [ "$output" = ok ]
+  [ "$(png_size "$o/1")" = "1000 1000" ]
+  run cmp -s "$o/1" "$s/black.png"
   [ "$status" -ne 0 ]
+}
+
+@test "a picture that says it is past 16384 by 16384 pixels is refused at once, by its header, and nothing decodes it" {
+  local s=$SCRATCH/sent o=$SCRATCH/out started took
+  # A few hundred bytes each: a PNG that says it is 100000 px a side, a
+  # BMP 70000 and a JPEG 65500, each a bomb of billions of pixels.
+  python3 -I -c '
+import struct, sys, zlib
+def chunk(kind, data): return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+d = sys.argv[1]
+open(d + "/bomb.png", "wb").write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 100000, 100000, 8, 2, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(b"\0" * 300)) + chunk(b"IEND", b""))
+open(d + "/bomb.bmp", "wb").write(b"BM" + struct.pack("<IHHI", 300, 0, 0, 54) + struct.pack("<IiiHHIIiiII", 40, 70000, 70000, 1, 24, 0, 0, 2835, 2835, 0, 0) + b"\0" * 246)
+open(d + "/bomb.jpg", "wb").write(b"\xff\xd8\xff\xe0" + struct.pack(">H", 16) + b"JFIF\0\x01\x01\0\0\x01\0\x01\0\0" + b"\xff\xc0" + struct.pack(">HBHHB", 17, 8, 65500, 65500, 3) + b"\x01\x11\0\x02\x11\0\x03\x11\0" + b"\0" * 200 + b"\xff\xd9")' "$s"
+  started=$(date +%s%N)
+  run bash "$script" thumb 64 "$s/bomb.png" "$o/1" thumb 64 "$s/bomb.bmp" "$o/2" thumb 64 "$s/bomb.jpg" "$o/3"
+  took=$((($(date +%s%N) - started) / 1000000))
+  [ "$output" = "$(printf '%s\n' no no no)" ]
+  ((took < 1500))
+  [ ! -e "$SCRATCH/sandboxed.log" ]
+}
+
+@test "a BMP past twice its room goes to vips, which draws it where it has a reader for one; a small one is kept as it is" {
+  local s=$SCRATCH/sent o=$SCRATCH/out
+  # 800 by 600, 1.4 MB, and 100 by 100, 30 KB. vips reads a BMP through
+  # ImageMagick alone, which Nova does not install: there, it gets none.
+  python3 -I -c '
+import struct, sys
+for name, w, h in (("big", 800, 600), ("small", 100, 100)):
+    row = (w * 3 + 3) // 4 * 4
+    data = b"\x80" * row * h
+    open("%s/%s.bmp" % (sys.argv[1], name), "wb").write(b"BM" + struct.pack("<IHHI", 54 + len(data), 0, 0, 54) + struct.pack("<IiiHHIIiiII", 40, w, h, 1, 24, 0, len(data), 2835, 2835, 0, 0) + data)' "$s"
+  run bash "$script" thumb 64 "$s/big.bmp" "$o/1" thumb 64 "$s/small.bmp" "$o/2"
+  if vipsheader "$s/big.bmp" >/dev/null 2>&1; then
+    [ "$output" = "$(printf '%s\n' ok ok)" ]
+    [ "$(png_size "$o/1")" = "64 48" ]
+  else
+    [ "$output" = "$(printf '%s\n' no ok)" ]
+  fi
+  cmp "$o/2" "$s/small.bmp"
+  # The big one went to vipsthumbnail, in the sandbox, as the job's own
+  # copy of it; the small one to nothing.
+  [ "$(wc -l <"$SCRATCH/sandboxed.log")" -eq 1 ]
+  [[ $(cut -d' ' -f1,3,4 "$SCRATCH/sandboxed.log") =~ ^$o/\.copy\.[A-Za-z0-9]+/read\ vipsthumbnail\ $o/\.copy\.[A-Za-z0-9]+/read$ ]]
+}
+
+@test "an AVIF gets a thumbnail, drawn by vips, as a HEIC would" {
+  local s=$SCRATCH/sent o=$SCRATCH/out
+  vips -l foreign 2>/dev/null | grep -q '(heifload)' || needs libheif
+  base64 -d <<<"$avif" >"$s/photo.avif"
+  run bash "$script" thumb 64 "$s/photo.avif" "$o/1" thumb 1000 "$s/photo.avif" "$o/2"
+  [ "$output" = "$(printf '%s\n' ok ok)" ]
+  # Never kept as it is, whatever its size: Qt may read no AVIF.
+  [ "$(png_size "$o/1")" = "64 43" ]
+  [ "$(png_size "$o/2")" = "300 200" ]
 }
 
 @test "a thumbnail drawn smaller is turned as the camera says" {
   local s=$SCRATCH/sent o=$SCRATCH/out turn
   # A JPEG of 400 by 200, black with its left quarter white, said by its
   # EXIF to be turned (1 as it is, 3 upside down, 6 a quarter clockwise, 8
-  # a quarter back), past 256 KiB so that it is drawn.
+  # a quarter back), past twice 64 px a side so that it is drawn, by vips.
   (cd "$s" && vips black black.v 400 200 --bands 3 && vips draw_rect black.v 255 0 0 100 200 --fill && vips copy black.v plain.jpg) 2>/dev/null
   python3 -I -c '
 import struct, sys
@@ -209,7 +297,7 @@ for turn in (1, 3, 6, 8):
         out.write(plain[:2] + b"\xff\xe1" + struct.pack(">H", len(app1) + 2) + app1 + plain[2:] + b"\x00" * 300000)
 ' "$s"
   run bash -c 'source "$1"; for turn in 1 3 6 8; do python3 -I -c "$PICTURE_SIZE" "$2/turned-$turn.jpg"; done' _ "$script" "$s"
-  [ "$output" = "$(printf '%s\n' '400 200 1' '400 200 3' '400 200 6' '400 200 8')" ]
+  [ "$output" = "$(printf '%s\n' '400 200' '400 200' '400 200' '400 200')" ]
   for turn in 1 3 6 8; do
     run bash "$script" thumb 64 "$s/turned-$turn.jpg" "$o/$turn"
     [ "$output" = ok ]
@@ -483,7 +571,7 @@ asked() {
   [ "$output" = "" ]
 }
 
-@test "python and librsvg read and draw with their memory capped, and dump no core" {
+@test "python, librsvg and vips read and draw with their memory capped, and dump no core" {
   local s=$SCRATCH/sent o=$SCRATCH/out cmd
   # Stand-ins that note the limits they run under, then run the real one.
   mkdir -p "$SCRATCH/bin"
@@ -501,9 +589,11 @@ STUB
   run env PATH="$SCRATCH/bin:$PATH" bash "$script" file "$s/real.png" "$o/1" file "$s/naming.svg" "$o/2" thumb 64 "$s/photo.png" "$o/3" \
     file "$s/pattern.svg" "$o/4"
   [ "$output" = "$(printf '%s\n' ok ok ok no)" ]
-  # Every run of either was capped: python at 256 MiB, librsvg at 1 GiB.
+  # Every run of each was capped: python at 256 MiB, librsvg at 1 GiB, and
+  # vips's sandbox at 1 GiB, its files at 64 MiB.
   run sort -u "$SCRATCH/limits"
   [ "$output" = "$(printf '%s\n' 'python3 0 268435456 ' 'rsvg-convert 0 1073741824 ')" ]
+  [ "$(awk '{ print $(NF-2), $(NF-1), $NF }' "$SCRATCH/sandboxed.log")" = "67108864 0 1073741824" ]
 }
 
 @test "a cover is fetched past any proxy, straight from the address looked up" {
@@ -526,4 +616,55 @@ STUB
   run timeout -k 1 20 env PATH="$SCRATCH/bin:$PATH" bash "$script" file "$s/naming.svg" "$o/1" file "$s/real.png" "$o/2"
   [ "$output" = "$(printf '%s\n' no ok)" ]
   ((SECONDS < 5))
+}
+
+@test "vips's sandbox reads no other file of the user's and reaches no network: a stand-in vips tries both" {
+  local s=$SCRATCH/sent o=$SCRATCH/out sandbox=$REPO_ROOT/src/cli/bin/nova-sandboxed port
+  mkdir -p "$SCRATCH/home"
+  echo secret >"$SCRATCH/home/key"
+  "$sandbox" "$s/real.png" "$SCRATCH/home" /usr/bin/true 2>/dev/null || skip "no user namespaces here to make a sandbox in"
+  # A server on 127.0.0.1 that notes each connection.
+  python3 -I -c '
+import socket, sys
+s = socket.socket()
+s.bind(("127.0.0.1", 0))
+s.listen()
+print(s.getsockname()[1], flush=True)
+while True:
+    c, _ = s.accept()
+    open(sys.argv[1], "a").write("connected\n")
+    c.close()
+' "$SCRATCH/connected" >"$SCRATCH/port" &
+  server=$!
+  for _ in $(seq 50); do [ -s "$SCRATCH/port" ] && break; sleep 0.1; done
+  port=$(cat "$SCRATCH/port")
+  # A vipsthumbnail that reads the key and connects to the server, and
+  # draws a picture of 7 by 5, which a real one would not, only when it
+  # could do neither.
+  cat >"$SCRATCH/vipsthumbnail" <<STUB
+#!/usr/bin/bash
+read=no net=no
+/usr/bin/cat "$SCRATCH/home/key" >/dev/null 2>&1 && read=yes
+(exec 3<>/dev/tcp/127.0.0.1/$port) 2>/dev/null && net=yes
+[[ \$read == no && \$net == no ]] || exit 3
+exec /usr/bin/vips black "\${@: -1}" 7 5
+STUB
+  chmod +x "$SCRATCH/vipsthumbnail"
+  # Each shows it as /usr/bin/vipsthumbnail, in a view of this computer of
+  # its own (bubblewrap): run in the sandbox, and, to show it tries, run
+  # outside one.
+  printf '#!/bin/bash\nexec bwrap --dev-bind / / --ro-bind %q /usr/bin/vipsthumbnail -- %q "$@"\n' \
+    "$SCRATCH/vipsthumbnail" "$sandbox" >"$SCRATCH/in-sandbox"
+  printf '#!/bin/bash\nshift 2\nexec bwrap --dev-bind / / --ro-bind %q /usr/bin/vipsthumbnail -- "$@"\n' \
+    "$SCRATCH/vipsthumbnail" >"$SCRATCH/outside"
+  chmod +x "$SCRATCH/in-sandbox" "$SCRATCH/outside"
+  noise "$s/photo.png" 600 400
+  run env NOVA_SANDBOXED="$SCRATCH/outside" bash "$script" thumb 64 "$s/photo.png" "$o/1"
+  [ "$output" = no ]
+  [ "$(cat "$SCRATCH/connected")" = connected ]
+  : >"$SCRATCH/connected"
+  run env NOVA_SANDBOXED="$SCRATCH/in-sandbox" bash "$script" thumb 64 "$s/photo.png" "$o/2"
+  [ "$output" = ok ]
+  [ "$(png_size "$o/2")" = "7 5" ]
+  [ ! -s "$SCRATCH/connected" ]
 }
