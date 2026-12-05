@@ -1,7 +1,7 @@
 {
   "id": "nova.idle",
   "name": "Idle",
-  "description": "Starts the screensaver, then locks the screen, after a stretch of inactivity, unless Caffeine is on.",
+  "description": "Locks the screen after a stretch of inactivity, unless Caffeine is on or an app keeps the screen awake.",
   "kinds": [
     "service"
   ],

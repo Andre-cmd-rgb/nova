@@ -3,16 +3,16 @@
 # nova:summary=Caffeine: the screen stays on, and a closed lid only turns it off
 # nova:args=[on [why]|off|toggle|status]
 
-# On, the computer stops minding that nobody is at it: no screensaver, no idle
-# lock, and on a laptop, closing the lid turns the panel off and nothing else.
+# On, the computer stops minding that nobody is at it: no idle lock, and on a
+# laptop, closing the lid turns the panel off and nothing else.
 # It does not sleep, lock or drop the network. Choosing Lock or Suspend still
 # does, and Caffeine lasts until it is turned off or you log out.
 #
 # What it answers:
 #
-#   1. The shell's idle service, which starts the screensaver and locks after a
-#      while unused. It watches the switch, $XDG_RUNTIME_DIR/nova/caffeine,
-#      and pauses while it is there.
+#   1. The shell's idle service, which locks after a while unused. It watches
+#      the switch, $XDG_RUNTIME_DIR/nova/caffeine, and pauses while it is
+#      there.
 #   2. logind, which suspends when the lid closes. Held off with a
 #      handle-lid-switch inhibitor, a low-level lock logind honours whatever
 #      LidSwitchIgnoreInhibited says. Only the lid is inhibited.

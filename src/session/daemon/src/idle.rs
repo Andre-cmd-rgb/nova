@@ -3,9 +3,8 @@
 //! Video players, calls, games and file transfers ask the desktop to keep the
 //! screen on through org.freedesktop.ScreenSaver: directly, or through the
 //! desktop portal's Inhibit, which xdg-desktop-portal-gtk passes on to it. The
-//! shell's idle timers only see Wayland's own idle inhibitors, so without this
-//! the requests failed, and the screensaver and the lock came up in the middle
-//! of a film.
+//! shell's idle timer only sees Wayland's own idle inhibitors, so without this
+//! the requests failed, and the screen locked in the middle of a film.
 //!
 //! This owns that name for the session and keeps the requests that are held:
 //! each until it is let go, or until the app that asked leaves the bus,
@@ -271,9 +270,9 @@ pub fn serve(bus: &Bus, ctx: &Context) -> Result<(), String> {
                     ctx.spawn(&["nova-system-lock"], false);
                     vec![]
                 }
-                // The rest of the interface, as a screensaver that is not
-                // showing: input is the shell's to see, and only the shell
-                // starts the screensaver.
+                // The rest of the interface: nothing is ever active, and
+                // SetActive turns nothing on; input is the shell's to see,
+                // and only the shell locks after a while unused.
                 ("GetActive" | "SetActive", _) => vec![Value::Bool(false)],
                 ("GetActiveTime" | "GetSessionIdleTime", _) => vec![Value::Uint32(0)],
                 _ => vec![],
@@ -473,7 +472,7 @@ mod tests {
         app.call(NAME, SAVER, NAME, "UnInhibit", &[cookie]).unwrap();
         assert!(!listing(&ctx).exists());
 
-        // The rest of the interface, as a screensaver that is not showing.
+        // The rest of the interface: nothing is ever active.
         assert_eq!(
             app.call(NAME, SAVER, NAME, "GetActive", &[]).unwrap(),
             vec![Value::Bool(false)]
