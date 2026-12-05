@@ -91,7 +91,7 @@ notification is replaced 30 times by a 1x4096 one and back: Quickshell
 runs on, and the last picture shows, at 256x256. A notification of
 2048x1024: its picture is 256x128 at its own size and 40x20 in an Image
 that asks for 40x40. Ten of 2048x2048, each shown and drawn at 40x40:
-the shell's resident memory grows by under 96 MiB (before, by 396). A
+the shell's resident memory grows by under 32 MiB (before, by 396). A
 tray menu with a PNG icon of 8192x8192 and one of 512x256, each in an
 Image of 16x16: before, both decoded whole; now no picture for the first,
 and 16x8 for the second.
