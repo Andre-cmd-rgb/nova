@@ -313,6 +313,26 @@ session_start() { # display...
   [[ $output != *GDK_SCALE* ]]
 }
 
+# A card Hyprland was started with for a display plugged into it, and its EGL
+# driver, are Hyprland's alone (nova-hw-desktop-gpus): before anything starts
+# or the environment is handed on to systemd, the session's values are back.
+@test "start: the session's cards and EGL drivers are back before anything starts, and nothing is set without them" {
+  unset GDK_SCALE J2D_UISCALE NOVA_X11_SCALE
+  local mesa=/usr/share/glvnd/egl_vendor.d/50_mesa.json
+  NOVA_APPS_AQ_DRM_DEVICES=/dev/dri/igpu NOVA_APPS_EGL_VENDOR_LIBRARY_FILENAMES=$mesa run session_start eDP-1:2
+  [ "$status" -eq 0 ]
+  [ "${lines[0]}" = "env AQ_DRM_DEVICES=/dev/dri/igpu" ]
+  [ "${lines[1]}" = "env __EGL_VENDOR_LIBRARY_FILENAMES=$mesa" ]
+  [ "${lines[2]}" = "env J2D_UISCALE=2" ]
+  [[ ${lines[3]} == "exec systemctl --user import-environment "* ]]
+  NOVA_APPS_AQ_DRM_DEVICES=/dev/dri/igpu run session_start eDP-1:2
+  [ "${lines[0]}" = "env AQ_DRM_DEVICES=/dev/dri/igpu" ]
+  [[ $output != *__EGL_VENDOR_LIBRARY_FILENAMES* ]]
+  unset NOVA_APPS_AQ_DRM_DEVICES NOVA_APPS_EGL_VENDOR_LIBRARY_FILENAMES
+  run session_start eDP-1:2
+  [[ $output != *AQ_DRM_DEVICES* && $output != *__EGL_VENDOR_LIBRARY_FILENAMES* ]]
+}
+
 @test "start: the scale is rounded, set only from 2, and the largest display's without a panel on" {
   unset GDK_SCALE J2D_UISCALE NOVA_X11_SCALE
   run session_start eDP-1:1.6

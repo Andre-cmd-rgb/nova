@@ -1,0 +1,217 @@
+#!/usr/bin/env bats
+
+# nova-hw-desktop-gpus: the graphics cards Hyprland, and only Hyprland, starts
+# with. The cards, their connectors and their drivers are a scratch copy of
+# sysfs, /dev/dri and glvnd's vendor files; udev's seat tags, systemd's word
+# on nova-power's policy and the notification are stubs. The machine is laid
+# out as the ThinkPad P1 Gen 4i is, the one Nova pins today; nothing in the
+# helper knows it.
+
+load ../test_helper
+
+setup() {
+  setup_scratch
+  export NOVA_DRM_PATH=$SCRATCH/drm NOVA_DEV_DRI=$SCRATCH/dri NOVA_EGL_VENDOR_DIRS=$SCRATCH/egl
+  export NOVA_DGPU_DISPLAY=$SCRATCH/dgpu-display
+  mkdir -p "$NOVA_DEV_DRI" "$NOVA_EGL_VENDOR_DIRS" "$SCRATCH/drivers/nvidia" "$SCRATCH/drivers/i915" "$SCRATCH/bin"
+  NVIDIA=$NOVA_EGL_VENDOR_DIRS/10_nvidia.json MESA=$NOVA_EGL_VENDOR_DIRS/50_mesa.json
+  printf '{\n    "ICD" : {\n        "library_path" : "libEGL_nvidia.so.0"\n    }\n}\n' >"$NVIDIA"
+  printf '{\n    "ICD" : {\n        "library_path" : "libEGL_mesa.so.0"\n    }\n}\n' >"$MESA"
+  # The P1 Gen 4i: the Intel card with the panel, the NVIDIA card with the
+  # laptop's external ports, nothing plugged in.
+  card card1 i915 eDP-1:connected HDMI-A-1:disconnected
+  card card0 nvidia DP-5:disconnected DP-6:disconnected HDMI-A-2:disconnected Writeback-1:disconnected
+  ln -s card1 "$NOVA_DEV_DRI/igpu"
+  # udev's word on a card: the seat's when $SCRATCH/seat-<card> is there. Its
+  # TAGS keep every tag ever given, the seat's that 72-nova-dgpu-no-seat.rules
+  # takes away again among them, as udev's do.
+  cat >"$SCRATCH/bin/udevadm" <<'EOF'
+#!/bin/bash
+echo "udevadm $*" >>"$SCRATCH/calls"
+card=${!#}
+card=${card##*/}
+tags=:uaccess:
+[[ -e $SCRATCH/seat-$card ]] && tags=:seat:uaccess:master-of-seat:
+printf 'DEVNAME=/dev/dri/%s\nTAGS=:seat:uaccess:master-of-seat:\nCURRENT_TAGS=%s\n' "$card" "$tags"
+EOF
+  # systemd's word on the P1's power policy: a line of $SCRATCH/power each
+  # call, then inactive.
+  cat >"$SCRATCH/bin/systemctl" <<'EOF'
+#!/bin/bash
+echo "systemctl $*" >>"$SCRATCH/calls"
+state=inactive
+if [[ -s $SCRATCH/power ]]; then
+  state=$(head -1 "$SCRATCH/power")
+  sed -i 1d "$SCRATCH/power"
+fi
+echo "$state"
+EOF
+  printf '#!/bin/bash\necho "sleep $*" >>"$SCRATCH/calls"\n' >"$SCRATCH/bin/sleep"
+  printf '#!/bin/bash\nprintf "%%s\\n" "$*" >>"$SCRATCH/notified"\n' >"$SCRATCH/bin/nova-notification-send"
+  chmod +x "$SCRATCH/bin/"*
+  export PATH="$SCRATCH/bin:$REPO_ROOT/src/cli/bin:/usr/bin"
+  # The session's environment as the P1's profile makes it (uwsm-env).
+  export AQ_DRM_DEVICES=$NOVA_DEV_DRI/igpu __EGL_VENDOR_LIBRARY_FILENAMES=$MESA
+  unset NOVA_APPS_AQ_DRM_DEVICES NOVA_APPS_EGL_VENDOR_LIBRARY_FILENAMES
+  ENV_FILE=$XDG_RUNTIME_DIR/nova/desktop-gpus.env
+}
+
+teardown() { teardown_scratch; }
+
+card() { # name driver connector:state...
+  local name=$1 driver=$2 connector
+  mkdir -p "$NOVA_DRM_PATH/$name/device"
+  ln -sfn "$SCRATCH/drivers/$driver" "$NOVA_DRM_PATH/$name/device/driver"
+  : >"$NOVA_DEV_DRI/$name"
+  shift 2
+  for connector in "$@"; do
+    mkdir -p "$NOVA_DRM_PATH/$name/$name-${connector%%:*}"
+    echo "${connector#*:}" >"$NOVA_DRM_PATH/$name/$name-${connector%%:*}/status"
+  done
+}
+
+plug() { echo "$2" >"$NOVA_DRM_PATH/${1%%-*}/$1/status"; }
+
+@test "a monitor on the NVIDIA card: Hyprland alone gets the card and NVIDIA's EGL, with the session's values beside them" {
+  plug card0-DP-5 connected
+  : >"$SCRATCH/seat-card0"
+  run nova-hw-desktop-gpus env "$ENV_FILE"
+  [ "$status" -eq 0 ]
+  [ "$(cat "$ENV_FILE")" = "AQ_DRM_DEVICES=$NOVA_DEV_DRI/igpu:$NOVA_DEV_DRI/card0
+NOVA_APPS_AQ_DRM_DEVICES=$NOVA_DEV_DRI/igpu
+__EGL_VENDOR_LIBRARY_FILENAMES=$NVIDIA:$MESA
+NOVA_APPS_EGL_VENDOR_LIBRARY_FILENAMES=$MESA" ]
+  [[ $output == *"the desktop starts on card0 as well"* ]]
+}
+
+@test "nothing added for a card with no display, or one the seat does not give the desktop" {
+  : >"$SCRATCH/seat-card0"
+  plug card0-Writeback-1 connected
+  nova-hw-desktop-gpus env "$ENV_FILE"
+  [ -f "$ENV_FILE" ]
+  [ ! -s "$ENV_FILE" ]
+  # The display there, but logind would refuse the node: a card nova-power
+  # takes off the bus, before it has found the display there
+  # (72-nova-dgpu-no-seat.rules), the seat's tag taken away but still in TAGS.
+  rm "$SCRATCH/seat-card0"
+  plug card0-HDMI-A-2 connected
+  echo stale >"$ENV_FILE"
+  nova-hw-desktop-gpus env "$ENV_FILE"
+  [ -f "$ENV_FILE" ]
+  [ ! -s "$ENV_FILE" ]
+}
+
+# NVIDIA's driver bound but no vendor file of its EGL: Hyprland could not draw
+# on the card, and would only hold it awake.
+@test "a card whose EGL driver is not there is left out, where the session names its EGL drivers" {
+  plug card0-DP-5 connected
+  : >"$SCRATCH/seat-card0"
+  rm "$NVIDIA"
+  run nova-hw-desktop-gpus env "$ENV_FILE"
+  [ "$status" -eq 0 ]
+  [ -f "$ENV_FILE" ]
+  [ ! -s "$ENV_FILE" ]
+  [[ $output == *"no EGL driver found for card0"* ]]
+}
+
+# The X13 Gen 4 AMD, any single-card computer, and a hybrid one without a
+# profile: Hyprland takes every card itself, and is left alone.
+@test "a session that pins no card: nothing written, and nothing asked of udev or systemd" {
+  unset AQ_DRM_DEVICES __EGL_VENDOR_LIBRARY_FILENAMES
+  plug card0-DP-5 connected
+  : >"$SCRATCH/seat-card0"
+  nova-hw-desktop-gpus env "$ENV_FILE"
+  [ -f "$ENV_FILE" ]
+  [ ! -s "$ENV_FILE" ]
+  [ ! -e "$SCRATCH/calls" ]
+}
+
+@test "a session that names no EGL drivers gets the card alone, every driver being there already" {
+  unset __EGL_VENDOR_LIBRARY_FILENAMES
+  plug card0-DP-6 connected
+  : >"$SCRATCH/seat-card0"
+  nova-hw-desktop-gpus env "$ENV_FILE"
+  [ "$(cat "$ENV_FILE")" = "AQ_DRM_DEVICES=$NOVA_DEV_DRI/igpu:$NOVA_DEV_DRI/card0
+NOVA_APPS_AQ_DRM_DEVICES=$NOVA_DEV_DRI/igpu" ]
+}
+
+# A compositor's file of an earlier login read back in, or the session's
+# values imported after a restore: the session's own are what count.
+@test "the session's own values, never what an earlier desktop was given" {
+  plug card0-DP-5 connected
+  : >"$SCRATCH/seat-card0"
+  AQ_DRM_DEVICES=$NOVA_DEV_DRI/igpu:$NOVA_DEV_DRI/card0 __EGL_VENDOR_LIBRARY_FILENAMES=$NVIDIA:$MESA \
+    NOVA_APPS_AQ_DRM_DEVICES=$NOVA_DEV_DRI/igpu NOVA_APPS_EGL_VENDOR_LIBRARY_FILENAMES=$MESA \
+    nova-hw-desktop-gpus env "$ENV_FILE"
+  [ "$(sed -n 1p "$ENV_FILE")" = "AQ_DRM_DEVICES=$NOVA_DEV_DRI/igpu:$NOVA_DEV_DRI/card0" ]
+  [ "$(sed -n 3p "$ENV_FILE")" = "__EGL_VENDOR_LIBRARY_FILENAMES=$NVIDIA:$MESA" ]
+}
+
+@test "at boot it waits while nova-power's policy still runs, ten seconds at most" {
+  plug card0-DP-5 connected
+  : >"$SCRATCH/seat-card0"
+  printf '%s\n' activating inactive activating inactive inactive inactive >"$SCRATCH/power"
+  nova-hw-desktop-gpus env "$ENV_FILE"
+  [ "$(grep -c '^sleep' "$SCRATCH/calls")" -eq 2 ]
+  grep -qx 'systemctl show --property=ActiveState --value nova-power.service' "$SCRATCH/calls"
+  grep -qx 'systemctl show --property=ActiveState --value nova-power-gpu.service' "$SCRATCH/calls"
+  rm "$SCRATCH/calls"
+  yes activating | head -100 >"$SCRATCH/power"
+  nova-hw-desktop-gpus env "$ENV_FILE"
+  [ "$(grep -c '^sleep 0.5$' "$SCRATCH/calls")" -eq 20 ]
+  [ -s "$ENV_FILE" ]
+}
+
+@test "Hyprland's unit runs it just before Hyprland, reads the file it writes, never fails the desktop for it, and drops it after" {
+  local dropin=$REPO_ROOT/data/systemd/user/wayland-wm@hyprland.desktop.service.d/10-nova-desktop-gpus.conf
+  grep -qx 'ExecStartPre=-/usr/lib/nova/bin/nova-hw-desktop-gpus env %t/nova/desktop-gpus.env' "$dropin"
+  grep -qx 'EnvironmentFile=-%t/nova/desktop-gpus.env' "$dropin"
+  grep -qx 'ExecStopPost=-/usr/bin/rm -f %t/nova/desktop-gpus.env' "$dropin"
+  # The unit uwsm makes for the session Nova starts.
+  grep -q 'uwsm start .* hyprland.desktop' "$REPO_ROOT/data/session/bin/nova-session-start"
+  # The file the notice reads is the one Hyprland's unit reads.
+  grep -q '/nova/desktop-gpus.env$' "$REPO_ROOT/src/cli/bin/nova-hw-desktop-gpus"
+  local root=$BATS_TEST_TMPDIR/root
+  make -s -C "$REPO_ROOT" DESTDIR="$root" install-systemd >/dev/null
+  [ -f "$root/usr/lib/systemd/user/wayland-wm@hyprland.desktop.service.d/10-nova-desktop-gpus.conf" ]
+  [ -f "$root/usr/lib/systemd/user/nova-desktop-gpus.service" ]
+  [ "$(readlink "$root/usr/lib/systemd/user/graphical-session.target.wants/nova-desktop-gpus.path")" = ../nova-desktop-gpus.path ]
+}
+
+# Apps get the session's environment from systemd: what uwsm's env.d gives it,
+# and what Hyprland's start hands on. Only Hyprland's unit reads the file.
+@test "nothing but Hyprland's unit reads the file: no app is given the card or NVIDIA's EGL by it" {
+  run grep -rlF 'desktop-gpus.env' "$REPO_ROOT/data" "$REPO_ROOT/src" "$REPO_ROOT/packaging"
+  [ "$output" = "$REPO_ROOT/data/systemd/user/wayland-wm@hyprland.desktop.service.d/10-nova-desktop-gpus.conf
+$REPO_ROOT/src/cli/bin/nova-hw-desktop-gpus" ]
+}
+
+@test "notice: a display on a card this desktop did not start with asks for a new login, with Log Out" {
+  local power=$REPO_ROOT/src/power/bin/nova-power
+  # It runs when nova-power's record changes, the file nova-power writes.
+  grep -qx "PathChanged=$(sed -nE 's|^DGPU_DISPLAY=\$\{DGPU_DISPLAY:-(.*)\}$|\1|p' "$power")" \
+    "$REPO_ROOT/data/systemd/user/nova-desktop-gpus.path"
+  grep -q 'NOVA_DGPU_DISPLAY:-/run/nova-power.dgpu-display}' "$REPO_ROOT/src/cli/bin/nova-hw-desktop-gpus"
+  plug card0-DP-5 connected
+  echo DP-5 >"$NOVA_DGPU_DISPLAY"
+  # Started on the Intel card alone: the session's list, no file of its own.
+  nova-hw-desktop-gpus notice
+  [ "$(cat "$SCRATCH/notified")" = "-u normal -g 󰍹 -- Log out to use this display It is plugged into the discrete GPU, which the desktop takes when it starts. --button Log Out --exec nova-system-logout" ]
+  rm "$SCRATCH/notified"
+  mkdir -p "${ENV_FILE%/*}"
+  : >"$ENV_FILE"
+  nova-hw-desktop-gpus notice
+  [ -s "$SCRATCH/notified" ]
+  rm "$SCRATCH/notified"
+  # The desktop started with the card: it lights the display itself.
+  printf 'AQ_DRM_DEVICES=%s\n' "$NOVA_DEV_DRI/igpu:$NOVA_DEV_DRI/card0" >"$ENV_FILE"
+  nova-hw-desktop-gpus notice
+  [ ! -e "$SCRATCH/notified" ]
+  # Unplugged, or no record: nothing to say.
+  rm "$ENV_FILE"
+  : >"$NOVA_DGPU_DISPLAY"
+  nova-hw-desktop-gpus notice
+  rm "$NOVA_DGPU_DISPLAY"
+  nova-hw-desktop-gpus notice
+  [ ! -e "$SCRATCH/notified" ]
+}

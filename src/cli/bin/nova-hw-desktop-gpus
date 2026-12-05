@@ -1,0 +1,201 @@
+#!/bin/bash
+
+# nova:summary=Give the desktop, and only the desktop, a graphics card a display is plugged into
+# nova:args=env <file> | notice
+# nova:hidden=true
+
+# A hardware profile can start the desktop on some of the computer's cards
+# alone (AQ_DRM_DEVICES, which uwsm's env.d gives the whole session) and hide
+# another card's EGL driver from every program (__EGL_VENDOR_LIBRARY_FILENAMES),
+# so that no app wakes a discrete card the desktop does not need. But a
+# laptop's external ports can be that card's, and a monitor there is lit by
+# it or not at all (the ThinkPad P1 Gen 4i's USB-C, Thunderbolt and HDMI:
+# docs/hardware/thinkpad-p1-gen4i.md, facts 62 and 63). Nothing here knows a
+# model: it reads the session's environment, sysfs and udev.
+#
+#   env <file>  Run by uwsm's unit for Hyprland just before Hyprland starts
+#               (wayland-wm@hyprland.desktop.service.d/10-nova-desktop-gpus.conf),
+#               which then reads <file>. For each card left out that has a
+#               display plugged in, and that the seat lets the desktop take
+#               (udev's "seat" tag; a card nova-power takes off the bus has it
+#               only while nova-power has found a display on it), it adds the
+#               card to AQ_DRM_DEVICES and the card's EGL driver to the vendor
+#               list.
+#               That is Hyprland's environment alone: the session's, which
+#               every app started by systemd or D-Bus gets, is uwsm's, and
+#               Hyprland's own children get the session's values back, from
+#               NOVA_APPS_AQ_DRM_DEVICES and NOVA_APPS_EGL_VENDOR_LIBRARY_FILENAMES
+#               (data/hypr/autostart.lua, and nova-xwayland for X11 apps).
+#               With no card left out, or no AQ_DRM_DEVICES at all (Hyprland
+#               then takes every card itself, as on a computer with one card
+#               or with no profile), <file> is empty and nothing is asked.
+#   notice      Run when nova-power's record of a display on the discrete card
+#               changes (nova-desktop-gpus.path): a display on a card this
+#               desktop did not start with is dark until the next login, and
+#               a notification says so, with Log Out on it.
+
+set -euo pipefail
+
+drm=${NOVA_DRM_PATH:-/sys/class/drm}
+dri=${NOVA_DEV_DRI:-/dev/dri}
+vendor_dirs=${NOVA_EGL_VENDOR_DIRS:-/etc/glvnd/egl_vendor.d:/usr/share/glvnd/egl_vendor.d}
+record=${NOVA_DGPU_DISPLAY:-/run/nova-power.dgpu-display}
+own_env=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/nova/desktop-gpus.env
+
+# The session's own values, uwsm's: a compositor's file of an earlier login
+# left in the runtime directory, or its values imported by the session after
+# a restore, never stand in for them.
+session_aq=${NOVA_APPS_AQ_DRM_DEVICES-${AQ_DRM_DEVICES-}}
+session_egl=${NOVA_APPS_EGL_VENDOR_LIBRARY_FILENAMES-${__EGL_VENDOR_LIBRARY_FILENAMES-}}
+
+# The card nodes (card1) a colon-separated device list names, a line each:
+# /dev/dri/igpu is a link to one.
+cards_of() { # list
+  local entry
+  local -a entries
+  IFS=: read -ra entries <<<"$1"
+  for entry in "${entries[@]}"; do
+    [[ -n $entry ]] || continue
+    entry=$(readlink -f -- "$entry" 2>/dev/null) || continue
+    printf '%s\n' "${entry##*/}"
+  done
+}
+
+# Whether a display is plugged into one of the card's connectors that is not
+# a laptop's panel, nor a writeback one (which has no monitor), by what the
+# kernel last knew: nova-power asks those of the card it manages itself, as
+# root, so their state is fresh.
+has_display() { # card
+  local connector state
+  for connector in "$drm/$1/$1"-*; do
+    [[ -e $connector/status ]] || continue
+    [[ ${connector##*/} =~ ^card[0-9]+-(eDP|LVDS|DSI|Writeback)- ]] && continue
+    state=''
+    read -r state <"$connector/status" 2>/dev/null || true
+    [[ $state == connected ]] && return 0
+  done
+  return 1
+}
+
+# The cards with a display that a desktop started on <list> leaves out, a
+# name a line.
+left_out() { # list
+  local card name pinned
+  pinned=$(cards_of "$1")
+  for card in "$drm"/card*; do
+    name=${card##*/}
+    [[ $name =~ ^card[0-9]+$ ]] || continue
+    grep -qxF -- "$name" <<<"$pinned" && continue
+    has_display "$name" && printf '%s\n' "$name"
+  done
+  return 0
+}
+
+# Whether logind will hand the card's node to the desktop: the seat's tag as
+# the last event left it, which is what logind reads. TAGS lists every tag
+# the node was ever given, a seat's taken away again by a rule included.
+on_seat() { # card
+  udevadm info --query=property --path="$drm/$1" 2>/dev/null |
+    grep '^CURRENT_TAGS=.*:seat:' >/dev/null
+}
+
+# The EGL vendor file of a card's driver: NVIDIA's for nvidia, Mesa's for any
+# other.
+vendor_of() { # card
+  local driver library=libEGL_mesa dir file
+  driver=$(readlink -- "$drm/$1/device/driver" 2>/dev/null) || driver=''
+  [[ ${driver##*/} == nvidia ]] && library=libEGL_nvidia
+  local -a dirs
+  IFS=: read -ra dirs <<<"$vendor_dirs"
+  for dir in "${dirs[@]}"; do
+    for file in "$dir"/*.json; do
+      [[ -r $file ]] && grep -q "\"$library\.so" "$file" && { printf '%s\n' "$file"; return 0; }
+    done
+  done
+  return 1
+}
+
+# At boot nova-power's policy may still be looking at the card as the first
+# login starts: a few seconds at most, and only while it runs. Where the
+# policy does not run its units are never active, and nothing waits.
+wait_for_power() {
+  local tries=0 unit state
+  while ((tries < 20)); do
+    state=''
+    for unit in nova-power.service nova-power-gpu.service; do
+      [[ $(systemctl show --property=ActiveState --value "$unit" 2>/dev/null) == activating ]] && state=busy
+    done
+    [[ -n $state ]] || return 0
+    sleep 0.5
+    tries=$((tries + 1))
+  done
+}
+
+desktop_env() { # file
+  local file=$1 card devices egl vendor added=''
+  mkdir -p -- "$(dirname -- "$file")"
+  : >"$file.tmp"
+  if [[ -n $session_aq ]]; then
+    wait_for_power
+    devices=$session_aq egl=$session_egl
+    for card in $(left_out "$session_aq"); do
+      on_seat "$card" || continue
+      # A session that names its EGL drivers is given this card's too, first,
+      # as the compositor's GBM device for the card is looked for in order.
+      # Without it Hyprland could not draw on the card, and would only hold
+      # it awake.
+      if [[ -n $egl ]]; then
+        if ! vendor=$(vendor_of "$card"); then
+          echo "no EGL driver found for $card: the desktop starts without it" >&2
+          continue
+        fi
+        [[ ":$egl:" == *":$vendor:"* ]] || egl=$vendor:$egl
+      fi
+      devices+=":$dri/$card"
+      added+=" $card"
+    done
+    if [[ -n $added ]]; then
+      {
+        printf 'AQ_DRM_DEVICES=%s\n' "$devices"
+        printf 'NOVA_APPS_AQ_DRM_DEVICES=%s\n' "$session_aq"
+        if [[ $egl != "$session_egl" ]]; then
+          printf '__EGL_VENDOR_LIBRARY_FILENAMES=%s\n' "$egl"
+          printf 'NOVA_APPS_EGL_VENDOR_LIBRARY_FILENAMES=%s\n' "$session_egl"
+        fi
+      } >"$file.tmp"
+      echo "the desktop starts on${added} as well, for the display plugged into it" >&2
+    fi
+  fi
+  mv -f -- "$file.tmp" "$file"
+}
+
+notice() {
+  local desktop=$session_aq line
+  # The cards this desktop started with: its own file's, else the session's.
+  if [[ -r $own_env ]]; then
+    while IFS= read -r line; do
+      [[ $line == AQ_DRM_DEVICES=* ]] && desktop=${line#AQ_DRM_DEVICES=}
+    done <"$own_env"
+  fi
+  [[ -n $desktop ]] || exit 0
+  [[ -n $(left_out "$desktop") ]] || exit 0
+  nova-notification-send -u normal -g 󰍹 -- "Log out to use this display" \
+    "It is plugged into the discrete GPU, which the desktop takes when it starts." \
+    --button "Log Out" --exec nova-system-logout || true
+}
+
+case ${1:-} in
+  env)
+    [[ $# -eq 2 && -n $2 ]] || { echo "Usage: nova-hw-desktop-gpus env <file> | notice" >&2; exit 2; }
+    desktop_env "$2"
+    ;;
+  notice)
+    [[ $# -eq 1 ]] || { echo "Usage: nova-hw-desktop-gpus env <file> | notice" >&2; exit 2; }
+    [[ -s $record ]] || exit 0
+    notice
+    ;;
+  *)
+    echo "Usage: nova-hw-desktop-gpus env <file> | notice" >&2
+    exit 2
+    ;;
+esac
