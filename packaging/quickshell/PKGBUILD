@@ -20,7 +20,8 @@
 # - pixel-data-sizes.patch, without which any app could crash the shell with
 #   a tray icon, or a notification's picture, that holds fewer bytes than
 #   the size it says, or a picture of another D-Bus type, and have it hold
-#   64 MiB and more for each notification's picture or tray icon's list.
+#   64 MiB and more for each notification's picture or tray icon's list, or
+#   stall it with a tray menu's PNG, decoded whole.
 # Upstream: https://git.outfoxxed.me/quickshell/quickshell, LGPL-3.0-only.
 #
 # Arch's PKGBUILD at its packaging commit 341378af (0.3.2-1,
@@ -36,8 +37,9 @@
 # pkgrel here is Arch's, then Nova's revision: 1.1 was Arch's 0.3.2-1, the
 # code as released, 1.2 added updates-on-stale-request.patch, 1.3
 # desktop-entry-watch.patch, 1.4 pixel-data-sizes.patch, and 1.5 has that
-# patch keep a notification's picture at 256 pixels a side at most, and a
-# tray icon's list at 4 MiB. The
+# patch keep a notification's picture at 256 pixels a side at most and a
+# tray icon's list at 4 MiB, and decode a tray menu's PNG at the size asked
+# for, none over 1024 pixels a side. The
 # release workflow writes Arch's pkgrel from the snapshot and puts the
 # snapshot's Qt before the revision: 1.601200105 is revision 5 built against
 # Qt 6.12.1. So a build against another Qt is another version, and pacman
@@ -96,7 +98,7 @@ source=("$_archive.tar.gz::$url/archive/v$pkgver.tar.gz"
 sha256sums=('f14115a73c9fff6aa6399f924b632e88c3ce2cead2657f814a7825341f35baad'
             '0adaf64906efc7e55d7429003ae412977bad9b593dfc6191e51b3eb999ee3bf7'
             'ae5af43c2b5e8ec9625c67110c475411721dcfc1860ed4d4007bcb836417d2c7'
-            'df3335068791bdc77b41ec3364542ee53f032f91c4190a34cf5ddc43121041c2')
+            '3bcbda2b4eb96ede8267e7eff2d789cd72a4233eec333837b3b0bbbfdc6ab561')
 
 prepare() {
 	cd "$pkgname"

@@ -21,7 +21,11 @@ bounds but the bus's message size, and the little-endian copy of a
 pixmap takes 4 bytes for each of its bytes. A notification's picture is kept with every byte
 sent, and given whole to each Image that shows it, whatever size the
 Image asks for: one of 4096x4096 is 64 MiB twice over, for as long as
-the notification stays, which a critical one does until it is closed.
+the notification stays, which a critical one does until it is closed. A
+tray menu item's icon-data is a PNG that DBusMenuPngImage::requestImage()
+decodes whole, whatever size is asked for: one of 8192x8192, a few
+hundred KiB sent, is 256 MiB decoded, on the thread that asked, the main
+thread for an Image that does not load asynchronously.
 
 A tray icon's pixmap whose bytes are fewer than width x height x 4, or
 over 1024 pixels a side, or of no size, is now left out of the list: the
@@ -57,6 +61,11 @@ loaded asynchronously, draws from a copy taken under the lock, so a
 notification replaced meanwhile by a taller picture changes nothing it
 reads.
 
+DBusMenuPngImage reads a PNG's size from its header first: one over 1024
+pixels a side is not decoded, with a warning, and the menu item has no
+icon; another is decoded no larger than the size asked for
+(QImageReader::setScaledSize), a side of 0 being any, its shape kept.
+
 Test: on a private session bus, a tray item with a good 8x8 pixmap and a
 1024x1024 one of 16 bytes, shown in a 16-pixel Image: before, the second
 was picked, the larger, and Quickshell crashed; now the first is drawn,
@@ -82,13 +91,84 @@ notification is replaced 30 times by a 1x4096 one and back: Quickshell
 runs on, and the last picture shows, at 256x256. A notification of
 2048x1024: its picture is 256x128 at its own size and 40x20 in an Image
 that asks for 40x40. Ten of 2048x2048, each shown and drawn at 40x40:
-the shell's resident memory grows by under 96 MiB (before, by 396).
+the shell's resident memory grows by under 96 MiB (before, by 396). A
+tray menu with a PNG icon of 8192x8192 and one of 512x256, each in an
+Image of 16x16: before, both decoded whole; now no picture for the first,
+and 16x8 for the second.
 
 For Nova: packaging/quickshell/PKGBUILD applies this to Quickshell 0.3.2's
 release tarball (patch -Np1), after desktop-entry-watch.patch; its tests are
-tests/qml/pixel-data-test.qml and tests/qml/notifications-memory-test.qml.
+tests/qml/pixel-data-test.qml, tests/qml/notifications-memory-test.qml and
+tests/qml/tray-menu-icon-test.qml.
 Made against the tag v0.3.2.
 
+--- a/src/dbus/dbusmenu/dbusmenu.cpp
++++ b/src/dbus/dbusmenu/dbusmenu.cpp
+@@ -1,6 +1,7 @@
+ #include "dbusmenu.hpp"
+ #include <algorithm>
+ 
++#include <qbuffer.h>
+ #include <qbytearray.h>
+ #include <qcontainerfwd.h>
+ #include <qdatetime.h>
+@@ -11,6 +12,7 @@
+ #include <qdbuspendingreply.h>
+ #include <qdebug.h>
+ #include <qimage.h>
++#include <qimagereader.h>
+ #include <qlogging.h>
+ #include <qloggingcategory.h>
+ #include <qnamespace.h>
+@@ -495,12 +497,45 @@ QDebug operator<<(QDebug debug, DBusMenu* menu) {
+ 	return debug;
+ }
+ 
++namespace {
++
++// The most a menu item's PNG may measure on a side, read from its header
++// before a pixel of it is decoded: Qt decodes a PNG whole before it scales
++// it, 256 MiB for one of 8192x8192, on the thread that asked, the main
++// thread for an Image that does not load asynchronously. An icon beside a
++// menu item is drawn at a few dozen pixels.
++constexpr qint32 MAX_PNG_SIDE = 1024;
++
++} // namespace
++
+ QImage
+-DBusMenuPngImage::requestImage(const QString& /*unused*/, QSize* size, const QSize& /*unused*/) {
++DBusMenuPngImage::requestImage(const QString& /*unused*/, QSize* size, const QSize& requestedSize) {
+ 	auto image = QImage();
++	auto buffer = QBuffer();
++	buffer.setData(this->data);
++	buffer.open(QIODevice::ReadOnly);
++	auto reader = QImageReader(&buffer, "PNG");
++	auto sides = reader.size();
++
++	if (!sides.isValid() || sides.width() > MAX_PNG_SIDE || sides.height() > MAX_PNG_SIDE) {
++		qCWarning(logDbusMenu) << "Dropped a dbusmenu item png of" << sides.width() << "x"
++		                       << sides.height() << "pixels: one is read at most" << MAX_PNG_SIDE
++		                       << "pixels a side";
++	} else {
++		// Decoded no larger than the size asked for (an Image's sourceSize), a
++		// side of 0 being any, its shape kept, a side never under a pixel.
++		auto bound = QSize(
++		    requestedSize.width() > 0 ? requestedSize.width() : sides.width(),
++		    requestedSize.height() > 0 ? requestedSize.height() : sides.height()
++		);
++
++		if (sides.width() > bound.width() || sides.height() > bound.height()) {
++			reader.setScaledSize(sides.scaled(bound, Qt::KeepAspectRatio).expandedTo(QSize(1, 1)));
++		}
+ 
+-	if (!image.loadFromData(this->data, "PNG")) {
+-		qCWarning(logDbusMenu) << "Failed to load dbusmenu item png";
++		if (!reader.read(&image)) {
++			qCWarning(logDbusMenu) << "Failed to load dbusmenu item png:" << reader.errorString();
++		}
+ 	}
+ 
+ 	if (size != nullptr) *size = image.size();
 --- a/src/services/notifications/dbusimage.cpp
 +++ b/src/services/notifications/dbusimage.cpp
 @@ -1,8 +1,12 @@

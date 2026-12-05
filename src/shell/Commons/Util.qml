@@ -165,8 +165,11 @@ QtObject {
   // a notification's sent as data, a tray menu's) in a map that has no lock,
   // which the main thread changes as notifications come and go, so an app
   // sending and closing them fast could crash the shell loading one on the
-  // image thread (packaging/quickshell/UPSTREAM.md). Such a picture is a copy
-  // of at most 256 pixels a side by then, little for the main thread. Given
+  // image thread (packaging/quickshell/UPSTREAM.md). Such a picture is
+  // little for the main thread, with Nova's patch: a notification's is kept
+  // at 256 pixels a side at most, and given at the size asked for; a tray
+  // menu's PNG is decoded at the size asked for, and one over 1024 pixels a
+  // side not at all; a tray icon's is 1024 a side at most. Given
   // the Image's own source, the answer is there before the load: Qt says a
   // new source has come before it loads it.
   function loadsAsync(source) {
