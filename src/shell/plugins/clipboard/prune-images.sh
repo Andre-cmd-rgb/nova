@@ -4,10 +4,12 @@
 # the end of the history, removed from it, or cleared with it. The shell runs
 # this with the paths its history holds. An image written in the last minute
 # stays, since capture.sh writes the file before the shell adds its entry;
-# capture.sh touches one it reuses for the same reason. An image whose first
-# bytes are not of the type its name says goes too, kept before capture.sh
-# checked them: shown, Qt would take it as what its bytes say (an SVG, which
-# can name a pipe).
+# capture.sh touches one it reuses for the same reason, and a part of one
+# capture.sh is still writing (clipboard.XXXXXX) is no image's name. An
+# image (its hash, then its type: <sha256>.<ext>) whose first bytes are not
+# of the type its name says goes too, kept before capture.sh checked them:
+# shown, Qt would take it as what its bytes say (an SVG, which can name a
+# pipe).
 
 set -euo pipefail
 
@@ -29,6 +31,7 @@ while IFS= read -r -d '' file; do
 done < <(find "$IMAGE_DIR" -maxdepth 1 -type f -mmin +1 -print0)
 
 while IFS= read -r -d '' file; do
+  [[ ${file##*/} =~ ^[0-9a-f]{64}\.[a-z]+$ ]] || continue
   suffix=${file##*.}
   [[ $suffix == jpg ]] && suffix=jpeg
   [[ $(picture_type "$file" || true) == "$suffix" ]] || rm -f -- "$file"

@@ -75,8 +75,18 @@ png() {
   [[ $kept == *.png ]]
   # One kept by a Nova before, an SVG as a PNG, named by the history and
   # written long ago.
-  printf '%s' "$svg" >"$images/old.png"
-  touch -d '2 minutes ago' "$images/old.png"
-  "$plugin/prune-images.sh" "$images/old.png" "$images/$kept"
+  local old
+  old=$(printf old | sha256sum | cut -d' ' -f1).png
+  printf '%s' "$svg" >"$images/$old"
+  touch -d '2 minutes ago' "$images/$old"
+  "$plugin/prune-images.sh" "$images/$old" "$images/$kept"
   [ "$(ls "$images")" = "$kept" ]
+}
+
+@test "a copy capture.sh is still writing stays, until it is a minute old" {
+  png >"$images/clipboard.AbC123"
+  png >"$images/clipboard.XyZ789"
+  touch -d '2 minutes ago' "$images/clipboard.XyZ789"
+  "$plugin/prune-images.sh"
+  [ "$(ls "$images")" = clipboard.AbC123 ]
 }
