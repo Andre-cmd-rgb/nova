@@ -119,6 +119,21 @@ unset GTK_USE_PORTAL
 
 export NOVA_PATH=/usr/share/nova
 
+# The shaders Mesa and NVIDIA's driver compile for every program of the
+# session, Hyprland first, in a folder of the session's, not ~/.cache, where
+# any app can write and what is there would run in Hyprland
+# (nova-session-shader-cache says why, and makes it). Where that folder is
+# refused, no program keeps any: a path a profile gave goes too.
+if nova_shader_cache=$(/usr/lib/nova/bin/nova-session-shader-cache) && [ -n "$nova_shader_cache" ]; then
+  export MESA_SHADER_CACHE_DIR="$nova_shader_cache"
+  export __GL_SHADER_DISK_CACHE_PATH="$nova_shader_cache"
+else
+  unset MESA_SHADER_CACHE_DIR __GL_SHADER_DISK_CACHE_PATH
+  export MESA_SHADER_CACHE_DISABLE=true
+  export __GL_SHADER_DISK_CACHE=0
+fi
+unset nova_shader_cache
+
 # The kind of session this is: a user's (uwsm starts only those; the greeter
 # runs its Hyprland itself). pam_systemd tells logind but not the session,
 # and services look for it before they start: LocalSearch, the file index
