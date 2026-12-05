@@ -45,3 +45,24 @@ named() {
   done <<<"$members"
   [ "${#missing[@]}" -eq 0 ] || { printf 'not in the table: %s\n' "${missing[@]}"; false; }
 }
+
+# The files the installer sources from the rest of Nova, which tools/build-iso
+# puts on the stick beside it, as nova-install's lines for a checkout name
+# them: each is named in the installer's row, and in the row of its own
+# folder, which says the installer reads it too. nova-zones went on the
+# stick with neither row saying so.
+@test "a file the installer takes from the rest of Nova is named in its row and in the installer's" {
+  local installer files file name dir row missing=()
+  installer=$(rows | grep -F '| `installer/` |')
+  [ -n "$installer" ]
+  files=$(sed -nE 's|^[[:space:]]*source "\$\{BASH_SOURCE\[0\]%/\*\}/\.\./([^"]+)"$|\1|p' "$REPO_ROOT/installer/nova-install")
+  [ -n "$files" ]
+  for file in $files; do
+    name=${file##*/} dir=${file%/*}
+    [[ $installer == *"\`$name\`"* ]] || missing+=("installer/'s row does not name $name")
+    while [[ $dir == */* ]] && ! named | grep -qxF -- "$dir"; do dir=${dir%/*}; done
+    row=$(rows | grep -F -- "| \`$dir/\` |" || true)
+    [[ $row == *"$name"* && $row == *installer* ]] || missing+=("$dir/'s row does not say the installer sources $name")
+  done
+  [ "${#missing[@]}" -eq 0 ] || { printf '%s\n' "${missing[@]}"; false; }
+}
