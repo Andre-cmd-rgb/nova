@@ -626,6 +626,27 @@ switch_call() { # name on|off
   [ "$(sed -n '/^-- on/{n;p}' <<<"$output" | tail -1)" = "monitor {mode=preferred,output=eDP-1,position=auto,scale=2}" ]
 }
 
+@test "switched off in the bar, a display whose description starts another's goes off alone" {
+  # The same model twice, one without a serial: "desc:" of the one without
+  # would name both, so it is matched by its connector.
+  run hypr "monitors = { panel(), display('DP-5', 'Dell Inc. DELL P2422H', { 527, 296 }, { '1920x1080@60' }),
+      display('DP-6', 'Dell Inc. DELL P2422H 7XYZ123', { 527, 296 }, { '1920x1080@60' }) }
+    load_config('$catch_all')
+    print('keys', nova.displays.key(find('DP-5'), monitors), nova.displays.key(find('DP-6'), monitors))
+    print('-- off')
+    $(switch_call DP-5 off)
+    local d = find('DP-5')
+    d.enabled = false
+    fire('monitor.removed', d)"
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  grep -qx $'keys\tDP-5\tdesc:Dell Inc. DELL P2422H 7XYZ123' <<<"$output"
+  [ "$(sed -n '/^-- off/{n;p}' <<<"$output")" = "monitor {disabled=true,output=DP-5}" ]
+  # Nothing that names the one with a serial turns it off.
+  fails grep -q 'disabled=true,output=desc:' <<<"$output"
+  grep -q 'output=desc:Dell Inc. DELL P2422H 7XYZ123,' <<<"$output"
+  fails grep -q 'output=desc:Dell Inc. DELL P2422H,' <<<"$output"
+}
+
 # The positions of the displays as Hyprland would have them after the rules
 # printed: the last rule for each output, by its position.
 last_positions() {
