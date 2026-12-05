@@ -83,7 +83,7 @@ Open it from the menu, or with `nova settings <page>`. A page shows only where t
 | Screen Time | where your time went, per app; `nova screentime forget <app>` deletes one app's | `screentime` |
 | Appearance | theme, background, font, text size ([themes](themes.md)) | `appearance` |
 | Menu Bar | see-through, optional widgets, which tray icons show | `bar` |
-| Lock Screen | password, waits before the screensaver and the lock, how long the locked screen stays on, fingerprints | `lock` |
+| Lock Screen | password, the wait before the lock, how long the locked screen stays on, fingerprints | `lock` |
 | Privacy | which apps use the camera, the microphone and the screen now; what uses your location; what sandboxed (Flatpak) apps may use, and Reset | `privacy` |
 | Default Apps | browser, editor, terminal | `apps` |
 | Language & Region | the language apps use, and the region's formats for dates, times, numbers, money and units | `language` |
