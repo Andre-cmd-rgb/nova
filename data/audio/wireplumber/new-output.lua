@@ -5,9 +5,11 @@
 -- profile of the laptop's own card, which this does not switch), or a USB
 -- headset; never a dock's own sound, whose jack may have nothing in it. It
 -- moves only from the computer's own speakers, or from no output:
--- headphones, Bluetooth, a USB headset or a display in use keep it. When the
--- new output goes, sound goes back to the output before it, and a choice
--- made after it is kept.
+-- headphones, Bluetooth, a USB headset or a display in use keep it. Nor
+-- does it move while the output the user chose is away (Bluetooth
+-- headphones turned off): the speakers only stand in for it then, and the
+-- sound goes back to it as it comes. When the new output goes, sound goes
+-- back to the output before it, and a choice made after it is kept.
 --
 -- WirePlumber does the last two by itself: it keeps the outputs chosen, the
 -- newest first (default.configured.audio.sink and its history, in
@@ -24,7 +26,8 @@
 --
 -- Nothing polls: the hook runs when WirePlumber looks for the default output,
 -- as an output, a device's routes (a monitor plugged into a port) or the
--- user's choice change. The outputs already offered are kept in
+-- user's choice change. The outputs already offered, and the one this hook
+-- last chose ("chosen"), are kept in
 -- ~/.local/state/wireplumber/nova-new-output.
 
 log = Log.open_topic ("s-nova-new-output")
@@ -171,6 +174,27 @@ local function key_of (offer)
   return (offer:gsub ("[^%w%._-]", "_"))
 end
 
+-- The output the user chose last, as WirePlumber keeps it
+-- (default.configured.audio.sink), or nil.
+local function configured_sink (metadata)
+  local value = metadata and metadata:find (0, "default.configured.audio.sink")
+  if not value then
+    return nil
+  end
+  local ok, parsed = pcall (function () return Json.Raw (value):parse () end)
+  return ok and type (parsed) == "table" and parsed.name or nil
+end
+
+-- Whether WirePlumber can play on the output named, now.
+local function is_available (name, available)
+  for _, node in ipairs (available) do
+    if node ["node.name"] == name then
+      return true
+    end
+  end
+  return false
+end
+
 SimpleEventHook {
   name = "nova/new-output",
   after = { "default-nodes/find-selected-default-node",
@@ -196,6 +220,8 @@ SimpleEventHook {
 
     local source = event:get_source ()
     local devices_om = source:call ("get-object-manager", "device")
+    local metadata_om = source:call ("get-object-manager", "metadata")
+    local metadata = metadata_om:lookup { Constraint { "metadata.name", "=", "default" } }
     -- Every new output is offered once; of those that came together (a
     -- monitor and a headset), a display's first, then the higher priority.
     local best, best_rank, changed = nil, nil, false
@@ -221,6 +247,19 @@ SimpleEventHook {
       return
     end
 
+    -- Nor while the output the user chose last is away, as Bluetooth
+    -- headphones turned off are: the speakers WirePlumber fell back to only
+    -- stand in for it, and the sound goes back to it as it comes. A new
+    -- output written as the choice now would come before it in
+    -- WirePlumber's history, and keep it silent. An output this hook chose
+    -- is no choice of the user's: it only ever takes the sound from the
+    -- speakers, and they are the user's again once it goes.
+    local configured = configured_sink (metadata)
+    if configured and configured ~= offered ["chosen"] and not is_available (configured, available) then
+      log:info ("new output " .. best .. ": the sound waits for " .. configured)
+      return
+    end
+
     -- The sound moves only from the computer's own speakers, or from no
     -- output: never from headphones, Bluetooth, a USB headset or a display
     -- someone listens on, which WirePlumber's own hooks chose before this one.
@@ -241,8 +280,8 @@ SimpleEventHook {
     end
 
     log:info ("new output " .. best .. ": the default from now on")
-    local metadata_om = source:call ("get-object-manager", "metadata")
-    local metadata = metadata_om:lookup { Constraint { "metadata.name", "=", "default" } }
+    offered ["chosen"] = best
+    state:save_after_timeout (offered)
     if metadata then
       metadata:set (0, "default.configured.audio.sink", "Spa:String:JSON",
           Json.Object { ["name"] = best }:to_string ())

@@ -27,7 +27,8 @@ local function noop () end
 Log = { open_topic = function () return { info = noop, debug = noop, warning = noop, notice = noop } end }
 Constraint = function (t) return t end
 EventInterest = function (t) return t end
-Json = { Object = function (t) return { to_string = function () return '{"name":"' .. t.name .. '"}' end } end }
+Json = { Object = function (t) return { to_string = function () return '{"name":"' .. t.name .. '"}' end } end,
+  Raw = function (s) return { parse = function () return { name = s:match ('"name":"([^"]*)"') } end } end }
 
 -- The state file, a key=value a line.
 State = function ()
@@ -80,7 +81,14 @@ for id, routes in pairs (scenario.devices or {}) do
 end
 local oms = {
   device = { lookup = function (_, c) return devices [tonumber (c [1] [3])] end },
-  metadata = { lookup = function () return { set = function (_, _, key, _, value) written [#written + 1] = key .. " " .. value end } end },
+  metadata = { lookup = function () return {
+    set = function (_, _, key, _, value) written [#written + 1] = key .. " " .. value end,
+    -- The output the user chose last, if the scenario has one.
+    find = function (_, _, key)
+      if key == "default.configured.audio.sink" and scenario.configured then return '{"name":"' .. scenario.configured .. '"}', "Spa:String:JSON" end
+      return nil
+    end,
+  } end },
 }
 -- What WirePlumber's own hooks chose before this one, if anything.
 local data = { ["available-nodes"] = { parse = function () return scenario.nodes end },
@@ -108,9 +116,9 @@ EOF
 }
 
 # The script's state as after its first run, with nothing offered yet; and
-# the outputs offered, without that line.
+# the outputs offered, without that line or the one the hook chose last.
 not_first_run() { echo first-run=done >"$STATE"; }
-offered() { grep -v '^first-run=' "$STATE" || true; }
+offered() { grep -v '^first-run=\|^chosen=' "$STATE" || true; }
 
 teardown() {
   local pid
@@ -295,6 +303,63 @@ default_stays() { # name
   default_stays nova_speaker_tuning
 }
 
+# Bluetooth headphones the user chose, then turned off: WirePlumber falls
+# back to the speakers, which only stand in for them. A new output plugged in
+# meanwhile is offered and takes nothing, and the headphones turned on again
+# get the sound back, as they do with the hook turned off (recheck 168).
+@test "the user's headphones away: a new output takes no sound from the speakers standing in, and the headphones get it back" {
+  wireplumber_up
+  sink nova_speaker_tuning "" 1009
+  default_is nova_speaker_tuning
+  choose nova_speaker_tuning
+  sink bt bluetooth 1010
+  choose bt
+  default_is bt
+  unplug bt
+  default_is nova_speaker_tuning
+  sink headset usb 900 headset
+  default_stays nova_speaker_tuning
+  local state=$SCRATCH/home/.local/state/wireplumber/nova-new-output _
+  for _ in {1..50}; do grep -qx 'headset=headset' "$state" 2>/dev/null && break; sleep 0.1; done
+  grep -qx 'headset=headset' "$state"
+  sink bt bluetooth 1010
+  default_is bt
+}
+
+@test "WirePlumber alone, the hook turned off: the headphones the user chose get the sound back as they come" {
+  mkdir -p "$SCRATCH/home/.config/wireplumber/wireplumber.conf.d"
+  printf '%s\n' 'wireplumber.profiles = { main = { hooks.nova.new-output = disabled } }' \
+    >"$SCRATCH/home/.config/wireplumber/wireplumber.conf.d/90-off.conf"
+  wireplumber_up
+  sink nova_speaker_tuning "" 1009
+  default_is nova_speaker_tuning
+  choose nova_speaker_tuning
+  sink bt bluetooth 1010
+  choose bt
+  default_is bt
+  unplug bt
+  default_is nova_speaker_tuning
+  sink headset usb 900 headset
+  default_stays nova_speaker_tuning
+  sink bt bluetooth 1010
+  default_is bt
+}
+
+# An output the hook chose is no choice of the user's: gone, the speakers are
+# the user's again, and the next new output takes the sound from them.
+@test "an output the hook chose, gone: the next new output takes the sound from the speakers" {
+  wireplumber_up
+  sink nova_speaker_tuning "" 1009
+  default_is nova_speaker_tuning
+  choose nova_speaker_tuning
+  sink headset usb 900 headset
+  default_is headset
+  unplug headset
+  default_is nova_speaker_tuning
+  sink headphones usb 800 headphone
+  default_is headphones
+}
+
 look() { SCENARIO="$1" run lua "$SCRATCH/harness.lua"; }
 
 # The speakers (behind Nova's tuning), and the NVIDIA card's HDMI output with
@@ -359,6 +424,29 @@ with_current() { # name node-props [device-id route]
     '{ ["node.name"] = "alsa_output.pci-0000_00_1f.3-platform-skl_hda_dsp_generic.HiFi__HDMI1__sink", ["device.api"] = "alsa", ["device.bus"] = "pci", ["device.id"] = "84", ["card.profile.device"] = "2" }' \
     84 '{ device = 2, name = "[Out] HDMI1", available = "yes", info = { 4, "port.type", "hdmi", "device.product.name", "DELL U2723QE" } }') }"
   [ "$output" = 'selected alsa_output.pci-0000_00_1f.3-platform-skl_hda_dsp_generic.HiFi__HDMI1__sink' ]
+}
+
+# The output the user chose last (default.configured.audio.sink) is away, as
+# Bluetooth headphones turned off are: the speakers only stand in for it.
+@test "the user's own output away: the speakers stand in, the sound waits, and the monitor is offered all the same" {
+  look "{ selected = \"nova_speaker_tuning\", configured = \"bluez_output.00_1B_66_05_72_C4.1\", $(nvidia L27h-4A yes) }"
+  [ "$status" -eq 0 ]
+  [ "$output" = 'selected nova_speaker_tuning' ]
+  grep -q '^alsa_output.pci-0000_01_00.1.hdmi-stereo_L27h-4A=display$' "$STATE"
+  # The speakers the user's choice: the sound moves.
+  not_first_run
+  look "{ selected = \"nova_speaker_tuning\", configured = \"nova_speaker_tuning\", $(nvidia L27h-4A yes) }"
+  [ "${lines[1]}" = 'selected alsa_output.pci-0000_01_00.1.hdmi-stereo' ]
+}
+
+@test "an output it chose, gone: the speakers are the user's again, at its next start too" {
+  look "{ selected = \"nova_speaker_tuning\", configured = \"nova_speaker_tuning\", $(nvidia L27h-4A yes) }"
+  [ "${lines[1]}" = 'selected alsa_output.pci-0000_01_00.1.hdmi-stereo' ]
+  grep -qx 'chosen=alsa_output.pci-0000_01_00.1.hdmi-stereo' "$STATE"
+  look "{ selected = \"nova_speaker_tuning\", configured = \"alsa_output.pci-0000_01_00.1.hdmi-stereo\",
+    nodes = { $SPEAKERS, { [\"node.name\"] = \"alsa_output.usb-Logitech_USB_Headset-00.analog-stereo\", [\"device.bus\"] = \"usb\", [\"device.form-factor\"] = \"headset\" } } }"
+  [ "${lines[1]}" = 'selected alsa_output.usb-Logitech_USB_Headset-00.analog-stereo' ]
+  grep -qx 'chosen=alsa_output.usb-Logitech_USB_Headset-00.analog-stereo' "$STATE"
 }
 
 @test "once: an output the user then left stays left, plugged in again or not" {
