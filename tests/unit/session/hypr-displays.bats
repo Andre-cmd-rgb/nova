@@ -1169,6 +1169,47 @@ if nova and nova.displays then nova.displays.arrangement({ ["eDP-1"] = "0x0", ["
   grep -qx $'at\t0x0\t2400x0' <<<"$output"
 }
 
+@test "a rule of yours with the preferred mode, held for a display not on, is sized as that display: it never lights over another" {
+  local lenovo="desc:Lenovo Group Limited L27h-4A UPHTD4K5"
+  # monitors.lua: the L27h-4A left of the panel, but 1000 to the left where
+  # it is 2560 wide, so it would cover the panel's first 1560. Its corner is
+  # not on the panel: taken as a point there, it covers nothing.
+  local mine='hl.monitor({ output = "", mode = "preferred", position = "auto", scale = "auto" }) hl.monitor({ output = "eDP-1", mode = "preferred", position = "0x0", scale = 2 }) hl.monitor({ output = "'"$lenovo"'", mode = "preferred", position = "-1000x0", scale = 1 })'
+  # Plugged in the first time it is new, and Nova moves it a moment after
+  # it lights; taken away and plugged in again, it comes beside the panel at
+  # once, never over it.
+  run hypr "monitors = { panel() }
+    load_config('$mine')
+    plug(l27h())
+    print('first: ' .. table.concat(covered, '; '))
+    covered = {}
+    unplug('DP-5')
+    plug(l27h())
+    print('covered: ' .. table.concat(covered, '; '))
+    print('at', rule_for(find('eDP-1')).position, rule_for(find('DP-5')).position)"
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  grep -qx 'first: plugged DP-5: eDP-1 and DP-5 at 0x0, -1000x0' <<<"$output"
+  [ "$(covered_line)" = "covered: " ]
+  grep -qx $'at\t0x0\tauto' <<<"$output"
+  # The panel listed off, with the L27h-4A on where the panel's rule has the
+  # panel come over it (the lid opened, as the config loads again without
+  # the clamshell's rule): the panel comes beside it, then where it goes.
+  mine='hl.monitor({ output = "", mode = "preferred", position = "auto", scale = "auto" }) hl.monitor({ output = "eDP-1", mode = "preferred", position = "-1000x0", scale = 2 }) hl.monitor({ output = "'"$lenovo"'", mode = "preferred", position = "0x0", scale = 1 })'
+  run hypr "local p = panel()
+    p.enabled = false
+    monitors = { l27h(), p }
+    load_config('$mine')
+    p.enabled = true
+    lay_out('panel on')
+    fire('monitor.added', p)
+    lay_out('settled')
+    print('covered: ' .. table.concat(covered, '; '))
+    print('at', rule_for(p).position, rule_for(find('DP-5')).position)"
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [ "$(covered_line)" = "covered: " ]
+  grep -qx $'at\t-1000x0\tauto' <<<"$output"
+}
+
 # Sizes as Hyprland makes them (Monitor.cpp): a scale that does not divide
 # the mode into whole pixels moves to the nearest 1/120 step that does, and
 # the size is rounded. Worked out from the scale as written, a display put

@@ -554,16 +554,67 @@ function displays.place(all, rules)
   return out
 end
 
+-- Each display seen in this Lua state, as a plain table of what sizes it:
+-- its connector and description, its modes, its size in millimetres, and
+-- the mode, scale and rotation it had; the latest first, one for each
+-- connector and description. Hyprland's own object for a display says
+-- nothing once the display is gone.
+local seen_displays = {}
+local seen_kept = 32
+
+local function note_seen(all)
+  for index = #all, 1, -1 do
+    local display = all[index]
+    local modes = {}
+    for i, mode in ipairs(display.available_modes or {}) do
+      modes[i] = { width = mode.width, height = mode.height, refresh_rate = mode.refresh_rate, preferred = mode.preferred }
+    end
+    if #modes > 0 then
+      local entry = { name = display.name, description = display.description, available_modes = modes,
+        physical_width = display.physical_width, physical_height = display.physical_height,
+        width = display.width, height = display.height, scale = display.scale, transform = display.transform }
+      -- One that is off may have no mode now: its preferred one.
+      if (tonumber(entry.width) or 0) <= 0 or (tonumber(entry.height) or 0) <= 0 then
+        local preferred = preferred_mode(entry)
+        entry.width, entry.height = preferred.width, preferred.height
+      end
+      for i = #seen_displays, 1, -1 do
+        local other = seen_displays[i]
+        if other.name == entry.name and other.description == entry.description then table.remove(seen_displays, i) end
+      end
+      table.insert(seen_displays, 1, entry)
+    end
+  end
+  while #seen_displays > seen_kept do table.remove(seen_displays) end
+end
+
+-- The display a rule held for <output> is for, to size it by: as Hyprland
+-- lists it, off, or as it was when last seen, taken away since; a point
+-- for one never seen in this Lua state.
+local function stand_in(output)
+  for _, display in ipairs(seen_displays) do
+    if names(output, display) then return display end
+  end
+  local point = output:sub(1, 5) == "desc:" and { name = "", description = output:sub(6) }
+    or { name = output, description = "" }
+  point.width, point.height, point.scale = 1, 1, 1
+  return point
+end
+
 -- Hyprland puts a display plugged in (or switched on) where the rule it
 -- holds for it says, and only then tells the config, which settles it: a
 -- rule left from before (the place it had beside displays since moved,
--- Settings' place for it when it was alone) would show it over another
--- until then. So each rule Hyprland holds for a display not on, with a
--- place that would cover one of the displays on as they are now, is
--- made "auto" ahead of it; it comes right of the others, and settle puts it
--- where it goes. A rule's display it cannot know the size of is taken as a
--- point at its place. <after>: the rules about to be sent, by output, as
--- Hyprland will hold them.
+-- Settings' place for it when it was alone, one of yours) would show it
+-- over another until then. So each rule Hyprland holds for a display not
+-- on, with a place that would cover one of the displays on as they are
+-- now, is made "auto" ahead of it; it comes right of the others, and settle
+-- puts it where it goes. The display is sized as Hyprland would size it by
+-- that rule (a "preferred" mode is its own, an "auto" scale by its size):
+-- as Hyprland lists it, off, or as it was when it was last seen here. Only
+-- one never seen since the config loaded, whose size nothing can know
+-- before it comes, is taken as a point at its place, unless the rule names
+-- its mode. <after>: the rules about to be sent, by output, as Hyprland will
+-- hold them.
 local function ahead(all, on, after)
   local out, outputs = {}, {}
   for output in pairs(rules_made.held) do outputs[#outputs + 1] = output end
@@ -578,10 +629,7 @@ local function ahead(all, on, after)
     for _, display in ipairs(all) do named = named or (display.enabled ~= false and names(output, display)) end
     local x, y = tostring(spec.position or ""):match("^(%-?%d+)x(%-?%d+)$")
     if x and not named and spec.disabled ~= true and (spec.mirror == nil or spec.mirror == "") then
-      local stand_in = output:sub(1, 5) == "desc:" and { name = "", description = output:sub(6) }
-        or { name = output, description = "" }
-      stand_in.width, stand_in.height, stand_in.scale = 1, 1, 1
-      local box = area(stand_in, spec)
+      local box = area(stand_in(output), spec)
       for _, entry in ipairs(on) do
         if box and overlap(box, entry.box) then
           out[#out + 1] = moved({ key = output }, spec, "auto")
@@ -823,6 +871,7 @@ end
 function displays.settle()
   if not real_monitor then return end
   local all = hl.get_monitors({ all = true }) or {}
+  note_seen(all)
   local rules = {}
   if not remembered_made then
     remembered_made = true
