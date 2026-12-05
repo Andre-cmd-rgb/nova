@@ -1,15 +1,22 @@
 //! Small filesystem and encoding helpers.
 
 use std::fs::{self, File, OpenOptions, TryLockError};
-use std::io::{self, ErrorKind};
+use std::io::{self, ErrorKind, Read};
 use std::os::unix::fs::{symlink, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::process;
 
 use crate::error::{Context, Result};
 
-/// open(2)'s flag: fail on a link rather than follow it.
+/// open(2)'s flags: fail on a link rather than follow it; open a pipe
+/// without waiting for a writer; never take a terminal as the controlling one.
 const O_NOFOLLOW: i32 = 0o400000;
+const O_NONBLOCK: i32 = 0o4000;
+const O_NOCTTY: i32 = 0o400;
+
+/// The most a decoder may write for Nova: a thumbnail (1536x864, a JPEG of
+/// a megabyte or two) or a sample a few hundred pixels a side.
+pub const DECODED_MOST: u64 = 8 << 20;
 
 /// The image types the background and the picker can show (no BMP, which
 /// libvips here cannot read).
@@ -88,6 +95,33 @@ pub fn copy_tree(src: &Path, dst: &Path) -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// What a decoder wrote at <path>, in the folder of Nova's own it was given
+/// (crate::sandbox): a regular file of at most <most> bytes, opened without
+/// following a link and checked as the file opened, never by its path
+/// first, so that nothing put at the path meanwhile is read instead: a link
+/// to a file of the user's, a pipe that would hold the read, a file without
+/// end.
+pub fn read_decoded(path: &Path, most: u64) -> io::Result<Vec<u8>> {
+    let file = OpenOptions::new()
+        .read(true)
+        .custom_flags(O_NOFOLLOW | O_NONBLOCK | O_NOCTTY)
+        .open(path)?;
+    let meta = file.metadata()?;
+    if !meta.is_file() {
+        return Err(io::Error::other("not a regular file"));
+    }
+    let too_large = || io::Error::other(format!("larger than {most} bytes"));
+    if meta.len() > most {
+        return Err(too_large());
+    }
+    let mut bytes = Vec::with_capacity(meta.len() as usize);
+    file.take(most + 1).read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > most {
+        return Err(too_large());
+    }
+    Ok(bytes)
 }
 
 /// Files directly in `dir` that are images, sorted by name. A missing
@@ -178,6 +212,32 @@ mod tests {
         assert_eq!(fnv1a(&[b""]), 0xcbf2_9ce4_8422_2325);
         assert_eq!(fnv1a(&[b"a"]), 0xaf63_dc4c_8601_ec8c);
         assert_eq!(fnv1a(&[b"fo", b"obar"]), fnv1a(&[b"foobar"]));
+    }
+
+    /// A decoder's output is read as the regular file it is, never through
+    /// a link, a pipe or past its cap.
+    #[test]
+    fn reads_what_a_decoder_wrote_as_a_regular_file_of_its_size() {
+        let dir = std::env::temp_dir().join(format!("nova-theme-fsutil.{}", process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("made"), b"thumbnail").unwrap();
+        fs::write(dir.join("secret"), b"key").unwrap();
+        symlink(dir.join("secret"), dir.join("link")).unwrap();
+        let fifo =
+            std::ffi::CString::new(dir.join("pipe").into_os_string().into_encoded_bytes()).unwrap();
+        extern "C" {
+            fn mkfifo(path: *const std::ffi::c_char, mode: u32) -> i32;
+        }
+        // SAFETY: a valid path.
+        assert_eq!(unsafe { mkfifo(fifo.as_ptr(), 0o600) }, 0);
+
+        assert_eq!(read_decoded(&dir.join("made"), 9).unwrap(), b"thumbnail");
+        assert!(read_decoded(&dir.join("made"), 8).is_err());
+        assert!(read_decoded(&dir.join("link"), 100).is_err());
+        assert!(read_decoded(&dir.join("pipe"), 100).is_err());
+        assert!(read_decoded(&dir, 100).is_err());
+        fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
