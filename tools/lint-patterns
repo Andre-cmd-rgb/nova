@@ -149,23 +149,27 @@
 #             (`from_mode(0o755)`, or 0o700, after an fs::write; a mode its
 #             owner may run given to from_mode, set_mode or OpenOptions'
 #             .mode(), not DirBuilder's, as a number in any base, 0o0755,
-#             0o755u32, 0o7_55 or 493, or as the name of a const, static or
-#             let the file sets to one; a mode worked out, or named in
-#             another file, is not seen), or written by an fs::copy, by its
-#             path or a name a use gives it, which gives the copy its
-#             source's mode, a program's
-#             too: while it was open for writing, a child another test's
-#             thread forked held it open too, until that child started its
-#             program, and running the file then failed with "Text file
-#             busy" (nova-launch's and nova-sessiond's tests, now and then).
-#             Write it with nova_sd::testing::runnable, from a child of its
+#             0o755u32, 0o7_55 or 493, or as the name of a const or static
+#             the file sets to one, anywhere in it, or of a let set to one
+#             above its use), or written by an fs::copy, by its path or a
+#             name a use gives it, which gives the copy its source's mode,
+#             a program's too: while it was open for writing, a child
+#             another test's thread forked held it open too, until that
+#             child started its program, and running the file then failed
+#             with "Text file busy" (nova-launch's and nova-sessiond's
+#             tests, now and then). Write it with
+#             nova_sd::testing::runnable, from a child of its
 #             own; or say on the line, or a comment line right above it, why
 #             it is no file to run (a folder's mode, a copy of data alone):
 #             `// lint-patterns: runnable <why>`. Tests are the files
 #             under a tests/ folder, a file from a `#[cfg(test)]` module
 #             written in it (`mod tests {`) to its end, and the file a
-#             `#[cfg(test)] mod name;` names. Text cannot see a test helper
-#             that is #[cfg(test)] alone, out of such a module
+#             `#[cfg(test)] mod name;` names. Text, read a line at a time,
+#             cannot see a test helper that is #[cfg(test)] alone, out of
+#             such a module; nor a mode worked out (0o644 | 0o111), got from
+#             a call, set over lines or named in another file, a number on
+#             the line after its from_mode(, fs by another name (use std::fs
+#             as f), or a program's permissions() given to set_permissions
 #   logout    what ends every session of the account, or of a seat, the
 #             desktop with it, whoever asks: loginctl's terminate-user,
 #             kill-user or terminate-seat, a terminate- or kill- built from a
@@ -985,6 +989,18 @@ if ((${#rust[@]})); then
       return int(v / 64) % 2 == 1
     }
 
+    # A const, static or let, one of <kinds>, that <code> sets to a number:
+    # the mode it names, kept for this file.
+    function learnMode(code, kinds,   decl, value, name) {
+      if (!match(code, "(" kinds ")[[:space:]]+(mut[[:space:]]+)?[A-Za-z_][A-Za-z0-9_]*[[:space:]]*(:[^=;]*)?=[^=;][^;]*;")) return
+      decl = substr(code, RSTART, RLENGTH)
+      value = decl
+      sub(/^[^=]*=/, "", value); sub(/;$/, "", value)
+      name = decl
+      sub(/^(const|static|let)[[:space:]]+(mut[[:space:]]+)?/, "", name); sub(/[^A-Za-z0-9_].*$/, "", name)
+      if (number(value) >= 0) modes[FILENAME, name] = number(value)
+    }
+
     # Whether a .mode() after <before> (the statement up to it) is one a
     # DirBuilder takes: the mode of a folder, which nothing runs.
     function folder(before,   name) {
@@ -1038,6 +1054,14 @@ if ((${#rust[@]})); then
       dir = FILENAME; sub(/[^\/]*$/, "", dir)
       base = FILENAME; sub(/^.*\//, "", base)
       if (base !~ /^(main|lib|mod)\.rs$/) { sub(/\.rs$/, "", base); dir = dir base "/" }
+      # A const or static holds in all its file, below its use too: each
+      # is read first. A let holds from its line on, as it is read.
+      # Out of comments: one on a line of its own goes whole.
+      while ((getline text < FILENAME) > 0) {
+        sub(/[[:space:]]*\/\/.*$/, "", text)
+        learnMode(text, "const|static")
+      }
+      close(FILENAME)
     }
 
     {
@@ -1076,14 +1100,7 @@ if ((${#rust[@]})); then
         using = code !~ /;/
         if (!using) { learnCopy(used); used = "" }
       }
-      if (match(code, /(const|static|let)[[:space:]]+(mut[[:space:]]+)?[A-Za-z_][A-Za-z0-9_]*[[:space:]]*(:[^=;]*)?=[^=;][^;]*;/)) {
-        decl = substr(code, RSTART, RLENGTH)
-        value = decl
-        sub(/^[^=]*=/, "", value); sub(/;$/, "", value)
-        name = decl
-        sub(/^(const|static|let)[[:space:]]+(mut[[:space:]]+)?/, "", name); sub(/[^A-Za-z0-9_].*$/, "", name)
-        if (number(value) >= 0) modes[FILENAME, name] = number(value)
-      }
+      learnMode(code, "let")
       if (match(code, /let[[:space:]]+(mut[[:space:]]+)?[A-Za-z_][A-Za-z0-9_]*[^=]*=[^;]*DirBuilder::new/)) {
         name = substr(code, RSTART, RLENGTH)
         sub(/^let[[:space:]]+(mut[[:space:]]+)?/, "", name); sub(/[^A-Za-z0-9_].*$/, "", name)

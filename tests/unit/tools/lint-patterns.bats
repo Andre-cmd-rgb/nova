@@ -1245,6 +1245,29 @@ EOF2
   for line in 11 12 13 15 16; do [[ $output == *"near.rs:$line: runnable: a file made runnable by the test itself"* ]]; done
 }
 
+# A const or static holds in all its file, so it may be set below the test
+# that uses it (review180); a let holds from its line on.
+@test "runnable: a mode in a const or static set below its use is found; a let below it, or a const in a comment, is not one" {
+  mkdir -p "$SCRATCH/tests"
+  cat >"$SCRATCH/tests/below.rs" <<'EOF2'
+fn stubs(dir: &Path) {
+    fs::set_permissions(dir.join("a"), fs::Permissions::from_mode(RUN)).unwrap();
+    perms.set_mode(super::SHARED);
+    perms.set_mode(mode);
+    perms.set_mode(NOT_SET);
+    let mode: u32 = 0o755;
+}
+
+// const NOT_SET: u32 = 0o755;
+const RUN: u32 = 0o755;
+static SHARED: u32 = 0o700;
+EOF2
+  run "$LINT" "$SCRATCH/tests/below.rs"
+  [ "$status" -eq 1 ]
+  [ "$(cut -d: -f2-3 <<<"$output")" = "2: runnable
+3: runnable" ]
+}
+
 @test "runnable: the shared helper, a folder said so or a DirBuilder's, a mode that runs nothing, io's copy, and a program's own code pass" {
   mkdir -p "$SCRATCH/tests" "$SCRATCH/src"
   cat >"$SCRATCH/tests/stubs.rs" <<'EOF2'
