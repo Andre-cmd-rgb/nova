@@ -11,7 +11,10 @@
 
 // <value> as an entry, or null: text that is only whitespace, an image with
 // no path, and anything else are none. A bare string is text, and "kind"
-// stands for "type".
+// stands for "type". An image's capturedAt is kept when it is a time in
+// seconds, or an older Nova's words; anything else (0, a negative, words
+// that are only spaces) is no time, and the picker says none, not
+// "Screenshot from 0".
 function entry(value) {
   const given = typeof value === "string" ? { type: "text", text: value } : value
   const type = given && typeof given === "object" ? String(given.type || given.kind || "") : ""
@@ -19,8 +22,9 @@ function entry(value) {
   if (type !== "image" || !given.path) return null
   const image = { type, path: String(given.path), mime: String(given.mime || "image/png") }
   const at = given.capturedAt
-  if (at == null) return image
-  return Object.assign(image, { capturedAt: typeof at === "number" && isFinite(at) && at > 0 ? at : String(at) })
+  if (typeof at === "number" && isFinite(at) && at > 0) return Object.assign(image, { capturedAt: at })
+  if (typeof at === "string" && at.trim()) return Object.assign(image, { capturedAt: at })
+  return image
 }
 
 // What makes two entries the same one: the text, or the image's path.
