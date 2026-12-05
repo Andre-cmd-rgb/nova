@@ -5,11 +5,13 @@
 //!     nova-launch [--] <id>.desktop[:action] [files or addresses]
 //!     nova-launch --words <id>.desktop[:action]
 //!
-//! --words prints the command the entry runs given no file, each word
-//! ended by a NUL, and starts nothing: for a caller that adds arguments of
-//! its own (nova-launch-browser, a private window's flag) and then launches
-//! the words. It reads the entry as a launch does, so that no script of
-//! Nova's reads an Exec line another way than GLib and Flatpak write it.
+//! --words prints the entry's own command given no file, each word ended by
+//! a NUL, and starts nothing: for a caller that adds arguments of its own
+//! (nova-launch-browser, a private window's flag) and then launches the
+//! words. It reads the entry as a launch does, so that no script of Nova's
+//! reads an Exec line another way than GLib and Flatpak write it; what Nova
+//! puts before an entry's command (nova-power prefer, xdg-terminal-exec) and
+//! its Path are not in it.
 //!
 //! A scope per app is what lets systemd-oomd end the one app that ran
 //! memory short, and `systemctl --user status` say what runs and where it
@@ -49,8 +51,9 @@ const USAGE: &str = "Usage: nova-launch [--] <command> [arguments...]
        nova-launch --words <id>.desktop[:action]
 
 Starts the command, or the desktop entry with that id, in a systemd scope of
-its own in app-graphical.slice. --words prints the command the entry runs
-given no file, a NUL after each word, and starts nothing.";
+its own in app-graphical.slice. --words prints the entry's own command given
+no file (its Exec, without its Path or what Nova puts before it), a NUL after
+each word, and starts nothing.";
 
 extern "C" {
     fn fork() -> i32;
@@ -116,8 +119,9 @@ fn id_is_valid(id: &str) -> bool {
         .all(|c| c.is_ascii_alphanumeric() || "_.+-".contains(c))
 }
 
-/// The plan for the entry named by <word>, with <files> for its codes.
-fn entry_plan(word: &str, files: &[OsString]) -> Result<Plan, String> {
+/// The entry named by <word> as its Exec says, with <files> for its codes,
+/// and what it asks of Nova besides.
+fn own_plan(word: &str, files: &[OsString]) -> Result<(Plan, Asks), String> {
     let (id, action) = entry_word(word).expect("an entry word");
     if let Some(action) = action {
         if !action
@@ -161,29 +165,47 @@ fn entry_plan(word: &str, files: &[OsString]) -> Result<Plan, String> {
         path: &source,
         icon: icon.as_deref(),
     };
-    let mut commands =
-        desktop::commands(&exec, files, &fields).map_err(|e| format!("{e}: {id}"))?;
-    // One that asks for the discrete GPU starts through nova power prefer: on
-    // the card while it is on the bus (plugged in, on a laptop that takes it
-    // off), else as it is. Wherever it is started from: the menu, the App
-    // Center, a key.
-    if entry.prefers_discrete_gpu() && desktop::which_in(PREFER[0], None).is_some() {
-        for command in &mut commands {
-            command.splice(0..0, PREFER.iter().map(OsString::from));
-        }
-    }
-    if entry.terminal() {
-        for command in &mut commands {
-            command.insert(0, "xdg-terminal-exec".into());
-        }
-    }
-    Ok(Plan {
+    let commands = desktop::commands(&exec, files, &fields).map_err(|e| format!("{e}: {id}"))?;
+    let asks = Asks {
+        discrete_gpu: entry.prefers_discrete_gpu(),
+        terminal: entry.terminal(),
+    };
+    let plan = Plan {
         commands,
         app: id.strip_suffix(".desktop").unwrap_or(id).to_owned(),
         description: entry.description(),
         source_path: Some(source),
         workdir,
-    })
+    };
+    Ok((plan, asks))
+}
+
+/// What an entry asks of Nova besides its own command, which Nova puts before
+/// it.
+struct Asks {
+    discrete_gpu: bool,
+    terminal: bool,
+}
+
+/// The plan for the entry named by <word>, with <files> for its codes: its
+/// own commands, with what it asks of Nova before them.
+fn entry_plan(word: &str, files: &[OsString]) -> Result<Plan, String> {
+    let (mut plan, asks) = own_plan(word, files)?;
+    // One that asks for the discrete GPU starts through nova power prefer: on
+    // the card while it is on the bus (plugged in, on a laptop that takes it
+    // off), else as it is. Wherever it is started from: the menu, the App
+    // Center, a key.
+    if asks.discrete_gpu && desktop::which_in(PREFER[0], None).is_some() {
+        for command in &mut plan.commands {
+            command.splice(0..0, PREFER.iter().map(OsString::from));
+        }
+    }
+    if asks.terminal {
+        for command in &mut plan.commands {
+            command.insert(0, "xdg-terminal-exec".into());
+        }
+    }
+    Ok(plan)
 }
 
 /// The plan for a command as it is.
@@ -274,9 +296,15 @@ fn detached(plan: &Plan, command: &[OsString]) {
     }
 }
 
-/// --words <id>.desktop[:action]: the entry's command given no file, a NUL
-/// after each word, on stdout. What is wrong is said on stderr alone: the
-/// caller says it its own way.
+/// --words <id>.desktop[:action]: the entry's own command given no file, a
+/// NUL after each word, on stdout: its Exec alone, without what Nova puts
+/// before it for PrefersNonDefaultGPU (nova-power prefer) and Terminal
+/// (xdg-terminal-exec), so that its first word is the app's program, which
+/// the caller tells the app by (nova-launch-browser: its handoff, its
+/// window). Its Path is not given: the caller's folder stands for it, and
+/// an entry whose program is a path relative to its Path (./run) is
+/// refused, as one that would not run from there. What is wrong is said on
+/// stderr alone: the caller says it its own way.
 fn words(args: &[OsString]) {
     let [word] = args else {
         eprintln!("{USAGE}");
@@ -289,10 +317,18 @@ fn words(args: &[OsString]) {
         );
         process::exit(2);
     };
-    let plan = entry_plan(word, &[]).unwrap_or_else(|why| {
+    let (plan, _) = own_plan(word, &[]).unwrap_or_else(|why| {
         eprintln!("nova-launch: {why}");
         process::exit(1);
     });
+    let program = Path::new(&plan.commands[0][0]);
+    if plan.workdir.is_some() && program.is_relative() && program.components().count() > 1 {
+        eprintln!(
+            "nova-launch: {word} starts {} from its Path, which --words does not give",
+            program.display()
+        );
+        process::exit(1);
+    }
     let mut out = Vec::new();
     for word in &plan.commands[0] {
         out.extend_from_slice(word.as_bytes());

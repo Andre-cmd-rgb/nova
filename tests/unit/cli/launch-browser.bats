@@ -117,6 +117,18 @@ launch() { "$REPO_ROOT/src/cli/bin/nova-launch-browser" "$@"; }
   [ "$(cat "$CALLS")" = 'flatpak run|flatpak --command=x --talk-name=org.freedesktop.Flatpak|flatpak org.example.Browser|flatpak @@u|flatpak @@|flatpak https://example.org|' ]
 }
 
+# What nova-launch puts before an entry that asks for the discrete GPU is no
+# browser: taken for its program, the running browser was not handed the
+# page, nor its window brought to the front.
+@test "a browser that asks for the discrete GPU is still known by its own program" {
+  browser google-chrome.desktop google-chrome-stable
+  echo 'PrefersNonDefaultGPU=true' >>"$XDG_DATA_HOME/applications/google-chrome.desktop"
+  stub nova-power 'echo "nova-power $*" >>"$CALLS"'
+  stub nova-hyprland-focus-app 'echo "focus $*" >>"$CALLS"'
+  HYPRLAND_INSTANCE_SIGNATURE=sig launch https://example.org
+  [ "$(cat "$CALLS")" = "$(printf '%s\n' "handoff $SCRATCH/bin/google-chrome-stable https://example.org" 'focus ^google-chrome.*$')" ]
+}
+
 @test "--private is changed only where it is a whole argument" {
   browser google-chrome.desktop google-chrome-stable
   launch --private https://example.org/--private/report
