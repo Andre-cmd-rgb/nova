@@ -21,7 +21,7 @@ A fix every computer of a model needs belongs in that model's [hardware profile]
 | `nova patch ram test` | test the memory at the next start and keep its bad spots out of use |
 | `nova patch ram <address>...` | keep the memory at these addresses out of use, now and at every start |
 
-Adding, removing and applying ask for the administrator's password every time. `nova doctor` lists the patches that are on, and any that cannot apply.
+Adding, removing and applying ask for the administrator's password every time. `add` first copies each patch, as you, into a folder of yours in `/tmp` that only you can open, where no Flatpak app reaches; the root half then copies that a file at a time into `/etc/nova/patches` and checks the copy. A link, a FIFO or a device in a patch is refused, never opened, and so is a file over 64 KiB. `nova doctor` lists the patches that are on, and any that cannot apply.
 
 ## Moving patches to a reinstall
 

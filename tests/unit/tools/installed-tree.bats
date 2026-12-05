@@ -450,12 +450,13 @@ NOT_BASH=(
 ROOT_COPIES=(
   "/usr/lib/nova/bin/nova-update-apply|1|tests/unit/cli/update-apply.bats|nothing of a package is read before root copies it: one swapped for a FIFO or a link meanwhile is refused at once"
   "/usr/lib/nova/bin/nova-usb|20|tests/unit/installer/usb.bats|the writers mount no ISO but the copy checked_iso checked"
+  # Its line sources nova-patch-ram, beside it in /usr/lib/nova; a patch an
+  # account adds is copied a file at a time into /etc/nova/patches first.
+  "/usr/lib/nova/nova-patch-apply|1|tests/unit/cli/patch.bats|a patch's notes or files that are no files, or are swapped for a FIFO as root copies them, are refused at once"
 )
 ROOT_OWN=(
   # Its settings in /etc/nova, and debugfs.
   "/usr/lib/nova/bin/nova-power|2|sources /etc/nova/power.conf and mounts debugfs"
-  # nova-patch-ram, from its own folder in /usr/lib/nova.
-  "/usr/lib/nova/nova-patch-apply|1|sources nova-patch-ram beside it"
 )
 
 @test "every program the tree runs as root is found, those that run themselves as root through sudo or pkexec too" {
