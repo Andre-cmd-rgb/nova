@@ -684,7 +684,7 @@ mod tests {
                 .join(format!("nova-shell-alloc-{}-{name}", std::process::id()));
             let _ = std::fs::remove_dir_all(&path);
             std::fs::DirBuilder::new()
-                .mode(0o700)
+                .mode(0o700) // lint-patterns: runnable a folder, no file to run
                 .recursive(true)
                 .create(path.join("home"))
                 .unwrap();
