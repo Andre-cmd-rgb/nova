@@ -73,7 +73,10 @@ gtk_css() { # rendered file, GTK's folder
 # Adwaita's folders are blue whatever the theme. Nova, an icon theme of the
 # user's own, inherits Adwaita and has its folders (and the places beside
 # them) in the theme's accent: the SVGs copied through adwaita-folders.sed,
-# which the theme renders. Made again on each theme change.
+# which the theme renders. Made again on each theme change. sed runs
+# sandboxed (no e, r or w command): a script with more than colors in it
+# (a palette's value can hold `/` and `#`) runs nothing, and leaves GTK
+# Adwaita.
 accent_icons() {
   local dir adwaita='' out svg
   local -a dirs
@@ -88,7 +91,10 @@ accent_icons() {
   mkdir -p "$out/.Nova.tmp/scalable/places" "$out/.Nova.tmp/scalable/mimetypes"
   for svg in "$adwaita"/scalable/places/*.svg "$adwaita"/scalable/mimetypes/inode-directory.svg; do
     [[ -f $svg ]] || continue
-    sed -f "$theme/adwaita-folders.sed" "$svg" >"$out/.Nova.tmp/${svg#"$adwaita"/}"
+    if ! sed --sandbox -f "$theme/adwaita-folders.sed" "$svg" >"$out/.Nova.tmp/${svg#"$adwaita"/}"; then
+      rm -rf -- "$out/.Nova.tmp"
+      return 1
+    fi
   done
   cat >"$out/.Nova.tmp/index.theme" <<'THEME'
 [Icon Theme]
