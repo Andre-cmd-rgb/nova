@@ -20,7 +20,11 @@
 #               (udev's "seat" tag; a card nova-power takes off the bus has it
 #               only while nova-power has found a display on it), it adds the
 #               card to AQ_DRM_DEVICES and the card's EGL driver to the vendor
-#               list.
+#               list. Only the card nova-power manages
+#               (/run/nova-power.nvidia-pci), and only with a display on
+#               nova-power's own record of it as well as in sysfs, whose
+#               status can be stale: a session's list is otherwise the
+#               owner's choice, left as it is.
 #               That is Hyprland's environment alone: the session's, which
 #               every app started by systemd or D-Bus gets, is uwsm's, and
 #               Hyprland's own children get the session's values back, from
@@ -29,10 +33,13 @@
 #               With no card left out, or no AQ_DRM_DEVICES at all (Hyprland
 #               then takes every card itself, as on a computer with one card
 #               or with no profile), <file> is empty and nothing is asked.
-#   notice      Run when nova-power's record of a display on the discrete card
-#               changes (nova-desktop-gpus.path): a display on a card this
-#               desktop did not start with is dark until the next login, and
-#               a notification says so, with Log Out on it.
+#   notice      Run when nova-power's record of a display on the discrete card,
+#               or of what held it at its last decline, changes
+#               (nova-desktop-gpus.path). A display on a card this desktop
+#               did not start with is dark until the next login; and a card
+#               this desktop holds on battery, after its display was
+#               unplugged, stays on until logout. A notification says so,
+#               with Log Out on it, once for each.
 
 set -euo pipefail
 
@@ -40,7 +47,12 @@ drm=${NOVA_DRM_PATH:-/sys/class/drm}
 dri=${NOVA_DEV_DRI:-/dev/dri}
 vendor_dirs=${NOVA_EGL_VENDOR_DIRS:-/etc/glvnd/egl_vendor.d:/usr/share/glvnd/egl_vendor.d}
 record=${NOVA_DGPU_DISPLAY:-/run/nova-power.dgpu-display}
-own_env=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/nova/desktop-gpus.env
+held=${NOVA_DGPU_HELD:-/run/nova-power.dgpu-held}
+managed=${NOVA_DGPU_PCI:-/run/nova-power.nvidia-pci}
+proc=${NOVA_PROC:-/proc}
+runtime=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}
+own_env=$runtime/nova/desktop-gpus.env
+held_said=$runtime/nova/desktop-gpus.held
 
 # The session's own values, uwsm's: a compositor's file of an earlier login
 # left in the runtime directory, or its values imported by the session after
@@ -77,6 +89,16 @@ has_display() { # card
   return 1
 }
 
+# Whether the card is the one nova-power manages, with a display on its
+# record: where nova-power does not run, or for another card, there is none.
+power_card() { # card
+  local address='' found=''
+  [[ -r $managed ]] && read -r address <"$managed"
+  [[ -r $record ]] && read -r found <"$record"
+  [[ -n $address && -n $found ]] || return 1
+  [[ $(readlink -f -- "$drm/$1/device" 2>/dev/null) == */"$address" ]]
+}
+
 # The cards with a display that a desktop started on <list> leaves out, a
 # name a line.
 left_out() { # list
@@ -86,7 +108,7 @@ left_out() { # list
     name=${card##*/}
     [[ $name =~ ^card[0-9]+$ ]] || continue
     grep -qxF -- "$name" <<<"$pinned" && continue
-    has_display "$name" && printf '%s\n' "$name"
+    power_card "$name" && has_display "$name" && printf '%s\n' "$name"
   done
   return 0
 }
@@ -169,18 +191,43 @@ desktop_env() { # file
   mv -f -- "$file.tmp" "$file"
 }
 
-notice() {
+display_notice() {
   local desktop=$session_aq line
+  [[ -s $record ]] || return 0
   # The cards this desktop started with: its own file's, else the session's.
   if [[ -r $own_env ]]; then
     while IFS= read -r line; do
       [[ $line == AQ_DRM_DEVICES=* ]] && desktop=${line#AQ_DRM_DEVICES=}
     done <"$own_env"
   fi
-  [[ -n $desktop ]] || exit 0
-  [[ -n $(left_out "$desktop") ]] || exit 0
+  [[ -n $desktop ]] || return 0
+  [[ -n $(left_out "$desktop") ]] || return 0
   nova-notification-send -u normal -g 󰍹 -- "Log out to use this display" \
     "It is plugged into the discrete GPU, which the desktop takes when it starts." \
+    --button "Log Out" --exec nova-system-logout || true
+}
+
+# nova-power's word on its last decline to take the card off: the policy's
+# side and the card's holders ("battery 1393"). A desktop that started with
+# the card for a display holds it until logout, after the display is gone
+# too, and with the card's runtime sleep off that is its full draw on
+# battery. Said when this user's Hyprland is among the holders on battery,
+# once for each such word.
+held_notice() {
+  local side='' pids='' pid said=''
+  [[ -r $held ]] && read -r side pids <"$held"
+  [[ $side == battery && -n $pids ]] || return 0
+  for pid in $pids; do
+    [[ $(cat "$proc/$pid/comm" 2>/dev/null) == Hyprland && -O $proc/$pid ]] && break
+    pid=''
+  done
+  [[ -n $pid ]] || return 0
+  [[ -r $held_said ]] && read -r said <"$held_said"
+  [[ $said != "$side $pids" ]] || return 0
+  mkdir -p -- "${held_said%/*}"
+  printf '%s\n' "$side $pids" >"$held_said"
+  nova-notification-send -u normal -g 󰢮 -- "Log out to turn the discrete GPU off" \
+    "The desktop took it for a display, and keeps it on until you log out." \
     --button "Log Out" --exec nova-system-logout || true
 }
 
@@ -191,8 +238,8 @@ case ${1:-} in
     ;;
   notice)
     [[ $# -eq 1 ]] || { echo "Usage: nova-hw-desktop-gpus env <file> | notice" >&2; exit 2; }
-    [[ -s $record ]] || exit 0
-    notice
+    display_notice
+    held_notice
     ;;
   *)
     echo "Usage: nova-hw-desktop-gpus env <file> | notice" >&2

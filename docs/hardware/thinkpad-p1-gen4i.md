@@ -1486,14 +1486,15 @@ every app, and never off the bus.
 
 So the values are Hyprland's alone. A drop-in for uwsm's unit for Hyprland
 (`wayland-wm@hyprland.desktop.service.d/10-nova-desktop-gpus.conf`) runs
-`nova-hw-desktop-gpus env` just before Hyprland starts. For a card the
-session leaves out (`AQ_DRM_DEVICES`), with a display plugged in by the
-kernel's last word (which `nova-power` keeps fresh on this card), and whose
-node is the seat's (fact 62), it writes the card into `AQ_DRM_DEVICES` and
-the card's EGL vendor file ahead of the session's list, in
-`$XDG_RUNTIME_DIR/nova/desktop-gpus.env`, which the unit reads
-(`EnvironmentFile=`) and no other unit does. A unit's file is above the
-manager's environment for that unit only. The session's own values go
+`nova-hw-desktop-gpus env` just before Hyprland starts. For the card
+`nova-power` manages (`/run/nova-power.nvidia-pci`), where the session leaves
+it out (`AQ_DRM_DEVICES`), with a display on `nova-power`'s record of it
+(fact 62) as well as by the kernel's last word (a `status` kept from before
+could take the card with nothing on it), and whose node is the seat's, it
+writes the card into `AQ_DRM_DEVICES` and the card's EGL vendor file ahead
+of the session's list, in `$XDG_RUNTIME_DIR/nova/desktop-gpus.env`, which
+the unit reads (`EnvironmentFile=`) and no other unit does. A unit's file is
+above the manager's environment for that unit only. The session's own values go
 beside them (`NOVA_APPS_AQ_DRM_DEVICES`, `NOVA_APPS_EGL_VENDOR_LIBRARY_FILENAMES`),
 and Hyprland hands them back to what it starts: `autostart.lua` puts them
 back first thing at `hyprland.start`, before the session's environment is
@@ -1516,7 +1517,12 @@ EGL keeps `/dev/nvidia*` and the render node open for its life. So
 `nova-desktop-gpus.path` watches `/run/nova-power.dgpu-display`, and a display
 on a card this desktop did not start with brings a notification with Log
 Out. The same holds the other way: once the desktop has the card, an unplug
-does not free it until logout, and the retry timer finds it held. Until then
+does not free it until logout, and the retry timer finds it held. On battery
+that is the card's full draw while its runtime sleep is off (fact 62), so
+`nova-power`'s record of the decline (`/run/nova-power.dgpu-held`, watched by
+the same path unit) brings "Log out to turn the discrete GPU off", with Log
+Out, once for each record, when this user's Hyprland is among the holders on
+battery. Until then
 the desktop drives the card's ports itself: a monitor unplugged and plugged
 in again, or another on the card's other port, comes up at once, as on any
 card Hyprland has (aquamarine's own hotplug).
@@ -1524,9 +1530,11 @@ card Hyprland has (aquamarine's own hotplug).
 Nothing of this knows the P1. `nova-hw-desktop-gpus` reads the session's
 `AQ_DRM_DEVICES`, sysfs and udev's current tags (`CURRENT_TAGS`: udev's
 `TAGS` keep the seat's tag that `72-nova-dgpu-no-seat.rules` takes away), so
-any profile that pins the desktop to some cards gets the same, and a session
-that pins none (a computer with one card, the X13 Gen 4 AMD, a hybrid laptop
-without a profile) is left alone: Hyprland then takes every card itself. A
+any profile that pins the desktop to some cards gets the same for the card
+`nova-power` takes off the bus, and a session that pins none (a computer with
+one card, the X13 Gen 4 AMD, a hybrid laptop without a profile) is left
+alone: Hyprland then takes every card itself. So is a list an owner pinned
+on a computer where `nova-power` does not run. A
 card whose EGL driver has no vendor file is left out, where the session names
 its EGL drivers, as Hyprland could not draw on it and would only hold it.
 
