@@ -86,9 +86,11 @@
 # the whole host, which counts as outside one: nova-apps-install's git and
 # makepkg read none of the account's settings, but such an app could as
 # well change ~/.bashrc. Nothing in the file is read until it is
-# copied into a folder only root can open, by a copy that follows no link
-# and waits for nothing (copy_file). The copy is what is checked and
-# installed (stage_packages). Root's own runs set neither variable:
+# copied into a folder only root can open, by a copy that never follows the
+# file itself when it is a link and waits for nothing (copy_file); a link
+# put in place of the build folder after it was checked is one the kernel
+# never lets root follow in /tmp (fs.protected_symlinks). The copy is what
+# is checked and installed (stage_packages). Root's own runs set neither variable:
 # nova-browser-install hands the package its throwaway user built in root's
 # /var/cache/private.
 # One that will not go in leaves the release in, and the update goes on to its
@@ -695,10 +697,13 @@ names_itself() { # path
 }
 
 # Copies <file> to <copy>, a file root makes, reading no more than <max>
-# bytes and one more. dd opens the file with O_NOFOLLOW and O_NONBLOCK, so a
-# link or a folder is refused, never followed, and nothing makes root wait: a
-# FIFO gives what is in it already, and a file its owner holds a lease on
-# an error. cp -RP looked at the file first and opened it after, so a FIFO
+# bytes and one more. dd opens the file with O_NOFOLLOW and O_NONBLOCK, so
+# the file itself, when it is a link, is refused, never followed, so is a
+# folder, and nothing makes root wait: a FIFO gives what is in it already,
+# and a file its owner holds a lease on an error. O_NOFOLLOW covers the
+# last part of the path alone: a link in a folder above the file is
+# followed (a Rust helper with openat2's RESOLVE_NO_SYMLINKS would refuse
+# that too, later). cp -RP looked at the file first and opened it after, so a FIFO
 # swapped in between held root until something wrote to it (the review of
 # 2026-12-04, W2). Fails where dd does; the caller checks the size.
 copy_file() { # file copy max

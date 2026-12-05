@@ -293,10 +293,13 @@ cleanup() { if ((${#staged[@]})); then rm -rf -- "${staged[@]}"; fi; }
 FILE_MAX=65536
 
 # Copies <file> to <copy>, a file root makes, reading no more than <max>
-# bytes and one more. dd opens the file with O_NOFOLLOW and O_NONBLOCK, so a
-# link or a folder is refused, never followed, and nothing makes root wait: a
-# FIFO gives what is in it already, and a file its owner holds a lease on
-# an error. cp -P opened a FIFO named README.md and waited for a writer for
+# bytes and one more. dd opens the file with O_NOFOLLOW and O_NONBLOCK, so
+# the file itself, when it is a link, is refused, never followed, so is a
+# folder, and nothing makes root wait: a FIFO gives what is in it already,
+# and a file its owner holds a lease on an error. O_NOFOLLOW covers the
+# last part of the path alone: a link in a folder above the file is
+# followed (a Rust helper with openat2's RESOLVE_NO_SYMLINKS would refuse
+# that too, later). cp -P opened a FIFO named README.md and waited for a writer for
 # good, holding the patch lock (the review of 2026-12-05). Fails where dd
 # does; the caller checks the size.
 copy_file() { # file copy max
