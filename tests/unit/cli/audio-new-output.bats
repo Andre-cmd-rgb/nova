@@ -238,15 +238,40 @@ default_said() {
 # looked at every 0.1 s: a change the hook would make comes well within
 # them, as WirePlumber looks for the default at once. A look that finds no
 # default output is no move to another (CI saw one, with Nova's hook turned
-# off too); the last look must find <name>.
+# off too), but more than five in a row are a default gone: a stretch with
+# no output fails. The last look must find <name>.
 default_stays() { # name
-  local now='' _
+  local now='' empty=0 _
   for _ in {1..20}; do
     now=$(default_sink 2>/dev/null)
-    [ -z "$now" ] || [ "$now" = "$1" ] || { echo "the default output became '$now', not staying '$1'" >&2; return 1; }
+    if [ -z "$now" ]; then
+      empty=$((empty + 1))
+      ((empty <= 5)) || { echo "no default output in $empty looks in a row, not staying '$1'" >&2; default_said; return 1; }
+    else
+      empty=0
+      [ "$now" = "$1" ] || { echo "the default output became '$now', not staying '$1'" >&2; return 1; }
+    fi
     sleep 0.1
   done
   default_is "$1"
+}
+
+# The check itself, against looks made up: the first <n> find no default
+# output, the rest find the speakers.
+@test "the check that the sound stays put lets a few looks find no output, not six in a row" {
+  default_said() { :; }
+  default_sink() {
+    local n
+    n=$(($(cat "$SCRATCH/looks" 2>/dev/null || echo 0) + 1))
+    echo "$n" >"$SCRATCH/looks"
+    if ((n > EMPTY)); then echo speakers; fi
+  }
+  EMPTY=3 run default_stays speakers
+  [ "$status" -eq 0 ]
+  rm "$SCRATCH/looks"
+  EMPTY=8 run default_stays speakers
+  [ "$status" -eq 1 ]
+  [[ $output == *"no default output in 6 looks in a row"* ]]
 }
 
 @test "WirePlumber loads it; a USB headset plugged in is the default, unplugged the one before, and the user's choice stays; a dock's sound is no new output" {
