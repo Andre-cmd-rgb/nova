@@ -17,7 +17,7 @@ use crate::error::{bail, Context, Result};
 use crate::fsutil::{base64, fnv1a, read_decoded, remove_if_present, DECODED_MOST};
 use crate::image;
 use crate::paths::Paths;
-use crate::picture::{Folder, Links};
+use crate::picture::{state_folder, Folder};
 use crate::sandbox;
 
 pub struct Options {
@@ -138,21 +138,6 @@ fn session_in(environ: &[u8]) -> Session {
         })
         .collect();
     session_of(&vars)
-}
-
-/// A folder <name> in Nova's state folder, the thumbnails or the theme
-/// picker's previews, opened refusing links from it down (picture::Folder).
-/// Nova's state folder itself may be a link, as the folders above it may: a
-/// home whose ~/.local/state is kept elsewhere is the user's choice, and
-/// whatever could make that link could change the state folder itself. It
-/// must never be in a folder apps can write to (~/.cache, ~/Pictures):
-/// nothing in it would be Nova's alone then.
-/// Not ~/.cache, where they were: a Flatpak app given `xdg-cache` may write
-/// there, and could turn the folder into a link to one of the user's, whose
-/// files the pruning then deleted, or swap a thumbnail for a picture of its
-/// own for the shell to decode.
-pub fn state_folder(paths: &Paths, name: &str) -> Result<Folder> {
-    Folder::open(&paths.state, Links::Follow)?.folder(name)
 }
 
 /// A thumbnail for each image, generated in parallel where missing; none for

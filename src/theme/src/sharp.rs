@@ -21,18 +21,29 @@
 //! 3840 wide, a P1 with an ultrawide) show it, and so do screens past 8K,
 //! for which a copy would take more memory than it is worth.
 //!
-//! The copies are kept in $XDG_CACHE_HOME/nova/wallpapers/ as
+//! The copies are kept in Nova's state folder, $XDG_STATE_HOME/nova/wallpapers/
+//! (`picture::state_folder`: no link followed from it down), as
 //!
 //! ```text
 //! <theme>-<width>x<height>-<design height>-v<renderer version>-<colors>.jpg
 //! ```
+//!
+//! not in ~/.cache, where they were: a Flatpak app given `xdg-cache` could
+//! make ~/.cache/nova a link to a folder of the user's, which copies were
+//! then drawn into and pruned from, or put a file at the next copy's name,
+//! shown as the background with no card asking. Nothing under ~/.cache is
+//! read, written or removed now. Copies left there by an older Nova stay
+//! (~/.cache/nova may be such a link): a background that still names one is
+//! known by its name as a copy of Nova's wallpaper, never drawn, so the
+//! installed picture is shown at once and the next `sharpen` draws it again
+//! here.
 //!
 //! drawn again when the screens change, when an update changes the renderer
 //! (`wallpaper::VERSION`) or when the theme's colors change
 //! (`Look::fingerprint`). Each theme keeps the copy in use, and the one shown
 //! before it, which the shell may still be reading as it moves to the new
 //! one, until the next copy is shown. A copy that could not be saved (a full
-//! disk, a cache that cannot be written to) is not tried again until the
+//! disk, a folder that cannot be written to) is not tried again until the
 //! next login.
 //!
 //! The drawing runs at the lowest priority there is, in a scope of its own in
@@ -42,8 +53,8 @@
 //! Only current/background points at a copy. The picks keep the installed
 //! picture, `bg current` names it, the lock's backdrop is made of it and the
 //! greeter shows it, so that Settings and the pickers see Nova's wallpaper as
-//! the one in use, and a copy removed with the cache gives way to it at once
-//! (the shell told, as it reads the picture again when the screens change).
+//! the one in use, and a copy removed gives way to it at once (the shell
+//! told, as it reads the picture again when the screens change).
 
 use std::env;
 use std::fs::{self, OpenOptions};
@@ -59,7 +70,7 @@ use crate::error::{Error, Result};
 use crate::fsutil::{self, replace_symlink};
 use crate::palette::Palette;
 use crate::paths::Paths;
-use crate::picture::{Folder, Links};
+use crate::picture::{state_folder, Folder};
 use crate::wallpaper::{self, Frame, Look, Size};
 
 /// The largest copy drawn, either way round: 8K. At this size the drawing
@@ -72,14 +83,20 @@ const LARGEST: Size = (7680, 4320);
 const AFTER_A_CHANGE: Duration = Duration::from_millis(900);
 
 fn copies(paths: &Paths) -> PathBuf {
+    paths.state.join("wallpapers")
+}
+
+/// Where an older Nova kept the copies: a background that names a file
+/// there is known as a copy by its path alone, which is never looked at.
+fn old_copies(paths: &Paths) -> PathBuf {
     paths.cache.join("wallpapers")
 }
 
-/// The copies' folder, open: everything done in it is done through it, a
-/// link planted in it never followed, and a folder that is a link itself
-/// refused (an app given the cache could point it at one of the user's).
+/// The copies' folder, open (`picture::state_folder`): everything done in it
+/// is done through it, a link planted in it never followed, and a folder
+/// that is a link itself refused.
 fn copies_folder(paths: &Paths) -> Result<Folder> {
-    Folder::open(&copies(paths), Links::Refuse)
+    state_folder(paths, "wallpapers")
 }
 
 /// Whether the copy `file` is drawn: a regular file in the copies' folder,
@@ -283,11 +300,13 @@ fn copy_of(paths: &Paths, theme: &str, frame: Frame) -> std::result::Result<Redr
 }
 
 /// The Nova wallpaper `shown` is a copy of, if it is one: by its folder and
-/// its name, so also when the copy is gone with the cache.
+/// its name, so also when the copy is gone, and for a copy an older Nova
+/// kept in the cache (`old_copies`, by its path alone).
 pub fn original(paths: &Paths, shown: &Path) -> Option<PathBuf> {
     let folder = shown.parent()?;
     let ours = copies(paths);
     if folder != ours
+        && folder != old_copies(paths)
         && fs::canonicalize(folder)
             .ok()
             .zip(fs::canonicalize(&ours).ok())
@@ -356,10 +375,10 @@ pub fn behind(paths: &Paths, link: &Path) -> Option<PathBuf> {
         .and_then(|shown| original(paths, &shown))
 }
 
-/// A copy of Nova's wallpaper that is gone (the cache emptied), or is no
-/// longer a file of the copies' folder (a link put in its place, the folder
-/// made a link), gives way to the installed picture at once, until it is
-/// drawn again. The shell is
+/// A copy of Nova's wallpaper that is gone, or is no longer a file of the
+/// copies' folder (a link put in its place, the folder made a link, a copy
+/// an older Nova kept in the cache), gives way to the installed picture at
+/// once, until it is drawn again. The shell is
 /// told: it reads the picture again when the screens change, and a file
 /// that is gone would leave them black.
 pub fn mend(paths: &Paths) {
@@ -724,7 +743,7 @@ fn prune(paths: &Paths, shown: &Path, before: Option<&Path>) {
 /// by the caller), copies of a theme that `has` no wallpaper now, and what a
 /// drawing cut short left (`wallpaper::save`'s hidden `.<copy>.<number>.jpg`,
 /// or `.ppm` of an older Nova's; one drawing at a time, so none is still
-/// being written). No other file: the folder is the user's cache.
+/// being written). No other file: one put there is not Nova's to remove.
 fn stale<'a>(names: &'a [String], theme: Option<&str>, has: impl Fn(&str) -> bool) -> Vec<&'a str> {
     let cut_short = |name: &str| {
         name.strip_prefix('.')

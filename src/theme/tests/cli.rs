@@ -612,7 +612,10 @@ fn a_colors_toml_linked_to_no_regular_file_is_said_to_be_left_out() {
     }
     let names = String::from_utf8_lossy(&listed.stdout);
     assert!(names.lines().any(|l| l == "nord"), "{names}");
-    assert!(!names.lines().any(|l| l == "mine" || l == "other"), "{names}");
+    assert!(
+        !names.lines().any(|l| l == "mine" || l == "other"),
+        "{names}"
+    );
 
     let out = s.run(&["set", "nord"]);
     let said = String::from_utf8_lossy(&out.stderr);
@@ -2046,7 +2049,7 @@ fn draws_novas_wallpaper_for_a_palette() {
 fn novas_wallpaper_is_drawn_again_at_the_screens_size() {
     let s = Sandbox::new();
     let (white, nord) = nova_wallpapers(&s);
-    let copies = s.root.join("home/.cache/nova/wallpapers");
+    let copies = s.state().join("wallpapers");
     let named = |copy: &Path, start: &str| {
         let name = copy.file_name().unwrap().to_str().unwrap();
         assert!(
@@ -2173,7 +2176,7 @@ fn novas_wallpaper_is_drawn_again_at_the_screens_size() {
 }
 
 #[test]
-fn a_copy_gone_with_the_cache_gives_way_to_the_installed_picture() {
+fn a_copy_gone_gives_way_to_the_installed_picture() {
     let s = Sandbox::new();
     let (_, nord) = nova_wallpapers(&s);
     let real = |image: &Path| fs::canonicalize(image).unwrap().display().to_string();
@@ -2191,10 +2194,11 @@ fn a_copy_gone_with_the_cache_gives_way_to_the_installed_picture() {
     // The greeter keeps the installed picture: only the theme is applied.
     assert_eq!(s.log("nova-theme-apply"), "\n");
 
-    // The cache emptied, folder and all: the background is still Nova's
+    // The copies' folder gone, and all in it: the background is still Nova's
     // wallpaper, and the next login shows it at once, without setting the
     // theme again, then draws it again.
-    fs::remove_dir_all(s.root.join("home/.cache/nova")).unwrap();
+    let copies = s.state().join("wallpapers");
+    fs::remove_dir_all(&copies).unwrap();
     assert_eq!(s.ok(&["bg", "current"]), format!("{}\n", real(&nord)));
     s.ok(&["refresh"]);
     assert_eq!(s.background(), nord);
@@ -2208,7 +2212,7 @@ fn a_copy_gone_with_the_cache_gives_way_to_the_installed_picture() {
 
     // So do `sharpen` (the display watch's) and `set`.
     for again in [&["sharpen"][..], &["set", "nord"]] {
-        fs::remove_dir_all(s.root.join("home/.cache/nova")).unwrap();
+        fs::remove_dir_all(&copies).unwrap();
         s.ok(again);
         assert_eq!(s.background(), nord, "{again:?}");
         assert_eq!(s.background_after(&nord), copy);
@@ -2227,7 +2231,7 @@ fn a_copy_gone_with_the_cache_gives_way_to_the_installed_picture() {
         s.screens(&[(160, 100, 0)]);
         s.ok(&["sharpen", "160x100"]);
         assert_eq!(s.background(), copy, "{again:?}");
-        fs::remove_dir_all(s.root.join("home/.cache/nova")).unwrap();
+        fs::remove_dir_all(&copies).unwrap();
         s.screens(&[(3840, 2400, 0)]);
         s.ok(again);
         assert_eq!(s.background(), nord, "{again:?}");
@@ -2244,10 +2248,9 @@ fn a_copy_that_cannot_be_saved_is_not_tried_again_until_the_next_login() {
     let s = Sandbox::new();
     let (_, nord) = nova_wallpapers(&s);
     s.ok(&["set", "nord"]);
-    // A cache that cannot take it: its folder is a file.
-    let cache = s.root.join("home/.cache/nova");
-    fs::create_dir_all(&cache).unwrap();
-    fs::write(cache.join("wallpapers"), "").unwrap();
+    // A folder that cannot take it: it is a file.
+    let copies = s.state().join("wallpapers");
+    fs::write(&copies, "").unwrap();
     let failed = s.run(&["sharpen", "160x100"]);
     assert!(!failed.status.success());
     assert!(s
@@ -2260,14 +2263,15 @@ fn a_copy_that_cannot_be_saved_is_not_tried_again_until_the_next_login() {
     assert_eq!(s.background(), nord);
     // At the next login (a new runtime folder) it is tried again.
     fs::remove_file(s.root.join("run/nova/sharpen.failed")).unwrap();
-    fs::remove_file(cache.join("wallpapers")).unwrap();
+    fs::remove_file(&copies).unwrap();
     s.ok(&["sharpen", "160x100"]);
     assert_ne!(s.background(), nord);
 }
 
-/// recheck107's attack: an app given the cache plants links where a drawing
-/// writes, by the names it writes (its process number guessed), or makes
-/// the copies' folder a link to one of the user's.
+/// recheck107's attack, should anything come to write in Nova's state
+/// folder: links planted where a drawing writes, by the names it writes
+/// (its process number guessed), or the copies' folder made a link to one of
+/// the user's.
 #[test]
 fn a_copy_is_written_through_no_link_nor_into_a_folder_that_is_one() {
     let s = Sandbox::new();
@@ -2293,7 +2297,7 @@ fn a_copy_is_written_through_no_link_nor_into_a_folder_that_is_one() {
     // The next copy's own name and its hidden ones, each a link.
     let next = format!("nord-320x200-200-{tag}");
     let plant = format!(
-        "c=$ROOT/home/.cache/nova/wallpapers p=$ROOT/home/private\n\
+        "c=$ROOT/home/.local/state/nova/wallpapers p=$ROOT/home/private\n\
          ln -s \"$p/authorized_keys\" \"$c/.{next}.$$.jpg\"\n\
          ln -s \"$p/bashrc\" \"$c/.{next}.$$.ppm\"\n\
          ln -s \"$p/bashrc\" \"$c/{next}\""
@@ -2305,7 +2309,7 @@ fn a_copy_is_written_through_no_link_nor_into_a_folder_that_is_one() {
         String::from_utf8_lossy(&out.stderr)
     );
     untouched();
-    let copies = s.root.join("home/.cache/nova/wallpapers");
+    let copies = s.state().join("wallpapers");
     assert_eq!(s.background(), copies.join(&next));
     let drawn = fs::symlink_metadata(copies.join(&next)).unwrap();
     assert!(drawn.is_file());
@@ -2334,7 +2338,7 @@ fn a_copy_is_written_through_no_link_nor_into_a_folder_that_is_one() {
         fs::write(pictures.join(kept), "theirs").unwrap();
     }
     fs::write(pictures.join(format!("nord-160x100-100-{tag}")), "theirs").unwrap();
-    fs::rename(&copies, s.root.join("home/.cache/nova/moved")).unwrap();
+    fs::rename(&copies, s.state().join("moved")).unwrap();
     std::os::unix::fs::symlink(&pictures, &copies).unwrap();
     let refused = s.run(&["sharpen", "480x300"]);
     assert!(!refused.status.success());
@@ -2351,6 +2355,161 @@ fn a_copy_is_written_through_no_link_nor_into_a_folder_that_is_one() {
     expected.sort();
     assert_eq!(left, expected);
     untouched();
+}
+
+// The copies were kept in ~/.cache/nova/wallpapers, which a Flatpak app given
+// `xdg-cache` may write to (recheck134's W3 and W4). It could make
+// ~/.cache/nova a link to a folder of the user's: copies were drawn into it
+// and pruned from it. They are kept in Nova's state folder now, and nothing
+// under ~/.cache is written or removed.
+#[test]
+fn a_cache_that_is_a_link_is_neither_drawn_into_nor_pruned() {
+    let s = Sandbox::new();
+    let (_, nord) = nova_wallpapers(&s);
+    s.ok(&["set", "nord"]);
+    let theirs = s.root.join("home/private");
+    fs::create_dir_all(theirs.join("wallpapers")).unwrap();
+    let kept = [
+        "holiday.jpg",
+        "nord-2x2-2-v1-0123456789abcdef.jpg",
+        "gone-2x2-2-v1-0123456789abcdef.jpg",
+        ".nord-2x2-2-v1-0123456789abcdef.jpg.123.jpg",
+    ];
+    for name in kept {
+        fs::write(theirs.join("wallpapers").join(name), "theirs").unwrap();
+    }
+    fs::create_dir_all(s.root.join("home/.cache")).unwrap();
+    std::os::unix::fs::symlink(&theirs, s.root.join("home/.cache/nova")).unwrap();
+    let mut shown = Vec::new();
+    for size in ["160x100", "320x200", "3840x2400"] {
+        s.ok(&["sharpen", size]);
+        shown.push(s.background());
+    }
+    let mut left: Vec<String> = fs::read_dir(theirs.join("wallpapers"))
+        .unwrap()
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
+        .collect();
+    left.sort();
+    let mut expected: Vec<String> = kept.iter().map(|n| n.to_string()).collect();
+    expected.sort();
+    assert_eq!(left, expected);
+    for name in kept {
+        assert_eq!(
+            fs::read_to_string(theirs.join("wallpapers").join(name)).unwrap(),
+            "theirs"
+        );
+    }
+    assert!(shown[0].starts_with(s.state().join("wallpapers")));
+    assert!(shown[1].starts_with(s.state().join("wallpapers")));
+    assert_eq!(shown[2], nord);
+}
+
+// An app given the cache could put a file at the next copy's name, where
+// `sharpen` took it for a copy drawn and showed it as the background with no
+// card asking (W4). Nothing in the cache is shown now.
+#[test]
+fn a_file_put_at_a_copys_name_in_the_cache_is_never_shown() {
+    let s = Sandbox::new();
+    nova_wallpapers(&s);
+    s.ok(&["set", "nord"]);
+    s.ok(&["sharpen", "160x100"]);
+    let first = s.background();
+    let name = first.file_name().unwrap().to_str().unwrap().to_owned();
+    let tag = name.strip_prefix("nord-160x100-100-").unwrap();
+    let next = format!("nord-320x200-200-{tag}");
+    let cache = s.root.join("home/.cache/nova/wallpapers");
+    fs::create_dir_all(&cache).unwrap();
+    let planted = ppm(DUSK_PINK, DUSK_PINK);
+    fs::write(cache.join(&next), &planted).unwrap();
+    s.ok(&["sharpen", "320x200"]);
+    assert_eq!(s.background(), s.state().join("wallpapers").join(&next));
+    assert!(fs::read(s.background())
+        .unwrap()
+        .starts_with(b"P6\n320 200\n255\n"));
+    assert_eq!(fs::read(cache.join(&next)).unwrap(), planted);
+}
+
+// The state folder may be a link (the user's choice), but nothing below it:
+// a copies' folder that is a link is refused, drawn into and pruned from
+// never, and nothing in it shown.
+#[test]
+fn a_copies_folder_in_the_state_folder_that_is_a_link_is_refused() {
+    let s = Sandbox::new();
+    let (_, nord) = nova_wallpapers(&s);
+    s.ok(&["set", "nord"]);
+    let copies = s.state().join("wallpapers");
+    let theirs = s.root.join("home/private/pictures");
+    fs::create_dir_all(&theirs).unwrap();
+    let refused = |s: &Sandbox| {
+        for size in ["160x100", "320x200"] {
+            let out = s.run(&["sharpen", size]);
+            let said = String::from_utf8_lossy(&out.stderr);
+            assert!(!out.status.success(), "{said}");
+            assert!(
+                said.contains("wallpapers: a link, which is not followed here"),
+                "{said}"
+            );
+        }
+    };
+    std::os::unix::fs::symlink(&theirs, &copies).unwrap();
+    refused(&s);
+    assert_eq!(s.background(), nord);
+    assert_eq!(fs::read_dir(&theirs).unwrap().count(), 0);
+
+    // Made a link once a copy is shown, to a folder with a file by the
+    // copy's name in it: nothing in it is shown. (A new login, as copies
+    // that could not be saved are not tried again until then.)
+    fs::remove_file(&copies).unwrap();
+    fs::remove_file(s.root.join("run/nova/sharpen.failed")).unwrap();
+    s.ok(&["sharpen", "160x100"]);
+    let copy = s.background();
+    assert_eq!(copy.parent(), Some(copies.as_path()));
+    fs::write(theirs.join(copy.file_name().unwrap()), "theirs").unwrap();
+    fs::remove_dir_all(&copies).unwrap();
+    std::os::unix::fs::symlink(&theirs, &copies).unwrap();
+    refused(&s);
+    s.ok(&["refresh"]);
+    assert_eq!(s.background(), nord);
+    let left: Vec<_> = fs::read_dir(&theirs)
+        .unwrap()
+        .map(|e| e.unwrap().file_name())
+        .collect();
+    assert_eq!(left, [copy.file_name().unwrap()]);
+    assert_eq!(
+        fs::read_to_string(theirs.join(copy.file_name().unwrap())).unwrap(),
+        "theirs"
+    );
+}
+
+// A background an older Nova left naming its copy in ~/.cache is Nova's
+// wallpaper still, but that copy counts as not drawn: the installed picture
+// is shown at once, and drawn again in the state folder. The old copy is
+// left where it is, as ~/.cache/nova may lead anywhere.
+#[test]
+fn a_copy_an_older_nova_kept_in_the_cache_is_drawn_again_in_the_state_folder() {
+    let s = Sandbox::new();
+    let (_, nord) = nova_wallpapers(&s);
+    s.screens(&[(160, 100, 0)]);
+    s.ok(&["set", "nord"]);
+    let copy = s.background_after(&nord);
+    let name = copy.file_name().unwrap().to_owned();
+    let cache = s.root.join("home/.cache/nova/wallpapers");
+    fs::create_dir_all(&cache).unwrap();
+    let old = cache.join(&name);
+    fs::write(&old, ppm(DUSK_PINK, DUSK_PINK)).unwrap();
+    // The state folder's copy gone too, so that it is drawn again (an older
+    // Nova had none there).
+    let _ = fs::remove_dir_all(s.state().join("wallpapers"));
+    let link = s.state().join("current/background");
+    fs::remove_file(&link).unwrap();
+    std::os::unix::fs::symlink(&old, &link).unwrap();
+    let real = |image: &Path| fs::canonicalize(image).unwrap().display().to_string();
+    assert_eq!(s.ok(&["bg", "current"]), format!("{}\n", real(&nord)));
+    s.ok(&["refresh"]);
+    assert_eq!(s.background(), nord);
+    assert_eq!(s.background_after(&nord), copy);
+    assert!(fs::read(&copy).unwrap().starts_with(b"P6\n160 100\n255\n"));
+    assert_eq!(fs::read(&old).unwrap(), ppm(DUSK_PINK, DUSK_PINK));
 }
 
 #[test]
@@ -2460,9 +2619,9 @@ fn a_copy_for_screens_gone_while_it_was_drawn_is_not_shown() {
 
 // The greeter shows the installed picture for a copy of Nova's wallpaper, as
 // the lock's backdrop is made of it: a file of the system's. So the copy's
-// own path, in the cache, is never walked for either: ~/.cache may be a link
-// (one in the home folder itself is followed), and so may ~/.cache/nova (one
-// in a folder of the user's, which is not).
+// own path is never walked for either: Nova's state folder may be a link (in
+// ~/.local/state, where none is followed), and an older Nova's copy, in the
+// cache, may be anywhere ~/.cache/nova leads.
 #[test]
 fn the_greeter_is_given_the_installed_picture_for_a_copy() {
     let s = Sandbox::new();
@@ -2480,19 +2639,10 @@ fn the_greeter_is_given_the_installed_picture_for_a_copy() {
         );
         out.stdout
     };
-    let cache = s.root.join("home/.cache");
-    let elsewhere = s.root.join("cache");
-    fs::rename(&cache, &elsewhere).unwrap();
-    std::os::unix::fs::symlink(&elsewhere, &cache).unwrap();
-    assert!(copy.is_file());
-    assert_eq!(greeter(&s), ppm(DEEP_BLUE, DEEP_BLUE));
-    s.ok(&["backdrop"]);
-    // ~/.cache/nova a link too, in a folder of the user's, where none is
-    // followed: the copy's own path would be refused, and is never needed.
-    let nova = elsewhere.join("nova");
-    let moved = s.root.join("nova-cache");
-    fs::rename(&nova, &moved).unwrap();
-    std::os::unix::fs::symlink(&moved, &nova).unwrap();
+    let state = s.state();
+    let elsewhere = s.root.join("state");
+    fs::rename(&state, &elsewhere).unwrap();
+    std::os::unix::fs::symlink(&elsewhere, &state).unwrap();
     assert!(copy.is_file());
     assert_eq!(greeter(&s), ppm(DEEP_BLUE, DEEP_BLUE));
     s.ok(&["backdrop"]);
@@ -2503,4 +2653,22 @@ fn the_greeter_is_given_the_installed_picture_for_a_copy() {
         "{}",
         String::from_utf8_lossy(&out.stderr)
     );
+
+    // A background an older Nova left naming its copy in the cache, with
+    // ~/.cache/nova a link to a folder of the user's that has a file by
+    // that name: the installed picture, never that file.
+    let theirs = s.root.join("home/private/wallpapers");
+    fs::create_dir_all(&theirs).unwrap();
+    fs::write(theirs.join(copy.file_name().unwrap()), "theirs").unwrap();
+    fs::create_dir_all(s.root.join("home/.cache")).unwrap();
+    std::os::unix::fs::symlink(s.root.join("home/private"), s.root.join("home/.cache/nova"))
+        .unwrap();
+    let old = s
+        .root
+        .join("home/.cache/nova/wallpapers")
+        .join(copy.file_name().unwrap());
+    fs::remove_file(&link).unwrap();
+    std::os::unix::fs::symlink(&old, &link).unwrap();
+    assert_eq!(greeter(&s), ppm(DEEP_BLUE, DEEP_BLUE));
+    s.ok(&["backdrop"]);
 }

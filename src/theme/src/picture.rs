@@ -411,6 +411,22 @@ fn open_no_links(path: &Path) -> io::Result<File> {
     Ok(File::from(opened(fd as i32)?))
 }
 
+/// A folder <name> in Nova's state folder (the thumbnails, the theme
+/// picker's previews, the copies of Nova's wallpaper drawn for the screens),
+/// opened refusing links from it down. Not ~/.cache, where they were: a
+/// Flatpak app given `xdg-cache` may write there, and could turn a folder
+/// into a link to one of the user's, whose files the pruning then deleted,
+/// or put a file of its own where Nova would show or decode one.
+///
+/// Nova's state folder itself may be a link, as the folders above it may: a
+/// home whose ~/.local/state is kept elsewhere is the user's choice, and
+/// whatever could make that link could change the state folder itself. It
+/// must never lead into a folder apps can write to (~/.cache, ~/Pictures):
+/// nothing in it would be Nova's alone then.
+pub fn state_folder(paths: &Paths, name: &str) -> Result<Folder> {
+    Folder::open(&paths.state, Links::Follow)?.folder(name)
+}
+
 /// The folder pictures are copied into, open: what is done in it is done in
 /// this folder, whatever its path comes to name meanwhile.
 pub struct Folder {
@@ -993,7 +1009,10 @@ mod tests {
                 folder.rename(OsStr::new("x"), n).is_err(),
                 "rename(x, {name:?})"
             );
-            assert!(folder.rename(n, OsStr::new("y")).is_err(), "rename({name:?}, y)");
+            assert!(
+                folder.rename(n, OsStr::new("y")).is_err(),
+                "rename({name:?}, y)"
+            );
         }
         assert_eq!(fs::read_dir(dir.join("theirs")).unwrap().count(), 0);
         assert_eq!(fs::read(dir.join("secret")).unwrap(), b"key");

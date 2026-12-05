@@ -684,22 +684,22 @@ argv() { grep -vE '^[[:space:]]*//' "$1" | sed -E 's/,([[:space:]]*\})/\1/' | jq
 
 # A copy of Nova's wallpaper drawn for the screens is mirrored as the
 # installed picture it was drawn from (greeter-copy swaps one for the other):
-# so the cache losing the copy leaves the greeter that picture, its link
+# so the copy gone leaves the greeter that picture, its link
 # asked about though it names nothing now. A picture deleted still leaves
 # none, and says nothing of it.
-@test "the greeter keeps Nova's wallpaper when the cache loses its copy for the screens" {
+@test "the greeter keeps Nova's wallpaper when its copy for the screens is gone" {
   export NOVA_GREETER_DIR=$SCRATCH/greeter
   mkdir -p "$NOVA_GREETER_DIR"
   stub getent "echo \"user:x:$UID:$UID::$HOME:/bin/bash\""
   local installed=$SCRATCH/share/nova/wallpapers/nord.jpg
-  local copy=$HOME/.cache/nova/wallpapers/nord-3840x2400-2400-0.jpg
+  local copy=$XDG_STATE_HOME/nova/wallpapers/nord-3840x2400-2400-0.jpg
   write_file "$installed" 'nord as installed'
   write_file "$copy" 'nord drawn for the screens'
   ln -s "$copy" "$XDG_STATE_HOME/nova/current/background"
   # greeter-copy, a stand-in for its swap: a link to a copy gives the
   # installed picture, whether the copy is there or not.
   stub nova-theme "if [[ \$1 == greeter-copy ]]; then
-    if [[ \$(readlink -- \"\$2\") == \"$HOME/.cache/nova/wallpapers/\"* ]]; then cat -- \"$installed\"; else cat -- \"\$2\"; fi
+    if [[ \$(readlink -- \"\$2\") == \"$XDG_STATE_HOME/nova/wallpapers/\"* ]]; then cat -- \"$installed\"; else cat -- \"\$2\"; fi
     exit
   fi
   echo light"
