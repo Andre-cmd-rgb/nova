@@ -70,6 +70,13 @@ live_two() {
   # 720 lines, 2.5 too few.
   [ "$(jq -c '.displays[1].scales' <<<"$output")" = '[1,1.25,1.6,2]' ]
   [ "$(jq -c .pending <<<"$output")" = null ]
+  # Which shows another's picture, for the page not to take it for one over
+  # the other.
+  [ "$(jq -c '[.displays[].mirrorOf]' <<<"$output")" = '["",""]' ]
+  jq '.[0].mirrorOf = "DP-2"' "$LIVE" >"$LIVE.new"
+  mv "$LIVE.new" "$LIVE"
+  run cmd_list --json
+  [ "$(jq -c '[.displays[].mirrorOf]' <<<"$output")" = '["DP-2",""]' ]
 }
 
 @test "list: two displays with one description are matched by their connectors" {

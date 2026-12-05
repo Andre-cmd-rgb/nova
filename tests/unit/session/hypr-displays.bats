@@ -35,7 +35,7 @@ hypr() { # lua
       for _, k in ipairs(keys) do parts[#parts + 1] = k .. "=" .. show(v[k]) end
       return "{" .. table.concat(parts, ",") .. "}"
     end
-    monitors, workspaces, handlers, rules, order = {}, {}, {}, {}, {}
+    monitors, workspaces, handlers, rules, order, events = {}, {}, {}, {}, {}, {}
     -- The rule Hyprland has for <output>, as one line.
     function rule(output) return show(rules[output]) end
     -- The rule Hyprland goes by for display <d>: the last made that names
@@ -146,8 +146,13 @@ hypr() { # lua
       end,
       get_monitors = function() return monitors end,
       get_workspaces = function() return workspaces end,
-      dsp = { workspace = { move = function(t) return { move = t } end } },
+      dsp = { workspace = { move = function(t) return { move = t } end }, event = function(e) return { event = e } end },
       dispatch = function(d)
+        -- An event on the socket of Hyprland (custom>>...), kept in <events>.
+        if d.event then
+          events[#events + 1] = d.event
+          return
+        end
         print("move " .. d.move.workspace .. " to " .. d.move.monitor)
         move(d.move.workspace, d.move.monitor)
       end,
@@ -1047,6 +1052,22 @@ covered_line() { grep '^covered:' <<<"$output"; }
   [ "$(covered_line)" = "covered: " ]
   # And where the arrangement has them, once settled.
   grep -qx $'panel eDP-1\t2560x240\t0x0' <<<"$output"
+}
+
+@test "Nova tells Settings when it moves or rescales the displays, and not when nothing changes" {
+  settings_rules 'if nova and nova.displays then nova.displays.arrangement({ ["eDP-1"] = "2560x240", ["desc:Lenovo Group Limited L27h-4A UPHTD4K5"] = "0x0" }) end'
+  run hypr "monitors = { panel(), l27h() }
+    load_config('$catch_all')
+    print('loaded', table.concat(events, ','))
+    events = {}
+    nova.displays.settle()
+    print('again', table.concat(events, ','))
+    $(scale_call eDP-1 3840x2400@60 1.6)
+    print('scale', table.concat(events, ','))"
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  grep -qx $'loaded\tnova-displays' <<<"$output"
+  grep -qx $'again\t' <<<"$output"
+  grep -qx $'scale\tnova-displays' <<<"$output"
 }
 
 @test "a change from Settings or the lid's clamshell, after the arrangement has moved a display, leaves none over another" {

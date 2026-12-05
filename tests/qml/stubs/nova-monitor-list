@@ -1,0 +1,8 @@
+#!/bin/sh
+# `nova-monitor list --json` as Settings reads the displays alone: what the
+# test wrote to $HOME/monitor-list.json, after the seconds in
+# $HOME/monitor-wait, if the test wrote any. Each call is noted in
+# $HOME/monitor-calls.
+printf '%s\n' "$*" >>"$HOME/monitor-calls"
+if [ -s "$HOME/monitor-wait" ]; then /usr/bin/sleep "$(/usr/bin/cat "$HOME/monitor-wait")"; fi
+exec /usr/bin/cat "$HOME/monitor-list.json"

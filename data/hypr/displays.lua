@@ -713,6 +713,16 @@ load_modes()
 
 -- -------------------------------------------------------------- settle
 
+-- Tells whoever shows the displays (Settings, which reads them again) that
+-- Nova moved or rescaled them: custom>>nova-displays on Hyprland's event
+-- socket. Hyprland 0.57.2 tells of a display that comes or goes, and of
+-- nothing moved or rescaled.
+local function tell()
+  if type(hl.dispatch) == "function" and type(hl.dsp) == "table" and type(hl.dsp.event) == "function" then
+    pcall(function() hl.dispatch(hl.dsp.event("nova-displays")) end)
+  end
+end
+
 -- Whether rule <b> is rule <a>: the same keys, the same values.
 local function same_rule(a, b)
   if a == nil or b == nil then return a == b end
@@ -736,7 +746,8 @@ end
 -- for displays not on yet go first. Nothing is sent where Hyprland holds
 -- each of those rules already (rules_made.held), and all of it where it
 -- does not: Hyprland applies them together, at its next frame, so no step
--- between shows one display over another.
+-- between shows one display over another. Whether it sent any, which it
+-- tells Settings of (tell).
 function displays.settle()
   if not real_monitor then return end
   local all = hl.get_monitors({ all = true }) or {}
@@ -780,8 +791,10 @@ function displays.settle()
   add(ahead(all, on, after))
   local differs = false
   for output, rule in pairs(after) do differs = differs or not same_rule(rule, rules_made.held[output]) end
-  if not differs then return end
+  if not differs then return false end
   for _, spec in ipairs(sequence) do real_monitor(spec) end
+  tell()
+  return true
 end
 
 -- ---------------------------------------------------------------- switch
@@ -860,8 +873,8 @@ function displays.set_scale(name, scale)
   rule.output, rule.scale, rule.disabled = displays.key(display, all), scale, false
   hl.monitor(rule)
   -- In the same go, where its arrangement has it at the new size, the
-  -- others against it, none over another.
-  displays.settle()
+  -- others against it, none over another; Settings told of it once.
+  if not displays.settle() then tell() end
 end
 
 -- ------------------------------------------------------------- workspaces
