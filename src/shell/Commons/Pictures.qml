@@ -36,9 +36,12 @@ import "Pictures.js" as Plan
 //                          file's picture for a room <px> a side (a
 //                          thumbnail in the file picker or the image
 //                          picker, Quick Look's picture): a file up to 64
-//                          MiB, kept as it is when it is no more than <px>
-//                          squared bytes (256 KiB at least), else drawn
-//                          no larger than <px> a side.
+//                          MiB, kept as it is when its header says it is
+//                          twice the room a side at most (4 times <px>
+//                          squared pixels), else drawn no larger than
+//                          <px> a side, by vips in Nova's sandbox (an
+//                          AVIF and a HEIC too), or librsvg for an SVG;
+//                          one past 16384 by 16384 pixels is refused.
 //   waiting(source, version, options)
 //                          whether safe()'s copy of <source> is still being
 //                          made: "" now, and maybe a picture soon.

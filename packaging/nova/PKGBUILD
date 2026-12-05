@@ -122,8 +122,8 @@ depends=(
   wl-clipboard
   satty          # marking up screenshots
   wtype          # paste into the focused window
-  libvips        # vipsthumbnail, for the background and theme pickers and the App Center's icons
-  libheif        # and for an iPhone's photos (HEIC), in Quick Look: libvips's own is optional
+  libvips        # vipsthumbnail, for the background and theme pickers, the App Center's icons, and the file and image pickers' and Quick Look's large pictures
+  libheif        # and for an iPhone's photos (HEIC) and AVIFs, there: libvips's own is optional
 
   # Boot chain and snapshots
   btrfs-progs
