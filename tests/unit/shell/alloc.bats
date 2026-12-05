@@ -375,9 +375,11 @@ EOF
 }
 
 @test "a shell without the library keeps no cache, by shell.qml's pragmas, and an app it starts gets none of them" {
-  # Quickshell's crash handler starts the shell again in the same process,
-  # with the environment the library left, which no longer names it: such a
-  # shell must not go back to ~/.cache. Drawing, for Qt's and Mesa's caches.
+  # A Quickshell started without the library: by hand, or from a tree that
+  # has none (nova-launch-shell starts it so), with the crash handler on, so
+  # that it starts the shell again in the same process, again without it.
+  # Such a shell must not go back to ~/.cache. Drawing, for Qt's and Mesa's
+  # caches.
   pragmas=$(shell_pragmas)
   [ -n "$pragmas" ]
   start_sway
