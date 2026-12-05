@@ -172,8 +172,47 @@ FloatingWindow {
     finish(Model.cancelLine())
   }
 
+  // An answer, once its paths' links are known: a path that is really in
+  // a hidden folder it does not show (the user's own link, ~/Notes to
+  // ~/.local/share/notes) is asked about, and on yes answered as where it
+  // leads, as nova-sessiond refuses it otherwise (an app could have made
+  // the link). The rest, and every path when the links cannot be known,
+  // are answered as they are.
   function answer(paths) {
+    if (done || linker.running) return
+    linker.paths = paths
+    linker.command = ["sh", "-c", Model.REAL_PATHS, "sh", home].concat(paths)
+    linker.running = true
+  }
+
+  function linked(output) {
+    if (done) return
+    var asked = Model.linkQuestion(linker.paths, Model.realPaths(output, linker.paths), home, mode)
+    if (asked === null) {
+      answerNow(linker.paths)
+      return
+    }
+    linkAnswer = asked.paths
+    linkYes = asked.yes
+    sheet.question = asked.question
+    sheet.asking = true
+  }
+
+  function answerNow(paths) {
     finish(Model.answerLine(paths, filters.length > 0 ? filterIndex : -1, Model.choiceValues(choices, values), hidden))
+  }
+
+  // The paths to answer with on yes to the question about a link, and its
+  // button's words; none while the question is the one on replacing.
+  property var linkAnswer: []
+  property string linkYes: ""
+
+  Process {
+    id: linker
+    property var paths: []
+    stdout: StdioCollector {
+      onStreamFinished: win.linked(text)
+    }
   }
 
   // The accept button, and Return in the name: what the mode makes of what
@@ -1338,20 +1377,26 @@ FloatingWindow {
       }
     }
 
-    // ---- the question on replacing a file ---------------------------------------
+    // ---- the question on replacing a file, or on a link ----------------------------
     ConfirmDialog {
       id: sheet
       anchors.fill: parent
       z: 10
-      yes: "Replace"
+      yes: win.linkAnswer.length > 0 ? win.linkYes : "Replace"
       onKept: {
         asking = false
-        nameField.forceActiveFocus()
-        win.field = "name"
+        win.linkAnswer = []
+        if (win.saves) {
+          nameField.forceActiveFocus()
+          win.field = "name"
+        }
       }
       onConfirmed: {
         asking = false
-        win.answer([Model.join(win.folder, nameField.text)])
+        var paths = win.linkAnswer
+        win.linkAnswer = []
+        if (paths.length > 0) win.answerNow(paths)
+        else win.answer([Model.join(win.folder, nameField.text)])
       }
     }
   }

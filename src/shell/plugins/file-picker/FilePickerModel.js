@@ -223,6 +223,94 @@ function answerPaths(request, folder, name, selected, dirs) {
   return chosen.length > 0 ? chosen : [folder]
 }
 
+// ---------------------------------------------------------------- links
+
+// A command for sh -c, with home and then the paths of an answer as its
+// arguments, that says, each ended by NUL: the real path of home and of
+// each path, in that order; "links", and each link on the way to one of
+// them; "reals", and the real path of each such link. Three programs
+// started, however many paths.
+var REAL_PATHS = "set -f; realpath -m -z -- \"$@\" || exit 1; first=1; "
+  + "for p in \"$@\"; do if [ $first = 1 ]; then set --; first=0; fi; q=; IFS=/; "
+  + "for part in ${p#/}; do q=$q/$part; if [ -L \"$q\" ]; then set -- \"$@\" \"$q\"; fi; done; unset IFS; done; "
+  + "printf 'links\\0'; if [ $# -gt 0 ]; then printf '%s\\0' \"$@\"; printf 'reals\\0'; realpath -m -z -- \"$@\"; fi"
+
+// What REAL_PATHS said of home and <paths>: { home: its real path, paths:
+// { shown: real }, links: [{ path, real }] }; null where it did not say it
+// all, so that the paths are answered as they are.
+function realPaths(output, paths) {
+  var f = String(output).split("\0")
+  var at = f.indexOf("links")
+  if (at !== paths.length + 1) return null
+  var out = { home: f[0], paths: {}, links: [] }
+  paths.forEach(function (p, i) { out.paths[p] = f[i + 1] })
+  var reals = f.indexOf("reals", at)
+  if (reals > at) {
+    var count = reals - at - 1
+    for (var i = 0; i < count; i++) {
+      var real = f[reals + 1 + i]
+      if (typeof real === "string" && real.charAt(0) === "/") out.links.push({ path: f[at + 1 + i], real: real })
+    }
+  }
+  return out
+}
+
+// The hidden parts of a path, each part that begins with a dot; from home
+// on where it is in home (as home is written or as its real path), as
+// filechooser.rs's Bounds::hidden_parts.
+function hiddenParts(path, home, realHome) {
+  var rest = path
+  ;[home, realHome].some(function (h) {
+    if (!h || h === "/" || (path !== h && path.indexOf(h + "/") !== 0)) return false
+    rest = path.slice(h.length)
+    return true
+  })
+  return split(rest).filter(function (part) { return part.charAt(0) === "." })
+}
+
+// Whether <real>, what the path <shown> really is, is in a hidden folder
+// <shown> does not show: nova-sessiond refuses such an answer, as an app
+// could have made the link (Bounds::unshown).
+function unshown(real, shown, home, realHome) {
+  var seen = hiddenParts(shown, home, realHome)
+  return hiddenParts(real, home, realHome).some(function (part) { return seen.indexOf(part) < 0 })
+}
+
+// A path in home as "~/…".
+function tilde(path, home) {
+  if (!home || home === "/" || (path !== home && path.indexOf(home + "/") !== 0)) return path
+  return "~" + path.slice(home.length)
+}
+
+// The question before an answer one of whose paths is a link into a
+// hidden folder that the path does not show (the user's own link: ~/Notes
+// to ~/.local/share/notes): null for none; else its words, the button's,
+// and the paths to answer with on yes, each such one as its real path, which
+// nova-sessiond grants, the window having shown where it goes.
+function linkQuestion(paths, found, home, mode) {
+  if (found === null) return null
+  var realHome = found.home
+  var first = null
+  var answer = paths.map(function (p) {
+    var real = found.paths[p]
+    if (typeof real !== "string" || real.charAt(0) !== "/" || !unshown(real, p, home, realHome)) return p
+    if (first === null) first = p
+    return real
+  })
+  if (first === null) return null
+  var link = found.links.filter(function (l) {
+    return (first === l.path || first.indexOf(l.path + "/") === 0) && unshown(l.real, l.path, home, realHome)
+  })[0]
+  var name = baseName(link ? link.path : first)
+  var target = tilde(link ? link.real : found.paths[first], realHome || home)
+  var saving = mode === "save" || mode === "save-files"
+  return {
+    question: "“" + name + "” is a link to " + target + ". " + (saving ? "Save there?" : mode === "open" ? "Open it?" : "Choose it?"),
+    yes: saving ? "Save There" : mode === "open" ? "Open" : "Choose",
+    paths: answer
+  }
+}
+
 // ---------------------------------------------------------------- paths
 
 // A path with no empty, "." or ".." parts and no trailing slash.
