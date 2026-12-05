@@ -5,7 +5,9 @@
 //! O_NOFOLLOW where x86_64 has O_DIRECT and O_LARGEFILE, so x86_64's
 //! O_NOFOLLOW there would follow the very link it is meant to refuse. On an
 //! architecture not listed here nova-theme does not build, rather than pass
-//! a flag other than the one it means.
+//! a flag other than the one it means. CI checks the crate for aarch64 too
+//! (`cargo check --target aarch64-unknown-linux-gnu`), so that the table
+//! there, and the C types of the calls (picture.rs), build.
 
 #[cfg(target_arch = "x86_64")]
 mod arch {

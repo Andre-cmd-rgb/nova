@@ -61,10 +61,13 @@ jobs:
           # (tests/unit/session/zram.bats).
           # pipewire-audio: every speaker tuning's graph, loaded and played
           # through in a PipeWire of the test's own (tests/unit/cli/audio-tuning-graph.bats).
+          # rust-aarch64-gnu: Rust's standard library for arm64, which the theme
+          # engine is checked against (the Rust step).
           printf '\n[multilib]\nInclude = /etc/pacman.d/mirrorlist\n' >>/etc/pacman.conf
           pacman -Syu --noconfirm --needed git sudo shellcheck actionlint bats parallel jq lua rust qt6-declarative \
             quickshell ttf-jetbrains-mono-nerd noto-fonts sway grim mesa gnome-keyring glib2 libsecret socat libpulse tzdata dbus gtk3 cmark-gfm \
-            archlinux-appstream-data flatpak librsvg xorg-xcursorgen hyprcursor xdg-utils libvips rsync shared-mime-info zram-generator pipewire-audio
+            archlinux-appstream-data flatpak librsvg xorg-xcursorgen hyprcursor xdg-utils libvips rsync shared-mime-info zram-generator pipewire-audio \
+            rust-aarch64-gnu
           useradd -m builder
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -160,10 +163,14 @@ jobs:
       - name: The site
         run: sudo -u builder -H tools/build-site --out /tmp/site
 
+      # The theme engine makes its own system calls, with open(2)'s flags for
+      # x86_64 and arm64 (src/theme/src/sys.rs): checked for arm64 too, so
+      # that its table there, and the calls' C types, build.
       - name: Rust
         run: |
           sudo -u builder -H cargo fmt --check
           sudo -u builder -H cargo clippy --locked --workspace --all-targets -- -D warnings
+          sudo -u builder -H cargo check --locked -p nova-theme --all-targets --target aarch64-unknown-linux-gnu
           sudo -u builder -H cargo test --locked --workspace
 
       # NOVA_STRICT_TESTS: a test whose tool is missing fails here rather than

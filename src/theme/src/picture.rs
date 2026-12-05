@@ -34,7 +34,7 @@
 //! followed. Its name is the picture's own, without what would not show as
 //! itself. What a picture is, and what shows as itself, kind.rs says.
 
-use std::ffi::{CStr, CString, OsStr, OsString};
+use std::ffi::{c_char, CStr, CString, OsStr, OsString};
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, ErrorKind, Read, Seek, SeekFrom, Write};
 use std::os::fd::{AsFd, AsRawFd, FromRawFd, OwnedFd};
@@ -74,12 +74,24 @@ struct OpenHow {
 
 extern "C" {
     fn syscall(number: i64, ...) -> i64;
-    fn openat(dirfd: i32, name: *const i8, flags: i32, ...) -> i32;
-    fn mkdirat(dirfd: i32, name: *const i8, mode: u32) -> i32;
-    fn renameat2(olddirfd: i32, old: *const i8, newdirfd: i32, new: *const i8, flags: u32) -> i32;
-    fn linkat(olddirfd: i32, old: *const i8, newdirfd: i32, new: *const i8, flags: i32) -> i32;
-    fn unlinkat(dirfd: i32, name: *const i8, flags: i32) -> i32;
-    fn readlinkat(dirfd: i32, name: *const i8, buf: *mut u8, size: usize) -> isize;
+    fn openat(dirfd: i32, name: *const c_char, flags: i32, ...) -> i32;
+    fn mkdirat(dirfd: i32, name: *const c_char, mode: u32) -> i32;
+    fn renameat2(
+        olddirfd: i32,
+        old: *const c_char,
+        newdirfd: i32,
+        new: *const c_char,
+        flags: u32,
+    ) -> i32;
+    fn linkat(
+        olddirfd: i32,
+        old: *const c_char,
+        newdirfd: i32,
+        new: *const c_char,
+        flags: i32,
+    ) -> i32;
+    fn unlinkat(dirfd: i32, name: *const c_char, flags: i32) -> i32;
+    fn readlinkat(dirfd: i32, name: *const c_char, buf: *mut u8, size: usize) -> isize;
 }
 
 /// A name within a folder, for the *at calls.
