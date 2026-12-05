@@ -675,12 +675,12 @@ if nova and nova.displays then nova.displays.arrangement({ ["eDP-1"] = "0x0", ["
 }
 
 # The rule worked out for each display, remembered from one session to the
-# next (display-modes.lua), and made as the config loads, before the display
+# next (display-modes.tsv), and made as the config loads, before the display
 # comes: it lights at its best refresh and scale at once, not at the
 # catch-all's mode and then again a moment later.
 
 @test "a display's worked-out rule is remembered, and made as the next config loads, before the display comes" {
-  modes=$SCRATCH/home/.local/state/nova/display-modes.lua
+  modes=$SCRATCH/home/.local/state/nova/display-modes.tsv
   run hypr "monitors = { panel(), l27h() }
     load_config('$catch_all')"
   [ "$status" -eq 0 ] || { echo "$output"; false; }
@@ -711,28 +711,77 @@ if nova and nova.displays then nova.displays.arrangement({ ["eDP-1"] = "0x0", ["
   grep -qx 'monitor {mode=preferred,output=eDP-1,position=auto,scale=2}' <<<"$output"
 }
 
-@test "only displays known by make, model and serial, and the laptop's panel, are remembered; the file is only ever data" {
-  modes=$SCRATCH/home/.local/state/nova/display-modes.lua
+@test "only displays known by make, model and serial, and the laptop's panel, are remembered, and only Nova's keys" {
+  modes=$SCRATCH/home/.local/state/nova/display-modes.tsv
   run hypr "monitors = {
       display('DP-1', 'Dell Inc. DELL P2422H', { 527, 296 }, { '1920x1080@60' }),
       display('DP-2', 'Dell Inc. DELL P2422H', { 527, 296 }, { '1920x1080@60' }) }
     load_config('$catch_all')"
   [ "$status" -eq 0 ] || { echo "$output"; false; }
   [ ! -e "$modes" ]
-  # A catch-all of yours with more than plain values in it: nothing written.
+  # A catch-all of yours with more than Nova's keys and values in it:
+  # nothing written.
+  for extra in 'extra = { 1 }' 'icc = \"/tmp/x.icc\"' 'mirror = \"eDP-1\"' 'scale = 99'; do
+    run hypr "monitors = { l27h() }
+      load_config('hl.monitor({ output = \"\", mode = \"preferred\", position = \"auto\", scale = \"auto\", $extra })')"
+    [ "$status" -eq 0 ] || { echo "$output"; false; }
+    [ ! -e "$modes" ] || { echo "$extra: $(cat "$modes")"; false; }
+  done
+  # Settings of the shapes Hyprland takes are, and come back the same.
   run hypr "monitors = { l27h() }
-    load_config('hl.monitor({ output = \"\", mode = \"preferred\", position = \"auto\", scale = \"auto\", extra = { 1 } })')"
+    load_config('hl.monitor({ output = \"\", mode = \"preferred\", position = \"auto-right\", scale = \"auto\", bitdepth = 10, vrr = 1, cm = \"wide\" })')"
   [ "$status" -eq 0 ] || { echo "$output"; false; }
-  [ ! -e "$modes" ]
-  write_file "$modes" 'os.execute("touch '"$SCRATCH"'/ran")
-return {
-  { output = "desc:Evil", from = "mode=preferred,position=auto,scale=auto", rule = { output = "desc:Evil", mode = "1x1@1", scale = {} } },
-  { output = "DP-3", from = "mode=preferred,position=auto,scale=auto", rule = { output = "DP-4", mode = "1x1@1" } },
+  [ "$(sed 1d "$modes")" = "desc:Lenovo Group Limited L27h-4A UPHTD4K5	bitdepth=10,cm=wide,mode=preferred,position=auto-right,scale=auto,vrr=1	bitdepth=10	cm=wide	mode=2560x1440@99.95	position=auto-right	scale=1	vrr=1" ]
+  run hypr "load_config('hl.monitor({ output = \"\", mode = \"preferred\", position = \"auto-right\", scale = \"auto\", bitdepth = 10, vrr = 1, cm = \"wide\" })')"
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  grep -qx 'monitor {bitdepth=10,cm=wide,mode=2560x1440@99.95,output=desc:Lenovo Group Limited L27h-4A UPHTD4K5,position=auto-right,scale=1,vrr=1}' <<<"$output"
+}
+
+# display-modes.tsv is the session's own, but the config must load whatever
+# it holds: read as text, never run, and a line with anything Nova does not
+# write left out.
+
+@test "the remembered modes are data: a file of code is never run, not even one that never ends" {
+  local state=$SCRATCH/home/.local/state/nova
+  mkdir -p "$state"
+  # As code, in the file's place and in a .lua beside it.
+  printf '%s\n' 'while true do end' >"$state/display-modes.tsv"
+  cp "$state/display-modes.tsv" "$state/display-modes.lua"
+  # Hyprland would hang at the load: here, a config that runs on past fifty
+  # million steps is stopped, and says so.
+  run hypr "debug.sethook(function() print('-- still running'); error('stopped') end, '', 50000000)
+    load_config('$catch_all')
+    debug.sethook()
+    print('-- loaded')"
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  fails grep -q '^-- still running' <<<"$output"
+  [ "$output" = "monitor {mode=preferred,output=,position=auto,scale=auto}
+-- loaded" ]
+}
+
+@test "a remembered rule with a key Nova does not write is left out whole: disabled, mirror, or a value of the wrong shape" {
+  local state=$SCRATCH/home/.local/state/nova from='mode=preferred,position=auto,scale=auto'
+  mkdir -p "$state"
+  # What an older file would have held, as code.
+  write_file "$state/display-modes.lua" 'return {
+  { output = "eDP-1", from = "'"$from"'", rule = { output = "eDP-1", mode = "preferred", position = "auto", scale = 2, disabled = true } },
 }'
+  {
+    printf '%s\n' '# A comment, a blank line, and a line that is not one'
+    printf '\n%s\n' 'nothing'
+    printf '%s\t%s\t%s\n' \
+      eDP-1 "$from" 'disabled=true	mode=preferred	position=auto	scale=2' \
+      'desc:Dell Inc. DELL P2422H 7XYZ123' "$from" 'mirror=eDP-1	mode=1920x1080@60	position=auto	scale=1' \
+      'desc:Wide' "$from" 'mode=1920x1080@60	position=auto	scale=huge' \
+      'desc:Rotated' "$from" 'mode=1920x1080@60	position=auto	scale=1	transform=9' \
+      'desc:Twice' "$from" 'mode=1920x1080@60	mode=800x600@60	scale=1' \
+      'DP-3' "$from" 'mode=1920x1080@60	position=auto	scale=1' \
+      'desc:Kept' "$from" 'mode=1920x1080@60	position=-1920x0	scale=1.25	transform=1'
+  } >"$state/display-modes.tsv"
   run hypr "load_config('$catch_all')"
   [ "$status" -eq 0 ] || { echo "$output"; false; }
-  [ ! -e "$SCRATCH/ran" ]
-  [ "$output" = "monitor {mode=preferred,output=,position=auto,scale=auto}" ]
+  [ "$output" = "monitor {mode=preferred,output=,position=auto,scale=auto}
+monitor {mode=1920x1080@60,output=desc:Kept,position=-1920x0,scale=1.25,transform=1}" ]
 }
 
 # The scale keys and the bar's scale (nova-hyprland-monitor-scaling), through
