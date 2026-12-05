@@ -43,8 +43,9 @@ import "lib"
 //     row, three with none, and three with each row padded to 4 bytes but
 //     the last, as libnotify sends a GdkPixbuf's;
 //   - a notification replaced again and again, by a taller picture and back,
-//     while Qt loads the picture on its own thread, as a toast does: the
-//     shell goes on, and the last picture shows.
+//     while Qt loads the picture on its own thread: the shell goes on, and
+//     the last picture shows, of 2048 by 2048 pixels kept at 256 by 256
+//     (tests/qml/notifications-memory-test.qml has the cap).
 //
 // A crash, or a hang, ends the run before DONE, which fails it.
 ShellRoot {
@@ -371,7 +372,7 @@ ShellRoot {
     },
     () => {
       waiter.seconds = 10
-      waiter.when(() => replacedPicture.status === Image.Ready && replacedPicture.implicitWidth === 2048,
+      waiter.when(() => replacedPicture.status === Image.Ready && replacedPicture.implicitWidth === 256 && replacedPicture.implicitHeight === 256,
         "a notification's picture loaded on Qt's thread as the app replaced it: the shell goes on, and the last one shows", () => {
           check(true, "a notification's picture loaded on Qt's thread as the app replaced it: the shell goes on, and the last one shows")
           finish()
