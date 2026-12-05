@@ -1143,9 +1143,43 @@ EOF2
   for line in 6 7; do [[ $output == *"forms.rs:$line: runnable: a file copied, with its source's mode, by the test itself"* ]]; done
 }
 
-@test "runnable: the shared helper, a folder said so, a mode that runs nothing, and a program's own code pass" {
+# A mode written as Rust may write a number (with its type, with _ in it, in
+# another base) or kept under a name, and fs::copy called by the name a use
+# gives it: each is the same file, made runnable by the test's own process.
+@test "runnable: a mode with a type, a _, another base or a name, and fs::copy by a name a use gives it, are found" {
+  mkdir -p "$SCRATCH/tests"
+  cat >"$SCRATCH/tests/near.rs" <<'EOF2'
+use std::fs::copy;
+use std::{
+    fs::{self, copy as cp},
+    path::Path,
+};
+const RUN: u32 = 0o755;
+
+fn stubs(dir: &Path) {
+    copy("/usr/bin/true", dir.join("a")).unwrap();
+    cp("/usr/bin/true", dir.join("b")).unwrap();
+    fs::set_permissions(dir.join("c"), fs::Permissions::from_mode(0o755u32)).unwrap();
+    perms.set_mode(0o7_55);
+    fs::set_permissions(dir.join("d"), fs::Permissions::from_mode(RUN)).unwrap();
+    let mode: u32 = 0x1c0;
+    fs::OpenOptions::new().write(true).create(true).mode(mode).open(dir.join("e")).unwrap();
+    perms.set_mode(493);
+}
+EOF2
+  run "$LINT" "$SCRATCH/tests/near.rs"
+  [ "$status" -eq 1 ]
+  [ "$(grep -c ': runnable: ' <<<"$output")" -eq 7 ]
+  local line
+  for line in 9 10; do [[ $output == *"near.rs:$line: runnable: a file copied, with its source's mode, by the test itself"* ]]; done
+  for line in 11 12 13 15 16; do [[ $output == *"near.rs:$line: runnable: a file made runnable by the test itself"* ]]; done
+}
+
+@test "runnable: the shared helper, a folder said so or a DirBuilder's, a mode that runs nothing, io's copy, and a program's own code pass" {
   mkdir -p "$SCRATCH/tests" "$SCRATCH/src"
   cat >"$SCRATCH/tests/stubs.rs" <<'EOF2'
+use std::io::copy;
+
 fn stub(path: &Path) {
     runnable(path, "#!/bin/sh\n");
     fs::set_permissions(path, fs::Permissions::from_mode(0o644)).unwrap();
@@ -1158,6 +1192,19 @@ fn stub(path: &Path) {
     fs::copy(&palette, &target).unwrap();
     fs::copy(&notes, &kept).unwrap(); // lint-patterns: runnable a text file
     io::copy(&mut reader, &mut writer).unwrap();
+    copy(&mut reader, &mut writer).unwrap();
+    fs::DirBuilder::new().mode(0o700).create(&run).unwrap();
+    fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o755)
+        .create(&run)
+        .unwrap();
+    let mut folders = fs::DirBuilder::new();
+    folders.mode(0o700).create(&run).unwrap();
+    const PRIVATE: u32 = 0o600;
+    perms.set_mode(PRIVATE);
+    perms.set_mode(0o6_44u32);
+    perms.set_mode(420);
 }
 EOF2
   cat >"$SCRATCH/src/main.rs" <<'EOF2'

@@ -134,9 +134,13 @@
 #             console.debug or console.warn
 #   runnable  in Rust's tests, a file made runnable by the test's own process
 #             (`from_mode(0o755)`, or 0o700, after an fs::write; a mode its
-#             owner may run in any octal form, 0o0755 or 0o100755, given to
-#             from_mode, set_mode or OpenOptions' .mode()), or written by an
-#             fs::copy, which gives the copy its source's mode, a program's
+#             owner may run given to from_mode, set_mode or OpenOptions'
+#             .mode(), not DirBuilder's, as a number in any base, 0o0755,
+#             0o755u32, 0o7_55 or 493, or as the name of a const, static or
+#             let the file sets to one; a mode worked out, or named in
+#             another file, is not seen), or written by an fs::copy, by its
+#             path or a name a use gives it, which gives the copy its
+#             source's mode, a program's
 #             too: while it was open for writing, a child another test's
 #             thread forked held it open too, until that child started its
 #             program, and running the file then failed with "Text file
@@ -878,9 +882,85 @@ if ((${#rust[@]})); then
       found = 1
     }
 
+    # A number as Rust writes one, in any base, with _ and a type in it:
+    # its value, or -1 for what is not a number.
+    function number(text,   t, base, v, i) {
+      t = text
+      gsub(/[[:space:]_]/, "", t)
+      sub(/(u8|u16|u32|u64|u128|usize|i8|i16|i32|i64|i128|isize)$/, "", t)
+      if (t ~ /^0o[0-7]+$/) { base = 8; t = substr(t, 3) }
+      else if (t ~ /^0x[0-9A-Fa-f]+$/) { base = 16; t = substr(t, 3) }
+      else if (t ~ /^0b[01]+$/) { base = 2; t = substr(t, 3) }
+      else if (t ~ /^[0-9]+$/) base = 10
+      else return -1
+      v = 0
+      for (i = 1; i <= length(t); i++) v = v * base + index("0123456789abcdef", tolower(substr(t, i, 1))) - 1
+      return v
+    }
+
+    # Whether a mode, as given, lets its owner run the file: a number, or a
+    # const, static or let of this file set to one.
+    function runs(arg,   v, name) {
+      v = number(arg)
+      if (v < 0) {
+        name = arg
+        gsub(/[[:space:]]/, "", name)
+        if (name !~ /^([A-Za-z_][A-Za-z0-9_]*::)*[A-Za-z_][A-Za-z0-9_]*$/) return 0
+        sub(/^.*::/, "", name)
+        if (!((FILENAME, name) in modes)) return 0
+        v = modes[FILENAME, name]
+      }
+      return int(v / 64) % 2 == 1
+    }
+
+    # Whether a .mode() after <before> (the statement up to it) is one a
+    # DirBuilder takes: the mode of a folder, which nothing runs.
+    function folder(before,   name) {
+      if (before ~ /DirBuilder|\.recursive[[:space:]]*\(/) return 1
+      if (!match(before, /[A-Za-z_][A-Za-z0-9_]*[[:space:]]*$/)) return 0
+      name = substr(before, RSTART, RLENGTH)
+      sub(/[[:space:]]*$/, "", name)
+      return (FILENAME, name) in dirs
+    }
+
+    # The names a use statement gives std::fs::copy here: use std::fs::copy,
+    # copy as another name, in braces, or all of fs (fs::*).
+    function learnCopy(text,   group, items, item, n, i) {
+      if (text ~ /fs::\*/) copyNames[FILENAME] = copyNames[FILENAME] " copy "
+      if (match(text, /fs::copy[[:space:]]+as[[:space:]]+[A-Za-z_][A-Za-z0-9_]*/)) {
+        item = substr(text, RSTART, RLENGTH)
+        sub(/^.*[[:space:]]/, "", item)
+        copyNames[FILENAME] = copyNames[FILENAME] " " item " "
+      } else if (text ~ /fs::copy([^A-Za-z0-9_]|$)/) copyNames[FILENAME] = copyNames[FILENAME] " copy "
+      if (match(text, /fs::\{[^}]*\}/)) {
+        group = substr(text, RSTART + 5, RLENGTH - 6)
+        n = split(group, items, ",")
+        for (i = 1; i <= n; i++) {
+          item = items[i]
+          gsub(/^[[:space:]]+|[[:space:]]+$/, "", item)
+          if (item == "copy") copyNames[FILENAME] = copyNames[FILENAME] " copy "
+          else if (item ~ /^copy[[:space:]]+as[[:space:]]+[A-Za-z_][A-Za-z0-9_]*$/) {
+            sub(/^.*[[:space:]]/, "", item)
+            copyNames[FILENAME] = copyNames[FILENAME] " " item " "
+          }
+        }
+      }
+    }
+
+    # Whether <line> calls std::fs::copy: by its path, or by a name a use
+    # gave it, not a method or the copy of another path.
+    function copies(line,   names, n, i) {
+      if (line ~ /(^|[^[:alnum:]_])fs::copy[[:space:]]*\(/) return 1
+      n = split(copyNames[FILENAME], names, " ")
+      for (i = 1; i <= n; i++)
+        if (line ~ ("(^|[^[:alnum:]_.:])" names[i] "[[:space:]]*\\(") && line !~ ("fn[[:space:]]+" names[i] "[^[:alnum:]_]")) return 1
+      return 0
+    }
+
     FNR == 1 {
       tests = FILENAME ~ /(^|\/)tests\//
       pending = 0; reason = 0
+      prior = ""; ended = 1; using = 0; used = ""
       # Where a module this file declares lives: beside it for a main.rs,
       # lib.rs or mod.rs, else in a folder of its name.
       dir = FILENAME; sub(/[^\/]*$/, "", dir)
@@ -910,12 +990,49 @@ if ((${#rust[@]})); then
         }
         pending = 0
       }
-      # A mode its owner may run, in any octal form (0o755, 0o0755,
-      # 0o100755), as a Permissions or an OpenOptions takes it; or a copy,
-      # which keeps the mode of its source, a program too.
-      if (line ~ /(from_mode|set_mode|\.mode)[[:space:]]*\((0o)?[0-7_]*[1357][0-7][0-7]\)/) how = "made runnable"
-      else if (line ~ /(^|[^[:alnum:]_])fs::copy[[:space:]]*\(/) how = "copied, with its source\047s mode,"
-      else next
+      # The statement so far, before this line: a chain of calls over lines
+      # (DirBuilder::new(), then .mode() on a line of its own).
+      context = ended ? "" : prior
+      code = line
+      sub(/[[:space:]]*\/\/.*$/, "", code)
+      ended = code ~ /[;{}][[:space:]]*$/
+      prior = context " " code
+      # What this file names: std::fs::copy brought in by a use, a mode kept
+      # in a const, static or let, and a DirBuilder kept in a let.
+      if (using || code ~ /^[[:space:]]*(pub(\([^)]*\))?[[:space:]]+)?use[[:space:]]/) {
+        used = used " " code
+        using = code !~ /;/
+        if (!using) { learnCopy(used); used = "" }
+      }
+      if (match(code, /(const|static|let)[[:space:]]+(mut[[:space:]]+)?[A-Za-z_][A-Za-z0-9_]*[[:space:]]*(:[^=;]*)?=[^=;][^;]*;/)) {
+        decl = substr(code, RSTART, RLENGTH)
+        value = decl
+        sub(/^[^=]*=/, "", value); sub(/;$/, "", value)
+        name = decl
+        sub(/^(const|static|let)[[:space:]]+(mut[[:space:]]+)?/, "", name); sub(/[^A-Za-z0-9_].*$/, "", name)
+        if (number(value) >= 0) modes[FILENAME, name] = number(value)
+      }
+      if (match(code, /let[[:space:]]+(mut[[:space:]]+)?[A-Za-z_][A-Za-z0-9_]*[^=]*=[^;]*DirBuilder::new/)) {
+        name = substr(code, RSTART, RLENGTH)
+        sub(/^let[[:space:]]+(mut[[:space:]]+)?/, "", name); sub(/[^A-Za-z0-9_].*$/, "", name)
+        dirs[FILENAME, name] = 1
+      }
+      # A mode its owner may run, as a Permissions or an OpenOptions takes
+      # it (a number in any base, or a name above set to one), but not as a
+      # DirBuilder does; or a copy, which keeps the mode of its source, a
+      # program too.
+      how = ""
+      rest = code
+      while (how == "" && match(rest, /(from_mode|set_mode|\.mode)[[:space:]]*\([^()]*\)/)) {
+        call = substr(rest, RSTART, RLENGTH)
+        before = context " " substr(code, 1, length(code) - length(rest) + RSTART - 1)
+        rest = substr(rest, RSTART + RLENGTH)
+        arg = call
+        sub(/^[^(]*\(/, "", arg); sub(/\)$/, "", arg)
+        if (runs(arg) && !(call ~ /^\.mode/ && folder(before))) how = "made runnable"
+      }
+      if (how == "" && copies(code)) how = "copied, with its source\047s mode,"
+      if (how == "") next
       if (line ~ /\/\/[[:space:]]*lint-patterns:[[:space:]]*runnable[[:space:]]+[^[:space:]]/ || reason == FNR - 1) next
       if (tests) report(FILENAME, FNR, how)
       else held[FILENAME, FNR] = how
