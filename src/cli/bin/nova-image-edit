@@ -29,10 +29,12 @@
 # An editor that hands the file to a window it already has (GIMP, Krita)
 # ends at once and edits the copy later: one other than satty that ended
 # well within NOVA_IMAGE_EDIT_HANDOFF seconds (5), the copy as it was, is
-# waited for, for its edit saved, which is then moved in as any other, or
-# for NOVA_IMAGE_EDIT_WAIT seconds (an hour) at most. An editor open longer
-# than that, closed with nothing saved, edited nothing: the copy goes at
-# once, as it does after satty. One that is not there to run is said.
+# waited for NOVA_IMAGE_EDIT_WAIT seconds (an hour). Its window keeps the
+# image open meanwhile, so each edit saved in that time (a second
+# Overwrite, which wrote into a folder already gone) is moved in, under the
+# next free name. An editor open longer than that, closed with nothing
+# saved, edited nothing: the copy goes at once, as it does after satty. One
+# that is not there to run is said.
 #
 # The editor and the move after it run in a scope of their own (nova-launch),
 # so that the shell, which runs this from a notification, can restart
@@ -106,9 +108,9 @@ seconds() { # value default
 }
 
 # Waits for an edit saved in the copy, written to its end (the same on two
-# looks a second apart), for NOVA_IMAGE_EDIT_WAIT seconds at most.
+# looks a second apart), until the wait for the editor ends.
 wait_for_edit() {
-  local seen='' now until=$((SECONDS + $(seconds "${NOVA_IMAGE_EDIT_WAIT:-}" 3600)))
+  local seen='' now
   while ((SECONDS < until)) && sleep 1; do
     now=''
     if edited; then now=$(stat -c '%i %s %y' -- "$copy" 2>/dev/null) || now=''; fi
@@ -118,21 +120,35 @@ wait_for_edit() {
   return 1
 }
 
+# The edit saved in the copy, moved into the folder.
+publish() {
+  # What a later save is told from (edited).
+  cp -- "$copy" "$private/before"
+  if saved=$(nova-user-dir --publish "$copy" "$folder" "$name"); then
+    nova-notification-send -- "Edited image saved" "$saved" --exec nautilus --select "$saved" || true
+  else
+    keep=true
+    say "The edited image was not saved" "It could not be put into $folder; it is kept in $copy until you log out."
+    exit 1
+  fi
+}
+
+handed_on=false
 if ! edited; then
   # Closed with nothing saved: satty, or an editor open for a while. Only
   # one that ended at once, and well, handed the file on.
   if [[ $editor == satty ]] || ((status != 0 || took > $(seconds "${NOVA_IMAGE_EDIT_HANDOFF:-}" 5))); then
     exit 0
   fi
+  handed_on=true until=$((SECONDS + $(seconds "${NOVA_IMAGE_EDIT_WAIT:-}" 3600)))
   wait_for_edit || exit 0
 fi
 # A folder given may not be there yet: Pictures, for a clipboard image, on
 # a home that has none.
 mkdir -p -- "$folder" 2>/dev/null || true
-if saved=$(nova-user-dir --publish "$copy" "$folder" "$name"); then
-  nova-notification-send -- "Edited image saved" "$saved" --exec nautilus --select "$saved" || true
-else
-  keep=true
-  say "The edited image was not saved" "It could not be put into $folder; it is kept in $copy until you log out."
-  exit 1
+publish
+# The window the file was handed to has it open still, and saves into the
+# copy's name again: each such edit is moved in too, while the wait lasts.
+if $handed_on; then
+  while wait_for_edit; do publish; done
 fi
