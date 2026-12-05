@@ -2,26 +2,30 @@
 
 # nova-hw-desktop-gpus: the graphics cards Hyprland, and only Hyprland, starts
 # with. The cards, their connectors and their drivers are a scratch copy of
-# sysfs, /dev/dri and glvnd's vendor files; udev's seat tags, systemd's word
-# on nova-power's policy and the notification are stubs. The machine is laid
-# out as the ThinkPad P1 Gen 4i is, the one Nova pins today; nothing in the
-# helper knows it.
+# sysfs, /dev/dri and glvnd's vendor files; nova-power's records are files as
+# it writes them in /run, and the processes a copy of /proc; udev's seat tags,
+# systemd's word on nova-power's policy and the notification are stubs. The
+# machine is laid out as the ThinkPad P1 Gen 4i is, the one Nova pins today;
+# nothing in the helper knows it.
 
 load ../test_helper
 
 setup() {
   setup_scratch
   export NOVA_DRM_PATH=$SCRATCH/drm NOVA_DEV_DRI=$SCRATCH/dri NOVA_EGL_VENDOR_DIRS=$SCRATCH/egl
-  export NOVA_DGPU_DISPLAY=$SCRATCH/dgpu-display
+  export NOVA_DGPU_DISPLAY=$SCRATCH/dgpu-display NOVA_DGPU_HELD=$SCRATCH/dgpu-held
+  export NOVA_DGPU_PCI=$SCRATCH/nvidia-pci NOVA_PROC=$SCRATCH/proc
   mkdir -p "$NOVA_DEV_DRI" "$NOVA_EGL_VENDOR_DIRS" "$SCRATCH/drivers/nvidia" "$SCRATCH/drivers/i915" "$SCRATCH/bin"
   NVIDIA=$NOVA_EGL_VENDOR_DIRS/10_nvidia.json MESA=$NOVA_EGL_VENDOR_DIRS/50_mesa.json
   printf '{\n    "ICD" : {\n        "library_path" : "libEGL_nvidia.so.0"\n    }\n}\n' >"$NVIDIA"
   printf '{\n    "ICD" : {\n        "library_path" : "libEGL_mesa.so.0"\n    }\n}\n' >"$MESA"
   # The P1 Gen 4i: the Intel card with the panel, the NVIDIA card with the
   # laptop's external ports, nothing plugged in.
-  card card1 i915 eDP-1:connected HDMI-A-1:disconnected
-  card card0 nvidia DP-5:disconnected DP-6:disconnected HDMI-A-2:disconnected Writeback-1:disconnected
+  card card1 0000:00:02.0 i915 eDP-1:connected HDMI-A-1:disconnected
+  card card0 0000:01:00.0 nvidia DP-5:disconnected DP-6:disconnected HDMI-A-2:disconnected Writeback-1:disconnected
   ln -s card1 "$NOVA_DEV_DRI/igpu"
+  # nova-power's card, as it keeps its address for the boot.
+  echo 0000:01:00.0 >"$NOVA_DGPU_PCI"
   # udev's word on a card: the seat's when $SCRATCH/seat-<card> is there. Its
   # TAGS keep every tag ever given, the seat's that 72-nova-dgpu-no-seat.rules
   # takes away again among them, as udev's do.
@@ -58,19 +62,30 @@ EOF
 
 teardown() { teardown_scratch; }
 
-card() { # name driver connector:state...
-  local name=$1 driver=$2 connector
-  mkdir -p "$NOVA_DRM_PATH/$name/device"
-  ln -sfn "$SCRATCH/drivers/$driver" "$NOVA_DRM_PATH/$name/device/driver"
+card() { # name pci-address driver connector:state...
+  local name=$1 address=$2 driver=$3 connector
+  mkdir -p "$SCRATCH/pci/$address" "$NOVA_DRM_PATH/$name"
+  ln -sfn "$SCRATCH/pci/$address" "$NOVA_DRM_PATH/$name/device"
+  ln -sfn "$SCRATCH/drivers/$driver" "$SCRATCH/pci/$address/driver"
   : >"$NOVA_DEV_DRI/$name"
-  shift 2
+  shift 3
   for connector in "$@"; do
     mkdir -p "$NOVA_DRM_PATH/$name/$name-${connector%%:*}"
     echo "${connector#*:}" >"$NOVA_DRM_PATH/$name/$name-${connector%%:*}/status"
   done
 }
 
-plug() { echo "$2" >"$NOVA_DRM_PATH/${1%%-*}/$1/status"; }
+# A connector's state, as the kernel has it and as nova-power puts down what
+# it finds on its card: the connected ones, writeback aside.
+plug() { # connector state
+  local connector found=''
+  echo "$2" >"$NOVA_DRM_PATH/${1%%-*}/$1/status"
+  for connector in "$NOVA_DRM_PATH"/card0/card0-*; do
+    [[ $connector != *-Writeback-* && $(cat "$connector/status") == connected ]] || continue
+    found+=" ${connector##*/card0-}"
+  done
+  echo "${found# }" >"$NOVA_DGPU_DISPLAY"
+}
 
 @test "a monitor on the NVIDIA card: Hyprland alone gets the card and NVIDIA's EGL, with the session's values beside them" {
   plug card0-DP-5 connected
@@ -99,6 +114,32 @@ NOVA_APPS_EGL_VENDOR_LIBRARY_FILENAMES=$MESA" ]
   nova-hw-desktop-gpus env "$ENV_FILE"
   [ -f "$ENV_FILE" ]
   [ ! -s "$ENV_FILE" ]
+}
+
+# Only nova-power's card, with a display on its record as well as in sysfs.
+# A computer where nova-power does not run, or another card, keeps the
+# session's list as its owner pinned it; and a connector's status the kernel
+# kept from before (nova-power asks the connectors as root, the desktop's
+# start does not) takes no card with nothing on it.
+@test "only the card nova-power manages, with a display on its record" {
+  plug card0-DP-5 connected
+  : >"$SCRATCH/seat-card0"
+  rm "$NOVA_DGPU_PCI"
+  nova-hw-desktop-gpus env "$ENV_FILE"
+  [ ! -s "$ENV_FILE" ]
+  echo 0000:02:00.0 >"$NOVA_DGPU_PCI"
+  nova-hw-desktop-gpus env "$ENV_FILE"
+  [ ! -s "$ENV_FILE" ]
+  echo 0000:01:00.0 >"$NOVA_DGPU_PCI"
+  : >"$NOVA_DGPU_DISPLAY"
+  nova-hw-desktop-gpus env "$ENV_FILE"
+  [ ! -s "$ENV_FILE" ]
+  rm "$NOVA_DGPU_DISPLAY"
+  nova-hw-desktop-gpus env "$ENV_FILE"
+  [ ! -s "$ENV_FILE" ]
+  plug card0-DP-5 connected
+  nova-hw-desktop-gpus env "$ENV_FILE"
+  [ "$(sed -n 1p "$ENV_FILE")" = "AQ_DRM_DEVICES=$NOVA_DEV_DRI/igpu:$NOVA_DEV_DRI/card0" ]
 }
 
 # NVIDIA's driver bound but no vendor file of its EGL: Hyprland could not draw
@@ -212,6 +253,39 @@ $REPO_ROOT/src/cli/bin/nova-hw-desktop-gpus" ]
   : >"$NOVA_DGPU_DISPLAY"
   nova-hw-desktop-gpus notice
   rm "$NOVA_DGPU_DISPLAY"
+  nova-hw-desktop-gpus notice
+  [ ! -e "$SCRATCH/notified" ]
+}
+
+# After its display is unplugged, a desktop that started with the card holds
+# it until logout. On battery, with this user's Hyprland among the holders
+# nova-power put down at its decline, that is said once for each such record.
+@test "notice: a card this desktop holds on battery asks for a logout, once" {
+  local power=$REPO_ROOT/src/power/bin/nova-power
+  # It runs when that record changes, the file nova-power writes.
+  grep -qx "PathChanged=$(sed -nE 's|^DGPU_HELD=\$\{DGPU_HELD:-(.*)\}$|\1|p' "$power")" \
+    "$REPO_ROOT/data/systemd/user/nova-desktop-gpus.path"
+  grep -q 'NOVA_DGPU_HELD:-/run/nova-power.dgpu-held}' "$REPO_ROOT/src/cli/bin/nova-hw-desktop-gpus"
+  mkdir -p "$NOVA_PROC/1393" "$NOVA_PROC/4242"
+  echo Hyprland >"$NOVA_PROC/1393/comm"
+  echo steam >"$NOVA_PROC/4242/comm"
+  echo "battery 1393" >"$NOVA_DGPU_HELD"
+  nova-hw-desktop-gpus notice
+  [ "$(cat "$SCRATCH/notified")" = "-u normal -g 󰢮 -- Log out to turn the discrete GPU off The desktop took it for a display, and keeps it on until you log out. --button Log Out --exec nova-system-logout" ]
+  # Once: the path's next start, for this record or the display's, says nothing.
+  nova-hw-desktop-gpus notice
+  [ "$(wc -l <"$SCRATCH/notified")" -eq 1 ]
+  # Another holder beside it: a new record, said again.
+  echo "battery 1393 4242" >"$NOVA_DGPU_HELD"
+  nova-hw-desktop-gpus notice
+  [ "$(wc -l <"$SCRATCH/notified")" -eq 2 ]
+  rm "$SCRATCH/notified"
+  # Plugged in, or held by a program alone, or no decline: nothing to say.
+  echo "ac 1393" >"$NOVA_DGPU_HELD"
+  nova-hw-desktop-gpus notice
+  echo "battery 4242" >"$NOVA_DGPU_HELD"
+  nova-hw-desktop-gpus notice
+  rm "$NOVA_DGPU_HELD"
   nova-hw-desktop-gpus notice
   [ ! -e "$SCRATCH/notified" ]
 }
