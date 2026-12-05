@@ -8,7 +8,8 @@
 # half-removed; a listed one that no longer names it fails too, so that the
 # list stays as short as it should. Files git ignores (target/, .ai-local/)
 # are not read, nor others' words kept as they publish them, which
-# .gitattributes marks linguist-vendored (the ad blocker's filter lists).
+# .gitattributes marks linguist-vendored (the ad blocker's filter lists),
+# nor the wallpaper's golden pictures, which it marks binary.
 
 load ../test_helper
 
@@ -92,9 +93,23 @@ still_named_in() { # word what file...
   vendored=$(git -C "$REPO_ROOT" ls-files -- ':(attr:linguist-vendored)')
   [ -n "$vendored" ]
   [ "$(git -C "$REPO_ROOT" ls-files | wc -l)" -eq "$(($(git -C "$REPO_ROOT" ls-files -- "$OURS" | wc -l) + $(wc -l <<<"$vendored")))" ]
-  # And only text kept as it was published is marked.
-  run grep -v -e '^#' -e '^$' -e '^src/adblock/lists/\*\.txt ' "$REPO_ROOT/.gitattributes"
-  [ "$status" -eq 1 ]
+  # And only text kept as it was published is marked so (another line, the
+  # golden pictures' binary, leaves nothing out of the pathspec; what it
+  # leaves out of git grep is the next test's).
+  run awk '!/^#/ && /linguist-vendored/ && $1 != "src/adblock/lists/*.txt"' "$REPO_ROOT/.gitattributes"
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+}
+
+@test "what .gitattributes marks binary, which git grep does not read, is the golden pictures alone" {
+  # naming()'s -I passes over a file marked binary or -diff as it does a
+  # picture: a mark on any other file would hide what it names (recheck158's
+  # F1, a word planted in src/cli/bin/ with "src/cli/bin/* -diff").
+  local marked
+  marked=$({ git -C "$REPO_ROOT" ls-files -- ':(attr:-diff)'; git -C "$REPO_ROOT" ls-files --others --exclude-standard -- ':(attr:-diff)'; })
+  [ -n "$marked" ]
+  run grep -v -x 'src/theme/tests/golden/[^/]*\.ppm' <<<"$marked"
+  [ -z "$output" ] || { printf 'marked binary, so not read:\n%s\n' "$output"; false; }
 }
 
 @test "each place allowed to name AirDrop still does" {

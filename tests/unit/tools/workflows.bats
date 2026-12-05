@@ -148,6 +148,7 @@ STRICT_TESTS=(
   "tests/unit/shell/indicator-status.bats|rust"
   "tests/unit/sleep/report.bats|rust"
   "tests/unit/theme/cursor.bats|librsvg xorg-xcursorgen hyprcursor libarchive"
+  "tests/unit/theme/wallpapers-render.bats|libvips"
   "tests/unit/tools/apps-recipes-check.bats|pacman libarchive"
   "tests/unit/tools/build-site.bats|cmark-gfm"
   "tests/unit/tools/features-gone.bats|git"

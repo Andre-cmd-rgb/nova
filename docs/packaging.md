@@ -11,6 +11,7 @@ Every package Nova publishes has its PKGBUILD under `packaging/`.
 |---|---|---|
 | `nova` | this repository, `make install` | everything Nova is |
 | `nova-keyring` | `packaging/nova-keyring` | the key the `[nova]` repository is signed with, small enough for the installer ISO |
+| `nova-wallpapers` | `packaging/nova-wallpapers`, this repository | Nova's wallpaper for each theme, drawn by the theme engine (`theme/wallpapers/render`): 9 MB of JPEGs, which in `nova` every update downloaded again. Its version is the day of the last commit to what they are drawn from and how many commits there are to it (`20261204.37`, `theme/wallpapers/version`; the palettes, `theme/wallpapers`, and the theme engine's drawing, `wallpaper.rs` and the modules it uses), so an update downloads them only when that changed, not with every change to the theme engine. `nova` depends on it at its own commit's version or later (set in its `package()`), and the release builds it beside nova's other dependencies, cached on that version |
 | `linux-nova`, `linux-nova-headers` | Arch's `linux` packaging plus BORE | the kernel Nova boots on x86-64-v3 CPUs |
 | `nvidia-open-nova` | Arch's `nvidia-open` packaging | NVIDIA's open modules prebuilt for `linux-nova`, so no DKMS on the laptop |
 | `limine-entry-tool`, `limine-snapper-sync` | the AUR recipes, pinned; one patch to the entry tool | the boot-entry and snapshot-menu tools, which are AUR-only; every kernel's UKIs built side by side, two at a time |

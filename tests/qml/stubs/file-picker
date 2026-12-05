@@ -1,0 +1,11 @@
+#!/bin/sh
+# nova-file-picker for Settings' Add…: its arguments go to $HOME/picker-ran;
+# it waits until $HOME/pick-status is there, then prints $HOME/picked and
+# ends with that status, after the words in $HOME/pick-error on stderr.
+echo "$*" >>"$HOME/picker-ran"
+while [ ! -s "$HOME/pick-status" ]; do sleep 0.05; done
+cat "$HOME/picked" 2>/dev/null
+cat "$HOME/pick-error" >&2 2>/dev/null
+status=$(cat "$HOME/pick-status")
+rm -f "$HOME/pick-status"
+exit "$status"

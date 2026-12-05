@@ -6,9 +6,10 @@
 # Builds in place, with sources and build trees under $NOVA_BUILD_ROOT (/tmp
 # if unset), and puts the packages in <out dir>. The PGP keys a PKGBUILD keeps
 # in keys/pgp (the kernel signers, for one) are imported first, so its sources
-# are verified. Set NOVA_SOURCE to pass it through to the nova PKGBUILD, and
-# NOVA_CCACHE_DIR to compile C through ccache, which keeps what it compiled
-# there for the next build (the kernel's in CI, .github/workflows/kernel.yml).
+# are verified. Set NOVA_SOURCE to pass it through to the nova and
+# nova-wallpapers PKGBUILDs, and NOVA_CCACHE_DIR to compile C through ccache,
+# which keeps what it compiled there for the next build (the kernel's in CI,
+# .github/workflows/kernel.yml).
 # make uses every CPU: Arch's makepkg.conf leaves MAKEFLAGS unset, which builds
 # the kernel on one core, for longer than a CI job may run.
 set -euo pipefail

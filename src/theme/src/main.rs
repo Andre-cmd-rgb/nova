@@ -8,20 +8,25 @@ mod color;
 mod error;
 mod fsutil;
 mod image;
+mod kind;
 mod palette;
 mod paths;
 mod picker;
+mod picture;
 mod sandbox;
+mod sharp;
 mod template;
 mod theme;
+mod wallpaper;
 
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use error::{Error, Result};
+use error::{Context, Error, Result};
 use palette::{parse_amount, Palette, Rgb};
 use paths::Paths;
+use picture::Links;
 
 const USAGE: &str = "\
 Usage: nova-theme <command> [args]
@@ -33,15 +38,29 @@ Usage: nova-theme <command> [args]
                             background, foreground and accent, tab-separated
   current                   print the current theme
   pick                      choose a theme in the picker
-  bg list                   list the backgrounds offered for the current theme
+  bg list [--thumbnails]    list the backgrounds offered for the current theme;
+                            --thumbnails adds each one's thumbnail, whose it is
+                            (nova or user) and its file, tab-separated
   bg current                print the background in use
   bg set <image>            use an image as the background
+  bg add [--set] [--no-symlinks] [--] <image>...
+                            copy pictures into ~/Pictures/Wallpapers, and print
+                            where each one is; --set uses the first,
+                            --no-symlinks refuses one reached through a link
+  bg add [--set] [--no-symlinks] --stdin
+                            the same for the picture open on the standard
+                            input (the desktop portal's Set as Background)
   bg next                   switch to the next background
   bg pick                   choose a background in the picker
   backdrop                  make the lock screen's backdrop again: the
                             background, small and blurred as the lock shows it
                             (made by itself whenever the background changes),
                             and mirror it for the login screen
+  greeter-copy <file>       print the picture <file> names, for the login
+                            screen's copy: a picture Nova can show, reached
+                            through no link an app could have made; for a
+                            copy of Nova's wallpaper drawn for the screens,
+                            the installed one
   color [--file <colors.toml>] (--all | <key> [fallback])
                             resolve palette colors, by default the current theme's
   mix <#a> <#b> <amount>    blend a toward b by a fraction (0.3) or percent (30%)
@@ -58,6 +77,15 @@ Usage: nova-theme <command> [args]
                             <#ink> <#shade> <strength>
   render <dir> <template>...
                             render templates into <dir> with <dir>/colors.toml
+  sharpen [<width>x<height>...]
+                            draw Nova's wallpaper in use again for the screens
+                            (Hyprland's, else of those sizes), at the lowest
+                            priority, and show it; with no size, in the
+                            background
+  wallpaper <colors.toml> <out> [<width>x<height>]
+                            draw Nova's wallpaper in a palette's colors
+                            (3840x2400 by default): a .ppm as it is, any other
+                            picture (.jpg, .png) saved by vips
 ";
 
 fn main() -> ExitCode {
@@ -67,16 +95,22 @@ fn main() -> ExitCode {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) if e.usage => {
             if !e.message.is_empty() {
-                eprintln!("nova-theme: {e}");
+                eprintln!("nova-theme: {}", printable(&e.message));
             }
             eprint!("{USAGE}");
             ExitCode::from(2)
         }
         Err(e) => {
-            eprintln!("nova-theme: {e}");
+            eprintln!("nova-theme: {}", printable(&e.message));
             ExitCode::FAILURE
         }
     }
+}
+
+/// <text> without control characters, for a line printed: a file's name
+/// may hold a line break or a terminal's escape.
+fn printable(text: &str) -> String {
+    text.chars().filter(|c| !c.is_control()).collect()
 }
 
 fn run(args: &[&str]) -> Result<()> {
@@ -98,6 +132,42 @@ fn run(args: &[&str]) -> Result<()> {
             theme::render_dir(Path::new(dir), &templates)
         }
         ["color", rest @ ..] => color(rest),
+        ["greeter-copy", file] => {
+            // A copy of Nova's wallpaper drawn for the screens is the
+            // installed picture's, as the lock's backdrop is: a file of the
+            // system's, reached as any other.
+            let paths = Paths::from_env()?;
+            let file = Path::new(file);
+            let named = sharp::behind(&paths, file).unwrap_or_else(|| file.to_path_buf());
+            let out = Path::new("standard output");
+            picture::named_by(&paths, &named)?.copy_to(&mut io::stdout().lock(), out)
+        }
+        ["wallpaper", colors, out, size @ ..] if size.len() <= 1 => {
+            let (width, height) = match size.first() {
+                Some(size) => picture_size(size)?,
+                None => wallpaper::SHIPPED,
+            };
+            let look = wallpaper::Look::from_palette(&Palette::load(Path::new(colors))?)
+                .map_err(|e| Error::new(format!("{colors}: {e}")))?;
+            // The folder named, opened once: written in only through it.
+            let out = std::path::absolute(out).context(out)?;
+            let (Some(dir), Some(name)) = (out.parent(), out.file_name()) else {
+                return Err(Error::usage(format!(
+                    "wallpaper: {} is no file",
+                    out.display()
+                )));
+            };
+            let folder = picture::Folder::open(dir, Links::Follow)?;
+            let pixels = wallpaper::render(&look, wallpaper::Frame::screen((width, height)));
+            wallpaper::save(
+                &folder,
+                name,
+                (width, height),
+                pixels,
+                look.jpeg_quality(),
+                wallpaper::Saving::Smallest,
+            )
+        }
         _ => {
             let paths = Paths::from_env()?;
             match args {
@@ -107,16 +177,68 @@ fn run(args: &[&str]) -> Result<()> {
                 ["list", "--colors"] => print_lines(theme::list_colors(&paths)),
                 ["current"] => print_lines(theme::current(&paths)),
                 ["pick"] => theme::pick(&paths),
-                ["bg", "list"] => {
-                    print_lines(background::list(&paths)?.iter().map(|p| p.display()))
+                ["bg", "list"] => print_lines(background::list(&paths)?.iter().map(|p| shown(p))),
+                ["bg", "list", "--thumbnails"] => {
+                    print_lines(background::list_with_thumbnails(&paths)?)
+                }
+                ["bg", "add", rest @ ..] => {
+                    let (options, named) = match rest.iter().position(|w| *w == "--") {
+                        Some(at) => (&rest[..at], &rest[at + 1..]),
+                        None => {
+                            let at = rest.iter().position(|w| !w.starts_with("--"));
+                            rest.split_at(at.unwrap_or(rest.len()))
+                        }
+                    };
+                    let mut set = false;
+                    let mut links = Links::Follow;
+                    let mut stdin = false;
+                    for option in options {
+                        match *option {
+                            "--set" => set = true,
+                            "--no-symlinks" => links = Links::Refuse,
+                            "--stdin" => stdin = true,
+                            other => {
+                                return Err(Error::usage(format!("bg add: unknown option {other}")))
+                            }
+                        }
+                    }
+                    let kept = if stdin {
+                        if !named.is_empty() {
+                            return Err(Error::usage("bg add --stdin takes no pictures"));
+                        }
+                        vec![background::add_open(
+                            &paths,
+                            picture::standard_input()?,
+                            links,
+                        )?]
+                    } else {
+                        if named.is_empty() {
+                            return Err(Error::usage("bg add takes the pictures to add"));
+                        }
+                        let images: Vec<&Path> = named.iter().map(Path::new).collect();
+                        background::add(&paths, &images, links)?
+                    };
+                    print_lines(kept.iter().map(|p| shown(p)))?;
+                    match kept.first() {
+                        Some(first) if set => background::set(&paths, first),
+                        _ => Ok(()),
+                    }
                 }
                 ["bg", "current"] => {
-                    print_lines(background::current(&paths).iter().map(|p| p.display()))
+                    print_lines(background::current(&paths).iter().map(|p| shown(p)))
                 }
                 ["bg", "set", image] => background::set(&paths, Path::new(image)),
                 ["bg", "next"] => background::next(&paths),
                 ["bg", "pick"] => background::pick(&paths),
                 ["backdrop"] => backdrop::renew(&paths, true),
+                ["sharpen"] => sharp::sharpen_now(&paths),
+                ["sharpen", sizes @ ..] => {
+                    let screens = sizes
+                        .iter()
+                        .map(|size| picture_size(size))
+                        .collect::<Result<Vec<_>>>()?;
+                    sharp::sharpen(&paths, &screens)
+                }
                 ["adaptive"] => theme::adaptive(&paths, None),
                 ["adaptive", choice] => theme::adaptive(&paths, Some(choice)),
                 ["bar", edge, thickness, screen, text, backdrop] => {
@@ -154,6 +276,11 @@ fn run(args: &[&str]) -> Result<()> {
             }
         }
     }
+}
+
+/// A path as a line of a listing.
+fn shown(path: &Path) -> String {
+    printable(&path.display().to_string())
 }
 
 fn print_lines<T: std::fmt::Display>(lines: impl IntoIterator<Item = T>) -> Result<()> {
@@ -205,4 +332,12 @@ fn color(args: &[&str]) -> Result<()> {
             "color takes --all, or a key and an optional fallback",
         )),
     }
+}
+
+/// A picture's size as <width>x<height>.
+fn picture_size(size: &str) -> Result<(u32, u32)> {
+    size.split_once('x')
+        .and_then(|(w, h)| Some((w.parse::<u32>().ok()?, h.parse::<u32>().ok()?)))
+        .filter(|&(w, h)| (16..=16384).contains(&w) && (16..=16384).contains(&h))
+        .ok_or_else(|| Error::usage("the size is <width>x<height>, 16 to 16384 each"))
 }

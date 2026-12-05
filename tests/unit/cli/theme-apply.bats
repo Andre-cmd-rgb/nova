@@ -14,7 +14,8 @@ setup() {
   export DBUS_SESSION_BUS_ADDRESS=unix:path=/nonexistent
   write_file "$XDG_STATE_HOME/nova/current/theme/colors.toml" 'background = "#ffffff"'
   mkdir -p "$SCRATCH/bin" "$HOME"
-  stub nova-theme 'echo light'
+  # greeter-copy, a stand-in: the file the link names, as it is.
+  stub nova-theme 'if [[ $1 == greeter-copy ]]; then cat -- "$2"; else echo light; fi'
   stub gsettings
   export PATH="$SCRATCH/bin:$PATH"
 }
@@ -175,22 +176,6 @@ printf "%s\n" "$out"'
   [ "$(cat "$XDG_CONFIG_HOME/gtk-3.0/gtk.css")" = 'new three' ]
 }
 
-@test "the GTK portal is left running while an app keeps the screen on through it" {
-  # The portal holds a Flatpak or GTK 4 player's request on nova-sessiond,
-  # which lets go of it as the portal leaves the bus.
-  gtk3_css_at '2026-11-02 10:00'
-  portal_started 'Sun 2026-11-01 10:00:00.000000 UTC'
-  write_file "$XDG_RUNTIME_DIR/nova/idle-inhibitors" $'org.example.Player\tPlaying video\n'
-  run "$REPO_ROOT/src/cli/bin/nova-theme-apply" gtk portal
-  [ "$status" -eq 0 ]
-  [ "$(restarts)" -eq 0 ]
-  grep -q 'color-scheme prefer-light' "$CALLS"
-  # Let go: the next change starts it again.
-  rm "$XDG_RUNTIME_DIR/nova/idle-inhibitors"
-  run "$REPO_ROOT/src/cli/bin/nova-theme-apply" gtk portal
-  [ "$(restarts)" -eq 1 ]
-}
-
 @test "a GTK portal that does not run is not started" {
   gtk3_css_at '2026-11-02 10:00'
   stub systemctl "case \$* in *' show '*) printf 'ActiveState=inactive\nExecMainStartTimestamp=\n' ;; esac"
@@ -235,6 +220,24 @@ printf "%s\n" "$out"'
   [ "$status" -eq 0 ]
   grep -q '^hyprctl -j clients' "$CALLS"
   [ "$(restarts)" -eq 0 ]
+}
+
+# An app's dialog asked for and not yet shown: GTK's portal holds a request
+# object for it, which a restart would answer with an error.
+@test "the GTK portal is left running while a dialog of it is asked for" {
+  gtk3_css_at '2026-11-02 10:00'
+  portal_started 'Sun 2026-11-01 10:00:00.000000 UTC'
+  stub hyprctl "echo '[]'"
+  stub busctl "printf '%s\n' / /org/freedesktop/portal/desktop /org/freedesktop/portal/desktop/request/1_42/t1"
+  HYPRLAND_INSTANCE_SIGNATURE=test run "$REPO_ROOT/src/cli/bin/nova-theme-apply" portal
+  [ "$status" -eq 0 ]
+  grep -qx 'busctl --user --list tree org.freedesktop.impl.portal.desktop.gtk' "$CALLS"
+  [ "$(restarts)" -eq 0 ]
+  # Answered, the request is gone, and the portal starts again.
+  stub busctl "printf '%s\n' / /org/freedesktop/portal/desktop"
+  HYPRLAND_INSTANCE_SIGNATURE=test run "$REPO_ROOT/src/cli/bin/nova-theme-apply" portal
+  [ "$status" -eq 0 ]
+  [ "$(restarts)" -eq 1 ]
 }
 
 @test "no window gets title-bar buttons" {
@@ -536,6 +539,78 @@ argv() { grep -vE '^[[:space:]]*//' "$1" | sed -E 's/,([[:space:]]*\})/\1/' | jq
   [ "$status" -eq 0 ]
   [ ! -e "$NOVA_GREETER_DIR/backdrop.ppm" ]
   [ "$(ls -A "$NOVA_GREETER_DIR" | sort | tr '\n' ' ')" = 'background colors.toml ' ]
+}
+
+# The background is copied for the greeter only through nova-theme's checks
+# (greeter-copy: no link an app could have made, a picture): one an app turned
+# into a link to an SSH key, or that is no picture, is refused, and the
+# greeter keeps no older copy either, nor of one whose link names nothing
+# now, a picture deleted (src/theme/tests/cli.rs has the checks).
+@test "the greeter's background is copied through nova-theme's checks, and one refused or gone leaves none" {
+  export NOVA_GREETER_DIR=$SCRATCH/greeter
+  mkdir -p "$NOVA_GREETER_DIR"
+  stub getent "echo \"user:x:$UID:$UID::$HOME:/bin/bash\""
+  write_file "$SCRATCH/photo.jpg" 'a photo'
+  ln -s "$SCRATCH/photo.jpg" "$XDG_STATE_HOME/nova/current/background"
+  run "$REPO_ROOT/src/cli/bin/nova-theme-apply" greeter
+  [ "$status" -eq 0 ]
+  grep -qx "nova-theme greeter-copy $XDG_STATE_HOME/nova/current/background" "$CALLS"
+  [ "$(cat "$NOVA_GREETER_DIR/background")" = 'a photo' ]
+
+  stub nova-theme 'if [[ $1 == greeter-copy ]]; then echo "nova-theme: $2: a link, which is not followed here" >&2; exit 1; fi; echo light'
+  run "$REPO_ROOT/src/cli/bin/nova-theme-apply" greeter
+  [ "$status" -eq 0 ]
+  [ ! -e "$NOVA_GREETER_DIR/background" ]
+  [ "$(ls -A "$NOVA_GREETER_DIR")" = colors.toml ]
+  [[ $output == *"a link, which is not followed here"* ]]
+
+  stub nova-theme 'if [[ $1 == greeter-copy ]]; then cat -- "$2"; exit; fi; echo light'
+  run "$REPO_ROOT/src/cli/bin/nova-theme-apply" greeter
+  [ "$(cat "$NOVA_GREETER_DIR/background")" = 'a photo' ]
+  rm "$SCRATCH/photo.jpg"
+  run "$REPO_ROOT/src/cli/bin/nova-theme-apply" greeter
+  [ "$status" -eq 0 ]
+  [ ! -e "$NOVA_GREETER_DIR/background" ]
+}
+
+# A copy of Nova's wallpaper drawn for the screens is mirrored as the
+# installed picture it was drawn from (greeter-copy swaps one for the other):
+# so the cache losing the copy leaves the greeter that picture, its link
+# asked about though it names nothing now. A picture deleted still leaves
+# none, and says nothing of it.
+@test "the greeter keeps Nova's wallpaper when the cache loses its copy for the screens" {
+  export NOVA_GREETER_DIR=$SCRATCH/greeter
+  mkdir -p "$NOVA_GREETER_DIR"
+  stub getent "echo \"user:x:$UID:$UID::$HOME:/bin/bash\""
+  local installed=$SCRATCH/share/nova/wallpapers/nord.jpg
+  local copy=$HOME/.cache/nova/wallpapers/nord-3840x2400-2400-0.jpg
+  write_file "$installed" 'nord as installed'
+  write_file "$copy" 'nord drawn for the screens'
+  ln -s "$copy" "$XDG_STATE_HOME/nova/current/background"
+  # greeter-copy, a stand-in for its swap: a link to a copy gives the
+  # installed picture, whether the copy is there or not.
+  stub nova-theme "if [[ \$1 == greeter-copy ]]; then
+    if [[ \$(readlink -- \"\$2\") == \"$HOME/.cache/nova/wallpapers/\"* ]]; then cat -- \"$installed\"; else cat -- \"\$2\"; fi
+    exit
+  fi
+  echo light"
+  run "$REPO_ROOT/src/cli/bin/nova-theme-apply" greeter
+  [ "$status" -eq 0 ]
+  [ "$(cat "$NOVA_GREETER_DIR/background")" = 'nord as installed' ]
+
+  rm "$copy"
+  : >"$CALLS"
+  run "$REPO_ROOT/src/cli/bin/nova-theme-apply" greeter
+  [ "$status" -eq 0 ]
+  grep -qx "nova-theme greeter-copy $XDG_STATE_HOME/nova/current/background" "$CALLS"
+  [ "$(cat "$NOVA_GREETER_DIR/background")" = 'nord as installed' ]
+  [ "$output" = "" ]
+
+  ln -sfn "$SCRATCH/photo.jpg" "$XDG_STATE_HOME/nova/current/background"
+  run "$REPO_ROOT/src/cli/bin/nova-theme-apply" greeter
+  [ "$status" -eq 0 ]
+  [ ! -e "$NOVA_GREETER_DIR/background" ]
+  [ "$output" = "" ]
 }
 
 # The greeter runs as a user of its own: what is mirrored for it is readable

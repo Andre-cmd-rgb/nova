@@ -42,6 +42,20 @@ ShellRoot {
     return found
   }
 
+  readonly property string longPath: "“Photos” asks to use a picture in ~/.var/app/org.example.Photos/" + "cache/".repeat(16) + "x as the background: “x.jpg”."
+
+  // The item that shows <text>, or null.
+  function shownItem(text) {
+    var found = null
+    function walk(item) {
+      if (!item || !item.visible || found) return
+      if (item.text === text) found = item
+      for (var i = 0; i < item.children.length; i++) walk(item.children[i])
+    }
+    if (surface()) walk(surface().contentItem)
+    return found
+  }
+
   function shownText(text) {
     var found = false
     function walk(item) {
@@ -180,6 +194,7 @@ ShellRoot {
         check(shownText("Pair with “Pixel 8”") && shownText("Does “Pixel 8” show this code?") && shownText("Pair") && shownText("Cancel"),
           "then the next: a code to compare, and the answers Cancel and the duty's")
         check(inputs().length === 0, "a yes or no has no field")
+        check(prompts.choice === 1, "and starts on the duty's answer, which grants no app anything")
         prompts.choose(1)
       },
       function () { return test.heardB.length === 1 },
@@ -213,6 +228,10 @@ ShellRoot {
         check(m(JSON.stringify({ type: "ask", toggles: [{ id: "choice" }, { id: "t", value: true }] })).toggles.map(function (t) { return t.id + t.value }).join() === "ttrue",
           "a switch may not take the choice's name")
         check(m('{"type":"ask","alone":true}').alone === false && m('{"type":"ask"}').cancel === "Cancel", "a message needs its one answer; Cancel is Cancel unless the duty says")
+        check(m('{"type":"ask","grants":true}').grants === true && m('{"type":"ask","grants":"yes"}').grants === false && m('{"type":"ask"}').grants === false,
+          "an answer grants an app something only when the duty says so")
+        check(m(JSON.stringify({ type: "ask", grants: true, fields: [{ id: "a" }] })).fields.length === 0 && m(JSON.stringify({ type: "ask", fields: [{ id: "a" }] })).fields.length === 1,
+          "a question that grants an app something has no field")
         dutyA.connected = true
       },
       function () { return dutyA.connected },
@@ -254,6 +273,23 @@ ShellRoot {
       function () { return test.heardA.length === 6 },
       function () {
         check(test.heardA[5] === '{"type":"answer","values":{}}', "and Escape gives it")
+        say(dutyA, { type: "done" })
+      },
+      function () { return !dutyA.connected },
+      function () { dutyA.connected = true },
+      function () { return dutyA.connected },
+      function () {
+        say(dutyA, { type: "ask", glyph: "picture", title: "Set as Background", text: test.longPath, code: "", fields: [], accept: "Set Background" })
+      },
+      function () { return cardShown() && shownItem(test.longPath) !== null },
+      function () {
+        var words = shownItem(test.longPath)
+        check(words.lineCount > 1 && words.contentWidth <= words.width + 1, "a long folder with no space in it wraps inside the card")
+        prompts.cancel()
+      },
+      function () { return test.heardA.length === 7 },
+      function () {
+        check(test.heardA[6] === '{"type":"cancel"}', "and Cancel says no")
       }
     ]
     next.start()

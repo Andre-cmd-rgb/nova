@@ -17,6 +17,7 @@
 //   printing         a printer out of paper or jammed, and a held job's password on the card, while jobs are queued
 //   batch-jobs       builds, compilers and encodes step back while something waits for a CPU
 //   camera-watch     which apps hold a camera, for the shell's privacy indicator
+//   file-chooser     the desktop portal: files to open and save, Set as Background, what apps hold off
 //
 // A duty that fails says why and starts again after a pause, longer each time
 // in a row; the others go on meanwhile. One with nothing to do here (no
@@ -34,7 +35,13 @@ mod exchange;
 mod filechooser;
 mod hypr;
 mod idle;
+mod inhibit;
 mod keyring;
+// What a picture is, as nova-theme holds one to before it copies it, and what
+// of a name shows as itself: the same file, so that no card asks about a
+// picture it would refuse, and the card and a copy's name show a name alike.
+#[path = "../../../theme/src/kind.rs"]
+mod kind;
 mod pinentry;
 mod printing;
 mod prompt;
@@ -44,6 +51,7 @@ mod sleep;
 #[cfg(test)]
 mod testing;
 mod trayquit;
+mod wallpaper;
 
 use std::ffi::c_int;
 use std::thread;
@@ -123,7 +131,8 @@ fn provide_share_picker() {
 
 fn main() {
     // The same program answers for gpg-agent, for the screen-sharing portal,
-    // for mobile-data's SIM PIN and for a tray icon's Quit under other names:
+    // for mobile-data's SIM PIN, for a tray icon's Quit and for the file
+    // picker Nova's own programs open, under other names:
     // one copy of the card's and the bus's code, and no program more to keep
     // in memory.
     let called = std::env::args_os()
@@ -135,6 +144,7 @@ fn main() {
         Some("nova-share-picker") => std::process::exit(share::main()),
         Some("nova-sim-pin") => std::process::exit(simpin::main()),
         Some("nova-tray-quit") => std::process::exit(trayquit::main()),
+        Some("nova-file-picker") => std::process::exit(filechooser::main()),
         _ => {}
     }
     let ctx = match Context::from_env() {

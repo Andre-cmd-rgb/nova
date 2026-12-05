@@ -1,6 +1,6 @@
 //! Small filesystem and encoding helpers.
 
-use std::fs::{self, File};
+use std::fs::{self, File, TryLockError};
 use std::io::{self, ErrorKind};
 use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
@@ -8,11 +8,11 @@ use std::process;
 
 use crate::error::{Context, Result};
 
-/// The image types the background and the picker can show.
+/// The image types the background and the picker can show (no BMP, which
+/// libvips here cannot read).
 pub fn is_image(path: &Path) -> bool {
     path.extension().and_then(|e| e.to_str()).is_some_and(|e| {
-        ["jpg", "jpeg", "png", "webp", "gif", "bmp", "svg"]
-            .contains(&e.to_ascii_lowercase().as_str())
+        ["jpg", "jpeg", "png", "webp", "gif", "svg"].contains(&e.to_ascii_lowercase().as_str())
     })
 }
 
@@ -83,8 +83,9 @@ pub fn images_in(dir: &Path) -> Vec<PathBuf> {
     let mut images: Vec<PathBuf> = entries
         .filter_map(|e| e.ok().map(|e| e.path()))
         .filter(|p| is_image(p) && p.is_file())
-        // Picker rows are tab and newline separated text.
-        .filter(|p| p.to_str().is_some_and(|s| !s.contains(['\t', '\n'])))
+        // Picker rows and `bg list` are lines of tab-separated text, read in
+        // a terminal too: no tab, line break or escape in a name.
+        .filter(|p| p.to_str().is_some_and(|s| !s.chars().any(char::is_control)))
         .collect();
     images.sort();
     images
@@ -99,6 +100,19 @@ pub fn lock(path: &Path) -> Result<File> {
     let file = File::create(path).context(path.display())?;
     file.lock().context(path.display())?;
     Ok(file)
+}
+
+/// As lock(), without waiting: none while another holds it.
+pub fn try_lock(path: &Path) -> Result<Option<File>> {
+    if let Some(dir) = path.parent() {
+        fs::create_dir_all(dir).context(dir.display())?;
+    }
+    let file = File::create(path).context(path.display())?;
+    match file.try_lock() {
+        Ok(()) => Ok(Some(file)),
+        Err(TryLockError::WouldBlock) => Ok(None),
+        Err(TryLockError::Error(e)) => Err(e).context(path.display()),
+    }
 }
 
 pub fn base64(bytes: &[u8]) -> String {

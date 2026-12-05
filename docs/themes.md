@@ -14,7 +14,7 @@ nova theme set nord      # use one
 nova theme current       # the one in use
 ```
 
-Nova has twelve: `adaptive`, `catppuccin`, `catppuccin-latte`, `everforest`, `flexoki-light`, `gruvbox`, `kanagawa`, `miasma`, `nord`, `rose-pine`, `tokyo-night` and `white` (the one a new install starts with).
+Nova has twelve: `adaptive`, `catppuccin` (the one a new install starts with), `catppuccin-latte`, `everforest`, `flexoki-light`, `gruvbox`, `kanagawa`, `miasma`, `nord`, `rose-pine`, `tokyo-night` and `white`. Each comes with its own wallpaper.
 
 A theme reaches, at once:
 
@@ -44,14 +44,24 @@ nova theme palette photo.jpg     # the palette a photo would give, changing noth
 
 ## Backgrounds
 
-Each theme offers its own backgrounds, your photos in `~/.config/nova/backgrounds/<theme>/` for that theme alone, and those in `~/.config/nova/backgrounds/` for every theme. Change it in Settings → Appearance, Super+Ctrl+Space, or:
+Every theme has Nova's own wallpaper, drawn in its colors: seven capsules of thick glass fanning out like the rays of a star, the middle one tallest, the theme's colors going from one end to the other. On a dark theme each glows from inside, pale near its top and deep at its foot; on a light one the ground shows through the tinted glass, and each casts a soft shadow in its color. A theme shows its own until you pick another picture.
+
+Nova's wallpapers come at 3840x2400, and the shell shows a picture scaled to fill your screen and cropped to its shape: the fan stays whole, clear of the bar, on screens from 4:3 to 21:9. When one of them is the background and your screens are another size, it is drawn again for them in the background, at the lowest priority, and shown in its place a moment later, so it stays sharp on any screen. You never wait for it, and nothing moves: the fan is as large and where it was, only sharper. On a screen wider than 21:9, or turned on its side, the copy draws the fan smaller, so that it is whole. With several screens it is drawn as large as the screen that needs the most pixels needs: the shell shows one picture on all of them, each scaled to fill it and cropped to its own shape, and each shows the fan as it would alone. Plugging a screen in or taking one away, or changing one's resolution or turning it in Settings, draws it again. The copies are kept in `~/.cache/nova/wallpapers`, the one in use for each theme and, until the next is shown, the one before it; emptying that folder does no harm. `nova theme sharpen` draws it for the screens as they are, if it is not drawn already, and says what it does.
+
+- **Settings → Appearance** shows Nova's wallpapers, the theme's own first, then your pictures. Click one to use it. **Add…** copies pictures into `~/Pictures/Wallpapers` from anywhere and uses the first.
+- **Set as Background** in Files, the image viewer or any other app does the same: the picture is copied into `~/Pictures/Wallpapers` and becomes the background. Every time, a card first says which app asks, the folder the picture is in and its name, and nothing is set unless you say yes. An app can name any picture you can read, such as a scan in Documents or another app's files, so the card says where it really is. No, closing the card, or leaving it for two minutes sets nothing. Only a picture is copied (a JPEG, PNG, GIF, WebP or SVG, up to 256 MB), never through a link (a linked file, a linked folder on the way to it, or a Wallpapers folder that is a link), and no file is written over.
+- **Super+Ctrl+Space**, the menu's Style → Background, or a double click on the desktop opens the background picker, with the same pictures side by side.
 
 ```sh
-nova theme bg next             # the next one
-nova theme bg set ~/photo.jpg  # this image
+nova theme bg add --set ~/Downloads/sea.jpg   # copy it into ~/Pictures/Wallpapers and use it
+nova theme bg set ~/photo.jpg                 # use a picture where it is
+nova theme bg next                            # the next one
+nova theme bg list                            # all of them
 ```
 
-Each theme remembers its own pick.
+Each theme remembers its own pick. A photo you pick is used by every theme that has no pick of its own; picking a theme's own wallpaper again lets every theme show its own. Nova's wallpapers are in `/usr/share/nova/wallpapers`, in a package of their own (`nova-wallpapers`), which an update downloads only when they change, and an update never touches your pictures. If the picture in use is deleted, the theme shows its own again at the next login. Pictures in `~/.config/nova/backgrounds/` (every theme) and `~/.config/nova/backgrounds/<theme>/` (that theme alone) are offered too.
+
+The lock screen shows the background, blurred; it has no picture of its own, so an app that asks to set only the lock screen's is told no. The login screen shows it too, from a copy every user can read, so a background reached through a link an app could have made shows there as a flat colour: a link inside `~/Pictures` (a linked picture, or a `Wallpapers` that is a link) is not followed for it, nor is one in another folder of yours that apps may be given. Links are followed where an app with ordinary access can't make one: `~/Pictures` itself a link to a data drive, links in `~/.config` (a dotfile manager's), and the system's own. A Flatpak given `home` or `xdg-config` can make links in `~` and `~/.config` too, but such an app already has your account: it can add a program that starts at every login.
 
 ## A see-through bar
 
@@ -80,6 +90,14 @@ mkdir -p ~/.config/nova/themes
 cp -r /usr/share/nova/themes/nord ~/.config/nova/themes/my-theme
 nova theme set my-theme      # again after each edit of its colors.toml
 ```
+
+Nova's wallpaper takes the colors its `wallpaper` line names, palette keys or `#rrggbb` colors from left to right (`wallpaper = "cyan blue accent magenta"` when there is none). On a dark background each glass glows as vivid as the palette is: a palette of light, clear colors as colorful as the screen allows, a muted one (dark shades, greyish colors) no more colorful than its own colors, where its glass overlaps too, so it reads muted. On a light background the glass is tinted in full color, as the light through it pales it. A grey stays grey, as clear or smoked glass. To draw it for your theme, at your screen's size:
+
+```sh
+nova theme wallpaper ~/.config/nova/themes/my-theme/colors.toml ~/Pictures/Wallpapers/my-theme.jpg 2560x1600
+```
+
+A `.jpg` is saved as Nova's own are, at quality 95 (97 on a light ground) with its colors at full resolution; a `.png` is lossless and about ten times larger.
 
 A theme may also bring files ready-made: `shell.toml` for the shell's look, `icons.theme` for an icon set, `backgrounds/`, or an app's own file (`foot.ini`, `hyprland.lua`) used instead of the one Nova renders. Templates of your own go in `~/.config/nova/templates/<file>.tpl`; a session starts with `nova theme refresh`, which renders the theme again when a template or a theme file changed since it was set, and you can run it yourself after editing one. `nova theme color <key>` prints one color of the theme in use, `nova theme color --all` all of them.
 

@@ -1,0 +1,49 @@
+# Maintainer: Andre-cmd-rgb <https://github.com/Andre-cmd-rgb/nova>
+#
+# Nova's wallpapers: the picture drawn for each of its themes, in the theme's
+# colors, by the theme engine (src/theme/src/wallpaper.rs), saved by vips as
+# /usr/share/nova/wallpapers/<theme>.jpg (theme/wallpapers/render). Twelve
+# pictures at 3840x2400 are 9 MB that do not compress: in the nova package,
+# every update of Nova downloaded them again. In a package of their own, whose
+# version comes from the commits to what they are drawn from (pkgver below),
+# an update downloads them only when that changed. nova depends on it.
+#
+# Source: this repository, as packaging/nova/PKGBUILD has it (NOVA_SOURCE).
+
+pkgname=nova-wallpapers
+pkgver=0
+pkgrel=1
+pkgdesc="Nova's wallpapers, one drawn for each of its themes"
+arch=(any)
+url='https://github.com/Andre-cmd-rgb/nova'
+license=(MIT)
+makedepends=(
+  git            # pkgver() and the VCS source
+  libvips        # vips: the pictures saved as JPEGs
+  rust           # the theme engine, which draws them
+)
+options=(!debug)
+_repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." 2>/dev/null && pwd)
+source=("nova::${NOVA_SOURCE:-git+file://$_repo}")
+sha256sums=(SKIP)
+# <UTC day of the last commit to what they are drawn from>.<how many commits
+# to it>, from the checkout's history: theme/wallpapers/version says which
+# files, and nova's package() asks for at least the version it gives.
+pkgver() {
+  nova/theme/wallpapers/version
+}
+
+build() {
+  cd nova
+  export CARGO_TARGET_DIR=target
+  cargo build --release --frozen -p nova-theme
+  theme/wallpapers/render target/release/nova-theme wallpapers
+}
+
+package() {
+  cd nova
+  install -Dm644 -t "$pkgdir/usr/share/nova/wallpapers" wallpapers/*.jpg
+  install -Dm644 LICENSE -t "$pkgdir/usr/share/licenses/$pkgname/"
+}
+
+# vim:set ts=2 sw=2 et:

@@ -30,6 +30,7 @@ use nova_sd::poll::{poll, sooner};
 use nova_sd::{Bus, Interface, Message, Slot, Value, NAME_QUEUE};
 
 use crate::common::{remove, write_atomically, Context};
+use crate::kind::as_shown;
 use crate::{debug, say};
 
 pub const DUTY: &str = "idle-inhibitors";
@@ -41,13 +42,11 @@ pub fn listing(ctx: &Context) -> PathBuf {
     ctx.runtime.join("idle-inhibitors")
 }
 
-/// An app's words as one plain line: no tabs, newlines or control codes, at
-/// most <limit> characters.
+/// An app's words as one plain line, at most <limit> characters: a space for
+/// what would not show as itself (a tab, a line break, a mark that turns text
+/// around; kind.rs's rule, the one the portal's card and a copy's name keep).
 pub fn one_line(text: &str, limit: usize) -> String {
-    let clean: String = text
-        .chars()
-        .map(|c| if printable(c) { c } else { ' ' })
-        .collect();
+    let clean: String = text.chars().map(|c| as_shown(c).unwrap_or(' ')).collect();
     clean
         .split_whitespace()
         .collect::<Vec<_>>()
@@ -55,18 +54,6 @@ pub fn one_line(text: &str, limit: usize) -> String {
         .chars()
         .take(limit)
         .collect()
-}
-
-/// What Python's str.isprintable() lets through, near enough: no control
-/// codes, no invisible formatting (direction marks, zero widths), nothing
-/// private or unassigned that would show as a box, no separators but the space.
-fn printable(c: char) -> bool {
-    !(c.is_control()
-        || (c.is_whitespace() && c != ' ')
-        || matches!(c as u32,
-            0xAD | 0x600..=0x605 | 0x61C | 0x6DD | 0x70F | 0x180E | 0x200B..=0x200F | 0x202A..=0x202E
-            | 0x2060..=0x206F | 0xFEFF | 0xFFF9..=0xFFFB | 0xE000..=0xF8FF | 0xF0000..=0x10FFFF
-            | 0xE0001 | 0xE0020..=0xE007F))
 }
 
 /// The requests held now, in the order they came: cookie, sender, app, reason.

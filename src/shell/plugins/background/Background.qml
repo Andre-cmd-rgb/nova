@@ -33,6 +33,8 @@ Item {
   property string incoming: ""
   property bool settling: false
   property real progress: 1
+  // Each screen's desktop.
+  readonly property alias desktops: screens
 
   // Each change has a number, and comes in once, started by the first
   // screen to have the new image ready.
@@ -44,6 +46,9 @@ Item {
   property bool themeWaiting: false
   property string waitingColors: ""
   property string waitingShell: ""
+
+  // The picture shown that could not be read, looked for again once.
+  property string lostFor: ""
 
   function readLink() {
     if (!linkReader.running) linkReader.running = true
@@ -102,6 +107,38 @@ Item {
     outgoing = ""
     progress = 1
     takeTheme()
+  }
+
+  // The old picture under a change could not be read (deleted meanwhile):
+  // the new one is shown at once, with nothing to come in over.
+  function revealAtOnce() {
+    if (!incoming || progress >= 1) return
+    reveal.stop()
+    revealed = serial
+    takeTheme()
+    progress = 1
+    show(chosenFinal || incoming)
+    settling = true
+    settle()
+  }
+
+  // The picture shown, by <source>, could not be read again (a copy pruned,
+  // a cache emptied): what the link names if it can be read, else Nova's for
+  // the theme (the first `nova-theme bg list` offers), shown at once. If
+  // that one cannot be read either, or there is none, nothing is shown
+  // until the next change.
+  function lost(source) {
+    if (incoming || recovering.running || String(source) !== String(shownSource)) return
+    if (lostFor === shown) {
+      show("")
+      return
+    }
+    lostFor = shown
+    recovering.running = true
+  }
+
+  function found() {
+    lostFor = ""
   }
 
   function bringWithTheme(from, path, final, colorsB64, shellB64) {
@@ -163,6 +200,20 @@ Item {
     }
   }
 
+  Process {
+    id: recovering
+    // The link's picture, or the first nova-theme offers: Nova's for the theme.
+    command: ["sh", "-c", "readlink -e -- \"$1\" || nova-theme bg list | head -n 1", "sh", background.link]
+    stdout: StdioCollector {
+      onStreamFinished: {
+        const path = text.trim()
+        if (background.incoming) return
+        if (path) background.bring("", path, path, true, true)
+        else background.show("")
+      }
+    }
+  }
+
   IpcHandler {
     target: "background"
 
@@ -172,6 +223,12 @@ Item {
 
     function set(path: string): void {
       background.bring("", path, path, false, false)
+    }
+
+    // The same picture drawn anew (Nova's wallpaper at the screens' size,
+    // or as installed again): shown at once, with no band to bring it in.
+    function swap(path: string): void {
+      background.bring("", path, path, true, false)
     }
 
     function themeTransition(fromPath: string, path: string, finalPath: string, colorsB64: string, shellB64: string): void {

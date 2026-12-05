@@ -20,6 +20,8 @@ use crate::image::Pixels;
 use crate::palette::Palette;
 use crate::paths::Paths;
 use crate::picker;
+use crate::picture;
+use crate::sharp;
 use crate::template;
 
 /// "Tokyo Night" and "tokyo-night" name the same theme.
@@ -230,27 +232,42 @@ pub fn adaptive(paths: &Paths, choice: Option<&str>) -> Result<()> {
     }
 }
 
-/// The colors.toml the adaptive theme takes from `image`.
+/// The colors.toml the adaptive theme takes from `image`, which the user
+/// names (`nova-theme palette`): its links followed.
 pub fn palette_from(paths: &Paths, image: &Path, mode: Option<Mode>) -> Result<String> {
-    let pixels = Pixels::load(paths, image, SAMPLE_SIZE)?;
+    Ok(palette_text(
+        &Pixels::load(paths, image, SAMPLE_SIZE)?,
+        image,
+        mode,
+    ))
+}
+
+fn palette_text(pixels: &Pixels, image: &Path, mode: Option<Mode>) -> String {
     let palette = adaptive::Palette::from_reading(&adaptive::read(&pixels.rgb, mode));
     let setting = mode.map_or("auto", Mode::name);
-    Ok(format!(
+    format!(
         "{}adaptive = \"{setting}\"\n",
         palette.to_toml(&format!(
             "The adaptive theme's colors, taken from\n{}",
             image.display()
         ))
-    ))
+    )
 }
 
-/// The same, kept by the image's path, size and time, so that a photo is
-/// read once: Settings shows the theme's colors each time it opens.
+/// The colors the adaptive theme takes from its photo, `image`, kept by the
+/// photo's path, size and time, so that a photo is read once: Settings shows
+/// the theme's colors each time it opens. The theme's colors are mirrored
+/// for the login screen, which all can read, so the photo is opened as the
+/// greeter's copy of the background is (picture::named_by): no link an app
+/// could have made is followed to it, and what is read is what was checked.
 fn adaptive_colors(paths: &Paths, image: &Path, mode: Option<Mode>) -> Result<String> {
-    let (size, mtime, nsec) =
-        fs::metadata(image).map_or((0, 0, 0), |m| (m.size(), m.mtime(), m.mtime_nsec()));
+    let picture = picture::named_by(paths, image)?;
+    let real = picture.real.clone();
+    let (size, mtime, nsec) = picture
+        .metadata()
+        .map_or((0, 0, 0), |m| (m.size(), m.mtime(), m.mtime_nsec()));
     let hash = fsutil::fnv1a(&[
-        image.as_os_str().as_encoded_bytes(),
+        real.as_os_str().as_encoded_bytes(),
         &size.to_le_bytes(),
         &mtime.to_le_bytes(),
         &nsec.to_le_bytes(),
@@ -262,7 +279,8 @@ fn adaptive_colors(paths: &Paths, image: &Path, mode: Option<Mode>) -> Result<St
     if let Ok(text) = fs::read_to_string(&kept) {
         return Ok(text);
     }
-    let text = palette_from(paths, image, mode)?;
+    let pixels = Pixels::load_checked(paths, picture, SAMPLE_SIZE)?;
+    let text = palette_text(&pixels, image, mode);
     if fs::create_dir_all(&dir).is_ok() {
         let _ = write_atomic(&kept, &text);
     }
@@ -273,7 +291,7 @@ fn adaptive_colors(paths: &Paths, image: &Path, mode: Option<Mode>) -> Result<St
 /// background chosen for it. The wordmark is not one: it is drawn in the
 /// theme's own colors.
 fn photo_for(paths: &Paths, name: &str) -> Option<PathBuf> {
-    let image = background::chosen(paths, name)?;
+    let image = background::for_theme(paths, name)?;
     let rendered = fs::canonicalize(paths.rendered()).ok();
     let inside = image.starts_with(paths.theme())
         || fs::canonicalize(&image)
@@ -351,6 +369,11 @@ pub fn set(paths: &Paths, requested: &str) -> Result<()> {
     for dir in [paths.current(), rendered.clone()] {
         fs::create_dir_all(&dir).context(dir.display())?;
     }
+    // The screens' size, asked of Hyprland before the lock is taken and only
+    // for one of Nova's wallpapers, for which a copy drawn at that size is
+    // shown (crate::sharp).
+    let screens =
+        background::for_theme(paths, &name).and_then(|image| sharp::screens_for(paths, &image));
     let lock = fsutil::lock(&paths.lock_file())?;
 
     let mut stage = Stage::create(&rendered, &name)?;
@@ -394,9 +417,12 @@ pub fn set(paths: &Paths, requested: &str) -> Result<()> {
         }
     }
 
-    // Paths go through current/theme, so they survive the next render.
+    // Paths go through current/theme, so they survive the next render. Nova's
+    // wallpaper is shown drawn at the screens' size, if it has been already;
+    // if not, it is drawn in the background once the switch is done.
     let background =
-        background::chosen(paths, &name).unwrap_or_else(|| link.join("backgrounds/nova.svg"));
+        background::for_theme(paths, &name).unwrap_or_else(|| link.join("backgrounds/nova.svg"));
+    let background = sharp::sharpest(paths, &background, screens.as_deref());
     replace_symlink(&background, &paths.background())?;
 
     let colors = base64(&fs::read(link.join("colors.toml")).context("colors.toml")?);
@@ -423,6 +449,7 @@ pub fn set(paths: &Paths, requested: &str) -> Result<()> {
     if let Ok(mut child) = transition {
         let _ = child.wait();
     }
+    sharp::start(paths, screens, false);
     let _ = Command::new("nova-hook")
         .args(["theme-set", &name])
         .stdin(Stdio::null())
@@ -484,19 +511,31 @@ fn files_under(dir: &Path, out: &mut Vec<PathBuf>) {
 /// The theme in use, rendered and applied again when what it is made from
 /// has changed since: Nova's templates or the theme after an update of Nova,
 /// or the user's own. Run as the session starts (data/hypr/autostart.lua), so
-/// that a new template reaches a theme set before it. With no theme set, a
-/// theme no longer installed, or a render up to date, nothing is done.
+/// that a new template reaches a theme set before it. So is a theme whose
+/// background is gone (a picture deleted from ~/Pictures/Wallpapers): set
+/// again, it takes the one it would have without that pick, rather than
+/// leaving the desktop empty. With no theme set, a theme no longer
+/// installed, or a render up to date, nothing is done.
 pub fn refresh(paths: &Paths) -> Result<()> {
     let Some(name) = current(paths) else {
         return Ok(());
     };
+    let background = paths.background();
+    // A copy of Nova's wallpaper gone with the cache is not a background
+    // gone: the installed picture takes its place, and it is drawn again.
+    sharp::mend(paths);
+    let gone = fs::symlink_metadata(&background).is_ok() && fs::metadata(&background).is_err();
     let kept = fs::read_to_string(paths.theme().join(MADE_FROM)).unwrap_or_default();
-    if sources(paths, &name).is_empty() || kept == made_from(paths, &name) {
+    if sources(paths, &name).is_empty() || (!gone && kept == made_from(paths, &name)) {
         // The render is as it should be; the lock's backdrop is made if it
         // is missing or of another picture (one set by a Nova from before
         // backdrops, or by hand), a moment's work once, and the greeter's
-        // mirror then has it too.
+        // mirror then has it too. Nova's wallpaper is drawn for the screens
+        // if they are new.
         let _ = backdrop::renew(paths, false);
+        if let Ok(shown) = fs::read_link(&background) {
+            sharp::start(paths, sharp::screens_for(paths, &shown), false);
+        }
         return Ok(());
     }
     set(paths, &name)

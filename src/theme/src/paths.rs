@@ -7,7 +7,8 @@ use crate::error::{Error, Result};
 
 /// Where Nova and the user keep theme data.
 pub struct Paths {
-    /// Nova's read-only data: themes/, templates/, wordmark/.
+    pub home: PathBuf,
+    /// Nova's read-only data: themes/, templates/, wordmark/, wallpapers/.
     pub share: PathBuf,
     /// The user's themes/, templates/ and backgrounds/.
     pub config: PathBuf,
@@ -46,6 +47,7 @@ impl Paths {
         };
         let state = xdg("XDG_STATE_HOME", ".local/state");
         Ok(Paths {
+            home: home.clone(),
             share: var("NOVA_PATH").unwrap_or_else(|| PathBuf::from("/usr/share/nova")),
             config: xdg("XDG_CONFIG_HOME", ".config"),
             cache: xdg("XDG_CACHE_HOME", ".cache"),
@@ -76,6 +78,34 @@ impl Paths {
     pub fn lock_file(&self) -> PathBuf {
         self.runtime.join("theme.lock")
     }
+
+    /// Nova's wallpapers, one drawn for each of its themes.
+    pub fn nova_wallpapers(&self) -> PathBuf {
+        self.share.join("wallpapers")
+    }
+
+    /// The user's own wallpapers: Wallpapers in their Pictures folder.
+    pub fn wallpapers(&self) -> PathBuf {
+        let config = self.config.parent().unwrap_or(&self.home);
+        let dirs = fs::read_to_string(config.join("user-dirs.dirs")).unwrap_or_default();
+        pictures(&self.home, &dirs).join("Wallpapers")
+    }
+}
+
+/// The Pictures folder that user-dirs.dirs names, as xdg-user-dir reads it:
+/// `XDG_PICTURES_DIR="$HOME/…"` or an absolute path; ~/Pictures without one.
+fn pictures(home: &Path, dirs: &str) -> PathBuf {
+    dirs.lines()
+        .filter_map(|line| line.trim().strip_prefix("XDG_PICTURES_DIR="))
+        .map(|value| value.trim().trim_matches('"'))
+        .filter_map(|value| match value.strip_prefix("$HOME") {
+            Some(rest) => Some(home.join(rest.trim_start_matches('/'))),
+            None => value.starts_with('/').then(|| PathBuf::from(value)),
+        })
+        // The last one counts. The home itself is no Pictures folder
+        // (xdg-user-dirs' "disabled").
+        .rfind(|dir| dir != home)
+        .unwrap_or_else(|| home.join("Pictures"))
 }
 
 #[cfg(test)]
@@ -100,5 +130,26 @@ mod tests {
             state.join("run")
         );
         assert_eq!(runtime_dir(None, state, owner), state.join("run"));
+    }
+
+    #[test]
+    fn the_pictures_folder_is_the_one_user_dirs_names() {
+        let home = Path::new("/home/a");
+        assert_eq!(pictures(home, ""), home.join("Pictures"));
+        assert_eq!(
+            pictures(
+                home,
+                "# made by xdg-user-dirs\nXDG_PICTURES_DIR=\"$HOME/Bilder\"\n"
+            ),
+            home.join("Bilder")
+        );
+        assert_eq!(
+            pictures(home, "XDG_PICTURES_DIR=\"/data/photos\"\n"),
+            Path::new("/data/photos")
+        );
+        assert_eq!(
+            pictures(home, "XDG_PICTURES_DIR=\"$HOME/\"\n"),
+            home.join("Pictures")
+        );
     }
 }

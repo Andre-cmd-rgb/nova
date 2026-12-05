@@ -9,8 +9,8 @@
 //!
 //!   duty   {"type":"ask","glyph":…,"title":…,"text":…,"code":…,
 //!           "fields":[{"id":…,"label":…,"secret":…,"value":…}],"accept":…,
-//!           "cancel":…,"alone":…,"choices":[{"id":…,"label":…,"detail":…,
-//!           "glyph":…,"section":…}],"chosen":…,
+//!           "cancel":…,"alone":…,"grants":…,"choices":[{"id":…,"label":…,
+//!           "detail":…,"glyph":…,"section":…}],"chosen":…,
 //!           "toggles":[{"id":…,"label":…,"value":…}]}
 //!   shell  {"type":"answer","values":{"<id>":"…"}}, or {"type":"cancel"}
 //!   duty   {"type":"done"}               the card goes
@@ -26,6 +26,7 @@ use std::io::{self, BufRead, BufReader, Read, Write};
 use std::net::Shutdown;
 use std::os::unix::net::UnixStream;
 use std::path::Path;
+use std::time::{Duration, Instant};
 
 use crate::common::Context;
 use nova_sd::json::{self, quote, Json};
@@ -45,6 +46,7 @@ pub enum Glyph {
     Key,
     Keyring,
     Share,
+    Picture,
 }
 
 impl Glyph {
@@ -56,6 +58,7 @@ impl Glyph {
             Glyph::Key => "key",
             Glyph::Keyring => "keyring",
             Glyph::Share => "share",
+            Glyph::Picture => "picture",
         }
     }
 }
@@ -114,7 +117,11 @@ pub struct Toggle {
 /// (a pairing's digits) and <text> under it, the fields, a list to choose
 /// one of (<chosen> at first, else the first) and the switches. With no
 /// field, the card answers with Cancel (in <cancel>'s words, when given) or
-/// <accept>; <alone>, with <accept> only (a message).
+/// <accept>; <alone>, with <accept> only (a message). <accept> is chosen at
+/// first, but Cancel is where it <grants> an app something (a background, a
+/// look at the screen); such a question has no fields, and any are left out
+/// of its line: there Return must give Cancel, and keys typed in a field
+/// would not hold the card longer (the shell leaves them out too).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Ask {
     pub glyph: Glyph,
@@ -125,6 +132,7 @@ pub struct Ask {
     pub accept: String,
     pub cancel: String,
     pub alone: bool,
+    pub grants: bool,
     pub choices: Vec<Choice>,
     pub chosen: String,
     pub toggles: Vec<Toggle>,
@@ -141,6 +149,7 @@ impl Ask {
             accept: String::new(),
             cancel: String::new(),
             alone: false,
+            grants: false,
             choices: Vec::new(),
             chosen: String::new(),
             toggles: Vec::new(),
@@ -151,6 +160,7 @@ impl Ask {
         let fields: Vec<String> = self
             .fields
             .iter()
+            .filter(|_| !self.grants)
             .map(|f| {
                 format!(
                     r#"{{"id":{},"label":{},"secret":{},"value":{}}}"#,
@@ -188,7 +198,7 @@ impl Ask {
             })
             .collect();
         format!(
-            r#"{{"type":"ask","glyph":{},"title":{},"text":{},"code":{},"fields":[{}],"accept":{},"cancel":{},"alone":{},"choices":[{}],"chosen":{},"toggles":[{}]}}"#,
+            r#"{{"type":"ask","glyph":{},"title":{},"text":{},"code":{},"fields":[{}],"accept":{},"cancel":{},"alone":{},"grants":{},"choices":[{}],"chosen":{},"toggles":[{}]}}"#,
             quote(self.glyph.name()),
             quote(&self.title),
             quote(&self.text),
@@ -197,6 +207,7 @@ impl Ask {
             quote(&self.accept),
             quote(&self.cancel),
             self.alone,
+            self.grants,
             choices.join(","),
             quote(&self.chosen),
             toggles.join(",")
@@ -210,7 +221,32 @@ pub type Values = BTreeMap<String, String>;
 /// A dialog on the shell's card, open until done() or dropped.
 pub struct Dialog {
     stream: UnixStream,
-    reader: BufReader<UnixStream>,
+    reader: BufReader<Timed>,
+}
+
+/// The dialog's socket as its answer is read: each read waits only for
+/// what is left until <deadline>, so that an answer that trickles in, a
+/// byte at a time and each within the wait, does not outlast it.
+struct Timed {
+    stream: UnixStream,
+    deadline: Option<Instant>,
+}
+
+impl Read for Timed {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        let left = match self.deadline {
+            Some(deadline) => {
+                let left = deadline.saturating_duration_since(Instant::now());
+                if left.is_zero() {
+                    return Err(io::ErrorKind::TimedOut.into());
+                }
+                Some(left)
+            }
+            None => None,
+        };
+        self.stream.set_read_timeout(left)?;
+        self.stream.read(buf)
+    }
 }
 
 /// Another thread's hold on a dialog, to end it from there (the drive went,
@@ -232,7 +268,10 @@ impl Dialog {
 
     fn open_at(socket: &Path, ask: &Ask) -> io::Result<Dialog> {
         let stream = UnixStream::connect(socket)?;
-        let reader = BufReader::new(stream.try_clone()?);
+        let reader = BufReader::new(Timed {
+            stream: stream.try_clone()?,
+            deadline: None,
+        });
         let mut dialog = Dialog { stream, reader };
         dialog.send(&ask.line())?;
         Ok(dialog)
@@ -249,6 +288,17 @@ impl Dialog {
     /// What was typed, once the card is answered; none when it was
     /// cancelled, or the dialog ended.
     pub fn answer(&mut self) -> Option<Values> {
+        self.answer_by(None)
+    }
+
+    /// The answer, as answer() gives it, if it comes within <wait>; none
+    /// after that, the card left for the caller to end (dropping it does).
+    pub fn answer_within(&mut self, wait: Duration) -> Option<Values> {
+        self.answer_by(Some(Instant::now() + wait))
+    }
+
+    fn answer_by(&mut self, deadline: Option<Instant>) -> Option<Values> {
+        self.reader.get_mut().deadline = deadline;
         loop {
             let mut line = Vec::new();
             match (&mut self.reader)
@@ -466,6 +516,25 @@ mod tests {
         assert_eq!(fields[0].get("secret"), Some(&Json::Bool(true)));
         assert_eq!(fields[1].get("value").and_then(Json::as_str), Some("andre"));
         assert_eq!(doc.get("accept").and_then(Json::as_str), Some("Unlock"));
+        assert_eq!(doc.get("grants"), Some(&Json::Bool(false)));
+    }
+
+    // recheck158: nothing stopped a card that grants an app something from
+    // having a field, where Return answers yes and typing holds it no longer.
+    #[test]
+    fn a_question_that_grants_an_app_something_has_no_fields() {
+        let mut ask = Ask::new(Glyph::Share, "Share Screen");
+        ask.accept = "Share".into();
+        ask.fields.push(Field::plain("user", "User name", "andre"));
+        let fields = |ask: &Ask| {
+            let doc = json::parse(&ask.line()).unwrap();
+            doc.get("fields")
+                .and_then(Json::as_array)
+                .map(<[Json]>::len)
+        };
+        assert_eq!(fields(&ask), Some(1));
+        ask.grants = true;
+        assert_eq!(fields(&ask), Some(0));
     }
 
     #[test]
@@ -565,6 +634,51 @@ mod tests {
         assert_eq!(dialog.answer(), None);
         ending.join().unwrap();
         assert!(shell.join().unwrap().starts_with(r#"{"type":"ask""#));
+    }
+
+    #[test]
+    fn a_card_left_unanswered_is_no_answer_once_the_wait_is_over() {
+        let (dir, listener) = listener();
+        let shell = thread::spawn(move || {
+            let (stream, _) = listener.accept().unwrap();
+            let mut all = String::new();
+            // Never answered: the card hears the connection close.
+            BufReader::new(stream).read_to_string(&mut all).unwrap();
+            all
+        });
+        let mut dialog = Dialog::open_at(&dir.path().join(SOCKET), &passphrase_ask()).unwrap();
+        let started = Instant::now();
+        assert_eq!(dialog.answer_within(Duration::from_millis(200)), None);
+        assert!(started.elapsed() >= Duration::from_millis(200));
+        drop(dialog);
+        assert!(shell.join().unwrap().starts_with(r#"{"type":"ask""#));
+    }
+
+    #[test]
+    fn an_answer_that_trickles_in_past_the_wait_is_none() {
+        let (dir, listener) = listener();
+        let shell = thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut line = String::new();
+            BufReader::new(&stream).read_line(&mut line).unwrap();
+            // A byte every 30 ms, each well within the wait, the whole past it.
+            for byte in b"{\"type\":\"answer\",\"values\":{}}\n" {
+                if stream.write_all(&[*byte]).is_err() {
+                    return;
+                }
+                thread::sleep(Duration::from_millis(30));
+            }
+        });
+        let mut dialog = Dialog::open_at(&dir.path().join(SOCKET), &passphrase_ask()).unwrap();
+        let started = Instant::now();
+        assert_eq!(dialog.answer_within(Duration::from_millis(300)), None);
+        assert!(
+            started.elapsed() < Duration::from_millis(600),
+            "{:?}",
+            started.elapsed()
+        );
+        drop(dialog);
+        shell.join().unwrap();
     }
 
     #[test]

@@ -123,6 +123,7 @@ depends=(
   satty          # marking up screenshots
   wtype          # paste into the focused window
   libvips        # vipsthumbnail, for the background and theme pickers and the App Center's icons
+  nova-wallpapers # Nova's wallpaper for each theme, in a package of its own that seldom changes (packaging/nova-wallpapers)
   libheif        # and for an iPhone's photos (HEIC), in Quick Look: libvips's own is optional
 
   # Boot chain and snapshots
@@ -269,7 +270,24 @@ check() {
   make test
 }
 
+# depends, with nova-wallpapers at least as new as this commit's: an update
+# that brings code for new wallpapers brings them too. Their version comes
+# from the checkout (theme/wallpapers/version, packaging/nova-wallpapers'
+# pkgver), so it is set in package(), as nvidia-open-nova sets its kernel's.
+_depends_pinned() { # checkout
+  local wallpapers dep
+  wallpapers=$("$1/theme/wallpapers/version") || return 1
+  for dep in "${depends[@]}"; do
+    [[ $dep == nova-wallpapers ]] && dep+=">=$wallpapers"
+    printf '%s\n' "$dep"
+  done
+}
+
 package() {
+  local pinned
+  pinned=$(_depends_pinned nova) || return 1
+  mapfile -t depends <<<"$pinned"
+
   cd nova
   make DESTDIR="$pkgdir" install
   # The FCC unlocks are linked from the modemmanager installed here: a

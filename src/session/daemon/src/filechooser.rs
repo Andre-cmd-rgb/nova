@@ -8,7 +8,8 @@
 //! method's own: 0 and the files' file:// URIs, 1 for a cancel, 2 for
 //! anything else. While it is asked, the request is an object at its handle
 //! whose Close ends it (the app went, or gave up): the window goes, and the
-//! answer is 2.
+//! answer is 2. Only xdg-desktop-portal, which made the request, is heard
+//! closing it.
 //!
 //! The shell listens on $XDG_RUNTIME_DIR/nova/file-picker.sock, a connection
 //! a pick: the duty sends one line ({"type":"pick", the mode, the title, the
@@ -21,6 +22,10 @@
 //!
 //! Without a shell to ask on, the request goes on to GTK's portal, whose
 //! window asks instead.
+//!
+//! The same object answers the portal's Wallpaper, apps' "Set as
+//! Background" (wallpaper.rs), and its Inhibit, what apps hold off
+//! (inhibit.rs): one bus name, one connection.
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -35,12 +40,14 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use nova_sd::poll::{poll, PollFd, POLLIN};
+use nova_sd::poll::{poll, sooner, PollFd, POLLIN};
 use nova_sd::{
     Bus, Deferred, Error, Interface, Message, Slot, Value, ERROR_INVALID_ARGS, NAME_QUEUE,
 };
 
 use crate::common::{write_atomically, Context, Waker};
+use crate::inhibit::{self, Inhibitor};
+use crate::wallpaper;
 use nova_sd::json::{self, quote, Json};
 
 pub const DUTY: &str = "file-chooser";
@@ -49,6 +56,7 @@ const NAME: &str = "org.freedesktop.impl.portal.desktop.nova";
 const PATH: &str = "/org/freedesktop/portal/desktop";
 const INTERFACE: &str = "org.freedesktop.impl.portal.FileChooser";
 const REQUEST: &str = "org.freedesktop.impl.portal.Request";
+const ACCESS_DENIED: &str = "org.freedesktop.DBus.Error.AccessDenied";
 /// GTK's portal, which asks when the shell cannot.
 const GTK: &str = "org.freedesktop.impl.portal.desktop.gtk";
 pub const SOCKET: &str = "file-picker.sock";
@@ -577,7 +585,12 @@ fn unoctal(text: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
-fn unpercent(text: &str) -> String {
+pub fn unpercent(text: &str) -> String {
+    String::from_utf8_lossy(&unpercent_bytes(text)).into_owned()
+}
+
+/// <text>'s %XX undone, as the bytes they are, UTF-8 or not.
+pub fn unpercent_bytes(text: &str) -> Vec<u8> {
     let bytes = text.as_bytes();
     let mut out = Vec::with_capacity(bytes.len());
     let mut i = 0;
@@ -593,7 +606,7 @@ fn unpercent(text: &str) -> String {
         out.push(bytes[i]);
         i += 1;
     }
-    String::from_utf8_lossy(&out).into_owned()
+    out
 }
 
 /// A path as a file:// URI: every byte but the unreserved ones and "/"
@@ -829,13 +842,14 @@ pub fn results(
 
 // ---- the duty --------------------------------------------------------------------
 
-/// How the window's pick ended.
+/// How the window's pick ended, or a background was set.
 #[derive(Debug)]
 enum Outcome {
     NoShell,
     Cancelled,
     Answer(Json),
     Failed,
+    Wallpaper(u32),
 }
 
 /// A pick being answered.
@@ -850,14 +864,26 @@ struct Pending {
     forwarded: bool,
 }
 
+/// A background being set.
+struct Setting {
+    deferred: Deferred,
+    request: wallpaper::Request,
+    _request: Option<Slot>,
+}
+
 enum Call {
     Start(u64),
     Close(u64),
+    Wallpaper(u64),
 }
 
 #[derive(Default)]
 struct State {
     pending: HashMap<u64, Pending>,
+    settings: HashMap<u64, Setting>,
+    /// A background's answer runs, its request closed or not: no other is
+    /// taken until it ends.
+    setting: bool,
     calls: Vec<Call>,
     count: u64,
 }
@@ -871,6 +897,8 @@ pub struct Setup {
     pub data_dirs: Vec<PathBuf>,
     pub user: String,
     pub patience: Duration,
+    /// The system bus's address, for logind; none for the computer's own.
+    pub system_bus: Option<String>,
 }
 
 impl Setup {
@@ -888,6 +916,7 @@ impl Setup {
             user: std::env::var("USER").unwrap_or_default(),
             home,
             patience: PATIENCE,
+            system_bus: None,
         }
     }
 
@@ -909,6 +938,70 @@ fn reply(deferred: Deferred, code: u32, results: Vec<(&str, Value)>) {
     let _ = deferred.reply(Ok(vec![Value::Uint32(code), Value::options(results)]));
 }
 
+/// The request's object, whose Close ends request <id>, heard only from
+/// <caller>, who made the request (xdg-desktop-portal): another program on
+/// the bus cannot end an app's request, nor have a background's app refused
+/// for half a minute by closing it (recheck158).
+fn request_object(
+    bus: &Bus,
+    state: &Rc<RefCell<State>>,
+    handle: &str,
+    id: u64,
+    caller: Option<&str>,
+) -> Option<Slot> {
+    let weak = Rc::downgrade(state);
+    let caller = caller.map(str::to_owned);
+    bus.export(
+        handle,
+        vec![Interface::new(REQUEST).method("Close", "", "")],
+        move |close: &Message, _: Vec<Value>| {
+            if close.sender() != caller.as_deref() {
+                return Err(Error::bus(
+                    ACCESS_DENIED,
+                    "only who made the request closes it",
+                ));
+            }
+            if let Some(state) = weak.upgrade() {
+                state.borrow_mut().calls.push(Call::Close(id));
+            }
+            Ok(vec![])
+        },
+    )
+    .ok()
+}
+
+/// SetWallpaperURI: answered once the picture is set, or refused.
+fn set_wallpaper(
+    bus: &Bus,
+    state: &Rc<RefCell<State>>,
+    call: &Message,
+    args: Vec<Value>,
+) -> Result<Vec<Value>, Error> {
+    let Some(request) = wallpaper::read(&args) else {
+        return Ok(vec![Value::Uint32(wallpaper::ENDED)]);
+    };
+    // One at a time.
+    if state.borrow().setting || !state.borrow().settings.is_empty() {
+        return Ok(vec![Value::Uint32(wallpaper::ENDED)]);
+    }
+    let handle = args.first().and_then(Value::as_str).unwrap_or("");
+    let deferred = call.defer()?;
+    let mut s = state.borrow_mut();
+    s.count += 1;
+    let id = s.count;
+    let object = request_object(bus, state, handle, id, call.sender());
+    s.settings.insert(
+        id,
+        Setting {
+            deferred,
+            request,
+            _request: object,
+        },
+    );
+    s.calls.push(Call::Wallpaper(id));
+    Ok(vec![])
+}
+
 fn handle(
     bus: &Bus,
     state: &Rc<RefCell<State>>,
@@ -916,6 +1009,9 @@ fn handle(
     call: &Message,
     args: Vec<Value>,
 ) -> Result<Vec<Value>, Error> {
+    if call.member() == Some("SetWallpaperURI") {
+        return set_wallpaper(bus, state, call, args);
+    }
     let member = call.member().unwrap_or("").to_owned();
     let mode = mode_of(&member).ok_or_else(|| Error::bus(ERROR_INVALID_ARGS, "no such method"))?;
     let handle = args
@@ -962,19 +1058,7 @@ fn handle(
     let mut s = state.borrow_mut();
     s.count += 1;
     let id = s.count;
-    let weak = Rc::downgrade(state);
-    let request = bus
-        .export(
-            &handle,
-            vec![Interface::new(REQUEST).method("Close", "", "")],
-            move |_: &Message, _: Vec<Value>| {
-                if let Some(state) = weak.upgrade() {
-                    state.borrow_mut().calls.push(Call::Close(id));
-                }
-                Ok(vec![])
-            },
-        )
-        .ok();
+    let request = request_object(bus, state, &handle, id, call.sender());
     s.pending.insert(
         id,
         Pending {
@@ -1038,6 +1122,8 @@ struct Chooser<'a> {
     outcomes: Sender<(u64, Outcome)>,
     waker: Arc<Waker>,
     streams: Arc<Mutex<HashMap<u64, UnixStream>>>,
+    /// Each background's answer under way, to stop with its request.
+    stops: Arc<Mutex<HashMap<u64, Arc<wallpaper::Stop>>>>,
 }
 
 impl Chooser<'_> {
@@ -1045,6 +1131,48 @@ impl Chooser<'_> {
         match call {
             Call::Start(id) => self.start(id),
             Call::Close(id) => self.close(id),
+            Call::Wallpaper(id) => self.set_wallpaper(id),
+        }
+    }
+
+    /// A background to set, on a thread of its own: the card may ask first.
+    fn set_wallpaper(&self, id: u64) {
+        let Some(request) = self
+            .state
+            .borrow()
+            .settings
+            .get(&id)
+            .map(|s| s.request.clone())
+        else {
+            return;
+        };
+        let app = crate::share::app_name(&request.app_id, &self.setup.data_dirs);
+        let app = if app == request.app_id && app.contains('.') {
+            String::new()
+        } else {
+            app
+        };
+        let stop = Arc::new(wallpaper::Stop::default());
+        self.stops.lock().unwrap().insert(id, stop.clone());
+        let (ctx, outcomes, waker, stops) = (
+            self.ctx.clone(),
+            self.outcomes.clone(),
+            self.waker.clone(),
+            self.stops.clone(),
+        );
+        self.state.borrow_mut().setting = true;
+        let spawned = thread::Builder::new()
+            .name("wallpaper".into())
+            .stack_size(256 * 1024)
+            .spawn(move || {
+                let code = wallpaper::answer(&ctx, &request, &app, &stop);
+                stops.lock().unwrap().remove(&id);
+                let _ = outcomes.send((id, Outcome::Wallpaper(code)));
+                waker.wake();
+            });
+        if spawned.is_err() {
+            self.stops.lock().unwrap().remove(&id);
+            self.outcome(id, Outcome::Wallpaper(wallpaper::ENDED));
         }
     }
 
@@ -1072,8 +1200,18 @@ impl Chooser<'_> {
         }
     }
 
-    /// The request's Close: the window goes, and the answer is 2.
+    /// The request's Close: the window or the card goes, and the answer is 2.
     fn close(&self, id: u64) {
+        let setting = self.state.borrow_mut().settings.remove(&id);
+        if let Some(setting) = setting {
+            if let Some(stop) = self.stops.lock().unwrap().remove(&id) {
+                stop.stop();
+            }
+            let _ = setting
+                .deferred
+                .reply(Ok(vec![Value::Uint32(wallpaper::ENDED)]));
+            return;
+        }
         let Some(pending) = self.state.borrow_mut().pending.remove(&id) else {
             return;
         };
@@ -1100,6 +1238,13 @@ impl Chooser<'_> {
 
     fn outcome(&self, id: u64, outcome: Outcome) {
         match outcome {
+            Outcome::Wallpaper(code) => {
+                self.state.borrow_mut().setting = false;
+                let setting = self.state.borrow_mut().settings.remove(&id);
+                if let Some(setting) = setting {
+                    let _ = setting.deferred.reply(Ok(vec![Value::Uint32(code)]));
+                }
+            }
             Outcome::NoShell => self.forward(id),
             Outcome::Cancelled => self.finish(id, CANCELLED, Vec::new()),
             Outcome::Failed => self.finish(id, ENDED, Vec::new()),
@@ -1172,19 +1317,34 @@ pub fn serve(bus: &Bus, ctx: &Context, setup: Setup) -> Result<(), String> {
     let waker = Arc::new(Waker::new().map_err(|e| format!("cannot make a waker: {e}"))?);
     let (outcomes, ended) = mpsc::channel();
     let state: Rc<RefCell<State>> = Rc::default();
+    let inhibitor = Rc::new(RefCell::new(Inhibitor::new(
+        ctx,
+        setup.data_dirs.clone(),
+        setup.system_bus.clone(),
+    )));
     let (handler_state, handler_bus, handler_setup) = (state.clone(), bus.clone(), setup.clone());
+    let handler_inhibitor = inhibitor.clone();
     let _object = bus
         .export(
             PATH,
-            vec![Interface::new(INTERFACE)
-                .method("OpenFile", "osssa{sv}", "ua{sv}")
-                .method("SaveFile", "osssa{sv}", "ua{sv}")
-                .method("SaveFiles", "osssa{sv}", "ua{sv}")],
+            vec![
+                Interface::new(INTERFACE)
+                    .method("OpenFile", "osssa{sv}", "ua{sv}")
+                    .method("SaveFile", "osssa{sv}", "ua{sv}")
+                    .method("SaveFiles", "osssa{sv}", "ua{sv}"),
+                Interface::new(wallpaper::INTERFACE).method("SetWallpaperURI", "osssa{sv}", "u"),
+                inhibit::interface(),
+            ],
             move |call: &Message, args: Vec<Value>| {
+                if call.interface() == Some(inhibit::INTERFACE) {
+                    return handler_inhibitor
+                        .borrow_mut()
+                        .call(&handler_bus, call, args);
+                }
                 handle(&handler_bus, &handler_state, &handler_setup, call, args)
             },
         )
-        .map_err(|e| format!("cannot put the file chooser on the bus: {e}"))?;
+        .map_err(|e| format!("cannot put the desktop portal on the bus: {e}"))?;
     bus.request_name(NAME, NAME_QUEUE)
         .map_err(|e| format!("cannot ask for {NAME}: {e}"))?;
     let chooser = Chooser {
@@ -1195,15 +1355,22 @@ pub fn serve(bus: &Bus, ctx: &Context, setup: Setup) -> Result<(), String> {
         outcomes,
         waker: waker.clone(),
         streams: Arc::default(),
+        stops: Arc::default(),
     };
     loop {
-        let mut fds = [bus.poll_fd(), PollFd::new(waker.fd(), POLLIN)];
-        if let Err(e) = poll(&mut fds, bus.timeout()) {
+        // The system bus too while it is open, for logind (inhibit.rs).
+        let system = inhibitor.borrow().poll_fd();
+        let mut fds = vec![bus.poll_fd(), PollFd::new(waker.fd(), POLLIN)];
+        fds.extend(system);
+        let timeout = sooner(bus.timeout(), inhibitor.borrow().timeout());
+        if let Err(e) = poll(&mut fds, timeout) {
             return Err(format!("could not wait: {e}"));
         }
         if let Err(e) = bus.dispatch() {
             return Err(format!("the session bus went: {e}"));
         }
+        inhibitor.borrow_mut().dispatch();
+        inhibitor.borrow_mut().settle(bus);
         let calls = std::mem::take(&mut state.borrow_mut().calls);
         for call in calls {
             chooser.take(call);
@@ -1214,6 +1381,130 @@ pub fn serve(bus: &Bus, ctx: &Context, setup: Setup) -> Result<(), String> {
                 chooser.outcome(id, outcome);
             }
         }
+    }
+}
+
+/// The picture files the background takes, for `--images`.
+const PICTURES: [&str; 6] = ["*.jpg", "*.jpeg", "*.png", "*.webp", "*.gif", "*.svg"];
+
+/// nova-file-picker's words, read: the options as the portal would send them.
+pub fn cli_options(args: &[String]) -> Result<(String, Value), String> {
+    let mut title = String::new();
+    let mut options: Vec<(&str, Value)> = Vec::new();
+    let mut args = args.iter();
+    while let Some(arg) = args.next() {
+        let mut value = || {
+            args.next()
+                .cloned()
+                .ok_or_else(|| format!("{arg} needs a value"))
+        };
+        match arg.as_str() {
+            "--title" => title = value()?,
+            "--accept" => options.push(("accept_label", Value::str(value()?))),
+            "--folder" => {
+                let mut bytes: Vec<Value> = value()?.bytes().map(Value::Byte).collect();
+                bytes.push(Value::Byte(0));
+                options.push(("current_folder", Value::Array("y".into(), bytes)));
+            }
+            "--multiple" => options.push(("multiple", Value::Bool(true))),
+            "--images" => {
+                let rules = PICTURES
+                    .iter()
+                    .map(|glob| Value::Struct(vec![Value::Uint32(0), Value::str(*glob)]))
+                    .collect();
+                let pictures = Value::Struct(vec![
+                    Value::str("Pictures"),
+                    Value::Array("(us)".into(), rules),
+                ]);
+                options.push(("filters", Value::Array("(sa(us))".into(), vec![pictures])));
+            }
+            other => return Err(format!("unknown option {other}")),
+        }
+    }
+    Ok((title, Value::options(options)))
+}
+
+/// nova-file-picker: this window for Nova's own programs, asked straight on
+/// the shell's socket rather than through the portal (Settings' Add… for
+/// backgrounds). Prints the paths chosen, a line each; ends 1 when
+/// cancelled, 2 when there was no window to ask on. --pictures starts in the
+/// Pictures folder, as the sidebar has it.
+///
+///   nova-file-picker [--title <t>] [--accept <label>]
+///                    [--folder <dir> | --pictures] [--multiple] [--images]
+pub fn main() -> i32 {
+    let mut args: Vec<String> = std::env::args().skip(1).collect();
+    let setup = Setup::from_env();
+    let mountinfo = fs::read_to_string("/proc/self/mountinfo").unwrap_or_default();
+    let places = places(&setup.home, &setup.config, &mountinfo, &setup.user);
+    if let Some(at) = args.iter().position(|a| a == "--pictures") {
+        let pictures = places.iter().find(|p| p.glyph == "pictures");
+        let folder = pictures.map(|p| ["--folder".to_owned(), p.path.clone()]);
+        args.splice(at..=at, folder.into_iter().flatten());
+    }
+    let (title, options) = match cli_options(&args) {
+        Ok(read) => read,
+        Err(e) => {
+            eprintln!("nova-file-picker: {e}");
+            eprintln!("Usage: nova-file-picker [--title <t>] [--accept <label>] [--folder <dir> | --pictures] [--multiple] [--images]");
+            return 2;
+        }
+    };
+    let ctx = match Context::from_env() {
+        Ok(ctx) => ctx,
+        Err(e) => {
+            eprintln!("nova-file-picker: {e}");
+            return 2;
+        }
+    };
+    let request = Request {
+        mode: Mode::Open,
+        app_id: "nova",
+        title: &title,
+        options: &options,
+    };
+    let memory = Memory::read(&setup.memory());
+    let mime = || Rc::new(Mime::load(&setup.data_dirs));
+    let pick = pick(
+        &request,
+        &mime,
+        &memory,
+        places,
+        String::new(),
+        &setup.home.to_string_lossy(),
+    );
+    let outcome = ask(
+        ctx.runtime.join(SOCKET),
+        0,
+        pick.line(),
+        setup.patience,
+        Arc::default(),
+    );
+    match outcome {
+        Outcome::Answer(doc) => {
+            let exists = |p: &str| Path::new(p).symlink_metadata().is_ok();
+            let Some((results, _)) = results(&pick, &doc, &exists) else {
+                return 2;
+            };
+            let uris = results
+                .iter()
+                .find(|(key, _)| *key == "uris")
+                .and_then(|(_, uris)| uris.as_list().map(<[Value]>::to_vec))
+                .unwrap_or_default();
+            let mut out = io::stdout().lock();
+            // A line each: a name with a line break in it cannot be told
+            // apart, and is left out.
+            for uri in uris.iter().filter_map(Value::as_str) {
+                if let Some(path) = uri.strip_prefix("file://").map(unpercent) {
+                    if !path.contains('\n') {
+                        let _ = writeln!(out, "{path}");
+                    }
+                }
+            }
+            0
+        }
+        Outcome::Cancelled => 1,
+        _ => 2,
     }
 }
 
@@ -1441,6 +1732,7 @@ mod tests {
             user: "ann".into(),
             home,
             patience: Duration::from_millis(200),
+            system_bus: None,
         }
     }
 
@@ -1846,6 +2138,158 @@ mod tests {
     }
 
     #[test]
+    fn nova_file_picker_asks_as_the_portal_would() {
+        let words: Vec<String> = [
+            "--title",
+            "Add Pictures",
+            "--accept",
+            "Add",
+            "--folder",
+            "/home/ann/Pictures",
+            "--multiple",
+            "--images",
+        ]
+        .iter()
+        .map(|w| w.to_string())
+        .collect();
+        let (title, options) = cli_options(&words).unwrap();
+        assert_eq!(title, "Add Pictures");
+        let dir = scratch("fc-cli");
+        let folder = dir.join("Pictures");
+        fs::create_dir_all(&folder).unwrap();
+        let words: Vec<String> = words
+            .iter()
+            .map(|w| {
+                if w == "/home/ann/Pictures" {
+                    folder.to_string_lossy().into_owned()
+                } else {
+                    w.clone()
+                }
+            })
+            .collect();
+        let (_, options_here) = cli_options(&words).unwrap();
+        let request = Request {
+            mode: Mode::Open,
+            app_id: "nova",
+            title: &title,
+            options: &options_here,
+        };
+        let mime = || Rc::new(Mime::default());
+        let pick = pick(
+            &request,
+            &mime,
+            &Memory::default(),
+            Vec::new(),
+            String::new(),
+            "/",
+        );
+        assert!(pick.multiple);
+        assert_eq!(pick.accept, "Add");
+        assert_eq!(pick.folder, folder.to_string_lossy());
+        assert_eq!(pick.filters.len(), 1);
+        assert!(pick.filters[0].globs.contains(&"*.png".to_owned()));
+        assert!(options.get("multiple").is_some());
+        assert!(cli_options(&["--nope".to_owned()]).is_err());
+        assert!(cli_options(&["--title".to_owned()]).is_err());
+    }
+
+    #[test]
+    fn set_as_background_is_answered_on_the_same_object() {
+        let dir = scratch("fc-bus-wallpaper");
+        let Some((bus, ctx, _)) = start(&dir) else {
+            return;
+        };
+        crate::testing::stub(&dir, "nova-theme", "exit 0");
+        let sea = dir.join("home/Sea at dusk.jpg");
+        std::fs::create_dir_all(sea.parent().unwrap()).unwrap();
+        std::fs::write(&sea, b"\xff\xd8\xff\xe0\0\x10JFIF\0").unwrap();
+        let sea_uri = format!("file://{}", sea.display()).replace(' ', "%20");
+        let app = Bus::connect(&bus.address).unwrap();
+        let words = |handle: &str, uri: &str, set_on: &str, preview: bool| {
+            vec![
+                Value::path(handle),
+                Value::str("org.gnome.Nautilus"),
+                Value::str(""),
+                Value::str(uri),
+                Value::options(vec![
+                    ("show-preview", Value::Bool(preview)),
+                    ("set-on", Value::str(set_on)),
+                ]),
+            ]
+        };
+        let set = |uri: &str, set_on: &str| {
+            app.call(
+                NAME,
+                PATH,
+                wallpaper::INTERFACE,
+                "SetWallpaperURI",
+                &words(
+                    "/org/freedesktop/portal/desktop/request/1_1/w",
+                    uri,
+                    set_on,
+                    false,
+                ),
+            )
+            .unwrap()
+        };
+        // No preview asked for, and still the card asks: a yes sets the
+        // picture, given to nova-theme open.
+        let card = crate::prompt::fake::Card::listen(&ctx.runtime, &[Some("{}"), None]);
+        assert_eq!(set(&sea_uri, "background"), vec![Value::Uint32(0)]);
+        assert_eq!(
+            crate::testing::calls(&dir),
+            ["nova-theme bg add --set --no-symlinks --stdin"]
+        );
+        // Nova's lock screen shows the background: none of its own to set.
+        assert_eq!(set(&sea_uri, "lockscreen"), vec![Value::Uint32(2)]);
+        assert_eq!(
+            set("https://example.com/sea.jpg", "both"),
+            vec![Value::Uint32(2)]
+        );
+        assert_eq!(crate::testing::calls(&dir).len(), 1);
+
+        // A preview asked for: the card asks too. One request at a time, and
+        // its Close takes the card away, setting nothing.
+        let handle = "/org/freedesktop/portal/desktop/request/1_1/p";
+        let answer = Rc::new(RefCell::new(None));
+        let put = answer.clone();
+        app.call_async(
+            NAME,
+            PATH,
+            wallpaper::INTERFACE,
+            "SetWallpaperURI",
+            &words(handle, &sea_uri, "background", true),
+            Some(Duration::from_secs(10)),
+            move |a| *put.borrow_mut() = Some(a.unwrap()),
+        )
+        .unwrap();
+        app.flush().unwrap();
+        crate::testing::wait_until("the card asks", || card.lines().len() == 3);
+        let second = app.call(
+            NAME,
+            PATH,
+            wallpaper::INTERFACE,
+            "SetWallpaperURI",
+            &words(
+                "/org/freedesktop/portal/desktop/request/1_1/q",
+                &sea_uri,
+                "both",
+                false,
+            ),
+        );
+        assert_eq!(second.unwrap(), vec![Value::Uint32(2)]);
+        // Only who made the request (xdg-desktop-portal) closes it.
+        let other = Bus::connect(&bus.address).unwrap();
+        assert!(other.call(NAME, handle, REQUEST, "Close", &[]).is_err());
+        let closed = app.call(NAME, handle, REQUEST, "Close", &[]);
+        assert!(closed.is_ok(), "{closed:?}");
+        assert_eq!(wait_for(&app, &answer), vec![Value::Uint32(2)]);
+        crate::testing::wait_until("the card ended", || card.ended() == [0, 1]);
+        assert_eq!(crate::testing::calls(&dir).len(), 1);
+        drop(ctx);
+    }
+
+    #[test]
     fn closing_the_request_takes_the_window_away() {
         let dir = scratch("fc-bus-close");
         let Some((bus, ctx, _setup)) = start(&dir) else {
@@ -1857,6 +2301,9 @@ mod tests {
         let answer = call_later(&app, "OpenFile", args(handle, no_options()));
         app.flush().unwrap();
         shell.heard.recv_timeout(Duration::from_secs(5)).unwrap();
+        // Only who made the request (xdg-desktop-portal) closes it.
+        let other = Bus::connect(&bus.address).unwrap();
+        assert!(other.call(NAME, handle, REQUEST, "Close", &[]).is_err());
         let closed = app.call(NAME, handle, REQUEST, "Close", &[]);
         assert!(closed.is_ok(), "{closed:?}");
         let answer = wait_for(&app, &answer);

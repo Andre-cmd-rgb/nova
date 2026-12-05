@@ -162,12 +162,13 @@ apply_gtk() {
 # it starts and keeps it (the GTK theme's name, the icons and light or dark it
 # follows as they change). So it is started again, by D-Bus the next time one
 # is wanted, when that file changed after it started, and only then: the
-# portal also passes on a Flatpak or GTK 4 app's "keep the screen on" to
-# nova-sessiond, which lets go of what it held as it leaves the bus, and the
-# notification portal's routes for the buttons of what is shown. So not while
-# an app keeps the screen on (nova-sessiond's list, whoever holds it), nor
-# while one of the portal's windows is open, which that would close: its
-# dialogs keep the old colours until a later theme change finds it free.
+# portal also keeps the notification portal's routes for the buttons of what
+# is shown. So not while one of the portal's dialogs is open, which that
+# would close, nor while one is asked for and not yet shown (portal_busy):
+# its dialogs keep the old colours until a later theme change finds it free.
+# (What apps hold off, "keep the screen on" among it, is Nova's
+# own portal's since nova-sessiond's inhibit.rs, not GTK's, which a restart
+# would have let go.)
 #
 # The portal hands color-scheme on to apps (the settings portal, which Chrome,
 # T3 Code and libadwaita read), and a change made while it starts again
@@ -176,13 +177,21 @@ apply_gtk() {
 # after them: the settings change reaches a portal that is up, which hands it on.
 apply_portal() {
   [[ -n ${DBUS_SESSION_BUS_ADDRESS:-} ]] || return 0
-  [[ ! -s ${XDG_RUNTIME_DIR:-/nonexistent}/nova/idle-inhibitors ]] || return 0
   portal_behind || return 0
-  if [[ -n ${HYPRLAND_INSTANCE_SIGNATURE:-} ]] &&
-    hyprctl -j clients 2>/dev/null | jq -e 'any(.[]; .class == "xdg-desktop-portal-gtk")' >/dev/null 2>&1; then
-    return 0
-  fi
+  portal_busy && return 0
   timeout 10 systemctl --user try-restart xdg-desktop-portal-gtk.service 2>/dev/null || true
+}
+
+# A dialog of the GTK portal's open, or asked for: the portal holds a request
+# object for it from the moment an app asks, before its window is mapped,
+# until it is answered. Its window is looked for too.
+portal_busy() {
+  local objects
+  # A portal that hangs answers nothing for 25 s: not waited for that long.
+  objects=$(timeout 2 busctl --user --list tree org.freedesktop.impl.portal.desktop.gtk 2>/dev/null || true)
+  grep -q '^/org/freedesktop/portal/desktop/request/' <<<"$objects" && return 0
+  [[ -n ${HYPRLAND_INSTANCE_SIGNATURE:-} ]] &&
+    hyprctl -j clients 2>/dev/null | jq -e 'any(.[]; .class == "xdg-desktop-portal-gtk")' >/dev/null 2>&1
 }
 
 # True when the GTK portal runs and GTK 3's gtk.css (or the nova.css it links
@@ -409,27 +418,45 @@ apply_t3code() {
 # Every file is mirrored readable by all, whatever its own mode or the umask:
 # a photo kept 0600 (a download, say), copied as it is, would
 # leave the greeter's user a flat colour.
-mirror() { # <source> <name>
+mirror_from() { # <name> <command>...: <name>, as <command> prints it
   local tmp
-  tmp=$(mktemp "$greeter/.$2.XXXXXX")
-  if ! { install -m 644 -- "$1" "$tmp" && mv -- "$tmp" "$greeter/$2"; }; then
+  tmp=$(mktemp "$greeter/.$1.XXXXXX")
+  if ! { "${@:2}" >"$tmp" && chmod 644 -- "$tmp" && mv -- "$tmp" "$greeter/$1"; }; then
     rm -f -- "$tmp"
     return 1
   fi
 }
 
+mirror() { # <source> <name>
+  mirror_from "$2" cat -- "$1"
+}
+
 apply_greeter() {
   [[ -d $greeter && -w $greeter ]] || return 0
   [[ $HOME == "$(getent passwd "$UID" | cut -d: -f6)" ]] || return 0
-  local file background
+  local file
   for file in colors.toml shell.toml chromium.theme; do
     [[ -f $theme/$file ]] || continue
     mirror "$theme/$file" "$file"
   done
-  background=$(readlink -f "$state/current/background")
-  if [[ -f $background ]]; then
-    mirror "$background" background
-  fi
+  # The background through nova-theme's checks (src/theme/src/picture.rs):
+  # reached through no link an app could have made, a picture, not too
+  # large. An app that can write to the Pictures folder could otherwise turn
+  # the picture shown into a link to an SSH key, copied here readable by all.
+  # One refused, or none, leaves no copy of an older one: a picture deleted
+  # is not kept here for all to read. A link that names nothing now is asked
+  # about too, quietly: a copy of Nova's wallpaper drawn for the screens that
+  # the cache lost still has the installed picture it was drawn from, which
+  # greeter-copy gives; a picture deleted has nothing to give, and that is
+  # no fault to tell of.
+  local background=$state/current/background
+  if [[ -e $background ]]; then
+    mirror_from background nova-theme greeter-copy "$background"
+  elif [[ -L $background ]]; then
+    mirror_from background nova-theme greeter-copy "$background" 2>/dev/null
+  else
+    false
+  fi || rm -f -- "$greeter/background"
   # The lock's backdrop of it (nova-theme), which the greeter draws in its
   # first frame; without one it blurs the background itself, never another's.
   if [[ -f $state/current/backdrop.ppm ]]; then

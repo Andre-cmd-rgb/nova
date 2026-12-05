@@ -26,6 +26,31 @@ import "PromptsModel.js" as Model
 // or that the answer was wrong: then it shakes, in the error colours, its
 // secret fields emptied.
 //
+// A question takes no answer from a key or a click until it has been on
+// screen a moment: from its first frame drawn, 0.8 s (<held>), and 0.8 s
+// from each key pressed on the card or click on it before then. An app can
+// time a question just before a key it can foresee, Return as the person
+// types in its window, and the card would take that key, meant for the app,
+// as the answer; a run of keys or clicks only holds it longer, and only a
+// pause lets it go. Keys typed in a field do not hold it longer, so that the
+// Return after a passphrase typed as the card comes is taken.
+//
+// Meanwhile Return, Space, a click on the duty's answer or on a switch and
+// a double click in the list do nothing, and the duty's answer is faint, so
+// that a click on it that does nothing says why; Escape and a click on
+// Cancel cancel. The arrows, Tab and a click in the list still choose, but
+// not on a question that grants an app something (<still>): a Right the app
+// foresaw would have Return grant it once the hold is over. There the
+// pointer never chooses an answer either (one resting where the app's own
+// button was would choose for the next Return).
+//
+// A click is taken as it is pressed: one pressed while the question is held
+// does nothing, however late it is let go (an app could ask the person to
+// hold a button of its own down, where the card's answer comes, and let go
+// after the hold). Nor does a key held down answer or turn a switch as it
+// repeats: only a press does. A card that does not have the keys (another
+// overlay has them, and may cover it) is held anew when they come.
+//
 // What is typed is only ever the fields' text. It goes to the duty on Return
 // and the secret fields are emptied then, and whenever a question starts or
 // ends.
@@ -53,13 +78,27 @@ Item {
   property bool checking: false
   property bool wrong: false
   property string wrongText: ""
-  // The answer to a yes or no under the pointer or the arrows: 0 Cancel, 1 the duty's.
+  // The answer to a yes or no under the pointer or the arrows: 0 Cancel, 1
+  // the duty's. The duty's is chosen at first, unless it grants an app
+  // something (Set as Background, a screen to share): then Cancel, and the
+  // pointer does not choose.
   property int choice: 1
   // What is chosen in the list, by id, and how each switch is.
   property string chosenId: ""
   property var toggleStates: []
   property bool leaving: false
   property int shake: 0
+  // The question has not been on screen long enough to be answered (above):
+  // until a frame synced after it came (<synced>) is drawn, and 0.8 s after.
+  property bool held: false
+  property bool synced: false
+  // Whether the 0.8 s are being counted: from that frame on, never before.
+  readonly property bool counting: holding.running
+  // The card's window does not have the keys, or has not had them yet:
+  // another overlay has them (the polkit card, the lock), and may cover it.
+  property bool away: true
+  // A question that grants an app something, held: nothing chooses on it.
+  readonly property bool still: held && ask !== null && ask.grants
 
   readonly property bool shown: ask !== null && (current !== null || leaving)
   readonly property var fields: ask ? ask.fields : []
@@ -129,10 +168,104 @@ Item {
     wrong = false
     wrongFor.stop()
     ask = current.ask
-    choice = hasAccept ? 1 : 0
+    choice = hasAccept && (ask.alone || !ask.grants) ? 1 : 0
     chosenId = ask.chosen
     toggleStates = ask.toggles.map(function (t) { return t.value })
+    hold()
     Qt.callLater(takeKeys)
+  }
+
+  // A new question is held until it has been on screen a moment. A card up
+  // already is drawn again for it, though it looks the same.
+  function hold() {
+    held = true
+    synced = false
+    holding.stop()
+    if (surface) surface.redraw()
+  }
+
+  // A key or a click while the question is held holds it 0.8 s from then:
+  // an app may foresee a key or a click, or a run of them (the person
+  // typing in its window, clicking on a Next of its own under the card),
+  // but not the pause of a person who reads the card first. Before its
+  // first frame is drawn, the hold has not begun.
+  function holdOn() {
+    if (held && holding.running) holding.restart()
+  }
+
+  // A key pressed on the card: <again> when it is a key held down,
+  // repeating; <at> the field it was typed in, or -1 when no field has the
+  // keys (Escape cancels, Return answers, the arrows and Tab choose between
+  // a yes or no's answers, the arrows up and down in the list, Space turns
+  // the switch). True when it did something there, and goes no further.
+  function key(code, again, at) {
+    if (at < 0) holdOn()
+    switch (code) {
+    case Qt.Key_Escape:
+      cancel()
+      return true
+    case Qt.Key_Return:
+    case Qt.Key_Enter:
+      // Only a press answers. Where keys repeat after a long while (up to
+      // 2 s), a Return pressed as the question came and kept down would
+      // answer at its first repeat.
+      if (again) return true
+      if (at >= 0 && at < fields.length - 1 && texts()[at] !== "") {
+        next(at)
+      } else if (!held) {
+        if (fields.length === 0) choose(choice)
+        else answer()
+      }
+      return true
+    case Qt.Key_Tab:
+    case Qt.Key_Backtab:
+      if (at >= 0) {
+        next(code === Qt.Key_Tab ? at : at + fields.length - 2)
+        return true
+      }
+      return turn()
+    case Qt.Key_Left:
+    case Qt.Key_Right:
+      return at < 0 && turn()
+    case Qt.Key_Up:
+    case Qt.Key_Down:
+      if (at >= 0 || choices.length === 0) return false
+      if (!still) chooseNext(code === Qt.Key_Down ? 1 : -1)
+      return true
+    case Qt.Key_Space:
+      if (at >= 0 || toggles.length === 0) return false
+      if (!held && !again) flip(0)
+      return true
+    }
+    return false
+  }
+
+  // The other answer of a yes or no chosen, from the keys.
+  function turn() {
+    if (fields.length > 0) return false
+    if (hasAccept && !ask.alone && !still) choice = 1 - choice
+    return true
+  }
+
+  // The card's window has the keys (<have>), or has lost them. Once they
+  // come after it had them not, the question is held anew, as though it had
+  // just come: the person may not have seen it until then.
+  function keysMoved(have) {
+    if (!have) {
+      away = true
+    } else if (away) {
+      away = false
+      if (shown) hold()
+    }
+  }
+
+  // The window's frames, as Qt syncs them (on this thread) and then shows
+  // them: the first shown after one synced since the question came has it.
+  function frameSynced() {
+    if (held) synced = true
+  }
+  function frameSwapped() {
+    if (held && synced && !holding.running) holding.start()
   }
 
   function texts() {
@@ -244,6 +377,12 @@ Item {
   }
 
   Timer {
+    id: holding
+    interval: 800
+    onTriggered: root.held = false
+  }
+
+  Timer {
     id: lingering
     interval: 300
     onTriggered: {
@@ -325,8 +464,28 @@ Item {
       property alias keyCatcher: keyCatcher
       property alias choiceList: choiceList
 
-      // Made as a question comes: the keys go to it then.
-      Component.onCompleted: Qt.callLater(root.takeKeys)
+      // Made as a question comes: the keys go to it then, once it has them.
+      Component.onCompleted: {
+        root.away = true
+        Qt.callLater(root.takeKeys)
+      }
+
+      function redraw() {
+        if (frames.backing) frames.backing.update()
+      }
+
+      // When a question is first on screen.
+      Item {
+        id: frames
+        readonly property var backing: Window.window
+
+        Connections {
+          target: frames.backing
+          function onAfterAnimating() { root.frameSynced() }
+          function onFrameSwapped() { root.frameSwapped() }
+          function onActiveChanged() { root.keysMoved(frames.backing.active) }
+        }
+      }
 
       Rectangle {
         anchors.fill: parent
@@ -357,43 +516,16 @@ Item {
           onClicked: root.takeKeys()
         }
 
-        // The card's own keys, when no field has them: Escape cancels, Return
-        // answers, the arrows and Tab choose between a yes or no's answers.
+        // The card's own keys, when no field has them (root.key()). Return
+        // and Space do nothing while the question is held, and any key then
+        // holds it longer.
         Item {
           id: keyCatcher
           anchors.fill: parent
           focus: true
           Keys.priority: Keys.BeforeItem
           Keys.onPressed: function (event) {
-            switch (event.key) {
-            case Qt.Key_Escape:
-              root.cancel()
-              break
-            case Qt.Key_Return:
-            case Qt.Key_Enter:
-              if (root.fields.length === 0) root.choose(root.choice)
-              else root.answer()
-              break
-            case Qt.Key_Left:
-            case Qt.Key_Right:
-            case Qt.Key_Tab:
-            case Qt.Key_Backtab:
-              if (root.fields.length > 0) return
-              if (root.hasAccept && !root.ask.alone) root.choice = 1 - root.choice
-              break
-            case Qt.Key_Up:
-            case Qt.Key_Down:
-              if (root.choices.length === 0) return
-              root.chooseNext(event.key === Qt.Key_Down ? 1 : -1)
-              break
-            case Qt.Key_Space:
-              if (root.toggles.length === 0) return
-              root.flip(0)
-              break
-            default:
-              return
-            }
-            event.accepted = true
+            if (root.key(event.key, event.isAutoRepeat, -1)) event.accepted = true
           }
         }
 
@@ -450,7 +582,9 @@ Item {
                 anchors.verticalCenter: parent.verticalCenter
                 textFormat: Text.PlainText
                 text: root.ask ? root.ask.text : ""
-                wrapMode: Text.WordWrap
+                // A path with no space in it (Set as Background's folder)
+                // wraps where it must.
+                wrapMode: Text.Wrap
                 color: root.colors.text
                 opacity: 0.72
                 font.family: root.family
@@ -489,19 +623,10 @@ Item {
                   selectedTextColor: root.colors.text
                   font.family: root.family
                   font.pixelSize: Style.font.iconLarge
-                  onAccepted: {
-                    if (line.index < root.fields.length - 1 && text !== "") root.next(line.index)
-                    else root.answer()
-                  }
+                  // Escape, Return and Tab are the card's (root.key()), the
+                  // rest the field's.
                   Keys.onPressed: function (event) {
-                    if (event.key === Qt.Key_Escape) {
-                      root.cancel()
-                    } else if (event.key === Qt.Key_Tab || event.key === Qt.Key_Backtab) {
-                      root.next(event.key === Qt.Key_Tab ? line.index : line.index + root.fields.length - 2)
-                    } else {
-                      return
-                    }
-                    event.accepted = true
+                    if (root.key(event.key, event.isAutoRepeat, line.index)) event.accepted = true
                   }
                 }
 
@@ -609,12 +734,15 @@ Item {
 
                   MouseArea {
                     id: pointer
+                    // Whether the press was made with the question not <still>.
+                    property bool armed: false
                     anchors.fill: parent
                     hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor
-                    onClicked: if (!root.checking) root.chosenId = entry.modelData.id
+                    onPressed: armed = !root.still
+                    onClicked: if (!root.checking && armed && !root.still) root.chosenId = entry.modelData.id
                     onDoubleClicked: {
-                      if (root.checking) return
+                      if (root.checking || root.held) return
                       root.chosenId = entry.modelData.id
                       root.answer()
                     }
@@ -634,13 +762,13 @@ Item {
                 width: parent.width
                 height: Style.space(36)
 
+                // Its click is the line's (below).
                 ToggleSwitch {
                   id: knob
                   anchors.left: parent.left
                   anchors.verticalCenter: parent.verticalCenter
                   checked: root.toggleStates[switchLine.index] === true
                   foreground: root.colors.text
-                  onToggled: root.flip(switchLine.index)
                 }
 
                 Text {
@@ -656,16 +784,19 @@ Item {
                   font.pixelSize: Style.font.bodySmall
                 }
 
+                // A click on the line, the switch or its words, turns it,
+                // unless it was pressed while the question was held.
                 MouseArea {
+                  property bool armed: false
                   anchors.fill: parent
-                  anchors.leftMargin: knob.width
                   cursorShape: Qt.PointingHandCursor
-                  onClicked: root.flip(switchLine.index)
+                  onPressed: armed = !root.held
+                  onClicked: if (armed && !root.held) root.flip(switchLine.index)
                 }
               }
             }
 
-            // A yes or no: Cancel, and the duty's answer, chosen at first.
+            // A yes or no: Cancel, and the duty's answer.
             Row {
               anchors.right: parent.right
               visible: root.fields.length === 0
@@ -709,11 +840,22 @@ Item {
           elide: Text.ElideMiddle
         }
       }
+
+      // Every press on the window, before what is under it has it (it is
+      // passed on): it holds a held question longer.
+      MouseArea {
+        anchors.fill: parent
+        onPressed: function (mouse) {
+          root.holdOn()
+          mouse.accepted = false
+        }
+      }
     }
   }
 
   // An answer to a yes or no, outlined faintly; filled while chosen, the
-  // duty's in the accent colour.
+  // duty's in the accent colour, and faintly under the pointer. The duty's
+  // is faint all over while the question is held.
   component Answer: BorderSurface {
     id: answer
 
@@ -724,7 +866,8 @@ Item {
 
     width: Math.max(Style.space(88), words.implicitWidth + Style.space(24))
     height: Style.space(34)
-    color: chosen ? Util.alpha(strength, 0.2) : "transparent"
+    opacity: which === 1 && root.held ? 0.4 : 1
+    color: chosen ? Util.alpha(strength, 0.2) : pointer.containsMouse ? Util.alpha(root.colors.text, 0.06) : "transparent"
     frame: Border.flat(chosen ? strength : Util.alpha(strength, 0.45), Style.normalBorderWidth)
 
     Text {
@@ -738,11 +881,20 @@ Item {
     }
 
     MouseArea {
+      id: pointer
+      // Whether the press was made once the question was no longer held.
+      property bool armed: false
       anchors.fill: parent
       hoverEnabled: true
       cursorShape: Qt.PointingHandCursor
-      onEntered: if (!root.checking) root.choice = answer.which
-      onClicked: root.choose(answer.which)
+      // The pointer chooses too, but not on a question that grants an app
+      // something: a pointer resting where the app's own button was, as the
+      // card comes, would choose its yes for the next Return.
+      onEntered: if (!root.checking && !(root.ask && root.ask.grants)) root.choice = answer.which
+      onPressed: armed = !root.held
+      // Cancel at once; the duty's answer if pressed once the question was
+      // no longer held, and let go before it is again.
+      onClicked: if (answer.which === 0 || (armed && !root.held)) root.choose(answer.which)
     }
   }
 }
