@@ -8,6 +8,12 @@
 # straight (and a cover on the network fetched it). So each picture the
 # shell loads goes through Commons/Pictures.qml, or says where it comes from
 # (picture-paths.awk), and an icon is looked up by a plain name alone.
+#
+# A copy is kept whatever its pixels unless the shell says the room it shows
+# it in, and Qt decodes it whole in the shell, up to its own 256 MB cap: a
+# player's cover, a tray icon and the clipboard's pictures were (review178
+# #8). So each Pictures.safe() or Pictures.waiting() call outside Commons/
+# asks for a room, { room: px }, or a thumbnail, { thumb: px }.
 
 load ../test_helper
 
@@ -21,6 +27,63 @@ images() {
 found() {
   (cd "$1" && find . \( -name '*.qml' -o -name '*.js' \) -print0 | sort -z \
     | xargs -0 awk -v images="$(images .)" -f "$BATS_TEST_DIRNAME/picture-paths.awk" | sed 's#^\./##')
+}
+
+# Each Pictures.safe(...) or Pictures.waiting(...) call under <dir> but in
+# Commons/, outside a // comment, that asks for neither a room nor a
+# thumbnail: "<file>:<line>", a line each.
+roomless() {
+  python3 -I - "$1" <<'PY'
+import pathlib, re, sys
+root = pathlib.Path(sys.argv[1])
+for path in sorted(root.rglob("*")):
+    if path.suffix not in (".qml", ".js") or "Commons" in path.relative_to(root).parts:
+        continue
+    text = path.read_text()
+    for call in re.finditer(r"Pictures\.(safe|waiting)\s*\(", text):
+        if "//" in text[text.rfind("\n", 0, call.start()) + 1:call.start()]:
+            continue
+        depth, at = 1, call.end()
+        while at < len(text) and depth:
+            depth += {"(": 1, ")": -1}.get(text[at], 0)
+            at += 1
+        if not re.search(r"\b(room|thumb)\s*:", text[call.end():at]):
+            print(f"{path.relative_to(root)}:{text.count(chr(10), 0, call.start()) + 1}")
+PY
+}
+
+@test "every picture another program names is asked for the room it is shown in" {
+  run roomless "$shell"
+  [ "$status" -eq 0 ]
+  [ "$output" = "" ]
+}
+
+@test "the room check finds the cover, the tray icon and the clipboard's picture as they were" {
+  setup_scratch
+  # Found: 3 (the media widget's cover, src/shell/plugins/services/media/
+  # BarWidget.qml before its room), 4 and 5 (TrayGlyph.qml's, over lines),
+  # 7 (Clipboard.qml's pane). Not: 8 to 11 (a room or a thumbnail, over
+  # lines too), 12 (a comment), Commons/.
+  cat >"$SCRATCH/Widget.qml" <<'Q'
+Item {
+  Image {
+    source: Pictures.safe(widget.player?.trackArtUrl, widget.player?.uniqueId, { web: true })
+    visible: !Pictures.waiting(glyph.url,
+      "") && Pictures.safe(f(glyph.url))
+  }
+  Image { source: pane.entry ? Pictures.safe(pane.entry.picture) : "" }
+  Image { source: Pictures.safe(art, track, { web: true, room: 64 }) }
+  Image { source: Pictures.safe(path, "", { thumb: Math.min(4096, height) }) }
+  Image { source: Pictures.safe(path, "",
+    { room: f(width) }) }
+  // Pictures.safe(source) gives a copy.
+}
+Q
+  mkdir "$SCRATCH/Commons"
+  printf 'Item { Image { source: Pictures.safe(b) } }\n' >"$SCRATCH/Commons/Own.qml"
+  run roomless "$SCRATCH"
+  [ "$status" -eq 0 ]
+  [ "$(tr '\n' ' ' <<<"$output")" = "Widget.qml:3 Widget.qml:4 Widget.qml:5 Widget.qml:7 " ]
 }
 
 @test "every picture the shell loads says where it comes from" {
