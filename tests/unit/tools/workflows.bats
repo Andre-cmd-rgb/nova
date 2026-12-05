@@ -117,10 +117,11 @@ YML
 # that bring it. CI's check job installs each one, or its image has it
 # already. env-d.bats ran uwsm's own prepare-env.sh only where uwsm was, and
 # CI had none: the test skipped there and passed what was never run. A file
-# that calls needs, or reads NOVA_STRICT_TESTS, needs a line here, and its
-# packages in CI's Tools step; a word with a dot is a locale the Tools step
-# makes.
+# that calls needs, or reads NOVA_STRICT_TESTS (as tests/qml/run does, for
+# the shell's QML tests), needs a line here, and its packages in CI's Tools
+# step; a word with a dot is a locale the Tools step makes.
 STRICT_TESTS=(
+  "tests/qml/run|sway quickshell" # sway for the bar's panels; quickshell, built with Nova's patches (packaging/quickshell)
   "tests/unit/battery/info.bats|rust"
   "tests/unit/cli/launch-shell.bats|quickshell"
   "tests/unit/cli/patch-ram.bats|glibc en_US.UTF-8"
@@ -176,11 +177,12 @@ skips_and_needs() {
 
 # The files under tests whose skips go through needs, or that read
 # NOVA_STRICT_TESTS themselves (its value, not a word about it or a setting
-# of it), a line each.
+# of it), a line each: a test, or the QML tests' runner. test_helper.bash's
+# own reading is needs.
 strict_files() {
   {
     skips_and_needs | sed -n 's/:[0-9]*: needs$//p'
-    (cd "$REPO_ROOT" && grep -rlE --include='*.bats' '\$\{?NOVA_STRICT_TESTS' tests)
+    (cd "$REPO_ROOT" && grep -rlE '\$\{?NOVA_STRICT_TESTS' tests | grep -vx tests/unit/test_helper.bash)
   } | LC_ALL=C sort -u
 }
 
@@ -191,6 +193,7 @@ strict_files() {
   # The list read is the right one, and CI runs the tests strictly.
   [[ $installed == *" bats "* && $installed == *" shellcheck "* ]]
   grep -q 'env NOVA_STRICT_TESTS=1 make test' "$REPO_ROOT/.github/workflows/ci.yml"
+  grep -q 'env NOVA_STRICT_TESTS=1 tests/qml/run' "$REPO_ROOT/.github/workflows/ci.yml"
   for line in "${STRICT_TESTS[@]}"; do
     file=${line%%|*}
     listed+="$file "

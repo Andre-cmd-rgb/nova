@@ -50,7 +50,9 @@
 #                                    qs that does not, the test is skipped,
 #                                    saying so
 #
-# Under NOVA_STRICT_TESTS (CI) a test that would be skipped fails instead.
+# Under NOVA_STRICT_TESTS (CI) a test that would be skipped fails instead;
+# tests/unit/tools/workflows.bats checks that CI sets it here, and installs
+# sway and Quickshell.
 #
 # No test reaches a bus: the system and session bus addresses point at
 # nothing, so that Quickshell's Bluetooth, Networking, PipeWire and UPower

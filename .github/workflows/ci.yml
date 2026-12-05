@@ -228,7 +228,7 @@ jobs:
       # on any QML warning: the shell's logic (offscreen, and the bar's panels
       # under a headless sway), then its windows. NOVA_STRICT_TESTS: a test
       # that needs what this machine lacks (sway, a patch of Nova's
-      # Quickshell) fails here rather than skips.
+      # Quickshell) fails here rather than skips (tests/unit/tools/workflows.bats).
       - name: Shell logic and the bar's panels
         run: sudo -u builder -H env NOVA_STRICT_TESTS=1 tests/qml/run --root /tmp/nova-root
 

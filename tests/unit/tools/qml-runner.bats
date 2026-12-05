@@ -80,3 +80,16 @@ ok   b-test (1 checks)" ]
     WARN scene: a binding loop
 ok   named-test (1 checks)" ]
 }
+
+# A test that needs a patch of Nova's Quickshell, which CI builds
+# (packaging/quickshell), is skipped on a computer whose qs lacks it, as
+# this one's may; under NOVA_STRICT_TESTS, as CI runs the tests, it fails.
+@test "a test that needs a patch this qs lacks is skipped, saying so, and fails under NOVA_STRICT_TESTS" {
+  printf '// quickshell: some-patch\n// says: ok   one\n// says: DONE\n' >"$SCRATCH/qml/patched-test.qml"
+  NOVA_STRICT_TESTS='' run runner patched
+  [ "$status" -eq 0 ]
+  [ "$output" = "skip patched-test (needs Nova's Quickshell, with some-patch: packaging/quickshell)" ]
+  NOVA_STRICT_TESTS=1 run runner patched
+  [ "$status" -eq 1 ]
+  [ "$output" = "FAIL patched-test (needs Nova's Quickshell, with some-patch: packaging/quickshell)" ]
+}
