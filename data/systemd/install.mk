@@ -27,13 +27,16 @@
 # autostart Nova has not chosen runs (tests/install/probe).
 #
 # nova-doctor-services looks at login, and when it is told to: by the
-# OnFailure= every nova-*.service has, the user's and the system's (a
-# prefix drop-in, nova-.service.d), and at the end of each of
-# limine-snapper-sync's runs (limine-snapper-.service.d). A system unit's
-# has the system's nova-doctor-services.service touch
-# /run/nova-doctor-services.look, which the user's .path watches, as does
-# snapper's plugin (data/boot). It looked every ten minutes, on a timer,
-# until 2026-12-04: bash, two systemctl calls and the journal each time.
+# OnFailure= each of Nova's units has, the user's and the system's, of every
+# kind that can fail (doctor/on-failure.conf, a prefix drop-in in
+# nova-.service.d, nova-.socket.d, nova-.timer.d and nova-.path.d; a target
+# never fails), and at the end of each of limine-snapper-sync's runs
+# (limine-snapper-.service.d). Its own units have doctor/own.conf, of the
+# same name, in place of it. A system unit's has the system's
+# nova-doctor-services.service touch /run/nova-doctor-services.look, which
+# the user's .path watches, as does snapper's plugin (data/boot,
+# /usr/lib/snapper/plugins). It looked every ten minutes, on a timer, until
+# 2026-12-04: bash, two systemctl calls and the journal each time.
 AUTOSTART_OFF := print-applet limine-snapper-notify
 
 INSTALL_TARGETS += install-systemd
@@ -45,11 +48,15 @@ install-systemd:
 	install -Dm644 -t $(DESTDIR)$(SYSTEMD_USER)/app.slice.d data/systemd/user/app.slice.d/*.conf
 	install -Dm644 -t $(DESTDIR)$(SYSTEMD_USER)/session.slice.d data/systemd/user/session.slice.d/*.conf
 	install -Dm644 -t $(DESTDIR)$(SYSTEMD_USER)/app-.service.d data/systemd/user/app-.service.d/*.conf
-	install -Dm644 -t $(DESTDIR)$(SYSTEMD_USER)/nova-.service.d data/systemd/user/nova-.service.d/*.conf
-	install -Dm644 -t $(DESTDIR)$(SYSTEMD_USER)/nova-doctor-services.service.d data/systemd/user/nova-doctor-services.service.d/*.conf
 	install -Dm644 -t $(DESTDIR)$(SYSTEMD_SYSTEM) data/systemd/system/nova-doctor-services.service
-	install -Dm644 -t $(DESTDIR)$(SYSTEMD_SYSTEM)/nova-.service.d data/systemd/system/nova-.service.d/*.conf
-	install -Dm644 -t $(DESTDIR)$(SYSTEMD_SYSTEM)/nova-doctor-services.service.d data/systemd/system/nova-doctor-services.service.d/*.conf
+	for dir in $(DESTDIR)$(SYSTEMD_SYSTEM) $(DESTDIR)$(SYSTEMD_USER); do \
+	  for kind in service socket timer path; do \
+	    install -Dm644 data/systemd/doctor/on-failure.conf "$$dir/nova-.$$kind.d/10-nova-doctor.conf" || exit; \
+	  done; \
+	done
+	install -Dm644 data/systemd/doctor/own.conf $(DESTDIR)$(SYSTEMD_SYSTEM)/nova-doctor-services.service.d/10-nova-doctor.conf
+	install -Dm644 data/systemd/doctor/own.conf $(DESTDIR)$(SYSTEMD_USER)/nova-doctor-services.service.d/10-nova-doctor.conf
+	install -Dm644 data/systemd/doctor/own.conf $(DESTDIR)$(SYSTEMD_USER)/nova-doctor-services.path.d/10-nova-doctor.conf
 	install -Dm644 -t $(DESTDIR)$(SYSTEMD_SYSTEM)/limine-snapper-.service.d data/systemd/system/limine-snapper-.service.d/*.conf
 	install -d $(DESTDIR)$(SYSTEMD_USER)/graphical-session.target.wants $(DESTDIR)$(SYSTEMD_USER)/graphical-session-pre.target.wants
 	ln -sf ../nova-speaker-tuning-auto.service $(DESTDIR)$(SYSTEMD_USER)/graphical-session.target.wants/nova-speaker-tuning-auto.service

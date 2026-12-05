@@ -1,9 +1,8 @@
 #!/usr/bin/env bats
 
 # nova-doctor-services, with systemd and the notifications stubbed: which
-# failed units it says, in what words, and that it says each failure once;
-# and, from the units as the repository has them, that every failure of
-# Nova's starts it.
+# failed units it says, in what words, and that it says each failure once.
+# What starts it, systemd's side, is in doctor-units.bats.
 
 load ../test_helper
 
@@ -232,6 +231,13 @@ services() { "$REPO_ROOT/src/cli/bin/nova-doctor-services"; }
   [ "$(told)" = 0 ]
 }
 
+@test "a timer, socket or path unit is said by what it is for" {
+  failing system nova-power-gpu.timer
+  failing user nova-dictationd.socket
+  services
+  grep -q "The graphics card's power setting and dictation stopped" "$CALLS"
+}
+
 @test "a unit Nova has no words for yet is still said" {
   failing user nova-something-new.service
   services
@@ -250,32 +256,4 @@ services() { "$REPO_ROOT/src/cli/bin/nova-doctor-services"; }
   grep -q "The CPU's undervolt stopped" "$CALLS"
   services
   [ "$(told)" = 2 ]
-}
-
-# What starts it, as the repository has the units: every nova-*.service, the
-# system's and the user's, by a drop-in for the prefix, and limine-snapper's
-# runs; the system's by a file the user's path unit watches. Its own units
-# replace the prefix's drop-in with one of the same name, or a failure of its
-# own would start it again.
-@test "every failure of Nova's starts it, and its own do not" {
-  local systemd=$REPO_ROOT/data/systemd scope
-  for scope in system user; do
-    grep -qx 'OnFailure=nova-doctor-services.service' "$systemd/$scope/nova-.service.d/10-nova-doctor.conf"
-    grep -qx 'OnFailure=' "$systemd/$scope/nova-doctor-services.service.d/10-nova-doctor.conf"
-  done
-  grep -qx 'OnFailure=nova-doctor-services.service' "$systemd/system/limine-snapper-.service.d/10-nova-doctor.conf"
-  grep -qx 'OnSuccess=nova-doctor-services.service' "$systemd/system/limine-snapper-.service.d/10-nova-doctor.conf"
-  # The system's says so in the file the user's watches, which is there from
-  # the boot on, and snapper's plugin too.
-  grep -qx 'ExecStart=/usr/bin/touch /run/nova-doctor-services.look' "$systemd/system/nova-doctor-services.service"
-  grep -qx 'PathChanged=/run/nova-doctor-services.look' "$systemd/user/nova-doctor-services.path"
-  grep -qx 'f /run/nova-doctor-services.look 0644 root root -' "$systemd/tmpfiles.d/nova.conf"
-  grep -q 'touch /run/nova-doctor-services.look' "$REPO_ROOT/data/boot/snapper/plugins/90-nova-doctor"
-  # The user's at login, and again for a notification it could not send.
-  grep -qx 'RestartForceExitStatus=75' "$systemd/user/nova-doctor-services.service"
-  grep -q 'graphical-session.target.wants/nova-doctor-services.service$' "$systemd/install.mk"
-  grep -q 'graphical-session.target.wants/nova-doctor-services.path$' "$systemd/install.mk"
-  # No timer: it looks when told to.
-  [ ! -e "$systemd/user/nova-doctor-services.timer" ]
-  fails grep -q 'nova-doctor-services.timer' "$systemd/install.mk"
 }
