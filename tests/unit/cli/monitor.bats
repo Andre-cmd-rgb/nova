@@ -106,7 +106,7 @@ live_two() {
   # With no arrangement waiting, the displays are settled in the same eval
   # (data/hypr/displays.lua), so a display made larger is never shown over
   # the one beside it: Hyprland applies one eval's rules together.
-  [ "$(sed -n '/^hyprctl eval/,$p' "$CALLS" | sed -n 2p)" = 'if nova and nova.displays and nova.displays.settle then nova.displays.settle() end' ]
+  [ "$(sed -n '/^hyprctl eval/,$p' "$CALLS" | sed -n 2p)" = 'if nova and nova.displays and nova.displays.changed then nova.displays.changed() end' ]
   # X11 apps are told the displays as they are after the change.
   [ "$(grep -e '^hyprctl eval' -e '^nova-hyprland-x11-scale' "$CALLS" | cut -d' ' -f1 | paste -sd,)" = "hyprctl,nova-hyprland-x11-scale" ]
   grep -q "^setsid -f .*nova-monitor revert --stamp $(jq -r .stamp "$pending") --after 15$" "$CALLS"
@@ -360,7 +360,7 @@ given_live() { # [from]
   stub nova-hw-clamshell 'exit 1'
   run "$REPO_ROOT/src/cli/bin/nova-hyprland-monitor-clamshell"
   [ "$status" -eq 0 ]
-  grep -qxF 'hyprctl eval hl.monitor({ output = "eDP-1", mode = "preferred", position = "2560x0", scale = 1.6 }); if nova and nova.displays and nova.displays.settle then nova.displays.settle() end' "$CALLS"
+  grep -qxF 'hyprctl eval hl.monitor({ output = "eDP-1", mode = "preferred", position = "2560x0", scale = 1.6 }); if nova and nova.displays and nova.displays.changed then nova.displays.changed() end' "$CALLS"
 }
 
 @test "remember: the bar's scale is kept for that display, in its settings or in new ones placed as Hyprland places it" {
