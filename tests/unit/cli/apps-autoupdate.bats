@@ -567,6 +567,13 @@ later() { # seconds
   [ "$status" -eq 0 ]
   read -r first latest days <"$failing"
   (( first >= now && first < now + 86400 && latest == first ))
+  # The first still to come, the latest an hour ago: the same, or the
+  # week would wait a month.
+  echo "$((now + 30 * 86400)) $((now - 3600))" >"$failing"
+  run autoupdate --run
+  [ "$status" -eq 0 ]
+  read -r first latest days <"$failing"
+  (( first >= now && first < now + 86400 && latest == first ))
   # A week on from there, said.
   echo "$((now - 7 * 86400)) $((now - 3600))" >"$failing"
   run autoupdate --run
@@ -589,6 +596,16 @@ later() { # seconds
   (( first >= now && first < now + 86400 ))
   # The latest so too.
   echo "$((now - 86400)) 18446744073709551617" >"$failing"
+  run autoupdate --run
+  [ "$status" -eq 0 ]
+  read -r first latest days <"$failing"
+  (( first >= now && first < now + 86400 ))
+  # A first that bash would wrap to eight days ago (2^64 more, added by
+  # halves of ten digits), beside a latest three hours ago: no time either,
+  # and a hiccup passes.
+  local low=$((3709551616 + now - 8 * 86400))
+  printf '%d%010d %d\n' $((1844674407 + low / 10000000000)) $((low % 10000000000)) $((now - 3 * 3600)) >"$failing"
+  [[ $(cat "$failing") =~ ^18446744[0-9]{12}\ [0-9]+$ ]]
   run autoupdate --run
   [ "$status" -eq 0 ]
   read -r first latest days <"$failing"
