@@ -232,6 +232,8 @@ ShellRoot {
           "an answer grants an app something only when the duty says so")
         check(m(JSON.stringify({ type: "ask", grants: true, fields: [{ id: "a" }] })).fields.length === 0 && m(JSON.stringify({ type: "ask", fields: [{ id: "a" }] })).fields.length === 1,
           "a question that grants an app something has no field")
+        check(m(JSON.stringify({ type: "ask", accept: "Set", alone: true, grants: true })).alone === false && m(JSON.stringify({ type: "ask", accept: "OK", alone: true })).alone === true,
+          "nor is it ever alone, where Escape would answer its yes (recheck183's P14)")
         dutyA.connected = true
       },
       function () { return dutyA.connected },

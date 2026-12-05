@@ -121,7 +121,8 @@ pub struct Toggle {
 /// first, but Cancel is where it <grants> an app something (a background, a
 /// look at the screen); such a question has no fields, and any are left out
 /// of its line: there Return must give Cancel, and keys typed in a field
-/// would not hold the card longer (the shell leaves them out too).
+/// would not hold the card longer (the shell leaves them out too). Nor is it
+/// ever alone: Escape would give its yes.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Ask {
     pub glyph: Glyph,
@@ -206,7 +207,7 @@ impl Ask {
             fields.join(","),
             quote(&self.accept),
             quote(&self.cancel),
-            self.alone,
+            self.alone && !self.grants,
             self.grants,
             choices.join(","),
             quote(&self.chosen),
@@ -535,6 +536,19 @@ mod tests {
         assert_eq!(fields(&ask), Some(1));
         ask.grants = true;
         assert_eq!(fields(&ask), Some(0));
+    }
+
+    // recheck183's P14: on a card alone, Escape gives the yes.
+    #[test]
+    fn a_question_that_grants_an_app_something_is_never_alone() {
+        let mut ask = Ask::new(Glyph::Picture, "Set as Background");
+        ask.accept = "Set Background".into();
+        ask.alone = true;
+        let doc = json::parse(&ask.line()).unwrap();
+        assert_eq!(doc.get("alone"), Some(&Json::Bool(true)));
+        ask.grants = true;
+        let doc = json::parse(&ask.line()).unwrap();
+        assert_eq!(doc.get("alone"), Some(&Json::Bool(false)));
     }
 
     #[test]
