@@ -90,3 +90,17 @@ TB_RULES="$REPO_ROOT/data/hardware/udev/70-nova-thunderbolt.rules"
   # The page says how to turn it off, by its name.
   grep -qF "/etc/udev/rules.d/${TB_RULES##*/}" "$REPO_ROOT/docs/hardware.md"
 }
+
+# The power policy's rules (src/power/udev): udev reads them, and a display
+# connected or disconnected, a card's change event with HOTPLUG set, runs
+# nova-power display-changed, which nova-power dispatches.
+@test "the power rules: udev reads them, and a display that comes or goes runs display-changed" {
+  local power=$REPO_ROOT/src/power/udev/99-nova-power.rules
+  command -v udevadm >/dev/null || needs udevadm
+  udevadm verify --help >/dev/null 2>&1 || needs "udevadm verify (systemd 253 or later)"
+  run udevadm verify "$power"
+  [ "$status" -eq 0 ]
+  run sed -e '/^#/d' -e ':a' -e '/\\$/{N;s/\\\n *//;ba}' "$power"
+  [[ $output == *'ACTION=="change", SUBSYSTEM=="drm", ENV{HOTPLUG}=="1", ATTR{[dmi/id]product_version}=="ThinkPad P1 Gen 4i", RUN+="/usr/lib/nova/bin/nova-power display-changed"'* ]]
+  grep -qx 'display-changed)' "$REPO_ROOT/src/power/bin/nova-power"
+}
