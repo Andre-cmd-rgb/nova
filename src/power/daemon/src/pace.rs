@@ -33,6 +33,8 @@
 
 use std::time::Duration;
 
+use crate::wake::{Waited, Woke};
+
 pub(crate) const LONG: Duration = Duration::from_secs(5);
 // Still looks in a row before the first long wait.
 const STILL_LOOKS: u32 = 5;
@@ -49,6 +51,33 @@ const BUSIER_BY: f64 = 10.0;
 pub(crate) fn long_wait(fast: Duration, fan_watchdog_secs: u64) -> Duration {
     LONG.min(Duration::from_secs(fan_watchdog_secs / 3))
         .max(fast)
+}
+
+// What happened since the look before, besides what the look reads: how its
+// wait ended, and what the loop found as it began this one.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Since {
+    pub(crate) waited: Waited,
+    // The settings read again (SIGHUP).
+    pub(crate) reloaded: bool,
+    // The computer slept, however briefly.
+    pub(crate) resumed: bool,
+    // Plugged in or out.
+    pub(crate) plugged: bool,
+}
+
+impl Since {
+    // Whether nothing but the time ended the wait (Look::quiet): it ran its
+    // time with every wake there to end it early, nothing came meanwhile,
+    // and the loop found no reload, resume or plug.
+    pub(crate) fn quiet(&self) -> bool {
+        self.waited.woke == Woke::Time
+            && !self.waited.came
+            && self.waited.complete
+            && !self.reloaded
+            && !self.resumed
+            && !self.plugged
+    }
 }
 
 // What one look found, as far as the wait after it goes.
@@ -245,6 +274,64 @@ mod tests {
             assert_eq!(pace.next(&quiet_look(temp)), FAST, "{temp} °C");
         }
         assert_eq!(pace.next(&quiet_look(52.0)), LONG);
+    }
+
+    // Anything but the time running out, with every wake there to end the
+    // wait, makes the look after it no still one.
+    #[test]
+    fn only_a_wait_that_ran_its_time_with_nothing_else_is_quiet() {
+        let quiet = Since {
+            waited: Waited {
+                woke: Woke::Time,
+                came: false,
+                complete: true,
+            },
+            reloaded: false,
+            resumed: false,
+            plugged: false,
+        };
+        assert!(quiet.quiet());
+        let mut not = Vec::new();
+        for woke in [Woke::Load, Woke::Event, Woke::Signal] {
+            not.push(Since {
+                waited: Waited {
+                    woke,
+                    ..quiet.waited
+                },
+                ..quiet
+            });
+        }
+        not.push(Since {
+            waited: Waited {
+                came: true,
+                ..quiet.waited
+            },
+            ..quiet
+        });
+        // A wait that nothing could have ended early: a second's sleep
+        // where a wake is missing.
+        not.push(Since {
+            waited: Waited {
+                complete: false,
+                ..quiet.waited
+            },
+            ..quiet
+        });
+        not.push(Since {
+            reloaded: true,
+            ..quiet
+        });
+        not.push(Since {
+            resumed: true,
+            ..quiet
+        });
+        not.push(Since {
+            plugged: true,
+            ..quiet
+        });
+        for since in not {
+            assert!(!since.quiet(), "{since:?}");
+        }
     }
 
     #[test]
