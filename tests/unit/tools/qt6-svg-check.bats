@@ -263,3 +263,26 @@ yesterday() { date -u -d yesterday +%Y/%m/%d; }
   [ "$status" -eq 2 ]
   [[ $output == *"qt6-svg-check: pacman knows no qt6-svg (snapshot)"* ]]
 }
+
+@test "the release's repository has Nova's qt6-svg, unless the run asked for Arch's" {
+  take_step release.yml repo "Nova's qt6-svg is there, unless the run asked for Arch's"
+  mkdir -p "$SCRATCH/out/pkgs"
+  # Another package's and Nova's qt6-svg's debug package are not it.
+  touch "$SCRATCH/out/pkgs/nova-1.0.0-1-x86_64.pkg.tar.zst" "$SCRATCH/out/pkgs/qt6-svg-debug-6.12.1-1.1-x86_64.pkg.tar.zst"
+  run run_step ''
+  [ "$status" -eq 1 ]
+  [ "$output" = "::error::no qt6-svg of Nova's among the packages, and the run did not ask for Arch's (arch_qt6_svg)" ]
+  ARCH_QT6_SVG=false run run_step ''
+  [ "$status" -eq 1 ]
+  ARCH_QT6_SVG=true run run_step ''
+  [ "$status" -eq 0 ]
+  [[ $output == "::warning::no qt6-svg of Nova's: "*"(arch_qt6_svg)" ]]
+  touch "$SCRATCH/out/pkgs/qt6-svg-6.12.1-1.1-x86_64.pkg.tar.zst"
+  run run_step ''
+  [ "$status" -eq 0 ]
+  [ "$output" = "Nova's qt6-svg: qt6-svg-6.12.1-1.1-x86_64.pkg.tar.zst" ]
+  step release.yml repo "Nova's qt6-svg is there, unless the run asked for Arch's" | grep -qF 'ARCH_QT6_SVG: ${{ inputs.arch_qt6_svg }}'
+  # Before the repository is signed and made.
+  sed -n '/^  repo:$/,/^  [a-z0-9-]*:$/p' "$REPO_ROOT/.github/workflows/release.yml" | grep -E '^      - name: ' | head -n 2 |
+    diff - <(printf '      - name: %s\n' "Nova's qt6-svg is there, unless the run asked for Arch's" 'Sign into the [nova] repository')
+}

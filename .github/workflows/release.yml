@@ -429,6 +429,20 @@ jobs:
           pattern: packages-*
           path: out/pkgs
           merge-multiple: true
+      # A release without Nova's qt6-svg is one a run asked for, never one
+      # whose build went missing: the qt6-svg job uploads none only then.
+      - name: Nova's qt6-svg is there, unless the run asked for Arch's
+        env:
+          ARCH_QT6_SVG: ${{ inputs.arch_qt6_svg }}
+        run: |
+          if compgen -G 'out/pkgs/qt6-svg-[0-9]*.pkg.tar.zst' >/dev/null; then
+            echo "Nova's qt6-svg: $(cd out/pkgs && echo qt6-svg-[0-9]*.pkg.tar.zst)"
+          elif [[ ${ARCH_QT6_SVG:-} == true ]]; then
+            echo "::warning::no qt6-svg of Nova's: this release has Arch's, without Nova's patch, as the run asked (arch_qt6_svg)"
+          else
+            echo "::error::no qt6-svg of Nova's among the packages, and the run did not ask for Arch's (arch_qt6_svg)"
+            exit 1
+          fi
       - name: Sign into the [nova] repository
         env:
           NOVA_REPO_KEY: ${{ secrets.NOVA_REPO_KEY }}
