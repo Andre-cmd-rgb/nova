@@ -216,7 +216,8 @@ sys.exit(1)
 # <host>'s addresses that is on the internet, on a line; 1 for none. Not
 # this computer's, a private network's, a link-local, a shared (CGNAT) or a
 # unique-local one (ipaddress's is_global), a multicast or an IPv6
-# site-local one (fec0::/10), an IPv4-compatible IPv6 one (::a.b.c.d), nor
+# site-local one (fec0::/10), an IPv4-compatible or IPv4-translated IPv6
+# one (::a.b.c.d, ::ffff:0:a.b.c.d, which ipaddress takes for global), nor
 # one of those inside an IPv6 one (IPv4-mapped, NAT64). <test> is the
 # address a test's own server is at, taken though it is none of those.
 PICTURE_PUBLIC='
@@ -227,7 +228,7 @@ def public(ip):
     if ip.is_multicast:
         return False
     if ip.version == 6:
-        if ip.is_site_local or ip in ipaddress.ip_network("::/96"):
+        if ip.is_site_local or ip in ipaddress.ip_network("::/96") or ip in ipaddress.ip_network("::ffff:0:0:0/96"):
             return False
         inner = ip.ipv4_mapped
         if inner is None and ip in ipaddress.ip_network("64:ff9b::/96"):
