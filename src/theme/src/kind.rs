@@ -158,7 +158,7 @@ mod tests {
             Some("svg")
         );
         for not in [
-            &b"-----BEGIN OPENSSH PRIVATE KEY-----\n"[..],
+            &b"-----BEGIN OPENSSH PRIVATE KEY-----\n"[..], // made up (nova-ci: fake)
             b"a cave, in words",
             b"BM, not a bitmap at all",
             b"<html><body>no svg</body></html>",
