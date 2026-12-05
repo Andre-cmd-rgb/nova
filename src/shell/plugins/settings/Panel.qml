@@ -59,6 +59,7 @@ Item {
   // the window is open: a plug, the lid or a scale key never leaves the
   // Displays page showing them as they were.
   DisplaysWatch {
+    objectName: "displaysWatch"
     active: window.visible
     onReread: settingsState.loadDisplays()
   }

@@ -17,8 +17,10 @@ Item {
   signal reread()
 
   // Hyprland's to tell, and asked only where there is one: without,
-  // Quickshell warns that it has no Hyprland to connect to.
+  // Quickshell warns that it has no Hyprland to connect to. <source> is what
+  // sends the events (rawEvent): Hyprland, or a test's own.
   readonly property bool hyprland: !!Quickshell.env("HYPRLAND_INSTANCE_SIGNATURE")
+  property QtObject source: hyprland ? Hyprland : null
 
   function heard(name, data) {
     if (!active || !Model.displaysEvent(String(name), String(data))) return
@@ -34,7 +36,7 @@ Item {
   }
 
   Connections {
-    target: watch.hyprland ? Hyprland : null
+    target: watch.source
     enabled: watch.active
     function onRawEvent(event) {
       watch.heard(event.name, event.data)
