@@ -214,11 +214,11 @@ plugins/a/Case.js
 plugins/a/List.js" ]
 }
 
-@test "how long the computer waits before the screensaver and the lock is Commons/IdleTimes.js's alone" {
-  # A default of its own (180 s, 300 s) beside one of the two: the idle
-  # service read idle.lock its own way, and a null there never locked while
-  # Settings and nova idle lock said 5 min.
-  run code_holders '(screensaver|[Ll]ock)[^0-9]*[^0-9.](180|300)\b' Commons/IdleTimes.js
+@test "how long the computer waits before it locks is Commons/IdleTimes.js's alone" {
+  # A default of its own (300 s) beside the lock's: the idle service read
+  # idle.lock its own way, and a null there never locked while Settings and
+  # nova idle lock said 5 min.
+  run code_holders '[Ll]ock[^0-9]*[^0-9.]300\b' Commons/IdleTimes.js
   [ "$status" -eq 0 ]
   [ "$output" = "" ]
 }
@@ -226,10 +226,12 @@ plugins/a/List.js" ]
 @test "the idle times' defaults are Nova's shell.json's" {
   # A shell.json without them goes by these; Nova's own sets them, which is
   # what a computer starts with.
-  run sed -n -E 's/^var DEFAULTS = \{ screensaver: ([0-9]+), lock: ([0-9]+), screenOff: ([0-9]+), screenOffOnBattery: ([0-9]+) \}$/\1 \2 \3 \4/p' "$shell/Commons/IdleTimes.js"
+  run sed -n -E 's/^var DEFAULTS = \{ lock: ([0-9]+), screenOff: ([0-9]+), screenOffOnBattery: ([0-9]+) \}$/\1 \2 \3/p' "$shell/Commons/IdleTimes.js"
   [ "$status" -eq 0 ]
   [ -n "$output" ]
-  [ "$output" = "$(jq -r '"\(.idle.screensaver) \(.idle.lock) \(.idle.screenOff) \(.idle.screenOffOnBattery)"' "$REPO_ROOT/data/defaults/shell.json")" ]
+  [ "$output" = "$(jq -r '"\(.idle.lock) \(.idle.screenOff) \(.idle.screenOffOnBattery)"' "$REPO_ROOT/data/defaults/shell.json")" ]
+  # And those are all the times Nova's shell.json has.
+  [ "$(jq -c '.idle | keys' "$REPO_ROOT/data/defaults/shell.json")" = '["lock","screenOff","screenOffOnBattery"]' ]
 }
 
 @test "how long the screens stay on under the lock is Commons/IdleTimes.js's alone" {

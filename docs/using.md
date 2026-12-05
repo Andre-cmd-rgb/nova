@@ -148,7 +148,7 @@ Super+Return opens foot, with bash.
 
 ### Caffeine
 
-Caffeine keeps the screen on: no screensaver, no lock, and on a laptop a closed lid only turns the panel off. Super+Ctrl+I, the menu's Toggle, or `nova caffeine toggle` (`on`, `off`; alone, it says whether it is on). It lasts until you turn it off or log out, and on battery until the battery is down to 10%.
+Caffeine keeps the screen on: no lock, and on a laptop a closed lid only turns the panel off. Super+Ctrl+I, the menu's Toggle, or `nova caffeine toggle` (`on`, `off`; alone, it says whether it is on). It lasts until you turn it off or log out, and on battery until the battery is down to 10%.
 
 ### Night light
 
@@ -158,9 +158,9 @@ A warmer screen for the evening: Super+Ctrl+N or the menu's Toggle. Settings →
 
 Notifications go to the history (Super+Shift+Alt+comma) instead of the screen. Super+Ctrl+comma or the menu's Toggle; Settings → Notifications, or `nova notification schedule 22:00 07:00`, holds it at set hours every day. An urgent notification a script sends (`notify-send -u critical`) still shows; an app's waits in the history like the rest.
 
-### Screensaver and lock
+### Lock and screen off
 
-After three minutes unused the screensaver plays the wordmark in your theme's colors; after five the screen locks. Settings → Lock Screen changes both. A `~/.config/nova/screensaver.txt` is played instead of the wordmark. An app that asks to keep the screen awake (a video call, a film) holds both off.
+After five minutes unused the screen locks, with nothing before it. Settings → Lock Screen changes the time, or sets Never; so does `nova idle lock 10` (or `never`). An app that asks to keep the screen awake (a video call, a film) holds the lock off.
 
 A display plugged in while the screen is locked shows the lock screen too, never your desktop.
 
