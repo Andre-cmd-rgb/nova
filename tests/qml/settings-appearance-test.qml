@@ -3,6 +3,7 @@
 // stub: bin/nova-battery nova-battery
 // stub: bin/nova-shortcuts nova-shortcuts
 // stub: bin/nova-hyprland-toggle record
+// stub: bin/nova-theme backgrounds
 import QtQuick
 import Quickshell
 import Quickshell.Io
