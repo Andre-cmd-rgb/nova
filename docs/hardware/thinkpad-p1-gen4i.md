@@ -1426,8 +1426,11 @@ is still loading the driver (on 2026-12-05 `nvidia-drm` registered the card
 1.1 s after the service started), so a card on the bus with no DRM card yet
 is given udev's queue first (`udevadm settle`, 10 s at most). A queue that
 does not settle in that time leaves the connectors unknown, and the card
-stays on, for the retry timer to look again; one that settles with no DRM
-card is a card without its driver, and goes. A display there keeps the card
+stays on, for the retry timer to look again, five runs at most
+(`/run/nova-power.dgpu-unsettled` counts them): a queue that never settles,
+a rule hanging on some other device, would otherwise keep the card on for
+good, each run waiting its 10 s. One that settles with no DRM card is a card
+without its driver, and goes, as does the card after those five runs. A display there keeps the card
 on the bus on either power source and in either GPU mode, and by hand too:
 `nova power gpu-off` fails and says why, before it sets anything a hand's off
 leaves behind (the off kept until the next plug-in would otherwise take the

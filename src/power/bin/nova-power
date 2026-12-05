@@ -671,6 +671,15 @@ DGPU_HELD=/run/nova-power.dgpu-held
 # connectors unknown, and gpu_take_off then leaves the card for a retry; one
 # that settled with no DRM card is a card without its driver, where no
 # display can be.
+#
+# Five such retries at most, counted here: a queue that never settles (a
+# rule hanging on some other device) had each retry wait its 10 s and keep
+# the card on for good. After that the card is taken as one whose queue
+# settled with no driver, with no wait, until it is registered or leaves the
+# bus.
+DGPU_UNSETTLED=/run/nova-power.dgpu-unsettled
+((EUID == 0)) || DGPU_UNSETTLED=${NOVA_DGPU_UNSETTLED:-$DGPU_UNSETTLED}
+GPU_UNSETTLED_MAX=5
 gpu_registered() { compgen -G "$SYS_PCI/$NVIDIA_PCI/drm/card[0-9]*" >/dev/null; }
 GPU_SETTLE=''
 gpu_card_ready() {
@@ -768,7 +777,7 @@ gpu_take_off() {
     fi
     block_nvidia_autoload
     drop_nvidia_nodes
-    rm -f "$DGPU_DISPLAY" "$DGPU_HELD"
+    rm -f "$DGPU_DISPLAY" "$DGPU_HELD" "$DGPU_UNSETTLED"
     if [[ ! -e $DGPU_LOOK ]]; then
       note "dGPU already off the bus"
       return 0
@@ -781,17 +790,30 @@ gpu_take_off() {
     fi
     gpu_present || return 0
   fi
-  local looked=0 held_before='' users
+  local looked=0 held_before='' users unsettled=0
   [[ -e $DGPU_LOOK ]] && looked=1
   rm -f "$DGPU_LOOK"
 
   # udev's queue did not settle before the driver registered the card, so
   # its connectors are unknown: taken off now, a lit monitor could go dark.
-  # The retry looks again.
+  # The retry looks again, five times (DGPU_UNSETTLED).
+  [[ -r $DGPU_UNSETTLED ]] && read -r unsettled <"$DGPU_UNSETTLED"
+  [[ $unsettled =~ ^[0-9]+$ ]] || unsettled=0
+  if ((unsettled >= GPU_UNSETTLED_MAX)) && ! gpu_registered; then
+    GPU_SETTLE=settled
+    note "udev's queue did not settle in $GPU_UNSETTLED_MAX runs: the dGPU taken as without its driver"
+  fi
   if ! gpu_card_ready; then
-    log "the dGPU's driver has not registered it yet; leaving it powered"
+    unsettled=$((unsettled + 1))
+    printf '%s\n' "$unsettled" >"$DGPU_UNSETTLED"
+    if ((unsettled < GPU_UNSETTLED_MAX)); then
+      log "the dGPU's driver has not registered it yet; leaving it powered"
+    else
+      log "the dGPU's driver has not registered it yet; leaving it powered, a last time: after $unsettled runs with udev's queue unsettled, the next takes it as without its driver"
+    fi
     return 1
   fi
+  ! gpu_registered || rm -f "$DGPU_UNSETTLED"
 
   # The retry timer's runs, while the card is held as at the last decline
   # (by the desktop that started with it, say), do not ask its connectors
@@ -838,7 +860,7 @@ gpu_take_off() {
   drop_nvidia_nodes
   # Off the bus nothing holds its node: the next time it comes back, it is
   # the seat's only once a display is found on it again.
-  rm -f "$DGPU_DISPLAY" "$DGPU_HELD"
+  rm -f "$DGPU_DISPLAY" "$DGPU_HELD" "$DGPU_UNSETTLED"
   log "dGPU removed from the PCI bus"
 }
 

@@ -50,6 +50,7 @@ USBHID_STATE=$T/ignoreled-state
 ASPM_STATE=$T/aspm.state NMI_STATE=$T/nmi.state RAPL_STATE=$T/rapl.state PSTATE_STATE=$T/cpupct
 LOCK=$T/lock MODPROBE_BLOCK=$T/modprobe-block NVIDIA_PCI_CACHE=$T/nvidia-pci
 DGPU_DISPLAY=$T/dgpu-display DGPU_LOOK=$T/look DGPU_HELD=$T/dgpu-held DGPU_EVENT=$T/dgpu-event
+DGPU_UNSETTLED=$T/dgpu-unsettled
 PPD_STATE=$T/ppd-state.ini
 # The kernel's: nothing, until a check makes its fixture there.
 SYS_PCI=$T/pci/devices ASPM_PCI=$T/pci-aspm SYS_USB=$T/usb DEV_DRI=$T/dri
@@ -938,9 +939,30 @@ out=$(gpu_off)
 chk "udev unsettled, the card unregistered: it stays" "$(acted)" "udevadm settle --timeout=10"
 chk "  said"                               "$out" "the dGPU's driver has not registered it yet; leaving it powered"
 chk "  and tried again later"              "$(cat "$T/retry" 2>/dev/null)" "retry"
+# A queue that never settles (a rule hanging on another device): five runs
+# decline at most, then the card is taken as without its driver, with no
+# wait, and the count goes with the card.
+for run in 2 3 4 5; do GPU_SETTLE=''; out=$(gpu_off); done
+chk "  five runs at most"                  "$(acted | tr , '\n' | sort | uniq -c | sed 's/^ *//')" "4 udevadm settle --timeout=10"
+chk "  the fifth says it is the last"      "$out" "the dGPU's driver has not registered it yet; leaving it powered, a last time: after 5 runs with udev's queue unsettled, the next takes it as without its driver"
+GPU_SETTLE=''; out=$(QUIET=1 gpu_off)
+chk "  the sixth: off as ever, with no wait" "$(acted)" "stop-services,unload,remove"
+chk "  and the count gone with it"         "$([[ -e $DGPU_UNSETTLED ]] && echo left)" ""
+connectors disconnected; rm -rf "${SYS_PCI:?}/$NVIDIA_PCI/drm"; GPU_SETTLE=''
 udevadm() { [[ $1 != trigger && $1 != settle ]] || echo "udevadm $*" >>"$T/acted"; }
 gpu_off >/dev/null
 chk "settled, with no driver on it: off as ever" "$(acted)" "udevadm settle --timeout=10,stop-services,unload,remove"
+# A decline counted, then the card registered: counted afresh from then.
+connectors disconnected; rm -rf "${SYS_PCI:?}/$NVIDIA_PCI/drm"; GPU_SETTLE=''
+udevadm() { [[ $1 != trigger && $1 != settle ]] || echo "udevadm $*" >>"$T/acted"; [[ $1 != settle ]]; }
+gpu_off >/dev/null; connectors disconnected; GPU_SETTLE=''
+probe_was=$(declare -f gpu_connector_probe); gpu_connector_probe() { :; }
+gpu_consumers() { echo 4242; }; name_pids_was=$(declare -f name_pids); name_pids() { printf ' %s (btop)' "$1"; }
+gpu_off >/dev/null
+chk "  registered: the count gone"         "$([[ -e $DGPU_UNSETTLED ]] && echo left)" ""
+gpu_consumers() { :; }; eval "$name_pids_was"; rm -f "$DGPU_HELD"; gpu_off >/dev/null; acted >/dev/null
+eval "$probe_was"
+udevadm() { [[ $1 != trigger && $1 != settle ]] || echo "udevadm $*" >>"$T/acted"; }
 rm -f "$T/retry"; GPU_SETTLE=''
 
 # An off by hand refused for a display is a failure, said, and leaves the
