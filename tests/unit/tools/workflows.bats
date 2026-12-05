@@ -118,10 +118,12 @@ YML
 # already. env-d.bats ran uwsm's own prepare-env.sh only where uwsm was, and
 # CI had none: the test skipped there and passed what was never run. A file
 # that calls needs, or reads NOVA_STRICT_TESTS, needs a line here, and its
-# packages in CI's Tools step.
+# packages in CI's Tools step; a word with a dot is a locale the Tools step
+# makes.
 STRICT_TESTS=(
   "tests/unit/battery/info.bats|rust"
   "tests/unit/cli/launch-shell.bats|quickshell"
+  "tests/unit/cli/patch-ram.bats|glibc en_US.UTF-8"
   "tests/unit/cli/x11-scale.bats|socat"
   "tests/unit/hardware/hid-config.bats|systemd" # udevadm
   "tests/unit/hardware/packages.bats|pacman"
@@ -132,7 +134,7 @@ STRICT_TESTS=(
   "tests/unit/session/env-d.bats|uwsm"
   "tests/unit/session/keyring-migrate.bats|rust"
   "tests/unit/session/mime.bats|glib2 gtk3 shared-mime-info" # gtk3 brings desktop-file-utils
-  "tests/unit/session/pam.bats|sudo"
+  "tests/unit/session/pam.bats|polkit sudo"
   "tests/unit/session/password-change.bats|rust"
   "tests/unit/session/reboot-watchdog.bats|systemd"
   "tests/unit/session/responsive.bats|systemd"
@@ -149,14 +151,20 @@ STRICT_TESTS=(
   "tests/unit/tools/build-site.bats|cmark-gfm"
   "tests/unit/tools/features-gone.bats|git"
 )
-# What archlinux:base-devel has before the Tools step: base's systemd, bash
-# and pacman, and pacman's libarchive (bsdtar).
-IMAGE_PACKAGES='systemd bash pacman libarchive'
+# What archlinux:base-devel has before the Tools step: base's systemd, bash,
+# glibc and pacman, and pacman's libarchive (bsdtar).
+IMAGE_PACKAGES='systemd bash glibc pacman libarchive'
 
 # The packages ci.yml's Tools step installs, a line each.
 ci_packages() {
   awk '/pacman -Syu/ { on = 1 } on { print; if (!/\\$/) exit }' "$REPO_ROOT/.github/workflows/ci.yml" |
     tr -s ' \\' '\n\n' | grep -vxE '(pacman|-Syu|--[a-z]+)?'
+}
+
+# The locales the Tools step makes with locale-gen, a line each.
+ci_locales() {
+  grep -qx ' *locale-gen' "$REPO_ROOT/.github/workflows/ci.yml" &&
+    sed -n "s|^ *echo '\([^ ]*\) UTF-8' >/etc/locale.gen\$|\1|p" "$REPO_ROOT/.github/workflows/ci.yml"
 }
 
 # The files under tests whose skips go through needs, read as bash reads
@@ -173,7 +181,7 @@ strict_files() {
 
 @test "CI installs the tools of every test that fails there rather than skips" {
   local line file package installed strict listed=' ' bad=()
-  installed=" $(ci_packages | tr '\n' ' ') $IMAGE_PACKAGES "
+  installed=" $(ci_packages | tr '\n' ' ') $(ci_locales | tr '\n' ' ') $IMAGE_PACKAGES "
   strict=" $(strict_files | tr '\n' ' ') "
   # The list read is the right one, and CI runs the tests strictly.
   [[ $installed == *" bats "* && $installed == *" shellcheck "* ]]

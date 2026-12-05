@@ -266,7 +266,7 @@ STUB
 }
 
 @test "polkit-1 runs polkit's own stack after the fingerprint" {
-  [[ -f /usr/lib/pam.d/polkit-1 ]] || skip "polkit is not installed"
+  [[ -f /usr/lib/pam.d/polkit-1 ]] || needs polkit
   diff <(pam_lines "$PAM/polkit-1" | tail -n +3) <(pam_lines /usr/lib/pam.d/polkit-1)
 }
 

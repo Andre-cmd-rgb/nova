@@ -448,7 +448,7 @@ EOF
   # A locale in which bash's [0-9a-f] takes it too.
   locale=$(locale -a 2>/dev/null | grep -ixE 'en_US\.utf-?8' | head -n 1) || true
   [[ -n $locale ]] && LC_ALL=$locale bash -c '[[ $1 =~ ^[0-9a-f]$ ]]' _ "$six" ||
-    skip "no locale here whose [0-9a-f] takes other digits"
+    needs "an en_US.UTF-8 locale whose [0-9a-f] takes other digits"
   firmware_list "memmap=4K\$0x65c5f${six}000"
   LC_ALL=$locale run apply ram-restore
   [ "$status" -eq 1 ]
