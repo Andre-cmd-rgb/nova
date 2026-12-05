@@ -10,6 +10,7 @@
 # load a test that had passed failed as "(exit 0)", its last lines and DONE
 # missing. And it runs qs with its crash handler off, so that a test that
 # crashes Quickshell leaves no crash reporter, or shell started again, behind.
+# A test that says NEEDS is skipped only when nothing went wrong before it.
 
 load ../test_helper
 
@@ -147,4 +148,44 @@ ok   named-test (1 checks)" ]
   NOVA_STRICT_TESTS=1 run runner patched
   [ "$status" -eq 1 ]
   [ "$output" = "FAIL patched-test (needs Nova's Quickshell, with some-patch: packaging/quickshell)" ]
+}
+
+# A test that finds the machine lacks what it needs says NEEDS and ends,
+# before DONE (svg-files-test.qml, on a Qt SVG that draws an <image> from a
+# file). It is skipped only when nothing else went wrong first: a NEEDS
+# would otherwise hide a FAIL, a warning or a crash.
+
+@test "a test that says NEEDS, and ends well, is skipped, saying what it needs; under NOVA_STRICT_TESTS it fails" {
+  printf '// says: ok   one\n// says: NEEDS a thing this machine lacks\n' >"$SCRATCH/qml/needs-test.qml"
+  NOVA_STRICT_TESTS='' run runner needs
+  [ "$status" -eq 0 ]
+  [ "$output" = "skip needs-test (needs a thing this machine lacks)" ]
+  NOVA_STRICT_TESTS=1 run runner needs
+  [ "$status" -eq 1 ]
+  [ "$output" = "FAIL needs-test (needs a thing this machine lacks)" ]
+}
+
+@test "a test that says NEEDS after a FAIL fails, and shows it" {
+  printf '// says: FAIL one\n// says: NEEDS a thing this machine lacks\n' >"$SCRATCH/qml/needs-test.qml"
+  run runner needs
+  [ "$status" -eq 1 ]
+  [ "$output" = "FAIL needs-test (exit 0)
+  FAIL one" ]
+}
+
+@test "a test that says NEEDS beside a warning of qs's fails, and shows it" {
+  printf '// says: ok   one\n// prints:   WARN scene: a binding loop\n// says: NEEDS a thing this machine lacks\n' >"$SCRATCH/qml/needs-test.qml"
+  run runner needs
+  [ "$status" -eq 1 ]
+  [ "$output" = "FAIL needs-test (exit 0)
+  ok   one
+    WARN scene: a binding loop" ]
+}
+
+@test "a test that says NEEDS and ends badly fails" {
+  printf '// says: ok   one\n// says: NEEDS a thing this machine lacks\n// exits: 1\n' >"$SCRATCH/qml/needs-test.qml"
+  run runner needs
+  [ "$status" -eq 1 ]
+  [ "$output" = "FAIL needs-test (exit 1)
+  ok   one" ]
 }
