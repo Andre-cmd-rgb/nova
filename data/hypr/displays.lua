@@ -47,11 +47,17 @@ local function copy(table_)
   return out
 end
 
+-- A rule made again for the same output takes the old one's place, last, as
+-- Hyprland keeps them: the bar switching a display off and on, or Settings
+-- trying one scale after another, leaves one rule, not one for each time.
 local function record(spec)
   if type(spec) ~= "table" then return end
   if spec.output == nil or spec.output == "" then
     catch_all = copy(spec)
   else
+    for index = #made, 1, -1 do
+      if made[index].output == spec.output then table.remove(made, index) end
+    end
     made[#made + 1] = copy(spec)
   end
 end
