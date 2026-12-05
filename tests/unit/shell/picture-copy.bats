@@ -732,10 +732,16 @@ STUB
 }
 
 @test "vips's sandbox reads no other file of the user's and reaches no network: a stand-in vips tries both" {
-  local s=$SCRATCH/sent o=$SCRATCH/out sandbox=$REPO_ROOT/src/cli/bin/nova-sandboxed port
-  mkdir -p "$SCRATCH/home"
-  echo secret >"$SCRATCH/home/key"
-  "$sandbox" "$s/real.png" "$SCRATCH/home" /usr/bin/true 2>/dev/null || skip "no user namespaces here to make a sandbox in"
+  local s=$SCRATCH/sent o=$SCRATCH/out sandbox=$REPO_ROOT/src/cli/bin/nova-sandboxed port key=$BATS_TEST_FILENAME
+  # The file of the user's it tries to read is outside /tmp, which the
+  # sandbox always covers with a /tmp of its own: this test's own, in the
+  # repo, which a sandbox that let the home in would show.
+  [[ $key != /tmp/* ]] || { echo "the repo is under /tmp, which the sandbox always hides: the test would prove nothing" >&2; return 1; }
+  # Skipped only where bubblewrap makes no namespace at all (CI's
+  # container): any other failure of the sandbox fails the test.
+  bwrap --unshare-user --ro-bind / / /usr/bin/true 2>/dev/null || skip "no user namespaces here to make a sandbox in"
+  mkdir "$SCRATCH/drawn"
+  "$sandbox" "$s/real.png" "$SCRATCH/drawn" /usr/bin/true
   # A server on 127.0.0.1 that notes each connection.
   python3 -I -c '
 import socket, sys
@@ -751,14 +757,16 @@ while True:
   server=$!
   for _ in $(seq 50); do [ -s "$SCRATCH/port" ] && break; sleep 0.1; done
   port=$(cat "$SCRATCH/port")
-  # A vipsthumbnail that reads the key and connects to the server, and
+  # A vipsthumbnail that reads the key and connects to the server, notes
+  # which it could where it may write its note (outside the sandbox), and
   # draws a picture of 7 by 5, which a real one would not, only when it
   # could do neither.
   cat >"$SCRATCH/vipsthumbnail" <<STUB
 #!/usr/bin/bash
 read=no net=no
-/usr/bin/cat "$SCRATCH/home/key" >/dev/null 2>&1 && read=yes
+/usr/bin/cat "$key" >/dev/null 2>&1 && read=yes
 (exec 3<>/dev/tcp/127.0.0.1/$port) 2>/dev/null && net=yes
+echo "read=\$read net=\$net" >>"$SCRATCH/tried" 2>/dev/null
 [[ \$read == no && \$net == no ]] || exit 3
 exec /usr/bin/vips black "\${@: -1}" 7 5
 STUB
@@ -774,6 +782,7 @@ STUB
   noise "$s/photo.png" 600 400
   run env NOVA_SANDBOXED="$SCRATCH/outside" bash "$script" thumb 64 "$s/photo.png" "$o/1"
   [ "$output" = no ]
+  [ "$(cat "$SCRATCH/tried")" = "read=yes net=yes" ]
   [ "$(cat "$SCRATCH/connected")" = connected ]
   : >"$SCRATCH/connected"
   run env NOVA_SANDBOXED="$SCRATCH/in-sandbox" bash "$script" thumb 64 "$s/photo.png" "$o/2"
