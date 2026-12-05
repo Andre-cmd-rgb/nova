@@ -49,7 +49,7 @@ lint-patterns:
 	tools/lint-patterns
 
 # The user's cache, which any Flatpak given xdg-cache can write to, used only
-# in the files tools/lint-cache lists, each with why.
+# on the lines tools/lint-cache lists, each with why.
 lint-cache:
 	tools/lint-cache
 

@@ -1,12 +1,13 @@
 #!/usr/bin/env bats
 
 # tools/lint-cache: Nova's code reaches the user's cache, which any Flatpak
-# given xdg-cache can write to, only in the files it lists, each with why:
+# given xdg-cache can write to, only on the lines it lists, each with why:
 # root's scripts and daemons and the readers that trust what they read alike
-# (Bash, Rust, the shell's QML and JavaScript, Hyprland's Lua, systemd's
-# units). The tree passes; a new use fails; a comment does not; and the list
-# itself is kept short: a file on it that is gone, or no longer uses the
-# cache, fails the whole tree's check.
+# (Bash, Rust, the shell's QML and JavaScript, Hyprland's Lua, awk, systemd's
+# units and drop-ins, packaging's install scripts, hooks and .desktop
+# files). The tree passes; each spelling of the cache fails; a comment does
+# not; and the list itself is kept short: a line on it that is no longer in
+# its file, or a file gone, fails the whole tree's check.
 
 load ../test_helper
 
@@ -17,85 +18,134 @@ setup() {
 
 teardown() { teardown_scratch; }
 
-@test "the tree uses the cache only in the files the lint lists" {
+# The lint finds <line>, and only it, in a new file <name> that starts with
+# <head>.
+finds() { # name head line
+  local file=$SCRATCH/$1 n
+  printf '%s%s\n' "$2" "$3" >"$file"
+  n=$(wc -l <"$file")
+  run "$LINT" "$file"
+  if [[ $status -ne 1 || ${#lines[@]} -ne 1 || ${lines[0]} != "$file:$n:$3 (the cache"* ]]; then
+    printf 'not found in %s: %s\n%s\n' "$1" "$3" "$output" >&2
+    return 1
+  fi
+}
+
+@test "the tree uses the cache only on the lines the lint lists" {
   run "$LINT"
   [ "$status" -eq 0 ]
   [ -z "$output" ]
 }
 
-@test "a new use of the cache fails, in Bash and in Rust, and one in a comment does not" {
+@test "each spelling of the cache in Bash fails" {
   local use
-  for use in 'dir=${XDG_CACHE_HOME:-$HOME/.cache}/nova' 'dir=~/.cache/nova' 'dir="${HOME}/.cache"' 'mkdir -p "$HOME/.cache"'; do
-    printf '#!/bin/bash\nset -euo pipefail\n%s\n' "$use" >"$SCRATCH/new-script"
-    run "$LINT" "$SCRATCH/new-script"
-    [ "$status" -eq 1 ]
-    [[ $output == "$SCRATCH/new-script:3:$use (the cache: "* ]]
+  for use in 'dir=${XDG_CACHE_HOME:-$HOME/.cache}/nova' 'dir=~/.cache/nova' 'dir="${HOME}/.cache"' \
+    'mkdir -p "$HOME/.cache"' 'a=$HOME/.cache;' 'b=$(ls ~/.cache)' 'files=(~/.cache)' 'd="$HOME"/.cache&& echo' \
+    "e='/home/a/.cache'" "f='.cache/nova'" 'c=$(systemd-path user-cache)/nova' 'g=$CACHE_DIRECTORY/x'; do
+    finds new-script $'#!/bin/bash\nset -euo pipefail\n' "$use"
   done
-  for use in 'let dir = home.join(".cache");' 'let dir = std::env::var_os("XDG_CACHE_HOME");' 'let dir = format!("{home}/.cache/nova");'; do
-    printf 'fn main() {\n    %s\n}\n' "$use" >"$SCRATCH/new.rs"
-    run "$LINT" "$SCRATCH/new.rs"
-    [ "$status" -eq 1 ]
-    [[ $output == "$SCRATCH/new.rs:2:    $use (the cache: "* ]]
+}
+
+@test "each spelling of the cache in Rust fails" {
+  local use
+  for use in '    let dir = home.join(".cache");' '    let dir = std::env::var_os("XDG_CACHE_HOME");' \
+    '    let dir = format!("{home}/.cache/nova");' '    let dir = dirs::cache_dir();' '    let dir = glib::user_cache_dir();' \
+    '    let dir = std::env::var_os("CACHE_DIRECTORY");' '    *dir = home.join(".cache");'; do
+    finds new.rs $'fn main() {\n' "$use"
   done
+}
+
+@test "each spelling of the cache in the shell's QML and JavaScript fails" {
+  local use
+  for use in '  property string a: Quickshell.env("HOME") + "/.cache/nova"' \
+    '  property string b: StandardPaths.writableLocation(StandardPaths.CacheLocation)' \
+    '  property url c: StandardPaths.writableLocation(StandardPaths.GenericCacheLocation) + "/nova"' \
+    '  property string d: Quickshell.cacheDir' '  property string e: Quickshell.cachePath("nova")' \
+    '  property string f: `${home}/.cache`' '  property string g: `.cache/${name}`'; do
+    finds New.qml $'import QtCore\nItem {\n' "$use"
+  done
+  finds new.js $'function dir(home) {\n' '  return home + "/.cache/nova"'
+  finds new2.js $'function dir(home) {\n' '  return `${home}/.cache/nova`'
+}
+
+@test "each spelling of the cache in Lua, units, drop-ins, awk and packaging's files fails" {
+  finds new.lua '' 'local dir = os.getenv("XDG_CACHE_HOME")'
+  # systemd's %C, a user unit's cache, and its CacheDirectory.
+  finds nova-x.service $'[Service]\n' 'ExecStart=/usr/bin/nova-x %C/nova/x'
+  finds nova-y.service $'[Service]\n' 'CacheDirectory=nova'
+  finds nova-z.service $'[Service]\n' 'ExecStart=/usr/bin/nova-x ${CACHE_DIRECTORY}/x'
+  finds nova-x.timer $'[Timer]\n' 'Unit=%C.service'
+  finds override.conf $'[Service]\n' 'Environment=DIR=%C/nova'
+  finds new.awk $'BEGIN {\n' '  dir = ENVIRON["HOME"] "/.cache/nova"'
+  finds nova.install $'post_upgrade() {\n' '  rm -rf /home/*/.cache/nova'
+  finds nova.hook $'[Action]\n' 'Exec = /usr/bin/sh -c "rm -f ~/.cache/nova/x"'
+  finds nova-x.desktop $'[Desktop Entry]\n' 'Exec=sh -c "cat ~/.cache/nova/x"'
+}
+
+@test "the cache in a comment fails nowhere" {
   printf '#!/bin/bash\n# kept in ~/.cache/nova, $XDG_CACHE_HOME\n  # indented too: ~/.cache\nstate=$HOME/.local/state\n' >"$SCRATCH/commented"
   printf '//! in ~/.cache\n/// XDG_CACHE_HOME\n    // ".cache"\nfn cached() {}\n' >"$SCRATCH/commented.rs"
-  run "$LINT" "$SCRATCH/commented" "$SCRATCH/commented.rs"
+  printf 'Item {\n  // kept in ~/.cache\n  /* or $XDG_CACHE_HOME\n   * or ~/.cache, CacheLocation */\n}\n' >"$SCRATCH/Commented.qml"
+  printf -- '-- kept in ~/.cache\n  -- XDG_CACHE_HOME\nlocal dir = "x"\n' >"$SCRATCH/commented.lua"
+  printf '# %%C\n; %%C CacheDirectory=x\n[Service]\nExecStart=/usr/bin/nova-x %%t/nova\n' >"$SCRATCH/commented.service"
+  printf '# ~/.cache\n[Action]\nExec = /usr/bin/true\n' >"$SCRATCH/commented.hook"
+  # Nor does a word that only has "cache" in it.
+  printf '#!/bin/bash\nset -euo pipefail\nmy_cache=1 x=a.cache cached=$HOME/.cached pacman_cache=/var/cache/pacman\n' >"$SCRATCH/words"
+  run "$LINT" "$SCRATCH/commented" "$SCRATCH/commented.rs" "$SCRATCH/Commented.qml" "$SCRATCH/commented.lua" \
+    "$SCRATCH/commented.service" "$SCRATCH/commented.hook" "$SCRATCH/words"
   [ "$status" -eq 0 ]
   [ -z "$output" ]
-  # A file the lint lists may use it, wherever it is run from.
-  run bash -c 'cd / && "$1" "$2"' _ "$LINT" "$REPO_ROOT/installer/nova-usb"
-  [ "$status" -eq 0 ]
   run "$LINT" --verbose
   [ "$status" -eq 2 ]
 }
 
-@test "a new use in the shell's QML or JavaScript, Hyprland's Lua or a unit fails, and one in their comments does not" {
-  printf 'Item {\n  property string dir: Quickshell.env("HOME") + "/.cache/nova"\n}\n' >"$SCRATCH/New.qml"
-  printf 'function dir(home) {\n  return home + "/.cache/nova"\n}\n' >"$SCRATCH/new.js"
-  printf 'local dir = os.getenv("XDG_CACHE_HOME")\n' >"$SCRATCH/new.lua"
-  # systemd's %C, a user unit's cache.
-  printf '[Service]\nExecStart=/usr/bin/nova-x %%C/nova/x\n' >"$SCRATCH/nova-x.service"
-  printf 'fn kept(dir: &mut PathBuf) {\n    *dir = home.join(".cache");\n}\n' >"$SCRATCH/deref.rs"
-  run "$LINT" "$SCRATCH/New.qml" "$SCRATCH/new.js" "$SCRATCH/new.lua" "$SCRATCH/nova-x.service" "$SCRATCH/deref.rs"
-  [ "$status" -eq 1 ]
-  [ "${#lines[@]}" -eq 5 ]
-  [[ ${lines[0]} == "$SCRATCH/New.qml:2:"*'"/.cache/nova" (the cache: '* ]]
-  [[ ${lines[1]} == "$SCRATCH/new.js:2:"*'"/.cache/nova" (the cache: '* ]]
-  [[ ${lines[2]} == "$SCRATCH/new.lua:1:local dir = os.getenv(\"XDG_CACHE_HOME\") (the cache: "* ]]
-  [[ ${lines[3]} == "$SCRATCH/nova-x.service:2:ExecStart=/usr/bin/nova-x %C/nova/x (the cache: "* ]]
-  [[ ${lines[4]} == "$SCRATCH/deref.rs:2:    *dir = home.join(\".cache\"); (the cache: "* ]]
-  printf 'Item {\n  // kept in ~/.cache\n  /* or $XDG_CACHE_HOME\n   * or ~/.cache */\n}\n' >"$SCRATCH/Commented.qml"
-  printf -- '-- kept in ~/.cache\n  -- XDG_CACHE_HOME\nlocal dir = "x"\n' >"$SCRATCH/commented.lua"
-  printf '# %%C\n; %%C\n[Service]\nExecStart=/usr/bin/nova-x %%t/nova\n' >"$SCRATCH/commented.service"
-  run "$LINT" "$SCRATCH/Commented.qml" "$SCRATCH/commented.lua" "$SCRATCH/commented.service"
-  [ "$status" -eq 0 ]
-  [ -z "$output" ]
-}
-
-@test "a file on the list that is gone or no longer uses the cache fails the whole tree's check" {
-  local tree=$SCRATCH/tree
+# A tree of its own with the lint in it, from which it reads its list.
+lint_tree() {
+  tree=$SCRATCH/tree
   mkdir -p "$tree/tools" "$tree/src/cli/bin" "$tree/src/apps/bin" "$tree/installer"
   cp "$REPO_ROOT/tools/lint-cache" "$REPO_ROOT/tools/lint-patterns" "$tree/tools/"
-  # One listed that still uses it, one listed that no longer does, and one
-  # new, not listed.
-  printf '#!/bin/bash\nset -euo pipefail\nroot=${XDG_CACHE_HOME:-$HOME/.cache}\n' >"$tree/installer/nova-usb"
-  printf '#!/bin/bash\nset -euo pipefail\ndir=$XDG_STATE_HOME/nova\n' >"$tree/src/cli/bin/nova-update"
+}
+
+@test "a listed file may use the cache on its listed line alone, wherever the lint is run from" {
+  lint_tree
+  printf '#!/bin/bash\nset -euo pipefail\n  local cache=${XDG_CACHE_HOME:-$HOME/.cache}/nova\nmore=$HOME/.cache/more\n' >"$tree/src/cli/bin/nova-update"
+  run bash -c 'cd / && "$1" "$2"' _ "$tree/tools/lint-cache" "$tree/src/cli/bin/nova-update"
+  [ "$status" -eq 1 ]
+  [ "${#lines[@]}" -eq 1 ]
+  [[ ${lines[0]} == "$tree/src/cli/bin/nova-update:4:more=\$HOME/.cache/more (the cache, "* ]]
+  # The same line in a file not listed is a finding.
+  cp "$tree/src/cli/bin/nova-update" "$tree/src/cli/bin/nova-other"
+  run "$tree/tools/lint-cache" "$tree/src/cli/bin/nova-other"
+  [ "${#lines[@]}" -eq 2 ]
+  # And the real tree's own listed file passes.
+  run "$LINT" "$REPO_ROOT/installer/nova-usb"
+  [ "$status" -eq 0 ]
+}
+
+@test "a line on the list that is no longer in its file, or a file gone, fails the whole tree's check" {
+  lint_tree
+  # One listed whose line is still there, one whose line is gone, and a
+  # new use, not listed.
+  printf '#!/bin/bash\nset -euo pipefail\nCACHE=${NOVA_USB_CACHE:-${XDG_CACHE_HOME:-$USB_HOME/.cache}/nova/usb}\n' >"$tree/installer/nova-usb"
+  printf '#!/bin/bash\nset -euo pipefail\nlocal cache=$XDG_STATE_HOME/nova\n' >"$tree/src/cli/bin/nova-update"
   printf '#!/bin/bash\nset -euo pipefail\ndir=$HOME/.cache/new\n' >"$tree/src/apps/bin/nova-apps-new"
-  # The shell's and the units' are checked too; a tracked link, which may
-  # lead nowhere here, is not.
-  mkdir -p "$tree/src/shell" "$tree/data/systemd/user"
+  # The shell's, the units' and packaging's are checked too; a tracked
+  # link, which may lead nowhere here, is not.
+  mkdir -p "$tree/src/shell" "$tree/data/systemd/user" "$tree/packaging/nova"
   printf 'Item {\n  property string dir: "/home/a/.cache/new"\n}\n' >"$tree/src/shell/New.qml"
   printf '[Service]\nExecStart=/usr/bin/nova-new %%C/new\n' >"$tree/data/systemd/user/nova-new.service"
+  printf 'post_upgrade() {\n  rm -f /home/*/.cache/nova/new\n}\n' >"$tree/packaging/nova/nova.install"
   ln -s /usr/lib/systemd/system/gone.service "$tree/data/systemd/user/gone.service"
   GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null git -C "$tree" init -q
   GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null git -C "$tree" add -A
   run env GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null "$tree/tools/lint-cache"
   [ "$status" -eq 1 ]
-  [[ $output == *'src/apps/bin/nova-apps-new:3:dir=$HOME/.cache/new (the cache: '* ]]
-  [[ $output == *'src/shell/New.qml:2:  property string dir: "/home/a/.cache/new" (the cache: '* ]]
-  [[ $output == *'data/systemd/user/nova-new.service:2:ExecStart=/usr/bin/nova-new %C/new (the cache: '* ]]
+  [[ $output == *'src/apps/bin/nova-apps-new:3:dir=$HOME/.cache/new (the cache, '* ]]
+  [[ $output == *'src/shell/New.qml:2:  property string dir: "/home/a/.cache/new" (the cache, '* ]]
+  [[ $output == *'data/systemd/user/nova-new.service:2:ExecStart=/usr/bin/nova-new %C/new (the cache, '* ]]
+  [[ $output == *'packaging/nova/nova.install:2:  rm -f /home/*/.cache/nova/new (the cache, '* ]]
   [[ $output != *gone.service* ]]
-  [[ $output == *"src/cli/bin/nova-update: listed in tools/lint-cache, and no longer uses the cache: take it off the list"* ]]
+  [[ $output == *'src/cli/bin/nova-update: listed in tools/lint-cache with a line it no longer has, or no longer uses the cache on: local cache=${XDG_CACHE_HOME:-$HOME/.cache}/nova: take it off the list'* ]]
   [[ $output == *"src/theme/src/paths.rs: listed in tools/lint-cache, and gone: take it off the list"* ]]
   [[ $output != *"installer/nova-usb"* ]]
 }
