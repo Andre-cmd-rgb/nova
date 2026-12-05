@@ -1005,6 +1005,47 @@ fn prints_the_palette_a_photo_gives() {
     );
 }
 
+// What vipsthumbnail writes as a sample (the adaptive theme's colors, the
+// bar's shade, the lock's backdrop) is read as thumbnails are
+// (fsutil::read_decoded): a link to another picture, a pipe, or a file a
+// byte over 8 MiB gives no colors, and none of them holds the command up.
+#[test]
+fn a_sample_is_what_vips_wrote_through_no_link_never_a_pipe_and_of_8_mib_at_most() {
+    let s = Sandbox::new();
+    let other = s.root.join("home/other.ppm");
+    fs::write(&other, &ppm(PAPER, PAPER)[8..]).unwrap();
+    fs::write(
+        s.root.join("bin/vipsthumbnail"),
+        format!(
+            "#!/bin/sh\nimage=$1\nwhile [ $# -gt 1 ]; do shift; done\nout=${{1%%\\[*}}\n\
+             case $image in\n\
+             *link.png) /usr/bin/ln -s {} \"$out\" ;;\n\
+             *pipe.png) /usr/bin/mkfifo \"$out\" ;;\n\
+             *huge.png) {{ printf 'P6\\n2048 1366\\n255\\n'; /usr/bin/head -c 8392704 /dev/zero; }} >\"$out\" ;;\n\
+             *) /usr/bin/tail -c +9 \"$image\" >\"$out\" ;;\n\
+             esac\n",
+            other.display()
+        ),
+    )
+    .unwrap();
+    let fine = s.photo_of("fine.png", &ppm(DUSK_PINK, DEEP_BLUE));
+    assert!(s
+        .ok(&["palette", fine.to_str().unwrap()])
+        .contains("\naccent = \"#"));
+    for name in ["link.png", "pipe.png", "huge.png"] {
+        let photo = s.photo_of(name, &ppm(DUSK_PINK, DEEP_BLUE));
+        let out = s
+            .run_within(
+                std::time::Duration::from_secs(2),
+                &["palette", photo.to_str().unwrap()],
+            )
+            .unwrap_or_else(|| panic!("{name}: still waiting after 2 s"));
+        let said = String::from_utf8_lossy(&out.stderr);
+        assert!(!out.status.success(), "{name}: {said}");
+        assert!(said.contains("sample.ppm: "), "{name}: {said}");
+    }
+}
+
 #[test]
 fn picks_the_ink_and_shade_of_a_see_through_bar() {
     let s = Sandbox::new();
