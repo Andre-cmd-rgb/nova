@@ -602,14 +602,16 @@ mod tests {
 
     // The trigger's file is opened without CAP_SYS_RESOURCE, or the kernel
     // would poll for it (TRIGGER). Checked as root with the capability, as
-    // nova-powerd runs (CI's step "nova-powerd's trigger, as root", in a
-    // container given it), or else in a child with a user namespace of its
-    // own, whose every capability the kernel counts as root's, as it looks
-    // at the opener's effective set. Where it can be neither, it fails: it
-    // never passes having checked nothing, and so it is left out of a plain
-    // `cargo test` (ignored), and run with --ignored where it can check.
+    // nova-powerd runs, or else in a child with a user namespace of its own,
+    // whose every capability the kernel counts as root's, as it looks at the
+    // opener's effective set. Where it can be neither, it fails: it never
+    // passes having checked nothing, and so it is left out of a plain
+    // `cargo test` (ignored), and run with --ignored where it can check, as
+    // on a Nova machine. CI's container can be neither: it makes no user
+    // namespace, and as root with the capability its AppArmor profile
+    // refuses the write to /proc/pressure (Permission denied, on 12-05).
     #[test]
-    #[ignore = "needs CAP_SYS_RESOURCE or a user namespace: CI runs it as root, with the capability"]
+    #[ignore = "needs CAP_SYS_RESOURCE or a user namespace, which CI's container cannot give it"]
     fn the_trigger_is_set_as_any_user_s_even_by_root() {
         let code = if holds_resource_cap() {
             sets_the_capability_aside()
