@@ -45,24 +45,27 @@ import "Pictures.js" as Plan
 //
 // The copies are in $XDG_RUNTIME_DIR/nova/pictures/, which the shell's first
 // copy empties, each named for this shell (<mark>), so that a shell started
-// while another still runs writes over none of its copies. A copy goes once
-// more than <keep> are made, oldest first, but never one a picture on
-// screen still shows (a tray icon's); a thumbnail goes as soon as none
-// does. Files are copied in one run of picture-copy.sh at a time (copier),
-// <batch> at most, addresses fetched in another (fetcher), the newest asked
-// for alone, and thumbnails drawn in a third (thumbnailer), <thumbBatch>
-// at a time, so that a slow server or a folder of photos holds up no
-// icon's copy. safe() is called from a binding, the picture's source: as
-// each run starts, every binding on it asks again (a roll call), and what
-// none asks for any more is no longer waited on, so that an app whose
-// tray icon changes a hundred times a second holds up no other's copy
-// with the pictures it no longer shows. A fetch that failed is tried again when
-// asked for 2 minutes later (the next track's cover, at the same address).
-// A run's command line is kept to <runBytes>, the rest waiting for the next
-// run, and the jobs of one that could not start (a command line the kernel
-// refuses, E2BIG) are each tried again in a run of their own, so that one
-// job cannot take another's copy down with it; one that cannot start alone
-// is tried again a second later, three times.
+// while another still runs writes over none of its copies. That first run
+// does empty the other shell's copies too: the other keeps showing the
+// pictures it has decoded, and none it had yet to load (two shells run at
+// once only while one takes the other's place). A copy goes once more than
+// <keep> are made, oldest first, but never one a picture on screen still
+// shows (a tray icon's); a thumbnail goes as soon as none does. Files are
+// copied in one run of picture-copy.sh at a time (copier), <batch> at most,
+// addresses fetched in another (fetcher), the newest asked for alone, and
+// thumbnails drawn in a third (thumbnailer), <thumbBatch> at a time, so that
+// a slow server or a folder of photos holds up no icon's copy. safe() is
+// called from a binding, the picture's source: as each run starts, every
+// binding on it asks again (a roll call), and what none asks for any more is
+// no longer waited on, so that an app whose tray icon changes a hundred times
+// a second holds up no other's copy with the pictures it no longer shows. A
+// fetch that failed is tried again when asked for 2 minutes later (the next
+// track's cover, at the same address). A run's command line is kept to
+// <runBytes>, the rest waiting for the next run, and the jobs of one that
+// could not start (a command line the kernel refuses, E2BIG) are each tried
+// again in a run of their own, so that one job cannot take another's copy
+// down with it; one that cannot start alone is tried again a second later,
+// three times.
 // tests/unit/shell/picture-paths.bats finds a picture loaded, or an icon
 // looked up, another way.
 QtObject {

@@ -3,8 +3,8 @@
 # Commons/picture-copy.sh, the one copy of a picture another program names
 # (Commons/Pictures.qml, notifications' files.sh): a regular file alone,
 # looked at without opening it and opened without waiting, 5 MiB at most
-# within 1 s, a copy taking its place only whole, the user's alone to read;
-# a pipe, a link to one, a device, a file under a lease and a file too big
+# read within 1 s, a copy taking its place only whole, the user's alone to
+# read; a pipe, a link to one, a device, a file under a lease and a file too big
 # get none, at once, and the jobs after them run. A copy is of a picture
 # that names no other file: a PNG, a JPEG, a GIF, a WebP or an XPM as it
 # is, anything else drawn as a PNG by librsvg from its standard input (an
