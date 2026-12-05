@@ -27,11 +27,16 @@ pub fn named(path: &Path) -> bool {
         .is_some_and(|e| NAMES.contains(&e.to_ascii_lowercase().as_str()))
 }
 
-/// The characters shown as nothing, from and to, each pair a range:
-/// Unicode's Default_Ignorable_Code_Point (17.0) but for the joiners of
-/// Persian words and of emoji (U+200C, U+200D) and the selector of an
-/// emoji's picture (U+FE0F), which hide nothing a reader misses. Among them
-/// are the marks that set the direction of what follows (U+202E shows
+/// The characters shown as nothing, or that change how the text by them is
+/// shown, from and to, each pair a range: Unicode's
+/// Default_Ignorable_Code_Point (17.0) but for the joiners of Persian words
+/// and of emoji (U+200C, U+200D) and the selector of an emoji's picture
+/// (U+FE0F), which hide nothing a reader misses; and Unicode's other format
+/// characters (General_Category Cf): the Arabic, Syriac and Kaithi signs
+/// drawn over the digits after them (U+0600 to U+0605, U+06DD, U+070F,
+/// U+0890, U+0891, U+08E2, U+110BD, U+110CD), the marks of an interlinear
+/// note (U+FFF9 to U+FFFB), and the Egyptian hieroglyphs' format controls
+/// and blanks (U+13430 to U+13455). Among the ignorables are the marks that set the direction of what follows (U+202E shows
 /// "invoice\u{202E}fdp.desktop" as "invoicepotksed.pdf"), the spaces of no
 /// width (two names the same to the eye), the Hangul fillers, the soft
 /// hyphen and the invisible tags. It is the one table of them: for what
@@ -43,7 +48,12 @@ pub fn named(path: &Path) -> bool {
 pub const INVISIBLE: &[(u32, u32)] = &[
     (0x00AD, 0x00AD),
     (0x034F, 0x034F),
+    (0x0600, 0x0605),
     (0x061C, 0x061C),
+    (0x06DD, 0x06DD),
+    (0x070F, 0x070F),
+    (0x0890, 0x0891),
+    (0x08E2, 0x08E2),
     (0x115F, 0x1160),
     (0x17B4, 0x17B5),
     (0x180B, 0x180F),
@@ -55,7 +65,10 @@ pub const INVISIBLE: &[(u32, u32)] = &[
     (0xFE00, 0xFE0E),
     (0xFEFF, 0xFEFF),
     (0xFFA0, 0xFFA0),
-    (0xFFF0, 0xFFF8),
+    (0xFFF0, 0xFFFB),
+    (0x110BD, 0x110BD),
+    (0x110CD, 0x110CD),
+    (0x13430, 0x13455),
     (0x1BCA0, 0x1BCA3),
     (0x1D173, 0x1D17A),
     (0xE0000, 0xE0FFF),
@@ -69,16 +82,15 @@ pub fn invisible(c: char) -> bool {
 
 /// Whether <c> shows as itself, as Python's str.isprintable() has it, near
 /// enough: no control character (a line break, a terminal's escape), no
-/// space but the space, nothing shown as nothing (`INVISIBLE`: a mark that
-/// turns text around, U+202E showing what follows it backwards, or has no
-/// width), no other format mark, nothing private, which shows as a box.
+/// space but the space, nothing shown as nothing nor other format marks
+/// (`INVISIBLE`: a mark that turns text around, U+202E showing what follows
+/// it backwards, or has no width), nothing private, which shows as a box.
 /// as_shown() is how it is used.
 pub fn shows_as_itself(c: char) -> bool {
     !(c.is_control()
         || (c.is_whitespace() && c != ' ')
         || invisible(c)
-        || matches!(c as u32,
-            0x600..=0x605 | 0x6DD | 0x70F | 0xFFF9..=0xFFFB | 0xE000..=0xF8FF | 0xF0000..=0x10FFFF))
+        || matches!(c as u32, 0xE000..=0xF8FF | 0xF0000..=0x10FFFF))
 }
 
 /// What a file's first bytes say it is, of the pictures Nova shows.
@@ -197,8 +209,15 @@ mod tests {
     }
 
     #[test]
-    fn invisible_characters_are_unicodes_ignorables_but_three() {
+    fn invisible_characters_are_unicodes_ignorables_but_three_and_its_format_marks() {
         for c in [
+            '\u{600}',
+            '\u{6DD}',
+            '\u{FFF9}',
+            '\u{FFFB}',
+            '\u{110BD}',
+            '\u{13430}',
+            '\u{13455}',
             '\u{AD}',
             '\u{200B}',
             '\u{202E}',

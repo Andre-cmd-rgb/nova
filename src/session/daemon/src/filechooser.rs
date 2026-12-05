@@ -451,6 +451,7 @@ fn bytes_text(value: Option<&Value>) -> String {
 /// for a device (CON, nul.txt), which a FAT drive refuses. SaveFiles' names are held to it, and so
 /// is the name SaveFile suggests (current_name, current_file's), or none is.
 fn name_problem(name: &str) -> Option<&'static str> {
+    let as_seen = spaced(name);
     if name.is_empty() {
         Some("an empty name")
     } else if name.starts_with('.') {
@@ -465,9 +466,9 @@ fn name_problem(name: &str) -> Option<&'static str> {
         Some("a name with a line break or a space other than the space")
     } else if name.chars().any(crate::kind::invisible) {
         Some("a name with a mark that turns or hides text")
-    } else if name.contains("   ") {
+    } else if as_seen.contains("   ") {
         Some("a name with a run of spaces")
-    } else if name.starts_with(' ') || name.ends_with(' ') || name.ends_with('.') {
+    } else if as_seen.starts_with(' ') || as_seen.ends_with(' ') || name.ends_with('.') {
         Some("a name that begins or ends with a space, or ends with a dot")
     } else if windows_device(name) {
         Some("a name Windows keeps for a device")
@@ -476,18 +477,40 @@ fn name_problem(name: &str) -> Option<&'static str> {
     }
 }
 
-/// Whether <name>, up to its first dot, is one Windows keeps for a device,
-/// in any case: CON, PRN, AUX, NUL, COM1 to COM9, LPT1 to LPT9.
+/// <name> with Braille's blank (U+2800), which shows as a space, as one:
+/// so that a run of them is a run of spaces (recheck165: "Invoice.pdf", 78
+/// of them, ".desktop").
+fn spaced(name: &str) -> String {
+    name.chars()
+        .map(|c| if c == '\u{2800}' { ' ' } else { c })
+        .collect()
+}
+
+/// Whether <name>, up to its first dot and but for the spaces before it
+/// (Windows reads "con .txt" as CON), is one Windows keeps for a device, in
+/// any case: CON, PRN, AUX, NUL, CONIN$, CONOUT$, and COM and LPT each with
+/// a digit or a superscript 1, 2 or 3 (COM0, COM¹).
 fn windows_device(name: &str) -> bool {
     let stem = name
         .split('.')
         .next()
         .unwrap_or_default()
+        .trim_end_matches(' ')
         .to_ascii_uppercase();
-    matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL")
-        || (stem.len() == 4
-            && (stem.starts_with("COM") || stem.starts_with("LPT"))
-            && matches!(stem.as_bytes()[3], b'1'..=b'9'))
+    let numbered = |port: &str| {
+        stem.strip_prefix(port).is_some_and(|n| {
+            let mut n = n.chars();
+            matches!(
+                (n.next(), n.next()),
+                (Some('0'..='9' | '¹' | '²' | '³'), None)
+            )
+        })
+    };
+    matches!(
+        stem.as_str(),
+        "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$"
+    ) || numbered("COM")
+        || numbered("LPT")
 }
 
 /// SaveFiles' names (its `files`), each a plain file's name, or why the
@@ -2646,6 +2669,7 @@ mod tests {
             )
         };
         let pushed = format!("Invoice.pdf{}.desktop", " ".repeat(200));
+        let braille = format!("Invoice.pdf{}.desktop", "\u{2800}".repeat(78));
         let turned = [
             "invoice\u{202E}fdp.desktop",
             "a\u{200B}b.txt",
@@ -2670,6 +2694,20 @@ mod tests {
             "CON",
             "con.txt",
             "Lpt9.tar.gz",
+            // Recheck165: Braille's blank as spaces, the format marks
+            // outside the ignorables, and more of Windows' devices.
+            braille.as_str(),
+            "\u{2800}lead.txt",
+            "a\u{600}1.txt",
+            "a\u{FFF9}b\u{FFFB}.txt",
+            "a\u{13430}b",
+            "a\u{110BD}1",
+            "con .txt",
+            "COM\u{B9}",
+            "lpt\u{B3}.log",
+            "CONIN$",
+            "conout$.txt",
+            "COM0",
         ];
         for name in [".gitconfig", ".config"].iter().chain(&turned) {
             assert_eq!(
@@ -2705,6 +2743,9 @@ mod tests {
             "Invoice  2.pdf",
             "CONTRACT.pdf",
             "com10.txt",
+            "a\u{2800}\u{2800}b.txt",
+            "CONINX.txt",
+            "COM\u{B9}0.txt",
         ] {
             assert_eq!(save(vec![("current_name", Value::str(plain))]).name, plain);
             assert!(save_files(&files_value(&[plain])).is_ok(), "{plain:?}");
