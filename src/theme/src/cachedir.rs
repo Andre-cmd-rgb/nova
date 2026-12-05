@@ -4,8 +4,9 @@
 //! there. One could turn ~/.cache/nova, or a folder in it, into a link to a
 //! folder of the user's, whose files Nova's pruning would then delete, or put
 //! a link where Nova writes a file. So each folder Nova keeps there (the
-//! pickers' thumbnails, the theme picker's previews) is opened once, refused
-//! when it or ~/.cache/nova is a link or is not this user's own, and each file in it is read, written and removed
+//! pickers' thumbnails, the theme picker's previews, the adaptive theme's
+//! colors) is opened once, refused when it or ~/.cache/nova is a link or is
+//! not this user's own, and each file in it is read, written and removed
 //! through that open folder, never through a link. Those who prune it remove
 //! only the names they make there.
 

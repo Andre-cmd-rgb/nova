@@ -111,7 +111,7 @@ How files reach a system:
 | | `~/.local/share/nova-dictation/` | the speech model, downloaded at dictation's first use |
 | | `~/.local/share/flatpak/` | Flathub's apps, as the App Center installs them: flatpak's own |
 | User cache | `~/.cache/nova/adaptive/` | the adaptive theme's palettes, by the photo's path, size and time |
-| | `~/.cache/nova/thumbnails/`, `theme-previews/` | the pickers' thumbnails, by the picture's path, size and time, and the theme picker's wordmark in each theme. These two are each opened once, and refused when the folder or `~/.cache/nova` is a link or not the user's own, since a Flatpak app given `xdg-cache` can write there; their files are read, written and removed through that open folder, never through a link, and only names Nova makes there are removed (`src/theme/src/cachedir.rs`) |
+| | `~/.cache/nova/thumbnails/`, `theme-previews/` | the pickers' thumbnails, by the picture's path, size and time, and the theme picker's wordmark in each theme. These two and `adaptive/` are each opened once, and refused when the folder or `~/.cache/nova` is a link or not the user's own, since a Flatpak app given `xdg-cache` can write there; their files are read, written and removed through that open folder, never through a link, and only names Nova makes there are removed (`src/theme/src/cachedir.rs`) |
 | | `~/.cache/nova/apps/` | the App Center's catalog, its list and the apps' pages, the icons of Arch's catalog as PNGs, and the apps' pictures |
 | | `~/.cache/quickshell/`, `~/.cache/mesa_shader_cache*`, `~/.cache/nvidia/` | nothing Nova's session reads: older releases kept the shell's compiled QML and Qt's shaders there, and every program's shaders, left as they were (see [Commands](#commands): nothing the shell or Hyprland runs comes from `~/.cache`) |
 | | `~/.cache/nova/` | `update-check`, the newest release and when it was asked; `aur-versions`, Chrome's and VS Code's on the AUR; `flathub-updates-<installation>`, Flathub's updates for the apps installed then: each kept half an hour |
@@ -251,7 +251,7 @@ The adaptive theme takes its colors from the background instead of a fixed palet
 - **When it reads the photo:** on `nova theme set`, and on every `bg set` while such a theme is in use.
 - **How:** the engine has `vipsthumbnail` shrink the photo to a PPM, and reads three things from it in OKLCH (`src/theme/src/adaptive.rs`): the hue of the parts the surfaces will stand in for (the darker ones for a dark theme), the hue that stands out, and how vivid it is.
 - **Lightness comes from the role, not the photo**, so text reads on its surface whatever the photo is, and the terminal's red stays red.
-- **Cache:** a palette is kept in `~/.cache/nova/adaptive/` by the photo's path, size and time.
+- **Cache:** a palette is kept in `~/.cache/nova/adaptive/` by the photo's path, size and time. An app given `xdg-cache` can write there, so one is used only when it holds colors alone: each value a `#rrggbb` color, but `mode`, `adaptive` and the window border's two colors and angle, as the engine writes them (`adaptive::is_kept`); any other is made again from the photo.
 - `nova theme palette <image>` prints one.
 
 ### A see-through bar
