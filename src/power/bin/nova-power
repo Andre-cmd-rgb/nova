@@ -209,8 +209,8 @@ TYPEC=/sys/class/typec
 # while it charges (battery). The P1 Gen 4i's hardware profile sets battery
 # (fact 59): a 140 W brick or a power bank gives it less than it can draw,
 # and a power bank's charge is better spent on the battery than on the
-# discrete GPU and full clocks. A monitor or a dock that charges it is the
-# desk, and has the plugged-in policy all the same (usb_c_desk). A laptop
+# discrete GPU and full clocks. A desk that charges it, a monitor or a USB-C
+# dock, has the plugged-in policy all the same (usb_c_desk). A laptop
 # that charges only on USB-C would never have full power with it, so it is
 # no default.
 USB_C_CHARGER=${USB_C_CHARGER:-ac}
@@ -226,21 +226,77 @@ supply_online() { # <type> -> whether a supply of that type, not a device's, is 
 
 usb_c_charging() { supply_online USB; }
 
-# Whether the charger on USB-C is a monitor or a dock rather than a brick or
-# a power bank: a port that takes power in (its power role [sink]) whose
-# partner, what is at the cable's other end, has a USB device behind it, the
-# monitor's or the dock's hub, which the kernel links under the partner. A
-# brick has none. Both are the kernel's own records, with no EC read. UCSI
-# here lists no DisplayPort mode on the partner, so a monitor without a hub
-# counts as a brick (fact 59).
-usb_c_desk() {
-  local port dev
+# A USB-C port's own supply: UCSI names it after its device and the
+# connector's number, counted from 1 in the order of the ports it made, so
+# port0 is ucsi-source-psy-USBC000:001 on the P1 Gen 4i and port1 :002. A
+# port UCSI did not make has none here.
+usb_c_port_supply() { # <port dir>
+  local dev n=1 other target own=${1##*/port}
+  dev=$(readlink "$1/device") || return 1
+  dev=${dev##*/}
+  for other in "$TYPEC"/port*; do
+    [[ ${other##*/} =~ ^port([0-9]+)$ ]] || continue
+    ((BASH_REMATCH[1] < own)) || continue
+    target=$(readlink "$other/device") && [[ ${target##*/} == "$dev" ]] && n=$((n + 1))
+  done
+  [[ -d $SUPPLIES/ucsi-source-psy-$dev$n ]] || return 1
+  echo "$SUPPLIES/ucsi-source-psy-$dev$n"
+}
+
+# The USB-C ports taking power in now, each by its own supply (port0, a
+# line). The supply is what usb_c_charging reads, so a port counted here is
+# a charger there.
+usb_c_sinks() {
+  local port supply
   for port in "$TYPEC"/port*; do
     [[ ${port##*/} =~ ^port[0-9]+$ ]] || continue
-    [[ $(cat "$port/power_role" 2>/dev/null) == *'[sink]'* ]] || continue
-    for dev in "$port-partner"/*; do
-      [[ -e $dev/idVendor ]] && return 0
-    done
+    supply=$(usb_c_port_supply "$port") || continue
+    [[ $(cat "$supply/online" 2>/dev/null) == 1 ]] && echo "${port##*/}"
+  done
+  return 0
+}
+
+# A desk's hub, the one rule for a desk (the charger's side here, USB
+# autosuspend at a desk too, usb_behind_desk_hub): a USB hub that says it has
+# a power supply of its own (bit 6 of bmAttributes), on a port the firmware
+# calls removable or does not say (a hub inside the computer is fixed),
+# while a display other than the computer's own is connected
+# (external_display_connected). A monitor's hub or a dock's. The display
+# tells a desk from a bag: a travel hub that passes a charger through says
+# it is self-powered too, whether a charger is in it or not. The hub half
+# alone is usb_powered_hub.
+usb_powered_hub() { # <USB device dir>
+  local attributes
+  [[ $(cat "$1/bDeviceClass" 2>/dev/null) == 09 ]] || return 1
+  [[ $(cat "$1/removable" 2>/dev/null) != fixed ]] || return 1
+  attributes=$(cat "$1/bmAttributes" 2>/dev/null)
+  [[ $attributes =~ ^[0-9a-fA-F]{1,2}$ ]] && ((0x$attributes & 0x40))
+}
+usb_desk_hub() { usb_powered_hub "$1" && external_display_connected; }
+
+# Whether a port taking power in has a desk at its cable's other end: its
+# partner has a desk's hub behind it, which the kernel links under the
+# partner (port0-partner/3-4). A brick or a power bank has no USB device
+# there; a travel hub with a brick in it has one, and no display. Both are
+# the kernel's records, with no EC read. UCSI here lists no DisplayPort mode
+# on the partner, so a monitor without a hub counts as a brick, and so does
+# a Thunderbolt dock, whose USB devices sit behind its own controller,
+# tunnelled, rather than under the port (fact 59).
+usb_c_port_desk() { # <port0>
+  local dev
+  for dev in "$TYPEC/$1-partner"/*; do
+    [[ -e $dev/idVendor ]] && usb_desk_hub "$dev" && return 0
+  done
+  return 1
+}
+
+# Whether the charger on USB-C is a desk, a monitor or a USB-C dock, rather
+# than a brick, a power bank or a travel hub: a port that charges the
+# computer with a desk behind it.
+usb_c_desk() {
+  local port
+  for port in $(usb_c_sinks); do
+    usb_c_port_desk "$port" && return 0
   done
   return 1
 }
@@ -249,9 +305,9 @@ usb_c_desk() {
 # discrete GPU on the bus); usb-c, a charger on USB-C under the battery's
 # policy (USB_C_CHARGER=battery), which a USB-C charger in beside the
 # slim-tip one is too, as the port cannot say which one the EC draws from;
-# or battery. A monitor or a dock that charges it is the desk, and ac
-# whatever else is in: on 2026-12-05 Andre's, beside the slim-tip adapter,
-# had the battery's policy (fact 59). With USB_C_CHARGER=ac the ports are
+# or battery. A desk that charges it, a monitor or a USB-C dock with its hub
+# and a display, is ac whatever else is in: on 2026-12-05 Andre's monitor,
+# beside the slim-tip adapter, had the battery's policy (fact 59). With USB_C_CHARGER=ac the ports are
 # not looked at, and the mains supply alone decides, as before there was a
 # choice. The ports first, as they cost no EC read, and the mains supply,
 # which does, at most once.
@@ -782,7 +838,10 @@ gpu_displays() {
 # (1024x768). Both files are the kernel's copies, read with no probe of the
 # display; the card's own are filled in by gpu_connector_probe first, as
 # root. A writeback connector shows the display engine's own picture back to
-# a program, with no monitor on it.
+# a program, with no monitor on it. A card off the bus has no connectors to
+# read, so on the P1 Gen 4i, whose USB-C ports carry the discrete card's
+# outputs, a monitor there shows only while that card is on the bus (a plug
+# into USB-C brings it back to look, gpu_look_for_display).
 external_display_connected() { # [connector folder...]
   local connector state header
   (($#)) || set -- "$DRM"/card*-*
@@ -1152,13 +1211,14 @@ source_applied() { # ac|battery -> whether that is a change from the last run
 }
 
 # A USB-C charger shows on the mains supply and on its port's by an event
-# each, in no set order, and a monitor's or a dock's hub by a USB device's
-# bind, perhaps later still. Coming from the battery's policy with USB-C
-# chargers under it, a charger is given a moment for what may yet show: its
-# port, while it shows on the mains supply alone (the discrete GPU would
-# otherwise come on the bus, only to be taken off again), and then a USB
-# device behind that port (a monitor or a dock would otherwise keep the
-# battery's policy until its hub's bind runs the policy again, usb_added).
+# each, in no set order, and a desk's hub by a USB device's bind and its
+# display by the display's own event, perhaps later still. Coming from the
+# battery's policy with USB-C chargers under it, a charger is given a moment
+# for what may yet show: its port, while it shows on the mains supply alone
+# (the discrete GPU would otherwise come on the bus, only to be taken off
+# again), and then a desk behind that port (a monitor or a dock would
+# otherwise keep the battery's policy until its hub's bind runs the policy
+# again, usb_added).
 # The slim-tip adapter's full power comes that much later, as does a brick's
 # battery policy, which it already had. The journal says how long each took,
 # to set this by.
@@ -1180,7 +1240,7 @@ usb_c_settle() {
       log "the charger is on USB-C: its port showed it after $((i / 10)).$((i % 10)) s"
     fi
     if ((shown)) && usb_c_desk; then
-      log "the charger on USB-C is a monitor or a dock: a USB device showed behind its port after $((i / 10)).$((i % 10)) s"
+      log "the charger on USB-C is a desk: its hub and a display showed after $((i / 10)).$((i % 10)) s"
       return 0
     fi
   done
@@ -1450,21 +1510,16 @@ usb_classes() {
 # is in it or not, and with no display on it is no desk. A display that
 # comes or goes has the policy look again (display_changed), so a monitor's
 # USB cable may go in before its display cable or after it.
-usb_behind_desk_hub() { external_display_connected && usb_behind_powered_hub "$1"; }
+usb_behind_desk_hub() { usb_behind_powered_hub "$1" && external_display_connected; }
 
-# The hub half of it: a hub with a power supply of its own, not part of the
-# computer, anywhere on the way up.
+# The hub half of it: a desk's hub (usb_powered_hub, the charger's side's
+# rule too) anywhere on the way up.
 usb_behind_powered_hub() {
   local name=${1%/}
   name=${name##*/}
-  local hub attributes
   while [[ $name == *.* ]]; do
     name=${name%.*}
-    hub=$SYS_USB/$name
-    [[ $(cat "$hub/removable" 2>/dev/null) != fixed ]] || continue
-    attributes=$(cat "$hub/bmAttributes" 2>/dev/null)
-    [[ $attributes =~ ^[0-9a-fA-F]{1,2}$ ]] || continue
-    ((0x$attributes & 0x40)) && return 0
+    usb_powered_hub "$SYS_USB/$name" && return 0
   done
   return 1
 }

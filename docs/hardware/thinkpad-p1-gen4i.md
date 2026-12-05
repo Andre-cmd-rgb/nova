@@ -54,7 +54,7 @@ Everything ships in the `nova` package and is inert on any other computer.
 | `/usr/share/uwsm/env.d/20-nova-thinkpad-p1-gen4i` | the profile's `uwsm-env`: the compositor pin and the hidden NVIDIA EGL vendor and Vulkan ICD (facts 1-3) |
 | `wayland-wm@hyprland.desktop.service.d/10-nova-desktop-gpus.conf` (user) | `nova-hw-desktop-gpus`: the NVIDIA card and its EGL added to Hyprland's own environment, not the session's, when a display is on it as the desktop starts; `nova-desktop-gpus.path` asks for a new login when one comes later (fact 63) |
 | the profile's `hyprland.lua` | VA-API and GLX on the iGPU, direct scanout, the panel at 2x (facts 31, 58); none on the NVIDIA card's monitor, by Nova's Hyprland (fact 63) |
-| the profile's `etc/` | copied into `/etc` by `nova-hw-apply` from a pacman hook: `modprobe.d/nova-hw-thinkpad-fan.conf` (fan control), `modprobe.d/nova-hw-nvidia-fbdev.conf` (`nvidia-drm fbdev=0`), `modprobe.d/nova-hw-nvidia-sleep.conf` (the card's runtime sleep, fact 61), `modprobe.d/nova-hw-btusb.conf` (Bluetooth autosuspend off, on battery too with the setting below, fact 54), `modprobe.d/nova-hw-xe.conf` (`blacklist xe`, fact 49), `NetworkManager/conf.d/nova-hw-wifi-powersave.conf` (NetworkManager's hands off the Wi-Fi power-save flag), `nova/power.conf.d/50-nova-hw.conf` (a USB-C charger on the battery's policy, but a monitor or a dock, fact 59; USB autosuspend off on battery, fact 54) and `limine-entry-tool.d/80-nova-hw.conf` (`rtc_cmos.use_acpi_alarm=1`); the `modprobe.d` and `limine-entry-tool.d` files take effect at the restart after the update that brings them, as every update of `nova` builds the boot entries again after `nova-hw-apply` |
+| the profile's `etc/` | copied into `/etc` by `nova-hw-apply` from a pacman hook: `modprobe.d/nova-hw-thinkpad-fan.conf` (fan control), `modprobe.d/nova-hw-nvidia-fbdev.conf` (`nvidia-drm fbdev=0`), `modprobe.d/nova-hw-nvidia-sleep.conf` (the card's runtime sleep, fact 61), `modprobe.d/nova-hw-btusb.conf` (Bluetooth autosuspend off, on battery too with the setting below, fact 54), `modprobe.d/nova-hw-xe.conf` (`blacklist xe`, fact 49), `NetworkManager/conf.d/nova-hw-wifi-powersave.conf` (NetworkManager's hands off the Wi-Fi power-save flag), `nova/power.conf.d/50-nova-hw.conf` (a USB-C charger on the battery's policy, but a desk, fact 59; USB autosuspend off on battery, fact 54) and `limine-entry-tool.d/80-nova-hw.conf` (`rtc_cmos.use_acpi_alarm=1`); the `modprobe.d` and `limine-entry-tool.d` files take effect at the restart after the update that brings them, as every update of `nova` builds the boot entries again after `nova-hw-apply` |
 | `/usr/lib/systemd/{logind,sleep}.conf.d/10-nova.conf` | suspend-then-hibernate on the lid, never hibernating on AC (facts 26, 30, 38), for every Nova machine |
 | `nova-power-profile` | the power mode of each power source (fact 4): every unplug starts in saver, a mode chosen on battery lasts until the next plug-in; plugged in, performance unless another is chosen, which is kept; by the side `/run/nova-power.source` says, so a USB-C charger has the battery's mode (fact 59) |
 | `nova power gpu` | the switch, `status` and `run` |
@@ -1404,6 +1404,27 @@ back on the mains supply only before `nova-power`'s first run at boot.
 `nova power status` says the side applied rather than the one it would
 apply now. Settings' readout takes the side from the governor's own state
 while it runs, so its words and the limits beside them are for one side.
+
+Review 172 (12-05) found the hub alone too wide. A travel hub that passes a
+45-65 W brick through has a USB hub behind the port as a monitor has, and
+had the plugged-in policy (the discrete GPU on the bus, 109/135 W limits) on
+a supply that is not enough for it, the case `USB_C_CHARGER=battery` is for.
+A desk is now one rule, the one for USB autosuspend at a desk too: a hub
+behind the port that charges, found by that port's own supply (UCSI names
+it after its connector, counted from 1: `port0` is
+`ucsi-source-psy-USBC000:001`, `port1` `:002`; before, a hub on a port that
+said `[sink]` with its supply off counted for a brick on the other), which
+says it has its own power and is not part of the laptop (`bmAttributes` bit
+6, here `e0`; `removable`), while a display other than the panel is
+connected. The display is the status the kernel keeps for each DRM
+connector, which probes nothing and wakes no card. A Thunderbolt 3 dock's
+USB devices sit behind its own controller, tunnelled, so nothing is linked
+under the port and it counts as a brick; so does a monitor without a hub.
+The limit: this laptop's USB-C ports carry the discrete card's outputs, and
+the battery's policy has that card off the bus, its connectors with it. A
+desk plugged in on the battery's policy is a desk only once the card is
+back on the bus for its display (`auto` looks at the side again after each
+run), and nothing does that yet.
 
 **60. On this panel the desktop in motion is bound by memory, not by the
 GPU's shaders.** Measured on 2026-11-30 in a nested Hyprland at the panel's

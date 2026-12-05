@@ -527,12 +527,13 @@ unset -f modprobe sleep
 # port's as well (fact 59). A device's own supply is no charger of the
 # computer's, whatever its type.
 SUPPLIES=$T/chargers POWER_SOURCE_STATE=$T/source
-port=$SUPPLIES/ucsi-source-psy-USBC000:001
-mkdir -p "$SUPPLIES/AC" "$port" "$SUPPLIES/a-device"
+port=$SUPPLIES/ucsi-source-psy-USBC000:001 port1=$SUPPLIES/ucsi-source-psy-USBC000:002
+mkdir -p "$SUPPLIES/AC" "$port" "$port1" "$SUPPLIES/a-device"
 echo Mains >"$SUPPLIES/AC/type"
 echo USB >"$port/type"; echo System >"$port/scope"
+echo USB >"$port1/type"; echo System >"$port1/scope"; echo 0 >"$port1/online"
 echo USB >"$SUPPLIES/a-device/type"; echo Device >"$SUPPLIES/a-device/scope"; echo 1 >"$SUPPLIES/a-device/online"
-plug() { echo "$1" >"$SUPPLIES/AC/online"; echo "$2" >"$port/online"; }
+plug() { echo "$1" >"$SUPPLIES/AC/online"; echo "$2" >"$port/online"; echo "${3:-0}" >"$port1/online"; }
 # The side, and that on_ac agrees with it.
 policy() {
   local side; side=$(power_side)
@@ -566,20 +567,38 @@ echo battery >"$POWER_SOURCE_STATE"; USB_C_CHARGER=ac; usb_c_settle
 chk "USB-C full power, no wait"                "$(wc -l <"$T/ticks")" 0
 sleep() { :; }
 
-# A monitor or a dock that charges it on USB-C is the desk, whatever else is
-# in (fact 59, 12-05): Andre's L27h-4A, beside the slim-tip adapter, had the
-# battery's policy. Its port takes power in, and the partner has the
-# monitor's hub linked under it, as the kernel links it; a brick's partner
-# has only its own links.
-typec_port() { # n role [usb device]
+# A desk that charges it on USB-C, a monitor or a dock, is the plugged-in
+# policy, whatever else is in (fact 59, 12-05): Andre's L27h-4A, beside the
+# slim-tip adapter, had the battery's policy. Its port takes power in, by
+# its own supply (port0's is UCSI's connector 1, :001), the partner has the
+# monitor's hub linked under it, as the kernel links it, a hub with its own
+# power, and a display is connected (the L27h-4A is DP-5, on the discrete
+# card). A brick's partner has only its own links.
+typec_port() { # n role [usb hub [bmAttributes]]
   local port=$TYPEC/port$1 partner=$TYPEC/port$1-partner
-  rm -rf "$partner"; mkdir -p "$port" "$partner/pd1"
+  rm -rf "$partner"; mkdir -p "$port" "$partner/pd1" "$T/ucsi/USBC000:00"
   echo "$2" >"$port/power_role"
+  ln -sfn "$T/ucsi/USBC000:00" "$port/device"
   ln -s "$port" "$partner/device"; ln -s "$partner/pd1" "$partner/usb_power_delivery"
   [[ -z ${3:-} ]] && return 0
   mkdir -p "$T/usb-c-bus/$3"; echo 17ef >"$T/usb-c-bus/$3/idVendor"
+  echo 09 >"$T/usb-c-bus/$3/bDeviceClass"; echo removable >"$T/usb-c-bus/$3/removable"
+  echo "${4:-e0}" >"$T/usb-c-bus/$3/bmAttributes"
   ln -s "$T/usb-c-bus/$3" "$partner/$3"
 }
+mkdir -p "$DRM/card1-eDP-1" "$DRM/card0-DP-5"
+echo connected >"$DRM/card1-eDP-1/status"
+# A display on DP-5 as the kernel keeps it: its status, and with a monitor
+# the start of its EDID; no-edid is connected with none, as a travel hub's
+# HDMI converter can say with nothing in its port.
+display() {
+  : >"$DRM/card0-DP-5/edid"
+  case $1 in
+  connected) printf '\0\377\377\377\377\377\377\0' >"$DRM/card0-DP-5/edid" ;;
+  esac
+  echo "${1/no-edid/connected}" >"$DRM/card0-DP-5/status"
+}
+display connected
 USB_C_CHARGER=battery
 rm -rf "$TYPEC"
 typec_port 0 '[sink]'
@@ -591,9 +610,28 @@ typec_port 0 '[sink]'
 plug 1 0; chk "the slim-tip adapter alone: full power" "$(policy)" ac
 plug 0 0; chk "nothing: battery"                       "$(policy)" battery
 # A dock the computer powers is no charger of its: a brick on the other port
-# is the battery's policy all the same.
+# (its own supply, :002) is the battery's policy all the same.
 typec_port 0 '[source]' 3-4; typec_port 1 '[sink]'
-plug 1 1; chk "a dock it powers, a brick beside: the battery's" "$(policy)" usb-c
+plug 1 0 1; chk "a dock it powers, a brick beside: the battery's" "$(policy)" usb-c
+# A port that says it takes power in counts by its own supply, the one the
+# charger shows on: a hub on port1, whose supply is off, is no desk for the
+# brick on port0 (recheck172's P3).
+typec_port 0 '[sink]'; typec_port 1 '[sink]' 3-2
+plug 1 1 0; chk "a brick, a hub on the other port: the battery's" "$(policy)" usb-c
+# A travel hub that passes a brick's charge through says it has its own
+# power too: with no display it is a bag, not a desk (recheck172's P2), and
+# the computer's own panel is no display of a desk's.
+typec_port 1 '[source]'; typec_port 0 '[sink]' 3-1
+display disconnected
+plug 1 1; chk "a travel hub with a brick in it: the battery's" "$(policy)" usb-c
+display connected
+chk "  with a display on it: the desk"         "$(policy)" ac
+display no-edid
+chk "  one that says connected with no EDID: the battery's" "$(policy)" usb-c
+display connected
+# A hub the port powers is no desk's.
+typec_port 0 '[sink]' 3-1 80
+chk "a hub the computer powers: the battery's" "$(policy)" usb-c
 rm -rf "$TYPEC"
 
 # A monitor's hub that shows behind its port after the supply: the policy
@@ -602,7 +640,7 @@ rm -rf "$TYPEC"
 typec_port 0 '[sink]'
 sleep() { echo tick >>"$T/ticks"; (($(wc -l <"$T/ticks") == 4)) && typec_port 0 '[sink]' 3-4; return 0; }
 plug 1 1; echo battery >"$POWER_SOURCE_STATE"; : >"$T/ticks"
-chk "a monitor's hub that shows late is waited for" "$(usb_c_settle)" "the charger on USB-C is a monitor or a dock: a USB device showed behind its port after 0.4 s"
+chk "a monitor's hub that shows late is waited for" "$(usb_c_settle)" "the charger on USB-C is a desk: its hub and a display showed after 0.4 s"
 chk "  and is the desk"                        "$(policy)" ac
 typec_port 0 '[sink]'
 sleep() { echo tick >>"$T/ticks"; }
@@ -610,8 +648,12 @@ sleep() { echo tick >>"$T/ticks"; }
 chk "a brick: a wait, said not"                "$(usb_c_settle)" ""
 chk "  of two seconds"                         "$(wc -l <"$T/ticks")" 20
 typec_port 0 '[sink]' 3-4; : >"$T/ticks"
-chk "a monitor there at once: no wait"         "$(usb_c_settle)" "the charger on USB-C is a monitor or a dock: a USB device showed behind its port after 0.0 s"
+chk "a monitor there at once: no wait"         "$(usb_c_settle)" "the charger on USB-C is a desk: its hub and a display showed after 0.0 s"
 chk "  none"                                   "$(wc -l <"$T/ticks")" 0
+display disconnected
+sleep() { echo tick >>"$T/ticks"; (($(wc -l <"$T/ticks") == 6)) && display connected; return 0; }
+: >"$T/ticks"
+chk "its display, after the hub, is waited for" "$(usb_c_settle)" "the charger on USB-C is a desk: its hub and a display showed after 0.6 s"
 sleep() { :; }
 
 # The hub's bind runs usb-added, which has the policy run again while the
@@ -633,7 +675,7 @@ echo battery >"$POWER_SOURCE_STATE"; plug 0 0
 chk "  nor one with no charger on USB-C"       "$(on_bind 3-4)" ""
 plug 1 1; USB_C_CHARGER=ac
 chk "  nor one with USB-C full power"          "$(on_bind 3-4)" ""
-rm -rf "$TYPEC" "$T/usb-c-runs"
+rm -rf "$TYPEC" "$T/usb-c-runs" "$DRM/card0-DP-5"
 ppd_systemctl
 plug 1 0; echo battery >"$POWER_SOURCE_STATE"
 
@@ -905,6 +947,7 @@ chk "  and keyboards' lights are left alone" "$(cat "$USBHID_IGNORELED")" "0"
 # through).
 usbhub() { # name vendor product bmAttributes removable
   usbdev "$1" "$2" "$3" auto 0 09
+  echo 09 >"$SYS_USB/$1/bDeviceClass"
   echo "$4" >"$SYS_USB/$1/bmAttributes"; echo "$5" >"$SYS_USB/$1/removable"
 }
 SUPPLIES=$T/usb-chargers port=$T/usb-chargers/ucsi-source-psy-USBC000:001
