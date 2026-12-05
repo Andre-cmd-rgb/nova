@@ -61,13 +61,10 @@ root=$(cd -- "$(dirname -- "$0")/.." && pwd)
 ALLOWED=$(cat <<'LIST'
 installer/nova-usb	CACHE_ROOT=${XDG_CACHE_HOME:-$USB_HOME/.cache} CACHE_BELOW=nova/usb	the stick's download, gigabytes, which the runtime folder has no room for: each folder entered with no link followed, each file written to a new one of its own; root trusts none of it, but copies the ISO, its .sha256 and .sig into a folder of its own and checks them there (checked_iso)
 src/shell/plugins/panels/network/bin/join-enterprise	edited=$(LC_ALL=C XDG_CACHE_HOME=/dev/null INPUTRC=/dev/null nmcli connection edit uuid "$u" < <(told 8>&- 9>&-) 2>&1) || stop	points nmcli's history at /dev/null, so that nmcli keeps none
-src/theme/src/paths.rs	cache: xdg("XDG_CACHE_HOME", ".cache"),	the theme's previews, thumbnails and adaptive palette, each folder reached through no link (CacheDir), until sec-theme-2 moves them out of the cache
+src/theme/src/paths.rs	cache: xdg("XDG_CACHE_HOME", ".cache"),	where an older Nova kept the copies of its wallpaper drawn for the screens (sharp.rs's old_copies), a background naming a file there known as a copy by its path alone; nothing is read, written or removed there
 data/browser/nova-browser-install	--property=DynamicUser=yes --property=CacheDirectory="${BUILD##*/}" \	root's build of the browser, in systemd's /var/cache/private, which no user's app reaches
 src/apps/tests/catalog.rs	("XDG_CACHE_HOME", cache.as_path()),	a test: an older Nova's catalog in the cache, which must not be read
 src/apps/tests/catalog.rs	("XDG_CACHE_HOME", cache.as_path()),	the same test's second run
-src/theme/src/picker.rs	let folder = match CacheDir::open(&paths.cache, "thumbnails") {	the theme pickers' thumbnails, reached through no link, the prune removing only the names it makes (CacheDir)
-src/theme/src/theme.rs	let folder = CacheDir::open(&paths.cache, "adaptive")	the adaptive theme's palettes, reached through no link (CacheDir), one kept taken only where it is colours alone
-src/theme/src/theme.rs	let folder = CacheDir::open(&paths.cache, "theme-previews").or_else(|e| {	the theme picker's previews, reached through no link, removing only the names it makes (CacheDir), and made in the runtime folder where that folder is refused
 src/theme/tests/cli.rs	[s.root.join("home/.cache/nova"), s.state()]	a test: the theme's folder in the cache, or in the state, whichever it made
 src/theme/tests/cli.rs	let cache = s.root.join("home/.cache/nova");	a test: a link an app put in the cache, at the previews' folder
 src/theme/tests/cli.rs	let cache = s.root.join("home/.cache/nova");	a test: a link an app put in the cache, at the thumbnails' folder
@@ -75,6 +72,16 @@ src/theme/tests/cli.rs	let cache = s.root.join("home/.cache/nova/adaptive");	a t
 src/theme/tests/cli.rs	fs::create_dir_all(s.root.join("home/.cache")).unwrap();	a test: a link the user made at ~/.cache/nova, which the picker writes nothing through
 src/theme/tests/cli.rs	std::os::unix::fs::symlink(&disk, s.root.join("home/.cache/nova")).unwrap();	a test: a link the user made at ~/.cache/nova, which the picker writes nothing through
 src/theme/tests/cli.rs	assert!(!shown.starts_with(s.root.join("home/.cache")), "{asked}");	a test: the preview shown is not in the cache, whose folder was refused
+src/theme/src/sharp.rs	paths.cache.join("wallpapers")	where an older Nova kept the copies of its wallpaper: a background naming a file there is known as a copy by its path alone, never looked at, and drawn again in the state folder
+src/theme/tests/cli.rs	let cache = s.root.join("home/.cache/nova/adaptive");	a test: colours an app wrote where an older Nova kept the adaptive theme's, which are not read
+src/theme/tests/cli.rs	let cache = s.root.join("home/.cache/nova");	a test: links an app put in the cache at the folders the pickers kept there, through which nothing is deleted
+src/theme/tests/cli.rs	fs::create_dir_all(s.root.join("home/.cache")).unwrap();	a test: a link an app made at ~/.cache/nova, through which no copy of the wallpaper is drawn or pruned
+src/theme/tests/cli.rs	std::os::unix::fs::symlink(&theirs, s.root.join("home/.cache/nova")).unwrap();	the same test's link
+src/theme/tests/cli.rs	let cache = s.root.join("home/.cache/nova/wallpapers");	a test: a file an app put at a copy's name where an older Nova kept the copies, never shown
+src/theme/tests/cli.rs	let cache = s.root.join("home/.cache/nova/wallpapers");	a test: a copy an older Nova kept in the cache, drawn again in the state folder
+src/theme/tests/cli.rs	fs::create_dir_all(s.root.join("home/.cache")).unwrap();	a test: a link an app made at ~/.cache/nova, past which the greeter is given the installed picture
+src/theme/tests/cli.rs	std::os::unix::fs::symlink(s.root.join("home/private"), s.root.join("home/.cache/nova"))	the same test's link
+src/theme/tests/cli.rs	.join("home/.cache/nova/wallpapers")	the same test: the copy's path in the cache the link leads through
 src/cli/bin/nova-doctor	(if .core == null then "" elif .core == .cache then "\(.core) mV" else "\(.core) mV on the core and \(.cache) mV on the cache" end),	jq's .cache, the undervolt of the processor's cache, no folder
 src/shell/alloc/src/lib.rs	c"QML_DISK_CACHE_PATH=/home/u/.cache/quickshell/qmlcache",	a test: a path into the cache in the environment, which the shell's library must not take (lint-patterns: shellenv the test's line, quoted in this list)
 tools/lint-patterns	printf "%s:%d: shellenv: a setting the shell\047s library (src/shell/alloc) answers for the shell alone: set here, it reaches every app the shell starts, and a cache it moves to ~/.cache has the shell load what any app put there; change it in the library, or say why this is no such setting: lint-patterns: shellenv <why>\n", FILENAME, FNR	a message of the lint's, which names the cache to say why a setting may not move a cache back there
