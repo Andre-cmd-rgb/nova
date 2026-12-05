@@ -892,6 +892,26 @@ questions_setup() {
   [[ $(said "$output") == *"a password of at least 8 characters"* ]]
 }
 
+# The answers file's time zone is one the question offers, from the same list
+# (nova-zones), as the installer took any name with a file for one: a file
+# tzdata does not name, tzdata's posix/ copy of a zone and a file of its own
+# (leapseconds) are in the zoneinfo folder, and are no zone timedated sets.
+@test "answers: the time zone is one of nova-zones' list, not any file in the zoneinfo folder" {
+  questions_setup
+  mkdir -p "$NOVA_ZONEINFO/posix/Europe"
+  touch "$NOVA_ZONEINFO/Europe/Paris" "$NOVA_ZONEINFO/posix/Europe/Rome" "$NOVA_ZONEINFO/leapseconds"
+  local zone
+  for zone in Europe/Paris posix/Europe/Rome leapseconds; do
+    answers disk=/dev/vda user=ada password=s3cret-pass "timezone=$zone"
+    run answers_from_file
+    [ "$status" -ne 0 ] || { echo "taken: $zone"; false; }
+    [[ $(said "$output") == *"the answers file: no time zone called '$zone'."* ]]
+  done
+  answers disk=/dev/vda user=ada password=s3cret-pass timezone=Europe/Rome
+  answers_from_file
+  [ "$TIMEZONE" = Europe/Rome ]
+}
+
 @test "answers: the disk has to be one the installer would offer, and free" {
   questions_setup
   boot_disk() { echo /dev/sda; }
