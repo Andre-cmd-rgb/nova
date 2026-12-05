@@ -14,10 +14,11 @@ import "plugins/clipboard/ClipboardHistory.js" as Model
 // they were before their rewrite. Then the history and its file
 // (History.qml): a copy is written out once and not read back, a write
 // from elsewhere is read, and Clear history has the texts Open made from it
-// forgotten. The file's change does not always come back to
-// its FileView after its own writes (Quickshell 0.3.2 drops a reload asked
-// while a read or write is under way), so the test has it read the file
-// again, until a read finds the last write, and checks that read.
+// forgotten, once the emptied history is written. The file's change does
+// not always come back to its FileView after its own writes (Quickshell
+// 0.3.2 drops a reload asked while a read or write is under way), so the
+// test has it read the file again, until a read finds the last write, and
+// checks that read.
 ShellRoot {
   id: test
   function check(ok, what) {
@@ -144,7 +145,9 @@ ShellRoot {
         () => holder.item.entries.length === 4 && holder.item.entries.map(e => e.text).join(" ") === "three two one before",
         function () {
           check(test.updates === 6, "an outside write matching an earlier own write is read too")
+          test.clearing = true
           holder.item.clear()
+          check(!test.forgetting().running && !test.savedCleared, "Clear history's --forget waits for the emptied history to be written")
           return true
         },
         // The stub's calls, read again at each look until --forget is there.
@@ -153,7 +156,14 @@ ShellRoot {
           return calls.text.split("\n").indexOf("nova-clipboard-open --forget") >= 0
         },
         function () {
-          check(holder.item.entries.length === 0, "Clear history empties the history, and the texts Open made from it are forgotten")
+          check(holder.item.entries.length === 0 && test.savedCleared, "Clear history empties the history, and once that is written, the texts Open made from it are forgotten")
+          disk.done = false
+          disk.running = true
+          return true
+        },
+        () => !disk.running && disk.done,
+        function () {
+          check(disk.text === "[]\n", "the history's file is empty after Clear history")
           finish()
           return true
         }
@@ -161,6 +171,16 @@ ShellRoot {
     }
   }
   property var kept: null
+  // History's --forget, found among what it holds.
+  function forgetting() {
+    const held = holder.item.resources
+    for (let i = 0; i < held.length; i++)
+      if (held[i].command && held[i].command[1] === "--forget") return held[i]
+    return null
+  }
+  // The history's write, once Clear history has begun, said saved.
+  property bool clearing: false
+  property bool savedCleared: false
   // A read of the file found the history's last write. History's own
   // onLoaded has taken it, or not, by then: it was connected first.
   property bool ownRead: false
@@ -168,6 +188,9 @@ ShellRoot {
     target: holder.item ? holder.item.file : null
     function onLoaded() {
       if (test.kept && holder.item.file.text() === holder.item.held) test.ownRead = true
+    }
+    function onSaved() {
+      if (test.clearing) test.savedCleared = true
     }
   }
 
