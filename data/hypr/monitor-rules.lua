@@ -23,23 +23,29 @@ local function copy(table_)
   return out
 end
 
+-- A rule Hyprland takes: a table with an output, a string (or a number,
+-- which Lua turns into one). Anything else it refuses, and makes no rule.
 function rules.note(spec)
-  if type(spec) ~= "table" then return end
-  if spec.output == nil or spec.output == "" then
-    rules.catch_all = copy(spec)
+  if type(spec) ~= "table" or (type(spec.output) ~= "string" and type(spec.output) ~= "number") then return end
+  spec = copy(spec)
+  spec.output = tostring(spec.output)
+  if spec.output == "" then
+    rules.catch_all = spec
     return
   end
   for index = #rules.made, 1, -1 do
     if rules.made[index].output == spec.output then table.remove(rules.made, index) end
   end
-  rules.made[#rules.made + 1] = copy(spec)
+  rules.made[#rules.made + 1] = spec
 end
 
+-- Noted once Hyprland has taken it: a call that fails makes no rule.
 if type(hl) == "table" and type(hl.monitor) == "function" then
   rules.real = hl.monitor
   hl.monitor = function(spec, ...)
+    local results = table.pack(rules.real(spec, ...))
     rules.note(spec)
-    return rules.real(spec, ...)
+    return table.unpack(results, 1, results.n)
   end
 end
 
