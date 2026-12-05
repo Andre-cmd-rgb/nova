@@ -332,7 +332,8 @@ BarWidgetService {
   // When gdbus monitor last started, by the wall clock.
   property double listenSince: 0
   // The listener ended by itself: what ModemManager said until it listens
-  // again went unheard, and gdbus's first line is a look.
+  // again went unheard, and gdbus's first line is a look, and a read of the
+  // messages.
   property bool missed: false
 
   function keepListening() {
@@ -415,6 +416,9 @@ BarWidgetService {
       if (!named) {
         named = true
         const news = missed || there === noService
+        // A message that came while nothing listened went unheard too: the
+        // messages are read, as a watch that begins reads them.
+        if (missed && there && smsWatched) readSms()
         missed = false
         if (!news) return
       }

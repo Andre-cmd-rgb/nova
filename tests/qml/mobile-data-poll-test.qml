@@ -19,7 +19,8 @@ import Quickshell.Io
 // start ModemManager were its name not taken: with none there it is not
 // run, and `gdbus wait` waits for the name (the stub of gdbus waits while
 // $HOME/mm-owner says "none"). gdbus killed is started again a second on,
-// and the modem looked at for what went unheard meanwhile. What ModemManager
+// the modem looked at for what went unheard meanwhile, and the messages
+// read, as one may have come. What ModemManager
 // says of nothing the bar shows (location, the signal's readings, the time,
 // calls, firmware) is no look; a change that is no change of state is looked
 // at ten seconds after the last look (four here), a change of state a
@@ -489,7 +490,10 @@ ShellRoot {
         "ended by itself, gdbus is started again, and the modem looked at for what went unheard", () => {
           const took = Date.now() - at
           check("started again a second on, gdbus wait first: " + took + " ms", [took >= 900, ran("wait") - waits], [true, 1])
-          letGo()
+          when(() => count("sms poll", mark) >= 1, "and the messages read, as one may have come unheard", () => {
+            check("the messages read once", count("sms poll", mark), 1)
+            letGo()
+          })
         })
     })
   }

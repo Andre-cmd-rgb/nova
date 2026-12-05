@@ -282,7 +282,7 @@ which starts nothing, waits for the name first, and the monitor starts only
 once ModemManager is there. From then on the monitor follows the name itself.
 A gdbus that ends by itself is started again a second later, then after
 twice as long each time it ends again, five minutes at most, and the modem is
-looked at once it listens again.
+looked at, and its messages read, once it listens again.
 What it says of a connection's own object (its byte counts, every half
 minute while connected) is no look: the bar shows nothing of it; nor is
 what it says every few seconds, while something asks for it, of the modem's
