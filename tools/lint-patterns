@@ -9,11 +9,12 @@
 # With no files, every tracked file under src/, data/, installer/, theme/ and tools/
 # that is a shell script (by its first line: a sh or bash #!, or shellcheck's
 # `# shellcheck shell=` for one that is sourced), QML or JavaScript; finding
-# none is an error, not a pass; every Rust file there, for runnable; and
-# every file there or under packaging/ but Markdown, for logout and
-# shellenv.
-# --list prints the others and checks none (tests/unit/tools/
-# shell-sources.bats takes the shell scripts from it).
+# none is an error, not a pass; every Rust file there, for runnable; every
+# file there or under packaging/ but Markdown, for logout and shellenv; and
+# the shell files under tests/ (bats files, the .bash ones they load, and
+# scripts), for qslog alone, as a file under tests/ named is read.
+# --list prints the first, the shell, QML and JavaScript files, and checks
+# none (tests/unit/tools/shell-sources.bats takes the shell scripts from it).
 # Prints each finding as file:line: what, and exits 1 if there was one.
 #
 #   locale    output a program translates (pactl's full listings and events,
@@ -119,14 +120,25 @@
 #             shell's own (qs.) and then files ("Model.js", a folder), so
 #             that every file's read alike; or of a module in none of them,
 #             whose group is to be given here first
-#   qslog     `qs log` run, in a script, for what a run of Quickshell said
-#             (`quickshell log` too, "$QS" log or any variable named for it,
-#             options before log, under nice, timeout or env):
-#             qs writes its log file on a thread of its own, which may not
-#             have caught up as qs ends, so the last lines can be missing,
-#             a warning among them, and the run passes with it (the QML
-#             tests' runner, then qml-smoke and shell-smoke). Read qs's own
-#             output, all of it there once qs has ended
+#   qslog     `qs log` run, in a script or a test, for what a run of
+#             Quickshell said: qs writes its log file on a thread of its
+#             own, which may not have caught up as qs ends, so the last
+#             lines can be missing, a warning among them, and the run
+#             passes with it (the QML tests' runner, then qml-smoke and
+#             shell-smoke). Read qs's own output, all of it there once qs
+#             has ended; or say why the file is whole, on the line or a
+#             comment line right above it: `# lint-patterns: qslog <why>`.
+#             Quickshell by either name, bare, quoted or by a path
+#             ("$root"/usr/bin/qs), by a variable or an array named for it
+#             ("$QS", "${qs_cmd[0]}", "${QS[@]}", "$jobsQs", not "$reqs"),
+#             or by $(command -v qs); qs's own options before log (qs -c
+#             log names a config log); in a function, a group or a
+#             subshell, under exec, command, bats' run, setsid, stdbuf,
+#             env, nice or timeout. Text does not see it run by sudo,
+#             xargs or find -exec, from a string (bash -c, eval), by an
+#             alias, a function of the script's own or a variable named
+#             otherwise, past an option qs does not have, or with its name
+#             split by a backslash (q\s)
 #   console   console.log or print() in QML or JavaScript, out of comments
 #             and strings: Qt logs them at debug, as console.debug, and
 #             nova-launch-shell gives the journal each line at its level, so
@@ -199,6 +211,12 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
+# Whether <file> is a shell script, by its first line: a sh or bash #!, or a
+# shell= of shellcheck's for one that is sourced.
+is_shell() { # file
+  [[ -f $1 ]] && head -n 1 -- "$1" | grep -E '^(#!.*\b(ba)?sh\b|# shellcheck shell=(ba)?sh\b)' >/dev/null
+}
+
 # The files checked when none are named, a line each.
 default_files() {
   local file
@@ -206,13 +224,21 @@ default_files() {
     case $file in
       *.qml | *.js) printf '%s\n' "$file" ;;
       *.md | *.json | *.jsonc | *.conf | *.lua | *.rs | *.toml | *.css | *.html | *.svg | *.png | *.jpg | *.txt) ;;
-      *)
-        if [[ -f $file ]] && head -n 1 -- "$file" | grep -E '^(#!.*\b(ba)?sh\b|# shellcheck shell=(ba)?sh\b)' >/dev/null; then
-          printf '%s\n' "$file"
-        fi
-        ;;
+      *) if is_shell "$file"; then printf '%s\n' "$file"; fi ;;
     esac
   done < <(git ls-files -z src data installer theme tools)
+}
+
+# The shell files of tests/, read for qslog alone, a line each: bats files,
+# the .bash ones they load, and scripts.
+test_files() {
+  local file
+  while IFS= read -r -d '' file; do
+    case $file in
+      *.bats | *.bash) printf '%s\n' "$file" ;;
+      *) if is_shell "$file"; then printf '%s\n' "$file"; fi ;;
+    esac
+  done < <(git ls-files -z tests)
 }
 
 if [[ ${1:-} == --list ]]; then
@@ -231,6 +257,7 @@ if (($# == 0)); then
     echo "lint-patterns: found no files to check (is this a git checkout?)" >&2
     exit 2
   fi
+  mapfile -t -O "${#files[@]}" files < <(test_files)
   mapfile -t rust < <(git ls-files src tools | grep '\.rs$')
 fi
 # Rust files alone: nothing for the first pass, which would read its input.
@@ -431,18 +458,40 @@ awk '
     return seg ~ /(^|\$\(|[(!`]|(^|[[:space:]])(then|else|do|if|exec|command|nice|timeout([[:space:]]+-[A-Za-z]+)*[[:space:]]+[0-9.]+[smhd]?)|(^|[[:space:]])[A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*)[[:space:]]*(ffmpeg|ffprobe|pdftoppm|pdftocairo|vipsthumbnail|vips|magick|convert)([[:space:]]|$)/
   }
 
-  # qs log run as a command: Quickshell by either name, by a path, or by a
-  # variable whose name has either in it ("$QS", "${qs:?}"), with options
-  # before log or not; first in the statement, or after ( $( ! ` |, past any
-  # keyword, exec, command, env and its options, nice and its adjustment,
-  # timeout with its options and its time, or VAR=value in front, and a
-  # backslash that ends a line.
-  function readsLog(seg,   name) {
-    name = "[A-Za-z0-9_]*([Qq][Ss]|[Qq][Uu][Ii][Cc][Kk][Ss][Hh][Ee][Ll][Ll])[A-Za-z0-9_]*"
-    return seg ~ ("(^|[(!`|])[[:space:]]*((then|else|do|if|exec|command|nice([[:space:]]+(-n[[:space:]]*-?[0-9]+|--adjustment=-?[0-9]+|-[0-9]+))*|env([[:space:]]+(-u[[:space:]]*[A-Za-z_][A-Za-z0-9_]*|--unset=[^[:space:]]+|-[A-Za-z]+))*|timeout([[:space:]]+(-[ks][[:space:]]*[^-[:space:]][^[:space:]]*|--(kill-after|signal)=[^[:space:]]+|-[A-Za-z]+|--[a-z-]+))*[[:space:]]+[0-9.]+[smhd]?|[A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*)[[:space:]\\\\]+)*\"?(([^[:space:]\"]*/)?(qs|quickshell)|\\$(" name "|\\{" name "(:?[-=?+][^}]*)?\\}))\"?([[:space:]]+-[^[:space:]]+([[:space:]]+[^-[:space:]][^[:space:]]*)?)*[[:space:]]+log([[:space:]]|$)")
+  # qs log run as a command, Quickshell named one of three ways: by its
+  # name (qs, quickshell), bare, quoted or after a path ("$root"/usr/bin/qs);
+  # by a variable or array named for it, as a word of the name or a part
+  # of a camelCase one ("$QS", "${qs_cmd[0]}", "${QS[@]}", "$jobsQs", not
+  # "$reqs"); or by $(command -v qs), which or type -p. Its own options may
+  # come before log, -p or -c with what follows them (so qs -c log is a
+  # config named log). It starts the statement or a group, a function
+  # body or a subshell, after { ( $( ! ` | or &, but not an array (=( );
+  # past any keyword, exec, time, command, bats run, setsid, stdbuf, env,
+  # nice or timeout with their options (timeout with its time too), or a
+  # VAR=value, and a backslash that ends a line.
+  function readsLog(seg,   core, ucore, name, word, pre, opts) {
+    core = "([Qq][Ss]|[Qq][Uu][Ii][Cc][Kk][Ss][Hh][Ee][Ll][Ll])"
+    ucore = "(Q[Ss]|Q[Uu][Ii][Cc][Kk][Ss][Hh][Ee][Ll][Ll])"
+    name = "(([A-Za-z0-9_]*_)?" core "|[A-Za-z0-9_]*[a-z0-9]" ucore ")(_[A-Za-z0-9_]*|[A-Z0-9][A-Za-z0-9_]*)?"
+    word = "([\"\047]?([^[:space:]]*/)?(qs|quickshell)[\"\047]?|\"?\\$(" name "|\\{" name "(\\[[^]]*\\])?(:?[-=?+][^}]*)?\\})\"?|\"?\\$\\((command[[:space:]]+-v|which|type[[:space:]]+-[pP])[[:space:]]+[\"\047]?(qs|quickshell)[\"\047]?\\)\"?)"
+    pre = "(then|else|elif|do|if|while|until|exec|time([[:space:]]+-p)?|command([[:space:]]+-p)?|run([[:space:]]+(-[0-9]+|!|--[a-z-]+))*|setsid([[:space:]]+(-[a-z]+|--[a-z-]+))*|stdbuf([[:space:]]+(-[ioe][[:space:]]*[^-[:space:]][^[:space:]]*|--(input|output|error)=[^[:space:]]+))*|nice([[:space:]]+(-n[[:space:]]*-?[0-9]+|--adjustment([[:space:]]+|=)-?[0-9]+|-[0-9]+))*|env([[:space:]]+(-[uC][[:space:]]*[^-[:space:]][^[:space:]]*|--(unset|chdir)=[^[:space:]]+|-[A-Za-z]+))*|timeout([[:space:]]+(-[ks][[:space:]]*[^-[:space:]][^[:space:]]*|--(kill-after|signal)=[^[:space:]]+|-[A-Za-z]+|--[a-z-]+))*[[:space:]]+[0-9.]+[smhd]?|[A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*)"
+    opts = "([[:space:]]+(-[pcm]([[:space:]]+|=)?[^[:space:]]+|--(path|config|manifest|log-rules|debug)([[:space:]]+|=)[^[:space:]]+|-[ndv]+|--(no-duplicate|daemonize|no-color|log-times|verbose|waitfordebug)))*"
+    return seg ~ ("(^|^\\(|[^=]\\(|[!`|{&])[[:space:]]*(" pre "[[:space:]\\\\]+)*" word opts "[[:space:]]+log([[:space:]]|[)|<>;&`]|$)")
+  }
+
+  # qslog, for each command of the statement, unless a comment says why.
+  function checkLog(file, line, text,   n, i, segs) {
+    if (qmarked) return
+    n = split(text, segs, /\|\||&&|;/)
+    for (i = 1; i <= n; i++)
+      if (readsLog(segs[i]))
+        report(file, line, "qslog", "qs log may lack the last lines of a run: qs writes its log file on a thread of its own, which may not have caught up as qs ends; read qs\047s own output, all there once it has ended, or say why the file is whole: # lint-patterns: qslog <why>")
   }
 
   function checkShell(file, line, text,   n, i, seg, segs, rest, flags, plain, opened, piece) {
+    checkLog(file, line, text)
+    # A file of tests/ is read for qslog alone.
+    if (testOwn) return
     if (pipefail && !marked && text ~ /\|/) checkPipes(file, line, text)
     # Each command of the statement on its own.
     n = split(text, segs, /\|\||&&|;/)
@@ -452,8 +501,6 @@ awk '
       # computer.
       if (!dmarked && file !~ /^tools\// && seg !~ /sandboxed/ && decodes(seg))
         report(file, line, "decoder", "a decoder run on a file outside nova-sandboxed: run it through nova-sandboxed, or say why the file is trusted: # lint-patterns: decoder <why>")
-      if (readsLog(seg))
-        report(file, line, "qslog", "qs log may lack the last lines of a run: qs writes its log file on a thread of its own, which may not have caught up as qs ends; read qs\047s own output, all there once it has ended")
       # Run in English, or its output thrown away: not read.
       if (seg ~ /LC_ALL=C/ || seg ~ /(^|[^0-9])>[[:space:]]*\/dev\/null/) continue
       if (seg ~ /(^|[^A-Za-z0-9_-])pactl([[:space:]]+(-f[[:space:]]*[a-z]+|--format=[a-z]+|-[sn][[:space:]]*[^-[:space:]][^[:space:]]*|--(server|client-name)=[^[:space:]]+))*[[:space:]]+(list|subscribe|info|stat|get-(sink|source)-(volume|mute))/ && seg !~ /[[:space:]]short([[:space:]]|$|\))/)
@@ -513,13 +560,14 @@ awk '
   # The statement joined so far, checked as it is: at the end of a file, or
   # one joined for too long.
   function flush() {
-    if (joined == "") { marked = 0; dmarked = 0; return }
+    if (joined == "") { marked = 0; dmarked = 0; qmarked = 0; return }
     if (qml) checkQml(file, start, joined)
     else checkShell(file, start, joined)
     joined = ""
     lines = 0
     marked = 0
     dmarked = 0
+    qmarked = 0
   }
 
   # A line of QML as code: a comment at its end (// or /* */), outside the
@@ -724,6 +772,7 @@ awk '
     # A pipe that is safe as it is, and why.
     mark = "#[[:space:]]*lint-patterns:[[:space:]]*pipefail[[:space:]]+[^[:space:]]"
     dmark = "#[[:space:]]*lint-patterns:[[:space:]]*decoder[[:space:]]+[^[:space:]]"
+    qmark = "#[[:space:]]*lint-patterns:[[:space:]]*qslog[[:space:]]+[^[:space:]]"
   }
 
   FNR == 1 {
@@ -732,7 +781,9 @@ awk '
     start = 0; root = ""; depth = 0; lines = 0; heredoc = ""; stripped = 0
     qml = FILENAME ~ /\.(qml|js)$/
     objs = 0; bdepth = 0; inBlock = 0
-    pipefail = 0; marked = 0; dmarked = 0
+    pipefail = 0; marked = 0; dmarked = 0; qmarked = 0
+    # A file of tests/, read for qslog alone.
+    testOwn = FILENAME ~ /^tests\//
     groupOpen = 0; groupExec = 0
     importGroup = 0
     # The components the file makes, known before their uses, which may
@@ -764,7 +815,7 @@ awk '
 
   # A comment line, in either language.
   qml && /^[[:space:]]*\/\// { next }
-  !qml && /^[[:space:]]*#/ { if ($0 ~ mark) marked = 1; if ($0 ~ dmark) dmarked = 1; next }
+  !qml && /^[[:space:]]*#/ { if ($0 ~ mark) marked = 1; if ($0 ~ dmark) dmarked = 1; if ($0 ~ qmark) qmarked = 1; next }
 
   # The line as code, in either language: its comments left out (uncomment),
   # once a line, as uncomment() follows a /* */ over lines.
@@ -868,6 +919,7 @@ awk '
     if ($0 ~ /^[[:space:]]*set[[:space:]]+[^#]*\+o[[:space:]]+pipefail/) pipefail = 0
     if ($0 ~ mark) marked = 1
     if ($0 ~ dmark) dmarked = 1
+    if ($0 ~ qmark) qmarked = 1
     # The line as code, a comment at its end left out.
     body = $0
     sub(/[[:space:]]#[^"\047]*$/, "", body)

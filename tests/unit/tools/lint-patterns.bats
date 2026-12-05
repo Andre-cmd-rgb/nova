@@ -154,6 +154,67 @@ EOF
   for line in 2 4 5 6 7 8 9 10 11 12 13; do [[ $output == *"qslog.sh:$line: qslog: qs log may lack the last lines of a run"* ]]; done
 }
 
+# review180 found qs log in a function, a group, by a path after a
+# variable, an array, $(command -v qs), stdbuf, setsid or bats' run, which
+# the rule did not see.
+@test "qslog: qs log in a function, a group or a subshell, by a path, an array or \$(command -v qs), under stdbuf, setsid or run, is found" {
+  file=$(sample qslog-more.sh <<'EOF'
+#!/bin/bash
+f() { qs log -p "$d"; }
+{ qs log; }
+"$root"/usr/bin/qs log -p "$dir" >"$out"
+"${QS[@]}" log -p "$dir"
+${qs_cmd[0]} log -p "$dir"
+stdbuf -oL qs log -p "$dir" >"$out"
+setsid qs log -p "$dir" >"$out"
+$(command -v qs) log "$f"
+"$(command -v qs)" log "$f"
+run qs log "$f"
+env -C / qs log -p "$dir"
+command -p qs log "$f"
+nice --adjustment 5 qs log "$f"
+(qs log "$f")
+'qs' log "$f"
+text=$(qs log "$f")
+qs -p "$dir" -v log "$f"
+"$jobsQs" log "$f"
+EOF
+  )
+  run "$LINT" "$file"
+  [ "$status" -eq 1 ]
+  [ "$(grep -c ': qslog: ' <<<"$output")" -eq 18 ]
+  [ "$(sed -n 's/^.*qslog-more\.sh:\([0-9]*\): qslog: qs log may lack the last lines of a run.*/\1/p' <<<"$output" | paste -sd ' ')" = "2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19" ]
+}
+
+# The tests run qs log too (launch-shell.bats did, as qml-smoke had), and a
+# reason given passes a read of a log known whole.
+@test "qslog: the shell files of tests/ are read, for qslog alone, and a comment saying why passes" {
+  local repo=$SCRATCH/repo
+  mkdir -p "$repo/tools" "$repo/src" "$repo/tests/unit" "$repo/tests/data"
+  cp "$LINT" "$repo/tools/lint-patterns"
+  printf '#!/bin/bash\n# lint-patterns: qslog the shell has ended and its log was waited on\nqs log "$f"\n' >"$repo/src/ok.sh"
+  cat >"$repo/tests/unit/a.bats" <<'EOF'
+#!/usr/bin/env bats
+@test "a" {
+  pactl list sinks | awk '/^Sink/'
+  journalctl -g x
+  run qs log "$f"
+  # lint-patterns: qslog read again until the line is in it
+  text=$("$qs" log "$f")
+}
+EOF
+  printf '# shellcheck shell=bash\nqs log "$f" | head -n 1\n' >"$repo/tests/unit/helper.bash"
+  printf '#!/bin/bash\nset -euo pipefail\nquickshell log "$f"\n' >"$repo/tests/run"
+  printf 'qs log "$f"\n' >"$repo/tests/data/notes.txt"
+  git -C "$repo" init -q
+  git -C "$repo" add -A
+  run "$repo/tools/lint-patterns"
+  [ "$status" -eq 1 ]
+  [ "$(cut -d: -f1-3 <<<"$output")" = "tests/run:3: qslog
+tests/unit/a.bats:5: qslog
+tests/unit/helper.bash:2: qslog" ]
+}
+
 @test "qslog: qs's own output, its other commands, and the words in text or a comment pass" {
   file=$(sample good.sh <<'EOF'
 #!/bin/bash
@@ -163,6 +224,15 @@ answer=$(qs ipc -p "$SHELL_DIR" call shell ping)
 nice -n 5 quickshell --no-color -p "$dir" >"$out"
 qs_version=$("$qs" --version)
 echo "$qs" log
+"$reqs" log
+qs -c log ipc call shell ping
+qs --config log
+"$jobs_qs" --version log
+cmd=(qs log)
+case $x in qs) log ;; esac
+qs_log=1
+"$QS_LOG" -p x
+printf '%s\n' "$qs" log
 # qs log reads the log file qs writes on a thread of its own
 echo "see qs log for more"
 cat <<TEXT

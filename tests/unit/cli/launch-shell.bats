@@ -210,6 +210,7 @@ EOF
   # each read takes.
   while ((SECONDS < deadline)); do
     log=$(find "$XDG_RUNTIME_DIR/quickshell/by-id" -name log.qslog 2>/dev/null || true)
+    # lint-patterns: qslog read again while the shell runs, until the warning is in it
     [[ -z $log ]] || text=$(timeout -k 5 10 "$qs" log --no-color "$log" 2>/dev/null || true)
     [[ $text != *"WARN qml: a warning"* && ! -e $JOURNAL.ended ]] || break
     sleep 0.05
@@ -223,6 +224,7 @@ EOF
   local log
   log=$(find "$XDG_RUNTIME_DIR/quickshell/by-id" -name log.qslog)
   [ -n "$log" ]
+  # lint-patterns: qslog the warning was read in it above; the file view's debug lines, were they let in, would come all through the run, not at its end alone
   run timeout -k 5 10 "$qs" log --no-color -r '*.debug=true' "$log"
   [ "$status" -eq 0 ]
   [[ $output == *"WARN qml: a warning"* ]]
