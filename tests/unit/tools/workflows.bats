@@ -119,21 +119,29 @@ YML
 # CI had none: the test skipped there and passed what was never run. A file
 # that calls needs, or reads NOVA_STRICT_TESTS (as tests/qml/run does, for
 # the shell's QML tests), needs a line here, and its packages in CI's Tools
-# step; a word with a dot is a locale the Tools step makes.
+# step; a word with a dot is a locale the Tools step makes, and one in
+# brackets a repository it turns on in pacman.conf.
 STRICT_TESTS=(
   "tests/qml/run|sway quickshell dbus python" # sway for the bar's panels; quickshell, built with Nova's patches (packaging/quickshell); dbus and python for a test's own bus and its stub app (tests/qml/stubs/dbus-app)
   "tests/unit/battery/info.bats|rust"
+  "tests/unit/browser/adblock.bats|glibc en_US.UTF-8"
+  "tests/unit/cli/font-set.bats|libxml2" # xmllint
   "tests/unit/cli/launch-shell.bats|quickshell"
+  "tests/unit/cli/monitor.bats|lua"
   "tests/unit/cli/patch-ram.bats|glibc en_US.UTF-8"
+  "tests/unit/cli/update-apply.bats|pacman [multilib]"
   "tests/unit/cli/x11-scale.bats|socat"
   "tests/unit/hardware/hid-config.bats|systemd" # udevadm
+  "tests/unit/hardware/hw.bats|shellcheck"
   "tests/unit/hardware/packages.bats|pacman"
+  "tests/unit/hardware/profiles.bats|glibc en_US.UTF-8 acl" # setfacl
   "tests/unit/hardware/udev.bats|systemd"
   "tests/unit/installer/install.bats|pacman libarchive"
   "tests/unit/packaging/linux-nova-release.bats|rsync"
   "tests/unit/preview/front.bats|dbus rust" # dbus-run-session, and cargo
   "tests/unit/session/env-d.bats|uwsm"
   "tests/unit/session/keyring-migrate.bats|rust"
+  "tests/unit/session/memory-reserve.bats|systemd" # systemd-analyze
   "tests/unit/session/mime.bats|glib2 gtk3 shared-mime-info" # gtk3 brings desktop-file-utils
   "tests/unit/session/pam.bats|polkit sudo"
   "tests/unit/session/password-change.bats|rust"
@@ -168,6 +176,13 @@ ci_locales() {
     sed -n "s|^ *echo '\([^ ]*\) UTF-8' >/etc/locale.gen\$|\1|p" "$REPO_ROOT/.github/workflows/ci.yml"
 }
 
+# The repositories the Tools step adds to pacman.conf, before its pacman
+# -Syu, a line each, in brackets.
+ci_repos() {
+  awk '/pacman -Syu/ { exit } { print }' "$REPO_ROOT/.github/workflows/ci.yml" |
+    sed -n 's|^ *printf .\\n\(\[[a-z0-9-]*\]\)\\nInclude = [^ ]*\\n. >>/etc/pacman\.conf$|\1|p'
+}
+
 # Each skip and needs in the tests, read as bash reads them
 # (silent-checks.awk): "<file>:<line>: skip" or "<file>:<line>: needs".
 skips_and_needs() {
@@ -187,18 +202,19 @@ strict_files() {
 }
 
 @test "CI installs the tools of every test that fails there rather than skips" {
-  local line file package installed strict listed=' ' bad=()
-  installed=" $(ci_packages | tr '\n' ' ') $(ci_locales | tr '\n' ' ') $IMAGE_PACKAGES "
+  local line file package installed strict listed=' ' bad=() packages
+  installed=" $(ci_packages | tr '\n' ' ') $(ci_locales | tr '\n' ' ') $(ci_repos | tr '\n' ' ') $IMAGE_PACKAGES "
   strict=" $(strict_files | tr '\n' ' ') "
   # The list read is the right one, and CI runs the tests strictly.
-  [[ $installed == *" bats "* && $installed == *" shellcheck "* ]]
+  [[ $installed == *" bats "* && $installed == *" shellcheck "* && $installed == *" en_US.UTF-8 "* && $installed == *" [multilib] "* ]]
   grep -q 'env NOVA_STRICT_TESTS=1 make test' "$REPO_ROOT/.github/workflows/ci.yml"
   grep -q 'env NOVA_STRICT_TESTS=1 tests/qml/run' "$REPO_ROOT/.github/workflows/ci.yml"
   for line in "${STRICT_TESTS[@]}"; do
     file=${line%%|*}
     listed+="$file "
     [[ $strict == *" $file "* ]] || bad+=("$file skips in CI too: it calls no needs, and does not read NOVA_STRICT_TESTS")
-    for package in ${line#*|}; do
+    read -ra packages <<<"${line#*|}"
+    for package in "${packages[@]}"; do
       [[ $installed == *" $package "* ]] || bad+=("$file needs $package, which CI does not install")
     done
   done
@@ -208,7 +224,8 @@ strict_files() {
   ((${#bad[@]} == 0)) || { printf '%s\n' "${bad[@]}" >&2; return 1; }
 }
 
-# The skips CI is allowed, each with why: what no runner of CI's has. Every
+# The skips CI is allowed, each with why: what no runner of CI's has, or
+# what CI has and a user namespace (nova-verify's seal) cannot. Every
 # other skip in the tests is a needs (test_helper.bash), which fails under
 # CI's NOVA_STRICT_TESTS, so that a package CI stops installing fails the
 # test rather than passes it unseen: until 2026-12-05 a dozen bare skips
@@ -222,6 +239,7 @@ ALLOWED_SKIPS=(
   "tests/unit/cli/doctor.bats|no user namespaces here to run it as root|CI's container makes no user namespace"
   "tests/unit/cli/update-apply.bats|no user namespaces here to run it as root|CI's container makes no user namespace"
   "tests/unit/hardware/profiles.bats|no user namespaces here to mount a small disk in|CI's container makes no user namespace"
+  "tests/unit/hardware/profiles.bats|no group here besides its own to give a file|a user namespace (nova-verify's seal) maps one group alone; CI's builder is in users, which the test below checks"
   "tests/unit/installer/boot-check.bats|no user namespaces here to run it as root|CI's container makes no user namespace"
   "tests/unit/network/status.bats|no wireless interface on this computer|CI's runner has no Wi-Fi card"
   "tests/unit/session/system-account.bats|no user namespaces here to be a system account in|CI's container makes no user namespace"
@@ -250,4 +268,11 @@ ALLOWED_SKIPS=(
     [[ $seen == *$'\n'"${entry%|*}"$'\n'* ]] || bad+=("${entry%|*}: in ALLOWED_SKIPS, and no test skips so")
   done
   ((${#bad[@]} == 0)) || { printf '%s\n' "${bad[@]}" >&2; return 1; }
+}
+
+# profiles.bats gives a file another group of the runner's, and skips where
+# there is none (a user namespace maps one alone): CI's builder has a second
+# one, so the test runs there.
+@test "CI's build user is in a group besides its own" {
+  grep -qx ' *useradd -m -G users builder' "$REPO_ROOT/.github/workflows/ci.yml"
 }

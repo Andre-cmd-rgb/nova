@@ -70,17 +70,26 @@ jobs:
           # fingerprint (tests/unit/session/pam.bats).
           # python: tests/qml/stubs/dbus-app, an app's tray icon or notification
           # on a test's own bus; flatpak brings it too.
+          # libxml2: xmllint, which reads the fontconfig file nova font writes
+          # (tests/unit/cli/font-set.bats).
+          # acl: setfacl, for a hardware profile's file given an ACL
+          # (tests/unit/hardware/profiles.bats).
+          # multilib, as well: nova depends on nothing in it
+          # (tests/unit/cli/update-apply.bats).
           printf '\n[multilib]\nInclude = /etc/pacman.d/mirrorlist\n' >>/etc/pacman.conf
           pacman -Syu --noconfirm --needed git sudo shellcheck actionlint bats parallel jq lua rust qt6-declarative \
             quickshell ttf-jetbrains-mono-nerd noto-fonts sway grim mesa gnome-keyring glib2 libsecret socat libpulse tzdata dbus gtk3 cmark-gfm \
-            archlinux-appstream-data flatpak librsvg xorg-xcursorgen hyprcursor xdg-utils libvips rsync shared-mime-info zram-generator pipewire-audio uwsm polkit python
+            archlinux-appstream-data flatpak librsvg xorg-xcursorgen hyprcursor xdg-utils libvips rsync shared-mime-info zram-generator pipewire-audio uwsm polkit python \
+            libxml2 acl
           # en_US.UTF-8, as the image has the C locales alone: one whose
           # [0-9a-f] takes other digits (tests/unit/cli/patch-ram.bats), whose
           # order is not C's (tests/unit/hardware/profiles.bats), and whose a-z
           # takes in é (tests/unit/browser/adblock.bats).
           echo 'en_US.UTF-8 UTF-8' >/etc/locale.gen
           locale-gen
-          useradd -m builder
+          # In users as well as its own group: a hardware profile's file given
+          # another group is put back (tests/unit/hardware/profiles.bats).
+          useradd -m -G users builder
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 

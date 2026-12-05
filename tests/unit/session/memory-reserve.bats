@@ -116,8 +116,7 @@ factor_for() {
   [ "$("$TOOL" --print)" -eq 125 ]
   memory $(((limit + 1) * 1024))
   [ "$("$TOOL" --print)" -lt 125 ]
-  if command -v systemd-analyze >/dev/null; then
-    run systemd-analyze verify --root="$SCRATCH/root" "$unit"
-    [[ $output != *"nova-memory-pressure.service:"* ]]
-  fi
+  command -v systemd-analyze >/dev/null || needs systemd-analyze
+  run systemd-analyze verify --root="$SCRATCH/root" "$unit"
+  [[ $output != *"nova-memory-pressure.service:"* ]]
 }
