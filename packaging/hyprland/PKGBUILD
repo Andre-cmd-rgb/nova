@@ -117,8 +117,9 @@
 # draw-straight.patch, 1.8 close-snapshot-before-unmap.patch,
 # fadeout-blur-like-window.patch and fadeout-fullscreen-place.patch, and 1.9
 # blur-stencil-when-needed.patch, precomputed-blur-opaque.patch,
-# draw-straight-precomputed-blur.patch and aquamarine-event-lines.patch, and
-# 1.10 workspace-return-by-description.patch.
+# draw-straight-precomputed-blur.patch and aquamarine-event-lines.patch,
+# 1.10 workspace-return-by-description.patch, and 1.11 its second version
+# (twins).
 # pacman takes a package from the first repository that has it, and [nova]
 # comes first in pacman.conf, so this is the one installed; being newer than
 # Arch's build of the same pkgrel, it replaces Arch's on a system that had
@@ -133,7 +134,7 @@
 
 pkgname=hyprland
 pkgver=0.57.2
-pkgrel=1.10
+pkgrel=1.11
 pkgdesc="a highly customizable dynamic tiling Wayland compositor (Nova's build, with xwayland:scale, games' own resolutions and mouse, a release-bind fix, and 200 MiB less graphics memory at 4K: one-pixel-wide group tab gradients, no unused depth buffer on Intel; fullscreen windows drawn with alpha sent straight to the display at a scale above 1, and back without black frames; a frame without effects drawn straight into the display's buffer; a closing window that fades with its contents, border and blur together; a see-through window's blur drawn over nothing it hides, without a stencil, straight into the display's buffer; a log without a line for each touch on the touchpad; workspaces that go back to their display, not to its connector)"
 arch=(x86_64)
 url='https://github.com/hyprwm/Hyprland'
@@ -232,7 +233,7 @@ sha256sums=('34dbec0738ab88c8228caf89385662688ab1601ea58fbe5c60a6b6ab383db46d'
             '5e9442611a4755f560bfba9e5b976792fc119bc301dc0a0ae0ccf3dce51573e6'
             'cbdeff1b2a41ccf6fa7c69125d6b2849e747cfa3e917edcfc7b6376451ecd0d9'
             'cbe8fde1475e385379256db442d49a6606c2bdf6d38dcdf1522752b2748c0548'
-            'cabe4fab8bf2f2eac8ceb9b92561c6846d3615538ada6cf95661e40dde6c15b9')
+            'a5818c5bfbcb32bfed94bf43502bafb7016c85a18bb56afccd2f817e3417f006')
 
 prepare() {
   ln -sf hyprland-source "$_archive"
