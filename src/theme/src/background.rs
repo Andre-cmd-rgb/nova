@@ -144,7 +144,7 @@ pub fn list_with_thumbnails(paths: &Paths) -> Result<Vec<String>> {
 
 /// The background in use. A copy of Nova's wallpaper drawn for the screens
 /// (crate::sharp) is that wallpaper: the one offered and picked, also when
-/// the copy is gone with the cache.
+/// the copy is gone.
 pub fn current(paths: &Paths) -> Option<PathBuf> {
     sharp::behind(paths, &paths.background()).or_else(|| fs::canonicalize(paths.background()).ok())
 }

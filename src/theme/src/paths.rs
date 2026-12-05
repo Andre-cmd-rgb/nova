@@ -12,8 +12,12 @@ pub struct Paths {
     pub share: PathBuf,
     /// The user's themes/, templates/ and backgrounds/.
     pub config: PathBuf,
-    /// current/ (the applied theme and background), rendered/, backgrounds/.
+    /// current/ (the applied theme and background), rendered/, backgrounds/,
+    /// and the folders crate::picture::state_folder opens.
     pub state: PathBuf,
+    /// Nova's old cache folder: only known by name (an older Nova's copies
+    /// of its wallpaper, crate::sharp), never read or written, as apps may
+    /// write to ~/.cache.
     pub cache: PathBuf,
     /// Locks and short-lived files.
     pub runtime: PathBuf,

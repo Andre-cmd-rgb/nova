@@ -475,7 +475,7 @@ apply_greeter() {
   # One refused, or none, leaves no copy of an older one: a picture deleted
   # is not kept here for all to read. A link that names nothing now is asked
   # about too, quietly: a copy of Nova's wallpaper drawn for the screens that
-  # the cache lost still has the installed picture it was drawn from, which
+  # is gone still has the installed picture it was drawn from, which
   # greeter-copy gives; a picture deleted has nothing to give, and that is
   # no fault to tell of.
   local background=$state/current/background
