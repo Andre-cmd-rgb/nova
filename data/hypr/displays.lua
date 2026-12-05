@@ -491,13 +491,16 @@ end
 -- the other. Of two that would, the first stays (the laptop's panel first,
 -- then in Hyprland's order), and the other goes where Hyprland puts a
 -- display with no place of its own ("auto"): right of all the others, which
--- covers none. Each such move is said in the journal (Hyprland's stderr).
+-- covers none. Each such move is said in the journal (Hyprland's stderr),
+-- once: not again at each settle after, while the rules that ask for it
+-- stay.
+local said = {}
 local function unclash(on)
   table.sort(on, function(a, b)
     if internal(a.display.name) ~= internal(b.display.name) then return internal(a.display.name) end
     return a.order < b.order
   end)
-  local taken = {}
+  local taken, saying = {}, {}
   for _, entry in ipairs(on) do
     local here = area(entry.display, entry.spec)
     local covered
@@ -505,13 +508,16 @@ local function unclash(on)
       if not covered and overlap(here, other.box) then covered = other end
     end
     if covered then
-      io.stderr:write(string.format("nova displays: %s at %s would cover %s; put beside the others\n", entry.key,
-        tostring(entry.spec.position), covered.key))
+      local line = string.format("nova displays: %s at %s would cover %s; put beside the others\n", entry.key,
+        tostring(entry.spec.position), covered.key)
+      if not said[line] then io.stderr:write(line) end
+      saying[line] = true
       entry.spec = moved(entry, entry.spec, "auto")
     elseif here then
       taken[#taken + 1] = { box = here, key = entry.key }
     end
   end
+  said = saying
 end
 
 -- The displays on as Hyprland lays them out by their rules: each with a
