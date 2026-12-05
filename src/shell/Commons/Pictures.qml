@@ -21,7 +21,11 @@ import "Pictures.js" as Plan
 //                          picture-copy.sh made of it, once made ("" until
 //                          then, and for one that cannot be copied); an
 //                          icon by a plain name and pixels Quickshell holds
-//                          as they are. Nothing from the network, but with
+//                          as they are, but "" for a name the icon theme
+//                          lacks (and its fallback), for which Quickshell
+//                          would draw a placeholder, purple and black,
+//                          where a tray icon shows its app's initial.
+//                          Nothing from the network, but with
 //                          <options> { web: true } (a player's cover) a
 //                          picture at an https address, which
 //                          picture-copy.sh fetches into a copy too: Qt
@@ -119,7 +123,7 @@ QtObject {
   // it is, or not at all (and the URL it is then, in <out>).
   function keyOf(source, version, options, out) {
     const plan = Plan.plan(source, options)
-    if (plan.kind === "as-is") out.url = plan.url
+    if (plan.kind === "as-is") out.url = themed(plan.url)
     if (plan.kind === "as-is" || plan.kind === "none") return ""
     // The theme's icon first, as Quickshell looks: the app's folder holds
     // the ones the theme lacks.
@@ -132,6 +136,14 @@ QtObject {
     }
     out.plan = plan
     return Plan.key(plan, version)
+  }
+
+  // An icon by a plain name (image://icon/<name>[?fallback=<name>]) as it
+  // is, or "" when the theme has neither; any other URL as it is.
+  function themed(url) {
+    const named = /^image:\/\/icon\/([^?]+)(?:\?fallback=(.+))?$/.exec(url)
+    if (!named || icon(named[1]) !== "" || (named[2] !== undefined && icon(named[2]) !== "")) return url
+    return ""
   }
 
   // A fetch that failed long enough ago to try again.
