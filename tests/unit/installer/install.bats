@@ -1598,7 +1598,10 @@ EOF
   grep -q "The log's last lines:" "$SCRATCH/tail"
   grep -q '  nova-boot-check: 1 problem' "$SCRATCH/tail"
   fails grep -q 'nova-install step' "$SCRATCH/tail"
-  grep -q "The whole log: $LOG" "$SCRATCH/tail"
+  # Read with no spaces or line breaks: the line wraps at 64 columns, and
+  # the log's path, below a long TMPDIR, is broken where it gets there.
+  want="The whole log: $LOG"
+  [[ $(plain <"$SCRATCH/tail" | tr -d ' \n') == *"${want// /}"* ]]
   # Off a screen: no view, and the install's lines as they come.
   progress_start 2>"$SCRATCH/plain-start"
   [ "$PROGRESS" = 0 ]
