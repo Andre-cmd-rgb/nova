@@ -161,10 +161,10 @@ CI has already installed and booted it in a virtual machine. What is left is the
 
    ```sh
    git clone https://aur.archlinux.org/google-chrome.git /tmp/google-chrome
-   git -C /tmp/google-chrome diff --text --no-textconv --no-ext-diff "$(grep -xE '[0-9a-f]{40}' data/browser/aur-google-chrome)" HEAD -- . ':!.SRCINFO'
+   git -C /tmp/google-chrome diff --text --no-textconv --no-ext-diff "$(grep -xE '[0-9a-f]{40}' data/browser/aur-google-chrome)" HEAD -- . ':!.SRCINFO' | cat -v
    ```
 
-   `--text` and the rest, as Nova's own review: a recipe's `.gitattributes`, or a NUL in a file, would otherwise show a change as "Binary files differ", or through a converter of your git's settings.
+   `--text` and the rest, as Nova's own review: a recipe's `.gitattributes`, or a NUL in a file, would otherwise show a change as "Binary files differ", or through a converter of your git's settings. `cat -v` writes out the escapes and other control characters a terminal would act on (`^[`, `M-bM-^@M-.` for a right-to-left override).
 
    Where it still downloads Google's `.deb` at a pinned checksum and its install script does no more than print, put the newest commit in that file on `main`, for the next candidate.
 
