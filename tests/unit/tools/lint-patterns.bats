@@ -1383,6 +1383,30 @@ EOF2
   [[ $output == *"Bad.qml:2: shellenv"* ]]
   [[ $output == *"bad.rs:1: shellenv"* ]]
   [[ $output == *"launch.sh:2: shellenv"* ]]
+  [[ $output == *"env.conf:2: shellenv: where Mesa and NVIDIA keep"* ]]
+}
+
+@test "shellenv: the session's env file sets where Mesa and NVIDIA keep shaders, and nothing of the shell's" {
+  mkdir -p "$SCRATCH/data/session/uwsm" "$SCRATCH/data/session/bin"
+  env=$SCRATCH/data/session/uwsm/10-nova
+  cat >"$env" <<'EOF2'
+export MESA_SHADER_CACHE_DIR="$nova_shader_cache"
+export __GL_SHADER_DISK_CACHE=0
+export QML_DISK_CACHE_PATH="$nova_shader_cache"
+EOF2
+  helper=$SCRATCH/data/session/bin/nova-session-shader-cache
+  cat >"$helper" <<'EOF2'
+#!/bin/bash
+for name in MESA_SHADER_CACHE_DIR __GL_SHADER_DISK_CACHE_PATH; do echo "$name"; done
+EOF2
+  # The same name in a file of the session's of another name is found.
+  other=$SCRATCH/data/session/uwsm/20-mine
+  printf 'export MESA_SHADER_CACHE_DIR="$HOME/.cache/shaders"\n' >"$other"
+  run "$LINT" "$env" "$helper" "$other"
+  [ "$status" -eq 1 ]
+  [ "$(grep -c ': shellenv: ' <<<"$output")" -eq 2 ]
+  [[ $output == *"10-nova:3: shellenv: a setting the shell's library"* ]]
+  [[ $output == *"20-mine:1: shellenv: where Mesa and NVIDIA keep"* ]]
 }
 
 @test "shellenv: the library itself, shell.qml's pragmas, comments, a line that says why and other names pass" {

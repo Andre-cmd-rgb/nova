@@ -169,21 +169,25 @@
 #             (loginctl terminate-session <id>), once logind says it is the
 #             user's. There is no reason to give: no Nova program ends every
 #             session
-#   shellenv  a setting that src/shell/alloc, the library preloaded into the
-#             shell, answers for the shell alone, named anywhere else: Qt's
-#             QML cache (QML_DISK_CACHE, QML_DISK_CACHE_PATH and its other
-#             switches), Qt's and Mesa's and NVIDIA's caches of shaders
-#             (QT_DISABLE_SHADER_DISK_CACHE, QSG_RHI_DISABLE_DISK_CACHE,
-#             QSG_RHI_PIPELINE_CACHE_LOAD and _SAVE, MESA_SHADER_CACHE_*,
-#             __GL_SHADER_DISK_CACHE*), and the buffers QSG_NO_DEPTH_BUFFER
-#             and QSG_NO_STENCIL_BUFFER. Set in a session's environment, a
-#             unit or a launcher, they reach every app the shell starts, and
-#             one there takes the place of the library's answer: a cache
-#             moved to ~/.cache, where any app can write, would have the
-#             shell load what an app put there (docs/ARCHITECTURE.md,
-#             Commands). In any language, out of comments, as for logout;
-#             shell.qml's DefaultEnv pragmas are comments. A line may say
-#             why it is no such setting: `lint-patterns: shellenv <why>`
+#   shellenv  a setting of where the shell's or the session's programs keep
+#             what they compile, or of the shell's buffers, named outside
+#             the one place that sets it. src/shell/alloc, the library
+#             preloaded into the shell, alone answers Qt's QML cache
+#             (QML_DISK_CACHE, QML_DISK_CACHE_PATH and its other switches),
+#             Qt's caches of shaders (QT_DISABLE_SHADER_DISK_CACHE,
+#             QSG_RHI_DISABLE_DISK_CACHE, QSG_RHI_PIPELINE_CACHE_LOAD and
+#             _SAVE) and the buffers QSG_NO_DEPTH_BUFFER and
+#             QSG_NO_STENCIL_BUFFER, for the shell. Mesa's and NVIDIA's
+#             (MESA_SHADER_CACHE_*, __GL_SHADER_DISK_CACHE*) the library too,
+#             and for the rest of the session data/session/uwsm/10-nova, with
+#             the folder data/session/bin/nova-session-shader-cache makes.
+#             Set anywhere else (a unit, a launcher, Hyprland's config) one
+#             would reach every app, and could move a cache back to ~/.cache,
+#             where any app can write: Hyprland or the shell would load what
+#             an app put there (docs/ARCHITECTURE.md, Commands). In any
+#             language, out of comments, as for logout; shell.qml's
+#             DefaultEnv pragmas are comments. A line may say why it is no
+#             such setting: `lint-patterns: shellenv <why>`
 #
 # A statement is checked whole, at its first line: a shell line continued by
 # a backslash or ended by a pipe, || or && (50 lines at most), and a QML
@@ -1065,7 +1069,8 @@ if ((${#rust[@]})); then
 fi
 
 # logout and shellenv, in every file of Nova's but its docs, whatever its
-# language; shellenv but in the library itself (src/shell/alloc). Only the
+# language; shellenv but in the library itself (src/shell/alloc), and for
+# Mesa's and NVIDIA's names in the session's two files. Only the
 # files with "terminate" or "kill", or a setting of the shell's, in them are
 # read, and their comments are left out: # and ; (a shell's, a unit's, a
 # config's), // and /* */ over lines (Rust, QML, JavaScript, C: in their
@@ -1108,6 +1113,7 @@ if ((${#texts[@]})); then
 
     FNR == 1 {
       library = FILENAME ~ /(^|\/)src\/shell\/alloc\//
+      session = FILENAME ~ /(^|\/)data\/session\/(uwsm\/10-nova|bin\/nova-session-shader-cache)$/
       c = FILENAME ~ /\.(rs|qml|js|c|cc|cpp|h|hpp|css)$/
       singles = FILENAME ~ /\.(qml|js)$/
       lua = FILENAME ~ /\.lua$/
@@ -1133,8 +1139,11 @@ if ((${#texts[@]})); then
         line ~ /(^|[^A-Za-z0-9_])kill[[:space:]]*\([[:space:]]*(Pid::from_raw[[:space:]]*\([[:space:]]*)?-1[[:space:]]*[,)]/ ||
         line ~ /"kill"([[:space:]]*,[[:space:]]*"[^"]*")*[[:space:]]*,[[:space:]]*"-1"[[:space:]]*\]/)
         report(FILENAME, FNR, "kill with -1 signals every process of the account")
-      if (!library && !said && line ~ /(^|[^A-Za-z0-9_])(QML_(DISABLE_|FORCE_)?DIS[K]_CACHE|QT_DISABLE_SHADER_DIS[K]_CACHE|QSG_RHI_(DISABLE_DIS[K]_CACHE|PIPELINE_CACHE_(LOAD|SAVE))|MESA_SHADER_CAC[H]E|__GL_SHADER_DIS[K]_CACHE|QSG_NO_(DEPTH|STENCIL)_BUFFER)/) {
+      if (!library && !said && line ~ /(^|[^A-Za-z0-9_])(QML_(DISABLE_|FORCE_)?DIS[K]_CACHE|QT_DISABLE_SHADER_DIS[K]_CACHE|QSG_RHI_(DISABLE_DIS[K]_CACHE|PIPELINE_CACHE_(LOAD|SAVE))|QSG_NO_(DEPTH|STENCIL)_BUFFER)/) {
         printf "%s:%d: shellenv: a setting the shell\047s library (src/shell/alloc) answers for the shell alone: set here, it reaches every app the shell starts, and a cache it moves to ~/.cache has the shell load what any app put there; change it in the library, or say why this is no such setting: lint-patterns: shellenv <why>\n", FILENAME, FNR
+        found = 1
+      } else if (!library && !session && !said && line ~ /(^|[^A-Za-z0-9_])(MESA_SHADER_CAC[H]E|__GL_SHADER_DIS[K]_CACHE)/) {
+        printf "%s:%d: shellenv: where Mesa and NVIDIA keep the shaders they compile, set by the shell\047s library for the shell and by data/session/uwsm/10-nova for the rest of the session alone: set here, it could move a cache back to ~/.cache, where any app can write, and Hyprland or the shell would load what an app put there; change it there, or say why this is no such setting: lint-patterns: shellenv <why>\n", FILENAME, FNR
         found = 1
       }
     }
