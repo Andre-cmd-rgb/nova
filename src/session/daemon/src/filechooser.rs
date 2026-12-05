@@ -8,7 +8,8 @@
 //! method's own: 0 and the files' file:// URIs, 1 for a cancel, 2 for
 //! anything else. While it is asked, the request is an object at its handle
 //! whose Close ends it (the app went, or gave up): the window goes, and the
-//! answer is 2.
+//! answer is 2. Only xdg-desktop-portal, which made the request, is heard
+//! closing it.
 //!
 //! The shell listens on $XDG_RUNTIME_DIR/nova/file-picker.sock, a connection
 //! a pick: the duty sends one line ({"type":"pick", the mode, the title, the
@@ -55,6 +56,7 @@ const NAME: &str = "org.freedesktop.impl.portal.desktop.nova";
 const PATH: &str = "/org/freedesktop/portal/desktop";
 const INTERFACE: &str = "org.freedesktop.impl.portal.FileChooser";
 const REQUEST: &str = "org.freedesktop.impl.portal.Request";
+const ACCESS_DENIED: &str = "org.freedesktop.DBus.Error.AccessDenied";
 /// GTK's portal, which asks when the shell cannot.
 const GTK: &str = "org.freedesktop.impl.portal.desktop.gtk";
 pub const SOCKET: &str = "file-picker.sock";
@@ -936,13 +938,29 @@ fn reply(deferred: Deferred, code: u32, results: Vec<(&str, Value)>) {
     let _ = deferred.reply(Ok(vec![Value::Uint32(code), Value::options(results)]));
 }
 
-/// The request's object, whose Close ends request <id>.
-fn request_object(bus: &Bus, state: &Rc<RefCell<State>>, handle: &str, id: u64) -> Option<Slot> {
+/// The request's object, whose Close ends request <id>, heard only from
+/// <caller>, who made the request (xdg-desktop-portal): another program on
+/// the bus cannot end an app's request, nor have a background's app refused
+/// for half a minute by closing it (recheck158).
+fn request_object(
+    bus: &Bus,
+    state: &Rc<RefCell<State>>,
+    handle: &str,
+    id: u64,
+    caller: Option<&str>,
+) -> Option<Slot> {
     let weak = Rc::downgrade(state);
+    let caller = caller.map(str::to_owned);
     bus.export(
         handle,
         vec![Interface::new(REQUEST).method("Close", "", "")],
-        move |_: &Message, _: Vec<Value>| {
+        move |close: &Message, _: Vec<Value>| {
+            if close.sender() != caller.as_deref() {
+                return Err(Error::bus(
+                    ACCESS_DENIED,
+                    "only who made the request closes it",
+                ));
+            }
             if let Some(state) = weak.upgrade() {
                 state.borrow_mut().calls.push(Call::Close(id));
             }
@@ -971,7 +989,7 @@ fn set_wallpaper(
     let mut s = state.borrow_mut();
     s.count += 1;
     let id = s.count;
-    let object = request_object(bus, state, handle, id);
+    let object = request_object(bus, state, handle, id, call.sender());
     s.settings.insert(
         id,
         Setting {
@@ -1040,7 +1058,7 @@ fn handle(
     let mut s = state.borrow_mut();
     s.count += 1;
     let id = s.count;
-    let request = request_object(bus, state, &handle, id);
+    let request = request_object(bus, state, &handle, id, call.sender());
     s.pending.insert(
         id,
         Pending {
@@ -2260,6 +2278,9 @@ mod tests {
             ),
         );
         assert_eq!(second.unwrap(), vec![Value::Uint32(2)]);
+        // Only who made the request (xdg-desktop-portal) closes it.
+        let other = Bus::connect(&bus.address).unwrap();
+        assert!(other.call(NAME, handle, REQUEST, "Close", &[]).is_err());
         let closed = app.call(NAME, handle, REQUEST, "Close", &[]);
         assert!(closed.is_ok(), "{closed:?}");
         assert_eq!(wait_for(&app, &answer), vec![Value::Uint32(2)]);
@@ -2280,6 +2301,9 @@ mod tests {
         let answer = call_later(&app, "OpenFile", args(handle, no_options()));
         app.flush().unwrap();
         shell.heard.recv_timeout(Duration::from_secs(5)).unwrap();
+        // Only who made the request (xdg-desktop-portal) closes it.
+        let other = Bus::connect(&bus.address).unwrap();
+        assert!(other.call(NAME, handle, REQUEST, "Close", &[]).is_err());
         let closed = app.call(NAME, handle, REQUEST, "Close", &[]);
         assert!(closed.is_ok(), "{closed:?}");
         let answer = wait_for(&app, &answer);
