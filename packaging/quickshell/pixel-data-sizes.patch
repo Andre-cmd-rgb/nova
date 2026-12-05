@@ -58,9 +58,10 @@ pixmaps, 200 of them in one list: one warning. A notification whose
 image-data is 4000x4000 in 16 bytes: before, a crash; now no picture,
 and so for 65535x65535 in 4 bytes, 4097x1 in 16388 bytes, a rowstride
 of 8 at a width of 4, alpha with 3 channels, 16 bits a sample, and
-hints of the types (i), ai, a{sv} (image_data) and (iii) (icon_data). A 4x2 picture of 4 channels at a rowstride of 20, a
-3x2 of 3 at 9, and a 3x2 of 3 at 12 with its last row unpadded (21
-bytes): each row drawn in its colours. A 2048x2048 picture loaded
+hints of the types (i), ai, a{sv} (image_data) and (iii) (icon_data).
+A 4x2 picture of 4 channels at a rowstride of 20, a 3x2 of 3 at 9, and
+a 3x2 of 3 at 12 with its last row unpadded (21 bytes): each row drawn
+in its colours. A 2048x2048 picture loaded
 asynchronously while the notification is replaced 30 times by a 1x4096
 one and back: Quickshell runs on, and the last picture shows.
 
