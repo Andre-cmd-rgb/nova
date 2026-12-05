@@ -83,7 +83,10 @@
 # GITHUB_TOKEN (raises the API rate limit), NOVA_UPDATE_CHECK_TTL (seconds),
 # NOVA_UPDATE_KEY (the armored public key release.toml is checked against),
 # NOVA_UPDATE_BUILD_STALL and NOVA_UPDATE_BUILD_LIMIT (seconds: an app build's
-# silence, and its whole time).
+# silence, and its whole time), NOVA_PACMAN_LOCAL (the library that reads
+# pacman's database, src/cli/nova-pacman-local), and that library's
+# NOVA_PACMAN_DB and NOVA_PACMAN_CONF (the database, and the pacman.conf
+# that says where it is).
 set -euo pipefail
 # The App Center's Stop (nova-update-run --stop, a SIGUSR1 to the run's
 # service) is heeded by an apps' run alone, once it is ready for it
