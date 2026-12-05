@@ -979,6 +979,45 @@ STAT
   [ -d "$HOME/shared/A" ]
 }
 
+@test "a certificate, or a folder of them, that leads nowhere the user can see, below a folder another account owns or anyone can write to, checks too little: that account can put one there, which NetworkManager would read; below the user's own, it counts for nothing" {
+  mkdir -m 777 "$HOME/open"
+  chmod 777 "$HOME/open"
+  mkdir -m 700 "$HOME/other"
+  mkdir -m 755 "$HOME/mine"
+  # As the check reads it, $HOME/other is another account's (its home,
+  # 0700: the user sees nothing in it).
+  cat >"$SCRATCH/bin/stat" <<STAT
+#!/bin/bash
+[[ \$* == *'%u %a %F'* ]] || exec /usr/bin/stat "\$@"
+opts=() paths=() seen=0
+for arg; do
+  if ((seen)); then paths+=("\$arg"); elif [[ \$arg == -- ]]; then seen=1; else opts+=("\$arg"); fi
+done
+status=0
+for path in "\${paths[@]}"; do
+  if [[ \$path == "$HOME/other" ]]; then
+    /usr/bin/stat "\${opts[@]}" -- "\$path" | /usr/bin/sed 's/^[0-9]*/4242/'
+  else
+    /usr/bin/stat "\${opts[@]}" -- "\$path" || status=1
+  fi
+done
+exit \$status
+STAT
+  chmod 755 "$SCRATCH/bin/stat"
+  for one in "$HOME/open/later.pem||unchecked" "|802-1x.ca-path=$HOME/open/later;|unchecked" \
+    "$HOME/other/ca.pem||unchecked" "|802-1x.ca-path=$HOME/other/certs;|unchecked" "$HOME/mine/gone.pem||"; do
+    IFS='|' read -r cert others said <<<"$one"
+    rm -f "$HOME/nmcli-profiles" "$HOME/stub-calls"
+    profile "$p6" 802-11-wireless 'eduroam (uni)' eduroam wpa-eap ttls pap 0 "$cert" no '' yes "${others}802-1x.altsubject-matches=DNS:radius.uni.it;802-1x.identity=old@uni.it"
+    run "$join" look eduroam </dev/null
+    [ "$status" -eq 0 ]
+    [ "$output" = "$said" ]
+    run joining secret eduroam ana@uni.it wlp9s0 check uni.it
+    [ "$status" -eq 0 ]
+    [ "$(calls | grep 'connection add')" = "$(made 802-1x.system-ca-certs yes 802-1x.domain-suffix-match uni.it)" ]
+  done
+}
+
 @test "a profile of anything else's whose certificate cannot be taken by its path (one only root can read, one NetworkManager keeps as bytes, one with nothing in it, a file of the kernel's, one to copy over 1 MB) counts for nothing; a PKCS#11 one is taken as it is" {
   : >"$SCRATCH/empty.pem"
   head -c 1048577 /dev/zero >"$SCRATCH/big.pem"

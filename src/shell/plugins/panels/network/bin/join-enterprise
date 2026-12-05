@@ -103,6 +103,9 @@
 #   to nothing yet, the folder that would hold it); or one whose way goes
 #   into /proc, /sys or /dev, where what a name leads to is each process's
 #   own (/proc/self) or anyone's to make (a terminal in /dev/pts);
+# - its certificate or folder of them, leading nowhere the user can see,
+#   below a folder as written that is there and is owned or writable so
+#   (another account's home, 0700): that account can put one there;
 # - a path the check found where links lead that is gone, or is a link, by
 #   the time it reads its owner and mode: another account that can change
 #   a folder on the way can move it away for that moment, or swap a folder
@@ -517,8 +520,8 @@ names_server() {
 # mode are read (another account that can change a folder can move it
 # away for that moment); 2 when it cannot be told, a path given leading
 # nowhere the user can see (root's own, or none), or to what is gone once
-# found: realpath finds /proc/self/... in its own folder of /proc, gone as
-# it ends.
+# found (realpath finds /proc/self/... in its own folder of /proc, gone as
+# it ends), and the folders above it as written that are there are kept.
 kept() { # how path...
   local how=$1 one real line link owner mode type unseen=0 owners="$roots$EUID "
   local -a stats=()
@@ -532,6 +535,17 @@ kept() { # how path...
       if (($# > 1)); then written[$p]=1; else at[$p]=1; fi
       [[ $p == */* && $p != / ]] || return 0
       p=${p%/*} p=${p:-/}
+    done
+  }
+  # Into <written>, the folders above <path>, as written, that are there,
+  # read through their links: where <path> leads nowhere the user can see,
+  # one that another account owns (its home, 0700) or anyone can write to
+  # could hold a certificate of theirs by that name, or come to.
+  above() { # path
+    local p=$1
+    while [[ $p == */* && $p != / ]]; do
+      p=${p%/*} p=${p:-/}
+      [[ ! -e $p ]] || written[$p]=1
     done
   }
   # Into <at>, with the folders above each (chain), every folder the way to
@@ -571,7 +585,11 @@ kept() { # how path...
     chain "${done:-/}"
   }
   for one; do
-    real=$(realpath -e -- "$one" 2>/dev/null) && [[ $one == /* && -e $real ]] || { unseen=1; continue; }
+    if ! real=$(realpath -e -- "$one" 2>/dev/null) || [[ $one != /* || ! -e $real ]]; then
+      unseen=1
+      [[ $one != /* ]] || above "$one"
+      continue
+    fi
     chain "$one" written
     chain "$real"
     if [[ $how == named && -d $real && $real != / ]]; then
@@ -634,9 +652,10 @@ found() {
 # them, are kept from everyone but root and the user (kept): as written and
 # where their links lead (found) as they are read now, and a folder, which
 # Nova's profile names, where its links lead as named (no sticky folder;
-# what is in it too). One that leads nowhere cannot be told, and is not
-# taken (takeable); once found has found where it leads, anything kept
-# cannot tell is not kept, as another account may have made a path go.
+# what is in it too). One that leads nowhere cannot be told, where the
+# folders above it as written are kept, and is not taken (takeable); once
+# found has found where it leads, anything kept cannot tell is not kept,
+# as another account may have made a path go.
 certs_kept() {
   local ca=${field[802-1x.ca-cert]-} status
   local folder=${field[802-1x.ca-path]-}
