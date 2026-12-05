@@ -40,7 +40,8 @@ its connector, and one without a description does not take the workspaces
 of one gone with one. Four fail on 0.57.2's policy (the connector alone),
 the twins' two on the description alone, and the eleven cases before
 pass. Built alone with gtest against the policy, and the five files
-that include its header built in Hyprland's own build.
+that include its header built in Hyprland's own build, without its
+precompiled header.
 
 For Nova: packaging/hyprland/PKGBUILD applies this to Hyprland 0.57.2's
 release tarball (patch -Np1), after aquamarine-event-lines.patch. Made
@@ -48,7 +49,15 @@ against the tag v0.57.2.
 
 --- a/src/state/workspace/LifecyclePolicy.hpp
 +++ b/src/state/workspace/LifecyclePolicy.hpp
-@@ -22,6 +22,17 @@
+@@ -6,7 +6,6 @@
+ #include <span>
+ #include <string>
+ #include <string_view>
+-#include <unordered_map>
+ #include <vector>
+ 
+ namespace State::Workspace {
+@@ -22,6 +21,17 @@
          std::string                       address;
          std::optional<SWorkspaceIdentity> activeWorkspace;
          bool                              fallback = false;
@@ -66,7 +75,17 @@ against the tag v0.57.2.
      };
  
      struct SWorkspaceSnapshot {
-@@ -65,7 +76,15 @@
+@@ -58,6 +68,9 @@
+         void                                     workspaceIdentityChanged(const SWorkspaceIdentity& oldIdentity, const SWorkspaceIdentity& newIdentity);
+         void                                     clear();
+ 
++        // By connector alone: the workspace a display going from it showed last, and the connector the workspace's
++        // display went from, which a display of the same description takes it back on, or any one, as monitorConnected
++        // decides.
+         std::optional<SWorkspaceIdentity>        rememberedActiveWorkspace(std::string_view monitorAddress) const;
+         std::optional<std::string>               returnMonitorAddress(const SWorkspaceIdentity& identity) const;
+ 
+@@ -65,7 +78,15 @@
                                                                          std::span<const SDefaultWorkspaceCandidate> candidates, std::span<const SWorkspaceSnapshot> workspaces);
  
        private:
@@ -203,17 +222,13 @@ against the tag v0.57.2.
  
          if (BACKUP != MONITORS.end())
              context.moveWorkspace(workspace.identity, BACKUP->address, false);
-@@ -142,14 +198,27 @@
+@@ -142,14 +198,32 @@
  void CMonitorLifecyclePolicy::clear() {
      m_rememberedActiveWorkspaces.clear();
      m_returnMonitors.clear();
 +    m_departures.clear();
- }
- 
--std::optional<SWorkspaceIdentity> CMonitorLifecyclePolicy::rememberedActiveWorkspace(std::string_view monitorAddress) const {
--    const auto REMEMBERED = m_rememberedActiveWorkspaces.find(std::string{monitorAddress});
--    if (REMEMBERED == m_rememberedActiveWorkspaces.end())
--        return std::nullopt;
++}
++
 +std::optional<SWorkspaceIdentity> CMonitorLifecyclePolicy::rememberedFor(const SMonitorSnapshot& monitor, bool knownByDescription) const {
 +    // The latest a display of the same description showed, else the latest one on the connector showed.
 +    std::optional<SWorkspaceIdentity> remembered;
@@ -226,17 +241,25 @@ against the tag v0.57.2.
 +            remembered = workspace;
 +        }
 +    }
++
++    return remembered;
+ }
+ 
+ std::optional<SWorkspaceIdentity> CMonitorLifecyclePolicy::rememberedActiveWorkspace(std::string_view monitorAddress) const {
+-    const auto REMEMBERED = m_rememberedActiveWorkspaces.find(std::string{monitorAddress});
+-    if (REMEMBERED == m_rememberedActiveWorkspaces.end())
+-        return std::nullopt;
++    for (const auto& [gone, workspace] : m_rememberedActiveWorkspaces | std::views::reverse) {
++        if (gone.address == monitorAddress)
++            return workspace;
++    }
  
 -    return REMEMBERED->second;
-+    return remembered;
-+}
-+
-+std::optional<SWorkspaceIdentity> CMonitorLifecyclePolicy::rememberedActiveWorkspace(std::string_view monitorAddress) const {
-+    return rememberedFor(SMonitorSnapshot{.address = std::string{monitorAddress}}, false);
++    return std::nullopt;
  }
  
  std::optional<std::string> CMonitorLifecyclePolicy::returnMonitorAddress(const SWorkspaceIdentity& identity) const {
-@@ -157,5 +226,5 @@
+@@ -157,5 +231,5 @@
      if (MONITOR == m_returnMonitors.end())
          return std::nullopt;
  
@@ -269,7 +292,7 @@ against the tag v0.57.2.
  static SWorkspaceSnapshot workspace(std::string address, std::optional<std::string> monitorAddress) {
      return {
          .identity       = identity(std::move(address)),
-@@ -394,3 +401,310 @@
+@@ -394,3 +401,313 @@
      EXPECT_FALSE(policy.returnMonitorAddress(NAMED).has_value());
      EXPECT_EQ(policy.returnMonitorAddress(SPECIAL), "monitor:left");
  }
@@ -556,6 +579,9 @@ against the tag v0.57.2.
 +
 +    policy.monitorDisconnected(context.m_monitors.back(), context);
 +    context.removeMonitor("DP-1");
++    // By connector alone, as the two ask: what a display going from DP-1 showed, and where 1 went from.
++    EXPECT_EQ(policy.rememberedActiveWorkspace("DP-1"), identity("2"));
++    EXPECT_EQ(policy.returnMonitorAddress(identity("1")), "DP-1");
 +
 +    // A projector behind an extender that sends no EDID.
 +    context.m_monitors.emplace_back(monitor("DP-1"));
