@@ -19,11 +19,15 @@
 # nova-user-dir --publish <file> <folder> <name>: <file>, made in a folder
 # of the caller's own, moved into <folder> as <name>, or as <name> with -2,
 # -3 … -100 before its extension when that is taken, then with a random
-# number there; prints where it went, or fails and leaves <file>. It
-# never goes over what is there, a file, a folder or a link an app that may
-# write the folder put there (mv -n -T: a rename that replaces nothing, or a
-# copy into a file it makes anew), and what it went to is not to be opened
-# by its name again: such an app may change it from then on.
+# number there; prints where it went, or fails and leaves <file>. Only a
+# taken name moves it on to the next: any other failure (no space left, no
+# right to write) fails at once, and takes away the part of a copy mv leaves
+# when it fails across file systems, rather than copy a recording of
+# gigabytes a hundred times. It never goes over what is there, a file, a
+# folder or a link an app that may write the folder put there (mv -n -T: a
+# rename that replaces nothing, or a copy into a file it makes anew), and
+# what it went to is not to be opened by its name again: such an app may
+# change it from then on.
 
 set -euo pipefail
 
@@ -33,7 +37,7 @@ usage() {
 }
 
 publish() { # file folder name
-  local file=$1 folder=$2 name=$3 to n stem=$3 extension=''
+  local file=$1 folder=$2 name=$3 to n stem=$3 extension='' status error=''
   if [[ $name == ?*.* ]]; then stem=${name%.*} extension=.${name##*.}; fi
   # A tarball's extension is both: report-2.tar.gz.
   if [[ $stem == ?*.tar ]]; then stem=${stem%.tar} extension=.tar$extension; fi
@@ -47,15 +51,23 @@ publish() { # file folder name
     else
       to=$folder/$stem-$(printf '%08x' "$SRANDOM")$extension
     fi
-    # mv -n says nothing when the name is taken, and exits 0: the file still
-    # being where it was says so.
-    mv -n -T -- "$file" "$to" 2>/dev/null || true
+    [[ -e $to || -L $to ]] && continue
+    status=0
+    error=$(mv -n -T -- "$file" "$to" 2>&1) || status=$?
     if [[ ! -e $file && ! -L $file ]]; then
       echo "$to"
       return 0
     fi
+    # mv -n says nothing when the name was taken meanwhile, and exits 0.
+    ((status == 0)) && continue
+    # Anything else is no taken name: the name was free a moment ago. Across
+    # file systems mv copies, and leaves what it wrote of the copy there
+    # when the copy fails (GNU mv 9.12); a folder or a link is no copy of
+    # its making.
+    if [[ -f $to && ! -L $to ]]; then rm -f -- "$to"; fi
+    break
   done
-  echo "nova-user-dir: could not put ${file##*/} into $folder" >&2
+  echo "nova-user-dir: could not put ${file##*/} into $folder${error:+: ${error#mv: }}" >&2
   return 1
 }
 

@@ -173,3 +173,44 @@ reads_user_dirs() { # folder...
   [[ $output == *"could not put shot.png into $SCRATCH/nowhere"* ]]
   [ -f "$SCRATCH/own/shot.png" ]
 }
+
+# A recording of gigabytes into a full Videos on another disk: every name
+# was tried, and the recording copied each time.
+@test "--publish stops at a failure that is no taken name, and takes away the part of a copy mv left" {
+  mkdir -p "$SCRATCH/bin"
+  cat >"$SCRATCH/bin/mv" <<'STUB'
+#!/bin/bash
+# GNU mv across file systems, the disk full: part of the copy written, the
+# file left where it was.
+echo "mv $*" >>"$SCRATCH/mv.log"
+head -c 4096 /dev/zero >"${*: -1}"
+echo "mv: error writing '${*: -1}': No space left on device" >&2
+exit 1
+STUB
+  chmod +x "$SCRATCH/bin/mv"
+  echo recording >"$SCRATCH/own/rec.mp4"
+  PATH=$SCRATCH/bin:$PATH run dir --publish "$SCRATCH/own/rec.mp4" "$SCRATCH/into" rec.mp4
+  [ "$status" -eq 1 ]
+  [[ $output == *"could not put rec.mp4 into $SCRATCH/into: error writing"*"No space left on device"* ]]
+  [ "$(wc -l <"$SCRATCH/mv.log")" -eq 1 ]
+  [ "$(cat "$SCRATCH/own/rec.mp4")" = recording ]
+  [ -z "$(ls -A "$SCRATCH/into")" ]
+}
+
+@test "--publish across file systems, the copy failing: one try, and no part of it left" {
+  # Real mv, a write it cannot finish (a file size limit stands in for a
+  # full disk): GNU mv leaves what it wrote, which a name taken is not.
+  [[ -d /dev/shm && -w /dev/shm ]]
+  [ "$(stat -f -c %i /dev/shm)" != "$(stat -f -c %i "$SCRATCH")" ] || [ "$(stat -c %d /dev/shm)" != "$(stat -c %d "$SCRATCH")" ]
+  local own
+  own=$(mktemp -d /dev/shm/user-dir.XXXXXX)
+  head -c 200000 /dev/zero >"$own/rec.mp4"
+  run bash -c 'trap "" XFSZ; ulimit -f 50; "$@"' _ "$REPO_ROOT/src/cli/bin/nova-user-dir" --publish "$own/rec.mp4" "$SCRATCH/into" rec.mp4
+  local kept
+  kept=$(stat -c %s "$own/rec.mp4")
+  rm -rf "$own"
+  [ "$status" -eq 1 ]
+  [[ $output == *"could not put rec.mp4 into $SCRATCH/into"* ]]
+  [ "$kept" -eq 200000 ]
+  [ -z "$(ls -A "$SCRATCH/into")" ]
+}
