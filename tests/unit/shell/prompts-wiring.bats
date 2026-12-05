@@ -18,3 +18,17 @@ PROMPTS=$REPO_ROOT/src/shell/plugins/prompts/Prompts.qml
   [ "$(grep -c 'root\.key([^)]' "$PROMPTS")" -eq 2 ]
   [ "$(grep -c 'root\.key(event\.key, event\.isAutoRepeat, ' "$PROMPTS")" -eq 2 ]
 }
+
+# Without it a card that came up under another overlay (the polkit card,
+# the lock) would not be held anew as it gets the keys, nor one that has
+# them back: the person may not have seen its question until then.
+@test "the card is told as its own window gets the keys and loses them" {
+  local watch
+  grep -q '^ *readonly property var backing: Window\.window$' "$PROMPTS"
+  # The Connections that hears the window's active change, whole.
+  watch=$(awk '/Connections \{$/ {inside = 1; text = ""}
+    inside {text = text $0 "\n"}
+    inside && /^ *\}$/ {if (text ~ /onActiveChanged/) printf "%s", text; inside = 0}' "$PROMPTS")
+  [[ $watch == *"target: frames.backing"* ]]
+  [[ $watch == *"function onActiveChanged() { root.keysMoved(frames.backing.active) }"* ]]
+}
