@@ -206,18 +206,22 @@ jobs:
       # candidate.yml stops before its tag). The front page names apps by
       # Flathub's IDs, so Flathub's catalog too, in a flatpak folder of the
       # check's own. Flathub stalls now and then, and on 2026-12-04 every
-      # fetch of its catalog ended in a redirect loop: after three tries the
-      # check goes on without it, with a warning, as a Flathub out of reach
-      # is no fault of the push. It then checks every recipe, and the front
-      # page's apps where Arch's catalog names them alike. recipes.yml, which
-      # the release, a candidate and daily.yml run, still stops without it.
+      # fetch of its catalog ended in a redirect loop. Adding Flathub reaches
+      # it too, and each flatpak call has two minutes, so a server that
+      # stalls cannot hold the job: after three tries the check goes on
+      # without Flathub, with a warning, as a Flathub out of reach is no fault
+      # of the push. It then checks every recipe, and the front page's apps
+      # where Arch's catalog names them alike. The file Flathub is added from
+      # is checked offline (tests/unit/apps/flathub-repo.bats), so a broken
+      # one does not pass here as an outage. recipes.yml, which the release,
+      # a candidate and daily.yml run, still stops without Flathub.
       - name: The App Center's recipes
         run: |
-          flathub() { sudo -u builder -H env FLATPAK_USER_DIR=/tmp/flathub flatpak --user "$@"; }
-          flathub remote-add --if-not-exists flathub src/apps/data/flathub.flatpakrepo
+          flathub() { sudo -u builder -H env FLATPAK_USER_DIR=/tmp/flathub timeout -k 10 120 flatpak --user "$@"; }
           catalog=(--flathub /tmp/flathub)
           for attempt in 1 2 3; do
-            flathub update --appstream --noninteractive flathub && break
+            flathub remote-add --if-not-exists flathub src/apps/data/flathub.flatpakrepo &&
+              flathub update --appstream --noninteractive flathub && break
             if ((attempt == 3)); then
               echo "::warning title=The App Center's recipes::Flathub's catalog could not be fetched in three tries, so the front page's apps were checked only where Arch's catalog names them alike; the release's check still needs it"
               catalog=()

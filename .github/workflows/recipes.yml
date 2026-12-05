@@ -53,13 +53,14 @@ jobs:
           tools/ci-setup --date "${ARCH_DATE:-$(date -u -d yesterday +%Y/%m/%d)}" rust jq archlinux-appstream-data flatpak
           chown -R builder:builder "$GITHUB_WORKSPACE"
           sudo -u builder -H cargo build --locked --release -p nova-apps
-          # Flathub's catalog, for the front page's IDs; Flathub stalls now and then.
-          # Three tries that fail stop the check: the release's sees the whole
-          # front page (CI's goes on without Flathub, with a warning).
-          flathub() { sudo -u builder -H env FLATPAK_USER_DIR=/tmp/flathub flatpak --user "$@"; }
-          flathub remote-add --if-not-exists flathub src/apps/data/flathub.flatpakrepo
+          # Flathub's catalog, for the front page's IDs; Flathub stalls now and then,
+          # so each flatpak call has two minutes. Three tries that fail stop the
+          # check: the release's sees the whole front page (CI's goes on without
+          # Flathub, with a warning).
+          flathub() { sudo -u builder -H env FLATPAK_USER_DIR=/tmp/flathub timeout -k 10 120 flatpak --user "$@"; }
           for attempt in 1 2 3; do
-            flathub update --appstream --noninteractive flathub && break
+            flathub remote-add --if-not-exists flathub src/apps/data/flathub.flatpakrepo &&
+              flathub update --appstream --noninteractive flathub && break
             ((attempt < 3)) || exit 1
             sleep 30
           done

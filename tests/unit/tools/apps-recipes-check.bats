@@ -213,11 +213,13 @@ YML
 }
 
 # Runs a recipes step of a workflow as GitHub runs it (bash -eo pipefail), in
-# a checkout of stand-ins: sudo runs its command as is, flatpak fails each
-# fetch of Flathub's catalog while $SCRATCH/flathub-down is there, sleep and
-# the setup's commands do nothing, and tools/apps-recipes-check says each call
-# (its arguments, a line) and exits with what $SCRATCH/recipes-status holds.
-# What the step writes in /tmp goes to $SCRATCH/tmp.
+# a checkout of stand-ins: sudo runs its command as is; flatpak says each call
+# and, for a command (remote-add, update) whose file $SCRATCH/flatpak-<command>
+# says so, fails or hangs; timeout says the time it was given and runs the
+# real one with a second; sleep and the setup's commands do nothing; and
+# tools/apps-recipes-check says each call (its arguments, a line) and exits
+# with what $SCRATCH/recipes-status holds. What the step writes in /tmp goes
+# to $SCRATCH/tmp.
 run_step() { # workflow, step name
   local bin=$SCRATCH/bin work=$SCRATCH/work
   mkdir -p "$bin" "$work/tools" "$SCRATCH/tmp"
@@ -228,10 +230,17 @@ run_step() { # workflow, step name
   cat >"$bin/flatpak" <<'EOF'
 #!/bin/bash
 echo "flatpak $*" >>"$SCRATCH/calls"
-if [[ " $* " == *" update "* && -e $SCRATCH/flathub-down ]]; then
-  echo "error: Error updating appstream2: No such ref 'appstream2/x86_64' in remote flathub" >&2
-  exit 1
-fi
+case $(cat "$SCRATCH/flatpak-$2" 2>/dev/null) in
+  fails) echo "error: Error updating appstream2: No such ref 'appstream2/x86_64' in remote flathub" >&2; exit 1 ;;
+  hangs) exec /usr/bin/sleep 600 ;;
+esac
+EOF
+  cat >"$bin/timeout" <<'EOF'
+#!/bin/bash
+[[ $1 != -k ]] || shift 2
+echo "timeout $1" >>"$SCRATCH/calls"
+shift
+exec /usr/bin/timeout -k 1 1 "$@"
 EOF
   printf '#!/bin/sh\necho "sleep $*" >>"$SCRATCH/calls"\n' >"$bin/sleep"
   printf '#!/bin/sh\n' >"$bin/chown"
@@ -254,7 +263,7 @@ EOF
   grep -qxF "check --flathub $SCRATCH/tmp/flathub" "$SCRATCH/calls"
   [[ $output != *"::warning"* ]]
 
-  touch "$SCRATCH/flathub-down"
+  echo fails >"$SCRATCH/flatpak-update"
   run_step ci.yml "The App Center's recipes"
   [ "$status" -eq 0 ]
   [[ $output == *"::warning title=The App Center's recipes::Flathub's catalog could not be fetched in three tries"* ]]
@@ -274,9 +283,32 @@ EOF
   run_step recipes.yml "Check them"
   [ "$status" -eq 1 ]
   [[ $(cat "$SCRATCH/calls") != *check* ]]
-  rm "$SCRATCH/flathub-down"
+  rm "$SCRATCH/flatpak-update"
   run_step recipes.yml "Check them"
   [ "$status" -eq 0 ]
   grep -qxF "check --flathub $SCRATCH/tmp/flathub" "$SCRATCH/calls"
   [ -e "$SCRATCH/tmp/recipes.out" ]
+}
+
+# Adding Flathub reaches it too, and a server that stalls holds flatpak: each
+# flatpak call has two minutes, and adding is tried again with the fetch.
+@test "a Flathub that refuses to be added, or stalls, is out of reach too: three tries, each call timed" {
+  local mode command
+  for command in remote-add update; do
+    for mode in fails hangs; do
+      rm -f "$SCRATCH"/flatpak-*
+      echo "$mode" >"$SCRATCH/flatpak-$command"
+      run_step ci.yml "The App Center's recipes"
+      [ "$status" -eq 0 ] || { echo "$command $mode: $output"; false; }
+      [[ $output == *"::warning title=The App Center's recipes::Flathub's catalog could not be fetched in three tries"* ]]
+      [ "$(grep '^check' "$SCRATCH/calls")" = "check " ]
+      [ "$(grep -c "^flatpak --user $command " "$SCRATCH/calls")" -eq 3 ]
+      [ "$(grep -c '^timeout 120$' "$SCRATCH/calls")" -eq "$(grep -c '^flatpak ' "$SCRATCH/calls")" ]
+      run_step recipes.yml "Check them"
+      [ "$status" -eq 1 ]
+      [[ $(cat "$SCRATCH/calls") != *check* ]]
+      [ "$(grep -c "^flatpak --user $command " "$SCRATCH/calls")" -eq 3 ]
+      [ "$(grep -c '^timeout 120$' "$SCRATCH/calls")" -eq "$(grep -c '^flatpak ' "$SCRATCH/calls")" ]
+    done
+  done
 }
