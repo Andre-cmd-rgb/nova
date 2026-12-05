@@ -215,21 +215,30 @@ YML
 # Runs a recipes step of a workflow as GitHub runs it (bash -eo pipefail), in
 # a checkout of stand-ins: sudo runs its command as is; flatpak says each call
 # and, for a command (remote-add, update) whose file $SCRATCH/flatpak-<command>
-# says so, fails or hangs; timeout says the time it was given and runs the
-# real one with a second; sleep and the setup's commands do nothing; and
+# says so, fails or hangs; with $SCRATCH/flatpak-broken it fails on every
+# call, as one missing a library does, and with $SCRATCH/no-flatpak there is
+# none; timeout says the time it was given and runs the real one with a
+# second; sleep and the setup's commands do nothing; and
 # tools/apps-recipes-check says each call (its arguments, a line) and exits
-# with what $SCRATCH/recipes-status holds. What the step writes in /tmp goes
-# to $SCRATCH/tmp.
+# with what $SCRATCH/recipes-status holds. Nothing else is on its PATH but
+# the few commands of this computer's that the step and the stand-ins use,
+# so this computer's own flatpak is never run. What the step writes in /tmp
+# goes to $SCRATCH/tmp.
 run_step() { # workflow, step name
-  local bin=$SCRATCH/bin work=$SCRATCH/work
-  mkdir -p "$bin" "$work/tools" "$SCRATCH/tmp"
+  local bin=$SCRATCH/bin sys=$SCRATCH/sys work=$SCRATCH/work tool
+  mkdir -p "$bin" "$sys" "$work/tools" "$SCRATCH/tmp"
   step_script "$REPO_ROOT/.github/workflows/$1" "$2" | sed "s#/tmp/#$SCRATCH/tmp/#g" >"$SCRATCH/step"
   grep -q 'tools/apps-recipes-check' "$SCRATCH/step"
   fails grep -q '/tmp/' <(sed "s#$SCRATCH/tmp/##g" "$SCRATCH/step")
+  for tool in bash env cat sed tee; do ln -sfn "$(command -v "$tool")" "$sys/$tool"; done
   printf '#!/bin/bash\n[[ $1 != -u ]] || shift 2\n[[ $1 != -H ]] || shift\nexec "$@"\n' >"$bin/sudo"
   cat >"$bin/flatpak" <<'EOF'
 #!/bin/bash
 echo "flatpak $*" >>"$SCRATCH/calls"
+if [[ -e $SCRATCH/flatpak-broken ]]; then
+  echo "flatpak: error while loading shared libraries: libostree-1.so.1: cannot open shared object file: No such file or directory" >&2
+  exit 127
+fi
 case $(cat "$SCRATCH/flatpak-$2" 2>/dev/null) in
   fails) echo "error: Error updating appstream2: No such ref 'appstream2/x86_64' in remote flathub" >&2; exit 1 ;;
   hangs) exec /usr/bin/sleep 600 ;;
@@ -249,8 +258,9 @@ EOF
   printf '#!/bin/sh\necho "check $*" >>"$SCRATCH/calls"\nexit "$(cat "$SCRATCH/recipes-status" 2>/dev/null || echo 0)"\n' \
     >"$work/tools/apps-recipes-check"
   chmod +x "$bin"/* "$work"/tools/*
+  [[ ! -e $SCRATCH/no-flatpak ]] || rm "$bin/flatpak"
   : >"$SCRATCH/calls"
-  run env -C "$work" PATH="$bin:$PATH" SCRATCH="$SCRATCH" GITHUB_OUTPUT="$SCRATCH/output" \
+  run env -C "$work" PATH="$bin:$sys" SCRATCH="$SCRATCH" GITHUB_OUTPUT="$SCRATCH/output" \
     ARCH_DATE=2026/12/04 STOP=true bash --noprofile --norc -eo pipefail "$SCRATCH/step"
 }
 
@@ -311,4 +321,32 @@ EOF
       [ "$(grep -c '^timeout 120$' "$SCRATCH/calls")" -eq "$(grep -c '^flatpak ' "$SCRATCH/calls")" ]
     done
   done
+}
+
+# flatpak itself missing, or there and broken, is the push's fault (the Tools
+# step installs it), not Flathub's: CI's step stops before it tries Flathub,
+# rather than warn and check without it on every run. The release's check
+# stops as it did, after its three tries.
+@test "CI's recipes step stops when flatpak itself does not run, and the release's check still stops" {
+  local how
+  for how in no-flatpak flatpak-broken; do
+    rm -f "$SCRATCH/no-flatpak" "$SCRATCH/flatpak-broken"
+    touch "$SCRATCH/$how"
+    run_step ci.yml "The App Center's recipes"
+    [ "$status" -ne 0 ] || { echo "$how: $output"; false; }
+    [[ $output == *"::error title=The App Center's recipes::flatpak itself does not run"* ]]
+    [[ $output != *"::warning"* ]]
+    [[ $(cat "$SCRATCH/calls") != *check* ]]
+    fails grep -q -- '--user' "$SCRATCH/calls"
+    run_step recipes.yml "Check them"
+    [ "$status" -eq 1 ]
+    [[ $(cat "$SCRATCH/calls") != *check* ]]
+  done
+  # flatpak there and working: its version first, then Flathub.
+  rm "$SCRATCH/flatpak-broken"
+  run_step ci.yml "The App Center's recipes"
+  [ "$status" -eq 0 ]
+  [ "$(sed -n 1p "$SCRATCH/calls")" = "timeout 120" ]
+  [ "$(sed -n 2p "$SCRATCH/calls")" = "flatpak --version" ]
+  grep -qxF "check --flathub $SCRATCH/tmp/flathub" "$SCRATCH/calls"
 }
