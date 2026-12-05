@@ -62,6 +62,16 @@ owns() { # name version path...
   [ "$(pacman_local_db)" = /var/lib/pacman/local ]
 }
 
+# Read in a command substitution, a failure there is the substitution's
+# alone; a caller that runs it directly under set -e would end with it.
+@test "no pacman.conf is no failure, even to a caller under set -e: the database is pacman's default" {
+  unset NOVA_PACMAN_DB
+  export NOVA_PACMAN_CONF=$SCRATCH/none/pacman.conf
+  run bash -ec 'source "$1"; pacman_local_db; echo; echo went on' _ "$REPO_ROOT/src/cli/nova-pacman-local"
+  [ "$status" -eq 0 ]
+  [ "$output" = $'/var/lib/pacman/local\nwent on' ]
+}
+
 @test "the version installed, as pacman -Q says it, epoch and all" {
   package nova 1.0.0rc.17-1
   package nova-greeter 2.0-3

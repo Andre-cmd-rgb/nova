@@ -19,15 +19,18 @@
 #
 # The database is where pacman.conf puts it, as pacman reads it: the first
 # DBPath in its [options], else var/lib/pacman under its RootDir, else
-# /var/lib/pacman; its folder local. NOVA_PACMAN_DB names another database,
-# and NOVA_PACMAN_CONF another pacman.conf, a test's.
+# /var/lib/pacman; its folder local. A pacman.conf not there, or not
+# readable, says neither, and is no failure: a caller under set -e goes on.
+# NOVA_PACMAN_DB names another database, and NOVA_PACMAN_CONF another
+# pacman.conf, a test's.
 
 pacman_local_db() {
   if [[ -n ${NOVA_PACMAN_DB:-} ]]; then
     printf '%s' "$NOVA_PACMAN_DB"
     return 0
   fi
-  local line section="" db="" root=""
+  local line section="" db="" root="" conf=${NOVA_PACMAN_CONF:-/etc/pacman.conf}
+  [[ -f $conf && -r $conf ]] || conf=/dev/null
   while IFS= read -r line || [[ -n $line ]]; do
     line=${line%%#*}
     if [[ $line =~ ^[[:space:]]*\[(.*)\][[:space:]]*$ ]]; then
@@ -40,7 +43,7 @@ pacman_local_db() {
     else
       root=${root:-${BASH_REMATCH[2]}}
     fi
-  done 2>/dev/null <"${NOVA_PACMAN_CONF:-/etc/pacman.conf}"
+  done <"$conf"
   [[ -n $db ]] || db=${root%/}/var/lib/pacman
   printf '%s/local' "${db%/}"
 }
