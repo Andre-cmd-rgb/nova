@@ -126,12 +126,13 @@ runs=0
 trap '[[ -z $compositor ]] || kill "$compositor" 2>/dev/null; chmod -R u+rwx "$work" 2>/dev/null; rm -rf "$work"' EXIT
 # Quickshell listens on <runtime folder>/quickshell/by-id/<id>/ipc.sock, its
 # id its pid and the second it started, in base 36: 12 letters at most (5
-# for the pid, 6 for the second, 7 from 2039). A socket's path has 107
-# bytes at most: past them Quickshell cannot listen, and every test fails
-# on its "Failed to start IPC server", which does not say why.
+# for the pid, 6 for the second, 7 from 2039). Qt takes a socket's path of
+# 106 bytes at most, 2 short of the 108 the system has room for: Quickshell
+# listened at 106 and not at 107 (review180), and past them every test
+# fails on its "Failed to start IPC server", which does not say why.
 longest=$work/run.${#tests[@]}/quickshell/by-id/xxxxxxxxxxxx/ipc.sock
-if (($(printf %s "$longest" | wc -c) > 107)); then
-  echo "qml tests: the scratch folder's path is too long ($work): Quickshell's socket in a test's runtime folder, as $longest, would pass the 107 bytes a socket's path may have; set TMPDIR to a shorter folder" >&2
+if (($(printf %s "$longest" | wc -c) > 106)); then
+  echo "qml tests: the scratch folder's path is too long ($work): Quickshell's socket in a test's runtime folder, as $longest, would pass the 106 bytes Qt takes for a socket's path; set TMPDIR to a shorter folder" >&2
   exit 2
 fi
 mkdir -p "$work/sway" "$work/shell" "$work/bin" "$work/default"

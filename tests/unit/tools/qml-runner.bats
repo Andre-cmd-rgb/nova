@@ -190,10 +190,10 @@ ok   named-test (1 checks)" ]
   ok   one" ]
 }
 
-# Quickshell listens in each test's runtime folder, and a socket's path has
-# 107 bytes at most: under a deeper scratch folder it cannot, and every test
-# failed on Quickshell's "Failed to start IPC server", which does not say
-# that the path is too long, nor what to do.
+# Quickshell listens in each test's runtime folder, and Qt takes a socket's
+# path of 106 bytes at most: under a deeper scratch folder it cannot, and
+# every test failed on Quickshell's "Failed to start IPC server", which does
+# not say that the path is too long, nor what to do.
 @test "a scratch folder too deep for Quickshell's socket is refused, saying so, and no test runs" {
   printf '// says: ok   one\n// says: DONE\n' >"$SCRATCH/qml/one-test.qml"
   local deep
@@ -205,4 +205,32 @@ ok   named-test (1 checks)" ]
   [[ $output == *"set TMPDIR to a shorter folder" ]]
   [[ $output != *one-test* ]]
   [ -z "$(ls -A "$deep")" ]
+}
+
+# A TMPDIR whose longest socket path, a test's under Quickshell's longest
+# id, is <bytes> long: what mktemp makes in it and what the runner makes
+# under that, past TMPDIR, are 60 bytes.
+tmpdir_for() { # bytes
+  local dir=$SCRATCH/ under=/tmp.XXXXXXXXXX/run.1/quickshell/by-id/xxxxxxxxxxxx/ipc.sock
+  ((${#dir} < $1 - ${#under})) || { echo "the scratch, $SCRATCH, is too deep for a TMPDIR of $(($1 - ${#under})) bytes" >&2; return 1; }
+  while ((${#dir} < $1 - ${#under})); do dir+=d; done
+  mkdir "$dir"
+  printf '%s\n' "$dir"
+}
+
+# At the edge: Quickshell listened at 106 bytes and not at 107.
+@test "a scratch folder whose longest socket path is 106 bytes runs its tests; one of 107 is refused" {
+  printf '// says: ok   one\n// says: DONE\n' >"$SCRATCH/qml/one-test.qml"
+  local fits over
+  fits=$(tmpdir_for 106)
+  PATH="$SCRATCH/bin:$PATH" TMPDIR="$fits" run "$SCRATCH/qml/run" --root "$SCRATCH/root" one
+  [ "$status" -eq 0 ]
+  [ "$output" = "ok   one-test (1 checks)" ]
+  rmdir "$fits"
+  over=$(tmpdir_for 107)
+  PATH="$SCRATCH/bin:$PATH" TMPDIR="$over" run "$SCRATCH/qml/run" --root "$SCRATCH/root" one
+  [ "$status" -eq 2 ]
+  [[ $output == "qml tests: the scratch folder's path is too long ($over/tmp."* ]]
+  [[ $output == *"/run.1/quickshell/by-id/xxxxxxxxxxxx/ipc.sock, would pass the 106 bytes"* ]]
+  rmdir "$over"
 }
