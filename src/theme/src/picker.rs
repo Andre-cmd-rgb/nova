@@ -141,14 +141,18 @@ fn session_in(environ: &[u8]) -> Session {
     session_of(&vars)
 }
 
-/// A folder <name> in Nova's state folder, opened refusing links from Nova's
-/// folder down (picture::Folder): the thumbnails and the theme picker's
-/// previews. Not ~/.cache, where they were: a Flatpak app given `xdg-cache`
-/// may write there, and could turn the folder into a link to one of the
-/// user's, whose files the pruning then deleted, or swap a thumbnail for a
-/// picture of its own for the shell to decode.
+/// A folder <name> in Nova's state folder, the thumbnails, the theme
+/// picker's previews or the adaptive theme's colors, opened refusing links
+/// from it down (picture::Folder).
+/// Nova's state folder itself may be a link, as the folders above it may: a
+/// home whose ~/.local/state is kept elsewhere is the user's choice, and
+/// whatever could make that link could change the state folder itself.
+/// Not ~/.cache, where they were: a Flatpak app given `xdg-cache` may write
+/// there, and could turn the folder into a link to one of the user's, whose
+/// files the pruning then deleted, or swap a thumbnail for a picture of its
+/// own for the shell to decode.
 pub fn state_folder(paths: &Paths, name: &str) -> Result<Folder> {
-    Folder::open(&paths.state, Links::Refuse)?.folder(name)
+    Folder::open(&paths.state, Links::Follow)?.folder(name)
 }
 
 /// A thumbnail for each image, generated in parallel where missing; none for
