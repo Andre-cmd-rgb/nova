@@ -308,6 +308,26 @@ OBJECT=https://dl.flathub.org/repo/objects/1f/2e3d4c.filez
   [ "$status" -eq 1 ]
 }
 
+@test "a first failure kept as no time a clock gives counts from now" {
+  local failing=$XDG_STATE_HOME/nova/flathub-auto-failing now kept
+  now=$(date +%s)
+  mkdir -p "${failing%/*}"
+  flatpak_says "Error: Failed to update org.kde.krita: While fetching $OBJECT: [28] Timeout was reached"
+  # 2^64, which bash's arithmetic takes for 0, a week gone at once; and no
+  # number at all.
+  for kept in 18446744073709551616 0000000000000000001700000000 -5 '' x1; do
+    echo "$kept" >"$failing"
+    run autoupdate --run
+    [ "$status" -eq 0 ]
+    (( $(cat "$failing") >= now && $(cat "$failing") < now + 86400 ))
+  done
+  # A time with a leading nought is a time, not octal.
+  echo "0$((now - 3600))" >"$failing"
+  run autoupdate --run
+  [ "$status" -eq 0 ]
+  [ "$(cat "$failing")" = "0$((now - 3600))" ]
+}
+
 @test "flatpak speaks English to it, whatever the account's language, as its words are read" {
   LANG=de_DE.UTF-8 LANGUAGE=de LC_ALL=de_DE.UTF-8 run autoupdate --run
   [ "$status" -eq 0 ]

@@ -195,13 +195,16 @@ run() {
   if ((status)); then
     # Since when: the first run since the last that updated them all. One
     # still to come (the clock was ahead, and has been set right since)
-    # would put the week off until then: it counts from now.
+    # would put the week off until then: it counts from now. So does one
+    # that is no time a clock gives: more digits than bash's arithmetic
+    # holds would wrap (2^64 is 0 to it, and a week gone at once).
     read -r since 2>/dev/null <"$FAILING" || true
-    if ! [[ $since =~ ^[0-9]+$ ]] || ((since > now)); then
+    if ! [[ $since =~ ^[0-9]{1,12}$ ]] || ((10#$since > now)); then
       since=$now
       mkdir -p "${FAILING%/*}"
       echo "$now" >"$FAILING"
     fi
+    since=$((10#$since))
     # What the next run gets past is no failure of the unit's, for a week.
     why=$(held_by)
     if [[ -z $why ]] && passes "$out"; then why="Flathub could not be reached"; fi
