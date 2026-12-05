@@ -239,14 +239,13 @@ plugins/a/List.js" ]
 # H:mm and h:mm, HH.mm, and H 'h' mm with a word quoted between; an hour
 # alone, "h AP", or "HH" as a pattern), an hour put together (":00", the
 # hours and a colon added to a string: h + ":", or in a template, ${h}:),
-# in either quotes, or the
-# locale's time format: asked for (timeFormat, dateTimeFormat), or what Qt
-# and a Date give with no pattern or with one of the locale's
-# (Qt.formatTime(t), toLocaleString(locale, Locale.ShortFormat),
-# locale.toString(d), locale.toString(d, Locale.ShortFormat),
-# toTimeString()), their arguments' brackets three deep. A number's
-# toLocaleString, with its "f", a toString without the locale's format, and
-# a pattern held in a name are no time.
+# each in either quotes, or the locale's time format: asked for
+# (timeFormat, dateTimeFormat), or what Qt and a Date give with no pattern
+# or with one of the locale's (Qt.formatTime(t), toLocaleString(locale,
+# Locale.ShortFormat), locale.toString(d), locale.toString(d,
+# Locale.ShortFormat), toTimeString()), their arguments' brackets three
+# deep. A number's toLocaleString, with its "f", a toString without the
+# locale's format, and a pattern held in a name are no time.
 ARGUMENTS='([^,()]|\(([^()]|\(([^()]|\([^()]*\))*\))*\))*'
 LOCALE_TIME='(formatTime|formatDateTime|toLocaleString)\('$ARGUMENTS'(\)|, *(Locale|Qt)\.[A-Z])|toString\('$ARGUMENTS', *(Locale|Qt)\.[A-Z]|[Ll]ocale(\([^()]*\))?\.toString\('$ARGUMENTS'\)|toTimeString\('
 Q="[\"']"

@@ -12,9 +12,11 @@
 #   nova time                    the zone, and whether network time keeps the
 #                                clock right
 #   nova time --json             the same, for Settings
-#   nova time zones [--json]     the zones to choose from: every name
-#                                tzdata has, as timedatectl list-timezones
-#                                lists them; as JSON, those of a country
+#   nova time zones [--json]     the zones to choose from: every one
+#                                tzdata names that has its file, as
+#                                timedated sets only those (timedatectl
+#                                list-timezones lists names with no file
+#                                too); as JSON, those of a country
 #                                (zone.tab) and UTC, each with its city and
 #                                country
 #   nova time zone <Area/City>   the time zone, from now on; and the automatic
@@ -116,10 +118,10 @@ not_allowed() {
 
 # The time zones there are, sorted: the names tzdata.zi gives its zones and
 # links, and UTC, each whose file is in the zoneinfo folder (timedated sets
-# only those). The list timedatectl list-timezones prints, from the same
-# file, but read here: timedatectl asks timedated for it over the system
-# bus, and a bus not answering made every zone none, which the weather
-# took for a zone that will never be set.
+# only those). The names timedatectl list-timezones prints, from the same
+# file, less those with no file, and read here: timedatectl asks timedated
+# for them over the system bus, and a bus not answering made every zone
+# none, which the weather took for a zone that will never be set.
 zone_names() {
   local name
   {
