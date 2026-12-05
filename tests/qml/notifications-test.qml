@@ -126,6 +126,16 @@ ShellRoot {
     check(Notes.expired({ timestamp: 0, deadline: 100 }, 8000, 99) === false
       && Notes.expired({ timestamp: 0, deadline: 100 }, 8000, 100) && Notes.expired({ timestamp: 0 }, 8000, 8000)
       && !Notes.expired({ timestamp: 0 }, 0, 1e15), "a restored toast's deadline counts, and a critical one never runs out")
+    const low = { timestamp: 1000, urgency: Notes.LOW, expireTimeout: 0 }
+    const moved = { timestamp: 1000, urgency: Notes.NORMAL, expireTimeout: 12000, deadline: 50000 }
+    check(Notes.endsAt(low) === 6000 && Notes.endsAt(moved) === 50000
+      && Notes.endsAt({ timestamp: 1000, urgency: Notes.CRITICAL, deadline: 50000 }) === 0
+      && [low, moved].every(row => !Notes.expired(row, Notes.lifetime(row.urgency, row.expireTimeout), Notes.endsAt(row) - 1)
+        && Notes.expired(row, Notes.lifetime(row.urgency, row.expireTimeout), Notes.endsAt(row))),
+      "a toast runs out a lifetime after it came, or at the deadline its sender's change gave it, live as after a restart; a critical one never")
+    check(Notes.startsOver({ summary: "a", progress: 10 }, { summary: "b", progress: 10 })
+      && Notes.startsOver({ urgency: 1 }, { urgency: 0 }) && !Notes.startsOver({ summary: "a", progress: 10 }, { summary: "a", progress: 20 }),
+      "its time starts over as what it says changes, or how long it stays, not as its bar moves")
     check(Notes.readSettings("{\"dnd\":false,\"pending\":[]}").legacy && Notes.readSettings("{\"version\":3,\"dnd\":true}").dnd === true
       && Notes.readSettings("").dnd === null && Notes.readSettings("").problem === "" && Notes.readSettings("{").problem !== ""
       && Notes.readSettings("null").dnd === null, "notifications.json, and the old one with the history in it")

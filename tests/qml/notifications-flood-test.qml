@@ -8,6 +8,7 @@ import qs.Commons
 import "lib"
 import "plugins/notifications" as Notifications
 import "plugins/notifications/components" as Parts
+import "plugins/notifications/NotificationLogic.js" as Notes
 
 // An app that floods the notifications, as any app on the session bus may, a
 // Flatpak's too, against the service as the shell runs it, on a bus of the
@@ -26,7 +27,18 @@ import "plugins/notifications/components" as Parts
 //     once its notification has gone is a warning, which fails the run);
 //   - eight critical notifications, which never run out: the newest five
 //     show, and the other three wait below them as a count, made only as
-//     those above them go.
+//     those above them go;
+//   - twelve of low urgency at once (5 s each): all run out within 6 s of
+//     the last, the seven waiting below the five too, but the newest, which
+//     the pointer holds, and which runs out once let go. A toast's time
+//     counted only while it showed started over as a newer one pushed it
+//     below the five, and a stream of them never ran out;
+//   - sixty critical ones: fifty wait at most, the oldest five going to the
+//     history;
+//   - a thousand critical ones, as fast as the server answers: the shell
+//     keeps fifty-five toasts at most all the while, and never stalls for
+//     long (tests/qml/run ends a test at 60 s, so ten thousand, some 25 s
+//     here, are a probe's).
 //
 // A crash, or a hang, ends the run before DONE, which fails it.
 ShellRoot {
@@ -226,10 +238,80 @@ ShellRoot {
       waiter.when(() => service.toasts.count === 0 && shownCards().length === 0 && !shownWords("more notification", true),
         "all dismissed, none shows and none waits", () => {
           check(true, "all dismissed, none shows and none waits")
-          finish()
+          next()
         })
     },
+    () => {
+      run(["notify", "12", "low", "16x16:64:4:0000ffff"])
+      waiter.when(() => appDone && service.toasts.count === 12, "twelve low-urgency notifications come", next)
+    },
+    () => {
+      lastCame = Date.now()
+      heldStem = Notes.stem(service.toasts.get(0))
+      service.hold(heldStem, true)
+      waiter.seconds = 8
+      waiter.when(() => service.toasts.count === 1, "twelve low-urgency toasts run out, the seven waiting too", () => {
+        const took = Date.now() - lastCame
+        check(took < 6000, "twelve low-urgency toasts at once all run out within 6 s of the last, the seven waiting too: " + took + " ms")
+        check(Notes.stem(service.toasts.get(0)) === heldStem, "but the one the pointer is on")
+        service.hold(heldStem, false)
+        waiter.when(() => service.toasts.count === 0, "let go, it runs out with the time it had left", () => {
+          check(true, "let go, it runs out with the time it had left")
+          next()
+        })
+      })
+    },
+    () => {
+      waiter.seconds = 40
+      run(["notify", "60", "critical", "16x16:64:4:00ff00ff"])
+      waiter.when(() => appDone && service.toasts.get(0)?.summary === "critical 59", "sixty critical notifications come", next)
+    },
+    () => {
+      const summaries = []
+      for (let i = 0; i < service.toasts.count; i++) summaries.push(service.toasts.get(i).summary)
+      check(service.toasts.count === 55 && summaries[54] === "critical 5",
+        "of sixty critical toasts, five show and fifty wait, the oldest five gone to the history: " + service.toasts.count + ", the oldest " + summaries[summaries.length - 1])
+      check(shownWords("50 more notifications"), "the fifty said as a count")
+      service.dismissAll()
+      waiter.when(() => service.toasts.count === 0, "all dismissed", next)
+    },
+    () => {
+      floodFrom = Date.now()
+      longestGap = 0
+      mostToasts = 0
+      beat.lastBeat = Date.now()
+      beat.running = true
+      run(["notify", "1000", "critical", "1x1:4:4:ff0000ff"])
+      waiter.seconds = 30
+      waiter.when(() => appDone, "a thousand critical notifications come", () => {
+        beat.running = false
+        const took = Date.now() - floodFrom
+        check(mostToasts <= 55 && service.toasts.count === 55, "a thousand critical notifications leave 55 toasts, never more: " + mostToasts + ", in " + took + " ms")
+        check(longestGap < 2000, "and the shell never stalls for 2 s: " + longestGap + " ms at most")
+        finish()
+      })
+    },
   ]
+
+  // The flood's start, the longest the shell went without a beat, and the
+  // most toasts it held, as it goes.
+  property string heldStem: ""
+  property real lastCame: 0
+  property real floodFrom: 0
+  property real longestGap: 0
+  property int mostToasts: 0
+  Timer {
+    id: beat
+    property real lastBeat: 0
+    interval: 100
+    repeat: true
+    onTriggered: {
+      const now = Date.now()
+      test.longestGap = Math.max(test.longestGap, now - lastBeat)
+      test.mostToasts = Math.max(test.mostToasts, test.service.toasts.count)
+      lastBeat = now
+    }
+  }
 
   // Whether the screen's window shows these words (or words with them in,
   // with <part>) in a Text that is seen.
