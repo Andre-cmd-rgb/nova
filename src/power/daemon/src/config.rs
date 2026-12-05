@@ -190,10 +190,6 @@ fn read_config(dir: impl AsRef<Path>, file: impl AsRef<Path>) -> HashMap<String,
 pub(crate) struct Stamp(Vec<(PathBuf, Option<[i64; 6]>)>);
 
 impl Stamp {
-    pub(crate) fn now() -> Self {
-        Self::of(CONFIG_D, CONFIG)
-    }
-
     fn of(dir: impl AsRef<Path>, file: impl AsRef<Path>) -> Self {
         Stamp(
             settings_files(dir, file)
@@ -216,11 +212,48 @@ impl Stamp {
     }
 }
 
-impl Config {
+/// The settings as the main loop holds them, read again when a reload is
+/// asked for or a settings file changed (Stamp), with no restart.
+pub(crate) struct Settings {
+    dir: PathBuf,
+    file: PathBuf,
+    stamp: Stamp,
+    pub(crate) cfg: Config,
+}
+
+impl Settings {
     pub(crate) fn load() -> Self {
-        Self::from_files(CONFIG_D, CONFIG)
+        Self::at(CONFIG_D, CONFIG)
     }
 
+    fn at(dir: impl AsRef<Path>, file: impl AsRef<Path>) -> Self {
+        let (dir, file) = (dir.as_ref().to_path_buf(), file.as_ref().to_path_buf());
+        // The stamp before the read: a file written between the two is read
+        // again at the next look rather than missed.
+        let stamp = Stamp::of(&dir, &file);
+        let cfg = Config::from_files(&dir, &file);
+        Settings {
+            dir,
+            file,
+            stamp,
+            cfg,
+        }
+    }
+
+    /// At every poll: whether the settings were read again, as a reload was
+    /// asked for or a file changed since the last read.
+    pub(crate) fn refresh(&mut self, asked: bool) -> bool {
+        let stamp = Stamp::of(&self.dir, &self.file);
+        if !asked && stamp == self.stamp {
+            return false;
+        }
+        self.stamp = stamp;
+        self.cfg = Config::from_files(&self.dir, &self.file);
+        true
+    }
+}
+
+impl Config {
     fn from_files(dir: impl AsRef<Path>, file: impl AsRef<Path>) -> Self {
         let mut c = Config::default();
         let kv = read_config(dir, file);
@@ -373,6 +406,28 @@ mod tests {
         assert!(changed());
         fs::remove_file(d.join("90-usb-c-ac.conf")).unwrap();
         assert!(changed());
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    // The main loop's half: at each poll the settings are read again when a
+    // file changed or a reload was asked for, and only then.
+    #[test]
+    fn the_settings_are_read_again_at_a_change_or_when_asked() {
+        let dir = scratch("settings");
+        let d = dir.join("power.conf.d");
+        let own = dir.join("power.conf");
+        fs::create_dir_all(&d).unwrap();
+        fs::write(d.join("50-nova-hw.conf"), "AC_PL1=90\n").unwrap();
+        let mut s = Settings::at(&d, &own);
+        assert_eq!(s.cfg.ac_pl1_w, 90);
+        assert!(!s.refresh(false));
+        fs::write(d.join("90-mine.conf"), "AC_PL1=70\n").unwrap();
+        assert!(s.refresh(false));
+        assert_eq!(s.cfg.ac_pl1_w, 70);
+        assert!(!s.refresh(false));
+        // Asked for, as by SIGHUP: read again with nothing changed.
+        assert!(s.refresh(true));
+        assert_eq!(s.cfg.ac_pl1_w, 70);
         let _ = fs::remove_dir_all(dir);
     }
 }

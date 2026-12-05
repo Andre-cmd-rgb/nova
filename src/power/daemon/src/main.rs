@@ -41,7 +41,7 @@ use std::io::Write;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-use config::{Config, Stamp};
+use config::{Config, Settings};
 use fans::{level_name, FanCurve, Fans, AC_CURVE, BATTERY_CURVE, FULL};
 use firmware::{Firmware, MmioPl1};
 use governor::{Governor, Mode};
@@ -144,10 +144,8 @@ fn main() {
         signal(SIGHUP, on_signal as *const () as usize);
     }
 
-    // The stamp before the read: a file written between the two is read
-    // again at the first poll rather than missed.
-    let mut settings = Stamp::now();
-    let mut cfg = Config::load();
+    let mut settings = Settings::load();
+    let mut cfg = settings.cfg.clone();
     let mut w = Writer::new();
 
     if !cfg.enabled {
@@ -210,11 +208,8 @@ fn main() {
 
         // A reload asked for (systemctl reload, SIGHUP), or a settings file
         // changed: read again, with no restart.
-        let asked = RELOAD.swap(false, Ordering::SeqCst);
-        let stamp = Stamp::now();
-        if asked || stamp != settings {
-            settings = stamp;
-            cfg = Config::load();
+        if settings.refresh(RELOAD.swap(false, Ordering::SeqCst)) {
+            cfg = settings.cfg.clone();
             // Off on a reload as at a start: everything goes back the way a
             // stop puts it, and the exit is a clean one, which the unit does
             // not restart. systemctl start brings it back.
