@@ -245,3 +245,18 @@ tmpdir_for() { # bytes
   [[ $output == *"/run.1/quickshell/by-id/xxxxxxxxxxxx/ipc.sock, would pass the 106 bytes"* ]]
   rmdir "$over"
 }
+
+# CI keeps each test's time (NOVA_QML_TIMES) for tests/test-times, which
+# tools/test-shards splits the tests into its parts by.
+@test "with NOVA_QML_TIMES each test that ran adds how long it took, by its file; without, none is written" {
+  printf '// says: ok   one\n// says: DONE\n' >"$SCRATCH/qml/a-test.qml"
+  printf '// says: ok   two\n// says: DONE\n' >"$SCRATCH/qml/b-test.qml"
+  NOVA_QML_TIMES=$SCRATCH/times run runner b a
+  [ "$status" -eq 0 ]
+  [ "$(cut -d' ' -f2 "$SCRATCH/times")" = $'tests/qml/b-test.qml\ntests/qml/a-test.qml' ]
+  [ "$(grep -cxE '[0-9]+\.[0-9] tests/qml/[ab]-test\.qml' "$SCRATCH/times")" -eq 2 ]
+  rm "$SCRATCH/times"
+  run runner a
+  [ "$status" -eq 0 ]
+  [ ! -e "$SCRATCH/times" ]
+}

@@ -102,6 +102,10 @@
 # bin/join-enterprise counts them as root's there too: otherwise no
 # certificate a test gives it, all of them below /, is one that only root
 # and the user can change.
+#
+# NOVA_QML_TIMES=<file>: how long each test that ran took is added to
+# <file>, as "<seconds> tests/qml/<name>-test.qml", which CI keeps for
+# tests/test-times (tools/test-shards splits the tests by it).
 
 set -euo pipefail
 
@@ -293,6 +297,7 @@ for test in "${tests[@]}"; do
   done
   cp "$test" "$work/shell/$name.qml"
   status=0
+  started=${EPOCHREALTIME//[!0-9]/}
   # A zone with summer time, here and in CI alike, for the calendar's times
   # across a change to or from it; a test names another on a line of its
   # own, as "// zone: America/Santiago".
@@ -302,6 +307,10 @@ for test in "${tests[@]}"; do
     NOVA_TEST_ROOT_UID="$(</proc/sys/kernel/overflowuid)" \
     NOVA_POWER_SOURCE="$power" NOVA_SANDBOXED="$work/default/nova-sandboxed" TEST_PLUGINS="$plugins" TEST_PLUGIN_COUNT="$(jq length "$plugins/index.json")" \
     timeout 60 "${session[@]}" "$qs" --no-color -p "$work/shell/$name.qml" >"$said" 2>&1 || status=$?
+  if [[ -n ${NOVA_QML_TIMES:-} ]]; then
+    took=$((${EPOCHREALTIME//[!0-9]/} - started))
+    printf '%d.%d tests/qml/%s.qml\n' $((took / 1000000)) $((took % 1000000 / 100000)) "$name" >>"$NOVA_QML_TIMES"
+  fi
   ((${#stubs[@]} == 0)) || rm -f "${stubs[@]}"
   # A folder a test took its permissions from (a watcher refused) goes too.
   chmod -R u+rwx "$run" "$home" 2>/dev/null || true
