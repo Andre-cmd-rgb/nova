@@ -97,6 +97,7 @@ ShellRoot {
   FileView {
     id: saysFile
     path: test.home + "/gdbus-says"
+    blockWrites: true
     printErrors: false
   }
 

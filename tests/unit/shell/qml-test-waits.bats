@@ -57,9 +57,6 @@ waits=(
   # Against the battery service's countdown, started just before the wake,
   # 5/8 of its wait, whatever the test makes that.
   "battery-service-test.qml -"
-  # A look kept as it is about time: mobile data turned off at the radio,
-  # two of the service's 2 s polls pass with nothing asked.
-  "mobile-data-poll-test.qml 5000"
 )
 
 @test "a QML test waits for what it checks: no fixed wait but the ones listed" {
