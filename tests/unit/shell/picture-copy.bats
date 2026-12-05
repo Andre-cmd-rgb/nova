@@ -29,6 +29,11 @@ avif='AAAAHGZ0eXBhdmlmAAAAAG1pZjFhdmlmbWlhZgAAARdtZXRhAAAAAAAAACFoZGxyAAAAAAAAAA
 teardown() {
   [[ -z ${server:-} ]] || kill "$server" 2>/dev/null || true
   [[ -z ${holder:-} ]] || kill "$holder" 2>/dev/null || true
+  # A stand-in vips that ignores SIGTERM, left by a script that did not
+  # end it.
+  if [[ -s ${SCRATCH:-}/stuck ]] && grep -q vipsthumbnail "/proc/$(cat "$SCRATCH/stuck")/cmdline" 2>/dev/null; then
+    kill -KILL "$(cat "$SCRATCH/stuck")" 2>/dev/null || true
+  fi
   teardown_scratch
 }
 
@@ -680,6 +685,50 @@ STUB
   run timeout -k 1 20 env PATH="$SCRATCH/bin:$PATH" bash "$script" file "$s/naming.svg" "$o/1" file "$s/real.png" "$o/2"
   [ "$output" = "$(printf '%s\n' no ok)" ]
   ((SECONDS < 5))
+}
+
+@test "what vips leaves is taken only as a PNG of the room's size, made within 3 s: a link, an SVG, a huge PNG or a vips that hangs get none" {
+  local s=$SCRATCH/sent o=$SCRATCH/out mode began took
+  mkdir -p "$SCRATCH/bin"
+  noise "$s/photo.png" 600 400
+  # A PNG that says it is 16000 by 16000, in 70 bytes.
+  python3 -I -c '
+import struct, sys, zlib
+def chunk(kind, data): return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+open(sys.argv[1], "wb").write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 16000, 16000, 8, 0, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(b"\0" * 64)) + chunk(b"IEND", b""))' "$s/huge.png"
+  # vipsthumbnail as one a crafted picture took over, writing to its last
+  # argument (-o): a link to a picture of one pixel elsewhere, an SVG
+  # that names a pipe, the huge PNG, or nothing, ignoring SIGTERM.
+  cat >"$SCRATCH/bin/vipsthumbnail" <<STUB
+#!/bin/bash
+out=\${*: -1}
+case \$(/usr/bin/cat "$SCRATCH/mode") in
+  link) /usr/bin/ln -s "$s/real.png" "\$out" ;;
+  svg) /usr/bin/cp "$s/naming.svg" "\$out" ;;
+  huge) /usr/bin/cp "$s/huge.png" "\$out" ;;
+  stuck)
+    # Noted, for teardown to end by its PID should it outlive the script,
+    # and holding none of the test's output open.
+    echo \$\$ >"$SCRATCH/stuck"
+    exec >/dev/null 2>&1
+    trap '' TERM
+    while :; do /usr/bin/sleep 1; done
+    ;;
+esac
+STUB
+  chmod +x "$SCRATCH/bin/vipsthumbnail"
+  for mode in link svg huge stuck; do
+    echo "$mode" >"$SCRATCH/mode"
+    began=$EPOCHREALTIME
+    run timeout -k 1 10 env PATH="$SCRATCH/bin:$PATH" bash "$script" thumb 64 "$s/photo.png" "$o/$mode"
+    took=$(((${EPOCHREALTIME/./} - ${began/./}) / 1000))
+    echo "$mode: $output in $took ms"
+    [ "$output" = no ]
+    ((took < 5000))
+  done
+  # Nothing kept, and the link's picture where it was.
+  [ "$(ls -A "$o")" = "" ]
+  cmp "$s/real.png" <(base64 -d <<<"$png")
 }
 
 @test "vips's sandbox reads no other file of the user's and reaches no network: a stand-in vips tries both" {

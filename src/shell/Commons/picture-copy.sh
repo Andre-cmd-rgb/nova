@@ -339,17 +339,23 @@ thumb_type() {
 # it to write in, and nothing else of the user's, nor the network; its
 # memory capped, its files 64 MiB at most, within 3 s, and nothing of it
 # left running after (the sandbox's processes end with it). What it leaves
-# is taken only as a regular file whose first bytes are a PNG's. A picture
-# vips has no reader for (a BMP: its own goes through ImageMagick, which
-# Nova does not install) is drawn as none.
+# is taken only as a regular file whose first bytes are a PNG's, and whose
+# header says it is <2> px a side at most: a decoder a crafted file took
+# over could leave any picture there, one of a billion pixels too. A
+# picture vips has no reader for (a BMP: its own goes through ImageMagick,
+# which Nova does not install) is drawn as none.
 shrink() {
-  local read=$1 px=$2 out=${1%/*}/drawn
+  local read=$1 px=$2 out=${1%/*}/drawn size width height
   mkdir -- "$out" || return 1
-  timeout -k 1 3 prlimit --as="$DRAW_MEMORY" --fsize="$THUMB_LIMIT" --core=0 -- \
-    "$SANDBOXED" "$read" "$out" vipsthumbnail "$read" --vips-concurrency=2 --size "${px}x${px}>" -o "$out/thumb.png" \
+  # In braces, so that bash's own word of a decoder killed ("Killed") goes
+  # with the decoder's.
+  { timeout -k 1 3 prlimit --as="$DRAW_MEMORY" --fsize="$THUMB_LIMIT" --core=0 -- \
+    "$SANDBOXED" "$read" "$out" vipsthumbnail "$read" --vips-concurrency=2 --size "${px}x${px}>" -o "$out/thumb.png"; } \
     >/dev/null 2>&1 || return 1
-  [[ ! -L $out/thumb.png && -f $out/thumb.png && $(picture_type "$out/thumb.png") == png ]] \
-    && mv -f -- "$out/thumb.png" "$read.png"
+  [[ ! -L $out/thumb.png && -f $out/thumb.png && $(picture_type "$out/thumb.png") == png ]] || return 1
+  size=$(held "$PYTHON_MEMORY" 1 python3 -I -c "$PICTURE_SIZE" "$out/thumb.png" 2>/dev/null) || return 1
+  read -r width height <<<"$size"
+  ((width <= px && height <= px)) && mv -f -- "$out/thumb.png" "$read.png"
 }
 
 # The file read to <1>, in the job's own folder, put at <3> as a thumbnail
