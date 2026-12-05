@@ -1426,6 +1426,15 @@ desk plugged in on the battery's policy is a desk only once the card is
 back on the bus for its display (`auto` looks at the side again after each
 run), and nothing does that yet.
 
+The same review found the 2 s wait for a hub on every run with a brick in,
+each resume's included, and the policy run again for any USB device's bind
+on a USB-C port, a stick's too (P4). Each run now puts down the ports that
+take power in (`/run/nova-power.usb-c`), and the wait for a desk is at a
+port's own plug-in alone, from either side: one plugged in beside the
+slim-tip adapter is waited for too, where it had the battery's policy until
+its hub's bind. A bind runs the policy again only for a hub on a port that
+takes power in.
+
 **60. On this panel the desktop in motion is bound by memory, not by the
 GPU's shaders.** Measured on 2026-11-30 in a nested Hyprland at the panel's
 3840x2400 and 1.6 on this iGPU (GL timer queries for every frame and every

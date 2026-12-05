@@ -62,7 +62,7 @@ PSTATE=$T/pstate PSTATE_MAX=$T/max PSTATE_MIN=$T/min PSTATE_NO_TURBO=$T/no-turbo
 RAPL=$T/rapl RAPL_PL1=$T/pl1 RAPL_PL2=$T/pl2 RAPL_WINDOW=$T/win RAPL_MMIO_PL1=$T/mmio-pl1
 # And the one /sys path the charger's side reads beyond the supplies: a
 # monitor charging this computer on USB-C would otherwise make the side ac.
-TYPEC=$T/typec
+TYPEC=$T/typec USB_C_STATE=$T/usb-c
 # The machine the policy is for, whatever this one is: the readout says the
 # policy's side there (shown_side), and systemd's elsewhere.
 DMI_ID=$T/dmi PORTABLE_MARKER=$T/portable
@@ -635,8 +635,9 @@ chk "a hub the computer powers: the battery's" "$(policy)" usb-c
 rm -rf "$TYPEC"
 
 # A monitor's hub that shows behind its port after the supply: the policy
-# run coming from the battery's waits for it, and it is the desk; a brick
-# is waited on as long, and stays the battery's.
+# run at the port's own plug-in waits for it, and it is the desk; a brick
+# is waited on as long at its plug-in, and stays the battery's.
+rm -f "$USB_C_STATE"
 typec_port 0 '[sink]'
 sleep() { echo tick >>"$T/ticks"; (($(wc -l <"$T/ticks") == 4)) && typec_port 0 '[sink]' 3-4; return 0; }
 plug 1 1; echo battery >"$POWER_SOURCE_STATE"; : >"$T/ticks"
@@ -654,21 +655,55 @@ display disconnected
 sleep() { echo tick >>"$T/ticks"; (($(wc -l <"$T/ticks") == 6)) && display connected; return 0; }
 : >"$T/ticks"
 chk "its display, after the hub, is waited for" "$(usb_c_settle)" "the charger on USB-C is a desk: its hub and a display showed after 0.6 s"
+# A charger there at the last run is not waited for again: a brick's run at
+# a resume, or at another charger's plug event, is the battery's at once
+# (recheck172's P4). Each run puts down the ports that take power in.
+typec_port 0 '[sink]'
+sleep() { echo tick >>"$T/ticks"; }
+usb_c_record
+chk "a run puts down the ports taking power in" "$(cat "$USB_C_STATE")" port0
+: >"$T/ticks"
+chk "a brick there at the last run: no wait"   "$(usb_c_settle)" ""
+chk "  none"                                   "$(wc -l <"$T/ticks")" 0
+typec_port 1 '[sink]'; plug 1 1 1; : >"$T/ticks"; usb_c_settle
+chk "  a brick on the other port is waited at" "$(wc -l <"$T/ticks")" 20
+plug 1 1 0
+# From the plugged-in policy too, a port's own plug-in waits for a desk: a
+# monitor plugged in beside the slim-tip adapter would otherwise have the
+# battery's policy until its hub's bind.
+rm -f "$USB_C_STATE"; echo ac >"$POWER_SOURCE_STATE"
+sleep() { echo tick >>"$T/ticks"; (($(wc -l <"$T/ticks") == 3)) && typec_port 0 '[sink]' 3-4; return 0; }
+typec_port 0 '[sink]'; : >"$T/ticks"
+chk "from AC, a monitor's hub at its plug-in is waited for" "$(usb_c_settle)" "the charger on USB-C is a desk: its hub and a display showed after 0.3 s"
+USB_C_CHARGER=ac; usb_c_record
+chk "with USB-C full power, no ports are put down" "$([[ -e $USB_C_STATE ]] && echo there)" ""
+USB_C_CHARGER=battery; echo battery >"$POWER_SOURCE_STATE"
 sleep() { :; }
 
 # The hub's bind runs usb-added, which has the policy run again while the
-# battery's policy holds with a charger on USB-C, for a device on a USB-C
-# connector's own port alone; the run waits for the hub's link itself.
+# battery's policy holds, for a hub on the root port of a USB-C connector
+# that takes power in alone (its port/connector, as the kernel links it):
+# not a device behind it, a USB stick on either port (recheck172's P4), or
+# a hub on a port that gives power out.
 SYS_USB=$T/usb-c-bus
-mkdir -p "$SYS_USB/3-4/port/connector" "$SYS_USB/3-4.1/port"
+mkdir -p "$SYS_USB/3-4/port" "$SYS_USB/3-4.1/port" "$SYS_USB/3-9/port" "$SYS_USB/3-2/port" "$SYS_USB/3-5/port"
+ln -sfn "$TYPEC/port0" "$SYS_USB/3-4/port/connector"
+ln -sfn "$TYPEC/port0" "$SYS_USB/3-9/port/connector"
+ln -sfn "$TYPEC/port1" "$SYS_USB/3-2/port/connector"
+ln -sfn "$TYPEC/port1" "$SYS_USB/3-5/port/connector"
+echo 09 >"$SYS_USB/3-4/bDeviceClass"; echo 09 >"$SYS_USB/3-5/bDeviceClass"
+echo 00 >"$SYS_USB/3-9/bDeviceClass"; echo 00 >"$SYS_USB/3-2/bDeviceClass"
 systemctl() { echo "$*" >>"$T/usb-c-runs"; }
 on_bind() { # device -> the runs it started
   rm -f "$T/usb-c-runs"; usb_added "$1"
   paste -sd, "$T/usb-c-runs" 2>/dev/null
 }
-typec_port 0 '[sink]'; plug 1 1; echo battery >"$POWER_SOURCE_STATE"
+typec_port 0 '[sink]'; typec_port 1 '[source]'; plug 1 1; echo battery >"$POWER_SOURCE_STATE"
 chk "a hub's bind on a USB-C port runs the policy again" "$(on_bind 3-4)" "--no-block start nova-power.service"
 chk "  a device behind it does not"            "$(on_bind 3-4.1)" ""
+chk "  nor a USB stick on that port"           "$(on_bind 3-9)" ""
+chk "  nor one on the other port"              "$(on_bind 3-2)" ""
+chk "  nor a hub on a port giving power out"   "$(on_bind 3-5)" ""
 echo ac >"$POWER_SOURCE_STATE"
 chk "  nor one on the plugged-in policy"       "$(on_bind 3-4)" ""
 echo battery >"$POWER_SOURCE_STATE"; plug 0 0
