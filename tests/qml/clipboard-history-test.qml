@@ -1,6 +1,6 @@
 // stub: bin/wl-paste clipboard-watch
 // stub: bin/nova-session-pgrep nova-session-pgrep
-// stub: bin/nova-clipboard-open record
+// stub: bin/nova-clipboard-open clipboard-open
 // warns: null/shell/plugins/clipboard/capture.sh
 import QtQuick
 import Quickshell
@@ -14,11 +14,12 @@ import "plugins/clipboard/ClipboardHistory.js" as Model
 // they were before their rewrite. Then the history and its file
 // (History.qml): a copy is written out once and not read back, a write
 // from elsewhere is read, and Clear history has the texts Open made from it
-// forgotten, once the emptied history is written. The file's change does
-// not always come back to its FileView after its own writes (Quickshell
-// 0.3.2 drops a reload asked while a read or write is under way), so the
-// test has it read the file again, until a read finds the last write, and
-// checks that read.
+// forgotten, once the emptied history is written (the write held a second
+// behind others, so that a --forget that does not wait for it finds the
+// history still in the file). The file's change does not always come back
+// to its FileView after its own writes (Quickshell 0.3.2 drops a reload
+// asked while a read or write is under way), so the test has it read the
+// file again, until a read finds the last write, and checks that read.
 ShellRoot {
   id: test
   function check(ok, what) {
@@ -150,6 +151,17 @@ ShellRoot {
         () => holder.item.entries.length === 4 && holder.item.entries.map(e => e.text).join(" ") === "three two one before",
         function () {
           check(test.updates === 6, "an outside write matching an earlier own write is read too")
+          fifo.running = true
+          return true
+        },
+        () => !fifo.running && test.threads > 0,
+        // Clear history with its write held: each of FileView's threads
+        // waits on a write to a FIFO, until the releaser opens it a second
+        // later, and the history's write waits behind them. A --forget that
+        // does not wait for the write finds the file as it was.
+        function () {
+          release.running = true
+          for (let i = 0; i < holds.count; i++) holds.objectAt(i).setText("x")
           test.clearing = true
           holder.item.clear()
           check(!test.forgetting().running && !test.savedCleared, "Clear history's --forget waits for the emptied history to be written")
@@ -162,13 +174,23 @@ ShellRoot {
         },
         function () {
           check(holder.item.entries.length === 0 && test.savedCleared, "Clear history empties the history, and once that is written, the texts Open made from it are forgotten")
+          disk.command = ["cat", Quickshell.env("HOME") + "/history-at-forget"]
           disk.done = false
           disk.running = true
           return true
         },
         () => !disk.running && disk.done,
         function () {
+          check(disk.text === "[]\n", "--forget runs once the emptied history is in its file, not before")
+          disk.command = ["cat", test.file]
+          disk.done = false
+          disk.running = true
+          return true
+        },
+        () => !disk.running && disk.done && test.released === holds.count,
+        function () {
           check(disk.text === "[]\n", "the history's file is empty after Clear history")
+          release.running = false
           finish()
           return true
         }
@@ -182,6 +204,36 @@ ShellRoot {
     for (let i = 0; i < held.length; i++)
       if (held[i].command && held[i].command[1] === "--forget") return held[i]
     return null
+  }
+  // FileView's threads, as many as the processors (Qt's ideal count), and
+  // writes that hold them: two more than that, to a FIFO no one reads yet.
+  readonly property string fifoPath: Quickshell.env("HOME") + "/hold"
+  property int threads: 0
+  property int released: 0
+  Process {
+    id: fifo
+    command: ["sh", "-c", 'mkfifo "$0" && nproc', test.fifoPath]
+    stdout: StdioCollector {
+      onStreamFinished: test.threads = parseInt(text)
+    }
+  }
+  Instantiator {
+    id: holds
+    model: test.threads > 0 ? test.threads + 2 : 0
+    delegate: FileView {
+      path: test.fifoPath
+      preload: false
+      atomicWrites: false
+      printErrors: false
+      onSaved: test.released++
+    }
+  }
+  // Opens the FIFO a second after it starts, and holds it open: each held
+  // write then goes, the history's after them. Started before the writes,
+  // so that it lets them go whatever the test does.
+  Process {
+    id: release
+    command: ["sh", "-c", 'sleep 1 && exec 3<>"$0" && exec sleep 60', test.fifoPath]
   }
   // The history's write, once Clear history has begun, said saved.
   property bool clearing: false

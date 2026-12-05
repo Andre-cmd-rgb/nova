@@ -1,0 +1,11 @@
+#!/bin/sh
+# nova-clipboard-open, for the clipboard history's test: each call is
+# recorded as record has it, a line a call in $HOME/stub-calls; and at
+# --forget, first, the history's file as it is then, in
+# $HOME/history-at-forget: Clear history must have written it before.
+if [ "${1:-}" = --forget ]; then
+  /usr/bin/cat -- "$HOME/.local/state/nova/clipboard-history.json" >"$HOME/history-at-forget" 2>&1 || :
+fi
+line=$(basename "$0")
+for word in "$@"; do line="$line $word"; done
+printf '%s\n' "$line" >>"$HOME/stub-calls"
