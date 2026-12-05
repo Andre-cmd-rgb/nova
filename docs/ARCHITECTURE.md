@@ -216,7 +216,7 @@ A theme is a directory with a `colors.toml` palette (flat `key = "value"` lines)
 - an `icons.theme`: the icon set it was made with, used when that set is installed, Adwaita otherwise;
 - a per-app file that replaces a template.
 
-Nova's themes live in `/usr/share/nova/themes/`. A theme of the same name in `~/.config/nova/themes/` overrides it file by file. Only a theme's folders and regular files are copied (`fsutil::copy_tree`): a link in it is left out, with a warning. It could name any file of the user's, an SSH key, which the theme would then carry into GTK's folders, which Flatpak apps are shown.
+Nova's themes live in `/usr/share/nova/themes/`. A theme of the same name in `~/.config/nova/themes/` overrides it file by file. Only a theme's folders and regular files are copied (`fsutil::copy_tree`): a link in it is left out, with a warning. It could name any file of the user's, an SSH key, which the theme would then carry into GTK's folders, which Flatpak apps are shown. Its `colors.toml` alone is read through a link (home-manager, and stow with `--no-folding`, make each file of a theme one), as the theme list reads it, and the theme is rendered from the palette as `nova-theme` reads it (`Palette::to_toml`), never from the bytes the link names: of such a file, no more than its colors reaches the theme.
 
 ### `nova theme set <name>`
 

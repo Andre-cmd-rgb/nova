@@ -65,10 +65,12 @@ pub fn remove_if_present(path: &Path) -> io::Result<()> {
 /// Copies the files of `src` into `dst`, recursively, replacing files that
 /// exist. Only folders and regular files are copied, each opened without
 /// following a link: a link is left out, with a word (none for one that
-/// leads nowhere), and so is anything else. A theme's file that is a link
-/// could name any file of the user's, an SSH key, which the theme would then
-/// carry where others read it: GTK's folders, which Flatpak apps are shown.
-pub fn copy_tree(src: &Path, dst: &Path) -> Result<()> {
+/// leads nowhere, or for one of the names in `staged`, files at the top of
+/// `src` the caller stages itself), and so is anything else. A theme's file
+/// that is a link could name any file of the user's, an SSH key, which the
+/// theme would then carry where others read it: GTK's folders, which
+/// Flatpak apps are shown.
+pub fn copy_tree(src: &Path, dst: &Path, staged: &[&str]) -> Result<()> {
     fs::create_dir_all(dst).context(dst.display())?;
     for entry in fs::read_dir(src).context(src.display())? {
         let entry = entry.context(src.display())?;
@@ -76,14 +78,15 @@ pub fn copy_tree(src: &Path, dst: &Path) -> Result<()> {
         let to = dst.join(entry.file_name());
         let kind = entry.file_type().context(from.display())?;
         if kind.is_symlink() {
-            if fs::metadata(&from).is_ok() {
+            let quiet = staged.iter().any(|name| entry.file_name() == *name);
+            if !quiet && fs::metadata(&from).is_ok() {
                 eprintln!(
                     "nova-theme: {}: a link, which is not followed here",
                     from.display()
                 );
             }
         } else if kind.is_dir() {
-            copy_tree(&from, &to)?;
+            copy_tree(&from, &to, &[])?;
         } else if kind.is_file() {
             let mut file = OpenOptions::new()
                 .read(true)
