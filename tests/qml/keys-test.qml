@@ -30,6 +30,11 @@ ShellRoot {
     check(Model.brightnessStep(50, "up-fine") === 51 && Model.brightnessStep(30, "max") === 100 && Model.brightnessStep(30, "min") === 1, "by 1 with Alt, all the way with Shift")
     check(Model.brightnessMore(55, "up") && !Model.brightnessMore(100, "up") && !Model.brightnessMore(1, "down-fine") && !Model.brightnessMore(100, "max"), "a held brightness key stops at either end, and Shift's at once")
     check(Model.backlightPercent("150\n", "600\n") === 25 && Model.backlightPercent("", "600") === -1 && Model.backlightPercent("5", "0") === -1, "a backlight's raw value in percent, or unread")
+    check(Model.isInternal("eDP-1") && Model.isInternal("LVDS-1") && Model.isInternal("DSI-1") && !Model.isInternal("DP-5") && !Model.isInternal("HDMI-A-1") && !Model.isInternal(""), "a laptop's own panel by its connector")
+    check(Model.brightnessTarget("DP-5", ["eDP-1", "DP-5"]) === "DP-5" && Model.brightnessTarget("eDP-1", ["eDP-1", "DP-5"]) === "eDP-1", "the brightness keys act on the focused display")
+    check(Model.brightnessTarget("", ["DP-5"]) === "DP-5" && Model.brightnessTarget("eDP-1", ["DP-5"]) === "DP-5", "a focus Quickshell lost, or a panel gone dark with the lid: the one display in use, not the panel's backlight")
+    check(Model.brightnessTarget("DP-9", ["DP-5", "eDP-1"]) === "eDP-1" && Model.brightnessTarget("", ["DP-5", "HDMI-A-1"]) === "DP-5", "else the laptop's panel among them, or the first")
+    check(Model.brightnessTarget("eDP-1", []) === "eDP-1" && Model.brightnessTarget(null, []) === "", "with no display known, the focused one as named")
     check(Model.ddcStep("up") === "+5%" && Model.ddcStep("down-fine") === "1%-" && Model.ddcStep("min") === "1%", "an external display's step, as nova-brightness-display-ddc takes it")
 
     check(Model.micLight({ muted: true }) === "on" && Model.micLight({ muted: false }) === "off", "the microphone's light lit while it is muted, dark while it is not")
