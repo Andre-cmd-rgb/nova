@@ -463,7 +463,7 @@ secure_boot() { # 0|1
 }
 
 @test "stick_lacks: what pacman cannot find in the stick's repository alone" {
-  command -v pacman >/dev/null && command -v bsdtar >/dev/null || skip "no pacman or bsdtar"
+  command -v pacman >/dev/null && command -v bsdtar >/dev/null || needs "pacman and bsdtar"
   LOG=$SCRATCH/log
   mkdir -p "$NOVA_OFFLINE_REPO" "$SCRATCH/db"
   local name

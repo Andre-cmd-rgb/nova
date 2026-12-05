@@ -15,7 +15,7 @@ setup_file() {
 setup() {
   setup_scratch
   MIGRATE=${CARGO_TARGET_DIR:-$REPO_ROOT/target}/debug/nova-keyring-migrate
-  [[ -x $MIGRATE ]] || skip "needs cargo, to build nova-keyring-migrate"
+  [[ -x $MIGRATE ]] || needs "cargo, to build nova-keyring-migrate"
   export HOME=$SCRATCH/home
   export XDG_DATA_HOME=$HOME/.local/share XDG_STATE_HOME=$HOME/.local/state XDG_RUNTIME_DIR=$SCRATCH/run
   mkdir -p "$XDG_DATA_HOME/keyrings" "$XDG_STATE_HOME/nova"

@@ -229,10 +229,7 @@ terminated() { grep '^loginctl \(terminate\|kill\)-' "$CALLS" || true; }
 }
 
 @test "the unit hands the guard none of its test seams, whatever the session's environment has" {
-  if [[ ! -x /usr/lib/systemd/systemd ]]; then
-    [[ -z ${NOVA_STRICT_TESTS:-} ]] || return 1
-    skip "needs systemd"
-  fi
+  [[ -x /usr/lib/systemd/systemd ]] || needs systemd
   # Every seam the script reads.
   seams=$(grep -oE 'NOVA_SESSION_GUARD_[A-Z_]+' "$REPO_ROOT/data/session/bin/nova-session-guard" | sort -u)
   [ -n "$seams" ]
@@ -246,11 +243,10 @@ terminated() { grep '^loginctl \(terminate\|kill\)-' "$CALLS" || true; }
   if ! env -i HOME="$SCRATCH" XDG_RUNTIME_DIR="$XDG_RUNTIME_DIR" SYSTEMD_UNIT_PATH="$units" \
     timeout 30 /usr/lib/systemd/systemd --test --user --unit=nova-session-guard.service --no-pager >"$SCRATCH/transaction" 2>"$SCRATCH/systemd.log" ||
     ! grep -q $'^\t→ Unit nova-session-guard.service:' "$SCRATCH/transaction"; then
-    if [[ -n ${NOVA_STRICT_TESTS:-} ]]; then
-      cat "$SCRATCH/systemd.log"
-      return 1
-    fi
-    skip "systemd cannot make a test run here, or prints it differently"
+    # What systemd said, for a run that fails here (CI's, as
+    # NOVA_STRICT_TESTS has it); a skip shows none.
+    cat "$SCRATCH/systemd.log" >&2
+    needs "a systemd that makes a test run here, and prints it as this reads it"
   fi
   unset=$(awk '
     $2 == "Unit" && NF == 3 { here = ($3 == "nova-session-guard.service:") }

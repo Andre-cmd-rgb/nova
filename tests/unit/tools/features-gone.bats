@@ -51,9 +51,7 @@ CARRY=(
 # find nothing and pass without having looked: skipped there, and a failure
 # where every test must run (CI's NOVA_STRICT_TESTS).
 setup() {
-  git -C "$REPO_ROOT" rev-parse --is-inside-work-tree >/dev/null 2>&1 && return 0
-  [[ -z ${NOVA_STRICT_TESTS:-} ]] || { echo "git cannot read $REPO_ROOT" >&2; return 1; }
-  skip "git cannot read the tree"
+  git -C "$REPO_ROOT" rev-parse --is-inside-work-tree >/dev/null 2>&1 || needs "a tree git can read"
 }
 
 # The files, tracked or new, that name <word> in their words or their name.

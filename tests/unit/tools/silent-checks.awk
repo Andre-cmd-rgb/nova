@@ -11,14 +11,20 @@
 #          finds (`fails grep -q …`, test_helper.bash, fails it)
 # Not a check: an && followed by a jump, a skip or a variable set ([ -e "$f"
 # ] && continue, [[ … ]] && found=1), and a failure an || takes to a skip,
-# a failure or a jump (|| skip, fail, false, return, exit, continue, break;
-# not || true or || echo).
+# a failure or a jump (|| skip, needs, fail, false, return, exit, continue,
+# break; not || true or || echo). needs is test_helper.bash's skip, which
+# fails under NOVA_STRICT_TESTS.
 # A file is read as bash reads it, its @test lines as the tests' braces:
 # what is in quotes, a $( ), <( ), ${ }, [[ ]], (( )), a heredoc or a
 # comment is not the test's code. Left alone: an if's or a loop's
 # condition, a function the test defines, `run ! cmd` (run's), and the last
 # statement of a test or of a ( ) subshell, whose status is the test's or
 # the subshell's (set -e ends a test on a subshell that fails).
+# With -v list=skips it prints instead each skip and needs that is a
+# command of a file's code, in a test or not (setup, a helper, a .bash
+# file): "<file>:<line>: skip" or "<file>:<line>: needs", for
+# tests/unit/tools/workflows.bats, which lets a skip run in CI only where it
+# says why.
 # POSIX awk, as the test may run under mawk.
 
 BEGIN { MARK = sprintf("%c", 1) }
@@ -72,7 +78,7 @@ function skeleton(text,   i, c, n, len, word, kind, at) {
       continue
     }
     if (kind == "x") {
-      if (c == "\\") { i++; continue }
+      if (c == "\\") { i++; if (n == "\n") out = out "\v"; continue }
       if (c == "]" && n == "]") { i++; top--; continue }
       if (c == "\047") { push("s"); continue }
       if (c == "\"") { push("d"); continue }
@@ -90,7 +96,7 @@ function skeleton(text,   i, c, n, len, word, kind, at) {
       continue
     }
     if (kind == "e") {
-      if (c == "\\") { i++; continue }
+      if (c == "\\") { i++; if (n == "\n") out = out "\v"; continue }
       if (c == "}") { top--; continue }
       if (c == "\047") { push("s"); continue }
       if (c == "\"") { push("d"); continue }
@@ -99,7 +105,7 @@ function skeleton(text,   i, c, n, len, word, kind, at) {
       continue
     }
     # Code: the file's own (c), or a $( )'s or <( )'s (p), whose ) ends it.
-    if (c == "\\") { i++; if (top == 1) out = out (n == "\n" ? "\v" : "X"); continue }
+    if (c == "\\") { i++; if (n == "\n") out = out "\v"; else if (top == 1) out = out "X"; continue }
     if (c == "\047") { push("s"); if (top == 2) out = out "X"; continue }
     if (c == "$" && n == "\047") { i++; push("D"); if (top == 2) out = out "X"; continue }
     if (c == "\"") { push("d"); if (top == 2) out = out "X"; continue }
@@ -182,8 +188,8 @@ function reset(d) {
 # What comes after && or || that makes the failure on its left no check's:
 # after &&, a step taken only when it holds (a jump, a skip, or a variable
 # set); after ||, a failure taken on purpose (a skip, a failure, a jump).
-function guards(t) { return t ~ /^(continue|break|return|exit|skip)$/ || t ~ /^[A-Za-z_][A-Za-z0-9_]*(\[[^]]*\])?\+?=/ }
-function handles(t) { return t ~ /^(skip|fail|false|return|exit|continue|break)$/ }
+function guards(t) { return t ~ /^(continue|break|return|exit|skip|needs)$/ || t ~ /^[A-Za-z_][A-Za-z0-9_]*(\[[^]]*\])?\+?=/ }
+function handles(t) { return t ~ /^(skip|needs|fail|false|return|exit|continue|break)$/ }
 
 # A finding, kept until its test ends, which prints them in line order.
 function found(line, kind) { nf++; fLine[nf] = line; fKind[nf] = kind }
@@ -213,7 +219,7 @@ function testEnds(   k, j, l, x) {
     for (j = k - 1; j >= 1 && fLine[j] > l; j--) { fLine[j + 1] = fLine[j]; fKind[j + 1] = fKind[j] }
     fLine[j + 1] = l; fKind[j + 1] = x
   }
-  for (k = 1; k <= nf; k++) print file ":" fLine[k] ": " fKind[k]
+  if (list == "") for (k = 1; k <= nf; k++) print file ":" fLine[k] ": " fKind[k]
   nf = 0
   stmts = 0
   inTest = 0
@@ -245,6 +251,10 @@ function closes() {
 }
 
 function token(t, line) {
+  # A skip or needs listed once the next token shows it is no function's
+  # name (needs() { ...).
+  if (pending != "" && t != "(") print pending
+  pending = ""
   if (t == MARK) {
     depth++
     stack[depth] = "T"
@@ -302,6 +312,7 @@ function token(t, line) {
   if (t == "in" && stack[depth] == "case" && mode[depth] == "off") return
 
   # A word of a command, or a command that opens something.
+  if (list == "skips" && cmdpos && (t == "skip" || t == "needs")) pending = file ":" line ": " t
   if (sw[depth] == 0) {
     sStart[depth] = line
     if (t == "!") sNot[depth] = 1
@@ -368,6 +379,8 @@ function read(sk,   i, c, len, line, w, op) {
     w = w c
   }
   if (w != "") token(w, line)
+  if (pending != "") print pending
+  pending = ""
 }
 
 FNR == 1 && NR > 1 { read(skeleton(text)); text = "" }

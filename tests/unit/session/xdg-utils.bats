@@ -11,10 +11,7 @@ load ../test_helper
 
 setup() {
   if ! command -v xdg-settings >/dev/null || ! command -v xdg-mime >/dev/null; then
-    # CI asks for every test (NOVA_STRICT_TESTS): there a skip would pass
-    # what was never run.
-    [[ -z ${NOVA_STRICT_TESTS:-} ]] || { echo "xdg-utils is missing" >&2; return 1; }
-    skip "no xdg-utils"
+    needs xdg-utils
   fi
   setup_scratch
   mkdir -p "$SCRATCH/nova/default" "$SCRATCH/home" "$SCRATCH/bin"

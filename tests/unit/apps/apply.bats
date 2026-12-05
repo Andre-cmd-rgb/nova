@@ -10,8 +10,6 @@ APPLY=$REPO_ROOT/src/apps/bin/nova-apps-apply
 
 setup() {
   setup_scratch
-  # As root the script drops NOVA_ROOT and works on this computer itself.
-  ((EUID != 0)) || skip "run the tests as an ordinary account"
   export CALLS="$SCRATCH/calls" NOVA_ROOT="$SCRATCH/root"
   mkdir -p "$SCRATCH/bin" "$NOVA_ROOT/usr/share/swcatalog/xml" "$NOVA_ROOT/var/lib/pacman/sync" "$NOVA_ROOT/etc/pacman.d"
   : >"$CALLS"

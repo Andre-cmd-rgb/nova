@@ -7,12 +7,7 @@
 load ../test_helper
 
 setup() {
-  if ! command -v cmark-gfm >/dev/null; then
-    # CI asks for every test (NOVA_STRICT_TESTS): there a skip would pass
-    # the site's checks unseen.
-    [[ -z ${NOVA_STRICT_TESTS:-} ]] || { echo "cmark-gfm is missing" >&2; return 1; }
-    skip "needs cmark-gfm (CI has it)"
-  fi
+  command -v cmark-gfm >/dev/null || needs cmark-gfm
   setup_scratch
   mkdir -p "$SCRATCH/repo/tools" "$SCRATCH/repo/theme" "$SCRATCH/repo/data/defaults"
   cp -r "$REPO_ROOT/site" "$REPO_ROOT/docs" "$REPO_ROOT/src" "$SCRATCH/repo/"

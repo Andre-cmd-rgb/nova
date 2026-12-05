@@ -13,9 +13,10 @@
 # leaves alone a condition (an if's, a loop's), a function the test
 # defines, `run !`, an && followed by a jump, a skip or a variable set (`[
 # -e "$f" ] && continue`), a failure an || takes to a skip, a failure or a
-# jump (`|| skip`, `|| fail`, `|| false`, `|| return`, `|| exit`, `||
-# continue`, `|| break`; not `|| true`), and the last statement of a test or
-# a ( ) subshell, whose status is the test's or the subshell's.
+# jump (`|| skip`, `|| needs`, `|| fail`, `|| false`, `|| return`, `||
+# exit`, `|| continue`, `|| break`; not `|| true`), and the last statement
+# of a test or a ( ) subshell, whose status is the test's or the
+# subshell's.
 
 load ../test_helper
 
@@ -133,4 +134,52 @@ BATS
     "21: and" "25: not" "28: and" "30: not" "33: and" "34: and" "39: and" | sed "s#^#$SCRATCH/A.bats:#")
   teardown_scratch
   [ "$output" = "$want" ]
+}
+
+# The same reader lists each skip and needs (-v list=skips) for
+# workflows.bats, which lets a test skip in CI only where it says why: one in
+# a helper, setup or a case's branch as well as a test's own, and no word in
+# quotes, a heredoc or a comment, a variable's name or a function's. needs,
+# which fails under NOVA_STRICT_TESTS, is a skip to the silent-check check
+# too (26). Lines continued in a $( ) or a [[ ]] (8, 10) still count.
+@test "the skip list finds each skip and needs a file runs, at its line, and nothing else" {
+  setup_scratch
+  sed 's/^TEST /@test /' >"$SCRATCH/B.bats" <<'BATS'
+#!/usr/bin/env bats
+
+needs() {
+  command -v a >/dev/null && command -v b >/dev/null || needs "a and b"
+}
+
+setup() {
+  x=$(printf '%s' \
+    a)
+  [[ -n $x && \
+    -n $x ]] || skip "no x"
+  case $x in
+    a) ;;
+    *) needs "an a" ;;
+  esac
+}
+
+TEST "neither in quotes, a heredoc, a comment, a name or a variable" {
+  echo "skip this" 'needs that' # skip
+  cat <<'EOF'
+skip
+needs
+EOF
+  local skip=1 needs
+  NOVA_BOOT_CHECK=skip run true
+  command -v a >/dev/null && command -v b >/dev/null || needs "a and b"
+  [ "$skip" = 1 ] && [ -n "$x" ]
+  if [ -z "$x" ]; then needs x; else skip "x is set"; fi
+}
+BATS
+  run awk -v list=skips -f "$BATS_TEST_DIRNAME/silent-checks.awk" "$SCRATCH/B.bats"
+  local want
+  want=$(printf '%s\n' "4: needs" "11: skip" "14: needs" "26: needs" "28: needs" "28: skip" | sed "s#^#$SCRATCH/B.bats:#")
+  [ "$output" = "$want" ]
+  run awk -f "$BATS_TEST_DIRNAME/silent-checks.awk" "$SCRATCH/B.bats"
+  teardown_scratch
+  [ "$output" = "$SCRATCH/B.bats:27: and" ]
 }

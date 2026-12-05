@@ -18,9 +18,9 @@ setup_file() {
 setup() {
   setup_scratch
   LIB=${CARGO_TARGET_DIR:-$REPO_ROOT/target}/debug/libnova_shell_alloc.so
-  [[ -f $LIB ]] || skip "needs cargo, to build the library"
-  QS=$(command -v quickshell) || skip "needs Quickshell"
-  ldd "$QS" | grep -q libjemalloc || skip "this Quickshell is not built with jemalloc"
+  [[ -f $LIB ]] || needs "cargo, to build the library"
+  QS=$(command -v quickshell) || needs Quickshell
+  ldd "$QS" | grep -q libjemalloc || needs "a Quickshell built with jemalloc"
   mkdir -p "$SCRATCH/home" "$SCRATCH/shell"
 }
 

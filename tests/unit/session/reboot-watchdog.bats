@@ -15,7 +15,7 @@ setup() {
 teardown() { teardown_scratch; }
 
 @test "the restart watchdog is off, in the config systemd reads" {
-  command -v systemd-analyze >/dev/null || skip "no systemd-analyze"
+  command -v systemd-analyze >/dev/null || needs systemd-analyze
   run systemd-analyze cat-config --root="$SCRATCH/root" systemd/system.conf
   [ "$status" -eq 0 ]
   [[ $output == *"/usr/lib/systemd/system.conf.d/10-nova.conf"* ]]

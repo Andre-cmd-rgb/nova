@@ -18,10 +18,7 @@ setup_file() {
 
 setup() {
   setup_scratch
-  if [[ ! -x /usr/lib/systemd/systemd ]]; then
-    [[ -z ${NOVA_STRICT_TESTS:-} ]] || return 1
-    skip "needs systemd"
-  fi
+  [[ -x /usr/lib/systemd/systemd ]] || needs systemd
   units=$ROOT/usr/lib/systemd/user
   # Nova's unit files there: the links that mask an autostart entry, the
   # .wants links and the drop-in folders aside.
@@ -43,11 +40,10 @@ teardown() { teardown_scratch; }
   if ! env -i HOME="$SCRATCH" XDG_RUNTIME_DIR="$XDG_RUNTIME_DIR" SYSTEMD_UNIT_PATH="$units:$standins" \
     timeout 30 /usr/lib/systemd/systemd --test --user --unit=the-test.target --no-pager >"$SCRATCH/transaction" 2>"$SCRATCH/systemd.log" ||
     ! grep -q $'^\t→ Unit the-test.target:' "$SCRATCH/transaction"; then
-    if [[ -n ${NOVA_STRICT_TESTS:-} ]]; then
-      cat "$SCRATCH/systemd.log"
-      return 1
-    fi
-    skip "systemd cannot make a test run here, or prints it differently"
+    # What systemd said, for a run that fails here (CI's, as
+    # NOVA_STRICT_TESTS has it); a skip shows none.
+    cat "$SCRATCH/systemd.log" >&2
+    needs "a systemd that makes a test run here, and prints it as this reads it"
   fi
   # A unit's block starts with a tab, an arrow and "Unit <name>:"; its
   # conditions are indented by two tabs.

@@ -9,11 +9,7 @@ load ../test_helper
 needs_tools() {
   local tool
   for tool in rsvg-convert xcursorgen hyprcursor-util bsdtar; do
-    command -v "$tool" >/dev/null && continue
-    # CI asks for every test (NOVA_STRICT_TESTS): there a skip would pass
-    # the theme's checks unseen.
-    [[ -z ${NOVA_STRICT_TESTS:-} ]] || { echo "$tool is missing" >&2; return 1; }
-    skip "needs $tool (CI has it)"
+    command -v "$tool" >/dev/null || needs "$tool"
   done
 }
 

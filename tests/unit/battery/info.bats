@@ -17,7 +17,7 @@ setup_file() {
 }
 
 setup() {
-  [[ -z ${NOVA_BATTERY_UNBUILT:-} ]] || skip "needs cargo, to build nova-battery-info"
+  [[ -z ${NOVA_BATTERY_UNBUILT:-} ]] || needs "cargo, to build nova-battery-info"
   setup_scratch
   export NOVA_POWER_SUPPLY="$SCRATCH/power_supply"
   BAT=$NOVA_POWER_SUPPLY/BAT0

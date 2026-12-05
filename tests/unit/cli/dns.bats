@@ -97,7 +97,6 @@ STUB
 }
 
 @test "the unprivileged command delegates once to the packaged DNS helper" {
-  ((EUID != 0)) || skip 'the wrapper is an unprivileged entry point'
   mkdir -p "$SCRATCH/bin"
   cat >"$SCRATCH/bin/pkexec" <<'STUB'
 #!/bin/bash

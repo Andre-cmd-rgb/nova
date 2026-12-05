@@ -279,7 +279,7 @@ STUB
 }
 
 @test "the sudoers drop-in parses, and names the PAM service Nova ships" {
-  command -v visudo >/dev/null || skip "sudo is not installed"
+  command -v visudo >/dev/null || needs "sudo's visudo"
   visudo -cqf "$SUDOERS"
   grep -qx 'Defaults pam_service=nova-sudo, pam_login_service=nova-sudo' "$SUDOERS"
   [ -f "$PAM/nova-sudo" ]

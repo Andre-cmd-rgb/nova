@@ -245,13 +245,7 @@ modules_hook() { # pre|post running-release
   (export KVER=$2 && eval "$exec") 2>/dev/null
 }
 
-need_rsync() {
-  command -v rsync >/dev/null && return 0
-  # CI asks for every test (NOVA_STRICT_TESTS): there a skip would pass what
-  # was never run.
-  [[ -z ${NOVA_STRICT_TESTS:-} ]] || { echo "rsync is missing" >&2; return 1; }
-  skip "no rsync"
-}
+need_rsync() { command -v rsync >/dev/null || needs rsync; }
 
 # A build's package, as far as its folder in /usr/lib/modules goes: the
 # image, its pkgbase, two modules and one only this build has, each saying

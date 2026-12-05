@@ -298,7 +298,7 @@ Gdk/UnscaledDPI 98304' ]
 }
 
 @test "once it runs, xsettingsd and the resources go through the socket it opens for its settings" {
-  command -v socat >/dev/null || skip "no socat"
+  command -v socat >/dev/null || needs socat
   displays eDP-1:2
   mkdir -p "$XDG_RUNTIME_DIR/nova"
   # Written while it slept.

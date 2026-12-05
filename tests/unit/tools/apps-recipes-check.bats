@@ -11,7 +11,7 @@ check=$REPO_ROOT/tools/apps-recipes-check
 
 setup() {
   setup_scratch
-  command -v pacman >/dev/null && command -v bsdtar >/dev/null || skip "no pacman or bsdtar"
+  command -v pacman >/dev/null && command -v bsdtar >/dev/null || needs "pacman and bsdtar"
   mkdir -p "$SCRATCH/db/sync" "$SCRATCH/repo" "$SCRATCH/swcatalog/xml"
   # The front page: the apps the featured file names, each a package of the
   # same name; the catalog program sees nothing else (env -i).

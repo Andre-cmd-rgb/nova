@@ -9,10 +9,7 @@ load ../test_helper
 
 setup() {
   setup_scratch
-  if [[ ! -x /usr/lib/systemd/systemd ]]; then
-    [[ -z ${NOVA_STRICT_TESTS:-} ]] || return 1
-    skip "needs systemd"
-  fi
+  [[ -x /usr/lib/systemd/systemd ]] || needs systemd
   units=$SCRATCH/units
   mkdir -p "$units/graphical-session.target.wants" "$units/app-.service.d" "$SCRATCH/run"
   chmod 700 "$SCRATCH/run"
@@ -36,13 +33,10 @@ ordering_of() { # unit other
   if ! transaction=$(env -i HOME="$SCRATCH" XDG_RUNTIME_DIR="$SCRATCH/run" SYSTEMD_UNIT_PATH="$units" \
     timeout 30 /usr/lib/systemd/systemd --test --user --unit="$1" --no-pager 2>"$SCRATCH/systemd.log") ||
     [[ $transaction != *"Unit $1:"* ]]; then
-    # CI asks for the check (NOVA_STRICT_TESTS): there a skip would
-    # pass it unseen.
-    if [[ -n ${NOVA_STRICT_TESTS:-} ]]; then
-      cat "$SCRATCH/systemd.log"
-      return 1
-    fi
-    skip "systemd cannot make a test run here, or prints it differently"
+    # What systemd said, for a run that fails here (CI's, as
+    # NOVA_STRICT_TESTS has it); a skip shows none.
+    cat "$SCRATCH/systemd.log" >&2
+    needs "a systemd that makes a test run here, and prints it as this reads it"
   fi
   # systemd breaks a cycle by dropping a job and says so; the orderings stay
   # in what it prints.

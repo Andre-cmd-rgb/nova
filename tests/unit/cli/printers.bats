@@ -163,7 +163,6 @@ two_printers() {
 }
 
 @test "without the rights, adding, removing, pausing and looking for printers say so and run nothing" {
-  [ "$EUID" -ne 0 ] || skip "root may"
   groups_are 'andre audio'
   local words
   for words in "add Office ipp://x/ everywhere" "remove Office" "pause Office" "resume Office" "discover" "drivers"; do

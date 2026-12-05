@@ -16,7 +16,7 @@ setup_file() {
 setup() {
   setup_scratch
   helper=${CARGO_TARGET_DIR:-$REPO_ROOT/target}/debug/nova-password-change
-  [[ -x $helper ]] || skip "needs cargo, to build nova-password-change"
+  [[ -x $helper ]] || needs "cargo, to build nova-password-change"
   mkdir "$SCRATCH/bin"
   export PATH="$SCRATCH/bin:$PATH" ARGV_LOG="$SCRATCH/arguments" NOVA_PASSWD="$SCRATCH/bin/passwd"
   cat >"$SCRATCH/bin/passwd" <<'STUB'

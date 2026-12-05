@@ -293,7 +293,7 @@ EOF
   [ "$status" -eq 0 ]
   case ${account##*/} in
     bash) [ "$(evaluated "$output" NOVA_TEST_OK)" = 1 ] ;;
-    *) skip "this account's login shell is ${account##*/}, which does not read ~/.bash_profile" ;;
+    *) needs "an account whose login shell is bash, not ${account##*/}, which does not read ~/.bash_profile" ;;
   esac
 }
 

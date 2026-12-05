@@ -19,7 +19,7 @@ setup_file() {
 setup() {
   setup_scratch
   REPORT=${CARGO_TARGET_DIR:-$REPO_ROOT/target}/debug/nova-sleep-report
-  [[ -x $REPORT ]] || skip "needs cargo, to build nova-sleep-report"
+  [[ -x $REPORT ]] || needs "cargo, to build nova-sleep-report"
   fake_computer
   # Times as UTC, whatever the computer running the tests is set to.
   export TZ=UTC

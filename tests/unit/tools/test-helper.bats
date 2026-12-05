@@ -16,3 +16,27 @@ load ../test_helper
   [ "$status" -ne 0 ]
   [[ $output == *"do not run as root"* ]]
 }
+
+# needs: a test whose tool is missing is skipped, saying what it needs, but
+# fails under NOVA_STRICT_TESTS, as CI runs the tests, where a skip would
+# pass what never ran; from a function called in an if as well, where set -e
+# would let a failed return go by.
+@test "needs skips a test, saying what it needs, and fails it under NOVA_STRICT_TESTS" {
+  setup_scratch
+  cat >"$SCRATCH/needs.bats" <<BATS
+#!/usr/bin/env bats
+load $REPO_ROOT/tests/unit/test_helper
+missing() { false || needs "a tool"; }
+@test "x" { false || needs "a tool"; }
+@test "y" { if missing; then true; fi; }
+BATS
+  run env -u NOVA_STRICT_TESTS bats "$SCRATCH/needs.bats" </dev/null
+  [ "$status" -eq 0 ]
+  [ "$output" = "1..2
+ok 1 x # skip needs a tool
+ok 2 y # skip needs a tool" ]
+  run env NOVA_STRICT_TESTS=1 bats "$SCRATCH/needs.bats" </dev/null
+  teardown_scratch
+  [ "$status" -eq 1 ]
+  [[ $output == *"not ok 1 x"*"needs a tool, which CI has"*"not ok 2 y"*"needs a tool, which CI has"* ]]
+}

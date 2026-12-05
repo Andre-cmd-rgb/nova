@@ -220,8 +220,8 @@ VIA=0660ff0961a1010962150026ff009508750881020963150026ff00950875089102c0
 }
 
 @test "the rule: udev reads it" {
-  command -v udevadm >/dev/null || skip "no udevadm here"
-  udevadm verify --help >/dev/null 2>&1 || skip "this udevadm has no verify"
+  command -v udevadm >/dev/null || needs udevadm
+  udevadm verify --help >/dev/null 2>&1 || needs "udevadm verify (systemd 253 or later)"
   run udevadm verify "$RULES"
   [ "$status" -eq 0 ]
 }

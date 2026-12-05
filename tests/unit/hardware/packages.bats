@@ -281,7 +281,7 @@ p1() {
 # the same transaction, it takes those. Real pacman, on package lists of the
 # test's own.
 @test "with the drivers beside it, pacman resolves Steam to them and pulls no NVIDIA package" {
-  [[ -n $REAL_PACMAN ]] || skip "no pacman"
+  [[ -n $REAL_PACMAN ]] || needs pacman
   local db=$SCRATCH/db sync=$SCRATCH/sync
   mkdir -p "$db/local" "$db/sync" "$sync"
   fake() { # name provides depends

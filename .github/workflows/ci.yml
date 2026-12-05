@@ -171,9 +171,10 @@ jobs:
           sudo -u builder -H cargo clippy --locked --workspace --all-targets -- -D warnings
           sudo -u builder -H cargo test --locked --workspace
 
-      # NOVA_STRICT_TESTS: a test whose tool is missing fails here rather than
-      # skips: the session's unit order, checked with systemd itself
-      # (tests/unit/session/unit-order.bats), and the site's build, with
+      # NOVA_STRICT_TESTS: a test that needs what this machine lacks (a tool,
+      # a program built from Nova's Rust; test_helper.bash's needs) fails here
+      # rather than skips: the session's unit order, checked with systemd
+      # itself (tests/unit/session/unit-order.bats), the site's build, with
       # cmark-gfm (tests/unit/tools/build-site.bats). Each such test, and the
       # packages the Tools step installs for it, is listed in
       # tests/unit/tools/workflows.bats.

@@ -8,8 +8,6 @@ load ../test_helper
 
 setup() {
   setup_scratch
-  # As root the script drops NOVA_ROOT and works on this computer itself.
-  ((EUID != 0)) || skip "run the tests as an ordinary account"
   export NOVA_ROOT=$SCRATCH/root
   kver=7.2.11-arch-nova
   kernel "$kver" linux-nova

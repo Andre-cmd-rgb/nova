@@ -136,7 +136,7 @@ STUB
 # Quickshell a release ships (packaging/quickshell).
 @test "Quickshell itself takes the launcher's flags: its levels in the journal, no debug lines of its own in its log" {
   local qs
-  qs=$(PATH=${PATH#"$SCRATCH/bin:"} command -v quickshell) || skip "needs Quickshell"
+  qs=$(PATH=${PATH#"$SCRATCH/bin:"} command -v quickshell) || needs Quickshell
   rm "$SCRATCH/bin/quickshell" "$NOVA_SHELL_ALLOC"
   ln -s "$qs" "$SCRATCH/bin/quickshell"
   mkdir -p "$NOVA_PATH/shell" "$SCRATCH/home"

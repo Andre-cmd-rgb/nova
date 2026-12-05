@@ -11,10 +11,7 @@ load ../test_helper
 
 setup() {
   if ! command -v gio >/dev/null || ! command -v update-desktop-database >/dev/null || [[ ! -e /usr/share/mime/mime.cache ]]; then
-    # CI asks for every test (NOVA_STRICT_TESTS): there a skip would pass
-    # what was never run.
-    [[ -z ${NOVA_STRICT_TESTS:-} ]] || { echo "gio, desktop-file-utils or shared-mime-info is missing" >&2; return 1; }
-    skip "no gio, update-desktop-database or MIME database"
+    needs "gio, update-desktop-database and the MIME database"
   fi
   setup_scratch
   mkdir -p "$SCRATCH/share/applications" "$SCRATCH/config" "$SCRATCH/home" "$SCRATCH/data" "$SCRATCH/bin"

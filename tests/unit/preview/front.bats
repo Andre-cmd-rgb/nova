@@ -17,9 +17,9 @@ setup_file() {
 
 setup() {
   setup_scratch
-  command -v dbus-run-session >/dev/null || skip "needs dbus-run-session"
+  command -v dbus-run-session >/dev/null || needs dbus-run-session
   PREVIEWER=${CARGO_TARGET_DIR:-$REPO_ROOT/target}/debug/nova-previewer
-  [[ -x $PREVIEWER ]] || skip "needs cargo, to build nova-previewer"
+  [[ -x $PREVIEWER ]] || needs "cargo, to build nova-previewer"
   export SHELL_LOG=$SCRATCH/shell.log
   mkdir -p "$SCRATCH/bin" "$SCRATCH/files"
   cat >"$SCRATCH/bin/nova-shell" <<'EOF'

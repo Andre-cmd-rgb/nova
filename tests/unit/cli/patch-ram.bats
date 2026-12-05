@@ -589,7 +589,6 @@ EOF
 }
 
 @test "a list the firmware will not let go of keeps its mark against a stray rm" {
-  (($(id -u))) || skip "root removes it whatever the folder's mode"
   firmware_list 'memmap=4K$0x65c5f4000'
   chmod a-w "$NOVA_SYS/firmware/efi/efivars"
   run apply remove ram

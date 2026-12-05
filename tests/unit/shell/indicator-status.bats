@@ -37,7 +37,7 @@ setup_file() {
 status_of() { # plugin
   local cli=$REPO_ROOT/src/shell/plugins/$1/bin/$1
   if [[ $1 == batterylife ]]; then
-    [[ -z ${NOVA_BATTERY_UNBUILT:-} ]] || skip "needs cargo, to build nova-battery"
+    [[ -z ${NOVA_BATTERY_UNBUILT:-} ]] || needs "cargo, to build nova-battery"
     cli=${CARGO_TARGET_DIR:-$REPO_ROOT/target}/debug/nova-battery
   fi
   run "$cli" indicator

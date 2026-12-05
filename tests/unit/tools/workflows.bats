@@ -112,28 +112,46 @@ YML
   [ "$output" = "$SCRATCH/w.yml:12: late:      - run: tools/kernel-version-check unbuilt \"\$REF\"" ]
 }
 
-# The tests that fail under CI's NOVA_STRICT_TESTS where a tool is missing,
-# rather than skip, and the packages that bring their tools. CI's check job
-# installs each one, or its image has it already. env-d.bats ran uwsm's own
-# prepare-env.sh only where uwsm was, and CI had none: the test skipped
-# there and passed what was never run. A test that reads NOVA_STRICT_TESTS
-# needs a line here, and its packages in CI's Tools step.
+# The tests that fail under CI's NOVA_STRICT_TESTS where what they need is
+# missing, rather than skip (test_helper.bash's needs), and the packages
+# that bring it. CI's check job installs each one, or its image has it
+# already. env-d.bats ran uwsm's own prepare-env.sh only where uwsm was, and
+# CI had none: the test skipped there and passed what was never run. A file
+# that calls needs, or reads NOVA_STRICT_TESTS, needs a line here, and its
+# packages in CI's Tools step.
 STRICT_TESTS=(
+  "tests/unit/battery/info.bats|rust"
+  "tests/unit/cli/launch-shell.bats|quickshell"
+  "tests/unit/cli/x11-scale.bats|socat"
+  "tests/unit/hardware/hid-config.bats|systemd" # udevadm
+  "tests/unit/hardware/packages.bats|pacman"
+  "tests/unit/hardware/udev.bats|systemd"
+  "tests/unit/installer/install.bats|pacman libarchive"
   "tests/unit/packaging/linux-nova-release.bats|rsync"
+  "tests/unit/preview/front.bats|dbus rust" # dbus-run-session, and cargo
   "tests/unit/session/env-d.bats|uwsm"
+  "tests/unit/session/keyring-migrate.bats|rust"
   "tests/unit/session/mime.bats|glib2 gtk3 shared-mime-info" # gtk3 brings desktop-file-utils
+  "tests/unit/session/pam.bats|sudo"
+  "tests/unit/session/password-change.bats|rust"
+  "tests/unit/session/reboot-watchdog.bats|systemd"
   "tests/unit/session/responsive.bats|systemd"
   "tests/unit/session/session-guard.bats|systemd"
+  "tests/unit/session/session-profile.bats|bash" # useradd's login shell, builder's
   "tests/unit/session/system-account.bats|systemd"
   "tests/unit/session/unit-order.bats|systemd"
   "tests/unit/session/xdg-utils.bats|xdg-utils"
+  "tests/unit/shell/alloc.bats|rust quickshell" # quickshell links jemalloc
+  "tests/unit/shell/indicator-status.bats|rust"
+  "tests/unit/sleep/report.bats|rust"
   "tests/unit/theme/cursor.bats|librsvg xorg-xcursorgen hyprcursor libarchive"
+  "tests/unit/tools/apps-recipes-check.bats|pacman libarchive"
   "tests/unit/tools/build-site.bats|cmark-gfm"
   "tests/unit/tools/features-gone.bats|git"
 )
-# What archlinux:base-devel has before the Tools step: base's systemd, and
-# pacman's libarchive (bsdtar).
-IMAGE_PACKAGES='systemd libarchive'
+# What archlinux:base-devel has before the Tools step: base's systemd, bash
+# and pacman, and pacman's libarchive (bsdtar).
+IMAGE_PACKAGES='systemd bash pacman libarchive'
 
 # The packages ci.yml's Tools step installs, a line each.
 ci_packages() {
@@ -141,22 +159,35 @@ ci_packages() {
     tr -s ' \\' '\n\n' | grep -vxE '(pacman|-Syu|--[a-z]+)?'
 }
 
+# The files under tests whose skips go through needs, read as bash reads
+# them (silent-checks.awk), or that read NOVA_STRICT_TESTS themselves (its
+# value, not a word about it or a setting of it), a line each.
+strict_files() {
+  (
+    cd "$REPO_ROOT"
+    find tests \( -name '*.bats' -o -name '*.bash' \) -print0 | LC_ALL=C sort -z |
+      xargs -0 awk -v list=skips -f tests/unit/tools/silent-checks.awk | sed -n 's/:[0-9]*: needs$//p'
+    grep -rlE --include='*.bats' '\$\{?NOVA_STRICT_TESTS' tests
+  ) | LC_ALL=C sort -u
+}
+
 @test "CI installs the tools of every test that fails there rather than skips" {
-  local line file package installed listed=' ' bad=()
+  local line file package installed strict listed=' ' bad=()
   installed=" $(ci_packages | tr '\n' ' ') $IMAGE_PACKAGES "
+  strict=" $(strict_files | tr '\n' ' ') "
   # The list read is the right one, and CI runs the tests strictly.
   [[ $installed == *" bats "* && $installed == *" shellcheck "* ]]
   grep -q 'env NOVA_STRICT_TESTS=1 make test' "$REPO_ROOT/.github/workflows/ci.yml"
   for line in "${STRICT_TESTS[@]}"; do
     file=${line%%|*}
     listed+="$file "
-    grep -q NOVA_STRICT_TESTS "$REPO_ROOT/$file" || bad+=("$file skips in CI too: it does not read NOVA_STRICT_TESTS")
+    [[ $strict == *" $file "* ]] || bad+=("$file skips in CI too: it calls no needs, and does not read NOVA_STRICT_TESTS")
     for package in ${line#*|}; do
       [[ $installed == *" $package "* ]] || bad+=("$file needs $package, which CI does not install")
     done
   done
-  for file in $(cd "$REPO_ROOT" && grep -rl --include='*.bats' NOVA_STRICT_TESTS tests | grep -vx tests/unit/tools/workflows.bats); do
-    [[ $listed == *" $file "* ]] || bad+=("$file reads NOVA_STRICT_TESTS, and is not listed here with the packages CI installs for it")
+  for file in $strict; do
+    [[ $listed == *" $file "* ]] || bad+=("$file calls needs or reads NOVA_STRICT_TESTS, and is not listed here with the packages CI installs for it")
   done
   ((${#bad[@]} == 0)) || { printf '%s\n' "${bad[@]}" >&2; return 1; }
 }
