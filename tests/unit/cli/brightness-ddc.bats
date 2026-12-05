@@ -19,13 +19,17 @@ setup() {
   mkdir -p "$XDG_RUNTIME_DIR" "$SCRATCH/bin"
   # ddcutil for one screen on bus 14 (or the one in $SCRATCH/bus), which
   # answers on that bus alone, its brightness in $VCP, out of 100.
-  # With $SCRATCH/hang, it never answers, as a monitor or a bus that hangs.
+  # With $SCRATCH/hang, it never answers, as a monitor or a bus that hangs;
+  # $SCRATCH/detect-takes holds the seconds a detect takes.
   cat >"$SCRATCH/bin/ddcutil" <<'EOF'
 #!/bin/bash
 [[ ! -e $SCRATCH/hang ]] || exec /usr/bin/sleep 20
 bus=$(cat "$SCRATCH/bus" 2>/dev/null || echo 14)
 case " $* " in
-  *" detect "*) printf 'Display 1\n   I2C bus:          /dev/i2c-%s\n   DRM connector:    card1-HDMI-A-2\n' "$bus" ;;
+  *" detect "*)
+    [[ ! -e $SCRATCH/detect-takes ]] || /usr/bin/sleep "$(<"$SCRATCH/detect-takes")"
+    printf 'Display 1\n   I2C bus:          /dev/i2c-%s\n   DRM connector:    card1-HDMI-A-2\n' "$bus"
+    ;;
   *" --bus $bus "*"getvcp 10 "*) printf 'VCP 10 C %s 100\n' "$(<"$VCP")" ;;
   *" --bus $bus "*"setvcp 10 "*) [[ ! -e $SCRATCH/set-fails ]] || exit 1; echo "${@: -1}" >"$VCP" ;;
   *) exit 1 ;;
@@ -236,19 +240,35 @@ took() { # since
   ((ms >= 4500 && ms < 8000))
 }
 
-@test "a detect that hangs, as on NVIDIA's path, is given up in about five seconds, and not tried again for a minute" {
+# NVIDIA's driver can take more than five seconds over a detect, every bus
+# in turn, with monitors that answer (recheck 168).
+@test "a detect that takes six seconds, as NVIDIA's can, finds the display" {
   screen "$(ordinary_edid)"
+  echo 6 >"$SCRATCH/detect-takes"
+  echo 30 >"$VCP"
+  run "$ddc" HDMI-A-2
+  [ "$status" -eq 0 ]
+  [ "$output" = 30 ]
+}
+
+# A detect cut off says nothing of the display: it is not kept as one
+# without DDC/CI, and the next press looks again.
+@test "a detect that hangs is given up in about ten seconds, and the next press looks again" {
+  screen "$(ordinary_edid)"
+  log_calls
   touch "$SCRATCH/hang"
   local since=$EPOCHREALTIME ms
   run "$ddc" HDMI-A-2
   ms=$(took "$since")
   [ "$status" -eq 1 ]
   echo "took $ms ms" >&2
-  ((ms >= 4500 && ms < 8000))
-  since=$EPOCHREALTIME
+  ((ms >= 9500 && ms < 13000))
+  rm "$SCRATCH/hang"
+  echo 30 >"$VCP"
   run "$ddc" HDMI-A-2 +5%
-  [ "$status" -eq 1 ]
-  (($(took "$since") < 2000))
+  [ "$status" -eq 0 ]
+  [ "$output" = 35 ]
+  [ "$(asked detect)" = 2 ]
 }
 
 @test "--forget: a display is looked for again at once" {

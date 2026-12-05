@@ -32,7 +32,8 @@ amount=$((10#0${step//[!0-9]/}))
 
 # ddcutil is slow, so what it found is kept, a line in a file for each display:
 #   <bus> <time>         the I2C bus the display is on, found at <time>; or
-#                        "none", no DDC/CI found, not looked for again for a minute
+#                        "none", no DDC/CI found by a detect that answered, not
+#                        looked for again for a minute
 #   <bus> <time> <max>   and the brightness range, read at <time>: trusted for
 #                        ten seconds, for a brightness set as a percentage
 # Keeping it is never worth failing over.
@@ -50,15 +51,17 @@ keep() { # bus [max]
 # ddcutil, given five seconds at most, its output in $said: a monitor or a
 # bus that stops answering (a monitor going to sleep mid-command, a dock
 # unplugged, a stuck driver) would otherwise hold the keys up for as long as
-# ddcutil waits. One that runs out of time sets $hung, and nothing more is
-# asked of ddcutil in this run: the display is not reached, in five seconds
-# whatever was to follow. 1 when it failed.
+# ddcutil waits. A detect is given ten, as it asks every bus in turn, which
+# can take NVIDIA's driver more than five with monitors that answer. One that
+# runs out of time sets $hung, and nothing more is asked of ddcutil in this
+# run: the display is not reached, whatever was to follow. 1 when it failed.
 hung=false
 ddc() {
-  local status=0
+  local status=0 seconds=5
   said=""
   if $hung; then return 1; fi
-  said=$(timeout 5 ddcutil --skip-ddc-checks "$@" 2>/dev/null) || status=$?
+  [[ $1 != detect ]] || seconds=10
+  said=$(timeout "$seconds" ddcutil --skip-ddc-checks "$@" 2>/dev/null) || status=$?
   if ((status == 124)); then hung=true; fi
   return "$status"
 }
@@ -132,7 +135,9 @@ sysfs_bus() {
 # The bus the display is on, in $bus: the one its connector names, or as kept,
 # or as ddcutil detect finds it, where each display's "I2C bus:" line comes
 # before its "DRM connector:" line, cardN-<monitor>. 1 for none. $fresh says
-# whether it was looked for just now, rather than kept from before.
+# whether it was looked for just now, rather than kept from before. A detect
+# that answers without the display is kept as "none"; one cut off is no
+# answer, and the next press looks again.
 find_bus() {
   local was="" since="" line found=""
   bus=""
@@ -150,6 +155,7 @@ find_bus() {
   fi
   if [[ $was == none && $since =~ ^[0-9]+$ ]] && ((now - since < 60)); then return 1; fi
   ddc detect --brief || true
+  if $hung; then return 1; fi
   while read -r line; do
     case $line in
       "I2C bus:"*) found=${line##*/i2c-} ;;

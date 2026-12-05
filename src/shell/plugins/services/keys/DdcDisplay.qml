@@ -47,9 +47,9 @@ QtObject {
   readonly property int most: 4
   readonly property int trusted: 10000
   readonly property int quiet: 2000
-  // Longer than any command takes that ends: the helper's five seconds for a
-  // hung display, with a detect before it on NVIDIA's path.
-  property int limit: 15000
+  // Longer than any command takes that ends: the helper's ten seconds for a
+  // detect on NVIDIA's path, and five for a hung display after it.
+  property int limit: 20000
   // Whether a command runs, or its answer is still to be taken. It is set
   // as the command is begun: a Process says it runs only once it has
   // started, a turn later, and presses can come before that.
