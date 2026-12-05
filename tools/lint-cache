@@ -61,7 +61,7 @@ root=$(cd -- "$(dirname -- "$0")/.." && pwd)
 ALLOWED=$(cat <<'LIST'
 installer/nova-usb	CACHE_ROOT=${XDG_CACHE_HOME:-$USB_HOME/.cache} CACHE_BELOW=nova/usb	the stick's download, gigabytes, which the runtime folder has no room for: each folder entered with no link followed, each file written to a new one of its own; root trusts none of it, but copies the ISO, its .sha256 and .sig into a folder of its own and checks them there (checked_iso)
 src/shell/plugins/panels/network/bin/join-enterprise	edited=$(LC_ALL=C XDG_CACHE_HOME=/dev/null INPUTRC=/dev/null nmcli connection edit uuid "$u" < <(told 8>&- 9>&-) 2>&1) || stop	points nmcli's history at /dev/null, so that nmcli keeps none
-src/theme/src/paths.rs	cache: xdg("XDG_CACHE_HOME", ".cache"),	where an older Nova kept the copies of its wallpaper drawn for the screens (sharp.rs's old_copies), a background naming a file there known as a copy by its path alone; nothing is read, written or removed there
+src/theme/src/paths.rs	cache: xdg("XDG_CACHE_HOME", ".cache"),	where development builds kept the copies of Nova's wallpaper drawn for the screens (sharp.rs's old_copies), a background naming a file there known as a copy by its path alone; nothing is read, written or removed there
 data/session/fontconfig/fonts.conf	<description>Nova's session: fontconfig's own settings, the user's font cache out of ~/.cache</description>	fontconfig's name for this file (fc-conflist shows it), which says the caches are kept out of the cache
 data/session/fontconfig/fonts.conf	~/.cache/fontconfig, where any app can write, and so can a Flatpak given	a comment (XML's, which this lint reads as a line): why the caches are kept out of the cache
 data/session/fontconfig/fonts.conf	in ~/.cache/fontconfig is neither read nor removed.	a comment: what older releases left in the cache stays unread
@@ -76,13 +76,13 @@ src/theme/tests/cli.rs	let cache = s.root.join("home/.cache/nova/adaptive");	a t
 src/theme/tests/cli.rs	fs::create_dir_all(s.root.join("home/.cache")).unwrap();	a test: a link the user made at ~/.cache/nova, which the picker writes nothing through
 src/theme/tests/cli.rs	std::os::unix::fs::symlink(&disk, s.root.join("home/.cache/nova")).unwrap();	a test: a link the user made at ~/.cache/nova, which the picker writes nothing through
 src/theme/tests/cli.rs	assert!(!shown.starts_with(s.root.join("home/.cache")), "{asked}");	a test: the preview shown is not in the cache, whose folder was refused
-src/theme/src/sharp.rs	paths.cache.join("wallpapers")	where an older Nova kept the copies of its wallpaper: a background naming a file there is known as a copy by its path alone, never looked at, and drawn again in the state folder
+src/theme/src/sharp.rs	paths.cache.join("wallpapers")	where development builds kept the copies of Nova's wallpaper: a background naming a file there is known as a copy by its path alone, never looked at, and drawn again in the state folder
 src/theme/tests/cli.rs	let cache = s.root.join("home/.cache/nova/adaptive");	a test: colours an app wrote where an older Nova kept the adaptive theme's, which are not read
 src/theme/tests/cli.rs	let cache = s.root.join("home/.cache/nova");	a test: links an app put in the cache at the folders the pickers kept there, through which nothing is deleted
 src/theme/tests/cli.rs	fs::create_dir_all(s.root.join("home/.cache")).unwrap();	a test: a link an app made at ~/.cache/nova, through which no copy of the wallpaper is drawn or pruned
 src/theme/tests/cli.rs	std::os::unix::fs::symlink(&theirs, s.root.join("home/.cache/nova")).unwrap();	the same test's link
-src/theme/tests/cli.rs	let cache = s.root.join("home/.cache/nova/wallpapers");	a test: a file an app put at a copy's name where an older Nova kept the copies, never shown
-src/theme/tests/cli.rs	let cache = s.root.join("home/.cache/nova/wallpapers");	a test: a copy an older Nova kept in the cache, drawn again in the state folder
+src/theme/tests/cli.rs	let cache = s.root.join("home/.cache/nova/wallpapers");	a test: a file an app put at a copy's name where development builds kept the copies, never shown
+src/theme/tests/cli.rs	let cache = s.root.join("home/.cache/nova/wallpapers");	a test: a copy a development build kept in the cache, drawn again in the state folder
 src/theme/tests/cli.rs	fs::create_dir_all(s.root.join("home/.cache")).unwrap();	a test: a link an app made at ~/.cache/nova, past which the greeter is given the installed picture
 src/theme/tests/cli.rs	std::os::unix::fs::symlink(s.root.join("home/private"), s.root.join("home/.cache/nova"))	the same test's link
 src/theme/tests/cli.rs	.join("home/.cache/nova/wallpapers")	the same test: the copy's path in the cache the link leads through

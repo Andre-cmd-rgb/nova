@@ -32,8 +32,9 @@
 //! make ~/.cache/nova a link to a folder of the user's, which copies were
 //! then drawn into and pruned from, or put a file at the next copy's name,
 //! shown as the background with no card asking. Nothing under ~/.cache is
-//! read, written or removed now. Copies left there by an older Nova stay
-//! (~/.cache/nova may be such a link): a background that still names one is
+//! read, written or removed now. Copies left there by a development build
+//! (until 12-05; no release kept them there) stay, as ~/.cache/nova may be
+//! such a link: a background that still names one is
 //! known by its name as a copy of Nova's wallpaper, never drawn, so the
 //! installed picture is shown at once and the next `sharpen` draws it again
 //! here.
@@ -86,7 +87,7 @@ fn copies(paths: &Paths) -> PathBuf {
     paths.state.join("wallpapers")
 }
 
-/// Where an older Nova kept the copies: a background that names a file
+/// Where development builds kept the copies: a background that names a file
 /// there is known as a copy by its path alone, which is never looked at.
 fn old_copies(paths: &Paths) -> PathBuf {
     paths.cache.join("wallpapers")
@@ -300,8 +301,8 @@ fn copy_of(paths: &Paths, theme: &str, frame: Frame) -> std::result::Result<Redr
 }
 
 /// The Nova wallpaper `shown` is a copy of, if it is one: by its folder and
-/// its name, so also when the copy is gone, and for a copy an older Nova
-/// kept in the cache (`old_copies`, by its path alone).
+/// its name, so also when the copy is gone, and for a copy a development
+/// build kept in the cache (`old_copies`, by its path alone).
 pub fn original(paths: &Paths, shown: &Path) -> Option<PathBuf> {
     let folder = shown.parent()?;
     let ours = copies(paths);
@@ -377,10 +378,10 @@ pub fn behind(paths: &Paths, link: &Path) -> Option<PathBuf> {
 
 /// A copy of Nova's wallpaper that is gone, or is no longer a file of the
 /// copies' folder (a link put in its place, the folder made a link, a copy
-/// an older Nova kept in the cache), gives way to the installed picture at
-/// once, until it is drawn again. The shell is
-/// told: it reads the picture again when the screens change, and a file
-/// that is gone would leave them black.
+/// a development build kept in the cache), gives way to the installed
+/// picture at once, until it is drawn again. The shell is told: it reads
+/// the picture again when the screens change, and a file that is gone
+/// would leave them black.
 pub fn mend(paths: &Paths) {
     let Ok(shown) = fs::read_link(paths.background()) else {
         return;
