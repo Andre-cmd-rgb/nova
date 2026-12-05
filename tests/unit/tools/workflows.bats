@@ -665,9 +665,10 @@ $SCRATCH/w.yml:31:         run: !!str echo" ]
 }
 
 # shell-smoke skips the boot lock where the lock's PAM service is not in
-# /etc, and fails under NOVA_STRICT_TESTS: CI installs the service from the
-# tree it tests, before it runs shell-smoke so, and a ci.yml that did not
-# would fail there rather than pass with the lock never started.
+# /etc, and fails under NOVA_STRICT_TESTS (tests/unit/tools/shell-smoke.bats):
+# CI installs the service from the tree it tests, before it runs shell-smoke
+# so, and a ci.yml that did not would fail there rather than pass with the
+# lock never started.
 @test "CI installs the boot lock's PAM service, and then runs shell-smoke strictly on that tree" {
   local ci=$REPO_ROOT/.github/workflows/ci.yml installed smoke
   installed=$(grep -n '^ *install -Dm644 -t /etc/pam\.d /tmp/nova-root/etc/pam\.d/nova-lock-password$' "$ci" | cut -d: -f1)
@@ -677,7 +678,6 @@ $SCRATCH/w.yml:31:         run: !!str echo" ]
   ((installed < smoke))
   # Each run of it is so.
   [ "$(grep -c 'tools/shell-smoke --root' "$ci")" -eq 1 ]
-  grep -q 'NOVA_STRICT_TESTS.*nova-lock-password\|nova-lock-password.*NOVA_STRICT_TESTS' "$REPO_ROOT/tools/shell-smoke"
 }
 
 # profiles.bats gives a file another group of the runner's, and skips where
