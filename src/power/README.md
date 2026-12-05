@@ -292,7 +292,7 @@ The governor owns exactly PL1, PL2, `max_perf_pct`, `no_turbo`, the iGPU clocks 
 - EPP and the platform profile stay with power-profiles-daemon.
 - The discrete GPU, Wi-Fi, ASPM and runtime PM stay with the edge policy.
 - One writer per register is enforced by `/run/nova-powerd.owns-cpu`, which the bash half checks before touching any of them.
-- One side for both: the governor's limits and fans are for the side `nova-power` applied (`/run/nova-power.source`), never for one it works out again (see Chargers on USB-C), and its state line names that side, which Settings' readout shows beside the limits.
+- One side for both: the governor's limits and fans are for the side `nova-power` applied (`/run/nova-power.source`), never for one it works out again (see Chargers on USB-C), and its state line names that side, which Settings' readout shows beside the limits. The cost: it follows a plug event only once `nova-power` has applied it, after the side's power mode is set (up to 3 s). A plug event whose run is lost, one that lands as an `auto` run ends and is merged into it by systemd, leaves the governor on the old side until `gpu-auto`'s look two minutes on applies the new one, where it used to follow the mains supply at its next poll; working the side out again in the governor would be a second copy of the rule, which could disagree with the first.
 
 #### Fans
 

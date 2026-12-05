@@ -1446,6 +1446,14 @@ A desk found on a port is now put down as one (`port0 desk`) for as long as
 that port charges, and on the plugged-in policy its hub and its display get
 the same 2 s to come back; their return after longer is no plug-in.
 
+Left as it is: the governor follows a plug event only once `nova-power`
+has applied it. A plug event whose run is lost (one that lands as an
+`auto` run ends is merged into it by systemd) leaves it on the old side
+until `gpu-auto`'s look two minutes on, where before 12-05 it read the
+mains supply at its next poll. Reading the supplies again in the governor
+would be a second copy of the rule, and the two copies are what disagreed
+that evening.
+
 **60. On this panel the desktop in motion is bound by memory, not by the
 GPU's shaders.** Measured on 2026-11-30 in a nested Hyprland at the panel's
 3840x2400 and 1.6 on this iGPU (GL timer queries for every frame and every
