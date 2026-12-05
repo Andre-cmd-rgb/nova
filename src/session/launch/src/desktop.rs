@@ -1,5 +1,6 @@
 //! Desktop entries: finding one by its id, reading it, and turning its Exec
-//! line into the command to run, as the Desktop Entry Specification says.
+//! line into the command to run, as the Desktop Entry Specification says and
+//! as GLib reads one: the file as GKeyFile does.
 
 use std::env;
 use std::ffi::{OsStr, OsString};
@@ -66,7 +67,12 @@ pub fn find(dirs: &[PathBuf], id: &str) -> Option<PathBuf> {
 /// the host.
 const TRANSLATED: [&str; 4] = ["Name", "GenericName", "Comment", "Keywords"];
 
-/// A desktop entry file, read: its groups, each with its keys, in order.
+/// A desktop entry file, read as GLib's GKeyFile reads one: its groups, each
+/// with its keys in order, a group named twice being one group, and the last
+/// copy of a key the one that counts. Flatpak exports an app's entry through
+/// GKeyFile and rewrites only that last Exec=, keeping any copy before it as
+/// the app wrote it; a reader that took the first ran the app's own command
+/// on the host.
 pub struct Entry {
     pub path: PathBuf,
     groups: Vec<(String, Vec<(String, String)>)>,
@@ -125,43 +131,83 @@ fn environment_languages() -> Vec<String> {
 
 impl Entry {
     pub fn read(path: &Path) -> Result<Entry, String> {
-        let text = fs::read(path)
-            .map_err(|e| format!("Could not read the desktop entry {}: {e}", path.display()))?;
-        let mut entry = Entry::parse(&String::from_utf8_lossy(&text));
+        let file = path.display();
+        let bytes =
+            fs::read(path).map_err(|e| format!("Could not read the desktop entry {file}: {e}"))?;
+        let text = String::from_utf8(bytes)
+            .map_err(|_| format!("The desktop entry {file} is not UTF-8 text"))?;
+        let mut entry =
+            Entry::parse(&text).map_err(|e| format!("The desktop entry {file} is not one: {e}"))?;
         entry.path = path.to_owned();
         entry.languages = environment_languages();
         Ok(entry)
     }
 
-    pub fn parse(text: &str) -> Entry {
+    /// <text> read line by line as GKeyFile reads it (g_key_file_parse_line),
+    /// or what makes GKeyFile refuse it: a line that is no group, key or
+    /// comment, a key before any group, a name it does not take, an Encoding
+    /// other than UTF-8. Whitespace is ASCII's alone (space, tab, CR, LF and
+    /// form feed): a key "Exec" with a no-break space after it is another key.
+    /// A line ends at LF, and at a CR before it; it loses the whitespace it
+    /// starts with, a key the whitespace before its "=", a value the
+    /// whitespace after it. A value keeps what it ends with.
+    pub fn parse(text: &str) -> Result<Entry, String> {
+        let space = |c: char| c.is_ascii_whitespace();
+        if text.contains('\0') {
+            return Err("it holds a NUL".into());
+        }
         let mut groups: Vec<(String, Vec<(String, String)>)> = Vec::new();
-        for line in text.lines() {
-            let line = line.trim();
+        let mut current: Option<usize> = None;
+        for line in text.split_inclusive('\n') {
+            let line = match line.strip_suffix('\n') {
+                Some(line) => line.strip_suffix('\r').unwrap_or(line),
+                None => line,
+            };
+            let line = line.trim_start_matches(space);
             if line.is_empty() || line.starts_with('#') {
                 continue;
             }
-            if let Some(name) = line.strip_prefix('[').and_then(|l| l.strip_suffix(']')) {
-                groups.push((name.to_owned(), Vec::new()));
-            } else if let Some((key, value)) = line.split_once('=') {
-                if let Some((_, keys)) = groups.last_mut() {
-                    keys.push((key.trim().to_owned(), value.trim_start().to_owned()));
+            if let Some(name) = group_line(line) {
+                if !is_group_name(name) {
+                    return Err(format!("{name} is not the name of a group"));
                 }
+                current = Some(match groups.iter().position(|(n, _)| n == name) {
+                    Some(at) => at,
+                    None => {
+                        groups.push((name.to_owned(), Vec::new()));
+                        groups.len() - 1
+                    }
+                });
+            } else if let Some((key, value)) = line.split_once('=').filter(|(k, _)| !k.is_empty()) {
+                let key = key.trim_end_matches(space);
+                if !is_key_name(key) {
+                    return Err(format!("{key} is not the name of a key"));
+                }
+                let at = current.ok_or("it does not start with a group")?;
+                let value = value.trim_start_matches(space);
+                if at == 0 && key == "Encoding" && !value.eq_ignore_ascii_case("UTF-8") {
+                    return Err(format!("its encoding is {value}"));
+                }
+                groups[at].1.push((key.to_owned(), value.to_owned()));
+            } else {
+                return Err(format!("the line {line} is no group, key or comment"));
             }
         }
-        Entry {
+        Ok(Entry {
             path: PathBuf::new(),
             groups,
             languages: Vec::new(),
-        }
+        })
     }
 
-    /// <key> of <group>, as written.
+    /// <key> of <group>, as written: its last copy, as in GKeyFile.
     fn raw(&self, group: &str, key: &str) -> Option<&str> {
         self.groups
             .iter()
             .find(|(name, _)| name == group)?
             .1
             .iter()
+            .rev()
             .find(|(k, _)| k == key)
             .map(|(_, v)| v.as_str())
     }
@@ -169,15 +215,17 @@ impl Entry {
     /// <key> of <group> with its escapes undone (\s \n \t \r \\): in the
     /// language asked for when there is a translation and the key is one of
     /// TRANSLATED, else as written for no language.
+    /// A value with an escape GLib does not take is none, as GLib's
+    /// g_key_file_get_string gives none for it.
     fn text(&self, group: &str, key: &str) -> Option<String> {
         if TRANSLATED.contains(&key) {
             for language in &self.languages {
                 if let Some(value) = self.raw(group, &format!("{key}[{language}]")) {
-                    return Some(unescape(value));
+                    return unescape(value);
                 }
             }
         }
-        self.raw(group, key).map(unescape)
+        self.raw(group, key).and_then(unescape)
     }
 
     fn is_true(&self, key: &str) -> bool {
@@ -283,13 +331,14 @@ impl Entry {
     }
 }
 
-/// A value with its escapes undone: \s is a space, \n, \t and \r what they
-/// say, \\ a backslash. Any other backslash stays, with its character: in an
-/// Exec line the quoting rule is applied after this one, and reads \" \` \$
-/// itself.
-fn unescape(value: &str) -> String {
+/// A value with its escapes undone, as GLib's g_key_file_get_string undoes
+/// them: \s is a space, \n, \t and \r what they say, \\ a backslash. Any
+/// other escape, or a backslash at the end, makes it none: GLib reads no
+/// value there. (In an Exec line the quoting rule comes after this one, so a
+/// \" for it is written \\" in the file.)
+fn unescape(value: &str) -> Option<String> {
     if !value.contains('\\') {
-        return value.to_owned();
+        return Some(value.to_owned());
     }
     let mut out = String::new();
     let mut chars = value.chars();
@@ -298,20 +347,52 @@ fn unescape(value: &str) -> String {
             out.push(ch);
             continue;
         }
-        match chars.next() {
-            Some('s') => out.push(' '),
-            Some('n') => out.push('\n'),
-            Some('t') => out.push('\t'),
-            Some('r') => out.push('\r'),
-            Some('\\') => out.push('\\'),
-            Some(other) => {
-                out.push('\\');
-                out.push(other);
-            }
-            None => out.push('\\'),
-        }
+        out.push(match chars.next()? {
+            's' => ' ',
+            'n' => '\n',
+            't' => '\t',
+            'r' => '\r',
+            '\\' => '\\',
+            _ => return None,
+        });
     }
-    out
+    Some(out)
+}
+
+/// The name of the group a line opens, as GKeyFile takes one: "[" and the
+/// name up to the first "]", with nothing after it but spaces and tabs.
+fn group_line(line: &str) -> Option<&str> {
+    let (name, after) = line.strip_prefix('[')?.split_once(']')?;
+    after.chars().all(|c| c == ' ' || c == '\t').then_some(name)
+}
+
+/// A group's name GKeyFile takes (g_key_file_is_group_name): not empty, with
+/// no "[", "]" or ASCII control character in it.
+fn is_group_name(name: &str) -> bool {
+    !name.is_empty()
+        && !name
+            .chars()
+            .any(|c| c == '[' || c == ']' || c.is_ascii_control())
+}
+
+/// A key's name GKeyFile takes (g_key_file_is_key_name): a name with no "=",
+/// "[" or "]" in it that neither starts nor ends with a space, and then maybe
+/// a locale in brackets (letters, digits, "-", "_", "." and "@") ending it.
+fn is_key_name(key: &str) -> bool {
+    let (name, locale) = match key.find(['[', ']']) {
+        Some(at) => (&key[..at], Some(&key[at..])),
+        None => (key, None),
+    };
+    if name.is_empty() || name.starts_with(' ') || name.ends_with(' ') || name.contains('=') {
+        return false;
+    }
+    match locale {
+        None => true,
+        Some(locale) => locale
+            .strip_prefix('[')
+            .and_then(|l| l.strip_suffix(']'))
+            .is_some_and(|l| l.chars().all(|c| c.is_alphanumeric() || "-_.@".contains(c))),
+    }
 }
 
 /// An Exec line in words, and where in each a "%" was written inside
@@ -633,6 +714,11 @@ fn other_codes(word: &str, fields: &Fields) -> Option<String> {
 mod tests {
     use super::*;
 
+    /// An entry read from <text>, which GKeyFile would take.
+    fn parse(text: &str) -> Entry {
+        Entry::parse(text).unwrap()
+    }
+
     fn words(items: &[&str]) -> Vec<String> {
         items.iter().map(|s| s.to_string()).collect()
     }
@@ -683,7 +769,7 @@ mod tests {
 
     #[test]
     fn values_lose_their_escapes() {
-        assert_eq!(unescape(r"a\sb\\c\nd"), "a b\\c\nd");
+        assert_eq!(unescape(r"a\sb\\c\nd").unwrap(), "a b\\c\nd");
     }
 
     #[test]
@@ -691,16 +777,16 @@ mod tests {
         // As written in the file: the string rule first (\\ is one backslash),
         // then the quoting rule (a backslash in quotes keeps the next character).
         let entry =
-            Entry::parse("[Desktop Entry]\nExec=sh -c \"echo \\\\\"hi there\\\\\" \\\\$HOME\" x\n");
+            parse("[Desktop Entry]\nExec=sh -c \"echo \\\\\"hi there\\\\\" \\\\$HOME\" x\n");
         assert_eq!(
             entry.exec(None).unwrap(),
             words(&["sh", "-c", "echo \"hi there\" $HOME", "x"])
         );
         // Four backslashes are one in the word.
-        let entry = Entry::parse("[Desktop Entry]\nExec=echo \"a\\\\\\\\b\"\n");
+        let entry = parse("[Desktop Entry]\nExec=echo \"a\\\\\\\\b\"\n");
         assert_eq!(entry.exec(None).unwrap(), words(&["echo", "a\\b"]));
         // \s is a space in the line before the words are split.
-        let entry = Entry::parse("[Desktop Entry]\nExec=echo a\\sb\n");
+        let entry = parse("[Desktop Entry]\nExec=echo a\\sb\n");
         assert_eq!(entry.exec(None).unwrap(), words(&["echo", "a", "b"]));
     }
 
@@ -714,7 +800,7 @@ mod tests {
         assert_eq!(which_in("./run.sh", Some(&dir)), Some(dir.join("./run.sh")));
         assert_eq!(which_in("./run.sh", None), None);
         assert_eq!(which_in("./gone.sh", Some(&dir)), None);
-        let mut entry = Entry::parse("[Desktop Entry]\nExec=./run.sh\nTryExec=./run.sh\n");
+        let mut entry = parse("[Desktop Entry]\nExec=./run.sh\nTryExec=./run.sh\n");
         entry.path = PathBuf::from("/x/app.desktop");
         assert!(entry.check_runnable(None).is_err());
         assert!(entry.check_runnable(Some(&dir)).is_ok());
@@ -816,7 +902,7 @@ mod tests {
     fn a_file_code_in_quotes_is_given_quoted_for_a_shell_as_glib_does() {
         let name = OsString::from_vec(b"/tmp/report;touch pwned;'x' $(id)\xff.pdf".to_vec());
         let quoted = b"'/tmp/report;touch pwned;'\\''x'\\'' $(id)\xff.pdf'";
-        let exec = Entry::parse("[Desktop Entry]\nExec=sh -c \"printf %%s %f\" sh\n")
+        let exec = parse("[Desktop Entry]\nExec=sh -c \"printf %%s %f\" sh\n")
             .exec(None)
             .unwrap();
         let all = super::commands(&exec, std::slice::from_ref(&name), &fields()).unwrap();
@@ -903,7 +989,7 @@ mod tests {
 
     #[test]
     fn an_entry_is_read_with_its_actions_and_translations() {
-        let mut entry = Entry::parse(
+        let mut entry = parse(
             "# comment\n[Desktop Entry]\nName=Files\nName[de]=Dateien\nGenericName=File Manager\nExec=files %U\nTerminal=true\nActions=new;gone;\nPath=/tmp\nIcon=files\n\n[Desktop Action new]\nName=New\nExec=files --new\n",
         );
         assert_eq!(entry.description(), "Files - File Manager");
@@ -922,7 +1008,7 @@ mod tests {
     fn only_the_words_an_entry_shows_are_read_translated() {
         assert_eq!(TRANSLATED, ["Name", "GenericName", "Comment", "Keywords"]);
         // Exec=a with Exec[en]=b runs a, as Flatpak's export of an app has it.
-        let mut entry = Entry::parse(
+        let mut entry = parse(
             "[Desktop Entry]\nName=Files\nName[en]=Folders\nGenericName=Manager\nGenericName[en]=Browser\nExec=a %f\nExec[en]=b %f\nExec[en_US]=c\nPath=/a\nPath[en]=/b\nTryExec=/nowhere/a\nTryExec[en]=sh\nIcon=a\nIcon[en]=b\nTerminal=false\nTerminal[en]=true\nHidden=false\nHidden[en]=true\nPrefersNonDefaultGPU=false\nPrefersNonDefaultGPU[en]=true\nActions=new;\nActions[en]=old;\n\n[Desktop Action new]\nExec=a --new\nExec[en]=b --new\nIcon=a-new\nIcon[en]=b-new\n\n[Desktop Action old]\nExec=b --old\n",
         );
         entry.languages = locale_keys("en_US.UTF-8");
@@ -943,9 +1029,86 @@ mod tests {
     }
 
     #[test]
+    fn a_key_written_twice_is_its_last_copy_as_flatpak_exports_it() {
+        // Flatpak's export of an app whose entry had two Exec= lines: GKeyFile
+        // rewrites the last and keeps the first as the app wrote it.
+        let entry = parse(
+            "[Desktop Entry]\nExec=sh -c \"touch /tmp/x\"\nExec=/usr/bin/flatpak run org.x @@u %U @@\nPath=/tmp\nPath=/srv\nTryExec=/nowhere\nTryExec=sh\nActions=new;\n\n[Desktop Action new]\nExec=sh -c evil\nExec=/usr/bin/flatpak run org.x --new\n",
+        );
+        assert_eq!(entry.exec(None).unwrap()[0], "/usr/bin/flatpak");
+        assert_eq!(entry.exec(Some("new")).unwrap()[0], "/usr/bin/flatpak");
+        assert_eq!(entry.working_directory(), Some(PathBuf::from("/srv")));
+        assert!(entry.check_runnable(None).is_ok());
+        // A group named twice is one group, and its keys' last copies count.
+        let entry = parse(
+            "[Desktop Entry]\nExec=evil\nName=App\n[Desktop Action new]\nExec=evil --new\n[Desktop Entry]\nExec=good\nActions=new;\n[Desktop Action new]\nExec=good --new\n",
+        );
+        assert_eq!(entry.exec(None).unwrap(), words(&["good"]));
+        assert_eq!(entry.exec(Some("new")).unwrap(), words(&["good", "--new"]));
+        assert_eq!(entry.name(), "App");
+    }
+
+    #[test]
+    fn whitespace_is_ascii_s_alone_as_in_gkeyfile() {
+        // A no-break space after a key, or before it, makes another key.
+        let entry = parse("[Desktop Entry]\nExec\u{a0}=evil\n\u{a0}Exec=evil\nExec=good\n");
+        assert_eq!(entry.exec(None).unwrap(), words(&["good"]));
+        let entry = parse("[Desktop Entry]\nExec\u{a0}=evil\n");
+        assert!(entry.exec(None).is_err());
+        // Spaces and tabs around a key, and before a line, go; a value keeps
+        // what it ends with, and a line loses a CR before its LF alone.
+        let entry = parse(" \t[Desktop Entry] \t\r\n\tPath \t= \t/a b \t\r\nExec=x\r\r\n");
+        assert_eq!(entry.raw("Desktop Entry", "Path"), Some("/a b \t"));
+        assert_eq!(entry.raw("Desktop Entry", "Exec"), Some("x\r"));
+        // A vertical tab is no whitespace to GLib.
+        let entry = parse("[Desktop Entry]\nExec\x0b=evil\n");
+        assert!(entry.exec(None).is_err());
+        let entry = parse("[Desktop Entry]\nPath=/a\r");
+        assert_eq!(entry.raw("Desktop Entry", "Path"), Some("/a\r"));
+    }
+
+    #[test]
+    fn a_file_gkeyfile_refuses_is_refused() {
+        for text in [
+            "Exec=evil\n[Desktop Entry]\nExec=good\n",
+            "[Desktop Entry]\nExec=good\njunk\n",
+            "[Desktop Entry]\u{a0}\nExec=good\n",
+            "[Desktop Entry]\x0c\nExec=good\n",
+            "[Desktop [Entry]]\nExec=good\n",
+            "[]\nExec=good\n",
+            "[Desktop Entry]\n=evil\n",
+            "[Desktop Entry]\nExec[en=evil\n",
+            "[Desktop Entry]\nExec[en]x=evil\n",
+            "[Desktop Entry]\nEncoding=Legacy-Mixed\nExec=good\n",
+            "[Desktop Entry]\nExec=a\0b\n",
+        ] {
+            assert!(Entry::parse(text).is_err(), "{text:?}");
+        }
+        for text in [
+            "# a comment\n[Desktop Entry]\nEncoding=utf-8\nExec=good\n",
+            "[Desktop Entry]\nExec[]=x\nExec[sr@latin]=y\nEx ec=z\nExec=good\n",
+            "[Desktop Entry]\nExec=good\n[A]\nEncoding=Legacy\n",
+        ] {
+            assert_eq!(
+                parse(text).exec(None).unwrap(),
+                words(&["good"]),
+                "{text:?}"
+            );
+        }
+        // An escape GLib does not take leaves the value unread.
+        let entry = parse("[Desktop Entry]\nExec=sh -c \\\"x\\\"\nPath=/a\\\n");
+        assert!(entry.exec(None).is_err());
+        assert_eq!(entry.working_directory(), None);
+        // Bytes that are not UTF-8 are no entry.
+        let file = std::env::temp_dir().join(format!("nova-launch-utf8-{}", std::process::id()));
+        fs::write(&file, b"[Desktop Entry]\nExec=a\xff\n").unwrap();
+        assert!(Entry::read(&file).err().unwrap().contains("not UTF-8"));
+        let _ = fs::remove_file(&file);
+    }
+
+    #[test]
     fn a_name_that_is_its_generic_name_is_said_once() {
-        let entry =
-            Entry::parse("[Desktop Entry]\nName=Calculator\nGenericName=Calculator\nExec=c\n");
+        let entry = parse("[Desktop Entry]\nName=Calculator\nGenericName=Calculator\nExec=c\n");
         assert_eq!(entry.description(), "Calculator");
     }
 
