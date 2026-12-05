@@ -59,6 +59,8 @@ use crate::error::{bail, Context, Error, Result};
 use crate::fsutil::fnv1a;
 use crate::palette::{Palette, Rgb};
 
+mod row;
+
 /// The row's colors when the palette names none.
 pub const DEFAULT_ROW: &str = "cyan blue accent magenta";
 
@@ -780,6 +782,9 @@ const GROUNDS: usize = 1024;
 
 /// The fan's width, in heights.
 fn fan_width() -> f32 {
+    if let Some(design) = row::design() {
+        return row::row_width(&design);
+    }
     shape()
         .iter()
         .map(|(low, high, _, radius)| low.0.abs().max(high.0.abs()) + radius)
@@ -822,6 +827,9 @@ fn make_jobs(flags: &str) -> Option<usize> {
 
 /// The picture `frame` shows, as 8-bit RGB rows from the top left.
 pub fn render(look: &Look, frame: Frame) -> Vec<u8> {
+    if let Some(design) = row::design() {
+        return row::render(look, frame, &design);
+    }
     let (width, height) = frame.size;
     let (w, h, unit) = (width as f32, height as f32, frame.full as f32);
     let glasses = fan(look);
