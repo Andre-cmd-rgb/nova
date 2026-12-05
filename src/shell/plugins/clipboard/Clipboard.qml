@@ -56,9 +56,11 @@ Item {
   // The rows for the history and the search, the cursor kept within them;
   // made again, they move under the pointer. A row is its entry's view
   // (ClipboardHistory.views), its picture a URL, without what a search
-  // looks in. A picture is the history's own file, or `named`, a file
-  // another program copied, which may be a pipe: that one is shown from a
-  // copy (Commons/Pictures.qml).
+  // looks in. A picture, the history's own file or one another program
+  // copied (which may be a pipe), is shown from a thumbnail for the room
+  // it is shown in (Commons/Pictures.qml): one past twice that a side, a
+  // screenshot or a photo, is drawn no larger in Nova's sandbox, not
+  // decoded whole in the shell.
   function refresh() {
     gate.rowsMoved()
     if (viewsStale) {
@@ -68,7 +70,7 @@ Item {
     rows.clear()
     for (const view of ClipboardHistory.rows(views, query, 50)) {
       const picture = view.picture ? Util.fileUrl(view.picture) : ""
-      rows.append({ kind: view.kind, whole: view.whole, label: view.label, picture, named: view.kind === "file", path: view.path, mime: view.mime, place: view.place })
+      rows.append({ kind: view.kind, whole: view.whole, label: view.label, picture, path: view.path, mime: view.mime, place: view.place })
     }
     cursor = rows.count === 0 ? 0 : Math.max(0, Math.min(cursor, rows.count - 1))
     Qt.callLater(function () {
@@ -254,7 +256,6 @@ Item {
           required property string kind
           required property string label
           required property string picture
-          required property bool named
 
           readonly property bool hasCursor: clipboard.cursorShown && index === clipboard.cursor
           readonly property bool hasImage: picture.length > 0
@@ -272,17 +273,14 @@ Item {
             anchors.bottomMargin: Style.space(8)
             spacing: Style.space(10)
 
-            // Decoded at the row's size: the entry is the image copied, a
-            // screenshot or a photo, and the history is always loaded.
-            // Hidden, the row leaves it out.
+            // A thumbnail at the row's size: the entry is the image
+            // copied, a screenshot or a photo, and the history is always
+            // loaded. Hidden, the row leaves it out.
             Image {
               visible: row.hasImage
               width: height
               height: parent.height
-              // picture-paths: a lone file's through Pictures.safe(), an
-              // image copied from the clipboard's own store, which keeps
-              // one only when its first bytes are of its type (capture.sh)
-              source: row.named ? Pictures.safe(row.picture) : row.picture
+              source: Pictures.safe(row.picture, "", { thumb: Math.min(4096, height * Screen.devicePixelRatio) })
               sourceSize: Qt.size(height, height)
               fillMode: Image.PreserveAspectFit
               asynchronous: true
@@ -368,9 +366,7 @@ Item {
         anchors.fill: parent
         anchors.leftMargin: Style.spacing.panelPadding
         visible: pane.entry && pane.entry.picture
-        // picture-paths: as a row's: a lone file's through Pictures.safe(),
-        // an image copied from the clipboard's own store (capture.sh)
-        source: pane.entry ? pane.entry.named ? Pictures.safe(pane.entry.picture) : pane.entry.picture : ""
+        source: Pictures.safe(pane.entry?.picture, "", { thumb: Math.min(4096, Math.max(width, height) * Screen.devicePixelRatio) })
         sourceSize: Qt.size(width, height)
         fillMode: Image.PreserveAspectFit
         verticalAlignment: Image.AlignTop
