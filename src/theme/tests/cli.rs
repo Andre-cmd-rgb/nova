@@ -660,3 +660,155 @@ fn the_lock_backdrop_follows_the_background() {
     s.ok(&["bg", "set", broken.to_str().unwrap()]);
     assert!(!backdrop.exists());
 }
+
+/// <path> last changed 90 days ago, past the age old thumbnails go at.
+fn aged_90_days(path: &Path) {
+    let then = std::time::SystemTime::now() - std::time::Duration::from_secs(90 * 24 * 60 * 60);
+    fs::File::options()
+        .write(true)
+        .open(path)
+        .unwrap()
+        .set_modified(then)
+        .unwrap();
+}
+
+/// What a folder of the user's holds, old, and named as Nova names files too.
+const PRECIOUS: [&str; 6] = [
+    ".bashrc",
+    "thesis.odt",
+    "0123456789abcdef.jpg",
+    "nord.svg",
+    "gone.svg",
+    "sub/inner.txt",
+];
+
+/// A folder of the user's at <name> in the home, holding PRECIOUS.
+fn users_folder(s: &Sandbox, name: &str) -> PathBuf {
+    let dir = s.root.join("home").join(name);
+    fs::create_dir_all(dir.join("sub")).unwrap();
+    for file in PRECIOUS {
+        fs::write(dir.join(file), "precious").unwrap();
+        aged_90_days(&dir.join(file));
+    }
+    dir
+}
+
+/// <dir> holds PRECIOUS as users_folder left it, and nothing else.
+fn untouched(dir: &Path) {
+    for file in PRECIOUS {
+        let path = dir.join(file);
+        assert_eq!(
+            fs::read_to_string(&path).ok().as_deref(),
+            Some("precious"),
+            "{} was deleted or written over",
+            path.display()
+        );
+    }
+    let mut names: Vec<String> = fs::read_dir(dir)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    names.sort();
+    assert_eq!(
+        names,
+        [
+            ".bashrc",
+            "0123456789abcdef.jpg",
+            "gone.svg",
+            "nord.svg",
+            "sub",
+            "thesis.odt"
+        ],
+        "{} has files Nova wrote",
+        dir.display()
+    );
+}
+
+/// The folder <name> Nova keeps its files in, ~/.cache/nova's or its state
+/// folder's, whichever it made: a folder, not a link.
+fn kept_in(s: &Sandbox, name: &str) -> PathBuf {
+    [s.root.join("home/.cache/nova"), s.state()]
+        .iter()
+        .map(|above| above.join(name))
+        .find(|dir| fs::symlink_metadata(dir).is_ok_and(|m| m.is_dir()))
+        .unwrap_or_else(|| panic!("no folder {name} was made"))
+}
+
+// A Flatpak app given `xdg-cache` may write in ~/.cache. One that made
+// ~/.cache/nova/theme-previews, or ~/.cache/nova itself, a link to a folder of
+// the user's had the theme picker (a right double-click on the desktop)
+// delete every file in it that was no preview. No link is followed there,
+// and only a preview of a theme no longer listed is ever removed.
+#[test]
+fn the_theme_picker_deletes_nothing_through_a_link_at_its_previews() {
+    let s = Sandbox::new();
+    s.ok(&["set", "nord"]);
+    let cache = s.root.join("home/.cache/nova");
+    fs::create_dir_all(&cache).unwrap();
+    let documents = users_folder(&s, "Documents");
+    std::os::unix::fs::symlink(&documents, cache.join("theme-previews")).unwrap();
+    s.run(&["pick"]);
+    untouched(&documents);
+
+    // ~/.cache/nova a link to a folder with a theme-previews of the user's.
+    fs::remove_dir_all(&cache).unwrap();
+    let theirs = users_folder(&s, "Projects/theme-previews");
+    std::os::unix::fs::symlink(s.root.join("home/Projects"), &cache).unwrap();
+    s.run(&["pick"]);
+    untouched(&theirs);
+
+    // In a folder of its own, only a preview of a theme not listed is
+    // removed, and a link in place of a preview is replaced, never written
+    // through.
+    fs::remove_file(&cache).unwrap();
+    s.run(&["pick"]);
+    let previews = kept_in(&s, "theme-previews");
+    for file in ["gone.svg", "notes.md", "Nord.svg"] {
+        fs::write(previews.join(file), "x").unwrap();
+    }
+    fs::remove_file(previews.join("nord.svg")).unwrap();
+    std::os::unix::fs::symlink(documents.join("nord.svg"), previews.join("nord.svg")).unwrap();
+    s.run(&["pick"]);
+    assert!(!previews.join("gone.svg").exists());
+    for kept in ["notes.md", "Nord.svg"] {
+        assert!(previews.join(kept).is_file(), "{kept} is gone");
+    }
+    assert!(!previews.join("nord.svg").is_symlink());
+    assert!(fs::read_to_string(previews.join("nord.svg"))
+        .unwrap()
+        .contains("<svg"));
+    untouched(&documents);
+}
+
+// The same for the pickers' thumbnails: a link at ~/.cache/nova/thumbnails had
+// `bg pick` delete each file in the folder it named untouched for 60 days.
+#[test]
+fn the_background_picker_deletes_nothing_through_a_link_at_its_thumbnails() {
+    let s = Sandbox::new();
+    s.ok(&["set", "nord"]);
+    let cache = s.root.join("home/.cache/nova");
+    fs::create_dir_all(&cache).unwrap();
+    let documents = users_folder(&s, "Documents");
+    std::os::unix::fs::symlink(&documents, cache.join("thumbnails")).unwrap();
+    s.run(&["bg", "pick"]);
+    untouched(&documents);
+
+    // In a folder of its own, only an old thumbnail not in use is removed,
+    // and a link named as one is not followed to its file's age.
+    fs::remove_file(cache.join("thumbnails")).unwrap();
+    s.run(&["bg", "pick"]);
+    let thumbnails = kept_in(&s, "thumbnails");
+    for file in ["0123456789abcdef.jpg", "0123456789ABCDEF.jpg", "notes.txt"] {
+        fs::write(thumbnails.join(file), "x").unwrap();
+        aged_90_days(&thumbnails.join(file));
+    }
+    let link = thumbnails.join("fedcba9876543210.jpg");
+    std::os::unix::fs::symlink(documents.join("thesis.odt"), &link).unwrap();
+    s.run(&["bg", "pick"]);
+    assert!(!thumbnails.join("0123456789abcdef.jpg").exists());
+    for kept in ["0123456789ABCDEF.jpg", "notes.txt"] {
+        assert!(thumbnails.join(kept).is_file(), "{kept} is gone");
+    }
+    assert!(link.is_symlink());
+    untouched(&documents);
+}

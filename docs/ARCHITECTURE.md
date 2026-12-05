@@ -111,6 +111,7 @@ How files reach a system:
 | | `~/.local/share/nova-dictation/` | the speech model, downloaded at dictation's first use |
 | | `~/.local/share/flatpak/` | Flathub's apps, as the App Center installs them: flatpak's own |
 | User cache | `~/.cache/nova/adaptive/` | the adaptive theme's palettes, by the photo's path, size and time |
+| | `~/.cache/nova/thumbnails/`, `theme-previews/` | the pickers' thumbnails, by the picture's path, size and time, and the theme picker's wordmark in each theme. These two are each opened once, and refused when the folder or `~/.cache/nova` is a link or not the user's own, since a Flatpak app given `xdg-cache` can write there; their files are read, written and removed through that open folder, never through a link, and only names Nova makes there are removed (`src/theme/src/cachedir.rs`) |
 | | `~/.cache/nova/apps/` | the App Center's catalog, its list and the apps' pages, the icons of Arch's catalog as PNGs, and the apps' pictures |
 | | `~/.cache/quickshell/`, `~/.cache/mesa_shader_cache*`, `~/.cache/nvidia/` | nothing Nova's session reads: older releases kept the shell's compiled QML and Qt's shaders there, and every program's shaders, left as they were (see [Commands](#commands): nothing the shell or Hyprland runs comes from `~/.cache`) |
 | | `~/.cache/nova/` | `update-check`, the newest release and when it was asked; `aur-versions`, Chrome's and VS Code's on the AUR; `flathub-updates-<installation>`, Flathub's updates for the apps installed then: each kept half an hour |

@@ -5,6 +5,7 @@
 //! the old theme or the new one. Nothing here needs root: the greeter and Chrome
 //! follow through the user-owned mirror that nova-theme-apply keeps.
 
+use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
@@ -14,6 +15,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use crate::adaptive::{self, Mode};
 use crate::backdrop;
 use crate::background;
+use crate::cachedir::CacheDir;
 use crate::error::{bail, Context, Error, Result};
 use crate::fsutil::{self, base64, copy_tree, replace_symlink, write_atomic};
 use crate::image::Pixels;
@@ -533,37 +535,47 @@ fn hold_previous_background(paths: &Paths) -> Option<PathBuf> {
 }
 
 /// One preview per theme: the wordmark in its palette, named `<theme>.svg` so
-/// the picker labels it with the theme's name. Files are rewritten only when
-/// they change, which keeps their thumbnails cached.
+/// the picker labels it with the theme's name, in ~/.cache/nova/theme-previews,
+/// a folder reached through no link (crate::cachedir). Files are rewritten only
+/// when they change, which keeps their thumbnails cached, and only previews
+/// are removed: those of themes no longer listed.
 fn previews(paths: &Paths) -> Result<Vec<PathBuf>> {
     let tpl = paths.share.join("wordmark/nova.svg.tpl");
     let wordmark = fs::read_to_string(&tpl).context(tpl.display())?;
-    let dir = paths.cache.join("theme-previews");
-    fs::create_dir_all(&dir).context(dir.display())?;
+    let folder = CacheDir::open(&paths.cache, "theme-previews")?;
 
     let names = list(paths);
     let mut previews = Vec::with_capacity(names.len());
+    let mut kept = Vec::with_capacity(names.len());
     for name in &names {
         let Some(palette) = palette_of(paths, name) else {
             continue;
         };
         let svg = template::render(&wordmark, &palette);
-        let path = dir.join(format!("{name}.svg"));
-        if fs::read_to_string(&path).ok().as_deref() != Some(svg.as_str()) {
-            write_atomic(&path, svg)?;
+        let file = OsString::from(format!("{name}.svg"));
+        let max = svg.len() as u64 + 1;
+        if folder.read(&file, max).ok().as_deref() != Some(svg.as_bytes()) {
+            folder
+                .write(&file, svg.as_bytes())
+                .context(folder.path().join(&file).display())?;
         }
-        previews.push(path);
+        previews.push(folder.path().join(&file));
+        kept.push(file);
     }
 
-    for e in fs::read_dir(&dir)
-        .context(dir.display())?
-        .filter_map(|e| e.ok())
-    {
-        if !previews.contains(&e.path()) {
-            let _ = fs::remove_file(e.path());
+    for file in folder.names() {
+        if is_preview(&file) && !kept.contains(&file) {
+            let _ = folder.remove(&file);
         }
     }
     Ok(previews)
+}
+
+/// A name previews gives: `<theme>.svg`, of a name a theme may have.
+fn is_preview(file: &OsStr) -> bool {
+    file.to_str()
+        .and_then(|f| f.strip_suffix(".svg"))
+        .is_some_and(|name| slug(name).is_ok_and(|s| s == name))
 }
 
 /// Opens the theme picker and applies the choice.
@@ -591,6 +603,15 @@ pub fn pick(paths: &Paths) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_previews_own_name_is_removed() {
+        assert!(is_preview(OsStr::new("tokyo-night.svg")));
+        assert!(is_preview(OsStr::new("retro-82.svg")));
+        for other in ["Nord.svg", "notes.md", ".nova.1.0.part", ".svg", "a b.svg"] {
+            assert!(!is_preview(OsStr::new(other)), "{other}");
+        }
+    }
 
     #[test]
     fn normalises_theme_names() {

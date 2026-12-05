@@ -1,9 +1,11 @@
 //! The shell's image picker, driven over IPC.
 //!
 //! The picker shows small JPEG thumbnails, made once per image by vipsthumbnail
-//! and cached by path, size and mtime. It reports a choice by writing the
-//! chosen path to a selection file and then creating a done file.
+//! and kept in ~/.cache/nova/thumbnails by path, size and mtime, a folder
+//! reached through no link (crate::cachedir). It reports a choice by writing
+//! the chosen path to a selection file and then creating a done file.
 
+use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
@@ -12,6 +14,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime};
 
+use crate::cachedir::CacheDir;
 use crate::error::{bail, Context, Result};
 use crate::fsutil::{base64, fnv1a, remove_if_present};
 use crate::paths::Paths;
@@ -138,20 +141,24 @@ fn session_in(environ: &[u8]) -> Session {
 }
 
 /// A thumbnail for each image, generated in parallel where missing. An image
-/// whose thumbnail cannot be made is shown as itself.
+/// whose thumbnail cannot be made is shown as itself, and so is each one when
+/// the folder is refused (a link, as an app given the cache could make it).
 fn thumbnails(paths: &Paths, images: &[PathBuf]) -> Vec<PathBuf> {
-    let dir = paths.cache.join("thumbnails");
-    if fs::create_dir_all(&dir).is_err() {
-        return images.to_vec();
-    }
-    let planned: Vec<PathBuf> = images.iter().map(|i| thumbnail_path(&dir, i)).collect();
-    let missing: Vec<(&PathBuf, &PathBuf)> = images
+    let folder = match CacheDir::open(&paths.cache, "thumbnails") {
+        Ok(folder) => folder,
+        Err(e) => {
+            eprintln!("nova-theme: {e}");
+            return images.to_vec();
+        }
+    };
+    let planned: Vec<OsString> = images.iter().map(|i| thumbnail_name(i)).collect();
+    let missing: Vec<(&PathBuf, &OsString)> = images
         .iter()
         .zip(&planned)
-        .filter(|(_, t)| !t.exists())
+        .filter(|(_, t)| folder.file(t).is_none())
         .collect();
 
-    if !missing.is_empty() {
+    if !missing.is_empty() && fs::create_dir_all(&paths.runtime).is_ok() {
         let next = AtomicUsize::new(0);
         let workers = thread::available_parallelism()
             .map_or(4, |n| n.get())
@@ -162,22 +169,26 @@ fn thumbnails(paths: &Paths, images: &[PathBuf]) -> Vec<PathBuf> {
                     while let Some((image, thumb)) =
                         missing.get(next.fetch_add(1, Ordering::Relaxed))
                     {
-                        generate(image, thumb);
+                        generate(paths, &folder, image, thumb);
                     }
                 });
             }
         });
     }
 
-    prune(&dir, &planned);
+    prune(&folder, &planned);
     images
         .iter()
         .zip(planned)
-        .map(|(i, t)| if t.exists() { t } else { i.clone() })
+        .map(|(i, t)| match folder.file(&t) {
+            Some(_) => folder.path().join(t),
+            None => i.clone(),
+        })
         .collect()
 }
 
-fn thumbnail_path(dir: &Path, image: &Path) -> PathBuf {
+/// `<hash>.jpg`, by the image's path, size and time.
+fn thumbnail_name(image: &Path) -> OsString {
     let (size, mtime, nsec) =
         fs::metadata(image).map_or((0, 0, 0), |m| (m.size(), m.mtime(), m.mtime_nsec()));
     let hash = fnv1a(&[
@@ -186,20 +197,38 @@ fn thumbnail_path(dir: &Path, image: &Path) -> PathBuf {
         &mtime.to_le_bytes(),
         &nsec.to_le_bytes(),
     ]);
-    dir.join(format!("{hash:016x}.jpg"))
+    format!("{hash:016x}.jpg").into()
+}
+
+/// A name thumbnail_name gives: the only files ever pruned.
+fn is_thumbnail(name: &OsStr) -> bool {
+    name.to_str()
+        .and_then(|n| n.strip_suffix(".jpg"))
+        .is_some_and(|hash| {
+            hash.len() == 16 && hash.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+        })
 }
 
 /// Each vipsthumbnail runs single-threaded; the callers fan out one per image.
-/// It runs in a sandbox (crate::sandbox) and writes in a folder of its own,
-/// from which the thumbnail is moved once whole.
-fn generate(image: &Path, thumb: &Path) {
+/// It runs in a sandbox (crate::sandbox), writing in a folder of its own in
+/// the runtime folder, not the cache: the thumbnail is then written into
+/// <folder>, whole, as <name>.
+fn generate(paths: &Paths, folder: &CacheDir, image: &Path, name: &OsStr) {
     let image = std::path::absolute(image).unwrap_or_else(|_| image.to_path_buf());
-    let work = thumb.with_extension(format!("{}.making", process::id()));
+    let work = paths.runtime.join(format!(
+        "thumbnail.{}.{}",
+        process::id(),
+        name.to_string_lossy()
+    ));
+    let tmp = work.join("thumbnail.jpg");
+    // vipsthumbnail puts the image's name where its output path has a %s.
+    if tmp.to_string_lossy().contains('%') {
+        return;
+    }
     let _ = fs::remove_dir_all(&work);
     if fs::create_dir(&work).is_err() {
         return;
     }
-    let tmp = work.join("thumbnail.jpg");
     let made = sandbox::decoder("vipsthumbnail", &image, &work, &[("VIPS_CONCURRENCY", "1")])
         .arg(&image)
         .args(["--size", "1536x864", "--smartcrop", "centre", "--path"])
@@ -209,23 +238,28 @@ fn generate(image: &Path, thumb: &Path) {
         .stderr(Stdio::null())
         .status()
         .is_ok_and(|s| s.success());
-    if made && tmp.is_file() && !tmp.is_symlink() {
-        let _ = fs::rename(&tmp, thumb);
+    if made && fs::symlink_metadata(&tmp).is_ok_and(|m| m.is_file()) {
+        if let Ok(bytes) = fs::read(&tmp) {
+            let _ = folder.write(name, &bytes);
+        }
     }
     let _ = fs::remove_dir_all(&work);
 }
 
-fn prune(dir: &Path, in_use: &[PathBuf]) {
-    let Ok(entries) = fs::read_dir(dir) else {
-        return;
-    };
+/// Thumbnails not in use and untouched for THUMBNAIL_MAX_AGE go, removed
+/// through the open folder; nothing else in it is ever removed.
+fn prune(folder: &CacheDir, in_use: &[OsString]) {
     let now = SystemTime::now();
-    for path in entries.filter_map(|e| e.ok().map(|e| e.path())) {
-        let old = fs::metadata(&path)
-            .and_then(|m| m.modified())
-            .is_ok_and(|t| now.duration_since(t).unwrap_or_default() > THUMBNAIL_MAX_AGE);
-        if old && !in_use.contains(&path) {
-            let _ = fs::remove_file(&path);
+    for name in folder.names() {
+        if !is_thumbnail(&name) || in_use.contains(&name) {
+            continue;
+        }
+        let old = folder
+            .file(&name)
+            .and_then(|m| m.modified().ok())
+            .is_some_and(|t| now.duration_since(t).unwrap_or_default() > THUMBNAIL_MAX_AGE);
+        if old {
+            let _ = folder.remove(&name);
         }
     }
 }
@@ -243,6 +277,22 @@ mod tests {
             runtime.as_deref(),
             Some(std::ffi::OsStr::new("/run/user/1000"))
         );
+    }
+
+    #[test]
+    fn only_a_thumbnails_own_name_is_pruned() {
+        let name = thumbnail_name(Path::new("/nonexistent/sea.jpg"));
+        assert!(is_thumbnail(&name), "{name:?}");
+        for other in [
+            "0123456789ABCDEF.jpg",
+            "0123456789abcde.jpg",
+            "0123456789abcdef.jpeg",
+            "0123456789abcdef.jpg.1.making",
+            ".nova.1.0.part",
+            "thesis.odt",
+        ] {
+            assert!(!is_thumbnail(OsStr::new(other)), "{other}");
+        }
     }
 
     #[test]
