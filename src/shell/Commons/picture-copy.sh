@@ -213,15 +213,20 @@ sys.exit(1)
 # python3 -I -c "$PICTURE_PUBLIC" <host> <port> [<test>]: the first of
 # <host>'s addresses that is on the internet, on a line; 1 for none. Not
 # this computer's, a private network's, a link-local, a shared (CGNAT) or a
-# unique-local one (ipaddress's is_global), nor one of those inside an IPv6
-# one (IPv4-mapped, NAT64). <test> is the address a test's own server is
-# at, taken though it is none of those.
+# unique-local one (ipaddress's is_global), a multicast or an IPv6
+# site-local one (fec0::/10), an IPv4-compatible IPv6 one (::a.b.c.d), nor
+# one of those inside an IPv6 one (IPv4-mapped, NAT64). <test> is the
+# address a test's own server is at, taken though it is none of those.
 PICTURE_PUBLIC='
 import ipaddress, socket, sys
 host, port = sys.argv[1], int(sys.argv[2])
 test = sys.argv[3] if len(sys.argv) > 3 else ""
 def public(ip):
+    if ip.is_multicast:
+        return False
     if ip.version == 6:
+        if ip.is_site_local or ip in ipaddress.ip_network("::/96"):
+            return False
         inner = ip.ipv4_mapped
         if inner is None and ip in ipaddress.ip_network("64:ff9b::/96"):
             inner = ipaddress.ip_address(int(ip) & 0xFFFFFFFF)
@@ -376,30 +381,40 @@ icon() {
   ((${#files[@]} > 0)) && copy_first "$to" "${files[@]}"
 }
 
-# NetworkManager's Metered: 1 is yes, 3 a guess of yes (a phone's hotspot).
+# NetworkManager's Metered: 1 is yes, 3 a guess of yes (a phone's hotspot);
+# no answer (no NetworkManager, a bus that is not there) is yes too, as the
+# cover can wait.
 metered() {
   local value
   value=$(timeout -k 1 1 busctl --system get-property org.freedesktop.NetworkManager /org/freedesktop/NetworkManager \
-    org.freedesktop.NetworkManager Metered 2>/dev/null) || return 1
+    org.freedesktop.NetworkManager Metered 2>/dev/null) || return 0
   [[ $value == "u 1" || $value == "u 3" ]]
 }
 
-# The picture at <url> fetched to <to>; 1 when the connection is metered,
-# the host has no address on the internet, the answer is not a 200 within
-# 3 s (no redirect is followed), is over 1 MiB or is no picture. The host's
-# address is looked up first and the fetch held to it (--resolve), so that
-# it cannot be another by the time curl asks. curl reads nothing of the
-# user's: no curlrc (-q, first), so no cookies and no .netrc, and no proxy
-# (--noproxy '*'), which would be sent the host's name to connect to as it
-# pleases, past --resolve; one address, never a pattern of curl's
-# (--globoff); https alone, all within 4 s whatever curl does.
+# The address a test's own server is at (NOVA_PICTURE_TEST_ADDRESS), for
+# PICTURE_PUBLIC: taken only by this script in its source tree, beside the
+# tests (tests/unit/shell), so that an installed shell never fetches from
+# this computer or a private network, whatever its environment says.
+test_address() {
+  [[ -d ${BASH_SOURCE[0]%/*}/../../../tests/unit/shell ]] && printf '%s' "${NOVA_PICTURE_TEST_ADDRESS:-}"
+}
+
+# The picture at <url> fetched to <to>; 1 when the connection is metered (or
+# NetworkManager says nothing), the host has no address on the internet, the
+# answer is not a 200 within 3 s (no redirect is followed), is over 1 MiB or
+# is no picture. The host's address is looked up first and the fetch held to
+# it (--resolve), so that it cannot be another by the time curl asks. curl
+# reads nothing of the user's: no curlrc (-q, first), so no cookies and no
+# .netrc, and no proxy (--noproxy '*'), which would be sent the host's name
+# to connect to as it pleases, past --resolve; one address, never a pattern
+# of curl's (--globoff); https alone, all within 4 s whatever curl does.
 fetch() {
   local url=$1 to=$2 host port address work code status=1
   [[ $url =~ ^https://([A-Za-z0-9.-]+|\[[0-9A-Fa-f:.]+\])(:([0-9]{1,5}))?([/?#][^[:space:]]*)?$ ]] || return 1
   host=${BASH_REMATCH[1]#[} port=${BASH_REMATCH[3]:-443}
   host=${host%]}
   metered && return 1
-  address=$(held "$PYTHON_MEMORY" 2 python3 -I -c "$PICTURE_PUBLIC" "$host" "$port" "${NOVA_PICTURE_TEST_ADDRESS:-}" 2>/dev/null) || return 1
+  address=$(held "$PYTHON_MEMORY" 2 python3 -I -c "$PICTURE_PUBLIC" "$host" "$port" "$(test_address)" 2>/dev/null) || return 1
   [[ $address == *:* ]] && address="[$address]"
   work=$(workplace "$to") || return 1
   if code=$(timeout -k 1 4 curl -q --silent --globoff --proto =https --proto-redir =https --max-redirs 0 \

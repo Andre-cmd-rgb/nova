@@ -1,4 +1,5 @@
 // stub: bin/curl curl
+// stub: bin/busctl unmetered
 import QtQuick
 import Quickshell
 import Quickshell.Io

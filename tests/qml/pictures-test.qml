@@ -1,4 +1,5 @@
 // stub: bin/curl curl
+// stub: bin/busctl unmetered
 // warns: /nonexistent/bash
 // warns: Could not load icon "evilapp"
 import QtQuick

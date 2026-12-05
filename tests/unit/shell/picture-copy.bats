@@ -11,10 +11,11 @@
 # SVG, which Qt would let name a pipe), or none. A player's cover at an
 # https address is fetched into such a copy, from an address on the
 # internet alone, 1 MiB at most within 3 s, following no redirect, and not
-# on a metered connection: checked against a server of the test's own on
-# 127.0.0.1, with a certificate of its own, which curl is told to trust
-# (CURL_CA_BUNDLE) and the script to take (NOVA_PICTURE_TEST_ADDRESS), and
-# no network.
+# on a metered connection, nor one NetworkManager says nothing of: checked
+# against a server of the test's own on 127.0.0.1, with a certificate of
+# its own, which curl is told to trust (CURL_CA_BUNDLE) and the script, in
+# its source tree alone, to take (NOVA_PICTURE_TEST_ADDRESS), and no
+# network.
 
 load ../test_helper
 
@@ -280,9 +281,11 @@ for turn in (1, 3, 6, 8):
 @test "only an address on the internet is fetched from: not this computer's, a private network's, nor one inside another" {
   run bash -c 'source "$1"; for host in "${@:2}"; do python3 -I -c "$PICTURE_PUBLIC" "$host" 443 || echo "no $host"; done' _ "$script" \
     127.0.0.1 ::1 0.0.0.0 10.1.2.3 172.16.0.1 192.168.1.1 169.254.169.254 100.64.0.1 fd00::1 fe80::1 \
-    ::ffff:127.0.0.1 64:ff9b::7f00:1 192.0.2.1 8.8.8.8 2606:4700:4700::1111 ::ffff:8.8.8.8
+    ::ffff:127.0.0.1 64:ff9b::7f00:1 192.0.2.1 224.0.0.251 233.252.0.1 ff0e::1 fec0::1 ::8.8.8.8 ::7f00:1 \
+    8.8.8.8 2606:4700:4700::1111 ::ffff:8.8.8.8
   [ "$output" = "$(printf '%s\n' 'no 127.0.0.1' 'no ::1' 'no 0.0.0.0' 'no 10.1.2.3' 'no 172.16.0.1' 'no 192.168.1.1' \
     'no 169.254.169.254' 'no 100.64.0.1' 'no fd00::1' 'no fe80::1' 'no ::ffff:127.0.0.1' 'no 64:ff9b::7f00:1' 'no 192.0.2.1' \
+    'no 224.0.0.251' 'no 233.252.0.1' 'no ff0e::1' 'no fec0::1' 'no ::8.8.8.8' 'no ::7f00:1' \
     8.8.8.8 2606:4700:4700::1111 ::ffff:8.8.8.8)" ]
 }
 
@@ -296,7 +299,7 @@ for turn in (1, 3, 6, 8):
 # waits 10 s (/slow), and a 404 (/gone). Every answer says its length or
 # comes in chunks: a body that ends with the connection is one that TLS
 # says was cut short. The machine's own network has no say: no proxy, and
-# a system bus that is not there (no metered connection).
+# busctl a stand-in that says the connection is not metered.
 serve() {
   local s=$SCRATCH/server
   mkdir -p "$s"
@@ -389,6 +392,10 @@ PY
   read -r https http <"$s/ports"
   export CURL_CA_BUNDLE=$s/cert.pem NOVA_PICTURE_TEST_ADDRESS=127.0.0.1
   export DBUS_SYSTEM_BUS_ADDRESS=unix:path=/nonexistent/nova-test-system-bus
+  mkdir -p "$SCRATCH/bin"
+  printf '#!/bin/sh\necho "u 2"\n' >"$SCRATCH/bin/busctl"
+  chmod +x "$SCRATCH/bin/busctl"
+  export PATH=$SCRATCH/bin:$PATH
   unset https_proxy HTTPS_PROXY http_proxy HTTP_PROXY all_proxy ALL_PROXY
 }
 
@@ -442,11 +449,20 @@ asked() {
   run env -u NOVA_PICTURE_TEST_ADDRESS bash "$script" web "https://127.0.0.1:$https/good.png" "$o/1" \
     web "https://localhost:$https/good.png" "$o/2" web "https://[::1]:$https/good.png" "$o/3"
   [ "$output" = "$(printf '%s\n' no no no)" ]
-  # NetworkManager says the connection is metered.
-  mkdir -p "$SCRATCH/bin"
+  # NetworkManager says the connection is metered, or says nothing.
   printf '#!/bin/sh\necho "u 1"\n' >"$SCRATCH/bin/busctl"
-  chmod +x "$SCRATCH/bin/busctl"
-  run env PATH="$SCRATCH/bin:$PATH" bash "$script" web "https://127.0.0.1:$https/good.png" "$o/4"
+  run bash "$script" web "https://127.0.0.1:$https/good.png" "$o/4"
+  [ "$output" = no ]
+  printf '#!/bin/sh\nexit 1\n' >"$SCRATCH/bin/busctl"
+  run bash "$script" web "https://127.0.0.1:$https/good.png" "$o/5"
+  [ "$output" = no ]
+  [ "$(asked /good.png)" -eq 0 ]
+  # The test's word is taken by the script in its source tree alone: a copy
+  # of it elsewhere, as installed, fetches nothing from this computer.
+  printf '#!/bin/sh\necho "u 2"\n' >"$SCRATCH/bin/busctl"
+  mkdir -p "$SCRATCH/installed/Commons"
+  cp "$script" "$SCRATCH/installed/Commons/"
+  run bash "$SCRATCH/installed/Commons/picture-copy.sh" web "https://127.0.0.1:$https/good.png" "$o/6"
   [ "$output" = no ]
   [ "$(asked /good.png)" -eq 0 ]
   run ls -A "$o"
