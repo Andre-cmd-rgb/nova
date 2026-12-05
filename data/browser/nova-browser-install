@@ -49,6 +49,8 @@ LOCK_WAIT=${NOVA_LOCK_WAIT:-1800}
 AUR=${NOVA_AUR:-https://aur.archlinux.org}
 BIN=${NOVA_BIN:-/usr/lib/nova/bin}
 FLATPAK=${NOVA_FLATPAK:-/var/lib/flatpak}
+# The seconds what runs as the account to remember the recipe's commit has.
+RECORD_WAIT=${NOVA_BROWSER_RECORD_WAIT:-20}
 APP=google-chrome
 # Beside the file: how many tries failed, and when the last did; and the file
 # itself, once given up.
@@ -254,7 +256,10 @@ main() {
   fi
   rm -f -- "$PENDING"
   finish
-  { as_account "$account" && "${AS[@]}" env -u XDG_STATE_HOME HOME="$home" "$BIN/nova-apps-install" --record "$APP" "$commit"; } ||
+  # As the account, in a file of its own, for 20 seconds at most: whatever
+  # the account put in the way (a FIFO, a folder that never answers) holds
+  # this root service no longer (the recheck of 2026-12-05).
+  { as_account "$account" && timeout -k 5 "$RECORD_WAIT" "${AS[@]}" env -u XDG_STATE_HOME HOME="$home" "$BIN/nova-apps-install" --record "$APP" "$commit"; } ||
     say "Chrome is in, but its recipe's commit was not remembered for $account"
   say "Chrome is installed"
 }
