@@ -891,3 +891,29 @@ LUA
   [ "$module" = "$NOVA_HARDWARE/profiles/lenovo/thinkpad/thinkpad-p1-gen4i/hyprland.lua" ]
   grep -q 'scale = 2' "$module"
 }
+
+# What the P1's profile asks of nova-power, as nova-power reads it from /etc
+# once nova-hw-apply has put the profile's files there: a USB-C charger on
+# the battery's policy (fact 59), and USB devices awake on battery too
+# (fact 54; Andre's decision of 2026-12-05, as his keyboard's and mouse's
+# receivers lagged each time they woke).
+@test "the ThinkPad P1 Gen 4i's power settings, as nova-power reads them: USB-C chargers on the battery's policy, USB autosuspend off" {
+  local root=$SCRATCH/installed lib=$SCRATCH/nova-power-lib.sh
+  make -s -C "$REPO_ROOT" DESTDIR="$root" install-hardware >/dev/null
+  export NOVA_HARDWARE=$root/usr/share/nova/hardware NOVA_HARDWARE_LOCAL=''
+  computer sys_vendor=LENOVO product_name=20Y4S34G33 "product_version=ThinkPad P1 Gen 4i" \
+    "product_family=ThinkPad P1 Gen 4i" board_vendor=LENOVO board_name=20Y4S34G33
+  run "$root/usr/lib/nova/bin/nova-hw-apply"
+  [ "$status" -eq 0 ]
+  # The library half, everything above the dispatch, as src/power/test/roundtrip.sh
+  # takes it; its paths into /sys and /run point at nothing of this computer's.
+  sed '/^cmd=\${1:-/,$d' "$REPO_ROOT/src/power/bin/nova-power" >"$lib"
+  grep -q '^usb_pm_battery()' "$lib"
+  mkdir -p "$SCRATCH/pci"
+  run env -u USB_C_CHARGER -u USB_AUTOSUSPEND_ON_BAT \
+    NOVA_POWER_CONFIG="$NOVA_ROOT/etc/nova/power.conf" NOVA_POWER_CONFIG_D="$NOVA_ROOT/etc/nova/power.conf.d" \
+    SYS_PCI="$SCRATCH/pci" NVIDIA_PCI_CACHE="$SCRATCH/nvidia-pci" NOVA_DMI_PATH="$NOVA_DMI_PATH" \
+    bash -c '. "$1" && echo "$USB_C_CHARGER $USB_AUTOSUSPEND_ON_BAT"' _ "$lib"
+  [ "$status" -eq 0 ]
+  [ "$output" = "battery no" ]
+}

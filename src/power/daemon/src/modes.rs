@@ -1,7 +1,7 @@
 // ---------------------------------------------------------------- modes
 
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use crate::paths::BOOST;
@@ -122,21 +122,26 @@ impl IGpu {
     }
 }
 
-// Whether a charger is in. Reading `online` asks the EC, two of its
-// interrupts each time (fact 56), so it is not read every poll: the udev rule
-// touches MAINS_MARKER at each plug and unplug, whose time is free to look at
-// on tmpfs, and the charger is read when that moves, after a resume, and at
-// least every MAINS_FALLBACK for an event that never came. A file rather than
-// a signal: it needs no D-Bus call from a udev worker, nothing fails while
-// the daemon is stopped, and a daemon started after an event still sees it.
-// The supplies that are chargers are looked for again every minute, for one
-// that appears later, and whenever there is none.
+// Which side the governor is on: the one nova-power applied, which it keeps
+// in /run/nova-power.source ("ac" or "battery") and which the shell and the
+// power modes follow too. nova-power alone decides it (power_side: the mains
+// supply, a charger on USB-C under USB_C_CHARGER=battery, and a monitor or a
+// dock, which is the desk; fact 59), so the two halves cannot disagree, and
+// a setting nova-power reads is the governor's at nova-power's next run. On
+// 2026-12-05 they did disagree: the daemon decided for itself, from the
+// settings it had read at its start, and kept the battery's limits under a
+// USB_C_CHARGER=ac added after it, with nova-power, the shell and Settings
+// all plugged in. The file is on tmpfs, and read every poll for nothing.
 //
-// A charger on USB-C also shows on its port's supply (type USB, UCSI's
-// ucsi-source-psy-*), whose online is the state UCSI last reported and asks
-// the EC nothing. With USB_C_CHARGER=battery such a charger is under the
-// battery's limits and fans while it charges (fact 59); the udev rule
-// touches the marker for those supplies too.
+// Before nova-power's first run at boot there is no such file, and until
+// then the mains supply alone decides, with no rule for USB-C. Reading its
+// `online` asks the EC, two of its interrupts each time (fact 56), so it is
+// not read every poll: the udev rule touches MAINS_MARKER at each plug and
+// unplug, whose time is free to look at on tmpfs, and the charger is read
+// when that moves, after a resume, and at least every MAINS_FALLBACK for an
+// event that never came. The supplies that are chargers are looked for again
+// every minute, for one that appears later, and whenever there is none.
+const SOURCE: &str = "/run/nova-power.source";
 const MAINS_MARKER: &str = "/run/nova-powerd.mains";
 const SUPPLIES: &str = "/sys/class/power_supply";
 const MAINS_FALLBACK: Duration = Duration::from_secs(30);
@@ -146,10 +151,9 @@ fn mains_due(since_read: Option<Duration>, marker_moved: bool) -> bool {
 }
 
 pub(crate) struct Mains {
+    source: PathBuf,
     supplies: PathBuf,
     online: Vec<PathBuf>,
-    usb_c: Vec<PathBuf>,
-    pub(crate) usb_c_battery: bool,
     found_at: Instant,
     ac: bool,
     read_at: Option<Instant>,
@@ -158,21 +162,20 @@ pub(crate) struct Mains {
 }
 
 impl Mains {
-    pub(crate) fn new(usb_c_battery: bool) -> Self {
+    pub(crate) fn new() -> Self {
         Self::at(
+            PathBuf::from(SOURCE),
             PathBuf::from(SUPPLIES),
             PathBuf::from(MAINS_MARKER),
-            usb_c_battery,
         )
     }
 
-    fn at(supplies: PathBuf, marker_path: PathBuf, usb_c_battery: bool) -> Self {
-        let (online, usb_c) = Self::find(&supplies);
+    fn at(source: PathBuf, supplies: PathBuf, marker_path: PathBuf) -> Self {
+        let online = Self::find(&supplies);
         Mains {
+            source,
             supplies,
             online,
-            usb_c,
-            usb_c_battery,
             found_at: Instant::now(),
             ac: true,
             read_at: None,
@@ -186,27 +189,26 @@ impl Mains {
         self.read_at = None;
     }
 
-    // The mains supplies' online files, and the USB-C ports'. A device's own
-    // supply, a mouse's, is scope Device.
-    fn find(supplies: &std::path::Path) -> (Vec<PathBuf>, Vec<PathBuf>) {
+    // The mains supplies' online files. A device's own supply, a mouse's, is
+    // scope Device.
+    fn find(supplies: &Path) -> Vec<PathBuf> {
         let Ok(dir) = fs::read_dir(supplies) else {
-            return (Vec::new(), Vec::new());
+            return Vec::new();
         };
-        let (mut mains, mut usb_c) = (Vec::new(), Vec::new());
-        for p in dir.flatten().map(|e| e.path()) {
-            if read_trim(p.join("scope")).as_deref() == Some("Device") {
-                continue;
-            }
-            match read_trim(p.join("type")).as_deref() {
-                Some("Mains") => mains.push(p.join("online")),
-                Some("USB") => usb_c.push(p.join("online")),
-                _ => {}
-            }
-        }
-        (mains, usb_c)
+        dir.flatten()
+            .map(|e| e.path())
+            .filter(|p| read_trim(p.join("scope")).as_deref() != Some("Device"))
+            .filter(|p| read_trim(p.join("type")).as_deref() == Some("Mains"))
+            .map(|p| p.join("online"))
+            .collect()
     }
 
     pub(crate) fn on_ac(&mut self, now: Instant) -> bool {
+        match read_trim(&self.source).as_deref() {
+            Some("ac") => return true,
+            Some("battery") => return false,
+            _ => {}
+        }
         let marker = fs::metadata(&self.marker_path)
             .and_then(|m| m.modified())
             .ok();
@@ -215,25 +217,21 @@ impl Mains {
         if !mains_due(self.read_at.map(|t| now.duration_since(t)), moved) {
             return self.ac;
         }
-        // A port UCSI registers after the start is found at its first event.
+        // A supply that registers after the start is found at its first event.
         if moved
             || self.online.is_empty()
             || now.duration_since(self.found_at) >= Duration::from_secs(60)
         {
-            (self.online, self.usb_c) = Self::find(&self.supplies);
+            self.online = Self::find(&self.supplies);
             self.found_at = now;
         }
         self.read_at = Some(now);
-        let any_online = |supplies: &[PathBuf]| {
-            supplies
-                .iter()
-                .any(|p| read_trim(p).as_deref() == Some("1"))
-        };
-        // A charger on USB-C under the battery's limits, beside the slim-tip
-        // one too; without USB_C_CHARGER=battery the ports are not looked at.
         // No charger to ask is a desktop, and a desktop is on AC.
-        self.ac = !(self.usb_c_battery && any_online(&self.usb_c))
-            && (self.online.is_empty() || any_online(&self.online));
+        self.ac = self.online.is_empty()
+            || self
+                .online
+                .iter()
+                .any(|p| read_trim(p).as_deref() == Some("1"));
         self.ac
     }
 }
@@ -315,7 +313,7 @@ mod tests {
         let dir = scratch("mains");
         let online = supply(&dir, "AC", "Mains", "", "1\n");
         let marker = dir.join("mains");
-        let mut mains = Mains::at(dir.join("supplies"), marker.clone(), false);
+        let mut mains = Mains::at(dir.join("source"), dir.join("supplies"), marker.clone());
         let now = Instant::now();
         let touch = |secs: u64| {
             fs::File::create(&marker)
@@ -343,49 +341,54 @@ mod tests {
         assert!(mains.on_ac(now + Duration::from_secs(35)));
         let _ = fs::remove_dir_all(dir);
     }
+
+    // The side is nova-power's, read at every poll, whatever the supplies
+    // say: Andre's USB-C monitor beside the slim-tip adapter on 12-05, which
+    // nova-power had applied as ac, the daemon kept on the battery's limits.
     #[test]
-    fn a_usb_c_charger_is_the_battery_where_the_profile_says_so() {
-        let dir = scratch("usb-c");
+    fn the_side_is_the_one_nova_power_applied() {
+        let dir = scratch("source");
         let ac = supply(&dir, "AC", "Mains", "", "1\n");
-        let port = supply(&dir, "ucsi-source-psy-USBC000:001", "USB", "System", "0\n");
-        // A device's own supply is no charger of the computer's.
-        supply(&dir, "a-device", "USB", "Device", "1\n");
-        let mut mains = Mains::at(dir.join("supplies"), dir.join("mains"), true);
+        supply(&dir, "ucsi-source-psy-USBC000:001", "USB", "System", "1\n");
+        let source = dir.join("source");
+        let mut mains = Mains::at(source.clone(), dir.join("supplies"), dir.join("mains"));
         let now = Instant::now();
-        let mut at = 0;
-        let mut read = |mains: &mut Mains, ac_on: &str, port_on: &str| {
-            fs::write(&ac, ac_on).unwrap();
-            fs::write(&port, port_on).unwrap();
-            mains.forget();
-            at += 1;
-            mains.on_ac(now + Duration::from_secs(at))
-        };
-        // The slim-tip adapter: the mains supply alone.
-        assert!(read(&mut mains, "1\n", "0\n"));
-        // A USB-C charger: both, and the battery's limits.
-        assert!(!read(&mut mains, "1\n", "1\n"));
-        // A port that shows before the mains supply does is a charger all the same.
-        assert!(!read(&mut mains, "0\n", "1\n"));
-        assert!(!read(&mut mains, "0\n", "0\n"));
-        // Without the profile's word the mains supply alone decides, as
-        // before there was a choice: USB-C is plugged in through it.
-        mains.usb_c_battery = false;
-        assert!(read(&mut mains, "1\n", "1\n"));
-        assert!(!read(&mut mains, "0\n", "1\n"));
-        assert!(!read(&mut mains, "0\n", "0\n"));
+        fs::write(&source, "battery\n").unwrap();
+        assert!(!mains.on_ac(now));
+        // Applied as ac, with the marker unmoved: the next poll has it.
+        fs::write(&source, "ac\n").unwrap();
+        assert!(mains.on_ac(now + Duration::from_secs(1)));
+        // The mains supply has no say while there is a side.
+        fs::write(&ac, "0\n").unwrap();
+        mains.forget();
+        assert!(mains.on_ac(now + Duration::from_secs(2)));
+        fs::write(&ac, "1\n").unwrap();
+        fs::write(&source, "battery\n").unwrap();
+        mains.forget();
+        assert!(!mains.on_ac(now + Duration::from_secs(3)));
+        // Before nova-power's first run, or a file that holds neither, the
+        // mains supply alone: a USB-C port's has no say.
+        fs::remove_file(&source).unwrap();
+        mains.forget();
+        assert!(mains.on_ac(now + Duration::from_secs(4)));
+        fs::write(&source, "usb-c\n").unwrap();
+        fs::write(&ac, "0\n").unwrap();
+        mains.forget();
+        assert!(!mains.on_ac(now + Duration::from_secs(5)));
         let _ = fs::remove_dir_all(dir);
     }
 
     #[test]
-    fn a_port_that_comes_after_the_start_is_found_at_its_event() {
-        let dir = scratch("late-port");
-        supply(&dir, "AC", "Mains", "", "1\n");
+    fn a_supply_that_comes_after_the_start_is_found_at_its_event() {
+        let dir = scratch("late-supply");
+        fs::create_dir_all(dir.join("supplies")).unwrap();
         let marker = dir.join("mains");
-        let mut mains = Mains::at(dir.join("supplies"), marker.clone(), true);
+        let mut mains = Mains::at(dir.join("source"), dir.join("supplies"), marker.clone());
         let now = Instant::now();
+        // None yet: a desktop, on AC.
         assert!(mains.on_ac(now));
-        // UCSI registers its port, online, and the udev rule touches the marker.
-        supply(&dir, "ucsi-source-psy-USBC000:001", "USB", "System", "1\n");
+        // The supply registers, offline, and the udev rule touches the marker.
+        supply(&dir, "AC", "Mains", "", "0\n");
         fs::File::create(&marker)
             .unwrap()
             .set_modified(std::time::UNIX_EPOCH + Duration::from_secs(1000))

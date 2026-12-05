@@ -14,6 +14,7 @@ a login screen.
 - **Sleep** cost 1.26 W in S3 (fact 26), so Nova suspends, then hibernates after 2 h on battery. On 2026-12-03 (BIOS 1.36) the firmware offered only s2idle, where fact 38 found S3: likely its Sleep State setting (Config → Power), which decides. What a night costs, `nova sleep report` says ([Power and battery](../power.md#how-a-night-went)).
 - **A monitor on one of the NVIDIA card's outputs stays dark.** The desktop runs on the Intel GPU and never drives that card's three outputs (`DP-5`, `DP-6`, `HDMI-A-2`; fact 53). Which of the laptop's ports they are, HDMI or USB-C, has not been tried port by port.
 - **The idle desktop** fell from 10.7 W to 8.5 W once two USB devices could autosuspend and the package reached PC10 (fact 54).
+- **USB autosuspend is off on this laptop since 2026-12-05**, by its hardware profile: Andre's keyboard and mouse receivers lagged each time they woke, so they now stay awake on battery too, at the cost of those 2 W at idle (fact 54).
 - **Three hard lock-ups had one cause**: a PCI access to the discrete GPU's power domain after it was gone (facts 9 and 10).
 - **Ruled out, so nobody re-tries them:** keeping the fingerprint reader powered through suspend (25), the 48 Hz mode (39), forcing VP9 or h264ify (31), `thermald`, and `supergfxctl` (6).
 
@@ -50,7 +51,7 @@ Everything ships in the `nova` package and is inert on any other computer.
 | `data/hardware/profiles/lenovo/thinkpad/thinkpad-p1-gen4i/` | its hardware profile ([how profiles work](README.md)): `match` (`sys_vendor` LENOVO, `product_version` "ThinkPad P1 Gen 4i"), `packages` (`fprintd`), and the three below |
 | `/usr/share/uwsm/env.d/20-nova-thinkpad-p1-gen4i` | the profile's `uwsm-env`: the compositor pin and the hidden NVIDIA EGL vendor and Vulkan ICD (facts 1-3) |
 | the profile's `hyprland.lua` | VA-API and GLX on the iGPU, direct scanout, the panel at 2x (facts 31, 58) |
-| the profile's `etc/` | copied into `/etc` by `nova-hw-apply` from a pacman hook: `modprobe.d/nova-hw-thinkpad-fan.conf` (fan control), `modprobe.d/nova-hw-nvidia-fbdev.conf` (`nvidia-drm fbdev=0`), `modprobe.d/nova-hw-nvidia-sleep.conf` (the card's runtime sleep, fact 61), `modprobe.d/nova-hw-btusb.conf` (Bluetooth autosuspend off on AC, fact 54), `modprobe.d/nova-hw-xe.conf` (`blacklist xe`, fact 49), `NetworkManager/conf.d/nova-hw-wifi-powersave.conf` (NetworkManager's hands off the Wi-Fi power-save flag), `nova/power.conf.d/50-nova-hw.conf` (a USB-C charger on the battery's policy, fact 59) and `limine-entry-tool.d/80-nova-hw.conf` (`rtc_cmos.use_acpi_alarm=1`); the `modprobe.d` and `limine-entry-tool.d` files take effect at the restart after the update that brings them, as every update of `nova` builds the boot entries again after `nova-hw-apply` |
+| the profile's `etc/` | copied into `/etc` by `nova-hw-apply` from a pacman hook: `modprobe.d/nova-hw-thinkpad-fan.conf` (fan control), `modprobe.d/nova-hw-nvidia-fbdev.conf` (`nvidia-drm fbdev=0`), `modprobe.d/nova-hw-nvidia-sleep.conf` (the card's runtime sleep, fact 61), `modprobe.d/nova-hw-btusb.conf` (Bluetooth autosuspend off, on battery too with the setting below, fact 54), `modprobe.d/nova-hw-xe.conf` (`blacklist xe`, fact 49), `NetworkManager/conf.d/nova-hw-wifi-powersave.conf` (NetworkManager's hands off the Wi-Fi power-save flag), `nova/power.conf.d/50-nova-hw.conf` (a USB-C charger on the battery's policy, but a monitor or a dock, fact 59; USB autosuspend off on battery, fact 54) and `limine-entry-tool.d/80-nova-hw.conf` (`rtc_cmos.use_acpi_alarm=1`); the `modprobe.d` and `limine-entry-tool.d` files take effect at the restart after the update that brings them, as every update of `nova` builds the boot entries again after `nova-hw-apply` |
 | `/usr/lib/systemd/{logind,sleep}.conf.d/10-nova.conf` | suspend-then-hibernate on the lid, never hibernating on AC (facts 26, 30, 38), for every Nova machine |
 | `nova-power-profile` | the power mode of each power source (fact 4): every unplug starts in saver, a mode chosen on battery lasts until the next plug-in; plugged in, performance unless another is chosen, which is kept; by the side `/run/nova-power.source` says, so a USB-C charger has the battery's mode (fact 59) |
 | `nova power gpu` | the switch, `status` and `run` |
@@ -1109,8 +1110,24 @@ on it does. On battery nova-power now lets each USB device the kernel left at
 and Bluetooth get a 10 s delay instead of 2 s, because their cost is lag on
 the first movement after a pause. Audio is never touched. A device plugged in
 on battery is handled when it binds (`99-nova-power.rules`).
-`USB_AUTOSUSPEND_ON_BAT=no` in `/etc/nova/power.conf` turns it off. The btusb
-option stays, so on AC a Bluetooth mouse still never lags.
+`USB_AUTOSUSPEND_ON_BAT=no` turns it off. The btusb option stays, so on AC a
+Bluetooth mouse still never lags.
+
+**This laptop's profile turns it off since 2026-12-05**
+(`USB_AUTOSUSPEND_ON_BAT=no` in `50-nova-hw.conf`). It was Andre's decision:
+his keyboard's 2.4 GHz dongle (19f5:2620, an Air75) and his mouse's receiver
+(046d:c539) lagging as they woke from autosuspend was the most annoying thing
+on the laptop. It applied at his desk too, where his USB-C monitor charges
+the laptop and was then the battery's policy (fact 59). With the setting off,
+nothing USB is changed on battery: no device's `power/control` or delay, no
+`usbhid` ignoreled, and a device plugged in on battery is left as the kernel
+set it. The Bluetooth controller stays awake on both sides, by the btusb
+option. The cost is the table above: with any device awake the xHCI
+controller and the package stay out of PC10, about 2 W more at idle on
+battery. `USB_AUTOSUSPEND_ON_BAT=yes` in `/etc/nova/power.conf` lets them
+sleep again. The USB controllers' own runtime PM, as PCI devices, is still
+set on battery (`runtime_pm_battery`); a controller sleeps only once every
+device on it does, so it never makes a device wait.
 
 With PC10 working, the backlight is most of what is left, and psys does not
 see it:
@@ -1183,7 +1200,9 @@ for as long as the card sleeps. nova-powerd read the charger every second
 
 Now the charger is read when the udev rule touches `/run/nova-powerd.mains`
 at a plug or unplug, after a resume, and every 30 s besides, so a plug still
-takes effect at the next poll. The EC's temperatures are read every 15 s
+takes effect at the next poll. (Since 2026-12-05 the daemon follows the side
+`nova-power` applied, a file in `/run`, and reads the charger this way only
+before `nova-power`'s first run at boot; fact 59.) The EC's temperatures are read every 15 s
 while nothing is warm (the fans still, and the package and the last EC
 reading more than 5 °C under where the curve starts) and every 3 s
 otherwise, and one with no name that answers `ENXIO` at the start (`temp8`)
@@ -1336,6 +1355,49 @@ the power mode follows the side `nova-power` applied, in
 comes online first on a USB-C plug-in. `nova-power` waits up to 2 s for a
 port before it puts the card on the bus, and its journal line "its port
 showed it after" will tell.
+
+On 2026-12-05 Andre found the laptop on the battery's policy with both the
+slim-tip adapter and his USB-C monitor (a Lenovo L27h-4A) plugged in. Read
+live then: `AC` online 1; `ucsi-source-psy-USBC000:001` type `USB`, online 1,
+`usb_type` `C [PD] PD_PPS`, and `:002` online 0;
+`/sys/class/typec/port0`'s `power_role` `[sink]` (it takes power in) and
+`data_role` `[host]`; `port0-partner` with no alternate modes listed (UCSI
+here does not list the monitor's DisplayPort mode), `usb_power_delivery`
+carrying no source capabilities, and a link `3-4` to the monitor's USB 2.1
+hub, which carries the keyboard's and the mouse's receivers. The monitor
+itself is `DP-5`, on the discrete card. So the monitor alone and the monitor
+beside the slim-tip adapter read the same, as before; what does tell apart is
+a desk from a brick or a power bank, which has no USB device behind its port.
+
+Now a monitor or a dock that charges the laptop over USB-C is the desk, and
+the plugged-in policy whatever else is in (decided on 2026-12-05):
+`usb_c_desk` in `nova-power` looks for a port that takes power in whose
+partner has a USB device linked under it, as the kernel links one. These are the kernel's own records, with no EC read.
+A brick or a power bank keeps the battery's policy, and so does a monitor
+without a USB hub, which this cannot see. Its hub may bind after its port's
+supply comes online, so the policy run coming from the battery's waits up to
+the same 2 s for it ("a USB device showed behind its port after" in the
+journal says when it did), and the hub's bind runs the policy again
+(`usb-added`, for a device on a USB-C connector's own port, while the
+battery's policy holds with a charger on USB-C). Still not measured: which
+comes first at a plug-in, the hub or the port's supply.
+
+The same evening the two halves disagreed. At 17:46 Andre added
+`/etc/nova/power.conf.d/90-usb-c-ac.conf` (`USB_C_CHARGER=ac`) and ran
+`nova-power auto`: `/run/nova-power.source` said ac and `nova power status`
+"AC (performance)", but `nova power status -v` had the governor at
+`battery/turbo`, PL1 30 W and PL2 60 W, and Settings said "Plugged in: 30 W
+sustained, 60 W in bursts", where plugged in in Performance is 109 W and
+135 W. `nova-powerd`, running since 12:46, worked out the side again for
+itself, from the `USB_C_CHARGER` it had read at its start. Now `nova-power`
+alone decides the side, and `nova-powerd` follows the one it applied, in
+`/run/nova-power.source`, as the shell's power modes already did; it falls
+back on the mains supply only before `nova-power`'s first run at boot.
+`nova-powerd` also reads its settings again within a second of a change to
+`/etc/nova/power.conf` or a drop-in (a stamp of the files, polled), and
+`nova power status` says the side applied rather than the one it would
+apply now. Settings' readout takes the side from the governor's own state
+while it runs, so its words and the limits beside them are for one side.
 
 **60. On this panel the desktop in motion is bound by memory, not by the
 GPU's shaders.** Measured on 2026-11-30 in a nested Hyprland at the panel's

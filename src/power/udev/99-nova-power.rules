@@ -20,6 +20,10 @@ SUBSYSTEM=="power_supply", ATTR{type}=="Mains|USB", ATTR{[dmi/id]product_version
 # the classes on them decide the delay, or whether to touch it at all.
 # A root hub (usb1, usb2, ...) is no device of that kind: its controller's
 # runtime PM is runtime_pm_battery's.
+# A device on a USB-C connector's own port, a monitor's or a dock's hub, can
+# bind after its port's supply came online and the policy for the charger
+# ran: with the battery's policy on for a charger on USB-C, nova-power runs
+# the policy again, as a monitor or a dock is the desk (fact 59).
 ACTION=="bind", SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", KERNEL=="*-*", \
   ATTR{[dmi/id]product_version}=="ThinkPad P1 Gen 4i", \
   RUN+="/usr/lib/nova/bin/nova-power usb-added $kernel"
