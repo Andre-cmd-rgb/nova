@@ -256,6 +256,7 @@ ALLOWED_SKIPS=(
   "tests/unit/cli/browser-handoff.bats|no /usr/bin/google-chrome-stable here|Google Chrome is not in Arch's repositories, only in the AUR"
   "tests/unit/cli/browser-handoff.bats|/etc/chrome-flags.conf here has flags of its own|a computer's own Chrome flags, which a test may not move; CI has no Chrome"
   "tests/unit/cli/doctor.bats|no user namespaces here to run it as root|CI's container makes no user namespace"
+  "tests/unit/cli/sandboxed.bats|no user namespaces here to make a sandbox in|CI's container makes no user namespace"
   "tests/unit/cli/update-apply.bats|no user namespaces here to run it as root|CI's container makes no user namespace"
   "tests/unit/hardware/profiles.bats|no user namespaces here to mount a small disk in|CI's container makes no user namespace"
   "tests/unit/installer/boot-check.bats|no user namespaces here to run it as root|CI's container makes no user namespace"

@@ -11,8 +11,11 @@
 # programs and libraries (/usr, read-only), the fonts' settings, <file>,
 # read-only, at the path it was given, and <folder>, the one place it may
 # write; nothing else: no home, no network, no other process, no session bus
-# or display, no terminal to type into (--new-session), and it ends with its
-# caller. Both paths are absolute; <folder> is best a new, empty one, made
+# or display, no terminal to type into (--new-session), none of its caller's
+# open files but stdin, stdout and stderr, and it ends with its caller. The
+# rest of what it sees cannot be written to, but its own /tmp, which holds
+# 256 MiB at most: a folder in memory, which the decoder's memory cap does
+# not count. Both paths are absolute; <folder> is best a new, empty one, made
 # for this run. Quick Look's pictures (plugins/preview/bin/thumb), the
 # shell's copies of large pictures, the pickers' thumbnails among them
 # (Commons/picture-copy.sh), the App Center's screenshots (nova-apps-shots)
@@ -39,10 +42,24 @@ args=(
   --clearenv --setenv PATH /usr/bin --setenv LANG C.UTF-8 --setenv HOME /tmp
   --ro-bind /usr /usr
   --symlink usr/lib /lib --symlink usr/lib /lib64 --symlink usr/bin /bin --symlink usr/bin /sbin
-  --proc /proc --dev /dev --tmpfs /tmp
+  --proc /proc --dev /dev --size 268435456 --tmpfs /tmp
 )
 for shared in /etc/fonts /etc/ld.so.cache /etc/localtime /var/cache/fontconfig; do
   args+=(--ro-bind-try "$shared" "$shared")
 done
-args+=(--ro-bind "$real_file" "$file" --bind "$real_folder" "$folder" --chdir /tmp)
+# The root, a folder in memory bubblewrap makes the rest in, read-only once
+# it has.
+args+=(--ro-bind "$real_file" "$file" --bind "$real_folder" "$folder" --remount-ro / --chdir /tmp)
+
+# The caller's open files past stdin, stdout and stderr, closed: bubblewrap
+# hands the command every one it gets (a key the caller had open as fd 7
+# was read inside). One that closes as a program starts (this script's own,
+# which bash reads it by) goes anyway.
+for info in /proc/$$/fdinfo/*; do
+  fd=${info##*/}
+  ((fd > 2)) || continue
+  flags=$(sed -n 's/^flags:[[:space:]]*//p' "$info" 2>/dev/null) || continue
+  [[ $flags =~ ^[0-7]+$ ]] && ((8#$flags & 8#2000000)) && continue
+  exec {fd}<&-
+done
 exec bwrap "${args[@]}" -- "$@"
