@@ -293,6 +293,24 @@ BATS
   [ "${#lines[@]}" -eq 3 ]
 }
 
+# What bats skipped in CI's strict run, read from its report by
+# tools/skips-check in the step right after, which fails on a skip whose
+# words allowed-skips.txt does not have: a skip from a variable, a $( ) or
+# an eval, which the test above cannot read.
+@test "CI checks what bats skipped in its strict run, in the step after it" {
+  local ci=$REPO_ROOT/.github/workflows/ci.yml report after
+  report=$(sed -n 's|^ *run: sudo -u builder -H env NOVA_STRICT_TESTS=1 make test BATS_REPORT=\([^ ]*\)$|\1|p' "$ci")
+  [ -n "$report" ]
+  # From the unit tests' run: line to the end of the step that checks.
+  after=$(awk '/env NOVA_STRICT_TESTS=1 make test BATS_REPORT=/ { on = 1; next }
+    on && seen && /^      - / { exit }
+    on { print; if (/skips-check/) seen = 1 }' "$ci")
+  [ "$(grep -m1 '^ *run:' <<<"$after")" = "        run: sudo -u builder -H tools/skips-check $report/report.tap" ]
+  # A step that may fail without failing the job, or that runs only now
+  # and then, would check nothing.
+  fails grep -qE '^ *(continue-on-error|if):' <<<"$after"
+}
+
 # profiles.bats gives a file another group of the runner's, and skips where
 # there is none (a user namespace maps one alone): CI's builder has a second
 # one, so the test runs there.

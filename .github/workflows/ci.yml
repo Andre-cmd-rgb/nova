@@ -202,7 +202,14 @@ jobs:
       # packages the Tools step installs for it, is listed in
       # tests/unit/tools/workflows.bats.
       - name: Unit tests
-        run: sudo -u builder -H env NOVA_STRICT_TESTS=1 make test
+        run: sudo -u builder -H env NOVA_STRICT_TESTS=1 make test BATS_REPORT=/tmp/bats-report
+
+      # What bats skipped, from its report of the step above: a test skips
+      # only where tests/unit/allowed-skips.txt says why, as workflows.bats
+      # checks each skip as it is written; this finds one whose words text
+      # cannot follow (from a variable, a $( ), an eval).
+      - name: The unit tests skipped only where they may
+        run: sudo -u builder -H tools/skips-check /tmp/bats-report/report.tap
 
       - name: Install into a scratch root
         run: |
