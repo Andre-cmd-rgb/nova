@@ -38,7 +38,8 @@ import "PromptsModel.js" as Model
 // choose. A click is taken as it is pressed: one pressed while the question
 // is held does nothing, however late it is let go (an app could ask the
 // person to hold a button of its own down, where the card's answer comes,
-// and let go after the hold). On a question that grants an app something the pointer never
+// and let go after the hold). Nor does a key held down, as it repeats,
+// answer or turn a switch: only a press does. On a question that grants an app something the pointer never
 // chooses an answer (one resting where the app's own button was would
 // choose for the next Return): only the keys and a click do. Keys typed in
 // a field do not hold it longer, so that the Return after a passphrase
@@ -179,6 +180,60 @@ Item {
   // first frame is drawn, the hold has not begun.
   function holdOn() {
     if (held && holding.running) holding.restart()
+  }
+
+  // A key pressed on the card: <again> when it is a key held down,
+  // repeating; <at> the field it was typed in, or -1 when no field has the
+  // keys (Escape cancels, Return answers, the arrows and Tab choose between
+  // a yes or no's answers, the arrows up and down in the list, Space turns
+  // the switch). True when it did something there, and goes no further.
+  function key(code, again, at) {
+    if (at < 0) holdOn()
+    switch (code) {
+    case Qt.Key_Escape:
+      cancel()
+      return true
+    case Qt.Key_Return:
+    case Qt.Key_Enter:
+      // Only a press answers. Where keys repeat after a long while (up to
+      // 2 s), a Return pressed as the question came and kept down would
+      // answer at its first repeat.
+      if (again) return true
+      if (at >= 0 && at < fields.length - 1 && texts()[at] !== "") {
+        next(at)
+      } else if (!held) {
+        if (fields.length === 0) choose(choice)
+        else answer()
+      }
+      return true
+    case Qt.Key_Tab:
+    case Qt.Key_Backtab:
+      if (at >= 0) {
+        next(code === Qt.Key_Tab ? at : at + fields.length - 2)
+        return true
+      }
+      return turn()
+    case Qt.Key_Left:
+    case Qt.Key_Right:
+      return at < 0 && turn()
+    case Qt.Key_Up:
+    case Qt.Key_Down:
+      if (at >= 0 || choices.length === 0) return false
+      chooseNext(code === Qt.Key_Down ? 1 : -1)
+      return true
+    case Qt.Key_Space:
+      if (at >= 0 || toggles.length === 0) return false
+      if (!held && !again) flip(0)
+      return true
+    }
+    return false
+  }
+
+  // The other answer of a yes or no chosen, from the keys.
+  function turn() {
+    if (fields.length > 0) return false
+    if (hasAccept && !ask.alone) choice = 1 - choice
+    return true
   }
 
   // The window's frames, as Qt syncs them (on this thread) and then shows
@@ -434,47 +489,16 @@ Item {
           onClicked: root.takeKeys()
         }
 
-        // The card's own keys, when no field has them: Escape cancels, Return
-        // answers, the arrows and Tab choose between a yes or no's answers.
-        // Return and Space do nothing while the question is held, and any
-        // key then holds it longer.
+        // The card's own keys, when no field has them (root.key()). Return
+        // and Space do nothing while the question is held, and any key then
+        // holds it longer.
         Item {
           id: keyCatcher
           anchors.fill: parent
           focus: true
           Keys.priority: Keys.BeforeItem
           Keys.onPressed: function (event) {
-            root.holdOn()
-            switch (event.key) {
-            case Qt.Key_Escape:
-              root.cancel()
-              break
-            case Qt.Key_Return:
-            case Qt.Key_Enter:
-              if (root.held) break
-              if (root.fields.length === 0) root.choose(root.choice)
-              else root.answer()
-              break
-            case Qt.Key_Left:
-            case Qt.Key_Right:
-            case Qt.Key_Tab:
-            case Qt.Key_Backtab:
-              if (root.fields.length > 0) return
-              if (root.hasAccept && !root.ask.alone) root.choice = 1 - root.choice
-              break
-            case Qt.Key_Up:
-            case Qt.Key_Down:
-              if (root.choices.length === 0) return
-              root.chooseNext(event.key === Qt.Key_Down ? 1 : -1)
-              break
-            case Qt.Key_Space:
-              if (root.toggles.length === 0) return
-              if (!root.held) root.flip(0)
-              break
-            default:
-              return
-            }
-            event.accepted = true
+            if (root.key(event.key, event.isAutoRepeat, -1)) event.accepted = true
           }
         }
 
@@ -572,19 +596,10 @@ Item {
                   selectedTextColor: root.colors.text
                   font.family: root.family
                   font.pixelSize: Style.font.iconLarge
-                  onAccepted: {
-                    if (line.index < root.fields.length - 1 && text !== "") root.next(line.index)
-                    else if (!root.held) root.answer()
-                  }
+                  // Escape, Return and Tab are the card's (root.key()), the
+                  // rest the field's.
                   Keys.onPressed: function (event) {
-                    if (event.key === Qt.Key_Escape) {
-                      root.cancel()
-                    } else if (event.key === Qt.Key_Tab || event.key === Qt.Key_Backtab) {
-                      root.next(event.key === Qt.Key_Tab ? line.index : line.index + root.fields.length - 2)
-                    } else {
-                      return
-                    }
-                    event.accepted = true
+                    if (root.key(event.key, event.isAutoRepeat, line.index)) event.accepted = true
                   }
                 }
 
