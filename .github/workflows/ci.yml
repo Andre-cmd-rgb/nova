@@ -273,11 +273,19 @@ jobs:
 
       # From half a year before the signing key expires, until a trusted key
       # with longer to go is in packaging/nova-keyring: replacing it takes a
-      # release of its own (docs/releasing.md, Replacing the key). Last, so
-      # the other checks still say how they went; candidate.yml runs this job
-      # too, so it is seen twice a month without a push.
+      # release of its own (docs/releasing.md, Replacing the key). Last, with
+      # Flathub's key's after it, so the other checks still say how they
+      # went; candidate.yml runs this job too, so both are seen twice a month
+      # without a push.
       - name: The signing key lasts half a year more
         run: tools/keyring-check
+
+      # Flathub's key, in the file the App Center adds Flathub from: a
+      # warning from half a year before it expires, as the file to take then
+      # is Flathub's own, and a failure once it has (docs/releasing.md,
+      # Flathub's key).
+      - name: Flathub's key lasts half a year more
+        run: tools/flathub-key-check
 
       - name: Keep the window screenshots
         if: always()

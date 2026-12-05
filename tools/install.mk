@@ -1,4 +1,4 @@
-# Maintainer tools: release pinning, the signed repository, the keyring, the ISO,
+# Maintainer tools: release pinning, the signed repository, the keyring and Flathub's key, the ISO,
 # the site, the shell's plugin index and the offscreen check of its windows,
 # the checks of X11 games and of direct scanout in a nested Hyprland (each with
 # its C half), of frames drawn straight and of a window's close there, the
