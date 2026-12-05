@@ -19,7 +19,8 @@ setup() {
   mkdir -p "$REAL" "$SCRATCH/bin" "$SCRATCH/lib"
   chmod 700 "$SCRATCH/cache/private"
   ln -s private/nova-apps-build "$NOVA_APPS_BUILD_DIR"
-  export NOVA_APPS_BUILD_LOCK=$SCRATCH/run/nova-apps-build.lock NOVA_BIN=$SCRATCH/lib
+  # Root's own folder for the lock.
+  export NOVA_APPS_BUILD_RUN=$SCRATCH/run/nova-apps-build NOVA_BIN=$SCRATCH/lib
   export CALLS=$SCRATCH/calls UNIT_WORDS=$SCRATCH/unit
   : >"$CALLS"
   # systemd-run: each word it is given on a line of $UNIT_WORDS; then what the
@@ -132,7 +133,7 @@ google-chrome --commit $COMMIT --build /tmp
 EOF
   [ ! -e "$UNIT_WORDS" ]
   [ ! -s "$CALLS" ]
-  [ ! -e "$NOVA_APPS_BUILD_LOCK" ]
+  [ ! -e "$NOVA_APPS_BUILD_RUN" ]
 }
 
 @test "as an account, without root, it does nothing: it is root's, through pkexec" {
@@ -229,10 +230,10 @@ STUB
 }
 
 @test "one build at a time; one left running by a run killed outright is stopped first" {
-  mkdir -p "${NOVA_APPS_BUILD_LOCK%/*}"
-  bash -c 'exec 9>>"$1" && flock 9 && exec sleep 30' _ "$NOVA_APPS_BUILD_LOCK" &
+  mkdir -p "$NOVA_APPS_BUILD_RUN"
+  bash -c 'exec 9>>"$1" && flock 9 && exec sleep 30' _ "$NOVA_APPS_BUILD_RUN/lock" &
   local holder=$!
-  for _ in $(seq 50); do flock -n "$NOVA_APPS_BUILD_LOCK" true || break; sleep 0.1; done
+  for _ in $(seq 50); do flock -n "$NOVA_APPS_BUILD_RUN/lock" true || break; sleep 0.1; done
   run --separate-stderr builder google-chrome --commit "$COMMIT"
   kill "$holder"
   [ "$status" -eq 1 ]
@@ -274,6 +275,21 @@ STUB
   [ ! -e "$REAL/google-chrome" ]
   [ ! -e "$REAL/sources" ]
   [ -f "$REAL/visual-studio-code-bin/visual-studio-code-bin-1.142.0-1-x86_64.pkg.tar" ]
+}
+
+# review192: the lock was a file in /run anyone could open, and so hold
+# for ever with flock: no build again, and Chrome's after an offline install
+# given up after its five tries.
+@test "the lock is root's alone" {
+  umask 022
+  PKEXEC_UID=1000 run --separate-stderr builder google-chrome --commit "$COMMIT"
+  [ "$status" -eq 0 ]
+  [ "$(stat -c %a "$NOVA_APPS_BUILD_RUN")" = 700 ]
+  [ "$(stat -c %a "$NOVA_APPS_BUILD_RUN/lock")" = 600 ]
+  # A folder there before, as another's, is made root's alone.
+  chmod 755 "$NOVA_APPS_BUILD_RUN"
+  run --separate-stderr builder google-chrome
+  [ "$(stat -c %a "$NOVA_APPS_BUILD_RUN")" = 700 ]
 }
 
 @test "the person at the computer has one built without a password; anyone else is asked for an administrator's" {

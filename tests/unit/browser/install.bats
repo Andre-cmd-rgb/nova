@@ -12,7 +12,7 @@ setup() {
   setup_scratch
   export NOVA_BROWSER_PENDING="$SCRATCH/var/lib/nova/browser-pending"
   export NOVA_APPS_BUILD=$REPO_ROOT/src/apps/bin/nova-apps-build NOVA_APPS_BUILD_DIR="$SCRATCH/cache/nova-apps-build"
-  export NOVA_APPS_BUILD_LOCK=$SCRATCH/run/nova-apps-build.lock
+  export NOVA_APPS_BUILD_RUN=$SCRATCH/run/nova-apps-build
   export NOVA_UPDATE_LOCK="$SCRATCH/run/nova-update.lock" NOVA_LOCK_WAIT=1
   export NOVA_BIN="$SCRATCH/lib" CALLS="$SCRATCH/calls" NOVA_FLATPAK="$SCRATCH/flatpak"
   TRIES=$SCRATCH/var/lib/nova/browser-tries FAILED=$SCRATCH/var/lib/nova/browser-failed

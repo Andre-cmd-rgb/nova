@@ -38,7 +38,8 @@
 # It prints one line, as nova apps install --build lists an app: "built <app>
 # <commit> <file>", "held <app>", "failed <app>" or "unreachable <app>"; the
 # build's output goes to stderr, as it comes. One build at a time: another
-# while one runs fails at once. The caller gone (nova update's Stop or its
+# while one runs fails at once, and only root can hold the lock
+# (/run/nova-apps-build, 0700). The caller gone (nova update's Stop or its
 # watch of a silent build, Ctrl+C, a closed terminal: they end the account's
 # processes, and their signal cannot reach this, root's), the build is
 # stopped within a second, as it is when this is.
@@ -60,8 +61,12 @@ set -euo pipefail
 # test seams (tests/unit/tools/installed-tree.bats).
 if ((EUID == 0)); then for seam in $(compgen -e -X '!NOVA_*'); do unset "$seam"; done; fi
 
+# What this makes is root's alone: the lock, which another account could
+# otherwise hold for ever.
+umask 077
+
 BUILD=${NOVA_APPS_BUILD_DIR:-/var/cache/nova-apps-build}
-LOCK=${NOVA_APPS_BUILD_LOCK:-/run/nova-apps-build.lock}
+RUN=${NOVA_APPS_BUILD_RUN:-/run/nova-apps-build}
 BIN=${NOVA_BIN:-/usr/lib/nova/bin}
 UNIT=nova-apps-build.service
 
@@ -108,8 +113,9 @@ if [[ -n ${PKEXEC_UID:-} ]]; then
   [[ -n $commit ]] && ((keep + wipe == 0)) || usage
 fi
 
-mkdir -p "${LOCK%/*}"
-exec {lock}>>"$LOCK"
+mkdir -p "$RUN"
+chmod 700 "$RUN"
+exec {lock}>>"$RUN/lock"
 if ! flock -n "$lock"; then
   say "another build of Chrome or VS Code is running; try again once it is done"
   ((wipe)) || echo "failed $app"

@@ -56,7 +56,7 @@ build_user() {
   stub pkexec 'echo "pkexec $*" >>"$CALLS"
     [[ ! -e $SCRATCH/no-pkexec ]] || { echo "Error executing command as another user: Not authorized" >&2; exit 127; }
     exec /usr/bin/env -i PATH="$SCRATCH/bin:/usr/bin" PKEXEC_UID="$(id -u)" CALLS="$CALLS" \
-      NOVA_APPS_BUILD_DIR="$SCRATCH/var/cache/nova-apps-build" NOVA_APPS_BUILD_LOCK="$SCRATCH/run/nova-apps-build.lock" \
+      NOVA_APPS_BUILD_DIR="$SCRATCH/var/cache/nova-apps-build" NOVA_APPS_BUILD_RUN="$SCRATCH/run/nova-apps-build" \
       NOVA_BIN='"$(printf %q "$REPO_ROOT/src/cli/bin")"' "$@"'
   stub systemd-run 'printf "%s\n" "$@" >"$SCRATCH/unit"
     env=()
