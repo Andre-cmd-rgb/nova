@@ -1301,3 +1301,77 @@ EOF2
   [ -z "$output" ]
 }
 
+@test "logout: kill -1 quoted or as Command's last argument, each of the user's sessions, a name put together, and pkill by user alone are found" {
+  # recheck135's misses.
+  sh=$(sample more.sh <<'EOF2'
+#!/bin/bash
+kill -9 "-1"
+kill "-KILL" '-1' 2>/dev/null
+loginctl terminate-session $(loginctl show-user "$UID" -p Sessions --value)
+loginctl list-sessions --no-legend | awk '{print $1}' | xargs -r loginctl terminate-session
+pkill -KILL -u "$USER"
+killall -u "$(id -un)"
+loginctl "kill-{user,seat}" "$USER"
+EOF2
+  )
+  rs=$(sample more.rs <<'EOF2'
+fn end(what: &str) {
+    Command::new("kill").args(["-9", "-1"]).status().unwrap();
+    let _ = Command::new("/usr/bin/kill")
+        .args(["-s", "KILL", "--", "-1"])
+        .status();
+    Command::new("loginctl").arg(format!("terminate-{}", what)).status().unwrap();
+}
+EOF2
+  )
+  qml=$(sample More.qml <<'EOF2'
+import Quickshell.Io
+Process { command: ["loginctl", "terminate-" + kind, uid] }
+Process { command: ["pkill", "-9", "-U", uid] }
+Process { command: ["loginctl", `terminate-${kind}`, uid] }
+EOF2
+  )
+  run "$LINT" "$sh" "$rs" "$qml"
+  [ "$status" -eq 1 ]
+  [ "$(grep -c ': logout: ' <<<"$output")" -eq 13 ]
+  for line in 2 3 4 5 6 7 8; do [[ $output == *"more.sh:$line: logout"* ]]; done
+  [[ $output == *"more.sh:6: logout: pkill or killall with a user and no name"* ]]
+  for line in 2 3 6; do [[ $output == *"more.rs:$line: logout"* ]]; done
+  for line in 2 3 4; do [[ $output == *"More.qml:$line: logout"* ]]; done
+}
+
+@test "logout: pkill by name, kill -1 to one process or a group, one session ended, and kill as a word pass" {
+  sh=$(sample fine.sh <<'EOF2'
+#!/bin/bash
+pkill -TERM -u "$(id -u)" -x Hyprland || true
+pkill -u "$USER" -- nova-x
+killall -u "$USER" foot
+kill -1 "$pid"
+kill "-1" "$pid"
+loginctl terminate-session "$session"
+sessions=$(loginctl show-user "$uid" -p Sessions --value)
+systemctl --user kill --kill-whom=all --signal=KILL nova-x.service
+timeout --kill-after=1s 2s true
+EOF2
+  )
+  rs=$(sample fine.rs <<'EOF2'
+fn hup(pid: u32, pgid: i32, id: &str) {
+    Command::new("kill").arg("-1").arg(pid.to_string()).status().unwrap();
+    Command::new("kill").args(["-TERM", "--", &format!("-{pgid}")]).status().unwrap();
+    proxy.terminate_session(id).unwrap();
+}
+EOF2
+  )
+  qml=$(sample Fine.qml <<'EOF2'
+import Quickshell
+Item {
+  function stop() { Quickshell.execDetached(["kill", "-TERM", "--", "-" + lister.processId]) }
+  property string signalName: "kill"
+  property var other: ["a", "-1"]
+}
+EOF2
+  )
+  run "$LINT" "$sh" "$rs" "$qml"
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+}
