@@ -50,7 +50,15 @@ displays() { local IFS=,; echo "[$*]" >"${OUT:-$LIVE}"; }
 after_reload() { OUT=$SCRATCH/after-reload.json displays "$@"; }
 
 lid() { write_file "$NOVA_LID_PATH/LID0/state" "state:      $1"$'\n'; }
-docked() { write_file "$NOVA_DRM_PATH/card1-eDP-1/status" $'connected\n'; write_file "$NOVA_DRM_PATH/card1-DP-2/status" $'connected\n'; }
+# A display on the dock, on: its connector connected and enabled, as the
+# kernel has it (nova-hw-external-monitors).
+docked() {
+  local connector
+  for connector in card1-eDP-1 card1-DP-2; do
+    write_file "$NOVA_DRM_PATH/$connector/status" $'connected\n'
+    write_file "$NOVA_DRM_PATH/$connector/enabled" $'enabled\n'
+  done
+}
 panel_rule='hl.monitor({ output = "eDP-1", disabled = true })'
 clamshell() { run nova-hyprland-monitor-clamshell; }
 
@@ -86,7 +94,7 @@ clamshell() { run nova-hyprland-monitor-clamshell; }
   [ "$status" -eq 0 ]
   [ ! -e "$toggles/internal-monitor-clamshell.lua" ]
   [ "$(grep -v '^hyprctl monitors' "$CALLS")" = 'hyprctl reload
-hyprctl eval hl.monitor({ output = "eDP-1", mode = "preferred", position = "0x0", scale = 1.5 })
+hyprctl eval hl.monitor({ output = "eDP-1", mode = "preferred", position = "0x0", scale = 1.5 }); if nova and nova.displays and nova.displays.settle then nova.displays.settle() end
 hyprctl dispatch hl.dsp.dpms({ action = "enable", monitor = "eDP-1" })' ]
 }
 
@@ -111,7 +119,7 @@ hyprctl dispatch hl.dsp.dpms({ action = "enable", monitor = "eDP-1" })' ]
   displays "$(display eDP-1 2 on)"
   lid open
   clamshell
-  grep -qxF 'hyprctl eval hl.monitor({ output = "eDP-1", mode = "preferred", position = "1920x0", scale = 1.25 })' "$CALLS"
+  grep -qxF 'hyprctl eval hl.monitor({ output = "eDP-1", mode = "preferred", position = "1920x0", scale = 1.25 }); if nova and nova.displays and nova.displays.settle then nova.displays.settle() end' "$CALLS"
 }
 
 @test "clamshell: a scale through a local, and commented-out rules that do not count" {
@@ -122,7 +130,7 @@ hyprctl dispatch hl.dsp.dpms({ action = "enable", monitor = "eDP-1" })' ]
   displays "$(display eDP-1 2 on)"
   lid open
   clamshell
-  grep -qxF 'hyprctl eval hl.monitor({ output = "eDP-1", mode = "preferred", position = "auto", scale = 1.6 })' "$CALLS"
+  grep -qxF 'hyprctl eval hl.monitor({ output = "eDP-1", mode = "preferred", position = "auto", scale = 1.6 }); if nova and nova.displays and nova.displays.settle then nova.displays.settle() end' "$CALLS"
 }
 
 @test "clamshell: a scale left to Hyprland is not touched, and a panel still off gets the one it had" {
@@ -135,7 +143,7 @@ hyprctl dispatch hl.dsp.dpms({ action = "enable", monitor = "eDP-1" })' ]
   write_file "$toggles/internal-monitor-scale" $'1.6\n'
   displays "$(display eDP-1 1.75 off)" "$(display DP-2 1 on)"
   clamshell
-  grep -qxF 'hyprctl eval hl.monitor({ output = "eDP-1", mode = "preferred", position = "auto", scale = 1.6 })' "$CALLS"
+  grep -qxF 'hyprctl eval hl.monitor({ output = "eDP-1", mode = "preferred", position = "auto", scale = 1.6 }); if nova and nova.displays and nova.displays.settle then nova.displays.settle() end' "$CALLS"
 }
 
 @test "clamshell: a panel turned off by hand stays off while another display is on" {
@@ -253,4 +261,22 @@ hyprctl dispatch hl.dsp.dpms({ action = "enable" })' ]
     [ "$output" = "Usage: $script {on|off|toggle|recover}" ]
   done
   [ ! -s "$CALLS" ]
+}
+
+# The lid's three cases are logind's to decide, and Nova's lid handling
+# follows them: with a display plugged in (logind's "docked"), a shut lid
+# sleeps nothing, on battery too, and the panel goes off (above); with none
+# it sleeps; a display unplugged with the lid still shut is a lid shut now,
+# which logind rechecks at once (HoldoffTimeoutSec aside, after a wake or a
+# start). HandleLidSwitchDocked is systemd's ignore unless something sets
+# it: nothing of Nova's may, and the lid's own setting is sleep.
+@test "logind: a shut lid sleeps, and docked it is left alone, as nothing of Nova's says otherwise" {
+  local conf=$REPO_ROOT/data/systemd/logind.conf.d/10-nova.conf
+  grep -qx 'HandleLidSwitch=sleep' "$conf"
+  fails grep -qE '^[[:space:]]*(HandleLidSwitchDocked|LidSwitchIgnoreInhibited)[[:space:]]*=' "$conf"
+  # Every logind setting Nova writes anywhere (the drop-ins, nova power's).
+  run bash -c "grep -rnE --exclude='*.md' 'HandleLidSwitchDocked[[:space:]]*=|LidSwitchIgnoreInhibited[[:space:]]*=' '$REPO_ROOT/data' '$REPO_ROOT/src' '$REPO_ROOT/packaging'"
+  [ "$status" -eq 1 ] || { echo "$output"; false; }
+  # The wait after a wake for a dock's displays is less than systemd's 30 s.
+  [ "$(sed -n 's/^HoldoffTimeoutSec=\([0-9]*\)s$/\1/p' "$conf")" -lt 30 ]
 }

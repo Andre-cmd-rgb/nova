@@ -15,11 +15,14 @@
 #
 # It runs the shell twice. As a password login: the bar comes up, every plugin
 # is listed, and the summoned windows open, the OSD's cards and the
-# dictation's pill among them (--shots keeps a picture of each). Then as an autologin, with
+# dictation's pill among them (--shots keeps a picture of each); a display
+# plugged in (sway's create_output) gets the bar, and the shell carries on
+# once it is taken away. Then as an autologin, with
 # /etc/pam.d/nova-lock-password in place: the shell has to lock at startup and
 # the compositor has to confirm the lock secure, with the tray's watcher and
 # the notifications up by then, and the rest of the shell made behind the lock
-# once it is drawn. Both times with what
+# once it is drawn; a display plugged in under it (sway's create_output) gets
+# a lock surface of its own, which goes with the display. Both times with what
 # data/hypr/env.lua sets on this machine (the session's environment, but for
 # PATH and NOVA_PATH), and a desktop portal that holds its name and never
 # answers, as one can while a session starts: what the shell needs to start
@@ -39,7 +42,7 @@ while (($# > 0)); do
   esac
 done
 [[ -n $root && -f $root/usr/share/nova/shell/shell.qml ]] || { usage >&2; exit 2; }
-for tool in sway qs dbus-run-session dbus-test-tool dbus-send lua jq; do
+for tool in sway swaymsg qs dbus-run-session dbus-test-tool dbus-send lua jq; do
   command -v "$tool" >/dev/null || { echo "shell-smoke: needs $tool" >&2; exit 1; }
 done
 [[ -z ${WAYLAND_DISPLAY:-} ]] || { echo "shell-smoke: refusing to run inside a Wayland session" >&2; exit 1; }
@@ -160,6 +163,12 @@ session() { # desktop | lock
     fi
   fi
   shot() { command -v grim >/dev/null && grim "$WORK/shots/$1.png" 2>/dev/null || true; }
+  # sway's own control socket, for a display plugged in and taken away.
+  swayctl() {
+    SWAYSOCK=$(find "$XDG_RUNTIME_DIR" -maxdepth 1 -type s -name 'sway-ipc.*' -printf '%p\n' | sed -n 1p) swaymsg "$@"
+  }
+  # The output sway made last (create_output), as a dock's display comes.
+  plugged() { swayctl -t get_outputs | jq -r '[.[].name | select(. != "HEADLESS-1")] | last // empty'; }
 
   if [[ $mode == lock ]]; then
     for ((i = 0; i < 100; i++)); do
@@ -184,6 +193,33 @@ session() { # desktop | lock
       sleep 0.1
     done
     if [[ $answer == ok ]]; then echo "ok   the rest of the shell is made behind the lock"; else echo "FAIL the rest of the shell is not made behind the lock"; fi
+    # A display plugged in under the lock shows the lock, never the desktop:
+    # the lock has a surface on it, and none once it is taken away.
+    local display='' covered=''
+    swayctl create_output >/dev/null || true
+    display=$(plugged)
+    for ((i = 0; i < 100; i++)); do
+      [[ -n $display ]] || break
+      covered=$(ipc lock status | jq -c '.coveredScreens' 2>/dev/null || true)
+      [[ $covered != '["HEADLESS-1","'"$display"'"]' ]] || break
+      sleep 0.1
+    done
+    if [[ -n $display && $covered == '["HEADLESS-1","'"$display"'"]' ]]; then
+      echo "ok   a display plugged in under the lock shows the lock"
+    else
+      echo "FAIL a display plugged in under the lock: ${display:-none made}, the lock covers $covered"
+    fi
+    [[ -z $display ]] || swayctl output "$display" unplug >/dev/null || true
+    for ((i = 0; i < 100; i++)); do
+      covered=$(ipc lock status | jq -c '.coveredScreens' 2>/dev/null || true)
+      [[ $covered != '["HEADLESS-1"]' ]] || break
+      sleep 0.1
+    done
+    if [[ $covered == '["HEADLESS-1"]' && $(ipc lock state || true) == secure ]]; then
+      echo "ok   the display taken away under the lock: its surface goes, the lock stays secure"
+    else
+      echo "FAIL the display taken away under the lock: the lock covers $covered, and is $(ipc lock state || true)"
+    fi
     # The boot's lock comes in from black from its first frame (LockView):
     # the picture is of it once it has.
     sleep 0.5
@@ -252,6 +288,42 @@ OSD
   sleep 1.5
   shot dictation
   ipc dictation cancel >/dev/null || true
+
+  # A display plugged in and taken away, as a dock's are. The bar comes up on
+  # it as on the first, its workspace starting below the bar (the
+  # background, the notifications and the OSD follow Quickshell's screens as
+  # the bar does), and once the display is gone the shell carries on: it
+  # answers, the OSD still shows, and no QML error is left in its log.
+  local display='' first='' top=''
+  swayctl create_output >/dev/null || true
+  display=$(plugged)
+  first=$(swayctl -t get_workspaces | jq -r '[.[] | select(.output == "HEADLESS-1") | .rect.y] | first // empty')
+  for ((i = 0; i < 100; i++)); do
+    [[ -n $display ]] || break
+    top=$(swayctl -t get_workspaces | jq -r --arg o "$display" '[.[] | select(.output == $o) | .rect.y] | first // empty')
+    [[ $top != "$first" ]] || break
+    sleep 0.1
+  done
+  if [[ -n $display && -n $first && $first -gt 0 && $top == "$first" ]]; then
+    echo "ok   a display plugged in gets the bar"
+  else
+    echo "FAIL a display plugged in (${display:-none made}): its workspace starts at ${top:-?}, the first's at ${first:-?}"
+  fi
+  sleep 1
+  shot plugged
+  [[ -z $display ]] || swayctl output "$display" unplug >/dev/null || true
+  for ((i = 0; i < 50; i++)); do
+    [[ $(swayctl -t get_outputs | jq length) != 1 ]] || break
+    sleep 0.1
+  done
+  sleep 1
+  answer=$(ipc shell summon nova.osd '{"icon":"volume","value":40,"duration":0}' || true)
+  ipc shell hide nova.osd >/dev/null || true
+  if [[ $(ipc shell ping || true) == ok && $answer == ok ]]; then
+    echo "ok   the display taken away: the shell carries on"
+  else
+    echo "FAIL the display taken away: the shell answers $(ipc shell ping || echo nothing), the OSD $answer"
+  fi
 
   # The lock as it looks, made only while it is shown (Settings' Preview).
   answer=$(ipc lock preview || true)

@@ -73,7 +73,7 @@ Open it from the menu, or with `nova settings <page>`. A page shows only where t
 | Mobile Data | on or off, the SIM's PIN, signal and data used | `mobile-data` |
 | Notifications | [Do Not Disturb](#do-not-disturb) and its hours | `notifications` |
 | Sound | outputs, inputs, volumes | `sound` |
-| Displays | resolution, refresh rate, scale, rotation, arrangement; the [night light](#night-light) | `displays` |
+| Displays | resolution, refresh rate, scale, rotation, arrangement (kept for each set of displays); the [night light](#night-light) | `displays` |
 | Keyboard & Mouse | layouts, key repeat, pointer speed, scrolling, tap to click | `keyboard` |
 | Keyboard Shortcuts | every shortcut by section, its keys changed or turned off; Restore Default ([keys](keys.md#changing-a-key)) | `shortcuts` |
 | Dictation | the speech model, the microphone, the last dictation, your spellings | `dictation` |
@@ -161,6 +161,8 @@ Notifications go to the history (Super+Shift+Alt+comma) instead of the screen. S
 ### Screensaver and lock
 
 After three minutes unused the screensaver plays the wordmark in your theme's colors; after five the screen locks. Settings → Lock Screen changes both. A `~/.config/nova/screensaver.txt` is played instead of the wordmark. An app that asks to keep the screen awake (a video call, a film) holds both off.
+
+A display plugged in while the screen is locked shows the lock screen too, never your desktop.
 
 On the lock screen the screen turns off five minutes after the lock or the last key when the computer is plugged in, and one minute after on battery; a key or the mouse lights it again. That is the same for every lock: at start, with Super+Ctrl+L, the lid and after the time unused. Settings → Lock Screen sets the two times, or Never; so does `nova idle screen-off plugged-in 10` (or `battery 2`, or `plugged-in never`).
 

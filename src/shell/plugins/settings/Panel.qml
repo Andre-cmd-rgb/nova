@@ -22,6 +22,10 @@ import "../../Commons/IdleTimes.js" as IdleTimes
 // and nova nightlight's, Keyboard & Mouse nova input's, Notifications nova
 // notification schedule's, Printers nova-printers' (CUPS's own tools).
 //
+// It reads the state when it opens, after each change, when a change waiting
+// on Displays goes back, and the displays alone again as Hyprland says they
+// changed while it is open (DisplaysWatch).
+//
 // The search at the top of the sidebar finds pages by their names and other
 // words, and the sections and rows on them by what they say, read from the
 // pages' own QML (SettingsSearch.js); a result opens its page there.
@@ -50,6 +54,14 @@ Item {
 
   // What the window shows, and the changes it runs.
   SettingsState { id: settingsState }
+
+  // The displays read again, a moment after Hyprland says they changed, while
+  // the window is open: a plug, the lid or a scale key never leaves the
+  // Displays page showing them as they were.
+  DisplaysWatch {
+    active: window.visible
+    onReread: settingsState.loadDisplays()
+  }
   readonly property var info: settingsState.info
   readonly property bool loaded: settingsState.loaded
   readonly property string failure: settingsState.failure
@@ -965,6 +977,7 @@ Item {
         listing: root.info.displays || ({})
         onCommand: function (argv, changes) { root.run(argv, Asked.under("displays", changes)) }
         onExpired: root.load()
+        onReread: settingsState.loadDisplays()
       }
       NightLightView {
         width: p.inner

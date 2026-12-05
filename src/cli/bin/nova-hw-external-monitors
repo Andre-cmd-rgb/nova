@@ -5,16 +5,29 @@
 
 set -euo pipefail
 
-# Each connector the kernel knows is a directory card<N>-<connector>. The
-# laptop's own panel, on eDP, LVDS or DSI, is not external, and neither is a
-# writeback connector, which shows the display engine's own output back to a
-# program and has no monitor on it at all (amdgpu has one on each recent AMD
-# display engine, and says connected once a program has asked it).
+# An external display as logind counts one for the lid (systemd's
+# manager_count_external_displays), so the two agree on whether the laptop
+# is docked. Each connector the kernel knows is a directory
+# card<N>-<type>-<n>; it counts when:
+# - its type is one for a display plugged in: VGA, DVI-I, DVI-D, S-Video,
+#   Component, DIN, DisplayPort (a USB-C or Thunderbolt port's, a dock's
+#   chained MST ones), HDMI or TV. Not the laptop's own panel (eDP, LVDS,
+#   DSI), nor a writeback connector, which shows the display engine's own
+#   output back to a program and has no monitor on it (amdgpu has one on each
+#   recent AMD display engine, and says connected once a program has asked
+#   it), nor a virtual one. DVI-A and Composite are left out as logind 262
+#   leaves them out (its list runs them together, with no comma between);
+# - the display engine has it on ("enabled"): one that says connected
+#   after it was switched off and unplugged, as a stale status can, is not;
+# - and it is not "disconnected": "unknown", from a connector that cannot
+#   tell, counts.
+types='VGA|DVI-I|DVI-D|SVIDEO|Component|DIN|DP|HDMI-A|HDMI-B|TV'
 for connector in "${NOVA_DRM_PATH:-/sys/class/drm}"/card*-*; do
-  [[ -e $connector/status ]] || continue
-  if [[ ${connector##*/} =~ ^card[^-]*-(eDP|LVDS|DSI|Writeback)-. ]]; then continue; fi
-  state=""
+  [[ ${connector##*/} =~ ^card[^-]*-($types)-. ]] || continue
+  [[ -e $connector/enabled && -e $connector/status ]] || continue
+  enabled="" state=""
+  read -r enabled <"$connector/enabled" || true
   read -r state <"$connector/status" || true
-  [[ $state != connected ]] || exit 0
+  [[ $enabled == enabled && -n $state && $state != disconnected ]] && exit 0
 done
 exit 1

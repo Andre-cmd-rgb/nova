@@ -499,3 +499,38 @@ session_start() { # display...
     grep -E "^$leaf " <<<"$output" | tail -1 | grep -q ' damped$' || { echo "$leaf: $(grep -E "^$leaf " <<<"$output" | tail -1)"; false; }
   done
 }
+
+# A display plugged in while the screen is locked shows the lock, never the
+# desktop: Hyprland draws no window under its session lock on any screen, a
+# new one too, unless misc:session_lock_xray is on, and a layer rule's
+# above_lock puts a layer over the lock. Nothing of Nova's, in its configs or
+# in what its tools tell Hyprland, sets either (the lock's own surface on the
+# new screen: tests/qml/lock-screens-test.qml).
+@test "nothing of Nova's draws the desktop under the lock, on a display plugged in under it too" {
+  run bash -c "grep -rnE --exclude='*.md' 'session_lock_xray|above_?lock' '$REPO_ROOT/data' '$REPO_ROOT/src' | grep -vE '^[^:]+:[0-9]+:[[:space:]]*(--|#|//)'"
+  [ "$status" -eq 1 ] || { echo "$output"; false; }
+  # The rule for the lock dying stays as it is: a shell started again takes
+  # the lock back, and until then Hyprland shows its own lock-missing screen.
+  run hypr '
+    hl.config = function(t) if t.misc then for k, v in pairs(t.misc) do print(k .. "=" .. tostring(v)) end end end
+    require("default.hypr.behavior")'
+  [ "$status" -eq 0 ]
+  grep -qx 'allow_session_lock_restore=true' <<<"$output"
+  fails grep -q 'session_lock_xray' <<<"$output"
+}
+
+# Variable refresh for a fullscreen game or video only (misc:vrr 3, as
+# Hyprland calls it fullscreen_game): not always (1), nor for any fullscreen
+# window (2), where some displays flicker as the rate changes.
+@test "variable refresh is on for a fullscreen game or video, and only there" {
+  run hypr '
+    hl.config = function(t) if t.misc then for k, v in pairs(t.misc) do print(k .. "=" .. tostring(v)) end end end
+    require("default.hypr.behavior")'
+  [ "$status" -eq 0 ]
+  [ "$(grep '^vrr=' <<<"$output")" = "vrr=3" ]
+  # Nothing else of Nova's sets it, for a display or the whole. displays.lua
+  # names it only among the keys a remembered rule may hold, with the values
+  # Hyprland takes (one of yours, from your catch-all).
+  run bash -c "grep -rnE --exclude='*.md' '\\bvrr\\b' '$REPO_ROOT/data' '$REPO_ROOT/src' | grep -vE '^[^:]+:[0-9]+:[[:space:]]*(--|#|//)' | grep -v 'data/hypr/behavior.lua' | grep -vxE '[^:]*/data/hypr/displays.lua:[0-9]+:  vrr = number_in\\(-1, 3, true\\),'"
+  [ "$status" -eq 1 ] || { echo "$output"; false; }
+}

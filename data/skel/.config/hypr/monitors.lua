@@ -1,7 +1,9 @@
 -- Displays. https://wiki.hypr.land/Configuring/Basics/Monitors/
 -- List them, with every mode each supports: hyprctl monitors all
 
--- Every display at its preferred mode, scaled to suit its pixel density.
+-- Every display at its own resolution, at the best refresh rate it has there,
+-- and at a scale for its size (Nova works "preferred" and "auto" out so:
+-- /usr/share/nova/default/hypr/displays.lua).
 hl.monitor({ output = "", mode = "preferred", position = "auto", scale = "auto" })
 
 -- One display in particular:

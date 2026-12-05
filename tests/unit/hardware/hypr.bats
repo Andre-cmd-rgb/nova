@@ -54,6 +54,31 @@ rules() { # [profile]
   [ "${lines[1]}" = "render direct_scanout=1" ]
 }
 
+# A profile knows the laptop's own panel; a display plugged in into one of
+# its ports is any display at all, and goes by its own rule (Nova's worked-out
+# one, Settings', the user's: data/hypr/displays.lua). A profile's rule for a
+# connector of a port (DP-1, HDMI-A-1), or a catch-all, would hold whatever
+# display came there to the profile's mode and scale.
+@test "hypr: a profile's display rules are for the laptop's own panel alone" {
+  local profile count=0
+  for profile in $(cd "$REPO_ROOT/data/hardware/profiles" && find . -name hyprland.lua -printf '%h\n' | sort); do
+    run env NOVA_PATH="$SCRATCH/nova" HOME="$SCRATCH" PROFILE="$REPO_ROOT/data/hardware/profiles/$profile" lua -e '
+      package.path = os.getenv("NOVA_PATH") .. "/?.lua;" .. package.path
+      hl = setmetatable({ monitor = function(rule) print("monitor " .. tostring(rule.output)) end },
+        { __index = function() return function() return {} end end })
+      require("default.hypr.lib")
+      dofile(os.getenv("PROFILE") .. "/hyprland.lua")' </dev/null
+    [ "$status" -eq 0 ] || { echo "$profile: $output"; false; }
+    while IFS= read -r line; do
+      [[ $line == monitor\ * ]] || continue
+      count=$((count + 1))
+      [[ $line =~ ^monitor\ (eDP|LVDS|DSI)-[0-9]+$ ]] || { echo "$profile: $line"; false; }
+    done <<<"$output"
+  done
+  # The P1's panel and the X13's, at least.
+  [ "$count" -ge 2 ]
+}
+
 # Nova runs every display at 8 bits per channel, and HDR needs 10: a display
 # switched to HDR by a fullscreen video only showed Hyprland's warning.
 @test "hypr: a fullscreen window never switches a display to HDR" {

@@ -6,3 +6,8 @@
 local nova_path = os.getenv("NOVA_PATH")
 if nova_path == nil or nova_path == "" then nova_path = "/usr/share/nova" end
 package.path = os.getenv("HOME") .. "/.config/?.lua;" .. nova_path .. "/?.lua;" .. package.path
+
+-- Every display rule the config makes is noted from here on, for
+-- displays.lua: a rule of yours for a display counts even where your file
+-- makes it before Nova's defaults load.
+require("default.hypr.monitor-rules")

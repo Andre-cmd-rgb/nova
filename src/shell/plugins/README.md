@@ -253,7 +253,13 @@ alone. The picker is kept loaded, so its window is there at once.
 ### Lock screen
 
 Wayland's session lock (`WlSessionLock`) holds the session and puts the lock
-view on every screen. The password goes through the PAM service
+view on every screen, a display plugged in under the lock included: Quickshell
+makes it a surface of its own as it comes, and Hyprland draws no window under
+the lock on any screen (Nova never sets `misc:session_lock_xray`), so the new
+display shows Hyprland's own dark placeholder for a moment (its picture for a
+screen with no lock surface yet), then the lock, never the desktop.
+`nova-shell lock status` lists the screens covered (`coveredScreens`). The
+password goes through the PAM service
 `nova-lock-password`; once the boot's first unlock is done, a finger can
 unlock too, through `nova-lock-fingerprint`. An autologin session locks
 before anything shows, which is why the lock has no off: the bar and the

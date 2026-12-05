@@ -2,8 +2,8 @@
 
 # nova-hyprland-monitor-scaling, behind the scale keys: the focused display's
 # scale shown, set, or stepped through the presets, always to one Hyprland
-# takes for the mode, kept in monitors.lua while it is on Nova's catch-all
-# rule, and logged with who asked. Hyprland is a stub that answers `monitors`
+# takes for the mode, for the focused display alone (kept in Settings by nova
+# monitor remember), and logged with who asked. Hyprland is a stub that answers `monitors`
 # from $LIVE and logs every call.
 
 load ../test_helper
@@ -35,8 +35,15 @@ focused() {
     {name: $name, width: $w, height: $h, refreshRate: 59.951, scale: $s, focused: true}]' >"$LIVE"
 }
 
+# The call Hyprland gets for <display> at <scale>, at <mode> where Nova's
+# config is not loaded: data/hypr/displays.lua's set_scale, for that display
+# alone (tests/unit/session/hypr-displays.bats replays it).
+scale_call() { # display mode scale
+  echo "if nova and nova.displays and nova.displays.set_scale then nova.displays.set_scale(\"$1\", $3) else hl.monitor({ output = \"$1\", mode = \"$2\", position = \"auto\", scale = $3 }) end"
+}
+
 set_to() { # scale as Hyprland is told it
-  grep -qxF "hyprctl eval hl.monitor({ output = \"eDP-1\", mode = \"2880x1800@59.951\", position = \"auto\", scale = $1 })" "$CALLS"
+  grep -qxF "hyprctl eval $(scale_call eDP-1 2880x1800@59.951 "$1")" "$CALLS"
 }
 
 @test "the focused display's scale, as a plain number" {
@@ -63,7 +70,7 @@ set_to() { # scale as Hyprland is told it
   focused eDP-1 2560 1440 1
   run nova-hyprland-monitor-scaling 1.3
   [ "$status" -eq 0 ]
-  grep -qF 'scale = 1.33333 })' "$CALLS"
+  grep -qF 'set_scale("eDP-1", 1.33333)' "$CALLS"
 }
 
 @test "anything but a scale from 1 to 4 is the usage, and nothing changes" {
@@ -85,7 +92,24 @@ set_to() { # scale as Hyprland is told it
   fails grep -q eval "$CALLS"
 }
 
-@test "monitors.lua on Nova's catch-all keeps the scale, and GTK's whole one" {
+@test "the scale is kept for that display alone: Nova's catch-all in monitors.lua keeps scale auto" {
+  local skel
+  skel=$(cat "$REPO_ROOT/data/skel/.config/hypr/monitors.lua")
+  write_file "$HOME/.config/hypr/monitors.lua" "$skel
+hl.env(\"GDK_SCALE\", \"1\")"
+  nova-hyprland-monitor-scaling 2
+  # Every other display still gets a scale for its size, and a display
+  # remembered still lights at its own (data/hypr/displays.lua).
+  [ "$(cat "$HOME/.config/hypr/monitors.lua")" = "$skel
+hl.env(\"GDK_SCALE\", \"1\")" ]
+  grep -qx 'hl.monitor({ output = "", mode = "preferred", position = "auto", scale = "auto" })' "$HOME/.config/hypr/monitors.lua"
+  # Kept in Settings for that display (nova monitor remember), told to
+  # Hyprland for that display.
+  grep -qx "nova-monitor remember eDP-1 scale 2" "$CALLS"
+  set_to 2
+}
+
+@test "an older monitors.lua whose catch-all takes nova_monitor_scale follows it, and GTK's whole one" {
   write_file "$HOME/.config/hypr/monitors.lua" 'local nova_monitor_scale = 1.25
 local nova_gdk_scale = 1
 hl.monitor({ output = "", mode = "preferred", position = "auto", scale = nova_monitor_scale })
@@ -93,12 +117,6 @@ hl.monitor({ output = "", mode = "preferred", position = "auto", scale = nova_mo
   nova-hyprland-monitor-scaling 1.6
   grep -qx "local nova_monitor_scale = 1.6" "$HOME/.config/hypr/monitors.lua"
   grep -qx "local nova_gdk_scale = 2" "$HOME/.config/hypr/monitors.lua"
-  write_file "$HOME/.config/hypr/monitors.lua" 'hl.monitor({ output = "", mode = "preferred", position = "auto", scale = "auto" })
-hl.env("GDK_SCALE", "1")
-'
-  nova-hyprland-monitor-scaling 2
-  grep -qxF 'hl.monitor({ output = "", mode = "preferred", position = "auto", scale = 2 })' "$HOME/.config/hypr/monitors.lua"
-  grep -qxF 'hl.env("GDK_SCALE", "2")' "$HOME/.config/hypr/monitors.lua"
 }
 
 @test "each change is logged, with the time, the scales and the processes that asked" {
@@ -114,7 +132,7 @@ hl.env("GDK_SCALE", "1")
 }
 
 @test "a 1920x1200 laptop panel steps through 1.5, and to nothing that leaves under 720 lines" {
-  told() { grep -qxF "hyprctl eval hl.monitor({ output = \"eDP-1\", mode = \"1920x1200@59.951\", position = \"auto\", scale = $1 })" "$CALLS"; }
+  told() { grep -qxF "hyprctl eval $(scale_call eDP-1 1920x1200@59.951 "$1")" "$CALLS"; }
   local from direction to
   # 2 would leave 600 lines, so 1.6 is the top; a display at 2 (set by hand,
   # or from an older list) stays there on the up key and goes down from it.

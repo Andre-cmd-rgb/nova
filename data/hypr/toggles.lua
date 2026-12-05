@@ -20,3 +20,13 @@ if touchpad then
   touchpad:close()
   if name and name ~= "" then hl.device({ name = name, enabled = false }) end
 end
+
+-- The last of the config: each display with no rule of its own gets the
+-- catch-all's, at its best refresh and scale (displays.lua). Only with
+-- Nova's defaults loaded, which watch the rules made. A failure there is
+-- logged, and the config loads to its end all the same: the displays then
+-- go by the rules as made.
+if nova.displays then
+  local ok, problem = pcall(nova.displays.settle)
+  if not ok then io.stderr:write("nova displays: " .. tostring(problem) .. "\n") end
+end
