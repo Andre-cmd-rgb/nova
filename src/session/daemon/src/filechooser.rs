@@ -105,6 +105,11 @@ const PATH_MAX: usize = 4096;
 /// The most names SaveFiles saves at once: as many as the window lists
 /// (FilePickerModel.js's LIMIT), so that none is granted unseen.
 pub const SAVED: usize = 64;
+/// The most picks one app has open at once, and all apps together: each is
+/// a thread here, the app's request kept whole, and a connection the shell
+/// holds in its queue. One more is refused (2).
+const PICKS_PER_APP: usize = 4;
+const PICKS: usize = 16;
 
 const SUCCESS: u32 = 0;
 const CANCELLED: u32 = 1;
@@ -1359,15 +1364,30 @@ fn handle(
     let title = args.get(3).and_then(Value::as_str).unwrap_or("").to_owned();
     let empty = Value::options(Vec::<(&str, Value)>::new());
     let options = args.get(4).unwrap_or(&empty);
+    let refused = || {
+        Ok(vec![
+            Value::Uint32(ENDED),
+            Value::options(Vec::<(&str, Value)>::new()),
+        ])
+    };
     // SaveFiles saves only names the window lists, each a plain file's: a
     // request with more, or with a dot-file's, is refused before any window.
     if mode == Mode::SaveFiles {
         if let Err(why) = save_files(options) {
             say!(DUTY, "refused {app_id:?}'s SaveFiles: {why}");
-            return Ok(vec![
-                Value::Uint32(ENDED),
-                Value::options(Vec::<(&str, Value)>::new()),
-            ]);
+            return refused();
+        }
+    }
+    {
+        let s = state.borrow();
+        let open = s.pending.values().filter(|p| p.app_id == app_id).count();
+        if open >= PICKS_PER_APP || s.pending.len() >= PICKS {
+            say!(
+                DUTY,
+                "refused {app_id:?}'s {member}: {open} of its picks open, {} in all",
+                s.pending.len()
+            );
+            return refused();
         }
     }
     let request = Request {
@@ -3373,6 +3393,87 @@ mod tests {
             .map(|n| uri(&format!("{}/{n}", into.to_string_lossy())))
             .collect();
         assert_eq!(answer[1].get("uris"), Some(&Value::strings(&granted)));
+    }
+
+    /// An app has at most PICKS_PER_APP picks open at once, and all apps
+    /// PICKS: each is a thread and a connection the shell holds, and an app
+    /// that asked without end had them grow without end.
+    #[test]
+    fn an_app_has_four_picks_open_at_once_and_all_sixteen() {
+        let dir = scratch("fc-bus-picks");
+        let Some((bus, ctx, _setup)) = start(&dir) else {
+            return;
+        };
+        // The window holds each pick open; the rest wait their turn.
+        let _shell = shell(&ctx.runtime, vec![None; 2 * PICKS]);
+        let app = Bus::connect(&bus.address).unwrap();
+        let mut n = 0;
+        let mut ask = |app_id: &str| {
+            n += 1;
+            let mut asked = args(
+                &format!("/org/freedesktop/portal/desktop/request/1_1/p{n}"),
+                no_options(),
+            );
+            asked[1] = Value::str(app_id);
+            asked
+        };
+        let mut waiting = Vec::new();
+        for _ in 0..PICKS_PER_APP {
+            waiting.push(call_later(&app, "OpenFile", ask("org.example.Greedy")));
+        }
+        app.flush().unwrap();
+        let refused = app
+            .call(
+                NAME,
+                PATH,
+                INTERFACE,
+                "OpenFile",
+                &ask("org.example.Greedy"),
+            )
+            .unwrap();
+        assert_eq!(refused[0], Value::Uint32(ENDED));
+        for other in 1..PICKS / PICKS_PER_APP {
+            for _ in 0..PICKS_PER_APP {
+                waiting.push(call_later(
+                    &app,
+                    "SaveFile",
+                    ask(&format!("org.example.App{other}")),
+                ));
+            }
+        }
+        app.flush().unwrap();
+        let refused = app
+            .call(
+                NAME,
+                PATH,
+                INTERFACE,
+                "OpenFile",
+                &ask("org.gnome.Nautilus"),
+            )
+            .unwrap();
+        assert_eq!(refused[0], Value::Uint32(ENDED), "{PICKS} in all");
+        assert!(waiting.iter().all(|w| w.borrow().is_none()), "a pick ended");
+        // One closed makes room for one.
+        app.call(
+            NAME,
+            "/org/freedesktop/portal/desktop/request/1_1/p1",
+            REQUEST,
+            "Close",
+            &[],
+        )
+        .unwrap();
+        assert_eq!(wait_for(&app, &waiting[0])[0], Value::Uint32(ENDED));
+        let later = call_later(&app, "OpenFile", ask("org.gnome.Nautilus"));
+        app.flush().unwrap();
+        let until = Instant::now() + Duration::from_millis(500);
+        while Instant::now() < until {
+            app.wait(Some(Duration::from_millis(20))).unwrap();
+            app.dispatch().unwrap();
+        }
+        assert!(
+            later.borrow().is_none(),
+            "the pick after a close was refused"
+        );
     }
 
     #[test]
