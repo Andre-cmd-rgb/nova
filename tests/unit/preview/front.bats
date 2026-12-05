@@ -52,29 +52,36 @@ teardown() { teardown_scratch; }
   [ "$(grep -c "^ok " <<<"$output")" -eq 17 ]
 }
 
+# Shown as ShowFile answers, and taken away once the shell's call has
+# failed, which a busy computer can take a while to run: looked at until then.
 @test "a shell that is not there takes the preview away again" {
   export SHELL_FAILS=1
   run env XDG_DATA_DIRS="$SCRATCH/dbus" dbus-run-session -- bash -c '
-    gdbus call --session --dest org.gnome.NautilusPreviewer --object-path /org/gnome/NautilusPreviewer \
-      --method org.gnome.NautilusPreviewer2.ShowFile "file:///etc/hostname" "" false "" >/dev/null
-    sleep 1
-    gdbus call --session --dest org.gnome.NautilusPreviewer --object-path /org/gnome/NautilusPreviewer \
-      --method org.freedesktop.DBus.Properties.Get org.gnome.NautilusPreviewer2 Visible'
+    call() { gdbus call --session --dest org.gnome.NautilusPreviewer --object-path /org/gnome/NautilusPreviewer "$@"; }
+    call --method org.gnome.NautilusPreviewer2.ShowFile "file:///etc/hostname" "" false "" >/dev/null
+    for _ in $(seq 100); do
+      visible=$(call --method org.freedesktop.DBus.Properties.Get org.gnome.NautilusPreviewer2 Visible)
+      [[ $visible != *"<true>"* ]] && break
+      sleep 0.1
+    done
+    echo "$visible"'
   echo "$output"
   [ "$status" -eq 0 ]
   [[ $output == *"<false>"* ]]
 }
 
+# gdbus monitor listens to the front once it has found it (it starts it),
+# and says so; the signal is waited for, not given a moment to come in.
 @test "the shell's own calls, as it makes them with gdbus: a direction, and a window closed" {
   run env XDG_DATA_DIRS="$SCRATCH/dbus" dbus-run-session -- bash -c '
     call() { gdbus call --session --dest org.gnome.NautilusPreviewer --object-path /org/gnome/NautilusPreviewer "$@"; }
     gdbus monitor --session --dest org.gnome.NautilusPreviewer >"$SCRATCH/signals" & monitor=$!
+    for _ in $(seq 100); do grep -q "is owned by" "$SCRATCH/signals" && break; sleep 0.1; done
     call --method org.gnome.NautilusPreviewer2.ShowFile "file:///etc/hostname" "" false "" >/dev/null
-    sleep 0.3
     call --method org.nova.Previewer.Select 5 >/dev/null
     call --method org.nova.Previewer.Closed 1 >/dev/null
     call --method org.freedesktop.DBus.Properties.Get org.gnome.NautilusPreviewer2 Visible
-    sleep 0.3
+    for _ in $(seq 100); do grep -q SelectionEvent "$SCRATCH/signals" && break; sleep 0.1; done
     kill $monitor'
   echo "$output"
   cat "$SCRATCH/signals"
