@@ -276,6 +276,23 @@ OBJECT=https://dl.flathub.org/repo/objects/1f/2e3d4c.filez
   (( $(cat "$failing") >= now ))
 }
 
+# The clock was ahead when the first run failed, and has been set right
+# since: the week counts from now, not from a time still to come.
+@test "a first failure kept from a time still to come counts from now" {
+  local failing=$XDG_STATE_HOME/nova/flathub-auto-failing now
+  now=$(date +%s)
+  mkdir -p "${failing%/*}"
+  echo $((now + 30 * 86400)) >"$failing"
+  flatpak_says "Error: Failed to update org.kde.krita: While fetching $OBJECT: [28] Timeout was reached"
+  run autoupdate --run
+  [ "$status" -eq 0 ]
+  (( $(cat "$failing") >= now && $(cat "$failing") < now + 86400 ))
+  # A week on from there, said.
+  echo $((now - 7 * 86400)) >"$failing"
+  run autoupdate --run
+  [ "$status" -eq 1 ]
+}
+
 @test "flatpak speaks English to it, whatever the account's language, as its words are read" {
   LANG=de_DE.UTF-8 LANGUAGE=de LC_ALL=de_DE.UTF-8 run autoupdate --run
   [ "$status" -eq 0 ]

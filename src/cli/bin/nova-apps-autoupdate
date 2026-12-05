@@ -187,9 +187,11 @@ run() {
     fi
   done
   if ((status)); then
-    # Since when: the first run since the last that updated them all.
+    # Since when: the first run since the last that updated them all. One
+    # still to come (the clock was ahead, and has been set right since)
+    # would put the week off until then: it counts from now.
     read -r since 2>/dev/null <"$FAILING" || true
-    if ! [[ $since =~ ^[0-9]+$ ]]; then
+    if ! [[ $since =~ ^[0-9]+$ ]] || ((since > now)); then
       since=$now
       mkdir -p "${FAILING%/*}"
       echo "$now" >"$FAILING"
