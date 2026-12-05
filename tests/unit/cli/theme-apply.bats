@@ -566,6 +566,23 @@ argv() { grep -vE '^[[:space:]]*//' "$1" | sed -E 's/,([[:space:]]*\})/\1/' | jq
   [ "$(ls -A "$NOVA_GREETER_DIR" | sort | tr '\n' ' ')" = 'background chromium.theme colors.toml shell.toml ' ]
 }
 
+# The backdrop is nova-theme's own file in the state folder. One that is a
+# link, to an SSH key, was copied through it into the mirror, readable by
+# all; it is refused now, and the greeter keeps no older backdrop either.
+@test "a backdrop that is a link is not mirrored for the greeter, and leaves none" {
+  export NOVA_GREETER_DIR=$SCRATCH/greeter
+  mkdir -p "$NOVA_GREETER_DIR" "$HOME/.ssh"
+  stub getent "echo \"user:x:$UID:$UID::$HOME:/bin/bash\""
+  echo 'PRIVATE KEY' >"$HOME/.ssh/id_ed25519"
+  write_file "$NOVA_GREETER_DIR/backdrop.ppm" 'P6 an older one'
+  ln -s "$HOME/.ssh/id_ed25519" "$XDG_STATE_HOME/nova/current/backdrop.ppm"
+  run "$REPO_ROOT/src/cli/bin/nova-theme-apply" greeter
+  [ "$status" -eq 0 ]
+  [ ! -e "$NOVA_GREETER_DIR/backdrop.ppm" ]
+  [[ $output == *"current/backdrop.ppm: a link, which is not followed here"* ]]
+  ! grep -rq 'PRIVATE KEY' "$NOVA_GREETER_DIR"
+}
+
 # The background is copied for the greeter only through nova-theme's checks
 # (greeter-copy: no link an app could have made, a picture): one an app turned
 # into a link to an SSH key, or that is no picture, is refused, and the
