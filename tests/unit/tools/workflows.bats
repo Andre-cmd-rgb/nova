@@ -165,6 +165,7 @@ STRICT_TESTS=(
   "tests/unit/packaging/linux-nova-release.bats|rsync"
   "tests/unit/preview/front.bats|dbus rust" # dbus-run-session, and cargo
   "tests/unit/session/env-d.bats|uwsm"
+  "tests/unit/session/font-cache.bats|fontconfig noto-fonts" # fc-cache and fc-list, and two fonts of two families
   "tests/unit/session/keyring-migrate.bats|rust"
   "tests/unit/session/mime.bats|glib2 gtk3 shared-mime-info" # gtk3 brings desktop-file-utils
   "tests/unit/session/pam.bats|polkit sudo"

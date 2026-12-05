@@ -62,6 +62,10 @@ ALLOWED=$(cat <<'LIST'
 installer/nova-usb	CACHE_ROOT=${XDG_CACHE_HOME:-$USB_HOME/.cache} CACHE_BELOW=nova/usb	the stick's download, gigabytes, which the runtime folder has no room for: each folder entered with no link followed, each file written to a new one of its own; root trusts none of it, but copies the ISO, its .sha256 and .sig into a folder of its own and checks them there (checked_iso)
 src/shell/plugins/panels/network/bin/join-enterprise	edited=$(LC_ALL=C XDG_CACHE_HOME=/dev/null INPUTRC=/dev/null nmcli connection edit uuid "$u" < <(told 8>&- 9>&-) 2>&1) || stop	points nmcli's history at /dev/null, so that nmcli keeps none
 src/theme/src/paths.rs	cache: xdg("XDG_CACHE_HOME", ".cache"),	the theme's previews, thumbnails and adaptive palette, each folder reached through no link (CacheDir), until sec-theme-2 moves them out of the cache
+data/session/fontconfig/fonts.conf	<description>Nova's session: fontconfig's own settings, the user's font cache out of ~/.cache</description>	fontconfig's name for this file (fc-conflist shows it), which says the caches are kept out of the cache
+data/session/fontconfig/fonts.conf	~/.cache/fontconfig, where any app can write, and so can a Flatpak given	a comment (XML's, which this lint reads as a line): why the caches are kept out of the cache
+data/session/fontconfig/fonts.conf	in ~/.cache/fontconfig is neither read nor removed.	a comment: what older releases left in the cache stays unread
+data/session/fontconfig/fonts.conf	~/.cache	a comment: the cache folders listed, none in the cache
 data/browser/nova-browser-install	--property=DynamicUser=yes --property=CacheDirectory="${BUILD##*/}" \	root's build of the browser, in systemd's /var/cache/private, which no user's app reaches
 src/apps/tests/catalog.rs	("XDG_CACHE_HOME", cache.as_path()),	a test: an older Nova's catalog in the cache, which must not be read
 src/apps/tests/catalog.rs	("XDG_CACHE_HOME", cache.as_path()),	the same test's second run

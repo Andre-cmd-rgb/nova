@@ -141,6 +141,18 @@ unset nova_shader_cache
 # it every search in Files walked the folders again.
 export XDG_SESSION_CLASS="${XDG_SESSION_CLASS:-user}"
 
+# fontconfig's settings for every program of the session, Hyprland and the
+# shell first: Nova's (/usr/share/nova/fontconfig/fonts.conf says why),
+# fontconfig's own with the user's font cache in
+# ~/.local/state/nova/fontconfig, never in ~/.cache, where any app can write
+# and every program would map what it wrote. A folder on FONTCONFIG_PATH,
+# not a FONTCONFIG_FILE: a Flatpak app's sandbox has no such folder, and
+# fontconfig there reads the runtime's own settings. A FONTCONFIG_FILE or
+# FONTCONFIG_PATH a profile gave would read fontconfig's file again, and
+# goes; the user's own settings belong in ~/.config/fontconfig.
+unset FONTCONFIG_FILE
+export FONTCONFIG_PATH=/usr/share/nova/fontconfig
+
 # Helper commands (nova-<group>-<verb>) are on PATH for every app the session starts,
 # so shell code and keybindings can call them by name.
 case ":$PATH:" in

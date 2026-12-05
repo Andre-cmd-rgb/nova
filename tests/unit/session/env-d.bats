@@ -89,4 +89,7 @@ sourced() { # ifs file out
   grep -qx LANG=it_IT.UTF-8 "$SCRATCH/env"
   grep -qx LC_TIME=en_GB.UTF-8 "$SCRATCH/env"
   grep -qx NOVA_PATH=/usr/share/nova "$SCRATCH/env"
+  # fontconfig reads Nova's settings, which keep the font cache out of
+  # ~/.cache (tests/unit/session/font-cache.bats).
+  grep -qx FONTCONFIG_PATH=/usr/share/nova/fontconfig "$SCRATCH/env"
 }

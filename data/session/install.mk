@@ -25,6 +25,7 @@ install-session:
 	install -m440 -t $(DESTDIR)$(SYSCONFDIR)/sudoers.d $(SESSION_SRC)/sudoers.d/*
 	install -Dm644 -t $(DESTDIR)$(SYSTEMD_USER) $(SESSION_SRC)/systemd/*
 	install -Dm644 $(SESSION_SRC)/uwsm/10-nova $(DESTDIR)$(PREFIX)/share/uwsm/env.d/10-nova
+	install -Dm644 $(SESSION_SRC)/fontconfig/fonts.conf $(DESTDIR)$(NOVA_SHARE)/fontconfig/fonts.conf
 	install -Dm644 $(SESSION_SRC)/greetd/config.toml $(DESTDIR)$(NOVA_SHARE)/session/greetd.toml
 	install -Dm644 $(SESSION_SRC)/greeter/greeter-hyprland.lua $(DESTDIR)$(NOVA_SHARE)/greeter/hyprland.lua
 	# Enabled for every user: the guard is what keeps autologin safe, so it is
