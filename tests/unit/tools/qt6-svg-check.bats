@@ -92,17 +92,15 @@ check() { # version mode
   [ "$status" -eq 1 ]
 }
 
-@test "Arch's pkgrel with a dot of its own, a rebuild, is read up to Nova's revision: 1.1.1 is made from Arch's -1.1" {
+# makepkg takes a pkgrel of one dot at most, integer[.integer].
+@test "Arch's pkgrel with a dot of its own, a rebuild, is not Nova's, and no pkgrel of two dots is planned for it" {
+  run check 6.12.1-1.1 snapshot
+  [ "$status" -eq 1 ]
+  [ "$output" = "qt6-svg-check: Arch's qt6-svg is 6.12.1-1.1, and packaging/qt6-svg is made from 6.12.1-1: not Nova's, and Arch's pkgrel has a dot, which Nova's revision cannot follow (makepkg takes one): a release has Arch's (arch_qt6_svg) until Arch's next build (docs/packaging.md, qt6-svg)" ]
   recipe 6.12.1 1.1.1
   run check 6.12.1-1.1 snapshot
-  [ "$status" -eq 0 ]
-  [ "$output" = "qt6-svg-check: Arch's qt6-svg is 6.12.1-1.1, the build packaging/qt6-svg is made from" ]
-  local version
-  for version in 6.12.1-1 6.12.1-1.2 6.12.1-1.1.1; do
-    run check "$version" snapshot
-    [ "$status" -eq 1 ]
-    [[ $output == "qt6-svg-check: Arch's qt6-svg is $version, and packaging/qt6-svg is made from 6.12.1-1.1: "* ]]
-  done
+  [ "$status" -eq 2 ]
+  [ "$output" = "qt6-svg-check: pkgrel=1.1.1 in packaging/qt6-svg/PKGBUILD is not Arch's pkgrel, a dot, and Nova's revision (1.1)" ]
 }
 
 @test "an epoch is read as pacman writes it: 0 is none, another goes before the version" {

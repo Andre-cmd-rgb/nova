@@ -6,8 +6,9 @@
 #   tools/qt6-svg-check installed
 #
 # The PKGBUILD is Arch's at one build, <pkgver>-<n>, with Nova's patch, and
-# its pkgrel says which: n, a dot, then Nova's revision (1.1; Arch's own
-# pkgrel may have a dot too, a rebuild: 1.1.1 is revision 1 of its 1.1).
+# its pkgrel says which: n, a dot, then Nova's revision (1.1). A pkgrel of
+# Arch's with a dot of its own (1.1, a rebuild) cannot be followed by Nova's
+# revision, as makepkg takes one dot alone: Nova's cannot be made from it.
 # Nova's replaces Arch's only while Arch's is that build. A later pkgrel of Arch's
 # is most often a fix taken from Qt after the release (6.9.2-2's two CVE
 # fixes; 6.6.0-2, 6.10.0-2, 6.11.0-2: each cherry-picks in prepare()),
@@ -32,7 +33,7 @@ recipe=$(cd "$(dirname "$0")/.." && pwd)/packaging/qt6-svg/PKGBUILD
 # The PKGBUILD's version, as makepkg reads it: epoch, pkgver, pkgrel.
 read -r epoch pkgver pkgrel < <(env -i PATH="$PATH" CARCH=x86_64 bash -c \
   'source "$1" >/dev/null 2>&1; printf "%s %s %s\n" "${epoch:--}" "$pkgver" "$pkgrel"' bash "$recipe")
-[[ $pkgrel =~ ^[0-9]+(\.[0-9]+)*\.[0-9]+$ ]] ||
+[[ $pkgrel =~ ^[0-9]+\.[0-9]+$ ]] ||
   broken "pkgrel=$pkgrel in packaging/qt6-svg/PKGBUILD is not Arch's pkgrel, a dot, and Nova's revision (1.1)"
 # As makepkg and pacman write a version: an epoch of 0 is none.
 [[ $epoch == - || $epoch =~ ^[0-9]+$ ]] ||
@@ -53,6 +54,9 @@ fi
 if [[ $arch == "$base" ]]; then
   echo "qt6-svg-check: Arch's qt6-svg is $arch, the build packaging/qt6-svg is made from"
 else
-  echo "qt6-svg-check: Arch's qt6-svg is $arch, and packaging/qt6-svg is made from $base: not Nova's, until the PKGBUILD is moved onto Arch's (docs/packaging.md, qt6-svg)"
+  how="until the PKGBUILD is moved onto Arch's (docs/packaging.md, qt6-svg)"
+  [[ ${arch##*-} != *.* ]] ||
+    how="and Arch's pkgrel has a dot, which Nova's revision cannot follow (makepkg takes one): a release has Arch's (arch_qt6_svg) until Arch's next build (docs/packaging.md, qt6-svg)"
+  echo "qt6-svg-check: Arch's qt6-svg is $arch, and packaging/qt6-svg is made from $base: not Nova's, $how"
   exit 1
 fi
