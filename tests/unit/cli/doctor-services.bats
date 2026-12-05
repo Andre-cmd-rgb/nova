@@ -442,6 +442,84 @@ services() { "$REPO_ROOT/src/cli/bin/nova-doctor-services"; }
   [ "$(told)" = 0 ]
 }
 
+# A daemon of Nova's that systemd does not start again (no Restart=:
+# nova-dictationd, which its socket starts at each dictation, nova-xsettings,
+# nova-undervolt) said, then started again, ended well, and failed later,
+# with no look meanwhile. The user's manager logs no "Deactivated
+# successfully", so the journal has nothing; it came up after the notice.
+@test "a daemon said before that has come up since, and failed again, is said again" {
+  failing user nova-dictationd.service
+  printf '%s exec\n' nova-dictationd.service >"$SCRATCH/types"
+  echo "nova-dictationd.service 900" >"$SCRATCH/entered"
+  export NOVA_DOCTOR_NOW=1000
+  services
+  [ "$(told)" = 1 ]
+  # Up at 900, before the notice: the failure said.
+  export NOVA_DOCTOR_NOW=1020
+  services
+  [ "$(told)" = 1 ]
+  # Its socket started it at 1500 for the next dictation, and a later
+  # dictation failed.
+  echo "nova-dictationd.service 1500" >"$SCRATCH/entered"
+  export NOVA_DOCTOR_NOW=2000
+  services
+  [ "$(told)" = 2 ]
+  [ "$(said_of "Dictation stopped")" = 2 ]
+  export NOVA_DOCTOR_NOW=2010
+  services
+  [ "$(told)" = 2 ]
+}
+
+@test "a system daemon said before, started again by hand, that fails an hour later is said again" {
+  failing system nova-undervolt.service
+  export NOVA_DOCTOR_NOW=1000
+  services
+  [ "$(told)" = 1 ]
+  echo "nova-undervolt.service 1100" >"$SCRATCH/entered"
+  export NOVA_DOCTOR_NOW=4700
+  services
+  [ "$(told)" = 2 ]
+  [ "$(said_of undervolt)" = 2 ]
+}
+
+# A daemon that systemd starts again: up after the notice is one of its
+# tries, so the loop said once stays said.
+@test "a daemon said for its restarts that came up again since and then fails for good is not said again" {
+  export NOVA_DOCTOR_NOW=1000
+  looping system nova-powerd.service 3
+  services
+  [ "$(told)" = 1 ]
+  # Its fourth try, up at 1008, crashed, and systemd tried no more.
+  export NOVA_DOCTOR_NOW=1010
+  looping system nova-powerd.service 4 active
+  echo "nova-powerd.service 1008" >"$SCRATCH/entered"
+  services
+  sed -i '/^nova-powerd.service /d' "$SCRATCH/system-failed"
+  failing system nova-powerd.service
+  export NOVA_DOCTOR_NOW=1020
+  services
+  [ "$(told)" = 1 ]
+  # Said for failing, then a try of systemd's, up after the notice, that
+  # failed too: the same failure. One at 1500 started by hand, from a count
+  # of 0, and failed: a new one.
+  : >"$SCRATCH/system-failed"
+  failing user nova-sessiond.service
+  echo "nova-sessiond.service 900" >"$SCRATCH/entered"
+  export NOVA_DOCTOR_NOW=1030
+  services
+  [ "$(said_of "session helper")" = 1 ]
+  echo "nova-sessiond.service 1040" >"$SCRATCH/entered"
+  echo "nova-sessiond.service 1" >"$SCRATCH/restarts"
+  export NOVA_DOCTOR_NOW=1050
+  services
+  [ "$(said_of "session helper")" = 1 ]
+  echo "nova-sessiond.service 1500" >"$SCRATCH/entered"
+  echo "nova-sessiond.service 0" >"$SCRATCH/restarts"
+  export NOVA_DOCTOR_NOW=1510
+  services
+  [ "$(said_of "session helper")" = 2 ]
+}
+
 # Its file then had a line for each unit said, "<scope> <unit>" alone.
 @test "the units a doctor from before said stay said" {
   failing system nova-powerd.service
