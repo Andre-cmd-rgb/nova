@@ -904,8 +904,11 @@ mod tests {
         );
         wait_until("one let go", || held(&portal.handed).len() == MOST);
         ask(MOST, "org.example.Greedy").unwrap();
-        wait_until("held again", || held(&portal.handed).len() == MOST + 1);
-        assert_eq!(read(&listing).lines().count(), MOST + 1);
+        // logind hands the lock over before the portal has it and lists
+        // it: both are waited for, not the first alone.
+        wait_until("held again, and listed", || {
+            held(&portal.handed).len() == MOST + 1 && read(&listing).lines().count() == MOST + 1
+        });
 
         // A handle asked for again is refused: the second hold could never
         // be closed, its handle the first's.
