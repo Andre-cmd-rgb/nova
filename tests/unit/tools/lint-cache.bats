@@ -41,7 +41,8 @@ finds() { # name head line
   local use
   for use in 'dir=${XDG_CACHE_HOME:-$HOME/.cache}/nova' 'dir=~/.cache/nova' 'dir="${HOME}/.cache"' \
     'mkdir -p "$HOME/.cache"' 'a=$HOME/.cache;' 'b=$(ls ~/.cache)' 'files=(~/.cache)' 'd="$HOME"/.cache&& echo' \
-    "e='/home/a/.cache'" "f='.cache/nova'" 'c=$(systemd-path user-cache)/nova' 'g=$CACHE_DIRECTORY/x'; do
+    "e='/home/a/.cache'" "f='.cache/nova'" 'c=$(systemd-path user-cache)/nova' 'g=$CACHE_DIRECTORY/x' \
+    'cd "$HOME" && cd .cache/nova' 'd=.cache' 'x=(.cache)' 'y: .cache' '.cache/nova/x'; do
     finds new-script $'#!/bin/bash\nset -euo pipefail\n' "$use"
   done
 }
@@ -50,7 +51,9 @@ finds() { # name head line
   local use
   for use in '    let dir = home.join(".cache");' '    let dir = std::env::var_os("XDG_CACHE_HOME");' \
     '    let dir = format!("{home}/.cache/nova");' '    let dir = dirs::cache_dir();' '    let dir = glib::user_cache_dir();' \
-    '    let dir = std::env::var_os("CACHE_DIRECTORY");' '    *dir = home.join(".cache");'; do
+    '    let dir = std::env::var_os("CACHE_DIRECTORY");' '    *dir = home.join(".cache");' \
+    '    let dir = paths.cache.join("thumbnails");' '    /* old */ let dir = home.join(".cache");' \
+    '    */ let dir = home.join(".cache");' '    * a block */ let dir = home.join(".cache");'; do
     finds new.rs $'fn main() {\n' "$use"
   done
 }
@@ -68,7 +71,7 @@ finds() { # name head line
   finds new2.js $'function dir(home) {\n' '  return `${home}/.cache/nova`'
 }
 
-@test "each spelling of the cache in Lua, units, drop-ins, awk and packaging's files fails" {
+@test "each spelling of the cache in Lua, units, drop-ins, rules, templates, awk and packaging's files fails" {
   finds new.lua '' 'local dir = os.getenv("XDG_CACHE_HOME")'
   # systemd's %C, a user unit's cache, and its CacheDirectory.
   finds nova-x.service $'[Service]\n' 'ExecStart=/usr/bin/nova-x %C/nova/x'
@@ -80,19 +83,29 @@ finds() { # name head line
   finds nova.install $'post_upgrade() {\n' '  rm -rf /home/*/.cache/nova'
   finds nova.hook $'[Action]\n' 'Exec = /usr/bin/sh -c "rm -f ~/.cache/nova/x"'
   finds nova-x.desktop $'[Desktop Entry]\n' 'Exec=sh -c "cat ~/.cache/nova/x"'
+  finds nova-x.mount $'[Mount]\n' 'What=%C/nova'
+  finds nova-x.target $'[Unit]\n' 'RequiresMountsFor=%C/nova'
+  # udev's rules, and polkit's, which are JavaScript.
+  finds 70-nova.rules $'# udev\n' 'ACTION=="add", RUN+="/bin/rm /home/a/.cache/nova/x"'
+  finds 50-nova.rules $'// polkit\n' 'var dir = "/home/a/.cache/nova";'
+  # A template, read as what it makes.
+  finds hyprland.lua.tpl $'-- {{ accent }}\n' 'local dir = os.getenv("HOME") .. "/.cache/nova"'
+  finds foot.ini.tpl $'# {{ accent }}\n' 'include=~/.cache/nova/foot.ini'
+  finds PKGBUILD $'pkgname=nova-x\n' '  cd "$srcdir/.cache"'
 }
 
 @test "the cache in a comment fails nowhere" {
   printf '#!/bin/bash\n# kept in ~/.cache/nova, $XDG_CACHE_HOME\n  # indented too: ~/.cache\nstate=$HOME/.local/state\n' >"$SCRATCH/commented"
-  printf '//! in ~/.cache\n/// XDG_CACHE_HOME\n    // ".cache"\nfn cached() {}\n' >"$SCRATCH/commented.rs"
+  printf '//! in ~/.cache\n/// XDG_CACHE_HOME\n    // ".cache"\n/* ~/.cache */\n/** paths.cache\n * ~/.cache, */\n */\nfn cached() {}\n' >"$SCRATCH/commented.rs"
   printf 'Item {\n  // kept in ~/.cache\n  /* or $XDG_CACHE_HOME\n   * or ~/.cache, CacheLocation */\n}\n' >"$SCRATCH/Commented.qml"
   printf -- '-- kept in ~/.cache\n  -- XDG_CACHE_HOME\nlocal dir = "x"\n' >"$SCRATCH/commented.lua"
   printf '# %%C\n; %%C CacheDirectory=x\n[Service]\nExecStart=/usr/bin/nova-x %%t/nova\n' >"$SCRATCH/commented.service"
   printf '# ~/.cache\n[Action]\nExec = /usr/bin/true\n' >"$SCRATCH/commented.hook"
+  printf '# ~/.cache\n// ~/.cache\nACTION=="add"\n' >"$SCRATCH/commented.rules"
   # Nor does a word that only has "cache" in it.
   printf '#!/bin/bash\nset -euo pipefail\nmy_cache=1 x=a.cache cached=$HOME/.cached pacman_cache=/var/cache/pacman\n' >"$SCRATCH/words"
   run "$LINT" "$SCRATCH/commented" "$SCRATCH/commented.rs" "$SCRATCH/Commented.qml" "$SCRATCH/commented.lua" \
-    "$SCRATCH/commented.service" "$SCRATCH/commented.hook" "$SCRATCH/words"
+    "$SCRATCH/commented.service" "$SCRATCH/commented.hook" "$SCRATCH/commented.rules" "$SCRATCH/words"
   [ "$status" -eq 0 ]
   [ -z "$output" ]
   run "$LINT" --verbose
@@ -113,6 +126,12 @@ lint_tree() {
   [ "$status" -eq 1 ]
   [ "${#lines[@]}" -eq 1 ]
   [[ ${lines[0]} == "$tree/tools/latency-check:4:more=\$HOME/.cache/more (the cache, "* ]]
+  # A second copy of the listed line is one more use, and a finding.
+  printf '#!/bin/bash\nset -euo pipefail\ncache=${XDG_CACHE_HOME:-$HOME/.cache}\ncache=${XDG_CACHE_HOME:-$HOME/.cache}\n' >"$tree/tools/latency-check"
+  run "$tree/tools/lint-cache" "$tree/tools/latency-check"
+  [ "$status" -eq 1 ]
+  [ "${#lines[@]}" -eq 1 ]
+  [[ ${lines[0]} == "$tree/tools/latency-check:4:cache=\${XDG_CACHE_HOME:-\$HOME/.cache} (the cache, "* ]]
   # The same line in a file not listed is a finding.
   cp "$tree/tools/latency-check" "$tree/tools/latency-other"
   run "$tree/tools/lint-cache" "$tree/tools/latency-other"
@@ -135,6 +154,14 @@ lint_tree() {
   printf 'Item {\n  property string dir: "/home/a/.cache/new"\n}\n' >"$tree/src/shell/New.qml"
   printf '[Service]\nExecStart=/usr/bin/nova-new %%C/new\n' >"$tree/data/systemd/user/nova-new.service"
   printf 'post_upgrade() {\n  rm -f /home/*/.cache/nova/new\n}\n' >"$tree/packaging/nova/nova.install"
+  printf 'pkgname=nova\nbuild() {\n  cd "$srcdir/.cache"\n}\n' >"$tree/packaging/nova/PKGBUILD"
+  mkdir -p "$tree/data/udev" "$tree/theme/templates" "$tree/src/apps/tests"
+  printf 'ACTION=="add", RUN+="/bin/rm /home/a/.cache/new"\n' >"$tree/data/udev/70-nova-new.rules"
+  printf '[Mount]\nWhat=%%C/new\n' >"$tree/data/systemd/user/new.mount"
+  printf '[Unit]\nRequiresMountsFor=%%C/new\n' >"$tree/data/systemd/user/new.target"
+  printf '# {{ accent }}\ninclude=~/.cache/new\n' >"$tree/theme/templates/new.ini.tpl"
+  # A line listed twice, and there once.
+  printf 'fn t() {\n    ("XDG_CACHE_HOME", cache.as_path()),\n}\n' >"$tree/src/apps/tests/catalog.rs"
   ln -s /usr/lib/systemd/system/gone.service "$tree/data/systemd/user/gone.service"
   GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null git -C "$tree" init -q
   GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null git -C "$tree" add -A
@@ -144,6 +171,12 @@ lint_tree() {
   [[ $output == *'src/shell/New.qml:2:  property string dir: "/home/a/.cache/new" (the cache, '* ]]
   [[ $output == *'data/systemd/user/nova-new.service:2:ExecStart=/usr/bin/nova-new %C/new (the cache, '* ]]
   [[ $output == *'packaging/nova/nova.install:2:  rm -f /home/*/.cache/nova/new (the cache, '* ]]
+  [[ $output == *'packaging/nova/PKGBUILD:3:  cd "$srcdir/.cache" (the cache, '* ]]
+  [[ $output == *'theme/templates/new.ini.tpl:2:include=~/.cache/new (the cache, '* ]]
+  [[ $output == *'data/udev/70-nova-new.rules:1:ACTION=="add", RUN+="/bin/rm /home/a/.cache/new" (the cache, '* ]]
+  [[ $output == *'data/systemd/user/new.mount:2:What=%C/new (the cache, '* ]]
+  [[ $output == *'data/systemd/user/new.target:2:RequiresMountsFor=%C/new (the cache, '* ]]
+  [[ $output == *'src/apps/tests/catalog.rs: listed in tools/lint-cache 2 times with a line it has 1 times: ("XDG_CACHE_HOME", cache.as_path()),: take the others off the list'* ]]
   [[ $output != *gone.service* ]]
   [[ $output == *'tools/latency-check: listed in tools/lint-cache with a line it no longer has, or no longer uses the cache on: cache=${XDG_CACHE_HOME:-$HOME/.cache}: take it off the list'* ]]
   [[ $output == *"src/theme/src/paths.rs: listed in tools/lint-cache, and gone: take it off the list"* ]]
