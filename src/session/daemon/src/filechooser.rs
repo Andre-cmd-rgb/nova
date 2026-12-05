@@ -96,8 +96,13 @@ const REMEMBERED: usize = 50;
 /// held the shell up for 14 s. An id longer, which the answer must give
 /// back as it was, is dropped with what it names; so is a glob.
 pub const STRING: usize = 256;
-/// The most globs the window is given, every filter's together.
-const GLOBS: usize = 4096;
+/// The most globs the window is given, every filter's together, and one
+/// filter's: the first ones a filter has, the globs of the MIME type it
+/// names before those of its subtypes (text/plain's *.txt before the 450
+/// others of every text type). The shell holds a pick to the same
+/// (FilePickerModel.js); a cut is logged.
+pub const GLOBS: usize = 4096;
+pub const GLOBS_PER_FILTER: usize = 512;
 /// The most wildcards (* and ?) a glob may have, and the most characters:
 /// the window's list matches every glob against every file's name in a
 /// thread of its own, which the window waits for as it closes, and each
@@ -188,6 +193,9 @@ pub struct Pick {
     pub choices: Vec<Choice>,
     pub places: Vec<Place>,
     pub hidden: bool,
+    /// What of the app's filters was cut, for the journal: rules past
+    /// `RULES` or `ALL_RULES`, globs past `GLOBS_PER_FILTER` or `GLOBS`.
+    pub cut: Vec<String>,
 }
 
 fn strings(items: &[String]) -> String {
@@ -361,7 +369,7 @@ impl Mime {
 
     /// The globs of <wanted> and its subtypes, as GTK matches it: with its
     /// aliases and every type under it, "image/*" every image type, and
-    /// text/plain every text type, as the spec says.
+    /// text/plain every text type, as the spec says; <wanted>'s own first.
     #[cfg(test)]
     pub fn globs_of(&self, wanted: &str) -> Vec<String> {
         self.globs_past(wanted, &mut HashSet::new())
@@ -398,7 +406,13 @@ impl Mime {
         }
         let mut out: Vec<String> = Vec::new();
         let mut listed = HashSet::new();
-        for glob in found.into_iter().filter_map(|k| self.own.get(k)).flatten() {
+        let own = found.take(wanted);
+        for glob in own
+            .into_iter()
+            .chain(found)
+            .filter_map(|k| self.own.get(k))
+            .flatten()
+        {
             if listed.insert(glob) {
                 out.push(glob.clone());
             }
@@ -522,23 +536,41 @@ fn unmnemonic(text: &str) -> String {
 
 /// A filter, (sa(us)): its name, and its patterns (0 a glob, 1 a MIME
 /// type), at most `RULES` of them and <budget> (what is left of
-/// `ALL_RULES`) read, a pattern given twice read once, and at most 2000
-/// globs kept, each a plain_glob(). None once the budget is spent.
-fn filter(value: &Value, mime: &dyn Fn() -> Rc<Mime>, budget: &mut usize) -> Option<Filter> {
+/// `ALL_RULES`) read, a pattern given twice read once, and at most
+/// `GLOBS_PER_FILTER` globs kept, each a plain_glob(). None once the budget
+/// is spent. What is cut is said in <cut>.
+fn filter(
+    value: &Value,
+    mime: &dyn Fn() -> Rc<Mime>,
+    budget: &mut usize,
+    cut: &mut Vec<String>,
+) -> Option<Filter> {
     let Value::Struct(fields) = value.unvariant() else {
         return None;
     };
+    let name = fields.first()?.as_str()?.to_owned();
+    let rules = fields.get(1)?.as_list()?;
+    // The filter as the journal names it: its name's first 40 characters.
+    let said: String = name.chars().take(40).collect();
     if *budget == 0 {
+        cut.push(format!("{said:?} not read, past {ALL_RULES} rules in all"));
         return None;
     }
-    let name = fields.first()?.as_str()?.to_owned();
+    if rules.len() > RULES {
+        cut.push(format!(
+            "{said:?} read to its first {RULES} rules of {}",
+            rules.len()
+        ));
+    }
     let mut globs = Vec::new();
     let mut kept = HashSet::new();
     let mut read = HashSet::new();
     let mut types = HashSet::new();
     let mut db: Option<Rc<Mime>> = None;
-    for rule in fields.get(1)?.as_list()?.iter().take(RULES) {
+    let mut full = false;
+    for rule in rules.iter().take(RULES) {
         if *budget == 0 {
+            cut.push(format!("{said:?} cut short, past {ALL_RULES} rules in all"));
             break;
         }
         *budget -= 1;
@@ -560,14 +592,20 @@ fn filter(value: &Value, mime: &dyn Fn() -> Rc<Mime>, budget: &mut usize) -> Opt
             _ => continue,
         };
         for glob in found {
-            if globs.len() >= 2000 {
-                break;
-            }
             if plain_glob(&glob) && !kept.contains(&glob) {
+                if globs.len() >= GLOBS_PER_FILTER {
+                    full = true;
+                    break;
+                }
                 kept.insert(glob.clone());
                 globs.push(glob);
             }
         }
+    }
+    if full {
+        cut.push(format!(
+            "{said:?} kept to its first {GLOBS_PER_FILTER} globs"
+        ));
     }
     // A filter nothing is known of shows everything rather than nothing.
     if globs.is_empty() {
@@ -848,13 +886,15 @@ pub fn pick(
         mode = Mode::Folder;
     }
     let mut budget = ALL_RULES;
-    let mut filters: Vec<Filter> = o
-        .get("filters")
-        .and_then(Value::as_list)
-        .unwrap_or(&[])
+    let mut cut = Vec::new();
+    let given = o.get("filters").and_then(Value::as_list).unwrap_or(&[]);
+    if given.len() > 64 {
+        cut.push(format!("read to the first 64 filters of {}", given.len()));
+    }
+    let mut filters: Vec<Filter> = given
         .iter()
         .take(64)
-        .filter_map(|f| filter(f, mime, &mut budget))
+        .filter_map(|f| filter(f, mime, &mut budget, &mut cut))
         .collect();
     if mode == Mode::Folder || mode == Mode::SaveFiles {
         filters.clear();
@@ -862,7 +902,7 @@ pub fn pick(
     let mut budget = RULES;
     let current = o
         .get("current_filter")
-        .and_then(|f| filter(f, mime, &mut budget));
+        .and_then(|f| filter(f, mime, &mut budget, &mut cut));
     let mut chosen = None;
     if let Some(current) = current.filter(|_| mode == Mode::Open || mode == Mode::Save) {
         chosen = filters.iter().position(|f| f.name == current.name);
@@ -883,6 +923,13 @@ pub fn pick(
             globs <= GLOBS
         })
         .count();
+    if shown < filters.len() {
+        cut.push(format!(
+            "{} filters of {} not shown, past {GLOBS} globs in all",
+            filters.len() - shown,
+            filters.len()
+        ));
+    }
     filters.truncate(shown);
     if chosen.is_some_and(|c| c >= shown) {
         chosen = (shown > 0).then_some(0);
@@ -967,6 +1014,7 @@ pub fn pick(
         choices: choices(o.get("choices")),
         places,
         hidden: memory.hidden,
+        cut,
     }
 }
 
@@ -1474,6 +1522,14 @@ fn handle(
         app,
         &setup.bounds(),
     );
+    if !pick.cut.is_empty() {
+        let more = match pick.cut.len() {
+            n if n > 8 => format!("; and {} more", n - 8),
+            _ => String::new(),
+        };
+        let first = pick.cut.iter().take(8).cloned().collect::<Vec<_>>();
+        say!(DUTY, "cut {app_id:?}'s filters: {}{more}", first.join("; "));
+    }
     let deferred = call.defer()?;
     let mut s = state.borrow_mut();
     s.count += 1;
@@ -1966,7 +2022,7 @@ mod tests {
     /// A filter read alone, with every rule of `ALL_RULES` left to read.
     fn read_filter(value: &Value, mime: &dyn Fn() -> Rc<Mime>) -> Option<Filter> {
         let mut budget = ALL_RULES;
-        filter(value, mime, &mut budget)
+        filter(value, mime, &mut budget, &mut Vec::new())
     }
 
     fn filters_value(filters: Vec<Value>) -> Value {
@@ -2196,7 +2252,14 @@ mod tests {
             "Text",
             rules(50_000, &|_| rule(1, "text/plain")),
         )]);
-        assert_eq!(p.filters[0].globs, text);
+        assert_eq!(p.filters[0].globs, text[..GLOBS_PER_FILTER]);
+        assert_eq!(
+            p.cut,
+            [
+                "\"Text\" read to its first 256 rules of 50000",
+                "\"Text\" kept to its first 512 globs"
+            ]
+        );
         let (p, _) = pick_of(
             (0..64)
                 .map(|f| {
@@ -2213,10 +2276,13 @@ mod tests {
             "at most {ALL_RULES} rules in all"
         );
         assert!(p.filters.iter().all(|f| f.globs.len() == RULES));
+        assert!(p
+            .cut
+            .contains(&"\"F4\" not read, past 1024 rules in all".to_owned()));
         // Wide types: at most GLOBS globs in all, the filters past them
         // not shown.
         let (p, _) = pick_of(
-            (0..8)
+            (0..10)
                 .map(|f| {
                     filter_value(
                         &format!("W{f}"),
@@ -2225,7 +2291,61 @@ mod tests {
                 })
                 .collect(),
         );
-        assert_eq!(p.filters.len(), GLOBS / (2 * 333 + 1));
+        assert_eq!(p.filters.len(), GLOBS / GLOBS_PER_FILTER);
+        assert!(p.filters.iter().all(|f| f.globs.len() == GLOBS_PER_FILTER));
+        assert_eq!(
+            p.cut.last().map(String::as_str),
+            Some("2 filters of 10 not shown, past 4096 globs in all")
+        );
+    }
+
+    /// A filter of a MIME type has the type's own globs first, before its
+    /// subtypes', and is cut to `GLOBS_PER_FILTER`: "Text files" showed no
+    /// .txt, *.txt the 215th of text/plain's 455 globs and the shell's cap
+    /// 64 (R153).
+    #[test]
+    fn a_types_own_globs_come_first_in_one_cap() {
+        let dir = scratch("fc-own-first");
+        let data = dir.join("data");
+        fs::create_dir_all(data.join("mime")).unwrap();
+        let (mut globs, mut subclasses) = (String::new(), String::new());
+        for i in 0..600 {
+            globs += &format!("50:application/x-a{i:03}:*.a{i}\n");
+            subclasses += &format!("application/x-a{i:03} text/plain\n");
+        }
+        globs += "50:text/plain:*.txt\n50:text/plain:*.text\n";
+        fs::write(data.join("mime/globs2"), globs).unwrap();
+        fs::write(data.join("mime/subclasses"), subclasses).unwrap();
+        let mime = Rc::new(Mime::load(&[data]));
+        let load = || mime.clone();
+        let mut own = mime.globs_of("text/plain")[..2].to_vec();
+        own.sort();
+        assert_eq!(own, ["*.text", "*.txt"]);
+        let options = Value::options(vec![(
+            "filters",
+            filters_value(vec![filter_value(
+                "Text files",
+                vec![rule(1, "text/plain")],
+            )]),
+        )]);
+        let request = Request {
+            mode: Mode::Open,
+            app_id: "",
+            title: "",
+            options: &options,
+        };
+        let p = pick(
+            &request,
+            &load,
+            &Memory::default(),
+            Vec::new(),
+            String::new(),
+            &home_bounds("/"),
+        );
+        let kept = &p.filters[0].globs;
+        assert_eq!(kept.len(), GLOBS_PER_FILTER);
+        assert!(kept[..2].contains(&"*.txt".to_owned()), "{:?}", &kept[..4]);
+        assert_eq!(p.cut, ["\"Text files\" kept to its first 512 globs"]);
     }
 
     /// Bounds of <home> and no runtime folder, for a pick.
@@ -2276,6 +2396,8 @@ mod tests {
         assert_eq!(shell, crate::kind::INVISIBLE);
         assert_eq!(shell_number(&model, "GLOB_WILDCARDS"), GLOB_WILDCARDS);
         assert_eq!(shell_number(&model, "GLOB_LENGTH"), GLOB_LENGTH);
+        assert_eq!(shell_number(&model, "GLOBS"), GLOBS);
+        assert_eq!(shell_number(&model, "GLOBS_PER_FILTER"), GLOBS_PER_FILTER);
     }
 
     /// A glob costly to match is dropped: more than `GLOB_WILDCARDS`
