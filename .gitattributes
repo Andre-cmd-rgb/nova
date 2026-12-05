@@ -2,3 +2,9 @@
 # them (tools/adblock-lists): their trailing spaces are theirs, and a review
 # folds their diff away.
 src/adblock/lists/*.txt -whitespace linguist-vendored linguist-generated
+
+# The pictures the wallpaper's tests compare with, raw pixels: binary to git,
+# which would take a dark one for text (no NUL in its first bytes) and print
+# its pixels in a diff, where a text check of the diff (nova-ci's scan for
+# secrets) then reads it as a binary file and skips it whole.
+src/theme/tests/golden/*.ppm binary
