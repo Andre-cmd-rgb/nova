@@ -50,10 +50,10 @@ use firmware::{Firmware, MmioPl1};
 use governor::{Governor, Mode};
 use inputs::{CpuSampler, EcSensors, PackageMeter, PackageTemp};
 use modes::{boosting, IGpu, Mains, Saving};
-use pace::{long_wait, Look, Pace};
+use pace::{long_wait, Look, Pace, Since};
 use paths::{CONFIG, OWNS_CPU, PSTATE_MAX, PSTATE_NO_TURBO, RAPL, STATE};
 use sysfs::{say, Writer};
-use wake::{Waker, Woke};
+use wake::Waker;
 
 // A few symbols, declared rather than depended on. Rust links libc on this
 // target anyway, so a crate for it would be a supply chain for nothing.
@@ -263,17 +263,12 @@ fn main() {
     let mut state = StateFile::new(STATE);
 
     while !STOPPING.load(Ordering::SeqCst) {
-        let woke = if wait > fast {
-            waker.wait(wait)
-        } else {
-            std::thread::sleep(wait);
-            Woke::Time
-        };
-        // What came while it waited: this look reads it all anyway.
-        let came = waker.drain();
-        let mut quiet = woke == Woke::Time && !came;
+        // What came while it waited is taken in: this look reads it all
+        // anyway.
+        let waited = waker.wait_out(wait, fast);
+        let reloaded = RELOAD.swap(false, Ordering::SeqCst);
 
-        if RELOAD.swap(false, Ordering::SeqCst) {
+        if reloaded {
             cfg = Config::load();
             // Off on a reload as at a start: everything goes back the way a
             // stop puts it, and the exit is a clean one, which the unit does
@@ -287,7 +282,6 @@ fn main() {
             mains.usb_c_battery = cfg.usb_c_battery;
             mains.forget();
             (fast, pace) = paced(&cfg);
-            quiet = false;
             say!("config reloaded");
         }
 
@@ -314,7 +308,6 @@ fn main() {
             // then the firmware's own (109 W, every clock) would hold.
             let _ = sampler.busy_pct();
             meter.forget();
-            quiet = false;
         }
 
         let busy = if slept { 0.0 } else { sampler.busy_pct() };
@@ -324,12 +317,12 @@ fn main() {
         // A plug event is the one transition worth resetting everything for:
         // the dwell timers measured a different machine.
         let ac = mains.on_ac(now);
-        if ac != last_ac {
+        let plugged = ac != last_ac;
+        if plugged {
             gov.above_since = None;
             gov.below_since = None;
             gov.applied = None;
             last_ac = ac;
-            quiet = false;
         }
 
         let saving = Saving::read();
@@ -369,8 +362,14 @@ fn main() {
         state.write(state_line(&cfg, mode, ac, busy, temp, &fan_label, watts));
 
         let floor = saving.range(cfg.tiers.len() - 1).0;
+        let since = Since {
+            waited,
+            reloaded,
+            resumed: slept,
+            plugged,
+        };
         wait = pace.next(&Look {
-            quiet: quiet && waker.complete(),
+            quiet: since.quiet(),
             at_floor: !boost && mode == Mode::Tier(floor),
             busy,
             busy_fall: cfg.busy_fall,

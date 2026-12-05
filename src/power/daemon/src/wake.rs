@@ -108,6 +108,16 @@ const TFD_TIMER_ABSTIME: i32 = 1;
 const TFD_TIMER_CANCEL_ON_SET: i32 = 2;
 const ECANCELED: i32 = 125;
 
+// How a wait ended, and what had come by its end.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Waited {
+    pub(crate) woke: Woke,
+    // Anything came, as the wait ran out or while it was a second's.
+    pub(crate) came: bool,
+    // Every wake was there to end it early.
+    pub(crate) complete: bool,
+}
+
 // What ended a wait.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum Woke {
@@ -173,6 +183,23 @@ impl Waker {
             came |= rearm_if_cancelled(t);
         }
         came
+    }
+
+    // Waits out <wait>, and takes in what came meanwhile (drain). A long
+    // wait, longer than <fast>, is waited on the wakes; a second's is slept,
+    // as the next look is a second away anyway, and what came is seen then.
+    pub(crate) fn wait_out(&mut self, wait: Duration, fast: Duration) -> Waited {
+        let woke = if wait > fast {
+            self.wait(wait)
+        } else {
+            std::thread::sleep(wait);
+            Woke::Time
+        };
+        Waited {
+            woke,
+            came: self.drain(),
+            complete: self.complete(),
+        }
     }
 
     // Waits up to <wait> for any of them.
@@ -461,6 +488,68 @@ mod tests {
         std::fs::remove_file(dir.join("nova-power.boost")).unwrap();
         assert_eq!(waker.wait(Duration::from_secs(5)), Woke::Event);
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    // A long wait is waited on the wakes, and ends at the first; a second's
+    // is slept out, and what came meanwhile is taken in at its end.
+    #[test]
+    fn a_long_wait_ends_at_a_wake_and_a_second_s_is_slept_out() {
+        let dir = crate::tests::scratch("wait-out");
+        let fast = Duration::from_millis(100);
+        let mut waker = Waker {
+            pressure: None,
+            markers: Some(watch_markers(&dir).unwrap()),
+            profile: None,
+            resume: Some(resume_timer().unwrap()),
+        };
+        waker.drain();
+        let quiet = Waited {
+            woke: Woke::Time,
+            came: false,
+            complete: false,
+        };
+        let start = Instant::now();
+        assert_eq!(waker.wait_out(Duration::from_millis(300), fast), quiet);
+        assert!(start.elapsed() >= Duration::from_millis(300));
+        std::fs::write(dir.join("nova-powerd.mains"), "").unwrap();
+        let start = Instant::now();
+        let woke = waker.wait_out(Duration::from_secs(5), fast);
+        assert!(
+            start.elapsed() < Duration::from_secs(2),
+            "{:?}",
+            start.elapsed()
+        );
+        assert_eq!(woke.woke, Woke::Event);
+        std::fs::write(dir.join("nova-powerd.mains"), "").unwrap();
+        let start = Instant::now();
+        let slept = waker.wait_out(fast, fast);
+        assert!(start.elapsed() >= fast);
+        assert_eq!((slept.woke, slept.came), (Woke::Time, true));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    // Only all four wakes make a long wait safe: without the resume's, the
+    // firmware's own limits would hold until the wait ran out.
+    #[test]
+    fn a_long_wait_has_every_wake_or_none() {
+        let any = || Some(File::open("/dev/null").unwrap());
+        let all = || Waker {
+            pressure: any(),
+            markers: any(),
+            profile: any(),
+            resume: any(),
+        };
+        assert!(all().complete());
+        for gone in 0..4 {
+            let mut waker = all();
+            match gone {
+                0 => waker.pressure = None,
+                1 => waker.markers = None,
+                2 => waker.profile = None,
+                _ => waker.resume = None,
+            }
+            assert!(!waker.complete(), "without wake {gone}");
+        }
     }
 
     extern "C" {
