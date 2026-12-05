@@ -61,8 +61,10 @@ ShellRoot {
         test.step = 1
         break
       case 1:
-        // Still for long enough, but the picture not read yet.
-        if (Date.now() - test.movedAt < 400) return
+        // Still for long enough (Remap's own moment to remap: due), but the
+        // picture not read yet.
+        if (!remap.due) return
+        check(Date.now() - test.movedAt >= 190, "still a fifth of a second before it is due")
         check(remap.pending && test.remaps === 0, "not remapped before the window is ready")
         test.ready = true
         check(remap.remapping && test.remaps === 1, "remapped as soon as it is")
