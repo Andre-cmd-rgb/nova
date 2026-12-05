@@ -1109,6 +1109,21 @@ sda $((477 * GiB)) false false sata Samsung"
   [ "$(paste -sd' ' "$GUM_LOG.filter")" = "Europe/Rome Africa/Abidjan UTC" ]
 }
 
+# A zoneinfo folder without tzdata's lists is UTC alone, as nova time has it.
+# The list's rest, then, is none, and its grep's failure under pipefail made
+# the question fail: Enter on UTC went back a step instead of on.
+@test "the time zone: UTC alone is a list too, and choosing it goes on" {
+  questions_setup
+  rm "$NOVA_ZONEINFO/tzdata.zi"
+  [ "$(zone_names)" = UTC ]
+  stub_gum nova UTC
+  step_computer 2>/dev/null
+  [ "$COMPUTER" = nova ]
+  [ "$TIMEZONE" = UTC ]
+  [ "$(cat "$GUM_LOG.filter")" = UTC ]
+  [ "$(gum_replies_left)" -eq 0 ]
+}
+
 @test "screens: a portable install onto the disk nova usb picked, with encryption already chosen" {
   questions_setup
   portable_mode
