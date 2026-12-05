@@ -1218,3 +1218,86 @@ EOF2
   run "$LINT" "$sh" "$rs"
   [ "$status" -eq 0 ]
 }
+
+@test "logout: a string over lines, a char literal, a raw string, a regex and a CSS url hide no code" {
+  # recheck135: a string over two lines that holds a /* opened a comment that
+  # hid the code after it, and a quote in a char literal or a regex, or the
+  # // of a URL out of a string, cut the line short.
+  over=$(sample over.rs <<'EOF2'
+const HELP: &str = "Usage: nova-x
+  reads /usr/share/applications/*.desktop";
+fn end(proxy: &ManagerProxy) {
+    proxy.terminate_user(1000).unwrap();
+}
+EOF2
+  )
+  literal=$(sample literal.rs <<'EOF2'
+fn end(proxy: &ManagerProxy) {
+    let q = '"'; let u = "http://x"; proxy.terminate_user(1000).unwrap();
+    let r = r"C:\"; let u = "http://x"; proxy.kill_user(1000, "all", 9).unwrap();
+}
+EOF2
+  )
+  qml=$(sample Regex.qml <<'EOF2'
+import QtQuick
+Item {
+  property var e: /\/\// ; property var f: ["loginctl", "terminate-user"]
+}
+EOF2
+  )
+  css=$(sample url.css <<'EOF2'
+b { background: url(http://x/y.png); content: "loginctl terminate-user"; }
+EOF2
+  )
+  run "$LINT" "$over" "$literal" "$qml" "$css"
+  [ "$status" -eq 1 ]
+  [ "$(grep -c ': logout: ' <<<"$output")" -eq 5 ]
+  [[ $output == *"over.rs:4: logout"* ]]
+  [[ $output == *"literal.rs:2: logout"* ]]
+  [[ $output == *"literal.rs:3: logout"* ]]
+  [[ $output == *"Regex.qml:3: logout"* ]]
+  [[ $output == *"url.css:1: logout"* ]]
+}
+
+@test "logout: a string or comment still open at the end of a file is a finding, as the code after it went unread" {
+  open=$(sample open.rs <<'EOF2'
+fn a() { let s = "never closed; }
+fn end(proxy: &ManagerProxy) { proxy.terminate_user(1000).unwrap(); }
+EOF2
+  )
+  comment=$(sample comment.js <<'EOF2'
+/* never closed
+function end() { run(["loginctl", "kill-user", user]) }
+EOF2
+  )
+  run "$LINT" "$open" "$comment"
+  [ "$status" -eq 1 ]
+  [[ $output == *"open.rs:1: logout: a string opened here does not close"* ]]
+  [[ $output == *"comment.js:1: logout: a comment opened here does not close"* ]]
+}
+
+@test "logout: words in a string over lines, a nested comment, a regex and after a division are read as what they are" {
+  rs=$(sample text.rs <<'EOF2'
+const HELP: &str = "Usage: nova-x
+  reads /usr/share/*.desktop";
+// proxy.terminate_user() is never called
+/* outer /* nested */ proxy.kill_user() */
+fn f<'a>(s: &'a str) -> char { let _ = s; '\'' }
+fn g() -> &'static str { r#"a "quote" and a // in it"# }
+EOF2
+  )
+  qml=$(sample Text.qml <<'EOF2'
+import QtQuick
+Item {
+  property string help: "a // in a string, then
+  more" // loginctl terminate-user, in a comment
+  property var re: /["']/ // kill-user
+  property real half: width / 2 // terminate-seat
+}
+EOF2
+  )
+  run "$LINT" "$rs" "$qml"
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+}
+
