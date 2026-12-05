@@ -31,7 +31,7 @@ sudo nova power boost 60       lift the CPU caps for an hour
 |---|---|
 | `bin/nova-power` | the policy |
 | `daemon/` | the governor; std only, built by the workspace at the repository root |
-| `systemd/`, `udev/` | units, the sleep hook and the plug rule, each DMI-guarded |
+| `systemd/`, `udev/` | units, the sleep hook, the plug rules (a charger, a display on the discrete card, anything on USB-C) and the discrete card's seat rule, each DMI-guarded but the two for displays, which run where the policy has run (`/run/nova-power.source`) |
 | `polkit/`, `bin/nova-power-gpu-mode-apply` | lets Settings choose the GPU mode without a password |
 | `bin/nova-power-sleep-apply` | the root half of `nova power lid` and `hibernate`, through polkit too |
 | `test/roundtrip.sh` | the policy's library half against fixtures; part of `make test` |
@@ -68,7 +68,8 @@ usage: nova power [command] [args]
   gpu-on, gpu-off     put the discrete GPU on or off the PCI bus
   gpu-toggle          whichever it is not
   gpu-mode [auto|off] print or set the policy for the card: auto puts it on
-                      with AC and off on battery, off keeps it off on both
+                      with AC and off on battery, off keeps it off on both;
+                      a display on one of its ports keeps it on in either
   usb-added <dev>     on battery, let a USB device just plugged in autosuspend
                       (udev runs this)
 
@@ -77,7 +78,7 @@ usage: nova power [command] [args]
 
 - **Privileges:** `status`, `switch`, `run`, `prefer` and a bare `gpu-mode` need none; everything else requires root.
 - **`status` is side-effect free.** In particular it does not call `nvidia-smi`, which would wake the card out of P8 just to answer.
-- **`status` answers in three lines; `-v` adds the diagnostics.** Rows that have nothing to say are left out: `held by` appears only when something is actually holding the card, and `left on bus` only if a PCI function of it somehow survived being removed.
+- **`status` answers in three lines; `-v` adds the diagnostics.** Rows that have nothing to say are left out: `display on it` appears only while a monitor is on one of the card's ports (fact 62), `held by` only when something is actually holding the card, and `left on bus` only if a PCI function of it somehow survived being removed.
 - **Off the P1 `status` says what that computer has.** The power source is systemd's answer, logind's (a desktop is plugged in, a charger on a USB-C port's supply counts), since the policy's side is the P1's. A discrete card never leaves the bus there, so its row says whether it sleeps (`asleep` or `awake`), for NVIDIA's and for a laptop's AMD or Intel Arc card alike; a desktop's two cards without NVIDIA show the one the screen did not start on as `second GPU`, and one card shows as `graphics  one card`.
 - **The policy is applied** on plug and unplug, at boot and after resume. A card it could not move (held by a program, or not back on a rescan) is tried again two minutes later, and again until it goes; so is the GPU once more after each plug, boot and resume, for a plug event lost in the run before. Nothing runs on a clock when the card is where it should be.
 

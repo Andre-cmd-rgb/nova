@@ -746,6 +746,124 @@ USB_AUTOSUSPEND_ON_BAT=no usb_pm_battery
 chk "usb autosuspend can be turned off"    "$(cat "$SYS_USB/3-1/power/control")" "on"
 chk "  and keyboards' lights are left alone" "$(cat "$USBHID_IGNORELED")" "0"
 
+# ------------------------------------------------------- a display on the card
+#
+# A laptop's external ports can be the discrete card's (the P1's USB-C,
+# Thunderbolt and HDMI, fact 62): a monitor there is lit by it or not at all. The card's connectors are a
+# fixture as sysfs has them; what would act on the machine (NVIDIA's units,
+# the unload, the removal, udev) is noted, never run.
+NVIDIA_PCI=0000:01:00.0 SYS_PCI=$T/dpci MODPROBE_BLOCK=$T/modprobe-block
+DGPU_DISPLAY=$T/dgpu-display DGPU_LOOK=$T/look GPU_MANUAL_OFF=$T/gpu-manual-off
+rm -f "$GPU_MANUAL" "$T/retry"
+connectors() { # state of DP-5, DP-6, HDMI-A-2, Writeback-1
+  local card=$SYS_PCI/$NVIDIA_PCI/drm/card0 name i=1 states=("$@")
+  mkdir -p "$card" "$SYS_PCI/$NVIDIA_PCI/drm/renderD129" "$SYS_PCI/$NVIDIA_PCI/power"
+  for name in DP-5 DP-6 HDMI-A-2 Writeback-1; do
+    mkdir -p "$card/card0-$name"
+    echo "${states[i - 1]:-disconnected}" >"$card/card0-$name/status"
+    i=$((i + 1))
+  done
+}
+# udev's reload after the modprobe block is no news here; a trigger or a wait
+# for its queue is.
+udevadm() { [[ $1 != trigger && $1 != settle ]] || echo "udevadm $*" >>"$T/acted"; }
+stop_nvidia_services() { echo stop-services >>"$T/acted"; }
+start_nvidia_services() { echo start-services >>"$T/acted"; }
+gpu_consumers() { :; }
+unload_nvidia_modules() { echo unload >>"$T/acted"; }
+remove_gpu_functions() { echo remove >>"$T/acted"; rm -rf "${SYS_PCI:?}/$NVIDIA_PCI"; }
+drop_nvidia_nodes() { :; }
+acted() { paste -sd, "$T/acted" 2>/dev/null; rm -f "$T/acted"; }
+
+connectors disconnected connected disconnected connected
+chk "a display: the connectors with one, not the writeback" "$(gpu_displays | paste -sd' ')" "DP-6"
+connectors connected connected
+chk "  every one"                          "$(gpu_displays | paste -sd' ')" "DP-5 DP-6"
+connectors unknown
+chk "  and none that is not known to be"   "$(gpu_displays)" ""
+# As root each is asked first, as nvidia-drm learns a connector's state when
+# something probes it.
+as_root() { return 0; }
+gpu_connector_probe() { echo "probe ${1##*/}" >>"$T/acted"; echo connected >"$1/status"; }
+chk "  as root, each asked first"          "$(gpu_displays | paste -sd' ')" "DP-5 DP-6 HDMI-A-2"
+chk "  the writeback not"                  "$(acted)" "probe card0-DP-5,probe card0-DP-6,probe card0-HDMI-A-2"
+# At boot the card can be on the bus before its driver has registered it:
+# udev's queue first, where the driver is being loaded, and not otherwise.
+rm -rf "${SYS_PCI:?}/$NVIDIA_PCI/drm"
+gpu_displays >/dev/null
+chk "  a card without its connectors yet: udev's queue first" "$(acted)" "udevadm settle --timeout=10"
+connectors connected; gpu_displays >/dev/null
+chk "  with them, no wait"                 "$(acted)" "probe card0-DP-5,probe card0-DP-6,probe card0-HDMI-A-2"
+rm -rf "${SYS_PCI:?}/$NVIDIA_PCI"; gpu_displays >/dev/null
+chk "  nor for a card off the bus"         "$(acted)" ""
+as_root() { return 1; }
+
+# On battery with a monitor on it: the card stays, and no step of taking it
+# off is begun (NVIDIA's daemons stopped would be stopped for nothing, every
+# two minutes); it is no failure, so nothing is tried again; and the card's
+# node is made the seat's, once, for the next desktop.
+connectors connected
+out=$(gpu_off; echo "kept for $GPU_KEPT_FOR")
+chk "a display keeps the card on the bus"  "$(gpu_present && echo yes)" "yes"
+chk "  taking off nothing"                 "$(acted)" "udevadm trigger --settle --action=change $SYS_PCI/$NVIDIA_PCI/drm/card0"
+chk "  nor trying again later"             "$(cat "$T/retry" 2>/dev/null)" ""
+chk "  said, and kept for it"              "$out" "a display is on the dGPU: DP-5"$'\n'"a display is on the dGPU (DP-5); leaving it on the bus"$'\n'"kept for DP-5"
+chk "  and put down"                       "$(cat "$DGPU_DISPLAY")" "DP-5"
+out=$(QUIET=1 gpu_off)
+chk "the same display again: nothing said" "$out" ""
+chk "  nor done"                           "$(acted)" ""
+connectors connected connected
+out=$(QUIET=1 gpu_off)
+chk "a second one is said"                 "$out" "a display is on the dGPU: DP-5 DP-6"
+chk "  the node already the seat's"        "$(acted)" ""
+# Unplugged: put down as none, the card taken off as ever, and with it the
+# mark that made its node the seat's.
+connectors disconnected
+out=$(gpu_off)
+chk "unplugged, the card goes"             "$(acted)" "stop-services,unload,remove"
+chk "  said"                               "$(head -1 <<<"$out")" "no display on the dGPU any more (DP-5 DP-6 unplugged)"
+chk "  and the mark goes with it"          "$([[ -e $DGPU_DISPLAY ]] && echo left)" ""
+# A hand's off is held to the same: the display stays lit.
+connectors disconnected disconnected connected
+gpu_hand_off >/dev/null
+chk "an off by hand keeps a lit display"   "$GPU_KEPT_FOR $(gpu_present && echo on)" "HDMI-A-2 on"
+rm -rf "${SYS_PCI:?}/$NVIDIA_PCI" "$DGPU_DISPLAY" "$GPU_MANUAL_OFF"; acted >/dev/null
+
+# Off the bus on battery nothing sees a monitor plugged into USB-C: the plug
+# (99-nova-power.rules) has the card come back to look, once, and kept if a
+# display is there; with none, off again. With no plug, nothing comes back.
+bring_back=$(declare -f gpu_bring_back)
+gpu_bring_back() { echo back >>"$T/acted"; connectors "${BACK_WITH:-disconnected}"; }
+sleep() { :; }
+out=$(QUIET=1 gpu_off)
+chk "off the bus, no plug: it stays off"   "$(acted)" ""
+: >"$DGPU_LOOK"; BACK_WITH=connected
+gpu_off >/dev/null
+chk "a plug: back to look, kept for a display" "$(acted)" "back,udevadm trigger --settle --action=change $SYS_PCI/$NVIDIA_PCI/drm/card0"
+chk "  once"                               "$([[ -e $DGPU_LOOK ]] && echo left)" ""
+chk "  and for it"                         "$(cat "$DGPU_DISPLAY")" "DP-5"
+connectors disconnected; gpu_off >/dev/null; acted >/dev/null
+: >"$DGPU_LOOK"; BACK_WITH=disconnected
+out=$(gpu_off)
+chk "a plug with no display: back, and off again" "$(acted)" "back,stop-services,unload,remove"
+chk "  after a few looks, as DisplayPort settles" "$(grep -c 'no display on the dGPU$' <<<"$out")" "1"
+chk "  nor anything tried again"           "$(cat "$T/retry" 2>/dev/null)" ""
+eval "$bring_back"; unset -f sleep
+
+# The card turned on, by the charger or a hand, puts down a display on it too,
+# and a look pending is moot with it on the bus.
+modprobe() { :; }
+connectors disconnected connected; : >"$DGPU_LOOK"
+gpu_on >/dev/null
+chk "on: a display put down"               "$(cat "$DGPU_DISPLAY")" "DP-6"
+chk "  no look left"                       "$([[ -e $DGPU_LOOK ]] && echo left)" ""
+: >"$GPU_MANUAL"; connectors connected
+QUIET=1 gpu_apply >/dev/null
+chk "on by hand: a display put down"       "$(cat "$DGPU_DISPLAY")" "DP-5"
+unset -f modprobe udevadm stop_nvidia_services start_nvidia_services gpu_consumers \
+  unload_nvidia_modules remove_gpu_functions drop_nvidia_nodes connectors
+rm -rf "${SYS_PCI:?}" "$DGPU_DISPLAY" "$GPU_MANUAL" "$T/acted"; ppd_systemctl
+
 # Only a card that would not go off has the retry timer started; one that
 # went, or was gone, leaves it be, and nothing wakes for it after.
 gpu_take_off() { return 1; }
