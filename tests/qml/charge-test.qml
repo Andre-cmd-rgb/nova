@@ -21,7 +21,10 @@ ShellRoot {
 
   function check(ok, what) { console.log((ok ? "ok   " : "FAIL ") + what) }
 
-  FileView { id: limitFile; path: Quickshell.env("HOME") + "/battery-limit.json"; printErrors: false }
+  // What the stub of nova battery limit --json answers, written before
+  // setText returns: written on a thread of its own, it was not always there
+  // yet for the read asked next, which found the file before.
+  FileView { id: limitFile; path: Quickshell.env("HOME") + "/battery-limit.json"; blockWrites: true; printErrors: false }
   // What the stub of nova battery empty --json answers.
   FileView { id: answerFile; path: Quickshell.env("HOME") + "/battery-empty.json"; blockWrites: true; printErrors: false }
   // Battery Life's file, where the test's state is: its home's.
@@ -131,18 +134,25 @@ ShellRoot {
       if (!waitFor(calls().length >= 3 && !Charge.limited)) return
       check(!Charge.limited, "asked again, read again: none")
       check(calls().length === 3, "asked twice while it reads, it reads once more after")
-      limitFile.setText("not json\n")
+      limitFile.setText('{"kind":"threshold","limit":80,"on":true}\n')
       Charge.readLimit()
       step = 3
     } else if (step === 3) {
-      if (!waitFor(calls().length >= 4)) return
-      check(!Charge.limited, "an answer it cannot read is no limit")
+      if (!waitFor(calls().length >= 4 && Charge.limited)) return
+      check(Charge.limited, "a limit on again is read")
+      limitFile.setText("not json\n")
+      Charge.readLimit()
+      step = 4
+    } else if (step === 4) {
+      // Its read ended: what it read is taken by then.
+      if (!waitFor(calls().length >= 5 && !Charge.limitRead.running)) return
+      check(!Charge.limited, "an answer it cannot read is no limit, not the one before")
       check(Charge.empty === 0 && Charge.hibernateAt === 0, "nothing learned: none")
       check(calls().filter(line => line.startsWith("nova-battery ")).length === 0, "  with no file, nothing asked")
       answerFile.setText('{"percent":11.18,"runs":2,"hibernate":14.4}\n')
       learnedFile.setText("battery\tMaker Pack_1 2895 90090000\nfull\t91120000\nempty\t11.18\nruns\t2\nhibernate\t14.40\n")
-      step = 4
-    } else if (step === 4) {
+      step = 5
+    } else if (step === 5) {
       // The calls file is read a turn behind what is written to it.
       if (!waitFor(Charge.empty > 0 && calls().indexOf("nova-battery empty --json") >= 0)) return
       check(Math.abs(Charge.empty - 0.1118) < 1e-9 && Math.abs(Charge.hibernateAt - 0.144) < 1e-9,
@@ -153,19 +163,19 @@ ShellRoot {
       // nothing.
       answerFile.setText('{"percent":0,"runs":0,"hibernate":0}\n')
       learnedFile.setText("battery\tOther 1 2 3\nfull\t1\nempty\t11.18\nhibernate\t99\n")
-      step = 5
-    } else if (step === 5) {
+      step = 6
+    } else if (step === 6) {
       if (!waitFor(Charge.empty === 0)) return
       check(Charge.empty === 0 && Charge.hibernateAt === 0, "a file not this battery's: the gauge's zero, whatever it says")
       answerFile.setText('{"percent":11.18,"runs":2,"hibernate":14.4}\n')
       learnedFile.setText("battery\tMaker Pack_1 2895 90090000\nfull\t91120000\nempty\t11.18\n")
-      step = 6
-    } else if (step === 6) {
+      step = 7
+    } else if (step === 7) {
       if (!waitFor(Charge.empty > 0)) return
       answerFile.setText('{"percent":0,"runs":0,"hibernate":0}\n')
       learnedFile.setText("")
-      step = 7
-    } else if (step === 7) {
+      step = 8
+    } else if (step === 8) {
       if (!waitFor(Charge.empty === 0)) return
       check(Charge.empty === 0 && Charge.hibernateAt === 0, "forgotten: the gauge's zero again")
       // Forget while a read runs: the file goes, and what the read brings
@@ -174,26 +184,27 @@ ShellRoot {
       holdFile.setText("1\n")
       asked = calls().filter(line => line === "nova-battery empty --json").length
       learnedFile.setText("battery\tMaker Pack_1 2895 90090000\nfull\t91120000\nempty\t11.18\nruns\t3\n")
-      step = 8
-    } else if (step === 8) {
+      step = 9
+    } else if (step === 9) {
       if (!waitFor(Charge.learnedRead.running && calls().filter(line => line === "nova-battery empty --json").length > asked)) return
       remover.command = ["rm", "-f", learnedFile.path]
       remover.running = true
-      step = 9
-    } else if (step === 9) {
-      if (remover.running || !waitFor(!Charge.learnedThere)) return
-      since = Date.now()
       step = 10
     } else if (step === 10) {
+      if (remover.running || !waitFor(!Charge.learnedThere)) return
+      since = Date.now()
+      step = 11
+    } else if (step === 11) {
       // Past the second look WatchedFile takes after a change.
       if (Date.now() - since < 500) return
       check(Charge.learnedRead.running, "  (the read still running well after the file went)")
       remover.command = ["rm", "-f", holdFile.path]
       remover.running = true
-      since = Date.now()
-      step = 11
-    } else if (step === 11) {
-      if (remover.running || Date.now() - since < 800) return
+      step = 12
+    } else if (step === 12) {
+      // The read ended once the stub saw its hold go: what it read would
+      // have been taken by then.
+      if (remover.running || !waitFor(!Charge.learnedRead.running)) return
       check(!Charge.learnedThere && Charge.empty === 0 && Charge.hibernateAt === 0,
         "forgotten while a read ran: what it read after is not taken")
       poll.stop()
