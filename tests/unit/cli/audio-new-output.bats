@@ -75,7 +75,9 @@ local oms = {
   device = { lookup = function (_, c) return devices [tonumber (c [1] [3])] end },
   metadata = { lookup = function () return { set = function (_, _, key, _, value) written [#written + 1] = key .. " " .. value end } end },
 }
-local data = { ["available-nodes"] = { parse = function () return scenario.nodes end } }
+-- What WirePlumber's own hooks chose before this one, if anything.
+local data = { ["available-nodes"] = { parse = function () return scenario.nodes end },
+  ["selected-node"] = scenario.selected }
 local event = {
   get_properties = function () return { ["default-node.type"] = scenario.kind or "audio.sink" } end,
   get_data = function (_, k) return data [k] end,
@@ -179,21 +181,21 @@ default_is() { # name
 
 @test "WirePlumber loads it; a dock's sound plugged in is the default, unplugged the one before, and the user's choice stays" {
   wireplumber_up
-  sink speakers "" 1009
-  default_is speakers
-  choose speakers
+  sink nova_speaker_tuning "" 1009
+  default_is nova_speaker_tuning
+  choose nova_speaker_tuning
   sink dock usb 900
   default_is dock
   unplug dock
-  default_is speakers
+  default_is nova_speaker_tuning
   sink dock usb 900
   default_is dock
-  choose speakers
-  default_is speakers
+  choose nova_speaker_tuning
+  default_is nova_speaker_tuning
   unplug dock
   sink dock usb 900
   sleep 0.5
-  default_is speakers
+  default_is nova_speaker_tuning
   sink headset usb 800
   default_is headset
   # What was offered is kept across restarts, a moment later.
@@ -208,12 +210,12 @@ default_is() { # name
   mkdir -p "$SCRATCH/home/.config/wireplumber/wireplumber.conf.d"
   cp "$SCRATCH/off.conf" "$SCRATCH/home/.config/wireplumber/wireplumber.conf.d/90-off.conf"
   wireplumber_up
-  sink speakers "" 1009
-  choose speakers
-  default_is speakers
+  sink nova_speaker_tuning "" 1009
+  choose nova_speaker_tuning
+  default_is nova_speaker_tuning
   sink dock usb 900
   sleep 1
-  default_is speakers
+  default_is nova_speaker_tuning
 }
 
 look() { SCENARIO="$1" run lua "$SCRATCH/harness.lua"; }
@@ -233,6 +235,53 @@ nvidia() { # monitor available
   [ "${lines[0]}" = 'wrote default.configured.audio.sink {"name":"alsa_output.pci-0000_01_00.1.hdmi-stereo"}' ]
   [ "${lines[1]}" = 'selected alsa_output.pci-0000_01_00.1.hdmi-stereo' ]
   grep -q '^alsa_output.pci-0000_01_00.1.hdmi-stereo_L27h-4A=display$' "$STATE"
+}
+
+# The NVIDIA card's monitor plugged in, with the output WirePlumber's own
+# hooks chose before this one (Nova's tuning, a card's port, a Bluetooth or a
+# USB output): its node, and the route of the device it plays through.
+with_current() { # name node-props [device-id route]
+  local devices=''
+  [ -z "${3:-}" ] || devices=", [$3] = { $4 }"
+  nvidia L27h-4A yes | sed "1s|^nodes = { |selected = \"$1\", nodes = { $2, |; s|} } } }\$|} } }$devices }|"
+}
+
+@test "the sound moves from the laptop's speakers: Nova's tuning in front of them, or a card's speaker port" {
+  look "{ selected = \"nova_speaker_tuning\", $(nvidia L27h-4A yes) }"
+  [ "${lines[1]}" = 'selected alsa_output.pci-0000_01_00.1.hdmi-stereo' ]
+  : >"$STATE"
+  look "{ $(with_current alsa_output.pci-0000_00_1f.3-platform-skl_hda_dsp_generic.HiFi__Speaker__sink \
+    '{ ["node.name"] = "alsa_output.pci-0000_00_1f.3-platform-skl_hda_dsp_generic.HiFi__Speaker__sink", ["device.api"] = "alsa", ["device.bus"] = "pci", ["device.id"] = "84", ["card.profile.device"] = "6" }' \
+    84 '{ device = 6, name = "[Out] Speaker", available = "unknown", info = { 2, "port.type", "speaker" } }') }"
+  [ "${lines[1]}" = 'selected alsa_output.pci-0000_01_00.1.hdmi-stereo' ]
+  : >"$STATE"
+  # A laptop's analog output with the speakers as its port now.
+  look "{ $(with_current alsa_output.pci-0000_00_1f.3.analog-stereo \
+    '{ ["node.name"] = "alsa_output.pci-0000_00_1f.3.analog-stereo", ["device.api"] = "alsa", ["device.bus"] = "pci", ["device.id"] = "50", ["card.profile.device"] = "0" }' \
+    50 '{ device = 0, name = "analog-output-speaker", available = "unknown", info = { ["port.type"] = "speaker" } }') }"
+  [ "${lines[1]}" = 'selected alsa_output.pci-0000_01_00.1.hdmi-stereo' ]
+}
+
+@test "never from headphones, Bluetooth, a USB headset or a display in use; the monitor is offered all the same" {
+  # The same analog output with headphones in its jack.
+  look "{ $(with_current alsa_output.pci-0000_00_1f.3.analog-stereo \
+    '{ ["node.name"] = "alsa_output.pci-0000_00_1f.3.analog-stereo", ["device.api"] = "alsa", ["device.bus"] = "pci", ["device.id"] = "50", ["card.profile.device"] = "0", ["device.form-factor"] = "internal" }' \
+    50 '{ device = 0, name = "analog-output-headphones", available = "yes", info = { ["port.type"] = "headphones" } }') }"
+  [ "$status" -eq 0 ]
+  [ "$output" = 'selected alsa_output.pci-0000_00_1f.3.analog-stereo' ]
+  grep -q '^alsa_output.pci-0000_01_00.1.hdmi-stereo_L27h-4A=display$' "$STATE"
+  : >"$STATE"
+  look "{ $(with_current bluez_output.00_1B_66_05_72_C4.1 '{ ["node.name"] = "bluez_output.00_1B_66_05_72_C4.1", ["device.api"] = "bluez5", ["device.bus"] = "bluetooth", ["device.form-factor"] = "headphone" }') }"
+  [ "$output" = 'selected bluez_output.00_1B_66_05_72_C4.1' ]
+  : >"$STATE"
+  look "{ $(with_current alsa_output.usb-Jabra_Evolve_20-00.analog-stereo '{ ["node.name"] = "alsa_output.usb-Jabra_Evolve_20-00.analog-stereo", ["device.api"] = "alsa", ["device.bus"] = "usb", ["device.form-factor"] = "headset" }') }"
+  [ "$output" = 'selected alsa_output.usb-Jabra_Evolve_20-00.analog-stereo' ]
+  : >"$STATE"
+  # Another monitor's sound, on Intel's card, that the user listens on.
+  look "{ $(with_current alsa_output.pci-0000_00_1f.3-platform-skl_hda_dsp_generic.HiFi__HDMI1__sink \
+    '{ ["node.name"] = "alsa_output.pci-0000_00_1f.3-platform-skl_hda_dsp_generic.HiFi__HDMI1__sink", ["device.api"] = "alsa", ["device.bus"] = "pci", ["device.id"] = "84", ["card.profile.device"] = "2" }' \
+    84 '{ device = 2, name = "[Out] HDMI1", available = "yes", info = { 4, "port.type", "hdmi", "device.product.name", "DELL U2723QE" } }') }"
+  [ "$output" = 'selected alsa_output.pci-0000_00_1f.3-platform-skl_hda_dsp_generic.HiFi__HDMI1__sink' ]
 }
 
 @test "once: an output the user then left stays left, plugged in again or not" {
