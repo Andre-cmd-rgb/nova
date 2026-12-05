@@ -1189,6 +1189,25 @@ chk "  bound with the display lit: awake"       "$(receiver)" "on 2000"
 echo disconnected >"$DRM/card2-DP-5/status"; plug 0 1
 dispatch usb-added 3-4.1 >/dev/null
 chk "  with the monitor's USB-C power, on the battery's policy: awake" "$(receiver)" "on 2000"
+# The same monitor charging the laptop over USB-C, on the battery's policy
+# (USB_C_CHARGER=battery, fact 59): its hub's own bind, on the connector's
+# root port, has the policy run again too. All three of the plug's effects
+# from udev's commands, the GPU's look, the input kept awake and the policy
+# again; and once the look has the card's display lit, the one check for a
+# display (external_display_connected) makes the charger a desk.
+typec_port 0 '[sink]' 3-4
+mkdir -p "$SYS_USB/3-4/port"; ln -sfn "$TYPEC/port0" "$SYS_USB/3-4/port/connector"
+rm -f "$DGPU_LOOK" "$DGPU_EVENT" "$USB_PM_STATE" "$USB_C_STATE"; echo battery >"$POWER_SOURCE_STATE"
+echo disconnected >"$DRM/card2-DP-5/status"; echo on >"$SYS_USB/3-4.1/power/control"
+out=$(dispatch look "$partner"; dispatch usb-added 3-4; dispatch usb-added 3-4.1)
+chk "a USB-C monitor that charges: the look, the policy again, the input awake" \
+  "$out|$(cat "$DGPU_LOOK")|$(receiver)" \
+  "look requires root (udev runs it)"$'\n'"usb-added requires root (udev runs it)"$'\n'"systemctl --no-block start nova-power.service"$'\n'"usb-added requires root (udev runs it)|$partner|on 2000"
+real_policy() { (eval "$(sed -n -e '/^on_ac()/p' -e '/^power_side() {/,/^}/p' "$T/lib.sh")"; policy); }
+chk "  the card's display not lit yet: the battery's" "$(real_policy)" usb-c
+echo connected >"$DRM/card2-DP-5/status"
+chk "  lit by the look: the desk"               "$(real_policy)" ac
+rm -rf "$TYPEC" "$SYS_USB/3-4/port"
 plug 0 0; rm -f "$DGPU_LOOK" "$DGPU_EVENT" "$USB_PM_STATE"
 echo on >"$SYS_USB/3-4.1/power/control"; echo 2000 >"$SYS_USB/3-4.1/power/autosuspend_delay_ms"
 out=$(dispatch display-changed; dispatch gpu-wait)
