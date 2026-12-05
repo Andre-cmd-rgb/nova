@@ -85,10 +85,14 @@
 //! is the pipelines' alone) through getenv(), and Mesa its
 //! MESA_SHADER_CACHE_DIR through secure_getenv(), which this library answers
 //! as it does getenv(). Set in the environment they would reach every app
-//! the shell starts, so these too are answered here when the environment
-//! does not have them, and only here. As with the buffers, a name the
-//! environment has is the environment's: a MESA_SHADER_CACHE_DIR set for
-//! games moves the shell's shaders too.
+//! the shell starts, so these are answered here, and only here. Unlike the
+//! buffers', the caches' answers come before the environment's, and a path
+//! the library has none for is none: the session points every program's
+//! Mesa and NVIDIA shaders at a folder of its own
+//! (~/.local/state/nova/shader-cache, data/session/uwsm/10-nova), which
+//! every app of the session writes to, and the shell keeps to the one only
+//! it writes to. A cache's variable in the environment changes nothing for
+//! the shell, and its apps get the environment's.
 //!
 //! A Quickshell started without the library keeps no cache at all. Its crash
 //! handler starts the shell again in the same process, with the environment
@@ -178,26 +182,25 @@ fn leave_preload() {
     }
 }
 
-/// What the shell's getenv() answers for a name the environment lacks,
-/// always. Qt's caches of the graphics card's programs, in its cache folder,
-/// are off.
-const SHELL_ONLY: [(&CStr, &CStr); 4] = [
+/// What the shell's getenv() answers for Qt's buffers where the environment
+/// does not have them, always.
+const BUFFERS: [(&CStr, &CStr); 2] = [
     (c"QSG_NO_DEPTH_BUFFER", c"1"),
     (c"QSG_NO_STENCIL_BUFFER", c"1"),
-    (c"QT_DISABLE_SHADER_DISK_CACHE", c"1"),
-    (c"QSG_RHI_DISABLE_DISK_CACHE", c"1"),
 ];
 
-/// The caches' answers: a name and its value.
-type Answers = Vec<(&'static CStr, CString)>;
+/// The caches' answers: a name, and its value or none.
+type Answers = Vec<(&'static CStr, Option<CString>)>;
 
 /// What getenv() answers for the caches, as on_load() found their folder.
 static CACHES: OnceLock<Answers> = OnceLock::new();
 
-/// The names getenv() answers for the caches, with the folder for them
-/// (`<folder>`) or without one: a cache's switch, on or off, and with the
-/// folder where the cache is. Each switch off is what shell.qml's
-/// DefaultEnv pragmas set for a shell without this library.
+/// The names getenv() answers for the caches, whatever the environment has,
+/// with the folder for them (`<folder>`) or without one: a cache's switch,
+/// on or off, and its path, or none without the folder. Each switch off is
+/// what shell.qml's DefaultEnv pragmas set for a shell without this library.
+/// Qt's caches of the graphics card's programs, which it keeps only in its
+/// cache folder, are off either way.
 ///
 /// QML_DISK_CACHE lists what Qt may load: `aot`, the QML compiled ahead of
 /// time into Qt's and Quickshell's own modules, and `qmlc`, the cache's
@@ -206,6 +209,7 @@ static CACHES: OnceLock<Answers> = OnceLock::new();
 /// does NVIDIA (GLCache).
 fn cache_answers(folder: Option<&Path>) -> Answers {
     let path = |path: &Path| CString::new(path.as_os_str().as_bytes()).ok();
+    let off = || Some(CString::from(c"1"));
     let answers: [(&'static CStr, Option<CString>); 6] = match folder {
         Some(folder) => [
             (c"QML_DISK_CACHE", Some(c"aot,qmlc".into())),
@@ -224,10 +228,10 @@ fn cache_answers(folder: Option<&Path>) -> Answers {
             (c"__GL_SHADER_DISK_CACHE_PATH", None),
         ],
     };
+    let mut answers = Vec::from(answers);
+    answers.push((c"QT_DISABLE_SHADER_DISK_CACHE", off()));
+    answers.push((c"QSG_RHI_DISABLE_DISK_CACHE", off()));
     answers
-        .into_iter()
-        .filter_map(|(name, value)| Some((name, value?)))
-        .collect()
 }
 
 /// The folder the shell keeps its caches in: `<state>/nova/shell-cache`,
@@ -335,25 +339,28 @@ fn lookup<'a>(env: impl IntoIterator<Item = &'a CStr>, name: &[u8]) -> Option<&'
     })
 }
 
-/// The shell's own value of <name>, for when the environment has none.
-/// <caches> are the caches' answers (CACHES).
-fn shell_only<'a>(name: &[u8], caches: &'a [(&'static CStr, CString)]) -> Option<&'a CStr> {
-    SHELL_ONLY
-        .iter()
-        .find(|(key, _)| key.to_bytes() == name)
-        .map(|(_, value)| *value)
-        .or_else(|| {
-            caches
+/// The shell's value of <name>: the caches' answer (<caches>, CACHES) where
+/// <name> is a cache's, whatever <env> has; else <env>'s; else the buffers'.
+fn answer<'a>(
+    env: impl IntoIterator<Item = &'a CStr>,
+    name: &[u8],
+    caches: &'a [(&'static CStr, Option<CString>)],
+) -> Option<&'a CStr> {
+    match caches.iter().find(|(key, _)| key.to_bytes() == name) {
+        Some((_, value)) => value.as_deref(),
+        None => lookup(env, name).or_else(|| {
+            BUFFERS
                 .iter()
                 .find(|(key, _)| key.to_bytes() == name)
-                .map(|(_, value)| value.as_c_str())
-        })
+                .map(|(_, value)| *value)
+        }),
+    }
 }
 
-/// libc's getenv(), with the values above for the names in SHELL_ONLY and
-/// the caches'. It reads `environ` itself, as libc's does, and allocates
+/// libc's getenv(), with answer()'s values for the caches' names and the
+/// buffers'. It reads `environ` itself, as libc's does, and allocates
 /// nothing: the first calls come before main(), jemalloc's among them, and
-/// before on_load() has found the caches' folder, when only SHELL_ONLY is
+/// before on_load() has found the caches' folder, when only the buffers are
 /// answered.
 ///
 /// # Safety
@@ -380,7 +387,7 @@ pub unsafe extern "C" fn getenv(name: *const c_char) -> *mut c_char {
         Some(unsafe { CStr::from_ptr(entry) })
     });
     let caches = CACHES.get().map_or(&[][..], |caches| caches.as_slice());
-    match lookup(env, name).or_else(|| shell_only(name, caches)) {
+    match answer(env, name, caches) {
         Some(value) => value.as_ptr() as *mut c_char,
         None => std::ptr::null_mut(),
     }
@@ -476,9 +483,12 @@ mod tests {
 
     #[test]
     fn qt_is_told_no_depth_and_no_stencil_buffer_unless_the_environment_says() {
-        assert_eq!(value(shell_only(b"QSG_NO_DEPTH_BUFFER", &[])), Some("1"));
-        assert_eq!(value(shell_only(b"QSG_NO_STENCIL_BUFFER", &[])), Some("1"));
-        assert_eq!(value(shell_only(b"QSG_INFO", &[])), None);
+        assert_eq!(value(answer([], b"QSG_NO_DEPTH_BUFFER", &[])), Some("1"));
+        assert_eq!(value(answer([], b"QSG_NO_STENCIL_BUFFER", &[])), Some("1"));
+        assert_eq!(value(answer([], b"QSG_INFO", &[])), None);
+        // Either in the environment, even empty, is the environment's.
+        let e = env(&[c"QSG_NO_STENCIL_BUFFER="]);
+        assert_eq!(value(answer(e, b"QSG_NO_STENCIL_BUFFER", &[])), Some(""));
         // Through the getenv() itself: the test's environment has neither
         // name unless someone set it, and has PATH.
         let read = |name: &CStr| {
@@ -505,15 +515,23 @@ mod tests {
         assert_eq!(conf.to_str().unwrap(), "narenas:2,thp:never");
     }
 
-    /// What getenv() answers for each of <names>, given the caches' answers.
+    /// What getenv() answers for each of <names>, given the caches' answers,
+    /// with nothing in the environment.
     fn answers<'a>(
         names: &[&str],
-        caches: &'a [(&'static CStr, CString)],
+        caches: &'a [(&'static CStr, Option<CString>)],
     ) -> Vec<(String, Option<&'a str>)> {
         names
             .iter()
-            .map(|name| (name.to_string(), value(shell_only(name.as_bytes(), caches))))
+            .map(|name| (name.to_string(), value(answer([], name.as_bytes(), caches))))
             .collect()
+    }
+
+    /// Whether <name> is one the caches' answers have, a value or none.
+    fn answered(name: &str, caches: &[(&'static CStr, Option<CString>)]) -> bool {
+        caches
+            .iter()
+            .any(|(key, _)| key.to_bytes() == name.as_bytes())
     }
 
     fn pairs(expected: &[(&str, Option<&'static str>)]) -> Vec<(String, Option<&'static str>)> {
@@ -561,7 +579,7 @@ mod tests {
                 ),
             ])
         );
-        assert_eq!(caches.len() + 2, CACHE_NAMES.len());
+        assert_eq!(caches.len(), CACHE_NAMES.len());
     }
 
     #[test]
@@ -580,6 +598,42 @@ mod tests {
                 ("__GL_SHADER_DISK_CACHE_PATH", None),
             ])
         );
+        assert!(CACHE_NAMES.iter().all(|name| answered(name, &caches)));
+    }
+
+    #[test]
+    fn a_caches_setting_in_the_environment_changes_nothing_for_the_shell() {
+        // The session's folder for every program's shaders, a path into
+        // ~/.cache and Qt's caches of programs on: the shell's answers hold.
+        let e = env(&[
+            c"MESA_SHADER_CACHE_DIR=/home/u/.local/state/nova/shader-cache",
+            c"__GL_SHADER_DISK_CACHE_PATH=/home/u/.local/state/nova/shader-cache",
+            c"QML_DISK_CACHE_PATH=/home/u/.cache/quickshell/qmlcache",
+            c"QT_DISABLE_SHADER_DISK_CACHE=0",
+            c"PATH=/usr/bin",
+        ]);
+        let caches = cache_answers(Some(Path::new("/home/u/.local/state/nova/shell-cache")));
+        let read = |name: &str| value(answer(e.iter().copied(), name.as_bytes(), &caches));
+        assert_eq!(
+            read("MESA_SHADER_CACHE_DIR"),
+            Some("/home/u/.local/state/nova/shell-cache")
+        );
+        assert_eq!(
+            read("__GL_SHADER_DISK_CACHE_PATH"),
+            Some("/home/u/.local/state/nova/shell-cache")
+        );
+        assert_eq!(
+            read("QML_DISK_CACHE_PATH"),
+            Some("/home/u/.local/state/nova/shell-cache/qmlcache")
+        );
+        assert_eq!(read("QT_DISABLE_SHADER_DISK_CACHE"), Some("1"));
+        assert_eq!(read("PATH"), Some("/usr/bin"));
+        // Without its folder, a path is none, not the environment's.
+        let off = cache_answers(None);
+        let read = |name: &str| value(answer(e.iter().copied(), name.as_bytes(), &off));
+        assert_eq!(read("MESA_SHADER_CACHE_DIR"), None);
+        assert_eq!(read("QML_DISK_CACHE_PATH"), None);
+        assert_eq!(read("MESA_SHADER_CACHE_DISABLE"), Some("true"));
     }
 
     /// shell.qml's DefaultEnv pragmas, as Quickshell reads them: the lines
@@ -606,7 +660,7 @@ mod tests {
         let mut switches: Vec<(String, String)> = CACHE_NAMES
             .iter()
             .filter_map(|name| {
-                let found = shell_only(name.as_bytes(), &off)?;
+                let found = answer([], name.as_bytes(), &off)?;
                 Some((name.to_string(), found.to_str().ok()?.to_owned()))
             })
             .collect();
@@ -616,8 +670,8 @@ mod tests {
         // the library has an answer for each, its folder found or not.
         let on = cache_answers(Some(Path::new("/h/.local/state/nova/shell-cache")));
         for (name, _) in &pragmas {
-            assert!(shell_only(name.as_bytes(), &on).is_some(), "{name}");
-            assert!(shell_only(name.as_bytes(), &off).is_some(), "{name}");
+            assert!(answer([], name.as_bytes(), &on).is_some(), "{name}");
+            assert!(answer([], name.as_bytes(), &off).is_some(), "{name}");
         }
     }
 
@@ -791,8 +845,8 @@ mod tests {
         // SAFETY: C strings; the tests change no environment.
         let path = unsafe { secure_getenv(c"PATH".as_ptr()) };
         assert_eq!(path, unsafe { getenv(c"PATH".as_ptr()) });
-        if std::env::var_os("QT_DISABLE_SHADER_DISK_CACHE").is_none() {
-            let found = unsafe { secure_getenv(c"QT_DISABLE_SHADER_DISK_CACHE".as_ptr()) };
+        if std::env::var_os("QSG_NO_DEPTH_BUFFER").is_none() {
+            let found = unsafe { secure_getenv(c"QSG_NO_DEPTH_BUFFER".as_ptr()) };
             assert_eq!(
                 value((!found.is_null()).then(|| unsafe { CStr::from_ptr(found) })),
                 Some("1")

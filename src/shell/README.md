@@ -47,7 +47,9 @@ item is ever rotated. And it keeps the code the shell loads out of
 `~/.cache`, which every app can write to (a Flatpak given `xdg-cache` too):
 Qt's compiled QML and Mesa's shaders go to `~/.local/state/nova/shell-cache`,
 made 0700 and refused, with every cache off, where a folder on the way to it
-is a link or not the user's alone; Qt's own caches of shaders are off. It
+is a link or not the user's alone; Qt's own caches of shaders are off.
+These answers come before the environment's: the shell keeps to its own
+folder whatever the session sets for every other program's shaders. It
 takes itself out of `LD_PRELOAD` as it loads, so the apps the shell starts
 inherit none of it. A shell started without it, as Quickshell's crash
 handler starts it again, keeps no cache at all, by the DefaultEnv pragmas at
