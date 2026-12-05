@@ -92,10 +92,14 @@ struct Request {
 }
 
 /// Who a caller is, for its share: the app its process's unit is for, as
-/// /proc/<pid>/cgroup has it, where the unit's name says (an app's scope,
-/// each of a Flatpak's sandboxes, an app's service: "app <id>"); else the
-/// unit itself; the process itself where it has no unit; none where it is
-/// gone. So the connections, processes and instances of one app are one.
+/// /proc/<pid>/cgroup has it, where the unit's name says (each of a
+/// Flatpak's sandboxes: "flatpak <id>"; an app's scope or service: "app
+/// <id>"); else the unit itself; the process itself where it has no unit;
+/// none where it is gone. So the connections, processes and instances of
+/// one app are one; and a Flatpak is apart from a native app of the same
+/// id, as a Flatpak installed from anywhere may take any id
+/// (com.mitchellh.ghostty), and would hold the terminal's share (and so
+/// that of all started from it), recheck165-F7.
 pub fn owner(proc: &Path, pid: u32) -> Option<String> {
     let cgroup = fs::read_to_string(proc.join(pid.to_string()).join("cgroup")).ok();
     // The unified hierarchy's line, "0::<path>"; its last unit.
@@ -112,11 +116,13 @@ pub fn owner(proc: &Path, pid: u32) -> Option<String> {
             .parse()
             .ok()
     });
-    if let Some(id) = uid
-        .and_then(|uid| trayquit::place(path, uid))
-        .and_then(|place| trayquit::unit_app(&place, &[]))
-    {
-        return Some(format!("app {id}"));
+    if let Some(place) = uid.and_then(|uid| trayquit::place(path, uid)) {
+        if let Some(id) = trayquit::flatpak_app(&place) {
+            return Some(format!("flatpak {id}"));
+        }
+        if let Some(id) = trayquit::unit_app(&place, &[]) {
+            return Some(format!("app {id}"));
+        }
     }
     match parts
         .iter()
@@ -659,11 +665,14 @@ mod tests {
         );
         // A unit no app's: a service of the session's.
         cgroup(17, &format!("0::{user}/session.slice/pipewire.service\n"));
-        let films = Some("app org.example.Films".to_string());
+        let films = Some("flatpak org.example.Films".to_string());
         assert_eq!(owner(&dir, 10), films);
         assert_eq!(owner(&dir, 11), films);
         assert_eq!(owner(&dir, 15), films);
-        assert_eq!(owner(&dir, 16), films);
+        // A native app of the same id is apart: a Flatpak may take any id
+        // (recheck165-F7).
+        let native = Some("app org.example.Films".to_string());
+        assert_eq!(owner(&dir, 16), native);
         assert_eq!(owner(&dir, 12), Some("app mpv-7".into()));
         assert_eq!(
             owner(&dir, 17),
@@ -679,6 +688,8 @@ mod tests {
         }
         let refused = held.add(":1.8", Some(&second), "Films", "").unwrap_err();
         assert!(refused.contains("16"), "{refused}");
+        // And a Flatpak at its 16 leaves the native app its own.
+        assert!(held.add(":1.9", native.as_deref(), "Films", "").is_ok());
         let _ = fs::remove_dir_all(&dir);
     }
 
