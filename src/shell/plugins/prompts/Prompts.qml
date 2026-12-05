@@ -35,7 +35,10 @@ import "PromptsModel.js" as Model
 // pause lets it go. Meanwhile Return, Space, a click on the duty's answer or
 // on a switch and a double click in the list do nothing; Escape and a click
 // on Cancel cancel, and the arrows, Tab and a click in the list still
-// choose. On a question that grants an app something the pointer never
+// choose. A click is taken as it is pressed: one pressed while the question
+// is held does nothing, however late it is let go (an app could ask the
+// person to hold a button of its own down, where the card's answer comes,
+// and let go after the hold). On a question that grants an app something the pointer never
 // chooses an answer (one resting where the app's own button was would
 // choose for the next Return): only the keys and a click do. Keys typed in
 // a field do not hold it longer, so that the Return after a passphrase
@@ -714,13 +717,13 @@ Item {
                 width: parent.width
                 height: Style.space(36)
 
+                // Its click is the line's (below).
                 ToggleSwitch {
                   id: knob
                   anchors.left: parent.left
                   anchors.verticalCenter: parent.verticalCenter
                   checked: root.toggleStates[switchLine.index] === true
                   foreground: root.colors.text
-                  onToggled: if (!root.held) root.flip(switchLine.index)
                 }
 
                 Text {
@@ -736,11 +739,14 @@ Item {
                   font.pixelSize: Style.font.bodySmall
                 }
 
+                // A click on the line, the switch or its words, turns it,
+                // unless it was pressed while the question was held.
                 MouseArea {
+                  property bool armed: false
                   anchors.fill: parent
-                  anchors.leftMargin: knob.width
                   cursorShape: Qt.PointingHandCursor
-                  onClicked: if (!root.held) root.flip(switchLine.index)
+                  onPressed: armed = !root.held
+                  onClicked: if (armed && !root.held) root.flip(switchLine.index)
                 }
               }
             }
@@ -829,6 +835,8 @@ Item {
 
     MouseArea {
       id: pointer
+      // Whether the press was made once the question was no longer held.
+      property bool armed: false
       anchors.fill: parent
       hoverEnabled: true
       cursorShape: Qt.PointingHandCursor
@@ -836,8 +844,10 @@ Item {
       // something: a pointer resting where the app's own button was, as the
       // card comes, would choose its yes for the next Return.
       onEntered: if (!root.checking && !(root.ask && root.ask.grants)) root.choice = answer.which
-      // Cancel at once; the duty's answer once the question is no longer held.
-      onClicked: if (answer.which === 0 || !root.held) root.choose(answer.which)
+      onPressed: armed = !root.held
+      // Cancel at once; the duty's answer if pressed once the question was
+      // no longer held, and let go before it is again.
+      onClicked: if (answer.which === 0 || (armed && !root.held)) root.choose(answer.which)
     }
   }
 }

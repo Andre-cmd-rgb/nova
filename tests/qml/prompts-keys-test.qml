@@ -16,9 +16,12 @@ import "plugins/prompts" as Prompts
 // or a double click in the list, though the arrows still go between the
 // answers; they answer once the question has been on screen 0.8 s from its
 // first frame drawn, and 0.8 s from the last key or click before then. A
+// click is taken as it is pressed: a mouse button or a finger pressed on the
+// duty's answer or a switch while the question is held does nothing when
+// let go after (as on a "hold to talk" of the app's, under the card). A
 // question that grants nothing starts on the duty's answer, and the pointer
-// chooses there. The presses, clicks and moves are QtTest's, to the card's
-// window.
+// chooses there. The presses, clicks, touches and moves are QtTest's, to the
+// card's window.
 ShellRoot {
   id: test
 
@@ -229,7 +232,7 @@ ShellRoot {
           if (yes) click(yes)
           waiter.when(() => test.heard.length === n + 1, "the duty hears the click", () => {
             check(test.heard[n] === '{"type":"answer","values":{}}', "then a click on the duty's answer answers")
-            end(share, true)
+            end(pressed, true)
           })
         })
       })
@@ -237,6 +240,97 @@ ShellRoot {
   }
 
   property double keyAt: 0
+
+  // The point in the card's window at <item>'s middle.
+  function middle(item) {
+    return item.mapToItem(window(), item.width / 2, item.height / 2)
+  }
+
+  // recheck158's P4: the mouse pressed on the duty's answer while the
+  // question is held, kept down until the hold is over (as the app asked),
+  // and let go.
+  function pressed() {
+    background()
+    waiter.when(() => up() && prompts.counting && shownItem("Set Background") !== null, "a card to press on comes up", () => {
+      const yes = shownItem("Set Background")
+      const n = test.heard.length
+      if (input.parent !== window()) input.parent = window()
+      input.mousePress(yes, yes.width / 2, yes.height / 2)
+      test.keyAt = Date.now()
+      waiter.when(() => !prompts.held, "the pressed card is let go", () => {
+        check(test.freedAt - test.keyAt >= 750, "0.8 s after the press (" + (test.freedAt - test.keyAt) + " ms)")
+        input.mouseRelease(yes, yes.width / 2, yes.height / 2)
+        waiter.stays(() => test.heard.length === n && !prompts.checking && prompts.current !== null,
+          "the mouse pressed on the duty's answer while held and let go after answers nothing", () => end(touched, true))
+      })
+    })
+  }
+
+  // recheck158's P7: the same with a finger; then a tap once the question is
+  // let go answers.
+  function touched() {
+    background()
+    waiter.when(() => up() && prompts.counting && shownItem("Set Background") !== null, "a card to touch comes up", () => {
+      const at = middle(shownItem("Set Background"))
+      const n = test.heard.length
+      if (input.parent !== window()) input.parent = window()
+      const finger = input.touchEvent(window())
+      finger.press(0, window(), at.x, at.y).commit()
+      waiter.when(() => !prompts.held, "the touched card is let go", () => {
+        finger.release(0, window(), at.x, at.y).commit()
+        waiter.stays(() => test.heard.length === n && !prompts.checking && prompts.current !== null,
+          "a finger pressed on the duty's answer while held and lifted after answers nothing", () => {
+          const tap = input.touchEvent(window())
+          tap.press(0, window(), at.x, at.y).commit()
+          tap.release(0, window(), at.x, at.y).commit()
+          waiter.when(() => test.heard.length === n + 1, "the duty hears the tap", () => {
+            check(test.heard[n] === '{"type":"answer","values":{}}', "then a tap on the duty's answer answers")
+            end(switched, true)
+          })
+        })
+      })
+    })
+  }
+
+  function switchCard() {
+    say({ type: "ask", glyph: "share", title: "Share Screen", text: "Choose what the app will see.", accept: "Share", grants: true,
+      choices: [{ id: "screen:eDP-1", label: "Built-in display", glyph: "monitor", section: "Screens" }],
+      toggles: [{ id: "remember", label: "Let the app share it again without asking", value: false }] })
+  }
+
+  // recheck158's P9: the mouse pressed on a switch's words while the
+  // question is held, and let go after; then on the switch itself.
+  function switched() {
+    switchCard()
+    waiter.when(() => up() && prompts.counting && shownItem("Let the app share it again without asking") !== null, "a card with a switch comes up", () => {
+      const words = shownItem("Let the app share it again without asking")
+      if (input.parent !== window()) input.parent = window()
+      input.mousePress(words, words.width / 2, words.height / 2)
+      waiter.when(() => !prompts.held, "the card with a switch is let go", () => {
+        input.mouseRelease(words, words.width / 2, words.height / 2)
+        waiter.stays(() => prompts.toggleStates[0] === false,
+          "the switch's words pressed while held and let go after turn nothing", () => end(knob, true))
+      })
+    })
+  }
+
+  function knob() {
+    switchCard()
+    waiter.when(() => up() && prompts.counting && shownItem("Let the app share it again without asking") !== null, "the card with a switch comes up again", () => {
+      const line = shownItem("Let the app share it again without asking").parent
+      if (input.parent !== window()) input.parent = window()
+      input.mousePress(line, 10, line.height / 2)
+      waiter.when(() => !prompts.held, "the card with a switch is let go again", () => {
+        input.mouseRelease(line, 10, line.height / 2)
+        waiter.stays(() => prompts.toggleStates[0] === false,
+          "nor does the switch itself, pressed while held and let go after", () => {
+          input.mouseClick(line, 10, line.height / 2)
+          check(prompts.toggleStates[0] === true, "then a click on it turns it")
+          end(share, true)
+        })
+      })
+    })
+  }
 
   function share() {
     say({ type: "ask", glyph: "share", title: "Share Screen", text: "Choose what the app will see.", accept: "Share", grants: true,
@@ -296,8 +390,8 @@ ShellRoot {
       press(Qt.Key_Escape)
       waiter.when(() => test.heard.length === n + 1, "the duty hears Escape", () => {
         check(test.heard[n] === '{"type":"cancel"}', "Escape cancels")
-        check(test.drawn === 5 && test.early === 0,
-          "each of the five questions' 0.8 s were counted from its first frame drawn (" + test.early + " of " + test.drawn + " before)")
+        check(test.drawn === 9 && test.early === 0,
+          "each of the nine questions' 0.8 s were counted from its first frame drawn (" + test.early + " of " + test.drawn + " before)")
         console.log("DONE")
         Qt.quit()
       })
