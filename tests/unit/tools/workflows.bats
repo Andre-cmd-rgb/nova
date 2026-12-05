@@ -57,7 +57,8 @@ GIT_COMMAND='(^|[[:space:];|&({]|\$\()git[[:space:]]+(-C|-c|config|describe|rev-
 # The lines of a workflow's container jobs that run git as root before the
 # job marks the checkout safe (git config --system --add safe.directory):
 # "file:line: job: text". A line that runs it as the build user, to whom the
-# job handed the checkout (sudo -u builder), is not one.
+# job handed the checkout (sudo -u builder), is not one, nor one that names
+# a tool in a cache's key (hashFiles), which runs nothing.
 unsafe_git() { # tools-regex workflow...
   local tools=$1
   shift
@@ -72,7 +73,7 @@ unsafe_git() { # tools-regex workflow...
       text = $0
       sub(/^[[:space:]]*#.*/, "", text); sub(/[[:space:]]#.*$/, "", text)
       if (text ~ /safe\.directory/) safe = 1
-      else if (!safe && text !~ /sudo -u builder/ && (text ~ git || (tools != "" && text ~ tools)))
+      else if (!safe && text !~ /sudo -u builder/ && text !~ /hashFiles\(/ && (text ~ git || (tools != "" && text ~ tools)))
         found[++n] = FILENAME ":" FNR ": " job ":" text "\t" FILENAME SUBSEP job
     }
     END {
@@ -117,6 +118,9 @@ jobs:
     runs-on: ubuntu-latest
     container: archlinux:base-devel@sha256:0
     steps:
+      - uses: actions/cache@0
+        with:
+          key: kernel-${{ hashFiles('tools/kernel-version-check') }}
       - name: Tools
         run: pacman -Syu --noconfirm --needed git # git describe needs it
       - run: tools/kernel-version-check unbuilt "$REF"
@@ -131,7 +135,7 @@ YML
   run unsafe_git '(tools/kernel-version-check)([[:space:]"'"'"';)]|$)' "$SCRATCH/w.yml"
   teardown_scratch
   [ "$status" -eq 0 ]
-  [ "$output" = "$SCRATCH/w.yml:12: late:      - run: tools/kernel-version-check unbuilt \"\$REF\"" ]
+  [ "$output" = "$SCRATCH/w.yml:15: late:      - run: tools/kernel-version-check unbuilt \"\$REF\"" ]
 }
 
 # The tests that fail under CI's NOVA_STRICT_TESTS where what they need is
