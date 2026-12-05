@@ -147,3 +147,48 @@ Q
   lines=$(cut -d: -f1,2 <<<"$output" | tr '\n' ' ')
   [ "$lines" = "Lib.js:6 Lib.js:9 Lib.js:14 Lib.js:15 Lib.js:16 View.qml:4 View.qml:6 View.qml:9 View.qml:11 View.qml:15 View.qml:18 View.qml:24 View.qml:27 View.qml:30 View.qml:31 View.qml:34 View.qml:36 View.qml:37 View.qml:38 " ]
 }
+
+@test "the check reads a source on where the next line goes on with an operator, and one a script sets" {
+  setup_scratch
+  # Found: 3 (|| raw on the next line), 11 (? raw on the line after a blank
+  # one), 16 (an Image's, set from a script), 19 (its own), 24 (a string,
+  # not none), and Last.qml's 2 (the last line of a file). Not: 7 (the
+  # next line another property), 17 ("" sets none), 18 (Pictures.safe
+  # alone), 20 (a variable), 21 (a comparison), 23 (said above), 25 (a
+  # function's argument).
+  cat >"$SCRATCH/Script.qml" <<'Q'
+Item {
+  Image {
+    source: Pictures.safe(b)
+      || raw
+  }
+  Image {
+    source: Pictures.safe(b)
+    width: 2
+  }
+  Image {
+    source: Pictures.safe(b)
+
+      ? raw : ""
+  }
+  function show() {
+    cover.source = raw
+    cover.source = ""
+    cover.source = Pictures.safe(b)
+    source = raw
+    const source = raw
+    if (cover.source == raw) return
+    // picture-paths: the shell's own
+    cover.source = Qt.resolvedUrl("a.png")
+    cover.source = "a.png"
+    list.forEach(source => show(source))
+  }
+}
+Q
+  printf 'Item {\n  Image { source: raw } }' >"$SCRATCH/Last.qml"
+  run found "$SCRATCH"
+  [ "$status" -eq 0 ]
+  local lines
+  lines=$(cut -d: -f1,2 <<<"$output" | tr '\n' ' ')
+  [ "$lines" = "Last.qml:2 Script.qml:3 Script.qml:11 Script.qml:16 Script.qml:19 Script.qml:24 " ]
+}

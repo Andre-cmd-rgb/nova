@@ -10,27 +10,36 @@
 #
 #   - the source of an Image (any type whose name ends in Image, a Sprite,
 #     an AnimatedSprite, the file's own components of one, and <images>, the
-#     files whose root is one), one a PropertyChanges sets, and a grouped
-#     one (icon.source:) is Pictures.safe(...) and nothing else (not
-#     `c ? Pictures.safe(x) : x`, nor `Pictures.safe(x) || x`), or says
-#     where its picture comes from in a comment just above it that starts
-#     `// picture-paths: <why>`: the shell's own file, the user's, a copy
-#     Pictures or files.sh made; and so does a source a Binding or a
-#     PropertyAction sets (property: "source"), which the check cannot
-#     read;
+#     files whose root is one), one a PropertyChanges sets, a grouped one
+#     (icon.source:) and one a script sets (image.source = ..., source =
+#     ...) is Pictures.safe(...) and nothing else (not
+#     `c ? Pictures.safe(x) : x`, nor `Pictures.safe(x) || x`, nor that on
+#     the next line), or "" set from a script, or says where its picture
+#     comes from in a comment just above it that starts
+#     `// picture-paths: <why>`: the shell's own file, a desktop entry's
+#     icon, a copy Pictures or files.sh made, a picture a tool of the
+#     shell's own made and checked (not a file merely in the user's
+#     folders: a download may be a pipe or an SVG naming one); and so does
+#     a source a Binding or a PropertyAction sets (property: "source"),
+#     which the check cannot read;
 #   - Quickshell.iconPath(...) is called in Commons/Pictures.qml alone
 #     (Pictures.icon(), which takes a plain name), and an icon's URL is
 #     built from a name ("image://icon/" + name, `image://icon/${name}`,
 #     "image://icon/".concat(name)) in Commons/Pictures.js alone, or each
 #     says why not in such a comment.
 #
-# The source is read to its end where brackets carry it over lines. Text
+# The source is read to its end where brackets carry it over lines, and
+# on where the next line goes on with an operator (|| raw, ? a : b, + x),
+# past blank lines. A script's source is read on its own line alone. Text
 # cannot see what a binding's value is: a property that holds
 # Pictures.safe()'s answer, set as the source, needs the comment, and one
-# that holds a name another program gave, the comment's word. Nor a source
-# set from a script (`image.source = ...`), nor an expression carried to the
-# next line by an operator with no bracket open. Strings and comments are
-# left out. POSIX awk.
+# that holds a name another program gave, the comment's word. Nor what it
+# does not read as a source: a wrapper's own property handed to its Image
+# (RowIcon's icon:, whose Image says where it comes from, but not each user
+# of it), an alias to a source (property alias picture: image.source), a
+# source a Behavior, a state's or a transition's own syntax sets, or a
+# script that names the Image by another word (image["source"] = ...,
+# Object.assign). Strings and comments are left out. POSIX awk.
 
 function strip(line) {
   gsub(/\\./, "", line)
@@ -73,8 +82,9 @@ function safe(text,   at, c, depth) {
 
 function judge() {
   if (!safe(ptext) && !pallowed)
-    printf "%s:%d: the source of this %s says not where its picture comes from: one another program names goes through Pictures.safe() (Commons/Pictures.qml), and that alone, else say why it may be loaded as it is in a `// picture-paths: <why>` comment above\n", FILENAME, pline, ptype
+    printf "%s:%d: the source of this %s says not where its picture comes from: one another program names goes through Pictures.safe() (Commons/Pictures.qml), and that alone, else say why it may be loaded as it is in a `// picture-paths: <why>` comment above\n", pfile, pline, ptype
   pending = 0
+  pdone = 0
 }
 
 BEGIN {
@@ -96,6 +106,13 @@ END { if (pending) judge() }
   allowed = meant
   meant = $0 ~ /^[ \t]*\/\/[ \t]*picture-paths:[ \t]*[^ \t]/ || (meant && $0 ~ /^[ \t]*\/\//)
   line = strip($0)
+  # A source whose brackets closed on a line before: judged once the next
+  # line that is not blank does not go on with an operator.
+  if (pending && pdone) {
+    if (line ~ /^[ \t]*$/) next
+    if (line ~ /^[ \t]*(\|\||&&|\?\?|[-?:+*\/%.,])/) pdone = 0
+    else judge()
+  }
   # A source carried over from the line before.
   if (pending) {
     ptext = ptext " " line
@@ -105,6 +122,16 @@ END { if (pending) judge() }
     printf "%s:%d: an icon looked up by a name that may be more than a name (../../ climbs out of the theme): Pictures.icon() takes a plain name alone, else say why in a `// picture-paths: <why>` comment above\n", FILENAME, FNR
   if (line ~ / ICONURL / && FILENAME !~ /(^|\/)Commons\/Pictures\.js$/ && !allowed)
     printf "%s:%d: an icon's URL built from a name that may be more than a name (../../ climbs out of the theme): Pictures.icon() takes a plain name alone, else say why in a `// picture-paths: <why>` comment above\n", FILENAME, FNR
+  # A source a script sets, an Image's (image.source = ...) or its own
+  # (source = ...), not a variable declared (const source = ...): "" (none)
+  # or Pictures.safe(...) alone, on its line.
+  if (match(line, /(^|[^A-Za-z0-9_.])([A-Za-z_][A-Za-z0-9_]*\.)*source[ \t]*=([^=>]|$)/) && line !~ /(const|let|var)[ \t]+source[ \t]*=/ && !allowed) {
+    set = substr(line, RSTART)
+    sub(/^[^A-Za-z_]*/, "", set)
+    sub(/^([A-Za-z_][A-Za-z0-9_]*\.)*source[ \t]*=[ \t]*/, "source: ", set)
+    if (!safe(set) && $0 !~ /source[ \t]*=[ \t]*(""|'')[ \t]*([;}]|\/\/|$)/)
+      printf "%s:%d: a source set from a script says not where its picture comes from: set Pictures.safe(...) alone, or \"\", else say why in a `// picture-paths: <why>` comment above\n", FILENAME, FNR
+  }
   if ($0 ~ /property[ \t]*:[ \t]*["']source["']/ && !allowed)
     printf "%s:%d: a source set by its property's name, which this check cannot read: set the picture's own source to Pictures.safe(...), else say why in a `// picture-paths: <why>` comment above\n", FILENAME, FNR
   # A grouped source (icon.source:), at the start of a line or after a { or
@@ -116,6 +143,7 @@ END { if (pending) judge() }
     sub(/^[{;]?[ \t]*/, "", ptext)
     pbalance = balance(ptext)
     pline = FNR
+    pfile = FILENAME
     ptype = "grouped source"
     pallowed = allowed
   }
@@ -143,9 +171,10 @@ END { if (pending) judge() }
       ptext = substr(line, at)
       pbalance = balance(ptext)
       pline = FNR
+      pfile = FILENAME
       ptype = stack[depth]
       pallowed = allowed
     }
   }
-  if (pending && pbalance <= 0) judge()
+  if (pending && pbalance <= 0) pdone = 1
 }
