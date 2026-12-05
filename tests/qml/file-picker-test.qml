@@ -61,7 +61,8 @@ ShellRoot {
     running: true
     workingDirectory: test.home
     command: ["sh", "-c", [
-      "mkdir -p many .local/share/notes && echo t > .local/share/notes/todo.md && ln -sfn .local/share/notes Notes",
+      "mkdir -p many crafted .local/share/notes && echo t > .local/share/notes/todo.md && ln -sfn .local/share/notes Notes",
+      "(cd crafted && for i in 1 2 3 4; do : > \"bcdefghijk$i$(printf 'a%.0s' $(seq 240))\"; done)",
       "(cd many && i=0 && while [ $i -lt 1000 ]; do i=$((i + 1)); : > \"Quarterly report for the board 2026 part $i.pdf\"; done)",
       "mkdir -p scratch/docs scratch/empty scratch/locked scratch/Pictures",
       "cd scratch",
@@ -241,9 +242,11 @@ ShellRoot {
       "so is one whose end a run of spaces pushes out of sight, one Windows and FAT refuse, one past 255 bytes (R153)")
     // R153: a glob costly to match is passed over, and a glob is matched in
     // one walk along the name, whatever its wildcards.
-    var costly = m.parse(JSON.stringify(pick({ filters: [{ name: "Costly", globs: ["*?".repeat(20) + ".0", "*?*?.x", "*." + "x".repeat(63), "*.tar.gz", "a?b*c?", "*." + "x".repeat(62)] }] })))
-    check(costly.filters[0].globs.join() === "*.tar.gz,a?b*c?,*." + "x".repeat(62),
-      "a glob of more than 3 wildcards, or longer than 64 characters, is passed over: " + costly.filters[0].globs.length + " kept")
+    var costly = m.parse(JSON.stringify(pick({ filters: [{ name: "Costly", globs: ["*?".repeat(20) + ".0", "*?*?.x", "*." + "x".repeat(31), "*.tar.gz", "a?b*c?", "*." + "x".repeat(30),
+      "*a*a*abbb", "*a*abbb", "a*b*", "*.so.[0-9]*", "README*", "*"] }] })))
+    check(costly.filters[0].globs.join() === "*.tar.gz,a?b*c?,*." + "x".repeat(30) + ",a*b*,*.so.[0-9]*,README*,*",
+      "a glob of more than 3 wildcards, more than one * before its last character, or longer than 32 characters is passed over: "
+      + costly.filters[0].globs.join(" "))
     // R153: the same caps as nova-sessiond's: 512 globs a filter, 4096 in
     // all, the filters past them not shown.
     var globList = function (n, tag) { var g = []; for (var i = 0; i < n; i++) g.push("*." + tag + i); return g }
@@ -676,6 +679,29 @@ ShellRoot {
       function () {
         gapTimer.running = false
         check(test.gapWorst < 200, "the window closed as its list reads 1,000 files leaves the shell no gap over 200 ms (" + test.gapWorst + " ms, R153)")
+      },
+      function () { return !appA.connected },
+      // ---- recheck165: 512 globs within 3 wildcards, on 4 names made for them ----
+      function () { appA.connected = true },
+      function () { return appA.connected },
+      function () {
+        var letters = "bcdefghijk", globs = []
+        for (var x = 0; x < 10; x++) for (var y = 0; y < 10; y++) for (var z = 0; z < 10; z++)
+          if (globs.length < 512) globs.push("*a*a*a" + letters[x] + letters[y] + letters[z])
+        say(appA, pick({ folder: test.home + "/crafted", filters: [{ name: "Crafted", globs: globs }] }))
+      },
+      function () { return !!win() && !!win().folderModel },
+      function () {
+        test.gapFrom = Date.now()
+        test.gapLast = test.gapFrom
+        test.gapWorst = 0
+        gapTimer.running = true
+        win().cancel()
+      },
+      function () { return !picker.window && Date.now() - test.gapFrom > 1000 },
+      function () {
+        gapTimer.running = false
+        check(test.gapWorst < 200, "nor does one closed on 4 names made for its 512 globs (" + test.gapWorst + " ms, recheck165)")
       },
       function () { return !appA.connected },
       // ---- the user's own link into a hidden folder ----

@@ -62,11 +62,13 @@ function short(value) {
 
 // The most wildcards (* and ?) a glob may have, and the most characters, as
 // nova-sessiond holds an app's globs to them (filechooser.rs's
-// GLOB_WILDCARDS and GLOB_LENGTH): the list matches every glob against
-// every file's name in its thread, which the window waits for as it
-// closes, and each wildcard more can multiply what a match costs.
+// GLOB_WILDCARDS and GLOB_LENGTH), with at most one "*" before its last
+// character: the list matches every glob against every file's name in its
+// thread, and each "*" with more after it can multiply what a match costs
+// on a long name (512 globs like "*a*a*abbb" held the shell 22 s on 4
+// names made for them).
 var GLOB_WILDCARDS = 3
-var GLOB_LENGTH = 64
+var GLOB_LENGTH = 32
 
 // The most globs the window takes, every filter's together, and one
 // filter's, as nova-sessiond sends them (filechooser.rs's GLOBS and
@@ -97,7 +99,8 @@ function plainGlob(glob) {
   if (typeof glob !== "string" || glob === "" || glob.indexOf("/") >= 0) return false
   var codes = codePoints(glob)
   var wild = codes.filter(function (c) { return c === 0x2a || c === 0x3f }).length
-  return codes.length <= GLOB_LENGTH && wild <= GLOB_WILDCARDS
+  var innerStars = codes.slice(0, -1).filter(function (c) { return c === 0x2a }).length
+  return codes.length <= GLOB_LENGTH && wild <= GLOB_WILDCARDS && innerStars <= 1
 }
 
 function absolute(path) {
