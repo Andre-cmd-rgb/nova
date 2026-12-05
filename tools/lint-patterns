@@ -179,20 +179,27 @@
 #             as f), or a program's permissions() given to set_permissions
 #   logout    what ends every session of the account, or of a seat, the
 #             desktop with it, whoever asks: loginctl's terminate-user,
-#             kill-user or terminate-seat, a terminate- or kill- built from a
-#             variable (terminate-$what), logind's own TerminateUser,
-#             KillUser or TerminateSeat (busctl's, a name split over quotes,
-#             zbus's terminate_user()), and kill with -1 for its process,
-#             which signals every process of the account (kill -9 -1, a
-#             command array ending in "-1", kill(-1, ...) in Rust or C). In
+#             kill-user or terminate-seat, a terminate- or kill- name put
+#             together in code (shell's terminate-$what, Rust's
+#             format!("terminate-{}"), "terminate-" + kind in QML or
+#             JavaScript), logind's own TerminateUser, KillUser or
+#             TerminateSeat (busctl's, a name split over quotes, zbus's
+#             terminate_user()), terminate-session given each of the user's
+#             sessions (show-user's Sessions, list-sessions), kill with -1
+#             for its process, which signals every process of the account
+#             (kill -9 -1 or "-1", a command array or Rust's Command whose
+#             last argument is "-1", kill(-1, ...) in Rust or C), and pkill
+#             or killall with a user and no name (pkill -KILL -u "$USER"). In
 #             any language, a unit's ExecStart= too, out of comments (# and ;,
 #             // and /* */ over lines, Lua's --; in Rust, QML, JavaScript, C
 #             and CSS not inside a string, a string over lines too, a char
 #             literal or a regex). A string or comment that does not close by
 #             the file's end is a finding too: the code after it went unread.
-#             On 12-04 the session guard, run by a user manager a test had
-#             started, logged the real desktop out with terminate-user. End
-#             the one session meant
+#             What it cannot see is a value carried from line to line: a
+#             list of sessions read into a variable and ended one by one in
+#             a loop below. On 12-04 the session guard, run by a user
+#             manager a test had started, logged the real desktop out with
+#             terminate-user. End the one session meant
 #             (loginctl terminate-session <id>), once logind says it is the
 #             user's. There is no reason to give: no Nova program ends every
 #             session
@@ -1210,6 +1217,7 @@ if ((${#texts[@]})); then
   awk '
     function report(file, line, what) {
       printf "%s:%d: logout: %s, the desktop with it, whoever asks (12-04): end the one session meant, loginctl terminate-session <id>, once logind says it is the user\047s\n", file, line, what
+      reported[file, line] = 1
       found = 1
     }
 
@@ -1296,6 +1304,54 @@ if ((${#texts[@]})); then
       return out
     }
 
+    # kill with "-1" the last of its arguments, each a string of its own: a
+    # command array (["kill", "-9", "-1"]) or Rust\047s Command
+    # (Command::new("kill").args(["-9", "-1"])), to the first ] ; or }, or
+    # the call that runs it. In Rust, QML, JavaScript and C over up to five
+    # lines, as rustfmt breaks a long chain; elsewhere to the line\047s end.
+    function killArray(line,   text, words, n, k, last) {
+      if (!killAt) {
+        if (!match(line, /["\047`]([^"\047`[:space:]]*\/)?kill["\047`]/)) return
+        killAt = FNR; killText = ""; line = substr(line, RSTART + RLENGTH)
+      }
+      killText = killText " " line
+      if (match(killText, /[];}]|\.(status|spawn|output|exec)[[:space:]]*\(/)) text = substr(killText, 1, RSTART - 1)
+      else if (!c) text = killText
+      else { if (FNR - killAt >= 4) killAt = 0; return }
+      gsub(/\.args?[[:space:]]*\(|vec![[:space:]]*|[[(),&]/, " ", text)
+      n = split(text, words, /[[:space:]]+/); last = ""
+      for (k = 1; k <= n; k++) {
+        if (words[k] == "") continue
+        if (words[k] !~ /^(".*"|\047.*\047|`.*`)$/) { last = ""; break }
+        last = words[k]
+      }
+      if (last ~ /^["\047`]-1["\047`]$/ && !((FILENAME, killAt) in reported))
+        report(FILENAME, killAt, "kill with -1 signals every process of the account")
+      killAt = 0
+    }
+
+    # pkill or killall with a user to match (pkill -u or -U, killall -u) and
+    # no name: every process of the account. A $( ) is one word.
+    function everyProcess(line,   rest, words, n, k, all, user, takes) {
+      if (!match(line, /(^|[^A-Za-z0-9_.-])(pkill|killall)([^A-Za-z0-9_.-]|$)/)) return 0
+      all = substr(line, RSTART, RLENGTH) ~ /killall/
+      rest = substr(line, RSTART + RLENGTH)
+      gsub(/\$\([^()]*\)/, "X", rest)
+      sub(/[;|&)}\]].*$/, "", rest)
+      gsub(/["\047`,]/, " ", rest)
+      user = all ? "^(-u|--user)" : "^(-[uU]|--e?uid)"
+      takes = all ? "^(-[yosunZ]|--(younger-than|older-than|signal|user|ns|context))$" : "^(-[gGOPstuUFqr]|--(signal|pgroup|group|older|parent|session|terminal|euid|uid|pidfile|queue|runstates|cgroup|ns|nslist))$"
+      n = split(rest, words, /[[:space:]]+/); all = 0
+      for (k = 1; k <= n; k++) {
+        if (words[k] == "") continue
+        if (words[k] == "--") { for (k++; k <= n; k++) if (words[k] != "") return 0; break }
+        if (words[k] !~ /^-/) return 0
+        if (words[k] ~ user) all = 1
+        if (words[k] ~ takes) k++
+      }
+      return all
+    }
+
     FNR == 1 {
       unclosed()
       file = FILENAME
@@ -1307,7 +1363,7 @@ if ((${#texts[@]})); then
       singles = FILENAME ~ /\.(qml|js|css)$/
       regexes = FILENAME ~ /\.(qml|js)$/
       lua = FILENAME ~ /\.lua$/
-      depth = 0; q = ""
+      depth = 0; q = ""; killAt = 0
     }
     {
       line = $0
@@ -1320,15 +1376,24 @@ if ((${#texts[@]})); then
         if (line ~ /^[[:space:]]*[#;]/) next
         sub(/[[:space:]]#[^"\047]*$/, "", line)
       }
-      if (line ~ /(^|[^A-Za-z0-9_-])((terminate|kill)-(user|seat)|(terminate|kill)_(user|seat)|(Terminate|Kill)["\047]*(User|Seat))([^A-Za-z0-9_-]|$)/ || line ~ /(^|[^A-Za-z0-9_-])(terminate|kill)-\$/)
+      # A name of logind\047s, or one put together in code: terminate-$what
+      # in shell, format!("terminate-{}") in Rust, "terminate-" + kind or
+      # `terminate-${kind}` in QML and JavaScript.
+      if (line ~ /(^|[^A-Za-z0-9_-])((terminate|kill)-(user|seat)|(terminate|kill)_(user|seat)|(Terminate|Kill)["\047]*(User|Seat))([^A-Za-z0-9_-]|$)/ || line ~ /(^|[^A-Za-z0-9_-])(terminate|kill)-(["\047`{]|\$)/)
         report(FILENAME, FNR, "this ends every session of the account, or of a seat")
-      # kill, its options (-9, -s KILL, --), then -1 last (or last in a
-      # string): every process the account may signal. -1 followed by a
-      # process is SIGHUP to that one.
-      else if (line ~ /(^|[^A-Za-z0-9_-])kill([[:space:]]+(-[sn][[:space:]]+[^-[:space:];|&)"\047][^[:space:];|&)"\047]*|-[^[:space:];|&)"\047]+))*[[:space:]]+-1([[:space:]]*($|[;|&)]|[0-9]*[<>])|["\047])/ ||
-        line ~ /(^|[^A-Za-z0-9_])kill[[:space:]]*\([[:space:]]*(Pid::from_raw[[:space:]]*\([[:space:]]*)?-1[[:space:]]*[,)]/ ||
-        line ~ /"kill"([[:space:]]*,[[:space:]]*"[^"]*")*[[:space:]]*,[[:space:]]*"-1"[[:space:]]*\]/)
+      # One session at a time, each of the user\047s: logind\047s Sessions of
+      # the user, or all it lists.
+      else if (line ~ /(terminate|kill)[-_]session|(Terminate|Kill)Session/ && line ~ /(^|[^A-Za-z0-9_-])(Sessions|list-sessions|list_sessions|ListSessions)([^A-Za-z0-9_-]|$)/)
+        report(FILENAME, FNR, "this ends every session of the account, one by one")
+      # kill, its options (-9, -s KILL, --, quoted or not), then -1 last (or
+      # last in a string), quoted or not: every process the account may
+      # signal. -1 followed by a process is SIGHUP to that one.
+      else if (line ~ /(^|[^A-Za-z0-9_-])kill([[:space:]]+(-[sn][[:space:]]+["\047]?[^-[:space:];|&)"\047][^[:space:];|&)"\047]*["\047]?|["\047]?-[^[:space:];|&)"\047]+["\047]?))*[[:space:]]+("-1"|\047-1\047|-1)([[:space:]]*($|[;|&)]|[0-9]*[<>])|["\047])/ ||
+        line ~ /(^|[^A-Za-z0-9_])kill[[:space:]]*\([[:space:]]*(Pid::from_raw[[:space:]]*\([[:space:]]*)?-1[[:space:]]*[,)]/)
         report(FILENAME, FNR, "kill with -1 signals every process of the account")
+      else if (everyProcess(line))
+        report(FILENAME, FNR, "pkill or killall with a user and no name signals every process of the account")
+      killArray(line)
       if (!library && !said && line ~ /(^|[^A-Za-z0-9_])(QML_(DISABLE_|FORCE_)?DIS[K]_CACHE|QT_DISABLE_SHADER_DIS[K]_CACHE|QSG_RHI_(DISABLE_DIS[K]_CACHE|PIPELINE_CACHE_(LOAD|SAVE))|QSG_NO_(DEPTH|STENCIL)_BUFFER)/) {
         printf "%s:%d: shellenv: a setting the shell\047s library (src/shell/alloc) answers for the shell alone: set here, it reaches every app the shell starts, and a cache it moves to ~/.cache has the shell load what any app put there; change it in the library, or say why this is no such setting: lint-patterns: shellenv <why>\n", FILENAME, FNR
         found = 1
