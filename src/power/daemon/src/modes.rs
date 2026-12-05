@@ -1,7 +1,7 @@
 // ---------------------------------------------------------------- modes
 
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use crate::paths::BOOST;
@@ -135,10 +135,12 @@ impl IGpu {
 // A charger on USB-C also shows on its port's supply (type USB, UCSI's
 // ucsi-source-psy-*), whose online is the state UCSI last reported and asks
 // the EC nothing. With USB_C_CHARGER=battery such a charger is under the
-// battery's limits and fans while it charges (fact 59); the udev rule
-// touches the marker for those supplies too.
+// battery's limits and fans while it charges (fact 59), but for a monitor or
+// a dock, which is the desk (usb_c_desk); the udev rule touches the marker
+// for those supplies too, and nova-power at a hub's bind behind a port.
 const MAINS_MARKER: &str = "/run/nova-powerd.mains";
 const SUPPLIES: &str = "/sys/class/power_supply";
+const TYPEC: &str = "/sys/class/typec";
 const MAINS_FALLBACK: Duration = Duration::from_secs(30);
 
 fn mains_due(since_read: Option<Duration>, marker_moved: bool) -> bool {
@@ -147,6 +149,7 @@ fn mains_due(since_read: Option<Duration>, marker_moved: bool) -> bool {
 
 pub(crate) struct Mains {
     supplies: PathBuf,
+    typec: PathBuf,
     online: Vec<PathBuf>,
     usb_c: Vec<PathBuf>,
     pub(crate) usb_c_battery: bool,
@@ -161,15 +164,17 @@ impl Mains {
     pub(crate) fn new(usb_c_battery: bool) -> Self {
         Self::at(
             PathBuf::from(SUPPLIES),
+            PathBuf::from(TYPEC),
             PathBuf::from(MAINS_MARKER),
             usb_c_battery,
         )
     }
 
-    fn at(supplies: PathBuf, marker_path: PathBuf, usb_c_battery: bool) -> Self {
+    fn at(supplies: PathBuf, typec: PathBuf, marker_path: PathBuf, usb_c_battery: bool) -> Self {
         let (online, usb_c) = Self::find(&supplies);
         Mains {
             supplies,
+            typec,
             online,
             usb_c,
             usb_c_battery,
@@ -230,12 +235,43 @@ impl Mains {
                 .any(|p| read_trim(p).as_deref() == Some("1"))
         };
         // A charger on USB-C under the battery's limits, beside the slim-tip
-        // one too; without USB_C_CHARGER=battery the ports are not looked at.
-        // No charger to ask is a desktop, and a desktop is on AC.
-        self.ac = !(self.usb_c_battery && any_online(&self.usb_c))
-            && (self.online.is_empty() || any_online(&self.online));
+        // one too, but a monitor or a dock is the desk, whatever else is in;
+        // without USB_C_CHARGER=battery the ports are not looked at. No
+        // charger to ask is a desktop, and a desktop is on AC.
+        self.ac = if self.usb_c_battery && any_online(&self.usb_c) {
+            usb_c_desk(&self.typec)
+        } else {
+            self.online.is_empty() || any_online(&self.online)
+        };
         self.ac
     }
+}
+
+// Whether the charger on USB-C is a monitor or a dock rather than a brick or
+// a power bank, as nova-power's usb_c_desk has it: a port that takes power in
+// (its power role [sink]) whose partner has a USB device behind it, the
+// monitor's or the dock's hub, which the kernel links under the partner. The
+// kernel's own records, with no EC read.
+fn usb_c_desk(typec: &Path) -> bool {
+    let Ok(ports) = fs::read_dir(typec) else {
+        return false;
+    };
+    ports.flatten().any(|port| {
+        let name = port.file_name();
+        let Some(name) = name.to_str() else {
+            return false;
+        };
+        let numbered = name
+            .strip_prefix("port")
+            .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()));
+        numbered
+            && read_trim(port.path().join("power_role")).is_some_and(|r| r.contains("[sink]"))
+            && fs::read_dir(typec.join(format!("{name}-partner"))).is_ok_and(|partner| {
+                partner
+                    .flatten()
+                    .any(|dev| dev.path().join("idVendor").exists())
+            })
+    })
 }
 
 /// A boost is on while its marker is there, until the time it holds: its
@@ -315,7 +351,12 @@ mod tests {
         let dir = scratch("mains");
         let online = supply(&dir, "AC", "Mains", "", "1\n");
         let marker = dir.join("mains");
-        let mut mains = Mains::at(dir.join("supplies"), marker.clone(), false);
+        let mut mains = Mains::at(
+            dir.join("supplies"),
+            dir.join("typec"),
+            marker.clone(),
+            false,
+        );
         let now = Instant::now();
         let touch = |secs: u64| {
             fs::File::create(&marker)
@@ -350,7 +391,12 @@ mod tests {
         let port = supply(&dir, "ucsi-source-psy-USBC000:001", "USB", "System", "0\n");
         // A device's own supply is no charger of the computer's.
         supply(&dir, "a-device", "USB", "Device", "1\n");
-        let mut mains = Mains::at(dir.join("supplies"), dir.join("mains"), true);
+        let mut mains = Mains::at(
+            dir.join("supplies"),
+            dir.join("typec"),
+            dir.join("mains"),
+            true,
+        );
         let now = Instant::now();
         let mut at = 0;
         let mut read = |mains: &mut Mains, ac_on: &str, port_on: &str| {
@@ -376,12 +422,79 @@ mod tests {
         let _ = fs::remove_dir_all(dir);
     }
 
+    // A USB-C port as the Type-C class has it: its power role, and a partner
+    // with the links sysfs gives one (its port, its PD object), and the USB
+    // device behind it if there is one, linked as the kernel links it.
+    fn typec_port(dir: &std::path::Path, n: u8, role: &str, usb: Option<&str>) {
+        let typec = dir.join("typec");
+        let port = typec.join(format!("port{n}"));
+        let partner = typec.join(format!("port{n}-partner"));
+        let _ = fs::remove_dir_all(&partner);
+        fs::create_dir_all(&port).unwrap();
+        fs::write(port.join("power_role"), format!("{role}\n")).unwrap();
+        fs::create_dir_all(partner.join("pd1")).unwrap();
+        std::os::unix::fs::symlink(&port, partner.join("device")).unwrap();
+        std::os::unix::fs::symlink(partner.join("pd1"), partner.join("usb_power_delivery"))
+            .unwrap();
+        if let Some(name) = usb {
+            let device = dir.join("usb").join(name);
+            fs::create_dir_all(&device).unwrap();
+            fs::write(device.join("idVendor"), "17ef\n").unwrap();
+            std::os::unix::fs::symlink(&device, partner.join(name)).unwrap();
+        }
+    }
+
+    #[test]
+    fn a_monitor_or_a_dock_that_charges_on_usb_c_is_the_desk() {
+        let dir = scratch("usb-c-desk");
+        let ac = supply(&dir, "AC", "Mains", "", "1\n");
+        let port = supply(&dir, "ucsi-source-psy-USBC000:001", "USB", "System", "1\n");
+        let mut mains = Mains::at(
+            dir.join("supplies"),
+            dir.join("typec"),
+            dir.join("mains"),
+            true,
+        );
+        let now = Instant::now();
+        let mut at = 0;
+        let mut read = |mains: &mut Mains, ac_on: &str, port_on: &str| {
+            fs::write(&ac, ac_on).unwrap();
+            fs::write(&port, port_on).unwrap();
+            mains.forget();
+            at += 1;
+            mains.on_ac(now + Duration::from_secs(at))
+        };
+        // A brick: nothing behind its port but the partner's own links.
+        typec_port(&dir, 0, "[sink]", None);
+        assert!(!read(&mut mains, "1\n", "1\n"));
+        // Andre's monitor, its hub 3-4 behind the port: the desk, alone and
+        // beside the slim-tip adapter, as the two show the same.
+        typec_port(&dir, 0, "[sink]", Some("3-4"));
+        assert!(read(&mut mains, "1\n", "1\n"));
+        assert!(read(&mut mains, "0\n", "1\n"));
+        // The slim-tip adapter alone, and nothing.
+        typec_port(&dir, 0, "[sink]", None);
+        assert!(read(&mut mains, "1\n", "0\n"));
+        assert!(!read(&mut mains, "0\n", "0\n"));
+        // A dock the laptop powers is no charger: a brick on the other port
+        // keeps the battery's limits.
+        typec_port(&dir, 0, "[source]", Some("3-4"));
+        typec_port(&dir, 1, "[sink]", None);
+        assert!(!read(&mut mains, "1\n", "1\n"));
+        let _ = fs::remove_dir_all(dir);
+    }
+
     #[test]
     fn a_port_that_comes_after_the_start_is_found_at_its_event() {
         let dir = scratch("late-port");
         supply(&dir, "AC", "Mains", "", "1\n");
         let marker = dir.join("mains");
-        let mut mains = Mains::at(dir.join("supplies"), marker.clone(), true);
+        let mut mains = Mains::at(
+            dir.join("supplies"),
+            dir.join("typec"),
+            marker.clone(),
+            true,
+        );
         let now = Instant::now();
         assert!(mains.on_ac(now));
         // UCSI registers its port, online, and the udev rule touches the marker.
