@@ -16,6 +16,11 @@ ExecStart=/usr/lib/nova/bin/nova-keyring-migrate
 TimeoutStartSec=2min
 Restart=on-failure
 RestartSec=5
+# Each try waits longer than the one before, from the fourth on 40 s, and
+# the start limit above still ends a quick loop after five tries
+# (tests/unit/cli/doctor-units.bats).
+RestartSteps=3
+RestartMaxDelaySec=40
 
 [Install]
 WantedBy=nova-unlocked.target

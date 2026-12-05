@@ -8,7 +8,7 @@ a login screen.
 
 ## At a glance
 
-- **What this is:** the lab notebook of Nova's power work on the ThinkPad P1 Gen 4i (i7-11850H, RTX A2000, a 3840x2400 panel): how Nova wires it, 61 numbered facts, and what was measured.
+- **What this is:** the lab notebook of Nova's power work on the ThinkPad P1 Gen 4i (i7-11850H, RTX A2000, a 3840x2400 panel): how Nova wires it, 62 numbered facts, and what was measured.
 - **The facts are cited by number** from code comments and commit messages ("fact 54"), so their numbers never change.
 - **The discrete GPU off the bus** reclaims about 6.2 W on battery: 3.0 h on a 60.4 Wh charge, where it was about 2.3 h.
 - **Sleep** cost 1.26 W in S3 (fact 26), so Nova suspends, then hibernates after 2 h on battery. On 2026-12-03 (BIOS 1.36) the firmware offered only s2idle, where fact 38 found S3: likely its Sleep State setting (Config → Power), which decides. What a night costs, `nova sleep report` says ([Power and battery](../power.md#how-a-night-went)).
@@ -25,7 +25,7 @@ a login screen.
   - the compositor and the discrete GPU: 1-3, 6-10, 12, 15, 29, 37, 44-46, 48, 49, 53, 55, 60, 61
   - power profiles and the battery's mode: 4, 5, 52
   - chargers: 59
-  - the CPU's limits, the governor and the fans: 13, 16, 34-36, 50, 51, 56
+  - the CPU's limits, the governor and the fans: 13, 16, 34-36, 50, 51, 56, 64
   - the boot: 19-21, 24, 57
   - sleep and wake: 22, 23, 25-28, 30, 38
   - the display, video and the browser: 31, 33, 39, 40, 43, 58
@@ -1402,6 +1402,53 @@ in the owner's profile, which replaces Nova's
 (`/etc/nova/hardware/lenovo/thinkpad/thinkpad-p1-gen4i/etc/modprobe.d/nova-hw-nvidia-sleep.conf`,
 holding only a comment for the driver's default), then `sudo nova hw apply`,
 `sudo limine-update` and a restart ([how](README.md#a-profile-of-your-own)).
+
+**64. A look every second was most of the governor's own wakeups.** Counted
+on 2026-12-04 with the idle-cost audit's sampler, as voluntary context
+switches a minute of nova-powerd run unprivileged in a sandbox of its own:
+185 on this machine as it was (the audit's run). Each look is a sleep, and
+a read of the package's temperature (`x86_pkg_temp`) two more, as the kernel
+reads that register on one of the package's CPUs and waits for it; reading
+all of `/proc/stat` (11 reads), the platform profile, and the state file
+truncated and written again at every look, none.
+
+Now the looks are five seconds apart once the machine has been still for
+five (src/power/README.md, "How often it looks"), a wait cut short by a
+CPU-pressure trigger, a plug, a boost, a change of mode or a resume;
+`/proc/stat` is one read of its first 4 KB, and the state line is written
+only when it changes. Before and after, side by side:
+
+| inputs | before | after |
+|---|---|---|
+| plugged in, Performance, under a load of 14 (a look every second, both) | 163 | 169 |
+| a still machine: on battery, Power Saver, `/proc/stat` unmoving, no CPU pressure, the package's reading a file at 45 °C | 59.8 | 12.0 |
+| the same with the package's real sensor, under a load of 15 to 25 and taken for cool up to 90 °C (2 min) | 157.5 | 73.5 |
+
+The still machine's figures leave out the sensor's two each: with them, about
+180 a minute and 36. On the machine under load the package's reading jumps,
+and each jump of 3 °C costs a look a second later; with the machine's own CPU
+pressure (some 11% then), every wait was cut short, and the looks stayed a
+second apart (60 and 52.6, the sensor a file).
+
+Those runs were unprivileged, and so was their CPU-pressure trigger: two
+seconds, which the kernel weighs with the averages it works out every two
+seconds anyway. Root may set any window, and the daemon first asked for
+one second; but a trigger set on a file opened with `CAP_SYS_RESOURCE`, as
+root's is, the kernel polls for in a thread of its own (`psimon`), a tenth
+of the window apart for as long as tasks keep waiting for a CPU. Counted on
+2026-12-05, as `psimon`'s voluntary switches in 30 s on this machine at work
+(a load of 5 to 8): 86 and 157 with no trigger of ours, before and after,
+338 with a one-second trigger opened with the capability, 311 with a
+two-second one, and 148 with the two-second one opened without it, within
+what none gave. The triggers on `/proc/pressure` share one such thread,
+which nova-memory-pressure's (memory, one second) keeps in being; each kind
+of pressure watched adds its own reasons to wake it. So nova-powerd opens
+the file with the capability set aside (`open_pressure` in `wake.rs`) and
+asks for two seconds: a load from rest is seen within about two seconds,
+not one, and the ladder's first rung, eight seconds of load later, comes up
+to two seconds later than it did (the kernel's next two-second tick, where a
+look every second saw the load within one). Heat is no part of it: the long
+wait is only at the lowest tier and 10 °C under anything that acts.
 
 ## Working here
 

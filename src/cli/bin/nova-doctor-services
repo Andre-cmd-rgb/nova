@@ -4,37 +4,60 @@
 # nova:hidden=true
 
 # nova doctor lists the services that failed when it is asked; this says so
-# unasked. nova-doctor-services.timer runs it a minute after login, which is
-# when what failed as the computer started shows, and every ten minutes after,
-# for what fails later. Each unit is said once a boot: not at every run, nor
-# at the next login. A unit that tries again by itself and fails each time
-# (the GPU's retry, every two minutes) is one failure, not one a run; once it
-# has been seen running, or stopped after a run that went well, a failure
-# after is new, and is said again.
+# unasked. Its unit runs it at login, for what failed as the computer
+# started, and as one of Nova's fails: each of Nova's units, the user's and
+# the system's, starts it when it fails (OnFailure=, data/systemd/install.mk
+# says how), and so does the end of each of limine-snapper-sync's runs. Each
+# failure is said once: not at every run, nor at the next login.
 #
-# What it looks at: Nova's own units, the system's and this user's, in the
-# failed state, and limine-snapper-sync, which puts Nova's snapshots in the boot
-# menu (its own notifier, which followed the whole system log all day for it,
-# is not started on Nova: data/systemd/install.mk). A unit stopped, disabled or masked is not failed, so a service
-# turned off on purpose is never said. Nor are the units a command starts for a
-# moment (transient ones: an update, Caffeine's hold on the lid): each of those
-# says how it went.
+# What has failed, of Nova's own units, the system's and this user's, and
+# limine-snapper-sync, which puts Nova's snapshots in the boot menu (its own
+# notifier, which followed the whole system log all day for it, is not
+# started on Nova: data/systemd/install.mk):
+# - a unit in the failed state;
+# - a unit systemd has started again by itself three times or more since it
+#   was last well (Restart=). Between tries such a unit is never failed, and
+#   one that runs a second or two before it fails again is running when this
+#   looks, so its count of restarts is what tells.
+# A unit is well again once it has stayed active five minutes (STEADY), or
+# had before its latest failure, or has stopped after a run, or was started
+# again by hand (which sets its count back to 0); until then its failure is
+# the same one, however often it tries again (the GPU's retry, every two
+# minutes, a daemon that crashes every few seconds). A unit said before that
+# fails again after a start that was not systemd's own retry has failed
+# anew, and is said again: one that came up after it was said (a daemon
+# systemd does not start again, started by hand or by its socket), or one
+# whose run that went well since is in the journal.
 #
-# NOVA_BOOT_ID stands in for the kernel's boot id in the tests.
+# A unit stopped, disabled or masked is not failed, so a service turned off
+# on purpose is never said. Nor are the units a command starts for a moment
+# (transient ones: an update, Caffeine's hold on the lid): each of those says
+# how it went. A notification it could not send (no shell up yet to show
+# it) has it exit 75, and its unit runs it again a little later.
+#
+# NOVA_BOOT_ID stands in for the kernel's boot id in the tests,
+# NOVA_DOCTOR_LOOK for the file the system touches to have it look, and
+# NOVA_DOCTOR_NOW for the clock (seconds since 1970).
 set -euo pipefail
 
 TOLD=${XDG_STATE_HOME:-$HOME/.local/state}/nova/services-told
 BOOT_ID=${NOVA_BOOT_ID:-/proc/sys/kernel/random/boot_id}
+LOOK=${NOVA_DOCTOR_LOOK:-/run/nova-doctor-services.look}
+# A unit that has stayed active this long, in seconds, is well.
+STEADY=300
 
 # What a unit does, in words that "stopped" can follow.
 name_of() { # unit
   case $1 in
     nova-powerd.service) echo "Nova's power manager" ;;
     nova-power.service) echo "Nova's power settings" ;;
-    nova-power-gpu.service) echo "the graphics card's power setting" ;;
+    nova-power-gpu.service | nova-power-gpu.timer) echo "the graphics card's power setting" ;;
     nova-undervolt.service) echo "the CPU's undervolt" ;;
     nova-battery-limit.service) echo "the battery's charge limit" ;;
-    nova-browser-theme.service) echo "Chrome's theme color" ;;
+    nova-browser-theme.service | nova-browser-theme.path) echo "Chrome's theme color" ;;
+    nova-browser-install.service | nova-browser-install.timer) echo "installing Chrome" ;;
+    nova-apps-autoupdate.timer) echo "Flathub's automatic updates" ;;
+    nova-dictationd.service | nova-dictationd.socket) echo "dictation" ;;
     nova-patch-ram.service) echo "the memory patch" ;;
     # The lock before sleep, the apps keeping the screen awake, the notice of
     # a crash, the displays' passes and the drives mounted.
@@ -48,27 +71,42 @@ name_of() { # unit
   esac
 }
 
-# "<scope> <unit>" for each of Nova's units that has failed, the system's and
-# this user's.
-failed() {
-  local scope unit
-  for scope in --system --user; do
-    while read -r unit _; do
-      [[ ($unit == nova-* || $unit == limine-snapper-sync.service) && $unit != nova-doctor-services.* ]] || continue
-      [[ $(systemctl "$scope" show --property=Transient --value -- "$unit" 2>/dev/null) != yes ]] || continue
-      printf '%s %s\n' "$scope" "$unit"
-    done < <(systemctl "$scope" list-units --state=failed --plain --no-legend --no-pager 'nova-*' limine-snapper-sync.service 2>/dev/null || true)
-  done
+# Each of Nova's units that <scope> has loaded, a line each: "<scope> <unit>
+# <active state> <type> <restarts> <active since>", the last two 0 where
+# systemd has none (a socket or a timer has no restarts; a unit never active
+# has no since), the time in seconds since 1970. Not the doctor's own units,
+# nor transient ones. Fails when systemctl did (the manager did not answer,
+# or not to the end: PID 1 re-executing in an update, a timeout).
+units() { # scope
+  systemctl "$1" show --timestamp=unix --property=Id,LoadState,ActiveState,Type,NRestarts,ActiveEnterTimestamp,Transient \
+    -- 'nova-*' limine-snapper-sync.service 2>/dev/null | awk -v scope="$1" '
+    function unit() {
+      if ((p["Id"] ~ /^nova-/ || p["Id"] == "limine-snapper-sync.service") && p["Id"] !~ /^nova-doctor-services\./ &&
+        p["Transient"] != "yes" && (p["LoadState"] == "loaded" || p["ActiveState"] == "failed"))
+        printf "%s %s %s %s %d %d\n", scope, p["Id"], p["ActiveState"], p["Type"] == "" ? "-" : p["Type"],
+          p["NRestarts"], substr(p["ActiveEnterTimestamp"], 2)
+      split("", p)
+    }
+    /^$/ { unit(); next }
+    { i = index($0, "="); p[substr($0, 1, i - 1)] = substr($0, i + 1) }
+    END { unit() }'
 }
 
-# Whether a unit said before is still in the same failure: failed, or on its
-# way to another try (activating, as a Restart= waits, or a run under way),
-# which may fail the same way. Only one seen running or stopped has recovered.
-still_failing() { # scope unit
-  case $(systemctl "$1" show --property=ActiveState --value -- "$2" 2>/dev/null) in
-    failed | activating | deactivating | reloading | refreshing) return 0 ;;
-    *) return 1 ;;
-  esac
+# Whether <unit> has run to its end, and well, since <at> (seconds since
+# 1970), as systemd logs it: the system's manager says "Deactivated
+# successfully" (the user's says it only at debug level, which the journal
+# does not keep), and of a oneshot either says it is done ("Finished", its
+# start job done).
+succeeded_since() { # scope unit type at
+  local -a match
+  if [[ $1 == --system ]]; then
+    match=(_PID=1 UNIT="$2" MESSAGE_ID=7ad2d189f7e94e70a38c781354912448)
+  elif [[ $3 == oneshot ]]; then
+    match=(_UID="$UID" USER_UNIT="$2" MESSAGE_ID=39f53479d3a045ac8e11786248231fbf JOB_RESULT=done)
+  else
+    return 1
+  fi
+  [[ -n $(journalctl -b -q --no-pager -o cat -n 1 --since="@$4" "${match[@]}" 2>/dev/null) ]]
 }
 
 # "a", "a and b", "a, b and c"
@@ -114,7 +152,7 @@ say() { # "<scope> <unit>"...
 # which says what went wrong in the journal (logger -p err) and fails no unit.
 # Those lines, after the cursor the last run left, the newest one said; the
 # cursor moves only once the notification is out, so one that could not be
-# sent is said at the next run.
+# sent is said at the next run. Fails when it could not be sent.
 SNAPSHOT_CURSOR=${XDG_STATE_HOME:-$HOME/.local/state}/nova/snapshots-cursor
 snapshot_errors() {
   local errors cursor=$SNAPSHOT_CURSOR.part
@@ -127,49 +165,127 @@ snapshot_errors() {
       "$(tail -n 1 <<<"$errors" | cut -c1-200)" \
       --exec nova-shell shell summon nova.settings '{"page":"updates"}' >/dev/null 2>&1 || {
       rm -f -- "$cursor"
-      return 0
+      return 1
     }
   fi
   if [[ -f $cursor ]]; then mv -f -- "$cursor" "$SNAPSHOT_CURSOR"; fi
 }
 
-main() {
-  local boot scope unit entry
-  local -a told=() now=() kept=() new=() sent=()
-  local -A failing=() said=()
-  boot=$(<"$BOOT_ID")
-  mkdir -p -- "${TOLD%/*}"
-  # Two at once (a login while the timer runs) would both say it.
-  exec {lock}>"$TOLD.lock"
-  flock "$lock"
-  # "boot <id>", then the units said in that boot and failing since, a line
-  # each ("<scope> <unit>").
-  if [[ $(head -n 1 -- "$TOLD" 2>/dev/null) == "boot $boot" ]]; then
-    mapfile -t told < <(tail -n +2 -- "$TOLD")
-  fi
-  snapshot_errors
-  mapfile -t now < <(failed)
-  for entry in "${now[@]}"; do failing[$entry]=1; done
-  # A unit said before stays said while it fails; one that has recovered is
-  # let go of, so that its next failure is said.
-  for entry in "${told[@]}"; do
-    [[ -n $entry ]] || continue
-    read -r scope unit <<<"$entry"
-    if [[ -n ${failing[$entry]:-} ]] || still_failing "$scope" "$unit"; then
-      kept+=("$entry")
-      said[$entry]=1
+# One look: the snapshots' errors, then each of Nova's units, said if it
+# has failed and was not said already, and its line in main's <record>
+# brought up to date ("<said> <said at> <restarts when last well> <restarts
+# at the last look> <up since>", the times in seconds since 1970, up since 0
+# where it is neither up nor on its way to a try). Puts what systemd said in
+# main's <scanned>. A manager that did not answer leaves its units' lines as
+# they were: seen as gone, they would be first seen at the next look, and
+# said again. Fails when a notification could not be sent.
+look() {
+  local scope unit active type restarts entered key told at base last up system user unsent=0
+  local -a new=() sent=()
+  local -A seen=() unanswered=()
+  snapshot_errors || unsent=1
+  system=$(units --system) || unanswered[--system]=1
+  user=$(units --user) || unanswered[--user]=1
+  scanned=$system$'\n'$user
+  while read -r scope unit active type restarts entered; do
+    [[ -n $scope ]] || continue
+    key="$scope $unit"
+    seen[$key]=1
+    # A unit first seen counts every restart it has had, unless it is well
+    # now (below).
+    read -r told at base last up <<<"${record[$key]:-}"
+    : "${told:=0}" "${at:=0}" "${base:=0}" "${last:=$restarts}" "${up:=0}"
+    if ((restarts < last)); then
+      # Started again by hand, or stopped: its count starts over.
+      told=0 base=0
+    elif ((restarts > last && up > 0 && now - up >= STEADY)); then
+      # Up five minutes or more before it failed again: well until then.
+      told=0 base=$last
     fi
-  done
-  for entry in "${now[@]}"; do
-    [[ -n ${said[$entry]:-} ]] || new+=("$entry")
+    if [[ $active == inactive ]] || { [[ $active == active ]] && ((entered > 0 && now - entered >= STEADY)); }; then
+      told=0 base=$restarts
+    fi
+    if [[ $active == failed ]] || ((restarts - base >= 3)); then
+      # Said, and failed now, but not as a unit that systemd keeps starting
+      # again: a new failure if it came up after it was said, with no retry
+      # of systemd's since the last look (a oneshot never comes up), or ran
+      # well since, as the journal has it.
+      if ((told)) && [[ $active == failed ]] && ((restarts - base < 3)) &&
+        { ((restarts == last && entered > at)) || succeeded_since "$scope" "$unit" "$type" "$at"; }; then
+        told=0
+      fi
+      ((told)) || new+=("$key")
+    fi
+    case $active in
+      active) up=$entered ;;
+      activating | deactivating | reloading | refreshing) up=$now ;;
+      *) up=0 ;;
+    esac
+    record[$key]="$told $at $base $restarts $up"
+  done <<<"$scanned"
+  # A unit no longer loaded is gone, and its line with it.
+  for key in "${!record[@]}"; do
+    [[ -n ${seen[$key]:-} || -n ${unanswered[${key%% *}]:-} ]] || unset 'record[$key]'
   done
   # Not sent (no shell to show it): said at the next run instead, each
   # notice on its own, so that one sent is not sent again with the other.
-  ((${#new[@]} == 0)) || say "${new[@]}"
-  kept+=("${sent[@]}")
-  [[ ${kept[*]} != "${told[*]}" ]] || return 0
-  { echo "boot $boot"; ((${#kept[@]} == 0)) || printf '%s\n' "${kept[@]}"; } >"$TOLD.part"
-  mv -f -- "$TOLD.part" "$TOLD"
+  if ((${#new[@]})); then
+    say "${new[@]}"
+    for key in "${sent[@]}"; do
+      read -r told at base last up <<<"${record[$key]}"
+      record[$key]="1 $now $base $last $up"
+    done
+    ((${#sent[@]} == ${#new[@]})) || unsent=1
+  fi
+  return "$unsent"
+}
+
+# When the file the system touches to have it look was last touched.
+touched() { stat -c %y -- "$LOOK" 2>/dev/null || true; }
+
+# main's <record>, a line each, in order.
+records() {
+  local key
+  for key in "${!record[@]}"; do printf '%s %s\n' "$key" "${record[$key]}"; done | sort
+}
+
+main() {
+  local boot now stamp scope unit rest before scanned='' unsent=0
+  local -A record=()
+  printf -v now '%(%s)T' -1
+  now=${NOVA_DOCTOR_NOW:-$now}
+  boot=$(<"$BOOT_ID")
+  mkdir -p -- "${TOLD%/*}"
+  # Two at once (a login as a unit fails) would both say it.
+  exec {lock}>"$TOLD.lock"
+  flock "$lock"
+  # "boot <id>", then a line for each unit seen in that boot: "<scope>
+  # <unit>", then its record (look). A line of a unit alone is one said
+  # before the doctor kept more.
+  if [[ $(head -n 1 -- "$TOLD" 2>/dev/null) == "boot $boot" ]]; then
+    while read -r scope unit rest; do
+      [[ -n $unit ]] || continue
+      record["$scope $unit"]=${rest:-1 $now}
+    done < <(tail -n +2 -- "$TOLD")
+  fi
+  before=$(records)
+  # A unit that fails while this looks starts no run of its own: systemd
+  # takes that start for this one, already under way, and so it is with a
+  # touch of the system's (a unit of its own failed, or a snapshot's error
+  # went to the journal). So it looks again while what systemd says of the
+  # units has changed since its look, or the file was touched, three times
+  # at most.
+  for _ in 1 2 3; do
+    stamp=$(touched)
+    look || unsent=1
+    [[ $(units --system)$'\n'$(units --user) != "$scanned" || $(touched) != "$stamp" ]] || break
+  done
+  if [[ $(records) != "$before" ]]; then
+    { echo "boot $boot"; records; } >"$TOLD.part"
+    mv -f -- "$TOLD.part" "$TOLD"
+  fi
+  # A notification not sent: the unit runs this again a little later.
+  ((unsent == 0)) || exit 75
 }
 
 main "$@"

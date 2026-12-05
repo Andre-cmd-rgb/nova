@@ -123,6 +123,7 @@ YML
 STRICT_TESTS=(
   "tests/qml/run|sway quickshell dbus python" # sway for the bar's panels; quickshell, built with Nova's patches (packaging/quickshell); dbus and python for a test's own bus and its stub app (tests/qml/stubs/dbus-app)
   "tests/unit/battery/info.bats|rust"
+  "tests/unit/cli/doctor-units.bats|systemd"
   "tests/unit/cli/launch-shell.bats|quickshell"
   "tests/unit/cli/patch-ram.bats|glibc en_US.UTF-8"
   "tests/unit/cli/x11-scale.bats|socat"
@@ -219,6 +220,7 @@ ALLOWED_SKIPS=(
   "tests/unit/test_helper.bash|needs \$1|needs' own, which under NOVA_STRICT_TESTS fails first"
   "tests/unit/cli/browser-handoff.bats|no /usr/bin/google-chrome-stable here|Google Chrome is not in Arch's repositories, only in the AUR"
   "tests/unit/cli/browser-handoff.bats|/etc/chrome-flags.conf here has flags of its own|a computer's own Chrome flags, which a test may not move; CI has no Chrome"
+  "tests/unit/cli/doctor-units.bats|no user manager comes up here|CI's container was not booted with systemd, and systemd --user will not run there"
   "tests/unit/cli/doctor.bats|no user namespaces here to run it as root|CI's container makes no user namespace"
   "tests/unit/cli/update-apply.bats|no user namespaces here to run it as root|CI's container makes no user namespace"
   "tests/unit/hardware/profiles.bats|no user namespaces here to mount a small disk in|CI's container makes no user namespace"

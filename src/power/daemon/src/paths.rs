@@ -25,6 +25,10 @@ pub(crate) const STATE: &str = "/run/nova-powerd.state";
 // Written by `nova power boost`. Shared with the bash half deliberately:
 // one boost, one file, whichever half is asked.
 pub(crate) const BOOST: &str = "/run/nova-power.boost";
+// Touched by the udev rule at every plug and unplug (modes.rs).
+pub(crate) const MAINS_MARKER: &str = "/run/nova-powerd.mains";
+// The power mode, as power-profiles-daemon sets it (modes.rs).
+pub(crate) const PLATFORM_PROFILE: &str = "/sys/firmware/acpi/platform_profile";
 // The bash half's own save files. If it capped the registers before this
 // started, these hold what the firmware actually had — which is the only
 // honest source for "restore everything" on AC.
