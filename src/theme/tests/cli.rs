@@ -577,6 +577,58 @@ fn a_palette_is_read_from_a_regular_file_never_a_pipe_and_of_64_kib_at_most() {
     }
 }
 
+// A palette read through a link (`--file`, a theme's colors.toml) was
+// opened before it was checked: a pipe or a device it named was opened, if
+// without waiting, and opening a device can wake a GPU asleep
+// (/dev/nvidia0). It is checked as a place (O_PATH) first now, and opened
+// only as the regular file it is. A writer waiting on a pipe shows it: an
+// open for reading wakes it.
+#[test]
+fn a_pipe_or_device_a_palette_names_is_never_opened() {
+    let s = Sandbox::new();
+    let fifo = s.root.join("pipe.toml");
+    mkfifo(&fifo);
+    let woken = s.root.join("woken");
+    let mut writer = Command::new("/bin/sh")
+        .arg("-c")
+        .arg("exec 3>\"$0\"; : >\"$1\"")
+        .arg(&fifo)
+        .arg(&woken)
+        .spawn()
+        .unwrap();
+    let link = s.root.join("link.toml");
+    std::os::unix::fs::symlink(&fifo, &link).unwrap();
+    let outs: Vec<Output> = [&fifo, &link]
+        .iter()
+        .map(|named| s.run(&["color", "--file", named.to_str().unwrap(), "background"]))
+        .collect();
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    let opened = woken.exists();
+    // The writer let go, whatever came: the pipe opened for reading here
+    // (without waiting, O_NONBLOCK).
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        let _reader = fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(0o4000)
+            .open(&fifo)
+            .unwrap();
+        writer.wait().unwrap();
+    }
+    assert!(!opened, "the pipe was opened for reading");
+    for out in outs {
+        let said = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            !out.status.success() && said.contains("not a regular file"),
+            "{said}"
+        );
+    }
+    // A device: refused as one, by what it is.
+    let out = s.run(&["color", "--file", "/dev/null", "background"]);
+    let said = String::from_utf8_lossy(&out.stderr);
+    assert!(said.contains("/dev/null: not a regular file"), "{said}");
+}
+
 // A colors.toml that is a link to no regular file (a dotfile manager's
 // file moved away, a pipe, a folder) was passed over without a word: a
 // theme of the user's was missing from the list, and one over Nova's drew

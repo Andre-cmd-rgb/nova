@@ -2,12 +2,13 @@
 
 use std::fs::{self, File, OpenOptions, TryLockError};
 use std::io::{self, ErrorKind, Read};
+use std::os::fd::AsRawFd;
 use std::os::unix::fs::{symlink, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::process;
 
 use crate::error::{Context, Result};
-use crate::sys::{O_NOCTTY, O_NOFOLLOW, O_NONBLOCK};
+use crate::sys::{O_NOCTTY, O_NOFOLLOW, O_NONBLOCK, O_PATH};
 
 /// The most a decoder may write for Nova: a thumbnail (1536x864, a JPEG of
 /// a megabyte or two) or a sample a few hundred pixels a side.
@@ -112,18 +113,11 @@ pub fn read_regular(path: &Path, most: u64) -> io::Result<Vec<u8>> {
     read_capped(path, most, 0)
 }
 
-/// <path> opened with <flags>, and without waiting for a pipe's writer or
-/// taking a terminal, then checked as the file opened, never by its path
-/// first: a regular file, read to <most> bytes at most.
+/// <path> as a regular file (open_regular, with <flags>), read to <most>
+/// bytes at most.
 fn read_capped(path: &Path, most: u64, flags: i32) -> io::Result<Vec<u8>> {
-    let file = OpenOptions::new()
-        .read(true)
-        .custom_flags(flags | O_NONBLOCK | O_NOCTTY)
-        .open(path)?;
+    let file = open_regular(path, flags)?;
     let meta = file.metadata()?;
-    if !meta.is_file() {
-        return Err(io::Error::other("not a regular file"));
-    }
     let too_large = || io::Error::other(format!("larger than {most} bytes"));
     if meta.len() > most {
         return Err(too_large());
@@ -134,6 +128,27 @@ fn read_capped(path: &Path, most: u64, flags: i32) -> io::Result<Vec<u8>> {
         return Err(too_large());
     }
     Ok(bytes)
+}
+
+/// <path> opened as a place only (O_PATH, with <flags>), checked to be a
+/// regular file as opened, never by its path first, and only then opened for
+/// reading, through that descriptor (/proc/self/fd), without waiting for a
+/// pipe's writer or taking a terminal. A pipe or a device the path names,
+/// put there meanwhile or named by a link, is never opened: opening one can
+/// wake a pipe's writer, or a GPU asleep (/dev/nvidia0). The file read is
+/// the one checked, whatever the path names by then.
+pub fn open_regular(path: &Path, flags: i32) -> io::Result<File> {
+    let place = OpenOptions::new()
+        .read(true)
+        .custom_flags(O_PATH | flags)
+        .open(path)?;
+    if !place.metadata()?.is_file() {
+        return Err(io::Error::other("not a regular file"));
+    }
+    OpenOptions::new()
+        .read(true)
+        .custom_flags(O_NONBLOCK | O_NOCTTY)
+        .open(format!("/proc/self/fd/{}", place.as_raw_fd()))
 }
 
 /// Files directly in `dir` that are images, sorted by name. A missing
