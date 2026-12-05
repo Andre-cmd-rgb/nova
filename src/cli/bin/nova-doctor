@@ -295,6 +295,16 @@ check_session() {
     fi
   fi
 
+  # The folder every program of the session keeps the shaders Mesa and
+  # NVIDIA's driver compile in (nova-session-shader-cache, at each login):
+  # where it is refused, the session turns every shader cache off, and says
+  # so only in the journal. Asked as the next login asks, making nothing.
+  local why
+  if command -v nova-session-shader-cache >/dev/null && ! why=$(nova-session-shader-cache --check 2>&1); then
+    report warn "no program of your session keeps the shaders it compiles, so games and apps compile them again at every start: ${why:-its folder is refused}" \
+      "Once that is put right, they are kept from the next login."
+  fi
+
   # gnome-keyring writes a keyring without a password as plain text.
   for file in "$KEYRINGS"/*.keyring; do
     [[ -f $file && $(head -c 9 -- "$file") == '[keyring]' ]] || continue

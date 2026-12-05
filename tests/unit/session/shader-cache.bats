@@ -109,6 +109,29 @@ mode() { stat -c %a -- "$1"; }
   [ "$output" = "$FOLDER" ]
 }
 
+@test "--check makes, changes and prints nothing, and says only why the folder is refused (nova doctor asks so)" {
+  run "$HELPER" --check
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+  [ ! -e "$HOME/.local" ]
+  # A folder others can read would be made the user's alone: not here.
+  mkdir -p "$FOLDER"
+  chmod 755 "$FOLDER"
+  run "$HELPER" --check
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+  [ "$(mode "$FOLDER")" = 755 ]
+  rmdir "$FOLDER"
+  ln -s "$SCRATCH" "$FOLDER"
+  run "$HELPER" --check
+  [ "$status" -eq 1 ]
+  [ "$output" = "$FOLDER is a link" ]
+  [ ! -e "$SCRATCH/calls" ]
+  run "$HELPER" --checks
+  [ "$status" -eq 2 ]
+  [[ $output == "Usage: nova-session-shader-cache [--check]" ]]
+}
+
 @test "Flatpak apps keep their own shader caches: the user's override takes the session's settings out of their environment, once" {
   run "$HELPER"
   [ "$status" -eq 0 ]

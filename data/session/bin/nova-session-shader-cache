@@ -1,6 +1,7 @@
 #!/bin/bash
 
 # nova:summary=Make the session's folder for every program's compiled shaders, and print it
+# nova:args=[--check]
 # nova:hidden=true
 
 # Mesa and NVIDIA's driver keep the shaders they compile for a program in
@@ -37,12 +38,28 @@
 # override lacks one of them, so once. A value the user gave one of them
 # there for every app is theirs, and is kept.
 #
+# With --check it makes, changes and prints nothing, and says on stderr
+# only why the folder is refused, if it is, with exit 1: a folder missing
+# would be made, and one others can read made the user's alone (nova
+# doctor asks so).
+#
 # NOVA_FLATPAK is for tests.
 
 set -euo pipefail
 
+check=0
+case $#:${1:-} in
+  0:) ;;
+  1:--check) check=1 ;;
+  *) echo "Usage: nova-session-shader-cache [--check]" >&2; exit 2 ;;
+esac
+
 refuse() { # why
-  echo "nova-session-shader-cache: $1: no program of the session keeps compiled shaders" >&2
+  if ((check)); then
+    printf '%s\n' "$1" >&2
+  else
+    echo "nova-session-shader-cache: $1: no program of the session keeps compiled shaders" >&2
+  fi
   exit 1
 }
 
@@ -101,6 +118,8 @@ for ((i = 0; i < ${#parts[@]}; i++)); do
   at+=/${parts[i]}
   last=$((i + 1 == ${#parts[@]}))
   if [[ ! -e $at && ! -L $at ]]; then
+    # Asked alone: it and what is below it would be made.
+    ((!check)) || exit 0
     if ((last)); then mode=700; else mode=755; fi
     # One made meanwhile is looked at below as any other.
     mkdir -m "$mode" -- "$at" 2>/dev/null || [[ -e $at || -L $at ]] || refuse "$at cannot be made"
@@ -115,10 +134,11 @@ for ((i = 0; i < ${#parts[@]}; i++)); do
   if ((bits & 8#002)) || ((bits & 8#020 && group != gid)); then
     refuse "$at can be written by others"
   fi
-  if ((last && (bits & 8#077))); then
+  if ((last && (bits & 8#077) && !check)); then
     chmod 700 -- "$at" 2>/dev/null || refuse "$at cannot be made the user's alone"
   fi
 done
 
+if ((check)); then exit 0; fi
 flatpak_apps_keep_their_own
 printf '%s\n' "$folder"

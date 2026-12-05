@@ -64,6 +64,8 @@ setup() {
   stub nova-flatpak-gl 'exit 0'
   # No modprobe settings, rather than this computer's own.
   stub modprobe 'exit 0'
+  # The session's shader folder taken, rather than this computer's own.
+  stub nova-session-shader-cache 'exit 0'
   export NOVA_NTSYNC=$SCRATCH/ntsync
   touch "$NOVA_NTSYNC"
   export PATH="$SCRATCH/bin:$PATH"
@@ -331,6 +333,26 @@ doctor() { "$REPO_ROOT/src/cli/bin/nova-doctor" "$@"; }
   stub nova-shell 'echo ok'
   WAYLAND_DISPLAY=wayland-1 run doctor
   [[ $output == *"ok    the shell is running"* ]]
+}
+
+@test "a session whose shader folder is refused warns that no program keeps the shaders it compiles, and nothing is made" {
+  # The session's helper itself, with the state folder in the home, as the
+  # session has it.
+  cp "$REPO_ROOT/data/session/bin/nova-session-shader-cache" "$SCRATCH/bin/"
+  export XDG_STATE_HOME="$HOME/.local/state"
+  run doctor
+  [ "$status" -eq 0 ]
+  [[ $output != *"shaders"* ]]
+  [ ! -e "$XDG_STATE_HOME" ]
+  # ~/.local/state/nova a link, which the helper refuses at the next login.
+  mkdir -p "$XDG_STATE_HOME" "$SCRATCH/elsewhere"
+  ln -s "$SCRATCH/elsewhere" "$XDG_STATE_HOME/nova"
+  run doctor
+  [ "$status" -eq 0 ]
+  [[ $output == *"warn  no program of your session keeps the shaders it compiles, so games and apps compile them again at every start: $XDG_STATE_HOME/nova is a link"$'\n'"      Once that is put right, they are kept from the next login."* ]]
+  [ -z "$(ls -A "$SCRATCH/elsewhere")" ]
+  run doctor --json
+  [ "$(jq -r '.[] | select(.what | startswith("no program of your session")) | .level' <<<"$output")" = warn ]
 }
 
 @test "Hyprland's config errors are named inside a session" {
