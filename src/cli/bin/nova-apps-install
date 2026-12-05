@@ -536,15 +536,20 @@ printable() { local LC_ALL=C; [[ $1 =~ ^[[:print:]]{1,2048}$ ]]; }
 # computer nothing), from the recipe commit approved here, and the line it
 # lists it with: "built <app> <commit> <file>", its file in root's folder for
 # this account, or "held" (the recipe changed again since), "failed" or
-# "unreachable". pkexec hands on no environment, so the proxy variables go
-# on its stdin, never on its command line, which every account reads in
-# /proc and pkexec writes to the journal. The build's output goes to stderr.
+# "unreachable". It names this process, pkexec's parent, so that it builds
+# nothing for a caller that is gone (--caller); pkexec hands on no
+# environment, so the proxy variables go on its stdin, never on its command
+# line, which every account reads in /proc and pkexec writes to the journal.
+# The build's output goes to stderr.
 built_apart() { # app commit
-  local name line proxies=''
+  local name me line proxies=''
   for name in http_proxy https_proxy all_proxy no_proxy HTTP_PROXY HTTPS_PROXY ALL_PROXY NO_PROXY; do
     ! printable "${!name:-}" || proxies+="$name=${!name}"$'\n'
   done
-  line=$(pkexec "$BUILDER" "$1" --commit "$2" --proxies <<<"$proxies") || true
+  me=$BASHPID
+  pkexec "$BUILDER" "$1" --commit "$2" --caller "$me" --proxies <<<"$proxies" >"$work/built-$1" &
+  wait "$!" || true
+  line=$(<"$work/built-$1")
   if [[ $line =~ ^built\ $1\ $2\ /[^[:space:]]+$ || $line =~ ^(held|failed|unreachable)\ $1$ ]]; then
     printf '%s\n' "$line"
   else

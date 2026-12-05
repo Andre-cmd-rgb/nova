@@ -54,12 +54,15 @@ case ${BUILT:-built} in
 esac
 STUB
   # systemctl: said, and a stop is what ends a build that hangs. No unit is
-  # left running, unless $SCRATCH/left says.
+  # left running, unless $SCRATCH/left says; asked, it waits for
+  # $SCRATCH/go where $SCRATCH/slow says.
   cat >"$SCRATCH/bin/systemctl" <<'STUB'
 #!/bin/bash
 echo "systemctl $*" >>"$CALLS"
 case $1 in
-  --quiet) [[ -e $SCRATCH/left ]] ;;
+  --quiet)
+    [[ ! -e $SCRATCH/slow ]] || { : >"$SCRATCH/asked"; until [[ -e $SCRATCH/go ]]; do /usr/bin/sleep 0.1; done; }
+    [[ -e $SCRATCH/left ]] ;;
   stop) : >"$SCRATCH/stopped" ;;
 esac
 STUB
@@ -79,12 +82,17 @@ teardown() {
 
 builder() { "$REPO_ROOT/src/apps/bin/nova-apps-build" "$@"; }
 
+# As an account asks, through pkexec, which runs it in its own process: for
+# account $AS (1000 unless said), naming the process that runs pkexec, its
+# parent.
+as_account() { PKEXEC_UID=${AS:-1000} bash -c '"$0" "$@" --caller "$$"; exit $?' "$REPO_ROOT/src/apps/bin/nova-apps-build" "$@"; }
+
 # The words systemd-run was given, a line each.
 unit_has() { grep -qxF -- "$1" "$UNIT_WORDS"; }
 
 @test "an account's build: a user of its own, the recipe commit it approved, its proxy alone, and the package's line" {
   local value='http://a"b$c\d`e@proxy.lan:3128'
-  PKEXEC_UID=1000 run --separate-stderr builder google-chrome --commit "$COMMIT" --proxies <<EOF
+  run --separate-stderr as_account google-chrome --commit "$COMMIT" --proxies <<EOF
 https_proxy=http://user:p%40ss@proxy.lan:3128
 no_proxy=localhost, .lan
 
@@ -144,22 +152,26 @@ HTTP_PROXY="http://a\"b\$c\\d\`e@proxy.lan:3128"' ]
     [ "$status" -eq 2 ]
     [[ $output == *"Usage: nova-apps-build"* ]]
   done <<EOF
-google-chrome
-google-chrome --keep --commit $COMMIT
-google-chrome --wipe
-google-chrome --commit $COMMIT --wipe
-google-chrome --commit ${COMMIT:0:12}
-google-chrome --commit "$COMMIT; rm -rf /"
-pacman --commit $COMMIT
-'google-chrome visual-studio-code-bin' --commit $COMMIT
-google-chrome --commit $COMMIT --proxy http_proxy=http://proxy.lan:3128
-google-chrome --commit $COMMIT --build /tmp
+google-chrome --caller 1
+google-chrome --commit $COMMIT
+google-chrome --keep --commit $COMMIT --caller 1
+google-chrome --wipe --caller 1
+google-chrome --commit $COMMIT --wipe --caller 1
+google-chrome --commit ${COMMIT:0:12} --caller 1
+google-chrome --commit "$COMMIT; rm -rf /" --caller 1
+google-chrome --commit $COMMIT --caller 0
+google-chrome --commit $COMMIT --caller 1x
+google-chrome --commit $COMMIT --caller ''
+pacman --commit $COMMIT --caller 1
+'google-chrome visual-studio-code-bin' --commit $COMMIT --caller 1
+google-chrome --commit $COMMIT --caller 1 --proxy http_proxy=http://proxy.lan:3128
+google-chrome --commit $COMMIT --caller 1 --build /tmp
 EOF
-  PKEXEC_UID=root run builder google-chrome --commit "$COMMIT"
+  PKEXEC_UID=root run builder google-chrome --commit "$COMMIT" --caller 1
   [ "$status" -eq 2 ]
   # The proxy, on stdin: one of its names, and a printable value.
   while IFS= read -r bad; do
-    PKEXEC_UID=1000 run builder google-chrome --commit "$COMMIT" --proxies <<<"$bad"
+    run as_account google-chrome --commit "$COMMIT" --proxies <<<"$bad"
     [ "$status" -eq 2 ]
     [[ $output == *"Usage: nova-apps-build"* ]]
   done <<'EOF'
@@ -170,9 +182,9 @@ http_proxy=
 http_proxy
 http_proxy=a	b
 EOF
-  PKEXEC_UID=1000 run builder google-chrome --commit "$COMMIT" --proxies < <(printf 'http_proxy=a\nExecStartPre=/bin/sh\n')
+  run as_account google-chrome --commit "$COMMIT" --proxies < <(printf 'http_proxy=a\nExecStartPre=/bin/sh\n')
   [ "$status" -eq 2 ]
-  PKEXEC_UID=1000 run builder google-chrome --commit "$COMMIT" --proxies < <(printf 'http_proxy=%s\n' "$(printf 'x%.0s' {1..2049})")
+  run as_account google-chrome --commit "$COMMIT" --proxies < <(printf 'http_proxy=%s\n' "$(printf 'x%.0s' {1..2049})")
   [ "$status" -eq 2 ]
   [ ! -e "$UNIT_WORDS" ]
   [ ! -s "$CALLS" ]
@@ -189,7 +201,7 @@ EOF
 
 @test "the result: held, failed and unreachable as the build said; a package outside the app's folder, another app's, a link or of another commit is none" {
   local beside
-  BUILT=held PKEXEC_UID=1000 run --separate-stderr builder google-chrome --commit "$COMMIT"
+  BUILT=held run --separate-stderr as_account google-chrome --commit "$COMMIT"
   [ "$status" -eq 1 ]
   [ "$output" = "held google-chrome" ]
   BUILT="unreachable google-chrome" run --separate-stderr builder google-chrome --commit "$COMMIT"
@@ -304,7 +316,7 @@ STUB
   [ ! -s "$CALLS" ]
   # An account's build makes its own, and the downloads go after it; root's
   # package stays.
-  PKEXEC_UID=1000 run --separate-stderr builder google-chrome --commit "$COMMIT"
+  run --separate-stderr as_account google-chrome --commit "$COMMIT"
   [ "$status" -eq 0 ]
   grep -qx systemd-run "$CALLS"
   [ -z "$(ls -A "$REAL")" ]
@@ -336,24 +348,24 @@ STUB
   [ ! -e "$planted" ]
   # Nor one in another account's folder: root's alone.
   rm -r "$NOVA_APPS_BUILT_DIR/root"
-  PKEXEC_UID=1000 run --separate-stderr builder google-chrome --commit "$COMMIT"
+  run --separate-stderr as_account google-chrome --commit "$COMMIT"
   : >"$CALLS"
   run --separate-stderr builder google-chrome --keep
   grep -qx systemd-run "$CALLS"
 }
 
 @test "a build for one account leaves the package another's build made as it was" {
-  MARK=ada PKEXEC_UID=1001 run --separate-stderr builder google-chrome --commit "$COMMIT"
+  MARK=ada AS=1001 run --separate-stderr as_account google-chrome --commit "$COMMIT"
   [ "$status" -eq 0 ]
   local ada=$NOVA_APPS_BUILT_DIR/1001/google-chrome/google-chrome-142.0-1-x86_64.pkg.tar
   [ "$output" = "built google-chrome $COMMIT $ada" ]
-  MARK=bob PKEXEC_UID=1002 run --separate-stderr builder google-chrome --commit "$COMMIT"
+  MARK=bob AS=1002 run --separate-stderr as_account google-chrome --commit "$COMMIT"
   [ "$status" -eq 0 ]
   [ "$output" = "built google-chrome $COMMIT $NOVA_APPS_BUILT_DIR/1002/google-chrome/google-chrome-142.0-1-x86_64.pkg.tar" ]
   [ "$(cat "$ada")" = ada ]
   [ "$(cat "$NOVA_APPS_BUILT_DIR/1002/google-chrome/google-chrome-142.0-1-x86_64.pkg.tar")" = bob ]
   # The same account's next build replaces its own.
-  MARK=ada2 PKEXEC_UID=1001 run --separate-stderr builder google-chrome --commit "$COMMIT"
+  MARK=ada2 AS=1001 run --separate-stderr as_account google-chrome --commit "$COMMIT"
   [ "$(cat "$ada")" = ada2 ]
 }
 
@@ -361,7 +373,7 @@ STUB
   mkdir -p "$REAL/.local/state/nova/aur" "$REAL/visual-studio-code-bin"
   echo "google-chrome $COMMIT" >"$REAL/.local/state/nova/aur/google-chrome"
   : >"$REAL/visual-studio-code-bin/visual-studio-code-bin-1.142.0-1-x86_64.pkg.tar"
-  PKEXEC_UID=1000 run --separate-stderr builder google-chrome --commit "$COMMIT"
+  run --separate-stderr as_account google-chrome --commit "$COMMIT"
   [ "$status" -eq 0 ]
   [ ! -s "$SCRATCH/found" ]
   [ -z "$(ls -A "$REAL")" ]
@@ -372,7 +384,7 @@ STUB
 # given up after its five tries.
 @test "the lock, and the proxy's file, are root's alone" {
   umask 022
-  PKEXEC_UID=1000 run --separate-stderr builder google-chrome --commit "$COMMIT" --proxies <<<"https_proxy=http://proxy.lan:3128"
+  run --separate-stderr as_account google-chrome --commit "$COMMIT" --proxies <<<"https_proxy=http://proxy.lan:3128"
   [ "$status" -eq 0 ]
   [ "$(stat -c %a "$NOVA_APPS_BUILD_RUN")" = 700 ]
   [ "$(stat -c %a "$NOVA_APPS_BUILD_RUN/lock")" = 600 ]
@@ -381,6 +393,43 @@ STUB
   chmod 755 "$NOVA_APPS_BUILD_RUN"
   run --separate-stderr builder google-chrome
   [ "$(stat -c %a "$NOVA_APPS_BUILD_RUN")" = 700 ]
+}
+
+# review192: the caller was read as the process this began under. One that
+# ended while pkexec asked polkit (nova update's Stop, Ctrl+C) left this to
+# systemd's user manager, which it then took for its caller: the build ran
+# its hour, holding the lock.
+@test "a caller gone before this began has nothing built; nor has one that is not its parent" {
+  local other
+  run --separate-stderr env PKEXEC_UID=1000 bash -c '"$0" "$@"; exit $?' "$REPO_ROOT/src/apps/bin/nova-apps-build" google-chrome --commit "$COMMIT" --caller 999999999
+  [ "$status" -eq 1 ]
+  [ "$output" = "failed google-chrome" ]
+  [[ $stderr == *"the build's caller is gone: nothing is built"* ]]
+  sleep 30 &
+  other=$!
+  run --separate-stderr env PKEXEC_UID=1000 bash -c '"$0" "$@"; exit $?' "$REPO_ROOT/src/apps/bin/nova-apps-build" google-chrome --commit "$COMMIT" --caller "$other"
+  kill "$other"
+  [ "$status" -eq 1 ]
+  [ "$output" = "failed google-chrome" ]
+  [ ! -s "$CALLS" ]
+  [ ! -e "$NOVA_APPS_BUILD_RUN" ]
+}
+
+# review192: a TERM between the trap and systemd-run was let pass, and the
+# build began anyway.
+@test "told to end before the build began, it begins none" {
+  touch "$SCRATCH/slow"
+  "$REPO_ROOT/src/apps/bin/nova-apps-build" google-chrome >"$SCRATCH/out" 2>&1 &
+  HELPER_PID=$!
+  for _ in $(seq 100); do [[ -e $SCRATCH/asked ]] && break; sleep 0.1; done
+  [ -e "$SCRATCH/asked" ]
+  kill -TERM "$HELPER_PID"
+  touch "$SCRATCH/go"
+  local status=0
+  wait "$HELPER_PID" || status=$?
+  [ "$status" -eq 1 ]
+  [ "$(tail -n 1 "$SCRATCH/out")" = "failed google-chrome" ]
+  fails grep -qx systemd-run "$CALLS"
 }
 
 @test "the person at the computer has one built without a password; anyone else is asked for an administrator's" {

@@ -3,7 +3,7 @@
 # exists for the build alone, for nova update, the App Center and
 # nova-browser-install.
 #
-#   nova-apps-build <app> --commit <commit> [--proxies]
+#   nova-apps-build <app> --commit <commit> --caller <pid> [--proxies]
 #                         an account's build, through pkexec: that recipe
 #                         commit, which the account read and approved
 #   nova-apps-build <app> [--commit <commit>] [--keep | --wipe]
@@ -41,12 +41,13 @@
 # The account names the recipe commit it read and approved, the change
 # reviewed in the terminal or the App Center as before; the build clones the
 # recipe anew and builds it only at that commit (nova apps install's
-# --approve): a recipe that changed again since is held. Its proxy
-# variables come on stdin, a line each (--proxies), which pkexec does not
-# hand on: they go to the build in a file only root reads (EnvironmentFile),
-# never on a command line, in the journal or in the unit's settings, where
-# every account could read a proxy's password. A proxy cannot change what
-# TLS and the recipe's checksums check.
+# --approve): a recipe that changed again since is held. It names itself
+# (--caller, the process pkexec runs this for), and its proxy variables come
+# on stdin, a line each (--proxies), which pkexec does not hand on: they go
+# to the build in a file only root reads (EnvironmentFile), never on a
+# command line, in the journal or in the unit's settings, where every
+# account could read a proxy's password. A proxy cannot change what TLS and
+# the recipe's checksums check.
 #
 # It prints one line, as nova apps install --build lists an app: "built <app>
 # <commit> <file>", "held <app>", "failed <app>" or "unreachable <app>"; the
@@ -55,7 +56,8 @@
 # (/run/nova-apps-build, 0700). The caller gone (nova update's Stop or its
 # watch of a silent build, Ctrl+C, a closed terminal: they end the account's
 # processes, and their signal cannot reach this, root's), the build is
-# stopped within a second, as it is when this is.
+# stopped within a second, as it is when this is told to end; a caller gone
+# before this began, while pkexec asked polkit, has nothing built.
 #
 # The package waits in root's folder until the next build for the same
 # account and app, or a day after it last changed (systemd-tmpfiles,
@@ -87,14 +89,14 @@ UNIT=nova-apps-build.service
 say() { printf 'nova-apps-build: %s\n' "$*" >&2; }
 
 usage() {
-  echo "Usage: nova-apps-build <app> --commit <commit> [--proxies]" >&2
+  echo "Usage: nova-apps-build <app> --commit <commit> --caller <pid> [--proxies]" >&2
   echo "       nova-apps-build <app> [--commit <commit>] [--keep | --wipe]" >&2
   exit 2
 }
 
 ((EUID == 0)) || [[ -n ${NOVA_APPS_BUILD_DIR:-} ]] || { say "this runs as root: nova update and the App Center ask for it"; exit 1; }
 
-app=${1:-} commit='' keep=0 wipe=0 read_proxies=0
+app=${1:-} commit='' caller='' keep=0 wipe=0 read_proxies=0
 case $app in
   google-chrome | visual-studio-code-bin) shift ;;
   *) usage ;;
@@ -103,6 +105,7 @@ esac
 while (($#)); do
   case $1 in
     --commit) [[ ${2:-} =~ ^[0-9a-f]{40,64}$ ]] || usage; commit=$2; shift ;;
+    --caller) [[ ${2:-} =~ ^[1-9][0-9]{0,9}$ ]] || usage; caller=$2; shift ;;
     --proxies) read_proxies=1 ;;
     --keep) keep=1 ;;
     --wipe) wipe=1 ;;
@@ -113,9 +116,10 @@ done
 ((keep + wipe < 2)) && [[ -z $commit || $wipe == 0 ]] || usage
 # Whose the package is: the account's that asked through pkexec, or root's.
 who=root
-# An account: one build, of the commit it approved, and nothing else.
+# An account: one build, of the commit it approved, for the process it
+# names, and nothing else.
 if [[ -n ${PKEXEC_UID:-} ]]; then
-  [[ $PKEXEC_UID =~ ^[0-9]{1,10}$ && -n $commit ]] && ((keep + wipe == 0)) || usage
+  [[ $PKEXEC_UID =~ ^[0-9]{1,10}$ && -n $commit && -n $caller ]] && ((keep + wipe == 0)) || usage
   who=$PKEXEC_UID
 fi
 
@@ -136,6 +140,17 @@ if ((read_proxies)); then
     [[ -z $line ]] || proxy "$line" || usage
     ((${#proxies[@]} <= 8)) || usage
   done
+fi
+
+# The process this runs for: its parent, now. Asked for by an account, the
+# one it named: a caller gone already, while pkexec asked polkit, left this
+# to another (systemd's user manager, or init), and nothing is built for it.
+parent_now() { ps -o ppid= -p "$$" | tr -d ' '; }
+parent=$(parent_now)
+if [[ -n $caller && $parent != "$caller" ]]; then
+  say "the build's caller is gone: nothing is built"
+  echo "failed $app"
+  exit 1
 fi
 
 mkdir -p "$RUN"
@@ -243,14 +258,11 @@ if ((keep)) && line=$(kept_line); then
   exit 0
 fi
 
-# The build, stopped once its caller is gone, or this is told to end.
-build_pid='' stopped=0 parent=$PPID
-stop() {
-  [[ -n $build_pid ]] && ((!stopped)) || return 0
-  stopped=1
-  systemctl stop "$UNIT" >/dev/null 2>&1 || true
-}
-trap stop TERM INT HUP
+# The build, stopped once its caller is gone, or this is told to end: from
+# then on, at each look, until the unit is gone, and before it starts, so
+# that a signal that comes before systemd-run makes the unit stops it too.
+build_pid='' stopping=0
+trap 'stopping=1' TERM INT HUP
 
 # One left running by a run of this that was killed outright (a logout
 # ended its service): this holds the lock, so no other run owns it.
@@ -269,6 +281,12 @@ if ((${#proxies[@]})); then
 fi
 approve=()
 [[ -z $commit ]] || approve=(--approve "$app=$commit")
+if ((stopping)) || [[ $(parent_now) != "$parent" ]]; then
+  rm -f -- "$envfile"
+  say "told to end before the build began: nothing is built"
+  echo "failed $app"
+  exit 1
+fi
 say "building $app from its AUR recipe, as a user of its own"
 # Its HOME is the folder, which makepkg needs no other: nova apps install
 # gives git and makepkg a home of their own in it. It builds there, on disk,
@@ -286,14 +304,15 @@ build_pid=$!
 # Its caller's processes are the account's, which this outlives: their end
 # reaches this as a new parent, not as a signal.
 while kill -0 "$build_pid" 2>/dev/null; do
-  (($(ps -o ppid= -p "$$") == parent)) || stop
+  [[ $(parent_now) == "$parent" ]] || stopping=1
+  ((!stopping)) || systemctl stop "$UNIT" >/dev/null 2>&1 || true
   sleep 1 || true
 done
 wait "$build_pid" 2>/dev/null || true
 rm -f -- "$envfile"
 
 line="failed $app"
-if line=$(result_line); then
+if ((!stopping)) && line=$(result_line); then
   [[ $line != built* ]] || line=$(deliver "$line") || line="failed $app"
 else
   line="failed $app"

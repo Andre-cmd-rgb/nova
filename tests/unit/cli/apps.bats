@@ -42,13 +42,14 @@ setup() {
   export PATH="$SCRATCH/bin:$PATH"
 }
 
-# The build user's half, for --build: pkexec runs nova-apps-build itself, as
-# this account, with an environment of pkexec's own (the caller's ID, a
-# PATH of its own) and the helper's seams, its folder linked into private/
-# as systemd links a DynamicUser's; systemd-run runs the build in place,
-# with what it is told to set and the environment file it is given, read as
-# systemd reads one, and nothing else, the AUR this test's. The package ends
-# in root's folder for this account (BUILT_IN).
+# The build user's half, for --build: pkexec runs nova-apps-build itself, in
+# its own process, as this account, with an environment of pkexec's own
+# (the caller's ID, a PATH of its own) and the helper's seams, the build's
+# folder linked into private/ as systemd links a DynamicUser's; systemd-run
+# runs the build in place, with what it is told to set and the environment
+# file it is given, read as systemd reads one, and nothing else, the AUR
+# this test's. The package ends in root's folder for this account
+# (BUILT_IN).
 build_user() {
   export NOVA_APPS_BUILD=$REPO_ROOT/src/apps/bin/nova-apps-build
   BUILT_IN=$SCRATCH/var/cache/nova-apps-built/$(id -u)
@@ -957,10 +958,10 @@ build_stub() {
   [ "$(built)" = "built google-chrome" ]
   fails grep -q "the account's makepkg ran" "$CALLS"
   fails grep -q "BASH_ENV ran in .* with HOME=$SCRATCH/var/cache" "$CALLS"
-  # Asked of the build user's helper: that app at the commit read here, and
-  # the proxy on its stdin, which pkexec hands on no environment: on no
-  # command line, nor in the unit's settings.
-  grep -qE "^pkexec $NOVA_APPS_BUILD google-chrome --commit $commit --proxies\$" "$CALLS"
+  # Asked of the build user's helper: that app at the commit read here, for
+  # this process, and the proxy on its stdin, which pkexec hands on no
+  # environment: on no command line, nor in the unit's settings.
+  grep -qE "^pkexec $NOVA_APPS_BUILD google-chrome --commit $commit --caller [0-9]+ --proxies\$" "$CALLS"
   fails grep -q 'proxy\.lan' "$CALLS" "$SCRATCH/unit"
   fails grep -q -- '--setenv=BASH_ENV' "$SCRATCH/unit"
   # The build had it, as the account set it.
