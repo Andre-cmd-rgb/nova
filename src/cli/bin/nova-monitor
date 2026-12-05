@@ -243,10 +243,14 @@ cmd_set() {
   key=$(key_of "$live" "$name")
   candidate=$(saved)
   entry=$(jq -c --arg key "$key" '.[$key] // empty' <<<"$candidate")
-  # A display switched off since it was plugged in has no settings of its
-  # own to come back with: it comes back as monitors.lua's catch-all would.
+  # A display switched off since it was plugged in (the bar's Display menu)
+  # has no settings of its own to come back with: it comes back as its rules
+  # have it, at its best refresh and scale (data/hypr/displays.lua, as the
+  # bar's switch does), with nothing kept and nothing to keep.
   if [[ -z $entry && $setting == on ]]; then
-    entry=$(jq -nc --arg name "$name" '{name: $name, mode: "preferred", position: "auto", scale: "auto", transform: 0}')
+    hyprctl eval "if nova and nova.displays and nova.displays.switch then nova.displays.switch(\"$name\", true) else hl.monitor({ output = \"$name\", disabled = false, mode = \"preferred\", position = \"auto\", scale = \"auto\" }) end" >/dev/null ||
+      die "Hyprland did not take the change"
+    return 0
   fi
   [[ -n $entry ]] || entry=$(entry_now "$live" "$name")
   case $setting in
