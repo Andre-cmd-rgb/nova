@@ -78,9 +78,9 @@ function apps(state, status, missing) {
   return { detail: "Not installed", action: "install" }
 }
 
-// The wordmark's pixels, from the text of it that the stick's screens and
-// the screensaver show (theme/wordmark/nova.txt: two pixel rows to a line,
-// ▀ the upper, ▄ the lower, █ both), as runs along each pixel row:
+// The wordmark's pixels, from the text of it that the stick's screens show
+// too (theme/wordmark/nova.txt: two pixel rows to a line, ▀ the upper, ▄ the
+// lower, █ both), as runs along each pixel row:
 // { columns, rows, runs: [{ x, y, length, spark }] }. The spark is the star
 // above the a, right of where the letters end on the bottom row; the
 // wordmark background draws it in the accent.
