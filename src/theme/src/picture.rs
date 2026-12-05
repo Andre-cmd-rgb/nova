@@ -44,7 +44,7 @@ use std::path::{Component, Path, PathBuf};
 use std::process;
 
 use crate::error::{bail, Context, Error, Result};
-use crate::kind::{kind, shows_as_itself, HEAD, MOST};
+use crate::kind::{as_shown, kind, HEAD, MOST};
 use crate::paths::Paths;
 
 /// The longest name a file may have on Linux's file systems, in bytes.
@@ -621,11 +621,11 @@ impl Picture {
 
     /// The name its copy takes: its own, what is not UTF-8 in it as � (as
     /// the portal's card said it), without what would not show as itself
-    /// (kind.rs's rule, the card's: a line break or a terminal's escape
-    /// would break a listing, a mark that turns text around shows a name
-    /// ending in "gpj.exe" as "exe.jpg"), a space of another kind made a
-    /// space, unless that leaves it hidden or empty; cut so that
-    /// "name (9999).ext" still fits.
+    /// (kind.rs's as_shown(), the card's rule: a terminal's escape would
+    /// break a listing, a mark that turns text around shows a name ending in
+    /// "gpj.exe" as "exe.jpg"), a space of another kind (a line break, a
+    /// no-break space) made a space, unless that leaves it hidden or empty;
+    /// cut so that "name (9999).ext" still fits.
     fn name(&self) -> (String, String) {
         let own = self
             .asked
@@ -633,11 +633,7 @@ impl Picture {
             .map(|n| {
                 n.to_string_lossy()
                     .chars()
-                    .filter_map(|c| match c {
-                        c if shows_as_itself(c) => Some(c),
-                        c if c.is_whitespace() => Some(' '),
-                        _ => None,
-                    })
+                    .filter_map(as_shown)
                     .collect::<String>()
             })
             .filter(|n| !n.is_empty() && !n.starts_with('.'));

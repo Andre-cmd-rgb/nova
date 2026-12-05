@@ -20,8 +20,9 @@
 //! does (nova-theme's kind.rs, built in here), or no card asks about it, so
 //! that an app learns nothing of what else is there. The card says the folder
 //! the file opened is really in (read from the open file, not from the app's
-//! words) and its name, each with what would not show as itself (a line
-//! break, a mark that turns text around) shown as �. Then that open file,
+//! words) and its name, each with a space of another kind (a no-break
+//! space, a line break) as a space and what else would not show as itself (a
+//! terminal's escape, a mark that turns text around) as �. Then that open file,
 //! and no other, is copied into ~/Pictures/Wallpapers and set from there
 //! (`nova-theme bg add --set --no-symlinks --stdin`, given it as its
 //! standard input): the file an app hands over may be a download or a
@@ -339,21 +340,16 @@ fn open_within(
     opened.recv_timeout(limit).ok().flatten()
 }
 
-/// <text> as the card shows it: what would not show as itself (a line break
-/// or another control character, a mark that turns text around, a zero
-/// width) as �, and, longer than <head> and <tail>, cut in the middle to
+/// <text> as the card shows it: a space of another kind (a no-break space,
+/// a line break) as a space, as a copy's name has it, and what else would
+/// not show as itself (a control character, a mark that turns text around, a
+/// zero width) as � (kind.rs's as_shown()), and, longer than <head> and <tail>, cut in the middle to
 /// them, … between. Lengths are in UTF-16 units, as the shell counts the 300
 /// it shows: a character past U+FFFF (an emoji, 𝐀) is two.
 fn shown(text: &str, head: usize, tail: usize) -> String {
     let chars: Vec<char> = text
         .chars()
-        .map(|c| {
-            if kind::shows_as_itself(c) {
-                c
-            } else {
-                '\u{FFFD}'
-            }
-        })
+        .map(|c| kind::as_shown(c).unwrap_or('\u{FFFD}'))
         .collect();
     if chars.iter().map(|c| c.len_utf16()).sum::<usize>() <= head + tail + 1 {
         return chars.into_iter().collect();
@@ -725,14 +721,20 @@ mod tests {
             text("/home/annex/sea.jpg", "Photos"),
             "“Photos” asks to use a picture in /home/annex as the background: “sea.jpg”."
         );
-        // A line break, a terminal's escape, a mark that turns the text
-        // around and a zero width are shown, as �.
+        // A terminal's escape, a mark that turns the text around and a zero
+        // width are shown, as �; a line break as a space.
         assert_eq!(
             text(
                 "/tmp/a\nb/\u{1b}]0;x\u{7}\u{202e}gpj.exe\u{200b}.jpg",
                 "Ph\notos"
             ),
-            "“Ph�otos” asks to use a picture in /tmp/a�b as the background: “�]0;x��gpj.exe�.jpg”."
+            "“Ph otos” asks to use a picture in /tmp/a b as the background: “�]0;x��gpj.exe�.jpg”."
+        );
+        // A macOS screenshot's no-break spaces as spaces, as its copy is
+        // named (recheck158: "1.00.00�PM").
+        assert_eq!(
+            text("/home/ann/Shot at 1.00.00\u{202f}PM\u{a0}x.png", "Photos"),
+            "“Photos” asks to use a picture in ~ as the background: “Shot at 1.00.00 PM x.png”."
         );
         // The folder's start, where it is from, and its end; the name's
         // start and its end, the kind of file.
