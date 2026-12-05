@@ -17,6 +17,9 @@ hl.env("__GLX_VENDOR_LIBRARY_NAME", "mesa")
 -- with Nova's Hyprland (opaque-region-surface-size.patch), and only a buffer
 -- of the panel's own size: Chrome at a text size other than the default
 -- draws a pixel or two more (docs/hardware/thinkpad-p1-gen4i.md, fact 58).
+-- A monitor on the NVIDIA card's ports gets none, from Nova's Hyprland itself
+-- (direct-scanout-own-card.patch): a window's buffer copied to that card
+-- flashed pink there (fact 63).
 hl.config({ render = { direct_scanout = 1 } })
 
 -- The 16" 3840x2400 panel at 2x. A rule naming the output wins over the

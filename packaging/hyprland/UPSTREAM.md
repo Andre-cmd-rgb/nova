@@ -422,3 +422,22 @@ aquamarine 0.16 takes a `logFunction` beside the connection, and uses it instead
 The log above, replayed through `isAquamarineEventLine()`: 114,619 lines left out, 439 kept, among them every `drm:`, `udev:` and `libinput:` line, every line of libinput's about a device (a USB dongle and a Bluetooth headset removed, the dongle added, the discrete GPU's HDMI audio as it woke) and every warning and error.
 
 In a nested Hyprland (the Wayland backend, as a window of a headless labwc, on an Intel Tiger Lake iGPU) with `debug:disable_time` off, as two outputs are added and removed (`hyprctl output create headless`, `output create wayland`, `output remove`): with `debug:disable_logs` on, as by default, then off, then on with `AQ_TRACE=1`, the same aquamarine lines as without the patch each time, 355 up to the first frame and 66 after it, and its trace lines with `AQ_TRACE`. The time to the first frame is the same within the noise. The nested backend reports no libinput events and imports no cursor buffer, so the lines left out are not in it: before posting, check on the ThinkPad P1 that, after a minute of the touchpad and the cursor over windows, the log has no `[libinput]` line at debug for an event and no `Cursor buffer imported` after the first frame, that plugging a display in or out adds aquamarine's `drm:` lines, and that a USB keyboard unplugged adds libinput's `device removed`.
+
+# No direct scanout to a second card's display
+
+`direct-scanout-own-card.patch`, a pull request of its own (it needs none of the others; Nova's `scanout-format.patch` uses the same test of a second card's display). The AI policy and the rebase on main above apply to it too.
+
+## Title
+
+monitor: block direct scanout on a secondary GPU's output
+
+## Description
+
+On a laptop whose external ports are wired to the discrete GPU (an NVIDIA card beside an Intel iGPU), Hyprland renders on the iGPU and aquamarine blits each committed buffer for an output of the discrete card (`CDRMBackend::shouldBlit()`). `isDSBlocked()` let a direct scanout through on such an output, so a fullscreen window's own buffer went to the blit in place of a frame Hyprland had drawn. A fullscreen YouTube video in Chrome flashed pink on the NVIDIA card's monitor; with `render:direct_scanout = 0` it was right, and the iGPU's own panel was right either way. `isMultiGPU()` does not tell these outputs apart, as `preferredAllocator()` is the primary allocator on every DRM backend.
+
+`isDSBlocked()` now blocks a scanout on a DRM output whose backend has a primary (`getPrimary()` not expired), with a reason of its own, `DS_BLOCK_MGPU` (the free bit 13, inside `DS_CHECKS_COUNT`), which `hyprctl monitors` names "another card's display", `MGPU` in JSON. The primary GPU's outputs keep their scanout, a single-GPU machine is unchanged, and the blit on the secondary GPU is then of Hyprland's own buffer, as for every frame without a scanout.
+
+### Tests
+
+- Built the two files the patch changes against v0.57.2 with Nova's other patches, and Nova's `tests/unit/packaging/hyprland-direct-scanout.bats` holds the reason's bit to its place in both of `hyprctl`'s lists.
+- Before posting, on the ThinkPad P1 with a monitor on a USB-C port (the NVIDIA card's) and `render:direct_scanout = 1`: a fullscreen video in Chrome shows no pink on the monitor, `hyprctl monitors` gives the monitor's `directScanoutBlockedBy` as "another card's display", and the laptop's panel still goes to direct scanout (`tools/scanout-check` on the panel alone, as for `opaque-region-surface-size.patch`).
