@@ -1,0 +1,12 @@
+[Unit]
+Description=Tell the session to look for failed Nova services
+# Started when one of the system's nova-*.service fails, and at the end of
+# each of limine-snapper-sync's runs (their OnFailure= and OnSuccess=,
+# nova-.service.d and limine-snapper-.service.d). The file it touches is
+# watched by the user's nova-doctor-services.path, whose service says what
+# failed: a user's session is no service of the system's to start.
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/touch /run/nova-doctor-services.look
+TimeoutStartSec=10s
