@@ -52,12 +52,39 @@ edit() { "$REPO_ROOT/src/cli/bin/nova-image-edit" "$@"; }
   [ -z "$(ls -A "$XDG_RUNTIME_DIR")" ]
 }
 
-@test "nothing saved, nothing moved" {
+@test "satty closed unsaved: nothing moved" {
   run edit "$SHOTS/shot.png"
   [ "$status" -eq 0 ]
   [ "$(ls "$SHOTS")" = shot.png ]
   fails grep -q '^notify' "$CALLS"
   [ -z "$(ls -A "$XDG_RUNTIME_DIR")" ]
+}
+
+# GIMP or Krita already open: the editor hands the file to its window over
+# D-Bus and ends at once, and the copy was gone before the window opened it.
+@test "an editor that ends at once and edits later: the copy is kept for it, and its edit moved in" {
+  stub gimp 'echo "gimp $*" >>"$CALLS"; (/usr/bin/sleep 1.5; [[ -f $1 ]] && echo LATER >"$1") </dev/null >/dev/null 2>&1 & exit 0'
+  run edit "$SHOTS/shot.png" gimp
+  [ "$status" -eq 0 ]
+  [ "$(cat "$SHOTS/shot-2.png")" = LATER ]
+  grep -qx "notify -- Edited image saved $SHOTS/shot-2.png --exec nautilus --select $SHOTS/shot-2.png" "$CALLS"
+  [ -z "$(ls -A "$XDG_RUNTIME_DIR")" ]
+}
+
+@test "another editor that has not saved yet: the copy is kept, waited for" {
+  stub gimp 'echo "gimp $*" >>"$CALLS"'
+  # The stubs exec, so this is its process all along.
+  "$REPO_ROOT/src/cli/bin/nova-image-edit" "$SHOTS/shot.png" gimp >"$SCRATCH/out" 2>&1 &
+  local pid=$! n alive=0 copy=''
+  for ((n = 0; n < 50; n++)); do grep -q '^gimp' "$CALLS" 2>/dev/null && break; /usr/bin/sleep 0.1; done
+  /usr/bin/sleep 1.5
+  kill -0 "$pid" 2>/dev/null && alive=1
+  copy=$(cat "$XDG_RUNTIME_DIR"/nova-image-edit.*/edit/shot.png 2>/dev/null) || true
+  kill "$pid" 2>/dev/null || true
+  wait "$pid" 2>/dev/null || true
+  [ "$alive" -eq 1 ]
+  [ "$copy" = PNG ]
+  [ "$(ls "$SHOTS")" = shot.png ]
 }
 
 # An app given Pictures that swaps the screenshot for a link before Edit is

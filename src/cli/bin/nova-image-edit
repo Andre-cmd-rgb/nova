@@ -17,8 +17,11 @@
 # link an app that may write Pictures put there (~/.bashrc, written over with
 # the picture). The image is copied as it is, never through a link
 # (cp -P, which opens it O_NOFOLLOW): one there is refused. An editor that
-# hands the file to a window it already has and ends at once leaves its
-# edits in the copy, which goes at logout.
+# hands the file to a window it already has (GIMP, Krita) ends at once and
+# edits the copy later: an editor other than satty that ends with the copy
+# as it was is waited for, the copy kept until its edit is saved, which is
+# then moved in as any other, or until logout. satty edits in the window it
+# opens here: closed unsaved, nothing was edited.
 #
 # The editor and the move after it run in a scope of their own (nova-launch),
 # so that the shell, which runs this from a notification, can restart
@@ -65,9 +68,28 @@ else
   "$editor" "$copy" || true
 fi
 
-# Nothing saved, nothing moved.
-if [[ ! -f $copy || -L $copy ]] || cmp -s -- "$copy" "$private/before"; then
-  exit 0
+# Whether an edit is saved in the copy: a file of its own, not the image.
+edited() {
+  [[ -f $copy && ! -L $copy ]] && ! cmp -s -- "$copy" "$private/before"
+}
+
+# Waits for an edit saved in the copy, written to its end: the same on two
+# looks a second apart.
+wait_for_edit() {
+  local seen='' now
+  while sleep 1; do
+    now=''
+    if edited; then now=$(stat -c '%i %s %y' -- "$copy" 2>/dev/null) || now=''; fi
+    [[ -n $now && $now == "$seen" ]] && return 0
+    seen=$now
+  done
+  return 1
+}
+
+if ! edited; then
+  # satty closed unsaved: nothing to move.
+  [[ $editor == satty ]] && exit 0
+  wait_for_edit || exit 0
 fi
 if saved=$(nova-user-dir --publish "$copy" "$folder" "$name"); then
   nova-notification-send -- "Edited image saved" "$saved" --exec nautilus --select "$saved" || true
