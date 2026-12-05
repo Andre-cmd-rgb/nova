@@ -753,7 +753,7 @@ build_stub() {
 @test "git and makepkg run with an environment of their own, none of the account's" {
   echo "google-chrome 141.0-1" >>"$INSTALLED"
   recipe elsewhere 666.0
-  local seen allowed=' PATH HOME XDG_CONFIG_HOME GIT_CONFIG_GLOBAL GIT_ATTR_SOURCE TMPDIR PKGEXT PKGDEST BUILDDIR SRCDEST LANG LC_ALL TERM GIT_TERMINAL_PROMPT http_proxy https_proxy no_proxy HTTP_PROXY HTTPS_PROXY NO_PROXY PWD OLDPWD SHLVL _ '
+  local seen allowed=' PATH HOME XDG_CONFIG_HOME GIT_CONFIG_GLOBAL GIT_ATTR_SOURCE TMPDIR PKGEXT PKGDEST BUILDDIR SRCDEST LANG LC_ALL TERM GIT_TERMINAL_PROMPT http_proxy https_proxy no_proxy all_proxy HTTP_PROXY HTTPS_PROXY NO_PROXY ALL_PROXY PWD OLDPWD SHLVL _ '
   # Each says what it was given, by name.
   stub git 'compgen -e | sed "s/^/git: /" >>"$SCRATCH/seen"; exec /usr/bin/git "$@"'
   stub makepkg 'compgen -e | sed "s/^/makepkg: /" >>"$SCRATCH/seen"
@@ -768,7 +768,8 @@ build_stub() {
   MAKEPKG_CONF=$SCRATCH/makepkg.conf BASH_ENV=$SCRATCH/bash-env \
     GIT_CONFIG_PARAMETERS="'url.$NOVA_AUR/elsewhere.git.insteadof'='$NOVA_AUR/google-chrome.git'" \
     GIT_SSH_COMMAND=false GNUPGHOME=$SCRATCH/gnupg MAKEFLAGS=-j64 CARGO_HOME=$SCRATCH/cargo \
-    TMPDIR=$XDG_CACHE_HOME GIT_TERMINAL_PROMPT=0 run apps --update --noconfirm
+    TMPDIR=$XDG_CACHE_HOME GIT_TERMINAL_PROMPT=0 all_proxy=socks5h://127.0.0.1:9 ALL_PROXY=socks5h://127.0.0.1:9 \
+    run apps --update --noconfirm
   [ "$status" -eq 0 ]
   # The recipe from the AUR's own address, as it is.
   [ "$(built)" = "built google-chrome 142.0" ]
@@ -777,6 +778,9 @@ build_stub() {
   # The empty tree's attributes, this script's own, still reach git.
   grep -q '^git: GIT_ATTR_SOURCE$' "$SCRATCH/seen"
   grep -q '^makepkg: TMPDIR$' "$SCRATCH/seen"
+  # A SOCKS proxy, the only one some set, reaches both, as http_proxy does.
+  grep -q '^git: all_proxy$' "$SCRATCH/seen"
+  grep -q '^makepkg: ALL_PROXY$' "$SCRATCH/seen"
   while read -r seen; do
     [[ $allowed == *" ${seen#*: } "* ]] || { echo "$seen"; false; }
   done <"$SCRATCH/seen"
