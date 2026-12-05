@@ -57,6 +57,29 @@ conflicts() {
   [[ $output != *picture.png* ]]
 }
 
+# git grep -I takes a file marked -diff or binary, by a .gitattributes in any
+# folder, for binary as well, and reads none of it: a text file so marked
+# could hold markers nobody sees. Only the golden pictures may be marked.
+@test "a file marked -diff or binary fails the lint, listed, whatever it holds; a golden picture so marked passes" {
+  mkdir -p "$repo/src/theme/tests/golden" "$repo/docs"
+  printf 'P6\n1 1\n255\n\x00\x00\x00' >"$repo/src/theme/tests/golden/nord.ppm"
+  printf '*.ppm binary\n' >"$repo/.gitattributes"
+  git -C "$repo" add .gitattributes src
+  run conflicts "$repo"
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+  printf 'text\n%s topic\n' '>>>>>>>' >"$repo/docs/notes.md"
+  printf 'notes.md -diff\n' >"$repo/docs/.gitattributes"
+  printf 'plain\n' >"$repo/plain.txt"
+  printf '*.ppm binary\nplain.txt binary\n' >"$repo/.gitattributes"
+  git -C "$repo" add plain.txt
+  run conflicts "$repo"
+  [ "$status" -ne 0 ]
+  [[ $output == *"docs/notes.md"* && $output == *"plain.txt"* ]]
+  [[ $output == *"files marked -diff or binary, listed above, which git grep -I does not read"* ]]
+  [[ $output != *nord.ppm* ]]
+}
+
 @test "git grep failing, out of a repository, fails the lint" {
   mkdir -p "$SCRATCH/plain"
   GIT_CEILING_DIRECTORIES=$SCRATCH run conflicts "$SCRATCH/plain"

@@ -97,6 +97,21 @@ still_named_in() { # word what file...
   [ "$status" -eq 1 ]
 }
 
+# naming reads with git grep -I, which takes a file marked -diff or binary,
+# by a .gitattributes in any folder, for binary and reads none of its words
+# (recheck158 hid AirDrop in one so marked). Only the golden pictures may
+# be; make check-conflicts holds the same.
+@test "no file but the golden pictures is marked -diff or binary, which naming would not read" {
+  local marked
+  marked=$(
+    set -o pipefail
+    git -C "$REPO_ROOT" ls-files -z --cached --others --exclude-standard |
+      git -C "$REPO_ROOT" check-attr -z --stdin diff binary | tr '\0' '\n' | paste - - - |
+      awk -F '\t' '(($2 == "diff" && $3 == "unset") || ($2 == "binary" && $3 == "set")) && $1 !~ /^src\/theme\/tests\/golden\/[^\/]*\.ppm$/ && !seen[$1]++ { print $1 }'
+  )
+  [ -z "$marked" ] || { printf 'marked -diff or binary, which naming does not read: %s\n' "$marked"; false; }
+}
+
 @test "each place allowed to name AirDrop still does" {
   still_named_in airdrop AirDrop "${AIRDROP[@]}"
 }

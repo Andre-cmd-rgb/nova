@@ -82,9 +82,19 @@ check-names:
 # never written into one, and a picture's bytes can hold the same seven
 # characters after a newline. As for check-names, git grep exits 1 for no
 # match, and above that for an error; tests/unit/tools/check-conflicts.bats
-# shows both.
+# shows both. git grep -I takes a file marked -diff or binary, by a
+# .gitattributes in any folder, for binary too, and reads none of it: only
+# the golden pictures may be so marked, and any other file so marked fails
+# here, listed (tests/unit/tools/features-gone.bats checks the same, as it
+# reads with git grep -I too).
 check-conflicts:
-	@status=0; git grep -n -I --untracked -E '^(<<<<<<<|>>>>>>>) ' || status=$$?; \
+	@git rev-parse --git-dir >/dev/null || exit $$?; \
+	hidden=$$(git ls-files -z --cached --others --exclude-standard | git check-attr -z --stdin diff binary | tr '\0' '\n' | paste - - - | \
+	  awk -F '\t' '(($$2 == "diff" && $$3 == "unset") || ($$2 == "binary" && $$3 == "set")) && $$1 !~ /^src\/theme\/tests\/golden\/[^\/]*\.ppm$$/ && !seen[$$1]++ { print $$1 }'); \
+	if [ -n "$$hidden" ]; then \
+	  printf '%s\n' "$$hidden"; echo "files marked -diff or binary, listed above, which git grep -I does not read: only the golden pictures may be" >&2; exit 1; \
+	fi; \
+	status=0; git grep -n -I --untracked -E '^(<<<<<<<|>>>>>>>) ' || status=$$?; \
 	if [ $$status -eq 0 ]; then \
 	  echo "conflict markers, listed above" >&2; exit 1; \
 	elif [ $$status -ne 1 ]; then exit $$status; fi
