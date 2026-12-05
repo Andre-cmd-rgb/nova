@@ -52,12 +52,21 @@ ShellRoot {
   // When the question on the card was held, and when it was let go.
   property double heldAt: 0
   property double freedAt: 0
+  // How many questions' first frames were drawn while they were held, and
+  // of those how many had their 0.8 s counted already as it was.
+  property int drawn: 0
+  property int early: 0
 
   Connections {
     target: prompts
     function onHeldChanged() {
       if (prompts.held) test.heldAt = Date.now()
       else test.freedAt = Date.now()
+    }
+    function onSyncedChanged() {
+      if (!prompts.synced || !prompts.held) return
+      test.drawn++
+      if (prompts.counting) test.early++
     }
   }
 
@@ -147,6 +156,8 @@ ShellRoot {
       check(yes !== null && !prompts.checking && prompts.current !== null, "nor does a click on the duty's answer")
       waiter.when(() => !prompts.held, "the question is let go", () => {
         check(test.freedAt - test.heldAt >= 750, "once it has been on screen 0.8 s (held " + (test.freedAt - test.heldAt) + " ms)")
+        check(test.drawn === 1 && test.early === 0 && !prompts.counting,
+          "the 0.8 s were counted from its first frame drawn, not from when it came")
         check(test.heard.length === 0, "nothing was answered while it was held")
         chooseAnswer()
         press(Qt.Key_Return)
@@ -285,6 +296,8 @@ ShellRoot {
       press(Qt.Key_Escape)
       waiter.when(() => test.heard.length === n + 1, "the duty hears Escape", () => {
         check(test.heard[n] === '{"type":"cancel"}', "Escape cancels")
+        check(test.drawn === 5 && test.early === 0,
+          "each of the five questions' 0.8 s were counted from its first frame drawn (" + test.early + " of " + test.drawn + " before)")
         console.log("DONE")
         Qt.quit()
       })
