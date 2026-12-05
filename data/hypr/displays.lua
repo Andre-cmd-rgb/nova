@@ -28,7 +28,7 @@
 -- a display by name is made again after it, so that those still win. This
 -- runs as the config loads, and again for each display plugged in: Hyprland
 -- has then shown it at the catch-all's mode for a moment, and switches it.
--- The rule is remembered for the next time (display-modes.lua, below), and
+-- The rule is remembered for the next time (display-modes.tsv, below), and
 -- made as the config loads, so a display seen before lights at its best at
 -- once, at the session's start too.
 
@@ -403,7 +403,7 @@ end
 -- ------------------------------------------------------- remembered modes
 
 -- The rule worked out for each display, kept from one session to the next
--- in $XDG_STATE_HOME/nova/display-modes.lua by its match, with the catch-all
+-- in $XDG_STATE_HOME/nova/display-modes.tsv by its match, with the catch-all
 -- it was worked out from, the latest first. At the end of the config, the
 -- one for each display not on yet is made before the display comes, so it
 -- lights at its best refresh and scale at once: at the session's start, when
@@ -412,8 +412,16 @@ end
 -- and switch a moment later. A display never seen before still does that,
 -- once. Kept for displays known by make, model and serial, and the laptop's
 -- panel; written only when a display's worked-out rule changes.
+--
+-- The file is data, read as text and never run: a line for each display,
+-- its fields apart by tabs: the match, the catch-all it was worked out from,
+-- then the rule's settings as key=value. Only the keys a rule worked out
+-- from a catch-all holds are written or taken, each in the shape Hyprland
+-- takes it in; a line with anything else is left out whole. Never disabled
+-- or mirror, which would leave a display dark or showing another's picture,
+-- nor a file's path (icc).
 
-displays.modes_file = nova.state .. "/display-modes.lua"
+displays.modes_file = nova.state .. "/display-modes.tsv"
 local modes_kept = 32
 local remembered = {} -- { output, from, rule }, the latest first
 local remembered_made = false
@@ -431,52 +439,103 @@ local function signature(spec)
   return table.concat(parts, ",")
 end
 
-local function scalar(value)
-  local kind = type(value)
-  return kind == "string" or kind == "number" or kind == "boolean"
+-- A number from <low> to <high>, a whole one if <whole>, read from text.
+local function number_in(low, high, whole)
+  return function(text)
+    local value = tonumber(text)
+    if value and value >= low and value <= high and (not whole or math.type(value) == "integer") then return value end
+  end
 end
+local function word(text)
+  if text:match("^[%w_]+$") then return text end
+end
+local mode_words = { preferred = true, highrr = true, highres = true, maxwidth = true }
 
-local function literal(value)
-  if type(value) == "string" then return string.format("%q", value) end
+-- Each key a remembered rule may hold: its value from the text written for
+-- it, or nothing for one Hyprland would not take.
+local shapes = {
+  mode = function(text)
+    if mode_words[text] or text:match("^%d+x%d+$") or text:match("^%d+x%d+@%d+%.?%d*$") then return text end
+  end,
+  position = function(text)
+    if text:match("^auto[%a-]*$") or text:match("^%-?%d+x%-?%d+$") then return text end
+  end,
+  scale = function(text)
+    if text == "auto" then return text end
+    return number_in(0.1, 10)(text)
+  end,
+  transform = number_in(0, 7, true),
+  bitdepth = number_in(8, 10, true),
+  vrr = number_in(-1, 3, true),
+  cm = word,
+  sdr_eotf = word,
+  sdrbrightness = number_in(0, 10),
+  sdrsaturation = number_in(0, 10),
+  sdr_min_luminance = number_in(0, 100000),
+  sdr_max_luminance = number_in(0, 100000, true),
+  min_luminance = number_in(-1, 100000),
+  max_luminance = number_in(-1, 100000, true),
+  max_avg_luminance = number_in(-1, 100000, true),
+  supports_wide_color = number_in(-1, 1, true),
+  supports_hdr = number_in(-1, 1, true),
+}
+
+-- A value as the file has it: a float as precisely as it is.
+local function text_of(value)
   if math.type(value) == "float" then return string.format("%.17g", value) end
-  return tostring(value)
+  if type(value) == "string" or type(value) == "number" then return tostring(value) end
 end
 
--- What earlier sessions worked out. Read with no globals, and only an entry
--- of the shape written here is taken: a match, a catch-all, and a rule of
--- plain values for that match.
+-- Whether a field can go in a line: no tab or line break in it.
+local function field(text)
+  return type(text) == "string" and not text:find("[\t\r\n]")
+end
+
+-- A display's match the file may hold: by make, model and serial, or the
+-- laptop's panel.
+local function rememberable(output)
+  return field(output) and ((output:sub(1, 5) == "desc:" and #output > 5) or internal(output))
+end
+
+-- What earlier sessions worked out: the first 64 KiB of the file, a line at
+-- a time, and only a line of the shape written here.
 local function load_modes()
-  local chunk = loadfile(displays.modes_file, "t", {})
-  local ok, found = false, nil
-  if chunk then ok, found = pcall(chunk) end
-  if not ok or type(found) ~= "table" then return end
-  for _, entry in ipairs(found) do
-    if type(entry) == "table" and type(entry.output) == "string" and entry.output ~= ""
-        and type(entry.from) == "string" and type(entry.rule) == "table" and entry.rule.output == entry.output then
-      local rule = {}
-      for key, value in pairs(entry.rule) do
-        if type(key) ~= "string" or not scalar(value) then rule = nil break end
-        rule[key] = value
-      end
-      if rule and #remembered < modes_kept then
-        remembered[#remembered + 1] = { output = entry.output, from = entry.from, rule = rule }
-      end
+  local file = io.open(displays.modes_file, "r")
+  if not file then return end
+  local text = file:read(65536) or ""
+  file:close()
+  local seen = {}
+  for line in text:gmatch("[^\n]+") do
+    if #remembered >= modes_kept then break end
+    local fields = {}
+    for each in (line .. "\t"):gmatch("([^\t]*)\t") do fields[#fields + 1] = each end
+    local output, from = fields[1], fields[2]
+    local rule = rememberable(output) and not seen[output] and from and from ~= "" and #fields > 2 and { output = output }
+    for index = 3, #fields do
+      if not rule then break end
+      local key, value = fields[index]:match("^([%a_]+)=(.*)$")
+      value = key and shapes[key] and rule[key] == nil and shapes[key](value)
+      if value then rule[key] = value else rule = nil end
+    end
+    if rule then
+      seen[output] = true
+      remembered[#remembered + 1] = { output = output, from = from, rule = rule }
     end
   end
 end
 
 local function save_modes()
-  local lines = { "-- Written by Nova (data/hypr/displays.lua): the rule worked out for each display.", "return {" }
+  local lines = { "# Written by Nova (data/hypr/displays.lua): the rule worked out for each display." }
   for _, entry in ipairs(remembered) do
     local keys = {}
-    for key in pairs(entry.rule) do keys[#keys + 1] = key end
+    for key in pairs(entry.rule) do
+      if key ~= "output" then keys[#keys + 1] = key end
+    end
     table.sort(keys)
-    local fields = {}
-    for _, key in ipairs(keys) do fields[#fields + 1] = string.format("[%q] = %s", key, literal(entry.rule[key])) end
-    lines[#lines + 1] = string.format("  { output = %q, from = %q, rule = { %s } },", entry.output, entry.from,
-      table.concat(fields, ", "))
+    local fields = { entry.output, entry.from }
+    for _, key in ipairs(keys) do fields[#fields + 1] = key .. "=" .. text_of(entry.rule[key]) end
+    lines[#lines + 1] = table.concat(fields, "\t")
   end
-  lines[#lines + 1] = "}"
   local path = displays.modes_file
   local new = path .. ".new"
   local file = io.open(new, "w")
@@ -492,12 +551,15 @@ end
 
 -- <rule>, worked out for <display>, kept for the next time it comes.
 local function remember(rule, display)
-  if rule.output:sub(1, 5) ~= "desc:" and not (internal(display.name) and rule.output == display.name) then return end
-  -- Only plain values are written down (a catch-all of yours may hold more).
-  for _, value in pairs(rule) do
-    if not scalar(value) then return end
+  if not rememberable(rule.output) or (rule.output:sub(1, 5) ~= "desc:" and rule.output ~= display.name) then return end
+  -- Only what the file takes back as it is (a catch-all of yours may hold
+  -- more).
+  for key, value in pairs(rule) do
+    local text = text_of(value)
+    if key ~= "output" and not (shapes[key] and text and shapes[key](text) == value) then return end
   end
   local from = signature(rules_made.catch_all or nova_catch_all)
+  if not field(from) then return end
   for index, entry in ipairs(remembered) do
     if entry.output == rule.output then
       if entry.from == from and signature(entry.rule) == signature(rule) then return end

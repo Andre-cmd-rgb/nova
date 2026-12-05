@@ -528,7 +528,9 @@ session_start() { # display...
     require("default.hypr.behavior")'
   [ "$status" -eq 0 ]
   [ "$(grep '^vrr=' <<<"$output")" = "vrr=3" ]
-  # Nothing else of Nova's sets it, for a display or the whole.
-  run bash -c "grep -rnE --exclude='*.md' '\\bvrr\\b' '$REPO_ROOT/data' '$REPO_ROOT/src' | grep -vE '^[^:]+:[0-9]+:[[:space:]]*(--|#|//)' | grep -v 'data/hypr/behavior.lua'"
+  # Nothing else of Nova's sets it, for a display or the whole. displays.lua
+  # names it only among the keys a remembered rule may hold, with the values
+  # Hyprland takes (one of yours, from your catch-all).
+  run bash -c "grep -rnE --exclude='*.md' '\\bvrr\\b' '$REPO_ROOT/data' '$REPO_ROOT/src' | grep -vE '^[^:]+:[0-9]+:[[:space:]]*(--|#|//)' | grep -v 'data/hypr/behavior.lua' | grep -vxE '[^:]*/data/hypr/displays.lua:[0-9]+:  vrr = number_in\\(-1, 3, true\\),'"
   [ "$status" -eq 1 ] || { echo "$output"; false; }
 }
