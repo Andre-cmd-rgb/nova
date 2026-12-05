@@ -445,7 +445,7 @@ BarWidgetService {
   // A change of state is looked at a second after ModemManager says it: a
   // modem going from one state to the next says several things at once, and
   // they are one look. Any other (signal, operator, technology, registration,
-  // the SIM) waits until <spacing> after the last look, a second at least,
+  // the SIM) waits until <lookEvery> after the last look, a second at least,
   // as the look every ten seconds did: the signal's quality can change every
   // second or two. With the panel open, its own looks come every 1.5 s.
   Timer {
@@ -458,11 +458,11 @@ BarWidgetService {
   // two looks for what is no change of state. A property, so that the test
   // can wait less.
   property double lastLook: 0
-  property int spacing: 10000
+  property int lookEvery: 10000
 
   function lookSpaced() {
     if (lookSoon.running || lookLater.running) return
-    lookLater.interval = Math.min(spacing, Math.max(1000, lastLook + spacing - Date.now()))
+    lookLater.interval = Math.min(lookEvery, Math.max(1000, lastLook + lookEvery - Date.now()))
     lookLater.start()
   }
 
