@@ -151,9 +151,11 @@ autoupdate() { "$REPO_ROOT/src/cli/bin/nova-apps-autoupdate" "$@"; }
   [[ $output == *"the system's Flathub apps need a password to update"* ]]
 }
 
-# flatpak's update fails, saying <line>... on stderr, as flatpak 1.16 words
-# them (app/flatpak-quiet-transaction.c, common/flatpak-utils-http.c) with
-# curl's own words after its code.
+# flatpak's update fails, saying <line>... on stderr, as flatpak 1.16 and
+# 1.18 word them (app/flatpak-quiet-transaction.c for --noninteractive,
+# common/flatpak-utils-http.c, OSTree's ostree-fetcher-curl.c for a
+# download), with curl's own words after its code; what flatpak logs comes
+# after "F: " (app/flatpak-main.c).
 flatpak_says() { # line...
   touch "$SCRATCH/flatpak-fails"
   printf '%s\n' "$@" >"$SCRATCH/flatpak-says"
@@ -195,7 +197,7 @@ OBJECT=https://dl.flathub.org/repo/objects/1f/2e3d4c.filez
     "Error: Failed to update org.kde.krita: While fetching $OBJECT: [92] Stream error in the HTTP/2 framing layer"
     "error: Unable to load summary from remote flathub: Server returned status 503"
     "Error: Failed to update org.kde.krita: While fetching $OBJECT: Server returned HTTP 502"
-    "error: Error resolving 'dl.flathub.org': Temporary failure in name resolution"
+    "error: Error resolving “dl.flathub.org”: Temporary failure in name resolution"
     "Warning: Failed to install org.freedesktop.Platform.GL.nvidia-620-73-04: While fetching $OBJECT: [56] Failure when receiving data from the peer"
   )
   local line
@@ -213,12 +215,14 @@ OBJECT=https://dl.flathub.org/repo/objects/1f/2e3d4c.filez
 # name) is none.
 @test "any failure that does not pass fails the unit, whatever else flatpak said" {
   local case
-  for case in full-disk lost-ref no-bus signature both certificate nothing; do
+  for case in full-disk no-space lost-ref no-bus signature both certificate nothing; do
     case $case in
       # A remote's summary it could not fetch, and went past, beside a full disk.
       full-disk) flatpak_says \
-        "Warning: Treating remote fetch error as non-fatal since app/com.example.Old/x86_64/stable is already installed: Unable to load summary from remote old: While fetching https://old.example.org/repo/summary.idx: [6] Could not resolve hostname" \
+        "F: Warning: Treating remote fetch error as non-fatal since app/com.example.Old/x86_64/stable is already installed: Unable to load summary from remote old: While fetching https://old.example.org/repo/summary.idx: [6] Could not resolve hostname" \
         "Error: Failed to update org.kde.krita: Writing content object: fallocate: No space left on device" ;;
+      # Too little room, as flatpak finds before it pulls.
+      no-space) flatpak_says "Error: Failed to update org.kde.krita: Not enough disk space to complete this operation" ;;
       # The local repository's ref gone (flatpak-dir.c, flatpak_dir_deploy).
       lost-ref) flatpak_says "Error: Failed to update org.kde.krita: While trying to resolve ref app/org.kde.krita/x86_64/stable: Refspec 'flathub:app/org.kde.krita/x86_64/stable' not found" ;;
       no-bus) flatpak_says "Error: Failed to update org.kde.krita: Unable to connect to system bus" ;;
