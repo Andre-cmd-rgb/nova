@@ -121,7 +121,7 @@ YML
 # the shell's QML tests), needs a line here, and its packages in CI's Tools
 # step; a word with a dot is a locale the Tools step makes.
 STRICT_TESTS=(
-  "tests/qml/run|sway quickshell" # sway for the bar's panels; quickshell, built with Nova's patches (packaging/quickshell)
+  "tests/qml/run|sway quickshell dbus python" # sway for the bar's panels; quickshell, built with Nova's patches (packaging/quickshell); dbus and python for a test's own bus and its stub app (tests/qml/stubs/dbus-app)
   "tests/unit/battery/info.bats|rust"
   "tests/unit/cli/launch-shell.bats|quickshell"
   "tests/unit/cli/patch-ram.bats|glibc en_US.UTF-8"
