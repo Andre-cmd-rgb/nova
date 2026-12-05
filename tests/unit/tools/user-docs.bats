@@ -574,3 +574,45 @@ table_keys() { # page
   [ "$(for page in $(pages); do grep -oE '\b[A-Za-z]+ themes reach\b' "$REPO_ROOT/$page"; done | wc -l)" -ge 2 ]
   ((${#bad[@]} == 0)) || { echo "Nova has $word themes, not as these say:" >&2; printf '  %s\n' "${bad[@]}" >&2; return 1; }
 }
+
+# Every place that shows a time of day on the bar clock's hours, and the
+# words using.md's "24-hour time" line names it by: a file that reads them
+# (ClockFormat.js's functions, or nova-clock-time) is one of these, or of
+# the clock's own; a new one fails here until the page says it follows the
+# clock too, as the clipboard, Super+Ctrl+Alt+T and the mobile data's
+# messages once did not.
+@test "using.md names every place that shows a time of day on the clock's hours" {
+  local line file words readers said bad=()
+  local -A named=()
+  local -a places=(
+    "src/shell/plugins/calendar/Panel.qml|The calendar"
+    "src/shell/plugins/calendar/Service.qml|The calendar"
+    "src/shell/plugins/settings/NightLightView.qml|Night Light's"
+    "src/shell/plugins/settings/NotificationsView.qml|Do Not Disturb's hours"
+    "src/shell/plugins/settings/HoursLine.qml|Do Not Disturb's hours"
+    "src/shell/plugins/settings/BatteryLifeView.qml|Battery's"
+    "src/shell/plugins/settings/ScreenTimeView.qml|Screen Time's charts"
+    "src/shell/plugins/file-picker/FilePicker.qml|the file picker"
+    "src/shell/plugins/file-picker/FilePickerModel.js|the file picker"
+    "src/shell/plugins/clipboard/Clipboard.qml|the clipboard's pictures"
+    "src/shell/plugins/clipboard/ClipboardHistory.js|the clipboard's pictures"
+    "src/cli/bin/nova-notification-time|Super+Ctrl+Alt+T's notification"
+    "src/shell/plugins/mobile-data/bin/mobile-data|the mobile data's messages"
+  )
+  # The clock, its reader, and Date & Time, which sets it, are its own.
+  local own='^(src/shell/Commons/ClockFormat\.js|src/cli/bin/nova-clock-time|src/shell/plugins/panels/clock/.*|src/shell/plugins/settings/DateTime(View\.qml|Model\.js)|.*\.md)$'
+  said=$(grep -m 1 '^- 24-hour time ' "$REPO_ROOT/docs/using.md")
+  [ -n "$said" ]
+  for line in "${places[@]}"; do
+    file=${line%%|*} words=${line#*|}
+    named[$file]=1
+    [[ -f $REPO_ROOT/$file ]] || bad+=("$file: listed here, but not there")
+    [[ $said == *"$words"* ]] || bad+=("$file: using.md does not name $words among what follows the clock")
+  done
+  readers=$(cd "$REPO_ROOT" && git grep -lE 'ClockFormat\.[A-Za-z]+\(|nova-clock-time' -- src data | grep -vE "$own")
+  [ -n "$readers" ]
+  for file in $readers; do
+    [[ -n ${named[$file]:-} ]] || bad+=("$file: reads the clock's hours, and is not listed here, nor said in using.md")
+  done
+  ((${#bad[@]} == 0)) || { printf '%s\n' "${bad[@]}" >&2; return 1; }
+}
