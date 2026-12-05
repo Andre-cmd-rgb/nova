@@ -203,6 +203,17 @@ default_is() { # name
   echo "the default output is '$now', not '$1'" >&2
   return 1
 }
+# The output sound plays on is <name> now, and still is after two seconds,
+# looked at every 0.1 s: a change the hook would make comes well within
+# them, as WirePlumber looks for the default at once.
+default_stays() { # name
+  local now='' _
+  for _ in {1..20}; do
+    now=$(pw pw-metadata -n default 0 default.audio.sink 2>/dev/null | sed -n "s/.*value:'{\"name\":\"\([^\"]*\)\"}'.*/\1/p")
+    [ "$now" = "$1" ] || { echo "the default output became '$now', not staying '$1'" >&2; return 1; }
+    sleep 0.1
+  done
+}
 
 @test "WirePlumber loads it; a USB headset plugged in is the default, unplugged the one before, and the user's choice stays; a dock's sound is no new output" {
   wireplumber_up
@@ -211,8 +222,7 @@ default_is() { # name
   choose nova_speaker_tuning
   # A dock's own sound, its jack perhaps empty, of a higher priority even.
   sink dock usb 1109
-  sleep 0.5
-  default_is nova_speaker_tuning
+  default_stays nova_speaker_tuning
   sink headset usb 900 headset
   default_is headset
   unplug headset
@@ -223,8 +233,7 @@ default_is() { # name
   default_is nova_speaker_tuning
   unplug headset
   sink headset usb 900 headset
-  sleep 0.5
-  default_is nova_speaker_tuning
+  default_stays nova_speaker_tuning
   sink headphones usb 800 headphone
   default_is headphones
   # What was offered is kept across restarts, a moment later.
@@ -245,8 +254,7 @@ default_is() { # name
   for _ in {1..50}; do grep -qx 'headset=headset' "$state" 2>/dev/null && break; sleep 0.1; done
   grep -qx 'headset=headset' "$state"
   grep -qx 'first-run=done' "$state"
-  sleep 0.5
-  default_is nova_speaker_tuning
+  default_stays nova_speaker_tuning
 }
 
 @test "turned off in the user's profile, it does nothing" {
@@ -258,8 +266,7 @@ default_is() { # name
   choose nova_speaker_tuning
   default_is nova_speaker_tuning
   sink headset usb 900 headset
-  sleep 1
-  default_is nova_speaker_tuning
+  default_stays nova_speaker_tuning
 }
 
 look() { SCENARIO="$1" run lua "$SCRATCH/harness.lua"; }
