@@ -156,6 +156,7 @@ STRICT_TESTS=(
   "tests/unit/cli/launch-shell.bats|quickshell"
   "tests/unit/cli/patch-ram.bats|glibc en_US.UTF-8"
   "tests/unit/cli/x11-scale.bats|socat"
+  "tests/unit/hardware/dgpu-display.bats|systemd" # udevadm
   "tests/unit/hardware/hid-config.bats|systemd" # udevadm
   "tests/unit/hardware/packages.bats|pacman"
   "tests/unit/hardware/udev.bats|systemd"
