@@ -1,0 +1,70 @@
+#!/bin/bash
+# doc-paths-check: every file or folder of the repository that the docs name
+# in backticks is there.
+#
+#   tools/doc-paths-check [file...]
+#
+# Run in the repository it checks. With no files, its Markdown under docs/,
+# but the release notes, which say what a release had. A path is the first
+# word of a span in backticks, with a :line or #anchor after it and a
+# trailing / left off, and is the repository's when it starts with one of
+# its top folders (src/, tools/, packaging/, …), or with one of the shell's
+# (Commons/, plugins/, …), which the docs write from src/shell. One with a
+# placeholder or a pattern in it (<tag>, *, $VAR, {a,b}, …) is no one path,
+# and is left alone. So is another project's file, which the notes on a
+# patch name (Hyprland's src/render/…, Quickshell's src/io/process.cpp):
+# its first two parts are no folder of the repository's. What is named
+# below is not in the repository, though it is written like a path of it.
+#
+# Prints each path that is not there as file:line: path, and exits 1 if
+# there was one; 2 when it is not run in a git repository, or finds no docs.
+set -euo pipefail
+
+usage() { sed -n '2,/^set /p' "$0" | sed '$d; s/^# \{0,1\}//' >&2; exit 2; }
+die() { echo "doc-paths-check: $*" >&2; exit 2; }
+
+# Written like the repository's paths, and not its files: Hyprland's own
+# source file (docs/packaging.md, on a patch of it), and the list of the
+# shell's plugins that tools/plugin-index writes when it is built.
+not_ours='src/Compositor.cpp plugins/index.json'
+
+case ${1:-} in -*) usage ;; esac
+top=$(git rev-parse --show-toplevel 2>/dev/null) || die "not in a git repository"
+cd "$top"
+if (($# == 0)); then
+  mapfile -t docs < <(git ls-files -- 'docs/*.md' ':!docs/release-notes/*')
+  ((${#docs[@]})) || die "no docs under docs/"
+  set -- "${docs[@]}"
+fi
+
+# Every path the repository tracks, its folders too, then the docs.
+git ls-files | awk -v not_ours="$not_ours" '
+  BEGIN { n = split(not_ours, w, " "); for (i = 1; i <= n; i++) skip[w[i]] = 1 }
+  FNR == NR {
+    n = split($0, part, "/"); p = part[1]; have[p] = 1
+    if (n > 1) top[p] = 1
+    if (n > 3 && part[1] == "src" && part[2] == "shell") shell[part[3]] = 1
+    for (i = 2; i <= n; i++) { p = p "/" part[i]; have[p] = 1 }
+    next
+  }
+  {
+    line = $0
+    while (match(line, /`[^`]+`/)) {
+      span = substr(line, RSTART + 1, RLENGTH - 2)
+      line = substr(line, RSTART + RLENGTH)
+      split(span, word, " "); path = word[1]
+      sub(/#.*/, "", path); sub(/:[0-9].*$/, "", path); sub(/\/+$/, "", path)
+      if (path !~ /^[A-Za-z0-9._][A-Za-z0-9._\/-]*$/ || path ~ /\.\.\.|\/\//) continue
+      n = split(path, part, "/")
+      if (n < 2) continue
+      if (part[1] in top) full = path
+      else if (part[1] in shell) full = "src/shell/" path
+      else continue
+      n = split(full, part, "/")
+      if (n > 2 && !((part[1] "/" part[2]) in have)) continue
+      if (full in have || path in skip) continue
+      printf "%s:%d: %s\n", FILENAME, FNR, path
+      bad = 1
+    }
+  }
+  END { exit bad }' - "$@"

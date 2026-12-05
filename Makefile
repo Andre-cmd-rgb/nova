@@ -28,13 +28,13 @@ TEST_SCRIPTS    :=
 
 include $(sort $(wildcard */install.mk */*/install.mk))
 
-.PHONY: all install lint lint-shell lint-patterns lint-lua lint-qml lint-workflows check-names check-conflicts test
+.PHONY: all install lint lint-shell lint-patterns lint-lua lint-qml lint-workflows check-names check-conflicts check-doc-paths test
 all:
 	@echo "Nothing to build here; see packaging/ for packages. Targets: install lint test"
 
 install: $(INSTALL_TARGETS)
 
-lint: lint-shell lint-patterns lint-lua lint-qml lint-workflows check-names check-conflicts
+lint: lint-shell lint-patterns lint-lua lint-qml lint-workflows check-names check-conflicts check-doc-paths
 
 # A few files a shellcheck, as many at once as there are CPUs: one after
 # another, the ~250 files took 21 s here and 18 to 33 s on CI. xargs fails
@@ -88,6 +88,12 @@ check-conflicts:
 	if [ $$status -eq 0 ]; then \
 	  echo "conflict markers, listed above" >&2; exit 1; \
 	elif [ $$status -ne 1 ]; then exit $$status; fi
+
+# A file or folder of the repository that the docs name in backticks and it
+# does not have: one moved or dropped, or named before the change that
+# brings it has landed. tools/doc-paths-check says which, and where.
+check-doc-paths:
+	tools/doc-paths-check
 
 # The test files side by side, as many at a time as there are CPUs, where GNU
 # parallel is there for bats to run them with (CI has it); one after another

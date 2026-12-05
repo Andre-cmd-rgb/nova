@@ -4,7 +4,8 @@
 # release checks them against its own snapshot), the shell's
 # windows opened offscreen from it and the whole shell started under a
 # headless sway, and the signing key's expiry, all in a current Arch
-# container, and nova usb's writer on a loop device.
+# container; the files the docs name; and nova usb's writer on a loop
+# device.
 # candidate.yml runs it too, before cutting a release.
 name: ci
 
@@ -321,6 +322,18 @@ jobs:
 
   # nova usb's writer needs root and a disk: here, a loop device on a
   # throwaway runner. Partitions and fills a stick image, and reads it back.
+  # Every file the docs name in backticks is there (make check-doc-paths): a
+  # job of its own, which fails in seconds and stops none of the checks
+  # above.
+  docs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: The docs name files that are there
+        run: make check-doc-paths
+
   stick:
     runs-on: ubuntu-latest
     timeout-minutes: 15
