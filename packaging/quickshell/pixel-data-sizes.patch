@@ -16,8 +16,9 @@ row length (the row rounded up to 4 bytes), so a picture of 3 channels
 with no padding, or of 4 with more, is read at the wrong place. The hint
 is read as (iiibiiay) whatever its D-Bus type: one of (i), ai or a{sv}
 aborts Quickshell in QDBusArgument. A tray icon's list is read whole,
-however long, and the little-endian copy of a pixmap takes 4 bytes for
-each of its bytes. A notification's picture is kept with every byte
+however long, every pixmap kept with all the bytes sent, which nothing
+bounds but the bus's message size, and the little-endian copy of a
+pixmap takes 4 bytes for each of its bytes. A notification's picture is kept with every byte
 sent, and given whole to each Image that shows it, whatever size the
 Image asks for: one of 4096x4096 is 64 MiB twice over, for as long as
 the notification stays, which a critical one does until it is closed.
@@ -26,7 +27,10 @@ A tray icon's pixmap whose bytes are fewer than width x height x 4, or
 over 1024 pixels a side, or of no size, is now left out of the list: the
 icon is drawn from its name or another of its pixmaps, or as an icon
 with none, as when an app sends no pixmap. The first 64 pixmaps of a
-list are read and the first 16 good ones kept; the rest is left unread.
+list are read and the first 16 good ones kept, in 4 MiB at most, as one
+of 1024x1024 holds: a pixmap that would take the list past that is left
+out, so an icon, with its four lists (icon, overlay, attention icon and
+tooltip), keeps 16 MiB at most. The rest of a list is left unread.
 A list with pixmaps dropped or unread is one warning, saying how many,
 and at most one in 10 seconds, saying how many lists it did not warn of:
 one warning a pixmap, from an app sending 200,000 empty ones at each
@@ -62,8 +66,11 @@ pixmap, 63 of no size and a 16x16 after them, and one with 16 of 2x2
 and the 16x16 after them: the small ones are drawn. Items with a 1x1
 pixmap and a whole one of 1025x1, and with a 1x1 and one of
 2147483647x2147483647 in 4 bytes: the 1x1 is drawn (without the side
-cap, the 1025x1, and the other aborts Quickshell). Eight items' dropped
-pixmaps, 200 of them in one list: one warning. A notification whose
+cap, the 1025x1, and the other aborts Quickshell). An item with a
+whole 1024x1024 pixmap and a 16x16 after it, and one with a 16x16 sent
+with 5 MiB and a 1x1 after it: the 16x16 is past the list's 4 MiB, and
+the other is drawn (before, the 16x16). Ten items' dropped pixmaps, 200
+of them in one list: one warning. A notification whose
 image-data is 4000x4000 in 16 bytes: before, a crash; now no picture,
 and so for 65535x65535 in 4 bytes, 4097x1 in 16388 bytes, a rowstride
 of 8 at a width of 4, alpha with 3 channels, 16 bits a sample, and
@@ -78,9 +85,9 @@ that asks for 40x40. Ten of 2048x2048, each shown and drawn at 40x40:
 the shell's resident memory grows by under 96 MiB (before, by 396).
 
 For Nova: packaging/quickshell/PKGBUILD applies this to Quickshell 0.3.2's
-release tarball (patch -Np1), after desktop-entry-watch.patch; its tests
-are tests/qml/pixel-data-test.qml and
-tests/qml/notifications-memory-test.qml. Made against the tag v0.3.2.
+release tarball (patch -Np1), after desktop-entry-watch.patch; its tests are
+tests/qml/pixel-data-test.qml and tests/qml/notifications-memory-test.qml.
+Made against the tag v0.3.2.
 
 --- a/src/services/notifications/dbusimage.cpp
 +++ b/src/services/notifications/dbusimage.cpp
@@ -351,7 +358,7 @@ tests/qml/notifications-memory-test.qml. Made against the tag v0.3.2.
  	// don't store giant byte arrays longer than necessary
 --- a/src/services/status_notifier/dbus_item_types.cpp
 +++ b/src/services/status_notifier/dbus_item_types.cpp
-@@ -2,13 +2,63 @@
+@@ -2,13 +2,70 @@
  
  #include <qdbusargument.h>
  #include <qdebug.h>
@@ -375,6 +382,12 @@ tests/qml/notifications-memory-test.qml. Made against the tag v0.3.2.
 +constexpr qint32 MAX_PIXMAP_SIDE = 1024;
 +constexpr qsizetype MAX_PIXMAPS_KEPT = 16;
 +constexpr qsizetype MAX_PIXMAPS_READ = 64;
++// The most bytes the pictures kept of one list may hold, as many as one
++// picture at the side cap: an icon has four lists (its icon, overlay,
++// attention icon and tooltip's), so it keeps 16 MiB at most, where 16
++// pictures of 1024x1024, or of a pixel with any bytes after it, kept
++// 64 MiB a list and more.
++constexpr qsizetype MAX_LIST_BYTES = qsizetype(MAX_PIXMAP_SIDE) * MAX_PIXMAP_SIDE * 4;
 +// The least time between two warnings of dropped pictures, as an app may
 +// send its list again at every change of its icon.
 +constexpr qint64 WARNING_INTERVAL_MS = 10000;
@@ -395,7 +408,8 @@ tests/qml/notifications-memory-test.qml. Made against the tag v0.3.2.
 +	    << (unread ? ", and left the rest of the list unread" : "") << "; " << listsUnsaid
 +	    << " more lists had some dropped since the last such warning. A picture must hold width x"
 +	    << " height x 4 bytes and be at most " << MAX_PIXMAP_SIDE << " pixels a side, and the first "
-+	    << MAX_PIXMAPS_KEPT << " good ones of the first " << MAX_PIXMAPS_READ << " are kept";
++	    << MAX_PIXMAPS_KEPT << " good ones of the first " << MAX_PIXMAPS_READ
++	    << " are kept, in " << MAX_LIST_BYTES << " bytes at most";
 +
 +	sinceWarning.start();
 +	listsUnsaid = 0;
@@ -415,7 +429,7 @@ tests/qml/notifications-memory-test.qml. Made against the tag v0.3.2.
  bool DBusSniIconPixmap::operator==(const DBusSniIconPixmap& other) const {
  	return this->width == other.width && this->height == other.height && this->data == other.data;
  }
-@@ -19,12 +69,15 @@ bool DBusSniTooltip::operator==(const DBusSniTooltip& other) const {
+@@ -19,12 +76,15 @@ bool DBusSniTooltip::operator==(const DBusSniTooltip& other) const {
  }
  
  QImage DBusSniIconPixmap::createImage() const {
@@ -433,20 +447,28 @@ tests/qml/notifications-memory-test.qml. Made against the tag v0.3.2.
  			newbuf[i] = qFromBigEndian(oldbuf[i]); // NOLINT
  		}
  
-@@ -68,10 +121,19 @@ const QDBusArgument& operator>>(const QDBusArgument& argument, DBusSniIconPixmap
+@@ -68,10 +128,27 @@ const QDBusArgument& operator>>(const QDBusArgument& argument, DBusSniIconPixmap
  	argument.beginArray();
  	pixmaps.clear();
  
 -	while (!argument.atEnd()) {
 -		pixmaps.append(qdbus_cast<DBusSniIconPixmap>(argument));
 +	// The rest of a list past the first pictures is left unread: closing the
-+	// array skips it.
++	// array skips it. A picture whose bytes, all it was sent with, would take
++	// the list past its bytes is left out, and a smaller one after it may
++	// still be kept.
 +	qsizetype read = 0;
++	qsizetype bytes = 0;
 +	while (!argument.atEnd() && read < MAX_PIXMAPS_READ) {
 +		auto pixmap = qdbus_cast<DBusSniIconPixmap>(argument);
 +		read++;
 +
-+		if (pixmap.isValid() && pixmaps.size() < MAX_PIXMAPS_KEPT) pixmaps.append(pixmap);
++		if (pixmap.isValid() && pixmaps.size() < MAX_PIXMAPS_KEPT
++		    && pixmap.data.size() <= MAX_LIST_BYTES - bytes)
++		{
++			bytes += pixmap.data.size();
++			pixmaps.append(pixmap);
++		}
  	}
  
 +	auto unread = !argument.atEnd();
