@@ -687,7 +687,9 @@ function displays.switch(name, on)
     end
   end
   rule = rule or displays.rule_for(display, all) or copy(rules_made.catch_all or nova_catch_all)
-  rule.output, rule.disabled = key, nil
+  -- Said, as Hyprland keeps the off rule's disabled where a rule for the
+  -- same output leaves it out.
+  rule.output, rule.disabled = key, false
   hl.monitor(rule)
 end
 
@@ -712,7 +714,7 @@ function displays.set_scale(name, scale)
     if names(spec.output, display) and spec.disabled ~= true then rule = copy(spec) end
   end
   rule = rule or displays.rule_for(display, all) or copy(rules_made.catch_all or nova_catch_all)
-  rule.output, rule.scale, rule.disabled = displays.key(display, all), scale, nil
+  rule.output, rule.scale, rule.disabled = displays.key(display, all), scale, false
   hl.monitor(rule)
   -- The rule just made takes the place of the one that put the display
   -- where its arrangement has it: put them all there again.

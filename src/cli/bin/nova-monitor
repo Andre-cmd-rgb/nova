@@ -80,9 +80,12 @@ JQ_LIB='
     then "if nova and nova.displays and nova.displays.\($call) then nova.displays.\($call)({ \([to_entries[] | "[\(.key | lua)] = \(.value | lua)"] | join(", ")) }) end"
     else empty end;
   def arrangement: arrangement("arrangement");
+  # A rule for a display: off, or on as it is set. Hyprland makes a rule for
+  # an output it has one for from that one, changing only the keys named, so
+  # one that turns a display back on says disabled = false.
   def rule($output):
     if .disabled == true then "hl.monitor({ output = \($output | lua), disabled = true })"
-    elif valid then "hl.monitor({ output = \($output | lua), mode = \(.mode | lua), position = \(.position | lua), scale = \(if .scale == "auto" then "\"auto\"" else (.scale | tostring) end), transform = \(.transform) })"
+    elif valid then "hl.monitor({ output = \($output | lua), disabled = false, mode = \(.mode | lua), position = \(.position | lua), scale = \(if .scale == "auto" then "\"auto\"" else (.scale | tostring) end), transform = \(.transform) })"
     else empty end;
   def gcd($a; $b): if $b == 0 then $a else gcd($b; $a % $b) end;
   # A scale Hyprland takes for a mode: one that divides it into whole logical
