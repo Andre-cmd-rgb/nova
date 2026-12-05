@@ -13,9 +13,15 @@ set -euo pipefail
 # (src/shell/alloc), and systemd-coredump records the crash in the journal
 # (`coredumpctl`). And when its Wayland connection fails, Qt leaves through
 # _exit(): no signal, no new shell, no bar. Each start says why in the
-# journal, five in a minute at most. A shell that exits cleanly was stopped
-# on purpose (nova-restart-shell starts the next one itself). A signal to this means the session is ending, and goes on to the
-# shell, which it reached when this used to exec it.
+# journal. A shell that ended within ten seconds of starting is started
+# again five times in a minute at most, then given up on: that is a crash
+# loop. One that ran longer is started again whenever it ends, as
+# Quickshell's own crash handler did: the lock screen, or the bar, back for
+# a while is better than none for the rest of the session. A shell that
+# exits cleanly was stopped on purpose (nova-restart-shell starts the next
+# one itself). A signal to this means the session is ending, and goes on to
+# the shell, which it reached when this used to exec it.
+# NOVA_SHELL_STEADY, the ten seconds, is for tests.
 shell=""
 ending=0
 on_signal() {
@@ -114,28 +120,34 @@ compositor_running() {
   return 1
 }
 
+steady=${NOVA_SHELL_STEADY:-10}
 relaunches=0
 since=$SECONDS
 while true; do
   # A signal during the pause at the end reaches the trap only after it.
   ((!ending)) || exit 0
   status=0
+  started=$SECONDS
   run_shell || status=$?
+  ran=$((SECONDS - started))
   ((!ending && status != 0)) || exit 0
 
   # Starting a shell into a session that is tearing down would only use up
   # the relaunches.
   compositor_running || exit 0
 
-  # Five relaunches a minute at most.
-  if ((SECONDS - since > 60)); then
-    relaunches=0
-    since=$SECONDS
-  fi
-  relaunches=$((relaunches + 1))
-  if ((relaunches > 5)); then
-    logger -t nova-shell "Giving up on the Nova shell after $relaunches relaunches in under a minute."
-    exit 1
+  # Five relaunches a minute at most of a shell that ended within ten
+  # seconds of starting; one that ran longer is not counted.
+  if ((ran < steady)); then
+    if ((SECONDS - since > 60)); then
+      relaunches=0
+      since=$SECONDS
+    fi
+    relaunches=$((relaunches + 1))
+    if ((relaunches > 5)); then
+      logger -t nova-shell "Giving up on the Nova shell after $relaunches relaunches in under a minute."
+      exit 1
+    fi
   fi
   logger -t nova-shell "Nova shell exited with status $status; relaunching."
   sleep 1
