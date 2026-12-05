@@ -96,7 +96,7 @@ impl Paths {
     }
 }
 
-/// The Pictures folder that user-dirs.dirs names, as xdg-user-dir reads it:
+/// The Pictures folder that user-dirs.dirs names, read as xdg-user-dirs reads it:
 /// `XDG_PICTURES_DIR="$HOME/…"` or an absolute path; ~/Pictures without one.
 fn pictures(home: &Path, dirs: &str) -> PathBuf {
     dirs.lines()
