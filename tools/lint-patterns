@@ -81,13 +81,20 @@
 #             `# lint-patterns: pipefail <why>`. A loop that breaks out of
 #             `while read` fed by a pipe is not seen
 #   decoder   a decoder of files from outside (ffmpeg, ffprobe, pdftoppm,
-#             pdftocairo, vipsthumbnail, vips, magick, convert) run as a
-#             command outside nova-sandboxed: a crafted file that reaches a
-#             bug in one runs as the account, with its files and the
-#             network. Run it through nova-sandboxed (src/cli/bin), or say on
-#             the line, or a comment line right above it, why the file is
-#             trusted: `# lint-patterns: decoder <why>`. Nova's own tools/
-#             are not checked: they read Nova's own pictures
+#             pdftocairo, vipsthumbnail, vips, magick, convert,
+#             rsvg-convert) run as a command outside nova-sandboxed: a
+#             crafted file that reaches a bug in one runs as the account,
+#             with its files and the network. A command is one first in a
+#             statement, or after a keyword, exec, command, env, nice,
+#             timeout with its options and time (`timeout -k 1 3 X`), or
+#             prlimit or setpriv with their options or up to their --
+#             (`prlimit --as=1G -- X`). Run it through nova-sandboxed
+#             (src/cli/bin), or say on the line, or a comment line right
+#             above it, why the file is trusted: `# lint-patterns: decoder
+#             <why>`. Nova's own tools/ are not checked, nor
+#             src/adblock/build: they read Nova's own pictures (a mark in
+#             the extension's build would change what it is made from, and
+#             so its version: tools/adblock-lists)
 #   process   a QML Process that destroys itself (or what holds it) once it
 #             has exited, with no onRunningChanged: a command that cannot
 #             start is never heard to exit, only to stop running, so each
@@ -456,10 +463,16 @@ awk '
   }
 
   # Whether <seg> runs one of the decoders of outside files as a command:
-  # first in it, or after $( ( ! `, a keyword, exec, command, nice, timeout
-  # with its time, or a VAR=value in front.
-  function decodes(seg) {
-    return seg ~ /(^|\$\(|[(!`]|(^|[[:space:]])(then|else|do|if|exec|command|nice|timeout([[:space:]]+-[A-Za-z]+)*[[:space:]]+[0-9.]+[smhd]?)|(^|[[:space:]])[A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*)[[:space:]]*(ffmpeg|ffprobe|pdftoppm|pdftocairo|vipsthumbnail|vips|magick|convert)([[:space:]]|$)/
+  # first in it, or after $( ( ! `, a keyword, exec, command, env and its
+  # options, nice and its adjustment, timeout with its options and its time,
+  # prlimit or setpriv with their options or with anything up to their --,
+  # or a VAR=value in front.
+  function decodes(seg,   wrapper) {
+    wrapper = "then|else|do|if|exec|command|env([[:space:]]+-[^[:space:]]+)*" \
+      "|nice([[:space:]]+(-n[[:space:]]*-?[0-9]+|--adjustment=-?[0-9]+|-[0-9]+))*" \
+      "|timeout([[:space:]]+(-[ks][[:space:]]*[^-[:space:]][^[:space:]]*|--(kill-after|signal)=[^[:space:]]+|-[A-Za-z]+|--[a-z-]+))*[[:space:]]+[0-9.]+[smhd]?" \
+      "|(prlimit|setpriv)([[:space:]]+-[^[:space:]]+)*|(prlimit|setpriv)([[:space:]]+[^[:space:]]+)*[[:space:]]+--"
+    return seg ~ ("(^|\\$\\(|[(!`]|(^|[[:space:]])(" wrapper ")|(^|[[:space:]])[A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*)[[:space:]]*(ffmpeg|ffprobe|pdftoppm|pdftocairo|vipsthumbnail|vips|magick|convert|rsvg-convert)([[:space:]]|$)")
   }
 
   # qs log run as a command, Quickshell named one of three ways: by its
@@ -502,8 +515,8 @@ awk '
     for (i = 1; i <= n; i++) {
       seg = segs[i]
       # The tools in tools/ read the pictures Nova made, on a developer
-      # computer.
-      if (!dmarked && file !~ /^tools\// && seg !~ /sandboxed/ && decodes(seg))
+      # computer, and src/adblock/build draws the extension icon.
+      if (!dmarked && file !~ /^(tools\/|src\/adblock\/build$)/ && seg !~ /sandboxed/ && decodes(seg))
         report(file, line, "decoder", "a decoder run on a file outside nova-sandboxed: run it through nova-sandboxed, or say why the file is trusted: # lint-patterns: decoder <why>")
       # Run in English, or its output thrown away: not read.
       if (seg ~ /LC_ALL=C/ || seg ~ /(^|[^0-9])>[[:space:]]*\/dev\/null/) continue

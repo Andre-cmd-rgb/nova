@@ -213,6 +213,7 @@ xcursor() { # name work
     for svg in "$work/svg/$name.svg" "$work/svg/$name"-[0-9][0-9].svg; do
       [[ -f $svg ]] || continue
       svg=${svg##*/}
+      # lint-patterns: decoder Nova's own cursors, from its tree
       rsvg-convert --width "$size" --height "$size" --output "$png/${svg%.svg}-$size.png" "$work/svg/$svg"
       printf '%s %s %s %s %s\n' "$size" "$(pixel "$x" "$size")" "$(pixel "$y" "$size")" "$png/${svg%.svg}-$size.png" "$delay" >>"$config"
     done

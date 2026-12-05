@@ -857,12 +857,20 @@ size=$(vipsthumbnail "$file" -o "$out")
 if VIPS_CONCURRENCY=1 vips copy "$file" "$out"; then :; fi
 [[ -s $out ]] || magick "$file" "$out"
 echo done; ffprobe -v error "$file"
+rsvg-convert --format png <"$file" >"$out"
+timeout -k 1 3 vipsthumbnail "$file" -o "$out"
+timeout --kill-after=1 -s KILL 3 prlimit --as=1073741824 --core=0 -- rsvg-convert "$file" >"$out"
+prlimit --as=1073741824 vips copy "$file" "$out"
+setpriv --pdeathsig TERM -- ffmpeg -i "$file" "$out"
+env -u HOME VIPS_CONCURRENCY=2 nice -n 10 vipsthumbnail "$file" -o "$out"
 EOF
   )
   run "$LINT" "$file"
   [ "$status" -eq 1 ]
-  [ "$(grep -c ': decoder: ' <<<"$output")" -eq 6 ]
-  [[ $output == *"bad.sh:7: decoder"* ]]
+  [ "$(grep -c ': decoder: ' <<<"$output")" -eq 12 ]
+  for line in 7 8 9 10 11 12 13; do
+    [[ $output == *"bad.sh:$line: decoder"* ]]
+  done
 }
 
 @test "decoder: one run in nova-sandboxed, a trusted file said so, and the words in text pass" {
@@ -872,6 +880,7 @@ sandboxed() { timeout 10 nova-sandboxed "$file" "$work" "$@"; }
 sandboxed ffmpeg -i "$file" -frames:v 1 "$out"
 timeout 30 /usr/lib/nova/bin/nova-sandboxed "$tmp" "$work" \
   vipsthumbnail "$tmp" -o "$work/made.png"
+timeout -k 1 3 prlimit --as=1073741824 -- nova-sandboxed "$file" "$work" rsvg-convert --format png <"$file" >"$out"
 # lint-patterns: decoder the recording this script has just made
 ffmpeg -i "$recording" "$ready"
 ffprobe -v error "$recording" # lint-patterns: decoder ours, just made
