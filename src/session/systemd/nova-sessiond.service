@@ -25,6 +25,12 @@ ExecStart=/usr/lib/nova/nova-sessiond
 # A duty that fails starts again on its own; this is for the process.
 Restart=on-failure
 RestartSec=2
+# Each try waits longer than the one before, from the fifth on 20 s: a loop
+# starts the doctor (OnFailure=) every 20 s, not every 2, and no wait comes
+# near the five minutes up that make it well again
+# (tests/unit/cli/doctor-units.bats).
+RestartSteps=4
+RestartMaxDelaySec=20
 # Beside Hyprland, out of systemd-oomd's reach: under memory pressure it ends
 # what runs in app.slice (a user service's slice otherwise), and the lock
 # before sleep must not go with an app.

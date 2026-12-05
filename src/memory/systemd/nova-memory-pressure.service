@@ -18,6 +18,11 @@ ExecStart=/usr/lib/nova/nova-memory-pressure
 # directory, kept until the next boot, says the raise was its own.
 Restart=on-failure
 RestartSec=30
+# Each try waits longer than the one before, from the third on 2 min: no
+# wait comes near the five minutes up that make it well again for the
+# doctor (tests/unit/cli/doctor-units.bats).
+RestartSteps=2
+RestartMaxDelaySec=2min
 RuntimeDirectory=nova-memory-pressure
 RuntimeDirectoryPreserve=yes
 
