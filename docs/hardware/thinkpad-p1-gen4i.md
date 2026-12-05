@@ -1422,7 +1422,11 @@ declining, as the desktop Andre had set up by hand held the card.
 `nova-power` now asks the card's connectors before it takes the card off
 (`gpu_displays`: as root, `detect` into each `status` first, as `nvidia-drm`
 learns a connector's state only when something probes it; a writeback
-connector has no monitor). At boot `nova-power.service` can start while udev
+connector has no monitor). A connector counts as a display with the
+display's EDID too, by the one check a desk's input is kept awake by as well
+(`external_display_connected`, src/power/README.md): a travel hub's HDMI
+converter on USB-C can say `connected` with nothing in its port, and no EDID
+comes through it. At boot `nova-power.service` can start while udev
 is still loading the driver (on 2026-12-05 `nvidia-drm` registered the card
 1.1 s after the service started), so a card on the bus with no DRM card yet
 is given udev's queue first (`udevadm settle`, 10 s at most). A queue that

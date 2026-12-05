@@ -918,12 +918,21 @@ ppd_systemctl
 # the unload, the removal, udev) is noted, never run.
 NVIDIA_PCI=0000:01:00.0 SYS_PCI=$T/dpci MODPROBE_BLOCK=$T/modprobe-block
 rm -f "$GPU_MANUAL" "$T/retry"
-connectors() { # state of DP-5, DP-6, HDMI-A-2, Writeback-1
-  local card=$SYS_PCI/$NVIDIA_PCI/drm/card0 name i=1 states=("$@")
+# A monitor on a connector, as the kernel has it once it was probed: its
+# status, and the start of its EDID.
+monitor() { echo connected >"$1/status"; printf '\0\377\377\377\377\377\377\0\061\330' >"$1/edid"; }
+connectors() { # state of DP-5, DP-6, HDMI-A-2, Writeback-1; no-edid: connected, with none
+  local card=$SYS_PCI/$NVIDIA_PCI/drm/card0 name i=1 states=("$@") state
   mkdir -p "$card" "$SYS_PCI/$NVIDIA_PCI/drm/renderD129" "$SYS_PCI/$NVIDIA_PCI/power"
   for name in DP-5 DP-6 HDMI-A-2 Writeback-1; do
     mkdir -p "$card/card0-$name"
-    echo "${states[i - 1]:-disconnected}" >"$card/card0-$name/status"
+    state=${states[i - 1]:-disconnected}
+    : >"$card/card0-$name/edid"
+    case $state in
+    connected) monitor "$card/card0-$name" ;;
+    no-edid) echo connected >"$card/card0-$name/status" ;;
+    *) echo "$state" >"$card/card0-$name/status" ;;
+    esac
     i=$((i + 1))
   done
 }
@@ -944,10 +953,17 @@ connectors connected connected
 chk "  every one"                          "$(gpu_displays | paste -sd' ')" "DP-5 DP-6"
 connectors unknown
 chk "  and none that is not known to be"   "$(gpu_displays)" ""
+# The card's displays are counted as a desk's are, by the one check: a
+# travel hub's HDMI converter on USB-C, the card's own port, can say
+# "connected" with nothing in it, and no EDID comes through it.
+connectors no-edid connected
+chk "  nor one connected with no EDID"     "$(gpu_displays | paste -sd' ')" "DP-6"
+chk "  one check for a connected display, the card's and a desk's" \
+  "$(grep -cE '^[^#]*== connected' "$TOOL")" "1"
 # As root each is asked first, as nvidia-drm learns a connector's state when
 # something probes it.
 as_root() { return 0; }
-gpu_connector_probe() { echo "probe ${1##*/}" >>"$T/acted"; echo connected >"$1/status"; }
+gpu_connector_probe() { echo "probe ${1##*/}" >>"$T/acted"; monitor "$1"; }
 chk "  as root, each asked first"          "$(gpu_displays | paste -sd' ')" "DP-5 DP-6 HDMI-A-2"
 chk "  the writeback not"                  "$(acted)" "probe card0-DP-5,probe card0-DP-6,probe card0-HDMI-A-2"
 # At boot the card can be on the bus before its driver has registered it:

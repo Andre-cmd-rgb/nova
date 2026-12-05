@@ -674,13 +674,14 @@ GPU_RETRY=0
 DGPU_HELD=/run/nova-power.dgpu-held
 ((EUID == 0)) || DGPU_HELD=${NOVA_DGPU_HELD:-$DGPU_HELD}
 
-# The card's connectors with a display on them now, a name a line (DP-5).
-# As root each is asked first ("detect" into its status): nvidia-drm learns
-# a connector's state when something probes it, and with the desktop on the
-# integrated card nothing may have, so what the kernel keeps can be "unknown"
-# or old. The probe wakes the card, which a run that may unload it does
-# anyway. A writeback connector shows the display engine's own picture back
-# to a program, with no monitor on it.
+# The card's connectors with a display on them now, a name a line (DP-5):
+# connected, with the display's EDID (external_display_connected, the same
+# check a desk's is). As root each is asked first ("detect" into its status,
+# which reads the EDID again too): nvidia-drm learns a connector's state when
+# something probes it, and with the desktop on the integrated card nothing
+# may have, so what the kernel keeps can be "unknown" or old. The probe wakes
+# the card, which a run that may unload it does anyway. A writeback connector
+# is never asked.
 #
 # The connectors are there once nvidia_drm has registered the card. At boot
 # nova-power.service starts while udev may still be loading the driver (on
@@ -714,7 +715,7 @@ gpu_card_ready() {
 }
 gpu_connector_probe() { echo detect >"$1/status" 2>/dev/null; }
 gpu_displays() {
-  local card connector name state
+  local card connector name
   [[ -n $NVIDIA_PCI ]] || return 0
   gpu_card_ready || true
   for card in "$SYS_PCI/$NVIDIA_PCI/drm/"card*; do
@@ -725,12 +726,39 @@ gpu_displays() {
       name=${name#*-}
       [[ $name == Writeback-* ]] && continue
       if as_root && ((GPU_PROBE)); then gpu_connector_probe "$connector"; fi
-      state=''
-      read -r state <"$connector/status" 2>/dev/null
-      [[ $state == connected ]] && printf '%s\n' "$name"
+      external_display_connected "$connector" && printf '%s\n' "$name"
     done
   done
   return 0
+}
+
+# Whether a display other than the computer's own panel (eDP, LVDS, DSI) is
+# connected to one of the connectors given (their folders in sysfs), or to
+# any card's: its connector says so, and has the display's EDID. The one
+# check for both the discrete card's displays (gpu_displays) and a desk's
+# (usb_behind_desk_hub, usb_pm_desk_awake). A travel hub's HDMI converter can
+# say "connected" with nothing in its port, and then no EDID comes through
+# it; on the P1's USB-C, which is the discrete card's, that would keep the
+# card on the bus on battery for nothing. Its modes would tell nothing: the
+# kernel gives a connected connector without an EDID modes of its own
+# (1024x768). Both files are the kernel's copies, read with no probe of the
+# display; the card's own are filled in by gpu_connector_probe first, as
+# root. A writeback connector shows the display engine's own picture back to
+# a program, with no monitor on it.
+external_display_connected() { # [connector folder...]
+  local connector state header
+  (($#)) || set -- "$DRM"/card*-*
+  for connector; do
+    case ${connector##*/} in
+    card*-eDP-* | card*-LVDS-* | card*-DSI-* | card*-Writeback-*) continue ;;
+    esac
+    state=''
+    read -r state <"$connector/status" 2>/dev/null
+    [[ $state == connected ]] || continue
+    header=$(od -An -tx1 -N8 "$connector/edid" 2>/dev/null)
+    [[ ${header//[[:space:]]/} == 00ffffffffffff00 ]] && return 0
+  done
+  return 1
 }
 
 # Puts down what gpu_displays finds, saying when it changed, and returns
@@ -1385,25 +1413,6 @@ usb_behind_powered_hub() {
     attributes=$(cat "$hub/bmAttributes" 2>/dev/null)
     [[ $attributes =~ ^[0-9a-fA-F]{1,2}$ ]] || continue
     ((0x$attributes & 0x40)) && return 0
-  done
-  return 1
-}
-
-# Whether a display other than the computer's own panel (eDP, LVDS, DSI) is
-# connected, on any card: its connector says so, and has the display's EDID.
-# A travel hub's HDMI converter can say "connected" with nothing in its port,
-# and then no EDID comes through it. Its modes would tell nothing: the kernel
-# gives a connected connector without an EDID modes of its own (1024x768).
-# Both files are the kernel's copies, read with no probe of the display.
-external_display_connected() {
-  local connector header
-  for connector in "$DRM"/card*-*; do
-    case ${connector##*/} in
-    card*-eDP-* | card*-LVDS-* | card*-DSI-*) continue ;;
-    esac
-    [[ $(cat "$connector/status" 2>/dev/null) == connected ]] || continue
-    header=$(od -An -tx1 -N8 "$connector/edid" 2>/dev/null)
-    [[ ${header//[[:space:]]/} == 00ffffffffffff00 ]] && return 0
   done
   return 1
 }
