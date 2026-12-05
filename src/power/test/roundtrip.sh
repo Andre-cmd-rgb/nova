@@ -851,6 +851,20 @@ chk "usb ac: the camera keeps the hwdb's"  "$(cat "$SYS_USB/3-8/power/control")"
 chk "usb ac clears state"                  "$([[ -e $USB_PM_STATE ]] && echo yes || echo no)" "no"
 chk "usb ac: a lit keyboard stays awake again" "$(cat "$USBHID_IGNORELED")" "0"
 chk "  and that state is cleared"          "$([[ -e $USBHID_STATE ]] && echo yes || echo no)" "no"
+# Turned off, as the P1's profile has it since 12-05: on battery nothing USB
+# is changed at all, by the unplug or by a device plugged in after it: no
+# device's control or delay, no state kept, the kernel's LED rule as it was.
+usb_now() { local d; for d in "$SYS_USB"/*/; do printf '%s %s %s\n' "${d%/}" "$(<"$d/power/control")" "$(<"$d/power/autosuspend_delay_ms")"; done; }
+before=$(usb_now)
+on_ac() { return 1; }
+USB_AUTOSUSPEND_ON_BAT=no
+usb_pm_battery; usb_added 3-1; usb_added 3-14
+chk "usb off: no device is touched on battery" "$(usb_now)" "$before"
+chk "  the receiver and Bluetooth stay awake" "$(cat "$SYS_USB/3-1/power/control" "$SYS_USB/3-14/power/control" | paste -sd' ')" "on on"
+chk "  nothing is recorded"                "$(find "$T" -maxdepth 1 \( -name 'usb-pm*' -o -name 'ignoreled-state' \) -printf '%f\n')" ""
+chk "  and keyboards' lights keep the kernel's rule" "$(cat "$USBHID_IGNORELED")" "0"
+USB_AUTOSUSPEND_ON_BAT=yes
+unset -f on_ac
 # Set by hand before the unplug (usbhid.ignoreled=1 on the command line): AC
 # leaves it as it found it.
 echo 1 >"$USBHID_IGNORELED"; usb_pm_battery; usb_pm_ac
