@@ -189,3 +189,20 @@ ok   named-test (1 checks)" ]
   [ "$output" = "FAIL needs-test (exit 1)
   ok   one" ]
 }
+
+# Quickshell listens in each test's runtime folder, and a socket's path has
+# 107 bytes at most: under a deeper scratch folder it cannot, and every test
+# failed on Quickshell's "Failed to start IPC server", which does not say
+# that the path is too long, nor what to do.
+@test "a scratch folder too deep for Quickshell's socket is refused, saying so, and no test runs" {
+  printf '// says: ok   one\n// says: DONE\n' >"$SCRATCH/qml/one-test.qml"
+  local deep
+  deep=$SCRATCH/$(printf 'd%.0s' {1..100})
+  mkdir "$deep"
+  PATH="$SCRATCH/bin:$PATH" TMPDIR="$deep" run "$SCRATCH/qml/run" --root "$SCRATCH/root" one
+  [ "$status" -eq 2 ]
+  [[ $output == "qml tests: the scratch folder's path is too long ($deep/"* ]]
+  [[ $output == *"set TMPDIR to a shorter folder" ]]
+  [[ $output != *one-test* ]]
+  [ -z "$(ls -A "$deep")" ]
+}

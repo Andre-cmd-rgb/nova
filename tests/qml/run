@@ -14,7 +14,10 @@
 #   tests/qml/run --root <dir> [<name>...]
 #
 # --root is a `make install DESTDIR=<dir>` tree, the one tools/qml-smoke uses.
-# Names (preview, for preview-test.qml) run those tests alone.
+# Names (preview, for preview-test.qml) run those tests alone. The scratch
+# folder is made in TMPDIR (/tmp without it); one too deep for Quickshell's
+# socket in a test's runtime folder is refused, saying so: Quickshell could
+# not listen there, and every test would fail.
 #
 # A test asks for what it needs on lines of its own:
 #   // zone: America/Santiago        another time zone than Europe/Rome
@@ -121,6 +124,16 @@ work=$(mktemp -d)
 compositor=''
 runs=0
 trap '[[ -z $compositor ]] || kill "$compositor" 2>/dev/null; chmod -R u+rwx "$work" 2>/dev/null; rm -rf "$work"' EXIT
+# Quickshell listens on <runtime folder>/quickshell/by-id/<id>/ipc.sock, its
+# id its pid and the second it started, in base 36: 12 letters at most (5
+# for the pid, 6 for the second, 7 from 2039). A socket's path has 107
+# bytes at most: past them Quickshell cannot listen, and every test fails
+# on its "Failed to start IPC server", which does not say why.
+longest=$work/run.${#tests[@]}/quickshell/by-id/xxxxxxxxxxxx/ipc.sock
+if (($(printf %s "$longest" | wc -c) > 107)); then
+  echo "qml tests: the scratch folder's path is too long ($work): Quickshell's socket in a test's runtime folder, as $longest, would pass the 107 bytes a socket's path may have; set TMPDIR to a shorter folder" >&2
+  exit 2
+fi
 mkdir -p "$work/sway" "$work/shell" "$work/bin" "$work/default"
 chmod 700 "$work/sway"
 # No Hyprland here, on a desktop or in CI: what asks it (Style's rounding and
