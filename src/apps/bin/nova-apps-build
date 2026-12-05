@@ -1,0 +1,212 @@
+#!/bin/bash
+# nova-apps-build: Chrome or VS Code built from its AUR recipe by a user that
+# exists for the build alone, for nova update, the App Center and
+# nova-browser-install.
+#
+#   nova-apps-build <app> --commit <commit> [--proxy <name>=<value>]...
+#                         an account's build, through pkexec: that recipe
+#                         commit, which the account read and approved
+#   nova-apps-build <app> [--commit <commit>] [--keep | --wipe]
+#                         root's own (nova-browser-install): with no commit,
+#                         the recipe is built only where it changed nothing
+#                         but the version since the commit this release was
+#                         read against
+#
+# makepkg refuses root, and a package an account built could be changed by
+# any program of the account's before root installed it: one that put its
+# own git or makepkg first on the account's PATH (~/.local/bin), or set
+# BASH_ENV or LD_PRELOAD for the whole session (environment.d), would be root
+# once root installed the package. So the recipe is built by a user systemd
+# makes for the build and takes away after it (systemd-run's DynamicUser), in
+# a folder only it can write (CacheDirectory, under the root-only
+# /var/cache/private), with no home or device in sight, for an hour at most,
+# with nothing of the account's environment but its proxy. Its git and
+# makepkg are root's, found on systemd's PATH, and run as nova apps install
+# runs them (--here). nova-update-apply takes a package an account hands it
+# through pkexec from that folder alone.
+#
+# An account asks through pkexec (org.nova.apps-build), which asks the person
+# at the computer nothing: this builds one of the two apps and installs
+# nothing, which the root step (nova-update-apply) does, with its password.
+# The account names the recipe commit it read and approved, the change
+# reviewed in the terminal or the App Center as before; the build clones the
+# recipe anew and builds it only at that commit (nova apps install's
+# --approve): a recipe that changed again since is held. And it hands its
+# proxy variables (--proxy), which pkexec drops: a proxy cannot change what
+# TLS and the recipe's checksums check.
+#
+# It prints one line, as nova apps install --build lists an app: "built <app>
+# <commit> <file>", "held <app>", "failed <app>" or "unreachable <app>"; the
+# build's output goes to stderr, as it comes. One build at a time: another
+# while one runs fails at once. The caller gone (nova update's Stop or its
+# watch of a silent build, Ctrl+C, a closed terminal: they end the account's
+# processes, and their signal cannot reach this, root's), the build is
+# stopped within a second, as it is when this is.
+#
+# The app's folder, the package and its result, goes at the app's next
+# build; the downloads go after each build, and a day after they last
+# changed (systemd-tmpfiles, nova.conf). --keep, root's, keeps the downloads,
+# and hands back a package an earlier build made, rather than build it
+# again (nova-browser-install, between its tries); --wipe empties the app's
+# folder and the downloads, once it is in.
+#
+# Exit status: 0 built; 1 not; 2 bad arguments.
+set -euo pipefail
+# As root, commands come from root's own folders alone, whatever PATH it was
+# given: sudo keeps the caller's (tests/unit/tools/installed-tree.bats).
+((EUID != 0)) || export PATH=/usr/lib/nova/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin
+
+# As root, no NOVA_ variable is read, here or by what this runs: they are
+# test seams (tests/unit/tools/installed-tree.bats).
+if ((EUID == 0)); then for seam in $(compgen -e -X '!NOVA_*'); do unset "$seam"; done; fi
+
+BUILD=${NOVA_APPS_BUILD_DIR:-/var/cache/nova-apps-build}
+LOCK=${NOVA_APPS_BUILD_LOCK:-/run/nova-apps-build.lock}
+BIN=${NOVA_BIN:-/usr/lib/nova/bin}
+UNIT=nova-apps-build.service
+
+say() { printf 'nova-apps-build: %s\n' "$*" >&2; }
+
+usage() {
+  echo "Usage: nova-apps-build <app> --commit <commit> [--proxy <name>=<value>]..." >&2
+  echo "       nova-apps-build <app> [--commit <commit>] [--keep | --wipe]" >&2
+  exit 2
+}
+
+((EUID == 0)) || [[ -n ${NOVA_APPS_BUILD_DIR:-} ]] || { say "this runs as root: nova update and the App Center ask for it"; exit 1; }
+
+app=${1:-} commit='' keep=0 wipe=0
+case $app in
+  google-chrome | visual-studio-code-bin) shift ;;
+  *) usage ;;
+esac
+
+# The build's environment: systemd's, and the account's proxy alone.
+setenv=()
+# One of the proxy variables git and curl read, which the build reaches the
+# AUR and the vendor through: one of their names, and a value of printable
+# ASCII: no newline or other control character.
+proxy() { # name=value
+  local LC_ALL=C name=${1%%=*} value=${1#*=}
+  [[ $1 == *=* && $name =~ ^((https?|all|no)_proxy|(HTTPS?|ALL|NO)_PROXY)$ && $value =~ ^[[:print:]]{1,2048}$ ]] || return 1
+  setenv+=("--setenv=$name=$value")
+}
+
+while (($#)); do
+  case $1 in
+    --commit) [[ ${2:-} =~ ^[0-9a-f]{40,64}$ ]] || usage; commit=$2; shift ;;
+    --proxy) proxy "${2:-}" || usage; shift ;;
+    --keep) keep=1 ;;
+    --wipe) wipe=1 ;;
+    *) usage ;;
+  esac
+  shift
+done
+((keep + wipe < 2)) && [[ -z $commit || $wipe == 0 ]] || usage
+# An account: one build, of the commit it approved, and nothing else.
+if [[ -n ${PKEXEC_UID:-} ]]; then
+  [[ -n $commit ]] && ((keep + wipe == 0)) || usage
+fi
+
+mkdir -p "${LOCK%/*}"
+exec {lock}>>"$LOCK"
+if ! flock -n "$lock"; then
+  say "another build of Chrome or VS Code is running; try again once it is done"
+  ((wipe)) || echo "failed $app"
+  exit 1
+fi
+
+# The folder's real path, which systemd links /var/cache/nova-apps-build to
+# for DynamicUser (private/nova-apps-build), or nothing before its first
+# build.
+real_build() { (cd -P -- "$BUILD" 2>/dev/null && pwd); }
+
+# What the build left, removed as root: rm follows no link the build put
+# there, and passes over a folder it made read-only.
+wipe() { # folder...
+  rm -rf -- "$@"
+}
+
+# The line the build listed for the app in its folder (nova apps install's
+# <folder>/result), checked, the package's file under the folder's real
+# path. A package it built is a file of the app's folder, named as makepkg
+# names one of the app's, of a recipe commit, the one asked for where one
+# was. makepkg names it under the real path (pwd -P), or the stand-in of a
+# test under the link: the same file. Nothing of the build's runs any more
+# when this reads it: systemd ends every process of the unit as it stops.
+result_line() {
+  local real dir line kind got file rest
+  real=$(real_build) || return 1
+  dir=$real/$app
+  [[ -d $dir && ! -L $dir && -f $dir/result && ! -L $dir/result ]] || return 1
+  line=$(grep -m 1 -E "^(built|held|failed|unreachable) $app( |\$)" "$dir/result") || return 1
+  read -r kind _ got file rest <<<"$line"
+  if [[ $kind != built ]]; then
+    echo "$kind $app"
+    return 0
+  fi
+  [[ $got =~ ^[0-9a-f]{40,64}$ && (-z $commit || $got == "$commit") && -z $rest ]] || return 1
+  [[ $file != "$BUILD/$app/"* ]] || file=$dir/${file#"$BUILD/$app/"}
+  [[ $file == "$dir/"* ]] || return 1
+  local LC_ALL=C name=${file#"$dir/"}
+  [[ $name =~ ^$app-([0-9]+:)?[A-Za-z0-9._+~]+-[0-9]+(\.[0-9]+)?-(x86_64|any)\.pkg\.tar(\.[a-z0-9]+)?$ ]] || return 1
+  [[ -f $file && ! -L $file ]] || return 1
+  echo "built $app $got $file"
+}
+
+# Done with the app, its package in (nova-browser-install).
+if ((wipe)); then
+  wipe "$BUILD/$app" "$BUILD/sources"
+  exit 0
+fi
+
+# A package an earlier build made, which did not go in then (--keep).
+if ((keep)) && line=$(result_line) && [[ $line == built* ]]; then
+  say "$app was built before and is not in yet: that package goes in"
+  echo "$line"
+  exit 0
+fi
+
+# The build, stopped once its caller is gone, or this is told to end.
+build_pid='' stopped=0 parent=$PPID
+stop() {
+  [[ -n $build_pid ]] && ((!stopped)) || return 0
+  stopped=1
+  systemctl stop "$UNIT" >/dev/null 2>&1 || true
+}
+trap stop TERM INT HUP
+
+# One left running by a run of this that was killed outright (a logout
+# ended its service): this holds the lock, so no other run owns it.
+if systemctl --quiet is-active "$UNIT" 2>/dev/null; then systemctl stop "$UNIT" >/dev/null 2>&1 || true; fi
+
+wipe "$BUILD/$app"
+((keep)) || wipe "$BUILD/sources"
+approve=()
+[[ -z $commit ]] || approve=(--approve "$app=$commit")
+say "building $app from its AUR recipe, as a user of its own"
+# Its HOME is the folder, which makepkg needs no other: nova apps install
+# gives git and makepkg a home of their own in it. It builds there, on disk,
+# where the service's own /tmp is in memory. Its arguments reach it as they
+# are (--expand-environment=no), and its output goes to stderr: what this
+# prints is the result alone.
+systemd-run --wait --pipe --quiet --collect --service-type=exec --expand-environment=no --unit="$UNIT" \
+  --property=DynamicUser=yes --property=CacheDirectory="${BUILD##*/}" \
+  --property=ProtectHome=yes --property=PrivateDevices=yes \
+  --property=RuntimeMaxSec=1h --property=Nice=10 --property=IOSchedulingClass=idle \
+  --setenv=HOME="$BUILD" --setenv=GIT_TERMINAL_PROMPT=0 "${setenv[@]}" \
+  -- /bin/bash -c 'mkdir -p "$HOME/$2" "$HOME/sources" && exec "$1" --here --build "$HOME/$2" --sources "$HOME/sources" --only "$2" "${@:3}"' _ \
+  "$BIN/nova-apps-install" "$app" "${approve[@]}" </dev/null >&2 &
+build_pid=$!
+# Its caller's processes are the account's, which this outlives: their end
+# reaches this as a new parent, not as a signal.
+while kill -0 "$build_pid" 2>/dev/null; do
+  (($(ps -o ppid= -p "$$") == parent)) || stop
+  sleep 1 || true
+done
+wait "$build_pid" 2>/dev/null || true
+((keep)) || wipe "$BUILD/sources"
+
+line=$(result_line) || line="failed $app"
+echo "$line"
+[[ $line == built* ]]

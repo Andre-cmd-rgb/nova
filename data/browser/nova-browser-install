@@ -14,22 +14,23 @@
 #
 # makepkg refuses root, and a package the account built could be swapped by
 # any program of the account's before root installed it. So the recipe is
-# built by a user that exists for the build alone (systemd-run's DynamicUser),
-# in a folder only it can write (CacheDirectory, under the root-only
-# /var/cache/private), with no home or device in sight, for an hour at most,
-# and the package goes in from there as Settings' and the App Center's do
-# (nova-update-apply --packages-only): never as a partial upgrade, nor while
-# an update runs. The recipe is the one this release was read against at a
-# new version, or it is not built (nova apps install's
-# /usr/share/nova/aur/google-chrome). Its commit is then remembered for the
-# account, as nova apps install remembers it, so that nova update builds the
-# next release unasked.
+# built by a user that exists for the build alone (nova-apps-build:
+# systemd-run's DynamicUser, in a folder only it can write, under the
+# root-only /var/cache/private, with no home or device in sight, for an hour
+# at most), and the package goes in from there
+# as Settings' and the App Center's do (nova-update-apply --packages-only):
+# never as a partial upgrade, nor while an update runs. The recipe is the one
+# this release was read against at a new version, or it is not built (nova
+# apps install's /usr/share/nova/aur/google-chrome). Its commit is then
+# remembered for the account, as nova apps install remembers it, so that nova
+# update builds the next release unasked.
 #
 # A try that fails says why in the journal, and the next costs little: the
-# downloads (nova apps install's --sources) and a package that built but did not go in
-# stay in the folder. The next try waits 3 minutes, then 15, then an hour; the
-# fifth failure gives up, and the file becomes /var/lib/nova/browser-failed,
-# so that the welcome and the App Center offer Chrome again. A Nova update
+# downloads and a package that built but did not go in stay in the build's
+# folder (nova-apps-build --keep). The next try waits 3 minutes, then 15,
+# then an hour; the fifth failure gives up, and the file becomes
+# /var/lib/nova/browser-failed, so that the welcome and the App Center offer
+# Chrome again. A Nova update
 # that holds the update's lock is waited for, half an hour at most, and is no
 # failure. Once done, either way, the folder is emptied and the timer stops;
 # at the next start, the file gone, its condition keeps it off.
@@ -43,7 +44,7 @@ set -euo pipefail
 if ((EUID == 0)); then for seam in $(compgen -e -X '!NOVA_*'); do unset "$seam"; done; fi
 
 PENDING=${NOVA_BROWSER_PENDING:-/var/lib/nova/browser-pending}
-BUILD=${NOVA_BROWSER_BUILD:-/var/cache/nova-browser-build}
+BUILDER=${NOVA_APPS_BUILD:-/usr/lib/nova/nova-apps-build}
 LOCK=${NOVA_UPDATE_LOCK:-/run/nova-update.lock}
 LOCK_WAIT=${NOVA_LOCK_WAIT:-1800}
 AUR=${NOVA_AUR:-https://aur.archlinux.org}
@@ -133,16 +134,10 @@ waiting() {
   ((now + 60 < last + wait))
 }
 
-# Emptied, as the build's user left it: it may hold a read-only folder, which
-# root removes all the same.
-wipe() {
-  [[ ! -d $BUILD ]] || find "$BUILD/" -mindepth 1 -delete 2>/dev/null || true
-}
-
 # Done, one way or another: nothing kept, no more tries.
 finish() {
   rm -f -- "$TRIES"
-  wipe
+  "$BUILDER" "$APP" --wipe 2>/dev/null || true
   systemctl --no-block stop nova-browser-install.timer 2>/dev/null || true
 }
 
@@ -166,30 +161,10 @@ failed() { # why
   say "$1; it is tried again in $((WAITS[count - 1] / 60)) minutes"
 }
 
-# The build, as a user that exists for it alone, with the downloads kept. It
-# sees no home and no device: makepkg needs neither, its HOME being the
-# folder. nova apps install builds in --build's folder, on disk, where the
-# service's own /tmp is in memory.
-build() {
-  systemd-run --wait --pipe --quiet --collect --service-type=exec \
-    --property=DynamicUser=yes --property=CacheDirectory="${BUILD##*/}" \
-    --property=ProtectHome=yes --property=PrivateDevices=yes \
-    --property=RuntimeMaxSec=1h --property=Nice=10 --property=IOSchedulingClass=idle \
-    --setenv=HOME="$BUILD" \
-    -- /bin/bash -c 'mkdir -p "$HOME/out" "$HOME/src" && exec "$1" --build "$HOME/out" --sources "$HOME/src" --only "$2"' _ \
-    "$BIN/nova-apps-install" "$APP"
-}
-
-# A result line of a package the build made: a commit, and a file in its
-# folder. The folder is a link systemd makes into /var/cache/private, for
-# DynamicUser, and makepkg names the file under the real one (pwd -P): it is
-# compared with that.
+# A result line of a package the build made, as nova-apps-build checked it:
+# a commit, and a file in the build user's folder.
 built_line() { # line
-  local commit file real
-  read -r _ _ commit file <<<"$1"
-  [[ $1 == "built $APP "* && $commit =~ ^[0-9a-f]{40,64}$ && $file != *..* && -f $file ]] || return 1
-  real=$(cd -P -- "$BUILD/out" 2>/dev/null && pwd) || return 1
-  [[ $file == "$real/"* || $file == "$BUILD/out/"* ]]
+  [[ $1 =~ ^built\ $APP\ [0-9a-f]{40,64}\ /[^[:space:]]+$ ]]
 }
 
 main() {
@@ -220,24 +195,19 @@ main() {
   fi
   curl -fsI --max-time 10 -o /dev/null "$AUR/" 2>/dev/null || return 0
 
-  # A package an earlier try built, which did not go in then; else a build.
-  line=$(grep -m 1 "^built $APP " "$BUILD/out/result" 2>/dev/null) && built_line "$line" || line=''
-  if [[ -z $line ]]; then
-    rm -rf -- "$BUILD/out" "$BUILD/tmp"
-    say "building Chrome from its AUR recipe"
-    build || true
-    line=$(grep -m 1 -E "^(built|held|failed|unreachable) $APP( |\$)" "$BUILD/out/result" 2>/dev/null) || line="failed $APP"
-    case ${line%% *} in
-      unreachable)
-        say "the AUR did not answer: Chrome is tried again on the next run"
-        return 0
-        ;;
-      held) failed "Chrome's AUR recipe changed more than the version since this Nova release checked it" ;;
-      failed) failed "Chrome did not build" ;;
-      *) built_line "$line" || failed "the build's result is not one of a package it built: $line" ;;
-    esac
-    built_line "$line" || return 1
-  fi
+  # A package an earlier try built, which did not go in then; else a build,
+  # the downloads kept for the next try.
+  line=$("$BUILDER" "$APP" --keep) || true
+  case ${line%% *} in
+    unreachable)
+      say "the AUR did not answer: Chrome is tried again on the next run"
+      return 0
+      ;;
+    held) failed "Chrome's AUR recipe changed more than the version since this Nova release checked it" ;;
+    failed) failed "Chrome did not build" ;;
+    *) built_line "$line" || failed "the build's result is not one of a package it built: $line" ;;
+  esac
+  built_line "$line" || return 1
   read -r _ _ commit file <<<"$line"
 
   # nova-update-apply takes the update's lock without waiting: an update that

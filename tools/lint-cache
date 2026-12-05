@@ -66,7 +66,7 @@ data/session/fontconfig/fonts.conf	<description>Nova's session: fontconfig's own
 data/session/fontconfig/fonts.conf	~/.cache/fontconfig, where any app can write, and so can a Flatpak given	a comment (XML's, which this lint reads as a line): why the caches are kept out of the cache
 data/session/fontconfig/fonts.conf	in ~/.cache/fontconfig is neither read nor removed.	a comment: what older releases left in the cache stays unread
 data/session/fontconfig/fonts.conf	~/.cache	a comment: the cache folders listed, none in the cache
-data/browser/nova-browser-install	--property=DynamicUser=yes --property=CacheDirectory="${BUILD##*/}" \	root's build of the browser, in systemd's /var/cache/private, which no user's app reaches
+src/apps/bin/nova-apps-build	--property=DynamicUser=yes --property=CacheDirectory="${BUILD##*/}" \	the build of Chrome or VS Code by a user of its own, in systemd's /var/cache/private, which no user's app reaches
 src/apps/tests/catalog.rs	("XDG_CACHE_HOME", cache.as_path()),	a test: an older Nova's catalog in the cache, which must not be read
 src/apps/tests/catalog.rs	("XDG_CACHE_HOME", cache.as_path()),	the same test's second run
 src/theme/src/picker.rs	let folder = match CacheDir::open(&paths.cache, "thumbnails") {	the theme pickers' thumbnails, reached through no link, the prune removing only the names it makes (CacheDir)
