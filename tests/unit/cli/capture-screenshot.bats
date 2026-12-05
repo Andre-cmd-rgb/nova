@@ -113,6 +113,29 @@ SWAP
   [ "$(cat "$output")" = PNG ]
 }
 
+# A full disk, or a folder it cannot write: the screenshot was taken and
+# removed with its folder.
+@test "a screenshot that cannot be put into Pictures is kept, on the clipboard, and where is said" {
+  mkdir -p "$HOME/Shots"
+  chmod a-w "$HOME/Shots"
+  run shot
+  chmod u+w "$HOME/Shots"
+  [ "$status" -eq 1 ]
+  kept=$(echo "$XDG_RUNTIME_DIR"/nova-screenshot.*/screenshot-*.png)
+  [ "$(cat "$kept")" = PNG ]
+  grep -qx 'wl-copy --type image/png PNG' "$CALLS"
+  grep -qx "notify -u critical -- The screenshot could not be saved in $HOME/Shots It is on the clipboard, and kept in $kept until you log out. --exec nautilus --select $kept" "$CALLS"
+  fails grep -q -- '--exec nova-image-edit' "$CALLS"
+  # save alone says the same, without the clipboard.
+  : >"$CALLS"
+  chmod a-w "$HOME/Shots"
+  run shot region save
+  chmod u+w "$HOME/Shots"
+  [ "$status" -eq 1 ]
+  grep -q "^notify -u critical -- The screenshot could not be saved in $HOME/Shots It is kept in $XDG_RUNTIME_DIR/nova-screenshot\.[A-Za-z0-9]\{6\}/screenshot-.*\.png until you log out\. --exec nautilus --select " "$CALLS"
+  fails grep -q '^wl-copy' "$CALLS"
+}
+
 @test "hardware cursors while it is taken, the setting put back after, and the freeze ended" {
   shot region save
   [ "$(grep '^hyprctl' "$CALLS")" = 'hyprctl eval hl.config({ cursor = { no_hardware_cursors = 0 } })

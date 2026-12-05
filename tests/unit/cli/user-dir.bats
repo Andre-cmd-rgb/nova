@@ -106,6 +106,22 @@ dirs_file() { # lines
   [ "$(dir --publish "$SCRATCH/own/notes" "$SCRATCH/into" notes)" = "$SCRATCH/into/notes-2" ]
 }
 
+# An app given the folder that puts files at every name it will try: the
+# screenshot was lost.
+@test "--publish with the names to -100 taken tries -100, then a name no app can foresee" {
+  local n
+  echo mine >"$SCRATCH/into/shot.png"
+  for ((n = 2; n <= 99; n++)); do echo mine >"$SCRATCH/into/shot-$n.png"; done
+  echo shot >"$SCRATCH/own/shot.png"
+  [ "$(dir --publish "$SCRATCH/own/shot.png" "$SCRATCH/into" shot.png)" = "$SCRATCH/into/shot-100.png" ]
+  echo shot >"$SCRATCH/own/shot.png"
+  run dir --publish "$SCRATCH/own/shot.png" "$SCRATCH/into" shot.png
+  [ "$status" -eq 0 ]
+  [[ $output =~ ^$SCRATCH/into/shot-[0-9a-f]{8}\.png$ ]]
+  [ "$(cat "$output")" = shot ]
+  [ "$(cat "$SCRATCH/into/shot-100.png")" = shot ]
+}
+
 @test "--publish across file systems copies into a file it makes, not through a link" {
   # /dev/shm is a tmpfs of its own, as $XDG_RUNTIME_DIR is beside a home.
   [[ -d /dev/shm && -w /dev/shm ]] || skip "no /dev/shm here"

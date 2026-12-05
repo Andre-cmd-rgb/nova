@@ -13,7 +13,8 @@
 # (nova-user-dir --publish); the clipboard and the notification's picture
 # are the copy kept there. Nothing reads it again in Pictures by its name:
 # an app that may write Pictures could have put a link to another file
-# there by then (~/.ssh's key, on the clipboard).
+# there by then (~/.ssh's key, on the clipboard). One that cannot be put
+# into Pictures stays in its folder, and the notification says where.
 
 set -euo pipefail
 
@@ -79,7 +80,19 @@ thaw
 # The copy the clipboard and the notification read, before the one saved
 # leaves this folder.
 if [[ $action == slurp ]]; then cp -- "$private/$name" "$private/shown.png"; fi
-file=$(nova-user-dir --publish "$private/$name" "$dir" "$name") || exit 1
+if ! file=$(nova-user-dir --publish "$private/$name" "$dir" "$name"); then
+  # Kept where it was taken, and said: a full disk, or a folder it cannot
+  # write, does not lose it.
+  kept=$private/$name where="It is kept in $private/$name until you log out."
+  private=''
+  if [[ $action == slurp ]]; then
+    wl-copy --type image/png <"${kept%/*}/shown.png"
+    where="It is on the clipboard, and kept in $kept until you log out."
+  fi
+  nova-notification-send -u critical -- "The screenshot could not be saved in $dir" "$where" \
+    --exec nautilus --select "$kept" || true
+  exit 1
+fi
 echo "$file"
 [[ $action == slurp ]] || exit 0
 

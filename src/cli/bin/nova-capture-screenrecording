@@ -227,7 +227,14 @@ stop() {
     return 0
   fi
   [[ -f $file ]] || return 0
-  saved=$(nova-user-dir --publish "$file" "$dir" "${file##*/}") || return 1
+  # One that cannot be put into Videos stays in its folder, which the next
+  # start takes for one cut short and moves in, and that is said.
+  if ! saved=$(nova-user-dir --publish "$file" "$dir" "${file##*/}"); then
+    nova-notification-send -u critical -- "The recording could not be saved in $dir" \
+      "It is kept in $file, and moved into $dir as the next recording starts." \
+      --exec nautilus --select "$file" || true
+    return 1
+  fi
   echo "$saved"
   if ! $stopped; then
     rm -rf -- "$own"
