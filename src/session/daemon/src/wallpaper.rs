@@ -41,9 +41,10 @@
 //!   network folder that hangs) is refused, its open left to end on a thread
 //!   of its own, and the next request is taken; with four such under way,
 //!   every request is refused until one ends.
-//! - After a no, or a card left unanswered, the same app's requests are
-//!   answered 1 for half a minute, with no card: it cannot put the card up
-//!   again at once.
+//! - After a no, a card left unanswered or a request the app closed, the
+//!   same app's requests are answered 1 for half a minute, with no card: it
+//!   cannot put the card up again at once, nor flash it up and take it away
+//!   over and over.
 //! - The request's Close ends it: the card goes, and nothing is copied or set
 //!   unless that had begun already. nova-theme is given a minute.
 
@@ -431,8 +432,14 @@ fn answer_within(
     let Some(picture) = open_within(&request.path, OPENING, open, &shared.opens) else {
         return ENDED;
     };
+    // A request the app closed is a no too (recheck134's nit 6): else it
+    // could flash the card up, take it away and ask again, over and over.
+    let closed = || {
+        shared.said_no(&request.app_id);
+        CANCELLED
+    };
     if stop.stopped() {
-        return CANCELLED;
+        return closed();
     }
     let Ok(mut dialog) = Dialog::open(ctx, &question(app, &picture.real, home)) else {
         // No shell to ask on: no answer is no.
@@ -440,14 +447,14 @@ fn answer_within(
     };
     if let Ok(card) = dialog.ender() {
         if !stop.opened(card) {
-            return CANCELLED;
+            return closed();
         }
     }
     // None when it was cancelled, closed, or left: dropped, the card goes.
     let answer = dialog.answer_within(wait);
     stop.answered();
     if stop.stopped() {
-        return CANCELLED;
+        return closed();
     }
     if answer.is_none() {
         shared.said_no(&request.app_id);
@@ -764,28 +771,68 @@ mod tests {
         assert!(wide.encode_utf16().count() <= 300);
     }
 
+    // A request closed, by the app or as it leaves: the card goes, nothing is
+    // set, and the app is refused with no card for a while, as after a no
+    // (recheck134's nit 6: else the card could flash up again and again).
     #[test]
-    fn a_request_closed_sets_nothing_and_takes_its_card_away() {
+    fn a_request_closed_sets_nothing_takes_its_card_away_and_is_a_no() {
         let dir = scratch("wallpaper-close");
         let ctx = context(&dir);
         let home = dir.join("home");
         nova_theme(&dir, 0);
-        let request = request(&picture(&home, "sea.jpg"), false);
+        let sea = picture(&home, "sea.jpg");
+        let card = Card::listen(&ctx.runtime, &[None, Some("{}")]);
+        let asks = || {
+            card.lines()
+                .iter()
+                .filter(|(_, l)| l.starts_with(r#"{"type":"ask""#))
+                .count()
+        };
         // Closed before its answer began: no card.
         let closed = Stop::default();
-        let card = Card::listen(&ctx.runtime, &[None]);
         closed.stop();
-        assert_eq!(answer(&ctx, &request, "Photos", &closed), CANCELLED);
-        assert!(card.lines().is_empty());
+        let early = Request {
+            app_id: "org.example.Early".into(),
+            ..request(&sea, false)
+        };
+        assert_eq!(answer(&ctx, &early, "Early", &closed), CANCELLED);
+        assert_eq!(asks(), 0);
+        let shared = Shared::new(Duration::from_secs(30));
+        let asked = |app_id: &str, stop: &Stop| {
+            let request = Request {
+                app_id: app_id.to_owned(),
+                ..request(&sea, false)
+            };
+            answer_within(
+                &ctx,
+                &request,
+                "Photos",
+                stop,
+                Some(&home),
+                Duration::from_secs(5),
+                &shared,
+            )
+        };
+        assert_eq!(asked("org.example.Early", &closed), CANCELLED);
+        assert_eq!(asks(), 0);
         // Closed while the card asks: the card goes.
-        let stop = std::sync::Arc::new(Stop::default());
-        let (ctx2, request2, stop2) = (ctx.clone(), request.clone(), stop.clone());
-        let asking = std::thread::spawn(move || answer(&ctx2, &request2, "Photos", &stop2));
-        wait_until("the card asks", || !card.lines().is_empty());
-        stop.stop();
-        assert_eq!(asking.join().unwrap(), CANCELLED);
+        let stop = Stop::default();
+        thread::scope(|scope| {
+            let asking = scope.spawn(|| asked("org.example.Photos", &stop));
+            wait_until("the card asks", || asks() == 1);
+            stop.stop();
+            assert_eq!(asking.join().unwrap(), CANCELLED);
+        });
         wait_until("the card ended", || card.ended() == [0]);
+        // Asked again at once, each is refused with no card; another app is
+        // asked.
+        for app_id in ["org.example.Photos", "org.example.Early"] {
+            assert_eq!(asked(app_id, &Stop::default()), CANCELLED, "{app_id}");
+        }
+        assert_eq!(asks(), 1);
         assert!(calls(&dir).is_empty());
+        assert_eq!(asked("org.example.Viewer", &Stop::default()), SET);
+        assert_eq!(asks(), 2);
     }
 
     // recheck116's W2: a file nova-theme would refuse is refused with no
