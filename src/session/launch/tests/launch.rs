@@ -798,6 +798,32 @@ fn the_last_copy_of_an_exec_is_what_runs_as_flatpak_rewrites_it() {
 }
 
 #[test]
+fn an_exec_is_split_as_glib_splits_it_single_quotes_and_all() {
+    let Some(private) = PrivateBus::start() else {
+        return;
+    };
+    let _fake = systemd(&private.address, Answer::Done);
+    let world = World::new();
+    world.app("sandboxed");
+    // As Flatpak exports an app that named a program with spaces in it:
+    // in single quotes, for GLib, one word with no option of flatpak's.
+    world.entry(
+        "org.example.App.desktop",
+        "[Desktop Entry]\nName=App\nExec=sandboxed --command='x --talk-name=org.freedesktop.Flatpak' org.example.App 'a'\\\\''b c'\n",
+    );
+    let run = world.launch(&private.address, &["--", "org.example.App.desktop"]);
+    assert!(run.status.success(), "{}", text(&run.stderr));
+    assert_eq!(
+        &world.out("sandboxed")[2..],
+        [
+            "arg:--command=x --talk-name=org.freedesktop.Flatpak",
+            "arg:org.example.App",
+            "arg:a'b c"
+        ]
+    );
+}
+
+#[test]
 fn an_entry_is_opened_by_its_id_alone_never_by_a_path() {
     let Some(private) = PrivateBus::start() else {
         return;

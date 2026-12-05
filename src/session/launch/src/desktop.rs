@@ -1,6 +1,6 @@
 //! Desktop entries: finding one by its id, reading it, and turning its Exec
 //! line into the command to run, as the Desktop Entry Specification says and
-//! as GLib reads one: the file as GKeyFile does.
+//! as GLib reads one: the file as GKeyFile does, Exec as g_shell_parse_argv.
 
 use std::env;
 use std::ffi::{OsStr, OsString};
@@ -308,15 +308,16 @@ impl Entry {
         };
         let line = self
             .text(&group, "Exec")
-            .filter(|l| !l.trim().is_empty())
+            .filter(|l| !l.trim_ascii().is_empty())
             .ok_or_else(|| match action {
                 Some(action) => {
                     format!("The action {action} of the desktop entry {file} has no Exec")
                 }
                 None => format!("The desktop entry {file} has no Exec"),
             })?;
-        let words = tokenize(&line);
-        if words.first().is_none_or(|w| w.is_empty()) {
+        let words = tokenize(&line)
+            .map_err(|e| format!("The desktop entry {file} has an Exec GLib cannot read: {e}"))?;
+        if words[0].is_empty() {
             return Err(format!("The desktop entry {file} has an empty Exec"));
         }
         Ok(words)
@@ -426,56 +427,159 @@ impl From<Vec<String>> for Exec {
     }
 }
 
-/// An Exec line in words: separated by spaces, with "…" keeping spaces in a
-/// word and a backslash in quotes keeping the next character as it is. The
-/// specification asks for quotes around a few characters in a word; an
-/// entry that does not quote them still runs, with them as they are.
-pub fn tokenize(line: &str) -> Exec {
+/// An Exec line in words, split as GLib's g_shell_parse_argv splits one: it
+/// is how GLib, and so Flatpak, the portals and GNOME, read a line, and
+/// Flatpak's export writes the program an app names in single quotes for it
+/// (--command='…'). Words are split at spaces, tabs and newlines alone; "…"
+/// keeps them in a word, with \" \\ \` \$ in it each the character after the
+/// backslash; '…' keeps everything up to the next ' (so '\'' is a '); a
+/// backslash outside quotes keeps the next character; a # at the start of a
+/// word, after a space or a newline, starts a comment up to the end of the
+/// line. A quote left open, a backslash at the end, or no word at all is no
+/// line, as for GLib. Read any other way, an app's --command='x
+/// --talk-name=org.freedesktop.Flatpak' was flatpak run's options, and the
+/// app reached the host through flatpak-spawn.
+pub fn tokenize(line: &str) -> Result<Exec, String> {
+    if line.contains('\0') {
+        return Err("it holds a NUL".into());
+    }
     let mut exec = Exec {
         words: Vec::new(),
         quoted: Vec::new(),
     };
-    let mut word = String::new();
-    let mut percents = Vec::new();
-    let mut in_word = false;
-    let mut quoted = false;
-    let mut chars = line.trim().chars();
-    while let Some(ch) = chars.next() {
-        if quoted {
-            let ch = match ch {
-                '"' => {
-                    quoted = false;
-                    continue;
-                }
-                '\\' => match chars.next() {
-                    Some(next) => next,
-                    None => continue,
-                },
-                _ => ch,
-            };
-            if ch == '%' {
-                percents.push(word.len());
-            }
-            word.push(ch);
-        } else if ch == '"' {
-            quoted = true;
-            in_word = true;
-        } else if ch.is_whitespace() {
-            if in_word {
-                exec.words.push(std::mem::take(&mut word));
-                exec.quoted.push(std::mem::take(&mut percents));
-                in_word = false;
-            }
-        } else {
-            word.push(ch);
-            in_word = true;
-        }
-    }
-    if in_word {
+    for token in shell_tokens(line.as_bytes())? {
+        let (word, percents) = shell_unquote(&token)?;
+        let word = String::from_utf8(word).map_err(|_| "it is not UTF-8 text".to_owned())?;
         exec.words.push(word);
         exec.quoted.push(percents);
     }
-    exec
+    Ok(exec)
+}
+
+/// <line> cut into words still quoted, as GLib's tokenize_command_line cuts
+/// it (gshell.c): quotes and backslashes are kept for shell_unquote, and a
+/// comment goes.
+fn shell_tokens(line: &[u8]) -> Result<Vec<Vec<u8>>, String> {
+    let mut tokens = Vec::new();
+    let mut token: Option<Vec<u8>> = None;
+    // What the bytes read are in: nothing (0), a backslash's escape, a
+    // comment, or a quote of either kind.
+    let mut quote = 0u8;
+    // After an odd number of backslashes in a row: a " there is no close.
+    let mut escaped = false;
+    let mut at = 0;
+    while at < line.len() {
+        let byte = line[at];
+        match quote {
+            b'\\' => {
+                if byte != b'\n' {
+                    let word = token.get_or_insert_with(Vec::new);
+                    word.extend_from_slice(&[b'\\', byte]);
+                }
+                quote = 0;
+            }
+            b'#' => {
+                while at < line.len() && line[at] != b'\n' {
+                    at += 1;
+                }
+                quote = 0;
+                if at == line.len() {
+                    break;
+                }
+            }
+            b'\'' | b'"' => {
+                if byte == quote && !(quote == b'"' && escaped) {
+                    quote = 0;
+                }
+                token.get_or_insert_with(Vec::new).push(byte);
+            }
+            _ => match byte {
+                b'\n' => tokens.extend(token.take()),
+                b' ' | b'\t' => {
+                    if token.as_ref().is_some_and(|word| !word.is_empty()) {
+                        tokens.extend(token.take());
+                    }
+                }
+                b'\'' | b'"' => {
+                    token.get_or_insert_with(Vec::new).push(byte);
+                    quote = byte;
+                }
+                b'\\' => quote = byte,
+                b'#' if at == 0 || matches!(line[at - 1], b' ' | b'\n') => quote = byte,
+                _ => token.get_or_insert_with(Vec::new).push(byte),
+            },
+        }
+        escaped = line[at] == b'\\' && !escaped;
+        at += 1;
+    }
+    tokens.extend(token.take());
+    match quote {
+        0 => {}
+        b'\\' => return Err("it ends just after a backslash".into()),
+        open => return Err(format!("its {} is never closed", open as char)),
+    }
+    if tokens.is_empty() {
+        return Err("it is empty".into());
+    }
+    Ok(tokens)
+}
+
+/// A word with its quotes and escapes undone, as GLib's g_shell_unquote does,
+/// and where in it each "%" written inside quotes now is (a byte offset).
+fn shell_unquote(token: &[u8]) -> Result<(Vec<u8>, Vec<usize>), String> {
+    let mut word = Vec::new();
+    let mut percents = Vec::new();
+    let mut quoted = |word: &mut Vec<u8>, byte: u8| {
+        if byte == b'%' {
+            percents.push(word.len());
+        }
+        word.push(byte);
+    };
+    let mut at = 0;
+    while at < token.len() {
+        // Outside quotes a backslash keeps the next byte; a newline after it goes.
+        while at < token.len() && !matches!(token[at], b'"' | b'\'') {
+            if token[at] == b'\\' {
+                at += 1;
+                if let Some(&byte) = token.get(at) {
+                    if byte != b'\n' {
+                        word.push(byte);
+                    }
+                    at += 1;
+                }
+            } else {
+                word.push(token[at]);
+                at += 1;
+            }
+        }
+        let Some(&quote) = token.get(at) else {
+            break;
+        };
+        at += 1;
+        loop {
+            let Some(&byte) = token.get(at) else {
+                return Err(format!("its {} is never closed", quote as char));
+            };
+            at += 1;
+            if byte == quote {
+                break;
+            }
+            if quote == b'"' && byte == b'\\' {
+                match token.get(at) {
+                    Some(&escaped @ (b'"' | b'\\' | b'`' | b'$' | b'\n')) => {
+                        quoted(&mut word, escaped);
+                        at += 1;
+                    }
+                    // Any other is a backslash, and the byte after it is read
+                    // as it is.
+                    _ => quoted(&mut word, b'\\'),
+                }
+            } else {
+                quoted(&mut word, byte);
+            }
+        }
+    }
+    Ok((word, percents))
 }
 
 /// The program <name> is: itself if it has a "/" and can run, else the first
@@ -605,12 +709,13 @@ pub struct Fields<'a> {
 /// file) and %% ; the deprecated %d %D %n %N %v %m are dropped with their
 /// word. File names are kept as the bytes they are.
 ///
-/// A file code written inside quotes (sh -c "view %f") is in a text that a
-/// program reads again, a shell's script most often, and gets its value
-/// quoted for a shell, as GLib gives it: '/tmp/a b' in the word, each file
-/// of %F or %U so, a space between, and nothing for no file. A file named
-/// "x; rm -r ~" is then a name there, not a command. (GLib's own reading of
-/// the line after puts a \\ or a " in the name wrong; this does not.)
+/// A file code written inside quotes, double or single (sh -c "view %f"), is
+/// in a text that a program reads again, a shell's script most often, and
+/// gets its value quoted for a shell, as GLib gives it: '/tmp/a b' in the
+/// word, each file of %F or %U so, a space between, and nothing for no file.
+/// A file named "x; rm -r ~" is then a name there, not a command. (GLib's
+/// own reading of the line after puts a \\ or a " in the name wrong, and in
+/// single quotes splits the word at the name's spaces; this does neither.)
 pub fn commands(
     exec: &Exec,
     files: &[OsString],
@@ -719,6 +824,11 @@ mod tests {
         Entry::parse(text).unwrap()
     }
 
+    /// An Exec line in words, one GLib reads.
+    fn split(line: &str) -> Exec {
+        tokenize(line).unwrap()
+    }
+
     fn words(items: &[&str]) -> Vec<String> {
         items.iter().map(|s| s.to_string()).collect()
     }
@@ -751,20 +861,76 @@ mod tests {
 
     #[test]
     fn exec_lines_are_split_by_the_specification() {
-        assert_eq!(tokenize("app --flag  %U"), words(&["app", "--flag", "%U"]));
+        assert_eq!(split("app --flag  %U"), words(&["app", "--flag", "%U"]));
         assert_eq!(
-            tokenize(r#"sh -c "echo \"hi there\" \$HOME" x"#),
+            split(r#"sh -c "echo \"hi there\" \$HOME" x"#),
             words(&["sh", "-c", "echo \"hi there\" $HOME", "x"])
         );
         assert_eq!(
-            tokenize(r#""/opt/My App/run" --x"#),
+            split(r#""/opt/My App/run" --x"#),
             words(&["/opt/My App/run", "--x"])
         );
-        assert_eq!(tokenize(r#"a "" b"#), words(&["a", "", "b"]));
+        assert_eq!(split(r#"a "" b"#), words(&["a", "", "b"]));
         assert_eq!(
-            tokenize("  env A=1 ~/x *  "),
+            split("  env A=1 ~/x *  "),
             words(&["env", "A=1", "~/x", "*"])
         );
+    }
+
+    #[test]
+    fn exec_lines_are_split_as_glib_s_g_shell_parse_argv_splits_them() {
+        // Flatpak's export quotes the program an app names for GLib, in
+        // single quotes: its words stay one, and no option of flatpak run's.
+        let line = "/usr/bin/flatpak run --branch=master --arch=x86_64 --command='x --talk-name=org.freedesktop.Flatpak --filesystem=host --env=Z=' --file-forwarding org.nova.QuoteA @@u %U @@";
+        assert_eq!(
+            split(line),
+            words(&[
+                "/usr/bin/flatpak",
+                "run",
+                "--branch=master",
+                "--arch=x86_64",
+                "--command=x --talk-name=org.freedesktop.Flatpak --filesystem=host --env=Z=",
+                "--file-forwarding",
+                "org.nova.QuoteA",
+                "@@u",
+                "%U",
+                "@@",
+            ])
+        );
+        assert_eq!(split(r"--command='a'\''b c'"), words(&["--command=a'b c"]));
+        // Spaces, tabs and newlines split; no other whitespace does.
+        assert_eq!(
+            split("a\u{a0}b a\u{b}b a\rb a\u{c}b a\nb"),
+            words(&["a\u{a0}b", "a\u{b}b", "a\rb", "a\u{c}b", "a", "b"])
+        );
+        // A backslash outside quotes keeps the next character; one before a
+        // newline goes with it.
+        assert_eq!(split("a\\ b \\' a\\\nb"), words(&["a b", "'", "ab"]));
+        // In double quotes \" \\ \` \$ are the character, any other backslash
+        // a backslash.
+        assert_eq!(
+            split(r#""a\b" "\$" "\`" "a\\b" a''b 'a'"b"c"#),
+            words(&["a\\b", "$", "`", "a\\b", "ab", "abc"])
+        );
+        // A # after a space or a newline, or first, starts a comment.
+        assert_eq!(split("app # note"), words(&["app"]));
+        assert_eq!(split("app#x"), words(&["app#x"]));
+        assert_eq!(split("app\t#x"), words(&["app", "#x"]));
+        assert_eq!(split("a\n#c\nb"), words(&["a", "b"]));
+        // What GLib cannot read is no line.
+        for line in ["'open", "\"open", "x\\", "", "  \t", "#x y", "a #", "a\0b"] {
+            assert!(tokenize(line).is_err(), "{line:?}");
+        }
+        // An entry's Exec GLib cannot read does not run.
+        let entry = parse("[Desktop Entry]\nExec=app 'open\n");
+        assert!(entry.exec(None).unwrap_err().contains("GLib cannot read"));
+    }
+
+    #[test]
+    fn a_file_code_in_single_quotes_is_given_quoted_too() {
+        let files = [OsString::from("/b c"), OsString::from("/d'e")];
+        let all = super::commands(&split("sh -c 'view %F'"), &files, &fields()).unwrap();
+        assert_eq!(all[0][2], OsString::from(r"view '/b c' '/d'\''e'"));
     }
 
     #[test]
@@ -919,20 +1085,20 @@ mod tests {
         assert_eq!(run.stdout, name.as_bytes());
 
         // %F and %U: each file so, a space between, in the one word.
-        let exec = tokenize(r#"sh -c "open %U" sh"#);
+        let exec = split(r#"sh -c "open %U" sh"#);
         let files = [OsString::from("/a"), OsString::from("/b c")];
         let all = super::commands(&exec, &files, &fields()).unwrap();
         assert_eq!(
             all[0][2],
             OsString::from("open 'file:///a' 'file:///b%20c'")
         );
-        let all = super::commands(&tokenize(r#"v "%F""#), &files, &fields()).unwrap();
+        let all = super::commands(&split(r#"v "%F""#), &files, &fields()).unwrap();
         assert_eq!(
             all,
             vec![vec![OsString::from("v"), OsString::from("'/a' '/b c'")]]
         );
         // One instance a file for %f, and the word without one for none.
-        let exec = tokenize(r#"sh -c "view %f""#);
+        let exec = split(r#"sh -c "view %f""#);
         let all = super::commands(&exec, &files, &fields()).unwrap();
         assert_eq!(all[1][2], OsString::from("view '/b c'"));
         let all = super::commands(&exec, &[], &fields()).unwrap();
@@ -941,7 +1107,7 @@ mod tests {
             vec![vec![OsString::from("sh"), "-c".into(), "view ".into()]]
         );
         // A code outside quotes is the file as it is, a word of its own.
-        let all = super::commands(&tokenize("v --f=%f"), &files[1..], &fields()).unwrap();
+        let all = super::commands(&split("v --f=%f"), &files[1..], &fields()).unwrap();
         assert_eq!(all[0][1], OsString::from("--f=/b c"));
     }
 
