@@ -17,7 +17,8 @@
 # as a Mac keeps one: display-arrangements.json, the latest first, written
 # into the same Lua for data/hypr/displays.lua, which puts the displays where
 # their arrangement has them whenever those same displays are on, at the
-# desk or back from it.
+# desk or back from it. The running config, which reads that file only as it
+# loads, is given the arrangement too, as it is tried and as it is kept.
 #
 #   nova monitor set DP-2 mode 2560x1440@143.97
 #   nova monitor set DP-2 scale 1.25
@@ -70,12 +71,15 @@ JQ_LIB='
     and ((.scale | type == "number" and . > 0 and . <= 4) or .scale == "auto")
     and (.transform | type == "number" and . >= 0 and . <= 3 and floor == .);
   def position: type == "string" and test("^-?[0-9]{1,5}x-?[0-9]{1,5}$");
-  # An arrangement: where each display on is, by its match; one with
-  # anything else in it is left out.
-  def arrangement:
+  # An arrangement: where each display on is, by its match, given to
+  # data/hypr/displays.lua through $call: "arrangement" in the rules file,
+  # "arrangement_kept" for the running config. One with anything else in it
+  # is left out.
+  def arrangement($call):
     if type == "object" and length > 0 and all(to_entries[]; (.key | type == "string" and length > 0) and (.value | position))
-    then "if nova and nova.displays then nova.displays.arrangement({ \([to_entries[] | "[\(.key | lua)] = \(.value | lua)"] | join(", ")) }) end"
+    then "if nova and nova.displays and nova.displays.\($call) then nova.displays.\($call)({ \([to_entries[] | "[\(.key | lua)] = \(.value | lua)"] | join(", ")) }) end"
     else empty end;
+  def arrangement: arrangement("arrangement");
   def rule($output):
     if .disabled == true then "hl.monitor({ output = \($output | lua), disabled = true })"
     elif valid then "hl.monitor({ output = \($output | lua), mode = \(.mode | lua), position = \(.position | lua), scale = \(if .scale == "auto" then "\"auto\"" else (.scale | tostring) end), transform = \(.transform) })"
@@ -205,6 +209,10 @@ propose() { # <candidate json> <live json> <name>...
   rules=$(jq -r --argjson live "$live" --args "$JQ_LIB"' . as $c | $ARGS.positional[] as $name |
     first($live[] | select(.name == $name)) | key($live) as $k | ($c[$k] // empty) | rule($k)' "$@" <<<"$candidate")
   [[ -n $rules ]] || die "that is not a setting Nova can write"
+  # An arrangement waiting is the running config's while it waits, so a
+  # display that comes or goes meanwhile does not take the displays back to
+  # the one before; going back reloads the config, which drops it.
+  [[ $arranged == null ]] || rules+=$'\n'$(jq -r "$JQ_LIB"' arrangement("arrangement_kept")' <<<"$arranged")
   stamp=$(date +%s%N)
   mkdir -p "$(dirname "$PENDING")"
   jq -nc --argjson candidate "$candidate" --arg stamp "$stamp" --argjson until "$(($(date +%s) + REVERT_AFTER))" \
@@ -304,6 +312,10 @@ cmd_position() { # <name> <where> <other> <live> <candidate>
   ARRANGED=$arranged propose "$candidate" "$live" "${names[@]}"
 }
 
+# The change waiting, written down. An arrangement in it is given to the
+# running config too (it reads the files only as it loads): the displays go
+# back to it, not to the one kept before, the next time they come, with the
+# lid or a plug, as they will after the next reload.
 cmd_keep() {
   local arranged
   [[ -f $PENDING ]] || return 0
@@ -311,6 +323,7 @@ cmd_keep() {
   [[ -z $arranged ]] || keep_arrangement "$arranged"
   save "$(jq -c .candidate "$PENDING")"
   rm -f "$PENDING"
+  [[ -z $arranged ]] || hyprctl eval "$(jq -r "$JQ_LIB"' arrangement("arrangement_kept")' <<<"$arranged")" >/dev/null 2>&1 || true
 }
 
 # Back to what was kept: Hyprland reads its rules again, which drops the
