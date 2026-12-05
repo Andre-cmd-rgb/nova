@@ -98,7 +98,7 @@ source=("$_archive.tar.gz::$url/archive/v$pkgver.tar.gz"
 sha256sums=('f14115a73c9fff6aa6399f924b632e88c3ce2cead2657f814a7825341f35baad'
             '0adaf64906efc7e55d7429003ae412977bad9b593dfc6191e51b3eb999ee3bf7'
             'ae5af43c2b5e8ec9625c67110c475411721dcfc1860ed4d4007bcb836417d2c7'
-            '3bcbda2b4eb96ede8267e7eff2d789cd72a4233eec333837b3b0bbbfdc6ab561')
+            '38cee578e22ce90ae92115e5a88083b5bc324a71d1b228fc8a84499833964d7c')
 
 prepare() {
 	cd "$pkgname"

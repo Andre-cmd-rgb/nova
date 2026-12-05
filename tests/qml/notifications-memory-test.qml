@@ -21,10 +21,12 @@ import "lib"
 //   - a picture of 2048 by 1024 is 256 by 128 shown at its own size, and 40
 //     by 20 in an Image that asks for 40 by 40, as a toast's badge does;
 //   - ten notifications of 2048 by 2048 pixels, each shown and drawn at 40
-//     by 40, add less than 96 MiB to what the shell holds: 0.3.2 and the
-//     patch before this cap held 396 MiB more (the bytes sent, the pictures
-//     given to the Images and what was drawn from them), and pictures that
-//     are dropped 16 MiB, for their way through the bus.
+//     by 40, add less than 32 MiB to what the shell holds (some 3 MiB):
+//     0.3.2 and the patch before this cap held 322 to 396 MiB more (the
+//     bytes sent, the pictures given to the Images and what was drawn from
+//     them), the cap without the scaling to the size asked for 8 MiB (which
+//     the check before this one finds), and pictures that are dropped
+//     16 MiB, for their way through the bus.
 ShellRoot {
   id: test
 
@@ -155,7 +157,7 @@ ShellRoot {
     },
     () => {
       const added = resident() - before
-      check(added < 96, "ten notifications of 2048 by 2048 pixels, each shown at 40 by 40, add under 96 MiB: " + Math.round(added) + " MiB")
+      check(added < 32, "ten notifications of 2048 by 2048 pixels, each shown at 40 by 40, add under 32 MiB: " + Math.round(added) + " MiB")
       finish()
     },
   ]
