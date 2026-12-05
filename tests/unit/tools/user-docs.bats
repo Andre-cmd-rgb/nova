@@ -575,12 +575,24 @@ table_keys() { # page
   ((${#bad[@]} == 0)) || { echo "Nova has $word themes, not as these say:" >&2; printf '  %s\n' "${bad[@]}" >&2; return 1; }
 }
 
+# The files under src and data in <root> (the repository, by default) that
+# read the clock's hours: a QML or JavaScript file that imports
+# Commons/ClockFormat.js, under whatever name, and so finds it however it
+# calls it (ClockFormat.timeOf(t), CF.timeOf(t), a map(CF.timeOf)), and a
+# script that runs nova-clock-time or reads nova-shell-config's
+# clock_hours. Read with grep, not git, which in a tree it cannot read
+# would find none.
+clock_readers() { # [root]
+  (cd "${1:-$REPO_ROOT}" && grep -rlE --exclude-dir=target \
+    -e '^[[:space:]]*\.?import[[:space:]]+"[^"]*ClockFormat\.js"' -e 'nova-clock-time|\bclock_hours\b' -- src data) |
+    LC_ALL=C sort
+}
+
 # Every place that shows a time of day on the bar clock's hours, and the
 # words using.md's "24-hour time" line names it by: a file that reads them
-# (ClockFormat.js's functions, or nova-clock-time) is one of these, or of
-# the clock's own; a new one fails here until the page says it follows the
-# clock too, as the clipboard, Super+Ctrl+Alt+T and the mobile data's
-# messages once did not.
+# (clock_readers) is one of these, or of the clock's own; a new one fails
+# here until the page says it follows the clock too, as the clipboard,
+# Super+Ctrl+Alt+T and the mobile data's messages once did not.
 @test "using.md names every place that shows a time of day on the clock's hours" {
   local line file words readers said bad=()
   local -A named=()
@@ -599,8 +611,9 @@ table_keys() { # page
     "src/cli/bin/nova-notification-time|Super+Ctrl+Alt+T's notification"
     "src/shell/plugins/mobile-data/bin/mobile-data|the mobile data's messages"
   )
-  # The clock, its reader, and Date & Time, which sets it, are its own.
-  local own='^(src/shell/Commons/ClockFormat\.js|src/cli/bin/nova-clock-time|src/shell/plugins/panels/clock/.*|src/shell/plugins/settings/DateTime(View\.qml|Model\.js)|.*\.md)$'
+  # The clock, its readers for the shell and the commands, and Date & Time,
+  # which sets it, are its own.
+  local own='^(src/shell/Commons/ClockFormat\.js|src/cli/bin/nova-(clock-time|shell-config)|src/shell/plugins/panels/clock/.*|src/shell/plugins/settings/DateTime(View\.qml|Model\.js)|.*\.md)$'
   said=$(grep -m 1 '^- 24-hour time ' "$REPO_ROOT/docs/using.md")
   [ -n "$said" ]
   for line in "${places[@]}"; do
@@ -609,10 +622,34 @@ table_keys() { # page
     [[ -f $REPO_ROOT/$file ]] || bad+=("$file: listed here, but not there")
     [[ $said == *"$words"* ]] || bad+=("$file: using.md does not name $words among what follows the clock")
   done
-  readers=$(cd "$REPO_ROOT" && git grep -lE 'ClockFormat\.[A-Za-z]+\(|nova-clock-time' -- src data | grep -vE "$own")
+  readers=$(clock_readers | grep -vE "$own")
   [ -n "$readers" ]
   for file in $readers; do
     [[ -n ${named[$file]:-} ]] || bad+=("$file: reads the clock's hours, and is not listed here, nor said in using.md")
   done
   ((${#bad[@]} == 0)) || { printf '%s\n' "${bad[@]}" >&2; return 1; }
+}
+
+@test "the clock's readers are found under any name, in a tree git does not read" {
+  setup_scratch
+  local a=$SCRATCH/src/shell/plugins/a
+  mkdir -p "$a" "$SCRATCH/src/cli/bin" "$SCRATCH/data/x"
+  printf '%s\n' 'import "../../Commons/ClockFormat.js" as Hours' 'Text { text: Hours.timeOf(t, true) }' >"$a/Alias.qml"
+  printf '%s\n' '.import "../../Commons/ClockFormat.js" as CF' 'function labels(times) { return times.map(CF.timeOf) }' >"$a/Passed.js"
+  printf '%s\n' '  import  "../../Commons/ClockFormat.js"  as ClockFormat' >"$a/Spaced.qml"
+  printf '%s\n' '#!/bin/bash' 'at=$(nova-clock-time "$1")' >"$SCRATCH/src/cli/bin/nova-x"
+  printf '%s\n' '#!/bin/bash' 'source nova-shell-config' '[[ $(clock_hours) == 12 ]]' >"$SCRATCH/data/x/hours"
+  # None: a comment that names it, another file imported, a function of the
+  # same name's start, and a build's output.
+  printf '%s\n' '// as Commons/ClockFormat.js has it' 'import "../../Commons/Util.js" as Util' >"$a/Said.qml"
+  printf '%s\n' '#!/bin/bash' 'clock_hours_shown=24' >"$SCRATCH/src/cli/bin/nova-y"
+  mkdir -p "$SCRATCH/src/target/release"
+  printf '%s\n' 'nova-clock-time' >"$SCRATCH/src/target/release/build.log"
+  run clock_readers "$SCRATCH"
+  teardown_scratch
+  [ "$output" = "data/x/hours
+src/cli/bin/nova-x
+src/shell/plugins/a/Alias.qml
+src/shell/plugins/a/Passed.js
+src/shell/plugins/a/Spaced.qml" ]
 }
