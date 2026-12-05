@@ -96,7 +96,7 @@ On the ThinkPad P1 Gen 4i Nova goes further, as sleeping still costs that card s
 - **Settings → Performance → Discrete GPU**: On When Plugged In (the default) or Always Off. The menu's Toggle → Discrete GPU switches it by hand until the next plug-in.
 - A card in use by a program is never pulled away: `nova power gpu` names what holds it.
 - **A monitor on one of the card's ports keeps it on**, on battery and in Always Off too, and the card goes off once the monitor is unplugged. The USB-C and Thunderbolt ports and the HDMI port are the card's. On battery, with the card off, a monitor on USB-C has it come back within seconds; one on HDMI is seen at the next plug-in or restart.
-- **A monitor plugged in before you log in lights up**: the desktop takes the card for it as it starts, and the card then stays on until you log out. One plugged in later asks you to log out and back in (a notification with Log Out), as the desktop takes the card only as it starts. On battery, after that monitor is unplugged, a notification asks you to log out to turn the card off.
+- **A monitor plugged in before you log in lights up**: the desktop takes the card for it as it starts, and the card then stays on until you log out. One plugged in later asks you to log out and back in (a notification with Log Out), as the desktop takes the card only as it starts. On battery, after that monitor is unplugged, a notification asks you to log out to turn the card off. The login screen shows on the laptop's own screen only, so log in there, with the lid open.
 - Other apps, Flatpak's too, stay on the integrated graphics.
 
 ## The governor

@@ -1543,17 +1543,28 @@ YouTube video flashed pink there with the profile's `direct_scanout = 1`,
 and was right with 0. aquamarine copies each frame for a second card's
 display, and the copy of a window's own buffer, made for the Intel card, in
 place of Hyprland's frame is what went wrong. Nova's Hyprland now blocks a
-scanout on a second card's display (`direct-scanout-own-card.patch`, pkgrel
-1.10; `hyprctl monitors` says "another card's display"), and the panel keeps
-its own.
+scanout on a second card's display (`direct-scanout-own-card.patch`;
+`hyprctl monitors` says "another card's display", `MGPU` in JSON), and the
+panel keeps its own. Whether the installed Hyprland has it is in the binary,
+not in its version: the release builds it with Arch's pkgrel in front
+(`0.57.2-2.10` from a snapshot at Arch's 2), and `vercmp` puts an older
+build of a higher Arch pkgrel above it (`2.8` above `1.10`). `grep -qa
+"another card's display" /usr/bin/Hyprland` succeeds with it.
 
 What replaces the hand-made setup, and how to take it away once a Nova with
-this is installed and a Hyprland of pkgrel 1.10 or later
-(`pacman -Q hyprland`): delete `~/.config/uwsm/env-hyprland`; delete the
-mask `/etc/udev/rules.d/72-nova-dgpu-no-seat.rules` (a link to `/dev/null`,
-with sudo); take the `direct_scanout = 0` line out of
+this is installed, and a Hyprland with the patch: `grep -qa "another card's
+display" /usr/bin/Hyprland` succeeds, or `hyprctl monitors -j` gives the
+monitor's `directScanoutBlockedBy` `MGPU`. Delete
+`~/.config/uwsm/env-hyprland`; delete the mask
+`/etc/udev/rules.d/72-nova-dgpu-no-seat.rules` (a link to `/dev/null`, with
+sudo); take the `direct_scanout = 0` line out of
 `~/.config/hypr/monitors.lua`; then restart. With the monitor plugged in,
 it lights at login.
+
+The login screen has none of this: the greeter's Hyprland reads the
+session's `env.d` and stays on the Intel card, so a monitor on the NVIDIA
+card's ports is dark until the desktop starts. The password goes in on the
+laptop's own screen, with the lid open.
 
 ## Working here
 
