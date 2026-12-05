@@ -31,6 +31,9 @@
 # No errexit: a value it cannot read (a counter this computer lacks, a
 # device gone) is left out of the entry, never the rest of it.
 set -uo pipefail
+# As root, commands come from root's own folders alone, whatever PATH it was
+# given: sudo keeps the caller's (tests/unit/tools/installed-tree.bats).
+((EUID != 0)) || export PATH=/usr/lib/nova/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin
 
 # NOVA_SYS, NOVA_PROC and NOVA_RUN are test seams; as root they are dropped
 # (tests/unit/tools/installed-tree.bats).

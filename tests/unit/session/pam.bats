@@ -285,6 +285,19 @@ STUB
   [ -f "$PAM/nova-sudo" ]
 }
 
+# The recheck of 2026-12-05: sudo kept the caller's PATH, as Arch's sudoers
+# sets no secure_path, so a program the account put first on it ran as root
+# in place of what sudo was asked for, and of what that runs by name.
+@test "sudo runs what it finds in root's own folders, never on the caller's PATH" {
+  local paths folder
+  paths=$(sed -nE 's/^Defaults[[:space:]]+secure_path="([^"]*)"$/\1/p' "$SUDOERS")
+  [ "$paths" = /usr/local/sbin:/usr/local/bin:/usr/bin ]
+  # Each folder root's own, none of an account's, none relative.
+  for folder in ${paths//:/ }; do
+    [[ $folder == /usr/* && $folder != *..* ]]
+  done
+}
+
 @test "the drop-in's name has no dot, or sudo would skip it" {
   [[ $(basename "$SUDOERS") != *.* && $(basename "$SUDOERS") != *~ ]]
 }

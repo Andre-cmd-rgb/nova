@@ -1,3 +1,8 @@
 # sudo authenticates through Nova's PAM service, which offers the fingerprint
 # first and then runs sudo's own stack (/etc/pam.d/nova-sudo); `sudo -i` too.
 Defaults pam_service=nova-sudo, pam_login_service=nova-sudo
+# sudo finds what it runs in root's own folders, never on the caller's PATH,
+# which Arch's sudoers leaves it: a program the account put first there would
+# run as root in place of the one asked for, and as what nova usb's writer or
+# nova-update-apply runs by name (dd, mount, pacman).
+Defaults secure_path="/usr/local/sbin:/usr/local/bin:/usr/bin"

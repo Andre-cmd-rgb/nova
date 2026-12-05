@@ -24,6 +24,9 @@
 # how to make one.
 
 set -euo pipefail
+# As root, commands come from root's own folders alone, whatever PATH it was
+# given: sudo keeps the caller's (tests/unit/tools/installed-tree.bats).
+((EUID != 0)) || export PATH=/usr/lib/nova/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin
 
 # As root, no NOVA_ variable is read, here or by what this runs: they are
 # test seams (tests/unit/tools/installed-tree.bats).

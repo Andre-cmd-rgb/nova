@@ -16,6 +16,9 @@
 # `post` itself once it is.
 
 set -euo pipefail
+# As root, commands come from root's own folders alone, whatever PATH it was
+# given: sudo keeps the caller's (tests/unit/tools/installed-tree.bats).
+((EUID != 0)) || export PATH=/usr/lib/nova/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin
 
 # NOVA_BOOT_CHECK is no test seam but the way past this check, given on
 # purpose (by nova-install to pacstrap's hooks, or sudo NOVA_BOOT_CHECK=skip

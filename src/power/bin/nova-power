@@ -26,6 +26,9 @@
 # management, a card already gone), each checked where it matters, and the
 # rest of the policy is still applied.
 set -uo pipefail
+# As root, commands come from root's own folders alone, whatever PATH it was
+# given: sudo keeps the caller's (tests/unit/tools/installed-tree.bats).
+((EUID != 0)) || export PATH=/usr/lib/nova/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin
 
 # The tunables: the hardware profile's drop-ins first (nova-hw-apply copies a
 # model's there), then the file that is yours, which wins. Other files are
