@@ -126,7 +126,7 @@ lint_tree() {
   lint_tree
   # One listed whose line is still there, one whose line is gone, and a
   # new use, not listed.
-  printf '#!/bin/bash\nset -euo pipefail\nCACHE=${NOVA_USB_CACHE:-${XDG_CACHE_HOME:-$USB_HOME/.cache}/nova/usb}\n' >"$tree/installer/nova-usb"
+  printf '#!/bin/bash\nset -euo pipefail\n  CACHE_ROOT=${XDG_CACHE_HOME:-$USB_HOME/.cache} CACHE_BELOW=nova/usb\n' >"$tree/installer/nova-usb"
   printf '#!/bin/bash\nset -euo pipefail\nlocal cache=$XDG_STATE_HOME/nova\n' >"$tree/src/cli/bin/nova-update"
   printf '#!/bin/bash\nset -euo pipefail\ndir=$HOME/.cache/new\n' >"$tree/src/apps/bin/nova-apps-new"
   # The shell's, the units' and packaging's are checked too; a tracked

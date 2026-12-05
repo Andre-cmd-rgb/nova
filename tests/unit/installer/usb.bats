@@ -411,6 +411,7 @@ serve_release() { # [iso-on-page | page]
       *'?per_page='*) cat "$SCRATCH/releases.json" ;;
       https://dl.example.org/* | https://packages.example.org/v1.0.0/*)
         echo "$url" >>"$SCRATCH/downloaded"
+        [[ " $* " != *" -C "* ]] || echo "$url" >>"$SCRATCH/resumed"
         [[ -e $SCRATCH/served/${url##*/} ]] && cp -- "$SCRATCH/served/${url##*/}" "$out"
         ;;
       *) return 22 ;;
@@ -862,3 +863,58 @@ STUB
   fails grep -qE '\$\{?iso\}?' <<<"$(declare -f write_stick write_portable)"
 }
 
+@test "fetch_release: a link an app put at a part's name or a file's is never written through, and no part is resumed" {
+  serve_release
+  local dir=$NOVA_USB_CACHE/v1.0.0 name
+  printf 'mine\n' >"$SCRATCH/bashrc"
+  mkdir -p "$dir"
+  # At the names a download's part once had, and at a file's own.
+  for name in release.toml release.toml.sig nova-1.0.0-x86_64.iso.sha256 nova-1.0.0-x86_64.iso; do
+    ln -s "$SCRATCH/bashrc" "$dir/$name.part"
+  done
+  ln -s "$SCRATCH/bashrc" "$dir/release.toml.sig"
+  run fetch_release
+  [ "$status" -eq 0 ]
+  [ "${lines[-1]}" = "$dir/nova-1.0.0-x86_64.iso" ]
+  [ "$(cat "$SCRATCH/bashrc")" = mine ]
+  [ ! -L "$dir/release.toml.sig" ]
+  [ "$(cat "$dir/nova-1.0.0-x86_64.iso")" = 'an ISO' ]
+  [ ! -e "$SCRATCH/resumed" ]
+  # Nothing of the writing left beside them; a part of a download killed
+  # midway, of a process that is gone, goes at the next.
+  [ -z "$(find "$dir" -name '.nova-*')" ]
+  : >"$dir/.nova-999999999-1.part"
+  rm "$dir/nova-1.0.0-x86_64.iso"
+  run fetch_release
+  [ "$status" -eq 0 ]
+  [ -z "$(find "$dir" -name '.nova-*')" ]
+}
+
+@test "fetch_release: a link in place of the release's folder, or of one above it, is never written through" {
+  serve_release
+  mkdir -p "$SCRATCH/victim" "$NOVA_USB_CACHE"
+  ln -s "$SCRATCH/victim" "$NOVA_USB_CACHE/v1.0.0"
+  run fetch_release
+  [ "$status" -ne 0 ]
+  [[ $(said "$output") == *"a link is in its way"* ]]
+  [ -z "$(ls -A "$SCRATCH/victim")" ]
+  # The cache's own folders, nova and usb, likewise.
+  unset NOVA_USB_CACHE
+  export XDG_CACHE_HOME=$SCRATCH/xdg-cache
+  # shellcheck source=/dev/null
+  source "$REPO_ROOT/installer/nova-usb"
+  mkdir -p "$XDG_CACHE_HOME/nova"
+  ln -s "$SCRATCH/victim" "$XDG_CACHE_HOME/nova/usb"
+  run fetch_release
+  [ "$status" -ne 0 ]
+  [ -z "$(ls -A "$SCRATCH/victim")" ]
+  # The cache itself, the user's own, is followed where it is a link.
+  rm "$XDG_CACHE_HOME/nova/usb"
+  mv "$XDG_CACHE_HOME" "$SCRATCH/elsewhere"
+  ln -s "$SCRATCH/elsewhere" "$XDG_CACHE_HOME"
+  run fetch_release
+  [ "$status" -eq 0 ]
+  [ "${lines[-1]}" = "$XDG_CACHE_HOME/nova/usb/v1.0.0/nova-1.0.0-x86_64.iso" ]
+  [ "$(cat "$SCRATCH/elsewhere/nova/usb/v1.0.0/nova-1.0.0-x86_64.iso")" = 'an ISO' ]
+  [ "$(stat -c %a "$SCRATCH/elsewhere/nova/usb")" = 700 ]
+}

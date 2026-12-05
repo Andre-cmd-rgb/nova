@@ -57,7 +57,15 @@ if ((EUID == 0)); then
 fi
 
 USB_HOME=${NOVA_USB_HOME:-$HOME}
-CACHE=${NOVA_USB_CACHE:-${XDG_CACHE_HOME:-$USB_HOME/.cache}/nova/usb}
+# The downloads' folder: the cache, the user's own and followed as it is, and
+# below it nova/usb (NOVA_USB_CACHE, a test's, whole). Each release's files
+# are in a folder of its own there, entered as enter_folder has it.
+if [[ -n ${NOVA_USB_CACHE:-} ]]; then
+  CACHE_ROOT=$NOVA_USB_CACHE CACHE_BELOW=''
+else
+  CACHE_ROOT=${XDG_CACHE_HOME:-$USB_HOME/.cache} CACHE_BELOW=nova/usb
+fi
+CACHE=$CACHE_ROOT${CACHE_BELOW:+/$CACHE_BELOW}
 RELEASES=${NOVA_USB_RELEASES:-https://api.github.com/repos/Andre-cmd-rgb/nova/releases}
 SYSROOT=${NOVA_USB_SYSROOT:-}
 
@@ -196,9 +204,53 @@ asset_url() { # release-json name
   jq -r --arg n "$2" '.assets[] | select(.name == $n) | .browser_download_url' <<<"$1" | awk 'NR == 1'
 }
 
-download() { # url file
-  [[ -s $2 ]] && return 0
-  curl -fL --retry 3 --progress-bar -C - -o "$2.part" "$1" && mv -f "$2.part" "$2"
+# Flatpak gives an app the whole of the cache (xdg-cache), so a link may be
+# put at any name in it: one where a download is written would have it
+# written over what the link leads to (a .bashrc). The downloads go as
+# nova-files has it (src/cli/bin/nova-files), here in nova-usb itself, which
+# travels alone on a release page.
+#
+# Into <below> in <root>, in the subshell that calls it: <root> followed,
+# then each folder of <below> made (0700) where it is missing and entered
+# from the one above, never through a link, and checked by the kernel's own
+# word (/proc/self/cwd) to be the one meant: a folder swapped for a link
+# meanwhile shows there.
+enter_folder() { # root below
+  local here part
+  local -a parts=()
+  mkdir -p -- "$1" 2>/dev/null || true
+  cd -P -- "$1" 2>/dev/null || return 1
+  here=$(readlink /proc/self/cwd) || return 1
+  IFS=/ read -r -a parts <<<"$2"
+  for part in "${parts[@]}"; do
+    [[ -n $part ]] || continue
+    [[ $part != . && $part != .. ]] || return 1
+    mkdir -m 700 -- "$part" 2>/dev/null || true
+    [[ ! -L $part ]] && cd -P -- "$part" 2>/dev/null || return 1
+    here=${here%/}/$part
+    [[ $(readlink /proc/self/cwd) == "$here" ]] || return 1
+  done
+}
+
+# <url> into <name> in the folder the shell is in, unless a file (not a link)
+# is there: into a new file under a name no one else has, opened only where
+# nothing is (noclobber's O_EXCL, a link there too) and written through what
+# was opened (/dev/fd), never through its name, then renamed over <name>.
+# Nothing is resumed from a file left there, which may be an app's.
+download() { # url name
+  local part fd status=0
+  [[ -f $2 && ! -L $2 && -s $2 ]] && return 0
+  part=.nova-$BASHPID-$SRANDOM$SRANDOM.part
+  set -C
+  if ! exec {fd}>"$part"; then
+    set +C
+    return 1
+  fi 2>/dev/null
+  set +C
+  curl -fL --retry 3 --progress-bar -o "/dev/fd/$fd" "$1" && mv -fT -- "$part" "$2" || status=1
+  exec {fd}>&-
+  ((status == 0)) || rm -f -- "$part"
+  return "$status"
 }
 
 # Checks file.sig against Nova's key alone, not the keyring pacman trusts,
@@ -221,10 +273,11 @@ signed_by_nova() { # file [folder]
 }
 
 # Downloads the release's release.toml and the ISO's .sha256, each signed by
-# Nova's key, and then the ISO, checked against the .sha256, into the cache;
-# prints the ISO's path. release.toml is on the release page, and so was the
-# ISO before 1.0.0-rc.12; the ISO, the .sha256 and the signatures are in the
-# package repository release.toml names.
+# Nova's key, and then the ISO, checked against the .sha256, into the cache
+# (the release's folder, entered as enter_folder has it); prints the ISO's
+# path. release.toml is on the release page, and so was the ISO before
+# 1.0.0-rc.12; the ISO, the .sha256 and the signatures are in the package
+# repository release.toml names.
 fetch_release() {
   local releases release
   # GitHub's most: a final release stays in the list behind two years of
@@ -237,15 +290,21 @@ fetch_release() {
 }
 
 # The same checks when the caller has already chosen a published release.
-# The upgrade test needs the release before the one it is building.
-fetch_release_files() { # release-json
-  local release=$1 tag version dir iso name url sig size repo=''
+# The upgrade test needs the release before the one it is building. In a
+# subshell: it works in the release's folder.
+fetch_release_files() ( # release-json
+  local release=$1 tag version iso name pid url sig size repo=''
   tag=$(jq -r .tag_name <<<"$release")
   [[ $tag =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]] || die "the newest release has an odd tag: $tag"
   version=${tag#v}
-  dir=$CACHE/$tag
   iso=nova-$version-x86_64.iso
-  mkdir -p "$dir"
+  enter_folder "$CACHE_ROOT" "${CACHE_BELOW:+$CACHE_BELOW/}$tag" ||
+    die "could not use $CACHE/$tag for the download: a link is in its way. Remove it and run nova usb again."
+  # What a download killed midway left: of a process that is gone.
+  for name in .nova-*.part; do
+    pid=${name#.nova-} pid=${pid%%-*}
+    if [[ $pid =~ ^[0-9]+$ && ! -e /proc/$pid ]]; then rm -f -- "$name" 2>/dev/null || true; fi
+  done
   say "Nova $version"
   for name in release.toml "$iso.sha256"; do
     url=$(asset_url "$release" "$name")
@@ -253,14 +312,14 @@ fetch_release_files() { # release-json
     [[ $name == release.toml || -n $sig ]] || url=$repo/$name sig=$repo/$name.sig
     [[ -n $url ]] || die "the $tag release has no $name"
     [[ -n $sig ]] || die "the $tag release has no $name.sig, so nothing shows it is Nova's: it is incomplete, or older than signed releases."
-    download "$url" "$dir/$name" || die "could not download $name"
-    download "$sig" "$dir/$name.sig" || die "could not download $name.sig"
-    signed_by_nova "$dir/$name" || {
-      rm -f -- "$dir/$name" "$dir/$name.sig"
+    download "$url" "$name" || die "could not download $name"
+    download "$sig" "$name.sig" || die "could not download $name.sig"
+    signed_by_nova "$name" || {
+      rm -f -- "$name" "$name.sig"
       die "the $tag release's $name is not signed by Nova's key; it was deleted, and nothing was written."
     }
     if [[ $name == release.toml ]]; then
-      repo=$(release_value "$dir/release.toml" nova_repo)
+      repo=$(release_value release.toml nova_repo)
       [[ $repo =~ ^https://[A-Za-z0-9._~:/%+-]+$ ]] || die "the $tag release's release.toml names no package repository"
     fi
   done
@@ -273,13 +332,13 @@ fetch_release_files() { # release-json
       awk 'tolower($1) == "content-length:" { n = $2 } END { print n }') || size=''
   fi
   info "Downloading the installer${size:+ ($(human_size "$size"))}"
-  download "$url" "$dir/$iso" || die "could not download $iso"
-  (cd "$dir" && sha256sum --quiet -c "$iso.sha256") || {
-    rm -f -- "$dir/$iso"
+  download "$url" "$iso" || die "could not download $iso"
+  sha256sum --quiet -c -- "$iso.sha256" || {
+    rm -f -- "$iso"
     die "the downloaded ISO does not match its checksum; it was deleted, run nova usb again."
   }
-  echo "$dir/$iso"
-}
+  echo "$CACHE/$tag/$iso"
+)
 
 # The SHA-256 a .sha256 file gives for <name>: its one line, as sha256sum
 # writes it, "<hash>  <name>". A small file, or none.
