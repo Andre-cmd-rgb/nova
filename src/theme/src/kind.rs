@@ -4,7 +4,8 @@
 //! copying it (picture.rs, background.rs), and nova-sessiond, which builds
 //! this same file in (its wallpaper.rs), before asking about an app's on the
 //! shell's card, so that no card asks about a file nova-theme would refuse.
-//! Only the standard library, so that both build it.
+//! And what of a name shows as itself, the one rule for the card's words and
+//! a copy's name. Only the standard library, so that both build it.
 
 use std::path::Path;
 
@@ -24,6 +25,24 @@ pub fn named(path: &Path) -> bool {
     path.extension()
         .and_then(|e| e.to_str())
         .is_some_and(|e| NAMES.contains(&e.to_ascii_lowercase().as_str()))
+}
+
+/// Whether <c> shows as itself, as Python's str.isprintable() has it, near
+/// enough: no control character (a line break, a terminal's escape), no
+/// space but the space, no mark that turns text around (U+202E shows what
+/// follows it backwards) or has no width, nothing private or unassigned,
+/// which shows as a box. The one rule for what an app or a file's name puts
+/// in front of the person: the portal's card shows a character that does not
+/// as �, a copy's name leaves it out (a space of another kind is a space
+/// there), and nova-sessiond's list of what keeps the screen on (idle.rs)
+/// puts a space for it.
+pub fn shows_as_itself(c: char) -> bool {
+    !(c.is_control()
+        || (c.is_whitespace() && c != ' ')
+        || matches!(c as u32,
+            0xAD | 0x600..=0x605 | 0x61C | 0x6DD | 0x70F | 0x180E | 0x200B..=0x200F | 0x202A..=0x202E
+            | 0x2060..=0x206F | 0xFEFF | 0xFFF9..=0xFFFB | 0xE000..=0xF8FF | 0xF0000..=0x10FFFF
+            | 0xE0001 | 0xE0020..=0xE007F))
 }
 
 /// What a file's first bytes say it is, of the pictures Nova shows.
@@ -101,6 +120,20 @@ mod tests {
         }
         for name in ["colors.toml", "jpg", "x.bmp", "x.jpg.txt", "x.tiff", "x."] {
             assert!(!named(Path::new(name)), "{name}");
+        }
+    }
+
+    #[test]
+    fn what_shows_as_itself() {
+        for c in ['a', ' ', 'é', '…', '“', '😀', '漢', '\u{fffd}'] {
+            assert!(shows_as_itself(c), "{c:?}");
+        }
+        // Control characters, spaces of other kinds, marks that turn text
+        // around or have no width, private and tag characters.
+        let not = "\n\t\u{1b}\u{7f}\u{85}\u{a0}\u{2028}\u{3000}\u{ad}\u{61c}\u{200b}\u{200e}\
+            \u{200f}\u{202a}\u{202e}\u{2066}\u{2069}\u{feff}\u{e000}\u{f0000}\u{10ffff}\u{e0041}";
+        for c in not.chars() {
+            assert!(!shows_as_itself(c), "{c:?}");
         }
     }
 

@@ -62,12 +62,8 @@ use std::time::{Duration, Instant};
 use nova_sd::Value;
 
 use crate::common::Context;
+use crate::kind;
 use crate::prompt::{Ask, Dialog, Ender, Glyph};
-
-// What a picture is, as nova-theme holds one to before it copies it: the
-// same file, so that no card asks about one it would refuse.
-#[path = "../../../theme/src/kind.rs"]
-mod kind;
 
 pub const INTERFACE: &str = "org.freedesktop.impl.portal.Wallpaper";
 
@@ -341,7 +337,7 @@ fn shown(text: &str, head: usize, tail: usize) -> String {
     let chars: Vec<char> = text
         .chars()
         .map(|c| {
-            if crate::idle::printable(c) {
+            if kind::shows_as_itself(c) {
                 c
             } else {
                 '\u{FFFD}'
