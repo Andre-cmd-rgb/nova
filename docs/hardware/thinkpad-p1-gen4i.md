@@ -1430,6 +1430,25 @@ and each jump of 3 °C costs a look a second later; with the machine's own CPU
 pressure (some 11% then), every wait was cut short, and the looks stayed a
 second apart (60 and 52.6, the sensor a file).
 
+Those runs were unprivileged, and so was their CPU-pressure trigger: two
+seconds, which the kernel weighs with the averages it works out every two
+seconds anyway. Root may set any window, and the daemon first asked for
+one second; but a trigger set on a file opened with `CAP_SYS_RESOURCE`, as
+root's is, the kernel polls for in a thread of its own (`psimon`), a tenth
+of the window apart for as long as tasks keep waiting for a CPU. Counted on
+2026-12-05, as `psimon`'s voluntary switches in 30 s on this machine at work
+(a load of 5 to 8): 86 and 157 with no trigger of ours, before and after,
+338 with a one-second trigger opened with the capability, 311 with a
+two-second one, and 148 with the two-second one opened without it, within
+what none gave. The triggers on `/proc/pressure` share one such thread,
+which nova-memory-pressure's (memory, one second) keeps in being; each kind
+of pressure watched adds its own reasons to wake it. So nova-powerd opens
+the file with the capability set aside (`open_pressure` in `wake.rs`) and
+asks for two seconds: a load from rest is seen within about two seconds,
+not one, and the ladder's first rung, eight seconds of load later, comes up
+to a second later than it did. Heat is no part of it: the long wait is only
+at the lowest tier and 10 °C under anything that acts.
+
 ## Working here
 
 - **CLI conventions.** What it says on stdout carries no `nova-power:` prefix:

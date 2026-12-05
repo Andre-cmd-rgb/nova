@@ -362,7 +362,9 @@ mod tests {
     }
 
     // A build of as many jobs as the CPUs has threads, from <start>: its tasks
-    // wait for a CPU, and the trigger fires a tenth of a second in.
+    // wait for a CPU at once, and the trigger fires at the kernel's next look
+    // at its averages, which it takes every two seconds (wake.rs): up to two
+    // seconds in.
     fn build(saving: Saving, start: f64, pressure: bool) -> Machine {
         Machine {
             ac: false,
@@ -370,17 +372,19 @@ mod tests {
             busy: Box::new(move |t| if t >= start { 100.0 } else { 2.0 }),
             heat: Box::new(|_| 50.0),
             pressure: Box::new(move |from, to| {
-                let fires = start + 0.1;
+                let fires = ((start + 0.02) / 2.0).ceil() * 2.0;
                 (pressure && fires > from && fires <= to).then_some(fires)
             }),
         }
     }
 
     // Started at any moment of a long wait, a load that makes tasks wait
-    // climbs the ladder within a second of when a look every second climbed
-    // it, a rung at a time, in Balanced and in Performance.
+    // climbs the ladder within two seconds of when a look every second
+    // climbed it, a rung at a time, in Balanced and in Performance: the
+    // trigger's two seconds at most, where a look every second saw it
+    // within one, then the same dwell.
     #[test]
-    fn a_load_that_makes_tasks_wait_is_acted_on_as_fast_as_before() {
+    fn a_load_that_makes_tasks_wait_is_acted_on_within_the_trigger_s_two_seconds() {
         for saving in [Saving::Balanced, Saving::Performance] {
             let (floor, top) = saving.range(3);
             for tenth in 0..50 {
@@ -393,7 +397,7 @@ mod tests {
                     let new = first(&paced, |s| s.mode == Mode::Tier(tier));
                     let old = first(&every_second, |s| s.mode == Mode::Tier(tier));
                     assert!(
-                        new <= old + 1.0,
+                        new <= old + 2.0,
                         "{saving:?} from {start} s: tier {tier} at {new} s, not {old}"
                     );
                 }
