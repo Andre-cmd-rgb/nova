@@ -50,6 +50,8 @@ STUB
   stub nova-hyprland-monitor-focused 'echo DP-1'
   stub hyprctl 'cat "$SCRATCH/monitors"'
   stub nova-shell 'echo "shell $*" >>"$CALLS"'
+  # The minute the notification's picture is kept is said, and made short.
+  stub sleep 'if [[ $1 == 60 ]]; then echo "linger $1" >>"$CALLS"; set -- 0.1; fi; exec /usr/bin/sleep "$@"'
   stub nova-notification-send 'echo "notify $*" >>"$CALLS"'
   stub ffprobe 'case $* in *packet=flags*) cat "$SCRATCH/flags" 2>/dev/null ;; *codec_type*) [[ ! -e $SCRATCH/sound ]] || echo audio ;; esac; true'
   stub ffmpeg 'echo "ffmpeg $*" >>"$CALLS"; out=""; for a; do [[ $a == -loglevel ]] && break; out=$a; done; echo DONE >"$out"'
@@ -162,9 +164,10 @@ stop_it() {
   grep -qx "notify -t 10000 --image ${file%.mp4}-preview.png -- Screen recording saved Show in Files with Super + Alt + , (or click this) --exec nautilus --select $saved" "$CALLS"
   grep -qx 'shell -q nova.indicators refresh' "$CALLS"
   [ ! -e "$XDG_RUNTIME_DIR/nova/screenrecord-filename" ]
-  # Its folder goes once the shell has read the still.
+  # Its folder goes a minute after, once the shell has surely read the still.
   for _ in {1..40}; do [[ -e ${file%/*} ]] || break; sleep 0.1; done
   [ ! -e "${file%/*}" ]
+  grep -qx 'linger 60' "$CALLS"
 }
 
 # An app given Videos (OBS, a video editor or player) that puts links at the
