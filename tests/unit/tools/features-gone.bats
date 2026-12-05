@@ -92,9 +92,11 @@ still_named_in() { # word what file...
   vendored=$(git -C "$REPO_ROOT" ls-files -- ':(attr:linguist-vendored)')
   [ -n "$vendored" ]
   [ "$(git -C "$REPO_ROOT" ls-files | wc -l)" -eq "$(($(git -C "$REPO_ROOT" ls-files -- "$OURS" | wc -l) + $(wc -l <<<"$vendored")))" ]
-  # And only text kept as it was published is marked.
-  run grep -v -e '^#' -e '^$' -e '^src/adblock/lists/\*\.txt ' "$REPO_ROOT/.gitattributes"
-  [ "$status" -eq 1 ]
+  # And only text kept as it was published is marked so (other lines, the
+  # golden pictures marked binary, leave nothing out of what is read).
+  run awk '!/^#/ && /linguist-vendored/ && $1 != "src/adblock/lists/*.txt"' "$REPO_ROOT/.gitattributes"
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
 }
 
 @test "each place allowed to name AirDrop still does" {
