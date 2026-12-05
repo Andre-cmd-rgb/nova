@@ -716,6 +716,32 @@ if nova and nova.displays then nova.displays.arrangement({ ["eDP-1"] = "0x0", ["
   [ "${#lines[@]}" -eq 3 ]
 }
 
+@test "three displays, one beside a display and under another: it stays under the one Settings put it under" {
+  local lenovo="desc:Lenovo Group Limited L27h-4A UPHTD4K5" dell="desc:Dell Inc. DELL P2422H 7XYZ123"
+  # The panel right of the L27h-4A, kept at 2 (1920x1200); the Dell under
+  # the panel, its left edge in line with the panel's, and beside the
+  # L27h-4A too, as that reaches down to 1440. The panel at 1.6 since:
+  # 1500 tall.
+  write_file "$TOGGLES/display-settings.lua" 'hl.monitor({ output = "'"$lenovo"'", mode = "2560x1440@99.95", position = "0x0", scale = 1, transform = 0 })
+hl.monitor({ output = "eDP-1", mode = "3840x2400@60", position = "2560x0", scale = 1.6, transform = 0 })
+hl.monitor({ output = "'"$dell"'", mode = "1920x1080@60", position = "2560x1200", scale = 1, transform = 0 })
+if nova and nova.displays then nova.displays.arrangement({ ["'"$lenovo"'"] = "0x0", ["eDP-1"] = "2560x0", ["'"$dell"'"] = "2560x1200" }) end'
+  run hypr "monitors = { panel(), l27h(), display('DP-6', 'Dell Inc. DELL P2422H 7XYZ123', { 527, 296 }, { '1920x1080@60' }) }
+    load_config('$catch_all')"
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [ "$(last_positions)" = "$dell 2560x1500
+$lenovo 0x0
+eDP-1 2560x0" ]
+  # The panel at 2.5 (1536x960): the Dell comes up against it.
+  sed -i 's/scale = 1.6/scale = 2.5/' "$TOGGLES/display-settings.lua"
+  run hypr "monitors = { panel(), l27h(), display('DP-6', 'Dell Inc. DELL P2422H 7XYZ123', { 527, 296 }, { '1920x1080@60' }) }
+    load_config('$catch_all')"
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [ "$(last_positions)" = "$dell 2560x960
+$lenovo 0x0
+eDP-1 2560x0" ]
+}
+
 # The rule worked out for each display, remembered from one session to the
 # next (display-modes.tsv), and made as the config loads, before the display
 # comes: it lights at its best refresh and scale at once, not at the

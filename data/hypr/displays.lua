@@ -312,6 +312,13 @@ end
 -- cannot cross. So, from the left, each display goes against the one it was
 -- beside, as far up or down from it as it was; one beside none, under the
 -- one it was under; one under none, where it was.
+--
+-- Settings puts a display beside another with their tops in line, and under
+-- or over one with their left edges in line, so that is the one it was put
+-- against: a display beside one and under another (B right of A, C under B,
+-- and A as tall as C reaches) goes under the one its edge is in line with.
+-- Only where no edge is in line does it go by which it overlaps, at the
+-- sizes they have now.
 local function fitted(on, arrangement)
   local items = {}
   for _, entry in ipairs(on) do
@@ -326,14 +333,23 @@ local function fitted(on, arrangement)
   end)
   local placed, at = {}, {}
   for _, item in ipairs(items) do
-    local beside, under
+    -- The one it is beside or under with an edge in line, and the one it
+    -- overlaps beside or under; the rightmost, the lowest, of each.
+    local beside, under, beside_overlap, under_overlap
+    local function right(a, b) return not a or b.x + b.w > a.x + a.w end
+    local function lower(a, b) return not a or b.y + b.h > a.y + a.h end
     for _, other in ipairs(placed) do
-      if other.ax < item.ax and item.ay < other.ay + other.h and other.ay < item.ay + item.h then
-        if not beside or other.x + other.w > beside.x + beside.w then beside = other end
+      if other.ax < item.ax and other.ay == item.ay then
+        if right(beside, other) then beside = other end
+      elseif other.ay < item.ay and other.ax == item.ax then
+        if lower(under, other) then under = other end
+      elseif other.ax < item.ax and item.ay < other.ay + other.h and other.ay < item.ay + item.h then
+        if right(beside_overlap, other) then beside_overlap = other end
       elseif other.ay < item.ay and item.ax < other.ax + other.w and other.ax < item.ax + item.w then
-        if not under or other.y + other.h > under.y + under.h then under = other end
+        if lower(under_overlap, other) then under_overlap = other end
       end
     end
+    if not beside and not under then beside, under = beside_overlap, under_overlap end
     local x, y = item.ax, item.ay
     if beside then
       x, y = beside.x + beside.w, beside.y + (item.ay - beside.ay)
