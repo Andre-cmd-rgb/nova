@@ -820,6 +820,8 @@ usb_pm_device() { plug 1 1; usb_pm_ac; usb_pm_device_alone "$@"; }
 plug 0 0; usb_pm_added "$SYS_USB/3-7"
 chk "  the charger's run between the look and the line: put back" \
   "$(cat "$SYS_USB/3-7/power/control" "$SYS_USB/3-7/power/autosuspend_delay_ms" | paste -sd' ')" "on 2000"
+chk "  and no line is left for it"         "$(cat "$USB_PM_STATE" 2>/dev/null)" ""
+chk "  nor said"                           "$(usb_pm_summary)" "kernel defaults"
 eval "$usb_pm_device_was"
 plug 0 0; usb_pm_ac
 USB_C_CHARGER=ac

@@ -1052,10 +1052,11 @@ usb_pm_added() {
   usb_pm_wrote=''
   usb_pm_device "$dev"
   [[ -n $usb_pm_wrote ]] || return 0
-  if usb_charger_in; then
-    # shellcheck disable=SC2086 # the line's three words
-    usb_pm_put_back $usb_pm_wrote
-  fi
+  # The charger came between the look and the line: its run may have put
+  # back what was written before the line, and the line is then left to put
+  # back here. With a charger in, nothing is to be left asleep, nor any line
+  # for the next run on AC to find (a "1 devices set to auto" in the status).
+  if usb_charger_in; then usb_pm_put_all_back; fi
   return 0
 }
 
@@ -1063,23 +1064,28 @@ usb_pm_added() {
 # still at that port; another one plugged in there in the meantime keeps
 # whatever its own driver chose. A device that came back since (unplugged
 # and plugged in again, or its hub reset) is the same device at the same port.
-#
-# usb-added appends to the file outside the lock, so it is moved aside before
-# it is read: a device bound as the charger goes in lands in a new file, which
-# the second pass puts back too, rather than in one about to be deleted.
 usb_pm_ac() {
-  local name id delay
   if [[ -r $USBHID_STATE ]]; then
     cat "$USBHID_STATE" >"$USBHID_IGNORELED" 2>/dev/null
     rm -f "$USBHID_STATE"
   fi
+  usb_pm_put_all_back
+}
+# Every device the state file names put back, and the file gone. usb-added
+# appends to the file outside the lock, and puts it all back itself in the
+# plug race, so the file is moved aside, under a name of the run's own,
+# before it is read: two runs never share its lines, and a device bound as
+# the charger goes in lands in a new file, which the second pass puts back
+# too, rather than in one about to be deleted.
+usb_pm_put_all_back() {
+  local name id delay taken=$USB_PM_STATE.ac.$BASHPID
   for _ in 1 2; do
     [[ -e $USB_PM_STATE ]] || return 0
-    mv -f "$USB_PM_STATE" "$USB_PM_STATE.ac" 2>/dev/null || return 0
+    mv -f "$USB_PM_STATE" "$taken" 2>/dev/null || return 0
     while read -r name id delay; do
       usb_pm_put_back "$name" "$id" "$delay"
-    done <"$USB_PM_STATE.ac"
-    rm -f "$USB_PM_STATE.ac"
+    done <"$taken"
+    rm -f "$taken"
   done
   return 0
 }
