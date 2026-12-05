@@ -379,13 +379,17 @@ EOF
 # which a run that builds Quickshell needs 30): five minutes for Flathub in
 # all, on the test's clock, which every call timeout ends and every sleep
 # moves on. Before, each call had two minutes and there were always three
-# tries: seven minutes.
+# tries: seven minutes. A try that would have less than half a minute after
+# its pause is not made: one began with a second left, which no fetch of
+# Flathub's catalog takes.
 @test "CI gives Flathub five minutes in all, however its calls stall" {
   local case part spent
   # Adding or fetching stalls; or adding takes 75 s and fetching stalls, so
   # that the second add uses up what is left and no fetch follows; or adding
-  # takes 110 s, more than the 40 s left for the second.
-  for case in remote-add=hangs update=hangs "remote-add=75 update=hangs" "remote-add=110 update=hangs"; do
+  # takes 110 s, more than the 40 s left for the second; or adding takes
+  # 119 s and fetching fails at once, so that the second try ends at 268 s.
+  for case in remote-add=hangs update=hangs "remote-add=75 update=hangs" "remote-add=110 update=hangs" \
+    "remote-add=119 update=fails"; do
     rm -f "$SCRATCH"/flatpak-*
     for part in $case; do echo "${part#*=}" >"$SCRATCH/flatpak-${part%%=*}"; done
     run_step ci.yml "The App Center's recipes"
@@ -401,6 +405,11 @@ EOF
       [ "$(grep -c '^flatpak --user update ' "$SCRATCH/calls")" -eq 1 ]
     elif [[ $case == "remote-add=110 update=hangs" ]]; then
       grep -qx 'timeout 40' "$SCRATCH/calls"
+    elif [[ $case == "remote-add=119 update=fails" ]]; then
+      # A third try, after the pause, would have had 2 s.
+      [ "$spent" -eq 268 ]
+      [ "$(grep -c '^flatpak --user remote-add ' "$SCRATCH/calls")" -eq 2 ]
+      [ "$(grep -c '^sleep 30$' "$SCRATCH/calls")" -eq 1 ]
     fi
   done
 }

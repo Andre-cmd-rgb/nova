@@ -287,7 +287,9 @@ jobs:
         run: |
           sudo -u builder -H timeout -k 10 120 flatpak --version ||
             { echo "::error title=The App Center's recipes::flatpak itself does not run, so Flathub cannot be fetched; the Tools step installs it"; exit 1; }
-          # A flatpak call has two minutes, or what is left of Flathub's five.
+          # A flatpak call has two minutes, or what is left of Flathub's five;
+          # a try that would have less than half a minute after its pause is
+          # not made.
           flathub_end=$(($(date +%s) + 300))
           flathub() {
             local left=$((flathub_end - $(date +%s)))
@@ -299,7 +301,7 @@ jobs:
           for attempt in 1 2 3; do
             flathub remote-add --if-not-exists flathub src/apps/data/flathub.flatpakrepo &&
               flathub update --appstream --noninteractive flathub && break
-            if ((attempt == 3 || $(date +%s) + 30 >= flathub_end)); then
+            if ((attempt == 3 || $(date +%s) + 30 + 30 > flathub_end)); then
               echo "::warning title=The App Center's recipes::Flathub's catalog could not be fetched (three tries at most, five minutes in all), so the front page's apps were checked only where Arch's catalog names them alike; the release's check still needs it"
               catalog=()
               break
