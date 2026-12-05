@@ -22,11 +22,13 @@
 # /etc/locale.gen and the archive alone.
 
 set -euo pipefail
+# As root, every command is the system's, from /usr/bin alone, whatever PATH
+# it was given (tests/unit/tools/installed-tree.bats).
+((EUID != 0)) || export PATH=/usr/bin
 
 # As root, no NOVA_ variable is read, here or by what this runs: they are
-# test seams (tests/unit/tools/installed-tree.bats). Every command is the
-# system's.
-if ((EUID == 0)); then for seam in $(compgen -e -X '!NOVA_*'); do unset "$seam"; done; export PATH=/usr/bin; fi
+# test seams (tests/unit/tools/installed-tree.bats).
+if ((EUID == 0)); then for seam in $(compgen -e -X '!NOVA_*'); do unset "$seam"; done; fi
 
 I18N=${NOVA_I18N:-/usr/share/i18n}
 LOCALE_GEN=${NOVA_LOCALE_GEN:-/etc/locale.gen}

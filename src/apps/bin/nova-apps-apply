@@ -45,6 +45,9 @@
 # Run through pkexec, so it trusts nothing it is given.
 
 set -euo pipefail
+# As root, commands come from root's own folders alone, whatever PATH it was
+# given: sudo keeps the caller's (tests/unit/tools/installed-tree.bats).
+((EUID != 0)) || export PATH=/usr/lib/nova/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin
 
 HERE=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 # The test seams (a scratch root, the helpers beside it) are honoured only for

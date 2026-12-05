@@ -108,6 +108,9 @@
 # Every argument is validated: this runs as root and its caller is merely whoever
 # polkit let through.
 set -euo pipefail
+# As root, commands come from root's own folders alone, whatever PATH it was
+# given: sudo keeps the caller's (tests/unit/tools/installed-tree.bats).
+((EUID != 0)) || export PATH=/usr/lib/nova/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin
 
 # As root nothing of the environment named NOVA_ is read, here or by what this
 # runs: those are test seams (below, in nova-hw-packages, and in pacman's hooks,

@@ -129,13 +129,13 @@ root_programs_by() { # way
 }
 
 # Every program the tree runs as root, every way, and the programs of Nova's
-# that a sleep hook among them runs.
+# that a sleep hook among them runs (not a folder of the PATH it sets).
 root_programs() {
   local way path
   for way in "${ROOT_WAYS[@]}"; do root_programs_by "$way"; done | sort -u | while IFS= read -r path; do
     echo "$path"
     if [[ $path == /usr/lib/systemd/system-sleep/* && -f $ROOT$path ]]; then
-      grep -ohE '/usr/lib/nova/[A-Za-z0-9/_.-]+' "$ROOT$path" || true
+      grep -ohE '/usr/lib/nova/[A-Za-z0-9/_.-]+:?' "$ROOT$path" | grep -v ':$' || true
     fi
   done | sort -u
 }
@@ -227,6 +227,32 @@ knob_read() { # path
       wrong+=("$path: reads a NOVA_ variable before it drops them, or never drops them")
     elif [[ $line != *'if ((EUID == 0)); then'* && $(sed -n "$((first - 1))p" "$file") != *'if ((EUID == 0)); then'* ]]; then
       wrong+=("$path: drops them, but not only as root")
+    fi
+  done < <({ root_programs; elevated_programs; } | sort -u)
+  [ "${#wrong[@]}" -eq 0 ] || { printf '%s\n' "${wrong[@]}"; false; }
+  [ "$checked" -ge 15 ]
+}
+
+# sudo keeps the caller's PATH unless sudoers sets secure_path, which Arch's
+# does not (Nova's drop-in does now; the recheck of 2026-12-05): a program
+# the account put first on its PATH would run as root in place of dd, mount
+# or pacman, and so would one that a root shell or sudo -E hands down. So
+# each bash program run as root sets its own PATH, of root's folders alone
+# (ROOT_PATHS), as its first command after the set line, whoever started
+# it; pkexec and systemd hand down one of root's anyway. /usr/sbin is a link
+# to /usr/bin on Arch, and where nova usb's writer runs elsewhere (CI's
+# Ubuntu) it holds wipefs and sfdisk.
+ROOT_PATHS=(/usr/lib/nova/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin /usr/bin)
+
+@test "every bash program run as root sets root's own PATH as its first command" {
+  local path file first checked=0 wrong=()
+  while IFS= read -r path; do
+    file=$ROOT$path
+    [[ -f $file ]] && head -n 1 "$file" | grep -q bash || continue
+    checked=$((checked + 1))
+    first=$(code_of "$file" | sed -E 's/^[[:space:]]+//; s/[[:space:]]+$//' | grep -vE '^(set -[A-Za-z]+( -o [a-z]+)*( pipefail)?)?$' | head -n 1)
+    if [[ ! $first =~ ^(\(\(EUID\ !=\ 0\)\)\ \|\|\ )?export\ PATH=([^[:space:]\;]+)$ ]] || [[ " ${ROOT_PATHS[*]} " != *" ${BASH_REMATCH[2]} "* ]]; then
+      wrong+=("$path: its first command is not root's own PATH: $first")
     fi
   done < <({ root_programs; elevated_programs; } | sort -u)
   [ "${#wrong[@]}" -eq 0 ] || { printf '%s\n' "${wrong[@]}"; false; }

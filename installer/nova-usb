@@ -42,6 +42,9 @@
 # (tests/unit/installer/usb.bats) and `main` runs only when executed.
 
 set -euo pipefail
+# As root, commands come from root's own folders alone, whatever PATH it was
+# given: sudo keeps the caller's (tests/unit/tools/installed-tree.bats).
+((EUID != 0)) || export PATH=/usr/lib/nova/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin
 
 # As root (the writer, which sudo runs) nothing of the environment named
 # NOVA_ is read: those are test seams, the copies' folder and Nova's key
