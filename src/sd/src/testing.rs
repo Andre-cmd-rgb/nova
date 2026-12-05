@@ -1,8 +1,9 @@
 //! What Nova's Rust tests share. A bus of a test's own: a dbus-daemon on a
 //! socket in a fresh folder, which nothing else is on, gone with the test.
 //! Tests never use the user's session bus or the system bus. A scratch
-//! folder, gone with its value. And a file a test runs (a stand-in for a
-//! program, a script), written so that no other test holds it open.
+//! folder, gone with its value. A file a test runs (a stand-in for a
+//! program, a script), written so that no other test holds it open. And
+//! `needs`, for a test that needs what a computer may lack.
 
 use std::io::{BufRead, BufReader, Write};
 use std::ops::Deref;
@@ -24,6 +25,22 @@ static NEXT: AtomicU32 = AtomicU32::new(0);
 /// the suite left a few hundred, and a day's runs filled the user's quota
 /// there). It reads as the folder's path wherever a &Path is taken.
 pub struct Scratch(PathBuf);
+
+/// For a test that needs what this computer lacks (a program, a zone
+/// database): says so, for the test to return, as Rust has no skip. Under
+/// NOVA_STRICT_TESTS, which CI sets, it panics instead: CI installs what
+/// each such test needs, and a test that returned there would pass what
+/// never ran, which cargo shows no differently from a test that did (as
+/// tests/unit/test_helper.bash's needs does for the bats tests).
+/// `return needs("systemd-journal-remote, to write a journal with")`.
+pub fn needs(what: &str) {
+    if std::env::var_os("NOVA_STRICT_TESTS").is_some_and(|value| !value.is_empty()) {
+        panic!(
+            "needs {what}, which CI has: under NOVA_STRICT_TESTS a test fails rather than skips"
+        );
+    }
+    eprintln!("skipped: needs {what}");
+}
 
 /// A new scratch folder, named for what it holds.
 pub fn scratch(what: &str) -> Scratch {
@@ -94,7 +111,8 @@ pub fn runnable(path: &Path, text: &str) {
 }
 
 impl PrivateBus {
-    /// A new bus; none where dbus-daemon is not installed, for the test to skip.
+    /// A new bus; none where dbus-daemon is not installed, for the test to
+    /// return (`needs`: under NOVA_STRICT_TESTS it panics instead).
     pub fn start() -> Option<PrivateBus> {
         let dir = scratch("bus");
         let config = dir.join("bus.conf");
@@ -117,7 +135,7 @@ impl PrivateBus {
                 dir.display()
             ),
         )
-        .ok()?;
+        .expect("the private bus's config written");
         let mut daemon = match Command::new("dbus-daemon")
             .arg(format!("--config-file={}", config.display()))
             .args(["--nofork", "--print-address=1"])
@@ -128,14 +146,14 @@ impl PrivateBus {
         {
             Ok(daemon) => daemon,
             Err(_) => {
-                eprintln!("skipped: no dbus-daemon to run a private bus with");
+                needs("dbus-daemon, to run a private bus with");
                 return None;
             }
         };
         let mut line = String::new();
-        BufReader::new(daemon.stdout.take()?)
+        BufReader::new(daemon.stdout.take().expect("dbus-daemon's output"))
             .read_line(&mut line)
-            .ok()?;
+            .expect("dbus-daemon's address read");
         Some(PrivateBus {
             address: line.trim().to_owned(),
             dir,
@@ -154,11 +172,58 @@ impl Drop for PrivateBus {
 
 #[cfg(test)]
 mod tests {
-    use super::{runnable, scratch};
+    use super::{needs, runnable, scratch};
     use std::os::unix::fs::PermissionsExt;
     use std::process::Command;
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::Arc;
+
+    // needs, in this test program run again for the test below alone: a
+    // test that needs what is missing returns, saying so, and fails under
+    // NOVA_STRICT_TESTS (but not where it is set and empty).
+    #[test]
+    fn a_test_that_needs_what_is_missing_returns_saying_so_and_fails_under_nova_strict_tests() {
+        let run = |strict: Option<&str>| {
+            let mut child = Command::new(std::env::current_exe().unwrap());
+            child
+                .args(["--exact", "testing::tests::needs_what_no_computer_has"])
+                .args(["--include-ignored", "--nocapture", "--test-threads=1"])
+                .env("NOVA_SD_NEEDS_CHILD", "1")
+                .env_remove("NOVA_STRICT_TESTS");
+            if let Some(value) = strict {
+                child.env("NOVA_STRICT_TESTS", value);
+            }
+            let out = child.output().expect("the test program runs");
+            let text = String::from_utf8_lossy(&out.stdout).into_owned()
+                + &String::from_utf8_lossy(&out.stderr);
+            (out.status.success(), text)
+        };
+        for strict in [None, Some("")] {
+            let (passed, text) = run(strict);
+            assert!(passed, "{text}");
+            assert!(
+                text.contains("skipped: needs a thing no computer has"),
+                "{text}"
+            );
+            assert!(text.contains("1 passed"), "{text}");
+        }
+        let (passed, text) = run(Some("1"));
+        assert!(!passed, "{text}");
+        assert!(
+            text.contains("needs a thing no computer has, which CI has: under NOVA_STRICT_TESTS a test fails rather than skips"),
+            "{text}"
+        );
+        assert!(text.contains("1 failed"), "{text}");
+    }
+
+    #[test]
+    #[ignore = "run by the test above, in a program of its own"]
+    fn needs_what_no_computer_has() {
+        if std::env::var_os("NOVA_SD_NEEDS_CHILD").is_none() {
+            return;
+        }
+        needs("a thing no computer has");
+    }
 
     #[test]
     fn a_scratch_folder_goes_with_its_value_whatever_it_holds() {
