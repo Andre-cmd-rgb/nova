@@ -138,13 +138,20 @@ problems=$(env -i HOME="$work/home" PATH=/usr/bin \
 qs log --no-color -p "$SHELL_DIR" 2>/dev/null | sed -n 1p
 log=$(timeout 10 /usr/bin/qs log -p "$dir" || true)
 [[ -n $dir ]] && ${qs} log -p "$dir" >"$out"
+quickshell log -p "$dir" >"$out"
+problems=$("$QS" log -p "$dir" | grep WARN)
+"${qs:?}" log --no-color -p "$dir" >"$out"
+nice -n 5 qs log -p "$dir" >"$out"
+timeout -k 5 10 qs log -p "$dir" >"$out"
+qs --no-color log -p "$dir" >"$out"
+text=$(env -u SWAYSOCK "$root/usr/bin/quickshell" log "$file")
 EOF
   )
   run "$LINT" "$file"
   [ "$status" -eq 1 ]
-  [ "$(grep -c ': qslog: ' <<<"$output")" -eq 4 ]
+  [ "$(grep -c ': qslog: ' <<<"$output")" -eq 11 ]
   local line
-  for line in 2 4 5 6; do [[ $output == *"qslog.sh:$line: qslog: qs log may lack the last lines of a run"* ]]; done
+  for line in 2 4 5 6 7 8 9 10 11 12 13; do [[ $output == *"qslog.sh:$line: qslog: qs log may lack the last lines of a run"* ]]; done
 }
 
 @test "qslog: qs's own output, its other commands, and the words in text or a comment pass" {
@@ -152,6 +159,10 @@ EOF
 #!/bin/bash
 timeout 60 "$qs" --no-color -p "$work/shell/$name.qml" >"$work/said" 2>&1 || status=$?
 answer=$(qs ipc -p "$SHELL_DIR" call shell ping)
+"$QS" ipc -p "$dir" call log show
+nice -n 5 quickshell --no-color -p "$dir" >"$out"
+qs_version=$("$qs" --version)
+echo "$qs" log
 # qs log reads the log file qs writes on a thread of its own
 echo "see qs log for more"
 cat <<TEXT
