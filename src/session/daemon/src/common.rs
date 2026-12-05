@@ -58,7 +58,7 @@ pub struct Context {
     /// The bus names of this daemon's own connections that ask the
     /// ScreenSaver to keep the screen awake on apps' behalf (the desktop
     /// portal's Inhibit, inhibit.rs), which count each app's requests
-    /// themselves: idle.rs holds none of them to one caller's share.
+    /// themselves: idle.rs holds none of them to one app's share.
     pub on_behalf: Arc<Mutex<Vec<String>>>,
 }
 

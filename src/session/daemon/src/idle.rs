@@ -16,13 +16,16 @@
 //! it lets go of the last, writes nothing. Lock locks the screen, as the
 //! interface has it.
 //!
-//! A caller (a connection) holds at most `PER_CALLER` requests at once, and
-//! all of them together at most `ALL`: one more is refused
+//! An app holds at most `PER_APP` requests at once, and all of them
+//! together at most `ALL`: one more is refused
 //! (org.freedesktop.DBus.Error.LimitsExceeded), so that an app that asked
 //! without end cannot grow the list, nor the work each request makes,
-//! without end. The desktop portal's Inhibit, which asks on apps' behalf
-//! over one connection of this daemon's and holds each app to its own share
-//! (inhibit.rs), counts against `ALL` alone.
+//! without end. An app is the unit its process runs in (owner()): its
+//! scope or service, a Flatpak's sandbox its own, so that one that asks
+//! over many connections, or from many processes, has one share, not one
+//! each (16 connections took all 256). The desktop portal's Inhibit, which
+//! asks on apps' behalf over one connection of this daemon's and holds each
+//! app to its own share (inhibit.rs), counts against `ALL` alone.
 //!
 //! The journal hears when an app starts keeping the screen awake and when it
 //! stops, at debug priority, not each request: a browser takes and drops a
@@ -33,8 +36,10 @@
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::fs;
+use std::path::{Path, PathBuf};
 use std::rc::{Rc, Weak};
+use std::time::Duration;
 
 use nova_sd::poll::{poll, sooner};
 use nova_sd::{Bus, Interface, Message, Slot, Value, NAME_QUEUE};
@@ -45,8 +50,8 @@ use crate::{debug, say};
 
 pub const DUTY: &str = "idle-inhibitors";
 pub const NAME: &str = "org.freedesktop.ScreenSaver";
-/// The most requests one caller holds at once, and all callers together.
-pub const PER_CALLER: usize = 16;
+/// The most requests one app holds at once, and all apps together.
+pub const PER_APP: usize = 16;
 pub const ALL: usize = 256;
 const LIMITS: &str = "org.freedesktop.DBus.Error.LimitsExceeded";
 const PATHS: [&str; 2] = ["/org/freedesktop/ScreenSaver", "/ScreenSaver"];
@@ -70,11 +75,47 @@ pub fn one_line(text: &str, limit: usize) -> String {
         .collect()
 }
 
-/// The requests held now, in the order they came: cookie, sender, app, reason.
+/// One request held.
+struct Request {
+    cookie: u32,
+    /// The connection that asked, which alone lets go of it.
+    sender: String,
+    /// Whose share it counts against (owner()); none for the portal's,
+    /// which holds each app to its own.
+    owner: Option<String>,
+    app: String,
+    reason: String,
+}
+
+/// Who a caller is, for its share: the unit its process runs in, as
+/// /proc/<pid>/cgroup has it (an app's scope, a Flatpak's own, a service),
+/// so that the connections and processes of one app are one; the process
+/// itself where it has no unit; none where it is gone.
+pub fn owner(proc: &Path, pid: u32) -> Option<String> {
+    let cgroup = fs::read_to_string(proc.join(pid.to_string()).join("cgroup")).ok();
+    // The unified hierarchy's line, "0::<path>"; its last unit.
+    let path = cgroup
+        .as_deref()
+        .and_then(|c| c.lines().find_map(|l| l.strip_prefix("0::")))
+        .unwrap_or("");
+    let parts: Vec<&str> = path.split('/').collect();
+    match parts
+        .iter()
+        .rposition(|p| p.ends_with(".scope") || p.ends_with(".service"))
+    {
+        Some(unit) => Some(parts[..=unit].join("/")),
+        None if proc.join(pid.to_string()).exists() => Some(format!("process {pid}")),
+        None => None,
+    }
+}
+
+/// The requests held now, in the order they came.
 pub struct Held {
     path: PathBuf,
-    requests: Vec<(u32, String, String, String)>,
+    requests: Vec<Request>,
     watches: HashMap<String, Slot>,
+    /// Each caller's owner, asked once while it holds a request.
+    owners: HashMap<String, String>,
     cookie: u32,
     /// What the listing says, so that it is written only when that changes
     /// ("" while there is no file).
@@ -87,6 +128,7 @@ impl Held {
             path,
             requests: Vec::new(),
             watches: HashMap::new(),
+            owners: HashMap::new(),
             cookie: 0,
             written: String::new(),
         }
@@ -97,27 +139,35 @@ impl Held {
     fn next_cookie(&mut self) -> u32 {
         loop {
             self.cookie = self.cookie % 0xFFFF_FFFF + 1;
-            if !self.requests.iter().any(|r| r.0 == self.cookie) {
+            if !self.requests.iter().any(|r| r.cookie == self.cookie) {
                 return self.cookie;
             }
         }
     }
 
-    /// A request of <sender>'s for <app>: its cookie, and the journal's line
-    /// if the app had none held until now; or why it is refused: `ALL` held,
-    /// or `PER_CALLER` of <sender>'s, when <sender> is held to its share.
+    /// A request of <sender>'s for <app>, counted against <owner>'s share
+    /// (none: the portal's): its cookie, and the journal's line if the app
+    /// had none held until now; or why it is refused: `ALL` held, or
+    /// `PER_APP` of <owner>'s, over any of its connections.
     pub fn add(
         &mut self,
         sender: &str,
+        owner: Option<&str>,
         app: &str,
         reason: &str,
-        share: bool,
     ) -> Result<(u32, Option<String>), String> {
         if self.requests.len() >= ALL {
             return Err(format!("{ALL} requests are held already"));
         }
-        if share && self.requests.iter().filter(|r| r.1 == sender).count() >= PER_CALLER {
-            return Err(format!("this caller holds {PER_CALLER} requests already"));
+        if let Some(owner) = owner {
+            let held = self
+                .requests
+                .iter()
+                .filter(|r| r.owner.as_deref() == Some(owner))
+                .count();
+            if held >= PER_APP {
+                return Err(format!("this app holds {PER_APP} requests already"));
+            }
         }
         let cookie = self.next_cookie();
         let app = Some(one_line(app, 120))
@@ -125,7 +175,13 @@ impl Held {
             .unwrap_or("an app".into());
         let reason = one_line(reason, 120);
         let line = (!self.holds(&app)).then(|| format!("{app} keeps the screen awake: {reason}"));
-        self.requests.push((cookie, sender.into(), app, reason));
+        self.requests.push(Request {
+            cookie,
+            sender: sender.into(),
+            owner: owner.map(str::to_owned),
+            app,
+            reason,
+        });
         self.publish();
         Ok((cookie, line))
     }
@@ -137,8 +193,8 @@ impl Held {
         let at = self
             .requests
             .iter()
-            .position(|r| r.0 == cookie && r.1 == sender)?;
-        let (_, _, app, _) = self.requests.remove(at);
+            .position(|r| r.cookie == cookie && r.sender == sender)?;
+        let app = self.requests.remove(at).app;
         self.unwatch(sender);
         self.publish();
         (!self.holds(&app)).then(|| format!("{app} lets the screen sleep"))
@@ -149,12 +205,12 @@ impl Held {
     pub fn gone(&mut self, sender: &str) -> Vec<String> {
         let before = self.requests.len();
         let mut apps: Vec<String> = Vec::new();
-        for (_, holder, app, _) in &self.requests {
-            if holder == sender && !apps.contains(app) {
-                apps.push(app.clone());
+        for r in &self.requests {
+            if r.sender == sender && !apps.contains(&r.app) {
+                apps.push(r.app.clone());
             }
         }
-        self.requests.retain(|(_, holder, _, _)| holder != sender);
+        self.requests.retain(|r| r.sender != sender);
         self.unwatch(sender);
         if self.requests.len() != before {
             self.publish();
@@ -168,18 +224,20 @@ impl Held {
     /// Whether <app>, by the name it gives, holds a request over any
     /// connection.
     fn holds(&self, app: &str) -> bool {
-        self.requests.iter().any(|r| r.2 == app)
+        self.requests.iter().any(|r| r.app == app)
     }
 
     fn unwatch(&mut self, sender: &str) {
-        if !self.requests.iter().any(|r| r.1 == sender) {
+        if !self.requests.iter().any(|r| r.sender == sender) {
             self.watches.remove(sender);
+            self.owners.remove(sender);
         }
     }
 
     pub fn clear(&mut self) {
         self.requests.clear();
         self.watches.clear();
+        self.owners.clear();
         self.publish();
     }
 
@@ -208,7 +266,7 @@ impl Held {
     /// Each app and reason held, once, in the order they first came.
     pub fn lines(&self) -> Vec<String> {
         let mut out: Vec<String> = Vec::new();
-        for (_, _, app, reason) in &self.requests {
+        for Request { app, reason, .. } in &self.requests {
             let line = format!("{app}\t{reason}");
             if !out.contains(&line) {
                 out.push(line);
@@ -236,6 +294,32 @@ fn journal(lines: impl IntoIterator<Item = String>) {
     for line in lines {
         debug!(DUTY, "{line}");
     }
+}
+
+/// <sender>'s owner (owner()), asked of the bus once while it holds a
+/// request; the connection itself where the bus cannot say whose it is.
+fn owner_of(held: &Rc<RefCell<Held>>, bus: &Bus, proc: &Path, sender: &str) -> String {
+    if let Some(known) = held.borrow().owners.get(sender) {
+        return known.clone();
+    }
+    let pid = bus
+        .call_timeout(
+            "org.freedesktop.DBus",
+            "/org/freedesktop/DBus",
+            "org.freedesktop.DBus",
+            "GetConnectionUnixProcessID",
+            &[Value::str(sender)],
+            Some(Duration::from_secs(1)),
+        )
+        .ok()
+        .and_then(|answer| answer.first().and_then(Value::as_u64));
+    let found = pid
+        .and_then(|pid| owner(proc, pid as u32))
+        .unwrap_or_else(|| format!("connection {sender}"));
+    held.borrow_mut()
+        .owners
+        .insert(sender.to_owned(), found.clone());
+    found
 }
 
 /// Watches <sender> leave the bus, once per app however many it holds.
@@ -282,11 +366,22 @@ pub fn serve(bus: &Bus, ctx: &Context) -> Result<(), String> {
             Ok(match (call.member().unwrap_or_default(), args.as_slice()) {
                 ("Inhibit", [app, reason]) => {
                     let app = app.as_str().unwrap_or_default();
-                    let share = !ctx.on_behalf.lock().unwrap().contains(&sender);
-                    let (cookie, line) = held
-                        .borrow_mut()
-                        .add(&sender, app, reason.as_str().unwrap_or_default(), share)
-                        .map_err(|why| nova_sd::Error::bus(LIMITS, why))?;
+                    let behalf = ctx.on_behalf.lock().unwrap().contains(&sender);
+                    let owner = (!behalf).then(|| owner_of(&held, &call.bus(), &ctx.proc, &sender));
+                    let added = held.borrow_mut().add(
+                        &sender,
+                        owner.as_deref(),
+                        app,
+                        reason.as_str().unwrap_or_default(),
+                    );
+                    let (cookie, line) = match added {
+                        Ok(added) => added,
+                        Err(why) => {
+                            // Nothing held: its owner is asked again next time.
+                            held.borrow_mut().unwatch(&sender);
+                            return Err(nova_sd::Error::bus(LIMITS, why));
+                        }
+                    };
                     journal(line);
                     watch(&held, &call.bus(), &sender);
                     vec![Value::Uint32(cookie)]
@@ -410,16 +505,20 @@ mod tests {
         let dir = nova_sd::testing::scratch("idle-changes");
         let mut held = Held::new(dir.join("idle-inhibitors"));
         let mut heard = Vec::new();
-        let (chrome, line) = held.add(":1.7", "Chrome", "Video Wake Lock", true).unwrap();
+        let (chrome, line) = held
+            .add(":1.7", Some(":1.7"), "Chrome", "Video Wake Lock")
+            .unwrap();
         heard.extend(line);
-        let (_, line) = held.add(":1.9", "mpv", "Playing", true).unwrap();
+        let (_, line) = held.add(":1.9", Some(":1.9"), "mpv", "Playing").unwrap();
         heard.extend(line);
         // Chrome's next video before it lets go of the last, and over the
         // desktop portal's connection: Chrome holds one already.
-        let (next, line) = held.add(":1.7", "Chrome", "Video Wake Lock", true).unwrap();
+        let (next, line) = held
+            .add(":1.7", Some(":1.7"), "Chrome", "Video Wake Lock")
+            .unwrap();
         heard.extend(line);
         let (portal, line) = held
-            .add(":1.30", "Chrome", "Video Wake Lock", true)
+            .add(":1.30", Some(":1.30"), "Chrome", "Video Wake Lock")
             .unwrap();
         heard.extend(line);
         heard.extend(held.remove(chrome, ":1.7"));
@@ -447,46 +546,92 @@ mod tests {
         let dir = nova_sd::testing::scratch("cookies");
         let mut held = Held::new(dir.join("idle-inhibitors"));
         held.cookie = 0xFFFF_FFFE;
-        assert_eq!(held.add(":1.1", "a", "", true).unwrap().0, 0xFFFF_FFFF);
-        assert_eq!(held.add(":1.1", "b", "", true).unwrap().0, 1);
+        assert_eq!(
+            held.add(":1.1", Some(":1.1"), "a", "").unwrap().0,
+            0xFFFF_FFFF
+        );
+        assert_eq!(held.add(":1.1", Some(":1.1"), "b", "").unwrap().0, 1);
         held.cookie = 0xFFFF_FFFE;
-        assert_eq!(held.add(":1.1", "", "r", true).unwrap().0, 2);
+        assert_eq!(held.add(":1.1", Some(":1.1"), "", "r").unwrap().0, 2);
         assert_eq!(held.lines(), vec!["a\t", "b\t", "an app\tr"]);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
-    fn a_caller_holds_its_share_and_all_together_no_more() {
+    fn an_app_holds_its_share_and_all_together_no_more() {
         let dir = nova_sd::testing::scratch("idle-caps");
         let mut held = Held::new(dir.join("idle-inhibitors"));
-        for _ in 0..PER_CALLER {
-            held.add(":1.7", "Greedy", "again", true).unwrap();
+        let greedy = Some("app.slice/app-flatpak-org.example.Greedy-1.scope");
+        for _ in 0..PER_APP {
+            held.add(":1.7", greedy, "Greedy", "again").unwrap();
         }
-        let refused = held.add(":1.7", "Greedy", "again", true).unwrap_err();
+        let refused = held.add(":1.7", greedy, "Greedy", "again").unwrap_err();
         assert!(refused.contains("16"), "{refused}");
-        // Another caller has its own share; the portal, asking for many
-        // apps over one connection, is held to none.
-        held.add(":1.8", "Films", "Playing", true).unwrap();
-        for i in 0..40 {
-            held.add(":1.30", &format!("App {i}"), "", false).unwrap();
+        // Nor over a connection of its own for each (R130-I): the same app.
+        for c in 0..PER_APP {
+            let sender = format!(":1.{}", 500 + c);
+            assert!(held.add(&sender, greedy, "Greedy", "").is_err(), "{sender}");
         }
-        let mut caller = 100;
+        // Another app has its own share; the portal, asking for many apps
+        // over one connection, is held to none.
+        held.add(":1.8", Some("app.slice/app-mpv-2.scope"), "mpv", "Playing")
+            .unwrap();
+        for i in 0..40 {
+            held.add(":1.30", None, &format!("App {i}"), "").unwrap();
+        }
+        let mut n = 100;
         while held.requests.len() < ALL {
-            caller += 1;
-            for _ in 0..PER_CALLER.min(ALL - held.requests.len()) {
-                held.add(&format!(":1.{caller}"), "Many", "", true).unwrap();
+            n += 1;
+            let owner = format!("app.slice/app-many-{n}.scope");
+            for _ in 0..PER_APP.min(ALL - held.requests.len()) {
+                held.add(&format!(":1.{n}"), Some(&owner), "Many", "")
+                    .unwrap();
             }
         }
-        assert!(held.add(":1.9", "Late", "", true).is_err());
-        assert!(
-            held.add(":1.30", "Late", "", false).is_err(),
-            "{ALL} in all"
-        );
+        assert!(held.add(":1.9", Some("late"), "Late", "").is_err());
+        assert!(held.add(":1.30", None, "Late", "").is_err(), "{ALL} in all");
         // One let go makes room again.
-        let cookie = held.requests[0].0;
+        let cookie = held.requests[0].cookie;
         held.remove(cookie, ":1.7");
-        held.add(":1.9", "Late", "", true).unwrap();
+        held.add(":1.9", Some("late"), "Late", "").unwrap();
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// An app is the unit its process runs in: its scope, its sandbox's, a
+    /// service; the process where there is none.
+    #[test]
+    fn an_app_is_the_unit_its_process_runs_in() {
+        let dir = nova_sd::testing::scratch("idle-owner");
+        let cgroup = |pid: u32, text: &str| {
+            fs::create_dir_all(dir.join(pid.to_string())).unwrap();
+            fs::write(dir.join(format!("{pid}/cgroup")), text).unwrap();
+        };
+        let user = "/user.slice/user-1000.slice/user@1000.service";
+        cgroup(
+            10,
+            &format!("0::{user}/app.slice/app-flatpak-org.example.Films-4242.scope\n"),
+        );
+        cgroup(
+            11,
+            &format!("0::{user}/app.slice/app-flatpak-org.example.Films-4242.scope/sub\n"),
+        );
+        cgroup(
+            12,
+            &format!("0::{user}/app.slice/app-nova\\x2dlaunch-mpv-7.service\n"),
+        );
+        cgroup(13, "0::/\n");
+        let films = format!("{user}/app.slice/app-flatpak-org.example.Films-4242.scope");
+        assert_eq!(owner(&dir, 10), Some(films.clone()));
+        assert_eq!(owner(&dir, 11), Some(films));
+        assert_eq!(
+            owner(&dir, 12),
+            Some(format!(
+                "{user}/app.slice/app-nova\\x2dlaunch-mpv-7.service"
+            ))
+        );
+        assert_eq!(owner(&dir, 13), Some("process 13".into()));
+        assert_eq!(owner(&dir, 14), None);
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -496,11 +641,15 @@ mod tests {
         let path = dir.join("idle-inhibitors");
         let mut held = Held::new(path.clone());
         let file = || fs::metadata(&path).map(|m| m.ino()).ok();
-        let (first, _) = held.add(":1.7", "Chrome", "Video Wake Lock", true).unwrap();
+        let (first, _) = held
+            .add(":1.7", Some(":1.7"), "Chrome", "Video Wake Lock")
+            .unwrap();
         let written = file();
         // The next video's lock before the last is let go, a dozen times.
         for _ in 0..12 {
-            let (next, _) = held.add(":1.7", "Chrome", "Video Wake Lock", true).unwrap();
+            let (next, _) = held
+                .add(":1.7", Some(":1.7"), "Chrome", "Video Wake Lock")
+                .unwrap();
             held.remove(next, ":1.7");
         }
         assert_eq!(file(), written, "the same words were written again");
@@ -508,7 +657,7 @@ mod tests {
             fs::read_to_string(&path).unwrap(),
             "Chrome\tVideo Wake Lock\n"
         );
-        held.add(":1.9", "mpv", "Playing", true).unwrap();
+        held.add(":1.9", Some(":1.9"), "mpv", "Playing").unwrap();
         assert_ne!(file(), written);
         assert_eq!(
             fs::read_to_string(&path).unwrap(),
@@ -601,7 +750,7 @@ mod tests {
     }
 
     #[test]
-    fn a_caller_that_asks_without_end_is_refused_past_its_share() {
+    fn an_app_that_asks_without_end_is_refused_past_its_share() {
         let Some(private) = PrivateBus::start() else {
             return;
         };
@@ -619,7 +768,7 @@ mod tests {
                 &[Value::str(who), Value::str("again")],
             )
         };
-        for _ in 0..PER_CALLER {
+        for _ in 0..PER_APP {
             ask(&app, "Greedy").unwrap();
         }
         let refused = ask(&app, "Greedy").unwrap_err();
@@ -628,17 +777,26 @@ mod tests {
             "{refused:?}"
         );
         assert_eq!(listed(&ctx), "Greedy\tagain\n");
-        // Another caller is not held to the first's share, and the portal,
-        // asking on apps' behalf, to none.
+        // A connection of its own for each request is the same app, this
+        // process (R130-I): one connection had taken 16, 16 all 256.
+        for _ in 0..PER_APP {
+            let another = Bus::connect(&private.address).unwrap();
+            let refused = ask(&another, "Greedy").unwrap_err();
+            assert!(
+                matches!(&refused, nova_sd::Error::Bus { name, .. } if name == LIMITS),
+                "{refused:?}"
+            );
+        }
+        // The portal, asking on apps' behalf, is held to no share.
         let portal = Bus::connect(&private.address).unwrap();
         ctx.on_behalf
             .lock()
             .unwrap()
             .push(portal.unique_name().unwrap());
-        for i in 0..PER_CALLER + 4 {
+        for i in 0..PER_APP + 4 {
             ask(&portal, &format!("App {i}")).unwrap();
         }
-        assert_eq!(listed(&ctx).lines().count(), 1 + PER_CALLER + 4);
+        assert_eq!(listed(&ctx).lines().count(), 1 + PER_APP + 4);
     }
 
     #[test]
