@@ -617,6 +617,31 @@ $SCRATCH/w.yml:29:         run: *script
 $SCRATCH/w.yml:31:         run: !!str echo" ]
 }
 
+# The tests the Tools step makes a locale for, as its comment names them,
+# each need it (STRICT_TESTS): until 2026-12-05 two of the three named for
+# en_US.UTF-8 ran as well without it, and in CI it was made for one.
+@test "each test CI makes a locale for needs it" {
+  local locale file line listed bad=()
+  while read -r locale file; do
+    listed=''
+    for line in "${STRICT_TESTS[@]}"; do
+      [[ ${line%%|*} != "$file" ]] || listed=${line#*|}
+    done
+    [[ " $listed " == *" $locale "* ]] ||
+      bad+=("ci.yml makes $locale for $file, which STRICT_TESTS does not list with it: the test does not need it")
+  done < <(awk '
+    /^ *#/ { block = block " " $0; next }
+    /^ *echo .* UTF-8. >\/etc\/locale\.gen$/ {
+      locale = $2; sub(/^\047/, "", locale)
+      n = split(block, word, /[ ()]+/)
+      for (i = 1; i <= n; i++) if (word[i] ~ /^tests\//) print locale, word[i]
+    }
+    { block = "" }' "$REPO_ROOT/.github/workflows/ci.yml")
+  ((${#bad[@]} == 0)) || { printf '%s\n' "${bad[@]}" >&2; return 1; }
+  # And it read the three it names for en_US.UTF-8.
+  [ "$(awk '/^ *#/ { b = b $0; next } /locale\.gen$/ { print b } { b = "" }' "$REPO_ROOT/.github/workflows/ci.yml" | grep -o 'tests/[^ )]*' | wc -l)" -eq 3 ]
+}
+
 # What bats skipped in CI's strict run, read from its report by
 # tools/skips-check in the step right after, which fails on a skip whose
 # words allowed-skips.txt does not have: a skip from a variable, a $( ) or
