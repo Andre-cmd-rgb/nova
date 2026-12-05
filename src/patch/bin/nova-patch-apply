@@ -292,8 +292,12 @@ apply() {
 staged=()
 cleanup() { if ((${#staged[@]})); then rm -rf -- "${staged[@]}"; fi; }
 
-# The most a patch's file may hold, its patch file and notes too: 64 KiB.
+# The most a patch's file may hold, its patch file too: 64 KiB. Its notes
+# (README.md) may hold 1 MiB: root copies them and reads nothing of them,
+# and nova patch took notes of any size before it copied a file at a time,
+# so an export from then, with a kernel log pasted into its notes, adds.
 FILE_MAX=65536
+NOTES_MAX=$((1024 * 1024))
 
 # Copies <file> to <copy>, a file root makes, reading no more than <max>
 # bytes and one more. dd opens the file with O_NOFOLLOW and O_NONBLOCK, so
@@ -320,10 +324,11 @@ copy_patch() { # <folder> <stage>
   copy_file "$src/patch" "$stage/patch" "$FILE_MAX" || { problem="its patch file could not be read"; return 1; }
   if [[ -e $src/README.md || -L $src/README.md ]]; then
     if [[ ! -f $src/README.md || -L $src/README.md ]]; then problem="its patch file and notes must be files, not links"; return 1; fi
-    copy_file "$src/README.md" "$stage/README.md" "$FILE_MAX" || { problem="its notes could not be read"; return 1; }
+    copy_file "$src/README.md" "$stage/README.md" "$NOTES_MAX" || { problem="its notes could not be read"; return 1; }
   fi
-  if (($(stat -c %s -- "$stage/patch") > FILE_MAX)) || { [[ -f $stage/README.md ]] && (($(stat -c %s -- "$stage/README.md") > FILE_MAX)); }; then
-    problem="its patch file or notes are over 64 KiB"
+  if (($(stat -c %s -- "$stage/patch") > FILE_MAX)); then problem="its patch file is over 64 KiB"; return 1; fi
+  if [[ -f $stage/README.md ]] && (($(stat -c %s -- "$stage/README.md") > NOTES_MAX)); then
+    problem="its notes (README.md) are over 1 MiB"
     return 1
   fi
   [[ -e $src/etc || -L $src/etc ]] || return 0

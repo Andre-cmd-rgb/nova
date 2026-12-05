@@ -134,6 +134,41 @@ exec /usr/bin/dd \"\$@\""
   [ "$status" -eq 0 ]
 }
 
+# review189: root's copy a file at a time held the notes to 64 KiB, as it
+# does a patch's other files, where nova patch took notes of any size
+# before; an export from then, with a kernel log pasted into its notes,
+# would no longer add. Notes may hold 1 MiB; the patch file and the files
+# for /etc stay at 64 KiB.
+@test "a patch's notes may hold 1 MiB, its patch file and each of its files 64 KiB" {
+  local demo=$SCRATCH/mine/demo
+  make_patch "$demo" this modprobe.d/nova-patch-demo.conf
+  head -c $((300 * 1024)) /dev/zero | tr '\0' 'x' >"$demo/README.md"
+  run nova_patch add "$demo"
+  [ "$status" -eq 0 ]
+  cmp "$demo/README.md" "$NOVA_ROOT/etc/nova/patches/demo/README.md"
+  head -c $((1024 * 1024)) /dev/zero | tr '\0' 'x' >"$demo/README.md"
+  run apply add "$demo"
+  [ "$status" -eq 0 ]
+  cmp "$demo/README.md" "$NOVA_ROOT/etc/nova/patches/demo/README.md"
+  # A byte more: refused, and the patch added before stays as it was.
+  echo >>"$demo/README.md"
+  run apply add "$demo"
+  [ "$status" -eq 1 ]
+  [[ $output == *"its notes (README.md) are over 1 MiB"* ]]
+  [ "$(stat -c %s "$NOVA_ROOT/etc/nova/patches/demo/README.md")" -eq $((1024 * 1024)) ]
+  write_file "$demo/README.md" "Why."
+  head -c 65536 /dev/zero | tr '\0' '#' >>"$demo/patch"
+  run apply add "$demo"
+  [ "$status" -eq 1 ]
+  [[ $output == *"its patch file is over 64 KiB"* ]]
+  make_patch "$demo" this modprobe.d/nova-patch-demo.conf
+  head -c 65537 /dev/zero | tr '\0' '#' >"$demo/etc/modprobe.d/nova-patch-demo.conf"
+  run apply add "$demo"
+  [ "$status" -eq 1 ]
+  [[ $output == *"etc/modprobe.d/nova-patch-demo.conf is over 64 KiB"* ]]
+  [ -z "$(find "$NOVA_ROOT/etc/nova/patches" -name '.add.*')" ]
+}
+
 @test "a patch for another computer is kept, but off" {
   make_patch "$SCRATCH/mine/bluetooth" 0123456789abcdef modprobe.d/90-nova-patch-bluetooth.conf
   run nova_patch add "$SCRATCH/mine/bluetooth"

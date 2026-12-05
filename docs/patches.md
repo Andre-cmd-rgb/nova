@@ -21,7 +21,7 @@ A fix every computer of a model needs belongs in that model's [hardware profile]
 | `nova patch ram test` | test the memory at the next start and keep its bad spots out of use |
 | `nova patch ram <address>...` | keep the memory at these addresses out of use, now and at every start |
 
-Adding, removing and applying ask for the administrator's password every time. `add` first copies each patch, as you, into a folder of yours in `/tmp` that only you can open, where no Flatpak app reaches; the root half then copies that a file at a time into `/etc/nova/patches` and checks the copy. A link, a FIFO or a device in a patch is refused, never opened, and so is a file over 64 KiB. `nova doctor` lists the patches that are on, and any that cannot apply.
+Adding, removing and applying ask for the administrator's password every time. `add` first copies each patch, as you, into a folder of yours in `/tmp` that only you can open, where no Flatpak app reaches; the root half then copies that a file at a time into `/etc/nova/patches` and checks the copy. A link, a FIFO or a device in a patch is refused, never opened, and so is a file over 64 KiB, or notes (`README.md`) over 1 MiB. `nova doctor` lists the patches that are on, and any that cannot apply.
 
 ## Moving patches to a reinstall
 
@@ -90,7 +90,7 @@ Never edit `/etc` by hand for one computer's fault: a reinstall loses it.
 | a command at each start | `systemd/system/nova-patch-<name>.service`, and `systemd/system/multi-user.target.d/nova-patch-<name>.conf` with `[Unit]` and `Wants=nova-patch-<name>.service` |
 | NetworkManager, WirePlumber | `NetworkManager/conf.d/90-nova-patch-<name>.conf`, `wireplumber/wireplumber.conf.d/90-nova-patch-<name>.conf` |
 
-A change to the kernel's options, modules or initramfs rebuilds the boot entries (about a minute); everything takes full effect at the next start. File rules: plain files only, at most 64 KiB each and 64 per patch, names of letters, digits and `._@+-`, nothing under `/etc/nova`.
+A change to the kernel's options, modules or initramfs rebuilds the boot entries (about a minute); everything takes full effect at the next start. File rules: plain files only, at most 64 KiB each (the notes 1 MiB) and 64 per patch, names of letters, digits and `._@+-`, nothing under `/etc/nova`.
 
 ### Example: Bluetooth lost after sleep
 
